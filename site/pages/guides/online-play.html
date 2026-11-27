@@ -1,0 +1,57 @@
+<!--
+title: Online play, ranked and replays in DSIM
+description: How DSIM rooms, the authoritative server, the ranked rating, leaderboards and replays work, written for drivers who want to play other people.
+nav: Online play and ranked
+order: 90
+schema: article
+updated: 2026-11-27
+-->
+<h1>Online play, ranked and replays in DSIM</h1>
+<p class="lede">Rooms, the server, the ranked rating, leaderboards and replays: how online matches work in DSIM, and what an account adds.</p>
+
+<h2 id="rooms">Rooms and room codes</h2>
+<p>On <a href="/decode/modes">Play</a>, the Multiplayer group has <strong>New room</strong> and <strong>Browse rooms</strong>. New room asks for your name, a region and a setup: <strong>1v1</strong>, <strong>2v2</strong> or <strong>Custom</strong>. <strong>CREATE ROOM</strong> gives you a six-character code. Others type it under Browse rooms, in <strong>Join with a code</strong>.</p>
+<p>New room makes a <strong>Private</strong> room, reachable only by its code. A <strong>Public room</strong> is listed in Browse rooms with the host's name, the game and the seats taken. Press <strong>Public room</strong> on the Browse rooms page, or switch <strong>Show in Browse</strong> inside a room. Hosting a public room needs an account. A private room does not, and neither does joining one by code.</p>
+<p>A room seats up to four drivers. The host can change <strong>Red seats</strong> and <strong>Blue seats</strong>, choose <strong>Drivers pick</strong> or <strong>Host places</strong> for sides, and, in BIOBUZZ rooms only, add bots with <strong>+ Bot</strong>, setting their strength under <strong>New bots</strong>. Everyone presses <strong>READY UP</strong>, then the host presses <strong>START MATCH</strong>. A custom room allows up to eight watchers. After a match, <strong>REMATCH</strong> replays with the same people once every connected driver has voted for it, and <strong>BACK TO ROOM</strong> reopens the room.</p>
+<aside class="note">Everyone in a room must pick the same region.</aside>
+<p>Rooms are unranked: nothing in one changes a rating or a leaderboard. Signed-in players still get the match in their history, with a replay.</p>
+
+<h2 id="server">What "the server runs the match" means</h2>
+<p>The game server steps the same simulation described in <a href="/guides/how-the-physics-works">how the physics works</a>. Your browser sends your inputs and draws what the server reports, 30 updates a second.</p>
+<p>Your own robot answers the stick at once, because the browser predicts it ahead of the server and corrects it when an update arrives. Other robots and the balls are drawn about 83 ms behind the newest update.</p>
+<p>The prediction setting is under <strong>Configure</strong>, then <strong>Network</strong>. It applies only to rooms that run 3D physics, which today means BIOBUZZ. Off adds about 80 ms before your robot answers the stick.</p>
+
+<h2 id="connection">The connection read-out</h2>
+<p>Under <strong>Configure</strong>, then <strong>Audio and visual</strong>, <strong>Performance read-out</strong> has four levels: Off, Simple, Detailed and Graphs. Simple is the default. It shows your frame rate and, online, your ping with a coloured dot and the jitter after a plus-minus sign.</p>
+<p>Jitter is how unevenly the server's updates arrive, and it matters more than ping for smoothness. The dot is green for a good connection (ping under 90 ms and jitter under 12 ms), amber for fair (under 180 ms and 28 ms) and red for worse. A dropped connection also shows red.</p>
+
+<h2 id="reconnect">Dropping out and coming back</h2>
+<p>If your connection drops mid-match in a room or a ranked match, the server holds your seat for 45 seconds and your robot stops responding to input. The browser reconnects by itself, and after a reload the Play screen offers <strong>Rejoin match</strong>. In ranked play the server cannot tell a pulled cable from a quit, so a seat left empty counts against your standing.</p>
+
+<h2 id="accounts">What an account adds</h2>
+<p>You sign in with an email and password, or with <strong>Continue with Google</strong>. An account adds ranked play, record runs, saved history and replays, friends, and settings that follow you between devices. Solo practice never needs one. <a href="/decode/privacy">The privacy page</a> lists what is stored.</p>
+
+<h2 id="ranked">Ranked play</h2>
+<p><strong>Ranked</strong> on the Play screen needs a signed-in account with a verified email. Pick 1v1 or 2v2 and press <strong>FIND MATCH</strong>. The matchmaker searches your region first and widens over time, or at once with <strong>EXPAND SEARCH</strong>.</p>
+<p>When a match is found you have 20 seconds to load in and 20 seconds to ready up. Missing either cancels the match for everyone and counts against you, and so does reloading the page.</p>
+
+<h3 id="rating">How the rating works</h3>
+<p>DSIM uses Glicko-2, the system many chess sites use. Your rating starts at 1000. Alongside it the system keeps an uncertainty, a measure of how sure it is about that number. A new account is very uncertain, so its first games move the rating a lot, and swings shrink as you play. After 14 days without a match the uncertainty grows again.</p>
+<p>Beating a stronger opponent pays more than beating a weaker one. Margin counts: a close result moves your rating about 0.8 times as much as a standard one, and a decisive margin up to 1.5 times, less when the winner was a heavy favourite. In 2v2 the result is judged against your alliance's rating, and a partner who leaves reduces or voids your loss. Ratings never display below 400.</p>
+
+<h3 id="standing">Account standing</h3>
+<p>Behaviour has its own score, separate from the rating. Every account starts at 100, with tiers from Good standing (80 and up) down to Warning, Restricted, Probation and Suspended. A first pre-match dodge costs 5 points and restricts nothing. Leaving a live 2v2 match costs 8 points and locks the ranked queue for 30 minutes, longer on repeats. In 1v1 a leaver pays in rating instead. Standing recovers with clean completed matches and with time.</p>
+
+<h2 id="periods">Acts, seasons and what resets</h2>
+<p>Competitive history is divided into acts, and each act into seasons, separately for each game. A new act gives everyone a fresh ranked rating and fresh ranked boards. A new season resets only the record boards, and ratings carry over. The boards' pickers open any past period, marked <strong>Final</strong>. The terms say a rating or record may not survive a season reset or a balance change.</p>
+
+<h2 id="boards">Leaderboards and records</h2>
+<p><a href="/decode/records">Records</a> has three tabs: Leaderboards, My records and Achievements. The board selector offers Solo, Duo, 1v1 and 2v2. Solo and Duo are record runs, ranked by <strong>Total</strong>, <strong>Auto</strong> or <strong>TeleOp</strong> points, with an Overall board and one per drivetrain. 1v1 and 2v2 are ranked ladders, and a player appears after 10 ranked 1v1 matches or 7 ranked 2v2 matches. Each game has its own boards. Ties share a place.</p>
+
+<h2 id="replays">Replays</h2>
+<p>A replay stores the match's random seed, the robot setups and every input, and the browser re-simulates it. It plays back exactly when recorded on the same version of DSIM. On an older version the viewer warns you that the robots will not do what they did, and the leaderboard figure is the real score. Open one from match history, or from <strong>My records</strong>.</p>
+<p>Space plays or pauses, and the arrow keys jump 5 seconds. <strong>Download</strong> saves MP4 or WebM video. Record-run replays are public, because they are the proof behind a score. Match replays are private by default: one becomes public only when everyone who played in it has turned on <strong>Match replays</strong> in the Privacy panel of their account. Replays and records may be removed at the end of a competitive season.</p>
+
+<h2 id="conduct">Conduct and reports</h2>
+<p>After a match the results screen has <strong>Report a player</strong> and <strong>Report a misscore</strong>. A player report offers reasons such as cheating, throwing the match on purpose and an offensive name. A misscore report needs a written description, and a moderator checks it against the replay. A false report costs the person who files it.</p>
+<p>For team practice, see <a href="/guides/running-a-scrimmage">Running a practice scrimmage</a>.</p>

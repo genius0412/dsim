@@ -1,6 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { showConsentSettings } from '../ads/adsense';
 import { APP_NAME, seasonFor } from '../seasons';
+import { SITE_URL } from '../seo';
 import { SUPPORT_ENABLED } from '../net/env';
 import { inDiscordActivity } from '../net/discordActivity';
 import { useLanEnabled } from './useLanEnabled';
@@ -406,6 +407,11 @@ export function FootBody() {
               Support
             </FootLink>
           )}
+          {/* the static content pages (site/pages, docs/area/monetization.md "Static content
+              pages"): real pages the server renders, not routes of this app */}
+          <SitePageLink path="/guides">Guides</SitePageLink>
+          <SitePageLink path="/faq">FAQ</SitePageLink>
+          <SitePageLink path="/about">About</SitePageLink>
           <FootLink href={`/${game}/changelogs`} go={onChangelog}>
             Changes
           </FootLink>
@@ -421,6 +427,23 @@ export function FootBody() {
         </span>
       </span>
     </>
+  );
+}
+
+/**
+ * A link to one of the site's STATIC pages (Guides, FAQ, About). A plain anchor in a NEW tab, on
+ * purpose: these are not routes of the app, and a same-window navigation would drop a live lobby
+ * or match, would leave the Discord Activity's frame, and in the desktop shell would load a
+ * chrome-less page into the app window with no way back (`electron/main.cjs` hands only
+ * new-window requests to the browser). Under `file:` (the bundled offline copy) the path would
+ * resolve against the disk, so it is made absolute.
+ */
+function SitePageLink({ path, children }: { path: string; children: ReactNode }) {
+  const href = typeof window !== 'undefined' && window.location.protocol === 'file:' ? SITE_URL + path : path;
+  return (
+    <a className="ds-foot-link" href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
   );
 }
 

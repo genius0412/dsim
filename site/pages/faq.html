@@ -1,0 +1,75 @@
+<!--
+title: DSIM frequently asked questions
+description: Answers about DSIM, the free FTC driver-practice simulator: cost, accounts, devices, controllers, ranked play, replays, privacy and age.
+nav: FAQ
+schema: faq
+updated: 2026-11-27
+-->
+<h1>DSIM frequently asked questions</h1>
+<p class="lede">Short answers about what DSIM is, what it needs, what it stores and who runs it.</p>
+
+<h2 id="what-is-dsim">What is DSIM?</h2>
+<p>DSIM is a free simulator for practising driving an FTC robot in a web browser. You build a robot, drive it on a simulated field and play full scored matches alone or against other people. It hosts several games, which the app calls seasons. See <a href="/about">About DSIM</a>.</p>
+
+<h2 id="who-is-it-for">Who is it for?</h2>
+<p>It is for FIRST Tech Challenge drivers, and for mentors and captains who want a way to practise when the real field is not available. <a href="/guides/practice-routine">A practice routine for drivers</a> is a good first read.</p>
+
+<h2 id="cost">Does it cost anything?</h2>
+<p>No. You do not pay to play, to rank or to use any game.</p>
+
+<h2 id="affiliation">Is DSIM affiliated with FIRST?</h2>
+<p>No. DSIM is an independent project. It is not affiliated with, sponsored by or endorsed by FIRST, including FIRST Tech Challenge, or by any of their partners. Game names are used only to identify the games being simulated. DSIM does not replace FIRST's game manuals, so read them for the rules. The <a href="/decode/terms">terms</a> say the same.</p>
+
+<h2 id="games">Which games are available?</h2>
+<p>Three. <strong>DECODE</strong> and <strong>BIOBUZZ</strong> are FIRST Tech Challenge games. <strong>Chain Reaction</strong> is the game of the Unofficial FTC Discord's CAD Competition, and it is not a FIRST game. Each has its own guide: <a href="/guides/decode">DECODE</a>, <a href="/guides/biobuzz">BIOBUZZ</a> and <a href="/guides/chain-reaction">Chain Reaction</a>. Switch between them on the home page. Rooms, ranked boards and records are separate for each game.</p>
+
+<h2 id="account">Do I need an account?</h2>
+<p>Not to practise. Solo practice and free drive work without one, and so does joining a private room by code. You need an account for ranked play, record runs, the leaderboards, saved replays and history, friends, and hosting a public room. You can sign up with an email and password or with Google. See <a href="/guides/online-play">Online play, ranked and replays</a>.</p>
+
+<h2 id="account-data">What does an account store?</h2>
+<p>An email address and display name, your username, your synced settings, your scores and records, your replays, your rating and match history, friends and blocks, and your saved robot presets. The <a href="/decode/privacy">privacy policy</a> lists the details.</p>
+
+<h2 id="browsers">Which browsers and devices work?</h2>
+<p>DSIM runs in a current web browser with nothing to install. The physics engine is WebAssembly, so the browser must support that. The 3D view in BIOBUZZ needs WebGL2, and DSIM falls back to the 2D view if the graphics card or browser refuses it. A phone or tablet gets on-screen touch controls, and you can add DSIM to the home screen. A desktop computer with a keyboard or a controller is the closest match to a real driver station.</p>
+
+<h2 id="controllers">Does it support controllers?</h2>
+<p>Yes. DSIM reads gamepads through the browser, and every keyboard and gamepad binding can be changed under <strong>Configure</strong>, then <strong>Controls</strong>. If the pad is not detected, press a button on it first, since a browser often does not report a pad until it is touched. More in <a href="/guides/controls">Controls and gamepads</a>.</p>
+
+<h2 id="2d-3d">What is the difference between 2D and 3D?</h2>
+<p>Only BIOBUZZ has a 3D view and a 3D physics engine. DECODE and Chain Reaction are 2D. In BIOBUZZ the view is a setting, and <kbd>T</kbd> switches it in a match. The physics can be 2D or 3D only in Solo practice and Free drive. Every online BIOBUZZ match, ranked included, runs on 3D physics. See <a href="/guides/biobuzz">BIOBUZZ in DSIM</a>.</p>
+
+<h2 id="realism">How realistic is the physics?</h2>
+<p>It models drivetrain torque, wheel friction, robot-to-robot contact and field elements, and it simplifies a lot. It is a practice tool, not a prediction of how your real robot will drive. <a href="/guides/how-the-physics-works">How the physics works</a> lists what is modelled and what is left out.</p>
+
+<h2 id="teammate">Can I play with a teammate?</h2>
+<p>Yes. Make a private room on <a href="/decode/modes">Play</a>, share the six-character code and set up a 2v2 match. You can also run a <strong>Duo record</strong> together, or challenge a friend to a ranked 2v2 as a pair. See <a href="/guides/running-a-scrimmage">Running a practice scrimmage</a>.</p>
+
+<h2 id="ranked">What is ranked play, and does it reset?</h2>
+<p>Ranked pairs you with other players and rates the result with Glicko-2. A new act resets ranked ratings and boards, and a new season resets only the record boards. Past periods stay readable, and the terms say a rating or record may not survive a reset or a balance change. Details are in <a href="/guides/online-play">Online play, ranked and replays</a>.</p>
+
+<h2 id="replays">Where do my replays go?</h2>
+<p>Signed-in players' matches are saved to their account. Open them from match history, or from <strong>My records</strong> on the <a href="/decode/records">Records</a> page. Match replays are private unless everyone in the match turns on <strong>Match replays</strong> in the Privacy panel, and record-run replays are public. A replay recorded on an older version may not play back the same, and the viewer says so.</p>
+
+<h2 id="video">Can I download a replay as a video?</h2>
+<p>Yes. The replay viewer's <strong>Download</strong> menu saves MP4 or WebM, in the 2D or 3D view where the game has one.</p>
+
+<h2 id="desktop">Is there a desktop app?</h2>
+<p>Yes, for Windows, macOS and Linux, on the <a href="/decode/download">download page</a>. It is the same simulator in its own window, and it can host a LAN server. See <a href="/guides/running-a-scrimmage">Running a practice scrimmage</a>.</p>
+
+<h2 id="offline">Can I use DSIM offline?</h2>
+<p>In the desktop app, yes. It falls back to a bundled copy when there is no connection, and solo practice and free drive work. Online rooms and ranked need a connection. The browser version has no offline mode. A LAN room can run without internet if one computer hosts the server from the desktop app or a terminal.</p>
+
+<h2 id="privacy">What happens to my data, and how do I delete it?</h2>
+<p>The privacy policy lists what is kept on your device and on the servers. On <a href="/decode/privacy">the privacy page</a>, <strong>Export my data</strong> downloads a copy and <strong>Delete account</strong> removes your profile, records, replays, rating and friends immediately. Matches you played stay in other players' histories without your name.</p>
+
+<h2 id="age">How old do I have to be?</h2>
+<p>You must be 13 or older to create an account. If you are under 18, you should have a parent or guardian's permission. The rules are in the <a href="/decode/terms">terms of use</a>.</p>
+
+<h2 id="bugs">How do I report a bug?</h2>
+<p>Tell the community on the <a href="https://discord.gg/YB4tXnx7Pj">DSIM Discord server</a>, or use the project's <a href="https://github.com/genius0412/dsim">GitHub page</a>. Say which game and view you were in, what you did and what you expected. A replay link or a screenshot helps. The changelog at <a href="/decode/changelogs">Changes</a> lists what has already been fixed.</p>
+
+<h2 id="report-player">How do I report a player?</h2>
+<p>Use <strong>Report a player</strong> on the results screen after a match. You pick the player and a reason, and a moderator checks it against the match. For a wrong score use <strong>Report a misscore</strong> and describe what the score should have been.</p>
+
+<h2 id="who-runs-it">Who runs DSIM?</h2>
+<p>DSIM is run by an independent developer. The <a href="/decode/terms">terms</a> give the operator's legal details. The people who have contributed to it are credited on the <a href="/decode/contributors">contributors page</a>.</p>

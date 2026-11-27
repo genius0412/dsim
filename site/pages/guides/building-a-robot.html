@@ -1,0 +1,79 @@
+<!--
+title: Building a robot in DSIM
+description: Every choice in the DSIM robot builder, from drivetrain and gearing to intake and launcher, and what each one costs in the simulation.
+nav: Building a robot
+order: 20
+schema: article
+updated: 2026-11-27
+-->
+<h1>Building a robot in DSIM</h1>
+<p class="lede">The <a href="/decode/configure/robot">robot builder</a> sets a drivetrain, gearing, size, mass and the mechanisms for the game you play. Each choice limits another, and the numbers behind them are in <a href="/guides/how-the-physics-works">how the physics works</a>.</p>
+
+<h2 id="order">How the builder is laid out</h2>
+<p>Drivetrain and mechanisms come first. In DECODE and Chain Reaction the Frame (length, width and mass) comes last because everything above it changes its range. In BIOBUZZ the Frame comes first and the sections below it re-clamp it. A slider that moves when you pick a part has had its limits changed. <strong>Look</strong> is appearance only.</p>
+
+<h2 id="drivetrain">Drivetrain and gearing</h2>
+<ul>
+<li><strong>Tank</strong> is fastest, accelerates hardest and pushes hardest, and cannot strafe.</li>
+<li><strong>Mecanum</strong> strafes with no steering delay, but is slower and gets shoved.</li>
+<li><strong>Swerve</strong> is fast in every direction, but it wobbles off a straight line, loses 10% of drive power to steering and weighs more.</li>
+<li><strong>X-drive</strong> is deliberately the weakest option.</li>
+<li><strong>Butterfly</strong> carries traction and mecanum wheels and swaps between them during a match. It has the highest minimum mass.</li>
+</ul>
+<p><strong>Drive RPM</strong> is the wheel speed after the gearbox, 500 on a new robot. On a Butterfly it becomes <strong>Mecanum RPM</strong> and <strong>Traction RPM</strong> is added. More rpm gives a higher top speed, less acceleration and less shove force. Above 435 rpm a power-draw cost starts, rising to 5% at 600.</p>
+<table>
+<thead>
+<tr><th>Drivetrain</th><th>Drive RPM range</th><th>Lowest mass (lb)</th><th>Highest mass (lb)</th><th>Lowest width (in)</th></tr>
+</thead>
+<tbody>
+<tr><td>Mecanum</td><td>200 to 600</td><td>18</td><td>42</td><td>10</td></tr>
+<tr><td>X-drive</td><td>200 to 600</td><td>18</td><td>42</td><td>10</td></tr>
+<tr><td>Tank</td><td>200 to 560</td><td>22</td><td>42</td><td>10</td></tr>
+<tr><td>Swerve</td><td>200 to 500</td><td>21.5</td><td>40</td><td>13.5</td></tr>
+<tr><td>Butterfly</td><td>200 to 600 (mecanum), 200 to 560 (traction)</td><td>24</td><td>42</td><td>10</td></tr>
+</tbody>
+</table>
+<p>These are the limits for DECODE and Chain Reaction. Intakes can raise the lowest width. Under the drivetrain, <strong>Zero power</strong> offers <strong>Brake</strong>, which stops within inches when you let go, and <strong>Coast</strong>, which rolls on for feet and is easier to push.</p>
+
+<h2 id="mass">Mass and size</h2>
+<p>A heavier robot accelerates more slowly, because acceleration scales as 26 lb divided by your mass. It also pushes harder, because shove force scales with mass. In a pushing match the heavier of two robots with the same drivetrain has the edge, and the lighter one gets up to speed sooner. Top speed does not depend on mass. Smaller robots turn faster, since turn rate is tied to the chassis diagonal. The formulas are in <a href="/guides/how-the-physics-works">how the physics works</a>.</p>
+
+<h2 id="decode">DECODE</h2>
+<p>For how the game plays, see the <a href="/guides/decode">DECODE guide</a>. The Scoring section offers:</p>
+<ul>
+<li><strong>Flywheel inertia</strong> runs from 0 to 1 and raises the minimum mass by up to 4 lb. It costs drive power while the flywheel spins up. With an Auto flywheel, a light one needs up to 1.25 s extra between shots at maximum range, and about 0.2 removes the small penalty on close rapid fire.</li>
+<li><strong>Colour sorter</strong> adds 0.25 s between shots.</li>
+<li><strong>Turret</strong> aims itself; <strong>Fixed</strong> means you turn the robot.</li>
+<li><strong>Adjustable hood</strong> sets its own angle. <strong>Fixed hood</strong> is one angle from 20 to 80 degrees, 70 by default.</li>
+<li>The flywheel is <strong>Auto</strong> (sets its speed for the range), <strong>One speed</strong> or <strong>Presets</strong> (2 or 3 speeds). The last two add sliders for speed (500 to 6000 rpm), <strong>Flywheel wheel</strong> (48 to 140 mm) and <strong>Feed per shot</strong> (0.05 to 1 s), which replaces the shot interval below.</li>
+</ul>
+<p>The intake sets length limits and how fast a robot takes and fires. The shot interval is for an Auto flywheel.</p>
+<table>
+<thead>
+<tr><th>Intake</th><th>Reach past chassis (in)</th><th>Chassis length (in)</th><th>Shot interval (s)</th><th>Character</th></tr>
+</thead>
+<tbody>
+<tr><td>Sloped</td><td>3</td><td>13.5 to 15</td><td>0.08</td><td>Funnels artifacts in, eats clumps; width at least 14.5 in</td></tr>
+<tr><td>Vector wheel</td><td>3.5</td><td>11.5 to 14.5</td><td>0.1</td><td>Mouth as wide as the chassis, slower at the edges; scatters a clump hit above 32 in/s</td></tr>
+<tr><td>Triangle</td><td>5</td><td>11 to 13</td><td>0.095 at best</td><td>Grabs two at a time, shoots slowest; width at least 15.5 in</td></tr>
+<tr><td>Hand loaded</td><td>0</td><td>15 to 18</td><td>0.1</td><td>No intake; the human player loads you</td></tr>
+</tbody>
+</table>
+<p>The reach counts toward the builder's 18 in cap on each side. The robot holds 3 artifacts. Start position is set in match setup, not in the builder.</p>
+
+<h2 id="chain-reaction">Chain Reaction</h2>
+<p>The <a href="/guides/chain-reaction">Chain Reaction guide</a> covers the game. The choices are <strong>Turret shooter</strong>, <strong>Twin turret</strong>, <strong>Drum shooter</strong> and <strong>Dumper</strong>. The twin turret raises the minimum mass because of its second flywheel. The turrets aim themselves and pick a bolted position on a 3x3 map of the chassis. The drum and dumper aim by turning the robot and pick a firing edge. The intake is a single <strong>Sweeper</strong>, mounted <strong>FRONT</strong>, <strong>BACK</strong>, <strong>SIDES</strong> or <strong>FRONT+BACK</strong>. <strong>SIDES</strong> holds 60% of the hopper a front mount does, <strong>FRONT+BACK</strong> 75%.</p>
+<p>The Catalyst section offers <strong>Claw arm</strong>, <strong>Claw + catapult</strong>, <strong>Turret claw</strong> or <strong>Rail turret claw</strong>, each with a mount. A catapult adds <strong>Catapult range</strong> (50 to 170 in), which adds mass, and <strong>Catapult yaw</strong>.</p>
+<p><strong>Ground clearance</strong> runs from 0.3 to 1.5 in, 1 by default. You need at least 1 in to cross a beam, but a higher body raises the centre of gravity and lowers target speed and turning. It does not reduce push. <strong>Ball storage</strong> runs from 1 up to a limit set by footprint, shooter and intake mount, at most 122 particles.</p>
+
+<h2 id="biobuzz">BIOBUZZ</h2>
+<p>The <a href="/guides/biobuzz">BIOBUZZ guide</a> covers the game. Here the Frame section also has <strong>Height</strong> (12 to 18 in) and <strong>Hopper</strong>, at most 4 pollen however you build, so a launcher is chosen for how it aims and releases, not for capacity. The lowest mass is the sum of your parts: a drivetrain base, each open intake edge, the launcher, a second turret and a box tube.</p>
+<ul>
+<li><strong>Intake:</strong> <strong>Ground intake</strong> takes from the floor only. <strong>Side rollers</strong> also reach into a flower and pull out the bottom POLLEN. <strong>Deployable ramp</strong> wedges under a flower and takes nothing while folded. The mount is <strong>FRONT</strong>, <strong>BACK</strong>, <strong>SIDES</strong> or <strong>FRONT+BACK</strong>, and each open edge cuts into the largest chassis the builder allows.</li>
+<li><strong>Feed:</strong> <strong>POLLEN only</strong> has nothing to sort. <strong>POLLEN + NECTAR</strong> also takes the opponent's NECTAR, because a roller cannot see colour, and offers a sorter: <strong>No sorter</strong>, <strong>Auto-reverse</strong>, <strong>Pass-through</strong> or <strong>NECTAR bar</strong>. A ramp doubles as its own bar.</li>
+<li><strong>Launcher:</strong> <strong>Single turret</strong> aims itself and fires what the intake took. <strong>Double turret</strong> has one POLLEN and one NECTAR turret, so its intake must take both. <strong>Dumper</strong> heaves the whole hopper, you turn to aim, and it lobs from up to 36 in away. <strong>Fixed shooter</strong> aims by turning at one range, with a <strong>Hood angle</strong> from 30 to 80 degrees and DECODE's flywheel rows minus Auto and Presets. Turrets pick a cell on the chassis map; a dumper or fixed shooter picks a firing edge.</li>
+<li><strong>Flower scoring:</strong> <strong>None</strong> or a box tube. Only a box tube can score a flower. It adds 1.5 lb to the minimum mass and needs its own cell, clear of the launcher.</li>
+</ul>
+
+<h2 id="driving-panel">The Driving panel</h2>
+<p>It holds the drive style (<strong>Robot-centric</strong> or <strong>Field-centric</strong>), <strong>Auto intake</strong>, <strong>Auto fire</strong> and <strong>Park speed cap</strong>. A tank also gets <strong>Tank sticks</strong>: <strong>One stick each</strong> or <strong>One side each</strong>. What these do in a match is covered in <a href="/guides/driving">driving technique</a>. To test a build, start a run from <a href="/decode/modes">Play</a>.</p>

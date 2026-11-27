@@ -1,0 +1,83 @@
+<!--
+title: BIOBUZZ in DSIM, 2D and 3D
+description: How DSIM simulates BIOBUZZ presented by RTX, from countdown to score: the physics, the builder, the HUD, the fouls, and what 2D and 3D change.
+nav: BIOBUZZ
+order: 70
+schema: article
+updated: 2026-11-27
+-->
+<h1>BIOBUZZ in DSIM, 2D and 3D</h1>
+<p class="lede">BIOBUZZ presented by RTX is the FIRST Tech Challenge game for 2026-27. This page describes how DSIM simulates it, including the choice between 2D and 3D physics and views. It does not teach the rules.</p>
+
+<aside class="note">DSIM is an independent project. It is not affiliated with, sponsored by or endorsed by FIRST, including FIRST Tech Challenge, or by any of their partners. The rules, scoring and field drawings belong to FIRST. For any rules question, read the Competition Manual on <a href="https://ftc-resources.firstinspires.org/ftc/game">FIRST's game page</a>. If DSIM and the manual disagree, the manual is right.</aside>
+
+<h2 id="a-match">A match from countdown to final score</h2>
+<p>From Play you pick a mode and start. After a countdown the timer panel moves through PRE-MATCH, AUTONOMOUS, TRANSITION, DRIVER-CONTROLLED and END GAME. You drive your own robot in every phase where robots are enabled. They are held still in PRE-MATCH, TRANSITION and after the buzzer. The bar reads MATCH OVER until the field settles, because a hive still swinging at the buzzer is counted when it finishes, and FINAL once the score cannot change.</p>
+
+<h2 id="elements">Which parts are physics and which are scripted</h2>
+<p>The game pieces are POLLEN and NECTAR. In both physics modes:</p>
+<ul>
+<li>Robots are rigid bodies with the same drivetrain model as the other games.</li>
+<li>The hive tips on a count of POLLEN and NECTAR in the up cell, read from a lookup table.</li>
+<li>Phases, scoring, flower ownership, fouls and the human player are scripted rules that read the state of the field.</li>
+</ul>
+
+<h2 id="two-physics">2D or 3D: physics and view are separate choices</h2>
+<p><strong>Physics</strong> decides what is simulated. <strong>View</strong> decides how it is drawn.</p>
+<ul>
+<li><strong>Every online match runs 3D physics.</strong> Ranked, Solo record, Duo record, New room, Browse rooms, spectating and LAN all use it, and nobody picks. That keeps one record board, and a 2D practice run never reaches it.</li>
+<li><strong>Practice physics</strong> is a choice only in Solo practice and Free drive. It is under Practice setup, which the Match setup button on Play opens. 2D is lighter on a slow machine. 3D is what ranked and record rooms run, and is the default.</li>
+<li><strong>Field view</strong> is under Configure, in Graphics. 2D is top-down and needs no GPU. 3D is the default and switches in a match with <kbd>T</kbd> unless you rebind it. If 3D cannot start, the tab falls back to 2D until you reload. The 3D view has six camera modes (Auto, Driver, Overhead, Chase, Orbit, Free) and graphics presets from Low to Extreme.</li>
+</ul>
+<p>In 3D physics the pieces are real bodies. Robots are boxes with a height, and a POLLEN or NECTAR is a sphere. An element dropped into a flower falls and seats where the bores let it, instead of being placed at a computed height. The hive tray is a jointed see-saw held at each stop by a detent, so the swing and the spill are physical.</p>
+<p>In 2D physics the elements on the floor use the shared 2D solver that DECODE uses. A flower or a hive holds a count, the hive swing is a timed event, and a spill is handed straight to the floor. The foul for catching a spilling element is only called in 3D, because only 3D has a real spill to catch.</p>
+<p>The two solvers differ in small ways, so practise on 3D for what ranked will do. See <a href="/guides/how-the-physics-works">how the physics works</a> for the general model.</p>
+
+<h2 id="robot">The robot and the builder</h2>
+<p>The builder is under Configure. The general trade-offs are in <a href="/guides/building-a-robot">building a robot</a>. A BIOBUZZ build has:</p>
+<ul>
+<li><strong>Launcher</strong> (mandatory): Single turret, Double turret, Dumper or Fixed shooter. A turret aims itself and fires whatever the intake took. The Double turret has one POLLEN turret and one NECTAR turret. A Dumper heaves the whole hopper and a Fixed shooter has one range. Both turn the robot to aim.</li>
+<li><strong>Intake:</strong> Ground intake, Side rollers or Deployable ramp. Side rollers and the ramp can reach the POLLEN at the bottom of a flower's opening. The Ground intake cannot.</li>
+<li><strong>Feed:</strong> POLLEN only, or POLLEN + NECTAR. A roller cannot see colour, so a mixed intake also takes the opponent's NECTAR.</li>
+<li><strong>Sorter</strong> for a mixed intake: No sorter, Auto-reverse, Pass-through or NECTAR bar. A ramp doubles as the bar.</li>
+<li><strong>Box tube</strong> (optional): the mechanism that scores into a flower. A robot without one cannot score a flower.</li>
+<li><strong>Intake mount:</strong> FRONT, BACK, SIDES or FRONT+BACK.</li>
+</ul>
+<p>The Driving panel also has a map for your Pass, which throws a held element toward a point on the field for a partner instead of at your own hive.</p>
+
+<h2 id="hud">What the HUD shows</h2>
+<ul>
+<li>Under each alliance's score: the up cell's line, either "n MORE TO TIP" or TIPPING. The number comes from the lookup table and depends on how much NECTAR is already in the cell.</li>
+<li>A hopper column showing what you hold, next element out marked.</li>
+<li>A flower icon that is grey while NECTAR entry is locked, filled once flowers open, and ringed when a flower is in reach.</li>
+<li>A NECTAR column for the human player: staged pieces and remaining stock.</li>
+<li>Pinned event-log lines for a pin countdown, a control warning, and holding the opponent's NECTAR.</li>
+</ul>
+
+<h2 id="automation">What the sim does for you</h2>
+<p>The human player is one button. By default that is <kbd>N</kbd>, and you can rebind it. Pressing it enters one NECTAR into your alliance's loading zone, if the sim says you are entitled to one. Nothing enters while robots are held still.</p>
+<p>In Solo practice and Free drive, the Partner, Opponent 1 and Opponent 2 seats can each be None, Dummy or AI. The AI has Easy, Medium and Hard difficulties, the same driver with different speed and accuracy. In a room you host with New room, you can seat a bot with + Bot. DECODE and Chain Reaction have no AI driver.</p>
+
+<h2 id="fouls">Fouls the sim calls</h2>
+<p>The sim detects these. The HUD names each by code, and the codes are FIRST's:</p>
+<ul>
+<li>NECTAR entering a flower before it unlocks (<code>G410</code>);</li>
+<li>interference with the opposing side during AUTONOMOUS (<code>G402</code>);</li>
+<li>holding an opponent in place while it tries to move (<code>G421</code>), which is a running count, not a one-time event;</li>
+<li>controlling too many elements (<code>G407</code>);</li>
+<li>controlling the opponent's NECTAR (<code>G408</code>);</li>
+<li>catching a spilling element (<code>G409</code>), in 3D physics only.</li>
+</ul>
+<p>Other rules are enforced by the geometry or not called. The manual is the authority on each one.</p>
+
+<h2 id="ranked">Scored and ranked</h2>
+<p>BIOBUZZ is a full scored match and is ranked online on 3D physics. Play offers a tutorial on a device that has not done it yet. See <a href="/guides/online-play">online play</a> for ranked and records.</p>
+
+<h2 id="not-modelled">What is not modelled or is simplified</h2>
+<ul>
+<li>The human player is a button with a rule behind it. It makes no mistakes.</li>
+<li>Robots in 3D cannot pitch or roll.</li>
+<li>In 2D, flowers and hives hold counts rather than bodies, and a spill is placed on the floor instead of flying.</li>
+<li>Your robot is built from the builder's parts and a motor model, not from your CAD. It does not guarantee that a real robot will drive the same way.</li>
+</ul>
+<p>Next: <a href="/guides/driving">driving</a>, or <a href="/biobuzz">open BIOBUZZ in DSIM</a>.</p>

@@ -1,0 +1,68 @@
+<!--
+title: How the physics works in DSIM
+description: How DSIM turns a stick input into robot motion: the fixed 60 Hz step, the motor model, traction, pushing, game pieces, and what is simplified.
+nav: How the physics works
+order: 10
+schema: article
+updated: 2026-11-27
+-->
+<h1>How the physics works in DSIM</h1>
+<p class="lede">DSIM models a robot as one rigid body driven by a motor model inside a physics engine that resolves contacts. Each layer is covered below, with where the model is simpler than a real robot.</p>
+
+<h2 id="fixed-step">One fixed step, 60 times a second</h2>
+<p>The simulation advances in steps of exactly 1/60 s, however fast your screen draws. If a frame takes longer than one step, DSIM runs several steps to catch up, up to five per frame. That is how a replay, the server and your browser agree on what one tick means.</p>
+<p>Each tick turns every robot's command into forces on its chassis, resolves contacts, then runs intakes, shots and the match clock.</p>
+
+<h2 id="drive-model">From stick to force</h2>
+<p>Your stick input becomes a target velocity and a target turn rate. In field-centric mode DSIM first rotates the stick by the robot's heading. A tank drive cannot move sideways, so a strafe input is dropped.</p>
+<p>The wheels share one power budget, so full forward, strafe and turn together cannot all be met. Mecanum and X-drive add the three demands. Tank adds forward and turn. Swerve combines forward and strafe as a vector and adds turn.</p>
+<p>The motor is modelled on a brushed DC motor, whose torque falls in a straight line as it speeds up, so a robot accelerates hardest from a standstill. Braking pulls 1.4 times harder than driving, so stops are crisp. Top speed does not come from the motor. It comes from wheel geometry: a 104 mm wheel at the rpm you set in the builder, times a loaded efficiency of 0.95, times a factor for the drivetrain. A tank at 435 rpm reaches about 94 in/s.</p>
+<p>Peak acceleration is set at about what the wheels' grip allows, not at what the motor could deliver at stall, which would make the wheels slip. It falls with mass and with gearing: it scales as 26 lb divided by your mass, and as 435 divided by your rpm.</p>
+
+<h2 id="drivetrains">What each drivetrain changes</h2>
+<p>Speeds and accelerations are measured in the simulation at 26 lb and 435 rpm. The swerve row includes the 10% its steering motors draw. Push is a multiplier on shove force. A new robot in the builder starts at 500 rpm, so it tops out about 15% faster than this table and accelerates about 13% less. The <a href="/guides/driving">driving guide</a> quotes its timings at 500 rpm for that reason.</p>
+<table>
+<thead>
+<tr><th>Drivetrain</th><th>Top speed (in/s)</th><th>Strafe speed (in/s)</th><th>Peak acceleration (in/s²)</th><th>Push</th></tr>
+</thead>
+<tbody>
+<tr><td>Tank</td><td>94</td><td>none</td><td>348</td><td>1.7</td></tr>
+<tr><td>Swerve</td><td>73</td><td>73</td><td>285</td><td>1.2</td></tr>
+<tr><td>Mecanum</td><td>82</td><td>65</td><td>269</td><td>0.8</td></tr>
+<tr><td>X-drive</td><td>66</td><td>66</td><td>139</td><td>0.35</td></tr>
+<tr><td>Butterfly, mecanum set down</td><td>77</td><td>59</td><td>252</td><td>0.74</td></tr>
+<tr><td>Butterfly, traction set down</td><td>90</td><td>none</td><td>326</td><td>1.58</td></tr>
+</tbody>
+</table>
+<p>Mecanum loses speed to its rollers and is easy to shove. Swerve needs up to about 0.22 s to re-aim its four modules, and each module's steering is imperfect: at full speed a module can be off by up to about 8.6 degrees, so a swerve robot drifts off a straight line. X-drive is deliberately the weakest option.</p>
+<p>Turning while moving needs sideways grip. Tank treads have plenty, so a tank follows its nose through a turn. Mecanum rollers give much less, so the chassis slides through the same turn. DSIM sets a grip figure per drivetrain as a fraction of its traction limit: tank 1.8, swerve 0.9, butterfly 0.7, mecanum 0.45, X-drive 0.3.</p>
+
+<h2 id="power-draw">Power draw</h2>
+<p>A running intake takes 6% of drive power. A spun-up flywheel takes a small steady share plus a larger share while its spin target is rising, and both scale with the flywheel's inertia setting. Swerve steering takes 10%. A drive geared above 435 rpm takes up to 5% more at 600 rpm. The total is capped at 20% and slows top speed, acceleration, turning and shove force by that fraction. It does not reduce tyre grip.</p>
+
+<h2 id="contacts">Contacts, pushing and spin</h2>
+<p>Robot collisions are solved by the Rapier 2D physics engine. The drive reaches the engine as a force and a torque on the chassis, not as a teleport, so the engine works out the turning half of every contact itself. A robot hit off centre rotates because the hit has a lever arm: the further off centre, the more it turns.</p>
+<p>A pushing match is decided by shove force, which DSIM computes from your build: mass, the drivetrain's push multiplier, and a gearing factor (a lower rpm means more wheel torque, bounded to 0.6 to 1.8 times). Shove force scales with mass because weight presses the wheels into the tile, while acceleration falls with mass. The engine needs one mass number per robot, so DSIM gives it the shove force divided by the acceleration. That number grows with the square of your weight, so a heavy robot's ram carries more momentum than its weight suggests.</p>
+<p>An undriven robot that is touched by another brakes at 0.6 times its drive acceleration, so it can be pushed but not easily. A driver who drives back into a shove keeps full authority, so two equal robots pressing each other stall.</p>
+
+<h2 id="game-pieces">Game pieces</h2>
+<ul>
+<li><strong>DECODE:</strong> artifacts on the floor are circles in the physics engine. They roll, collide with each other, the walls and your chassis, and an intake takes them. Flight through the air, the goal basin, the classifier ramp and the gate are scripted rather than simulated.</li>
+<li><strong>Chain Reaction:</strong> its 300 particles use a purpose-built solver, not Rapier.</li>
+<li><strong>BIOBUZZ:</strong> the 3D mode runs a 3D physics engine and a 3D view, and ranked and record rooms always use it. The 2D mode, offered as Practice physics in solo practice and free drive, runs POLLEN on the floor through the same solver as DECODE's artifacts, with a smaller radius and BIOBUZZ's own intake shapes.</li>
+</ul>
+<p>The robot itself is always an engine body, and the rest of the game logic reads where it ended up.</p>
+
+<h2 id="determinism">Determinism, replays and online play</h2>
+<p>The simulation takes only the robots' commands and a seeded random number generator. It does not read the clock or call a random function. The same build given the same commands plays out the same match.</p>
+<p>A replay is not a video. It stores the commands and re-simulates the match, so a file is small. Each replay is stamped with the physics version it was recorded on, and DSIM warns you when an older one will not play out the same way.</p>
+<p>Online, the server runs the match and your browser predicts your own robot ahead of it. <a href="/guides/online-play">Online play</a> covers that and the rest of the netcode.</p>
+
+<h2 id="simplified">What is simplified</h2>
+<ul>
+<li>The drive is a model at the chassis level. There is no per-wheel motor simulation, no gearbox backlash, and no battery beyond the power-draw slowdown above.</li>
+<li>The chassis is one rigid body. It does not flex, tip or lift a wheel.</li>
+<li>Intakes and shooters act through rules and collision shapes. Most are not simulated as moving linkages.</li>
+<li>Tyre grip is a fixed figure per drivetrain, not a function of wear or tile condition.</li>
+</ul>
+<p>The numbers come from real hardware where possible and are tuned to feel right. They are a practice model, not a measurement of your robot. To see the effect of each choice, open the <a href="/decode/configure/robot">robot builder</a> and read <a href="/guides/building-a-robot">building a robot</a>.</p>

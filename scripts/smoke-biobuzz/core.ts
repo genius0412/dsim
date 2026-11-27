@@ -1023,12 +1023,15 @@ export function coreChecks(check: Check): void {
   }
 
   // ---- the STATIC crawler files -------------------------------------------
-  // `public/robots.txt` and `public/sitemap.xml` are hand-written and do NOT read
+  // `public/robots.txt` and the sitemap's app URLs (`APP_SITEMAP` in scripts/siteroutes.mjs, which
+  // scripts/sitegen.mjs turns into the generated sitemap.xml) are hand-written and do NOT read
   // the registry, so a season flipping to `stable` needs both edited by hand — an
   // omission nothing else would ever report. Pinned per VISIBLE season.
-  section('static route lists (public/robots.txt, public/sitemap.xml)');
+  section('static route lists (public/robots.txt, APP_SITEMAP in scripts/siteroutes.mjs)');
   const robots = readRepo('public/robots.txt');
-  const sitemap = readRepo('public/sitemap.xml');
+  const sitemapSrc = readRepo('scripts/siteroutes.mjs');
+  // the same strings the generated sitemap.xml carries, as `<loc>` lines
+  const sitemap = [...sitemapSrc.matchAll(/path: '(\/[^']*)'/g)].map((m) => `<loc>https://www.playdsim.com${m[1]}</loc>`).join('\n');
   const html = readRepo('index.html');
   const visible = visibleSeasonsOn('stable');
   for (const s of visible) {

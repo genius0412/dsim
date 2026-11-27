@@ -315,10 +315,10 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-foot` | src/ui/shell.css:2003 | 13 |
+| `.ds-foot` | src/ui/shell.css:2003 | 14 |
 | `.ds-foot-brand` | src/ui/shell.css:2018 | 1 |
 | `.ds-foot-group` | src/ui/shell.css:2040 | 2 |
-| `.ds-foot-link` | src/ui/shell.css:1981 | 4 |
+| `.ds-foot-link` | src/ui/shell.css:1981 | 5 |
 | `.ds-foot-links` | src/ui/shell.css:2039 | 1 |
 | `.ds-foot-sponsor` | src/ui/shell.css:8446 | 1 |
 

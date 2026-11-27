@@ -1,0 +1,38 @@
+<!--
+title: About DSIM
+description: DSIM is a free, independent driver-practice simulator for FIRST Tech Challenge teams. What it is and is not, how it is built, who runs it, and contact.
+nav: About
+schema: about
+updated: 2026-11-27
+-->
+<h1>About DSIM</h1>
+<p class="lede">DSIM is a free simulator where FIRST Tech Challenge drivers practise in a web browser. It is an independent project, and it is not a FIRST product.</p>
+
+<h2 id="what-it-is">What DSIM is</h2>
+<p>DSIM lets you build a robot, choose a drivetrain, and drive it through a full scored match, alone or against other people. It hosts three games, which the app calls seasons: DECODE, BIOBUZZ and Chain Reaction. You can practise alone, run record attempts for a leaderboard, play in rooms with friends, or queue for ranked matches. After a match you can watch a replay and save it as a video.</p>
+<p>It is meant for drivers who need more hours at the sticks than a team's one field allows, and for mentors and captains who want a way to run practice anywhere. The guides explain <a href="/guides/how-the-physics-works">how the physics works</a>, <a href="/guides/driving">how to drive well</a> and <a href="/guides/practice-routine">how to build a practice routine</a>.</p>
+
+<h2 id="what-it-is-not">What DSIM is not</h2>
+<p>DSIM is a practice tool, not an official game, a rules reference or a predictor of how your robot will behave on a real field. The physics is a simplified model, and the guides say where. The game rules belong to FIRST, so always read the official manuals. Chain Reaction is not a FIRST game: it is the game of the Unofficial FTC Discord's CAD Competition.</p>
+<p>DSIM is an independent project. It is not affiliated with, sponsored by or endorsed by FIRST, including FIRST Tech Challenge, or by any of their partners. Game names are used only to identify the games being simulated. The <a href="/decode/terms">terms of use</a> state this too.</p>
+
+<h2 id="cost">What it costs</h2>
+<p>Nothing. You do not pay to play, to join ranked or to use any game. An account is optional for solo practice and needed for ranked play, records and saved replays.</p>
+
+<h2 id="how-it-is-built">How it is built</h2>
+<p>DSIM is a web app written in TypeScript with React. The robots and balls move under a physics engine called Rapier, compiled to WebAssembly so it runs in your browser. BIOBUZZ also has a 3D view drawn with Three.js and a 3D physics mode. The simulation is deterministic, which means the same inputs always produce the same match, and that is how replays work. Online matches are not run on your computer: a Node server steps the simulation and sends the result to everyone in the room, so your computer does not decide a score. A desktop version for Windows, macOS and Linux wraps the same app. The source code is public on <a href="https://github.com/genius0412/dsim">GitHub</a>.</p>
+
+<h2 id="who-runs-it">Who runs DSIM</h2>
+<p>DSIM is run by an independent developer. The <a href="/decode/terms">terms of use</a> give the operator's legal details. The <a href="/decode/contributors">contributors page</a> credits the team, the contributors to the code and the beta testers.</p>
+<p>DSIM is presented by Offset Robotics.</p>
+
+<h2 id="privacy-and-age">Privacy and age</h2>
+<p>DSIM is meant for players aged 13 and over. You can play single-player without an account. <a href="/decode/privacy">The privacy policy</a> lists everything stored and how to export or delete it.</p>
+
+<h2 id="contact">Contact</h2>
+<ul>
+<li>Questions and bug reports: the <a href="https://discord.gg/YB4tXnx7Pj">DSIM Discord server</a></li>
+<li>Source code and the project page: <a href="https://github.com/genius0412/dsim">github.com/genius0412/dsim</a></li>
+<li>Updates: <a href="https://www.instagram.com/playdsim/">@playdsim on Instagram</a></li>
+</ul>
+<p>Check the <a href="/faq">FAQ</a> before you ask. The <a href="/">DSIM home page</a> has the games.</p>

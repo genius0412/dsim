@@ -365,7 +365,13 @@ function pathFor(screen: Screen, a: RouteArgs, game: GameId): string {
   return `/${game}${screenSuffix(screen, a)}`;
 }
 
-/** parse the screen (no game prefix) from a game-stripped path. */
+/** parse the screen (no game prefix) from a game-stripped path.
+ *
+ * ⚠️ A NEW UNPREFIXED ROUTE (or a new game id) NEEDS A REWRITE in vercel.json, or its links are a real
+ * 404 in production: add it to `LEGACY_SEGMENTS` in scripts/siteroutes.mjs and regenerate the rewrites.
+ * `npm run build` checks this (scripts/siteroutecheck.mjs reads this function) and fails with the
+ * missing route's name; it reads `startsWith('/x')`, `=== '/x'`, template strings and `^/x` regexes,
+ * and refuses `split`/`includes`/`new RegExp`, so keep route tests in those forms. */
 function parseScreen(rest: string): { screen: Screen } & RouteArgs {
   const at = (screen: Screen, extra: Partial<RouteArgs> = {}) => ({
     screen,

@@ -291,6 +291,15 @@
         background: var(--sh-accent);
         color: var(--sh-accent-ink);
       }
+      /* the paragraph a client with no JavaScript reads: what DSIM is, in the words the rendered home
+         menu uses (HomeMenu.tsx, src/seasons.ts APP_BLURB). Hidden in the boot look with the menu. */
+      #seo-home .sh-about {
+        max-width: 460px;
+        margin: 0 0 22px;
+        font-size: 15px;
+        line-height: 1.55;
+        color: var(--sh-mut);
+      }
       #seo-home .sh-foot {
         margin: 26px 0 0;
         font-size: 13px;
@@ -324,6 +333,7 @@
       }
       :root[data-boot] #seo-home .sh-eyebrow,
       :root[data-boot] #seo-home .sh-games,
+      :root[data-boot] #seo-home .sh-about,
       :root[data-boot] #seo-home .sh-menu,
       :root[data-boot] #seo-home .sh-foot {
         display: none;
@@ -441,6 +451,11 @@
         <a href="/chain">Chain Reaction</a>
         <a href="/biobuzz">BIOBUZZ</a>
       </nav>
+      <p class="sh-about">
+        DSIM is a free online driving simulator for FIRST Tech Challenge teams. Build a robot, drive
+        DECODE, Chain Reaction or BIOBUZZ, and play solo or ranked. The guides explain how the robot
+        physics work, how to drive, and how to practise.
+      </p>
       <nav class="sh-menu" aria-label="Main">
         <a class="sh-btn primary" href="/decode/modes"><b>Play</b><span>Pick a game mode</span></a>
         <a class="sh-btn" href="/decode/configure/robot"
@@ -450,6 +465,11 @@
         <a class="sh-btn" href="/decode/download"><b>Download</b><span>Desktop app</span></a>
       </nav>
       <p class="sh-foot">
+        <!-- the static content pages (site/pages): real HTML, so a client with no JavaScript, and a
+             crawler, can read what DSIM is. New tab, for the same reason as the external links. -->
+        <a href="/guides" target="_blank" rel="noopener noreferrer">Guides</a>
+        <a href="/faq" target="_blank" rel="noopener noreferrer">FAQ</a>
+        <a href="/about" target="_blank" rel="noopener noreferrer">About</a>
         <a href="/decode/changelogs">Changes</a>
         <a href="/decode/contributors">Contributors</a>
         <!-- external, so same rule as the sponsor link above: never a same-frame

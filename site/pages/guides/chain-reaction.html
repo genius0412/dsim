@@ -1,0 +1,65 @@
+<!--
+title: Chain Reaction in DSIM
+description: What Chain Reaction is, and how DSIM approximates it: the match flow, the particle physics, the robot builder, the HUD, the fouls and the limits.
+nav: Chain Reaction
+order: 80
+schema: article
+updated: 2026-11-27
+-->
+<h1>Chain Reaction in DSIM</h1>
+<p class="lede">Chain Reaction is not a FIRST Tech Challenge game. It is the Unofficial FTC Discord's CAD Competition game, and DSIM carries a rough, for-fun approximation of it. This page describes that approximation.</p>
+
+<aside class="note">Chain Reaction in DSIM is for fun. Robots here do not drive, shoot or score like the real ones will, so do not base CAD decisions on it. DSIM is an independent project. It is not affiliated with, sponsored by or endorsed by FIRST, including FIRST Tech Challenge, or by any of their partners. DSIM does not reproduce the competition's rules, so read the competition's own manual for them. The first time you open Play with Chain Reaction loaded, a dialog says much the same.</aside>
+
+<h2 id="a-match">A match from countdown to final score</h2>
+<p>You pick a mode from Play and start. After the countdown the timer panel moves through PRE-MATCH, AUTONOMOUS, TRANSITION, DRIVER-CONTROLLED and END GAME, the same phase names as the other games. Robots can move only in AUTONOMOUS and DRIVER-CONTROLLED, and you drive yourself through both. The bar shows MATCH OVER until the field has come to rest, then FINAL.</p>
+<p>Chain Reaction is a full scored match. Online it is ranked and has records and leaderboards under its own boards, separate from DECODE and BIOBUZZ. See <a href="/guides/online-play">online play</a>.</p>
+
+<h2 id="elements">Which parts are physics and which are scripted</h2>
+<ul>
+<li><strong>Robots</strong> are rigid bodies in the same Rapier 2D engine as DECODE, with the same drivetrain model. See <a href="/guides/how-the-physics-works">how the physics works</a>.</li>
+<li><strong>Particles</strong> are not in the physics engine. Chain Reaction has 300 of them and each one is simulated by code written for this game: a simple integrator plus a spatial-hash pass that keeps them from overlapping, so the cost stays low. Particles on the floor, in flight and in robot hoppers always add up to 300, because nothing is consumed.</li>
+<li><strong>The accelerator</strong> is scripted. A particle that crosses its opening scores at that instant, keeps its momentum, bounces around inside the goal box, and is ejected back onto the field after a short dwell with randomised power and spread.</li>
+<li><strong>Pre-match randomisation</strong> is simulated rather than skipped: half the particles are staged inside each accelerator and fired out during PRE-MATCH, so each match starts from a different scatter.</li>
+<li><strong>Catalysts, ring stands, hooks and the Lab Area</strong> are scripted rules. Whether a robot has ascended or parked is read from its position, and the AUTONOMOUS descent is latched so a robot that came down keeps it all match.</li>
+<li><strong>Beams</strong> on the field are terrain, handled wheel by wheel. See below.</li>
+</ul>
+
+<h2 id="terrain">Beams and ground clearance</h2>
+<p>A robot drags only while one of its four wheels is actually on a beam. A robot straddling a beam with all four wheels down rolls over it without drag, and crossing it square is two separate bumps, front axle then rear. Raising your ground clearance lets you cross a beam, but it raises the centre of gravity, which makes the robot slower to respond. Swerve is penalised more than the others, because tall modules tip and scrub. A raised centre of gravity does not weaken your pushing force in the sim, only your speed and turn rate.</p>
+<p>A strafing mecanum robot is stopped by a beam instead of dragged over it, because a mecanum wheel's small rollers cannot climb the tube sideways. Tank, swerve and X-drive are not blocked this way. The beam is drawn taller than it is, with a bob and shudder as a robot crosses. That is cosmetic: the physics uses the real height.</p>
+
+<h2 id="robot">The robot and the builder</h2>
+<p>The general trade-offs are in <a href="/guides/building-a-robot">building a robot</a>. The Chain Reaction choices are:</p>
+<ul>
+<li><strong>Shooter:</strong> Turret shooter, Twin turret, Drum shooter or Dumper. A turret aims itself, with a limited slew rate, so a sudden shove can make shots miss while it catches up. A Twin turret is only slightly faster and holds less. A Drum shooter streams single particles from a random spot along its rollers. A Dumper throws the whole hopper at once at short range. The Drum and the Dumper aim by turning the robot. All of them lead the target, because a launched particle inherits the chassis velocity.</li>
+<li><strong>Shooter mount:</strong> turrets can sit at any of nine chassis positions. A Drum or a Dumper fires over one of four edges: FRONT, BACK, LEFT or RIGHT.</li>
+<li><strong>Intake:</strong> a Sweeper, mounted FRONT, BACK, SIDES or FRONT+BACK. The drawn bars are the pickup area, and the mount also changes the collision footprint.</li>
+<li><strong>Catalyst:</strong> Claw arm, Claw + catapult, Turret claw or Rail turret claw, each with a different reach and speed. The arm's usable reach depends on how small you build the chassis.</li>
+<li><strong>Ground clearance</strong> and <strong>Ball storage</strong> sliders. The storage cap is derived from the footprint, the shooter type and the intake mount.</li>
+</ul>
+<p>Start poses are TOP or BOTTOM roles, meaning which Lab corner, and a canvas editor places the robot with live legality feedback.</p>
+
+<h2 id="hud">What the HUD shows</h2>
+<ul>
+<li>The score bar: red score, timer with phase label, blue score.</li>
+<li>A breakdown row with PARTICLES, ASCENDED or PARKED on a phone, and a FOULS chip.</li>
+<li>A multiplier badge written like ×2, and four catalyst pips that fill as catalysts are seated.</li>
+<li>A prompt icon when a catalyst is in reach to pick up or place, or when you are carrying one.</li>
+<li>A storage gauge with the count of particles you hold against your capacity.</li>
+<li>An ascended or parked status card.</li>
+</ul>
+
+<h2 id="automation">What the sim does for you</h2>
+<p>When a shot misses the accelerator, a person on a real field would pick the particle up and throw it back in. The sim does that for you: missed particles are retrieved and returned to play. Firing and intake have optional Auto fire and Auto intake assists in the Driving panel. Turretless shooters also turn the robot toward the goal while you hold fire, and this assist is always on.</p>
+
+<h2 id="fouls">Fouls the sim calls</h2>
+<p>Only two contact fouls are called, both credited to the other alliance. The HUD names them by code: <code>G06</code> for contacting an opponent that is entirely in its own half during AUTONOMOUS, and <code>G05</code> for contacting an opponent that is ascending during END GAME. Each fires once when contact starts and again if it is re-entered. Other rules are either built into the geometry, so they cannot be broken, or not modelled. The competition's own manual is the authority.</p>
+
+<h2 id="not-modelled">What is not modelled or is simplified</h2>
+<ul>
+<li>Particles are a custom simulation, not rigid bodies in the physics engine. They do not behave exactly like real wiffle balls.</li>
+<li>Several dimensions in the code are approximated from descriptions, not measured from drawings, and are flagged as such by the developers.</li>
+<li>No AI opponents and no guided tutorial exist for this game. Practice setup can seat inert Dummy robots as obstacles.</li>
+</ul>
+<p>Next: <a href="/guides/driving">driving</a>, or <a href="/chain">open Chain Reaction in DSIM</a>.</p>

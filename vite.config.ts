@@ -4,6 +4,7 @@ import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { zenithBuildChannel, zenithFallbackPlugin, zenithMissing, zenithRequired } from './scripts/zenith-fallback.mjs';
+import { sitePagesPlugin } from './scripts/sitePlugin.mjs';
 
 // a stable build id (git sha, timestamp fallback) baked into the client AND emitted
 // to /version.json, so a running client can detect that a newer build has deployed.
@@ -87,6 +88,15 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     zenithFallback(),
     react(),
+    // the static content pages, the generated sitemap and 404.html (docs/area/monetization.md,
+    // "Static content pages"). Emits nothing into the desktop build; stamps noindex on every
+    // non-stable channel.
+    sitePagesPlugin({
+      root: ROOT,
+      channel: zenithBuildChannel(loadEnv(mode, ROOT, 'VITE_')),
+      electron: process.env.ELECTRON === '1',
+      env: loadEnv(mode, ROOT, 'VITE_'),
+    }),
     {
       name: 'emit-version-json',
       generateBundle() {

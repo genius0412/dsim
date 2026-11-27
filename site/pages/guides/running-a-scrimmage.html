@@ -1,0 +1,62 @@
+<!--
+title: Running a practice scrimmage with DSIM
+description: How a mentor or captain can run a team practice event with DSIM: private rooms, the LAN host mode, the desktop app, and a checklist for the day.
+nav: Running a scrimmage
+order: 100
+schema: article
+updated: 2026-11-27
+-->
+<h1>Running a practice scrimmage with DSIM</h1>
+<p class="lede">A mentor or captain can run a team practice event with private rooms, a LAN room on the venue network, or the desktop app. This page says what each one needs and where it stops.</p>
+
+<h2 id="options">Three ways to run it</h2>
+<table>
+<thead><tr><th>Option</th><th>Needs</th><th>Counts for ratings and boards</th></tr></thead>
+<tbody>
+<tr><td>Private room</td><td>Internet for everyone, a browser</td><td>No</td></tr>
+<tr><td>LAN room hosted from a browser tab</td><td>One signed-in host, everyone on the same network, internet for a moment at the start</td><td>No</td></tr>
+<tr><td>LAN server from the desktop app or a terminal</td><td>One host computer, everyone on the same network</td><td>No</td></tr>
+</tbody>
+</table>
+<p>Ranked play and the leaderboards belong to the public servers, and none of these three touches them.</p>
+
+<h2 id="private-rooms">Private rooms</h2>
+<p>This is the simplest setup. One person opens <a href="/decode/modes">Play</a>, chooses <strong>New room</strong>, picks 1v1, 2v2 or Custom, and presses <strong>CREATE ROOM</strong>. They read out the six-character code. Everyone else uses <strong>Browse rooms</strong>, then <strong>Join with a code</strong>. Nobody needs an account for this, and everyone must pick the same region.</p>
+<p>A room seats four drivers. A custom room also allows eight watchers, which suits a mentor who wants to follow along without driving. <a href="/guides/online-play">Online play, ranked and replays</a> covers the room screen: seats, sides, bots (BIOBUZZ only) and rematches.</p>
+<p>Signed-in players get each match in their history with a replay, so you can watch the match you just played together.</p>
+
+<h2 id="competitions">Competitions</h2>
+<p>DSIM has a competition feature modelled on an FTC event: registration, a qualification schedule, rankings, alliance selection and a playoff bracket. Each called match opens a staged room, and only the drivers on that match's roster can take a seat. Called matches are unranked and do not move anyone's rating.</p>
+<p>Creating a competition is restricted. On the public site only DSIM staff can make one, and the <strong>New competition</strong> button appears only for accounts allowed to. Staff-run events are marked <strong>Official</strong> and listed under <strong>Competitions</strong> on the Play screen. A signed-in player can register for one while it is open for registration. For your own team's practice bracket, use private rooms.</p>
+
+<h2 id="lan">LAN host mode</h2>
+<p>LAN play keeps a match on your own network. It is under <strong>LAN</strong> in the Multiplayer group on Play. A banner on every screen reads <strong>LAN game</strong> and <strong>not ranked</strong>.</p>
+<h3 id="lan-tab">Hosting from a browser tab</h3>
+<p>On the LAN screen, <strong>Host room</strong> and then <strong>HOST ROOM</strong> start a room that lives in your tab. Nothing is installed, and it works on a school Chromebook. The host must be signed in, because the match is saved to the host's account afterwards. The screen gives a six-character code. Guests choose <strong>Join room</strong>, type it, and press <strong>JOIN</strong>. Guests do not need an account, but both sides must be on the same network.</p>
+<p>The tab needs the internet for a moment so that guests can find the host. After that the match runs over your network. Keep the host's tab visible: a hidden tab can be slowed by the browser, and the screen warns the host if that starts to happen. The host's computer runs the simulation for the room, so use the strongest machine you have.</p>
+<h3 id="lan-server">Hosting without a browser</h3>
+<p>Under <strong>Host without browser</strong> the same screen shows four commands: clone the code, change into its folder, run <code>npm ci</code>, then run <code>npm run lan</code>. It needs Node.js and Git on macOS, Windows or Linux. Setting up needs the internet once, and after that the server works with none. Players open the address the terminal prints in a browser on the same network and install nothing. A guest who types a LAN address into the live site is blocked by the browser, and the screen then names the address to open instead.</p>
+<p>The desktop app does the same without a terminal. In the desktop app the LAN screen shows <strong>HOST ROOM</strong> for a server on that computer, then the addresses for guests to open, and <strong>PLAY ON MY SERVER</strong> for the host. The host must be signed in.</p>
+<h3 id="lan-limits">What a LAN room cannot do</h3>
+<ul>
+<li>No ranked matches, ratings, leaderboards or records. Those belong to the public servers.</li>
+<li>Hosting from a tab or the desktop app needs a signed-in account, so sign in before the event while you have a connection.</li>
+<li>The host keeps the replays. The last 40 LAN matches stay on the host's computer, and a signed-in host can save them to their account.</li>
+<li>A room seats four drivers, the same as online.</li>
+</ul>
+
+<h2 id="desktop">The desktop app</h2>
+<p>The <a href="/decode/download">download page</a> offers Windows (an installer, or a portable .exe that runs from a folder or USB stick), macOS (a universal .dmg) and Linux (an AppImage). The app is about 120 MB. It loads the live site when it can and falls back to a bundled copy when there is no connection, so solo practice and free drive work offline. Online rooms and ranked need a connection. The Windows installer and the Linux AppImage install their own updates. The macOS build and the portable .exe can only point you to the download page, so update those before the event.</p>
+<p>The desktop app suits a venue with poor or filtered Wi-Fi: one laptop hosts a LAN server and the other computers join in a browser.</p>
+
+<h2 id="checklist">Checklist for the day</h2>
+<ol>
+<li>Make sure every driver has a controller or knows the keys. Send them <a href="/guides/controls">Controls and gamepads</a> first, and have them test a pad in free drive.</li>
+<li>For a LAN, sign in on the host machine before leaving home. If the venue may have no internet, install the desktop app on the host, or prepare the terminal setup, and test it once at home.</li>
+<li>For private rooms, agree on one region and have the host create the room before people sit down.</li>
+<li>Write the room code or LAN address where everyone can see it.</li>
+<li>Run a first match with nothing at stake to find the machines that struggle. A red dot in the connection read-out is the sign. <a href="/guides/online-play">Online play</a> explains it.</li>
+<li>Rotate who drives between matches.</li>
+<li>Afterwards, open match history and watch the replays together. Pick a <a href="/guides/practice-routine">practice routine</a> for next week from what you see.</li>
+</ol>
+<p>Which game to play is up to the team: <a href="/guides/decode">DECODE</a>, <a href="/guides/biobuzz">BIOBUZZ</a> or <a href="/guides/chain-reaction">Chain Reaction</a>. A code joins a room in the game selected on the home page, so change the game there first if a join is refused.</p>

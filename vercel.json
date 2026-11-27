@@ -28,7 +28,11 @@
       "destination": "/api/download?asset=:asset"
     },
     {
-      "source": "/((?!assets/|api/|download/).*)",
+      "source": "/((?:decode|chain|biobuzz)(?:/.*)?)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/((?:play|replay|profile|competitions|configure|records|my-robot|leaderboard|stats|modes|match-setup|solo-setup|practice-setup|lobby|rooms|watch|discord-lobbies|duo-record|record|ranked|lan|download|contributors|privacy|terms|donate|changelogs|account|admin)(?:/.*)?)",
       "destination": "/index.html"
     }
   ],

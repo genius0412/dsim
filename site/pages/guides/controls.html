@@ -1,0 +1,85 @@
+<!--
+title: Keyboard and gamepad controls in DSIM
+description: The default keyboard and gamepad bindings, how to rebind them, hold versus toggle, and what to check when a controller is not seen or maps wrongly.
+nav: Controls and gamepads
+order: 40
+schema: article
+updated: 2026-11-27
+-->
+<h1>Keyboard and gamepad controls in DSIM</h1>
+<p class="lede">Every default binding, where to change it, and a checklist for a controller that does nothing or drives the wrong way.</p>
+
+<h2 id="where">Where the controls are</h2>
+<p>Open <a href="/decode/configure/controls">Configure, Controls</a>. At the top is a switch: <strong>All games</strong> holds the controls every game shares, and each game has its own entry for the controls only it uses. Intake and Shoot start from the All games binds, and a game's entry can override them. Each action shows a keyboard column and a gamepad column.</p>
+<p>Click a key cap to rebind it, then press the new key. Esc cancels. Esc itself can never be bound, because it opens the menu. The <code>+</code> cap at the end of a row adds a second key for the same action. To remove a key, arm it and press Backspace or Delete. An action can carry up to eight binds per device.</p>
+<p>If a key is already used by another action in the same game, DSIM refuses the bind and names the action that holds it. It never takes a key away silently. Two actions from different games may share a key, because no game uses both. That is why Place POLLEN and Catalyst both default to <kbd>C</kbd>.</p>
+
+<h2 id="defaults">Default bindings</h2>
+<p>Gamepad buttons use the app's labels for a standard layout. LS and RS are the stick clicks.</p>
+<table>
+<thead>
+<tr><th>Action</th><th>Keyboard</th><th>Gamepad</th><th>Games</th></tr>
+</thead>
+<tbody>
+<tr><td>Forward, Back</td><td><kbd>W</kbd>, <kbd>S</kbd></td><td>Drive stick, up and down</td><td>All</td></tr>
+<tr><td>Strafe left, Strafe right</td><td><kbd>A</kbd>, <kbd>D</kbd></td><td>Drive stick, left and right</td><td>All</td></tr>
+<tr><td>Turn left, Turn right</td><td><kbd>←</kbd> or <kbd>Q</kbd>, <kbd>→</kbd> or <kbd>E</kbd></td><td>Other stick, left and right</td><td>All</td></tr>
+<tr><td>Tank: right side forward, back</td><td><kbd>↑</kbd>, <kbd>↓</kbd></td><td>Right stick, up and down (left side: left stick)</td><td>All, tank drivetrain</td></tr>
+<tr><td>Intake</td><td><kbd>SHIFT</kbd> or <kbd>K</kbd></td><td>LT</td><td>All</td></tr>
+<tr><td>Shoot</td><td><kbd>SPACE</kbd></td><td>RT</td><td>All</td></tr>
+<tr><td>Swap wheel set (Butterfly)</td><td><kbd>B</kbd></td><td>RB</td><td>All</td></tr>
+<tr><td>Flip front</td><td><kbd>F</kbd></td><td>Y</td><td>All</td></tr>
+<tr><td>Park mode</td><td><kbd>P</kbd></td><td>X</td><td>All</td></tr>
+<tr><td>Start match</td><td><kbd>ENTER</kbd></td><td>START</td><td>All</td></tr>
+<tr><td>Restart</td><td><kbd>R</kbd></td><td>BACK</td><td>All</td></tr>
+<tr><td>Menu</td><td><kbd>ESC</kbd> (fixed)</td><td>D-RIGHT</td><td>All</td></tr>
+<tr><td>Next flywheel speed</td><td><kbd>Z</kbd></td><td>RS</td><td>DECODE</td></tr>
+<tr><td>Catalyst pick up / place</td><td><kbd>C</kbd></td><td>LB</td><td>Chain Reaction</td></tr>
+<tr><td>Catapult throw</td><td><kbd>V</kbd></td><td>LS</td><td>Chain Reaction</td></tr>
+<tr><td>Place POLLEN</td><td><kbd>C</kbd></td><td>LB</td><td>BIOBUZZ</td></tr>
+<tr><td>Place NECTAR</td><td><kbd>X</kbd></td><td>D-UP</td><td>BIOBUZZ</td></tr>
+<tr><td>Pass to partner</td><td><kbd>V</kbd></td><td>LS</td><td>BIOBUZZ</td></tr>
+<tr><td>Deploy ramp</td><td><kbd>Z</kbd></td><td>RS</td><td>BIOBUZZ</td></tr>
+<tr><td>Reverse intake</td><td><kbd>;</kbd></td><td>D-DOWN</td><td>BIOBUZZ</td></tr>
+<tr><td>NECTAR bar</td><td><kbd>'</kbd></td><td>B</td><td>BIOBUZZ</td></tr>
+<tr><td>Human player: enter NECTAR</td><td><kbd>N</kbd></td><td>D-LEFT</td><td>BIOBUZZ</td></tr>
+<tr><td>Switch 2D / 3D view, Next camera, Camera higher, Camera lower</td><td><kbd>T</kbd>, <kbd>L</kbd>, <kbd>I</kbd>, <kbd>O</kbd></td><td>None</td><td>BIOBUZZ</td></tr>
+</tbody>
+</table>
+<p>The A button is unbound by default. Keyboard and gamepad work at the same time: their inputs are added and clamped, so you can drive on the stick and press keys for the rest.</p>
+<p>On a Russian, Greek, Hebrew, Arabic or Korean keyboard layout, letter binds still work from the physical key positions.</p>
+
+<h2 id="hold-toggle">Hold or toggle</h2>
+<p>The <strong>Hold or toggle</strong> card gives each of these actions a Hold and a Toggle button. By default, Intake, Shoot, Place NECTAR, Pass to partner and Reverse intake act while the key is held. Deploy ramp, NECTAR bar, Swap wheel set, Flip front and Park mode flip on each press. The choice covers keyboard and gamepad together and is the same in every game. It changes only what your controls send, so replays are unaffected.</p>
+
+<h2 id="gamepad">Gamepad setup</h2>
+<p>The Driving card holds most gamepad settings:</p>
+<dl>
+<dt>Drive stick</dt>
+<dd>Left or Right. The other stick's horizontal axis turns the robot.</dd>
+<dt>Turn with</dt>
+<dd>The other stick, or Triggers. With Triggers, LT turns left and RT turns right, analog. Any bind on LT or RT is paused, not deleted, and returns when you switch back. Shoot and Intake sit on the triggers by default, so a trigger-turning map has no gamepad Shoot or Intake until you bind them to other buttons.</dd>
+<dt>Stick deadzone</dt>
+<dd>0 to 40 percent, default 12. Applied radially.</dd>
+<dt>Drive curve, Turn curve</dt>
+<dd>1.0 (linear) to 3.0. Higher values soften the response near center. Each has its own slider.</dd>
+<dt>Stick axes</dt>
+<dd>For controllers with a non-standard layout. See the checklist below.</dd>
+</dl>
+<p>The Gamepad card holds the rest. <strong>Trigger threshold</strong> (10 to 90 percent of travel, default 35) is how far a trigger must move to count as pressed. <strong>Combo wait</strong> (20 to 200 ms, default 80) is how long a button that belongs to a combo waits before firing alone, and the slider is disabled until a combo is bound. <strong>Controller menu navigation</strong> lets a connected controller move around the menus. In a match the controller drives only the robot.</p>
+<p>Two or three buttons held together can be bound as a combo: hold them while binding.</p>
+
+<h2 id="troubleshooting">Controller not seen, or mapped wrongly</h2>
+<ol>
+<li><strong>Press a button first.</strong> A browser shows a controller to a page only after a button press on it. If Controls says "No controller found. Press a button on it first.", do that and look again.</li>
+<li><strong>Check which device DSIM reads.</strong> Browsers also list wheels, pedals, throttles and some keyboards as game controllers. DSIM reads the device that most recently produced a button or stick event, so touch the controller you mean to use. A device with a button stuck down or a stick resting at its end stop produces no events. A second device that keeps sending input can still take over while your controller sits idle for about a second and a half, so unplug it if that happens.</li>
+<li><strong>The robot spins on its own or never turns.</strong> The browser reports some controllers (generic USB pads, PlayStation and Switch pads in Firefox, most pads on Linux) without the standard layout. Their sticks are on different axes, and a trigger can be read as a stick. In Controls, Driving, press the <strong>STANDARD</strong> button next to Stick axes, then push the left stick right, the left stick down, the right stick right and the right stick down when asked. DSIM then reads that controller with your map. A standard controller ignores the map, and the <code>×</code> next to it resets it. If every pad you have is already standard, the app says so.</li>
+<li><strong>A button seems dead right after the menu.</strong> The Menu button (D-RIGHT by default) is ignored until you release it, so the press that closes the menu cannot also fire a shot. This is on purpose. Change the button in the Menu row of the Match card.</li>
+<li><strong>Button labels.</strong> Buttons are bound by index and named as on a standard layout (A, B, X, Y, LB, RB and so on). On a controller without that layout, a label can differ from what is printed on it. Rebinding still works, because you bind by pressing the button you want.</li>
+<li><strong>Known gaps.</strong> Only buttons are read for actions. A trigger the browser reports as an axis cannot be bound to Shoot or Intake, and a D-pad reported as an axis is not read. There is one stick map, shared by every non-standard controller on your account.</li>
+<li><strong>Keyboard ignored.</strong> If a banner says "Your keystrokes are going somewhere else. Click the field to drive.", the window does not have keyboard focus. Click the game. Keys are also ignored while a text box has focus.</li>
+</ol>
+<p>The desktop app is built on Chromium, the engine behind Chrome, and reads controllers through the same browser interface. Touch controls are customised from the same Controls screen, under Touch controls.</p>
+
+<h2 id="tutorial">Tutorial</h2>
+<p>DECODE and BIOBUZZ have a tutorial that prompts you through the controls, and Chain Reaction has none. Start it from the tutorial row in Controls, or from the offer on the <a href="/decode/modes">Play screen</a>. What the drive settings do in the simulation is in <a href="/guides/driving">driving technique</a>, and <a href="/guides/practice-routine">a practice routine</a> shows how to use them in a session.</p>

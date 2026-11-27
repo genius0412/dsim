@@ -1,0 +1,59 @@
+<!--
+title: Driving technique in the DSIM simulator
+description: How field-centric and robot-centric drive, the driver assists, strafing, intake approaches and pushing work in DSIM, and where a match run loses time.
+nav: Driving
+order: 30
+schema: article
+updated: 2026-11-27
+-->
+<h1>Driving technique in the DSIM simulator</h1>
+<p class="lede">What the drive model does with your inputs, and what that means for your lines, your intake approaches and contact with other robots.</p>
+
+<h2 id="centric">Field-centric and robot-centric</h2>
+<p>The setting is <strong>Drive style</strong>, in the Driving panel of the <a href="/decode/configure/robot">robot page</a>, with the choices Robot-centric and Field-centric. It is saved with the robot. A blank custom robot starts Field-centric. The preset robots load Robot-centric.</p>
+<p>In Field-centric, stick up means away from your alliance wall, whatever way the robot is facing. The sim turns the stick into a field direction first and then into the robot's own frame, so rotating the robot never changes where the stick sends it.</p>
+<p>In Robot-centric, stick up is the robot's forward and stick right is a strafe to the robot's right. After you turn 90 degrees, the same stick direction goes somewhere else on the field. Only here does <strong>Flip front</strong> do anything. It reverses the drive stick so the other end of the robot leads, and the HUD shows a REVERSED chip. In Field-centric it is ignored, because translation is already in the field frame.</p>
+<p>In BIOBUZZ 3D, the chase camera takes its direction from the robot's heading, so the picture turns with the robot. If you use that camera, Robot-centric may feel more natural.</p>
+
+<h2 id="assists">The driver assists</h2>
+<dl>
+<dt>Auto intake</dt>
+<dd>The intake runs whenever the hopper has room. The default is on. The DECODE hopper holds three artifacts.</dd>
+<dt>Auto fire</dt>
+<dd>The robot fires by itself when it has a piece and is in its launch zone. The default is on. The row is hidden in a game that has no auto fire. With a fixed launcher, a fixed hood or a setpoint flywheel in the build, auto fire releases only a shot that the sim's flight model, run forward, says would score. A shot you fire yourself is not checked: out of range, it leaves and misses.</dd>
+<dt>Park speed cap</dt>
+<dd>A slider from 0 to 100 percent in steps of 5, default 30. Park mode (<kbd>P</kbd>) multiplies your drive and turn commands by this value until you toggle it off. It can only be switched on while the robot can drive.</dd>
+<dt>Tank sticks</dt>
+<dd>Shown for a tank drivetrain only. <strong>One stick each</strong> (the default) drives on one stick and turns on the other. <strong>One side each</strong> gives each side its own control: on the keyboard <kbd>W</kbd> and <kbd>S</kbd> for the left side and the up and down arrows for the right, on a gamepad the left and right stick.</dd>
+</dl>
+<p>Aim assist is always on and is not a setting. In DECODE a turret tracks the firing solution by itself, with lead for your own motion, so you do not aim it. A build with a fixed launcher aims by turning the chassis, and aim assist turns it for you while Shoot is held.</p>
+
+<h2 id="strafe-turn">Strafing and turning</h2>
+<p>A tank has no strafe: sideways input is discarded. A mecanum drivetrain strafes at 80 percent of its forward speed. Swerve and X-drive strafe as fast as they drive forward. A Butterfly strafes at 76 percent with its mecanum wheels down and not at all with the traction set.</p>
+<p>On mecanum and X-drive, the wheels share one power budget. The sim adds the sizes of the forward, strafe and turn demands, and if the sum exceeds 1 it scales all three down. Holding forward and strafe together gives each half of its own top speed. Holding forward and a turn key halves the translation, which is why a lap with constant corrections is slower than a straight line. Swerve combines forward and strafe as a vector and then adds the turn.</p>
+<p>A keyboard key is all or nothing. A stick gives partial speed, and the deadzone and curve sliders reshape it. For slow precise work on a keyboard, use Park mode.</p>
+<p>The motor model follows a torque curve, so speed approaches the top asymptotically. At the builder's default of 500 rpm, a mecanum reaches half of its top speed in about a quarter of a second and 95 percent in about 1.1 seconds. A tank takes about 0.95 seconds. Braking is stronger than accelerating: from top speed the same mecanum stops in about 0.3 seconds. The speed table in <a href="/guides/how-the-physics-works">how the physics works</a> is at 435 rpm, so its top speeds are lower and its accelerations higher. The same page lists what draws power: the intake, the flywheel, swerve steering and high drive rpm slow the drive by up to 20 percent together.</p>
+<p>When you let go, <strong>Zero power</strong> decides whether the wheels brake or coast. It is set under Drivetrain in the <a href="/guides/building-a-robot">builder</a>, and a Coast robot keeps rolling and is easier to push.</p>
+
+<h2 id="intake">Approaching and collecting pieces</h2>
+<p>These are DECODE's intakes. They are mouths on the front of the robot, not magnets.</p>
+<ul>
+<li>Sloped and Triangle: two side slopes funnel pieces to a throat at the center, and the rollers swallow a piece once it arrives there. A piece off to one side is deflected inward, so an off-center piece is funneled in rather than missed. Triangle can take two pieces at once from a clump.</li>
+<li>Vector: a flat front as wide as the chassis. Capture is quick near the center and slower toward the sides, because the wheels have to move a side piece toward the center first.</li>
+<li>Hand loaded: no intake. The human player loads the robot while it sits in its loading zone.</li>
+</ul>
+<p>If you drive into a clump, the pieces you push never end up faster than the robot, so you can still catch them. When a piece the robot cannot take, such as one met with a full hopper, sits against a wall, the sim's tests show a robot 8 or 15 degrees off square squeezing it out along the wall and driving on. A dead-square hit is the one that stops it. Approach such pieces at a slight angle.</p>
+
+<h2 id="contact">Pushing and being pushed</h2>
+<p>Pushing force comes from drivetrain and weight. Tank pushes about twice as hard as mecanum, swerve sits between them, and X-drive is far weaker than any of them. A heavier robot pushes harder but accelerates more slowly. The push multipliers are in the <a href="/guides/how-the-physics-works">physics guide's drivetrain table</a>.</p>
+<p>Rotation is not locked. A hit off the robot's center turns it, more for a longer lever arm. In the sim's tests, a robot ramming an idle 16.5 inch wide chassis 2 inches off center turned it under 1 degree, and 12 inches off center about 8 degrees.</p>
+<p>Against a wall, contact has Coulomb friction, which grows with how hard you press. A robot held on a wall escapes poorly if it keeps driving into the wall. Stop commanding into it, then move along it. The sim also calls contact fouls such as pinning, and the HUD shows them as events and cards.</p>
+
+<h2 id="lost-time">Where time is lost</h2>
+<ul>
+<li>Combined turning and translation, from the shared power budget above.</li>
+<li>Short moves that end before the robot reaches top speed.</li>
+<li>Square hits on wall pieces, which stall the robot.</li>
+<li>Driving into a robot that is pushing back, which is a contest of drivetrain and weight, not of skill.</li>
+</ul>
+<p>To find your own losses, watch a recorded run at half speed (see <a href="/guides/practice-routine">A practice routine</a>). Controls are covered in <a href="/guides/controls">Controls and gamepads</a>, and the drive model in <a href="/guides/how-the-physics-works">How the physics works</a>.</p>

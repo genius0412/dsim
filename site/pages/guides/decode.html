@@ -1,0 +1,74 @@
+<!--
+title: DECODE in DSIM
+description: How DSIM simulates DECODE presented by RTX: the match flow, which parts are physics and which are scripted, the robot builder, the HUD and the fouls.
+nav: DECODE
+order: 60
+schema: article
+updated: 2026-11-27
+-->
+<h1>DECODE in DSIM</h1>
+<p class="lede">DECODE presented by RTX is the FIRST Tech Challenge game for 2025-26. This page describes how DSIM simulates it: what happens in a match, what is physics, what is scripted, and what is left out. It does not teach the rules.</p>
+
+<aside class="note">DSIM is an independent project. It is not affiliated with, sponsored by or endorsed by FIRST, including FIRST Tech Challenge, or by any of their partners. The rules, scoring and field drawings belong to FIRST. For any rules question, read the Competition Manual on <a href="https://ftc-resources.firstinspires.org/ftc/archive/2026/game">FIRST's DECODE game page</a>. If DSIM and the manual disagree, the manual is right.</aside>
+
+<h2 id="a-match">A match from countdown to final score</h2>
+<p>You start from Play, choose a mode (<a href="/guides/practice-routine">a practice routine</a> says what each one does) and press start. An announcer countdown runs first. Then the clock moves through the phases the HUD names: PRE-MATCH, AUTONOMOUS, TRANSITION, DRIVER-CONTROLLED and END GAME. Robots move only in AUTONOMOUS and DRIVER-CONTROLLED. They are held still in PRE-MATCH, TRANSITION and after the buzzer.</p>
+<p>You drive your own robot through AUTONOMOUS as well. After the buzzer the bar says MATCH OVER until the field has come to rest, then FINAL. Some points are only assessed once everything has stopped moving, so an artifact still rolling down the ramp at the buzzer can change the result.</p>
+
+<h2 id="physics-and-scripting">Physics and scripting</h2>
+<p>DSIM splits DECODE into parts that are real rigid bodies and parts that are scripted on purpose.</p>
+<ul>
+<li><strong>Robots</strong> are rigid bodies in the Rapier 2D physics engine. A shoved chassis spins, and pushing between robots is a force that depends on weight, gearing and power draw. See <a href="/guides/how-the-physics-works">how the physics works</a>.</li>
+<li><strong>Artifacts on the floor</strong> are also solved by the physics engine. An artifact pinned between a chassis and a wall is part of the contact, so a dead-centre pin stalls the robot while an off-centre one squirts out.</li>
+<li><strong>Artifacts in flight</strong> follow a computed arc. Crossing the goal opening takes an artifact into the goal.</li>
+<li><strong>Inside the goal and down the classifier ramp</strong> is scripted: a basin that jumbles artifacts, then a one-dimensional rail with stacking and gravity.</li>
+<li><strong>The gate</strong> is a simulated lever, not an on/off switch. A straight push toward the wall opens it, gravity swings it shut, and it cannot hover: it rests on whatever is under it. A tap lets a few artifacts out, then the flow gives out.</li>
+</ul>
+
+<h2 id="robot">The robot and the builder</h2>
+<p>You build under Configure, on the Robot tab. The general trade-offs are in <a href="/guides/building-a-robot">building a robot</a>. The DECODE-specific choices are:</p>
+<ul>
+<li><strong>Drivetrain:</strong> Mecanum, Tank, Swerve, X-drive or Butterfly, with a Drive RPM slider and a Zero power choice of Brake or Coast.</li>
+<li><strong>Intake:</strong> Sloped, Vector wheel, Triangle or Hand loaded. The intake is part of the footprint, so it cannot clip a wall or a goal. A Hand loaded robot is fed by the human player.</li>
+<li><strong>Colour sorter:</strong> an on/off toggle. A sorter robot fires the hopper colour that matches the next unfilled motif slot; otherwise it fires first in, first out.</li>
+<li><strong>Launcher:</strong> Turret aims itself; Fixed means you turn the robot to aim. The hood is Adjustable or Fixed, and the flywheel is Auto, One speed or Presets. A Flywheel inertia slider trades recovery between shots against weight and power draw.</li>
+</ul>
+<p>The turret never misses: DSIM solves the shot so the artifact reaches the goal opening. A Fixed launcher can miss, because it flies one arc and the flight and goal check decide the result. The sim refuses to fire outside a launch zone.</p>
+<p>You choose the starting pose in a canvas editor. Illegal poses show in red and cannot be saved. In a 2v2 the two robots take a Close and a Far role, and partners can swap by mutual agreement.</p>
+
+<h2 id="hud">What the HUD shows</h2>
+<ul>
+<li>The score bar: red score, the timer with its phase label, blue score. A YOU tag marks your alliance, and the motif shows as dots beside the timer.</li>
+<li>A breakdown row with CLASSIFIED and OVERFLOW artifact counts, PATTERN (banked points only, never a live count), RAMP, and a FOULS chip.</li>
+<li>A hopper column, a gate icon (closed, open, or forced open by the opponent) and a power gauge for what the intake and flywheel take from the drive motors.</li>
+<li>A card signal when a card is issued, with the rule code, and a REVERSED line if you have flipped the front.</li>
+<li>An event log line for each foul, naming the rule code.</li>
+</ul>
+
+<h2 id="automation">What the sim does for you</h2>
+<p>A real event has people DSIM does not. The human player is automated: from DRIVER-CONTROLLED onward it collects loose artifacts from the loading zone into an off-field box and places them one at a time on the grab row. It stands down while a robot is working that zone, so it does not race you for an artifact. In a 2-robot alliance the preload is split between the two robots. Practice setup can seat up to three inert Dummy robots as obstacles in Solo practice and Free drive.</p>
+<p>Your drive style also has two assists, Auto intake and Auto fire, in the Driving panel. With a Fixed launcher, Auto fire releases a shot only if the simulated arc would score.</p>
+
+<h2 id="fouls">Fouls the sim calls</h2>
+<p>The sim detects these and credits them to the other alliance. The HUD names each by code, and the codes are FIRST's:</p>
+<ul>
+<li>touching an opponent's gate, and artifacts drained from an opponent's ramp because you opened their gate (<code>G417</code>, <code>G418</code>);</li>
+<li>contact inside protected areas: the gate zone, the secret tunnel, the loading zone and the base (<code>G424</code>, <code>G425</code>, <code>G426</code>, <code>G427</code>);</li>
+<li>interference with the opponent during AUTONOMOUS (<code>G402</code>);</li>
+<li>controlling too many artifacts, including herding them (<code>G408</code>);</li>
+<li>holding an opponent in place while it tries to move (<code>G422</code>).</li>
+</ul>
+<p>Control of an artifact is judged by a proxy for a referee's eye: contact on a flat or concave face that carries the artifact somewhere, held for a set time. Clipping an artifact in passing does not count. The manual is the authority on what each rule means.</p>
+
+<h2 id="ranked">Scored and ranked</h2>
+<p>DECODE is a full scored match in DSIM. Online it feeds ranked play, records and leaderboards, with boards of its own. See <a href="/guides/online-play">online play</a>. Play offers a short tutorial on a device that has not done it yet, covering driving, intake, loading, scoring and returning to base.</p>
+
+<h2 id="not-modelled">What is not modelled or is simplified</h2>
+<ul>
+<li>The human player is a script. It makes no mistakes and takes no instructions.</li>
+<li>Artifacts in flight, in the goal basin and on the ramp are scripted by design, not solved as bodies.</li>
+<li>Referee judgement is replaced by measurable tests, such as a time-and-distance proxy for "intentional".</li>
+<li>Only the penalties listed above are called. Others in the manual are not.</li>
+<li>Your robot is modelled from motor curves and the builder's parts, not from CAD. A robot that works here still needs testing on a real field.</li>
+</ul>
+<p>Next: <a href="/guides/driving">driving technique</a>, or <a href="/decode">open DECODE in DSIM</a>.</p>
