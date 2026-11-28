@@ -11,6 +11,7 @@ import {
 import { autosMentioned } from '../auto/available';
 import { analyticsEnabled } from '../analytics';
 import { analyticsAllowed, setAnalyticsAllowed } from '../analyticsPref';
+import { gaSync } from '../ga';
 import { adsConfigured, cmpEnabled, showConsentSettings, AD_TFUAC } from '../ads/adsense';
 import { authClient, authEnabled } from '../lib/authClient';
 import { ExportUnavailableError, fetchMyExport } from '../net/api';
@@ -79,7 +80,8 @@ function StorageInventory() {
       </div>
       <div className="ds-panel-body stack">
         <p className="ds-hint">
-          DSIM sets no cookies. These are the keys it writes to your browser’s own storage.
+          These are the keys DSIM writes to your browser’s own storage. On the public website,
+          Google Analytics also sets two cookies of its own; see the Privacy page.
           Clearing your browser data for this site removes all of them; nothing here is
           transmitted unless the row says so.
         </p>
@@ -166,17 +168,21 @@ function AnalyticsRow() {
             disabled={!built}
             onChange={(e) => {
               setAnalyticsAllowed(e.target.checked);
+              gaSync();
               setOn(e.target.checked);
             }}
           />
           <span>Send anonymous usage counts</span>
         </label>
         <p className="ds-hint">
-          On by default, because it is cookieless and carries no identifiers: no user id,
+          DSIM’s own count is on by default, because it is cookieless and carries no identifiers: no user id,
           username, email or ad id, nothing that could link two visits. It counts pages reached,
           downloads taken and whether an ad rendered, which is what the presenting sponsor’s
-          monthly numbers are read off. Your browser’s Do Not Track or Global Privacy Control
-          signal switches it off on its own.
+          monthly numbers are read off. This switch is what turns the count off. Do Not Track is
+          not acted on. On the public website, the same switch also turns off Google Analytics.
+          Turning it off also removes the Google Analytics cookies. A browser that sends Global
+          Privacy Control never loads Google Analytics, but that signal does not stop DSIM’s own
+          cookieless count.
         </p>
         {/* the mechanism, folded (design review 08-20): true and worth publishing, but it is
             the answer to a second question, not what the switch does */}
@@ -241,9 +247,10 @@ function AdsRow() {
       </div>
       <div className="ds-panel-body stack start">
         <p className="ds-hint">
-          DSIM sets no cookies of its own. Where the web version shows advertising, Google
-          AdSense and its partners may set cookies or read a device identifier to serve and
-          measure ads. Ads are <strong>non-personalised by default</strong>
+          DSIM’s own code sets no cookies. On the public website, Google Analytics sets two
+          first-party cookies to count visits, except in the EEA, the United Kingdom and
+          Switzerland. Where the web version shows advertising, Google AdSense and its partners
+          may set cookies or read a device identifier to serve and measure ads. Ads are <strong>non-personalised by default</strong>
           {AD_TFUAC ? ', and every request is tagged as being for a user below the age of consent'
             : ''}
           , because this is a simulator for a school competition and most of the people driving

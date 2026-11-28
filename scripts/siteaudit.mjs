@@ -16,12 +16,13 @@
  * PART 3, THE LINKS INTO THE PAGES from the app (footer, #seo-home).
  */
 
+import vm from 'node:vm';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT_FILES, APP_SITEMAP, matchesAppRewrite } from './siteroutes.mjs';
 import { checkRoutes, readRouterSegments } from './siteroutecheck.mjs';
-import { CSS, FIRST_DISCLAIMER_HTML, LIMITS, SITE_URL, TOKENS, buildSite, plainText, readGameIds, readPagesDir, wordCount } from './sitegen.mjs';
+import { CSS, FIRST_DISCLAIMER_HTML, GA_DENY_REGIONS, LIMITS, SITE_URL, TOKENS, buildSite, gaSnippet, plainText, readGameIds, readPagesDir, wordCount } from './sitegen.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const USE_DIST = process.argv.includes('--dist');
@@ -172,7 +173,10 @@ for (const file of pageFiles) {
     }
   }
   if (/<script[^>]*\ssrc=/.test(html)) fail(rule('no external script'), 'a <script src> is present');
-  if (/adsbygoogle|googlesyndication|gtag|analytics/i.test(html)) fail(rule('no ads or analytics code'), 'found');
+  // the Google Analytics snippet is allowed exactly when the build set an id, and then only byte for byte
+  const gaId = /<script>\(function\(\)\{var I="(G-[A-Z0-9]{6,12})"/.exec(html)?.[1];
+  const htmlNoGa = gaId ? html.replace(gaSnippet(gaId), '') : html;
+  if (/adsbygoogle|googlesyndication|gtag|analytics|googletagmanager/i.test(htmlNoGa)) fail(rule('no ads or analytics code'), 'found');
   if (!plainText(html.slice(html.indexOf('<footer'))).includes(FIRST_TEXT)) fail(rule('footer carries the FIRST disclaimer'), 'wording missing or changed');
   for (const need of ['/decode/privacy', '/decode/terms', '/patch-notes']) if (!html.includes(`href="${need}"`)) fail(rule(`footer links ${need}`), 'missing');
   if (!/<a class="brand" href="\/">/.test(html)) fail(rule('wordmark links home'), 'missing');
@@ -225,6 +229,65 @@ console.log('      words: ' + wordsReport.map(([u, w]) => `${u} ${w}`).join(' | 
   offProd.length ? fail('alpha canonicals stay on production', offProd.join(', ')) : pass('alpha canonicals stay on production');
   const stableNoindex = [...built.files].filter(([k, v]) => k.endsWith('.html') && k !== '404.html' && /name="robots"/.test(v)).map(([k]) => k);
   stableNoindex.length ? fail('a stable build is indexable', stableNoindex.join(', ')) : pass('a stable build is indexable (only 404 is noindex)');
+}
+
+// Google Analytics on the static pages: absent unless a STABLE build sets a well-formed VITE_GA_ID
+{
+  const ID = 'G-TEST123456';
+  const GA = /googletagmanager/;
+  const html = (r) => [...r.files].filter(([k]) => k.endsWith('.html'));
+  const unset = html(built).filter(([, v]) => GA.test(v)).map(([k]) => k);
+  unset.length ? fail('with VITE_GA_ID unset no generated page mentions googletagmanager', unset.join(', ')) : pass('with VITE_GA_ID unset no generated page mentions googletagmanager');
+  const on = buildSite({ pages: sources, announcements: fixtureRows, channel: 'stable', gameIds, ga: ID });
+  const noSnippet = html(on).filter(([k, v]) => k !== '404.html' && !(GA.test(v) && v.includes(ID))).map(([k]) => k);
+  noSnippet.length ? fail('with VITE_GA_ID set every content page carries the snippet', noSnippet.join(', ')) : pass('with VITE_GA_ID set every content page carries the snippet', `${html(on).length - 1} pages`);
+  GA.test(on.files.get('404.html') ?? '') ? fail('404.html never carries the snippet', 'found one') : pass('404.html never carries the snippet');
+  const sn = on.files.get('about/index.html') ?? '';
+  /globalPrivacyControl/.test(sn) && /decodesim\.analytics/.test(sn) && /region:\[/.test(sn) && /allow_google_signals:false/.test(sn) && /send_page_view:false/.test(sn) && /ad_storage:'denied'/.test(sn)
+    ? pass('the snippet applies the gate, the consent defaults and the config') : fail('the snippet applies the gate, the consent defaults and the config', 'a piece is missing');
+  // run the snippet against stubs: it must load on the production host and nothing in the closed cases
+  const run = ({ host = 'www.playdsim.com', protocol = 'https:', dsim, gpc, store = {}, referrer = '', cookie = '' }) => {
+    const code = gaSnippet(ID).replace(/<\/?script>/g, '');
+    const appended = [];
+    const cookies = [];
+    const win = { dsim, dataLayer: undefined };
+    const ctx = {
+      window: win,
+      location: { hostname: host, protocol, origin: protocol + '//' + host, pathname: '/faq' },
+      navigator: { globalPrivacyControl: gpc },
+      localStorage: { getItem: (k) => (k in store ? store[k] : null) },
+      document: { referrer, head: { appendChild: (e) => appended.push(e) }, createElement: () => ({}), get cookie() { return cookie; }, set cookie(v) { cookies.push(v); } },
+      URL, encodeURIComponent, Date,
+    };
+    vm.runInNewContext(code, ctx);
+    return { loaded: appended.length, defined: win.dataLayer !== undefined, cookies, win };
+  };
+  const open = run({});
+  const closed = {
+    'the desktop shell (window.dsim)': run({ dsim: { isDesktop: true } }),
+    'file:': run({ host: '', protocol: 'file:' }),
+    'the alpha host': run({ host: 'alpha.playdsim.com' }),
+    'Global Privacy Control': run({ gpc: true }),
+    'the measurement switch off': run({ store: { 'decodesim.analytics': '0' } }),
+  };
+  const leaks = Object.entries(closed).filter(([, r]) => r.loaded || r.defined).map(([k]) => k);
+  open.loaded === 1 && open.defined && !leaks.length ? pass('the snippet loads on the production host and nothing is loaded or defined when the gate is closed') : fail('the snippet gate', `open loaded=${open.loaded}; still open for: ${leaks.join(', ')}`);
+  const ref = run({ referrer: 'https://example.org/a?q=secret' }).win.dataLayer.map((a) => a[0] === 'set' ? a : null).find(Boolean);
+  const ref2 = run({ referrer: 'https://www.playdsim.com/decode/profile/x' }).win.dataLayer.map((a) => a[0] === 'set' ? a : null).find(Boolean);
+  ref && ref[1].page_referrer === 'https://example.org/' && ref2 && ref2[1].page_referrer === 'https://www.playdsim.com/' ? pass('the snippet sets page_referrer to an origin (external) or this site root (same site)') : fail('the snippet referrer', JSON.stringify([ref, ref2]));
+  const ck = run({ store: { 'decodesim.analytics': '0' }, cookie: '_ga=GA1.1.1; _ga_ABC123=GS1; other=1' }).cookies;
+  ck.length > 0 && ck.every((c) => /^_ga(_ABC123)?=;expires=Thu, 01 Jan 1970/.test(c)) && !ck.some((c) => /^other=/.test(c)) ? pass('switching off removes the _ga cookies and nothing else') : fail('the snippet cookie clearing', ck.join(' | '));
+  const al = buildSite({ pages: sources, announcements: fixtureRows, channel: 'alpha', gameIds, ga: ID });
+  const alHit = html(al).filter(([, v]) => GA.test(v)).map(([k]) => k);
+  alHit.length ? fail('an alpha build never carries the snippet', alHit.join(', ')) : pass('an alpha build never carries the snippet');
+  const bad = buildSite({ pages: sources, announcements: fixtureRows, channel: 'stable', gameIds, ga: 'UA-1' });
+  html(bad).some(([, v]) => GA.test(v)) ? fail('a malformed id adds nothing', 'found one') : pass('a malformed id adds nothing');
+  const same = [...built.files].every(([k, v]) => bad.files.get(k) === v);
+  same ? pass('an unusable id leaves every generated file byte-identical') : fail('an unusable id leaves every generated file byte-identical', 'differs');
+  const ts = read('src/ga.ts');
+  const list = /GA_DENY_REGIONS[^=]*=\s*\[([^\]]*)\]/.exec(ts)?.[1].match(/'([A-Z]{2})'/g)?.map((x) => x.slice(1, 3)) ?? [];
+  list.length && list.join() === GA_DENY_REGIONS.join() ? pass('the static snippet and src/ga.ts deny analytics storage in the same regions', `${list.length}`) : fail('the static snippet and src/ga.ts deny analytics storage in the same regions', list.join());
+  if (USE_DIST && outputs.has('404.html') && GA.test(outputs.get('404.html'))) fail('dist 404.html carries no Google Analytics', 'found one');
 }
 
 // a failed patch-note fetch must not publish an empty indexable page

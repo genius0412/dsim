@@ -228,7 +228,7 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     storage: 'local',
     category: 'preference',
     purpose:
-      'Whether anonymous usage analytics are on. Absent means on, because the measurement is cookieless and carries no identifiers; the switch is below.',
+      'Whether anonymous usage analytics are on. Absent means on, because DSIM’s own measurement is cookieless and carries no identifiers. On the public website the same switch also controls Google Analytics. The switch is below.',
     retention: 'Until you clear your browser data.',
   },
   {

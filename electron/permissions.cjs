@@ -28,7 +28,7 @@ function permissionAllowed(permission) {
 }
 
 /**
- * ADS DO NOT RUN IN THE DESKTOP APP (`src/ads/adsense.ts` rule 1: AdSense does not permit
+ * ADS AND GOOGLE ANALYTICS DO NOT RUN IN THE DESKTOP APP (`src/ads/adsense.ts` rule 1: AdSense does not permit
  * serving inside a non-browser app wrapper). The shell loads the live site, and `index.html`
  * hardcodes the publisher tag for the web crawler, so the script request is cancelled here.
  * The page still loads: the tag is `async` and `AdsProvider` treats a missing `adsbygoogle` as
@@ -39,6 +39,13 @@ const AD_URL_PATTERNS = Object.freeze([
   '*://*.doubleclick.net/*',
   '*://*.googleadservices.com/*',
   '*://*.adtrafficquality.google/*',
+  // Google Analytics runs on the public website only (src/ga.ts); never in the desktop app
+  // a `*.host` match pattern covers the bare host too (Chrome match patterns, which Electron's
+  // webRequest filters follow)
+  '*://*.googletagmanager.com/*',
+  '*://*.google-analytics.com/*',
+  '*://analytics.google.com/*',
+  '*://*.analytics.google.com/*',
 ]);
 
 /**

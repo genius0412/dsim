@@ -1,4 +1,4 @@
-<!-- governs: src/ads/**, server/kofi.ts, src/legalText.ts, src/analytics.ts, src/analyticsPref.ts, src/pageviews.ts, src/pathScrub.ts, src/storageKeys.ts, server/analytics.ts, server/analyticsImport.ts, site/**, scripts/sitegen.mjs, scripts/siteroutes.mjs, scripts/sitePlugin.mjs, scripts/siteroutecheck.mjs, scripts/siteaudit.mjs, vercel.json, public/robots.txt -->
+<!-- governs: src/ads/**, server/kofi.ts, src/legalText.ts, src/analytics.ts, src/analyticsPref.ts, src/pageviews.ts, src/pathScrub.ts, src/ga.ts, src/storageKeys.ts, server/analytics.ts, server/analyticsImport.ts, site/**, scripts/sitegen.mjs, scripts/siteroutes.mjs, scripts/sitePlugin.mjs, scripts/siteroutecheck.mjs, scripts/siteaudit.mjs, vercel.json, public/robots.txt -->
 # Monetization — ads and the supporter tier
 
 Perks are cosmetic or convenience ONLY — never anything affecting how a robot drives or scores.
@@ -342,4 +342,42 @@ framework, no client bundle (`npm run bundleaudit` must not move).
   added only when the title does not already say DSIM. The 404 page has no canonical and no `og:url`.
 - **The FIRST sentence** in every page footer (`FIRST_DISCLAIMER_HTML`) is the wording of FIRST's
   trademark policy (rev. 2025-04-19, "What disclaimers do I have to use"). The audit pins it. No ads
-  code, no analytics on these pages (the app's analytics are first-party beacons from the app).
+  code. These pages carry no analytics of their own except the Google Analytics snippet below, which exists
+  only in a stable build that sets `VITE_GA_ID`.
+
+## Google Analytics (production website only)
+
+An advertising partner accepts visit counts only from Google Analytics, so GA4 is on the PRODUCTION
+WEBSITE and nowhere else. It counts visits; it is never used for advertising, and most visitors are
+teenagers.
+
+- **The gate** is `gaAllowed` in `src/ga.ts`; the app and the static pages both apply it. GA loads only
+  when ALL hold: the build has `VITE_GA_ID` matching `^G-[A-Z0-9]{6,12}$`; the build's first-party flag
+  `VITE_ANALYTICS=1` is on (the flag the Your data switch reads, so the switch is never greyed out while
+  GA runs); the host is `www.playdsim.com` or `playdsim.com` (from `SITE_URL`); not the desktop app or
+  `file:`; the Your data switch (`analyticsAllowed`) is on; `navigator.globalPrivacyControl` is not true.
+  Otherwise nothing of Google's is requested and nothing is defined on `window`. The desktop shell also
+  cancels the Google hosts (`electron/permissions.cjs`).
+- **Env**: `VITE_GA_ID`, set ONLY in Vercel's Production environment, next to `VITE_ANALYTICS=1`. Alpha and
+  every other build leave it unset and the generated HTML is byte-identical to before. A non-stable channel
+  never gets the snippet, and neither does a build without `VITE_ANALYTICS=1`.
+- **What this code sends**: `page_view` is the only event THIS CODE sends, no user id, no custom events.
+  Consent Mode: ad storage, ad user data and ad personalisation are denied everywhere; analytics storage is
+  denied in the EEA, GB, CH and the EU outermost regions (`GA_DENY_REGIONS`, no banner) and granted elsewhere.
+  Google signals and ad personalisation signals are off. `page_location` is the origin plus `gaPathOf`
+  (`normalizePath`, then only fixed router words survive, so a typed competition slug is `:slug` and an
+  unknown word is `:x`); `page_title` is `DSIM` plus that path; `page_referrer` is always set (an origin,
+  this site's root, or empty).
+- **The switch**: turning measurement off sets `ga-disable-<id>` at once and deletes the `_ga` and `_ga_*`
+  cookies (`gaSync`).
+- **Static pages** (`/about`, `/faq`, `/guides/*`, `/guides`, `/patch-notes`; not `404.html`) get an inline
+  snippet from `gaSnippet` in `scripts/sitegen.mjs`, with the same gate read at run time (hostname, desktop
+  shell, `file:`, `globalPrivacyControl`, the `decodesim.analytics` key). `siteaudit` runs it against stubs.
+- **Owner dashboard setting**: in the GA4 web stream, turn Enhanced measurement OFF (the whole toggle). With
+  it on, GA4 itself sends scroll, outbound click, file download, form and site-search events, and reacts to
+  history changes; this code cannot turn those off, and the app sends its own scrubbed page views.
+- **Privacy text** (`src/legalText.ts`) says this by place, with no build flag. Changing `LEGAL_UPDATED`
+  moves `LEGAL_VERSION`, which the game server records on acceptance. DEPLOY ORDER for any change of the
+  legal date: game server first, then the website; a tab opened before the deploy needs a reload. The client
+  accepts a recorded version at or after its own (`termsGateState`), so an older client does not loop.
+  Every signed-in account is asked to accept the terms once.

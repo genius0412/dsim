@@ -140,6 +140,7 @@ import {
 } from '../net/lanRuns';
 import { applyRouteMeta } from '../seo';
 import { trackPageview } from '../pageviews';
+import { gaPageview } from '../ga';
 import type { GameId } from '../games/types';
 import { chainDisclaimerSeen, markChainDisclaimerSeen } from '../chainDisclaimer';
 import { startSelectionLegal } from './startPositions';
@@ -803,6 +804,8 @@ export function App() {
     // and `trackPageview` scrubs the ids out of what it is given anyway; both halves are in
     // `src/pageviews.ts`, along with every gate that decides whether anything is sent at all.
     trackPageview(path, settings.game);
+    // Google Analytics, production website only: a no-op everywhere else (`src/ga.ts`)
+    gaPageview(path);
   }, [screen, route, settings.game]);
 
   // the site gate and the banner stack live beside this component (main.tsx): tell them

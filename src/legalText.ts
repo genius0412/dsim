@@ -27,6 +27,9 @@
 /**
  * Last substantive revision — shown on both pages.
  *
+ * November 28, 2026 (owner): Google Analytics 4 on the public website only, to count visits; the
+ * cookie, third-party and choices text says so, and nowhere else is it loaded.
+ *
  * November 26, 2026 (owner): imported robots in rooms. What other players receive when you play a
  * robot imported from CAD (its outline and measurements always; its picture and a lighter copy of
  * its model only if you share them), what a replay keeps of it, and the rule for what you may share.
@@ -39,7 +42,7 @@
  * Moving this asks EVERY signed-in account to accept the terms again, once — move it for a
  * material change, never for a typo.
  */
-export const LEGAL_UPDATED = 'November 26, 2026';
+export const LEGAL_UPDATED = 'November 28, 2026';
 
 /**
  * THE SAME REVISION, AS A SORTABLE KEY — what an acceptance is recorded against.
@@ -103,9 +106,9 @@ export const LEGAL_VERSION = legalVersionOf(LEGAL_UPDATED);
  *     that predates the checkbox: they have to accept once.
  *   a different string ⇒ **stale**. The terms changed; accept the new ones.
  *
- * A recorded version NEWER than this build’s is `stale` too, deliberately: it means a
- * client is running behind the deployed legal text, and asking again is harmless where
- * guessing which way time runs is not.
+ * A recorded version NEWER than this build’s is `ok` (both are ISO dates): this client is
+ * running behind the deployed legal text, and asking again would loop for ever, because
+ * accepting records the server's own, newer, version. Deploy the game server first, then the site.
  */
 export type TermsGateState = 'ok' | 'unknown' | 'never' | 'stale';
 
@@ -115,7 +118,13 @@ export function termsGateState(
 ): TermsGateState {
   if (recorded === undefined) return 'unknown';
   if (recorded === null || recorded === '') return 'never';
-  return recorded === current ? 'ok' : 'stale';
+  if (recorded === current) return 'ok';
+  // A recorded version AT OR AFTER this build's is accepted: the server records ITS OWN version, so a
+  // client built before a legal-date bump would otherwise loop on the dialog after the server moved on.
+  // Only two ISO dates are compared as text; anything else keeps the old rule (any difference is stale).
+  const ISO = /^\d{4}-\d{2}-\d{2}$/;
+  if (ISO.test(recorded) && ISO.test(current) && recorded > current) return 'ok';
+  return 'stale';
 }
 
 /** the two states that put a dialog in front of somebody */
@@ -162,10 +171,14 @@ You can play the entire single-player simulator **without an account and without
 sending us anything**. Signing in is only required for multiplayer, leaderboards,
 and saved records. If you never sign in, nothing below about accounts applies to you.
 
+One thing is different on the public website, www.playdsim.com: DSIM also uses Google
+Analytics there, to count visits. It is not loaded in the desktop app or on the alpha
+test site. It is described in its own section below, with how to turn it off.
+
 ## What is stored on your own device
 
-DSIM sets no cookies. What it uses instead is your browser’s own storage, and none of
-it is transmitted unless you sign in and your settings sync to your account. There are
+DSIM’s own code sets no cookies. What it uses instead is your browser’s own storage, and
+none of it is transmitted unless you sign in and your settings sync to your account. There are
 three kinds:
 
 - **Needed to play**: the match you are in, so a reload rejoins it instead of
@@ -175,9 +188,10 @@ three kinds:
 - **Your preferences**: theme, 2D or 3D, graphics quality, prediction, which
   announcements you have read, whether a panel is open. None of these is needed to
   play.
-- **Analytics**: nothing at all. The measurement described below is cookieless: it
-  sets no identifier, writes nothing to this device, and there is nothing here for it
-  to read on your next visit.
+- **Analytics**: nothing from DSIM’s own count. The measurement described below is
+  cookieless: it sets no identifier, writes nothing to this device, and there is nothing
+  here for it to read on your next visit. Google Analytics on the public website is the
+  exception and sets two cookies, described in its own section below.
 
 **Every key is listed on this page**, under “Your data” below, with what it holds and
 when it goes away. That table is generated from the list the app itself uses, so it
@@ -215,7 +229,9 @@ network service must. It is not stored in the database or used to build a profil
 We count how DSIM is used — which pages are reached, roughly where from, on what kind
 of device — because otherwise we are tuning a free tool by guesswork. This is measured
 by our own servers, not by an advertising network, and it is built so that it is unable
-to identify or follow you rather than merely promising not to.
+to identify or follow you rather than merely promising not to. Everything in this section
+is about DSIM’s own count. Google Analytics, which is used on the public website only, is
+a separate thing and has its own section below.
 
 **What a page view records.** The page you reached (with the address stripped of its
 query string, and of anything that identifies a match, a player or a room), the site
@@ -249,6 +265,35 @@ is switched off, and only its daily totals of the same kind were kept.
 **Turning it off.** A switch under “Your data” below stops every beacon from this
 browser the moment you set it. The desktop app and self-hosted servers send nothing at
 any time.
+
+## Google Analytics on the public website
+
+On the public website, www.playdsim.com, DSIM also uses **Google Analytics 4**, from
+Google, to count visits and sessions. It is not loaded in the desktop app or on the
+alpha test site. We use it because the advertising partner we are applying to accepts visit
+counts only from Google Analytics. It is separate from DSIM’s own count described above.
+
+**What Google receives.** Google sees your IP address when your browser connects, and
+works out an approximate location from it. It also receives the page address with names,
+room codes and ids removed, the site that linked you, and details of your browser and
+device. The cookie holds a random id that lets Google recognise the same browser on a
+later visit. No account id, username or email is sent.
+
+**What it is used for.** Measurement only. Advertising features and Google signals are
+turned off, and it is not used to personalise ads.
+
+**Cookies.** It sets first-party cookies, \`_ga\` and \`_ga_<id>\`, that last up to two
+years. In the EEA, the United Kingdom and Switzerland analytics storage is denied, so
+those cookies are not set there. Google may still receive cookieless pings from those
+places, without any cookie being set.
+
+**Stopping it.** Any one of these works. The usage-measurement switch under “Your data”
+below turns it off together with DSIM’s own count. A browser that sends Global Privacy
+Control never loads it. Turning the switch off also removes the Google Analytics cookies
+from this browser. Google’s own opt-out add-on, at
+[https://tools.google.com/dlpage/gaoptout](https://tools.google.com/dlpage/gaoptout),
+also works. Google’s privacy policy is at
+[https://policies.google.com/privacy](https://policies.google.com/privacy).
 
 ## Live status while you are connected
 
@@ -331,16 +376,23 @@ who is *visible*, not what is.
 
 ## Cookies and similar technologies
 
-DSIM itself sets **no cookies**. Your settings live in your browser’s own storage
+DSIM’s own code sets **no cookies**. Your settings live in your browser’s own storage
 (every key is listed under “Your data” below), and signing in uses a token held by our
 authentication provider. Neither is used to track you between sites. The usage
 measurement described above is cookieless and stores nothing on your device either — no
 identifier is set, so there is nothing for a later visit to read back; there is a switch
 for it under “Your data”.
 
+On the public website only, **Google Analytics** sets two first-party cookies, \`_ga\` and
+\`_ga_<id>\`, that last up to two years, so that it can tell a return visit from a new
+one. In the EEA, the United Kingdom and Switzerland analytics storage is denied and they
+are not set. See “Google Analytics on the public website” above for the rest, including
+how to stop it.
+
 Where the web version shows advertising, **Google AdSense** and its partners may
 set cookies or read device identifiers to serve and measure ads and to limit how
-often you see the same one. That is the only third-party cookie use on the site.
+often you see the same one. Apart from Google Analytics above, that is the only
+third-party cookie use on the site.
 
 ## Advertising
 
@@ -388,8 +440,10 @@ We use a small number of infrastructure providers, each acting on our behalf:
 - **Neon**: database and authentication.
 - **Fly.io**: the multiplayer game servers, which is also where the usage measurement
   above is counted. It is our own software on our own servers; no analytics company
-  receives it.
+  receives that count.
 - **Vercel**: hosting for the website.
+- **Google Analytics**: counts visits on the public website only. See “Google
+  Analytics on the public website” above.
 - **Google AdSense**, and **Google Funding Choices** as the consent tool: advertising
   on the web version.
 - **Ko-fi** and **PayPal**: payments.
@@ -443,7 +497,9 @@ request — by then there is nothing left that refers to you.
   friendships, blocks, and invites, immediately and permanently. If that button is
   unavailable for any reason, email us and we will do exactly the same thing by hand.
 - **Turn analytics off**: a switch under “Your data” below. It stops every beacon from
-  this browser as soon as you set it.
+  this browser as soon as you set it, and on the public website it also turns off Google
+  Analytics. A browser that sends Global Privacy Control never loads Google Analytics, and
+  Google’s opt-out add-on also works; see the Google Analytics section above.
 - **Advertising choices**: see the Advertising section above.
 - **Play anonymously**: do not sign in.
 

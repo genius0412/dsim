@@ -94,6 +94,8 @@ export function sitePagesPlugin({ root, channel, electron, env }) {
   const pagesDir = join(root, 'site/pages');
   const gameIds = readGameIds(root);
   const base = serverHttpBase(env, channel, root);
+  // the snippet needs the same build flag the Your data switch reads (VITE_ANALYTICS=1)
+  const gaId = (env.VITE_ANALYTICS || '').trim() === '1' ? env.VITE_GA_ID : '';
 
   // ---- dev: build once, reuse until site/pages changes ----
   let devSig = '';
@@ -104,7 +106,7 @@ export function sitePagesPlugin({ root, channel, electron, env }) {
     const pages = readPagesDir(pagesDir);
     const sig = signature(pagesDir, pages);
     if (!devBuild || sig !== devSig) {
-      devBuild = buildSite({ pages, announcements: null, channel, gameIds });
+      devBuild = buildSite({ pages, announcements: null, channel, gameIds, ga: gaId });
       devSig = sig;
       devPatch = null;
     }
@@ -127,7 +129,7 @@ export function sitePagesPlugin({ root, channel, electron, env }) {
         if (url === '/patch-notes' || url === '/patch-notes/') {
           rowsPromise ??= fetchAnnouncements(base);
           const rows = await rowsPromise;
-          if (!devPatch || devPatch.sig !== sig) devPatch = { sig, build: buildSite({ pages, announcements: rows, channel, gameIds }) };
+          if (!devPatch || devPatch.sig !== sig) devPatch = { sig, build: buildSite({ pages, announcements: rows, channel, gameIds, ga: gaId }) };
           r = devPatch.build;
         }
         if (r.errors.length) {
@@ -169,7 +171,7 @@ export function sitePagesPlugin({ root, channel, electron, env }) {
         );
       }
       // 2. the pages
-      const r = buildSite({ pages, announcements: await fetchAnnouncements(base), channel, gameIds });
+      const r = buildSite({ pages, announcements: await fetchAnnouncements(base), channel, gameIds, ga: gaId });
       if (r.errors.length) throw new Error(`site/pages failed validation (${r.errors.length}):\n  ${r.errors.join('\n  ')}`);
       for (const w of r.warnings) this.warn(w);
       for (const [fileName, source] of r.files) this.emitFile({ type: 'asset', fileName, source });

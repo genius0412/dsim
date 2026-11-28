@@ -383,13 +383,53 @@ const THEME_SCRIPT = `(function(){var p='system';try{p=localStorage.getItem('dec
 
 const LOGO = `<svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8fdcc2"/><stop offset="1" stop-color="#366758"/></linearGradient></defs><rect width="32" height="32" rx="7" fill="url(#lg)"/><g stroke="#14332a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="10.5" width="18" height="14.5" rx="3.4" fill="none"/><line x1="16" y1="14.6" x2="16" y2="5.5"/></g><circle cx="16" cy="17.7" r="3.1" fill="#14332a"/></svg>`;
 
+// ------------------------------------------------------------- Google Analytics --
+
+const GA_ID_RE = /^G-[A-Z0-9]{6,12}$/;
+/** the regions where analytics storage is denied: kept equal to `GA_DENY_REGIONS` in src/ga.ts (siteaudit checks) */
+export const GA_DENY_REGIONS = ['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'IS', 'LI', 'NO', 'GB', 'CH', 'GF', 'GP', 'MQ', 'YT', 'RE', 'MF', 'AX'];
+
+/**
+ * THE INLINE GOOGLE ANALYTICS SNIPPET for the static pages, or '' without a valid id. The same gate
+ * as `gaAllowed` in src/ga.ts, applied at run time: production host, no Global Privacy Control, and
+ * the app's own measurement switch (`decodesim.analytics` = '0' means off), and not the desktop shell
+ * (`window.dsim`, `file:`). Storage reads are wrapped. When off it also removes Google's cookies.
+ * The Vite plugin passes an id only when the build's `VITE_ANALYTICS` flag is on, the flag the switch reads.
+ * One `page_view` with the page's own path; no query string is ever sent.
+ */
+export function gaSnippet(id) {
+  if (!GA_ID_RE.test(id || '')) return '';
+  const host = new URL(SITE_URL).hostname;
+  const hosts = [host, host.replace(/^www\./, '')];
+  const js =
+    '(function(){var I=' + JSON.stringify(id) + ',H=' + JSON.stringify(hosts) + ';' +
+    'try{if(H.indexOf(location.hostname.toLowerCase())<0||location.protocol===\'file:\'||(window.dsim&&window.dsim.isDesktop))return;' +
+    "var off=navigator.globalPrivacyControl===true;try{if(localStorage.getItem('decodesim.analytics')==='0')off=true}catch(e){}" +
+    // switched off: remove Google's cookies from an earlier visit, load nothing
+    "if(off){var h=location.hostname.toLowerCase(),L=h.split('.'),D=[''],i;for(i=0;i<L.length-1;i++)D.push(';domain='+(i?'.':'')+L.slice(i).join('.'));D.push(';domain=.'+h);" +
+    "document.cookie.split(';').forEach(function(c){var n=c.split('=')[0].trim();if(/^_ga(_[A-Z0-9]+)?$/.test(n))D.forEach(function(d){document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/'+d})});return}" +
+    'var w=window,p=location.pathname,r=\'\';w.dataLayer=w.dataLayer||[];' +
+    "try{var u=new URL(document.referrer);r=u.hostname===location.hostname?location.origin+'/':u.origin+'/'}catch(e){}" +
+    'function g(){w.dataLayer.push(arguments)}' +
+    "g('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied',region:" + JSON.stringify(GA_DENY_REGIONS) + '});' +
+    "g('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'granted'});" +
+    "g('js',new Date());" +
+    "g('config',I,{send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false});" +
+    "g('set',{page_location:location.origin+p,page_title:'DSIM '+p,page_referrer:r});" +
+    "g('event','page_view',{page_location:location.origin+p,page_title:'DSIM '+p});" +
+    "var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id='+encodeURIComponent(I);document.head.appendChild(s)" +
+    '}catch(e){}})();';
+  return `<script>${js}</script>
+`;
+}
+
 const NAV = [
   ['/guides', 'Guides'],
   ['/faq', 'FAQ'],
   ['/about', 'About'],
 ];
 
-function layout({ path, title, description, bodyHtml, jsonld = [], noindex, ogType = 'website', crumbs, status404 = false, channelNoindex }) {
+function layout({ path, title, description, bodyHtml, jsonld = [], noindex, ogType = 'website', crumbs, status404 = false, channelNoindex, gaId = '' }) {
   // the site name is appended only when the title does not already say it
   const fullTitle = /DSIM/.test(title) ? title : `${title} · DSIM`;
   const canonical = SITE_URL + path;
@@ -430,7 +470,7 @@ ${path === '/404' ? '' : `<meta property="og:url" content="${canonical}">`}
 <script>${THEME_SCRIPT}</script>
 <style>${CSS}</style>
 ${jsonld.map(jsonLd).join('\n')}
-</head>
+${path === '/404' ? '' : gaSnippet(gaId)}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar"><div class="wrap">
@@ -566,11 +606,13 @@ const HUB_BANDS = [
  * @param {{ pages: {file:string,text:string}[], announcements?: any[]|null, channel?: string,
  *           gameIds?: string[], extraKnownPaths?: string[] }} input
  */
-export function buildSite({ pages: sources, announcements = null, channel = 'stable', gameIds = DEFAULT_GAME_IDS }) {
+export function buildSite({ pages: sources, announcements = null, channel = 'stable', gameIds = DEFAULT_GAME_IDS, ga = '' }) {
   const errors = [];
   const warnings = [];
   const files = new Map();
   const channelNoindex = channel !== 'stable';
+  // Google Analytics: a STABLE build with a well-formed id only (docs/area/monetization.md)
+  const gaId = channel === 'stable' && GA_ID_RE.test(String(ga ?? '').trim()) ? String(ga).trim() : '';
   const pages = [];
 
   // ---- 1. parse + validate each source ----
@@ -718,6 +760,7 @@ export function buildSite({ pages: sources, announcements = null, channel = 'sta
         ogType: meta.schema === 'article' ? 'article' : 'website',
         crumbs,
         channelNoindex,
+        gaId,
       }),
     );
   }
@@ -751,6 +794,7 @@ export function buildSite({ pages: sources, announcements = null, channel = 'sta
         ],
         crumbs: [{ name: 'Home', href: '/' }, { name: 'Guides' }],
         channelNoindex,
+        gaId,
       }),
     );
   }
@@ -792,6 +836,7 @@ ${items}${empty}
         crumbs: [{ name: 'Home', href: '/' }, { name: 'Patch notes' }],
         noindex: !ok || rows.length === 0,
         channelNoindex,
+        gaId,
       });
       return { html, meta: { indexable: ok && rows.length > 0, lastmod: newest ? newest.slice(0, 10) : '' }, dropped: ok ? all.length - rows.length : 0 };
     };
@@ -818,6 +863,7 @@ ${items}${empty}
       bodyHtml: `<article>\n<p class="big" aria-hidden="true">404</p>\n<h1>Page not found</h1>\n<p class="lede">There is nothing at this address.</p>\n<p><a href="/">Open DSIM</a>, read the <a href="/guides">guides</a>, or check the <a href="/faq">FAQ</a>.</p>\n</article>`,
       noindex: true,
       channelNoindex,
+      gaId,
     }),
   );
 

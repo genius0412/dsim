@@ -238,6 +238,7 @@ import {
 } from '../src/storageKeys';
 import { analyticsAllowed, setAnalyticsAllowed } from '../src/analyticsPref';
 import { normalizePath, refHost, screenBucket, utmOf } from '../src/pageviews';
+import { gaAllowed, gaPathOf, gaReferrerOf, gaTitleOf, GA_DENY_REGIONS } from '../src/ga';
 import { customSpan, fillSeries, isPartial, presetSpan, reportPeriods, spanLabel } from '../src/ui/adminAnalyticsTime';
 import { PdfDoc, textWidth, wrapText } from '../src/ui/pdfWriter';
 import { sponsorReportPdf } from '../src/ui/AdminSponsorPdf';
@@ -27505,7 +27506,7 @@ const dumperSetup = (): RobotSetup => {
   /* ---- the terms gate ------------------------------------------------------ */
   check(
     'terms gate: LEGAL_VERSION is the ISO form of LEGAL_UPDATED',
-    LEGAL_VERSION === '2026-11-26',
+    LEGAL_VERSION === '2026-11-28',
     LEGAL_UPDATED + ' -> ' + LEGAL_VERSION,
   );
   check(
@@ -27527,8 +27528,12 @@ const dumperSetup = (): RobotSetup => {
   check('terms gate: an empty string is never, not a version', termsGateState('') === 'never');
   check("terms gate: an older accepted version is 'stale'", termsGateState('2025-01-01') === 'stale');
   check(
-    "terms gate: a version NEWER than this build's is stale too (ask, don't guess which way time ran)",
-    termsGateState('2099-01-01') === 'stale',
+    "terms gate: a version NEWER than this build's is ok (an older client must not loop after the server moved on)",
+    termsGateState('2099-01-01', '2026-11-28') === 'ok' && termsGateState('2026-11-29', '2026-11-28') === 'ok' && termsGateState('2026-11-27', '2026-11-28') === 'stale',
+  );
+  check(
+    'terms gate: a recorded version that is not an ISO date keeps the old rule (any difference is stale)',
+    termsGateState('v2', '2026-11-28') === 'stale' && termsGateState('2026-11-28', 'v2') === 'stale' && termsGateState('v2', 'v2') === 'ok',
   );
   check(
     "⚠️ terms gate: 'the server did not say' is UNKNOWN, and must never block",
@@ -27537,7 +27542,7 @@ const dumperSetup = (): RobotSetup => {
   check(
     'terms gate: exactly the two answers that block, block',
     [null, '2025-01-01'].every((v) => termsGateBlocks(termsGateState(v))) &&
-      [undefined, LEGAL_VERSION].every((v) => !termsGateBlocks(termsGateState(v))),
+      [undefined, LEGAL_VERSION, '2099-01-01'].every((v) => !termsGateBlocks(termsGateState(v))),
   );
 
   /* ---- the wrappers -------------------------------------------------------- */
@@ -28127,6 +28132,36 @@ const dumperSetup = (): RobotSetup => {
       'analytics: trackEvent short-circuits on the preference, not just on the build flag',
       /if \(!ENABLED \|\| !analyticsAllowed\(\)\) return;/.test(an),
     );
+  }
+
+  // 7a. GOOGLE ANALYTICS GATE (`src/ga.ts`): every condition, one at a time, and the scrubbed page_location.
+  {
+    const ok = { id: 'G-ABC123XYZ9', host: 'www.playdsim.com', desktop: false, measurementOn: true, buildOn: true, gpc: undefined as unknown };
+    check('ga: the gate opens when every condition holds, on www and on the apex', gaAllowed(ok) && gaAllowed({ ...ok, host: 'playdsim.com' }));
+    check('ga: no id means no Google Analytics', !gaAllowed({ ...ok, id: undefined }) && !gaAllowed({ ...ok, id: '' }));
+    check('ga: a malformed id is refused', !gaAllowed({ ...ok, id: 'UA-1234' }) && !gaAllowed({ ...ok, id: 'G-abc123' }) && !gaAllowed({ ...ok, id: 'G-AB' }) && !gaAllowed({ ...ok, id: 'G-ABC123XYZ9QQQ' }));
+    check('ga: only the production host', !gaAllowed({ ...ok, host: 'alpha.playdsim.com' }) && !gaAllowed({ ...ok, host: 'localhost' }) && !gaAllowed({ ...ok, host: '' }) && !gaAllowed({ ...ok, host: 'playdsim.com.evil.example' }));
+    check('ga: never in the desktop app', !gaAllowed({ ...ok, desktop: true }));
+    check('ga: the build analytics flag off closes it (the Your data switch is greyed out then)', !gaAllowed({ ...ok, buildOn: false }));
+    check('ga: the usage-measurement switch off closes it', !gaAllowed({ ...ok, measurementOn: false }));
+    check('ga: Global Privacy Control closes it, and only a true one', !gaAllowed({ ...ok, gpc: true }) && gaAllowed({ ...ok, gpc: false }) && gaAllowed({ ...ok, gpc: undefined }));
+    check('ga: analytics storage is denied in the EEA, GB and CH (39 codes: EU 27, IS, LI, NO, GB, CH and the outermost regions) and not in the US',
+      GA_DENY_REGIONS.length === 39 && ['DE', 'FR', 'IS', 'LI', 'NO', 'GB', 'CH', 'GF', 'GP', 'MQ', 'YT', 'RE', 'MF', 'AX'].every((r) => GA_DENY_REGIONS.includes(r)) && !GA_DENY_REGIONS.includes('US'));
+    const loc = (p: string) => 'https://www.playdsim.com' + gaPathOf(p);
+    check('ga: a profile path carries no username', loc('/profile/mrrobot99') === 'https://www.playdsim.com/profile/:name');
+    check('ga: a room code carries no code', loc('/decode/rooms/iad-abc123') === 'https://www.playdsim.com/decode/rooms/:id' && loc('/decode/rooms') === 'https://www.playdsim.com/decode/rooms');
+    check('ga: a replay path carries no replay id', loc('/replay/3f2b8c1e-1111-4222-8333-444455556666') === 'https://www.playdsim.com/replay/:id');
+    check('ga: a query string and fragment never survive', loc('/decode/reset?token=SECRET#x') === 'https://www.playdsim.com/decode/reset');
+    check('ga: the title is fixed text plus the scrubbed path, never a name', gaTitleOf('/profile/:name') === 'DSIM /profile/:name');
+    check('ga: a referrer is its origin, a same-site one is this site root, none stays empty',
+      gaReferrerOf('https://example.org/a/b?q=secret', 'https://www.playdsim.com') === 'https://example.org/' && gaReferrerOf('https://www.playdsim.com/decode/profile/x', 'https://www.playdsim.com') === 'https://www.playdsim.com/' && gaReferrerOf('', 'https://www.playdsim.com') === '');
+    check('ga: a typed competition slug never leaves (it is :slug)', loc('/decode/competitions/mr-smiths-3rd-period') === 'https://www.playdsim.com/decode/competitions/:slug');
+    check('ga: a nested competition path keeps only the tab word', loc('/decode/competitions/mr-smiths-3rd-period/play') === 'https://www.playdsim.com/decode/competitions/:slug/play' && loc('/decode/competitions/new') === 'https://www.playdsim.com/decode/competitions/new' && loc('/decode/competitions/abc/whatever') === 'https://www.playdsim.com/decode/competitions/:slug/:x');
+    check('ga: an unknown word fails closed', gaPathOf('/decode/some-new-page') === '/decode/:x' && gaPathOf('/zzz') === '/:x');
+    check('ga: every known route shape is unchanged',
+      ['/', '/decode', '/decode/modes', '/chain/configure/robot', '/decode/configure/controls', '/biobuzz/records/career', '/decode/records/leaderboard', '/decode/record', '/decode/duo-record',
+        '/decode/ranked', '/decode/lobby', '/decode/rooms', '/decode/download', '/decode/privacy', '/decode/terms', '/decode/donate', '/decode/changelogs', '/decode/account', '/decode/account/appearance',
+        '/decode/account/reset', '/decode/account/verify', '/decode/admin', '/decode/competitions', '/decode/replay', '/decode/play', '/decode/contributors', '/decode/lan', '/decode/discord-lobbies'].every((p) => gaPathOf(p) === normalizePath(p)));
   }
 
   // 7b. ⚠️ THE PAGE-VIEW SCRUBBERS (`src/pageviews.ts`).
@@ -47304,8 +47339,10 @@ function fxImportFixed(): RobotSpec {
 
   // H4
   {
-    check('H4: the four ad hosts are cancelled, and only those',
-      perms.AD_URL_PATTERNS.length === 4 && ['googlesyndication.com', 'doubleclick.net', 'googleadservices.com', 'adtrafficquality.google'].every((h) => perms.AD_URL_PATTERNS.includes(`*://*.${h}/*`)));
+    check('H4: the four ad hosts are cancelled',
+      ['googlesyndication.com', 'doubleclick.net', 'googleadservices.com', 'adtrafficquality.google'].every((h) => perms.AD_URL_PATTERNS.includes(`*://*.${h}/*`)));
+    check('H4: ...and the Google Analytics hosts, and only those besides the ad hosts',
+      perms.AD_URL_PATTERNS.length === 8 && ['*.googletagmanager.com', '*.google-analytics.com', 'analytics.google.com', '*.analytics.google.com'].every((h) => perms.AD_URL_PATTERNS.includes(`*://${h}/*`)));
     check('H4: wired to the default session through webRequest.onBeforeRequest, cancelling',
       /webRequest\.onBeforeRequest\(\{ urls: \[\.\.\.AD_URL_PATTERNS\] \}, \(_details, callback\) => \{\s*callback\(\{ cancel: true \}\);/.test(main));
   }
@@ -48655,7 +48692,7 @@ function fxImportFixed(): RobotSpec {
       /outline and measurements/.test(body) && /only if you turn sharing on/i.test(body) && /never\s+written to a database or a replay/.test(body) && /In a Public room/.test(body) && /signed-in/.test(body) && /keeps it until they leave that room/.test(body) && /show any robot as an outline on their own screen/.test(body) && /report a look after a match/.test(body));
     check('L2.10: the Replays bullet says what a room replay holds of an import', /A replay of a room match with an imported robot\s+also holds that robot’s measurements, never its model or pictures\./.test(P));
     check('L2.10: the terms carry the Imported robots paragraph', /\*\*Imported robots\.\*\* Import only CAD you have the right to use\./.test(LEG.TERMS_MD) && LEG.TERMS_MD.includes('A look must not be offensive: players can hide') && LEG.TERMS_MD.includes('may lose access.'));
-    check('L2.10: the revision is today, and the key derived from it follows', LEG.LEGAL_UPDATED === 'November 26, 2026' && LEG.LEGAL_VERSION === '2026-11-26', LEG.LEGAL_VERSION);
+    check('L2.10: the revision is today, and the key derived from it follows', LEG.LEGAL_UPDATED === 'November 28, 2026' && LEG.LEGAL_VERSION === '2026-11-28', LEG.LEGAL_VERSION);
     check('L2.10: the new text uses typographic apostrophes and no spaced dash', !/\w'\w/.test(body) && !/ [-–—] /.test(body) && !/ [-–—] /.test(LEG.TERMS_MD.slice(LEG.TERMS_MD.indexOf('**Imported robots.**'), LEG.TERMS_MD.indexOf('## What we do not promise'))));
   }
 }
