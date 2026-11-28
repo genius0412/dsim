@@ -14,14 +14,14 @@ export interface MenuRestPose {
 }
 
 export const BB_MENU_REST: readonly MenuRestPose[] = [
-  { el: 'flower:0', slot: 0, x: -68.028, y: -22.941, z: -0.01 },
-  { el: 'flower:0', slot: 1, x: -67.586, y: -23.697, z: 2.588 },
-  { el: 'flower:0', slot: 2, x: -68.527, y: -23.108, z: 5.109 },
-  { el: 'flower:0', slot: 3, x: -67.543, y: -23.675, z: 7.646 },
-  { el: 'flower:1', slot: 0, x: -23.887, y: 68.148, z: -0.01 },
-  { el: 'flower:1', slot: 1, x: -22.881, y: 67.842, z: 2.517 },
-  { el: 'flower:1', slot: 2, x: -23.961, y: 68.046, z: 5.016 },
-  { el: 'flower:1', slot: 3, x: -22.822, y: 68.032, z: 7.543 },
+  { el: 'flower:0', slot: 0, x: -68.001, y: -22.908, z: -0.01 },
+  { el: 'flower:0', slot: 1, x: -67.584, y: -23.694, z: 2.584 },
+  { el: 'flower:0', slot: 2, x: -68.528, y: -23.108, z: 5.104 },
+  { el: 'flower:0', slot: 3, x: -67.543, y: -23.675, z: 7.642 },
+  { el: 'flower:1', slot: 0, x: -23.695, y: 68.237, z: -0.01 },
+  { el: 'flower:1', slot: 1, x: -22.964, y: 67.691, z: 2.576 },
+  { el: 'flower:1', slot: 2, x: -23.882, y: 68.319, z: 5.106 },
+  { el: 'flower:1', slot: 3, x: -22.899, y: 67.75, z: 7.643 },
   { el: 'flower:2', slot: 0, x: 67.919, y: 23.655, z: -0.01 },
   { el: 'flower:2', slot: 1, x: 68.129, y: 22.856, z: 2.605 },
   { el: 'flower:2', slot: 2, x: 67.718, y: 23.855, z: 5.138 },
