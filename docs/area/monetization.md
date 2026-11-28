@@ -361,7 +361,8 @@ teenagers.
 - **Env**: `VITE_GA_ID`, set ONLY in Vercel's Production environment, next to `VITE_ANALYTICS=1`. Alpha and
   every other build leave it unset and the generated HTML is byte-identical to before. A non-stable channel
   never gets the snippet, and neither does a build without `VITE_ANALYTICS=1`.
-- **What this code sends**: `page_view` is the only event THIS CODE sends, no user id, no custom events.
+- **What this code sends**: `page_view` is the only event THIS CODE sends, no user id, no custom events
+  (GA4's own Enhanced measurement events, see the dashboard setting below, are separate).
   Consent Mode: ad storage, ad user data and ad personalisation are denied everywhere; analytics storage is
   denied in the EEA, GB, CH and the EU outermost regions (`GA_DENY_REGIONS`, no banner) and granted elsewhere.
   Google signals and ad personalisation signals are off. `page_location` is the origin plus `gaPathOf`
@@ -373,9 +374,13 @@ teenagers.
 - **Static pages** (`/about`, `/faq`, `/guides/*`, `/guides`, `/patch-notes`; not `404.html`) get an inline
   snippet from `gaSnippet` in `scripts/sitegen.mjs`, with the same gate read at run time (hostname, desktop
   shell, `file:`, `globalPrivacyControl`, the `decodesim.analytics` key). `siteaudit` runs it against stubs.
-- **Owner dashboard setting**: in the GA4 web stream, turn Enhanced measurement OFF (the whole toggle). With
-  it on, GA4 itself sends scroll, outbound click, file download, form and site-search events, and reacts to
-  history changes; this code cannot turn those off, and the app sends its own scrubbed page views.
+- **Owner dashboard setting**: in the GA4 web stream, Enhanced measurement may be ON, with two sub-options
+  OFF: "Page changes based on browser history events" and "Form interactions". Measured 2026-11-28: with
+  history events on, GA4 itself sent a `page_view` on every history change carrying the RAW address (a
+  profile name, a reset token) and the raw previous address as referrer. Scroll, outbound-click and
+  download events are sent by GA4 itself and carry the scrubbed `page_location`. Before any release that
+  turns GA on, run `scratch/site/verify/ga-drive2.cjs` on a stable build with the real id; its scenario A
+  must show no address containing a name or a token.
 - **Privacy text** (`src/legalText.ts`) says this by place, with no build flag. Changing `LEGAL_UPDATED`
   moves `LEGAL_VERSION`, which the game server records on acceptance. DEPLOY ORDER for any change of the
   legal date: game server first, then the website; a tab opened before the deploy needs a reload. The client

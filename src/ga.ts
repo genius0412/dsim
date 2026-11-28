@@ -11,12 +11,14 @@
  * `scripts/siteaudit.mjs` checks the two region lists agree.
  *
  * ⚠️ WHAT IS SENT: `page_view` is the only event THIS CODE sends (GA4's own Enhanced measurement events
- * must be switched off in the stream), no custom events, no user id. `page_location` is the
+ * are separate, see below), no custom events, no user id. `page_location` is the
  * origin plus `gaPathOf` (`normalizePath`, then a fixed list of router words, so a typed competition
  * slug becomes a placeholder too), so no username, room code, replay id, slug or query string leaves
  * the browser. `page_title` is derived from that same path, never from `document.title`, which on a
- * profile page holds a name. In the GA4 stream, Enhanced measurement must be switched OFF: it sends
- * scroll, outbound click, download, form and search events that this code does not control.
+ * profile page holds a name. In the GA4 stream, Enhanced measurement may be on, but "Page changes based
+ * on browser history events" and "Form interactions" must be OFF: the first sends a page_view with the
+ * raw address (measured 2026-11-28). Scroll, outbound click and download events stay on; GA4 sends them
+ * itself with the scrubbed `page_location`.
  *
  * Pure parts at the top so `scripts/smoke.ts` can test them under plain Node.
  */

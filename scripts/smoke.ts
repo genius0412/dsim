@@ -28138,6 +28138,8 @@ const dumperSetup = (): RobotSetup => {
   {
     const ok = { id: 'G-ABC123XYZ9', host: 'www.playdsim.com', desktop: false, measurementOn: true, buildOn: true, gpc: undefined as unknown };
     check('ga: the gate opens when every condition holds, on www and on the apex', gaAllowed(ok) && gaAllowed({ ...ok, host: 'playdsim.com' }));
+    check('ga: the Privacy text says what else Google Analytics notes (scroll to the bottom, outbound links, downloads)',
+      /\*\*What else it notes\.\*\* Google Analytics also records a few things you do on a page: reaching the bottom of it, clicking a link that leaves DSIM \(and which link\), and downloading a file\./.test(PRIVACY_MD));
     check('ga: no id means no Google Analytics', !gaAllowed({ ...ok, id: undefined }) && !gaAllowed({ ...ok, id: '' }));
     check('ga: a malformed id is refused', !gaAllowed({ ...ok, id: 'UA-1234' }) && !gaAllowed({ ...ok, id: 'G-abc123' }) && !gaAllowed({ ...ok, id: 'G-AB' }) && !gaAllowed({ ...ok, id: 'G-ABC123XYZ9QQQ' }));
     check('ga: only the production host', !gaAllowed({ ...ok, host: 'alpha.playdsim.com' }) && !gaAllowed({ ...ok, host: 'localhost' }) && !gaAllowed({ ...ok, host: '' }) && !gaAllowed({ ...ok, host: 'playdsim.com.evil.example' }));

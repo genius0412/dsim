@@ -279,6 +279,8 @@ room codes and ids removed, the site that linked you, and details of your browse
 device. The cookie holds a random id that lets Google recognise the same browser on a
 later visit. No account id, username or email is sent.
 
+**What else it notes.** Google Analytics also records a few things you do on a page: reaching the bottom of it, clicking a link that leaves DSIM (and which link), and downloading a file.
+
 **What it is used for.** Measurement only. Advertising features and Google signals are
 turned off, and it is not used to personalise ads.
 
