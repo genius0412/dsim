@@ -45974,11 +45974,12 @@ function fxImportFixed(): RobotSpec {
       !/<button[^>]*onClick=\{\(\) => onImport\(\)\}/.test(modes.replace(/\{onImport && \([\s\S]*?\n\s*\)\}/, '')));
   check('A1: every <ModeSelect> call passes onImport only where the importer is open',
     calls.length === 2 && calls.every((c) => /onImport=\{importerOn \? [^\n]*: undefined\}/.test(c)), String(calls.length));
-  check('A2: Solo record, Ranked and Duo record each say why an import disables them',
-    /const importedNote = importedActive && multiplayer \? 'Imported robots can’t play this\. Pick a standard robot\.' : null;/.test(modes) &&
-      /entry\('Solo record', onRecordRun, \{ disabled: !multiplayer \|\| importedActive, note: importedNote \}\)/.test(modes) &&
-      /entry\('Duo record', onDuoRecord, \{ disabled: !multiplayer \|\| importedActive, note: importedNote \}\)/.test(modes) &&
-      /note: importedNote \?\? \(multiplayer && !signedIn \? 'Sign in to play ranked' : null\)/.test(modes));
+  check('A2: Solo record, Ranked and Duo record stay disabled for an import and show no imported-robot hint',
+    !/importedNote|Pick a standard robot/.test(modes) &&
+      /entry\('Solo record', onRecordRun, \{ disabled: !multiplayer \|\| importedActive \}\)/.test(modes) &&
+      /entry\('Duo record', onDuoRecord, \{ disabled: !multiplayer \|\| importedActive \}\)/.test(modes) &&
+      /disabled: !multiplayer \|\| !signedIn \|\| importedActive,/.test(modes) &&
+      /note: !importedActive && multiplayer && !signedIn \? 'Sign in to play ranked' : null/.test(modes));
   check('A3: leaving the game screen by any route leaves the online session too',
     /const sessionLeftScreenRef = useRef\(screen\);\s*useEffect\(\(\) => \{\s*const was = sessionLeftScreenRef\.current;\s*sessionLeftScreenRef\.current = screen;\s*if \(was !== 'game' \|\| screen === 'game'\) return;\s*if \(sessionRef\.current\) leaveSession\(\);/.test(app));
   const { AppBoundary: ShellBoundary } = await import('../src/ui/AppBoundary');

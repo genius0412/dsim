@@ -52,7 +52,7 @@ app.whenReady().then(async () => {
     const text = await body();
     const note = /Imported robots can’t play this\. Pick a standard robot\./.test(text);
     if (theme === 'dark') {
-      check('Play: the note "Imported robots can’t play this. Pick a standard robot." is shown', note, text.slice(0, 300).replace(/\n/g, ' / '));
+      check('Play: no imported-robot hint is shown', !note, text.slice(0, 300).replace(/\n/g, ' / '));
       for (const name of ['Ranked', 'Solo record', 'Duo record']) {
         const t = tiles.find((x) => x.t.startsWith(name));
         check(`Play: "${name}" is disabled with an import active`, !!t && t.disabled, JSON.stringify(t));

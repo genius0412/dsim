@@ -570,11 +570,10 @@ rulings below are theirs, not defaults.
   for a feature that is not shipped. A new entry to the importer anywhere in `src/ui` takes the same
   gate (`importerEnabled`, from `seasonVisibility`) or is not drawn. Smoke: "A1:".
   ⚠️ **A DISABLED TILE SAYS WHY ON SCREEN.** A disabled button takes no focus, so a title is never met by
-  a keyboard or pad player. Solo record, Ranked and Duo record carry the `note` "Imported robots can’t
-  play this. Pick a standard robot." while an import is the active robot (`importedNote`, only where
-  online play exists; Ranked shows it before "Sign in to play ranked", since signing in would not
-  enable the tile). Any tile disabled for a reason the player can fix takes a `note`, not only a
-  `title`. Smoke: "A2:".
+  a keyboard or pad player. Any tile disabled for a reason the player can fix takes a `note`, not only a
+  `title`. EXCEPTION (owner, 2026-11-28: "an eyesore, players will know"): Solo record, Ranked and Duo
+  record are disabled for an active import and say NOTHING about it; Ranked's "Sign in to play ranked"
+  is also suppressed then, since signing in would not enable it. Smoke: "A2:".
 - ⚠️ **THE GARAGE RAIL: FROM 1000PX WIDE, IN A LANDSCAPE WINDOW, THE ROBOTS ARE A COLUMN ON THE LEFT**
   (owner, 2026-11-02, on an ultrawide: "the robot selectors are massive and the robot in the
   background is tiny"; picked from three layouts). Measured first: the camera's FOV is VERTICAL, so the

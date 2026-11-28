@@ -107,13 +107,6 @@ export function ModeSelect({
    */
   const importedActive = !!settings.spec.imported;
   /**
-   * ⚠️ A DISABLED TILE SAYS WHY ON SCREEN (`Menu.tsx` "THE DISABLED REASON IS SPOKEN"). A disabled
-   * button takes no focus, so a keyboard or pad player never meets a tooltip; the line under the label
-   * is the only place the reason can be read. Shown only when the import is the cause, i.e. online play
-   * is there (`multiplayer`), since the page already says when it is not.
-   */
-  const importedNote = importedActive && multiplayer ? 'Imported robots can’t play this. Pick a standard robot.' : null;
-  /**
    * TWO OF THE ENTRIES BELOW ARE DEAD ENDS INSIDE A DISCORD ACTIVITY, and the embed asks the
    * question itself (`inDiscordActivity()`, host-based, cannot be lost). `activityCode` is the
    * party's MAIN lobby code and needs the instance id, which a storage-blocked reload can lack, so
@@ -278,7 +271,7 @@ export function ModeSelect({
             <div className="ds-play-tiles">
               {entry('Solo practice', onSoloMatch, { primary: true })}
               {entry('Free drive', onFreeDrive)}
-              {compete && entry('Solo record', onRecordRun, { disabled: !multiplayer || importedActive, note: importedNote })}
+              {compete && entry('Solo record', onRecordRun, { disabled: !multiplayer || importedActive })}
             </div>
           </div>
           <div className="ds-play-group">
@@ -298,11 +291,11 @@ export function ModeSelect({
                   onRanked,
                   {
                     disabled: !multiplayer || !signedIn || importedActive,
-                    // the import comes first: signing in would not enable the tile
-                    note: importedNote ?? (multiplayer && !signedIn ? 'Sign in to play ranked' : null),
+                    // no sign-in note while an import is active: signing in would not enable the tile
+                    note: !importedActive && multiplayer && !signedIn ? 'Sign in to play ranked' : null,
                   },
                 )}
-              {compete && entry('Duo record', onDuoRecord, { disabled: !multiplayer || importedActive, note: importedNote })}
+              {compete && entry('Duo record', onDuoRecord, { disabled: !multiplayer || importedActive })}
               {entry('New room', onCustomRoom, { disabled: !multiplayer })}
               {/* ⚠️ THE LIST CAN NEVER HOLD THIS ACTIVITY'S OWN MATCH: every activity room is a custom
                   room, reachable only by its code, so the code is printed where the player looks */}
