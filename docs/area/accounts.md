@@ -1,4 +1,4 @@
-<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, server/communityEvents.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
+<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, server/communityEvents.ts, server/usernameAdopt.ts, server/usernameRules.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
 # Accounts, ranked, leaderboards, records, staff roles
 
 Glicko-2, per-game boards and periods, the badge rules, challenges and the party token, and the background ranked queue.
@@ -256,6 +256,16 @@ badges and rewards on the alpha were the 2026-08-10 copy, plus whatever was done
   - **Deletions do not propagate.** A record cleared or an account deleted on production stays on
     the alpha; the dry run counts the alpha-only rows. A username production gives another account
     is cleared on the alpha holder, who picks a new one at the prompt.
+- **Usernames also sync one profile at a time, between full syncs** (`server/usernameAdopt.ts`).
+  On the alpha server only (`SERVER_CHANNEL=alpha`; inert on every other channel, no request and
+  no write), `/api/status` for a signed-in caller whose alpha profile has no username asks
+  production's public `GET /api/user/<id>` for the one that same id holds there, 2 s timeout, at
+  most one attempt per id per 10 minutes per process, fire-and-forget. A value that passes
+  `normalizeUsername` (`server/usernameRules.ts`, the claim route's validator) and the name
+  moderation is written by `repo.adoptUsernameIfNull`, one statement that only fills a null; a
+  unique violation leaves it null and the person picks one at the gate. Nothing else is copied.
+  This is not an admin route: it carries the person's own choice, made by the same account.
+  `PROD_API_BASE` overrides production's origin (default is the production game server).
 
 ### Lockdown and access groups (0023, 0051)
 

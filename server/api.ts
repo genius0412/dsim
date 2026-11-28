@@ -13,6 +13,7 @@ import { sanitizeReplay } from '../src/net/sanitize';
 import { replayHasImported } from '../src/net/imported';
 import { moderateName, scrubName, NAME_CHECK_BUSY } from './moderation';
 import { LAN_UPLOADS } from './lanUploads';
+import { normalizeUsername } from './usernameRules';
 import { handleCompetitionApi, placementsOf } from './competitions';
 import { dbEnabled } from './db/pool';
 import { RATE_SWEEP_EVERY_MS, sweepGate } from './sweepGate';
@@ -209,12 +210,7 @@ const SITE_WRITE_EXEMPT = new Set(['/api/kofi/webhook', '/api/user/delete', '/ap
  *  routes. Constant, and never read by this build — see the `/api/user/rewards` note. */
 const RETIRED_TITLE_FIELDS = { title: null, earnedTitles: [] as string[] };
 
-const USERNAME_RE = /^[a-z0-9]{4,20}$/;
-function normalizeUsername(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const u = raw.trim().toLowerCase();
-  return USERNAME_RE.test(u) ? u : null;
-}
+// `normalizeUsername` / `USERNAME_RE` live in ./usernameRules, shared with the alpha's adoption.
 
 /** Normalize a username used as a LOOKUP KEY (naming someone else).
  *

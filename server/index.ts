@@ -30,6 +30,8 @@ import { migrate } from './db/migrate';
 import { persistMatch, persistDodges, persistBehaviour } from './persist';
 import { routeTarget } from './routing';
 import { IMPORTS_OPEN_HERE, SERVER_CHANNEL, advertisedCaps, isAlphaServer } from './channel';
+import { makeAdopter, prodApiBase } from './usernameAdopt';
+import { moderateName } from './moderation';
 import { LAN_MODE, enforceLanPolicy } from './lanMode';
 import { LAN_SIGNALLING, LAN_UPLOADS } from './lanUploads';
 import { LanSignalling } from './lanSignal';
@@ -132,6 +134,7 @@ import {
   listAccessMembers,
   resolvePlayerTag,
   ensureProfile,
+  adoptUsernameIfNull,
   type AccessGroup,
   type BannerInput,
   type PresencePlayer,
@@ -189,6 +192,20 @@ import {
 enforceLanPolicy();
 
 const PORT = Number(process.env.PORT ?? 8787);
+/** the alpha adopts the username the same account holds on production (`usernameAdopt.ts`);
+ *  inert on every other channel */
+const adoptProdUsername = makeAdopter({
+  channel: SERVER_CHANNEL,
+  base: prodApiBase(),
+  fetchFn: (...a) => fetch(...a),
+  now: Date.now,
+  ownUsername: async (id) => (await profileNames([id])).get(id)?.username,
+  allowed: async (name) => {
+    const r = await moderateName(name);
+    return r.allowed && !r.budget;
+  },
+  adopt: adoptUsernameIfNull,
+});
 const rooms = new Map<string, RoomHandle>();
 /**
  * A STAGED CODE WHOSE ROSTER IS STILL BEING READ, by the join that created its room. A second
@@ -2966,7 +2983,10 @@ const httpServer = createServer((req, res) => {
       if (token) {
         const user = await verifyAuthToken(token).catch(() => null);
         if (user) {
-          if (dbEnabled) await ensureProfile(user.userId, user.handle).catch(() => {});
+          if (dbEnabled) {
+            await ensureProfile(user.userId, user.handle).catch(() => {});
+            void adoptProdUsername(user.userId); // alpha only, never awaited, never throws
+          }
           body.access = await siteAccess(user.userId);
           // the tag a refused account sends to be let in; one read, and only for those
           if (!body.access.passes && dbEnabled) {

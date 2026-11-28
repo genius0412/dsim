@@ -7901,6 +7901,69 @@ async function main(): Promise<void> {
     await alphaDb.close();
   }
 
+  // ---- the alpha adopts the username its account holds on production
+  {
+    const ua = await import('../server/usernameAdopt');
+    const rules = await import('../server/usernameRules');
+    await repo.ensureProfile('ad-null', 'Adopter');
+    await repo.ensureProfile('ad-set', 'Chose Here');
+    await repo.setUsername('ad-set', 'chosenhere');
+    await repo.ensureProfile('ad-clash', 'Clash');
+    await repo.ensureProfile('ad-bad', 'Bad');
+    await repo.ensureProfile('ad-held', 'Holder');
+    await repo.setUsername('ad-held', 'heldname');
+    const nameOf = async (id: string) => (await repo.getProfile(id))?.username ?? null;
+
+    check('adopt: sets a null username', (await repo.adoptUsernameIfNull('ad-null', 'prodchosen')) === 'adopted' && (await nameOf('ad-null')) === 'prodchosen');
+    check('adopt: does nothing when one is already set', (await repo.adoptUsernameIfNull('ad-set', 'other1234')) === 'unchanged' && (await nameOf('ad-set')) === 'chosenhere');
+    let threw = false;
+    let taken: string | null = null;
+    try { taken = await repo.adoptUsernameIfNull('ad-clash', 'heldname'); } catch { threw = true; }
+    check('adopt: a taken name leaves it null and does not throw', !threw && taken === 'taken' && (await nameOf('ad-clash')) === null);
+    check('adopt: an invalid name is refused by the shared validator',
+      ['ab', 'Has Space', 'x'.repeat(21), '', null, 7].every((v) => (rules.normalizeUsername(v) === null)) &&
+        rules.normalizeUsername('bad name!') === null &&
+        rules.normalizeUsername('abc') === null &&
+        rules.normalizeUsername(' MixedCase9 ') === 'mixedcase9');
+
+    // the adopter end to end, with a fake production
+    const calls: string[] = [];
+    let answer: { status: number; body: unknown } = { status: 200, body: { userId: 'ad-bad', username: 'bad name!' } };
+    const fakeFetch = (async (u: string) => {
+      calls.push(String(u));
+      return { status: answer.status, json: async () => answer.body };
+    }) as unknown as typeof fetch;
+    let clock = 1_000_000;
+    const mk = (channel: string) =>
+      ua.makeAdopter({
+        channel, base: 'https://prod.invalid', fetchFn: fakeFetch, now: () => clock,
+        ownUsername: async (id) => (await repo.profileNames([id])).get(id)?.username,
+        allowed: async () => true,
+        adopt: repo.adoptUsernameIfNull,
+      });
+    const stable = mk('stable');
+    check('adopt: inert off alpha (no request, no write)', (await stable('ad-bad')) === 'skipped' && calls.length === 0);
+    const alpha = mk('alpha');
+    check('adopt: an invalid production answer writes nothing', (await alpha('ad-bad')) === 'skipped' && (await nameOf('ad-bad')) === null && calls.length === 1);
+    check('adopt: the request names the user id on the production base', calls[0] === 'https://prod.invalid/api/user/ad-bad');
+    check('adopt: the memo stops a second attempt inside ten minutes', ((answer = { status: 200, body: { userId: 'ad-bad', username: 'goodname1' } }), (await alpha('ad-bad')) === 'skipped') && calls.length === 1);
+    clock += ua.ADOPT_MEMO_MS + 1;
+    check('adopt: ...and allows it again afterwards', (await alpha('ad-bad')) === 'adopted' && (await nameOf('ad-bad')) === 'goodname1' && calls.length === 2);
+    clock += ua.ADOPT_MEMO_MS + 1;
+    await alpha('ad-set');
+    check('adopt: a profile that has a username makes no request', calls.length === 2);
+    answer = { status: 500, body: {} };
+    check('adopt: a non-200 means do nothing', (await alpha('ad-null')) === 'skipped' && calls.length === 2);
+    answer = { status: 200, body: { userId: 'someone-else', username: 'goodname2' } };
+    await repo.ensureProfile('ad-mism', 'Mismatch');
+    check('adopt: an answer for a different user id is ignored', (await alpha('ad-mism')) === 'skipped' && (await nameOf('ad-mism')) === null);
+    const memo = new ua.AttemptMemo(1000, 3);
+    memo.take('a', 0); memo.take('b', 1); memo.take('c', 2); memo.take('d', 3);
+    check('adopt: the memo is size-capped (oldest evicted)', memo.take('a', 4) === true && memo.take('d', 4) === false);
+    check('adopt: PROD_API_BASE defaults to the production server and takes an override',
+      ua.prodApiBase('') === ua.PROD_API_DEFAULT && ua.prodApiBase('junk') === ua.PROD_API_DEFAULT && ua.prodApiBase('https://x.invalid/') === 'https://x.invalid');
+  }
+
   await db.close();
   console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
   process.exit(failures === 0 ? 0 : 1);

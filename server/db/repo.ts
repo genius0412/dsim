@@ -758,6 +758,29 @@ export async function setUsername(userId: string, username: string): Promise<voi
 }
 
 /**
+ * The alpha's adoption of a production username (`server/usernameAdopt.ts`): ONE statement that
+ * sets `username` only where it is still null for this user id, so it can never overwrite a name
+ * the person chose here. 'taken' = the unique index refused it; the profile stays null and the
+ * person picks one at the gate as before.
+ */
+export async function adoptUsernameIfNull(
+  userId: string,
+  username: string,
+): Promise<'adopted' | 'unchanged' | 'taken'> {
+  try {
+    const rows = await q<{ user_id: string }>(
+      `update profiles set username = $2, updated_at = now()
+        where user_id = $1 and username is null returning user_id`,
+      [userId, username],
+    );
+    return rows.length ? 'adopted' : 'unchanged';
+  } catch (e) {
+    if (e && typeof e === 'object' && (e as { code?: string }).code === '23505') return 'taken';
+    throw e;
+  }
+}
+
+/**
  * TAKE AN ABUSIVE @USERNAME AWAY. Returns the one that was cleared, or null if there was none.
  *
  * ⚠️ CLEARED, NOT REPLACED, and that is the whole design. `user.rename` forces a clean DISPLAY
