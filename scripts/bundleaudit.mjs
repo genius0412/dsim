@@ -265,6 +265,14 @@ function routeFor(file, buf) {
   // Vite's preload helper is split out only when a SECOND entry shares it (the measurement
   // build); in the app it is part of the entry chunk, so it is billed there
   if (/^preload-helper-[^/]*\.js$/.test(base)) return 'main';
+  // THE SHARED CHUNK of the importer measurement build, by FILENAME (`topFrame-*.js`). With the loader
+  // as a second entry, whatever main and the importer both read is hoisted out of `index-*.js` into a
+  // chunk named after its first module (`robotImport/topFrame.ts`): the game configs, `sim/imported`,
+  // the mounts and `cosmetics`. It is main's own code, loaded with main, and it does not exist in the
+  // app build (there it is inside `index-*.js`), so it is billed to `main`. Billed `other`, 26.8 KB of
+  // it failed a bucket that is meant to be empty. If a chunk by this name ever carries engine, loader
+  // or geometry modules, it is no longer this and the route must change.
+  if (/^topFrame-[^/]*\.js$/.test(base)) return 'main';
   // the scene's own chunk, by FILENAME: once three.js is hoisted into a chunk shared with the
   // importer, `renderScene-*.js` no longer carries the `WebGLRenderer` marker itself
   if (/^renderScene-[^/]*\.js$/.test(base)) return 'scene';
@@ -830,7 +838,15 @@ const BASELINE = {
   // before it (7fc9928d) measured 110.09, inside tolerance by 0.11: the worker's async search and the
   // 11-09 contact index came in under it. This change is +0.15: `findIntakeArm` splits the ramp from the
   // roller's arm, runs the riders pass on it and deploys it from every point.
-  importer: { gzip: 110.24 * 1000 },
+  // 2026-11-28: 110.24 -> 114.80, raised on purpose. The audit was not run after 7d3d2b5c and f632a971.
+  // Measured against f2a432b0 (the 11-09 raise) built the same way: `geometry-*.js` 39.00 -> 42.98
+  // (+3.98: `findGamePieces` and `hangingParts` in `floating.ts`, the body statistics and the contact
+  // and ring rules in `motion.ts`, the measurement's new checks in `geometry.ts`; f632a971, plus 17
+  // lines in 7d3d2b5c), `importerEngine-*.js` 67.30 -> 67.80 (+0.50: the STEP-only and zip reading
+  // changes and `measureSession.ts`'s ball diameters), `fflate.module-*.js` 3.11 and the two loader
+  // files 1.03 unchanged. The same commits also made `measureSession.ts` import the three games'
+  // configs, which is why the measurement build now hoists a shared chunk: see `topFrame` above (main).
+  importer: { gzip: 114.80 * 1000 },
   // 2026-11-05: NEW. `gizmo-*.js` 7.78: the placement handles drawn, picked and G-grabbed in the 3D
   // preview (`engine/gizmo.ts`) and three's TransformControls (~5.6 of it). Statically in the engine it
   // put `importer` at 105.4; lazy, the engine keeps 98.7 and only the Mechanisms step fetches this.
