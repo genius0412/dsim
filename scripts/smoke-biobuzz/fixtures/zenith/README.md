@@ -10,3 +10,6 @@ Test routines for the AUTO lane (`scripts/smoke-biobuzz/autos.ts`), written for 
 - `starter/` is Zenith's public starter example (`examples/starter/autos` at Zenith `bfea96a5`,
   MIT), unedited: the four autos and their waypoints. The AUTO lane loads each against DSIM's robot
   file. Only Zenith's public examples belong here.
+- `pedro/south-wall-run.pp` is a Pedro Pathing Visualizer project written for DSIM (two paths and a
+  wait along the south wall). The AUTOUI lane checks that DSIM names it, and
+  `node scripts/zenith-e2e.mjs <zenith-checkout> --pedro` imports it in Zenith's own window.

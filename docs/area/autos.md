@@ -268,6 +268,31 @@ THE MENU STAGE). Everything it decides is DOM-free (`src/auto/library.ts`, `src/
   help line all say RESET. RESTART was tried and is 14px wider, which pushed the sponsor chip off a
   360px phone's HUD row. Controls still names the action Restart (`controlsLayout.ts`).
 
+## Pedro Pathing files
+
+DSIM plays Zenith autos and converts nothing. A Pedro Pathing Visualizer project (`.pp`, JSON with a
+`startPoint` and `lines`) is imported in **Zenith**: New in Zenith (or Edit in Zenith), Ctrl K there,
+"Import from another planner", pick the file, Save to DSIM. The command is in Zenith's palette only
+(host mode hides no import, but shows no button for it). It replaces the open auto, keeps DSIM's
+robot and field, and writes the field's own alliance (RED); the notice's "Import for BLUE" redoes it
+for the other one. Poses are the file's inches minus 70.75, so a path drawn on the BIOBUZZ field
+lands where it was drawn; another season's file gets a warning only. Proved live against the public
+Zenith with `node scripts/zenith-e2e.mjs <zenith-checkout> --pedro` (headless): import, save, the
+library entry, a headless run ending within 2 in of the file's last point, and a solo AUTO.
+- ⚠️ **A Pedro file carries no commands**, so the robot drives the path and does not shoot or intake
+  until the player adds `shootAll` and `setIntake` steps in Zenith. Its `waitAfterMs` and
+  `waitBeforeMs` are dropped by Zenith with a warning; only `wait` items in `sequence` are kept.
+- ⚠️ **THE 63 KiB LIMIT CAN BE REACHED BY CURVES.** Zenith writes at most three Bézier control
+  points to a segment, so a path with four or more is split into cubics (about 5 for four, 8 for
+  five or more), each point carrying its own provenance string. Measured: twelve paths of up to three
+  control points are 11 to 13 KB; twelve with four are 40 KB; twelve with five or more are 69 KB and
+  `autoTooLarge` refuses the save with "Split it into shorter routines", which Zenith shows. Fewer
+  control points or fewer paths per auto are the fixes.
+- **A RAW `.pp` DROPPED INTO "Import .auto.json"** (the picker takes `.pp`) is recognised by its
+  `startPoint` and `lines` (`isPedroFile`, `src/auto/library.ts`, main chunk, no Zenith import) and
+  answered with `PEDRO_FILE_SENTENCE` instead of the schema's "needs an integer formatVersion". Nothing
+  is converted or stored. The AUTOUI lane holds it.
+
 ## Traces
 
 `headless.ts` (`runAutoHeadless`) plays an auto in a real match world for one AUTO period and

@@ -4,8 +4,10 @@ import { moduleFor } from '../games';
 import {
   AUTO_LIBRARY_MAX,
   LIBRARY_FULL,
+  PEDRO_FILE_SENTENCE,
   autoTooLarge,
   importAutos,
+  isPedroFile,
   libraryFullFor,
   loadAutoLibrary,
   removeAuto,
@@ -187,7 +189,13 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
     // a waypoints.json among them rides with every auto imported beside it
     let waypoints: string | undefined;
     const autos: { file: string; text: string }[] = [];
+    const failed: string[] = [];
     for (const t of texts) {
+      // a Pedro Pathing file is imported in Zenith, not here: say so before the schema's own refusal
+      if (isPedroFile(t.file, t.text)) {
+        failed.push(`Couldn’t import ${t.file}. ${PEDRO_FILE_SENTENCE}`);
+        continue;
+      }
       try {
         const j = JSON.parse(t.text) as Record<string, unknown>;
         if (j && typeof j === 'object' && 'waypoints' in j && !('steps' in j)) waypoints = t.text;
@@ -199,7 +207,6 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
     // parse every file first: a NEW name into a full library is refused below (`importAutos`),
     // not dropped by `upsertAuto`'s cap in silence, which could take the auto AUTO plays
     const parsed: { file: string; name: string; auto: string; waypoints?: string }[] = [];
-    const failed: string[] = [];
     for (const a of autos) {
       try {
         const auto = mod.parseAutoText(a.text);
@@ -378,7 +385,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
             every time, so it is the one that goes off (disabled, not gone, with the reason below). */}
         <label className="ds-opt mini ds-opt-add">
           <span className="ot">Import .auto.json</span>
-          <input type="file" accept=".json,application/json" multiple disabled={!mod} onChange={importFiles} hidden />
+          <input type="file" accept=".json,.pp,application/json" multiple disabled={!mod} onChange={importFiles} hidden />
         </label>
         <button
           className="ds-opt mini ds-opt-add"

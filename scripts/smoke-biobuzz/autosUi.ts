@@ -10,7 +10,9 @@ import { autoView } from '../../src/auto/view';
 import {
   AUTO_LIBRARY_MAX,
   LIBRARY_FULL,
+  PEDRO_FILE_SENTENCE,
   importAutos,
+  isPedroFile,
   libraryFullFor,
   libraryHasRoom,
   removeAuto,
@@ -323,6 +325,44 @@ export function autoUiChecks(check: Check): void {
         line2?.text,
       );
     }
+  }
+
+  // ---- A PEDRO PATHING FILE IN THE AUTO IMPORT IS NAMED AND POINTED AT ZENITH ----
+  {
+    const pedro = readFileSync(join(here, 'fixtures', 'zenith', 'pedro', 'south-wall-run.pp'), 'utf8');
+    const starter = readFileSync(join(here, 'fixtures', 'zenith', 'starter', 'first-auto.auto.json'), 'utf8');
+    const waypoints = readFileSync(join(here, 'fixtures', 'zenith', 'waypoints.json'), 'utf8');
+    check(
+      'AUTOUI pedro: a Pedro project is recognised by its startPoint and lines, under any name, and by its .pp name under any content',
+      isPedroFile('south-wall-run.pp', pedro) && isPedroFile('route.json', pedro) && isPedroFile('x.PP', 'not json') && isPedroFile('x.pp', '{}'),
+    );
+    check(
+      'AUTOUI pedro: an auto file, a waypoints file, and text that is not JSON are not taken for one',
+      !isPedroFile('first-auto.auto.json', starter) &&
+        !isPedroFile('waypoints.json', waypoints) &&
+        !isPedroFile('a.json', '{ nope') &&
+        !isPedroFile('a.json', '[]') &&
+        !isPedroFile('a.json', '{"startPoint":{},"lines":[],"steps":[]}') &&
+        !isPedroFile('a.json', '{"startPoint":{},"lines":[],"formatVersion":4}'),
+    );
+    check(
+      'AUTOUI pedro: the sentence says what the file is and where to import it, in two sentences with no dash',
+      PEDRO_FILE_SENTENCE.startsWith('This is a Pedro Pathing file.') &&
+        /New in Zenith/.test(PEDRO_FILE_SENTENCE) &&
+        /Ctrl K/.test(PEDRO_FILE_SENTENCE) &&
+        /Import from another planner/.test(PEDRO_FILE_SENTENCE) &&
+        !/[\u2013\u2014]/.test(PEDRO_FILE_SENTENCE) &&
+        PEDRO_FILE_SENTENCE.split('. ').length === 2,
+      PEDRO_FILE_SENTENCE,
+    );
+    const panel = read('src/ui/AutonomousSetup.tsx');
+    check(
+      'AUTOUI pedro: the picker takes .pp, and a Pedro file is answered before the schema reads it',
+      /accept="\.json,\.pp,application\/json"/.test(panel) &&
+        panel.indexOf('isPedroFile(t.file, t.text)') > 0 &&
+        panel.indexOf('isPedroFile(t.file, t.text)') < panel.indexOf('JSON.parse(t.text)') &&
+        panel.indexOf('PEDRO_FILE_SENTENCE') > 0,
+    );
   }
 
   // ---- THE MARKUP AND CSS RULES THAT CANNOT RUN HERE: HELD BY THEIR DECLARATION ----

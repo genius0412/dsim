@@ -127,6 +127,33 @@ export function autoTooLarge(text: string, waypoints?: string): string | null {
   return `This auto is ${kb} KB when sent to a room and DSIM keeps autos up to ${limit} KB. Split it into shorter routines.`;
 }
 
+/**
+ * WHAT A PLAYER IS TOLD WHEN A PEDRO PATHING FILE LANDS IN THE AUTO IMPORT. DSIM plays Zenith's
+ * `*.auto.json` and converts nothing: Zenith reads a Pedro Pathing Visualizer project (`.pp`), so
+ * the file is imported there and saved back to DSIM. Read BEFORE the schema runs, so the player
+ * gets the way forward instead of "An auto file needs an integer formatVersion."
+ */
+export const PEDRO_FILE_SENTENCE =
+  'This is a Pedro Pathing file. Import it in Zenith: choose New in Zenith, press Ctrl K there, pick “Import from another planner”, then Save to DSIM.';
+
+/**
+ * Is this a Pedro Pathing Visualizer project? Its `startPoint` object and `lines` list, with none
+ * of an auto file's own `steps` or `formatVersion`; or a file named `*.pp`, whatever is in it.
+ */
+export function isPedroFile(fileName: string, text: string): boolean {
+  if (/\.pp$/i.test(fileName)) return true;
+  try {
+    const j: unknown = JSON.parse(text);
+    if (typeof j !== 'object' || j === null || Array.isArray(j)) return false;
+    const o = j as Record<string, unknown>;
+    return (
+      typeof o.startPoint === 'object' && o.startPoint !== null && Array.isArray(o.lines) && !('steps' in o) && !('formatVersion' in o)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** A fresh entry id: time plus a counter, unique within one device's library. */
 let seq = 0;
 export function newAutoId(): string {
