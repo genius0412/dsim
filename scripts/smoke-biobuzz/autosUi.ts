@@ -251,8 +251,8 @@ export function autoUiChecks(check: Check): void {
       autoPreNotice({ auto: st() }) === null &&
         autoPreValue({ auto: st() }) === 'garden-cycle' &&
         autoPreValue({ auto: null }) === 'Manual' &&
-        autoPreValue({ auto: st({ state: 'error', error: 'bad file' }) }) === 'Manual' &&
-        autoPreNotice({ auto: st({ state: 'error', error: 'bad file' }) })?.text === 'Auto off: bad file You drive in AUTO.' &&
+        autoPreValue({ auto: st({ state: 'error', error: 'bad file' }) }) === 'Off' &&
+        autoPreNotice({ auto: st({ state: 'error', error: 'bad file.' }) })?.text === 'bad file' &&
         autoPreNotice({ auto: st({ problems: ['The start is in the other half.'] }) })?.text === 'Zenith flags a problem. The start is in the other half.' &&
         autoPreNotice({ auto: st({ unsupported: [], notOnRobot: [] }) }) === null,
     );
@@ -348,7 +348,7 @@ export function autoUiChecks(check: Check): void {
     );
     check(
       'AUTOUI pedro: the sentence says what the file is and where to import it, in two sentences with no dash',
-      PEDRO_FILE_SENTENCE.startsWith('This is a Pedro Pathing file.') &&
+      PEDRO_FILE_SENTENCE.startsWith('Pedro Pathing file.') &&
         /New in Zenith/.test(PEDRO_FILE_SENTENCE) &&
         /Ctrl K/.test(PEDRO_FILE_SENTENCE) &&
         /Import from another planner/.test(PEDRO_FILE_SENTENCE) &&
@@ -383,8 +383,8 @@ export function autoUiChecks(check: Check): void {
     );
     const game = read('src/ui/GameView.tsx');
     check(
-      'AUTOUI copy: the match button reads RESET, the pre-match hint and the Autonomous panel say RESET too (W4-D14)',
-      /⟲<\/span> RESET\s*<\/button>/.test(game) && /<\/span> Reset\s*<\/span>/.test(game) && /and RESET plays it again/.test(panel) && !/Restart plays/.test(panel),
+      'AUTOUI copy: the match button reads RESET, the pre-match hint says RESET, and the panel carries no Free drive paragraph (W4-D14)',
+      /⟲<\/span> RESET\s*<\/button>/.test(game) && /<\/span> Reset\s*<\/span>/.test(game) && !/RESET plays it again/.test(panel) && !/Restart plays/.test(panel),
     );
     const css = read('src/ui/shell.css');
     const on = /\.ds-app\.stage-home \.ds-home-games \.ds-seg\.on \{([^}]*)\}/.exec(css)?.[1] ?? '';

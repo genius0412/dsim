@@ -67,7 +67,7 @@ function skippedClause({
  * seated, or one the seat refused, which the note under the row explains).
  */
 export function autoPreValue({ auto }: Pick<HudSnapshot, 'auto'>): string {
-  return auto && auto.state !== 'error' ? auto.name : 'Manual';
+  return !auto ? 'Manual' : auto.state === 'error' ? 'Off' : auto.name;
 }
 
 /**
@@ -78,7 +78,7 @@ export function autoPreValue({ auto }: Pick<HudSnapshot, 'auto'>): string {
 export function autoPreNotice({ auto }: Pick<HudSnapshot, 'auto'>): { tone: 'warn' | 'err'; text: string } | null {
   if (!auto) return null;
   if (auto.state === 'error') {
-    return { tone: 'err', text: `Auto off: ${auto.error ?? 'the auto could not be loaded.'} You drive in AUTO.` };
+    return { tone: 'err', text: (auto.error ?? 'Couldn’t load').replace(/\.$/, '') };
   }
   const skipped = skippedClause(auto);
   const n = auto.problems.length;

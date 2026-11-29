@@ -25,7 +25,7 @@ import { ToggleRow } from './OptRow';
 type AutoModule = typeof import('./zenithEditor');
 
 /** the notice while Zenith's window is open; its `onClosed` clears exactly this line */
-const ZENITH_OPEN_NOTICE = 'Zenith is open in another window. Save there to bring the auto back here.';
+const ZENITH_OPEN_NOTICE = 'Zenith is open in another window. Save there to bring the auto back.';
 
 /** the line under the library: what happened, and the one thing that can be taken back */
 interface Notice {
@@ -125,7 +125,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
     setLib(next);
     libRef.current = next;
     if (saveAutoLibrary(game, next)) return true;
-    setNotice({ bad: true, text: 'Couldn’t save the auto library on this device. Free some browser storage and try again.' });
+    setNotice({ bad: true, text: 'Couldn’t save autos on this device.' });
     return false;
   };
 
@@ -180,7 +180,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
   useEffect(() => {
     if (running && illegal && selected) {
       commit({ ...libRef.current, enabled: false });
-      setNotice({ bad: true, text: `${selected.name} has errors, so Play it in AUTO is off.` });
+      setNotice({ bad: true, text: `Auto off: ${selected.name} has errors` });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, illegal]);
@@ -341,8 +341,8 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
         points: r.trace.poses.map(([, x, y]) => ({ x, y })),
         text:
           r.state === 'done'
-            ? `Driven in ${r.trace.simTimeS.toFixed(1)} s. The dashed line is where the robot went.`
-            : 'The auto was still running when AUTO ended. The dashed line is how far it got.',
+            ? `Driven in ${r.trace.simTimeS.toFixed(1)} s`
+            : 'Still running when AUTO ended',
       });
     } catch (err) {
       setRun({ id: selected.id, bad: true, text: `Couldn’t run it. ${err instanceof Error ? err.message : String(err)}` });
@@ -362,7 +362,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
           {lib.entries.length}/{AUTO_LIBRARY_MAX}
         </span>
       </h2>
-      {loadFailed && <p className="ds-form-err">Couldn’t load the autonomous tools. Reload the page to try again.</p>}
+      {loadFailed && <p className="ds-form-err">Couldn’t load autonomous. Reload the page.</p>}
       {lib.entries.length > 0 && (
         <div className="ds-opts list" role="group" aria-label="Autos" ref={listRef}>
           {lib.entries.map((e) => {
@@ -467,7 +467,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
                 <dt>
                   <code>{c.name}</code>
                 </dt>
-                <dd>{c.summary} For waits, branches and ending a path early.</dd>
+                <dd>{c.summary}</dd>
               </div>
             ))}
           </dl>
@@ -491,8 +491,16 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
           </div>
           {v && (
             <dl className="ds-facts">
-              <dt>Written for</dt>
-              <dd>{v.fileAlliance}{v.mirrored ? `, mirrored for ${settings.alliance.toUpperCase()}` : ''}</dd>
+              <dt>Alliance</dt>
+              <dd>
+                <span className={`chip alliance-${v.fileAlliance.toLowerCase()}`}>{v.fileAlliance}</span>
+                {v.mirrored && (
+                  <>
+                    {' → '}
+                    <span className={`chip alliance-${settings.alliance}`}>{settings.alliance.toUpperCase()}</span>
+                  </>
+                )}
+              </dd>
               {warnings && (
                 <>
                   <dt>{warnings.label}</dt>
@@ -522,11 +530,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
         </div>
       )}
 
-      <p className="ds-hint">
-        In a match, solo or in a custom room, the robot starts where the auto does and drives it through AUTO. Ranked
-        matches never run one. In Free drive the auto plays once, and RESET plays it again. An auto that names
-        waypoints imports with its waypoints.json: pick both files together.
-      </p>
+      <p className="ds-hint">Plays in AUTO in solo and custom rooms. Not in ranked.</p>
     </section>
   );
 }

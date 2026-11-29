@@ -1216,6 +1216,11 @@ same arguments are not had again:
   deliberate: `.overlay-buttons button` (13/13), the HUD chips (the FTC scoring display is
   uppercase), `ds-cta` (14/14), the admin console (29/34), and `.ds-panel-title` — mono,
   uppercased BY CSS, often an `<h2>`, so its source text stays sentence case.
+- **A feature's text is labels, values and at most one hint** (owner, 2026-11-28: "extremely AI-like").
+  State is a label and a value (`AUTO` + the name), never a sentence. One short hint per panel, and
+  only where a player would otherwise be stuck. Help for one situation shows in that situation (an
+  error, an empty state), not on the panel. A disabled reason is two to five words with no coaching;
+  ids are shown as words ("flower 1"), counts as counts ("5 more").
 - **One name per thing.** The rating is "rating", never "ELO", in anything a player reads (the
   system is Glicko-2). A player-made room is a **"room"** everywhere it is named (the setup option that starts from scratch is "Custom").
 - **A CTA carries no trailing ▶**, and **no label is a dingbat alone**: a ✕ or ▶ is

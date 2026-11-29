@@ -76,7 +76,7 @@ export function RoomAutoPicker({
   }, [pickedBad]);
   if (!served) return null;
   const rows: { id: string | null; name: string; detail: string; why: string | null }[] = [
-    { id: null, name: 'Manual', detail: 'You drive in AUTO', why: null },
+    { id: null, name: 'Manual', detail: 'No auto', why: null },
     ...lib.entries.map((e) => ({ id: e.id, name: e.name, detail: e.source === 'zenith' ? 'From Zenith' : 'Imported', why: disabledReason(e, current) })),
   ];
   return (
@@ -90,7 +90,7 @@ export function RoomAutoPicker({
               <button
                 className={`ds-opt ${on ? 'on' : ''}`}
                 aria-pressed={on}
-                title={locked && !on ? 'Unready to change' : (r.id !== null && current[r.id]?.full) || r.name}
+                title={locked && !on ? 'Locked while ready' : (r.id !== null && current[r.id]?.full) || r.name}
                 disabled={r.why !== null || (locked && !on)}
                 onClick={() => onPick(r.id)}
               >

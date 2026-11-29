@@ -101,6 +101,9 @@ const TANK_MIN_LEG_IN = 2;
  */
 export const AUTO_PATH_MAX_IN = 10_000;
 
+/** an auto that names waypoints, loaded with no waypoints file */
+const WAYPOINTS_MISSING = 'Needs its waypoints.json. Pick both files.';
+
 /** the part of Zenith's resolved step tree this reads: each path leg's control polygon */
 interface ResolvedLegs {
   segments?: readonly { pointsIn: readonly { xIn: number; yIn: number }[] }[];
@@ -131,8 +134,8 @@ function refuseLongPaths(steps: readonly ResolvedLegs[]): void {
   if (total <= AUTO_PATH_MAX_IN) return;
   throw new AutoLoadError(
     Number.isFinite(total)
-      ? `This auto’s paths add up to ${Math.round(total).toLocaleString('en-US')} in, and DSIM plays up to ${AUTO_PATH_MAX_IN.toLocaleString('en-US')} in. Check its poses for one far off the field.`
-      : 'This auto has a pose with a coordinate too large to be a place on the field.',
+      ? `Paths total ${Math.round(total).toLocaleString('en-US')} in. The limit is ${AUTO_PATH_MAX_IN.toLocaleString('en-US')} in.`
+      : 'A pose is far off the field.',
   );
 }
 
@@ -214,10 +217,8 @@ function refuseNewer(json: unknown, kind: 'auto' | 'waypoints'): void {
   const v = (json as { formatVersion?: unknown }).formatVersion;
   const max = FORMAT_VERSIONS[kind];
   if (typeof v !== 'number' || !Number.isInteger(v) || v <= max) return;
-  const what = kind === 'auto' ? 'This auto was' : 'This waypoints file was';
-  throw new AutoLoadError(
-    `${what} saved by a newer Zenith (file format ${v}), and this DSIM reads up to format ${max}. Reload DSIM; if it still says this, DSIM needs an update.`,
-  );
+  const what = kind === 'auto' ? 'Auto' : 'Waypoints file';
+  throw new AutoLoadError(`${what} saved by a newer Zenith (format ${v}). DSIM reads up to format ${max}.`);
 }
 
 /** Every `{ref}` replaced by its waypoint, in the file's own alliance frame. */
@@ -226,7 +227,7 @@ function inlineRefs(auto: Auto, waypoints: Waypoints | null, field: Field): Auto
   const flip = auto.alliance !== field.frame.canonicalAlliance && mode !== 'none';
   const lookup = (ref: string): Pose => {
     const w = waypoints?.waypoints[ref];
-    if (!w) throw new AutoLoadError(`The auto names the waypoint "${ref}", and no waypoints file defines it.`);
+    if (!w) throw new AutoLoadError(waypoints ? `Waypoint "${ref}" isn’t in waypoints.json.` : WAYPOINTS_MISSING);
     const pose: Pose = { xIn: w.xIn, yIn: w.yIn, headingRad: w.headingRad };
     return flip ? mirrorPose(pose, mode) : pose;
   };

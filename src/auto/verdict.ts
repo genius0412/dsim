@@ -10,9 +10,9 @@
  */
 export interface AutoVerdict {
   ok: boolean;
-  /** the first error in a few words, with `+N` for the rest: "Leaves the field (south wall)"; '' when ok */
+  /** the first error in a few words, with ` · N more` for the rest: "Leaves the field (south wall)"; '' when ok */
   label: string;
-  /** the label as a player reads it beside a control: "Error: Leaves the field (south wall)"; '' when ok */
+  /** the label as a player reads it beside a control (the label itself); '' when ok */
   reason: string;
   /** the first error as Zenith wrote it, for a tooltip; '' when ok */
   full: string;
@@ -36,7 +36,7 @@ function wordsFor(f: FindingLike): string {
     }
     case 'STRUCTURE': {
       const what = /drives into (?:the )?(?:foot of )?([\w-]+)/.exec(m)?.[1];
-      return what ? `Hits ${what}` : 'Hits a structure';
+      return what ? `Hits ${what.replace(/([a-z])(\d)/gi, '$1 $2')}` : 'Hits a structure';
     }
     case 'START_ILLEGAL':
       return 'Illegal start';
@@ -55,13 +55,13 @@ function wordsFor(f: FindingLike): string {
 export function verdictFromFindings(findings: readonly FindingLike[]): AutoVerdict {
   const errors = findings.filter((f) => f.severity === 'error');
   if (errors.length === 0) return AUTO_OK;
-  const label = `${wordsFor(errors[0])}${errors.length > 1 ? ` +${errors.length - 1}` : ''}`;
-  return { ok: false, label, reason: `Error: ${label}`, full: errors[0].message };
+  const label = `${wordsFor(errors[0])}${errors.length > 1 ? ` · ${errors.length - 1} more` : ''}`;
+  return { ok: false, label, reason: label, full: errors[0].message };
 }
 
 /** the verdict of an auto that would not load: `message` is the sentence the loader gave */
 export function verdictFromLoadError(message: string): AutoVerdict {
-  return { ok: false, label: 'Can’t load', reason: 'Error: can’t load', full: message };
+  return { ok: false, label: 'Can’t load', reason: 'Can’t load', full: message };
 }
 
 /**

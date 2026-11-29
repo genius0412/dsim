@@ -649,7 +649,7 @@ export function GameView({
       trace: c.autoTrace() ?? undefined,
       onLeftOut: (sentence) => sentence && c.logEvent(sentence),
     });
-    c.logEvent(error ?? 'Zenith is open in another window with this run over the plan.');
+    c.logEvent(error ?? 'Zenith is open with this run.');
   };
 
   // A REMATCH IS A NEW MATCH IN THE SAME GameView. The intro used to be read once at mount,
@@ -908,7 +908,7 @@ export function GameView({
         {/* THE AUTO'S RUN, SENT TO ZENITH: once the auto has driven, its recorded path opens in
             Zenith laid over the plan (`zenithLaunch.ts`). Solo only, like the auto itself. */}
         {!session && hud?.auto && (hud.auto.state === 'done' || hud.auto.state === 'stopped') && (
-          <button className="game-btn" onClick={openRunInZenith} title="Open this auto in Zenith with the path the robot drove">
+          <button className="game-btn" onClick={openRunInZenith} title="Open the run in Zenith">
             <span aria-hidden="true">↗</span> RUN IN ZENITH
           </button>
         )}

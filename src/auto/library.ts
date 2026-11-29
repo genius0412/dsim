@@ -40,7 +40,7 @@ export interface GameAutoLibrary {
 export const AUTO_LIBRARY_MAX = 12;
 
 /** Why Import and New in Zenith are off: the panel's words for the refusal Zenith's Save gets. */
-export const LIBRARY_FULL = `The library is full (${AUTO_LIBRARY_MAX}). Delete an auto to add another.`;
+export const LIBRARY_FULL = `Library full (${AUTO_LIBRARY_MAX}). Delete an auto to add another.`;
 
 const EMPTY: GameAutoLibrary = { entries: [], activeId: null, enabled: false };
 
@@ -136,7 +136,7 @@ export function autoTooLarge(text: string, waypoints?: string): string | null {
   if (text.length <= ZENITH_AUTO_MAX_BYTES && wire <= ZENITH_AUTO_WIRE_MAX_BYTES) return null;
   const kb = Math.ceil(wire / 1024);
   const limit = Math.floor(ZENITH_AUTO_WIRE_MAX_BYTES / 1024);
-  return `This auto is ${kb} KB when sent to a room and DSIM keeps autos up to ${limit} KB. Split it into shorter routines.`;
+  return `Too large: ${kb} KB. The limit is ${limit} KB.`;
 }
 
 /**
@@ -146,7 +146,7 @@ export function autoTooLarge(text: string, waypoints?: string): string | null {
  * gets the way forward instead of "An auto file needs an integer formatVersion."
  */
 export const PEDRO_FILE_SENTENCE =
-  'This is a Pedro Pathing file. Import it in Zenith: choose New in Zenith, press Ctrl K there, pick “Import from another planner”, then Save to DSIM.';
+  'Pedro Pathing file. Import it in Zenith: New in Zenith, Ctrl K, “Import from another planner”.';
 
 /**
  * Is this a Pedro Pathing Visualizer project? Its `startPoint` object and `lines` list, with none

@@ -173,16 +173,16 @@ contract. BIOBUZZ only: Zenith has no DECODE or Chain Reaction field, and DECODE
   not ok when the load throws or Zenith has ANY finding of severity `error` for the auto on THIS robot build and
   alliance (a path through a wall, into a flower's foot, an illegal start); warnings, and names DSIM does not run
   (listed apart), still play. Never stored: whoever asks computes it (`autoVerdictOf`, lazy chunk;
-  `verdictFromFindings`, main). `reason` is `Error: <first error in a few words>` ("Error: Leaves the field (south
-  wall)", "Error: Hits flower1 +5"; `Error: can’t load`), `full` is Zenith's sentence for a tooltip. It blocks PLAYING
+  `verdictFromFindings`, main). `reason` is the label, the first error in a few words ("Leaves the field (south
+  wall)", "Hits flower 1 · 5 more"; `Can’t load`), `full` is Zenith's sentence for a tooltip. It blocks PLAYING
   only: "Drive it here", Simulate in DSIM and Edit in Zenith keep working on a broken auto, because that is how it
   is fixed. Where: the panel's `Play it in AUTO` row is disabled with the reason (and switched off, with a line, when
   an auto that is on turns bad for a new build or side); `createAutoSeat(..., { refuseErrors: true })` (solo, Free
   Drive, a room's local copy, the server) reports `error` like a file that will not load, so the driver keeps the
-  robot, `GameController.zenithAutoStart` does not move it to the auto's start, and the pre-match card says `Manual`
-  and `Auto off: <reason>. You drive in AUTO.`; the room picker lists such an auto disabled; the lobby sends Manual
+  robot, `GameController.zenithAutoStart` does not move it to the auto's start, and the pre-match card's AUTO row reads `Off`
+  with the reason as its small text; the room picker lists such an auto disabled; the lobby sends Manual
   for one; and the SERVER decides at match start (`Room.startMatch` loads each seated auto ONCE for the start pose,
-  the verdict and the seat, `autoLoaded`): no seat, the normal start, and `Your auto is off: <reason>.` to that
+  the verdict and the seat, `autoLoaded`): no seat, the normal start, and `Auto off: <reason>` to that
   player. It never refuses READY. No new message or cap: it is the autos' own path, which a production client never
   uses. The starters under `scripts/smoke-biobuzz/fixtures/zenith/starter/` carry such errors on several builds
   (they are Zenith's public examples, copied as TEST fixtures and offered to no player): the AUTO lane drives them
@@ -291,7 +291,7 @@ THE MENU STAGE). Everything it decides is DOM-free (`src/auto/library.ts`, `src/
 - **THE COMMAND LIST IS OPEN FOR AN EMPTY LIBRARY** (DSIM-8) and sits under the Play switch otherwise,
   not below everything, so it is found. Deleting the last auto opens it again.
 - **THE PRE-MATCH CARD SHOWS THE AUTO AS A ROW, AND SAYS WHAT WILL NOT RUN** (W4-D13): an `AUTO`
-  label and the routine's name, or `Manual` when none plays (`autoPreValue`); no row at all where a
+  label and the routine's name, `Manual` when none is seated, or `Off` when the seat refused it (`autoPreValue`); no row at all where a
   build or mode cannot seat one. `GameAutoStatus` carries `unsupported`
   (commands DSIM does not run), `unsupportedConditions` and `notOnRobot`, told apart in
   `GameController.seatAuto` because `LoadedAuto.unsupported` joins commands and conditions and they

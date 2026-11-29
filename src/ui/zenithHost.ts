@@ -43,7 +43,7 @@ const READY_WAIT_MS = 12_000;
 
 /** What DSIM says while it waits past `READY_WAIT_MS`. */
 export const ZENITH_NOT_READY =
-  'Zenith hasn’t answered yet. If its window asks you to sign in, sign in there. If the window is blank, close it and try again.';
+  'Zenith hasn’t answered. Sign in there if asked, or close the window and try again.';
 
 export interface ZenithSessionOptions {
   /**

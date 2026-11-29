@@ -45,7 +45,7 @@ export interface LaunchOptions {
 }
 
 /** What DSIM says when the browser blocked the popup (sweep DSIM-6: opening Zenith by hand cannot connect to DSIM). */
-export const POPUP_BLOCKED = 'The browser blocked Zenith’s window. Allow pop-ups for this site, then try again.';
+export const POPUP_BLOCKED = 'Pop-ups are blocked. Allow them for this site.';
 
 /** Returns null when Zenith opened, or the sentence to show when it could not. */
 export function launchZenith(o: LaunchOptions): string | null {

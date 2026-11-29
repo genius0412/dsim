@@ -798,9 +798,9 @@ export function autoChecks(check: Check): void {
     };
     const farSaid = refusalOf(farAuto('100000'));
     check('AUTO room: an auto with a pose 100,000 in away is refused in the lobby, with the length it asked for',
-      /add up to 99,938 in, and DSIM plays up to 10,000 in/.test(farSaid), farSaid);
+      /Paths total 99,938 in. The limit is 10,000 in/.test(farSaid), farSaid);
     const infSaid = refusalOf(farAuto('1e999'));
-    check('AUTO room: ...and one whose coordinate JSON reads as Infinity is refused, not planned forever', /too large to be a place on the field/.test(infSaid), infSaid);
+    check('AUTO room: ...and one whose coordinate JSON reads as Infinity is refused, not planned forever', /pose is far off the field/.test(infSaid), infSaid);
     check('AUTO room: ...and the routine the lane drives is still accepted', refusalOf(JSON.stringify(probeAuto('BLUE'))) === '(accepted)');
   }
 
@@ -887,7 +887,7 @@ export function autoChecks(check: Check): void {
     const pre = autoPreNotice({ auto: off });
     check('AUTO hud: a file the seat cannot load reads AUTO OFF before and during AUTO', autoHudLine({ auto: off, phase: 'pre' }) === 'AUTO OFF' && autoHudLine({ auto: off, phase: 'auto' }) === 'AUTO OFF');
     check('AUTO hud: ...and not once the driver has the robot', autoHudLine({ auto: off, phase: 'teleop' }) === null);
-    check('AUTO hud: the pre-match panel says why the auto is off', pre?.tone === 'err' && pre.text.startsWith('Auto off: ') && pre.text.includes(off.error ?? '(no error)'), pre?.text);
+    check('AUTO hud: the pre-match panel says why the auto is off', pre?.tone === 'err' && autoPreValue({ auto: off }) === 'Off' && pre.text.includes((off.error ?? '(no error)').replace(/\.$/, '')), pre?.text);
     // a far pose can also arrive through the waypoints file, which only the full load reads
     const byRef = JSON.stringify({
       ...probeAuto('BLUE'),
@@ -896,7 +896,7 @@ export function autoChecks(check: Check): void {
     const awayAt = JSON.stringify({ formatVersion: 1, waypoints: { away: { xIn: 61.6, yIn: 500_000, headingRad: 0 } } });
     const farSeat = createAutoSeat(BIOBUZZ_SIM.createWorld('match', 3, [setup(0, 'blue', {}, 2)], undefined, '2d'), 0, { auto: byRef, waypoints: awayAt }, adapter);
     check('AUTO: a waypoint far off the field stops the load before the plan, and the seat says why',
-      farSeat.loaded === null && /add up to [\d,]+ in, and DSIM plays up to 10,000 in/.test(farSeat.status().error ?? ''), farSeat.status().error ?? '(loaded)');
+      farSeat.loaded === null && /Paths total [\d,]+ in. The limit is 10,000 in/.test(farSeat.status().error ?? ''), farSeat.status().error ?? '(loaded)');
     // a RED file whose start is BLUE's anchor, played by BLUE: mirrored into RED's half
     const wrong = stage(
       zen({
@@ -991,7 +991,7 @@ export function autoChecks(check: Check): void {
     );
     check(
       'AUTO host: ...and one sentence says which auto, which waypoint, against which auto, and how to edit it',
-      !sentence.includes('. ') && sentence.includes('c-auto') && sentence.includes('"start"') && sentence.includes('a-auto') && sentence.includes('Edit in Zenith'),
+      !sentence.includes('. ') && sentence.includes('c-auto') && sentence.includes('"start"') && sentence.includes('a-auto') && sentence.includes('Autonomous panel'),
       sentence,
     );
     const fromC = hostLibraryView(library(c, b, a), c);
@@ -1506,7 +1506,7 @@ export function autoChecks(check: Check): void {
     const newer = msg(JSON.stringify({ ...probeAuto(), formatVersion: max + 1 }));
     check(
       'AUTO load: a file from a newer Zenith says which format it is, which DSIM reads, and what to do (not "this build of Zenith")',
-      newer === `This auto was saved by a newer Zenith (file format ${max + 1}), and this DSIM reads up to format ${max}. Reload DSIM; if it still says this, DSIM needs an update.`,
+      newer === `Auto saved by a newer Zenith (format ${max + 1}). DSIM reads up to format ${max}.`,
       newer,
     );
     const wpNewer = (() => {
@@ -1517,7 +1517,7 @@ export function autoChecks(check: Check): void {
         return e instanceof AutoLoadError ? e.message : String(e);
       }
     })();
-    check('AUTO load: ...and so does a waypoints file from a newer Zenith', wpNewer.startsWith('This waypoints file was saved by a newer Zenith (file format ') && !/build of Zenith/.test(wpNewer), wpNewer);
+    check('AUTO load: ...and so does a waypoints file from a newer Zenith', wpNewer.startsWith('Waypoints file saved by a newer Zenith (format ') && !/build of Zenith/.test(wpNewer), wpNewer);
     const cases: [string, string][] = [
       ['not an object', '[]'],
       ['no integer formatVersion', JSON.stringify({ ...probeAuto(), formatVersion: 3.5 })],
@@ -1691,7 +1691,7 @@ export function autoChecks(check: Check): void {
     const v = (spec: RobotSpec, al: Alliance): AutoVerdict => autoVerdictOf(own, al, spec, adapter);
     check('AUTO verdict: clean on the default build, an error on the Forager, clean again back on the default', v(starter, 'blue').ok && !v(forager, 'blue').ok && v(starter, 'red').ok);
     const bad = v(forager, 'blue');
-    check('AUTO verdict: the reason names the first error in a few words (the wall it leaves the field at)', /^Error: Leaves the field \((north|south|east|west) wall\)/.test(bad.reason) && bad.full.length > bad.label.length && !bad.reason.includes('—'), bad.reason);
+    check('AUTO verdict: the reason names the first error in a few words (the wall it leaves the field at)', /^Leaves the field \((north|south|east|west) wall\)/.test(bad.reason) && bad.full.length > bad.label.length && !bad.reason.includes('—'), bad.reason);
     check('AUTO verdict: a file that will not load is a verdict, not a throw', autoVerdictOf({ auto: '{"formatVersion":3}' }, 'blue', starter, adapter).ok === false);
     // a name DSIM does not run is listed, not an error: it still plays
     const withUnknown = zen({ ...JSON.parse(own.auto), name: 'verdict-unknown', steps: [...JSON.parse(own.auto).steps, { id: 'x', kind: 'command', name: 'someFutureCommand', args: {} }] });
@@ -1707,7 +1707,7 @@ export function autoChecks(check: Check): void {
     check('AUTO verdict: ...the same auto plays when the seat is not asked to refuse (Drive it here, Simulate), and plays on a clean build', seatFor(forager, false).loaded !== null && seatFor(starter, true).loaded !== null && seatFor(starter, true).status().state !== 'error');
     // the pre-match note says why and that the driver drives
     const st: GameAutoStatus = { ...refused.status(), name: 'verdict-leg', problems: [], unsupported: [], unsupportedConditions: [], notOnRobot: [] };
-    check('AUTO verdict: the pre-match card says Manual and why the auto is off', autoPreValue({ auto: st }) === 'Manual' && /^Auto off: Leaves the field.*You drive in AUTO\.$/.test(autoPreNotice({ auto: st })?.text ?? ''));
+    check('AUTO verdict: the pre-match card says Off and why the auto is off', autoPreValue({ auto: st }) === 'Off' && /^Leaves the field[^.]*$/.test(autoPreNotice({ auto: st })?.text ?? ''));
     // THE SERVER: that player drives, from the normal start, and is told why; a clean one plays
     const roomFor = (spec: RobotSpec): { seats: Map<number, AutoSeat>; seen: ServerMsg[]; world: World } => {
       const seen: ServerMsg[] = [];
@@ -1727,7 +1727,7 @@ export function autoChecks(check: Check): void {
     };
     const bad2 = roomFor(forager);
     const told = bad2.seen.find((m) => m.t === 'error') as Extract<ServerMsg, { t: 'error' }> | undefined;
-    check('AUTO verdict (server): an auto with errors gets no seat, and its player is told why', bad2.seats.size === 0 && /^Your auto is off: Leaves the field/.test(told?.message ?? ''), told?.message);
+    check('AUTO verdict (server): an auto with errors gets no seat, and its player is told why', bad2.seats.size === 0 && /^Auto off: Leaves the field/.test(told?.message ?? ''), told?.message);
     check('AUTO verdict (server): ...and the match still starts, the robot at its normal start and not the auto\'s', !!bad2.world && Math.hypot(bad2.world.robots[0].pos.x - 63.17, bad2.world.robots[0].pos.y - 45) > 1);
     const ok2 = roomFor(starter);
     check('AUTO verdict (server): a clean auto still gets its seat, with no notice', ok2.seats.size === 1 && !ok2.seen.some((m) => m.t === 'error'));

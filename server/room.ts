@@ -2592,7 +2592,7 @@ export class Room {
           try {
             parseAutoText(z.auto);
           } catch (e) {
-            c.send({ t: 'error', message: e instanceof AutoLoadError ? e.message : 'That is not a Zenith auto file.' });
+            c.send({ t: 'error', message: e instanceof AutoLoadError ? e.message : 'Not a Zenith auto file.' });
             break;
           }
           if (c.player.ready && JSON.stringify(c.zenithAuto ?? null) !== JSON.stringify(z)) c.player.ready = false;
@@ -3110,7 +3110,7 @@ export class Room {
       const seat = createAutoSeat(world, s.id, s.zenithAuto, adapter, { handover, refuseErrors: true, loaded });
       if (seat.status().state === 'error') {
         for (const c of this.clients.values()) {
-          if (this.robotOf.get(c.id) === s.id) c.send({ t: 'error', message: `Your auto is off: ${seat.status().error ?? 'it could not be loaded'}` });
+          if (this.robotOf.get(c.id) === s.id) c.send({ t: 'error', message: `Auto off: ${(seat.status().error ?? 'Couldn’t load').replace(/\.$/, '')}` });
         }
         continue;
       }
