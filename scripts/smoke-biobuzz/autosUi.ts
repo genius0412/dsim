@@ -19,7 +19,7 @@ import {
   type AutoLibraryEntry,
   type GameAutoLibrary,
 } from '../../src/auto/library';
-import { autoHudLine, autoPreNotice, countOf, endsAtOnce, neverReadsTrue, planVerdict, warningsFact } from '../../src/ui/autoHud';
+import { autoHudLine, autoPreNotice, autoPreValue, countOf, endsAtOnce, neverReadsTrue, planVerdict, warningsFact } from '../../src/ui/autoHud';
 import { HOST_BUILD, openMessage } from '../../src/ui/zenithOpen';
 import { hostLabelFor, playerStartPose } from '../../src/ui/zenithProject';
 import { defaultSettings, switchGame } from '../../src/settings';
@@ -245,41 +245,43 @@ export function autoUiChecks(check: Check): void {
     const st = (patch: Partial<GameAutoStatus> = {}): GameAutoStatus => ({ ...seatStatus, name: 'garden-cycle', problems: [], ...patch });
     check(
       'AUTOUI pre-match: a clean auto, a file the seat cannot load and a flagged auto read exactly as before the clause existed',
-      autoPreNotice({ auto: st() })?.text === 'garden-cycle plays in AUTO.' &&
-        autoPreNotice({ auto: st() })?.tone === 'ok' &&
+      autoPreNotice({ auto: st() }) === null &&
+        autoPreValue({ auto: st() }) === 'garden-cycle' &&
+        autoPreValue({ auto: null }) === 'Manual' &&
+        autoPreValue({ auto: st({ state: 'error', error: 'bad file' }) }) === 'Manual' &&
         autoPreNotice({ auto: st({ state: 'error', error: 'bad file' }) })?.text === 'Auto off: bad file You drive in AUTO.' &&
-        autoPreNotice({ auto: st({ problems: ['The start is in the other half.'] }) })?.text === 'garden-cycle plays in AUTO, but Zenith flags a problem. The start is in the other half.' &&
-        autoPreNotice({ auto: st({ unsupported: [], notOnRobot: [] }) })?.text === 'garden-cycle plays in AUTO.',
+        autoPreNotice({ auto: st({ problems: ['The start is in the other half.'] }) })?.text === 'Zenith flags a problem. The start is in the other half.' &&
+        autoPreNotice({ auto: st({ unsupported: [], notOnRobot: [] }) }) === null,
     );
     const one = autoPreNotice({ auto: st({ unsupported: ['intakeOn'] }) });
     check(
       'AUTOUI pre-match: a command DSIM does not run is named, and the line is a warning',
-      one?.tone === 'warn' && one.text === 'garden-cycle plays in AUTO. intakeOn is not in DSIM and ends at once.',
+      one?.tone === 'warn' && one.text === 'intakeOn is not in DSIM and ends at once.',
       one?.text,
     );
     check(
       'AUTOUI pre-match: two are "are ... end", three are listed with an "and", and a name used twice is said once',
-      autoPreNotice({ auto: st({ unsupported: ['a', 'b'] }) })?.text === 'garden-cycle plays in AUTO. a and b are not in DSIM and end at once.' &&
-        autoPreNotice({ auto: st({ unsupported: ['a', 'b', 'c'] }) })?.text === 'garden-cycle plays in AUTO. a, b and c are not in DSIM and end at once.' &&
-        autoPreNotice({ auto: st({ unsupported: ['a', 'a'] }) })?.text === 'garden-cycle plays in AUTO. a is not in DSIM and ends at once.',
+      autoPreNotice({ auto: st({ unsupported: ['a', 'b'] }) })?.text === 'a and b are not in DSIM and end at once.' &&
+        autoPreNotice({ auto: st({ unsupported: ['a', 'b', 'c'] }) })?.text === 'a, b and c are not in DSIM and end at once.' &&
+        autoPreNotice({ auto: st({ unsupported: ['a', 'a'] }) })?.text === 'a is not in DSIM and ends at once.',
     );
     check(
       'AUTOUI pre-match: a command this build cannot run is "not on this robot", and both causes are said, DSIM first',
-      autoPreNotice({ auto: st({ notOnRobot: ['setRamp'] }) })?.text === 'garden-cycle plays in AUTO. setRamp is not on this robot and ends at once.' &&
+      autoPreNotice({ auto: st({ notOnRobot: ['setRamp'] }) })?.text === 'setRamp is not on this robot and ends at once.' &&
         autoPreNotice({ auto: st({ unsupported: ['intakeOn'], notOnRobot: ['setRamp'] }) })?.text ===
-          'garden-cycle plays in AUTO. intakeOn is not in DSIM and ends at once. setRamp is not on this robot and ends at once.',
+          'intakeOn is not in DSIM and ends at once. setRamp is not on this robot and ends at once.',
     );
     check(
       'AUTOUI pre-match: a CONDITION DSIM cannot read "never reads true" (a wait on it runs to its timeout), not "ends at once"',
-      autoPreNotice({ auto: st({ unsupportedConditions: ['holdingPiece'] }) })?.text === 'garden-cycle plays in AUTO. holdingPiece is not in DSIM and never reads true.' &&
-        autoPreNotice({ auto: st({ unsupportedConditions: ['a', 'b'] }) })?.text === 'garden-cycle plays in AUTO. a and b are not in DSIM and never read true.' &&
+      autoPreNotice({ auto: st({ unsupportedConditions: ['holdingPiece'] }) })?.text === 'holdingPiece is not in DSIM and never reads true.' &&
+        autoPreNotice({ auto: st({ unsupportedConditions: ['a', 'b'] }) })?.text === 'a and b are not in DSIM and never read true.' &&
         autoPreNotice({ auto: st({ unsupported: ['intakeOn'], unsupportedConditions: ['holdingPiece'] }) })?.text ===
-          'garden-cycle plays in AUTO. intakeOn is not in DSIM and ends at once. holdingPiece is not in DSIM and never reads true.',
+          'intakeOn is not in DSIM and ends at once. holdingPiece is not in DSIM and never reads true.',
     );
     check(
       'AUTOUI pre-match: a flagged auto keeps its problem first and adds the clause after it',
       autoPreNotice({ auto: st({ problems: ['Over 30 s.'], unsupported: ['intakeOn'] }) })?.text ===
-        'garden-cycle plays in AUTO, but Zenith flags a problem. Over 30 s. intakeOn is not in DSIM and ends at once.',
+        'Zenith flags a problem. Over 30 s. intakeOn is not in DSIM and ends at once.',
     );
     check(
       'AUTOUI pre-match: an auto that cannot load names no skipped command (it plays nothing at all)',
@@ -308,7 +310,7 @@ export function autoUiChecks(check: Check): void {
       const line = autoPreNotice({ auto: statusOf(seat, 'skippy') });
       check(
         'AUTOUI pre-match: a real file with an unknown command and a ramp command on a ramp-less build says both',
-        line?.text === 'skippy plays in AUTO. intakeOn is not in DSIM and ends at once. setRamp is not on this robot and ends at once.',
+        line?.text === 'intakeOn is not in DSIM and ends at once. setRamp is not on this robot and ends at once.',
         line?.text,
       );
       const withCondition = JSON.parse(text) as { steps: { endCondition?: { condition: string } }[] };
@@ -341,7 +343,7 @@ export function autoUiChecks(check: Check): void {
     const game = read('src/ui/GameView.tsx');
     check(
       'AUTOUI copy: the match button reads RESET, the pre-match hint and the Autonomous panel say RESET too (W4-D14)',
-      /⟲<\/span> RESET\s*<\/button>/.test(game) && /· reset\s*<\/p>/.test(game) && /and RESET plays it again/.test(panel) && !/Restart plays/.test(panel),
+      /⟲<\/span> RESET\s*<\/button>/.test(game) && /<\/span> Reset\s*<\/span>/.test(game) && /and RESET plays it again/.test(panel) && !/Restart plays/.test(panel),
     );
     const css = read('src/ui/shell.css');
     const on = /\.ds-app\.stage-home \.ds-home-games \.ds-seg\.on \{([^}]*)\}/.exec(css)?.[1] ?? '';

@@ -36,7 +36,7 @@ import {
   type HostSaveState,
 } from '../../src/auto/hostLibrary';
 import { HOST_BUILD, openMessage } from '../../src/ui/zenithOpen';
-import { autoHudLine, autoPreNotice } from '../../src/ui/autoHud';
+import { autoHudLine, autoPreNotice, autoPreValue } from '../../src/ui/autoHud';
 import type { GameAutoStatus } from '../../src/game';
 import { BB_PRESET_LIST, BB_STARTER_BOTS } from '../../src/games/biobuzz/presets';
 import { nonHolonomic } from '../../src/auto/drive';
@@ -918,7 +918,11 @@ export function autoChecks(check: Check): void {
     // garden-cycle plans with no Zenith errors (checked above)
     const clean = stage({ auto: readFileSync(join(here, 'fixtures', 'zenith', 'garden-cycle.auto.json'), 'utf8') }, 'blue', '2d');
     const ok = autoPreNotice({ auto: status(clean.seat, 'garden-cycle') });
-    check('AUTO hud: a clean auto is named as the one AUTO plays', ok?.tone === 'ok' && ok.text === 'garden-cycle plays in AUTO.', ok?.text);
+    check(
+      'AUTO hud: a clean auto is the AUTO row’s value and adds no note under it',
+      ok === null && autoPreValue({ auto: status(clean.seat, 'garden-cycle') }) === 'garden-cycle',
+      ok?.text,
+    );
   }
   {
     // THE LIBRARY'S BYTE CAP IS SAID, NOT APPLIED IN SILENCE: `saveAutoLibrary` drops an entry

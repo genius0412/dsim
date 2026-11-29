@@ -1905,6 +1905,55 @@ button {
   font-weight: 600;
 }
 
+/* THE PRE-MATCH CARD (`GameView`): the shared `.overlay-panel` surface, its rows built from the HUD
+   card's own label (`.sub-hud-lbl`) and the bind screen's keycap (`.ds-key.fixed`). A labelled row
+   is the label in the muted ink and its value in the ink; a long routine name ends in an ellipsis
+   (the full name is its `title`). The keycaps are sized down the way the pad legend sizes them
+   (`.ds-padhint`), the start prompt's a step bigger as it is the card's main line. */
+.pre-card .pre-row,
+.pre-card .pre-start,
+.pre-card .pre-hints {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--ds-s-2);
+  min-width: 0;
+}
+.pre-card .pre-hints {
+  gap: var(--ds-s-3);
+}
+.pre-card .pre-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-s-1);
+}
+.pre-card .pre-row .sub-hud-lbl {
+  color: var(--ds-mut);
+}
+.pre-card .pre-val {
+  min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  color: var(--ds-ink);
+}
+.pre-card .ds-key.fixed {
+  min-width: 0;
+  padding: var(--ds-s-0) var(--ds-s-1);
+  font-size: var(--ds-t-xs);
+  color: var(--ds-ink);
+  background: var(--ds-tile);
+}
+.pre-card .pre-start .ds-key.fixed {
+  padding: var(--ds-s-1) var(--ds-s-2);
+  font-size: var(--ds-t-sm);
+}
+
 /* THE PRE-MATCH PANEL'S AUTO LINE (GameView, `autoHud.ts`) when the auto is off or Zenith flags
    it. A Zenith finding is a whole sentence, and unwrapped it stretched the panel across the
    field; it wraps at `.overlay-sub`'s reading width and stays centred like the rest of the panel. */

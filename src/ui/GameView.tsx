@@ -16,7 +16,7 @@ import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../inpu
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls } from './MobileControls';
 import { timerPanel } from './timerPanel';
-import { autoHudLine, autoPreNotice } from './autoHud';
+import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
 import { FoulChip } from './FoulChip';
 import { CardSignal } from './CardSignal';
 import { AdSlot, useAdUnitActive } from './AdSlot';
@@ -703,6 +703,11 @@ export function GameView({
     [settings.bindings, settings.game, hud?.game],
   );
   const preAuto = hud ? autoPreNotice(hud) : null;
+  const preAutoName = hud ? autoPreValue(hud) : 'Manual';
+  // the AUTO row's own condition: where the controller is handed a routine (the effect above that
+  // builds it asks the same), so a build or mode that can never seat one shows no row at all
+  const autoSeatable =
+    ZENITH_AVAILABLE && !session && !runTutorial && !driveSpec && !!moduleFor(hud?.game ?? settings.game).zenithAutos;
   const [scene3d, setScene3d] = useState(false);
   useEffect(() => {
     const host = viewportRef.current;
@@ -954,30 +959,43 @@ export function GameView({
         <SponsorGameChip />
       </div>
       {hud?.phase === 'pre' && hud.countdown === null && !session && (
-        <MatchOverlay titleId="gv-pre-title">
+        <MatchOverlay titleId="gv-pre-title" card="overlay-panel pre-card">
           {/* FILLED, not ink (design review 05-12): which side you are on is the one fact this
               panel exists for, and DESIGN reserves the alliance chip fill for exactly it. */}
           <h2 id="gv-pre-title">
             <span className={`chip alliance-${hud.alliance}`}>{hud.alliance.toUpperCase()} ALLIANCE</span>
           </h2>
           {hud.game === 'decode' && (
-            <p>
+            <div className="pre-row">
               {/* the dots' own label says "Motif", so the visible word is not read twice */}
-              <span aria-hidden="true">MOTIF</span> <MotifDots motif={hud.motif} />
-            </p>
+              <span className="sub-hud-lbl" aria-hidden="true">MOTIF</span> <MotifDots motif={hud.motif} />
+            </div>
           )}
-          {/* THE AUTO, BEFORE THE DRIVER COMMITS: which one AUTO plays, why it will not, or what
-              Zenith flags in it (`autoHud.ts`). A file the seat refuses used to leave the robot
+          {/* THE AUTO, BEFORE THE DRIVER COMMITS: a labelled row, the routine's name or Manual,
+              on a build and a mode that can seat one at all (the controller's own test, above).
+              Under it, only when there is something to say, why the routine will not play or what
+              Zenith flags in it (`autoHud.ts`): a file the seat refuses used to leave the robot
               sitting through AUTO with this panel saying nothing. */}
-          {preAuto && (
-            <p className={`ds-hint${preAuto.tone === 'ok' ? '' : ` ${preAuto.tone}`}`} role="status">
+          {autoSeatable && (
+            <div className="pre-row">
+              <span className="sub-hud-lbl">AUTO</span>
+              <span className="pre-val" title={preAutoName}>
+                {preAutoName}
+              </span>
+            </div>
+          )}
+          {autoSeatable && preAuto && (
+            <p className={`ds-hint ${preAuto.tone}`} role="status">
               {preAuto.text}
             </p>
           )}
           {!coarsePointer && (
-            <p className="big">
-              Press {keyLabel(effBindings.keys.start[0] ?? 'enter')} or{' '}
-              {padBindLabel(livePadBinds(effBindings.pad, 'start')[0] ?? [9])} to start
+            <p className="big pre-start">
+              <span>Press</span>
+              <span className="ds-key fixed">{keyLabel(effBindings.keys.start[0] ?? 'enter')}</span>
+              <span>or</span>
+              <span className="ds-key fixed">{padBindLabel(livePadBinds(effBindings.pad, 'start')[0] ?? [9])}</span>
+              <span>to start</span>
             </p>
           )}
           {/* `.overlay-buttons`, not `.ds-cta`: every other button in every
@@ -995,9 +1013,14 @@ export function GameView({
           {/* KEYBOARD ONLY. A phone has just been handed START MATCH and BACK TO
               MENU precisely because it has no keys to press. */}
           {!coarsePointer && (
-            <p className="ds-hint">
-              Esc · menu &nbsp;·&nbsp; {keyLabel(effBindings.keys.restart[0] ?? '?')} · reset
-            </p>
+            <div className="ds-hint pre-hints">
+              <span className="pre-hint">
+                <span className="ds-key fixed">Esc</span> Menu
+              </span>
+              <span className="pre-hint">
+                <span className="ds-key fixed">{keyLabel(effBindings.keys.restart[0] ?? '?')}</span> Reset
+              </span>
+            </div>
           )}
         </MatchOverlay>
       )}

@@ -250,13 +250,15 @@ THE MENU STAGE). Everything it decides is DOM-free (`src/auto/library.ts`, `src/
   "It ends" / "These end" (`countOf`, `planVerdict`, `warningsFact`).
 - **THE COMMAND LIST IS OPEN FOR AN EMPTY LIBRARY** (DSIM-8) and sits under the Play switch otherwise,
   not below everything, so it is found. Deleting the last auto opens it again.
-- **THE PRE-MATCH LINE SAYS WHAT WILL NOT RUN** (W4-D13): `GameAutoStatus` carries `unsupported`
+- **THE PRE-MATCH CARD SHOWS THE AUTO AS A ROW, AND SAYS WHAT WILL NOT RUN** (W4-D13): an `AUTO`
+  label and the routine's name, or `Manual` when none plays (`autoPreValue`); no row at all where a
+  build or mode cannot seat one. `GameAutoStatus` carries `unsupported`
   (commands DSIM does not run), `unsupportedConditions` and `notOnRobot`, told apart in
   `GameController.seatAuto` because `LoadedAuto.unsupported` joins commands and conditions and they
   fail differently: a command "ends at once", a condition "never reads true" (a wait on it runs to
-  its timeout). "garden-cycle plays in AUTO. intakeOn is not in DSIM and ends at once." The line is a
-  warning when anything is named, and a clean auto, an error and a flagged auto read exactly as
-  before. The panel's facts split the same way ("Not in DSIM", "Conditions not in DSIM").
+  its timeout). Under the row `autoPreNotice` adds a note only when there is one: "intakeOn is not in
+  DSIM and ends at once." as a warning, Zenith's findings, or an error. A clean auto adds none. The
+  panel's facts split the same way ("Not in DSIM", "Conditions not in DSIM").
 - **START POSITION SAYS WHEN AN AUTO DECIDES IT**: an auto seats the robot at the file's start, so
   while one plays the Start position section reads "<auto> plays in AUTO, so the robot starts where
   that auto starts…" (`SoloSetup.tsx`, `useActiveAutoName`). A picked start used to be ignored with

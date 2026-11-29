@@ -912,7 +912,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-key` | src/ui/shell.css:2144 | 15 |
+| `.ds-key` | src/ui/shell.css:2144 | 19 |
 
 ## `ds-keys` — 1
 

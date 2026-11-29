@@ -63,10 +63,19 @@ function skippedClause({
 }
 
 /**
- * The pre-match panel's line: which auto AUTO plays, why it will not, or what Zenith flags in it,
- * and what in the file will not run. `tone` picks the `.ds-hint` modifier.
+ * The pre-match card's AUTO row: the routine's name, or `Manual` when none plays (no routine
+ * seated, or one the seat refused, which the note under the row explains).
  */
-export function autoPreNotice({ auto }: Pick<HudSnapshot, 'auto'>): { tone: 'ok' | 'warn' | 'err'; text: string } | null {
+export function autoPreValue({ auto }: Pick<HudSnapshot, 'auto'>): string {
+  return auto && auto.state !== 'error' ? auto.name : 'Manual';
+}
+
+/**
+ * The note under the pre-match card's AUTO row, or null when the routine is clean: why it will not
+ * play, or what Zenith flags in it and what in the file will not run. `tone` picks the `.ds-hint`
+ * modifier. The name is the row's, so none of these repeat it.
+ */
+export function autoPreNotice({ auto }: Pick<HudSnapshot, 'auto'>): { tone: 'warn' | 'err'; text: string } | null {
   if (!auto) return null;
   if (auto.state === 'error') {
     return { tone: 'err', text: `Auto off: ${auto.error ?? 'the auto could not be loaded.'} You drive in AUTO.` };
@@ -76,11 +85,11 @@ export function autoPreNotice({ auto }: Pick<HudSnapshot, 'auto'>): { tone: 'ok'
   if (n > 0) {
     return {
       tone: 'warn',
-      text: `${auto.name} plays in AUTO, but Zenith flags ${n === 1 ? 'a problem' : `${n} problems`}. ${auto.problems[0]}${skipped ? ` ${skipped}` : ''}`,
+      text: `Zenith flags ${n === 1 ? 'a problem' : `${n} problems`}. ${auto.problems[0]}${skipped ? ` ${skipped}` : ''}`,
     };
   }
-  if (skipped) return { tone: 'warn', text: `${auto.name} plays in AUTO. ${skipped}` };
-  return { tone: 'ok', text: `${auto.name} plays in AUTO.` };
+  if (skipped) return { tone: 'warn', text: skipped };
+  return null;
 }
 
 /** "1 step", "3 steps" */
