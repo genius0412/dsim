@@ -5268,7 +5268,7 @@ export async function listScoreCorrections(matchId: string): Promise<MatchScoreC
     red_after: number; blue_after: number; note: string | null; at: string;
   }>(
     `select id::text as id, admin_id, red_before, blue_before, red_after, blue_after, note, at
-       from match_score_corrections where match_id = $1::uuid order by at desc`,
+       from match_score_corrections where match_id = $1::uuid order by at desc, id desc`,
     [matchId],
   );
   return rows.map((r) => ({

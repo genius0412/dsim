@@ -2660,6 +2660,35 @@ async function main(): Promise<void> {
       (await repo.matchScoreDetail(mid))?.refunds.some((r) => r.userId === 'nt-red' && r.points === 20) === true,
     );
 
+    // FORCED TIE: two corrections of one match with an identical `at` (one transaction, or the
+    // same millisecond). Newest-first must fall back to the insertion order (id), or the
+    // second row can be read as the original and no refund is computed.
+    {
+      const tmid = String(await repo.saveMatch('1v1', liveBv, rid, true, 'decode'));
+      await repo.addMatchParticipant({
+        matchId: tmid, userId: 'nt-red', alliance: 'red', drivetrain: 'tank', score: 40, won: false, ratingBefore: 1000, ratingAfter: 980,
+      });
+      await repo.addMatchParticipant({
+        matchId: tmid, userId: 'nt-blue', alliance: 'blue', drivetrain: 'mecanum', score: 55, won: true, ratingBefore: 1000, ratingAfter: 1020,
+      });
+      await repo.correctMatchScore(tmid, { red: 62, blue: 55 }, 'admin-1');
+      await repo.correctMatchScore(tmid, { red: 63, blue: 55 }, 'admin-1');
+      await db.query(`update match_score_corrections set at = '2026-01-01T00:00:00Z' where match_id = $1::uuid`, [tmid]);
+      const tie = await repo.matchScoreDetail(tmid);
+      check(
+        'refund: two corrections with the SAME timestamp still read the first as the original, newest first',
+        tie?.original.red === 40 && tie?.original.blue === 55 &&
+          tie?.corrections[0].redAfter === 63 && tie?.corrections[1].redAfter === 62,
+        JSON.stringify({ o: tie?.original, c: tie?.corrections.map((c) => c.redAfter) }),
+      );
+      const tieRefund = tie!.participants.map((p) => ({ userId: p.userId, points: ratingRefund(p, tie!.original, { red: 63, blue: 55 }) }));
+      check(
+        'refund: ...so the refund is computed for the loss that became a win',
+        tieRefund.find((r) => r.userId === 'nt-red')?.points === 20 && tieRefund.find((r) => r.userId === 'nt-blue')?.points === 0,
+        JSON.stringify(tieRefund),
+      );
+    }
+
     const cmid = String(await repo.saveMatch('1v1', liveBv, rid, false, 'decode'));
     await repo.addMatchParticipant({
       matchId: cmid, userId: 'nt-blue', alliance: 'red', drivetrain: 'tank', score: 1, won: false, ratingBefore: null, ratingAfter: null,
