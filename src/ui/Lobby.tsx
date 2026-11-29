@@ -1109,7 +1109,22 @@ export function Lobby({
         // the player's pick in this room's Setup drawer outlives a reconnect (a new lobby): it wins over Solo's
         const pick = autoPickRef.current;
         const active = pick === undefined ? activeZenithAuto(roomGame) : pick === null ? null : zenithAutoById(roomGame, pick);
-        lobby.setZenithAuto(active ? { auto: active.auto, ...(active.waypoints ? { waypoints: active.waypoints } : {}) } : null);
+        const setup = active ? { auto: active.auto, ...(active.waypoints ? { waypoints: active.waypoints } : {}) } : null;
+        if (!setup) {
+          lobby.setZenithAuto(null);
+          return;
+        }
+        // an auto with errors does not play (`verdict.ts`): Manual is sent instead. The server judges again at match
+        // start against the seat's real side and build, which the picker keeps in step once the player is in the room.
+        void import('./zenithEditor').then(
+          (mod) => {
+            const adapter = mod.autoAdapterFor(roomGame);
+            const ok = !adapter || mod.autoVerdictOf(setup, settings.alliance, settings.spec, adapter).ok;
+            lobby.setZenithAuto(ok ? setup : null);
+            if (!ok) autoPickRef.current = null;
+          },
+          () => lobby.setZenithAuto(null),
+        );
       });
     }
     return lobby;
@@ -2141,6 +2156,8 @@ export function Lobby({
               game={roomGame}
               picked={autoPick}
               locked={!!me.ready}
+              alliance={me.alliance}
+              spec={me.spec}
               onPick={(id) => {
                 autoPickRef.current = id;
                 setAutoPick(id);

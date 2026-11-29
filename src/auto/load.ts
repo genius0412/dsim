@@ -56,6 +56,7 @@ import type { Alliance, RobotSpec, StartPose } from '../types';
 import { datan2, dcos } from '../math';
 import type { GameAutoAdapter, ZenithAutoSetup } from './types';
 import { AUTOS_UNAVAILABLE, ZENITH_AVAILABLE } from './available';
+import { verdictFromFindings, verdictFromLoadError, type AutoVerdict } from './verdict';
 
 /** An auto that could not be loaded, with a sentence a player can act on. */
 export class AutoLoadError extends Error {}
@@ -375,4 +376,17 @@ export function loadZenithAuto(
   const cannot = adapter.notOnRobot?.(spec) ?? {};
   const notOnRobot = used.commands.filter((n) => Object.hasOwn(cannot, n)).map((name) => ({ name, why: cannot[name] }));
   return { written, running, mirrored, robot, field, plan: thePlan, estimate: est, findings, unsupported, reheaded, notOnRobot };
+}
+
+/**
+ * CAN THIS AUTO PLAY for a robot built as `spec` on `alliance`? (`verdict.ts`.) Loads the auto, so it
+ * is the lazy chunk's: the panel and the picker read it through the facade. A load that throws is a
+ * verdict, not an exception.
+ */
+export function autoVerdictOf(setup: ZenithAutoSetup, alliance: Alliance, spec: RobotSpec, adapter: GameAutoAdapter): AutoVerdict {
+  try {
+    return verdictFromFindings(loadZenithAuto(setup, alliance, spec, adapter).findings);
+  } catch (e) {
+    return verdictFromLoadError(e instanceof AutoLoadError ? e.message : String(e));
+  }
 }

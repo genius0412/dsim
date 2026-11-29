@@ -105,8 +105,13 @@ export function ToggleRow({
   off = 'Off',
   onDesc,
   offDesc,
+  disabled,
+  hint,
 }: {
   label?: string;
+  /** the row exists but does nothing now (`OptRow`'s `disabled`), with the one fact that says why */
+  disabled?: boolean;
+  hint?: ReactNode;
   value: boolean;
   onPick: (v: boolean) => void;
   on?: string;
@@ -120,6 +125,8 @@ export function ToggleRow({
       value={value}
       cols="two"
       mini={!onDesc && !offDesc}
+      disabled={disabled}
+      hint={hint}
       onPick={onPick}
       options={[
         { v: false, t: off, d: offDesc },

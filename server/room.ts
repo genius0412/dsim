@@ -6,7 +6,7 @@ const randomUUID = (): string => crypto.randomUUID();
 import { envVar } from './runtimeEnv';
 import { coerceZenithAuto } from '../src/auto/coerce';
 import type { ZenithAutoSetup } from '../src/auto/types';
-import { AutoLoadError, autoAdapterFor, autoStartPose, createAutoSeat, loadZenithAuto, parseAutoText, type AutoSeat } from '../src/auto/zenithAutos';
+import { AutoLoadError, autoAdapterFor, autoStartPose, createAutoSeat, loadZenithAuto, parseAutoText, verdictFromFindings, type AutoSeat, type LoadedAuto } from '../src/auto/zenithAutos';
 import * as C from '../src/config';
 import { newSettleClock, settleStep, type SettleClock } from '../src/sim/settle';
 import { coerceAutoPath, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
@@ -878,6 +878,8 @@ export class Room {
   private readonly botDrivers = new Map<number, { step(w: World): RobotCommand; dispose?(): void }>();
   /** the Zenith auto seats of the match being played, by robot id (`beginMatch`) */
   private readonly autoSeats = new Map<number, AutoSeat>();
+  /** the auto `startMatch` loaded for a robot id (alliance and build it was loaded for), used once by `beginMatch` */
+  private readonly autoLoaded = new Map<number, { loaded: LoadedAuto; alliance: Alliance; spec: RobotSpec }>();
   /** the tier each bot ROBOT plays at, resolved at `startMatch` when seats become robot ids. */
   private readonly botTiers = new Map<number, string>();
   /** a bot has been seated here at some point — latched, so removing one before START does not
@@ -2905,6 +2907,7 @@ export class Room {
     const setups: RobotSetup[] = [];
     this.robotOf.clear();
     this.botTiers.clear();
+    this.autoLoaded.clear();
     // THE SEED IS DRAWN BEFORE THE SEATS ARE LAID OUT, because a bot's ROBOT is a function of it
     // (`BotDriver.build`, deterministic in the match seed and the seat) — the same inputs the
     // client's solo practice seats its bots from, so a room and a practice run of one seed field
@@ -2933,7 +2936,11 @@ export class Room {
       const spec = (c.tier !== null ? drv?.build?.({ seed, robotId: i, tier: c.tier, alliance }) : undefined) ?? c.player.spec;
       // A ZENITH AUTO (custom rooms): the robot starts where the auto does, as it would at a field
       const za = c.tier === null && this.playsZenithAutos() ? this.clients.get(c.key)?.zenithAuto : undefined;
-      const autoStart = za ? zenithStartPose(za, alliance, spec, this.game) : null;
+      // A ZENITH AUTO WITH ERRORS DOES NOT PLAY (`verdict.ts`): this seat's player drives, from the normal start,
+      // and `beginMatch` tells them why. One load serves the start pose, the verdict and the seat.
+      const zc = za ? zenithAutoCheck(za, alliance, spec, this.game) : null;
+      if (zc) this.autoLoaded.set(i, { loaded: zc.loaded, alliance, spec });
+      const autoStart = zc && zc.ok ? zc.pose : null;
       setups.push({
         id: i,
         alliance,
@@ -3087,6 +3094,8 @@ export class Room {
      */
     for (const seat of this.autoSeats.values()) seat.dispose();
     this.autoSeats.clear();
+    // `startMatch`'s loads are spent by the seats below (a rematch loads again)
+    const spent = this.autoLoaded;
     for (const s of setups) {
       if (!s.zenithAuto) continue;
       const adapter = autoAdapterFor(this.game);
@@ -3094,7 +3103,11 @@ export class Room {
       // gives the robot back when the routine ends, for a driver whose client says it predicts that too
       let handover = false;
       for (const c of this.clients.values()) if (this.robotOf.get(c.id) === s.id && c.caps?.includes('autoHandover')) handover = true;
-      const seat = createAutoSeat(world, s.id, s.zenithAuto, adapter, handover);
+      // one load per seat: the one startMatch made for the start pose and the verdict, when it is this robot's
+      const pre = spent.get(s.id);
+      const wr = world.robots.find((x) => x.id === s.id);
+      const loaded = pre && wr && pre.alliance === wr.alliance && JSON.stringify(pre.spec) === JSON.stringify(wr.spec) ? pre.loaded : undefined;
+      const seat = createAutoSeat(world, s.id, s.zenithAuto, adapter, { handover, refuseErrors: true, loaded });
       if (seat.status().state === 'error') {
         for (const c of this.clients.values()) {
           if (this.robotOf.get(c.id) === s.id) c.send({ t: 'error', message: `Your auto is off: ${seat.status().error ?? 'it could not be loaded'}` });
@@ -3103,6 +3116,7 @@ export class Room {
       }
       this.autoSeats.set(s.id, seat);
     }
+    spent.clear();
     this.finalized = false;
     this.settle = newSettleClock();
     this.rankAt = {};
@@ -5288,12 +5302,16 @@ function autoNameOf(z: ZenithAutoSetup): string | undefined {
   }
 }
 
-/** The canonical start pose that seats a robot where its auto starts, or null when it cannot load. */
-function zenithStartPose(z: ZenithAutoSetup, alliance: Alliance, spec: RobotSpec, game: GameId): StartPose | null {
+/**
+ * Load a seated auto once for a robot of `alliance` built as `spec`: where it starts, whether it may play
+ * (`ok`: no error finding), and the load itself for `beginMatch`'s seat. Null when it cannot load.
+ */
+function zenithAutoCheck(z: ZenithAutoSetup, alliance: Alliance, spec: RobotSpec, game: GameId): { loaded: LoadedAuto; pose: StartPose; ok: boolean } | null {
   const adapter = autoAdapterFor(game);
   if (!adapter) return null;
   try {
-    return autoStartPose(loadZenithAuto(z, alliance, spec, adapter), alliance, adapter);
+    const loaded = loadZenithAuto(z, alliance, spec, adapter);
+    return { loaded, pose: autoStartPose(loaded, alliance, adapter), ok: verdictFromFindings(loaded.findings).ok };
   } catch {
     return null;
   }

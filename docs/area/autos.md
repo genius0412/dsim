@@ -168,9 +168,25 @@ contract. BIOBUZZ only: Zenith has no DECODE or Chain Reaction field, and DECODE
   never writes the library; the pick (`autoPickRef` in `Lobby.tsx`) outlives a reconnect and goes through the
   existing `{ t: 'zenithAuto' }` (null is Manual), so no new message. It is locked while READY, and the server
   clears READY when the auto sent differs from the one held (the same file again, a reconnect's re-send, does not).
-  `disabledReason` in the picker is the one seam where a later verdict marks a row disabled with a reason; it says
-  nothing today (blocking autos with errors is not built: Zenith's own starters carry PERIMETER/STRUCTURE errors
-  on some builds, see the AUTO lane's starter check).
+  `disabledReason` (`verdict.ts`) is the one seam that marks a row disabled with its reason.
+- ⚠️ **AN AUTO WITH ERRORS CANNOT PLAY** (owner, 2026-11-28; `src/auto/verdict.ts`). One verdict, `AutoVerdict`:
+  not ok when the load throws or Zenith has ANY finding of severity `error` for the auto on THIS robot build and
+  alliance (a path through a wall, into a flower's foot, an illegal start); warnings, and names DSIM does not run
+  (listed apart), still play. Never stored: whoever asks computes it (`autoVerdictOf`, lazy chunk;
+  `verdictFromFindings`, main). `reason` is `Error: <first error in a few words>` ("Error: Leaves the field (south
+  wall)", "Error: Hits flower1 +5"; `Error: can’t load`), `full` is Zenith's sentence for a tooltip. It blocks PLAYING
+  only: "Drive it here", Simulate in DSIM and Edit in Zenith keep working on a broken auto, because that is how it
+  is fixed. Where: the panel's `Play it in AUTO` row is disabled with the reason (and switched off, with a line, when
+  an auto that is on turns bad for a new build or side); `createAutoSeat(..., { refuseErrors: true })` (solo, Free
+  Drive, a room's local copy, the server) reports `error` like a file that will not load, so the driver keeps the
+  robot, `GameController.zenithAutoStart` does not move it to the auto's start, and the pre-match card says `Manual`
+  and `Auto off: <reason>. You drive in AUTO.`; the room picker lists such an auto disabled; the lobby sends Manual
+  for one; and the SERVER decides at match start (`Room.startMatch` loads each seated auto ONCE for the start pose,
+  the verdict and the seat, `autoLoaded`): no seat, the normal start, and `Your auto is off: <reason>.` to that
+  player. It never refuses READY. No new message or cap: it is the autos' own path, which a production client never
+  uses. The starters under `scripts/smoke-biobuzz/fixtures/zenith/starter/` carry such errors on several builds
+  (they are Zenith's public examples, copied as TEST fixtures and offered to no player): the AUTO lane drives them
+  through the seat that does not refuse, and its play checks use DSIM's own `verdict-leg` / `short-leg` autos.
 - **SOLO AND CUSTOM ROOMS; NEVER RANKED OR RECORD** (owner, 2026-09-25). Solo: `GameView` loads
   the chunk for Solo practice and Free Drive (the tutorial never gets a seat). Custom rooms: the
   lobby sends the active auto once in `{ t: 'zenithAuto' }` (never on the roster, which carries

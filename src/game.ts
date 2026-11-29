@@ -1412,6 +1412,8 @@ export class GameController {
     if (!adapter) return null;
     try {
       const loaded = za.module.loadZenithAuto(za, s.alliance, s.spec, adapter);
+      // an auto with errors does not play, so it does not move the robot to its start either
+      if (!za.module.verdictFromFindings(loaded.findings).ok) return null;
       return za.module.autoStartPose(loaded, s.alliance, adapter);
     } catch {
       return null; // the seat reports the load error; the robot keeps its own start
@@ -1433,7 +1435,7 @@ export class GameController {
     if (!za) return;
     const adapter = za.module.autoAdapterFor(this.gameId);
     if (!adapter) return;
-    const seat = za.module.createAutoSeat(world, this.localRobotId, za, adapter, this.autoHandover);
+    const seat = za.module.createAutoSeat(world, this.localRobotId, za, adapter, { handover: this.autoHandover, refuseErrors: true });
     if (world.match.phase === 'freeplay') seat.arm();
     this.autoSeat = seat;
     this.autoProblems = seat.loaded ? seat.loaded.findings.filter((f) => f.severity === 'error').map((f) => f.message) : [];

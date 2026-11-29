@@ -18,6 +18,7 @@ import {
   type GameAutoLibrary,
   type RemovedAuto,
 } from '../auto/library';
+import { verdictFromFindings, verdictFromLoadError } from '../auto/verdict';
 import { countOf, endsAtOnce, neverReadsTrue, planVerdict, warningsFact } from './autoHud';
 import { ToggleRow } from './OptRow';
 
@@ -167,8 +168,22 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
     }
   }, [mod, adapter, selected, settings.alliance, settings.spec]);
 
+  // CAN IT PLAY? An auto with errors (or one that will not load) for THIS build and alliance cannot be
+  // switched on, and one that is on when that becomes true is switched off (`verdict.ts`)
+  const verdict = useMemo(
+    () => (!selected || !view ? null : view.ok ? verdictFromFindings(view.v.errors) : verdictFromLoadError(view.error)),
+    [selected, view],
+  );
+  const illegal = verdict !== null && !verdict.ok;
   const full = lib.entries.length >= AUTO_LIBRARY_MAX;
   const running = lib.enabled && !!selected && lib.activeId === selected.id;
+  useEffect(() => {
+    if (running && illegal && selected) {
+      commit({ ...libRef.current, enabled: false });
+      setNotice({ bad: true, text: `${selected.name} has errors, so Play it in AUTO is off.` });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, illegal]);
 
   // THE COMMANDS AN AUTO CAN USE on this build: read off the same robot file Zenith is handed, so
   // the list here and Zenith's insert menu can never disagree
@@ -424,7 +439,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
               Drive it here
             </button>
           </div>
-          <ToggleRow label="Play it in AUTO" value={running} onPick={setRunning} />
+          <ToggleRow label="Play it in AUTO" value={running && !illegal} disabled={illegal} hint={illegal ? verdict?.reason : undefined} onPick={setRunning} />
           {thisRun && (
             <p className={thisRun.bad ? 'ds-form-err' : 'ds-hint'} role="status">
               {thisRun.text}

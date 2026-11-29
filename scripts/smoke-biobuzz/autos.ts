@@ -37,10 +37,11 @@ import {
 } from '../../src/auto/hostLibrary';
 import { HOST_BUILD, openMessage } from '../../src/ui/zenithOpen';
 import { autoHudLine, autoPreNotice, autoPreValue } from '../../src/ui/autoHud';
+import type { AutoVerdict } from '../../src/auto/verdict';
 import type { GameAutoStatus } from '../../src/game';
 import { BB_PRESET_LIST, BB_STARTER_BOTS } from '../../src/games/biobuzz/presets';
 import { nonHolonomic } from '../../src/auto/drive';
-import { AutoLoadError, loadZenithAuto, parseAutoText } from '../../src/auto/load';
+import { AutoLoadError, autoVerdictOf, loadZenithAuto, parseAutoText } from '../../src/auto/load';
 import { runAutoHeadless } from '../../src/auto/headless';
 import { bbAimWindowS, bbShotPatienceS } from '../../src/games/biobuzz/auto';
 import { dequantizeCommand, quantizeCommand, sanitizeQCommand, SEAT_ONLY_BUTTONS } from '../../src/net/protocol';
@@ -1582,13 +1583,13 @@ export function autoChecks(check: Check): void {
       formatVersion: 3,
       name: 'short-leg',
       alliance: 'BLUE',
-      start: { pose: { xIn: 61.6, yIn: 45, headingRad: Math.PI } },
-      steps: [{ id: 'leg', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: 45, yIn: 45 } }], heading: { mode: 'constant', headingRad: Math.PI } }],
+      start: { pose: { xIn: 63.17, yIn: 45, headingRad: Math.PI } },
+      steps: [{ id: 'leg', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: 47, yIn: 45 } }], heading: { mode: 'constant', headingRad: Math.PI } }],
     });
     const stick = cmd({ driveY: 0.6, intake: true });
     const run = (handover: boolean): { seat: AutoSeat; world: World; after: RobotCommand; before: RobotCommand } => {
       const { world, setup: st } = stage(short, 'blue', '2d');
-      const seat = createAutoSeat(world, 0, short, adapter, handover);
+      const seat = createAutoSeat(world, 0, short, adapter, { handover });
       startMatch(world);
       void st;
       const log = drive(world, seat, 20, cmd({}));
@@ -1672,6 +1673,64 @@ export function autoChecks(check: Check): void {
     room.onMessage('pk-a', { t: 'update', patch: { ready: true } });
     room.onMessage('pk-a', { t: 'zenithAuto', auto: null });
     check('AUTO pick: Manual again changes nothing, ready stays on', lastRoster()?.ready === true);
+  }
+
+  // ── AN AUTO WITH ERRORS CANNOT PLAY (verdict.ts); a warning still plays; Drive it here keeps working ─
+  {
+    // DSIM's own small auto, clean on the default build (63.17 in is the TOP SIDE WALL anchor); the Forager, the
+    // widest build, runs its chassis through the wall from that anchor, so it is an error there and clean on the default
+    const own = zen({
+      formatVersion: 3,
+      name: 'verdict-leg',
+      alliance: 'BLUE',
+      start: { pose: { xIn: 63.17, yIn: 45, headingRad: Math.PI } },
+      steps: [{ id: 'leg', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: 47, yIn: 45 } }], heading: { mode: 'constant', headingRad: Math.PI } }],
+    });
+    const forager = BB_PRESET_LIST.find((p) => p.name === 'Forager') as RobotSpec;
+    const starter = { ...BB_DEFAULT_SPEC } as RobotSpec;
+    const v = (spec: RobotSpec, al: Alliance): AutoVerdict => autoVerdictOf(own, al, spec, adapter);
+    check('AUTO verdict: clean on the default build, an error on the Forager, clean again back on the default', v(starter, 'blue').ok && !v(forager, 'blue').ok && v(starter, 'red').ok);
+    const bad = v(forager, 'blue');
+    check('AUTO verdict: the reason names the first error in a few words (the wall it leaves the field at)', /^Error: Leaves the field \((north|south|east|west) wall\)/.test(bad.reason) && bad.full.length > bad.label.length && !bad.reason.includes('—'), bad.reason);
+    check('AUTO verdict: a file that will not load is a verdict, not a throw', autoVerdictOf({ auto: '{"formatVersion":3}' }, 'blue', starter, adapter).ok === false);
+    // a name DSIM does not run is listed, not an error: it still plays
+    const withUnknown = zen({ ...JSON.parse(own.auto), name: 'verdict-unknown', steps: [...JSON.parse(own.auto).steps, { id: 'x', kind: 'command', name: 'someFutureCommand', args: {} }] });
+    check('AUTO verdict: a file that uses a command DSIM does not run still plays (it is listed, not an error)', autoVerdictOf(withUnknown, 'blue', starter, adapter).ok);
+    check('AUTO verdict: garden-cycle (RED file) is clean for the default build on both sides', (['red', 'blue'] as Alliance[]).every((al) => autoVerdictOf({ auto: readFileSync(join(here, 'fixtures', 'zenith', 'garden-cycle.auto.json'), 'utf8') }, al, starter, adapter).ok));
+    // the seat: refused when asked to refuse, as with a file that will not load; played otherwise
+    const seatFor = (spec: RobotSpec, refuse: boolean): AutoSeat => {
+      const world = BIOBUZZ_SIM.createWorld('match', 7, [{ ...setup(0, 'blue', {}, 2), spec, zenithAuto: own }], undefined, '2d');
+      return createAutoSeat(world, 0, own, adapter, { refuseErrors: refuse });
+    };
+    const refused = seatFor(forager, true);
+    check('AUTO verdict: a seat for an auto with errors is refused (error, nothing loaded), so the driver keeps the robot', refused.status().state === 'error' && refused.loaded === null && /^Leaves the field/.test(refused.status().error ?? ''), refused.status().error);
+    check('AUTO verdict: ...the same auto plays when the seat is not asked to refuse (Drive it here, Simulate), and plays on a clean build', seatFor(forager, false).loaded !== null && seatFor(starter, true).loaded !== null && seatFor(starter, true).status().state !== 'error');
+    // the pre-match note says why and that the driver drives
+    const st: GameAutoStatus = { ...refused.status(), name: 'verdict-leg', problems: [], unsupported: [], unsupportedConditions: [], notOnRobot: [] };
+    check('AUTO verdict: the pre-match card says Manual and why the auto is off', autoPreValue({ auto: st }) === 'Manual' && /^Auto off: Leaves the field.*You drive in AUTO\.$/.test(autoPreNotice({ auto: st })?.text ?? ''));
+    // THE SERVER: that player drives, from the normal start, and is told why; a clean one plays
+    const roomFor = (spec: RobotSpec): { seats: Map<number, AutoSeat>; seen: ServerMsg[]; world: World } => {
+      const seen: ServerMsg[] = [];
+      const room = new Room('auto-verdict', () => {}, { kind: 'versus', game: 'biobuzz', physics: '2d' });
+      room.add({
+        id: 'vd-a',
+        send: (m) => seen.push(JSON.parse(JSON.stringify(m)) as ServerMsg),
+        player: { clientId: 'vd-a', name: 'v', teamName: 'S', teamNumber: 1, alliance: 'blue', startIndex: 0, ready: true, spec: { ...spec }, assists: { ...DEFAULT_ASSISTS } },
+        connected: true,
+        disconnectAt: 0,
+        caps: CLIENT_CAPS,
+      });
+      room.onMessage('vd-a', { t: 'zenithAuto', auto: own });
+      room.onMessage('vd-a', { t: 'physicsReady' });
+      room.onMessage('vd-a', { t: 'start' });
+      return { seats: (room as unknown as { autoSeats: Map<number, AutoSeat> }).autoSeats, seen, world: (room as unknown as { world: World }).world };
+    };
+    const bad2 = roomFor(forager);
+    const told = bad2.seen.find((m) => m.t === 'error') as Extract<ServerMsg, { t: 'error' }> | undefined;
+    check('AUTO verdict (server): an auto with errors gets no seat, and its player is told why', bad2.seats.size === 0 && /^Your auto is off: Leaves the field/.test(told?.message ?? ''), told?.message);
+    check('AUTO verdict (server): ...and the match still starts, the robot at its normal start and not the auto\'s', !!bad2.world && Math.hypot(bad2.world.robots[0].pos.x - 63.17, bad2.world.robots[0].pos.y - 45) > 1);
+    const ok2 = roomFor(starter);
+    check('AUTO verdict (server): a clean auto still gets its seat, with no notice', ok2.seats.size === 1 && !ok2.seen.some((m) => m.t === 'error'));
   }
 
 }

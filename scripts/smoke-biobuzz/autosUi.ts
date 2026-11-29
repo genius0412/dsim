@@ -5,6 +5,7 @@ import { BIOBUZZ_SIM } from '../../src/games/biobuzz/sim';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import type { RobotSpec } from '../../src/types';
 import { autoAdapterFor, createAutoSeat } from '../../src/auto/zenithAutos';
+import { disabledReason } from '../../src/auto/verdict';
 import { loadZenithAuto, namesUsed } from '../../src/auto/load';
 import { autoView } from '../../src/auto/view';
 import {
@@ -465,11 +466,30 @@ export function autoUiChecks(check: Check): void {
     const pick = read('src/ui/RoomAutoPicker.tsx');
     const lobby = read('src/ui/Lobby.tsx');
     check('AUTOUI room: the picker lists Manual first, then the library, and is lazy in the lobby', /name: 'Manual'[\s\S]*lib\.entries\.map/.test(pick) && /lazy\(\(\) => import\('\.\/RoomAutoPicker'\)/.test(lobby));
-    check('AUTOUI room: there is one seam for a verdict, `disabledReason`, which disables a row and gives its reason', /export const disabledReason/.test(pick) && /disabled=\{r\.why !== null/.test(pick) && /r\.why \?\? r\.detail/.test(pick));
+    check('AUTOUI room: there is one seam for a verdict, `disabledReason`, which disables a row and gives its reason', /export const disabledReason/.test(read('src/auto/verdict.ts')) && /disabled=\{r\.why !== null/.test(pick) && /r\.why \?\? r\.detail/.test(pick));
     check('AUTOUI room: the choice is room-local (no library write from the picker or the lobby handler)', !/saveAutoLibrary|commit\(/.test(pick) && !/saveAutoLibrary/.test(lobby));
     check('AUTOUI room: its first value is the Solo choice and a reconnect keeps the room pick', /useState<string \| null>\(\(\) => activeZenithAutoId\(roomGame\)\)/.test(lobby) && /autoPickRef\.current/.test(lobby));
     check('AUTOUI room: a ready player cannot change it (locked while ready)', /locked && !on/.test(pick) && /locked=\{!!me\.ready\}/.test(lobby));
     check('AUTOUI room: shown only where autos are mentioned, available, in a game with them, and never a record room', /ZENITH_AVAILABLE && autosMentioned\(\) && !isRecord && moduleFor\(roomGame\)\.zenithAutos/.test(lobby));
+  }
+
+  // ── AN AUTO WITH ERRORS CANNOT PLAY, on every screen that plays one (verdict.ts) ──────────────
+  {
+    const pick = read('src/ui/RoomAutoPicker.tsx');
+    const panel = read('src/ui/AutonomousSetup.tsx');
+    const lobby = read('src/ui/Lobby.tsx');
+    const game = read('src/game.ts');
+    const entry = { id: 'a', name: 'bad', auto: '', source: 'file', savedAt: 1 } as const;
+    const bad = { ok: false, label: 'Leaves the field (south wall)', reason: 'Error: Leaves the field (south wall)', full: 'x' };
+    check(
+      'AUTOUI verdict: the picker entry is disabled with its reason (the one seam), and an entry with no verdict or a clean one is not',
+      disabledReason(entry, { a: bad }) === 'Error: Leaves the field (south wall)' && disabledReason(entry, {}) === null && disabledReason(entry, { a: { ok: true, label: '', reason: '', full: '' } }) === null,
+    );
+    check('AUTOUI verdict: the picker plans each auto on its own turn, again when the build or side changes, and a pick that went bad goes back to Manual', /setTimeout\(r, 0\)/.test(pick) && /\[ask, game, alliance, specKey, entriesKey\]/.test(pick) && /pickedBad[\s\S]*onPick\(null\)/.test(pick));
+    check('AUTOUI verdict: the Play it in AUTO switch is disabled with the reason, and switched off when the auto turns bad', /disabled=\{illegal\}/.test(panel) && /hint=\{illegal \? verdict\?\.reason/.test(panel) && /running && illegal/.test(panel));
+    check('AUTOUI verdict: "Drive it here" is not gated on the verdict', /disabled=\{!v\} onClick=\{tryHere\}/.test(panel));
+    check('AUTOUI verdict: the lobby sends null (Manual) when the choice has errors', /autoVerdictOf\(setup, settings\.alliance, settings\.spec, adapter\)\.ok/.test(lobby) && /lobby\.setZenithAuto\(ok \? setup : null\)/.test(lobby));
+    check('AUTOUI verdict: solo and Free Drive seat the auto refusing errors, and the start is not moved for one', /refuseErrors: true/.test(game) && /verdictFromFindings\(loaded\.findings\)\.ok\) return null/.test(game));
   }
 
 }

@@ -30,6 +30,7 @@ import { SIM_DT } from '../config';
 import type { RobotCommand, World } from '../types';
 import { powersToCommand } from './drive';
 import { AutoLoadError, loadZenithAuto, sentence, type LoadedAuto } from './load';
+import { verdictFromFindings } from './verdict';
 import type { AutoHost, AutoSeatStatus, GameAutoAdapter, ZenithAutoSetup } from './types';
 
 export interface AutoSeat {
@@ -112,6 +113,8 @@ class Seat implements AutoSeat {
     setup: ZenithAutoSetup,
     private readonly adapter: GameAutoAdapter,
     private readonly handover: boolean = false,
+    refuseErrors: boolean = false,
+    preloaded?: LoadedAuto,
   ) {
     const r = world.robots.find((x) => x.id === robotId);
     let loaded: LoadedAuto | null = null;
@@ -119,7 +122,14 @@ class Seat implements AutoSeat {
     if (!r) error = 'There is no robot in this seat.';
     else {
       try {
-        loaded = loadZenithAuto(setup, r.alliance, r.spec, adapter);
+        loaded = preloaded ?? loadZenithAuto(setup, r.alliance, r.spec, adapter);
+        // AN AUTO WITH ERRORS DOES NOT PLAY: the seat is refused like a file that would not load, so the
+        // driver keeps the robot and every screen says why (`verdict.ts`)
+        const v = refuseErrors ? verdictFromFindings(loaded.findings) : null;
+        if (v && !v.ok) {
+          error = `${v.label}.`;
+          loaded = null;
+        }
       } catch (e) {
         error = e instanceof AutoLoadError ? e.message : sentence('The auto could not be loaded: ', e instanceof Error ? e.message : String(e));
       }
@@ -274,17 +284,25 @@ class Seat implements AutoSeat {
   }
 }
 
-export function createAutoSeat(
-  world: World,
-  robotId: number,
-  setup: ZenithAutoSetup,
-  adapter: GameAutoAdapter,
+export interface AutoSeatOptions {
   /**
    * HAND THE ROBOT BACK WHEN THE ROUTINE ENDS (default false: the seat then holds the end pose
    * until the buzzer, which the AUTO lane's older checks read). Solo and a room's seat whose client
    * advertised `'autoHandover'` pass true (docs/area/autos.md).
    */
-  handover = false,
+  handover?: boolean;
+  /** REFUSE AN AUTO WITH ERROR FINDINGS (`verdict.ts`): the seat reports `error` and drives nothing. Play sets it; "Drive it here" and Simulate do not. */
+  refuseErrors?: boolean;
+  /** the auto already loaded for this robot (same alliance and build), so the server plans it once */
+  loaded?: LoadedAuto;
+}
+
+export function createAutoSeat(
+  world: World,
+  robotId: number,
+  setup: ZenithAutoSetup,
+  adapter: GameAutoAdapter,
+  opts: AutoSeatOptions = {},
 ): AutoSeat {
-  return new Seat(world, robotId, setup, adapter, handover);
+  return new Seat(world, robotId, setup, adapter, opts.handover ?? false, opts.refuseErrors ?? false, opts.loaded);
 }
