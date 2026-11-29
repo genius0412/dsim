@@ -460,4 +460,16 @@ export function autoUiChecks(check: Check): void {
       String(autoHudLine({ phase: 'auto', auto: { ...base, state: 'running', stepId: 'park', cantShoot: 'shoot' } })),
     );
   }
+  // ── THE ROOM'S PICKER (RoomAutoPicker): Manual or one of your own, room-local ──────────────────
+  {
+    const pick = read('src/ui/RoomAutoPicker.tsx');
+    const lobby = read('src/ui/Lobby.tsx');
+    check('AUTOUI room: the picker lists Manual first, then the library, and is lazy in the lobby', /name: 'Manual'[\s\S]*lib\.entries\.map/.test(pick) && /lazy\(\(\) => import\('\.\/RoomAutoPicker'\)/.test(lobby));
+    check('AUTOUI room: there is one seam for a verdict, `disabledReason`, which disables a row and gives its reason', /export const disabledReason/.test(pick) && /disabled=\{r\.why !== null/.test(pick) && /r\.why \?\? r\.detail/.test(pick));
+    check('AUTOUI room: the choice is room-local (no library write from the picker or the lobby handler)', !/saveAutoLibrary|commit\(/.test(pick) && !/saveAutoLibrary/.test(lobby));
+    check('AUTOUI room: its first value is the Solo choice and a reconnect keeps the room pick', /useState<string \| null>\(\(\) => activeZenithAutoId\(roomGame\)\)/.test(lobby) && /autoPickRef\.current/.test(lobby));
+    check('AUTOUI room: a ready player cannot change it (locked while ready)', /locked && !on/.test(pick) && /locked=\{!!me\.ready\}/.test(lobby));
+    check('AUTOUI room: shown only where autos are mentioned, available, in a game with them, and never a record room', /ZENITH_AVAILABLE && autosMentioned\(\) && !isRecord && moduleFor\(roomGame\)\.zenithAutos/.test(lobby));
+  }
+
 }

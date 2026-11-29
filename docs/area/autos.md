@@ -147,6 +147,30 @@ contract. BIOBUZZ only: Zenith has no DECODE or Chain Reaction field, and DECODE
   lobby refuses it, and again in `loadZenithAuto` with the waypoints inlined. 10,000 in plans in
   0.1 s. A wait's length costs nothing to plan. AUTO lane: "an auto with a pose 100,000 in away",
   "a waypoint far off the field".
+- ⚠️ **THE DRIVER TAKES THE ROBOT BACK WHEN THE ROUTINE ENDS** (2026-11-28). `createAutoSeat(..., handover)`: with
+  it on, the tick Zenith's run reports `finished` the seat calls `host.release()` (an intake the routine left on lets
+  go) and returns the driver's command from then to the buzzer, the `seat` bit clear; `status().handover` says so and
+  the HUD line reads `AUTO DONE · YOU DRIVE` (`autoHudLine`; `AUTO DONE` where the seat holds). `done` stays the
+  state, the trace stays final, and the buzzer still `stop()`s it. Free Drive's trial hands over the same way.
+  The DEFAULT IS FALSE (the seat holds the end pose, which the AUTO lane's older checks read, and which
+  `runAutoHeadless` wants). Solo and Free Drive pass true. A ROOM passes it per seat from the cap
+  **`'autoHandover'`** (`CLIENT_CAPS` and `SERVER_CAPS`): the server hands over only for a client that advertised it
+  (`c.caps`, read in `Room.beginMatch`) and the client predicts the hand-over only when the server advertises it
+  (`roomServerHas`, `GameController.loadSessionAuto`), so an older client or server on either side keeps the hold
+  and prediction agrees. No sim change, so no `SIM_VERSION` / `BALANCE_VERSION` / `SIM_PATCH`: the seat is a command
+  producer, a replay holds its commands (the held pose before, the driver's after) and needs no seat. Boards are
+  unaffected: ranked, matchmade and record rooms never play an auto (`playsZenithAutos`), and solo practice is
+  device-local. If autos ever reach a record room, a hand-over makes the Auto board's `auto_score` and
+  `run_length` dishonest (a driver's points inside AUTO): keep them out.
+- **A ROOM'S PICKER** (`RoomAutoPicker.tsx`, lazy, billed `autos`): the Setup drawer's Autonomous section lists `Manual`
+  then the player's library autos (`.ds-opts.list`), where the server has `'zenithAuto'`, in a custom room of a game
+  with autos, on a build that mentions autos. ROOM-LOCAL: it starts from the Solo choice (`activeZenithAutoId`) and
+  never writes the library; the pick (`autoPickRef` in `Lobby.tsx`) outlives a reconnect and goes through the
+  existing `{ t: 'zenithAuto' }` (null is Manual), so no new message. It is locked while READY, and the server
+  clears READY when the auto sent differs from the one held (the same file again, a reconnect's re-send, does not).
+  `disabledReason` in the picker is the one seam where a later verdict marks a row disabled with a reason; it says
+  nothing today (blocking autos with errors is not built: Zenith's own starters carry PERIMETER/STRUCTURE errors
+  on some builds, see the AUTO lane's starter check).
 - **SOLO AND CUSTOM ROOMS; NEVER RANKED OR RECORD** (owner, 2026-09-25). Solo: `GameView` loads
   the chunk for Solo practice and Free Drive (the tutorial never gets a seat). Custom rooms: the
   lobby sends the active auto once in `{ t: 'zenithAuto' }` (never on the roster, which carries

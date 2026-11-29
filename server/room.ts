@@ -2572,7 +2572,10 @@ export class Room {
        * refused here, in the lobby, rather than standing a robot still through AUTO.
        */
       case 'zenithAuto': {
+        // A CHANGED CHOICE UN-READIES, as a pose that stops being legal does: the room readied on the auto
+        // it was shown. The same file again (a reconnect re-sends its latch) changes nothing.
         if (msg.auto === null) {
+          if (c.zenithAuto && c.player.ready) c.player.ready = false;
           delete c.zenithAuto;
         } else {
           if (!this.playsZenithAutos()) {
@@ -2590,6 +2593,7 @@ export class Room {
             c.send({ t: 'error', message: e instanceof AutoLoadError ? e.message : 'That is not a Zenith auto file.' });
             break;
           }
+          if (c.player.ready && JSON.stringify(c.zenithAuto ?? null) !== JSON.stringify(z)) c.player.ready = false;
           c.zenithAuto = z;
         }
         this.broadcastRoster();
@@ -3087,7 +3091,10 @@ export class Room {
       if (!s.zenithAuto) continue;
       const adapter = autoAdapterFor(this.game);
       if (!adapter) continue;
-      const seat = createAutoSeat(world, s.id, s.zenithAuto, adapter);
+      // gives the robot back when the routine ends, for a driver whose client says it predicts that too
+      let handover = false;
+      for (const c of this.clients.values()) if (this.robotOf.get(c.id) === s.id && c.caps?.includes('autoHandover')) handover = true;
+      const seat = createAutoSeat(world, s.id, s.zenithAuto, adapter, handover);
       if (seat.status().state === 'error') {
         for (const c of this.clients.values()) {
           if (this.robotOf.get(c.id) === s.id) c.send({ t: 'error', message: `Your auto is off: ${seat.status().error ?? 'it could not be loaded'}` });

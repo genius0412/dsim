@@ -409,6 +409,9 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
 - **A CUSTOM ROOM PLAYS ZENITH AUTOS** (`docs/area/autos.md`): `{ t: 'zenithAuto' }` behind the
   `'zenithAuto'` server cap, one message, never on the roster; the server's auto seat runs in
   `frameCommands` beside the bots, so its commands are recorded and ride `cmds`. Never ranked.
+  **`'autoHandover'`** (both cap lists, 2026-11-28): the seat gives the robot back when its routine ends. The server
+  hands over only for a seat whose client advertised it and a client predicts it only when the server does; an
+  older side on either end keeps the hold. A changed `zenithAuto` un-readies the sender.
 - ⚠️ **IMPORTED ROBOTS PLAY IN CUSTOM AND LAN ROOMS ONLY** (`RobotSpec.imported`,
   `docs/robot-import-plan.md`; rules and sentences in `src/net/imported.ts`). ⚠️ **A SERVER
   CHANGE, it needs a deploy.** The server decides, the client only avoids sending what will be

@@ -111,6 +111,7 @@ class Seat implements AutoSeat {
     private readonly robotId: number,
     setup: ZenithAutoSetup,
     private readonly adapter: GameAutoAdapter,
+    private readonly handover: boolean = false,
   ) {
     const r = world.robots.find((x) => x.id === robotId);
     let loaded: LoadedAuto | null = null;
@@ -196,6 +197,8 @@ class Seat implements AutoSeat {
     const run = this.run;
     const host = this.host;
     if (!run || !host || this.state === 'stopped') return driver;
+    // THE ROUTINE ENDED AND THIS SEAT HANDS OVER: the driver has the robot for what is left of AUTO
+    if (this.handover && this.state === 'done') return driver;
     host.world = world;
     const tick = run.tick({
       xIn: r.pos.x,
@@ -222,7 +225,17 @@ class Seat implements AutoSeat {
     }
     this.now = world.time;
     this.active = tick.activeStepIds;
-    if (tick.finished && this.state === 'running') this.state = 'done';
+    if (tick.finished && this.state === 'running') {
+      this.state = 'done';
+      // the hand-over tick: let go of what the routine left held (an intake on) and give the robot
+      // back, as the buzzer does for TELEOP. Keeps `state === 'done'` for the HUD and the trace.
+      if (this.handover) {
+        host.release();
+        this.active = [];
+        this.stalledTicks = 0;
+        return driver;
+      }
+    }
     const inner = this.active.length ? this.active[this.active.length - 1] : null;
     const p = tick.powers;
     const asking = Math.abs(p.forward) + Math.abs(p.strafe) + Math.abs(p.turn) > this.stuckPower;
@@ -243,6 +256,7 @@ class Seat implements AutoSeat {
       state: this.state,
       stepId: active.length ? active[active.length - 1] : null,
       timeS: this.run?.timeS ?? 0,
+      ...(this.handover ? { handover: true } : {}),
       ...(this.state === 'running' && this.stalledTicks * SIM_DT >= STUCK_S ? { stuck: true } : {}),
       ...(cant && c ? { cantShoot: c.stepId } : {}),
       ...(shown(o) && o ? { outOfRange: o.stepId } : {}),
@@ -265,6 +279,12 @@ export function createAutoSeat(
   robotId: number,
   setup: ZenithAutoSetup,
   adapter: GameAutoAdapter,
+  /**
+   * HAND THE ROBOT BACK WHEN THE ROUTINE ENDS (default false: the seat then holds the end pose
+   * until the buzzer, which the AUTO lane's older checks read). Solo and a room's seat whose client
+   * advertised `'autoHandover'` pass true (docs/area/autos.md).
+   */
+  handover = false,
 ): AutoSeat {
-  return new Seat(world, robotId, setup, adapter);
+  return new Seat(world, robotId, setup, adapter, handover);
 }

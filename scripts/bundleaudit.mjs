@@ -202,7 +202,7 @@ function routeFor(file, buf) {
   // main). Loaded only when a solo run plays an auto, or the Autonomous panel opens. The client's
   // entry is `src/ui/zenithEditor.ts` (the facade plus the editor popup), and the robot builder's
   // Autonomous panel (`AutonomousSetup.tsx`) is lazy beside it, so both count here too.
-  if (/^(zenithAutos|zenithEditor|AutonomousSetup)-[^/]*\.js$/.test(base)) return 'autos';
+  if (/^(zenithAutos|zenithEditor|AutonomousSetup|RoomAutoPicker)-[^/]*\.js$/.test(base)) return 'autos';
   // The admin console's chunks, by FILENAME like the three above — Vite names a lazy chunk
   // after its facade module, so `Admin-*.js` and `AdminAnalytics-*.js` are what it emits, and
   // neither renders anything a content marker would recognise. Before the content scans,
@@ -763,7 +763,7 @@ const BASELINE = {
   // and Zenith's planner, checks and parser are not in the chunk. ⚠️ This audit reads a stable
   // build. A build with `VITE_APP_CHANNEL=alpha` carries them again (about 95 KB) and will fail here:
   // audit the build that goes to main.
-  autos: { gzip: 62.1 * 1000 },
+  autos: { gzip: 62.8 * 1000 },
   // 2026-09-19: NEW. The whole admin console, lazily loaded by `App.tsx`. See the route note
   // above and the RE-MEASURED entry below for what moved out of `main` to create it.
   // 2026-09-25: 25.10 -> 29.75, raised on purpose: the Access and Banners tabs, the lockdown

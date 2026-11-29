@@ -438,10 +438,10 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-opt` | src/ui/competitions.css:61 | 79 |
+| `.ds-opt` | src/ui/competitions.css:61 | 81 |
 | `.ds-opt-add` | src/ui/importer.css:11 | 5 |
 | `.ds-opt-del` | src/ui/shell.css:5169 | 2 |
-| `.ds-opt-slot` | src/ui/shell.css:5161 | 3 |
+| `.ds-opt-slot` | src/ui/shell.css:5161 | 4 |
 
 ## `ds-report` — 4
 
@@ -930,7 +930,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-loading` | src/ui/shell.css:2799 | 49 |
+| `.ds-loading` | src/ui/shell.css:2799 | 50 |
 
 ## `ds-lobbies` — 1
 
@@ -972,7 +972,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-opts` | src/ui/shell.css:5065 | 51 |
+| `.ds-opts` | src/ui/shell.css:5065 | 52 |
 
 ## `ds-padhint` — 1
 
@@ -1068,7 +1068,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-sec` | src/ui/shell.css:2527 | 21 |
+| `.ds-sec` | src/ui/shell.css:2527 | 22 |
 
 ## `ds-segs` — 1
 

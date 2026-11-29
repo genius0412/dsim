@@ -124,6 +124,8 @@ export interface AutoSeatStatus {
   stepId: string | null;
   /** seconds since the routine started */
   timeS: number;
+  /** true when this seat gives the robot back to the driver as soon as the routine ends */
+  handover?: boolean;
   /** why the auto could not run, for `state: 'error'` */
   error?: string;
   /** set while `running`: a path step with no `timeoutS` has asked for power and the robot has not moved for 1.5 s */

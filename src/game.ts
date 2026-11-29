@@ -94,6 +94,7 @@ import { CardLedger, PenaltyCuePlayer, pinViews, type FedEvent, type PinView } f
 import { cardSubject } from './sim/penaltyLog';
 import type { MatchResultInfo, NetSession, NetStatus, Snapshot } from './net/session';
 import { fromSeat, localizeCommand } from './net/protocol';
+import { roomServerHas } from './net/api';
 import { LeadController } from './net/leadControl';
 import { REMOTE_SMOOTH_HALFLIFE, blendPose, followDrawn, nearDrawWeight, type Pose } from './net/contactDraw';
 import { FULL_RESYNC_EVERY, cmdsAgree, digestsAgree, worldDigest, type WorldDigest } from './net/worldDigest';
@@ -886,6 +887,12 @@ export class GameController {
    */
   private zenithAuto: GameControllerZenithAuto | null;
   private autoSeat: import('./auto/zenithAutos').AutoSeat | null = null;
+  /**
+   * DOES THE AUTO SEAT GIVE THE ROBOT BACK WHEN THE ROUTINE ENDS? Solo and Free Drive always do. A room's
+   * copy must agree with the server's seat, which hands over only for a client that advertised
+   * `'autoHandover'`, so here it is true only once the server says it hands over too (`loadSessionAuto`).
+   */
+  private autoHandover = true;
   /** the seat's Zenith ERROR findings, read once per seat (`GameAutoStatus.problems`) */
   private autoProblems: string[] = [];
   /** the names the file uses that DSIM does not run, and that this build cannot, read once per seat */
@@ -1386,9 +1393,11 @@ export class GameController {
     } catch {
       /* the server validated it; the name is cosmetic */
     }
-    import('./ui/zenithEditor').then(
-      (module) => {
+    this.autoHandover = false; // until the server says it hands over as well: until then prediction holds, as it always did
+    Promise.all([import('./ui/zenithEditor'), roomServerHas('autoHandover').catch(() => false)]).then(
+      ([module, handover]) => {
         if (this.disposed) return;
+        this.autoHandover = handover;
         this.zenithAuto = { ...mine, name, module };
         this.seatAuto(this.world);
       },
@@ -1424,7 +1433,7 @@ export class GameController {
     if (!za) return;
     const adapter = za.module.autoAdapterFor(this.gameId);
     if (!adapter) return;
-    const seat = za.module.createAutoSeat(world, this.localRobotId, za, adapter);
+    const seat = za.module.createAutoSeat(world, this.localRobotId, za, adapter, this.autoHandover);
     if (world.match.phase === 'freeplay') seat.arm();
     this.autoSeat = seat;
     this.autoProblems = seat.loaded ? seat.loaded.findings.filter((f) => f.severity === 'error').map((f) => f.message) : [];

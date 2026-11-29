@@ -601,7 +601,7 @@ export const ROOMS3_CAP = 'rooms3';
  * client is never stranded waiting for a `strategyStart` it can't render. Absent/old
  * clients send nothing ⇒ treated as no caps. Add new capability strings here as the
  * protocol grows. */
-export const CLIENT_CAPS: string[] = ['strategy', 'autoOnly', 'startpose', 'game', 'standing', 'recycle', 'bb3d', 'ready3d', 'viewready', 'seat', ROBOT_IMPORT_CAP, IMPORT_VISUALS_CAP, ROOMS3_CAP];
+export const CLIENT_CAPS: string[] = ['strategy', 'autoOnly', 'startpose', 'game', 'standing', 'recycle', 'bb3d', 'ready3d', 'viewready', 'seat', ROBOT_IMPORT_CAP, IMPORT_VISUALS_CAP, ROOMS3_CAP, 'autoHandover'];
 
 /**
  * THE ONE CAPABILITY THAT IS A HARD GATE RATHER THAN A FEATURE FLAG.
@@ -815,6 +815,13 @@ export const SERVER_CAPS: string[] = [
    * would silently drop the file and the driver would stand still through AUTO wondering why.
    */
   'zenithAuto',
+  /**
+   * `'autoHandover'`: THIS DEPLOY GIVES A SEATED AUTO'S ROBOT BACK TO ITS DRIVER WHEN THE ROUTINE ENDS
+   * (inside AUTO), for a client that advertises the same cap. A client predicts the hand-over only
+   * when the server says this; the server hands over only for a client that says it, so an older
+   * client or server on either side keeps the hold-the-end-pose behaviour and prediction agrees.
+   */
+  'autoHandover',
   /**
    * `'robotImport'` — THIS DEPLOY ADMITS AN IMPORTED ROBOT TO A CUSTOM ROOM, and refuses it
    * everywhere else (`src/net/imported.ts`).

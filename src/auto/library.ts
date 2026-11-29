@@ -111,6 +111,18 @@ export function activeZenithAuto(game: GameId): (ZenithAutoSetup & { name: strin
   return e ? { name: e.name, auto: e.auto, ...(e.waypoints ? { waypoints: e.waypoints } : {}) } : null;
 }
 
+/** The auto in `game`'s library with this id, as a setup (what a room is sent), or null. */
+export function zenithAutoById(game: GameId, id: string): (ZenithAutoSetup & { name: string }) | null {
+  const e = loadAutoLibrary(game).entries.find((x) => x.id === id);
+  return e ? { name: e.name, auto: e.auto, ...(e.waypoints ? { waypoints: e.waypoints } : {}) } : null;
+}
+
+/** The id of the auto AUTO plays in Solo (switched on), or null: a room's first pick. */
+export function activeZenithAutoId(game: GameId): string | null {
+  const lib = loadAutoLibrary(game);
+  return lib.enabled ? lib.activeId : null;
+}
+
 /**
  * The sentence refusing an auto file too big to keep, or null. `saveAutoLibrary` coerces every
  * entry through `coerceZenithAuto`, which DROPS one over the byte cap without a word, so a caller

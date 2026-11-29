@@ -19,7 +19,7 @@ import { coerceZenithAuto, ZENITH_AUTO_MAX_BYTES } from '../../src/auto/coerce';
 import type { ZenithAutoSetup } from '../../src/auto/types';
 import { cmd, setup, type Check } from './harness';
 import { Room, type Client } from '../../server/room';
-import { CLIENT_CAPS, type ServerMsg } from '../../src/net/protocol';
+import { CLIENT_CAPS, SERVER_CAPS, type ServerMsg } from '../../src/net/protocol';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { DEFAULT_ASSISTS } from '../../src/sim/spawn';
 import { defaultSettings, practiceSetups, switchGame } from '../../src/settings';
@@ -1575,4 +1575,103 @@ export function autoChecks(check: Check): void {
       }
     }
   }
+  // ── HAND-OVER: the routine ends, the driver has the robot for the rest of AUTO ────────────────
+  {
+    // a short routine: one 20 in leg, then it is done a few seconds in, long before the 30 s AUTO ends
+    const short = zen({
+      formatVersion: 3,
+      name: 'short-leg',
+      alliance: 'BLUE',
+      start: { pose: { xIn: 61.6, yIn: 45, headingRad: Math.PI } },
+      steps: [{ id: 'leg', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: 45, yIn: 45 } }], heading: { mode: 'constant', headingRad: Math.PI } }],
+    });
+    const stick = cmd({ driveY: 0.6, intake: true });
+    const run = (handover: boolean): { seat: AutoSeat; world: World; after: RobotCommand; before: RobotCommand } => {
+      const { world, setup: st } = stage(short, 'blue', '2d');
+      const seat = createAutoSeat(world, 0, short, adapter, handover);
+      startMatch(world);
+      void st;
+      const log = drive(world, seat, 20, cmd({}));
+      const before = log.commands[log.commands.length - 1];
+      const after = seat.step(world, stick);
+      return { seat, world, after, before };
+    };
+    const held = run(false);
+    check('AUTO hand-over: the routine finishes well inside AUTO', held.seat.status().state === 'done' && held.world.match.phase === 'auto' && held.world.match.phaseTimeLeft > 15, `${held.seat.status().state} ${held.world.match.phase} ${held.world.match.phaseTimeLeft.toFixed(1)}`);
+    check('AUTO hand-over: by default the seat still holds the end pose and ignores the driver (the older behaviour)', held.after.seat === true && held.after.driveY !== stick.driveY && !held.after.intake && held.seat.status().handover === undefined);
+    const given = run(true);
+    check('AUTO hand-over: with hand-over on, the tick the routine ends the driver has the robot back', given.seat.status().state === 'done' && given.before.seat !== true && given.before.driveY === 0, JSON.stringify(given.before));
+    check('AUTO hand-over: ...and every later tick of AUTO is the driver\'s own command, sticks and buttons', given.after.driveY === stick.driveY && given.after.intake === true && given.after.seat !== true && given.seat.status().handover === true);
+    // the HUD cue
+    const gs = (h: typeof given): GameAutoStatus => ({ ...h.seat.status(), name: 'short-leg', problems: [], unsupported: [], unsupportedConditions: [], notOnRobot: [] });
+    const hudOf = (h: typeof given): string | null => autoHudLine({ auto: gs(h), phase: 'auto' });
+    check('AUTO hand-over: the HUD says AUTO DONE · YOU DRIVE when the driver has the robot back, and AUTO DONE when the seat holds', hudOf(given) === 'AUTO DONE · YOU DRIVE' && hudOf(held) === 'AUTO DONE', `${hudOf(given)} / ${hudOf(held)}`);
+    // the robot really moves on the driver's stick afterwards
+    {
+      const { world } = given;
+      const seat = given.seat;
+      const p0 = { ...world.robots[0].pos };
+      const cm = new Map<number, RobotCommand>();
+      for (let i = 0; i < 30; i++) {
+        cm.set(0, localizeCommand(seat.step(world, cmd({ driveY: 1 }))));
+        BIOBUZZ_SIM.step(world, SIM_DT, cm);
+      }
+      check('AUTO hand-over: the driver drives the robot after the routine ended', Math.hypot(world.robots[0].pos.x - p0.x, world.robots[0].pos.y - p0.y) > 2 && seat.status().state === 'done');
+      seat.end();
+      check('AUTO hand-over: the buzzer still ends the seat (stopped)', seat.status().state === 'stopped');
+    }
+    // the cap: the server hands over only for a client that advertises it, per seat
+    const roomSeat = (caps: string[]): { handover: boolean | undefined } => {
+      const seen: ServerMsg[] = [];
+      const room = new Room('auto-ho', () => {}, { kind: 'versus', game: 'biobuzz', physics: '2d' });
+      room.add({
+        id: 'ho-a',
+        send: (m) => seen.push(m),
+        player: { clientId: 'ho-a', name: 'h', teamName: 'S', teamNumber: 1, alliance: 'blue', startIndex: 0, ready: true, spec: { ...BB_DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+        connected: true,
+        disconnectAt: 0,
+        caps,
+      });
+      room.onMessage('ho-a', { t: 'zenithAuto', auto: short });
+      room.onMessage('ho-a', { t: 'physicsReady' });
+      room.onMessage('ho-a', { t: 'start' });
+      const seats = (room as unknown as { autoSeats: Map<number, AutoSeat> }).autoSeats;
+      return { handover: seats.get(0)?.status().handover };
+    };
+    check('AUTO hand-over: a client that advertises autoHandover gets a handing seat in a custom room', roomSeat(CLIENT_CAPS).handover === true);
+    check('AUTO hand-over: a client that does not (an older build) still gets the holding seat', roomSeat(CLIENT_CAPS.filter((c) => c !== 'autoHandover')).handover === undefined);
+    check('AUTO hand-over: both ends advertise the cap', CLIENT_CAPS.includes('autoHandover') && SERVER_CAPS.includes('autoHandover'));
+  }
+
+  // ── THE ROOM'S PICK CHANGES: ready is cleared by a different auto, not by the same one ────────
+  {
+    const seen: ServerMsg[] = [];
+    const room = new Room('auto-pick', () => {}, { kind: 'versus', game: 'biobuzz', physics: '2d' });
+    room.add({
+      id: 'pk-a',
+      send: (m) => seen.push(JSON.parse(JSON.stringify(m)) as ServerMsg),
+      player: { clientId: 'pk-a', name: 'p', teamName: 'S', teamNumber: 1, alliance: 'blue', startIndex: 0, ready: false, spec: { ...BB_DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+      connected: true,
+      disconnectAt: 0,
+      caps: CLIENT_CAPS,
+    });
+    const a = { auto: JSON.stringify(probeAuto('BLUE')) };
+    const b = { auto: JSON.stringify({ ...probeAuto('BLUE'), name: 'other-probe' }) };
+    const lastRoster = (): Extract<ServerMsg, { t: 'roster' }>['players'][number] | undefined =>
+      (([...seen].reverse().find((m) => m.t === 'roster') as Extract<ServerMsg, { t: 'roster' }> | undefined)?.players ?? [])[0];
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: a });
+    check('AUTO pick: the roster names the picked auto', lastRoster()?.autoName === 'lane-probe');
+    room.onMessage('pk-a', { t: 'update', patch: { ready: true } });
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: a });
+    check('AUTO pick: the same auto again (a reconnect) leaves ready on', lastRoster()?.ready === true);
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: b });
+    check('AUTO pick: a different auto clears ready and the roster names the new one', lastRoster()?.ready === false && lastRoster()?.autoName === 'other-probe');
+    room.onMessage('pk-a', { t: 'update', patch: { ready: true } });
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: null });
+    check('AUTO pick: Manual (null) clears ready and the roster names no auto', lastRoster()?.ready === false && lastRoster()?.autoName === undefined);
+    room.onMessage('pk-a', { t: 'update', patch: { ready: true } });
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: null });
+    check('AUTO pick: Manual again changes nothing, ready stays on', lastRoster()?.ready === true);
+  }
+
 }

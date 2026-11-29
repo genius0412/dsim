@@ -10,7 +10,7 @@ type AutoHud = Pick<HudSnapshot, 'auto' | 'phase'>;
 
 /**
  * The line on the second HUD card: the step running (or STUCK on it), a shot the auto gave up on or
- * fired out of range, AUTO DONE, or AUTO OFF when it cannot run. STUCK wins over the shot: the robot is held now, and
+ * fired out of range, AUTO DONE (AUTO DONE · YOU DRIVE once the driver has the robot back), or AUTO OFF when it cannot run. STUCK wins over the shot: the robot is held now, and
  * the shot is a step already behind it (`AutoSeatStatus.cantShoot` stays up for 3 s of match time).
  */
 export function autoHudLine({ auto, phase }: AutoHud): string | null {
@@ -25,7 +25,7 @@ export function autoHudLine({ auto, phase }: AutoHud): string | null {
   }
   if (auto.state === 'running') return `AUTO · ${(auto.stepId ?? auto.name).toUpperCase()}`;
   const early = phase === 'pre' || phase === 'auto' || phase === 'freeplay';
-  if (auto.state === 'done' && (phase === 'auto' || phase === 'freeplay')) return 'AUTO DONE';
+  if (auto.state === 'done' && (phase === 'auto' || phase === 'freeplay')) return auto.handover ? 'AUTO DONE · YOU DRIVE' : 'AUTO DONE';
   if (auto.state === 'error' && early) return 'AUTO OFF';
   return null;
 }

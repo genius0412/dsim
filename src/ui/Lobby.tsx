@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { GameSettings } from '../game';
 import type { Alliance, GameSettings as GS, RobotSpec } from '../types';
 import { START_POSES } from '../config';
@@ -39,8 +39,11 @@ import { IMPORT_FELL_BACK, IMPORT_HOST_OFF_CODE, IMPORTS2_CAP, isImportedSpec } 
 import { ShareLookDialog } from './ShareLookDialog';
 import { standardRobotFor } from '../settings';
 import { zeroPowerOf } from '../sim/zeroPower';
-import { activeZenithAuto } from '../auto/library';
-import { ZENITH_AVAILABLE } from '../auto/available';
+import { activeZenithAuto, activeZenithAutoId, zenithAutoById } from '../auto/library';
+import { LoadBoundary } from './LoadBoundary';
+import { ZENITH_AVAILABLE, autosMentioned } from '../auto/available';
+
+const RoomAutoPicker = lazy(() => import('./RoomAutoPicker').then((m) => ({ default: m.RoomAutoPicker })));
 import { announcePhysicsReady, preloadRoomPhysics } from '../net/roomPhysics';
 import { preloadRoomView } from '../net/roomView';
 import { MatchStrategy } from './MatchStrategy';
@@ -526,6 +529,10 @@ export function Lobby({
   const [building, setBuilding] = useState(false);
 
   const lobbyRef = useRef<LobbyClient | null>(null);
+  // THE AUTO THIS PLAYER RUNS IN THIS ROOM (`RoomAutoPicker`): room-local, starting from Solo's choice.
+  // `undefined` until the player picks here; null is Manual.
+  const [autoPick, setAutoPick] = useState<string | null>(() => activeZenithAutoId(roomGame));
+  const autoPickRef = useRef<string | null | undefined>(undefined);
   const startedRef = useRef(false);
   const watchStartRef = useRef(onWatchStart);
   watchStartRef.current = onWatchStart;
@@ -1099,7 +1106,9 @@ export function Lobby({
     if (ZENITH_AVAILABLE && !isRecord && moduleFor(roomGame).zenithAutos) {
       void serverCaps().then((caps) => {
         if (!caps.includes('zenithAuto')) return;
-        const active = activeZenithAuto(roomGame);
+        // the player's pick in this room's Setup drawer outlives a reconnect (a new lobby): it wins over Solo's
+        const pick = autoPickRef.current;
+        const active = pick === undefined ? activeZenithAuto(roomGame) : pick === null ? null : zenithAutoById(roomGame, pick);
         lobby.setZenithAuto(active ? { auto: active.auto, ...(active.waypoints ? { waypoints: active.waypoints } : {}) } : null);
       });
     }
@@ -2125,6 +2134,21 @@ export function Lobby({
               </button>
             </div>
           </section>
+        )}
+        {me && !spectating && ZENITH_AVAILABLE && autosMentioned() && !isRecord && moduleFor(roomGame).zenithAutos && (
+          <LoadBoundary what="the autonomous picker" fallback={<div className="ds-loading">Loading autonomous…</div>}>
+            <RoomAutoPicker
+              game={roomGame}
+              picked={autoPick}
+              locked={!!me.ready}
+              onPick={(id) => {
+                autoPickRef.current = id;
+                setAutoPick(id);
+                const e = id === null ? null : zenithAutoById(roomGame, id);
+                lobbyRef.current?.setZenithAuto(e ? { auto: e.auto, ...(e.waypoints ? { waypoints: e.waypoints } : {}) } : null);
+              }}
+            />
+          </LoadBoundary>
         )}
 
           </>
