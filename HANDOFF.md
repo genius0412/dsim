@@ -1,3 +1,17 @@
+# HANDOFF — 2026-11-29 (An imported flywheel spins about its own shaft)
+
+**State: uncommitted in the `alpha-feature-audit-2b8685` worktree, for review; nothing pushed or deployed.**
+
+- **A spinning part's axle runs along its shaft, and a bolt circle is not a shaft (2026-11-29).** Owner: an imported robot's flywheel spun "at a weird point". `onOwnShaft` (`src/robotImport/motion.ts`) moved the axle onto a carried shaft's centreline but kept the direction of the group's vertex moments, which dense bolts lean; on a turret turned in the file nothing snaps it square, so the flywheel wobbled. The axle now takes the shaft's own line (`endsLine`, within 10° of the fit). Measured on the way: a team robot's mecanum wheel turned about one of its hub bolts instead of its axle; alike bodies round the axle are now never the shaft. On the sponsor's concept robot and the four team robots, every spinning part whose axle moved is closer to its own axis, none further. No `MOTION_FINDER` change, no version bump. Rules in `docs/area/robot-import.md`, "Moving parts"; smoke has three new checks. Open, not fixed: two finder misreads (a servo and a small gearmotor found as rollers) and a turret pivoted on its base plate's box centre rather than its bearing; measurements in `scratch/alpha-audit/imp-flywheel/` (gitignored).
+- **Second pass, same day.** Still uncommitted, same worktree.
+  - **A turret was drawn facing the way the CAD has it, not where the sim aims.** The match turned the turret node by its aim from the file pose, so a turret turned in the CAD pointed that far off its shots. `turretFace` (`renderImported.ts`) reads the launcher's throw at rest off its largest flywheel and `poseImportMotion` subtracts it.
+  - **A turret turns on its bearing** (`ringAxis` in `ringIn`, `motion.ts`), not on its ring's box centre.
+  - **A saved robot needs no re-import.** The bake stamps each wheel, roller and flywheel with `line: SPIN_LINE` (`types.ts`); the 3D scene reads the axle again for a part stored below it (`restoreSpinLines`). `turretFace` is read at load. A saved turret keeps its old pivot until it is opened in the importer and saved, so the sim's placement and the mesh stay one point.
+  - **`importedMotionNodes` put each part's place in the stored frame**, so wheel ground speed on a spin turn and the back mecanum wheels' strafe were wrong. Fixed.
+  - **Composed poses were already right**: a rider is a child node with its axle in its carrier's frame.
+  - **The wheel-body drop after deleting floating parts was the first pass's harness**, not the editor.
+  - **Still open:** the two finder misreads above are visible while the intake runs. Not fixed here: a seed rule needs the vendor starter-bot regression run. Smoke has ten new checks. Measurements in `scratch/alpha-audit/imp-flywheel/pass2.md` (gitignored).
+
 # HANDOFF — 2026-11-28 (The content pages and Google Analytics are on alpha; the release rehearsal is being redone on the new tip)
 
 **State: both are on `alpha` (content pages `c740f09e`, Google Analytics `b8ce9852`), the alpha site serves that build and `dsim-alpha` was deployed from it. `main` is untouched (`1a1e71d4`), nothing is on production. Every check passes on this tree: `npm test` (5,725 shared, 6,338 BIOBUZZ), `npm run build`, `siteaudit` (source and `--dist`), `bundleaudit`, `uiaudit`, `docaudit`, `server:check`.** This supersedes the state line of 27b below ("NOT on alpha").

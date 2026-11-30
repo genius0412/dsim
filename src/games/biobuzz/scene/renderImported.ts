@@ -12,7 +12,7 @@ import { polyGrow } from '../../../sim/imported';
 import { frontArrowSpot } from '../../../render/drawImported';
 import { BB_DECK_Z } from '../config';
 import { loader } from './renderElementsGlb';
-import { readStoredMotion, ROBOT_MESH_BOX_IN, type StoredMotion } from '../../../robotImport/types';
+import { readStoredMotion, ROBOT_MESH_BOX_IN, SPIN_LINE, type StoredMotion } from '../../../robotImport/types';
 import { finishOf, OLD_FINISH } from '../../../robotImport/finish';
 
 /**
@@ -389,6 +389,20 @@ export function prepareImportedMesh(scene: THREE.Object3D): THREE.Group {
   return root;
 }
 
+/**
+ * Does `scene` hold a wheel, roller or flywheel stored below `SPIN_LINE` (a robot saved before an axle rule
+ * changed)? Then `load` fetches `renderSpinLines` (a chunk of its own, with the axle rule) and reads
+ * those axles again before the template is made; a mesh baked since never fetches it.
+ */
+export function needsSpinLines(scene: THREE.Object3D): boolean {
+  let old = false;
+  scene.traverse((o) => {
+    const info = old ? null : readStoredMotion((o.userData as { dsim?: unknown }).dsim);
+    if (info && (info.role === 'wheel' || info.role === 'roller' || info.role === 'flywheel') && !info.follow && (info.line ?? 0) < SPIN_LINE) old = true;
+  });
+  return old;
+}
+
 async function load(imp: ImportedRobot, k: string, s: MeshSlot): Promise<void> {
   const id = imp.id;
   try {
@@ -399,6 +413,15 @@ async function load(imp: ImportedRobot, k: string, s: MeshSlot): Promise<void> {
     } else {
       const buf = await blob.arrayBuffer();
       const gltf = await loader().parseAsync(buf, '');
+      // a robot saved before an axle rule changed turns as a new bake would (`restoreSpinLines`)
+      // (a chunk that will not load, or a part that will not read, leaves the axles as stored: never the outline)
+      if (needsSpinLines(gltf.scene)) {
+        try {
+          (await import('./renderSpinLines')).restoreSpinLines(gltf.scene);
+        } catch {
+          /* the stored axles stand */
+        }
+      }
       if (slots.get(k) !== s) {
         // superseded while parsing: nothing will ever wear it
         disposeTemplate(gltf.scene);
@@ -529,6 +552,9 @@ export interface ImportedMotionNode {
    *  it along `axis` from there */
   rest: THREE.Vector3;
   perInch: number;
+  /** a turret: the way its launcher throws in the stored pose, rad CCW from robot forward (`turretFace`);
+   *  the match turns it by its aim less this. 0 for anything else */
+  face: number;
 }
 
 /**
@@ -538,17 +564,21 @@ export interface ImportedMotionNode {
 export function importedMotionNodes(mesh: THREE.Object3D): ImportedMotionNode[] {
   const out: ImportedMotionNode[] = [];
   mesh.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(mesh.matrixWorld).invert();
   const toRobot = new THREE.Matrix4().fromArray(IMPORTED_MESH_TO_ROBOT as number[]);
+  // ⚠️ THE ROBOT FRAME IS THE ROOT'S PARENT'S, NOT THE ROOT'S (2026-11-29). The root carries
+  // `IMPORTED_MESH_TO_ROBOT`, so a point relative to the root itself is in the STORED frame (metres, +Y
+  // up): a wheel's place came out as (left, up) in metres, its contact speed on a spin turn was a few
+  // percent of the real one and the back mecanum wheels turned the wrong way strafing
+  const inv = new THREE.Matrix4().copy(mesh.matrixWorld).invert().premultiply(toRobot);
   mesh.traverse((o) => {
     const info = readStoredMotion((o.userData as { dsim?: unknown }).dsim);
     if (!info) return;
-    // the pivot in the robot frame: the node's world position relative to the mesh root, which IS
-    // the robot frame (the root carries `IMPORTED_MESH_TO_ROBOT`)
+    // the pivot in the robot frame (inches, +x front, +y left)
     const p = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).applyMatrix4(inv);
     const a = new THREE.Vector3(...info.axis).applyMatrix4(new THREE.Matrix4().extractRotation(toRobot)).normalize();
-    out.push({ node: o, info, axis: new THREE.Vector3(...info.axis), at: { x: p.x, y: p.y }, axisRobot: { x: a.x, y: a.y, z: a.z }, angle: 0, rest: o.position.clone(), perInch });
+    out.push({ node: o, info, axis: new THREE.Vector3(...info.axis), at: { x: p.x, y: p.y }, axisRobot: { x: a.x, y: a.y, z: a.z }, angle: 0, rest: o.position.clone(), perInch, face: 0 });
   });
+  turretFace(out);
   // ⚠️ A SLIDE DOES NOT FOLLOW A PART THAT TURNS WITHOUT END (merge audit RI-06). A follower's travel is its
   // leader's running value times the ratio, and a wheel, roller, flywheel or `spin` adds to its value for
   // as long as the robot runs, so a relayed mesh whose slide followed one (the ratio is capped at ±100,
@@ -568,6 +598,44 @@ export function importedMotionNodes(mesh: THREE.Object3D): ImportedMotionNode[] 
   const drop = out.filter((m) => m.info.role === 'slide' && m.info.follow && endless(m, new Set([m])));
   for (const m of drop) delete m.info.follow;
   return out;
+}
+
+/** a turret's flywheel must stand this far off its pivot, across its throw, to say which way it throws, in */
+const TURRET_FACE_MIN_IN = 0.25;
+
+/**
+ * ⚠️ **A TURRET IS DRAWN THROWING WHERE THE SIM AIMS IT** (2026-11-29). The match turned an import's turret
+ * node by its aim against the chassis, from the pose the file has it in, so a turret turned in the CAD was
+ * drawn that far off its shots for the whole match. Each turret's `face` is the way its launcher throws at
+ * rest: square to its largest flywheel's axle, toward the side that flywheel stands off the turret's pivot
+ * (the element rises through the ring beside the wheel and leaves over it). None when no flywheel rides
+ * it, its axle is upright, or it stands within `TURRET_FACE_MIN_IN` of the pivot across its throw: the
+ * file's own pose stands, as before. Read off the stored parts, so every mesh ever stored gets it.
+ */
+function turretFace(nodes: ImportedMotionNode[]): void {
+  const by = new Map<THREE.Object3D, ImportedMotionNode>();
+  for (const n of nodes) by.set(n.node, n);
+  const carrier = (n: ImportedMotionNode): ImportedMotionNode | null => {
+    for (let o = n.node.parent; o; o = o.parent) {
+      const c = by.get(o);
+      if (c) return c;
+    }
+    return null;
+  };
+  for (const t of nodes) {
+    if (t.info.role !== 'turret') continue;
+    let fly: ImportedMotionNode | null = null;
+    for (const f of nodes) if (f.info.role === 'flywheel' && carrier(f) === t && (!fly || f.info.radius > fly.info.radius)) fly = f;
+    if (!fly) continue;
+    // the throw line, square to the axle in plan
+    const px = fly.axisRobot.y;
+    const py = -fly.axisRobot.x;
+    const l = Math.hypot(px, py);
+    if (l < 0.5) continue;
+    const side = ((fly.at.x - t.at.x) * px + (fly.at.y - t.at.y) * py) / l;
+    if (Math.abs(side) < TURRET_FACE_MIN_IN) continue;
+    t.face = side > 0 ? Math.atan2(py, px) : Math.atan2(-py, -px);
+  }
 }
 
 /** the roles whose running value only ever grows while the robot runs (a spinning part's angle) */

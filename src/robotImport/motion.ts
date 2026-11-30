@@ -395,9 +395,120 @@ const OWN_SHAFT_NEAR_IN = 0.6;
  * axle (no wider than `OWN_SHAFT_ACROSS_IN`, at least `OWN_SHAFT_MIN_IN` long, within
  * `OWN_SHAFT_NEAR_IN` of the fit), the axle runs down its centreline, and the radius is measured
  * from there. Without one, the fit stands.
+ *
+ * ⚠️ **AND ALONG THE SHAFT'S DIRECTION** (owner, 2026-11-29: a flywheel spinning "at a weird point").
+ * The fit's direction comes from the group's second moments, which count VERTICES, so dense hardware
+ * off the axle (threaded bolts, a hub's set screws) leans it; snapping to a model axis catches that only
+ * on an axle built square, and a launcher on a turret turned in the file is not square. The shaft's own
+ * long axis is its centreline whatever is round it, so the axle takes that direction (snapped to a
+ * model axis within `OWN_SHAFT_SNAP_DEG`) when it is within `OWN_SHAFT_TILT_DEG` of the fit. A leaned
+ * fit does not see a long shaft as slender, so when none is slender across the fit, one is looked for
+ * across its own long axis. A part whose fit already runs along its shaft is unchanged.
  */
-function onOwnShaft(parts: readonly MeshPart[], st: BodyStats, bodies: readonly number[], fit: { axis: V3; pivot: V3; radius: number }): { pivot: V3; radius: number } {
-  const a = fit.axis;
+function onOwnShaft(parts: readonly MeshPart[], st: BodyStats, bodies: readonly number[], fit: { axis: V3; pivot: V3; radius: number }): { axis: V3; pivot: V3; radius: number } {
+  const tiltMax = Math.cos((OWN_SHAFT_TILT_DEG * Math.PI) / 180);
+  // a body's own long axis, the same way up as the fit, snapped: the line through the middles of its two
+  // end sections (a shaft is centrally symmetric at every section, so a groove, a flat or a denser end
+  // leaves it alone; its vertex moments lean a fraction of a degree on them)
+  const longAxis = (b: number): V3 => {
+    let v = eigenSym3(setMoments(st, [b]).cov).vectors[0];
+    for (let pass = 0; pass < 2; pass++) v = endsLine(parts, b, v) ?? v;
+    return snapAxis(dot(v, fit.axis) < 0 ? scale(v, -1) : v, OWN_SHAFT_SNAP_DEG);
+  };
+  // the shaft as the fit sees it; else one read along its own axis, which a leaned fit does not see as
+  // slender (a 5-in shaft 8° off is an inch across the fit's line)
+  let shaft = ownShaft(parts, bodies, fit, fit.axis);
+  if (!shaft) {
+    // each body slender along its own axis near the fit's; then all of them read together along the
+    // longest one's axis, so a bolt circle is still seen as a pattern
+    const lean: { b: number; v: V3; len: number }[] = [];
+    for (const b of bodies) {
+      if (b >= st.n.length || !st.n[b]) continue;
+      if (Math.max(st.max[3 * b] - st.min[3 * b], st.max[3 * b + 1] - st.min[3 * b + 1], st.max[3 * b + 2] - st.min[3 * b + 2]) < OWN_SHAFT_MIN_IN) continue;
+      const v = longAxis(b);
+      if (dot(v, fit.axis) < tiltMax) continue;
+      const s = ownShaft(parts, [b], fit, v);
+      if (s) lean.push({ b, v, len: s.len });
+    }
+    if (lean.length) {
+      const top = lean.reduce((x, y) => (y.len > x.len ? y : x));
+      shaft = ownShaft(parts, lean.map((x) => x.b), fit, top.v);
+    }
+  }
+  if (!shaft) return fit;
+  // the axle runs along the shaft's own direction when that is within the gate of the fit
+  const dir = longAxis(shaft.b);
+  const a = dot(dir, fit.axis) >= tiltMax ? dir : fit.axis;
+  // its centreline across that direction
+  const line = ownShaft(parts, [shaft.b], fit, a, false) ?? shaft;
+  const e1 = norm(Math.abs(a[2]) < 0.9 ? cross(a, [0, 0, 1]) : cross(a, [1, 0, 0]));
+  const e2 = cross(a, e1);
+  const pivot = add(add(scale(a, dot(fit.pivot, a)), scale(e1, line.m1)), scale(e2, line.m2));
+  let radius = 0;
+  eachVertex(parts, new Set(bodies), (x, y, z) => {
+    const r = sub([x, y, z], pivot);
+    const along = dot(r, a);
+    const rr = Math.hypot(r[0] - a[0] * along, r[1] - a[1] * along, r[2] - a[2] * along);
+    if (rr > radius) radius = rr;
+  });
+  return { axis: a, pivot, radius };
+}
+
+/** a shaft's end sections: this share of its length at each end (`endsLine`) */
+const SHAFT_END_SHARE = 0.15;
+
+/**
+ * the direction from the middle of body `b`'s section at one end to the middle of its section at the other,
+ * along about `v`: each section is the vertices within `SHAFT_END_SHARE` of the length of that end, its
+ * middle the middle of their box across `v`; null when either end has no vertex
+ */
+function endsLine(parts: readonly MeshPart[], b: number, v: V3): V3 | null {
+  const a = norm(v);
+  const e1 = norm(Math.abs(a[2]) < 0.9 ? cross(a, [0, 0, 1]) : cross(a, [1, 0, 0]));
+  const e2 = cross(a, e1);
+  const set = new Set([b]);
+  let lo = Infinity;
+  let hi = -Infinity;
+  eachVertex(parts, set, (x, y, z) => {
+    const t = x * a[0] + y * a[1] + z * a[2];
+    if (t < lo) lo = t;
+    if (t > hi) hi = t;
+  });
+  const cut = (hi - lo) * SHAFT_END_SHARE;
+  if (!(cut > 0)) return null;
+  // per end: along sum and count, and the box across
+  const ends = [0, 1].map(() => ({ t: 0, n: 0, u0: Infinity, u1: -Infinity, w0: Infinity, w1: -Infinity }));
+  eachVertex(parts, set, (x, y, z) => {
+    const t = x * a[0] + y * a[1] + z * a[2];
+    const k = t <= lo + cut ? 0 : t >= hi - cut ? 1 : -1;
+    if (k < 0) return;
+    const s = ends[k];
+    const u = x * e1[0] + y * e1[1] + z * e1[2];
+    const w = x * e2[0] + y * e2[1] + z * e2[2];
+    s.t += t;
+    s.n++;
+    if (u < s.u0) s.u0 = u;
+    if (u > s.u1) s.u1 = u;
+    if (w < s.w0) s.w0 = w;
+    if (w > s.w1) s.w1 = w;
+  });
+  if (!ends[0].n || !ends[1].n) return null;
+  const mid = (s: (typeof ends)[number]): V3 => add(add(scale(a, s.t / s.n), scale(e1, (s.u0 + s.u1) / 2)), scale(e2, (s.w0 + s.w1) / 2));
+  const d = sub(mid(ends[1]), mid(ends[0]));
+  const l = Math.hypot(d[0], d[1], d[2]);
+  return l > 1e-9 ? scale(d, 1 / l) : null;
+}
+
+/** a shaft's direction is taken within this of the group's fitted axle, degrees (`onOwnShaft`) */
+const OWN_SHAFT_TILT_DEG = 10;
+/** ...snapped to a model axis within this, degrees (a mesh's own asymmetry; a robot is built square) */
+const OWN_SHAFT_SNAP_DEG = 1;
+
+/**
+ * the longest shaft among `bodies` along `a` (slender across it, long along it, its centreline near the
+ * fit's), and that centreline across `a`; `strict` false reads one body's centreline however it lies
+ */
+function ownShaft(parts: readonly MeshPart[], bodies: readonly number[], fit: { pivot: V3 }, a: V3, strict = true): { b: number; len: number; m1: number; m2: number } | null {
   const e1 = norm(Math.abs(a[2]) < 0.9 ? cross(a, [0, 0, 1]) : cross(a, [1, 0, 0]));
   const e2 = cross(a, e1);
   // the box of each body in the axle's own frame, from its vertices (a box in the model's axes is not
@@ -422,30 +533,46 @@ function onOwnShaft(parts: readonly MeshPart[], st: BodyStats, bodies: readonly 
   });
   const c1 = dot(fit.pivot, e1);
   const c2 = dot(fit.pivot, e2);
-  let best: { len: number; m1: number; m2: number } | null = null;
+  const found: { b: number; len: number; m1: number; m2: number; w: number }[] = [];
   for (const b of bodies) {
     const l = lo.get(b);
     const h = hi.get(b);
     if (!l || !h) continue;
     const len = h[0] - l[0];
-    if (h[1] - l[1] > OWN_SHAFT_ACROSS_IN || h[2] - l[2] > OWN_SHAFT_ACROSS_IN || len < OWN_SHAFT_MIN_IN) continue;
     const m1 = (l[1] + h[1]) / 2;
     const m2 = (l[2] + h[2]) / 2;
-    if (Math.hypot(m1 - c1, m2 - c2) > OWN_SHAFT_NEAR_IN) continue;
-    if (!best || len > best.len) best = { len, m1, m2 };
+    if (strict && (h[1] - l[1] > OWN_SHAFT_ACROSS_IN || h[2] - l[2] > OWN_SHAFT_ACROSS_IN || len < OWN_SHAFT_MIN_IN || Math.hypot(m1 - c1, m2 - c2) > OWN_SHAFT_NEAR_IN)) continue;
+    found.push({ b, len, m1, m2, w: Math.max(h[1] - l[1], h[2] - l[2]) });
   }
-  void st;
-  if (!best) return { pivot: fit.pivot, radius: fit.radius };
-  const pivot = add(add(scale(a, dot(fit.pivot, a)), scale(e1, best.m1)), scale(e2, best.m2));
-  let radius = 0;
-  eachVertex(parts, set, (x, y, z) => {
-    const r = sub([x, y, z], pivot);
-    const along = dot(r, a);
-    const rr = Math.hypot(r[0] - a[0] * along, r[1] - a[1] * along, r[2] - a[2] * along);
-    if (rr > radius) radius = rr;
-  });
-  return { pivot, radius };
+  // ⚠️ A BOLT CIRCLE IS NOT A SHAFT: bolts or standoffs through a hub, parallel to its axle, are slender and
+  // near it too (2026-11-29: a team robot's mecanum wheel turned about one of its hub bolts instead of
+  // its axle). Alike bodies standing off the fit's line in different directions are a pattern round
+  // the axle, and none of them is the shaft
+  const pattern = (x: (typeof found)[number]): boolean => {
+    const ox = Math.hypot(x.m1 - c1, x.m2 - c2);
+    if (ox < BOLT_CIRCLE_MIN_IN) return false;
+    return found.some((y) => {
+      if (y === x) return false;
+      const oy = Math.hypot(y.m1 - c1, y.m2 - c2);
+      if (Math.abs(oy - ox) > BOLT_CIRCLE_ALIKE_IN || Math.abs(y.len - x.len) > BOLT_CIRCLE_ALIKE_IN || Math.abs(y.w - x.w) > BOLT_CIRCLE_ALIKE_IN) return false;
+      const cos = ((x.m1 - c1) * (y.m1 - c1) + (x.m2 - c2) * (y.m2 - c2)) / (ox * oy);
+      return cos < BOLT_CIRCLE_COS;
+    });
+  };
+  let best: { b: number; len: number; m1: number; m2: number } | null = null;
+  for (const x of found) {
+    if (strict && pattern(x)) continue;
+    if (!best || x.len > best.len) best = { b: x.b, len: x.len, m1: x.m1, m2: x.m2 };
+  }
+  return best;
 }
+
+/** a body this far off the fit's line can be one of a pattern round the axle (`ownShaft`), inches */
+const BOLT_CIRCLE_MIN_IN = 0.15;
+/** ...alike to another (its distance from the line, its length and its width) within this, inches */
+const BOLT_CIRCLE_ALIKE_IN = 0.05;
+/** ...that stands off the line in a direction at least 30° from its own */
+const BOLT_CIRCLE_COS = Math.cos((30 * Math.PI) / 180);
 
 // ---- picking: a click on one body → everything on its axle ---------------------------------------
 
@@ -2415,14 +2542,161 @@ function ringShaped(parts: readonly MeshPart[], st: BodyStats, b: number): { c: 
   return roundAboutAxle(f) ? { c, r, z0: mo.min[2] } : null;
 }
 
-/** the axis (x, y) of the largest ring among a turret's `bodies`; null when none is ring-shaped */
+/**
+ * the axis (x, y) of the largest ring among a turret's `bodies`: the centre of the truest circle round it
+ * (`ringAxis`), else its box centre; null when none is ring-shaped
+ */
 function ringIn(parts: readonly MeshPart[], st: BodyStats, bodies: readonly number[]): [number, number] | null {
-  let best: { c: V3; r: number } | null = null;
+  let best: { b: number; c: V3; r: number; z0: number } | null = null;
   for (const b of bodies) {
     const ring = ringShaped(parts, st, b);
-    if (ring && (!best || ring.r > best.r)) best = ring;
+    if (ring && (!best || ring.r > best.r)) best = { b, ...ring };
   }
-  return best ? [best.c[0], best.c[1]] : null;
+  return best ? (ringAxis(parts, st, best, bodies) ?? [best.c[0], best.c[1]]) : null;
+}
+
+/** a rim is read in this many bins round a body (`rimCircle`) */
+const RIM_BINS = 72;
+/** ...a bin is on the circle within this, inches, plus `RIM_TOL_SHARE` of the radius */
+const RIM_TOL_IN = 0.03;
+const RIM_TOL_SHARE = 0.01;
+/** ...and a body is a circle when at least this share of the bins its rim falls in is on one, and at
+ *  least `RIM_MIN_BINS` of them (a coarse mesh leaves bins empty) */
+const RIM_MIN_SHARE = 0.8;
+const RIM_MIN_BINS = 24;
+/** a body round a turret's ring: its box centre within this of the ring's, its heights within
+ *  `RING_NEAR_Z_IN` of the ring's, inches */
+const RING_NEAR_IN = 0.6;
+const RING_NEAR_Z_IN = 1;
+/** ...and its circle's centre within this of the ring's box centre, inches */
+const RING_AXIS_SHIFT_IN = 0.35;
+
+/**
+ * ⚠️ **A TURRET TURNS ON ITS BEARING, NOT ON ITS RING'S BOX** (2026-11-29). A turret turned about the box
+ * centre of the largest ring among its bodies, and a ring's box centre is its axis only when the ring is
+ * symmetric: a tab, a flat or a notch moves the box and not the axis, and the plate a turret is built on
+ * need not be round about its bearing at all. The parts that define the axis are the truest circles: a
+ * bearing race, the gear the turret is driven by, whether they turn with it or are the frame's. So the
+ * axis is the centre of the TRUEST CIRCLE (`rimCircle`: at least `RIM_MIN_SHARE` of its rim on one circle,
+ * the smallest spread for its radius, the larger on a tie) among the ring and the round, upright bodies
+ * round it: box centre within `RING_NEAR_IN` of the ring's, heights within `RING_NEAR_Z_IN` of the ring's,
+ * circle centre within `RING_AXIS_SHIFT_IN` of the ring's box centre. Null when none is a circle (the box
+ * stands).
+ */
+function ringAxis(parts: readonly MeshPart[], st: BodyStats, ring: { b: number; c: V3; r: number; z0: number }, bodies: readonly number[]): [number, number] | null {
+  const z1 = st.max[3 * ring.b + 2];
+  const cands = new Set<number>([ring.b]);
+  const near = (b: number): boolean => {
+    const cx = (st.min[3 * b] + st.max[3 * b]) / 2;
+    const cy = (st.min[3 * b + 1] + st.max[3 * b + 1]) / 2;
+    return Math.hypot(cx - ring.c[0], cy - ring.c[1]) <= RING_NEAR_IN && st.max[3 * b + 2] >= ring.z0 - RING_NEAR_Z_IN && st.min[3 * b + 2] <= z1 + RING_NEAR_Z_IN;
+  };
+  for (const b of bodies) if (near(b)) cands.add(b);
+  for (const b of st.ids) if (near(b)) cands.add(b);
+  let best: { c: [number, number]; r: number; spread: number } | null = null;
+  for (const b of cands) {
+    if (b !== ring.b && !ringShaped(parts, st, b)) continue;
+    const f = rimCircle(parts, st, b);
+    if (!f || Math.hypot(f.c[0] - ring.c[0], f.c[1] - ring.c[1]) > RING_AXIS_SHIFT_IN) continue;
+    const spread = f.rms / f.r;
+    if (!best || spread < best.spread - 1e-4 || (Math.abs(spread - best.spread) <= 1e-4 && f.r > best.r)) best = { c: f.c, r: f.r, spread };
+  }
+  return best ? best.c : null;
+}
+
+/**
+ * a body's RIM as a circle about an upright axis: its outermost point in each of `RIM_BINS` bins round its
+ * box centre, fitted to a circle (least squares, trimmed: each fit to the bins nearest the last); its centre,
+ * radius and the rms of the bins on it. Null when under `RIM_MIN_SHARE` of the bins it falls in are on one
+ * circle.
+ */
+function rimCircle(parts: readonly MeshPart[], st: BodyStats, b: number): { c: [number, number]; r: number; rms: number } | null {
+  const c: [number, number] = [(st.min[3 * b] + st.max[3 * b]) / 2, (st.min[3 * b + 1] + st.max[3 * b + 1]) / 2];
+  const far = new Float64Array(RIM_BINS);
+  const at = new Float64Array(2 * RIM_BINS);
+  const seen = new Uint8Array(RIM_BINS);
+  eachVertex(parts, new Set([b]), (x, y) => {
+    const dx = x - c[0];
+    const dy = y - c[1];
+    const k = Math.min(RIM_BINS - 1, Math.floor(((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI)) * RIM_BINS));
+    const r = dx * dx + dy * dy;
+    if (!seen[k] || r > far[k]) {
+      seen[k] = 1;
+      far[k] = r;
+      at[2 * k] = x;
+      at[2 * k + 1] = y;
+    }
+  });
+  let pts: [number, number][] = [];
+  for (let k = 0; k < RIM_BINS; k++) if (seen[k]) pts.push([at[2 * k], at[2 * k + 1]]);
+  const need = Math.max(RIM_MIN_BINS, Math.ceil(RIM_MIN_SHARE * pts.length));
+  if (pts.length < need) return null;
+  // trimmed: each pass refits to the bins nearest the last circle (at least `need` of them, so a lug or a
+  // flat cannot drag the first fit off the rest), then the bins within tolerance must be `need`
+  const all = pts;
+  let fit = circleFit(all, c);
+  for (let pass = 0; pass < 6 && fit; pass++) {
+    const f = fit;
+    const res = all.map(([x, y]) => Math.abs(Math.hypot(x - f.c[0], y - f.c[1]) - f.r));
+    const tol = RIM_TOL_IN + RIM_TOL_SHARE * f.r;
+    const cut = Math.max(tol, [...res].sort((a, b) => a - b)[need - 1]);
+    const next = all.filter((_, i) => res[i] <= cut);
+    if (next.length === pts.length && pass > 0) break;
+    pts = next;
+    fit = circleFit(pts, c);
+  }
+  if (!fit) return null;
+  const f = fit;
+  const tol = RIM_TOL_IN + RIM_TOL_SHARE * f.r;
+  const on = all.filter(([x, y]) => Math.abs(Math.hypot(x - f.c[0], y - f.c[1]) - f.r) <= tol);
+  if (on.length < need) return null;
+  let ss = 0;
+  for (const [x, y] of on) ss += (Math.hypot(x - f.c[0], y - f.c[1]) - f.r) ** 2;
+  return { c: f.c, r: f.r, rms: Math.sqrt(ss / on.length) };
+}
+type Vec2Like = readonly [number, number] | readonly number[];
+
+/** the least-squares circle through `pts` (algebraic: centre and radius), worked about `o` so the
+ *  numbers stay small; null when they are on a line */
+function circleFit(pts: readonly (readonly [number, number])[], o: Vec2Like): { c: [number, number]; r: number } | null {
+  let sx = 0;
+  let sy = 0;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  let sz = 0;
+  let sxz = 0;
+  let syz = 0;
+  for (const [px, py] of pts) {
+    const x = px - o[0];
+    const y = py - o[1];
+    const z = -(x * x + y * y);
+    sx += x;
+    sy += y;
+    sxx += x * x;
+    syy += y * y;
+    sxy += x * y;
+    sz += z;
+    sxz += x * z;
+    syz += y * z;
+  }
+  const n = pts.length;
+  const det = (m: readonly (readonly number[])[]): number =>
+    m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const M = [
+    [sxx, sxy, sx],
+    [sxy, syy, sy],
+    [sx, sy, n],
+  ];
+  const B = [sxz, syz, sz];
+  const d0 = det(M);
+  if (!(Math.abs(d0) > 1e-12)) return null;
+  const s = [0, 1, 2].map((k) => det(M.map((row, i) => row.map((v, j) => (j === k ? B[i] : v)))) / d0);
+  const cx = -s[0] / 2;
+  const cy = -s[1] / 2;
+  const r2 = cx * cx + cy * cy - s[2];
+  if (!(r2 > 0)) return null;
+  return { c: [cx + o[0], cy + o[1]], r: Math.sqrt(r2) };
 }
 
 /** the ring `findTurret` stands on: the body, its centre, radius and bottom */
@@ -4342,16 +4616,17 @@ export function deriveMotion(modelParts: readonly MeshPart[], motion: readonly M
       const pivot: V3 = ring ? [ring[0], ring[1], mo.min[2]] : [(mo.min[0] + mo.max[0]) / 2, (mo.min[1] + mo.max[1]) / 2, mo.min[2]];
       part = { role: 'turret', bodies, pivot, axis: [0, 0, 1], radius: 0, deploy: 0, parent: -1, group: gi };
     } else {
-      const fit = fitRound(modelParts, bodies, g.role === 'wheel' ? wheelAxisHint(modelParts, bodies) : undefined);
-      if (!fit) return;
-      let axis = fit.axis;
+      // on its shaft's line, position and direction (`spinLine`)
+      const on = spinLine(modelParts, bodies, g.role);
+      if (!on) return;
+      const fit = on.fit;
+      let axis = on.axis;
       const t3 = cross(axis, [0, 0, 1]); // a positive turn moves the part's BOTTOM along −t3 and its TOP along +t3
       let sense = 1;
       if (g.role === 'wheel') sense = t3[0] < -1e-9 || (Math.abs(t3[0]) <= 1e-9 && t3[1] < 0) ? -1 : 1;
       else if (g.role === 'roller') sense = Math.abs(axis[2]) > 0.7 ? 1 : t3[0] * fit.pivot[0] + t3[1] * fit.pivot[1] >= 0 ? 1 : -1;
       else if (g.role === 'flywheel') sense = Math.abs(axis[2]) > 0.7 ? 1 : t3[0] >= 0 ? 1 : -1;
       axis = scale(axis, sense);
-      const on = onOwnShaft(modelParts, st, bodies, fit);
       part = { role: g.role, bodies, pivot: on.pivot, axis, radius: on.radius, deploy: 0, parent: -1, group: gi };
     }
     if (g.flip) part.axis = scale(part.axis, -1);
@@ -4428,6 +4703,19 @@ export function deriveMotion(modelParts: readonly MeshPart[], motion: readonly M
   };
   out.forEach((_, i) => align(i, 0));
   return out;
+}
+
+/**
+ * A SPINNING PART'S AXLE off its own bodies alone: `fitRound` (a drive wheel with its level hint), then
+ * onto its own shaft (`onOwnShaft`). What `deriveMotion` gives a wheel, roller or flywheel before its
+ * sense, and what the 3D scene reads again off a stored mesh baked before `SPIN_LINE`
+ * (`restoreSpinLines`, `renderSpinLines.ts`), so a robot saved before a rule here changed turns as a new
+ * bake would without being imported again. Raise `SPIN_LINE` with any change to what this returns.
+ */
+export function spinLine(parts: readonly MeshPart[], bodies: readonly number[], role: MotionRole): { axis: V3; pivot: V3; radius: number; fit: { axis: V3; pivot: V3; radius: number } } | null {
+  const fit = fitRound(parts, bodies, role === 'wheel' ? wheelAxisHint(parts, bodies) : undefined);
+  if (!fit) return null;
+  return { ...onOwnShaft(parts, bodyStats(parts), bodies, fit), fit };
 }
 
 /** a robot axis as a unit vector (MODEL frame: +x front, +y left, +z up) */

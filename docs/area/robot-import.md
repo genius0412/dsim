@@ -1026,6 +1026,79 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   axle: three paddles 120° apart put a roller's box off its shaft, so it orbited. When the group
   carries a shaft (a slender body along the axle, within `OWN_SHAFT_NEAR_IN` of the fit), the axle runs
   down its centreline. An odd-count mecanum wheel had the same error, smaller.
+- ⚠️ **...AND ALONG THE SHAFT'S DIRECTION** (`onOwnShaft`, 2026-11-29; owner: a flywheel spinning "at a
+  weird point"). The fitted direction is the group's second moments, and those count VERTICES: threaded
+  bolts and set screws off the axle are dense mesh, and they lean it. Snapping to a model axis hides that
+  on an axle built square, and nothing hides it on a launcher whose turret is turned in the file. On a
+  sponsor's concept robot the flywheel's pivot sat on its own axle and its axis was leaned out of level
+  and in plan, so its rim wobbled as it spun. Now the axle takes the shaft's own long axis (snapped to a
+  model axis within `OWN_SHAFT_SNAP_DEG`, 1°) when that is within `OWN_SHAFT_TILT_DEG` (10°) of the fit,
+  and a shaft that does not look slender across a leaned fit is looked for across its own axis. The
+  shaft's axis is the line through the middles of its two end sections (`endsLine`), not its vertex
+  moments: a groove or a denser end leans those a fraction of a degree, and on the team robots that made
+  parts that were right slightly worse. An axle built square whose shaft runs along it comes out bit
+  for bit as before.
+- ⚠️ **A BOLT CIRCLE IS NOT A SHAFT** (`ownShaft`, 2026-11-29). Bolts or standoffs through a hub, parallel
+  to the axle, pass every test a shaft does (slender, long enough, within `OWN_SHAFT_NEAR_IN` of the fit).
+  A team robot's mecanum wheel turned about one of its hub bolts instead of its axle. Alike bodies
+  (distance from the fit, length and width within `BOLT_CIRCLE_ALIKE_IN`) standing off the line in
+  directions at least 30° apart are a pattern round the axle and none of them is taken; with no shaft
+  left the box-middle fit stands, and a lone shaft beside a lopsided hub is still taken.
+- **Measure an axis against the part, not against the finder.** The check behind the two rules above
+  spins a part's vertices about a line and measures how far they land from the part's own surface; the
+  line that lands them closest is the part's axis (scripts in `scratch/alpha-audit/imp-flywheel/`,
+  gitignored). A least-squares fit to surface normals alone fails on mecanum wheels and tubing stars,
+  whose rollers and tubes are revolutions about other lines. No `MOTION_FINDER` change for either rule:
+  the rows are the same bodies and the axle is derived again on every measurement, so a draft picks it
+  up when opened. A saved robot is read again when it is drawn (next rule).
+- ⚠️ **A ROBOT SAVED BEFORE AN AXLE RULE CHANGED TURNS AS A NEW BAKE WOULD** (`spinLine`, `SPIN_LINE`,
+  `needsSpinLines` in `renderImported.ts`, `restoreSpinLines` in `renderSpinLines.ts`, 2026-11-29). The
+  axle is baked into the stored mesh (the node's place and `extras.dsim`), and the library, a share file and a room keep that
+  file as saved, so the two rules above reached a saved robot only when its owner opened it in the
+  importer and saved again. `spinLine` (`fitRound`, then `onOwnShaft`) is the one axle rule; the bake
+  stamps each wheel, roller and flywheel with `line: SPIN_LINE`. When the scene's `load` parses a mesh
+  holding such a part stored below it (`needsSpinLines`), it fetches `renderSpinLines.ts` by `import()`
+  (with `motion.ts`, a chunk `bundleaudit` bills to `importer`, so a 3D player with a new mesh never
+  downloads the rule) and reads the axle again before `prepareImportedMesh` drops `_body`, off the part's
+  own triangles and ids, by the same `spinLine`. The node moves to the new pivot, its meshes and riders
+  move back by as much (nothing moves at rest), and it takes the new axis the old one's way round. Left
+  as stored: a geared part (`follow`: it keeps its leader's axle), a part whose meshes carry no `_body` (a
+  room's lighter copy), and a new axis more than 10° off the stored one. **Raise `SPIN_LINE` with any
+  change to what `spinLine` returns.** Measured on the sponsor's concept robot and the team robots: every
+  round part it moves lands where a fresh bake puts it; it costs a few hundred ms of the page's thread,
+  once per load of such a mesh.
+- ⚠️ **A TURRET TURNS ON ITS BEARING, NOT ON ITS RING'S BOX** (`ringAxis`, `rimCircle`, in `ringIn`,
+  2026-11-29). A turret turned about the box centre of the largest ring among its bodies. A ring's box
+  centre is its axis only when the ring is symmetric: a lug or a flat moves the box, and the plate a turret
+  is built on need not be round about its bearing at all. The parts that define the axis are the truest
+  circles round it: a bearing race, the gear the turret is driven by, turning with it or the frame's. So
+  the axis is the centre of the truest circle among the ring and the round, upright bodies within
+  `RING_NEAR_IN` of its box centre whose heights meet it: each body's outermost point in 72 bins round it,
+  fitted to a circle (trimmed: each fit to the bins nearest the last), at least `RIM_MIN_SHARE` of its bins
+  on it, the least spread for its radius winning, its centre within `RING_AXIS_SHIFT_IN` of the ring's
+  box centre. No circle: the box stands, as before. Measured on the real models: each turret that was
+  off its bearing moved onto it, in line with every other circle round it; a symmetric ring did not move,
+  and no turret moved further from its bearing.
+  `turretOnRing` then moves the launcher placement onto it (a saved robot when next opened in the
+  importer; until then its stored mesh and its placement keep the old point together).
+- ⚠️ **A TURRET IS DRAWN THROWING WHERE THE SIM AIMS IT** (`turretFace`, `ImportedMotionNode.face`,
+  2026-11-29). The match turned the turret node by its aim against the chassis, from the pose the file
+  has it in. A turret turned in the CAD was drawn that far off its shots for the whole match. `face` is the way its launcher throws at rest: square to its largest
+  flywheel's axle, toward the side that flywheel stands off the turret's pivot (the element rises through
+  the ring beside the wheel and leaves over it). `poseImportMotion` turns the node by the aim less `face`.
+  None (the file's pose, as before) when no flywheel rides the turret, its axle is upright, or it stands
+  within `TURRET_FACE_MIN_IN` of the pivot across its throw. Read off the stored parts, so every mesh ever
+  stored gets it. `readShot` would be the better witness, but none of the team turrets models a hood it
+  can read; the sign was checked on pictures of each.
+- ⚠️ **A MOVING PART'S PLACE IS IN THE ROBOT FRAME** (`importedMotionNodes`, 2026-11-29). It was read
+  relative to the mesh root, which carries `IMPORTED_MESH_TO_ROBOT`, so `at` came out in the stored frame
+  (metres, +Y up): a wheel's contact speed on a spin turn was a few percent of the real one, and the
+  back mecanum wheels turned the wrong way strafing.
+- **Composed poses hold.** Every spinning part that rides a carrier is a child node of it with its axle
+  in the carrier's frame, so it turns about its own axle in any pose of the carrier: measured through the
+  bake, the stored GLB and the scene's nodes with the turret at -90 to 90°, a ramp across its swing and a
+  slide out, on the real models, the off-axle distance is the rest pose's. Smoke holds it on a synthetic
+  turret.
 - **A hinged part turns on its rod** (`hingeRod`, in `planFolds`; owner, 2026-11-06: "The flower ramp's
   pivot is incorrect"). The hinge was the part's innermost point, and a ramp's arms reach back past
   their bolts as a lever, so the folded part swung out of its own bolt holes. The hinge is now a slender body along the
@@ -1194,7 +1267,8 @@ The editor, rebuilt with this code, finds the same groups as the Node probe on a
   player's file.
 - **Animated** in BIOBUZZ 3D by `poseImportMotion` (`renderRobots.ts`), off the same state the
   standard parts read: a wheel at its contact patch's speed (mecanum through its 45° rollers, swerve
-  along its pod), a roller while the intake runs, a flywheel at `flyRpm`, a turret at its yaw, a
+  along its pod), a roller while the intake runs, a flywheel at `flyRpm`, a turret at its yaw less its
+  `face`, a
   ramp off `bbRampOut`, a generic joint off its drive (`jointLevel`; a swing eases over 0.3 s, a
   slide over 0.5 s), a geared part as its leader times the ratio. Drawn spin is capped at 26 rad/s,
   past which a spoked wheel strobes. The editor's preview has Play for the same, with fixed rates.

@@ -234,7 +234,10 @@ function routeFor(file, buf) {
   // engine both import it: Rollup splits it into a chunk the two share, fetched with the engine.
   // `fflate.module-*.js` is three's fflate, split out because the engine (the zip reader) and the
   // main build's lazy `threeMf-*.js` share it: fetched with the engine
-  if (/^(importerEngine|engineLoader|geometry|fflate\.module)-[^/]*\.js$/.test(base)) return 'importer';
+  // `motion-*.js` is the moving-part code (`src/robotImport/motion.ts`) once the engine and the 3D scene's
+  // `renderSpinLines-*.js` both import it: the scene fetches the two by `import()` only for a mesh stored
+  // before `SPIN_LINE` (`renderImported.ts`, `needsSpinLines`), never with the scene itself
+  if (/^(importerEngine|engineLoader|geometry|fflate\.module|motion|renderSpinLines)-[^/]*\.js$/.test(base)) return 'importer';
   // the placement handles and their move gizmo, fetched when the Mechanisms step first shows them
   if (/^gizmo-[^/]*\.js$/.test(base)) return 'gizmo';
   // `occtWorker-*.js` is the occt instance the STEP worker spawns (one per piece reader): Vite

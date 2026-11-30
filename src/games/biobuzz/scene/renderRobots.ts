@@ -5203,7 +5203,8 @@ function poseImportMotion(motion: readonly ImportedMotionNode[], world: World, r
       const rate = r.flyRpm ? (r.flyRpm * Math.PI) / 30 : enabled && r.hopper.length > 0 ? IMPORT_FLYWHEEL_IDLE : 0;
       m.angle += Math.min(IMPORT_SPIN_MAX, rate) * dt;
     } else if (role === 'turret') {
-      m.angle = (turret++ === 0 ? r.turretHeading : (r.bbTurret2Heading ?? r.turretHeading)) - r.heading;
+      // its aim against the chassis, less the way it throws in the stored pose (`turretFace`)
+      m.angle = (turret++ === 0 ? r.turretHeading : (r.bbTurret2Heading ?? r.turretHeading)) - r.heading - m.face;
     } else if (role === 'ramp') {
       m.angle = m.info.deploy * rampOut;
     } else if (role === 'spin' || role === 'swing' || role === 'slide') {

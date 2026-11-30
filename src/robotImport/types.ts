@@ -304,7 +304,17 @@ export interface StoredMotion {
   amount?: number;
   /** moves as stored part `id` does, times `ratio` */
   follow?: { id: number; ratio: number };
+  /** a wheel, roller or flywheel: the `SPIN_LINE` its axle was baked by. Absent on a mesh baked before
+   *  it existed, whose axle the 3D scene reads again off the part itself (`restoreSpinLines`) */
+  line?: number;
 }
+
+/**
+ * THE AXLE RULE A STORED SPINNING PART WAS BAKED BY (`spinLine`, `motion.ts`). 2: on its own shaft's line,
+ * in position and direction, never a bolt circle (2026-11-29). Raise it with any change to `spinLine`: a
+ * mesh stored below it has its spinning parts' axles read again when the 3D scene loads it.
+ */
+export const SPIN_LINE = 2;
 
 export const MOTION_ROLES: readonly MotionRole[] = ['wheel', 'roller', 'flywheel', 'turret', 'ramp', 'fold', 'spin', 'swing', 'slide'];
 /** a generic joint's amount, at most: 50 turns a second, two full turns of swing, 60 in of slide */
@@ -335,6 +345,8 @@ export function readStoredMotion(x: unknown): StoredMotion | null {
     if (MOTION_DRIVES.includes(o.drive as MotionDrive)) out.drive = o.drive as MotionDrive;
     out.amount = num(o.amount, 0, AMOUNT_MAX[out.role]);
   }
+  const line = int(o.line, 64);
+  if (line !== null) out.line = line;
   if (o.follow && typeof o.follow === 'object') {
     const f = o.follow as Record<string, unknown>;
     const fid = int(f.id, 64);

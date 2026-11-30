@@ -6,7 +6,7 @@
  */
 import type { ImportedRobot, Vec2 } from '../../types';
 import { transformParts, triangleBody, type MeshPart } from '../geometry';
-import { ROBOT_TO_STORED_MESH, type MotionPart, type StoredMotion } from '../types';
+import { ROBOT_TO_STORED_MESH, SPIN_LINE, type MotionPart, type StoredMotion } from '../types';
 import type { StoredScene } from './bakeMesh';
 
 const translate = (x: number, y: number, z: number): number[] => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
@@ -138,6 +138,8 @@ export function storedSceneOf(robotParts: readonly MeshPart[], motion: readonly 
       id: scene.moving.length,
       ...(m.drive !== undefined ? { drive: m.drive } : {}),
       ...(m.amount !== undefined ? { amount: m.amount } : {}),
+      // the axle rule it was baked by: the 3D scene reads the axle again only below it
+      ...(m.role === 'wheel' || m.role === 'roller' || m.role === 'flywheel' ? { line: SPIN_LINE } : {}),
     };
     kept[i] = scene.moving.length;
     scene.moving.push({ info, pivot: toStoredPoint(pivot), parent: m.parent, parts: transformParts(moving[i], ROBOT_TO_STORED_MESH) });

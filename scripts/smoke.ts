@@ -40287,6 +40287,131 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     );
   }
 
+  // ---- ...and along its shaft's direction (`onOwnShaft`; owner, 2026-11-29: a flywheel spinning "at a
+  // weird point"): dense off-axle hardware leans the moments, and an axle not built square is not snapped ----
+  {
+    type V3 = import('./robot-import/synthRobot').V3;
+    // a flywheel on a shaft along y at (x 0, z 8): a hub with a set-screw boss on one side, and two
+    // bolts through the disc on opposite sides at opposite ends (they lean the vertex moments 9°)
+    const grey: V3 = [0.6, 0.6, 0.6];
+    const prisms = [
+      synth.cylY('fly_disc', [0.1, 0.8, 0.2], 0, 8, 1.4, -0.5, 0.5, 64),
+      synth.cylY('fly_shaft', grey, 0, 8, 0.15, -2.5, 2.5, 12),
+      synth.cylY('fly_hub', grey, 0, 8, 0.5, -0.9, -0.5, 24),
+      synth.box('hub_boss', grey, 0.4, 0.8, -0.85, -0.55, 7.85, 8.15),
+      synth.cylY('bolt_a', grey, 0.9, 8, 0.08, -1.0, -0.6, 4),
+      synth.cylY('bolt_b', grey, -0.9, 8, 0.08, 0.6, 1.0, 4),
+    ];
+    const bodies = prisms.map((_, i) => i);
+    const turnZ = (deg: number) => (v: V3): V3 => {
+      const t = (deg * Math.PI) / 180;
+      return [v[0] * Math.cos(t) - v[1] * Math.sin(t), v[0] * Math.sin(t) + v[1] * Math.cos(t), v[2]];
+    };
+    const offAxle = (part: { axis: number[]; pivot: number[] }, axle: V3): { deg: number; off: number } => {
+      const a = part.axis;
+      const deg = (Math.acos(Math.min(1, Math.abs(a[0] * axle[0] + a[1] * axle[1] + a[2] * axle[2]))) * 180) / Math.PI;
+      // the derived line's distance from the disc's centre (0, 0, 8)
+      const d = [0 - part.pivot[0], 0 - part.pivot[1], 8 - part.pivot[2]];
+      const t = d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
+      return { deg, off: Math.hypot(d[0] - a[0] * t, d[1] - a[1] * t, d[2] - a[2] * t) };
+    };
+    // on a turret turned 25° in the file: no model axis is its axle, so nothing snaps the lean away
+    const parts = withBodies(prisms, turnZ(25));
+    const axle = turnZ(25)([0, 1, 0]);
+    const fit = motion.fitRound(parts, bodies)!;
+    const before = offAxle(fit, axle);
+    const [fly] = motion.deriveMotion(parts, [{ role: 'flywheel', bodies }], [], [0, 0, 0]);
+    const after = offAxle(fly, axle);
+    check(
+      'flywheel on its shaft: the bolts lean the fitted axle (else this tests nothing), and the derived axle is the shaft’s own line, through the disc’s centre',
+      before.deg > 0.5 && after.deg < 0.01 && after.off < 1e-3 && Math.abs(fly.radius - 1.4) < 0.02,
+      `fit ${before.deg.toFixed(3)}° off, derived ${after.deg.toFixed(4)}° and ${after.off.toFixed(4)} in off, r ${fly.radius.toFixed(3)}`,
+    );
+    // spun about the derived axle, the disc's rim stays on its own circle (what a viewer sees)
+    {
+      const a = fly.axis;
+      const p = fly.pivot;
+      let worst = 0;
+      const disc = parts[0].positions;
+      for (let i = 0; i < disc.length; i += 3) {
+        const v: V3 = [disc[i] - p[0], disc[i + 1] - p[1], disc[i + 2] - p[2]];
+        // a half turn about the derived axle, compared with a half turn about the true one
+        const along = v[0] * a[0] + v[1] * a[1] + v[2] * a[2];
+        const spun: V3 = [2 * a[0] * along - v[0] + p[0], 2 * a[1] * along - v[1] + p[1], 2 * a[2] * along - v[2] + p[2]];
+        const w: V3 = [disc[i], disc[i + 1], disc[i + 2] - 8];
+        const at = w[0] * axle[0] + w[1] * axle[1] + w[2] * axle[2];
+        const truth: V3 = [2 * axle[0] * at - w[0], 2 * axle[1] * at - w[1], 2 * axle[2] * at - w[2] + 8];
+        worst = Math.max(worst, Math.hypot(spun[0] - truth[0], spun[1] - truth[1], spun[2] - truth[2]));
+      }
+      check('flywheel on its shaft: a half turn about the derived axle puts every rim point within 0.002 in of where the true axle puts it', worst < 0.002, `${worst.toFixed(4)} in`);
+    }
+    // the same flywheel built square: the axle was already the model's y, and it is unchanged
+    const square = withBodies(prisms);
+    const [sq] = motion.deriveMotion(square, [{ role: 'flywheel', bodies }], [], [0, 0, 0]);
+    check('flywheel on its shaft: built square, the axle is exactly y through the disc, as before', Math.abs(Math.abs(sq.axis[1]) - 1) < 1e-12 && offAxle(sq, [0, 1, 0]).off < 1e-4, JSON.stringify([sq.axis, sq.pivot]));
+  }
+
+  // ---- a bolt circle is not a shaft (`ownShaft`; 2026-11-29: a team robot's mecanum wheel turned about one
+  // of its hub bolts instead of its axle) ----
+  {
+    const grey: import('./robot-import/synthRobot').V3 = [0.6, 0.6, 0.6];
+    // a wheel on an axle along y at (x 0, z 2): tyre, hub, four bolts through the hub on a 0.55 in circle, no shaft
+    const bolt = (k: number) => {
+      const t = (k * Math.PI) / 2 + 0.3;
+      return synth.cylY(`bolt_${k}`, grey, 0.55 * Math.cos(t), 2 + 0.55 * Math.sin(t), 0.12, -0.6, 0.6, 12);
+    };
+    const prisms = [synth.cylY('tyre', [0.1, 0.1, 0.1], 0, 2, 2, -0.75, 0.75, 48), synth.cylY('hub', grey, 0, 2, 0.8, -0.6, 0.6, 24), bolt(0), bolt(1), bolt(2), bolt(3)];
+    const parts = withBodies(prisms);
+    const bodies = prisms.map((_, i) => i);
+    const offs = (['wheel', 'roller', 'flywheel'] as const).map((role) => {
+      const [p] = motion.deriveMotion(parts, [{ role, bodies }], [], [0, 0, 0]);
+      return { off: Math.hypot(p.pivot[0], p.pivot[2] - 2), r: p.radius };
+    });
+    check(
+      'bolt circle: a wheel, a roller and a flywheel with four hub bolts and no shaft turn about their own axle (not a bolt 0.55 in off it), radius the tyre’s',
+      offs.every((o) => o.off < 1e-3 && Math.abs(o.r - 2) < 0.01),
+      JSON.stringify(offs),
+    );
+    // one such bolt alone, on the axle, is still the shaft the part turns about
+    const single = withBodies([synth.cylY('paddle_hub', grey, 0.3, 2, 0.8, -0.6, 0.6, 3), synth.cylY('shaft', grey, 0, 2, 0.13, -1.5, 1.5, 12)]);
+    const [one] = motion.deriveMotion(single, [{ role: 'roller', bodies: [0, 1] }], [], [0, 0, 0]);
+    check('bolt circle: a lone shaft is still the axle (a lopsided hub beside it)', Math.hypot(one.pivot[0], one.pivot[2] - 2) < 1e-3, JSON.stringify(one.pivot));
+    // a real shaft among a ring of pins (a planetary stage: three pins round a sun shaft) is still the shaft
+    const pin = (k: number) => synth.cylY(`pin_${k}`, grey, 0.5 * Math.cos((2 * Math.PI * k) / 3), 2 + 0.5 * Math.sin((2 * Math.PI * k) / 3), 0.1, -0.8, 0.8, 8);
+    const planet = withBodies([synth.cylY('lopsided', grey, 0.3, 2, 1, -0.6, 0.6, 3), synth.cylY('sun', grey, 0, 2, 0.15, -1.5, 1.5, 12), pin(0), pin(1), pin(2)]);
+    const [pl] = motion.deriveMotion(planet, [{ role: 'roller', bodies: [0, 1, 2, 3, 4] }], [], [0, 0, 0]);
+    check('bolt circle: a sun shaft inside a ring of planet pins is the axle', Math.hypot(pl.pivot[0], pl.pivot[2] - 2) < 1e-3, JSON.stringify(pl.pivot));
+  }
+
+  // ---- a turret turns on its bearing, not on its ring's box (`ringAxis`, 2026-11-29) ----
+  {
+    type V3 = import('./robot-import/synthRobot').V3;
+    const grey: V3 = [0.6, 0.6, 0.6];
+    // the true axis at (1, 2). A ring plate r 3 with a lug out to 3.5 at +x (its box centre 0.25 in off the axis)
+    const lugged = (r: number, lug: number, z0: number, z1: number, cx = 1, cy = 2, n = 72): import('./robot-import/synthRobot').Prism => {
+      const base: V3[] = [];
+      for (let k = 0; k < n; k++) {
+        const t = (2 * Math.PI * k) / n;
+        const rr = Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) <= (15 * Math.PI) / 180 ? lug : r;
+        base.push([cx + rr * Math.cos(t), cy + rr * Math.sin(t), z0]);
+      }
+      return { name: 'ring', color: grey, base, extrude: [0, 0, z1 - z0] };
+    };
+    const top = synth.box('turret_top', grey, -0.5, 2.5, 0.5, 3.5, 8.25, 9);
+    const lone = withBodies([lugged(3, 3.5, 8, 8.25), top]);
+    const [t1] = motion.deriveMotion(lone, [{ role: 'turret', bodies: [0, 1] }], [], [0, 0, 0]);
+    check('turret on its ring: a ring with a lug turns about its circle, not its box (0.25 in off)', Math.hypot(t1.pivot[0] - 1, t1.pivot[1] - 2) < 0.005, JSON.stringify(t1.pivot));
+    // a ring that is no circle (an octagon plate, its box shifted by a flat) on a frame gear that is: the gear
+    const oct: import('./robot-import/synthRobot').Prism = { name: 'plate', color: grey, base: Array.from({ length: 8 }, (_, k) => [1.2 + 3.2 * Math.cos((Math.PI * k) / 4 + Math.PI / 8), 2 + 3.2 * Math.sin((Math.PI * k) / 4 + Math.PI / 8), 8] as V3), extrude: [0, 0, 0.25] };
+    const geared = withBodies([oct, top, synth.cylZ('frame_gear', grey, 1, 2, 3.17, 7.7, 8, 96)]);
+    const [t2] = motion.deriveMotion(geared, [{ role: 'turret', bodies: [0, 1] }], [], [0, 0, 0]);
+    check('turret on its bearing: a turret plate that is no circle turns about the true circle under it (the frame’s gear)', Math.hypot(t2.pivot[0] - 1, t2.pivot[1] - 2) < 0.005, JSON.stringify(t2.pivot));
+    // a round ring: where it was (its box centre)
+    const round = withBodies([synth.cylZ('ring', grey, 1, 2, 3, 8, 8.25, 72), top]);
+    const [t3] = motion.deriveMotion(round, [{ role: 'turret', bodies: [0, 1] }], [], [0, 0, 0]);
+    check('turret on its ring: a round ring turns about its centre, as before', Math.hypot(t3.pivot[0] - 1, t3.pivot[1] - 2) < 1e-6, JSON.stringify(t3.pivot));
+  }
+
   // ---- a hinged part turns on the rod it is bored round, and carries what it alone holds (`hingeRod`,
   // `ridersOf`; owner, 2026-11-06: "The flower ramp's pivot is incorrect, there are floating parts") ----
   {
@@ -42992,7 +43117,8 @@ function fxImportFixed(): RobotSpec {
     const fm = motion(fPrepped);
     check(
       'stored mesh: importedMotionNodes finds the same moving parts, pivots and axes in the compressed mesh as in the float one',
-      qm.length === 2 && qm.length === fm.length && qm.every((m, i) => m.role === fm[i].role && Math.hypot(m.at[0] - fm[i].at[0], m.at[1] - fm[i].at[1]) < 1e-5 && m.axis.every((x, k) => Math.abs(x - fm[i].axis[k]) < 1e-9)),
+      // `at` is robot-frame inches (2026-11-29; it was the stored frame's metres): the same 1e-5 m
+      qm.length === 2 && qm.length === fm.length && qm.every((m, i) => m.role === fm[i].role && Math.hypot(m.at[0] - fm[i].at[0], m.at[1] - fm[i].at[1]) < 1e-5 / 0.0254 && m.axis.every((x, k) => Math.abs(x - fm[i].axis[k]) < 1e-9)),
       JSON.stringify(qm),
     );
 
@@ -43102,6 +43228,157 @@ function fxImportFixed(): RobotSpec {
     );
   } finally {
     if (!hadReader) delete g.FileReader;
+  }
+}
+
+/**
+ * A SPINNER ON A TURNED CARRIER, THROUGH THE REAL PATH (2026-11-29): a turret built on a ring, with a
+ * flywheel on a shaft turned 25° in the file and leaned by its bolts, measured (`deriveMotion`), baked
+ * (`storedSceneOf`, `writeStoredGlb`), read as the 3D scene reads it (`prepareImportedMesh`,
+ * `importedMotionNodes`) and posed: the flywheel turns about its own axle with the turret at any angle,
+ * the turret is drawn throwing where the sim aims it, a part's place is in the robot frame, and a mesh
+ * baked before `SPIN_LINE` has its axles read again on load. Synthetic solids, robot-local inches.
+ */
+{
+  const THREE = await import('three');
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const { MeshoptDecoder } = await import('three/examples/jsm/libs/meshopt_decoder.module.js');
+  const synth = await import('./robot-import/synthRobot');
+  const motion = await import('../src/robotImport/motion');
+  const { storedSceneOf } = await import('../src/robotImport/engine/bakeScene');
+  const { writeStoredGlb } = await import('../src/robotImport/engine/storedGlb');
+  const { prepareImportedMesh, importedMotionNodes, installImportedMeshForTests, needsSpinLines } = await import('../src/games/biobuzz/scene/renderImported');
+  const { restoreSpinLines } = await import('../src/games/biobuzz/scene/renderSpinLines');
+  const { buildBiobuzzRobots, updateBiobuzzRobots } = await import('../src/games/biobuzz/scene/renderRobots');
+  const { createBiobuzzWorld } = await import('../src/games/biobuzz/spawn');
+  const { BB_DEFAULT_SPEC } = await import('../src/games/biobuzz/coerce');
+  const { coerceSpec, DEFAULT_ASSISTS } = await import('../src/sim/spawn');
+  const { SPIN_LINE } = await import('../src/robotImport/types');
+  type V3 = import('./robot-import/synthRobot').V3;
+  type P = import('../src/robotImport/geometry').MeshPart;
+  const grey: V3 = [0.6, 0.6, 0.6];
+  const deg = Math.PI / 180;
+  // the turret: a ring r 3 on the axis (0, 0), a plate, and a side plate up past the flywheel
+  const turret = [synth.cylZ('ring', grey, 0, 0, 3, 8, 8.25, 72), synth.box('plate', grey, -1, 1, -1, 1, 8.25, 8.5), synth.box('side', grey, -1, 1, -3, -2.8, 8.25, 12)];
+  // the flywheel, built along y about (0, 0, 0) and turned 25°, its disc 2 in off the axis along its throw
+  const fly = [
+    synth.cylY('disc', [0.1, 0.8, 0.2], 0, 0, 1.4, -0.5, 0.5, 64),
+    synth.cylY('shaft', grey, 0, 0, 0.15, -2.5, 2.5, 12),
+    synth.cylY('hub', grey, 0, 0, 0.5, -0.9, -0.5, 24),
+    synth.box('boss', grey, 0.4, 0.8, -0.85, -0.55, -0.15, 0.15),
+    synth.cylY('bolt_a', grey, 0.9, 0, 0.08, -1.0, -0.6, 4),
+    synth.cylY('bolt_b', grey, -0.9, 0, 0.08, 0.6, 1.0, 4),
+  ];
+  const yaw = 25 * deg;
+  const at: V3 = [2 * Math.cos(yaw), 2 * Math.sin(yaw), 10];
+  const place = (v: V3): V3 => [v[0] * Math.cos(yaw) - v[1] * Math.sin(yaw) + at[0], v[0] * Math.sin(yaw) + v[1] * Math.cos(yaw) + at[1], v[2] + at[2]];
+  const axle: V3 = [-Math.sin(yaw), Math.cos(yaw), 0];
+  const parts: P[] = [...synth.synthParts(turret), ...synth.synthParts(fly, place)].map((p, i) => ({ ...p, body: new Uint32Array(p.positions.length / 3).fill(i) }));
+  const groups = [
+    { role: 'turret' as const, bodies: [0, 1, 2] },
+    { role: 'flywheel' as const, bodies: [3, 4, 5, 6, 7, 8] },
+  ];
+  const mp = motion.deriveMotion(parts, groups, [], [0, 0, 0]);
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder as Parameters<typeof loader.setMeshoptDecoder>[0]);
+  const descriptor = { v: 1, id: 'c0ffee00c0ffee00', hull: [{ x: 8, y: 8 }, { x: -8, y: 8 }, { x: -8, y: -8 }, { x: 8, y: -8 }], heightIn: 13, mech: { shooter: { x: mp[0].pivot[0], y: mp[0].pivot[1], z: 11 } } } as unknown as import('../src/types').ImportedRobot;
+  const bake = async (old: boolean): Promise<import('three').Group> => {
+    const scene = storedSceneOf(parts, mp, { x: 0, y: 0 }, descriptor);
+    if (old) {
+      // as a bake before the shaft rule: the axle 3° off and its pivot 0.1 in off, no `line`
+      const m = scene.moving[1];
+      const a = m.info.axis;
+      m.info = { ...m.info, axis: [a[0] * Math.cos(3 * deg) + 0.0523 * a[1], a[1] * Math.cos(3 * deg) - 0.0523 * a[0], a[2]] };
+      delete m.info.line;
+      // the parts are absolute, so the mesh stays where it is and only its node moves
+      m.pivot = [m.pivot[0] + 0.1 * 0.0254, m.pivot[1], m.pivot[2]];
+    }
+    // as `load` does: an old mesh has its axles read again before the template is made
+    const parsed = (await loader.parseAsync(await writeStoredGlb(scene), '')).scene;
+    if (needsSpinLines(parsed) !== old) throw new Error('needsSpinLines');
+    if (old) restoreSpinLines(parsed);
+    return prepareImportedMesh(parsed);
+  };
+  // the drawn spin line of node `f` against the true axle carried by a turn `th` about the true ring axis
+  const offTrue = (f: import('../src/games/biobuzz/scene/renderImported').ImportedMotionNode, th: number): { deg: number; off: number } => {
+    const p = new THREE.Vector3().setFromMatrixPosition(f.node.matrixWorld);
+    const a = f.axis.clone().applyMatrix4(new THREE.Matrix4().extractRotation(f.node.parent!.matrixWorld)).normalize();
+    const turn = (v: V3): V3 => [v[0] * Math.cos(th) - v[1] * Math.sin(th), v[0] * Math.sin(th) + v[1] * Math.cos(th), v[2]];
+    const c = turn(at);
+    const t = turn(axle);
+    let worst = 0;
+    for (const s of [-2.5, 2.5]) {
+      const q = new THREE.Vector3(c[0] + t[0] * s, c[1] + t[1] * s, c[2] + t[2] * s);
+      const d = q.clone().sub(p);
+      worst = Math.max(worst, d.clone().sub(a.clone().multiplyScalar(d.dot(a))).length());
+    }
+    return { deg: Math.acos(Math.min(1, Math.abs(a.dot(new THREE.Vector3(...t))))) / deg, off: worst };
+  };
+  {
+    const root = await bake(false);
+    const nodes = importedMotionNodes(root);
+    const [tn, fn] = nodes;
+    const res = [-90, -45, 0, 60, 90].map((d) => {
+      tn.node.quaternion.setFromAxisAngle(tn.axis, d * deg);
+      fn.node.quaternion.setFromAxisAngle(fn.axis, 1.234 + d);
+      root.updateMatrixWorld(true);
+      return offTrue(fn, d * deg);
+    });
+    check(
+      'spinner on a carrier: with the turret at -90..90°, the flywheel is drawn turning about its own axle (on its shaft, the turret on its ring)',
+      tn.info.role === 'turret' && fn.info.role === 'flywheel' && fn.node.parent === tn.node && res.every((r) => r.deg < 0.01 && r.off < 0.003),
+      JSON.stringify(res.map((r) => [+r.deg.toFixed(4), +r.off.toFixed(4)])),
+    );
+    check('turret face: the turret throws along its flywheel’s throw line, toward the side the wheel stands (25°)', Math.abs(tn.face - yaw) < 0.05 * deg, `${(tn.face / deg).toFixed(3)}°`);
+    check('moving part place: a node’s `at` is robot-frame inches (the flywheel stands at its own x, y)', Math.hypot(fn.at.x - at[0], fn.at.y - at[1]) < 0.01, JSON.stringify(fn.at));
+  }
+  {
+    // a mesh baked before the shaft rule: its flywheel's axle is read again on load, and lands on the shaft
+    const root = await bake(true);
+    const fn = importedMotionNodes(root)[1];
+    const r = offTrue(fn, 0);
+    check('a mesh stored before SPIN_LINE: the flywheel’s axle is read again on load, on its own shaft', fn.info.line === SPIN_LINE && r.deg < 0.01 && r.off < 0.003, JSON.stringify([fn.info.line, r]));
+    // the same with the rule stamped: left as stored (3° off)
+    const scene = storedSceneOf(parts, mp, { x: 0, y: 0 }, descriptor);
+    const a = scene.moving[1].info.axis;
+    scene.moving[1].info = { ...scene.moving[1].info, axis: [a[0] * Math.cos(3 * deg) + 0.0523 * a[1], a[1] * Math.cos(3 * deg) - 0.0523 * a[0], a[2]] };
+    const stamped = (await loader.parseAsync(await writeStoredGlb(scene), '')).scene;
+    const fetches = needsSpinLines(stamped);
+    const kept = importedMotionNodes(prepareImportedMesh(stamped))[1];
+    check('a mesh stored at SPIN_LINE fetches no axle rule and keeps its stored axle', !fetches && offTrue(kept, 0).deg > 2.5, JSON.stringify(offTrue(kept, 0)));
+  }
+  {
+    // THE MATCH: a free-practice world; whatever the sim aims, the drawn turret throws that way (the robot's
+    // sign is drawn on a canvas: a stub one here, as the render lane does)
+    const hadDoc = 'document' in globalThis;
+    const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+    if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+    const spec = coerceSpec({ ...BB_DEFAULT_SPEC, bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 } }, imported: descriptor } as never, BB_DEFAULT_SPEC, 'biobuzz');
+    installImportedMeshForTests(spec, (await loader.parseAsync(await writeStoredGlb(storedSceneOf(parts, mp, { x: 0, y: 0 }, descriptor)), '')).scene);
+    const world = createBiobuzzWorld('free', 5, [{ id: 0, alliance: 'red', spec, assists: DEFAULT_ASSISTS, startIndex: 0 }]);
+    const robots = buildBiobuzzRobots();
+    updateBiobuzzRobots(robots, world);
+    updateBiobuzzRobots(robots, world);
+    const r = world.robots[0];
+    const errs: number[] = [];
+    for (const aim of [-1.2, -0.4, 0, 0.7, 1.5]) {
+      r.turretHeading = r.heading + aim;
+      updateBiobuzzRobots(robots, world);
+      const nodes = (robots.group.getObjectByName('robot:0')?.userData.importMotion ?? []) as import('../src/games/biobuzz/scene/renderImported').ImportedMotionNode[];
+      const tn = nodes.find((n) => n.info.role === 'turret');
+      if (!tn) {
+        errs.push(NaN);
+        continue;
+      }
+      // the drawn throw: the stored throw turned by the node's own turn about the (upright) axis
+      const q = tn.node.quaternion;
+      const turn = 2 * Math.atan2(q.x * tn.axis.x + q.y * tn.axis.y + q.z * tn.axis.z, q.w) * Math.sign(tn.axisRobot.z || 1);
+      const d = tn.face + turn - aim;
+      errs.push(Math.abs(Math.atan2(Math.sin(d), Math.cos(d))));
+    }
+    robots.dispose();
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
+    check('turret face in a match: the drawn turret throws where the sim aims it, at every aim', errs.every((e) => e < 0.01 * deg), JSON.stringify(errs.map((e) => +(e / deg).toFixed(4))));
   }
 }
 
