@@ -38,7 +38,7 @@ import {
   moveWheel,
   rectangleWheels,
   buildFromCad,
-  cadMechKey,
+  buildReadPlacements,
   deleteBodies,
   frameMoved,
   floatingOffer,
@@ -1357,7 +1357,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         update((d) => {
           if (!d.cadReread || !current(d)) return d;
           const r = cad ? buildFromCad(game, d.spec, cad) : null;
-          return { ...d, cadReread: undefined, ...(r ? { cadBuild: r.set, spec: r.spec, mech: r.mech ?? null, cadMech: r.mech, cadKey: cadMechKey(r.spec), mechAt: [...frame] } : {}) };
+          return { ...d, cadReread: undefined, ...(r ? buildReadPlacements(r, frame) : {}) };
         }, 'auto');
       });
       return;
@@ -1405,7 +1405,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         update((d) => {
           if (d.cadBuild !== undefined) return d;
           const r = cad ? buildFromCad(game, d.spec, cad) : null;
-          return { ...d, cadBuild: r?.set ?? [], ...(r ? { spec: r.spec, mech: r.mech ?? null, cadMech: r.mech, cadKey: cadMechKey(r.spec), mechAt: [...frame] } : {}) };
+          return { ...d, cadBuild: r?.set ?? [], ...(r ? buildReadPlacements(r, frame) : {}) };
         }, 'auto');
       });
       return;

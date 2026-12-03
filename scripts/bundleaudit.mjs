@@ -849,7 +849,14 @@ const BASELINE = {
   // changes and `measureSession.ts`'s ball diameters), `fflate.module-*.js` 3.11 and the two loader
   // files 1.03 unchanged. The same commits also made `measureSession.ts` import the three games'
   // configs, which is why the measurement build now hoists a shared chunk: see `topFrame` above (main).
-  importer: { gzip: 114.80 * 1000 },
+  // 2026-11-29 (the importer's moving parts, third pass): 114.80 -> 120.28 (`bundleaudit:importer`; the app build reads 119.27), raised on purpose. HEAD before
+  // it (7b9ee454) measured 118.01, inside tolerance. Now: `motion-*.js` 28.22 -> 29.53 (the code the engine
+  // and the scene's `renderSpinLines-*.js` share: a roller seed's outline test, what stands beside an axle,
+  // a ball found by its shell, the rod a ramp is bored round, `turretAxis` and `hingeNear`),
+  // `renderSpinLines-*.js` 1.02 -> 1.61 (a turret's and a ramp's axis read again at load),
+  // `importerEngine-*.js` 67.84 -> 68.19. Fetched only by the importer, or by the 3D scene for a mesh
+  // stored before.
+  importer: { gzip: 120.28 * 1000 },
   // 2026-11-05: NEW. `gizmo-*.js` 7.78: the placement handles drawn, picked and G-grabbed in the 3D
   // preview (`engine/gizmo.ts`) and three's TransformControls (~5.6 of it). Statically in the engine it
   // put `importer` at 105.4; lazy, the engine keeps 98.7 and only the Mechanisms step fetches this.
@@ -885,7 +892,12 @@ const BASELINE = {
   // offered for deleting, and the robot's size without the parts offered. Measured: `measureWorker`
   // 37.68, `importWorker` 103.48, `lite` 12.29, `meshoptEncoder` 8.13, `meshoptDecoder` 7.26,
   // `threeMf` 7.96 + 7.91, `zip` 1.63. Fetched only when a file is dropped on the importer.
-  importworker: { gzip: 186.34 * 1000 },
+  // 2026-11-29 (the importer's moving parts, third pass): 186.34 -> 194.46, raised on purpose. `lite-*.js`
+  // 12.29 -> 18.85: a room's lighter copy is cut from a mesh whose axles are read again (`liteMesh` runs
+  // `restoreSpinLines`, with the part of `motion.ts` it needs), so other players see a saved robot's new
+  // axles; fetched only when a room asks for the lighter mesh. `measureWorker-*.js` 37.68 -> 39.10: the
+  // finders' new rules (the same code as `importer`'s).
+  importworker: { gzip: 194.46 * 1000 },
   // 2026-10-01: NEW. `occt-import-js-*.wasm` 3110.91 (OpenCascade, 7.6 MB raw), `stepWorker-*.js`
   // 21.95 (the worker with occt's glue) and `stepReader-*.js` 0.42. Fetched only when a STEP file is
   // dropped; every other import, and every player who never imports a robot, pays nothing.

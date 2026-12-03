@@ -46,6 +46,7 @@ import {
   type VisualRefusal,
 } from './importVisuals';
 import { sameImportedRobot } from '../robotImport/libraryIds';
+import { glbLinesCurrent } from '../robotImport/types';
 import type { ImportedRobot } from '../types';
 import { getShareOwnLook, getShowOthersImported, subscribeShareOwnLook, subscribeShowOthersImported, type ShareOwnLook } from './importVisualsPref';
 import { encodeMsg, type LobbyPlayer, type ServerMsg } from './protocol';
@@ -168,8 +169,10 @@ export const libraryOwnAssets: OwnAssets = {
       const bytes = new Uint8Array(await full.arrayBuffer());
       if ((await loadCheck())?.validateMeshGlb(bytes) === null) return bytes;
     }
+    // a copy cut before its axles were read again is cut again (`glbLinesCurrent`): it carries no ids
     const cached = await lib.meshLiteFor(id);
-    if (cached) return new Uint8Array(await cached.arrayBuffer());
+    const kept = cached ? new Uint8Array(await cached.arrayBuffer()) : null;
+    if (kept && glbLinesCurrent(kept)) return kept;
     try {
       const engine = await loadImporterEngine();
       const out = await engine.liteMesh(await full.arrayBuffer(), VISUAL_MAX_BYTES.mesh);

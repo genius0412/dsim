@@ -1102,6 +1102,20 @@ export function buildFromCad(game: GameId, spec: RobotSpec, cad: CadBuild): { sp
   return null;
 }
 
+/**
+ * ⚠️ **A BUILD READ PLACES THE LAUNCHER ANEW, SO THE RING IT WAS PUT ON IS FORGOTTEN** (2026-12-03). What a
+ * read of the model's build (`buildFromCad`) writes into the document: its spec and placements, in `frame`,
+ * with `turretRing` and `mechAuto` cleared. A frame moved by deleting parts (`frameMoved`) clears the
+ * placements, and the defaults fill them in, a single turret's launcher put on its ring (`turretOnRing`,
+ * which records the ring), BEFORE the build is read again in the new frame (`cadReread`). That read put the
+ * launcher back on the plate's box centre and left the ring recorded, so `turretOnRing` took the ring as
+ * applied and every in-app save left the launcher on the box centre, off the turret's bearing (a headless
+ * run that deleted the parts before reading the build never saw it).
+ */
+export function buildReadPlacements(r: { spec: RobotSpec; set: string[]; mech?: ImportedMech }, frame: readonly number[]): Pick<EditorDoc, 'cadBuild' | 'spec' | 'mech' | 'cadMech' | 'cadKey' | 'mechAt' | 'turretRing' | 'mechAuto'> {
+  return { cadBuild: r.set, spec: r.spec, mech: r.mech ?? null, cadMech: r.mech, cadKey: cadMechKey(r.spec), mechAt: [...frame], turretRing: undefined, mechAuto: undefined };
+}
+
 /** the mechanism fields `buildFromCad` sets, as a key: equal while the player has not changed them */
 export function cadMechKey(spec: RobotSpec): string {
   return JSON.stringify([spec.bbMech, spec.intakeMount, spec.intakeSide, spec.shooterMount, spec.scoreMode, spec.launcher, spec.intake]);

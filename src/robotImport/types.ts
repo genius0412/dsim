@@ -304,17 +304,30 @@ export interface StoredMotion {
   amount?: number;
   /** moves as stored part `id` does, times `ratio` */
   follow?: { id: number; ratio: number };
-  /** a wheel, roller or flywheel: the `SPIN_LINE` its axle was baked by. Absent on a mesh baked before
-   *  it existed, whose axle the 3D scene reads again off the part itself (`restoreSpinLines`) */
+  /** a wheel, roller, flywheel, turret, ramp or fold: the `SPIN_LINE` its axle was baked by. Absent on a mesh baked
+   *  before it existed, whose axle the 3D scene reads again off the part itself (`restoreSpinLines`) */
   line?: number;
 }
 
 /**
- * THE AXLE RULE A STORED SPINNING PART WAS BAKED BY (`spinLine`, `motion.ts`). 2: on its own shaft's line,
- * in position and direction, never a bolt circle (2026-11-29). Raise it with any change to `spinLine`: a
- * mesh stored below it has its spinning parts' axles read again when the 3D scene loads it.
+ * THE AXLE RULE A STORED MOVING PART WAS BAKED BY (`spinLine`, `turretAxis` and `hingeNear`, `motion.ts`). 2: a
+ * spinning part on its own shaft's line, in position and direction, never a bolt circle (2026-11-29). 3: a
+ * ramp or fold on the rod it is bored round, a spinning part's shaft included, and a turret drawn about its
+ * bearing where its launcher was left on its ring's box centre (2026-12-02; turrets, ramps and folds were
+ * first stamped then). A part is read again below the line its own role was last changed at (`LINE_OF`), so
+ * a raise reads again only what it changed. Raise it with any change to a rule: a mesh stored below it has
+ * those axles read again when the 3D scene loads it, and a room's lighter copy is cut from a mesh read again
+ * (`liteMesh`).
  */
-export const SPIN_LINE = 2;
+export const SPIN_LINE = 3;
+/** the line each role's rule last changed at: a stored part below its own is read again */
+const LINE_OF: Readonly<Partial<Record<MotionRole, number>>> = { wheel: 2, roller: 2, flywheel: 2, turret: 3, ramp: 3, fold: 3 };
+
+/** is this stored part's axle from before its role's rule last changed (`LINE_OF`)? A geared part never is */
+export function staleLine(info: StoredMotion): boolean {
+  const want = LINE_OF[info.role];
+  return want !== undefined && !info.follow && (info.line ?? 0) < want;
+}
 
 export const MOTION_ROLES: readonly MotionRole[] = ['wheel', 'roller', 'flywheel', 'turret', 'ramp', 'fold', 'spin', 'swing', 'slide'];
 /** a generic joint's amount, at most: 50 turns a second, two full turns of swing, 60 in of slide */
@@ -353,6 +366,31 @@ export function readStoredMotion(x: unknown): StoredMotion | null {
     if (fid !== null && typeof f.ratio === 'number' && Number.isFinite(f.ratio)) out.follow = { id: fid, ratio: Math.max(-100, Math.min(100, f.ratio)) };
   }
   return out;
+}
+
+/**
+ * Is every wheel, roller, flywheel, turret, ramp and fold of a GLB (its JSON chunk's `nodes[].extras.dsim`) stamped at
+ * `SPIN_LINE`, or geared to another? A room's lighter copy cached before (`meshLite`) was cut from a mesh
+ * whose axles were not read again, and it carries no body ids to read them by, so it is made again
+ * (`importVisualsClient.ts`). False for anything that is not a GLB with a JSON chunk.
+ */
+export function glbLinesCurrent(glb: Uint8Array): boolean {
+  if (glb.byteLength < 20) return false;
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  if (dv.getUint32(0, true) !== 0x46546c67 || dv.getUint32(16, true) !== 0x4e4f534a) return false;
+  const len = dv.getUint32(12, true);
+  if (20 + len > glb.byteLength) return false;
+  let json: { nodes?: { extras?: { dsim?: unknown } }[] };
+  try {
+    json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + len)));
+  } catch {
+    return false;
+  }
+  for (const n of Array.isArray(json.nodes) ? json.nodes : []) {
+    const info = readStoredMotion(n?.extras?.dsim);
+    if (info && staleLine(info)) return false;
+  }
+  return true;
 }
 
 /**

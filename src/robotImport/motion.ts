@@ -44,9 +44,12 @@ const norm = (a: V3): V3 => {
  * stays with its roller, and the roller on the ramp's shaft does not ride it (2026-11-09). 11: a wheel
  * read from the level it stands at (`wheelGround`), a wheel row only where a ring stands (`wheelRim`),
  * a corner whose spot held no wheel takes the wheel on its side, an intake roller kept beside a wheel's
- * pieces (`rollerOn`) (2026-11-27).
+ * pieces (`rollerOn`) (2026-11-27). 12: a roller's seed no more out of round than a hub (`roundSeeds`), and what
+ * stands off an axle and is not round turns only inside a rotor's span (`spinAxle`), a roller on an empty
+ * wheel spot's axle is that corner's wheel (`findMoving`), a ball is no flywheel or fold (`dome`), a hinge may be a spinning part's shaft (`planFolds`) (2026-11-29), an odometry pod is no
+ * roller (`findMoving`, 2026-12-02).
  */
-export const MOTION_FINDER = 11;
+export const MOTION_FINDER = 12;
 
 export const isSpin = (r: MotionRole): boolean => SPIN_ROLES.includes(r);
 export const isHinge = (r: MotionRole): boolean => HINGE_ROLES.includes(r);
@@ -766,11 +769,42 @@ export function spinAxle(parts: readonly MeshPart[], seed: number, line?: { axis
   if (axleMotors(nearFits, new Set(driven ? [seed] : [])).some((m) => m.members.has(seed) || (sf.lo >= m.lo - 0.05 && sf.hi <= m.hi + 0.05))) return { bodies: [seed], motor: true };
   const motors = axleMotors(nearFits, attachedTo(nearFits, seed));
   const out = motorExclusions(nearFits, motors, sf.lo, sf.hi);
+  // ⚠️ WHAT STANDS OFF THE AXLE AND IS NOT ROUND TURNS ONLY INSIDE A ROTOR'S SPAN (2026-11-29). A motor
+  // too small for `axleMotors` (a gearmotor a half inch across) has its gearbox screws and its connector
+  // within `COAXIAL_TOL_IN` of its output axle, and they passed as fasteners: they turned with the
+  // pinion and leaned its fitted axle. A screw that turns is held IN something that turns (a hub's,
+  // a collar's, a pulley's); one beside every rotor along the axle is the frame's or the motor's
+  // the rotors: the seed and what is centred on the axle, wider than a shaft, short along it or sleeved
+  // over the shaft (a gear, a hub, a pulley, a collar, a coupler); the bare shaft holds no screw
+  const centred = near.filter((b) => !out.has(b) && fits.get(b)!.off <= OFF_AXLE_IN);
+  const long = (f: AxleFit): boolean => f.rMax <= SHAFT_R_IN && f.hi - f.lo > ROTOR_SHORT_IN;
+  const bare = Math.min(Infinity, ...centred.map((b) => fits.get(b)!).filter(long).map((f) => f.rMax));
+  const rotors = [seed, ...centred.filter((b) => !long(fits.get(b)!) || fits.get(b)!.rMax > bare + ROTOR_SLEEVE_IN)]
+    .map((b) => ({ lo: fits.get(b)!.lo, hi: fits.get(b)!.hi, r: fits.get(b)!.rMax }))
+    .sort((a, b) => a.lo - b.lo);
+  // stacked ones are one (a pulley against a wheel: a screw runs through both)
+  const stacks: { lo: number; hi: number; r: number }[] = [];
+  for (const x of rotors) {
+    const last = stacks[stacks.length - 1];
+    if (last && x.lo <= last.hi + ROTOR_JOIN_IN) {
+      last.hi = Math.max(last.hi, x.hi);
+      last.r = Math.max(last.r, x.r);
+    } else stacks.push({ ...x });
+  }
+  // in one: within its span (and a head's height past it) and its reach
+  const inSpan = (f: AxleFit): boolean => stacks.some((r) => f.lo >= r.lo - ROTOR_PROUD_IN && f.hi <= r.hi + ROTOR_PROUD_IN && f.rMax <= r.r + ROTOR_REACH_IN);
+  // beside the axle: off it, not round about it, outside every rotor's span, and on ONE side of it (a
+  // piece that wraps round the axle, a lobed spacer, a hub's own parts, is on it however it is centred)
+  const beside = new Set(near.filter((b) => {
+    const f = fits.get(b)!;
+    return !out.has(b) && f.off > OFF_AXLE_IN && !roundAboutAxle(f) && !inSpan(f);
+  }));
+  if (beside.size) for (const b of wrapsAxle(parts, beside, pivot, axis)) beside.delete(b);
   // larger than a fastener, it is round about the axle (a gear, a wheel, a spacer) or small (a hub
   // with a square flange): a channel or a pillow block is neither
   const round = near.filter((b) => {
     const f = fits.get(b)!;
-    return !out.has(b) && (f.ext < FASTENER_IN || f.rMax <= HUB_R_IN || roundAboutAxle(f));
+    return !out.has(b) && !beside.has(b) && (f.ext < FASTENER_IN || f.rMax <= HUB_R_IN || roundAboutAxle(f));
   });
   const res = alongAxle(fits, seed, round);
   const turning = [...res].map((b) => fits.get(b)!);
@@ -783,6 +817,47 @@ export function spinAxle(parts: readonly MeshPart[], seed: number, line?: { axis
   // and the RINGS round it: the rollers of a mecanum or omni wheel on the shaft
   for (const b of ringsAbout(parts, st, [...res], fits, pivot, axis, (x) => res.has(x) || out.has(x) || fits.has(x))) res.add(b);
   return { bodies: [...res].sort((a, b) => a - b), motor: false };
+}
+
+/** a body whose box centre is this far off the axle, and is not round about it, turns only inside a
+ *  rotor's span (`spinAxle`), inches */
+const OFF_AXLE_IN = 0.15;
+/** ...that span grown by this at each end (a cap screw's head stands proud of a hub's face), inches */
+const ROTOR_PROUD_IN = 0.25;
+/** ...rotors this close along the axle are one stack (a pulley against a wheel), inches */
+const ROTOR_JOIN_IN = 0.1;
+/** ...and within its reach from the axle and this (a screw head on a collar's face), inches */
+const ROTOR_REACH_IN = 0.1;
+/** a centred body no wider than a shaft holds screws when it is no longer than this (a collar), inches */
+const ROTOR_SHORT_IN = 1;
+/** ...or when it is this much wider than the barest such body (a sleeve over the shaft), inches */
+const ROTOR_SLEEVE_IN = 0.03;
+
+/** the bodies of `bodies` whose points go round the axle through `pivot` along `axis`: no half-plane
+ *  through the axle holds them all (36 bins round it, no run of 18 empty) */
+function wrapsAxle(parts: readonly MeshPart[], bodies: ReadonlySet<number>, pivot: V3, axis: V3): number[] {
+  const e1 = norm(Math.abs(axis[2]) < 0.9 ? cross(axis, [0, 0, 1]) : cross(axis, [1, 0, 0]));
+  const e2 = cross(axis, e1);
+  const bins = new Map<number, Uint8Array>();
+  eachVertex(parts, bodies, (x, y, z, b) => {
+    const d = [x - pivot[0], y - pivot[1], z - pivot[2]];
+    const u = d[0] * e1[0] + d[1] * e1[1] + d[2] * e1[2];
+    const w = d[0] * e2[0] + d[1] * e2[1] + d[2] * e2[2];
+    let s = bins.get(b);
+    if (!s) bins.set(b, (s = new Uint8Array(36)));
+    s[Math.min(35, Math.floor(((Math.atan2(w, u) + Math.PI) / (2 * Math.PI)) * 36))] = 1;
+  });
+  const out: number[] = [];
+  for (const [b, s] of bins) {
+    let run = 0;
+    let gap = 0;
+    for (let k = 0; k < 72; k++) {
+      run = s[k % 36] ? 0 : run + 1;
+      gap = Math.max(gap, run);
+    }
+    if (gap < 18) out.push(b);
+  }
+  return out;
 }
 
 /** a ring member reaches at most this past the radius of what turns where it is, inches */
@@ -1899,6 +1974,86 @@ const SEED_STEP_IN = 0.05;
 const seedSize = (r: number): number => Math.round(r / SEED_STEP_IN);
 /** a roller bar this long along its axle needs no shaft of its own, inches */
 const ROLLER_BAR_IN = 2;
+/** a seed's outline is read in this many bins round its axle (`roundSeeds`) */
+const OUTLINE_BINS = 72;
+/** ...along every triangle edge, a point at least this often, inches (a coarse cylinder has no vertex
+ *  between its corners, and a finned one none at its rim in most bins) */
+const OUTLINE_STEP_IN = 0.02;
+/** ...and none of its 2nd to 4th harmonics (an oval, three lobes, a square) is over this share of its
+ *  mean radius */
+const OUTLINE_HARMONIC_MAX = 0.3;
+
+/**
+ * ⚠️ **A ROLLER'S SEED IS NO MORE OUT OF ROUND THAN A HUB** (`roundSeeds`, 2026-11-29). The box tests (as
+ * wide one way across the axle as the other, no vertex past 1.12 of that) pass a servo case: its outline
+ * with its flange is about as wide as it is tall and its corners are cut, so a servo at an
+ * intake's mouth seeded a "roller" and tumbled while the intake ran. Now the outline across the axle (the
+ * farthest point in each of `OUTLINE_BINS` bins round the box centre, every triangle edge sampled
+ * `OUTLINE_STEP_IN` apart) has no 2nd, 3rd or 4th harmonic over `OUTLINE_HARMONIC_MAX` of its mean radius.
+ * Measured: wheels, pulleys, gears, sprockets and tubes are 0.01 and under (teeth are harmonics of 10 and
+ * up); square and two-lobed hubs about 0.2 and three-lobed spacers about 0.4 (a hub-only drive shaft on
+ * goBILDA's BIOBUZZ mecanum bot is seeded by one, so a hub must pass); a servo case over 0.5. Returns the
+ * bodies of `cand` that pass, about `axis` (one pass over the triangles for all of them).
+ */
+function roundSeeds(parts: readonly MeshPart[], st: BodyStats, cand: Iterable<number>, axis: V3): Set<number> {
+  const e1 = norm(Math.abs(axis[2]) < 0.9 ? cross(axis, [0, 0, 1]) : cross(axis, [1, 0, 0]));
+  const e2 = cross(axis, e1);
+  const rim = new Map<number, { c1: number; c2: number; r: Float64Array }>();
+  for (const b of cand) {
+    const c: V3 = [(st.min[3 * b] + st.max[3 * b]) / 2, (st.min[3 * b + 1] + st.max[3 * b + 1]) / 2, (st.min[3 * b + 2] + st.max[3 * b + 2]) / 2];
+    rim.set(b, { c1: dot(c, e1), c2: dot(c, e2), r: new Float64Array(OUTLINE_BINS) });
+  }
+  const out = new Set<number>();
+  if (!rim.size) return out;
+  const put = (k: { c1: number; c2: number; r: Float64Array }, u: number, w: number): void => {
+    const du = u - k.c1;
+    const dw = w - k.c2;
+    const bin = Math.min(OUTLINE_BINS - 1, Math.floor(((Math.atan2(dw, du) + Math.PI) / (2 * Math.PI)) * OUTLINE_BINS));
+    const d = Math.hypot(du, dw);
+    if (d > k.r[bin]) k.r[bin] = d;
+  };
+  for (const p of parts) {
+    const body = p.body;
+    if (!body) continue;
+    const a = p.positions;
+    const ix = p.indices;
+    const n = ix ? ix.length : a.length / 3;
+    for (let t = 0; t + 2 < n; t += 3) {
+      const i0 = ix ? ix[t] : t;
+      const k = rim.get(body[i0]);
+      if (!k) continue;
+      for (let e = 0; e < 3; e++) {
+        const i = ix ? ix[t + e] : t + e;
+        const j = ix ? ix[t + ((e + 1) % 3)] : t + ((e + 1) % 3);
+        const u0 = a[3 * i] * e1[0] + a[3 * i + 1] * e1[1] + a[3 * i + 2] * e1[2];
+        const w0 = a[3 * i] * e2[0] + a[3 * i + 1] * e2[1] + a[3 * i + 2] * e2[2];
+        const u1 = a[3 * j] * e1[0] + a[3 * j + 1] * e1[1] + a[3 * j + 2] * e1[2];
+        const w1 = a[3 * j] * e2[0] + a[3 * j + 1] * e2[1] + a[3 * j + 2] * e2[2];
+        const m = Math.max(1, Math.ceil(Math.hypot(u1 - u0, w1 - w0) / OUTLINE_STEP_IN));
+        for (let s = 0; s < m; s++) put(k, u0 + ((u1 - u0) * s) / m, w0 + ((w1 - w0) * s) / m);
+      }
+    }
+  }
+  for (const [b, k] of rim) {
+    let mean = 0;
+    for (const x of k.r) mean += x;
+    mean /= OUTLINE_BINS;
+    if (!(mean > 0)) continue;
+    let ok = true;
+    for (let q = 2; q <= 4 && ok; q++) {
+      let cs = 0;
+      let sn = 0;
+      for (let i = 0; i < OUTLINE_BINS; i++) {
+        const th = ((i + 0.5) / OUTLINE_BINS) * 2 * Math.PI;
+        cs += k.r[i] * Math.cos(q * th);
+        sn += k.r[i] * Math.sin(q * th);
+      }
+      if ((2 * Math.hypot(cs, sn)) / OUTLINE_BINS / mean > OUTLINE_HARMONIC_MAX) ok = false;
+    }
+    if (ok) out.add(b);
+  }
+  return out;
+}
 /** two axles within 10° are one direction */
 const AXLE_PARALLEL = Math.cos((10 * Math.PI) / 180);
 
@@ -2026,12 +2181,14 @@ export function findRollerGroups(
         const d = Math.hypot(p[o.d1] - k.c[o.d1], p[o.d2] - k.c[o.d2]);
         if (d > k.r) k.r = d;
       });
+      // and no more out of round than a hub (`roundSeeds`: a servo case passes the box tests)
+      const round = roundSeeds(parts, st, [...cand].filter(([, k]) => k.r <= 1.12 * Math.max(k.h1, k.h2)).map(([b]) => b), o.axis);
       // the biggest first: a roller wheel seeds its axle before the hub on it does
       // (sizes to the nearest SEED_STEP_IN, so the same seed leads on any triangle count)
       const order = [...cand].sort((a, b) => seedSize(Math.max(b[1].h1, b[1].h2)) - seedSize(Math.max(a[1].h1, a[1].h2)) || a[0] - b[0]);
       for (const [b, k] of order) {
         if (used.has(b)) continue;
-        if (k.r > 1.12 * Math.max(k.h1, k.h2)) continue;
+        if (k.r > 1.12 * Math.max(k.h1, k.h2) || !round.has(b)) continue;
         // its own axle is the orientation's (a square hub's box is round, its axle is anywhere), and it
         // has a thickness along it (a flat face drawn as a surface does not)
         const own = fitRound(parts, [b]);
@@ -2288,11 +2445,10 @@ export function findStageRollers(parts: readonly MeshPart[], rollers: readonly M
       if (d > q.r) q.r = d;
     });
     const axis: V3 = k === 0 ? [1, 0, 0] : [0, 1, 0];
-    for (const [b, q] of cand) {
-      if (q.r > 1.12 * Math.max(q.h1, q.h2)) continue;
-      if (st.max[3 * b + k] - st.min[3 * b + k] < 0.1) continue;
-      seeds.push({ b, c: q.c, size: seedSize(Math.max(q.h1, q.h2)), axis, k });
-    }
+    const boxed = [...cand].filter(([b, q]) => q.r <= 1.12 * Math.max(q.h1, q.h2) && st.max[3 * b + k] - st.min[3 * b + k] >= 0.1);
+    // no more out of round than a hub (`roundSeeds`)
+    const round = roundSeeds(parts, st, boxed.map(([b]) => b), axis);
+    for (const [b, q] of boxed) if (round.has(b)) seeds.push({ b, c: q.c, size: seedSize(Math.max(q.h1, q.h2)), axis, k });
   }
   // the biggest first (a wheel seeds its axle before the hub on it does), the same order on any mesh
   seeds.sort((a, b) => b.size - a.size || a.b - b.b || a.k - b.k);
@@ -2383,6 +2539,57 @@ const FLYWHEEL_R_MAX_IN = 2.6;
 
 /** the bodies that could be a flywheel: a round DISC (thinner along its axle than across it) with a
  *  level axle and a flywheel's radius, centred where `where` allows; each with its radius and centre */
+/** a dome's points lie in a shell this thick under one sphere (a share of its radius: a hollow ball's
+ *  wall), or on its flat face within `DOME_TOL` of the radius */
+const DOME_SHELL = 0.15;
+const DOME_TOL = 0.03;
+/** ...this share of them */
+const DOME_SHARE = 0.95;
+
+/**
+ * Is body `b` part of a BALL (`flywheelDiscs`): a hemisphere or a whole sphere about `axis` through
+ * `pivot`, its span along the axis [lo, hi]. Its points lie in a shell `DOME_SHELL` of the radius thick
+ * under one sphere centred at either end of the span or at its middle (a hollow ball has an inner wall), or
+ * on the flat face at that end, for `DOME_SHARE` of them, and some reach in toward the pole. A flywheel's
+ * hub stands inside any such shell, and a plain cylinder's far rim is all at its full radius.
+ */
+function dome(parts: readonly MeshPart[], b: number, pivot: V3, axis: V3, lo: number, hi: number): boolean {
+  const centres = [lo, (lo + hi) / 2, hi];
+  const hits = [0, 0, 0];
+  const R = [0, 0, 0];
+  let n = 0;
+  const set = new Set([b]);
+  // the radius about each centre: the farthest point
+  eachVertex(parts, set, (x, y, z) => {
+    const d = sub([x, y, z], pivot);
+    const al = dot(d, axis);
+    const rr = Math.hypot(d[0] - axis[0] * al, d[1] - axis[1] * al, d[2] - axis[2] * al);
+    centres.forEach((c, k) => {
+      const r = Math.hypot(rr, al - c);
+      if (r > R[k]) R[k] = r;
+    });
+  });
+  // ...and the sphere's own points reach in toward its pole (a cylinder's far rim is at the same distance
+  // from its near face's centre, but all at its full radius)
+  const pole = [0, 0, 0];
+  const curved = [0, 0, 0];
+  eachVertex(parts, set, (x, y, z) => {
+    const d = sub([x, y, z], pivot);
+    const al = dot(d, axis);
+    const rr = Math.hypot(d[0] - axis[0] * al, d[1] - axis[1] * al, d[2] - axis[2] * al);
+    n++;
+    centres.forEach((c, k) => {
+      const tol = DOME_TOL * R[k];
+      if (Math.hypot(rr, al - c) >= (1 - DOME_SHELL) * R[k]) {
+        hits[k]++;
+        curved[k]++;
+        if (rr < 0.7 * R[k]) pole[k]++;
+      } else if (k !== 1 && Math.abs(al - c) <= tol) hits[k]++;
+    });
+  });
+  return n > 0 && hits.some((h, k) => h >= DOME_SHARE * n && pole[k] >= 0.1 * curved[k]);
+}
+
 export function flywheelDiscs(parts: readonly MeshPart[], used: ReadonlySet<number>, where: (c: V3) => boolean): { b: number; r: number; c: V3; axis: V3 }[] {
   const st = bodyStats(parts);
   const cands: { b: number; r: number; c: V3; axis: V3 }[] = [];
@@ -2402,6 +2609,9 @@ export function flywheelDiscs(parts: readonly MeshPart[], used: ReadonlySet<numb
     const f = axleFits(parts, st, new Set([b]), fit.pivot, fit.axis).get(b)!;
     if (f.hi - f.lo > fit.radius * 1.2) continue;
     if (!roundAboutAxle(f) || fit.radius < FLYWHEEL_R_MIN_IN) continue;
+    // and not part of a ball: a game element modelled as two halves is two domes, each a disc as thick
+    // as its radius (2026-11-29: a game element by a launcher was found as the flywheel)
+    if (dome(parts, b, fit.pivot, fit.axis, f.lo, f.hi)) continue;
     cands.push({ b, r: fit.radius, c, axis: fit.axis });
   }
   return cands;
@@ -2553,6 +2763,30 @@ function ringIn(parts: readonly MeshPart[], st: BodyStats, bodies: readonly numb
     if (ring && (!best || ring.r > best.r)) best = { b, ...ring };
   }
   return best ? (ringAxis(parts, st, best, bodies) ?? [best.c[0], best.c[1]]) : null;
+}
+
+/**
+ * A TURRET'S AXIS (x, y) off its own `bodies` and what stands round its ring in `parts`: what `deriveMotion`
+ * pivots a turret on (`ringIn`), and what the 3D scene reads again off a stored mesh whose turret was baked
+ * before `SPIN_LINE` (`restoreSpinLines`). Null when none of its bodies is ring-shaped.
+ */
+export function turretAxis(parts: readonly MeshPart[], bodies: readonly number[]): [number, number] | null {
+  return ringIn(parts, bodyStats(parts), bodies);
+}
+
+/**
+ * Where a turret was pivoted BEFORE the bearing rule (`ringAxis`): the box centre of the largest ring among
+ * its `bodies`. The 3D scene asks it of a stored mesh to tell a launcher placed on that measurement from one
+ * placed anywhere else (`restoreSpinLines`). Null when none of its bodies is ring-shaped.
+ */
+export function turretRingBox(parts: readonly MeshPart[], bodies: readonly number[]): [number, number] | null {
+  const st = bodyStats(parts);
+  let best: { c: V3; r: number } | null = null;
+  for (const b of bodies) {
+    const ring = ringShaped(parts, st, b);
+    if (ring && (!best || ring.r > best.r)) best = ring;
+  }
+  return best ? [best.c[0], best.c[1]] : null;
 }
 
 /** a rim is read in this many bins round a body (`rimCircle`) */
@@ -3490,6 +3724,14 @@ export function findDeployedGroup(
 ): MotionGroup | null {
   const over = findOverhang(parts, taken, maxIn, intakes.map((i) => i.edge));
   if (!over) return null;
+  // a ball sticking out is a game element the file shows held, not a part to fold (2026-11-29: a DECODE
+  // artifact on a team's robot was folded up); the Model step offers it for deleting
+  if (over.bodies.every((b) => {
+    const f = fitRound(parts, [b]);
+    if (!f) return false;
+    const fit = axleFits(parts, bodyStats(parts), new Set([b]), f.pivot, f.axis).get(b)!;
+    return dome(parts, b, f.pivot, f.axis, fit.lo, fit.hi);
+  })) return null;
   return { role: intakes.some((i) => i.edge === over.edge) ? role : 'fold', bodies: over.bodies, found: true };
 }
 
@@ -3538,7 +3780,7 @@ const HINGE_BORE_MIN = 4;
  * a deployed part's pivot is (the other is a crossbar that belongs to the part; `ridersOf` adds it).
  * Its position along `u` and its height, or null.
  */
-function hingeRod(parts: readonly MeshPart[], st: BodyStats, bodies: readonly number[], u: V3, axis: V3, moving: ReadonlySet<number>): { s: number; z: number } | null {
+function hingeRod(parts: readonly MeshPart[], st: BodyStats, bodies: readonly number[], u: V3, axis: V3, moving: ReadonlySet<number>, pick?: (c: { s: number; z: number }) => number): { s: number; z: number } | null {
   const mo = setMoments(st, bodies);
   const k = Math.abs(axis[0]) > 0.5 ? 0 : 1; // the hinge runs along x or y
   const ku = k === 0 ? 1 : 0;
@@ -3567,9 +3809,27 @@ function hingeRod(parts: readonly MeshPart[], st: BodyStats, bodies: readonly nu
   let best: { s: number; z: number } | null = null;
   cands.forEach((c, i) => {
     if (quads[i].some((q) => q < HINGE_BORE_MIN)) return;
-    if (!best || c.s < best.s) best = { s: c.s, z: c.z };
+    if (pick ? !best || pick(c) < pick(best) : !best || c.s < best.s) best = { s: c.s, z: c.z };
   });
   return best;
+}
+
+/** a hinged part's rod is read again this close to where it was stored, inches (`hingeNear`) */
+const HINGE_MOVE_MAX_IN = 0.75;
+
+/**
+ * THE ROD A HINGED PART IS BORED ROUND, nearest the line through the origin along `axis` (a level robot
+ * axis): what the 3D scene reads again for a ramp or fold stored before `SPIN_LINE` (`restoreSpinLines`),
+ * `parts` in the hinge node's own frame. The rod's point on the plane through the origin square to the
+ * axis, or null when none is bored round within `HINGE_MOVE_MAX_IN`.
+ */
+export function hingeNear(parts: readonly MeshPart[], bodies: readonly number[], axis: V3, others: ReadonlySet<number>): V3 | null {
+  const st = bodyStats(parts);
+  const k = Math.abs(axis[0]) > 0.5 ? 0 : 1;
+  const u: V3 = k === 0 ? [0, 1, 0] : [1, 0, 0];
+  const rod = hingeRod(parts, st, bodies, u, axis, others, (c) => Math.hypot(c.s, c.z));
+  if (!rod || Math.hypot(rod.s, rod.z) > HINGE_MOVE_MAX_IN) return null;
+  return [u[0] * rod.s, u[1] * rod.s, rod.z];
 }
 /** a spinning part whose centre is within this of a hinged part's box rides on it, inches */
 const RIDE_PAD_IN = 0.75;
@@ -3597,7 +3857,10 @@ export function planFolds(parts: readonly MeshPart[], motion: readonly MotionGro
   });
   const rest = st.ids.filter((b) => !hinged.has(b));
   const restC = setMoments(st, rest).c;
-  const inAnyGroup = new Set(motion.flatMap((g) => g.bodies));
+  // a hinge's rod is in no other moving part, but a SPINNING part's shaft is a fixed line all the same: a ramp
+  // swings on its intake roller's shaft (2026-11-29: a ramp bored round it swung on
+  // its innermost point, off the shaft)
+  const inAnyGroup = new Set(motion.filter((g) => !isSpin(g.role)).flatMap((g) => g.bodies));
   const plans: FoldPlan[] = [];
   motion.forEach((g, gi) => {
     if (!isHinge(g.role) || !g.bodies.length) return;
@@ -4624,7 +4887,14 @@ export function deriveMotion(modelParts: readonly MeshPart[], motion: readonly M
       const t3 = cross(axis, [0, 0, 1]); // a positive turn moves the part's BOTTOM along −t3 and its TOP along +t3
       let sense = 1;
       if (g.role === 'wheel') sense = t3[0] < -1e-9 || (Math.abs(t3[0]) <= 1e-9 && t3[1] < 0) ? -1 : 1;
-      else if (g.role === 'roller') sense = Math.abs(axis[2]) > 0.7 ? 1 : t3[0] * fit.pivot[0] + t3[1] * fit.pivot[1] >= 0 ? 1 : -1;
+      // ⚠️ AN UPRIGHT ROLLER HAS A SENSE TOO (2026-12-03): its face toward the centreline moves toward
+      // the robot's middle, as a lying roller's contact face does, so a mirrored pair turns opposite
+      // ways. It used to keep whatever sign the fit gave, so a pair could turn the same way, or each
+      // way by the file's own vertex order. On the centreline it points up.
+      else if (g.role === 'roller' && Math.abs(axis[2]) > 0.7) {
+        const [px, py] = fit.pivot;
+        sense = (Math.abs(px) > 0.1 && Math.abs(py) > 0.1 ? axis[2] * px * py > 0 : axis[2] < 0) ? -1 : 1;
+      } else if (g.role === 'roller') sense = t3[0] * fit.pivot[0] + t3[1] * fit.pivot[1] >= 0 ? 1 : -1;
       else if (g.role === 'flywheel') sense = Math.abs(axis[2]) > 0.7 ? 1 : t3[0] >= 0 ? 1 : -1;
       axis = scale(axis, sense);
       part = { role: g.role, bodies, pivot: on.pivot, axis, radius: on.radius, deploy: 0, parent: -1, group: gi };

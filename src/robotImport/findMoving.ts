@@ -9,6 +9,7 @@
 import type { DrivetrainType, ImportedEdge, Vec2 } from '../types';
 import type { MeshPart } from './geometry';
 import {
+  bodyStats,
   boxTubeGroups,
   findBoxTubes,
   findDeployedGroup,
@@ -24,6 +25,7 @@ import {
   findTurretGroup,
   findTurretRing,
   findWheelGroups,
+  fitRound,
   liftPayload,
   readBuild,
   readLauncher,
@@ -34,6 +36,16 @@ import {
 import type { MotionGroup } from './types';
 
 type V3 = [number, number, number];
+
+/** a roller's axle this close to an empty corner's spot (in plan) and to the wheels' axle height is that
+ *  corner's wheel, inches (`findMoving`) */
+const SPOT_IN = 0.5;
+
+/** an odometry pod (`findMoving`): a lone level wheel no longer than this along its axle, no wider in
+ *  radius, whose tread stands within `POD_GAP_IN` of the drive wheels' ground, inches */
+const POD_LEN_IN = 1.5;
+const POD_R_IN = 1;
+const POD_GAP_IN = 0.75;
 
 /** where the drive wheels are, and what they are: the wheel search's inputs */
 export interface WheelInputs {
@@ -90,7 +102,9 @@ const wheelGroups = (parts: readonly MeshPart[], w: WheelInputs): MotionGroup[] 
 export function findMoving(parts: readonly MeshPart[], s: MotionSearch): MotionGroup[] {
   const have = s.have;
   const out: MotionGroup[] = [];
-  const taken = (): Set<number> => new Set([...have, ...out].flatMap((g) => g.bodies));
+  // bodies no finder may take: an odometry pod's, below
+  const still = new Set<number>();
+  const taken = (): Set<number> => new Set([...still, ...[...have, ...out].flatMap((g) => g.bodies)]);
   // a wheel per corner no row has yet (a player's own wheel row keeps its corner); a 6WD's middle
   // pair has no corner, and the bodies a kept row holds already keep it from coming back twice
   for (const w of wheelGroups(parts, s)) {
@@ -114,6 +128,70 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch): MotionG
     // and the intake-sized rollers at the other edges (a robot that takes in at both ends)
     out.push(...findEdgeRollers(parts, intakes, taken(), new Set(over?.bodies ?? [])));
   }
+  // ⚠️ A ROLLER ON A WHEEL SPOT'S AXLE IS THAT CORNER'S WHEEL (2026-11-29). A CAD can draw a drive wheel
+  // without its tyre: nothing there reaches the floor, so the wheel search leaves the corner empty, and its
+  // core at the robot's edge was taken as an intake roller that turned with the intake. A roller whose
+  // level axle runs through a corner's spot (within `SPOT_IN` in plan) at the wheels' own axle height turns
+  // as that corner's wheel
+  if (s.wheels && s.wheels.length === 4) {
+    const rows = [...have, ...out];
+    const axleZ = rows.filter((g) => g.role === 'wheel' && g.bodies.length).map((g) => fitRound(parts, g.bodies)?.pivot[2] ?? NaN).filter(Number.isFinite);
+    if (axleZ.length) {
+      const z = axleZ.reduce((a, b) => a + b, 0) / axleZ.length;
+      s.wheels.forEach((spot, corner) => {
+        if (rows.some((g) => g.role === 'wheel' && g.corner === corner)) return;
+        const i = out.findIndex((g) => {
+          if (g.role !== 'roller' || !g.bodies.length) return false;
+          const f = fitRound(parts, g.bodies);
+          return !!f && Math.abs(f.axis[2]) < 0.1 && Math.abs(f.pivot[2] - z) <= SPOT_IN && Math.hypot(f.pivot[0] - spot.x, f.pivot[1] - spot.y) <= SPOT_IN;
+        });
+        if (i >= 0) out[i] = { ...out[i], role: 'wheel', corner };
+      });
+    }
+  }
+  // ⚠️ AN ODOMETRY POD IS NO ROLLER (2026-12-02). A dead wheel at the robot's edge is a short round
+  // part on a level axle, so the edge search took one for an intake roller that turned with the intake.
+  // It stands down at the drive wheels' ground (an intake roller rides well clear of the tiles so an
+  // element passes under it), it is short and small (one omni wheel, its encoder), and nothing else turns
+  // on its line (a roller made of single wheels has its others on the same shaft). Such a roller is left
+  // static, and no later finder takes it back
+  {
+    const rows = [...have, ...out];
+    const wheels = rows.filter((g) => g.role === 'wheel' && g.bodies.length).map((g) => fitRound(parts, g.bodies)).filter((f) => !!f);
+    if (wheels.length) {
+      const ground = Math.min(...wheels.map((f) => f.pivot[2] - f.radius));
+      const st = bodyStats(parts);
+      const lines = rows.filter((g) => (g.role === 'roller' || g.role === 'wheel' || g.role === 'flywheel') && g.bodies.length).map((g) => ({ g, f: fitRound(parts, g.bodies) }));
+      const pods = new Set<MotionGroup>();
+      for (const { g, f } of lines) {
+        if (g.role !== 'roller' || !f || Math.abs(f.axis[2]) > 0.1 || f.radius > POD_R_IN) continue;
+        let len = 0;
+        const mn = [Infinity, Infinity, Infinity];
+        const mx = [-Infinity, -Infinity, -Infinity];
+        for (const b of g.bodies) {
+          if (b >= st.n.length || !st.n[b]) continue;
+          for (let k = 0; k < 3; k++) {
+            mn[k] = Math.min(mn[k], st.min[3 * b + k]);
+            mx[k] = Math.max(mx[k], st.max[3 * b + k]);
+          }
+        }
+        for (let k = 0; k < 3; k++) len += Math.abs(f.axis[k]) * (mx[k] - mn[k]);
+        if (mn[2] - ground > POD_GAP_IN || len > POD_LEN_IN) continue;
+        const shared = lines.some(({ g: h, f: o }) => {
+          if (h === g || !o || Math.abs(f.axis[0] * o.axis[0] + f.axis[1] * o.axis[1] + f.axis[2] * o.axis[2]) < 0.998) return false;
+          const d = [o.pivot[0] - f.pivot[0], o.pivot[1] - f.pivot[1], o.pivot[2] - f.pivot[2]];
+          const t = d[0] * f.axis[0] + d[1] * f.axis[1] + d[2] * f.axis[2];
+          return Math.hypot(d[0] - f.axis[0] * t, d[1] - f.axis[1] * t, d[2] - f.axis[2] * t) < 0.3;
+        });
+        if (!shared) pods.add(g);
+      }
+      for (let i = out.length - 1; i >= 0; i--) {
+        if (!pods.has(out[i])) continue;
+        for (const b of out[i].bodies) still.add(b);
+        out.splice(i, 1);
+      }
+    }
+  }
   // spoked axles anywhere else (a transfer column of surgical tubing)
   out.push(...findSpokedRollers(parts, taken()));
   // where an element is carried to: the flywheel the model shows, where there is one; else the
@@ -135,7 +213,7 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch): MotionG
     out.push(...wheels);
   }
   // what stays with the robot though a moving part's box holds it (an intake's own arm beside a ramp)
-  const fixed = new Set<number>();
+  const fixed = new Set<number>(still);
   if (intakes.length && !have.some((g) => g.role === 'ramp' || g.role === 'fold')) {
     const dep = findDeployedGroup(parts, intakes, s.rampIntake ? 'ramp' : 'fold', taken());
     if (dep) out.push(dep);

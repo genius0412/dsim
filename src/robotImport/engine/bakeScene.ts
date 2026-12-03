@@ -139,7 +139,7 @@ export function storedSceneOf(robotParts: readonly MeshPart[], motion: readonly 
       ...(m.drive !== undefined ? { drive: m.drive } : {}),
       ...(m.amount !== undefined ? { amount: m.amount } : {}),
       // the axle rule it was baked by: the 3D scene reads the axle again only below it
-      ...(m.role === 'wheel' || m.role === 'roller' || m.role === 'flywheel' ? { line: SPIN_LINE } : {}),
+      ...(m.role === 'wheel' || m.role === 'roller' || m.role === 'flywheel' || m.role === 'turret' || m.role === 'ramp' || m.role === 'fold' ? { line: SPIN_LINE } : {}),
     };
     kept[i] = scene.moving.length;
     scene.moving.push({ info, pivot: toStoredPoint(pivot), parent: m.parent, parts: transformParts(moving[i], ROBOT_TO_STORED_MESH) });

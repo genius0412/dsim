@@ -24,6 +24,8 @@ import { creaseParts, disposeTree } from './meshGroup';
 import { mergeByColour } from './meshOps';
 import { simplifyLists } from './simplify';
 import { glbUsesExtensions } from './storedGlb';
+import { restoreSpinLines } from '../../games/biobuzz/scene/renderSpinLines';
+import { readStoredMotion, SPIN_LINE } from '../types';
 
 /** below this a robot stops looking like itself, so the relay sends the picture alone instead */
 const MIN_TRIANGLES = 400;
@@ -47,6 +49,17 @@ export async function liteMesh(glb: ArrayBuffer, maxBytes: number): Promise<Arra
   // a stored mesh is compressed (`storedGlb.ts`); one saved before that is a float GLB
   loader.setMeshoptDecoder(MeshoptDecoder as Parameters<GLTFLoader['setMeshoptDecoder']>[0]);
   const gltf = await loader.parseAsync(glb, '');
+  // ⚠️ READ AGAIN BEFORE THE IDS GO (2026-11-29). The lighter copy carries no `_body`, so a viewer cannot
+  // read a robot's axles again off it: a robot saved before an axle rule changed reached every other
+  // player with its old axles. Read here, off the owner's stored mesh, as the 3D scene reads it on load
+  // (`restoreSpinLines`), so a viewer's copy is the new bake's. Every axle is then stamped as read: one the
+  // rule could not read again has nothing better to offer a viewer, and the copy is cached by its stamps
+  // (`glbLinesCurrent`)
+  restoreSpinLines(gltf.scene);
+  gltf.scene.traverse((o) => {
+    const info = readStoredMotion((o.userData as { dsim?: unknown }).dsim);
+    if (info && !info.follow && (info.role === 'wheel' || info.role === 'roller' || info.role === 'flywheel' || info.role === 'turret' || info.role === 'ramp' || info.role === 'fold')) o.userData.dsim = { ...(o.userData.dsim as object), line: SPIN_LINE };
+  });
   const read = readStoredScene(gltf.scene);
   disposeTree(gltf.scene);
   const tidy = (parts: MeshPart[]): MeshPart[] => mergeByColour(parts).map((p) => ({ ...p, body: null }));

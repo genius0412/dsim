@@ -12,7 +12,7 @@ import { polyGrow } from '../../../sim/imported';
 import { frontArrowSpot } from '../../../render/drawImported';
 import { BB_DECK_Z } from '../config';
 import { loader } from './renderElementsGlb';
-import { readStoredMotion, ROBOT_MESH_BOX_IN, SPIN_LINE, type StoredMotion } from '../../../robotImport/types';
+import { readStoredMotion, ROBOT_MESH_BOX_IN, staleLine, type StoredMotion } from '../../../robotImport/types';
 import { finishOf, OLD_FINISH } from '../../../robotImport/finish';
 
 /**
@@ -390,15 +390,15 @@ export function prepareImportedMesh(scene: THREE.Object3D): THREE.Group {
 }
 
 /**
- * Does `scene` hold a wheel, roller or flywheel stored below `SPIN_LINE` (a robot saved before an axle rule
- * changed)? Then `load` fetches `renderSpinLines` (a chunk of its own, with the axle rule) and reads
- * those axles again before the template is made; a mesh baked since never fetches it.
+ * Does `scene` hold a wheel, roller, flywheel or turret stored below `SPIN_LINE` (a robot saved before an
+ * axle rule changed)? Then `load` fetches `renderSpinLines` (a chunk of its own, with the axle rules) and
+ * reads those axles again before the template is made; a mesh baked since never fetches it.
  */
 export function needsSpinLines(scene: THREE.Object3D): boolean {
   let old = false;
   scene.traverse((o) => {
     const info = old ? null : readStoredMotion((o.userData as { dsim?: unknown }).dsim);
-    if (info && (info.role === 'wheel' || info.role === 'roller' || info.role === 'flywheel') && !info.follow && (info.line ?? 0) < SPIN_LINE) old = true;
+    if (info && staleLine(info)) old = true;
   });
   return old;
 }

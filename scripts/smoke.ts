@@ -40258,7 +40258,182 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
         JSON.stringify({ spool: st2.map((g) => g.bodies.map((b) => b < prisms.length ? prisms[b].name : 'spool_shaft')), side: sideOn.map((g) => g.bodies.map((b) => prisms[b].name)) }),
       );
     }
-    check('the finders’ version moved (wheels read from their own level, a wheel row only where a ring stands), so a draft found by the old ones is looked for again', motion.MOTION_FINDER === 11);
+    check('the finders’ version moved (a roller seed no more out of round than a hub, a part beside the axle turns only in a rotor), so a draft found by the old ones is looked for again', motion.MOTION_FINDER === 12);
+  }
+
+  // ---- a part beside the axle turns only inside a rotor (`spinAxle`, 2026-11-29): a gearmotor too small for
+  // `axleMotors` has its gearbox screws and its connector within reach of its output axle ----
+  {
+    type V3 = import('./robot-import/synthRobot').V3;
+    const grey: V3 = [0.6, 0.6, 0.6];
+    // the axle along y at (x 0, z 6): a pinion r 0.5 at y 0..0.24, the gearbox's output gear r 0.3 behind it
+    // (y -0.75..-0.1), a set screw in the gear's hub, and beside the axle the gearbox's two screws (0.37 in off,
+    // 0.75 in long, past the gear) and its connector (0.4 in off, past the screws' heads)
+    const prisms = [
+      synth.cylY('pinion', [0.8, 0.5, 0.1], 0, 6, 0.5, 0, 0.24, 48),
+      synth.cylY('gear', grey, 0, 6, 0.3, -0.75, -0.1, 32),
+      synth.box('set_screw', grey, -0.05, 0.05, -0.5, -0.4, 6.1, 6.28),
+      synth.cylY('screw_a', grey, 0.37, 6, 0.075, -1.45, -0.7, 16),
+      synth.cylY('screw_b', grey, -0.26, 6.26, 0.075, -1.45, -0.7, 16),
+      synth.box('connector', grey, 0.0, 0.4, -1.62, -1.44, 6.1, 6.5),
+    ];
+    const parts = withBodies(prisms);
+    const id = (n: string): number => prisms.findIndex((p) => p.name === n);
+    const g = motion.coaxialBodies(parts, id('pinion'), 'roller');
+    const [p] = motion.deriveMotion(parts, [{ role: 'roller', bodies: g }], [], [0, 0, 0]);
+    const deg = (Math.acos(Math.min(1, Math.abs(p.axis[1]))) * 180) / Math.PI;
+    const off = Math.hypot(p.pivot[0], p.pivot[2] - 6);
+    check(
+      'a part beside the axle: the pinion takes its gear and the set screw in the gear, never the gearbox’s screws or its connector beside them, and turns about its own axle',
+      sorted(g) === sorted([id('pinion'), id('gear'), id('set_screw')]) && deg < 0.01 && off < 1e-3,
+      JSON.stringify({ g: g.map((b) => prisms[b].name), deg, off }),
+    );
+  }
+
+  // ---- a roller's seed is no more out of round than a hub (`roundSeeds`, 2026-11-29): a servo case at an
+  // intake's mouth passes the box tests (0.86 as wide as tall, no corner past 1.12) and seeded a "roller" ----
+  {
+    type V3 = import('./robot-import/synthRobot').V3;
+    const grey: V3 = [0.6, 0.6, 0.6];
+    // one body from several prisms
+    const build = (list: [import('./robot-import/synthRobot').Prism, number][]): P[] =>
+      synth.synthParts(list.map((x) => x[0])).map((p, i) => ({ ...p, body: new Uint32Array(p.positions.length / 3).fill(list[i][1]) }));
+    const frame = synth.box('frame', grey, -8, 7, -8, 8, 0.5, 1);
+    const across = (name: string, pts: [number, number][]): import('./robot-import/synthRobot').Prism => ({ name, color: grey, base: pts.map(([x, z]) => [6.5 + x, 2.6, 5 + z] as V3), extrude: [0, 1.6, 0] });
+    // seen along its horn: a mounting flange across the top (its corners cut), the case below it
+    const flange = across('servo_flange', [[-0.915, 0.465], [0.915, 0.465], [0.915, 0.665], [0.5, 1.065], [-0.5, 1.065], [-0.915, 0.665]]);
+    const box = across('servo_case', [[-0.25, -1.065], [0.25, -1.065], [0.25, 0.465], [-0.25, 0.465]]);
+    const horn = synth.cylY('horn_shaft', grey, 6.5, 5, 0.15, 2.4, 4.4, 12);
+    const mouth = (parts: P[]): number[][] => motion.findRollerGroups(parts, [{ edge: 'front', from: -8, to: 8 }], new Set()).map((g) => g.bodies);
+    const servo = mouth(build([[frame, 0], [flange, 1], [box, 1], [horn, 2]]));
+    const roller = mouth(build([[frame, 0], [synth.cylY('roller', grey, 6.5, 5, 0.95, 2.6, 4.2, 48), 1], [horn, 2]]));
+    check(
+      'a roller seed is round: a servo case at the intake’s mouth (it passes the box tests) seeds no roller; a round roller in its place does',
+      servo.length === 0 && roller.length === 1 && sorted(roller[0]) === sorted([1, 2]),
+      JSON.stringify({ servo, roller }),
+    );
+  }
+
+  // ---- a ball by the launcher is not its flywheel (`dome`, in `flywheelDiscs`, 2026-11-29): an element
+  // modelled as two halves is two discs as thick as their radius ----
+  {
+    type V3 = import('./robot-import/synthRobot').V3;
+    const grey: V3 = [0.6, 0.6, 0.6];
+    // a hemisphere r 1.4 about y from y 0, facing `dir`, as a triangle soup
+    const half = (dir: number): number[] => {
+      const pos: number[] = [];
+      const pt = (i: number, j: number): V3 => {
+        const th = (2 * Math.PI * i) / 24;
+        const ph = (Math.PI / 2) * (j / 12);
+        return [1.4 * Math.cos(ph) * Math.cos(th), dir * 1.4 * Math.sin(ph), 10 + 1.4 * Math.cos(ph) * Math.sin(th)];
+      };
+      for (let i = 0; i < 24; i++) {
+        for (let j = 0; j < 12; j++) pos.push(...pt(i, j), ...pt(i + 1, j), ...pt(i + 1, j + 1), ...pt(i, j), ...pt(i + 1, j + 1), ...pt(i, j + 1));
+        pos.push(0, 0, 10, ...pt(i, 0), ...pt(i + 1, 0));
+      }
+      return pos;
+    };
+    const ball: P[] = [half(1), half(-1)].map((pos, i) => ({ positions: Float32Array.from(pos), indices: null, color: [0.5, 0.5, 0.5], name: `half_${i}`, body: new Uint32Array(pos.length / 3).fill(i) }));
+    const wheel = withBodies([synth.cylY('flywheel', grey, 0, 10, 1.4, -0.5, 0.5, 48)]);
+    const plain = withBodies([synth.cylY('flywheel', grey, 0, 10, 1.4, -0.7, 0.7, 12)]);
+    const at = (parts: P[]): number => motion.findFlywheelGroups(parts, [0, 0, 10], new Set()).length;
+    check('a ball by the launcher (two halves) is no flywheel; a flywheel there, fine or coarse, still is', at(ball) === 0 && at(wheel) === 1 && at(plain) === 1, JSON.stringify([at(ball), at(wheel), at(plain)]));
+    // a ball held out past the front (one body, both halves) is not a part to fold; a plate there is
+    const chassis = Array.from({ length: 6 }, (_, k) => synth.box(`frame_${k}`, grey, -8, 8, -7 + (14 * k) / 6, -7 + (14 * (k + 1)) / 6, 1, 4));
+    const out = (pos: number[]): number[] => pos.map((v, i) => (i % 3 === 0 ? v + 9.3 : i % 3 === 2 ? v - 7 : v));
+    const held: P[] = [...withBodies(chassis), { positions: Float32Array.from(out([...half(1), ...half(-1)])), indices: null, color: [0.5, 0.5, 0.5], name: 'ball', body: new Uint32Array((half(1).length * 2) / 3).fill(chassis.length) }];
+    const plate = withBodies([...chassis, synth.box('ramp', grey, 8, 12, -5, 5, 1, 1.5)]);
+    const folds = (parts: P[]): number => (motion.findDeployedGroup(parts, [{ edge: 'front' }], 'ramp', new Set()) ? 1 : 0);
+    check('a ball held out past the robot is no part to fold; a plate there is', folds(held) === 0 && folds(plate) === 1, JSON.stringify([folds(held), folds(plate)]));
+  }
+
+  // ---- a ramp may hinge on a roller's shaft (`planFolds`, `hingeNear`, 2026-11-29): its arms are bored round
+  // the intake roller's shaft, and it swung on its innermost point beside it ----
+  {
+    type V3 = import('./robot-import/synthRobot').V3;
+    const grey: V3 = [0.6, 0.6, 0.6];
+    // the bore: eight small blocks 0.22 in round the shaft (x 8, z 2.5), at each arm
+    const bore = (y0: number, y1: number): import('./robot-import/synthRobot').Prism[] =>
+      Array.from({ length: 8 }, (_, k) => {
+        const t = (k * Math.PI) / 4 + Math.PI / 8;
+        const x = 8 + 0.22 * Math.cos(t);
+        const z = 2.5 + 0.22 * Math.sin(t);
+        return synth.box(`bore_${k}`, grey, x - 0.03, x + 0.03, y0, y1, z - 0.03, z + 0.03);
+      });
+    const prisms = [
+      synth.box('chassis', grey, -8, 7, -7, 7, 1, 1.5),
+      synth.cylY('shaft', grey, 8, 2.5, 0.16, -6, 6, 12),
+      synth.cylY('roller', [0.1, 0.8, 0.2], 8, 2.5, 0.9, -4, 4, 32),
+      ...bore(-5.5, -5),
+      ...bore(5, 5.5),
+      { name: 'arm_l', color: grey, base: [[8.26, -5.5, 2.3], [14, -5.5, 0.4], [14, -5.5, 0.9], [8.26, -5.5, 2.7]] as V3[], extrude: [0, 0.5, 0] as V3 },
+      { name: 'arm_r', color: grey, base: [[8.26, 5, 2.3], [14, 5, 0.4], [14, 5, 0.9], [8.26, 5, 2.7]] as V3[], extrude: [0, 0.5, 0] as V3 },
+      synth.box('blade', grey, 13, 14, -5.5, 5.5, 0.4, 0.6),
+    ];
+    const parts = withBodies(prisms);
+    const ramp = prisms.map((_, i) => i).filter((i) => i >= 3);
+    const [plan] = motion.planFolds(parts, [{ role: 'roller', bodies: [1, 2] }, { role: 'ramp', bodies: ramp }]);
+    // as the 3D scene reads a ramp stored before (its node at the innermost point, 0.23 in off the shaft)
+    const shift = (v: V3): V3 => [v[0] - 7.767, v[1], v[2] - 2.499];
+    const near = motion.hingeNear(withBodies(prisms, shift), ramp, [0, 1, 0], new Set(ramp));
+    check(
+      'a ramp bored round its intake roller’s shaft hinges on the shaft, and a ramp stored on its innermost point is read again onto it',
+      !!plan && Math.hypot(plan.hinge[0] - 8, plan.hinge[2] - 2.5) < 1e-3 && !!near && Math.hypot(near[0] - 0.233, near[2] - 0.001) < 2e-3,
+      JSON.stringify({ hinge: plan?.hinge, near }),
+    );
+  }
+
+  // ---- a roller on an empty wheel spot's axle is that corner's wheel (`findMoving`, 2026-11-29): a CAD can
+  // draw a drive wheel without its tyre, and its core at the robot's edge was found as an intake roller ----
+  {
+    type V3 = import('./robot-import/synthRobot').V3;
+    const grey: V3 = [0.6, 0.6, 0.6];
+    const { findMoving } = await import('../src/robotImport/findMoving');
+    const spots = [{ x: 6, y: 6 }, { x: 6, y: -6 }, { x: -6, y: 6 }, { x: -6, y: -6 }];
+    // three wheels r 2 on the floor, axle along y at z 2, each with a short shaft; at the fourth spot only
+    // the wheel's core (r 1.1, standing 0.9 in off the floor) on its shaft
+    const prisms = [
+      synth.box('plate', grey, -7, 7, -6.6, 6.6, 3, 3.25),
+      ...spots.slice(0, 3).flatMap((w, k) => [synth.cylY(`tyre_${k}`, [0.1, 0.1, 0.1], w.x, 2, 2, w.y - 0.7, w.y + 0.7, 48), synth.cylY(`shaft_${k}`, grey, w.x, 2, 0.15, w.y - 1.3, w.y + 1.3, 12)]),
+      synth.cylY('core', grey, -6, 2, 1.1, -6.6, -5.4, 48),
+      synth.cylY('core_shaft', grey, -6, 2, 0.15, -7.3, -4.7, 12),
+    ];
+    const parts = withBodies(prisms);
+    const id = (n: string): number => prisms.findIndex((p) => p.name === n);
+    const rows = findMoving(parts, { kind: 'motion', wheels: spots, drivetrain: 'mecanum', wheelDiaIn: 4, have: [], intakes: [{ edge: 'back', from: -7, to: 7 }], shooter: null, turret: false, rampIntake: false, elementD: 2.8 });
+    const core = rows.find((g) => g.bodies.includes(id('core')));
+    check(
+      'a tyre-less wheel: the core on the fourth spot’s axle turns as that corner’s wheel, not as an intake roller',
+      !!core && core.role === 'wheel' && core.corner === 3 && rows.filter((g) => g.role === 'wheel').length === 4,
+      JSON.stringify(rows.map((g) => [g.role, g.corner, g.bodies.map((b) => prisms[b].name)])),
+    );
+  }
+
+  // ---- an odometry pod is no roller (`findMoving`, 2026-12-02): a lone short wheel on a level axle at the
+  // drive wheels' ground, at the intake edge, was found as an intake roller ----
+  {
+    type V3 = import('./robot-import/synthRobot').V3;
+    const grey: V3 = [0.6, 0.6, 0.6];
+    const { findMoving } = await import('../src/robotImport/findMoving');
+    const spots = [{ x: 6, y: 6 }, { x: 6, y: -6 }, { x: -6, y: 6 }, { x: -6, y: -6 }];
+    const prisms = [
+      synth.box('plate', grey, -7, 7, -6.6, 6.6, 3, 3.25),
+      ...spots.flatMap((w, k) => [synth.cylY(`tyre_${k}`, [0.1, 0.1, 0.1], w.x, 2, 2, w.y - 0.7, w.y + 0.7, 48), synth.cylY(`shaft_${k}`, grey, w.x, 2, 0.15, w.y - 1.3, w.y + 1.3, 12)]),
+      // the pod: a wheel r 0.8, 0.6 in wide, its tread 0.4 in off the floor, at the front edge
+      synth.cylY('pod', grey, 7.2, 1.2, 0.8, 2.7, 3.3, 48),
+      synth.cylY('pod_shaft', grey, 7.2, 1.2, 0.12, 2.5, 3.5, 12),
+      // an intake roller at the same edge: 8 in long, the same radius, clear of the floor
+      synth.cylY('roller', grey, 7.2, 3.2, 0.8, -4, 4, 48),
+      synth.cylY('roller_shaft', grey, 7.2, 3.2, 0.15, -4.5, 4.5, 12),
+    ];
+    const parts = withBodies(prisms);
+    const id = (n: string): number => prisms.findIndex((p) => p.name === n);
+    const rows = findMoving(parts, { kind: 'motion', wheels: spots, drivetrain: 'mecanum', wheelDiaIn: 4, have: [], intakes: [{ edge: 'front', from: -7, to: 7 }], shooter: null, turret: false, rampIntake: false, elementD: 2.8 });
+    check(
+      'an odometry pod at the intake edge is no roller, and the intake roller beside it still is',
+      !rows.some((g) => g.bodies.includes(id('pod'))) && rows.find((g) => g.bodies.includes(id('roller')))?.role === 'roller',
+      JSON.stringify(rows.map((g) => [g.role, g.corner, g.bodies.map((b) => prisms[b].name)])),
+    );
   }
 
   // ---- a spinning part turns about its own shaft, not the middle of its box (`onOwnShaft`; owner,
@@ -40285,6 +40460,26 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
       offFit > 0.1 && offPart < 1e-3 && Math.abs(part.radius - 1.5) < 0.05,
       `box middle ${offFit.toFixed(3)} in off, derived ${offPart.toFixed(4)} in off, r ${part.radius.toFixed(3)}`,
     );
+  }
+
+  // ---- AN UPRIGHT ROLLER'S SENSE (2026-12-03): its face toward the centreline moves toward the robot's
+  // middle, so a mirrored pair turns opposite ways. The sign used to be the fit's, so a pair could turn
+  // the same way ----
+  {
+    const corners: [number, number][] = [[-5, 2.3], [-5, -2.3], [5, 2.3], [5, -2.3]];
+    const bad: string[] = [];
+    for (const [cx, cy] of corners) {
+      for (const flipZ of [false, true]) {
+        const prisms = [synth.cylZ('roller', [0.2, 0.2, 0.2], cx, cy, 0.8, 3, 5, 24), synth.cylZ('shaft', [0.6, 0.6, 0.6], cx, cy, 0.12, 2.5, 5.5, 12)];
+        // the same roller drawn upside down: the fit's own sign has no say
+        const parts = withBodies(prisms, flipZ ? (v) => [v[0], v[1], 8 - v[2]] : undefined);
+        const [p] = motion.deriveMotion(parts, [{ role: 'roller', bodies: [0, 1] }], [], [0, 0, 0]);
+        // the inner face's point (toward y = 0) moves along axis × d, d = (0, −sign y, 0)
+        const vx = p.axis[2] * Math.sign(cy);
+        if (!(Math.abs(p.axis[2]) > 0.99 && Math.sign(vx) === -Math.sign(cx))) bad.push(`(${cx},${cy}${flipZ ? ',flipped' : ''}) axis z ${p.axis[2].toFixed(2)}`);
+      }
+    }
+    check('an upright roller turns its face toward the centreline toward the robot\'s middle, at every corner, either way up in the file', bad.length === 0, bad.join('; ') || 'all 8');
   }
 
   // ---- ...and along its shaft's direction (`onOwnShaft`; owner, 2026-11-29: a flywheel spinning "at a
@@ -41123,8 +41318,8 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     /update\(\(d\) => followFrame\(d, frameNow\), 'auto'\)/, // the placements following the model frame
     /update\(\(d\) => \(\{ \.\.\.d, step: s \}\), 'auto'\)/, // a step change
     /motion: again, motionFinder: MOTION_FINDER \} \} : d\), 'auto'\)/, // rows from an older finder, found again
-    /\.\.\.\(r \? \{ spec: r\.spec, mech: r\.mech \?\? null, cadMech: r\.mech, cadKey: cadMechKey\(r\.spec\), mechAt: \[\.\.\.frame\] \} : \{\}\) \};\n\s*\}, 'auto'\)/, // a new import's mechanisms read from its model (when the worker answers)
-    /cadReread: undefined, \.\.\.\(r \? \{ cadBuild: r\.set,[^\n]*\n\s*\}, 'auto'\)/, // ...and read again after a turn
+    /cadBuild: r\?\.set \?\? \[\], \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // a new import's mechanisms read from its model (when the worker answers)
+    /cadReread: undefined, \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // ...and read again after a turn
     /motion: found, motionFinder: MOTION_FINDER \} \} : d\), 'auto'\)/, // the moving parts found
     /triBudget: budget \} \}\), 'auto'\)/, // a Detail change
   ];
@@ -43347,6 +43542,71 @@ function fxImportFixed(): RobotSpec {
     const kept = importedMotionNodes(prepareImportedMesh(stamped))[1];
     check('a mesh stored at SPIN_LINE fetches no axle rule and keeps its stored axle', !fetches && offTrue(kept, 0).deg > 2.5, JSON.stringify(offTrue(kept, 0)));
   }
+  // ---- A TURRET SAVED BEFORE THE BEARING RULE, AND A ROOM'S LIGHTER COPY (2026-11-29) ----
+  {
+    // as a robot saved before: its launcher placement (where its turret was stored and the sim launches from)
+    // 0.22 in off the ring's centre, the turret stamped with no rule, the flywheel 3° off and 0.1 in off its shaft
+    const oldDesc = { ...descriptor, mech: { shooter: { x: 0.2, y: -0.1, z: 11 } } } as unknown as import('../src/types').ImportedRobot;
+    const before = JSON.stringify(oldDesc);
+    const oldScene = storedSceneOf(parts, mp, { x: 0, y: 0 }, oldDesc);
+    delete oldScene.moving[0].info.line;
+    {
+      const m = oldScene.moving[1];
+      const a = m.info.axis;
+      m.info = { ...m.info, axis: [a[0] * Math.cos(3 * deg) + 0.0523 * a[1], a[1] * Math.cos(3 * deg) - 0.0523 * a[0], a[2]] };
+      delete m.info.line;
+      m.pivot = [m.pivot[0] + 0.1 * 0.0254, m.pivot[1], m.pivot[2]];
+    }
+    const oldGlb = await writeStoredGlb(oldScene);
+    // the scene's load: the turret is drawn about its ring, the flywheel on its shaft at every turret angle
+    const parsed = (await loader.parseAsync(oldGlb, '')).scene;
+    const fetches = needsSpinLines(parsed);
+    restoreSpinLines(parsed);
+    const root = prepareImportedMesh(parsed);
+    const [tn, fn] = importedMotionNodes(root);
+    const r = offTrue(fn, 0);
+    // the ring is round, so the rule before put the turret on its centre: a placement 0.22 in off it was the
+    // player's, and the sim launches from it
+    check(
+      'a turret saved before the bearing rule, its launcher placed off the ring, stays on that placement on load; its flywheel is read again onto its shaft; the sim’s placement is untouched',
+      fetches && Math.hypot(tn.at.x - 0.2, tn.at.y + 0.1) < 0.005 && r.deg < 0.01 && r.off < 0.003 && JSON.stringify(oldDesc) === before,
+      JSON.stringify({ fetches, at: tn.at, r }),
+    );
+    // A ROOM'S LIGHTER COPY carries no body ids, so it is cut from the mesh read again: a viewer draws the new axles
+    const { liteMesh } = await import('../src/robotImport/engine/lite');
+    const { glbLinesCurrent } = await import('../src/robotImport/types');
+    // three's exporter (the float writer) reads a Blob back through FileReader, which Node does not have
+    const g = globalThis as unknown as { FileReader?: unknown };
+    const hadReader = !!g.FileReader;
+    if (!hadReader) {
+      g.FileReader = class {
+        result: unknown = null;
+        onloadend: (() => void) | null = null;
+        onload: (() => void) | null = null;
+        readAsArrayBuffer(blob: Blob): void {
+          void blob.arrayBuffer().then((b) => {
+            this.result = b;
+            this.onloadend?.();
+            this.onload?.();
+          });
+        }
+      };
+    }
+    const lite = await liteMesh(oldGlb, 1 << 20).finally(() => {
+      if (!hadReader) delete g.FileReader;
+    });
+    const liteScene = lite ? (await loader.parseAsync(lite, '')).scene : null;
+    const ln = liteScene ? importedMotionNodes(prepareImportedMesh(liteScene)) : [];
+    const lf = ln.find((n) => n.info.role === 'flywheel');
+    const lt = ln.find((n) => n.info.role === 'turret');
+    const lr = lf ? offTrue(lf, 0) : null;
+    check(
+      'a room’s lighter copy of a robot saved before: its turret on its placement and its flywheel on its shaft, each stamped, so no viewer reads them again',
+      !!lite && !!lt && !!lr && Math.hypot(lt.at.x - 0.2, lt.at.y + 0.1) < 0.005 && lr.deg < 0.01 && lr.off < 0.003 && ln.every((n) => n.info.line === SPIN_LINE) && !needsSpinLines(liteScene!),
+      JSON.stringify({ at: lt?.at, lr }),
+    );
+    check('a lighter copy cached before is cut again: the old mesh’s stamps are short, the new copy’s are not', !glbLinesCurrent(new Uint8Array(oldGlb)) && !!lite && glbLinesCurrent(new Uint8Array(lite)) && !glbLinesCurrent(new Uint8Array(8)));
+  }
   {
     // THE MATCH: a free-practice world; whatever the sim aims, the drawn turret throws that way (the robot's
     // sign is drawn on a canvas: a stub one here, as the render lane does)
@@ -43379,6 +43639,113 @@ function fxImportFixed(): RobotSpec {
     robots.dispose();
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
     check('turret face in a match: the drawn turret throws where the sim aims it, at every aim', errs.every((e) => e < 0.01 * deg), JSON.stringify(errs.map((e) => +(e / deg).toFixed(4))));
+  }
+}
+
+/**
+ * A STORED TURRET PIVOT IS THE LAUNCHER PLACEMENT (2026-12-02). The bake turns a turret about the spec's
+ * `mech.shooter`; the load draws it about its bearing where that placement sits on its ring's box centre
+ * (the rule before the bearing rule put it there, and every editor before 2026-12-02 could leave it there),
+ * whichever build stamped it. A launcher placed anywhere else, or already on the bearing, keeps its pivot,
+ * and a second read moves nothing. Synthetic: a twelve-sided plate whose box centre is 0.22 in off the
+ * bearing race it carries.
+ */
+{
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const { MeshoptDecoder } = await import('three/examples/jsm/libs/meshopt_decoder.module.js');
+  const synth = await import('./robot-import/synthRobot');
+  const motion = await import('../src/robotImport/motion');
+  const { storedSceneOf } = await import('../src/robotImport/engine/bakeScene');
+  const { writeStoredGlb } = await import('../src/robotImport/engine/storedGlb');
+  const { prepareImportedMesh, importedMotionNodes } = await import('../src/games/biobuzz/scene/renderImported');
+  const { restoreSpinLines } = await import('../src/games/biobuzz/scene/renderSpinLines');
+  const { readStoredMotion } = await import('../src/robotImport/types');
+  const BB_SPEC = (await import('../src/games/biobuzz/coerce')).BB_DEFAULT_SPEC;
+  type V3 = import('./robot-import/synthRobot').V3;
+  const grey: V3 = [0.6, 0.6, 0.6];
+  const prisms = [
+    synth.cylZ('plate', grey, 0.2, -0.1, 3.3, 8, 8.25, 12),
+    synth.cylZ('race', grey, 0, 0, 2.6, 8.25, 8.4, 96),
+    synth.box('post', grey, -0.5, 0.5, -0.5, 0.5, 8.25, 10),
+    synth.cylZ('frame_race', grey, 0, 0, 2.6, 7.7, 7.85, 96),
+    // an intake roller on the chassis: the part a bearing-rule bake stamps
+    synth.cylY('roller', grey, 6, 2, 0.8, -4, 4, 48),
+    synth.cylY('roller_shaft', grey, 6, 2, 0.15, -4.5, 4.5, 12),
+  ];
+  const parts = synth.synthParts(prisms).map((p, i) => ({ ...p, body: new Uint32Array(p.positions.length / 3).fill(i) }));
+  const mp = motion.deriveMotion(parts, [{ role: 'turret', bodies: [0, 1, 2] }, { role: 'roller', bodies: [4, 5] }], [], [0, 0, 0]);
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder as Parameters<typeof loader.setMeshoptDecoder>[0]);
+  // stored with the launcher at `at` (the plate's box centre: as the rule before measured it, or as an editor
+  // left it), every part stamped at `line` (none: undefined)
+  const descAt = (x: number, y: number) => ({ v: 1, id: 'c0ffee00c0ffee01', hull: [{ x: 8, y: 8 }, { x: -8, y: 8 }, { x: -8, y: -8 }, { x: 8, y: -8 }], heightIn: 11, mech: { shooter: { x, y, z: 10 } } }) as unknown as import('../src/types').ImportedRobot;
+  const load = async (line: number | undefined, x = 0.2, y = -0.1): Promise<import('three').Group> => {
+    const scene = storedSceneOf(parts, mp, { x: 0, y: 0 }, descAt(x, y));
+    for (const m of scene.moving) {
+      if (line === undefined) delete m.info.line;
+      else m.info.line = line;
+    }
+    return (await loader.parseAsync(await writeStoredGlb(scene), '')).scene;
+  };
+  const turretAt = (scene: import('three').Object3D): { x: number; y: number } | undefined => importedMotionNodes(prepareImportedMesh(scene.clone(true))).find((n) => n.info.role === 'turret')?.at;
+  const placesOf = (scene: import('three').Object3D): number[] => {
+    scene.updateMatrixWorld(true);
+    const out: number[] = [];
+    scene.traverse((o) => {
+      const d = readStoredMotion((o.userData as { dsim?: unknown }).dsim);
+      if (d) out.push(o.matrixWorld.elements[12], o.matrixWorld.elements[13], o.matrixWorld.elements[14], ...d.axis);
+    });
+    return out;
+  };
+  check('turret pivot: the bake reads the bearing, not the plate’s box (synthetic)', Math.hypot(mp[0].pivot[0], mp[0].pivot[1]) < 1e-3, JSON.stringify(mp[0].pivot));
+  {
+    // stamped by a build of the bearing rule whose editor left the launcher on the plate's box centre
+    const scene = await load(2);
+    restoreSpinLines(scene);
+    const at = turretAt(scene);
+    check('a stamped turret stored on its ring’s box centre is drawn about its bearing at load', !!at && Math.hypot(at.x, at.y) < 5e-3, JSON.stringify(at));
+    // placed by hand 0.49 in off the bearing (stamped), and on the bearing itself (unstamped): neither moves
+    const hand = await load(2, 0.45, 0.2);
+    restoreSpinLines(hand);
+    const on = await load(undefined, 0, 0);
+    restoreSpinLines(on);
+    const ha = turretAt(hand);
+    const oa = turretAt(on);
+    check('a turret placed by hand off its ring’s box centre, and one already on its bearing, are not moved at load', !!ha && !!oa && Math.hypot(ha.x - 0.45, ha.y - 0.2) < 1e-3 && Math.hypot(oa.x, oa.y) < 1e-3, JSON.stringify({ ha, oa }));
+  }
+  {
+    // saved before the bearing rule: nothing stamped, the pivot on the plate's box centre: read onto the bearing
+    const scene = await load(undefined);
+    const moved = restoreSpinLines(scene);
+    const at = turretAt(scene);
+    // read again with the stamps the load wrote taken off: nothing moves
+    const once = placesOf(scene);
+    scene.traverse((o) => {
+      const d = (o.userData as { dsim?: { line?: number } }).dsim;
+      if (d && typeof d === 'object') delete d.line;
+    });
+    restoreSpinLines(scene);
+    const twice = placesOf(scene);
+    const drift = Math.max(...once.map((v, i) => Math.abs(v - twice[i])));
+    check('a turret saved before the bearing rule, on its ring’s box centre, is read onto its bearing at load', moved >= 1 && !!at && Math.hypot(at.x, at.y) < 5e-3, JSON.stringify({ moved, at }));
+    check('the load’s axle and pivot read is idempotent: read again off its own output, no part moves (turret, roller)', once.length === twice.length && once.length > 0 && drift < 1e-7, `${drift}`);
+  }
+  {
+    // THE EDITOR: deleting parts moves the frame (`frameMoved`), the defaults put the launcher on the ring
+    // (`turretOnRing` records it), then the build is read again in the new frame (`buildReadPlacements`):
+    // the placement effect after it must still put the launcher on the ring
+    const em = await import('../src/robotImport/ui/editorModel');
+    const ring = { x: 1.3, y: 0.03 };
+    const box = { x: 1.5, y: -0.05, z: 12 };
+    const frame = Array.from({ length: 16 }, (_, i) => (i % 5 === 0 ? 1 : 0));
+    let d = { mech: { shooter: { x: 0, y: 0, z: 12 } }, setup: {}, spec: BB_SPEC } as unknown as import('../src/robotImport/ui/editorModel').EditorDoc;
+    d = { ...d, ...em.frameMoved(d) };
+    // the defaults fill in, the launcher onto the ring
+    d = em.turretOnRing({ ...d, mech: { shooter: { x: 0, y: 0, z: 12 } } }, ring);
+    // the build read again
+    d = { ...d, ...em.buildReadPlacements({ spec: d.spec, set: [], mech: { shooter: box } }, frame) };
+    d = em.turretOnRing(d, ring);
+    check('the editor: a build read again after deleting parts leaves a turret’s launcher on its ring (it was left on the box centre)', d.mech?.shooter?.x === ring.x && d.mech?.shooter?.y === ring.y, JSON.stringify(d.mech?.shooter));
   }
 }
 

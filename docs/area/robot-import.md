@@ -694,7 +694,7 @@ Find moving parts again on demand, among the bodies no row has (each marked `fou
   and under 10 in, grown to its axle), its axle ALONG the edge or UPRIGHT (side rollers). A seed is at
   least 3/4 in across (`ROLLER_SEED_R_IN`: nuts, washers and screw heads are round too), round about
   the edge's direction by its own vertices and that thick along it (a flat face drawn as a surface is
-  not), never a motor's part, biggest first; the group is dropped when its axle carries a drive wheel
+  not), no more out of round than a hub (`roundSeeds`, below), never a motor's part, biggest first; the group is dropped when its axle carries a drive wheel
   (goBILDA's DECODE bot: its front axle at the mouth) or turns on no shaft and is under 2 in long (a
   round pattern mount, `onShaft`). A star of spokes seeds one too, however small its hub, and deeper
   than 4 in a spoked axle is the next stage in when it is within 4 in of a roller found there
@@ -887,6 +887,30 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   wheel only when a wheel body is centred and round on it (`rollerOn`); wheel pieces merely near the line
   stay the wheel's and the roller is kept. `wheelOnLine` and `wheelAround` (a click) still read the floor
   at z = 0.
+- ⚠️ **A BALL IS NO FLYWHEEL AND NO PART TO FOLD** (`dome`, in `flywheelDiscs` and `findDeployedGroup`,
+  2026-11-29). A game element modelled as two hollow halves is two discs as thick as their radius, round
+  about a level axle: one stood by a team's launcher and was found as its flywheel, and an artifact held
+  out past another team's robot was folded up as a deployed part. A body whose points lie in a shell 15 %
+  of its radius thick under one sphere (centred at either end of its span or its middle; a hollow ball has
+  an inner wall), or on its flat face, for 95 % of them, with some reaching in toward the pole, is part of
+  a ball: no flywheel disc, and an overhang made only of such bodies is not folded (the Model step offers
+  game pieces for deleting). A flywheel's hub stands inside any such shell, and a plain cylinder's far rim
+  is all at its full radius. Smoke holds two halves to no flywheel, a fine and a coarse flywheel to one,
+  and a held ball to no fold where a plate folds.
+- ⚠️ **A ROLLER ON AN EMPTY WHEEL SPOT'S AXLE IS THAT CORNER'S WHEEL** (`findMoving`, `SPOT_IN` 0.5 in,
+  2026-11-29). A CAD can draw a drive wheel without its tyre. Nothing at that corner reaches the floor, so
+  the wheel search leaves it empty, and the wheel's core at the robot's edge was found as an intake roller
+  that turned with the intake. A roller row whose level axle passes within `SPOT_IN` of an empty corner's
+  spot in plan, at the other wheels' mean axle height within `SPOT_IN`, becomes that corner's wheel row.
+  Smoke holds a three-wheel robot with a tyre-less core at the fourth spot to four wheel rows.
+- ⚠️ **AN ODOMETRY POD IS NO ROLLER** (`findMoving`, `POD_LEN_IN` 1.5, `POD_R_IN` 1, `POD_GAP_IN` 0.75 in,
+  2026-12-02). A dead wheel at the robot's edge is a short round part on a level axle, and the edge search
+  took one for an intake roller. A found roller row on a level axle, no larger than `POD_R_IN` in radius and
+  `POD_LEN_IN` along its axle (its encoder included), whose lowest point is within `POD_GAP_IN` of the drive
+  wheels' ground and with no other spinning row on its line, is dropped and stays static; no later finder
+  takes its bodies. An intake roller rides clear of the tiles so an element passes under it, and a roller of
+  single wheels has its others on the same shaft. Needs drive wheel rows. Smoke holds a pod beside an
+  intake roller at the same edge to the roller alone.
 - ⚠️ **A LAUNCHER ON A TURRET, AND A RAMP THE FILE SHOWS DOWN** (2026-10-04, `MOTION_FINDER` 4):
   - **The flywheels before the turret.** The turret takes everything standing on its ring, the
     flywheel too, so the editor looked for the turret first and then offered the next disc in reach
@@ -932,7 +956,9 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   shaft carries, the gears it drives, a wheel's axle along x. 5: the three rules below. 11: a wheel read
   from the level it stands at, a wheel row only where a ring stands, a corner with no wheel takes the wheel
   on its side, an intake roller kept beside a wheel's pieces (2026-11-27; a draft found by 10 is searched
-  again on open).
+  again on open). 12: a roller's seed no more out of round than a hub, and a part beside an axle turns
+  only inside a rotor, a roller on an empty wheel spot's axle is that corner's wheel, a ball is no flywheel and no fold, a hinge may be a spinning part's shaft, an odometry pod is no roller (2026-11-29, 2026-12-02; a draft
+  found by 11 is searched again on open).
 - ⚠️ **MOUNTED MEANS TOUCHING** (`mountedOn`, `touchingPairs`, `CONTACT_IN` 0.04 in, 2026-11-06). What
   is mounted on a plate (a click on it, and a deployed part's members, `findOverhang`) was every
   smaller body inside its box. A deployed ramp's arm can be a diagonal truss whose box holds the
@@ -1044,6 +1070,33 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   (distance from the fit, length and width within `BOLT_CIRCLE_ALIKE_IN`) standing off the line in
   directions at least 30° apart are a pattern round the axle and none of them is taken; with no shaft
   left the box-middle fit stands, and a lone shaft beside a lopsided hub is still taken.
+- ⚠️ **A ROLLER'S SEED IS NO MORE OUT OF ROUND THAN A HUB** (`roundSeeds`, in `findRollerGroups` and
+  `findStageRollers`, 2026-11-29). The box tests (as wide one way across the axle as the other, no vertex
+  past 1.12 of that) pass a servo case seen along its horn: its flange and case make an outline about as
+  wide as it is tall, with its corners cut. A servo at an intake's mouth seeded a "roller" that tumbled
+  while the intake ran. Now the seed's outline across the axle (its farthest point in each of 72 bins
+  round its box centre, every triangle edge sampled 0.02 in apart, so a coarse cylinder or a finned wheel
+  is read whole) has no 2nd, 3rd or 4th harmonic over 0.3 of its mean radius. Round parts (wheels,
+  pulleys, gears, sprockets, tubes) are near 0, since teeth are harmonics of 10 and up; square and
+  two-lobed hubs about 0.2, and goBILDA's BIOBUZZ mecanum bot has a shaft whose only seeds are such hubs,
+  which must still be found; three-lobed spacers about 0.4 (a round body on their axle seeds it); a servo
+  case over 0.5. Vertices alone do not do: a finned wheel or a coarse tyre has bins with no rim vertex,
+  and reads as lobed. Smoke holds a servo case to no roller and a round roller in its place to one.
+- ⚠️ **A PART BESIDE THE AXLE TURNS ONLY INSIDE A ROTOR** (`spinAxle`, 2026-11-29). A body within
+  `COAXIAL_TOL_IN` of the axle and smaller than a fastener was taken whatever it was. A gearmotor half an
+  inch across is no `axleMotors` can, so its gearbox screws and its connector, beside its output axle,
+  turned with the pinion it drives and leaned the pinion's fitted axle. Now a body whose box centre is
+  over `OFF_AXLE_IN` (0.15 in) off the axle, not round about it, and on one side of it (`wrapsAxle`: a
+  half-plane through the axle holds it) turns only when it lies in a ROTOR: the seed, or a body centred on
+  the axle that is wider than a shaft, short along it (a collar) or sleeved over the shaft, stacked rotors
+  joined within 0.1 in; inside its span with `ROTOR_PROUD_IN` (0.25 in, a cap screw's head) to spare at
+  each end, and within its reach plus 0.1 in. Set screws in hubs and collars, a bearing's balls and an
+  omni wheel's own screws stay. goBILDA's BIOBUZZ mecanum bot and the other goBILDA kits read here find
+  every group body for body as before. Smoke holds a synthetic gearmotor's pinion to its gear and the set
+  screw in it, on its own axle.
+- **Mesh resolution is the floor.** A STEP read in pieces is meshed at 0.5 mm and 0.5 rad
+  (`STEP_PIECE_PARAMS`), so a round part's rim sags up to 0.02 in between its vertices and its own axis is
+  known no better than that. An axle or a turret pivot within that of the part's own geometry is on it.
 - **Measure an axis against the part, not against the finder.** The check behind the two rules above
   spins a part's vertices about a line and measures how far they land from the part's own surface; the
   line that lands them closest is the part's axis (scripts in `scratch/alpha-audit/imp-flywheel/`,
@@ -1063,7 +1116,9 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   own triangles and ids, by the same `spinLine`. The node moves to the new pivot, its meshes and riders
   move back by as much (nothing moves at rest), and it takes the new axis the old one's way round. Left
   as stored: a geared part (`follow`: it keeps its leader's axle), a part whose meshes carry no `_body` (a
-  room's lighter copy), and a new axis more than 10° off the stored one. **Raise `SPIN_LINE` with any
+  room's lighter copy made before 2026-11-29), and a new axis more than 10° off the stored one. A room's
+  lighter copy is cut from a mesh read again ("Relayed to a room", `liteMesh`), so other players see the
+  new axles without the owner saving again. **Raise `SPIN_LINE` with any
   change to what `spinLine` returns.** Measured on the sponsor's concept robot and the team robots: every
   round part it moves lands where a fresh bake puts it; it costs a few hundred ms of the page's thread,
   once per load of such a mesh.
@@ -1080,7 +1135,40 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   off its bearing moved onto it, in line with every other circle round it; a symmetric ring did not move,
   and no turret moved further from its bearing.
   `turretOnRing` then moves the launcher placement onto it (a saved robot when next opened in the
-  importer; until then its stored mesh and its placement keep the old point together).
+  importer and saved; one left on its ring's box centre is drawn about its bearing at load, below).
+- ⚠️ **A STORED TURRET PIVOT IS THE LAUNCHER PLACEMENT; ONE LEFT ON ITS RING'S BOX CENTRE IS DRAWN ABOUT
+  ITS BEARING AT LOAD** (`restoreSpinLines`, `turretRingBox`, `turretAxis`, 2026-11-29, corrected 2026-12-02
+  and 2026-12-03). The bake turns a turret about the spec's `mech.shooter` (`storedSceneOf`), where the sim
+  aims and launches from, not about a measurement. Every build before 2026-12-03 could save that placement
+  on the box centre of the turret's largest ring (the rule before the bearing rule, and the editor's read
+  order, next rule), stamped or not. So at load, whatever build stamped it, a turret whose pivot sits within
+  `TURRET_OLD_IN` (0.02 in, the 1/64 in placement grid) of that box centre (`turretRingBox`) is read onto
+  `turretAxis` off its own bodies and every body within 1 in of its box, when the bearing is more than
+  `TURRET_OLD_IN` and at most 0.5 in away. A launcher placed anywhere else (by hand), and one already on its
+  bearing, keep their pivot; a second read moves nothing. Only the drawing moves; the sim's placement stays
+  until a re-save (turned by θ the drawn launcher stands up to 2·d·sin(θ/2) from it). `SPIN_LINE` 3 marks
+  the turret rule's change (`LINE_OF`: a stored part is read again below its own role's line, so a raise
+  reads again only the roles it changed). Smoke: a stamped turret on its ring's box centre is moved, a
+  hand-placed one and one on its bearing are not, and a second read moves nothing.
+- ⚠️ **A BUILD READ AGAIN AFTER DELETING PARTS TAKES ITS PLACEMENTS FROM THAT READ** (`buildReadPlacements`,
+  `editorModel.ts`, 2026-12-03). Deleting floating parts can move the model frame (`frameMoved`), which
+  clears the mechanism and asks for the build to be read again. Before that read lands, the placement
+  effect defaults the launcher to the CAD box centre and snaps it onto the ring (`turretOnRing`), recording
+  the ring. The read replaced the mechanism but kept `turretRing`, so the snap never ran again and every
+  in-app save left the launcher on the box centre, while a headless bake of the same file put it on the
+  bearing. The first read and a re-read now set the mechanism, `cadMech`, `cadKey` and `mechAt` and clear
+  `turretRing` and `mechAuto` together, so the snap runs on the read's own launcher.
+- ⚠️ **IMPORTER MEASUREMENTS ARE TAKEN ON THE IN-APP PATH, AGAINST TRUE GEOMETRY** (2026-12-03). A headless
+  pipeline skips the editor's draft, its effects and the order of Fix and Delete floating parts, and a
+  distance from another bake only says two bakes agree. The defect above passed two audits that way.
+  Measure what a player gets (the real app offscreen and muted, the player's clicks, save, the stored mesh
+  read back from the library) against the CAD's own triangles (a bearing's circles, a shaft's line), never
+  against another bake.
+- ⚠️ **AN UPRIGHT ROLLER'S FACE TOWARD THE CENTRELINE MOVES TOWARD THE ROBOT'S MIDDLE** (`deriveMotion`,
+  2026-12-03), as a lying roller's contact face does, so a mirrored pair turns opposite ways; on the
+  centreline it points up. It kept whatever sign the fit gave, so a pair could turn the same way. New
+  bakes only: a stored axis keeps its sense at load (a
+  player's flip is not stored apart from it). Smoke: every corner, either way up in the file.
 - ⚠️ **A TURRET IS DRAWN THROWING WHERE THE SIM AIMS IT** (`turretFace`, `ImportedMotionNode.face`,
   2026-11-29). The match turned the turret node by its aim against the chassis, from the pose the file
   has it in. A turret turned in the CAD was drawn that far off its shots for the whole match. `face` is the way its launcher throws at rest: square to its largest
@@ -1105,6 +1193,14 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   fold axis, in no moving part, that the part is bored round. Its vertices stand in a ring just outside
   the rod's radius in all four quarters. With two such rods, it takes the innermost along `u`; the
   other is a crossbar that belongs to the part (it touches only the part; `ridersOf` adds it).
+  ⚠️ **The rod may be a spinning part's shaft** (2026-11-29). The rod was looked for only among bodies in
+  no moving part, so a ramp bored round its intake roller's shaft swung on its innermost point instead,
+  out of its own bores. A wheel's, roller's or flywheel's
+  shaft turns about a fixed line, so it is a rod like any other; a hinge, slide or turret's body is not.
+  Measured on the team robots after: each such ramp's arms are bored round the drawn hinge on all sides.
+  The bake stamps a ramp or fold with `line: SPIN_LINE`; one stored without it is read again at load
+  (`hingeNear`, `restoreSpinLines`): the rod it is bored round nearest its stored hinge, within 0.75 in,
+  among its own bodies' surroundings, a spinning part's shaft included. No rod: as stored.
 - ⚠️ **WHAT A MOVING PART CARRIES IS ADDED TO IT** (`ridersOf`, in `findMoving` on the found rows; owner,
   2026-11-06: "there are floating parts").
   - **The gap.** Each finder chooses members its own way. A turret takes what stands within reach above
@@ -1272,6 +1368,11 @@ The editor, rebuilt with this code, finds the same groups as the Node probe on a
   ramp off `bbRampOut`, a generic joint off its drive (`jointLevel`; a swing eases over 0.3 s, a
   slide over 0.5 s), a geared part as its leader times the ratio. Drawn spin is capped at 26 rad/s,
   past which a spoked wheel strobes. The editor's preview has Play for the same, with fixed rates.
+  At the `effects` level `minimal` (the Low preset) an import's wheels stand still, as the standard
+  robot's do (`wheelSpin`, the setting's own "no wheel rotation"); a still wheel is at its rest pose, so on
+  its axle. The turret, rollers, flywheels and joints are posed the same at every graphics level. A
+  wheel's drawn turn agrees in sign with the mecanum contact speed on every frame whose speed kept its
+  sign; a sampled disagreement is a reversal inside the sample's interval.
   ⚠️ A SLIDE never follows a part that turns without end (`importedMotionNodes`: "Relayed to a room").
 
 ## Deleting parts
@@ -1627,6 +1728,15 @@ The picture and mesh live on the owner's device, so a custom or LAN room relays 
 - **What goes:** the top PNG (every viewer, 2D is the default) and the GLB (BIOBUZZ's 3D view only). Caps: PNG ≤ 256 KiB with a side ≤ 1024 px (the bake is 512), GLB ≤ 1 MiB.
 - **`liteMesh`** (`engine/lite.ts`, reached through `loadImporterEngine()`) makes the 1 MiB mesh when the stored one (≤ 128 MiB, tens of MB at Full) is bigger. It does NOT go back through `normalise`/`bake`: a re-measure could re-detect the wheels or the origin and land the mesh a hair off the footprint the sim was told about. It reads the stored GLB, simplifies the same vertices with the importer's simplifier, re-creases the normals and writes it back in the SAME stored mesh frame, so a viewer places it with `STORED_MESH_TO_ROBOT` exactly as the full one. Measured against real GLTFExporter output: 140k triangles, 2.5 MB → 0.9 MB, bounding box unchanged to 0.1 mm, both colours kept. It returns null below 400 triangles, and the relay then sends the picture alone.
 - **The relay never gets the compressed stored mesh.** `liteMesh` always writes a FLOAT GLB (`exportStoredScene`, `floatGlb.ts`): a compressed mesh goes through it however small, whole when the float copy fits 1 MiB, else aimed from the float copy's size. From the REV kit's 248k stored mesh it makes 19.8k triangles in 0.97 MB (the old 69k float mesh gave 16k). A mesh that cannot fit the cap by eight times (a Full robot) is aimed from the float writer's usual 46 bytes a triangle instead of writing all of it as float to find out: from goBILDA's BIOBUZZ kit at Full (5.66M, 27 MB) 18.9k triangles in 0.89 MB, 6.3 s in Node (9.1 s writing it whole first), made once and cached (`meshLite`). The owner sends the library's file as it is only when `validateMeshGlb` takes it, which is a float mesh saved before (`libraryOwnAssets.mesh`). So nothing on the wire changed and no server needs a deploy. An older client holding a compressed mesh (from a share file) refuses it at its own validator and sends the picture alone.
+- ⚠️ **THE LIGHTER COPY IS CUT FROM A MESH READ AGAIN** (`liteMesh`, 2026-11-29). It carries no `_body`, so
+  a viewer cannot read a saved robot's axles again off it, and every other player saw the old ones. The
+  owner's `liteMesh` runs `restoreSpinLines` on the stored mesh first (in the import worker, while the ids
+  are there) and stamps every wheel, roller, flywheel, turret, ramp and fold `line: SPIN_LINE`, so viewers fetch
+  nothing and draw the new bake's axles; an older client reads the same nodes and draws them too. A
+  `meshLite` cached before is made again when its stamps are short (`glbLinesCurrent`, read off the GLB's
+  JSON on the main thread). Client only: the wire, the relay's validator (`extras` is not looked into)
+  and the server are unchanged. Smoke holds a lighter copy of a robot saved before to its turret's
+  placement and its flywheel's shaft.
 - **`meshLite`** is cached on the library record (`LibraryRobot.meshLite`, `meshLiteFor`, `putMeshLite`; the file key `<id>:meshLite`). `putRobot` drops it unless the save carries one, because the mesh it was cut from may have changed; `deleteRobot` removes it; `getRobot` returns it when present. It is never required.
 - **A viewer sees what the owner's device would**: the relayed blobs are lent to the renderers' registry, which prefers a lent blob over the library, and are taken back when the room is left or the viewer turns "Show other players’ imported robots" off. A lent blob carries its LENDER (`registerImportedAssets(id, assets, lender)`): `''` is this device (the editor's draft) and always wins; `relay:<owner>` is a room's, and never replaces another lender's look for that id.
 - **The relayed mesh must be what the float exporter writes and nothing more.** The relay's GLB check (`validateMeshGlb`) is an allowlist sized to `exportStoredScene`'s output: no glTF extensions, no images or textures, only POSITION/NORMAL/TANGENT/COLOR_0/TEXCOORD_0-1 and `_BODY` attributes, nodes with a mesh, children and a transform. The bake's own file (quantised, meshopt) is outside it on purpose. To relay that file directly, both extensions need field checks in `VISUAL_GLB_EXTENSIONS` AND a capability every receiver advertises, because older servers and clients run the old check; until then `liteMesh` stays in the path.
