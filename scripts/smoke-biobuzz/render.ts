@@ -480,7 +480,7 @@ import { BB_HIVE_TILT_DEG as NEIGHBOUR_STOP_DEG } from '../../src/games/biobuzz/
 // -- the modeled venues (2026-11-04) ----------------------------------------------------------------
 import { VENUE_MAX_TRIES, bbModelDetail, noteVenueFailure, venueAssetUrl, venueBlocked } from '../../src/games/biobuzz/graphics/venueFiles';
 import { growClearBox, inVenueBox, insetCameraRoom, obstacleTris, triTouchesBox, trisInBox, type VenueBox, type VenueTris } from '../../src/games/biobuzz/graphics/venueRoom';
-import { modelTexturesOf, prepareModelVenue } from '../../src/games/biobuzz/scene/renderModelVenue';
+import { countMissing, modelTexturesOf, prepareModelVenue } from '../../src/games/biobuzz/scene/renderModelVenue';
 import { POSES as MENU_POSES } from '../../src/ui/menuStagePoses';
 import { VENUE_OVERHEAD_LAYER } from '../../src/games/biobuzz/scene/renderVenue';
 import type { EnvironmentDef } from '../../src/games/biobuzz/graphics/environments';
@@ -15594,6 +15594,16 @@ function modelVenueChecks(check: Check): void {
     !bbModelDetail({ meshDetail: 'high' }, 'low') && !bbModelDetail({ meshDetail: 'high' }, 'medium') &&
       bbModelDetail({ meshDetail: 'high' }, 'high') && bbModelDetail({ meshDetail: 'high' }, 'extreme') && !bbModelDetail({ meshDetail: 'low' }, 'ultra'),
   );
+
+  // ---- a venue whose textures did not load is a failed venue (GLTFLoader swallows a failed texture and resolves)
+  {
+    const t = new THREE.Texture();
+    check('venue model: no texture settled, none missing', countMissing([]) === 0);
+    check('venue model: every texture loaded, none missing', countMissing([t, t]) === 0);
+    check('venue model: a texture the loader swallowed (null) is counted missing', countMissing([t, null, null]) === 2);
+    const mv = readFileSync(join(SCENE_DIR, 'renderModelVenue.ts'), 'utf8');
+    check('venue model: the transcoder is awaited before the file, and a failure drops the loader and counts a retry', /await basis\.init\(\)/.test(mv) && /resetKtx2\(\);\s*noteVenueFailure/.test(mv));
+  }
 
   // ---- the loader's preparation, on a scene that carries what a Sketchfab file can
   {

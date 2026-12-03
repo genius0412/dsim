@@ -216,6 +216,40 @@ function ktx2For(renderer: THREE.WebGLRenderer): KTX2Loader {
   }
   return ktx2;
 }
+/** drop the page's loader: it keeps a transcoder that failed to load, and every later venue would fail the same way */
+function resetKtx2(): void {
+  try {
+    ktx2?.dispose();
+  } catch {
+    /* nothing to free */
+  }
+  ktx2 = null;
+}
+
+/**
+ * How many of a parsed file's textures did not load. ⚠️ GLTFLoader swallows a texture that fails (its
+ * `loadTexture` ends in `.catch(() => null)`), logs `Couldn't load texture`, and still resolves: the
+ * room is then drawn with plain materials, a white floor, and nothing says so. A venue with any texture
+ * missing is a failed venue (`loadModelVenue` throws), so the generated room stands and a retry is counted.
+ */
+export async function missingTextures(parser: { textureCache?: Record<string, Promise<unknown> | undefined> }): Promise<number> {
+  return countMissing(await Promise.all(Object.values(parser.textureCache ?? {})));
+}
+/** how many of the settled textures are null */
+export function countMissing(settled: readonly unknown[]): number {
+  return settled.filter((t) => !t).length;
+}
+
+/** a parsed file that will not be drawn: its geometries, materials and whatever textures did load */
+function freeParsed(root: THREE.Object3D): void {
+  for (const t of modelTexturesOf(root)) t.dispose();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry.dispose();
+    for (const m of materialsOf(mesh)) m.dispose();
+  });
+}
 
 /** FETCH AND PREPARE one modeled venue. Rejects on any failure and counts it (`venueBlocked`). */
 export async function loadModelVenue(model: ModelVenue, renderer: THREE.WebGLRenderer, anisotropy: number): Promise<THREE.Group> {
@@ -223,11 +257,21 @@ export async function loadModelVenue(model: ModelVenue, renderer: THREE.WebGLRen
   if (venueBlocked(url, Date.now())) throw new Error(`${model.file}: blocked after repeated failures`);
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  loader.setKTX2Loader(ktx2For(renderer));
+  const basis = ktx2For(renderer);
+  loader.setKTX2Loader(basis);
   let scene: THREE.Group;
   try {
-    scene = (await loader.loadAsync(url)).scene;
+    // the transcoder first: a load that cannot fetch it would leave every texture null
+    await basis.init();
+    const gltf = await loader.loadAsync(url);
+    const missing = await missingTextures(gltf.parser as unknown as Parameters<typeof missingTextures>[0]);
+    if (missing > 0) {
+      freeParsed(gltf.scene);
+      throw new Error(`${model.file}: ${missing} textures did not load`);
+    }
+    scene = gltf.scene;
   } catch (err) {
+    resetKtx2();
     noteVenueFailure(url, Date.now());
     throw err;
   }

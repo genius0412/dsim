@@ -138,6 +138,15 @@ geometry, KTX2 textures (UASTC normals, ETC1S colour in sRGB). No decimation by 
   file fails (one quality line; two tries, then five minutes: `venueBlocked`). The loader is a lazy
   chunk (`venuemodel` in `bundleaudit`: loader 25 KB gz, Basis transcoder 263 KB gz, fetched only
   then); upload and shader link happen before the swap. The row's painted `look` and `rig` light it.
+- ⚠️ **A VENUE WITH A TEXTURE MISSING IS A FAILED VENUE** (`loadModelVenue`, 2026-12-03). GLTFLoader's
+  `loadTexture` ends in `.catch(() => null)`: a texture that fails (the Basis transcoder not fetched, so all 15
+  of `grb`'s) logs `Couldn't load texture blob:...` and the file still RESOLVES, drawn with plain materials and a
+  white floor, with no quality line and no retry; KTX2Loader also keeps the rejected transcoder for the page.
+  The loader now awaits `basis.init()` first and checks `missingTextures(parser)` after; either failure drops
+  the page's KTX2 loader, counts a try and rejects, so the procedural room stands and says so. Measured
+  offscreen with the transcoder request blocked: before, 15 errors and an untextured room; after, one
+  `model failed to load; keeping the generated room` and no texture error. Not reproduced without the block
+  (14 clean runs, any graphics row), so what made the transcoder fail in earlier harness runs is unknown.
 - ⚠️ **NOTHING STANDS BETWEEN AN EYE AND THE FIELD, BY CONSTRUCTION** (`graphics/venueRoom.ts`). The
   build grows the largest box round the field that no triangle above the floor touches (it refuses a
   field footprint that is not clear, naming the meshes in the way); its 24-in inset is the row's
