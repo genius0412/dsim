@@ -6,8 +6,10 @@ import { engineFor, disposeEngineFor } from '../../src/games/biobuzz/sim3d/engin
 import { cadFlowerRings, cadStatics } from '../../src/games/biobuzz/sim3d/fieldColliders';
 import { ringTrimesh, flowerTubeOf, flowerAtRetrieval, flowerCageBand, cageVertexR, FLOWER_CAGE_R } from '../../src/games/biobuzz/sim3d/flowerTube';
 import { flowerPlace3d, flowerRetrieve3d } from '../../src/games/biobuzz/sim3d/flower3d';
+import { type IntakeView, flowerPlacedCount, newIntakeMemo, readIntakeDir } from '../../src/games/biobuzz/scene/renderIntakeDir';
+import { capturePollen } from '../../src/games/biobuzz/elements';
 import { bbFootprint, bbMouths, bbPlacePointLocal, bbRampSettled, mouthAxes } from '../../src/games/biobuzz/robot';
-import { retrieveFromFlower, bbFlowerAtIntakeMouth } from '../../src/games/biobuzz/play';
+import { retrieveFromFlower, bbFlowerAtIntakeMouth, placeInFlower } from '../../src/games/biobuzz/play';
 import { BB_INTAKE_KINDS, type BbIntakeKind } from '../../src/games/biobuzz/mechs';
 import { PHYS_ALLOWED_ERROR, PHYS_LENGTH_UNIT, SIM_PATCH } from '../../src/config';
 import { ReplayPlayer, ReplayRecorder } from '../../src/sim/replay';
@@ -730,6 +732,48 @@ export function flower3dChecks(check: Check): void {
       w.biobuzz!.flowers[F].stack.length === 1,
       `stack ${JSON.stringify(w.biobuzz!.flowers[F].stack)}`,
     );
+  }
+
+  // ---- a placement in the same span as a capture is never drawn as an eject (`scene/renderIntakeDir.ts`) ----
+  // The placement stamps nothing, so with another stamp in the span (a capture, a flower release) the hopper
+  // shrinking reads as an eject unless the rule sees the tube count rise. Driven by the real placement of each backend.
+  for (const d3 of [false, true]) {
+    const w = d3 ? mkWorld3d('free', 951) : mkWorld('free', 951);
+    w.balls.length = 0;
+    const rob = w.robots[0];
+    rob.spec = { ...rob.spec, bbMech: { ...rob.spec.bbMech!, lift: { kind: 'boxtube', mount: 'front' } } };
+    const f = BB_FLOWERS[F];
+    const local = bbPlacePointLocal(rob.spec)!;
+    rob.heading = Math.PI;
+    rob.pos.x = f.x + local.x;
+    rob.pos.y = f.y - local.y;
+    rob.hopper = [];
+    let id = 1;
+    const hold = (): void => {
+      const b = { id: id++, color: 'yellow', state: { kind: 'held', robot: rob.id, slot: rob.hopper.length }, pos: { x: rob.pos.x, y: rob.pos.y }, vel: { x: 0, y: 0 }, z: 0, vz: 0, r: BB_POLLEN_R } as Artifact;
+      w.balls.push(b);
+      rob.hopper.push('yellow');
+    };
+    hold();
+    hold();
+    const view = (): IntakeView => ({ time: w.time, intakeAt: rob.lastIntakeAt, fireAt: rob.lastFireAt, hopper: rob.hopper.length, placed: flowerPlacedCount(w.balls), sorterBusy: false, sorting: false });
+    const m = newIntakeMemo();
+    readIntakeDir(m, view());
+    w.time += 0.05;
+    // a flower release stamps `lastIntakeAt` with no hopper change; a placement in the same span lowers the hopper
+    rob.lastIntakeAt = w.time;
+    const placed = d3 ? flowerPlace3d(w, w.biobuzz!, rob, false, kindOfIn(w)) : placeInFlower(w, w.biobuzz!, rob, false, kindOfIn(w));
+    check(
+      `reverse draw (${d3 ? '3D' : '2D'}): a Box Tube placement in the span of an intake stamp reads as intake, not an eject`,
+      placed && rob.hopper.length === 1 && flowerPlacedCount(w.balls) === 1 && readIntakeDir(m, view()) === 1,
+      `placed=${placed} hopper=${rob.hopper.length}`,
+    );
+    // and the same shrink with no placement behind it is the eject the rule still catches
+    const m2 = newIntakeMemo();
+    readIntakeDir(m2, { ...view(), hopper: 3 });
+    w.time += 0.05;
+    rob.lastIntakeAt = w.time;
+    check(`reverse draw (${d3 ? '3D' : '2D'}): ...while the same stamp and shrink with no tube change is still an eject`, readIntakeDir(m2, view()) === -1);
   }
 
   // ---- placement: the Box Tube drops at the top ring, and nothing else changes -----------------

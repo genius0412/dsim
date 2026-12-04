@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Alliance, ImportedRobot, RobotSpec, RobotState, World } from '../../../types';
 import { chassisFill, COLORS, INTAKE_RAIL_T, WHEEL_CORNERS } from '../../../config';
+import { type IntakeMemo, flowerPlacedCount, newIntakeMemo, readIntakeDir } from './renderIntakeDir';
+import { type WheelMount, wheelRollSpeed } from './renderWheelRoll';
 import { accentFill, clampCosmetics, type PlateFont } from '../../../cosmetics';
 import { PLATE_FONTS, loadPlateFont, plateFontOf, plateFontReady } from '../../../plateFonts';
 import { PLATE_FONT_METRICS, plateInkOf, plateTextLayout, type PlateInk } from '../../../plateLayout';
@@ -1495,6 +1497,8 @@ interface BbLiftSet {
 interface BbSpinWheel {
   node: THREE.Object3D;
   r: number;
+  /** where it is and which way it grips, for how fast it turns (`renderWheelRoll.ts`) */
+  mount: WheelMount;
 }
 
 /**
@@ -1556,7 +1560,13 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
       out.nodes.push(pod);
       out.pods.push(pod);
       const podWheel = pod.getObjectByName('bb-pod-wheel');
-      if (podWheel) out.spin.push({ node: podWheel, r: BB_POD_WHEEL_R });
+      if (podWheel) {
+        out.spin.push({
+          node: podWheel,
+          r: BB_POD_WHEEL_R,
+          mount: { x: pod.position.x, y: pod.position.y, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: out.pods.length - 1 },
+        });
+      }
     }
     return out;
   }
@@ -1581,12 +1591,17 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
       const wheel = buildDriveWheel(kind, detail, accent, hand);
       wheel.name = `robot:wheel:${out.spin.length}`;
       wheel.position.set(x, sy * wheelY, part.r);
-      out.spin.push({ node: wheel, r: part.r });
+      // the tread is forward, or an X-drive's cant (below), and a mecanum's roller leans by `hand`
+      const mount: WheelMount = { x, y: sy * wheelY, tread: 0, hand: kind === 'mecanum' ? hand : 0, rollerAngle: part.rollerAngle, corner: -1 };
+      out.spin.push({ node: wheel, r: part.r, mount });
       if (dt === 'xdrive') {
         // at the CORNER, inset by the canted wheel's own reach — see `BB_XDRIVE_INSET_X`
         wheel.position.x = (Math.sign(x) || 1) * Math.max(0.5, hl - BB_XDRIVE_INSET_X);
         wheel.position.y = sy * Math.max(0.5, hw - BB_XDRIVE_INSET_Y);
         wheel.rotation.z = x * sy >= 0 ? -Math.PI / 4 : Math.PI / 4;
+        mount.x = wheel.position.x;
+        mount.y = wheel.position.y;
+        mount.tread = wheel.rotation.z;
       }
       out.nodes.push(wheel);
       if (dt === 'butterfly') {
@@ -1603,7 +1618,7 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
           tw.position.set(t.x, sy * wheelY, tPart.r + BB_BUTTERFLY_LIFT);
           out.nodes.push(tw);
           out.traction.push({ node: tw, z: tPart.r });
-          out.spin.push({ node: tw, r: tPart.r });
+          out.spin.push({ node: tw, r: tPart.r, mount: { x: t.x, y: sy * wheelY, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: -1 } });
         }
       }
     }
@@ -2790,6 +2805,8 @@ interface BbRoller {
   hub: THREE.Object3D;
   flaps: THREE.Object3D[];
   phase: number;
+  /** which way `phase` last ran: -1 while the intake draws in (the hub's underside moves into the robot), 1 while it ejects */
+  sense: 1 | -1;
 }
 
 /** ONE side-roller wheel (`siderollers`): a plain compliant-wheel cylinder that just spins about
@@ -3068,7 +3085,7 @@ export function buildIntake(
       flaps.push(flap);
     }
     g.add(roll);
-    rollers.push({ hub: hubMesh, flaps, phase: 0 });
+    rollers.push({ hub: hubMesh, flaps, phase: 0, sense: -1 });
 
     if (deep) {
       // the TRANSFER roller sits 0.9 in higher, well clear of the pocket, so it stays a plain
@@ -3078,7 +3095,7 @@ export function buildIntake(
       t.scale.set(0.62, 1, 0.62);
       t.position.set(inner, 0, BB_ROLLER_Z + 0.9);
       g.add(cast(t, 'rubber'));
-      rollers.push({ hub: t, flaps: [], phase: 0 });
+      rollers.push({ hub: t, flaps: [], phase: 0, sense: -1 });
       // the BELTS down the inside of each arm, linking the two shafts
       for (const s of [1, -1] as const) {
         const belt = new THREE.Mesh(
@@ -4461,7 +4478,7 @@ function buildImportedRobot(spec: RobotSpec, imp: ImportedRobot, id: number, all
         group.add(pod);
         pods.push(pod);
         const w = pod.getObjectByName('bb-pod-wheel');
-        if (w) spin.push({ node: w, r: BB_POD_WHEEL_R });
+        if (w) spin.push({ node: w, r: BB_POD_WHEEL_R, mount: { x: p.x, y: p.y, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: i } });
         return;
       }
       const diag: 1 | -1 = (p.x - mx) * (p.y - my) >= 0 ? 1 : -1;
@@ -4470,7 +4487,11 @@ function buildImportedRobot(spec: RobotSpec, imp: ImportedRobot, id: number, all
       wheel.position.set(p.x, p.y, part.r);
       if (spec.drivetrain === 'xdrive') wheel.rotation.z = diag > 0 ? -Math.PI / 4 : Math.PI / 4;
       group.add(wheel);
-      spin.push({ node: wheel, r: part.r });
+      spin.push({
+        node: wheel,
+        r: part.r,
+        mount: { x: p.x, y: p.y, tread: spec.drivetrain === 'xdrive' ? wheel.rotation.z : 0, hand: kind === 'mecanum' ? diag : 0, rollerAngle: part.rollerAngle, corner: -1 },
+      });
     });
     group.userData.swervePods = pods;
     group.userData.butterflySets = { traction: [], roller: [] };
@@ -5107,6 +5128,8 @@ interface RobotEntry {
   tubeExt: number;
   tubePsi: number;
   tubeSwing: number;
+  /** what the last frame showed of the intake clock, to tell an eject from a capture (`renderIntakeDir.ts`) */
+  intake: IntakeMemo;
 }
 
 export interface BbRobots {
@@ -5152,13 +5175,13 @@ const IMPORT_SLIDE_S = 0.5;
  *  · WHEEL — turns at the speed its contact patch moves along its tread, the robot's own rigid motion
  *    at that point (`r.vel`, `r.angVel`), so it rolls driving, turns opposite on a spin turn and (on a
  *    mecanum, through its rollers' 45°) turns when strafing; a swerve wheel along its pod's angle.
- *  · ROLLER — `BB_ROLLER_SPIN` while the intake runs (the standard roller's gate).
+ *  · ROLLER — `BB_ROLLER_SPIN` while the intake runs (the standard roller's gate), backwards while it ejects (`dir`).
  *  · FLYWHEEL — at the setpoint wheel's `flyRpm`, else idling while there is something to throw.
  *  · TURRET — the turret's yaw against the chassis (`turretHeading`; a second turret part, the second).
  *  · RAMP — the standard ramp's own pose (`bbRampPose`), held at NECTAR bar height included.
  *  · FOLD — stays as it starts.
  */
-function poseImportMotion(motion: readonly ImportedMotionNode[], world: World, r: RobotState, dt: number, wheelSpin: boolean): void {
+function poseImportMotion(motion: readonly ImportedMotionNode[], world: World, r: RobotState, dt: number, wheelSpin: boolean, dir: 1 | -1): void {
   const enabled = robotsEnabled(world);
   const intaking = enabled && (r.autoIntake || world.time - r.lastIntakeAt < 0.4) && r.hopper.length < bbHopperCap(r.spec);
   const c = Math.cos(-r.heading);
@@ -5198,7 +5221,7 @@ function poseImportMotion(motion: readonly ImportedMotionNode[], world: World, r
       }
       m.angle += Math.max(-IMPORT_SPIN_MAX, Math.min(IMPORT_SPIN_MAX, speed / m.info.radius)) * dt;
     } else if (role === 'roller') {
-      if (intaking) m.angle += Math.min(IMPORT_SPIN_MAX, BB_ROLLER_SPIN) * dt;
+      if (intaking) m.angle += Math.min(IMPORT_SPIN_MAX, BB_ROLLER_SPIN) * dt * dir;
     } else if (role === 'flywheel') {
       const rate = r.flyRpm ? (r.flyRpm * Math.PI) / 30 : enabled && r.hopper.length > 0 ? IMPORT_FLYWHEEL_IDLE : 0;
       m.angle += Math.min(IMPORT_SPIN_MAX, rate) * dt;
@@ -5209,9 +5232,10 @@ function poseImportMotion(motion: readonly ImportedMotionNode[], world: World, r
       m.angle = m.info.deploy * rampOut;
     } else if (role === 'spin' || role === 'swing' || role === 'slide') {
       if (m.info.follow) continue; // after its leader, below
-      const level = jointLevel(m.info.drive ?? (role === 'spin' ? 'always' : 'intake'), world, r, enabled, intaking, rampOut, Math.hypot(vx, vy));
+      const drive = m.info.drive ?? (role === 'spin' ? 'always' : 'intake');
+      const level = jointLevel(drive, world, r, enabled, intaking, rampOut, Math.hypot(vx, vy));
       const amount = m.info.amount ?? 0;
-      if (role === 'spin') m.angle += Math.min(IMPORT_SPIN_MAX, amount * 2 * Math.PI * level) * dt;
+      if (role === 'spin') m.angle += Math.min(IMPORT_SPIN_MAX, amount * 2 * Math.PI * level) * dt * (drive === 'intake' ? dir : 1);
       else {
         const target = amount * level;
         const rate = (amount / (role === 'swing' ? IMPORT_SWING_S : IMPORT_SLIDE_S)) * dt;
@@ -5287,6 +5311,7 @@ export function buildBiobuzzRobots(): BbRobots {
     // scrub that jumps backwards must not spin a roller a thousand turns to catch up
     const dt = Math.max(0, Math.min(0.2, world.time - lastTime));
     lastTime = world.time;
+    const placed = flowerPlacedCount(world.balls);
     for (const r of world.robots) {
       seen.add(r.id);
       // ⚠️ `bbSpecKey` PLUS THE WHEEL TIER, AND THE TIER IS NOT ADDED TO `bbSpecKey`. That key is
@@ -5306,12 +5331,23 @@ export function buildBiobuzzRobots(): BbRobots {
           disposeRobotGroup(entry.group);
         }
         const g = buildRobotGroup(r.spec, r.id, r.alliance, wheelDetail);
-        entry = { group: g, key, tubeEase: 0, tubeLean: Math.PI / 2, tubeExt: 0, tubePsi: 0, tubeSwing: 0 };
+        entry = { group: g, key, tubeEase: 0, tubeLean: Math.PI / 2, tubeExt: 0, tubePsi: 0, tubeSwing: 0, intake: newIntakeMemo() };
         entries.set(r.id, entry);
         group.add(g);
       }
       entry.group.position.set(r.pos.x, r.pos.y, r.z ?? 0);
       entry.group.rotation.set(0, 0, r.heading);
+
+      // WHICH WAY THE ROLLERS TURN: backwards while the robot ejects, read off the world (`renderIntakeDir.ts`)
+      const dir = readIntakeDir(entry.intake, {
+        time: world.time,
+        intakeAt: r.lastIntakeAt,
+        fireAt: r.lastFireAt,
+        hopper: r.hopper.length,
+        placed,
+        sorterBusy: (world.biobuzz?.sorter?.[r.id]?.length ?? 0) > 0,
+        sorting: (world.biobuzz?.sortRev?.[r.id] ?? -Infinity) > world.time,
+      });
 
       // THE INTAKE SPINS WHEN IT IS COLLECTING. Derived from the WORLD alone (the 3D sync never
       // sees a command): a robot on auto-intake with room in its hopper is running, and so is one
@@ -5325,14 +5361,22 @@ export function buildBiobuzzRobots(): BbRobots {
           (r.autoIntake || world.time - r.lastIntakeAt < 0.4) &&
           r.hopper.length < bbHopperCap(r.spec);
         for (const roller of rollers) {
-          if (running) roller.phase += BB_ROLLER_SPIN * dt;
+          // `phase` runs DOWN while the intake draws in: the hub's underside, at the bottom of the turn,
+          // moves into the robot (measured on the live node, `docs/area/biobuzz.md`)
+          if (running) {
+            roller.phase -= BB_ROLLER_SPIN * dt * dir;
+            roller.sense = dir > 0 ? -1 : 1;
+          }
           roller.hub.rotation.y = -roller.phase;
           // ⚠️ THE FLAPS ARE POSED EVERY FRAME, RUNNING OR NOT. Pass-under is a statement about
           // the drawn envelope, not about the animation: a stopped roller whose flaps hang into
           // the collider's open pocket blocks it just as visibly as a spinning one.
           for (let k = 0; k < roller.flaps.length; k++) {
             const a = roller.phase + (k * Math.PI * 2) / roller.flaps.length;
-            const fold = flapFold(a);
+            // the flap trails the hub whichever way it turns. `flapFold` is written for `a` rising; for
+            // `a` falling the picture is mirrored about the vertical (`a` to `π - a`), which keeps its
+            // height and so the pass-under clearance
+            const fold = roller.sense > 0 ? flapFold(a) : -flapFold(Math.PI - a);
             roller.flaps[k].position.set(Math.cos(a) * BB_ROLLER_HUB_R, 0, Math.sin(a) * BB_ROLLER_HUB_R);
             // the flap TRAILS the hub, so the fold is subtracted from its own direction
             roller.flaps[k].rotation.y = -(a - fold);
@@ -5350,7 +5394,7 @@ export function buildBiobuzzRobots(): BbRobots {
           (r.autoIntake || world.time - r.lastIntakeAt < 0.4) &&
           r.hopper.length < bbHopperCap(r.spec);
         for (const sr of sideRollers) {
-          if (running) sr.phase += BB_ROLLER_SPIN * dt * sr.sign;
+          if (running) sr.phase += BB_ROLLER_SPIN * dt * sr.sign * dir;
           sr.mesh.rotation.z = sr.phase;
         }
       }
@@ -5411,8 +5455,13 @@ export function buildBiobuzzRobots(): BbRobots {
       const spinning = entry.group.userData.spinWheels as BbSpinWheel[] | undefined;
       if (spinning && spinning.length > 0) {
         if (wheelSpin) {
-          const v = r.vel.x * Math.cos(r.heading) + r.vel.y * Math.sin(r.heading);
-          for (const w of spinning) w.node.rotation.y -= (v / w.r) * dt;
+          // each wheel at the speed its own tread moves along the way it grips: forward and back,
+          // opposite on the two sides of a spin turn, and a mecanum's through its rollers on a strafe
+          const hc = Math.cos(-r.heading);
+          const hs = Math.sin(-r.heading);
+          const vx = r.vel.x * hc - r.vel.y * hs;
+          const vy = r.vel.x * hs + r.vel.y * hc;
+          for (const w of spinning) w.node.rotation.y += (wheelRollSpeed(w.mount, vx, vy, r.angVel ?? 0, w.mount.corner >= 0 ? (r.moduleAngles?.[w.mount.corner] ?? 0) : 0) / w.r) * dt;
         }
       }
 
@@ -5500,7 +5549,7 @@ export function buildBiobuzzRobots(): BbRobots {
       // AN IMPORT'S OWN MOVING PARTS (`importedMotionNodes`): the same clocks and gates as the
       // standard hardware above, so an imported roller runs exactly when a standard one would
       const motion = entry.group.userData.importMotion as ImportedMotionNode[] | undefined;
-      if (motion && motion.length > 0) poseImportMotion(motion, world, r, dt, wheelSpin);
+      if (motion && motion.length > 0) poseImportMotion(motion, world, r, dt, wheelSpin, dir);
     }
     for (const [id, entry] of entries) {
       if (!seen.has(id)) {

@@ -1352,8 +1352,13 @@ saved robot's groups and stamps equal the headless result on all seven. No produ
 In a BIOBUZZ 3D Free drive with both saved goBILDA BIOBUZZ bots, read off the live nodes: while the intake
 runs, both side rollers' inner faces move rearward (about 26 rad/s, the drawn cap), as do the front
 roller's underside and the transfer roller's; driving forward, every wheel's contact point moves rearward
-(Medium; Low draws wheels still, by design). Reverse is drawn as intake: no robot, standard or imported,
-draws a reversed roller, since the 3D scene reads only world state and the world holds no reverse.
+(Medium; Low draws wheels still, by design). Reverse was drawn as intake that day. Now an eject turns every
+intake roller (standard hub, side rollers, an import's roller) the other way, read off the world in
+`renderIntakeDir.ts` (`docs/area/biobuzz.md`); the same live read gives the underside and the inner faces
+moving forward while ejecting. Standard wheels were drawn rolling backwards (the lowest rim point moved
+about twice the robot's speed the wrong way, and strafe and spin did not turn them); they now roll off the
+robot's velocity at the contact point (`renderWheelRoll.ts`), and an import's wheels do the same. Checked on
+the live nodes for each drivetrain and for a saved six-wheel import.
 - **Generic joints** (`JOINT_ROLES`), for a mechanism the named roles do not cover: `spin` turns
   continuously (turns a second), `swing` to an angle and back (an arm, a kicker; degrees), `slide`
   along a line and back (a lift, an extension; inches). Each is moved by one of the robot's signals

@@ -257,6 +257,7 @@ import {
   poseBoxTubeRig,
   wheelKindOf,
 } from '../../src/games/biobuzz/scene/renderRobots';
+import { wheelRollSpeed } from '../../src/games/biobuzz/scene/renderWheelRoll';
 // ── the High chassis (gfx/robot-detail, 2026-10-10): its own exports, in a block of their own ──
 import {
   BB_CAP_SCREW_H,
@@ -10231,9 +10232,78 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
               robotsCode.includes("g.rotation.order = 'ZYX';"),
           );
           check(
-            'spin: the roll is driven off the sim’s own velocity, at each wheel’s own radius',
-            robotsCode.includes('w.node.rotation.y -= (v / w.r) * dt;'),
+            'spin: the roll is driven off the sim’s own velocity, at each wheel’s own mount and radius, forward positive',
+            robotsCode.includes('w.node.rotation.y += (wheelRollSpeed(w.mount,') && !robotsCode.includes('w.node.rotation.y -='),
           );
+          // ⚠️ WHICH WAY THEY TURN IS MEASURED ON THE BUILT NODES, IN WORLD COORDINATES, no axis convention
+          // in it. A wheel that rolls has its lowest rim point at rest ALONG ITS GRIP: a plain, omni or canted
+          // wheel along its tread, a mecanum perpendicular to the roller that is on the floor. A wheel drawn
+          // backwards moves that point at twice the ground speed (it was, on every standard wheel, until
+          // 2026-12-03). The same walk covers a strafe, and a spin turn, where the two sides turn opposite ways.
+          {
+            const h = 1e-5;
+            const rolling = (dt: (typeof DRIVETRAINS)[number], vx: number, vy: number, om: number, tangentSteer: boolean) => {
+              const w = buildWheels(specFor(dt), undefined, 'high');
+              const root = new THREE.Group();
+              for (const n of w.nodes) root.add(n);
+              const steer = w.pods.map((pod) => (tangentSteer ? Math.atan2(pod.position.x, -pod.position.y) : 0));
+              w.pods.forEach((pod, i) => { pod.rotation.z = steer[i]; });
+              root.updateMatrixWorld(true);
+              let worst = 0;
+              let moved = 0;
+              const speeds: { x: number; y: number; sp: number }[] = [];
+              for (const s of w.spin) {
+                const sp = wheelRollSpeed(s.mount, vx, vy, om, s.mount.corner >= 0 ? steer[s.mount.corner] : 0);
+                const local = new THREE.Vector3(0, 0, -s.r);
+                const p0 = local.clone();
+                s.node.localToWorld(p0);
+                const axleW = new THREE.Vector3(0, 1, 0).transformDirection(s.node.matrixWorld);
+                const tread = new THREE.Vector3().crossVectors(axleW, new THREE.Vector3(0, 0, 1)).normalize();
+                const grip = s.mount.hand === 0
+                  ? tread
+                  // the roller on the floor: axis (cos α) y - hand (sin α) t, with t = +x at the bottom
+                  : new THREE.Vector3(-s.mount.hand * Math.sin(s.mount.rollerAngle), Math.cos(s.mount.rollerAngle), 0).transformDirection(s.node.matrixWorld);
+                const ctr0 = new THREE.Vector3().setFromMatrixPosition(s.node.matrixWorld);
+                s.node.rotation.y += (sp / s.r) * h;
+                root.position.set(vx * h, vy * h, 0);
+                root.rotation.z = om * h;
+                root.updateMatrixWorld(true);
+                const p1 = local.clone();
+                s.node.localToWorld(p1);
+                const v = p1.sub(p0).multiplyScalar(1 / h);
+                const ctr1 = new THREE.Vector3().setFromMatrixPosition(s.node.matrixWorld);
+                const pv = ctr1.sub(ctr0).multiplyScalar(1 / h);
+                worst = Math.max(worst, Math.abs(v.x * grip.x + v.y * grip.y));
+                moved = Math.max(moved, Math.hypot(pv.x, pv.y));
+                // restore for the next wheel (they share `root`)
+                s.node.rotation.y -= (sp / s.r) * h;
+                root.position.set(0, 0, 0);
+                root.rotation.z = 0;
+                root.updateMatrixWorld(true);
+                speeds.push({ x: ctr0.x, y: ctr0.y, sp });
+              }
+              for (const n of w.nodes) disposeRobotGroup(n as THREE.Group);
+              return { worst, moved, speeds };
+            };
+            const tol = (m: number): number => Math.max(0.05, 0.003 * m);
+            for (const dt of DRIVETRAINS) {
+              const cases: [string, number, number, number, boolean][] = [['drives forward', 60, 0, 0, false], ['strafes', 0, 40, 0, false], ['turns in place', 0, 0, 2, true]];
+              for (const [what, vx, vy, om, tan] of cases) {
+                const r = rolling(dt, vx, vy, om, tan);
+                check(`wheels/${dt}: every wheel rolls (its grip point is at rest) when the robot ${what}`, r.worst <= tol(r.moved), `worst ${r.worst.toFixed(3)} in/s of ${r.moved.toFixed(1)}`);
+              }
+              const fwd = rolling(dt, 60, 0, 0, false).speeds;
+              check(`wheels/${dt}: driving forward turns every wheel forward`, fwd.every((q) => q.sp > 1), fwd.map((q) => q.sp.toFixed(0)).join(','));
+              if (dt === 'tank' || dt === 'mecanum') {
+                const spin = rolling(dt, 0, 0, 2, false).speeds;
+                check(`wheels/${dt}: a spin turn turns the two sides opposite ways`, spin.every((q) => Math.sign(q.sp) === -Math.sign(q.y)) && spin.some((q) => Math.abs(q.sp) > 1), spin.map((q) => `${q.y.toFixed(0)}:${q.sp.toFixed(0)}`).join(' '));
+              }
+              if (dt === 'mecanum') {
+                const st = rolling(dt, 0, 40, 0, false).speeds;
+                check('wheels/mecanum: a strafe turns the two diagonals opposite ways, at the strafe speed', st.every((q) => Math.abs(Math.abs(q.sp) - 40) < 0.5 && Math.sign(q.sp) === -Math.sign(q.x * q.y)), st.map((q) => q.sp.toFixed(0)).join(' '));
+              }
+            }
+          }
           check(
             'spin: and `effects: minimal` stops it (the §4.4 row that had nothing behind it)',
             robotsCode.includes('if (wheelSpin)') &&
@@ -10433,6 +10503,27 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
             lowest >= BB3_MOUTH_SLOT_Z - 1e-9,
             `lowest ${lowest.toFixed(3)} vs slot ${BB3_MOUTH_SLOT_Z}`,
           );
+          // THE SAME WALK FOR THE OTHER WAY ROUND. `phase` runs down at intake, so the posed fold is the
+          // law mirrored about the vertical (`-fold(π - a)`): the envelope must clear the pocket in both
+          // senses, and the flap must trail the hub in both (the angle between the blade and the radius
+          // has the sign opposite to the way the hinge is going)
+          {
+            let lowestDown = Infinity;
+            let trails = true;
+            for (const sense of [1, -1] as const) {
+              for (let i = 0; i < 1440; i++) {
+                const a = (i * Math.PI * 2) / 1440;
+                const fold = sense > 0 ? foldAt(a) : -foldAt((((Math.PI - a) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2));
+                const hz = Math.sin(a) * hubR;
+                const tz = hz + Math.sin(a - fold) * L;
+                lowestDown = Math.min(lowestDown, rollerZ + Math.min(hz, tz) - flapT / 2);
+                // the hinge goes toward +a for sense +1 (an eject), toward -a for sense -1 (an intake)
+                if (fold * (sense > 0 ? 1 : -1) < -1e-12) trails = false;
+              }
+            }
+            check('AN ELEMENT PASSES UNDER in both senses: the mirrored flap envelope never enters the pocket', lowestDown >= BB3_MOUTH_SLOT_Z - 1e-9, `lowest ${lowestDown.toFixed(3)} vs slot ${BB3_MOUTH_SLOT_Z}`);
+            check('the flap trails the hub in both senses (it never leads the way the hinge is going)', trails);
+          }
           check(
             '...and it yields only where it has to — no fold at all over the top of the sweep',
             foldMax > 1 && foldAt(Math.PI / 2) === 0 && foldAt(0) === 0,
@@ -10447,7 +10538,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         check(
           '...off ONE deflection law, so the check above is measuring the drawn part',
           /function flapFold\(a: number\): number/.test(robotsCode) &&
-            robotsCode.includes('const fold = flapFold(a);'),
+            robotsCode.includes('flapFold(a) : -flapFold(Math.PI - a);'),
         );
       }
 
@@ -10915,7 +11006,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         );
         check(
           'the side rollers spin off the SAME running gate as the sweeper, opposite senses',
-          robotsCode.includes('sr.phase += BB_ROLLER_SPIN * dt * sr.sign;'),
+          robotsCode.includes('sr.phase += BB_ROLLER_SPIN * dt * sr.sign * dir;'),
         );
         {
           const ease = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - c * 2); };

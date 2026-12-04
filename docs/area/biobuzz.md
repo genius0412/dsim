@@ -1335,6 +1335,36 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     that now glides. Measured through the real chase camera at 144 Hz (RENDER, "turret draw:"):
     the muzzle-to-chassis jerk on screen p50 3.2 → 0.05 px/frame² at 1920 × 1080. The networked
     half is `docs/area/netcode.md`, "A TURRET IS DRAWN ON ITS CHASSIS'S CLOCK".
+  - ⚠️ **THE INTAKE ROLLERS TURN BACKWARDS WHILE THE ROBOT EJECTS** (`scene/renderIntakeDir.ts`, 2026-12-03). The scene reads
+    no command and `RobotState` has no reverse flag. An eject stamps `lastIntakeAt` and takes one element off the hopper; a
+    capture stamps it and adds one; a launch takes one off and stamps `lastFireAt` only. So a `lastIntakeAt` that moved
+    while the hopper shrank with no launch since the last frame is an eject (a `reverse` sorter's `sortRev` window is read
+    as it is). That needs the last frame's values, held per robot on its `RobotEntry`, and is exact when the frames are at
+    most `BB_REVERSE_PERIOD_S` apart. Anything it cannot tell is drawn as intake: a robot's first frame, a longer or
+    backwards span (a stalled tab, a scrub, a replay seek), a launch in the same span, a sorter holding an element. A reverse
+    is drawn for `REVERSE_HOLD_S` (0.4 s) after the stamp, the same window the scene runs an intake for, so the rollers stop
+    turning backwards and never flip to forward on the way out; with an empty hopper the sim ejects nothing and the rollers
+    go back to intake. Every other write that lowers the hopper is excluded by
+    its own mark: a launch moves `lastFireAt`; a Box Tube placement (`placeInFlower` 2D, `flowerPlace3d` 3D, both through
+    `takeHeld`) stamps nothing but raises the count of `element` `flower:i` balls (`flowerPlacedCount`, read once per
+    frame), and a span where that count rose is never an eject; a sorter's own eject is `sorterBusy` or `sortRev`.
+    A tube count that rose from someone else's placement in the span also reads as intake, the safe side. The tutorial's
+    staging drop and the scene resets write the hopper in set-up only. The standard hub, the transfer roller, the side rollers and
+    an import's `roller` (and a `spin` driven by `intake`) take the sign; wheels, flywheels and turrets do not.
+    Directions, measured live: every roller sits above the element (hub 4.5 in and transfer 5.4 in against a 2.8 in pollen
+    top, over the ramp deck at 0.4 in) except the upright side rollers. A roller above the element draws it in with its
+    underside moving rearward; an upright one with its inner face moving rearward. Both read -1 at intake and +1 at eject.
+    The hub's `phase` runs down at intake for that reason (its underside moved out before). The flap is posed trailing the
+    hub in both senses (`-flapFold(π - a)` for a falling phase); measured on the live flaps, none leads and the tip stays at
+    or above the pocket's slot height.
+  - ⚠️ **A DRIVE WHEEL TURNS AT ITS OWN TREAD'S SPEED, FORWARD POSITIVE** (`scene/renderWheelRoll.ts`, 2026-12-03). The roll
+    was `rotation.y -= v/r` for every wheel: backwards (a three.js positive `rotation.y` moves the top toward +x, the way a
+    wheel rolls forward), and the same for all of them, so a strafe or a spin turn turned nothing. Each wheel now carries a
+    `WheelMount` (place on the chassis, tread angle, a mecanum's hand and roller angle, a swerve pod's corner) and turns at
+    `p · t - hand (p · s) cot α`, `p` being the chassis point's velocity at the axle. Measured on the built nodes in world
+    coordinates (RENDER, "wheels/"): the lowest rim point is at rest along the wheel's grip when the robot drives, strafes or
+    spins, for all five drivetrains; before, it moved at twice the ground speed when driving forward. The sign was written
+    with the wheels (2026-09-21, no derivation in the commit).
   - ⚠️ **MSAA is a render target this scene owns, not the canvas's `antialias`.** The context is
     created with `antialias: false` always: WebGL cannot be asked for a particular sample count
     on the default framebuffer and the attribute is fixed for the life of the context, so that
