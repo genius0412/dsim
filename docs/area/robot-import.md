@@ -1330,6 +1330,30 @@ counts are bodies:
 | AndyMark Robits BIOBUZZ mecanum (5.3 M) | wheels 36 × 4; rollers 13, 12; launcher gear with its NeveRest (4) | wheels 38 × 4; rollers 197, 147; launcher gears 3, 10 |
 
 The editor, rebuilt with this code, finds the same groups as the Node probe on all seven.
+
+**2026-12-03: `MOTION_FINDER` 12 on the vendor starter bots.** The eight vendor files above, read at Full,
+run through the editor's pipeline with the finder at `08d09364` and at `27cd4a35`, every spinning part
+measured against its own true axis (the spin test), then imported, saved and read back in the built
+editor offscreen. Groups are bodies per row.
+
+| starter bot | groups before → after | changed |
+|---|---|---|
+| goBILDA BIOBUZZ mecanum (3200-2627-0004) | 10 → 10 | left side roller turns the other way |
+| goBILDA BIOBUZZ (3200-2627-0003) | 14 → 14 | left side roller turns the other way |
+| goBILDA DECODE mecanum (3200-2526-0003) | 5 → 5 | none |
+| REV DUO DECODE | 7 → 7 | none |
+| AndyMark Robits base, mecanum, alt flower | 10 → 10 each | none |
+| goBILDA DECODE skid-steer (3200-2526-0001) | not read | the file is cut off, said so as before |
+
+Same bodies, kinds, lines and radii everywhere; no turret. The side-roller change is the upright-roller
+sense rule: the pair now counter-rotates, inner faces into the robot, on an unchanged line. Every wheel,
+roller and flywheel lies within 0.023 in and 0.4° of its true axis at its ends, the same as before. The
+saved robot's groups and stamps equal the headless result on all seven. No product code changed.
+In a BIOBUZZ 3D Free drive with both saved goBILDA BIOBUZZ bots, read off the live nodes: while the intake
+runs, both side rollers' inner faces move rearward (about 26 rad/s, the drawn cap), as do the front
+roller's underside and the transfer roller's; driving forward, every wheel's contact point moves rearward
+(Medium; Low draws wheels still, by design). Reverse is drawn as intake: no robot, standard or imported,
+draws a reversed roller, since the 3D scene reads only world state and the world holds no reverse.
 - **Generic joints** (`JOINT_ROLES`), for a mechanism the named roles do not cover: `spin` turns
   continuously (turns a second), `swing` to an angle and back (an arm, a kicker; degrees), `slide`
   along a line and back (a lift, an extension; inches). Each is moved by one of the robot's signals
