@@ -409,6 +409,15 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   any room once nobody is connected inside `inFinishWindow`, and `abandonSlot` leaves the seat
   in any room inside it. A match everybody left MID-match is still not saved. Checks:
   `smoke.ts` "versus buzzer".
+- ⚠️ **NOTHING AFTER A RANKED BUZZER IS A STANDING CHARGE** (2026-12-07, iPad Safari reports). A
+  ranked room latches `rankedClockEnded` on its first `post` tick: participation stops counting,
+  `reportBehaviour` runs once per room, and `cancelPending` bills nobody once a match has begun.
+  The one path that did charge was the REMATCH: voted from the results screen, it was a second
+  RATED match that skipped the matchmaker, so a 2v2 driver who walked away from it was charged a
+  leave. A ranked room's rematch is now unrated (`matchStart.ranked: false`; the button reads
+  UNRATED REMATCH), its counters start from zero, and a vote is dropped with its socket, so it
+  can no longer complete the moment an iPad comes back to Safari. Checks: `smoke.ts` "score
+  screen:", "ranked rematch:", "rematch vote:". A server change: deploy it.
 - **THE ONE-GAME REFUSAL CARRIES `code: 'active_game'`.** It is one of the few a client can act
   on, so the record launcher offers the way back into that match instead of a dead card; the
   sentence stays self-sufficient and the launcher matches on it too, because most of the fleet

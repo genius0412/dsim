@@ -570,10 +570,13 @@ function RematchVote({
   vote,
   onToggle,
   primary,
+  unrated = false,
 }: {
   vote: { votes: number; need: number; mine: boolean };
   onToggle: () => void;
   primary: boolean;
+  /** after a RANKED match: the server plays the rematch unrated (`Room.maybeRematch`) */
+  unrated?: boolean;
 }) {
   const waiting = vote.mine && vote.votes < vote.need;
   // PRESSED is `.on` + `aria-pressed`, separate from the row's primary/secondary rank: a vote is a
@@ -584,7 +587,7 @@ function RematchVote({
       aria-pressed={vote.mine}
       onClick={onToggle}
     >
-      {waiting ? 'WAITING…' : 'REMATCH'} {vote.votes}/{vote.need}
+      {waiting ? 'WAITING…' : unrated ? 'UNRATED REMATCH' : 'REMATCH'} {vote.votes}/{vote.need}
     </button>
   );
 }
@@ -1028,7 +1031,7 @@ export function Results({
                 </button>
               )}
               {rematchVote && (
-                <RematchVote vote={rematchVote} onToggle={onRematchVote} primary={primary === 'vote'} />
+                <RematchVote vote={rematchVote} onToggle={onRematchVote} primary={primary === 'vote'} unrated={ranked} />
               )}
               {/* REMATCH plays these same people on these same sides. This re-opens the room,
                   so the next game is built from whoever is in it then — which is what you want
