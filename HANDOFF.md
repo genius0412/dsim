@@ -1,4 +1,13 @@
-# HANDOFF — 2026-12-06 (Softer ranked penalties; MENU while results wait)
+# HANDOFF — 2026-12-07 (Nothing after a ranked buzzer is charged; ranked rematch unrated)
+
+**State: alpha 79c3b84c, main 23dc4bdb (ce941ef4 ported as 248a1d4c). All six checks green on both. NOT deployed: production and dsim-alpha both need the server redeployed.**
+
+- **Second iPad report:** a Warning after leaving the score screen. Every standing write was re-audited: post-buzzer MENU, reload, Abandon and everyone leaving before settle charge nothing on either branch. The path that did charge was the REMATCH: voted from a ranked results screen it was a second RATED match that skipped the matchmaker, judged for standing like the first, so a 2v2 driver who left it got a leave. A vote also survived its socket, so it completed the moment an iPad came back to Safari and started that match.
+- **Fix (`server/room.ts`):** a ranked room's rematch is unrated (`matchStart.ranked: false`, button reads UNRATED REMATCH); a vote drops with its socket; participation counters reset per match; `rankedClockEnded` latches on the first ranked `post` tick, `reportBehaviour` runs once per room, `cancelPending` bills nobody once a match has begun. Smoke: "score screen:", "ranked rematch:", "rematch vote:".
+- **Not changed, worth knowing:** a raw report from an opponent costs 3 standing at once (no lock), which can tip a player into Warning; a suspended iPad tab whose socket stays up reads as AFK, not leave, mid-match.
+- **Next:** owner deploys production (`./scripts/fly-deploy.sh` from a main worktree) and dsim-alpha.
+
+# HANDOFF (older) — 2026-12-06 (Softer ranked penalties; MENU while results wait)
 
 **State: on origin/alpha (ce941ef4), dsim-alpha redeployed, /health ok. NOT on main or production.**
 
