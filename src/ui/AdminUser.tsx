@@ -759,7 +759,7 @@ export function AdminUser({
  * HOW LONG A SUSPENSION HAS LEFT, on the scale a suspension is actually set on.
  *
  * ⚠️ NOT `lockRemaining`. That one is the STANDING lock's formatter and its scale is minutes
- * and hours, because that is what a standing lock is — five minutes for a dodge, thirty for
+ * and hours, because that is what a standing lock is — a few minutes for a dodge, hours for
  * leaving a match. A suspension is set in DAYS, so it rendered a one-week ban as "168 hours"
  * and would render the permanent one as "87600 hours". Two different punishments on two
  * different scales need two formatters; sharing one is how the wrong unit gets shipped.

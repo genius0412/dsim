@@ -12,7 +12,7 @@
  * ranked queue, and — only at the bottom of the ladder — it starts costing rating too.
  *
  * THE ESCALATION IS THE POINT (the Valorant/LoL shape). One bad night should cost almost
- * nothing: a first dodge takes 5 points off a 100 and restricts nothing. A pattern should
+ * nothing: a first dodge takes 3 points off a 100 and restricts nothing. A pattern should
  * hurt, quickly and visibly, and the cost should arrive in stages the player can see coming
  * — warning, then a queue cooldown, then a longer one, and only when someone has ignored all
  * of that does it touch their rating. A system whose first move is the harshest one has no
@@ -36,22 +36,26 @@ export const STANDING_MAX = 100;
  * Rolling window each KIND's escalation counts over — and it is per-kind on purpose.
  *
  * Both reference systems decay a penalty tier slowly, and slower for the serious offences:
- * a pre-match dodge is a same-session mistake, whereas abandoning live matches is a habit
- * that should still be remembered next weekend. So dodges reset in a day, walking out of
- * matches takes a week, and a moderator's upheld verdict is remembered for a month.
+ * a pre-match dodge is a same-session mistake, whereas abandoning live matches is a habit.
+ * So dodges reset in 12 hours, walking out of matches, AFK and cards in 3 days, and a
+ * moderator's finding in 14 days.
+ *
+ * SOFTENED 2026-12-06: the owner shortened every window (dodge 24h, afk/leave/card 7 days,
+ * moderator kinds 30 days before) along with the ladders below, because ranked players are
+ * scarce.
  */
 export const WINDOW_HOURS: Record<StandingEventKind, number> = {
-  dodge: 24,
+  dodge: 12,
   report: 24,
-  afk: 24 * 7,
-  leave: 24 * 7,
-  reportUpheld: 24 * 30,
+  afk: 24 * 3,
+  leave: 24 * 3,
+  reportUpheld: 24 * 14,
   // remembered as long as an upheld verdict is: both are a moderator's finding about a
   // person rather than a bad night, and the repeat multiplier should still see the last one
-  falseReport: 24 * 30,
-  // a week, like walking out of matches: one card is a bad match, cards on two weekends
-  // running is how someone plays
-  card: 24 * 7,
+  falseReport: 24 * 14,
+  // 3 days, like walking out of matches: one card is a bad match, cards on consecutive days
+  // is how someone plays
+  card: 24 * 3,
   // never read: an adjustment does not escalate anything (see COOLDOWN_LADDER below), so the
   // window has nothing to count. Present because the record is exhaustive by type.
   adjustment: 24,
@@ -103,34 +107,36 @@ export type StandingEventKind =
 /**
  * BASE COST of each event, in standing points.
  *
+ * SOFTENED 2026-12-06: every automatic charge was cut by about 40% (dodge 5, afk 8, leave 8,
+ * upheld 25, false 40, card 5 before) because ranked players are scarce.
+ *
  * Ordered by what it actually cost the other players:
  *
- *   dodge  5  — the pairing died before it started. Everyone requeues; nobody lost a match.
+ *   dodge  3  — the pairing died before it started. Everyone requeues; nobody lost a match.
  *               Cheapest on purpose: this is the event a genuine disconnect looks exactly
- *               like, and at 5 a player can have one a week forever without ever leaving
+ *               like, and at 3 a player can have one a week forever without ever leaving
  *               good standing.
  *   report 3  — RAW, unreviewed, per distinct reporter and capped (see REPORT_CAP). It is
  *               the weakest evidence here — one person's opinion, filed in a temper as often
  *               as not — so it moves the number a little and nothing more.
- *   afk    8  — present, connected, not driving. The others played a live match a robot down
+ *   afk    5  — present, connected, not driving. The others played a live match a robot down
  *               with no requeue and no refund, so it costs more than a dodge — but only a
  *               little more (owner, 2026-09-14): at 12 a single bad match took a player most
  *               of the way to Warning.
- *   leave  8  — quit a live match. The same price as AFK (owner, 2026-09-14): to the partner
+ *   leave  5  — quit a live match. The same price as AFK (owner, 2026-09-14): to the partner
  *               left driving alone they are the same match. And in a 1v1 it is not charged at
  *               all — see `chargedForParticipation`.
- *   upheld 25 — a MODERATOR reviewed the reports and upheld them. The only event here backed
- *               by a human looking at the evidence, so it is the only one big enough to move
- *               a player two tiers on its own.
+ *   upheld 15 — a MODERATOR reviewed the reports and upheld them. The only event here backed
+ *               by a human looking at the evidence, so it is the heaviest of the upheld kinds.
  */
 export const STANDING_COST: Record<StandingEventKind, number> = {
-  dodge: 5,
+  dodge: 3,
   report: 3,
-  afk: 8,
-  leave: 8,
-  reportUpheld: 25,
+  afk: 5,
+  leave: 5,
+  reportUpheld: 15,
   /**
-   * upheld 25 / FALSE 40 — the heaviest, and heavier than being upheld against.
+   * upheld 15 / FALSE 24 — the heaviest, and heavier than being upheld against.
    *
    * A player reported for throwing cost three other people one match. Someone filing a
    * fabricated misscore claim costs a moderator's time and, if it were ever acted on, the
@@ -139,15 +145,14 @@ export const STANDING_COST: Record<StandingEventKind, number> = {
    * maliciously report, I should be able to smite them by taking off a ton of account
    * standing points."
    */
-  falseReport: 40,
+  falseReport: 24,
   /**
-   * card 5 — a YELLOW; a RED is `RED_CARD_MULT` times it (15). Owner, 2026-09-14: "Yellow
-   * card should only take away 5. Red card take away 15." It was 20 and 40, priced as if a
-   * card were worse than walking out of a match; but a card has already cost the alliance
-   * points (a red voids the whole score), so the standing charge is the lesser half of the
-   * punishment, not the main one.
+   * card 3 — a YELLOW; a RED is `RED_CARD_MULT` times it (9). Owner, 2026-09-14: yellow 5,
+   * red 15, down from 20 and 40, priced as if a card were worse than walking out of a match;
+   * a card has already cost the alliance points (a red voids the whole score), so the
+   * standing charge is the lesser half of the punishment. Softened to 3 and 9 on 2026-12-06.
    */
-  card: 5,
+  card: 3,
   /**
    * adjustment 0 — a moderator always states the amount. There is no base cost to scale
    * because there is no offence to price: the number IS the judgement.
@@ -155,7 +160,7 @@ export const STANDING_COST: Record<StandingEventKind, number> = {
   adjustment: 0,
 };
 
-/** a RED card costs this many yellows (5 × 3 = 15). The sim decides the colour, so the
+/** a RED card costs this many yellows (3 × 3 = 9). The sim decides the colour, so the
  *  caller passes it as `severity` — and it still rides the repeat multiplier like any other
  *  offence, where the old flat `points` override silently skipped it. */
 export const RED_CARD_MULT = 3;
@@ -169,9 +174,10 @@ export const REPORT_CAP = 3;
 /**
  * Repeat multiplier: the n-th offence of the SAME kind inside the window costs this much of
  * the base. Two is a pattern, three is a habit, and the curve flattens after that because
- * the score is already collapsing on its own by then.
+ * the score is already collapsing on its own by then. Flattened from 1 / 1.5 / 2 on
+ * 2026-12-06 (softened penalties, ranked players are scarce).
  */
-export const REPEAT_MULT = [1, 1.5, 2] as const;
+export const REPEAT_MULT = [1, 1.25, 1.5] as const;
 
 export const repeatMult = (n: number): number =>
   REPEAT_MULT[Math.min(Math.max(n, 1), REPEAT_MULT.length) - 1];
@@ -200,27 +206,31 @@ export const repeatMult = (n: number): number =>
        it), then it escalates like abandoning.
 
    Numbers are ours, chosen to fit a ~2-minute match rather than a 40-minute one. The SHAPE
-   is theirs. */
+   is theirs.
+
+   SOFTENED 2026-12-06: the owner cut every cooldown, rating charge, window and base cost
+   because ranked players are scarce. The top rung of the longest ladder is now 8 hours, not
+   a week. */
 
 /** ranked-queue lock, in MINUTES, for the n-th offence of a kind (index = offence − 1) */
 export const COOLDOWN_LADDER: Record<StandingEventKind, readonly number[]> = {
   //           1st  2nd  3rd  4th   5th+
-  dodge:      [0,   5,   15,  30,   120],
-  afk:        [0,   30,  120, 1440],
-  leave:      [30,  120, 1440, 1440 * 7],
+  dodge:      [0,   2,   5,   15,   30],
+  afk:        [0,   5,   15,  60,   240],
+  leave:      [2,   10,  30,  120,  480],
   // a raw, unreviewed report NEVER locks anyone out of anything (see applyStandingEvent)
   report:     [0],
-  // four rungs, not three, deliberately: the tier bump can add up to 3, and on a short
+  // four rungs, not three, deliberately: the tier bump can add up to 2, and on a short
   // ladder that meant one upheld verdict against an already-poor account jumped straight to
-  // the week. A moderator's first action should not be the harshest one available.
-  reportUpheld: [120, 1440, 1440 * 3, 1440 * 7],
+  // the top. A moderator's first action should not be the harshest one available.
+  reportUpheld: [30, 240, 1440, 1440 * 3],
   // the same ladder as an upheld verdict: a moderator has looked at it either way
-  falseReport: [120, 1440, 1440 * 3, 1440 * 7],
+  falseReport: [30, 240, 1440, 1440 * 3],
   // NO cooldown for a first card. It happened inside a match that has already been played
   // and scored — the card itself cost the alliance the game — so the standing hit is the
   // point and locking someone out for one is a second punishment for one act. A repeat is
   // where it starts to bite.
-  card: [0, 60, 240, 1440],
+  card: [0, 15, 60, 240],
   // a manual adjustment NEVER locks the queue. Clearing a lock and setting one are separate
   // deliberate acts in the admin console; an adjustment that silently added a cooldown would
   // make a pardon punish someone.
@@ -230,18 +240,18 @@ export const COOLDOWN_LADDER: Record<StandingEventKind, readonly number[]> = {
 /** ranked rating charged for the n-th offence of a kind. Zero everywhere it should be. */
 export const RATING_LADDER: Record<StandingEventKind, readonly number[]> = {
   // a dodge costs NO rating until it is a habit — dodging is not bad driving
-  dodge:      [0,   0,   0,   10,   20],
-  afk:        [0,   5,   15,  30],
+  dodge:      [0,   0,   0,   0,    10],
+  afk:        [0,   0,   5,   10,   20],
   // abandoning a live match costs rating from the first one (Valorant's RR loss for a
   // leaver), because the match it wrecked was a real, rated match
-  leave:      [10,  20,  40,  60],
+  leave:      [5,   10,  20,  30,   40],
   report:     [0],
-  reportUpheld: [20, 40, 60, 80],
+  reportUpheld: [10, 20, 40, 60],
   // it costs rating too, at the same rungs as an upheld verdict: filing a false claim is a
   // competitive act, not a driving one, and the ladder is where that is already expressed
-  falseReport: [0, 10, 20, 30],
+  falseReport: [0, 5, 10, 20],
   // a card is a match-conduct finding, not a driving one, so rating only enters on repeats
-  card: [0, 0, 10, 20],
+  card: [0, 0, 5, 10],
   // and never rating. Rating is the skill number; a behaviour correction has no business
   // moving it, and a moderator who wants to move a rating has the record tools for that.
   adjustment: [0],
@@ -252,9 +262,9 @@ export const RATING_LADDER: Record<StandingEventKind, readonly number[]> = {
  * the player is already in (see `StandingTier.bump`), and saturating at the top.
  *
  * THE BUMP CANNOT REACH THE TOP RUNG BY ITSELF. The harshest penalty on a ladder — a
- * week out of ranked — has to be EARNED BY REPETITION, not arrived at because a score
+ * top lock on the ladder — has to be EARNED BY REPETITION, not arrived at because a score
  * happened to be low when an offence landed. Without this cap the two escalations
- * compound: a player at Restricted with one prior abandon was being quoted a 7-day lock
+ * compound: a player in a bumped tier with one prior abandon was being quoted the top lock
  * for their second, which is a jump nobody could see coming and does not match the
  * "roughly multiplies each time" shape this is patterned on. The raw count still gets
  * there — that is what the top rung is for.
@@ -296,7 +306,8 @@ export interface StandingTier {
  *
  * WARNING adds nothing on purpose. It is the rung whose whole job is to be seen before
  * anything extra is taken away — a player who dodged twice should find out the system is
- * watching while correcting is still free.
+ * watching while correcting is still free. Since 2026-12-06 (softened penalties) Restricted
+ * adds nothing either, and Probation and Suspended add one and two rungs.
  */
 export const STANDING_TIERS: readonly StandingTier[] = [
   {
@@ -317,22 +328,22 @@ export const STANDING_TIERS: readonly StandingTier[] = [
     key: 'restricted',
     name: 'Restricted',
     floor: 40,
-    bump: 1,
-    blurb: 'Every penalty now starts one step up the ladder: longer locks, sooner.',
+    bump: 0,
+    blurb: 'Ranked is open. Penalties are unchanged, but the next one counts.',
   },
   {
     key: 'probation',
     name: 'Probation',
     floor: 20,
-    bump: 2,
-    blurb: 'Penalties start two steps up, and even a dodge now costs ranked rating.',
+    bump: 1,
+    blurb: 'Penalties start one step up the ladder.',
   },
   {
     key: 'suspended',
     name: 'Suspended',
     floor: 0,
-    bump: 3,
-    blurb: 'Every offence lands at the top of the ladder: day-long ranked locks.',
+    bump: 2,
+    blurb: 'Penalties start two steps up the ladder.',
   },
 ];
 
@@ -346,6 +357,8 @@ export const clampScore = (n: number): number =>
  * RECOVERY. Standing is a debt you work off, not a mark that follows you forever — a system
  * you cannot climb out of is one a player stops trying to climb out of.
  *
+ * Doubled on 2026-12-06 (softened penalties, ranked players are scarce).
+ *
  * Two routes, deliberately:
  *   - PLAYING WELL is the fast one (a clean, completed ranked match), because the behaviour
  *     being asked for is "finish your matches", and that is exactly what earns it back.
@@ -353,8 +366,8 @@ export const clampScore = (n: number): number =>
  *     same penalty on their return. It is slow enough that waiting out a suspension is
  *     strictly worse than playing out of one.
  */
-export const HEAL_PER_CLEAN_MATCH = 2;
-export const HEAL_PER_DAY = 3;
+export const HEAL_PER_CLEAN_MATCH = 4;
+export const HEAL_PER_DAY = 6;
 
 /** standing after `hoursIdle` of not offending (time-based healing only) */
 export function healed(score: number, hoursIdle: number): number {

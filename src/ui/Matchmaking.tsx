@@ -737,7 +737,7 @@ export function Matchmaking({
         <div className="ds-dodge charged">
           {/* STANDING, not rating — and the number is the headline because it is the thing
               that actually changed. A dodge only ever reaches the rating after a warning and
-              two cooldowns have been ignored, and when it does, it is said plainly. */}
+              three cooldowns have been ignored, and when it does, it is said plainly. */}
           <b>
             {st ? `−${st.points} standing · ${st.scoreBefore} → ${st.scoreAfter}` : 'Match cancelled'}
             {st && st.ratingCharge > 0 && ` · −${st.ratingCharge} rating`}
