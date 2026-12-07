@@ -4679,7 +4679,7 @@ function queueTenth(w: World): void {
  * sanctioned for it, which is a behaviour finding with the evidence already attached: it is
  * in the match record, on the results screen and in the replay.
  *
- * Owner, 2026-09-14: "Yellow card should only take away 5. Red card take away 15." The card
+ * Owner, 2026-09-14: yellow 5, red 15 (3 and 9 since the 2026-12-06 softening). The card
  * has already cost the alliance points (a red voids the score), so the standing charge is
  * the lesser half. A red still rides the repeat multiplier — `severity`, not a flat override.
  *
@@ -4691,8 +4691,8 @@ function queueTenth(w: World): void {
   const yellow = applyStandingEvent(clean, 'card', { now: 0, priorSameKind: 0 });
   const red = applyStandingEvent(clean, 'card', { now: 0, priorSameKind: 0, severity: RED_CARD_MULT });
   check(
-    'a yellow card costs 5 standing and a red 15',
-    yellow.points === 5 && red.points === 15,
+    'a yellow card costs 3 standing and a red 9',
+    yellow.points === 3 && red.points === 9,
     `yellow ${yellow.points}, red ${red.points}`,
   );
   check(
@@ -21779,13 +21779,13 @@ const recordDrive: CommandSource = (tick) => {
   // 2. SEVERITY ORDER, in points. These events are not comparable and must not cost the
   //    same: a dodge postpones a match, an AFK destroys one, and a moderator upholding a
   //    report is the only event backed by a human looking at the evidence.
-  //    AFK and LEAVE cost the same 8 (owner, 2026-09-14): to the partner left alone they are
-  //    the same match.
+  //    AFK and LEAVE cost the same 5 (owner, 2026-09-14; 5 since the 2026-12-06 softening): to
+  //    the partner left alone they are the same match. A single raw report ties a dodge at 3.
   check(
-    'standing: severity is ordered report < dodge < afk = leave (8) < upheld',
-    STANDING_COST.report < STANDING_COST.dodge &&
+    'standing: severity is ordered report <= dodge < afk = leave (5) < upheld',
+    STANDING_COST.report <= STANDING_COST.dodge &&
       STANDING_COST.dodge < STANDING_COST.afk &&
-      STANDING_COST.afk === 8 && STANDING_COST.leave === 8 &&
+      STANDING_COST.afk === 5 && STANDING_COST.leave === 5 &&
       STANDING_COST.leave < STANDING_COST.reportUpheld,
     kinds.map((k) => `${k} ${STANDING_COST[k]}`).join(' · '),
   );
@@ -21910,7 +21910,7 @@ const recordDrive: CommandSource = (tick) => {
     );
     // THE TOP RUNG IS EARNED BY REPETITION, NOT BY A LOW SCORE. Without this the two
     // escalations compound and a second abandon in poor standing jumps straight to the
-    // week — a leap nobody can see coming, and not the shape this is patterned on.
+    // top lock — a leap nobody can see coming, and not the shape this is patterned on.
     {
       let reached = '';
       for (const k of enforcedKinds) {
@@ -50586,6 +50586,133 @@ function fxImportFixed(): RobotSpec {
     !fitsBig && fitsSmall && keepNo === 0 && keepYes === 300 && ended && !kept && gV.used === 200 && new sv.HeapGate(10, 2).fits(0, 1e9),
     JSON.stringify([fitsBig, fitsSmall, keepNo, keepYes, ended, kept, gV.used]),
   );
+}
+
+// ---- STANDING, SOFTENED 2026-12-06: the owner cut every ranked penalty (ranked players are scarce)
+{
+  const j = (a: readonly number[]) => a.join('/');
+  const want: Record<string, [string, string]> = {
+    dodge: ['0/2/5/15/30', '0/0/0/0/10'],
+    afk: ['0/5/15/60/240', '0/0/5/10/20'],
+    leave: ['2/10/30/120/480', '5/10/20/30/40'],
+    report: ['0', '0'],
+    reportUpheld: ['30/240/1440/4320', '10/20/40/60'],
+    falseReport: ['30/240/1440/4320', '0/5/10/20'],
+    card: ['0/15/60/240', '0/0/5/10'],
+    adjustment: ['0', '0'],
+  };
+  let badLadder = '';
+  for (const k of Object.keys(want) as StandingEventKind[]) {
+    if (j(COOLDOWN_LADDER[k]) !== want[k][0]) badLadder = `${k} cooldown ${j(COOLDOWN_LADDER[k])}`;
+    if (j(RATING_LADDER[k]) !== want[k][1]) badLadder = `${k} rating ${j(RATING_LADDER[k])}`;
+  }
+  check('standing (softened): cooldown and rating ladders are the 2026-12-06 values', !badLadder, badLadder);
+  check(
+    'standing (softened): windows are dodge 12h, report 24h, afk/leave/card 72h, moderator kinds 14 days',
+    WINDOW_HOURS.dodge === 12 && WINDOW_HOURS.report === 24 && WINDOW_HOURS.afk === 72 &&
+      WINDOW_HOURS.leave === 72 && WINDOW_HOURS.card === 72 &&
+      WINDOW_HOURS.reportUpheld === 24 * 14 && WINDOW_HOURS.falseReport === 24 * 14,
+  );
+  check(
+    'standing (softened): base costs, recovery and the flatter repeat curve',
+    STANDING_COST.dodge === 3 && STANDING_COST.afk === 5 && STANDING_COST.leave === 5 &&
+      STANDING_COST.report === 3 && STANDING_COST.reportUpheld === 15 && STANDING_COST.falseReport === 24 &&
+      STANDING_COST.card === 3 && HEAL_PER_DAY === 6 && HEAL_PER_CLEAN_MATCH === 4 &&
+      repeatMult(1) === 1 && repeatMult(2) === 1.25 && repeatMult(3) === 1.5 && repeatMult(9) === 1.5,
+  );
+  check(
+    'standing (softened): tier bumps are good 0, warning 0, restricted 0, probation 1, suspended 2',
+    STANDING_TIERS.map((t) => t.bump).join('/') === '0/0/0/1/2',
+  );
+  check(
+    'standing (softened): no tier blurb still promises day-long locks or a ladder bump Restricted lacks',
+    STANDING_TIERS.every((t) => !/day-long|week/i.test(t.blurb)) &&
+      !/step/i.test(STANDING_TIERS.find((t) => t.key === 'restricted')!.blurb),
+  );
+  // the bump still cannot reach the top rung by itself, for every ladder length in use
+  let reachedTop = '';
+  for (const k of ['dodge', 'afk', 'leave', 'reportUpheld', 'falseReport', 'card'] as StandingEventKind[]) {
+    const len = COOLDOWN_LADDER[k].length;
+    for (let prior = 0; prior < len - 1; prior++) {
+      for (const t of STANDING_TIERS) {
+        if (ladderRung(prior, t.bump, len) >= len - 1) reachedTop = `${k} #${prior + 1} in ${t.name} tops the ladder`;
+      }
+    }
+  }
+  check('standing (softened): the tier bump still cannot reach the top rung, five-rung ladders included', !reachedTop, reachedTop);
+  check(
+    'standing (softened): the longest lock is 8 hours, never a day',
+    Math.max(COOLDOWN_LADDER.dodge.at(-1)!, COOLDOWN_LADDER.afk.at(-1)!, COOLDOWN_LADDER.leave.at(-1)!) === 480,
+  );
+}
+
+/**
+ * ---- A REFRESH AFTER THE BUZZER IS NEVER CHARGED -----------------------------------
+ *
+ * Reported (ranked, iPad): a reload on the results screen was followed by lock after lock. The
+ * room's own side of that is pinned here: once the clock has ended nobody is billed a leave or an
+ * AFK for dropping, in the settle window or on the results screen, and a room that already has its
+ * world cannot dodge. Only live phases count away ticks (`countParticipation`).
+ */
+{
+  const after = (when: 'settle' | 'results', mode: '1v1' | '2v2') => {
+    const rec: Record<string, ServerMsg[]> = {};
+    const ids = mode === '2v2' ? ['red', 'red2', 'blue', 'blue2'] : ['red', 'blue'];
+    const mk = (id: string): Client => {
+      rec[id] = [];
+      return {
+        id, send: (m) => rec[id].push(m),
+        player: { clientId: id, name: id, teamName: 'T', teamNumber: 1, alliance: id.startsWith('red') ? 'red' : 'blue', startIndex: 0, ready: false, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+        connected: true, disconnectAt: 0, userId: 'u-' + id, caps: ['strategy', 'seat'],
+      };
+    };
+    const dodges: DodgeReport[] = [];
+    const behaviour: { offenders: { userId: string; kind: string }[] }[] = [];
+    const room = new Room(
+      'smoke-after-buzzer', () => {}, { kind: 'versus' }, () => {}, undefined, undefined,
+      (d) => { dodges.push(d); return []; },
+      (b) => behaviour.push(b),
+    );
+    room.applyPending({
+      code: 'iad-ab', hostRegion: 'iad', mode, seed: 9, ranked: true,
+      roster: ids.map((id) => ({ userId: 'u-' + id, name: id, teamName: 'T', teamNumber: 1, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS }, startIndex: 0, alliance: id.startsWith('red') ? 'red' as const : 'blue' as const, introElo: null })),
+    });
+    for (const id of ids) room.add(mk(id));
+    room.maybeStartRanked();
+    for (const id of ids) room.onMessage(id, { t: 'update', patch: { ready: true } });
+    room.advanceForTest(1);
+    const gen = (room as unknown as { matchGen: number }).matchGen;
+    let dropped = false;
+    for (let i = 0; i < 60 * 200; i++) {
+      const w = room.worldForTest();
+      if (!w) break;
+      const t = w.tick + 1;
+      for (const id of ids) {
+        room.onMessage(id, { t: 'input', tick: t, q: quantizeCommand(cmd({ driveX: Math.sin(t / 30), driveY: Math.cos(t / 50) })), ack: 0, gen });
+      }
+      if (!dropped && when === 'settle' && w.match.phase === 'post') {
+        room.detach('red', undefined, false); // a reload is 1001, never a clean close
+        dropped = true;
+      }
+      room.advanceForTest(1);
+      if ((room as unknown as { finalized: boolean }).finalized) break;
+    }
+    if (when === 'results') room.detach('red', undefined, false);
+    const held = (room as unknown as { clients: Map<string, { disconnectAt: number }> }).clients.get('red');
+    if (held) held.disconnectAt = Date.now() - 10 * 60_000; // the reconnect grace lapses
+    (room as unknown as { checkGrace(): void }).checkGrace();
+    return { dodges, offenders: behaviour.flatMap((b) => b.offenders), reported: behaviour.length };
+  };
+  for (const mode of ['1v1', '2v2'] as const) {
+    for (const when of ['settle', 'results'] as const) {
+      const r = after(when, mode);
+      check(
+        `after the buzzer: a reload in the ${when} ${mode} is not a leave, an AFK or a dodge`,
+        r.reported === 1 && r.offenders.length === 0 && r.dodges.length === 0,
+        JSON.stringify(r),
+      );
+    }
+  }
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);

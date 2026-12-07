@@ -218,6 +218,30 @@ function usePhase(revealed: boolean): { phase: Phase; skip: () => void } {
   return { phase, skip };
 }
 
+/**
+ * THE WAIT FOR THE FINAL SCORE HAS A WAY OUT. Until the server's result lands (the field settling,
+ * up to `MATCH_SETTLE_MAX_S`, and for good when it never arrives: `lost`) the stage showed a line
+ * of text and NO control: a stage click skips nothing at `wait`, and Escape is the only other way
+ * out, which a tablet has no key for. A ranked player on an iPad could do nothing but reload.
+ * MENU is therefore here from the first frame; the match is decided and saved whoever leaves.
+ */
+function ResultsWait({ lost, onExit }: { lost: boolean; onExit: () => void }) {
+  return (
+    <div className="resx-wait">
+      <p className="resx-wait-text">
+        {lost
+          ? 'Couldn’t get the final score from the server. Check Career for the result.'
+          : 'Waiting for the field to settle…'}
+      </p>
+      <div className="overlay-buttons" onClick={(e) => e.stopPropagation()}>
+        <button className="secondary" onClick={onExit}>
+          MENU
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** one driver's roster row: name, "YOU" marker, drivetrain, and (ranked, once `done`) the
  * ELO delta. Built from the match's own recorded `RobotSetup`s (`Replay.setups`), not a
  * second roster the server sends separately — a replay already has to carry this to be
@@ -918,13 +942,7 @@ export function Results({
           <h2 className="resx-title">{revealed ? 'MATCH RESULTS' : 'FINAL SCORE'}</h2>
           <span className="resx-season">{season}</span>
         </header>
-        {!revealed && (
-          <p className="resx-wait">
-            {lost
-              ? 'Couldn’t get the final score from the server. Check Career for the result.'
-              : 'Waiting for the field to settle…'}
-          </p>
-        )}
+        {!revealed && <ResultsWait lost={lost} onExit={onExit} />}
         {phase !== 'wait' &&
           (solo ? (
             // the breakdown is a SIBLING of the panel, not a child of it: the panel is a
@@ -1315,13 +1333,7 @@ function RecordResults({
           <h2 className="resx-title">{revealed ? 'RUN COMPLETE' : 'FINAL SCORE'}</h2>
           <span className="resx-season">{season}</span>
         </header>
-        {!revealed && (
-          <p className="resx-wait">
-            {lost
-              ? 'Couldn’t get the final score from the server. Check Career for the result.'
-              : 'Waiting for the field to settle…'}
-          </p>
-        )}
+        {!revealed && <ResultsWait lost={lost} onExit={onExit} />}
         {/* `totalLabel` is NOT the alliance name here, unlike the versus screen: this number
             is a NET score with the runner's own penalties already subtracted, so it does not
             equal the breakdown beside it — which is exactly why that breakdown prints a

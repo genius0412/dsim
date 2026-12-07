@@ -22,7 +22,7 @@ const arg = (k, d) => {
 const PORT = arg('port', '');
 const SHOTS = arg('shots', '');
 const VERBOSE = process.argv.includes('--verbose');
-const CASES = ['bbVersus', 'bbSolo', 'decodeVersus', 'decodeSolo', 'chainVersus'];
+const CASES = ['bbVersus', 'bbSolo', 'decodeVersus', 'decodeSolo', 'chainVersus', 'bbRanked', 'decodeRanked', 'bbRanked2v2', 'decodeRanked2v2', 'decodeRankedWait'];
 const THEMES = ['light', 'dark'];
 /** [width, height, one column?]. ONE is the board's own anatomy — value | label | value across the
  *  centre, each value against its alliance's panel — and every window that can hold it must get it;
@@ -36,6 +36,10 @@ const SIZES = [
   [1024, 600, true],
   [844, 390, false],
   [390, 844, false],
+  // the iPad (10th gen) as Safari gives it: landscape, portrait, and landscape under the toolbar
+  [1180, 820, true],
+  [820, 1180, true],
+  [1180, 740, true],
 ];
 const pick = (all, list, key) => (list ? all.filter((x) => list.split(',').includes(key(x))) : all);
 const cases = pick(CASES, arg('cases', ''), (c) => c);
@@ -63,6 +67,20 @@ const CHECK = (oneColumn, versus) => `(() => {
   // NO SCROLL (docs/area/ui.md, "THE RESULTS SCREEN MUST NOT SCROLL")
   const over = stage.scrollHeight - stage.clientHeight;
   if (over > 1) fail('no-scroll', 'the stage scrolls by ' + over + 'px');
+
+  // EVERY ACTION IS ON SCREEN AND TAPPABLE: inside the window, and the topmost thing at its centre
+  // (a scrim or a stray layer over a button is a dead button on a touch screen)
+  for (const el of document.querySelectorAll('.resx-secondary button, .resx-secondary a')) {
+    const b = box(el);
+    const label = (el.textContent || '').trim();
+    if (b.width === 0 || b.height === 0) continue;
+    if (b.top < -1 || b.left < -1 || b.bottom > innerHeight + 1 || b.right > innerWidth + 1)
+      fail('reachable', label + ' is off the window (' + Math.round(b.top) + '..' + Math.round(b.bottom) + ' of ' + innerHeight + ')');
+    else {
+      const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+      if (!hit || !(el === hit || el.contains(hit))) fail('reachable', label + ' is covered by ' + (hit ? hit.tagName + '.' + hit.className : 'nothing'));
+    }
+  }
 
   // THE ALLIANCE FILLS: each half wears its own chip colour, resolved from the token itself
   const probe = document.createElement('i');
@@ -127,6 +145,16 @@ const CHECK = (oneColumn, versus) => `(() => {
   return fails;
 })()`;
 
+/** the screen before the reveal: MENU is on the window and the topmost thing at its centre */
+const WAIT_CHECK = `(() => {
+  const b = document.querySelector('.resx-wait .overlay-buttons button');
+  if (!b) return ['wait: no MENU on the screen that waits for the final score'];
+  const r = b.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) return ['wait: MENU is off the window'];
+  const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+  return hit && b.contains(hit) ? [] : ['wait: MENU is covered'];
+})()`;
+
 app.whenReady().then(async () => {
   if (!PORT) {
     console.log('resultsaudit: --port=N is required (run it through `npm run resultsaudit`)');
@@ -172,12 +200,15 @@ app.whenReady().then(async () => {
   let failures = 0;
   let checked = 0;
   for (const c of cases) {
-    const versus = c.endsWith('Versus');
+    const waiting = c.endsWith('Wait');
+    const ranked = /Ranked(2v2|Wait)?$/.test(c);
+    const versus = c.endsWith('Versus') || ranked;
+    const fixture = ranked ? c.replace(/Ranked(2v2|Wait)?$/, 'Versus') + '&ranked=1' + (c.endsWith('2v2') ? '&two=1' : '') + (waiting ? '&wait=1' : '') : c;
     for (const theme of themes) {
       size(sizes[0][0], sizes[0][1]);
       for (let t = 0; ; t++) {
         try {
-          await win.loadURL(`http://localhost:${PORT}/scripts/results-fixture/index.html?case=${c}&theme=${theme}`);
+          await win.loadURL(`http://localhost:${PORT}/scripts/results-fixture/index.html?case=${fixture}&theme=${theme}`);
           break;
         } catch (e) {
           if (t >= 3) throw e;
@@ -189,8 +220,9 @@ app.whenReady().then(async () => {
       const t0 = Date.now();
       while (Date.now() - t0 < 60000 && !(await js(`!!document.querySelector('.resx-stage')`))) await sleep(150);
       await js(`document.querySelector('.resx-stage') && document.querySelector('.resx-stage').click()`);
-      for (let i = 0; i < 80 && !(await js(`!!document.querySelector('.resx-secondary')`)); i++) await sleep(100);
-      if (!(await js(`!!document.querySelector('.resx-secondary')`))) {
+      const ready = waiting ? '.resx-wait .overlay-buttons' : '.resx-secondary';
+      for (let i = 0; i < 80 && !(await js(`!!document.querySelector('${ready}')`)); i++) await sleep(100);
+      if (!(await js(`!!document.querySelector('${ready}')`))) {
         console.log(`FAIL ${c} ${theme}  mount: the results screen did not reach its actions row in ${Math.round((Date.now() - t0) / 1000)}s`);
         failures++;
         continue;
@@ -203,8 +235,26 @@ app.whenReady().then(async () => {
       for (const [w, h, one] of sizes) {
         size(w, h);
         await settle();
-        const fails = await js(CHECK(one, versus));
+        const fails = waiting ? await js(WAIT_CHECK) : await js(CHECK(one, versus));
         checked++;
+        // A FINGER, not a mouse: every action in the row is tapped with touch events through the
+        // debugger and must register a press (Safari on an iPad sends exactly this)
+        if (ranked) {
+          const dbg = win.webContents.debugger;
+          if (!dbg.isAttached()) dbg.attach('1.3');
+          await dbg.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+          const pts = await js(`[...document.querySelectorAll('.resx-secondary .overlay-buttons button, .resx-wait .overlay-buttons button')].map((e) => { const b = e.getBoundingClientRect(); return [(e.textContent || '').trim(), (b.left + b.right) / 2, (b.top + b.bottom) / 2]; })`);
+          for (const [label, x, y] of pts) {
+            const before = await js('window.__taps || 0');
+            await dbg.sendCommand('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+            await dbg.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await sleep(120);
+            const after = await js('window.__taps || 0');
+            // the rematch vote and report links are not counted presses of their own; only the plain actions are
+            if (after === before && /MENU|WATCH|QUEUE|REMATCH/.test(label)) { fails.push('tap: ' + label + ' did not register a touch press'); console.log(`FAIL ${c} ${theme} ${w}x${h}  tap: ${label} did not register a touch press`); failures++; }
+          }
+          await dbg.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: false });
+        }
         for (const f of fails) console.log(`FAIL ${c} ${theme} ${w}x${h}  ${f}`);
         failures += fails.length;
         if (SHOTS) fs.writeFileSync(path.join(SHOTS, `${c}.${theme}.${w}x${h}.png`), (await win.webContents.capturePage()).toPNG());

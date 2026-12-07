@@ -2212,6 +2212,9 @@ button {
   letter-spacing: 0.1em;
   color: var(--ds-on-field-dim);
 }
+.resx-wait-text {
+  margin: 0 0 var(--ds-s-4);
+}
 
 /* ---- the body: RED half | breakdown | BLUE half, or one half centred (solo).
 

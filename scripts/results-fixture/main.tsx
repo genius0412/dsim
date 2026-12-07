@@ -22,6 +22,7 @@ import { applyTheme } from '../../src/theme';
 import { Results } from '../../src/ui/Results';
 import type { HudSnapshot } from '../../src/game';
 import type { Replay, ReplayResult } from '../../src/sim/replay';
+import type { MatchResultInfo } from '../../src/net/session';
 
 const qp = new URLSearchParams(location.search);
 applyTheme(qp.get('theme') === 'dark' ? 'dark' : 'light');
@@ -56,7 +57,14 @@ const bbAlliance = (o: Record<string, number>) => ({
 });
 
 const versus = name.endsWith('Versus');
-const setups = versus ? [seat(0, 'red', 'Red Driver'), seat(1, 'blue', 'Blue Driver')] : [seat(0, 'red', 'Red Driver')];
+// ?two=1: a 2v2, four seats and four rating rows — the tallest roster the half has to hold
+const two = qp.get('two') === '1';
+// ?wait=1: the score has not been finalized yet — the screen between the buzzer and the reveal
+const setups = versus
+  ? two
+    ? [seat(0, 'red', 'Red Driver'), seat(1, 'red', 'Red Partner'), seat(2, 'blue', 'Blue Driver'), seat(3, 'blue', 'Blue Partner')]
+    : [seat(0, 'red', 'Red Driver'), seat(1, 'blue', 'Blue Driver')]
+  : [seat(0, 'red', 'Red Driver')];
 let hud: HudSnapshot;
 if (name.startsWith('bb')) {
   const red = bbAlliance({ leave: 3, tipPts: 40, gardenPts: 1, total: 44 });
@@ -88,12 +96,34 @@ const practiceRun = {
   replay: { setups } as unknown as Replay,
   result: { score: { red: hud.score.total, blue: hud.oppScore.total }, foulPoints: { red: 0, blue: 0 } },
 } as unknown as { replay: Replay; result: ReplayResult };
-const noop = (): void => {};
+// counts presses, so the audit can tap each action with a finger and see it land
+const noop = (): void => {
+  (window as unknown as { __taps?: number }).__taps = ((window as unknown as { __taps?: number }).__taps ?? 0) + 1;
+};
+// ?ranked=1: what a RANKED versus board carries that the practice board does not — the server's saved
+// result, rating deltas, the rematch vote, the report links and QUEUE AGAIN — because that is the
+// tallest actions block this screen ever has, and the one a short window cut off.
+const ranked = qp.get('ranked') === '1';
+const eloResults = ranked
+  ? [
+      { robotId: 0, name: 'Red Driver', alliance: 'red', before: 1500, after: 1516, isLocal: true, provisional: false, games: 30 },
+      { robotId: 1, name: two ? 'Red Partner' : 'Blue Driver', alliance: two ? 'red' : 'blue', before: 1520, after: 1504, isLocal: false, provisional: false, games: 30 },
+      ...(two
+        ? [
+            { robotId: 2, name: 'Blue Driver', alliance: 'blue', before: 1490, after: 1475, isLocal: false, provisional: false, games: 30 },
+            { robotId: 3, name: 'Blue Partner', alliance: 'blue', before: 1510, after: 1495, isLocal: false, provisional: false, games: 30 },
+          ]
+        : []),
+    ]
+  : null;
+const matchResult = ranked
+  ? ({ kind: 'versus', result: practiceRun.result, replay: practiceRun.replay } as unknown as MatchResultInfo)
+  : null;
 
 createRoot(document.getElementById('root')!).render(
   <Results
     hud={hud}
-    final
+    final={qp.get('wait') !== '1'}
     lost={false}
     ranked={false}
     eloResults={null}
@@ -107,7 +137,7 @@ createRoot(document.getElementById('root')!).render(
     recordResult={null}
     signedIn
     onWatchReplay={noop}
-    reportable={[]}
+    reportable={ranked ? [{ robotId: 1, name: 'Blue Driver' }] : []}
     localRobotId={0}
   />,
 );
