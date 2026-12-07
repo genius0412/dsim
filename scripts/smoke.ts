@@ -22191,10 +22191,11 @@ const recordDrive: CommandSource = (tick) => {
   check('rematch elo: a rematch voted before the ratings are written waits for them', starts().length === 1, `${starts().length} starts`);
   await new Promise((r) => setTimeout(r, 0));
   check('rematch elo: once written, the rematch starts', starts().length === 2, `${starts().length} starts`);
+  // 2026-12-07: a ranked room's rematch is UNRATED (`Room.maybeRematch`), so it shows no ratings at all
   check(
-    'rematch elo: …and introduces the UPDATED ratings, not the staged ones',
-    eloOf(starts()[1], 0) === 1216 && eloOf(starts()[1], 1) === 1284,
-    `${eloOf(starts()[1], 0)} / ${eloOf(starts()[1], 1)}`,
+    'rematch elo: …and is unrated, so it introduces no ratings, staged or updated',
+    starts()[1]?.ranked === false && starts()[1]?.intros === undefined && eloOf(starts()[1], 0) === undefined,
+    `${starts()[1]?.ranked} ${eloOf(starts()[1], 0)} / ${eloOf(starts()[1], 1)}`,
   );
   room.advanceForTest(1); // stops the rematch's real-time loop
 }
@@ -50712,6 +50713,200 @@ function fxImportFixed(): RobotSpec {
         JSON.stringify(r),
       );
     }
+  }
+}
+
+/**
+ * ---- NOTHING AFTER A RANKED BUZZER IS CHARGED, BY ANY ROUTE OFF THE SCORE SCREEN ----------------
+ *
+ * Reported (ranked, iPad Safari, twice): leaving from the results screen was followed by a standing
+ * charge. Each way off that screen is driven here on a real ranked room: MENU (a clean close), a
+ * reload or a locked iPad (not clean, then the grace lapses), the Abandon frame, everyone leaving
+ * before the field settles. In the settle window and once the results are up, 1v1 and 2v2. And the
+ * one path that DID charge: a REMATCH voted from the results screen was a second rated match, judged
+ * like the first, so a 2v2 driver who left it was charged a leave. It is unrated now.
+ */
+type ScoreScreenBeh = { offenders: { userId: string; kind: string }[]; cleanUserIds: string[] };
+const scoreScreenRanked = (mode: '1v1' | '2v2') => {
+  const rec: Record<string, ServerMsg[]> = {};
+  const ids = mode === '2v2' ? ['red', 'red2', 'blue', 'blue2'] : ['red', 'blue'];
+  const mk = (id: string): Client => {
+    rec[id] = [];
+    return {
+      id, send: (m) => rec[id].push(m),
+      player: { clientId: id, name: id, teamName: 'T', teamNumber: 1, alliance: id.startsWith('red') ? 'red' : 'blue', startIndex: 0, ready: false, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+      connected: true, disconnectAt: 0, userId: 'u-' + id, caps: ['strategy', 'seat'],
+    };
+  };
+  const dodges: DodgeReport[] = [];
+  const behaviour: ScoreScreenBeh[] = [];
+  const outcomes: MatchOutcome[] = [];
+  const room = new Room(
+    'smoke-score-screen', () => {}, { kind: 'versus' }, (o) => { outcomes.push(o); }, undefined, undefined,
+    (d) => { dodges.push(d); return []; },
+    (b) => behaviour.push(b as ScoreScreenBeh),
+  );
+  room.applyPending({
+    code: 'iad-ss', hostRegion: 'iad', mode, seed: 11, ranked: true,
+    roster: ids.map((id) => ({ userId: 'u-' + id, name: id, teamName: 'T', teamNumber: 1, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS }, startIndex: 0, alliance: id.startsWith('red') ? 'red' as const : 'blue' as const, introElo: null })),
+  });
+  for (const id of ids) room.add(mk(id));
+  room.maybeStartRanked();
+  for (const id of ids) room.onMessage(id, { t: 'update', patch: { ready: true } });
+  room.advanceForTest(1);
+  const R = room as unknown as { matchGen: number; finalized: boolean; liveTicks: number; clients: Map<string, { disconnectAt: number }>; checkGrace(): void };
+  /** drive the current match to its finalize; `atPost` runs once on the first `post` tick */
+  const play = (o: { silent?: Set<string>; atPost?: () => void; atTick?: [number, () => void] } = {}) => {
+    const gen = R.matchGen;
+    let posted = false;
+    for (let i = 0; i < 60 * 220; i++) {
+      const w = room.worldForTest();
+      if (!w) break;
+      const t = w.tick + 1;
+      for (const id of ids) {
+        if (o.silent?.has(id)) continue;
+        room.onMessage(id, { t: 'input', tick: t, q: quantizeCommand(cmd({ driveX: Math.sin(t / 30), driveY: Math.cos(t / 50) })), ack: 0, gen });
+      }
+      if (o.atTick && w.tick === o.atTick[0]) o.atTick[1]();
+      if (!posted && w.match.phase === 'post') {
+        posted = true;
+        o.atPost?.();
+      }
+      room.advanceForTest(1);
+      if (R.finalized) break;
+    }
+  };
+  const lapseGrace = () => {
+    for (const c of R.clients.values()) c.disconnectAt = Date.now() - 10 * 60_000;
+    R.checkGrace();
+  };
+  return { room, rec, ids, dodges, behaviour, outcomes, R, play, lapseGrace };
+};
+const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBeh[] }) =>
+  x.dodges.length + x.behaviour.reduce((n, b) => n + b.offenders.length, 0);
+
+{
+  // every route off the score screen, in the settle window and once the results are up
+  type Route = 'menu' | 'reload' | 'abandon';
+  const leave = (x: ReturnType<typeof scoreScreenRanked>, id: string, how: Route) => {
+    if (how === 'menu') x.room.detach(id, undefined, true);
+    else if (how === 'reload') x.room.detach(id, undefined, false);
+    else {
+      x.room.abandonSlot(id);
+      x.room.detach(id, undefined, true);
+    }
+  };
+  let bad = '';
+  for (const mode of ['1v1'] as const) {
+    for (const how of ['menu', 'reload', 'abandon'] as Route[]) {
+      for (const when of ['settle', 'results'] as const) {
+        const x = scoreScreenRanked(mode);
+        x.play({ atPost: when === 'settle' ? () => leave(x, 'red', how) : undefined });
+        if (when === 'results') leave(x, 'red', how);
+        x.lapseGrace();
+        x.room.forceJoinGraceForTest(); // and a cancel arriving afterwards, from anywhere
+        const ok = scoreScreenCharged(x) === 0 && x.behaviour.length === 1 && x.outcomes.length === 1 && x.outcomes[0].ranked === true &&
+          x.behaviour[0].cleanUserIds.includes('u-red');
+        if (!ok) bad += ` ${mode}/${how}/${when}: ${JSON.stringify({ d: x.dodges.length, b: x.behaviour, o: x.outcomes.length })}`;
+      }
+    }
+  }
+  check('score screen: MENU, a reload or Abandon, in the settle window or on the results, 1v1, charges nothing and still rates once', !bad, bad);
+}
+
+{
+  // every route off the score screen, in the settle window and once the results are up
+  type Route = 'menu' | 'reload' | 'abandon';
+  const leave = (x: ReturnType<typeof scoreScreenRanked>, id: string, how: Route) => {
+    if (how === 'menu') x.room.detach(id, undefined, true);
+    else if (how === 'reload') x.room.detach(id, undefined, false);
+    else {
+      x.room.abandonSlot(id);
+      x.room.detach(id, undefined, true);
+    }
+  };
+  let bad = '';
+  for (const mode of ['2v2'] as const) {
+    for (const how of ['menu', 'reload', 'abandon'] as Route[]) {
+      for (const when of ['settle', 'results'] as const) {
+        const x = scoreScreenRanked(mode);
+        x.play({ atPost: when === 'settle' ? () => leave(x, 'red', how) : undefined });
+        if (when === 'results') leave(x, 'red', how);
+        x.lapseGrace();
+        x.room.forceJoinGraceForTest(); // and a cancel arriving afterwards, from anywhere
+        const ok = scoreScreenCharged(x) === 0 && x.behaviour.length === 1 && x.outcomes.length === 1 && x.outcomes[0].ranked === true &&
+          x.behaviour[0].cleanUserIds.includes('u-red');
+        if (!ok) bad += ` ${mode}/${how}/${when}: ${JSON.stringify({ d: x.dodges.length, b: x.behaviour, o: x.outcomes.length })}`;
+      }
+    }
+  }
+  check('score screen: MENU, a reload or Abandon, in the settle window or on the results, 2v2, charges nothing and still rates once', !bad, bad);
+}
+
+{
+  // everybody leaves before the field settles: still finalized, rated and credited, nobody charged
+  for (const mode of ['1v1', '2v2'] as const) {
+    const x = scoreScreenRanked(mode);
+    x.play({ atPost: () => { for (const id of x.ids) x.room.detach(id, undefined, true); } });
+    check(
+      `score screen: every driver leaving a ${mode} before it settles still rates it, and charges nobody`,
+      x.R.finalized && x.outcomes.length === 1 && x.outcomes[0].ranked === true && x.behaviour.length === 1 &&
+        scoreScreenCharged(x) === 0 && x.behaviour[0].cleanUserIds.length === x.ids.length,
+      JSON.stringify({ fin: x.R.finalized, o: x.outcomes.length, b: x.behaviour }),
+    );
+  }
+  // THE PATH THAT CHARGED: a rematch voted from a ranked results screen
+  {
+    const x = scoreScreenRanked('2v2');
+    x.play();
+    for (const id of x.ids) x.room.onMessage(id, { t: 'rematch', on: true });
+    const starts = x.rec.red.filter((m) => m.t === 'matchStart') as { ranked?: boolean; intros?: unknown }[];
+    const start = starts.at(-1);
+    check(
+      'ranked rematch: a rematch voted after a ranked match starts UNRATED (matchStart says ranked: false, no intros)',
+      starts.length === 2 && start?.ranked === false && start.intros === undefined,
+      JSON.stringify({ n: starts.length, ranked: start?.ranked }),
+    );
+    check('ranked rematch: its participation counters start from zero', x.R.liveTicks === 0, String(x.R.liveTicks));
+    // the iPad player walks away from it a second in: before, a LEAVE in a 2v2
+    x.play({ silent: new Set(['red']), atTick: [60, () => x.room.detach('red', undefined, true)] });
+    x.lapseGrace();
+    check(
+      'ranked rematch: a 2v2 driver who leaves it is charged nothing, and it is saved unrated',
+      scoreScreenCharged(x) === 0 && x.behaviour.length === 1 && x.outcomes.length === 2 && x.outcomes[0].ranked === true && x.outcomes[1].ranked === false,
+      JSON.stringify({ b: x.behaviour.map((b) => b.offenders), o: x.outcomes.map((o) => o.ranked) }),
+    );
+  }
+}
+
+{
+  // ...and in a 1v1, a driver connected but silent through it (a suspended iPad tab) is not AFK
+  {
+    const x = scoreScreenRanked('1v1');
+    x.play();
+    for (const id of x.ids) x.room.onMessage(id, { t: 'rematch', on: true });
+    x.play({ silent: new Set(['red']) });
+    check(
+      'ranked rematch: a 1v1 driver silent through it is not charged an AFK',
+      scoreScreenCharged(x) === 0 && x.behaviour.length === 1 && x.outcomes.length === 2 && x.outcomes[1].ranked === false,
+      JSON.stringify(x.behaviour.map((b) => b.offenders)),
+    );
+  }
+  // a vote does not outlive its socket: it must not complete the moment its owner reconnects
+  {
+    const x = scoreScreenRanked('1v1');
+    x.play();
+    x.room.onMessage('red', { t: 'rematch', on: true });
+    x.room.detach('red', undefined, false); // the iPad goes to the home screen
+    x.room.onMessage('blue', { t: 'rematch', on: true });
+    const before = x.rec.blue.filter((m) => m.t === 'matchStart').length;
+    const back = x.room.reattach('red', (m) => x.rec.red.push(m), undefined, undefined, undefined, true);
+    const after = x.rec.blue.filter((m) => m.t === 'matchStart').length;
+    check(
+      'rematch vote: a vote dropped with its socket does not start a match when its owner comes back',
+      back !== null && after === before,
+      JSON.stringify({ back: back !== null, before, after }),
+    );
   }
 }
 

@@ -1253,6 +1253,18 @@ export class Room {
   /** away ticks inside the OPENING window only (`EARLY_ABSENT_TICKS`) — a partner missing for
    *  all of it voids a ranked 2v2 for the rest of the roster (`absenceOf`) */
   private readonly earlyAwayTicks = new Map<number, number>();
+  /**
+   * THE RANKED CLOCK HAS ENDED, and nothing after it is anybody's offence.
+   *
+   * Set on the first tick a RANKED world is in `post` and never cleared: once the buzzer has gone,
+   * nothing a player of this room does (a reload, MENU, Back, a closed tab, a locked iPad) can be
+   * written to their standing as a leave, an AFK or a dodge. The counters already stop at the buzzer;
+   * this states it as a rule, so a later path cannot quietly start counting again. `reportBehaviour`
+   * still judges the match that was played, from the counters up to the buzzer, exactly once.
+   */
+  private rankedClockEnded = false;
+  /** the behaviour report for this room's ranked match has gone out: there is only ever one */
+  private behaviourReported = false;
 
   /** authed users whose match is currently live in THIS room (holds their single-
    * game lock). Registered at match begin — and, for a ranked pairing, from the
@@ -2158,6 +2170,10 @@ export class Room {
        * before that the host is a driver who may be coming straight back mid-match.
        */
       if (this.finalized) this.passCrown(id);
+      // A VOTE BELONGS TO A DRIVER WHO IS HERE. Kept across a drop, it completed the moment its
+      // owner's socket came back (an iPad returning to Safari reconnects on its own), starting a
+      // match they had walked away from.
+      this.rematchVotes.delete(id);
       this.broadcastRoster();
       /**
        * A partner who drops must not leave the run un-restartable: their vote is no longer
@@ -3030,6 +3046,12 @@ export class Room {
     this.phase = 'match';
     this.matchGen++; // any input stamped with an older generation is now stale
     this.rematchVotes.clear();
+    // PARTICIPATION IS PER MATCH. A rematch used to inherit the last match's counters, so a
+    // driver's presence in one was judged over both.
+    this.liveTicks = 0;
+    this.driveTicks.clear();
+    this.awayTicks.clear();
+    this.earlyAwayTicks.clear();
     this.matchSeed = seed; // remembered so a spectator joining mid-match gets matchStart
     this.matchSetups = setups;
     /**
@@ -3630,6 +3652,9 @@ export class Room {
     }
     this.clearReady3d();
     const p = this.pendingMatch;
+    // A ROOM THAT HAS PLAYED ITS MATCH CANNOT DODGE IT. `world !== null` above already says so for
+    // the match in progress; this holds it for anything after, whatever the world is by then.
+    if (this.matchGen > 0 || this.rankedClockEnded) culprits = [];
     /**
      * BILL THE DODGE before tearing the room down.
      *
@@ -3816,6 +3841,8 @@ export class Room {
    */
   private countParticipation(w: World): void {
     const phase = w.match.phase;
+    if (phase === 'post' && this.ranked) this.rankedClockEnded = true;
+    if (this.rankedClockEnded) return;
     if (phase !== 'auto' && phase !== 'teleop' && phase !== 'transition') return;
     this.liveTicks++;
     for (const r of w.robots) {
@@ -4162,6 +4189,10 @@ export class Room {
    */
   private reportBehaviour(participants: MatchParticipant[]): void {
     if (!this.onBehaviour || !this.ranked || this.unpersisted) return;
+    // ONE REPORT PER RANKED ROOM: the match the matchmaker staged. A rematch is unrated (see
+    // `maybeRematch`), and this latch keeps it that way if a later path ever forgets.
+    if (this.behaviourReported) return;
+    this.behaviourReported = true;
     const mode: '1v1' | '2v2' = participants.length > 2 ? '2v2' : '1v1';
     const offenders: { userId: string; kind: 'afk' | 'leave' }[] = [];
     const cleanUserIds: string[] = [];
@@ -4251,14 +4282,8 @@ export class Room {
    * player nothing — they simply do not press it. Rooms that want a rematch were
    * otherwise made to leave and re-queue for each other.
    *
-   * ⚠️ RANKED CONSEQUENCE, deliberately not decided here. `beginMatch` clears
-   * `finalized`, and `this.ranked` is a ROOM flag, so a rematch in a matchmade room
-   * produces a SECOND rated match without going back through the matchmaker. Rated
-   * friend games are already farmable by a colluding pair and deliberately
-   * unmitigated (see CLAUDE.md), but a button makes it cheaper than a re-queue. If
-   * that becomes a problem the one-line fix is to clear `this.ranked` in
-   * `maybeRematch`, which keeps the feature everywhere and makes the rematch
-   * unrated.
+   * In a matchmade room the rematch is UNRATED (`maybeRematch` clears `this.ranked`): it was a
+   * second rated match that skipped the matchmaker, and its standing was judged like the first.
    */
   private voteRematch(id: string, on: boolean): void {
     if (!this.clients.has(id)) return; // spectators do not get a vote
@@ -4345,6 +4370,15 @@ export class Room {
     // through exactly the path a first start takes, so there is no second, subtly
     // different restart routine to keep in step with it.
     const seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
+    /**
+     * ⚠️ A REMATCH IN A RANKED ROOM IS UNRATED. It was a second rated match that never went
+     * through the matchmaker, voted from the results screen, and its standing was judged like the
+     * real one: a 2v2 player who left it was charged a LEAVE for a match that started after the
+     * one they queued for had ended (reported from an iPad as "charged for leaving the score
+     * screen"). A ranked pairing is one match; anything played after its buzzer is casual.
+     * `matchStart` carries `ranked: false`, so the client shows no rating for it.
+     */
+    if (this.ranked) this.ranked = false;
     this.beginMatch(this.matchSetups, seed);
   }
 
