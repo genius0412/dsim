@@ -1,4 +1,12 @@
-# HANDOFF — 2026-11-29 (An imported flywheel spins about its own shaft)
+# HANDOFF — 2026-12-06 (Softer ranked penalties; MENU while results wait)
+
+**State: on origin/alpha (ce941ef4), dsim-alpha redeployed, /health ok. NOT on main or production.**
+
+- **Player report (iPad Safari):** refreshed on the results screen because there was no way back, then got 5 min and 12 min ranked locks. The results screen showed no control from the buzzer until the server's final score (up to ~20 s, or forever when it never came); Escape was the only exit. `ResultsWait` in `src/ui/Results.tsx` now shows MENU from the first frame. A post-buzzer reload was already never charged (`countParticipation` counts only live phases; `cancelPending` returns once a world exists); four smoke checks now pin it. The 12 was the time left on a 15-min third dodge, so the locks came from refreshes while a match was staged, not from the results screen.
+- **Owner: soften all penalties.** `src/standing.ts`: locks dodge 0/2/5/15/30, AFK 0/5/15/60/240, leave 2/10/30/120/480, card 0/15/60/240, verdicts 30/240/1440/4320 min; rating charges about halved; base costs down ~40%; REPEAT_MULT 1/1.25/1.5; recovery doubled; windows dodge 12h, AFK/leave/card 72h, verdicts 14d; tier bumps 0/0/0/1/2. Smoke pins all of it. Locks already issued keep their old end time.
+- **Next:** port to main and deploy production (owner's go). The player's lock is cleared in the admin console: Users, open the account, "Clear all infractions".
+
+# HANDOFF (older) — 2026-11-29 (An imported flywheel spins about its own shaft)
 
 **State: uncommitted in the `alpha-feature-audit-2b8685` worktree, for review; nothing pushed or deployed.**
 
