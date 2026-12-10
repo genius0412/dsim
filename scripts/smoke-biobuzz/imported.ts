@@ -25,6 +25,7 @@ import {
   PREDICT_FULL_BUDGET_MS,
 } from '../../src/games/biobuzz/config';
 import { polyFeature } from '../../src/sim/imported';
+import { GROUP_TILES_BIT } from '../../src/games/biobuzz/sim3d/groups';
 import { BB_G402_CROSS_IN, bbIntrusion } from '../../src/games/biobuzz/penalties';
 import { bbImportMouths, bbSideRollerOffsets } from '../../src/games/biobuzz/importMech';
 import { bbRampOnEdge } from '../../src/games/biobuzz/mechs';
@@ -277,8 +278,12 @@ export function importedChecks(check: Check): void {
     check('import 3D: an element dropped over the LOW band falls past where a single 14-in prism stops it (non-vacuous)', withBands < 7 && solid > 13, `with bands lowest z ${withBands.toFixed(2)}, one prism ${solid.toFixed(2)}`);
     const shapes = import3dShapes(imported({ imported: low }), 14);
     check(
-      'import 3D: the compound is prisms only (no archetype turret shape on top of the CAD), carved below the slot, a pocket filler per mouth, and the bands uncarved for the remote predictor',
-      shapes.chassis.every((s) => s.shape === 'prism') && shapes.pocket.length === 1 && shapes.remote.length === 2 && shapes.chassis.length > shapes.remote.length,
+      'import 3D: the compound is prisms only (no archetype turret shape on top of the CAD), carved below the slot, a pocket filler per mouth plus the box foot, and the bands uncarved for the remote predictor',
+      shapes.chassis.every((s) => s.shape === 'prism') &&
+        shapes.pocket.length === 2 &&
+        shapes.pocket.filter((s) => s.shape === 'prism').length === 1 &&
+        shapes.remote.length === 2 &&
+        shapes.chassis.length > shapes.remote.length,
       `${shapes.chassis.length} chassis, ${shapes.pocket.length} pocket, ${shapes.remote.length} remote`,
     );
   }
@@ -286,6 +291,7 @@ export function importedChecks(check: Check): void {
   importedSideRollerChecks(check);
   importedFlowerPlateChecks(check);
   importedSkirtChecks(check);
+  importedFloorChecks(check);
   importedTwoEndChecks(check);
 
   // ---- launchers and the Box Tube work from where they were placed ---------------------------
@@ -704,8 +710,8 @@ function importedSkirtChecks(check: Check): void {
     const live = count();
     const was = count(13);
     check(
-      "import skirt 3D: the live body carries the skirt and gate colliders, a patch-13 replay's does not",
-      live - was === sk.length && sk.length > 0,
+      "import skirt 3D: the live body carries the skirt and gate colliders and the box foot, a patch-13 replay's does not",
+      live - was === sk.length + 1 && sk.length > 0,
       `live ${live}, patch 13 ${was}, skirt ${sk.length}`,
     );
   }
@@ -771,6 +777,207 @@ function importedSkirtChecks(check: Check): void {
       "import skirt 3D: a NECTAR met by the POLLEN-only mouth is pushed from the roller line (9 in), within the impact's own 0.4-in give, and never rolls in; a patch-13 replay lets it in under the lintel",
       live.near > 9 + BB_NECTAR_R - 0.4 && live.zMax < 0.05 && was.near < 9,
       `nearest centre ${live.near.toFixed(2)} in ahead (patch 13 ${was.near.toFixed(2)})`,
+    );
+  }
+}
+
+/**
+ * AN IMPORT MEETS THE TILES THROUGH ONE BOX FOOT (`GROUP_TILES_BIT`, `groups.ts`). The floor is one
+ * 2000-in cuboid; Rapier met a convex hull or a cylinder against it through its general convex path,
+ * which now and then returned a contact that was not there and threw the robot up to 0.47 in. The
+ * synthetic robots here: drive pods narrower than the frame, a mouth as wide as the frame (the thin
+ * carve plates were the worst prisms), one with a ramp at each end and one with side rollers.
+ */
+function importedFloorChecks(check: Check): void {
+  const rect = (x: number, y: number): Vec2[] => [{ x: -x, y: -y }, { x, y: -y }, { x, y }, { x: -x, y }];
+  const imp: ImportedRobot = {
+    v: 1,
+    id: 'f1f1f1f1f1f1f1f1',
+    hull: rect(9, 8.5),
+    heightIn: 15,
+    mech: { intakes: [{ edge: 'front', from: -8.3, to: 8.3 }, { edge: 'back', from: -8.3, to: 8.3 }] },
+    bands: [
+      { z0: 0, z1: 2.5, hull: rect(6.5, 8) },
+      { z0: 2.5, z1: 4, hull: rect(9, 8.5) },
+      { z0: 4, z1: 15, hull: rect(8.5, 8.5) },
+    ],
+  };
+  const spec = bbCoerce({
+    drivetrain: 'mecanum',
+    driveRpm: 312,
+    intakeMount: 'frontback',
+    bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: null, intake: { kind: 'ramp' } },
+    imported: imp,
+  });
+  const side = (kind: 'siderollers' | 'sweeper'): RobotSpec =>
+    bbCoerce({
+      drivetrain: 'mecanum',
+      driveRpm: 312,
+      intakeMount: 'front',
+      bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind } },
+      imported: {
+        v: 1,
+        id: 'f2f2f2f2f2f2f2f2',
+        hull: rect(9, 8.5),
+        heightIn: 14,
+        mech: { intakes: [{ edge: 'front', from: -7.5, to: 7.5 }] },
+        bands: [
+          { z0: 0, z1: 1, hull: rect(8, 8) },
+          { z0: 1, z1: 3.8, hull: rect(9, 8.5) },
+          { z0: 3.9, z1: 14, hull: rect(8.5, 8.5) },
+        ],
+      },
+    });
+  const h = spec.heightIn!;
+  {
+    // the live bodies: an import's prisms and side-roller wheels leave the tiles out, its foot does
+    // not; every collider of a STANDARD side-roller robot still meets them
+    const tileColliders = (s: RobotSpec | undefined) => {
+      const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', s)], undefined, '3d');
+      const body = robotBodyOf(engineFor(w), 0)!;
+      const out: { box: boolean; meets: boolean; bottom: number }[] = [];
+      for (let c = 0; c < body.numColliders(); c++) {
+        const col = body.collider(c);
+        const box = col.shapeType() === 1;
+        const hz = box ? col.halfExtents().z : 0;
+        out.push({ box, meets: (col.collisionGroups() & GROUP_TILES_BIT) !== 0, bottom: col.translation().z - hz - body.translation().z + h / 2 });
+      }
+      return out;
+    };
+    const ramp = tileColliders(spec);
+    const rollers = tileColliders(side('siderollers'));
+    const std = tileColliders(bbCoerce({ bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } }));
+    const s = import3dShapes(spec, h);
+    const feet = s.pocket.filter((x) => x.shape === undefined);
+    const foot = feet[0];
+    const corners = foot ? [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => ({ x: foot.cx + a * foot.hx, y: foot.cy + b * foot.hy })) : [];
+    const onTiles = (l: { box: boolean; meets: boolean }[]) => l.filter((x) => x.meets);
+    check(
+      'import tiles 3D: an import meets the tiles through one box foot inside its lowest band; every prism and side-roller wheel leaves them out, and a standard robot keeps every collider on them',
+      feet.length === 1 &&
+        corners.every((c) => polyFeature(imp.bands![0].hull, c).depth >= 0) &&
+        onTiles(ramp).length === 1 &&
+        onTiles(ramp)[0].box &&
+        onTiles(rollers).length === 1 &&
+        onTiles(rollers)[0].box &&
+        rollers.length > onTiles(rollers).length + 2 &&
+        std.every((x) => x.meets),
+      `ramp import ${onTiles(ramp).length}/${ramp.length} on the tiles, side-roller import ${onTiles(rollers).length}/${rollers.length}, standard ${onTiles(std).length}/${std.length}` +
+        (foot ? `, foot ${(2 * foot.hx).toFixed(2)} × ${(2 * foot.hy).toFixed(2)} in` : ''),
+    );
+  }
+  // REAL DRIVES on empty tiles, intake running and not, three lanes clear of every static, three passes each way.
+  // Square to the field it rarely shows; at 30° and 45° these lanes lifted it 0.6-0.9 in before the foot.
+  let zMax = 0;
+  let tilted = 0;
+  let worst = 0;
+  for (const [x0, y0, deg] of [[-50, 0, 30], [-45, -45, 30], [-50, 0, 45]] as const) {
+    for (const auto of [true, false]) {
+      const su = setup(0, 'blue', spec);
+      su.assists = { ...su.assists, autoIntake: auto };
+      const w = createBiobuzzWorld('free', 25, [su], undefined, '3d');
+      w.balls.length = 0;
+      const r = w.robots[0];
+      r.hopper = [];
+      r.pos = { x: x0, y: y0 };
+      r.heading = (deg * Math.PI) / 180;
+      const eng = engineFor(w);
+      const body = robotBodyOf(eng, 0)!;
+      for (let k = 0; k < 6; k++) {
+        const dir = k % 2 ? -1 : 1;
+        const m = new Map([[0, cmd({ driveY: dir, leftDrive: dir, rightDrive: dir })]]);
+        for (let i = 0; i < 100; i++) {
+          biobuzzStep(w, SIM_DT, m);
+          zMax = Math.max(zMax, r.z ?? 0);
+          for (let c = 0; c < body.numColliders(); c++) {
+            const col = body.collider(c);
+            eng.world3d.contactPairsWith(col, (o) => {
+              // the floor: the one static cuboid wider than the field
+              if (o.parent()?.isFixed() !== true || (o.halfExtents()?.x ?? 0) < 500) return;
+              eng.world3d.contactPair(col, o, (man) => {
+                if (man.numContacts() === 0) return;
+                const off = (Math.acos(Math.min(1, Math.abs(man.normal().z))) * 180) / Math.PI;
+                worst = Math.max(worst, off);
+                if (off > 1) tilted++;
+              });
+            });
+          }
+        }
+      }
+    }
+  }
+  check(
+    'import floor 3D: driven back and forth on empty tiles (three lanes, intake running and not), the import never leaves the tiles and every floor contact is vertical',
+    zMax < 0.02 && tilted === 0,
+    `z max ${zMax.toFixed(3)} in, ${tilted} floor contacts more than 1° off vertical (worst ${worst.toFixed(1)}°)`,
+  );
+  {
+    // A SIDE-ROLLER WHEEL ON THE TILES: seeded random driving with every element in play. Before the
+    // tiles rule this run threw the side-roller import 0.47 in at tick 7661, its wheel 0.5 in clear
+    // of the tiles reading a floor contact hundreds of inches off the field.
+    let seed = 1000 + 7919;
+    const rnd = (): number => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    const w = createBiobuzzWorld('free', 26, [setup(0, 'blue', side('siderollers'))], undefined, '3d');
+    const r = w.robots[0];
+    r.pos = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 };
+    r.heading = rnd() * 6.28;
+    let c = cmd({});
+    let z = 0;
+    for (let i = 0; i < 7700; i++) {
+      if (i % 45 === 0) {
+        const f = rnd() * 2 - 1;
+        const s = rnd() * 2 - 1;
+        const t = rnd() < 0.3 ? rnd() * 2 - 1 : 0;
+        const k = rnd() < 0.5 ? 1 : 0.6;
+        c = cmd({ driveY: f * k, driveX: s * k, rotate: t, intake: rnd() < 0.5, leftDrive: f - t, rightDrive: f + t });
+      }
+      biobuzzStep(w, SIM_DT, new Map([[0, c]]));
+      z = Math.max(z, r.z ?? 0);
+    }
+    check(
+      'import tiles 3D: a side-roller import driven at random for 2 min with every element in play never leaves the tiles by 0.1 in',
+      z < 0.1,
+      `z max ${z.toFixed(3)} in`,
+    );
+  }
+  {
+    // A LOWEST BAND THINNER THAN THE FOOT'S NOMINAL SIZE: the foot shrinks to stay inside its outline
+    const thin = rect(9, 0.1);
+    const sp = bbCoerce({
+      drivetrain: 'mecanum',
+      driveRpm: 312,
+      intakeMount: 'front',
+      bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'sweeper' } },
+      imported: {
+        v: 1,
+        id: 'f3f3f3f3f3f3f3f3',
+        hull: rect(9, 8.5),
+        heightIn: 15,
+        mech: { intakes: [{ edge: 'front', from: -7.5, to: 7.5 }] },
+        bands: [
+          { z0: 0, z1: 1.5, hull: thin },
+          { z0: 1.5, z1: 4, hull: rect(9, 8.5) },
+          { z0: 4, z1: 15, hull: rect(8.5, 8.5) },
+        ],
+      },
+    });
+    const foot = import3dShapes(sp, sp.heightIn!).pocket.find((x) => x.shape === undefined);
+    const inside = !!foot && [[1, 1], [-1, 1], [-1, -1], [1, -1]].every(([a, b]) => polyFeature(thin, { x: foot.cx + a * foot.hx, y: foot.cy + b * foot.hy }).depth >= -1e-9);
+    const w = createBiobuzzWorld('free', 27, [setup(0, 'blue', sp)], undefined, '3d');
+    w.balls.length = 0;
+    const p0 = { ...w.robots[0].pos };
+    let z = 0;
+    for (let i = 0; i < 300; i++) {
+      biobuzzStep(w, SIM_DT, new Map([[0, cmd({ driveY: i < 200 ? 1 : 0, leftDrive: i < 200 ? 1 : 0, rightDrive: i < 200 ? 1 : 0 })]]));
+      z = Math.max(z, Math.abs(w.robots[0].z ?? 0));
+    }
+    check(
+      'import floor 3D: a lowest band thinner than the foot keeps the foot inside its outline, and the robot still stands and drives level',
+      inside && z < 0.02 && Math.hypot(w.robots[0].pos.x - p0.x, w.robots[0].pos.y - p0.y) > 5,
+      `foot ${foot ? (2 * foot.hx).toFixed(3) : 'none'} in, inside ${inside}, z max ${z.toFixed(3)}, moved ${Math.hypot(w.robots[0].pos.x - p0.x, w.robots[0].pos.y - p0.y).toFixed(1)} in`,
     );
   }
 }

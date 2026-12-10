@@ -37,6 +37,7 @@ import {
   swapChassis3dReachColliders,
   elementMass,
   reachColliderDesc,
+  tileGroups,
   ELEMENT_FRICTION,
   ELEMENT_RESTITUTION,
   ELEMENT_ROLL_DAMP,
@@ -852,21 +853,22 @@ function fitChassis(
     const local = body.isDynamic();
     for (const sh of local ? shapes.chassis : shapes.remote) {
       world3d.createCollider(
-        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(GROUP_CHASSIS),
+        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_CHASSIS, sh, true)),
         body,
       );
     }
     if (local) {
+      // the pocket fillers and the box foot, on the tiles by the authority's rule (`tileGroups`)
       for (const pk of shapes.pocket) {
         world3d.createCollider(
-          chassisMechDesc(RAPIER, pk).setTranslation(pk.cx, pk.cy, pk.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(GROUP_POCKET),
+          chassisMechDesc(RAPIER, pk).setTranslation(pk.cx, pk.cy, pk.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_POCKET, pk, true)),
           body,
         );
       }
       // ...and the skirt and NECTAR gate, as the authority builds them from `SIM_PATCH` 14
       for (const sk of shapes.skirt) world3d.createCollider(skirtColliderDesc(RAPIER, sk), body);
     }
-    for (const sh of chassis3dReachShapes(r.spec, heightIn, rampReady)) world3d.createCollider(reachColliderDesc(RAPIER, sh), body);
+    for (const sh of chassis3dReachShapes(r.spec, heightIn, rampReady)) world3d.createCollider(reachColliderDesc(RAPIER, sh, true), body);
     return;
   }
   const fe = robotExtents(r);

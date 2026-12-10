@@ -625,7 +625,7 @@ function syncRobot(
         clearChassis3dColliders(engine.world3d, body);
         addChassisCollider(RAPIER, engine, body, r, heightIn, rampReady, pre6, pre7, pre14);
       } else {
-        swapChassis3dReachColliders(RAPIER, engine.world3d, body, chassis3dBaseColliderCount(r.spec, heightIn, pre6, pre7, pre14), r.spec, heightIn, rampReady, pre6);
+        swapChassis3dReachColliders(RAPIER, engine.world3d, body, chassis3dBaseColliderCount(r.spec, heightIn, pre6, pre7, pre14), r.spec, heightIn, rampReady, pre6, pre14);
       }
       engine.robotHeights.set(r.id, heightIn);
       engine.robotRampReady.set(r.id, rampReady);
@@ -915,6 +915,7 @@ function birthClear(engine: Engine3d, world: World, b: Artifact, radius: number)
   const solids: BirthSolid[] = [];
   const pre6 = importSideRollersPre6(world);
   const pre7 = importBandCutsPre7(world);
+  const pre14 = importSkirtsPre14(world);
   for (const rob of world.robots) {
     const h = builtHeight(engine, rob);
     // ⚠️ THE ARCHETYPE REACH HARDWARE TOO, NOT JUST THE BARE FRAME (owner ruling 2026-09-20: a
@@ -931,7 +932,7 @@ function birthClear(engine: Engine3d, world: World, b: Artifact, radius: number)
       py: rob.pos.y,
       pz: (rob.z ?? 0) + h / 2,
       heading: rob.heading,
-      shapes: [...chassis3dShapes(rob.spec, h, pre6, pre7), ...chassis3dReachShapes(rob.spec, h, bbRampSettled(rob, world.time), pre6)],
+      shapes: [...chassis3dShapes(rob.spec, h, pre6, pre7, pre14), ...chassis3dReachShapes(rob.spec, h, bbRampSettled(rob, world.time), pre6)],
     });
   }
   const writeBack = (): void => {
@@ -1125,7 +1126,7 @@ export function syncElements(world: World, engine: Engine3d): void {
 import { BB_HALF_X, BB_HALF_Y } from '../config';
 import { hiveDetentHold, hiveTiltAngle } from './hive3d';
 import { tiltQuatX } from './math3';
-import { GROUP_CHASSIS, GROUP_NECTAR } from './groups';
+import { GROUP_CHASSIS, GROUP_NECTAR, offTiles } from './groups';
 
 /**
  * Drive both hive trays' KINEMATIC rotation from `hiveTiltAngle` -- the Day 1 fallback
@@ -1719,7 +1720,8 @@ function elementVibeSeed(id: number, tick: number, rngState: number): { x: numbe
  * Box Tube rule, and the ball still rolls off it.
  */
 function importTopIsBroad(other: InstanceType<Rapier3d['Collider']>, ballR: number): boolean {
-  if (other.collisionGroups() >>> 0 !== GROUP_CHASSIS) return false;
+  const g = other.collisionGroups() >>> 0;
+  if (g !== GROUP_CHASSIS && g !== offTiles(GROUP_CHASSIS)) return false;
   const v = (other.shape as unknown as { vertices?: Float32Array }).vertices;
   if (!v || v.length < 9) return false;
   return planWidth(v) + 2 * other.contactSkin() >= 2 * ballR;

@@ -101,6 +101,30 @@ export const GROUP_FLOWER_SOLID = (((0xffff << 16) | (0xffff & ~(GROUP_ELEMENT_B
 export const GROUP_CHASSIS = (((0xffff << 16) | (0xffff & ~GROUP_RING_BIT)) >>> 0) as number;
 
 /**
+ * ⚠️ **THE SEVENTH BIT: THE TILES, AND AN IMPORT MEETS THEM THROUGH BOXES ONLY** (2026-12-09).
+ * Owner: an imported robot "bounce[s] and jump[s] sideways once in a while". The floor is one
+ * 2000-in cuboid. Rapier meets a box against it exactly, but a convex hull or a cylinder goes
+ * through its general convex path, and against a box that size that path now and then returns a
+ * contact that is not there: a point hundreds of inches off the field, a normal up to 89° off
+ * vertical, an impulse of 100-450, while the shape is still up to 0.5 in clear of the tiles. The
+ * robot is thrown up to 0.47 in and kicked sideways. So the tiles carry this bit alone, and an
+ * import's prisms and cylinders drop it from their filter (`offTiles`): an import stands on its
+ * box foot (`import3dShapes`), and a ramp's boxes still meet the tiles.
+ *
+ * Narrowing the tiles' memberships changes no other pair: every filter here is `0xffff` less named
+ * bits, and none names this one, except the skirts' and the NECTAR sorter's single-bit filters,
+ * which never touch the tiles (an import's skirt starts 1 in up; the sorter is fixed).
+ * A STANDARD side-roller build has the same wheel against the same tiles, and is left as it was.
+ */
+export const GROUP_TILES_BIT = 0x0040;
+/** the floor: this bit only, meeting everything */
+export const GROUP_TILES = (((GROUP_TILES_BIT << 16) | 0xffff) >>> 0) as number;
+/** `groups` with the tiles taken out of its filter */
+export function offTiles(groups: number): number {
+  return (groups & ~GROUP_TILES_BIT) >>> 0;
+}
+
+/**
  * AN IMPORT'S SKIRT AND ITS NECTAR GATE (`import3dShapes`, `SIM_PATCH` 14): solid to elements and
  * as little else as the pairing rule allows. The ELEMENT-bit filter keeps out the HIVE (`FRAME`,
  * `TRAY`), a FLOWER's plates (`FLOWER_SOLID`, `FLOWER_RING`), a ramp and every pocket filler. What

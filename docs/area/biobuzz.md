@@ -3103,6 +3103,26 @@ positions.
   `groundRoll3d`, so a POLLEN that lands on an import's top rolls off. The FULL predictor gives the
   LOCAL import the authority's compound and a REMOTE one the uncarved bands; the PERF lane holds a
   heavy import (16-vertex hull, four bands, side sweepers) to the standard budgets.
+- ⚠️ **AN IMPORT MEETS THE TILES THROUGH ONE BOX FOOT** (`GROUP_TILES_BIT`, `offTiles`, `importFoot`;
+  2026-12-09, owner: an imported robot "bounce[s] and jump[s] sideways once in a while"). The floor
+  is one 2000-in cuboid. Rapier meets a box against it exactly, but a convex hull or a cylinder goes
+  through its general convex path, which against a box that size now and then returns a contact
+  that is not there: a point hundreds of inches off the field, a normal up to 89° off vertical, an
+  impulse of 100-450, while the shape is still up to 0.5 in clear of the tiles. The robot was thrown
+  most of an inch up and kicked sideways, in 3D physics only, solo and online. Worst on the thin plates a
+  mouth carve leaves, and a side-roller wheel did it too. Now the tiles carry their own membership
+  bit, an import's prisms and cylinders leave it out of their filter, and one cuboid at the lowest
+  band's centroid (up to 2 in square, inside its outline, `GROUP_POCKET`) carries the robot. Every
+  other pair is unchanged. Before `SIM_PATCH` 14 a replay keeps the old floor, as it keeps no skirt.
+  Smoke: "import tiles 3D:", "import floor 3D:".
+  - **Still true geometry, not this bug:** the midline barrier's side and end faces slope (2.15 in
+    tall, the top 0.56 in in from the foot), and the hive legs lean. A band that overhangs its
+    lowest band meets the slope above the barrier's vertical skirt and rides up 0.03-0.10 in while
+    pressed. A standard chassis meets the vertical skirt first.
+  - **Not fixed, shared with standard robots:** the same floor contact throws a STANDARD side-roller
+    robot 0.47 in about five times an hour, and its wheel can wedge in the barrier end and the hive
+    base (1.4 in measured). The fix is the same rule for every robot, which changes the standard
+    sim, so it waits for the owner.
 - **A RAMP ON ONE MOUTH OF TWO** (`bbRampOnEdge`, `ImportedMech.intakes[].ramp`; owner, 2026-11-06:
   "There are also two intakes: front and back"). A `ramp` build put the ramp on every mouth, so an
   import with plain rollers at one end and a FLOWER ramp at the other could be modelled only by giving

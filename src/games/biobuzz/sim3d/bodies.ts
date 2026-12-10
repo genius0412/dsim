@@ -48,6 +48,8 @@ import {
   BB3_LIFT_EDGE_R,
   BB3_INTAKE_CORNER_CLAMP,
   BB3_IMPORT_SKIRT_Z0,
+  BB3_IMPORT_FOOT_H,
+  BB3_IMPORT_FOOT_HALF,
   BB3_INTAKE_CORNER_R,
   BB3_MOUTH_SLOT_Z,
   BB_DECK_Z,
@@ -59,12 +61,12 @@ import {
 import { bbMouths, mouthAxes } from '../robot';
 import { bbImportClipReach, bbImportMouths, bbSideRollerOffsets } from '../importMech';
 import { carveImportPlates, clipHalf } from '../../../sim/importedMech';
-import { polyArea, polyBounds, polyGrow } from '../../../sim/imported';
+import { polyArea, polyBounds, polyCentroid, polyGrow, polyPointDepth } from '../../../sim/imported';
 import { bbIntakeFeedOf, bbIntakeKindOf, bbRampOnEdge } from '../mechs';
 import { EDGE_ANGLE, type BbEdge } from '../mounts';
 import { cadCellBox, cadStatics, cadTrayHulls, cadTrayRiders } from './fieldColliders';
 import { buildFlowerTubes3d } from './flowerTube';
-import { GROUP_CHASSIS, GROUP_ELEMENT_BIT, GROUP_RING_BIT, GROUP_NECTAR_BIT, GROUP_RAMP, GROUP_SKIRT, GROUP_SKIRT_NECTAR } from './groups';
+import { GROUP_CHASSIS, GROUP_ELEMENT_BIT, GROUP_RING_BIT, GROUP_NECTAR_BIT, GROUP_RAMP, GROUP_SKIRT, GROUP_SKIRT_NECTAR, GROUP_TILES, offTiles } from './groups';
 import { pitchQuatY, quatMul, tiltQuatX, yawQuat, type Quat } from './math3';
 
 /**
@@ -373,6 +375,9 @@ export function buildStatics3d(
   // this same floor still reads its own friction, not this 0.
   world3d.createCollider(
     RAPIER.ColliderDesc.cuboid(1000, 1000, FLOOR_HALF_T)
+      // the tiles' own membership bit: every pair is as before, and an import's prisms and
+      // cylinders can leave it out of their filter (`GROUP_TILES_BIT`, `groups.ts`)
+      .setCollisionGroups(GROUP_TILES)
       .setFriction(0)
       .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
       // MULTIPLY, and the value is the identity — see `TILE_RESTITUTION`. Each body that rests
@@ -955,6 +960,7 @@ export function import3dShapes(
   heightIn: number,
   pre6 = false,
   pre7 = false,
+  pre14 = false,
 ): { chassis: Chassis3dShape[]; pocket: Chassis3dShape[]; remote: Chassis3dShape[]; skirt: Chassis3dShape[] } {
   const imp = spec.imported!;
   const half = heightIn / 2;
@@ -1019,7 +1025,34 @@ export function import3dShapes(
       if (skirted) skirtOf(band.hull, BB3_IMPORT_SKIRT_Z0, z0, meets);
     }
   }
+  const base = bands.find((b) => b.z0 === lowest && b.hull.length >= 3);
+  if (base && !pre14) pocket.push(importFoot(base.hull, half));
   return { chassis, pocket, remote, skirt };
+}
+
+/**
+ * ⚠️ **AN IMPORT STANDS ON A BOX FOOT, NOT ON ITS PRISMS** (`GROUP_TILES_BIT`, `groups.ts`, has the
+ * measurement). Its prisms and cylinders do not meet the tiles (`offTiles`); this cuboid does. It
+ * sits at the lowest band's centroid, `BB3_IMPORT_FOOT_H` tall, as large as `BB3_IMPORT_FOOT_HALF`
+ * allows inside that band's outline, so it is inside the robot and meets nothing but the tiles. The
+ * body turns about z alone, so one support is all the floor needs. It goes in the pocket list
+ * (`GROUP_POCKET`), never solid to an element.
+ */
+function importFoot(hull: readonly Vec2[], half: number): Chassis3dShape {
+  const ccw = polyArea(hull) < 0 ? [...hull].reverse() : hull;
+  const c = polyCentroid(ccw);
+  let h = BB3_IMPORT_FOOT_HALF;
+  const fits = (k: number): boolean =>
+    [
+      [1, 1],
+      [-1, 1],
+      [-1, -1],
+      [1, -1],
+    ].every(([sx, sy]) => polyPointDepth(ccw, { x: c.x + sx * k, y: c.y + sy * k }) >= 0);
+  // down to the hull's own 1/64-in grid, so even a plate thinner than the nominal foot holds it
+  while (h > 1 / 64 && !fits(h)) h /= 2;
+  const hz = BB3_IMPORT_FOOT_H / 2;
+  return { cx: c.x, cy: c.y, cz: -half + hz, hx: h, hy: h, hz };
 }
 
 /**
@@ -1212,9 +1245,9 @@ export function chassis3dMechShapes(
 
 /** `pre6`/`pre7`: a replay recorded before `SIM_PATCH` 6/7 (an import's side-roller strip and its
  *  band cuts, `import3dShapes`) */
-export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false): Chassis3dShape[] {
+export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false): Chassis3dShape[] {
   // an IMPORTED robot is its CAD height bands, its mouths carved below the slot (`import3dShapes`)
-  if (spec.imported) return import3dShapes(spec, heightIn, pre6, pre7).chassis;
+  if (spec.imported) return import3dShapes(spec, heightIn, pre6, pre7, pre14).chassis;
   const hl = spec.length / 2;
   const hw = spec.width / 2;
   const half = heightIn / 2;
@@ -1338,8 +1371,8 @@ export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false,
  * room-tick A/B sees none of it: paired against a 2v2 Chain Reaction room, 1.445 before and
  * 1.434 after.
  */
-export function chassis3dPocketShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false): Chassis3dShape[] {
-  if (spec.imported) return import3dShapes(spec, heightIn, pre6, pre7).pocket;
+export function chassis3dPocketShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false): Chassis3dShape[] {
+  if (spec.imported) return import3dShapes(spec, heightIn, pre6, pre7, pre14).pocket;
   const reach = bbIntakeReach(spec);
   if (reach <= 1e-6) return [];
   const hl = spec.length / 2;
@@ -1724,13 +1757,15 @@ export function addChassis3dColliders(
   pre7 = false,
   pre14 = false,
 ): void {
-  for (const s of chassis3dShapes(spec, heightIn, pre6, pre7)) {
+  // an import (from `SIM_PATCH` 14) meets the tiles through boxes only (`offTiles`, `groups.ts`)
+  const boxesOnTiles = !!spec.imported && !pre14;
+  for (const s of chassis3dShapes(spec, heightIn, pre6, pre7, pre14)) {
     // a MECHANISM shape may be a CYLINDER (a turret sweeps a disc — `bbMechEnvelopes`); every
     // other box keeps the edge break exactly as it was. Groups/friction/restitution unchanged,
     // so a mechanism is solid to the same set the prism it replaces was.
     const desc = chassisMechDesc(RAPIER, s);
     world3d.createCollider(
-      desc.setTranslation(s.cx, s.cy, s.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(GROUP_CHASSIS),
+      desc.setTranslation(s.cx, s.cy, s.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_CHASSIS, s, boxesOnTiles)),
       body,
     );
   }
@@ -1744,14 +1779,14 @@ export function addChassis3dColliders(
    * (z -0.20..0.35, reaching 0.19 in further infield than the column above it) a knife corner,
    * and the column graze that the break had lifted to 0.4 in fell straight back to 0.2.
    */
-  for (const s of chassis3dPocketShapes(spec, heightIn, pre6, pre7)) {
+  for (const s of chassis3dPocketShapes(spec, heightIn, pre6, pre7, pre14)) {
     world3d.createCollider(
       (s.shape === 'prism' ? chassisMechDesc(RAPIER, s) : chassisBoxDesc(RAPIER, s.hx, s.hy, s.hz))
         .setTranslation(s.cx, s.cy, s.cz)
         .setDensity(0)
         .setFriction(PHYS_FRICTION)
         .setRestitution(0)
-        .setCollisionGroups(GROUP_POCKET),
+        .setCollisionGroups(tileGroups(GROUP_POCKET, s, boxesOnTiles)),
       body,
     );
   }
@@ -1761,8 +1796,14 @@ export function addChassis3dColliders(
   // ruling 2026-09-20) an ELEMENT meets both: a POLLEN is pushed/deflected off a side roller's
   // cylinder or a ramp's bar, never tunnels through either.
   for (const s of chassis3dReachShapes(spec, heightIn, rampReady, pre6)) {
-    world3d.createCollider(reachColliderDesc(RAPIER, s), body);
+    world3d.createCollider(reachColliderDesc(RAPIER, s, boxesOnTiles), body);
   }
+}
+
+/** `groups` for one of a robot's shapes: an import's prism or cylinder does not meet the tiles
+ *  (`offTiles`, `groups.ts`); a box, and every shape of a standard robot, keeps `groups` */
+export function tileGroups(groups: number, s: Chassis3dShape, boxesOnTiles: boolean): number {
+  return boxesOnTiles && (s.shape === 'prism' || s.shape === 'cylinder') ? offTiles(groups) : groups;
 }
 
 /** the fixed rotation that stands a Rapier `Cylinder` up on world Z — Rapier's own cylinder is
@@ -1792,7 +1833,7 @@ export const CYL_AXIS_Z: Quat = tiltQuatX(Math.PI / 2);
  * its axis composed onto world Z (`CYL_AXIS_Z`) ahead of any `rot` the caller supplies — none do
  * today, since a solid of revolution about its own axis is yaw-invariant, but composing rather
  * than assuming keeps this correct if a future mount needs both. */
-export function reachColliderDesc(RAPIER: Rapier3d, s: Chassis3dShape): InstanceType<Rapier3d['ColliderDesc']> {
+export function reachColliderDesc(RAPIER: Rapier3d, s: Chassis3dShape, boxesOnTiles = false): InstanceType<Rapier3d['ColliderDesc']> {
   let desc: InstanceType<Rapier3d['ColliderDesc']>;
   let rot: Quat | undefined = s.rot;
   if (s.shape === 'cylinder') {
@@ -1821,9 +1862,9 @@ export function reachColliderDesc(RAPIER: Rapier3d, s: Chassis3dShape): Instance
    * kept, because it is not free: the wheel is the first thing another ROBOT meets head-on into
    * the intake, and that contact would have gone frictionless on no evidence at all.
    */
-  if (!s.elementSolid) desc.setCollisionGroups(GROUP_POCKET);
-  else if (s.ramp) desc.setCollisionGroups(GROUP_RAMP);
-  else desc.setCollisionGroups(GROUP_CHASSIS);
+  if (!s.elementSolid) desc.setCollisionGroups(tileGroups(GROUP_POCKET, s, boxesOnTiles));
+  else if (s.ramp) desc.setCollisionGroups(tileGroups(GROUP_RAMP, s, boxesOnTiles));
+  else desc.setCollisionGroups(tileGroups(GROUP_CHASSIS, s, boxesOnTiles));
   return desc;
 }
 
@@ -1906,12 +1947,13 @@ export function swapChassis3dReachColliders(
   heightIn: number,
   rampReady: boolean,
   pre6 = false,
+  pre14 = false,
 ): void {
   for (let i = body.numColliders() - 1; i >= keep; i--) {
     world3d.removeCollider(body.collider(i), false);
   }
   for (const s of chassis3dReachShapes(spec, heightIn, rampReady, pre6)) {
-    world3d.createCollider(reachColliderDesc(RAPIER, s), body);
+    world3d.createCollider(reachColliderDesc(RAPIER, s, !!spec.imported && !pre14), body);
   }
 }
 
@@ -1919,7 +1961,7 @@ export function swapChassis3dReachColliders(
  * builds them FIRST, the reach hardware after) — `swapChassis3dReachColliders`'s `keep`. */
 export function chassis3dBaseColliderCount(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false): number {
   const skirts = pre14 ? 0 : chassis3dSkirtShapes(spec, heightIn, pre6, pre7).length;
-  return chassis3dShapes(spec, heightIn, pre6, pre7).length + chassis3dPocketShapes(spec, heightIn, pre6, pre7).length + skirts;
+  return chassis3dShapes(spec, heightIn, pre6, pre7, pre14).length + chassis3dPocketShapes(spec, heightIn, pre6, pre7, pre14).length + skirts;
 }
 
 /** an import's SKIRT and NECTAR gate (`import3dShapes`); a standard robot has none */
