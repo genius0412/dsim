@@ -7993,6 +7993,161 @@ async function main(): Promise<void> {
       ua.prodApiBase('') === ua.PROD_API_DEFAULT && ua.prodApiBase('junk') === ua.PROD_API_DEFAULT && ua.prodApiBase('https://x.invalid/') === 'https://x.invalid');
   }
 
+  // ---------------------------------------------------------------- wrapped
+  /*
+   * DSIM WRAPPED (server/db/wrapped.ts). Its own PGlite, because "top X%" and the community totals
+   * are over EVERY account, and the shared one above is full of rows stamped with today's date.
+   * The pool is pointed at it for this block and back afterwards.
+   */
+  {
+    const db2 = new PGlite();
+    await db2.waitReady;
+    setPoolForTests(adapt(db2));
+    await migrate();
+    const wr = await import('../server/db/wrapped');
+    const { BALANCE_VERSION } = await import('../src/config');
+    const sql = (text: string, params: unknown[] = []) => db2.query<Record<string, unknown>>(text, params);
+    for (const u of ['wr-me', 'wr-o1', 'wr-o2', 'wr-anon', 'wr-p', 'wr-x', 'wr-low', 'wr-weak', 'wr-empty']) {
+      await repo.ensureProfile(u, u.toUpperCase());
+    }
+    for (const u of ['wr-me', 'wr-o1', 'wr-o2', 'wr-p', 'wr-x', 'wr-low', 'wr-weak']) {
+      await sql(`update profiles set username = $2 where user_id = $1`, [u, u.replace('-', '_')]);
+    }
+    const curD = await repo.currentSeasonNumber(BALANCE_VERSION, 'decode');
+    const curC = await repo.currentSeasonNumber(BALANCE_VERSION, 'chain');
+    const physD = (await repo.boardPhysics('decode', curD, curD)) ?? '2d';
+    const physC = (await repo.boardPhysics('chain', curC, curC)) ?? '2d';
+    check('wrapped: the old-season fixture has an older season to sit in', curD >= 1);
+    const rec = (user: string, partner: string | null, mode: 'solo' | 'duo', game: 'decode' | 'chain', dt: string,
+      score: number, at: string, opts: { old?: boolean; len?: 'full' | 'auto' } = {}) =>
+      sql(
+        `insert into records (user_id, partner_id, mode, drivetrain, score, balance_version, game, physics, run_length, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [user, partner, mode, dt, score, opts.old ? curD - 1 : game === 'chain' ? curC : curD, game,
+          game === 'chain' ? physC : physD, opts.len ?? 'full', at],
+      );
+    const match = async (game: string, mode: '1v1' | '2v2', ranked: boolean, at: string, rows: Array<{
+      u: string; alliance: 'red' | 'blue'; dt: string; score: number; won: boolean; rb: number | null; ra: number | null;
+    }>) => {
+      const id = String((await sql(
+        `insert into matches (mode, balance_version, game, ranked, created_at) values ($1, $2, $3, $4, $5) returning id`,
+        [mode, curD, game, ranked, at],
+      )).rows[0].id);
+      for (const r of rows) {
+        await sql(
+          `insert into match_participants (match_id, user_id, alliance, drivetrain, score, won, rating_before, rating_after)
+           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [id, r.u, r.alliance, r.dt, r.score, r.won, r.rb, r.ra],
+        );
+      }
+    };
+    const duel = (opp: string, ranked: boolean, at: string, me: { won: boolean; rb: number | null; ra: number | null },
+      orb: number | null, dt = 'mecanum', who = 'wr-me') =>
+      match('decode', '1v1', ranked, at, [
+        { u: who, alliance: 'red', dt, score: me.won ? 90 : 60, won: me.won, rb: me.rb, ra: me.ra },
+        { u: opp, alliance: 'blue', dt: 'tank', score: me.won ? 60 : 90, won: !me.won, rb: orb, ra: orb },
+      ]);
+
+    // wr-me's records: year edges, an auto-only run, an older-season best, duo from both seats, chain
+    await rec('wr-me', null, 'solo', 'decode', 'mecanum', 999, '2025-12-31T23:59:59Z');
+    await rec('wr-me', null, 'solo', 'decode', 'mecanum', 999, '2027-01-01T00:00:00Z');
+    await rec('wr-me', null, 'solo', 'decode', 'mecanum', 100, '2026-03-01T12:00:00Z', { old: true });
+    await rec('wr-me', null, 'solo', 'decode', 'mecanum', 150, '2026-06-15T12:00:00Z', { old: true });
+    await rec('wr-me', null, 'solo', 'decode', 'mecanum', 400, '2026-04-01T12:00:00Z', { len: 'auto' });
+    await rec('wr-p', 'wr-me', 'duo', 'decode', 'tank', 200, '2026-07-01T12:00:00Z');
+    await rec('wr-p', 'wr-me', 'duo', 'decode', 'tank', 180, '2026-07-20T12:00:00Z');
+    await rec('wr-me', 'wr-p', 'duo', 'decode', 'tank', 170, '2026-08-05T12:00:00Z');
+    await rec('wr-me', null, 'solo', 'chain', 'mecanum', 80, '2026-09-01T12:00:00Z');
+    // another player's runs
+    await rec('wr-x', null, 'solo', 'decode', 'swerve', 500, '2026-05-01T12:00:00Z');
+    await rec('wr-x', null, 'solo', 'decode', 'swerve', 450, '2026-05-02T12:00:00Z');
+
+    // wr-me's versus matches: 5 vs an account with no username, 4 ranked vs wr-o1, 3 vs wr-o2, one before the year
+    for (let d = 10; d <= 14; d++) await duel('wr-anon', false, `2026-03-${d}T02:30:00Z`, { won: true, rb: null, ra: null }, null);
+    await duel('wr-o1', true, '2025-12-31T12:00:00Z', { won: true, rb: 1500, ra: 1510 }, 1500, 'tank');
+    await duel('wr-o1', true, '2026-04-01T12:00:00Z', { won: true, rb: 1500, ra: 1520 }, 1500, 'tank');
+    await duel('wr-o1', true, '2026-04-05T12:00:00Z', { won: true, rb: 1520, ra: 1540 }, 1450, 'tank');
+    await duel('wr-o1', true, '2026-04-09T12:00:00Z', { won: false, rb: 1540, ra: 1500 }, 1600, 'tank');
+    await duel('wr-o1', true, '2026-04-20T12:00:00Z', { won: true, rb: 1500, ra: 1530 }, 1700, 'tank');
+    for (const d of [1, 3, 6]) await duel('wr-o2', false, `2026-05-0${d}T12:00:00Z`, { won: true, rb: null, ra: null }, null);
+    // wr-x met wr-o1 once; wr-low won a ranked match against a weaker player
+    await duel('wr-o1', false, '2026-05-10T12:00:00Z', { won: true, rb: null, ra: null }, null, 'mecanum', 'wr-x');
+    await duel('wr-weak', true, '2026-06-01T12:00:00Z', { won: true, rb: 1500, ra: 1520 }, 1400, 'mecanum', 'wr-low');
+
+    await sql(`insert into practice_runs (user_id, game, balance_version, score, ticks, created_at) values
+      ('wr-me', 'decode', 1, 10, 10, '2026-09-10T12:00:00Z'), ('wr-me', 'decode', 1, 10, 10, '2026-10-10T12:00:00Z'),
+      ('wr-me', 'decode', 1, 10, 10, '2025-09-10T12:00:00Z')`);
+    await sql(`insert into user_activity (user_id, game, games, seconds) values ('wr-me', 'decode', 19, 7200), ('wr-o1', 'decode', 5, 3600)`);
+    await sql(`insert into play_counts (day, game, source, mode, n) values
+      ('2026-10-01', 'decode', 'practice', 'solo', 10), ('2025-12-31', 'decode', 'practice', 'solo', 7)`);
+    const grant = (key: string, items: string, createdAt: string, claimed: boolean, revoked: boolean) =>
+      sql(
+        `insert into reward_grants (user_id, grant_key, source, reason, items, created_at, claimed_at, revoked_at)
+         values ('wr-me', $1, 'star', '{"kind":"stargazer"}', $2::jsonb, $3, $4, $5)`,
+        [key, items, createdAt, claimed ? createdAt : null, revoked ? createdAt : null],
+      );
+    const star = '[{"kind":"badge","id":"stargazer"}]';
+    await grant('wr-1', star, '2026-10-05T12:00:00Z', true, false);
+    await grant('wr-2', star, '2026-10-06T12:00:00Z', false, false);
+    await grant('wr-3', star, '2026-10-07T12:00:00Z', true, true);
+    await grant('wr-4', star, '2025-10-07T12:00:00Z', true, false);
+    await grant('wr-5', '[{"kind":"cosmetic","id":"decal:star"}]', '2026-10-08T12:00:00Z', true, false);
+
+    const me = await wr.getWrapped('wr-me', 'UTC');
+    check('wrapped: the year and the names', me.year === 2026 && me.handle === 'WR-ME' && me.username === 'wr_me' && me.tz === 'UTC');
+    check('⚠️ wrapped: matches are records on either side of a duo + versus rows, year edges and other players excluded',
+      me.totals.matches === 19 && me.totals.byGame.decode.matches === 18 && me.totals.byGame.chain.matches === 1 && me.totals.byGame.biobuzz.matches === 0,
+      JSON.stringify(me.totals));
+    check('wrapped: a duo run counts for the partner_id side', (await wr.getWrapped('wr-p', 'UTC')).totals.matches === 3);
+    check('wrapped: practice is counted apart and never added', me.totals.practice === 2 && me.totals.matches === 19);
+    check('wrapped: seconds are the activity counter', me.totals.seconds === 7200 && me.totals.byGame.decode.seconds === 7200);
+    check('wrapped: top is the most-played game and the most-used drivetrain', me.top?.game === 'decode' && me.top.drivetrain === 'mecanum' && me.top.drivetrainMatches === 12, JSON.stringify(me.top));
+    check('⚠️ wrapped: best is the best FULL run per game x mode, highest first; an auto-only 400 never wins',
+      me.best.map((b) => `${b.game}:${b.mode}:${b.score}`).join(' ') === 'decode:duo:200 decode:solo:150 chain:solo:80',
+      me.best.map((b) => `${b.game}:${b.mode}:${b.score}`).join(' '));
+    const bDuo = me.best[0], bSolo = me.best[1], bChain = me.best[2];
+    check('wrapped: a duo best names the partner and is ranked on the live board',
+      bDuo.partner?.username === 'wr_p' && bDuo.rank === 1 && bDuo.boardSize === 1 && bDuo.drivetrain === 'tank');
+    check('wrapped: a run from an older season has no rank', bSolo.rank === null && bSolo.boardSize === null);
+    check('wrapped: the first full run of the year rides with the best', bSolo.firstScore === 100 && bSolo.firstAt.startsWith('2026-03-01'));
+    check('wrapped: a live-season solo run is ranked', bChain.rank === 1 && bChain.boardSize === 1 && bChain.partner === null);
+    check('wrapped: ranked counts, peak and series',
+      me.ranked.matches === 4 && me.ranked.wins === 3 && me.ranked.losses === 1 && me.ranked.peak?.rating === 1540 &&
+      me.ranked.series.join(',') === '1520,1540,1500,1530' && me.ranked.seriesGame === 'decode' && me.ranked.seriesMode === '1v1',
+      JSON.stringify(me.ranked));
+    check('wrapped: the upset is the win with the biggest gap in the opponents\' favour, with public names',
+      me.ranked.upset?.gap === 200 && me.ranked.upset.score === 90 && me.ranked.upset.opponentScore === 60 &&
+      me.ranked.upset.opponents.map((o) => o.username).join() === 'wr_o1', JSON.stringify(me.ranked.upset));
+    check('wrapped: no upset when every win was against a weaker player', (await wr.getWrapped('wr-low', 'UTC')).ranked.upset === null);
+    check('⚠️ wrapped: the rival skips the more-faced account with no username and needs 3 matches',
+      me.rival?.name.username === 'wr_o1' && me.rival.matches === 4 && me.rival.wins === 3 && me.rival.losses === 1, JSON.stringify(me.rival));
+    check('wrapped: one meeting is not a rival', (await wr.getWrapped('wr-x', 'UTC')).rival === null);
+    check('wrapped: a duo record partner is the partner, from either seat', me.partner?.name.username === 'wr_p' && me.partner.matches === 3, JSON.stringify(me.partner));
+    check('wrapped: rhythm adds up to the matches', me.rhythm.byMonth.length === 12 && me.rhythm.byHour.length === 24 &&
+      me.rhythm.byMonth.reduce((a, b) => a + b, 0) === 19 && me.rhythm.byHour.reduce((a, b) => a + b, 0) === 19);
+    check('wrapped: UTC hour bucket and streak', me.rhythm.byHour[2] === 5 && me.rhythm.byHour[22] === 0 && me.rhythm.longestStreak === 5 && me.rhythm.streakEnd === '2026-03-14', JSON.stringify(me.rhythm));
+    const ny = await wr.getWrapped('wr-me', 'America/New_York');
+    check('⚠️ wrapped: the zone shifts the hour and the day', ny.tz === 'America/New_York' && ny.rhythm.byHour[22] === 5 && ny.rhythm.byHour[2] === 0 && ny.rhythm.streakEnd === '2026-03-13', JSON.stringify(ny.rhythm));
+    check('wrapped: only claimed, unrevoked, in-year badge grants', me.badges.length === 1 && me.badges[0].id === 'stargazer' && me.badges[0].at.startsWith('2026-10-05'), JSON.stringify(me.badges));
+    check('wrapped: standing is top X% of accounts with a match, rounded up', me.standing?.top === 13 && me.standing.population === 8, JSON.stringify(me.standing));
+    check('wrapped: ...and a small player is near the bottom', (await wr.getWrapped('wr-low', 'UTC')).standing?.top === 88);
+    check('wrapped: community totals', me.community.players === 8 && me.community.games === 10 && me.community.hours === 3, JSON.stringify(me.community));
+    const empty = await wr.getWrapped('wr-empty', 'UTC');
+    check('wrapped: an empty account is zeros and nulls, not an error',
+      empty.totals.matches === 0 && empty.totals.seconds === 0 && empty.top === null && empty.best.length === 0 &&
+      empty.ranked.matches === 0 && empty.ranked.series.length === 0 && empty.rival === null && empty.partner === null &&
+      empty.badges.length === 0 && empty.standing === null && empty.rhythm.longestStreak === 0 && empty.rhythm.streakEnd === null);
+    check('wrapped: a repeat read is the cached answer', (await wr.getWrapped('wr-me', 'UTC')) === me);
+    check('wrapped: tz validation',
+      wr.coerceWrappedTz('America/New_York') === 'America/New_York' && wr.coerceWrappedTz('Etc/GMT+5') === 'Etc/GMT+5' &&
+      wr.coerceWrappedTz('Not/AZone') === 'UTC' && wr.coerceWrappedTz('x'.repeat(65)) === 'UTC' &&
+      wr.coerceWrappedTz("UTC'; drop table records;--") === 'UTC' && wr.coerceWrappedTz('') === 'UTC' &&
+      wr.coerceWrappedTz(undefined) === 'UTC' && wr.coerceWrappedTz(42) === 'UTC');
+
+    setPoolForTests(adapt(db));
+    await db2.close();
+  }
+
   await db.close();
   console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
   process.exit(failures === 0 ? 0 : 1);

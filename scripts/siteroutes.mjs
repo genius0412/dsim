@@ -56,6 +56,8 @@ export const LEGACY_SEGMENTS = [
   'changelogs',
   'account',
   'admin',
+  // DSIM Wrapped, a player's year (`src/ui/wrapped/`)
+  'wrapped',
 ];
 
 /** the top-level paths that are generated content pages (never rewritten to the app) */

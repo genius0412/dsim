@@ -92,7 +92,7 @@ const ROUTE_WORDS: ReadonlySet<string> = new Set([
   'play', 'replay', 'profile', 'competitions', 'configure', 'records', 'my-robot', 'leaderboard', 'stats',
   'modes', 'match-setup', 'solo-setup', 'practice-setup', 'lobby', 'rooms', 'watch', 'discord-lobbies',
   'duo-record', 'record', 'ranked', 'lan', 'download', 'contributors', 'privacy', 'terms', 'donate',
-  'changelogs', 'account', 'admin',
+  'changelogs', 'account', 'admin', 'wrapped',
   'robot', 'controls', 'audio', 'graphics', 'network', 'import', 'career', 'achievements', 'hub',
   'appearance', 'reset', 'verify', 'gallery',
 ]);

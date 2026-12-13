@@ -3,6 +3,7 @@ import { authClient } from '../lib/authClient';
 import { multiServer } from '../net/env';
 import { AuthPanel } from './AuthPanel';
 import { ServerMenu } from './ServerMenu';
+import { WRAPPED_YEAR } from '../wrapped';
 
 /** first two characters of a display name, uppercased — the avatar glyph when
  * there's nothing better (a real photo) to show. */
@@ -33,6 +34,7 @@ export function ProfileMenu({
   onChangeServer,
   onAccount,
   onAppearance,
+  onWrapped,
 }: {
   handle?: string | null;
   preferredServerId: string;
@@ -41,6 +43,8 @@ export function ProfileMenu({
   onAccount: () => void;
   /** navigate to the Appearance page (name, title, badges, rewards) — the identity row */
   onAppearance?: () => void;
+  /** open DSIM Wrapped; given only inside its window (`wrappedOpen`), shown only signed in */
+  onWrapped?: () => void;
 }) {
   const client = authClient!;
   const session = client.useSession();
@@ -118,6 +122,19 @@ export function ProfileMenu({
               <span className="ds-profile-label">Server &amp; ping</span>
               <ServerMenu value={preferredServerId} onChange={onChangeServer} />
             </div>
+          )}
+
+          {/* DSIM WRAPPED, in its window: a row of its own, the actions row already holds two */}
+          {user && onWrapped && (
+            <button
+              className="ds-btn ghost"
+              onClick={() => {
+                setOpen(false);
+                onWrapped();
+              }}
+            >
+              Your {WRAPPED_YEAR} on DSIM
+            </button>
           )}
 
           <div className="ds-profile-actions">

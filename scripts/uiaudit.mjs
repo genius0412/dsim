@@ -36,7 +36,11 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
 const UI = 'src/ui';
-const css = readdirSync(UI).filter((f) => f.endsWith('.css')).map((f) => join(UI, f));
+/** DSIM WRAPPED's page lives in its own folder because it is its own lazy chunk (sheet included);
+ *  it is UI like any other, so its CSS and JSX are scanned here rather than exempt by directory */
+const WRAPPED_UI = 'src/ui/wrapped';
+const inWrapped = (ext) => (existsSync(WRAPPED_UI) ? readdirSync(WRAPPED_UI).filter((f) => f.endsWith(ext)).map((f) => join(WRAPPED_UI, f)) : []);
+const css = [...readdirSync(UI).filter((f) => f.endsWith('.css')).map((f) => join(UI, f)), ...inWrapped('.css')];
 // THE ROBOT IMPORTER'S UI lives beside its engine in `src/robotImport/ui/` (lane 4, 2026-10-01). It
 // is UI like any other, so its JSX answers to the same rules: scanned here rather than exempt by
 // directory. Its stylesheet is `src/ui/importer.css`, which the css list above already reads.
@@ -44,9 +48,10 @@ const IMPORT_UI = 'src/robotImport/ui';
 const tsx = [
   ...readdirSync(UI).filter((f) => f.endsWith('.tsx')).map((f) => join(UI, f)),
   ...(existsSync(IMPORT_UI) ? readdirSync(IMPORT_UI).filter((f) => f.endsWith('.tsx')).map((f) => join(IMPORT_UI, f)) : []),
+  ...inWrapped('.tsx'),
 ];
 // helpers like rangeFill.ts also hand custom properties to a style object
-const ts = readdirSync(UI).filter((f) => f.endsWith('.ts')).map((f) => join(UI, f));
+const ts = [...readdirSync(UI).filter((f) => f.endsWith('.ts')).map((f) => join(UI, f)), ...inWrapped('.ts')];
 const read = (f) => readFileSync(f, 'utf8').split('\n');
 
 /** every finding, grouped by rule id */

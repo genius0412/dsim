@@ -1,4 +1,4 @@
-<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, server/communityEvents.ts, server/usernameAdopt.ts, server/usernameRules.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
+<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, src/wrapped.ts, server/communityEvents.ts, server/usernameAdopt.ts, server/usernameRules.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
 # Accounts, ranked, leaderboards, records, staff roles
 
 Glicko-2, per-game boards and periods, the badge rules, challenges and the party token, and the background ranked queue.
@@ -962,3 +962,10 @@ to decide on.
 
 ---
 
+
+## DSIM Wrapped (2026-12)
+
+`GET /api/user/wrapped?tz=<IANA>&year=2026` (Bearer JWT; any other year is a 404). Shape and rules: `src/wrapped.ts`; reads: `server/db/wrapped.ts`. **No migration, no new tracking.** A UTC calendar year on `created_at`. Matches are `records` rows on either side of a duo (full AND auto-only) plus `match_participants`; `best` is `run_length = 'full'` only, and its rank comes from `recordRank` only when the run sits in the live season and the board's era (`boardPhysics`). An account without a `username` is never named as rival, partner or opponent.
+- **Caches**: the population read (match-count distribution for "top X%", `play_counts`, `user_activity` hours) is one in-flight promise for 1 h, dropped on failure; each account's answer is 10 min per user and zone, at most 2000 entries.
+- `tz` goes through `coerceWrappedTz` (shape + `Intl`), else 'UTC', and reaches SQL only as a bound parameter.
+- Caveat: playtime is `user_activity`, a lifetime counter that began 2026-08-09 (`PLAYTIME_SINCE`); offline practice runs were first kept 2026-09-05. Covered in `npm run dbtest` ("wrapped:").

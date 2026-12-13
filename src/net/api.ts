@@ -1,6 +1,7 @@
 import type { Replay } from '../sim/replay';
 import type { AwardRow } from '../awards';
 import type { EquippedBadge } from '../badges';
+import { WRAPPED_YEAR, type WrappedData } from '../wrapped';
 import type { RewardGrant } from '../rewards';
 import type { AccessGroup, BannerKind, ListedRoom, LiveRoom, RecentRecord, LockdownScope, SiteBanner, StaffRole } from './protocol';
 import type { ReportedUser, ReportRow } from '../report';
@@ -831,6 +832,48 @@ export const ENTITLEMENTS_CHANGED = 'dsim:entitlements';
 
 export function fetchRewards(): Promise<RewardStateDto> {
   return authedJson('/api/user/rewards');
+}
+
+/**
+ * DSIM WRAPPED (`src/wrapped.ts`): one signed-in player's year. The hour and day figures are
+ * bucketed in this browser's own IANA zone, so it is sent along.
+ *
+ * Answers a kind rather than throwing, because the page draws all three: `signedout` for no
+ * token or a 401 (the sign-in panel), `unavailable` for an older server without the route (404),
+ * no game server, a failure or a malformed answer (one line and Retry). Goes through
+ * `fetchAuthed` rather than `authedJson` only because the page needs the 401 told apart from the
+ * other failures, which `authedJson` folds into one message.
+ */
+export type WrappedFetch = { kind: 'ok'; data: WrappedData } | { kind: 'signedout' } | { kind: 'unavailable' };
+
+export async function fetchWrapped(year: number = WRAPPED_YEAR): Promise<WrappedFetch> {
+  const base = gameServerHttpUrl();
+  if (!base) return { kind: 'unavailable' };
+  let tz = 'UTC';
+  try {
+    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    /* an engine without the zone database: the server buckets in UTC and says so in `tz` */
+  }
+  try {
+    const token = await getAuthToken();
+    if (!token) return { kind: 'signedout' };
+    const res = await fetchAuthed(token, `${base}/api/user/wrapped?tz=${encodeURIComponent(tz)}&year=${year}`);
+    if (res.status === 401) return { kind: 'signedout' };
+    if (!res.ok) {
+      console.warn(`[wrapped] server returned ${res.status}`);
+      return { kind: 'unavailable' };
+    }
+    const data = (await res.json()) as WrappedData;
+    if (!data || typeof data !== 'object' || !data.totals || !data.rhythm || !data.ranked || !Array.isArray(data.best)) {
+      console.warn('[wrapped] malformed answer');
+      return { kind: 'unavailable' };
+    }
+    return { kind: 'ok', data };
+  } catch (e) {
+    console.warn('[wrapped]', e);
+    return { kind: 'unavailable' };
+  }
 }
 
 /** CLAIM one grant, and with `equip` wear it. Answers the account's whole reward state after. */

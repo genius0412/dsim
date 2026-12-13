@@ -131,6 +131,13 @@ export const HOME_STATS_KEY = 'decodesim.homeStats.v1';
 export const TOASTS_SEEN_KEY = 'decodesim.toastsSeen.v1';
 /** the board Leaderboards last showed, per game, so a bare `/records` opens on it (`src/ui/boardMemory.ts`) */
 export const RECORDS_BOARD_KEY = 'decodesim.recordsBoard.v1';
+/**
+ * A DEVELOPER SWITCH, NOT A STORED VALUE: `full` or `short` makes `/<game>/wrapped` draw a
+ * sample year instead of asking the server (`src/ui/wrapped/source.ts`). The app only READS it,
+ * and only on `localhost`/`127.0.0.1`; nothing writes it, so it is not in the inventory below
+ * and the privacy table does not list it.
+ */
+export const WRAPPED_SAMPLE_KEY = 'dsim.dev.wrappedSample';
 
 /**
  * THE INVENTORY, in the order the privacy page prints it: `necessary` first (the ones you

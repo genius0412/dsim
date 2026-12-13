@@ -1892,6 +1892,20 @@ body:has(.rm-screen):has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 .ds-menu-btn.primary .mh {
   color: var(--ds-accent-ink);
 }
+/* DSIM WRAPPED's home card (only inside its window, signed in): the keycap as ONE row, the label
+   left and "Open" right, smaller than the destinations above it so it does not read as a fifth */
+.ds-menu-btn.ds-home-wrapped {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--ds-s-3);
+  margin-top: var(--ds-s-3);
+  padding: var(--ds-s-3) var(--ds-s-5);
+}
+.ds-home-wrapped .ml {
+  font-size: var(--ds-t-lg);
+  letter-spacing: normal;
+}
 /* ---- section sub-nav (Configure) + tab strip (Records) ---------------- */
 .ds-subnav-layout {
   display: grid;

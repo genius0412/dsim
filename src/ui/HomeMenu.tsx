@@ -12,6 +12,7 @@ import { discordAvatarUrl, discordDisplayName, inDiscordActivity, type DiscordPa
 import { Logo } from './Logo';
 import { useDialog } from './useDialog';
 import { HOME_STATS_KEY } from '../storageKeys';
+import { WRAPPED_YEAR } from '../wrapped';
 
 /** the counts this device last saw (`HOME_STATS_KEY`), or null; validated field by field */
 function readSeenStats(): GlobalStats | null {
@@ -56,6 +57,7 @@ export function HomeMenu({
   settings,
   multiplayer,
   discord,
+  onWrapped,
   onNav,
   onGame,
   stage = false,
@@ -72,6 +74,8 @@ export function HomeMenu({
   /** running as a Discord Activity: the shared-lobby join button (top-left) with
    * the activity's current participants (empty until the SDK reports them) */
   discord: { people: DiscordParticipant[]; onJoin: () => void } | null;
+  /** open DSIM Wrapped; given only inside its window and signed in (`wrappedOpen`) */
+  onWrapped?: () => void;
   onNav: (n: ShellNav) => void;
   /** switch the selected game (DECODE / Chain Reaction) */
   onGame: (g: GameId) => void;
@@ -277,6 +281,14 @@ export function HomeMenu({
           </button>
         ))}
       </nav>
+
+      {/* DSIM WRAPPED, in its window only: one line and Open, under the keycaps it does not compete with */}
+      {onWrapped && (
+        <button className="ds-menu-btn ds-home-wrapped" onClick={onWrapped}>
+          <span className="ml">Your {WRAPPED_YEAR} on DSIM</span>
+          <span className="mh">Open</span>
+        </button>
+      )}
 
       {stage && links}
 

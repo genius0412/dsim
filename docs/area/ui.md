@@ -1606,3 +1606,23 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
     scrim's own React `onPointerDown`, so the scrim cannot reset the swallow (it is a timestamp);
     and `autoFocus` loses to the previous row's card when switching rows (its `useDialog` cleanup
     runs after the new card mounts), so View profile is focused from an effect declared after `useDialog`.
+
+## Wrapped (`/<game>/wrapped`, December 2026)
+
+- **Where.** The contract is `src/wrapped.ts` (which cards, in what order: `wrappedCards`); the page is
+  `src/ui/wrapped/` (`Wrapped.tsx` the player, `cards.tsx`, `charts.tsx`, `shareImage.ts`, `wrapped.css`).
+  Full screen outside the shell, like a replay; `App.tsx` mounts it as an early return. Close goes back
+  to the screen it was opened from (`history.back()`), Home from a cold link.
+- **A lazy chunk with its own sheet.** `Wrapped-*.js` + `Wrapped-*.css`, `bundleaudit` route `wrapped`.
+  Classes are `wr-*`, not `ds-*`, because the sheet is not `shell.css`; `uiaudit` scans `src/ui/wrapped/`.
+- **Sample data, no database.** On `localhost`/`127.0.0.1` only, `localStorage['dsim.dev.wrappedSample']`
+  = `full` (every card) or `short` (3 matches) draws `src/ui/wrapped/sample.ts` instead of fetching. Works
+  on `vite preview`. The key is `WRAPPED_SAMPLE_KEY`, read and never written, so it is not in the
+  privacy inventory.
+- **The window.** Home's card and the profile menu's row show only inside `wrappedOpen()` (Dec 15 to
+  Feb 1 08:00 UTC) and signed in. The page answers at any time.
+- **Rules it keeps.** One card at a time, no auto-advance. A card change is a screen arrival
+  (`--ds-dur-screen`, opacity and a 12px slide); a hero counts up once (600 ms); neither under reduced
+  motion. Bars start at 0; the rating line is the one figure on its own range, with its ends and peak
+  printed. A game in a figure wears `--ds-viz-1/2/3` (decode/chain/biobuzz). The share image is
+  1080×1350 on the category-3 tokens, read at draw time, in the app's fonts.

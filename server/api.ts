@@ -16,6 +16,8 @@ import { LAN_UPLOADS } from './lanUploads';
 import { normalizeUsername } from './usernameRules';
 import { handleCompetitionApi, placementsOf } from './competitions';
 import { dbEnabled } from './db/pool';
+import { coerceWrappedTz, getWrapped } from './db/wrapped';
+import { WRAPPED_YEAR } from '../src/wrapped';
 import { RATE_SWEEP_EVERY_MS, sweepGate } from './sweepGate';
 import {
   acceptFriendRequest,
@@ -157,6 +159,7 @@ const SITE_WRITE_EXEMPT = new Set(['/api/kofi/webhook', '/api/user/delete', '/ap
  *   GET  /api/username-available?u=<name>    — is a username free + valid-format?
  *   GET  /api/profile/<username>             — public profile by username (handle+id)
  *   GET  /api/profile/<username>/stats?season=<n> — one user's stats, by username
+ *   GET  /api/user/wrapped?tz=<IANA>&year=2026 — your year in review (Bearer JWT)
  *   GET  /api/user/settings                  — your synced settings (Bearer JWT)
  *   POST /api/user/settings {settings, caps?} — save your settings (Bearer JWT); without
  *                                              `caps: ['robotImport']` an older build's save is
@@ -863,6 +866,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       return json(200, { title: null }), true;
     }
 
+    /** DSIM Wrapped: one signed-in account's 2026. New route, so an older client never calls it. */
+    if (url.pathname === '/api/user/wrapped' && req.method === 'GET') {
+      const user = await verifyAuthToken(bearer(req));
+      if (!user) return json(401, { error: 'sign in required' }), true;
+      const year = url.searchParams.get('year');
+      if (year !== null && year !== String(WRAPPED_YEAR)) return json(404, { error: 'No Wrapped for that year.' }), true;
+      if (!dbEnabled) return json(503, { error: 'Wrapped needs the database.' }), true;
+      await ensureProfile(user.userId, user.handle);
+      return json(200, await getWrapped(user.userId, coerceWrappedTz(url.searchParams.get('tz')))), true;
+    }
     /**
      * THE REWARD LEDGER (0048). GET is everything the claim dialog and the appearance page
      * read at once — pending grants, badge counts, what is worn, the trophy case. POST claim

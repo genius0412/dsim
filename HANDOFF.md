@@ -1,4 +1,16 @@
-# HANDOFF — 2026-12-07 (Nothing after a ranked buzzer is charged; ranked rematch unrated)
+# HANDOFF — 2026-12-13 (DSIM Wrapped 2026)
+
+**State: on origin/alpha (feat/wrapped merged as one commit). Every gate green: npm test, build, dbtest (28 "wrapped:" checks), uiaudit, docaudit, bundleaudit, contrast, siteaudit, server:check. NOT on main or production.**
+
+- **What:** a signed-in player's 2026 as up to 11 cards at `/<game>/wrapped`, ending on a summary with a 1080×1350 PNG (Download, and Share where the browser can share files). Short version (4 cards) under 5 matches.
+- **Contract:** `src/wrapped.ts` (shape, window, `wrappedCards`). Server: `server/db/wrapped.ts` + `GET /api/user/wrapped?tz&year=2026`, no migration, per-user cache 10 min, population cache 1 h. Client: lazy chunk `src/ui/wrapped/`, full screen outside the shell; budget `wrapped` in bundleaudit.
+- **Window:** home card and profile-menu item show 2026-12-15 → 2027-02-01 08:00 UTC, signed in. The page answers any time.
+- **Sample without a database:** on localhost, `localStorage['dsim.dev.wrappedSample'] = 'full' | 'short'`, then `/decode/wrapped` (works on `vite preview`). `.claude/launch.json` has `build-preview` (port 4173).
+- **Caveats shown in the UI:** playtime counts from 2026-08-09 (`user_activity`), community games from 2026-09-25 (`play_counts`).
+- **Checked by eye** (browser pane, both themes, 1280×800 and 375×812): every card, the short version, the share PNG. **Not checked:** the route against real Neon data, the Web Share sheet, gamepad navigation, phone Home height with the Wrapped card showing.
+- **Next:** dsim-alpha deploy (server route). Production needs the alpha→main merge and the owner's deploy before 2026-12-15 for the window to open there.
+
+# HANDOFF (older) — 2026-12-07 (Nothing after a ranked buzzer is charged; ranked rematch unrated)
 
 **State: alpha 79c3b84c, main 23dc4bdb (ce941ef4 ported as 248a1d4c). All six checks green on both. NOT deployed: production and dsim-alpha both need the server redeployed.**
 

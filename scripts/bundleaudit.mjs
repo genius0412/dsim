@@ -62,6 +62,8 @@
  *                content scans. ⚠️ THIS BUCKET IS WHY THE SPLIT HOLDS: without a route of its
  *                own the console's growth would land in `other`, whose near-zero baseline is
  *                meant to catch a chunk nobody meant to create.
+ *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
+ *                a year. Lazy for the reason `admin` is, matched by FILENAME before the content scans.
  *   postfx     — BIOBUZZ 3D's POST-PROCESSING (`renderPost-*.js`, 2026-09-27): ambient occlusion and
  *                bloom, the Extreme tier's two effects, reached only through `renderScene.ts`'s
  *                `import('./renderPost')` and fetched only when one of them is on. It imports
@@ -213,6 +215,10 @@ function routeFor(file, buf) {
   // `src/ui/Competitions.tsx` (the list, a competition's page, its editor and the join screen),
   // and Vite names the chunk after it. The call bar and its one read are in main on purpose.
   if (/^Competitions-[^/]*\.js$/.test(base)) return 'competitions';
+  // DSIM WRAPPED (`src/ui/wrapped/`), by FILENAME like the console: `App.tsx` lazy-loads
+  // `src/ui/wrapped/Wrapped.tsx` (the cards, the figures, the share-image drawer and the two sample
+  // years), and Vite names the chunk after it. Main carries the route, `wrappedOpen` and two buttons.
+  if (/^Wrapped-[^/]*\.js$/.test(base)) return 'wrapped';
   // The post-processing chunk (AO + bloom), by FILENAME: Vite names it after `renderPost.ts`, and
   // it imports three.js from `renderScene-*.js` instead of containing it, so no content marker
   // here would recognise it. If a future chunking ever merged it into the scene chunk, the name
@@ -786,6 +792,10 @@ const BASELINE = {
   // (`manual.ts` tables, the card/DQ pass, the new copy, the RP columns, the desk's ranking form
   // and the editor's scheme section). Still lazy; no `manual-*.js` chunk of its own.
   competitions: { gzip: 26.34 * 1000 },
+  // 2026-12-13: NEW, DSIM Wrapped (`src/ui/wrapped/`), MEASURED on the build that introduced it:
+  // `Wrapped-*.js` 11.65, the page, its eleven cards, the HTML/SVG figures, the share-image drawer
+  // and the two sample years. Lazy, so a player who never opens it downloads none of it.
+  wrapped: { gzip: 11.65 * 1000 },
   // 2026-10-01: NEW, the robot importer (lane 3 of `docs/robot-import-plan.md`). MEASURED with
   // `npm run bundleaudit:importer` (the app plus `engineLoader.ts` as an entry, because no screen
   // imports the loader yet; a plain production build reports both routes absent). The engine

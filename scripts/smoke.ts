@@ -20157,6 +20157,84 @@ const recordDrive: CommandSource = (tick) => {
     sense.includes("if (unit === 'gameh') return !isTouch() || tabletWide();") && sense.includes('return !isTouch();'));
 }
 
+/** DSIM WRAPPED (`src/wrapped.ts`, `src/ui/wrapped/`): which cards a player sees, the helpers the
+ *  server fills the year with, and the route that reaches it. */
+{
+  const W = await import('../src/wrapped');
+  const { SAMPLE_FULL, SAMPLE_SHORT } = await import('../src/ui/wrapped/sample');
+  const F = await import('../src/ui/wrapped/format');
+  const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+  const ALL = ['title', 'time', 'game', 'best', 'ranked', 'people', 'rhythm', 'badges', 'standing', 'community', 'summary'];
+  check('wrapped: the full sample shows every card, in order', same(W.wrappedCards(SAMPLE_FULL), ALL), W.wrappedCards(SAMPLE_FULL).join());
+  check('wrapped: the short sample is the short version (title, time, DSIM’s year, summary)',
+    W.wrappedShort(SAMPLE_SHORT) && same(W.wrappedCards(SAMPLE_SHORT), ['title', 'time', 'community', 'summary']), W.wrappedCards(SAMPLE_SHORT).join());
+  const bare = { ...SAMPLE_FULL, ranked: { ...SAMPLE_FULL.ranked, matches: 0, wins: 0, losses: 0 }, badges: [], rival: null, partner: null };
+  check('wrapped: no ranked, no badges and nobody named drops exactly those three cards',
+    same(W.wrappedCards(bare), ALL.filter((c) => c !== 'ranked' && c !== 'badges' && c !== 'people')), W.wrappedCards(bare).join());
+  check('wrapped: a rival alone or a partner alone still shows the people card',
+    W.wrappedCards({ ...bare, rival: SAMPLE_FULL.rival }).includes('people') && W.wrappedCards({ ...bare, partner: SAMPLE_FULL.partner }).includes('people'));
+  check('wrapped: fewer than three active days drops the rhythm card',
+    !W.wrappedCards({ ...SAMPLE_FULL, rhythm: { ...SAMPLE_FULL.rhythm, activeDays: 2 } }).includes('rhythm'));
+  // the samples add up the way the server's numbers do, so a card that sums them is checked too
+  for (const [name, d] of [['full', SAMPLE_FULL], ['short', SAMPLE_SHORT]] as const) {
+    const games = Object.values(d.totals.byGame);
+    check(`wrapped: the ${name} sample's games sum to its totals, and its months to its matches`,
+      games.reduce((n, g) => n + g.matches, 0) === d.totals.matches && games.reduce((n, g) => n + g.seconds, 0) === d.totals.seconds &&
+        d.rhythm.byMonth.length === 12 && d.rhythm.byHour.length === 24 && d.rhythm.byMonth.reduce((n, x) => n + x, 0) === d.totals.matches);
+  }
+  check('wrapped: the full sample’s rating series is within the 60-point cap and peaks at its stated peak',
+    SAMPLE_FULL.ranked.series.length <= 60 && Math.max(...SAMPLE_FULL.ranked.series) === SAMPLE_FULL.ranked.peak?.rating);
+
+  // downsample: at most `max`, first and last kept
+  const xs = Array.from({ length: 200 }, (_, i) => i * 3);
+  const ds = W.downsample(xs, 60);
+  check('wrapped: downsample keeps at most max points, the first and the last', ds.length === 60 && ds[0] === 0 && ds[59] === 597, `${ds.length} ${ds[0]} ${ds[59]}`);
+  check('wrapped: downsample of a short series is a copy', same(W.downsample([3, 1, 2], 60).map(String), ['3', '1', '2']) && W.downsample(xs) !== xs);
+  check('wrapped: downsample to two is the ends', same(W.downsample([5, 6, 7, 8, 9], 2).map(String), ['5', '9']));
+  check('wrapped: downsample is never longer than max', [61, 100, 999].every((n) => W.downsample(Array.from({ length: n }, (_, i) => i), 60).length <= 60));
+
+  // longestStreak: across a month boundary, and broken by a gap
+  const s1 = W.longestStreak(['2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02']);
+  check('wrapped: a streak runs across a month boundary', s1.length === 4 && s1.end === '2026-11-02', JSON.stringify(s1));
+  const s2 = W.longestStreak(['2026-08-01', '2026-08-02', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-09']);
+  check('wrapped: a gap ends a streak, and the longer run wins', s2.length === 3 && s2.end === '2026-08-06', JSON.stringify(s2));
+  const s3 = W.longestStreak([]);
+  check('wrapped: no days is no streak', s3.length === 0 && s3.end === null);
+
+  // topPercent: nobody is "top 0%", and alone is "top 100%"
+  const ten = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+  check('wrapped: one player alone is top 100%', W.topPercent(5, [5]) === 100);
+  check('wrapped: the best of ten is top 10%, the worst top 100%', W.topPercent(10, ten) === 10 && W.topPercent(1, ten) === 100);
+  check('wrapped: the best of a thousand is top 1%, never 0', W.topPercent(1000, Array.from({ length: 1000 }, (_, i) => 1000 - i)) === 1);
+  check('wrapped: a tie counts nobody ahead', W.topPercent(5, [5, 5, 5]) === 34);
+  check('wrapped: an empty population is top 100%', W.topPercent(3, []) === 100);
+
+  // the words the cards and the share image print
+  check('wrapped: time reads in hours and minutes', F.fmtHM(148_320) === '41 h 12 m' && F.fmtHM(1_140) === '19 m' && F.fmtHM(0) === '0 m');
+  check('wrapped: a calendar day reads as written, whatever the zone', F.fmtDay(W.PLAYTIME_SINCE) === 'Aug 9' && F.fmtDay('2026-11-03') === 'Nov 3');
+  check('wrapped: an instant reads as its day in the year’s zone', F.fmtAt('2026-09-14T23:02:00Z', 'America/New_York') === 'Sep 14' && F.fmtAt('2026-09-14T23:02:00Z', 'Asia/Tokyo') === 'Sep 15');
+  check('wrapped: the summary has four to six values, full or short',
+    [SAMPLE_FULL, SAMPLE_SHORT].every((d) => { const n = F.headlines(d).length; return n >= 4 && n <= 6; }), [SAMPLE_FULL, SAMPLE_SHORT].map((d) => F.headlines(d).length).join());
+  check('wrapped: the split lists every game played, most matches first', F.gameSplit(SAMPLE_FULL).map((g) => g.game).join() === 'biobuzz,decode,chain' && F.gameSplit(SAMPLE_SHORT).length === 1);
+
+  // the route, the lazy chunk, the sample switch and the window
+  const app = readFileSync('src/ui/App.tsx', 'utf8').replace(/\r\n/g, '\n');
+  const { LEGACY_SEGMENTS } = await import('./siteroutes.mjs');
+  check('wrapped: /wrapped is routed both ways and kept by the static host',
+    app.includes("if (rest.startsWith('/wrapped')) return at('wrapped');") && app.includes("case 'wrapped':\n      return '/wrapped';") && (LEGACY_SEGMENTS as string[]).includes('wrapped'));
+  check('wrapped: the page is a lazy chunk, never a static import',
+    app.includes("lazy(() => import('./wrapped/Wrapped'))") && !/^import [^\n]*'\.\/wrapped\/Wrapped'/m.test(app));
+  check('wrapped: both entry points hang off `wrappedOpen()`, and Home’s only when signed in',
+    app.includes("const openWrapped = wrappedOpen() ?") && app.includes('onWrapped={signedIn ? openWrapped : undefined}') && app.includes('onWrapped={openWrapped}'));
+  check('wrapped: the window opens on Dec 15 and closes before February', !W.wrappedOpen(Date.parse('2026-12-14T23:59:59Z')) && W.wrappedOpen(Date.parse('2026-12-15T00:00:00Z')) && W.wrappedOpen(Date.parse('2027-01-31T12:00:00Z')) && !W.wrappedOpen(Date.parse('2027-02-01T08:00:00Z')));
+  const src = readFileSync('src/ui/wrapped/source.ts', 'utf8');
+  check('wrapped: the sample year answers on a local host only',
+    src.includes("host !== 'localhost' && host !== '127.0.0.1'") && src.includes('WRAPPED_SAMPLE_KEY'));
+  const img = readFileSync('src/ui/wrapped/shareImage.ts', 'utf8');
+  check('wrapped: the share image reads its colours off the category-3 tokens, never a hex',
+    ['--ds-stage-bg', '--ds-on-field', '--ds-on-field-dim', '--ds-on-field-accent'].every((t) => img.includes(`'${t}'`)) && !/#[0-9a-fA-F]{6}\b/.test(img.replace(/\/\*[\s\S]*?\*\//g, '')) && img.includes('document.fonts.ready'));
+}
+
 /** THE BREADCRUMB TRAIL (`src/ui/crumbs.ts`): what the app bar shows is also where "up" goes. */
 {
   const { crumbsFor, parentOf } = await import('../src/ui/crumbs');
@@ -28164,7 +28242,7 @@ const dumperSetup = (): RobotSetup => {
     check('ga: every known route shape is unchanged',
       ['/', '/decode', '/decode/modes', '/chain/configure/robot', '/decode/configure/controls', '/biobuzz/records/career', '/decode/records/leaderboard', '/decode/record', '/decode/duo-record',
         '/decode/ranked', '/decode/lobby', '/decode/rooms', '/decode/download', '/decode/privacy', '/decode/terms', '/decode/donate', '/decode/changelogs', '/decode/account', '/decode/account/appearance',
-        '/decode/account/reset', '/decode/account/verify', '/decode/admin', '/decode/competitions', '/decode/replay', '/decode/play', '/decode/contributors', '/decode/lan', '/decode/discord-lobbies'].every((p) => gaPathOf(p) === normalizePath(p)));
+        '/decode/account/reset', '/decode/account/verify', '/decode/admin', '/decode/competitions', '/decode/replay', '/decode/play', '/decode/contributors', '/decode/lan', '/decode/discord-lobbies', '/decode/wrapped'].every((p) => gaPathOf(p) === normalizePath(p)));
   }
 
   // 7b. ⚠️ THE PAGE-VIEW SCRUBBERS (`src/pageviews.ts`).

@@ -1,0 +1,731 @@
+/* =====================================================================
+   DSIM WRAPPED (`src/ui/wrapped/`) — a lazy chunk's own sheet: it ships with the page, never in
+   the main bundle. `wr-` classes, not `ds-`, for that reason (`uiaudit`'s ds-outside-shell rule).
+
+   The look is type, space and one figure per card: no gradients, glow, confetti or particles.
+   Colour is tokens only. A game's segment in a figure wears its `--ds-viz-*` fill (category 2:
+   fixed in both themes, 3:1 or better against either panel), everything else the accent or
+   `--ds-line-strong`.
+
+   THE DISPLAY TIER. The hero figures are bigger than `--ds-t-2xl` by design, like the home
+   wordmark; they are the three `--wr-*` sizes below and nothing else, each clamped on BOTH axes
+   so a short laptop window shrinks them before the card runs out of height.
+
+   MOTION. A card arriving is a screen arriving (`docs/ui-standard.md` §7): `--ds-dur-screen`,
+   entry only, opacity plus a short `transform`. None under reduced motion.
+   ===================================================================== */
+.wr-stage {
+  /* 60px keeps a three-digit-hour time (`312 h 40 m`) on one line in a 440px card */
+  --wr-hero: clamp(36px, min(11vw, 8vh), 60px);
+  --wr-word: clamp(28px, min(8vw, 5.5vh), 44px);
+  --wr-year: clamp(72px, min(24vw, 15vh), 128px);
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: var(--ds-bg);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+  overflow: hidden;
+}
+/* the column: progress, card, the two step buttons. 472 = a 440px card and its 16px gutters. */
+.wr-frame {
+  width: 100%;
+  max-width: 472px;
+  height: 100%;
+  max-height: 840px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-4);
+  box-sizing: border-box;
+}
+
+/* ---- progress + close ---- */
+.wr-top {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.wr-progress {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: var(--ds-s-1);
+}
+/* a segment is a 24px-tall button with a 4px bar drawn in its middle, so the target is not 4px */
+.wr-seg {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ds-round-sm);
+  background: none;
+  cursor: pointer;
+}
+.wr-seg::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  height: 4px;
+  border-radius: var(--ds-round-full);
+  background: var(--ds-line-strong);
+}
+.wr-seg.done::before,
+.wr-seg.on::before {
+  background: var(--ds-accent);
+}
+.wr-seg.idle {
+  cursor: default;
+}
+.wr-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ds-s-2);
+}
+
+/* ---- the card ---- */
+.wr-card-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+.wr-card-slot:focus {
+  outline: none;
+}
+.wr-card {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* the content is one group, centred in the card: a tall card on a desktop window otherwise
+     opened a band of empty panel between the headline and its figure */
+  justify-content: center;
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-5);
+  box-sizing: border-box;
+  background: var(--ds-panel);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round-lg);
+  box-shadow: var(--ds-block);
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+}
+.wr-card.in-next {
+  animation: wr-in-next var(--ds-dur-screen) var(--ds-ease) both;
+}
+.wr-card.in-prev {
+  animation: wr-in-prev var(--ds-dur-screen) var(--ds-ease) both;
+}
+@keyframes wr-in-next {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes wr-in-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-card.in-next,
+  .wr-card.in-prev {
+    animation: none;
+  }
+}
+
+/* ---- type ---- */
+.wr-eyebrow {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+  letter-spacing: var(--ds-track-caps);
+  line-height: var(--ds-lh-tight);
+  text-transform: uppercase;
+  color: var(--ds-mut);
+}
+.wr-hero {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-hero);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wr-hero.word {
+  font-family: var(--ds-font-ui);
+  font-size: var(--wr-word);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wr-hero.word.wr-handle {
+  font-family: var(--ds-font-mono);
+  font-weight: 700;
+}
+.wr-hero-unit {
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-lg);
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--ds-mut);
+}
+.wr-line {
+  margin: 0;
+  font-size: var(--ds-t-control);
+  line-height: var(--ds-lh-prose);
+  color: var(--ds-ink-dim);
+}
+.wr-place {
+  margin: 0;
+  font-size: var(--ds-t-control);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  color: var(--ds-accent);
+}
+/* the figure sits under the headline, a section's gap below it */
+.wr-fig {
+  margin-top: var(--ds-s-6);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.wr-fig-label {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-xs);
+  letter-spacing: var(--ds-track-caps);
+  line-height: var(--ds-lh-tight);
+  text-transform: uppercase;
+  color: var(--ds-mut);
+}
+
+/* ---- label / value rows ---- */
+.wr-values {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.wr-values > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--ds-s-3);
+  padding-top: var(--ds-s-2);
+  border-top: 1px solid var(--ds-line);
+}
+.wr-values dt {
+  flex: none;
+  font-size: var(--ds-t-sm);
+  color: var(--ds-mut);
+}
+.wr-values dd {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--ds-t-control);
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- a game's colour ---- */
+.wr-g-decode {
+  --wr-c: var(--ds-viz-1);
+}
+.wr-g-chain {
+  --wr-c: var(--ds-viz-2);
+}
+.wr-g-biobuzz {
+  --wr-c: var(--ds-viz-3);
+}
+
+/* ---- one bar split by game ---- */
+.wr-split {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.wr-split-bar {
+  display: flex;
+  gap: var(--ds-s-1);
+  height: 12px;
+}
+.wr-split-seg {
+  flex: var(--wr-v) 0 0;
+  min-width: 4px;
+  border-radius: var(--ds-round-full);
+  background: var(--wr-c);
+}
+.wr-legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.wr-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  font-size: var(--ds-t-control);
+}
+.wr-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--ds-round-sm);
+  background: var(--wr-c);
+}
+.wr-legend-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wr-legend-val {
+  font-weight: 600;
+}
+
+/* ---- labelled horizontal bars ---- */
+.wr-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.wr-rows li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: var(--ds-s-1) var(--ds-s-3);
+}
+.wr-row-label {
+  min-width: 0;
+  font-size: var(--ds-t-sm);
+  color: var(--ds-ink-dim);
+}
+.wr-rows .on .wr-row-label {
+  font-weight: 700;
+  color: var(--ds-ink);
+}
+.wr-row-val {
+  font-size: var(--ds-t-control);
+  font-weight: 700;
+}
+.wr-row-track {
+  grid-column: 1 / -1;
+  height: 8px;
+  border-radius: var(--ds-round-full);
+  background: var(--ds-tile);
+}
+.wr-row-fill {
+  display: block;
+  width: calc(var(--wr-v) * 100%);
+  height: 100%;
+  border-radius: var(--ds-round-full);
+  background: var(--ds-line-strong);
+}
+.wr-rows .on .wr-row-fill {
+  background: var(--ds-accent);
+}
+.wr-rows .wr-row-fill[class*='wr-g-'] {
+  background: var(--wr-c);
+}
+
+/* ---- columns (months, hours) ---- */
+.wr-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--ds-s-1);
+}
+.wr-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-1);
+}
+/* the 16px on top is the room the tallest column's value is printed in */
+.wr-col-plot {
+  height: 64px;
+  padding-top: var(--ds-s-4);
+  display: flex;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--ds-line);
+}
+.wr-cols.hours .wr-col-plot {
+  height: 40px;
+}
+.wr-col-bar {
+  position: relative;
+  width: 100%;
+  height: calc(var(--wr-v) * 100%);
+  border-radius: var(--ds-round-sm) var(--ds-round-sm) 0 0;
+  background: var(--ds-line-strong);
+}
+.wr-col.on .wr-col-bar {
+  background: var(--ds-accent);
+}
+.wr-col-val {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translate(-50%, -4px);
+  font-size: var(--ds-t-xs);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  white-space: nowrap;
+  color: var(--ds-accent);
+}
+.wr-col-label {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-xs);
+  line-height: var(--ds-lh-tight);
+  text-align: center;
+  white-space: nowrap;
+  color: var(--ds-mut);
+}
+
+/* ---- the rating line ---- */
+.wr-spark {
+  padding-top: var(--ds-s-4);
+}
+.wr-spark-plot {
+  position: relative;
+  height: 72px;
+}
+.wr-spark-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.wr-spark-line {
+  fill: none;
+  stroke: var(--ds-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.wr-spark-dot {
+  position: absolute;
+  left: calc(var(--wr-x) * 100%);
+  top: calc(var(--wr-y) * 100%);
+  width: 8px;
+  height: 8px;
+  border-radius: var(--ds-round-full);
+  background: var(--ds-accent);
+  transform: translate(-50%, -50%);
+}
+.wr-spark-peak {
+  position: absolute;
+  left: clamp(16px, calc(var(--wr-x) * 100%), calc(100% - 16px));
+  top: calc(var(--wr-y) * 100%);
+  transform: translate(-50%, calc(-100% - 8px));
+  font-size: var(--ds-t-xs);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  color: var(--ds-accent);
+}
+.wr-spark-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--ds-s-1);
+  font-size: var(--ds-t-xs);
+  color: var(--ds-mut);
+}
+
+/* ---- the population track ---- */
+.wr-pct {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-1);
+}
+.wr-pct-track {
+  display: flex;
+  justify-content: flex-end;
+  height: 12px;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round-full);
+  background: var(--ds-tile);
+  overflow: hidden;
+}
+.wr-pct-fill {
+  width: calc(var(--wr-v) * 100%);
+  min-width: 4px;
+  border-radius: var(--ds-round-full);
+  background: var(--ds-accent);
+}
+.wr-pct-ends {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--ds-track-caps);
+  color: var(--ds-mut);
+}
+
+/* ---- badges ---- */
+.wr-badges {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-s-4);
+}
+.wr-badges li {
+  width: 88px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ds-s-2);
+  text-align: center;
+}
+.wr-badge-name {
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+  line-height: var(--ds-lh-heading);
+}
+
+/* ---- the title card ---- */
+.wr-title {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--ds-s-5);
+}
+.wr-mark {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.wr-wordmark {
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  letter-spacing: var(--ds-track-tight);
+  line-height: var(--ds-lh-tight);
+}
+.wr-hero.wr-year {
+  margin-top: var(--ds-s-2);
+  font-size: var(--wr-year);
+}
+.wr-name {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  overflow-wrap: anywhere;
+}
+.wr-user {
+  margin: 0;
+  font-size: var(--ds-t-control);
+  color: var(--ds-mut);
+}
+
+/* ---- people ---- */
+.wr-person {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.wr-person + .wr-person {
+  margin-top: var(--ds-s-6);
+  padding-top: var(--ds-s-4);
+  border-top: 1px solid var(--ds-line);
+}
+
+/* ---- the summary ---- */
+.wr-summary {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--ds-s-4);
+  cursor: default;
+}
+.wr-summary-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-1);
+}
+.wr-summary-mark {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  margin-bottom: var(--ds-s-2);
+}
+.wr-logo {
+  display: inline-flex;
+}
+.wr-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-3) var(--ds-s-4);
+}
+.wr-grid > div {
+  min-width: 0;
+  padding-top: var(--ds-s-2);
+  border-top: 1px solid var(--ds-line);
+}
+.wr-grid dt {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-xs);
+  letter-spacing: var(--ds-track-caps);
+  line-height: var(--ds-lh-tight);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ds-mut);
+}
+.wr-grid dd {
+  margin: var(--ds-s-1) 0 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wr-actions {
+  margin-top: var(--ds-s-5);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-s-2);
+}
+.wr-fail {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ds-danger);
+}
+
+/* ---- the step buttons ---- */
+.wr-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-s-3);
+}
+.wr-step {
+  min-width: 56px;
+  font-size: var(--ds-t-lg);
+}
+.wr-count {
+  font-size: var(--ds-t-sm);
+  color: var(--ds-mut);
+}
+
+/* ---- signed out, unavailable, loading ---- */
+.wr-message {
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-s-4);
+  text-align: center;
+  cursor: default;
+}
+.wr-message-text {
+  margin: 0;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+}
+.wr-skeleton {
+  cursor: default;
+}
+.wr-skel {
+  display: block;
+  border-radius: var(--ds-round-sm);
+  background: var(--ds-tile);
+}
+.wr-skel.eyebrow {
+  width: 36%;
+  height: 12px;
+}
+.wr-skel.hero {
+  width: 72%;
+  height: 56px;
+}
+.wr-skel.line {
+  width: 52%;
+  height: 16px;
+}
+
+/* ---- a phone: the card is the screen ---- */
+@media (max-width: 520px) {
+  .wr-frame {
+    max-width: none;
+    max-height: none;
+    padding: var(--ds-s-2) 0 var(--ds-s-3);
+  }
+  .wr-top,
+  .wr-nav {
+    padding: 0 var(--ds-s-3);
+  }
+  .wr-card {
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: var(--ds-s-5) var(--ds-s-4);
+  }
+}
+/* ---- a short window: tighter before anything has to scroll ---- */
+@media (max-height: 680px) {
+  .wr-frame {
+    gap: var(--ds-s-2);
+    padding-top: var(--ds-s-2);
+    padding-bottom: var(--ds-s-2);
+  }
+  .wr-card {
+    gap: var(--ds-s-2);
+    padding: var(--ds-s-4);
+  }
+  .wr-fig,
+  .wr-summary {
+    gap: var(--ds-s-2);
+  }
+  .wr-col-plot {
+    height: 48px;
+  }
+  .wr-cols.hours .wr-col-plot {
+    height: 32px;
+  }
+  .wr-spark-plot {
+    height: 48px;
+  }
+}

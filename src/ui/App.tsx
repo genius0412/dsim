@@ -54,6 +54,13 @@ const ImportEditor = lazy(() => import('../robotImport/ui/ImportEditor'));
  */
 const Competitions = lazy(() => import('./Competitions'));
 const CompMatchPlay = lazy(() => import('./Competitions').then((m) => ({ default: m.CompMatchPlay })));
+/**
+ * DSIM WRAPPED (`/<game>/wrapped`, `src/ui/wrapped/`), lazy for the reason `Admin` is: a page each
+ * player opens once or twice a year, with its own sheet, cards and share-image drawer.
+ * `bundleaudit` routes the chunk to `wrapped`.
+ */
+const Wrapped = lazy(() => import('./wrapped/Wrapped'));
+import { wrappedOpen } from '../wrapped';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import type { RobotSpec } from '../types';
 import { Announcements } from './Announcements';
@@ -222,6 +229,8 @@ type Screen =
   | 'competitions'
   /** `/competitions/<slug>/play`: joining a called competition match. Full screen, like ranked. */
   | 'compmatch'
+  /** `/wrapped`: the player's year in review (`src/ui/wrapped/`). Full screen, outside the shell. */
+  | 'wrapped'
   /** a game's own alpha-only dev route (`GameModule.devRoutes`) */
   | 'dev';
 
@@ -356,6 +365,8 @@ function screenSuffix(screen: Screen, a: RouteArgs): string {
       return a.sub ? `/competitions/${a.sub}` : '/competitions';
     case 'compmatch':
       return a.sub ? `/competitions/${a.sub}/play` : '/competitions';
+    case 'wrapped':
+      return '/wrapped';
     case 'dev':
       return a.dev ?? '';
   }
@@ -442,6 +453,7 @@ function parseScreen(rest: string): { screen: Screen } & RouteArgs {
   if (rest.startsWith('/account/appearance')) return at('account', { sub: 'appearance' });
   if (rest.startsWith('/account')) return at('account');
   if (rest.startsWith('/admin')) return at('admin');
+  if (rest.startsWith('/wrapped')) return at('wrapped');
   // /play (a live game) can't be restored without a session ⇒ home
   return at('home');
 }
@@ -872,6 +884,23 @@ export function App() {
 
   /** open a player's public profile page (/profile/<username>) */
   const openProfile = (username: string): void => navigate('profile', { username });
+
+  /**
+   * WHERE WRAPPED'S CLOSE GOES: back to the screen it was opened from, which is the history entry
+   * before it, so Back and Close agree. Opened straight from a link (nothing before it in this app),
+   * Close goes Home rather than off the site.
+   */
+  const wrappedFrom = useRef<{ screen: Screen; route: RouteArgs } | null>(null);
+  useEffect(() => {
+    if (screen !== 'wrapped' && screen !== 'game') wrappedFrom.current = { screen, route };
+  }, [screen, route]);
+  const closeWrapped = (): void => {
+    const from = wrappedFrom.current;
+    if (from && isWebHistory) window.history.back();
+    else navigate(from?.screen ?? 'home', from?.route ?? {});
+  };
+  /** the entry points (Home's card, the profile menu) show inside the window, signed in */
+  const openWrapped = wrappedOpen() ? (): void => navigate('wrapped') : undefined;
   /** the rail and the home menu. PROFILE lands on its Appearance page — the "profile" half of
    *  the destination (`ProfileTabs`); the rest map one to one. */
   const goNav = (n: ShellNav): void =>
@@ -2333,6 +2362,7 @@ export function App() {
       onChangeServer={(id) => update({ ...settings, preferredServerId: id })}
       onAccount={() => navigate('account')}
       onAppearance={() => navigate('account', { sub: 'appearance' })}
+      onWrapped={openWrapped}
     />
   ) : (
     <ServerMenu
@@ -2457,6 +2487,17 @@ export function App() {
           />
         </LoadBoundary>
       </>
+    );
+  }
+  if (screen === 'wrapped') {
+    return fullScreen(
+      <>
+        {/* the account, for the reason the ranked screen mounts it: this is an early return */}
+        {authEnabled && <AccountSync onUser={onSyncUser} onLoad={onSyncLoad} seed={onSyncSeed} />}
+        <LoadBoundary what="your year" fallback={<p className="ds-loading">Loading…</p>}>
+          <Wrapped onClose={closeWrapped} />
+        </LoadBoundary>
+      </>,
     );
   }
   if (screen === 'replay' && (route.replayId || replayObj)) {
@@ -2604,6 +2645,7 @@ export function App() {
           stage={stageView === 'home'}
           multiplayer={multiplayer}
           discord={inActivity ? { people: discordPeople, onJoin: joinDiscordLobby } : null}
+          onWrapped={signedIn ? openWrapped : undefined}
           onNav={goNav}
           onGame={(g) => {
             update(switchGame(settings, g));

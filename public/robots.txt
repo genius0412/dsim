@@ -25,6 +25,7 @@ Disallow: /decode/watch
 Disallow: /decode/replay/
 Disallow: /decode/account
 Disallow: /decode/admin
+Disallow: /decode/wrapped
 Disallow: /chain/play
 Disallow: /chain/lobby
 Disallow: /chain/record$
@@ -34,6 +35,7 @@ Disallow: /chain/watch
 Disallow: /chain/replay/
 Disallow: /chain/account
 Disallow: /chain/admin
+Disallow: /chain/wrapped
 Disallow: /biobuzz/play
 Disallow: /biobuzz/lobby
 Disallow: /biobuzz/record$
@@ -43,6 +45,7 @@ Disallow: /biobuzz/watch
 Disallow: /biobuzz/replay/
 Disallow: /biobuzz/account
 Disallow: /biobuzz/admin
+Disallow: /biobuzz/wrapped
 Disallow: /biobuzz/gallery
 Disallow: /admin
 
