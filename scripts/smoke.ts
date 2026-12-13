@@ -20231,8 +20231,8 @@ const recordDrive: CommandSource = (tick) => {
   check('wrapped: the sample year answers on a local host only',
     src.includes("host !== 'localhost' && host !== '127.0.0.1'") && src.includes('WRAPPED_SAMPLE_KEY'));
   const img = readFileSync('src/ui/wrapped/shareImage.ts', 'utf8');
-  check('wrapped: the share image reads its colours off the category-3 tokens, never a hex',
-    ['--ds-stage-bg', '--ds-on-field', '--ds-on-field-dim', '--ds-on-field-accent'].every((t) => img.includes(`'${t}'`)) && !/#[0-9a-fA-F]{6}\b/.test(img.replace(/\/\*[\s\S]*?\*\//g, '')) && img.includes('document.fonts.ready'));
+  check('wrapped: the share image reads its colours off the poster tokens (category 2), never a hex',
+    ['--ds-wr-pitch', '--ds-wr-pitch-ink', '--ds-wr-pitch-hi'].every((t) => img.includes(`'${t}'`)) && img.includes('`--ds-wr-${g}`') && !/#[0-9a-fA-F]{6}\b/.test(img.replace(/\/\*[\s\S]*?\*\//g, '')) && img.includes('document.fonts.ready'));
 }
 
 /** THE BREADCRUMB TRAIL (`src/ui/crumbs.ts`): what the app bar shows is also where "up" goes. */

@@ -1621,8 +1621,21 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   privacy inventory.
 - **The window.** Home's card and the profile menu's row show only inside `wrappedOpen()` (Dec 15 to
   Feb 1 08:00 UTC) and signed in. The page answers at any time.
-- **Rules it keeps.** One card at a time, no auto-advance. A card change is a screen arrival
-  (`--ds-dur-screen`, opacity and a 12px slide); a hero counts up once (600 ms); neither under reduced
-  motion. Bars start at 0; the rating line is the one figure on its own range, with its ends and peak
-  printed. A game in a figure wears `--ds-viz-1/2/3` (decode/chain/biobuzz). The share image is
-  1080×1350 on the category-3 tokens, read at draw time, in the app's fonts.
+- **The look: match-day posters on a dark stage** (2026-12-13, after the owner called the first cut
+  "EXTREMELY bland"). The stage is dark in BOTH themes (category 3: `--ds-stage-bg`,
+  `--ds-on-field*`), and so are its controls: the progress bar and `.wr-btn`, not `.ds-btn`. Each card
+  is a 9:16 poster, height-bound, with a full-bleed fill and fixed ink of its own (category 2:
+  `--ds-wr-<name>` / `-ink` in `shell.css` `:root`, every pair and the 80% "dim" ink composite in
+  `contrast.mjs`). The card slot is a size container, so heroes are `cqw`/`cqh`, and a number is sized
+  from its digit width (`--wr-n`). Nothing on the page themes.
+- **The summary's Download, Share and Close are on the stage**, in the step row under the card (they
+  replace the count and Next), so the card itself is the poster the share image copies.
+- **Rules it keeps.** One card at a time, no auto-advance. Every card change is a 200 ms crossfade with
+  a 0.98 → 1 scale; a card's FIRST showing lands eyebrow → hero → line → figure, bars grow from 0 by
+  `transform`, the rating line draws by `stroke-dashoffset`, a hero counts up once (600 ms); none of it
+  under reduced motion, nothing loops. Bars start at 0; the rating line is the one figure on its own
+  range, with its ends and peak printed, and it is drawn in measured pixels (a stretched viewBox needs
+  `non-scaling-stroke`, which breaks the dash draw into dashes). Figures are drawn in the poster's own
+  ink; the time card's split bar keeps `--ds-viz-1/2/3` on an ink slab, and the game card, the
+  community bands and the summary strip use the game fields `--ds-wr-decode/chain/biobuzz`. The share
+  image is 1080×1350 on the poster tokens, read at draw time, in the app's fonts.

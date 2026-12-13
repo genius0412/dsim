@@ -282,10 +282,13 @@ export function HomeMenu({
         ))}
       </nav>
 
-      {/* DSIM WRAPPED, in its window only: one line and Open, under the keycaps it does not compete with */}
+      {/* DSIM WRAPPED, in its window only: one line and Open, under the keycaps it does not compete with;
+          the title card's identity in small (its brand-green field, the tile seams, the bold year) */}
       {onWrapped && (
         <button className="ds-menu-btn ds-home-wrapped" onClick={onWrapped}>
-          <span className="ml">Your {WRAPPED_YEAR} on DSIM</span>
+          <span className="ml">
+            Your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b> on DSIM
+          </span>
           <span className="mh">Open</span>
         </button>
       )}

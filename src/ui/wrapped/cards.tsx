@@ -1,16 +1,21 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode, Ref } from 'react';
 import { PLAYTIME_SINCE, type WrappedCardId, type WrappedData } from '../../wrapped';
 import { BADGE_LABELS, isBadgeId, type BadgeId } from '../../badges';
+import { GAME_IDS } from '../../games/types';
 import { BadgeArt } from '../BadgeMark';
 import { Logo } from '../Logo';
-import { ColumnBars, Percentile, RowBars, Sparkline, SplitBar } from './charts';
+import { ColumnBars, DotGrid, HeadToHead, RiseBars, RowBars, Sparkline, SplitBar } from './charts';
 import { at, drivetrainName, fmtAt, fmtDay, fmtHM, fmtInt, gameName, gameSplit, MONTHS, MONTHS_LONG, modeName, peakIndex, winLoss } from './format';
 import { useProgress } from './motion';
 
 /**
- * THE CARDS. One per `WrappedCardId`, each an eyebrow, one hero figure, at most one supporting line
- * and one figure. `speech` is what the live region says when the card arrives: the eyebrow, the
- * hero and the line, nothing a sighted reader would not also get first.
+ * THE CARDS. One per `WrappedCardId`, each a poster: an eyebrow with the card's number, one hero
+ * figure, at most one supporting line and one figure. `speech` is what the live region says when
+ * the card arrives: the eyebrow, the hero and the line, nothing a sighted reader would not also get
+ * first.
+ *
+ * Each card's colour field is its CSS class (`.wr-card-<id>` in `wrapped.css`); the most-played
+ * game's card adds `wr-on-<game>` (`cardClass`). Nothing here names a colour.
  *
  * Copy: labels and values. No sentences, no exclamation marks, no verdicts on the player's year.
  */
@@ -25,21 +30,77 @@ export interface CardView {
   body: ReactNode;
 }
 
-/** a hero number that counts up from 0 once; the reader gets the final value only */
-function Hero({ run, text, unit, size }: { run: boolean; text: (k: number) => string; unit?: string; size?: 'word' }) {
-  const k = useProgress(run);
-  return (
-    <p className={`wr-hero${size === 'word' ? ' word' : ''}`}>
-      <span className={size === 'word' ? undefined : 'ds-num'} aria-hidden="true">
-        {text(k)}
+/**
+ * How wide a hero string reads, in digit widths, for `--wr-n` (the CSS sizes the hero so `n`
+ * digits fill the card's measure). A small unit (`h`, `m`) and a space count for less than a
+ * digit, a comma for about a third; a dash or a `%` for a whole one.
+ */
+function heroWidth(text: string, units: boolean): number {
+  let n = 0;
+  for (const ch of text) {
+    if (/\d/.test(ch)) n += 1;
+    else if (ch === ' ') n += units ? 0.2 : 0.3;
+    else if (/[,.]/.test(ch)) n += 0.35;
+    else if (units && /[a-z]/i.test(ch)) n += 0.5;
+    else n += 1;
+  }
+  return Math.max(2, n);
+}
+
+/** a time as its lines, `41 h` and `12 m`: each a figure and its unit, the unit set small */
+const timeLines = (text: string): string[] => text.match(/\d[\d,]*\s*[a-z]+/gi) ?? [text];
+
+function timeParts(text: string): ReactNode {
+  return timeLines(text).map((ln, i) => {
+    const m = /^([\d,]+)\s*(.*)$/.exec(ln);
+    return (
+      <span key={i} className="wr-hl">
+        {m ? m[1] : ln}
+        {m && <span className="wr-u">{m[2]}</span>}
       </span>
-      <span className="ds-sr">{text(1)}</span>
+    );
+  });
+}
+
+/** a hero number that counts up from 0 once; the reader gets the final value only */
+function Hero({ run, text, unit, units }: { run: boolean; text: (k: number) => string; unit?: string; units?: boolean }) {
+  const k = useProgress(run);
+  const final = text(1);
+  const width = units ? Math.max(...timeLines(final).map((ln) => heroWidth(ln, true))) : heroWidth(final, false);
+  const size = { '--wr-n': width } as CSSProperties;
+  return (
+    <p className={`wr-hero${units ? ' stack' : ''}`} style={size}>
+      <span className="ds-num" aria-hidden="true">
+        {units ? timeParts(text(k)) : text(k)}
+      </span>
+      <span className="ds-sr">{final}</span>
       {unit && <span className="wr-hero-unit"> {unit}</span>}
     </p>
   );
 }
 
-const Eyebrow = ({ children }: { children: ReactNode }) => <h2 className="wr-eyebrow">{children}</h2>;
+/** a name or a game set as the hero: words, so they wrap, sized so the longest word fills the measure */
+const Word = ({ text, handle }: { text: string; handle?: boolean }) => {
+  const size = { '--wr-n': Math.max(4, ...text.split(/\s+/).map((w) => w.length)) } as CSSProperties;
+  return (
+    <p className={`wr-hero word${handle ? ' wr-handle' : ''}`} style={size}>
+      {text}
+    </p>
+  );
+};
+
+/** `03 · Best run`: the card's place in the run, then its name; the number is not read aloud */
+const Eyebrow = ({ n, children }: { n?: number; children: ReactNode }) => (
+  <h2 className="wr-eyebrow">
+    {n != null && (
+      <span className="wr-idx ds-num" aria-hidden="true">
+        {String(n).padStart(2, '0')}
+        <span className="wr-sep"> · </span>
+      </span>
+    )}
+    {children}
+  </h2>
+);
 const Line = ({ children }: { children: ReactNode }) => <p className="wr-line">{children}</p>;
 
 /** label/value pairs under a figure */
@@ -56,29 +117,72 @@ function Values({ items }: { items: { label: string; value: ReactNode }[] }) {
   );
 }
 
-const count = (n: number) => (k: number) => fmtInt(n * k);
+/** the FTC mat: square tiles edge to edge, drawn behind the title and summary posters */
+export const Tiles = () => <span className="wr-tiles" aria-hidden="true" />;
 
-export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summary: ReactNode): CardView {
+/** the DSIM mark and wordmark, top left of the title and summary */
+export const Mark = ({ logoRef }: { logoRef?: Ref<HTMLSpanElement> }) => (
+  <div className="wr-mark">
+    <span ref={logoRef} className="wr-logo">
+      <Logo size={40} radius={9} />
+    </span>
+    <span className="wr-wordmark">DSIM</span>
+  </div>
+);
+
+const count = (n: number) => (k: number) => fmtInt(n * k);
+/** a time mid-count in the final value's shape, so the hero keeps its two lines while it counts */
+const countHM = (seconds: number, hours: boolean): string => {
+  const m = Math.round(seconds / 60);
+  return hours ? `${fmtInt(Math.floor(m / 60))} h ${m % 60} m` : `${m} m`;
+};
+
+/** the extra classes a card's poster wears beside `wr-card-<id>`: the game card takes its game's field */
+export function cardClass(id: WrappedCardId, d: WrappedData): string {
+  if (id === 'game' && d.top) return ` wr-on-${d.top.game}`;
+  if (id === 'people') return d.rival ? (d.partner ? ' wr-split-people' : ' wr-only-rival') : ' wr-only-partner';
+  return '';
+}
+
+/** the standing hero: `Top` set over the percentage, which counts down to it once */
+function TopHero({ run, top }: { run: boolean; top: number }) {
+  const k = useProgress(run);
+  const size = { '--wr-n': heroWidth(`${top}%`, false) } as CSSProperties;
+  return (
+    <p className="wr-hero wr-tophero" style={size}>
+      <span className="wr-tophero-pre" aria-hidden="true">
+        Top
+      </span>
+      <span className="wr-tophero-n ds-num" aria-hidden="true">
+        {Math.round(100 - (100 - top) * k)}%
+      </span>
+      <span className="ds-sr">Top {top}%</span>
+    </p>
+  );
+}
+
+/** `pos` is the card's 1-based place in this player's run, printed in its eyebrow */
+export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summary: ReactNode, pos = 0): CardView {
   switch (id) {
     case 'title':
       return {
         label: 'Wrapped',
         speech: `DSIM Wrapped ${d.year}. ${d.handle}${d.username ? `, @${d.username}` : ''}.`,
         body: (
-          <div className="wr-title">
-            <div className="wr-mark">
-              <Logo size={40} radius={9} />
-              <span className="wr-wordmark">DSIM</span>
+          <>
+            <Tiles />
+            <div className="wr-title">
+              <Mark />
+              <div className="wr-title-mid">
+                <Eyebrow n={pos}>Wrapped</Eyebrow>
+                <p className="wr-year ds-num">{d.year}</p>
+              </div>
+              <div className="wr-who">
+                <p className="wr-name">{d.handle}</p>
+                {d.username && <p className="wr-user ds-num">@{d.username}</p>}
+              </div>
             </div>
-            <div>
-              <Eyebrow>Wrapped</Eyebrow>
-              <p className="wr-hero wr-year ds-num">{d.year}</p>
-            </div>
-            <div className="wr-who">
-              <p className="wr-name">{d.handle}</p>
-              {d.username && <p className="wr-user ds-num">@{d.username}</p>}
-            </div>
-          </div>
+          </>
         ),
       };
 
@@ -96,9 +200,9 @@ export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summar
         speech: `Time on the field. ${timed ? fmtHM(d.totals.seconds) : `${fmtInt(d.totals.matches)} matches`}. ${line}.`,
         body: (
           <>
-            <Eyebrow>{timed ? 'Time on the field' : 'Matches'}</Eyebrow>
+            <Eyebrow n={pos}>{timed ? 'Time on the field' : 'Matches'}</Eyebrow>
             {timed ? (
-              <Hero run={run} text={(k) => fmtHM(d.totals.seconds * k)} />
+              <Hero run={run} units text={(k) => (k >= 1 ? fmtHM(d.totals.seconds) : countHM(d.totals.seconds * k, d.totals.seconds >= 3600))} />
             ) : (
               <Hero run={run} text={count(d.totals.matches)} unit="matches" />
             )}
@@ -121,20 +225,24 @@ export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summar
         value: g.matches,
         text: fmtInt(g.matches),
         on: g.game === top.game,
-        game: g.game,
       }));
       return {
         label: 'Most played',
         speech: `Most played. ${gameName(top.game)}. ${fmtInt(mine)} matches. ${drivetrainName(top.drivetrain)}, ${fmtInt(top.drivetrainMatches)} matches.`,
         body: (
           <>
-            <Eyebrow>Most played</Eyebrow>
-            <Hero run={false} size="word" text={() => gameName(top.game)} />
-            <Line>{fmtInt(mine)} matches</Line>
-            <div className="wr-fig">
-              <RowBars rows={rows} />
-              <Values items={[{ label: 'Drivetrain', value: `${drivetrainName(top.drivetrain)} · ${fmtInt(top.drivetrainMatches)}` }]} />
-            </div>
+            <Eyebrow n={pos}>Most played</Eyebrow>
+            <Word text={gameName(top.game)} />
+            <p className="wr-sub">
+              <span className="wr-sub-n ds-num">{fmtInt(mine)}</span> matches
+            </p>
+            <p className="wr-chip">
+              <span className="wr-chip-k">Drivetrain</span>
+              <span className="ds-num">
+                {drivetrainName(top.drivetrain)} · {fmtInt(top.drivetrainMatches)}
+              </span>
+            </p>
+            <div className="wr-fig">{rows.length > 1 && <RowBars rows={rows} />}</div>
           </>
         ),
       };
@@ -149,13 +257,18 @@ export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summar
         speech: `Best run. ${fmtInt(b.score)}. ${what}.${place ? ` ${place}.` : ''} First run ${fmtInt(b.firstScore)}.`,
         body: (
           <>
-            <Eyebrow>Best run</Eyebrow>
+            <Eyebrow n={pos}>Best run</Eyebrow>
             <Hero run={run} text={count(b.score)} />
             <Line>{what}</Line>
-            {place && <p className="wr-place ds-num">{place}</p>}
-            <div className="wr-fig">
-              <RowBars
-                rows={[
+            {place && (
+              <p className="wr-place ds-num">
+                <span className="wr-place-no">No. {fmtInt(b.rank!)}</span> of {fmtInt(b.boardSize!)}
+              </p>
+            )}
+            <div className="wr-fig grow">
+              <RiseBars
+                label={`First run ${fmtInt(b.firstScore)}, best ${fmtInt(b.score)}`}
+                bars={[
                   { key: 'first', label: `First · ${fmtAt(b.firstAt, d.tz)}`, value: b.firstScore, text: fmtInt(b.firstScore) },
                   { key: 'best', label: `Best · ${fmtAt(b.at, d.tz)}`, value: b.score, text: fmtInt(b.score), on: true },
                 ]}
@@ -187,10 +300,10 @@ export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summar
         speech: `Ranked. ${r.wins} wins, ${r.losses} losses. ${peak}.${upset ? ` Biggest upset ${upset}.` : ''}`,
         body: (
           <>
-            <Eyebrow>Ranked</Eyebrow>
+            <Eyebrow n={pos}>Ranked</Eyebrow>
             <Hero run={run} text={(k) => winLoss(Math.round(r.wins * k), Math.round(r.losses * k))} />
             <Line>{peak}</Line>
-            <div className="wr-fig">
+            <div className="wr-fig grow">
               {r.series.length >= 2 && (
                 <>
                   <p className="wr-fig-label">{seriesName} rating</p>
@@ -216,25 +329,25 @@ export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summar
         body: (
           <>
             {rv && (
-              <section className="wr-person">
-                <Eyebrow>Rival</Eyebrow>
-                <p className="wr-hero word wr-handle">{at(rv.name)}</p>
+              <section className="wr-half wr-half-red">
+                <Eyebrow n={pos}>Rival</Eyebrow>
+                <Word handle text={at(rv.name)} />
                 <Line>
                   {winLoss(rv.wins, rv.losses)} · {fmtInt(rv.matches)} matches
                 </Line>
-                <RowBars
-                  rows={[
-                    { key: 'w', label: 'Wins', value: rv.wins, text: fmtInt(rv.wins), on: true },
-                    { key: 'l', label: 'Losses', value: rv.losses, text: fmtInt(rv.losses) },
-                  ]}
-                />
+                <div className="wr-fig">
+                  <HeadToHead wins={rv.wins} losses={rv.losses} />
+                </div>
               </section>
             )}
             {pt && (
-              <section className="wr-person">
-                <Eyebrow>Partner</Eyebrow>
-                <p className="wr-hero word wr-handle">{at(pt.name)}</p>
-                <Line>{fmtInt(pt.matches)} matches together</Line>
+              <section className="wr-half wr-half-blue">
+                <Eyebrow n={rv ? undefined : pos}>Partner</Eyebrow>
+                <Word handle text={at(pt.name)} />
+                <p className="wr-together">
+                  <span className="wr-together-n ds-num">{fmtInt(pt.matches)}</span>
+                  <span className="wr-together-k">matches together</span>
+                </p>
               </section>
             )}
           </>
@@ -258,12 +371,17 @@ export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summar
         speech: `Rhythm. ${rh.activeDays} active days. ${items.map((i) => `${i.label} ${i.value}`).join('. ')}.`,
         body: (
           <>
-            <Eyebrow>Rhythm</Eyebrow>
+            <Eyebrow n={pos}>Rhythm</Eyebrow>
             <Hero run={run} text={count(rh.activeDays)} unit="active days" />
             <Values items={items} />
-            <div className="wr-fig">
+            <div className="wr-fig grow">
               <p className="wr-fig-label">Matches by month</p>
-              <ColumnBars values={rh.byMonth} labels={MONTHS.map((m) => m[0])} label={MONTHS.map((m, i) => `${m} ${rh.byMonth[i]}`).join(', ')} />
+              <ColumnBars
+                className="months"
+                values={rh.byMonth}
+                labels={MONTHS.map((m) => m[0])}
+                label={MONTHS.map((m, i) => `${m} ${rh.byMonth[i]}`).join(', ')}
+              />
               <p className="wr-fig-label">By hour</p>
               <ColumnBars
                 className="hours"
@@ -286,10 +404,10 @@ export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summar
         speech: `Badges. ${d.badges.length}. ${list.map(([id, n]) => `${BADGE_LABELS[id]}${n > 1 ? ` times ${n}` : ''}`).join(', ')}.`,
         body: (
           <>
-            <Eyebrow>Badges</Eyebrow>
+            <Eyebrow n={pos}>Badges</Eyebrow>
             <Hero run={run} text={count(d.badges.length)} unit={d.badges.length === 1 ? 'badge' : 'badges'} />
-            <div className="wr-fig">
-              <ul className="wr-badges">
+            <div className="wr-fig grow">
+              <ul className={`wr-badges${list.length === 1 ? ' one' : list.length > 4 ? ' many' : ''}`}>
                 {list.map(([id, n]) => (
                   <li key={id}>
                     <BadgeArt id={id} n={n} size="xl" />
@@ -310,11 +428,11 @@ export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summar
         speech: `Standing. Top ${s.top}% of ${fmtInt(s.population)} drivers by matches.`,
         body: (
           <>
-            <Eyebrow>Standing</Eyebrow>
-            <Hero run={run} text={(k) => `Top ${Math.round(100 - (100 - s.top) * k)}%`} />
+            <Eyebrow n={pos}>Standing</Eyebrow>
+            <TopHero run={run} top={s.top} />
             <Line>of {fmtInt(s.population)} drivers · by matches</Line>
             <div className="wr-fig">
-              <Percentile top={s.top} label={`Top ${s.top}%`} />
+              <DotGrid top={s.top} label={`Top ${s.top}%`} />
             </div>
           </>
         ),
@@ -328,17 +446,26 @@ export function cardView(id: WrappedCardId, d: WrappedData, run: boolean, summar
         speech: `DSIM in ${d.year}. ${fmtInt(c.games)} games since ${fmtDay(COMMUNITY_GAMES_SINCE)}. ${fmtInt(c.players)} players. ${fmtInt(c.hours)} hours.`,
         body: (
           <>
-            <Eyebrow>DSIM in {d.year}</Eyebrow>
+            <Eyebrow n={pos}>DSIM in {d.year}</Eyebrow>
             <Hero run={run} text={count(c.games)} unit="games" />
             <Line>since {fmtDay(COMMUNITY_GAMES_SINCE)}</Line>
-            <div className="wr-fig">
-              <Values
-                items={[
-                  { label: 'Players', value: fmtInt(c.players) },
-                  { label: 'Hours', value: fmtInt(c.hours) },
-                ]}
-              />
-            </div>
+            <dl className="wr-stats">
+              <div>
+                <dt>Players</dt>
+                <dd className="ds-num">{fmtInt(c.players)}</dd>
+              </div>
+              <div>
+                <dt>Hours</dt>
+                <dd className="ds-num">{fmtInt(c.hours)}</dd>
+              </div>
+            </dl>
+            <ul className="wr-bands" aria-hidden="true">
+              {GAME_IDS.map((g) => (
+                <li key={g} className={`wr-band wr-on-${g}`}>
+                  {gameName(g)}
+                </li>
+              ))}
+            </ul>
           </>
         ),
       };

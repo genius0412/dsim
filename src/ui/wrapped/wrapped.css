@@ -2,48 +2,69 @@
    DSIM WRAPPED (`src/ui/wrapped/`) — a lazy chunk's own sheet: it ships with the page, never in
    the main bundle. `wr-` classes, not `ds-`, for that reason (`uiaudit`'s ds-outside-shell rule).
 
-   The look is type, space and one figure per card: no gradients, glow, confetti or particles.
-   Colour is tokens only. A game's segment in a figure wears its `--ds-viz-*` fill (category 2:
-   fixed in both themes, 3:1 or better against either panel), everything else the accent or
-   `--ds-line-strong`.
+   THE LOOK IS A MATCH-DAY POSTER. Flat colour, huge type, hard edges, one graphic idea per card.
+   No gradients (the tile seams are hard-stop lines, not a fade), glow, shadows, confetti or
+   particles; texture comes from the FTC tile grid, the type and flat shapes only.
 
-   THE DISPLAY TIER. The hero figures are bigger than `--ds-t-2xl` by design, like the home
-   wordmark; they are the three `--wr-*` sizes below and nothing else, each clamped on BOTH axes
-   so a short laptop window shrinks them before the card runs out of height.
+   COLOUR, two categories and nothing themed:
+   - THE STAGE is dark in BOTH themes, like the field canvas (category 3): `--ds-stage-bg` under
+     `--ds-on-field*`. The progress bar and the step buttons are drawn for it (`.wr-btn`).
+   - EACH CARD is a poster with its own full-bleed fill and fixed ink (category 2): the
+     `--ds-wr-*` pairs in `shell.css` `:root`, every one in `scripts/contrast.mjs`. A card sets
+     `--wr-fill` / `--wr-ink`; everything inside draws from those and from three mixes of them,
+     `--wr-dim` (80% ink: secondary text, checked as that composite), `--wr-mid` (a second bar)
+     and `--wr-faint` (tracks, seams, the unfilled). A half of the people card is a poster of its
+     own and re-derives all three.
 
-   MOTION. A card arriving is a screen arriving (`docs/ui-standard.md` §7): `--ds-dur-screen`,
-   entry only, opacity plus a short `transform`. None under reduced motion.
+   THE DISPLAY TIER. Hero figures are far above `--ds-t-2xl` by design (the home wordmark is the
+   other case). The card is a size container (`.wr-card-slot`), so they are sized in `cqw`/`cqh`,
+   every one clamped; a number is sized from its width in digits (`--wr-n`, set by `cards.tsx`) so
+   `4` and `184,230` both fill the measure. Display type tracks tighter than `--ds-track-tight`
+   (`--wr-track`), because at 120px the default spacing reads loose.
+
+   THE FRAME. The card is height-bound at 9:16: `--wr-h` is the viewport less the two 40px chrome
+   rows, their gaps and the padding, and the width follows; on a phone the card is the screen's
+   width instead. The chrome rows are exactly `--wr-row` tall so the sum holds.
+
+   MOTION (none under reduced motion, nothing loops). Every card change is a short crossfade with a
+   0.98 → 1 scale (`.in`). The FIRST time a card is shown (`.run`) its parts land in order, eyebrow
+   → hero → line → figure, by opacity and a short rise, and its bars grow from 0 by `transform`
+   (`scaleX` from the left, `scaleY` from the baseline); the rating line draws by
+   `stroke-dashoffset`. `--wr-grow` is `COUNT_MS` in `motion.ts`, the hero's count-up, so the bars
+   and the number arrive together.
    ===================================================================== */
 .wr-stage {
-  /* 60px keeps a three-digit-hour time (`312 h 40 m`) on one line in a 440px card */
-  --wr-hero: clamp(36px, min(11vw, 8vh), 60px);
-  --wr-word: clamp(28px, min(8vw, 5.5vh), 44px);
-  --wr-year: clamp(72px, min(24vw, 15vh), 128px);
+  --wr-pad: var(--ds-s-4);
+  --wr-row: 40px;
+  --wr-gap: var(--ds-s-3);
+  --wr-h: min(100dvh - 2 * var(--wr-pad) - 2 * var(--wr-row) - 2 * var(--wr-gap), 880px);
+  --wr-w: min(100vw - 2 * var(--wr-pad), var(--wr-h) * 9 / 16);
+  --wr-track: -0.04em;
+  --wr-rise: calc(var(--ds-dur-screen) * 2);
+  --wr-stagger: calc(var(--ds-dur-fade) / 2);
+  --wr-grow: 600ms;
   position: fixed;
   inset: 0;
   display: flex;
   justify-content: center;
   align-items: center;
-  background: var(--ds-bg);
-  color: var(--ds-ink);
+  background: var(--ds-stage-bg);
+  color: var(--ds-on-field);
   font-family: var(--ds-font-ui);
   overflow: hidden;
 }
-/* the column: progress, card, the two step buttons. 472 = a 440px card and its 16px gutters. */
+/* the column: progress, the card, the step row; exactly as wide as the card */
 .wr-frame {
-  width: 100%;
-  max-width: 472px;
-  height: 100%;
-  max-height: 840px;
+  width: var(--wr-w);
+  height: calc(var(--wr-h) + 2 * var(--wr-row) + 2 * var(--wr-gap));
   display: flex;
   flex-direction: column;
-  gap: var(--ds-s-3);
-  padding: var(--ds-s-4);
-  box-sizing: border-box;
+  gap: var(--wr-gap);
 }
 
-/* ---- progress + close ---- */
+/* ---- the stage chrome: progress, close, steps ---- */
 .wr-top {
+  height: var(--wr-row);
   display: flex;
   align-items: center;
   gap: var(--ds-s-3);
@@ -73,84 +94,249 @@
   right: 0;
   top: 10px;
   height: 4px;
-  border-radius: var(--ds-round-full);
-  background: var(--ds-line-strong);
+  background: color-mix(in srgb, var(--ds-on-field) 24%, var(--ds-stage-bg));
 }
-.wr-seg.done::before,
+.wr-seg.done::before {
+  background: var(--ds-on-field);
+}
 .wr-seg.on::before {
-  background: var(--ds-accent);
+  background: var(--ds-on-field-accent);
 }
 .wr-seg.idle {
   cursor: default;
 }
-.wr-close {
+.wr-seg:focus-visible {
+  outline: 2px solid var(--ds-on-field-accent);
+  outline-offset: 2px;
+}
+
+/* a button on the dark stage: an outline on the stage, the on-field accent for the primary */
+.wr-btn {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: var(--ds-s-2);
+  height: var(--wr-row);
+  padding: 0 var(--ds-s-4);
+  border: 1px solid color-mix(in srgb, var(--ds-on-field) 36%, var(--ds-stage-bg));
+  border-radius: var(--ds-round-sm);
+  background: transparent;
+  color: var(--ds-on-field);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-control);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform var(--ds-dur-press) var(--ds-ease),
+    background var(--ds-dur-fade),
+    border-color var(--ds-dur-fade);
+}
+@media (hover: hover) {
+  .wr-btn:where(:not(:disabled)):hover {
+    background: color-mix(in srgb, var(--ds-on-field) 10%, var(--ds-stage-bg));
+    border-color: var(--ds-on-field-dim);
+  }
+  .wr-btn.primary:where(:not(:disabled)):hover {
+    background: color-mix(in srgb, var(--ds-on-field-accent) 86%, var(--ds-on-field));
+  }
+}
+.wr-btn:where(:not(:disabled)):active {
+  transform: translateY(1px);
+}
+.wr-btn:focus-visible {
+  outline: 2px solid var(--ds-on-field-accent);
+  outline-offset: 2px;
+}
+.wr-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.wr-btn.busy {
+  cursor: progress;
+}
+.wr-btn.primary {
+  border-color: transparent;
+  background: var(--ds-on-field-accent);
+  color: var(--ds-on-field-accent-ink);
+}
+.wr-btn.ghost {
+  border-color: transparent;
+}
+.wr-close {
+  width: var(--wr-row);
+  padding: 0;
+}
+.wr-step {
+  width: 56px;
+  padding: 0;
+  font-size: var(--ds-t-lg);
 }
 
-/* ---- the card ---- */
+.wr-nav {
+  position: relative;
+  flex: none;
+  height: var(--wr-row);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-s-2);
+}
+.wr-count {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+  letter-spacing: var(--ds-track-caps);
+  color: var(--ds-on-field-dim);
+}
+/* the summary's actions take the middle and the right of the step row */
+.wr-actions {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ds-s-2);
+}
+/* over the card's foot, so a failure does not push the row */
+.wr-fail {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--ds-s-2));
+  margin: 0;
+  padding: var(--ds-s-1) var(--ds-s-2);
+  border-radius: var(--ds-round-sm);
+  background: var(--ds-stage-bg);
+  color: var(--ds-on-field);
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+}
+
+/* ---- the card: a poster ---- */
 .wr-card-slot {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
+  container-type: size;
 }
 .wr-card-slot:focus {
   outline: none;
 }
 .wr-card {
+  --wr-fill: var(--ds-wr-pitch);
+  --wr-ink: var(--ds-wr-pitch-ink);
+  --wr-hi: var(--wr-ink);
+  --wr-dim: color-mix(in srgb, var(--wr-ink) 80%, var(--wr-fill));
+  --wr-mid: color-mix(in srgb, var(--wr-ink) 50%, var(--wr-fill));
+  --wr-faint: color-mix(in srgb, var(--wr-ink) 18%, var(--wr-fill));
+  --wr-px: clamp(20px, 7cqw, 40px);
+  position: relative;
+  isolation: isolate;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  /* the content is one group, centred in the card: a tall card on a desktop window otherwise
-     opened a band of empty panel between the headline and its figure */
-  justify-content: center;
   gap: var(--ds-s-3);
-  padding: var(--ds-s-5);
+  padding: var(--wr-px);
   box-sizing: border-box;
-  background: var(--ds-panel);
-  border: 1px solid var(--ds-line);
-  border-radius: var(--ds-round-lg);
-  box-shadow: var(--ds-block);
+  border-radius: var(--ds-round-sm);
+  background: var(--wr-fill);
+  color: var(--wr-ink);
   overflow: hidden;
   cursor: pointer;
   user-select: none;
 }
-.wr-card.in-next {
-  animation: wr-in-next var(--ds-dur-screen) var(--ds-ease) both;
+/* the dark posters are within ~1.1:1 of the stage, so an edge says where the card is */
+.wr-card-best,
+.wr-card-badges,
+.wr-card-community,
+.wr-card-rhythm,
+.wr-card-title,
+.wr-card-summary,
+.wr-message,
+.wr-skeleton {
+  outline: 1px solid color-mix(in srgb, var(--ds-on-field-dim) 40%, var(--ds-stage-bg));
+  outline-offset: -1px;
 }
-.wr-card.in-prev {
-  animation: wr-in-prev var(--ds-dur-screen) var(--ds-ease) both;
+
+/* the fields */
+.wr-card-time {
+  --wr-fill: var(--ds-wr-field);
+  --wr-ink: var(--ds-wr-field-ink);
 }
-@keyframes wr-in-next {
-  from {
-    opacity: 0;
-    transform: translateX(12px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+.wr-card-best {
+  --wr-fill: var(--ds-wr-night);
+  --wr-ink: var(--ds-wr-night-ink);
+  --wr-hi: var(--ds-gold);
 }
-@keyframes wr-in-prev {
-  from {
-    opacity: 0;
-    transform: translateX(-12px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+.wr-card-ranked {
+  --wr-fill: var(--ds-wr-blue);
+  --wr-ink: var(--ds-wr-blue-ink);
 }
-@media (prefers-reduced-motion: reduce) {
-  .wr-card.in-next,
-  .wr-card.in-prev {
-    animation: none;
-  }
+.wr-card-rhythm {
+  --wr-fill: var(--ds-wr-indigo);
+  --wr-ink: var(--ds-wr-indigo-ink);
+  --wr-bar: var(--ds-wr-indigo-bar);
+  --wr-peak: var(--ds-wr-indigo-peak);
+}
+.wr-card-badges {
+  --wr-fill: var(--ds-wr-charcoal);
+  --wr-ink: var(--ds-wr-charcoal-ink);
+}
+.wr-card-standing {
+  --wr-fill: var(--ds-wr-bright);
+  --wr-ink: var(--ds-wr-bright-ink);
+}
+.wr-card-community {
+  --wr-fill: var(--ds-wr-black);
+  --wr-ink: var(--ds-wr-black-ink);
+}
+.wr-card-title,
+.wr-card-summary,
+.wr-message,
+.wr-skeleton {
+  --wr-hi: var(--ds-wr-pitch-hi);
+}
+/* a game's own field: the game card, the community bands, the summary strip */
+.wr-on-decode {
+  --wr-gf: var(--ds-wr-decode);
+  --wr-gi: var(--ds-wr-decode-ink);
+}
+.wr-on-chain {
+  --wr-gf: var(--ds-wr-chain);
+  --wr-gi: var(--ds-wr-chain-ink);
+}
+.wr-on-biobuzz {
+  --wr-gf: var(--ds-wr-biobuzz);
+  --wr-gi: var(--ds-wr-biobuzz-ink);
+}
+.wr-card-game {
+  --wr-fill: var(--wr-gf);
+  --wr-ink: var(--wr-gi);
+}
+/* a game's chart colour, on the time card's ink slab */
+.wr-g-decode {
+  --wr-c: var(--ds-viz-1);
+}
+.wr-g-chain {
+  --wr-c: var(--ds-viz-2);
+}
+.wr-g-biobuzz {
+  --wr-c: var(--ds-viz-3);
+}
+
+/* the FTC mat: 24-inch tiles, six across, seams in a faint ink; the field runs off the top */
+.wr-tiles {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  --wr-seam: color-mix(in srgb, var(--wr-ink) 12%, var(--wr-fill));
+  background-image:
+    linear-gradient(to right, var(--wr-seam) 0 1px, transparent 1px),
+    linear-gradient(to bottom, var(--wr-seam) 0 1px, transparent 1px);
+  background-size: calc(100cqw / 6) calc(100cqw / 6);
+  background-position: left bottom;
 }
 
 /* ---- type ---- */
@@ -158,70 +344,110 @@
   margin: 0;
   font-family: var(--ds-font-mono);
   font-size: var(--ds-t-sm);
-  font-weight: 600;
-  letter-spacing: var(--ds-track-caps);
+  font-weight: 700;
+  letter-spacing: 0.12em;
   line-height: var(--ds-lh-tight);
   text-transform: uppercase;
-  color: var(--ds-mut);
+  color: var(--wr-ink);
+}
+.wr-idx {
+  color: var(--wr-dim);
+}
+.wr-sep {
+  white-space: pre;
 }
 .wr-hero {
   margin: 0;
   font-family: var(--ds-font-mono);
-  font-size: var(--wr-hero);
+  font-size: clamp(40px, min(36cqw, 88cqw / (var(--wr-n) * 0.6)), 240px);
   font-weight: 700;
   line-height: var(--ds-lh-tight);
-  letter-spacing: var(--ds-track-tight);
+  letter-spacing: var(--wr-track);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  color: var(--wr-hi);
 }
-.wr-hero.word {
+/* a time stacks, `41h` over `12m`, so each line is a two- or three-digit figure set huge */
+.wr-hero.stack .wr-hl {
+  display: block;
+}
+/* `h`, `m`: the units of a time, set small beside its digits */
+.wr-u {
+  margin: 0 0.24em 0 0.04em;
   font-family: var(--ds-font-ui);
-  font-size: var(--wr-word);
+  font-size: 0.4em;
+  font-weight: 700;
+  letter-spacing: normal;
+  color: var(--wr-dim);
+}
+.wr-u:last-child {
+  margin-right: 0;
+}
+/* the unit of a count (`active days`, `games`) on its own line under the figure */
+.wr-hero-unit {
+  display: block;
+  margin-top: var(--ds-s-1);
+  font-family: var(--ds-font-ui);
+  font-size: clamp(16px, 6cqw, 32px);
   font-weight: 800;
   line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+  color: var(--wr-dim);
+}
+/* a word set as the hero (the game's name): it wraps, and it is the poster */
+.wr-hero.word {
+  font-family: var(--ds-font-ui);
+  font-size: clamp(40px, min(30cqw, 86cqw / (var(--wr-n) * 0.7)), 200px);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .wr-hero.word.wr-handle {
   font-family: var(--ds-font-mono);
+  font-size: clamp(32px, min(20cqw, 86cqw / (var(--wr-n) * 0.62)), 120px);
   font-weight: 700;
 }
-.wr-hero-unit {
-  font-family: var(--ds-font-ui);
+.wr-sub {
+  margin: 0;
   font-size: var(--ds-t-lg);
-  font-weight: 600;
-  letter-spacing: normal;
-  color: var(--ds-mut);
+  font-weight: 700;
+  color: var(--wr-dim);
+}
+.wr-sub-n {
+  font-size: clamp(28px, 12cqw, 64px);
+  letter-spacing: var(--wr-track);
+  color: var(--wr-ink);
 }
 .wr-line {
   margin: 0;
-  font-size: var(--ds-t-control);
-  line-height: var(--ds-lh-prose);
-  color: var(--ds-ink-dim);
+  font-size: var(--ds-t-lg);
+  font-weight: 600;
+  line-height: var(--ds-lh-heading);
+  color: var(--wr-dim);
 }
-.wr-place {
-  margin: 0;
-  font-size: var(--ds-t-control);
-  font-weight: 700;
-  line-height: var(--ds-lh-tight);
-  color: var(--ds-accent);
-}
-/* the figure sits under the headline, a section's gap below it */
+
+/* ---- the figure: anchored to the poster's foot; `grow` takes the spare height ---- */
 .wr-fig {
-  margin-top: var(--ds-s-6);
+  margin-top: auto;
+  padding-top: var(--ds-s-4);
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--ds-s-3);
 }
+.wr-fig.grow {
+  flex: 1 1 auto;
+}
 .wr-fig-label {
   margin: 0;
   font-family: var(--ds-font-mono);
   font-size: var(--ds-t-xs);
-  letter-spacing: var(--ds-track-caps);
+  font-weight: 700;
+  letter-spacing: 0.12em;
   line-height: var(--ds-lh-tight);
   text-transform: uppercase;
-  color: var(--ds-mut);
+  color: var(--wr-dim);
 }
 
 /* ---- label / value rows ---- */
@@ -237,12 +463,16 @@
   align-items: baseline;
   gap: var(--ds-s-3);
   padding-top: var(--ds-s-2);
-  border-top: 1px solid var(--ds-line);
+  border-top: 1px solid var(--wr-faint);
 }
 .wr-values dt {
   flex: none;
-  font-size: var(--ds-t-sm);
-  color: var(--ds-mut);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--wr-dim);
 }
 .wr-values dd {
   margin: 0;
@@ -250,23 +480,11 @@
   font-size: var(--ds-t-control);
   font-weight: 700;
   text-align: right;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* wraps rather than cutting a name off: the upset row names up to two opponents */
+  overflow-wrap: anywhere;
 }
 
-/* ---- a game's colour ---- */
-.wr-g-decode {
-  --wr-c: var(--ds-viz-1);
-}
-.wr-g-chain {
-  --wr-c: var(--ds-viz-2);
-}
-.wr-g-biobuzz {
-  --wr-c: var(--ds-viz-3);
-}
-
-/* ---- one bar split by game ---- */
+/* ---- the time card: one thick bar split by game, on a slab of ink ---- */
 .wr-split {
   display: flex;
   flex-direction: column;
@@ -274,13 +492,20 @@
 }
 .wr-split-bar {
   display: flex;
+  height: clamp(32px, 12cqw, 64px);
+  padding: var(--ds-s-1);
+  box-sizing: border-box;
+  background: var(--wr-ink);
+}
+.wr-split-grow {
+  flex: 1 1 auto;
+  display: flex;
   gap: var(--ds-s-1);
-  height: 12px;
+  transform-origin: left center;
 }
 .wr-split-seg {
   flex: var(--wr-v) 0 0;
   min-width: 4px;
-  border-radius: var(--ds-round-full);
   background: var(--wr-c);
 }
 .wr-legend {
@@ -289,19 +514,22 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: var(--ds-s-2);
 }
 .wr-legend li {
   display: flex;
   align-items: center;
   gap: var(--ds-s-2);
+  padding: var(--ds-s-2) 0;
+  border-top: 1px solid var(--wr-faint);
   font-size: var(--ds-t-control);
+  font-weight: 700;
 }
 .wr-swatch {
   flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--ds-round-sm);
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 2px solid var(--wr-ink);
   background: var(--wr-c);
 }
 .wr-legend-name {
@@ -309,10 +537,32 @@
   min-width: 0;
 }
 .wr-legend-val {
-  font-weight: 600;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-lg);
 }
 
-/* ---- labelled horizontal bars ---- */
+/* ---- the game card's drivetrain chip, in reverse ---- */
+.wr-chip {
+  align-self: flex-start;
+  margin: var(--ds-s-1) 0 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--ds-s-2);
+  padding: var(--ds-s-2) var(--ds-s-3);
+  background: var(--wr-ink);
+  color: var(--wr-fill);
+  font-size: var(--ds-t-control);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+}
+.wr-chip-k {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-xs);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* ---- labelled horizontal bars in ink ---- */
 .wr-rows {
   margin: 0;
   padding: 0;
@@ -330,108 +580,134 @@
 .wr-row-label {
   min-width: 0;
   font-size: var(--ds-t-sm);
-  color: var(--ds-ink-dim);
+  font-weight: 600;
+  color: var(--wr-dim);
 }
 .wr-rows .on .wr-row-label {
-  font-weight: 700;
-  color: var(--ds-ink);
+  font-weight: 800;
+  color: var(--wr-ink);
 }
 .wr-row-val {
+  font-family: var(--ds-font-mono);
   font-size: var(--ds-t-control);
   font-weight: 700;
 }
 .wr-row-track {
   grid-column: 1 / -1;
-  height: 8px;
-  border-radius: var(--ds-round-full);
-  background: var(--ds-tile);
+  height: 12px;
+  background: var(--wr-faint);
 }
 .wr-row-fill {
   display: block;
   width: calc(var(--wr-v) * 100%);
   height: 100%;
-  border-radius: var(--ds-round-full);
-  background: var(--ds-line-strong);
+  background: var(--wr-mid);
+  transform-origin: left center;
 }
 .wr-rows .on .wr-row-fill {
-  background: var(--ds-accent);
-}
-.wr-rows .wr-row-fill[class*='wr-g-'] {
-  background: var(--wr-c);
+  background: var(--wr-ink);
 }
 
-/* ---- columns (months, hours) ---- */
-.wr-cols {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: var(--ds-s-1);
+/* ---- the best run ---- */
+.wr-place {
+  margin: var(--ds-s-1) 0 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-lg);
+  font-weight: 600;
+  line-height: var(--ds-lh-tight);
+  color: var(--wr-dim);
 }
-.wr-col {
-  min-width: 0;
+.wr-place-no {
+  font-size: clamp(24px, 9cqw, 48px);
+  font-weight: 700;
+  letter-spacing: var(--wr-track);
+  color: var(--wr-ink);
+}
+/* first and best, rising side by side from one baseline; 40px over the bars is their values' room */
+.wr-rise {
+  flex: 1 1 auto;
+  min-height: 112px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-4);
+}
+.wr-rise-col {
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--ds-s-1);
+  gap: var(--ds-s-2);
 }
-/* the 16px on top is the room the tallest column's value is printed in */
-.wr-col-plot {
-  height: 64px;
-  padding-top: var(--ds-s-4);
-  display: flex;
-  align-items: flex-end;
-  border-bottom: 1px solid var(--ds-line);
-}
-.wr-cols.hours .wr-col-plot {
-  height: 40px;
-}
-.wr-col-bar {
+.wr-rise-plot {
   position: relative;
-  width: 100%;
-  height: calc(var(--wr-v) * 100%);
-  border-radius: var(--ds-round-sm) var(--ds-round-sm) 0 0;
-  background: var(--ds-line-strong);
+  flex: 1 1 auto;
+  min-height: 0;
+  border-bottom: 2px solid var(--wr-ink);
 }
-.wr-col.on .wr-col-bar {
-  background: var(--ds-accent);
-}
-.wr-col-val {
+.wr-rise-bar {
   position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translate(-50%, -4px);
-  font-size: var(--ds-t-xs);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--wr-v) * (100% - 40px));
+  background: var(--wr-mid);
+  transform-origin: center bottom;
+}
+.wr-rise-col.on .wr-rise-bar {
+  background: var(--wr-hi);
+}
+.wr-rise-val {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--wr-v) * (100% - 40px) + var(--ds-s-2));
+  font-family: var(--ds-font-mono);
+  font-size: clamp(20px, 7cqw, 36px);
   font-weight: 700;
   line-height: var(--ds-lh-tight);
-  white-space: nowrap;
-  color: var(--ds-accent);
+  letter-spacing: var(--wr-track);
+  color: var(--wr-dim);
 }
-.wr-col-label {
+.wr-rise-col.on .wr-rise-val {
+  color: var(--wr-hi);
+}
+.wr-rise-label {
   font-family: var(--ds-font-mono);
   font-size: var(--ds-t-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
   line-height: var(--ds-lh-tight);
-  text-align: center;
-  white-space: nowrap;
-  color: var(--ds-mut);
+  text-transform: uppercase;
+  color: var(--wr-dim);
 }
 
-/* ---- the rating line ---- */
+/* ---- the rating line: a thick ink line over a solid area ---- */
 .wr-spark {
-  padding-top: var(--ds-s-4);
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+  padding-top: var(--ds-s-5);
 }
 .wr-spark-plot {
   position: relative;
-  height: 72px;
+  flex: 1 1 auto;
+  min-height: 64px;
 }
 .wr-spark-plot svg {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
 }
+.wr-spark-area {
+  fill: var(--wr-faint);
+}
 .wr-spark-line {
   fill: none;
-  stroke: var(--ds-accent);
-  stroke-width: 2;
+  stroke: var(--wr-ink);
+  stroke-width: 4;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
@@ -439,82 +715,302 @@
   position: absolute;
   left: calc(var(--wr-x) * 100%);
   top: calc(var(--wr-y) * 100%);
-  width: 8px;
-  height: 8px;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 4px solid var(--wr-fill);
   border-radius: var(--ds-round-full);
-  background: var(--ds-accent);
+  background: var(--wr-ink);
   transform: translate(-50%, -50%);
 }
 .wr-spark-peak {
   position: absolute;
-  left: clamp(16px, calc(var(--wr-x) * 100%), calc(100% - 16px));
+  left: clamp(24px, calc(var(--wr-x) * 100%), calc(100% - 24px));
   top: calc(var(--wr-y) * 100%);
-  transform: translate(-50%, calc(-100% - 8px));
-  font-size: var(--ds-t-xs);
+  transform: translate(-50%, calc(-100% - 12px));
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-xl);
   font-weight: 700;
   line-height: var(--ds-lh-tight);
-  color: var(--ds-accent);
 }
 .wr-spark-ends {
   display: flex;
   justify-content: space-between;
-  margin-top: var(--ds-s-1);
-  font-size: var(--ds-t-xs);
-  color: var(--ds-mut);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+  color: var(--wr-dim);
 }
 
-/* ---- the population track ---- */
-.wr-pct {
+/* ---- the people card: red over blue, or one of them whole ---- */
+.wr-card-people {
+  padding: 0;
+  gap: 0;
+  --wr-fill: var(--ds-wr-red);
+  --wr-ink: var(--ds-wr-red-ink);
+}
+.wr-card-people.wr-only-partner {
+  --wr-fill: var(--ds-wr-blue);
+  --wr-ink: var(--ds-wr-blue-ink);
+}
+.wr-half {
+  --wr-dim: color-mix(in srgb, var(--wr-ink) 80%, var(--wr-fill));
+  --wr-mid: color-mix(in srgb, var(--wr-ink) 50%, var(--wr-fill));
+  --wr-faint: color-mix(in srgb, var(--wr-ink) 18%, var(--wr-fill));
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  padding: var(--wr-px);
+  background: var(--wr-fill);
+  color: var(--wr-ink);
+}
+.wr-half-red {
+  --wr-fill: var(--ds-wr-red);
+  --wr-ink: var(--ds-wr-red-ink);
+  --wr-hi: var(--wr-ink);
+}
+.wr-half-blue {
+  --wr-fill: var(--ds-wr-blue);
+  --wr-ink: var(--ds-wr-blue-ink);
+  --wr-hi: var(--wr-ink);
+}
+.wr-h2h {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.wr-h2h-bar {
+  display: flex;
+  gap: var(--ds-s-1);
+  height: clamp(16px, 5cqw, 28px);
+  transform-origin: left center;
+}
+.wr-h2h-w {
+  flex: var(--wr-v) 0 0;
+  background: var(--wr-ink);
+}
+.wr-h2h-l {
+  flex: var(--wr-v) 0 0;
+  background: var(--wr-faint);
+}
+.wr-h2h-ends {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.wr-together {
+  margin: auto 0 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--ds-s-3);
+}
+.wr-together-n {
+  font-family: var(--ds-font-mono);
+  font-size: clamp(40px, 18cqw, 120px);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--wr-track);
+}
+.wr-together-k {
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  color: var(--wr-dim);
+}
+
+/* ---- the rhythm card: months as tall bars, the busiest in the peak colour; hours as a strip ---- */
+.wr-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--ds-s-1);
+}
+.wr-cols.months {
+  flex: 1 1 auto;
+  min-height: 72px;
+}
+.wr-col {
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--ds-s-1);
 }
-.wr-pct-track {
-  display: flex;
-  justify-content: flex-end;
-  height: 12px;
-  border: 1px solid var(--ds-line);
-  border-radius: var(--ds-round-full);
-  background: var(--ds-tile);
-  overflow: hidden;
+/* the 24px over the tallest bar is the room its value is printed in */
+.wr-col-plot {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-bottom: 1px solid var(--wr-faint);
 }
-.wr-pct-fill {
-  width: calc(var(--wr-v) * 100%);
-  min-width: 4px;
-  border-radius: var(--ds-round-full);
-  background: var(--ds-accent);
+.wr-cols.hours .wr-col-plot {
+  flex: none;
+  height: clamp(24px, 7cqh, 56px);
 }
-.wr-pct-ends {
-  display: flex;
-  justify-content: space-between;
+.wr-col-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--wr-v) * (100% - 24px));
+  background: var(--wr-bar);
+  transform-origin: center bottom;
+}
+.wr-cols.hours .wr-col-bar {
+  height: calc(var(--wr-v) * 100%);
+}
+.wr-col.on .wr-col-bar {
+  background: var(--wr-peak);
+}
+.wr-col-val {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--wr-v) * (100% - 24px) + var(--ds-s-1));
+  transform: translateX(-50%);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  white-space: nowrap;
+  color: var(--wr-peak);
+}
+.wr-cols.hours .wr-col-val {
+  display: none;
+}
+.wr-col-label {
   font-family: var(--ds-font-mono);
   font-size: var(--ds-t-xs);
-  text-transform: uppercase;
-  letter-spacing: var(--ds-track-caps);
-  color: var(--ds-mut);
+  font-weight: 600;
+  line-height: var(--ds-lh-tight);
+  text-align: center;
+  white-space: nowrap;
+  color: var(--wr-dim);
 }
 
-/* ---- badges ---- */
+/* ---- badges, drawn large ---- */
 .wr-badges {
+  flex: 1 1 auto;
+  min-height: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ds-s-4);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: center;
+  gap: var(--ds-s-5) var(--ds-s-4);
+  --wr-badge: min(30cqw, 17cqh);
+}
+.wr-badges.one {
+  grid-template-columns: 1fr;
+  --wr-badge: min(48cqw, 30cqh);
+}
+.wr-badges.many {
+  grid-template-columns: 1fr 1fr 1fr;
+  --wr-badge: min(20cqw, 12cqh);
 }
 .wr-badges li {
-  width: 88px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--ds-s-2);
+  gap: var(--ds-s-3);
   text-align: center;
 }
+.wr-badges .badge-mark {
+  margin-left: 0;
+  font-size: clamp(20px, 6cqw, 32px);
+}
+.wr-badges .badge-mark .badge-glyph {
+  width: var(--wr-badge);
+  height: var(--wr-badge);
+}
 .wr-badge-name {
-  font-size: var(--ds-t-sm);
-  font-weight: 600;
+  font-size: var(--ds-t-control);
+  font-weight: 700;
   line-height: var(--ds-lh-heading);
+}
+
+/* ---- the standing card: `Top` over the percentage, a hundred drivers as dots ---- */
+.wr-tophero {
+  display: flex;
+  flex-direction: column;
+}
+.wr-tophero-pre {
+  font-family: var(--ds-font-ui);
+  font-size: clamp(32px, 13cqw, 88px);
+  font-weight: 800;
+  letter-spacing: var(--wr-track);
+}
+.wr-tophero-n {
+  font-size: clamp(64px, min(46cqw, 88cqw / (var(--wr-n) * 0.6)), 300px);
+}
+.wr-dots {
+  width: min(100%, 44cqh);
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: clamp(4px, 1.4cqw, 8px);
+}
+.wr-dots > span {
+  aspect-ratio: 1;
+  border-radius: var(--ds-round-full);
+  background: var(--wr-faint);
+}
+.wr-dots > span.on {
+  background: var(--wr-ink);
+}
+
+/* ---- the community card: DSIM's numbers, the three games as bands off the poster's foot ---- */
+.wr-stats {
+  margin: auto 0 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-4);
+}
+.wr-stats > div {
+  min-width: 0;
+  padding-top: var(--ds-s-2);
+  border-top: 2px solid var(--wr-ink);
+}
+.wr-stats dt {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--wr-dim);
+}
+.wr-stats dd {
+  margin: var(--ds-s-2) 0 0;
+  font-family: var(--ds-font-mono);
+  font-size: clamp(24px, 10cqw, 56px);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--wr-track);
+}
+.wr-bands {
+  margin: var(--ds-s-4) calc(-1 * var(--wr-px)) calc(-1 * var(--wr-px));
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.wr-band {
+  display: flex;
+  align-items: center;
+  height: clamp(36px, 8cqh, 64px);
+  padding: 0 var(--wr-px);
+  background: var(--wr-gf);
+  color: var(--wr-gi);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transform-origin: left center;
 }
 
 /* ---- the title card ---- */
@@ -531,49 +1027,61 @@
   align-items: center;
   gap: var(--ds-s-3);
 }
+.wr-logo {
+  display: inline-flex;
+}
 .wr-wordmark {
   font-size: var(--ds-t-2xl);
   font-weight: 800;
   letter-spacing: var(--ds-track-tight);
   line-height: var(--ds-lh-tight);
 }
-.wr-hero.wr-year {
-  margin-top: var(--ds-s-2);
-  font-size: var(--wr-year);
+.wr-title-mid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
 }
-.wr-name {
-  margin: 0;
-  font-size: var(--ds-t-xl);
-  font-weight: 800;
-  line-height: var(--ds-lh-heading);
-  overflow-wrap: anywhere;
+/* the year runs off the poster's right edge on purpose */
+.wr-year {
+  margin: 0 calc(-1 * var(--wr-px)) 0 -0.04em;
+  font-family: var(--ds-font-mono);
+  font-size: clamp(120px, 48cqw, 400px);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: -0.07em;
+  white-space: nowrap;
+  color: var(--wr-hi);
 }
-.wr-user {
-  margin: 0;
-  font-size: var(--ds-t-control);
-  color: var(--ds-mut);
-}
-
-/* ---- people ---- */
-.wr-person {
+.wr-who {
   display: flex;
   flex-direction: column;
   gap: var(--ds-s-2);
 }
-.wr-person + .wr-person {
-  margin-top: var(--ds-s-6);
-  padding-top: var(--ds-s-4);
-  border-top: 1px solid var(--ds-line);
+.wr-name {
+  margin: 0;
+  font-size: clamp(24px, 9cqw, 48px);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+  overflow-wrap: anywhere;
+}
+.wr-user {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-control);
+  font-weight: 600;
+  color: var(--wr-dim);
 }
 
-/* ---- the summary ---- */
+/* ---- the summary: the share image, as a poster ---- */
 .wr-summary {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: var(--ds-s-4);
+}
+.wr-card-summary {
   cursor: default;
 }
 .wr-summary-head {
@@ -581,14 +1089,10 @@
   flex-direction: column;
   gap: var(--ds-s-1);
 }
-.wr-summary-mark {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-s-2);
+.wr-year.sum {
+  margin-top: var(--ds-s-1);
   margin-bottom: var(--ds-s-2);
-}
-.wr-logo {
-  display: inline-flex;
+  font-size: clamp(88px, 38cqw, 320px);
 }
 .wr-grid {
   margin: 0;
@@ -599,58 +1103,55 @@
 .wr-grid > div {
   min-width: 0;
   padding-top: var(--ds-s-2);
-  border-top: 1px solid var(--ds-line);
+  border-top: 2px solid var(--wr-ink);
 }
 .wr-grid dt {
   font-family: var(--ds-font-mono);
   font-size: var(--ds-t-xs);
-  letter-spacing: var(--ds-track-caps);
+  font-weight: 700;
+  letter-spacing: 0.12em;
   line-height: var(--ds-lh-tight);
   text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--ds-mut);
+  color: var(--wr-dim);
 }
 .wr-grid dd {
   margin: var(--ds-s-1) 0 0;
-  font-size: var(--ds-t-xl);
+  font-family: var(--ds-font-mono);
+  font-size: clamp(18px, 6.4cqw, 36px);
   font-weight: 700;
   line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.wr-actions {
-  margin-top: var(--ds-s-5);
+.wr-summary-foot {
+  margin-top: auto;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ds-s-2);
-}
-.wr-fail {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--ds-danger);
-}
-
-/* ---- the step buttons ---- */
-.wr-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: var(--ds-s-3);
 }
-.wr-step {
-  min-width: 56px;
-  font-size: var(--ds-t-lg);
+.wr-strip {
+  display: flex;
+  height: 12px;
 }
-.wr-count {
+.wr-strip-seg {
+  flex: var(--wr-v) 0 0;
+  min-width: 4px;
+  background: var(--wr-gf);
+}
+.wr-url {
+  font-family: var(--ds-font-mono);
   font-size: var(--ds-t-sm);
-  color: var(--ds-mut);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--wr-dim);
 }
 
-/* ---- signed out, unavailable, loading ---- */
+/* ---- signed out, unavailable, loading: the title's field ---- */
 .wr-message {
   align-items: center;
   justify-content: center;
@@ -660,17 +1161,17 @@
 }
 .wr-message-text {
   margin: 0;
-  font-size: var(--ds-t-lg);
-  font-weight: 700;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
   line-height: var(--ds-lh-heading);
 }
 .wr-skeleton {
+  gap: var(--ds-s-4);
   cursor: default;
 }
 .wr-skel {
   display: block;
-  border-radius: var(--ds-round-sm);
-  background: var(--ds-tile);
+  background: var(--wr-faint);
 }
 .wr-skel.eyebrow {
   width: 36%;
@@ -678,54 +1179,126 @@
 }
 .wr-skel.hero {
   width: 72%;
-  height: 56px;
+  height: 25cqw;
 }
 .wr-skel.line {
   width: 52%;
   height: 16px;
 }
 
-/* ---- a phone: the card is the screen ---- */
+/* ---- motion: a crossfade on every change; the first showing lands in order ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .wr-card.in {
+    animation: wr-card-in var(--ds-dur-screen) var(--ds-ease) both;
+  }
+  .wr-card.run :is(.wr-eyebrow, .wr-hero, .wr-year, .wr-line, .wr-sub, .wr-place, .wr-chip, .wr-values, .wr-fig, .wr-stats, .wr-together, .wr-who) {
+    animation: wr-rise var(--wr-rise) var(--ds-ease) both;
+    animation-delay: calc(var(--wr-i, 0) * var(--wr-stagger));
+  }
+  .wr-card.run :is(.wr-hero, .wr-year) {
+    --wr-i: 1;
+  }
+  .wr-card.run :is(.wr-line, .wr-sub, .wr-place, .wr-chip, .wr-values, .wr-who) {
+    --wr-i: 2;
+  }
+  .wr-card.run :is(.wr-fig, .wr-stats, .wr-together) {
+    --wr-i: 3;
+  }
+  /* the people card's second half follows its first */
+  .wr-card.run .wr-half + .wr-half :is(.wr-eyebrow, .wr-hero, .wr-together) {
+    --wr-i: 4;
+  }
+  .wr-card.run :is(.wr-split-grow, .wr-row-fill, .wr-h2h-bar, .wr-band) {
+    animation: wr-grow-x var(--wr-grow) var(--ds-ease) both;
+    animation-delay: calc(4 * var(--wr-stagger));
+  }
+  .wr-card.run :is(.wr-rise-bar, .wr-col-bar) {
+    animation: wr-grow-y var(--wr-grow) var(--ds-ease) both;
+    animation-delay: calc(4 * var(--wr-stagger));
+  }
+  .wr-card.run .wr-band:nth-child(2) {
+    animation-delay: calc(5 * var(--wr-stagger));
+  }
+  .wr-card.run .wr-band:nth-child(3) {
+    animation-delay: calc(6 * var(--wr-stagger));
+  }
+  .wr-card.run :is(.wr-rise-val, .wr-col-val, .wr-spark-dot, .wr-spark-peak, .wr-spark-area) {
+    animation: wr-fade var(--ds-dur-screen) var(--ds-ease) both;
+    animation-delay: calc(4 * var(--wr-stagger) + var(--wr-grow));
+  }
+  .wr-card.run .wr-spark-line {
+    stroke-dasharray: 1;
+    animation: wr-draw var(--wr-grow) var(--ds-ease) both;
+    animation-delay: calc(4 * var(--wr-stagger));
+  }
+  .wr-card.run .wr-dots > span.on {
+    animation: wr-pop var(--wr-grow) var(--ds-ease) both;
+    animation-delay: calc(4 * var(--wr-stagger));
+  }
+}
+@keyframes wr-card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes wr-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes wr-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes wr-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes wr-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes wr-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes wr-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* ---- a phone: the card is the screen's width ---- */
 @media (max-width: 520px) {
-  .wr-frame {
-    max-width: none;
-    max-height: none;
-    padding: var(--ds-s-2) 0 var(--ds-s-3);
+  .wr-stage {
+    --wr-pad: var(--ds-s-2);
+    --wr-gap: var(--ds-s-2);
+    --wr-w: 100vw;
   }
   .wr-top,
   .wr-nav {
     padding: 0 var(--ds-s-3);
   }
   .wr-card {
-    border-left: 0;
-    border-right: 0;
     border-radius: 0;
-    box-shadow: none;
-    padding: var(--ds-s-5) var(--ds-s-4);
   }
-}
-/* ---- a short window: tighter before anything has to scroll ---- */
-@media (max-height: 680px) {
-  .wr-frame {
-    gap: var(--ds-s-2);
-    padding-top: var(--ds-s-2);
-    padding-bottom: var(--ds-s-2);
+  .wr-step {
+    width: 48px;
   }
-  .wr-card {
-    gap: var(--ds-s-2);
-    padding: var(--ds-s-4);
+  /* Download image, Share and Close beside Previous fit a 375px row at 12px a side */
+  .wr-actions {
+    gap: var(--ds-s-1);
   }
-  .wr-fig,
-  .wr-summary {
-    gap: var(--ds-s-2);
-  }
-  .wr-col-plot {
-    height: 48px;
-  }
-  .wr-cols.hours .wr-col-plot {
-    height: 32px;
-  }
-  .wr-spark-plot {
-    height: 48px;
+  .wr-actions .wr-btn {
+    padding: 0 var(--ds-s-3);
   }
 }

@@ -294,6 +294,41 @@
   --ds-viz-2: #9061f9;
   --ds-viz-3: #d97706;
   --ds-viz-4: #d6409f;
+  /* DSIM WRAPPED's POSTER FIELDS (`src/ui/wrapped/`) — each card is one full-bleed colour with
+     its own ink. CATEGORY 2: a poster is the same poster in either theme, so these live here
+     only. Each hue is a palette colour deepened or brightened until its ink clears AA, and the
+     sheet's dimmed ink (80% ink over the fill) clears it too; every pair is in contrast.mjs.
+     pitch = brand green (title, summary, share image, home card); field = the bright brand
+     green; night/charcoal/black = the dark posters; red/blue = the alliance chips, deepened;
+     indigo = rhythm; bright = the pale accent (standing); decode/chain/biobuzz = the game
+     colours (`--ds-viz-1/2/3`) as fields. */
+  --ds-wr-pitch: #123a2f;
+  --ds-wr-pitch-ink: #f2faf6;
+  --ds-wr-pitch-hi: #8fdcc2;
+  --ds-wr-field: #5ad6a0;
+  --ds-wr-field-ink: #04211a;
+  --ds-wr-night: #0f1113;
+  --ds-wr-night-ink: #f2f3f0;
+  --ds-wr-blue: #154ea8;
+  --ds-wr-blue-ink: #ffffff;
+  --ds-wr-red: #a91a1a;
+  --ds-wr-red-ink: #ffffff;
+  --ds-wr-indigo: #221a56;
+  --ds-wr-indigo-ink: #f4f2ff;
+  --ds-wr-indigo-bar: #a99bff;
+  --ds-wr-indigo-peak: #5fe0a8;
+  --ds-wr-charcoal: #23272c;
+  --ds-wr-charcoal-ink: #f2f3f0;
+  --ds-wr-bright: #b5ead7;
+  --ds-wr-bright-ink: #0b2a1f;
+  --ds-wr-black: #0a0b0c;
+  --ds-wr-black-ink: #f2f3f0;
+  --ds-wr-decode: #2bb39b;
+  --ds-wr-decode-ink: #021a16;
+  --ds-wr-chain: #5a31c4;
+  --ds-wr-chain-ink: #ffffff;
+  --ds-wr-biobuzz: #f0a020;
+  --ds-wr-biobuzz-ink: #1a1003;
 
   /* Jakarta = the friendly workhorse; Grotesk = labels + technical data (scores,
      timers, keycaps). Both are VARIABLE cuts, so `font-weight: 750` is real. */
@@ -1893,18 +1928,43 @@ body:has(.rm-screen):has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   color: var(--ds-accent-ink);
 }
 /* DSIM WRAPPED's home card (only inside its window, signed in): the keycap as ONE row, the label
-   left and "Open" right, smaller than the destinations above it so it does not read as a fifth */
+   left and "Open" right, smaller than the destinations above it so it does not read as a fifth.
+   It wears the Wrapped title card's identity in small: the `--ds-wr-pitch` field with its fixed
+   ink (category 2, the same in both themes), the FTC tile seams, the year in bold mono. */
 .ds-menu-btn.ds-home-wrapped {
+  --cap-edge: var(--ds-stage-bg);
+  --wr-seam: color-mix(in srgb, var(--ds-wr-pitch-ink) 12%, var(--ds-wr-pitch));
   flex-direction: row;
   justify-content: space-between;
   align-items: baseline;
   gap: var(--ds-s-3);
   margin-top: var(--ds-s-3);
   padding: var(--ds-s-3) var(--ds-s-5);
+  border-color: transparent;
+  background-color: var(--ds-wr-pitch);
+  background-image:
+    linear-gradient(to right, var(--wr-seam) 0 1px, transparent 1px),
+    linear-gradient(to bottom, var(--wr-seam) 0 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: right bottom;
+  color: var(--ds-wr-pitch-ink);
+}
+@media (hover: hover) {
+  .ds-menu-btn.ds-home-wrapped:where(:not(:disabled)):hover {
+    border-color: var(--ds-wr-pitch-hi);
+  }
 }
 .ds-home-wrapped .ml {
   font-size: var(--ds-t-lg);
   letter-spacing: normal;
+}
+.ds-home-wrapped-year {
+  font-family: var(--ds-font-mono);
+  font-weight: 800;
+  color: var(--ds-wr-pitch-hi);
+}
+.ds-home-wrapped .mh {
+  color: var(--ds-wr-pitch-hi);
 }
 /* ---- section sub-nav (Configure) + tab strip (Records) ---------------- */
 .ds-subnav-layout {

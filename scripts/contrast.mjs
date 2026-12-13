@@ -370,6 +370,26 @@ const hudPairs = (t) => {
     ['.ann-cinema-btn (season) fill on the stage (1.4.11)', t('--ds-gold'), t('--ds-stage-bg'), NON_TEXT],
     ['.ann-cinema-btn (act) fill on the stage (1.4.11)', t('--ds-on-field-accent'), t('--ds-stage-bg'), NON_TEXT],
     ['.ann-cinema eyebrow (season)', t('--ds-gold'), t('--ds-stage-bg'), AA],
+    // DSIM WRAPPED's posters (`src/ui/wrapped/wrapped.css`): each card a fixed fill with its own
+    // ink, and the sheet's dimmed ink is `color-mix(ink 80%, fill)`, checked as that composite
+    ...['pitch', 'field', 'night', 'blue', 'red', 'indigo', 'charcoal', 'bright', 'black', 'decode', 'chain', 'biobuzz'].flatMap((n) => [
+      [`Wrapped ${n} poster ink`, t(`--ds-wr-${n}-ink`), t(`--ds-wr-${n}`), AA],
+      [`Wrapped ${n} poster dimmed ink`, composite(t(`--ds-wr-${n}-ink`), 0.8, t(`--ds-wr-${n}`)), t(`--ds-wr-${n}`), AA],
+    ]),
+    ['Wrapped title/summary year (display)', t('--ds-wr-pitch-hi'), t('--ds-wr-pitch'), AA],
+    ['Wrapped best-run score (display)', t('--ds-gold'), t('--ds-wr-night'), AA],
+    ['Wrapped rhythm month bars (1.4.11)', t('--ds-wr-indigo-bar'), t('--ds-wr-indigo'), NON_TEXT],
+    ['Wrapped rhythm busiest month bar + value', t('--ds-wr-indigo-peak'), t('--ds-wr-indigo'), AA],
+    // the time card's split bar: game fills on a slab of the field's own ink (1.4.11)
+    ['Wrapped time split, DECODE on the ink slab', t('--ds-viz-1'), t('--ds-wr-field-ink'), NON_TEXT],
+    ['Wrapped time split, Chain Reaction on the ink slab', t('--ds-viz-2'), t('--ds-wr-field-ink'), NON_TEXT],
+    ['Wrapped time split, BIOBUZZ on the ink slab', t('--ds-viz-3'), t('--ds-wr-field-ink'), NON_TEXT],
+    // the posters on the dark stage: a saturated fill is its own boundary; the dark ones (night,
+    // charcoal, black) are within 1.1:1 of the stage and carry a hairline, which is this pair
+    ['Wrapped dark-poster hairline on the stage (1.4.11)', t('--ds-on-field-dim'), t('--ds-stage-bg'), NON_TEXT],
+    ['Wrapped stage progress segment (done)', t('--ds-on-field'), t('--ds-stage-bg'), NON_TEXT],
+    ['Wrapped stage button ink', t('--ds-on-field'), t('--ds-stage-bg'), AA],
+    ['Wrapped stage primary button ink', t('--ds-on-field-accent-ink'), t('--ds-on-field-accent'), AA],
   ];
 };
 

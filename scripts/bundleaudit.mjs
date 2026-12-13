@@ -795,7 +795,10 @@ const BASELINE = {
   // 2026-12-13: NEW, DSIM Wrapped (`src/ui/wrapped/`), MEASURED on the build that introduced it:
   // `Wrapped-*.js` 11.65, the page, its eleven cards, the HTML/SVG figures, the share-image drawer
   // and the two sample years. Lazy, so a player who never opens it downloads none of it.
-  wrapped: { gzip: 11.65 * 1000 },
+  // 2026-12-13: 11.65 -> 12.91, raised on purpose: the poster restyle (per-card layouts, the
+  // stacked time hero, the measured rating line, the dot grid, the head-to-head bar, the summary
+  // poster with its actions on the stage, and the share image redrawn to match it).
+  wrapped: { gzip: 12.91 * 1000 },
   // 2026-10-01: NEW, the robot importer (lane 3 of `docs/robot-import-plan.md`). MEASURED with
   // `npm run bundleaudit:importer` (the app plus `engineLoader.ts` as an entry, because no screen
   // imports the loader yet; a plain production build reports both routes absent). The engine

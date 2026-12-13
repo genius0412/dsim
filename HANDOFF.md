@@ -4,6 +4,8 @@
 
 - **What:** a signed-in player's 2026 as up to 11 cards at `/<game>/wrapped`, ending on a summary with a 1080×1350 PNG (Download, and Share where the browser can share files). Short version (4 cards) under 5 matches.
 - **Contract:** `src/wrapped.ts` (shape, window, `wrappedCards`). Server: `server/db/wrapped.ts` + `GET /api/user/wrapped?tz&year=2026`, no migration, per-user cache 10 min, population cache 1 h. Client: lazy chunk `src/ui/wrapped/`, full screen outside the shell; budget `wrapped` in bundleaudit.
+- **Restyled same day** (owner: "extremely bland"): stage dark in both themes, each card a full-bleed fixed-colour poster (`--ds-wr-*` tokens in shell.css, in contrast.mjs), the 6×6 tile grid on title/summary, red rival over blue partner, one-time entry motion; share PNG and home entry match. Summary buttons sit under the card.
+- **Commit messages never name this page** (owner): use "card page" / "image export" / "stats route".
 - **Window:** home card and profile-menu item show 2026-12-15 → 2027-02-01 08:00 UTC, signed in. The page answers any time.
 - **Sample without a database:** on localhost, `localStorage['dsim.dev.wrappedSample'] = 'full' | 'short'`, then `/decode/wrapped` (works on `vite preview`). `.claude/launch.json` has `build-preview` (port 4173).
 - **Caveats shown in the UI:** playtime counts from 2026-08-09 (`user_activity`), community games from 2026-09-25 (`play_counts`).

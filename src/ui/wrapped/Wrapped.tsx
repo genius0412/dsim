@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { wrappedCards, WRAPPED_YEAR, type WrappedData } from '../../wrapped';
 import { fetchWrapped } from '../../net/api';
 import { authClient, authEnabled } from '../../lib/authClient';
 import { AuthPanel } from '../AuthPanel';
 import { CloseGlyph } from '../FriendsPanel';
 import { Logo } from '../Logo';
-import { cardView } from './cards';
-import { headlines } from './format';
+import { cardClass, cardView, Mark, Tiles } from './cards';
+import { fmtInt, gameName, gameSplit, headlines } from './format';
 import { useReducedMotion } from './motion';
 import { saveBlob } from '../saveBlob';
 import { canShareFiles, drawShareImage, SHARE_FILENAME } from './shareImage';
@@ -21,7 +21,15 @@ import './wrapped.css';
  * bar of one segment per card, Close at the top right. Previous and next by the left and right of
  * the card, the two buttons under it, ←/→/Space/PageUp/PageDown, and on a pad by the buttons (the
  * D-pad and A, like any control), LB/RB (the progress bar is the screen's `data-padnav-sections`) and
- * Y (Next is `data-padnav-primary`). B and Esc close. Nothing advances on its own.
+ * Y (Next is `data-padnav-primary`; on the summary, Download image is). B and Esc close. Nothing
+ * advances on its own.
+ *
+ * THE STAGE IS DARK IN BOTH THEMES, like the field canvas (category 3: `--ds-stage-bg`,
+ * `--ds-on-field*`), and every card is a portrait poster on it with a fixed colour field of its
+ * own (category 2: `--ds-wr-*`). So nothing on this page themes, the step buttons included: they
+ * are `.wr-btn`, styled for the stage, not `.ds-btn`. The summary's Download, Share and Close sit on
+ * the stage under the card (in the step row), so the card itself is the clean poster the share
+ * image copies.
  *
  * What it reads is `src/wrapped.ts`, and which cards it shows is `wrappedCards` there. On a local
  * host `localStorage['dsim.dev.wrappedSample']` = `full` | `short` draws a sample year instead of
@@ -87,9 +95,12 @@ export default function Wrapped({ onClose }: { onClose: () => void }) {
             </div>
             <CloseButton onClose={onClose} />
           </div>
-          {load.kind === 'loading' && <Skeleton />}
-          {load.kind === 'signedout' && <SignedOut />}
-          {load.kind === 'unavailable' && <Unavailable onRetry={() => setAttempt((n) => n + 1)} />}
+          <div className="wr-card-slot">
+            {load.kind === 'loading' && <Skeleton />}
+            {load.kind === 'signedout' && <SignedOut />}
+            {load.kind === 'unavailable' && <Unavailable onRetry={() => setAttempt((n) => n + 1)} />}
+          </div>
+          <div className="wr-nav" aria-hidden="true" />
         </div>
       )}
     </div>
@@ -98,7 +109,7 @@ export default function Wrapped({ onClose }: { onClose: () => void }) {
 
 function CloseButton({ onClose }: { onClose: () => void }) {
   return (
-    <button className="ds-btn ghost wr-close" onClick={onClose} aria-label="Close" data-padnav-back>
+    <button className="wr-btn ghost wr-close" onClick={onClose} aria-label="Close" data-padnav-back>
       <CloseGlyph size={18} />
     </button>
   );
@@ -120,10 +131,11 @@ function SignedOut() {
   const [open, setOpen] = useState(false);
   return (
     <div className="wr-card wr-message">
+      <Tiles />
       <Logo size={40} radius={9} />
       <p className="wr-message-text">Sign in to see your {WRAPPED_YEAR}.</p>
       {authEnabled && (
-        <button className="ds-btn primary" onClick={() => setOpen(true)}>
+        <button className="wr-btn primary" onClick={() => setOpen(true)}>
           Sign in
         </button>
       )}
@@ -135,8 +147,9 @@ function SignedOut() {
 function Unavailable({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="wr-card wr-message" role="alert">
+      <Tiles />
       <p className="wr-message-text">Couldn’t load your {WRAPPED_YEAR}.</p>
-      <button className="ds-btn" onClick={onRetry}>
+      <button className="wr-btn" onClick={onRetry}>
         Retry
       </button>
     </div>
@@ -154,7 +167,6 @@ const controlKeeps = (e: KeyboardEvent, key: string): boolean => {
 function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const cards = useMemo(() => wrappedCards(data), [data]);
   const [at, setAt] = useState(0);
-  const [dir, setDir] = useState<'next' | 'prev'>('next');
   const reduced = useReducedMotion();
   /** cards already shown: a hero counts up the first time only */
   const seen = useRef(new Set<number>());
@@ -165,7 +177,6 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     (to: number): void => {
       const next = Math.max(0, Math.min(last, to));
       if (next === at) return;
-      setDir(next > at ? 'next' : 'prev');
       setAt(next);
     },
     [at, last],
@@ -206,7 +217,10 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     seen.current.add(at);
   }, [at]);
 
-  const view = cardView(id, data, run, <Summary data={data} onClose={onClose} />);
+  /** the summary's DSIM mark, which the share image copies (`drawShareImage`), so the image cannot drift from `<Logo>` */
+  const logoRef = useRef<HTMLSpanElement>(null);
+  const summary = id === 'summary';
+  const view = cardView(id, data, run, <SummaryPoster data={data} pos={at + 1} logoRef={logoRef} />, at + 1);
   const views = useMemo(() => cards.map((c) => cardView(c, data, false, null).label), [cards, data]);
 
   /** the left third of the card goes back, the rest forward; a control inside it keeps its click */
@@ -241,7 +255,11 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
         aria-roledescription="card"
         aria-label={`${at + 1} of ${cards.length}: ${view.label}`}
       >
-        <div key={at} className={`wr-card wr-card-${id}${reduced ? '' : ` in-${dir}`}`} onClick={onCardClick}>
+        <div
+          key={at}
+          className={`wr-card wr-card-${id}${cardClass(id, data)}${run ? ' run' : ''}${reduced ? '' : ' in'}`}
+          onClick={onCardClick}
+        >
           {view.body}
         </div>
       </section>
@@ -250,25 +268,75 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
         {`${at + 1} of ${cards.length}. ${view.speech.replace(/ · /g, ', ')}`}
       </p>
 
+      {/* the step row; on the summary its middle and its Next are the summary's actions */}
       <div className="wr-nav">
-        <button className="ds-btn wr-step" onClick={() => go(at - 1)} disabled={at === 0} aria-label="Previous card">
+        <button className="wr-btn wr-step" onClick={() => go(at - 1)} disabled={at === 0} aria-label="Previous card">
           <span aria-hidden="true">←</span>
         </button>
-        <span className="wr-count ds-num" aria-hidden="true">
-          {at + 1} / {cards.length}
-        </span>
-        <button className="ds-btn wr-step" onClick={() => go(at + 1)} disabled={at === last} aria-label="Next card" data-padnav-primary>
-          <span aria-hidden="true">→</span>
-        </button>
+        {summary ? (
+          <SummaryActions data={data} logoRef={logoRef} onClose={onClose} />
+        ) : (
+          <>
+            <span className="wr-count ds-num" aria-hidden="true">
+              {String(at + 1).padStart(2, '0')} / {String(cards.length).padStart(2, '0')}
+            </span>
+            <button className="wr-btn wr-step" onClick={() => go(at + 1)} disabled={at === last} aria-label="Next card" data-padnav-primary>
+              <span aria-hidden="true">→</span>
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-function Summary({ data, onClose }: { data: WrappedData; onClose: () => void }) {
+/** the summary card: the share image's composition, as a poster inside the card */
+function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number; logoRef: RefObject<HTMLSpanElement> }) {
   const items = headlines(data);
-  /** the mark the share image copies (`drawShareImage`), so the image cannot drift from `<Logo>` */
-  const logoRef = useRef<HTMLSpanElement>(null);
+  const split = gameSplit(data);
+  const total = split.reduce((n, g) => n + g.matches, 0);
+  return (
+    <div className="wr-summary">
+      <Tiles />
+      <Mark logoRef={logoRef} />
+      <div className="wr-summary-head">
+        <h2 className="wr-eyebrow">
+          <span className="wr-idx ds-num" aria-hidden="true">
+            {String(pos).padStart(2, '0')}
+            <span className="wr-sep"> · </span>
+          </span>
+          Your {data.year}
+        </h2>
+        <p className="wr-year sum ds-num" aria-hidden="true">
+          {data.year}
+        </p>
+        <p className="wr-name">{data.handle}</p>
+        {data.username && <p className="wr-user ds-num">@{data.username}</p>}
+      </div>
+      <dl className="wr-grid">
+        {items.map((it) => (
+          <div key={it.label}>
+            <dt>{it.label}</dt>
+            <dd className="ds-num">{it.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="wr-summary-foot">
+        {total > 0 && (
+          <span className="wr-strip" role="img" aria-label={split.map((g) => `${gameName(g.game)} ${fmtInt(g.matches)}`).join(', ')}>
+            {split.map((g) => (
+              <span key={g.game} className={`wr-strip-seg wr-on-${g.game}`} style={{ '--wr-v': g.matches / total } as CSSProperties} />
+            ))}
+          </span>
+        )}
+        <span className="wr-url ds-num">playdsim.com</span>
+      </div>
+    </div>
+  );
+}
+
+/** the summary's actions, on the stage under the card */
+function SummaryActions({ data, logoRef, onClose }: { data: WrappedData; logoRef: RefObject<HTMLSpanElement>; onClose: () => void }) {
   const [busy, setBusy] = useState<'download' | 'share' | null>(null);
   const [failed, setFailed] = useState(false);
   const [shareable] = useState(canShareFiles);
@@ -305,44 +373,29 @@ function Summary({ data, onClose }: { data: WrappedData; onClose: () => void }) 
   };
 
   return (
-    <div className="wr-summary">
-      <div className="wr-summary-head">
-        <div className="wr-summary-mark">
-          <span ref={logoRef} className="wr-logo">
-            <Logo size={28} radius={7} />
-          </span>
-          <h2 className="wr-eyebrow">Your {data.year}</h2>
-        </div>
-        <p className="wr-name">{data.handle}</p>
-        {data.username && <p className="wr-user ds-num">@{data.username}</p>}
-      </div>
-      <dl className="wr-grid">
-        {items.map((it) => (
-          <div key={it.label}>
-            <dt>{it.label}</dt>
-            <dd className="ds-num">{it.value}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="wr-actions">
-        {failed && <p className="ds-hint wr-fail">Couldn’t make the image. Try again.</p>}
-        <button
-          className={`ds-btn primary${busy === 'download' ? ' busy' : ''}`}
-          onClick={download}
-          disabled={busy !== null}
-          aria-busy={busy === 'download'}
-        >
-          Download image
+    <div className="wr-actions">
+      {failed && (
+        <p className="wr-fail" role="alert">
+          Couldn’t make the image. Try again.
+        </p>
+      )}
+      <button
+        className={`wr-btn primary${busy === 'download' ? ' busy' : ''}`}
+        onClick={download}
+        disabled={busy !== null}
+        aria-busy={busy === 'download'}
+        data-padnav-primary
+      >
+        Download image
+      </button>
+      {shareable && (
+        <button className={`wr-btn${busy === 'share' ? ' busy' : ''}`} onClick={share} disabled={busy !== null} aria-busy={busy === 'share'}>
+          Share
         </button>
-        {shareable && (
-          <button className={`ds-btn${busy === 'share' ? ' busy' : ''}`} onClick={share} disabled={busy !== null} aria-busy={busy === 'share'}>
-            Share
-          </button>
-        )}
-        <button className="ds-btn ghost" onClick={onClose}>
-          Close
-        </button>
-      </div>
+      )}
+      <button className="wr-btn ghost" onClick={onClose}>
+        Close
+      </button>
     </div>
   );
 }

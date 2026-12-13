@@ -1,15 +1,19 @@
 import type { WrappedData } from '../../wrapped';
-import { headlines } from './format';
+import { gameSplit, headlines } from './format';
 
 /**
- * THE SHARE IMAGE: the summary card as a 1080×1350 PNG (4:5, the portrait size the big feeds show
+ * THE SHARE IMAGE: the summary poster as a 1080×1350 PNG (4:5, the portrait size the big feeds show
  * uncropped).
  *
- * Light on dark in EITHER theme: an image leaves the app, so it does not follow the viewer's
- * theme, and its ground is the stage the results screen uses. Every colour is a CATEGORY 3 token
- * (`--ds-stage-bg`, `--ds-on-field*`), read off the document at draw time, never written here as
- * hex. The faces are the app's own (`--ds-font-ui`, `--ds-font-mono`), loaded before the first
- * glyph is drawn, or the canvas silently falls back to a system face.
+ * The same composition as the summary card (`SummaryPoster` in `Wrapped.tsx`): the brand-green
+ * field with the FTC tile seams, the DSIM mark, the year set enormous and running off the right
+ * edge, the player, the headline values in a two-column grid under heavy rules, a strip of the
+ * year's games in their colours, and the address. An image leaves the app, so it does not follow
+ * the viewer's theme: every colour is a CATEGORY 2 poster token (`--ds-wr-pitch*`,
+ * `--ds-wr-<game>`), read off the document at draw time, never written here as hex. The dimmed
+ * ink is the ink at 80% over the field, the same composite the card's `--wr-dim` is and the one
+ * `contrast.mjs` checks. The faces are the app's own (`--ds-font-ui`, `--ds-font-mono`), loaded
+ * before the first glyph is drawn, or the canvas silently falls back to a system face.
  *
  * The DSIM mark is the `<Logo>` the summary card draws, serialised, so the image cannot drift from
  * the component.
@@ -54,16 +58,16 @@ function fit(ctx: CanvasRenderingContext2D, text: string, font: (px: number) => 
 export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null): Promise<Blob> {
   const ui = token('--ds-font-ui');
   const mono = token('--ds-font-mono');
-  const bg = token('--ds-stage-bg');
-  const ink = token('--ds-on-field');
-  const dim = token('--ds-on-field-dim');
-  const accent = token('--ds-on-field-accent');
+  const fill = token('--ds-wr-pitch');
+  const ink = token('--ds-wr-pitch-ink');
+  const hi = token('--ds-wr-pitch-hi');
+  const gameFill = (g: string): string => token(`--ds-wr-${g}`);
 
   await document.fonts.ready;
   await Promise.all([
     document.fonts.load(`800 96px ${ui}`),
-    document.fonts.load(`700 96px ${mono}`),
-    document.fonts.load(`500 28px ${mono}`),
+    document.fonts.load(`700 400px ${mono}`),
+    document.fonts.load(`600 28px ${mono}`),
   ]).catch(() => undefined);
   const mark = await logoImage(logo);
 
@@ -72,84 +76,119 @@ export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null)
   canvas.height = SHARE_H;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('no 2D context');
-
-  const M = 96; // outer margin
-  const W = SHARE_W - 2 * M;
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, SHARE_W, SHARE_H);
-  ctx.textBaseline = 'alphabetic';
-  const caps = (px: number): string => `500 ${px}px ${mono}`;
-  const spaced = (text: string, x: number, y: number, align: CanvasTextAlign = 'left'): void => {
-    ctx.textAlign = align;
+  const spacing = (px: number): void => {
     // letter-spacing on a canvas is not everywhere yet; the property is ignored where it is missing
-    (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = '3px';
-    ctx.fillText(text.toUpperCase(), x, y);
-    (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = '0px';
+    (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${px}px`;
+  };
+  /** the card's `--wr-dim`: the ink at 80% over the field */
+  const dim = (): void => {
+    ctx.fillStyle = ink;
+    ctx.globalAlpha = 0.8;
+  };
+  const solid = (c: string): void => {
+    ctx.fillStyle = c;
+    ctx.globalAlpha = 1;
   };
 
-  // the mark and the wordmark, the year at the right
+  const M = 88; // outer margin
+  const W = SHARE_W - 2 * M;
+
+  // the field, and the mat's seams: six tiles across, the field running off the top
+  solid(fill);
+  ctx.fillRect(0, 0, SHARE_W, SHARE_H);
+  const tile = SHARE_W / 6;
+  ctx.fillStyle = ink;
+  ctx.globalAlpha = 0.12;
+  for (let x = 0; x <= SHARE_W; x += tile) ctx.fillRect(Math.round(x), 0, 2, SHARE_H);
+  for (let y = SHARE_H; y >= 0; y -= tile) ctx.fillRect(0, Math.round(y) - 2, SHARE_W, 2);
+  ctx.globalAlpha = 1;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+
+  // the mark and the wordmark; the label at the right
   const markSize = 88;
   if (mark) ctx.drawImage(mark, M, M, markSize, markSize);
-  ctx.fillStyle = ink;
-  ctx.font = `800 72px ${ui}`;
-  ctx.textAlign = 'left';
-  ctx.fillText('DSIM', M + (mark ? markSize + 28 : 0), M + 68);
-  ctx.fillStyle = accent;
-  ctx.font = `700 72px ${mono}`;
+  solid(ink);
+  ctx.font = `800 64px ${ui}`;
+  ctx.fillText('DSIM', M + (mark ? markSize + 24 : 0), M + 66);
+  dim();
+  ctx.font = `600 26px ${mono}`;
+  spacing(4);
   ctx.textAlign = 'right';
-  ctx.fillText(String(d.year), M + W, M + 68);
-
-  // the player
-  let y = M + markSize + 150;
-  ctx.fillStyle = dim;
-  ctx.font = caps(28);
-  spaced('Wrapped', M, y);
-  y += 96;
-  ctx.fillStyle = ink;
-  const namePx = fit(ctx, d.handle, (px) => `800 ${px}px ${ui}`, 88, W);
-  ctx.font = `800 ${namePx}px ${ui}`;
+  ctx.fillText('WRAPPED', M + W, M + 58);
   ctx.textAlign = 'left';
-  ctx.fillText(d.handle, M, y);
-  if (d.username) {
-    y += 56;
-    ctx.fillStyle = dim;
-    ctx.font = `500 36px ${mono}`;
-    ctx.fillText(`@${d.username}`, M, y);
-  }
+  spacing(0);
 
-  // the values, two columns, a hairline above each row
+  // the year, enormous, off the right edge
+  solid(hi);
+  ctx.font = `700 460px ${mono}`;
+  spacing(-30);
+  ctx.fillText(String(d.year), M - 16, 536);
+  spacing(0);
+
+  // the values, two columns under heavy rules, sitting on the strip and the address
   const items = headlines(d);
-  const colW = (W - 48) / 2;
-  const rowH = 172;
-  const top = SHARE_H - M - 96 - Math.ceil(items.length / 2) * rowH;
+  const gap = 48;
+  const colW = (W - gap) / 2;
+  const rowH = 120;
+  const foot = SHARE_H - M; // the address's baseline
+  const stripY = foot - 72;
+  const gridTop = stripY - 40 - Math.ceil(items.length / 2) * rowH;
+
+  // the player, over the grid
+  let y = gridTop - 72;
+  if (d.username) {
+    dim();
+    ctx.font = `600 34px ${mono}`;
+    ctx.fillText(`@${d.username}`, M, y);
+    y -= 60;
+  }
+  solid(ink);
+  const namePx = fit(ctx, d.handle, (px) => `800 ${px}px ${ui}`, 80, W);
+  ctx.font = `800 ${namePx}px ${ui}`;
+  ctx.fillText(d.handle, M, y);
+
   items.forEach((it, i) => {
-    const x = M + (i % 2) * (colW + 48);
-    const ry = top + Math.floor(i / 2) * rowH;
-    ctx.globalAlpha = 0.35;
-    ctx.fillStyle = dim;
-    ctx.fillRect(x, ry, colW, 2);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = dim;
-    ctx.font = caps(24);
-    spaced(it.label, x, ry + 52);
-    ctx.fillStyle = ink;
-    const px = fit(ctx, it.value, (p) => `700 ${p}px ${mono}`, 76, colW);
+    const x = M + (i % 2) * (colW + gap);
+    const ry = gridTop + Math.floor(i / 2) * rowH;
+    solid(ink);
+    ctx.fillRect(x, ry, colW, 4);
+    dim();
+    ctx.font = `600 22px ${mono}`;
+    spacing(3);
+    ctx.fillText(it.label.toUpperCase(), x, ry + 44);
+    spacing(0);
+    solid(ink);
+    const px = fit(ctx, it.value, (p) => `700 ${p}px ${mono}`, 60, colW);
     ctx.font = `700 ${px}px ${mono}`;
-    ctx.textAlign = 'left';
-    ctx.fillText(it.value, x, ry + 132);
+    ctx.fillText(it.value, x, ry + 100);
   });
 
+  // the year's games, in their colours, by matches
+  const split = gameSplit(d);
+  const total = split.reduce((n, g) => n + g.matches, 0);
+  if (total > 0) {
+    let x = M;
+    for (const g of split) {
+      const w = (g.matches / total) * W;
+      solid(gameFill(g.game));
+      ctx.fillRect(Math.round(x), stripY, Math.max(4, Math.round(w)), 20);
+      x += w;
+    }
+  }
+
   // the address
-  ctx.fillStyle = dim;
-  ctx.font = `500 30px ${mono}`;
-  ctx.textAlign = 'left';
-  ctx.fillText('playdsim.com', M, SHARE_H - M + 8);
+  dim();
+  ctx.font = `600 28px ${mono}`;
+  spacing(4);
+  ctx.fillText('playdsim.com', M, foot);
+  spacing(0);
+  ctx.globalAlpha = 1;
 
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob returned nothing'))), 'image/png'),
   );
 }
-
 
 /** can this browser share an image FILE (not only a link)? */
 export function canShareFiles(): boolean {
