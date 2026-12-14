@@ -60,7 +60,8 @@ const CompMatchPlay = lazy(() => import('./Competitions').then((m) => ({ default
  * `bundleaudit` routes the chunk to `wrapped`.
  */
 const Wrapped = lazy(() => import('./wrapped/Wrapped'));
-import { wrappedOpen } from '../wrapped';
+import { useQuiet, useWrappedEntry, wrappedStore } from './wrappedEntry';
+import { WrappedInvite } from './WrappedInvite';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import type { RobotSpec } from '../types';
 import { Announcements } from './Announcements';
@@ -899,8 +900,8 @@ export function App() {
     if (from && isWebHistory) window.history.back();
     else navigate(from?.screen ?? 'home', from?.route ?? {});
   };
-  /** the entry points (Home's card, the profile menu) show inside the window, signed in */
-  const openWrapped = wrappedOpen() ? (): void => navigate('wrapped') : undefined;
+  /** who is offered it, and when, is `wrappedEntry` (`src/wrapped.ts`); this only goes there */
+  const openWrapped = (): void => navigate('wrapped');
   /** the rail and the home menu. PROFILE lands on its Appearance page — the "profile" half of
    *  the destination (`ProfileTabs`); the rest map one to one. */
   const goNav = (n: ShellNav): void =>
@@ -1289,6 +1290,19 @@ export function App() {
       cancelled = true;
     };
   }, [accountUserId]);
+
+  // THE CARD PAGE'S ENTRY POINTS: Home's card, the profile menu's row and dot, and the one-time
+  // invitation. Opening the page clears the dot and the invitation for this account and year.
+  const wrappedUi = useWrappedEntry(accountUserId, isAdmin);
+  useEffect(() => {
+    if (screen === 'wrapped' && accountUserId) wrappedStore.opened(accountUserId);
+  }, [screen, accountUserId]);
+  // "Sign in to see your year" on Home: once the account is in, land on the page
+  useEffect(() => {
+    if (accountUserId && screen === 'home' && wrappedStore.takeSignIn()) navigate('wrapped');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountUserId, screen]);
+  const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite);
 
   // load the account's display handle once per sign-in. Kept out of AccountSync's
   // effect on purpose: that one is guarded by a module-level `syncedUser` so settings
@@ -2362,7 +2376,11 @@ export function App() {
       onChangeServer={(id) => update({ ...settings, preferredServerId: id })}
       onAccount={() => navigate('account')}
       onAppearance={() => navigate('account', { sub: 'appearance' })}
-      onWrapped={openWrapped}
+      wrapped={
+        wrappedUi.entry === 'open' || wrappedUi.entry === 'preview'
+          ? { entry: wrappedUi.entry, unseen: wrappedUi.unseen, onOpen: openWrapped }
+          : undefined
+      }
     />
   ) : (
     <ServerMenu
@@ -2645,7 +2663,15 @@ export function App() {
           stage={stageView === 'home'}
           multiplayer={multiplayer}
           discord={inActivity ? { people: discordPeople, onJoin: joinDiscordLobby } : null}
-          onWrapped={signedIn ? openWrapped : undefined}
+          wrapped={
+            wrappedUi.entry === 'signin'
+              ? authEnabled
+                ? { entry: 'signin', onOpen: openWrapped }
+                : undefined
+              : wrappedUi.entry
+                ? { entry: wrappedUi.entry, onOpen: openWrapped }
+                : undefined
+          }
           onNav={goNav}
           onGame={(g) => {
             update(switchGame(settings, g));
@@ -2654,6 +2680,17 @@ export function App() {
               if (window.location.pathname !== path) pushRoute(path);
             }
           }}
+        />
+      )}
+
+      {/* THE ONE-TIME INVITATION, after everything else has had its turn (`useQuiet`) and never over a popup */}
+      {screen === 'home' && inviteQuiet && !modalsWait && accountUserId && (
+        <WrappedInvite
+          onOpen={() => {
+            wrappedStore.invited(accountUserId);
+            openWrapped();
+          }}
+          onLater={() => wrappedStore.invited(accountUserId)}
         />
       )}
 

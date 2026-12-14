@@ -801,7 +801,8 @@ const BASELINE = {
   // 2026-12-13: 12.91 -> 15.2, raised on purpose: the story player (flood transitions, auto-advance
   // and its pauses, swipe), the kinetic type and rolling-digit components, and the per-card entrances
   // in markup. MEASURED 14.47. Lazy, and the stylesheet (5.96 gzip) ships beside it.
-  wrapped: { gzip: 15.2 * 1000 },
+  // 2026-12-13: 15.2 -> 12.2, lowered to lock in: the committed tree builds `Wrapped-*.js` at 11.67.
+  wrapped: { gzip: 12.2 * 1000 },
   // 2026-10-01: NEW, the robot importer (lane 3 of `docs/robot-import-plan.md`). MEASURED with
   // `npm run bundleaudit:importer` (the app plus `engineLoader.ts` as an entry, because no screen
   // imports the loader yet; a plain production build reports both routes absent). The engine

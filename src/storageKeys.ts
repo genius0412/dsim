@@ -131,6 +131,10 @@ export const HOME_STATS_KEY = 'decodesim.homeStats.v1';
 export const TOASTS_SEEN_KEY = 'decodesim.toastsSeen.v1';
 /** the board Leaderboards last showed, per game, so a bare `/records` opens on it (`src/ui/boardMemory.ts`) */
 export const RECORDS_BOARD_KEY = 'decodesim.recordsBoard.v1';
+/** per account, the year the year-in-review page was opened and the year its invitation was settled (`src/wrapped.ts`) */
+export const WRAPPED_STATE_KEY = 'decodesim.wrapped.v1';
+/** when a signed-out player pressed "Sign in" on the year-in-review card, so the page opens once they are in (`src/wrapped.ts`) */
+export const WRAPPED_SIGNIN_KEY = 'decodesim.wrappedSignIn.v1';
 /**
  * A DEVELOPER SWITCH, NOT A STORED VALUE: `full` or `short` makes `/<game>/wrapped` draw a
  * sample year instead of asking the server (`src/ui/wrapped/source.ts`). The app only READS it,
@@ -214,6 +218,21 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     purpose:
       'A ranked match the matchmaker has set up for you, so a reload between the queue and the field still finds it.',
     retention: 'Removed when you enter the match, or shortly after it expires.',
+  },
+  {
+    key: WRAPPED_STATE_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose:
+      'Which of your accounts has opened your year on DSIM this year, and whether its one-time invitation was answered, so the invitation and the unread dot do not come back.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
+    key: WRAPPED_SIGNIN_KEY,
+    storage: 'session',
+    category: 'necessary',
+    purpose: 'That you pressed Sign in on your year on DSIM, so the page opens once you are signed in.',
+    retention: 'Ends with this browser tab.',
   },
   {
     key: VERIFY_BANNER_KEY,

@@ -20224,8 +20224,8 @@ const recordDrive: CommandSource = (tick) => {
     app.includes("if (rest.startsWith('/wrapped')) return at('wrapped');") && app.includes("case 'wrapped':\n      return '/wrapped';") && (LEGACY_SEGMENTS as string[]).includes('wrapped'));
   check('wrapped: the page is a lazy chunk, never a static import',
     app.includes("lazy(() => import('./wrapped/Wrapped'))") && !/^import [^\n]*'\.\/wrapped\/Wrapped'/m.test(app));
-  check('wrapped: both entry points hang off `wrappedOpen()`, and Home’s only when signed in',
-    app.includes("const openWrapped = wrappedOpen() ?") && app.includes('onWrapped={signedIn ? openWrapped : undefined}') && app.includes('onWrapped={openWrapped}'));
+  check('wrapped: both entry points hang off `wrappedEntry()` through `useWrappedEntry`',
+    app.includes('useWrappedEntry(accountUserId, isAdmin)') && app.includes("wrappedUi.entry === 'signin'") && app.includes('wrapped={') && !app.includes('wrappedOpen()'));
   check('wrapped: the window opens on Dec 15 and closes before February', !W.wrappedOpen(Date.parse('2026-12-14T23:59:59Z')) && W.wrappedOpen(Date.parse('2026-12-15T00:00:00Z')) && W.wrappedOpen(Date.parse('2027-01-31T12:00:00Z')) && !W.wrappedOpen(Date.parse('2027-02-01T08:00:00Z')));
   const src = readFileSync('src/ui/wrapped/source.ts', 'utf8');
   check('wrapped: the sample year answers on a local host only',
@@ -20233,6 +20233,55 @@ const recordDrive: CommandSource = (tick) => {
   const img = readFileSync('src/ui/wrapped/shareImage.ts', 'utf8');
   check('wrapped: the share image reads its colours off the poster tokens (category 2), never a hex',
     ['--ds-wr-pitch', '--ds-wr-pitch-ink', '--ds-wr-pitch-hi'].every((t) => img.includes(`'${t}'`)) && img.includes('`--ds-wr-${g}`') && !/#[0-9a-fA-F]{6}\b/.test(img.replace(/\/\*[\s\S]*?\*\//g, '')) && img.includes('document.fonts.ready'));
+}
+
+/** WHERE THE CARD PAGE IS OFFERED (`wrappedEntry` and the flag helpers in `src/wrapped.ts`): the
+ *  admin preview, the one-time invitation, the unseen dot, and the signed-out card. */
+{
+  const W = await import('../src/wrapped');
+  const before = Date.parse('2026-12-14T12:00:00Z');
+  const during = Date.parse('2026-12-20T12:00:00Z');
+  const after = Date.parse('2027-02-02T00:00:00Z');
+  const e = (now: number, signedIn: boolean, admin: boolean, dev = false) => W.wrappedEntry({ now, signedIn, admin, dev });
+  // the admin preview
+  check('wrapped entry: before the window an admin is offered a preview', e(before, true, true) === 'preview');
+  check('wrapped entry: before the window anyone else sees nothing, signed in or out', e(before, true, false) === null && e(before, false, false) === null && e(before, false, true) === null);
+  check('wrapped entry: the local sample switch previews before the window, signed in or not', e(before, false, false, true) === 'preview' && e(before, true, false, true) === 'preview');
+  check('wrapped entry: inside the window everyone signed in is offered it, signed out is asked to sign in',
+    e(during, true, false) === 'open' && e(during, true, true) === 'open' && e(during, false, false) === 'signin');
+  check('wrapped entry: after the window nothing is offered, an admin included', e(after, true, true) === null && e(after, false, false) === null);
+  // the flag store
+  const mem = new Map<string, string>();
+  const kv = { get: (k: string) => mem.get(k) ?? null, set: (k: string, v: string) => void mem.set(k, v) };
+  const K = 'k';
+  check('wrapped entry: a new account is invited and has the dot', W.wrappedInvite(kv, K, 'u1', during) && W.wrappedUnseen(kv, K, 'u1'));
+  check('wrapped entry: no invitation before the window, even for a new account (an admin preview never invites)', !W.wrappedInvite(kv, K, 'u1', before));
+  W.wrappedInvited(kv, K, 'u1');
+  check('wrapped entry: Later settles the invitation for the year but leaves the dot', !W.wrappedInvite(kv, K, 'u1', during) && W.wrappedUnseen(kv, K, 'u1'));
+  check('wrapped entry: another account on the same browser is still invited', W.wrappedInvite(kv, K, 'u2', during) && W.wrappedUnseen(kv, K, 'u2'));
+  W.wrappedOpened(kv, K, 'u2');
+  check('wrapped entry: opening the page clears the dot and the invitation', !W.wrappedUnseen(kv, K, 'u2') && !W.wrappedInvite(kv, K, 'u2', during));
+  check('wrapped entry: opening one account leaves the other’s dot', W.wrappedUnseen(kv, K, 'u1'));
+  W.wrappedOpened(kv, K, 'u1');
+  check('wrapped entry: opening after Later clears that account’s dot', !W.wrappedUnseen(kv, K, 'u1'));
+  // a flag from another year does not count, and a corrupt store reads as empty
+  mem.set(K, JSON.stringify({ u3: { seen: W.WRAPPED_YEAR - 1, invited: W.WRAPPED_YEAR - 1 } }));
+  check('wrapped entry: last year’s flags do not settle this year', W.wrappedInvite(kv, K, 'u3', during) && W.wrappedUnseen(kv, K, 'u3'));
+  mem.set(K, '{not json');
+  check('wrapped entry: a corrupt store reads as nothing stored', W.wrappedInvite(kv, K, 'u1', during) && W.wrappedUnseen(kv, K, 'u1'));
+  // sign in from Home's card
+  check('wrapped entry: a sign-in asked for a minute ago lands on the page, a stale or missing one does not',
+    W.wrappedSignInPending(String(during - 60_000), during) && !W.wrappedSignInPending(String(during - W.WRAPPED_SIGNIN_TTL_MS - 1), during) && !W.wrappedSignInPending(null, during) && !W.wrappedSignInPending('x', during));
+  // wiring
+  const ent = readFileSync('src/ui/wrappedEntry.ts', 'utf8');
+  const inv = readFileSync('src/ui/WrappedInvite.tsx', 'utf8');
+  const home = readFileSync('src/ui/HomeMenu.tsx', 'utf8');
+  check('wrapped entry: both flags live in the storage registry and the dev switch is local-host only',
+    ent.includes('WRAPPED_STATE_KEY') && ent.includes('WRAPPED_SIGNIN_KEY') && ent.includes("host !== 'localhost' && host !== '127.0.0.1'"));
+  check('wrapped entry: the invitation waits for every dialog and its buttons are plain buttons (keyboard and pad reach them)',
+    ent.includes('.ds-modal-backdrop') && inv.includes('<button') && !inv.includes('tabIndex={-1}'));
+  check('wrapped entry: the signed-out card asks for sign-in and Home shows Preview only for the preview entry',
+    home.includes('Sign in to see your') && home.includes("wrapped.entry === 'preview'"));
 }
 
 /** THE BREADCRUMB TRAIL (`src/ui/crumbs.ts`): what the app bar shows is also where "up" goes. */

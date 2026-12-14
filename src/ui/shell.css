@@ -958,6 +958,7 @@
   position: relative;
 }
 .ds-avatar-btn {
+  position: relative;
   padding: 0;
   border: none;
   background: none;
@@ -1965,6 +1966,123 @@ body:has(.rm-screen):has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 }
 .ds-home-wrapped .mh {
   color: var(--ds-wr-pitch-hi);
+}
+/* THE ENTRY POINTS' MARKS. PREVIEW: an admin sees the card before its window, so it says so. It
+   sits after the label (the hint line is hidden on a phone) in the home card's mint, or
+   in `--ds-mut` in the menu row, so it is legible in both themes. */
+.ds-wr-tag {
+  margin-left: var(--ds-s-2);
+  color: var(--ds-wr-pitch-hi);
+  padding: 0 var(--ds-s-2);
+  border: 1px solid currentColor;
+  border-radius: var(--ds-round-full);
+  font-size: var(--ds-t-xs);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ds-btn.ds-wr-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-s-2);
+}
+.ds-btn.ds-wr-item .ds-wr-tag {
+  margin-left: 0;
+  color: var(--ds-mut);
+}
+/* THE UNSEEN DOT, until the page has been opened this year: the danger token like the Controls
+   screen's unbound dot (it inverts with the theme), ringed in the surface so it reads on the
+   accent avatar. On the avatar it hangs on the corner out of flow, so lighting it moves nothing. */
+.ds-wr-dot {
+  display: block;
+  flex: none;
+  width: var(--ds-s-2);
+  height: var(--ds-s-2);
+  border-radius: var(--ds-round-full);
+  background: var(--ds-danger);
+  box-shadow: 0 0 0 2px var(--ds-panel);
+}
+.ds-wr-dot.corner {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+/* THE ONE-TIME INVITATION: the title card's field and seams as a compact sheet over Home's foot.
+   Category 2 colours (the same poster in either theme). Under every modal backdrop (z 100), above
+   the page. */
+.ds-wr-invite {
+  --wr-seam: color-mix(in srgb, var(--ds-wr-pitch-ink) 12%, var(--ds-wr-pitch));
+  position: fixed;
+  left: 50%;
+  bottom: max(var(--ds-s-4), env(safe-area-inset-bottom));
+  z-index: 90;
+  width: min(420px, calc(100vw - var(--ds-s-5)));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-4) var(--ds-s-5);
+  border: 1px solid var(--ds-wr-pitch-hi);
+  border-radius: var(--ds-round);
+  background-color: var(--ds-wr-pitch);
+  background-image:
+    linear-gradient(to right, var(--wr-seam) 0 1px, transparent 1px),
+    linear-gradient(to bottom, var(--wr-seam) 0 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: right bottom;
+  color: var(--ds-wr-pitch-ink);
+  transform: translateX(-50%);
+  box-shadow: var(--ds-block-sm);
+  animation: ds-wr-invite-in var(--ds-dur-screen) var(--ds-ease);
+}
+@keyframes ds-wr-invite-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, var(--ds-s-4));
+  }
+}
+.ds-wr-invite-title {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+}
+.ds-wr-invite-year {
+  font-family: var(--ds-font-mono);
+  color: var(--ds-wr-pitch-hi);
+}
+.ds-wr-invite-actions {
+  display: flex;
+  gap: var(--ds-s-3);
+}
+.ds-wr-invite-open,
+.ds-wr-invite-later {
+  flex: 1;
+  min-height: var(--ds-s-7);
+  font: inherit;
+  font-weight: 800;
+  border-radius: var(--ds-round-full);
+  cursor: pointer;
+}
+.ds-wr-invite-open {
+  border: 1px solid transparent;
+  background: var(--ds-wr-field);
+  color: var(--ds-wr-field-ink);
+}
+.ds-wr-invite-later {
+  border: 1px solid var(--ds-wr-pitch-hi);
+  background: transparent;
+  color: var(--ds-wr-pitch-ink);
+}
+.ds-wr-invite button:focus-visible {
+  outline: 2px solid var(--ds-wr-pitch-ink);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-wr-invite {
+    animation: none;
+  }
 }
 /* ---- section sub-nav (Configure) + tab strip (Records) ---------------- */
 .ds-subnav-layout {

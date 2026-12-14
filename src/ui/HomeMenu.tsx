@@ -13,6 +13,8 @@ import { Logo } from './Logo';
 import { useDialog } from './useDialog';
 import { HOME_STATS_KEY } from '../storageKeys';
 import { WRAPPED_YEAR } from '../wrapped';
+import { wrappedStore } from './wrappedEntry';
+import { AuthPanel } from './AuthPanel';
 
 /** the counts this device last saw (`HOME_STATS_KEY`), or null; validated field by field */
 function readSeenStats(): GlobalStats | null {
@@ -57,7 +59,7 @@ export function HomeMenu({
   settings,
   multiplayer,
   discord,
-  onWrapped,
+  wrapped,
   onNav,
   onGame,
   stage = false,
@@ -74,8 +76,9 @@ export function HomeMenu({
   /** running as a Discord Activity: the shared-lobby join button (top-left) with
    * the activity's current participants (empty until the SDK reports them) */
   discord: { people: DiscordParticipant[]; onJoin: () => void } | null;
-  /** open DSIM Wrapped; given only inside its window and signed in (`wrappedOpen`) */
-  onWrapped?: () => void;
+  /** the year card: inside its window, or `preview` for an admin before it; `signin` asks a signed-out
+   *  visitor to sign in first (`wrappedEntry`) */
+  wrapped?: { entry: 'open' | 'preview' | 'signin'; onOpen: () => void };
   onNav: (n: ShellNav) => void;
   /** switch the selected game (DECODE / Chain Reaction) */
   onGame: (g: GameId) => void;
@@ -84,6 +87,7 @@ export function HomeMenu({
   // this release channel are selectable; the switcher hides itself until there are
   // ≥2 to choose between.
   const games = visibleGames();
+  const [authOpen, setAuthOpen] = useState(false);
 
   // site-wide counters (players + games played), when the server is configured
   const [stats, setStats] = useState<GlobalStats | null>(null);
@@ -284,14 +288,32 @@ export function HomeMenu({
 
       {/* DSIM WRAPPED, in its window only: one line and Open, under the keycaps it does not compete with;
           the title card's identity in small (its brand-green field, the tile seams, the bold year) */}
-      {onWrapped && (
-        <button className="ds-menu-btn ds-home-wrapped" onClick={onWrapped}>
+      {wrapped && (
+        <button
+          className="ds-menu-btn ds-home-wrapped"
+          onClick={() => {
+            if (wrapped.entry === 'signin') {
+              wrappedStore.markSignIn();
+              setAuthOpen(true);
+            } else wrapped.onOpen();
+          }}
+        >
           <span className="ml">
-            Your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b> on DSIM
+            {wrapped.entry === 'signin' ? (
+              <>
+                Sign in to see your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b>
+              </>
+            ) : (
+              <>
+                Your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b> on DSIM
+              </>
+            )}
+            {wrapped.entry === 'preview' && <span className="ds-wr-tag">Preview</span>}
           </span>
-          <span className="mh">Open</span>
+          <span className="mh">{wrapped.entry === 'signin' ? 'Sign in' : 'Open'}</span>
         </button>
       )}
+      {authOpen && <AuthPanel onClose={() => setAuthOpen(false)} />}
 
       {stage && links}
 

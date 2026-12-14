@@ -36,6 +36,85 @@ export function wrappedOpen(now = Date.now()): boolean {
   return now >= WRAPPED_OPENS && now < WRAPPED_CLOSES;
 }
 
+/**
+ * WHERE THE PAGE IS OFFERED (Home's card, the profile menu, the invitation, the dot), as pure
+ * functions over a key-value store so `npm test` holds them. The page itself answers any time.
+ *
+ *  - inside the window: every signed-in player gets 'open'; signed out gets 'signin'
+ *  - before it: an ADMIN (the account the Admin page already recognises) gets 'preview', and so
+ *    does a local development build with the sample switch on; everyone else gets nothing, so
+ *    the launch stays quiet
+ */
+export type WrappedEntry = 'open' | 'preview' | 'signin' | null;
+
+export function wrappedEntry(o: { now?: number; signedIn: boolean; admin: boolean; dev: boolean }): WrappedEntry {
+  if (wrappedOpen(o.now)) return o.signedIn || o.dev ? 'open' : 'signin';
+  if ((o.now ?? Date.now()) < WRAPPED_OPENS && (o.dev || (o.signedIn && o.admin))) return 'preview';
+  return null;
+}
+
+/** the slice of Storage these helpers use */
+export interface WrappedKV {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+}
+
+/** per account: the year the page was last opened, and the year the invitation was last settled */
+interface WrappedFlags {
+  seen?: number;
+  invited?: number;
+}
+
+function readFlags(kv: WrappedKV, key: string): Record<string, WrappedFlags> {
+  try {
+    const v: unknown = JSON.parse(kv.get(key) ?? '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, WrappedFlags>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeFlag(kv: WrappedKV, key: string, uid: string, patch: WrappedFlags): void {
+  const all = readFlags(kv, key);
+  all[uid] = { ...all[uid], ...patch };
+  try {
+    kv.set(key, JSON.stringify(all));
+  } catch {
+    /* storage full or blocked: the invitation may show again, which costs nothing */
+  }
+}
+
+/** the dot: this account has not opened the page this year */
+export function wrappedUnseen(kv: WrappedKV, key: string, uid: string): boolean {
+  return readFlags(kv, key)[uid]?.seen !== WRAPPED_YEAR;
+}
+
+/** the one-time invitation: inside the window, once per account per year, never after opening */
+export function wrappedInvite(kv: WrappedKV, key: string, uid: string, now = Date.now()): boolean {
+  if (!wrappedOpen(now)) return false;
+  const f = readFlags(kv, key)[uid];
+  return f?.invited !== WRAPPED_YEAR && f?.seen !== WRAPPED_YEAR;
+}
+
+/** Later (or Open): the invitation is settled for this year; the dot stays until the page is opened */
+export function wrappedInvited(kv: WrappedKV, key: string, uid: string): void {
+  writeFlag(kv, key, uid, { invited: WRAPPED_YEAR });
+}
+
+/** the page was opened: clears the dot and the invitation */
+export function wrappedOpened(kv: WrappedKV, key: string, uid: string): void {
+  writeFlag(kv, key, uid, { seen: WRAPPED_YEAR, invited: WRAPPED_YEAR });
+}
+
+/** how long a "sign in to see it" click stays good for (a sign-in can leave the page and come back) */
+export const WRAPPED_SIGNIN_TTL_MS = 15 * 60_000;
+
+/** the stored stamp of a "sign in to see it" click is still good */
+export function wrappedSignInPending(raw: string | null, now = Date.now()): boolean {
+  const t = Number(raw);
+  return Number.isFinite(t) && t > 0 && now - t >= 0 && now - t < WRAPPED_SIGNIN_TTL_MS && wrappedOpen(now);
+}
+
 /** another account, named only by what is already public */
 export interface PublicName {
   username: string;
