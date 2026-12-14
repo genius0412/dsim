@@ -1,58 +1,48 @@
 import type { WrappedCardId } from '../../wrapped';
 import {
-  boxFlood,
-  circleFlood,
+  bezier,
+  BLOBS,
+  C_OUT,
+  COLD_BLOOM,
   COLD_END,
-  COLD_FLOOD,
-  COLD_FLOOD_MS,
+  COLD_FLIGHT,
+  EXIT,
   EXIT_MS,
   FADE_MS,
-  FLOOD_AT,
-  FLOOD_MS,
+  FILL_AT,
+  FILL_MS,
   IO,
   OUT,
-  SNAP,
-  sweepFlood,
+  QUINT,
+  SHAPES_MS,
+  SWEEP_MS,
   type Box,
-  type Flood,
 } from './motion';
 
 /**
- * THE STAGE: the script half of the card page's motion. `motion.ts` holds the numbers; this file
- * runs them on real elements. Everything here makes Web Animations whose delays are fixed when they
- * are made, on the same document timeline as the CSS entrances, so the page has ONE clock:
+ * THE STAGE: the script half of the card page's motion. `motion.ts` holds the curves and the
+ * numbers; this file runs them on real elements. Everything is a Web Animation on the document
+ * timeline with its delay fixed when it is made, so the page has ONE clock:
  *
  * - `setPaused` pauses or resumes every animation under the frame (hold, hidden tab), or only the
- *   progress bar (hover, focus). One call, whatever made the animation.
- * - `runChange` is the transition controller: the old card's content leaves upward, the next card
- *   floods in from a point or a shape, parallax and a colour morph under it, a match cut on top.
- *   It returns a `Flight`; a second tap calls `finish()` on the one in the air first.
- * - `enterCard` is a card's own script beside its CSS: the count-ups and the summary's assembly.
- * - `runCold` is the cold open; `advance` fast-forwards the whole frame (a tap skips the open).
+ *   progress bar (hover, focus). `advance` fast-forwards it (a tap skips the cold open).
+ * - THE WORLD (`Stage`) is one layer under every card that is never rebuilt: the colour field and
+ *   up to four soft shapes. A change does not wipe it, it MOVES it: the shapes glide to their places
+ *   on the next card and take its colours, a soft shape of the next colour sweeps through from the
+ *   side the story is going, and the new field dissolves in under it.
+ * - `runChange` is one change: the old content leaves with momentum (accelerating, additive on
+ *   whatever it was doing, so a quick second tap never snaps it), and the world moves.
+ * - `enterCard` is a card's own entrance: ONE gesture per card, its parts travelling on one curve a
+ *   few tens of ms apart, the hero first. The figures count while they travel and land with them.
+ * - `runCold` is the cold open, which flows straight into the title card.
  *
- * Finished animations whose end state is the element's own resting state are cancelled; the few that
- * must keep theirs `commitStyles()` first (`settle`).
+ * NOTHING MOVES AT REST. Every entrance animates from a keyframe TO the element's own resting value
+ * (an implicit end keyframe: the one keyframe given carries `offset: 0`, because a lone keyframe
+ * with no offset is read as the END and the animation would run backwards), with `fill: 'backwards'`, so when it ends there is nothing to commit
+ * or cancel and nothing to snap: the last frame is the resting frame.
  */
 
 const anim = (el: Element, kf: Keyframe[] | PropertyIndexedKeyframes, o: KeyframeAnimationOptions): Animation => el.animate(kf, o);
-
-/** cancel an animation once it has finished, keeping its end state as inline style when asked */
-function settle(a: Animation, keep = false): Animation {
-  a.finished.then(
-    () => {
-      if (keep) {
-        try {
-          a.commitStyles();
-        } catch {
-          // the element left the document; nothing to keep
-        }
-      }
-      a.cancel();
-    },
-    () => undefined,
-  );
-  return a;
-}
 
 const finite = (a: Animation): boolean => {
   const t = a.effect?.getComputedTiming();
@@ -81,8 +71,6 @@ export function boxIn(el: HTMLElement, root: HTMLElement): Box {
   }
   return { x, y, w: el.offsetWidth, h: el.offsetHeight };
 }
-
-const centre = (b: Box): [number, number] => [b.x + b.w / 2, b.y + b.h / 2];
 
 /** the animations a pause applies to: under the frame, not on a card still waiting off-stage, and
  * not a CSS transition (the chrome dimming for the hold is one, and must run while everything else
@@ -125,18 +113,135 @@ export function advance(frame: HTMLElement, ms: number): void {
   }
 }
 
-// ---- count-ups ------------------------------------------------------------------------------
+// ---- the world: the colour field and the soft shapes, one layer for the whole story ------------
 
+export interface Stage {
+  root: HTMLElement;
+  /** the colour fields, newest last; a field that has dissolved in removes the ones under it */
+  fills: HTMLElement;
+  /** the soft shapes: each positioned by `transform`, its slow drift on its child */
+  shapes: HTMLElement[];
+}
+
+export function stageOf(root: HTMLElement): Stage | null {
+  const fills = root.querySelector<HTMLElement>('.wr-fills');
+  const shapes = [...root.querySelectorAll<HTMLElement>('.wr-blob')];
+  return fills && shapes.length ? { root, fills, shapes } : null;
+}
+
+/** a shape's place: centred on (x %, y %) of the card, `s` card units across (its box is 40) */
+const place = ([x, y, s]: readonly number[]): string => `translate(${x}cqw, ${y}cqh) translate(-50%, -50%) scale(${(s / 40).toFixed(4)})`;
+
+/**
+ * Lay `cls` over its siblings in `parent`, fading in; once it is fully in, the siblings under it
+ * go (they are hidden by then). With no fade it replaces them at once.
+ */
+function lay(parent: HTMLElement, cls: string, fade: KeyframeAnimationOptions | null): Animation | null {
+  const el = document.createElement('i');
+  el.className = cls;
+  parent.append(el);
+  const clear = (): void => {
+    while (el.previousSibling) el.previousSibling.remove();
+  };
+  if (!fade) {
+    clear();
+    return null;
+  }
+  const a = anim(el, [{ opacity: 0, offset: 0 }], { easing: IO, fill: 'backwards', ...fade });
+  a.finished.then(clear, () => undefined);
+  return a;
+}
+
+/**
+ * The shapes go to `key`'s places in `pal`'s colours: each glides from wherever it is now (or from
+ * `start`) and its colour cross-fades. A shape the next card does not use fades out where it is.
+ */
+function shapesTo(
+  st: Stage,
+  key: string,
+  pal: string,
+  move: KeyframeAnimationOptions | null,
+  tint: KeyframeAnimationOptions | null,
+  start?: (k: number) => string,
+): void {
+  const list = BLOBS[key] ?? [];
+  st.shapes.forEach((el, k) => {
+    const drift = (el.firstElementChild as HTMLElement | null) ?? el;
+    const b = list[k];
+    if (!b) {
+      for (const t of [...drift.children]) {
+        const a = anim(t, [{ opacity: 0, offset: 1 }], { duration: tint?.duration ?? 1, easing: IO, fill: 'forwards' });
+        a.finished.then(() => t.remove(), () => undefined);
+      }
+      return;
+    }
+    const to = place(b);
+    const was = start ? start(k) : move ? getComputedStyle(el).transform : 'none';
+    for (const a of el.getAnimations()) a.cancel();
+    el.style.transform = to;
+    if (move && was && was !== 'none') anim(el, [{ transform: was }, { transform: to }], { easing: IO, fill: 'backwards', ...move });
+    lay(drift, `wr-tint wr-pal ${pal}`, tint);
+  });
+}
+
+/** the whole world at `key` in `pal`, at once: the first card with no cold open */
+export function stageAt(st: Stage, key: string, pal: string): void {
+  st.fills.replaceChildren();
+  lay(st.fills, `wr-bg wr-pal ${pal}`, null);
+  shapesTo(st, key, pal, null, null);
+}
+
+/** a soft shape of `pal`'s colour, growing from `from` to cover the card; the next field clears it */
+function sweep(st: Stage, pal: string, from: string, o: KeyframeAnimationOptions): void {
+  const el = document.createElement('i');
+  el.className = `wr-sweep wr-pal ${pal}`;
+  st.fills.append(el);
+  anim(el, [{ transform: from }, { transform: 'none' }], { easing: IO, fill: 'both', ...o });
+}
+
+/**
+ * The summary is a poster: once it has assembled, the shapes ease back to their exact places and
+ * stop, so what is on screen is the image the export draws. The timer is an animation, so a hold
+ * holds it; the return cancels it.
+ */
+export function stillShapes(st: Stage, at: number): Animation {
+  const timer = anim(st.root, { opacity: [1, 1] }, { duration: 1, delay: at });
+  timer.finished.then(
+    () => {
+      const drifts = st.shapes.map((s) => s.firstElementChild as HTMLElement);
+      const was = drifts.map((d) => getComputedStyle(d).transform);
+      st.root.classList.add('still');
+      drifts.forEach((d, i) => {
+        if (was[i] && was[i] !== 'none') anim(d, [{ transform: was[i] }, { transform: 'none' }], { duration: 1400, easing: IO });
+      });
+    },
+    () => undefined,
+  );
+  return timer;
+}
+
+/** leaving the summary: the shapes drift again, from their places */
+export function looseShapes(st: Stage): void {
+  st.root.classList.remove('still');
+  for (const s of st.shapes) for (const a of s.firstElementChild?.getAnimations() ?? []) if (!(a instanceof CSSAnimation)) a.cancel();
+}
+
+// ---- count-ups --------------------------------------------------------------------------------
+
+/** a figure counting up: each number in it (`.wr-tok`) shows its share of its final value */
 interface Counter {
   run: Animation;
-  show: (n: number) => void;
-  to: number;
-  from: number;
+  toks: { live: HTMLElement; final: string; to: number; group: boolean }[];
 }
 const counters = new Set<Counter>();
 let frameReq = 0;
+const ease = bezier(C_OUT);
 
-const ease = (p: number): number => 1 - (1 - p) ** 4;
+const show = (t: Counter['toks'][number], p: number): void => {
+  const v = Math.round(t.to * p);
+  const s = p >= 1 ? t.final : t.group ? v.toLocaleString('en-US') : String(v);
+  if (t.live.textContent !== s) t.live.textContent = s;
+};
 
 function tick(): void {
   frameReq = 0;
@@ -146,287 +251,337 @@ function tick(): void {
     const t = c.run.currentTime;
     // over: finished, cancelled, or paused past its end (a skip moved it there while held)
     if (s === 'finished' || s === 'idle' || (typeof t === 'number' && timing?.endTime != null && t >= Number(timing.endTime))) {
-      c.show(-1);
+      for (const k of c.toks) show(k, 1);
       counters.delete(c);
       continue;
     }
-    const p = timing?.progress;
-    c.show(p == null ? c.from : Math.round(c.from + (c.to - c.from) * ease(p)));
+    const p = ease(timing?.progress ?? 0);
+    for (const k of c.toks) show(k, p);
   }
   if (counters.size) frameReq = requestAnimationFrame(tick);
 }
 
 /**
- * The figure `text` showing `n`, as a dimmed lead (the zeros before the first significant digit)
- * and the rest. The digit count is the final one's, so the width never changes as it counts.
+ * Count `el`'s numbers up on the clock of the figure carrying them: from 0 as it starts to travel,
+ * to the value as it lands, on the same curve. Each number sits in a box the width of its final
+ * value (`.wr-tok-res`, hidden) with the counting copy right-aligned over it, so nothing beside it
+ * moves while it counts and the last frame is the resting one.
  */
-export function countText(text: string, n: number): [string, string] {
-  const digits = text.replace(/\D/g, '').length;
-  const s = String(Math.max(0, n)).padStart(digits, '0').slice(-digits);
-  let k = 0;
-  let out = '';
-  for (const ch of text) out += /\d/.test(ch) ? s[k++] : ch;
-  let cut = 0;
-  while (cut < out.length && !/[1-9]/.test(out[cut])) cut++;
-  return [out.slice(0, cut), out.slice(cut)];
-}
-
-/**
- * A count-up: dim placeholders first (anticipation), then the figure counts on the card's
- * timeline, then a scale punch. `data-wr-at`/`-dur`/`-punch` on the element are its beat, in ms
- * from the card's start; the real value is the reader's already (the element is `aria-hidden`).
- */
-function count(el: HTMLElement, t0: number): Animation[] {
-  const text = el.dataset.wrText ?? '';
-  const at = t0 + Number(el.dataset.wrAt ?? 700);
-  const dur = Number(el.dataset.wrDur ?? 1200);
-  const lead = el.firstElementChild as HTMLElement | null;
-  const rest = el.lastElementChild as HTMLElement | null;
-  if (!lead || !rest || !text) return [];
-  const show = (n: number): void => {
-    const [a, b] = n < 0 ? ['', text] : countText(text, n);
-    if (lead.textContent !== a) lead.textContent = a;
-    if (rest.textContent !== b) rest.textContent = b;
-  };
-  show(0);
-  const out = [
-    // the placeholders fade up dim, and wait
-    anim(el, [{ opacity: 0 }, { opacity: 0.4, offset: 0.4 }, { opacity: 0.4 }], { duration: 360, delay: at - 360, fill: 'backwards' }),
-    // the count's own clock: it moves nothing, and a pause holds it
-    anim(el, { opacity: [1, 1] }, { duration: dur, delay: at }),
-    anim(
-      el,
-      [{ transform: 'scale(1)' }, { transform: `scale(${el.dataset.wrPunch ?? 1.1})`, offset: 0.3 }, { transform: 'scale(1)' }],
-      { duration: 460, delay: at + dur, easing: OUT },
-    ),
-  ];
-  counters.add({ run: out[1], show, to: Number(text.replace(/\D/g, '')) || 0, from: 0 });
-  if (!frameReq) frameReq = requestAnimationFrame(tick);
-  return out;
-}
-
-// ---- a card's own script ---------------------------------------------------------------------
-
-/**
- * The summary assembles: each headline value flies in from where that figure stood on its own
- * card (`rects`, recorded as the player left it), shrinking into its slot. A value whose card was
- * not seen rises from just under its slot.
- */
-function assemble(card: HTMLElement, t0: number, rects: Map<string, Box>): Animation[] {
-  const out: Animation[] = [];
-  card.querySelectorAll<HTMLElement>('.wr-grid dd').forEach((dd, i) => {
-    const to = boxIn(dd, card);
-    const from = rects.get(dd.dataset.wrSrc ?? '');
-    const s = from ? Math.max(0.6, Math.min(3.2, from.h / Math.max(1, to.h))) : 1;
-    const start = from ? `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${s})` : `translateY(${to.h * 1.4}px)`;
-    const delay = t0 + 420 + i * 90;
-    // it fades in on its own slower clock, so a big figure is not solid while it is still far away
-    out.push(
-      settle(anim(dd, [{ transform: start }, { transform: 'none' }], { duration: 760, delay, easing: OUT, fill: 'backwards' })),
-      settle(anim(dd, { opacity: [0, 1] }, { duration: 420, delay, easing: 'ease-in', fill: 'backwards' })),
-    );
+function count(el: HTMLElement, delay: number, duration: number): Animation | null {
+  const toks = [...el.querySelectorAll<HTMLElement>('.wr-tok')].flatMap((tok) => {
+    const live = tok.querySelector<HTMLElement>('.wr-tok-live');
+    const final = tok.querySelector('.wr-tok-res')?.textContent ?? '';
+    return live && final ? [{ live, final, to: Number(final.replace(/\D/g, '')) || 0, group: final.includes(',') }] : [];
   });
-  // the poster is final once it has assembled: nothing on it may keep moving, so what is on screen
-  // is what the image export draws
-  const still = anim(card, { opacity: [1, 1] }, { duration: 1, delay: t0 + 3400 });
-  still.finished.then(
-    () => {
-      for (const a of card.getAnimations({ subtree: true })) if (!finite(a)) a.cancel();
-    },
-    () => undefined,
-  );
-  out.push(still);
-  return out;
+  if (!toks.length) return null;
+  // the count's own clock: it moves nothing, and a pause holds it
+  const run = anim(el, { opacity: [1, 1] }, { duration, delay });
+  const c = { run, toks };
+  for (const k of toks) show(k, 0);
+  counters.add(c);
+  if (!frameReq) frameReq = requestAnimationFrame(tick);
+  return run;
 }
 
-/** start a card's script; the return cancels it */
-export function enterCard(card: HTMLElement, id: WrappedCardId, t0: number, rects: Map<string, Box>): () => void {
+// ---- a card's entrance ------------------------------------------------------------------------
+
+/**
+ * A part that travels in: `[selector, start ms, dx, dy, start scale, ms, ms between matches]`. dx
+ * and dy are card units; dx is along the story's direction (mirrored going back). With no direction
+ * (the cold open, the first card) the part rises instead. Scale only ever starts below 1.
+ */
+type Travel = readonly [sel: string, at: number, dx: number, dy?: number, s?: number, dur?: number, each?: number];
+/**
+ * A part that grows or appears in place: `x`/`y` a bar from its base, `p` a dot from its centre,
+ * `o` a fade, `d` the rating line drawing itself.
+ */
+type Grow = readonly [sel: string, at: number, kind: 'x' | 'y' | 'p' | 'o' | 'd', dur?: number, each?: number];
+interface Script {
+  t: Travel[];
+  g?: Grow[];
+}
+
+/** one gesture per card. The hero moves first; everything else rides the same curve behind it */
+const SCRIPTS: Record<WrappedCardId, Script> = {
+  title: {
+    t: [
+      ['.wr-tiles', 0, 3, 0, 1, 1500],
+      ['.wr-wordband', 40, 8, 0, 1, 1500],
+      ['.wr-mark', 70, 9],
+      ['.wr-title .wr-eyebrow', 60, 10],
+      ['.wr-title .wr-yl', 0, 15, 0, 0.94, 1100, 80],
+      ['.wr-who > *', 170, 10, 0, 1, 1000, 60],
+    ],
+  },
+  time: {
+    t: [
+      ['.wr-hl, .wr-hero:not(.stack)', 0, 14, 0, 1, 1100, 80],
+      ['.wr-eyebrow', 50, 9],
+      ['.wr-hero-unit', 110, 5],
+      ['.wr-line', 120, 11],
+      ['.wr-split-bar', 160, 8, 0, 1, 1100],
+      ['.wr-legend li', 230, 8, 0, 1, 1000, 60],
+      ['.wr-fig > .wr-values', 330, 8],
+    ],
+    g: [['.wr-split-seg', 280, 'x', 1100, 90]],
+  },
+  game: {
+    t: [
+      ['.wr-rings > i', 0, 0, 0, 0.55, 1700, 90],
+      ['.wr-hero.word', 0, 9, 0, 0.92, 1150],
+      ['.wr-eyebrow', 60, 9],
+      ['.wr-hero:not(.word)', 80, 13, 0, 1, 1100],
+      ['.wr-hero-unit', 150, 5],
+      ['.wr-chip', 190, 9],
+      ['.wr-rows li', 230, 7, 0, 1, 1000, 70],
+    ],
+    g: [['.wr-row-fill', 320, 'x', 1100, 70]],
+  },
+  best: {
+    t: [
+      ['.wr-hero', 0, 7, 5, 1, 1150],
+      ['.wr-eyebrow', 50, 9],
+      ['.wr-line', 110, 10],
+      ['.wr-place', 170, 9],
+      ['.wr-rise-col', 150, 9, 0, 1, 1100, 90],
+      ['.wr-fig > .wr-values', 320, 8],
+    ],
+    g: [['.wr-rise-bar', 220, 'y', 1200, 150]],
+  },
+  ranked: {
+    t: [
+      ['.wr-hero', 0, 14, 0, 1, 1100],
+      ['.wr-eyebrow', 50, 9],
+      ['.wr-line', 100, 11],
+      ['.wr-fig-label', 140, 9],
+      ['.wr-spark', 160, 9, 0, 1, 1200],
+      ['.wr-fig > .wr-values', 320, 8],
+    ],
+    g: [
+      ['.wr-spark-area', 420, 'o', 900],
+      ['.wr-spark-line', 280, 'd', 1300],
+      ['.wr-spark-start', 260, 'p', 800],
+      ['.wr-spark-pk, .wr-spark-peak', 1150, 'p', 800],
+    ],
+  },
+  people: {
+    t: [
+      ['.wr-half:first-of-type .wr-hero', 0, 14, 0, 1, 1100],
+      ['.wr-half:first-of-type .wr-eyebrow', 50, 9],
+      ['.wr-half:first-of-type .wr-line', 100, 11],
+      ['.wr-half:first-of-type .wr-fig, .wr-half:first-of-type .wr-together', 160, 9, 0, 1, 1100],
+      ['.wr-half + .wr-half', 110, 22, 0, 1, 1300],
+      ['.wr-half + .wr-half .wr-eyebrow', 200, 6],
+      ['.wr-half + .wr-half .wr-hero', 180, 8, 0, 1, 1100],
+      ['.wr-half + .wr-half .wr-together', 250, 8, 0, 1, 1100],
+    ],
+    g: [['.wr-h2h-bar', 270, 'x', 1100]],
+  },
+  rhythm: {
+    t: [
+      ['.wr-hero', 0, 14, 0, 1, 1100],
+      ['.wr-eyebrow', 50, 9],
+      ['.wr-hero-unit', 110, 5],
+      ['.wr-values', 130, 10],
+      ['.wr-fig-label', 170, 9, 0, 1, 1000, 160],
+      ['.wr-cols', 190, 7, 0, 1, 1100, 160],
+    ],
+    g: [
+      ['.wr-cols.months .wr-col-bar', 250, 'y', 1000, 35],
+      ['.wr-cols.hours .wr-col-bar', 430, 'y', 900, 12],
+      ['.wr-col-val', 760, 'o', 700],
+    ],
+  },
+  badges: {
+    t: [
+      ['.wr-hero', 0, 14, 0, 1, 1100],
+      ['.wr-eyebrow', 50, 9],
+      ['.wr-hero-unit', 110, 5],
+      ['.wr-badges li', 160, 4, 6, 0.9, 1200, 80],
+    ],
+  },
+  standing: {
+    t: [
+      ['.wr-tophero-pre', 0, 12, 0, 1, 1100],
+      ['.wr-tophero-n', 60, 15, 0, 0.94, 1150],
+      ['.wr-eyebrow', 40, 9],
+      ['.wr-line', 130, 10],
+      ['.wr-dots', 170, 8, 0, 1, 1200],
+    ],
+    g: [['.wr-dots i', 300, 'p', 700, 22]],
+  },
+  community: {
+    t: [
+      ['.wr-hero', 0, 14, 0, 1, 1100],
+      ['.wr-eyebrow', 50, 9],
+      ['.wr-hero-unit', 110, 5],
+      ['.wr-line', 120, 11],
+      ['.wr-stats > div', 160, 10, 0, 1, 1100, 80],
+      ['.wr-band', 230, 18, 0, 1, 1300, 90],
+    ],
+  },
+  summary: {
+    t: [
+      ['.wr-tiles', 0, 3, 0, 1, 1500],
+      ['.wr-summary .wr-yl', 0, 15, 0, 0.95, 1100, 80],
+      ['.wr-mark', 60, 9],
+      ['.wr-summary-head .wr-eyebrow', 80, 10],
+      ['.wr-summary-head .wr-name', 140, 11],
+      ['.wr-summary-head .wr-user', 190, 10],
+      ['.wr-grid > div', 210, 8, 2, 1, 1100, 50],
+      ['.wr-summary-foot', 400, 8],
+    ],
+    g: [['.wr-strip-seg', 480, 'x', 1000, 70]],
+  },
+};
+
+/** the summary's last part lands at about this long after its entrance starts */
+export const SUMMARY_SETTLED = 1600;
+
+/** a dot's place in the standing card's diagonal wave: its column plus its row */
+const wave = (i: number): number => (i % 10) + Math.floor(i / 10);
+
+/**
+ * Start a card's entrance, `t0` ms from now, travelling along `dir` (1 forward, -1 back, 0 none).
+ * The return cancels it.
+ */
+export function enterCard(card: HTMLElement, id: WrappedCardId, t0: number, dir: number): () => void {
   const out: Animation[] = [];
-  card.querySelectorAll<HTMLElement>('.wr-cnt').forEach((el) => out.push(...count(el, t0)));
-  if (id === 'summary') out.push(...assemble(card, t0, rects));
+  const u = card.clientWidth / 36;
+  const clock = new Map<Element, [number, number]>();
+  const s = SCRIPTS[id];
+  // the cold open lands the title's mark itself (`runCold`); only the word beside it fades up
+  const travel = id === 'title' && dir === 0 ? s.t.map((t): Travel => (t[0] === '.wr-mark' ? ['.wr-wordmark', 140, 6] : t)) : s.t;
+  for (const [sel, at, dx, dy = 0, sc = 1, dur = 1000, each = 60] of travel) {
+    card.querySelectorAll<HTMLElement>(sel).forEach((el, i) => {
+      const delay = t0 + at + i * each;
+      const x = dir ? dx * dir : 0;
+      const y = dir ? dy : dy || dx * 0.5;
+      const from: Keyframe = { translate: `${(x * u).toFixed(1)}px ${(y * u).toFixed(1)}px` };
+      if (sc < 1) from.scale = String(sc);
+      out.push(
+        anim(el, [{ ...from, offset: 0 }], { duration: dur, delay, easing: OUT, fill: 'backwards' }),
+        // the opacity comes in fast, so the new card is readable as soon as the old one has gone
+        anim(el, [{ opacity: 0, offset: 0 }], { duration: Math.round(dur * 0.45), delay, easing: QUINT, fill: 'backwards' }),
+      );
+      clock.set(el, [delay, dur]);
+    });
+  }
+  for (const [sel, at, kind, dur = 1000, each = 60] of s.g ?? []) {
+    card.querySelectorAll<HTMLElement>(sel).forEach((el, i) => {
+      const delay = t0 + at + (sel === '.wr-dots i' ? wave(i) : i) * each;
+      const o = { duration: dur, delay, easing: OUT, fill: 'backwards' } as const;
+      if (kind === 'x' || kind === 'y') out.push(anim(el, [{ scale: kind === 'x' ? '0 1' : '1 0', offset: 0 }], o));
+      else if (kind === 'd') out.push(anim(el, [{ strokeDashoffset: 1, offset: 0 }], { ...o, easing: IO }));
+      else {
+        out.push(anim(el, [{ opacity: 0, offset: 0 }], { ...o, easing: IO, duration: Math.round(dur * 0.6) }));
+        if (kind === 'p') out.push(anim(el, [{ scale: '0.4', offset: 0 }], { ...o, easing: QUINT }));
+      }
+    });
+  }
+  // the figures count on the clock of whatever carries them
+  card.querySelectorAll<HTMLElement>('.wr-cnt').forEach((el) => {
+    let e: Element | null = el;
+    while (e && e !== card && !clock.has(e)) e = e.parentElement;
+    const [delay, dur] = (e && clock.get(e)) ?? [t0, 1000];
+    const a = count(el, delay, dur);
+    if (a) out.push(a);
+  });
   return () => {
     for (const a of out) a.cancel();
   };
 }
 
-/** where each figure stood on a card, so the summary can assemble from them */
-export function recordFigures(card: HTMLElement, into: Map<string, Box>): void {
-  card.querySelectorAll<HTMLElement>('[data-wr-src]').forEach((el) => {
-    if (el.closest('.wr-grid')) return;
-    const b = boxIn(el, card);
-    if (b.w > 0 && b.h > 0) into.set(el.dataset.wrSrc!, b);
-  });
-}
+// ---- the change -------------------------------------------------------------------------------
 
-// ---- the transition ---------------------------------------------------------------------------
-
-/** a change in the air: `finish()` lands it at once (a second tap), `cancel()` drops it */
+/** a change in the air: `finish()` lands the old card's exit at once (a second tap), `cancel()` drops it */
 export interface Flight {
   done: Promise<unknown>;
   finish: () => void;
   cancel: () => void;
 }
 
-/** a shape that survives the cut: it is drawn over both cards and lands as the next card's figure */
-interface Cut {
-  from: string;
-  to: string;
-  /** the shape ends as a dot */
-  round?: boolean;
-  /** the flood grows out of the shape's own box rather than its centre */
-  box?: boolean;
-  /** the flood starts at the shape's own radius */
-  dot?: boolean;
-  /** the shape is the flood; nothing flies */
-  only?: boolean;
-}
-
-/** the match cuts, by `from>to` card id. Only going forward, and only between neighbours in this run */
-const CUTS: Record<string, Cut> = {
-  'title>time': { from: '.wr-tiles .lit', to: '.wr-split-bar', box: true },
-  'time>game': { from: '.wr-split-seg.top', to: '.wr-rows .on .wr-row-fill' },
-  'best>ranked': { from: '.wr-rise-col.on .wr-rise-bar', to: '.wr-spark-start', round: true },
-  'standing>community': { from: '.wr-dots .me', to: '', dot: true, only: true },
-};
-
-/** the parallax layers of a card, deepest first, and how far each travels while the colour floods */
+/** how far each layer of a card travels on the way out, as a share of the nearest layer's: the
+ * background least, so the card leaves with depth */
 const DEPTH: [string, number][] = [
-  ['.wr-depth, .wr-tiles, .wr-rings, .wr-wordband', 0.3],
-  ['.wr-fig, .wr-dots, .wr-stats, .wr-bands, .wr-grid, .wr-summary-foot, .wr-values', 0.6],
-  ['.wr-eyebrow, .wr-hero, .wr-line, .wr-place, .wr-chip, .wr-mark, .wr-title-mid, .wr-who, .wr-summary-head, .wr-half', 1],
+  ['.wr-tiles, .wr-rings, .wr-wordband, .wr-depth', 0.4],
+  ['.wr-fig, .wr-values, .wr-stats, .wr-bands, .wr-grid, .wr-summary-foot, .wr-chip, .wr-place, .wr-who, .wr-half', 0.75],
+  ['.wr-eyebrow, .wr-hero, .wr-line, .wr-mark, .wr-title-mid, .wr-summary-head', 1],
 ];
+const ANY = DEPTH.map((d) => d[0]).join(', ');
 
-/** the figures that fade and lift on the way out; masked lines rise out of their slots instead */
-const FIGURES =
-  '.wr-hero > .ds-num, .wr-tophero-n, .wr-tophero-pre, .wr-together-n, .wr-fig, .wr-chip, .wr-place, .wr-stats, .wr-values, .wr-rings, .wr-wordband, .wr-bands, .wr-grid, .wr-summary-foot, .wr-user, .wr-mark, .wr-idx';
-
-/** what leaves first, upward, in `EXIT_MS`: every line out of its mask top first, the figures fading */
-function exit(card: HTMLElement): Animation[] {
-  const out: Animation[] = [];
-  let i = 0;
-  card.querySelectorAll<HTMLElement>('.wr-kwi, .wr-yli').forEach((w) => {
-    out.push(anim(w, [{ transform: 'translateY(-115%)' }], { duration: EXIT_MS - 60, delay: Math.min(i++, 6) * 10, easing: IO, fill: 'forwards' }));
-  });
-  const lift = `0px ${(-card.clientWidth / 30).toFixed(1)}px`;
-  card.querySelectorAll<HTMLElement>(FIGURES).forEach((el) => {
-    out.push(anim(el, [{ opacity: 0, translate: lift }], { duration: EXIT_MS - 40, delay: 30, easing: IO, fill: 'forwards' }));
-  });
-  return out;
-}
-
-/** the shape that survives the cut, flown from its box on the old card to its box on the new */
-function flyCut(fx: HTMLElement, old: HTMLElement, next: HTMLElement, cut: Cut): Animation[] {
-  const src = old.querySelector<HTMLElement>(cut.from);
-  const dst = next.querySelector<HTMLElement>(cut.to);
-  if (!src || !dst) return [];
-  const a = boxIn(src, old);
-  const b = boxIn(dst, next);
-  if (!a.w || !b.w || !b.h) return [];
-  const clone = document.createElement('span');
-  clone.className = 'wr-cut';
-  Object.assign(clone.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
-  const was = document.createElement('i');
-  const now = document.createElement('i');
-  was.style.background = getComputedStyle(src).backgroundColor;
-  now.style.background = getComputedStyle(dst).backgroundColor;
-  clone.append(was, now);
-  fx.append(clone);
-  const kf: Keyframe[] = [
-    { transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.w / b.w}, ${a.h / b.h})` },
-    { transform: 'none' },
-  ];
-  if (cut.round) {
-    kf[0].clipPath = 'inset(0px round 0%)';
-    kf[1].clipPath = 'inset(0px round 50%)';
+/**
+ * The old card leaves with momentum along the story's direction: each layer gathers speed and is
+ * gone at full speed while the card fades. The travel is ADDED to whatever the layer was doing, so a
+ * card left mid-entrance carries on from where it was instead of snapping to rest first.
+ */
+function exit(card: HTMLElement, dir: number, u: number): Animation[] {
+  const out = [anim(card, [{ opacity: 1 }, { opacity: 0 }], { duration: EXIT_MS - 140, easing: 'linear', fill: 'forwards' })];
+  for (const [sel, rate] of DEPTH) {
+    card.querySelectorAll<HTMLElement>(sel).forEach((el) => {
+      if (el.parentElement?.closest(ANY)) return;
+      const d = (-dir * 14 * u * rate).toFixed(1);
+      out.push(anim(el, [{ translate: '0px 0px' }, { translate: `${d}px 0px` }], { duration: EXIT_MS, easing: EXIT, fill: 'forwards', composite: 'add' }));
+    });
   }
-  const t = { duration: 700, easing: OUT, fill: 'both' } as const;
-  const fly = anim(clone, kf, t);
-  const tint = anim(now, { opacity: [0, 1] }, { duration: 380, delay: 160, easing: IO, fill: 'both' });
-  // the figure under it waits for the shape, and whatever its own CSS entrance was is over
-  for (let e: HTMLElement | null = dst; e && e !== next; e = e.parentElement) for (const x of e.getAnimations()) if (x instanceof CSSAnimation) end(x);
-  const hide = anim(dst, { opacity: [0, 0] }, { duration: 700 });
-  fly.finished.then(
-    () => clone.remove(),
-    () => clone.remove(),
-  );
-  return [fly, tint, hide];
+  return out;
 }
 
 export interface Change {
   slot: HTMLElement;
-  fx: HTMLElement;
+  stage: Stage;
   old: HTMLElement;
   next: HTMLElement;
-  morph: HTMLElement | null;
   fromId: WrappedCardId;
   toId: WrappedCardId;
+  /** the next card's palette classes and its shapes' key in `BLOBS` */
+  pal: string;
+  key: string;
   forward: boolean;
-  /** neighbours in this run, so a match cut applies */
+  /** neighbours in this run, so the one match cut applies */
   adjacent: boolean;
   /** a tap point inside the card, or none (a key, the timer, a swipe, a segment) */
   at: { x: number; y: number } | null;
-  /** alternates the shape of a flood that has no tap and no cut */
-  n: number;
   reduced: boolean;
 }
 
 /** run one change of card */
 export function runChange(c: Change): Flight {
-  const { old, next, slot } = c;
+  const { old, next, slot, stage } = c;
   const w = slot.clientWidth;
   const h = slot.clientHeight;
-  const all: Animation[] = [];
+  const leave: Animation[] = [];
+  let fill: Animation | null;
   if (c.reduced) {
-    all.push(anim(next, { opacity: [0, 1] }, { duration: FADE_MS, easing: 'linear', fill: 'both' }));
+    leave.push(anim(next, { opacity: [0, 1] }, { duration: FADE_MS, easing: 'linear', fill: 'backwards' }));
+    fill = lay(stage.fills, `wr-bg wr-pal ${c.pal}`, { duration: FADE_MS, easing: 'linear' });
+    for (const s of stage.shapes) s.firstElementChild?.replaceChildren();
+    shapesTo(stage, c.key, c.pal, null, { duration: FADE_MS, easing: 'linear' });
   } else {
-    all.push(...exit(old));
-    const cut = c.forward && c.adjacent ? CUTS[`${c.fromId}>${c.toId}`] : undefined;
-    const src = cut ? old.querySelector<HTMLElement>(cut.from) : null;
-    // where the colour comes from: the tap, the surviving shape, the next card's hero, or a sweep
-    let flood: Flood;
-    if (c.at) flood = circleFlood(w, h, c.at.x, c.at.y);
-    else if (cut && src) {
-      const b = boxIn(src, old);
-      const [x, y] = centre(b);
-      flood = cut.box ? boxFlood(w, h, b) : circleFlood(w, h, x, y, cut.dot ? b.w / 2 : 0);
-    } else if (c.forward && c.n % 2 === 0) {
-      const hero = next.querySelector<HTMLElement>('.wr-hero, .wr-year, .wr-half');
-      const [x, y] = hero ? centre(boxIn(hero, next)) : [w / 2, h / 2];
-      flood = circleFlood(w, h, x, y);
-    } else flood = sweepFlood(w, h, c.forward);
-
-    all.push(anim(next, { clipPath: [flood.from, flood.to] }, { duration: FLOOD_MS, delay: FLOOD_AT, easing: IO, fill: 'both' }));
-    // the colour morph: the next card's field at half strength, a step ahead of the flood
-    if (c.morph) all.push(anim(c.morph, { clipPath: [flood.from, flood.to] }, { duration: FLOOD_MS * 0.78, delay: FLOOD_AT - 60, easing: IO, fill: 'both' }));
-    // depth: the layers arrive at different rates, from the side the change is going
-    const d = (c.forward ? 1 : -1) * w * 0.2;
-    for (const [sel, rate] of DEPTH) {
-      next.querySelectorAll<HTMLElement>(sel).forEach((el) => {
-        // `translate`, not `transform`, so it stacks on whatever entrance the layer runs itself
-        all.push(
-          anim(el, [{ translate: `${(d * rate).toFixed(1)}px 0px` }, { translate: '0px 0px' }], {
-            duration: FLOOD_MS + 260,
-            delay: FLOOD_AT,
-            easing: OUT,
-            fill: 'backwards',
-          }),
-        );
-      });
+    const dir = c.forward ? 1 : -1;
+    leave.push(...exit(old, dir, w / 36));
+    // THE ONE MATCH CUT: the standing card's own dot becomes the next card's colour
+    const dot = c.forward && c.adjacent && c.fromId === 'standing' && c.toId === 'community' ? old.querySelector<HTMLElement>('.wr-dots .me') : null;
+    let from: string;
+    if (dot) {
+      const b = boxIn(dot, old);
+      from = `translate(${(b.x + b.w / 2 - w / 2).toFixed(1)}px, ${(b.y + b.h / 2 - h / 2).toFixed(1)}px) scale(${(b.w / (2 * h)).toFixed(4)})`;
+    } else {
+      // a soft shape of the next colour comes through from the side the story is going
+      const y = c.at ? (c.at.y - h / 2) * 0.6 : 0;
+      from = `translate(${(dir * w * 1.05).toFixed(1)}px, ${y.toFixed(1)}px) scale(0.3)`;
     }
-    // the old card sinks away the other way
-    all.push(anim(old, [{ transform: 'none' }, { transform: `translateX(${(-d * 0.3).toFixed(1)}px) scale(0.93)` }], { duration: FLOOD_MS, delay: FLOOD_AT, easing: IO, fill: 'both' }));
-    if (cut && !cut.only) all.push(...flyCut(c.fx, old, next, cut));
+    sweep(stage, c.pal, from, { duration: SWEEP_MS });
+    fill = lay(stage.fills, `wr-bg wr-pal ${c.pal}`, { duration: FILL_MS, delay: FILL_AT });
+    shapesTo(stage, c.key, c.pal, { duration: SHAPES_MS }, { duration: 900, delay: 80 });
   }
-
   return {
-    // the change is over when the last of it is (the parallax outlasts the flood a little)
-    done: Promise.all(all.map((a) => a.finished)),
+    done: Promise.all([...leave, ...(fill ? [fill] : [])].map((a) => a.finished)),
     finish: () => {
-      for (const a of all) end(a);
+      for (const a of leave) end(a);
     },
     cancel: () => {
-      for (const a of all) a.cancel();
-      c.fx.replaceChildren();
+      for (const a of leave) a.cancel();
     },
   };
 }
@@ -434,63 +589,71 @@ export function runChange(c: Change): Flight {
 // ---- the cold open ----------------------------------------------------------------------------
 
 /**
- * Before the first card: the field tiles lock together into a block, the DSIM mark stamps onto
- * them, the word and the year rise, then the title card floods out of the mark while the mark
- * flies to its own place on the title. `title` is the title card, mounted under it with its
- * entrance already delayed to match. A tap skips it (`advance`).
+ * Before the first card, on the dark stage: the DSIM mark and the word rise, the shapes gather
+ * round the mark, and then the title's colour BLOOMS out of the mark while the shapes spread to
+ * their places and the mark glides to its own place on the title. The title's entrance is already
+ * running inside the bloom, so it is one move. `top` is the overlay with the mark; a tap skips it
+ * all (`advance`).
  */
-export function runCold(cold: HTMLElement, top: HTMLElement, title: HTMLElement): Animation[] {
+export function runCold(top: HTMLElement, title: HTMLElement, stage: Stage, pal: string): Animation[] {
   const out: Animation[] = [];
   const logo = top.querySelector<HTMLElement>('.wr-cold-logo');
   const target = title.querySelector<HTMLElement>('.wr-logo');
   if (!logo) return out;
-  top.querySelectorAll<HTMLElement>('.wr-cold-tiles > i').forEach((t, i) => {
-    const dx = i % 2 ? 1 : -1;
-    const dy = i < 2 ? -1 : 1;
+  const u = title.clientWidth / 36;
+  const w = title.clientWidth;
+  const h = title.clientHeight;
+  const rise = (el: Element, at: number, dy: number, sc = 1): void => {
+    const from: Keyframe = { translate: `0px ${(dy * u).toFixed(1)}px` };
+    if (sc < 1) from.scale = String(sc);
     out.push(
-      anim(t, [{ transform: `translate(${dx * 60}%, ${dy * 60}%) scale(0.3)`, opacity: 0 }, { transform: 'none', opacity: 1 }], {
-        duration: 560,
-        delay: 120 + i * 90,
-        easing: OUT,
-        fill: 'backwards',
-      }),
-      anim(t, { opacity: [1, 0] }, { duration: 260, delay: 900, fill: 'forwards' }),
+      anim(el, [{ ...from, offset: 0 }], { duration: 1000, delay: at, easing: OUT, fill: 'backwards' }),
+      anim(el, [{ opacity: 0, offset: 0 }], { duration: 560, delay: at, easing: IO, fill: 'backwards' }),
+    );
+  };
+  rise(logo, 40, 2, 0.9);
+  top.querySelectorAll('.wr-cold-line').forEach((el, i) => {
+    rise(el, 170 + i * 90, 3);
+    // and they leave upward as the colour comes
+    const leave = { duration: 420, delay: COLD_BLOOM + i * 40, easing: EXIT, fill: 'forwards' } as const;
+    out.push(
+      anim(el, [{ translate: '0px 0px' }, { translate: `0px ${(-3 * u).toFixed(1)}px` }], { ...leave, composite: 'add' }),
+      anim(el, [{ opacity: 1 }, { opacity: 0 }], leave),
     );
   });
-  // the mark stamps onto the block (its drawing, so the box itself can fly later)
-  const art = logo.firstElementChild ?? logo;
-  out.push(
-    anim(art, [{ transform: 'scale(1.6) rotate(-8deg)', opacity: 0 }, { opacity: 1, offset: 0.4 }, { transform: 'none', opacity: 1 }], {
-      duration: 420,
-      delay: 620,
-      easing: SNAP,
-      fill: 'backwards',
-    }),
-  );
-  top.querySelectorAll<HTMLElement>('.wr-cold-line > span').forEach((s, i) => {
-    out.push(
-      anim(s, [{ transform: 'translateY(110%)' }, { transform: 'none' }], { duration: 620, delay: 760 + i * 140, easing: OUT, fill: 'backwards' }),
-      anim(s, [{ transform: 'translateY(-115%)' }], { duration: 220, delay: COLD_FLOOD - 40 + i * 30, easing: IO, fill: 'forwards' }),
-    );
-  });
-  // the title floods out of the mark
   const lb = boxIn(logo, top);
-  const [x, y] = centre(lb);
-  const f = circleFlood(title.clientWidth, title.clientHeight, x, y, lb.w * 0.4);
-  out.push(anim(title, { clipPath: [f.from, f.to] }, { duration: COLD_FLOOD_MS, delay: COLD_FLOOD, easing: IO, fill: 'both' }));
-  out.push(anim(cold, { opacity: [1, 1] }, { duration: COLD_END }));
-  // and the mark flies to its place on the title, where the title's own mark takes over
+  const cx = lb.x + lb.w / 2;
+  const cy = lb.y + lb.h / 2;
+  // the shapes gather round the mark in the title's colours, then spread to the title's places
+  shapesTo(
+    stage,
+    'title',
+    pal,
+    { duration: 1500, delay: COLD_BLOOM },
+    { duration: 1100, delay: 0 },
+    (k) => `translate(${(cx + (k - 1.5) * 3 * u).toFixed(1)}px, ${(cy + (k % 2 ? 2 : -2) * u).toFixed(1)}px) translate(-50%, -50%) scale(0.3)`,
+  );
+  // the colour blooms out of the mark
+  stage.fills.replaceChildren();
+  sweep(stage, pal, `translate(${(cx - w / 2).toFixed(1)}px, ${(cy - h / 2).toFixed(1)}px) scale(${(lb.w / (2 * h)).toFixed(4)})`, {
+    duration: SWEEP_MS + 100,
+    delay: COLD_BLOOM,
+  });
+  const fill = lay(stage.fills, `wr-bg wr-pal ${pal}`, { duration: FILL_MS, delay: COLD_BLOOM + 180 });
+  if (fill) out.push(fill);
+  // the mark glides to its place on the title, where the title's own mark takes over
   if (target) {
     const tb = boxIn(target, title);
     out.push(
-      anim(logo, [{ transform: 'none' }, { transform: `translate(${tb.x - lb.x}px, ${tb.y - lb.y}px) scale(${tb.w / Math.max(1, lb.w)})` }], {
-        duration: COLD_END - COLD_FLOOD,
-        delay: COLD_FLOOD,
-        easing: OUT,
+      anim(logo, [{ transform: 'none' }, { transform: `translate(${tb.x - lb.x}px, ${tb.y - lb.y}px) scale(${(tb.w / Math.max(1, lb.w)).toFixed(4)})` }], {
+        duration: COLD_FLIGHT,
+        delay: COLD_BLOOM,
+        easing: IO,
         fill: 'forwards',
       }),
       anim(target, { opacity: [0, 0] }, { duration: COLD_END }),
     );
   }
+  out.push(anim(top, { opacity: [1, 1] }, { duration: COLD_END }));
   return out;
 }

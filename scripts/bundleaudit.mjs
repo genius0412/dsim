@@ -806,6 +806,8 @@ const BASELINE = {
   // exit, flood, colour morph, parallax, match cuts, count-ups, the summary's assembly, the cold
   // open and hold to pause; `grain.ts`; the depth layers). MEASURED 17.05. The stylesheet ships
   // beside it at 7.78 (was 5.92).
+  // 2026-12-14: kept at 17.6. The motion rewrite (one stage layer, travelling entrances) MEASURED
+  // 17.07, level with the pass it replaced; the stylesheet fell 7.78 -> 5.39.
   wrapped: { gzip: 17.6 * 1000 },
   // 2026-10-01: NEW, the robot importer (lane 3 of `docs/robot-import-plan.md`). MEASURED with
   // `npm run bundleaudit:importer` (the app plus `engineLoader.ts` as an entry, because no screen

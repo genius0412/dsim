@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react';
 import type { WrappedCardId } from '../../wrapped';
 
 /**
- * MOTION FOR THE CARDS: the DOM-free half (timings, curves, flood geometry, the depth layout, the
- * reduced-motion hook). The transition controller and the per-card scripts are `stage.ts`; the
- * entrances and the loops are CSS (`wrapped.css`). Under `prefers-reduced-motion` a card change is
- * a short cross-fade and nothing else here runs.
+ * MOTION FOR THE CARDS: the DOM-free half (curves, timings, the shapes' layout, the reduced-motion
+ * hook). `stage.ts` runs them on real elements. Under `prefers-reduced-motion` a card change is a
+ * short cross-fade and nothing else here runs.
  *
- * ONE TIMELINE. Every moving thing is an Animation on the page's document timeline, a CSS one or a
- * Web Animation, created when its card arrives with its delay already in it. Nothing waits on a
- * `setTimeout`. That is what lets hold-to-pause, the hidden tab, a rapid tap and the cold-open skip
- * all be one call over `getAnimations()` (`stage.ts`).
+ * ONE TIMELINE. Every moving thing is an Animation on the page's document timeline, created when
+ * its card arrives with its delay already in it. Nothing waits on a `setTimeout`, so hold-to-pause,
+ * the hidden tab, a rapid tap and the cold-open skip are each one call over `getAnimations()`.
+ *
+ * THE CURVES are these four and nothing else; the same four are `--wr-ease-*` in `wrapped.css`.
+ * None of them goes past 1 on y, so nothing overshoots its place or grows past its size.
  */
 
 const query = '(prefers-reduced-motion: reduce)';
@@ -27,20 +28,50 @@ export function useReducedMotion(): boolean {
   return reduced;
 }
 
-/** expo-ish out, for anything arriving */
-export const OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
-/** in-out, for the flood and the exits */
-export const IO = 'cubic-bezier(0.76, 0, 0.24, 1)';
-/** a small overshoot, for a landing */
-export const SNAP = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
+type Curve = readonly [number, number, number, number];
+const css = (c: Curve): string => `cubic-bezier(${c.join(', ')})`;
 
-/** the old card's content leaves in this long, upward */
-export const EXIT_MS = 260;
-/** the next card's colour starts to flood at this point of the change, and takes this long */
-export const FLOOD_AT = 170;
-export const FLOOD_MS = 640;
-/** a card's own content starts 45% into its flood */
-export const ENTER_MS = FLOOD_AT + Math.round(FLOOD_MS * 0.45);
+/** a long exponential deceleration: anything arriving */
+export const C_OUT: Curve = [0.16, 1, 0.3, 1];
+/** from one resting place to another: the colour field, the shapes, the mark's flight */
+export const C_IO: Curve = [0.65, 0, 0.35, 1];
+/** a softer arrival, for the smaller parts that follow the lead */
+export const C_QUINT: Curve = [0.22, 1, 0.36, 1];
+/** leaving: it gathers speed and is gone at full speed */
+export const C_EXIT: Curve = [0.55, 0, 1, 0.45];
+export const OUT = css(C_OUT);
+export const IO = css(C_IO);
+export const QUINT = css(C_QUINT);
+export const EXIT = css(C_EXIT);
+
+/** a cubic-bezier as a function of progress, for the count-ups that land with their figure */
+export function bezier([x1, y1, x2, y2]: Curve): (p: number) => number {
+  const at = (a: number, b: number, t: number): number => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  return (p) => {
+    if (p <= 0) return 0;
+    if (p >= 1) return 1;
+    // x(t) is monotone on [0, 1]: bisect for the t whose x is p
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const m = (lo + hi) / 2;
+      if (at(x1, x2, m) < p) lo = m;
+      else hi = m;
+    }
+    return at(y1, y2, (lo + hi) / 2);
+  };
+}
+
+/** the old card's content leaves in this long */
+export const EXIT_MS = 440;
+/** the next card's own entrance starts this far into the change, while the old one is still going */
+export const ENTER_MS = 170;
+/** the colour field: the soft shape sweeps through, and the new field dissolves in under it */
+export const SWEEP_MS = 960;
+export const FILL_AT = 120;
+export const FILL_MS = 760;
+/** the soft shapes move to the next card's places, as one camera move */
+export const SHAPES_MS = 1400;
 /** what the first card waits when there is no cold open */
 export const FIRST_MS = 120;
 /** under reduced motion, a card change is a cross-fade this long */
@@ -48,11 +79,15 @@ export const FADE_MS = 180;
 /** a press held this long is a pause, not a tap */
 export const HOLD_MS = 180;
 
-/** the cold open: the mark builds, then the title floods out of it at `COLD_FLOOD` */
-export const COLD_FLOOD = 1300;
-export const COLD_FLOOD_MS = 720;
-export const COLD_ENTER = COLD_FLOOD + Math.round(COLD_FLOOD_MS * 0.45);
-export const COLD_END = COLD_FLOOD + 760;
+/**
+ * The cold open: the mark and the word rise on the dark stage, then at `COLD_BLOOM` the title's
+ * colour blooms out of the mark while the mark glides to its place on the title. `COLD_END` is when
+ * it has landed; the title's own entrance starts at `COLD_ENTER`, inside the bloom.
+ */
+export const COLD_BLOOM = 820;
+export const COLD_FLIGHT = 940;
+export const COLD_ENTER = COLD_BLOOM + 200;
+export const COLD_END = COLD_BLOOM + COLD_FLIGHT;
 
 /** how long each card stays up before the next, in ms: dense cards longer; the summary never advances */
 export function dwellMs(id: WrappedCardId, both = false): number {
@@ -78,8 +113,9 @@ export function dwellMs(id: WrappedCardId, both = false): number {
 }
 
 /**
- * The soft shapes behind a card (`Depth`): `[x %, y %, size in card units]`, two to four a card,
- * placed so the biggest sits away from the hero. Shared with the share image, which draws the
+ * The soft shapes, `[x %, y %, size in card units]`, two to four a card, placed so the biggest sits
+ * away from the hero. They are one layer that lives across every card (`stage.ts`): a change moves
+ * each shape from its place on the old card to its place on the next. The share image draws the
  * summary's at rest, so the poster and the PNG agree.
  */
 export type Blob = readonly [number, number, number];
@@ -89,7 +125,7 @@ export const BLOBS: Record<string, readonly Blob[]> = {
   game: [[20, 18, 30], [92, 56, 22]],
   best: [[86, 12, 28], [8, 46, 34], [74, 84, 24], [30, 100, 20]],
   ranked: [[12, 10, 26], [90, 40, 34], [40, 92, 28]],
-  red: [[90, 16, 22], [6, 80, 20]],
+  people: [[90, 10, 26], [6, 36, 24], [70, 52, 18]],
   blue: [[10, 30, 22], [94, 90, 20]],
   rhythm: [[90, 8, 26], [6, 40, 22], [80, 70, 30], [20, 98, 22]],
   badges: [[14, 14, 28], [88, 50, 32], [30, 92, 26]],
@@ -97,13 +133,8 @@ export const BLOBS: Record<string, readonly Blob[]> = {
   community: [[10, 12, 34], [92, 36, 26], [50, 64, 22], [16, 92, 18]],
   summary: [[92, 10, 30], [6, 40, 36], [78, 72, 24]],
 };
-
-/** a stable small angle for a badge, from its id, so a stamp lands the same way every time */
-export function stampAngle(id: string): number {
-  let h = 7;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return (h % 13) - 6;
-}
+/** the most shapes any card has: the stage keeps this many */
+export const SHAPES = 4;
 
 /** a box inside the card, in CSS px */
 export interface Box {
@@ -111,41 +142,4 @@ export interface Box {
   y: number;
   w: number;
   h: number;
-}
-
-export interface Flood {
-  from: string;
-  to: string;
-}
-
-const px = (n: number): string => `${n.toFixed(1)}px`;
-
-/** a circle growing from (x, y), starting at radius `r0`, until it covers a `w × h` card */
-export function circleFlood(w: number, h: number, x: number, y: number, r0 = 0): Flood {
-  const r = Math.hypot(Math.max(x, w - x), Math.max(y, h - y)) + 2;
-  return { from: `circle(${px(r0)} at ${px(x)} ${px(y)})`, to: `circle(${px(r)} at ${px(x)} ${px(y)})` };
-}
-
-/** a box growing to the whole card */
-export function boxFlood(w: number, h: number, b: Box): Flood {
-  return {
-    from: `inset(${px(b.y)} ${px(w - b.x - b.w)} ${px(h - b.y - b.h)} ${px(b.x)})`,
-    to: 'inset(0px 0px 0px 0px)',
-  };
-}
-
-/**
- * A slanted edge sweeping across the card: from the right edge going forward, from the left going
- * back, so the two directions never look alike. Four points at both ends, so it interpolates.
- */
-export function sweepFlood(w: number, h: number, forward: boolean): Flood {
-  const s = w * 0.35;
-  const at = (a: number): string => {
-    // the covered side of an edge through (a, 0) and (a + s, h)
-    const pts = forward
-      ? [[a, 0], [w + s, 0], [w + s, h], [a + s, h]]
-      : [[w - a, 0], [-s, 0], [-s, h], [w - a - s, h]];
-    return `polygon(${pts.map(([x, y]) => `${px(x)} ${px(y)}`).join(', ')})`;
-  };
-  return { from: at(w), to: at(-s) };
 }

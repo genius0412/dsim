@@ -1641,33 +1641,37 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   to 8.5 s, none on the summary) as a WAAPI animation, so every pause is one call. A press held past
   `HOLD_MS` (180 ms) pauses EVERY animation on the page and dims the chrome; the pointer over the page
   (fine pointer) or focus inside holds the progress only; a hidden tab holds everything (`setPaused`).
-  Left third back, the rest forward; swipe, keys and gamepad as before. A cold open (~2 s: the DSIM
-  mark builds, then the title floods out of it) runs once; a tap skips it (`advance`).
-- **The change of card is `stage.ts` (`runChange`), one code path.** The old card's lines rise out of
-  their masks and its figures fade up (`EXIT_MS` 260), then the next card floods in (`FLOOD_MS` 640 from
-  `FLOOD_AT` 170): from the tap point, from the match-cut shape, from the hero, or a slanted sweep
-  (forward from the right, back from the left). A half-strength colour layer (`.wr-morph`) leads the
-  flood; the layers arrive with parallax (`DEPTH`, via the `translate` property so they stack on CSS
-  entrances); the new card's own entrance starts 45% into the flood (`ENTER_MS`). A tap mid-change
-  finishes it at once. The next card is built ahead (`.pre`, hidden, its CSS clock held by
-  `animation-play-state: paused !important`, because every later `animation:` shorthand resets it).
-- **Match cuts** (`CUTS`, forward between neighbours only): title's lit tile → time's split bar, time's
-  top-game slice → game's top row bar, best's winning bar → ranked's start dot, standing's own dot →
-  the community flood. A clone flies over both cards (FLIP from layout boxes, `boxIn`, transforms
-  ignored) and the real figure is hidden under it until it lands.
-- **Beats.** Each card is setup (eyebrow, line, depth settling), reveal (dim placeholders, then a
-  count-up from `stage.ts` OR a CSS slot roll, never both, then a scale punch), hold (slow drift only).
-  Count-ups read their WAAPI clock's progress, so a hold freezes them. The summary's values fly in
-  from where each was seen (`data-wr-src`), one shimmer, then every loop is cancelled so the card on
-  screen is the PNG.
-- **Depth.** `Depth`: 2 to 4 soft radial shapes from `BLOBS` (the share image draws the summary's from
-  the same table) and one grain tile drawn once on a canvas (`grain.ts`, `--wr-grain`). No blur, no
-  filter, nothing animated but `transform`/`opacity`.
+  Left third back, the rest forward; swipe, keys and gamepad as before.
+- **Motion rules (2026-12-14, after the owner called the first motion "AI-like and blocky").** No easing
+  with y > 1 and no scale above 1 once anything is visible; no flash, shake or stamp; nothing in a card
+  loops. Four curves only, in `motion.ts` and as `--wr-ease-*`: out, in-out, quint out, exit.
+- **One stage behind every card.** `.wr-world` is rendered once and driven by `stage.ts`: a fill layer
+  and four soft shapes (pre-blurred radial gradients, `BLOBS`, sized and placed in `cqw`/`cqh`). Each
+  change grows the next fill as a soft disc from the side you travel toward (the tap's height), then
+  moves, rescales and recolours the shapes from wherever they are. The cards themselves are transparent.
+  Slow drift on the shapes is the only ambient motion; it stops on the summary so the screen is the PNG.
+  The grain is one tile drawn once on a canvas (`grain.ts`). No animated blur or filter.
+- **A change of card is `runChange`, one path.** The old card fades out while its layers keep moving
+  the way you are going (additive `translate`, `DEPTH`); the next card's entrance starts 170 ms in and
+  continues that direction. Back mirrors forward. A tap mid-change ends the exit at once.
+- **Entrances are `SCRIPTS`, one gesture per card** (0.9 to 1.6 s, 40 to 90 ms apart, hero first).
+  ⚠️ Each animation is ONE keyframe with `offset: 0` and `fill: 'backwards'`: the end is the element's
+  own resting style, so nothing snaps when it ends. A lone keyframe WITHOUT `offset: 0` is read as the
+  END keyframe and the animation runs backwards; that shipped for one build.
+- **Numbers count while they travel** (`count`, the travelling ancestor's clock, so a hold freezes
+  them) and land as the travel ends. Each number reserves its final width (`.wr-tok-res`, hidden) with
+  the live text right-aligned over it, so nothing beside it moves while it counts.
+- **Match cuts:** standing's own dot blooms into the community card's colour; the cold open's mark flies
+  to the title's mark. Nothing else.
+- **Cold open** (~1.8 s, once, a tap skips): the mark, the name and the year rise; the shapes gather on
+  the mark and spread as the title's colour blooms from it; the mark lands in the title's logo box.
 - **Reduced motion:** a 180 ms cross-fade, final values, no loops, no cold open, no auto-advance (the
   segments are a step indicator); the colour still changes.
-- **Measured** (2026-12-13, offscreen Electron, 4× CPU throttle, 390×844): p95 frame 16.8 ms through
-  every kind of change; the worst single frame 50 ms, at the start of a change.
-- **Rules it keeps.** Only `transform`, `translate`, `opacity` and `clip-path` animate (and the rating line's dash). Bars start at 0; the rating line is the one figure on its own
+- **Measured** (2026-12-14, offscreen Electron, 4x CPU throttle, 390x844): p95 frame 16.8 ms through
+  every change, forward and back; the worst single frame 33 ms, once. Layout at rest: every element of
+  every card, read when its entrance ends, 600 ms and 3 s later, forward, back and across a hold, at
+  390x844 and 1366x768: 0 px.
+- **Rules it keeps.** Only `transform`, `translate`, `scale` and `opacity` animate (and the rating line's dash). Bars start at 0; the rating line is the one figure on its own
   range, with its ends and peak printed, and it is drawn in measured pixels (a stretched viewBox needs
   `non-scaling-stroke`, which breaks the dash draw into dashes). Figures are drawn in the poster's own
   ink; the time card's split bar keeps `--ds-viz-1/2/3` on an ink slab, and the game card, the

@@ -14,38 +14,35 @@ import { fmtInt } from './format';
  * game's segment in the time card's split bar wears its `--ds-viz-*` fill on an ink slab, the best
  * run's bar is gold, the busiest month the rhythm card's peak colour.
  *
- * MOTION is CSS (`wrapped.css`): a bar is drawn at its full length and GROWS from 0 by `transform`
- * when the card arrives for the first time (`.wr-card.run`), so nothing here knows about it.
+ * MOTION is `stage.ts`: a bar is drawn at its full length and grows from its base by `scale` as the
+ * card arrives, so nothing here knows about it.
  */
 
-/** a bar's length as 0 to 1 (`--wr-v`), and its place in the figure (`--wr-i`) for the stagger */
-const share = (v: number, of: number, i = 0): CSSProperties => ({ '--wr-v': of > 0 ? Math.max(0, v) / of : 0, '--wr-i': i }) as CSSProperties;
+/** a bar's length as 0 to 1 (`--wr-v`) */
+const share = (v: number, of: number): CSSProperties => ({ '--wr-v': of > 0 ? Math.max(0, v) / of : 0 }) as CSSProperties;
 
 /** one thick bar split by game on a slab of the poster's ink, a legend row per game under it */
 export function SplitBar({
   parts,
   label,
-  top,
 }: {
   parts: { game: GameId; name: string; value: number; text: string }[];
   /** what the bar is, for a screen reader */
   label: string;
-  /** the most-played game: its slice is the shape that carries over to the next card */
-  top?: GameId;
 }) {
   const total = parts.reduce((n, p) => n + p.value, 0);
   return (
     <div className="wr-split">
       <div className="wr-split-bar" role="img" aria-label={label}>
         <span className="wr-split-grow">
-          {parts.map((p, i) => (
-            <span key={p.game} className={`wr-split-seg wr-g-${p.game}${p.game === top ? ' top' : ''}`} style={share(p.value, total, i)} />
+          {parts.map((p) => (
+            <span key={p.game} className={`wr-split-seg wr-g-${p.game}`} style={share(p.value, total)} />
           ))}
         </span>
       </div>
       <ul className="wr-legend">
-        {parts.map((p, i) => (
-          <li key={p.game} style={share(0, 0, i)}>
+        {parts.map((p) => (
+          <li key={p.game}>
             <span className={`wr-swatch wr-g-${p.game}`} aria-hidden="true" />
             <span className="wr-legend-name">{p.name}</span>
             <span className="wr-legend-val ds-num">{p.text}</span>
@@ -61,12 +58,12 @@ export function RowBars({ rows }: { rows: { key: string; label: ReactNode; value
   const max = Math.max(0, ...rows.map((r) => r.value));
   return (
     <ul className="wr-rows">
-      {rows.map((r, i) => (
-        <li key={r.key} className={r.on ? 'on' : undefined} style={share(0, 0, i)}>
+      {rows.map((r) => (
+        <li key={r.key} className={r.on ? 'on' : undefined}>
           <span className="wr-row-label">{r.label}</span>
           <span className="wr-row-val ds-num">{r.text}</span>
           <span className="wr-row-track" aria-hidden="true">
-            <span className="wr-row-fill" style={share(r.value, max, i)} />
+            <span className="wr-row-fill" style={share(r.value, max)} />
           </span>
         </li>
       ))}
@@ -82,13 +79,13 @@ export function RiseBars({ bars, label }: { bars: { key: string; label: string; 
   const max = Math.max(0, ...bars.map((b) => b.value));
   return (
     <div className="wr-rise" role="img" aria-label={label}>
-      {bars.map((b, i) => (
+      {bars.map((b) => (
         <span key={b.key} className={`wr-rise-col${b.on ? ' on' : ''}`}>
           <span className="wr-rise-plot">
-            <span className="wr-rise-val ds-num" style={share(b.value, max, i)}>
+            <span className="wr-rise-val ds-num" style={share(b.value, max)}>
               {b.text}
             </span>
-            <span className="wr-rise-bar" style={share(b.value, max, i)} />
+            <span className="wr-rise-bar" style={share(b.value, max)} />
           </span>
           <span className="wr-rise-label">{b.label}</span>
         </span>
@@ -117,11 +114,11 @@ export function ColumnBars({
         <span key={i} className={`wr-col${i === peak ? ' on' : ''}`}>
           <span className="wr-col-plot">
             {i === peak && (
-              <span className="wr-col-val ds-num" style={share(v, max, i)}>
+              <span className="wr-col-val ds-num" style={share(v, max)}>
                 {fmtInt(v)}
               </span>
             )}
-            <span className="wr-col-bar" style={share(v, max, i)} />
+            <span className="wr-col-bar" style={share(v, max)} />
           </span>
           <span className="wr-col-label">{labels[i]}</span>
         </span>
@@ -173,8 +170,6 @@ export function Sparkline({ series, label }: { series: readonly number[]; label:
   const pk = series.indexOf(hi);
   const dot = { '--wr-x': pk / n, '--wr-y': yf(hi) } as CSSProperties;
   const start = { '--wr-x': 0, '--wr-y': yf(series[0]) } as CSSProperties;
-  // the dot that rides the line's tip while it draws: the same path, the same length fraction
-  const rider = { offsetPath: `path('${line}')` } as CSSProperties;
   return (
     <div className="wr-spark">
       <div ref={ref} className="wr-spark-plot" role="img" aria-label={label}>
@@ -183,14 +178,9 @@ export function Sparkline({ series, label }: { series: readonly number[]; label:
             <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
               <path className="wr-spark-area" d={area} />
               <path className="wr-spark-line" d={line} pathLength={1} />
-              {/* the head's trailing fade: three short dashes riding just behind the tip */}
-              {TRAIL.map((l) => (
-                <path key={l} className="wr-spark-trail" d={line} pathLength={1} style={{ '--wr-tl': l } as CSSProperties} />
-              ))}
             </svg>
             <span className="wr-spark-dot wr-spark-start" style={start} aria-hidden="true" />
             <span className="wr-spark-dot wr-spark-pk" style={dot} aria-hidden="true" />
-            <span className="wr-spark-rider" style={rider} aria-hidden="true" />
             <span className="wr-spark-peak ds-num" style={dot} aria-hidden="true">
               {fmtInt(hi)}
             </span>
@@ -204,9 +194,6 @@ export function Sparkline({ series, label }: { series: readonly number[]; label:
     </div>
   );
 }
-
-/** the trail behind the rating line's head, as fractions of the line, longest (and faintest) first */
-const TRAIL = [0.16, 0.09, 0.04];
 
 /** a head-to-head record as one bar, wins in full ink from the left and losses dimmed from the right */
 export function HeadToHead({ wins, losses }: { wins: number; losses: number }) {
@@ -226,30 +213,20 @@ export function HeadToHead({ wins, losses }: { wins: number; losses: number }) {
 }
 
 const filledOf = (top: number): number => Math.max(1, Math.min(100, Math.round(top)));
-/** a dot's place in the diagonal wave: its column plus its row */
-const wave = (i: number): number => (i % 10) + Math.floor(i / 10);
-
-/**
- * When this player's own dot lands, in ms from the card's start: after every other filled dot of
- * the wave (which fills at 600 + wave × 40), so it is the last. `Top N%` lands just after it.
- */
-export function dotsBeat(top: number): number {
-  const filled = filledOf(top);
-  let last = 0;
-  for (let i = 0; i < filled - 1; i++) last = Math.max(last, wave(i));
-  return 600 + last * 40 + 380;
-}
 
 /**
  * A hundred drivers as a 10×10 grid of dots, this player's top slice filled from the first. The
- * last filled dot is this player (`me`): it lands on its own, at `me` ms, with a ring.
+ * last filled dot is this player (`me`), ringed. A filled dot's ink is its own element, so it can
+ * fill in after the grid has arrived.
  */
-export function DotGrid({ top, me, label }: { top: number; me: number; label: string }) {
+export function DotGrid({ top, label }: { top: number; label: string }) {
   const filled = filledOf(top);
   return (
-    <div className="wr-dots" role="img" aria-label={label} style={{ '--wr-me': me } as CSSProperties}>
+    <div className="wr-dots" role="img" aria-label={label}>
       {Array.from({ length: 100 }, (_, i) => (
-        <span key={i} className={i === filled - 1 ? 'on me' : i < filled ? 'on' : undefined} style={{ '--wr-t': wave(i) } as CSSProperties} />
+        <span key={i} className={i === filled - 1 ? 'me' : undefined}>
+          {i < filled && <i />}
+        </span>
       ))}
     </div>
   );

@@ -16,11 +16,24 @@ import { authClient, authEnabled } from '../../lib/authClient';
 import { AuthPanel } from '../AuthPanel';
 import { CloseGlyph } from '../FriendsPanel';
 import { Logo } from '../Logo';
-import { cardClass, cardView, Depth, K, Mark, Tiles } from './cards';
+import { cardClass, cardView, Mark, Tiles } from './cards';
 import { fmtInt, gameName, gameSplit, headlines } from './format';
 import { grainUrl } from './grain';
-import { COLD_END, COLD_ENTER, COLD_FLOOD, dwellMs, ENTER_MS, FIRST_MS, HOLD_MS, useReducedMotion, type Box } from './motion';
-import { advance, enterCard, recordFigures, runChange, runCold, setPaused, type Flight } from './stage';
+import { COLD_BLOOM, COLD_END, COLD_ENTER, dwellMs, ENTER_MS, FIRST_MS, HOLD_MS, SHAPES, useReducedMotion } from './motion';
+import {
+  advance,
+  enterCard,
+  looseShapes,
+  runChange,
+  runCold,
+  setPaused,
+  stageAt,
+  stageOf,
+  stillShapes,
+  SUMMARY_SETTLED,
+  type Flight,
+  type Stage,
+} from './stage';
 import { saveBlob } from '../saveBlob';
 import { canShareFiles, drawShareImage, SHARE_FILENAME } from './shareImage';
 import { sampleWrapped } from './source';
@@ -31,13 +44,13 @@ import './wrapped.css';
  * summary they can save as an image. A LAZY chunk (`App.tsx`); `bundleaudit` routes it to `wrapped`.
  *
  * A full-screen surface outside the shell, like a replay, and a STORY: one card on a centred stage,
- * a progress bar of one segment per card, Close at the top right. A cold open builds the DSIM mark
- * and floods the title card out of it (a tap skips it). A card stays up for its own time (`dwellMs`)
- * and the next floods in (`stage.ts`); the last, the summary, stays. A press held past `HOLD_MS`
+ * a progress bar of one segment per card, Close at the top right. A cold open raises the DSIM mark
+ * and blooms the title card out of it (a tap skips it). A card stays up for its own time (`dwellMs`)
+ * and the story moves on to the next (`stage.ts`); the last, the summary, stays. A press held past `HOLD_MS`
  * pauses everything on the page and dims the chrome; the pointer over the page (a mouse) or a
  * keyboard focus ring inside it holds only the progress bar; a hidden tab holds everything. Under
  * reduced motion a change is a short cross-fade and nothing advances. Tap the left third to go back
- * and the rest to go forward (the colour floods from the tap), swipe on touch, the two
+ * and the rest to go forward, swipe on touch, the two
  * buttons under the card, ←/→/Space/PageUp/PageDown, and on a pad the buttons (the D-pad and A, like
  * any control), LB/RB (the progress bar is the screen's `data-padnav-sections`) and Y (Next is
  * `data-padnav-primary`; on the summary, Download image is). B and Esc close.
@@ -197,11 +210,17 @@ interface Trans {
 }
 
 /**
- * A card's place in the stack: `on` is the current card, `over` the one flooding in, `out` the one
- * leaving, `pre` the next card, mounted and laid out ahead of time but hidden with its CSS clock
- * held (`.pre`), so a change costs no DOM work at the moment of the tap.
+ * A card's place in the stack: `on` is the current card, `over` the one arriving, `out` the one
+ * leaving, `pre` the next card, mounted and laid out ahead of time but hidden, so a change costs no
+ * DOM work at the moment of the tap. A card is only its CONTENT: its colour field and its soft
+ * shapes are the stage's (`World`), which outlives every card.
  */
 type Place = 'on' | 'over' | 'out' | 'pre';
+
+/** a card's palette classes, for the stage's field and shapes */
+const palette = (id: WrappedCardId, d: WrappedData): string => `wr-card-${id}${cardClass(id, d)}`;
+/** which shapes a card has (`BLOBS`) */
+const shapeKey = (id: WrappedCardId): string => id;
 
 /** one card in the stack. Its start delay is fixed when it mounts: a delay that changed later would replay its entrance */
 function Layer({
@@ -209,9 +228,9 @@ function Layer({
   cards,
   data,
   t0,
+  dir,
   place,
   reduced,
-  figs,
   logoRef,
   elRef,
 }: {
@@ -219,9 +238,10 @@ function Layer({
   cards: WrappedCardId[];
   data: WrappedData;
   t0: number;
+  /** the story's direction as this card goes on stage: 1 forward, -1 back, 0 neither */
+  dir: number;
   place: Place;
   reduced: boolean;
-  figs: Map<string, Box>;
   logoRef: RefObject<HTMLSpanElement>;
   elRef: (el: HTMLDivElement | null) => void;
 }) {
@@ -229,11 +249,11 @@ function Layer({
   const ref = useRef<HTMLDivElement | null>(null);
   const id = cards[index];
   const live = place !== 'pre';
-  // the card's script (count-ups, the summary's assembly) starts when it goes on stage, once
+  // the card's entrance starts when it goes on stage, once
   useLayoutEffect(() => {
     const el = ref.current;
     if (!live || reduced || !el || typeof el.animate !== 'function') return;
-    return enterCard(el, id, delay, figs);
+    return enterCard(el, id, delay, dir);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
   const view = cardView(id, data, <SummaryPoster data={data} pos={index + 1} logoRef={logoRef} />, index + 1);
@@ -243,12 +263,28 @@ function Layer({
         ref.current = el;
         elRef(el);
       }}
-      className={`wr-card wr-card-${id}${cardClass(id, data)}${place === 'over' ? ' over' : place === 'pre' ? ' pre' : ''}`}
-      style={{ '--wr-t0': `${delay}ms` } as CSSProperties}
+      className={`wr-card wr-layer wr-card-${id}${cardClass(id, data)}${place === 'over' ? ' over' : place === 'pre' ? ' pre' : ''}`}
       aria-hidden={place === 'pre' || place === 'out' || undefined}
     >
-      {id !== 'people' && <Depth id={id} />}
       {view.body}
+    </div>
+  );
+}
+
+/**
+ * THE WORLD under every card: the colour fields (`.wr-fills`, filled by `stage.ts`), the soft shapes
+ * and one grain tile. React draws it once and never again; `stage.ts` moves it.
+ */
+function World({ worldRef }: { worldRef: RefObject<HTMLDivElement> }) {
+  return (
+    <div ref={worldRef} className="wr-world" aria-hidden="true">
+      <div className="wr-fills" />
+      {Array.from({ length: SHAPES }, (_, i) => (
+        <i key={i} className="wr-blob">
+          <span className="wr-drift" style={{ '--wr-i': i } as CSSProperties} />
+        </i>
+      ))}
+      <b className="wr-grain" />
     </div>
   );
 }
@@ -269,17 +305,16 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const seq = useRef(0);
   const cardRef = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
-  const fxRef = useRef<HTMLDivElement>(null);
-  const morphRef = useRef<HTMLSpanElement>(null);
-  const coldBg = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
+  const stage = useRef<Stage | null>(null);
+  /** the summary's shapes coming to rest, while it is pending */
+  const still = useRef<Animation | null>(null);
   const coldTop = useRef<HTMLDivElement>(null);
   const coldStart = useRef(0);
   const els = useRef(new Map<number, HTMLDivElement>());
   /** a card that has been on stage is never reused: leaving bumps its generation, so it remounts fresh */
   const gen = useRef<number[]>([]);
   const flight = useRef<Flight | null>(null);
-  /** where each figure stood on its card, for the summary's assembly */
-  const figs = useRef(new Map<string, Box>());
   const prog = useRef<Animation | null>(null);
 
   /** the cold open's skip: everything on the page jumps to where the open ends */
@@ -302,8 +337,6 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
       flight.current?.finish();
       flight.current = null;
       if (transRef.current) gen.current[transRef.current.from] = (gen.current[transRef.current.from] ?? 0) + 1;
-      const fromEl = els.current.get(from);
-      if (fromEl) recordFigures(fromEl, figs.current);
       const t = { from, to: next, id: ++seq.current, at: point };
       atRef.current = next;
       transRef.current = t;
@@ -316,13 +349,21 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const stepRef = useRef(step);
   stepRef.current = step;
 
-  // THE CHANGE (`runChange`): exit, flood, morph, parallax, match cut. It ends when all of it has.
+  // THE WORLD: placed once, before anything else runs. The cold open grows it out of the mark instead
+  useLayoutEffect(() => {
+    stage.current = worldRef.current ? stageOf(worldRef.current) : null;
+    if (stage.current && !coldRef.current) stageAt(stage.current, shapeKey(cards[0]), palette(cards[0], data));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // THE CHANGE (`runChange`): the old card leaves, the world moves. It ends when the old card is gone
+  // and the new field is in; the new card's own entrance runs on past that.
   useLayoutEffect(() => {
     if (!trans) return;
     const old = els.current.get(trans.from);
     const next = els.current.get(trans.to);
     const slot = cardRef.current;
-    const fx = fxRef.current;
+    const st = stage.current;
     const id = trans.id;
     const done = (): void => {
       if (seq.current !== id) return;
@@ -331,24 +372,30 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
       transRef.current = null;
       setTrans(null);
     };
-    if (!old || !next || !slot || !fx || typeof next.animate !== 'function') {
+    if (!old || !next || !slot || !st || typeof next.animate !== 'function') {
       done();
       return;
     }
+    const toId = cards[trans.to];
+    still.current?.cancel();
+    still.current = null;
+    if (cards[trans.from] === 'summary') looseShapes(st);
     const f = runChange({
       slot,
-      fx,
+      stage: st,
       old,
       next,
-      morph: morphRef.current,
       fromId: cards[trans.from],
-      toId: cards[trans.to],
+      toId,
+      pal: palette(toId, data),
+      key: shapeKey(toId),
       forward: trans.to > trans.from,
       adjacent: Math.abs(trans.to - trans.from) === 1,
       at: trans.at,
-      n: trans.to,
       reduced,
     });
+    // the summary is a poster: once it has arrived, its shapes come to rest and nothing moves
+    if (toId === 'summary' && !reduced) still.current = stillShapes(st, ENTER_MS + SUMMARY_SETTLED);
     flight.current = f;
     f.done.then(done, () => undefined);
     return () => f.cancel();
@@ -359,14 +406,15 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   useLayoutEffect(() => {
     if (!cold) return;
     const title = els.current.get(0);
-    const bg = coldBg.current;
     const top = coldTop.current;
-    if (!title || !bg || !top || typeof title.animate !== 'function') {
+    const st = stage.current;
+    if (!title || !top || !st || typeof title.animate !== 'function') {
+      if (st) stageAt(st, shapeKey(cards[0]), palette(cards[0], data));
       setCold(false);
       return;
     }
     coldStart.current = performance.now();
-    const list = runCold(bg, top, title);
+    const list = runCold(top, title, st, palette(cards[0], data));
     Promise.all(list.map((a) => a.finished)).then(
       () => setCold(false),
       () => undefined,
@@ -471,7 +519,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const timed = !reduced && !summary && dwell > 0;
 
   // THE PROGRESS BAR: one Web Animation per card, so a pause holds it like everything else; it
-  // advances the story when it ends. On the first card it waits for the cold open's flood.
+  // advances the story when it ends. On the first card it waits for the cold open's bloom.
   const fillRef = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const el = fillRef.current;
@@ -479,7 +527,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     if (!el || !timed || typeof el.animate !== 'function') return;
     const a = el.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
       duration: dwell,
-      delay: coldRef.current ? COLD_FLOOD : 0,
+      delay: coldRef.current ? COLD_BLOOM : 0,
       easing: 'linear',
       fill: 'both',
     });
@@ -496,7 +544,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     if (frameRef.current) setPaused(frameRef.current, hold || hidden, hover || focused ? prog.current : null);
   });
 
-  /** the left third of the card goes back, the rest forward, the colour coming from the tap; a control inside keeps its click */
+  /** the left third of the card goes back, the rest forward; a control inside keeps its click */
   const onCardClick = (e: ReactMouseEvent<HTMLElement>): void => {
     if (swallow.current) {
       swallow.current = false;
@@ -532,7 +580,6 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     i,
     place: (trans && i === trans.from ? 'out' : i === at ? (trans ? 'over' : 'on') : 'pre') as Place,
   }));
-  const toId = trans ? cards[trans.to] : null;
 
   return (
     <div
@@ -570,7 +617,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
         onClick={onCardClick}
         onPointerDown={onCardDown}
       >
-        {cold && <div ref={coldBg} className="wr-cold" aria-hidden="true" />}
+        <World worldRef={worldRef} />
         {stack.map((l) => (
           <Layer
             key={`${l.i}:${gen.current[l.i] ?? 0}`}
@@ -578,9 +625,9 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
             cards={cards}
             data={data}
             t0={l.place === 'pre' || trans ? ENTER_MS : cold ? COLD_ENTER : FIRST_MS}
+            dir={trans ? Math.sign(trans.to - trans.from) : 0}
             place={l.place}
             reduced={reduced}
-            figs={figs.current}
             logoRef={logoRef}
             elRef={(el) => {
               if (el) els.current.set(l.i, el);
@@ -588,28 +635,15 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
             }}
           />
         ))}
-        {/* the colour morph: the next card's field at half strength, a step ahead of its flood */}
-        {trans && toId && !reduced && <span ref={morphRef} className={`wr-card wr-morph wr-card-${toId}${cardClass(toId, data)}`} aria-hidden="true" />}
-        <div ref={fxRef} className="wr-fx" aria-hidden="true" />
         {cold && (
           <div ref={coldTop} className="wr-cold-top" aria-hidden="true">
             <span className="wr-cold-mark">
-              <span className="wr-cold-tiles">
-                <i />
-                <i />
-                <i />
-                <i />
-              </span>
               <span className="wr-cold-logo">
                 <Logo size={64} radius={14} />
               </span>
             </span>
-            <span className="wr-cold-line wr-cold-word">
-              <span>DSIM</span>
-            </span>
-            <span className="wr-cold-line wr-cold-year ds-num">
-              <span>{data.year}</span>
-            </span>
+            <span className="wr-cold-line wr-cold-word">DSIM</span>
+            <span className="wr-cold-line wr-cold-year ds-num">{data.year}</span>
           </div>
         )}
       </section>
@@ -640,18 +674,6 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   );
 }
 
-/** which card a summary value was first shown on, so it can assemble from there (`data-wr-src` in `cards.tsx`) */
-const SOURCES: Record<string, string> = {
-  Time: 'time',
-  Matches: 'matches',
-  'Top game': 'top',
-  Ranked: 'ranked',
-  Standing: 'standing',
-  'Practice runs': 'practice',
-  'Active days': 'days',
-};
-const sourceOf = (label: string): string | undefined => (label.startsWith('Best') ? 'best' : SOURCES[label]);
-
 /** the summary card: the share image's composition, as a poster inside the card */
 function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number; logoRef: RefObject<HTMLSpanElement> }) {
   const items = headlines(data);
@@ -667,44 +689,36 @@ function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number;
             {String(pos).padStart(2, '0')}
             <span className="wr-sep"> · </span>
           </span>
-          <K text={`Your ${data.year}`} />
+          {`Your ${data.year}`}
         </h2>
         <p className="wr-year sum ds-num" aria-hidden="true">
           {(data.handle.length <= 14 ? [String(data.year).slice(0, 2), String(data.year).slice(2)] : [String(data.year)]).map((ln, i) => (
             <span key={i} className="wr-yl">
-              <span className="wr-yli" style={{ '--wr-w': i } as CSSProperties}>
-                {ln}
-              </span>
+              {ln}
             </span>
           ))}
         </p>
-        <p className="wr-name">
-          <K text={data.handle} />
-        </p>
+        <p className="wr-name">{data.handle}</p>
         {data.username && <p className="wr-user ds-num">@{data.username}</p>}
       </div>
       <dl className="wr-grid">
-        {items.map((it, i) => (
-          <div key={it.label} style={{ '--wr-i': i } as CSSProperties}>
+        {items.map((it) => (
+          <div key={it.label}>
             <dt>{it.label}</dt>
-            <dd className="ds-num" data-wr-src={sourceOf(it.label)}>
-              {it.value}
-            </dd>
+            <dd className="ds-num">{it.value}</dd>
           </div>
         ))}
       </dl>
       <div className="wr-summary-foot">
         {total > 0 && (
           <span className="wr-strip" role="img" aria-label={split.map((g) => `${gameName(g.game)} ${fmtInt(g.matches)}`).join(', ')}>
-            {split.map((g, i) => (
-              <span key={g.game} className={`wr-strip-seg wr-on-${g.game}`} style={{ '--wr-v': g.matches / total, '--wr-i': i } as CSSProperties} />
+            {split.map((g) => (
+              <span key={g.game} className={`wr-strip-seg wr-on-${g.game}`} style={{ '--wr-v': g.matches / total } as CSSProperties} />
             ))}
           </span>
         )}
         <span className="wr-url ds-num">playdsim.com</span>
       </div>
-      {/* one sweep of light across the finished poster, then nothing moves */}
-      <span className="wr-shimmer" aria-hidden="true" />
     </div>
   );
 }
