@@ -1,13 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
-import { wrappedCards, WRAPPED_YEAR, type WrappedData } from '../../wrapped';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react';
+import { wrappedCards, WRAPPED_YEAR, type WrappedCardId, type WrappedData } from '../../wrapped';
 import { fetchWrapped } from '../../net/api';
 import { authClient, authEnabled } from '../../lib/authClient';
 import { AuthPanel } from '../AuthPanel';
 import { CloseGlyph } from '../FriendsPanel';
 import { Logo } from '../Logo';
-import { cardClass, cardView, Mark, Tiles } from './cards';
+import { cardClass, cardView, K, Mark, Tiles } from './cards';
 import { fmtInt, gameName, gameSplit, headlines } from './format';
-import { useReducedMotion } from './motion';
+import { dwellMs, ENTER_MS, FIRST_MS, FLOOD_EASE, FLOOD_MS, floodShape, useReducedMotion } from './motion';
 import { saveBlob } from '../saveBlob';
 import { canShareFiles, drawShareImage, SHARE_FILENAME } from './shareImage';
 import { sampleWrapped } from './source';
@@ -17,12 +28,15 @@ import './wrapped.css';
  * DSIM WRAPPED — `/<game>/wrapped`: one signed-in player's year as a run of cards, ending on a
  * summary they can save as an image. A LAZY chunk (`App.tsx`); `bundleaudit` routes it to `wrapped`.
  *
- * A full-screen surface outside the shell, like a replay: one card on a centred stage, a progress
- * bar of one segment per card, Close at the top right. Previous and next by the left and right of
- * the card, the two buttons under it, ←/→/Space/PageUp/PageDown, and on a pad by the buttons (the
- * D-pad and A, like any control), LB/RB (the progress bar is the screen's `data-padnav-sections`) and
- * Y (Next is `data-padnav-primary`; on the summary, Download image is). B and Esc close. Nothing
- * advances on its own.
+ * A full-screen surface outside the shell, like a replay, and a STORY: one card on a centred stage,
+ * a progress bar of one segment per card, Close at the top right. A card stays up for its own time
+ * (`dwellMs`) and the next floods in from a shape (`floodShape`); the last, the summary, stays.
+ * Auto-advance pauses while a press is held on the card, the pointer is over the page (a mouse), a
+ * keyboard focus ring is inside it, or the tab is hidden; under reduced motion there is no flood and
+ * nothing advances. Tap the left third to go back and the rest to go forward, swipe on touch, the two
+ * buttons under the card, ←/→/Space/PageUp/PageDown, and on a pad the buttons (the D-pad and A, like
+ * any control), LB/RB (the progress bar is the screen's `data-padnav-sections`) and Y (Next is
+ * `data-padnav-primary`; on the summary, Download image is). B and Esc close.
  *
  * THE STAGE IS DARK IN BOTH THEMES, like the field canvas (category 3: `--ds-stage-bg`,
  * `--ds-on-field*`), and every card is a portrait poster on it with a fixed colour field of its
@@ -164,23 +178,151 @@ const controlKeeps = (e: KeyboardEvent, key: string): boolean => {
   return key === ' ' && /^(BUTTON|A|SUMMARY)$/.test(t.tagName);
 };
 
+/** a transition between two cards: the colour of the later-numbered one floods over, or back off, the other */
+interface Trans {
+  from: number;
+  to: number;
+  id: number;
+}
+
+/** one card in the stack. Its start delay is fixed when it mounts: a delay that changed later would replay its entrance */
+function Layer({
+  index,
+  cards,
+  data,
+  t0,
+  over,
+  hidden,
+  logoRef,
+  elRef,
+}: {
+  index: number;
+  cards: WrappedCardId[];
+  data: WrappedData;
+  t0: number;
+  over: boolean;
+  hidden: boolean;
+  logoRef: RefObject<HTMLSpanElement>;
+  elRef: (el: HTMLDivElement | null) => void;
+}) {
+  const [delay] = useState(t0);
+  const id = cards[index];
+  const view = cardView(id, data, <SummaryPoster data={data} pos={index + 1} logoRef={logoRef} />, index + 1);
+  return (
+    <div
+      ref={elRef}
+      className={`wr-card wr-card-${id}${cardClass(id, data)}${over ? ' over' : ''}`}
+      style={{ '--wr-t0': `${delay}ms` } as CSSProperties}
+      aria-hidden={hidden || undefined}
+    >
+      {view.body}
+    </div>
+  );
+}
+
 function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const cards = useMemo(() => wrappedCards(data), [data]);
-  const [at, setAt] = useState(0);
   const reduced = useReducedMotion();
-  /** cards already shown: a hero counts up the first time only */
-  const seen = useRef(new Set<number>());
-  const cardRef = useRef<HTMLElement>(null);
   const last = cards.length - 1;
+  const [at, setAt] = useState(0);
+  const [trans, setTrans] = useState<Trans | null>(null);
+  /** the card now, readable from a callback that was made before the last change */
+  const atRef = useRef(0);
+  const seq = useRef(0);
+  const cardRef = useRef<HTMLElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const els = useRef(new Map<number, HTMLDivElement>());
 
   const go = useCallback(
     (to: number): void => {
       const next = Math.max(0, Math.min(last, to));
-      if (next === at) return;
+      const from = atRef.current;
+      if (next === from) return;
+      atRef.current = next;
       setAt(next);
+      setTrans(reduced ? null : { from, to: next, id: ++seq.current });
     },
-    [at, last],
+    [last, reduced],
   );
+  const step = useCallback((d: number): void => go(atRef.current + d), [go]);
+
+  // the flood: the later-numbered card of the two grows its colour from a shape (forward) or takes it
+  // back into the shape (going back); the card under it sinks a little. `clip-path` and `transform` only.
+  useLayoutEffect(() => {
+    if (!trans) return;
+    const forward = trans.to > trans.from;
+    const overI = forward ? trans.to : trans.from;
+    const top = els.current.get(overI);
+    const under = els.current.get(forward ? trans.from : trans.to);
+    if (!top || !under || typeof top.animate !== 'function') {
+      setTrans(null);
+      return;
+    }
+    const { from, to } = floodShape(overI);
+    const timing = { duration: FLOOD_MS, easing: FLOOD_EASE, fill: 'both' } as const;
+    const a = top.animate({ clipPath: forward ? [from, to] : [to, from] }, timing);
+    const b = under.animate({ transform: forward ? ['scale(1)', 'scale(0.94)'] : ['scale(0.94)', 'scale(1)'] }, timing);
+    const id = trans.id;
+    a.finished.then(
+      () => {
+        if (seq.current === id) setTrans(null);
+      },
+      () => undefined,
+    );
+    return () => {
+      a.cancel();
+      b.cancel();
+    };
+  }, [trans]);
+
+  // PAUSES: a press held on the card, the pointer over the page (a mouse only), a keyboard focus ring
+  // inside it, a hidden tab. The progress bar is a CSS animation, so pausing it is `animation-play-state`.
+  const [hold, setHold] = useState(false);
+  const [hover, setHover] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
+  const paused = hold || hover || focused || hidden;
+  useEffect(() => {
+    const on = (): void => setHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
+  const syncFocus = useCallback((): void => {
+    const a = document.activeElement as HTMLElement | null;
+    let ring = false;
+    try {
+      ring = !!a && !!frameRef.current?.contains(a) && a !== cardRef.current && a.matches(':focus-visible');
+    } catch {
+      ring = false;
+    }
+    setFocused(ring);
+  }, []);
+
+  /** where a press began; a long press or a swipe is not a tap, and its click is dropped */
+  const press = useRef<{ x: number; y: number; t: number } | null>(null);
+  const swallow = useRef(false);
+  useEffect(() => {
+    const up = (e: PointerEvent): void => {
+      const p = press.current;
+      if (!p) return;
+      press.current = null;
+      setHold(false);
+      const dx = e.clientX - p.x;
+      const dy = e.clientY - p.y;
+      if (e.type === 'pointerup' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        swallow.current = true;
+        step(dx < 0 ? 1 : -1);
+      } else if (performance.now() - p.t > 350 || Math.hypot(dx, dy) > 16) {
+        swallow.current = true;
+      }
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [step]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -190,10 +332,10 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
       if (controlKeeps(e, k)) return;
       if (k === 'ArrowRight' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) {
         e.preventDefault();
-        go(at + 1);
+        step(1);
       } else if (k === 'ArrowLeft' || k === 'PageUp' || (k === ' ' && e.shiftKey)) {
         e.preventDefault();
-        go(at - 1);
+        step(-1);
       } else if (k === 'Home') {
         e.preventDefault();
         go(0);
@@ -204,64 +346,98 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [at, go, last]);
+  }, [go, step, last]);
 
   // the stage takes focus once, so the keys work and a screen reader starts on the card
   useEffect(() => {
     cardRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const id = cards[at];
-  const run = !reduced && !seen.current.has(at);
-  useEffect(() => {
-    seen.current.add(at);
-  }, [at]);
-
   /** the summary's DSIM mark, which the share image copies (`drawShareImage`), so the image cannot drift from `<Logo>` */
   const logoRef = useRef<HTMLSpanElement>(null);
+  const id = cards[at];
   const summary = id === 'summary';
-  const view = cardView(id, data, run, <SummaryPoster data={data} pos={at + 1} logoRef={logoRef} />, at + 1);
-  const views = useMemo(() => cards.map((c) => cardView(c, data, false, null).label), [cards, data]);
+  const view = cardView(id, data, null, at + 1);
+  const views = useMemo(() => cards.map((c) => cardView(c, data, null).label), [cards, data]);
 
   /** the left third of the card goes back, the rest forward; a control inside it keeps its click */
-  const onCardClick = (e: ReactMouseEvent<HTMLDivElement>): void => {
+  const onCardClick = (e: ReactMouseEvent<HTMLElement>): void => {
+    if (swallow.current) {
+      swallow.current = false;
+      return;
+    }
     if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return;
     const r = e.currentTarget.getBoundingClientRect();
-    go((e.clientX - r.left) / r.width < 1 / 3 ? at - 1 : at + 1);
+    step((e.clientX - r.left) / r.width < 1 / 3 ? -1 : 1);
+  };
+  const onCardDown = (e: ReactPointerEvent<HTMLElement>): void => {
+    swallow.current = false;
+    if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return;
+    press.current = { x: e.clientX, y: e.clientY, t: performance.now() };
+    setHold(true);
   };
 
+  // the stack: one card, or two while it floods (the later-numbered on top)
+  const stack: { i: number; over: boolean }[] = trans
+    ? trans.to > trans.from
+      ? [{ i: trans.from, over: false }, { i: trans.to, over: true }]
+      : [{ i: trans.to, over: false }, { i: trans.from, over: true }]
+    : [{ i: at, over: false }];
+  const dwell = dwellMs(id, !!data.rival && !!data.partner);
+  const timed = !reduced && !summary && dwell > 0;
+
   return (
-    <div className="wr-frame">
+    <div
+      ref={frameRef}
+      className={`wr-frame${paused ? ' paused' : ''}`}
+      onPointerEnter={(e) => setHover(e.pointerType === 'mouse' && window.matchMedia('(hover: hover) and (pointer: fine)').matches)}
+      onPointerLeave={() => setHover(false)}
+      onFocus={syncFocus}
+      onBlur={() => window.setTimeout(syncFocus, 0)}
+    >
       <div className="wr-top">
         <div className="wr-progress" role="group" aria-label="Cards" data-padnav-sections>
           {cards.map((c, i) => (
             <button
               key={c}
-              className={`wr-seg${i < at ? ' done' : ''}${i === at ? ' on' : ''}`}
+              className={`wr-seg${i < at ? ' done' : ''}${i === at ? ' on' : ''}${i === at && !timed ? ' still' : ''}`}
               aria-label={`${i + 1} of ${cards.length}: ${views[i]}`}
               aria-current={i === at ? 'step' : undefined}
               onClick={() => go(i)}
-            />
+            >
+              {i === at && timed && <span className="wr-fill" style={{ '--wr-ms': `${dwell}ms` } as CSSProperties} onAnimationEnd={() => step(1)} />}
+            </button>
           ))}
         </div>
         <CloseButton onClose={onClose} />
       </div>
 
-      {/* the focus target stays put while the card inside it is replaced, so focus is never dropped */}
+      {/* the focus target stays put while the cards inside it come and go, so focus is never dropped */}
       <section
         ref={cardRef}
         className="wr-card-slot"
         tabIndex={-1}
         aria-roledescription="card"
         aria-label={`${at + 1} of ${cards.length}: ${view.label}`}
+        onClick={onCardClick}
+        onPointerDown={onCardDown}
       >
-        <div
-          key={at}
-          className={`wr-card wr-card-${id}${cardClass(id, data)}${run ? ' run' : ''}${reduced ? '' : ' in'}`}
-          onClick={onCardClick}
-        >
-          {view.body}
-        </div>
+        {stack.map((l) => (
+          <Layer
+            key={l.i}
+            index={l.i}
+            cards={cards}
+            data={data}
+            t0={trans && l.i === trans.to ? ENTER_MS : FIRST_MS}
+            over={l.over}
+            hidden={!!trans && l.i !== trans.to}
+            logoRef={logoRef}
+            elRef={(el) => {
+              if (el) els.current.set(l.i, el);
+              else els.current.delete(l.i);
+            }}
+          />
+        ))}
       </section>
       <p className="ds-sr" aria-live="polite">
         {/* a middot is a pause on screen and a symbol name to some readers */}
@@ -270,7 +446,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
 
       {/* the step row; on the summary its middle and its Next are the summary's actions */}
       <div className="wr-nav">
-        <button className="wr-btn wr-step" onClick={() => go(at - 1)} disabled={at === 0} aria-label="Previous card">
+        <button className="wr-btn wr-step" onClick={() => step(-1)} disabled={at === 0} aria-label="Previous card">
           <span aria-hidden="true">←</span>
         </button>
         {summary ? (
@@ -280,7 +456,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
             <span className="wr-count ds-num" aria-hidden="true">
               {String(at + 1).padStart(2, '0')} / {String(cards.length).padStart(2, '0')}
             </span>
-            <button className="wr-btn wr-step" onClick={() => go(at + 1)} disabled={at === last} aria-label="Next card" data-padnav-primary>
+            <button className="wr-btn wr-step" onClick={() => step(1)} disabled={at === last} aria-label="Next card" data-padnav-primary>
               <span aria-hidden="true">→</span>
             </button>
           </>
@@ -305,17 +481,21 @@ function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number;
             {String(pos).padStart(2, '0')}
             <span className="wr-sep"> · </span>
           </span>
-          Your {data.year}
+          <K text={`Your ${data.year}`} />
         </h2>
         <p className="wr-year sum ds-num" aria-hidden="true">
-          {data.year}
+          <span className="wr-yl">
+            <span className="wr-yli">{data.year}</span>
+          </span>
         </p>
-        <p className="wr-name">{data.handle}</p>
+        <p className="wr-name">
+          <K text={data.handle} />
+        </p>
         {data.username && <p className="wr-user ds-num">@{data.username}</p>}
       </div>
       <dl className="wr-grid">
-        {items.map((it) => (
-          <div key={it.label}>
+        {items.map((it, i) => (
+          <div key={it.label} style={{ '--wr-i': i } as CSSProperties}>
             <dt>{it.label}</dt>
             <dd className="ds-num">{it.value}</dd>
           </div>
@@ -324,8 +504,8 @@ function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number;
       <div className="wr-summary-foot">
         {total > 0 && (
           <span className="wr-strip" role="img" aria-label={split.map((g) => `${gameName(g.game)} ${fmtInt(g.matches)}`).join(', ')}>
-            {split.map((g) => (
-              <span key={g.game} className={`wr-strip-seg wr-on-${g.game}`} style={{ '--wr-v': g.matches / total } as CSSProperties} />
+            {split.map((g, i) => (
+              <span key={g.game} className={`wr-strip-seg wr-on-${g.game}`} style={{ '--wr-v': g.matches / total, '--wr-i': i } as CSSProperties} />
             ))}
           </span>
         )}

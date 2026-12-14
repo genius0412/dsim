@@ -798,7 +798,10 @@ const BASELINE = {
   // 2026-12-13: 11.65 -> 12.91, raised on purpose: the poster restyle (per-card layouts, the
   // stacked time hero, the measured rating line, the dot grid, the head-to-head bar, the summary
   // poster with its actions on the stage, and the share image redrawn to match it).
-  wrapped: { gzip: 12.91 * 1000 },
+  // 2026-12-13: 12.91 -> 15.2, raised on purpose: the story player (flood transitions, auto-advance
+  // and its pauses, swipe), the kinetic type and rolling-digit components, and the per-card entrances
+  // in markup. MEASURED 14.47. Lazy, and the stylesheet (5.96 gzip) ships beside it.
+  wrapped: { gzip: 15.2 * 1000 },
   // 2026-10-01: NEW, the robot importer (lane 3 of `docs/robot-import-plan.md`). MEASURED with
   // `npm run bundleaudit:importer` (the app plus `engineLoader.ts` as an entry, because no screen
   // imports the loader yet; a plain production build reports both routes absent). The engine

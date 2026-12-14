@@ -2,6 +2,7 @@
 
 **State: on origin/alpha (feat/wrapped merged as one commit). Every gate green: npm test, build, dbtest (28 "wrapped:" checks), uiaudit, docaudit, bundleaudit, contrast, siteaudit, server:check. dsim-alpha redeployed. NOT on main or production.**
 
+- **Story player (same day, owner: broken on some screens, motion weak):** card sized by `min(w, h x 9/16)` with every size in `--u` card units, no clipping down to 320x568 / 1600x500; story segments with auto-advance and pauses, colour-flood transitions, staged entrances, reduced motion shows final state. Detail in `docs/area/ui.md`. `wrapped` bundle budget 15.2 KB gzip (measured 14.47).
 - **What:** a signed-in player's 2026 as up to 11 cards at `/<game>/wrapped`, ending on a summary with a 1080×1350 PNG (Download, and Share where the browser can share files). Short version (4 cards) under 5 matches.
 - **Contract:** `src/wrapped.ts` (shape, window, `wrappedCards`). Server: `server/db/wrapped.ts` + `GET /api/user/wrapped?tz&year=2026`, no migration, per-user cache 10 min, population cache 1 h. Client: lazy chunk `src/ui/wrapped/`, full screen outside the shell; budget `wrapped` in bundleaudit.
 - **Restyled same day** (owner: "extremely bland"): stage dark in both themes, each card a full-bleed fixed-colour poster (`--ds-wr-*` tokens in shell.css, in contrast.mjs), the 6×6 tile grid on title/summary, red rival over blue partner, one-time entry motion; share PNG and home entry match. Summary buttons sit under the card.

@@ -6,8 +6,7 @@ import { gameSplit, headlines } from './format';
  * uncropped).
  *
  * The same composition as the summary card (`SummaryPoster` in `Wrapped.tsx`): the brand-green
- * field with the FTC tile seams, the DSIM mark, the year set enormous and running off the right
- * edge, the player, the headline values in a two-column grid under heavy rules, a strip of the
+ * field with the FTC tile seams, the DSIM mark, the year set enormous inside the margins, the player, the headline values in a two-column grid under heavy rules, a strip of the
  * year's games in their colours, and the address. An image leaves the app, so it does not follow
  * the viewer's theme: every colour is a CATEGORY 2 poster token (`--ds-wr-pitch*`,
  * `--ds-wr-<game>`), read off the document at draw time, never written here as hex. The dimmed
@@ -119,11 +118,12 @@ export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null)
   ctx.textAlign = 'left';
   spacing(0);
 
-  // the year, enormous, off the right edge
+  // the year, enormous, whole inside the margins
   solid(hi);
-  ctx.font = `700 460px ${mono}`;
-  spacing(-30);
-  ctx.fillText(String(d.year), M - 16, 536);
+  spacing(-20);
+  const yearPx = fit(ctx, String(d.year), (px) => `700 ${px}px ${mono}`, 420, W);
+  ctx.font = `700 ${yearPx}px ${mono}`;
+  ctx.fillText(String(d.year), M - 8, 520);
   spacing(0);
 
   // the values, two columns under heavy rules, sitting on the strip and the address

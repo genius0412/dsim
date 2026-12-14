@@ -1630,10 +1630,21 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   from its digit width (`--wr-n`). Nothing on the page themes.
 - **The summary's Download, Share and Close are on the stage**, in the step row under the card (they
   replace the count and Next), so the card itself is the poster the share image copies.
-- **Rules it keeps.** One card at a time, no auto-advance. Every card change is a 200 ms crossfade with
-  a 0.98 → 1 scale; a card's FIRST showing lands eyebrow → hero → line → figure, bars grow from 0 by
-  `transform`, the rating line draws by `stroke-dashoffset`, a hero counts up once (600 ms); none of it
-  under reduced motion, nothing loops. Bars start at 0; the rating line is the one figure on its own
+- **Layout.** The frame is sized from whichever runs out first: `min(avail w, avail h x 9/16)` after the
+  nav row (`--wr-h`/`--wr-w`, stage `cqh`/`cqw`, safe areas already out). The slot is a size container and
+  every type size and gap is a multiple of `--u` (card width / 36), so the poster scales as a unit; a
+  number is capped by its digit count (`--wr-n`). Short wide windows (<=640 px tall) move the arrows
+  beside the card and the summary actions into a column. Nothing is ever clipped; check any change at 320x568
+  and 1600x500 with long names and 5-digit values.
+- **Story player.** Segmented progress, one segment per card, the current one fills over `dwellMs` (6 to 9 s,
+  none on the summary). Paused while the pointer is held, hovered (fine pointer), focus is inside, or the
+  tab is hidden. Left third goes back, the rest forward; swipe works. Cards change by a 760 ms colour flood
+  (circle, field tile, diagonal, circle; back runs it in reverse) with a scale on the card beneath. Entrances
+  are CSS keyframes staggered by `--wr-*` vars: masked kinetic type (`K`: aria-hidden words plus one real text
+  node), rolling digit slots with overshoot, tile assembly, bars racing, a line drawn with a rider dot,
+  halves sliding in, a dot sweep then a punch. Ambient loops follow. A layer fixes its entrance delay at mount.
+  Reduced motion: final state at once, no auto-advance, no loops (`animation-iteration-count: 1`).
+- **Rules it keeps.** Only `transform`, `opacity`, `clip-path` and `filter` animate. Bars start at 0; the rating line is the one figure on its own
   range, with its ends and peak printed, and it is drawn in measured pixels (a stretched viewBox needs
   `non-scaling-stroke`, which breaks the dash draw into dashes). Figures are drawn in the poster's own
   ink; the time card's split bar keeps `--ds-viz-1/2/3` on an ink slab, and the game card, the

@@ -18,7 +18,8 @@ import { fmtInt } from './format';
  * when the card arrives for the first time (`.wr-card.run`), so nothing here knows about it.
  */
 
-const share = (v: number, of: number): CSSProperties => ({ '--wr-v': of > 0 ? Math.max(0, v) / of : 0 }) as CSSProperties;
+/** a bar's length as 0 to 1 (`--wr-v`), and its place in the figure (`--wr-i`) for the stagger */
+const share = (v: number, of: number, i = 0): CSSProperties => ({ '--wr-v': of > 0 ? Math.max(0, v) / of : 0, '--wr-i': i }) as CSSProperties;
 
 /** one thick bar split by game on a slab of the poster's ink, a legend row per game under it */
 export function SplitBar({
@@ -34,14 +35,14 @@ export function SplitBar({
     <div className="wr-split">
       <div className="wr-split-bar" role="img" aria-label={label}>
         <span className="wr-split-grow">
-          {parts.map((p) => (
-            <span key={p.game} className={`wr-split-seg wr-g-${p.game}`} style={share(p.value, total)} />
+          {parts.map((p, i) => (
+            <span key={p.game} className={`wr-split-seg wr-g-${p.game}`} style={share(p.value, total, i)} />
           ))}
         </span>
       </div>
       <ul className="wr-legend">
-        {parts.map((p) => (
-          <li key={p.game}>
+        {parts.map((p, i) => (
+          <li key={p.game} style={share(0, 0, i)}>
             <span className={`wr-swatch wr-g-${p.game}`} aria-hidden="true" />
             <span className="wr-legend-name">{p.name}</span>
             <span className="wr-legend-val ds-num">{p.text}</span>
@@ -57,12 +58,12 @@ export function RowBars({ rows }: { rows: { key: string; label: ReactNode; value
   const max = Math.max(0, ...rows.map((r) => r.value));
   return (
     <ul className="wr-rows">
-      {rows.map((r) => (
-        <li key={r.key} className={r.on ? 'on' : undefined}>
+      {rows.map((r, i) => (
+        <li key={r.key} className={r.on ? 'on' : undefined} style={share(0, 0, i)}>
           <span className="wr-row-label">{r.label}</span>
           <span className="wr-row-val ds-num">{r.text}</span>
           <span className="wr-row-track" aria-hidden="true">
-            <span className="wr-row-fill" style={share(r.value, max)} />
+            <span className="wr-row-fill" style={share(r.value, max, i)} />
           </span>
         </li>
       ))}
@@ -78,13 +79,13 @@ export function RiseBars({ bars, label }: { bars: { key: string; label: string; 
   const max = Math.max(0, ...bars.map((b) => b.value));
   return (
     <div className="wr-rise" role="img" aria-label={label}>
-      {bars.map((b) => (
+      {bars.map((b, i) => (
         <span key={b.key} className={`wr-rise-col${b.on ? ' on' : ''}`}>
           <span className="wr-rise-plot">
-            <span className="wr-rise-val ds-num" style={share(b.value, max)}>
+            <span className="wr-rise-val ds-num" style={share(b.value, max, i)}>
               {b.text}
             </span>
-            <span className="wr-rise-bar" style={share(b.value, max)} />
+            <span className="wr-rise-bar" style={share(b.value, max, i)} />
           </span>
           <span className="wr-rise-label">{b.label}</span>
         </span>
@@ -113,11 +114,11 @@ export function ColumnBars({
         <span key={i} className={`wr-col${i === peak ? ' on' : ''}`}>
           <span className="wr-col-plot">
             {i === peak && (
-              <span className="wr-col-val ds-num" style={share(v, max)}>
+              <span className="wr-col-val ds-num" style={share(v, max, i)}>
                 {fmtInt(v)}
               </span>
             )}
-            <span className="wr-col-bar" style={share(v, max)} />
+            <span className="wr-col-bar" style={share(v, max, i)} />
           </span>
           <span className="wr-col-label">{labels[i]}</span>
         </span>
@@ -168,6 +169,8 @@ export function Sparkline({ series, label }: { series: readonly number[]; label:
   const area = `${line}L${w},${h}L0,${h}Z`;
   const pk = series.indexOf(hi);
   const dot = { '--wr-x': pk / n, '--wr-y': yf(hi) } as CSSProperties;
+  // the dot that rides the line's tip while it draws: the same path, the same length fraction
+  const rider = { offsetPath: `path('${line}')` } as CSSProperties;
   return (
     <div className="wr-spark">
       <div ref={ref} className="wr-spark-plot" role="img" aria-label={label}>
@@ -178,6 +181,7 @@ export function Sparkline({ series, label }: { series: readonly number[]; label:
               <path className="wr-spark-line" d={line} pathLength={1} />
             </svg>
             <span className="wr-spark-dot" style={dot} aria-hidden="true" />
+            <span className="wr-spark-rider" style={rider} aria-hidden="true" />
             <span className="wr-spark-peak ds-num" style={dot} aria-hidden="true">
               {fmtInt(hi)}
             </span>
@@ -215,7 +219,7 @@ export function DotGrid({ top, label }: { top: number; label: string }) {
   return (
     <div className="wr-dots" role="img" aria-label={label}>
       {Array.from({ length: 100 }, (_, i) => (
-        <span key={i} className={i < filled ? 'on' : undefined} />
+        <span key={i} className={i < filled ? 'on' : undefined} style={{ '--wr-t': (i % 10) + Math.floor(i / 10) } as CSSProperties} />
       ))}
     </div>
   );
