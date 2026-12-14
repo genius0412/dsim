@@ -472,7 +472,7 @@ function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number;
   const split = gameSplit(data);
   const total = split.reduce((n, g) => n + g.matches, 0);
   return (
-    <div className="wr-summary">
+    <div className={`wr-summary${data.handle.length <= 14 ? ' roomy' : ''}`}>
       <Tiles />
       <Mark logoRef={logoRef} />
       <div className="wr-summary-head">
@@ -484,9 +484,13 @@ function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number;
           <K text={`Your ${data.year}`} />
         </h2>
         <p className="wr-year sum ds-num" aria-hidden="true">
-          <span className="wr-yl">
-            <span className="wr-yli">{data.year}</span>
-          </span>
+          {(data.handle.length <= 14 ? [String(data.year).slice(0, 2), String(data.year).slice(2)] : [String(data.year)]).map((ln, i) => (
+            <span key={i} className="wr-yl">
+              <span className="wr-yli" style={{ '--wr-w': i } as CSSProperties}>
+                {ln}
+              </span>
+            </span>
+          ))}
         </p>
         <p className="wr-name">
           <K text={data.handle} />

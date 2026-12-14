@@ -1187,9 +1187,9 @@
 .wr-year {
   margin: 0;
   font-family: var(--ds-font-mono);
-  font-size: calc(var(--u) * 20);
+  font-size: calc(var(--u) * 24);
   font-weight: 700;
-  line-height: var(--ds-lh-tight);
+  line-height: calc(var(--ds-lh-tight) * 0.86);
   letter-spacing: -0.06em;
   color: var(--wr-hi);
 }
@@ -1244,6 +1244,10 @@
   --wr-d: 250;
   font-size: calc(var(--u) * 12.6);
   letter-spacing: -0.05em;
+}
+.wr-summary.roomy .wr-year.sum {
+  font-size: calc(var(--u) * 13.5);
+  letter-spacing: -0.06em;
 }
 .wr-summary-head .wr-name {
   --wr-d: 700;
@@ -1348,6 +1352,9 @@
   .wr-year.sum {
     font-size: calc(var(--u) * 11.5);
   }
+  .wr-summary.roomy .wr-year.sum {
+    font-size: calc(var(--u) * 12);
+  }
   .wr-grid {
     gap: var(--ds-s-2) var(--ds-s-3);
   }
@@ -1361,7 +1368,7 @@
     display: none;
   }
   .wr-title .wr-year {
-    font-size: calc(var(--u) * 14);
+    font-size: calc(var(--u) * 20);
   }
   .wr-title .wr-name {
     font-size: calc(var(--u) * 2.8);
