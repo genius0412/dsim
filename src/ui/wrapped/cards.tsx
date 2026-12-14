@@ -4,8 +4,9 @@ import { BADGE_LABELS, isBadgeId, type BadgeId } from '../../badges';
 import { GAME_IDS } from '../../games/types';
 import { BadgeArt } from '../BadgeMark';
 import { Logo } from '../Logo';
-import { ColumnBars, DotGrid, HeadToHead, RiseBars, RowBars, Sparkline, SplitBar } from './charts';
+import { ColumnBars, DotGrid, dotsBeat, HeadToHead, RiseBars, RowBars, Sparkline, SplitBar } from './charts';
 import { at, drivetrainName, fmtAt, fmtDay, fmtHM, fmtInt, gameName, gameSplit, MONTHS, MONTHS_LONG, modeName, peakIndex, winLoss } from './format';
+import { BLOBS, stampAngle } from './motion';
 
 /**
  * THE CARDS. One per `WrappedCardId`, each a poster: an eyebrow with the card's number, one hero
@@ -16,13 +17,19 @@ import { at, drivetrainName, fmtAt, fmtDay, fmtHM, fmtInt, gameName, gameSplit, 
  * Each card's colour field is its CSS class (`.wr-card-<id>` in `wrapped.css`); the most-played
  * game's card adds `wr-on-<game>` (`cardClass`). Nothing here names a colour.
  *
- * Every card plays in when it arrives (CSS, `wrapped.css`): its lines rise out of masks (`K`), its
- * figures roll or grow, its chart draws. None of it is in the markup but the hooks: `--wr-i` and
- * `--wr-w` are indices a stagger reads. Text a screen reader should read is ONE real node, and the
- * moving copy is `aria-hidden` (`K`, `Digits`).
+ * Every card plays in when it arrives, in three beats: SETUP (the eyebrow and the context line, the
+ * background settles), REVEAL (the hero lands: placeholders, a count or a slot roll, a punch) and
+ * HOLD (only slow drift). The motion is CSS (`wrapped.css`) and the card script (`stage.ts`); the
+ * markup carries only the hooks: `--wr-i` / `--wr-w` are indices a stagger reads, a `Count`'s
+ * `data-wr-at`/`-dur` are its beat, `data-wr-src` marks a figure the summary assembles from. A card
+ * has a count-up OR a slot roll, never both. Text a screen reader should read is ONE real node, and
+ * the moving copy is `aria-hidden` (`K`, `Digits`, `Count`).
  *
  * Copy: labels and values. No sentences, no exclamation marks, no verdicts on the player's year.
  */
+
+/** the title's lit tile (`Tiles`): the right-hand column, level with the mark */
+const TITLE_LIT = 17;
 
 /** the day `play_counts` began counting every game (`WrappedData.community.games`) */
 const COMMUNITY_GAMES_SINCE = '2026-09-25';
@@ -109,28 +116,49 @@ function Digits({ text }: { text: string }) {
   );
 }
 
-/** a time's lines (`41 h`, `12 m`): rolling digits and the unit set small beside them */
-function timeParts(text: string): ReactNode {
+/** a count-up's beat: when it starts and how long it runs, in ms from the card's start, and its punch */
+type Beat = readonly [at: number, dur: number, punch?: number];
+
+/**
+ * A figure that COUNTS UP when its card arrives (`stage.ts`): dim zero placeholders, then the count,
+ * then a punch. It renders its final value, so with no script (reduced motion) it is simply there.
+ */
+function Count({ text, beat }: { text: string; beat: Beat }) {
+  return (
+    <span className="wr-cnt" data-wr-text={text} data-wr-at={beat[0]} data-wr-dur={beat[1]} data-wr-punch={beat[2]}>
+      <span className="wr-cnt-z" />
+      <span>{text}</span>
+    </span>
+  );
+}
+
+/** a time's lines (`41 h`, `12 m`): the figure and the unit set small beside it */
+function timeParts(text: string, num: (t: string) => ReactNode): ReactNode {
   return timeLines(text).map((ln, i) => {
     const m = /^([\d,]+)\s*(.*)$/.exec(ln);
     return (
       <span key={i} className="wr-hl">
-        <Digits text={m ? m[1] : ln} />
+        {num(m ? m[1] : ln)}
         {m && <span className="wr-u">{m[2]}</span>}
       </span>
     );
   });
 }
 
-/** a hero figure: its digits roll in and settle; the reader gets the final value only */
-function Hero({ text, unit, units }: { text: string; unit?: string; units?: boolean }) {
+/**
+ * A hero figure: its digits roll in slots and settle (`roll`), or it counts up (`count`); either
+ * way it punches as it lands, and the reader gets the final value only. `src` names it for the
+ * summary's assembly.
+ */
+function Hero({ text, unit, units, count, src }: { text: string; unit?: string; units?: boolean; count?: Beat; src?: string }) {
   const width = units ? Math.max(...timeLines(text).map((ln) => heroWidth(ln, true))) : heroWidth(text, false);
-  const size = { '--wr-n': width } as CSSProperties;
+  const size = { '--wr-n': width, '--wr-nd': Math.max(0, text.replace(/\D/g, '').length - 1) } as CSSProperties;
+  const num = (t: string): ReactNode => (count ? <Count text={t} beat={count} /> : <Digits text={t} />);
   return (
-    <p className={`wr-hero${units ? ' stack' : ''}${units && timeLines(text).length === 1 ? ' one' : ''}`} style={size}>
+    <p className={`wr-hero${count ? '' : ' roll'}${units ? ' stack' : ''}${units && timeLines(text).length === 1 ? ' one' : ''}`} style={size}>
       <span className="ds-sr">{text}</span>
-      <span className="ds-num" aria-hidden="true">
-        {units ? timeParts(text) : <Digits text={text} />}
+      <span className="ds-num" aria-hidden="true" data-wr-src={src}>
+        {units ? timeParts(text, num) : num(text)}
       </span>
       {unit && (
         <span className="wr-hero-unit">
@@ -142,10 +170,10 @@ function Hero({ text, unit, units }: { text: string; unit?: string; units?: bool
 }
 
 /** a name or a game set as the hero: words, so they wrap, sized so the longest word fills the measure */
-const Word = ({ text, handle }: { text: string; handle?: boolean }) => {
+const Word = ({ text, handle, src }: { text: string; handle?: boolean; src?: string }) => {
   const size = { '--wr-n': Math.max(4, ...text.split(/\s+/).map((w) => w.length)) } as CSSProperties;
   return (
-    <p className={`wr-hero word${handle ? ' wr-handle' : ''}`} style={size}>
+    <p className={`wr-hero word${handle ? ' wr-handle' : ''}`} style={size} data-wr-src={src}>
       <K text={text} />
     </p>
   );
@@ -163,35 +191,65 @@ export const Eyebrow = ({ n, children }: { n?: number; children: string }) => (
     <K text={children} />
   </h2>
 );
-const Line = ({ children }: { children: string }) => (
-  <p className="wr-line">
+const Line = ({ children, src }: { children: string; src?: string }) => (
+  <p className="wr-line" data-wr-src={src}>
     <K text={children} />
   </p>
 );
 
 /** label/value pairs under a figure */
-function Values({ items }: { items: { label: string; value: ReactNode }[] }) {
+function Values({ items }: { items: { label: string; value: ReactNode; src?: string }[] }) {
   return (
     <dl className="wr-values">
       {items.map((it, i) => (
         <div key={it.label} style={idx(i)}>
           <dt>{it.label}</dt>
-          <dd className="ds-num">{it.value}</dd>
+          <dd className="ds-num" data-wr-src={it.src}>
+            {it.value}
+          </dd>
         </div>
       ))}
     </dl>
   );
 }
 
-/** the FTC mat: 6-wide square tiles that assemble one by one, behind the title and summary */
-export const Tiles = () => (
+/**
+ * The FTC mat: 6-wide square tiles that assemble one by one, behind the title and summary. `lit`
+ * is one tile drawn solid: on the title it is the shape that becomes the time card's bar.
+ */
+export const Tiles = ({ lit }: { lit?: number }) => (
   <span className="wr-tiles" aria-hidden="true">
     {Array.from({ length: 78 }, (_, i) => (
       // a tile's turn is its column plus its row counted from the card's foot
-      <i key={i} style={{ '--wr-t': (i % 6) + (12 - Math.floor(i / 6)) } as CSSProperties} />
+      <i key={i} className={i === lit ? 'lit' : undefined} style={{ '--wr-t': (i % 6) + (12 - Math.floor(i / 6)) } as CSSProperties} />
     ))}
   </span>
 );
+
+/**
+ * DEPTH, behind every card: two to four soft shapes (`BLOBS`) drifting slowly, and one grain layer
+ * over them. The grain is one tile drawn once on a canvas (`grain.ts`), never an animated filter;
+ * the shapes are radial gradients, so nothing is blurred.
+ */
+export const Depth = ({ id }: { id: string }) => (
+  <span className="wr-depth" aria-hidden="true">
+    {(BLOBS[id] ?? []).map(([x, y, s], i) => (
+      <i key={i} style={{ '--wr-bx': x, '--wr-by': y, '--wr-bs': s, '--wr-i': i } as CSSProperties} />
+    ))}
+    <b />
+  </span>
+);
+
+/** the title's band of game words, two rows running opposite ways behind the year, very faint */
+function WordBand() {
+  const run = `${GAME_IDS.map(gameName).join(' · ')} · `.repeat(3);
+  return (
+    <span className="wr-wordband" aria-hidden="true">
+      <span>{run}</span>
+      <span>{run}</span>
+    </span>
+  );
+}
 
 /** the DSIM mark and wordmark, top left of the title and summary */
 export const Mark = ({ logoRef }: { logoRef?: Ref<HTMLSpanElement> }) => (
@@ -231,14 +289,14 @@ export function cardClass(id: WrappedCardId, d: WrappedData): string {
 }
 
 /** the standing hero: `Top` set over the percentage, which punches in once the dots have filled */
-function TopHero({ top }: { top: number }) {
-  const size = { '--wr-n': heroWidth(`${top}%`, false) } as CSSProperties;
+function TopHero({ top, me }: { top: number; me: number }) {
+  const size = { '--wr-n': heroWidth(`${top}%`, false), '--wr-me': me } as CSSProperties;
   return (
     <p className="wr-hero wr-tophero" style={size}>
       <span className="wr-tophero-pre" aria-hidden="true">
         Top
       </span>
-      <span className="wr-tophero-n ds-num" aria-hidden="true">
+      <span className="wr-tophero-n ds-num" aria-hidden="true" data-wr-src="standing">
         {top}%
       </span>
       <span className="ds-sr">Top {top}%</span>
@@ -255,7 +313,8 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
         speech: `DSIM Wrapped ${d.year}. ${d.handle}${d.username ? `, @${d.username}` : ''}.`,
         body: (
           <>
-            <Tiles />
+            <Tiles lit={TITLE_LIT} />
+            <WordBand />
             <div className="wr-title">
               <Mark />
               <div className="wr-title-mid">
@@ -288,11 +347,15 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
         body: (
           <>
             <Eyebrow n={pos}>{timed ? 'Time on the field' : 'Matches'}</Eyebrow>
-            {timed ? <Hero units text={fmtHM(d.totals.seconds)} /> : <Hero text={fmtInt(d.totals.matches)} unit="matches" />}
-            {timed && <Line>{line}</Line>}
+            {timed ? (
+              <Hero units text={fmtHM(d.totals.seconds)} count={[650, 1350, 1.12]} src="time" />
+            ) : (
+              <Hero text={fmtInt(d.totals.matches)} unit="matches" count={[650, 1350, 1.12]} src="matches" />
+            )}
+            {timed && <Line src="matches">{line}</Line>}
             <div className="wr-fig">
-              {parts.length > 0 && <SplitBar parts={parts} label={parts.map((p) => `${p.name} ${p.text}`).join(', ')} />}
-              {d.totals.practice > 0 && <Values items={[{ label: 'Practice runs', value: fmtInt(d.totals.practice) }]} />}
+              {parts.length > 0 && <SplitBar parts={parts} top={d.top?.game} label={parts.map((p) => `${p.name} ${p.text}`).join(', ')} />}
+              {d.totals.practice > 0 && <Values items={[{ label: 'Practice runs', value: fmtInt(d.totals.practice), src: 'practice' }]} />}
             </div>
           </>
         ),
@@ -320,7 +383,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
               <i />
             </span>
             <Eyebrow n={pos}>Most played</Eyebrow>
-            <Word text={gameName(top.game)} />
+            <Word text={gameName(top.game)} src="top" />
             <Hero text={fmtInt(mine)} unit="matches" />
             <p className="wr-chip">
               <span className="wr-chip-k">Drivetrain</span>
@@ -344,7 +407,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
         body: (
           <>
             <Eyebrow n={pos}>Best run</Eyebrow>
-            <Hero text={fmtInt(b.score)} />
+            <Hero text={fmtInt(b.score)} src="best" />
             <Line>{what}</Line>
             {place && (
               <p className="wr-place ds-num">
@@ -387,7 +450,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
         body: (
           <>
             <Eyebrow n={pos}>Ranked</Eyebrow>
-            <Hero text={winLoss(r.wins, r.losses)} />
+            <Hero text={winLoss(r.wins, r.losses)} src="ranked" />
             <Line>{peak}</Line>
             <div className="wr-fig grow">
               {r.series.length >= 2 && (
@@ -416,6 +479,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
           <>
             {rv && (
               <section className="wr-half wr-half-red">
+                <Depth id="red" />
                 <Eyebrow n={pos}>Rival</Eyebrow>
                 <Word handle text={at(rv.name)} />
                 <Line>{`${winLoss(rv.wins, rv.losses)} · ${fmtInt(rv.matches)} matches`}</Line>
@@ -426,6 +490,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
             )}
             {pt && (
               <section className="wr-half wr-half-blue">
+                <Depth id="blue" />
                 <Eyebrow n={rv ? undefined : pos}>Partner</Eyebrow>
                 <Word handle text={at(pt.name)} />
                 <p className="wr-together">
@@ -439,6 +504,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
                 </p>
               </section>
             )}
+            {rv && pt && <span className="wr-flash" aria-hidden="true" />}
           </>
         ),
       };
@@ -461,7 +527,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
         body: (
           <>
             <Eyebrow n={pos}>Rhythm</Eyebrow>
-            <Hero text={fmtInt(rh.activeDays)} unit="active days" />
+            <Hero text={fmtInt(rh.activeDays)} unit="active days" count={[600, 1000, 1.12]} src="days" />
             <Values items={items} />
             <div className="wr-fig grow">
               <p className="wr-fig-label">Matches by month</p>
@@ -494,12 +560,14 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
         body: (
           <>
             <Eyebrow n={pos}>Badges</Eyebrow>
-            <Hero text={fmtInt(d.badges.length)} unit={d.badges.length === 1 ? 'badge' : 'badges'} />
+            <Hero text={fmtInt(d.badges.length)} unit={d.badges.length === 1 ? 'badge' : 'badges'} count={[600, 800, 1.12]} />
             <div className="wr-fig grow">
               <ul className={`wr-badges${list.length === 1 ? ' one' : list.length > 4 ? ' many' : ''}`}>
                 {list.map(([id, n], i) => (
-                  <li key={id} style={idx(i)}>
-                    <BadgeArt id={id} n={n} size="xl" />
+                  <li key={id} style={{ '--wr-i': i, '--wr-r': `${stampAngle(id)}deg` } as CSSProperties}>
+                    <span className="wr-stamp">
+                      <BadgeArt id={id} n={n} size="xl" />
+                    </span>
                     <span className="wr-badge-name">{BADGE_LABELS[id]}</span>
                   </li>
                 ))}
@@ -512,16 +580,17 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
 
     case 'standing': {
       const s = d.standing!;
+      const me = dotsBeat(s.top);
       return {
         label: 'Standing',
         speech: `Standing. Top ${s.top}% of ${fmtInt(s.population)} drivers by matches.`,
         body: (
           <>
             <Eyebrow n={pos}>Standing</Eyebrow>
-            <TopHero top={s.top} />
+            <TopHero top={s.top} me={me} />
             <Line>{`of ${fmtInt(s.population)} drivers · by matches`}</Line>
             <div className="wr-fig">
-              <DotGrid top={s.top} label={`Top ${s.top}%`} />
+              <DotGrid top={s.top} me={me} label={`Top ${s.top}%`} />
             </div>
           </>
         ),
@@ -536,18 +605,29 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
         body: (
           <>
             <Eyebrow n={pos}>{`DSIM in ${d.year}`}</Eyebrow>
-            <Hero text={fmtInt(c.games)} unit="games" />
+            <Hero text={fmtInt(c.games)} unit="games" count={[700, 1600, 1.2]} />
             <Line>{`since ${fmtDay(COMMUNITY_GAMES_SINCE)}`}</Line>
             <dl className="wr-stats">
               <div>
                 <dt>Players</dt>
-                <dd className="ds-num">{fmtInt(c.players)}</dd>
+                <dd className="ds-num">
+                  <span className="ds-sr">{fmtInt(c.players)}</span>
+                  <span aria-hidden="true">
+                    <Count text={fmtInt(c.players)} beat={[900, 1000, 1.1]} />
+                  </span>
+                </dd>
               </div>
-              <div>
+              <div style={idx(1)}>
                 <dt>Hours</dt>
-                <dd className="ds-num">{fmtInt(c.hours)}</dd>
+                <dd className="ds-num">
+                  <span className="ds-sr">{fmtInt(c.hours)}</span>
+                  <span aria-hidden="true">
+                    <Count text={fmtInt(c.hours)} beat={[1050, 1000, 1.1]} />
+                  </span>
+                </dd>
               </div>
             </dl>
+            <span className="wr-flash" aria-hidden="true" />
             <ul className="wr-bands" aria-hidden="true">
               {GAME_IDS.map((g, i) => (
                 <li key={g} className={`wr-band wr-on-${g}`} style={idx(i)}>

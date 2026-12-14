@@ -1610,7 +1610,8 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
 ## Wrapped (`/<game>/wrapped`, December 2026)
 
 - **Where.** The contract is `src/wrapped.ts` (which cards, in what order: `wrappedCards`); the page is
-  `src/ui/wrapped/` (`Wrapped.tsx` the player, `cards.tsx`, `charts.tsx`, `shareImage.ts`, `wrapped.css`).
+  `src/ui/wrapped/` (`Wrapped.tsx` the player, `stage.ts` the motion, `motion.ts` its timings, `grain.ts`,
+  `cards.tsx`, `charts.tsx`, `shareImage.ts`, `wrapped.css`).
   Full screen outside the shell, like a replay; `App.tsx` mounts it as an early return. Close goes back
   to the screen it was opened from (`history.back()`), Home from a cold link.
 - **A lazy chunk with its own sheet.** `Wrapped-*.js` + `Wrapped-*.css`, `bundleaudit` route `wrapped`.
@@ -1636,15 +1637,37 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   number is capped by its digit count (`--wr-n`). Short wide windows (<=640 px tall) move the arrows
   beside the card and the summary actions into a column. Nothing is ever clipped; check any change at 320x568
   and 1600x500 with long names and 5-digit values.
-- **Story player.** Segmented progress, one segment per card, the current one fills over `dwellMs` (6 to 9 s,
-  none on the summary). Paused while the pointer is held, hovered (fine pointer), focus is inside, or the
-  tab is hidden. Left third goes back, the rest forward; swipe works. Cards change by a 760 ms colour flood
-  (circle, field tile, diagonal, circle; back runs it in reverse) with a scale on the card beneath. Entrances
-  are CSS keyframes staggered by `--wr-*` vars: masked kinetic type (`K`: aria-hidden words plus one real text
-  node), rolling digit slots with overshoot, tile assembly, bars racing, a line drawn with a rider dot,
-  halves sliding in, a dot sweep then a punch. Ambient loops follow. A layer fixes its entrance delay at mount.
-  Reduced motion: final state at once, no auto-advance, no loops (`animation-iteration-count: 1`).
-- **Rules it keeps.** Only `transform`, `opacity`, `clip-path` and `filter` animate. Bars start at 0; the rating line is the one figure on its own
+- **Story player.** Segmented progress, one segment per card; the current one fills over `dwellMs` (6.5
+  to 8.5 s, none on the summary) as a WAAPI animation, so every pause is one call. A press held past
+  `HOLD_MS` (180 ms) pauses EVERY animation on the page and dims the chrome; the pointer over the page
+  (fine pointer) or focus inside holds the progress only; a hidden tab holds everything (`setPaused`).
+  Left third back, the rest forward; swipe, keys and gamepad as before. A cold open (~2 s: the DSIM
+  mark builds, then the title floods out of it) runs once; a tap skips it (`advance`).
+- **The change of card is `stage.ts` (`runChange`), one code path.** The old card's lines rise out of
+  their masks and its figures fade up (`EXIT_MS` 260), then the next card floods in (`FLOOD_MS` 640 from
+  `FLOOD_AT` 170): from the tap point, from the match-cut shape, from the hero, or a slanted sweep
+  (forward from the right, back from the left). A half-strength colour layer (`.wr-morph`) leads the
+  flood; the layers arrive with parallax (`DEPTH`, via the `translate` property so they stack on CSS
+  entrances); the new card's own entrance starts 45% into the flood (`ENTER_MS`). A tap mid-change
+  finishes it at once. The next card is built ahead (`.pre`, hidden, its CSS clock held by
+  `animation-play-state: paused !important`, because every later `animation:` shorthand resets it).
+- **Match cuts** (`CUTS`, forward between neighbours only): title's lit tile → time's split bar, time's
+  top-game slice → game's top row bar, best's winning bar → ranked's start dot, standing's own dot →
+  the community flood. A clone flies over both cards (FLIP from layout boxes, `boxIn`, transforms
+  ignored) and the real figure is hidden under it until it lands.
+- **Beats.** Each card is setup (eyebrow, line, depth settling), reveal (dim placeholders, then a
+  count-up from `stage.ts` OR a CSS slot roll, never both, then a scale punch), hold (slow drift only).
+  Count-ups read their WAAPI clock's progress, so a hold freezes them. The summary's values fly in
+  from where each was seen (`data-wr-src`), one shimmer, then every loop is cancelled so the card on
+  screen is the PNG.
+- **Depth.** `Depth`: 2 to 4 soft radial shapes from `BLOBS` (the share image draws the summary's from
+  the same table) and one grain tile drawn once on a canvas (`grain.ts`, `--wr-grain`). No blur, no
+  filter, nothing animated but `transform`/`opacity`.
+- **Reduced motion:** a 180 ms cross-fade, final values, no loops, no cold open, no auto-advance (the
+  segments are a step indicator); the colour still changes.
+- **Measured** (2026-12-13, offscreen Electron, 4× CPU throttle, 390×844): p95 frame 16.8 ms through
+  every kind of change; the worst single frame 50 ms, at the start of a change.
+- **Rules it keeps.** Only `transform`, `translate`, `opacity` and `clip-path` animate (and the rating line's dash). Bars start at 0; the rating line is the one figure on its own
   range, with its ends and peak printed, and it is drawn in measured pixels (a stretched viewBox needs
   `non-scaling-stroke`, which breaks the dash draw into dashes). Figures are drawn in the poster's own
   ink; the time card's split bar keeps `--ds-viz-1/2/3` on an ink slab, and the game card, the

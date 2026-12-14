@@ -16,9 +16,11 @@ import { authClient, authEnabled } from '../../lib/authClient';
 import { AuthPanel } from '../AuthPanel';
 import { CloseGlyph } from '../FriendsPanel';
 import { Logo } from '../Logo';
-import { cardClass, cardView, K, Mark, Tiles } from './cards';
+import { cardClass, cardView, Depth, K, Mark, Tiles } from './cards';
 import { fmtInt, gameName, gameSplit, headlines } from './format';
-import { dwellMs, ENTER_MS, FIRST_MS, FLOOD_EASE, FLOOD_MS, floodShape, useReducedMotion } from './motion';
+import { grainUrl } from './grain';
+import { COLD_END, COLD_ENTER, COLD_FLOOD, dwellMs, ENTER_MS, FIRST_MS, HOLD_MS, useReducedMotion, type Box } from './motion';
+import { advance, enterCard, recordFigures, runChange, runCold, setPaused, type Flight } from './stage';
 import { saveBlob } from '../saveBlob';
 import { canShareFiles, drawShareImage, SHARE_FILENAME } from './shareImage';
 import { sampleWrapped } from './source';
@@ -29,11 +31,13 @@ import './wrapped.css';
  * summary they can save as an image. A LAZY chunk (`App.tsx`); `bundleaudit` routes it to `wrapped`.
  *
  * A full-screen surface outside the shell, like a replay, and a STORY: one card on a centred stage,
- * a progress bar of one segment per card, Close at the top right. A card stays up for its own time
- * (`dwellMs`) and the next floods in from a shape (`floodShape`); the last, the summary, stays.
- * Auto-advance pauses while a press is held on the card, the pointer is over the page (a mouse), a
- * keyboard focus ring is inside it, or the tab is hidden; under reduced motion there is no flood and
- * nothing advances. Tap the left third to go back and the rest to go forward, swipe on touch, the two
+ * a progress bar of one segment per card, Close at the top right. A cold open builds the DSIM mark
+ * and floods the title card out of it (a tap skips it). A card stays up for its own time (`dwellMs`)
+ * and the next floods in (`stage.ts`); the last, the summary, stays. A press held past `HOLD_MS`
+ * pauses everything on the page and dims the chrome; the pointer over the page (a mouse) or a
+ * keyboard focus ring inside it holds only the progress bar; a hidden tab holds everything. Under
+ * reduced motion a change is a short cross-fade and nothing advances. Tap the left third to go back
+ * and the rest to go forward (the colour floods from the tap), swipe on touch, the two
  * buttons under the card, ←/→/Space/PageUp/PageDown, and on a pad the buttons (the D-pad and A, like
  * any control), LB/RB (the progress bar is the screen's `data-padnav-sections`) and Y (Next is
  * `data-padnav-primary`; on the summary, Download image is). B and Esc close.
@@ -96,8 +100,14 @@ export default function Wrapped({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // the grain tile is drawn once and handed to the CSS as a custom property
+  const stageRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    stageRef.current?.style.setProperty('--wr-grain', grainUrl());
+  }, []);
+
   return (
-    <div className="wr-stage">
+    <div ref={stageRef} className="wr-stage">
       <h1 className="ds-sr">DSIM Wrapped {WRAPPED_YEAR}</h1>
       {load.kind === 'ok' ? (
         <Player data={load.data} onClose={onClose} />
@@ -178,12 +188,20 @@ const controlKeeps = (e: KeyboardEvent, key: string): boolean => {
   return key === ' ' && /^(BUTTON|A|SUMMARY)$/.test(t.tagName);
 };
 
-/** a transition between two cards: the colour of the later-numbered one floods over, or back off, the other */
+/** a change of card: from, to, and where the colour comes from (a tap point inside the card, or none) */
 interface Trans {
   from: number;
   to: number;
   id: number;
+  at: { x: number; y: number } | null;
 }
+
+/**
+ * A card's place in the stack: `on` is the current card, `over` the one flooding in, `out` the one
+ * leaving, `pre` the next card, mounted and laid out ahead of time but hidden with its CSS clock
+ * held (`.pre`), so a change costs no DOM work at the moment of the tap.
+ */
+type Place = 'on' | 'over' | 'out' | 'pre';
 
 /** one card in the stack. Its start delay is fixed when it mounts: a delay that changed later would replay its entrance */
 function Layer({
@@ -191,8 +209,9 @@ function Layer({
   cards,
   data,
   t0,
-  over,
-  hidden,
+  place,
+  reduced,
+  figs,
   logoRef,
   elRef,
 }: {
@@ -200,21 +219,35 @@ function Layer({
   cards: WrappedCardId[];
   data: WrappedData;
   t0: number;
-  over: boolean;
-  hidden: boolean;
+  place: Place;
+  reduced: boolean;
+  figs: Map<string, Box>;
   logoRef: RefObject<HTMLSpanElement>;
   elRef: (el: HTMLDivElement | null) => void;
 }) {
   const [delay] = useState(t0);
+  const ref = useRef<HTMLDivElement | null>(null);
   const id = cards[index];
+  const live = place !== 'pre';
+  // the card's script (count-ups, the summary's assembly) starts when it goes on stage, once
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!live || reduced || !el || typeof el.animate !== 'function') return;
+    return enterCard(el, id, delay, figs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live]);
   const view = cardView(id, data, <SummaryPoster data={data} pos={index + 1} logoRef={logoRef} />, index + 1);
   return (
     <div
-      ref={elRef}
-      className={`wr-card wr-card-${id}${cardClass(id, data)}${over ? ' over' : ''}`}
+      ref={(el) => {
+        ref.current = el;
+        elRef(el);
+      }}
+      className={`wr-card wr-card-${id}${cardClass(id, data)}${place === 'over' ? ' over' : place === 'pre' ? ' pre' : ''}`}
       style={{ '--wr-t0': `${delay}ms` } as CSSProperties}
-      aria-hidden={hidden || undefined}
+      aria-hidden={place === 'pre' || place === 'out' || undefined}
     >
+      {id !== 'people' && <Depth id={id} />}
       {view.body}
     </div>
   );
@@ -226,62 +259,131 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const last = cards.length - 1;
   const [at, setAt] = useState(0);
   const [trans, setTrans] = useState<Trans | null>(null);
-  /** the card now, readable from a callback that was made before the last change */
+  /** the cold open runs once, before the first card, and never under reduced motion */
+  const [cold, setCold] = useState(!reduced);
+  /** the card now and the change in the air, readable from a callback made before the last change */
   const atRef = useRef(0);
+  const transRef = useRef<Trans | null>(null);
+  const coldRef = useRef(cold);
+  coldRef.current = cold;
   const seq = useRef(0);
   const cardRef = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const fxRef = useRef<HTMLDivElement>(null);
+  const morphRef = useRef<HTMLSpanElement>(null);
+  const coldBg = useRef<HTMLDivElement>(null);
+  const coldTop = useRef<HTMLDivElement>(null);
+  const coldStart = useRef(0);
   const els = useRef(new Map<number, HTMLDivElement>());
+  /** a card that has been on stage is never reused: leaving bumps its generation, so it remounts fresh */
+  const gen = useRef<number[]>([]);
+  const flight = useRef<Flight | null>(null);
+  /** where each figure stood on its card, for the summary's assembly */
+  const figs = useRef(new Map<string, Box>());
+  const prog = useRef<Animation | null>(null);
+
+  /** the cold open's skip: everything on the page jumps to where the open ends */
+  const skipCold = useCallback((): void => {
+    const f = frameRef.current;
+    if (!f || !coldRef.current) return;
+    advance(f, Math.max(0, COLD_END - (performance.now() - coldStart.current)));
+  }, []);
 
   const go = useCallback(
-    (to: number): void => {
+    (to: number, point: { x: number; y: number } | null = null): void => {
+      if (coldRef.current) {
+        skipCold();
+        return;
+      }
       const next = Math.max(0, Math.min(last, to));
       const from = atRef.current;
       if (next === from) return;
+      // a change still in the air lands at once, and the card it was leaving is gone
+      flight.current?.finish();
+      flight.current = null;
+      if (transRef.current) gen.current[transRef.current.from] = (gen.current[transRef.current.from] ?? 0) + 1;
+      const fromEl = els.current.get(from);
+      if (fromEl) recordFigures(fromEl, figs.current);
+      const t = { from, to: next, id: ++seq.current, at: point };
       atRef.current = next;
+      transRef.current = t;
       setAt(next);
-      setTrans(reduced ? null : { from, to: next, id: ++seq.current });
+      setTrans(t);
     },
-    [last, reduced],
+    [last, skipCold],
   );
-  const step = useCallback((d: number): void => go(atRef.current + d), [go]);
+  const step = useCallback((d: number, point: { x: number; y: number } | null = null): void => go(atRef.current + d, point), [go]);
+  const stepRef = useRef(step);
+  stepRef.current = step;
 
-  // the flood: the later-numbered card of the two grows its colour from a shape (forward) or takes it
-  // back into the shape (going back); the card under it sinks a little. `clip-path` and `transform` only.
+  // THE CHANGE (`runChange`): exit, flood, morph, parallax, match cut. It ends when all of it has.
   useLayoutEffect(() => {
     if (!trans) return;
-    const forward = trans.to > trans.from;
-    const overI = forward ? trans.to : trans.from;
-    const top = els.current.get(overI);
-    const under = els.current.get(forward ? trans.from : trans.to);
-    if (!top || !under || typeof top.animate !== 'function') {
+    const old = els.current.get(trans.from);
+    const next = els.current.get(trans.to);
+    const slot = cardRef.current;
+    const fx = fxRef.current;
+    const id = trans.id;
+    const done = (): void => {
+      if (seq.current !== id) return;
+      gen.current[trans.from] = (gen.current[trans.from] ?? 0) + 1;
+      flight.current = null;
+      transRef.current = null;
       setTrans(null);
+    };
+    if (!old || !next || !slot || !fx || typeof next.animate !== 'function') {
+      done();
       return;
     }
-    const { from, to } = floodShape(overI);
-    const timing = { duration: FLOOD_MS, easing: FLOOD_EASE, fill: 'both' } as const;
-    const a = top.animate({ clipPath: forward ? [from, to] : [to, from] }, timing);
-    const b = under.animate({ transform: forward ? ['scale(1)', 'scale(0.94)'] : ['scale(0.94)', 'scale(1)'] }, timing);
-    const id = trans.id;
-    a.finished.then(
-      () => {
-        if (seq.current === id) setTrans(null);
-      },
+    const f = runChange({
+      slot,
+      fx,
+      old,
+      next,
+      morph: morphRef.current,
+      fromId: cards[trans.from],
+      toId: cards[trans.to],
+      forward: trans.to > trans.from,
+      adjacent: Math.abs(trans.to - trans.from) === 1,
+      at: trans.at,
+      n: trans.to,
+      reduced,
+    });
+    flight.current = f;
+    f.done.then(done, () => undefined);
+    return () => f.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trans]);
+
+  // THE COLD OPEN (`runCold`), once, before the first card
+  useLayoutEffect(() => {
+    if (!cold) return;
+    const title = els.current.get(0);
+    const bg = coldBg.current;
+    const top = coldTop.current;
+    if (!title || !bg || !top || typeof title.animate !== 'function') {
+      setCold(false);
+      return;
+    }
+    coldStart.current = performance.now();
+    const list = runCold(bg, top, title);
+    Promise.all(list.map((a) => a.finished)).then(
+      () => setCold(false),
       () => undefined,
     );
     return () => {
-      a.cancel();
-      b.cancel();
+      for (const a of list) a.cancel();
     };
-  }, [trans]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cold]);
 
-  // PAUSES: a press held on the card, the pointer over the page (a mouse only), a keyboard focus ring
-  // inside it, a hidden tab. The progress bar is a CSS animation, so pausing it is `animation-play-state`.
+  // PAUSES. Hard: a press held past `HOLD_MS`, a hidden tab; every animation on the page holds.
+  // Soft: the pointer over the page (a mouse only), a keyboard focus ring inside it; only the
+  // progress bar holds, so nothing advances while somebody is reading or about to click.
   const [hold, setHold] = useState(false);
   const [hover, setHover] = useState(false);
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
-  const paused = hold || hover || focused || hidden;
   useEffect(() => {
     const on = (): void => setHidden(document.visibilityState === 'hidden');
     document.addEventListener('visibilitychange', on);
@@ -298,21 +400,26 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     setFocused(ring);
   }, []);
 
-  /** where a press began; a long press or a swipe is not a tap, and its click is dropped */
-  const press = useRef<{ x: number; y: number; t: number } | null>(null);
+  /** where a press began; a hold or a swipe is not a tap, and its click is dropped */
+  const press = useRef<{ x: number; y: number } | null>(null);
+  const held = useRef(false);
+  const holdTimer = useRef(0);
   const swallow = useRef(false);
   useEffect(() => {
     const up = (e: PointerEvent): void => {
       const p = press.current;
       if (!p) return;
       press.current = null;
+      window.clearTimeout(holdTimer.current);
+      if (held.current) swallow.current = true;
+      held.current = false;
       setHold(false);
       const dx = e.clientX - p.x;
       const dy = e.clientY - p.y;
       if (e.type === 'pointerup' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.4) {
         swallow.current = true;
         step(dx < 0 ? 1 : -1);
-      } else if (performance.now() - p.t > 350 || Math.hypot(dx, dy) > 16) {
+      } else if (Math.hypot(dx, dy) > 16) {
         swallow.current = true;
       }
     };
@@ -321,6 +428,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     return () => {
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
+      window.clearTimeout(holdTimer.current);
     };
   }, [step]);
 
@@ -359,37 +467,77 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const summary = id === 'summary';
   const view = cardView(id, data, null, at + 1);
   const views = useMemo(() => cards.map((c) => cardView(c, data, null).label), [cards, data]);
+  const dwell = dwellMs(id, !!data.rival && !!data.partner);
+  const timed = !reduced && !summary && dwell > 0;
 
-  /** the left third of the card goes back, the rest forward; a control inside it keeps its click */
+  // THE PROGRESS BAR: one Web Animation per card, so a pause holds it like everything else; it
+  // advances the story when it ends. On the first card it waits for the cold open's flood.
+  const fillRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = fillRef.current;
+    prog.current = null;
+    if (!el || !timed || typeof el.animate !== 'function') return;
+    const a = el.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
+      duration: dwell,
+      delay: coldRef.current ? COLD_FLOOD : 0,
+      easing: 'linear',
+      fill: 'both',
+    });
+    a.onfinish = () => stepRef.current(1);
+    prog.current = a;
+    return () => {
+      a.onfinish = null;
+      a.cancel();
+    };
+  }, [at, timed, dwell]);
+
+  // one path for every pause: each render, over every animation on the page
+  useLayoutEffect(() => {
+    if (frameRef.current) setPaused(frameRef.current, hold || hidden, hover || focused ? prog.current : null);
+  });
+
+  /** the left third of the card goes back, the rest forward, the colour coming from the tap; a control inside keeps its click */
   const onCardClick = (e: ReactMouseEvent<HTMLElement>): void => {
     if (swallow.current) {
       swallow.current = false;
       return;
     }
     if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return;
+    if (coldRef.current) {
+      skipCold();
+      return;
+    }
     const r = e.currentTarget.getBoundingClientRect();
-    step((e.clientX - r.left) / r.width < 1 / 3 ? -1 : 1);
+    const x = e.clientX - r.left;
+    step(x / r.width < 1 / 3 ? -1 : 1, { x, y: e.clientY - r.top });
   };
   const onCardDown = (e: ReactPointerEvent<HTMLElement>): void => {
     swallow.current = false;
     if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return;
-    press.current = { x: e.clientX, y: e.clientY, t: performance.now() };
-    setHold(true);
+    press.current = { x: e.clientX, y: e.clientY };
+    held.current = false;
+    window.clearTimeout(holdTimer.current);
+    holdTimer.current = window.setTimeout(() => {
+      held.current = true;
+      setHold(true);
+    }, HOLD_MS);
   };
 
-  // the stack: one card, or two while it floods (the later-numbered on top)
-  const stack: { i: number; over: boolean }[] = trans
-    ? trans.to > trans.from
-      ? [{ i: trans.from, over: false }, { i: trans.to, over: true }]
-      : [{ i: trans.to, over: false }, { i: trans.from, over: true }]
-    : [{ i: at, over: false }];
-  const dwell = dwellMs(id, !!data.rival && !!data.partner);
-  const timed = !reduced && !summary && dwell > 0;
+  // the stack: the card now, the one it is changing from, and the next one waiting off-stage. The
+  // next one is built once a change has landed, never on the tap itself
+  const order = new Set<number>([at]);
+  if (trans) order.add(trans.from);
+  else if (at < last) order.add(at + 1);
+  const stack = [...order].sort((a, b) => a - b).map((i) => ({
+    i,
+    place: (trans && i === trans.from ? 'out' : i === at ? (trans ? 'over' : 'on') : 'pre') as Place,
+  }));
+  const toId = trans ? cards[trans.to] : null;
 
   return (
     <div
       ref={frameRef}
-      className={`wr-frame${paused ? ' paused' : ''}`}
+      className={`wr-frame${hold ? ' held' : ''}`}
       onPointerEnter={(e) => setHover(e.pointerType === 'mouse' && window.matchMedia('(hover: hover) and (pointer: fine)').matches)}
       onPointerLeave={() => setHover(false)}
       onFocus={syncFocus}
@@ -405,7 +553,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
               aria-current={i === at ? 'step' : undefined}
               onClick={() => go(i)}
             >
-              {i === at && timed && <span className="wr-fill" style={{ '--wr-ms': `${dwell}ms` } as CSSProperties} onAnimationEnd={() => step(1)} />}
+              {i === at && timed && <span ref={fillRef} className="wr-fill" />}
             </button>
           ))}
         </div>
@@ -422,22 +570,48 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
         onClick={onCardClick}
         onPointerDown={onCardDown}
       >
+        {cold && <div ref={coldBg} className="wr-cold" aria-hidden="true" />}
         {stack.map((l) => (
           <Layer
-            key={l.i}
+            key={`${l.i}:${gen.current[l.i] ?? 0}`}
             index={l.i}
             cards={cards}
             data={data}
-            t0={trans && l.i === trans.to ? ENTER_MS : FIRST_MS}
-            over={l.over}
-            hidden={!!trans && l.i !== trans.to}
+            t0={l.place === 'pre' || trans ? ENTER_MS : cold ? COLD_ENTER : FIRST_MS}
+            place={l.place}
+            reduced={reduced}
+            figs={figs.current}
             logoRef={logoRef}
             elRef={(el) => {
               if (el) els.current.set(l.i, el);
-              else els.current.delete(l.i);
+              else if (els.current.get(l.i)?.isConnected === false) els.current.delete(l.i);
             }}
           />
         ))}
+        {/* the colour morph: the next card's field at half strength, a step ahead of its flood */}
+        {trans && toId && !reduced && <span ref={morphRef} className={`wr-card wr-morph wr-card-${toId}${cardClass(toId, data)}`} aria-hidden="true" />}
+        <div ref={fxRef} className="wr-fx" aria-hidden="true" />
+        {cold && (
+          <div ref={coldTop} className="wr-cold-top" aria-hidden="true">
+            <span className="wr-cold-mark">
+              <span className="wr-cold-tiles">
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+              <span className="wr-cold-logo">
+                <Logo size={64} radius={14} />
+              </span>
+            </span>
+            <span className="wr-cold-line wr-cold-word">
+              <span>DSIM</span>
+            </span>
+            <span className="wr-cold-line wr-cold-year ds-num">
+              <span>{data.year}</span>
+            </span>
+          </div>
+        )}
       </section>
       <p className="ds-sr" aria-live="polite">
         {/* a middot is a pause on screen and a symbol name to some readers */}
@@ -465,6 +639,18 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     </div>
   );
 }
+
+/** which card a summary value was first shown on, so it can assemble from there (`data-wr-src` in `cards.tsx`) */
+const SOURCES: Record<string, string> = {
+  Time: 'time',
+  Matches: 'matches',
+  'Top game': 'top',
+  Ranked: 'ranked',
+  Standing: 'standing',
+  'Practice runs': 'practice',
+  'Active days': 'days',
+};
+const sourceOf = (label: string): string | undefined => (label.startsWith('Best') ? 'best' : SOURCES[label]);
 
 /** the summary card: the share image's composition, as a poster inside the card */
 function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number; logoRef: RefObject<HTMLSpanElement> }) {
@@ -501,7 +687,9 @@ function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number;
         {items.map((it, i) => (
           <div key={it.label} style={{ '--wr-i': i } as CSSProperties}>
             <dt>{it.label}</dt>
-            <dd className="ds-num">{it.value}</dd>
+            <dd className="ds-num" data-wr-src={sourceOf(it.label)}>
+              {it.value}
+            </dd>
           </div>
         ))}
       </dl>
@@ -515,6 +703,8 @@ function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number;
         )}
         <span className="wr-url ds-num">playdsim.com</span>
       </div>
+      {/* one sweep of light across the finished poster, then nothing moves */}
+      <span className="wr-shimmer" aria-hidden="true" />
     </div>
   );
 }

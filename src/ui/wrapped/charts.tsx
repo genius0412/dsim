@@ -25,10 +25,13 @@ const share = (v: number, of: number, i = 0): CSSProperties => ({ '--wr-v': of >
 export function SplitBar({
   parts,
   label,
+  top,
 }: {
   parts: { game: GameId; name: string; value: number; text: string }[];
   /** what the bar is, for a screen reader */
   label: string;
+  /** the most-played game: its slice is the shape that carries over to the next card */
+  top?: GameId;
 }) {
   const total = parts.reduce((n, p) => n + p.value, 0);
   return (
@@ -36,7 +39,7 @@ export function SplitBar({
       <div className="wr-split-bar" role="img" aria-label={label}>
         <span className="wr-split-grow">
           {parts.map((p, i) => (
-            <span key={p.game} className={`wr-split-seg wr-g-${p.game}`} style={share(p.value, total, i)} />
+            <span key={p.game} className={`wr-split-seg wr-g-${p.game}${p.game === top ? ' top' : ''}`} style={share(p.value, total, i)} />
           ))}
         </span>
       </div>
@@ -109,7 +112,7 @@ export function ColumnBars({
   const max = Math.max(0, ...values);
   const peak = max > 0 ? values.indexOf(max) : -1;
   return (
-    <div className={`wr-cols ${className}`} role="img" aria-label={label}>
+    <div className={`wr-cols ${className}`} role="img" aria-label={label} style={{ '--wr-cn': values.length } as CSSProperties}>
       {values.map((v, i) => (
         <span key={i} className={`wr-col${i === peak ? ' on' : ''}`}>
           <span className="wr-col-plot">
@@ -169,6 +172,7 @@ export function Sparkline({ series, label }: { series: readonly number[]; label:
   const area = `${line}L${w},${h}L0,${h}Z`;
   const pk = series.indexOf(hi);
   const dot = { '--wr-x': pk / n, '--wr-y': yf(hi) } as CSSProperties;
+  const start = { '--wr-x': 0, '--wr-y': yf(series[0]) } as CSSProperties;
   // the dot that rides the line's tip while it draws: the same path, the same length fraction
   const rider = { offsetPath: `path('${line}')` } as CSSProperties;
   return (
@@ -179,8 +183,13 @@ export function Sparkline({ series, label }: { series: readonly number[]; label:
             <svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
               <path className="wr-spark-area" d={area} />
               <path className="wr-spark-line" d={line} pathLength={1} />
+              {/* the head's trailing fade: three short dashes riding just behind the tip */}
+              {TRAIL.map((l) => (
+                <path key={l} className="wr-spark-trail" d={line} pathLength={1} style={{ '--wr-tl': l } as CSSProperties} />
+              ))}
             </svg>
-            <span className="wr-spark-dot" style={dot} aria-hidden="true" />
+            <span className="wr-spark-dot wr-spark-start" style={start} aria-hidden="true" />
+            <span className="wr-spark-dot wr-spark-pk" style={dot} aria-hidden="true" />
             <span className="wr-spark-rider" style={rider} aria-hidden="true" />
             <span className="wr-spark-peak ds-num" style={dot} aria-hidden="true">
               {fmtInt(hi)}
@@ -195,6 +204,9 @@ export function Sparkline({ series, label }: { series: readonly number[]; label:
     </div>
   );
 }
+
+/** the trail behind the rating line's head, as fractions of the line, longest (and faintest) first */
+const TRAIL = [0.16, 0.09, 0.04];
 
 /** a head-to-head record as one bar, wins in full ink from the left and losses dimmed from the right */
 export function HeadToHead({ wins, losses }: { wins: number; losses: number }) {
@@ -213,13 +225,31 @@ export function HeadToHead({ wins, losses }: { wins: number; losses: number }) {
   );
 }
 
-/** a hundred drivers as a 10×10 grid of dots, this player's top slice filled from the first */
-export function DotGrid({ top, label }: { top: number; label: string }) {
-  const filled = Math.max(1, Math.min(100, Math.round(top)));
+const filledOf = (top: number): number => Math.max(1, Math.min(100, Math.round(top)));
+/** a dot's place in the diagonal wave: its column plus its row */
+const wave = (i: number): number => (i % 10) + Math.floor(i / 10);
+
+/**
+ * When this player's own dot lands, in ms from the card's start: after every other filled dot of
+ * the wave (which fills at 600 + wave × 40), so it is the last. `Top N%` lands just after it.
+ */
+export function dotsBeat(top: number): number {
+  const filled = filledOf(top);
+  let last = 0;
+  for (let i = 0; i < filled - 1; i++) last = Math.max(last, wave(i));
+  return 600 + last * 40 + 380;
+}
+
+/**
+ * A hundred drivers as a 10×10 grid of dots, this player's top slice filled from the first. The
+ * last filled dot is this player (`me`): it lands on its own, at `me` ms, with a ring.
+ */
+export function DotGrid({ top, me, label }: { top: number; me: number; label: string }) {
+  const filled = filledOf(top);
   return (
-    <div className="wr-dots" role="img" aria-label={label}>
+    <div className="wr-dots" role="img" aria-label={label} style={{ '--wr-me': me } as CSSProperties}>
       {Array.from({ length: 100 }, (_, i) => (
-        <span key={i} className={i < filled ? 'on' : undefined} style={{ '--wr-t': (i % 10) + Math.floor(i / 10) } as CSSProperties} />
+        <span key={i} className={i === filled - 1 ? 'on me' : i < filled ? 'on' : undefined} style={{ '--wr-t': wave(i) } as CSSProperties} />
       ))}
     </div>
   );

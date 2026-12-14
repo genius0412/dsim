@@ -982,7 +982,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-num` | src/ui/shell.css:2564 | 28 |
+| `.ds-num` | src/ui/shell.css:2564 | 30 |
 
 ## `ds-opts` — 1
 
@@ -1132,7 +1132,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-sr` | src/ui/shell.css:5893 | 44 |
+| `.ds-sr` | src/ui/shell.css:5893 | 46 |
 
 ## `ds-stat` — 1
 

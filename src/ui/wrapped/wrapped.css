@@ -3,8 +3,10 @@
    the main bundle. `wr-` classes, not `ds-`, for that reason (`uiaudit`'s ds-outside-shell rule).
 
    THE LOOK IS A MATCH-DAY POSTER. Flat colour, huge type, hard edges, one graphic idea per card.
-   No glow, shadows, confetti or particles; texture comes from the FTC tile grid, the type and flat
-   shapes only.
+   No glow, shadows, confetti or particles. Depth is three things only (`Depth` in `cards.tsx`): two
+   to four soft radial shapes drifting slowly, one static grain tile drawn once on a canvas
+   (`grain.ts`, `--wr-grain`), and the parallax of the layers while a card floods in. The vocabulary
+   is the game's: the FTC tile grid, bars, the rating line, the dot grid, the game colours.
 
    COLOUR, two categories and nothing themed:
    - THE STAGE is dark in BOTH themes, like the field canvas (category 3): `--ds-stage-bg` under
@@ -31,12 +33,14 @@
    fill the measure and none can run off the card.
 
    MOTION (all of it in the `no-preference` block at the end; nothing under reduced motion, which
-   shows every card finished). Cards change by FLOOD (`Wrapped.tsx`, Web Animations on `clip-path`).
-   A card's content then plays in: `--wr-t0` is when it starts, `--wr-d` the part's own offset in
-   ms, `--wr-i` / `--wr-w` / `--wr-k` / `--wr-t` an index to stagger by. Lines rise out of masks
-   (`.wr-kw`), digits roll in slots (`.wr-d`), bars grow by `transform`, the rating line draws by
-   `stroke-dashoffset`. After it, each card has one slow loop. Only `transform`, `opacity`,
-   `clip-path` and `stroke-dashoffset` move.
+   shows every card finished). A change of card is `stage.ts` (Web Animations): the old content
+   exits upward, the next card floods in from the tap or a shape, a match cut flies one shape across.
+   A card's content then plays in THREE BEATS: setup (eyebrow, context line, the background
+   settling), reveal (the hero lands, with anticipation and a punch) and hold (slow drift only).
+   `--wr-t0` is when the card starts, `--wr-d` a part's own offset in ms, `--wr-i` / `--wr-w` /
+   `--wr-k` / `--wr-t` an index to stagger by. Only `transform`, `translate`, `opacity`, `clip-path`
+   and the rating line's `stroke-dashoffset` move. The summary keeps no loop once it has assembled,
+   so the card on screen is the image it exports.
    ===================================================================== */
 .wr-stage {
   --wr-pad: var(--ds-s-4);
@@ -47,6 +51,11 @@
   --wr-w: calc(var(--wr-h) * 9 / 16);
   --wr-out: cubic-bezier(0.16, 1, 0.3, 1);
   --wr-pop: cubic-bezier(0.2, 1.12, 0.3, 1);
+  --wr-snap: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --wr-io: cubic-bezier(0.76, 0, 0.24, 1);
+  --wr-in: cubic-bezier(0.45, 0, 0.8, 0.5);
+  /* the grain tile, as a url(), set from `grain.ts` when the page mounts */
+  --wr-grain: none;
   position: fixed;
   inset: 0;
   box-sizing: border-box;
@@ -79,6 +88,12 @@
   display: flex;
   align-items: center;
   gap: var(--ds-s-3);
+  transition: opacity var(--ds-dur-fade) var(--ds-ease);
+}
+/* a held press pauses the page; the chrome steps back so the card is all there is */
+.wr-frame.held .wr-top,
+.wr-frame.held .wr-nav {
+  opacity: 0.2;
 }
 .wr-progress {
   flex: 1 1 auto;
@@ -121,6 +136,7 @@
   top: 10px;
   height: 4px;
   background: var(--ds-on-field-accent);
+  transform: scaleX(0);
   transform-origin: left center;
 }
 .wr-seg:focus-visible {
@@ -203,6 +219,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ds-s-2);
+  transition: opacity var(--ds-dur-fade) var(--ds-ease);
 }
 .wr-count {
   font-family: var(--ds-font-mono);
@@ -260,6 +277,7 @@
   --wr-faint: color-mix(in srgb, var(--wr-ink) 18%, var(--wr-fill));
   --wr-d: 0;
   --wr-t0: 0ms;
+  --wr-blob: color-mix(in srgb, var(--wr-hi) 20%, transparent);
   /* the card's unit and its type steps, all from its own width */
   --u: calc(100cqw / 36);
   --wr-px: calc(var(--u) * 3);
@@ -280,9 +298,82 @@
   background: var(--wr-fill);
   color: var(--wr-ink);
   overflow: hidden;
+  z-index: 1;
 }
+/* the card flooding in sits over the one leaving; the colour morph between them */
 .wr-card.over {
+  z-index: 3;
   will-change: clip-path;
+}
+/* the next card, built and laid out ahead of time: hidden, and its CSS clock held at zero until it
+   goes on stage, so its entrance starts then and not when it was built. `!important` because every
+   `animation:` shorthand below resets the play state, and many of them are more specific than this */
+.wr-card.pre {
+  z-index: 0;
+  visibility: hidden;
+}
+.wr-card.pre *,
+.wr-card.pre *::before,
+.wr-card.pre *::after {
+  animation-play-state: paused !important;
+}
+.wr-morph {
+  z-index: 2;
+  padding: 0;
+  opacity: 0.5;
+  pointer-events: none;
+}
+/* the match cut's flying shape, over both cards; two fills cross-fading from the old figure's colour */
+.wr-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wr-cut {
+  position: absolute;
+  transform-origin: 0 0;
+}
+.wr-cut > i {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---- depth: soft shapes and the grain, under everything on the card ---- */
+.wr-depth {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wr-depth > i {
+  --wr-dx: 1;
+  --wr-dy: -1;
+  position: absolute;
+  left: calc(var(--wr-bx) * 1%);
+  top: calc(var(--wr-by) * 1%);
+  width: calc(var(--wr-bs) * var(--u));
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, var(--wr-blob), transparent);
+  transform: translate(-50%, -50%);
+}
+.wr-depth > i:nth-child(2n) {
+  --wr-dx: -1;
+  --wr-dy: 1;
+}
+.wr-depth > b {
+  position: absolute;
+  inset: 0;
+  background-image: var(--wr-grain);
+  background-size: 128px;
+}
+/* on a light field the shapes are a shade of the ink instead */
+.wr-card-time,
+.wr-card-standing,
+.wr-card-game {
+  --wr-blob: color-mix(in srgb, var(--wr-ink) 9%, transparent);
 }
 /* the dark posters are within ~1.1:1 of the stage, so an edge says where the card is */
 .wr-card-best,
@@ -383,6 +474,37 @@
   border-top: 1px solid var(--wr-seam);
   border-left: 1px solid var(--wr-seam);
 }
+/* the title's one lit tile: the shape that becomes the time card's bar */
+.wr-tiles > i.lit {
+  background: var(--wr-hi);
+}
+/* the title's band of game words, two faint rows on a slant behind the year */
+.wr-wordband {
+  position: absolute;
+  left: -30%;
+  right: -30%;
+  top: 40%;
+  z-index: -1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.8);
+  transform: rotate(-14deg);
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 3.2);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  color: var(--wr-ink);
+  opacity: 0.1;
+  pointer-events: none;
+}
+.wr-wordband > span {
+  display: block;
+}
+.wr-wordband > span + span {
+  translate: -12% 0;
+}
 
 /* ---- type ---- */
 .wr-eyebrow {
@@ -442,6 +564,21 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--wr-hi);
+}
+/* the figure is one box, so it can punch as it lands */
+.wr-hero > .ds-num {
+  display: inline-block;
+  vertical-align: top;
+  transform-origin: left bottom;
+}
+/* a figure that counts up: zero placeholders dimmed before the first significant digit */
+.wr-cnt {
+  display: inline-block;
+  white-space: nowrap;
+  transform-origin: left bottom;
+}
+.wr-cnt-z {
+  opacity: 0.32;
 }
 /* a time stacks, `41h` over `12m`, so each line is a two- or three-digit figure set huge */
 .wr-hero.stack {
@@ -836,6 +973,16 @@
   top: calc(var(--wr-y) * 100%);
   transform: translate(-50%, -50%);
 }
+/* the head's trailing fade: three short wide dashes that ride the tip while it draws, then go */
+.wr-spark-trail {
+  fill: none;
+  stroke: var(--wr-ink);
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-dasharray: var(--wr-tl) 2;
+  stroke-dashoffset: var(--wr-tl);
+  opacity: 0;
+}
 /* the rider sits at the line's tip, on a motion path; where that is not supported it is not drawn */
 .wr-spark-rider {
   display: none;
@@ -883,6 +1030,9 @@
   --wr-dim: color-mix(in srgb, var(--wr-ink) 80%, var(--wr-fill));
   --wr-mid: color-mix(in srgb, var(--wr-ink) 50%, var(--wr-fill));
   --wr-faint: color-mix(in srgb, var(--wr-ink) 18%, var(--wr-fill));
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   flex: 1 1 0;
   min-height: 0;
   display: flex;
@@ -901,6 +1051,30 @@
   --wr-fill: var(--ds-wr-blue);
   --wr-ink: var(--ds-wr-blue-ink);
   --wr-hi: var(--wr-ink);
+}
+/* rival over partner: the seam between them is a slant, so the two read as bands that met */
+.wr-split-people {
+  --wr-cut: calc(var(--u) * 3);
+  background: var(--ds-stage-bg);
+}
+.wr-split-people .wr-half-red {
+  padding-bottom: calc(var(--wr-px) + var(--wr-cut));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--wr-cut)), 0 100%);
+}
+.wr-split-people .wr-half-blue {
+  margin-top: calc(-1 * var(--wr-cut));
+  padding-top: calc(var(--wr-px) + var(--wr-cut));
+  clip-path: polygon(0 var(--wr-cut), 100% 0, 100% 100%, 0 100%);
+}
+/* the impact: one flat flash of the ink over the card, only while it runs */
+.wr-flash {
+  --wr-fl: 0.28;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: var(--wr-ink);
+  opacity: 0;
+  pointer-events: none;
 }
 .wr-h2h {
   display: flex;
@@ -1053,6 +1227,21 @@
   margin-left: 0;
   font-size: var(--wr-fs-lg);
 }
+/* a badge lands as a stamp, at a small angle of its own (`--wr-r`, from its id) */
+.wr-stamp {
+  position: relative;
+  display: inline-flex;
+  transform: rotate(var(--wr-r));
+}
+.wr-stamp::after {
+  content: '';
+  position: absolute;
+  inset: 6%;
+  border: 2px solid var(--wr-ink);
+  border-radius: var(--ds-round-full);
+  opacity: 0;
+  pointer-events: none;
+}
 .wr-badges .badge-mark .badge-glyph {
   width: var(--wr-badge);
   height: var(--wr-badge);
@@ -1098,6 +1287,19 @@
   border-radius: var(--ds-round-full);
   background: var(--wr-ink);
 }
+/* this player's dot: ringed, and it lands last with a ring going out from it */
+.wr-dots > .me {
+  outline: 2px solid var(--wr-ink);
+  outline-offset: 2px;
+}
+.wr-dots > .me::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--wr-ink);
+  border-radius: var(--ds-round-full);
+  opacity: 0;
+}
 
 /* ---- the community card: DSIM's numbers, the three games as bands off the poster's foot ---- */
 .wr-stats {
@@ -1137,6 +1339,9 @@
   list-style: none;
   display: flex;
   flex-direction: column;
+}
+.wr-band > span {
+  display: inline-block;
 }
 .wr-band {
   flex: 1 1 0;
@@ -1302,6 +1507,23 @@
   background: var(--wr-gf);
   transform-origin: left center;
 }
+/* the one sweep of light over the finished summary; off the card at rest, so the export never has it */
+.wr-shimmer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wr-shimmer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--wr-ink) 18%, transparent), transparent);
+  transform: translateX(-200%) skewX(-12deg);
+}
 .wr-url {
   --wr-d: 1900;
   font-family: var(--ds-font-mono);
@@ -1342,6 +1564,75 @@
 .wr-skel.line {
   width: 52%;
   height: 16px;
+}
+
+/* ---- the cold open: the field tiles lock into a block, the mark stamps on, the title floods out ---- */
+.wr-cold {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--ds-stage-bg);
+}
+.wr-cold-top {
+  --u: calc(100cqw / 36);
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 2);
+  color: var(--ds-on-field);
+  pointer-events: none;
+}
+.wr-cold-mark {
+  position: relative;
+  width: calc(var(--u) * 13);
+  height: calc(var(--u) * 13);
+}
+.wr-cold-tiles {
+  position: absolute;
+  inset: calc(var(--u) * -2);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.wr-cold-tiles > i {
+  border: 1px solid color-mix(in srgb, var(--ds-wr-pitch-hi) 40%, var(--ds-wr-pitch));
+  background: var(--ds-wr-pitch);
+}
+.wr-cold-logo {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+.wr-cold-logo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 50%;
+}
+.wr-cold-line {
+  display: block;
+  overflow: hidden;
+  padding: 0.1em 0 0.15em;
+}
+.wr-cold-line > span {
+  display: block;
+}
+.wr-cold-word {
+  font-size: calc(var(--u) * 7);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+}
+.wr-cold-year {
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 2.4);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: 0.3em;
+  color: var(--ds-on-field-dim);
 }
 
 /* ---- a small card (a 320px phone, a short window): the same poster with less of it ---- */
@@ -1447,76 +1738,125 @@
   }
 }
 
-/* ---- MOTION ---- */
+/* ---- MOTION ----
+   Every card in three beats from its `--wr-t0`: SETUP 0 to ~700 ms (eyebrow, context line, the
+   background settling), REVEAL ~700 to ~2300 ms (the hero lands: placeholders, a count-up from
+   `stage.ts` or a slot roll here, then a punch), HOLD after (slow drift only). The density climbs
+   through the run: the title is calm, the rhythm, badges and standing cards busier, the community
+   card has the biggest landing, and the summary is calm again and ends still. */
 @media (prefers-reduced-motion: no-preference) {
-  /* the progress bar fills over the card's own time (`--wr-ms`); a pause freezes it where it is */
-  .wr-fill {
-    animation: wr-prog var(--wr-ms) linear both;
-  }
-  .wr-frame.paused .wr-fill {
-    animation-play-state: paused;
-  }
-
-  /* lines rise out of their masks, word by word */
+  /* SETUP, everywhere: lines rise out of their masks word by word; the depth settles */
   .wr-kwi {
-    animation: wr-rise 850ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + var(--wr-d) * 1ms + var(--wr-w) * 90ms);
+    animation: wr-rise 760ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + var(--wr-d) * 1ms + var(--wr-w) * 70ms);
   }
   .wr-yli {
     animation: wr-rise 1000ms var(--wr-out) both;
     animation-delay: calc(var(--wr-t0) + var(--wr-d) * 1ms + var(--wr-w) * 170ms);
   }
-  .wr-title .wr-year {
-    --wr-d: 650;
+  .wr-depth {
+    animation: wr-settle 1400ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) - 250ms);
   }
-  /* figures roll in their slots and settle with a small overshoot */
+  .wr-depth > i {
+    animation: wr-blob calc(13s + var(--wr-i) * 3.5s) ease-in-out infinite alternate;
+    animation-delay: calc(var(--wr-t0) - var(--wr-i) * 2.2s);
+  }
+  /* blocks rise and fade in at their own offset and index */
+  :is(.wr-chip, .wr-place, .wr-values > div, .wr-legend li, .wr-rows li, .wr-stats > div, .wr-url, .wr-user, .wr-rise-label, .wr-fig-label, .wr-spark-ends, .wr-h2h-ends) {
+    animation: wr-up 760ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + var(--wr-d) * 1ms + var(--wr-i, 0) * 110ms);
+  }
+  .wr-u {
+    animation: wr-fade 500ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 300ms);
+  }
+  /* REVEAL by slot roll: each digit spins and settles with a small overshoot, then the figure punches */
   .wr-d-col {
     animation: wr-roll calc(1000ms + var(--wr-k) * 140ms) var(--wr-pop) both;
     animation-delay: calc(var(--wr-t0) + var(--wr-d) * 1ms + var(--wr-k) * 70ms);
   }
-  /* blocks rise and fade in at their own offset and index */
-  :is(.wr-chip, .wr-place, .wr-values > div, .wr-legend li, .wr-rows li, .wr-stats > div, .wr-grid > div, .wr-url, .wr-user, .wr-rise-label, .wr-fig-label, .wr-spark-ends, .wr-h2h-ends, .wr-badge-name) {
-    animation: wr-up 800ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + var(--wr-d) * 1ms + var(--wr-i, 0) * 110ms);
-  }
-  .wr-values > div,
-  .wr-legend li,
-  .wr-rows li {
-    --wr-d: 1050;
-  }
-  .wr-rise-label,
-  .wr-fig-label,
-  .wr-spark-ends,
-  .wr-h2h-ends {
-    --wr-d: 1500;
-  }
-  .wr-badge-name {
-    --wr-d: 1500;
-  }
-  .wr-user {
-    --wr-d: 1300;
+  .wr-hero.roll > .ds-num {
+    animation: wr-pop 460ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + var(--wr-d) * 1ms + var(--wr-nd) * 210ms + 1000ms);
   }
 
-  /* TITLE and SUMMARY: the mat assembles tile by tile from the foot, then the year lands */
+  /* TITLE: the mat assembles from the foot and one tile lights; the year STAMPS in and the card
+     takes the thud; a faint band of game words drifts behind */
   .wr-tiles > i {
     animation: wr-tile 560ms var(--wr-out) both;
-    animation-delay: max(0ms, calc(var(--wr-t0) - 360ms + var(--wr-t) * 38ms));
+    animation-delay: max(0ms, calc(var(--wr-t0) - 300ms + var(--wr-t) * 34ms));
   }
-  .wr-tiles {
+  .wr-tiles > i.lit {
+    animation: wr-lit 620ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + 760ms);
+  }
+  .wr-card-title .wr-tiles,
+  .wr-message .wr-tiles {
     animation: wr-drift 40s linear infinite;
     animation-delay: calc(var(--wr-t0) + 2600ms);
   }
-  .wr-year {
+  .wr-wordband {
+    animation: wr-fade 1600ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 200ms);
+  }
+  .wr-wordband > span {
+    animation: wr-band 48s linear infinite;
+  }
+  .wr-wordband > span + span {
+    animation-direction: reverse;
+  }
+  .wr-mark {
+    animation: wr-up 700ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 80ms);
+  }
+  .wr-title .wr-eyebrow {
+    --wr-d: 300;
+  }
+  .wr-title .wr-yl {
+    overflow: visible;
+  }
+  .wr-title .wr-yli {
+    transform-origin: 20% 60%;
+    animation: wr-stamp 480ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + 820ms + var(--wr-w) * 140ms);
+  }
+  .wr-title-mid {
+    animation: wr-thud 320ms ease-out;
+    animation-delay: calc(var(--wr-t0) + 1240ms);
+  }
+  .wr-title .wr-year {
     animation: wr-float 9s ease-in-out infinite alternate;
-    animation-delay: calc(var(--wr-t0) + 2600ms);
+    animation-delay: calc(var(--wr-t0) + 2800ms);
+  }
+  .wr-title .wr-name {
+    --wr-d: 1450;
+  }
+  .wr-title .wr-user {
+    --wr-d: 1700;
   }
 
-  /* TIME: the bar fills segment by segment */
+  /* TIME: the slab lands (or the title's lit tile becomes it), the figure counts, the slices fill */
+  .wr-split-bar {
+    transform-origin: left center;
+    animation: wr-grow-x 700ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 150ms);
+  }
   .wr-split-seg {
     animation: wr-grow-x 800ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 1000ms + var(--wr-i) * 260ms);
+    animation-delay: calc(var(--wr-t0) + 900ms + var(--wr-i) * 220ms);
   }
-  /* MOST PLAYED: the game's colour expands from the corner, ring by ring; the rows fill */
+  .wr-card-time .wr-line {
+    --wr-d: 2050;
+  }
+  .wr-legend li {
+    --wr-d: 2150;
+  }
+  .wr-card-time .wr-values > div {
+    --wr-d: 2500;
+  }
+
+  /* MOST PLAYED: the game's colour rings out of the corner, the name rises, the count rolls */
   .wr-rings > i {
     animation: wr-ring 1500ms var(--wr-out) both;
     animation-delay: var(--wr-t0);
@@ -1527,148 +1867,113 @@
   .wr-rings > i:nth-child(3) {
     animation-delay: calc(var(--wr-t0) + 280ms);
   }
+  .wr-card-game .wr-hero.word {
+    --wr-d: 350;
+  }
+  .wr-card-game .wr-hero.roll {
+    --wr-d: 800;
+  }
+  .wr-card-game .wr-hero-unit {
+    --wr-d: 1500;
+  }
+  .wr-card-game .wr-chip {
+    --wr-d: 1800;
+  }
+  .wr-card-game .wr-rows li {
+    --wr-d: 1500;
+  }
   .wr-row-fill {
     animation: wr-grow-x 900ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 1100ms + var(--wr-i) * 170ms);
-  }
-  /* BEST RUN: the two bars race up together; the higher one takes longer, so the first stops early */
-  .wr-rise-bar {
-    animation: wr-grow-y calc(700ms + var(--wr-v) * 1300ms) var(--wr-pop) both;
-    animation-delay: calc(var(--wr-t0) + 900ms);
-  }
-  .wr-rise-val {
-    animation: wr-fade 500ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 900ms + 700ms + var(--wr-v) * 1300ms);
-  }
-  /* RANKED: the rating line draws and a dot rides its tip */
-  .wr-spark-line {
-    stroke-dasharray: 1;
-    animation: wr-draw 1500ms cubic-bezier(0.45, 0.05, 0.3, 1) both;
-    animation-delay: calc(var(--wr-t0) + 1000ms);
-  }
-  .wr-spark-rider {
-    animation: wr-ride 1500ms cubic-bezier(0.45, 0.05, 0.3, 1) both;
-    animation-delay: calc(var(--wr-t0) + 1000ms);
-  }
-  .wr-spark-area {
-    animation: wr-fade 900ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 2000ms);
-  }
-  .wr-spark-dot,
-  .wr-spark-peak {
-    animation: wr-fade 500ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 2500ms);
-  }
-  /* PEOPLE: the red half slides in from the left and the blue from the right, and they meet */
-  .wr-half-red {
-    animation: wr-from-l 900ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) - 300ms);
-  }
-  .wr-half-blue {
-    animation: wr-from-r 900ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) - 300ms);
-  }
-  .wr-card-people .wr-hero.word {
-    --wr-d: 500;
-  }
-  .wr-card-people .wr-line {
-    --wr-d: 900;
-  }
-  .wr-h2h-bar {
-    animation: wr-grow-x 900ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 1300ms);
-  }
-  .wr-together-n {
-    --wr-d: 900;
-  }
-  .wr-half-red .wr-hero.word {
-    animation: wr-drift-x 8s ease-in-out infinite alternate;
-    animation-delay: calc(var(--wr-t0) + 2600ms);
-  }
-  .wr-half-blue .wr-hero.word {
-    animation: wr-drift-x-r 8s ease-in-out infinite alternate;
-    animation-delay: calc(var(--wr-t0) + 2600ms);
-  }
-  /* RHYTHM: the month bars cascade, then the hours */
-  .wr-col-bar {
-    animation: wr-grow-y 700ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 1000ms + var(--wr-i) * 50ms);
-  }
-  .wr-cols.hours .wr-col-bar {
-    animation-delay: calc(var(--wr-t0) + 1700ms + var(--wr-i) * 26ms);
-  }
-  .wr-col-val {
-    animation: wr-fade 500ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 1900ms + var(--wr-i) * 50ms);
-  }
-  .wr-col.on .wr-col-plot {
-    animation: wr-breathe-y 4s ease-in-out infinite alternate;
-    animation-delay: calc(var(--wr-t0) + 3200ms);
-  }
-  /* BADGES: they pop in one after another, then drift */
-  .wr-badges li {
-    animation: wr-badge 900ms var(--wr-pop) both;
-    animation-delay: calc(var(--wr-t0) + 1000ms + var(--wr-i) * 150ms);
-  }
-  .wr-badges .badge-mark {
-    animation: wr-float 5s ease-in-out infinite alternate;
-    animation-delay: calc(var(--wr-t0) + 2600ms - var(--wr-i) * 1300ms);
-  }
-  /* STANDING: a hundred dots sweep in diagonally, the top slice fills, then `Top N%` punches in */
-  .wr-dots > span {
-    animation: wr-fade 400ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 300ms + var(--wr-t) * 14ms);
-  }
-  .wr-dots > span.on::after {
-    animation: wr-dot 560ms var(--wr-pop) both;
-    animation-delay: calc(var(--wr-t0) + 600ms + var(--wr-t) * 50ms);
-  }
-  .wr-tophero {
-    --wr-d: 1700;
-  }
-  .wr-tophero-n {
-    animation: wr-punch 800ms var(--wr-pop) both;
-    animation-delay: calc(var(--wr-t0) + 1750ms);
-  }
-  .wr-dots {
-    animation: wr-breathe 5s ease-in-out infinite alternate;
-    animation-delay: calc(var(--wr-t0) + 2800ms);
-  }
-  /* COMMUNITY: the three colour bands sweep across */
-  .wr-band {
-    animation: wr-sweep 900ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 700ms + var(--wr-i) * 200ms);
-  }
-  .wr-band > span {
-    animation: wr-fade 500ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 1400ms + var(--wr-i) * 200ms);
-  }
-  /* SUMMARY: the poster assembles (the tiles, the year, the grid, the strip), then the buttons arrive */
-  .wr-strip-seg {
-    animation: wr-grow-x 800ms var(--wr-out) both;
-    animation-delay: calc(var(--wr-t0) + 1600ms + var(--wr-i) * 200ms);
-  }
-  .wr-actions {
-    animation: wr-up 800ms var(--wr-out) both;
-    animation-delay: 2300ms;
-  }
-  /* AMBIENT: a flat slanted band crosses the poster now and then; it sits under the type */
-  :is(.wr-card-time, .wr-card-best, .wr-card-ranked, .wr-card-rhythm, .wr-card-community, .wr-card-badges, .wr-card-standing, .wr-card-game)::after {
-    content: '';
-    position: absolute;
-    top: -10%;
-    bottom: -10%;
-    left: 0;
-    width: 34%;
-    z-index: -1;
-    background: color-mix(in srgb, var(--wr-ink) 6%, transparent);
-    transform: translateX(-160%) skewX(-18deg);
-    animation: wr-sheen 12s ease-in-out infinite;
-    animation-delay: calc(var(--wr-t0) + 3000ms);
+    animation-delay: calc(var(--wr-t0) + 1600ms + var(--wr-i) * 150ms);
   }
   .wr-card-game .wr-rings {
     animation: wr-breathe 7s ease-in-out infinite alternate;
-    animation-delay: calc(var(--wr-t0) + 2200ms);
+    animation-delay: calc(var(--wr-t0) + 2400ms);
+  }
+
+  /* BEST RUN: the first run's bar grows, the best lands LAST and taller, and the first dims */
+  .wr-card-best .wr-line {
+    --wr-d: 250;
+  }
+  .wr-card-best .wr-hero.roll {
+    --wr-d: 500;
+  }
+  .wr-rise-bar {
+    animation:
+      wr-grow-y 700ms var(--wr-snap) both,
+      wr-dim 360ms ease-out forwards;
+    animation-delay: calc(var(--wr-t0) + 600ms), calc(var(--wr-t0) + 1900ms);
+  }
+  .wr-rise-val {
+    animation:
+      wr-fade 500ms var(--wr-out) both,
+      wr-dim 360ms ease-out forwards;
+    animation-delay: calc(var(--wr-t0) + 1250ms), calc(var(--wr-t0) + 1900ms);
+  }
+  .wr-rise-col.on .wr-rise-bar {
+    animation: wr-grow-y 900ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + 1000ms);
+  }
+  .wr-rise-col.on .wr-rise-val {
+    animation: wr-up 600ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 1850ms);
+  }
+  .wr-rise-label {
+    --wr-d: 1500;
+  }
+  .wr-card-best .wr-place {
+    --wr-d: 2050;
+  }
+  .wr-card-best .wr-values > div {
+    --wr-d: 2300;
+  }
+
+  /* RANKED: the line draws from its first point with a head dot and a trailing fade; the peak lands */
+  .wr-card-ranked .wr-line {
+    --wr-d: 250;
+  }
+  .wr-card-ranked .wr-hero.roll {
+    --wr-d: 600;
+  }
+  .wr-card-ranked .wr-fig-label {
+    --wr-d: 500;
+  }
+  .wr-spark-start {
+    animation: wr-pop-in 420ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + 450ms);
+  }
+  .wr-spark-line {
+    stroke-dasharray: 1;
+    animation: wr-draw 1400ms var(--wr-io) both;
+    animation-delay: calc(var(--wr-t0) + 900ms);
+  }
+  .wr-spark-trail {
+    animation:
+      wr-trail 1400ms var(--wr-io) both,
+      wr-trail-o 1800ms linear both;
+    animation-delay: calc(var(--wr-t0) + 900ms);
+  }
+  .wr-spark-rider {
+    animation: wr-ride 1400ms var(--wr-io) both;
+    animation-delay: calc(var(--wr-t0) + 900ms);
+  }
+  .wr-spark-area {
+    animation: wr-fade 900ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 1800ms);
+  }
+  .wr-spark-pk {
+    animation: wr-pop-in 460ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + 2300ms);
+  }
+  .wr-spark-peak {
+    animation: wr-fade 500ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 2350ms);
+  }
+  .wr-spark-ends {
+    --wr-d: 1500;
+  }
+  .wr-card-ranked .wr-values > div {
+    --wr-d: 2450;
   }
   .wr-spark-rider::after {
     content: '';
@@ -1679,13 +1984,213 @@
     animation: wr-pulse 2.4s ease-out infinite;
     animation-delay: calc(var(--wr-t0) + 2700ms);
   }
-}
-@keyframes wr-prog {
-  from {
-    transform: scaleX(0);
+
+  /* RIVAL AND PARTNER: the two bands come in from opposite edges and COLLIDE: a flash and a shake */
+  .wr-half-red {
+    animation: wr-from-l 700ms var(--wr-out) both;
+    animation-delay: var(--wr-t0);
   }
-  to {
-    transform: scaleX(1);
+  .wr-half-blue {
+    animation: wr-from-r 700ms var(--wr-out) both;
+    animation-delay: var(--wr-t0);
+  }
+  /* both bands accelerate into each other on the dark of the stage and meet at the same instant */
+  .wr-split-people .wr-half-red {
+    animation:
+      wr-from-l 440ms var(--wr-in) both,
+      wr-shake 300ms linear;
+    animation-delay: calc(var(--wr-t0) - 40ms), calc(var(--wr-t0) + 400ms);
+  }
+  .wr-split-people .wr-half-blue {
+    animation:
+      wr-from-r 380ms var(--wr-in) both,
+      wr-shake 300ms linear;
+    animation-delay: calc(var(--wr-t0) + 20ms), calc(var(--wr-t0) + 400ms);
+  }
+  .wr-flash {
+    animation: wr-flash 240ms linear;
+    animation-delay: calc(var(--wr-t0) + 400ms);
+  }
+  .wr-card-people .wr-eyebrow {
+    --wr-d: 500;
+  }
+  .wr-card-people .wr-hero.word {
+    --wr-d: 600;
+  }
+  .wr-card-people .wr-line {
+    --wr-d: 850;
+  }
+  .wr-h2h-bar {
+    animation: wr-grow-x 900ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 1200ms);
+  }
+  .wr-together-n {
+    --wr-d: 1000;
+  }
+  .wr-together-k {
+    --wr-d: 1300;
+  }
+  .wr-half-red .wr-hero.word {
+    animation: wr-drift-x 8s ease-in-out infinite alternate;
+    animation-delay: calc(var(--wr-t0) + 2600ms);
+  }
+  .wr-half-blue .wr-hero.word {
+    animation: wr-drift-x-r 8s ease-in-out infinite alternate;
+    animation-delay: calc(var(--wr-t0) + 2600ms);
+  }
+
+  /* RHYTHM: two beats, the months then the hours; in each the peak lands last and the rest dim */
+  .wr-card-rhythm .wr-values > div {
+    --wr-d: 2600;
+  }
+  .wr-card-rhythm .wr-fig-label {
+    --wr-d: 750;
+  }
+  .wr-card-rhythm .wr-fig-label ~ .wr-fig-label {
+    --wr-d: 1950;
+  }
+  .wr-cols.months {
+    --wr-b: 800ms;
+    --wr-st: 40ms;
+  }
+  .wr-cols.hours {
+    --wr-b: 2100ms;
+    --wr-st: 14ms;
+  }
+  .wr-col-bar {
+    animation:
+      wr-grow-y 620ms var(--wr-out) both,
+      wr-dim 360ms ease-out forwards;
+    animation-delay: calc(var(--wr-t0) + var(--wr-b) + var(--wr-i) * var(--wr-st)), calc(var(--wr-t0) + var(--wr-b) + var(--wr-cn) * var(--wr-st) + 820ms);
+  }
+  .wr-col.on .wr-col-bar {
+    animation: wr-grow-y 700ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + var(--wr-b) + var(--wr-cn) * var(--wr-st) + 140ms);
+  }
+  .wr-col-val {
+    animation: wr-up 500ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + var(--wr-b) + var(--wr-cn) * var(--wr-st) + 700ms);
+  }
+  .wr-col.on .wr-col-plot {
+    animation: wr-breathe-y 4s ease-in-out infinite alternate;
+    animation-delay: calc(var(--wr-t0) + 4200ms);
+  }
+
+  /* BADGES: each lands as a stamp at its own angle, a ring of dust going out from it */
+  .wr-stamp {
+    animation: wr-stamp-in 360ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + 1450ms + var(--wr-i) * 180ms);
+  }
+  .wr-stamp::after {
+    animation: wr-dust 560ms var(--wr-out) forwards;
+    animation-delay: calc(var(--wr-t0) + 1690ms + var(--wr-i) * 180ms);
+  }
+  .wr-badge-name {
+    animation: wr-up 600ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 1700ms + var(--wr-i) * 180ms);
+  }
+  .wr-badges .badge-mark {
+    animation: wr-float 5s ease-in-out infinite alternate;
+    animation-delay: calc(var(--wr-t0) + 2800ms - var(--wr-i) * 1300ms);
+  }
+
+  /* STANDING: a diagonal wave of dots, the filled slice after it, this player's dot LAST with a
+     ring, and then `Top N%` lands */
+  .wr-card-standing .wr-line {
+    --wr-d: 300;
+  }
+  .wr-dots > span {
+    animation: wr-dot 360ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + 250ms + var(--wr-t) * 14ms);
+  }
+  .wr-dots > .on::after {
+    animation: wr-dot 420ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + 600ms + var(--wr-t) * 40ms);
+  }
+  .wr-dots > .me::after {
+    animation: wr-me 900ms var(--wr-snap) both;
+    animation-delay: calc(var(--wr-t0) + var(--wr-me) * 1ms);
+  }
+  .wr-dots > .me::before {
+    animation: wr-ping 900ms var(--wr-out) forwards;
+    animation-delay: calc(var(--wr-t0) + var(--wr-me) * 1ms + 120ms);
+  }
+  .wr-tophero-pre {
+    animation: wr-up 700ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 500ms);
+  }
+  .wr-tophero-n {
+    animation: wr-punch 760ms var(--wr-pop) both;
+    animation-delay: calc(var(--wr-t0) + var(--wr-me) * 1ms + 320ms);
+  }
+  .wr-dots {
+    animation: wr-breathe 5s ease-in-out infinite alternate;
+    animation-delay: calc(var(--wr-t0) + var(--wr-me) * 1ms + 1600ms);
+  }
+
+  /* DSIM'S YEAR, the biggest landing: three staggered counts, the big one lands with a flash and
+     the three game bands sweep across on it */
+  .wr-card-community .wr-line {
+    --wr-d: 300;
+  }
+  .wr-card-community .wr-stats {
+    --wr-d: 650;
+  }
+  .wr-band {
+    animation: wr-sweep 520ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 2150ms + var(--wr-i) * 110ms);
+  }
+  .wr-band > span {
+    animation:
+      wr-fade 400ms var(--wr-out) both,
+      wr-band-x 14s ease-in-out infinite alternate;
+    animation-delay: calc(var(--wr-t0) + 2400ms + var(--wr-i) * 110ms), calc(var(--wr-t0) + 3000ms);
+  }
+  .wr-card-community .wr-flash {
+    --wr-fl: 0.16;
+    animation-delay: calc(var(--wr-t0) + 2300ms);
+  }
+
+  /* SUMMARY, the climax: the mat assembles hard, every value flies in from where its card showed
+     it (`stage.ts`), one sweep of light, and then NOTHING moves: no loop is declared on it */
+  .wr-card-summary .wr-tiles > i {
+    animation: wr-tile-in 700ms var(--wr-out) both;
+    animation-delay: max(0ms, calc(var(--wr-t0) - 200ms + var(--wr-t) * 30ms));
+  }
+  .wr-card-summary .wr-depth > i {
+    animation: wr-blob-in 2600ms var(--wr-out) both;
+    animation-delay: var(--wr-t0);
+  }
+  .wr-summary-head .wr-eyebrow {
+    --wr-d: 200;
+  }
+  .wr-year.sum {
+    --wr-d: 300;
+  }
+  .wr-summary-head .wr-name {
+    --wr-d: 650;
+  }
+  .wr-summary-head .wr-user {
+    --wr-d: 800;
+  }
+  .wr-grid > div {
+    animation: wr-fade 320ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 380ms + var(--wr-i) * 90ms);
+  }
+  .wr-strip-seg {
+    animation: wr-grow-x 800ms var(--wr-out) both;
+    animation-delay: calc(var(--wr-t0) + 1300ms + var(--wr-i) * 160ms);
+  }
+  .wr-url {
+    --wr-d: 1700;
+  }
+  .wr-shimmer::before {
+    animation: wr-shine 900ms var(--wr-io);
+    animation-delay: calc(var(--wr-t0) + 2400ms);
+  }
+  .wr-actions {
+    animation: wr-up 800ms var(--wr-out) both;
+    animation-delay: 2300ms;
   }
 }
 @keyframes wr-rise {
@@ -1695,6 +2200,7 @@
 }
 @keyframes wr-roll {
   from {
+    opacity: 0.32;
     transform: translateY(0);
   }
 }
@@ -1709,10 +2215,80 @@
     opacity: 0;
   }
 }
+@keyframes wr-dim {
+  to {
+    opacity: 0.4;
+  }
+}
+@keyframes wr-settle {
+  from {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+@keyframes wr-blob {
+  to {
+    transform: translate(-50%, -50%) translate(calc(var(--wr-dx) * var(--u) * 3), calc(var(--wr-dy) * var(--u) * 2)) scale(1.15);
+  }
+}
+@keyframes wr-blob-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(calc(var(--wr-dx) * var(--u) * 4), calc(var(--wr-dy) * var(--u) * 3)) scale(1.3);
+  }
+}
+@keyframes wr-pop {
+  30% {
+    transform: scale(1.1);
+  }
+}
+@keyframes wr-pop-in {
+  from {
+    transform: translate(-50%, -50%) scale(0);
+  }
+}
 @keyframes wr-tile {
   from {
     opacity: 0;
     transform: scale(0.3);
+  }
+}
+@keyframes wr-tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(-60%) rotate(-14deg) scale(0.3);
+  }
+}
+@keyframes wr-lit {
+  from {
+    transform: scale(0) rotate(90deg);
+  }
+}
+@keyframes wr-band {
+  to {
+    transform: translateX(-33.333%);
+  }
+}
+@keyframes wr-band-x {
+  to {
+    transform: translateX(calc(var(--u) * -4));
+  }
+}
+@keyframes wr-stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.9) rotate(-6deg);
+  }
+  35% {
+    opacity: 1;
+  }
+}
+@keyframes wr-thud {
+  30% {
+    transform: translateY(calc(var(--u) * 0.6));
+  }
+  60% {
+    transform: translateY(calc(var(--u) * -0.25));
   }
 }
 @keyframes wr-grow-x {
@@ -1731,6 +2307,26 @@
   }
   to {
     stroke-dashoffset: 0;
+  }
+}
+@keyframes wr-trail {
+  from {
+    stroke-dashoffset: var(--wr-tl);
+  }
+  to {
+    stroke-dashoffset: calc(var(--wr-tl) - 1);
+  }
+}
+@keyframes wr-trail-o {
+  0% {
+    opacity: 0;
+  }
+  4%,
+  78% {
+    opacity: 0.3;
+  }
+  100% {
+    opacity: 0;
   }
 }
 @keyframes wr-ride {
@@ -1756,15 +2352,74 @@
     transform: translateX(101%);
   }
 }
-@keyframes wr-badge {
+@keyframes wr-shake {
+  15% {
+    transform: translateX(calc(var(--u) * 0.9)) scale(1.03);
+  }
+  30% {
+    transform: translateX(calc(var(--u) * -0.8)) scale(1.03);
+  }
+  45% {
+    transform: translateX(calc(var(--u) * 0.6)) scale(1.02);
+  }
+  60% {
+    transform: translateX(calc(var(--u) * -0.4)) scale(1.02);
+  }
+  80% {
+    transform: translateX(calc(var(--u) * 0.2));
+  }
+}
+@keyframes wr-flash {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: var(--wr-fl);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes wr-stamp-in {
   from {
     opacity: 0;
-    transform: scale(0.3) rotate(-14deg);
+    transform: rotate(calc(var(--wr-r) + 14deg)) scale(2.2);
+  }
+  25% {
+    opacity: 1;
+  }
+}
+@keyframes wr-dust {
+  from {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.5);
   }
 }
 @keyframes wr-dot {
   from {
     transform: scale(0);
+  }
+}
+@keyframes wr-me {
+  0% {
+    transform: scale(0);
+  }
+  45% {
+    transform: scale(2.2);
+  }
+}
+@keyframes wr-ping {
+  from {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(4);
   }
 }
 @keyframes wr-punch {
@@ -1779,6 +2434,11 @@
   }
   to {
     clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes wr-shine {
+  to {
+    transform: translateX(360%) skewX(-12deg);
   }
 }
 @keyframes wr-drift {
@@ -1812,15 +2472,6 @@
 @keyframes wr-breathe-y {
   to {
     transform: scaleY(1.03);
-  }
-}
-@keyframes wr-sheen {
-  0%,
-  45% {
-    transform: translateX(-160%) skewX(-18deg);
-  }
-  100% {
-    transform: translateX(420%) skewX(-18deg);
   }
 }
 @keyframes wr-pulse {

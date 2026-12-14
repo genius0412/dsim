@@ -1,5 +1,7 @@
 import type { WrappedData } from '../../wrapped';
 import { gameSplit, headlines } from './format';
+import { grainCanvas } from './grain';
+import { BLOBS } from './motion';
 
 /**
  * THE SHARE IMAGE: the summary poster as a 1080×1350 PNG (4:5, the portrait size the big feeds show
@@ -15,7 +17,10 @@ import { gameSplit, headlines } from './format';
  * before the first glyph is drawn, or the canvas silently falls back to a system face.
  *
  * The DSIM mark is the `<Logo>` the summary card draws, serialised, so the image cannot drift from
- * the component.
+ * the component. The depth is the card's too: its soft shapes at rest (`BLOBS.summary`, the same
+ * table `Depth` places them from, each the highlight at 20% falling to nothing at its edge) and the
+ * one grain tile (`grain.ts`). The summary card stops every loop once it has assembled, so what is
+ * on screen is what this draws.
  */
 
 export const SHARE_W = 1080;
@@ -100,7 +105,25 @@ export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null)
   ctx.globalAlpha = 0.12;
   for (let x = 0; x <= SHARE_W; x += tile) ctx.fillRect(Math.round(x), 0, 2, SHARE_H);
   for (let y = SHARE_H; y >= 0; y -= tile) ctx.fillRect(0, Math.round(y) - 2, SHARE_W, 2);
+  // the soft shapes: rings of a little alpha each, so the stack falls off linearly like the card's gradient
+  const u = SHARE_W / 36;
+  ctx.fillStyle = hi;
+  for (const [bx, by, bs] of BLOBS.summary) {
+    const r = (bs * u) / 2;
+    for (let k = 0; k < 20; k++) {
+      ctx.globalAlpha = 0.2 / 20;
+      ctx.beginPath();
+      ctx.arc((bx / 100) * SHARE_W, (by / 100) * SHARE_H, r * (1 - k / 20), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   ctx.globalAlpha = 1;
+  const grain = grainCanvas();
+  const pattern = grain && ctx.createPattern(grain, 'repeat');
+  if (pattern) {
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0, 0, SHARE_W, SHARE_H);
+  }
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
 

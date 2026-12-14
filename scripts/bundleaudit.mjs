@@ -802,7 +802,11 @@ const BASELINE = {
   // and its pauses, swipe), the kinetic type and rolling-digit components, and the per-card entrances
   // in markup. MEASURED 14.47. Lazy, and the stylesheet (5.96 gzip) ships beside it.
   // 2026-12-13: 15.2 -> 12.2, lowered to lock in: the committed tree builds `Wrapped-*.js` at 11.67.
-  wrapped: { gzip: 12.2 * 1000 },
+  // 2026-12-13: 12.2 -> 17.6, raised on purpose: the motion pass (`stage.ts` transition controller:
+  // exit, flood, colour morph, parallax, match cuts, count-ups, the summary's assembly, the cold
+  // open and hold to pause; `grain.ts`; the depth layers). MEASURED 17.05. The stylesheet ships
+  // beside it at 7.78 (was 5.92).
+  wrapped: { gzip: 17.6 * 1000 },
   // 2026-10-01: NEW, the robot importer (lane 3 of `docs/robot-import-plan.md`). MEASURED with
   // `npm run bundleaudit:importer` (the app plus `engineLoader.ts` as an entry, because no screen
   // imports the loader yet; a plain production build reports both routes absent). The engine
