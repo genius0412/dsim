@@ -1655,11 +1655,16 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   the way you are going (additive `translate`, `DEPTH`); the next card's entrance starts 240 ms in and
   continues that direction. Back mirrors forward. A tap mid-change ends the exit at once.
 - **Pattern: the field mat only (owner 2026-12-14: no generic grid, "make it match the field tiles").**
-  `fieldMat.ts` draws the FTC soft tiles with the 3D mat's measured geometry (`renderTiles.ts`:
-  23.502-in joint pitch, the dovetail interlock, X junctions, per-tile tone), copied, not imported, so
-  the lazy 3D chunk stays out. Darkening only, so it takes the card's colour. Four tiles across (a crop
-  of the field): at six a tile is ~60 px on a phone and the tabs blur into a grid. On the title, the
-  summary and the share image only; every other card is fill, shapes and grain.
+  `fieldMat.ts` IMPORTS the 3D mat (`renderTiles.ts`: `tileOutline`, `tileTone`, `TILE_JOINT*`,
+  `TILE_VOID`, `TILE_MAT`) and repeats `buildFloorTexture`'s painter step for step, so the poster is a
+  crop of that texture: the whole field depth fills the height, centred across, +y up. Then it tints:
+  each pixel darkens the card's colour by `1 - grey / TILE_MAT`. A first pass that copied the numbers
+  and redrew the seam was wrong (no fillets, its own hash and weights); do not re-derive the tile.
+  `renderTiles.ts` is pure numbers, so Rollup gives it its own ~1.3 KB chunk (`tiles` in bundleaudit),
+  shared with the 3D floor. The 0.07-in hairline is thickened only where it falls under 1 canvas pixel
+  (`lineScale`, 1.6x at ~9 px/in). Compared top-down against the Extreme 3D field at the same px/in:
+  same seam, teeth, X junctions, mid-run flips and tone order; the 3D adds lighting, so its tile-to-tile
+  spread is larger (7 % against 3 %). On the title, the summary and the share image only.
 - **Each card is paced (owner 2026-12-14: "proper lead ins and longer animations").** Lead-in: the
   card's line (`leads.ts`, one table the owner edits) travels in alone and large on the new colour,
   holds, then moves into the card's label as one move of the same words, shrinking only, and the label

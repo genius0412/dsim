@@ -1,113 +1,99 @@
-/**
- * THE FIELD MAT, as a poster texture: the FTC soft tiles the 3D field draws (`renderTiles.ts` in
- * `src/games/biobuzz/scene/`), at poster scale, in the card's own colour. It is the only pattern on
- * this page, and it is on the title and the summary alone (and the share image, which copies the
- * summary).
- *
- * The numbers are that file's, measured off the field CAD (am-2499 tiles); they are copied rather
- * than imported because the 3D scene is a lazy chunk of its own and this page must not pull it in:
- *   - joints every 23.502 in (a tile less one interlock), six tiles across;
- *   - a DOVETAIL interlock: flats 1.247 in long, 0.81 in apart across the joint, every 2.369 in,
- *     each tab head overhanging its neck (the flank leans back), fillets left out at this scale;
- *   - every junction an X (each run starts and ends on a 45° cut), and every run flips at its
- *     middle on another 45° cut, so a run is point-symmetric about its centre;
- *   - each tile a slightly different tone, darker only (`tileTone`: 0 to -8 %);
- *   - the joint a dark hairline over a softer shade, never anything lighter than the tile.
- *
- * Seams and tones are drawn as darkening (black at low alpha), so the mat takes the card's colour
- * and only deepens it. Widths are exaggerated: a real joint is 0.07 in, under a pixel here.
- *
- * The poster is a CROP of the field, `ACROSS` tiles wide: at six across (the whole field) a tile is
- * about 60 px on a phone and the interlock shrinks to a beaded line, which reads as a grid, not as
- * a field. Four across keeps every proportion of the tile and makes the tabs readable.
- */
-
-/** tiles across the poster's width */
-export const ACROSS = 4;
-
-/** joint pitch, inches */
-const L = 23.502;
-const PERIOD = 2.369;
-const FLAT = 1.247;
-const A = 0.405;
-/** how far a flat runs past its flank's centre: half a flat less a quarter period (the overhang) */
-const E = FLAT / 2 - PERIOD / 4;
-/** a flank's reach either side of its centre, the fillet included (`tileFlankGeometry().clear`) */
-const CLEAR = E + 0.1247;
-
-/** one run from junction to junction, in its own frame: `s` along it (0..L), `t` across */
-function run(sigma: 1 | -1): [number, number][] {
-  const mid = L / 2;
-  const pts: [number, number][] = [
-    [0, 0],
-    [A, sigma * A],
-  ];
-  const lo = Math.ceil((A + CLEAR - mid) / (PERIOD / 2));
-  const hi = Math.floor((L - A - CLEAR - mid) / (PERIOD / 2));
-  for (let n = lo; n <= hi; n++) {
-    const g = mid + (n * PERIOD) / 2;
-    if (n === 0) {
-      pts.push([mid - A, -sigma * A], [mid + A, sigma * A]);
-      continue;
-    }
-    const f = n % 2 === 0 ? sigma : -sigma;
-    pts.push([g + E, -f * A], [g - E, f * A]);
-  }
-  pts.push([L - A, -sigma * A], [L, 0]);
-  return pts;
-}
-
-/** the 3D mat's per-tile hash, so the poster's tiles fall on the same tones */
-function tRand(i: number): number {
-  let t = (i * 0x9e3779b1) >>> 0;
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-}
+import { BB_TILE_SEAMS } from '../../games/biobuzz/config';
+import { tileOutline, tileTone, TILE_JOINT, TILE_JOINT_SHADE, TILE_JOINT_SHADE_W, TILE_JOINT_W, TILE_MAT, TILE_VOID } from '../../games/biobuzz/scene/renderTiles';
 
 /**
- * Draw the mat over whatever is on `ctx`: `ACROSS` tiles across `w`, rows hung from the bottom edge so the
- * card and the share image both end on a whole joint.
+ * THE FIELD MAT, as a poster texture: a crop of EXACTLY the mat the BIOBUZZ 3D field paints
+ * (`buildFloorTexture` in `renderField.ts`, geometry and colours from `renderTiles.ts`), tinted into
+ * the card's colour. Nothing here re-derives the tile: each of the 36 tiles is its own `tileOutline`
+ * polygon in its own `tileTone`, the joint is the same dark hairline over the same softer shade
+ * (`TILE_JOINT*`), and what is not tile inside the wall is `TILE_VOID`, in the same order the 3D
+ * painter uses, in the same orientation (`toTex`: +x right, +y up).
+ *
+ * THE CROP: the field's whole depth fills the poster's height, centred across; so the top and bottom
+ * edges of the poster ARE the field's perimeter (the straight cut with its socket notches), and the
+ * sides cut through tiles, with no seam drawn where the field has none.
+ *
+ * THE TINT: the grey mat is painted first, then every pixel becomes black at `1 - grey / TILE_MAT`,
+ * so a full-tone tile leaves the card's colour untouched and a joint deepens it by exactly the ratio
+ * it darkens the grey mat. The 3D field's look, multiplied into the poster.
+ *
+ * THE LINE WEIGHT is the 3D one in inches, scaled up only when the hairline would fall under one
+ * pixel of the canvas (`lineScale`), both strokes by the same factor.
  */
-export function drawMat(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  const px = w / ACROSS / L;
-  const cols = ACROSS;
-  const rows = Math.ceil(h / (w / ACROSS)) + 1;
-  const y0 = h - rows * L * px;
+
+const lo = BB_TILE_SEAMS[0];
+const hi = BB_TILE_SEAMS[BB_TILE_SEAMS.length - 1];
+const N = BB_TILE_SEAMS.length - 1;
+const grey = (hex: string): number => parseInt(hex.slice(1, 3), 16);
+
+/** how much the joint strokes are thickened at this pixels-per-inch (1 = the 3D weight) */
+export const lineScale = (pxPerIn: number): number => Math.max(1, 1 / (TILE_JOINT_W * pxPerIn));
+
+/** paint the grey mat, exactly as the 3D texture does, onto `ctx` (`w` x `h`, the field's depth across `h`) */
+export function paintGreyMat(ctx: CanvasRenderingContext2D, w: number, h: number): number {
+  const s = h / (hi - lo);
+  const x0 = -w / (2 * s);
+  const at = (x: number, y: number): [number, number] => [(x - x0) * s, (hi - y) * s];
+  const trace = (pts: readonly [number, number][]): void => {
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => {
+      const [px, py] = at(x, y);
+      if (i) ctx.lineTo(px, py);
+      else ctx.moveTo(px, py);
+    });
+    ctx.closePath();
+  };
+  ctx.fillStyle = TILE_VOID;
+  ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, w, h);
   ctx.clip();
-  // the tiles' tones, darker only
-  ctx.fillStyle = 'black';
-  for (let iy = 0; iy < rows; iy++)
-    for (let ix = 0; ix < cols; ix++) {
-      ctx.globalAlpha = 0.11 * tRand(ix * 131 + iy * 7919 + 17);
-      ctx.fillRect(ix * L * px, y0 + iy * L * px, L * px, L * px);
+  const outlines: [number, number][][] = [];
+  for (let iy = 0; iy < N; iy++)
+    for (let ix = 0; ix < N; ix++) {
+      const o = tileOutline(ix, iy);
+      outlines.push(o);
+      ctx.fillStyle = tileTone(ix, iy);
+      trace(o);
+      ctx.fill();
     }
-  // the joints: x runs (constant y) lean one way, y runs the other, which makes each junction an X
-  const along = run(-1);
-  const down = run(1);
-  const path = new Path2D();
-  for (let iy = 0; iy <= rows; iy++)
-    for (let ix = 0; ix < cols; ix++) {
-      const ox = ix * L;
-      const oy = iy * L;
-      along.forEach(([s, t], k) => (k ? path.lineTo : path.moveTo).call(path, (ox + s) * px, y0 + (oy + t) * px));
-    }
-  for (let ix = 1; ix < cols; ix++)
-    for (let iy = 0; iy < rows; iy++) {
-      const ox = ix * L;
-      const oy = iy * L;
-      down.forEach(([s, t], k) => (k ? path.lineTo : path.moveTo).call(path, (ox + t) * px, y0 + (oy + s) * px));
-    }
-  ctx.strokeStyle = 'black';
+  const k = lineScale(s);
   ctx.lineJoin = 'round';
-  ctx.globalAlpha = 0.12;
-  ctx.lineWidth = Math.max(2, w * 0.0065);
-  ctx.stroke(path);
-  ctx.globalAlpha = 0.34;
-  ctx.lineWidth = Math.max(1, w * 0.002);
-  ctx.stroke(path);
+  ctx.strokeStyle = TILE_JOINT_SHADE;
+  ctx.lineWidth = TILE_JOINT_SHADE_W * s * k;
+  for (const o of outlines) {
+    trace(o);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = TILE_JOINT;
+  ctx.lineWidth = TILE_JOINT_W * s * k;
+  for (const o of outlines) {
+    trace(o);
+    ctx.stroke();
+  }
   ctx.restore();
+  return k;
+}
+
+/** draw the mat over whatever is on `ctx`, as darkening only: the poster's own colour, deepened where the grey mat is darker than a tile */
+export function drawMat(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  if (!g) return;
+  paintGreyMat(g, w, h);
+  const img = g.getImageData(0, 0, w, h);
+  const d = img.data;
+  const top = grey(TILE_MAT);
+  for (let i = 0; i < d.length; i += 4) {
+    const a = 1 - d[i] / top;
+    d[i] = 0;
+    d[i + 1] = 0;
+    d[i + 2] = 0;
+    d[i + 3] = a > 0 ? Math.round(a * 255) : 0;
+  }
+  g.putImageData(img, 0, 0);
+  ctx.drawImage(c, 0, 0);
 }

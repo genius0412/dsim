@@ -98,7 +98,7 @@ export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null)
   const M = 88; // outer margin
   const W = SHARE_W - 2 * M;
 
-  // the field, and the mat over it: the card's own `FieldMat`, the same tiles across, hung from the foot
+  // the field, and the mat over it: the card's own `FieldMat` (the field's depth fills the height)
   solid(fill);
   ctx.fillRect(0, 0, SHARE_W, SHARE_H);
   drawMat(ctx, SHARE_W, SHARE_H);

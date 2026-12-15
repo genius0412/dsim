@@ -62,6 +62,9 @@
  *                content scans. ⚠️ THIS BUCKET IS WHY THE SPLIT HOLDS: without a route of its
  *                own the console's growth would land in `other`, whose near-zero baseline is
  *                meant to catch a chunk nobody meant to create.
+ *   tiles      — THE FIELD MAT'S GEOMETRY (`renderTiles-*.js`, 2026-12-14): the BIOBUZZ soft tiles'
+ *                measured outlines, tones and joint weights, shared by the 3D floor and the card page's
+ *                poster mat, so Rollup splits it out of both. Pure numbers, no three.js.
  *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
  *                a year. Lazy for the reason `admin` is, matched by FILENAME before the content scans.
  *   postfx     — BIOBUZZ 3D's POST-PROCESSING (`renderPost-*.js`, 2026-09-27): ambient occlusion and
@@ -219,6 +222,9 @@ function routeFor(file, buf) {
   // `src/ui/wrapped/Wrapped.tsx` (the cards, the figures, the share-image drawer and the two sample
   // years), and Vite names the chunk after it. Main carries the route, `wrappedOpen` and two buttons.
   if (/^Wrapped-[^/]*\.js$/.test(base)) return 'wrapped';
+  // The field mat's tile geometry, by FILENAME: `renderTiles.ts` is imported by the 3D floor and by
+  // the card page's poster mat (`src/ui/wrapped/fieldMat.ts`), so it is its own shared chunk.
+  if (/^renderTiles-[^/]*\.js$/.test(base)) return 'tiles';
   // The post-processing chunk (AO + bloom), by FILENAME: Vite names it after `renderPost.ts`, and
   // it imports three.js from `renderScene-*.js` instead of containing it, so no content marker
   // here would recognise it. If a future chunking ever merged it into the scene chunk, the name
@@ -811,7 +817,12 @@ const BASELINE = {
   // 2026-12-14: 17.6 -> 18.6, raised on purpose: the field mat drawn from the 3D tiles' geometry
   // (`fieldMat.ts`), the lead-in table and hand-off (`leads.ts`, `leadIn`), the paced scripts and the
   // skip-to-rest tap. MEASURED 18.39.
-  wrapped: { gzip: 18.6 * 1000 },
+  // 2026-12-14: 18.6 -> 18.4, lowered to lock in: the mat now draws from `renderTiles.ts` (its own
+  // chunk, `tiles`) instead of a copy. MEASURED 18.28.
+  wrapped: { gzip: 18.4 * 1000 },
+  // 2026-12-14: NEW, the field mat's tile geometry (`renderTiles.ts`), split out when the card page
+  // began drawing its poster mat from it. MEASURED 1.29.
+  tiles: { gzip: 1.35 * 1000 },
   // 2026-10-01: NEW, the robot importer (lane 3 of `docs/robot-import-plan.md`). MEASURED with
   // `npm run bundleaudit:importer` (the app plus `engineLoader.ts` as an entry, because no screen
   // imports the loader yet; a plain production build reports both routes absent). The engine
