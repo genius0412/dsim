@@ -63,19 +63,32 @@ export function bezier([x1, y1, x2, y2]: Curve): (p: number) => number {
 }
 
 /** the old card's content leaves in this long */
-export const EXIT_MS = 440;
+export const EXIT_MS = 640;
 /** the next card's own entrance starts this far into the change, while the old one is still going */
-export const ENTER_MS = 170;
+export const ENTER_MS = 240;
 /** the colour field: the soft shape sweeps through, and the new field dissolves in under it */
-export const SWEEP_MS = 960;
-export const FILL_AT = 120;
-export const FILL_MS = 760;
+export const SWEEP_MS = 1300;
+export const FILL_AT = 160;
+export const FILL_MS = 1050;
 /** the soft shapes move to the next card's places, as one camera move */
-export const SHAPES_MS = 1400;
+export const SHAPES_MS = 1900;
 /** what the first card waits when there is no cold open */
 export const FIRST_MS = 120;
 /** under reduced motion, a card change is a cross-fade this long */
 export const FADE_MS = 180;
+/**
+ * A card's pace, from the start of its entrance: its LEAD-IN line (`leads.ts`) travels in alone and
+ * large once the old card has mostly gone (`LEAD_AT`), holds, then moves up into the card's label; the hero arrives and counts (`REVEAL_AT`); the
+ * details and figures build in behind it (`BUILD_AT`); then the card holds, quiet, until its time
+ * is up. A first tap while the lead-in is moving lands the card at rest; a second moves on.
+ */
+export const LEAD_AT = 200;
+export const LEAD_IN_MS = 1000;
+export const LEAD_MOVE_AT = 1250;
+export const LEAD_MOVE_MS = 1000;
+export const REVEAL_AT = 2150;
+export const BUILD_AT = 3350;
+
 /** a press held this long is a pause, not a tap */
 export const HOLD_MS = 180;
 
@@ -93,20 +106,21 @@ export const COLD_END = COLD_BLOOM + COLD_FLIGHT;
 export function dwellMs(id: WrappedCardId, both = false): number {
   switch (id) {
     case 'title':
+      return 8000;
     case 'game':
     case 'badges':
-      return 6500;
+      return 10500;
     case 'time':
-      return 7000;
     case 'best':
     case 'standing':
+      return 11000;
     case 'community':
-      return 7500;
+      return 11500;
     case 'people':
-      return both ? 8500 : 7500;
+      return both ? 13000 : 11500;
     case 'ranked':
     case 'rhythm':
-      return 8500;
+      return 12500;
     case 'summary':
       return 0;
   }

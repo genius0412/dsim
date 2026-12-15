@@ -1652,9 +1652,23 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   Slow drift on the shapes is the only ambient motion; it stops on the summary so the screen is the PNG.
   The grain is one tile drawn once on a canvas (`grain.ts`). No animated blur or filter.
 - **A change of card is `runChange`, one path.** The old card fades out while its layers keep moving
-  the way you are going (additive `translate`, `DEPTH`); the next card's entrance starts 170 ms in and
+  the way you are going (additive `translate`, `DEPTH`); the next card's entrance starts 240 ms in and
   continues that direction. Back mirrors forward. A tap mid-change ends the exit at once.
-- **Entrances are `SCRIPTS`, one gesture per card** (0.9 to 1.6 s, 40 to 90 ms apart, hero first).
+- **Pattern: the field mat only (owner 2026-12-14: no generic grid, "make it match the field tiles").**
+  `fieldMat.ts` draws the FTC soft tiles with the 3D mat's measured geometry (`renderTiles.ts`:
+  23.502-in joint pitch, the dovetail interlock, X junctions, per-tile tone), copied, not imported, so
+  the lazy 3D chunk stays out. Darkening only, so it takes the card's colour. Four tiles across (a crop
+  of the field): at six a tile is ~60 px on a phone and the tabs blur into a grid. On the title, the
+  summary and the share image only; every other card is fill, shapes and grain.
+- **Each card is paced (owner 2026-12-14: "proper lead ins and longer animations").** Lead-in: the
+  card's line (`leads.ts`, one table the owner edits) travels in alone and large on the new colour,
+  holds, then moves into the card's label as one move of the same words, shrinking only, and the label
+  fades in under it (`leadIn`). The label at rest IS the line, so a reader hears it once. Then the hero
+  travels in and counts (`REVEAL_AT` 2.15 s), the details build (`BUILD_AT` 3.35 s, to about 6 s), and
+  the card holds. `dwellMs` 10.5 to 13 s, ~2 min for the full story. A first tap or key while the
+  lead-in moves lands the card at rest (`Entrance.settle`); the next one moves on. The title has no
+  lead-in (the cold open is its opening). The summary's actions fade in with its build.
+- **Entrances are `SCRIPTS`** (travels 1.3 to 1.7 s, items 90 to 220 ms apart).
   ⚠️ Each animation is ONE keyframe with `offset: 0` and `fill: 'backwards'`: the end is the element's
   own resting style, so nothing snaps when it ends. A lone keyframe WITHOUT `offset: 0` is read as the
   END keyframe and the animation runs backwards; that shipped for one build.
@@ -1667,10 +1681,9 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   the mark and spread as the title's colour blooms from it; the mark lands in the title's logo box.
 - **Reduced motion:** a 180 ms cross-fade, final values, no loops, no cold open, no auto-advance (the
   segments are a step indicator); the colour still changes.
-- **Measured** (2026-12-14, offscreen Electron, 4x CPU throttle, 390x844): p95 frame 16.8 ms through
-  every change, forward and back; the worst single frame 33 ms, once. Layout at rest: every element of
-  every card, read when its entrance ends, 600 ms and 3 s later, forward, back and across a hold, at
-  390x844 and 1366x768: 0 px.
+- **Measured** (2026-12-14, offscreen Electron, 4x CPU throttle, 390x844): p95 frame 16.8 ms through every change and entrance; the worst single frame 67 ms, once, on standing to community. Layout at
+  rest: every element of every card, read when its entrance ends, 600 ms and 3 s later, forward, back,
+  after a lead-in skip tap and across a hold, at 390x844 and 1366x768: 0 px.
 - **Rules it keeps.** Only `transform`, `translate`, `scale` and `opacity` animate (and the rating line's dash). Bars start at 0; the rating line is the one figure on its own
   range, with its ends and peak printed, and it is drawn in measured pixels (a stretched viewBox needs
   `non-scaling-stroke`, which breaks the dash draw into dashes). Figures are drawn in the poster's own

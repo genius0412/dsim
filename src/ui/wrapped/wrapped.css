@@ -478,25 +478,34 @@
   --wr-c: var(--ds-viz-3);
 }
 
-/* the FTC mat: square 6-wide tiles, seams in a faint ink. Thirteen rows, hung one below the card's
-   foot, so it covers the poster wherever the grid's rows fall */
-.wr-tiles {
-  --wr-seam: color-mix(in srgb, var(--wr-ink) 12%, var(--wr-fill));
-  --wr-tile: calc(100cqw / 6);
+/* the field mat (`fieldMat.ts`): the FTC soft tiles, drawn on a canvas behind the title and the
+   summary as darkening only, so it takes the card's colour */
+.wr-mat {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(-1 * var(--wr-tile));
-  height: calc(13 * var(--wr-tile));
+  inset: 0;
+  width: 100%;
+  height: 100%;
   z-index: -1;
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  grid-template-rows: repeat(13, 1fr);
+  pointer-events: none;
 }
-.wr-tiles > i {
-  display: block;
-  border-top: 1px solid var(--wr-seam);
-  border-left: 1px solid var(--wr-seam);
+/* a card's lead-in (`leads.ts`): alone and large on the new colour, then up into the label, where
+   the label takes over (`stage.ts`). At rest it is not there: only its animation shows it */
+.wr-lead {
+  position: absolute;
+  left: var(--wr-px);
+  right: var(--wr-px);
+  top: 38%;
+  z-index: 2;
+  margin: 0;
+  font-size: calc(var(--u) * 5.6);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+  text-wrap: balance;
+  color: var(--wr-ink);
+  opacity: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
 }
 /* the title's band of game words, two faint rows on a slant behind the year */
 .wr-wordband {
@@ -1637,8 +1646,9 @@
   .wr-world.still .wr-drift {
     animation: none;
   }
+  /* the summary's actions come with its build, after its lead-in (`BUILD_AT` in motion.ts) */
   .wr-actions {
-    animation: wr-fade 600ms var(--wr-ease-io) 400ms both;
+    animation: wr-fade 800ms var(--wr-ease-io) 3400ms both;
   }
 }
 @keyframes wr-drift {

@@ -2,6 +2,7 @@ import type { WrappedCardId } from '../../wrapped';
 import {
   bezier,
   BLOBS,
+  BUILD_AT,
   C_OUT,
   COLD_BLOOM,
   COLD_END,
@@ -12,8 +13,13 @@ import {
   FILL_AT,
   FILL_MS,
   IO,
+  LEAD_AT,
+  LEAD_IN_MS,
+  LEAD_MOVE_AT,
+  LEAD_MOVE_MS,
   OUT,
   QUINT,
+  REVEAL_AT,
   SHAPES_MS,
   SWEEP_MS,
   type Box,
@@ -301,155 +307,215 @@ interface Script {
   g?: Grow[];
 }
 
-/** one gesture per card. The hero moves first; everything else rides the same curve behind it */
+const R = REVEAL_AT;
+const B = BUILD_AT;
+
+/**
+ * Each card's pace (`motion.ts`): the lead-in line is not in here, `enterCard` runs it for any card
+ * that has one; the label it lands in is not either. From `REVEAL_AT` the hero travels in and counts;
+ * from `BUILD_AT` the rest builds behind it. The title has no lead-in (the cold open is its opening),
+ * so it starts at once.
+ */
 const SCRIPTS: Record<WrappedCardId, Script> = {
   title: {
     t: [
-      ['.wr-tiles', 0, 3, 0, 1, 1500],
-      ['.wr-wordband', 40, 8, 0, 1, 1500],
-      ['.wr-mark', 70, 9],
-      ['.wr-title .wr-eyebrow', 60, 10],
-      ['.wr-title .wr-yl', 0, 15, 0, 0.94, 1100, 80],
-      ['.wr-who > *', 170, 10, 0, 1, 1000, 60],
+      ['.wr-mat', 0, 3, 0, 1, 2000],
+      ['.wr-wordband', 60, 8, 0, 1, 2000],
+      ['.wr-mark', 90, 9, 0, 1, 1400],
+      ['.wr-title .wr-eyebrow', 80, 10, 0, 1, 1400],
+      ['.wr-title .wr-yl', 0, 15, 0, 0.94, 1500, 110],
+      ['.wr-who > *', 280, 10, 0, 1, 1400, 90],
     ],
   },
   time: {
     t: [
-      ['.wr-hl, .wr-hero:not(.stack)', 0, 14, 0, 1, 1100, 80],
-      ['.wr-eyebrow', 50, 9],
-      ['.wr-hero-unit', 110, 5],
-      ['.wr-line', 120, 11],
-      ['.wr-split-bar', 160, 8, 0, 1, 1100],
-      ['.wr-legend li', 230, 8, 0, 1, 1000, 60],
-      ['.wr-fig > .wr-values', 330, 8],
+      ['.wr-hl, .wr-hero:not(.stack)', R, 14, 0, 1, 1700, 160],
+      ['.wr-hero-unit', R + 200, 5, 0, 1, 1400],
+      ['.wr-line', B, 11, 0, 1, 1300],
+      ['.wr-split-bar', B + 250, 8, 0, 1, 1400],
+      ['.wr-legend li', B + 600, 8, 0, 1, 1300, 110],
+      ['.wr-fig > .wr-values', B + 1100, 8, 0, 1, 1300],
     ],
-    g: [['.wr-split-seg', 280, 'x', 1100, 90]],
+    g: [['.wr-split-seg', B + 450, 'x', 1500, 150]],
   },
   game: {
     t: [
-      ['.wr-rings > i', 0, 0, 0, 0.55, 1700, 90],
-      ['.wr-hero.word', 0, 9, 0, 0.92, 1150],
-      ['.wr-eyebrow', 60, 9],
-      ['.wr-hero:not(.word)', 80, 13, 0, 1, 1100],
-      ['.wr-hero-unit', 150, 5],
-      ['.wr-chip', 190, 9],
-      ['.wr-rows li', 230, 7, 0, 1, 1000, 70],
+      ['.wr-rings > i', R - 300, 0, 0, 0.55, 2400, 150],
+      ['.wr-hero.word', R, 9, 0, 0.92, 1600],
+      ['.wr-hero:not(.word)', R + 280, 13, 0, 1, 1700],
+      ['.wr-hero-unit', R + 480, 5, 0, 1, 1400],
+      ['.wr-chip', B + 250, 9, 0, 1, 1300],
+      ['.wr-rows li', B + 550, 7, 0, 1, 1300, 120],
     ],
-    g: [['.wr-row-fill', 320, 'x', 1100, 70]],
+    g: [['.wr-row-fill', B + 750, 'x', 1500, 120]],
   },
   best: {
     t: [
-      ['.wr-hero', 0, 7, 5, 1, 1150],
-      ['.wr-eyebrow', 50, 9],
-      ['.wr-line', 110, 10],
-      ['.wr-place', 170, 9],
-      ['.wr-rise-col', 150, 9, 0, 1, 1100, 90],
-      ['.wr-fig > .wr-values', 320, 8],
+      ['.wr-hero', R, 7, 5, 1, 1700],
+      ['.wr-line', B, 10, 0, 1, 1300],
+      ['.wr-place', B + 250, 9, 0, 1, 1300],
+      ['.wr-rise-col', B + 500, 9, 0, 1, 1400, 150],
+      ['.wr-fig > .wr-values', B + 1200, 8, 0, 1, 1300],
     ],
-    g: [['.wr-rise-bar', 220, 'y', 1200, 150]],
+    g: [['.wr-rise-bar', B + 650, 'y', 1600, 220]],
   },
   ranked: {
     t: [
-      ['.wr-hero', 0, 14, 0, 1, 1100],
-      ['.wr-eyebrow', 50, 9],
-      ['.wr-line', 100, 11],
-      ['.wr-fig-label', 140, 9],
-      ['.wr-spark', 160, 9, 0, 1, 1200],
-      ['.wr-fig > .wr-values', 320, 8],
+      ['.wr-hero', R, 14, 0, 1, 1700],
+      ['.wr-line', B, 11, 0, 1, 1300],
+      ['.wr-fig-label', B + 250, 9, 0, 1, 1300],
+      ['.wr-spark', B + 350, 9, 0, 1, 1500],
+      ['.wr-fig > .wr-values', B + 1400, 8, 0, 1, 1300],
     ],
     g: [
-      ['.wr-spark-area', 420, 'o', 900],
-      ['.wr-spark-line', 280, 'd', 1300],
-      ['.wr-spark-start', 260, 'p', 800],
-      ['.wr-spark-pk, .wr-spark-peak', 1150, 'p', 800],
+      ['.wr-spark-area', B + 900, 'o', 1300],
+      ['.wr-spark-line', B + 500, 'd', 2000],
+      ['.wr-spark-start', B + 450, 'p', 1000],
+      ['.wr-spark-pk, .wr-spark-peak', B + 2200, 'p', 1000],
     ],
   },
   people: {
     t: [
-      ['.wr-half:first-of-type .wr-hero', 0, 14, 0, 1, 1100],
-      ['.wr-half:first-of-type .wr-eyebrow', 50, 9],
-      ['.wr-half:first-of-type .wr-line', 100, 11],
-      ['.wr-half:first-of-type .wr-fig, .wr-half:first-of-type .wr-together', 160, 9, 0, 1, 1100],
-      ['.wr-half + .wr-half', 110, 22, 0, 1, 1300],
-      ['.wr-half + .wr-half .wr-eyebrow', 200, 6],
-      ['.wr-half + .wr-half .wr-hero', 180, 8, 0, 1, 1100],
-      ['.wr-half + .wr-half .wr-together', 250, 8, 0, 1, 1100],
+      ['.wr-half:first-of-type .wr-hero', R, 14, 0, 1, 1700],
+      ['.wr-half:first-of-type .wr-line', B - 400, 11, 0, 1, 1300],
+      ['.wr-half:first-of-type .wr-fig, .wr-half:first-of-type .wr-together', B - 200, 9, 0, 1, 1400],
+      ['.wr-half + .wr-half', B + 300, 22, 0, 1, 1700],
+      ['.wr-half + .wr-half .wr-eyebrow', B + 550, 6, 0, 1, 1300],
+      ['.wr-half + .wr-half .wr-hero', B + 500, 8, 0, 1, 1500],
+      ['.wr-half + .wr-half .wr-together', B + 750, 8, 0, 1, 1500],
     ],
-    g: [['.wr-h2h-bar', 270, 'x', 1100]],
+    g: [['.wr-h2h-bar', B, 'x', 1500]],
   },
   rhythm: {
     t: [
-      ['.wr-hero', 0, 14, 0, 1, 1100],
-      ['.wr-eyebrow', 50, 9],
-      ['.wr-hero-unit', 110, 5],
-      ['.wr-values', 130, 10],
-      ['.wr-fig-label', 170, 9, 0, 1, 1000, 160],
-      ['.wr-cols', 190, 7, 0, 1, 1100, 160],
+      ['.wr-hero', R, 14, 0, 1, 1700],
+      ['.wr-hero-unit', R + 200, 5, 0, 1, 1400],
+      ['.wr-values', B, 10, 0, 1, 1300],
+      ['.wr-fig-label', B + 300, 9, 0, 1, 1300, 550],
+      ['.wr-cols', B + 350, 7, 0, 1, 1400, 550],
     ],
     g: [
-      ['.wr-cols.months .wr-col-bar', 250, 'y', 1000, 35],
-      ['.wr-cols.hours .wr-col-bar', 430, 'y', 900, 12],
-      ['.wr-col-val', 760, 'o', 700],
+      ['.wr-cols.months .wr-col-bar', B + 450, 'y', 1300, 50],
+      ['.wr-cols.hours .wr-col-bar', B + 950, 'y', 1200, 18],
+      ['.wr-col-val', B + 1700, 'o', 900],
     ],
   },
   badges: {
     t: [
-      ['.wr-hero', 0, 14, 0, 1, 1100],
-      ['.wr-eyebrow', 50, 9],
-      ['.wr-hero-unit', 110, 5],
-      ['.wr-badges li', 160, 4, 6, 0.9, 1200, 80],
+      ['.wr-hero', R, 14, 0, 1, 1700],
+      ['.wr-hero-unit', R + 200, 5, 0, 1, 1400],
+      ['.wr-badges li', B, 4, 6, 0.9, 1500, 220],
     ],
   },
   standing: {
     t: [
-      ['.wr-tophero-pre', 0, 12, 0, 1, 1100],
-      ['.wr-tophero-n', 60, 15, 0, 0.94, 1150],
-      ['.wr-eyebrow', 40, 9],
-      ['.wr-line', 130, 10],
-      ['.wr-dots', 170, 8, 0, 1, 1200],
+      ['.wr-tophero-pre', R, 12, 0, 1, 1600],
+      ['.wr-tophero-n', R + 140, 15, 0, 0.94, 1700],
+      ['.wr-line', B, 10, 0, 1, 1300],
+      ['.wr-dots', B + 200, 8, 0, 1, 1500],
     ],
-    g: [['.wr-dots i', 300, 'p', 700, 22]],
+    g: [['.wr-dots i', B + 500, 'p', 900, 35]],
   },
   community: {
     t: [
-      ['.wr-hero', 0, 14, 0, 1, 1100],
-      ['.wr-eyebrow', 50, 9],
-      ['.wr-hero-unit', 110, 5],
-      ['.wr-line', 120, 11],
-      ['.wr-stats > div', 160, 10, 0, 1, 1100, 80],
-      ['.wr-band', 230, 18, 0, 1, 1300, 90],
+      ['.wr-hero', R, 14, 0, 1, 1700],
+      ['.wr-hero-unit', R + 200, 5, 0, 1, 1400],
+      ['.wr-line', B, 11, 0, 1, 1300],
+      ['.wr-stats > div', B + 250, 10, 0, 1, 1500, 140],
+      ['.wr-band', B + 700, 18, 0, 1, 1600, 140],
     ],
   },
   summary: {
     t: [
-      ['.wr-tiles', 0, 3, 0, 1, 1500],
-      ['.wr-summary .wr-yl', 0, 15, 0, 0.95, 1100, 80],
-      ['.wr-mark', 60, 9],
-      ['.wr-summary-head .wr-eyebrow', 80, 10],
-      ['.wr-summary-head .wr-name', 140, 11],
-      ['.wr-summary-head .wr-user', 190, 10],
-      ['.wr-grid > div', 210, 8, 2, 1, 1100, 50],
-      ['.wr-summary-foot', 400, 8],
+      ['.wr-mat', R - 600, 3, 0, 1, 2000],
+      ['.wr-summary .wr-yl', R, 15, 0, 0.95, 1600, 120],
+      ['.wr-mark', R + 150, 9, 0, 1, 1400],
+      ['.wr-summary-head .wr-name', R + 300, 11, 0, 1, 1500],
+      ['.wr-summary-head .wr-user', R + 400, 10, 0, 1, 1400],
+      ['.wr-grid > div', B, 8, 2, 1, 1400, 90],
+      ['.wr-summary-foot', B + 700, 8, 0, 1, 1400],
     ],
-    g: [['.wr-strip-seg', 480, 'x', 1000, 70]],
+    g: [['.wr-strip-seg', B + 800, 'x', 1400, 110]],
   },
 };
 
 /** the summary's last part lands at about this long after its entrance starts */
-export const SUMMARY_SETTLED = 1600;
+export const SUMMARY_SETTLED = BUILD_AT + 2500;
 
 /** a dot's place in the standing card's diagonal wave: its column plus its row */
 const wave = (i: number): number => (i % 10) + Math.floor(i / 10);
 
+/** a card's entrance, running: `settle()` lands it at rest, `leading()` is true while its lead-in moves */
+export interface Entrance {
+  cancel: () => void;
+  settle: () => void;
+  leading: () => boolean;
+}
+
+/**
+ * THE LEAD-IN: the line travels in alone and large, holds, then moves into the card's label (`.wr-eb`)
+ * as ONE move of the same words, shrinking as it goes (never above its own size), and the label
+ * takes over as it lands. The line rests invisible (`.wr-lead` is opacity 0), so nothing has to be
+ * put back when it ends.
+ */
+function leadIn(card: HTMLElement, start: number, dir: number, u: number, out: Animation[]): Animation | null {
+  const t0 = start + LEAD_AT;
+  const lead = card.querySelector<HTMLElement>(':scope > .wr-lead');
+  const label = card.querySelector<HTMLElement>('.wr-eb');
+  const head = label?.closest<HTMLElement>('.wr-eyebrow');
+  if (!lead || !label || !head) return null;
+  const lb = boxIn(lead, card);
+  const tb = boxIn(label, card);
+  const ls = getComputedStyle(lead);
+  const k = Math.min(1, parseFloat(getComputedStyle(label).fontSize) / Math.max(1, parseFloat(ls.fontSize)));
+  const line = parseFloat(ls.lineHeight) || parseFloat(ls.fontSize) * 1.15;
+  const dx = tb.x - lb.x;
+  const dy = tb.y + tb.h / 2 - (lb.y + (k * line) / 2);
+  const T = LEAD_MOVE_AT + LEAD_MOVE_MS;
+  const x0 = dir ? dir * 10 * u : 0;
+  const y0 = dir ? 0 : 4 * u;
+  const move = anim(
+    lead,
+    [
+      { translate: `${x0.toFixed(1)}px ${y0.toFixed(1)}px`, scale: '1', offset: 0, easing: OUT },
+      { translate: '0px 0px', scale: '1', offset: LEAD_IN_MS / T },
+      { translate: '0px 0px', scale: '1', offset: LEAD_MOVE_AT / T, easing: IO },
+      { translate: `${dx.toFixed(1)}px ${dy.toFixed(1)}px`, scale: k.toFixed(4), offset: 1 },
+    ],
+    { duration: T, delay: t0 },
+  );
+  out.push(
+    move,
+    anim(
+      lead,
+      [
+        { opacity: 0, offset: 0, easing: QUINT },
+        { opacity: 1, offset: 700 / T },
+        { opacity: 1, offset: (LEAD_MOVE_AT + LEAD_MOVE_MS * 0.5) / T, easing: IO },
+        { opacity: 0, offset: 1 },
+      ],
+      { duration: T, delay: t0 },
+    ),
+  );
+  // the label comes in under the arriving line, from a little way along the line's own path
+  const from = `${((lb.x - tb.x) * 0.06).toFixed(1)}px ${((lb.y - tb.y) * 0.06).toFixed(1)}px`;
+  const at = t0 + LEAD_MOVE_AT + LEAD_MOVE_MS * 0.4;
+  out.push(
+    anim(head, [{ translate: from, offset: 0 }], { duration: LEAD_MOVE_MS * 0.6, delay: at, easing: OUT, fill: 'backwards' }),
+    anim(head, [{ opacity: 0, offset: 0 }], { duration: LEAD_MOVE_MS * 0.6, delay: at, easing: IO, fill: 'backwards' }),
+  );
+  return move;
+}
+
 /**
  * Start a card's entrance, `t0` ms from now, travelling along `dir` (1 forward, -1 back, 0 none).
- * The return cancels it.
  */
-export function enterCard(card: HTMLElement, id: WrappedCardId, t0: number, dir: number): () => void {
+export function enterCard(card: HTMLElement, id: WrappedCardId, t0: number, dir: number): Entrance {
   const out: Animation[] = [];
   const u = card.clientWidth / 36;
   const clock = new Map<Element, [number, number]>();
   const s = SCRIPTS[id];
+  const lead = leadIn(card, t0, dir, u, out);
   // the cold open lands the title's mark itself (`runCold`); only the word beside it fades up
   const travel = id === 'title' && dir === 0 ? s.t.map((t): Travel => (t[0] === '.wr-mark' ? ['.wr-wordmark', 140, 6] : t)) : s.t;
   for (const [sel, at, dx, dy = 0, sc = 1, dur = 1000, each = 60] of travel) {
@@ -461,7 +527,6 @@ export function enterCard(card: HTMLElement, id: WrappedCardId, t0: number, dir:
       if (sc < 1) from.scale = String(sc);
       out.push(
         anim(el, [{ ...from, offset: 0 }], { duration: dur, delay, easing: OUT, fill: 'backwards' }),
-        // the opacity comes in fast, so the new card is readable as soon as the old one has gone
         anim(el, [{ opacity: 0, offset: 0 }], { duration: Math.round(dur * 0.45), delay, easing: QUINT, fill: 'backwards' }),
       );
       clock.set(el, [delay, dur]);
@@ -487,8 +552,14 @@ export function enterCard(card: HTMLElement, id: WrappedCardId, t0: number, dir:
     const a = count(el, delay, dur);
     if (a) out.push(a);
   });
-  return () => {
-    for (const a of out) a.cancel();
+  return {
+    cancel: () => {
+      for (const a of out) a.cancel();
+    },
+    settle: () => {
+      for (const a of out) end(a);
+    },
+    leading: () => !!lead && (lead.playState === 'running' || lead.playState === 'paused'),
   };
 }
 
@@ -504,7 +575,7 @@ export interface Flight {
 /** how far each layer of a card travels on the way out, as a share of the nearest layer's: the
  * background least, so the card leaves with depth */
 const DEPTH: [string, number][] = [
-  ['.wr-tiles, .wr-rings, .wr-wordband, .wr-depth', 0.4],
+  ['.wr-mat, .wr-rings, .wr-wordband, .wr-depth', 0.4],
   ['.wr-fig, .wr-values, .wr-stats, .wr-bands, .wr-grid, .wr-summary-foot, .wr-chip, .wr-place, .wr-who, .wr-half', 0.75],
   ['.wr-eyebrow, .wr-hero, .wr-line, .wr-mark, .wr-title-mid, .wr-summary-head', 1],
 ];

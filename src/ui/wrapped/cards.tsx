@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode, Ref } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { PLAYTIME_SINCE, type WrappedCardId, type WrappedData } from '../../wrapped';
 import { BADGE_LABELS, isBadgeId, type BadgeId } from '../../badges';
 import { GAME_IDS } from '../../games/types';
@@ -7,6 +7,8 @@ import { Logo } from '../Logo';
 import { ColumnBars, DotGrid, HeadToHead, RiseBars, RowBars, Sparkline, SplitBar } from './charts';
 import { at, drivetrainName, fmtAt, fmtDay, fmtHM, fmtInt, gameName, gameSplit, MONTHS, MONTHS_LONG, modeName, peakIndex, winLoss } from './format';
 import { BLOBS } from './motion';
+import { drawMat } from './fieldMat';
+import { LEADS, leadOf } from './leads';
 
 /**
  * THE CARDS. One per `WrappedCardId`, each a poster: an eyebrow with the card's number, one hero
@@ -24,6 +26,7 @@ import { BLOBS } from './motion';
  * copy is `aria-hidden`.
  *
  * Copy: labels and values. No sentences, no exclamation marks, no verdicts on the player's year.
+ * A card's label is its lead-in line (`leads.ts`), so the line it opens on is the line it rests on.
  */
 
 /** the day `play_counts` began counting every game (`WrappedData.community.games`) */
@@ -123,7 +126,7 @@ export const Eyebrow = ({ n, children }: { n?: number; children: string }) => (
         <span className="wr-sep"> · </span>
       </span>
     )}
-    {children}
+    <span className="wr-eb">{children}</span>
   </h2>
 );
 const Line = ({ children }: { children: string }) => <p className="wr-line">{children}</p>;
@@ -142,14 +145,25 @@ function Values({ items }: { items: { label: string; value: ReactNode }[] }) {
   );
 }
 
-/** the FTC mat: 6-wide square tiles behind the title and summary; it arrives as one layer */
-export const Tiles = () => (
-  <span className="wr-tiles" aria-hidden="true">
-    {Array.from({ length: 78 }, (_, i) => (
-      <i key={i} />
-    ))}
-  </span>
-);
+/**
+ * THE FIELD MAT behind the title and the summary (`fieldMat.ts`): drawn once on a canvas at the
+ * card's size, never animated but as one layer. The card is always 9:16, so a later resize only
+ * scales it.
+ */
+export function FieldMat() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = ref.current;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return;
+    // drawn at twice the card's size at least, so the interlock stays crisp on a 1x screen
+    const w = Math.min(1600, Math.round(Math.max(c.clientWidth, 360) * Math.max(2, window.devicePixelRatio || 1)));
+    c.width = w;
+    c.height = Math.round((w * 16) / 9);
+    drawMat(ctx, c.width, c.height);
+  }, []);
+  return <canvas ref={ref} className="wr-mat" aria-hidden="true" />;
+}
 
 /**
  * DEPTH for a poster drawn over the stage's own (the partner's band, under the rival): its soft
@@ -228,6 +242,7 @@ function TopHero({ top }: { top: number }) {
 
 /** `pos` is the card's 1-based place in this player's run, printed in its eyebrow */
 export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, pos = 0): CardView {
+  const lead = leadOf(id, d) ?? '';
   switch (id) {
     case 'title':
       return {
@@ -235,7 +250,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
         speech: `DSIM Wrapped ${d.year}. ${d.handle}${d.username ? `, @${d.username}` : ''}.`,
         body: (
           <>
-            <Tiles />
+            <FieldMat />
             <WordBand />
             <div className="wr-title">
               <Mark />
@@ -263,10 +278,10 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
       const line = `${fmtInt(d.totals.matches)} matches${timed ? ` · since ${fmtDay(PLAYTIME_SINCE)}` : ''}`;
       return {
         label: 'Time on the field',
-        speech: `Time on the field. ${timed ? fmtHM(d.totals.seconds) : `${fmtInt(d.totals.matches)} matches`}. ${line}.`,
+        speech: `${lead} ${timed ? fmtHM(d.totals.seconds) : `${fmtInt(d.totals.matches)} matches`}. ${line}.`,
         body: (
           <>
-            <Eyebrow n={pos}>{timed ? 'Time on the field' : 'Matches'}</Eyebrow>
+            <Eyebrow n={pos}>{lead}</Eyebrow>
             {timed ? (
               <Hero units text={fmtHM(d.totals.seconds)} />
             ) : (
@@ -294,7 +309,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
       }));
       return {
         label: 'Most played',
-        speech: `Most played. ${gameName(top.game)}. ${fmtInt(mine)} matches. ${drivetrainName(top.drivetrain)}, ${fmtInt(top.drivetrainMatches)} matches.`,
+        speech: `${lead} ${gameName(top.game)}. ${fmtInt(mine)} matches. ${drivetrainName(top.drivetrain)}, ${fmtInt(top.drivetrainMatches)} matches.`,
         body: (
           <>
             <span className="wr-rings" aria-hidden="true">
@@ -302,7 +317,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
               <i />
               <i />
             </span>
-            <Eyebrow n={pos}>Most played</Eyebrow>
+            <Eyebrow n={pos}>{lead}</Eyebrow>
             <Word text={gameName(top.game)} />
             <Hero text={fmtInt(mine)} unit="matches" />
             <p className="wr-chip">
@@ -323,10 +338,10 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
       const place = b.rank != null && b.boardSize != null ? `No. ${fmtInt(b.rank)} of ${fmtInt(b.boardSize)}` : null;
       return {
         label: 'Best run',
-        speech: `Best run. ${fmtInt(b.score)}. ${what}.${place ? ` ${place}.` : ''} First run ${fmtInt(b.firstScore)}.`,
+        speech: `${lead} ${fmtInt(b.score)}. ${what}.${place ? ` ${place}.` : ''} First run ${fmtInt(b.firstScore)}.`,
         body: (
           <>
-            <Eyebrow n={pos}>Best run</Eyebrow>
+            <Eyebrow n={pos}>{lead}</Eyebrow>
             <Hero text={fmtInt(b.score)} />
             <Line>{what}</Line>
             {place && (
@@ -366,10 +381,10 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
       const seriesName = r.seriesGame && r.seriesMode ? `${gameName(r.seriesGame)} ${r.seriesMode}` : 'Rating';
       return {
         label: 'Ranked',
-        speech: `Ranked. ${r.wins} wins, ${r.losses} losses. ${peak}.${upset ? ` Biggest upset ${upset}.` : ''}`,
+        speech: `${lead} ${r.wins} wins, ${r.losses} losses. ${peak}.${upset ? ` Biggest upset ${upset}.` : ''}`,
         body: (
           <>
-            <Eyebrow n={pos}>Ranked</Eyebrow>
+            <Eyebrow n={pos}>{lead}</Eyebrow>
             <Hero text={winLoss(r.wins, r.losses)} />
             <Line>{peak}</Line>
             <div className="wr-fig grow">
@@ -390,8 +405,8 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
       const rv = d.rival;
       const pt = d.partner;
       const parts: string[] = [];
-      if (rv) parts.push(`Rival ${at(rv.name)}, ${rv.wins} wins ${rv.losses} losses in ${rv.matches} matches`);
-      if (pt) parts.push(`Partner ${at(pt.name)}, ${pt.matches} matches together`);
+      if (rv) parts.push(`${LEADS.rival} ${at(rv.name)}, ${rv.wins} wins ${rv.losses} losses in ${rv.matches} matches`);
+      if (pt) parts.push(`${LEADS.partner} ${at(pt.name)}, ${pt.matches} matches together`);
       return {
         label: rv ? 'Rival' : 'Partner',
         speech: parts.join('. ') + '.',
@@ -399,7 +414,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
           <>
             {rv && (
               <section className="wr-half wr-half-red">
-                <Eyebrow n={pos}>Rival</Eyebrow>
+                <Eyebrow n={pos}>{LEADS.rival}</Eyebrow>
                 <Word handle text={at(rv.name)} />
                 <Line>{`${winLoss(rv.wins, rv.losses)} · ${fmtInt(rv.matches)} matches`}</Line>
                 <div className="wr-fig">
@@ -410,7 +425,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
             {pt && (
               <section className="wr-half wr-half-blue">
                 {rv && <Depth id="blue" />}
-                <Eyebrow n={rv ? undefined : pos}>Partner</Eyebrow>
+                <Eyebrow n={rv ? undefined : pos}>{LEADS.partner}</Eyebrow>
                 <Word handle text={at(pt.name)} />
                 <p className="wr-together">
                   <span className="ds-sr">{fmtInt(pt.matches)}</span>
@@ -439,10 +454,10 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
       const hourLabels = rh.byHour.map((_, h) => (h % 6 === 0 ? String(h).padStart(2, '0') : ''));
       return {
         label: 'Rhythm',
-        speech: `Rhythm. ${rh.activeDays} active days. ${items.map((i) => `${i.label} ${i.value}`).join('. ')}.`,
+        speech: `${lead} ${rh.activeDays} active days. ${items.map((i) => `${i.label} ${i.value}`).join('. ')}.`,
         body: (
           <>
-            <Eyebrow n={pos}>Rhythm</Eyebrow>
+            <Eyebrow n={pos}>{lead}</Eyebrow>
             <Hero text={fmtInt(rh.activeDays)} unit="active days" />
             <Values items={items} />
             <div className="wr-fig grow">
@@ -472,10 +487,10 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
       const list = [...counts.entries()];
       return {
         label: 'Badges',
-        speech: `Badges. ${d.badges.length}. ${list.map(([id, n]) => `${BADGE_LABELS[id]}${n > 1 ? ` times ${n}` : ''}`).join(', ')}.`,
+        speech: `${lead} ${d.badges.length} ${d.badges.length === 1 ? 'badge' : 'badges'}. ${list.map(([id, n]) => `${BADGE_LABELS[id]}${n > 1 ? ` times ${n}` : ''}`).join(', ')}.`,
         body: (
           <>
-            <Eyebrow n={pos}>Badges</Eyebrow>
+            <Eyebrow n={pos}>{lead}</Eyebrow>
             <Hero text={fmtInt(d.badges.length)} unit={d.badges.length === 1 ? 'badge' : 'badges'} />
             <div className="wr-fig grow">
               <ul className={`wr-badges${list.length === 1 ? ' one' : list.length > 4 ? ' many' : ''}`}>
@@ -496,10 +511,10 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
       const s = d.standing!;
       return {
         label: 'Standing',
-        speech: `Standing. Top ${s.top}% of ${fmtInt(s.population)} drivers by matches.`,
+        speech: `${lead}, top ${s.top}% by matches, of ${fmtInt(s.population)}.`,
         body: (
           <>
-            <Eyebrow n={pos}>Standing</Eyebrow>
+            <Eyebrow n={pos}>{lead}</Eyebrow>
             <TopHero top={s.top} />
             <Line>{`of ${fmtInt(s.population)} drivers · by matches`}</Line>
             <div className="wr-fig">
@@ -514,10 +529,10 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
       const c = d.community;
       return {
         label: `DSIM in ${d.year}`,
-        speech: `DSIM in ${d.year}. ${fmtInt(c.games)} games since ${fmtDay(COMMUNITY_GAMES_SINCE)}. ${fmtInt(c.players)} players. ${fmtInt(c.hours)} hours.`,
+        speech: `${lead} ${fmtInt(c.games)} games since ${fmtDay(COMMUNITY_GAMES_SINCE)}. ${fmtInt(c.players)} players. ${fmtInt(c.hours)} hours.`,
         body: (
           <>
-            <Eyebrow n={pos}>{`DSIM in ${d.year}`}</Eyebrow>
+            <Eyebrow n={pos}>{lead}</Eyebrow>
             <Hero text={fmtInt(c.games)} unit="games" />
             <Line>{`since ${fmtDay(COMMUNITY_GAMES_SINCE)}`}</Line>
             <dl className="wr-stats">

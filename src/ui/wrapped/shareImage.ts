@@ -2,13 +2,14 @@ import type { WrappedData } from '../../wrapped';
 import { gameSplit, headlines } from './format';
 import { grainCanvas } from './grain';
 import { BLOBS } from './motion';
+import { drawMat } from './fieldMat';
 
 /**
  * THE SHARE IMAGE: the summary poster as a 1080×1350 PNG (4:5, the portrait size the big feeds show
  * uncropped).
  *
  * The same composition as the summary card (`SummaryPoster` in `Wrapped.tsx`): the brand-green
- * field with the FTC tile seams, the DSIM mark, the year set enormous inside the margins, the player, the headline values in a two-column grid under heavy rules, a strip of the
+ * field with the FTC field mat (`fieldMat.ts`, the same tiles the card draws), the DSIM mark, the year set enormous inside the margins, the player, the headline values in a two-column grid under heavy rules, a strip of the
  * year's games in their colours, and the address. An image leaves the app, so it does not follow
  * the viewer's theme: every colour is a CATEGORY 2 poster token (`--ds-wr-pitch*`,
  * `--ds-wr-<game>`), read off the document at draw time, never written here as hex. The dimmed
@@ -97,14 +98,10 @@ export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null)
   const M = 88; // outer margin
   const W = SHARE_W - 2 * M;
 
-  // the field, and the mat's seams: six tiles across, the field running off the top
+  // the field, and the mat over it: the card's own `FieldMat`, the same tiles across, hung from the foot
   solid(fill);
   ctx.fillRect(0, 0, SHARE_W, SHARE_H);
-  const tile = SHARE_W / 6;
-  ctx.fillStyle = ink;
-  ctx.globalAlpha = 0.12;
-  for (let x = 0; x <= SHARE_W; x += tile) ctx.fillRect(Math.round(x), 0, 2, SHARE_H);
-  for (let y = SHARE_H; y >= 0; y -= tile) ctx.fillRect(0, Math.round(y) - 2, SHARE_W, 2);
+  drawMat(ctx, SHARE_W, SHARE_H);
   // the soft shapes: rings of a little alpha each, so the stack falls off linearly like the card's gradient
   const u = SHARE_W / 36;
   ctx.fillStyle = hi;

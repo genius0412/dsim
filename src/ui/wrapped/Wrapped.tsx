@@ -16,7 +16,8 @@ import { authClient, authEnabled } from '../../lib/authClient';
 import { AuthPanel } from '../AuthPanel';
 import { CloseGlyph } from '../FriendsPanel';
 import { Logo } from '../Logo';
-import { cardClass, cardView, Mark, Tiles } from './cards';
+import { cardClass, cardView, FieldMat, Mark } from './cards';
+import { leadOf } from './leads';
 import { fmtInt, gameName, gameSplit, headlines } from './format';
 import { grainUrl } from './grain';
 import { COLD_BLOOM, COLD_END, COLD_ENTER, dwellMs, ENTER_MS, FIRST_MS, HOLD_MS, SHAPES, useReducedMotion } from './motion';
@@ -31,6 +32,7 @@ import {
   stageOf,
   stillShapes,
   SUMMARY_SETTLED,
+  type Entrance,
   type Flight,
   type Stage,
 } from './stage';
@@ -168,7 +170,6 @@ function SignedOut() {
   const [open, setOpen] = useState(false);
   return (
     <div className="wr-card wr-message">
-      <Tiles />
       <Logo size={40} radius={9} />
       <p className="wr-message-text">Sign in to see your {WRAPPED_YEAR}.</p>
       {authEnabled && (
@@ -184,7 +185,6 @@ function SignedOut() {
 function Unavailable({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="wr-card wr-message" role="alert">
-      <Tiles />
       <p className="wr-message-text">Couldn’t load your {WRAPPED_YEAR}.</p>
       <button className="wr-btn" onClick={onRetry}>
         Retry
@@ -233,6 +233,7 @@ function Layer({
   reduced,
   logoRef,
   elRef,
+  onEntrance,
 }: {
   index: number;
   cards: WrappedCardId[];
@@ -244,6 +245,8 @@ function Layer({
   reduced: boolean;
   logoRef: RefObject<HTMLSpanElement>;
   elRef: (el: HTMLDivElement | null) => void;
+  /** the running entrance, so a first tap during the lead-in can land it */
+  onEntrance: (e: Entrance, on: boolean) => void;
 }) {
   const [delay] = useState(t0);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -253,10 +256,16 @@ function Layer({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!live || reduced || !el || typeof el.animate !== 'function') return;
-    return enterCard(el, id, delay, dir);
+    const e = enterCard(el, id, delay, dir);
+    onEntrance(e, true);
+    return () => {
+      onEntrance(e, false);
+      e.cancel();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
   const view = cardView(id, data, <SummaryPoster data={data} pos={index + 1} logoRef={logoRef} />, index + 1);
+  const lead = leadOf(id, data);
   return (
     <div
       ref={(el) => {
@@ -266,6 +275,11 @@ function Layer({
       className={`wr-card wr-layer wr-card-${id}${cardClass(id, data)}${place === 'over' ? ' over' : place === 'pre' ? ' pre' : ''}`}
       aria-hidden={place === 'pre' || place === 'out' || undefined}
     >
+      {lead && (
+        <p className="wr-lead" aria-hidden="true">
+          {lead}
+        </p>
+      )}
       {view.body}
     </div>
   );
@@ -315,6 +329,8 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   /** a card that has been on stage is never reused: leaving bumps its generation, so it remounts fresh */
   const gen = useRef<number[]>([]);
   const flight = useRef<Flight | null>(null);
+  /** each card's entrance while it runs, by index */
+  const entr = useRef(new Map<number, Entrance>());
   const prog = useRef<Animation | null>(null);
 
   /** the cold open's skip: everything on the page jumps to where the open ends */
@@ -330,8 +346,15 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
         skipCold();
         return;
       }
-      const next = Math.max(0, Math.min(last, to));
       const from = atRef.current;
+      // a first step on while the card's lead-in is moving lands the card; the next one moves on
+      const e = entr.current.get(from);
+      if (to === from + 1 && e?.leading()) {
+        flight.current?.finish();
+        e.settle();
+        return;
+      }
+      const next = Math.max(0, Math.min(last, to));
       if (next === from) return;
       // a change still in the air lands at once, and the card it was leaving is gone
       flight.current?.finish();
@@ -633,6 +656,10 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
               if (el) els.current.set(l.i, el);
               else if (els.current.get(l.i)?.isConnected === false) els.current.delete(l.i);
             }}
+            onEntrance={(e, on) => {
+              if (on) entr.current.set(l.i, e);
+              else if (entr.current.get(l.i) === e) entr.current.delete(l.i);
+            }}
           />
         ))}
         {cold && (
@@ -681,7 +708,7 @@ function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number;
   const total = split.reduce((n, g) => n + g.matches, 0);
   return (
     <div className={`wr-summary${data.handle.length <= 14 ? ' roomy' : ''}`}>
-      <Tiles />
+      <FieldMat />
       <Mark logoRef={logoRef} />
       <div className="wr-summary-head">
         <h2 className="wr-eyebrow">
@@ -689,7 +716,7 @@ function SummaryPoster({ data, pos, logoRef }: { data: WrappedData; pos: number;
             {String(pos).padStart(2, '0')}
             <span className="wr-sep"> · </span>
           </span>
-          {`Your ${data.year}`}
+          <span className="wr-eb">{leadOf('summary', data)}</span>
         </h2>
         <p className="wr-year sum ds-num" aria-hidden="true">
           {(data.handle.length <= 14 ? [String(data.year).slice(0, 2), String(data.year).slice(2)] : [String(data.year)]).map((ln, i) => (

@@ -808,7 +808,10 @@ const BASELINE = {
   // beside it at 7.78 (was 5.92).
   // 2026-12-14: kept at 17.6. The motion rewrite (one stage layer, travelling entrances) MEASURED
   // 17.07, level with the pass it replaced; the stylesheet fell 7.78 -> 5.39.
-  wrapped: { gzip: 17.6 * 1000 },
+  // 2026-12-14: 17.6 -> 18.6, raised on purpose: the field mat drawn from the 3D tiles' geometry
+  // (`fieldMat.ts`), the lead-in table and hand-off (`leads.ts`, `leadIn`), the paced scripts and the
+  // skip-to-rest tap. MEASURED 18.39.
+  wrapped: { gzip: 18.6 * 1000 },
   // 2026-10-01: NEW, the robot importer (lane 3 of `docs/robot-import-plan.md`). MEASURED with
   // `npm run bundleaudit:importer` (the app plus `engineLoader.ts` as an entry, because no screen
   // imports the loader yet; a plain production build reports both routes absent). The engine
