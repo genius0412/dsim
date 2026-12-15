@@ -20191,15 +20191,22 @@ const recordDrive: CommandSource = (tick) => {
   check('wrapped: downsample keeps at most max points, the first and the last', ds.length === 60 && ds[0] === 0 && ds[59] === 597, `${ds.length} ${ds[0]} ${ds[59]}`);
   check('wrapped: downsample of a short series is a copy', same(W.downsample([3, 1, 2], 60).map(String), ['3', '1', '2']) && W.downsample(xs) !== xs);
   check('wrapped: downsample to two is the ends', same(W.downsample([5, 6, 7, 8, 9], 2).map(String), ['5', '9']));
-  // the cards keep the score's bars (`tempo.ts`): every dwell a whole number of bars, and the hero lands on a downbeat
+  // each card keeps ITS OWN cue's bars (`tempo.ts`): every dwell a whole number of bars at that cue's
+  // tempo, and the hero lands on a downbeat of it, after the lead-in has handed over (3.4 to 4.8 s)
   {
     const M = await import('../src/ui/wrapped/motion');
     const T = await import('../src/ui/wrapped/tempo');
-    const off = ALL.flatMap((c) => [false, true].map((both) => [c, both, M.dwellMs(c as never, both)] as const)).filter(([, , ms]) => ms % T.BAR_MS !== 0);
-    const bars = ALL.filter((c) => c !== 'summary').map((c) => M.dwellMs(c as never) / T.BAR_MS);
-    check(`wrapped: every card's dwellMs is a whole number of bars at ${T.BPM} BPM`, off.length === 0 && bars.every((b) => Number.isInteger(b) && b >= 4), JSON.stringify({ off, bars }));
-    check('wrapped: a hero figure lands on the downbeat two bars into a card the timer changed to',
-      M.ENTER_MS + M.REVEAL_AT + M.HERO_LAND_MS === 2 * T.BAR_MS, String(M.ENTER_MS + M.REVEAL_AT + M.HERO_LAND_MS));
+    const whole = (x: number): boolean => Math.abs(x - Math.round(x)) < 1e-9;
+    const rows = ALL.flatMap((c) => [false, true].map((both) => ({ c, both, bars: M.dwellMs(c as never, both) / T.barMs(c as never) })));
+    const off = rows.filter((r) => !whole(r.bars) || (r.c !== 'summary' && r.bars < 3));
+    check("wrapped: every card's dwellMs is a whole number of bars at its own cue's tempo", off.length === 0 && rows.filter((r) => r.c === 'summary').every((r) => r.bars === 0), JSON.stringify(off));
+    const lands = ALL.filter((c) => c !== 'title').map((c) => {
+      const at = M.ENTER_MS + M.revealAt(c as never) + M.HERO_LAND_MS;
+      return { c, at, bars: at / T.barMs(c as never) };
+    });
+    const bad = lands.filter((l) => !whole(l.bars) || l.at < 3400 || l.at > 4800 || M.revealAt(l.c as never) < M.LEAD_MOVE_AT + 300);
+    check("wrapped: each hero lands on a downbeat of its card's cue, 3.4 to 4.8 s in, after the lead-in", bad.length === 0, JSON.stringify(bad));
+    check('wrapped: a badge comes in every eighth of the badges cue', Math.abs(M.BADGE_EACH_MS - T.barMs('badges') / 6) < 1e-9, String(M.BADGE_EACH_MS));
   }
   check('wrapped: downsample is never longer than max', [61, 100, 999].every((n) => W.downsample(Array.from({ length: n }, (_, i) => i), 60).length <= 60));
 

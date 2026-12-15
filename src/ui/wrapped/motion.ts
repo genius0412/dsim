@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { WrappedCardId } from '../../wrapped';
-import { BAR_MS, dwellBars } from './tempo';
+import { barMs, CUES, dwellBars, landMs } from './tempo';
 
 /**
  * MOTION FOR THE CARDS: the DOM-free half (curves, timings, the shapes' layout, the reduced-motion
@@ -79,8 +79,8 @@ export const FIRST_MS = 120;
 export const FADE_MS = 180;
 /**
  * A card's pace, from the start of its entrance: its LEAD-IN line (`leads.ts`) travels in alone and
- * large once the old card has mostly gone (`LEAD_AT`), holds, then moves up into the card's label; the hero arrives and counts (`REVEAL_AT`); the
- * details and figures build in behind it (`BUILD_AT`); then the card holds, quiet, until its time
+ * large once the old card has mostly gone (`LEAD_AT`), holds, then moves up into the card's label; the hero arrives and counts (`revealAt`); the
+ * details and figures build in behind it (`buildAt`); then the card holds, quiet, until its time
  * is up. A first tap while the lead-in is moving lands the card at rest; a second moves on.
  */
 export const LEAD_AT = 200;
@@ -88,13 +88,16 @@ export const LEAD_IN_MS = 1000;
 export const LEAD_MOVE_AT = 1500;
 export const LEAD_MOVE_MS = 1000;
 /**
- * The hero lands ON THE DOWNBEAT two bars into the card (`tempo.ts`): a change the timer makes
- * starts on a bar line, the entrance starts `ENTER_MS` into it, and a hero's 1700 ms travel on
- * `C_OUT` is within 1 % of its place, and its figure within 1 % of its value, 1050 ms in.
+ * The hero lands ON ITS CUE'S DOWNBEAT (`tempo.ts`): a change the timer makes starts on a bar line, the
+ * entrance starts `ENTER_MS` into it, and a hero's 1700 ms travel on `C_OUT` is within 1 % of its
+ * place, and its figure within 1 % of its value, 1050 ms in. Each card's cue has its own tempo, so
+ * each card has its own `revealAt`; the build follows 1.2 s behind.
  */
 export const HERO_LAND_MS = 1050;
-export const REVEAL_AT = 2 * BAR_MS - ENTER_MS - HERO_LAND_MS;
-export const BUILD_AT = REVEAL_AT + 1200;
+export const revealAt = (id: WrappedCardId): number => landMs(id) - ENTER_MS - HERO_LAND_MS;
+export const buildAt = (id: WrappedCardId): number => revealAt(id) + 1200;
+/** the badges come in an eighth of their cue apart, each on its chime */
+export const BADGE_EACH_MS = barMs('badges') / CUES.badges.beats;
 
 /** a press held this long is a pause, not a tap */
 export const HOLD_MS = 180;
@@ -112,9 +115,9 @@ export const COLD_END = COLD_BLOOM + COLD_FLIGHT;
  *  put it ~0.3 s after the bloom starts), not at `COLD_BLOOM` itself */
 export const COLD_DOWNBEAT = COLD_ENTER + 80;
 
-/** how long each card stays up before the next, in ms: whole bars (`dwellBars`); the summary never advances */
+/** how long each card stays up before the next, in ms: whole bars of its own cue (`dwellBars`); the summary never advances */
 export function dwellMs(id: WrappedCardId, both = false): number {
-  return dwellBars(id, both) * BAR_MS;
+  return dwellBars(id, both) * barMs(id);
 }
 
 /**

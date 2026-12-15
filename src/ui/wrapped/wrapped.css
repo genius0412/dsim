@@ -1651,7 +1651,7 @@
   .wr-world.still .wr-drift {
     animation: none;
   }
-  /* the summary's actions come with its build, after its lead-in (`BUILD_AT` in motion.ts) */
+  /* the summary's actions come with its build, after its lead-in (`buildAt('summary')` in motion.ts, 3.91 s) */
   .wr-actions {
     animation: wr-fade 800ms var(--wr-ease-io) 3960ms both;
   }

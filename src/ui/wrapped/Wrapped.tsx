@@ -40,7 +40,7 @@ import { saveBlob } from '../saveBlob';
 import { canShareFiles, drawShareImage, SHARE_FILENAME } from './shareImage';
 import { sampleWrapped } from './source';
 import { createSoundtrack, type Soundtrack } from './soundtrack';
-import { INTENSITY, nextBar, type Grid } from './tempo';
+import { barMs, nextBar, scoreData, type Grid } from './tempo';
 import { loadSettings } from '../../settings';
 import { WRAPPED_SOUND_KEY } from '../../storageKeys';
 import './wrapped.css';
@@ -68,9 +68,10 @@ import './wrapped.css';
  * the stage under the card (in the step row), so the card itself is the clean poster the share
  * image copies.
  *
- * THE MUSIC (`soundtrack.ts`, `score.ts`) and the timer keep the same bars (`tempo.ts`): the cold
- * open's title arriving is the first downbeat, the timer's changes land on bar lines (`alignToBar`), and a
- * tap changes the card at once while the music follows on the next beat. A press held muffles it,
+ * THE MUSIC (`soundtrack.ts`, `score.ts`) is a cue per card, and the timer keeps each card's own
+ * bars (`tempo.ts`): a card's change is its cue's first downbeat (the cold open's is the title
+ * arriving), the timer's changes land on bar lines (`alignToBar`), and a tap changes the card and the
+ * cue at once. A press held muffles it,
  * a hidden tab silences it, the switch beside Close turns it off (remembered). Where the browser
  * will not start sound without a gesture, the cold open waits for the first tap.
  *
@@ -404,7 +405,11 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const entr = useRef(new Map<number, Entrance>());
   const prog = useRef<Animation | null>(null);
   /** the bars the music and the timer share (`tempo.ts`) */
-  const grid = useRef<Grid>({ origin: NaN });
+  const grid = useRef<Grid>({ origin: NaN, bar: barMs(cards[0]) });
+  /** the change the timer will make, and when (a bar line): the music has it already */
+  const cued = useRef<{ id: WrappedCardId; at: number } | null>(null);
+  /** when the last change was asked for: a tap's own time */
+  const changedAt = useRef(NaN);
   const track = useRef<Soundtrack | null>(null);
   const [sound, setSound] = useState(readSound);
   const soundRef = useRef(sound);
@@ -420,12 +425,15 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     // the first downbeat comes now, not where the open would have put it
     const now = performance.now();
     if (now < grid.current.origin) {
-      grid.current.origin = now + 30;
-      track.current?.start(INTENSITY[cards[0]]);
+      grid.current = { origin: now + 30, bar: barMs(cards[0]) };
+      track.current?.card(cards[0], grid.current.origin);
     }
     const a = prog.current;
     const end = a && alignToBar(a, grid.current);
-    if (end && cards.length > 1) track.current?.cue(INTENSITY[cards[1]], end);
+    if (end && cards.length > 1) {
+      cued.current = { id: cards[1], at: end };
+      track.current?.cue(cards[1], end);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -452,6 +460,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
       const t = { from, to: next, id: ++seq.current, at: point };
       atRef.current = next;
       transRef.current = t;
+      changedAt.current = performance.now();
       setAt(next);
       setTrans(t);
     },
@@ -516,7 +525,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
 
   // THE MUSIC: made on arrival, so the gesture that opened the page can start it; closed on leaving
   useLayoutEffect(() => {
-    const t = soundRef.current ? createSoundtrack(grid.current, masterVolume()) : null;
+    const t = soundRef.current ? createSoundtrack(masterVolume(), scoreData(data)) : null;
     track.current = t;
     let settled = false;
     let timer = 0;
@@ -546,8 +555,8 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     if (gate !== 'go' || Number.isFinite(grid.current.origin)) return;
     const now = performance.now();
     coldStart.current = now;
-    grid.current.origin = now + (coldRef.current ? COLD_DOWNBEAT : FIRST_MS);
-    track.current?.start(INTENSITY[cards[atRef.current]]);
+    grid.current = { origin: now + (coldRef.current ? COLD_DOWNBEAT : FIRST_MS), bar: barMs(cards[atRef.current]) };
+    track.current?.card(cards[atRef.current], grid.current.origin);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gate]);
 
@@ -702,6 +711,18 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const dwell = dwellMs(id, !!data.rival && !!data.partner);
   const timed = !reduced && !summary && dwell > 0;
 
+  // EACH CARD'S OWN BARS: its cue starts on its change, the timer's bar line or a tap's own time.
+  // A layout effect declared before the progress bar's, so the bar is aligned to this card's grid.
+  useLayoutEffect(() => {
+    const was = changedAt.current;
+    if (!Number.isFinite(grid.current.origin) || !Number.isFinite(was)) return;
+    changedAt.current = NaN;
+    const c = cued.current;
+    const origin = c && c.id === id && Math.abs(c.at - was) < 250 ? c.at : was;
+    grid.current = { origin, bar: barMs(id) };
+    track.current?.card(id, origin);
+  }, [id]);
+
   // THE PROGRESS BAR: one Web Animation per card, so a pause holds it like everything else; it
   // advances the story when it ends. On the first card it waits for the cold open's bloom.
   const fillRef = useRef<HTMLSpanElement>(null);
@@ -723,10 +744,6 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     };
   }, [at, timed, dwell]);
 
-  // the music follows the card: at once on the timer's bar line, on the next beat after a tap
-  useEffect(() => {
-    track.current?.section(INTENSITY[id]);
-  }, [id]);
 
   // one path for every pause: each render, over every animation on the page. Then the timer is
   // kept on the bars, and the music told where the next change will land (or that it will not)
@@ -734,8 +751,13 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     if (frameRef.current) setPaused(frameRef.current, hold || hidden || (cold && gate !== 'go'), hover || focused ? prog.current : null);
     const a = prog.current;
     const end = a && alignToBar(a, grid.current);
-    if (end && at < last) track.current?.cue(INTENSITY[cards[at + 1]], end);
-    else track.current?.cue(null, null);
+    if (end && at < last) {
+      cued.current = { id: cards[at + 1], at: end };
+      track.current?.cue(cards[at + 1], end);
+    } else {
+      cued.current = null;
+      track.current?.cue(null, null);
+    }
   });
 
   const toggleSound = (): void => {
@@ -747,12 +769,12 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
       // inside the click, so a browser that wants a gesture lets it start
       let t = track.current;
       if (!t) {
-        t = createSoundtrack(grid.current, masterVolume());
+        t = createSoundtrack(masterVolume(), scoreData(data));
         track.current = t;
       }
       t?.enabled(true);
       void t?.unlock();
-      if (t && Number.isFinite(grid.current.origin)) t.start(INTENSITY[cards[atRef.current]]);
+      if (t && Number.isFinite(grid.current.origin)) t.card(cards[atRef.current], grid.current.origin);
     } else track.current?.enabled(false);
     if (gate !== 'go') setGate('go');
   };

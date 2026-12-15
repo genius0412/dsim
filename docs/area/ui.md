@@ -1669,31 +1669,50 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   card's line (`leads.ts`, one table the owner edits) travels in alone and large on the new colour,
   holds, then moves into the card's label as one move of the same words, shrinking only, and the label
   fades in under it (`leadIn`). The label at rest IS the line, so a reader hears it once. Then the hero
-  travels in and counts (`REVEAL_AT` 2.71 s), the details build (`BUILD_AT` 3.91 s, to about 7 s), and
-  the card holds. `dwellMs` is whole bars of the score (4 to 6 bars, 8 to 12 s; ~2 min for the full
-  story; a smoke check holds it). A first tap or key while the
+  travels in and counts (`revealAt`, landing on its cue's downbeat 3.4 to 4.8 s into the card), the
+  details build (`buildAt`, 1.2 s later), and the card holds. `dwellMs` is whole bars of the card's OWN
+  cue (9 to 14 s; ~2 min for the full story; smoke checks hold both). A first tap or key while the
   lead-in moves lands the card at rest (`Entrance.settle`); the next one moves on. The title has no
   lead-in (the cold open is its opening). The summary's actions fade in with its build.
-- **Music (owner 2026-12-14: "a very professional tune").** An ORIGINAL score synthesized in Web Audio
-  (`score.ts`), no audio files: 120 BPM, A minor, Am9 | Fmaj9 | Cadd9 | G6, kick, clap, hats, sub and
-  bass, pads ducked by the kick, an FM lead motif with a dotted-8th delay, an arpeggio; generated-impulse
-  reverb, glue compressor, limiter. `INTENSITY` (`tempo.ts`) is a level per card, 1 on the title to 5 on
-  DSIM's year, 0 on the summary (the outro, a quiet loop); each level adds stems.
-  **THE SEAM is `soundtrack.ts`**: the page only calls `Soundtrack` (start on the grid, `section`, `cue`,
-  `held`, `hidden`, `enabled`, `close`). A licensed recording would be a second implementation of it
-  (looped stems as buffers, `section` switching their gains); `Wrapped.tsx` would not change.
-  **ONE BAR GRID** (`tempo.ts`, `performance.now()` ms) for the music and the timer, sound on or off: the
-  title's arrival in the cold open is the first downbeat, the progress bar is slowed onto the next bar line
-  (`alignToBar`: slowed, or nudged by at most 150 ms, ending a frame early), and a hero lands on the downbeat two bars into a timed change
-  (`REVEAL_AT` is derived from it). The score maps the grid onto the audio clock with
-  `getOutputTimestamp` and schedules 250 ms ahead, so page work cannot make it drop out. A tap changes
-  the card at once; the music's stems change on the next beat (~40 ms fades), and notes already
-  scheduled for a stem that has just come on are added (`catchUp`), so it never restarts. The timer's
-  coming change is CUED at its bar line and withdrawn by any pause. A held press muffles and ducks it,
-  a hidden tab mutes it, leaving closes the context. Where the browser needs a gesture, the cold open
+- **Music (owner 2026-12-14: "a very professional tune"; then "too generic ... their music changes for
+  each slide").** An ORIGINAL score synthesized in Web Audio, no audio files: ELEVEN CUES, one per card,
+  each its own short piece (`score.ts` `PIECES`; tempo, metre, landing bar and length in `tempo.ts`
+  `CUES`). One spine holds them together: one key family (C major / A minor, hopping to E minor, F,
+  D minor, A major), one motif (the match countdown: three beeps on G, the start on C, the lift to E on
+  the summary) in a different guise per card, and a low drone that changes note only at a change.
+  title 80 BPM bells and half-time drums | time 120 motorik, a drivetrain motor hum, gate-knock ticks |
+  game 108, by the top game: DECODE plucks and intake blips, Chain Reaction struck metal and a chain
+  rattle, BIOBUZZ mallets and an FM bee | best 150, an accelerating run into an A major chord | ranked
+  140 half time, D minor (a winning record lands major) | people 104, call and response, crossing into
+  thirds when the partner arrives | rhythm 126 swung 2-step, hats from the hour chart, bass from the
+  month chart | badges 6/8, one field chime per badge as it lands | standing 112, no drums, strings
+  rising higher the nearer the top | community 124, choir and the motif in octaves | summary 60, EP,
+  the motif resolved, a quiet loop.
+  **THE SIM'S SOUNDS ARE INSTRUMENTS**: the recipes in `src/audio.ts` (countdown beep, intake, launcher,
+  classifier gate, beam knock, field chime, lobby triangles, the role-swap crossing glides) are reused
+  tuned and on the grid (`beep`, `slurp`, `thwump`, `clack`, `thunk`, `chime`, `tri`, `cross`).
+  **Transitions are designed per destination** (`enter`, and the leaving cue's `exit`): motor spin-up,
+  launcher shot, chain rattle, filter opening, single impact, tape stop, reversed swell, chime
+  glissando, drop to silence, choir swell, low-pass down. A timer change leads INTO the downbeat (it is
+  cued ahead); a tap's starts on it; changes under 0.6 s apart play none, the newest cue wins.
+  **One reveal grammar** (`impact`): low hit, the field chime on the cue's note, a short tail, the cue
+  dipping 4 dB, on the downbeat the hero lands on. The player's figures shape the cues (`scoreData`).
+  **THE SEAM is `soundtrack.ts`**: the page only calls `Soundtrack` (`card`, `cue`, `held`, `hidden`,
+  `enabled`, `close`); a licensed recording would be a second `Score` (a buffer per card started on its
+  downbeat). The score is its OWN LAZY CHUNK (`score-*.js`, bundleaudit route `score`), fetched when
+  the page opens; the audio context is made at once so the opening gesture can unlock it, and calls made
+  before it arrives are replayed (a card under way is joined where it is).
+  **EACH CARD'S GRID** (`tempo.ts` `Grid`, `performance.now()` ms): a card's change is its cue's first
+  downbeat (the cold open's is the title arriving), the progress bar is slowed onto the card's next bar
+  line (`alignToBar`: slowed, or nudged by at most 150 ms, ending a frame early), and the hero lands on
+  the cue's `land` downbeat (`revealAt` derives from it). The score maps times onto the audio clock with
+  `getOutputTimestamp` and schedules 250 ms ahead. The timer's coming change is CUED at its bar line
+  (so its lead-in can start early) and withdrawn by any pause. A held press muffles and ducks it, a
+  hidden tab mutes it, leaving closes the context. Where the browser needs a gesture, the cold open
   waits under "Tap to start", and that press is not also a step. The switch beside Close is
   `WRAPPED_SOUND_KEY`; the app's master volume scales it. Reduced motion does not change the sound.
-- **Entrances are `SCRIPTS`** (travels 1.3 to 1.7 s, items 90 to 220 ms apart).
+  `performance.mark('dsim-cue')` records each cue's start (the capture harness reads it).
+- **Entrances are `scripts(R, B)`** in `stage.ts`, built per card from its `revealAt`/`buildAt` (travels 1.3 to 1.7 s, items 90 to 250 ms apart; the badges an eighth of their cue apart).
   ⚠️ Each animation is ONE keyframe with `offset: 0` and `fill: 'backwards'`: the end is the element's
   own resting style, so nothing snaps when it ends. A lone keyframe WITHOUT `offset: 0` is read as the
   END keyframe and the animation runs backwards; that shipped for one build.

@@ -67,6 +67,9 @@
  *                poster mat, so Rollup splits it out of both. Pure numbers, no three.js.
  *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
  *                a year. Lazy for the reason `admin` is, matched by FILENAME before the content scans.
+ *   score      — THE CARD PAGE'S MUSIC (`score-*.js`, 2026-12-14): eleven synthesized cues, fetched by
+ *                `soundtrack.ts`'s `import('./score')` when the page opens, so the page's first paint
+ *                does not wait on it. Matched by FILENAME.
  *   postfx     — BIOBUZZ 3D's POST-PROCESSING (`renderPost-*.js`, 2026-09-27): ambient occlusion and
  *                bloom, the Extreme tier's two effects, reached only through `renderScene.ts`'s
  *                `import('./renderPost')` and fetched only when one of them is on. It imports
@@ -222,6 +225,8 @@ function routeFor(file, buf) {
   // `src/ui/wrapped/Wrapped.tsx` (the cards, the figures, the share-image drawer and the two sample
   // years), and Vite names the chunk after it. Main carries the route, `wrappedOpen` and two buttons.
   if (/^Wrapped-[^/]*\.js$/.test(base)) return 'wrapped';
+  // the card page's music, split from it (`src/ui/wrapped/score.ts`), by FILENAME
+  if (/^score-[^/]*\.js$/.test(base)) return 'score';
   // The field mat's tile geometry, by FILENAME: `renderTiles.ts` is imported by the 3D floor and by
   // the card page's poster mat (`src/ui/wrapped/fieldMat.ts`), so it is its own shared chunk.
   if (/^renderTiles-[^/]*\.js$/.test(base)) return 'tiles';
@@ -821,7 +826,12 @@ const BASELINE = {
   // chunk, `tiles`) instead of a copy. MEASURED 18.28.
   // 2026-12-14: 18.4 -> 24.1, the page's music: an original score synthesized at load (`score.ts`,
   // the seam `soundtrack.ts`, the bar grid `tempo.ts`), no audio files. MEASURED 23.90.
-  wrapped: { gzip: 24.1 * 1000 },
+  // 2026-12-14: 24.1 -> 20.9, lowered: the score moved to its own lazy chunk (`score` below), the page
+  // keeps the seam, the cue timings and the per-card grid. MEASURED 20.72.
+  wrapped: { gzip: 20.9 * 1000 },
+  // 2026-12-14: NEW, the card page's music (`score.ts`): a cue per card, the game's own sounds as
+  // instruments, split out of `wrapped` and fetched when the page opens. MEASURED 10.24.
+  score: { gzip: 10.5 * 1000 },
   // 2026-12-14: NEW, the field mat's tile geometry (`renderTiles.ts`), split out when the card page
   // began drawing its poster mat from it. MEASURED 1.29.
   tiles: { gzip: 1.35 * 1000 },

@@ -1,8 +1,9 @@
 import type { WrappedCardId } from '../../wrapped';
 import {
   bezier,
+  BADGE_EACH_MS,
   BLOBS,
-  BUILD_AT,
+  buildAt,
   C_OUT,
   COLD_BLOOM,
   COLD_END,
@@ -19,7 +20,7 @@ import {
   LEAD_MOVE_MS,
   OUT,
   QUINT,
-  REVEAL_AT,
+  revealAt,
   SHAPES_MS,
   SWEEP_MS,
   type Box,
@@ -307,16 +308,13 @@ interface Script {
   g?: Grow[];
 }
 
-const R = REVEAL_AT;
-const B = BUILD_AT;
-
 /**
  * Each card's pace (`motion.ts`): the lead-in line is not in here, `enterCard` runs it for any card
- * that has one; the label it lands in is not either. From `REVEAL_AT` the hero travels in and counts;
- * from `BUILD_AT` the rest builds behind it. The title has no lead-in (the cold open is its opening),
+ * that has one; the label it lands in is not either. From `R` (`revealAt`, the card's own) the hero
+ * travels in and counts; from `B` (`buildAt`) the rest builds behind it. The title has no lead-in (the cold open is its opening),
  * so it starts at once.
  */
-const SCRIPTS: Record<WrappedCardId, Script> = {
+const scripts = (R: number, B: number): Record<WrappedCardId, Script> => ({
   title: {
     t: [
       ['.wr-mat', 0, 3, 0, 1, 2000],
@@ -404,7 +402,8 @@ const SCRIPTS: Record<WrappedCardId, Script> = {
     t: [
       ['.wr-hero', R, 14, 0, 1, 1700],
       ['.wr-hero-unit', R + 200, 5, 0, 1, 1400],
-      ['.wr-badges li', B, 4, 6, 0.9, 1500, 220],
+      // one badge an eighth of its cue, each with its own chime (`score.ts`)
+      ['.wr-badges li', B, 4, 6, 0.9, 1500, BADGE_EACH_MS],
     ],
   },
   standing: {
@@ -437,10 +436,10 @@ const SCRIPTS: Record<WrappedCardId, Script> = {
     ],
     g: [['.wr-strip-seg', B + 800, 'x', 1400, 110]],
   },
-};
+});
 
 /** the summary's last part lands at about this long after its entrance starts */
-export const SUMMARY_SETTLED = BUILD_AT + 2500;
+export const SUMMARY_SETTLED = buildAt('summary') + 2500;
 
 /** a dot's place in the standing card's diagonal wave: its column plus its row */
 const wave = (i: number): number => (i % 10) + Math.floor(i / 10);
@@ -514,7 +513,7 @@ export function enterCard(card: HTMLElement, id: WrappedCardId, t0: number, dir:
   const out: Animation[] = [];
   const u = card.clientWidth / 36;
   const clock = new Map<Element, [number, number]>();
-  const s = SCRIPTS[id];
+  const s = scripts(revealAt(id), buildAt(id))[id];
   const lead = leadIn(card, t0, dir, u, out);
   // the cold open lands the title's mark itself (`runCold`); only the word beside it fades up
   const travel = id === 'title' && dir === 0 ? s.t.map((t): Travel => (t[0] === '.wr-mark' ? ['.wr-wordmark', 140, 6] : t)) : s.t;
