@@ -135,6 +135,8 @@ export const RECORDS_BOARD_KEY = 'decodesim.recordsBoard.v1';
 export const WRAPPED_STATE_KEY = 'decodesim.wrapped.v1';
 /** when a signed-out player pressed "Sign in" on the year-in-review card, so the page opens once they are in (`src/wrapped.ts`) */
 export const WRAPPED_SIGNIN_KEY = 'decodesim.wrappedSignIn.v1';
+/** the year-in-review page's sound switch, `off` once turned off (`src/ui/wrapped/Wrapped.tsx`) */
+export const WRAPPED_SOUND_KEY = 'decodesim.wrappedSound.v1';
 /**
  * A DEVELOPER SWITCH, NOT A STORED VALUE: `full` or `short` makes `/<game>/wrapped` draw a
  * sample year instead of asking the server (`src/ui/wrapped/source.ts`). The app only READS it,
@@ -225,6 +227,13 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     category: 'preference',
     purpose:
       'Which of your accounts has opened your year on DSIM this year, and whether its one-time invitation was answered, so the invitation and the unread dot do not come back.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
+    key: WRAPPED_SOUND_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose: 'Whether the music on your year on DSIM is switched off.',
     retention: 'Until you clear your browser data.',
   },
   {

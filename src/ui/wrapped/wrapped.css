@@ -199,9 +199,14 @@
 .wr-btn.ghost {
   border-color: transparent;
 }
-.wr-close {
+.wr-close,
+.wr-sound {
   width: var(--wr-row);
   padding: 0;
+}
+/* off: the glyph steps back, so on and off read apart without a second shape to learn */
+.wr-sound[aria-pressed='false'] {
+  color: var(--ds-on-field-dim);
 }
 .wr-step {
   width: 56px;
@@ -1648,13 +1653,31 @@
   }
   /* the summary's actions come with its build, after its lead-in (`BUILD_AT` in motion.ts) */
   .wr-actions {
-    animation: wr-fade 800ms var(--wr-ease-io) 3400ms both;
+    animation: wr-fade 800ms var(--wr-ease-io) 3960ms both;
   }
 }
 @keyframes wr-drift {
   to {
     transform: translate(calc(var(--wr-dx) * var(--u) * 6), calc(var(--wr-dy) * var(--u) * 4)) scale(0.94);
   }
+}
+/* where the browser will not play sound before a tap, the cold open waits on this line */
+.wr-gate {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--ds-s-7);
+  z-index: 6;
+  margin: 0;
+  text-align: center;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+  letter-spacing: var(--ds-track-caps);
+  text-transform: uppercase;
+  color: var(--ds-on-field-dim);
+  pointer-events: none;
+  animation: wr-fade 600ms var(--wr-ease-io) 300ms both;
 }
 @keyframes wr-fade {
   from {

@@ -20,7 +20,7 @@ import { cardClass, cardView, FieldMat, Mark } from './cards';
 import { leadOf } from './leads';
 import { fmtInt, gameName, gameSplit, headlines } from './format';
 import { grainUrl } from './grain';
-import { COLD_BLOOM, COLD_END, COLD_ENTER, dwellMs, ENTER_MS, FIRST_MS, HOLD_MS, SHAPES, useReducedMotion } from './motion';
+import { COLD_BLOOM, COLD_DOWNBEAT, COLD_END, COLD_ENTER, dwellMs, ENTER_MS, FIRST_MS, HOLD_MS, SHAPES, useReducedMotion } from './motion';
 import {
   advance,
   enterCard,
@@ -39,6 +39,10 @@ import {
 import { saveBlob } from '../saveBlob';
 import { canShareFiles, drawShareImage, SHARE_FILENAME } from './shareImage';
 import { sampleWrapped } from './source';
+import { createSoundtrack, type Soundtrack } from './soundtrack';
+import { INTENSITY, nextBar, type Grid } from './tempo';
+import { loadSettings } from '../../settings';
+import { WRAPPED_SOUND_KEY } from '../../storageKeys';
 import './wrapped.css';
 
 /**
@@ -63,6 +67,12 @@ import './wrapped.css';
  * are `.wr-btn`, styled for the stage, not `.ds-btn`. The summary's Download, Share and Close sit on
  * the stage under the card (in the step row), so the card itself is the clean poster the share
  * image copies.
+ *
+ * THE MUSIC (`soundtrack.ts`, `score.ts`) and the timer keep the same bars (`tempo.ts`): the cold
+ * open's title arriving is the first downbeat, the timer's changes land on bar lines (`alignToBar`), and a
+ * tap changes the card at once while the music follows on the next beat. A press held muffles it,
+ * a hidden tab silences it, the switch beside Close turns it off (remembered). Where the browser
+ * will not start sound without a gesture, the cold open waits for the first tap.
  *
  * What it reads is `src/wrapped.ts`, and which cards it shows is `wrappedCards` there. On a local
  * host `localStorage['dsim.dev.wrappedSample']` = `full` | `short` draws a sample year instead of
@@ -145,6 +155,67 @@ export default function Wrapped({ onClose }: { onClose: () => void }) {
     </div>
   );
 }
+
+/** the sound switch beside Close */
+function SoundButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  return (
+    <button className="wr-btn ghost wr-sound" onClick={onToggle} aria-label="Sound" aria-pressed={on}>
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor" />
+        {on ? <path d="M13.2 7.2a4 4 0 0 1 0 5.6M15.4 5a7 7 0 0 1 0 10" /> : <path d="M13.5 7.5l5 5M18.5 7.5l-5 5" />}
+      </svg>
+    </button>
+  );
+}
+
+const readSound = (): boolean => {
+  try {
+    return localStorage.getItem(WRAPPED_SOUND_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+};
+const saveSound = (on: boolean): void => {
+  try {
+    if (on) localStorage.removeItem(WRAPPED_SOUND_KEY);
+    else localStorage.setItem(WRAPPED_SOUND_KEY, 'off');
+  } catch {
+    /* the switch still applies to this visit */
+  }
+};
+/** the app's own master volume (Settings), so the page is never louder than the game */
+const masterVolume = (): number => {
+  try {
+    return loadSettings().audio.volume.master;
+  } catch {
+    return 1;
+  }
+};
+
+/**
+ * Keep a running progress bar's end on a bar line: the nearest one from 150 ms before where it would
+ * end (a card that started a frame or two after its bar keeps its length), reached by slowing it, or
+ * by a nudge of at most 150 ms. It ends a frame early, so the change it makes is drawn on the bar.
+ * Returns that bar line.
+ */
+const ALIGN_EARLY_MS = 150;
+const FRAME_MS = 16;
+function alignToBar(a: Animation, g: Grid): number | null {
+  if (a.playState !== 'running' || !Number.isFinite(g.origin)) return null;
+  const t = a.currentTime;
+  const end = a.effect?.getComputedTiming().endTime;
+  if (typeof t !== 'number' || typeof end !== 'number' || !Number.isFinite(end)) return null;
+  const left = end - t;
+  if (left <= 0) return null;
+  const now = performance.now();
+  const bar = nextBar(g, now + left - ALIGN_EARLY_MS);
+  const rate = Math.min(left / Math.max(1, bar - FRAME_MS - now), 1.05);
+  if (Math.abs(a.playbackRate - rate) > 0.002) a.updatePlaybackRate(rate);
+  return bar;
+}
+
+/** keys the story steps on: the press that starts the sound is not also a step */
+const STEP_KEYS = new Set(['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', ' ', 'Home', 'End']);
 
 function CloseButton({ onClose }: { onClose: () => void }) {
   return (
@@ -332,12 +403,30 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   /** each card's entrance while it runs, by index */
   const entr = useRef(new Map<number, Entrance>());
   const prog = useRef<Animation | null>(null);
+  /** the bars the music and the timer share (`tempo.ts`) */
+  const grid = useRef<Grid>({ origin: NaN });
+  const track = useRef<Soundtrack | null>(null);
+  const [sound, setSound] = useState(readSound);
+  const soundRef = useRef(sound);
+  /** before the story starts: is sound allowed (`check`), does it need a tap (`wait`), or `go` */
+  const [gate, setGate] = useState<'check' | 'wait' | 'go'>(() => (sound ? 'check' : 'go'));
+  const gateTap = useRef(-Infinity);
 
   /** the cold open's skip: everything on the page jumps to where the open ends */
   const skipCold = useCallback((): void => {
     const f = frameRef.current;
     if (!f || !coldRef.current) return;
     advance(f, Math.max(0, COLD_END - (performance.now() - coldStart.current)));
+    // the first downbeat comes now, not where the open would have put it
+    const now = performance.now();
+    if (now < grid.current.origin) {
+      grid.current.origin = now + 30;
+      track.current?.start(INTENSITY[cards[0]]);
+    }
+    const a = prog.current;
+    const end = a && alignToBar(a, grid.current);
+    if (end && cards.length > 1) track.current?.cue(INTENSITY[cards[1]], end);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const go = useCallback(
@@ -425,6 +514,72 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trans]);
 
+  // THE MUSIC: made on arrival, so the gesture that opened the page can start it; closed on leaving
+  useLayoutEffect(() => {
+    const t = soundRef.current ? createSoundtrack(grid.current, masterVolume()) : null;
+    track.current = t;
+    let settled = false;
+    let timer = 0;
+    if (!t) setGate('go');
+    else if (t.running) setGate('go');
+    else {
+      // allowed without a tap resolves at once; a browser that wants one never resolves
+      const decide = (ok: boolean): void => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        setGate(ok ? 'go' : 'wait');
+      };
+      timer = window.setTimeout(() => decide(t.running), 300);
+      void t.unlock().then(decide);
+    }
+    return () => {
+      settled = true;
+      window.clearTimeout(timer);
+      t?.close();
+      track.current = null;
+    };
+  }, []);
+
+  // THE STORY'S CLOCK starts once the sound is settled: the title's arrival is the first downbeat
+  useLayoutEffect(() => {
+    if (gate !== 'go' || Number.isFinite(grid.current.origin)) return;
+    const now = performance.now();
+    coldStart.current = now;
+    grid.current.origin = now + (coldRef.current ? COLD_DOWNBEAT : FIRST_MS);
+    track.current?.start(INTENSITY[cards[atRef.current]]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gate]);
+
+  // a browser that wants a tap first: the first press anywhere starts the sound and the story, and is not also a step
+  useEffect(() => {
+    if (gate !== 'wait') return;
+    const start = (e: Event): void => {
+      void track.current?.unlock();
+      if (e instanceof KeyboardEvent) {
+        if (STEP_KEYS.has(e.key)) e.preventDefault();
+      } else gateTap.current = performance.now();
+      setGate('go');
+    };
+    window.addEventListener('pointerdown', start, true);
+    window.addEventListener('keydown', start, true);
+    return () => {
+      window.removeEventListener('pointerdown', start, true);
+      window.removeEventListener('keydown', start, true);
+    };
+  }, [gate]);
+  // iOS starts audio only from the end of a touch: every release tries, while the sound is on and silent
+  useEffect(() => {
+    const retry = (): void => {
+      const t = track.current;
+      if (t && soundRef.current && !t.running) void t.unlock();
+    };
+    for (const ev of ['pointerup', 'touchend', 'click'] as const) window.addEventListener(ev, retry, true);
+    return () => {
+      for (const ev of ['pointerup', 'touchend', 'click'] as const) window.removeEventListener(ev, retry, true);
+    };
+  }, []);
+
   // THE COLD OPEN (`runCold`), once, before the first card
   useLayoutEffect(() => {
     if (!cold) return;
@@ -460,6 +615,12 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     document.addEventListener('visibilitychange', on);
     return () => document.removeEventListener('visibilitychange', on);
   }, []);
+  useEffect(() => {
+    track.current?.held(hold);
+  }, [hold]);
+  useEffect(() => {
+    track.current?.hidden(hidden);
+  }, [hidden]);
   const syncFocus = useCallback((): void => {
     const a = document.activeElement as HTMLElement | null;
     let ring = false;
@@ -562,15 +723,49 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
     };
   }, [at, timed, dwell]);
 
-  // one path for every pause: each render, over every animation on the page
+  // the music follows the card: at once on the timer's bar line, on the next beat after a tap
+  useEffect(() => {
+    track.current?.section(INTENSITY[id]);
+  }, [id]);
+
+  // one path for every pause: each render, over every animation on the page. Then the timer is
+  // kept on the bars, and the music told where the next change will land (or that it will not)
   useLayoutEffect(() => {
-    if (frameRef.current) setPaused(frameRef.current, hold || hidden, hover || focused ? prog.current : null);
+    if (frameRef.current) setPaused(frameRef.current, hold || hidden || (cold && gate !== 'go'), hover || focused ? prog.current : null);
+    const a = prog.current;
+    const end = a && alignToBar(a, grid.current);
+    if (end && at < last) track.current?.cue(INTENSITY[cards[at + 1]], end);
+    else track.current?.cue(null, null);
   });
+
+  const toggleSound = (): void => {
+    const next = !sound;
+    setSound(next);
+    soundRef.current = next;
+    saveSound(next);
+    if (next) {
+      // inside the click, so a browser that wants a gesture lets it start
+      let t = track.current;
+      if (!t) {
+        t = createSoundtrack(grid.current, masterVolume());
+        track.current = t;
+      }
+      t?.enabled(true);
+      void t?.unlock();
+      if (t && Number.isFinite(grid.current.origin)) t.start(INTENSITY[cards[atRef.current]]);
+    } else track.current?.enabled(false);
+    if (gate !== 'go') setGate('go');
+  };
 
   /** the left third of the card goes back, the rest forward; a control inside keeps its click */
   const onCardClick = (e: ReactMouseEvent<HTMLElement>): void => {
     if (swallow.current) {
       swallow.current = false;
+      return;
+    }
+    // the tap that started the sound
+    if (performance.now() - gateTap.current < 1000) {
+      gateTap.current = -Infinity;
       return;
     }
     if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return;
@@ -627,6 +822,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
             </button>
           ))}
         </div>
+        <SoundButton on={sound} onToggle={toggleSound} />
         <CloseButton onClose={onClose} />
       </div>
 
@@ -672,6 +868,11 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
             <span className="wr-cold-line wr-cold-word">DSIM</span>
             <span className="wr-cold-line wr-cold-year ds-num">{data.year}</span>
           </div>
+        )}
+        {gate === 'wait' && (
+          <p className="wr-gate" role="status">
+            Tap to start
+          </p>
         )}
       </section>
       <p className="ds-sr" aria-live="polite">

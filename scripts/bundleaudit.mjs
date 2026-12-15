@@ -819,7 +819,9 @@ const BASELINE = {
   // skip-to-rest tap. MEASURED 18.39.
   // 2026-12-14: 18.6 -> 18.4, lowered to lock in: the mat now draws from `renderTiles.ts` (its own
   // chunk, `tiles`) instead of a copy. MEASURED 18.28.
-  wrapped: { gzip: 18.4 * 1000 },
+  // 2026-12-14: 18.4 -> 24.1, the page's music: an original score synthesized at load (`score.ts`,
+  // the seam `soundtrack.ts`, the bar grid `tempo.ts`), no audio files. MEASURED 23.90.
+  wrapped: { gzip: 24.1 * 1000 },
   // 2026-12-14: NEW, the field mat's tile geometry (`renderTiles.ts`), split out when the card page
   // began drawing its poster mat from it. MEASURED 1.29.
   tiles: { gzip: 1.35 * 1000 },

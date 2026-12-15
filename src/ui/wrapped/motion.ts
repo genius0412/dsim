@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { WrappedCardId } from '../../wrapped';
+import { BAR_MS, dwellBars } from './tempo';
 
 /**
  * MOTION FOR THE CARDS: the DOM-free half (curves, timings, the shapes' layout, the reduced-motion
@@ -84,10 +85,16 @@ export const FADE_MS = 180;
  */
 export const LEAD_AT = 200;
 export const LEAD_IN_MS = 1000;
-export const LEAD_MOVE_AT = 1250;
+export const LEAD_MOVE_AT = 1500;
 export const LEAD_MOVE_MS = 1000;
-export const REVEAL_AT = 2150;
-export const BUILD_AT = 3350;
+/**
+ * The hero lands ON THE DOWNBEAT two bars into the card (`tempo.ts`): a change the timer makes
+ * starts on a bar line, the entrance starts `ENTER_MS` into it, and a hero's 1700 ms travel on
+ * `C_OUT` is within 1 % of its place, and its figure within 1 % of its value, 1050 ms in.
+ */
+export const HERO_LAND_MS = 1050;
+export const REVEAL_AT = 2 * BAR_MS - ENTER_MS - HERO_LAND_MS;
+export const BUILD_AT = REVEAL_AT + 1200;
 
 /** a press held this long is a pause, not a tap */
 export const HOLD_MS = 180;
@@ -101,29 +108,13 @@ export const COLD_BLOOM = 820;
 export const COLD_FLIGHT = 940;
 export const COLD_ENTER = COLD_BLOOM + 200;
 export const COLD_END = COLD_BLOOM + COLD_FLIGHT;
+/** the score's first downbeat: as the title's year arrives, which is when the bloom reads (a capture
+ *  put it ~0.3 s after the bloom starts), not at `COLD_BLOOM` itself */
+export const COLD_DOWNBEAT = COLD_ENTER + 80;
 
-/** how long each card stays up before the next, in ms: dense cards longer; the summary never advances */
+/** how long each card stays up before the next, in ms: whole bars (`dwellBars`); the summary never advances */
 export function dwellMs(id: WrappedCardId, both = false): number {
-  switch (id) {
-    case 'title':
-      return 8000;
-    case 'game':
-    case 'badges':
-      return 10500;
-    case 'time':
-    case 'best':
-    case 'standing':
-      return 11000;
-    case 'community':
-      return 11500;
-    case 'people':
-      return both ? 13000 : 11500;
-    case 'ranked':
-    case 'rhythm':
-      return 12500;
-    case 'summary':
-      return 0;
-  }
+  return dwellBars(id, both) * BAR_MS;
 }
 
 /**
