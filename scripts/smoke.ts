@@ -37320,8 +37320,11 @@ const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   biobuzz: 'held=1093 3422097223:3040454596 993448729:2438157807 1743880239:3853964565',
-  bb3d: 'held=691 1360093382:466125504 2139451738:3926563368',
+  bb3d: 'held=777 3049241681:3778369401 2685850193:3289783338',
 };
+// `bb3d` re-pinned 2026-12-16 for `SIM_PATCH` 15 (only boxes meet the tiles; a robot's cylinder has a
+// contact skin): its scene has side rollers and turrets. The patch-14 run must still be the old pin.
+const L2_MECH_PINS_PATCH14 = { bb3d: 'held=691 1360093382:466125504 2139451738:3926563368' };
 // `biobuzz` re-pinned 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): only penalty state moved —
 // the worldHash halves are the same. The patch-12 run must still be the old pin.
 const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=1093 3422097223:1254981451 993448729:176113124 1743880239:96600886' };
@@ -37442,6 +37445,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
   const old = l2MechRun('bb3d', 600, 2);
   check('imported mechanisms: ...and under SIM_PATCH 2 the biobuzz 3D scene still steps to the pin it had before the wall square-up moved into the solve', old === L2_MECH_PINS_PATCH2.bb3d, old);
+  const old14 = l2MechRun('bb3d', 600, 14);
+  check('imported mechanisms: ...and under SIM_PATCH 14 the biobuzz 3D scene steps to the pin it had before only boxes met the tiles (patch 15)', old14 === L2_MECH_PINS_PATCH14.bb3d, old14);
   const old6 = l2MechRun('bb3d', 600, 6);
   check('imported mechanisms: ...and under SIM_PATCH 6 the biobuzz 3D scene steps to the pin it had before the FLOWER plates took their measured outline (patch 7)', old6 === L2_MECH_PINS_PATCH6.bb3d, old6);
 }

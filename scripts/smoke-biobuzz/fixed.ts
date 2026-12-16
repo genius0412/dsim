@@ -50,8 +50,11 @@ function fnv(s: string): number {
  */
 const PINS: Record<'2d' | '3d', string> = {
   '2d': 'fired=17 2126857166:3273781951 3482816271:29907275 1881524541:3492805298',
-  '3d': 'fired=11 3143138018:968569403 2080766:4176946555',
+  '3d': 'fired=11 900199740:224077844 2331922158:2144693302',
 };
+/** `'3d'` re-recorded 2026-12-16 for `SIM_PATCH` 15: only boxes meet the tiles, and a turret's cylinder
+ *  has a contact skin. This is the pin it had; a world stepped under patch 14 must still reproduce it. */
+const PIN_3D_PATCH14 = 'fired=11 3143138018:968569403 2080766:4176946555';
 /** `'2d'` re-recorded 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): the worldHash halves — the
  *  physics — are unchanged, and only the penalty state in the whole-world JSON moved. This is the
  *  pin it had, and a world stepped under patch 12 must still reproduce it. */
@@ -237,6 +240,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('3d', 600);
     check('fixed: …and in 3D (600 ticks)', got === PINS['3d'], got);
+    const old14 = pinRun('3d', 600, 14);
+    check('fixed: …and under SIM_PATCH 14 the 3D run lands on the pin it had before patch 15', old14 === PIN_3D_PATCH14, old14);
     const old = pinRun('3d', 600, 2);
     check('fixed: …and under SIM_PATCH 2 the 3D run still lands on its pre-patch pin', old === PIN_3D_PATCH2, old);
     const old6 = pinRun('3d', 600, 6);

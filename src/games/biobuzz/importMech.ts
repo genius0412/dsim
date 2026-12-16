@@ -101,6 +101,13 @@ export function importSkirtsPre14(world: { simPatch?: number }): boolean {
   return !simPatchAtLeast(world, 14);
 }
 
+/** does `world` let every robot shape meet the tiles and build a robot's cylinder as Rapier's own
+ *  (`tileGroups`, `cylinderDesc`, an import's box foot), as before `SIM_PATCH` 15? Only a replay
+ *  recorded then. */
+export function boxesOnTilesPre15(world: { simPatch?: number }): boolean {
+  return !simPatchAtLeast(world, 15);
+}
+
 /** the mouth frame a side roller is placed in: `mouthAxes`' fields, or an `ImportMouth`'s */
 export interface BbSideRollerFrame {
   n: Vec2;

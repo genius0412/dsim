@@ -853,7 +853,7 @@ function fitChassis(
     const local = body.isDynamic();
     for (const sh of local ? shapes.chassis : shapes.remote) {
       world3d.createCollider(
-        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_CHASSIS, sh, true)),
+        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_CHASSIS, sh)),
         body,
       );
     }
@@ -861,14 +861,14 @@ function fitChassis(
       // the pocket fillers and the box foot, on the tiles by the authority's rule (`tileGroups`)
       for (const pk of shapes.pocket) {
         world3d.createCollider(
-          chassisMechDesc(RAPIER, pk).setTranslation(pk.cx, pk.cy, pk.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_POCKET, pk, true)),
+          chassisMechDesc(RAPIER, pk).setTranslation(pk.cx, pk.cy, pk.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_POCKET, pk)),
           body,
         );
       }
       // ...and the skirt and NECTAR gate, as the authority builds them from `SIM_PATCH` 14
       for (const sk of shapes.skirt) world3d.createCollider(skirtColliderDesc(RAPIER, sk), body);
     }
-    for (const sh of chassis3dReachShapes(r.spec, heightIn, rampReady)) world3d.createCollider(reachColliderDesc(RAPIER, sh, true), body);
+    for (const sh of chassis3dReachShapes(r.spec, heightIn, rampReady)) world3d.createCollider(reachColliderDesc(RAPIER, sh), body);
     return;
   }
   const fe = robotExtents(r);
@@ -913,9 +913,10 @@ function fitChassis(
    */
   if (usesCompound(body, r, heightIn)) {
     // the frame, the mechanisms and each mouth's two arms, exactly as the authority builds them
+    // (a prism or cylinder off the tiles, `tileGroups`, as the authority builds it from patch 15)
     for (const sh of predictChassisShapes(r.spec, heightIn)) {
       world3d.createCollider(
-        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(GROUP_CHASSIS),
+        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_CHASSIS, sh)),
         body,
       );
     }
@@ -950,7 +951,7 @@ function fitChassis(
         .setDensity(0)
         .setFriction(PHYS_FRICTION)
         .setRestitution(0)
-        .setCollisionGroups(GROUP_CHASSIS),
+        .setCollisionGroups(tileGroups(GROUP_CHASSIS, s)),
       body,
     );
   }

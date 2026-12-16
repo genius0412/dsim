@@ -3709,10 +3709,11 @@ export const BB3_MOUTH_SLOT_Z = 2 * BB_NECTAR_R;
 export const BB3_IMPORT_SKIRT_Z0 = 1;
 
 /**
- * AN IMPORT STANDS ON A BOX FOOT (`import3dShapes`; the reason is at `GROUP_TILES_BIT`, `groups.ts`).
- * Its prisms and cylinders do not meet the tiles; one cuboid inside the lowest band does, because a
- * box against the floor's cuboid is Rapier's exact box-box path. This is the foot's largest half-side
- * (in); it halves until it fits inside the lowest band's outline.
+ * AN IMPORT STANDS ON A BOX FOOT (`import3dShapes`, `SIM_PATCH` 15; the reason is at
+ * `GROUP_TILES_BIT`, `groups.ts`). No robot's prism or cylinder meets the tiles; one cuboid inside
+ * the lowest band does, because a box against the floor's cuboid is Rapier's exact box-box path.
+ * This is the foot's largest half-side (in); it halves until it fits inside the lowest band's
+ * outline.
  */
 export const BB3_IMPORT_FOOT_HALF = 1;
 /** the foot's height (in), from the tiles up inside the lowest band */

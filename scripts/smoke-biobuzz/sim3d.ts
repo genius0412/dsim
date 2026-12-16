@@ -876,12 +876,13 @@ export function sim3dChecks(check: Check): void {
         const s = all[i];
         const isPocket = i >= shapes.length;
         const r = col.contactSkin();
-        // a MECHANISM shape is a CYLINDER (a turret sweeps a disc) — it has no edges to break and
-        // no `halfExtents`, so it is checked for its own radius/half-height instead.
+        // a MECHANISM shape is a CYLINDER (a turret sweeps a disc) — it has no `halfExtents`, so it is
+        // checked for its own radius/half-height; from `SIM_PATCH` 15 it carries a contact skin too
+        // (`cylinderDesc`), so the core plus the skin is the stated outer surface.
         if (s.shape === 'cylinder') {
           const cyl = col.shape as unknown as { radius: number; halfHeight: number };
           if (col.shapeType() !== RAPIER.ShapeType.Cylinder) bad = `#${i} mech shapeType ${col.shapeType()}`;
-          else if (Math.abs(cyl.radius - s.hx) > 1e-9 || Math.abs(cyl.halfHeight - s.hz) > 1e-9) bad = `#${i} cylinder ${cyl.radius}/${cyl.halfHeight} vs ${s.hx}/${s.hz}`;
+          else if (r <= 0 || Math.abs(cyl.radius + r - s.hx) > 1e-9 || Math.abs(cyl.halfHeight + r - s.hz) > 1e-9) bad = `#${i} cylinder ${cyl.radius}+${r}/${cyl.halfHeight}+${r} vs ${s.hx}/${s.hz}`;
           continue;
         }
         const half = (col.shape as unknown as { halfExtents: { x: number; y: number; z: number } }).halfExtents;

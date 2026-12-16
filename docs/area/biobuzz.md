@@ -3103,26 +3103,41 @@ positions.
   `groundRoll3d`, so a POLLEN that lands on an import's top rolls off. The FULL predictor gives the
   LOCAL import the authority's compound and a REMOTE one the uncarved bands; the PERF lane holds a
   heavy import (16-vertex hull, four bands, side sweepers) to the standard budgets.
-- ⚠️ **AN IMPORT MEETS THE TILES THROUGH ONE BOX FOOT** (`GROUP_TILES_BIT`, `offTiles`, `importFoot`;
-  2026-12-09, owner: an imported robot "bounce[s] and jump[s] sideways once in a while"). The floor
-  is one 2000-in cuboid. Rapier meets a box against it exactly, but a convex hull or a cylinder goes
+- ⚠️ **ONLY BOXES MEET THE TILES, ON EVERY ROBOT, `SIM_PATCH` 15** (`GROUP_TILES_BIT`, `tileGroups`,
+  `importFoot`; 2026-12-09 for imports, every robot 2026-12-16 with the owner's "Yes, patch 15").
+  Owner: an imported robot "bounce[s] and jump[s] sideways once in a while". The floor is one
+  2000-in cuboid. Rapier meets a box against it exactly, but a convex hull or a cylinder goes
   through its general convex path, which against a box that size now and then returns a contact
   that is not there: a point hundreds of inches off the field, a normal up to 89° off vertical, an
   impulse of 100-450, while the shape is still up to 0.5 in clear of the tiles. The robot was thrown
-  most of an inch up and kicked sideways, in 3D physics only, solo and online. Worst on the thin plates a
-  mouth carve leaves, and a side-roller wheel did it too. Now the tiles carry their own membership
-  bit, an import's prisms and cylinders leave it out of their filter, and one cuboid at the lowest
-  band's centroid (up to 2 in square, inside its outline, `GROUP_POCKET`) carries the robot. Every
-  other pair is unchanged. Before `SIM_PATCH` 14 a replay keeps the old floor, as it keeps no skirt.
-  Smoke: "import tiles 3D:", "import floor 3D:".
+  most of an inch up and kicked sideways, in 3D physics only, solo and online. Worst on the thin
+  plates a mouth carve leaves. A standard side-roller robot got it from its wheels about five times
+  an hour (0.47 in; seeded, the wheel 0.97 in clear read a contact 4.4 in deep at a point 186 in off
+  the field). Now the tiles carry their own membership bit and every robot's prisms and cylinders
+  leave it out of their filter. A standard robot stands on its frame box; an import on one cuboid at
+  the lowest band's centroid (up to 2 in square, inside its outline, `GROUP_POCKET`). Every other
+  pair is unchanged. Smoke: "import tiles 3D:", "import floor 3D:", "tiles 3D (patch 15):".
+  - **A robot's cylinder has a contact skin** (`cylinderDesc`, same patch). It was the one robot
+    shape without one. A side roller resting on a field static at zero distance went to Rapier's
+    penetration path, which now and then returned the contact REVERSED and 2.2 in deep: driven along
+    the hive's leaning leg, a standard side-roller robot was thrown 0.17 in and kicked 21 in/s
+    sideways. With the skin the resting contact is a positive core distance, which is exact. The
+    outer surface is unchanged; the rims round by 0.125 in. Smoke: "wheel wedge 3D (patch 15):".
+  - **Replays.** Stamped 14 or lower, a replay keeps every shape on the tiles, no foot, and unskinned
+    cylinders (`boxesOnTilesPre15`). The foot first shipped under 14 (2026-12-09), so an alpha 3D
+    replay of an import recorded between 2026-12-09 and patch 15 does not replay exactly.
   - **Still true geometry, not this bug:** the midline barrier's side and end faces slope (2.15 in
     tall, the top 0.56 in in from the foot), and the hive legs lean. A band that overhangs its
     lowest band meets the slope above the barrier's vertical skirt and rides up 0.03-0.10 in while
     pressed. A standard chassis meets the vertical skirt first.
-  - **Not fixed, shared with standard robots:** the same floor contact throws a STANDARD side-roller
-    robot 0.47 in about five times an hour, and its wheel can wedge in the barrier end and the hive
-    base (1.4 in measured). The fix is the same rule for every robot, which changes the standard
-    sim, so it waits for the owner.
+  - **Not a defect:** a robot driven into a wall or a static at speed overlaps it by up to one tick of
+    travel (0.7 in at 44 in/s) for a few ticks, because a robot body has no CCD and a contact is
+    predicted only 0.02 in out. A frame box does the same (0.77 in at the barrier). No lift, no kick.
+  - **Open, not this patch:** a side roller on the outside of a robot spinning at full speed can
+    sweep 1.9 in into a POLLEN pinned at a wall in one tick. Rapier resolves that overlap through the
+    cylinder's bottom face, and the robot rises 0.3-0.4 in over half a second. Measured once an hour
+    on a tank side-roller robot at patch 14 (0.43 in) and at 15 (0.33 in); never on the other
+    drivetrains in 60 sim-minutes each. A fix changes element contacts on every side-roller robot.
 - **A RAMP ON ONE MOUTH OF TWO** (`bbRampOnEdge`, `ImportedMech.intakes[].ramp`; owner, 2026-11-06:
   "There are also two intakes: front and back"). A `ramp` build put the ramp on every mouth, so an
   import with plain rollers at one end and a FLOWER ramp at the other could be modelled only by giving

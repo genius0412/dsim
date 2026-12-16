@@ -324,8 +324,18 @@ export const SIM_VERSION = 7;
  *      stops at the mouth's outer line instead of rolling in under the lintel
  *      (`sim3d/bodies.ts`'s `import3dShapes`). A standard robot steps bit-identically.
  *      2026-11-06, `alpha`.
+ *  15  BIOBUZZ 3D, every robot: only boxes meet the tiles. A prism or cylinder leaves them
+ *      (`tileGroups`), and an import stands on one box foot inside its lowest band, because a
+ *      non-box shape against the floor's cuboid now and then returned a false contact that popped
+ *      the robot up to half an inch. A robot's cylinder (side roller, turret, fixed shooter)
+ *      takes a contact skin like every other robot shape (`cylinderDesc`): solved at zero
+ *      distance against a field static, it now and then got a reversed contact inches deep that
+ *      threw the robot up and sideways. 2026-12-16, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 15).
+ *  LEDGER NOTES (comment only; the next patch is 16).
+ *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
+ *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
+ *    so it does not replay exactly.
  *  · TWO BRANCHES NUMBER PATCHES, AND `main` CAN BE BEHIND. A port of an alpha patch to `main` must never
  *    take alpha's `SIM_VERSION` without the merge that brings the rest of alpha's ledger with it, or the
  *    replays `main` already stamped under that number play under rules they were not recorded with.
@@ -338,7 +348,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 14;
+export const SIM_PATCH = 15;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */

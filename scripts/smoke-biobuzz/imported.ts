@@ -830,40 +830,61 @@ function importedFloorChecks(check: Check): void {
     });
   const h = spec.heightIn!;
   {
-    // the live bodies: an import's prisms and side-roller wheels leave the tiles out, its foot does
-    // not; every collider of a STANDARD side-roller robot still meets them
-    const tileColliders = (s: RobotSpec | undefined) => {
+    // the live bodies (`SIM_PATCH` 15): an import's prisms and side-roller wheels leave the tiles out,
+    // its foot does not; a STANDARD robot keeps its boxes on them and takes its wheels off. A replay
+    // stamped 14 keeps every collider of both on the tiles, and builds no foot.
+    const tileColliders = (s: RobotSpec | undefined, patch?: number) => {
       const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', s)], undefined, '3d');
+      if (patch !== undefined) {
+        w.simPatch = patch;
+        biobuzzStep(w, SIM_DT, new Map([[0, cmd({})]]));
+      }
       const body = robotBodyOf(engineFor(w), 0)!;
-      const out: { box: boolean; meets: boolean; bottom: number }[] = [];
+      const out: { box: boolean; cyl: boolean; skin: number; meets: boolean }[] = [];
       for (let c = 0; c < body.numColliders(); c++) {
         const col = body.collider(c);
-        const box = col.shapeType() === 1;
-        const hz = box ? col.halfExtents().z : 0;
-        out.push({ box, meets: (col.collisionGroups() & GROUP_TILES_BIT) !== 0, bottom: col.translation().z - hz - body.translation().z + h / 2 });
+        out.push({ box: col.shapeType() === 1, cyl: col.shapeType() === 10, skin: col.contactSkin(), meets: (col.collisionGroups() & GROUP_TILES_BIT) !== 0 });
       }
       return out;
     };
+    const stdSpec = bbCoerce({ bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } });
     const ramp = tileColliders(spec);
     const rollers = tileColliders(side('siderollers'));
-    const std = tileColliders(bbCoerce({ bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } }));
+    const std = tileColliders(stdSpec);
+    const std14 = tileColliders(stdSpec, 14);
+    const rollers14 = tileColliders(side('siderollers'), 14);
     const s = import3dShapes(spec, h);
     const feet = s.pocket.filter((x) => x.shape === undefined);
     const foot = feet[0];
     const corners = foot ? [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => ({ x: foot.cx + a * foot.hx, y: foot.cy + b * foot.hy })) : [];
     const onTiles = (l: { box: boolean; meets: boolean }[]) => l.filter((x) => x.meets);
+    const wheels = std.filter((x) => x.cyl);
+    // an import's skirts meet elements only (`GROUP_SKIRT`), so never the tiles, at any patch
+    const skirts = chassis3dSkirtShapes(side('siderollers'), 14).length;
     check(
-      'import tiles 3D: an import meets the tiles through one box foot inside its lowest band; every prism and side-roller wheel leaves them out, and a standard robot keeps every collider on them',
+      'import tiles 3D: an import meets the tiles through one box foot inside its lowest band; every prism and side-roller wheel leaves them out',
       feet.length === 1 &&
         corners.every((c) => polyFeature(imp.bands![0].hull, c).depth >= 0) &&
         onTiles(ramp).length === 1 &&
         onTiles(ramp)[0].box &&
         onTiles(rollers).length === 1 &&
         onTiles(rollers)[0].box &&
-        rollers.length > onTiles(rollers).length + 2 &&
-        std.every((x) => x.meets),
-      `ramp import ${onTiles(ramp).length}/${ramp.length} on the tiles, side-roller import ${onTiles(rollers).length}/${rollers.length}, standard ${onTiles(std).length}/${std.length}` +
+        rollers.length > onTiles(rollers).length + 2,
+      `ramp import ${onTiles(ramp).length}/${ramp.length} on the tiles, side-roller import ${onTiles(rollers).length}/${rollers.length}` +
         (foot ? `, foot ${(2 * foot.hx).toFixed(2)} × ${(2 * foot.hy).toFixed(2)} in` : ''),
+    );
+    check(
+      'tiles 3D (patch 15): a standard side-roller robot keeps every box on the tiles, takes every cylinder off them, and each cylinder has a contact skin; a replay stamped 14 keeps every collider of it and every non-skirt collider of an import on the tiles, cylinders unskinned, no foot',
+      wheels.length >= 2 &&
+        wheels.every((x) => !x.meets && x.skin > 0.1) &&
+        std.filter((x) => x.box).every((x) => x.meets) &&
+        std.every((x) => x.box || x.cyl) &&
+        std14.every((x) => x.meets) &&
+        std14.filter((x) => x.cyl).every((x) => x.skin === 0) &&
+        skirts > 0 &&
+        onTiles(rollers14).length === rollers14.length - skirts &&
+        rollers14.length === rollers.length - 1,
+      `standard: ${onTiles(std).length}/${std.length} on the tiles, cylinder skins ${wheels.map((x) => x.skin.toFixed(3)).join('/')}; at 14: standard ${onTiles(std14).length}/${std14.length}, import ${onTiles(rollers14).length}/${rollers14.length} with ${skirts} skirts (live ${rollers.length})`,
     );
   }
   // REAL DRIVES on empty tiles, intake running and not, three lanes clear of every static, three passes each way.
@@ -914,33 +935,117 @@ function importedFloorChecks(check: Check): void {
   {
     // A SIDE-ROLLER WHEEL ON THE TILES: seeded random driving with every element in play. Before the
     // tiles rule this run threw the side-roller import 0.47 in at tick 7661, its wheel 0.5 in clear
-    // of the tiles reading a floor contact hundreds of inches off the field.
-    let seed = 1000 + 7919;
-    const rnd = (): number => {
-      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-      return seed / 0x7fffffff;
-    };
-    const w = createBiobuzzWorld('free', 26, [setup(0, 'blue', side('siderollers'))], undefined, '3d');
-    const r = w.robots[0];
-    r.pos = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 };
-    r.heading = rnd() * 6.28;
-    let c = cmd({});
-    let z = 0;
-    for (let i = 0; i < 7700; i++) {
-      if (i % 45 === 0) {
-        const f = rnd() * 2 - 1;
-        const s = rnd() * 2 - 1;
-        const t = rnd() < 0.3 ? rnd() * 2 - 1 : 0;
-        const k = rnd() < 0.5 ? 1 : 0.6;
-        c = cmd({ driveY: f * k, driveX: s * k, rotate: t, intake: rnd() < 0.5, leftDrive: f - t, rightDrive: f + t });
+    // of the tiles reading a floor contact hundreds of inches off the field. A replay stamped 14
+    // keeps the old floor, so the same run still throws it there.
+    const drive = (patch?: number): number => {
+      let seed = 1000 + 7919;
+      const rnd = (): number => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed / 0x7fffffff;
+      };
+      const w = createBiobuzzWorld('free', 26, [setup(0, 'blue', side('siderollers'))], undefined, '3d');
+      if (patch !== undefined) w.simPatch = patch;
+      const r = w.robots[0];
+      r.pos = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 };
+      r.heading = rnd() * 6.28;
+      let c = cmd({});
+      let z = 0;
+      for (let i = 0; i < 7700; i++) {
+        if (i % 45 === 0) {
+          const f = rnd() * 2 - 1;
+          const s = rnd() * 2 - 1;
+          const t = rnd() < 0.3 ? rnd() * 2 - 1 : 0;
+          const k = rnd() < 0.5 ? 1 : 0.6;
+          c = cmd({ driveY: f * k, driveX: s * k, rotate: t, intake: rnd() < 0.5, leftDrive: f - t, rightDrive: f + t });
+        }
+        biobuzzStep(w, SIM_DT, new Map([[0, c]]));
+        z = Math.max(z, r.z ?? 0);
       }
-      biobuzzStep(w, SIM_DT, new Map([[0, c]]));
-      z = Math.max(z, r.z ?? 0);
-    }
+      return z;
+    };
+    const z = drive();
+    const z14 = drive(14);
     check(
-      'import tiles 3D: a side-roller import driven at random for 2 min with every element in play never leaves the tiles by 0.1 in',
-      z < 0.1,
-      `z max ${z.toFixed(3)} in`,
+      'import tiles 3D: a side-roller import driven at random for 2 min with every element in play never leaves the tiles by 0.1 in; the replay stamped 14 still pops',
+      z < 0.1 && z14 > 0.3,
+      `z max ${z.toFixed(3)} in, at 14 ${z14.toFixed(3)} in`,
+    );
+  }
+  {
+    // THE SAME FLOOR FAULT ON A STANDARD SIDE-ROLLER ROBOT (`SIM_PATCH` 15): seeded random driving with
+    // every element in play. At tick 4451 its wheel, 0.97 in clear of the tiles, read a floor contact
+    // 4.4 in deep at a point 186 in off the field and the robot was thrown 0.47 in.
+    const drive = (patch?: number): number => {
+      let seed = 1000 + 10 * 7919;
+      const rnd = (): number => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed / 0x7fffffff;
+      };
+      const sp = bbCoerce({ drivetrain: 'mecanum', driveRpm: 312, bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } });
+      const w = createBiobuzzWorld('free', 35, [setup(0, 'blue', sp)], undefined, '3d');
+      if (patch !== undefined) w.simPatch = patch;
+      const r = w.robots[0];
+      r.pos = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 };
+      r.heading = rnd() * 6.28;
+      let c = cmd({});
+      let z = 0;
+      for (let i = 0; i < 4460; i++) {
+        if (i % 45 === 0) {
+          const f = rnd() * 2 - 1;
+          const s = rnd() * 2 - 1;
+          const t = rnd() < 0.3 ? rnd() * 2 - 1 : 0;
+          const k = rnd() < 0.5 ? 1 : 0.6;
+          c = cmd({ driveY: f * k, driveX: s * k, rotate: t, intake: rnd() < 0.5, leftDrive: f - t, rightDrive: f + t });
+        }
+        biobuzzStep(w, SIM_DT, new Map([[0, c]]));
+        if (i >= 4400) z = Math.max(z, r.z ?? 0);
+      }
+      return z;
+    };
+    const z = drive();
+    const z14 = drive(14);
+    check(
+      'tiles 3D (patch 15): a standard side-roller robot driven at random with every element in play stays on the tiles where its wheel used to read a false floor contact; the replay stamped 14 still pops',
+      z < 0.05 && z14 > 0.3,
+      `z max ${z.toFixed(3)} in over ticks 4400-4459, at 14 ${z14.toFixed(3)} in`,
+    );
+  }
+  {
+    // THE WHEEL WEDGE (`SIM_PATCH` 15, `cylinderDesc`): a standard side-roller robot driven at full
+    // speed along the hive's leaning leg (set down at the barrier's end, moved clear by the fit). Its
+    // wheel rests on the leg at zero distance; without a contact
+    // skin Rapier then returned that contact REVERSED and 2.2 in deep, and the robot was thrown up
+    // 0.17 in and kicked 21 in/s sideways. With the skin the resting contact is a positive distance.
+    const ram = (patch?: number): { z: number; kick: number } => {
+      const sp = bbCoerce({ drivetrain: 'mecanum', driveRpm: 312, intakeMount: 'front', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } });
+      const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', sp)], undefined, '3d');
+      if (patch !== undefined) w.simPatch = patch;
+      w.balls.length = 0;
+      const r = w.robots[0];
+      r.hopper = [];
+      // 30 in short of the barrier's end, heading for it (the probe's own arithmetic, kept exact)
+      const a = (270 * Math.PI) / 180;
+      r.pos = { x: -23.4 + 30 * Math.cos(a), y: 18.4 + 30 * Math.sin(a) };
+      r.heading = Math.atan2(18.4 - r.pos.y, -23.4 - r.pos.x);
+      biobuzzStep(w, SIM_DT, new Map([[0, cmd({})]]));
+      const m = new Map([[0, cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 })]]);
+      let z = 0;
+      let kick = 0;
+      let pv = { ...r.vel };
+      for (let i = 0; i < 110; i++) {
+        biobuzzStep(w, SIM_DT, m);
+        z = Math.max(z, r.z ?? 0);
+        if (i > 1 && Math.hypot(r.vel.x, r.vel.y) > Math.hypot(pv.x, pv.y) + 4) kick = Math.max(kick, Math.hypot(r.vel.x - pv.x, r.vel.y - pv.y));
+        pv = { ...r.vel };
+      }
+      return { z, kick };
+    };
+    const live = ram();
+    const old = ram(14);
+    check(
+      'wheel wedge 3D (patch 15): a standard side-roller robot rammed past the hive leg stays on the tiles with no sideways kick; the replay stamped 14 is still thrown',
+      live.z < 0.05 && live.kick < 8 && old.z > 0.12 && old.kick > 12,
+      `z max ${live.z.toFixed(3)} in, kick ${live.kick.toFixed(1)} in/s; at 14 ${old.z.toFixed(3)} in, ${old.kick.toFixed(1)} in/s`,
     );
   }
   {
