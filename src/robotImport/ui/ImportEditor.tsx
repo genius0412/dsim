@@ -1132,6 +1132,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       origin: normalised.measurement.origin,
       descriptor: built.spec.imported,
       motion: normalised.measurement.motion,
+      ...(normalised.measurement.hood ? { hood: normalised.measurement.hood } : {}),
     });
     const baked = { stamp, mesh: r.mesh, top: r.top, thumb: r.thumb, trisOut: r.trisOut };
     cur.baked = baked;
@@ -1328,6 +1329,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       turret: !!built && turretBuild(game, built.spec),
       rampIntake: game === 'biobuzz' && !!built && bbIntakeKindOf(built.spec) === 'ramp',
       elementD: launchElementD(game),
+      ...(doc.setup.solids?.length ? { solids: doc.setup.solids } : {}),
     };
   };
   /** the search in flight, by its inputs: an effect that runs again while it does starts no second */
@@ -1391,7 +1393,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       search(s, (f, current) => {
         // a search that failed keeps the rows as they were, and is not tried again
         const again = f?.kind === 'motion' ? [...kept, ...f.motion] : motion0;
-        update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: { ...d.setup, removedFound: undefined, motion: again, motionFinder: MOTION_FINDER } } : d), 'auto');
+        const hood = f?.kind === 'motion' ? f.hood : undefined;
+        update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: { ...d.setup, removedFound: undefined, motion: again, motionFinder: MOTION_FINDER, hood } } : d), 'auto');
       });
       return;
     }
@@ -1449,7 +1452,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       update((d) => {
         if (d.setup.motion !== undefined || !current(d)) return d;
         const named = motor && !d.editId && motorKey(d.setup.drive.motor) === motorKey(defaultImportSetup().drive.motor);
-        return { ...d, ...(named ? { cadMotor: motorKey(motor) } : {}), setup: { ...d.setup, motion: found, motionFinder: MOTION_FINDER, ...(named ? { drive: { ...d.setup.drive, motor } } : {}) } };
+        const hood = f?.kind === 'motion' ? f.hood : undefined;
+        return { ...d, ...(named ? { cadMotor: motorKey(motor) } : {}), setup: { ...d.setup, motion: found, motionFinder: MOTION_FINDER, hood, ...(named ? { drive: { ...d.setup.drive, motor } } : {}) } };
       }, 'auto');
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1485,7 +1489,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     search(s, (f, current) => {
       if (f?.kind !== 'motion') return;
       // the found rows the player removed are found again: no longer removed
-      update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: { ...d.setup, motion: [...kept, ...f.motion], motionFinder: MOTION_FINDER, removedFound: undefined } } : d), { label: COPY.edits.findMoving });
+      update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: { ...d.setup, motion: [...kept, ...f.motion], motionFinder: MOTION_FINDER, removedFound: undefined, hood: f.hood } } : d), { label: COPY.edits.findMoving });
     });
   };
   // a selected row is being edited: a click in the preview adds or takes out its parts
@@ -1812,6 +1816,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
           if (i !== null) setPlaying(false);
         }}
         onChange={setMotion}
+        hood={doc?.setup.hood}
+        onHood={(next) => update((d) => ({ ...d, setup: { ...d.setup, hood: next } }), { label: COPY.edits.findMoving })}
         onRefind={refindMotion}
         finding={finding}
         onPlay={(on) => {

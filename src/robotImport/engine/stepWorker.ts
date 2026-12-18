@@ -61,6 +61,7 @@ import {
   wholeRead,
 } from './stepSplit';
 import { zipEntryBytes } from './zip';
+import { dropSlivers } from './surfaceFloor';
 
 /**
  * files up to this are read whole, in one occt worker. 8 MB, was 20 (2026-10-03): past it, pieces
@@ -307,7 +308,10 @@ async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean)
   const solids = solidTable(reads);
   const motors = namedBodies(reads);
   renumberBodies(reads);
-  return { parts: reads.flatMap((r) => r.parts), trisIn: reads.reduce((s, r) => s + r.trisIn, 0), notes, solids, motors };
+  // one surface floor on every solid, as the whole read has (`dropSlivers`)
+  const parts = reads.flatMap((r) => r.parts);
+  dropSlivers(parts, solids);
+  return { parts, trisIn: reads.reduce((s, r) => s + r.trisIn, 0), notes, solids, motors };
 }
 
 ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
@@ -334,6 +338,8 @@ ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
       // placements differ, the file is read in pieces, where each piece is checked (`wholeRuns`)
       if (!(r.trisIn === 0 && r.faces > 0)) {
         const whole = r;
+        // one surface floor on every body, as a read in pieces has (`dropSlivers`)
+        dropSlivers(whole.parts);
         const postWhole = (): void => {
           const transfer: Transferable[] = [];
           for (const p of whole.parts) transfer.push(p.positions.buffer, p.indices.buffer, ...(p.body ? [p.body.buffer] : []));

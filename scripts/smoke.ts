@@ -35565,6 +35565,235 @@ function impPlayCheck(g: GameId): void {
   check('cad build: the note lists what was set', /^Set from the model: side rollers at the front, a fixed shooter and no box tube\./.test((await import('../src/robotImport/ui/copy')).COPY.cadBuild(bb!.set)), (await import('../src/robotImport/ui/copy')).COPY.cadBuild(bb!.set));
 }
 
+// ONE SURFACE FLOOR ON EVERY BODY (2026-12-18, `surfaceFloor.ts`): a CAD solid with less surface than
+// `MIN_SURFACE_MM2` is no part, however it was read (`dropSlivers`). A one-face body occt leaves empty is not
+// read again (2026-12-19, review: the re-reads doubled an imported robot's read time)
+{
+  const eb = await import('../src/robotImport/engine/surfaceFloor');
+  const J = (v: unknown): string => JSON.stringify(v);
+  check('empty bodies: the surface floor is 1e-6 mm²', eb.MIN_SURFACE_MM2 === 1e-6, String(eb.MIN_SURFACE_MM2));
+  // ONE FLOOR ON EVERY BODY (`dropSlivers`): the count does not hang on whether occt meshed a sliver. Three
+  // solids: a 1 mm square, a sliver (a 2 mm triangle with no width) and a solid of two bodies, a 0.1 mm square
+  // and a zero-area face of its own. Read with the sliver meshed or with it empty, the parts are the same
+  type SP = import('../src/robotImport/engine/stepConvert').StepPart;
+  const quad = (x: number, s: number, b: number): { p: number[]; i: number[]; b: number[] } => ({ p: [x, 0, 0, x + s, 0, 0, x + s, s, 0, x, s, 0], i: [0, 1, 2, 0, 2, 3], b: [b, b, b, b] });
+  const flatTri = (x: number, b: number): { p: number[]; i: number[]; b: number[] } => ({ p: [x, 0, 0, x + 1, 0, 0, x + 2, 0, 0], i: [0, 1, 2], b: [b, b, b] });
+  const part = (...gs: { p: number[]; i: number[]; b: number[] }[]): SP => {
+    const p: number[] = [];
+    const i: number[] = [];
+    const b: number[] = [];
+    for (const g of gs) {
+      const o = p.length / 3;
+      p.push(...g.p);
+      i.push(...g.i.map((k) => k + o));
+      b.push(...g.b);
+    }
+    return { positions: new Float32Array(p), indices: new Uint32Array(i), color: [0.5, 0.5, 0.5], name: '', body: new Uint32Array(b) };
+  };
+  const solidsOf = (ps: SP[], T: number[]): string => {
+    const seen = new Set<number>();
+    for (const q of ps) for (let t = 0; t < q.indices.length; t += 3) seen.add(T[q.body![q.indices[t]]]);
+    return J([...seen].sort((a, b) => a - b));
+  };
+  // bodies: 0 the square, 1 the sliver, 2 and 3 one solid (table: body → solid)
+  const T = [0, 1, 2, 2];
+  const meshed = [part(quad(0, 1, 0), flatTri(5, 1)), part(quad(10, 0.1, 2), flatTri(20, 3))];
+  const empty = [part(quad(0, 1, 0)), part(quad(10, 0.1, 2), flatTri(20, 3))];
+  const untouched = empty.map((q) => q.positions);
+  const dm = eb.dropSlivers(meshed, T);
+  const de = eb.dropSlivers(empty, T);
+  check('empty bodies: one surface floor on every solid: a sliver occt meshed is left out as one it left empty is, a solid with a zero-area face of its own keeps it, and a read with no sliver is untouched',
+    dm === 1 && de === 0 && solidsOf(meshed, T) === solidsOf(empty, T) && solidsOf(meshed, T) === J([0, 2]) && empty.every((q, k) => q.positions === untouched[k]) && meshed[1].indices.length === 9,
+    J({ dm, de, meshed: solidsOf(meshed, T), empty: solidsOf(empty, T) }));
+}
+
+// A HOOD THAT TILTS WITH THE SHOT (2026-12-18, `hood.ts`; reworked 2026-12-19 after review): a turreted
+// launcher's hood turning on the flywheel's own shaft through a bearing, sliding flat on a side plate, and
+// driven by a pinion meshed with a toothed sector of its own tilts about the shaft, at the sector's ratio,
+// held to the travel it has room for and stays in mesh over. With no pinion, or bolted to the side plate, it
+// stays fixed. A setup and a share file carrying one read in a build from before as one without
+{
+  const synth = await import('./robot-import/synthRobot');
+  const hoodMod = await import('../src/robotImport/hood');
+  const share = await import('../src/robotImport/shareFile');
+  const oldShare = await import('./robot-import/oldShareFile');
+  const geo = await import('../src/robotImport/geometry');
+  const { readStoredMotion } = await import('../src/robotImport/types');
+  const { DEFAULT_SPEC } = await import('../src/sim/spawn');
+  type Pr = import('./robot-import/synthRobot').Prism;
+  type P = import('../src/robotImport/geometry').MeshPart;
+  const J = (v: unknown): string => JSON.stringify(v);
+  const G: [number, number, number] = [0.6, 0.6, 0.6];
+  const D = 2.8;
+  const cx = -1;
+  const cz = 8;
+  const R = 1.9;
+  const rA = R + 0.8 * D;
+  const P = (x: number, z: number, y = -1.5): [number, number, number] => [x, y, z];
+  const on = (r: number, deg: number, o: [number, number] = [cx, cz]): [number, number] => [o[0] + r * Math.cos((deg * Math.PI) / 180), o[1] + r * Math.sin((deg * Math.PI) / 180)];
+  // a plate from a to b, its thickness out from the wheel
+  const seg = (a: [number, number], b: [number, number]): Pr => {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const n = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+    const o = n[0] * (a[0] - cx) + n[1] * (a[1] - cz) > 0 ? 0.08 : -0.08;
+    return { name: 'hood', color: G, base: [P(a[0], a[1]), P(b[0], b[1]), P(b[0] + o * n[0], b[1] + o * n[1]), P(a[0] + o * n[0], a[1] + o * n[1])], extrude: [0, 3, 0] };
+  };
+  // an annulus round `o` (radius r0..r1, degrees d0..d1 in `n` plates), between y0 and y1
+  const arc = (name: string, o: [number, number], r0: number, r1: number, d0: number, d1: number, n: number, y0: number, y1: number): Pr[] =>
+    Array.from({ length: n }, (_, k) => {
+      const a0 = d0 + ((d1 - d0) * k) / n;
+      const a1 = d0 + ((d1 - d0) * (k + 1)) / n;
+      const q = [on(r0, a0, o), on(r1, a0, o), on(r1, a1, o), on(r0, a1, o)];
+      return { name, color: G, base: q.map((p) => P(p[0], p[1], y0)), extrude: [0, y1 - y0, 0] };
+    });
+  const C: [number, number] = [cx, cz];
+  // the pinion sits under the shaft, its rim on the sector's (radius 1)
+  const rS = 1;
+  const rP = 0.3;
+  // the hood: its shell round the wheel, a hub round the bearing, an arm from the hub onto the shell's lower
+  // end, and a toothed sector under the shaft. One part, as printed
+  const hood: Pr[] = [
+    ...Array.from({ length: 80 }, (_, i) => seg(on(rA, i - 30), on(rA, i - 29))),
+    ...arc('hood', C, 0.35, 0.6, 0, 360, 12, 1.3, 1.5),
+    { name: 'hood', color: G, base: [P(...on(0.55, -34), 1.3), P(...on(rA + 0.04, -31), 1.3), P(...on(rA + 0.04, -29), 1.3), P(...on(0.55, -26), 1.3)], extrude: [0, 0.2, 0] },
+    ...arc('hood', C, 0.6, rS, -120, -60, 12, 1.3, 1.5),
+  ];
+  const build = (pinion: boolean, bolted: boolean): { parts: P[]; rows: import('../src/robotImport/types').MotionGroup[]; names: string[] } => {
+    const groups: Pr[][] = [
+      [synth.box('frame', G, -12, 12, -7, 7, 1, 2)],
+      [synth.cylY('flywheel', G, cx, cz, R, -0.4, 0.4, 48)],
+      [synth.cylY('fly_shaft', G, cx, cz, 0.2, -1.5, 1.5, 12)],
+      hood,
+      // the bearing the hood turns on, round the shaft
+      arc('bearing', C, 0.2, 0.35, 0, 360, 12, 1.3, 1.5),
+      // the side plate the hood's arm slides on, flat (round the shaft, clear of the hub), on a post to the frame
+      [...arc('plate', C, 0.62, 4.5, -80, 15, 19, 1.5, 1.7), synth.box('plate', G, cx + 0.9, cx + 1.3, 1.5, 1.7, 2, 3.8)],
+      ...(pinion ? [[synth.cylY('pinion', G, cx, cz - rS - rP, rP, 1.3, 1.5, 24)]] : []),
+      // a bolt through the arm into the plate
+      ...(bolted ? [[synth.cylY('bolt', G, ...on(2.5, -30), 0.08, 1.35, 1.65, 8)]] : []),
+    ];
+    const parts: P[] = [];
+    groups.forEach((g, b) => {
+      for (const p of synth.synthParts(g)) parts.push({ ...p, indices: null, body: new Uint32Array(p.positions.length / 3).fill(b) } as P);
+    });
+    const all = groups.map((_, b) => b);
+    return { parts, rows: [{ role: 'turret', bodies: all.filter((b) => b !== 1 && b !== 2) }, { role: 'flywheel', bodies: [1, 2] }], names: groups.map((g) => g[0].name) };
+  };
+  const full = build(true, false);
+  const f = hoodMod.findHood(full.parts, full.rows, D);
+  const h = f.hood;
+  const m = h ? hoodMod.deriveHood(full.parts, h) : null;
+  check('hood: a hood on the flywheel shaft through a bearing, sliding on its side plate and geared to its sector tilts: its body, its bearing, the pinion at the sector\'s ratio',
+    !!h && !!m && J(h.bodies.map((b) => full.names[b])) === J(['hood']) && full.names[h.pin] === 'bearing' && h.gears?.length === 1 && full.names[h.gears[0].bodies[0]] === 'pinion' && Math.abs(h.gears[0].ratio + rS / rP) < 0.1,
+    J({ why: f.why, h }));
+  check('hood: it turns about the flywheel\'s axle', !!m && Math.abs(Math.abs(m.axis[1]) - 1) < 1e-3 && Math.hypot(m.pivot[0] - cx, m.pivot[2] - cz) < 0.02, J(m && { axis: m.axis, pivot: m.pivot }));
+  // the sign, by the geometry: tilted by t, the way the element leaves reads the file's shot plus t
+  const shot = (await import('../src/robotImport/motion')).readShot(full.parts, 1, D);
+  const elevAt = (t: number): number => {
+    const a = m!.axis;
+    const d = shot!.dir as [number, number, number];
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    const k = a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
+    const x = [a[1] * d[2] - a[2] * d[1], a[2] * d[0] - a[0] * d[2], a[0] * d[1] - a[1] * d[0]];
+    const r = [0, 1, 2].map((i) => d[i] * c + x[i] * s + a[i] * k * (1 - c));
+    return (Math.atan2(r[2], Math.hypot(r[0], r[1])) * 180) / Math.PI;
+  };
+  check('hood: tilted to a pitch, the way out of it reads that pitch (both ways from the file)',
+    !!m && !!shot && [m.lo / 2, m.hi / 2].every((t) => Math.abs(elevAt(t) - (shot.elevDeg + (t * 180) / Math.PI)) < 0.5), J(m && shot && { file: shot.elevDeg, lo: elevAt(m.lo / 2), hi: elevAt(m.hi / 2) }));
+  // its travel: both ways from the file, as far as the sector stays under the pinion (±30°: it spans 60°
+  // round the shaft, centred on it), and clear of the rim over all of it
+  const rimClear = (t: number): number => {
+    let least = Infinity;
+    for (const p of full.parts) {
+      if (p.body?.[0] !== 3) continue;
+      for (let i = 0; i < p.positions.length; i += 3) {
+        const dx = p.positions[i] - m!.pivot[0];
+        const dz = p.positions[i + 2] - m!.pivot[2];
+        const s = Math.sin(t * Math.sign(m!.axis[1]));
+        const c = Math.cos(t);
+        // about +y: x' = x c + z s, z' = -x s + z c
+        const x = m!.pivot[0] + dx * c + dz * s;
+        const z = m!.pivot[2] - dx * s + dz * c;
+        if (Math.abs(p.positions[i + 1]) <= 0.4) least = Math.min(least, Math.hypot(x - cx, z - cz) - R);
+      }
+    }
+    return least;
+  };
+  check('hood: its travel goes both ways from the file, held where the sector would leave the pinion (±30°), and clear of the rim over all of it',
+    !!h && h.lo < -25 && h.lo >= -30.5 && h.hi > 25 && h.hi <= 30.5 && !!m && [m.lo, m.hi, 0].every((t) => rimClear(t) > 0), J({ why: f.why, lo: h?.lo, hi: h?.hi, rim: m && [rimClear(m.lo), rimClear(m.hi)] }));
+  const noPinion = build(false, false);
+  const bolted = build(true, true);
+  const fp = hoodMod.findHood(noPinion.parts, noPinion.rows, D);
+  const fb = hoodMod.findHood(bolted.parts, bolted.rows, D);
+  check('hood: with no pinion there is none (no actuator), and bolted to its side plate there is none (it cannot turn)', !fp.hood && !fb.hood && /actuator/.test(fp.why), J([fp.why, fb.why]));
+  // A SOLID READ BY ITS FACES STOPS IT WHOLE (2026-12-19, review): a fixed block below the sector's lower end,
+  // read a body per face (each face flat, no thickness), stops the hood where the sector would run into it
+  // when the read's solid table names the faces one solid; taken face by face, as sheets, it stopped nothing
+  {
+    const blockAt = on(0.8, -135);
+    const faces: P[] = [];
+    const first = full.parts.reduce((m, q) => Math.max(m, ...(q.body ?? [0])), 0) + 1;
+    const [blockPart] = synth.synthParts([synth.box('block', G, blockAt[0] - 0.08, blockAt[0] + 0.08, 1.3, 1.5, blockAt[1] - 0.08, blockAt[1] + 0.08)]);
+    const byNormal = new Map<string, number[]>();
+    const bp = blockPart.positions;
+    for (let t = 0; t < bp.length; t += 9) {
+      const u = [bp[t + 3] - bp[t], bp[t + 4] - bp[t + 1], bp[t + 5] - bp[t + 2]];
+      const v = [bp[t + 6] - bp[t], bp[t + 7] - bp[t + 1], bp[t + 8] - bp[t + 2]];
+      const nn = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const l = Math.hypot(nn[0], nn[1], nn[2]);
+      const k = nn.map((x) => Math.round(x / l)).join(',');
+      const L = byNormal.get(k) ?? byNormal.set(k, []).get(k)!;
+      for (let i = 0; i < 9; i++) L.push(bp[t + i]);
+    }
+    [...byNormal.values()].forEach((L, k) => faces.push({ ...blockPart, positions: new Float32Array(L), body: new Uint32Array(L.length / 3).fill(first + k) } as P));
+    const ids = faces.map((_, k) => first + k);
+    const parts = [...full.parts, ...faces];
+    const rows = [{ ...full.rows[0], bodies: [...full.rows[0].bodies, ...ids] }, full.rows[1]];
+    const whole = hoodMod.findHood(parts, rows, D, undefined, [[first, first + ids.length]]);
+    const byFace = hoodMod.findHood(parts, rows, D);
+    check('hood: a fixed solid read a body per face stops it where it runs into it, counted whole (six faces, each read with no thickness, stopped nothing)',
+      ids.length === 6 && !!h && !!whole.hood && !!byFace.hood && byFace.hood.lo === h.lo && byFace.hood.hi === h.hi &&
+        // one way is cut short (which way the sector turns toward it rides on the axle's sign), the other kept
+        ((whole.hood.hi > 3 && whole.hood.hi < 15 && whole.hood.lo === h.lo) || (whole.hood.lo < -3 && whole.hood.lo > -15 && whole.hood.hi === h.hi)),
+      J({ n: ids.length, whole: whole.hood ? [whole.hood.lo, whole.hood.hi] : whole.why, byFace: byFace.hood ? [byFace.hood.lo, byFace.hood.hi] : byFace.why }));
+  }
+  // a build from before: the share file's reader as alpha shipped it, then its setup's coercion
+  if (h) {
+    const setup = { ...geo.defaultImportSetup(), motion: full.rows.map((g) => ({ ...g, found: true })), motionFinder: 14, hood: h };
+    const glb = share.buildGlb({ asset: { version: '2.0' }, buffers: [{ byteLength: 4 }] }, new Uint8Array(4));
+    const file = share.writeShareFile(glb, { game: 'biobuzz', name: 'Hood bot', spec: { ...DEFAULT_SPEC, name: 'Hood bot' }, setup });
+    const old = oldShare.readShareFile(file);
+    const oldSetup = old.ok ? oldShare.coerceImportSetup(old.payload.setup) : null;
+    const now = share.readShareFile(file);
+    check('hood: a share file with one is read by the reader alpha shipped before it, which keeps the rows and drops the hood; this build keeps it',
+      old.ok && !!oldSetup && oldSetup.hood === undefined && J(oldSetup.motion) === J(setup.motion) && now.ok && J(share.coerceImportSetup(now.payload.setup).hood) === J(h),
+      J({ old: old.ok ? 'ok' : old, now: now.ok }));
+    // a stored mesh's hood node carries no `dsim`: a viewer from before sees no moving part there
+    check('hood: its stored node is no moving part to a reader from before', readStoredMotion(({ dsimHood: { v: 1, axis: [0, 0, 1], file: 1, lo: -0.1, hi: 0.1 } } as { dsim?: unknown }).dsim) === null);
+  }
+}
+
+// A HOOD IS DRAWN FROM THE PITCH ALONE (2026-12-19, review): the same tilt for the robot that drives it, a
+// remote one drawn between two snapshots (`withTurret`/`lerpTurret`), and a replay's frame (the robot state
+// round-tripped through JSON); a robot with no pitch draws the file's own shot
+{
+  const { hoodTilt, hoodPitch } = await import('../src/robotImport/types');
+  const td = await import('../src/net/turretDraw');
+  const J = (v: unknown): string => JSON.stringify(v);
+  const info = { v: 1 as const, axis: [0, 1, 0] as [number, number, number], file: 1.2, lo: -0.1, hi: 0.4, ratio: -4.5 };
+  const base = { heading: 0.3, turretHeading: 0.9, bbTurretPitch: 1.35 } as unknown as import('../src/types').RobotState;
+  const a = { ...base, bbTurretPitch: 1.25 };
+  const b = { ...base, bbTurretPitch: 1.45 };
+  const remote = td.withTurret(a, td.lerpTurret(td.turretPoseOf(a), td.turretPoseOf(b), 0.5));
+  const replay = JSON.parse(JSON.stringify(base)) as typeof base;
+  const tilt = (r: typeof base): number => hoodTilt(info, hoodPitch(r, 0, info));
+  const none = { heading: 0, turretHeading: 0 } as unknown as typeof base;
+  check('hood draw: the driver, a remote robot between snapshots and a replay frame tilt it alike; with no pitch it sits as the file has it; its gear turns at the ratio',
+    Math.abs(tilt(base) - tilt(remote)) < 1e-12 && tilt(base) === tilt(replay) && Math.abs(tilt(base) - 0.15 * -4.5) < 1e-12 && tilt(none) === 0 && hoodTilt(info, 3) === 0.4 * -4.5,
+    J({ base: tilt(base), remote: tilt(remote), replay: tilt(replay), none: tilt(none) }));
+}
+
 /*
  * ---- FULL DETAIL READS EVERY PART (2026-10-04, owner: "Can you just import it 100%?") ----
  * A STEP read in pieces left out parts under `MIN_PART_MM` (a screw definition is placed hundreds of
@@ -40408,7 +40637,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
         JSON.stringify({ spool: st2.map((g) => g.bodies.map((b) => b < prisms.length ? prisms[b].name : 'spool_shaft')), side: sideOn.map((g) => g.bodies.map((b) => prisms[b].name)) }),
       );
     }
-    check('the finders’ version moved (an upright roller reaches down, a turret’s gears and belts turn, the mouth is as wide as the rollers), so a draft found by the old ones is looked for again', motion.MOTION_FINDER === 13);
+    check('the finders’ version moved (an upright roller reaches down, a turret’s gears and belts turn, the mouth is as wide as the rollers, a hood tilts), so a draft found by the old ones is looked for again', motion.MOTION_FINDER === 14);
   }
 
   // ---- a part beside the axle turns only inside a rotor (`spinAxle`, 2026-11-29): a gearmotor too small for
@@ -41467,10 +41696,10 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     /update\(\(d\) => \(sameFrame\(d\.mechAt, m\.sourceToModel\) \? \{ \.\.\.d, mech: want\.mech, turretRing: want\.turretRing, mechAuto: auto \} : d\), 'auto'\)/, // the placements defaulting in
     /update\(\(d\) => followFrame\(d, frameNow\), 'auto'\)/, // the placements following the model frame
     /update\(\(d\) => \(\{ \.\.\.d, step: s \}\), 'auto'\)/, // a step change
-    /motion: again, motionFinder: MOTION_FINDER \} \} : d\), 'auto'\)/, // rows from an older finder, found again
+    /motion: again, motionFinder: MOTION_FINDER, hood \} \} : d\), 'auto'\)/, // rows from an older finder, found again
     /cadBuild: r\?\.set \?\? \[\], \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // a new import's mechanisms read from its model (when the worker answers)
     /cadReread: undefined, \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // ...and read again after a turn
-    /motion: found, motionFinder: MOTION_FINDER, \.\.\.\(named \? \{ drive: \{ \.\.\.d\.setup\.drive, motor \} \} : \{\}\) \} \};\n\s*\}, 'auto'\)/, // the moving parts found (and the drive motor the names say)
+    /motion: found, motionFinder: MOTION_FINDER, hood, \.\.\.\(named \? \{ drive: \{ \.\.\.d\.setup\.drive, motor \} \} : \{\}\) \} \};\n\s*\}, 'auto'\)/, // the moving parts found (and the drive motor the names say)
     /triBudget: budget \} \}\), 'auto'\)/, // a Detail change
   ];
   const missing = autoSites.filter((re) => !re.test(ed)).map(String);
@@ -44400,6 +44629,26 @@ function fxImportFixed(): RobotSpec {
     ['ring', 'frame', 'truss'].every((n) => tn.includes(n)) && !['flywheel', 'transfer', 'chassis'].some((n) => tn.includes(n)),
     J(tn),
   );
+  // WHAT IS MOUNTED ON THE TURRET RIDES IT, HOWEVER FAR IT REACHES (`mountedPast`, 2026-12-19): a side
+  // plate standing on the truss and reaching 8.5 in out (past the ring's 4 in plus 3) rides; the same
+  // plate also bolted, through an arm, to a mast on the chassis does not
+  {
+    const side = synth.box('side_plate', G, -6, -4, -6, -4, 9, 12);
+    const mp1: Prism[] = [...tp, side];
+    const mp2: Prism[] = [...tp, side, synth.box('arm', G, -8, -5.5, -6.5, -6, 10, 11), synth.box('mast', G, -9, -8, -7, -5, 2, 14)];
+    const names = (pr: Prism[]): string[] => {
+      const ps = mk(pr);
+      const f = motion.findFlywheelGroups(ps, at, new Set(), 8);
+      return (motion.findTurretGroup(ps, at, new Set(f.flatMap((g) => g.bodies)))?.bodies ?? []).map((b) => pr[b].name);
+    };
+    const n1 = names(mp1);
+    const n2 = names(mp2);
+    check(
+      'launcher on a turret: a side plate mounted on the turret and reaching past its reach rides it; one also bolted to a part off the turret does not',
+      ['ring', 'frame', 'truss', 'side_plate'].every((n) => n1.includes(n)) && ['ring', 'frame', 'truss'].every((n) => n2.includes(n)) && !['side_plate', 'arm', 'mast'].some((n) => n2.includes(n)),
+      J({ n1, n2 }),
+    );
+  }
   const parts3 = motion.deriveMotion(tparts, [tur!, ...fw], [], [0, 0, 0]);
   const tp3 = parts3.find((p) => p.role === 'turret');
   const fw3 = parts3.find((p) => p.role === 'flywheel');
@@ -50078,8 +50327,9 @@ function fxImportFixed(): RobotSpec {
     keepFloating: [40],
     removedFound: 2,
     solids: [[40, 42]],
+    hood: { bodies: [50, 51], pin: 52, fileDeg: 40, sign: 1, lo: -10, hi: 20, found: true },
   };
-  const BODY_KEYED = ['apart', 'keepFloating', 'motion', 'motionFinder', 'removed', 'removedFound', 'solids'];
+  const BODY_KEYED = ['apart', 'hood', 'keepFloating', 'motion', 'motionFinder', 'removed', 'removedFound', 'solids'];
   const r = em.setupForReread(full, geo.FULL_DETAIL);
   const keys = Object.keys(full) as (keyof Setup)[];
   const kept = keys.filter((k) => !BODY_KEYED.includes(k) && k !== 'triBudget');
@@ -50435,6 +50685,38 @@ function fxImportFixed(): RobotSpec {
     k >= 0 && f1.length >= 4 && JSON.stringify(f1) === JSON.stringify(f2) && pieceOk && names.some((nm) => !!nm),
     `root ${k}, ${f1.length} faces, ok ${pieceOk}`,
   );
+  // A SOLID READ BY ITS FACES KEEPS ITS VOIDS (`voidShells`, 2026-12-19): the fixture's first solid given
+  // a void shell of three of its six faces, every root split face by face. Each piece's surface model
+  // lists the outer shell and, where the piece holds a void face, the void shell, so every face is read
+  // once at any piece size (before, the void's faces were left out only where the solid was split)
+  {
+    const fix = fsV.readFileSync('scripts/fixtures/robot-import/robot.step', 'latin1')
+      .replace('#148=CLOSED_SHELL(\'\',(#60,#87,#106,#121,#136,#147));', '#148=CLOSED_SHELL(\'\',(#60,#87,#106));\n#999901=CLOSED_SHELL(\'\',(#121,#136,#147));\n#999902=ORIENTED_CLOSED_SHELL(\'\',*,#999901,.F.);')
+      .replace('#149=MANIFOLD_SOLID_BREP(\'belly\',#148);', '#149=BREP_WITH_VOIDS(\'belly\',#148,(#999902));');
+    const ixW = sv.indexStep(new Uint8Array(Buffer.from(fix, 'latin1')));
+    const planW = sv.planPieces(ixW, { pieceBytes: 1 });
+    const listed: string[] = [];
+    let modelOk = fix.includes('#999902') && planW.pieces.length > 1;
+    for (let p = 0; p < planW.pieces.length; p++) {
+      const text = new TextDecoder('latin1').decode(sv.pieceText(ixW, planW, p));
+      const model = /#149=SHELL_BASED_SURFACE_MODEL\('belly',\(([^)]*)\)\);/.exec(text);
+      if (!model) continue;
+      const shellsIn = model[1].split(',');
+      for (const [id, want] of [['#148', true], ['#999901', false]] as const) {
+        const shell = new RegExp(`${id}=OPEN_SHELL\\('',\\(([^)]*)\\)\\);`).exec(text);
+        const faces = shell ? shell[1].split(',').filter(Boolean) : [];
+        // the outer shell is always listed; the void's only in a piece that holds one of its faces
+        if (shellsIn.includes(id) !== (want || faces.length > 0)) modelOk = false;
+        if (shellsIn.includes(id)) listed.push(...faces);
+      }
+    }
+    listed.sort();
+    check(
+      'V1: a solid with a void read by its faces lists the void shell in the pieces that hold its faces, so every face of the solid, outer and void, is read exactly once',
+      modelOk && JSON.stringify(listed) === JSON.stringify(['#106', '#121', '#136', '#147', '#60', '#87']),
+      JSON.stringify({ pieces: planW.pieces.length, listed }),
+    );
+  }
   const workerV = fsV.readFileSync('src/robotImport/engine/stepWorker.ts', 'utf8');
   check(
     'V1: the STEP worker reads blank pieces again (`readPieces`) on the shared scheduler (`runRound`), names what it left out and what a bound stopped, refuses only through `unreadRefusal`, and no longer calls a blank read “needs more memory”',

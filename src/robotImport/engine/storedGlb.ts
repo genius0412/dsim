@@ -237,7 +237,7 @@ export async function writeStoredGlb(scene: StoredScene, opts: StoredGlbOptions 
     const parent = m.parent >= 0 && m.parent !== i ? make(m.parent, depth + 1) : null;
     const base = parent !== null ? scene.moving[m.parent].pivot : [0, 0, 0];
     const k = nodes.length;
-    nodes.push({ name: `dsim_motion_${i}_${m.info.role}`, translation: [m.pivot[0] - base[0], m.pivot[1] - base[1], m.pivot[2] - base[2]], extras: { dsim: m.info } });
+    nodes.push({ name: `dsim_motion_${i}_${m.info?.role ?? 'hood'}`, translation: [m.pivot[0] - base[0], m.pivot[1] - base[1], m.pivot[2] - base[2]], extras: m.info ? { dsim: m.info } : { dsimHood: m.hood } });
     made.set(i, k);
     kids.set(k, meshNodes(m.parts, m.pivot));
     if (parent !== null) kids.get(parent)!.push(k);

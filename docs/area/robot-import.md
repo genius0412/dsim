@@ -1479,11 +1479,61 @@ the live nodes for each drivetrain and for a saved six-wheel import.
   wheel's drawn turn agrees in sign with the mecanum contact speed on every frame whose speed kept its
   sign; a sampled disagreement is a reversal inside the sample's interval.
   ⚠️ A SLIDE never follows a part that turns without end (`importedMotionNodes`: "Relayed to a room").
-- **Stated limits (2026-12-18), left static on purpose.** No `MOTION_DRIVES` signal is the turret's
-  ELEVATION: a turreted BIOBUZZ launcher solves its pitch per shot (`bbTurretPitch`, slewed in
-  `robot.ts`), so a hood that pivots with it is drawn still; a fixed launcher throws at one hood angle,
-  which the still hood is. A servo arm whose job the geometry cannot tell (beside the intake, outside
-  its mouth and the element's path) has no signal that truthfully drives it either; it stays still
+- **A hood that tilts with the shot** (`hood.ts`, `MOTION_FINDER` 14, 2026-12-18, reworked after review
+  2026-12-19). A turreted BIOBUZZ launcher solves its pitch per shot (`bbTurretPitch`); the renderer reads
+  it off the robot it draws, so there is no sim change and no snapshot byte. Only a turreted import's hood
+  moves; a fixed launcher's throws at one angle and stays still. `findHood` proves each piece, else no hood:
+  1. **The hood**: the bodies the element rides (`shotAndHood`), grown through contact over the turret's
+     parts. A face the hood slides on flat (contact that blocks no turn, `turnsFreely`) is a slide, not a
+     fastening. A sheet (a face carried as a body, no thickness) holds nothing and is not grown through.
+     Growth stops at a spinning part or a round part on a line parallel to the axle (a joint). Reaching a
+     part the turret does not carry, or past three elements off the rim, means it is fastened: no hood.
+  2. **The pivot**: a round part on a line parallel to the flywheel's axle (5°) that the hood is bored
+     round. On the flywheel's own axle (a bearing on its shaft) that is proof enough; anywhere else a mount
+     must be bored round the same line too. Two pins into one mount are standoffs: no hood.
+  3. **The actuator**: a pinion beside the hood meshing a toothed sector of the hood's own material at
+     the pinion's rim. The pinion turns at −(sector radius / pinion radius) times the hood. A pinion under
+     0.15 in or a ratio over 20 is a screw head. No pinion, no hood.
+  4. **The travel**: as far as the sector stays under the pinion, cut down where the hood, turned about
+     the pivot in 0.5° steps, would pass INTO a part it does not carry (an edge of one through a triangle
+     of the other, past 1e-4 in; touching is not a stop). Not where it comes near one: stopped at 0.01 in,
+     an imported robot's hood moved under a degree in play, held by a thin body and by rings beside its
+     pivot. Left out: the pin and its mount, parts round the pin's own line, the flywheel's row when
+     the pin is on its axle, the pinion, the faces it slides on, bodies under 0.03 in thick, and a part
+     the file already has passing into the hood (the CAD's own overlap; one that also reaches a face the
+     hood slides on is a bolt through it, and there is no hood). Under 3° of travel all told, no hood.
+     ⚠️ **A solid read by its faces is one solid here too** (2026-12-19, review). Its faces are bodies, and
+     a flat face reads no thickness, so they were left out as sheets and a fixed solid read that way
+     stopped nothing (an open-surface test does not tell a face from a sheet: on an imported robot nearly
+     every body read open). The read's solid table (`ImportSetup.solids`, `MotionSearch.solids`) groups
+     them: a solid with a body in the hood moves with it whole, any other is counted whole whatever its
+     faces read (smoke "hood: a fixed solid read a body per face"). The line test uses the plain round
+     fit, not `discAxle` (that one searches the part's shaft too: most of the hood's time on an imported
+     robot), and the least distance is measured only for a trace.
+  The file pose's pitch is the stored shot's (`readShot`); the ride only picks the hood's bodies.
+  Drawn as `hoodTilt(info, hoodPitch(r, turret, info))` (`types.ts`, DOM-free): the turret's pitch less
+  the file's shot, clamped, times the ratio for the pinion. A remote robot (`withTurret`/`lerpTurret`)
+  and a replay frame go through the same function (smoke "hood draw:"). Measured on the imported
+  robots: one has one, a hood on bearings on the flywheel's shaft driven by a servo pinion on a sector.
+  The rest have none, each for a stated geometric reason: no pin, the hood held to its plate by two
+  standoffs, fastened to a part the turret does not carry, or parts beside it that stop it inside 3°
+  (a second robot built like the first: with open surfaces no longer left out, two parts beside its hood
+  stop it inside 3°).
+  ⚠️ **Carried where an older build cannot see it.** The setup keeps it as `ImportSetup.hood`, a field
+  beside `motion`, never a row: an older `isMotionList` refuses a whole share file with an unknown role,
+  and an older `readStoredMotion` moves an unknown drive on `intake`. The older `isImportSetup` does not
+  look at extra fields and `coerceImportSetup` drops it; the stored mesh's node carries
+  `extras.dsimHood`, never `dsim`, so an older viewer draws it as a plain node riding its turret. The
+  smoke reads a share file with a hood through the reader alpha shipped before it
+  (`scripts/robot-import/oldShareFile.ts`, frozen).
+- **The turret row carries everything mounted on it** (`mountedPast`, `findTurret`, 2026-12-19). A body over
+  the ring but past its reach was left behind: an imported robot's launcher side plates, which carry its
+  flywheel and hood, stayed put while the turret turned, with every screw in them. Each such piece that
+  touches the turret and nothing else outside it now rides it. No other regression robot's turret row
+  changed. Smoke: 'launcher on a turret: a side plate mounted on the turret and reaching past its reach
+  rides it; one also bolted to a part off the turret does not'.
+- **Stated limits (2026-12-18), left static on purpose.** A servo arm whose job the geometry cannot tell (beside the intake, outside
+  its mouth and the element's path) has no signal that truthfully drives it; it stays still
   rather than move on `intake` or `fire`. A belt that stops short of its pulley in the CAD is not
   closed by a tolerance: the one measured stops many belt pitches short, partly off the pulley's
   plane, far past any gap a real belt leaves.
@@ -1564,6 +1614,23 @@ shells, a body each. The finders keep those bodies apart; a person is shown soli
   both rows. A click takes the clicked solid's bodies in the clicked body's row (`SolidIndex.peers` with
   the row), so taking the flywheel does not pull the turret's plate out of the turret. Each row counts
   that solid once.
+- **One part per CAD solid that has surface** (`surfaceFloor.ts`, `dropSlivers`, 2026-12-19). occt returns
+  some one-face solids empty; such a solid is no part. ⚠️ They are NOT read again: reading a piece's
+  one-face roots again through occt doubled an imported robot's read time, what came back was mostly
+  specks, and which specks hung on the piece size. One floor, on every solid, on every read path
+  (`MIN_SURFACE_MM2` = 1e-6 mm²): a solid with less surface is left out, so a sliver occt happened to
+  mesh and one it did not count alike. Near zero on purpose: the slivers are faces bounded by coincident
+  edges, and the smallest solid any measured robot meshes is over fifty times the floor. A 1 mm² floor
+  dropped real paint and LED bodies. Only a part holding a dropped body is rebuilt.
+- ⚠️ **A solid read by its faces keeps its voids** (`openUp`, `voidShells`, 2026-12-19). A solid too big
+  for one piece is read by its faces, as a surface model of its shells. Its void shells (a cavity inside
+  it, `BREP_WITH_VOIDS`) were left out there and kept in a whole read, so the same solid lost them only
+  where it was split, and that hangs on the piece size, so on the machine: an imported robot's solid read
+  less surface at one piece size than at another. Now every solid meshes the same at any piece
+  size (measured: per-solid surface equal within 2e-6 and the same count at two piece sizes, on that
+  robot and two other imported robots). A wheel whose rollers carry voids gains those faces, so its row
+  grows and its floor contact can move by one 1/64-in step. Smoke: 'V1: a solid with a void read by its
+  faces lists the void shell…'.
 - **Older imports say no number.** A model read before the table (a draft, a saved robot, a share file
   with no `solids`) does not know its solids: the counts read "Parts" with no number rather than a body
   count. Importing the file again writes the table. In a mesh format a solid is a connected piece, or the

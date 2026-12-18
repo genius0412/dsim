@@ -868,6 +868,8 @@ export const REREAD_KEEPS: Readonly<Record<keyof ImportSetup, 'keep' | 'drop'>> 
   motion: 'drop',
   // the finders' version of the rows above: it goes with them, and a fresh search writes it again
   motionFinder: 'drop',
+  // the hood names bodies too, and is found with the rows
+  hood: 'drop',
   removed: 'drop',
   apart: 'drop',
   // which bodies are one CAD solid: written again by every read (`PreparedModel.solids`)

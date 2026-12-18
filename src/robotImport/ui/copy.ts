@@ -397,6 +397,8 @@ export const COPY = {
     return found ? `${what} · found automatically` : what;
   },
   motionEmpty: 'No parts yet. Click them in the preview.',
+  hoodRow: 'Hood',
+  hoodSummary: (n: PartCount, lo: number, hi: number) => `${n === null ? 'Parts' : nParts(n)}, tilts ${Math.round(lo)}° to +${Math.round(hi)}° with the aim`,
   motionEdit: 'Edit',
   motionDone: 'Done',
   motionPickHint: (role: MotionRole) =>

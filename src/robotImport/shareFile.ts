@@ -173,6 +173,27 @@ export function isMotionList(v: unknown): boolean {
   );
 }
 
+/**
+ * Is `v` a hood that tilts with the shot as the editor writes it (`HoodSetup`)? Body ids, a sign, finite
+ * angles with `lo` ≤ 0 ≤ `hi`, gears with finite ratios. A build from before never looks at it.
+ */
+export function isHoodSetup(v: unknown): boolean {
+  const deg = (x: unknown, lo: number, hi: number): boolean => typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi;
+  return (
+    isObj(v) &&
+    Array.isArray(v.bodies) &&
+    v.bodies.length > 0 &&
+    v.bodies.every(isBody) &&
+    isBody(v.pin) &&
+    (v.sign === 1 || v.sign === -1) &&
+    deg(v.fileDeg, -180, 180) &&
+    deg(v.lo, -180, 0) &&
+    deg(v.hi, 0, 180) &&
+    oneOf(v.found, [true, false]) &&
+    (v.gears === undefined || (Array.isArray(v.gears) && v.gears.length <= 8 && v.gears.every((g) => isObj(g) && Array.isArray(g.bodies) && g.bodies.every(isBody) && deg(g.ratio, -20, 20))))
+  );
+}
+
 const posNum = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const WHEEL_KINDS = ['catalogue', 'custom'];
 const DRIVETRAINS = ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'];
@@ -238,6 +259,7 @@ export function isImportSetup(v: unknown): boolean {
     oneOf(v.bands, [true, false]) &&
     (v.triBudget === undefined || (typeof v.triBudget === 'number' && Number.isFinite(v.triBudget) && v.triBudget >= 0 && v.triBudget <= MAX_TRI_BUDGET)) &&
     (v.motionFinder === undefined || (Number.isInteger(v.motionFinder) && (v.motionFinder as number) >= 0)) &&
+    (v.hood === undefined || isHoodSetup(v.hood)) &&
     (v.tune === undefined || (isObj(v.tune) && TUNE_KEYS.every((k) => num((v.tune as Record<string, unknown>)[k])))) &&
     (v.removed === undefined || isBodyList(v.removed)) &&
     (v.keepFloating === undefined || isBodyList(v.keepFloating)) &&
@@ -281,6 +303,7 @@ export function coerceImportSetup(raw: unknown): ImportSetup {
   if (s.wheelLayout === 'rect' || s.wheelLayout === 'free') out.wheelLayout = s.wheelLayout;
   if (isMotionList(s.motion)) out.motion = s.motion as ImportSetup['motion'];
   if (Number.isInteger(s.motionFinder) && (s.motionFinder as number) >= 0) out.motionFinder = s.motionFinder as number;
+  if (isHoodSetup(s.hood)) out.hood = s.hood as ImportSetup['hood'];
   if (isObj(s.tune) && TUNE_KEYS.every((k) => num((s.tune as Record<string, unknown>)[k]))) out.tune = s.tune as ImportSetup['tune'];
   if (isBodyList(s.removed)) out.removed = s.removed as number[];
   if (isBodyList(s.apart)) out.apart = s.apart as number[];

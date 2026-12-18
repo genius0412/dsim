@@ -53,9 +53,10 @@ const norm = (a: V3): V3 => {
  * belt turns the pulley at its other end (`findBeltDriven`) and the motor it runs to from a turret's part rides
  * the turret (`motorBehind`), an intake's mouth is as wide as its rollers (`readBuild`) (2026-12-16); of the
  * discs on a turret one with a hood wins, the hood's slice is the tread's span, a feed cannot cut through the
- * flywheel, and a gear modelled as faces meshes (2026-12-17, still 13: 13 has not shipped).
+ * flywheel, and a gear modelled as faces meshes (2026-12-17). 14: a turreted launcher's hood pinned to its
+ * mount and driven by a gear or a link tilts with the shot (`findHood`, `ImportSetup.hood`, 2026-12-18).
  */
-export const MOTION_FINDER = 13;
+export const MOTION_FINDER = 14;
 
 export const isSpin = (r: MotionRole): boolean => SPIN_ROLES.includes(r);
 export const isHinge = (r: MotionRole): boolean => HINGE_ROLES.includes(r);
@@ -339,7 +340,7 @@ const SQUARE_COS = Math.cos((20 * Math.PI) / 180);
  * visit every vertex of the bodies in `set`: (x, y, z, body), in the model's own order (part, then
  * vertex), reading only those bodies' runs (`BodyStats.runIdx`)
  */
-function eachVertex(parts: readonly MeshPart[], set: ReadonlySet<number>, f: (x: number, y: number, z: number, b: number) => void): void {
+export function eachVertex(parts: readonly MeshPart[], set: ReadonlySet<number>, f: (x: number, y: number, z: number, b: number) => void): void {
   if (!set.size) return;
   const st = bodyStats(parts);
   const runs: number[] = [];
@@ -2332,7 +2333,7 @@ const ROLLER_SEED_R_IN = 0.375;
 /** seeds are ranked by size to this, inches: the full mesh and the 250k one differ by a thou, and
  *  another seed on the same axle can see a hub piece just inside or just outside the axle's tolerance */
 const SEED_STEP_IN = 0.05;
-const seedSize = (r: number): number => Math.round(r / SEED_STEP_IN);
+export const seedSize = (r: number): number => Math.round(r / SEED_STEP_IN);
 /** a roller bar this long along its axle needs no shaft of its own, inches */
 const ROLLER_BAR_IN = 2;
 /** a seed's outline is read in this many bins round its axle (`roundSeeds`) */
@@ -3099,9 +3100,14 @@ function findTurret(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<numbe
     const d = Math.hypot(x - ring.c[0], y - ring.c[1]);
     if (d > (out.get(b) ?? 0)) out.set(b, d);
   });
-  for (const b of check) if ((out.get(b) ?? Infinity) <= reach) bodies.push(b);
+  const past: number[] = [];
+  for (const b of check) ((out.get(b) ?? Infinity) <= reach ? bodies : past).push(b);
   // (the build only asks whether there is a turret and where its ring is: no pieces, `readBuild`)
   const kept = pieces ? onTheRing(parts, st, bodies, ring.b, taken) : bodies;
+  if (pieces && kept.length) {
+    const on = new Set(kept);
+    kept.push(...mountedPast(parts, kept, [...bodies.filter((b) => !on.has(b)), ...past], taken));
+  }
   return kept.length ? { group: { role: 'turret', bodies: kept.sort((a, b) => a - b), found: true }, ring: { c: ring.c, r: ring.r } } : null;
 }
 
@@ -3143,6 +3149,47 @@ function onTheRing(parts: readonly MeshPart[], st: BodyStats, bodies: readonly n
     if (holdsRing || !bolted) kept.push(...piece);
   }
   return kept;
+}
+
+/**
+ * ⚠️ WHAT IS MOUNTED ON THE TURRET RIDES IT, HOWEVER FAR IT REACHES (2026-12-19, review). A body that
+ * stands over the ring but past its reach (`findTurret`) was left behind: an imported robot's launcher
+ * side plates, which carry its flywheel and hood, reached just past it, and stayed put while the
+ * turret turned, and every screw in them with it (`onTheRing` gives up a piece that touches anything
+ * outside the turret). Of those (`cands`: over the ring and not kept), each piece that touches the
+ * turret (`kept`) and nothing else outside it rides it.
+ */
+function mountedPast(parts: readonly MeshPart[], kept: readonly number[], cands: readonly number[], taken: ReadonlySet<number>): number[] {
+  if (!cands.length) return [];
+  const on = new Set(kept);
+  const cand = new Set(cands);
+  const ci = contactIndex(parts);
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const start of cands) {
+    if (seen.has(start)) continue;
+    const piece: number[] = [];
+    let holds = false;
+    let bolted = false;
+    const queue = [start];
+    seen.add(start);
+    while (queue.length) {
+      const b = queue.pop()!;
+      piece.push(b);
+      for (const o of ci.near(b)) {
+        if (!ci.touches(b, o)) continue;
+        if (cand.has(o)) {
+          if (!seen.has(o)) {
+            seen.add(o);
+            queue.push(o);
+          }
+        } else if (on.has(o)) holds = true;
+        else if (!taken.has(o)) bolted = true;
+      }
+    }
+    if (holds && !bolted) out.push(...piece);
+  }
+  return out;
 }
 
 /** a turret ring's shape: an upright round body 1.5 to 6 in across its radius, no taller than that */
@@ -3383,6 +3430,225 @@ const HOOD_SAMPLE_IN = 0.05;
  *  within 1.5) */
 const HOOD_REACH = 2;
 
+/** the element's ride along the hood is read off its section in bins this fine, degrees */
+const HOOD_FINE_DEG = 0.5;
+/** and stepped this finely, inches */
+const HOOD_RIDE_STEP = 0.02;
+/** material this much past the element's radius from where the hood turned it is what it touched, inches */
+const HOOD_TOUCH_IN = 0.05;
+/** the planes the pinch is read on, as shares of the tread's width off its middle; and its edges' */
+const PINCH_PLANES = [0, 1 / 3];
+const PINCH_EDGE = 0.45;
+/** a pinch this short, degrees round the wheel, is a part in the way, not a drive */
+const PINCH_RUN_DEG = 10;
+/** the hood's nearest point moving less than this share of the element's centre's step is an edge it rolls over */
+const PINCH_ROLL = 0.5;
+/** ...and moving more than this many element diameters, has jumped to another part */
+const PINCH_JUMP = 0.25;
+/** the element leaving the pinch runs free out to this many diameters off the wheel */
+const PINCH_FREE = 3;
+/** another wheel's axle this near parallel to the flywheel's (cosine) turns with it, and is no hood */
+const WHEEL_PARALLEL = 0.98;
+/** the pinch is read round the wheel in steps this fine, degrees, and out from the rim this finely, inches */
+const PINCH_DEG = 0.25;
+const PINCH_STEP_IN = 0.02;
+/** the element is held while the hood stands at least twice this share of its diameter off the rim (nearer
+ *  is structure by the rim it never reaches) and no more than its diameter */
+const PINCH_MIN = 0.175;
+/** the hood's way is read over this many steps before it lets go (2°) */
+const PINCH_TANGENT_STEPS = 8;
+/** a step that lands it further than this many diameters past the hood's limit has gone behind it */
+const HOOD_RIDE_MEET = 0.1;
+
+/**
+ * THE ELEMENT RIDES THE HOOD (2026-12-18). `fu`/`fv`: the hood's section round the axle, the nearest
+ * material in each `HOOD_FINE_DEG` bin (NaN where none). The element's centre may come no nearer the
+ * hood than its radius: `rho(φ)`, how far out along each ray its centre can go. It is set off at
+ * `from` (radians round the axle), moving round the wheel the `turn` way, and runs straight unless that
+ * would carry it past `rho`, where the hood turns it. It is fast, so it follows the hood only where the
+ * hood curves round it, and leaves it at the first edge the hood turns away at: a flared tail, a
+ * standoff, a roller at the end. Returns where and which way it last touched the hood, within `span`
+ * radians of travel; null if it never did.
+ */
+export function rideHood(
+  fu: Float64Array,
+  fv: Float64Array,
+  R: number,
+  elementD: number,
+  from: number,
+  turn: 1 | -1,
+  span: number,
+  path?: [number, number][],
+  touch?: [number, number][],
+): { p: [number, number]; d: [number, number] } | null {
+  const M = fu.length;
+  const bin = (2 * Math.PI) / M;
+  const b = elementD / 2;
+  const rho = new Float64Array(M).fill(Infinity);
+  const reach = Math.ceil(Math.PI / 2 / bin);
+  for (let k = 0; k < M; k++) {
+    if (!Number.isFinite(fu[k])) continue;
+    const q = Math.hypot(fu[k], fv[k]);
+    // nearer the wheel than a hood stands is structure the element never reaches
+    if (q - R < HOOD_GAP_LO * elementD) continue;
+    const al = Math.atan2(fv[k], fu[k]);
+    for (let j = k - reach; j <= k + reach; j++) {
+      const i = ((j % M) + M) % M;
+      const dl = (i + 0.5) * bin - al;
+      const c = Math.cos(dl);
+      const sn = q * Math.sin(dl);
+      if (c <= 0 || Math.abs(sn) > b) continue;
+      const r = q * c - Math.sqrt(b * b - sn * sn);
+      if (r > 0 && r < rho[i]) rho[i] = r;
+    }
+  }
+  const rhoAt = (phi: number): number => {
+    const x = phi / bin - 0.5;
+    const i0 = Math.floor(x);
+    const f = x - i0;
+    const a0 = rho[((i0 % M) + M) % M];
+    const a1 = rho[(((i0 + 1) % M) + M) % M];
+    if (!Number.isFinite(a0) || !Number.isFinite(a1)) return Math.min(a0, a1);
+    return a0 + (a1 - a0) * f;
+  };
+  const r0 = rhoAt(from);
+  const fwd = from + turn * bin;
+  const r1 = rhoAt(fwd);
+  if (!Number.isFinite(r0) || !Number.isFinite(r1)) return null;
+  let p: [number, number] = [r0 * Math.cos(from), r0 * Math.sin(from)];
+  // set off along the hood there
+  let d: [number, number] = [r1 * Math.cos(fwd) - p[0], r1 * Math.sin(fwd) - p[1]];
+  const l0 = Math.hypot(d[0], d[1]);
+  d = [d[0] / l0, d[1] / l0];
+  let last: { p: [number, number]; d: [number, number] } | null = null;
+  let phi = from;
+  let gone = 0;
+  const far = R + HOOD_REACH * elementD;
+  // the element's centre comes no nearer the axle than this: squeezed to half, against the rim
+  const inner = R + (HOOD_GAP_LO * elementD) / 2;
+  for (let n = 0; n < 100000 && gone < span; n++) {
+    let q: [number, number] = [p[0] + d[0] * HOOD_RIDE_STEP, p[1] + d[1] * HOOD_RIDE_STEP];
+    const phiQ = Math.atan2(q[1], q[0]);
+    let dphi = phiQ - phi;
+    if (dphi > Math.PI) dphi -= 2 * Math.PI;
+    if (dphi < -Math.PI) dphi += 2 * Math.PI;
+    gone += dphi * turn;
+    phi = phiQ;
+    const r = Math.hypot(q[0], q[1]);
+    if (r > far) break;
+    const lim = rhoAt(phi < 0 ? phi + 2 * Math.PI : phi);
+    // the hood turns it, met only coming up to it: an element far past `rho` has gone round the far
+    // side of what set it. The wheel's rim turns it too, where the hood leaves it room
+    const lo = Math.min(inner, lim);
+    const to = r > lim && r - lim < HOOD_RIDE_MEET * elementD ? lim : r < lo ? lo : r;
+    if (to !== r) {
+      q = [(q[0] / r) * to, (q[1] / r) * to];
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l > 1e-9) d = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+      if (to === lim) {
+        last = { p: q, d };
+        touch?.push(q);
+      }
+    } else if (lim - r < HOOD_RIDE_STEP / 4) {
+      // running along a straight hood it touches without being turned
+      last = { p: q, d };
+      touch?.push(q);
+    }
+    p = q;
+    path?.push(q);
+  }
+  return last;
+}
+
+/**
+ * what `shotAndHood` read, for a person checking it: the section round the axle (across the axle, up;
+ * from the wheel's centre, inches): the wheel's radius, the nearest material round it, the hood's share
+ * of that, the element centre's ridden path and where it left. Not used by the import.
+ */
+export interface ShotTrace {
+  R?: number;
+  near?: [number, number][];
+  hood?: [number, number][];
+  path?: [number, number][];
+  exit?: { p: [number, number]; d: [number, number] } | null;
+  /** where the ride left the hood, and the pinch's medial way on from there (`pinchOn`) */
+  ride?: { p: [number, number]; d: [number, number] };
+  pinch?: [number, number][];
+  /** the pinch looked for back from `end` toward `from` (radians round the axle), the ride's way `turn` */
+  back?: { end: number; from: number; turn: number; found: number | null };
+  /** the section the pinch is read on, as segments (x0, y0, x1, y1, …) */
+  segs?: number[];
+}
+
+/** a disc's own fit is taken over its shaft's line within this angle, degrees */
+const DISC_SHAFT_DEG = 25;
+
+/**
+ * ⚠️ A DISC TURNS ABOUT ITS SHAFT (2026-12-19, review). `fitRound` snaps a disc to a model axis it is
+ * nearly as round about, and a disc is nearly as round about any axis near its own: an imported robot's
+ * flywheel, on a turret turned in the file, was fitted square, so its hood's section was cut on the
+ * slant and the bearings its hood turns on read well off its axle. The axle of the shaft it turns on
+ * (`spinLine`, as the scene spins it) and the disc's own unsnapped moments' axle are tried too, within
+ * `DISC_SHAFT_DEG` of the fit: the one it is roundest about (`roundness`) wins, the fit a tie.
+ */
+export function discAxle(parts: readonly MeshPart[], disc: number): { axis: V3; pivot: V3; radius: number } | null {
+  const fit = fitRound(parts, [disc]);
+  if (!fit) return null;
+  const line = spinLine(parts, spinAxle(parts, disc).bodies, 'flywheel');
+  const st = bodyStats(parts);
+  // the candidates: the fit, its moments' own axle unsnapped, and the shaft's line; the one the disc is
+  // roundest about wins, the fit a tie
+  const near = Math.cos((DISC_SHAFT_DEG * Math.PI) / 180);
+  const cands: V3[] = [];
+  const mo = setMoments(st, [disc]);
+  const { values, vectors } = eigenSym3(mo.cov);
+  cands.push(values[0] - values[1] > values[1] - values[2] ? vectors[0] : vectors[2]);
+  if (line) cands.push(norm(line.axis));
+  let best = fit;
+  let bestScore = roundness(parts, [disc], fit.axis);
+  for (const c0 of cands) {
+    const c = dot(c0, fit.axis) < 0 ? scale(c0, -1) : c0;
+    if (dot(c, norm(fit.axis)) < near) continue;
+    const sc = roundness(parts, [disc], c);
+    if (!(sc < bestScore - DISC_ROUNDER)) continue;
+    const f = fitRound(parts, [disc], c);
+    if (!f) continue;
+    best = f;
+    bestScore = sc;
+  }
+  return best;
+}
+
+/** a disc is taken round about another axis than its fit when rounder about it by this (`roundness`) */
+const DISC_ROUNDER = 0.01;
+
+/** how far a part is from round about `axis`: as wide one way across it as the other, no corner past that */
+export function roundness(parts: readonly MeshPart[], bodies: readonly number[], axis: V3): number {
+  const e1 = norm(Math.abs(axis[2]) < 0.9 ? cross(axis, [0, 0, 1]) : cross(axis, [1, 0, 0]));
+  const e2 = cross(axis, e1);
+  const lo = [Infinity, Infinity];
+  const hi = [-Infinity, -Infinity];
+  const set = new Set(bodies);
+  eachVertex(parts, set, (x, y, z) => {
+    const u = x * e1[0] + y * e1[1] + z * e1[2];
+    const v = x * e2[0] + y * e2[1] + z * e2[2];
+    if (u < lo[0]) lo[0] = u;
+    if (u > hi[0]) hi[0] = u;
+    if (v < lo[1]) lo[1] = v;
+    if (v > hi[1]) hi[1] = v;
+  });
+  let r = 0;
+  eachVertex(parts, set, (x, y, z) => {
+    const u = x * e1[0] + y * e1[1] + z * e1[2] - (lo[0] + hi[0]) / 2;
+    const v = x * e2[0] + y * e2[1] + z * e2[2] - (lo[1] + hi[1]) / 2;
+    r = Math.max(r, u * u + v * v);
+  });
+  const w1 = (hi[0] - lo[0]) / 2;
+  const w2 = (hi[1] - lo[1]) / 2;
+  const w = Math.max(w1, w2, 1e-9);
+  return Math.abs(w1 - w2) / w + Math.max(0, Math.sqrt(r) / w - 1);
+}
+
 /** the shot a launcher's hood gives (`readShot`) */
 export interface CadShot {
   /** the way the element leaves the hood, MODEL frame, unit, z up */
@@ -3405,6 +3671,10 @@ export interface CadShot {
  * rising to the back at 35°. REV's DECODE bot: a hood wrapped one element out round the wheel's
  * underside, throwing forward over the top. Null when the axle is not level, the element size is
  * unknown, or no hood is found (AndyMark's bots, whose round part there is a gear).
+ *
+ * ⚠️ This is the shot every build stores. The ride along the hood below (`shotAndHood`, `rideHood`,
+ * `pinchOn`) only picks the hood's bodies for `findHood`; it never writes a shot (2026-12-19, review:
+ * four rounds of exit rules, none right on both the robots and the plain shapes).
  */
 export function readShot(parts: readonly MeshPart[], disc: number, elementD: number): CadShot | null {
   if (!(elementD > 0)) return null;
@@ -3595,6 +3865,512 @@ export function readShot(parts: readonly MeshPart[], disc: number, elementD: num
   const release: V3 = add(add(c, scale(a, s0)), add(scale(u, ru), [0, 0, rv]));
   const dir = norm(add(scale(u, exit.d[0]), [0, 0, exit.d[1]]));
   return { dir, elevDeg: (Math.atan2(exit.d[1], Math.abs(exit.d[0])) * 180) / Math.PI, release };
+  }
+}
+
+/**
+ * THE HOOD'S BODIES (`findHood` only): the element ridden along the hood, and the nearest material round
+ * the wheel over the run it rode, carried on to its ends. Its `shot` is this ride's own way out, used to
+ * find the hood and nowhere else: a build stores `readShot`'s.
+ */
+export function shotAndHood(parts: readonly MeshPart[], disc: number, elementD: number, trace?: ShotTrace): { shot: CadShot; hood: number[] } | null {
+  if (!(elementD > 0)) return null;
+  const fit = discAxle(parts, disc);
+  if (!fit) return null;
+  const a = norm(fit.axis);
+  if (Math.abs(a[2]) > 0.3) return null;
+  const c = fit.pivot;
+  const R = fit.radius;
+  const u = norm(cross(a, [0, 0, 1]));
+  // the tread: the disc's own extent along the axle. Not its box: on an axle off the model's axes (a
+  // turret turned in the file) the box takes the disc's diameter in, and the slab then held the wheel's
+  // own pulleys and plates beside it, which hid the hood (2026-12-17, an imported robot)
+  const st = bodyStats(parts);
+  const tread = axleFits(parts, st, new Set([disc]), c, a).get(disc)!;
+  const s0 = (tread.lo + tread.hi) / 2;
+  const half = Math.max(0.15, (tread.hi - tread.lo) / 2);
+  // the wheel and what turns with it are not the hood
+  const skip = new Set(spinAxle(parts, disc, fit).bodies);
+  skip.add(disc);
+  // ⚠️ NOR IS ANOTHER WHEEL BESIDE IT (2026-12-19, review): a second flywheel over the first, on an
+  // axle of its own, spins; read as hood, it held the element 10° further round than the hood does
+  const by = R + HOOD_REACH * elementD;
+  for (const d of flywheelDiscs(parts, skip, (q) => Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]) <= by)) {
+    const line = discAxle(parts, d.b);
+    if (!line || Math.abs(dot(norm(line.axis), a)) < WHEEL_PARALLEL) continue;
+    for (const b of spinAxle(parts, d.b, line).bodies) skip.add(b);
+  }
+  const N = Math.round(360 / HOOD_BIN_DEG);
+  const rmin = new Float64Array(N).fill(Infinity);
+  const NF = Math.round(360 / HOOD_FINE_DEG);
+  const fu = new Float64Array(NF).fill(NaN);
+  const fv = new Float64Array(NF).fill(NaN);
+  // the body the nearest material in each fine bin is
+  const fb = new Int32Array(NF).fill(-1);
+  let atBody = -1;
+  const rLo = R + 0.15;
+  const rHi = R + HOOD_REACH * elementD;
+  // the element runs free out to this far, turned by what it meets (`pinchOn`)
+  const rFree = R + PINCH_FREE * elementD;
+  // only bodies whose box comes within reach of the wheel are walked
+  const near = new Uint8Array(st.n.length);
+  const reach = rFree + half + Math.abs(s0);
+  for (const b of st.ids) {
+    let ok = !skip.has(b);
+    for (let k = 0; k < 3 && ok; k++) ok = st.min[3 * b + k] <= c[k] + reach && st.max[3 * b + k] >= c[k] - reach;
+    if (ok) near[b] = 1;
+  }
+  const binOf = (pu: number, pv: number): number => {
+    let th = Math.atan2(pv, pu);
+    if (th < 0) th += 2 * Math.PI;
+    return Math.min(N - 1, Math.floor((th * 180) / Math.PI / HOOD_BIN_DEG));
+  };
+  // the material's section on planes across the tread, as segments (u0, v0, u1, v1) and their bodies:
+  // the pinch is read off these (`pinchOn`), on its middle three (`PINCH_PLANES`), and where they show
+  // none, on its edges too (`PINCH_EDGE`): a hood narrower than the tread, at one side of it
+  const segs: number[] = [];
+  const segB: number[] = [];
+  const edgeSegs: number[] = [];
+  const edgeB: number[] = [];
+  const W = tread.hi - tread.lo;
+  const planes = [...PINCH_PLANES.flatMap((f) => (f ? [-f * W, f * W] : [0])), -PINCH_EDGE * W, PINCH_EDGE * W];
+  const edgeFrom = planes.length - 2;
+  const put = (pu: number, pv: number): void => {
+    const r = Math.hypot(pu, pv);
+    if (r < rLo || r > rHi) return;
+    const k = binOf(pu, pv);
+    if (r < rmin[k]) rmin[k] = r;
+    let th = Math.atan2(pv, pu);
+    if (th < 0) th += 2 * Math.PI;
+    const f = Math.min(NF - 1, Math.floor((th * 180) / Math.PI / HOOD_FINE_DEG));
+    if (!(Math.hypot(fu[f], fv[f]) <= r)) {
+      fu[f] = pu;
+      fv[f] = pv;
+      fb[f] = atBody;
+    }
+  };
+  // a triangle clipped to the tread's slab, as (s, u, v) corners
+  const clipS = (poly: V3[], keep: (q: V3) => number): V3[] => {
+    const out: V3[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i];
+      const q = poly[(i + 1) % poly.length];
+      const dp = keep(p);
+      const dq = keep(q);
+      if (dp >= 0) out.push(p);
+      if ((dp >= 0) !== (dq >= 0)) {
+        const t = dp / (dp - dq);
+        out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), p[2] + t * (q[2] - p[2])]);
+      }
+    }
+    return out;
+  };
+  // (s, u, v) of a triangle's corners: s along the axle from the tread's middle
+  const Q = new Float64Array(9);
+  for (const p of parts) {
+    const P = p.positions;
+    const idx = p.indices;
+    const n = idx ? idx.length : P.length / 3;
+    const B = p.body;
+    for (let t = 0; t + 2 < n; t += 3) {
+      const i0 = idx ? idx[t] : t;
+      if (B && !near[B[i0]]) continue;
+      atBody = B ? B[i0] : -1;
+      let sLo = Infinity;
+      let sHi = -Infinity;
+      let uLo = Infinity;
+      let uHi = -Infinity;
+      let vLo = Infinity;
+      let vHi = -Infinity;
+      for (let k = 0; k < 3; k++) {
+        const v = k === 0 ? i0 : idx ? idx[t + k] : t + k;
+        const dx = P[3 * v] - c[0];
+        const dy = P[3 * v + 1] - c[1];
+        const dz = P[3 * v + 2] - c[2];
+        const s = dx * a[0] + dy * a[1] + dz * a[2] - s0;
+        const w = dx * u[0] + dy * u[1] + dz * u[2];
+        Q[3 * k] = s;
+        Q[3 * k + 1] = w;
+        Q[3 * k + 2] = dz;
+        sLo = Math.min(sLo, s);
+        sHi = Math.max(sHi, s);
+        uLo = Math.min(uLo, w);
+        uHi = Math.max(uHi, w);
+        vLo = Math.min(vLo, dz);
+        vHi = Math.max(vHi, dz);
+      }
+      if (uLo > rFree || uHi < -rFree || vLo > rFree || vHi < -rFree) continue;
+      for (let pi = 0; pi < planes.length; pi++) {
+        const pl = planes[pi];
+        if (sLo > pl || sHi <= pl) continue;
+        const into = pi < edgeFrom ? segs : edgeSegs;
+        let m = 0;
+        let x0 = 0;
+        let y0 = 0;
+        for (let k = 0; k < 3; k++) {
+          const A = 3 * k;
+          const B = 3 * ((k + 1) % 3);
+          if (Q[A] <= pl === Q[B] <= pl) continue;
+          const w = (Q[A] - pl) / (Q[A] - Q[B]);
+          const x = Q[A + 1] + w * (Q[B + 1] - Q[A + 1]);
+          const y = Q[A + 2] + w * (Q[B + 2] - Q[A + 2]);
+          if (m++ === 0) {
+            x0 = x;
+            y0 = y;
+          } else into.push(x0, y0, x, y);
+        }
+        if (m === 2) (pi < edgeFrom ? segB : edgeB).push(atBody);
+      }
+      if (sLo > half || sHi < -half || uLo > rHi || uHi < -rHi || vLo > rHi || vHi < -rHi) continue;
+      const q: V3[] = [
+        [Q[0], Q[1], Q[2]],
+        [Q[3], Q[4], Q[5]],
+        [Q[6], Q[7], Q[8]],
+      ];
+      const cl = sLo >= -half && sHi <= half ? q : clipS(clipS(q, (x) => half - x[0]), (x) => x[0] + half);
+      for (let i = 0; i < cl.length; i++) {
+        const A = cl[i];
+        const B = cl[(i + 1) % cl.length];
+        const len = Math.hypot(B[1] - A[1], B[2] - A[2]);
+        const steps = Math.max(1, Math.ceil(len / HOOD_SAMPLE_IN));
+        for (let k = 0; k < steps; k++) put(A[1] + ((B[1] - A[1]) * k) / steps, A[2] + ((B[2] - A[2]) * k) / steps);
+      }
+    }
+  }
+  const hood = (k: number): boolean => rmin[k] - R >= HOOD_GAP_LO * elementD && rmin[k] - R <= HOOD_GAP_HI * elementD;
+  // the runs of hood bins round the circle, skipping short holes; from a bin that is not hood
+  let start = -1;
+  for (let k = 0; k < N; k++) if (!hood(k)) start = k;
+  if (start < 0) return null; // hood all round: no ends to read
+  const runs: [number, number][] = [];
+  let run: [number, number] | null = null;
+  let miss = 0;
+  for (let i = 1; i <= N; i++) {
+    const k = (start + i) % N;
+    if (hood(k)) {
+      run = run ? [run[0], start + i] : [start + i, start + i];
+      miss = 0;
+    } else if (run && ++miss > HOOD_HOLE_BINS) {
+      runs.push(run);
+      run = null;
+      miss = 0;
+    }
+  }
+  if (run) runs.push(run);
+  const at = (i: number): number => rmin[((i % N) + N) % N];
+  // the longest run whose exit rises: a turret's ring or a deck under the wheel is a run too, a flat one
+  runs.sort((p, q) => q[1] - q[0] - (p[1] - p[0]) || p[0] - q[0]);
+  for (const r of runs) {
+    if ((r[1] - r[0] + 1) * HOOD_BIN_DEG < HOOD_MIN_DEG) break;
+    const shot = shotOff(r);
+    if (shot) return shot;
+  }
+  return null;
+  /**
+   * ⚠️ THE ELEMENT IS DRIVEN ON WHILE THE WHEEL STILL PINCHES IT (2026-12-19, review). Where the ride
+   * leaves the hood (`rideHood`), the hood may flare off while the gap to the rim still holds the element
+   * (its centre `t` off the rim with material within `t`, the medial curve, and 2t no more than its
+   * diameter): the wheel drives it on round. It leaves at the last place that holds toward the exit, along
+   * the medial curve there, then runs free, turned only where the hood would cut into it. An imported
+   * robot's hood flared before the pinch let go and read the shot low. Null where no pinch holds at or
+   * back of the ride's exit, or where all of it past there is the element rolled over the edge the ride
+   * left the hood at (a hood ending 50° up read 53°).
+   */
+  function pinchOn(at0: { p: [number, number]; d: [number, number] }, turn: 1 | -1, from: number, segs: readonly number[], segB: readonly number[]): { p: [number, number]; d: [number, number]; touch: [number, number][]; bodies: number[] } | null {
+    const G = 0.25;
+    const grid = new Map<number, number[]>();
+    const gk = (i: number, j: number): number => (i + 4096) * 8192 + (j + 4096);
+    for (let k = 0; k < segs.length; k += 4) {
+      for (let i = Math.floor(Math.min(segs[k], segs[k + 2]) / G); i <= Math.floor(Math.max(segs[k], segs[k + 2]) / G); i++)
+        for (let j = Math.floor(Math.min(segs[k + 1], segs[k + 3]) / G); j <= Math.floor(Math.max(segs[k + 1], segs[k + 3]) / G); j++) {
+          const l = grid.get(gk(i, j));
+          if (l) l.push(k);
+          else grid.set(gk(i, j), [k]);
+        }
+    }
+    let nx = 0;
+    let ny = 0;
+    /** the distance from (x, y) to the nearest material within about `lim` (else Infinity); (nx, ny) is it */
+    const dist = (x: number, y: number, lim: number, hit?: Set<number>): number => {
+      let best = Infinity;
+      const g = Math.ceil(lim / G) + 1;
+      const ci = Math.floor(x / G);
+      const cj = Math.floor(y / G);
+      for (let i = ci - g; i <= ci + g; i++)
+        for (let j = cj - g; j <= cj + g; j++)
+          for (const k of grid.get(gk(i, j)) ?? []) {
+            const ax = segs[k];
+            const ay = segs[k + 1];
+            const dx = segs[k + 2] - ax;
+            const dy = segs[k + 3] - ay;
+            const l2 = dx * dx + dy * dy;
+            const w = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+            const dd = Math.hypot(x - ax - w * dx, y - ay - w * dy);
+            if (hit && dd <= lim && segB[k / 4] >= 0) hit.add(segB[k / 4]);
+            if (dd < best) {
+              best = dd;
+              nx = ax + w * dx;
+              ny = ay + w * dy;
+            }
+          }
+      return best;
+    };
+    /** the medial curve at `phi`: how far off the rim the element's centre is when material is as near */
+    const tAt = (phi: number): number => {
+      const cx = Math.cos(phi);
+      const cy = Math.sin(phi);
+      let prev = 0;
+      let hit = NaN;
+      for (let t = PINCH_STEP_IN; t <= 0.75 * elementD; t += PINCH_STEP_IN) {
+        if (dist((R + t) * cx, (R + t) * cy, t) <= t) {
+          hit = t;
+          break;
+        }
+        prev = t;
+      }
+      if (!Number.isFinite(hit)) return NaN;
+      let lo = prev;
+      let hi = hit;
+      for (let n = 0; n < 16; n++) {
+        const m = (lo + hi) / 2;
+        if (dist((R + m) * cx, (R + m) * cy, m) <= m) hi = m;
+        else lo = m;
+      }
+      return hi;
+    };
+    const held = (t: number): boolean => t >= PINCH_MIN * elementD && t <= elementD / 2;
+    const dPhi = (PINCH_DEG * Math.PI) / 180;
+    // from where the ride left the hood: back to the pinch, no further back than where the ride set off,
+    // then on while it holds. ⚠️ A pinch shorter than `PINCH_RUN_DEG` is a part standing in the way,
+    // not one the element is driven along: it is passed over, back to the next
+    const end = Math.atan2(at0.p[1], at0.p[0]);
+    let backBy = (end - from) * turn;
+    backBy = ((backBy % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    const runMin = Math.round(PINCH_RUN_DEG / PINCH_DEG);
+    const pos = (h: { phi: number; t: number }): [number, number] => [(R + h.t) * Math.cos(h.phi), (R + h.t) * Math.sin(h.phi)];
+    /** the hood where the element's centre is `h`: the material nearest it */
+    const foot = (h: { phi: number; t: number }): [number, number] => {
+      dist(...pos(h), h.t + PINCH_STEP_IN);
+      return [nx, ny];
+    };
+    let way: { phi: number; t: number }[] = [];
+    for (let n = 0; n * dPhi <= backBy; ) {
+      const phi0 = end - turn * n * dPhi;
+      const t0 = tAt(phi0);
+      if (!held(t0)) {
+        n++;
+        continue;
+      }
+      const back: { phi: number; t: number }[] = [];
+      for (let k = 1; k * dPhi < 2 * Math.PI; k++) {
+        const q = phi0 - turn * k * dPhi;
+        const tq = tAt(q);
+        if (!held(tq)) break;
+        back.unshift({ phi: q, t: tq });
+      }
+      const on: { phi: number; t: number }[] = [{ phi: phi0, t: t0 }];
+      for (let k = 1; k * dPhi < Math.PI; k++) {
+        const q = phi0 + turn * k * dPhi;
+        const tq = tAt(q);
+        if (!held(tq)) break;
+        on.push({ phi: q, t: tq });
+      }
+      if (back.length + on.length > runMin) {
+        way = [...back, ...on];
+        break;
+      }
+      n += back.length + 1;
+    }
+    // ⚠️ WHERE THE HOOD'S NEAREST POINT STANDS STILL, THE ELEMENT ROLLS OVER AN EDGE (2026-12-19, review).
+    // Along a hood that curves round the element its nearest point moves on as the element does; it stands
+    // still only on an edge turning away. The pinch holds on past an edge the hood ends at (the edge is
+    // within the element's reach): the way ends where that point last moved. Past an edge to a tail of the
+    // same hood the point moves off it again, and the way goes on; where, past the ride's exit, it JUMPS
+    // from the edge to material further on, that is a part the element never reaches (a plate past a
+    // hood's end read 13° low), and the way ends before it
+    if (way.length > 1) {
+      const feet = way.map(foot);
+      const cs = way.map(pos);
+      const step = (k: number): number => Math.hypot(feet[k][0] - feet[k - 1][0], feet[k][1] - feet[k - 1][1]);
+      // over an edge (sharp or rounded) the hood's nearest point moves much less than the element's centre;
+      // along a flat or concave hood, as far or further
+      const rolls = (k: number): boolean => step(k) < PINCH_ROLL * Math.hypot(cs[k][0] - cs[k - 1][0], cs[k][1] - cs[k - 1][1]);
+      const past = (phi: number): boolean => {
+        const x = (((phi - end) * turn) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+        return x > 0 && x < Math.PI;
+      };
+      let last = way.length - 1;
+      for (let k = 1; k < way.length; k++) {
+        if (past(way[k].phi) && step(k) > PINCH_JUMP * elementD) {
+          last = k - 1;
+          break;
+        }
+      }
+      while (last > 0 && rolls(last)) last--;
+      way = way.slice(0, last + 1);
+    }
+    if (trace) trace.back = { end, from, turn, found: way.length ? way[way.length - 1].phi : null };
+    if (trace) trace.segs = [...segs];
+    if (way.length <= PINCH_TANGENT_STEPS) return null;
+    if (trace) trace.pinch = way.map(pos);
+    // ⚠️ THE ELEMENT LEAVES ALONG THE HOOD (2026-12-19, review), not along the medial curve: past where the
+    // hood stops following the wheel, the medial curve bends toward the wheel (a straight run-out read 15°
+    // low). The medial curve's way halves the angle between the wheel's way and the hood's, so the hood's is
+    // the wheel's turned by twice the medial curve's turn from it: read off the medial curve over the last
+    // `PINCH_TANGENT_STEPS` (smooth, where the hood's own nearest points jump across holes and the planes it
+    // is read on), and the wheel's there. It sets off half an element in from the hood, square to it
+    const tail = way.slice(-PINCH_TANGENT_STEPS - 1);
+    if (tail.length < 3) return null;
+    // the medial curve's turn from the wheel's way over each half of that stretch, carried on to its end
+    const turnOver = (i: number, j: number): number => {
+      const pa = pos(tail[i]);
+      const pb = pos(tail[j]);
+      let span = tail[j].phi - tail[i].phi;
+      span -= 2 * Math.PI * Math.round(span / (2 * Math.PI));
+      const w = tail[i].phi + span / 2 + (turn * Math.PI) / 2;
+      let x = Math.atan2(pb[1] - pa[1], pb[0] - pa[0]) - w;
+      x -= 2 * Math.PI * Math.round(x / (2 * Math.PI));
+      return x;
+    };
+    const half = Math.floor((tail.length - 1) / 2);
+    const dA = turnOver(0, half);
+    const dB = turnOver(half, tail.length - 1);
+    const dm = dB + (dB - dA) / 2;
+    // ...turned so from the wheel's way where it lets go
+    const wEnd = tail[tail.length - 1].phi + (turn * Math.PI) / 2;
+    let d: [number, number] = [Math.cos(wEnd + 2 * dm), Math.sin(wEnd + 2 * dm)];
+    const h1 = foot(tail[tail.length - 1]);
+    const nIn: [number, number] = -d[1] * -h1[0] + d[0] * -h1[1] >= 0 ? [-d[1], d[0]] : [d[1], -d[0]];
+    const p1: [number, number] = [h1[0] + (nIn[0] * elementD) / 2, h1[1] + (nIn[1] * elementD) / 2];
+    const bodies = new Set<number>();
+    const touch: [number, number][] = [];
+    for (const h of way) dist(...pos(h), h.t + HOOD_TOUCH_IN, bodies);
+    // free: straight on, turned where the hood would cut into it (as squeezed as where it let go)
+    const ballR = elementD / 2;
+    let p = p1;
+    let last = { p: p1, d };
+    for (let n = 0; n < 100000; n++) {
+      let q: [number, number] = [p[0] + d[0] * HOOD_RIDE_STEP, p[1] + d[1] * HOOD_RIDE_STEP];
+      if (Math.hypot(q[0], q[1]) > rFree) break;
+      const dd = dist(q[0], q[1], ballR);
+      if (dd < ballR - 1e-4) {
+        const k = ballR / Math.max(dd, 1e-9);
+        q = [nx + (q[0] - nx) * k, ny + (q[1] - ny) * k];
+        const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (l > 1e-9) d = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+        last = { p: q, d };
+        touch.push(q);
+        dist(q[0], q[1], ballR + HOOD_TOUCH_IN, bodies);
+      } else if (dd < ballR + HOOD_RIDE_STEP / 4) {
+        // running along the hood it touches without being turned: it leaves at the last of it
+        last = { p: q, d };
+        touch.push(q);
+      }
+      p = q;
+    }
+    for (const b of skip) bodies.delete(b);
+    return { p: last.p, d: last.d, touch, bodies: [...bodies] };
+  }
+  function shotOff(best: [number, number]): { shot: CadShot; hood: number[] } | null {
+  // past the squeeze: on while the surface runs on smoothly
+  const extend = (i: number, step: 1 | -1, stop: number): number => {
+    let last = i;
+    for (let j = i + step, holes = 0; Math.abs(j - stop) > 0 && Math.abs(j - i) < N / 2; j += step) {
+      const r = at(j);
+      if (!Number.isFinite(r)) {
+        if (++holes > HOOD_HOLE_BINS) break;
+        continue;
+      }
+      if (Math.abs(r - at(last)) > HOOD_STEP_IN * (Math.abs(j - last))) break;
+      last = j;
+      holes = 0;
+    }
+    return last;
+  };
+  const e0 = extend(best[0], -1, best[1] - N);
+  const e1 = extend(best[1], 1, best[0] + N);
+  const pt = (i: number): [number, number] => {
+    const th = (((((i % N) + N) % N) + 0.5) * HOOD_BIN_DEG * Math.PI) / 180;
+    return [at(i) * Math.cos(th), at(i) * Math.sin(th)];
+  };
+  // ⚠️ THE ELEMENT LEAVES WHERE THE HOOD STOPS TURNING IT, along its path THERE (2026-12-18). The run
+  // carried on past the squeeze (`extend`) only says which end is the exit, the higher one. The way out
+  // is ridden (`rideHood`) along it: read as a chord out to the carried-on end, a hood
+  // that flares at its tail, or a bolt past it, turned the shot by 20° and more on imported robots.
+  const hiEnd = pt(e0)[1] > pt(e1)[1];
+  const turn: 1 | -1 = hiEnd ? -1 : 1;
+  // set off one element's length back from the run's exit end, along the hood there (no further back
+  // than its middle: the far end may be where it meets the deck or a plate)
+  const binRad = (HOOD_BIN_DEG * Math.PI) / 180;
+  const ball = elementD / (R + elementD / 2);
+  const exitEnd = hiEnd ? best[0] : best[1];
+  const back = Math.min(ball / binRad, (best[1] - best[0]) / 2);
+  const entry = exitEnd - turn * back;
+  const exitBin = hiEnd ? e0 : e1;
+  // the hood itself climbs where it ends: a deck under the wheel, ridden round the rim, would read rising
+  const inward = turn === 1 ? -1 : 1;
+  let rises = false;
+  for (let k = Math.max(1, Math.min(5, Math.floor((e1 - e0) / 3))); k >= 1 && !rises; k--) {
+    if (!Number.isFinite(at(exitBin + inward * k))) continue;
+    const [x0, y0] = pt(exitBin + inward * k);
+    const [x1, y1] = pt(exitBin);
+    const l = Math.hypot(x1 - x0, y1 - y0);
+    if (l > 1e-6) rises = (y1 - y0) / l >= HOOD_MIN_RISE;
+    else continue;
+    break;
+  }
+  if (!rises) return null;
+  const from = ((((entry % N) + N) % N) + 0.5) * binRad;
+  const span = Math.abs(exitBin - entry) * binRad + ball;
+  // the hood is the run carried on to its ends: what stands past them (another wheel, a plate across the
+  // way out) is not ridden
+  const per = HOOD_BIN_DEG / HOOD_FINE_DEG;
+  const hu = new Float64Array(fu.length).fill(NaN);
+  const hv = new Float64Array(fv.length).fill(NaN);
+  for (let i = Math.min(e0, e1) * per; i < (Math.max(e0, e1) + 1) * per; i++) {
+    const k = ((i % fu.length) + fu.length) % fu.length;
+    hu[k] = fu[k];
+    hv[k] = fv[k];
+  }
+  const path: [number, number][] | undefined = trace ? [] : undefined;
+  const touch: [number, number][] = [];
+  const ride = rideHood(hu, hv, R, elementD, from, turn, span, path, touch);
+  if (trace) {
+    trace.R = R;
+    trace.hood = [];
+    for (let k = 0; k < hu.length; k++) if (Number.isFinite(hu[k])) trace.hood.push([hu[k], hv[k]]);
+    trace.near = [];
+    for (let k = 0; k < fu.length; k++) if (Number.isFinite(fu[k])) trace.near.push([fu[k], fv[k]]);
+    trace.path = path!;
+    trace.exit = ride;
+  }
+  if (!ride) return null;
+  if (trace) trace.ride = { p: [...ride.p], d: [...ride.d] };
+  let pinch = pinchOn(ride, turn, from, segs, segB);
+  if (!pinch && edgeSegs.length) pinch = pinchOn(ride, turn, from, [...segs, ...edgeSegs], [...segB, ...edgeB]);
+  if (pinch) {
+    ride.p = pinch.p;
+    ride.d = pinch.d;
+    for (const t of pinch.touch) touch.push(t);
+    if (trace) trace.exit = ride;
+  }
+  if (ride.d[1] < HOOD_MIN_RISE) return null;
+  // the hood's bodies: what the element touched on its ride (material within its radius of where it was
+  // turned or ran along), not all the material round the run (a plate under the wheel, a frame rail)
+  const hood = new Set<number>();
+  const b2 = (elementD / 2 + HOOD_TOUCH_IN) ** 2;
+  for (let k = 0; k < hu.length; k++) {
+    if (fb[k] < 0 || !Number.isFinite(hu[k])) continue;
+    if (touch.some((t) => (t[0] - hu[k]) ** 2 + (t[1] - hv[k]) ** 2 <= b2)) hood.add(fb[k]);
+  }
+  if (pinch) for (const b of pinch.bodies) hood.add(b);
+  for (const b of skip) hood.delete(b);
+  // the element's centre where it leaves, and its way
+  const ru = ride.p[0];
+  const rv = ride.p[1];
+  const release: V3 = add(add(c, scale(a, s0)), add(scale(u, ru), [0, 0, rv]));
+  const dir = norm(add(scale(u, ride.d[0]), [0, 0, ride.d[1]]));
+  return { shot: { dir, elevDeg: (Math.atan2(ride.d[1], Math.abs(ride.d[0])) * 180) / Math.PI, release }, hood: [...hood].sort((x, y) => x - y) };
   }
 }
 

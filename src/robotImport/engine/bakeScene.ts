@@ -6,7 +6,7 @@
  */
 import type { ImportedRobot, Vec2 } from '../../types';
 import { transformParts, triangleBody, type MeshPart } from '../geometry';
-import { ROBOT_TO_STORED_MESH, SPIN_LINE, type MotionPart, type StoredMotion } from '../types';
+import { ROBOT_TO_STORED_MESH, SPIN_LINE, type MeasuredHood, type MotionPart, type StoredMotion } from '../types';
 import type { StoredScene } from './bakeMesh';
 
 const translate = (x: number, y: number, z: number): number[] => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
@@ -113,10 +113,16 @@ const toStoredDir = (v: readonly number[]): [number, number, number] => {
 /**
  * The stored scene a bake writes: robot-local creased parts and the moving parts (MODEL frame,
  * shifted here by `origin`), in the stored mesh frame. A turret turns about the placed launcher
- * (`descriptor.mech.shooter`, then `shooter2`), which is where the sim aims it from.
+ * (`descriptor.mech.shooter`, then `shooter2`), which is where the sim aims it from. A hood that tilts
+ * with the shot (`hood`) and the gears it drives are nodes under the turret they ride, out of its own.
  */
-export function storedSceneOf(robotParts: readonly MeshPart[], motion: readonly MotionPart[], origin: Vec2, descriptor: ImportedRobot): StoredScene {
-  const { rest, moving } = splitMoving(robotParts, motion);
+export function storedSceneOf(robotParts: readonly MeshPart[], motion: readonly MotionPart[], origin: Vec2, descriptor: ImportedRobot, hood?: MeasuredHood): StoredScene {
+  // the hood's bodies leave the part that held them (its turret), which is then its parent
+  const tilts = hood ? [{ bodies: hood.bodies, pivot: hood.pivot, axis: hood.axis, ratio: 1 }, ...hood.gears] : [];
+  const out = new Set(tilts.flatMap((t) => t.bodies));
+  const carrier = hood ? motion.findIndex((m) => m.bodies.some((b) => out.has(b))) : -1;
+  const groups = [...motion.map((m) => (out.size ? { bodies: m.bodies.filter((b) => !out.has(b)) } : m)), ...tilts];
+  const { rest, moving } = splitMoving(robotParts, groups);
   const turretAt = [descriptor.mech?.shooter, descriptor.mech?.shooter2];
   let turrets = 0;
   const scene: StoredScene = { rest: transformParts(rest, ROBOT_TO_STORED_MESH), moving: [] };
@@ -147,10 +153,25 @@ export function storedSceneOf(robotParts: readonly MeshPart[], motion: readonly 
   // parents by their index in what was kept (a parent with no triangles drops its riders to the root),
   // and a follow by the kept id of the part it follows
   for (const mv of scene.moving) mv.parent = mv.parent >= 0 && kept[mv.parent] !== undefined ? kept[mv.parent] : -1;
+  if (hood) {
+    const parent = carrier >= 0 && kept[carrier] !== undefined ? kept[carrier] : -1;
+    tilts.forEach((t, k) => {
+      const parts = moving[motion.length + k];
+      if (!parts.length) return;
+      scene.moving.push({
+        info: null,
+        hood: { v: 1, axis: toStoredDir(t.axis), file: hood.file, lo: hood.lo, hi: hood.hi, ...(k ? { ratio: t.ratio } : {}) },
+        pivot: toStoredPoint([t.pivot[0] - origin.x, t.pivot[1] - origin.y, t.pivot[2]]),
+        parent,
+        parts: transformParts(parts, ROBOT_TO_STORED_MESH),
+      });
+    });
+  }
   motion.forEach((m, i) => {
     const at = kept[i];
     const to = m.follows ? kept[m.follows.index] : undefined;
-    if (at !== undefined && to !== undefined && m.follows) scene.moving[at].info.follow = { id: to, ratio: m.follows.ratio };
+    const info = at !== undefined ? scene.moving[at].info : null;
+    if (info && to !== undefined && m.follows) info.follow = { id: to, ratio: m.follows.ratio };
   });
   return scene;
 }

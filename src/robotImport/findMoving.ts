@@ -37,7 +37,8 @@ import {
   type CadBuild,
 } from './motion';
 import { motorFromName, motorKey } from './motorNames';
-import type { MotionGroup, MotorChoice } from './types';
+import { findHood } from './hood';
+import type { HoodSetup, MotionGroup, MotorChoice } from './types';
 
 type V3 = [number, number, number];
 
@@ -80,19 +81,23 @@ export interface MotionSearch extends WheelInputs {
   /** the build's intake is a ramp (BIOBUZZ), so a deployed or tucked-in arm is one */
   rampIntake: boolean;
   elementD: number;
+  /** the read's CAD solids of more than one body (`ImportSetup.solids`): the hood's travel counts each whole */
+  solids?: number[][];
   /** the model's motor-named bodies (`PreparedModel.motorNames`): a new import's drive motor (`driveMotorFromNames`) */
   motors?: { name: string; bodies: number[] }[];
 }
 
 export type Search = BuildSearch | MotionSearch;
-export type Found = { kind: 'build'; cad: CadBuild; axles: { x: number; y: number } } | { kind: 'motion'; motion: MotionGroup[]; driveMotor?: MotorChoice };
+export type Found = { kind: 'build'; cad: CadBuild; axles: { x: number; y: number } } | { kind: 'motion'; motion: MotionGroup[]; driveMotor?: MotorChoice; hood?: HoodSetup };
 
 /** run `s` on MODEL-frame `parts` */
 export function runSearch(parts: readonly MeshPart[], s: Search): Found {
   if (s.kind === 'motion') {
     const motion = findMoving(parts, s);
     const driveMotor = s.motors?.length ? driveMotorFromNames(parts, [...s.have, ...motion], s.motors) : null;
-    return { kind: 'motion', motion, ...(driveMotor ? { driveMotor } : {}) };
+    // a hood that tilts with the shot: a turreted launcher's only (a fixed launcher's hood stays put)
+    const hood = s.turret ? findHood(parts, [...s.have, ...motion], s.elementD, undefined, s.solids).hood : null;
+    return { kind: 'motion', motion, ...(driveMotor ? { driveMotor } : {}), ...(hood ? { hood } : {}) };
   }
   const wheels = new Set(wheelGroups(parts, s).flatMap((g) => g.bodies));
   const cad = readBuild(parts, wheels, s.elementD);

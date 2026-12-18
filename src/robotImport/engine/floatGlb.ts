@@ -41,10 +41,10 @@ export async function exportStoredScene(scene: StoredScene): Promise<ArrayBuffer
     if (!m || depth > 8) return null;
     const parent = m.parent >= 0 && m.parent !== i ? make(m.parent, depth + 1) : null;
     const node = new THREE.Group();
-    node.name = `dsim_motion_${i}_${m.info.role}`;
+    node.name = `dsim_motion_${i}_${m.info?.role ?? 'hood'}`;
     const base: V3 = parent ? scene.moving[m.parent].pivot : [0, 0, 0];
     node.position.set(m.pivot[0] - base[0], m.pivot[1] - base[1], m.pivot[2] - base[2]);
-    node.userData = { dsim: m.info };
+    node.userData = m.info ? { dsim: m.info } : { dsimHood: m.hood };
     const meshes = buildMeshGroup(translateParts(m.parts, [-m.pivot[0], -m.pivot[1], -m.pivot[2]]), `dsim_motion_${i}_mesh`);
     for (const c of [...meshes.children]) node.add(c);
     (parent ?? group).add(node);

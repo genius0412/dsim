@@ -1,4 +1,5 @@
-import type { JointAxis, MotionDrive, MotionGroup, MotionPart, MotionRole } from '../types';
+import { useState } from 'react';
+import type { HoodSetup, JointAxis, MotionDrive, MotionGroup, MotionPart, MotionRole } from '../types';
 import { HINGE_ROLES, JOINT_DEFAULT_AMOUNT, JOINT_ROLES, MOTION_DRIVES, SPIN_ROLES } from '../types';
 import { COPY } from './copy';
 import { motionNames } from './editorModel';
@@ -34,7 +35,12 @@ export function MotionPanel({
   finding,
   onPlay,
   countOf,
+  hood,
+  onHood,
 }: {
+  /** the hood that tilts with the shot (`HoodSetup`), and taking it out */
+  hood?: HoodSetup;
+  onHood: (next: HoodSetup | undefined) => void;
   /** how many CAD solids `bodies` are (`SolidIndex.count`); null: not known */
   countOf: (bodies: readonly number[]) => number | null;
   /** this build has a deployable ramp (BIOBUZZ's `ramp` intake) */
@@ -56,6 +62,7 @@ export function MotionPanel({
   finding: boolean;
   onPlay: (on: boolean) => void;
 }) {
+  const [hoodOpen, setHoodOpen] = useState(false);
   // the measured part for each group (a group with no parts, or none it could fit, has none)
   const measured = new Map(parts.map((p) => [p.group, p]));
   const names = motionNames(groups);
@@ -102,7 +109,7 @@ export function MotionPanel({
           {COPY.motionFind}
         </button>
       </div>
-      {groups.length ? (
+      {groups.length || hood ? (
         <ul className="ds-import-moving" onMouseLeave={() => onHover(null)}>
           {groups.map((g, i) => {
             const p = measured.get(i);
@@ -257,6 +264,37 @@ export function MotionPanel({
               </li>
             );
           })}
+          {hood ? (
+            <li className={hoodOpen ? 'on' : undefined}>
+              <button type="button" className="ds-import-moving-row" aria-expanded={hoodOpen} onClick={() => setHoodOpen(!hoodOpen)}>
+                <span className="what">
+                  {COPY.hoodRow}
+                  <small>{COPY.hoodSummary(countOf(hood.bodies), hood.lo, hood.hi)}</small>
+                </span>
+                {hoodOpen ? null : <span className="go">{COPY.motionEdit}</span>}
+              </button>
+              {hoodOpen ? (
+                <div className="ds-import-moving-edit">
+                  <div className="ds-import-turns">
+                    <button type="button" className="ds-btn small primary" onClick={() => setHoodOpen(false)}>
+                      {COPY.motionDone}
+                    </button>
+                    <button
+                      type="button"
+                      className="ds-btn ghost small"
+                      aria-label={COPY.motionRemoveAria(COPY.hoodRow)}
+                      onClick={() => {
+                        setHoodOpen(false);
+                        onHood(undefined);
+                      }}
+                    >
+                      {COPY.motionRemove}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </li>
+          ) : null}
         </ul>
       ) : null}
       <label className="ds-field narrow">

@@ -13,6 +13,7 @@
  */
 import type { ImportedBand, ImportedCut, ImportedEdge, ImportedMech, ImportedRobot, Vec2 } from '../types';
 import { applyFolds, bodyStats, deriveMotion, foldKey, planFolds, wheelAxleVotes, type FoldPlan } from './motion';
+import { deriveHood } from './hood';
 import { findFloatingParts, findGamePieces, hangingParts } from './floating';
 import {
   INCHES_PER_UNIT,
@@ -2071,6 +2072,10 @@ export function withMotion(measurement: ImportMeasurement, modelParts: readonly 
   if (!setup.motion || o.empty) return measurement;
   const t: [number, number, number] = [o.sourceToModel[12], o.sourceToModel[13], o.sourceToModel[14]];
   measurement.motion = deriveMotion(modelParts, setup.motion, o.folds, t);
+  // a hood that tilts with the shot, on a turret the rows still have
+  const hood = setup.hood && setup.motion.some((g) => g.role === 'turret' && g.bodies.length) ? deriveHood(modelParts, setup.hood) : null;
+  if (hood) measurement.hood = hood;
+  else delete measurement.hood;
   return measurement;
 }
 

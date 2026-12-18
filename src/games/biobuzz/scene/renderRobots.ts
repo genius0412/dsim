@@ -125,10 +125,14 @@ import {
   importedDeckZ,
   importedFrontMarkGeometries,
   importedMeshKey,
+  hoodPitch,
+  hoodTilt,
+  importedHoodNodes,
   importedMotionNodes,
   isImportShared,
   turretValue,
   releaseImportedMesh,
+  type ImportedHoodNode,
   type ImportedMotionNode,
 } from './renderImported';
 import {
@@ -4441,6 +4445,8 @@ function buildImportedRobot(spec: RobotSpec, imp: ImportedRobot, id: number, all
     // ITS OWN MOVING PARTS (wheels, rollers, flywheels, turret, ramp), posed by `sync` from the same
     // state the standard parts read
     group.userData.importMotion = importedMotionNodes(mesh);
+    // a hood that tilts with the shot (`importedHoodNodes`), posed by the turret's pitch
+    group.userData.importHoods = importedHoodNodes(mesh);
     if (bbIsTurreted(launcher)) {
       const mounts = launcher.kind === 'twinturret' && launcher.mount2 ? [launcher.mount, launcher.mount2] : [launcher.mount];
       mounts.forEach((m, i) => {
@@ -5551,6 +5557,9 @@ export function buildBiobuzzRobots(): BbRobots {
       // standard hardware above, so an imported roller runs exactly when a standard one would
       const motion = entry.group.userData.importMotion as ImportedMotionNode[] | undefined;
       if (motion && motion.length > 0) poseImportMotion(motion, world, r, dt, wheelSpin, dir);
+      // its HOOD tilts with the shot: the turret's pitch less the file's own, within its clearance
+      const hoods = entry.group.userData.importHoods as ImportedHoodNode[] | undefined;
+      if (hoods) for (const h of hoods) h.node.quaternion.setFromAxisAngle(h.axis, hoodTilt(h.info, hoodPitch(r, h.turret, h.info)));
     }
     for (const [id, entry] of entries) {
       if (!seen.has(id)) {

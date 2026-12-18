@@ -19,7 +19,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-import` | src/ui/competitions.css:4 | 46 |
+| `.ds-import` | src/ui/competitions.css:4 | 49 |
 | `.ds-import-before` | src/ui/importer.css:202 | 1 |
 | `.ds-import-body` | src/ui/importer.css:40 | 1 |
 | `.ds-import-canvas` | src/ui/importer.css:98 | 2 |
@@ -40,10 +40,10 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | `.ds-import-map-front` | src/ui/importer.css:403 | 1 |
 | `.ds-import-map-status` | src/ui/importer.css:414 | 1 |
 | `.ds-import-map-wrap` | src/ui/importer.css:109 | 1 |
-| `.ds-import-moving` | src/ui/importer.css:257 | 6 |
-| `.ds-import-moving-edit` | src/ui/importer.css:318 | 1 |
+| `.ds-import-moving` | src/ui/importer.css:257 | 8 |
+| `.ds-import-moving-edit` | src/ui/importer.css:318 | 2 |
 | `.ds-import-moving-hinge` | src/ui/importer.css:330 | 3 |
-| `.ds-import-moving-row` | src/ui/importer.css:280 | 1 |
+| `.ds-import-moving-row` | src/ui/importer.css:280 | 2 |
 | `.ds-import-preview` | src/ui/importer.css:37 | 4 |
 | `.ds-import-preview-empty` | src/ui/importer.css:104 | 1 |
 | `.ds-import-preview-stage` | src/ui/importer.css:84 | 1 |
@@ -52,7 +52,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | `.ds-import-thumb` | src/ui/shell.css:5863 | 3 |
 | `.ds-import-tune` | src/ui/importer.css:245 | 2 |
 | `.ds-import-tune-row` | src/ui/importer.css:250 | 1 |
-| `.ds-import-turns` | src/ui/importer.css:238 | 6 |
+| `.ds-import-turns` | src/ui/importer.css:238 | 7 |
 
 ## `ds-comp` — 31
 
@@ -808,7 +808,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/shell.css:1062 | 414 |
+| `.ds-btn` | src/ui/shell.css:1062 | 416 |
 
 ## `ds-checkline` — 1
 

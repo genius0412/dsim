@@ -12,7 +12,7 @@ import { polyGrow } from '../../../sim/imported';
 import { frontArrowSpot } from '../../../render/drawImported';
 import { BB_DECK_Z } from '../config';
 import { loader } from './renderElementsGlb';
-import { readStoredMotion, ROBOT_MESH_BOX_IN, staleLine, type StoredMotion } from '../../../robotImport/types';
+import { readStoredHood, readStoredMotion, ROBOT_MESH_BOX_IN, staleLine, type StoredHood, type StoredMotion } from '../../../robotImport/types';
 import { finishOf, OLD_FINISH } from '../../../robotImport/finish';
 
 /**
@@ -568,6 +568,39 @@ export function turretValue(prev: number, want: number): number {
   const d = want - prev;
   return prev + Math.atan2(Math.sin(d), Math.cos(d));
 }
+
+/** a hood that tilts with the shot (`StoredHood`) in a cloned import mesh, and which turret's pitch tilts it */
+export interface ImportedHoodNode {
+  node: THREE.Object3D;
+  info: StoredHood;
+  axis: THREE.Vector3;
+  /** 0: the first turret's pitch (`bbTurretPitch`); 1: the second's */
+  turret: 0 | 1;
+}
+
+/**
+ * The hoods of a CLONED import mesh (`extras.dsimHood`, `storedSceneOf`). Each is tilted by its turret's
+ * pitch: the turret it is under, counted in the order `importedMotionNodes` meets them, as the sim's
+ * first and second turret are.
+ */
+export function importedHoodNodes(mesh: THREE.Object3D): ImportedHoodNode[] {
+  const turrets: THREE.Object3D[] = [];
+  const out: ImportedHoodNode[] = [];
+  mesh.traverse((o) => {
+    if (readStoredMotion((o.userData as { dsim?: unknown }).dsim)?.role === 'turret') turrets.push(o);
+  });
+  mesh.traverse((o) => {
+    const info = readStoredHood((o.userData as { dsimHood?: unknown }).dsimHood);
+    if (!info) return;
+    let t = -1;
+    for (let p = o.parent; p && t < 0; p = p.parent) t = turrets.indexOf(p);
+    out.push({ node: o, info, axis: new THREE.Vector3(...info.axis), turret: t === 1 ? 1 : 0 });
+  });
+  return out;
+}
+
+/** a hood's tilt at a pitch, and the pitch a robot state gives it (`types.ts`, DOM-free) */
+export { hoodPitch, hoodTilt } from '../../../robotImport/types';
 
 /**
  * The moving parts of a CLONED import mesh (`cloneImportedMesh`), in the order they were stored.

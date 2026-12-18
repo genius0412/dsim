@@ -153,6 +153,12 @@ export interface ImportSetup {
    * reaches an import already under way (2026-10-04: drafts kept groups found before STEP body ids)
    */
   motionFinder?: number;
+  /**
+   * a launcher's hood that tilts with the shot (`HoodSetup`, `findHood`). Beside `motion`, never a row of
+   * it: a build from before reads a setup, a share file and a stored mesh with one as if it had none, and
+   * draws the hood fixed with its turret. Absent = none.
+   */
+  hood?: HoodSetup;
   /** practice tuning (`ImportedRobot.tune`), copied onto the descriptor by `buildSpec` */
   tune?: ImportTuning;
   /**
@@ -255,6 +261,89 @@ export interface MotionGroup {
   /** rides on another group (an arm on a slide, a claw on an arm): moves with it. An index into the
    *  setup's `motion`. */
   rideOn?: number;
+}
+
+/**
+ * A TURRETED LAUNCHER'S HOOD THAT TILTS WITH THE SHOT (`findHood`, `motion.ts`). Frame-free, like a row:
+ * bodies and numbers, never positions. It turns about `pin`'s round axle, by the sim's turret pitch less
+ * `fileDeg` (the shot the file shows), held within `lo`..`hi`. Which way is up is `sign` against the axle
+ * turned so the hood's middle lies on its positive side (`hoodAxis`). A gear it drives turns `ratio` times
+ * as far about its own axle.
+ */
+export interface HoodSetup {
+  /** the bodies that tilt, ascending (every one of them also in the turret's row) */
+  bodies: number[];
+  /** the round body it turns on: a pin, a shaft, a shoulder bolt */
+  pin: number;
+  /** the shot the file shows, degrees above level */
+  fileDeg: number;
+  /** +1: a positive turn about `hoodAxis` raises the shot; −1: it lowers it */
+  sign: 1 | -1;
+  /** how far it tilts from the file's pose, degrees: `lo` ≤ 0 ≤ `hi` (its clearance) */
+  lo: number;
+  hi: number;
+  /** gears it drives: each turns `ratio` times the hood's tilt about its own axle */
+  gears?: { bodies: number[]; ratio: number }[];
+  found?: boolean;
+}
+
+/** a hood as measured: MODEL frame, a positive turn about `axis` raises the shot (`deriveHood`) */
+export interface MeasuredHood {
+  bodies: number[];
+  pivot: [number, number, number];
+  axis: [number, number, number];
+  /** the file's shot, radians, and the tilt it may take, radians */
+  file: number;
+  lo: number;
+  hi: number;
+  gears: { bodies: number[]; pivot: [number, number, number]; axis: [number, number, number]; ratio: number }[];
+}
+
+/**
+ * A HOOD IN THE STORED MESH: a node under its turret's, at its pivot, with this in `extras.dsimHood`
+ * (never `dsim`, so a viewer from before draws it with the turret). Stored-mesh frame. Its tilt is
+ * clamp(pitch − `file`, `lo`, `hi`) radians about `axis`, times `ratio` for a gear it drives.
+ */
+export interface StoredHood {
+  v: 1;
+  axis: [number, number, number];
+  file: number;
+  lo: number;
+  hi: number;
+  ratio?: number;
+}
+
+/** `extras.dsimHood` as a `StoredHood`, or null; every field checked (a room's relay is another player's) */
+export function readStoredHood(x: unknown): StoredHood | null {
+  if (!x || typeof x !== 'object') return null;
+  const o = x as Record<string, unknown>;
+  const a = o.axis;
+  if (o.v !== 1 || !Array.isArray(a) || a.length !== 3 || !a.every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  const l = Math.hypot(a[0], a[1], a[2]);
+  const f = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
+  const file = f(o.file, -Math.PI, Math.PI);
+  const lo = f(o.lo, -Math.PI, 0);
+  const hi = f(o.hi, 0, Math.PI);
+  if (l < 1e-6 || file === null || lo === null || hi === null) return null;
+  const out: StoredHood = { v: 1, axis: [a[0] / l, a[1] / l, a[2] / l], file, lo, hi };
+  const r = o.ratio === undefined ? null : f(o.ratio, -20, 20);
+  if (r !== null) out.ratio = r;
+  return out;
+}
+
+/** a hood's tilt (rad) at the turret pitch `pitch`: the pitch less the file's shot, within its clearance;
+ *  a gear it drives, times its ratio */
+export function hoodTilt(info: StoredHood, pitch: number): number {
+  return Math.max(info.lo, Math.min(info.hi, pitch - info.file)) * (info.ratio ?? 1);
+}
+
+/**
+ * THE PITCH A HOOD IS DRAWN AT: its turret's (`bbTurretPitch`, or a double turret's second), else the
+ * file's own shot. DOM-free and read off the robot state alone, so a local robot, a remote one drawn
+ * from its snapshots (`withTurret`) and a replay's frame tilt the hood the same way (smoke: "hood draw:")
+ */
+export function hoodPitch(r: { bbTurretPitch?: number; bbTurret2Pitch?: number }, turret: 0 | 1, info: StoredHood): number {
+  return (turret === 1 ? r.bbTurret2Pitch : r.bbTurretPitch) ?? info.file;
 }
 
 /** a generic joint's amount when the player has not said: turns a second, degrees, inches */
@@ -523,6 +612,8 @@ export interface ImportMeasurement {
   checks: ImportCheck[];
   /** the moving parts, MODEL frame, starting pose (absent when the setup has none) */
   motion?: MotionPart[];
+  /** the hood that tilts with the shot, MODEL frame (`ImportSetup.hood`; absent when none) */
+  hood?: MeasuredHood;
   /** bodies that float apart from the robot, nearest first (`findFloatingParts`; the deleted ones
    *  are not looked at) */
   floating?: FloatingGroup[];

@@ -256,7 +256,9 @@ function routeFor(file, buf) {
   // before `SPIN_LINE` (`renderImported.ts`, `needsSpinLines`), never with the scene itself
   // `solids-*.js` is which bodies are one CAD solid (`src/robotImport/solids.ts`), shared by the engine's
   // `prepare` and the editor (2026-12-16)
-  if (/^(importerEngine|engineLoader|geometry|fflate\.module|motion|renderSpinLines|solids)-[^/]*\.js$/.test(base)) return 'importer';
+  // `motorNames-*.js` is the drive motor's name table (`src/robotImport/motorNames.ts`); since the hood's
+  // solid table (2026-12-19) Vite splits it out of `solids-*.js` into a chunk of its own, fetched with them
+  if (/^(importerEngine|engineLoader|geometry|fflate\.module|motion|renderSpinLines|solids|motorNames)-[^/]*\.js$/.test(base)) return 'importer';
   // the placement handles and their move gizmo, fetched when the Mechanisms step first shows them
   if (/^gizmo-[^/]*\.js$/.test(base)) return 'gizmo';
   // `occtWorker-*.js` is the occt instance the STEP worker spawns (one per piece reader): Vite
@@ -705,7 +707,9 @@ const BASELINE = {
   // venues +3.75, robots +4.35 over be3dc944's 234.35). The baseline moves to it. 6.8 KB of
   // ceiling left: the next renderer feature that is not drawn on every frame belongs in a lazy
   // chunk of its own (`bay`, `surfaces`, `postfx` are the pattern).
-  scene: { gzip: 243.22 * 1000, budgetCeiling: 250 * 1000 },
+  // 2026-12-18: 243.22 -> 246.74, the built size: an import's hood node turned with the turret's pitch
+  // (`importedHoodNodes`, `hoodTilt`) and the stored hood's reader, with what this branch carried before.
+  scene: { gzip: 246.74 * 1000, budgetCeiling: 250 * 1000 },
   // 2026-09-21, THE EIGHT PAINTED ENVIRONMENTS: 4.01 -> 5.56 (+1.55), well inside the 4 KB
   // tolerance, so the number below is deliberately NOT moved — recorded here for the same reason
   // the `scene` note above records its own under-tolerance creep. The growth is DATA:
@@ -911,7 +915,12 @@ const BASELINE = {
   // (turret gears and belts, solid counts, inside tolerance); now `solids-*.js` 0.68 -> 1.47 (Vite put the
   // name table, `motorNames.ts`, in the chunk the engine and the editor share) and `importerEngine-*.js`
   // 68.98 -> 69.63 (the named bodies carried through `prepare`). Fetched only by the importer.
-  importer: { gzip: 125.46 * 1000 },
+  // 2026-12-18: 125.46 -> 130.50, the built size: the hood that tilts with the shot (`hood.ts`, its
+  // editor row), in the importer's chunks.
+  // 2026-12-19: 130.50 -> 137.87, the built size (review): the hood's travel read by intersection, its
+  // pinion test and the ride along the hood that picks its bodies (`rideHood`, `pinchOn`; the stored shot
+  // is still `readShot`'s), the surface floor, and `motorNames-*.js` 0.87 now routed here.
+  importer: { gzip: 137.87 * 1000 },
   // 2026-11-05: NEW. `gizmo-*.js` 7.78: the placement handles drawn, picked and G-grabbed in the 3D
   // preview (`engine/gizmo.ts`) and three's TransformControls (~5.6 of it). Statically in the engine it
   // put `importer` at 105.4; lazy, the engine keeps 98.7 and only the Mechanisms step fetches this.
@@ -955,21 +964,33 @@ const BASELINE = {
   // 2026-12-16 (finder 13: a turret's gears and belts): 194.46 -> 198.96, raised on purpose. The finders'
   // new rules (`findTurretGears`, `findBeltDriven`, `motorBehind`) in `measureWorker-*.js` and `lite-*.js`,
   // the same code as `importer`'s. Fetched only when a file is dropped on the importer.
-  importworker: { gzip: 198.96 * 1000 },
+  // 2026-12-18: 198.96 -> 201.56, the built size (review): the drive motor read from the CAD's names, in
+  // `measureWorker-*.js` and `importWorker-*.js`.
+  // 2026-12-18: 201.56 -> 205.83, the built size: `findHood` and its travel sweep in the measure worker.
+  // 2026-12-19: 205.83 -> 213.20, the built size (review): the hood finder (its travel, the ride along the
+  // hood that picks its bodies, the solid table it counts whole) in `measureWorker-*.js` and
+  // `importWorker-*.js`. The shot read itself is HEAD's.
+  importworker: { gzip: 213.20 * 1000 },
   // 2026-10-01: NEW. `occt-import-js-*.wasm` 3110.91 (OpenCascade, 7.6 MB raw), `stepWorker-*.js`
   // 21.95 (the worker with occt's glue) and `stepReader-*.js` 0.42. Fetched only when a STEP file is
   // dropped; every other import, and every player who never imports a robot, pays nothing.
   // 2026-10-02 (real CAD): 3133.28 -> 3144.41. occt's glue moved into `occtWorker-*.js` 22.02 (one per
   // piece reader, spawned by the STEP worker); `stepWorker-*.js` 10.72 is now the file reader, the
   // zip inflater, the STEP splitter and the pool; `stepReader-*.js` 0.76.
-  step: { gzip: 3144.41 * 1000 },
+  // 2026-12-19: 3144.41 -> 3157.37, the built size. Against the build before it, only `stepWorker-*.js`
+  // grew (51.15 -> 53.34 KB raw: one surface floor on every solid, `dropSlivers`, and a face-split
+  // solid's voids kept); `occtWorker-*.js` and the wasm are the same bytes. The rest was the old
+  // baseline sitting under the built size, inside tolerance.
+  step: { gzip: 3157.37 * 1000 },
   // 2026-10-01: NEW (robot import, rendering lane). `library-*.js` 1.85: the device library behind
   // `importedAssets`' dynamic import; the rest of that lane is +5.60 in `main` (the 2D sprites'
   // import branches, the asset seam, FootprintSvg) and +2.86 in `scene` (`renderImported.ts`),
   // both inside tolerance against the robot-import branch measured the same minute.
   // 2026-10-01: 1.85 -> 2.26: the visuals relay's client reads it too, so `meshLiteFor` and `putMeshLite`
   // are in the shared chunk.
-  library: { gzip: 2.26 * 1000 },
+  // 2026-12-19: 2.26 -> 2.99, the built size: this branch's stored-mesh readers (the hood node's extras
+  // among them) share the chunk.
+  library: { gzip: 2.99 * 1000 },
   // 2026-10-01: NEW. `visualCheck-*.js`, the relay's PNG and GLB validators, behind `importVisualsClient.ts`'s
   // dynamic import (prefetched when a look is asked for or an upload starts). They were in `main` (~3.3 KB
   // of the entry chunk) until this build; the room and the LAN host worker still carry their own copy.
@@ -1011,7 +1032,9 @@ const BASELINE = {
   // and editor work that came with the merge), `shareFile-*.js` 7.17 (was 4.00: the model
   // allowlist now also checks the stored mesh's box and drawn primitives), `exportRobot-*.js` 0.73 and
   // `LibraryDialogs-*.js` 0.58. All of it is fetched only when the importer opens or a robot is acted on.
-  importerui: { gzip: 49.67 * 1000 },
+  // 2026-12-18: 49.67 -> 53.00, the built size: the drive motor read from the CAD's names, the hood's
+  // editor row, the share check of `ImportSetup.hood`, and the solid table passed to the hood's search.
+  importerui: { gzip: 53.00 * 1000 },
   other: { gzip: 1 * 1000 },
 };
 

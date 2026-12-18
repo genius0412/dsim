@@ -1363,7 +1363,7 @@ export function pieceText(ix: StepIndex, plan: StepPlan, p: number): Uint8Array 
     let rewrite = false;
     for (let r = ix.refStart[e]; r < ix.refStart[e + 1]; r++) if (cut[r]) rewrite = true;
     let bytes = rewrite ? rewriteWithout(ix, e, cut) : (plan.renamed?.get(e) ?? ix.buf.subarray(ix.start[e], ix.end[e]));
-    if (isCarrier[e]) bytes = openUp(bytes);
+    if (isCarrier[e]) bytes = openUp(bytes, voidShells(ix, e, cut));
     parts.push(bytes, nl);
     total += bytes.length + 1;
   }
@@ -1420,15 +1420,41 @@ export function pieceText(ix: StepIndex, plan: StepPlan, p: number): Uint8Array 
  * shell an `OPEN_SHELL`, keeping their ids, so the styled item on the solid still names it. Left a
  * solid with a closed shell missing most of its faces, occt's shape healing rebuilds it into a new
  * shape that the colour no longer finds (measured: the fixture's rails came back aluminium instead of
- * their own dark grey). A void's shell is left out: a cavity draws nothing seen from outside.
+ * their own dark grey). A void's shell is listed after the outer one (`voidShells`), as its own shell:
+ * a whole read meshes a cavity's faces, so a solid split into faces does too. Leaving them out made the
+ * same solid lose them only when it was split, which hangs on the piece size, so on the machine
+ * (2026-12-19: an imported robot's solid read less surface at one piece size than at another).
  */
-function openUp(bytes: Uint8Array): Uint8Array {
+function openUp(bytes: Uint8Array, voids: readonly string[]): Uint8Array {
   const text = latin1(bytes);
   let m = /^(#\d+\s*=\s*)CLOSED_SHELL(\s*\()/.exec(text);
   if (m) return ascii(text.replace(/^(#\d+\s*=\s*)CLOSED_SHELL/, '$1OPEN_SHELL'));
   m = /^(#\d+\s*=\s*)(?:MANIFOLD_SOLID_BREP|BREP_WITH_VOIDS)\s*\(([\s\S]*?),\s*(#\d+)\s*(?:,\s*\([^()]*\))?\s*\)\s*;\s*$/.exec(text);
-  if (m) return ascii(`${m[1]}SHELL_BASED_SURFACE_MODEL(${m[2]},(${m[3]}));`);
+  if (m) return ascii(`${m[1]}SHELL_BASED_SURFACE_MODEL(${m[2]},(${[m[3], ...voids].join(',')}));`);
   return bytes;
+}
+
+/**
+ * The void shells of a `BREP_WITH_VOIDS` carrier `e`, as the ids of the shells under their
+ * `ORIENTED_CLOSED_SHELL`s, each only when it keeps a face in this piece (`cut` marks the faces left out)
+ */
+function voidShells(ix: StepIndex, e: number, cut: Uint8Array): string[] {
+  if (ix.typeNames[ix.type[e]] !== 'BREP_WITH_VOIDS') return [];
+  const out: string[] = [];
+  for (let r = ix.refStart[e] + 1; r < ix.refStart[e + 1]; r++) {
+    let s = ix.refs[r];
+    if (s < 0) continue;
+    if (ix.typeNames[ix.type[s]] === 'ORIENTED_CLOSED_SHELL') s = ix.refStart[s + 1] > ix.refStart[s] ? ix.refs[ix.refStart[s + 1] - 1] : -1;
+    if (s < 0 || ix.typeNames[ix.type[s]] !== 'CLOSED_SHELL') continue;
+    let faces = 0;
+    for (let q = ix.refStart[s]; q < ix.refStart[s + 1]; q++) if (ix.refs[q] >= 0 && !cut[q]) faces++;
+    if (!faces) continue;
+    let i = ix.start[s];
+    let id = '';
+    while (ix.buf[i] !== 0x3d && i < ix.end[s]) id += String.fromCharCode(ix.buf[i++]);
+    out.push(id.trim());
+  }
+  return out;
 }
 
 /** entity `e`'s text without the list elements marked in `cut`, commas mended */
