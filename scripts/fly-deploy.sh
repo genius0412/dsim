@@ -128,7 +128,7 @@ SATELLITE_SIZES=(
   sjc:shared-cpu-8x:2048
   lhr:performance-1x:2048
   gru:shared-cpu-8x:2048
-  jnb:shared-cpu-4x:1024
+  jnb:shared-cpu-8x:2048
   syd:shared-cpu-4x:1024
   nrt:shared-cpu-4x:1024
 )
