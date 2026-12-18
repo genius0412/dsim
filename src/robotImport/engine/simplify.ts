@@ -173,6 +173,8 @@ function extentOf(parts: readonly MeshPart[]): number {
 export interface SimplifyOptions {
   /** the caller hands the parts over; each is released once welded */
   consume?: boolean;
+  /** filled with each lump id `splitLumps` makes → the body it was cut from */
+  lumpOrigin?: Map<number, number>;
   /**
    * also hand back every triangle, welded (`full`): the same parts, vertices, bodies and order the
    * simplified lists come from, so a body id names the same CAD body in both (Full detail)
@@ -255,7 +257,7 @@ export async function simplifyLists(
     let top = -1;
     for (const w of welded) if (w.body) for (let i = 0; i < w.body.length; i++) if (w.body[i] > top) top = w.body[i];
     for (const w of welded) if (!w.body) w.body = new Uint32Array(w.positions.length / 3).fill(++top);
-    splitLumps(welded, extent * 1e-5);
+    splitLumps(welded, extent * 1e-5, opts.lumpOrigin);
   }
   // ONE CALL PER BODY (the header): the welded parts split into units, put back together at the end
   const units: Unit[] = [];

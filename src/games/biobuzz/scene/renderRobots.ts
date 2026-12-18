@@ -127,6 +127,7 @@ import {
   importedMeshKey,
   importedMotionNodes,
   isImportShared,
+  turretValue,
   releaseImportedMesh,
   type ImportedMotionNode,
 } from './renderImported';
@@ -5227,7 +5228,7 @@ function poseImportMotion(motion: readonly ImportedMotionNode[], world: World, r
       m.angle += Math.min(IMPORT_SPIN_MAX, rate) * dt;
     } else if (role === 'turret') {
       // its aim against the chassis, less the way it throws in the stored pose (`turretFace`)
-      m.angle = (turret++ === 0 ? r.turretHeading : (r.bbTurret2Heading ?? r.turretHeading)) - r.heading - m.face;
+      m.angle = turretValue(m.angle, (turret++ === 0 ? r.turretHeading : (r.bbTurret2Heading ?? r.turretHeading)) - r.heading - m.face);
     } else if (role === 'ramp') {
       m.angle = m.info.deploy * rampOut;
     } else if (role === 'spin' || role === 'swing' || role === 'slide') {

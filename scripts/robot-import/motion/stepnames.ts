@@ -8,12 +8,12 @@
  *   npx tsx scripts/robot-import/motion/stepnames.ts --file X.step --out DIR [--procs 8] [--keepsmall 1]
  *
  * Writes DIR/model.bin + DIR/model.json: the parts (positions, indices, body, colour) and names[],
- * paths[], faces[] per body id. `motionprobe.ts` reads it.
+ * paths[], faces[] per body id, and solids[] (body id → CAD solid, `solidTable`). `motionprobe.ts` reads it.
  */
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { colourHint, indexStep, pieceBytesFor, pieceText, planPieces } from '../../../src/robotImport/engine/stepSplit';
+import { colourHint, indexStep, pieceBytesFor, pieceText, placementCount, planPieces, rootRuns, solidTable, unitsText, wholeRuns } from '../../../src/robotImport/engine/stepSplit';
 import { STEP_PIECE_PARAMS, stepToParts, type StepPart } from '../../../src/robotImport/engine/stepConvert';
 
 const args = new Map<string, string>();
@@ -233,7 +233,10 @@ async function child(file: string, out: string, shard: number, of: number): Prom
     const t0 = Date.now();
     const text = pieceText(ix, p, k);
     const res = occt.ReadStepFile(text, STEP_PIECE_PARAMS);
-    const conv = stepToParts(res, colourHint(ix, p, p.pieces[k]));
+    // a piece of ONE solid's faces: each mesh's placement, as the STEP worker's first read asks (`solidTable`)
+    const units = p.pieces[k];
+    const faceRoot = new Set(units.map((u) => p.units[u].root)).size === 1 && units.every((u) => p.units[u].face >= 0) ? p.units[units[0]].root : -1;
+    const conv = stepToParts(res, colourHint(ix, p, p.pieces[k]), faceRoot >= 0 ? { name: null, placements: placementCount(ix, p, faceRoot), loose: true } : undefined);
     if (conv.kind !== 'done') throw new Error(`piece ${k}: ${conv.message}`);
     // names: the mesh's own, else its part's (face-count runs, as the colours), else '~' + the
     // deepest node that lists it; and the node path
@@ -250,7 +253,24 @@ async function child(file: string, out: string, shard: number, of: number): Prom
     };
     if (res.root) walk(res.root, []);
     const faces: number[] = res.meshes.map((m: any) => m.brep_faces?.length ?? 0);
-    writePiece(join(out, `piece-${k}`), conv.parts, { names, paths, faces, meshes: res.meshes.length, trisIn: conv.trisIn });
+    // a read of whole roots with more meshes than placements: each root read alone, the runs (as the STEP worker)
+    let runs: number[] | null = null;
+    if (faceRoot < 0 && units.every((u) => p.units[u].face < 0) && conv.trisIn > 0) {
+      const counts = units.map((u) => placementCount(ix, p, p.units[u].root));
+      const P = counts.every((c) => c !== null) ? counts.reduce((t: number, c) => t + c!, 0) : null;
+      if (P !== null && res.meshes.length > P) {
+        let reads = 0;
+        const roots = await rootRuns(units, (u) => counts[units.indexOf(u)]!, { meshes: res.meshes.length, meshSig: conv.meshSig }, async (g) => {
+          reads++;
+          const r = stepToParts(occt.ReadStepFile(unitsText(ix, p, [...g]), STEP_PIECE_PARAMS), null);
+          return r.kind === 'done' ? { meshes: r.meshSig.length / 2, meshSig: r.meshSig } : { meshes: -1, meshSig: [] };
+        }, (u) => p.units[u].bytes);
+        runs = wholeRuns(conv.meshSig, roots);
+        console.log(`shard ${shard}: piece ${k} runs from ${reads} reads of ${units.length} roots`);
+        console.log(`shard ${shard}: piece ${k} ${res.meshes.length} meshes for ${P} placements: runs ${runs ? 'proven' : 'not proven'}`);
+      }
+    }
+    writePiece(join(out, `piece-${k}`), conv.parts, { names, paths, faces, meshes: res.meshes.length, trisIn: conv.trisIn, faceRoot, placementOf: conv.placementOf, boxes: conv.boxes, ...(runs ? { runs } : {}) });
     console.log(`shard ${shard}: piece ${k} ${Date.now() - t0} ms, ${conv.trisIn} tris, ${res.meshes.length} meshes`);
   }
 }
@@ -311,8 +331,15 @@ async function driver(file: string, out: string): Promise<void> {
   const paths: string[] = [];
   const faces: number[] = [];
   let trisIn = 0;
+  const reads: { parts: StepPart[]; faceRoot?: number; placementOf?: number[]; boxes?: number[]; runs?: number[] }[] = [];
   for (let k = 0; k < p.pieces.length; k++) {
     const { parts, meta } = readPiece(join(out, `piece-${k}`));
+    reads.push({ parts, faceRoot: meta.faceRoot, placementOf: meta.placementOf, boxes: meta.boxes, runs: meta.runs });
+  }
+  const solids = Array.from(solidTable(reads));
+  for (let k = 0; k < p.pieces.length; k++) {
+    const { parts } = reads[k];
+    const { meta } = { meta: JSON.parse(readFileSync(join(out, `piece-${k}`) + '.json', 'utf8')) };
     let top = -1;
     for (const q of parts) {
       if (!q.body) continue;
@@ -331,7 +358,7 @@ async function driver(file: string, out: string): Promise<void> {
     all.push(...parts);
     trisIn += meta.trisIn;
   }
-  writePiece(join(out, 'model'), all, { names, paths, faces, trisIn, file, skipped: p.skipped.length });
+  writePiece(join(out, 'model'), all, { names, paths, faces, solids, trisIn, file, skipped: p.skipped.length });
   console.log(`done: ${all.length} parts, ${base} bodies, ${trisIn} tris, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
 

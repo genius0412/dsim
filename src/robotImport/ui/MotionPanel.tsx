@@ -33,7 +33,10 @@ export function MotionPanel({
   onRefind,
   finding,
   onPlay,
+  countOf,
 }: {
+  /** how many CAD solids `bodies` are (`SolidIndex.count`); null: not known */
+  countOf: (bodies: readonly number[]) => number | null;
   /** this build has a deployable ramp (BIOBUZZ's `ramp` intake) */
   rampOk: boolean;
   groups: readonly MotionGroup[];
@@ -110,7 +113,7 @@ export function MotionPanel({
             const pose = g.filePose ?? 'deployed';
             const others = groups.map((_, j) => j).filter((j) => j !== i && LINKABLE.includes(groups[j].role));
             const axis: JointAxis = g.axis ?? (joint === 'swing' ? 'left' : joint === 'slide' ? 'up' : 'part');
-            const summary = g.bodies.length ? COPY.motionSummary(g.role, g.bodies.length, p, !!g.found) : COPY.motionEmpty;
+            const summary = g.bodies.length ? COPY.motionSummary(g.role, countOf(g.bodies), p, !!g.found) : COPY.motionEmpty;
             return (
               <li key={i} className={on ? 'on' : undefined} onMouseEnter={() => onHover(i)}>
                 <button type="button" className="ds-import-moving-row" aria-expanded={on} onClick={() => onActive(on ? null : i, 'bodies')}>

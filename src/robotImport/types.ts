@@ -169,6 +169,13 @@ export interface ImportSetup {
    * the file never had them. Saved with the robot: its stored mesh keeps its `_BODY` ids. Absent = none.
    */
   apart?: number[];
+  /**
+   * the CAD SOLIDS of more than one body (`solids.ts`): each one's `MeshPart.body` ids as `[from, to)`
+   * ranges. A solid read by its faces is many bodies; the editor counts, picks and highlights by solid.
+   * Written by every read since 2026-12-16 (an empty list: every body a solid); absent on a model read
+   * before, whose part counts are not known (the editor shows no number).
+   */
+  solids?: number[][];
   /** the floating bodies (`findFloatingParts`) the player chose to keep, so they are not offered again */
   keepFloating?: number[];
   /** how many FOUND moving-part rows the player removed since the rows were last found (editor only: a Detail
@@ -314,14 +321,15 @@ export interface StoredMotion {
  * spinning part on its own shaft's line, in position and direction, never a bolt circle (2026-11-29). 3: a
  * ramp or fold on the rod it is bored round, a spinning part's shaft included, and a turret drawn about its
  * bearing where its launcher was left on its ring's box centre (2026-12-02; turrets, ramps and folds were
- * first stamped then). A part is read again below the line its own role was last changed at (`LINE_OF`), so
+ * first stamped then). 4: a spinning part's shaft taken as far from its fit as the fit may have been moved
+ * onto a model axis, 20° (a launcher on a turret turned in the file, 2026-12-16). A part is read again below the line its own role was last changed at (`LINE_OF`), so
  * a raise reads again only what it changed. Raise it with any change to a rule: a mesh stored below it has
  * those axles read again when the 3D scene loads it, and a room's lighter copy is cut from a mesh read again
  * (`liteMesh`).
  */
-export const SPIN_LINE = 3;
+export const SPIN_LINE = 4;
 /** the line each role's rule last changed at: a stored part below its own is read again */
-const LINE_OF: Readonly<Partial<Record<MotionRole, number>>> = { wheel: 2, roller: 2, flywheel: 2, turret: 3, ramp: 3, fold: 3 };
+const LINE_OF: Readonly<Partial<Record<MotionRole, number>>> = { wheel: 4, roller: 4, flywheel: 4, turret: 3, ramp: 3, fold: 3 };
 
 /** is this stored part's axle from before its role's rule last changed (`LINE_OF`)? A geared part never is */
 export function staleLine(info: StoredMotion): boolean {

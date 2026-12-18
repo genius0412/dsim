@@ -64,6 +64,8 @@ export interface PreviewState {
   highlight: { active: number[]; others: number[] } | null;
   /** clicking a part reports its body (`onPickBody`); hovering tints it */
   picking: boolean;
+  /** the bodies of the solid a body is in (`SolidIndex.peers`): hovering tints the whole solid */
+  peers?: ((body: number) => readonly number[]) | null;
   /** the placements to edit in 3D, with the selected one under the move gizmo; null = none */
   gizmo: { handles: GizmoHandle[]; selected: string | null } | null;
 }
@@ -362,7 +364,7 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
     const h = state.highlight;
     const others = tint(new Set(h?.others ?? []), COLORS.pickOther, 0.35);
     const active = tint(new Set(h?.active ?? []), COLORS.pickActive, 0.55);
-    const hov = state.picking && hover >= 0 ? tint(new Set([hover]), COLORS.pickHover, 0.45) : null;
+    const hov = state.picking && hover >= 0 ? tint(new Set(state.peers ? state.peers(hover) : [hover]), COLORS.pickHover, 0.45) : null;
     for (const m of [others, active, hov]) if (m) tints.add(m);
   };
 
@@ -533,7 +535,7 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
       (next.shown !== undefined && next.shown !== state.shown) ||
       (next.motion !== undefined && next.motion !== state.motion);
     const gizmoChanged = next.gizmo !== undefined && next.gizmo !== state.gizmo;
-    const tintChanged = modelChanged || (next.highlight !== undefined && next.highlight !== state.highlight) || (next.picking !== undefined && next.picking !== state.picking);
+    const tintChanged = modelChanged || (next.highlight !== undefined && next.highlight !== state.highlight) || (next.picking !== undefined && next.picking !== state.picking) || (next.peers !== undefined && next.peers !== state.peers);
     const was = state.gizmo?.selected ?? null;
     Object.assign(state, next);
     if (gizmoChanged) {

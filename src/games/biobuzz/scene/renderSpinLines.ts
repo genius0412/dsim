@@ -2,7 +2,7 @@ import * as THREE from 'three';
 // the stored frame from `robotImport/types` (`IMPORTED_MESH_TO_ROBOT` is the same array): the import worker's
 // `liteMesh` runs this too, and must not pull the renderers' asset registry in with it
 import { readStoredMotion, SPIN_LINE, staleLine, STORED_MESH_TO_ROBOT, type StoredMotion } from '../../../robotImport/types';
-import { hingeNear, spinLine, turretAxis, turretRingBox } from '../../../robotImport/motion';
+import { hingeNear, OWN_SHAFT_TILT_DEG, spinLine, turretAxis, turretRingBox } from '../../../robotImport/motion';
 import type { MeshPart } from '../../../robotImport/geometry';
 
 // Reached by `import()` from `renderImported.ts`'s `load` only for a mesh stored below `SPIN_LINE`
@@ -13,8 +13,9 @@ import type { MeshPart } from '../../../robotImport/geometry';
 const SPUN: ReadonlySet<string> = new Set(['wheel', 'roller', 'flywheel']);
 const toRobotM = new THREE.Matrix4().fromArray(STORED_MESH_TO_ROBOT as number[]);
 const toStoredM = toRobotM.clone().invert();
-/** a stored axle is read again only to within this of itself (10°, `OWN_SHAFT_TILT_DEG`) */
-const RESTORE_COS = Math.cos((10 * Math.PI) / 180);
+/** a stored axle is read again only to within the shaft rule's own gate of itself (`OWN_SHAFT_TILT_DEG`):
+ *  a flywheel `onOwnShaft` turned onto its shaft by up to that much is put back on load too */
+const RESTORE_COS = Math.cos((OWN_SHAFT_TILT_DEG * Math.PI) / 180);
 /** a turret's axis is read again only to within this of where it was stored, inches (`RING_AXIS_SHIFT_IN`
  *  is how far the bearing rule moves it from its ring's box centre) */
 const TURRET_MOVE_MAX_IN = 0.5;

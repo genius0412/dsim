@@ -22,12 +22,12 @@ const WHEEL_STEP = 1 / 16;
  * (`findGamePieces`, `pieceIn`), each said as what it is. `offered` is the measurement's offer
  * (`floatingOffer`). Only floating parts: the sentence as it always was.
  */
-function offerSentence(facts: { count: number; near: number; far: number }, offered: readonly FloatingGroup[]): string {
+function offerSentence(facts: { count: number | null; near: number; far: number }, offered: readonly FloatingGroup[], countOf: (bodies: readonly number[]) => number | null): string {
   const hang = offered.filter((g) => g.hangIn !== undefined);
   const balls = offered.filter((g) => g.pieceIn !== undefined);
   if (!hang.length && !balls.length) return COPY.floating(facts.count, facts.near, facts.far);
   const floats = offered.filter((g) => g.hangIn === undefined && g.pieceIn === undefined);
-  const count = (gs: readonly FloatingGroup[]): number => gs.reduce((s, g) => s + g.bodies.length, 0);
+  const count = (gs: readonly FloatingGroup[]): number | null => countOf(gs.flatMap((g) => g.bodies));
   const depth = hang.map((g) => g.hangIn ?? 0);
   return COPY.offer({
     floats: floats.length ? { n: count(floats), near: floats[0].gapIn, far: floats[floats.length - 1].gapIn } : undefined,
@@ -48,8 +48,12 @@ export interface PartsControls {
   /** bodies selected while `deleting` */
   selected: number;
   deleting: boolean;
-  /** what floats apart from the robot and has not been kept: bodies, and the nearest and farthest gap */
-  floating: { count: number; near: number; far: number } | null;
+  /** the three above as a person counts them: CAD solids (`SolidIndex.count`), null when not known */
+  shown: { deleted: number | null; apart: number | null; selected: number | null };
+  /** how many CAD solids `bodies` are (null: not known) */
+  countOf: (bodies: readonly number[]) => number | null;
+  /** what floats apart from the robot and has not been kept: its solids, and the nearest and farthest gap */
+  floating: { count: number | null; near: number; far: number } | null;
   onDeleting: (on: boolean) => void;
   onDelete: () => void;
   onLeaveOut: () => void;
@@ -294,13 +298,13 @@ export function ModelStep({
         <span className="cap">
           {COPY.parts}
           {parts.selected || parts.deleted || parts.apart ? (
-            <span>{COPY.partsState(parts.deleting ? parts.selected : 0, parts.deleted, parts.apart)}</span>
+            <span>{COPY.partsState(parts.deleting && parts.selected ? parts.shown.selected : 0, parts.deleted ? parts.shown.deleted : 0, parts.apart ? parts.shown.apart : 0)}</span>
           ) : null}
         </span>
         {parts.floating ? (
           <>
             <p className="ds-hint" role="status">
-              {offerSentence(parts.floating, floatingOffer(m, doc?.setup ?? {}))}
+              {offerSentence(parts.floating, floatingOffer(m, doc?.setup ?? {}), parts.countOf)}
             </p>
             <div className="ds-import-turns">
               <button type="button" className="ds-btn ghost small" onClick={parts.onKeepFloating}>

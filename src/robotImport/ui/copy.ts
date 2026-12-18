@@ -29,6 +29,9 @@ const ADD_KIND: Partial<Record<MotionRole, string>> = {
   slide: 'A lift or a slide',
 };
 const CORNER_NAME = ['Front-left wheel', 'Front-right wheel', 'Back-left wheel', 'Back-right wheel'];
+/** a count of CAD solids (`SolidIndex.count`); null: not known (a STEP import read before 2026-12-16), so no number */
+type PartCount = number | null;
+const nParts = (n: PartCount): string => (n === null ? 'parts' : `${n} ${n === 1 ? 'part' : 'parts'}`);
 import { FORMAT_LABEL, PAGE_COPY } from './pageCopy';
 
 export { FORMAT_LABEL };
@@ -84,10 +87,10 @@ export const COPY = {
     aim: (name: string) => `turn the ${name}`,
     change: (name: string) => `change the ${name}`,
     removeMoving: (name: string) => `remove the ${name}`,
-    deleteParts: (n: number) => `delete ${n} ${n === 1 ? 'part' : 'parts'}`,
+    deleteParts: (n: PartCount) => `delete ${nParts(n)}`,
     restoreParts: 'restore the deleted parts',
     keepFloating: 'keep the floating parts',
-    leaveOut: (n: number) => `leave ${n} ${n === 1 ? 'part' : 'parts'} out of the footprint`,
+    leaveOut: (n: PartCount) => `leave ${nParts(n)} out of the footprint`,
     includeAll: 'include all parts in the footprint',
   },
 
@@ -177,25 +180,36 @@ export const COPY = {
   left: 'Left',
   useDetected: 'Use detected wheels',
   parts: 'Parts',
-  partsState: (selected: number, deleted: number, apart = 0) =>
-    [selected ? `${selected} selected` : '', deleted ? `${deleted} deleted` : '', apart ? `${apart} left out` : ''].filter(Boolean).join(', '),
-  floating: (n: number, near: number, far: number) =>
-    `${n} ${n === 1 ? 'part floats' : 'parts float'} ${near.toFixed(1)}${far - near >= 0.05 ? ` to ${far.toFixed(1)}` : ''} in away from the robot. Delete ${n === 1 ? 'it' : 'them'}?`,
+  partsState: (selected: PartCount, deleted: PartCount, apart: PartCount = 0) => {
+    const said = [
+      [selected, 'selected'],
+      [deleted, 'deleted'],
+      [apart, 'left out'],
+    ]
+      .filter(([n]) => n !== 0)
+      .map(([n, what]) => `${n ?? 'some'} ${what}`)
+      .join(', ');
+    return said.charAt(0).toUpperCase() + said.slice(1);
+  },
+  floating: (n: PartCount, near: number, far: number) =>
+    `${n === null ? 'Parts float' : `${n} ${n === 1 ? 'part floats' : 'parts float'}`} ${near.toFixed(1)}${far - near >= 0.05 ? ` to ${far.toFixed(1)}` : ''} in away from the robot. Delete ${n === 1 ? 'it' : 'them'}?`,
   /** the offer when it holds more than floating parts: what floats apart, what HANGS below the floor the
    *  robot stands on (`hangingParts`) and what looks like a game ball (`findGamePieces`), each counted
    *  in bodies, then one question */
-  offer: (o: { floats?: { n: number; near: number; far: number }; hangs?: { n: number; lo: number; hi: number }; balls?: { n: number; d: number[] } }) => {
+  offer: (o: { floats?: { n: PartCount; near: number; far: number }; hangs?: { n: PartCount; lo: number; hi: number }; balls?: { n: PartCount; d: number[] } }) => {
     const span = (a: number, b: number): string => `${a.toFixed(1)}${b - a >= 0.05 ? ` to ${b.toFixed(1)}` : ''}`;
     const said: string[] = [];
-    if (o.floats?.n) said.push(`${o.floats.n} ${o.floats.n === 1 ? 'part floats' : 'parts float'} ${span(o.floats.near, o.floats.far)} in away from the robot.`);
-    if (o.hangs?.n) said.push(`${o.hangs.n} ${o.hangs.n === 1 ? 'part hangs' : 'parts hang'} ${span(o.hangs.lo, o.hangs.hi)} in below the floor the robot stands on.`);
-    if (o.balls?.n) {
+    const lead = (n: PartCount, one: string, many: string): string => (n === null ? `Parts ${many}` : n === 1 ? `1 part ${one}` : `${n} parts ${many}`);
+    if (o.floats?.n !== undefined && o.floats.n !== 0) said.push(`${lead(o.floats.n, 'floats', 'float')} ${span(o.floats.near, o.floats.far)} in away from the robot.`);
+    if (o.hangs?.n !== undefined && o.hangs.n !== 0) said.push(`${lead(o.hangs.n, 'hangs', 'hang')} ${span(o.hangs.lo, o.hangs.hi)} in below the floor the robot stands on.`);
+    if (o.balls?.n !== undefined && o.balls.n !== 0) {
       const ds = [...new Set(o.balls.d.map((d) => d.toFixed(1)))].sort((a, b) => Number(a) - Number(b));
       const sizes = ds.length === 1 ? ds[0] : `${ds.slice(0, -1).join(', ')} and ${ds[ds.length - 1]}`;
-      said.push(o.balls.n === 1 ? `1 part looks like a game piece, a ${sizes} in ball.` : `${o.balls.n} parts look like game pieces, ${sizes} in balls.`);
+      said.push(o.balls.n === 1 ? `1 part looks like a game piece, a ${sizes} in ball.` : `${lead(o.balls.n, 'looks', 'look')} like game pieces, ${sizes} in balls.`);
     }
-    const n = (o.floats?.n ?? 0) + (o.hangs?.n ?? 0) + (o.balls?.n ?? 0);
-    return `${said.join(' ')} Delete ${n === 1 ? 'it' : 'them'}?`;
+    const ns = [o.floats?.n, o.hangs?.n, o.balls?.n].filter((x) => x !== undefined && x !== 0);
+    const one = ns.length === 1 && ns[0] === 1;
+    return `${said.join(' ')} Delete ${one ? 'it' : 'them'}?`;
   },
   floatDelete: 'Delete',
   floatKeep: 'Keep',
@@ -260,13 +274,14 @@ export const COPY = {
   },
   /** asked before a Detail change that would lose what the player made by hand (`rereadLoses`) */
   detailLoseTitle: 'Change the detail?',
-  detailLoseBody: (l: { rows: number; removedRows: number; parts: number; kept: number }) => {
+  detailLoseBody: (loses: { rows: number; removedRows: number; parts: number; kept: number; shown?: { parts: PartCount; kept: PartCount } }) => {
+    const l = { ...loses, ...(loses.shown ?? {}) };
     const n = (k: number, one: string, many: string): string => (k === 1 ? `1 ${one}` : `${k} ${many}`);
     const what = [
       l.rows ? `your changes to ${n(l.rows, 'moving part', 'moving parts')}` : '',
       l.removedRows ? `${n(l.removedRows, 'moving part', 'moving parts')} you removed, which may be found again` : '',
-      l.parts ? `${n(l.parts, 'part', 'parts')} you deleted or left out of the footprint` : '',
-      l.kept ? `${n(l.kept, 'part', 'parts')} you kept when the editor offered to delete ${l.kept === 1 ? 'it' : 'them'}, which will be offered again` : '',
+      l.parts !== 0 ? `${nParts(l.parts)} you deleted or left out of the footprint` : '',
+      l.kept !== 0 ? `${nParts(l.kept)} you kept when the editor offered to delete ${l.kept === 1 ? 'it' : 'them'}, which will be offered again` : '',
     ].filter(Boolean);
     return `The file is read again at the new detail and its parts are numbered again. These don’t carry over, and Undo can’t bring them back: ${what.join('; ')}.`;
   },
@@ -307,6 +322,8 @@ export const COPY = {
     ['custom', 'Custom'],
   ] as const,
   gearbox: 'Gearbox',
+  motorFromModel: 'Motor: from the model',
+  motorDefault: 'Motor: default',
   freeSpeed: 'Free speed',
   extRatio: 'External ratio',
   tankRatio: 'Traction ratio',
@@ -366,8 +383,8 @@ export const COPY = {
   movingNone: 'Nothing moves yet. Find moving parts looks for the wheels, rollers, flywheels and a turret.',
   motionRole: (role: MotionRole, corner?: number) =>
     role === 'wheel' && corner !== undefined ? (CORNER_NAME[corner] ?? ROLE_NAME.wheel) : (ROLE_NAME[role] ?? 'Moving part'),
-  motionSummary: (role: MotionRole, n: number, p: MotionPart | undefined, found: boolean) => {
-    const parts = `${n} ${n === 1 ? 'part' : 'parts'}`;
+  motionSummary: (role: MotionRole, n: PartCount, p: MotionPart | undefined, found: boolean) => {
+    const parts = n === null ? 'Parts' : nParts(n);
     if (!p || typeof p !== 'object') return `${parts}. Couldn’t find how it turns, so it stays still. Add its round part.`;
     const what =
       role === 'ramp' || role === 'fold'
@@ -442,7 +459,7 @@ export const COPY = {
   toFix: (n: number) => `${n} to fix before saving`,
   notes: (n: number) => `Ready, with ${n} ${n === 1 ? 'note' : 'notes'}`,
   passFits: 'Fits the 18 in cube',
-  apartWarn: (n: number) => `${n} ${n === 1 ? 'part' : 'parts'} left out of the footprint: drawn, but no collision and not counted in the 18 in cube.`,
+  apartWarn: (n: PartCount) => `${n === null ? 'Parts' : nParts(n)} left out of the footprint: drawn, but no collision and not counted in the 18 in cube.`,
   meshReach: (parts: string, side: number, up: number) =>
     `The 3D model sticks out of the space a room can draw: ${parts}. A room draws a model within ${side} in of the robot’s middle and ${up} in high; past that every screen shows the plain outline instead. Select the parts that stick out (Model step, Parts) and delete them, or shorten them in your CAD and export again.`,
   tooSmall: (side: number, min: number) =>

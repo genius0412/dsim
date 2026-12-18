@@ -49,8 +49,11 @@ export function DrivetrainStep({
   numbers,
   onDrive,
   tuning,
+  motorFrom,
 }: {
   drive: DriveSetup;
+  /** where the motor came from, said under it: the model's names, or the default (a new import's) */
+  motorFrom?: 'model' | 'default';
   numbers: DriveNumbers | null;
   onDrive: (patch: Partial<DriveSetup>) => void;
   /** the drive's practice tuning (`TunePanel`), after the numbers */
@@ -135,6 +138,7 @@ export function DrivetrainStep({
           />
         </div>
       ) : null}
+      {motorFrom ? <p className="ds-hint">{motorFrom === 'model' ? COPY.motorFromModel : COPY.motorDefault}</p> : null}
 
       <div className="ds-fields">
         <NumberField

@@ -132,6 +132,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const isBody = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0;
 /** a list of body ids, ascending with no repeats (how the editor writes `apart`) */
 export const isBodyList = (v: unknown): boolean => Array.isArray(v) && v.every((b, i) => isBody(b) && (!i || b > v[i - 1]));
+/** `ImportSetup.solids`: lists of `[from, to)` body ranges, each non-empty and rising */
+export const isSolidList = (v: unknown): boolean =>
+  Array.isArray(v) && v.every((r) => Array.isArray(r) && r.length >= 2 && r.length % 2 === 0 && r.every((b, i) => isBody(b) && (!i || b > r[i - 1])));
 /** absent, or one of `of` */
 const oneOf = (v: unknown, of: readonly unknown[]): boolean => v === undefined || of.includes(v);
 const num = (v: unknown): boolean => v === undefined || Number.isFinite(v);
@@ -237,7 +240,8 @@ export function isImportSetup(v: unknown): boolean {
     (v.motionFinder === undefined || (Number.isInteger(v.motionFinder) && (v.motionFinder as number) >= 0)) &&
     (v.tune === undefined || (isObj(v.tune) && TUNE_KEYS.every((k) => num((v.tune as Record<string, unknown>)[k])))) &&
     (v.removed === undefined || isBodyList(v.removed)) &&
-    (v.keepFloating === undefined || isBodyList(v.keepFloating))
+    (v.keepFloating === undefined || isBodyList(v.keepFloating)) &&
+    (v.solids === undefined || isSolidList(v.solids))
   );
 }
 
@@ -281,6 +285,7 @@ export function coerceImportSetup(raw: unknown): ImportSetup {
   if (isBodyList(s.removed)) out.removed = s.removed as number[];
   if (isBodyList(s.apart)) out.apart = s.apart as number[];
   if (isBodyList(s.keepFloating)) out.keepFloating = s.keepFloating as number[];
+  if (isSolidList(s.solids)) out.solids = s.solids as number[][];
   return out;
 }
 

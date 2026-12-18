@@ -168,7 +168,7 @@ export function componentBodies(nVert: number, indices: Uint32Array, first = 0):
  * Measured on REV's starter bot: 7 of 2,150 solids are more than one lump. Rewrites `body` in place;
  * returns how many lumps were given new ids.
  */
-export function splitLumps(parts: readonly { positions: Float32Array; indices: Uint32Array; body: Uint32Array | null }[], eps: number): number {
+export function splitLumps(parts: readonly { positions: Float32Array; indices: Uint32Array; body: Uint32Array | null }[], eps: number, origin?: Map<number, number>): number {
   const offs: number[] = [];
   let total = 0;
   let maxId = -1;
@@ -250,6 +250,8 @@ export function splitLumps(parts: readonly { positions: Float32Array; indices: U
         } else {
           id = next++;
           made++;
+          // a new lump's id → the body it was cut from (its CAD solid stays the same: `solidOfBody`)
+          origin?.set(id, b);
         }
         lumpId.set(r, id);
       }

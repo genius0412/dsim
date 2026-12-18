@@ -7,6 +7,7 @@ import { isFullDetail, MEASURE_TRI_BUDGET, triangleCount, type MeshPart } from '
 import { creaseParts } from './meshOps';
 import type { LoadedModel } from './parse';
 import { simplifyParts } from './simplify';
+import { solidGroups } from '../solids';
 
 export interface PreparedModel extends LoadedModel {
   /**
@@ -26,6 +27,10 @@ export interface PreparedModel extends LoadedModel {
   fullDetail?: boolean;
   /** meshopt's largest relative error (of `parts`) */
   simplifyError: number;
+  /** the CAD solids of more than one body (`ImportSetup.solids`, `solidGroups`); absent on a model read before 2026-12-16 */
+  solids?: number[][];
+  /** the bodies each motor-like part name is on, lumps included (`LoadedModel.motorNames`) */
+  motorNames?: { name: string; bodies: number[] }[];
 }
 
 /** `triBudget` as the simplifier takes it: Full is every triangle (`Infinity`), any other at least 1000 */
@@ -53,13 +58,35 @@ export async function simplifyModel(
   // `consume`: the loaded parts are the caller's to give up (the import worker's, the main-thread
   // fallback's); they are taken out of `model` and released one by one as they are welded
   const parts = opts.consume ? model.parts.splice(0) : model.parts;
+  // the bodies of one CAD solid (`solids.ts`): the reader's table and the lumps cut here
+  const lumpOrigin = new Map<number, number>();
+  const { solidTable, ...rest } = model;
+  const solidsOf = (): number[][] => solidGroups(solidTable, lumpOrigin);
+  // a lump is named as the body it was cut from
+  const motorsOf = (): { motorNames?: { name: string; bodies: number[] }[] } => {
+    if (!model.motorNames?.length) return {};
+    const of = new Map<number, number>();
+    model.motorNames.forEach((m, i) => m.bodies.forEach((b) => of.set(b, i)));
+    const out = model.motorNames.map((m) => ({ name: m.name, bodies: [...m.bodies] }));
+    for (const b of lumpOrigin.keys()) {
+      let x = b;
+      for (let n = 0; n < 64 && !of.has(x); n++) {
+        const o = lumpOrigin.get(x);
+        if (o === undefined) break;
+        x = o;
+      }
+      const i = of.get(x);
+      if (i !== undefined && x !== b) out[i].bodies.push(b);
+    }
+    return { motorNames: out };
+  };
   if (isFullDetail(triBudget)) {
-    const s = await simplifyParts(parts, MEASURE_TRI_BUDGET, onProgress, { ...opts, keepFull: true, keepBodies: true });
+    const s = await simplifyParts(parts, MEASURE_TRI_BUDGET, onProgress, { ...opts, keepFull: true, keepBodies: true, lumpOrigin });
     const measured = creaseParts(s.parts);
-    if (!s.full || s.full === s.parts) return { ...model, parts: measured, trisOut: s.trisOut, simplifyError: 0, fullDetail: true };
+    if (!s.full || s.full === s.parts) return { ...rest, parts: measured, trisOut: s.trisOut, simplifyError: 0, fullDetail: true, solids: solidsOf(), ...motorsOf() };
     const full = creaseParts(s.full);
-    return { ...model, parts: measured, full, trisOut: triangleCount(full), simplifyError: s.error, fullDetail: true };
+    return { ...rest, parts: measured, full, trisOut: triangleCount(full), simplifyError: s.error, fullDetail: true, solids: solidsOf(), ...motorsOf() };
   }
-  const s = await simplifyParts(parts, clampBudget(triBudget), onProgress, opts);
-  return { ...model, parts: creaseParts(s.parts), trisOut: s.trisOut, simplifyError: s.error };
+  const s = await simplifyParts(parts, clampBudget(triBudget), onProgress, { ...opts, lumpOrigin });
+  return { ...rest, parts: creaseParts(s.parts), trisOut: s.trisOut, simplifyError: s.error, solids: solidsOf(), ...motorsOf() };
 }

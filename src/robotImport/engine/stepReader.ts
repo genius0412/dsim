@@ -9,7 +9,7 @@
  * it busy for minutes: `signal` TERMINATES the worker, which takes its occt workers with it.
  */
 import { ImportError, abortError } from './importError';
-import type { StepPart, StepRequest, StepResponse, StepStage } from './stepConvert';
+import type { StepMotorNames, StepPart, StepRequest, StepResponse, StepStage } from './stepConvert';
 import type { ZipEntry } from './zip';
 
 export type StepProgress = (stage: StepStage, frac?: number) => void;
@@ -21,7 +21,7 @@ export function readStep(
   onProgress?: StepProgress,
   signal?: AbortSignal,
   keepSmall = false,
-): Promise<{ parts: StepPart[]; trisIn: number; notes: string[] }> {
+): Promise<{ parts: StepPart[]; trisIn: number; notes: string[]; solids?: Uint32Array; motors?: StepMotorNames }> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(abortError());
@@ -52,7 +52,7 @@ export function readStep(
         return;
       }
       end();
-      if (m.kind === 'done') resolve({ parts: m.parts, trisIn: m.trisIn, notes: m.notes });
+      if (m.kind === 'done') resolve({ parts: m.parts, trisIn: m.trisIn, notes: m.notes, ...(m.solids ? { solids: m.solids } : {}), ...(m.motors?.length ? { motors: m.motors } : {}) });
       else reject(new ImportError(m.code ?? 'step-failed', m.message));
     };
     worker.onerror = (e) => {

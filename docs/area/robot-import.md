@@ -958,7 +958,76 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   on its side, an intake roller kept beside a wheel's pieces (2026-11-27; a draft found by 10 is searched
   again on open). 12: a roller's seed no more out of round than a hub, and a part beside an axle turns
   only inside a rotor, a roller on an empty wheel spot's axle is that corner's wheel, a ball is no flywheel and no fold, a hinge may be a spinning part's shaft, an odometry pod is no roller (2026-11-29, 2026-12-02; a draft
-  found by 11 is searched again on open).
+  found by 11 is searched again on open). 13: the rules under "A TURRETED ROBOT WITH BELTS" (2026-12-16; a draft found by 12 is
+  searched again on open).
+- ⚠️ **A TURRETED ROBOT WITH BELTS** (2026-12-16, `MOTION_FINDER` 13, `SPIN_LINE` 4). An imported robot
+  read wrong almost everywhere. Six general properties caused it.
+  - **An upright roller reaches down to the element** (`ROLLER_UPRIGHT_LOW_IN`, 5 in). A side roller grips
+    an element on the floor. The turret's drive gears stood upright, round and on posts, high up and near
+    the back edge. Together they outvoted the real intake roller, so the build read side rollers at the
+    back. An upright group whose lowest point is more than 5 in over the robot's is no roller. 5 in is the
+    largest element across.
+  - **A disc on a turret is the launcher's** (`readLauncher`). The transfer wheels under the turret were
+    larger than the flywheel on it. The largest disc was taken, so the launcher read at the transfer with no
+    turret. Now the largest disc that stands over a turret's ring wins. With none, the largest, as before.
+    Of the discs on a turret, one with a hood to throw along (`readShot`) wins over a larger one without
+    (2026-12-17: another imported robot's turret carried a larger round part across the flywheel's axle,
+    over a frame gear; the gear was read as the turret's ring and that part as the flywheel). The flywheel
+    row then starts at the disc the launcher was read at (`findFlywheelGroups`), so a larger disc beside it
+    is not taken first and the real one refused as not parallel.
+  - **The hood's slice is the tread's own span** (`readShot`). The slice along the axle was the disc's box,
+    exact only for an axle on a model axis. On a turret turned in the file it took in most of the
+    diameter, so the side plates and pulleys beside the wheel filled every bin and no hood was found. It
+    is now the disc's own extent along its axle (`axleFits`).
+  - **A disc turned in the file grows along its shaft** (`discShaft`, `findFlywheelGroups`). `fitRound` may
+    move a part's axle up to 20° onto a model axis. A finned flywheel on a turret turned in the file was moved. Its
+    shaft was left out of its group, and the spin leaned a few degrees. A slender body through the disc, within 20° of
+    the fit and more than 1° off it, gives the line. `onOwnShaft` takes a shaft within 20° of the fit
+    (`OWN_SHAFT_TILT_DEG`, was 10), the same bound. A robot built square is unchanged.
+  - **The frame's gear meshed with a turret's ring turns, and stays** (`findTurretGears`). The turret took
+    the pinion: its teeth touch the ring gear, and the ring's piece grows through every contact. It swung
+    round the turret's axis. Now a gear round about its own upright axle, meshing with a gear on the
+    turret's axis (`meshes`, the drive-gear test), is a `spin` geared to the turret and out of it.
+    `deriveMotion` never puts a part geared to a turret on it. A turret body centred inside the ring
+    gear's tip circle stays the turret's: a large gear is read split into its faces, and its loose teeth
+    touch the pinion's. The ratio comes from the pinion: the largest round body on its axle in the ring's
+    plane, its pitch circle half a tooth's crossing inside its tips, the ring's the rest of the centre
+    distance. The body that met the ring may be a bearing beside the pinion, and a ring's outer radius
+    may be a hub's. A gear modelled as surfaces is a face per body with no span along its axle, so
+    "in its plane" (spans overlapping by 0.05 in) refused it; a face inside the other gear's span now
+    counts when it is a band at least `TOOTH_BAND_IN` (0.05 in) deep, never a bare circle
+    (2026-12-17, an imported robot's servo gears on its turret's faces-only gear).
+  - **A belt turns the pulley at its other end** (`findBeltDriven`). Every wheel, the transfer and the
+    flywheel were driven by modelled timing belts from motors on other axles. The motors' pulleys stood
+    still. A belt is a body no wider than 1 in along a row's axle, beside its pulley's plane, with no
+    point within half the pulley's radius and points within 0.3 in of its rim in a quarter of the bins
+    round it. The other pulley is the round body at its far end, under the belt (their spans along the
+    axle overlap: a gear beside the pulley is not), whose rim best meets the belt's farthest point. Every point of the belt must then lie within -0.45 to +0.3 in of the
+    run round both rims (`BELT_BAND_IN`), and inside it by no more than 0.6 of the rim's radius
+    (`BELT_IN_SHARE`): a guard bent round one pulley is no belt, nor a link plate round a shaft and a
+    screw. Its inside must lie on both rims: a belt round a wheel's pulley is not round a spacer on
+    the same axle. A belt between two found rows turns nothing more. The pulley becomes a
+    `spin` geared to the row, the same way, on its own axle (`axis: 'part'`). The ratio is the belt's
+    mid radius at each end, its pitch line; pulley radii are off by a flange. On a motor's shaft only
+    the pulley turns (`pulleyOf`). A motor `spinAxle` does not know, a can read as one body or a gearbox
+    read in pieces, shows as a round body of a can's radius on the axle (`CAN_R_IN`): the same. A
+    pulley in two halves is both. Elsewhere what grows past its rim turns only if round about its axle,
+    so a roller it drives does and the bolts round a motor's face do not. A pulley on a turret leaves the
+    turret, which carries it. The belt itself does not move.
+  - **A belt keeps its pulleys' axles apart.** The motor a belt runs to from a part a turret carries is
+    on the turret (`motorBehind`: the run of round bodies no wider than a can along the pulley's
+    axle, kept only if one is can-sized). A found gear or pulley rides whatever its leader rides,
+    unless it follows that carrier itself (`deriveMotion`). A turret's box can stop short of the motors
+    hung off its back.
+  - **A found follower turns about its leader's axle** (`deriveMotion`). A meshed gear or a belt's far
+    pulley is parallel by construction. A small pulley is as wide as it is round, so its own fit can
+    come out square to its shaft; it no longer has to be within 20° of the leader to be aligned.
+  - **An intake's mouth is as wide as its rollers** (`SPAN_ROLLER_SHARE`, `readBuild`). It spanned the
+    whole roller group, shaft included, which runs on into the side plates. Now it spans the group's
+    bodies at least half the roller's radius from the axle.
+  - **A stored axle is read again within the shaft rule's own gate** (`restoreSpinLines`). Its gate was 10°
+    while `onOwnShaft` took 20°, so a saved flywheel turned 10° to 20° in the file kept its leaned axle.
+    Both read `OWN_SHAFT_TILT_DEG`. Past it, the stored axle stands.
 - ⚠️ **MOUNTED MEANS TOUCHING** (`mountedOn`, `touchingPairs`, `CONTACT_IN` 0.04 in, 2026-11-06). What
   is mounted on a plate (a click on it, and a deployed part's members, `findOverhang`) was every
   smaller body inside its box. A deployed ramp's arm can be a diagonal truss whose box holds the
@@ -1217,7 +1286,14 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   discs within 5 in, and the turret took the rest. Feed rollers inside it turned with it but never
   spun. Now an axle in the turret group parallel to the flywheel's is a `roller` riding the turret when
   it is no motor's, lies wholly in the turret, has a roller's radius and turns on a shaft of at least
-  `STAGE_SHAFT_MIN_IN`. `MOTION_FINDER` 7 for all of the above.
+  `STAGE_SHAFT_MIN_IN`. `MOTION_FINDER` 7 for all of the above. A feed cannot cut through the
+  flywheel (2026-12-17): where the two treads overlap along the axle, the axles stand at least the two
+  radii apart, less `FEED_CUT_SLACK_IN` (0.25 in, a squeezed wheel). A tread is the wheel's bodies out
+  past 0.8 of its radius, not its shaft: a feed beside the flywheel on a shared long shaft line is still
+  a feed. And a feed must reach the element: its tread comes within half an element of the flywheel's
+  mid-plane (`elementD`), since the element rides in that plane. A surface-modelled part beside an
+  imported robot's flywheel fitted a "roller" nearer its axle than the two radii, its tread a sheet
+  beside the flywheel's, out of any ball's reach.
 - ⚠️ **WHAT A LIFT CARRIES IS WHAT IT WOULD PUSH UP** (`liftPayload`, in `findMoving` after every other
   finder and before `ridersOf`; owner, 2026-11-07: "Does the Offset robot work FULLY?"). Offset's FLOWER
   chute (15 in of rollers between its Box Tube's columns) hangs from brackets on the last stages' tops
@@ -1403,6 +1479,95 @@ the live nodes for each drivetrain and for a saved six-wheel import.
   wheel's drawn turn agrees in sign with the mecanum contact speed on every frame whose speed kept its
   sign; a sampled disagreement is a reversal inside the sample's interval.
   ⚠️ A SLIDE never follows a part that turns without end (`importedMotionNodes`: "Relayed to a room").
+- **Stated limits (2026-12-18), left static on purpose.** No `MOTION_DRIVES` signal is the turret's
+  ELEVATION: a turreted BIOBUZZ launcher solves its pitch per shot (`bbTurretPitch`, slewed in
+  `robot.ts`), so a hood that pivots with it is drawn still; a fixed launcher throws at one hood angle,
+  which the still hood is. A servo arm whose job the geometry cannot tell (beside the intake, outside
+  its mouth and the element's path) has no signal that truthfully drives it either; it stays still
+  rather than move on `intake` or `fire`. A belt that stops short of its pulley in the CAD is not
+  closed by a tolerance: the one measured stops many belt pitches short, partly off the pulley's
+  plane, far past any gap a real belt leaves.
+
+## The drive motor from its name
+
+A new import's drive motor is read from the CAD's NAMES (`motorNames.ts`, the one table): a goBILDA
+Yellow Jacket by part number (`GOBILDA_NAMES`, three series) or by its free speed or ratio in words with
+the family or "(GB)"; REV's HD Hex and Core Hex by part number, an HD Hex with an UltraPlanetary ratio as
+the stack of that product; a NeveRest Orbital 20 or 3.7 by name; any other motor with "NNN rpm" in its
+name as that free speed. A name that says none (a renamed part, a bare part number, "Motors", a NeveRest
+with no gearbox named) gives nothing, and the drive keeps its default; Drivetrain says which under the
+motor ("Motor: from the model" / "Motor: default").
+- **Where the name is.** A mesh's own name, else the nearest assembly holding it that says a motor
+  (`motorNamed`, `stepConvert.ts`): a vendor's motor is an assembly of parts named for what they are. A
+  CAD that numbers its products (every `PRODUCT` '0') kept its names only on the shape representations
+  and placements, and occt names a mesh by its product: such a product is written with its shape
+  representation's name (`productRenames`, `stepSplit.ts`; only digit names, so a nameless mesh's colour
+  lookup is unchanged), in every piece and in a direct read (`wholeRead`). The worker hands the named
+  bodies on (`namedBodies`, `LoadedModel.motorNames`, lumps followed in `simplifyModel`).
+- **Which motor drives.** `driveMotorFromNames` (`findMoving.ts`, run with the moving-part search): a
+  named motor body centred on a wheel's axle, or on the axle of a part that follows the wheel (its
+  belt's or gear's other end), within 8 in along it. Every wheel that has one must name the same motor.
+  A motor nearer the wheel but on no such axle (a transfer stage's) is not it. A motor joined to its
+  wheel by a coupling the finders do not see (no follower row) reads nothing, so the default stays.
+  Only a new import's motor still at the default is replaced, never one the player picked.
+
+## A part is a CAD solid, not a body
+
+2026-12-16, an imported robot: its wheel and turret rows said far too many parts. A solid too big for
+a STEP piece is read by its faces (`planPieces`), and occt heals each piece's open shell into many
+shells, a body each. The finders keep those bodies apart; a person is shown solids.
+
+- **The table** (`solidTable`, `stepSplit.ts`). A first read of one solid's faces is given the
+  assembly's placement count (`placementCount`), so `placementRuns` says which placement each mesh is.
+  When every read of that solid has it, with the same count, and the runs join (`placementsJoin`), the
+  bodies of one placement are one solid. A read already merged (`mergeSolidReads`) has a body per
+  placement. Anything not proven stays a solid a body, as does every body of a whole solid. Nothing
+  about the bodies changes: the same bytes, ids and finders.
+- **Loose runs.** occt meshes a mirrored or turned placement with slightly different triangles, so
+  the mesh-by-mesh run test refused real placements (a team robot: every face-read solid of two
+  placements). A first read passes `loose`: each run's whole area within `LOOSE_AREA` (1%) of the
+  first's, then `placementsJoin` checks the runs in space. Loose runs only label solids; they never
+  merge bodies (`mergeSolidReads` reads only re-reads, which stay strict).
+- **Whole runs** (`wholeRuns`, `stepSplit.ts`). occt can also heal ONE whole solid into many meshes (a
+  team robot: a few large solids came back as many meshes a placement, and the table said about twice
+  the solids). When a whole-root piece's meshes outnumber its placements, the worker finds each of its
+  roots' run signature as if read alone (`rootRuns`: a group of roots that gives exactly its placements is
+  a mesh a placement, each mesh a run of one placement, so only groups still over are halved and read
+  again; reading every root alone cost an imported robot minutes on one large piece). Never sliced a
+  root in order: occt does not give a group's meshes in the roots' order, and slices put runs on the
+  wrong roots on a team robot. A root of at least a quarter of an over group's text is read alone at
+  once and the rest as one group: halving round a large root reads its text again at every level (a
+  team robot's import took 642 s). KNOWN COST, measured 2026-12-17 on the editor's own read: a team robot
+  386 s against 279 s before whole runs, another imported robot 96 s against 70 s; the robots whose
+  pieces never over-count pay nothing. The signature is each mesh's B-rep faces and
+  triangles (`meshSig`, from `stepToParts`); the piece's mesh sequence is parsed into those runs. The parse is taken only if it is
+  the only one, uses every mesh, and uses each root exactly its placement count (roots with the same run
+  are one class); then each run is a solid (`runs` on the read). Anything else stays a body a solid.
+- **The direct read is checked too.** A file under `DIRECT_MAX_BYTES` is read whole first; that read is
+  kept only when its meshes equal the file's placements (`filePlacements`). Otherwise it is read in
+  pieces like a large file, so the table is built the same way at any size. If the read in pieces fails (a
+  file the index cannot parse and occt can), the whole read stands, as before the check: a count may be
+  off, never a refusal. `placementCount` builds the assembly's links once a plan (`assemblyLinks`), not
+  once a root: on a file of tens of thousands of roots that was seconds.
+- **Lumps** (`splitLumps`). A body cut into lumps keeps its solid: `lumpOrigin` maps each new id back.
+  `solidGroups` turns both into `PreparedModel.solids`, and the read writes it to `ImportSetup.solids`:
+  each solid of more than one body as `[from, to)` id ranges. A body in none is a solid of its own. It
+  names bodies of the read, so it is `drop` in `REREAD_KEEPS` and written again by each read. A saved
+  robot keeps its own (its stored mesh keeps the ids).
+- **Counted, picked and tinted by solid** (`SolidIndex`, `solids.ts`). The moving-part summaries, the
+  Model step's selected, deleted and left-out counts, the floating offer, the undo labels, Review's
+  left-out line and the Detail question count solids. A click (motion or delete) takes the whole solid;
+  hovering tints it. The bake, the stored mesh and the match renderer work on bodies and are unchanged
+  (`renderImported` drops `_body` once its axles are read).
+- **A solid the finders split is picked a piece at a time.** One CAD solid can be many lumps: on the
+  imported robot one solid held pieces of a turret and of its flywheel, and the finders gave them to
+  both rows. A click takes the clicked solid's bodies in the clicked body's row (`SolidIndex.peers` with
+  the row), so taking the flywheel does not pull the turret's plate out of the turret. Each row counts
+  that solid once.
+- **Older imports say no number.** A model read before the table (a draft, a saved robot, a share file
+  with no `solids`) does not know its solids: the counts read "Parts" with no number rather than a body
+  count. Importing the file again writes the table. In a mesh format a solid is a connected piece, or the
+  file's own mesh with its lumps.
 
 ## Deleting parts
 
@@ -1770,6 +1935,7 @@ The picture and mesh live on the owner's device, so a custom or LAN room relays 
 - **A viewer sees what the owner's device would**: the relayed blobs are lent to the renderers' registry, which prefers a lent blob over the library, and are taken back when the room is left or the viewer turns "Show other players’ imported robots" off. A lent blob carries its LENDER (`registerImportedAssets(id, assets, lender)`): `''` is this device (the editor's draft) and always wins; `relay:<owner>` is a room's, and never replaces another lender's look for that id.
 - **The relayed mesh must be what the float exporter writes and nothing more.** The relay's GLB check (`validateMeshGlb`) is an allowlist sized to `exportStoredScene`'s output: no glTF extensions, no images or textures, only POSITION/NORMAL/TANGENT/COLOR_0/TEXCOORD_0-1 and `_BODY` attributes, nodes with a mesh, children and a transform. The bake's own file (quantised, meshopt) is outside it on purpose. To relay that file directly, both extensions need field checks in `VISUAL_GLB_EXTENSIONS` AND a capability every receiver advertises, because older servers and clients run the old check; until then `liteMesh` stays in the path.
 - ⚠️ **A RELAYED MESH MUST FIT ONE BOX, AND THE VIEWER MUST NEVER BE STRICTER THAN THE RELAY** (merge audit M-IMP-TRUST-01 and RI-01, 2026-11-26). The relay's GLB validator (`validateMeshGlb`: every drawn vertex, through its node's transforms, inside the box; opaque materials only; at most 1,024 drawn primitives; every position read once, so its work is bounded by the file: `netcode.md`, "Validation, twice"), the viewer (`importedMeshFits`, `renderImported.ts`, called from the slot's `load`) and the editor's Review all hold a model to **`ROBOT_MESH_BOX_M` / `ROBOT_MESH_BOX_IN`** (`robotImport/types.ts`, main-safe; `visualCheck.ts` re-exports them as `VISUAL_MESH_BOX` / `VISUAL_MESH_BOX_ROBOT_IN`): STORED frame x and z ±1 m, y −0.5..2 m, which is ±39.37 in sideways and −19.69..78.74 in vertically, robot-local, converted the way a mesh is. Real meshes span ±0.2 m and 0..0.43 m up. **Any change to the box moves all three.** The viewer measures the PARSED template against it before drawing (`prepareImportedMesh` sizes every geometry's bounds from its positions, `exactBounds`, because GLTFLoader trusts the file's `min`/`max`, and forces every material opaque; then `importedMeshFits`): a finite box inside `ROBOT_MESH_BOX_IN`, total surface at most `IMPORTED_MESH_MAX_AREA_M2` (100 m²; measured 0.85 to 1.49 m² from the 0.47 M to the 3.85 M triangle stress robots, since a mesh's area is its CAD's and finer detail adds none; this is what bounds overdraw, which the validator cannot, because a hostile mesh is random triangles), and no instancing, skinning, morph targets, points or lines. A mesh that fails is the placeholder (`state: 'none'`). It is the only check a share file's mesh and an older room ever meet (the relay's validator never saw them); it costs 5.5 ms on the 0.47 M-triangle stress robot, once per template. ⚠️ **Why the viewer's box is the relay's and not the robot's**: a box grown from the robot's own hull refused the model of a robot with a deployed ramp or a tall lift left out of the footprint (`ImportSetup.apart`) that the room had accepted, stored and served, so every screen drew a placeholder, the owner's drive included. So **Review blocks a model outside the box** (`mesh-reach`, Fix goes to the Parts on the Model step): `OrientedMeasure.reach` (the box of every part, `apart` included, model frame; set only when parts are left out, because nothing else can pass the drive base's own 18 in check) becomes `ImportMeasurement.reach` (robot-local inches) in `finishMeasure`, and `meshReachOver` holds it to the box less `MESH_REACH_MARGIN_IN` (0.1 in: the stored mesh is quantised and the room's copy is cut from it). The sentence names how far and on which side, and says to delete the parts or shorten them in the CAD. Smoke places its cases 0.1 m outside the box faces and asserts the relationship (`ROBOT_MESH_BOX_M`), never fixed numbers; a fixture fed to the relay's validator must be in METRES (a robot-sized box), not inches.
+- **A turret's value runs on** (`turretValue`, `renderImported.ts`, 2026-12-17). The aim wraps at ±π; a part geared to the turret at a ratio that is not a whole number jumped by the rest of a turn at each wrap. The turret's value now moves the shortest way from its last, so it never wraps.
 - ⚠️ **A SLIDE DOES NOT FOLLOW A PART THAT TURNS WITHOUT END** (`importedMotionNodes`, `renderImported.ts`, RI-06). A follower's travel is its leader's running value times the ratio (capped at ±100; the product was not), and a wheel, roller, flywheel or `spin` only ever adds to its value, so a relayed mesh whose slide followed one could carry a part across the field. `follow` is dropped from a `slide` whose leader is such a part, directly or through other slides. A turn is periodic and harmless, so a swing on a spin and a cascade of slides keep their follow. Still open (`renderRobots.ts`, not clamped): a slide's travel from a slide chain is bounded by the leader's amount times the ratio, up to 100 times; cosmetic (a part flies off), not a GPU cost.
 - **A host that draws frames in one burst must wait for them.** The pictures and meshes load
   lazily (a draw asks, a later task delivers), which a live view never notices and the replay

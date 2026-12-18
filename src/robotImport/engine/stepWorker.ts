@@ -22,7 +22,7 @@
  * terminating it terminates the occt workers it made.
  */
 import { EXPORT_HINT, ImportError, notStep, stepCutOff } from './importError';
-import { STEP_PARAMS, STEP_PIECE_PARAMS, type OcctRequest, type OcctResponse, type StepColourHint, type StepPart, type StepRequest, type StepResponse, type StepSolidRead, type StepStage } from './stepConvert';
+import { STEP_PARAMS, STEP_PIECE_PARAMS, type OcctRequest, type OcctResponse, type StepColourHint, type StepPart, type StepRequest, type StepResponse, type StepSolidRead, type StepStage, type StepNamed } from './stepConvert';
 import {
   CostlyPricing,
   HeapGate,
@@ -43,6 +43,10 @@ import {
   readPieces,
   readerBudget,
   renumberBodies,
+  namedBodies,
+  solidTable,
+  rootRuns,
+  wholeRuns,
   runRound,
   stoppedNote,
   stoppedOf,
@@ -54,7 +58,7 @@ import {
   unreadOf,
   unreadRefusal,
   unreadRefused,
-  wholeHint,
+  wholeRead,
 } from './stepSplit';
 import { zipEntryBytes } from './zip';
 
@@ -83,7 +87,7 @@ function devicePool(pieces: number): number {
 }
 
 /** what one occt read gave; `heap` is the reader's wasm heap after it, bytes */
-type OcctRead = { parts: StepPart[]; trisIn: number; faces: number; heap: number; meshes: number; placementOf?: number[]; boxes?: number[] };
+type OcctRead = { parts: StepPart[]; trisIn: number; faces: number; heap: number; meshes: number; meshSig: number[]; placementOf?: number[]; boxes?: number[]; named?: StepNamed[] };
 
 /** one occt worker, read by read */
 class OcctReader {
@@ -105,7 +109,7 @@ class OcctReader {
         return;
       }
       this.pending.delete(m.id);
-      if (m.kind === 'done') p.resolve({ parts: m.parts, trisIn: m.trisIn, faces: m.faces, heap: Number(m.heap) || 0, meshes: Number(m.meshes) || 0, placementOf: m.placementOf, boxes: m.boxes });
+      if (m.kind === 'done') p.resolve({ parts: m.parts, trisIn: m.trisIn, faces: m.faces, heap: Number(m.heap) || 0, meshes: Number(m.meshes) || 0, meshSig: m.meshSig ?? [], placementOf: m.placementOf, boxes: m.boxes, named: m.named });
       else p.reject(new Error(m.message));
     };
     this.worker.onerror = (e) => {
@@ -141,7 +145,24 @@ async function readBytes(req: StepRequest): Promise<Uint8Array> {
 
 const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
-async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean): Promise<{ parts: StepPart[]; trisIn: number; notes: string[] }> {
+/** every root's placements in the assembly, summed (`placementCount`), or null when one is unknown */
+function filePlacements(bytes: Uint8Array): number | null {
+  try {
+    const ix = indexStep(bytes);
+    const plan = planPieces(ix, { pieceBytes: Infinity, minPartMm: 0 });
+    let n = 0;
+    for (let k = 0; k < plan.roots.length; k++) {
+      const c = placementCount(ix, plan, k);
+      if (c === null) return null;
+      n += c;
+    }
+    return n;
+  } catch {
+    return null;
+  }
+}
+
+async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean): Promise<{ parts: StepPart[]; trisIn: number; notes: string[]; solids: Uint32Array; motors: { name: string; bodies: number[] }[] }> {
   progress('step-index');
   let ix;
   try {
@@ -175,10 +196,15 @@ async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean)
     if (!names.has(k)) names.set(k, partNames(ix, plan, [k])[0]);
     return names.get(k)!;
   };
+  const counts = new Map<number, number | null>();
+  const assemblyCount = (k: number): number | null => {
+    if (!counts.has(k)) counts.set(k, placementCount(ix, plan, k));
+    return counts.get(k)!;
+  };
   progress('step-wasm');
   let out;
   try {
-    out = await readPieces<{ parts: StepPart[]; trisIn: number; solid: number; placementOf?: number[]; boxes?: number[] }>(plan.pieces, {
+    out = await readPieces<{ parts: StepPart[]; trisIn: number; solid: number; faceRoot: number; units: number[]; meshes: number; meshSig: number[]; placementOf?: number[]; boxes?: number[]; runs?: number[]; named?: StepNamed[] }>(plan.pieces, {
       cost,
       geometry: (units) => units.reduce((s, u) => s + plan.units[u].bytes, 0),
       split: (units) =>
@@ -198,8 +224,9 @@ async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean)
           const units = j.units;
           const oneRoot = new Set(units.map((u) => plan.units[u].root)).size === 1;
           // a read again of some of ONE solid's faces is one body per placement (`StepSolidRead`)
-          const solid = !first && oneRoot && units.every((u) => plan.units[u].face >= 0) ? plan.units[units[0]].root : -1;
-          return { units, oneRoot, solid, text: cost(units), costly: costlyRootOf(plan, units) };
+          const faceRoot = oneRoot && units.every((u) => plan.units[u].face >= 0) ? plan.units[units[0]].root : -1;
+          const solid = !first ? faceRoot : -1;
+          return { units, oneRoot, solid, faceRoot, text: cost(units), costly: costlyRootOf(plan, units) };
         });
         return runRound<OcctReader, OcctRead>(
           { gate, pricing, slots },
@@ -211,7 +238,10 @@ async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean)
             heap: (r) => r.heap,
             read: (reader, i) => {
               const w = what[i];
-              return reader.read(unitsText(ix, plan, w.units), false, colourHint(ix, plan, w.units, !first && w.oneRoot), onReading, w.solid >= 0 ? { name: solidName(w.solid), placements: placements.get(w.solid) ?? null } : undefined);
+              // a first read of a root's faces is not merged, but its meshes' placements say which bodies are one
+              // solid (`solidTable`): the assembly's count, checked against the meshes (`placementRuns`)
+              const solid = w.solid >= 0 ? { name: solidName(w.solid), placements: placements.get(w.solid) ?? null } : w.faceRoot >= 0 ? { name: null, placements: assemblyCount(w.faceRoot), loose: true } : undefined;
+              return reader.read(unitsText(ix, plan, w.units), false, colourHint(ix, plan, w.units, !first && w.oneRoot), onReading, solid);
             },
           },
           (i, r) => {
@@ -222,7 +252,7 @@ async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean)
               const k = plan.units[w.units[0]].root;
               placements.set(k, trustedPlacements(r.meshes, placementCount(ix, plan, k)));
             }
-            settle(i, { blank: r.trisIn === 0 && r.faces > 0, value: { parts: r.parts, trisIn: r.trisIn, solid: w.solid, placementOf: r.placementOf, boxes: r.boxes } });
+            settle(i, { blank: r.trisIn === 0 && r.faces > 0, value: { parts: r.parts, trisIn: r.trisIn, solid: w.solid, faceRoot: w.faceRoot, units: w.units, meshes: r.meshes, meshSig: r.meshSig, placementOf: r.placementOf, boxes: r.boxes, named: r.named } });
           },
         );
       },
@@ -251,10 +281,33 @@ async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean)
     const stopNote = stoppedNote(stop.whole.length, faces(stop.partial), stop.partial.size, named(stopRoots));
     if (stopNote) notes.push(stopNote);
   }
+  // a read of whole roots with more meshes than placements: which meshes are one placed solid (`wholeRuns`),
+  // from each of its roots' runs (`rootRuns`: groups read together, halved only while over). Labels only: the bodies are the piece's own
+  const over = out.kept.filter(({ value: v }) => {
+    if (v.solid >= 0 || v.faceRoot >= 0 || v.trisIn === 0 || v.units.some((u) => plan.units[u].face >= 0)) return false;
+    const P = v.units.reduce<number | null>((t, u) => (t === null ? null : ((c) => (c === null ? null : t + c))(assemblyCount(plan.units[u].root))), 0);
+    return P !== null && v.meshes > P;
+  });
+  if (over.length) {
+    const reader = new OcctReader(name, keepSmall);
+    try {
+      for (const { value: v } of over) {
+        const roots = await rootRuns(v.units, (u) => assemblyCount(plan.units[u].root) ?? 0, v, (g) => reader.read(unitsText(ix, plan, [...g]), false, null), (u) => plan.units[u].bytes);
+        const runs = wholeRuns(v.meshSig, roots);
+        if (runs) v.runs = runs;
+      }
+    } catch {
+      // a root that cannot be read alone leaves its piece a solid a body
+    } finally {
+      reader.close();
+    }
+  }
   // the kept faces of each solid read again by its faces become one read, one body a placement
   const reads = mergeSolidReads(out.kept).map((k) => k.value);
+  const solids = solidTable(reads);
+  const motors = namedBodies(reads);
   renumberBodies(reads);
-  return { parts: reads.flatMap((r) => r.parts), trisIn: reads.reduce((s, r) => s + r.trisIn, 0), notes };
+  return { parts: reads.flatMap((r) => r.parts), trisIn: reads.reduce((s, r) => s + r.trisIn, 0), notes, solids, motors };
 }
 
 ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
@@ -269,24 +322,48 @@ ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
       let r;
       try {
         // the bytes are transferred; a copy stays here in case the whole read runs out of heap
-        r = await reader.read(bytes.slice(), true, wholeHint(bytes), () => progress('step-parse'));
+        const whole = wholeRead(bytes);
+        r = await reader.read(whole.bytes === bytes ? bytes.slice() : whole.bytes, true, whole.hint, () => progress('step-parse'));
       } catch (err) {
         if (err instanceof ImportError) throw err;
         throw new ImportError('step-failed', `Couldn’t read ${req.name} as STEP (${err instanceof Error ? err.message : 'unknown error'}). ${EXPORT_HINT}`);
       } finally {
         reader.close();
       }
+      // one mesh a placed solid, which the part count rests on: when the meshes and the assembly's
+      // placements differ, the file is read in pieces, where each piece is checked (`wholeRuns`)
       if (!(r.trisIn === 0 && r.faces > 0)) {
+        const whole = r;
+        const postWhole = (): void => {
+          const transfer: Transferable[] = [];
+          for (const p of whole.parts) transfer.push(p.positions.buffer, p.indices.buffer, ...(p.body ? [p.body.buffer] : []));
+          ctx.postMessage({ kind: 'done', parts: whole.parts, trisIn: whole.trisIn, notes: [], motors: namedBodies([whole]) }, transfer);
+        };
+        if (whole.meshes === filePlacements(bytes)) {
+          postWhole();
+          return;
+        }
+        // a read in pieces that fails (a file the index cannot read, that occt can) leaves the whole read,
+        // as before: a part count may be off, never a file that read refused
+        let out;
+        try {
+          out = await readInPieces(bytes, req.name, !!req.keepSmall);
+        } catch {
+          postWhole();
+          return;
+        }
         const transfer: Transferable[] = [];
-        for (const p of r.parts) transfer.push(p.positions.buffer, p.indices.buffer, ...(p.body ? [p.body.buffer] : []));
-        ctx.postMessage({ kind: 'done', parts: r.parts, trisIn: r.trisIn, notes: [] }, transfer);
+        for (const p of out.parts) transfer.push(p.positions.buffer, p.indices.buffer, ...(p.body ? [p.body.buffer] : []));
+        transfer.push(out.solids.buffer);
+        ctx.postMessage({ kind: 'done', parts: out.parts, trisIn: out.trisIn, notes: out.notes, solids: out.solids, motors: out.motors }, transfer);
         return;
       }
     }
     const out = await readInPieces(bytes, req.name, !!req.keepSmall);
     const transfer: Transferable[] = [];
     for (const p of out.parts) transfer.push(p.positions.buffer, p.indices.buffer, ...(p.body ? [p.body.buffer] : []));
-    ctx.postMessage({ kind: 'done', parts: out.parts, trisIn: out.trisIn, notes: out.notes }, transfer);
+    transfer.push(out.solids.buffer);
+    ctx.postMessage({ kind: 'done', parts: out.parts, trisIn: out.trisIn, notes: out.notes, solids: out.solids, motors: out.motors }, transfer);
   } catch (err) {
     if (err instanceof ImportError) ctx.postMessage({ kind: 'error', code: err.code, message: err.message });
     else ctx.postMessage({ kind: 'error', code: 'step-failed', message: `Couldn’t read ${req.name} as STEP (${err instanceof Error ? err.message : String(err)}). ${EXPORT_HINT}` });

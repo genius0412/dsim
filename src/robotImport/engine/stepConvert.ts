@@ -4,6 +4,7 @@
  * exactly the same triangles.
  */
 import type { OcctParams, OcctResult } from 'occt-import-js';
+import { motorFromName } from '../motorNames';
 import type { ImportErrorCode } from './importError';
 import type { ZipEntry } from './zip';
 
@@ -42,9 +43,40 @@ export interface StepPart {
 /**
  * what one occt read gave: parts by colour (a body per mesh, its index), the triangles, the B-rep faces
  * it saw and its meshes (a blank read too: one per placed solid). `placementOf` (a read made with
- * `solid`, when the data proves it, `placementRuns`): the placement of each mesh.
+ * `solid`, when the data proves it, `placementRuns`): the placement of each mesh. `meshSig`: each mesh's
+ * B-rep faces and triangles, two numbers a mesh (`wholeRuns`). `named`: the meshes a motor name is on
+ * (`motorNamed`), for the drive motor (`motorNames.ts`).
  */
-export type StepParts = { kind: 'done'; parts: StepPart[]; trisIn: number; faces: number; meshes: number; placementOf?: number[]; boxes?: number[] } | { kind: 'error'; message: string };
+export type StepParts = { kind: 'done'; parts: StepPart[]; trisIn: number; faces: number; meshes: number; meshSig: number[]; placementOf?: number[]; boxes?: number[]; named?: StepNamed[] } | { kind: 'error'; message: string };
+
+/** a mesh of one read and its name */
+export type StepNamed = { mesh: number; name: string };
+
+/**
+ * Each mesh's motor name, when one says which motor (`motorFromName`): its own, else the nearest assembly's
+ * that holds it. A vendor's motor is an assembly of parts named for what they are (a gearbox face, a motor
+ * shaft); the assembly is what carries the part number or the speed.
+ */
+export function motorNamed(res: Pick<OcctResult, 'meshes' | 'root'>, fallback: string | null): StepNamed[] {
+  const out: StepNamed[] = [];
+  const says = (n: string): boolean => !!n && MOTOR_NAMED.test(n) && motorFromName(n) !== null;
+  const up = new Array<string>(res.meshes.length).fill('');
+  const walk = (n: OcctResult['root'], near: string): void => {
+    const here = says(n.name) ? n.name : near;
+    for (const mi of n.meshes ?? []) if (mi < up.length) up[mi] = here;
+    for (const c of n.children ?? []) walk(c, here);
+  };
+  if (res.root) walk(res.root, '');
+  for (let mi = 0; mi < res.meshes.length; mi++) {
+    const own = res.meshes[mi].name || fallback || '';
+    const name = says(own) ? own : up[mi];
+    if (name) out.push({ mesh: mi, name });
+  }
+  return out;
+}
+
+/** a name that may be a motor's, a quick test before `motorFromName`: the word, a family, a vendor part number */
+export const MOTOR_NAMED = /motor|yellow\s*jacket|neverest|hd\s*hex|core\s*hex|planetary|\b520[234]-\d{4}-\d{4}\b|REV-41-1[23]\d\d/i;
 
 /**
  * A read of SOME FACES of one solid (read again after a blank piece) should be one body per
@@ -55,7 +87,9 @@ export type StepParts = { kind: 'done'; parts: StepPart[]; trisIn: number; faces
  * two sources agree (its own blank whole read's meshes and the assembly's occurrences). `name` is the
  * part's name, for meshes occt leaves nameless.
  */
-export type StepSolidRead = { name: string | null; placements: number | null };
+/** `loose`: the runs are checked by their whole area, not mesh by mesh (`placementRuns`): for which bodies
+ *  are one solid (`solidTable`), never to merge them */
+export type StepSolidRead = { name: string | null; placements: number | null; loose?: boolean };
 
 /**
  * THE PLACEMENT OF EACH MESH OF A READ OF ONE SOLID'S FACES, OR NULL WHEN THE DATA DOES NOT PROVE IT.
@@ -65,8 +99,14 @@ export type StepSolidRead = { name: string | null; placements: number | null };
  * unchanged by a rotation or a mirror). Shells written shell by shell across placements, or a count
  * that is one for many, fail it. Null: the read keeps a body per mesh. `boxes`: each mesh's lo and hi,
  * for `placementsJoin`.
+ *
+ * `loose`: occt meshes a mirrored or turned placement a little differently, so mesh j of two runs can
+ * differ by a triangle and the test above refuses runs that ARE the placements (2026-12-16, a team robot:
+ * every reread solid of two placements). To say which bodies are one solid (`solidTable`), never to merge
+ * them, each run's whole area within `LOOSE_AREA` of the first's is enough; `placementsJoin` then checks
+ * the runs in space.
  */
-export function placementRuns(res: OcctResult, placements: number | null | undefined): { placementOf: number[]; boxes: number[] } | null {
+export function placementRuns(res: OcctResult, placements: number | null | undefined, loose = false): { placementOf: number[]; boxes: number[] } | null {
   const P = placements ?? 0;
   const M = res.meshes.length;
   if (!(P >= 1) || M === 0 || M % P !== 0) return null;
@@ -107,6 +147,13 @@ export function placementRuns(res: OcctResult, placements: number | null | undef
     return { tris: Math.floor(ix.length / 3), verts: n, area, c: n ? [cx / n, cy / n, cz / n] : [0, 0, 0], lo, hi };
   });
   const dist = (a: number[], b: number[]): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const out = { placementOf: res.meshes.map((_, mi) => Math.floor(mi / run)), boxes: facts.flatMap((f) => [...f.lo, ...f.hi]) };
+  if (loose) {
+    const area = (r: number): number => facts.slice(r * run, (r + 1) * run).reduce((s, f) => s + f.area, 0);
+    const first = area(0);
+    for (let r = 1; r < P; r++) if (!(Math.abs(area(r) - first) <= LOOSE_AREA * first)) return null;
+    return out;
+  }
   let scale = 0;
   for (let j = 0; j < run; j++) scale = Math.max(scale, dist(facts[j].c, facts[0].c));
   const tol = 1e-3 * scale + 1e-6;
@@ -121,8 +168,11 @@ export function placementRuns(res: OcctResult, placements: number | null | undef
   }
   // the runs alone cannot tell identical lumps placed by translation, written shell by shell, from
   // runs: `placementsJoin` checks the solid's reads together, from these boxes
-  return { placementOf: res.meshes.map((_, mi) => Math.floor(mi / run)), boxes: facts.flatMap((f) => [...f.lo, ...f.hi]) };
+  return out;
 }
+
+/** how far one placement's whole meshed area may be from another's, as a share (`placementRuns`, `loose`) */
+export const LOOSE_AREA = 0.01;
 
 /** the most meshes one placement may have for `placementsJoin` to check it (quadratic in them) */
 export const RUN_CHECK_MAX = 4000;
@@ -203,8 +253,11 @@ export type StepRequest = { file: Blob; name: string; entry: ZipEntry | null; ke
 export type StepStage = 'unzip' | 'read' | 'step-wasm' | 'step-index' | 'step-parse';
 export type StepResponse =
   | { kind: 'progress'; stage: StepStage; frac?: number }
-  | { kind: 'done'; parts: StepPart[]; trisIn: number; notes: string[] }
+  | { kind: 'done'; parts: StepPart[]; trisIn: number; notes: string[]; solids?: Uint32Array; motors?: StepMotorNames }
   | { kind: 'error'; code: ImportErrorCode | null; message: string };
+
+/** the bodies each motor-like name was read on (`namedBodies`) */
+export type StepMotorNames = { name: string; bodies: number[] }[];
 
 /**
  * The colours occt cannot find itself. occt-import-js names and colours a mesh by looking its solid
@@ -234,7 +287,7 @@ export type OcctRequest = { id: number; bytes: Uint8Array; params: OcctParams; h
 export type OcctResponse =
   | { kind: 'reading'; id: number }
   /** `heap`: the occt wasm heap's size after the read, bytes (it never shrinks: the reader's high-water) */
-  | { kind: 'done'; id: number; parts: StepPart[]; trisIn: number; faces: number; heap: number; meshes: number; placementOf?: number[]; boxes?: number[] }
+  | { kind: 'done'; id: number; parts: StepPart[]; trisIn: number; faces: number; heap: number; meshes: number; meshSig?: number[]; placementOf?: number[]; boxes?: number[]; named?: StepNamed[] }
   | { kind: 'error'; id: number; message: string };
 
 /**
@@ -329,9 +382,11 @@ export function stepToParts(res: OcctResult, hint?: StepColourHint | null, solid
   const found = hint && (hint.runs.length || hint.fill) ? lostColours(res.meshes, hint) : null;
   // a body per mesh; for a read of one solid's faces, each mesh's placement when the data proves it
   // (`placementRuns`), which `mergeSolidReads` uses only when every read of that solid has it
-  const runs = solid ? placementRuns(res, solid.placements) : null;
+  const runs = solid ? placementRuns(res, solid.placements, solid.loose) : null;
   let trisIn = 0;
   let faces = 0;
+  const meshSig: number[] = [];
+  const named = motorNamed(res, solid?.name ?? null);
   for (let mi = 0; mi < res.meshes.length; mi++) {
     const m = res.meshes[mi];
     const P = m.attributes.position.array;
@@ -339,6 +394,7 @@ export function stepToParts(res: OcctResult, hint?: StepColourHint | null, solid
     const nT = Math.floor(I.length / 3);
     trisIn += nT;
     faces += m.brep_faces?.length ?? 0;
+    meshSig.push(m.brep_faces?.length ?? 0, nT);
     const meshColor = m.color ?? found?.[mi] ?? DEFAULT_LINEAR;
     // triangle → colour, from the B-rep faces when they carry their own
     const triColor: ([number, number, number] | null)[] = new Array(nT).fill(null);
@@ -377,5 +433,5 @@ export function stepToParts(res: OcctResult, hint?: StepColourHint | null, solid
     name: g.name,
     body: new Uint32Array(g.body),
   }));
-  return { kind: 'done', parts, trisIn, faces, meshes: res.meshes.length, ...(runs ? { placementOf: runs.placementOf, boxes: runs.boxes } : {}) };
+  return { kind: 'done', parts, trisIn, faces, meshes: res.meshes.length, meshSig, ...(runs ? { placementOf: runs.placementOf, boxes: runs.boxes } : {}), ...(named.length ? { named } : {}) };
 }

@@ -558,6 +558,18 @@ export interface ImportedMotionNode {
 }
 
 /**
+ * ⚠️ A TURRET'S VALUE RUNS ON, IT DOES NOT WRAP (2026-12-17). Its aim is an angle that wraps at ±π, and a
+ * part geared to it turns by the turret's value times the ratio. At a ratio that is not a whole number
+ * (an imported robot's servo gears on its turret) each wrap jumped the gear by the rest of a turn.
+ * The value moves from `prev` by the shortest way to `want`, so it is continuous; the turret's own pose is
+ * the same either way.
+ */
+export function turretValue(prev: number, want: number): number {
+  const d = want - prev;
+  return prev + Math.atan2(Math.sin(d), Math.cos(d));
+}
+
+/**
  * The moving parts of a CLONED import mesh (`cloneImportedMesh`), in the order they were stored.
  * Each node's pose is set from its role by `renderRobots.ts`'s sync; a mesh with none gives [].
  */

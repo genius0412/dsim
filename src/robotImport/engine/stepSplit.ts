@@ -894,6 +894,8 @@ export interface StepPlan {
   alwaysKeep: Uint8Array;
   /** per type: 1 for a decoration */
   decorationType: Uint8Array;
+  /** `PRODUCT` entities written with another name (`productRenames`): entity → its text */
+  renamed?: Map<number, Uint8Array>;
 }
 
 export interface PlanOptions {
@@ -1271,7 +1273,9 @@ export function planPieces(ix: StepIndex, opts: PlanOptions = {}): StepPlan {
       splitStyles.set(root, list);
     }
   }
-  return { roots, units, pieces, skipped, carriers, splitStyles, geometryBytes: total, skeletonBytes, inGeometry, isRoot, isShapeRep, skeleton, alwaysKeep, decorationType };
+  const plan: StepPlan = { roots, units, pieces, skipped, carriers, splitStyles, geometryBytes: total, skeletonBytes, inGeometry, isRoot, isShapeRep, skeleton, alwaysKeep, decorationType };
+  const renamed = productRenames(ix, plan);
+  return renamed.size ? { ...plan, renamed } : plan;
 }
 
 // ---- one piece as a STEP file ----------------------------------------------------------------
@@ -1358,7 +1362,7 @@ export function pieceText(ix: StepIndex, plan: StepPlan, p: number): Uint8Array 
     if (plan.inGeometry[e] && mark[e] !== KEEP) continue;
     let rewrite = false;
     for (let r = ix.refStart[e]; r < ix.refStart[e + 1]; r++) if (cut[r]) rewrite = true;
-    let bytes = rewrite ? rewriteWithout(ix, e, cut) : ix.buf.subarray(ix.start[e], ix.end[e]);
+    let bytes = rewrite ? rewriteWithout(ix, e, cut) : (plan.renamed?.get(e) ?? ix.buf.subarray(ix.start[e], ix.end[e]));
     if (isCarrier[e]) bytes = openUp(bytes);
     parts.push(bytes, nl);
     total += bytes.length + 1;
@@ -1660,13 +1664,38 @@ export function colourHint(ix: StepIndex, plan: StepPlan, units: readonly number
 
 /** `colourHint` for a file read whole; null when the index cannot read it (occt still may) */
 export function wholeHint(bytes: Uint8Array): StepColourHint | null {
+  return wholeRead(bytes).hint;
+}
+
+/** `wholeHint`, and the file with its blank products named (`productRenames`): `bytes` itself when none is */
+export function wholeRead(bytes: Uint8Array): { hint: StepColourHint | null; bytes: Uint8Array } {
   try {
     const ix = indexStep(bytes);
     const plan = planPieces(ix, { pieceBytes: Infinity });
-    return colourHint(ix, plan, plan.units.map((_, k) => k));
+    return { hint: colourHint(ix, plan, plan.units.map((_, k) => k)), bytes: plan.renamed ? spliceEntities(ix, plan.renamed) : bytes };
   } catch {
-    return null;
+    return { hint: null, bytes };
   }
+}
+
+/** the file with entities `with` written in place of their own text */
+function spliceEntities(ix: StepIndex, withText: ReadonlyMap<number, Uint8Array>): Uint8Array {
+  const order = [...withText.keys()].sort((a, b) => ix.start[a] - ix.start[b]);
+  let total = ix.buf.length;
+  for (const e of order) total += withText.get(e)!.length - (ix.end[e] - ix.start[e]);
+  const out = new Uint8Array(total);
+  let from = 0;
+  let at = 0;
+  for (const e of order) {
+    out.set(ix.buf.subarray(from, ix.start[e]), at);
+    at += ix.start[e] - from;
+    const t = withText.get(e)!;
+    out.set(t, at);
+    at += t.length;
+    from = ix.end[e];
+  }
+  out.set(ix.buf.subarray(from), at);
+  return out;
 }
 
 // ---- a read that came back with faces and no triangles ----------------------------------------
@@ -1975,6 +2004,7 @@ export function mergeSolidReads<T extends { parts: readonly { body?: Uint32Array
     groups.set(s, g);
   }
   const count = (p: number[]): number => (p.length ? Math.max(...p) + 1 : 0);
+  const first = (g: { value: T }[]): number[] => g[0].value.placementOf!;
   const proved = new Set<number>();
   for (const [s, g] of groups) {
     const first = g[0].value.placementOf;
@@ -1994,9 +2024,196 @@ export function mergeSolidReads<T extends { parts: readonly { body?: Uint32Array
       const map = x.value.placementOf!;
       for (const p of x.value.parts) if (p.body) for (let i = 0; i < p.body.length; i++) p.body[i] = map[p.body[i]];
     }
-    out.push({ key: k.key, value: { ...k.value, parts: g.flatMap((x) => x.value.parts), trisIn: g.reduce((t, x) => t + x.value.trisIn, 0) } });
+    // the merged read is a body per placement: its placements are its bodies, each one's box the union of
+    // its meshes' (`solidTable` joins it with the solid's other reads)
+    const P = count(first(g));
+    const boxes: number[] = [];
+    for (let q = 0; q < P; q++) boxes.push(Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity);
+    for (const x of g)
+      x.value.placementOf!.forEach((q, i) => {
+        for (let c = 0; c < 3; c++) {
+          boxes[6 * q + c] = Math.min(boxes[6 * q + c], x.value.boxes![6 * i + c]);
+          boxes[6 * q + 3 + c] = Math.max(boxes[6 * q + 3 + c], x.value.boxes![6 * i + 3 + c]);
+        }
+      });
+    out.push({
+      key: k.key,
+      value: { ...k.value, parts: g.flatMap((x) => x.value.parts), trisIn: g.reduce((t, x) => t + x.value.trisIn, 0), placementOf: Array.from({ length: P }, (_, q) => q), boxes },
+    });
   }
   return out;
+}
+
+/**
+ * EACH BODY'S CAD SOLID: body id → solid id, over the reads in the order `renumberBodies` numbers them
+ * (call it before). A root too big for a piece is read by its FACES (`planPieces`), and occt heals each
+ * piece's open shell into many shells: a body each, tens to thousands a placed solid. The finders keep
+ * those bodies (they tell a big solid's parts apart); what a person is shown as one part is the solid.
+ * `faceRoot`: the root a read holds only faces of, else −1. When every read of that root knows each mesh's
+ * placement (`placementRuns`; a merged read, `mergeSolidReads`, is a body per placement), all with the
+ * same count, and together they join (`placementsJoin`, meshes with no triangles left out), each placement's
+ * bodies are one solid. A root not proven keeps a solid a body, as does every body of a whole root (one
+ * mesh is one placed solid), unless the read has `runs`: a read of whole roots that gave more meshes than
+ * placements, cut into one run a placed solid (`wholeRuns`); each run is one solid.
+ */
+export function solidTable(reads: readonly { parts: readonly { body?: Uint32Array }[]; faceRoot?: number; placementOf?: number[]; boxes?: number[]; runs?: number[] }[]): Uint32Array {
+  // each read's bodies are numbered from 0 within it, then moved past the last read's (`renumberBodies`)
+  const tops = reads.map((r) => {
+    let top = -1;
+    for (const p of r.parts) if (p.body) for (let i = 0; i < p.body.length; i++) if (p.body[i] > top) top = p.body[i];
+    return top;
+  });
+  const bases: number[] = [];
+  let total = 0;
+  for (const t of tops) {
+    bases.push(total);
+    total += t + 1;
+  }
+  const out = new Uint32Array(total);
+  for (let b = 0; b < total; b++) out[b] = b;
+  const byRoot = new Map<number, number[]>();
+  reads.forEach((r, i) => {
+    if (r.faceRoot !== undefined && r.faceRoot >= 0) (byRoot.get(r.faceRoot) ?? byRoot.set(r.faceRoot, []).get(r.faceRoot)!).push(i);
+  });
+  let next = total;
+  reads.forEach((r, i) => {
+    if (!r.runs || (r.faceRoot ?? -1) >= 0 || r.runs.length <= tops[i]) return;
+    const ids = new Map<number, number>();
+    for (let b = 0; b <= tops[i]; b++) {
+      let id = ids.get(r.runs[b]);
+      if (id === undefined) ids.set(r.runs[b], (id = next++));
+      out[bases[i] + b] = id;
+    }
+  });
+  for (const ix of byRoot.values()) {
+    const count = (p: number[] | undefined): number => (p?.length ? Math.max(...p) + 1 : 0);
+    const P = count(reads[ix[0]].placementOf);
+    // every mesh of every read placed (a mesh past `placementOf` would be a body with no solid)
+    if (P < 1 || !ix.every((i) => count(reads[i].placementOf) === P && reads[i].placementOf!.length > tops[i])) continue;
+    // a mesh with no triangles has no box (and no body): left out of the join, which it would break
+    const joined = ix.map((i) => {
+      const placementOf: number[] = [];
+      const boxes: number[] = [];
+      const all = reads[i].boxes ?? [];
+      reads[i].placementOf!.forEach((q, m) => {
+        const box = all.slice(6 * m, 6 * m + 6);
+        if (box.length !== 6 || !box.every((x) => Number.isFinite(x))) return;
+        placementOf.push(q);
+        boxes.push(...box);
+      });
+      return { placementOf, boxes };
+    });
+    if (!placementsJoin(joined)) continue;
+    const ids = Array.from({ length: P }, () => next++);
+    for (const i of ix) {
+      const map = reads[i].placementOf!;
+      for (let b = 0; b <= tops[i]; b++) out[bases[i] + b] = ids[map[b]];
+    }
+  }
+  // solid ids from 0, in the order of their first body
+  const seen = new Map<number, number>();
+  for (let b = 0; b < total; b++) {
+    let s = seen.get(out[b]);
+    if (s === undefined) seen.set(out[b], (s = seen.size));
+    out[b] = s;
+  }
+  return out;
+}
+
+/**
+ * THE ROOTS' RUNS, AS IF EACH WERE READ ALONE (`wholeRuns`' `roots`), FROM AS FEW READS AS IT TAKES
+ * (2026-12-17). Reading every root of a piece alone cost an imported robot minutes on one large piece only
+ * a few meshes over. A group of roots read together that gives exactly its placements is a mesh a
+ * placement: each of its meshes is one placed solid's whole run, so each is returned as a run of one
+ * placement. Not as a slice per root: occt does not give a group's meshes in the roots' order (the same
+ * robot; slices in order put runs on the wrong roots and the parse failed), and `wholeRuns` needs only
+ * the runs and how often each is placed. A group over reads alone each root of at least a quarter of
+ * its text (`bytes`): read inside groups as well, a large root costs its read again at every level (a
+ * team robot's piece took twice as long as it had read alone), and the rest is read as one group, or
+ * halved when no root is that large; one root is read alone. `whole` is the piece's own read (over, or it
+ * would not be asked). `read` reads a group; `placements` gives a root's count.
+ */
+export async function rootRuns(
+  units: readonly number[],
+  placements: (u: number) => number,
+  whole: { meshes: number; meshSig: readonly number[] },
+  read: (group: readonly number[]) => Promise<{ meshes: number; meshSig: readonly number[] }>,
+  bytes: (u: number) => number = () => 1,
+): Promise<{ sig: number[]; placements: number }[]> {
+  const out: { sig: number[]; placements: number }[] = [];
+  const probe = async (g: readonly number[], r: { meshes: number; meshSig: readonly number[] }): Promise<void> => {
+    if (g.length === 1) {
+      out.push({ sig: [...r.meshSig], placements: placements(g[0]) });
+      return;
+    }
+    const P = g.reduce((t, u) => t + placements(u), 0);
+    if (r.meshes === P && r.meshSig.length === 2 * P) {
+      for (let i = 0; i < P; i++) out.push({ sig: [r.meshSig[2 * i], r.meshSig[2 * i + 1]], placements: 1 });
+      return;
+    }
+    const total = g.reduce((t, u) => t + bytes(u), 0);
+    const big = g.filter((u) => 4 * bytes(u) >= total);
+    if (big.length) {
+      for (const u of big) await probe([u], await read([u]));
+      const rest = g.filter((u) => !big.includes(u));
+      if (rest.length) await probe(rest, await read(rest));
+      return;
+    }
+    const h = g.length >> 1;
+    for (const half of [g.slice(0, h), g.slice(h)]) await probe(half, await read(half));
+  };
+  await probe(units, whole);
+  return out;
+}
+
+/**
+ * A READ OF WHOLE ROOTS THAT GAVE MORE MESHES THAN PLACEMENTS, CUT INTO ONE RUN A PLACED SOLID, OR NULL.
+ * occt can heal one solid into many meshes (2026-12-17, a team robot: a large solid came back as many
+ * meshes a placement, and every one counted as a part). Read alone, each root
+ * gives its own meshes, `placements` times the same run; within the read of the whole piece each placed
+ * solid's meshes come in one run of the same signature (each mesh's B-rep faces and triangles, `meshSig`).
+ * The piece's meshes are parsed into those runs: only a parse that is the only one, uses every mesh, and
+ * uses each run as many times as it is placed is taken. Roots with the same run are one class. Returns
+ * each mesh's run ordinal.
+ */
+export function wholeRuns(sig: readonly number[], roots: readonly { sig: readonly number[]; placements: number }[]): number[] | null {
+  const n = sig.length / 2;
+  const key = (a: readonly number[], i: number): string => `${a[2 * i]}/${a[2 * i + 1]}`;
+  const seq = Array.from({ length: n }, (_, i) => key(sig, i));
+  const classes = new Map<string, { run: string[]; placements: number }>();
+  for (const r of roots) {
+    const m = r.sig.length / 2;
+    if (!(r.placements >= 1) || m === 0 || m % r.placements !== 0) return null;
+    const len = m / r.placements;
+    const all = Array.from({ length: m }, (_, i) => key(r.sig, i));
+    const run = all.slice(0, len);
+    for (let q = 1; q < r.placements; q++) for (let j = 0; j < len; j++) if (all[q * len + j] !== run[j]) return null;
+    const c = run.join(' ');
+    const have = classes.get(c);
+    if (have) have.placements += r.placements;
+    else classes.set(c, { run, placements: r.placements });
+  }
+  const cs = [...classes.values()];
+  if (cs.reduce((t, c) => t + c.run.length * c.placements, 0) !== n) return null;
+  const at = (i: number, c: { run: string[] }): boolean => i + c.run.length <= n && c.run.every((x, j) => seq[i + j] === x);
+  // the parses of each suffix, counted to two
+  const ways = new Uint8Array(n + 1);
+  ways[n] = 1;
+  for (let i = n - 1; i >= 0; i--) {
+    let w = 0;
+    for (const c of cs) if (at(i, c)) w = Math.min(2, w + ways[i + c.run.length]);
+    ways[i] = w;
+  }
+  if (ways[0] !== 1) return null;
+  const out = new Array<number>(n);
+  const used = new Map<(typeof cs)[number], number>();
+  for (let i = 0, k = 0; i < n; k++) {
+    const c = cs.find((x) => at(i, x) && ways[i + x.run.length] === 1)!;
+    used.set(c, (used.get(c) ?? 0) + 1);
+    for (let j = 0; j < c.run.length; j++) out[i + j] = k;
+    i += c.run.length;
+  }
+  return cs.every((c) => used.get(c) === c.placements) ? out : null;
 }
 
 /**
@@ -2008,13 +2225,11 @@ export function trustedPlacements(blankMeshes: number, assemblyCount: number | n
   return blankMeshes > 0 && blankMeshes === assemblyCount ? blankMeshes : null;
 }
 
-/**
- * How many times root `k`'s part is placed in the assembly: the paths from a top product definition
- * down `NEXT_ASSEMBLY_USAGE_OCCURRENCE`s to the part's definition (found as `partNames` finds its
- * product). Null when the file does not say. A second source for `StepSolidRead.placements`, which
- * cannot count one placement for many.
- */
-export function placementCount(ix: StepIndex, plan: StepPlan, k: number): number | null {
+/** `placementCount`'s maps, built once a plan: one pass over the skeleton, not one a root (a file of tens of thousands of roots) */
+const LINKS = new WeakMap<StepPlan, { defined: Map<number, number>; linked: Map<number, number[]>; parents: Map<number, number[]>; direct: (e: number) => number[] }>();
+function assemblyLinks(ix: StepIndex, plan: StepPlan): { defined: Map<number, number>; linked: Map<number, number[]>; parents: Map<number, number[]>; direct: (e: number) => number[] } {
+  const have = LINKS.get(plan);
+  if (have) return have;
   const sdr = ix.typeNames.indexOf('SHAPE_DEFINITION_REPRESENTATION');
   const srr = ix.typeNames.indexOf('SHAPE_REPRESENTATION_RELATIONSHIP');
   const nauo = ix.typeNames.indexOf('NEXT_ASSEMBLY_USAGE_OCCURRENCE');
@@ -2042,6 +2257,19 @@ export function placementCount(ix: StepIndex, plan: StepPlan, k: number): number
       if (r.length >= 2) (parents.get(r[1]) ?? parents.set(r[1], []).get(r[1])!).push(r[0]);
     }
   }
+  const out = { defined, linked, parents, direct };
+  LINKS.set(plan, out);
+  return out;
+}
+
+/**
+ * How many times root `k`'s part is placed in the assembly: the paths from a top product definition
+ * down `NEXT_ASSEMBLY_USAGE_OCCURRENCE`s to the part's definition (found as `partNames` finds its
+ * product). Null when the file does not say. A second source for `StepSolidRead.placements`, which
+ * cannot count one placement for many.
+ */
+export function placementCount(ix: StepIndex, plan: StepPlan, k: number): number | null {
+  const { defined, linked, parents, direct } = assemblyLinks(ix, plan);
   const start = plan.roots[k]?.rep ?? -1;
   if (start < 0) return null;
   let pd = -1;
@@ -2075,6 +2303,23 @@ export function placementCount(ix: StepIndex, plan: StepPlan, k: number): number
  * Each read numbers its bodies from 0: move every read's past the last one's, in the order given (key
  * order), so a body id names one solid across the whole file. In place.
  */
+/**
+ * The bodies each motor-like name was read on (`StepParts.named`), over the reads in the order
+ * `renumberBodies` numbers them (call it before): a read's body is its mesh's index. A read of one solid's
+ * faces (`solid` set) is left out: its bodies are renumbered by placement, and a motor is never that big.
+ */
+export function namedBodies(reads: readonly { parts: readonly { body?: Uint32Array }[]; solid?: number; named?: readonly { mesh: number; name: string }[] }[]): { name: string; bodies: number[] }[] {
+  const by = new Map<string, number[]>();
+  let base = 0;
+  for (const r of reads) {
+    let top = -1;
+    for (const p of r.parts) if (p.body) for (let i = 0; i < p.body.length; i++) if (p.body[i] > top) top = p.body[i];
+    if ((r.solid ?? -1) < 0) for (const n of r.named ?? []) if (n.mesh <= top) (by.get(n.name) ?? by.set(n.name, []).get(n.name)!).push(base + n.mesh);
+    base += top + 1;
+  }
+  return [...by].map(([name, bodies]) => ({ name, bodies }));
+}
+
 export function renumberBodies(reads: readonly { parts: readonly { body?: Uint32Array }[] }[]): void {
   let base = 0;
   for (const r of reads) {
@@ -2251,6 +2496,48 @@ export function stepString(raw: string): string {
     .replace(/\\X\\([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
     .replace(/\\S\\(.)/g, (_, c: string) => String.fromCharCode(c.charCodeAt(0) + 128))
     .replace(/\\\\/g, '\\');
+}
+
+/** a name that names nothing: empty, or digits alone (a CAD that numbers its products, '0') */
+const blankName = (s: string): boolean => /^\s*\d*\s*$/.test(s);
+/** digits alone. An EMPTY product name is left: occt reads a mesh without a name as one whose colour may be lost (`lostColours`) */
+const numberName = (s: string): boolean => /^\s*\d+\s*$/.test(s);
+
+/**
+ * PRODUCTS THAT NAME NOTHING, NAMED BY THEIR SHAPE (2026-12-18, an imported robot: every part's
+ * `PRODUCT` was '0', and its real names, the drive motors' speed among them, were only on its
+ * shape representations and its placements). occt names a mesh by its product, so the motors read as '0'
+ * and their name could not say which gearbox they carry (`motorNames.ts`). A `PRODUCT` whose id and
+ * name are digits alone (`numberName`) is written with the name of the shape representation its
+ * definition is defined by, when that one is not blank. Only the two strings change.
+ */
+export function productRenames(ix: StepIndex, plan: Pick<StepPlan, 'skeleton'>): Map<number, Uint8Array> {
+  const out = new Map<number, Uint8Array>();
+  const sdr = ix.typeNames.indexOf('SHAPE_DEFINITION_REPRESENTATION');
+  if (sdr < 0) return out;
+  const firstRef = (e: number): number => (ix.refStart[e + 1] > ix.refStart[e] ? ix.refs[ix.refStart[e]] : -1);
+  const RAW = /'((?:[^']|'')*)'/g;
+  for (const e of plan.skeleton) {
+    if (ix.type[e] !== sdr) continue;
+    const refs: number[] = [];
+    for (let r = ix.refStart[e]; r < ix.refStart[e + 1]; r++) if (ix.refs[r] >= 0 && !(ix.refFlags[r] & 1)) refs.push(ix.refs[r]);
+    if (refs.length < 2) continue;
+    const pd = firstRef(refs[0]);
+    // a definition's shape, not a placement's (whose first reference is the assembly's definition)
+    if (pd < 0 || !ix.typeNames[ix.type[pd]].startsWith('PRODUCT_DEFINITION') || ix.typeNames[ix.type[pd]].startsWith('PRODUCT_DEFINITION_SHAPE')) continue;
+    const pdf = firstRef(pd);
+    const product = pdf >= 0 ? firstRef(pdf) : -1;
+    if (product < 0 || out.has(product) || ix.typeNames[ix.type[product]] !== 'PRODUCT') continue;
+    const text = entityText(ix, product);
+    const own = [...text.matchAll(RAW)].map((m) => m[1]);
+    if (own.length < 2 || !numberName(stepString(own[0])) || !numberName(stepString(own[1]))) continue;
+    const rep = [...entityText(ix, refs[1]).matchAll(RAW)].map((m) => m[1])[0];
+    if (rep === undefined || blankName(stepString(rep))) continue;
+    const m = /^(#\d+\s*=\s*PRODUCT\s*\(\s*)'(?:[^']|'')*'\s*,\s*'(?:[^']|'')*'/.exec(text);
+    if (!m) continue;
+    out.set(product, ascii(m[1] + `'${rep}','${rep}'` + text.slice(m[0].length)));
+  }
+  return out;
 }
 
 /**

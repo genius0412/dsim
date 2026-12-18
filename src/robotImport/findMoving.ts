@@ -22,6 +22,8 @@ import {
   findRollerGroups,
   findSpokedRollers,
   findStageRollers,
+  findBeltDriven,
+  findTurretGears,
   findTurretGroup,
   findTurretRing,
   findWheelGroups,
@@ -30,10 +32,12 @@ import {
   readBuild,
   readLauncher,
   ridersOf,
+  spinLine,
   wheelAxleVotes,
   type CadBuild,
 } from './motion';
-import type { MotionGroup } from './types';
+import { motorFromName, motorKey } from './motorNames';
+import type { MotionGroup, MotorChoice } from './types';
 
 type V3 = [number, number, number];
 
@@ -76,14 +80,20 @@ export interface MotionSearch extends WheelInputs {
   /** the build's intake is a ramp (BIOBUZZ), so a deployed or tucked-in arm is one */
   rampIntake: boolean;
   elementD: number;
+  /** the model's motor-named bodies (`PreparedModel.motorNames`): a new import's drive motor (`driveMotorFromNames`) */
+  motors?: { name: string; bodies: number[] }[];
 }
 
 export type Search = BuildSearch | MotionSearch;
-export type Found = { kind: 'build'; cad: CadBuild; axles: { x: number; y: number } } | { kind: 'motion'; motion: MotionGroup[] };
+export type Found = { kind: 'build'; cad: CadBuild; axles: { x: number; y: number } } | { kind: 'motion'; motion: MotionGroup[]; driveMotor?: MotorChoice };
 
 /** run `s` on MODEL-frame `parts` */
 export function runSearch(parts: readonly MeshPart[], s: Search): Found {
-  if (s.kind === 'motion') return { kind: 'motion', motion: findMoving(parts, s) };
+  if (s.kind === 'motion') {
+    const motion = findMoving(parts, s);
+    const driveMotor = s.motors?.length ? driveMotorFromNames(parts, [...s.have, ...motion], s.motors) : null;
+    return { kind: 'motion', motion, ...(driveMotor ? { driveMotor } : {}) };
+  }
   const wheels = new Set(wheelGroups(parts, s).flatMap((g) => g.bodies));
   const cad = readBuild(parts, wheels, s.elementD);
   const axles = s.axles && s.wheels ? wheelAxleVotes(parts, s.wheels) : { x: 0, y: 0 };
@@ -198,7 +208,7 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch): MotionG
   // launcher's placed point
   let launcherAt: V3 | null = null;
   if (s.shooter) {
-    const cad = readLauncher(parts, taken());
+    const cad = readLauncher(parts, taken(), s.elementD);
     const at: V3 = cad ? cad.at : s.shooter;
     launcherAt = at;
     // the flywheels before the turret: they stand on it, and it would take them (Offset's transfer
@@ -208,7 +218,13 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch): MotionG
     const wheels = have.some((g) => g.role === 'flywheel') ? [] : findFlywheelGroups(parts, at, taken(), ring ? ring.z0 : -Infinity);
     if (turret) {
       const t = findTurretGroup(parts, at, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)]));
-      if (t) out.push(t);
+      if (t) {
+        // the frame's gears meshed with its ring turn as it turns, and do not ride it (`findTurretGears`)
+        const axis = ring ? ([ring.c[0], ring.c[1]] as const) : null;
+        const gears = axis ? findTurretGears(parts, have.length + out.length, t.bodies, axis, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)])) : [];
+        const off = new Set(gears.flatMap((g) => g.bodies));
+        out.push({ ...t, bodies: t.bodies.filter((b) => !off.has(b)) }, ...gears);
+      }
     }
     out.push(...wheels);
   }
@@ -252,7 +268,7 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch): MotionG
   if (ti >= 0) {
     const turretRow = out[ti];
     const others = new Set([...have, ...out].filter((g) => g !== turretRow).flatMap((g) => g.bodies));
-    const feed = findLauncherFeed(parts, turretRow.bodies, [...have, ...out].filter((g) => g.role === 'flywheel'), others);
+    const feed = findLauncherFeed(parts, turretRow.bodies, [...have, ...out].filter((g) => g.role === 'flywheel'), others, s.elementD);
     if (feed.length) {
       const gone = new Set(feed.flatMap((g) => g.bodies));
       out[ti] = { ...turretRow, bodies: turretRow.bodies.filter((b) => !gone.has(b)) };
@@ -262,5 +278,66 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch): MotionG
   // the intake's later stages inside the robot, on the way from a roller found to the launcher; last,
   // so a turret, a flywheel, a slide and a ramp have their parts first
   if (intakes.length) out.push(...findStageRollers(parts, [...have, ...out].filter((g) => g.role === 'roller'), taken(), s.elementD, launcherAt));
+  // the pulleys belts drive from a spinning row (a motor's, on another axle); a turret gives up the ones it
+  // took (its launcher's motors ride it), and carries them (`deriveMotion`)
+  {
+    const rows = [...have, ...out];
+    const turrets = new Set(rows.flatMap((g, gi) => (g.role === 'turret' && gi >= have.length ? [gi] : [])));
+    const ride = new Map<number, number[]>();
+    const belts = findBeltDriven(parts, rows, taken(), turrets, ride);
+    const off = new Set(belts.flatMap((g) => g.bodies));
+    for (const gi of turrets) {
+      const t = out[gi - have.length];
+      const own = t.bodies.filter((b) => !off.has(b));
+      // the motors of the belts it carries ride it too
+      const add = (ride.get(gi) ?? []).filter((b) => !off.has(b) && !own.includes(b));
+      out[gi - have.length] = { ...t, bodies: add.length ? [...own, ...add].sort((x, y) => x - y) : own };
+    }
+    out.push(...belts);
+  }
   return out;
+}
+
+/** a motor body's centre this near a drive line is on it, inches (a can's or gearbox's centre is on its axle) */
+const ON_LINE_IN = 0.3;
+/** and along it, this far from the part's centre at most: past a motor's length and a belt's offset, inches */
+const ALONG_IN = 8;
+
+/**
+ * THE DRIVE MOTOR THE NAMES SAY (MODEL-frame `parts`, inches): each wheel's motor is a named motor
+ * (`motors`, `namedBodies`) on its axle, or on the axle of a part that follows it (its belt's or gear's
+ * other end, `findBeltDriven`, `findDriveGears`). Null unless every wheel that has one names the same
+ * motor; a wheel whose motor is nameless or renamed says nothing, and the drive keeps its default.
+ */
+export function driveMotorFromNames(parts: readonly MeshPart[], motion: readonly MotionGroup[], motors: readonly { name: string; bodies: readonly number[] }[]): MotorChoice | null {
+  const named = motors.map((m) => ({ choice: motorFromName(m.name), bodies: m.bodies })).filter((m): m is { choice: MotorChoice; bodies: readonly number[] } => m.choice !== null);
+  if (!named.length) return null;
+  const st = bodyStats(parts);
+  const centre = (b: number): V3 | null => (b < st.n.length && st.n[b] > 0 ? [(st.min[3 * b] + st.max[3 * b]) / 2, (st.min[3 * b + 1] + st.max[3 * b + 1]) / 2, (st.min[3 * b + 2] + st.max[3 * b + 2]) / 2] : null);
+  const votes = new Map<string, MotorChoice>();
+  let wheels = 0;
+  motion.forEach((w, wi) => {
+    if (w.role !== 'wheel' || !w.bodies.length) return;
+    const lines = [w, ...motion.filter((g) => g.follows?.group === wi)].map((g) => spinLine(parts, g.bodies, g.role)).filter((l) => l !== null);
+    const here = new Map<string, MotorChoice>();
+    for (const m of named)
+      for (const b of m.bodies) {
+        const c = centre(b);
+        if (!c || here.has(motorKey(m.choice))) continue;
+        for (const l of lines) {
+          const d: V3 = [c[0] - l.pivot[0], c[1] - l.pivot[1], c[2] - l.pivot[2]];
+          const al = d[0] * l.axis[0] + d[1] * l.axis[1] + d[2] * l.axis[2];
+          if (Math.abs(al) <= ALONG_IN && Math.hypot(d[0] - al * l.axis[0], d[1] - al * l.axis[1], d[2] - al * l.axis[2]) <= ON_LINE_IN) {
+            here.set(motorKey(m.choice), m.choice);
+            break;
+          }
+        }
+      }
+    if (here.size === 1) {
+      wheels++;
+      const [k, c] = [...here][0];
+      votes.set(k, c);
+    } else if (here.size > 1) votes.set('?', { kind: 'custom', freeRpm: 0 });
+  });
+  return wheels && votes.size === 1 && !votes.has('?') ? [...votes.values()][0] : null;
 }

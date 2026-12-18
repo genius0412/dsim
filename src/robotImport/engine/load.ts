@@ -221,7 +221,7 @@ export async function readStepFile(r: Resolved, onProgress?: LoadProgress, signa
  * so a channel and the gear touching it, or a wheel's hub and a motor shield, were one part that
  * could only move together (2026-10-04, owner: "You are still combining the motor into the wheel").
  */
-export function stepParsed(res: { parts: readonly StepPart[]; trisIn: number; notes: string[] }, bytes: number): ParsedFiles {
+export function stepParsed(res: { parts: readonly StepPart[]; trisIn: number; notes: string[]; solids?: Uint32Array; motors?: { name: string; bodies: number[] }[] }, bytes: number): ParsedFiles {
   const parts = res.parts.map((p) => ({ positions: p.positions, indices: p.indices, color: p.color, name: p.name, body: p.body ?? null }));
-  return { parts, bytes, notes: res.notes, fileUnit: 'mm', trisIn: res.trisIn };
+  return { parts, bytes, notes: res.notes, fileUnit: 'mm', trisIn: res.trisIn, ...(res.solids ? { solidTable: res.solids } : {}), ...(res.motors?.length ? { motorNames: res.motors } : {}) };
 }

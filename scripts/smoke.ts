@@ -40408,7 +40408,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
         JSON.stringify({ spool: st2.map((g) => g.bodies.map((b) => b < prisms.length ? prisms[b].name : 'spool_shaft')), side: sideOn.map((g) => g.bodies.map((b) => prisms[b].name)) }),
       );
     }
-    check('the finders’ version moved (a roller seed no more out of round than a hub, a part beside the axle turns only in a rotor), so a draft found by the old ones is looked for again', motion.MOTION_FINDER === 12);
+    check('the finders’ version moved (an upright roller reaches down, a turret’s gears and belts turn, the mouth is as wide as the rollers), so a draft found by the old ones is looked for again', motion.MOTION_FINDER === 13);
   }
 
   // ---- a part beside the axle turns only inside a rotor (`spinAxle`, 2026-11-29): a gearmotor too small for
@@ -40906,8 +40906,8 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     const parts = withBodies(prisms);
     const cad = motion.readBuild(parts, new Set());
     check(
-      'two intakes: rollers at both ends read as both, each end’s span the roller’s own',
-      !!cad.intake?.both && !!cad.spans?.front && !!cad.spans?.back && Math.abs(cad.spans.front[0] + 7) < 0.01 && Math.abs(cad.spans.back[1] - 7) < 0.01,
+      'two intakes: rollers at both ends read as both, each end’s span the roller’s own (not its shaft’s)',
+      !!cad.intake?.both && !!cad.spans?.front && !!cad.spans?.back && Math.abs(cad.spans.front[0] + 6.5) < 0.01 && Math.abs(cad.spans.back[1] - 6.5) < 0.01,
       JSON.stringify({ intake: cad.intake, spans: cad.spans }),
     );
     const base = coerceSpec({ ...DEFAULT_SPEC }, undefined, 'biobuzz');
@@ -41470,7 +41470,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     /motion: again, motionFinder: MOTION_FINDER \} \} : d\), 'auto'\)/, // rows from an older finder, found again
     /cadBuild: r\?\.set \?\? \[\], \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // a new import's mechanisms read from its model (when the worker answers)
     /cadReread: undefined, \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // ...and read again after a turn
-    /motion: found, motionFinder: MOTION_FINDER \} \} : d\), 'auto'\)/, // the moving parts found
+    /motion: found, motionFinder: MOTION_FINDER, \.\.\.\(named \? \{ drive: \{ \.\.\.d\.setup\.drive, motor \} \} : \{\}\) \} \};\n\s*\}, 'auto'\)/, // the moving parts found (and the drive motor the names say)
     /triBudget: budget \} \}\), 'auto'\)/, // a Detail change
   ];
   const missing = autoSites.filter((re) => !re.test(ed)).map(String);
@@ -43692,6 +43692,37 @@ function fxImportFixed(): RobotSpec {
     const kept = importedMotionNodes(prepareImportedMesh(stamped))[1];
     check('a mesh stored at SPIN_LINE fetches no axle rule and keeps its stored axle', !fetches && offTrue(kept, 0).deg > 2.5, JSON.stringify(offTrue(kept, 0)));
   }
+  {
+    // (2026-12-16) the load's gate is the shaft rule's own (`OWN_SHAFT_TILT_DEG`): a flywheel stored turned
+    // 10..20° off its axle gets its own axle back; one turned past the gate keeps what was stored
+    const { OWN_SHAFT_TILT_DEG } = motion;
+    const loadTurned = async (tilt: number) => {
+      const scene = storedSceneOf(parts, mp, { x: 0, y: 0 }, descriptor);
+      const m = scene.moving[1];
+      const a = m.info.axis;
+      // turned by exactly `tilt` toward a direction square to it
+      const p = Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      const d = p[0] * a[0] + p[1] * a[1] + p[2] * a[2];
+      const w = [p[0] - d * a[0], p[1] - d * a[1], p[2] - d * a[2]];
+      const wl = Math.hypot(w[0], w[1], w[2]);
+      const c = Math.cos(tilt * deg);
+      const s = Math.sin(tilt * deg);
+      m.info = { ...m.info, axis: [0, 1, 2].map((k) => a[k] * c + (w[k] / wl) * s) as [number, number, number] };
+      delete m.info.line;
+      const parsed = (await loader.parseAsync(await writeStoredGlb(scene), '')).scene;
+      restoreSpinLines(parsed);
+      const fn = importedMotionNodes(prepareImportedMesh(parsed))[1];
+      return { line: fn.info.line, ...offTrue(fn, 0) };
+    };
+    const turned = await Promise.all([11, 14, 19].map(loadTurned));
+    check(
+      'a flywheel stored turned 11°, 14° and 19° off its axle (inside the shaft rule’s 20°) gets its own axle on load',
+      OWN_SHAFT_TILT_DEG === 20 && turned.every((r) => r.line === SPIN_LINE && r.deg < 0.01 && r.off < 0.003),
+      JSON.stringify(turned),
+    );
+    const past = await loadTurned(OWN_SHAFT_TILT_DEG + 5);
+    check('a flywheel stored turned past the shaft rule’s gate keeps its stored axle on load', past.line !== SPIN_LINE && Math.abs(past.deg - (OWN_SHAFT_TILT_DEG + 5)) < 0.5, JSON.stringify(past));
+  }
   // ---- A TURRET SAVED BEFORE THE BEARING RULE, AND A ROOM'S LIGHTER COPY (2026-11-29) ----
   {
     // as a robot saved before: its launcher placement (where its turret was stored and the sim launches from)
@@ -44490,7 +44521,7 @@ function fxImportFixed(): RobotSpec {
       flyAt < fmv.indexOf('findTurretGroup(parts, at, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)]))') &&
       fmv.includes('findRollerGroups(parts, intakes, taken(), new Set(over?.bodies ?? []))') &&
       waitAt > 0 &&
-      waitAt < ed.indexOf('const s = motionSearch([]);') &&
+      waitAt < ed.indexOf('const s0 = motionSearch([]);') &&
       ed.includes('[doc?.setup.motion, doc?.setup.motionFinder, normalised, measuring, baseWheels, doc?.mech, doc?.cadBuild, doc?.cadReread]'),
   );
   // a lift's payload is looked for once every other moving part is (they are what it may not push), and
@@ -50046,8 +50077,9 @@ function fxImportFixed(): RobotSpec {
     apart: [10, 11],
     keepFloating: [40],
     removedFound: 2,
+    solids: [[40, 42]],
   };
-  const BODY_KEYED = ['apart', 'keepFloating', 'motion', 'motionFinder', 'removed', 'removedFound'];
+  const BODY_KEYED = ['apart', 'keepFloating', 'motion', 'motionFinder', 'removed', 'removedFound', 'solids'];
   const r = em.setupForReread(full, geo.FULL_DETAIL);
   const keys = Object.keys(full) as (keyof Setup)[];
   const kept = keys.filter((k) => !BODY_KEYED.includes(k) && k !== 'triBudget');
@@ -50147,7 +50179,7 @@ function fxImportFixed(): RobotSpec {
   const all = em.rereadLoses({ motion: changed.motion, removedFound: 2, removed: [3], apart: [4, 5], keepFloating: [7] });
   check(
     'X1: the Detail question is asked whenever a hand choice would be lost, a found row removed and a Keep on offered parts included, and names only what is lost (a Keep alone: the kept parts, nothing about moving parts)',
-    J({ ...all, key: '' }) === J({ rows: 1, removedRows: 2, parts: 3, kept: 1, key: '' }) &&
+    J({ ...all, key: '' }) === J({ rows: 1, removedRows: 2, parts: 3, kept: 1, shown: { parts: 3, kept: 1 }, key: '' }) &&
       em.rereadAsks(keepOnly) && em.rereadAsks(em.rereadLoses({ motion: found, removedFound: 1 })) && !em.rereadAsks(em.rereadLoses({ motion: found })) &&
       /2 parts you kept when the editor offered to delete them/.test(keepText) && !/moving part|deleted or left out/.test(keepText) &&
       em.foundRowsRemoved(found, found.slice(1)) === 1 && em.foundRowsRemoved(changed.motion, changed.motion.slice(1)) === 0 && em.foundRowsRemoved(found, found) === 0 &&
@@ -51055,6 +51087,673 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       'rematch vote: a vote dropped with its socket does not start a match when its owner comes back',
       back !== null && after === before,
       JSON.stringify({ back: back !== null, before, after }),
+    );
+  }
+}
+
+/**
+ * IMPORTER: A PART IS A CAD SOLID (2026-12-16). An imported robot's wheel row said far too many parts: a
+ * solid too big for a STEP piece is read by its faces, and each face piece is a body. The bodies stay (the
+ * finders need them); the editor counts, picks and tints by solid. Synthetic reads and bodies.
+ */
+{
+  const { solidTable, mergeSolidReads } = await import('../src/robotImport/engine/stepSplit');
+  const { splitLumps } = await import('../src/robotImport/engine/meshOps');
+  const { SolidIndex, solidGroups, toRanges, fromRanges } = await import('../src/robotImport/solids');
+  const { coerceImportSetup, isImportSetup } = await import('../src/robotImport/shareFile');
+  const { REREAD_KEEPS, rereadLoses } = await import('../src/robotImport/ui/editorModel');
+  const { COPY: X } = await import('../src/robotImport/ui/copy');
+  // a read: `bodies` meshes, a body each; `faceRoot` and each mesh's placement and box when given
+  const read = (bodies: number, faceRoot = -1, placementOf?: number[], boxes?: number[], solid?: number) => ({
+    parts: [{ body: Uint32Array.from({ length: bodies }, (_, i) => i) }],
+    trisIn: bodies,
+    faceRoot,
+    ...(placementOf ? { placementOf, boxes } : {}),
+    ...(solid !== undefined ? { solid } : {}),
+  });
+  // a unit cube's box at x, side 1 (two placements 10 apart)
+  const cube = (x: number, w = 1) => [x, 0, 0, x + w, 1, 1];
+  {
+    // a whole root (3 bodies), then root 7 read by its faces in two reads, two placements each
+    const t = solidTable([read(3), read(4, 7, [0, 0, 1, 1], [...cube(0), ...cube(0.5), ...cube(10), ...cube(10.5)]), read(2, 7, [0, 1], [...cube(0.9), ...cube(10.9)])]);
+    const s = Array.from(t);
+    check(
+      'solid table: a whole root’s bodies are a solid each; a root read by its faces is one solid per placement, across its reads',
+      s.length === 9 && new Set(s).size === 5 && new Set(s.slice(0, 3)).size === 3 && s[3] === s[4] && s[5] === s[6] && s[3] !== s[5] && s[7] === s[3] && s[8] === s[5],
+      JSON.stringify(s),
+    );
+  }
+  {
+    // the reads disagree on the count, or the placements do not join: a body each, never a guess
+    const t1 = Array.from(solidTable([read(2, 7, [0, 1], [...cube(0), ...cube(10)]), read(2, 7, [0, 0], [...cube(0), ...cube(0.5)])]));
+    const t2 = Array.from(solidTable([read(4, 7, [0, 0, 1, 1], [...cube(0), ...cube(5), ...cube(10), ...cube(15)])]));
+    const t3 = Array.from(solidTable([read(2, 7)]));
+    check('solid table: reads of one root that disagree on its placements, placements that do not join, or no placements: a body each', new Set(t1).size === 4 && new Set(t2).size === 4 && new Set(t3).size === 2, JSON.stringify([t1, t2, t3]));
+    // a mesh with no triangles has no box and no body: it does not stop the proof
+    const t4 = Array.from(solidTable([read(2, 7, [0, 0, 0], [...cube(0), ...cube(0.5), Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity])]));
+    check('solid table: an empty mesh (no box) is left out of the join; the rest is one solid', t4.length === 2 && t4[0] === t4[1], JSON.stringify(t4));
+  }
+  {
+    // occt heals one solid of a piece of whole roots into several meshes: root A (two meshes a placement,
+    // placed twice) and root B (one mesh, placed three times), written placement by placement in any order
+    const { wholeRuns } = await import('../src/robotImport/engine/stepSplit');
+    const A = [4, 10, 4, 12];
+    const B = [26, 40];
+    const seq = [...A, ...B, ...A, ...B, ...B];
+    const runs = wholeRuns(seq, [{ sig: [...A, ...A], placements: 2 }, { sig: [...B, ...B, ...B], placements: 3 }]);
+    const t = Array.from(solidTable([read(3), { ...read(7), runs: runs ?? undefined }]));
+    check(
+      'whole runs: a piece’s meshes cut into one run a placed solid, from each root read alone; each run is one solid in the table',
+      JSON.stringify(runs) === '[0,0,1,2,2,3,4]' && new Set(t).size === 8 && t[3] === t[4] && t[6] === t[7] && t[3] !== t[6],
+      JSON.stringify({ runs, t }),
+    );
+    // never a guess: a parse that is not the only one, a run used a wrong number of times, a root whose
+    // placements are not the same run, or meshes left over
+    const X1 = [3, 2];
+    check(
+      'whole runs: an ambiguous parse, a wrong count, unlike placements or meshes left over: no runs (a body each)',
+      wholeRuns([...X1, ...X1, ...X1], [{ sig: X1, placements: 1 }, { sig: [...X1, ...X1], placements: 1 }]) === null &&
+        wholeRuns([...A, ...A, ...B], [{ sig: [...A, ...A], placements: 2 }, { sig: [...B, ...B], placements: 2 }]) === null &&
+        wholeRuns([...A, ...B], [{ sig: [...A, 4, 10, 4, 13], placements: 2 }]) === null &&
+        wholeRuns([...A, ...A, ...B, ...B], [{ sig: [...A, ...A], placements: 2 }]) === null,
+    );
+    // the roots' runs from as few reads as it takes (`rootRuns`): 64 roots of one mesh a placement and one
+    // root (40) healed into two meshes a placement. A group read gives its meshes in no particular order
+    // (reversed here), so a group's runs are its meshes, not slices a root
+    const { rootRuns } = await import('../src/robotImport/engine/stepSplit');
+    const nR = 65;
+    const placed = (u: number): number => 1 + (u % 3);
+    const runOf = (u: number): number[] => (u === 40 ? [...A] : [10 + u, 20 + u]);
+    const readGroup = (g: readonly number[]) => {
+      const meshSig = g.flatMap((u) => Array.from({ length: placed(u) }, () => runOf(u)).flat());
+      return { meshes: meshSig.length / 2, meshSig };
+    };
+    const reversed = (r: { meshes: number; meshSig: number[] }) => {
+      const out: number[] = [];
+      for (let i = r.meshes - 1; i >= 0; i--) out.push(r.meshSig[2 * i], r.meshSig[2 * i + 1]);
+      return { meshes: r.meshes, meshSig: out };
+    };
+    const units = Array.from({ length: nR }, (_, u) => u);
+    let reads = 0;
+    const got = await rootRuns(units, placed, readGroup(units), async (g) => (reads++, g.length > 1 ? reversed(readGroup(g)) : readGroup(g)));
+    const classes = (rs: readonly { sig: readonly number[]; placements: number }[]) => {
+      const m = new Map<string, number>();
+      for (const r of rs) {
+        const len = r.sig.length / r.placements;
+        const k = r.sig.slice(0, len).join(',');
+        m.set(k, (m.get(k) ?? 0) + r.placements);
+      }
+      return JSON.stringify([...m].sort());
+    };
+    const same = classes(got) === classes(units.map((u) => ({ sig: readGroup([u]).meshSig, placements: placed(u) })));
+    const pieceRuns = wholeRuns(readGroup(units).meshSig, got);
+    // the healed root is most of the piece's text: read alone at once, and the rest once, not halved
+    // round it (each group holding it would read its text again)
+    const groups: number[][] = [];
+    const got2 = await rootRuns(units, placed, readGroup(units), async (g) => (groups.push([...g]), g.length > 1 ? reversed(readGroup(g)) : readGroup(g)), (u) => (u === 40 ? 200 : 1));
+    const bigOnce = groups.filter((g) => g.includes(40)).length === 1 && groups.length === 2 && classes(got2) === classes(got) && !!wholeRuns(readGroup(units).meshSig, got2);
+    check(
+      'whole runs: the roots\' runs as if each were read alone, from a dozen group reads in any order, not one a root (65 roots, one healed into two meshes), a root of most of the text read alone once; the piece parses',
+      same && reads <= 2 * Math.ceil(Math.log2(nR)) && !!pieceRuns && bigOnce,
+      JSON.stringify({ reads, same, parsed: !!pieceRuns, bigOnce, groups: groups.map((g) => g.length) }),
+    );
+  }
+  {
+    // occt meshes a mirrored placement a little differently: mesh 0 of the second run is the same square
+    // cut into four triangles, not two. Mesh by mesh that is not a run; for the solid table, the whole area is
+    const { placementRuns } = await import('../src/robotImport/engine/stepConvert');
+    const sq = (x: number, cut4: boolean, s = 1) => {
+      const p = [x, 0, 0, x + s, 0, 0, x + s, s, 0, x, s, 0, x + s / 2, s / 2, 0];
+      return { attributes: { position: { array: Float32Array.from(p) } }, index: { array: Uint32Array.from(cut4 ? [0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4] : [0, 1, 2, 0, 2, 3]) } };
+    };
+    const res = (m: ReturnType<typeof sq>[]) => ({ success: true, meshes: m }) as unknown as Parameters<typeof placementRuns>[0];
+    const turned = res([sq(0, false), sq(2, false), sq(10, true), sq(12, false)]);
+    const bigger = res([sq(0, false), sq(2, false), sq(10, true, 1.1), sq(12, false)]);
+    check(
+      'placement runs: a placement meshed with other triangles is refused mesh by mesh and taken by its whole area (loose), never when the area differs',
+      placementRuns(turned, 2) === null && JSON.stringify(placementRuns(turned, 2, true)?.placementOf) === '[0,0,1,1]' && placementRuns(bigger, 2, true) === null,
+    );
+  }
+  {
+    // a solid read again and merged (a body per placement) joins its other reads
+    const again = mergeSolidReads([
+      { key: [1], value: read(2, 7, [0, 1], [...cube(0.6), ...cube(10.6)], 7) },
+      { key: [2], value: read(2, 7, [0, 1], [...cube(0.7), ...cube(10.7)], 7) },
+    ]).map((k) => k.value);
+    const t = Array.from(solidTable([read(4, 7, [0, 0, 1, 1], [...cube(0), ...cube(0.5), ...cube(10), ...cube(10.5)]), ...again]));
+    check('solid table: a merged re-read (a body per placement) and a first read of the same root make one solid per placement', again.length === 1 && new Set(t).size === 2 && t[0] === t[4] && t[2] === t[5], JSON.stringify(t));
+  }
+  {
+    // a body of two lumps: `splitLumps` gives the second a new id, and it stays in its solid
+    const tri = (x: number) => [x, 0, 0, x + 1, 0, 0, x, 1, 0];
+    const part = { positions: Float32Array.from([...tri(0), ...tri(5), ...tri(20)]), indices: Uint32Array.from([0, 1, 2, 3, 4, 5, 6, 7, 8]), body: Uint32Array.from([0, 0, 0, 0, 0, 0, 1, 1, 1]) };
+    const origin = new Map<number, number>();
+    const made = splitLumps([part], 1e-4, origin);
+    const groups = solidGroups(null, origin);
+    const ix = new SolidIndex(groups);
+    check(
+      'lumps: a body cut into lumps by the simplifier is one solid (the new id maps back to its body)',
+      made === 1 && origin.get(2) === 0 && ix.count([0, 2]) === 1 && ix.count([0, 1, 2]) === 2 && JSON.stringify(ix.peers(2)) === '[0,2]',
+      JSON.stringify({ made, origin: [...origin], groups }),
+    );
+    // with the reader's table: bodies 0 and 1 one solid, body 2 its own, and a lump of body 1 (id 3) in 0's solid
+    const g2 = solidGroups(Uint32Array.from([0, 0, 1]), new Map([[3, 1]]));
+    const ix2 = new SolidIndex(g2);
+    check('lumps with the reader’s table: a lump of a body is in that body’s solid', ix2.count([0, 1, 3]) === 1 && ix2.count([2, 3]) === 2 && JSON.stringify(ix2.expand([3])) === '[0,1,3]', JSON.stringify(g2));
+  }
+  {
+    const ids = [4, 5, 6, 9, 12, 13];
+    check('solid ranges: body ids ↔ [from, to) pairs', JSON.stringify(toRanges(ids)) === '[4,7,9,10,12,14]' && JSON.stringify(fromRanges(toRanges(ids))) === JSON.stringify(ids));
+    const ix = new SolidIndex([toRanges([0, 1, 2, 3]), toRanges([10, 11])]);
+    check(
+      'part counts: a row of 6 bodies from two solids and one body of its own is 3 parts; a click takes the whole solid',
+      ix.count([0, 1, 2, 3, 10, 11, 20]) === 3 && ix.count([]) === 0 && JSON.stringify(ix.expand([1, 20])) === '[0,1,2,3,20]',
+    );
+    // one CAD solid the finders split between moving parts (bodies 0-1 the turret's, 2-3 the flywheel's):
+    // a click takes its piece in that row, not the other row's
+    const row = (b: number): number => (b <= 1 ? 0 : b <= 3 ? 1 : -1);
+    check(
+      'part picks: a solid split between two moving parts is picked a piece at a time (its bodies in the clicked row)',
+      JSON.stringify(ix.peers(2, row)) === '[2,3]' && JSON.stringify(ix.expand([0], row)) === '[0,1]' && JSON.stringify(ix.peers(10, row)) === '[10,11]',
+    );
+  }
+  {
+    // stored with the setup, checked like the other body lists, and named per read
+    const good = coerceImportSetup({ solids: [[0, 4], [9, 10, 12, 14]] });
+    const bad = [[[4, 0]], [[0, 4, 5]], [[]], 'x'].map((solids) => coerceImportSetup({ solids }).solids);
+    check(
+      'setup.solids: kept when well formed, dropped when not (a share file is another player’s); a Detail change writes it again',
+      JSON.stringify(good.solids) === '[[0,4],[9,10,12,14]]' && bad.every((s) => s === undefined) && isImportSetup(good) && !isImportSetup({ ...good, solids: [[3, 1]] }) && REREAD_KEEPS.solids === 'drop',
+      JSON.stringify({ good: good.solids, bad }),
+    );
+    const ix = new SolidIndex([[0, 50]]);
+    const lose = rereadLoses({ removed: [0, 1, 2], apart: [3, 60], keepFloating: [10, 11] }, (b) => ix.count(b));
+    check('Detail question: the parts it would lose are counted in solids', lose.parts === 5 && lose.shown.parts === 2 && lose.shown.kept === 1 && /2 parts you deleted/.test(X.detailLoseBody(lose)), JSON.stringify(lose.shown));
+  }
+  {
+    // a STEP import read before the table: no number rather than a body count
+    const lines = [X.motionSummary('wheel', null, undefined, false), X.edits.deleteParts(null), X.edits.leaveOut(null), X.partsState(null, 0, 0), X.apartWarn(null), X.floating(null, 1, 2), X.motionSummary('wheel', 115, undefined, false)];
+    check(
+      'part counts not known: the lines say parts with no number',
+      lines[0].startsWith('Parts.') && lines[1] === 'delete parts' && lines[2] === 'leave parts out of the footprint' && lines[3] === 'Some selected' && lines[4].startsWith('Parts left out') && lines[5].startsWith('Parts float') && lines[6].startsWith('115 parts'),
+      JSON.stringify(lines),
+    );
+  }
+  {
+    // the reader's two safeguards (review 2026-12-18): a small file whose whole read does not count its placements is
+    // read in pieces, and when that read fails (a file the index cannot read, that occt can) the whole read stands;
+    // and `placementCount` builds the assembly's links once a plan, not once a root
+    const fsW = await import('node:fs');
+    const sw = fsW.readFileSync('src/robotImport/engine/stepWorker.ts', 'utf8');
+    const direct = sw.slice(sw.indexOf('if (bytes.length <= DIRECT_MAX_BYTES)'), sw.indexOf('const out = await readInPieces(bytes, req.name, !!req.keepSmall);\n    const transfer'));
+    check(
+      'STEP reader: a direct read that miscounts its placements is read in pieces, and if that fails the whole read is kept, not refused',
+      /whole\.meshes === filePlacements\(bytes\)/.test(direct) && /try \{\s*out = await readInPieces\(bytes, req\.name, !!req\.keepSmall\);\s*\} catch \{\s*postWhole\(\);\s*return;/.test(direct),
+    );
+    const sp = await import('../src/robotImport/engine/stepSplit');
+    const bytesF = new Uint8Array(fsW.readFileSync('scripts/fixtures/robot-import/robot.step'));
+    const ixF = sp.indexStep(bytesF);
+    const planF = sp.planPieces(ixF, { pieceBytes: Infinity, minPartMm: 0 });
+    const a = planF.roots.map((_, k) => sp.placementCount(ixF, planF, k));
+    const b = planF.roots.map((_, k) => sp.placementCount(ixF, { ...planF }, k));
+    const src = fsW.readFileSync('src/robotImport/engine/stepSplit.ts', 'utf8');
+    check(
+      'STEP reader: placement counts are the same from a plan whose links are cached and from a fresh one, and the links are built once a plan',
+      a.length > 1 && a.some((c) => c !== null && c > 0) && JSON.stringify(a) === JSON.stringify(b) && /const LINKS = new WeakMap<StepPlan,/.test(src) && /assemblyLinks\(ix, plan\)/.test(src.slice(src.indexOf('export function placementCount'))),
+      JSON.stringify([a.length, a.slice(0, 8)]),
+    );
+  }
+}
+
+/**
+ * IMPORTER: A PART GEARED TO A TURRET DOES NOT JUMP WHEN ITS AIM WRAPS (2026-12-17). The turret's value
+ * runs on (`turretValue`), so a follower at a ratio that is not a whole number turns smoothly through ±180°.
+ */
+{
+  const { turretValue } = await import('../src/games/biobuzz/scene/renderImported');
+  const ratio = -0.85;
+  let v = 0;
+  let worst = 0;
+  let prevF = 0;
+  let span = 0;
+  // the aim sweeps three turns one way and back, wrapped to ±π as the sim gives it, 2° a frame
+  for (let k = 1; k <= 1080; k++) {
+    const deg = k <= 540 ? 2 * k : 2 * (1080 - k);
+    const want = Math.atan2(Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180));
+    v = turretValue(v, want);
+    const f = v * ratio;
+    worst = Math.max(worst, Math.abs(f - prevF));
+    prevF = f;
+    span = Math.max(span, Math.abs(v));
+    if (Math.abs(Math.atan2(Math.sin(v - want), Math.cos(v - want))) > 1e-9) worst = Infinity;
+  }
+  check('import turret: its value runs on through the aim\'s wrap (three turns), equal to the aim mod a turn, and a part geared at -0.85 never moves more than one frame\'s 2° x 0.85',
+    worst <= ((2 * Math.PI) / 180) * 0.85 + 1e-9 && span > 6 * Math.PI - 0.1, JSON.stringify({ worst, span }));
+  const src = readFileSync('src/games/biobuzz/scene/renderRobots.ts', 'utf8');
+  check('import turret: the match renderer poses a turret through turretValue (source pin)', /m\.angle = turretValue\(m\.angle,/.test(src));
+}
+
+/**
+ * IMPORTER: A TURRETED ROBOT WITH BELTS (2026-12-16). An imported robot's build and moving parts read
+ * wrong on five general properties: upright drive gears high near an edge outvoted its intake roller; its
+ * transfer wheels were larger than its turret's flywheel; that flywheel was turned in the file; the frame's
+ * pinion meshed with the turret's ring gear; and motors drove its wheels, transfer and flywheel by belts.
+ * Synthetic scenes (inches, MODEL frame, one body per solid).
+ */
+{
+  const synth = await import('./robot-import/synthRobot');
+  const motion = await import('../src/robotImport/motion');
+  type P = import('../src/robotImport/geometry').MeshPart;
+  type Prism = ReturnType<typeof synth.box>;
+  const J = (v: unknown): string => JSON.stringify(v);
+  const C: [number, number, number] = [0.5, 0.5, 0.5];
+  // prisms to parts; `bodyOf` gives several prisms one body (a belt made of segments)
+  const partsOf = (prisms: Prism[], bodyOf: (i: number) => number = (i) => i): P[] =>
+    synth.synthParts(prisms).map((q, i) => ({ ...q, indices: null, body: new Uint32Array(q.positions.length / 3).fill(bodyOf(i)) }));
+  // a cylinder about a level axle turned `deg` from +y about +z
+  const cylTurned = (name: string, c: [number, number, number], r: number, len: number, deg: number, n = 24): Prism => {
+    const t = (deg * Math.PI) / 180;
+    const a: [number, number, number] = [Math.sin(t), Math.cos(t), 0];
+    const e1: [number, number, number] = [Math.cos(t), -Math.sin(t), 0];
+    const base = Array.from({ length: n }, (_, k) => {
+      const f = (2 * Math.PI * k) / n;
+      return [0, 1, 2].map((j) => c[j] + r * (Math.cos(f) * e1[j] + Math.sin(f) * (j === 2 ? 1 : 0)) - (a[j] * len) / 2) as [number, number, number];
+    });
+    // CCW seen from the tip of the extrusion
+    const cr = (u: number[], v: number[]): number[] => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const nrm = cr([base[1][0] - base[0][0], base[1][1] - base[0][1], base[1][2] - base[0][2]], [base[2][0] - base[1][0], base[2][1] - base[1][1], base[2][2] - base[1][2]]);
+    const ccw = nrm[0] * a[0] + nrm[1] * a[1] + nrm[2] * a[2] > 0;
+    return { name, color: C, base: ccw ? base : base.slice().reverse(), extrude: [a[0] * len, a[1] * len, a[2] * len] };
+  };
+  const chassis = synth.box('plate', C, -8, 8, -7, 7, 1.2, 1.6);
+
+  // ---- upright gears high by an edge are no side rollers ----
+  {
+    const prisms: Prism[] = [
+      chassis,
+      synth.cylY('roller', C, 7, 3, 0.9, -5, 5, 24),
+      synth.cylY('shaft', C, 7, 3, 0.15, -6, 6, 12),
+      ...[0, 2.6, -2.6].flatMap((y, k) => [synth.cylZ(`gear${k}`, C, -6.8, y, 1, 8, 8.4, 24), synth.cylZ(`post${k}`, C, -6.8, y, 0.15, 7.6, 8.8, 12)]),
+    ];
+    const parts = partsOf(prisms);
+    const b = motion.readBuild(parts, new Set());
+    check('importer turret: upright gears 8 in up by the back edge are no side rollers; the intake reads at the front roller, lying', b.intake?.edge === 'front' && b.intake.upright === false, J(b.intake));
+    const sp = b.spans?.front;
+    check("importer intake: the mouth is as wide as the roller, not the shaft running on past it", !!sp && Math.abs(sp[0] + 5) < 0.05 && Math.abs(sp[1] - 5) < 0.05, J(b.spans));
+    const withSide = [...prisms, synth.cylZ('side', C, -7.2, 5.5, 0.8, 0.5, 3, 24)];
+    const back = motion.findRollerGroups(partsOf(withSide), [{ edge: 'back', from: -1e3, to: 1e3 }], new Set());
+    const names = back.map((g) => g.bodies.map((x) => withSide[x].name).sort().join('+'));
+    check('importer turret: an upright roller down by the floor at the same edge is still one', names.length === 1 && names[0] === 'side', J(names));
+  }
+
+  // ---- the launcher on a turret, over larger transfer wheels; its flywheel turned 18° in the file ----
+  {
+    const prisms: Prism[] = [
+      chassis,
+      synth.cylY('transfer', C, 4, 5, 1.75, -0.25, 0.25, 32),
+      synth.cylY('tshaft', C, 4, 5, 0.15, -4, 4, 12),
+      synth.cylZ('bearing', C, -1, 0, 2.7, 7.5, 7.9, 48),
+      synth.box('deck', C, -3, 1, -2, 2, 7.9, 8.2),
+      cylTurned('flywheel', [-2, 0, 11], 1.4, 0.4, 18, 32),
+      cylTurned('fshaft', [-2, 0, 11], 0.16, 5.6, 18, 12),
+    ];
+    const parts = partsOf(prisms);
+    const id = (n: string): number => prisms.findIndex((q) => q.name === n);
+    const l = motion.readLauncher(parts, new Set());
+    check('importer turret: the launcher is the disc on the turret, not a larger transfer wheel under it', !!l && l.turret && Math.hypot(l.at[0] + 2, l.at[1], l.at[2] - 11) < 0.3, J(l));
+    const fw = motion.findFlywheelGroups(parts, [-2, 0, 11], new Set(), 7.5);
+    const line = fw.length ? motion.spinLine(parts, fw[0].bodies, 'flywheel') : null;
+    const t = (18 * Math.PI) / 180;
+    const off = line ? (Math.acos(Math.min(1, Math.abs(line.axis[0] * Math.sin(t) + line.axis[1] * Math.cos(t)))) * 180) / Math.PI : 99;
+    check('importer turret: a flywheel turned 18° in the file takes its own shaft and turns about it (within 1°)', fw.length === 1 && fw[0].bodies.includes(id('flywheel')) && fw[0].bodies.includes(id('fshaft')) && off < 1, J({ bodies: fw[0]?.bodies, off }));
+  }
+
+  // ---- the frame's pinion meshed with the turret's ring gear ----
+  {
+    const prisms: Prism[] = [
+      chassis,
+      synth.cylZ('bearing', C, -1, 0, 2.7, 7.5, 7.9, 48),
+      synth.cylZ('ringgear', C, -1, 0, 2.5, 7.9, 8.4, 48),
+      synth.box('deck', C, -5.5, 1, -2, 2, 8.4, 8.7),
+      synth.box('tower', C, 0, 1, -2, 2, 8.7, 12.6),
+      synth.cylY('flywheel', C, -1, 11, 1.4, -0.3, 0.3, 32),
+      synth.cylZ('pinion', C, -4.7, 0, 1.3, 7.95, 8.35, 32),
+      synth.cylZ('post', C, -4.7, 0, 0.12, 6.5, 8.6, 12),
+    ];
+    const parts = partsOf(prisms);
+    const id = (n: string): number => prisms.findIndex((q) => q.name === n);
+    // the ring gear split into its faces: tooth bodies of its own where it meshes, touching the pinion's
+    const teeth = [-0.3, 0, 0.3].map((y, k) => synth.box(`tooth${k}`, C, -3.55, -3.4, y - 0.06, y + 0.06, 7.95, 8.35));
+    prisms.push(...teeth);
+    const parts2 = partsOf(prisms);
+    const toothIds = teeth.map((t) => prisms.indexOf(t));
+    const turret = [id('bearing'), id('ringgear'), id('deck'), id('tower'), id('pinion'), ...toothIds];
+    const gears = motion.findTurretGears(parts, 1, turret.filter((b) => !toothIds.includes(b)), [-1, 0], new Set([id('flywheel')]));
+    check(
+      'importer turret: the pinion meshed with the ring gear turns on its own axle, geared to the turret the other way',
+      gears.length === 1 && gears[0].role === 'spin' && gears[0].bodies.includes(id('pinion')) && gears[0].bodies.includes(id('post')) && gears[0].follows?.group === 1 && Math.abs((gears[0].follows?.ratio ?? 0) + 2.45 / 1.25) < 0.1,
+      J(gears),
+    );
+    const split = motion.findTurretGears(parts2, 1, turret, [-1, 0], new Set([id('flywheel')]));
+    check(
+      "importer turret: the ring gear's loose teeth stay on the turret, not on the pinion they touch",
+      split.length === 1 && split[0].bodies.includes(id('pinion')) && toothIds.every((t) => !split[0].bodies.includes(t)),
+      J(split),
+    );
+    const rows = [
+      { role: 'flywheel' as const, bodies: [id('flywheel')], found: true },
+      { role: 'turret' as const, bodies: [id('bearing'), id('ringgear'), id('deck'), id('tower')], found: true },
+      ...gears,
+    ];
+    const parts3 = motion.deriveMotion(parts, rows, [], [0, 0, 0]);
+    const pin = parts3.find((m) => m.role === 'spin');
+    const fly = parts3.find((m) => m.role === 'flywheel');
+    check('importer turret: the turret carries its flywheel and not the pinion geared to it', !!pin && !!fly && pin.parent === -1 && fly.parent === parts3.findIndex((m) => m.role === 'turret'), J(parts3.map((m) => [m.role, m.parent])));
+  }
+
+  // ---- 2026-12-17: a turret turned in the file; a larger round part on it with no hood; side plates by the
+  // flywheel; a part beside it that would cut through it; a ring gear modelled as faces ----
+  {
+    const deg = 30;
+    const t = (deg * Math.PI) / 180;
+    const a: [number, number, number] = [Math.sin(t), Math.cos(t), 0];
+    const e1: [number, number, number] = [Math.cos(t), -Math.sin(t), 0];
+    const fc: [number, number, number] = [-1, 1.2, 11];
+    const along = (al: number): [number, number, number] => [fc[0] + al * a[0], fc[1] + al * a[1], fc[2]];
+    const R = 1.4;
+    const D = 2.8;
+    // a sheet over the flywheel, one element less a squeeze off it, rising 40° to one side (the shot scene's)
+    const d = R + 0.7 * D;
+    const th = (50 * Math.PI) / 180;
+    const n = [Math.cos(th), Math.sin(th)];
+    const tg = [-Math.cos((40 * Math.PI) / 180), Math.sin((40 * Math.PI) / 180)];
+    const P0 = [d * n[0], d * n[1]];
+    const end = (k: number, off: number): [number, number, number] => {
+      const u = P0[0] + k * tg[0] + off * n[0];
+      const z = P0[1] + k * tg[1] + off * n[1];
+      return [fc[0] - 1.5 * a[0] + u * e1[0], fc[1] - 1.5 * a[1] + u * e1[1], fc[2] + z];
+    };
+    const plate = (name: string, al: number): Prism => {
+      const c = along(al - 0.05);
+      const q = (u: number, z: number): [number, number, number] => [c[0] + u * e1[0], c[1] + u * e1[1], c[2] + z];
+      const base = [q(-2.6, -2.6), q(2.6, -2.6), q(2.6, 2.6), q(-2.6, 2.6)];
+      // (u, z) runs clockwise seen from +a (e1 × ẑ = -a): reversed, counter-clockwise from the extrusion's tip
+      return { name, color: C, base: base.slice().reverse(), extrude: [0.1 * a[0], 0.1 * a[1], 0] };
+    };
+    const hood: Prism = { name: 'hood', color: C, base: [end(-2.5, 0), end(2.5, 0), end(2.5, 0.08), end(-2.5, 0.08)], extrude: [3 * a[0], 3 * a[1], 0] };
+    const prisms: Prism[] = [
+      chassis,
+      synth.cylZ('bearing', C, -1, 0, 5.5, 7.5, 7.9, 48),
+      synth.box('deck', C, -4, 5, -3.5, 3.5, 7.9, 8.2),
+      cylTurned('flywheel', fc, R, 0.6, deg, 32),
+      cylTurned('fshaft', fc, 0.16, 5.6, deg, 12),
+      // the launcher's side plates, square to its axle 0.9 in each side of the tread: inside the turned
+      // disc's box along the axle, outside its tread
+      plate('plateL', 0.9),
+      plate('plateR', -0.9),
+      hood,
+      // a larger round part on the turret across the flywheel's axle, with nothing to throw along
+      cylTurned('decoy', [3.5, 1, 10.2], 1.8, 0.4, 90, 32),
+    ];
+    const parts = partsOf(prisms);
+    const id = (nm: string): number => prisms.findIndex((q) => q.name === nm);
+    const discs = motion.flywheelDiscs(parts, new Set(), (c) => c[2] >= 4).map((x) => x.b);
+    const shot = motion.readShot(parts, id('flywheel'), D);
+    check("importer turret: a flywheel turned 30° in the file reads its hood past side plates inside its box along the axle (the tread is the disc's own span): 40° (±3)", !!shot && Math.abs(shot.elevDeg - 40) < 3, J(shot));
+    const l = motion.readLauncher(parts, new Set(), D);
+    check(
+      'importer turret: of two discs on a turret the one with a hood to throw along is the launcher, though the other is larger',
+      discs.includes(id('decoy')) && discs.includes(id('flywheel')) && !!l && l.turret && Math.hypot(l.at[0] - fc[0], l.at[1] - fc[1], l.at[2] - fc[2]) < 0.3 && !!l.shot,
+      J({ discs, l }),
+    );
+    const fw = motion.findFlywheelGroups(parts, fc, new Set(), 7.9);
+    check('importer turret: the flywheel row is the disc the launcher was read at, not a larger one beside it across its axle', fw.length >= 1 && fw[0].bodies.includes(id('flywheel')) && !fw.some((g) => g.bodies.includes(id('decoy'))), J(fw.map((g) => g.bodies.map((b) => prisms[b].name))));
+  }
+  {
+    // a feed on its own shaft beside the flywheel: closer than their radii in one slab it would cut through it
+    const scene = (gap: number, dy = 0, elementD = 0) => {
+      const prisms: Prism[] = [
+        synth.cylZ('ring', C, 0, 0, 3, 4, 4.4, 24),
+        synth.box('plate', C, -4, 4, -2, 2, 4.4, 4.6),
+        synth.cylY('flywheel', C, 1.5, 7, 1.4, -0.4, 0.4, 32),
+        synth.cylY('fly_shaft', C, 1.5, 7, 0.16, -1.5, 1.5, 12),
+        synth.cylY('feed', C, 1.5 - gap, 7, 1.0, dy - 0.4, dy + 0.4, 32),
+        synth.cylY('feed_shaft', C, 1.5 - gap, 7, 0.16, -1.6, 1.6, 12),
+      ];
+      const parts = partsOf(prisms);
+      const fly = { role: 'flywheel' as const, bodies: [2, 3] };
+      return motion.findLauncherFeed(parts, [0, 1, 4, 5], [fly], new Set(fly.bodies), elementD).map((g) => g.bodies.map((b) => prisms[b].name).sort().join('+'));
+    };
+    const cut = scene(1.8);
+    const clear = scene(2.6);
+    const beside = scene(1.8, 1.0, 2.8);
+    const wide = scene(1.8, 2.0, 2.8);
+    check('launcher feed: a round part whose rim would cut 0.6 in into the flywheel is no feed; 0.2 in clear of it, or beside its tread within half an element of its plane, it is; past that it touches no element and is none', cut.length === 0 && clear.length === 1 && clear[0] === 'feed+feed_shaft' && beside.length === 1 && wide.length === 0, J({ cut, clear, beside, wide }));
+  }
+  {
+    // the ring gear as faces: a toothed band with no thickness, inside the pinion's span; a bare circle with
+    // no band (a face of a round part on the turret's top) meshes nothing
+    const annulus = (name: string, cx: number, cy: number, r0: number, r1: number, z: number, k = 48): Prism[] =>
+      Array.from({ length: k }, (_, i) => {
+        const f0 = (2 * Math.PI * i) / k;
+        const f1 = (2 * Math.PI * (i + 1)) / k;
+        const p = (r: number, f: number): [number, number, number] => [cx + r * Math.cos(f), cy + r * Math.sin(f), z];
+        return { name, color: C, base: [p(r0, f0), p(r1, f0), p(r1, f1), p(r0, f1)], extrude: [0, 0, 0.001] } as Prism;
+      });
+    const prisms: Prism[] = [
+      chassis,
+      synth.cylZ('bearing', C, -1, 0, 2.7, 7.5, 7.9, 48),
+      ...annulus('ringface', -1, 0, 2.2, 2.5, 8.15),
+      synth.cylZ('tower', C, -1, 0, 3.0, 8.4, 13, 48),
+      synth.cylZ('pinion', C, -1 - 3.7, 0, 1.3, 7.95, 8.35, 32),
+      synth.cylZ('post', C, -1 - 3.7, 0, 0.12, 6.5, 8.6, 12),
+      synth.cylZ('circle', C, -1 + 3.63, 0, 0.7, 11, 11.001, 24),
+    ];
+    const names = [...new Set(prisms.map((q) => q.name))];
+    const bodyOf = (i: number): number => names.indexOf(prisms[i].name);
+    const parts = partsOf(prisms, bodyOf);
+    const id = (nm: string): number => names.indexOf(nm);
+    const gears = motion.findTurretGears(parts, 1, [id('bearing'), id('ringface'), id('tower')], [-1, 0], new Set());
+    check(
+      'importer turret: a pinion meshed with a ring gear modelled as faces turns, geared to the turret; a bare circle by a tall body on its axis does not',
+      gears.length === 1 && gears[0].bodies.includes(id('pinion')) && !gears[0].bodies.includes(id('circle')) && Math.abs((gears[0].follows?.ratio ?? 0) + 1.96) < 0.1,
+      J(gears.map((g) => ({ b: g.bodies.map((x) => names[x]), f: g.follows }))),
+    );
+  }
+
+  // ---- a belt from a roller's pulley to a motor's ----
+  {
+    const rA = 0.6;
+    const rB = 0.3;
+    const xB = -5;
+    const prisms: Prism[] = [chassis, synth.cylY('roller', C, 0, 4, 1, -3, 3, 32), synth.cylY('shaft', C, 0, 4, 0.15, -4, 4.4, 12), synth.cylY('pulleyA', C, 0, 4, rA, 3.6, 4, 32), synth.cylY('pulleyB', C, xB, 4, rB, 3.6, 4, 24), synth.cylY('motorshaft', C, xB, 4, 0.12, 3.4, 4.3, 12)];
+    const n0 = prisms.length;
+    // the belt: segments round both pulleys and along the two straight runs, one body
+    const seg = (x: number, z: number): Prism => synth.box('belt', C, x - 0.05, x + 0.05, 3.7, 3.9, z - 0.05, z + 0.05);
+    const path: [number, number][] = [];
+    for (let k = 0; k <= 18; k++) {
+      const f = Math.PI / 2 - (Math.PI * k) / 18; // A's far side, x ≥ 0
+      path.push([(rA + 0.1) * Math.cos(f), 4 + (rA + 0.1) * Math.sin(f)]);
+    }
+    for (let k = 0; k <= 18; k++) {
+      const f = -Math.PI / 2 - (Math.PI * k) / 18; // B's far side, x ≤ xB
+      path.push([xB + (rB + 0.1) * Math.cos(f), 4 + (rB + 0.1) * Math.sin(f)]);
+    }
+    for (let k = 1; k < 20; k++) {
+      const s = k / 20;
+      path.push([xB * s, 4 + (rA + 0.1) * (1 - s) + (rB + 0.1) * s], [xB * s, 4 - (rA + 0.1) * (1 - s) - (rB + 0.1) * s]);
+    }
+    for (const [x, z] of path) prisms.push(seg(x, z));
+    const bodyOf = (i: number): number => (i < n0 ? i : n0);
+    const id = (n: string): number => prisms.findIndex((q) => q.name === n);
+    const rows = [{ role: 'roller' as const, bodies: [id('roller'), id('shaft'), id('pulleyA')], found: true }];
+    const belts = motion.findBeltDriven(partsOf(prisms, bodyOf), rows, new Set(rows[0].bodies));
+    check(
+      'importer belts: the pulley at a belt\'s far end turns with the roller, the same way, at the radii\'s ratio; the belt stays',
+      belts.length === 1 &&
+        belts[0].role === 'spin' &&
+        belts[0].bodies.includes(id('pulleyB')) &&
+        !belts[0].bodies.includes(n0) &&
+        belts[0].axis === 'part' &&
+        belts[0].axisBody === id('pulleyB') &&
+        belts[0].follows?.group === 0 &&
+        // the belt's own pitch line: midway through it, 0.1 in out from each rim
+        Math.abs((belts[0].follows?.ratio ?? 0) - (rA + 0.1) / (rB + 0.1)) < 0.03,
+      J(belts),
+    );
+    const none = motion.findBeltDriven(partsOf(prisms.slice(0, n0)), rows, new Set(rows[0].bodies));
+    check('importer belts: with no belt modelled, nothing at the other axle turns', none.length === 0, J(none));
+    // a found follower turns about its leader's axle even where its own fit says otherwise (a small pulley
+    // is as wide as it is round): a cube, round every way, following the roller
+    {
+      const cubeAt = [...prisms.slice(0, n0), synth.box('cube', C, xB - 0.3, xB + 0.3, 3.5, 4.1, 3.7, 4.3)];
+      const cp = partsOf(cubeAt);
+      const roller = { role: 'roller' as const, bodies: [id('roller'), id('shaft'), id('pulleyA')], found: true };
+      const lead = motion.spinLine(cp, roller.bodies, 'roller')!;
+      const m = motion.deriveMotion(cp, [roller, { role: 'spin' as const, bodies: [n0], axis: 'part' as const, axisBody: n0, follows: { group: 0, ratio: 2 }, found: true }], [], [0, 0, 0])[1];
+      check("importer belts: a found follower turns about an axle parallel to its leader's", !!m && Math.abs(Math.abs(m.axis[0] * lead.axis[0] + m.axis[1] * lead.axis[1] + m.axis[2] * lead.axis[2]) - 1) < 1e-6, J({ m: m?.axis, lead: lead.axis }));
+    }
+    // a guard bent round the roller's pulley that runs off straight past the other pulley is no belt
+    const guard: Prism[] = prisms.slice(0, n0);
+    for (const [x, z] of path.slice(0, 19)) guard.push(seg(x, z));
+    for (let k = 1; k < 30; k++) guard.push(seg((xB * k) / 20, 4 + rA + 0.1));
+    const bent = motion.findBeltDriven(partsOf(guard, bodyOf), rows, new Set(rows[0].bodies));
+    check('importer belts: a sheet bent round one pulley that does not run round the other turns nothing', bent.length === 0, J(bent));
+    // a link plate round a small pulley's hub and a screw beside it: holes on both, a web between them
+    const rH = 0.25;
+    const rS = 0.16;
+    const xS = -1;
+    const link: Prism[] = [chassis, synth.cylY('roller', C, 0, 4, 1, -3, 3, 32), synth.cylY('shaft', C, 0, 4, 0.15, -4, 4.4, 12), synth.cylY('hub', C, 0, 4, rH, 3.6, 4, 32), synth.cylY('screw', C, xS, 4, rS, 3.5, 4.1, 16)];
+    const m0 = link.length;
+    const dot = (x: number, z: number): Prism => synth.box('link', C, x - 0.02, x + 0.02, 3.7, 3.9, z - 0.02, z + 0.02);
+    for (let k = 0; k < 36; k++) {
+      const f = (2 * Math.PI * k) / 36;
+      link.push(dot((rH + 0.03) * Math.cos(f), 4 + (rH + 0.03) * Math.sin(f)), dot(xS + (rS + 0.03) * Math.cos(f), 4 + (rS + 0.03) * Math.sin(f)));
+    }
+    for (let k = 1; k < 12; k++) link.push(dot(-rH - 0.03 + ((xS + rS + 0.03 + rH + 0.03) * k) / 12, 4));
+    const lrows = [{ role: 'roller' as const, bodies: [1, 2, 3], found: true }];
+    const plate = motion.findBeltDriven(partsOf(link, (i) => (i < m0 ? i : m0)), lrows, new Set(lrows[0].bodies));
+    check('importer belts: a link plate holding a shaft and the screw beside it is no belt', plate.length === 0, J(plate));
+    // the far pulley on a motor's shaft: the pulley turns, the motor stays
+    const motorised = [...prisms, synth.cylY('motorcan', C, xB, 4, 0.75, -1.2, 3.3, 32), synth.cylY('motorface', C, xB, 4, 0.75, 3.3, 3.45, 32)];
+    const bodyOf2 = (i: number): number => (i < n0 ? i : i < prisms.length ? n0 : i);
+    const idM = (n: string): number => motorised.findIndex((q) => q.name === n);
+    const mb = motion.findBeltDriven(partsOf(motorised, bodyOf2), rows, new Set(rows[0].bodies));
+    check(
+      'importer belts: a pulley on a motor turns with the belt and the motor stays',
+      mb.length === 1 && mb[0].bodies.includes(idM('pulleyB')) && !mb[0].bodies.includes(idM('motorcan')) && !mb[0].bodies.includes(idM('motorface')),
+      J(mb),
+    );
+    // the roller on a turret: the motor its belt runs to rides the turret, and so does the pulley
+    {
+      const onTurret = [...motorised, synth.box('deck', C, -1.5, 1.5, -1, 1, 3.5, 4.5), synth.box('gearbox', C, xB - 0.6, xB + 0.6, 2.4, 3.2, 3.4, 4.6)];
+      const tp = partsOf(onTurret, bodyOf2);
+      const idT = (n: string): number => onTurret.findIndex((q) => q.name === n);
+      const trows = [rows[0], { role: 'turret' as const, bodies: [idT('deck')], found: true }];
+      const ride = new Map<number, number[]>();
+      const tb = motion.findBeltDriven(tp, trows, new Set([...rows[0].bodies, idT('deck')]), new Set([1]), ride);
+      check(
+        'importer belts: the motor a belt runs to from a part on a turret rides the turret, its square gearbox too',
+        tb.length === 1 && ['motorcan', 'motorface', 'gearbox'].every((n) => (ride.get(1) ?? []).includes(idT(n))) && !(ride.get(1) ?? []).includes(idM('pulleyB')),
+        J({ tb, ride: [...ride] }),
+      );
+      const dm = motion.deriveMotion(tp, [...trows, ...tb], [], [0, 0, 0]);
+      const at = (g: number): number => dm.findIndex((p) => p.group === g);
+      check('importer belts: a pulley belted to a part on a turret rides the turret', tb.length === 1 && at(2) >= 0 && dm[at(2)].parent === at(1), J(dm.map((p) => ({ role: p.role, group: p.group, parent: p.parent }))));
+      // and stays on the frame with its leader on the frame
+      const free = motion.deriveMotion(partsOf(motorised, bodyOf2), [rows[0], ...mb], [], [0, 0, 0]);
+      check('importer belts: a pulley belted to a part on the frame stays on the frame', free.every((p) => p.parent === -1), J(free.map((p) => p.parent)));
+    }
+  }
+}
+
+/**
+ * IMPORTER: THE DRIVE MOTOR FROM ITS NAME (2026-12-18). An imported robot named its drive motors (speed and
+ * family) only on their shape representations and placements, every PRODUCT '0', and the drive kept its
+ * default. The table (`motorNames.ts`), one check a family; a renamed or nameless motor keeps the default;
+ * the name read past a numbered product and from a motor's own assembly; the motor on a wheel's or its
+ * belt's axle. Synthetic names and scenes (inches, MODEL frame).
+ */
+{
+  const mn = await import('../src/robotImport/motorNames');
+  const drive = await import('../src/robotImport/drive');
+  const fm = await import('../src/robotImport/findMoving');
+  const split = await import('../src/robotImport/engine/stepSplit');
+  const conv = await import('../src/robotImport/engine/stepConvert');
+  const synth = await import('./robot-import/synthRobot');
+  const geo = await import('../src/robotImport/geometry');
+  const J = (v: unknown): string => JSON.stringify(v);
+  const rpm = (n: string): number | null => {
+    const m = mn.motorFromName(n);
+    return m ? drive.motorFreeRpm(m) : null;
+  };
+  // goBILDA: every gearbox by part number, its free speed as drive.ts has it; and by its speed or ratio in words
+  check('motor names, goBILDA: the table\'s ratios and speeds are drive.ts\'s, every one', mn.GOBILDA_NAMES.length === Object.keys(drive.GOBILDA_RATIOS).length && mn.GOBILDA_NAMES.every((g) => drive.GOBILDA_RATIOS[g.ratio]?.freeRpm === g.rpm), J(mn.GOBILDA_NAMES));
+  check(
+    'motor names, goBILDA: a Yellow Jacket by part number (three series, an instance suffix), by "NNNrpm" and by "N:1"',
+    mn.GOBILDA_NAMES.every((g) => rpm(`5203-2402-${g.code}`) === g.rpm) && rpm('5202-0002-0014 (3)') === 435 && rpm('5204-8002-0005') === 1150 &&
+      rpm('Yellow Jacket gear motor 435 rpm') === 435 && rpm('bare motor (GB) 6000rpm (mirror)') === 6000 && rpm('goBILDA motor 19.2:1') === 312,
+    J(mn.GOBILDA_NAMES.map((g) => rpm(`5203-2402-${g.code}`))),
+  );
+  check('motor names, REV: the HD Hex and the Core Hex by part number, an HD Hex with an UltraPlanetary 20:1 as 5 x 4', J(mn.motorFromName('REV-41-1291 HD Hex Motor')) === J({ kind: 'revHdHex', cartridges: [] }) && J(mn.motorFromName('REV-41-1300 v2')) === J({ kind: 'revCoreHex' }) && rpm('HD Hex Motor 20:1') === drive.motorFreeRpm({ kind: 'revHdHex', cartridges: [5, 4] }), J([mn.motorFromName('HD Hex Motor 20:1')]));
+  check('motor names, NeveRest: Orbital 20 and Orbital 3.7 by name', J(mn.motorFromName('NeveRest Orbital 20 Gearmotor')) === J({ kind: 'neverest', model: 'orbital20' }) && J(mn.motorFromName('NeveRest Orbital 3.7 motor')) === J({ kind: 'neverest', model: 'orbital3.7' }));
+  check('motor names, any other: a motor with its speed in its name is that speed', J(mn.motorFromName('Drive Motor 340 RPM')) === J({ kind: 'custom', freeRpm: 340 }));
+  check(
+    'motor names: a renamed or nameless motor says nothing (the drive keeps its default): a bare part number, a plain name, "Motors", a NeveRest with no gearbox, a 24T pulley, an empty name',
+    ['Part 7', '0', 'Motors', 'am-3104c NeveRest Hex Bare Motor', 'Drive Motor Pulley 24T', '', 'Bracket 13.7:1'].every((n) => mn.motorFromName(n) === null),
+  );
+  // the name past a PRODUCT that only numbers its parts: the shape representation's, the PRODUCT's two strings only
+  {
+    const text = [
+      'ISO-10303-21;', 'HEADER;', "FILE_DESCRIPTION((''),'2;1');", 'ENDSEC;', 'DATA;',
+      "#1=PRODUCT('0','0','',(#20));", "#2=PRODUCT_DEFINITION_FORMATION('','',#1);", "#3=PRODUCT_DEFINITION('design','',#2,#21);", "#4=PRODUCT_DEFINITION_SHAPE('','',#3);",
+      "#5=SHAPE_REPRESENTATION('Drive motor 435 rpm (GB)',(#22),#23);", '#6=SHAPE_DEFINITION_REPRESENTATION(#4,#5);',
+      "#11=PRODUCT('Bracket','Bracket','',(#20));", "#12=PRODUCT_DEFINITION_FORMATION('','',#11);", "#13=PRODUCT_DEFINITION('design','',#12,#21);", "#14=PRODUCT_DEFINITION_SHAPE('','',#13);",
+      "#15=SHAPE_REPRESENTATION('Other',(#22),#23);", '#16=SHAPE_DEFINITION_REPRESENTATION(#14,#15);',
+      "#20=PRODUCT_CONTEXT('',#24,'mechanical');", "#21=PRODUCT_DEFINITION_CONTEXT('part definition',#24,'design');", "#22=CARTESIAN_POINT('',(0.,0.,0.));", "#23=GEOMETRIC_REPRESENTATION_CONTEXT(3);", "#24=APPLICATION_CONTEXT('x');",
+      'ENDSEC;', 'END-ISO-10303-21;', '',
+    ].join('\n');
+    const ix = split.indexStep(Uint8Array.from(text, (c) => c.charCodeAt(0)));
+    const all = Int32Array.from({ length: ix.count }, (_, e) => e);
+    const out = [...split.productRenames(ix, { skeleton: all }).values()].map((b) => String.fromCharCode(...b));
+    check('motor names: a PRODUCT named "0" takes its shape representation\'s name, its other fields kept; a named one is left', out.length === 1 && out[0] === "#1=PRODUCT('Drive motor 435 rpm (GB)','Drive motor 435 rpm (GB)','',(#20));", J(out));
+  }
+  // a vendor motor's parts are named for what they are; the assembly says which motor
+  {
+    const res = {
+      meshes: [{ name: 'gearbox face' }, { name: 'Bracket' }, { name: 'Yellow Jacket 1620 rpm' }, { name: 'motor shaft' }],
+      root: { name: 'robot', meshes: [1], children: [{ name: '5203-2402-0019 (2)', meshes: [0], children: [{ name: 'Motors', meshes: [3], children: [] }] }, { name: 'Part', meshes: [2], children: [] }] },
+    } as unknown as Parameters<typeof conv.motorNamed>[0];
+    const got = conv.motorNamed(res, null);
+    check('motor names: a mesh takes its own motor name, else its nearest assembly\'s that says which motor; a mesh in none has none', J(got) === J([{ mesh: 0, name: '5203-2402-0019 (2)' }, { mesh: 2, name: 'Yellow Jacket 1620 rpm' }, { mesh: 3, name: '5203-2402-0019 (2)' }]), J(got));
+  }
+  // the motor on a wheel's axle, or on the axle of the pulley its belt runs to; another motor nearer is not it
+  {
+    const C: [number, number, number] = [0.5, 0.5, 0.5];
+    type Prism = ReturnType<typeof synth.box>;
+    const partsOf = (prisms: Prism[]): geo.MeshPart[] => synth.synthParts(prisms).map((q, i) => ({ ...q, indices: null, body: new Uint32Array(q.positions.length / 3).fill(i) })) as unknown as geo.MeshPart[];
+    const scene = (motorX: number) =>
+      partsOf([
+        synth.cylY('wheel', C, 0, 2, 2, -0.7, 0.7, 32),
+        synth.cylY('pulley', C, motorX, 2, 0.75, 1.0, 1.4, 24),
+        synth.cylY('motor', C, motorX, 2, 0.7, 1.6, 5.6, 24),
+        synth.cylY('bare', C, 1.6, 3.2, 0.7, 1.6, 5.6, 24),
+      ]);
+    const named = (a: string, b = 'bare motor 6000 rpm (GB)') => [
+      { name: a, bodies: [2] },
+      { name: b, bodies: [3] },
+    ];
+    const wheel = { role: 'wheel' as const, bodies: [0], corner: 0 };
+    const pulley = { role: 'spin' as const, bodies: [1], follows: { group: 0, ratio: 1 } };
+    const direct = fm.driveMotorFromNames(scene(0), [wheel], named('Yellow Jacket 435 rpm'));
+    const belted = fm.driveMotorFromNames(scene(4), [wheel, pulley], named('5203-2402-0019'));
+    const unbelted = fm.driveMotorFromNames(scene(4), [wheel], named('5203-2402-0019'));
+    const renamed = fm.driveMotorFromNames(scene(0), [wheel], named('Part 7', 'Part 8'));
+    const nameless = fm.driveMotorFromNames(scene(0), [wheel], []);
+    check(
+      'drive motor: the named motor on the wheel\'s axle (435 rpm), or on its belt\'s pulley\'s (312 rpm), though a bare motor sits nearer; a motor no belt reaches, a renamed or a nameless one reads none (the default)',
+      J(direct) === J({ kind: 'gobilda', ratio: '13.7' }) && J(belted) === J({ kind: 'gobilda', ratio: '19.2' }) && unbelted === null && renamed === null && nameless === null,
+      J({ direct, belted, unbelted, renamed, nameless }),
     );
   }
 }

@@ -32,7 +32,7 @@ ctx.onmessage = async (e: MessageEvent<OcctRequest>) => {
     }
     const transfer: Transferable[] = [];
     for (const p of out.parts) transfer.push(p.positions.buffer, p.indices.buffer);
-    ctx.postMessage({ kind: 'done', id, parts: out.parts, trisIn: out.trisIn, faces: out.faces, heap: o.HEAPU8?.length ?? 0, meshes: out.meshes, ...(out.placementOf && out.boxes ? { placementOf: out.placementOf, boxes: out.boxes } : {}) }, transfer);
+    ctx.postMessage({ kind: 'done', id, parts: out.parts, trisIn: out.trisIn, faces: out.faces, heap: o.HEAPU8?.length ?? 0, meshes: out.meshes, meshSig: out.meshSig, ...(out.placementOf && out.boxes ? { placementOf: out.placementOf, boxes: out.boxes } : {}), ...(out.named ? { named: out.named } : {}) }, transfer);
   } catch (err) {
     ctx.postMessage({ kind: 'error', id, message: err instanceof Error ? err.message : String(err) });
   }

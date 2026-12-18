@@ -75,6 +75,9 @@ export interface EditorDoc {
    * re-open, a draft from before 2026-10-04 never looks).
    */
   cadBuild?: string[];
+  /** the drive motor a NEW import's model named (`driveMotorFromNames`), as `motorKey`: said beside the
+   *  motor while it is still that one. Absent: the model named none, or it was never looked for */
+  cadMotor?: string;
   /**
    * the launcher placements the same read gave (`buildFromCad`, MODEL frame): where Reset puts them
    * back, and what the game's defaults are filled in around
@@ -309,14 +312,14 @@ export function reviewItems(
   game: GameId,
   assumedFront = false,
   notes: readonly string[] = [],
-  apart = 0,
+  apart: number | null = 0,
 ): ReviewItem[] {
   if (!m || !built) return [{ id: 'empty', level: 'block', text: COPY.dropTitle, fix: { step: 0, focus: 'ri-choose' } }];
   const items: ReviewItem[] = [];
   if (assumedFront) items.push({ id: 'front-assumed', level: 'info', text: COPY.frontAssumedNote, fix: FIX['front-assumed'] });
   // parts left out of the footprint (`ImportSetup.apart`) are drawn, but nothing else knows them: no
   // collision, and the 18 in check measures the drive base without them
-  if (apart > 0) items.push({ id: 'apart', level: 'warn', text: COPY.apartWarn(apart), fix: { step: 0, focus: 'ri-parts' } });
+  if (apart !== 0) items.push({ id: 'apart', level: 'warn', text: COPY.apartWarn(apart), fix: { step: 0, focus: 'ri-parts' } });
   // ...and a part that reaches past the box a room can draw (a deployed ramp left out, a tall lift): the
   // relay and the viewer refuse such a model, so every screen would show the outline, the owner's own
   // drive included, and nothing else here says so (RI-01)
@@ -867,6 +870,8 @@ export const REREAD_KEEPS: Readonly<Record<keyof ImportSetup, 'keep' | 'drop'>> 
   motionFinder: 'drop',
   removed: 'drop',
   apart: 'drop',
+  // which bodies are one CAD solid: written again by every read (`PreparedModel.solids`)
+  solids: 'drop',
   keepFloating: 'drop',
   // a count of the found rows above the player removed: it goes with them
   removedFound: 'drop',
@@ -895,12 +900,16 @@ export function setupForReread(s: ImportSetup, triBudget: number): ImportSetup {
  */
 export function rereadLoses(
   s: Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating'>,
-): { rows: number; removedRows: number; parts: number; kept: number; key: string } {
+  countOf?: (bodies: readonly number[]) => number | null,
+): { rows: number; removedRows: number; parts: number; kept: number; shown: { parts: number | null; kept: number | null }; key: string } {
   const rows = (s.motion ?? []).filter((g) => !g.found);
   const removedRows = s.removedFound ?? 0;
-  const parts = (s.removed?.length ?? 0) + (s.apart?.length ?? 0);
+  const gone = [...(s.removed ?? []), ...(s.apart ?? [])];
+  const parts = gone.length;
   const kept = s.keepFloating?.length ?? 0;
-  return { rows: rows.length, removedRows, parts, kept, key: JSON.stringify([rows, removedRows, s.removed ?? [], s.apart ?? [], s.keepFloating ?? []]) };
+  // `parts` and `kept` are bodies; what the question says is CAD solids (`SolidIndex.count`)
+  const shown = { parts: parts && countOf ? countOf(gone) : parts, kept: kept && countOf ? countOf(s.keepFloating ?? []) : kept };
+  return { rows: rows.length, removedRows, parts, kept, shown, key: JSON.stringify([rows, removedRows, s.removed ?? [], s.apart ?? [], s.keepFloating ?? []]) };
 }
 
 /** does a Detail change lose any hand choice (`rereadLoses`), so it must be asked first? */

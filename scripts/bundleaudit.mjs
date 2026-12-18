@@ -254,7 +254,9 @@ function routeFor(file, buf) {
   // `motion-*.js` is the moving-part code (`src/robotImport/motion.ts`) once the engine and the 3D scene's
   // `renderSpinLines-*.js` both import it: the scene fetches the two by `import()` only for a mesh stored
   // before `SPIN_LINE` (`renderImported.ts`, `needsSpinLines`), never with the scene itself
-  if (/^(importerEngine|engineLoader|geometry|fflate\.module|motion|renderSpinLines)-[^/]*\.js$/.test(base)) return 'importer';
+  // `solids-*.js` is which bodies are one CAD solid (`src/robotImport/solids.ts`), shared by the engine's
+  // `prepare` and the editor (2026-12-16)
+  if (/^(importerEngine|engineLoader|geometry|fflate\.module|motion|renderSpinLines|solids)-[^/]*\.js$/.test(base)) return 'importer';
   // the placement handles and their move gizmo, fetched when the Mechanisms step first shows them
   if (/^gizmo-[^/]*\.js$/.test(base)) return 'gizmo';
   // `occtWorker-*.js` is the occt instance the STEP worker spawns (one per piece reader): Vite
@@ -905,7 +907,11 @@ const BASELINE = {
   // `renderSpinLines-*.js` 1.02 -> 1.61 (a turret's and a ramp's axis read again at load),
   // `importerEngine-*.js` 67.84 -> 68.19. Fetched only by the importer, or by the 3D scene for a mesh
   // stored before.
-  importer: { gzip: 120.28 * 1000 },
+  // 2026-12-18 (the drive motor from the CAD's names): 120.28 -> 125.46, raised on purpose. 124.03 before it
+  // (turret gears and belts, solid counts, inside tolerance); now `solids-*.js` 0.68 -> 1.47 (Vite put the
+  // name table, `motorNames.ts`, in the chunk the engine and the editor share) and `importerEngine-*.js`
+  // 68.98 -> 69.63 (the named bodies carried through `prepare`). Fetched only by the importer.
+  importer: { gzip: 125.46 * 1000 },
   // 2026-11-05: NEW. `gizmo-*.js` 7.78: the placement handles drawn, picked and G-grabbed in the 3D
   // preview (`engine/gizmo.ts`) and three's TransformControls (~5.6 of it). Statically in the engine it
   // put `importer` at 105.4; lazy, the engine keeps 98.7 and only the Mechanisms step fetches this.
@@ -946,7 +952,10 @@ const BASELINE = {
   // `restoreSpinLines`, with the part of `motion.ts` it needs), so other players see a saved robot's new
   // axles; fetched only when a room asks for the lighter mesh. `measureWorker-*.js` 37.68 -> 39.10: the
   // finders' new rules (the same code as `importer`'s).
-  importworker: { gzip: 194.46 * 1000 },
+  // 2026-12-16 (finder 13: a turret's gears and belts): 194.46 -> 198.96, raised on purpose. The finders'
+  // new rules (`findTurretGears`, `findBeltDriven`, `motorBehind`) in `measureWorker-*.js` and `lite-*.js`,
+  // the same code as `importer`'s. Fetched only when a file is dropped on the importer.
+  importworker: { gzip: 198.96 * 1000 },
   // 2026-10-01: NEW. `occt-import-js-*.wasm` 3110.91 (OpenCascade, 7.6 MB raw), `stepWorker-*.js`
   // 21.95 (the worker with occt's glue) and `stepReader-*.js` 0.42. Fetched only when a STEP file is
   // dropped; every other import, and every player who never imports a robot, pays nothing.

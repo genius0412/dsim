@@ -14,6 +14,7 @@ import type { LoadStage } from '../engine/load';
 import { wheelDiameterMm } from '../drive';
 import { defaultImportSetup, isFullDetail, orientKey, removalMovesFrame, transformParts, type MeshPart } from '../geometry';
 import { coaxialBodies, isSpin, MOTION_FINDER, motionAsStored, mountedBodies } from '../motion';
+import { motorFromName, motorKey } from '../motorNames';
 import type { Found, MotionSearch, Search, WheelInputs } from '../findMoving';
 import { askPersistentStorage, deleteRobot, getRobot, listRobots, newRobotId, putRobot } from '../library';
 import { editSaveId, planShareAdd } from '../libraryIds';
@@ -22,6 +23,7 @@ import { STORED_MESH_TO_ROBOT, type ImportSetup, type LibraryRobot, type MotionG
 import { defaultMechFor, mechHandlesFor, mechRobotToModel, validateMechFor } from './placement';
 import { invalidateImportedAssets, registerImportedAssets, unregisterImportedAssets } from '../../render/importedAssets';
 import { COPY } from './copy';
+import { SolidIndex } from '../solids';
 import { DrivetrainStep } from './DrivetrainStep';
 import { dropDraft, flushDraft, forgetLiveDraft, keepDraft, liveDraft, onDraftSaveFailure, restoreDraft, type LiveDraft } from './draftStore';
 import type { DropError, Phase } from './DropZone';
@@ -524,6 +526,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         // line once the rows are in says what that took (`rereadNote`, from this document)
         baseDoc = draftRef.current?.doc ?? baseDoc;
         if (opts.keepHistory) setup = setupForReread(baseDoc.setup, setup.triBudget);
+        // which bodies are one CAD solid: the read says, except a saved robot's stored mesh, whose setup does
+        if (!opts.savedModel && prepared.solids) setup = { ...setup, solids: prepared.solids };
         const spec = opts.spec ?? baseDoc.spec;
         // a re-read of the same file keeps how its front was found (detected or assumed, and any turn since),
         // or the re-read, which keeps the setup's yaw, would call an assumed front detected
@@ -993,7 +997,22 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const defs = useMemo(() => (built ? mechHandlesFor(game, built.spec) : []), [built, game]);
   const assumedFront = frontAssumed(doc);
   const readNotes = doc?.notes;
-  const apartCount = doc?.setup.apart?.length ?? 0;
+  // WHICH BODIES ARE ONE CAD SOLID (`solids.ts`): a solid read by its faces is many bodies, and every count,
+  // pick and hover tint a person sees goes by solid. A model read before the table existed (a draft, a saved
+  // robot, a share file) does not know, and shows no number rather than a wrong one
+  const solidList = doc?.setup.solids;
+  const solidIx = useMemo(() => new SolidIndex(solidList), [solidList]);
+  const countKnown = solidList !== undefined;
+  const countOf = useCallback((bodies: readonly number[]): number | null => (countKnown ? solidIx.count(bodies) : null), [countKnown, solidIx]);
+  // a solid the finders split between moving parts is picked a piece at a time: its bodies in the same row
+  const rowsOf = doc?.setup.motion;
+  const rowOf = useMemo(() => {
+    const m = new Map<number, number>();
+    rowsOf?.forEach((g, i) => g.bodies.forEach((b) => m.set(b, i)));
+    return (b: number): number => m.get(b) ?? -1;
+  }, [rowsOf]);
+  const peers = useCallback((b: number): readonly number[] => solidIx.peers(b, rowOf), [solidIx, rowOf]);
+  const apartCount = doc?.setup.apart?.length ? countOf(doc.setup.apart) : 0;
   const items = useMemo(
     () => reviewItems(m, built, game, assumedFront, readNotes ?? [], apartCount),
     [m, built, game, assumedFront, readNotes, apartCount],
@@ -1263,7 +1282,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   // read), never through here: this changes the detail of the model the document HAS.
   const onDetail = (budget: number): void => {
     if (!doc || doc.savedModel || budget === doc.setup.triBudget) return;
-    const lose = rereadLoses(doc.setup);
+    const lose = rereadLoses(doc.setup, countOf);
     if (sourceFiles.current && rereadAsks(lose)) {
       setDialog({ kind: 'detail', budget, lose });
       return;
@@ -1414,15 +1433,24 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     // only the launcher, and the rollers and a deployed ramp are looked for on the intake spans. Found
     // in the same render, a new import's intake rollers and ramp were never looked for (2026-10-04)
     if (!built || !m || JSON.stringify(defaultMechFor(game, built.spec, m.origin, doc.mech ?? doc.cadMech ?? null)) !== JSON.stringify(doc.mech)) return;
-    const s = motionSearch([]);
-    if (!s) return;
+    const s0 = motionSearch([]);
+    if (!s0) return;
+    // the motors the model names: the drive motor is read from the ones on the wheels' axles
+    const motors = (model as PreparedModel).motorNames?.filter((x) => motorFromName(x.name) !== null);
+    const s: MotionSearch = motors?.length ? { ...s0, motors } : s0;
     search(s, (f, current) => {
       // a search that failed finds nothing: the player can add the rows, or Find moving parts again (and a
       // re-read's line says it failed, never "found again")
       const found = f?.kind === 'motion' ? f.motion : [];
       const from = rereadFrom.current;
       if (from && from.readId === draftRef.current?.doc.readId) from.failed = f?.kind !== 'motion';
-      update((d) => (d.setup.motion === undefined && current(d) ? { ...d, setup: { ...d.setup, motion: found, motionFinder: MOTION_FINDER } } : d), 'auto');
+      // a drive motor the model names replaces the default one, never a motor the player picked
+      const motor = f?.kind === 'motion' ? f.driveMotor : undefined;
+      update((d) => {
+        if (d.setup.motion !== undefined || !current(d)) return d;
+        const named = motor && !d.editId && motorKey(d.setup.drive.motor) === motorKey(defaultImportSetup().drive.motor);
+        return { ...d, ...(named ? { cadMotor: motorKey(motor) } : {}), setup: { ...d.setup, motion: found, motionFinder: MOTION_FINDER, ...(named ? { drive: { ...d.setup.drive, motor } } : {}) } };
+      }, 'auto');
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.setup.motion, doc?.setup.motionFinder, normalised, measuring, baseWheels, doc?.mech, doc?.cadBuild, doc?.cadReread]);
@@ -1476,7 +1504,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       return;
     }
     const parts = detectParts();
-    const take = shift ? [body] : isSpin(g.role) ? coaxialBodies(parts, body, g.role) : mountedBodies(parts, body);
+    // a part is a CAD solid: a solid read as many bodies is taken whole (`SolidIndex.expand`)
+    const take = solidIx.expand(shift ? [body] : isSpin(g.role) ? coaxialBodies(parts, body, g.role) : mountedBodies(parts, body), rowOf);
     const leaving = g.bodies.includes(body);
     const set = new Set(take);
     const next = motion.map((o, i) => {
@@ -1511,7 +1540,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     // the frame is the drive base's box, so a part already left out of the footprint moves nothing
     const moves = removalMovesFrame(normalised.modelParts, apart ?? [], [...(apart ?? []), ...bodies]);
     setSelected([]);
-    update((d) => deleteBodies(d, bodies, moves), { label: COPY.edits.deleteParts(bodies.length) });
+    update((d) => deleteBodies(d, bodies, moves), { label: COPY.edits.deleteParts(countOf(bodies)) });
   };
   const restoreParts = (): void => {
     const all = model ? (model as PreparedModel).parts : null;
@@ -1524,7 +1553,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     if (!normalised || !bodies.length) return;
     const moves = removalMovesFrame(normalised.modelParts, apart ?? [], [...(apart ?? []), ...bodies]);
     setSelected([]);
-    update((d) => leaveOutBodies(d, bodies, moves), { label: COPY.edits.leaveOut(bodies.length) });
+    update((d) => leaveOutBodies(d, bodies, moves), { label: COPY.edits.leaveOut(countOf(bodies)) });
   };
   const includeAllParts = (): void => {
     if (!apart?.length || !normalised) return;
@@ -1557,9 +1586,21 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [deletePicking]);
-  /** a click in the preview while deleting: that body alone is the selection, or Shift adds or takes it out */
-  const onSelectBody = (body: number, shift: boolean): void =>
-    setSelected((cur) => (shift ? (cur.includes(body) ? cur.filter((b) => b !== body) : [...cur, body]) : cur.length === 1 && cur[0] === body ? [] : [body]));
+  /** a click in the preview while deleting: that part (every body of its CAD solid) alone is the selection,
+   *  or Shift adds or takes it out */
+  const onSelectBody = (body: number, shift: boolean): void => {
+    const solid = peers(body);
+    const set = new Set(solid);
+    setSelected((cur) =>
+      shift
+        ? cur.includes(body)
+          ? cur.filter((b) => !set.has(b))
+          : [...new Set([...cur, ...solid])]
+        : cur.length === solid.length && cur.every((b) => set.has(b))
+          ? []
+          : [...solid],
+    );
+  };
 
   const highlight = useMemo(() => {
     if (step === 0) {
@@ -1682,6 +1723,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         playing: playing && step === MOVING_STEP && !picking,
         highlight: playing ? null : highlight,
         picking: picking || deletePicking,
+        peers,
       }
     : null;
   /** a placement handle dragged in the 3D view: one undo step per handle, the way the map's drag is */
@@ -1756,6 +1798,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const movingPanel =
     built && m ? (
       <MotionPanel
+        countOf={countOf}
         rampOk={game === 'biobuzz' && bbIntakeKindOf(built.spec) === 'ramp'}
         groups={motion ?? []}
         parts={m.motion ?? []}
@@ -1984,8 +2027,10 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
                   apart: apart?.length ?? 0,
                   selected: selected.length,
                   deleting,
+                  shown: { deleted: removed?.length ? countOf(removed) : 0, apart: apartCount, selected: selected.length ? countOf(selected) : 0 },
+                  countOf,
                   floating: floating.length
-                    ? { count: floatingBodies.length, near: floating[0].gapIn, far: floating[floating.length - 1].gapIn }
+                    ? { count: countOf(floatingBodies), near: floating[0].gapIn, far: floating[floating.length - 1].gapIn }
                     : null,
                   onDeleting: (on) => {
                     setDeleting(on);
@@ -2002,6 +2047,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
             ) : step === 1 ? (
               <DrivetrainStep
                 drive={doc.setup.drive}
+                motorFrom={doc.cadMotor !== undefined && doc.cadMotor === motorKey(doc.setup.drive.motor) ? 'model' : !doc.editId && motorKey(doc.setup.drive.motor) === motorKey(defaultImportSetup().drive.motor) ? 'default' : undefined}
                 numbers={numbers}
                 onDrive={(patch) => update((d) => ({ ...d, setup: { ...d.setup, drive: { ...d.setup.drive, ...patch } } }), driveEdit(patch))}
                 tuning={
