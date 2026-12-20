@@ -20,7 +20,7 @@ import { motorKey } from '../motorNames';
 import { ROBOT_MESH_BOX_IN, type DriveSetup, type FloatingGroup, type FrontDetection, type ImportCheck, type ImportMeasurement, type ImportSetup, type LengthUnit, type LibrarySource, type MotionGroup, type MotorChoice, type QuarterTurns, type UpAxis, type WheelLayout } from '../types';
 import { validateMechFor } from './placement';
 import type { CadBuild } from '../motion';
-import { bbIntakeKindOf, bbLauncherOf, bbScoreModeMirror, type BbIntakeFeed, type BbIntakeKind } from '../../games/biobuzz/mechs';
+import { BB_TWIN_PARTNER, bbIntakeKindOf, bbLauncherOf, bbScoreModeMirror, type BbIntakeFeed, type BbIntakeKind } from '../../games/biobuzz/mechs';
 import { BB_FIXED_HOOD_MAX_DEG, BB_FIXED_HOOD_MIN_DEG, BB_HOOD_DEFAULT_DEG, BB_POLLEN_R } from '../../games/biobuzz/config';
 import { BB_IMPORT_DUMP_Z, BB_IMPORT_TURRET_Z } from '../../games/biobuzz/importMech';
 import { DECODE_IMPORT_LAUNCH_MIN } from '../../sim/importedMech';
@@ -371,7 +371,7 @@ export function reviewItems(
   const sideMin = m.hull.length >= 3 ? Math.min(hb.maxX - hb.minX, hb.maxY - hb.minY) : 0;
   if (!codes.has('empty') && !codes.has('oversize') && (!imp || sideMin < IMPORT_MIN_SIDE)) {
     items.push({ id: 'tiny', level: 'block', text: COPY.tooSmall(sideMin, IMPORT_MIN_SIDE), fix: { step: 0, focus: 'ri-units' } });
-  } else if (!codes.has('oversize') && !codes.has('empty')) items.push({ id: 'fits', level: 'ok', text: COPY.passFits });
+  } else if (!codes.has('oversize') && !codes.has('empty') && !codes.has('size-tolerated')) items.push({ id: 'fits', level: 'ok', text: COPY.passFits });
   // WHEELS AT THE EDGE. The origin (the wheels' mean) is the centre of mass the sim pins, and
   // `coerceImported` wants it `IMPORT_ORIGIN_MARGIN` inside the hull; when it is not, it moves the HULL to
   // put the hull's centroid there. The bake still places the 3D mesh and frames the top picture about the
@@ -577,7 +577,11 @@ export function edgeRange(edge: ImportedEdge, hull: readonly Vec2[]): { lo: numb
  * and a link to a row that goes dropped.
  */
 export function keepEditedMotion(groups: readonly MotionGroup[]): MotionGroup[] {
-  const keep = groups.map((g, i) => (g.found ? -1 : i)).filter((i) => i >= 0);
+  return keepMotionRows(groups, groups.map((g, i) => (g.found ? -1 : i)).filter((i) => i >= 0));
+}
+
+/** the rows at `keep` (ascending), with `follows` and `rideOn` moved to where their rows now sit; a link to a row left out goes */
+function keepMotionRows(groups: readonly MotionGroup[], keep: readonly number[]): MotionGroup[] {
   const at = new Map(keep.map((old, k) => [old, k]));
   return keep.map((i) => {
     const g: MotionGroup = { ...groups[i] };
@@ -589,6 +593,55 @@ export function keepEditedMotion(groups: readonly MotionGroup[]): MotionGroup[] 
     else delete g.rideOn;
     return g;
   });
+}
+
+/**
+ * THE LAUNCHER'S FOUND ROWS, by index, from `from` on: the first turret or flywheel the search found and every
+ * found row after it but a wheel, a ramp, a fold or a slide (the finder lays out the launcher after the wheels and
+ * the intake rollers: its turrets, gears and flywheels, then the feed and stage rollers and belts it read from
+ * them), and every found row that follows or rides one of those
+ */
+function launcherRowsAt(groups: readonly MotionGroup[], from = 0): Set<number> {
+  const set = new Set<number>();
+  const first = groups.findIndex((g, i) => i >= from && g.found && (g.role === 'turret' || g.role === 'flywheel'));
+  if (first < 0) return set;
+  groups.forEach((g, i) => {
+    if (i >= first && g.found && g.role !== 'wheel' && g.role !== 'ramp' && g.role !== 'fold' && g.role !== 'slide') set.add(i);
+  });
+  for (let grew = true; grew; ) {
+    grew = false;
+    groups.forEach((g, i) => {
+      if (i < from || !g.found || set.has(i)) return;
+      if ((g.follows && set.has(g.follows.group)) || (g.rideOn !== undefined && set.has(g.rideOn))) {
+        set.add(i);
+        grew = true;
+      }
+    });
+  }
+  return set;
+}
+
+/**
+ * LAUNCHER SWITCHED BETWEEN TURRET AND DOUBLE TURRET: the launcher's rows are looked for again with the
+ * new count of turrets, so the rows agree with the build (2026-12-20). The search's inputs: `twin`, and
+ * every row but the launcher's found ones (the player's edits and the rest of the robot stay as they are).
+ * Null for any other change, or with no rows yet.
+ */
+export function launcherSwitch(game: GameId, before: RobotSpec, after: RobotSpec, motion: readonly MotionGroup[] | undefined): { twin: boolean; kept: MotionGroup[] } | null {
+  if (game !== 'biobuzz' || !motion) return null;
+  const k0 = bbLauncherOf(before, BB_HOOD_DEFAULT_DEG).kind;
+  const k1 = bbLauncherOf(after, BB_HOOD_DEFAULT_DEG).kind;
+  const turretish = (k: string): boolean => k === 'turret' || k === 'twinturret';
+  if (k0 === k1 || !turretish(k0) || !turretish(k1)) return null;
+  const gone = launcherRowsAt(motion);
+  return { twin: k1 === 'twinturret', kept: keepMotionRows(motion, motion.map((_, i) => i).filter((i) => !gone.has(i))) };
+}
+
+/** the rows after a `launcherSwitch` search: the kept rows, then only the launcher's rows of what it found */
+export function withLauncherRows(kept: readonly MotionGroup[], found: readonly MotionGroup[]): MotionGroup[] {
+  const all = [...kept, ...found];
+  const mine = launcherRowsAt(all, kept.length);
+  return keepMotionRows(all, all.map((_, i) => i).filter((i) => i < kept.length || mine.has(i)));
 }
 
 // ---- deleting parts (`docs/area/robot-import.md`, "Deleting parts") -----------------------------
@@ -1116,8 +1169,17 @@ export function buildFromCad(game: GameId, spec: RobotSpec, cad: CadBuild): { sp
     let kind: BbScoreMode = launcher.kind;
     let mount: BbMountPos = launcher.mount;
     let hoodDeg = launcher.hoodDeg;
+    let mount2: BbMountPos | undefined;
     if (cad.launcher) {
       kind = cad.launcher.turret ? 'turret' : 'fixed';
+      // two turrets: a double turret, the first read the POLLEN one at the cell it stands toward from the
+      // other, the second at that cell's partner (`BB_TWIN_PARTNER`); the handles sit on the rings
+      const two = cad.launcher.second;
+      if (kind === 'turret' && two && cad.launcher.axis) {
+        kind = 'twinturret';
+        mount = twinCell(cad.launcher.axis[0] - two.axis[0], cad.launcher.axis[1] - two.axis[1]);
+        mount2 = BB_TWIN_PARTNER[mount];
+      }
       if (kind === 'fixed' && !isEdgePos(mount)) mount = BB_DEFAULT_SHOOTER_MOUNT;
       if (kind === 'turret' && launcher.kind !== 'turret') mount = 'center';
       // a fixed launcher faces the edge its hood throws toward, at the hood's angle
@@ -1151,7 +1213,7 @@ export function buildFromCad(game: GameId, spec: RobotSpec, cad: CadBuild): { sp
       });
       set.push(COPY.cadIntake(intake, intakeMount, cad.intake.both ? rampEdge : undefined, feed === 'mixed'));
     }
-    if (cad.launcher) set.push(kind === 'turret' ? COPY.cadTurret : shot ? COPY.cadFixedAt(mount, hoodDeg) : COPY.cadFixed);
+    if (cad.launcher) set.push(kind === 'twinturret' ? COPY.cadTwinTurret : kind === 'turret' ? COPY.cadTurret : shot ? COPY.cadFixedAt(mount, hoodDeg) : COPY.cadFixed);
     // a Box Tube where the model shows box tubes, on the cell they stand in; else none
     set.push(liftMount ? COPY.cadLift(cad.lift!.count, liftMount) : COPY.cadNoLift);
     const next = coerceSpec(
@@ -1161,7 +1223,7 @@ export function buildFromCad(game: GameId, spec: RobotSpec, cad: CadBuild): { sp
         shooterMount: mount,
         intakeMount,
         intakeSide: intakeMount === 'side',
-        bbMech: { launcher: { kind, mount, hoodDeg }, lift: liftMount ? { kind: 'vslide', mount: liftMount } : null, intake: { kind: intake, ...(feed ? { feed } : {}) } },
+        bbMech: { launcher: { kind, mount, ...(mount2 ? { mount2 } : {}), hoodDeg }, lift: liftMount ? { kind: 'vslide', mount: liftMount } : null, intake: { kind: intake, ...(feed ? { feed } : {}) } },
       },
       undefined,
       'biobuzz',
@@ -1235,13 +1297,26 @@ function edgeOf(d: readonly number[]): ImportedEdge {
  * releases from, else the release point its hood gives (`readShot`) facing the way it throws. The
  * release height is held inside what the game accepts there. Undefined when the model shows neither.
  */
+/** the edge or corner cell a direction (x front, y left) points at, by 45° sectors */
+function twinCell(dx: number, dy: number): BbMountPos {
+  const cells: BbMountPos[] = ['front', 'frontleft', 'left', 'backleft', 'back', 'backright', 'right', 'frontright'];
+  const k = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+  return cells[((k % 8) + 8) % 8];
+}
+
 export function cadLauncherMech(game: GameId, cad: CadBuild): ImportedMech | undefined {
   const l = cad.launcher;
   if (!l || (game !== 'biobuzz' && game !== 'decode')) return undefined;
   const shot = l.shot;
   const zr = game === 'decode' ? { min: DECODE_IMPORT_LAUNCH_MIN, max: 18 } : l.turret ? BB_IMPORT_TURRET_Z : BB_IMPORT_DUMP_Z;
   const zOf = (z: number): number => q64(Math.min(zr.max, Math.max(zr.min, z)));
-  if (l.turret && l.axis) return { shooter: { x: q64(l.axis[0]), y: q64(l.axis[1]), z: zOf(shot ? shot.release[2] : l.at[2]) } };
+  if (l.turret && l.axis) {
+    const two = game === 'biobuzz' ? l.second : undefined;
+    return {
+      shooter: { x: q64(l.axis[0]), y: q64(l.axis[1]), z: zOf(shot ? shot.release[2] : l.at[2]) },
+      ...(two ? { shooter2: { x: q64(two.axis[0]), y: q64(two.axis[1]), z: zOf(two.shot.release[2]) } } : {}),
+    };
+  }
   if (l.turret || !shot) return undefined;
   let yaw = Math.round((Math.atan2(shot.dir[1], shot.dir[0]) * 180) / Math.PI);
   if (yaw <= -180) yaw += 360;

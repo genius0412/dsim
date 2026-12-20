@@ -923,7 +923,9 @@ const BASELINE = {
   // 2026-12-19: 137.87 -> 145.37, the built size (a field round of imported robots): strays read by size and
   // gap, folds that turn on past upright, gears by whole tooth counts, stacked cartridges, the drive motor's
   // reduction and a six-wheel tank, in `motion-*.js` and `geometry-*.js`. Fetched only by the importer.
-  importer: { gzip: 145.37 * 1000 },
+  // 2026-12-20: 145.37 -> 148.59, the built size: the turret's facing read off its hood, a second turret,
+  // and a ramp stowed on a pair of pivots, in `motion-*.js`. Fetched only by the importer.
+  importer: { gzip: 148.59 * 1000 },
   // 2026-11-05: NEW. `gizmo-*.js` 7.78: the placement handles drawn, picked and G-grabbed in the 3D
   // preview (`engine/gizmo.ts`) and three's TransformControls (~5.6 of it). Statically in the engine it
   // put `importer` at 105.4; lazy, the engine keeps 98.7 and only the Mechanisms step fetches this.
@@ -974,7 +976,9 @@ const BASELINE = {
   // hood that picks its bodies, the solid table it counts whole) in `measureWorker-*.js` and
   // `importWorker-*.js`. The shot read itself is HEAD's.
   // 2026-12-19: 213.20 -> 221.35, the built size: the same field round's rules, measured in the workers.
-  importworker: { gzip: 221.35 * 1000 },
+  // 2026-12-20: 221.35 -> 226.17, the built size: the same finders (turret facing, second turret, stowed
+  // ramp), measured in the workers.
+  importworker: { gzip: 226.17 * 1000 },
   // 2026-10-01: NEW. `occt-import-js-*.wasm` 3110.91 (OpenCascade, 7.6 MB raw), `stepWorker-*.js`
   // 21.95 (the worker with occt's glue) and `stepReader-*.js` 0.42. Fetched only when a STEP file is
   // dropped; every other import, and every player who never imports a robot, pays nothing.

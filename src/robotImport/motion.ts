@@ -10,8 +10,8 @@
  */
 import type { DrivetrainType, Vec2 } from '../types';
 import type { MeshPart } from './geometry';
-import { strayParts } from './floating';
-import { DEFAULT_DEPLOY_DEG, HINGE_ROLES, JOINT_DEFAULT_AMOUNT, JOINT_ROLES, SPIN_ROLES, type MotionGroup, type MotionPart, type MotionRole } from './types';
+import { floatsAndStrays, strayParts } from './floating';
+import { DEFAULT_DEPLOY_DEG, ROBOT_TOL_IN, HINGE_ROLES, JOINT_DEFAULT_AMOUNT, JOINT_ROLES, SPIN_ROLES, wrapPi, type MotionGroup, type MotionPart, type MotionRole } from './types';
 
 type V3 = [number, number, number];
 
@@ -57,9 +57,11 @@ const norm = (a: V3): V3 => {
  * flywheel, and a gear modelled as faces meshes (2026-12-17). 14: a turreted launcher's hood pinned to its
  * mount and driven by a gear or a link tilts with the shot (`findHood`, `ImportSetup.hood`, 2026-12-18).
  * 15: a fold is the deployed part alone, a ring over the flywheels' exit, what rests on a ring, gears read
- * by their teeth, a roller whose shaft runs through a fold's plates (2026-12-19).
+ * by their teeth, a roller whose shaft runs through a fold's plates (2026-12-19). 16: a turret's throw read off
+ * its hood (`turretThrow`, the row's `face`), a ramp stood up on a pair of pivots (`findStowedArm`), a second
+ * turret (`readLauncher`'s `second`) (2026-12-20).
  */
-export const MOTION_FINDER = 15;
+export const MOTION_FINDER = 16;
 
 export const isSpin = (r: MotionRole): boolean => SPIN_ROLES.includes(r);
 export const isHinge = (r: MotionRole): boolean => HINGE_ROLES.includes(r);
@@ -3534,7 +3536,17 @@ function mountedPast(parts: readonly MeshPart[], kept: readonly number[], cands:
 }
 
 /** a turret ring's shape: an upright round body 1.5 to 6 in across its radius, no taller than that */
+/** each body's `ringShaped` read, by the parts' stats: every launcher disc and turret search asks it again */
+const ringCache = new WeakMap<BodyStats, Map<number, { c: V3; r: number; z0: number } | null>>();
+
 function ringShaped(parts: readonly MeshPart[], st: BodyStats, b: number): { c: V3; r: number; z0: number } | null {
+  const byBody = ringCache.get(st) ?? ringCache.set(st, new Map()).get(st)!;
+  if (!byBody.has(b)) byBody.set(b, readRingShaped(parts, st, b));
+  const r = byBody.get(b)!;
+  return r && { c: [...r.c] as V3, r: r.r, z0: r.z0 };
+}
+
+function readRingShaped(parts: readonly MeshPart[], st: BodyStats, b: number): { c: V3; r: number; z0: number } | null {
   const mo = setMoments(st, [b]);
   const c = boxCentre(mo);
   const wx = (mo.max[0] - mo.min[0]) / 2;
@@ -4796,7 +4808,7 @@ export interface CadBuild {
    * the launcher's largest flywheel (its centre, MODEL frame), whether a turret ring is under it and
    * where that ring's axis is (MODEL frame, at the ring), and the shot its hood gives (`readShot`)
    */
-  launcher: { at: V3; turret: boolean; axis?: V3; shot?: CadShot } | null;
+  launcher: { at: V3; turret: boolean; axis?: V3; shot?: CadShot; second?: CadTurret } | null;
   /** the box tubes (`findBoxTubes`): the outer tubes' base, between them (MODEL frame), and how many */
   lift?: { base: V3; count: number } | null;
   /** the model's footprint box, MODEL frame: x0, y0, x1, y1 */
@@ -4976,7 +4988,45 @@ export function readLauncher(parts: readonly MeshPart[], used: ReadonlySet<numbe
   const shot = pick.shot ?? readShot(parts, d.b, elementD);
   // no ring under it: a driven ring over its exit (`ringOverExit`)
   if (!turret && shot) turret = findTurret(parts, d.c, used, false, shot.release, elementD);
-  return { at: d.c, turret: !!turret, ...(turret ? { axis: turret.ring.c } : {}), ...(shot ? { shot } : {}) };
+  // ⚠️ A SECOND TURRET (2026-12-20, an imported robot): another disc with its own hood over a ring of its
+  // own. Not the first ring (its centre clear of it by both radii, so two gears meshed to turn one turret
+  // are one), not over it, and not standing on the first turret (one turret carrying two launchers is one
+  // turret). A double turret is all a build holds: a third is left on the frame. Not asked: that the ring is
+  // driven (`ringDriven`): a turret can be turned by a drive that test does not read, so a fixed launcher over
+  // a round plate still reads as a turret, as the first ring always has.
+  let second: CadTurret | undefined;
+  if (turret) {
+    const r1 = turret.ring;
+    // what the first turret carries (`findTurret`, the moving-part search's own read)
+    let first: Set<number> | null = null;
+    const onFirst = (b: number): boolean => (first ??= new Set(findTurret(parts, d.c, used, true, shot?.release, elementD)?.group.bodies ?? [])).has(b);
+    // (on the robot: not among the parts drawn apart from it, a spare turret beside it among them)
+    let apart: Set<number> | null = null;
+    const loose = (b: number): boolean => (apart ??= new Set(floatsAndStrays(parts).floating.flatMap((g) => g.bodies))).has(b);
+    // (the cheap tests first: a disc's motor is read last)
+    for (const d2 of discs) {
+      if (d2.b === d.b || Math.hypot(d2.c[0] - r1.c[0], d2.c[1] - r1.c[1]) <= r1.r) continue;
+      // (the ring alone: what rides it is the moving-part search's)
+      const r2 = turretRing(parts, d2.c, used);
+      if (!r2 || Math.hypot(r2.c[0] - r1.c[0], r2.c[1] - r1.c[1]) <= r1.r + r2.r + TWIN_RING_CLEAR_IN) continue;
+      if (spinAxle(parts, d2.b).motor || onFirst(r2.b) || onFirst(d2.b)) continue;
+      const s2 = readShot(parts, d2.b, elementD);
+      if (!s2 || loose(d2.b) || loose(r2.b)) continue;
+      second = { at: d2.c, axis: r2.c, shot: s2 };
+      break;
+    }
+  }
+  return { at: d.c, turret: !!turret, ...(turret ? { axis: turret.ring.c } : {}), ...(shot ? { shot } : {}), ...(second ? { second } : {}) };
+}
+
+/** a second turret's ring stands clear of the first by both radii and this, inches (two meshed gears do not) */
+const TWIN_RING_CLEAR_IN = 0.5;
+
+/** a second turreted launcher (`readLauncher`): its largest flywheel, its ring's centre, its shot */
+export interface CadTurret {
+  at: V3;
+  axis: V3;
+  shot: CadShot;
 }
 
 /** an intake's mouth spans the parts of its rollers at least this share of their radius from the axle */
@@ -4994,7 +5044,7 @@ const SPAN_ROLLER_SHARE = 0.5;
  * the shot is read off its hood (`readShot`, given the element's diameter, `elementD`). Null where
  * nothing is there.
  */
-export function readBuild(parts: readonly MeshPart[], taken: ReadonlySet<number>, elementD = 0, opts: { solids?: readonly (readonly number[])[]; keep?: ReadonlySet<number> } = {}): CadBuild {
+export function readBuild(parts: readonly MeshPart[], taken: ReadonlySet<number>, elementD = 0, opts: { solids?: readonly (readonly number[])[]; keep?: ReadonlySet<number>; wheelAxles?: ReadonlySet<number> } = {}): CadBuild {
   const used = new Set(taken);
   let intake: CadBuild['intake'] = null;
   let most = 0;
@@ -5067,6 +5117,19 @@ export function readBuild(parts: readonly MeshPart[], taken: ReadonlySet<number>
       break;
     }
   }
+  // ...or one stood up on a pair of pivots at the intake's edge (`findStowedArm`): a ramp intake, as if picked
+  if (intake && !intake.ramp && !intake.upright) {
+    // (never on a wheel row's axle, at spots found or guessed: its hubs, sprockets and motor are no ramp's pivot;
+    // the edge's own rollers may hold it: a ramp's arms often turn on the intake roller's hub)
+    const off = opts.wheelAxles?.size ? new Set([...used, ...opts.wheelAxles]) : used;
+    for (const edge of intake.both && opposite ? [intake.edge, opposite] : [intake.edge]) {
+      const own = new Set((byEdge[edge] ?? []).flatMap((g) => g.bodies));
+      if (!findStowedArm(parts, edge, new Set([...off].filter((b) => !own.has(b) || opts.wheelAxles?.has(b))))) continue;
+      intake.ramp = true;
+      intake.rampEdge = edge;
+      break;
+    }
+  }
   const launcher = readLauncher(parts, used, elementD);
   const tubes = findBoxTubes(parts, taken);
   const lift = tubes.length
@@ -5133,7 +5196,8 @@ export function findOverhang(
   const keep = opts.keep ?? new Set<number>();
   let free = st.ids.filter((b) => !taken.has(b) && !keep.has(b));
   const all = extent(st.ids);
-  if (all.hi[0] - all.lo[0] <= maxIn + 0.05 && all.hi[1] - all.lo[1] <= maxIn + 0.05) return null;
+  // (a side within the tolerance, `ROBOT_TOL_IN`, fits: it saves as it is and drives as 18 in, nothing folded)
+  if (all.hi[0] - all.lo[0] < maxIn + ROBOT_TOL_IN && all.hi[1] - all.lo[1] < maxIn + ROBOT_TOL_IN) return null;
   // a stray is not the robot (offered for deleting, never folded): small and clear of it (`strayParts`)
   const floats = opts.strays ?? new Set(strayParts(parts));
   if (floats.size) free = free.filter((b) => !floats.has(b));
@@ -5174,6 +5238,7 @@ export function findOverhang(
     return pa - pb || a - b;
   });
   for (const k of axes) {
+    // (the free bodies' own reach: the whole model is past the tolerance, so a part past 18 in among them folds)
     if (hi[k] - lo[k] <= maxIn + 0.05) continue;
     const front = lo[k] + maxIn;
     const back = hi[k] - maxIn;
@@ -5354,7 +5419,11 @@ export function findIntakeArm(parts: readonly MeshPart[], rollers: readonly Moti
     });
     // ...stopped by a body only where points of it stand on faces across the swing alone (a plate flat
     // on another touches the other's edge faces too, at its own edge: that slides)
-    const stops = (a: number, o: number): boolean => (c.along(a, o)?.[2] ?? 0) + (c.along(o, a)?.[2] ?? 0) >= ARM_STOP_POINTS;
+    // (the other way round is read only when this way has too few)
+    const stops = (a: number, o: number): boolean => {
+      const one = c.along(a, o)?.[2] ?? 0;
+      return one >= ARM_STOP_POINTS || one + (c.along(o, a)?.[2] ?? 0) >= ARM_STOP_POINTS;
+    };
     const touches = (a: number, o: number): boolean => !!c.along(a, o) || !!c.along(o, a);
     // a part standing alone from a seed: everything that would stop it swinging comes with it; it may
     // not reach the robot behind the pivot
@@ -5420,6 +5489,257 @@ export function findIntakeArm(parts: readonly MeshPart[], rollers: readonly Moti
     if (!Number.isFinite(deployDeg) || deployDeg < ARM_DEPLOY_MIN_DEG) continue;
     const sorted = (s: Set<number>): number[] => [...s].sort((a, b) => a - b);
     return { bodies: sorted(ramp), intake: sorted(arm), pivot, shaft, deployDeg: Math.min(ARM_DEPLOY_MAX_DEG, Math.round(deployDeg)) };
+  }
+  return null;
+}
+
+/** a stowed arm's pivots: round bodies no wider than this (a servo's hub or horn, a bearing), inches in radius */
+const STOWED_PIVOT_MAX_R = 1.25;
+/** ...each this far off the centreline at least, inches (a pair at the robot's sides) */
+const STOWED_PIVOT_SIDE_IN = 2;
+/** ...mirrored across it within this, inches */
+const STOWED_PAIR_TOL_IN = 0.3;
+/** ...and no smaller round: a hub, a horn or a bearing an arm turns on, not a screw through a plate (2026-12-20:
+ *  a frame's screws made thousands of mirrored pairs, and a servo hub is well above this) */
+const STOWED_PIVOT_MIN_R = 0.25;
+/** a stowed ramp is an arm each side and what joins them, with their hardware and what rides it: no more
+ *  bodies than this (an arm pair is a handful); past it is a mechanism, not an arm */
+const STOWED_MAX_BODIES = 40;
+
+/**
+ * ⚠️ **A RAMP STOWED UPRIGHT ON A PAIR OF PIVOTS AT THE ROBOT'S SIDES** (2026-12-20, a real team assembly; owner:
+ * "The ramp is just not detected"). Two arms on mirrored outputs low at an intake edge (a servo's hub each
+ * side), joined across the robot at their tips, stood up inside 18 in. `findOverhang` sees nothing (it is
+ * not deployed), and `findIntakeArm` looks only on an intake roller's shaft.
+ *
+ * At `edge`: a PAIR of round bodies in no row (`STOWED_PIVOT_MIN_R` to `STOWED_PIVOT_MAX_R`: hubs, not screws), in the
+ * robot's lower half, on one axle along the edge, mirrored
+ * across the centreline (`STOWED_PAIR_TOL_IN`, each at least `STOWED_PIVOT_SIDE_IN` off it), outward of the
+ * robot's middle. The part is what stands alone round that axle from the bodies touching the pivots on their
+ * outer sides (what turns a pivot, a servo or a bearing's housing, is inboard of it),
+ * followed through contacts that would stop it swinging (as `findIntakeArm`'s): a body that runs into the
+ * robot more than `ARM_BEHIND_IN` behind the pivots' edge, or is half the robot long, is the robot, so there
+ * is no part. It must be one piece across the robot (its bodies, what hangs from it included, joined by
+ * contact from one pivot to the other; not an arm each side), and
+ * stand up: its top above the axle by more than it reaches out past it, and by more than the axle's
+ * height, so that swung outward and down it reaches the floor: a ramp. It deploys until its lowest point is `ARM_DEPLOY_CLEAR_IN` off the floor (at most 180°).
+ * Null when there is no such part. `taken`: bodies of other moving parts, left out.
+ */
+export function findStowedArm(parts: readonly MeshPart[], edge: Edge, taken: ReadonlySet<number>): IntakeArm | null {
+  const st = bodyStats(parts);
+  if (!st.ids.length) return null;
+  const along: 0 | 1 = edge === 'front' || edge === 'back' ? 1 : 0;
+  const across: 0 | 1 = along === 1 ? 0 : 1;
+  const outward = edge === 'front' || edge === 'left' ? 1 : -1;
+  const floor = Math.min(...st.ids.map((b) => st.min[3 * b + 2]));
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const b of st.ids) (lo = Math.min(lo, st.min[3 * b + across])), (hi = Math.max(hi, st.max[3 * b + across]));
+  const mid = (lo + hi) / 2;
+  // the round bodies on an axle along the edge, outward of the middle, off the centreline
+  const round: { b: number; c: V3; r: number }[] = [];
+  for (const b of st.ids) {
+    if (taken.has(b)) continue;
+    const ext = [0, 1, 2].map((k) => st.max[3 * b + k] - st.min[3 * b + k]);
+    if (Math.max(...ext) > 2 * STOWED_PIVOT_MAX_R + 0.1) continue;
+    const c: V3 = [(st.min[3 * b] + st.max[3 * b]) / 2, (st.min[3 * b + 1] + st.max[3 * b + 1]) / 2, (st.min[3 * b + 2] + st.max[3 * b + 2]) / 2];
+    if (outward * (c[across] - mid) <= 0 || Math.abs(c[along]) < STOWED_PIVOT_SIDE_IN) continue;
+    const f = fitRound(parts, [b]);
+    if (!f || f.radius > STOWED_PIVOT_MAX_R || f.radius < STOWED_PIVOT_MIN_R || Math.abs(f.axis[along]) < 0.98) continue;
+    round.push({ b, c: f.pivot, r: f.radius });
+  }
+  const pairs: [number, number, V3, number][] = [];
+  // a part standing taller above its axle than the axle stands off the floor: the axle is in the lower half (the
+  // part's own reach test asks as much; this only skips the pair before a contact is read)
+  const ceiling = Math.max(...st.ids.map((b) => st.max[3 * b + 2]));
+  for (let i = 0; i < round.length; i++)
+    for (let j = i + 1; j < round.length; j++) {
+      const p = round[i].c;
+      const q = round[j].c;
+      if (Math.abs(p[along] + q[along]) > 2 * STOWED_PAIR_TOL_IN || Math.abs(p[across] - q[across]) > STOWED_PAIR_TOL_IN || Math.abs(p[2] - q[2]) > STOWED_PAIR_TOL_IN) continue;
+      if ((p[2] + q[2]) / 2 - floor >= (ceiling - floor) / 2) continue;
+      const c: V3 = [0, 0, (p[2] + q[2]) / 2];
+      c[across] = (p[across] + q[across]) / 2;
+      pairs.push([round[i].b, round[j].b, c, Math.max(round[i].r, round[j].r)]);
+    }
+  const axis: V3 = along === 1 ? [0, 1, 0] : [1, 0, 0];
+  // ⚠️ EACH CONTACT IS READ ONCE (2026-12-20): a frame's mirrored screws make thousands of pairs, and a contact
+  // read per pair took minutes on regression robots. Which vertex rests on which face is read once a body pair
+  // (`contactsVia`); round each axle line only the normals are read again, over every body any of its pairs
+  // could reach (each pair still keeps to its own)
+  // each body's reach along the edge's normal, outward positive (by body id)
+  const sLo = new Float64Array(st.n.length);
+  const sHi = new Float64Array(st.n.length);
+  for (const b of st.ids) {
+    const u = outward * st.min[3 * b + across];
+    const v = outward * st.max[3 * b + across];
+    sLo[b] = Math.min(u, v);
+    sHi[b] = Math.max(u, v);
+  }
+  const lines = new Map<string, { pivot: V3; sMin: number; c: ReturnType<typeof contactsVia> | null }>();
+  // (kept with the parts: the build read and the moving-part search ask the same pairs, both edges some)
+  const points = stowedPoints.get(parts) ?? stowedPoints.set(parts, new Map()).get(parts)!;
+  const lineKey = (pv: V3): string => `${Math.round(pv[across] / STOWED_PAIR_TOL_IN)}:${Math.round(pv[2] / STOWED_PAIR_TOL_IN)}`;
+  for (const [, , pivot, pinR] of pairs) {
+    const k = lineKey(pivot);
+    const l = lines.get(k);
+    const s0 = outward * pivot[across] - pinR;
+    if (!l) lines.set(k, { pivot, sMin: s0, c: null });
+    else l.sMin = Math.min(l.sMin, s0);
+  }
+  const contactsOn = (pv: V3): ReturnType<typeof contactsVia> => {
+    const l = lines.get(lineKey(pv))!;
+    if (l.c) return l.c;
+    const edgeAt = l.sMin - ARM_BEHIND_IN - 0.5;
+    const reach = { has: (b: number): boolean => b < st.n.length && st.n[b] > 0 && !taken.has(b) && sHi[b] >= edgeAt };
+    const at = l.pivot;
+    const byLine = stowedAcross.get(parts) ?? stowedAcross.set(parts, new Map()).get(parts)!;
+    const lk = `${axis.join()}|${at.join()}`;
+    const counts = byLine.get(lk) ?? byLine.set(lk, new Map()).get(lk)!;
+    return (l.c = contactsVia(parts, points, reach, (x, y, z) => {
+      const v = cross(axis, [x - at[0], y - at[1], z - at[2]]);
+      const len = Math.hypot(v[0], v[1], v[2]);
+      return len < 0.1 ? [0, 0, 0] : [v[0] / len, v[1] / len, v[2] / len];
+    }, counts));
+  };
+  // a body as long as half the robot is the frame
+  const frame = (b: number): boolean => st.max[3 * b + across] - st.min[3 * b + across] > (hi - lo) / 2;
+  // what is fastened on a pivot's outer side (the servo that turns it, or a bearing's housing, is inboard)
+  const side = (b: number): number => Math.abs((st.min[3 * b + along] + st.max[3 * b + along]) / 2);
+  const pinsOn = new Map<string, Set<number>>();
+  for (const [a, b, pv] of pairs) {
+    const k = lineKey(pv);
+    const set = pinsOn.get(k) ?? pinsOn.set(k, new Set()).get(k)!;
+    set.add(a).add(b);
+  }
+  // ⚠️ EACH PIVOT'S PART IS FLOODED ONCE (2026-12-20): a pair's part is the two pivots' floods together (what is
+  // reachable from both seeds is what is reachable from either), so a pivot in many pairs is read once.
+  // From what touches it on its outer side, through contacts that would stop the swing, among the bodies
+  // not behind its own edge (an arm's end wraps its hub); none if it reaches the robot or nothing
+  type Flood = { part: Set<number>; near: (b: number) => boolean } | null;
+  const floods = new Map<number, Flood>();
+  // a pivot's rules: what its part may hold (`nearOf`: not behind its own edge) and what is the robot
+  const rulesOf = (h: number, pv: V3) => {
+    const hr = round.find((r) => r.b === h)!;
+    const sPivot = outward * hr.c[across] - hr.r;
+    const skip = pinsOn.get(lineKey(pv))!;
+    const nearOf = (b: number): boolean => b === h || (b < st.n.length && st.n[b] > 0 && !taken.has(b) && !skip.has(b) && sHi[b] >= sPivot - ARM_BEHIND_IN - 0.5);
+    const beyond = (b: number): boolean => sLo[b] < sPivot - ARM_BEHIND_IN;
+    // what turns the pivot holds its axle inboard of it (a servo, a motor's gearbox): the robot too
+    const hc = hr.c;
+    const drive = (b: number): boolean => side(b) < side(h) && st.min[3 * b + across] <= hc[across] && st.max[3 * b + across] >= hc[across] && st.min[3 * b + 2] <= hc[2] && st.max[3 * b + 2] >= hc[2];
+    return { nearOf, robot: (b: number): boolean => beyond(b) || frame(b) || drive(b) };
+  };
+  // ⚠️ BOXES FIRST (2026-12-20): what a pivot's part could hold at most, by boxes that come within contact
+  // reach (no contact read): every body its flood could join is in it. A pair whose two reaches together
+  // stand no taller above the axle than the axle stands off the floor has no stowed ramp, and its contacts
+  // are never read (the contact test was three quarters of the search)
+  const reachTop = new Map<number, number>();
+  const topOf = (h: number, pv: V3): number => {
+    const hit = reachTop.get(h);
+    if (hit !== undefined) return hit;
+    const { nearOf, robot } = rulesOf(h, pv);
+    const c = contactsOn(pv);
+    const seen = new Set<number>();
+    const queue: number[] = [];
+    for (const o of c.near(h)) if (o !== h && side(o) > side(h) && nearOf(o) && !robot(o)) (seen.add(o), queue.push(o));
+    let top = seen.size ? -Infinity : NaN;
+    while (queue.length) {
+      const a = queue.pop()!;
+      top = Math.max(top, st.max[3 * a + 2]);
+      for (const o of c.near(a)) if (!seen.has(o) && o !== h && nearOf(o) && !robot(o)) (seen.add(o), queue.push(o));
+    }
+    reachTop.set(h, top);
+    return top;
+  };
+  const floodOf = (h: number, pv: V3): Flood => {
+    if (floods.has(h)) return floods.get(h)!;
+    const { nearOf, robot } = rulesOf(h, pv);
+    const near = { has: nearOf };
+    const c = contactsOn(pv);
+    const touches = c.touches;
+    // (counted only as far as it needs, and the other way round only when this way has too few)
+    const stops = (a: number, o: number): boolean => {
+      const one = c.across(a, o, ARM_STOP_POINTS);
+      return one >= ARM_STOP_POINTS || one + c.across(o, a, ARM_STOP_POINTS - one) >= ARM_STOP_POINTS;
+    };
+    const part = new Set<number>();
+    const queue: number[] = [];
+    // (a body that reaches the robot fails it the moment it joins: everything joined is read in the end)
+    for (const o of c.near(h)) if (o !== h && side(o) > side(h) && near.has(o) && touches(h, o)) (part.add(o), queue.push(o));
+    let ok = part.size > 0 && ![...part].some(robot);
+    while (queue.length && ok) {
+      const a = queue.pop()!;
+      const next = c.near(a).filter((o) => !part.has(o) && o !== h && near.has(o));
+      // what would reach the robot first: one that stops it ends the flood, and the rest need no reading
+      if (next.some((o) => robot(o) && stops(a, o))) {
+        ok = false;
+        break;
+      }
+      for (const o of next) {
+        if (robot(o) || !stops(a, o)) continue;
+        if (part.size >= STOWED_MAX_BODIES) {
+          ok = false;
+          break;
+        }
+        part.add(o);
+        queue.push(o);
+      }
+    }
+    const out: Flood = ok ? { part, near: nearOf } : null;
+    floods.set(h, out);
+    return out;
+  };
+  for (const [ha, hb, pivot] of pairs) {
+    const pins = new Set([ha, hb]);
+    // (NaN: a pivot with nothing to flood from)
+    const ta = topOf(ha, pivot);
+    const tb = topOf(hb, pivot);
+    if (Number.isNaN(ta) || Number.isNaN(tb) || Math.max(ta, tb) - pivot[2] < pivot[2] - floor) continue;
+    const fa = floodOf(ha, pivot);
+    const fb = fa && floodOf(hb, pivot);
+    if (!fa || !fb) continue;
+    const part = new Set([...fa.part, ...fb.part]);
+    if (part.size > STOWED_MAX_BODIES) continue;
+    const near = { has: (b: number): boolean => fa.near(b) || fb.near(b) };
+    const c = contactsOn(pivot);
+    const touches = c.touches;
+    // (each pivot's flood starts from what touches it, so the part holds both pins)
+    const onPin = (b: number): number => (near.has(b) && c.near(ha).includes(b) && touches(ha, b) ? 1 : 0) | (near.has(b) && c.near(hb).includes(b) && touches(hb, b) ? 2 : 0);
+    // stood up, and long enough to reach the floor swung out
+    let top = -Infinity;
+    let out = -Infinity;
+    eachVertex(parts, part, (x, y, z) => {
+      const du = outward * ((across === 0 ? x : y) - pivot[across]);
+      const dz = z - pivot[2];
+      top = Math.max(top, dz);
+      out = Math.max(out, du);
+    });
+    if (top <= out || top < pivot[2] - floor) continue;
+    const want = floor + ARM_DEPLOY_CLEAR_IN - pivot[2];
+    let deployDeg = Infinity;
+    eachVertex(parts, part, (x, y, z) => {
+      const du = outward * ((across === 0 ? x : y) - pivot[across]);
+      const dz = z - pivot[2];
+      const r = Math.hypot(du, dz);
+      if (r < 1e-6 || Math.abs(want / r) > 1) return;
+      let deg = ((Math.atan2(dz, du) - Math.asin(want / r)) * 180) / Math.PI;
+      if (deg < 0) deg += 360;
+      if (deg < deployDeg) deployDeg = deg;
+    });
+    if (!Number.isFinite(deployDeg) || deployDeg < ARM_DEPLOY_MIN_DEG) continue;
+    const riders = ridersOf(parts, [{ role: 'ramp', bodies: [...part] }], new Set([0]), new Set([...taken, ...pins])).get(0) ?? [];
+    for (const b of riders) part.add(b);
+    if (part.size > STOWED_MAX_BODIES) continue;
+    // one part joined across the robot (by any contact, what hangs from it included), not an arm each side
+    const reached = new Set<number>([[...part].find((b) => onPin(b) & 1)!]);
+    const walk = [...reached];
+    while (walk.length) {
+      const a = walk.pop()!;
+      for (const o of c.near(a)) if (part.has(o) && !reached.has(o) && touches(a, o)) (reached.add(o), walk.push(o));
+    }
+    if (![...reached].some((b) => onPin(b) & 2)) continue;
+    return { bodies: [...part].sort((a, b) => a - b), intake: [], pivot, shaft: ha, deployDeg: Math.min(180, Math.round(deployDeg)) };
   }
   return null;
 }
@@ -5937,6 +6257,147 @@ function lazyContacts(parts: readonly MeshPart[], bodies: ReadonlySet<number>, e
     return r;
   };
   return { near, along };
+}
+
+/** where body `a` rests on faces of `o` (`lazyContacts`): each such vertex, then each face's outward normal there */
+type ContactPoints = Map<number, Float64Array[] | null>;
+
+/** each parts array's contact points (`contactsVia`), shared by every `findStowedArm` asked of it */
+const stowedPoints = new WeakMap<readonly MeshPart[], ContactPoints>();
+/** a pair's count of contact points pushing across one swing (`contactsVia`'s `across`), and the cap it was counted to */
+type AcrossCounts = Map<number, { n: number; cap: number }>;
+/** the same, kept with the parts per axle line (its axis and the point the swing is read about) */
+const stowedAcross = new WeakMap<readonly MeshPart[], Map<string, AcrossCounts>>();
+
+/**
+ * `lazyContacts` for many directions over one model: which vertex stands on which face does not depend on
+ * the direction, so it is read once per pair into `points` and only the normals' reading is per direction
+ * (`findStowedArm` asks it round every pivot line it tries).
+ */
+function contactsVia(parts: readonly MeshPart[], points: ContactPoints, bodies: { has(b: number): boolean }, d: (x: number, y: number, z: number) => V3, acrossCache: AcrossCounts = new Map()) {
+  const st = bodyStats(parts);
+  const ci = contactIndex(parts);
+  const N = st.n.length;
+  const nearCache = new Map<number, number[]>();
+  const near = (b: number): number[] => {
+    let out = nearCache.get(b);
+    if (!out) nearCache.set(b, (out = ci.near(b).filter((o) => bodies.has(o))));
+    return out;
+  };
+  const A: V3 = [0, 0, 0];
+  const B: V3 = [0, 0, 0];
+  const C: V3 = [0, 0, 0];
+  const pointsOf = (a: number, o: number): Float64Array[] | null => {
+    const ck = a * N + o;
+    if (points.has(ck)) return points.get(ck)!;
+    const out: Float64Array[] = [];
+    const F = ci.faces(o);
+    const { g, sign, cell, nrm } = F;
+    const lo = [0, 1, 2].map((k) => st.min[3 * o + k] - CONTACT_IN);
+    const hi = [0, 1, 2].map((k) => st.max[3 * o + k] + CONTACT_IN);
+    ci.vertsIn(a, lo, hi, (x, y, z) => {
+      const l = g.get(gridKey(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)));
+      if (!l) return false;
+      const ns: number[] = [];
+      for (const t of l) {
+        if (!onFace(x, y, z, t, F, A, B, C)) continue;
+        const nx = nrm[4 * t], ny = nrm[4 * t + 1], nz = nrm[4 * t + 2];
+        if (nx === 0 && ny === 0 && nz === 0) continue;
+        ns.push(sign * nx, sign * ny, sign * nz);
+      }
+      if (ns.length) out.push(Float64Array.from([x, y, z, ...ns]));
+      return false;
+    });
+    const r = out.length ? out : null;
+    points.set(ck, r);
+    return r;
+  };
+  const alongCache = new Map<number, [number, number, number] | null>();
+  const along = (a: number, o: number): [number, number, number] | null => {
+    const ck = a * N + o;
+    if (alongCache.has(ck)) return alongCache.get(ck)!;
+    let r: [number, number, number] | null = null;
+    const pts = bodies.has(a) && bodies.has(o) && a !== o ? pointsOf(a, o) : null;
+    for (const q of pts ?? []) {
+      const dd = d(q[0], q[1], q[2]);
+      let across = true;
+      for (let i = 3; i < q.length; i += 3) {
+        const al = q[i] * dd[0] + q[i + 1] * dd[1] + q[i + 2] * dd[2];
+        if (Math.abs(al) <= LIFT_PUSH_COS) across = false;
+        if (!r) r = [al, al, 0];
+        else {
+          if (al < r[0]) r[0] = al;
+          if (al > r[1]) r[1] = al;
+        }
+      }
+      if (across && r) r[2]++;
+    }
+    alongCache.set(ck, r);
+    return r;
+  };
+  // whether two bodies touch at all: the first vertex on a face of the other answers it (a dense housing has
+  // tens of thousands round its hub), unless the pair was read in full already
+  const touchCache = new Map<number, boolean>();
+  const meets = (a: number, o: number): boolean => {
+    if (points.has(a * N + o)) return !!points.get(a * N + o);
+    const F = ci.faces(o);
+    const { g, cell } = F;
+    const lo = [0, 1, 2].map((k) => st.min[3 * o + k] - CONTACT_IN);
+    const hi = [0, 1, 2].map((k) => st.max[3 * o + k] + CONTACT_IN);
+    return ci.vertsIn(a, lo, hi, (x, y, z) => {
+      const l = g.get(gridKey(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)));
+      if (!l) return false;
+      for (const t of l) {
+        if (!onFace(x, y, z, t, F, A, B, C)) continue;
+        const nx = F.nrm[4 * t], ny = F.nrm[4 * t + 1], nz = F.nrm[4 * t + 2];
+        if (nx !== 0 || ny !== 0 || nz !== 0) return true;
+      }
+      return false;
+    });
+  };
+  const touches = (a: number, o: number): boolean => {
+    if (!bodies.has(a) || !bodies.has(o) || a === o) return false;
+    const ck = a < o ? a * N + o : o * N + a;
+    let t = touchCache.get(ck);
+    if (t === undefined) touchCache.set(ck, (t = meets(a, o) || meets(o, a)));
+    return t;
+  };
+  // how many of `a`'s contact points on `o` push across (`along`'s count), counted no further than `cap`: the
+  // walk ends there, where `along` reads every vertex of a dense body. A pair read in full is answered by it
+  // (each pair's count and the cap it was counted to, `acrossCache`, kept by the caller for the same `d`: one
+  // that stopped at a lower cap is counted again)
+  const across = (a: number, o: number, cap: number): number => {
+    if (!bodies.has(a) || !bodies.has(o) || a === o) return 0;
+    const ck = a * N + o;
+    if (points.has(ck)) return Math.min(cap, along(a, o)?.[2] ?? 0);
+    const had = acrossCache.get(ck);
+    if (had && (had.n < had.cap || cap <= had.cap)) return Math.min(had.n, cap);
+    const F = ci.faces(o);
+    const { g, sign, cell, nrm } = F;
+    const lo = [0, 1, 2].map((k) => st.min[3 * o + k] - CONTACT_IN);
+    const hi = [0, 1, 2].map((k) => st.max[3 * o + k] + CONTACT_IN);
+    let n = 0;
+    ci.vertsIn(a, lo, hi, (x, y, z) => {
+      const l = g.get(gridKey(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)));
+      if (!l) return false;
+      let dd: V3 | null = null;
+      let any = false;
+      let all = true;
+      for (const t of l) {
+        if (!onFace(x, y, z, t, F, A, B, C)) continue;
+        const nx = nrm[4 * t], ny = nrm[4 * t + 1], nz = nrm[4 * t + 2];
+        if (nx === 0 && ny === 0 && nz === 0) continue;
+        dd ??= d(x, y, z);
+        any = true;
+        if (Math.abs(sign * (nx * dd[0] + ny * dd[1] + nz * dd[2])) <= LIFT_PUSH_COS) all = false;
+      }
+      if (any && all) n++;
+      return n >= cap;
+    });
+    acrossCache.set(ck, { n, cap });
+    return n;
+  };
+  return { near, along, touches, across };
 }
 
 /**
@@ -6783,7 +7244,72 @@ export function deriveMotion(modelParts: readonly MeshPart[], motion: readonly M
     out[i].axis = flipped.get(i) ? scale(lead, -1) : [...lead];
   };
   out.forEach((_, i) => align(i, 0));
+  // a turret's throw at rest, from its row's (`turretThrow`): off the way its lead flywheel stands now
+  out.forEach((p, i) => {
+    const f = p.role === 'turret' ? motion[p.group]?.face : undefined;
+    if (f === undefined || !Number.isFinite(f)) return;
+    const off = leadFlywheelOff(out, i);
+    if (off) p.face = wrapPi(Math.atan2(off[1], off[0]) + (f * Math.PI) / 180);
+  });
   return out;
+}
+
+/** a shot this far off upright in plan (a share of its direction) has a facing `turretThrow` reads */
+const TURRET_THROW_MIN_PLAN = 0.2;
+
+/** whether a shot's direction leans far enough off upright for a turret's facing to be read off it */
+export function turretThrows(dir: readonly number[]): boolean {
+  return Math.hypot(dir[0], dir[1]) >= TURRET_THROW_MIN_PLAN;
+}
+
+/** a turret's largest flywheel must stand this far off its axis for its throw to be told from it, in */
+const TURRET_THROW_MIN_IN = 0.25;
+
+/**
+ * The plan offset of turret part `ti`'s largest flywheel from its axis; null under `TURRET_THROW_MIN_IN`.
+ * Its own flywheel: one riding a turret whose axis is nearest this one's (a turret's box can grow over the
+ * other turret's wheel, which then rides it, and the face was read off the other turret's wheel).
+ */
+function leadFlywheelOff(parts: readonly MotionPart[], ti: number): [number, number] | null {
+  const turrets = parts.flatMap((p, i) => (p.role === 'turret' ? [i] : []));
+  const nearest = (q: MotionPart): number => {
+    let best = -1;
+    let bd = Infinity;
+    for (const t of turrets) {
+      const dd = Math.hypot(q.pivot[0] - parts[t].pivot[0], q.pivot[1] - parts[t].pivot[1]);
+      if (dd < bd) [best, bd] = [t, dd];
+    }
+    return best;
+  };
+  let fly: MotionPart | null = null;
+  for (const p of parts) {
+    if (p.role !== 'flywheel' || p.parent < 0 || parts[p.parent]?.role !== 'turret' || nearest(p) !== ti) continue;
+    if (!fly || p.radius > fly.radius) fly = p;
+  }
+  if (!fly) return null;
+  const off: [number, number] = [fly.pivot[0] - parts[ti].pivot[0], fly.pivot[1] - parts[ti].pivot[1]];
+  return Math.hypot(off[0], off[1]) >= TURRET_THROW_MIN_IN ? off : null;
+}
+
+/**
+ * ⚠️ **A TURRET THROWS WHERE ITS HOOD SENDS THE ELEMENT, NOT TOWARD THE SIDE ITS FLYWHEEL STANDS** (2026-12-20,
+ * owner: "The shooter points the other direction"). The 3D scene drew a turret throwing square to its
+ * flywheel's axle on the side that flywheel stands off the pivot (`turretFace`). A launcher whose wheel sits
+ * behind the ring and throws forward over it was drawn backwards. The shot read off the hood (`readShot`) says
+ * which way it leaves; this is that way as a row's `face`: degrees counter-clockwise in plan from the way the
+ * turret's largest flywheel stands off its axis, so it turns with the model. Null when the shot is near
+ * upright (under 0.2 of it in plan), no flywheel rides the turret, or it stands within `TURRET_THROW_MIN_IN`.
+ */
+export function turretThrow(parts: readonly MeshPart[], rows: readonly MotionGroup[], ti: number, dir: readonly number[], measured?: readonly MotionPart[]): number | null {
+  if (!turretThrows(dir)) return null;
+  // (`measured`: `rows` already measured, so turrets read together measure once)
+  const mp = measured ?? deriveMotion(parts, rows, [], [0, 0, 0]);
+  const i = mp.findIndex((p) => p.group === ti);
+  if (i < 0) return null;
+  const off = leadFlywheelOff(mp, i);
+  if (!off) return null;
+  const deg = ((wrapPi(Math.atan2(dir[1], dir[0]) - Math.atan2(off[1], off[0])) * 180) / Math.PI);
+  return Math.round(deg * 10) / 10;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { Vec2 } from '../../types';
 import { OptRow } from '../../ui/OptRow';
-import { FULL_DETAIL, isFullDetail, isRectangle, LIGHT_TRI_BUDGET, overMax, WHEEL_SQUARE_TOL_IN } from '../geometry';
+import { FULL_DETAIL, isFullDetail, isRectangle, LIGHT_TRI_BUDGET, overMax, overTol, WHEEL_SQUARE_TOL_IN } from '../geometry';
 import type { FloatingGroup, ImportMeasurement, ImportSetup, LengthUnit, QuarterTurns, UpAxis, WheelLayout } from '../types';
 import { LENGTH_UNITS, UP_AXES } from '../types';
 import { COPY, FORMAT_LABEL, UNIT_LABEL, sizeLabel, upLabel } from './copy';
@@ -196,7 +196,10 @@ export function ModelStep({
     );
   }
   const s = doc.source;
-  const over = overMax(Math.max(m.size.length, m.size.width, m.size.height));
+  const side = Math.max(m.size.length, m.size.width, m.size.height);
+  // over the tolerance: over; within it: drives as 18 in (`ROBOT_TOL_IN`)
+  const over = overTol(side);
+  const tolerated = !over && overMax(side);
   const hint = (v: string): string => (doc.savedModel ? COPY.savedModel : COPY.detected(v));
   const handles: MapHandle[] = (wheels ?? []).map((w, i) => ({
     key: `w${i}`,
@@ -283,7 +286,7 @@ export function ModelStep({
         <dt>{COPY.size}</dt>
         <dd>
           {fmt(m.size.length)} × {fmt(m.size.width)} × {fmt(m.size.height)} in{' '}
-          <span className={`ds-badge ${over ? 'danger' : 'ok'}`}>{over ? COPY.over : COPY.fits}</span>
+          <span className={`ds-badge ${over ? 'danger' : tolerated ? 'warn' : 'ok'}`}>{over ? COPY.over : tolerated ? COPY.drivesAs : COPY.fits}</span>
         </dd>
         <dt>{COPY.triangles}</dt>
         <dd>

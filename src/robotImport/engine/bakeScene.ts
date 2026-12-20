@@ -144,6 +144,8 @@ export function storedSceneOf(robotParts: readonly MeshPart[], motion: readonly 
       id: scene.moving.length,
       ...(m.drive !== undefined ? { drive: m.drive } : {}),
       ...(m.amount !== undefined ? { amount: m.amount } : {}),
+      // which way a turret throws at rest, read off its hood (`turretThrow`); robot-local is the model frame shifted
+      ...(m.role === 'turret' && m.face !== undefined && Number.isFinite(m.face) ? { face: m.face } : {}),
       // the axle rule it was baked by: the 3D scene reads the axle again only below it
       ...(m.role === 'wheel' || m.role === 'roller' || m.role === 'flywheel' || m.role === 'turret' || m.role === 'ramp' || m.role === 'fold' ? { line: SPIN_LINE } : {}),
     };

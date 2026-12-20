@@ -85,8 +85,18 @@ export function strayParts(parts: readonly MeshPart[], unit = 1, plan = true): n
   return floatsAndStrays(parts, unit, plan).strays;
 }
 
-/** `findFloatingParts` and `strayParts` off one read of the groups (the measure needs both) */
+/** each parts array's reads (`floatsAndStrays`), by unit and plan: an import reads the same parts several times */
+const floatsCache = new WeakMap<readonly MeshPart[], Map<string, { floating: FloatingGroup[]; strays: number[] }>>();
+
+/** `findFloatingParts` and `strayParts` off one read of the groups (the measure needs both); a copy, so a caller may change it */
 export function floatsAndStrays(parts: readonly MeshPart[], unit = 1, plan = true): { floating: FloatingGroup[]; strays: number[] } {
+  const byKey = floatsCache.get(parts) ?? floatsCache.set(parts, new Map()).get(parts)!;
+  const k = `${unit}|${plan}`;
+  const r = byKey.get(k) ?? byKey.set(k, readFloatsAndStrays(parts, unit, plan)).get(k)!;
+  return { floating: r.floating.map((g) => ({ ...g, bodies: [...g.bodies], size: [...g.size] as [number, number, number] })), strays: [...r.strays] };
+}
+
+function readFloatsAndStrays(parts: readonly MeshPart[], unit: number, plan: boolean): { floating: FloatingGroup[]; strays: number[] } {
   const { st, robot, out } = floatGroups(parts, FLOAT_GAP_IN / unit);
   if (!out.length) return { floating: out, strays: [] };
   const area = bodyAreas(parts, st.n.length);

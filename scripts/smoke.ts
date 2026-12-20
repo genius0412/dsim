@@ -40655,7 +40655,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
         JSON.stringify({ spool: st2.map((g) => g.bodies.map((b) => b < prisms.length ? prisms[b].name : 'spool_shaft')), side: sideOn.map((g) => g.bodies.map((b) => prisms[b].name)) }),
       );
     }
-    check('the finders’ version moved (a fold is the deployed part alone, a ring over the flywheels, gears read by their teeth), so a draft found by the old ones is looked for again', motion.MOTION_FINDER === 15);
+    check('the finders’ version moved (a turret’s throw read off its hood, a ramp stood up on a pair of pivots, a second turret), so a draft found by the old ones is looked for again', motion.MOTION_FINDER === 16);
   }
 
   // ---- a part beside the axle turns only inside a rotor (`spinAxle`, 2026-11-29): a gearmotor too small for
@@ -43925,6 +43925,27 @@ function fxImportFixed(): RobotSpec {
     check('moving part place: a node’s `at` is robot-frame inches (the flywheel stands at its own x, y)', Math.hypot(fn.at.x - at[0], fn.at.y - at[1]) < 0.01, JSON.stringify(fn.at));
   }
   {
+    // A TURRET'S STORED FACE (2026-12-20): read at import off the hood's exit, it is what the scene draws, though
+    // the flywheel stands on the other side of the pivot (the guess draws the throw toward the wheel's side)
+    const rows = [{ ...groups[0], face: 180 }, groups[1]];
+    const mf = motion.deriveMotion(parts, rows, [], [0, 0, 0]);
+    const want = yaw - Math.PI;
+    const scene = storedSceneOf(parts, mf, { x: 0, y: 0 }, descriptor);
+    const parsed = (await loader.parseAsync(await writeStoredGlb(scene), '')).scene;
+    const tn = importedMotionNodes(prepareImportedMesh(parsed))[0];
+    check(
+      'turret face: a turret row’s face (180° off its flywheel’s stand-off) is measured, stored and drawn, not the guess toward the wheel (25°)',
+      Math.abs((mf[0].face ?? NaN) - want) < 1e-6 && Math.abs((scene.moving[0].info?.face ?? NaN) - want) < 1e-6 && tn.info.face !== undefined && Math.abs(tn.face - want) < 0.05 * deg,
+      JSON.stringify({ derived: mf[0].face, stored: scene.moving[0].info?.face, drawn: tn.face / deg }),
+    );
+    const { readStoredMotion } = await import('../src/robotImport/types');
+    check(
+      'turret face: a row with no face derives none (the scene keeps its guess), and only a turret carries one',
+      mp[0].face === undefined && readStoredMotion({ ...scene.moving[1].info, face: 1 })?.face === undefined && readStoredMotion({ ...scene.moving[0].info, face: 7 })?.face === 7 - 2 * Math.PI,
+      JSON.stringify(mp[0].face),
+    );
+  }
+  {
     // a mesh baked before the shaft rule: its flywheel's axle is read again on load, and lands on the shaft
     const root = await bake(true);
     const fn = importedMotionNodes(root)[1];
@@ -44780,12 +44801,12 @@ function fxImportFixed(): RobotSpec {
   // the search itself is `findMoving.ts`, run in the measure worker (2026-11-09); the editor only asks
   const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8').split('\r\n').join('\n');
   const fmv = readFileSync('src/robotImport/findMoving.ts', 'utf8').split('\r\n').join('\n');
-  const flyAt = fmv.indexOf('findFlywheelGroups(parts, at, taken(), ring && !ring.above ? ring.z0 : -Infinity)');
+  const flyAt = fmv.indexOf('findFlywheelGroups(parts, h.at, taken(), ring && !ring.above ? ring.z0 : -Infinity)');
   const waitAt = ed.indexOf('JSON.stringify(defaultMechFor(game, built.spec, m.origin, doc.mech ?? doc.cadMech ?? null)) !== JSON.stringify(doc.mech)) return;');
   check(
     'the search looks for the flywheels before the turret (none under its ring), hands the turret the rest, reads the rollers with the overhang left out of the edges, and the editor asks for the moving parts only once the placements have defaulted in (source pins)',
     flyAt > 0 &&
-      flyAt < fmv.indexOf('findTurretGroup(parts, at, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)]), exit, s.elementD)') &&
+      flyAt < fmv.indexOf('findTurretGroup(parts, h.at, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)]), h.exit, s.elementD)') &&
       fmv.includes('findRollerGroups(parts, intakes, taken(), new Set(over?.bodies ?? []))') &&
       waitAt > 0 &&
       waitAt < ed.indexOf('const s0 = motionSearch([]);') &&
@@ -45844,6 +45865,23 @@ function fxImportFixed(): RobotSpec {
     'modes card: All games with DECODE or Chain Reaction active leaves BIOBUZZ’s own out',
     (['decode', 'chain'] as const).every((g) => J(modeColumns(null, g).mech) === J(['intake', 'fire'])),
   );
+  const own5 = ['bbPlaceNectar', 'bbRamp', 'bbPass', 'bbReverse', 'bbBar'];
+  check(
+    'modes card: every scope lists every mode action its game uses, shared ones included',
+    J(modeColumns('biobuzz', 'decode').mech) === J(['intake', 'fire', ...own5]) &&
+      J(modeColumns('biobuzz', 'decode').drive) === J(['driveMode', 'flipFront', 'park']) &&
+      (['decode', 'chain'] as const).every(
+        (g) => J(modeColumns(g, null).mech) === J(['intake', 'fire']) && J(modeColumns(g, null).drive) === J(['driveMode', 'flipFront', 'park']),
+      ),
+    J(modeColumns('decode', null)),
+  );
+  check(
+    'modes card: a scope lists exactly the mode actions its game uses, whichever season is active',
+    GAME_IDS.every((g) => {
+      const c = modeColumns(g, 'decode');
+      return J([...c.mech, ...c.drive].sort()) === J(MODE_ACTIONS.filter((a) => actionUsedBy(a, g)).sort());
+    }),
+  );
   check(
     'modes: every mode action round-trips through setActionMode and a stored blob, in its non-native mode',
     MODE_ACTIONS.every((a) => {
@@ -45869,23 +45907,6 @@ function fxImportFixed(): RobotSpec {
       for (let i = 0; i < n; i++) out = l.step(level, (t += 16));
       return out;
     };
-  const own5 = ['bbPlaceNectar', 'bbRamp', 'bbPass', 'bbReverse', 'bbBar'];
-  check(
-    'modes card: every scope lists every mode action its game uses, shared ones included',
-    J(modeColumns('biobuzz', 'decode').mech) === J(['intake', 'fire', ...own5]) &&
-      J(modeColumns('biobuzz', 'decode').drive) === J(['driveMode', 'flipFront', 'park']) &&
-      (['decode', 'chain'] as const).every(
-        (g) => J(modeColumns(g, null).mech) === J(['intake', 'fire']) && J(modeColumns(g, null).drive) === J(['driveMode', 'flipFront', 'park']),
-      ),
-    J(modeColumns('decode', null)),
-  );
-  check(
-    'modes card: a scope lists exactly the mode actions its game uses, whichever season is active',
-    GAME_IDS.every((g) => {
-      const c = modeColumns(g, 'decode');
-      return J([...c.mech, ...c.drive].sort()) === J(MODE_ACTIONS.filter((a) => actionUsedBy(a, g)).sort());
-    }),
-  );
     const first = frames(true, 1);
     const heldOn = frames(true, 30);
     const afterRelease = frames(false, 10);
@@ -46014,6 +46035,20 @@ function fxImportFixed(): RobotSpec {
     im.resetModes();
     check('input: a restart turns a toggled intake off', !poll(im).intake);
 
+    const shoot = make(setActionMode(DEFAULT_BINDINGS, 'fire', 'toggle'));
+    key('keydown', ' ');
+    const fOn = poll(shoot).fire;
+    key('keyup', ' ');
+    poll(shoot);
+    poll(shoot);
+    poll(shoot);
+    const fStays = poll(shoot).fire;
+    key('keydown', ' ');
+    const fOff = poll(shoot).fire;
+    key('keyup', ' ');
+    poll(shoot);
+    check('input: Shoot on Toggle: Space turns it on, it stays on, Space again turns it off', fOn && fStays && !fOff, `${fOn} ${fStays} ${fOff}`);
+
     const parkHold = make(setActionMode(DEFAULT_BINDINGS, 'park', 'hold'));
     key('keydown', 'p');
     poll(parkHold);
@@ -46035,20 +46070,6 @@ function fxImportFixed(): RobotSpec {
     const r = w.robots[0];
     const swap = make(setActionMode(DEFAULT_BINDINGS, 'driveMode', 'hold'));
     const tick = (): void => {
-    const shoot = make(setActionMode(DEFAULT_BINDINGS, 'fire', 'toggle'));
-    key('keydown', ' ');
-    const fOn = poll(shoot).fire;
-    key('keyup', ' ');
-    poll(shoot);
-    poll(shoot);
-    poll(shoot);
-    const fStays = poll(shoot).fire;
-    key('keydown', ' ');
-    const fOff = poll(shoot).fire;
-    key('keyup', ' ');
-    poll(shoot);
-    check('input: Shoot on Toggle: Space turns it on, it stays on, Space again turns it off', fOn && fStays && !fOff, `${fOn} ${fStays} ${fOff}`);
-
       step(w, SIM_DT, new Map([[0, poll(swap, r)]]));
     };
     key('keydown', 'b');
@@ -50257,15 +50278,19 @@ function fxImportFixed(): RobotSpec {
       big?.message === 'The robot is 22.0 × 14.5 × 15.0 in without 1 part that floats apart from it; length is over 18 in. Mark a deployed ramp or arm under Moving parts, or leave it out of the footprint.' && big.focus === 'ri-moving',
       big?.message,
     );
-    // over 18 in as shown, to one decimal: 18.04 in shows 18.0 and is not over; 18.06 in shows 18.1 and is
+    // over 18 in as shown, to one decimal: 18.04 in shows 18.0 and is not over; 18.06 in shows 18.1, over but
+    // inside the tolerance (`ROBOT_TOL_IN`): a note, not a block; 18.26 in shows 18.3 and is blocked
     {
       const at = (x: number) => geo.measureParts(partsOf([...robot, synth.box('boom', grey, 9, x, -0.5, 0.5, 2, 2.5)]), fixed, opts).measurement;
       const near = at(10.04);
-      const past = oversize(at(10.06));
+      const tol = at(10.06);
+      const past = oversize(at(10.26));
       check(
-        'W6: a robot 18.04 in long shows 18.0 and is not blocked; 18.06 in shows 18.1 and is over',
-        Math.abs(near.size.length - 18.04) < 1e-3 && !oversize(near) && !!past && /^The robot is 18\.1 × 14\.5 × 15\.0 in; length is over 18 in\./.test(past.message) && geo.overMax(18.06) && !geo.overMax(18.04),
-        JSON.stringify({ near: near.size, past: past?.message }),
+        'W6: a robot 18.04 in long shows 18.0 and is not over; 18.06 in shows 18.1 and saves with the note; 18.26 in shows 18.3 and is blocked',
+        Math.abs(near.size.length - 18.04) < 1e-3 && !oversize(near) && !near.checks.some((c) => c.code === 'size-tolerated') &&
+          !oversize(tol) && tol.checks.some((c) => c.code === 'size-tolerated' && c.message === '18.1 in long. It drives as 18 in.') &&
+          !!past && /^The robot is 18\.3 × 14\.5 × 15\.0 in; length is over 18 in\./.test(past.message) && geo.overMax(18.06) && !geo.overMax(18.04) && !geo.overTol(18.24) && geo.overTol(18.26),
+        JSON.stringify({ near: near.size, tol: tol.checks, past: past?.message }),
       );
     }
     // over 36 in: the units sentence, and Fix opens Units
@@ -52250,6 +52275,305 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       check('importer belts: a pulley belted to a part on the frame stays on the frame', free.every((p) => p.parent === -1), J(free.map((p) => p.parent)));
     }
   }
+
+  // ---- 2026-12-20: a turret throws where its hood sends the element, though its flywheel stands the other way ----
+  {
+    const R = 1.4;
+    const D = 2.8;
+    const fc: [number, number, number] = [0, 0, 11];
+    // a sheet over the flywheel rising 40° toward -x (or +x, mirrored); the flywheel stands 2 in toward +x off the
+    // ring (or toward +y, `sideways`: the stand-off is not the shot's axis, so a face not taken off it shows)
+    const scene = (mirror: number, sideways = false) => {
+      const d = R + 0.7 * D;
+      const th = (50 * Math.PI) / 180;
+      const n = [mirror * Math.cos(th), Math.sin(th)];
+      const tg = [-mirror * Math.cos((40 * Math.PI) / 180), Math.sin((40 * Math.PI) / 180)];
+      const end = (k: number, off: number): [number, number, number] => [d * n[0] + k * tg[0] + off * n[0], -1.5, fc[2] + d * n[1] + k * tg[1] + off * n[1]];
+      const hood: Prism = { name: 'hood', color: C, base: [end(-2.5, 0), end(2.5, 0), end(2.5, 0.08), end(-2.5, 0.08)], extrude: [0, 3, 0] };
+      if (mirror < 0) hood.base.reverse();
+      const prisms: Prism[] = [
+        chassis,
+        synth.cylZ('bearing', C, sideways ? 0 : -2, sideways ? -2 : 0, 5.5, 7.5, 7.9, 48),
+        synth.box('deck', C, -5.5, 4, -4, 3.5, 7.9, 8.2),
+        cylTurned('flywheel', fc, R, 0.6, 0, 32),
+        cylTurned('fshaft', fc, 0.16, 5.6, 0, 12),
+        hood,
+      ];
+      const parts = partsOf(prisms);
+      const id = (nm: string): number => prisms.findIndex((q) => q.name === nm);
+      const rows = [
+        { role: 'turret' as const, bodies: [id('bearing'), id('deck'), id('hood')], found: true },
+        { role: 'flywheel' as const, bodies: [id('flywheel'), id('fshaft')], found: true },
+      ];
+      const shot = motion.readShot(parts, id('flywheel'), D);
+      return { parts, rows, shot, face: shot ? motion.turretThrow(parts, rows, 0, shot.dir) : null };
+    };
+    const back = scene(1);
+    check('importer turret: a hood throwing away from the side its flywheel stands off the ring reads 180° from that side (the guess faced the wheel)', !!back.shot && back.shot.dir[0] < -0.5 && back.face !== null && Math.abs(Math.abs(back.face) - 180) < 3, J({ shot: back.shot, face: back.face }));
+    const fwd = scene(-1);
+    check('importer turret: a hood throwing toward the side its flywheel stands reads 0°', !!fwd.shot && fwd.shot.dir[0] > 0.5 && fwd.face !== null && Math.abs(fwd.face) < 3, J({ shot: fwd.shot, face: fwd.face }));
+    const dm = motion.deriveMotion(back.parts, [{ ...back.rows[0], face: back.face! }, back.rows[1]], [], [0, 0, 0]);
+    check('importer turret: the derived turret faces where its shot leaves (-x), in the model frame', Math.abs(Math.abs(dm[0].face ?? 0) - Math.PI) < 0.06, J(dm[0].face));
+    check('importer turret: an upright shot has no facing to read', motion.turretThrow(back.parts, back.rows, 0, [0.05, 0, 1]) === null, '');
+    // the face is the shot's heading less the stand-off's: a flywheel standing toward +y throwing -x reads 90°,
+    // and the derived turret still faces -x
+    const side = scene(1, true);
+    const dmSide = side.face === null ? [] : motion.deriveMotion(side.parts, [{ ...side.rows[0], face: side.face }, side.rows[1]], [], [0, 0, 0]);
+    check(
+      'importer turret: a flywheel standing off the ring at 90° to the shot reads 90°, and the derived turret faces where the shot leaves (-x)',
+      !!side.shot && side.shot.dir[0] < -0.5 && side.face !== null && Math.abs(side.face - 90) < 3 && Math.abs(Math.abs(dmSide[0]?.face ?? 0) - Math.PI) < 0.06,
+      J({ shot: side.shot, face: side.face, derived: dmSide[0]?.face }),
+    );
+  }
+
+  // ---- 2026-12-20: two turrets, each with its own ring, wheel and hood ----
+  {
+    const { findMoving } = await import('../src/robotImport/findMoving');
+    const em = await import('../src/robotImport/ui/editorModel');
+    const { BB_DEFAULT_SPEC } = await import('../src/games/biobuzz/coerce');
+    const { bbLauncherOf } = await import('../src/games/biobuzz/mechs');
+    const { BB_HOOD_DEFAULT_DEG } = await import('../src/games/biobuzz/config');
+    const R = 1.4;
+    const D = 2.8;
+    // a turret on a ring at x = cx: its deck, a side plate up past its wheel, the wheel `off` toward +x off the
+    // ring, and a hood throwing toward -x (mirror 1) or +x (mirror -1); a post from the frame up to the ring
+    type TurretOpts = { ringR?: number; deck?: number; off?: number; post?: boolean };
+    const turretAt = (tag: string, cx: number, mirror: number, o: TurretOpts = {}): Prism[] => {
+      const ringR = o.ringR ?? 3;
+      const off = o.off ?? 1;
+      const dk = o.deck ?? 2.5;
+      const dy = o.deck === undefined ? 2.5 : Math.max(dk, 2.9);
+      const fc: [number, number, number] = [cx + off, 0, 11];
+      const d = R + 0.7 * D;
+      const th = (50 * Math.PI) / 180;
+      const n = [mirror * Math.cos(th), Math.sin(th)];
+      const tg = [-mirror * Math.cos((40 * Math.PI) / 180), Math.sin((40 * Math.PI) / 180)];
+      const end = (k: number, q: number): [number, number, number] => [fc[0] + d * n[0] + k * tg[0] + q * n[0], -1.5, fc[2] + d * n[1] + k * tg[1] + q * n[1]];
+      const hood: Prism = { name: 'hood' + tag, color: C, base: [end(-1.2, 0), end(1.2, 0), end(1.2, 0.08), end(-1.2, 0.08)], extrude: [0, 3, 0] };
+      if (mirror < 0) hood.base.reverse();
+      return [
+        // the frame's post up to the ring's rim: the turret stands on the robot, not beside it
+        ...(o.post === false ? [] : [synth.box('post' + tag, C, cx - ringR - 0.2, cx - ringR + 0.4, -0.3, 0.3, 1.6, 7.5)]),
+        synth.cylZ('ring' + tag, C, cx, 0, ringR, 7.5, 7.9, 48),
+        synth.box('deck' + tag, C, cx - dk, cx + dk, -dy, dy, 7.9, 8.2),
+        synth.box('tower' + tag, C, cx + off - 1, cx + off + 1, -2.9, -2.7, 8.2, 13),
+        cylTurned('fly' + tag, fc, R, 0.6, 0, 32),
+        cylTurned('shaft' + tag, fc, 0.16, 5.6, 0, 12),
+        hood,
+      ];
+    };
+    const WHEELS = [{ x: 6, y: 6 }, { x: 6, y: -6 }, { x: -6, y: 6 }, { x: -6, y: -6 }];
+    const run = (prisms: Prism[], twin = true) => {
+      const parts = partsOf(prisms);
+      const name = (b: number): string => prisms[b].name;
+      const l = motion.readLauncher(parts, new Set(), D);
+      const rows = l
+        ? findMoving(parts, { kind: 'motion', wheels: WHEELS, drivetrain: 'mecanum', wheelDiaIn: 4, have: [], intakes: [], shooter: l.at, turret: true, twin, rampIntake: false, elementD: D })
+        : [];
+      return { l, turrets: rows.filter((g) => g.role === 'turret').map((g) => ({ names: g.bodies.map(name), face: g.face })) };
+    };
+    const twoScene = [chassis, ...turretAt('A', 4.5, 1), ...turretAt('B', -4.5, -1)];
+    const two = run(twoScene);
+    const a = two.turrets[0];
+    const b = two.turrets[1];
+    check(
+      'importer twin turret: two rings, each with its own wheel and hood, read as two turrets in build order (the second with its own ring and shot)',
+      !!two.l?.turret && !!two.l.second && Math.abs(two.l.second.axis[0] + 4.5) < 0.2 && two.l.second.shot.dir[0] > 0.5 && two.turrets.length === 2,
+      J({ l: two.l && { at: two.l.at, second: two.l.second }, n: two.turrets.length }),
+    );
+    check(
+      'importer twin turret: each turret row carries its own ring and deck, none of the other’s, and stores its own face (180° and 0°)',
+      !!a && !!b && a.names.includes('ringA') && a.names.includes('deckA') && !a.names.some((n) => n.endsWith('B')) && b.names.includes('ringB') && b.names.includes('deckB') && !b.names.some((n) => n.endsWith('A')) &&
+        Math.abs(Math.abs(a.face ?? 0) - 180) < 3 && Math.abs(b.face ?? 99) < 3,
+      J(two.turrets),
+    );
+    // the build is not a double turret (an old draft searched again with its build kept, or Double turret
+    // switched back to Turret): the search looks for one turret, so rows and build agree
+    const single = run(twoScene, false);
+    check('importer twin turret: searched for a single turret, the same two rings give one turret row', single.turrets.length === 1 && single.turrets[0].names.includes('ringA'), J(single.turrets));
+    // each turret's face is read off its OWN wheel: the second's wheel stands toward -x off its ring, the first's
+    // toward +x, and both throw away from their own wheel
+    const flip = run([chassis, ...turretAt('A', 4.5, 1), ...turretAt('B', -4.5, -1, { off: -1 })]);
+    check(
+      'importer twin turret: a second turret whose wheel stands the other way off its ring reads its face off its own wheel (180°), not the first turret’s',
+      flip.turrets.length === 2 && Math.abs(Math.abs(flip.turrets[0].face ?? 0) - 180) < 3 && Math.abs(Math.abs(flip.turrets[1].face ?? 0) - 180) < 3,
+      J(flip.turrets),
+    );
+    const one = run([chassis, ...turretAt('A', 4.5, 1)]);
+    check('importer twin turret: one ring still reads as one turret', !!one.l?.turret && !one.l.second && one.turrets.length === 1, J({ second: one.l?.second, n: one.turrets.length }));
+    // the same second turret drawn apart from the robot (a spare beside it in the file): not a second turret
+    const spareScene = [chassis, ...turretAt('A', 4.5, 1), ...turretAt('S', -4.5, -1).filter((q) => q.name !== 'postS').map((q) => ({ ...q, base: q.base.map(([x, y, z]) => [x, y - 20, z] as [number, number, number]) }))];
+    const spare = run(spareScene);
+    check('importer twin turret: a second turret drawn apart from the robot (a spare beside it) is not one', !!spare.l?.turret && !spare.l.second, J({ second: spare.l?.second }));
+    // a pinion meshed with the ring (a gear pair turning one turret), with a wheel and hood standing over it
+    const pairScene = [chassis, ...turretAt('A', 4.5, 1), ...turretAt('P', 0, -1, { ringR: 1.5 }).filter((q) => q.name !== 'deckP' && q.name !== 'postP')];
+    const pair = run(pairScene);
+    check('importer twin turret: a gear pair turning one turret is not two turrets', !!pair.l?.turret && !pair.l.second, J({ second: pair.l?.second }));
+    // rings of 2 in radius 4.6 in apart (0.6 in between them) are two turrets; 4.4 in apart (0.4 in) they are too
+    // close to turn apart (`TWIN_RING_CLEAR_IN`)
+    const gapScene = (gap: number) => [chassis, ...turretAt('A', gap / 2, -1, { ringR: 2, deck: 1.6, off: 0.6 }), ...turretAt('B', -gap / 2, 1, { ringR: 2, deck: 1.6, off: -0.6 })];
+    const apart = run(gapScene(4.6));
+    const close = run(gapScene(4.4));
+    check(
+      'importer twin turret: rings 0.6 in apart are two turrets, each row its own ring, deck and plate; 0.4 in apart they are one',
+      !!apart.l?.second && apart.turrets.length === 2 && apart.turrets.every((t, i) => t.names.filter((nm) => !nm.startsWith('hood')).every((nm) => nm.endsWith(i ? 'B' : 'A'))) && !close.l?.second,
+      J({ apart: apart.turrets, close: close.l?.second }),
+    );
+    // a second hooded wheel on the FIRST turret's deck, over a round plate lying on it: one turret with two heads
+    const deckScene = [
+      chassis,
+      ...turretAt('A', 0, 1, { ringR: 2.5, deck: 6, off: 0 }),
+      ...turretAt('B', -4.8, -1, { ringR: 1.6, post: false, deck: 0.1 }).filter((q) => !q.name.startsWith('deck')).map((q) => (q.name === 'ringB' ? synth.cylZ('ringB', C, -4.8, 0, 1.6, 8.2, 8.5, 48) : q)),
+    ];
+    const onDeck = run(deckScene);
+    check('importer twin turret: a second launcher standing on the first turret’s deck is part of that turret, not a second one', !!onDeck.l?.turret && !onDeck.l.second && onDeck.turrets.length === 1, J({ second: onDeck.l?.second, turrets: onDeck.turrets }));
+    // THE INVARIANT: on every scene, the build (as the editor makes it) says double exactly when the search
+    // gives two turret rows, and no body is in both
+    const bad: string[] = [];
+    for (const [label, prisms] of [['two', twoScene], ['spare', spareScene], ['pair', pairScene], ['apart', gapScene(4.6)], ['close', gapScene(4.4)], ['deck', deckScene], ['one', [chassis, ...turretAt('A', 4.5, 1)]]] as [string, Prism[]][]) {
+      const parts = partsOf(prisms);
+      const cad = motion.readBuild(parts, new Set(), D);
+      const built = em.buildFromCad('biobuzz', { ...BB_DEFAULT_SPEC, name: 'x' } as never, cad);
+      const double = !!built && bbLauncherOf(built.spec, BB_HOOD_DEFAULT_DEG).kind === 'twinturret';
+      const rows = cad.launcher
+        ? findMoving(parts, { kind: 'motion', wheels: WHEELS, drivetrain: 'mecanum', wheelDiaIn: 4, have: [], intakes: [], shooter: cad.launcher.at, turret: !!cad.launcher.turret, twin: double, rampIntake: false, elementD: D })
+        : [];
+      const tr = rows.filter((g) => g.role === 'turret');
+      const shared = tr.length === 2 && tr[0].bodies.some((x) => tr[1].bodies.includes(x));
+      if (double !== (tr.length === 2) || shared) bad.push(`${label}: double ${double}, ${tr.length} turret rows${shared ? ', a shared body' : ''}`);
+    }
+    check('importer twin turret: on every scene the build says double exactly when there are two turret rows, and no body is in both', bad.length === 0, bad.join('; '));
+    // LAUNCHER SWITCHED in the editor (`launcherSwitch`): Double turret to Turret and back searches the launcher's
+    // rows again, a row the player edited stays, and one Undo takes back the build and the rows together
+    {
+      const H = await import('../src/robotImport/ui/editorHistory');
+      const { defaultImportSetup } = await import('../src/robotImport/geometry');
+      const prisms = [...twoScene, synth.box('arm', C, -2, 2, 7, 8, 4, 6)];
+      const parts = partsOf(prisms);
+      const cad = motion.readBuild(parts, new Set(), D);
+      const specD = em.buildFromCad('biobuzz', { ...BB_DEFAULT_SPEC, name: 'x' } as never, cad)!.spec;
+      const lD = bbLauncherOf(specD, BB_HOOD_DEFAULT_DEG);
+      const specT = { ...specD, bbMech: { ...specD.bbMech!, launcher: { ...lD, kind: 'turret' as const } } };
+      const edited = { role: 'swing' as const, bodies: [prisms.length - 1] };
+      type MG = import('../src/robotImport/types').MotionGroup;
+      const searchFor = (have: MG[], twin: boolean) => findMoving(parts, { kind: 'motion', wheels: WHEELS, drivetrain: 'mecanum', wheelDiaIn: 4, have, intakes: [], shooter: cad.launcher!.at, turret: true, twin, rampIntake: false, elementD: D });
+      const rowsD = [edited, ...searchFor([edited], true)];
+      const doc0 = {
+        v: 1, key: 'biobuzz:new', game: 'biobuzz', id: '0123456789abcdef', editId: null, step: 3,
+        setup: { ...defaultImportSetup({ massLb: 30 }), motion: rowsD }, detected: null, mech: null, spec: specD,
+        source: null, savedModel: false, created: null, sourceName: null, updated: 0,
+      } as never as Parameters<typeof H.applyEdit>[0];
+      // what `editSpec` does: the build changes as the player's step, then the rows land on it
+      const flip = (d0: typeof doc0, h0: Parameters<typeof H.applyEdit>[1], to: typeof specD, t: number) => {
+        const sw = em.launcherSwitch('biobuzz', d0.spec, to, d0.setup.motion);
+        const e1 = H.applyEdit(d0, h0, (d) => ({ ...d, spec: to }), { label: 'Mechanisms' }, t)!;
+        return sw ? H.applyEdit(e1.doc, e1.history, (d) => ({ ...d, setup: { ...d.setup, motion: em.withLauncherRows(sw.kept, searchFor(sw.kept, sw.twin)) } }), 'auto', t + 1)! : e1;
+      };
+      const turrets = (d: typeof doc0): number => (d.setup.motion ?? []).filter((g) => g.role === 'turret').length;
+      const keeps = (d: typeof doc0): boolean => JSON.stringify((d.setup.motion ?? []).find((g) => !g.found)) === JSON.stringify(edited);
+      const toT = flip(doc0, undefined, specT, 1000);
+      const toD = flip(toT.doc, toT.history, specD, 2000);
+      check('importer twin turret: Double turret switched to Turret gives one turret row, and back to Double two; the edited row stays both times', turrets(doc0) === 2 && turrets(toT.doc) === 1 && turrets(toD.doc) === 2 && keeps(toT.doc) && keeps(toD.doc), J({ rows: [turrets(doc0), turrets(toT.doc), turrets(toD.doc)], keeps: [keeps(toT.doc), keeps(toD.doc)] }));
+      check('importer twin turret: back to Double the rows are those a fresh search gives', JSON.stringify(toD.doc.setup.motion) === JSON.stringify(rowsD), J({ fresh: rowsD.length, now: toD.doc.setup.motion?.length }));
+      const back = H.undoDoc(toT.doc, toT.history, 3000)!;
+      check('importer twin turret: one Undo after the switch puts back the build and the rows together', JSON.stringify(back.doc.spec) === JSON.stringify(specD) && JSON.stringify(back.doc.setup.motion) === JSON.stringify(rowsD), '');
+      check('importer twin turret: a change that is not between Turret and Double turret searches nothing', em.launcherSwitch('biobuzz', specD, { ...specD, massLb: 31 }, rowsD) === null && em.launcherSwitch('decode', specD, specT, rowsD) === null, '');
+    }
+  }
+
+  // ---- 2026-12-20: a ramp stood up on a pair of servo hubs at the robot's sides ----
+  {
+    const D0 = 2.8;
+    // two servos low at the front sides, a hub on each, an arm up from each hub and a bar across their tips;
+    // `rightDx` moves the right side's servo, hub and arm along x (a pair that is not a mirror pair), `slices`
+    // splits the bar along x into that many pieces each stopping the next
+    type ArmOpts = { oneSide?: boolean; bar?: boolean; hubR?: number; rightDx?: number; slices?: number };
+    const scene = (armTop: number, o: ArmOpts = {}) => {
+      const prisms: Prism[] = [chassis];
+      for (const sg of o.oneSide ? [1] : [1, -1]) {
+        const y = (a: number, b: number): [number, number] => (sg > 0 ? [a, b] : [-b, -a]);
+        const dx = sg > 0 ? 0 : (o.rightDx ?? 0);
+        prisms.push(synth.box(sg > 0 ? 'servoL' : 'servoR', C, 3.6 + dx, 5.2 + dx, ...y(5, 5.8), 1.6, 5.9));
+        prisms.push(synth.cylY(sg > 0 ? 'hubL' : 'hubR', C, 4.5 + dx, 5.0, o.hubR ?? 0.5, ...y(5.8, 6.1), 24));
+        prisms.push(synth.box(sg > 0 ? 'armL' : 'armR', C, 4.0 + dx, 5.0 + dx, ...y(6.1, 6.4), 4.5, armTop));
+      }
+      const n = o.slices ?? 1;
+      if (o.bar !== false) for (let i = 0; i < n; i++) prisms.push(synth.box(n === 1 ? 'bar' : `bar${i}`, C, 5.0 + i / n, 5.0 + (i + 1) / n, -6.4, 6.4, armTop - 1, armTop));
+      return prisms;
+    };
+    const stow = (prisms: Prism[]) => motion.findStowedArm(partsOf(prisms), 'front', new Set());
+    const up = scene(11.5);
+    const upArm = stow(up);
+    const names = (upArm?.bodies ?? []).map((b) => up[b].name).sort();
+    check(
+      'importer ramp: arms stood up on a pair of servo hubs at the front sides, a bar across their tips, are a ramp deploying forward and down to the floor (not the servos or hubs)',
+      !!upArm && J(names) === J(['armL', 'armR', 'bar']) && upArm.deployDeg > 90 && upArm.deployDeg <= 180 && Math.abs(upArm.pivot[0] - 4.5) < 0.05 && Math.abs(upArm.pivot[2] - 5.0) < 0.05,
+      J({ names, arm: upArm && { ...upArm, bodies: undefined } }),
+    );
+    check('importer ramp: arms too short to reach the floor swung down are no ramp', stow(scene(6.5)) === null, J(stow(scene(6.5))));
+    check('importer ramp: an arm on one side alone (no mirrored pair of pivots) is no stowed ramp', stow(scene(11.5, { oneSide: true })) === null, J(stow(scene(11.5, { oneSide: true }))));
+    check('importer ramp: an arm on each hub with nothing joining them across the robot is no stowed ramp', stow(scene(11.5, { bar: false })) === null, J(stow(scene(11.5, { bar: false }))));
+    check('importer ramp: the same arms on a pair of screws (no hub, horn or bearing) are no stowed ramp', stow(scene(11.5, { hubR: 0.1 })) === null, J(stow(scene(11.5, { hubR: 0.1 }))));
+    check('importer ramp: hubs 0.8 in apart along the robot are not a mirrored pair, and no stowed ramp', stow(scene(11.5, { rightDx: 0.8 })) === null, J(stow(scene(11.5, { rightDx: 0.8 }))));
+    // AT MOST 40 BODIES, what rides it included (`STOWED_MAX_BODIES`): the bar in 30 pieces is a ramp, in 45 not
+    const s30 = stow(scene(11.5, { slices: 30 }));
+    const s45 = stow(scene(11.5, { slices: 45 }));
+    check('importer ramp: a ramp of 32 bodies is one; of 47 it is past the cap and is none', s30?.bodies.length === 32 && s45 === null, J({ s30: s30?.bodies.length, s45: s45?.bodies.length }));
+    // a part that reaches out further than it stands up is no stowed ramp: arms rising 4 in, then running 6 in
+    // forward (each one body), a bar across on top of their ends
+    const lying: Prism[] = [chassis];
+    for (const sg of [1, -1]) {
+      const y = (a: number, b: number): [number, number] => (sg > 0 ? [a, b] : [-b, -a]);
+      lying.push(synth.box(sg > 0 ? 'servoL' : 'servoR', C, 3.6, 5.2, ...y(5, 5.8), 1.6, 5.9));
+      lying.push(synth.cylY(sg > 0 ? 'hubL' : 'hubR', C, 4.5, 5.0, 0.5, ...y(5.8, 6.1), 24));
+      lying.push(synth.box(sg > 0 ? 'armL' : 'armR', C, 4.0, 5.0, ...y(6.1, 6.4), 4.5, 9.0));
+      lying.push(synth.box(sg > 0 ? 'reachL' : 'reachR', C, 5.0, 11.0, ...y(6.1, 6.4), 8.0, 9.0));
+    }
+    lying.push(synth.box('bar', C, 10.0, 11.0, -6.4, 6.4, 9.0, 10.0));
+    // (each reach is its arm's body)
+    const lyingArm = motion.findStowedArm(partsOf(lying, (i) => (lying[i].name.startsWith('reach') ? i - 1 : i)), 'front', new Set());
+    check('importer ramp: arms that reach forward further than they stand up are no stowed ramp', lyingArm === null, J(lyingArm));
+    // the build read: with a sweeper at the front, the stowed ramp makes it a ramp intake, as if picked
+    const em = await import('../src/robotImport/ui/editorModel');
+    const { BB_DEFAULT_SPEC } = await import('../src/games/biobuzz/coerce');
+    const { bbIntakeKindOf } = await import('../src/games/biobuzz/mechs');
+    const sweeper = [synth.cylY('roller', C, 7.4, 2.4, 1, -6, 6, 24), synth.cylY('rshaft', C, 7.4, 2.4, 0.15, -6.5, 6.5, 8)];
+    const built = (prisms: Prism[], wheelAxles?: Set<number>) => {
+      const cad = motion.readBuild(partsOf(prisms), new Set(), D0, wheelAxles ? { wheelAxles } : {});
+      const r = em.buildFromCad('biobuzz', { ...BB_DEFAULT_SPEC, name: 'x' } as never, cad);
+      return { cad, kind: r ? bbIntakeKindOf(r.spec) : null };
+    };
+    const tall = built([...scene(11.5), ...sweeper]);
+    check('importer ramp: a stowed ramp at the intake edge reads the build as a ramp intake there', tall.cad.intake?.edge === 'front' && !!tall.cad.intake.ramp && tall.cad.intake.rampEdge === 'front' && tall.kind === 'ramp', J({ intake: tall.cad.intake, kind: tall.kind }));
+    const low = built([...scene(6.5), ...sweeper]);
+    check('importer ramp: arms too short for a ramp leave the intake as it reads (a sweeper)', low.cad.intake?.edge === 'front' && !low.cad.intake.ramp && low.kind !== 'ramp', J({ intake: low.cad.intake, kind: low.kind }));
+    // hubs that are the drive wheels' axles are no ramp's pivots
+    const withSweeper = [...scene(11.5), ...sweeper];
+    const axles = new Set([withSweeper.findIndex((q) => q.name === 'hubL'), withSweeper.findIndex((q) => q.name === 'hubR')]);
+    const onAxles = built(withSweeper, axles);
+    check('importer ramp: arms on the drive wheels’ axles are no stowed ramp (the intake stays a sweeper)', !onAxles.cad.intake?.ramp && onAxles.kind !== 'ramp', J({ intake: onAxles.cad.intake, kind: onAxles.kind }));
+    // the ramp pivots on the intake roller's own shaft, its hubs on that shaft: the roller row holds the hubs,
+    // and the ramp is still read, in the build and in the moving-part search (without the roller's bodies)
+    const coax: Prism[] = [chassis];
+    for (const sg of [1, -1]) {
+      const y = (a: number, b: number): [number, number] => (sg > 0 ? [a, b] : [-b, -a]);
+      coax.push(synth.box(sg > 0 ? 'plateL' : 'plateR', C, 3.6, 7.6, ...y(6.6, 6.9), 1.6, 4.0));
+      coax.push(synth.cylY(sg > 0 ? 'hubL' : 'hubR', C, 6.5, 3.0, 0.5, ...y(5.8, 6.1), 24));
+      coax.push(synth.box(sg > 0 ? 'armL' : 'armR', C, 6.0, 7.0, ...y(6.1, 6.4), 3.5, 11.5));
+    }
+    coax.push(synth.box('bar', C, 7.0, 8.0, -6.4, 6.4, 10.5, 11.5));
+    coax.push(synth.cylY('roller', C, 6.5, 3.0, 1, -5, 5, 24), synth.cylY('rshaft', C, 6.5, 3.0, 0.15, -6.9, 6.9, 8));
+    const coaxBuilt = built(coax);
+    const { findMoving } = await import('../src/robotImport/findMoving');
+    const coaxRows = findMoving(partsOf(coax), { kind: 'motion', wheels: [{ x: 6, y: 6 }, { x: 6, y: -6 }, { x: -6, y: 6 }, { x: -6, y: -6 }], drivetrain: 'mecanum', wheelDiaIn: 4, have: [], intakes: [{ edge: 'front', from: -6, to: 6, ramp: true }], shooter: null, turret: false, rampIntake: true, elementD: D0 });
+    const coaxRamp = coaxRows.find((g) => g.role === 'ramp');
+    const rollerNames = new Set(['roller', 'rshaft']);
+    check(
+      'importer ramp: a ramp pivoting on the intake roller’s shaft is read in the build and found as a ramp row that holds none of the roller’s bodies',
+      !!coaxBuilt.cad.intake?.ramp && coaxBuilt.kind === 'ramp' && !!coaxRamp && coaxRamp.bodies.some((b) => coax[b].name === 'bar') && !coaxRamp.bodies.some((b) => rollerNames.has(coax[b].name)),
+      J({ intake: coaxBuilt.cad.intake, kind: coaxBuilt.kind, rows: coaxRows.map((g) => ({ role: g.role, names: g.bodies.map((b) => coax[b].name) })) }),
+    );
+  }
 }
 
 /**
@@ -52891,6 +53215,65 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     before.over && before.block && !after.over && !after.block && after.size[0] <= 18,
     JSON.stringify({ before, after }),
   );
+}
+
+// A ROBOT UP TO A QUARTER INCH OVER 18 IN IS SAVED (2026-12-20, `ROBOT_TOL_IN`): shown 18.2 in or less it saves
+// with a note and drives as 18 in (the footprint clipped, so the room's coercer leaves it alone); 18.3 blocks as
+// before; nothing is offered to fold; under 18 in nothing changes
+{
+  const synth = await import('./robot-import/synthRobot');
+  const geo = await import('../src/robotImport/geometry');
+  const motion = await import('../src/robotImport/motion');
+  const { coerceImported } = await import('../src/sim/imported');
+  const J = (v: unknown): string => JSON.stringify(v);
+  const C: [number, number, number] = [0.5, 0.5, 0.5];
+  const setup = { ...geo.defaultImportSetup(), units: 'mm' as const, up: '+z' as const };
+  // a chassis L long and W wide, with a nub on its front so the footprint is not a rectangle
+  const robot = (L: number, W: number, stray = false) => {
+    const prisms = [synth.box('chassis', C, -L / 2, L / 2 - 0.5, -W / 2, W / 2, 0, 4), synth.box('nub', C, L / 2 - 0.5, L / 2, -2, 2, 0, 3)];
+    // (a small part drawn apart from the robot, 3 in past its front)
+    if (stray) prisms.push(synth.box('stray', C, L / 2 + 3, L / 2 + 4, -0.5, 0.5, 1, 2));
+    const parts = synth.synthParts(prisms, synth.FRAMES.cadMm).map((p, i) => ({ ...p, body: new Uint32Array(p.positions.length / 3).fill(i) })) as unknown as import('../src/robotImport/geometry').MeshPart[];
+    const m = geo.measureParts(parts, setup, { format: 'stl' }).measurement;
+    const d = geo.buildDescriptor({ id: '0123456789abcdef', measurement: m });
+    const b = geo.bbox(d.hull);
+    return { m, d, ext: [b.maxX - b.minX, b.maxY - b.minY], codes: m.checks.map((c) => c.code), note: m.checks.find((c) => c.code === 'size-tolerated') };
+  };
+  const at18 = robot(18, 14);
+  check('importer size: 18.0 in fits, no note, the footprint as measured', !at18.codes.includes('oversize') && !at18.note && Math.abs(at18.ext[0] - 18) < 0.02 && J(coerceImported(at18.d)?.hull) === J(at18.d.hull), J({ codes: at18.codes, ext: at18.ext }));
+  const one = robot(18.1, 14);
+  check('importer size: 18.1 in long saves with the note "18.1 in long. It drives as 18 in.", a warning, not a block', !one.codes.includes('oversize') && one.note?.level === 'warn' && one.note.message === '18.1 in long. It drives as 18 in.', J(one.m.checks));
+  const two = robot(18.1, 18.2);
+  check(
+    'importer size: 18.1 × 18.2 in saves, the note names both sides, and drives as 18 × 18 in',
+    !two.codes.includes('oversize') && two.note?.message === '18.1 in long, 18.2 in wide. It drives as 18 in.' && Math.abs(two.ext[0] - 18) < 1e-9 && Math.abs(two.ext[1] - 18) < 1e-9,
+    J({ checks: two.m.checks, ext: two.ext }),
+  );
+  // at the top of the band (18.245 and 18.249 in, which the 1/64 in grid rounds to 18.25) still clipped, not scaled
+  for (const L of [18.245, 18.249]) {
+    const r = robot(L, 14);
+    check(`importer size: ${L} in saves with the note and drives clipped to 18 in, the width unchanged`, !r.codes.includes('oversize') && r.note?.message === '18.2 in long. It drives as 18 in.' && Math.abs(r.ext[0] - 18) < 1e-9 && Math.abs(r.ext[1] - 14) < 1e-9, J({ checks: r.m.checks, ext: r.ext }));
+  }
+  // a floating part makes it too long; without it the robot is 18.1 in, inside the tolerance: the block names
+  // the part and sends the player to Parts (it would save once the part is deleted)
+  const floated = robot(18.1, 14, true).m.checks.find((c) => c.code === 'oversize');
+  check('importer size: a floating part over a robot 18.1 in long: the block sends to Parts, as the robot saves without it', !!floated && floated.focus === 'ri-parts' && /with 1 part that floats apart from it, and 18\.1 × 14\.0 × 4\.0 in without it\. Delete it under Parts/.test(floated.message), J(floated));
+  const coerced = coerceImported(two.d);
+  check('importer size: the room takes a tolerated robot’s footprint as it is (no rescale)', !!coerced && J(coerced.hull) === J(two.d.hull), J({ hull: two.d.hull, coerced: coerced?.hull }));
+  const past = robot(18.3, 14);
+  check(
+    'importer size: 18.3 in is blocked as before, its footprint scaled to 18 in',
+    past.codes.includes('oversize') && past.m.checks.find((c) => c.code === 'oversize')?.level === 'block' && !past.note && Math.abs(past.ext[0] - 18) < 0.02 && Math.abs(past.ext[1] - (14 * 18) / 18.3) < 0.05,
+    J({ checks: past.m.checks, ext: past.ext }),
+  );
+  // nothing to fold: a ramp the file shows deployed to 18.2 in is inside the tolerance; to 18.4 in it is folded
+  const withRamp = (tip: number) => {
+    // (a chassis of several bodies: a fold is the end with few of them)
+    const posts = [-5, 5].flatMap((x) => [-5, 5].map((y) => synth.box(`post${x}${y}`, C, x - 1, x + 1, y - 1, y + 1, 1, 4)));
+    const prisms = [synth.box('chassis', C, -6, 6, -6, 6, 0, 1), ...posts, synth.box('ramp', C, 6, tip, -5, 5, 0.5, 1)];
+    return synth.synthParts(prisms).map((p, i) => ({ ...p, indices: null, body: new Uint32Array(p.positions.length / 3).fill(i) })) as unknown as import('../src/robotImport/geometry').MeshPart[];
+  };
+  check('importer size: a robot 18.2 in long is offered nothing to fold; 18.4 in long, its ramp is', motion.findOverhang(withRamp(12.2), new Set(), 18, []) === null && motion.findOverhang(withRamp(12.4), new Set(), 18, []) !== null, '');
 }
 
 // a file's ground plate is deleted as it is read: gone from the mesh and the hull, listed as deleted; a

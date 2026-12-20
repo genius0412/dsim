@@ -30,6 +30,8 @@ const BASE = `http://localhost:${argOf('port', '5194')}`;
 const FILE = path.resolve(argOf('file', ''));
 const OUT = path.resolve(argOf('out', 'scratch/cadfield'));
 const GAME = argOf('game', 'biobuzz');
+// `--camera chase`: the drive's camera (the player's own setting, `decodesim.camera`)
+const CAMERA = argOf('camera', '');
 const DETAILS = argOf('details', 'Light,Full').split(',').filter(Boolean);
 const PHASES = argOf('phases', 'import,drive').split(',').filter(Boolean);
 const GPU = flag('gpu');
@@ -37,6 +39,9 @@ const GPU = flag('gpu');
 // read Review again and carry on to Save when it is then enabled
 const FIX_FLOATING = flag('fixFloating');
 const TAG = argOf('tag', 'r');
+// `--launcher "Single turret,Double turret"`: before Review, pick each launcher in turn in Mechanisms and read the
+// Moving parts rows after each (the turret rows are searched again on a switch between the two)
+const LAUNCHERS = argOf('launcher', '').split(',').filter(Boolean);
 // `--effects standard`: the drive's graphics stay Low but with this effects level (Low's `minimal` turns
 // no wheel), so a 3D drive can show the import's wheels turning
 const EFFECTS = argOf('effects', '');
@@ -250,6 +255,24 @@ app.whenReady().then(async () => {
       d.modelShot = await shot(`${p}-model`);
       d.cams = await cams(p);
       d.steps = await walkSteps(p);
+      if (LAUNCHERS.length) {
+        const rowsNow = () => js(`[...document.querySelectorAll('.ds-import-body')].map((b) => b.innerText).join('\\n').split('\\n').map((l) => l.trim()).filter((l) => /^(Turret|Flywheel)( \\d+)?$/.test(l))`);
+        const tab = async (name, i) => { if ((await click('.ds-import-tabs .ds-tab, .ds-import-steps .ds-tab', name, false)) !== 'ok') await js(`document.querySelectorAll('.ds-import-steps .ds-tab')[${i}]?.click()`); await sleep(1500); };
+        await tab('Moving parts', 3);
+        d.launcherSwitch = [{ launcher: 'as read', rows: await rowsNow() }];
+        for (const [k, label] of LAUNCHERS.entries()) {
+          await tab('Mechanisms', 2);
+          const r = await click('.ds-import-body button, .ds-import-body [role=radio], .ds-import-body .ds-opt', label, false);
+          await sleep(2500);
+          await waitFinding(`after the launcher switch to ${label}`);
+          await tab('Moving parts', 3);
+          d.launcherSwitch.push({ launcher: label, click: r, rows: await rowsNow(), shot: await shot(`${p}-launcher-${k}`) });
+          log('launcher switch', JSON.stringify(d.launcherSwitch[d.launcherSwitch.length - 1]));
+        }
+        await tab('Review', 4);
+        await until(`!/Preparing|Measuring|Looking/.test(document.querySelector('.ds-import-body .ds-panel-title')?.textContent ?? '')`, 300000);
+        await sleep(800);
+      }
       d.review = await js(`({ title: document.querySelector('.ds-import-body .ds-panel-title')?.textContent?.trim(), items: [...document.querySelectorAll('.ds-import-checks li')].map((l) => l.className + ': ' + l.textContent.replace(/\\s+/g, ' ').trim()), save: (() => { const b = [...document.querySelectorAll('.ds-import-foot .ds-btn')].find((x) => /^Save/.test(x.textContent.trim())); return b ? { disabled: b.disabled, title: b.title } : null; })() })`);
       log('review', JSON.stringify(d.review));
       dump();
@@ -357,7 +380,7 @@ app.whenReady().then(async () => {
         const dv = { robot: rec.name, detail: p, view };
         results.drives.push(dv);
         log(`\n== drive ${p} ${view}`);
-        await js(`localStorage.setItem('decodesim.view.v2', '${view}'); localStorage.setItem('decodesim.graphics', ${JSON.stringify(GFX)}); 1`);
+        await js(`localStorage.setItem('decodesim.view.v2', '${view}'); localStorage.setItem('decodesim.graphics', ${JSON.stringify(GFX)}); ${CAMERA ? `localStorage.setItem('decodesim.camera', '${CAMERA}'); ` : ''}1`);
         startPeaks();
         const tr = Date.now();
         await win.loadURL(`${BASE}/${GAME}/configure/robot/import/${rec.id}`);
@@ -410,6 +433,61 @@ app.whenReady().then(async () => {
         dv.frames = ft.length ? { n: ft.length, medianMs: +ft[ft.length >> 1].toFixed(2), p95Ms: +ft[Math.floor(ft.length * 0.95)].toFixed(2), maxMs: +ft[ft.length - 1].toFixed(2) } : null;
         Object.assign(dv, await longTasks('window.__t4'));
         dv.shot2 = await shot(`${p}-drive-${view}-moved`);
+        // a ramp intake: Deploy ramp (its default key) out and back, the state and the 3D ramp node's angle each way
+        if (await js(`(() => { const c = ${ctl}; return !!c && c.world.robots[0].spec.bbMech?.intake?.kind === 'ramp'; })()`)) {
+          const rampState = () => js(`(() => { const c = ${ctl}; const r = c && c.world.robots[0]; return r ? { out: !!r.bbRampOut, held: !!r.bbRampHeld } : null; })()`);
+          const press = async () => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Z' }); await sleep(150); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Z' }); await sleep(1800); };
+          dv.ramp0 = await rampState();
+          await press();
+          dv.rampOut = await rampState();
+          if (view === '3d') dv.rampNodesOut = ((await spins())?.nodes ?? []).filter((n) => n.role === 'ramp' || n.role === 'fold');
+          dv.shotRamp = await shot(`${p}-drive-${view}-ramp`);
+          await press();
+          dv.rampBack = await rampState();
+          if (view === '3d') dv.rampNodesBack = ((await spins())?.nodes ?? []).filter((n) => n.role === 'ramp' || n.role === 'fold');
+        }
+        // a launcher: aim assist off, a POLLEN and the robot's own NECTAR put in the hopper (a double turret
+        // throws one from each), fire held; the elements in flight, the turret headings and the 3D turret nodes
+        if (GAME === 'biobuzz' && (await js(`(() => { const c = ${ctl}; const k = c && c.world.robots[0].spec.bbMech?.launcher?.kind; return !!k && k !== 'none'; })()`))) {
+          const turretState = () => js(`(() => { const c = ${ctl}; const r = c && c.world.robots[0]; if (!r) return null; const d = (v) => (typeof v === 'number' ? +(v * 180 / Math.PI).toFixed(1) : null); return { kind: r.spec.bbMech?.launcher?.kind, chassis: d(r.heading), turret: d(r.turretHeading), turret2: d(r.bbTurret2Heading), hopper: [...r.hopper], flying: c.world.balls.filter((b) => b.state.kind === 'flight').map((b) => ({ color: b.color, x: +b.pos.x.toFixed(1), y: +b.pos.y.toFixed(1), z: +(b.z ?? 0).toFixed(1) })) }; })()`);
+          const turretNodes = async () => (view === '3d' ? ((await spins())?.nodes ?? []).filter((n) => n.role === 'turret') : null);
+          dv.turret0 = await turretState();
+          dv.turretNodes0 = await turretNodes();
+          // turn the chassis: a turret that holds its aim turns against it
+          win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'E' });
+          await sleep(700);
+          win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'E' });
+          await sleep(900);
+          dv.turret1 = await turretState();
+          dv.turretNodes1 = await turretNodes();
+          // fire what the hopper holds (the preloads), then a POLLEN and the robot's own NECTAR, fire again: a
+          // double turret throws the NECTAR from its second turret
+          const fire = async (label) => {
+            win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
+            let peak = null;
+            let pic = null;
+            for (let i = 0; i < 10; i++) {
+              await sleep(120);
+              const s = await turretState();
+              if (s && (!peak || s.flying.length > peak.flying.length)) peak = s;
+              if (s && s.flying.length && i >= 2 && !pic) pic = await shot(`${p}-drive-${view}-${label}`);
+            }
+            win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
+            if (!pic) pic = await shot(`${p}-drive-${view}-${label}`);
+            await sleep(1500);
+            return { peak, pic };
+          };
+          await js(`(() => { const c = ${ctl}; const r = c && c.world.robots[0]; if (r) r.aimAssist = false; return 1; })()`);
+          const f1 = await fire('shot');
+          dv.fired = f1.peak;
+          dv.shotFire = f1.pic;
+          dv.loaded = await js(`(async () => { const c = ${ctl}; const r = c && c.world.robots[0]; if (!r) return null; const el = await import('/src/games/biobuzz/elements.ts'); const want = ['yellow', r.alliance === 'red' ? 'red' : 'blue']; const got = []; for (const color of want) { const b = c.world.balls.filter((x) => x.state.kind !== 'held' && x.state.kind !== 'flight' && x.color === color).sort((p, q) => (p.state.kind === 'ground' ? 0 : 1) - (q.state.kind === 'ground' ? 0 : 1) || Math.hypot(p.pos.x - r.pos.x, p.pos.y - r.pos.y) - Math.hypot(q.pos.x - r.pos.x, q.pos.y - r.pos.y))[0]; let ok = !!b && el.capturePollen(c.world, r, b); if (b && !ok && r.hopper.length < 4) { b.state = { kind: 'held', robot: r.id, slot: r.hopper.length, lx: 0, ly: 0, side: 0 }; b.vel = { x: 0, y: 0 }; b.z = 0; b.vz = 0; r.hopper.push(b.color); ok = 'placed'; } got.push(color + ':' + ok); } return { got, hopper: [...r.hopper] }; })()`);
+          await sleep(300);
+          const f2 = await fire('shot2');
+          dv.fired2 = f2.peak;
+          dv.shotFire2 = f2.pic;
+          dv.turret2 = await turretState();
+        }
         Object.assign(dv, stopPeaks());
         dv.consoleErrors = results.console.filter((l) => /^(error|3):/.test(l)).length;
         log(JSON.stringify(dv));

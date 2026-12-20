@@ -18,6 +18,7 @@ import {
   findEdgeRollers,
   findFlywheelGroups,
   findIntakeArm,
+  findStowedArm,
   findLauncherFeed,
   findOverhang,
   transmissionShaft,
@@ -27,6 +28,9 @@ import {
   findBeltDriven,
   findTurretGears,
   turretAxis,
+  turretThrow,
+  turretThrows,
+  deriveMotion,
   findTurretGroup,
   findTurretRing,
   findWheelGroups,
@@ -42,7 +46,7 @@ import {
 import { motorFromName, motorKey, stageFromName } from './motorNames';
 import { strayParts } from './floating';
 import { findHood } from './hood';
-import type { HoodSetup, MotionGroup, MotorChoice } from './types';
+import type { HoodSetup, MotionGroup, MotionPart, MotorChoice } from './types';
 
 type V3 = [number, number, number];
 
@@ -94,6 +98,8 @@ export interface MotionSearch extends WheelInputs {
   shooter: V3 | null;
   /** the launcher sits on a turret, so one is worth looking for */
   turret: boolean;
+  /** the build is a double turret (BIOBUZZ), so a second turret is looked for: rows and build agree on the count */
+  twin?: boolean;
   /** the build's intake is a ramp (BIOBUZZ), so a deployed or tucked-in arm is one */
   rampIntake: boolean;
   elementD: number;
@@ -152,7 +158,8 @@ export function runSearch(all: readonly MeshPart[], s: Search): Found {
   }
   const rows = wheelGroups(parts, s);
   const wheels = new Set(rows.flatMap((g) => g.bodies));
-  const cad = readBuild(parts, wheels, s.elementD, { solids: s.solids, keep: driveWheelsKnown(s) ? wheelAxleBodies(parts, rows) : new Set() });
+  const wheelAxles = rows.length ? wheelAxleBodies(parts, rows) : new Set<number>();
+  const cad = readBuild(parts, wheels, s.elementD, { solids: s.solids, keep: driveWheelsKnown(s) ? wheelAxles : new Set(), wheelAxles });
   const axles = s.axles && s.wheels ? wheelAxleVotes(parts, s.wheels) : { x: 0, y: 0 };
   return { kind: 'build', cad, axles };
 }
@@ -298,30 +305,39 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch, read: { 
   // where an element is carried to: the flywheel the model shows, where there is one; else the
   // launcher's placed point
   let launcherAt: V3 | null = null;
+  // each turret row found (its index in `out`) and the way its shot leaves (`turretThrow`)
+  const throws: { at: number; dir: readonly number[] }[] = [];
   if (s.shooter) {
     const cad = readLauncher(parts, taken(), s.elementD);
     const at: V3 = cad ? cad.at : s.shooter;
-    const exit = cad?.shot?.release;
     launcherAt = at;
-    // the flywheels before the turret: they stand on it, and it would take them (Offset's transfer
-    // roller under the ring was offered as its flywheel, 2026-10-04); on a turret, none below its ring
-    // (a ring over the exit has them under it, on the frame)
+    // every turret the launcher read (a double turret's second has its own ring, wheel and hood), in the
+    // order the build places them (`shooter`, then `shooter2`), each from the bodies the ones before left
     const turret = s.turret && !have.some((g) => g.role === 'turret');
-    const ring = turret ? findTurretRing(parts, at, taken(), exit, s.elementD) : null;
-    const wheels = have.some((g) => g.role === 'flywheel') ? [] : findFlywheelGroups(parts, at, taken(), ring && !ring.above ? ring.z0 : -Infinity);
-    if (turret) {
-      const t = findTurretGroup(parts, at, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)]), exit, s.elementD);
-      if (t) {
-        // the frame's gears meshed with its ring turn as it turns, and do not ride it (`findTurretGears`)
-        // about the axis the turret turns on (its truest circle, `turretAxis`), not its ring's box: a sector
-        // gear's box is off its axis, and the pinion's ratio was read off the wrong centre
-        const axis = ring ? (turretAxis(parts, t.bodies) ?? ([ring.c[0], ring.c[1]] as const)) : null;
-        const gears = axis ? findTurretGears(parts, have.length + out.length, t.bodies, axis, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)])) : [];
-        const off = new Set(gears.flatMap((g) => g.bodies));
-        out.push({ ...t, bodies: t.bodies.filter((b) => !off.has(b)) }, ...gears);
+    const heads = [{ at, exit: cad?.shot?.release, dir: cad?.shot?.dir }, ...(turret && s.twin && cad?.second ? [{ at: cad.second.at, exit: cad.second.shot.release, dir: cad.second.shot.dir }] : [])];
+    for (const [hi, h] of heads.entries()) {
+      // the flywheels before the turret: they stand on it, and it would take them (a transfer roller
+      // under a ring was offered as its flywheel, 2026-10-04); on a turret, none below its ring (a ring
+      // over the exit has them under it, on the frame)
+      const ring = turret ? findTurretRing(parts, h.at, taken(), h.exit, s.elementD) : null;
+      // a second head whose ring the first turret took is that turret's: no second row
+      if (hi > 0 && !ring) break;
+      const wheels = have.some((g) => g.role === 'flywheel') ? [] : findFlywheelGroups(parts, h.at, taken(), ring && !ring.above ? ring.z0 : -Infinity);
+      if (turret) {
+        const t = findTurretGroup(parts, h.at, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)]), h.exit, s.elementD);
+        if (t) {
+          // the frame's gears meshed with its ring turn as it turns, and do not ride it (`findTurretGears`)
+          // about the axis the turret turns on (its truest circle, `turretAxis`), not its ring's box: a sector
+          // gear's box is off its axis, and the pinion's ratio was read off the wrong centre
+          const axis = ring ? (turretAxis(parts, t.bodies) ?? ([ring.c[0], ring.c[1]] as const)) : null;
+          const gears = axis ? findTurretGears(parts, have.length + out.length, t.bodies, axis, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)])) : [];
+          const off = new Set(gears.flatMap((g) => g.bodies));
+          if (h.dir) throws.push({ at: out.length, dir: h.dir });
+          out.push({ ...t, bodies: t.bodies.filter((b) => !off.has(b)) }, ...gears);
+        }
       }
+      out.push(...wheels);
     }
-    out.push(...wheels);
   }
   // what stays with the robot though a moving part's box holds it (an intake's own arm beside a ramp)
   const fixed = new Set<number>([...still, ...axles]);
@@ -346,6 +362,21 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch, read: { 
         break;
       }
     }
+    // a ramp stood up on a pair of pivots at the robot's sides (`findStowedArm`): on a ramp intake only, which is
+    // what the build read makes of one (`readBuild`), so a build with no ramp is not searched twice
+    if (s.rampIntake && !out.some((g) => g.role === 'ramp' || g.role === 'fold')) {
+      const flagged = intakes.filter((i) => i.ramp);
+      for (const i of flagged.length ? flagged : intakes) {
+        // a roller row may hold its pivot (its arms turn on the roller's hub), so rollers are not left out of the
+        // search, and the roller's own bodies stay in its row (wheel axles stay out)
+        const ax = wheelAxleBodies(parts, [...have, ...out]);
+        const rl = new Set([...have, ...out].filter((g) => g.role === 'roller').flatMap((g) => g.bodies));
+        const arm = findStowedArm(parts, i.edge, new Set([...taken(), ...ax].filter((b) => !rl.has(b) || ax.has(b))));
+        if (!arm || !arm.bodies.some((b) => !rl.has(b))) continue;
+        out.push({ role: 'ramp', bodies: arm.bodies.filter((b) => !rl.has(b)), filePose: 'folded', deployDeg: arm.deployDeg, axisBody: arm.shaft, found: true });
+        break;
+      }
+    }
   }
   // what a lift's stages push up as they rise: the payload hung from them (a chute on a Box Tube),
   // and the rollers it holds ride with it
@@ -363,14 +394,14 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch, read: { 
     const g = out[gi - have.length];
     out[gi - have.length] = { ...g, bodies: [...new Set([...g.bodies, ...add])].sort((a, b) => a - b) };
   }
-  // the rollers that feed the flywheel inside a found turret: out of the turret, riding it
-  const ti = out.findIndex((g) => g.role === 'turret');
-  if (ti >= 0) {
+  // the rollers that feed the flywheel inside each found turret: out of the turret, riding it
+  const turretAt = out.flatMap((g, i) => (g.role === 'turret' ? [i] : []));
+  // the hood first: a shaft whose gear drives the hood's sector is the hood's drive, not a feed roller
+  const hood = turretAt.length ? findHood(parts, [...have, ...out], s.elementD, undefined, s.solids).hood : null;
+  if (turretAt.length) read.hood = hood;
+  for (const ti of turretAt) {
     const turretRow = out[ti];
     const others = new Set([...have, ...out].filter((g) => g !== turretRow).flatMap((g) => g.bodies));
-    // the hood first: a shaft whose gear drives the hood's sector is the hood's drive, not a feed roller
-    const hood = findHood(parts, [...have, ...out], s.elementD, undefined, s.solids).hood;
-    read.hood = hood;
     // (and a shaft that only carries gears is a transmission, not a feed roller: it stays with the turret)
     const feed = withoutHoodDrive(findLauncherFeed(parts, turretRow.bodies, [...have, ...out].filter((g) => g.role === 'flywheel'), others, s.elementD), hood).filter((g) => !transmissionShaft(parts, g.bodies));
     if (feed.length) {
@@ -398,6 +429,15 @@ export function findMoving(parts: readonly MeshPart[], s: MotionSearch, read: { 
       out[gi - have.length] = { ...t, bodies: add.length ? [...own, ...add].sort((x, y) => x - y) : own };
     }
     out.push(...belts);
+  }
+  // which way each turret throws at rest, off its own hood's exit (`turretThrow`): the 3D scene draws it so
+  // (the rows measured once for every turret)
+  const found = [...have, ...out];
+  let measured: MotionPart[] | undefined;
+  for (const t of throws) {
+    if (out[t.at]?.role !== 'turret' || !turretThrows(t.dir)) continue;
+    const f = turretThrow(parts, found, have.length + t.at, t.dir, (measured ??= deriveMotion(parts, found, [], [0, 0, 0])));
+    if (f !== null) out[t.at] = { ...out[t.at], face: f };
   }
   return out;
 }

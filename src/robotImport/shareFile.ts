@@ -168,6 +168,7 @@ export function isMotionList(v: unknown): boolean {
         num(g.foldDeg) &&
         num(g.deployDeg) &&
         num(g.amount) &&
+        num(g.face) &&
         (g.follows === undefined || (isObj(g.follows) && row(g.follows.group, i) && Number.isFinite(g.follows.ratio))) &&
         (g.rideOn === undefined || row(g.rideOn, i)),
     )

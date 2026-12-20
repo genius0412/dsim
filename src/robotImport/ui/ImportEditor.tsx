@@ -49,6 +49,8 @@ import {
   leaveOutBodies,
   followFrame,
   keepEditedMotion,
+  launcherSwitch,
+  withLauncherRows,
   measuredTurretRing,
   sameFrame,
   turretOnRing,
@@ -1334,7 +1336,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
    * EVERY KIND OF MOVING PART the model shows, among the bodies `have` does not hold (`findMoving`):
    * the search's inputs, with the build turned into the flags it reads
    */
-  const motionSearch = (have: readonly MotionGroup[]): MotionSearch | null => {
+  const motionSearch = (have: readonly MotionGroup[], twinNow?: boolean): MotionSearch | null => {
     const w = wheelInputs();
     if (!normalised || !doc || !w) return null;
     const shooter = doc.mech?.shooter;
@@ -1345,6 +1347,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       intakes: doc.mech?.intakes ?? [],
       shooter: shooter && built ? [shooter.x, shooter.y, shooter.z] : null,
       turret: !!built && turretBuild(game, built.spec),
+      twin: twinNow ?? (game === 'biobuzz' && !!built && bbLauncherOf(built.spec, BB_HOOD_DEFAULT_DEG).kind === 'twinturret'),
       rampIntake: game === 'biobuzz' && !!built && bbIntakeKindOf(built.spec) === 'ramp',
       elementD: launchElementD(game),
       ...(doc.setup.solids?.length ? { solids: doc.setup.solids } : {}),
@@ -1512,6 +1515,19 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       if (f?.kind !== 'motion') return;
       // the found rows the player removed are found again: no longer removed
       update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: { ...d.setup, motion: [...kept, ...f.motion], motionFinder: MOTION_FINDER, removedFound: undefined, hood: f.hood } } : d), { label: COPY.edits.findMoving });
+    });
+  };
+  /** a Mechanisms change; Turret to Double turret and back also looks for the launcher's rows again
+   *  (`launcherSwitch`): they land on the same undo step, unless the build or the rows changed meanwhile */
+  const editSpec = (patch: Partial<RobotSpec>): void => {
+    const sw = built ? launcherSwitch(game, built.spec, { ...built.spec, ...patch }, motion) : null;
+    const motion0 = motion;
+    update((d) => ({ ...d, spec: { ...d.spec, ...patch } }), { label: COPY.edits.mechanisms, key: `spec:${Object.keys(patch).sort().join()}` });
+    const s = sw ? motionSearch(sw.kept, sw.twin) : null;
+    if (!sw || !s) return;
+    search(s, (f, current) => {
+      if (f?.kind !== 'motion') return;
+      update((d) => (d.setup.motion === motion0 && current(d) && (bbLauncherOf(d.spec, BB_HOOD_DEFAULT_DEG).kind === 'twinturret') === sw.twin ? { ...d, setup: { ...d.setup, motion: withLauncherRows(sw.kept, f.motion), hood: f.hood } } : d), 'auto');
     });
   };
   // a selected row is being edited: a click in the preview adds or takes out its parts
@@ -1796,7 +1812,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       <MechanismsStep
         game={game}
         spec={built.spec}
-        onSpec={(patch) => update((d) => ({ ...d, spec: { ...d.spec, ...patch } }), { label: COPY.edits.mechanisms, key: `spec:${Object.keys(patch).sort().join()}` })}
+        onSpec={editSpec}
         hull={m.hull}
         heightIn={m.heightIn}
         mech={doc.mech}

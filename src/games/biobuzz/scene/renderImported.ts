@@ -656,6 +656,8 @@ const TURRET_FACE_MIN_IN = 0.25;
  * (the element rises through the ring beside the wheel and leaves over it). None when no flywheel rides
  * it, its axle is upright, or it stands within `TURRET_FACE_MIN_IN` of the pivot across its throw: the
  * file's own pose stands, as before. Read off the stored parts, so every mesh ever stored gets it.
+ * ⚠️ A mesh that stores its turret's `face` (read at import off the hood's exit, `turretThrow`) is drawn by
+ * it: the guess drew a wheel that sits behind the ring and throws forward over it backwards (2026-12-20).
  */
 function turretFace(nodes: ImportedMotionNode[]): void {
   const by = new Map<THREE.Object3D, ImportedMotionNode>();
@@ -669,6 +671,11 @@ function turretFace(nodes: ImportedMotionNode[]): void {
   };
   for (const t of nodes) {
     if (t.info.role !== 'turret') continue;
+    // read at import off the hood's exit (`turretThrow`): the guess below is for a mesh baked before
+    if (t.info.face !== undefined) {
+      t.face = t.info.face;
+      continue;
+    }
     let fly: ImportedMotionNode | null = null;
     for (const f of nodes) if (f.info.role === 'flywheel' && carrier(f) === t && (!fly || f.info.radius > fly.info.radius)) fly = f;
     if (!fly) continue;

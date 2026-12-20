@@ -19,6 +19,7 @@ import {
   INCHES_PER_UNIT,
   LENGTH_UNITS,
   UP_AXES,
+  ROBOT_TOL_IN,
   type FloatingGroup,
   type FrontDetection,
   type ImportCheck,
@@ -40,7 +41,9 @@ export const HULL_QUANTUM = 1 / 64;
  * shows 18.0 is not over and one that shows 18.1 is (2026-12-19: a robot shown 18.0 long was called over).
  * Only for what the size line, the block and Fix say; the sim's hull scaling is its own.
  */
-export const overMax = (v: number): boolean => Math.round(v * 10) / 10 > ROBOT_MAX_IN;
+export const overMax = (v: number): boolean => Math.round(v * 10) > ROBOT_MAX_IN * 10;
+/** Is a side past the tolerance (`ROBOT_TOL_IN`), as shown: over 18.2 in blocks; 18.1 and 18.2 save and drive as 18 */
+export const overTol = (v: number): boolean => Math.round(v * 10) > Math.floor((ROBOT_MAX_IN + ROBOT_TOL_IN) * 10);
 /** a plan side this long or more, in both plan directions, is a robot drawn in centimetres and read as inches
  *  (10 in read as 25.4), inches */
 const CM_AS_IN_MIN = 25.4;
@@ -495,6 +498,26 @@ export function reduceHull(hull: readonly Vec2[], maxVerts: number): { hull: Vec
 }
 
 /** quantise every vertex to 1/64 in, then re-hull (quantising can make a vertex collinear) */
+/** a convex polygon cut to `lo` ≤ its `k` ≤ `hi` (two half-planes, Sutherland–Hodgman) */
+function clipSlab(poly: readonly Vec2[], k: 'x' | 'y', lo: number, hi: number): Vec2[] {
+  const half = (pts: readonly Vec2[], keep: (p: Vec2) => number): Vec2[] => {
+    const out: Vec2[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const c = pts[(i + 1) % pts.length];
+      const da = keep(a);
+      const dc = keep(c);
+      if (da >= 0) out.push(a);
+      if ((da >= 0) !== (dc >= 0)) {
+        const t = da / (da - dc);
+        out.push({ x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t });
+      }
+    }
+    return out;
+  };
+  return half(half(poly, (p) => p[k] - lo), (p) => hi - p[k]);
+}
+
 export function quantiseHull(hull: readonly Vec2[]): Vec2[] {
   return convexHull(hull.map((p) => ({ x: q64(p.x), y: q64(p.y) })));
 }
@@ -2417,7 +2440,7 @@ function offerCause(o: OrientedMeasure, setup: ImportSetup): { n: number; what: 
   });
   if (!Number.isFinite(min[0])) return null;
   const size = { length: max[0] - min[0], width: max[1] - min[1], height: boxes.raised ? max[2] : max[2] - min[2] };
-  const fits = !overMax(Math.max(size.length, size.width, size.height));
+  const fits = !overTol(Math.max(size.length, size.width, size.height));
   const count = (f: (g: FloatingGroup) => boolean): number => fl.reduce((s, g, i) => s + (pending[i] && f(g) ? g.bodies.length : 0), 0);
   const floats = count((g) => g.hangIn === undefined && g.pieceIn === undefined);
   const hangs = count((g) => g.hangIn !== undefined);
@@ -2480,7 +2503,13 @@ export function finishMeasure(o: OrientedMeasure, setup: ImportSetup): ImportMea
   if (empty) {
     checks.push({ code: 'empty', level: 'block', message: 'Couldn’t find any triangles in this file. Export the robot as a solid or mesh and try again.' });
   } else {
-    const over = (['length', 'width', 'height'] as const).filter((d) => overMax(size[d]));
+    const over = (['length', 'width', 'height'] as const).filter((d) => overTol(size[d]));
+    const tolerated = (['length', 'width', 'height'] as const).filter((d) => overMax(size[d]));
+    if (!over.length && tolerated.length) {
+      // within the tolerance (`ROBOT_TOL_IN`): a note, and the footprint drives as 18 in (`buildDescriptor`)
+      const word = { length: 'long', width: 'wide', height: 'tall' } as const;
+      checks.push({ code: 'size-tolerated', level: 'warn', message: `${tolerated.map((d) => `${fmtIn(size[d])} in ${word[d]}`).join(', ')}. It drives as 18 in.` });
+    }
     if (over.length) {
       const cause = offerCause(o, setup);
       const offered = cause?.fits ? cause : null;
@@ -2644,8 +2673,10 @@ export function mechModelToRobot(mech: ImportedMech, origin: Vec2): ImportedMech
 /**
  * THE CONTRACT SHAPE (plan §3.1) from a measurement. Robot-local inches, quantised to 1/64,
  * hull re-hulled after the shift (so `coerceImported` finds it already canonical), wheels clamped
- * into the hull, heights clamped to (0, 18]. A footprint over 18 in is scaled uniformly about the
- * origin exactly as the coercer would; the `oversize` check is what tells the player.
+ * into the hull, heights clamped to (0, 18]. A footprint over 18 in by no more than the tolerance
+ * (`ROBOT_TOL_IN`) is CLIPPED to 18 in about the middle of each long side (its bands too), so the room's
+ * coercer finds it inside the cube and never rescales it; one further over is scaled uniformly about the
+ * origin exactly as the coercer would, and the `oversize` check is what tells the player.
  */
 export function buildDescriptor(input: { id: string; measurement: ImportMeasurement; mech?: ImportedMech | null }): ImportedRobot {
   const m = input.measurement;
@@ -2654,7 +2685,21 @@ export function buildDescriptor(input: { id: string; measurement: ImportMeasurem
   const b = bbox(hull);
   const span = Math.max(b.maxX - b.minX, b.maxY - b.minY);
   let scale = 1;
-  if (span > ROBOT_MAX_IN) {
+  // the tolerated band: each side over 18 in cut to 18 in about its middle, on the grid. Judged on the
+  // measured size, as the gate is (the snapped hull can round a side of 18.249 in up to 18.25)
+  const slabs: { k: 'x' | 'y'; lo: number; hi: number }[] = [];
+  const tolerated = !overTol(m.size ? Math.max(m.size.length, m.size.width) : span) && span <= ROBOT_MAX_IN + ROBOT_TOL_IN + HULL_QUANTUM;
+  if (span > ROBOT_MAX_IN && tolerated) {
+    for (const k of ['x', 'y'] as const) {
+      const lo0 = k === 'x' ? b.minX : b.minY;
+      const hi0 = k === 'x' ? b.maxX : b.maxY;
+      if (hi0 - lo0 <= ROBOT_MAX_IN) continue;
+      const lo = Math.ceil(((lo0 + hi0) / 2 - ROBOT_MAX_IN / 2) / HULL_QUANTUM) * HULL_QUANTUM;
+      slabs.push({ k, lo, hi: lo + ROBOT_MAX_IN });
+    }
+    // (each cut adds at most one corner, so a hull clipped on four sides stays inside the corner cap)
+    hull = quantiseHull(slabs.reduce((h, sl) => clipSlab(h, sl.k, sl.lo, sl.hi), reduceHull(hull, MAX_HULL_VERTS - 4).hull));
+  } else if (span > ROBOT_MAX_IN) {
     scale = ROBOT_MAX_IN / span;
     hull = quantiseHull(hull.map((p) => ({ x: p.x * scale, y: p.y * scale })));
     // quantising can round a side back over by 1/64; shrink until it fits
@@ -2675,7 +2720,11 @@ export function buildDescriptor(input: { id: string; measurement: ImportMeasurem
     out.bands = m.bands.map((band) => ({
       z0: Math.min(heightIn, q64(band.z0)),
       z1: Math.min(heightIn, q64(band.z1)),
-      hull: scale === 1 ? band.hull.map((p) => ({ x: p.x, y: p.y })) : quantiseHull(band.hull.map((p) => ({ x: p.x * scale, y: p.y * scale }))),
+      hull: slabs.length
+        ? quantiseHull(slabs.reduce((h, sl) => clipSlab(h, sl.k, sl.lo, sl.hi), reduceHull(band.hull, MAX_BAND_VERTS - 4).hull))
+        : scale === 1
+          ? band.hull.map((p) => ({ x: p.x, y: p.y }))
+          : quantiseHull(band.hull.map((p) => ({ x: p.x * scale, y: p.y * scale }))),
       ...(band.cuts?.length ? { cuts: band.cuts.map((c) => moveCut(c, { x: 0, y: 0 }, scale)) } : {}),
     })).filter((band) => band.z1 > band.z0 && band.hull.length >= 3);
     if (!out.bands.length) delete out.bands;

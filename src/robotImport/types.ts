@@ -263,6 +263,10 @@ export interface MotionGroup {
   /** rides on another group (an arm on a slide, a claw on an arm): moves with it. An index into the
    *  setup's `motion`. */
   rideOn?: number;
+  /** `turret`: the way its launcher throws at rest, degrees counter-clockwise in plan from the way its
+   *  largest flywheel stands off its axis (`turretThrow`, read off the hood's exit). Frame-free: it turns
+   *  with the model. Absent: not read, and the 3D scene guesses from the flywheel (`turretFace`) */
+  face?: number;
 }
 
 /**
@@ -355,6 +359,14 @@ export const JOINT_DEFAULT_AMOUNT: Readonly<Record<'spin' | 'swing' | 'slide', n
 export const DEFAULT_DEPLOY_DEG = 90;
 
 /**
+ * ⚠️ **A ROBOT UP TO A QUARTER INCH OVER 18 IN IS SAVED** (2026-12-20, owner's decision, every game). A CAD
+ * model a hair over (a plate's chamfer, a bolt head) is not a robot to fold or to block: a side under
+ * 18 + this (shown as 18.2 in or less) saves with a note, and drives as 18 in (`buildDescriptor` clips the
+ * footprint to 18 in, so the room never rescales it). Past it the oversize block is as it was. Inches.
+ */
+export const ROBOT_TOL_IN = 0.25;
+
+/**
  * A moving part as MEASURED: MODEL frame, inches, in the STARTING pose (a ramp folded). A positive
  * turn about `axis` is the part's own sense: a wheel rolling the robot forward, a roller drawing in,
  * a flywheel throwing outward over its top, a turret turning left, a ramp deploying.
@@ -380,6 +392,8 @@ export interface MotionPart {
   amount?: number;
   /** moves as part `index` does (an index into the measured parts), times `ratio` */
   follows?: { index: number; ratio: number };
+  /** `turret`: the way it throws at rest, radians counter-clockwise in plan from +x (its row's `face`) */
+  face?: number;
 }
 
 /**
@@ -405,6 +419,10 @@ export interface StoredMotion {
   /** a wheel, roller, flywheel, turret, ramp or fold: the `SPIN_LINE` its axle was baked by. Absent on a mesh baked
    *  before it existed, whose axle the 3D scene reads again off the part itself (`restoreSpinLines`) */
   line?: number;
+  /** `turret`: the way its launcher throws at rest, radians counter-clockwise in the ROBOT's plan from its
+   *  front, in (-π, π]. Read at import off the hood's exit (`MotionPart.face`). Absent (a mesh baked before,
+   *  or none read): the 3D scene guesses it from the flywheel (`turretFace`) */
+  face?: number;
 }
 
 /**
@@ -439,6 +457,12 @@ const AMOUNT_MAX: Readonly<Record<'spin' | 'swing' | 'slide', number>> = { spin:
  * `AMOUNT_MAX`, ids and a follow's ratio in range. An older viewer reads a joint's unknown role as no
  * moving part at all, and draws it where it is.
  */
+/** an angle in (-π, π] */
+export function wrapPi(a: number): number {
+  const w = a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
+  return w <= -Math.PI ? w + 2 * Math.PI : w;
+}
+
 export function readStoredMotion(x: unknown): StoredMotion | null {
   if (!x || typeof x !== 'object') return null;
   const o = x as Record<string, unknown>;
@@ -459,6 +483,7 @@ export function readStoredMotion(x: unknown): StoredMotion | null {
   }
   const line = int(o.line, 64);
   if (line !== null) out.line = line;
+  if (out.role === 'turret' && typeof o.face === 'number' && Number.isFinite(o.face)) out.face = wrapPi(o.face);
   if (o.follow && typeof o.follow === 'object') {
     const f = o.follow as Record<string, unknown>;
     const fid = int(f.id, 64);
@@ -506,6 +531,7 @@ export const MAX_MESH_BYTES = 128 * 1024 * 1024;
 export type ImportCheckCode =
   | 'empty'
   | 'oversize'
+  | 'size-tolerated'
   | 'units-suspect'
   | 'up-uncertain'
   | 'no-floor'

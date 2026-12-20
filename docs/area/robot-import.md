@@ -1604,6 +1604,82 @@ the live nodes for each drivetrain and for a saved six-wheel import.
   Smoke: the blocks 'THE UP AXIS AND THE FLOOR WITH A FLOOR PLATE', 'A FOLD IS THE DEPLOYED PART ALONE',
   'A TURRET RING OVER THE FLYWHEELS', 'A PLATE DRAWN ALONG ITS AXIS IS NO BALL', and the 'drive gears:'
   and 'drive motor:' checks.
+- **2026-12-20, two more real team assemblies** (`MOTION_FINDER` 16). Two owner reports, both general, a second turret, and a size tolerance:
+  - **A turret throws where its hood sends the element** ("The shooter points the other direction"). The 3D
+    scene guessed a turret's facing from the side its flywheel stands off the pivot (`turretFace`). A wheel
+    behind the ring that throws forward over it was drawn backwards. The finder now reads the shot off the
+    hood (`readShot`) and stores it on the turret row as `face`: degrees in plan from the way the largest
+    flywheel on that turret (the turret nearest it) stands off the axis, so it turns with the model
+    (`turretThrow`). `deriveMotion` makes it a model-frame angle (`MotionPart.face`); the bake writes it to
+    the stored turret as `StoredMotion.face` (radians, robot plan, from the front). The scene draws by it and
+    guesses only when it is absent (a mesh baked before). No flywheel on the turret, one within 0.25 in of the
+    axis, or a shot whose plan part is under 0.2 (`turretThrows`, within about 12° of straight up): no face.
+    That last limit is measured, not a guess: on real robots whose shots read near vertical, the plan
+    direction did not always agree with the stand-off, while the guess matched the drawn truth on every one,
+    so none of them stores a face.
+    No share-format bump: an older viewer drops the field and guesses as before.
+  - **A ramp stood up on a pair of pivots** ("The ramp is just not detected"). Two arms on mirrored round
+    outputs low at an intake edge (a servo hub each side), joined at their tips, stowed upright inside 18 in.
+    `findOverhang` sees only a deployed part and `findIntakeArm` only a roller's shaft. `findStowedArm` reads
+    it: a mirrored pair of hub-sized rounds (0.25 to 1.25 in radius: a hub, horn or bearing, not a screw) in
+    the robot's lower half, off any wheel row's axle; the part standing alone round their axle from what is
+    fastened outboard of each pivot (what turns it, holding the axle inboard, is the robot); one piece joined
+    across the robot (an arm each side with nothing between is not it) of at most 40 bodies, what rides it
+    included (`STOWED_MAX_BODIES`: past that it is a mechanism, not an arm); standing taller above the axle
+    than the axle is above the floor and taller than it reaches out, so it reaches the floor swung out. File
+    pose folded, hinged on the pivot body, deploying until its lowest point is 0.4 in off the floor. The
+    lower-half rule is implied by that reach test and only skips a pair before any contact is read.
+    The pivots may be the intake roller's own (a ramp's arms often turn on the roller's hub): the edge's
+    roller bodies are not excluded from the search, and the ramp row gives them back to their roller row.
+    The BUILD READ takes it (`readBuild`): a stowed pair at the intake's edge makes the found intake a ramp
+    intake on that edge, as a deployed ramp does, so a new import arrives with the ramp kind, and the motion
+    search (which looks for it only on a ramp intake) gives the `ramp` row. A build read never replaces what
+    the player picked (`buildFromCad` runs only on a draft with no build read yet, or a re-read after the
+    model turned). Side pods, belts, drive shafts and wheel rollers on mirrored axles are left alone.
+    Cost: each contact is read once per body pair (counted only as far as the swing test needs), re-read for
+    direction per axle line, and kept with the parts for the next read; each pivot's part is flooded once,
+    after a box-only reach test. It adds up to about 2 s to a build read on a robot with many small round
+    parts low at its intake ends, less elsewhere.
+  - **Two turrets.** `readLauncher` reads a second launcher: another flywheel disc with its own hood
+    (`readShot`) over a ring of its own, that ring's centre clear of the first ring by both radii and 0.5 in,
+    so two gears meshed to turn one turret stay one; on the robot (not in a group drawn apart from it: a spare
+    turret beside the robot is not a second); not carried by the first turret (a second hooded wheel on the
+    first turret's deck is one turret with two heads) (`CadBuild.launcher.second`). Whether a drive turns the
+    second ring is not asked: `ringDriven` reads a gear on the ring's axis meshed with one on another upright
+    axle, and a turret can be turned by a drive that test does not read, so a fixed launcher over a round
+    plate still reads as a turret, as the first ring always has.
+    The build becomes a Double turret: the first is the POLLEN turret at the cell it stands toward from the
+    other, the second at that cell's partner, and the handles sit on the rings (`shooter`, `shooter2`). The
+    finder looks for the second turret only when the build is a Double turret (`MotionSearch.twin`), so an
+    older draft searched again with its build kept, or a build switched back to Turret, gets one turret row;
+    and a second head whose ring the first turret took gets no row. Switching the launcher between Turret and
+    Double turret in Mechanisms searches the launcher's rows again with the new count (`launcherSwitch`): the
+    launcher's found rows go (from the first turret or flywheel found on, every found row but a wheel, ramp,
+    fold or slide: the finder lays the launcher out after the wheels and intake rollers, with the feed and
+    stage rollers and belts it read from it), rows the player edited and every other row stay, and only the
+    launcher's rows of the new search are added (`withLauncherRows`), on the same undo step as the switch. Build and rows always agree on the count.
+    The turret search runs per turret in build order, each from the bodies the one before left, so no body
+    rides two; each row carries what rests on its own race, its own feed rollers, and its own `face` off its
+    own hood. The 3D scene turns the rows in order with `shooter` and `shooter2`. A third ring is left on the
+    frame: a build holds two turrets at most. The hood read (`ImportSetup.hood`) is still one.
+  - **Up to a quarter inch over 18 in is saved** (owner's decision, every game, `ROBOT_TOL_IN`). A side over
+    18 in by no more than 0.25 in (shown as 18.1 or 18.2 in) saves: Review shows a note instead of the block
+    ("18.1 in long. It drives as 18 in.", sides named long, wide, tall), the Model step's size chip says
+    "Drives as 18 in", and `buildDescriptor` clips the footprint and its bands to 18 in about the middle of
+    each long side, on the grid (decided on the measured size, as the gate is: the hull snapped to 1/64 in
+    can read 18.25 for a side measured 18.249), so the room's `coerceImported` finds it inside the cube and never rescales
+    it. The 3D mesh is not scaled, so it may overlap a neighbour by up to that quarter inch. `findOverhang`
+    offers a fold only past the tolerance, so a tolerated robot gets no fold-to-fit row. Past it nothing
+    changed: the same block, line and Fix, and the footprint scaled to 18 in as before. A robot saved before
+    is unchanged: the room code did not move.
+  - **A fixed part past the tolerance is not folded.** With each turret carrying what rests on its own race, a
+    robot modelled a little past 18.25 in may have no part left that `findOverhang` folds, and Review blocks
+    the save with the oversize line and its Fix. That is right: the part that sets the length is fastened
+    along its whole face, not hung on a pivot. No rule separates such a part from a real fold by its fastening
+    alone (the fasteners round a real fold range from one to dozens), so none was added; leaving the part out
+    of the footprint clears the block.
+  Smoke: 'turret face:', 'importer turret: ...', 'importer twin turret: ...', 'importer ramp: ...' and
+  'importer size: ...'.
 - **Stated limits (2026-12-18), left static on purpose.** A servo arm whose job the geometry cannot tell (beside the intake, outside
   its mouth and the element's path) has no signal that truthfully drives it; it stays still
   rather than move on `intake` or `fire`. A belt that stops short of its pulley in the CAD is not
