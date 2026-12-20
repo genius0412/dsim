@@ -45845,10 +45845,14 @@ function fxImportFixed(): RobotSpec {
     (['decode', 'chain'] as const).every((g) => J(modeColumns(null, g).mech) === J(['intake', 'fire'])),
   );
   check(
-    'modes card: the BIOBUZZ scope lists its own five and nothing shared; DECODE and Chain Reaction show no card',
-    J(modeColumns('biobuzz', 'decode').mech) === J(['bbPlaceNectar', 'bbRamp', 'bbPass', 'bbReverse', 'bbBar']) &&
-      modeColumns('biobuzz', 'decode').drive.length === 0 &&
-      (['decode', 'chain'] as const).every((g) => modeColumns(g, g).mech.length + modeColumns(g, g).drive.length === 0),
+    'modes: every mode action round-trips through setActionMode and a stored blob, in its non-native mode',
+    MODE_ACTIONS.every((a) => {
+      const other = NATIVE_MODE[a] === 'hold' ? 'toggle' : 'hold';
+      const b = setActionMode(DEFAULT_BINDINGS, a, other);
+      const back = mergeBindings(JSON.parse(J(b)));
+      return actionMode(b, a) === other && actionMode(back, a) === other && J(back.modes) === J({ [a]: other }) &&
+        setActionMode(back, a, NATIVE_MODE[a]).modes === undefined;
+    }),
   );
   check(
     'modes card: no row’s name says "hold", which the row may no longer be',
@@ -45865,6 +45869,23 @@ function fxImportFixed(): RobotSpec {
       for (let i = 0; i < n; i++) out = l.step(level, (t += 16));
       return out;
     };
+  const own5 = ['bbPlaceNectar', 'bbRamp', 'bbPass', 'bbReverse', 'bbBar'];
+  check(
+    'modes card: every scope lists every mode action its game uses, shared ones included',
+    J(modeColumns('biobuzz', 'decode').mech) === J(['intake', 'fire', ...own5]) &&
+      J(modeColumns('biobuzz', 'decode').drive) === J(['driveMode', 'flipFront', 'park']) &&
+      (['decode', 'chain'] as const).every(
+        (g) => J(modeColumns(g, null).mech) === J(['intake', 'fire']) && J(modeColumns(g, null).drive) === J(['driveMode', 'flipFront', 'park']),
+      ),
+    J(modeColumns('decode', null)),
+  );
+  check(
+    'modes card: a scope lists exactly the mode actions its game uses, whichever season is active',
+    GAME_IDS.every((g) => {
+      const c = modeColumns(g, 'decode');
+      return J([...c.mech, ...c.drive].sort()) === J(MODE_ACTIONS.filter((a) => actionUsedBy(a, g)).sort());
+    }),
+  );
     const first = frames(true, 1);
     const heldOn = frames(true, 30);
     const afterRelease = frames(false, 10);
@@ -46014,6 +46035,20 @@ function fxImportFixed(): RobotSpec {
     const r = w.robots[0];
     const swap = make(setActionMode(DEFAULT_BINDINGS, 'driveMode', 'hold'));
     const tick = (): void => {
+    const shoot = make(setActionMode(DEFAULT_BINDINGS, 'fire', 'toggle'));
+    key('keydown', ' ');
+    const fOn = poll(shoot).fire;
+    key('keyup', ' ');
+    poll(shoot);
+    poll(shoot);
+    poll(shoot);
+    const fStays = poll(shoot).fire;
+    key('keydown', ' ');
+    const fOff = poll(shoot).fire;
+    key('keyup', ' ');
+    poll(shoot);
+    check('input: Shoot on Toggle: Space turns it on, it stays on, Space again turns it off', fOn && fStays && !fOff, `${fOn} ${fStays} ${fOff}`);
+
       step(w, SIM_DT, new Map([[0, poll(swap, r)]]));
     };
     key('keydown', 'b');

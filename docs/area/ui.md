@@ -309,12 +309,15 @@ that season has none) — then the bind panels —
   request 2026-11-03: "hold down shift for flower intake instead of it toggling"). Ten actions
   have a Hold | Toggle choice on a "Hold or toggle" card after the mechanism cards: Intake, Shoot,
   Place NECTAR, Pass and Reverse intake (native Hold); Deploy ramp, NECTAR bar, Swap wheel set,
-  Flip front and Park mode (native Toggle). Single presses (Place POLLEN, Next flywheel speed,
-  Start…) have none. One mode per action, for keyboard and pad alike and the same in every
+  Flip front and Park mode (native Toggle). Single presses (Catalyst, Catapult throw, Place
+  POLLEN, Human player, Next flywheel speed, the view keys, Start…) have none: audited
+  against every `RobotCommand` bit, a press there acts once and is not a state to hold or latch. One mode per action, for keyboard and pad alike and the same in every
   season; touch is unchanged. A new sibling field that stores only non-native entries, so an
-  older client ignores it and a blob that never used it round-trips byte for byte. All Games
-  lists the active season's own rows; a season scope lists only its season-only ones, because
-  Intake's mode there would read as that season's alone. Reset of a season resets its own.
+  older client ignores it and a blob that never used it round-trips byte for byte. Every scope
+  lists every mode action its game uses (`modeColumns`): All games the shared ones and the
+  active season's own, a season its own and the shared ones, so Shoot has its Hold | Toggle
+  under DECODE too. The value is one per action wherever it is listed. Reset of a season resets
+  only the modes it owns; the shared ones stay.
   ⚠️ **IT IS ALL IN THE INPUT LAYER, NEVER THE SIM.** A held action on Toggle is a client latch
   (`ToggleLatch`) whose level the command carries. A SIM toggle on Hold (ramp, bar, wheel set)
   cannot be a level on the wire, because the sim flips on press edges (`debouncedPress`), so

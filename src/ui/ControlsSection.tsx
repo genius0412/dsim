@@ -10,6 +10,8 @@ import {
   actionIsSeasonOnly,
   actionIsShared,
   actionMode,
+  actionUsedBy,
+  MODE_ACTIONS,
   assignKey,
   assignKeyInGame,
   assignPadBind,
@@ -973,6 +975,9 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
      not a switch on each bind row: the mode is one setting for the keyboard and the pad, and a
      row in each column would be two controls for one value. */
   const modes = modeColumns(game, activeGame);
+  /* does the season own a mode action? Only those are reset with it (`resetGame`): the rest are
+     one setting for every season */
+  const ownModes = game !== null && MODE_ACTIONS.some((a) => actionIsSeasonOnly(a) && actionUsedBy(a, game));
   const modePanel = modes.mech.length + modes.drive.length > 0 && (
     <section className="ds-panel" key={`modes-${game ?? 'all'}`}>
       <div className="ds-panel-h">
@@ -1163,12 +1168,12 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
         ) : (
           <button
             className="ds-btn"
-            title={`${seasonFor(game).name}’s own binds and hold or toggle choices back to their defaults, and Intake and Shoot back on All games`}
+            title={`${seasonFor(game).name}’s own binds${ownModes ? ' and hold or toggle choices' : ''} back to their defaults, and Intake and Shoot binds back on All games`}
             onClick={() => {
               const name = seasonFor(game).name;
               if (
                 !window.confirm(
-                  `Reset ${name} controls? Its own binds and hold or toggle choices go back to their defaults, and Intake and Shoot back to All games.`,
+                  `Reset ${name} controls? Its own binds${ownModes ? ' and hold or toggle choices' : ''} go back to their defaults, and Intake and Shoot binds back to All games.`,
                 )
               )
                 return;

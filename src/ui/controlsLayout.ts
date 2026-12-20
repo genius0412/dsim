@@ -9,7 +9,8 @@
  *               starts from (Intake, Shoot), in three panels — plus the ACTIVE season's own
  *               mechanisms, on cards named for it (`allGamesPanels`).
  *   a season    that season's own actions: Intake and Shoot again, which the season may
- *               override, and its SEASON-ONLY mechanisms.
+ *               override, and its SEASON-ONLY mechanisms. The Hold or toggle card is the one
+ *               exception: it lists every mode action the season uses (`modeColumns`).
  *
  * Nothing that is the same in every season is repeated under each of them — which was the whole
  * complaint about the old screen, where a season scope listed all eight drive keys and the stick
@@ -177,16 +178,16 @@ export function allGamesPanels(active: GameId | null): BindPanel[] {
 
 /**
  * THE HOLD OR TOGGLE CARD (`ControlBindings.modes`), as two columns: the mechanisms, then the
- * drive toggles. All games lists every mode action except another season's own; a season scope
- * lists only its own, because a mode is one setting for every season and Intake's would read
- * there as if it were BIOBUZZ's alone. DECODE and Chain Reaction have none of their own, so
- * their scopes show no card.
+ * drive toggles. Every scope lists every mode action its game uses, shared ones included, so
+ * Shoot has its Hold / Toggle under DECODE and Chain Reaction too. All games lists every mode
+ * action except another season's own. A mode is ONE setting per action for every season, so a
+ * row edits the same value wherever it is listed.
  */
 export function modeColumns(scope: GameId | null, active: GameId | null): { mech: ModeAction[]; drive: ModeAction[] } {
   const rows = MODE_ACTIONS.filter((a) =>
     scope === null
       ? !actionIsSeasonOnly(a) || (active !== null && actionUsedBy(a, active))
-      : actionIsSeasonOnly(a) && actionUsedBy(a, scope),
+      : actionUsedBy(a, scope),
   );
   return { mech: rows.filter((a) => !actionIsShared(a)), drive: rows.filter(actionIsShared) };
 }
