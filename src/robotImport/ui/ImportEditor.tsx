@@ -14,7 +14,7 @@ import type { LoadStage } from '../engine/load';
 import { wheelDiameterMm } from '../drive';
 import { defaultImportSetup, isFullDetail, orientKey, removalMovesFrame, transformParts, type MeshPart } from '../geometry';
 import { coaxialBodies, isSpin, MOTION_FINDER, motionAsStored, mountedBodies } from '../motion';
-import { motorFromName, motorKey } from '../motorNames';
+import { drivePartNamed, motorKey } from '../motorNames';
 import type { Found, MotionSearch, Search, WheelInputs } from '../findMoving';
 import { askPersistentStorage, deleteRobot, getRobot, listRobots, newRobotId, putRobot } from '../library';
 import { editSaveId, planShareAdd } from '../libraryIds';
@@ -58,6 +58,10 @@ import {
   reviewItems,
   reviewSummary,
   savedSetup,
+  driveFromSearch,
+  groundPlateOut,
+  plateKept,
+  handChoices,
   setRectNumber,
   stepOf,
   wheelLayoutOf,
@@ -80,6 +84,8 @@ import {
   type ReadOpts,
   type ReviewItem,
   type StepIndex,
+  MOVING_STEP,
+  REVIEW_STEP,
 } from './editorModel';
 import {
   applyEdit,
@@ -170,9 +176,6 @@ export interface ImportEditorProps {
   onTestDrive: (spec: RobotSpec) => void;
 }
 
-/** the Moving parts step and the Review step (`COPY.steps`) */
-const MOVING_STEP = 3;
-const REVIEW_STEP = 4;
 
 /** focus to restore when the editor comes back from a test drive */
 let focusOnReturn: string | null = null;
@@ -528,6 +531,19 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         if (opts.keepHistory) setup = setupForReread(baseDoc.setup, setup.triBudget);
         // which bodies are one CAD solid: the read says, except a saved robot's stored mesh, whose setup does
         if (!opts.savedModel && prepared.solids) setup = { ...setup, solids: prepared.solids };
+        // a file's ground plate is deleted as it is read (`groundPlateOut`); a saved robot's stored mesh has none,
+        // and a Detail re-read leaves in a plate the player brought back (`plateKept`)
+        const keepPlate = plateKept(baseDoc, !!opts.keepHistory);
+        const plate = !opts.savedModel && !keepPlate && n.measurement.plate?.length ? [...n.measurement.plate] : undefined;
+        if (plate) {
+          setup = groundPlateOut(setup, plate);
+          await e.prepareMeasure(prepared, setup);
+          if (my !== gen.current) {
+            e.releaseModel(prepared);
+            return;
+          }
+          n = e.normalise(prepared, setup);
+        }
         const spec = opts.spec ?? baseDoc.spec;
         // a re-read of the same file keeps how its front was found (detected or assumed, and any turn since),
         // or the re-read, which keeps the setup's yaw, would call an assumed front detected
@@ -538,6 +554,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
           ...docForRead(baseDoc, opts),
           // the read this model is: every body id in the setup names one of its bodies (`restoreDoc`)
           readId: (baseDoc.readId ?? 0) + 1,
+          plateOut: plate,
+          plateKept: keepPlate ? true : undefined,
           // the same file read again (a Detail change) leaves the player on the step they are on (W-3); any
           // other read starts on the Model step
           step: opts.keepHistory ? stepAfterReread(baseDoc.step, n.measurement) : 0,
@@ -584,7 +602,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         rereadFrom.current = opts.keepHistory
           ? baseDoc.setup.motion === undefined && pending
             ? { ...pending, readId: doc.readId!, failed: undefined }
-            : { before: { motion: baseDoc.setup.motion, removed: baseDoc.setup.removed, apart: baseDoc.setup.apart, removedFound: baseDoc.setup.removedFound, keepFloating: baseDoc.setup.keepFloating }, agreed: agreedLoss.current, readId: doc.readId! }
+            : { before: handChoices(baseDoc), agreed: agreedLoss.current, readId: doc.readId! }
           : null;
         agreedLoss.current = null;
         sourceFiles.current = opts.savedModel ? null : files;
@@ -1283,7 +1301,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   // read), never through here: this changes the detail of the model the document HAS.
   const onDetail = (budget: number): void => {
     if (!doc || doc.savedModel || budget === doc.setup.triBudget) return;
-    const lose = rereadLoses(doc.setup, countOf);
+    const lose = rereadLoses(handChoices(doc), countOf);
     if (sourceFiles.current && rereadAsks(lose)) {
       setDialog({ kind: 'detail', budget, lose });
       return;
@@ -1311,7 +1329,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const detectParts = (): MeshPart[] => (normalised ? (normalised.shownParts ?? normalised.modelParts) : []);
   /** what the wheel search reads: where the wheels are and what they are */
   const wheelInputs = (): WheelInputs | null =>
-    doc ? { wheels: baseWheels, drivetrain: doc.setup.drive.drivetrain, wheelDiaIn: wheelDiameterMm(doc.setup.drive.wheel) / 25.4 } : null;
+    doc ? { wheels: baseWheels, drivetrain: doc.setup.drive.drivetrain, wheelDiaIn: wheelDiameterMm(doc.setup.drive.wheel) / 25.4, ...(m && (!m.wheelsUsed || m.wheelsGuessed) ? { guessed: true } : {}) } : null;
   /**
    * EVERY KIND OF MOVING PART the model shows, among the bodies `have` does not hold (`findMoving`):
    * the search's inputs, with the build turned into the flags it reads
@@ -1373,7 +1391,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     if (!w) return;
     // the model turned before the player changed the build: the build is read again in the new frame
     if (doc.cadReread) {
-      search({ kind: 'build', ...w, elementD: launchElementD(game), axles: false }, (f, current) => {
+      search({ kind: 'build', ...w, elementD: launchElementD(game), axles: false, ...(doc.setup.solids?.length ? { solids: doc.setup.solids } : {}) }, (f, current) => {
         const cad = f?.kind === 'build' ? f.cad : null;
         update((d) => {
           if (!d.cadReread || !current(d)) return d;
@@ -1404,7 +1422,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       // a front the geometry left ASSUMED turns to a clear intake (`frontFromBuild`), once; after a
       // turn the build is read again in the new frame
       const assumed = frontAssumed(doc);
-      search({ kind: 'build', ...w, elementD: launchElementD(game), axles: assumed && m?.wheelSource === 'detected' }, (f, current) => {
+      search({ kind: 'build', ...w, elementD: launchElementD(game), axles: assumed && m?.wheelSource === 'detected', ...(doc.setup.solids?.length ? { solids: doc.setup.solids } : {}) }, (f, current) => {
         const d0 = draftRef.current?.doc;
         if (!d0 || d0.cadBuild !== undefined || !current(d0)) return;
         const cad = f?.kind === 'build' ? f.cad : null;
@@ -1439,7 +1457,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     const s0 = motionSearch([]);
     if (!s0) return;
     // the motors the model names: the drive motor is read from the ones on the wheels' axles
-    const motors = (model as PreparedModel).motorNames?.filter((x) => motorFromName(x.name) !== null);
+    const motors = (model as PreparedModel).motorNames?.filter((x) => drivePartNamed(x.name));
     const s: MotionSearch = motors?.length ? { ...s0, motors } : s0;
     search(s, (f, current) => {
       // a search that failed finds nothing: the player can add the rows, or Find moving parts again (and a
@@ -1449,11 +1467,15 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       if (from && from.readId === draftRef.current?.doc.readId) from.failed = f?.kind !== 'motion';
       // a drive motor the model names replaces the default one, never a motor the player picked
       const motor = f?.kind === 'motion' ? f.driveMotor : undefined;
+      // ...and the gear reduction to the wheels the model shows, never a ratio the player set
+      const ratio = f?.kind === 'motion' ? f.externalRatio : undefined;
       update((d) => {
         if (d.setup.motion !== undefined || !current(d)) return d;
-        const named = motor && !d.editId && motorKey(d.setup.drive.motor) === motorKey(defaultImportSetup().drive.motor);
         const hood = f?.kind === 'motion' ? f.hood : undefined;
-        return { ...d, ...(named ? { cadMotor: motorKey(motor) } : {}), setup: { ...d.setup, motion: found, motionFinder: MOTION_FINDER, hood, ...(named ? { drive: { ...d.setup.drive, motor } } : {}) } };
+        // ...and a drivetrain the wheels show (six in two lines: a tank), over the defaults only
+        const shown = f?.kind === 'motion' ? f.drivetrain : undefined;
+        const { drive, named } = driveFromSearch(d.setup.drive, !!d.editId, { motor, ratio, drivetrain: shown });
+        return { ...d, ...(named && motor ? { cadMotor: motorKey(motor) } : {}), setup: { ...d.setup, motion: found, motionFinder: MOTION_FINDER, hood, drive } };
       }, 'auto');
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

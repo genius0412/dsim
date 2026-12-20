@@ -32,6 +32,26 @@ const REV_PART: Readonly<Record<string, MotorChoice>> = {
   'REV-41-1300': { kind: 'revCoreHex' },
 };
 
+/**
+ * REV UltraPlanetary cartridges by part number, as their nominal stage (REV's product pages: 3:1, 4:1, 5:1;
+ * `drive.ts` maps each to its actual ratio). A cartridge is a part of its own in a CAD, beside the bare
+ * HD Hex motor it is stacked on (`stageFromName`, `driveMotorFromNames`)
+ */
+const REV_STAGE: Readonly<Record<string, 3 | 4 | 5>> = { 'REV-41-1601': 3, 'REV-41-1602': 4, 'REV-41-1603': 5 };
+
+/** the UltraPlanetary stage a part's name says (its part number, or a cartridge named by its ratio), or null */
+export function stageFromName(name: string | null | undefined): 3 | 4 | 5 | null {
+  if (!name) return null;
+  const up = name.toUpperCase();
+  for (const [pn, k] of Object.entries(REV_STAGE)) if (up.includes(pn)) return k;
+  if (!/cartridge/i.test(name) || !/ultra\s*planetary/i.test(name)) return null;
+  const r = /\b([345])\s*:\s*1\b/.exec(name);
+  return r ? (Number(r[1]) as 3 | 4 | 5) : null;
+}
+
+/** a name the drive reads: a motor's (`motorFromName`) or a cartridge's (`stageFromName`) */
+export const drivePartNamed = (name: string | null | undefined): boolean => motorFromName(name) !== null || stageFromName(name) !== null;
+
 /** UltraPlanetary stacks by nominal ratio, one per product (3, 4, 5, 9, 12, 15, 16, 20, 25, 27 ... 125) */
 const HD_STACKS: readonly (3 | 4 | 5)[][] = (() => {
   const out: (3 | 4 | 5)[][] = [];

@@ -234,6 +234,8 @@ export interface MotionGroup {
   flip?: boolean;
   /** `wheel`: which wheel, 0..3 (FL, FR, BL, BR) */
   corner?: number;
+  /** `wheel`: found at guessed spots (no drive wheel was found or placed), so not a known drive wheel */
+  guessed?: true;
   /** `ramp`, `fold`: how the FILE shows it. `deployed` (the default): it is turned up about its hinge
    *  for the starting configuration; `folded`: the file already is the starting configuration */
   filePose?: 'deployed' | 'folded';
@@ -544,7 +546,8 @@ export interface ImportCheck {
   /** `block`: Save stays disabled. `warn`: shown, Save allowed. `info`: a note */
   level: 'block' | 'warn' | 'info';
   message: string;
-  /** the Model step control its Fix goes to, when it is not the one its code always goes to */
+  /** the control its Fix goes to, when it is not the one its code always goes to (a Model step control,
+   *  or `ri-moving`: the Moving parts step) */
   focus?: string;
 }
 
@@ -617,6 +620,9 @@ export interface ImportMeasurement {
   /** bodies that float apart from the robot, nearest first (`findFloatingParts`; the deleted ones
    *  are not looked at) */
   floating?: FloatingGroup[];
+  /** a ground plate under the wheels (`StandFloor.plate`) and what sits on it below the floor, joined to
+   *  nothing on the robot (`floorFixture`): their bodies. A new read deletes them (`groundPlateOut`) */
+  plate?: number[];
   /**
    * the box of EVERY part, parts left out of the footprint included, in ROBOT-LOCAL inches (the model
    * frame less `origin`, z the height above the floor). Present only when parts are left out of the

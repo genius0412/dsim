@@ -8,15 +8,16 @@
  * robot-local when the spec is built.
  */
 import type { GameId } from '../../games/types';
-import type { ImportedEdge, ImportedMech, RobotSpec, Vec2 } from '../../types';
+import type { DrivetrainType, ImportedEdge, ImportedMech, RobotSpec, Vec2 } from '../../types';
 import { coerceSpec } from '../../sim/spawn';
 import { IMPORT_MIN_SIDE, IMPORT_ORIGIN_MARGIN, polyPointDepth } from '../../sim/imported';
 import { driveParams, massLimits, pushForce, rpmLimits } from '../../sim/drivetrain';
 import { chainMassFloorBump } from '../../games/chain/config';
 import { DRIVETRAIN_LABELS } from '../../ui/labelData';
-import { bbox, buildDescriptor, isRectangle, linesToWheels, q64, squareWheels, WHEEL_SQUARE_TOL_IN, wheelLines, type WheelLines } from '../geometry';
+import { bbox, buildDescriptor, defaultImportSetup, isRectangle, linesToWheels, q64, squareWheels, WHEEL_SQUARE_TOL_IN, wheelLines, type WheelLines } from '../geometry';
 import { driveReadout, driveRpmFor, importedDriveFields } from '../drive';
-import { ROBOT_MESH_BOX_IN, type FloatingGroup, type FrontDetection, type ImportCheck, type ImportMeasurement, type ImportSetup, type LengthUnit, type LibrarySource, type MotionGroup, type QuarterTurns, type UpAxis, type WheelLayout } from '../types';
+import { motorKey } from '../motorNames';
+import { ROBOT_MESH_BOX_IN, type DriveSetup, type FloatingGroup, type FrontDetection, type ImportCheck, type ImportMeasurement, type ImportSetup, type LengthUnit, type LibrarySource, type MotionGroup, type MotorChoice, type QuarterTurns, type UpAxis, type WheelLayout } from '../types';
 import { validateMechFor } from './placement';
 import type { CadBuild } from '../motion';
 import { bbIntakeKindOf, bbLauncherOf, bbScoreModeMirror, type BbIntakeFeed, type BbIntakeKind } from '../../games/biobuzz/mechs';
@@ -30,6 +31,9 @@ import { COPY } from './copy';
 export const STEP_COUNT = 4;
 /** Model · Drivetrain · Mechanisms · Moving parts · Review */
 export type StepIndex = 0 | 1 | 2 | 3 | 4;
+/** the Moving parts step and the Review step (`COPY.steps`) */
+export const MOVING_STEP = 3;
+export const REVIEW_STEP = 4;
 
 /** what the editor edits; plain JSON, so the draft store keeps it as is */
 export interface EditorDoc {
@@ -109,6 +113,10 @@ export interface EditorDoc {
    * agree; the next read sets 1.
    */
   readId?: number;
+  /** the ground plate this read deleted by itself (`groundPlateOut`): not a hand choice a Detail change asks about */
+  plateOut?: number[];
+  /** the player brought that plate back (`plateKept`): a Detail re-read leaves it in. A new file starts without */
+  plateKept?: true;
   updated: number;
 }
 
@@ -230,6 +238,27 @@ const FIX: Partial<Record<ImportCheck['code'], { step: StepIndex; focus: string 
 };
 
 /**
+ * WHAT THE MOTION SEARCH SETS ON THE DRIVE: the motor the model names, the gear reduction it shows and the
+ * drivetrain its wheels show (six in two lines: a tank), each only over the default, and none of them on a
+ * saved robot being edited, so a player's own pick is never overwritten. `named` when the motor was set.
+ */
+export function driveFromSearch(drive: DriveSetup, editing: boolean, f: { motor?: MotorChoice; ratio?: number; drivetrain?: DrivetrainType }): { drive: DriveSetup; named: boolean } {
+  const def = defaultImportSetup().drive;
+  const named = !!f.motor && !editing && motorKey(drive.motor) === motorKey(def.motor);
+  const geared = named && !!f.ratio && drive.externalRatio === def.externalRatio;
+  const typed = !!f.drivetrain && !editing && drive.drivetrain === def.drivetrain;
+  if (!named && !typed) return { drive, named };
+  return { drive: { ...drive, ...(named ? { motor: f.motor!, ...(geared ? { externalRatio: f.ratio! } : {}) } : {}), ...(typed ? { drivetrain: f.drivetrain! } : {}) }, named };
+}
+
+/** where an engine check's "Fix" goes: its own control (`ImportCheck.focus`: on the Model step, or the
+ *  Moving parts step's `ri-moving`), else the one its code always goes to */
+export function checkFix(c: Pick<ImportCheck, 'code' | 'focus'>): { step: StepIndex; focus: string } | undefined {
+  if (c.focus) return { step: c.focus === 'ri-moving' ? MOVING_STEP : 0, focus: c.focus };
+  return FIX[c.code];
+}
+
+/**
  * The front was ASSUMED (no cue in the geometry was strong enough) and nobody has turned it since:
  * the Review step says so, because a robot that drives backwards is the one mistake the import
  * cannot see. A saved robot's stored mesh knows its front.
@@ -333,7 +362,7 @@ export function reviewItems(
   const codes = new Set(m.checks.map((c) => c.code));
   for (const c of m.checks) {
     if (c.code === 'mesh-simplified' || c.code === 'hull-simplified' || c.code === 'wheels-picked') continue;
-    items.push({ id: c.code, level: c.level, text: c.message, fix: c.focus ? { step: 0, focus: c.focus } : FIX[c.code] });
+    items.push({ id: c.code, level: c.level, text: c.message, fix: checkFix(c) });
   }
   // TOO SMALL is a block too: `coerceImported` refuses a footprint under 6 in a side (or 24 in²) and the
   // robot would silently play as its parametric fallback. Almost always a units mistake.
@@ -599,6 +628,49 @@ export function pruneMotion(groups: readonly MotionGroup[], gone: ReadonlySet<nu
       else delete out.rideOn;
       return out;
     });
+}
+
+/**
+ * A FILE'S GROUND PLATE IS DELETED AS IT IS READ (`ImportMeasurement.plate`): the same `removed` the Parts
+ * block's Delete writes, so it shows as deleted and Restore brings it back. The plate is outside the box
+ * and below the floor, so the frame does not move. Other parts below the floor are only offered.
+ */
+export function groundPlateOut(setup: ImportSetup, plate: readonly number[]): ImportSetup {
+  if (!plate.length) return setup;
+  const gone = new Set(plate);
+  const out: ImportSetup = { ...setup, removed: [...new Set([...(setup.removed ?? []), ...plate])].sort((a, b) => a - b) };
+  if (setup.apart) {
+    const left = setup.apart.filter((b) => !gone.has(b));
+    if (left.length) out.apart = left;
+    else delete out.apart;
+  }
+  if (setup.keepFloating) {
+    const left = setup.keepFloating.filter((b) => !gone.has(b));
+    if (left.length) out.keepFloating = left;
+    else delete out.keepFloating;
+  }
+  if (setup.motion) out.motion = pruneMotion(setup.motion, gone);
+  return out;
+}
+
+/**
+ * DOES A READ KEEP THE GROUND PLATE? Only a Detail re-read (`keepHistory`) of a document whose player
+ * brought the plate back: kept on an earlier re-read, or the plate the last read deleted is no longer in
+ * `removed` (read from the setup, so an undo of Restore undoes this too). A new file starts clean.
+ */
+export function plateKept(d: Pick<EditorDoc, 'setup' | 'plateOut' | 'plateKept'>, keepHistory: boolean): boolean {
+  if (!keepHistory) return false;
+  if (d.plateKept) return true;
+  const gone = new Set(d.setup.removed ?? []);
+  return !!d.plateOut?.length && !d.plateOut.some((b) => gone.has(b));
+}
+
+/** the setup's hand choices: `removed` less the plate the read deleted by itself (`EditorDoc.plateOut`) */
+export function handChoices(d: Pick<EditorDoc, 'setup' | 'plateOut'>): Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating'> {
+  const s = d.setup;
+  const auto = new Set(d.plateOut ?? []);
+  const removed = auto.size && s.removed ? s.removed.filter((b) => !auto.has(b)) : s.removed;
+  return { motion: s.motion, removed: removed?.length ? removed : undefined, apart: s.apart, removedFound: s.removedFound, keepFloating: s.keepFloating };
 }
 
 /**
@@ -967,7 +1039,9 @@ export function autoDone(doc: Pick<EditorDoc, 'savedModel' | 'editId' | 'cadBuil
  */
 export function leaveGate(s: { reading: boolean; busy: boolean; measuring: boolean; blocked: boolean; autoDone: boolean }): { ok: boolean; why: string | null } {
   const ok = !s.reading && !s.busy && !s.measuring && !s.blocked && s.autoDone;
-  const why = s.reading ? COPY.waitRead : s.blocked ? COPY.fixFirst : !s.autoDone ? COPY.waitMoving : null;
+  // a block is said only once the moving parts are in and measured: a part the file shows deployed blocks
+  // until its fold is found, and a block read off the last measurement may be gone in the next
+  const why = s.reading ? COPY.waitRead : !s.autoDone ? COPY.waitMoving : s.blocked && !s.measuring ? COPY.fixFirst : null;
   return { ok, why };
 }
 

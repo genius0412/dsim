@@ -99,7 +99,7 @@ export function MotionPanel({
       <p className="ds-hint" role="status">
         {finding ? COPY.motionFinding : groups.length ? COPY.movingHint : COPY.movingNone}
       </p>
-      <div className="ds-import-turns">
+      <div className="ds-import-turns" id="ri-moving">
         {anyParts ? (
           <button type="button" className={`ds-btn small${playing ? ' primary' : ''}`} aria-pressed={playing} onClick={() => onPlay(!playing)}>
             {playing ? COPY.motionStop : COPY.motionPlay}

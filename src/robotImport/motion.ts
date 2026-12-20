@@ -10,6 +10,7 @@
  */
 import type { DrivetrainType, Vec2 } from '../types';
 import type { MeshPart } from './geometry';
+import { strayParts } from './floating';
 import { DEFAULT_DEPLOY_DEG, HINGE_ROLES, JOINT_DEFAULT_AMOUNT, JOINT_ROLES, SPIN_ROLES, type MotionGroup, type MotionPart, type MotionRole } from './types';
 
 type V3 = [number, number, number];
@@ -55,8 +56,10 @@ const norm = (a: V3): V3 => {
  * discs on a turret one with a hood wins, the hood's slice is the tread's span, a feed cannot cut through the
  * flywheel, and a gear modelled as faces meshes (2026-12-17). 14: a turreted launcher's hood pinned to its
  * mount and driven by a gear or a link tilts with the shot (`findHood`, `ImportSetup.hood`, 2026-12-18).
+ * 15: a fold is the deployed part alone, a ring over the flywheels' exit, what rests on a ring, gears read
+ * by their teeth, a roller whose shaft runs through a fold's plates (2026-12-19).
  */
-export const MOTION_FINDER = 14;
+export const MOTION_FINDER = 15;
 
 export const isSpin = (r: MotionRole): boolean => SPIN_ROLES.includes(r);
 export const isHinge = (r: MotionRole): boolean => HINGE_ROLES.includes(r);
@@ -1384,7 +1387,8 @@ interface AxleMotor {
  *    through it and out both ends (a roller tube on its shaft fails here);
  *  · grown along the axle through what stacks on it (`MOTOR_PART_R_IN`, gaps under `MOTOR_GAP_IN`;
  *    round, or a plate no thicker than `MOTOR_PLATE_IN`: the channel a motor sits in is neither),
- *    never through `protect` (the part being picked and what is attached to it, `attachedTo`);
+ *    never through `protect` (the part being picked and what is attached to it, `attachedTo`) nor
+ *    past it;
  *  · 1.6–7.5 in long in all (`MOTOR_LEN_IN`), with a FREE end: at one end nothing round carries the
  *    axle on within `MOTOR_FREE_IN` (a motor's back is its end cap; a can-sized roller in the middle
  *    of a shaft has a shaft and bearings past both ends);
@@ -1397,6 +1401,9 @@ function axleMotors(fits: ReadonlyMap<number, AxleFit>, protect: ReadonlySet<num
   const cans = on
     .filter(([b, f]) => !protect.has(b) && isCan(f) && !on.some(([, t]) => thin(t) && t.lo < f.lo - 0.3 && t.hi > f.hi + 0.3))
     .sort((a, b) => b[1].hi - b[1].lo - (a[1].hi - a[1].lo) || a[0] - b[0]);
+  const guarded = [...protect].flatMap((b) => (fits.has(b) ? [fits.get(b)!] : []));
+  const past = (f: AxleFit, lo: number, hi: number): boolean =>
+    guarded.some((p) => (f.lo > hi ? p.hi > hi && p.hi <= f.lo + 0.05 : f.hi < lo ? p.lo < lo && p.lo >= f.hi - 0.05 : false));
   const out: AxleMotor[] = [];
   const used = new Set<number>();
   for (const [cb, cf] of cans) {
@@ -1412,6 +1419,9 @@ function axleMotors(fits: ReadonlyMap<number, AxleFit>, protect: ReadonlySet<num
         // is neither, and runs on past it
         if (!roundAboutAxle(f) && f.hi - f.lo > MOTOR_PLATE_IN) continue;
         if (f.hi < lo - MOTOR_GAP_IN || f.lo > hi + MOTOR_GAP_IN) continue;
+        // never past a protected part: a bearing beyond the pinion a motor drives is not the motor's (it
+        // stretched the motor over the pinion, and the pinion read as the motor's own, 2026-12-19)
+        if (past(f, lo, hi)) continue;
         members.add(b);
         lo = Math.min(lo, f.lo);
         hi = Math.max(hi, f.hi);
@@ -1742,13 +1752,21 @@ function shaftCarries(fits: ReadonlyMap<number, AxleFit>, keep: ReadonlySet<numb
 /** a gear is at least this big from its axle, inches (goBILDA's 6WD pinion: 0.52) */
 const GEAR_R_MIN_IN = 0.3;
 /**
+ * ⚠️ ...and a drive pinion that meshes a wheel's gear at least this big (2026-12-19): a small fine-pitch
+ * motor pinion is under `GEAR_R_MIN_IN` from its axle, so a motor geared straight to a wheel's gear was
+ * never found, and the drive read neither its motor nor its reduction. Only on a wheel's gear
+ * (`findDriveGears`), and never a bolt head (`boltHead`).
+ */
+const PINION_R_MIN_IN = 0.15;
+/**
  * TWO GEARS MESH when their outer circles cross by a tooth's depth (twice the addendum): two solids
  * in one plane cannot overlap, teeth can. Measured: goBILDA's 6WD pinion and wheel gear 0.09 in
  * (0.52 + 0.51 in on 0.94 in centres), AndyMark's 40T 20DP pair 0.10 (1.05 + 1.05 on 2.00: 20DP's
  * addendum is 0.05 in). At most `MESH_DEPTH_IN` and `MESH_DEPTH_SHARE` of the smaller gear.
  */
 const MESH_DEPTH_IN = 0.25;
-const MESH_DEPTH_SHARE = 0.4;
+/** (an 8-tooth pinion's teeth cross 0.4 of its outer radius; the rest is the mesh's measuring) */
+const MESH_DEPTH_SHARE = 0.45;
 /** a body this thin along its axle is a face (a part modelled as surfaces), inches */
 const FACE_SPAN_IN = 0.01;
 /** ...and a face is a gear's only as a band this deep across its axle, inches (a tooth is 0.05 to 0.2) */
@@ -1760,9 +1778,9 @@ const TOOTH_BAND_IN = 0.05;
  * (`MESH_DEPTH_IN`), neither inside the other. Its axle's point and the ratio it turns at against the gear
  * (the pitch radii's, the outer radius less half the crossing; negative: meshed gears turn opposite ways).
  */
-function meshes(parts: readonly MeshPart[], st: BodyStats, gf: AxleFit, pivot: V3, axis: V3, b: number): { pivot: V3; ratio: number } | null {
+function meshes(parts: readonly MeshPart[], st: BodyStats, gf: AxleFit, pivot: V3, axis: V3, b: number, rMin = GEAR_R_MIN_IN): { pivot: V3; ratio: number; teeth: boolean; err: number; r: number } | null {
   const ext = Math.max(st.max[3 * b] - st.min[3 * b], st.max[3 * b + 1] - st.min[3 * b + 1], st.max[3 * b + 2] - st.min[3 * b + 2]);
-  if (ext < 2 * GEAR_R_MIN_IN) return null;
+  if (ext < 2 * rMin) return null;
   const d = sub([(st.min[3 * b] + st.max[3 * b]) / 2, (st.min[3 * b + 1] + st.max[3 * b + 1]) / 2, (st.min[3 * b + 2] + st.max[3 * b + 2]) / 2], pivot);
   const al = dot(d, axis);
   const rc = Math.hypot(d[0] - axis[0] * al, d[1] - axis[1] * al, d[2] - axis[2] * al);
@@ -1773,14 +1791,14 @@ function meshes(parts: readonly MeshPart[], st: BodyStats, gf: AxleFit, pivot: V
   if (k >= 0) {
     const w = [0, 1, 2].filter((j) => j !== k).map((j) => (st.max[3 * b + j] - st.min[3 * b + j]) / 2);
     const cross = gf.rMax + Math.max(w[0], w[1]) - rc;
-    if (w[0] < 0.8 * w[1] || w[1] < 0.8 * w[0] || cross < -0.2 || cross > 0.5) return null;
+      if (w[0] < 0.8 * w[1] || w[1] < 0.8 * w[0] || cross < -0.2 || cross > 0.5) return null;
   }
   // round about an axle parallel to it (its own fit can lean: a gear's teeth tilt its moments 10° on
   // goBILDA's 6WD pinion)
   const own = fitRound(parts, [b], axis);
   if (!own) return null;
   const of = axleFits(parts, st, new Set([b]), own.pivot, axis).get(b)!;
-  if (of.rMax < GEAR_R_MIN_IN || !roundAboutAxle(of)) return null;
+  if (of.rMax < rMin || !roundAboutAxle(of)) return null;
   // in its plane, and the two circles cross by a tooth's depth (neither inside the other)
   const dv = sub(own.pivot, pivot);
   const shift = dot(dv, axis);
@@ -1791,7 +1809,255 @@ function meshes(parts: readonly MeshPart[], st: BodyStats, gf: AxleFit, pivot: V
   const dist = Math.hypot(dv[0] - axis[0] * shift, dv[1] - axis[1] * shift, dv[2] - axis[2] * shift);
   const depth = gf.rMax + of.rMax - dist;
   if (dist <= Math.abs(gf.rMax - of.rMax) || depth <= 0.01 || depth > Math.min(MESH_DEPTH_IN, MESH_DEPTH_SHARE * Math.min(gf.rMax, of.rMax))) return null;
-  return { pivot: own.pivot, ratio: -(gf.rMax - depth / 2) / (of.rMax - depth / 2) };
+  const t = toothRatio(gf.rMax, of.rMax, dist);
+  // ⚠️ A BOLT HEAD IS NO PINION (2026-12-19): under `GEAR_R_MIN_IN` a round part beside a gear is as likely a
+  // screw head as a pinion. One that small meshes only as a gear of its own (`isGear`: whole teeth, evenly
+  // spaced; a round, domed or hex head has none)
+  if (of.rMax < GEAR_R_MIN_IN && !isGear(parts, b, own.pivot, axis)) return null;
+  return { pivot: own.pivot, ratio: -t.ratio, teeth: t.teeth, err: t.err, r: of.rMax };
+}
+
+/** what a shaft carries that is no gear and reaches under this many times the shaft's radius, and under a
+ *  roller's least radius (`ROLLER_R_MIN_IN`), is a collar, a hub or a bearing; past it, a roller */
+const SHAFT_HARDWARE_SHARE = 3;
+/** a gear is at most this long along its axle, its hub with it, inches (a roller sleeve is longer) */
+const GEAR_FACE_MAX_IN = 0.75;
+/** a gear's own part (a web, a hub) reaches past the gear by this at most, inches */
+const GEAR_PART_SLACK_IN = 0.02;
+/** a gear meshes a body with at least this many points in its tooth ring */
+const MESH_POINTS = 6;
+/** a gear's tooth ring: from this share of its outer radius out */
+const TOOTH_RING_SHARE = 0.84;
+
+/**
+ * ⚠️ **A SHAFT THAT ONLY CARRIES GEARS IS A TRANSMISSION, NOT A ROLLER** (2026-12-19, review: a shaft whose
+ * gears turn a hood's sector was stored as a spinning roller). Its shaft is its longest body no wider than a
+ * shaft (`SHAFT_R_IN`), and every size is read against that shaft's radius, never a fixed one. Every other
+ * body on it is a gear (`isGear`: whole, evenly spaced teeth, at most `GEAR_FACE_MAX_IN` long) that meshes
+ * another body (points of a body off the row in its tooth ring, along its face), a gear's own part (its web
+ * or hub: short, along its face and no wider), or a collar, hub or bearing (short, and under both
+ * `SHAFT_HARDWARE_SHARE` times the shaft's radius and `ROLLER_R_MIN_IN`). Anything else (a feed wheel, a silicone sleeve, an intake wheel) is a roller, and
+ * the row is one. False when it is not one (no gear, or a roller on it).
+ */
+export function transmissionShaft(parts: readonly MeshPart[], bodies: readonly number[]): boolean {
+  const fit = fitRound(parts, bodies);
+  if (!fit) return false;
+  const st = bodyStats(parts);
+  const own = new Set(bodies);
+  const fits = axleFits(parts, st, own, fit.pivot, fit.axis);
+  let shaft: AxleFit | null = null;
+  for (const f of fits.values()) if (f.off <= ON_AXLE_IN && f.rMax <= SHAFT_R_IN && (!shaft || f.hi - f.lo > shaft.hi - shaft.lo)) shaft = f;
+  if (!shaft) return false;
+  const gears: AxleFit[] = [];
+  const rest: AxleFit[] = [];
+  for (const [b, f] of fits) {
+    if (f === shaft) continue;
+    if (f.hi - f.lo <= GEAR_FACE_MAX_IN && isGear(parts, b, fit.pivot, fit.axis)) gears.push(f);
+    else rest.push(f);
+  }
+  if (!gears.length) return false;
+  // the rest is a collar, a hub or a bearing (short, and under `SHAFT_HARDWARE_SHARE` of the shaft's
+  // radius), or a gear's own part (its web or hub: along its face and no wider); anything else is a roller
+  for (const f of rest) {
+    if (f.hi - f.lo > GEAR_FACE_MAX_IN) return false;
+    if (f.rMax <= Math.min(SHAFT_HARDWARE_SHARE * shaft.rMax, ROLLER_R_MIN_IN)) continue;
+    if (gears.some((g) => f.lo < g.hi && f.hi > g.lo && f.rMax <= g.rMax + GEAR_PART_SLACK_IN)) continue;
+    return false;
+  }
+  // each gear's tooth ring holds points of a body off the row
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const b of bodies) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], st.min[3 * b + k]); hi[k] = Math.max(hi[k], st.max[3 * b + k]); }
+  const near = st.ids.filter((b) => !own.has(b) && [0, 1, 2].every((k) => st.min[3 * b + k] <= hi[k] && st.max[3 * b + k] >= lo[k]));
+  const hits = gears.map(() => 0);
+  eachVertex(parts, new Set(near), (x, y, z) => {
+    const d = [x - fit.pivot[0], y - fit.pivot[1], z - fit.pivot[2]];
+    const al = d[0] * fit.axis[0] + d[1] * fit.axis[1] + d[2] * fit.axis[2];
+    const r = Math.hypot(d[0] - fit.axis[0] * al, d[1] - fit.axis[1] * al, d[2] - fit.axis[2] * al);
+    gears.forEach((g, i) => {
+      if (al >= g.lo && al <= g.hi && r <= g.rMax && r >= TOOTH_RING_SHARE * g.rMax) hits[i]++;
+    });
+  });
+  return hits.every((n) => n >= MESH_POINTS);
+}
+
+/** a body's outline round its axle is read in this many sectors */
+const OUTLINE_SECTORS = 720;
+/** points read along each edge of a triangle at most (an outline from the vertices alone dips between a
+ *  dome's); two per sector it crosses */
+const EDGE_SAMPLES_MAX = 1440;
+/** a side wall's normal is this square to the axle at least (its cosine to the axle at most) */
+const WALL_TILT = 0.3;
+/** an outline under the first share of its depth is between teeth, over the second a tooth (a simplified
+ *  pinion's roots and tips come out uneven) */
+const TOOTH_BAND: readonly [number, number] = [0.4, 0.6];
+/** a gap between two teeth is a whole number of pitches to this share of one */
+const PITCH_TOL = 0.25;
+/** a gear has at least this many teeth */
+const GEAR_TEETH_MIN = 8;
+/** a gear's tooth depth over its outer radius is 4.5 / (N + 2) (2.25 modules over m(N + 2) / 2); read to
+ *  within these shares of it (a polygon's flats are shallower, a finned wheel's fins deeper) */
+const TOOTH_DEPTH_SHARE: readonly [number, number] = [0.5, 1.4];
+
+/**
+ * The TEETH round body `b`'s outline about `axis`, about the outline's own centre: its farthest point in each
+ * sector, read along the edges of its side walls (triangles square to the axle, `WALL_TILT`). A tooth is a
+ * run of sectors over `TOOTH_BAND` between runs under it; `n` counts them, 0 unless
+ * they are evenly spaced round the whole circle (one in eight may be missing). `depth`: the outline's depth
+ * over its outer radius.
+ */
+function gearTeeth(parts: readonly MeshPart[], b: number, pivot: V3, axis: V3): { n: number; depth: number } {
+  const st = bodyStats(parts);
+  const u = Math.abs(axis[0]) < 0.9 ? norm(cross([1, 0, 0], axis)) : norm(cross([0, 1, 0], axis));
+  const v = cross(axis, u);
+  // the side walls' points across the axle (a, c), read along their edges
+  const pts: number[] = [];
+  if (b >= st.n.length) return { n: 0, depth: 0 };
+  const seenPart = new Set<number>();
+  for (let r = st.runStart[b]; r < st.runStart[b + 1]; r++) seenPart.add(st.runPart[st.runIdx[r]]);
+  const ac = (pos: Float32Array, k: number): [number, number] => {
+    const dx = pos[k] - pivot[0], dy = pos[k + 1] - pivot[1], dz = pos[k + 2] - pivot[2];
+    return [dx * u[0] + dy * u[1] + dz * u[2], dx * v[0] + dy * v[1] + dz * v[2]];
+  };
+  for (const pi of seenPart) {
+    const p = parts[pi];
+    const pos = p.positions;
+    const body = p.body!;
+    const tris = p.indices ? p.indices.length / 3 : pos.length / 9;
+    for (let t = 0; t < tris; t++) {
+      const i0 = p.indices ? p.indices[3 * t] : 3 * t;
+      if (body[i0] !== b) continue;
+      const ix = p.indices ? [p.indices[3 * t], p.indices[3 * t + 1], p.indices[3 * t + 2]] : [3 * t, 3 * t + 1, 3 * t + 2];
+      // only its side walls: a face's diagonals cross inside its outline
+      const e1: V3 = [pos[3 * ix[1]] - pos[3 * ix[0]], pos[3 * ix[1] + 1] - pos[3 * ix[0] + 1], pos[3 * ix[1] + 2] - pos[3 * ix[0] + 2]];
+      const e2: V3 = [pos[3 * ix[2]] - pos[3 * ix[0]], pos[3 * ix[2] + 1] - pos[3 * ix[0] + 1], pos[3 * ix[2] + 2] - pos[3 * ix[0] + 2]];
+      const nm = cross(e1, e2);
+      const nl = Math.hypot(nm[0], nm[1], nm[2]);
+      if (!(nl > 0) || Math.abs(dot(nm, axis)) > WALL_TILT * nl) continue;
+      for (let e = 0; e < 3; e++) {
+        const [a0, c0] = ac(pos, 3 * ix[e]);
+        const [a1, c1] = ac(pos, 3 * ix[(e + 1) % 3]);
+        // (a point in every sector the edge crosses: a sector the outline skips would read an inner edge's)
+        let da = Math.abs(Math.atan2(c1, a1) - Math.atan2(c0, a0));
+        if (da > Math.PI) da = 2 * Math.PI - da;
+        const steps = Math.min(EDGE_SAMPLES_MAX, 2 + Math.ceil((4 * da * OUTLINE_SECTORS) / (2 * Math.PI)));
+        for (let q = 0; q <= steps; q++) pts.push(a0 + ((a1 - a0) * q) / steps, c0 + ((c1 - c0) * q) / steps);
+      }
+    }
+  }
+  // the outline about a centre: its farthest point in each sector
+  const outline = (ca: number, cc: number): { far: Float64Array; fa: Float64Array; fc: Float64Array } => {
+    const far = new Float64Array(OUTLINE_SECTORS).fill(-1);
+    const fa = new Float64Array(OUTLINE_SECTORS);
+    const fc = new Float64Array(OUTLINE_SECTORS);
+    for (let i = 0; i < pts.length; i += 2) {
+      const a = pts[i] - ca;
+      const c = pts[i + 1] - cc;
+      const k = Math.min(OUTLINE_SECTORS - 1, Math.floor(((Math.atan2(c, a) + Math.PI) / (2 * Math.PI)) * OUTLINE_SECTORS));
+      const r = Math.hypot(a, c);
+      if (r > far[k]) {
+        far[k] = r;
+        fa[k] = pts[i];
+        fc[k] = pts[i + 1];
+      }
+    }
+    return { far, fa, fc };
+  };
+  // ...about its own centre, the mean of that outline (a box's centre is off an odd count's axle)
+  let ca = 0;
+  let cc = 0;
+  let o = outline(0, 0);
+  for (let it = 0; it < 2; it++) {
+    let sa = 0;
+    let sc = 0;
+    let m = 0;
+    for (let k = 0; k < OUTLINE_SECTORS; k++) if (o.far[k] >= 0) { sa += o.fa[k]; sc += o.fc[k]; m++; }
+    if (!m) break;
+    ca = sa / m;
+    cc = sc / m;
+    o = outline(ca, cc);
+  }
+  const far = o.far;
+  let top = 0;
+  let low = Infinity;
+  let seen = 0;
+  for (const r of far) if (r >= 0) { seen++; top = Math.max(top, r); low = Math.min(low, r); }
+  if (seen < OUTLINE_SECTORS / 4 || !(top > low)) return { n: 0, depth: 0 };
+  const depth = (top - low) / top;
+  const up = low + TOOTH_BAND[1] * (top - low);
+  const dn = low + TOOTH_BAND[0] * (top - low);
+  const s0 = far.findIndex((r) => r >= 0 && r <= dn);
+  const tips: number[] = [];
+  let high = false;
+  for (let i = 1; i <= OUTLINE_SECTORS; i++) {
+    const k = (s0 + i) % OUTLINE_SECTORS;
+    const r = far[k];
+    if (r < 0) continue;
+    if (!high && r >= up) {
+      high = true;
+      tips.push(k);
+    } else if (high && r <= dn) high = false;
+  }
+  if (tips.length < 2) return { n: 0, depth };
+  // evenly spaced: every gap a whole number of one pitch (the median gap); a tooth or so may be missing,
+  // simplified away (an imported 9-tooth pinion read eight)
+  const gaps = tips.map((t, i) => (tips[(i + 1) % tips.length] - t + OUTLINE_SECTORS) % OUTLINE_SECTORS || OUTLINE_SECTORS);
+  const pitch = [...gaps].sort((x, y) => x - y)[Math.floor(gaps.length / 2)];
+  const n = Math.round(OUTLINE_SECTORS / pitch);
+  let missing = 0;
+  for (const g of gaps) {
+    const m = Math.round(g / pitch);
+    if (m < 1 || Math.abs(g / pitch - m) > PITCH_TOL) return { n: 0, depth };
+    missing += m - 1;
+  }
+  if (tips.length + missing !== n || missing > Math.max(1, Math.floor(n / 8))) return { n: 0, depth };
+  return { n, depth };
+}
+
+/**
+ * ⚠️ IS BODY `b` A GEAR (2026-12-19, review: a button head's dome or a chamfer ring passed a count of points
+ * between root and tip)? At least `GEAR_TEETH_MIN` whole teeth evenly spaced round it (`gearTeeth`), as deep
+ * as that many teeth are (`TOOTH_DEPTH_SHARE`): a hex or round head has no teeth, a finned intake wheel's
+ * fins run down to its hub.
+ */
+function isGear(parts: readonly MeshPart[], b: number, pivot: V3, axis: V3): boolean {
+  const t = gearTeeth(parts, b, pivot, axis);
+  const want = 4.5 / (t.n + 2);
+  return t.n >= GEAR_TEETH_MIN && t.depth >= TOOTH_DEPTH_SHARE[0] * want && t.depth <= TOOTH_DEPTH_SHARE[1] * want;
+}
+
+/** standard gear modules, inches: metric 0.5 to 1.5 mm, and 48, 32, 24 and 20 diametral pitch */
+const GEAR_MODULES_IN = [0.5, 0.6, 0.75, 0.8, 1, 1.25, 1.5].map((m) => m / 25.4).concat([48, 32, 24, 20].map((p) => 1 / p));
+/** a tooth count read off a module is whole to this */
+const TOOTH_TOL = 0.2;
+/** the follower's outer circle gives its count to this, teeth (its tips are read off a mesh) */
+const FOLLOW_TOOTH_TOL = 0.5;
+
+/**
+ * ⚠️ THE RATIO OF TWO MESHED GEARS IS THEIR TOOTH COUNTS' (2026-12-19). Pitch radii read as "outer less
+ * half the crossing" are off by a tooth on a small pinion (its outer circle is about a fifth past its
+ * pitch circle), so a pair with a small pinion read well short of its ratio. With one module m both outer radii are m(N+2)/2 and the centres
+ * m(N1+N2)/2 apart: the standard module that makes both counts whole, with the follower's outer circle
+ * within half a tooth, gives them (`teeth`); of several, the least total error. None does
+ * (a pair placed off its centres): the pitch radii's.
+ */
+function toothRatio(lead: number, follow: number, dist: number): { ratio: number; teeth: boolean; err: number } {
+  // every module that fits, the one with the least error in all three readings wins (not the first: a
+  // finer module can make the counts whole too, a tooth off)
+  let best: { ratio: number; teeth: boolean; err: number } | null = null;
+  for (const m of GEAR_MODULES_IN) {
+    const n1 = (2 * lead) / m - 2;
+    const n2 = (2 * dist) / m - n1;
+    const r1 = Math.round(n1);
+    const r2 = Math.round(n2);
+    const f = Math.abs((2 * follow) / m - 2 - r2);
+    if (r1 < 6 || r2 < 6 || Math.abs(n1 - r1) > TOOTH_TOL || Math.abs(n2 - r2) > TOOTH_TOL || f > FOLLOW_TOOTH_TOL) continue;
+    const err = Math.abs(n1 - r1) + Math.abs(n2 - r2) + f;
+    if (!best || err < best.err) best = { ratio: r1 / r2, teeth: true, err };
+  }
+  if (best) return best;
+  const depth = lead + follow - dist;
+  return { ratio: (lead - depth / 2) / (follow - depth / 2), teeth: false, err: Infinity };
 }
 
 /**
@@ -1838,7 +2104,9 @@ export function findTurretGears(parts: readonly MeshPart[], gi: number, turret: 
       for (const f of pf.values()) if (f.off <= ON_AXLE_IN && roundAboutAxle(f) && f.hi >= gf.lo - 0.05 && f.lo <= gf.hi + 0.05 && f.rMax < D) rp = Math.max(rp, f.rMax);
       const depth = Math.min(Math.max(gf.rMax + rp - D, 0), MESH_DEPTH_SHARE * rp);
       const pitch = rp - depth / 2;
-      const ratio = rp > 0 && pitch > 0 ? -(D - pitch) / pitch : m.ratio;
+      // whole tooth counts when one module makes them (`toothRatio`), else the pitch circles'
+      const tr = rp > 0 ? toothRatio(gf.rMax, rp, D) : null;
+      const ratio = tr?.teeth ? -tr.ratio : rp > 0 && pitch > 0 ? -(D - pitch) / pitch : m.ratio;
       out.push({ role: 'spin', bodies: bodies.sort((x, y) => x - y), follows: { group: gi, ratio: Math.round(ratio * 100) / 100 }, found: true });
     }
   }
@@ -1847,7 +2115,7 @@ export function findTurretGears(parts: readonly MeshPart[], gi: number, turret: 
 
 /**
  * GEARS DRIVEN BY THE WHEELS (and gears they drive in turn, two deep: an idler train): for every gear
- * on a wheel group's axle (round about it, under 0.85 of its largest radius: the tyre meshes nothing)
+ * on a wheel group's axle (round about it, under 0.9 of the tyre's radius: the tyre meshes nothing)
  * each body not in `taken`, round about its own axle parallel to it, in its plane, meshing with it,
  * grown to its own axle (`spinAxle`, never a motor's part: the motor that drives the train stays).
  * Each is a `spin` group geared to its leader (`follows`), the ratio the pitch radii's (the outer
@@ -1858,6 +2126,8 @@ export function findDriveGears(parts: readonly MeshPart[], motion: readonly Moti
   const st = bodyStats(parts);
   const used = new Set(taken);
   const out: MotionGroup[] = [];
+  // each pair's two radii, and whether its ratio is read off whole tooth counts
+  const pairs: { at: number; lead: number; r: number; err: number }[] = [];
   const queue = motion.flatMap((g, gi) => (g.role === 'wheel' && g.bodies.length ? [{ gi, bodies: g.bodies, depth: 0 }] : []));
   while (queue.length) {
     const q = queue.shift()!;
@@ -1876,12 +2146,31 @@ export function findDriveGears(parts: readonly MeshPart[], motion: readonly Moti
     if (!fit) continue;
     const { axis, pivot } = fit;
     const fits = axleFits(parts, st, new Set(centred), pivot, axis);
-    const top = Math.max(...[...fits.values()].map((f) => f.rMax));
-    const gears = [...fits.values()].filter((f) => f.off <= ON_AXLE_IN && f.rMax >= GEAR_R_MIN_IN && roundAboutAxle(f) && (q.depth > 0 || f.rMax < 0.85 * top));
-    for (const gf of gears) {
+    // ⚠️ the tyre's radius is the wheel row's own reach across its axle: the bodies centred on the axle
+    // can stop short of it (a mecanum wheel's side plates, its rollers off the axle), and 0.85 of those
+    // left out a wheel gear about as large as the wheel (2026-12-19)
+    let tyre = Math.max(...[...fits.values()].map((f) => f.rMax));
+    if (q.depth === 0) {
+      const lo = [Infinity, Infinity, Infinity];
+      const hi = [-Infinity, -Infinity, -Infinity];
+      for (const b of q.bodies) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], st.min[3 * b + k]); hi[k] = Math.max(hi[k], st.max[3 * b + k]); }
+      const across = [0, 1, 2].filter((k) => Math.abs(axis[k]) < 0.5).map((k) => (hi[k] - lo[k]) / 2);
+      if (across.length === 2) tyre = Math.max(tyre, Math.min(...across));
+    }
+    const gears = [...fits.values()].filter((f) => f.off <= ON_AXLE_IN && f.rMax >= GEAR_R_MIN_IN && roundAboutAxle(f) && (q.depth > 0 || f.rMax < 0.9 * tyre));
+    for (const [gb, wf] of fits) {
+      if (!gears.includes(wf)) continue;
+      // ⚠️ measured about its own centre, not the wheel's axle: a gear a little off it read its radius as
+      // much over as its teeth cross, and its pinion did not mesh (2026-12-19, an imported robot)
+      const self = wf.off > GEAR_OFF_IN ? fitRound(parts, [gb], axis) : null;
+      const dv = self ? sub(self.pivot, pivot) : null;
+      const along = dv ? dot(dv, axis) : 0;
+      const near = dv && Math.hypot(dv[0] - axis[0] * along, dv[1] - axis[1] * along, dv[2] - axis[2] * along) <= ON_AXLE_IN;
+      const gp: V3 = near ? [pivot[0] + dv![0] - axis[0] * along, pivot[1] + dv![1] - axis[1] * along, pivot[2] + dv![2] - axis[2] * along] : pivot;
+      const gf = gp === pivot ? wf : (axleFits(parts, st, new Set([gb]), gp, axis).get(gb) ?? wf);
       for (const b of st.ids) {
         if (used.has(b)) continue;
-        const m = meshes(parts, st, gf, pivot, axis, b);
+        const m = meshes(parts, st, gf, gp, axis, b, PINION_R_MIN_IN);
         if (!m) continue;
         // meshed, it is driven: a pinion 0.16 in off its gearbox face (goBILDA's 6WD) is not the motor's
         const g = spinAxle(parts, b, { axis, pivot: m.pivot }, true);
@@ -1891,13 +2180,26 @@ export function findDriveGears(parts: readonly MeshPart[], motion: readonly Moti
         for (const x of bodies) used.add(x);
         const ratio = m.ratio;
         const gi = motion.length + out.length;
+        pairs.push({ at: out.length, lead: gf.rMax, r: m.r, err: m.err });
         out.push({ role: 'spin', bodies, follows: { group: q.gi, ratio: Math.round(ratio * 100) / 100 }, found: true });
         if (q.depth < 2) queue.push({ gi, bodies, depth: q.depth + 1 });
       }
     }
   }
+  // a pair placed off its centres turns as the pair of the same two gears whose counts read the most whole
+  // (2026-12-19, an imported robot: some pinions sat a little out of their centres, and one snapped whole
+  // on another module, a tooth off)
+  for (const p of pairs) {
+    let twin: (typeof pairs)[number] | null = null;
+    for (const o of pairs) if (o.err < (twin ?? p).err && Math.abs(o.lead - p.lead) <= SAME_GEAR_IN && Math.abs(o.r - p.r) <= SAME_GEAR_IN) twin = o;
+    if (twin) out[p.at].follows = { ...out[p.at].follows!, ratio: out[twin.at].follows!.ratio };
+  }
   return out;
 }
+/** a wheel's gear further than this off its axle is measured about its own centre, inches */
+const GEAR_OFF_IN = 0.01;
+/** two gears this close in outer radius are one gear, inches */
+const SAME_GEAR_IN = 0.02;
 
 /**
  * the motor on a pulley's shaft: the run of bodies round about the axle and no wider than a can, along it
@@ -2197,9 +2499,10 @@ const WHEEL_CONTACT_MAX_IN = 0.5;
 
 /**
  * THE LEVEL A WHEEL STANDS AT (2026-11-27): the lowest point of what stands at its contact `w` (a
- * body whose box comes within 0.6 in of it, the reach `wheelRadiusAt` reads in), when that is more than
- * `WHEEL_FLOOR_IN` above the model's floor and no more than `WHEEL_CONTACT_MAX_IN`; else 0, the floor,
- * as before. The model's floor is its LOWEST point, and that need not be a drive wheel: an odometry
+ * body whose box comes within 0.6 in of it, the reach `wheelRadiusAt` reads in), when that is no more
+ * than `WHEEL_CONTACT_MAX_IN` above the model's floor; else 0, the floor. Even a little above it counts
+ * (2026-12-19): a mecanum's rollers a little up put its side plates past the 0.35 in a wheel's round
+ * bodies must stand within, and two of an imported robot's four wheels got no row. The model's floor is its LOWEST point, and that need not be a drive wheel: an odometry
  * pod drawn sprung down can sit below the drive wheels. The measurement still finds them (its 0.5-in
  * slab), but every wheel rule here read heights from the floor (stands within 0.35 in of it; its axle
  * at its radius), so all four were left out and none turned in the match (measured on a real team
@@ -2213,7 +2516,7 @@ function wheelGround(st: BodyStats, w: Vec2): number {
     if (st.min[3 * b] > w.x + 0.6 || st.max[3 * b] < w.x - 0.6 || st.min[3 * b + 1] > w.y + 0.6 || st.max[3 * b + 1] < w.y - 0.6) continue;
     g = z0;
   }
-  return g > WHEEL_FLOOR_IN && g <= WHEEL_CONTACT_MAX_IN ? g : 0;
+  return g <= WHEEL_CONTACT_MAX_IN ? g : 0;
 }
 
 /** what the wheel search reads at a wheel spot (MODEL frame): the level it stands at, its axle, its
@@ -2854,7 +3157,6 @@ export function findStageRollers(parts: readonly MeshPart[], rollers: readonly M
 
 /** how far a feed's tread may press into the flywheel's (a squeezed gecko wheel), inches */
 const FEED_CUT_SLACK_IN = 0.25;
-
 /**
  * THE LAUNCHER'S FEED, INSIDE ITS TURRET (owner, 2026-11-06: "Mechanism detection isnt even detecting
  * everything properly"). The flywheel finder takes at most two discs within \`FLYWHEEL_REACH_IN\` of the
@@ -2975,11 +3277,13 @@ function dome(parts: readonly MeshPart[], b: number, pivot: V3, axis: V3, lo: nu
   // from its near face's centre, but all at its full radius)
   const pole = [0, 0, 0];
   const curved = [0, 0, 0];
+  let wide = 0;
   eachVertex(parts, set, (x, y, z) => {
     const d = sub([x, y, z], pivot);
     const al = dot(d, axis);
     const rr = Math.hypot(d[0] - axis[0] * al, d[1] - axis[1] * al, d[2] - axis[2] * al);
     n++;
+    if (rr > wide) wide = rr;
     centres.forEach((c, k) => {
       const tol = DOME_TOL * R[k];
       if (Math.hypot(rr, al - c) >= (1 - DOME_SHELL) * R[k]) {
@@ -2989,7 +3293,9 @@ function dome(parts: readonly MeshPart[], b: number, pivot: V3, axis: V3, lo: nu
       } else if (k !== 1 && Math.abs(al - c) <= tol) hits[k]++;
     });
   });
-  return n > 0 && hits.some((h, k) => h >= DOME_SHARE * n && pole[k] >= 0.1 * curved[k]);
+  // ...and a ball is as wide across its axis as its radius: a plate drawn along the axis has its far face
+  // on the sphere about its near face's centre, and a ramp read as a ball was never folded
+  return n > 0 && hits.some((h, k) => h >= DOME_SHARE * n && pole[k] >= 0.1 * curved[k] && wide >= (1 - DOME_SHELL) * R[k]);
 }
 
 export function flywheelDiscs(parts: readonly MeshPart[], used: ReadonlySet<number>, where: (c: V3) => boolean): { b: number; r: number; c: V3; axis: V3 }[] {
@@ -3062,20 +3368,21 @@ export function findFlywheelGroups(parts: readonly MeshPart[], at: V3, taken: Re
  * above `findTurretRing`'s bottom) and leave them out: a flywheel stands on the turret, so this takes
  * it otherwise, and a flywheel row of its own rides the turret (`deriveMotion`).
  */
-export function findTurretGroup(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<number>): MotionGroup | null {
-  return findTurret(parts, at, taken)?.group ?? null;
+export function findTurretGroup(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<number>, exit?: V3, elementD = 0): MotionGroup | null {
+  return findTurret(parts, at, taken, true, exit, elementD)?.group ?? null;
 }
 
-/** the turret's ring `findTurretGroup` would stand on: its centre (on the axis), radius and bottom */
-export function findTurretRing(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<number>): { c: V3; r: number; z0: number } | null {
-  const ring = turretRing(parts, at, taken);
-  return ring ? { c: ring.c, r: ring.r, z0: ring.z0 } : null;
+/** the turret's ring `findTurretGroup` would stand on: its centre (on the axis), radius and bottom, and
+ *  `above`: a ring over the flywheel's exit (`ringOverExit`) */
+export function findTurretRing(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<number>, exit?: V3, elementD = 0): { c: V3; r: number; z0: number; above?: boolean } | null {
+  const ring = turretRing(parts, at, taken, exit, elementD);
+  return ring ? { c: ring.c, r: ring.r, z0: ring.z0, ...(ring.above ? { above: true } : {}) } : null;
 }
 
 /** `findTurretGroup`, with the ring it found: its centre (on the turret's axis) and radius */
-function findTurret(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<number>, pieces = true): { group: MotionGroup; ring: { c: V3; r: number } } | null {
+function findTurret(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<number>, pieces = true, exit?: V3, elementD = 0): { group: MotionGroup; ring: { c: V3; r: number } } | null {
   const st = bodyStats(parts);
-  const ring = turretRing(parts, at, taken);
+  const ring = turretRing(parts, at, taken, exit, elementD);
   if (!ring) return null;
   const reach = ring.r + 3;
   const bodies: number[] = [];
@@ -3121,10 +3428,17 @@ function findTurret(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<numbe
 function onTheRing(parts: readonly MeshPart[], st: BodyStats, bodies: readonly number[], ring: number, taken: ReadonlySet<number>): number[] {
   const set = new Set(bodies);
   if (!set.has(ring) || set.size < 2) return [...bodies];
-  void st;
   const ci = contactIndex(parts);
   const seen = new Set<number>();
   const kept: number[] = [];
+  // (fixed: touching a body outside the turret that stands clear of the ring in plan, the frame's,
+  const rr = Math.max(st.max[3 * ring] - st.min[3 * ring], st.max[3 * ring + 1] - st.min[3 * ring + 1]) / 2;
+  const clear = (o: number): boolean =>
+    Math.hypot((st.min[3 * o] + st.max[3 * o] - st.min[3 * ring] - st.max[3 * ring]) / 2, (st.min[3 * o + 1] + st.max[3 * o + 1] - st.min[3 * ring + 1] - st.max[3 * ring + 1]) / 2) > rr;
+  // and UNDER it, holding it up: a hard stop or a limit switch touching it from the side or above does not)
+  const under = (b: number, o: number): boolean =>
+    st.max[3 * o + 2] <= st.min[3 * b + 2] + RING_REST_IN && [0, 1].every((k) => st.min[3 * o + k] < st.max[3 * b + k] && st.max[3 * o + k] > st.min[3 * b + k]);
+  const rests = restingOn(st, bodies, ring, (b) => ci.near(b).some((o) => o !== ring && !set.has(o) && !taken.has(o) && clear(o) && under(b, o) && ci.touches(b, o)));
   // the ring's piece first, which is kept whatever else it touches; then each other piece, which is
   // given up at its first contact with something outside the turret
   for (const start of [ring, ...bodies]) {
@@ -3132,8 +3446,9 @@ function onTheRing(parts: readonly MeshPart[], st: BodyStats, bodies: readonly n
     const piece: number[] = [];
     const holdsRing = start === ring;
     let bolted = false;
-    const queue = [start];
+    const queue = holdsRing ? [start, ...rests] : [start];
     seen.add(start);
+    for (const b of rests) if (holdsRing) seen.add(b);
     while (queue.length) {
       const b = queue.pop()!;
       piece.push(b);
@@ -3149,6 +3464,32 @@ function onTheRing(parts: readonly MeshPart[], st: BodyStats, bodies: readonly n
     if (holdsRing || !bolted) kept.push(...piece);
   }
   return kept;
+}
+
+/** a body whose bottom is this near the ring's top rests on it, inches */
+const RING_REST_IN = 0.1;
+
+/**
+ * ⚠️ WHAT RESTS ON THE RING IS THE RING'S PIECE, TOUCHING OR NOT (2026-12-19, an imported robot): a
+ * bearing's top race modelled a hair under the plate it carries touched nothing, so the ring's piece was
+ * the race alone, every piece on it was given up at a clamp under it, and the turret turned one body.
+ * Of `bodies`, those whose bottom is within `RING_REST_IN` of the ring's top, standing over it and touching
+ * nothing outside the turret (`fixed`).
+ */
+function restingOn(st: BodyStats, bodies: readonly number[], ring: number, fixed: (b: number) => boolean): number[] {
+  const top = st.max[3 * ring + 2];
+  const cx = (st.min[3 * ring] + st.max[3 * ring]) / 2;
+  const cy = (st.min[3 * ring + 1] + st.max[3 * ring + 1]) / 2;
+  const r = Math.max(st.max[3 * ring] - st.min[3 * ring], st.max[3 * ring + 1] - st.min[3 * ring + 1]) / 2;
+  // ...from the turning race's side: it stands over the ring (its plan centre over the bore or the
+  // annulus), and it is not fixed to the frame as well (a plate the ring hangs from, review 2026-12-19)
+  return bodies.filter(
+    (b) =>
+      b !== ring &&
+      Math.abs(st.min[3 * b + 2] - top) <= RING_REST_IN &&
+      Math.hypot((st.min[3 * b] + st.max[3 * b]) / 2 - cx, (st.min[3 * b + 1] + st.max[3 * b + 1]) / 2 - cy) <= r &&
+      !fixed(b),
+  );
 }
 
 /**
@@ -3386,8 +3727,64 @@ function circleFit(pts: readonly (readonly [number, number])[], o: Vec2Like): { 
   return { c: [cx + o[0], cy + o[1]], r: Math.sqrt(r2) };
 }
 
-/** the ring `findTurret` stands on: the body, its centre, radius and bottom */
-function turretRing(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<number>): { b: number; c: V3; r: number; z0: number } | null {
+/** a ring over a flywheel's exit has a bore radius at least this share of the element's diameter (the
+ *  element passes up through it) */
+const RING_BORE_R_SHARE = 0.5;
+
+/**
+ * ⚠️ **A TURRET'S RING CAN STAND OVER THE FLYWHEELS** (2026-12-19, an imported robot). Its two wheels stay
+ * on the frame and shoot straight up through a bearing, and what turns is above it: the ring was looked
+ * for only under the flywheel, and the launcher read fixed. A ring over the exit is one whose bore (at least
+ * `RING_BORE_R_SHARE` of the element's diameter in radius, so the element passes) holds the shot's release point (`exit`, `readShot`) in plan, starts
+ * above the flywheel's centre, and is DRIVEN: a gear on its axis meshes a gear on another upright axle
+ * (`meshes`). A bare bearing up there with nothing to turn it is part of a fixed launcher.
+ */
+function ringOverExit(parts: readonly MeshPart[], st: BodyStats, at: V3, exit: V3, taken: ReadonlySet<number>, elementD: number): { b: number; c: V3; r: number; z0: number } | null {
+  if (!(elementD > 0)) return null;
+  let ring: { b: number; c: V3; r: number; z0: number } | null = null;
+  for (const b of st.ids) {
+    if (taken.has(b) || st.min[3 * b + 2] < at[2]) continue;
+    const sh = ringShaped(parts, st, b);
+    if (!sh || (ring && sh.r <= ring.r)) continue;
+    const f = axleFits(parts, st, new Set([b]), [sh.c[0], sh.c[1], 0], [0, 0, 1]).get(b)!;
+    if (f.rMin < RING_BORE_R_SHARE * elementD || Math.hypot(exit[0] - sh.c[0], exit[1] - sh.c[1]) > f.rMin) continue;
+    if (!ringDriven(parts, st, { b, ...sh }, taken)) continue;
+    ring = { b, ...sh };
+  }
+  return ring;
+}
+
+/** a gear on the ring's axis, round and upright, near its height, meshes a gear on another upright axle */
+function ringDriven(parts: readonly MeshPart[], st: BodyStats, ring: { b: number; c: V3; r: number; z0: number }, taken: ReadonlySet<number>): boolean {
+  const axis: V3 = [0, 0, 1];
+  const z1 = st.max[3 * ring.b + 2];
+  const near = (b: number): boolean => {
+    const cx = (st.min[3 * b] + st.max[3 * b]) / 2;
+    const cy = (st.min[3 * b + 1] + st.max[3 * b + 1]) / 2;
+    return Math.hypot(cx - ring.c[0], cy - ring.c[1]) <= RING_NEAR_IN && st.max[3 * b + 2] >= ring.z0 - RING_NEAR_Z_IN && st.min[3 * b + 2] <= z1 + RING_NEAR_Z_IN;
+  };
+  const onAxis = st.ids.filter((b) => !taken.has(b) && near(b));
+  const pivot: V3 = [ring.c[0], ring.c[1], 0];
+  const fits = axleFits(parts, st, new Set(onAxis), pivot, axis);
+  const gears = [...fits].filter(([, f]) => f.off <= ON_AXLE_IN && f.rMax >= GEAR_R_MIN_IN && roundAboutAxle(f));
+  if (!gears.length) return false;
+  const own = new Set(onAxis);
+  for (const [, gf] of gears) {
+    const reach = gf.rMax + 3;
+    for (const b of st.ids) {
+      if (own.has(b) || taken.has(b)) continue;
+      const cx = (st.min[3 * b] + st.max[3 * b]) / 2;
+      const cy = (st.min[3 * b + 1] + st.max[3 * b + 1]) / 2;
+      if (Math.hypot(cx - ring.c[0], cy - ring.c[1]) > reach) continue;
+      if (meshes(parts, st, gf, pivot, axis, b)) return true;
+    }
+  }
+  return false;
+}
+
+/** the ring `findTurret` stands on: the body, its centre, radius and bottom; with `exit`, a ring over it
+ *  when there is none under the flywheel (`ringOverExit`, `above`) */
+function turretRing(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<number>, exit?: V3, elementD = 0): { b: number; c: V3; r: number; z0: number; above?: boolean } | null {
   const st = bodyStats(parts);
   let ring: { b: number; c: V3; r: number; z0: number } | null = null;
   for (const b of st.ids) {
@@ -3402,7 +3799,9 @@ function turretRing(parts: readonly MeshPart[], at: V3, taken: ReadonlySet<numbe
     if (!ringShaped(parts, st, b)) continue;
     if (!ring || r > ring.r) ring = { b, c, r, z0: mo.min[2] };
   }
-  return ring;
+  if (ring || !exit) return ring;
+  const over = ringOverExit(parts, st, at, exit, taken, elementD);
+  return over ? { ...over, above: true } : null;
 }
 
 // ---- what the model is built with, before anything is placed ------------------------------------
@@ -4572,8 +4971,11 @@ export function readLauncher(parts: readonly MeshPart[], used: ReadonlySet<numbe
   }
   if (onTurret) pick = onTurret;
   if (!pick) return null;
-  const { d, turret } = pick;
+  const { d } = pick;
+  let { turret } = pick;
   const shot = pick.shot ?? readShot(parts, d.b, elementD);
+  // no ring under it: a driven ring over its exit (`ringOverExit`)
+  if (!turret && shot) turret = findTurret(parts, d.c, used, false, shot.release, elementD);
   return { at: d.c, turret: !!turret, ...(turret ? { axis: turret.ring.c } : {}), ...(shot ? { shot } : {}) };
 }
 
@@ -4592,12 +4994,12 @@ const SPAN_ROLLER_SHARE = 0.5;
  * the shot is read off its hood (`readShot`, given the element's diameter, `elementD`). Null where
  * nothing is there.
  */
-export function readBuild(parts: readonly MeshPart[], taken: ReadonlySet<number>, elementD = 0): CadBuild {
+export function readBuild(parts: readonly MeshPart[], taken: ReadonlySet<number>, elementD = 0, opts: { solids?: readonly (readonly number[])[]; keep?: ReadonlySet<number> } = {}): CadBuild {
   const used = new Set(taken);
   let intake: CadBuild['intake'] = null;
   let most = 0;
   // a part the file shows deployed is not where the edges are, and the edge it sticks out of wins a tie
-  const over = findOverhang(parts, used);
+  const over = findOverhang(parts, used, 18, [], opts);
   const outside = new Set(over?.bodies ?? []);
   const edges = { front: 0, back: 0, left: 0, right: 0 };
   const spans: NonNullable<CadBuild['spans']> = {};
@@ -4684,6 +5086,8 @@ const RAMP_FLOOR_IN = 1;
 /** a part the file shows deployed is fewer than this share of the bodies: more is the robot itself
  *  (a model in the wrong units runs past 18 in at both ends) */
 const OVERHANG_MAX_SHARE = 0.25;
+/** a deployed part reaches at least this far past the ends of a frame that runs the robot's length, inches */
+const OVERHANG_FRAME_IN = 0.5;
 /** a deployed part is ATTACHED: one of its bodies' boxes comes within this of the robot's, inches */
 const OVERHANG_ATTACH_IN = 0.25;
 type Edge = 'front' | 'back' | 'left' | 'right';
@@ -4699,17 +5103,71 @@ type Edge = 'front' | 'back' | 'left' | 'right';
  * nothing else is not deployed but floating (Offset's stray cube, offered for deleting instead,
  * `findFloatingParts`). Null when the model fits, or when neither end is under `OVERHANG_MAX_SHARE` of
  * the bodies and attached.
+ *
+ * ⚠️ **THE LINES ARE THE ROBOT'S OWN, AND A FOLD IS NEVER THE FRAME** (2026-12-19, two imported robots).
+ * The extent the lines are drawn from is the free bodies' (not `taken`) less the ones that float apart:
+ * stray bodies set one robot's lines, and its fold took most of the robot. A body, or a CAD solid read
+ * face by face (`opts.solids`), whose box crosses BOTH lines runs the robot's length: frame plates past
+ * both lines seeded a fold of the whole frame. It is never past, and never grown into. Neither is
+ * `opts.keep` (the drive wheels' rows and the bodies on their axles, `wheelAxleBodies`): a fold never
+ * carries a drive wheel.
  */
-export function findOverhang(parts: readonly MeshPart[], taken: ReadonlySet<number>, maxIn = 18, prefer: readonly Edge[] = []): { edge: Edge; bodies: number[] } | null {
+export function findOverhang(
+  parts: readonly MeshPart[],
+  taken: ReadonlySet<number>,
+  maxIn = 18,
+  prefer: readonly Edge[] = [],
+  opts: { solids?: readonly (readonly number[])[]; keep?: ReadonlySet<number>; strays?: ReadonlySet<number> } = {},
+): { edge: Edge; bodies: number[] } | null {
   const st = bodyStats(parts);
   if (!st.ids.length) return null;
-  const lo = [Infinity, Infinity];
-  const hi = [-Infinity, -Infinity];
-  for (const b of st.ids) for (let k = 0; k < 2; k++) {
-    lo[k] = Math.min(lo[k], st.min[3 * b + k]);
-    hi[k] = Math.max(hi[k], st.max[3 * b + k]);
-  }
-  const free = st.ids.filter((b) => !taken.has(b));
+  const extent = (ids: readonly number[]): { lo: number[]; hi: number[] } => {
+    const lo = [Infinity, Infinity];
+    const hi = [-Infinity, -Infinity];
+    for (const b of ids) for (let k = 0; k < 2; k++) {
+      lo[k] = Math.min(lo[k], st.min[3 * b + k]);
+      hi[k] = Math.max(hi[k], st.max[3 * b + k]);
+    }
+    return { lo, hi };
+  };
+  const keep = opts.keep ?? new Set<number>();
+  let free = st.ids.filter((b) => !taken.has(b) && !keep.has(b));
+  const all = extent(st.ids);
+  if (all.hi[0] - all.lo[0] <= maxIn + 0.05 && all.hi[1] - all.lo[1] <= maxIn + 0.05) return null;
+  // a stray is not the robot (offered for deleting, never folded): small and clear of it (`strayParts`)
+  const floats = opts.strays ?? new Set(strayParts(parts));
+  if (floats.size) free = free.filter((b) => !floats.has(b));
+  if (!free.length) return null;
+  const { lo, hi } = extent(free);
+  // each body's solid's box (a body of no solid is its own)
+  const solidOf = new Map<number, number>();
+  (opts.solids ?? []).forEach((s, si) => {
+    for (const b of s) solidOf.set(b, si);
+  });
+  const sBox = (opts.solids ?? []).map((s) => {
+    const live = s.filter((b) => b < st.n.length && st.n[b] > 0);
+    return live.length ? extent(live) : null;
+  });
+  // ...when its bodies run unbroken along the axis: a solid of separate pieces (a pattern) spans the gaps
+  // between them, and its box took a robot's pillow blocks out of its fold
+  const solidRuns = (si: number, k: number): boolean => {
+    const live = (opts.solids ?? [])[si].filter((b) => b < st.n.length && st.n[b] > 0).sort((a, b) => st.min[3 * a + k] - st.min[3 * b + k]);
+    let reach = -Infinity;
+    for (const b of live) {
+      if (reach > -Infinity && st.min[3 * b + k] > reach + OVERHANG_ATTACH_IN) return false;
+      reach = Math.max(reach, st.max[3 * b + k]);
+    }
+    return true;
+  };
+  const runs = new Map<string, boolean>();
+  const boxOf = (b: number, k: number): [number, number] => {
+    const si = solidOf.get(b);
+    const sb = si === undefined ? null : sBox[si];
+    if (!sb) return [st.min[3 * b + k], st.max[3 * b + k]];
+    const key = `${si}:${k}`;
+    if (!runs.has(key)) runs.set(key, solidRuns(si!, k));
+    return runs.get(key) ? [sb.lo[k], sb.hi[k]] : [st.min[3 * b + k], st.max[3 * b + k]];
+  };
   const axes = [0, 1].sort((a, b) => {
     const pa = prefer.some((e) => (e === 'front' || e === 'back' ? 0 : 1) === a) ? 0 : 1;
     const pb = prefer.some((e) => (e === 'front' || e === 'back' ? 0 : 1) === b) ? 0 : 1;
@@ -4717,16 +5175,34 @@ export function findOverhang(parts: readonly MeshPart[], taken: ReadonlySet<numb
   });
   for (const k of axes) {
     if (hi[k] - lo[k] <= maxIn + 0.05) continue;
+    const front = lo[k] + maxIn;
+    const back = hi[k] - maxIn;
+    // the robot's length: a body (or its solid) past both lines. A body that is (a plate, not a solid's
+    // box, which spans the gaps between its pieces) is the frame, and what is deployed reaches past its
+    // ends (by `OVERHANG_FRAME_IN`): a plate under the frame's back end is past the line 18 in from a
+    // ramp's tip, and is the frame's
+    const spans = new Set(free.filter((b) => {
+      const [a, z] = boxOf(b, k);
+      return z > front && a < back;
+    }));
+    let frameLo = Infinity;
+    let frameHi = -Infinity;
+    for (const b of spans) {
+      if (st.max[3 * b + k] <= front || st.min[3 * b + k] >= back) continue;
+      frameLo = Math.min(frameLo, st.min[3 * b + k]);
+      frameHi = Math.max(frameHi, st.max[3 * b + k]);
+    }
     const ends = ([1, -1] as const).map((outward) => {
       const edge: Edge = k === 0 ? (outward > 0 ? 'front' : 'back') : outward > 0 ? 'left' : 'right';
-      const line = outward > 0 ? lo[k] + maxIn : hi[k] - maxIn;
-      return { edge, past: free.filter((b) => (outward > 0 ? st.max[3 * b + k] > line : st.min[3 * b + k] < line)) };
+      const line = outward > 0 ? Math.max(front, frameHi + OVERHANG_FRAME_IN) : Math.min(back, frameLo - OVERHANG_FRAME_IN);
+      return { edge, past: free.filter((b) => !spans.has(b) && (outward > 0 ? st.max[3 * b + k] > line : st.min[3 * b + k] < line)) };
     });
     const rank = (e: (typeof ends)[number]): number => (e.past.length ? e.past.length : Infinity);
     ends.sort((a, b) => rank(a) - rank(b) || (prefer.includes(a.edge) ? 0 : 1) - (prefer.includes(b.edge) ? 0 : 1));
     const end = ends[0];
     if (!end.past.length || end.past.length >= OVERHANG_MAX_SHARE * free.length) continue;
-    const bodies = new Set(mountedOn(parts, end.past, taken));
+    const skip = new Set<number>([...taken, ...keep, ...floats, ...spans]);
+    const bodies = new Set(mountedOn(parts, end.past, skip));
     const gap = (a: number, b: number): number => {
       let g = 0;
       for (let i = 0; i < 3; i++) g = Math.max(g, st.min[3 * a + i] - st.max[3 * b + i], st.min[3 * b + i] - st.max[3 * a + i]);
@@ -4737,6 +5213,35 @@ export function findOverhang(parts: readonly MeshPart[], taken: ReadonlySet<numb
     return { edge: end.edge, bodies: [...bodies].sort((a, b) => a - b) };
   }
   return null;
+}
+
+/**
+ * The DRIVE WHEELS and what is on their axles: each `wheel` row's bodies, and every body in no row whose
+ * box is centred on that wheel's level axle (within `ON_AXLE_IN`) and no bigger across it than the wheel
+ * (its shaft, hub, bearings, the sprocket or gear driving it). A fold never carries them (`findOverhang`).
+ */
+export function wheelAxleBodies(parts: readonly MeshPart[], rows: readonly MotionGroup[]): Set<number> {
+  const out = new Set<number>();
+  const wheels = rows.filter((g) => g.role === 'wheel' && g.bodies.length);
+  if (!wheels.length) return out;
+  const st = bodyStats(parts);
+  const inRow = new Set(rows.flatMap((g) => g.bodies));
+  for (const w of wheels) {
+    for (const b of w.bodies) out.add(b);
+    const f = fitRound(parts, w.bodies);
+    if (!f) continue;
+    const k = f.axis.findIndex((v) => Math.abs(v) > 0.99);
+    if (k < 0 || k === 2) continue;
+    const across = [0, 1, 2].filter((j) => j !== k);
+    for (const b of st.ids) {
+      if (inRow.has(b) || out.has(b)) continue;
+      if (across.every((j) => {
+        const c = (st.min[3 * b + j] + st.max[3 * b + j]) / 2;
+        return Math.abs(c - f.pivot[j]) <= ON_AXLE_IN && (st.max[3 * b + j] - st.min[3 * b + j]) / 2 <= f.radius * 1.05;
+      })) out.add(b);
+    }
+  }
+  return out;
 }
 
 /** an intake arm's pivot roller stands at most this far inside its outer roller, inches */
@@ -4931,8 +5436,9 @@ export function findDeployedGroup(
   role: 'ramp' | 'fold',
   taken: ReadonlySet<number>,
   maxIn = 18,
+  opts: { solids?: readonly (readonly number[])[]; keep?: ReadonlySet<number>; strays?: ReadonlySet<number> } = {},
 ): MotionGroup | null {
-  const over = findOverhang(parts, taken, maxIn, intakes.map((i) => i.edge));
+  const over = findOverhang(parts, taken, maxIn, intakes.map((i) => i.edge), opts);
   if (!over) return null;
   // a ball sticking out is a game element the file shows held, not a part to fold (2026-11-29: a DECODE
   // artifact on a team's robot was folded up); the Model step offers it for deleting
@@ -5047,6 +5553,76 @@ const RIDE_PAD_IN = 0.75;
  *  simplified surfaces sit up to a few hundredths off the full mesh's */
 const RIDE_CONTACT_IN = 0.08;
 
+/** a plate a shaft runs through is at most this thick along it, inches */
+const SHAFT_PLATE_IN = 0.5;
+
+/**
+ * ⚠️ A ROLLER WHOSE SHAFT RUNS THROUGH THE FOLD'S PLATES IS CARRIED BY THEM (2026-12-19, an imported
+ * robot): an intake's wheels on a shaft through a folding part's two side plates stood clear of them (a
+ * bore's clearance, over `RIDE_CONTACT_IN`), stayed out when the part folded, and still set the robot's
+ * length. For a part the file shows deployed: its spin line crosses a fold body thin along it
+ * (`SHAFT_PLATE_IN`) inside that body's box, at least the row's radius out from the fold's innermost point
+ * along `u` (a roller there is the one the part swings on, and stays), and the row reaches as far out
+ * along `u` as the part does (it is the end that sticks out with it). A stowed part's rollers ride by
+ * contact only: an intake arm's roller beside it crosses its plates' boxes and stays.
+ */
+function shaftThrough(parts: readonly MeshPart[], st: BodyStats, row: MotionGroup, fold: readonly number[], u: V3): boolean {
+  const line = spinLine(parts, row.bodies, row.role);
+  if (!line) return false;
+  const k = [0, 1, 2].find((i) => Math.abs(line.axis[i]) > 0.95);
+  if (k === undefined) return false;
+  let inner = Infinity;
+  for (const b of fold) inner = Math.min(inner, u[0] > 0.5 ? st.min[3 * b] : u[0] < -0.5 ? -st.max[3 * b] : u[1] > 0.5 ? st.min[3 * b + 1] : -st.max[3 * b + 1]);
+  if (line.pivot[0] * u[0] + line.pivot[1] * u[1] < inner + line.radius) return false;
+  const out = (bs: readonly number[]): number => Math.max(...bs.map((b) => (u[0] > 0.5 ? st.max[3 * b] : u[0] < -0.5 ? -st.min[3 * b] : u[1] > 0.5 ? st.max[3 * b + 1] : -st.min[3 * b + 1])));
+  if (out(row.bodies) < out(fold) - 1e-6) return false;
+  return fold.some((b) => {
+    if (st.max[3 * b + k] - st.min[3 * b + k] > SHAFT_PLATE_IN) return false;
+    const t = ((st.min[3 * b + k] + st.max[3 * b + k]) / 2 - line.pivot[k]) / line.axis[k];
+    const p = [0, 1, 2].map((i) => line.pivot[i] + line.axis[i] * t);
+    return [0, 1, 2].every((i) => i === k || (p[i] >= st.min[3 * b + i] && p[i] <= st.max[3 * b + i]));
+  });
+}
+
+/** a fold turns on past upright in steps this fine, radians, while it stands out past the robot */
+const TUCK_STEP = Math.PI / 90;
+/** ...or above this, inches (the starting cube's side) */
+const FOLD_TOP_IN = 18;
+/** ...by more than this, inches (what sits under its hinge at the robot's end never quite turns in) */
+const TUCK_SLACK_IN = 0.1;
+
+/**
+ * ⚠️ **A FOLDED PART STAYS INSIDE THE ROBOT'S ENDS** (2026-12-19, two imported robots). Stood straight up,
+ * a part that hangs below its hinge swings that part out past the frame, and a robot whose deployed parts
+ * fold away measured over 18 in. From `base` (its farthest point straight above the hinge) the fold turns on,
+ * up to a half turn, to the first angle at which no point of it reaches past the rest of the robot along `u`
+ * nor above 18 in (by `TUCK_SLACK_IN`); `base` when none does.
+ */
+function tuckAngle(parts: readonly MeshPart[], st: BodyStats, bodies: readonly number[], rest: readonly number[], hinge: V3, u: V3, base: number): number {
+  const hs = hinge[0] * u[0] + hinge[1] * u[1];
+  let reach = -Infinity;
+  let top = FOLD_TOP_IN;
+  const own = new Set(bodies);
+  for (const b of rest) {
+    if (own.has(b)) continue;
+    reach = Math.max(reach, u[0] + u[1] > 0 ? (u[0] ? st.max[3 * b] : st.max[3 * b + 1]) : -(u[0] ? st.min[3 * b] : st.min[3 * b + 1]));
+    top = Math.max(top, st.max[3 * b + 2]);
+  }
+  const pts: number[] = [];
+  eachVertex(parts, own, (x, y, z) => pts.push(x * u[0] + y * u[1] - hs, z - hinge[2]));
+  const fits = (a: number): boolean => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    for (let i = 0; i < pts.length; i += 2) {
+      if (hs + pts[i] * c + pts[i + 1] * s > reach + TUCK_SLACK_IN || hinge[2] - pts[i] * s + pts[i + 1] * c > top + TUCK_SLACK_IN) return false;
+    }
+    return true;
+  };
+  if (!Number.isFinite(reach) || fits(base)) return base;
+  for (let a = base - TUCK_STEP; a >= -Math.PI; a -= TUCK_STEP) if (fits(a)) return a;
+  return base;
+}
+
 /**
  * THE FOLD of every hinged group (`ramp`, `fold`) in `motion`, planned on `parts` (rotated frame).
  *
@@ -5057,9 +5633,9 @@ const RIDE_CONTACT_IN = 0.08;
  *    the hinge (or by `foldDeg`), and deploys back to the file's pose; one the file shows FOLDED stays,
  *    and deploys by `deployDeg`.
  *  · A spinning part whose centre is inside the hinged part's box rides on it: a roller on a ramp folds
- *    with the ramp.
+ *    with the ramp. A drive wheel row does not, unless found at guessed spots (`guessed`) and `wheelsGuessed`.
  */
-export function planFolds(parts: readonly MeshPart[], motion: readonly MotionGroup[]): FoldPlan[] {
+export function planFolds(parts: readonly MeshPart[], motion: readonly MotionGroup[], opts: { wheelsGuessed?: boolean; olderFinder?: boolean } = {}): FoldPlan[] {
   const st = bodyStats(parts);
   const hinged = new Set<number>();
   motion.forEach((g) => {
@@ -5090,6 +5666,11 @@ export function planFolds(parts: readonly MeshPart[], motion: readonly MotionGro
         // not the roller whose shaft it swings on (`axisBody`): turning with it, that roller's own
         // tubing swung round by the whole deploy angle
         if (oi === gi || !isSpin(o.role) || !o.bodies.length || (g.axisBody !== undefined && o.bodies.includes(g.axisBody))) return false;
+        // a drive wheel row never rides a fold (by touch or by a shaft through it), unless it was found at
+        // guessed spots and no wheels are placed (2026-12-19, review: a shaft through a fold's plates took a
+        // wheel row; how the wheels were set says so, not how many corner rows were found)
+        // (motion saved by an older finder carries no flag: its rows rode as before)
+        if (o.role === 'wheel' && !(opts.wheelsGuessed && (o.guessed ?? !!opts.olderFinder))) return false;
         const c = boxCentre(setMoments(st, o.bodies));
         return [0, 1, 2].every((k) => c[k] >= mo.min[k] - RIDE_PAD_IN && c[k] <= mo.max[k] + RIDE_PAD_IN);
       });
@@ -5097,7 +5678,7 @@ export function planFolds(parts: readonly MeshPart[], motion: readonly MotionGro
       const own = new Set(g.bodies);
       const touch = touchingPairs(parts, new Set([...g.bodies, ...inBox.flatMap(({ o }) => o.bodies)]), RIDE_CONTACT_IN);
       for (const { o, oi } of inBox) {
-        if (!o.bodies.some((b) => [...(touch.get(b) ?? [])].some((x) => own.has(x)))) continue;
+        if (!o.bodies.some((b) => [...(touch.get(b) ?? [])].some((x) => own.has(x))) && !(g.filePose !== 'folded' && shaftThrough(parts, st, o, g.bodies, u))) continue;
         riders.push(oi);
         bodies.push(...o.bodies);
       }
@@ -5151,7 +5732,7 @@ export function planFolds(parts: readonly MeshPart[], motion: readonly MotionGro
     const rad = Math.PI / 180;
     if ((g.filePose ?? 'deployed') === 'deployed') {
       if (g.foldDeg !== undefined && Number.isFinite(g.foldDeg)) angle = -Math.max(0, Math.min(180, g.foldDeg)) * rad;
-      else if (phi < Math.PI / 2 - 2 * rad) angle = phi - Math.PI / 2;
+      else if (phi < Math.PI / 2 - 2 * rad) angle = tuckAngle(parts, st, bodies, rest, hinge, u, phi - Math.PI / 2);
       deploy = -angle;
     }
     if (deploy < 1e-3) {

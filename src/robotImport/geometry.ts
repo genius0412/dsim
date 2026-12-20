@@ -12,9 +12,9 @@
  * editor on exactly the robot that was saved.
  */
 import type { ImportedBand, ImportedCut, ImportedEdge, ImportedMech, ImportedRobot, Vec2 } from '../types';
-import { applyFolds, bodyStats, deriveMotion, foldKey, planFolds, wheelAxleVotes, type FoldPlan } from './motion';
+import { applyFolds, bodyStats, deriveMotion, foldKey, MOTION_FINDER, planFolds, wheelAxleVotes, type FoldPlan } from './motion';
 import { deriveHood } from './hood';
-import { findFloatingParts, findGamePieces, hangingParts } from './floating';
+import { findGamePieces, floatsAndStrays, floorFixture, hangingParts, strayParts } from './floating';
 import {
   INCHES_PER_UNIT,
   LENGTH_UNITS,
@@ -35,6 +35,15 @@ import {
 export const ROBOT_MAX_IN = 18;
 /** every descriptor number is a multiple of this (plan §3.1) */
 export const HULL_QUANTUM = 1 / 64;
+/**
+ * Is a side over 18 in as the player sees it? Its size is shown to one decimal (`fmtIn`), so a side that
+ * shows 18.0 is not over and one that shows 18.1 is (2026-12-19: a robot shown 18.0 long was called over).
+ * Only for what the size line, the block and Fix say; the sim's hull scaling is its own.
+ */
+export const overMax = (v: number): boolean => Math.round(v * 10) / 10 > ROBOT_MAX_IN;
+/** a plan side this long or more, in both plan directions, is a robot drawn in centimetres and read as inches
+ *  (10 in read as 25.4), inches */
+const CM_AS_IN_MIN = 25.4;
 export const MAX_HULL_VERTS = 16;
 export const MAX_BAND_VERTS = 12;
 export const MAX_BANDS = 5;
@@ -591,7 +600,10 @@ export interface UpDetection {
  * plate fails the last two. Each signed axis is scored on those three, the format default gets
  * `UP_PRIOR_BONUS`, and the best wins.
  */
-export function detectUp(parts: readonly MeshPart[], inchesPerUnit: number, prior: UpAxis): UpDetection {
+export function detectUp(input: readonly MeshPart[], inchesPerUnit: number, prior: UpAxis): UpDetection {
+  // ⚠️ STRAY PARTS DO NOT DECIDE WHICH WAY IS UP (2026-12-19, an imported robot: spare parts parked inches
+  // below its wheels were its lowest point). Only small parts clear of the robot (`strayParts`, axis-free)
+  const parts = withoutFloating(input, inchesPerUnit);
   // AABB, surface centroid
   const min: V3 = [Infinity, Infinity, Infinity];
   const max: V3 = [-Infinity, -Infinity, -Infinity];
@@ -718,9 +730,11 @@ export function detectUp(parts: readonly MeshPart[], inchesPerUnit: number, prio
   // belly pan (the winner, showing none) must not be turned onto another face by four round parts
   // there (lift pulleys at its top under a camera read as wheels upside down). An axis that is not the
   // winner showing "wheels" (bolt heads proud of a side plate) decides nothing.
-  const seen = { wheelsAtLowest: false };
+  // ⚠️ AND WHEN THE WINNER'S "WHEELS" ARE NOT WHEEL-LIKE (2026-12-19, an imported robot: bolt heads on a
+  // side plate stood in a rectangle on that face, so the file's own axis was never tried again)
+  const seen: { wheelsAtLowest: boolean; wheelLike?: boolean } = { wheelsAtLowest: false };
   standFloor(parts, axisOf(best), best[0] === '-', inchesPerUnit, undefined, seen);
-  if (!seen.wheelsAtLowest) {
+  if (!seen.wheelsAtLowest || !seen.wheelLike) {
     const stand = standFloor(parts, axisOf(prior), prior[0] === '-', inchesPerUnit);
     if (stand) {
       scores[prior] = score(prior, stand);
@@ -1083,7 +1097,21 @@ export interface StandFloor {
   units: Set<number>;
   /** what lies below, as a share of the model's surface area and of its plan box */
   share: { area: number; plan: number };
+  /** a GROUND PLATE below the floor (`STAND_PLATE_*`): its bodies, ascending; absent when there is none */
+  plate?: number[];
 }
+
+/**
+ * ⚠️ **A FLOOR MODELLED UNDER THE ROBOT IS NOT THE ROBOT** (2026-12-19, an imported robot drawn standing on
+ * a field tile). A GROUND PLATE is one body no thicker than `STAND_PLATE_MAX_IN` whose plan box holds the
+ * plan box of everything else, with the wheels standing on its top (within `STAND_PLATE_TOP_IN` of the
+ * floor found). It counts nothing below the floor, the plan share is read over the rest's plan box, and
+ * `orientParts` leaves it out of the size and the footprint and offers it with what hangs below.
+ */
+const STAND_PLATE_MAX_IN = 1.5;
+const STAND_PLATE_TOP_IN = 0.1;
+/** what lies below is read on a grid this many cells a side over the plan box (`standFloor`) */
+const STAND_PLAN_CELLS = 128;
 
 /** the unit of every vertex: its body id, else (a part with no ids) `top + part index` */
 function standUnits(parts: readonly MeshPart[]): { top: number; count: number } {
@@ -1130,8 +1158,9 @@ export function standFloor(
   neg: boolean,
   scale: number,
   areas = standAreas(parts, scale),
-  /** set to true when the lowest point itself shows wheels (the null that means "stands as drawn") */
-  seen?: { wheelsAtLowest: boolean },
+  /** set to true when the lowest point itself shows wheels (the null that means "stands as drawn");
+   *  `wheelLike`: and each of the four is wheel-like (bolt heads on a side plate are not) */
+  seen?: { wheelsAtLowest: boolean; wheelLike?: boolean },
 ): StandFloor | null {
   const sg = neg ? -scale : scale;
   const ku = (k + 1) % 3;
@@ -1220,36 +1249,7 @@ export function standFloor(
     }
     return detectWheels(xy, edges);
   };
-  // the lowest point first, as `orientParts` searches it: any wheels there and the floor stays
-  let found: Vec2[] | null = null;
-  for (const slab of WHEEL_SLABS_IN) {
-    found = contacts(hMin, slab, null).wheels;
-    if (found) break;
-  }
-  if (!found || !isRectangle(found, WHEEL_SQUARE_TOL_IN)) {
-    const thin = contacts(hMin, WHEEL_THIN_SLAB_IN, null).wheels;
-    if (thin && isRectangle(thin, WHEEL_SQUARE_TOL_IN)) found = thin;
-  }
-  if (found) {
-    if (seen) seen.wheelsAtLowest = true;
-    return null;
-  }
-  // higher levels: each unit's lowest point, lowest first
-  const order: number[] = [];
-  for (let u = 0; u < count; u++) if (unitMin[u] > hMin + STAND_EPS_IN && unitMin[u] <= hMin + STAND_RAISE_MAX_IN) order.push(u);
-  const lowAt0: number[] = [];
-  for (let u = 0; u < count; u++) if (unitMin[u] <= hMin + STAND_EPS_IN) lowAt0.push(u);
-  order.sort((a, b) => unitMin[a] - unitMin[b] || a - b);
-  const plan = Math.max((pu1 - pu0) * (pv1 - pv0), 1e-9);
   const below = new Uint8Array(count);
-  // the plan hull of what is below, kept as a hull: each level adds its new boxes' corners to it
-  let corners: Vec2[] = [];
-  let belowArea = 0;
-  const sink = (u: number): void => {
-    below[u] = 1;
-    belowArea += areas.unit[u] ?? 0;
-    corners.push({ x: boxes[4 * u], y: boxes[4 * u + 2] }, { x: boxes[4 * u + 1], y: boxes[4 * u + 2] }, { x: boxes[4 * u + 1], y: boxes[4 * u + 3] }, { x: boxes[4 * u], y: boxes[4 * u + 3] });
-  };
   // a WHEEL stands at contact `w` on `level` (`STAND_WHEEL_*`): a body not below it, its foot on the
   // level, centred over `w`, a wheel's height, as long as it is tall along one level axis and no wider
   // than a wheel along the other (`wheelRadiusAt`'s box test, `motion.ts`)
@@ -1272,6 +1272,85 @@ export function standFloor(
     }
     return false;
   };
+  // the lowest point first, as `orientParts` searches it: any wheels there and the floor stays
+  let found: Vec2[] | null = null;
+  for (const slab of WHEEL_SLABS_IN) {
+    found = contacts(hMin, slab, null).wheels;
+    if (found) break;
+  }
+  if (!found || !isRectangle(found, WHEEL_SQUARE_TOL_IN)) {
+    const thin = contacts(hMin, WHEEL_THIN_SLAB_IN, null).wheels;
+    if (thin && isRectangle(thin, WHEEL_SQUARE_TOL_IN)) found = thin;
+  }
+  if (found) {
+    if (seen) {
+      seen.wheelsAtLowest = true;
+      seen.wheelLike = found.every((p) => wheelLike(hMin, p));
+    }
+    return null;
+  }
+  // a ground plate (`STAND_PLATE_*`): a thin unit whose plan box holds every other unit's
+  const plates = new Set<number>();
+  for (let u = 0; u < count; u++) {
+    if (!(unitMax[u] - unitMin[u] <= STAND_PLATE_MAX_IN) || unitMin[u] > hMin + STAND_RAISE_MAX_IN) continue;
+    const b = 4 * u;
+    if (boxes[b] > pu0 + STAND_EPS_IN || boxes[b + 1] < pu1 - STAND_EPS_IN || boxes[b + 2] > pv0 + STAND_EPS_IN || boxes[b + 3] < pv1 - STAND_EPS_IN) continue;
+    plates.add(u);
+  }
+  // the plan box the shares are read over: the rest's, without a plate
+  let qu0 = pu0;
+  let qu1 = pu1;
+  let qv0 = pv0;
+  let qv1 = pv1;
+  if (plates.size) {
+    qu0 = qv0 = Infinity;
+    qu1 = qv1 = -Infinity;
+    for (let u = 0; u < count; u++) {
+      if (plates.has(u) || !Number.isFinite(unitMin[u])) continue;
+      const b = 4 * u;
+      qu0 = Math.min(qu0, boxes[b]);
+      qu1 = Math.max(qu1, boxes[b + 1]);
+      qv0 = Math.min(qv0, boxes[b + 2]);
+      qv1 = Math.max(qv1, boxes[b + 3]);
+    }
+    if (!Number.isFinite(qu0)) return null;
+  }
+  // higher levels: each unit's lowest point, lowest first
+  const order: number[] = [];
+  for (let u = 0; u < count; u++) if (unitMin[u] > hMin + STAND_EPS_IN && unitMin[u] <= hMin + STAND_RAISE_MAX_IN) order.push(u);
+  const lowAt0: number[] = [];
+  for (let u = 0; u < count; u++) if (unitMin[u] <= hMin + STAND_EPS_IN) lowAt0.push(u);
+  order.sort((a, b) => unitMin[a] - unitMin[b] || a - b);
+  const plan = Math.max((qu1 - qu0) * (qv1 - qv0), 1e-9);
+  // ⚠️ WHAT LIES BELOW IS READ BY THE BODIES' OWN FOOTPRINTS (2026-12-19, an imported robot): the hull of
+  // their boxes made two thin arms at the front corners and a pod at the back most of the plan. The plan
+  // share is the cells of a `STAND_PLAN_CELLS` grid their boxes cover, and never more than that hull's
+  let corners: Vec2[] = [];
+  const N = STAND_PLAN_CELLS;
+  const grid = new Uint8Array(N * N);
+  let cells = 0;
+  const cu = (qu1 - qu0) / N || 1;
+  const cv = (qv1 - qv0) / N || 1;
+  let belowArea = 0;
+  const sink = (u: number): void => {
+    below[u] = 1;
+    if (plates.has(u)) return;
+    belowArea += areas.unit[u] ?? 0;
+    const b = 4 * u;
+    corners.push({ x: boxes[b], y: boxes[b + 2] }, { x: boxes[b + 1], y: boxes[b + 2] }, { x: boxes[b + 1], y: boxes[b + 3] }, { x: boxes[b], y: boxes[b + 3] });
+    const i0 = Math.max(0, Math.floor((boxes[b] - qu0) / cu));
+    const i1 = Math.min(N - 1, Math.floor((boxes[b + 1] - qu0) / cu));
+    const j0 = Math.max(0, Math.floor((boxes[b + 2] - qv0) / cv));
+    const j1 = Math.min(N - 1, Math.floor((boxes[b + 3] - qv0) / cv));
+    for (let i = i0; i <= i1; i++)
+      for (let j = j0; j <= j1; j++)
+        if (!grid[i * N + j]) {
+          grid[i * N + j] = 1;
+          cells++;
+        }
+  };
+  let rest = areas.total;
+  for (const p of plates) rest -= areas.unit[p] ?? 0;
   for (const u of lowAt0) sink(u);
   let last = -Infinity;
   let next = 0;
@@ -1285,8 +1364,12 @@ export function standFloor(
     // every unit wholly lower is below this level
     while (next < order.length && unitMin[order[next]] < level - STAND_EPS_IN) sink(order[next++]);
     corners = convexHull(corners);
-    const share = { area: areas.total > 0 ? belowArea / areas.total : 1, plan: corners.length >= 3 ? Math.abs(polygonArea(corners)) / plan : 0 };
+    const hullShare = corners.length >= 3 ? Math.abs(polygonArea(corners)) / plan : 0;
+    const share = { area: rest > 0 ? belowArea / rest : 1, plan: Math.min(hullShare, cells / (N * N)) };
     if (share.area > STAND_BELOW_AREA_SHARE || share.plan > STAND_BELOW_PLAN_SHARE) break;
+    // a plate below counts only when the wheels stand on its top
+    const sunk = [...plates].filter((p) => below[p]);
+    if (sunk.some((p) => Math.abs(unitMax[p] - level) > STAND_PLATE_TOP_IN)) continue;
     if (!wide) {
       band(hMin + STAND_RAISE_MAX_IN + slabTop);
       wide = true;
@@ -1299,7 +1382,8 @@ export function standFloor(
       if (!w.every((p) => wheelLike(level, p))) continue;
       const units = new Set<number>();
       for (let x = 0; x < count; x++) if (below[x]) units.add(x);
-      return { raise: level - hMin, bodies: [...units].filter((x) => x < top).sort((a, b) => a - b), units, share };
+      const plate = sunk.filter((p) => p < top).sort((a, b) => a - b);
+      return { raise: level - hMin, bodies: [...units].filter((x) => x < top).sort((a, b) => a - b), units, share, ...(plate.length ? { plate } : {}) };
     }
   }
   return null;
@@ -1921,6 +2005,10 @@ export interface OrientedMeasure {
    *  else is left), and each offered group's box, in `floating`'s order, MODEL frame. The size without any
    *  subset of the offer is their union, exactly (`finishMeasure`'s oversize sentence) */
   offerBoxes?: { rest: { min: V3; max: V3 } | null; groups: { min: V3; max: V3 }[]; raised: boolean };
+  /** a ground plate under the wheels (`StandFloor.plate`): its bodies, and the box of every part with it,
+   *  MODEL frame. Left out of the size and the footprint; while the player keeps it, `reach` is `all`.
+   *  `fixture`: what sits on it below the floor, joined to nothing on the robot (`floorFixture`) */
+  plate?: { bodies: number[]; all: { min: V3; max: V3 }; fixture?: number[] };
 }
 
 /** what `orientParts` depends on in a setup: equal keys, equal `OrientedMeasure` */
@@ -1990,6 +2078,17 @@ export function withoutBodies(parts: readonly MeshPart[], removed: readonly numb
     out.push({ positions, indices: idx.slice(0, n), normals, color: p.color, name: p.name, body: nb });
   }
   return out;
+}
+
+/**
+ * `parts` without the strays (`strayParts`: small parts clear of the robot), the positions times
+ * `scale` in inches. `parts` itself when there are none, or when a part has no body ids (floats are read by
+ * body, and a part without ids is numbered by its index).
+ */
+export function withoutFloating(parts: readonly MeshPart[], scale: number): MeshPart[] {
+  if (!parts.length || parts.some((p) => !p.body) || !(scale > 0)) return parts as MeshPart[];
+  const fl = strayParts(parts, scale, false);
+  return fl.length ? withoutBodies(parts, fl) : (parts as MeshPart[]);
 }
 
 /** the box of every vertex whose body is not in `skip`, in the parts' own frame (null: none) */
@@ -2131,13 +2230,32 @@ export function orientParts(
   // HINGED MOVING PARTS THE FILE SHOWS DEPLOYED ARE FOLDED HERE, before anything is measured: the box,
   // the centring, the footprint, the floor contacts and the bands are all of the STARTING pose
   // (`motion.ts`, `planFolds`)
-  const folds = setup.motion && setup.motion.length ? planFolds(rotated, setup.motion) : [];
+  // (a wheel row rides a fold only when it was found at guessed spots, `MotionGroup.guessed`, and no
+  // wheels are placed by hand)
+  const wheelsGuessed = !setup.wheels;
+  // (motion an older finder saved has no `guessed` flags, and reads as guessed)
+  const folds = setup.motion && setup.motion.length ? planFolds(rotated, setup.motion, { wheelsGuessed, olderFinder: (setup.motionFinder ?? 0) < MOTION_FINDER }) : [];
   applyFolds(rotated, folds);
   // PARTS LEFT OUT OF THE FOOTPRINT (`ImportSetup.apart`) stay in `rotated` (drawn, stored, picked) but
   // the box that centres and sizes the model is the drive base's alone
+  const kept = withoutBodies(rotated, setup.apart);
+  // THE FLOOR IS WHERE THE WHEELS STAND when a small part hangs below them (`standFloor`): the model
+  // frame's z = 0 is there, what hangs below it is offered for deleting (`hanging`), and kept, it
+  // stays below the floor; the robot still stands on its wheels. One shift, so `toModelFrame` rebuilds
+  // these arrays bit for bit. ONE RULE FOR THE FLOOR once the axis is chosen, by `detectUp` or by hand:
+  // a saved robot stores the axis Auto chose and re-opens with it set, so the first read and every
+  // re-open must measure the same (`detectUp` alone decides which axis may WIN from a raised floor).
+  // Strays are not looked at for it (small parts clear of the robot, `strayParts`), and a ground plate
+  // the wheels stand on is no part of the drive base: not in the size, the footprint or the wheels
+  // (one read of the groups: `whole` below is `kept` moved, so its floating parts are these)
+  const apartRead = trisIn === 0 || kept.some((p) => !p.body) ? null : floatsAndStrays(kept);
+  const apartIds = apartRead?.strays ?? [];
+  const core = withoutBodies(kept, apartIds);
+  const stand = trisIn === 0 ? null : standFloor(core, 2, false, 1);
+  const plate = stand?.plate ?? [];
   const mn = [Infinity, Infinity, Infinity];
   const mx = [-Infinity, -Infinity, -Infinity];
-  for (const p of withoutBodies(rotated, setup.apart)) {
+  for (const p of withoutBodies(kept, plate)) {
     const a = p.positions;
     for (let i = 0; i < a.length; i += 3) {
       for (let j = 0; j < 3; j++) {
@@ -2148,14 +2266,13 @@ export function orientParts(
     }
   }
   const empty = trisIn === 0 || !Number.isFinite(mn[0]);
-  // THE FLOOR IS WHERE THE WHEELS STAND when a small part hangs below them (`standFloor`): the model
-  // frame's z = 0 is there, what hangs below it is offered for deleting (`hanging`), and kept, it
-  // stays below the floor; the robot still stands on its wheels. One shift, so `toModelFrame` rebuilds
-  // these arrays bit for bit. ONE RULE FOR THE FLOOR once the axis is chosen, by `detectUp` or by hand:
-  // a saved robot stores the axis Auto chose and re-opens with it set, so the first read and every
-  // re-open must measure the same (`detectUp` alone decides which axis may WIN from a raised floor).
-  const stand = empty ? null : standFloor(withoutBodies(rotated, setup.apart), 2, false, 1);
-  const floorZ = empty ? 0 : mn[2] + (stand?.raise ?? 0);
+  // the floor: the lowest point of what was looked at, raised to the wheels
+  let coreMin = mn[2];
+  if (!empty && (core !== kept || plate.length)) {
+    coreMin = Infinity;
+    for (const p of core) for (let i = 2; i < p.positions.length; i += 3) if (p.positions[i] < coreMin) coreMin = p.positions[i];
+  }
+  const floorZ = empty ? 0 : coreMin + (stand?.raise ?? 0);
   const t: V3 = empty ? [0, 0, 0] : [-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, -floorZ];
   const sourceToModel = mat4(rows, t);
   const modelParts = rotated.map((p) => {
@@ -2173,9 +2290,11 @@ export function orientParts(
 
   // everything below measures the DRIVE BASE: the model frame's parts less the ones left out of the
   // footprint (the same arrays, filtered after the shift; `modelParts` itself when none are)
-  const base = withoutBodies(modelParts, setup.apart);
-  // what hangs below a raised floor is no floor contact
-  const under = stand ? { units: stand.units, top: standUnits(base).top } : undefined;
+  const whole = withoutBodies(modelParts, setup.apart);
+  // ...and less a ground plate the wheels stand on (offered below with what hangs under the floor)
+  const base = withoutBodies(whole, plate);
+  // what hangs below a raised floor is no floor contact, nor is a part that floats apart
+  const under = stand || apartIds.length ? { units: new Set([...(stand?.units ?? []), ...apartIds]), top: standUnits(whole).top } : undefined;
 
   // footprint: hull of per-part hulls
   const hullPts: Vec2[] = [];
@@ -2210,11 +2329,11 @@ export function orientParts(
   const front: FrontDetection = empty ? { yaw: 0, confidence: 0, detected: false, cue: null } : detectFront(base, wheels.wheels, size.height, yaw);
   // here, not on the main thread: the bodies' boxes cost a pass over the measured copy (50–90 ms
   // on a 1.3–1.9 M copy, Node)
-  const floats = empty ? [] : findFloatingParts(base);
-  // and what hangs below a raised floor, offered the same way (a body offered as floating is not
-  // offered twice)
+  const floats = empty ? [] : (apartRead?.floating ?? []);
+  // and what hangs below a raised floor (a ground plate with it), offered the same way (a body offered as
+  // floating is not offered twice)
   const offered = new Set(floats.flatMap((g) => g.bodies));
-  const hanging = stand && stand.bodies.length ? hangingParts(base, stand.bodies.filter((b) => !offered.has(b))) : [];
+  const hanging = stand && stand.bodies.length ? hangingParts(whole, stand.bodies.filter((b) => !offered.has(b))) : [];
   for (const g of hanging) for (const b of g.bodies) offered.add(b);
   // and the games' balls modelled in the robot (`findGamePieces`)
   const pieces = empty || !opts.pieceDiameters?.length ? [] : findGamePieces(base, opts.pieceDiameters).filter((g) => !g.bodies.some((b) => offered.has(b)));
@@ -2223,7 +2342,7 @@ export function orientParts(
   // robot too big (one pass over the measured copy, only when something is offered)
   let offerBoxes: OrientedMeasure['offerBoxes'];
   if (floating.length) {
-    const st = bodyStats(base);
+    const st = bodyStats(whole);
     const groups = floating.map((g) => {
       const min: V3 = [Infinity, Infinity, Infinity];
       const max: V3 = [-Infinity, -Infinity, -Infinity];
@@ -2240,7 +2359,11 @@ export function orientParts(
   // the box of the whole model, for Review (`meshReach`): the parts left out of the footprint are the
   // only ones that can leave the box a room draws (everything else is inside the drive base's, which
   // the 18 in check bounds), so a model with none pays nothing for it
-  const all = !empty && setup.apart?.length ? boxWithout(modelParts, new Set()) : null;
+  const all = !empty && setup.apart?.length ? boxWithout(modelParts, new Set(plate)) : null;
+  // ...and with a ground plate, the box with it too: the stored mesh holds it while the player keeps it
+  const plateAll = !empty && plate.length ? boxWithout(modelParts, new Set()) : null;
+  // ...and what sits on the plate below the floor, joined to nothing on the robot (`floorFixture`)
+  const fixture = plateAll && stand ? floorFixture(whole, stand.bodies, plate) : [];
   return {
     oriented: {
       units,
@@ -2261,6 +2384,7 @@ export function orientParts(
       folds,
       floating,
       ...(all ? { reach: all } : {}),
+      ...(plateAll ? { plate: { bodies: plate, all: plateAll, ...(fixture.length ? { fixture } : {}) } } : {}),
       ...(offerBoxes ? { offerBoxes } : {}),
     },
     modelParts,
@@ -2272,10 +2396,10 @@ export function orientParts(
  * `keepFloating` holds, as the Model step offers them), what they are in words, and the size without them,
  * when that fits the 18 in cube. Exact from `offerBoxes`: the size without any of the offer is the union
  * of the rest's box and the kept groups' boxes (its height from the floor the robot stands on, which a
- * raised floor keeps, else from the union's lowest point). Null when nothing is offered or the robot is
- * too big without it too.
+ * raised floor keeps, else from the union's lowest point). Null when nothing is offered; `fits` false when
+ * the robot is too big without it too.
  */
-function offerCause(o: OrientedMeasure, setup: ImportSetup): { n: number; what: string; size: { length: number; width: number; height: number } } | null {
+function offerCause(o: OrientedMeasure, setup: ImportSetup): { n: number; what: string; size: { length: number; width: number; height: number }; fits: boolean } | null {
   const fl = o.floating ?? [];
   const boxes = o.offerBoxes;
   if (!fl.length || !boxes || boxes.groups.length !== fl.length) return null;
@@ -2293,7 +2417,7 @@ function offerCause(o: OrientedMeasure, setup: ImportSetup): { n: number; what: 
   });
   if (!Number.isFinite(min[0])) return null;
   const size = { length: max[0] - min[0], width: max[1] - min[1], height: boxes.raised ? max[2] : max[2] - min[2] };
-  if (Math.max(size.length, size.width, size.height) > ROBOT_MAX_IN + HULL_QUANTUM) return null;
+  const fits = !overMax(Math.max(size.length, size.width, size.height));
   const count = (f: (g: FloatingGroup) => boolean): number => fl.reduce((s, g, i) => s + (pending[i] && f(g) ? g.bodies.length : 0), 0);
   const floats = count((g) => g.hangIn === undefined && g.pieceIn === undefined);
   const hangs = count((g) => g.hangIn !== undefined);
@@ -2303,7 +2427,7 @@ function offerCause(o: OrientedMeasure, setup: ImportSetup): { n: number; what: 
     hangs ? `${hangs} ${hangs === 1 ? 'part that hangs' : 'parts that hang'} below the floor` : '',
     balls ? `${balls} ${balls === 1 ? 'part that looks like a game piece' : 'parts that look like game pieces'}` : '',
   ].filter(Boolean);
-  return { n: floats + hangs + balls, what: said.join(' and '), size };
+  return { n: floats + hangs + balls, what: said.join(' and '), size, fits };
 }
 
 /**
@@ -2356,10 +2480,16 @@ export function finishMeasure(o: OrientedMeasure, setup: ImportSetup): ImportMea
   if (empty) {
     checks.push({ code: 'empty', level: 'block', message: 'Couldn’t find any triangles in this file. Export the robot as a solid or mesh and try again.' });
   } else {
-    const over = (['length', 'width', 'height'] as const).filter((d) => size[d] > ROBOT_MAX_IN + HULL_QUANTUM);
+    const over = (['length', 'width', 'height'] as const).filter((d) => overMax(size[d]));
     if (over.length) {
-      const worst = Math.max(size.length, size.width, size.height);
-      const offered = offerCause(o, setup);
+      const cause = offerCause(o, setup);
+      const offered = cause?.fits ? cause : null;
+      // STRAYS NEVER SET THE SIZE LINE (2026-12-19): too big without the offered parts too, the line and
+      // its Fix read the size without them, so a far stray part never reads as the wrong units
+      const core = cause ? cause.size : size;
+      const coreOver = (['length', 'width', 'height'] as const).filter((d) => overMax(core[d]));
+      const worst = Math.max(core.length, core.width, core.height);
+      const said = cause ? ` without ${cause.what}` : '';
       checks.push(
         offered
           ? // THE OFFER IS WHY (2026-11-27): parts the Model step offers for deleting (floating, hanging
@@ -2371,11 +2501,22 @@ export function finishMeasure(o: OrientedMeasure, setup: ImportSetup): ImportMea
               focus: 'ri-parts',
               message: `The robot is ${fmtIn(size.length)} × ${fmtIn(size.width)} × ${fmtIn(size.height)} in with ${offered.what}, and ${fmtIn(offered.size.length)} × ${fmtIn(offered.size.width)} × ${fmtIn(offered.size.height)} in without ${offered.n === 1 ? 'it' : 'them'}. Delete ${offered.n === 1 ? 'it' : 'them'} under Parts in the Model step.`,
             }
-          : {
-              code: 'oversize',
-              level: 'block',
-              message: `The robot is ${fmtIn(size.length)} × ${fmtIn(size.width)} × ${fmtIn(size.height)} in; ${over.join(' and ')} ${over.length === 1 ? 'is' : 'are'} over 18 in. Check the units. A ramp or arm the file shows deployed can be marked under Mechanisms, Moving parts, and it is measured folded.`,
-            },
+          : worst <= 2 * ROBOT_MAX_IN && !(core.length >= CM_AS_IN_MIN && core.width >= CM_AS_IN_MIN)
+            ? // robot-sized: the units are right, and what makes it too big is most likely a part the file
+              // shows deployed. Fix goes to Moving parts. Over 36 in, or long AND wide as a robot drawn in
+              // centimetres and read as inches (10 in is 25.4: a 13 × 13 × 6 in robot reads 33 × 33 × 15), the
+              // units are wrong: a deployed part makes a robot too long or too wide, not both that much
+              {
+                code: 'oversize',
+                level: 'block',
+                focus: 'ri-moving',
+                message: `The robot is ${fmtIn(core.length)} × ${fmtIn(core.width)} × ${fmtIn(core.height)} in${said}; ${coreOver.join(' and ')} ${coreOver.length === 1 ? 'is' : 'are'} over 18 in. Mark a deployed ramp or arm under Moving parts, or leave it out of the footprint.`,
+              }
+            : {
+                code: 'oversize',
+                level: 'block',
+                message: `The robot is ${fmtIn(core.length)} × ${fmtIn(core.width)} × ${fmtIn(core.height)} in${said}; ${coreOver.join(' and ')} ${coreOver.length === 1 ? 'is' : 'are'} over 18 in. Check the units.`,
+              },
       );
       // a units hint when a different unit would make it robot-sized
       const alt = detectUnits(worst / INCHES_PER_UNIT[units], null).unit;
@@ -2436,6 +2577,9 @@ export function finishMeasure(o: OrientedMeasure, setup: ImportSetup): ImportMea
     }
   }
 
+  // a ground plate the player keeps is stored with the robot, so the room's box must hold it
+  const keepSet = new Set(setup.keepFloating ?? []);
+  const reach = o.plate && o.plate.bodies.every((b) => keepSet.has(b)) ? o.plate.all : o.reach;
   return {
     units,
     unitsDetected: o.unitsDetected,
@@ -2460,12 +2604,13 @@ export function finishMeasure(o: OrientedMeasure, setup: ImportSetup): ImportMea
     trisIn: o.trisIn,
     checks,
     floating: o.floating ?? [],
+    ...(o.plate ? { plate: [...o.plate.bodies, ...(o.plate.fixture ?? [])].sort((a, b) => a - b) } : {}),
     // robot-local inches: the model frame less the origin, the height as it is
-    ...(o.reach
+    ...(reach
       ? {
           reach: {
-            min: [o.reach.min[0] - origin.x, o.reach.min[1] - origin.y, o.reach.min[2]] as [number, number, number],
-            max: [o.reach.max[0] - origin.x, o.reach.max[1] - origin.y, o.reach.max[2]] as [number, number, number],
+            min: [reach.min[0] - origin.x, reach.min[1] - origin.y, reach.min[2]] as [number, number, number],
+            max: [reach.max[0] - origin.x, reach.max[1] - origin.y, reach.max[2]] as [number, number, number],
           },
         }
       : {}),

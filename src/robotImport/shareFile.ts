@@ -160,6 +160,7 @@ export function isMotionList(v: unknown): boolean {
         oneOf(g.flip, [true, false]) &&
         oneOf(g.found, [true, false]) &&
         oneOf(g.corner, [0, 1, 2, 3]) &&
+        oneOf(g.guessed, [true]) &&
         oneOf(g.filePose, ['deployed', 'folded']) &&
         oneOf(g.drive, MOTION_DRIVES) &&
         oneOf(g.axis, ['forward', 'left', 'up', 'part']) &&

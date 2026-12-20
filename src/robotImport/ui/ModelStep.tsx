@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { Vec2 } from '../../types';
 import { OptRow } from '../../ui/OptRow';
-import { FULL_DETAIL, isFullDetail, isRectangle, LIGHT_TRI_BUDGET, WHEEL_SQUARE_TOL_IN } from '../geometry';
+import { FULL_DETAIL, isFullDetail, isRectangle, LIGHT_TRI_BUDGET, overMax, WHEEL_SQUARE_TOL_IN } from '../geometry';
 import type { FloatingGroup, ImportMeasurement, ImportSetup, LengthUnit, QuarterTurns, UpAxis, WheelLayout } from '../types';
 import { LENGTH_UNITS, UP_AXES } from '../types';
 import { COPY, FORMAT_LABEL, UNIT_LABEL, sizeLabel, upLabel } from './copy';
@@ -12,7 +12,6 @@ import { NumberField } from './NumberField';
 import { TopDownMap, type MapHandle } from './TopDownMap';
 
 const fmt = (v: number): string => (Math.round(v * 10) / 10).toFixed(1);
-const ROBOT_MAX = 18;
 /** the wheel number fields' step, inches: every value on it is typed exactly */
 const WHEEL_STEP = 1 / 16;
 
@@ -197,7 +196,7 @@ export function ModelStep({
     );
   }
   const s = doc.source;
-  const over = Math.max(m.size.length, m.size.width, m.size.height) > ROBOT_MAX + 1 / 64;
+  const over = overMax(Math.max(m.size.length, m.size.width, m.size.height));
   const hint = (v: string): string => (doc.savedModel ? COPY.savedModel : COPY.detected(v));
   const handles: MapHandle[] = (wheels ?? []).map((w, i) => ({
     key: `w${i}`,

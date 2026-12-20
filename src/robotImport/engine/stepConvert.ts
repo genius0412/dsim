@@ -4,7 +4,7 @@
  * exactly the same triangles.
  */
 import type { OcctParams, OcctResult } from 'occt-import-js';
-import { motorFromName } from '../motorNames';
+import { drivePartNamed } from '../motorNames';
 import type { ImportErrorCode } from './importError';
 import type { ZipEntry } from './zip';
 
@@ -53,13 +53,13 @@ export type StepParts = { kind: 'done'; parts: StepPart[]; trisIn: number; faces
 export type StepNamed = { mesh: number; name: string };
 
 /**
- * Each mesh's motor name, when one says which motor (`motorFromName`): its own, else the nearest assembly's
+ * Each mesh's motor name, when one says which motor or cartridge (`drivePartNamed`): its own, else the nearest assembly's
  * that holds it. A vendor's motor is an assembly of parts named for what they are (a gearbox face, a motor
  * shaft); the assembly is what carries the part number or the speed.
  */
 export function motorNamed(res: Pick<OcctResult, 'meshes' | 'root'>, fallback: string | null): StepNamed[] {
   const out: StepNamed[] = [];
-  const says = (n: string): boolean => !!n && MOTOR_NAMED.test(n) && motorFromName(n) !== null;
+  const says = (n: string): boolean => !!n && MOTOR_NAMED.test(n) && drivePartNamed(n);
   const up = new Array<string>(res.meshes.length).fill('');
   const walk = (n: OcctResult['root'], near: string): void => {
     const here = says(n.name) ? n.name : near;
@@ -75,8 +75,9 @@ export function motorNamed(res: Pick<OcctResult, 'meshes' | 'root'>, fallback: s
   return out;
 }
 
-/** a name that may be a motor's, a quick test before `motorFromName`: the word, a family, a vendor part number */
-export const MOTOR_NAMED = /motor|yellow\s*jacket|neverest|hd\s*hex|core\s*hex|planetary|\b520[234]-\d{4}-\d{4}\b|REV-41-1[23]\d\d/i;
+/** a name that may be a motor's or a gearbox cartridge's, a quick test before `motorFromName` and
+ *  `stageFromName`: the word, a family, a vendor part number */
+export const MOTOR_NAMED = /motor|yellow\s*jacket|neverest|hd\s*hex|core\s*hex|planetary|\b520[234]-\d{4}-\d{4}\b|REV-41-1[23]\d\d|REV-41-160[123]/i;
 
 /**
  * A read of SOME FACES of one solid (read again after a blank piece) should be one body per

@@ -1,4 +1,27 @@
-# HANDOFF — 2026-12-13 (DSIM Wrapped 2026)
+# HANDOFF — 2026-12-19 (the importer after a field round of real team assemblies)
+
+**State: build green. Gates on this tree: server:check, build, bundleaudit (no route over baseline), docaudit (all pass), uiaudit (all at or under baseline), smokeshard 5,959 checks, bbshard 6,463 checks. Importer checks: 1,282 in `scripts/smoke.ts`. Committed to alpha with this section. No server file changed, so no server redeploy is needed. NOT on main or production.**
+
+- **What was done.** 15 more real team assemblies went through the real editor at Full detail: import, save, drive in 2D and 3D. Before the fixes seven could not be saved and several that saved were read wrong. After: 14 save and drive (two of them after deleting loose parts the editor offers). One stays blocked because it is over 18 in wide as modelled. The four older field robots and the owner's regression files read as before, apart from drive gearing now read from the file and one turret gear ratio corrected.
+- **Rules that changed** (details in `docs/area/robot-import.md`):
+  - The up axis ignores stray parts and a floor plate, and retries the file's own axis when the lowest points are not wheels.
+  - A floor plate, and anything under the floor that touches only the plate, is deleted when the file is read and can be restored.
+  - Stray parts are small, clear parts, never the group with wheels that hold the robot up.
+  - Folds are measured from the robot's own bodies. They never take frame-length bodies or a known drive-wheel row, are found at both ends, tuck until inside the robot, and carry a roller that rides them.
+  - A long round part past the front is not taken for a game piece.
+  - A turret carries what rests on its turning race. A geared ring over the flywheel's exit is a turret.
+  - Planetary gearbox stages are read from the motor's parts. Gear pairs set the external ratio from whole tooth counts (belts do not).
+  - Six wheel rows in two lines of three read as tank over the default.
+  - A wheel standing slightly off the floor still gets its row.
+  - A shaft that carries only a gear is not a roller.
+  - The Review size line has two wordings (mark a deployed part, or check the units), ignores stray parts and judges the size as shown to one decimal.
+  - Save says to wait for the moving parts before it says to fix the checks.
+  - `MOTION_FINDER` is 15. Wheel rows at guessed spots carry a `guessed` flag that stays inside the importer.
+- **Known limits.** A shooter with two side-by-side wheels and no hood keeps the default shot (nothing in the file gives a direction). A hood that is not concentric with the flywheel is still not read. A robot slightly over 18 in as modelled stays blocked until the part is left out of the footprint or marked as folding.
+- **Gotchas.** The field probe must wait until Save stops saying to wait for the moving parts before it reads the Model step, or it reports the deployed size. The importer and importworker bundle baselines were raised for this change: importer 137.87 to 145.37 KB, importworker 213.20 to 221.35 KB (gzip, `scripts/bundleaudit.mjs`). Three existing checks changed: a gear ratio that is exactly 1:1, the fold and wheel-row check, and the no-drive-wheels scene, which is back to separate pods.
+- **Next.** Three more real robots are waiting on export links sent by email and are not tested yet. The alpha-into-main merge rehearsal predates this change and must be run again before a release. The release still waits on the owner's steps and explicit go.
+
+# HANDOFF (older) — 2026-12-13 (DSIM Wrapped 2026)
 
 **State: on origin/alpha (feat/wrapped merged as one commit). Every gate green: npm test, build, dbtest (28 "wrapped:" checks), uiaudit, docaudit, bundleaudit, contrast, siteaudit, server:check. dsim-alpha redeployed. NOT on main or production.**
 

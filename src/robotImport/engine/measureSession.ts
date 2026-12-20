@@ -61,8 +61,9 @@ interface Entry {
   motion?: ImportMeasurement['motion'];
 }
 
-/** what `finishMeasure` (and the moving parts on it) reads that `orientKey` does not */
-const finishKey = (s: ImportSetup): string => JSON.stringify([s.wheels, s.hullMaxVerts, s.wheelLayout ?? null, s.motion ?? null]);
+/** what `finishMeasure` (and the moving parts on it) reads that `orientKey` does not (the kept offer: the
+ *  oversize sentence and a kept ground plate's reach) */
+const finishKey = (s: ImportSetup): string => JSON.stringify([s.wheels, s.hullMaxVerts, s.wheelLayout ?? null, s.motion ?? null, s.keepFloating ?? null]);
 
 export class Measurer {
   private worker: Worker | null = null;

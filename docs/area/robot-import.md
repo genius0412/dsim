@@ -752,7 +752,8 @@ Find moving parts again on demand, among the bodies no row has (each marked `fou
   gaps under 0.3 in: the channel a motor sits in is neither, and runs past it), 1.6–7.5 in long, with
   a FREE end (nothing round carries the axle on within 1 in: its end cap), not alone on its line. The
   part being picked and what overlaps it (its hub, the screws in the hub, `attachedTo`) are never a
-  motor's. Out go its parts, what lies inside its span (bearings), and what lies past its free end; its
+  motor's, and the motor never grows past them: a bearing just beyond a wheel's pinion stretched the
+  motor over the pinion, and that corner lost its gear row (2026-12-19). Out go its parts, what lies inside its span (bearings), and what lies past its free end; its
   output shaft, coming out toward the part, stays. A shaft that is picked attaches only what grips it
   (its bore within `GRIP_IN` of the shaft): it runs back into its gearbox, and attached the face.
 - ⚠️ **SURGICAL TUBING IS A ROLLER** (`spokesAbout`, `spokeStars`, 2026-10-04, owner on Offset
@@ -959,6 +960,7 @@ is the front edge and its three rollers are found there. The finders took 0.6 to
   again on open). 12: a roller's seed no more out of round than a hub, and a part beside an axle turns
   only inside a rotor, a roller on an empty wheel spot's axle is that corner's wheel, a ball is no flywheel and no fold, a hinge may be a spinning part's shaft, an odometry pod is no roller (2026-11-29, 2026-12-02; a draft
   found by 11 is searched again on open). 13: the rules under "A TURRETED ROBOT WITH BELTS" (2026-12-16; a draft found by 12 is
+  searched again on open). 15: "A FIELD ROUND OF IMPORTED ROBOTS" (2026-12-19; a draft found by 14 is
   searched again on open).
 - ⚠️ **A TURRETED ROBOT WITH BELTS** (2026-12-16, `MOTION_FINDER` 13, `SPIN_LINE` 4). An imported robot
   read wrong almost everywhere. Six general properties caused it.
@@ -1532,6 +1534,76 @@ the live nodes for each drivetrain and for a saved six-wheel import.
   touches the turret and nothing else outside it now rides it. No other regression robot's turret row
   changed. Smoke: 'launcher on a turret: a side plate mounted on the turret and reaching past its reach
   rides it; one also bolted to a part off the turret does not'.
+- ⚠️ **A FIELD ROUND OF IMPORTED ROBOTS** (2026-12-19, `MOTION_FINDER` 15; a draft found by 14 is searched
+  again on open). Each rule is about geometry or names, never one robot.
+  - **The up axis and the floor.** A stray decides no axis and no floor (`strayParts`, `withoutFloating`,
+    `detectUp`). A stray is small (under 10% of the robot's surface and plan box), at least 1 in clear of it,
+    and does not stand over the robot's plan unless it is wholly under it. A lone body needs only the 0.5 in
+    float gap. Clear parts' wheel-like discs keep them only if their floor contacts, with the robot's own,
+    hold the robot's plan centre where the robot's alone do not: wheel pods clear of the chassis stay, two
+    spare small wheels behind the robot do not. A deck drawn clear of the drive base is still the robot.
+  - **A shaft that only carries gears is a transmission** (`transmissionShaft`): its shaft is its longest
+    body no wider than a shaft, and sizes are read against that shaft's radius. Every other body is a gear
+    (`isGear`, 0.75 in long or less, hub included) meshing another body, a gear's own web or hub (0.75 in long
+    or less, along its face, no wider), or a collar, hub or bearing (0.75 in long or less,
+    under 3 times the shaft's radius and under 0.35 in, a roller's least radius).
+    Anything else is a roller, and the row stays. It is no feed row: it
+    stays with the turret. A ribbed sleeve or an intake wheel row stays. Only feed rows are tested: an intake
+    wheel row elsewhere can read the same (short wheels pressed into a tyre), so placement decides there.
+    The lowest point must also look like wheels, or the prior axis is tried. A ground plate under the wheels
+    (at most 1.5 in thick, its plan box holding the robot's, the wheels standing on its top within 0.1 in) is
+    no floor contact and no size (`StandFloor.plate`). A file's read deletes it, mesh and hull, into the same
+    `removed` the Delete button writes (`groundPlateOut`). The Parts block lists it as deleted and Restore
+    brings it back. Bodies wholly below the floor that touch only the plate or each other go with it
+    (`floorFixture`, touching within 0.02 in). A saved robot reopened is never touched. Other parts below the floor are only offered. A
+    Detail change does not ask about the plate (`EditorDoc.plateOut`, `handChoices`): the next read deletes it again, unless the player restored it (`plateKept`); a new file starts clean.
+  - **A fold is the deployed part alone** (`findOverhang`). The 18 in lines come from the robot's own free
+    bodies, less the strays. A body or CAD solid that crosses both lines is the frame: never past,
+    never grown into. A solid counts by its box only when its bodies run unbroken along the axis. Where a
+    plate crosses both lines, what is deployed reaches 0.5 in past its ends. A fold never takes a drive
+    wheel row or the bodies on its axle (`wheelAxleBodies`). Rows count as drive wheels only when the wheels
+    were found or placed, four in a rectangle (`driveWheelsKnown`): four contacts in no rectangle are what a
+    file with no drive wheels stands on, and a fold there still carries the wheels on its arm.
+  - **A part deployed at each end is two folds.** With the first found taken, the search looks once more.
+  - **A plate drawn along its axis is no ball** (`dome`). A ball is as wide across its axis as its radius. A
+    one-piece ramp past the front read as a held ball and was never folded.
+  - **A fold turns on past upright** (`tuckAngle`). Stood straight up, what hangs below the hinge swings out.
+    The fold turns on, up to a half turn, until nothing of it reaches past the rest of the robot or above
+    18 in (0.1 in slack). If no angle does, it stays upright.
+  - **A roller whose shaft runs through the fold's plates rides it** (`shaftThrough`, `planFolds`), clear of
+    them or not, unless it sits at the fold's inner end, where the part swings. A drive wheel row never rides
+    a fold, unless it was found at guessed spots (`MotionGroup.guessed`) and no wheels are placed. Motion
+    saved by an older finder (`motionFinder` under `MOTION_FINDER`) has no flag and reads as guessed. How the
+    wheels were set decides, not how many corner rows were found.
+  - **A turret ring can stand over the flywheels** (`ringOverExit`): a driven ring over the shot's exit, its
+    bore radius at least half the element's diameter. A bare bearing there stays fixed.
+  - **What rests on the ring is the ring's piece** (`restingOn`): a body whose bottom is within 0.1 in of
+    the ring's top, centred over the ring, whether or not they touch. Not one the frame also holds up: a frame
+    part under it, clear of the ring. A hard stop or limit switch touching it from the side or above does not.
+  - **The ring's gears mesh about the turret's axis** (`turretAxis`), not the ring's box. A sector gear's
+    box is off its axis. Their ratio is whole tooth counts when a standard module gives them.
+  - **Gears.** A gear on a wheel's hub is measured against the tyre's reach, not the centred bodies' (mecanum
+    side plates stop short of the rollers). It is fitted about its own centre. A pinion may be 0.15 in from
+    its axle if it is a gear (`isGear`): at least 8 whole teeth evenly spaced round its outline, read off
+    its side walls, as deep as that many teeth are (4.5 / (N + 2) of its radius, within 0.5 to 1.4 of
+    it). A round, domed or hex head has none; a finned wheel's fins are too deep. A meshed pair's
+    ratio is its whole tooth counts' on the standard module with the least error, the follower within half a
+    tooth (`toothRatio`). A pair placed off its centres takes the ratio of the same two gears elsewhere whose
+    counts read most whole.
+  - **Six wheels in two lines of three are a tank** (`sixWheelTank`). The editor sets it over the default only
+    (`driveFromSearch`, which also sets the named motor and the gear ratio), never on a saved robot.
+  - **Stacked cartridges count by copies.** A number's cartridge parts make runs along the motor's line. In
+    each run every part comes once per cartridge, so the count is the fewest copies of any one part (copies:
+    the same length along the line and reach across it, grouped names or suffixed). Two 3:1 stacked are 9:1.
+    Counts that are no whole multiple of it give no cartridges. Spans cannot separate them: a cartridge's
+    widest parts are its end plates, and its ring reaches into the next cartridge.
+  - **A servo's train to the hood is no feed roller.** `findHood` runs before the feed search; a feed row
+    holding a hood body or a gear it drives is dropped (`withoutHoodDrive`).
+  - **A wheel stands where its lowest point is** (`wheelGround`), even a little off the floor: its plates are
+    measured from there. Two of a robot's four mecanums got no row.
+  Smoke: the blocks 'THE UP AXIS AND THE FLOOR WITH A FLOOR PLATE', 'A FOLD IS THE DEPLOYED PART ALONE',
+  'A TURRET RING OVER THE FLYWHEELS', 'A PLATE DRAWN ALONG ITS AXIS IS NO BALL', and the 'drive gears:'
+  and 'drive motor:' checks.
 - **Stated limits (2026-12-18), left static on purpose.** A servo arm whose job the geometry cannot tell (beside the intake, outside
   its mouth and the element's path) has no signal that truthfully drives it; it stays still
   rather than move on `intake` or `fire`. A belt that stops short of its pulley in the CAD is not
@@ -1560,6 +1632,19 @@ motor ("Motor: from the model" / "Motor: default").
   A motor nearer the wheel but on no such axle (a transfer stage's) is not it. A motor joined to its
   wheel by a coupling the finders do not see (no follower row) reads nothing, so the default stays.
   Only a new import's motor still at the default is replaced, never one the player picked.
+- **Cartridges and gears** (2026-12-19). A bare HD Hex takes the UltraPlanetary cartridges named on its
+  line: REV-41-1601, 1602 and 1603 are 3:1, 4:1 and 5:1 nominal (`stageFromName`), counted by copies. REV-41-1615 is the output stage, no ratio. A motor that reaches the wheel through gears sets the
+  external ratio: the product of the follow ratios along its line (`DriveRead.ratio`). The editor applies it
+  with the named motor, over the default ratio only. A belt sets none: its pulleys are read by their radii,
+  flanges and all, not their teeth.
+- **The review size line** (2026-12-19). "Check the units." (Fix opens Units) when the largest side is over
+  36 in, or length and width are both 25.4 in or more: a robot drawn in centimetres and read as inches (a
+  13 × 13 × 6 in robot reads 33 × 33 × 15). Otherwise "Mark a deployed ramp or arm under Moving parts, or
+  leave it out of the footprint.", and Fix opens Moving parts (`focus: 'ri-moving'`, `checkFix`). With
+  parts offered for deleting that do not make it fit, the line gives the size without them and tests that size, so a stray part never reads as the wrong units.
+  A side is over 18 in only as shown, to one decimal (`overMax`): 18.04 in shows 18.0 and is not over,
+  18.06 in shows 18.1 and is. The size line, the block, the offer and the Model step's badge all use it.
+  The sim's hull scaling does not.
 
 ## A part is a CAD solid, not a body
 
@@ -1687,7 +1772,9 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
 - ⚠️ **ONE GATE FOR EVERY WAY OUT** (`leaveGate`: header Save, Review's Save, Export, Test drive): not
   while a file is read, a bake or measurement runs, Review blocks, or what the editor reads by itself is
   not in (`autoDone`). After a Detail change the rows are absent for a second or more; a robot saved
-  then would have no moving parts.
+  then would have no moving parts. Save's reason says "Wait for the moving parts" until they are in, and
+  "Fix the checks" only once they are in and measured. Before the search lands, a file that shows a part
+  deployed reads its raw size on the Model step and blocks Review; the fold comes with the rows.
 - **The UI** (Model step, Parts). Select parts (was Delete parts) turns on a mode in which a click in the preview selects
   a body (Shift adds or takes one out), tinted blue; Delete selected or the Delete or Backspace key
   (not in a field) deletes them. The cap counts what is deleted; Restore all brings every body back.
@@ -1793,7 +1880,7 @@ and failed without moving the page.
 
 `findFloatingParts` (`floating.ts`) runs in `orientParts`, so in the measure worker, on the measured
 copy in the model frame. Two bodies are joined when their boxes come within `FLOAT_GAP_IN` (0.5 in);
-the joined group with the most vertices is the robot; every other group floats. A box is larger than
+the joined group with the most surface is the robot; every other group floats. A box is larger than
 its body, so the rule errs toward joining. The Model step offers them ("5 parts float 9.2 in away from
 the robot. Delete them?", tinted blue in the preview) with Keep and Delete; Keep adds them to
 `keepFloating` and they are not offered again. Nothing is deleted without a click.

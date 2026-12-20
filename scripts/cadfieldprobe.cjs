@@ -7,6 +7,7 @@
  *
  * The file is handed to the drop box's <input type=file> through the debugger (DOM.setFileInputFiles), so
  * the page never holds its bytes. Phases:
+ *   (flag --fixFloating: a Review blocked by floating parts is retried once after the Model step's Delete for them)
  *   import  per Detail: the drop (timeline, renderer/main/all-process peaks), the Model step's facts and
  *           every line it says, pictures (3/4, Top, Front, Side, Collision shape), each step's text and
  *           picture, Review's items, Save, the library record (descriptor, setup, stored mesh, top PNG,
@@ -32,6 +33,9 @@ const GAME = argOf('game', 'biobuzz');
 const DETAILS = argOf('details', 'Light,Full').split(',').filter(Boolean);
 const PHASES = argOf('phases', 'import,drive').split(',').filter(Boolean);
 const GPU = flag('gpu');
+// `--fixFloating`: when Review is blocked and the Model step offers to delete the parts that float apart, click that once,
+// read Review again and carry on to Save when it is then enabled
+const FIX_FLOATING = flag('fixFloating');
 const TAG = argOf('tag', 'r');
 // `--effects standard`: the drive's graphics stay Low but with this effects level (Low's `minimal` turns
 // no wheel), so a 3D drive can show the import's wheels turning
@@ -94,6 +98,15 @@ app.whenReady().then(async () => {
     const p = path.join(OUT, `${TAG}-${String(++shotN).padStart(2, '0')}-${what}.png`);
     fs.writeFileSync(p, img.toPNG());
     return path.basename(p);
+  };
+  // the moving-parts search runs after the model is shown; the size and Review settle only when it is done. Settled =
+  // Save is enabled, or Save's reason reads "Fix the checks above first."; while it is disabled with no reason or the
+  // reason says to wait for the moving parts, keep waiting
+  const SETTLED = `(() => { const b = document.getElementById('ri-save-head'); return !!b && (!b.disabled || /Fix the checks/.test(b.title ?? '')); })()`;
+  const waitFinding = async (what) => {
+    const done = await until(SETTLED, 600000);
+    if (!done) log(`TIMEOUT: Save never settled after 600 s (${what}): ${await js(`document.getElementById('ri-save-head')?.title ?? null`)}`);
+    return done;
   };
   const click = async (sel, text, exact = false) => {
     const r = await js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => ${text == null ? 'true' : exact ? `x.textContent.trim() === ${JSON.stringify(text)}` : `x.textContent.trim().startsWith(${JSON.stringify(text)})`}); if (!b) return 'missing'; if (b.disabled) return 'disabled'; b.click(); return 'ok'; })()`);
@@ -169,13 +182,16 @@ app.whenReady().then(async () => {
     const tModel = (Date.now() - t0) / 1000;
     const ok = await js(`!!document.querySelector('.ds-import-filerow')`);
     let tSave = null;
-    if (ok) { if (await until(saveReady, 900000)) tSave = (Date.now() - t0) / 1000; }
+    const findingDone = ok ? await waitFinding('after the drop') : null;
+    // a blocked Review never enables Save: stop waiting when the Save button says so
+    const saveBlocked = `(document.getElementById('ri-save-head')?.disabled && /Fix the checks/.test(document.getElementById('ri-save-head')?.title ?? ''))`;
+    if (ok) { if (await until(`${saveReady} || ${saveBlocked}`, 900000) && (await js(saveReady))) tSave = (Date.now() - t0) / 1000; }
     await sleep(1500);
     const mem = stopPeaks();
     const tl = (await js(`JSON.stringify(window.__tl)`).then(JSON.parse)).map((p) => ({ t: p.t, s: p.s.replace(/\d+(\.\d+)?%/, '').replace(/about \d+ (min|s)( left)?/, 'about N left').trim() }));
     const thin = [];
     for (const p of tl) if (!thin.length || thin[thin.length - 1].s !== p.s) thin.push(p);
-    return { ok, shown, toModelS: +tModel.toFixed(1), toSaveReadyS: tSave && +tSave.toFixed(1), memBefore: mem0, ...mem, ...(await longTasks('window.__t0')), timeline: thin.slice(0, 40).map((p) => `${(p.t / 1000).toFixed(1)}s ${p.s.slice(0, 120)}`), error: ok ? null : await js(`(document.querySelector('.ds-import-drop')?.innerText ?? '').replace(/\\s+/g, ' ')`) };
+    return { ok, shown, findingDone, toModelS: +tModel.toFixed(1), toSaveReadyS: tSave && +tSave.toFixed(1), memBefore: mem0, ...mem, ...(await longTasks('window.__t0')), timeline: thin.slice(0, 40).map((p) => `${(p.t / 1000).toFixed(1)}s ${p.s.slice(0, 120)}`), error: ok ? null : await js(`(document.querySelector('.ds-import-drop')?.innerText ?? '').replace(/\\s+/g, ' ')`) };
   };
 
   const modelFacts = async () => js(`({
@@ -227,6 +243,7 @@ app.whenReady().then(async () => {
       log(JSON.stringify(d.drop));
       dump();
       if (!d.drop.ok) { d.dropShot = await shot(`${p}-error`); continue; }
+      d.findingBeforeModel = await waitFinding('before the Model step is read');
       d.model = await modelFacts();
       d.modelText = (await bodyText('.ds-import-body')).slice(0, 3000);
       log(JSON.stringify(d.model));
@@ -236,6 +253,32 @@ app.whenReady().then(async () => {
       d.review = await js(`({ title: document.querySelector('.ds-import-body .ds-panel-title')?.textContent?.trim(), items: [...document.querySelectorAll('.ds-import-checks li')].map((l) => l.className + ': ' + l.textContent.replace(/\\s+/g, ' ').trim()), save: (() => { const b = [...document.querySelectorAll('.ds-import-foot .ds-btn')].find((x) => /^Save/.test(x.textContent.trim())); return b ? { disabled: b.disabled, title: b.title } : null; })() })`);
       log('review', JSON.stringify(d.review));
       dump();
+      if (d.review.save && d.review.save.disabled) {
+        // blocked: every Review line is in d.review.items; the run ends here unless --fixFloating finds its control
+        d.blocked = { title: d.review.title, items: d.review.items, size: (d.model.facts || [])[0] };
+        log('review blocked', JSON.stringify(d.blocked));
+        if (FIX_FLOATING) {
+          d.fixFloating = { control: false };
+          if ((await click('.ds-import-steps .ds-tab', 'Model', false)) !== 'ok') await js(`document.querySelectorAll('.ds-import-steps .ds-tab')[0]?.click()`);
+          await sleep(1500);
+          const had = await js(`(() => { const b = [...document.querySelectorAll('#ri-parts .ds-btn')].find((x) => x.textContent.trim() === 'Delete'); return b ? b.closest('#ri-parts').querySelector('.ds-hint[role=status]')?.textContent.replace(/\\s+/g, ' ').trim() ?? '' : null; })()`);
+          if (had == null) log('fixFloating: no Delete control for floating parts in the Model step');
+          else {
+            d.fixFloating = { control: true, offer: had, before: d.review.items };
+            d.fixFloating.click = await click('#ri-parts .ds-btn', 'Delete', true);
+            await sleep(3000);
+            await until(`!/Preparing|Measuring|Looking/.test(document.querySelector('.ds-import-body .ds-panel-title')?.textContent ?? '')`, 300000);
+            await until(`!/Fix the checks/.test(document.getElementById('ri-save-head')?.title ?? '')`, 20000);
+            d.findingAfterFix = await waitFinding('after the floating parts were deleted');
+            d.model = await modelFacts();
+            d.modelText = (await bodyText('.ds-import-body')).slice(0, 3000);
+            d.steps = await walkSteps(p + '-fixed');
+            d.review = await js(`({ title: document.querySelector('.ds-import-body .ds-panel-title')?.textContent?.trim(), items: [...document.querySelectorAll('.ds-import-checks li')].map((l) => l.className + ': ' + l.textContent.replace(/\\s+/g, ' ').trim()), save: (() => { const b = [...document.querySelectorAll('.ds-import-foot .ds-btn')].find((x) => /^Save/.test(x.textContent.trim())); return b ? { disabled: b.disabled, title: b.title } : null; })() })`);
+            log('review after fixFloating', JSON.stringify(d.review));
+            dump();
+          }
+        }
+      }
       if (d.review.save && !d.review.save.disabled) {
         const before = new Set((await lib('robots')).map((x) => x.id));
         await js(`window.__lt.length = 0; window.__t3 = performance.now()`);

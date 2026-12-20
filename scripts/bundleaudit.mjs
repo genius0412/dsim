@@ -920,7 +920,10 @@ const BASELINE = {
   // 2026-12-19: 130.50 -> 137.87, the built size (review): the hood's travel read by intersection, its
   // pinion test and the ride along the hood that picks its bodies (`rideHood`, `pinchOn`; the stored shot
   // is still `readShot`'s), the surface floor, and `motorNames-*.js` 0.87 now routed here.
-  importer: { gzip: 137.87 * 1000 },
+  // 2026-12-19: 137.87 -> 145.37, the built size (a field round of imported robots): strays read by size and
+  // gap, folds that turn on past upright, gears by whole tooth counts, stacked cartridges, the drive motor's
+  // reduction and a six-wheel tank, in `motion-*.js` and `geometry-*.js`. Fetched only by the importer.
+  importer: { gzip: 145.37 * 1000 },
   // 2026-11-05: NEW. `gizmo-*.js` 7.78: the placement handles drawn, picked and G-grabbed in the 3D
   // preview (`engine/gizmo.ts`) and three's TransformControls (~5.6 of it). Statically in the engine it
   // put `importer` at 105.4; lazy, the engine keeps 98.7 and only the Mechanisms step fetches this.
@@ -970,7 +973,8 @@ const BASELINE = {
   // 2026-12-19: 205.83 -> 213.20, the built size (review): the hood finder (its travel, the ride along the
   // hood that picks its bodies, the solid table it counts whole) in `measureWorker-*.js` and
   // `importWorker-*.js`. The shot read itself is HEAD's.
-  importworker: { gzip: 213.20 * 1000 },
+  // 2026-12-19: 213.20 -> 221.35, the built size: the same field round's rules, measured in the workers.
+  importworker: { gzip: 221.35 * 1000 },
   // 2026-10-01: NEW. `occt-import-js-*.wasm` 3110.91 (OpenCascade, 7.6 MB raw), `stepWorker-*.js`
   // 21.95 (the worker with occt's glue) and `stepReader-*.js` 0.42. Fetched only when a STEP file is
   // dropped; every other import, and every player who never imports a robot, pays nothing.
