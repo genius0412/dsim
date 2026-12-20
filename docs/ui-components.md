@@ -10,51 +10,56 @@ new class is what gets written when the grep is inconclusive.
 `used 0` means the CSS is dead, or the class is composed at runtime from string pieces
 this scan cannot see. Both are worth a look.
 
-470 classes · 148 families · 3 with no reference found.
+475 classes · 148 families · 3 with no reference found.
 
 Composition rules — page/panel/row/dialog/list skeletons — are `docs/ui-standard.md` §6.
 The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
-## `ds-import` — 41
+## `ds-import` — 46
 
 | class | declared | used |
 |---|---|---|
-| `.ds-import` | src/ui/competitions.css:4 | 59 |
-| `.ds-import-add` | src/ui/importer.css:414 | 1 |
+| `.ds-import` | src/ui/competitions.css:4 | 78 |
+| `.ds-import-add` | src/ui/importer.css:414 | 2 |
 | `.ds-import-before` | src/ui/importer.css:245 | 1 |
 | `.ds-import-body` | src/ui/importer.css:40 | 1 |
 | `.ds-import-canvas` | src/ui/importer.css:98 | 2 |
 | `.ds-import-canvas-host` | src/ui/importer.css:94 | 1 |
-| `.ds-import-checks` | src/ui/importer.css:618 | 1 |
+| `.ds-import-checks` | src/ui/importer.css:674 | 1 |
 | `.ds-import-dock` | src/ui/importer.css:50 | 1 |
 | `.ds-import-drop` | src/ui/importer.css:249 | 4 |
 | `.ds-import-drop-acts` | src/ui/importer.css:265 | 2 |
 | `.ds-import-filerow` | src/ui/importer.css:273 | 1 |
 | `.ds-import-foot` | src/ui/importer.css:44 | 1 |
-| `.ds-import-handle` | src/ui/importer.css:543 | 1 |
-| `.ds-import-headacts` | src/ui/importer.css:658 | 1 |
-| `.ds-import-headsave` | src/ui/importer.css:665 | 2 |
+| `.ds-import-handle` | src/ui/importer.css:599 | 1 |
+| `.ds-import-headacts` | src/ui/importer.css:714 | 1 |
+| `.ds-import-headsave` | src/ui/importer.css:721 | 2 |
 | `.ds-import-hero-img` | src/ui/shell.css:5868 | 1 |
 | `.ds-import-in` | src/ui/importer.css:27 | 1 |
 | `.ds-import-legend` | src/ui/importer.css:177 | 1 |
-| `.ds-import-map` | src/ui/importer.css:471 | 4 |
-| `.ds-import-map-front` | src/ui/importer.css:521 | 1 |
-| `.ds-import-map-status` | src/ui/importer.css:532 | 1 |
+| `.ds-import-map` | src/ui/importer.css:527 | 4 |
+| `.ds-import-map-front` | src/ui/importer.css:577 | 1 |
+| `.ds-import-map-status` | src/ui/importer.css:588 | 1 |
 | `.ds-import-map-wrap` | src/ui/importer.css:109 | 1 |
-| `.ds-import-moving` | src/ui/importer.css:300 | 14 |
+| `.ds-import-moving` | src/ui/importer.css:300 | 31 |
+| `.ds-import-moving-all` | src/ui/importer.css:454 | 1 |
 | `.ds-import-moving-edit` | src/ui/importer.css:361 | 3 |
-| `.ds-import-moving-hinge` | src/ui/importer.css:373 | 3 |
-| `.ds-import-moving-row` | src/ui/importer.css:323 | 3 |
-| `.ds-import-moving-sec` | src/ui/importer.css:380 | 3 |
-| `.ds-import-moving-sec-h` | src/ui/importer.css:385 | 1 |
-| `.ds-import-moving-sec-t` | src/ui/importer.css:391 | 1 |
-| `.ds-import-moving-status` | src/ui/importer.css:433 | 1 |
-| `.ds-import-num` | src/ui/importer.css:449 | 1 |
+| `.ds-import-moving-fixed` | src/ui/importer.css:446 | 1 |
+| `.ds-import-moving-hinge` | src/ui/importer.css:373 | 4 |
+| `.ds-import-moving-more` | src/ui/importer.css:476 | 1 |
+| `.ds-import-moving-out` | src/ui/importer.css:482 | 3 |
+| `.ds-import-moving-row` | src/ui/importer.css:323 | 6 |
+| `.ds-import-moving-sec` | src/ui/importer.css:380 | 9 |
+| `.ds-import-moving-sec-h` | src/ui/importer.css:385 | 2 |
+| `.ds-import-moving-sec-t` | src/ui/importer.css:391 | 3 |
+| `.ds-import-moving-status` | src/ui/importer.css:489 | 1 |
+| `.ds-import-num` | src/ui/importer.css:505 | 1 |
+| `.ds-import-pick` | src/ui/importer.css:433 | 1 |
 | `.ds-import-preview` | src/ui/importer.css:37 | 4 |
 | `.ds-import-preview-empty` | src/ui/importer.css:104 | 1 |
 | `.ds-import-preview-stage` | src/ui/importer.css:84 | 1 |
 | `.ds-import-preview-tools` | src/ui/importer.css:112 | 1 |
-| `.ds-import-shot-row` | src/ui/importer.css:437 | 1 |
+| `.ds-import-shot-row` | src/ui/importer.css:493 | 1 |
 | `.ds-import-steps` | src/ui/importer.css:34 | 1 |
 | `.ds-import-thumb` | src/ui/shell.css:5863 | 3 |
 | `.ds-import-tune` | src/ui/importer.css:288 | 2 |
@@ -452,9 +457,9 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-listbox-btn` | src/ui/shell.css:925 | 1 |
-| `.ds-listbox-opt` | src/ui/shell.css:3225 | 2 |
-| `.ds-listbox-pop` | src/ui/importer.css:422 | 2 |
+| `.ds-listbox-btn` | src/ui/shell.css:925 | 2 |
+| `.ds-listbox-opt` | src/ui/shell.css:3225 | 3 |
+| `.ds-listbox-pop` | src/ui/importer.css:422 | 3 |
 | `.ds-listbox-root` | src/ui/shell.css:1343 | 1 |
 
 ## `ds-opt` — 4
@@ -628,7 +633,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-field` | src/ui/shell.css:2899 | 103 |
+| `.ds-field` | src/ui/shell.css:2899 | 104 |
 | `.ds-field-row` | src/ui/shell.css:2788 | 12 |
 
 ## `ds-fold` — 2
@@ -650,13 +655,13 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-head` | src/ui/shell.css:5053 | 18 |
-| `.ds-head-spacer` | src/ui/importer.css:678 | 14 |
+| `.ds-head-spacer` | src/ui/importer.css:734 | 14 |
 
 ## `ds-hint` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-hint` | src/ui/importer.css:367 | 253 |
+| `.ds-hint` | src/ui/importer.css:367 | 254 |
 | `.ds-hint-caption` | src/ui/shell.css:5022 | 1 |
 
 ## `ds-homestats` — 2
@@ -719,7 +724,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-seg` | src/ui/shell.css:932 | 37 |
+| `.ds-seg` | src/ui/shell.css:932 | 41 |
 | `.ds-seg-dot` | src/ui/shell.css:7018 | 1 |
 
 ## `ds-sub` — 2
@@ -815,7 +820,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:419 | 422 |
+| `.ds-btn` | src/ui/importer.css:419 | 427 |
 
 ## `ds-checkline` — 1
 
@@ -929,7 +934,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-input` | src/ui/importer.css:443 | 104 |
+| `.ds-input` | src/ui/importer.css:499 | 104 |
 
 ## `ds-key` — 1
 
@@ -1097,13 +1102,13 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-segs` | src/ui/shell.css:3068 | 32 |
+| `.ds-segs` | src/ui/shell.css:3068 | 34 |
 
 ## `ds-select` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-select` | src/ui/shell.css:3064 | 35 |
+| `.ds-select` | src/ui/shell.css:3064 | 32 |
 
 ## `ds-server` — 1
 

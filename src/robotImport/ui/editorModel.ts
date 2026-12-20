@@ -17,7 +17,7 @@ import { DRIVETRAIN_LABELS } from '../../ui/labelData';
 import { bbox, buildDescriptor, defaultImportSetup, isRectangle, linesToWheels, q64, squareWheels, WHEEL_SQUARE_TOL_IN, wheelLines, type WheelLines } from '../geometry';
 import { driveReadout, driveRpmFor, importedDriveFields } from '../drive';
 import { motorKey } from '../motorNames';
-import { ROBOT_MESH_BOX_IN, type DriveSetup, type FloatingGroup, type FrontDetection, type ImportCheck, type ImportMeasurement, type ImportSetup, type LengthUnit, type LibrarySource, type MotionGroup, type MotorChoice, type QuarterTurns, type UpAxis, type WheelLayout } from '../types';
+import { ROBOT_MESH_BOX_IN, type DriveSetup, type FloatingGroup, type FrontDetection, type ImportCheck, type ImportMeasurement, type ImportSetup, type LengthUnit, type LibrarySource, type MotionGroup, type MotorChoice, type QuarterTurns, type RemovedRow, type UpAxis, type WheelLayout } from '../types';
 import { validateMechFor } from './placement';
 import type { CadBuild } from '../motion';
 import { BB_TWIN_PARTNER, bbIntakeKindOf, bbLauncherOf, bbScoreModeMirror, type BbIntakeFeed, type BbIntakeKind } from '../../games/biobuzz/mechs';
@@ -27,6 +27,7 @@ import { DECODE_IMPORT_LAUNCH_MIN } from '../../sim/importedMech';
 import { BALL_RADIUS } from '../../config';
 import { BB_DEFAULT_SHOOTER_MOUNT, bbIntakeEdges, isEdgePos, type BbIntakeMount, type BbMountPos, type BbScoreMode } from '../../games/biobuzz/mounts';
 import { COPY } from './copy';
+import { tidyEdits } from './motionEdits';
 
 export const STEP_COUNT = 4;
 /** Model · Drivetrain · Mechanisms · Moving parts · Review */
@@ -591,6 +592,17 @@ function keepMotionRows(groups: readonly MotionGroup[], keep: readonly number[])
     const r = g.rideOn !== undefined ? at.get(g.rideOn) : undefined;
     if (r !== undefined) g.rideOn = r;
     else delete g.rideOn;
+    // the found links in `foundAs` move too, and one to a row left out is none: a stale index named another row
+    if (g.foundAs) {
+      const was: Record<string, unknown> = { ...g.foundAs };
+      if (typeof was.rideOn === 'number') was.rideOn = at.get(was.rideOn) ?? null;
+      const wf = was.follows as { group?: unknown } | null | undefined;
+      if (wf && typeof wf.group === 'number') {
+        const k = at.get(wf.group);
+        was.follows = k === undefined ? null : { ...wf, group: k };
+      }
+      g.foundAs = was;
+    }
     return g;
   });
 }
@@ -601,10 +613,12 @@ function keepMotionRows(groups: readonly MotionGroup[], keep: readonly number[])
  * the intake rollers: its turrets, gears and flywheels, then the feed and stage rollers and belts it read from
  * them), and every found row that follows or rides one of those
  */
-function launcherRowsAt(groups: readonly MotionGroup[], from = 0): Set<number> {
+function launcherRowsAt(groups: readonly MotionGroup[], from = 0, removedAt = Infinity): Set<number> {
   const set = new Set<number>();
-  const first = groups.findIndex((g, i) => i >= from && g.found && (g.role === 'turret' || g.role === 'flywheel'));
-  if (first < 0) return set;
+  const found = groups.findIndex((g, i) => i >= from && g.found && (g.role === 'turret' || g.role === 'flywheel'));
+  // a removed found turret or flywheel still starts the launcher where it sat: what rode it lost the link to it
+  const first = Math.min(found < 0 ? Infinity : found, removedAt >= from ? removedAt : Infinity);
+  if (!Number.isFinite(first)) return set;
   groups.forEach((g, i) => {
     if (i >= first && g.found && g.role !== 'wheel' && g.role !== 'ramp' && g.role !== 'fold' && g.role !== 'slide') set.add(i);
   });
@@ -627,13 +641,21 @@ function launcherRowsAt(groups: readonly MotionGroup[], from = 0): Set<number> {
  * every row but the launcher's found ones (the player's edits and the rest of the robot stay as they are).
  * Null for any other change, or with no rows yet.
  */
-export function launcherSwitch(game: GameId, before: RobotSpec, after: RobotSpec, motion: readonly MotionGroup[] | undefined): { twin: boolean; kept: MotionGroup[] } | null {
+export function launcherSwitch(game: GameId, before: RobotSpec, after: RobotSpec, motion: readonly MotionGroup[] | undefined, removedRows?: readonly RemovedRow[]): { twin: boolean; kept: MotionGroup[] } | null {
   if (game !== 'biobuzz' || !motion) return null;
   const k0 = bbLauncherOf(before, BB_HOOD_DEFAULT_DEG).kind;
   const k1 = bbLauncherOf(after, BB_HOOD_DEFAULT_DEG).kind;
   const turretish = (k: string): boolean => k === 'turret' || k === 'twinturret';
   if (k0 === k1 || !turretish(k0) || !turretish(k1)) return null;
-  const gone = launcherRowsAt(motion);
+  // where the first removed found turret or flywheel would sit among the live rows (`RemovedRow.at` counts both)
+  const recs = removedRows ?? [];
+  const at = recs
+    .filter((r) => r.row.found && (r.row.role === 'turret' || r.row.role === 'flywheel') && r.at !== undefined)
+    .map((r) => r.at! - recs.filter((o) => o !== r && o.at !== undefined && o.at < r.at!).length);
+  const gone = launcherRowsAt(motion, 0, at.length ? Math.max(0, Math.min(...at)) : Infinity);
+  // a turret is read again with the new count, its parts changed or not (one turret's parts are not the other
+  // count's); a part the player put in it goes back to the row found with it (`tidyEdits`, after the landing)
+  motion.forEach((g, i) => g.role === 'turret' && gone.add(i));
   return { twin: k1 === 'twinturret', kept: keepMotionRows(motion, motion.map((_, i) => i).filter((i) => !gone.has(i))) };
 }
 
@@ -719,11 +741,11 @@ export function plateKept(d: Pick<EditorDoc, 'setup' | 'plateOut' | 'plateKept'>
 }
 
 /** the setup's hand choices: `removed` less the plate the read deleted by itself (`EditorDoc.plateOut`) */
-export function handChoices(d: Pick<EditorDoc, 'setup' | 'plateOut'>): Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating'> {
+export function handChoices(d: Pick<EditorDoc, 'setup' | 'plateOut'>): Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating' | 'removedRows' | 'notMoving'> {
   const s = d.setup;
   const auto = new Set(d.plateOut ?? []);
   const removed = auto.size && s.removed ? s.removed.filter((b) => !auto.has(b)) : s.removed;
-  return { motion: s.motion, removed: removed?.length ? removed : undefined, apart: s.apart, removedFound: s.removedFound, keepFloating: s.keepFloating };
+  return { motion: s.motion, removed: removed?.length ? removed : undefined, apart: s.apart, removedFound: s.removedFound, keepFloating: s.keepFloating, removedRows: s.removedRows, notMoving: s.notMoving };
 }
 
 /**
@@ -743,6 +765,39 @@ export function deleteBodies(d: EditorDoc, bodies: readonly number[], movesFrame
     else delete setup.apart;
   }
   if (d.setup.motion) setup.motion = pruneMotion(d.setup.motion, new Set(bodies));
+  // a deleted part is no longer there to be set still, or to come back with a removed row
+  const del = new Set(bodies);
+  if (d.setup.notMoving) {
+    const left = d.setup.notMoving.filter((b) => !del.has(b));
+    if (left.length) setup.notMoving = left;
+    else delete setup.notMoving;
+  }
+  if (d.setup.removedRows) {
+    const left = d.setup.removedRows.map((r) => ({ ...r, row: { ...r.row, bodies: r.row.bodies.filter((b) => !del.has(b)) } })).filter((r) => r.row.bodies.length);
+    if (left.length) setup.removedRows = left;
+    else delete setup.removedRows;
+  }
+  // the list as found loses them too, and the removed rows' links to them (`tidyEdits`: none left empty)
+  if (d.setup.foundMotion) setup.foundMotion = { ...d.setup.foundMotion, motion: pruneMotion(d.setup.foundMotion.motion, del) };
+  if (setup.removedRows) {
+    const keep = (l: number[]): number[] => l.filter((b) => !del.has(b));
+    setup.removedRows = setup.removedRows.map((r) => ({
+      ...r,
+      ...(r.follows ? { follows: { ...r.follows, bodies: keep(r.follows.bodies) } } : {}),
+      ...(r.rideOn ? { rideOn: keep(r.rideOn) } : {}),
+      ...(r.foundFollows ? { foundFollows: { ...r.foundFollows, bodies: keep(r.foundFollows.bodies) } } : {}),
+      ...(r.foundRideOn ? { foundRideOn: keep(r.foundRideOn) } : {}),
+      ...(r.inbound ? { inbound: r.inbound.map((x) => ({ ...x, bodies: keep(x.bodies) })) } : {}),
+    }));
+  }
+  if (setup.motion) {
+    const t = tidyEdits({ motion: setup.motion, ...(setup.removedRows ? { removedRows: setup.removedRows } : {}), ...(setup.notMoving ? { notMoving: setup.notMoving } : {}), ...(setup.foundMotion ? { foundMotion: setup.foundMotion } : {}) });
+    setup.motion = t.motion;
+    for (const k of ['removedRows', 'notMoving'] as const) {
+      if (t[k]) (setup as unknown as Record<string, unknown>)[k] = t[k];
+      else delete setup[k];
+    }
+  }
   if (movesFrame) setup.wheels = null;
   return { ...d, setup, ...(movesFrame ? frameMoved(d) : {}) };
 }
@@ -1002,6 +1057,11 @@ export const REREAD_KEEPS: Readonly<Record<keyof ImportSetup, 'keep' | 'drop'>> 
   keepFloating: 'drop',
   // a count of the found rows above the player removed: it goes with them
   removedFound: 'drop',
+  // the found rows the player removed, and the parts they set still: bodies of this read (Phase 4 carries them)
+  removedRows: 'drop',
+  notMoving: 'drop',
+  // the list as found: bodies of this read, found again by the next search
+  foundMotion: 'drop',
 };
 
 /** the setup fields that name bodies of the model as read (`REREAD_KEEPS`) */
@@ -1026,21 +1086,24 @@ export function setupForReread(s: ImportSetup, triBudget: number): ImportSetup {
  * (what the player agreed to lose, against what is there when the read lands).
  */
 export function rereadLoses(
-  s: Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating'>,
+  s: Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating' | 'removedRows' | 'notMoving'>,
   countOf?: (bodies: readonly number[]) => number | null,
-): { rows: number; removedRows: number; parts: number; kept: number; shown: { parts: number | null; kept: number | null }; key: string } {
+): { rows: number; removedRows: number; parts: number; kept: number; still: number; shown: { parts: number | null; kept: number | null; still: number | null }; key: string } {
   const rows = (s.motion ?? []).filter((g) => !g.found);
-  const removedRows = s.removedFound ?? 0;
+  // found rows removed: the ones kept to stay removed (`removedRows`), and any counted by a build from before
+  const removedRows = (s.removedRows?.length ?? 0) + (s.removedFound ?? 0);
   const gone = [...(s.removed ?? []), ...(s.apart ?? [])];
   const parts = gone.length;
   const kept = s.keepFloating?.length ?? 0;
-  // `parts` and `kept` are bodies; what the question says is CAD solids (`SolidIndex.count`)
-  const shown = { parts: parts && countOf ? countOf(gone) : parts, kept: kept && countOf ? countOf(s.keepFloating ?? []) : kept };
-  return { rows: rows.length, removedRows, parts, kept, shown, key: JSON.stringify([rows, removedRows, s.removed ?? [], s.apart ?? [], s.keepFloating ?? []]) };
+  // ...and the parts set still, said apart from the deleted ones
+  const still = s.notMoving?.length ?? 0;
+  // `parts`, `kept` and `still` are bodies; what the question says is CAD solids (`SolidIndex.count`)
+  const shown = { parts: parts && countOf ? countOf(gone) : parts, kept: kept && countOf ? countOf(s.keepFloating ?? []) : kept, still: still && countOf ? countOf(s.notMoving ?? []) : still };
+  return { rows: rows.length, removedRows, parts, kept, still, shown, key: JSON.stringify([rows, removedRows, s.removed ?? [], s.apart ?? [], s.keepFloating ?? [], s.removedRows ?? [], s.notMoving ?? []]) };
 }
 
 /** does a Detail change lose any hand choice (`rereadLoses`), so it must be asked first? */
-export const rereadAsks = (l: ReturnType<typeof rereadLoses>): boolean => !!(l.rows || l.removedRows || l.parts || l.kept);
+export const rereadAsks = (l: ReturnType<typeof rereadLoses>): boolean => !!(l.rows || l.removedRows || l.parts || l.kept || l.still);
 
 /** what the status line says once a Detail re-read's moving parts are in (`rereadNote`) */
 export type RereadNote = 'rows' | 'parts' | 'refound' | 'failed';
@@ -1058,18 +1121,19 @@ export type RereadNote = 'rows' | 'parts' | 'refound' | 'failed';
  * - null: found rows found again alike, or nothing before.
  */
 export function rereadNote(
-  before: Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating'>,
+  before: Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating' | 'removedRows' | 'notMoving'>,
   after: readonly MotionGroup[],
   opts: { failed?: boolean; agreed?: string | null } = {},
 ): RereadNote | null {
   const had = before.motion ?? [];
   const lost = rereadLoses(before);
   if (opts.failed) return had.length || lost.removedRows ? 'failed' : null;
+  // parts set still are a moving-part edit: said with the rows
   if (opts.agreed !== lost.key) {
-    if (lost.rows || lost.removedRows) return 'rows';
+    if (lost.rows || lost.removedRows || lost.still) return 'rows';
     if (lost.parts) return 'parts';
   }
-  if (lost.rows || lost.removedRows) return 'refound';
+  if (lost.rows || lost.removedRows || lost.still) return 'refound';
   const kinds = (gs: readonly MotionGroup[]): string => gs.map((g) => `${g.role}:${g.corner ?? ''}`).sort().join();
   return had.length && kinds(had) !== kinds(after) ? 'refound' : null;
 }
@@ -1090,12 +1154,15 @@ export function autoDone(doc: Pick<EditorDoc, 'savedModel' | 'editId' | 'cadBuil
  * are absent for a second or more, and a robot saved then has no moving parts). `why` is the title the
  * buttons carry, null when nothing needs saying.
  */
-export function leaveGate(s: { reading: boolean; busy: boolean; measuring: boolean; blocked: boolean; autoDone: boolean }): { ok: boolean; why: string | null } {
+export function leaveGate(s: { reading: boolean; busy: boolean; measuring: boolean; blocked: boolean; autoDone: boolean }): { ok: boolean; why: string | null; review: boolean } {
   const ok = !s.reading && !s.busy && !s.measuring && !s.blocked && s.autoDone;
   // a block is said only once the moving parts are in and measured: a part the file shows deployed blocks
   // until its fold is found, and a block read off the last measurement may be gone in the next
   const why = s.reading ? COPY.waitRead : !s.autoDone ? COPY.waitMoving : s.blocked && !s.measuring ? COPY.fixFirst : null;
-  return { ok, why };
+  // only Review's checks stand in the way: Save on another step goes to Review, where they are listed, rather than
+  // doing nothing with its reason in a tooltip (a disabled Save on Moving parts said "the checks above", 2026-12-20)
+  const review = !ok && !s.reading && !s.busy && !s.measuring && s.autoDone && s.blocked;
+  return { ok, why, review };
 }
 
 /** the setup a saved robot keeps: no deleted bodies, since its stored mesh is made without them (and

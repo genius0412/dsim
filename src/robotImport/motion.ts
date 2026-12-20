@@ -5975,7 +5975,9 @@ export function planFolds(parts: readonly MeshPart[], motion: readonly MotionGro
     if (mo.n < 3) return;
     const d = sub(mo.c, restC);
     const u: V3 = Math.abs(d[0]) >= Math.abs(d[1]) ? [Math.sign(d[0]) || 1, 0, 0] : [0, Math.sign(d[1]) || 1, 0];
-    const axis: V3 = [-u[1], u[0], 0]; // ẑ × u: a positive turn takes u toward −ẑ
+    // ẑ × u: a positive turn takes u toward −ẑ. Flipped by the player, the other way: the part folds and deploys
+    // the other way about the same hinge (a part the file shows folded swings the other way to deploy)
+    const axis: V3 = g.flip ? [u[1], -u[0], 0] : [-u[1], u[0], 0];
     // riders: spinning groups whose centre is inside this part's box and that TOUCH it (its bearings
     // in the part's plates). The box alone took an intake roller held by the chassis between a ramp's
     // arms, and folded it up with the ramp (2026-11-06)
@@ -7100,7 +7102,7 @@ export function foldKey(motion: readonly MotionGroup[] | undefined): string {
     // (a part the player put on another rides a fold whatever it is: `planFolds`)
     motion.map((g) =>
       isHinge(g.role)
-        ? [g.role, g.bodies, g.filePose ?? 'deployed', g.foldDeg ?? null, g.deployDeg ?? null, ...(g.axisBody !== undefined ? [g.axisBody] : [])]
+        ? [g.role, g.bodies, g.filePose ?? 'deployed', g.foldDeg ?? null, g.deployDeg ?? null, ...(g.axisBody !== undefined ? [g.axisBody] : []), ...(g.flip ? ['flip'] : [])]
         : g.rideOn !== undefined
           ? [g.bodies, 'on', g.rideOn]
           : isSpin(g.role)
@@ -7167,12 +7169,16 @@ export function deriveMotion(modelParts: readonly MeshPart[], motion: readonly M
       const mo = setMoments(st, bodies);
       // it turns about its ring, not the middle of its box: a launcher stands off the ring's axis, and
       // a turret turned in the file has its box off it too, so it swung wide as it turned
-      const ring = ringIn(modelParts, st, bodies);
-      const pivot: V3 = ring ? [ring[0], ring[1], mo.min[2]] : [(mo.min[0] + mo.max[0]) / 2, (mo.min[1] + mo.max[1]) / 2, mo.min[2]];
+      // ...or about the bearing the player picked (`axisBody`): that part's centre in plan
+      const ab = g.axisBody !== undefined && g.axisBody < st.n.length && st.n[g.axisBody] > 0 ? boxCentre(setMoments(st, [g.axisBody])) : null;
+      const ring = ab ? null : ringIn(modelParts, st, bodies);
+      const pivot: V3 = ab ? [ab[0], ab[1], mo.min[2]] : ring ? [ring[0], ring[1], mo.min[2]] : [(mo.min[0] + mo.max[0]) / 2, (mo.min[1] + mo.max[1]) / 2, mo.min[2]];
       part = { role: 'turret', bodies, pivot, axis: [0, 0, 1], radius: 0, deploy: 0, parent: -1, group: gi };
     } else {
-      // on its shaft's line, position and direction (`spinLine`)
-      const on = spinLine(modelParts, bodies, g.role);
+      // on its shaft's line, position and direction (`spinLine`); or on the axle the player picked (`axisBody`):
+      // that part's round axis, with the part's own radius about it
+      const ab = g.axisBody !== undefined && g.axisBody < st.n.length && st.n[g.axisBody] > 0 ? fitRound(modelParts, [g.axisBody]) : null;
+      const on = ab ? { axis: ab.axis, pivot: ab.pivot, radius: fitRound(modelParts, bodies, ab.axis)?.radius ?? ab.radius, fit: ab } : spinLine(modelParts, bodies, g.role);
       if (!on) return;
       const fit = on.fit;
       let axis = on.axis;
@@ -7191,7 +7197,8 @@ export function deriveMotion(modelParts: readonly MeshPart[], motion: readonly M
       axis = scale(axis, sense);
       part = { role: g.role, bodies, pivot: on.pivot, axis, radius: on.radius, deploy: 0, parent: -1, group: gi };
     }
-    if (g.flip) part.axis = scale(part.axis, -1);
+    // (a hinge's flip is in its plan: it folds and deploys the other way, `planFolds`)
+    if (g.flip && !isHinge(g.role)) part.axis = scale(part.axis, -1);
     if (g.corner !== undefined) part.corner = g.corner;
     index.set(gi, out.length);
     out.push(part);

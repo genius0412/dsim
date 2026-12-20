@@ -89,6 +89,11 @@ export const COPY = {
     aim: (name: string) => `turn the ${name}`,
     change: (name: string) => `change the ${name}`,
     removeMoving: (name: string) => `remove the ${name}`,
+    resetMoving: (name: string) => `reset the ${name}`,
+    kind: (name: string) => `change the ${name}’s kind`,
+    restoreMoving: (name: string) => `restore the ${name}`,
+    restoreStill: 'let the parts move again',
+    clearMoving: 'clear the moving-part edits',
     deleteParts: (n: PartCount) => `delete ${nParts(n)}`,
     restoreParts: 'restore the deleted parts',
     keepFloating: 'keep the floating parts',
@@ -277,13 +282,14 @@ export const COPY = {
   },
   /** asked before a Detail change that would lose what the player made by hand (`rereadLoses`) */
   detailLoseTitle: 'Change the detail?',
-  detailLoseBody: (loses: { rows: number; removedRows: number; parts: number; kept: number; shown?: { parts: PartCount; kept: PartCount } }) => {
+  detailLoseBody: (loses: { rows: number; removedRows: number; parts: number; kept: number; still?: number; shown?: { parts: PartCount; kept: PartCount; still?: PartCount } }) => {
     const l = { ...loses, ...(loses.shown ?? {}) };
     const n = (k: number, one: string, many: string): string => (k === 1 ? `1 ${one}` : `${k} ${many}`);
     const what = [
       l.rows ? `your changes to ${n(l.rows, 'moving part', 'moving parts')}` : '',
       l.removedRows ? `${n(l.removedRows, 'moving part', 'moving parts')} you removed, which may be found again` : '',
       l.parts !== 0 ? `${nParts(l.parts)} you deleted or left out of the footprint` : '',
+      l.still !== 0 && l.still !== undefined ? `${nParts(l.still)} you set not moving` : '',
       l.kept !== 0 ? `${nParts(l.kept)} you kept when the editor offered to delete ${l.kept === 1 ? 'it' : 'them'}, which will be offered again` : '',
     ].filter(Boolean);
     return `The file is read again at the new detail and its parts are numbered again. These don’t carry over, and Undo can’t bring them back: ${what.join('; ')}.`;
@@ -387,9 +393,10 @@ export const COPY = {
   movingNone: 'Nothing moves yet.',
   motionRole: (role: MotionRole, corner?: number) =>
     role === 'wheel' && corner !== undefined ? (CORNER_NAME[corner] ?? ROLE_NAME.wheel) : (ROLE_NAME[role] ?? 'Moving part'),
-  motionSummary: (role: MotionRole, n: PartCount, p: MotionPart | undefined, found: boolean) => {
+  /** a row's line: its parts and what it does, then its one tag (`rowTag`: found, edited or added) */
+  motionSummary: (role: MotionRole, n: PartCount, p: MotionPart | undefined, tag: 'found' | 'edited' | 'added') => {
     const parts = n === null ? 'Parts' : nParts(n);
-    if (!p || typeof p !== 'object') return `${parts} · no axle found`;
+    if (!p || typeof p !== 'object') return `${parts} · no axle found · ${tag}`;
     const what =
       role === 'ramp' || role === 'fold'
         ? `${parts}, deploys ${Math.round((p.deploy * 180) / Math.PI)}°`
@@ -398,15 +405,20 @@ export const COPY = {
           : role === 'slide'
             ? `${parts}, slides ${Number((p.amount ?? 0).toFixed(2))} in`
             : parts;
-    return found ? `${what} · found` : what;
+    return `${what} · ${tag}`;
   },
-  motionEmpty: 'No parts yet',
+  motionEmpty: (tag: 'found' | 'edited' | 'added') => `No parts yet · ${tag}`,
+  motionParts: (n: PartCount) => (n === null ? 'Parts' : nParts(n)),
+  motionNoParts: 'No parts',
   hoodRow: 'Hood',
   hoodSummary: (n: PartCount, lo: number, hi: number) => `${n === null ? 'Parts' : nParts(n)}, tilts ${Math.round(lo)}° to +${Math.round(hi)}°`,
   motionEdit: 'Edit',
   motionDone: 'Done',
   motionPickHint: 'Click: add or remove. Shift-click: one part.',
-  motionReverse: (role: MotionRole) => (role === 'turret' ? 'Reverse rotation' : role === 'swing' ? 'Swings the other way' : role === 'slide' ? 'Slides the other way' : 'Turns the other way'),
+  motionReverse: (role: MotionRole) =>
+    role === 'turret' ? 'Reverse rotation' : role === 'swing' || role === 'ramp' || role === 'fold' ? 'Swings the other way' : role === 'slide' ? 'Slides the other way' : 'Turns the other way',
+  motionReset: 'Reset',
+  motionResetAria: (label: string) => `Reset ${label}`,
   motionRemove: 'Remove',
   motionRemoveAria: (label: string) => `Remove ${label}`,
   motionFileAria: 'How the file shows it',
@@ -415,7 +427,12 @@ export const COPY = {
   motionDeployBy: 'Deploys by',
   motionFind: 'Find moving parts',
   motionFinding: 'Looking for moving parts…',
-  motionPickAxisHint: 'Click its axle or rail.',
+  /** the hint while a row's axle, bearing, rail or pin is picked (`axleKind`) */
+  motionAxleHint: { axle: 'Click its axle.', pivot: 'Click its bearing.', joint: 'Click its axle or rail.', hinge: 'Click its hinge pin.' } as const,
+  motionAxleLabel: { axle: 'Axle', pivot: 'Pivot' } as const,
+  motionFound: 'Found',
+  motionAllSettings: 'All settings',
+  motionKind: 'Kind',
   motionDriveLabel: 'Moved by',
   motionDrives: { intake: 'Intake', shooter: 'Launcher', fire: 'Each shot', ramp: 'Ramp', drive: 'Driving', always: 'Always', place: 'Placing' } as const,
   motionGearedShort: 'Its gearing',
@@ -445,11 +462,21 @@ export const COPY = {
   motionAngle: 'Angle',
   motionDeg: (deg: number) => `${deg}°`,
   motionFlipShot: 'Flip',
-  motionPivotPick: 'Pick hinge pin',
-  motionPivotAgain: 'Change hinge pin',
+  motionPin: 'Hinge pin',
   motionPivotHint: 'Click its hinge pin.',
   motionHide: 'Hide parts',
   motionShowAll: 'Show all',
+  motionIsolate: 'Isolate',
+  motionWith: (name: string) => `With ${name}`,
+  motionRemoved: 'Removed',
+  motionRemovedFull: 'Too many removed. Restore one first.',
+  motionRestore: 'Restore',
+  motionRestoreAria: (label: string) => `Restore ${label}`,
+  motionStill: 'Not moving',
+  motionClear: 'Clear edits',
+  clearTitle: 'Clear edits?',
+  clearBody: 'Every moving part goes back to what was found.',
+  clearConfirm: 'Clear',
   motionPose: 'Pose',
   motionPoses: { start: 'Start', end: 'End' } as const,
   motionRampIntake: 'Intake: Deployable ramp',
@@ -496,6 +523,7 @@ export const COPY = {
   saveNew: 'Save robot',
   saveEdit: 'Save changes',
   fixFirst: 'Fix the checks above first.',
+  fixOnReview: 'Fix the checks on Review first.',
   working: 'Preparing the model…',
   levelNames: { block: 'must fix', warn: 'note', info: 'note', ok: 'passes' } as const,
 

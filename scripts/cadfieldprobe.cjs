@@ -382,7 +382,13 @@ app.whenReady().then(async () => {
   // duplicate, then add the ramp back by Add, picks (hiding what is in the way), Pick hinge pin and travel;
   // `--twin <n>` Flip the n-th Shot, switch Double -> Single -> Double turret and Find moving parts, then Undo each
   // step; `--fixedShot` Flip a fixed launcher's Shot on a duplicate; `--typed` numbers typed into the fields are
-  // stored as typed, and Show all hands focus to Hide parts. `--drive a,b` drives only those robots. Each
+  // stored as typed, and Show all hands focus to Hide parts; `--trust` the Phase 2 controls (tags, Reset, Kind,
+  // the axle, Isolate, Remove + Find + Restore, a Shot's Reset, Clear, a Tab walk at 720x900), `--trustShots <dir>`
+  // their pictures, `--trustSave` the robot saved after for the drive phase; `--fixRound` the Phase 2 fix round (focus
+  // after Remove and Reset, no Kind on a wheel or turret, a removed turret through launcher switches, Save, Clear, a
+  // ramp's intake back), `--fixSave` the robot saved after Clear, `--lastRound` the last fix round (hinge pin Found,
+  // two ramps, a ramp restored, an empty carrier exported and read back), `--guarRound` a long hand sequence then
+  // Clear equals a fresh Find moving parts, and Clear after Save and reopen. `--drive a,b` drives only those robots. Each
   // saved robot is driven by the drive phase; `flipback` then Flips the shot back and compares.
   const EP = `window.__dsimImportProbe`;
   const PP = `document.querySelector('.ds-import-canvas-host canvas')?.__dsimPreviewProbe`;
@@ -550,6 +556,12 @@ app.whenReady().then(async () => {
   const TWIN = argOf('twin', '');
   const FIXED_SHOT = flag('fixedShot');
   const TYPED = flag('typed');
+  const TRUST = flag('trust');
+  const TRUST_SAVE = flag('trustSave');
+  const TRUST_SHOTS = argOf('trustShots', '');
+  const FIXR = flag('fixRound');
+  const FIXR_SAVE = flag('fixSave');
+  const undoLabelOf = () => js(`${EP}.history?.undo ?? null`);
   let asRead = null;
   if (PHASES.includes('edit')) {
     await freshDevice();
@@ -648,12 +660,22 @@ app.whenReady().then(async () => {
             await openEntry(await titleOf((g, j) => j === k));
           }
           await sleep(500);
+          // Speed is under All settings (Phase 2)
+          if ((await js(`document.querySelector('.ds-import-moving-all')?.getAttribute('aria-expanded')`)) === 'false') await click('.ds-import-moving-all', null);
+          await sleep(300);
           if (!(await rowsNow())[k].follows) {
             const r = await typeInto('Speed', '1.33');
             ty.fields.push({ field: 'Speed', typed: 1.33, type: r, stored: (await rowsNow())[k].amount ?? null });
             undos++;
           }
-          const geared = await js(`(() => { const f = [...document.querySelectorAll('.ds-import-moving-edit .ds-field')].find((x) => x.querySelector('.cap')?.textContent.trim() === 'Geared to'); const s = f?.querySelector('select'); if (!s) return null; const o = [...s.options].find((x) => x.value !== ''); if (!o) return null; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); return o.value; })()`);
+          // Geared to is a menu under All settings (Phase 2): opened, its first part chosen
+          if ((await js(`document.querySelector('.ds-import-moving-all')?.getAttribute('aria-expanded')`)) === 'false') await click('.ds-import-moving-all', null);
+          await sleep(300);
+          const geared = await js(`(() => { const f = [...document.querySelectorAll('.ds-import-moving-edit .ds-field')].find((x) => x.querySelector('.cap')?.textContent.trim() === 'Geared to'); const b = f?.querySelector('.ds-listbox-btn'); if (!b) return null; b.click(); return 'open'; })()`);
+          if (geared !== null) {
+            await sleep(300);
+            await js(`document.querySelectorAll('.ds-import-moving-more .ds-listbox-pop [role=option]')[1]?.click(); 1`);
+          }
           if (geared !== null) {
             undos++;
             await sleep(500);
@@ -866,6 +888,700 @@ app.whenReady().then(async () => {
         tw.shot = await shot('edit-twin');
         ed('twin cycle', tw);
       }
+      if (FIXR) {
+        // PHASE 2 FIX ROUND (2026-12-20): Remove and Reset by keyboard keep focus on the list; no Kind on a wheel or a
+        // turret; a found turret removed, Double, Single, Find moving parts, Double: every found row live or in
+        // Removed each time; one turret restored on a Double and Save (what Save says, where the player looks);
+        // Clear brings every row back; Save; a swing made a Ramp and Reset gives the intake back.
+        const fx = { steps: {} };
+        const setupOf = () => js(`JSON.parse(JSON.stringify(${EP}?.doc?.setup ?? null))`);
+        const rowsNow = async () => (await rowsOf()) ?? [];
+        const li = (k) => `#ri-mv-r${k}`;
+        const openAll = async () => { await js(`[...document.querySelectorAll('.ds-import-moving-sec-t[aria-expanded=false]:not(:disabled)')].forEach((b) => b.click()); 1`); await sleep(300); };
+        const openRow = async (k) => { await openAll(); if (!(await js(`!!document.querySelector('${li(k)}.on')`))) { await js(`document.querySelector('${li(k)} .ds-import-moving-row')?.click(); 1`); await sleep(600); } };
+        const closeRow = async () => { await js(`document.querySelector('.ds-import-moving li.on .ds-import-moving-row')?.click(); 1`); await sleep(300); };
+        const allSettings = async () => { if ((await js(`document.querySelector('.ds-import-moving-all')?.getAttribute('aria-expanded')`)) === 'false') await click('.ds-import-moving-all', null); await sleep(300); };
+        const focusLi = () => js(`document.activeElement?.closest('li')?.id ?? (document.activeElement === document.body ? 'BODY' : (document.activeElement?.textContent ?? '').trim().slice(0, 30))`);
+        const focusIsRowBtn = () => js(`!!document.activeElement?.classList.contains('ds-import-moving-row')`);
+        /** a button in row k's editor pressed by keyboard (focus, then Enter) */
+        const pressIn = async (k, text) => {
+          const ok = await js(`(() => { const b = [...document.querySelectorAll('${li(k)} .ds-import-moving-edit button')].find((x) => x.textContent.trim() === ${JSON.stringify(text)}); if (!b || b.disabled) return false; b.focus(); return true; })()`);
+          if (!ok) return 'missing';
+          await key('Enter');
+          await sleep(900);
+          return 'ok';
+        };
+        const hasKind = () => js(`[...document.querySelectorAll('.ds-import-moving-more .ds-field .cap')].some((c) => c.textContent.trim() === 'Kind')`);
+        const bodiesOf = (rows) => new Set((rows ?? []).flatMap((g) => g.bodies));
+        const missingOf = async (want) => { const s = await setupOf(); const have = bodiesOf([...(s?.motion ?? []), ...(s?.removedRows ?? []).map((r) => r.row)]); return [...want].filter((b) => !have.has(b)).length; };
+        const snap = async (label) => { const s = await setupOf(); const r = s?.motion ?? []; return { label, n: r.length, turrets: r.filter((g) => g.role === 'turret').map((g) => g.bodies.length), removed: (s?.removedRows ?? []).map((x) => `${x.row.role}x${x.row.bodies.length}@${x.at}${x.label ? ` ${x.label}` : ''}`), kind: await js(`${EP}.spec?.bbMech?.launcher?.kind ?? null`) }; };
+        const sw = async (label) => { await tabTo('Mechanisms', 2); const r = await click('.ds-import-body button, .ds-import-body [role=radio], .ds-import-body .ds-opt', label, false); await sleep(2500); await waitFinding(`fix: ${label}`); await tabTo('Moving parts', 3); await sleep(1000); return r; };
+        const saveState = () => js(`(() => { const b = document.getElementById('ri-save-head'); const t = document.querySelector('.ds-import-body .ds-panel-title'); return { disabled: b?.disabled ?? null, ariaDisabled: b?.getAttribute('aria-disabled') ?? null, title: b?.title ?? null, status: t?.textContent ?? null, step: document.querySelector('.ds-import-steps .ds-tab[aria-selected=true]')?.textContent ?? null }; })()`);
+        const rows0 = await rowsNow();
+        const R0 = bodiesOf(rows0);
+        fx.asReadSave = await saveState();
+        if (flag('switchOnly')) {
+          // the launcher switch alone, nothing removed: what each switch's own search gives the turret
+          const so = { asRead: await snap('as read') };
+          await sw('Double turret');
+          so.double = { ...(await snap('double')), missing: await missingOf(R0) };
+          await sw('Single turret');
+          so.single = { ...(await snap('single')), missing: await missingOf(R0) };
+          ed('switch only', so);
+        }
+        // KIND: none on a wheel or a turret
+        {
+          const kd = {};
+          for (const role of ['wheel', 'turret']) {
+            const k = rows0.findIndex((g) => g.role === role);
+            if (k < 0) continue;
+            await openRow(k);
+            await allSettings();
+            kd[role] = await hasKind();
+            await closeRow();
+          }
+          const other = rows0.findIndex((g) => !['wheel', 'turret'].includes(g.role));
+          if (other >= 0) { await openRow(other); await allSettings(); kd.other = await hasKind(); await closeRow(); }
+          kd.ok = kd.wheel !== true && kd.turret !== true && kd.other === true;
+          fx.steps.kind = kd;
+        }
+        // RESET AND REMOVE BY KEYBOARD: Reset stays on the row; Remove goes to the next row in its group
+        {
+          const fk = {};
+          const k = rows0.findIndex((g) => g.found && (g.role === 'roller' || g.role === 'spin' || g.role === 'flywheel'));
+          if (k >= 0) {
+            await openRow(k);
+            fk.flip = await js(`(() => { const i = document.querySelector('${li(k)} .ds-checkline input'); if (!i) return false; i.click(); return true; })()`);
+            await sleep(700);
+            fk.reset = await pressIn(k, 'Reset');
+            fk.afterReset = { li: await focusLi(), rowBtn: await focusIsRowBtn(), exact: JSON.stringify((await rowsNow())[k]) === JSON.stringify(rows0[k]) };
+            const nextId = await js(`document.querySelector('${li(k)}')?.nextElementSibling?.id ?? null`);
+            const nextBodies = nextId ? rows0[Number(nextId.replace(/\D/g, ''))]?.bodies : null;
+            await openRow(k);
+            fk.remove = await pressIn(k, 'Remove');
+            const fl = await focusLi();
+            const at = /^ri-mv-r\d+$/.test(fl) ? (await rowsNow())[Number(fl.replace(/\D/g, ''))] : null;
+            fk.afterRemove = { li: fl, rowBtn: await focusIsRowBtn(), isNext: !!at && !!nextBodies && JSON.stringify(at.bodies) === JSON.stringify(nextBodies) };
+            await click('#ri-undo', null);
+            await sleep(900);
+            fk.undone = JSON.stringify(await rowsNow()) === JSON.stringify(rows0);
+            fk.ok = fk.reset === 'ok' && fk.afterReset.li === `ri-mv-r${k}` && fk.afterReset.rowBtn && fk.afterReset.exact && fk.remove === 'ok' && fk.afterRemove.rowBtn && (fk.afterRemove.isNext || !nextBodies) && fk.undone;
+          }
+          fx.steps.focus = fk;
+          await closeRow();
+        }
+        // THE P1 SEQUENCE on a turret build
+        const ti = rows0.findIndex((g) => g.role === 'turret' && g.found);
+        if (!flag('noP1') && ti >= 0 && (await js(`${EP}.spec?.bbMech?.launcher?.kind ?? null`)) === 'turret') {
+          const p1 = { states: [] };
+          await openRow(ti);
+          p1.remove = await pressIn(ti, 'Remove');
+          p1.states.push({ ...(await snap('removed')), missing: await missingOf(R0) });
+          p1.toDouble = await sw('Double turret');
+          const dRows = await rowsNow();
+          p1.states.push({ ...(await snap('double')), missing: await missingOf(R0) });
+          p1.toSingle = await sw('Single turret');
+          p1.states.push({ ...(await snap('single')), missing: await missingOf(R0) });
+          p1.find = await click('#ri-moving .ds-btn', 'Find moving parts', true);
+          await sleep(1500);
+          await waitFinding('fix: find');
+          await sleep(1500);
+          p1.states.push({ ...(await snap('found again')), missing: await missingOf(R0) });
+          p1.toDouble2 = await sw('Double turret');
+          const lastSearch = (await setupOf());
+          const D = bodiesOf([...(lastSearch?.motion ?? []), ...(lastSearch?.removedRows ?? []).map((r) => r.row)]);
+          p1.states.push({ ...(await snap('double again')), missing: await missingOf(R0), dRowsWere: dRows.length });
+          // CLEAR (keyboard, confirmed): every row of the last search back, then one Undo
+          await js(`[...document.querySelectorAll('#ri-moving .ds-btn')].find((b) => b.textContent.trim() === 'Clear edits')?.focus(); 1`);
+          await key('Enter');
+          await sleep(500);
+          p1.clearDialog = await js(`document.querySelector('.ds-modal[role=dialog] .ds-dialog-title')?.textContent ?? null`);
+          await js(`[...document.querySelectorAll('.ds-modal[role=dialog] .ds-dialog-actions button')].find((b) => b.textContent.trim() === 'Clear')?.focus(); 1`);
+          await key('Enter');
+          await sleep(1200);
+          const sc = await setupOf();
+          p1.cleared = { ...(await snap('cleared')), missingVsLast: [...D].filter((b) => !bodiesOf(sc?.motion).has(b)).length, removedLeft: sc?.removedRows?.length ?? 0, allFound: (sc?.motion ?? []).every((g) => g.found && g.aimDeg === undefined) };
+          await click('#ri-undo', null);
+          await sleep(1200);
+          p1.undoClear = await snap('clear undone');
+          // one turret restored on the Double: what Save does
+          await openAll();
+          const rb = await js(`(() => { const b = [...document.querySelectorAll('.ds-import-moving-out button')].find((x) => /Turret/i.test(x.getAttribute('aria-label') || '')); if (!b) return null; b.focus(); return b.getAttribute('aria-label'); })()`);
+          p1.restore = rb;
+          if (rb) { await key('Enter'); await sleep(1200); }
+          p1.states.push({ ...(await snap('one turret restored')), missing: await missingOf(R0) });
+          await waitFinding('fix: restored');
+          p1.save0 = await saveState();
+          p1.saveClick = await click('#ri-save-head', null);
+          await sleep(2500);
+          p1.save1 = await saveState();
+          p1.left1 = await js(`!location.pathname.includes('/import')`);
+          p1.focus1 = await js(`(document.activeElement?.textContent ?? '').trim().slice(0, 80)`);
+          p1.reviewText = await js(`(document.querySelector('.ds-import-body')?.innerText ?? '').split('\\n').map((l) => l.trim()).filter(Boolean).slice(0, 14)`);
+          p1.shotSave = await shot('fix-save-to-review');
+          await tabTo('Moving parts', 3);
+          p1.ok = p1.states.every((s) => s.missing === 0 || /double|restored/.test(s.label)) && p1.cleared.removedLeft === 0 && p1.cleared.missingVsLast === 0 && p1.cleared.allFound && p1.undoClear.removed.length === 1;
+          fx.steps.p1 = p1;
+          if (FIXR_SAVE) {
+            // back to the build as read (Single turret), Find moving parts, then Save if Review lets it
+            await sw('Single turret');
+            await click('#ri-moving .ds-btn', 'Find moving parts', true);
+            await sleep(1500);
+            await waitFinding('fix: find for save');
+            await sleep(1500);
+            fx.steps.foundForSave = { ...(await snap('found for save')), missing: await missingOf(R0), save: await saveState() };
+            const s = fx.steps.foundForSave.save.disabled === false && !/Review/.test(fx.steps.foundForSave.save.title ?? '') ? await saveHere() : { click: 'blocked', left: false, rec: null };
+            fx.steps.saved = { click: s.click, left: s.left, id: s.rec?.id ?? null, kind: s.rec?.spec?.bbMech?.launcher?.kind ?? null, turretRows: (s.rec?.setup?.motion ?? []).filter((g) => g.role === 'turret').length };
+            if (s.rec) imported.push({ rec: s.rec, p: 'fix' });
+          }
+        }
+        // A SWING (or any found row) MADE A RAMP, THEN RESET: the intake as it was
+        if (await js(`location.pathname.includes('/import')`)) await tabTo('Moving parts', 3);
+        {
+          const rows = await rowsNow();
+          const k = (() => { const s = rows.findIndex((g) => g.role === 'swing'); return s >= 0 ? s : rows.findIndex((g) => g.found && g.role === 'roller'); })();
+          if (k >= 0 && (await js(`location.pathname.includes('/biobuzz/')`))) {
+            const rp = { row: k, role: rows[k].role, intake0: await js(`${EP}.spec?.bbMech?.intake?.kind ?? null`) };
+            await openRow(k);
+            await allSettings();
+            await js(`[...document.querySelectorAll('.ds-import-moving-more .ds-field')].find((f) => f.querySelector('.cap')?.textContent.trim() === 'Kind')?.querySelector('.ds-listbox-btn')?.click(); 1`);
+            await sleep(300);
+            rp.pick = await js(`(() => { const o = [...document.querySelectorAll('.ds-import-moving-more .ds-listbox-pop [role=option]')].find((x) => x.textContent.trim() === 'Ramp'); if (!o) return false; o.click(); return true; })()`);
+            await sleep(900);
+            rp.made = { role: (await rowsNow())[k]?.role, intake: await js(`${EP}.spec?.bbMech?.intake?.kind ?? null`), rampFrom: !!(await rowsNow())[k]?.rampFrom };
+            rp.reset = await pressIn(k, 'Reset');
+            rp.after = { role: (await rowsNow())[k]?.role, intake: await js(`${EP}.spec?.bbMech?.intake?.kind ?? null`), exact: JSON.stringify((await rowsNow())[k]) === JSON.stringify(rows[k]) };
+            rp.ok = rp.pick && rp.made.role === 'ramp' && rp.after.role === rp.role && rp.after.intake === rp.intake0 && rp.after.exact;
+            fx.steps.rampReset = rp;
+            await closeRow();
+          }
+        }
+        if (flag('fixSaveEnd')) {
+          const s = await saveHere();
+          fx.steps.savedEnd = { click: s.click, left: s.left, id: s.rec?.id ?? null, intake: s.rec?.mech?.intake?.kind ?? null, ramp: (s.rec?.setup?.motion ?? []).filter((g) => g.role === 'ramp').length };
+          if (s.rec) imported.push({ rec: s.rec, p: 'fix' });
+        }
+        if (flag('lastRound')) {
+          // PHASE 2 LAST FIX ROUND (2026-12-20): Found on a hinge pin clears a picked pin; two ramp rows, one removed,
+          // the intake stays a ramp; a ramp row removed and restored, the intake follows in one step; a removed row
+          // whose carrier is empty exports and reads back
+          const lr = {};
+          const K2 = (v) => JSON.stringify(v);
+          const J0 = K2;
+          const undoTo = async (want, max = 8) => { for (let i = 0; i < max && K2(await rowsNow()) !== K2(want); i++) { await click('#ri-undo', null); await sleep(900); } return K2(await rowsNow()) === K2(want); };
+          const intakeNow = () => js(`${EP}.spec?.bbMech?.intake?.kind ?? null`);
+          const kindTo = async (k, label) => {
+            await openRow(k);
+            await allSettings();
+            await js(`[...document.querySelectorAll('.ds-import-moving-more .ds-field')].find((f) => f.querySelector('.cap')?.textContent.trim() === 'Kind')?.querySelector('.ds-listbox-btn')?.click(); 1`);
+            await sleep(300);
+            const ok = await js(`(() => { const all = [...document.querySelectorAll('.ds-import-moving-more .ds-listbox-pop [role=option]')]; const o = all.find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!o) return all.map((x) => x.textContent.trim()).join('|') || false; o.click(); return true; })()`);
+            await sleep(900);
+            return ok;
+          };
+          const pinSeg = (text) => js(`(() => { const g = document.querySelector('.ds-import-moving-edit .ds-segs[aria-label="Hinge pin"]'); const b = g && [...g.querySelectorAll('.ds-seg')].find((x) => x.textContent.trim() === ${JSON.stringify(text)}); if (!b) return 'missing'; b.click(); return 'ok'; })()`);
+          const rowsA = await rowsNow();
+          const k = rowsA.findIndex((g) => g.found && g.role === 'roller');
+          if (k >= 0) {
+            // 1. HINGE PIN: pick one, then Picked part (picking again), then Found: the pin goes
+            const pin = {};
+            pin.kind = await kindTo(k, 'Folding part');
+            pin.aPart = await pinSeg('A part');
+            await sleep(400);
+            for (const b of rowsA.flatMap((g, j) => (j === k ? [] : g.bodies)).slice(0, 40)) {
+              pin.view = await clickBody(b, false);
+              if (pin.view) { pin.clicked = b; break; }
+            }
+            await sleep(600);
+            pin.picked = (await rowsNow())[k]?.axisBody ?? null;
+            pin.again = await pinSeg('Picked part');
+            await sleep(400);
+            pin.picking = await js(`!!document.querySelector('.ds-import-moving-edit .ds-segs[aria-label="Hinge pin"] .ds-seg.on') && [...document.querySelectorAll('.ds-import-moving-edit .ds-segs[aria-label="Hinge pin"] .ds-seg.on')].map((b) => b.textContent.trim()).join('|')`);
+            pin.found = await pinSeg('Found');
+            await sleep(600);
+            pin.after = (await rowsNow())[k]?.axisBody ?? null;
+            pin.foundOn = await js(`[...document.querySelectorAll('.ds-import-moving-edit .ds-segs[aria-label="Hinge pin"] .ds-seg')].find((b) => b.textContent.trim() === 'Found')?.getAttribute('aria-pressed') ?? null`);
+            pin.undo = await undoTo(rowsA);
+            pin.ok = pin.kind === true && typeof pin.picked === 'number' && pin.after === null && pin.foundOn === 'true' && pin.undo;
+            lr.pin = pin;
+            await closeRow();
+            // 2. TWO RAMPS: one made by Kind (the intake switches), one added; the first removed, the intake stays
+            const two = { intake0: await intakeNow() };
+            two.kind = await kindTo(k, 'Ramp');
+            two.afterKind = await intakeNow();
+            two.add = await addVia('Intake', 'Ramp');
+            two.rows = (await rowsNow()).filter((g) => g.role === 'ramp').length;
+            await closeRow();
+            await openRow(k);
+            two.remove = await pressIn(k, 'Remove');
+            two.afterRemove = { intake: await intakeNow(), ramps: (await rowsNow()).filter((g) => g.role === 'ramp').length };
+            two.undo = await undoTo(rowsA);
+            two.intakeBack = await intakeNow();
+            two.ok = two.kind === true && two.afterKind === 'ramp' && two.rows === 2 && two.remove === 'ok' && two.afterRemove.intake === 'ramp' && two.afterRemove.ramps === 1 && two.undo && two.intakeBack === two.intake0;
+            lr.twoRamps = two;
+            await closeRow();
+            // 3. A RAMP ROW REMOVED, THEN RESTORED: the intake follows, Restore is one undo step
+            const rr = { intake0: await intakeNow() };
+            rr.kind = await kindTo(k, 'Ramp');
+            rr.afterKind = await intakeNow();
+            rr.remove = await pressIn(k, 'Remove');
+            rr.afterRemove = await intakeNow();
+            await openAll();
+            rr.restore = await js(`(() => { const b = [...document.querySelectorAll('.ds-import-moving-out button')].find((x) => /Ramp/i.test(x.getAttribute('aria-label') || '')); if (!b) return null; b.click(); return b.getAttribute('aria-label'); })()`);
+            await sleep(1200);
+            const back = (await rowsNow()).find((g) => g.role === 'ramp');
+            rr.afterRestore = { intake: await intakeNow(), rampFrom: !!back?.rampFrom, undo: await js(`${EP}.history.undo`) };
+            await click('#ri-undo', null);
+            await sleep(900);
+            rr.afterOneUndo = { intake: await intakeNow(), removed: ((await setupOf())?.removedRows ?? []).length };
+            rr.undo = await undoTo(rowsA);
+            rr.ok = rr.kind === true && rr.afterKind === 'ramp' && rr.remove === 'ok' && rr.afterRemove === rr.intake0 && !!rr.restore && rr.afterRestore.intake === 'ramp' && rr.afterRestore.rampFrom && rr.afterOneUndo.intake === rr.intake0 && rr.afterOneUndo.removed === 1 && rr.undo;
+            lr.rampRestore = rr;
+            await closeRow();
+            // 4. AN EMPTY CARRIER: the roller rides an added Swing with no parts, the roller removed, the Swing
+            // removed; the record carries no link, the robot saves, exports and reads back the same
+            const ex = {};
+            ex.add = await addVia('Other', 'Swinging arm');
+            const swi = (await rowsNow()).length - 1;
+            await openRow(swi);
+            const lend = rowsA.find((g) => g.role === 'wheel')?.bodies[0];
+            ex.lendView = lend === undefined ? null : await clickBody(lend, true);
+            await sleep(600);
+            ex.swingParts = (await rowsNow())[swi]?.bodies ?? null;
+            await closeRow();
+            await openRow(k);
+            await allSettings();
+            await js(`[...document.querySelectorAll('.ds-import-moving-more .ds-field')].find((f) => f.querySelector('.cap')?.textContent.trim() === 'Rides on')?.querySelector('.ds-listbox-btn')?.click(); 1`);
+            await sleep(300);
+            ex.ride = await js(`(() => { const o = [...document.querySelectorAll('.ds-import-moving-more .ds-listbox-pop [role=option]')].find((x) => /Swing/.test(x.textContent)); if (!o) return [...document.querySelectorAll('.ds-import-moving-more .ds-listbox-pop [role=option]')].map((x) => x.textContent.trim()).join('|') || false; o.click(); return true; })()`);
+            await sleep(900);
+            ex.rideOn = (await rowsNow())[k]?.rideOn ?? null;
+            await closeRow();
+            await openRow(swi);
+            if (lend !== undefined) await clickBody(lend, true);
+            await sleep(600);
+            ex.swingAfter = (await rowsNow())[swi]?.bodies ?? null;
+            await closeRow();
+            await openRow(k);
+            ex.remove = await pressIn(k, 'Remove');
+            const sw2 = (await rowsNow()).findIndex((g) => g.role === 'swing' && !g.found && !g.edited);
+            if (sw2 >= 0) { await openRow(sw2); ex.removeSwing = await pressIn(sw2, 'Remove'); }
+            const sNow = await setupOf();
+            ex.record = sNow?.removedRows ?? null;
+            ex.noEmptyLink = (sNow?.removedRows ?? []).every((r) => !(Array.isArray(r.rideOn) && !r.rideOn.length) && !(r.follows && !r.follows.bodies.length));
+            const s = await saveHere();
+            ex.saved = { click: s.click, left: s.left, id: s.rec?.id ?? null, removed: s.rec?.setup?.removedRows?.length ?? 0 };
+            if (s.rec) {
+              const n0 = downloads.length;
+              let c = 'missing';
+              for (let t = 0; t < 60 && c !== 'ok'; t++) { c = await click('.ds-panel .ds-btn', 'Export file', true); if (c !== 'ok') await sleep(500); }
+              for (let i = 0; i < 1200 && downloads.length === n0; i++) await sleep(100);
+              const dl = downloads[downloads.length - 1];
+              ex.export = { click: c, file: downloads.length > n0 ? path.basename(dl.to) : null, state: dl?.state ?? null };
+              if (downloads.length > n0 && dl.state === 'completed') {
+                const recBefore = (await lib('robots')).find((x) => x.id === s.rec.id);
+                await win.loadURL(`${BASE}/${GAME}/configure/robot/import`);
+                await until(`document.querySelector('${DROP}')`, 30000);
+                await sleep(600);
+                await setInputFile(DROP, dl.to);
+                await sleep(800);
+                if (await js(`!!document.getElementById('ri-start')`)) await click('#ri-start', null);
+                const landed = await until(`location.pathname.endsWith('/configure/robot') || document.querySelector('.ds-import-drop [role=alert]') || document.querySelector('.ds-modal')`, 300000);
+                await sleep(1500);
+                const same = (await lib('robots')).find((x) => x.id === s.rec.id);
+                ex.reimport = { landed, alert: await js(`document.querySelector('.ds-import-drop [role=alert]')?.innerText ?? null`), modal: await js(`document.querySelector('.ds-modal')?.innerText ?? null`), sameId: !!same, setupIdentical: !!same && JSON.stringify(same.setup) === JSON.stringify(recBefore.setup), rowsIdentical: !!same && JSON.stringify([same.setup?.motion, same.setup?.removedRows, same.setup?.notMoving]) === JSON.stringify([recBefore.setup?.motion, recBefore.setup?.removedRows, recBefore.setup?.notMoving]), removed: same?.setup?.removedRows?.length ?? 0 };
+                if (same) { const a = recBefore.setup ?? {}, b = same.setup ?? {}; ex.reimport.keysChanged = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((x) => JSON.stringify(a[x]) !== JSON.stringify(b[x])).map((x) => `${x}: ${JSON.stringify(a[x] ?? null).slice(0, 200)} -> ${JSON.stringify(b[x] ?? null).slice(0, 200)}`); }
+              }
+            }
+            ex.ok = ex.ride === true && ex.rideOn !== null && J0(ex.swingAfter) === '[]' && ex.remove === 'ok' && ex.noEmptyLink && ex.saved.removed === 1 && !!ex.reimport?.rowsIdentical && ex.reimport.removed === 1 && !ex.reimport.alert;
+            lr.emptyCarrier = ex;
+          }
+          lr.errors = errorsNow();
+          fx.steps.last = { ...lr, ok: ['pin', 'twoRamps', 'rampRestore', 'emptyCarrier'].every((n) => lr[n]?.ok) && lr.errors === 0 };
+        }
+        if (flag('guarRound')) {
+          // THE GUARANTEE (2026-12-20): a long hand sequence, Clear edits, then Find moving parts: the same rows; Save,
+          // reopen, edit, Clear: the list as found again. Every step through the real controls.
+          const gr = { steps: [] };
+          const J1 = (v) => JSON.stringify(v);
+          const st = async (what, r) => { const s = await setupOf(); gr.steps.push({ what, r, rows: (s?.motion ?? []).length, removed: (s?.removedRows ?? []).length, still: (s?.notMoving ?? []).length, found: (s?.foundMotion?.motion ?? []).length }); };
+          const kindTo2 = async (k, label) => {
+            await openRow(k);
+            await allSettings();
+            await js(`[...document.querySelectorAll('.ds-import-moving-more .ds-field')].find((f) => f.querySelector('.cap')?.textContent.trim() === 'Kind')?.querySelector('.ds-listbox-btn')?.click(); 1`);
+            await sleep(300);
+            const ok = await js(`(() => { const o = [...document.querySelectorAll('.ds-import-moving-more .ds-listbox-pop [role=option]')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!o) return false; o.click(); return true; })()`);
+            await sleep(900);
+            await closeRow();
+            return ok;
+          };
+          const clearNow = async () => {
+            await js(`[...document.querySelectorAll('#ri-moving .ds-btn')].find((b) => b.textContent.trim() === 'Clear edits')?.focus(); 1`);
+            await key('Enter');
+            await sleep(500);
+            await js(`[...document.querySelectorAll('.ds-modal[role=dialog] .ds-dialog-actions button')].find((b) => b.textContent.trim() === 'Clear')?.focus(); 1`);
+            await key('Enter');
+            await sleep(1500);
+          };
+          const findNow = async (what) => { const r = await click('#ri-moving .ds-btn', 'Find moving parts', true); await sleep(1500); await waitFinding(what); await sleep(2000); return r; };
+          const handSequence = async () => {
+            let rows = await rowsNow();
+            const ti = rows.findIndex((g) => g.role === 'turret');
+            if (ti >= 0 && rows[ti].bodies.length > 1) { await openRow(ti); await st('pick out of turret', await clickBody(rows[ti].bodies[rows[ti].bodies.length - 1], true)); await sleep(600); await closeRow(); }
+            rows = await rowsNow();
+            const fi = rows.findIndex((g) => g.found && (g.role === 'flywheel' || g.role === 'roller'));
+            if (fi >= 0) { await openRow(fi); await st('remove', await pressIn(fi, 'Remove')); await closeRow(); }
+            rows = await rowsNow();
+            const ki = rows.findIndex((g) => g.found && (g.role === 'roller' || g.role === 'spin'));
+            if (ki >= 0) await st('kind', await kindTo2(ki, 'Spinning part') || await kindTo2(ki, 'Intake roller'));
+            if ((await js(`${EP}.spec?.bbMech?.launcher?.kind ?? null`)) === 'turret') {
+              await st('to Double', await sw('Double turret'));
+              rows = await rowsNow();
+              const t2 = rows.findIndex((g) => g.role === 'turret' && g.bodies.length > 1);
+              if (t2 >= 0) { await openRow(t2); await st('pick out of turret 2', await clickBody(rows[t2].bodies[0], true)); await sleep(600); await closeRow(); }
+              await st('to Single', await sw('Single turret'));
+            }
+            await st('find', await findNow('guar: find'));
+            await openAll();
+            const rb = await js(`(() => { const b = document.querySelector('.ds-import-moving-out button'); if (!b) return null; b.click(); return b.getAttribute('aria-label'); })()`);
+            await sleep(1200);
+            await st('restore', rb);
+            rows = await rowsNow();
+            const ri = rows.findIndex((g) => g.edited);
+            if (ri >= 0) { await openRow(ri); await st('reset', await pressIn(ri, 'Reset')); await closeRow(); }
+            rows = await rowsNow();
+            const ai = rows.findIndex((g) => g.role !== 'wheel' && g.bodies.length);
+            if (ai >= 0) { await openRow(ai); await st('remove 2', await pressIn(ai, 'Remove')); await closeRow(); }
+          };
+          gr.asRead = { rows: (await rowsNow()).length, found: !!(await setupOf())?.foundMotion };
+          await handSequence();
+          await clearNow();
+          const sc = await setupOf();
+          const cleared = { rows: J1(sc?.motion ?? []), removed: sc?.removedRows?.length ?? 0, still: sc?.notMoving?.length ?? 0, sameAsFound: J1(sc?.motion) === J1(sc?.foundMotion?.motion) };
+          await findNow('guar: fresh find');
+          const fresh = J1((await rowsNow()) ?? []);
+          gr.clearEqualsFind = cleared.rows === fresh;
+          gr.cleared = { removed: cleared.removed, still: cleared.still, sameAsFound: cleared.sameAsFound };
+          if (!gr.clearEqualsFind) gr.diff = { cleared: cleared.rows.slice(0, 600), fresh: fresh.slice(0, 600) };
+          gr.foundBytes = J1((await setupOf())?.foundMotion ?? null).length;
+          // Save, reopen, edit, Clear: the list as found travelled with the robot
+          await handSequence();
+          const sv = await saveHere();
+          gr.saved = { left: sv.left, id: sv.rec?.id ?? null, foundSaved: !!sv.rec?.setup?.foundMotion, foundBytes: J1(sv.rec?.setup?.foundMotion ?? null).length };
+          if (sv.rec) {
+            await win.loadURL(`${BASE}/${GAME}/configure/robot/import/${sv.rec.id}`);
+            gr.reopened = await until(modelReady, 900000);
+            await until(saveReady, 300000);
+            await tabTo('Moving parts', 3);
+            await sleep(1500);
+            const s0 = await setupOf();
+            gr.reopenFound = !!s0?.foundMotion;
+            await clearNow();
+            const s1 = await setupOf();
+            gr.reopenClear = { exact: J1(s1?.motion) === J1(s0?.foundMotion?.motion), removed: s1?.removedRows?.length ?? 0, still: s1?.notMoving?.length ?? 0 };
+            const s2 = await saveHere();
+            const rec2 = s2.all.find((x) => x.id === sv.rec.id);
+            gr.saved2 = { left: s2.left, id: rec2?.id ?? null };
+            if (rec2) imported.push({ rec: rec2, p: 'guar' });
+          }
+          gr.errors = errorsNow();
+          gr.ok = gr.clearEqualsFind && gr.cleared.removed === 0 && gr.cleared.still === 0 && gr.cleared.sameAsFound && gr.saved.foundSaved && gr.reopenFound && gr.reopenClear?.exact && gr.reopenClear.removed === 0 && gr.reopenClear.still === 0 && gr.errors === 0;
+          fx.steps.guar = gr;
+        }
+        fx.okSteps = Object.fromEntries(Object.entries(fx.steps).map(([k, s]) => [k, s.ok]));
+        ed('fix round', fx);
+      }
+      if (TRUST) {
+        // PHASE 2 ("trust", 2026-12-20): every new control through its real buttons, menus and keys, on the editor as
+        // read. Tags, Reset, the Kind menu, the axle pick, Isolate, Remove + Find + Restore, a Shot's Flip + Reset,
+        // Clear (Escape first, then confirmed) and its one Undo, a Tab walk at 720x900 with everything open.
+        const tr = { steps: {} };
+        const K = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+        const setupOf = () => js(`JSON.parse(JSON.stringify(${EP}?.doc?.setup ?? null))`);
+        const rowsNow = async () => (await rowsOf()) ?? [];
+        const li = (k) => `#ri-mv-r${k}`;
+        const tagOf = (g) => (g.edited || (g.found && g.aimDeg !== undefined) ? 'edited' : g.found ? 'found' : 'added');
+        const summaryOf = (k) => js(`document.querySelector('${li(k)} .what small')?.textContent ?? null`);
+        const openAll = async () => { await js(`[...document.querySelectorAll('.ds-import-moving-sec-t[aria-expanded=false]:not(:disabled)')].forEach((b) => b.click()); 1`); await sleep(300); };
+        const openRow = async (k) => { await openAll(); if (!(await js(`!!document.querySelector('${li(k)}.on')`))) { await js(`document.querySelector('${li(k)} .ds-import-moving-row')?.click(); 1`); await sleep(600); } };
+        const closeRow = async () => { await js(`document.querySelector('.ds-import-moving li.on .ds-import-moving-row')?.click(); 1`); await sleep(300); };
+        const inRow = (k, text) => click(`${li(k)} .ds-import-moving-edit button`, text, true);
+        const allSettings = async () => { if ((await js(`document.querySelector('.ds-import-moving-all')?.getAttribute('aria-expanded')`)) === 'false') await click('.ds-import-moving-all', null); await sleep(300); };
+        const pickBtn = (label) => `[...document.querySelectorAll('.ds-import-moving-more .ds-field')].find((f) => f.querySelector('.cap')?.textContent.trim() === ${JSON.stringify(label)})?.querySelector('.ds-listbox-btn')`;
+        const focusNow = () => js(`document.activeElement === document.body || !document.activeElement ? 'BODY' : ((document.activeElement.getAttribute('aria-label') || document.activeElement.textContent || '').trim().slice(0, 40))`);
+        const undoNow = async () => { await click('#ri-undo', null); await sleep(900); };
+        const rows0 = await rowsNow();
+        const setup0 = await setupOf();
+        await openAll();
+        // TAGS: every row's line ends with the tag its fields say
+        {
+          const bad = [];
+          for (let k = 0; k < rows0.length; k++) {
+            const s = await summaryOf(k);
+            if (s !== null && !s.endsWith(` · ${tagOf(rows0[k])}`)) bad.push(`${k}: ${s}`);
+          }
+          tr.steps.tags = { rows: rows0.length, bad, tags: rows0.map(tagOf) };
+        }
+        const rollerK = (() => { const i = rows0.findIndex((g) => g.role === 'roller' && g.bodies.length && g.found); return i >= 0 ? i : rows0.findIndex((g) => g.role !== 'wheel' && g.role !== 'turret' && g.bodies.length && g.found); })();
+        // EDIT A ROLLER AND RESET IT: Turns the other way, then Reset
+        if (rollerK >= 0) {
+          const s = { row: rollerK, role: rows0[rollerK].role };
+          await openRow(rollerK);
+          s.flip = await js(`(() => { const i = document.querySelector('${li(rollerK)} .ds-checkline input'); if (!i) return 'missing'; i.click(); return 'ok'; })()`);
+          await sleep(600);
+          const g1 = (await rowsNow())[rollerK];
+          s.edited = { flip: g1?.flip ?? null, tag: g1 && tagOf(g1), line: await summaryOf(rollerK), undo: await undoLabelOf() };
+          s.resetShown = await js(`!![...document.querySelectorAll('${li(rollerK)} .ds-import-moving-edit button')].find((b) => b.textContent.trim() === 'Reset')`);
+          s.reset = await inRow(rollerK, 'Reset');
+          await sleep(600);
+          const g2 = (await rowsNow())[rollerK];
+          s.after = { exact: K(g2) === K(rows0[rollerK]), line: await summaryOf(rollerK), undo: await undoLabelOf(), resetGone: !(await js(`!![...document.querySelectorAll('${li(rollerK)} .ds-import-moving-edit button')].find((b) => b.textContent.trim() === 'Reset')`)) };
+          s.ok = s.edited.flip === true && s.edited.tag === 'edited' && / · edited$/.test(s.edited.line ?? '') && s.resetShown && s.after.exact && / · found$/.test(s.after.line ?? '') && s.after.resetGone;
+          tr.steps.reset = s;
+          // KIND by keyboard: arrows only move, Escape closes (focus back on the button), Enter picks; one Undo back
+          await allSettings();
+          const kd = {};
+          await js(`${pickBtn('Kind')}?.focus(); 1`);
+          kd.focus0 = await focusNow();
+          await key('Enter');
+          kd.open = await js(`${pickBtn('Kind')}?.getAttribute('aria-expanded')`);
+          kd.inList = await js(`document.activeElement?.getAttribute('role')`);
+          await key('ArrowDown');
+          kd.unchangedByArrows = K(await rowsNow()) === K(rows0);
+          await key('Escape');
+          kd.afterEscape = { open: await js(`${pickBtn('Kind')}?.getAttribute('aria-expanded')`), focus: await focusNow(), unchanged: K(await rowsNow()) === K(rows0) };
+          await key('Enter');
+          await key('ArrowDown');
+          kd.picking = await js(`document.activeElement?.textContent`);
+          await key('Enter');
+          await sleep(700);
+          const g3 = (await rowsNow())[rollerK];
+          kd.changed = { role: g3?.role, sameParts: JSON.stringify(g3?.bodies) === JSON.stringify(rows0[rollerK].bodies), tag: g3 && tagOf(g3), undo: await undoLabelOf(), focus: await focusNow() };
+          await undoNow();
+          kd.undone = K(await rowsNow()) === K(rows0);
+          kd.ok = kd.open === 'true' && kd.inList === 'option' && kd.unchangedByArrows && kd.afterEscape.open === 'false' && kd.afterEscape.unchanged && kd.afterEscape.focus !== 'BODY' && kd.changed.role !== rows0[rollerK].role && kd.changed.sameParts && kd.undone;
+          tr.steps.kind = kd;
+          // THE AXLE: A part, a click in the 3D view, then Found
+          await openRow(rollerK);
+          await allSettings();
+          const ax = {};
+          ax.aPart = await click('.ds-import-moving-more .ds-seg', 'A part', true);
+          await sleep(400);
+          ax.hint = await js(`document.querySelector('${li(rollerK)} .ds-import-moving-edit > .ds-hint')?.textContent`);
+          const others = rows0.flatMap((g, j) => (j === rollerK ? [] : g.bodies)).slice(0, 40);
+          for (const b of others) {
+            ax.view = await clickBody(b, false);
+            if (ax.view) { ax.clicked = b; break; }
+          }
+          await sleep(600);
+          const g4 = (await rowsNow())[rollerK];
+          ax.picked = { axisBody: g4?.axisBody ?? null, tag: g4 && tagOf(g4), seg: await js(`[...document.querySelectorAll('.ds-import-moving-more .ds-seg.on')].map((b) => b.textContent.trim())`) };
+          ax.found = await click('.ds-import-moving-more .ds-seg', 'Found', true);
+          await sleep(500);
+          ax.back = K((await rowsNow())[rollerK]) === K(rows0[rollerK]);
+          ax.ok = ax.hint === 'Click its axle.' && typeof ax.picked.axisBody === 'number' && ax.picked.tag === 'edited' && ax.back;
+          tr.steps.axle = ax;
+          // ISOLATE: only the row's parts; Show all brings every part back, focus on Hide parts
+          const is = {};
+          is.click = await inRow(rollerK, 'Isolate');
+          await sleep(600);
+          const hid = (await js(`${PP}.hidden()`)) ?? [];
+          is.hidden = hid.length;
+          is.rowShown = !rows0[rollerK].bodies.some((b) => hid.includes(b));
+          is.pressed = await js(`[...document.querySelectorAll('${li(rollerK)} .ds-import-moving-edit button')].find((b) => b.textContent.trim() === 'Isolate')?.getAttribute('aria-pressed')`);
+          await js(`[...document.querySelectorAll('${li(rollerK)} .ds-import-moving-edit button')].find((b) => b.textContent.trim() === 'Show all')?.focus(); 1`);
+          await key('Enter');
+          await sleep(500);
+          is.after = { hidden: ((await js(`${PP}.hidden()`)) ?? []).length, focus: await focusNow() };
+          is.unchanged = K(await rowsNow()) === K(rows0);
+          is.ok = is.hidden > 0 && is.rowShown && is.pressed === 'true' && is.after.hidden === 0 && is.after.focus === 'Hide parts' && is.unchanged;
+          tr.steps.isolate = is;
+          await closeRow();
+        }
+        // REMOVE A FOUND ROW (the ramp if there is one), FIND MOVING PARTS, RESTORE (by keyboard)
+        {
+          const rk = (() => { const r = rows0.findIndex((g) => g.role === 'ramp' && g.found); return r >= 0 ? r : rollerK; })();
+          const rm = { row: rk, role: rows0[rk]?.role };
+          const gone = rows0[rk]?.bodies ?? [];
+          await openRow(rk);
+          rm.remove = await inRow(rk, 'Remove');
+          await sleep(800);
+          const sAfter = await setupOf();
+          rm.recorded = sAfter?.removedRows?.length ?? 0;
+          rm.section = await js(`document.querySelector('.ds-import-moving-sec[aria-label=Removed] .ds-import-moving-sec-t')?.textContent ?? null`);
+          rm.undo = await undoLabelOf();
+          rm.find = await click('#ri-moving .ds-btn', 'Find moving parts', true);
+          await sleep(1500);
+          await waitFinding('trust: find');
+          await sleep(1500);
+          const afterFind = await rowsNow();
+          rm.stillRemoved = !afterFind.some((g) => g.bodies.some((b) => gone.includes(b)));
+          rm.recordAfterFind = (await setupOf())?.removedRows?.length ?? 0;
+          await openAll();
+          await js(`document.querySelector('.ds-import-moving-sec[aria-label=Removed] li button')?.focus(); 1`);
+          rm.focusRestore = await focusNow();
+          await key('Enter');
+          await sleep(900);
+          const back = await rowsNow();
+          rm.restored = { exact: K(back) === K(rows0), sameParts: JSON.stringify(strip(back)) === JSON.stringify(strip(rows0)), record: (await setupOf())?.removedRows?.length ?? 0, section: await js(`!!document.querySelector('.ds-import-moving-sec[aria-label=Removed]')`), focus: await focusNow() };
+          rm.ok = rm.remove === 'ok' && rm.recorded === 1 && rm.stillRemoved && rm.recordAfterFind === 1 && rm.restored.exact && rm.restored.record === 0 && !rm.restored.section && rm.restored.focus !== 'BODY';
+          tr.steps.removeFindRestore = rm;
+        }
+        // A SHOT FLIPPED ON A TURRET, THEN RESET ON ITS ROW (the second turret on a double)
+        {
+          const shots = (await shotsOf()) ?? [];
+          const turrets = shots.filter((s) => typeof s.key === 'number');
+          if (turrets.length) {
+            const pick = turrets[Math.min(1, turrets.length - 1)];
+            const sh = { turret: pick.key, of: turrets.length };
+            const titles = (await entryTitles()).filter((x) => /^Shot/.test(x));
+            const fixedFirst = shots[0] && shots[0].key === 'fixed' ? 1 : 0;
+            await openEntry(titles[turrets.indexOf(pick) + fixedFirst]);
+            await sleep(400);
+            sh.flip = await click('.ds-import-moving-edit .ds-btn', 'Flip', true);
+            await sleep(800);
+            const g = (await rowsNow())[pick.key];
+            sh.flipped = { aim: g?.aimDeg ?? null, tag: g && tagOf(g), line: await summaryOf(pick.key) };
+            await js(`document.querySelector('.ds-import-moving li.on .ds-import-moving-row')?.click(); 1`);
+            await sleep(300);
+            await openRow(pick.key);
+            sh.reset = await inRow(pick.key, 'Reset');
+            await sleep(800);
+            const g2 = (await rowsNow())[pick.key];
+            sh.after = { exact: K(g2) === K(rows0[pick.key]), aim: g2?.aimDeg ?? null, line: await summaryOf(pick.key), shot: ((await shotsOf()) ?? []).find((s) => s.key === pick.key)?.deg ?? null, was: pick.deg };
+            sh.ok = sh.flip === 'ok' && typeof sh.flipped.aim === 'number' && sh.flipped.tag === 'edited' && sh.after.exact && sh.after.aim === null && Math.abs((sh.after.shot ?? 999) - pick.deg) < 1e-6;
+            tr.steps.shotReset = sh;
+            await closeRow();
+          }
+        }
+        // SCREENSHOTS (synthetic only): an edited row open with All settings, and the Removed group open
+        // the roller's row where it is now (a removal before it moves it up)
+        const rollerNow = async () => { const b0 = rows0[rollerK]?.bodies[0]; return (await rowsNow()).findIndex((g) => g.bodies.includes(b0)); };
+        const editedAndRemoved = async () => {
+          let other = rows0.findIndex((g, j) => j !== rollerK && g.found && g.role !== 'wheel' && g.bodies.length);
+          if (other < 0) other = rows0.findIndex((g, j) => j !== rollerK && g.found && g.bodies.length);
+          if (other >= 0) { await openRow(other); await inRow(other, 'Remove'); await sleep(600); }
+          const rk = await rollerNow();
+          await openRow(rk);
+          await js(`(() => { const i = document.querySelector('${li(rk)} .ds-checkline input'); if (i && !i.checked) i.click(); return 1; })()`);
+          await sleep(400);
+          await allSettings();
+          await openAll();
+        };
+        // CLEAR AFTER THREE EDITS: Escape keeps them, Clear confirmed takes them all back, one Undo brings them back
+        {
+          const cl = {};
+          await editedAndRemoved();
+          const rowsMid = await rowsNow();
+          const rkMid = await rollerNow();
+          const kRow = rowsMid.findIndex((g, j) => j !== rkMid && g.found && g.role !== 'wheel' && g.role !== 'turret');
+          if (kRow >= 0) {
+            await openRow(kRow);
+            await allSettings();
+            await js(`${pickBtn('Kind')}?.click(); 1`);
+            await sleep(300);
+            await js(`document.querySelectorAll('.ds-import-moving-more .ds-listbox-pop [role=option]')[1]?.click(); 1`);
+            await sleep(700);
+          } else {
+            // no other row to change the kind of: a wheel turned the other way is the third edit
+            const w = rowsMid.findIndex((g, j) => j !== rkMid && g.found && g.bodies.length);
+            if (w >= 0) {
+              await openRow(w);
+              await js(`document.querySelector('${li(w)} .ds-checkline input')?.click(); 1`);
+              await sleep(500);
+            }
+          }
+          const sEdited = await setupOf();
+          cl.edits = { tags: (sEdited?.motion ?? []).map(tagOf).filter((t) => t !== 'found').length, removed: sEdited?.removedRows?.length ?? 0 };
+          await js(`[...document.querySelectorAll('#ri-moving .ds-btn')].find((b) => b.textContent.trim() === 'Clear edits')?.focus(); 1`);
+          await key('Enter');
+          cl.button = await focusNow();
+          await sleep(500);
+          cl.dialog = await js(`document.querySelector('.ds-modal[role=dialog] .ds-dialog-title')?.textContent ?? null`);
+          await key('Escape');
+          await sleep(400);
+          cl.afterEscape = { dialog: await js(`!!document.querySelector('.ds-modal[role=dialog]')`), kept: K(await setupOf()) === K(sEdited), focus: await focusNow() };
+          await key('Enter');
+          await sleep(500);
+          cl.dialogAgain = await js(`!!document.querySelector('.ds-modal[role=dialog]')`);
+          await js(`[...document.querySelectorAll('.ds-modal .ds-dialog-actions .ds-btn')].find((b) => b.textContent.trim() === 'Clear')?.focus(); 1`);
+          await key('Enter');
+          cl.confirm = (await js(`!!document.querySelector('.ds-modal[role=dialog]')`)) ? 'open' : 'ok';
+          await sleep(900);
+          cl.focusAfterClear = await focusNow();
+          const sCleared = await setupOf();
+          cl.cleared = { exact: K(sCleared?.motion) === K(rows0), removedRows: sCleared?.removedRows ?? null, notMoving: sCleared?.notMoving ?? null, undo: await undoLabelOf(), disabled: await js(`[...document.querySelectorAll('#ri-moving .ds-btn')].find((b) => b.textContent.trim() === 'Clear edits')?.disabled`) };
+          await undoNow();
+          cl.undone = K(await setupOf()) === K(sEdited);
+          cl.ok = cl.button === 'Cancel' && cl.edits.tags + cl.edits.removed >= (cl.edits.removed ? 3 : 2) && cl.dialog === 'Clear edits?' && !cl.afterEscape.dialog && cl.afterEscape.kept && cl.afterEscape.focus !== 'BODY' && cl.confirm === 'ok' && cl.focusAfterClear !== 'BODY' && cl.cleared.exact && cl.cleared.removedRows === null && cl.cleared.disabled === true && cl.undone;
+          tr.steps.clear = cl;
+        }
+        // KEYBOARD at 720x900 with an edited row, All settings and Removed open (the state Undo left): every new control
+        // is reached by Tab, and none ends under the 3D view
+        {
+          win.setContentSize(720, 900);
+          await sleep(1200);
+          const rkNow = await rollerNow();
+          await openRow(rkNow);
+          await allSettings();
+          await openAll();
+          // Isolate on, so Show all is a control the walk can reach
+          await inRow(rkNow, 'Isolate');
+          await sleep(400);
+          await js(`window.scrollTo(0, 0); document.querySelector('#ri-moving .ds-btn')?.focus(); 1`);
+          const where = `(() => { const a = document.activeElement; if (!a || !(a.closest('.ds-import-moving-sec') || a.closest('#ri-moving'))) return null; const r = a.getBoundingClientRect(); const p = document.querySelector('.ds-import-preview').getBoundingClientRect(); return { text: (a.getAttribute('aria-label') || a.textContent || a.value || '').trim().slice(0, 30), top: Math.round(r.top), bottom: Math.round(r.bottom), pTop: Math.round(p.top), pBottom: Math.round(p.bottom) }; })()`;
+          const seen = [];
+          for (let i = 0; i < 200; i++) {
+            const f = await js(where);
+            if (!f) { if (i > 0) break; } else seen.push(f);
+            await key('Tab');
+            await sleep(120);
+          }
+          const texts = seen.map((f) => f.text);
+          const need = ['Clear edits', 'Isolate', 'Show all', 'All settings', 'Reset', 'Remove', 'Restore', 'Kind:'];
+          const under = seen.filter((f) => f.top < f.pBottom && f.bottom > f.pTop);
+          tr.steps.keyboard = { focused: seen.length, missing: need.filter((n) => !texts.some((t) => t.startsWith(n) || t.includes(n))), under: under.length, worst: under.slice(0, 4), texts };
+          tr.steps.keyboard.ok = !tr.steps.keyboard.missing.length && !under.length;
+          await inRow(rkNow, 'Show all');
+          await sleep(300);
+          if (TRUST_SHOTS) {
+            fs.mkdirSync(TRUST_SHOTS, { recursive: true });
+            const pic = async (name) => { await sleep(900); const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(TRUST_SHOTS, `${name}.png`), img.toPNG()); return name; };
+            const out = [];
+            await js(`localStorage.setItem('decodesim.theme', 'light'); document.documentElement.dataset.theme = 'light'; 1`);
+            await js(`document.querySelector('${li(rkNow)}')?.scrollIntoView({ block: 'start' }); 1`);
+            out.push(await pic('moving-720x900-light'));
+            for (const [w, h] of [[1440, 900], [1280, 680]]) {
+              win.setContentSize(w, h);
+              for (const theme of ['light', 'dark']) {
+                await js(`localStorage.setItem('decodesim.theme', '${theme}'); document.documentElement.dataset.theme = '${theme}'; 1`);
+                await js(`document.querySelector('${li(rkNow)}')?.scrollIntoView({ block: 'start' }); 1`);
+                out.push(await pic(`moving-${w}x${h}-${theme}-edited-row`));
+                await js(`document.querySelector('.ds-import-moving-sec[aria-label=Removed]')?.scrollIntoView({ block: 'end' }); 1`);
+                out.push(await pic(`moving-${w}x${h}-${theme}-removed`));
+              }
+            }
+            await js(`localStorage.setItem('decodesim.theme', 'dark'); document.documentElement.dataset.theme = 'dark'; 1`);
+            tr.shots = out;
+          }
+          win.setContentSize(1600, 1000);
+          await sleep(800);
+        }
+        // back to the rows as found (Clear), then saved for the drive phase
+        await click('#ri-moving .ds-btn', 'Clear edits', true);
+        await sleep(400);
+        await click('.ds-modal .ds-dialog-actions .ds-btn', 'Clear', true);
+        await sleep(900);
+        tr.final = { asRead: K(await rowsNow()) === K(rows0), setupAsRead: K(await setupOf()) === K(setup0) };
+        tr.ok = Object.values(tr.steps).every((s) => s.ok !== false);
+        tr.okSteps = Object.fromEntries(Object.entries(tr.steps).map(([k, s]) => [k, s.ok]));
+        ed('trust', tr);
+        if (TRUST_SAVE) {
+          const s = await saveHere();
+          ed('trust saved', { click: s.click, left: s.left, id: s.rec?.id, intake: s.rec?.mech?.intake?.kind ?? null, ramp: (s.rec?.setup?.motion ?? []).filter((g) => g.role === 'ramp').length });
+          if (s.rec) imported.push({ rec: s.rec, p: 'trust' });
+        }
+      }
       if (FLIP || RAMP_REDO || FIXED_SHOT) {
         const s = await saveHere();
         asRead = s.rec;
@@ -1013,7 +1729,7 @@ app.whenReady().then(async () => {
             await sleep(500);
             rr.hiddenAfterShowAll = (await js(`${PP}.hidden()`)).length;
             // Pick hinge pin: the found one
-            await click('.ds-import-moving-edit .ds-btn', 'Pick hinge pin', true);
+            await click('.ds-import-moving-edit .ds-seg', 'A part', true);
             await sleep(400);
             let pin = found.axisBody;
             if (pin === undefined && foundPart) pin = await js(`(() => { const p = ${PP}.project(${JSON.stringify(foundPart.pivot)}); return ${PP}.bodyAt(p.x, p.y); })()`);

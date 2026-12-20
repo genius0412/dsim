@@ -187,6 +187,61 @@ export interface ImportSetup {
   /** how many FOUND moving-part rows the player removed since the rows were last found (editor only: a Detail
    *  change brings them back, and asks first, `rereadLoses`). Never saved (`savedSetup`). Absent = none */
   removedFound?: number;
+  /**
+   * THE FOUND ROWS THE PLAYER REMOVED (`removeRow` in `ui/motionEdits.ts`), each as it was, so Find moving parts
+   * and a launcher switch do not find them again (their bodies are no finder's, `searchStill`) and Restore puts
+   * them back as they were. Bodies of the model as read, like `motion`; saved with the robot. A build from before
+   * drops it (its search may then find the row again). Absent = none.
+   */
+  removedRows?: RemovedRow[];
+  /**
+   * parts the player took out of a found row: no finder takes them (`searchStill`), until a row holds them again
+   * or Restore. `MeshPart.body` ids, ascending; saved with the robot. Absent = none.
+   */
+  notMoving?: number[];
+  /**
+   * THE LIST AS FOUND (`FoundMotion`): what the last searches found for this build with no edits, so Clear edits
+   * is exact. Find moving parts writes it, a launcher switch writes it again. Absent on a robot saved before
+   * 2026-12-20 and until its next search: Clear then works back from the edits (`clearEdits`).
+   */
+  foundMotion?: FoundMotion;
+}
+
+/** `ImportSetup.foundMotion`: the rows a search with no edits found (`canonRow` key order), and the BIOBUZZ intake
+ *  that went with them (absent for other games) */
+export interface FoundMotion {
+  motion: MotionGroup[];
+  intake?: NonNullable<RobotSpec['bbMech']>['intake'];
+}
+
+/**
+ * A FOUND ROW THE PLAYER REMOVED (`ImportSetup.removedRows`): the row as it was, and its row links both ways named
+ * by parts (an index into `motion` goes stale as the list moves on), so Restore links it again to the rows holding
+ * most of those parts, if any still do.
+ */
+/** at most this many removed found rows are kept (`ImportSetup.removedRows`): the editor removes no more (it says
+ *  so), and the share reader reads that many, so an export never drops them. Far past any robot: a list holds at
+ *  most 64 rows */
+export const REMOVED_ROWS_MAX = 256;
+
+export interface RemovedRow {
+  /** the row as it was; its own `follows` and `rideOn` (and those in its `foundAs`) are stale, set again on Restore */
+  row: MotionGroup;
+  /** its place in the list as found: the live rows and the removed ones together, in order (`restoreRow` puts it
+   *  back there, whatever was restored before it) */
+  at?: number;
+  /** its name in the list when it was removed ("Intake roller 2"), so it does not take a live row's name */
+  label?: string;
+  /** what it was geared to, by that row's parts, and the ratio */
+  follows?: { bodies: number[]; ratio: number };
+  /** what it rode on, by that row's parts */
+  rideOn?: number[];
+  /** its `foundAs` had a `follows` (null: found with none) or a `rideOn`: by parts too */
+  foundFollows?: { bodies: number[]; ratio: number } | null;
+  foundRideOn?: number[] | null;
+  /** the rows that were geared to it (`follows`, the ratio) or rode on it, by their parts; `found`: the link was in
+   *  that row's `foundAs` */
+  inbound?: { bodies: number[]; link: 'follows' | 'rideOn'; ratio?: number; found?: true }[];
 }
 
 // ---- moving parts ----------------------------------------------------------------------------
@@ -280,6 +335,11 @@ export interface MotionGroup {
    *  largest flywheel stands off its axis (`turretThrow`, read off the hood's exit). Frame-free: it turns
    *  with the model. Absent: not read, and the 3D scene guesses from the flywheel (`turretFace`) */
   face?: number;
+  /** `ramp` made by hand (added, or another kind changed to a ramp) on a BIOBUZZ build whose intake was not a
+   *  ramp: the intake before (`intake`) and the one the row set (`set`), so the intake goes back when the last
+   *  such row goes (`rampBack` in `ui/motionEdits.ts`), unless the player changed it since. Never compared or
+   *  kept in `foundAs` */
+  rampFrom?: { intake: unknown; set: unknown };
 }
 
 /**

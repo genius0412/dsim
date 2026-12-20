@@ -107,7 +107,10 @@ export function rampIntakePatch(game: GameId, spec: RobotSpec): Partial<RobotSpe
  * caller applies both in ONE edit, so one Undo takes both back. `spec` is the built spec the intake is read off.
  */
 export function addMotionRow(game: GameId, spec: RobotSpec, groups: readonly MotionGroup[], role: MotionRole): { motion: MotionGroup[]; index: number; spec: Partial<RobotSpec> | null } {
-  return { motion: [...groups, { role, bodies: [] }], index: groups.length, spec: role === 'ramp' ? rampIntakePatch(game, spec) : null };
+  const patch = role === 'ramp' ? rampIntakePatch(game, spec) : null;
+  // a ramp that switched the intake remembers the intake before, put back when the last such ramp goes (`rampBack`)
+  const row: MotionGroup = patch?.bbMech ? { role, bodies: [], rampFrom: { intake: spec.bbMech?.intake ?? null, set: patch.bbMech.intake } } : { role, bodies: [] };
+  return { motion: [...groups, row], index: groups.length, spec: patch };
 }
 
 /** the editor's document with an `addMotionRow` result in it: the rows and, for a ramp, the intake, as ONE edit */
@@ -118,7 +121,20 @@ export function withMotionAdded<D extends { spec: RobotSpec; setup: { motion?: M
 /** a field's value for comparing a row with what was found: absent (or false, a flag's own absence) as null, a body list in order */
 const norm = (k: string, v: unknown): unknown => (v === undefined || v === null || v === false ? null : k === 'bodies' && Array.isArray(v) ? [...(v as number[])].sort((x, y) => x - y) : v);
 /** the fields that say how a row came to be, never compared */
-const MARKS = new Set(['found', 'edited', 'foundAs']);
+const MARKS = new Set(['found', 'edited', 'foundAs', 'rampFrom']);
+
+/** a row's fields in one order, so a row put back (Reset, Restore, Clear) is the found row byte for byte */
+const ROW_KEYS = ['role', 'bodies', 'corner', 'guessed', 'filePose', 'foldDeg', 'deployDeg', 'flip', 'drive', 'axis', 'axisBody', 'amount', 'follows', 'rideOn', 'face', 'aimDeg', 'rampFrom', 'found', 'edited', 'foundAs'];
+const KEY_AT = new Map(ROW_KEYS.map((k, i) => [k, i]));
+
+/** the row with its fields in `ROW_KEYS` order (any other field after, as it was) */
+export function canonRow(g: MotionGroup): MotionGroup {
+  const keys = Object.keys(g);
+  const sorted = [...keys].sort((a, b) => (KEY_AT.get(a) ?? 99) - (KEY_AT.get(b) ?? 99));
+  if (sorted.every((k, i) => k === keys[i])) return g;
+  const src = g as unknown as Record<string, unknown>;
+  return Object.fromEntries(sorted.map((k) => [k, src[k]])) as unknown as MotionGroup;
+}
 
 /**
  * A ROW CHANGED BY THE PLAYER. A found row that now differs from what was found is `edited` (`found` goes, so a
@@ -129,21 +145,21 @@ const MARKS = new Set(['found', 'edited', 'foundAs']);
 export function editRow(g: MotionGroup, patch: Partial<MotionGroup>): MotionGroup {
   const out = { ...g, ...patch } as MotionGroup & Record<string, unknown>;
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
-  if (!g.found && !g.edited) return out;
+  if (!g.found && !g.edited) return canonRow(out);
   delete out.found;
   delete out.edited;
   delete out.foundAs;
-  if (g.edited && !g.foundAs) return { ...out, edited: true };
+  if (g.edited && !g.foundAs) return canonRow({ ...out, edited: true });
   const was: Record<string, unknown> = { ...(g.foundAs ?? {}) };
   for (const k of Object.keys(patch)) if (!MARKS.has(k) && !(k in was)) was[k] = (g as unknown as Record<string, unknown>)[k] ?? null;
   const differs = Object.keys(was).some((k) => JSON.stringify(norm(k, out[k])) !== JSON.stringify(norm(k, was[k])));
-  if (differs) return { ...out, edited: true, foundAs: was };
+  if (differs) return canonRow({ ...out, edited: true, foundAs: was });
   // back as found: exactly as found, field for field
   for (const k of Object.keys(was)) {
     if (was[k] === null) delete out[k];
     else out[k] = was[k];
   }
-  return { ...out, found: true };
+  return canonRow({ ...out, found: true });
 }
 
 /** the rows with row `i` changed by the player (`editRow`) */

@@ -107,6 +107,9 @@ export interface MotionSearch extends WheelInputs {
   solids?: number[][];
   /** the model's motor-named bodies (`PreparedModel.motorNames`): a new import's drive motor (`driveMotorFromNames`) */
   motors?: { name: string; bodies: number[] }[];
+  /** bodies no finder may take: the found rows the player removed and the parts they took out of found rows
+   *  (`searchStill` in `ui/motionEdits.ts`). Absent: none, and the search is as before */
+  still?: number[];
 }
 
 export type Search = BuildSearch | MotionSearch;
@@ -205,8 +208,8 @@ const wheelGroups = (parts: readonly MeshPart[], w: WheelInputs): MotionGroup[] 
 export function findMoving(parts: readonly MeshPart[], s: MotionSearch, read: { hood?: HoodSetup | null } = {}): MotionGroup[] {
   const have = s.have;
   const out: MotionGroup[] = [];
-  // bodies no finder may take: an odometry pod's, below
-  const still = new Set<number>();
+  // bodies no finder may take: an odometry pod's, below, and the ones the player said do not move
+  const still = new Set<number>(s.still ?? []);
   const taken = (): Set<number> => new Set([...still, ...[...have, ...out].flatMap((g) => g.bodies)]);
   // a wheel per corner no row has yet (a player's own wheel row keeps its corner); a 6WD's middle
   // pair has no corner, and the bodies a kept row holds already keep it from coming back twice

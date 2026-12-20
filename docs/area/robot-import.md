@@ -1656,7 +1656,7 @@ the live nodes for each drivetrain and for a saved six-wheel import.
     Double turret in Mechanisms searches the launcher's rows again with the new count (`launcherSwitch`): the
     launcher's found rows go (from the first turret or flywheel found on, every found row but a wheel, ramp,
     fold or slide: the finder lays the launcher out after the wheels and intake rollers, with the feed and
-    stage rollers and belts it read from it), rows the player edited and every other row stay, and only the
+    stage rollers and belts it read from it) and every turret row, edited or not, go; other rows the player edited and every other row stay, and only the
     launcher's rows of the new search are added (`withLauncherRows`), on the same undo step as the switch. Build and rows always agree on the count.
     The turret search runs per turret in build order, each from the bodies the one before left, so no body
     rides two; each row carries what rests on its own race, its own feed rollers, and its own `face` off its
@@ -1760,7 +1760,107 @@ The Moving parts step is the player's way to correct what the finder read. Logic
   focus and scroll-into-view stop under the preview.
 - **Probe hooks.** `__dsimImportProbe` (ImportEditor) and `__dsimPreviewProbe` (the preview canvas) exist only
   under `import.meta.env.DEV`, for `cadfieldprobe.cjs --phases edit`; a production build has neither (grep `dist`).
-- **Next (Phase 3).** Picking parts and a hinge pin by keyboard.
+
+### Trusting the list (Phase 2, 2026-12-20)
+
+Logic in `ui/motionEdits.ts` (DOM-free); the panel draws it, the editor applies each result as ONE undo step
+(`setTrust`, `withMotionAdded`). Smoke: 'import moving trust:'.
+- **Tags.** Every row's line ends with one tag (`rowTag`): `found` as found, `edited` when it differs from what
+  was found (its fields, or a turret's `aimDeg`), `added` for a row the player made. An edited row has Reset
+  (`resetMotion`): every field back from `foundAs`, no turn, `found`; parts it takes back leave the row holding
+  them and are no longer still.
+- **Removed stays removed.** Remove on a found row keeps it in `ImportSetup.removedRows` (`removeRow`): the row as
+  it was, its name in the list (`label`, so it never takes a live row's), its place in the list as found (`at`:
+  live and removed rows together), and its links both ways BY PARTS (an index goes stale). A removed added row
+  just goes. Saved with the robot.
+- **Every search lands through `landSearch`** (Find moving parts, a launcher switch, an older draft's re-search):
+  a removed row is searched for as usual, and the row found again goes back into its record (place, links, and
+  for a row removed as found its fields), so what rides it or is geared to it is still found and stays live. ⚠️
+  Passing removed rows to the finder as still parts (the first build) lost those riders for good: remove a turret,
+  switch to Double, and its spin rows were in no list. A launcher switch also starts the launcher's rows where a
+  removed found turret or flywheel sat (`launcherSwitch(..., removedRows)`): a rider that lost its link can sit
+  before any flywheel, and kept as a non-launcher row it changed the search (3 bodies short on a real robot).
+  Parts taken out of a found row by a click go back to the live row they were found in, else to
+  `ImportSetup.notMoving` (`pickParts`), and reach every search as `MotionSearch.still` (`searchStill`), which no
+  finder may take. Records match found rows by the parts they were found with (`foundAs.bodies`), in record order
+  (a global most-shared-first rule was tried; no scene in 200,000 long random sequences needed it, so it went); a record not matched whose parts a matched one holds (both turrets of a Double removed, then Single) loses
+  them, and one left with none is folded into it.
+- **The list as found** (`ImportSetup.foundMotion`: rows in `canonRow` order, and the BIOBUZZ intake): what a
+  search with NO edits finds for the current build. Every search lands through `edits.land`, and the editor runs
+  the same search a second time without `have` and `still` when there are edits (`searchFound`; with none it is one
+  search). Find moving parts and the older-draft re-search replace it; a launcher switch replaces it with the new
+  count's (a failed second search leaves none). An intake picked on Mechanisms is written into it, so Clear keeps
+  it. Clear edits (`edits.clear`) sets the rows to it, no removed row, nothing still, and that intake: exact for
+  any history, nothing worked back. With none (a robot saved before 2026-12-20, a share file from a build before,
+  a draft before its next search, or a launcher switch whose second search failed) Clear works back from the
+  edits (`clearEdits`), as before.
+- **The normalising pass** (`tidyEdits`) ends every edit (`edits.remove`, `restore`, `reset`, `pick`, `kind`,
+  `set`, `land`; the editor calls only these, and Delete parts runs it too). After it: every body of the list as
+  found (without one, every body a row was found with) is in a live row, a removed row or the still list (one in
+  none goes back to the live row found with it, else it is set still); no body is in two live rows (it stays in
+  the row found with it, else the first); no link names a row that is not there, and no removed row keeps an
+  empty link. Idempotent. A removed row's part picked into a live row is in both, by design.
+- **Guaranteed, and tested so** (smoke: 400 seeded random sequences; out of smoke 200,000 long ones, 12 to 35
+  steps with three launcher switches and picks into and out of turrets): after every step (a) the pass's coverage
+  and one-live-row rules hold, (c) the setup passes the share reader and reads back the same, the pass changes
+  nothing run again, and (b) Clear gives the list as found byte for byte.
+- **Restore** (`restoreRow`) puts a row back at its place in the list as found, links set again to the rows holding
+  most of those parts, and the rows that pointed at it point at it again; a link to a row still removed is handed
+  to that row's record. So removing any set of rows and restoring them in ANY order gives the found list byte for
+  byte (smoke). Parts another row holds now stay there: the row comes back `edited` with its parts in `foundAs`,
+  and Reset takes them back. A Reset gives the parts the row gives up back to the live row whose `foundAs` holds
+  them, else they stay in a removed record, else they are set still (`release`). Links are kept by the linked row's
+  parts AS FOUND (`foundAs?.bodies ?? bodies`), never an empty list (a link to a row with none is not kept): its
+  current parts can be empty or another row's, and an empty list is a file every reader refuses. Rows keep one key
+  order (`canonRow`), so a reset or restored row equals the found row
+  byte for byte. Focus moves to the restored row; after Remove to the next row of its group (or its Add), after
+  Reset it stays on the row. Not moving restores the still parts.
+- **Caps.** At most `REMOVED_ROWS_MAX` (256) removed rows; past it Remove does nothing and the panel says so. The
+  share reader takes exactly that many (and places up to 4x), so the cap never makes the reader refuse an export;
+  (c) above checks the rest.
+- **Ramps.** A row made a Ramp by Kind remembers the intake it replaced (`rampFrom`); while any ramp row is live the
+  intake stays a ramp (`rampBack` is null), and Restore of a ramp row with `rampFrom` makes the intake a ramp again
+  in the same undo step (`rampOnRestore`). Found on a hinge pin or axle always clears a picked part and stops
+  picking.
+- **A Detail change still drops them** (body ids change): `REREAD_KEEPS` marks both `'drop'`, and the question
+  before the re-read counts removed rows, and names still parts apart from deleted ones. Carrying them is Phase 4.
+- **All settings** (on every row, open state remembered for the session): Kind (not on a wheel or a turret), the axle or pivot, Moved by,
+  the travel, Geared to, Rides on. Lists are `PickMenu`s, not selects: arrows move the highlight only, Enter,
+  Space or a click commits, Escape closes and focus returns to the button.
+- **Kind** (`changeKind`): parts and what still applies kept (`applies`: hinge fields only on a hinge, `drive` on
+  a joint, `amount` only within the same kind, gearing on what can be geared, a turret's face and turn only on a
+  turret, Flip only about the same kind of axle). Never to or from a wheel (its corner is the drive's) or a turret
+  (the launcher on Mechanisms decides it). A Ramp on a BIOBUZZ build without a ramp intake makes it one in the same
+  step and remembers the intake before (`rampFrom`, a mark like `found`, never compared); when the last such ramp is
+  reset, cleared, removed or changed to another kind, the intake goes back (`rampBack`), unless the player changed
+  it on Mechanisms since. Add > Ramp does the same.
+- **The axle on every kind** (`axlePatch`): a joint turns about or slides along the picked part (`axis: 'part'`);
+  a roller, flywheel or spinning part turns on the picked part's own axle (`fitRound` of that body in
+  `deriveMotion`), a turret pivots on its picked bearing's centre in plan, a hinge on its pin. Found puts the
+  found axle back; a hinge's pin has the same Found / A part pair. Flip (`MotionGroup.flip`) on a hinge swings it
+  the other way about the same hinge (`planFolds`, axis `ẑ×u` negated); for a part the file shows folded this is
+  what Flip did in b4d788c6 (it negated the hinge's axis after planning).
+- **Isolate** shows only the open row's parts (With its carrier: what it rides on, down the chain;
+  `isolateHidden`). View state only, cleared with Hide parts. Show all clears both.
+- **Clear edits** asks first, then sets the list as found as one undo step (above). It does not touch the fixed
+  launcher's facing or the hood. Restore on Not moving puts each part back in the row it was found in; one with
+  none stays still (the pass).
+- **Save on another step when only Review's checks block** goes to Review, where they are listed (`leaveGate`
+  `review`; title "Fix the checks on Review first."). It used to be disabled with "Fix the checks above first." as
+  a tooltip on Moving parts, so Save did nothing visible: one turret row restored on a Double build is one such
+  block.
+- **Data.** `ImportSetup.removedRows` (`RemovedRow`) and `notMoving`, optional, checked by `isRemovedRows` and
+  `isBodyList`; `MotionGroup.rampFrom`, optional, which an older build's row reader takes. An older build drops both (its setup reader is closed); `scripts/robot-import/shareFile1220.ts`
+  is that reader, frozen, and the smoke reads a new robot through it. No share-version, `MOTION_FINDER` or sim change.
+  `ImportSetup.foundMotion` (`FoundMotion`), optional, checked by `isFoundMotion`, saved with the draft and the
+  robot and carried in the share file; the frozen reader ignores it (its setup reader names its fields), so an older
+  build reads such a robot and clears the old way. Size: the same as the rows it copies, tens of KB on a
+  typical imported robot and a few hundred at most.
+- **A launcher switch reads every turret again**, edited or not (one count's turret is not the other's): a part the
+  player put in one goes back to the row found with it, else still (the pass). Before, an edited turret was kept,
+  blocked the new count's turret rows, and could leave their parts in no row.
+- **Next.** Phase 3 (picking by keyboard, select by name) and Phase 4 (edits surviving a Detail change, names,
+  hood editing).
 
 ## The drive motor from its name
 

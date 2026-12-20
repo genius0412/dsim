@@ -305,7 +305,7 @@
   flex-direction: column;
   gap: var(--ds-s-2);
 }
-.ds-import-moving li {
+.ds-import-moving > li {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--ds-line);
@@ -313,10 +313,10 @@
   background: var(--ds-panel);
   transition: border-color var(--ds-dur-fade);
 }
-.ds-import-moving li:hover {
+.ds-import-moving > li:hover {
   border-color: var(--ds-line-strong);
 }
-.ds-import-moving li.on {
+.ds-import-moving > li.on {
   border-color: var(--ds-accent);
 }
 /* the row itself is the button that selects the part */
@@ -428,6 +428,62 @@ button.ds-import-moving-sec-t:disabled {
 .ds-import-add > .ds-listbox-pop.up {
   top: auto;
   bottom: calc(100% + 4px);
+}
+/* a setting picked from a list (Kind, Moved by, Geared to, Rides on): its menu opens above it with no room under */
+.ds-import-pick {
+  position: relative;
+  min-width: 160px;
+}
+.ds-import-pick > .ds-listbox-pop {
+  width: max-content;
+  min-width: 100%;
+}
+.ds-import-pick > .ds-listbox-pop.up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+/* Moved by while the part is geared: the value, not a control */
+.ds-import-moving-fixed {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  font-size: var(--ds-t-md);
+  color: var(--ds-mut);
+}
+/* All settings: a plain disclosure whose marker turns in place (its box never changes) */
+.ds-import-moving-all {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ds-t-sm);
+  color: var(--ds-accent);
+  cursor: pointer;
+}
+.ds-import-moving-all::before {
+  content: '▸';
+  display: inline-block;
+  width: 12px;
+  transition: transform var(--ds-dur-fade) var(--ds-ease);
+}
+.ds-import-moving-all[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.ds-import-moving-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+/* a removed found row (or the parts set still): its name and count, and Restore */
+.ds-import-moving > li.ds-import-moving-out {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-2) var(--ds-s-3);
 }
 /* the moving parts status line holds nothing while nothing needs saying */
 .ds-import-moving-status:empty {

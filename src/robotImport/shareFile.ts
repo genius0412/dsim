@@ -13,7 +13,7 @@ import type { GameId, RobotSpec } from '../types';
 import { ULTRAPLANETARY_MAX_STAGES } from './drive';
 import { defaultImportSetup, MAX_HULL_VERTS } from './geometry';
 import { shareModelRefusal } from './shareModelCheck';
-import { LENGTH_UNITS, MAX_MESH_BYTES, MOTION_DRIVES, MOTION_ROLES, UP_AXES, type DriveSetup, type ImportSetup, type MotionRole } from './types';
+import { LENGTH_UNITS, MAX_MESH_BYTES, MOTION_DRIVES, MOTION_ROLES, REMOVED_ROWS_MAX, UP_AXES, type DriveSetup, type ImportSetup, type MotionRole } from './types';
 
 const MAGIC = 0x46546c67; // 'glTF'
 const CHUNK_JSON = 0x4e4f534a; // 'JSON'
@@ -167,6 +167,8 @@ export function isMotionList(v: unknown): boolean {
     aimDeg: num,
     follows: (x, i) => x === undefined || (isObj(x) && row(x.group, i) && Number.isFinite(x.ratio)),
     rideOn: (x, i) => x === undefined || row(x, i),
+    // a hand-made ramp's intake before and after: the builder's own objects, checked as such when put back
+    rampFrom: (x) => x === undefined || (isObj(x) && 'intake' in x && isObj(x.set)),
   };
   const foundAs = (f: unknown, i: number): boolean => f === undefined || (isObj(f) && Object.entries(f).every(([k, x]) => k in FIELD && (x === null || (x !== undefined && FIELD[k](x, i)))));
   return (
@@ -181,6 +183,59 @@ export function isMotionList(v: unknown): boolean {
         oneOf(g.found, [true, false]) &&
         oneOf(g.edited, [true]) &&
         foundAs(g.foundAs, i),
+    )
+  );
+}
+
+/**
+ * Is `v` the found rows a player removed as the editor writes them (`ImportSetup.removedRows`)? Each a row
+ * `isMotionList` takes on its own once its row links are set aside (they pointed into the list it left, and are
+ * kept by parts: Restore sets them again), its place, its name, and the parts its links named, each a list of body
+ * ids; at most `REMOVED_ROWS_MAX`, which the editor never passes (an export never drops them). A build from before
+ * never looks at it.
+ */
+export function isRemovedRows(v: unknown): boolean {
+  const bodies = (x: unknown): boolean => Array.isArray(x) && x.length > 0 && x.length <= 100_000 && x.every(isBody);
+  const link = (x: unknown): boolean => isObj(x) && bodies(x.bodies) && typeof x.ratio === 'number' && Number.isFinite(x.ratio);
+  const index = (x: unknown): boolean => Number.isInteger(x) && (x as number) >= 0 && (x as number) < 64;
+  // a place in the list as found (live and removed rows together) and a link count: past what the editor makes
+  const place = (x: unknown): boolean => Number.isInteger(x) && (x as number) >= 0 && (x as number) < 4 * REMOVED_ROWS_MAX;
+  // a stale link is any row index, or (in `foundAs`) none; everything else as `isMotionList` reads a row
+  const alone = (row: unknown): boolean => {
+    if (!isObj(row)) return false;
+    const r: Record<string, unknown> = { ...row };
+    const links = (o: Record<string, unknown>, absent: boolean): boolean => {
+      const f = o.follows;
+      const ok = (f === undefined || (absent && f === null) || (isObj(f) && index(f.group) && Number.isFinite(f.ratio))) && (o.rideOn === undefined || (absent && o.rideOn === null) || index(o.rideOn));
+      delete o.follows;
+      delete o.rideOn;
+      return ok;
+    };
+    if (!links(r, false)) return false;
+    if (isObj(r.foundAs)) {
+      const fa: Record<string, unknown> = { ...r.foundAs };
+      if (!links(fa, true)) return false;
+      r.foundAs = fa;
+    }
+    return isMotionList([r]);
+  };
+  return (
+    Array.isArray(v) &&
+    v.length <= REMOVED_ROWS_MAX &&
+    v.every(
+      (r) =>
+        isObj(r) &&
+        alone(r.row) &&
+        (r.at === undefined || place(r.at)) &&
+        (r.label === undefined || (typeof r.label === 'string' && r.label.length <= 80)) &&
+        (r.follows === undefined || link(r.follows)) &&
+        (r.rideOn === undefined || bodies(r.rideOn)) &&
+        (r.foundFollows === undefined || r.foundFollows === null || link(r.foundFollows)) &&
+        (r.foundRideOn === undefined || r.foundRideOn === null || bodies(r.foundRideOn)) &&
+        (r.inbound === undefined ||
+          (Array.isArray(r.inbound) &&
+            r.inbound.length <= 4 * REMOVED_ROWS_MAX &&
+            r.inbound.every((x) => isObj(x) && bodies(x.bodies) && (x.link === 'follows' || x.link === 'rideOn') && (x.ratio === undefined || (typeof x.ratio === 'number' && Number.isFinite(x.ratio))) && (x.found === undefined || x.found === true)))),
     )
   );
 }
@@ -275,9 +330,15 @@ export function isImportSetup(v: unknown): boolean {
     (v.tune === undefined || (isObj(v.tune) && TUNE_KEYS.every((k) => num((v.tune as Record<string, unknown>)[k])))) &&
     (v.removed === undefined || isBodyList(v.removed)) &&
     (v.keepFloating === undefined || isBodyList(v.keepFloating)) &&
-    (v.solids === undefined || isSolidList(v.solids))
+    (v.solids === undefined || isSolidList(v.solids)) &&
+    (v.removedRows === undefined || isRemovedRows(v.removedRows)) &&
+    (v.notMoving === undefined || isBodyList(v.notMoving)) &&
+    (v.foundMotion === undefined || isFoundMotion(v.foundMotion))
   );
 }
+
+/** `ImportSetup.foundMotion`: a row list as `isMotionList` reads one, and the intake as a builder object */
+export const isFoundMotion = (v: unknown): boolean => isObj(v) && isMotionList(v.motion) && (v.intake === undefined || isObj(v.intake));
 
 /**
  * A setup the editor can OPEN, from whatever a library record holds (`LibraryRobot.setup`). A record
@@ -321,6 +382,9 @@ export function coerceImportSetup(raw: unknown): ImportSetup {
   if (isBodyList(s.apart)) out.apart = s.apart as number[];
   if (isBodyList(s.keepFloating)) out.keepFloating = s.keepFloating as number[];
   if (isSolidList(s.solids)) out.solids = s.solids as number[][];
+  if (isRemovedRows(s.removedRows)) out.removedRows = s.removedRows as ImportSetup['removedRows'];
+  if (isBodyList(s.notMoving)) out.notMoving = s.notMoving as number[];
+  if (isFoundMotion(s.foundMotion)) out.foundMotion = s.foundMotion as ImportSetup['foundMotion'];
   return out;
 }
 
