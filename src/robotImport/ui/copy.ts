@@ -475,8 +475,6 @@ export const COPY = {
   fixAria: (s: string) => `Fix: ${s}`,
   teamName: 'Team name',
   teamNumber: 'Team #',
-  /** under the identity fields, every game: what a room sees of this robot, and what only goes if the player says so */
-  reviewSharing: 'In a room, everyone sees this robot’s outline and measurements. Its picture and 3D model are sent only if you choose to share them.',
   testDrive: 'Test drive',
   saveNew: 'Save robot',
   saveEdit: 'Save changes',

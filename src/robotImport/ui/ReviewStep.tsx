@@ -1,4 +1,5 @@
 import type { RobotSpec } from '../../types';
+import { ShareLookRow } from '../../ui/ShareLookRow';
 import { COPY } from './copy';
 import type { ReviewItem } from './editorModel';
 
@@ -70,7 +71,7 @@ export function ReviewStep({
           />
         </label>
       </div>
-      <p className="ds-hint">{COPY.reviewSharing}</p>
+      <ShareLookRow />
     </>
   );
 }

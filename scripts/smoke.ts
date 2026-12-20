@@ -39733,7 +39733,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     fresh.reset();
     const lobby = readFileSync('src/ui/Lobby.tsx', 'utf8').replace(/\r\n/g, '\n');
     check('visuals/owner: the custom-room lobby shows it in the robot line\'s place (nothing moves)',
-      /\{sendImport && ownLook \? \(\s*<p className="ds-sub" role="status">\s*\{ownLookLine\(ownLook\)\}/.test(lobby));
+      /\{sendImport && ownLook && ownLook\.reason !== 'private' \? \(\s*<p className="ds-sub" role="status">\s*\{ownLookLine\(ownLook\)\}/.test(lobby));
   }
 
   // ---- a viewer does not believe what it is sent ----------------------------------------------------------------------------
@@ -48583,12 +48583,9 @@ function fxImportFixed(): RobotSpec {
 
   // L3.1, L3.3a, L3.4: the three new strings keep the house rules (typographic, no dash doing a full stop's job, failures say Couldn’t and the next step)
   const tooBig = COPY.shareTooBig('robot.glb');
-  const strings = [COPY.reviewSharing, COPY.draftRestored, tooBig];
-  check('L3: the three new strings use typographic punctuation and no dash', strings.every((s) => !/'|\.\.\.|\s-\s|"|—|–/.test(s)), strings.join(' | '));
-  check(
-    'L3.1: the Review line says what a room sees and that the picture and model go only if the player chooses, in two sentences',
-    COPY.reviewSharing === 'In a room, everyone sees this robot’s outline and measurements. Its picture and 3D model are sent only if you choose to share them.' && COPY.reviewSharing.split('. ').length === 2,
-  );
+  const strings = [COPY.draftRestored, tooBig];
+  check('L3: the new strings use typographic punctuation and no dash', strings.every((s) => !/'|\.\.\.|\s-\s|"|—|–/.test(s)), strings.join(' | '));
+  check('L3.1: the Review step has no sharing paragraph: the share switch row says it', !('reviewSharing' in COPY));
   check('L3.3: the restored-changes line is the sentence the plan names', COPY.draftRestored === 'Restored your unsaved changes.');
   check(
     'L3.4: the too-big sentence is Couldn’t + the file + why + the next step',
@@ -48707,7 +48704,7 @@ function fxImportFixed(): RobotSpec {
       !/files\[0\]\.arrayBuffer\(\)/.test(shareBranch) &&
       /COPY\.shareTooBig\(file\.name\)/.test(shareBranch),
   );
-  check('L3.1: the Review step carries the sharing line as a hint under the identity fields, for every game', /<\/div>\s+<p className="ds-hint">\{COPY\.reviewSharing\}<\/p>\s+<\/>/.test(rd('src/robotImport/ui/ReviewStep.tsx')));
+  check('L3.1: the Review step carries the share switch row under the identity fields, for every game', /<\/div>\s+<ShareLookRow \/>\s+<\/>/.test(rd('src/robotImport/ui/ReviewStep.tsx')));
 }
 // ---- BATCH L1: imported robots go public, the server half -------------------------------
 // The host's "Imported robots" setting and its code, the Public-room relay rules, visualDrop, a
@@ -49731,7 +49728,7 @@ function fxImportFixed(): RobotSpec {
     check('L2.4: ...Keep it private comes first (it takes the default focus) and neither button is `primary` (the pad’s Y presses the first one)',
       dlg.indexOf('Keep it private') < dlg.indexOf('Share it') && !/\bprimary\b/.test(dlg.replace(/\/\*[\s\S]*?\*\//g, '')) && (dlg.match(/className="ds-btn"/g) ?? []).length === 2);
     check('L2.4: the words are the agreed ones, with typographic apostrophes',
-      dlg.includes('Share your robot’s look?') && dlg.includes('Everyone in this room sees your imported robot’s outline.') && dlg.includes('Sharing also sends them its top picture and, in') && dlg.includes('BIOBUZZ, a lighter copy of the 3D model made from your CAD. The room keeps them in memory only while it lasts.') && dlg.includes('You can change this in Configure, Network.') && dlg.includes('Share it'));
+      dlg.includes('Share your robot’s look?') && dlg.includes('Everyone in this room sees your imported robot’s outline.') && dlg.includes('Sharing also sends them its top picture and, in') && dlg.includes('BIOBUZZ, a lighter copy of the 3D model made from your CAD. The room keeps them in memory only while it lasts.') && dlg.includes('You can change this in Setup.') && dlg.includes('Share it'));
     const lob = srcL('src/ui/Lobby.tsx');
     check('L2.4: the lobby asks only when seated, with an import on the wire, in a room that relays, and with no answer yet',
       /phase === 'room' && !!me && !spectating && sendImport && relays && shareAnswer === 'ask' && <ShareLookDialog \/>/.test(lob));
@@ -49757,8 +49754,14 @@ function fxImportFixed(): RobotSpec {
         /<div className="ds-segs">\s*<button\s+type="button"\s+className=\{`ds-seg\$\{props\.outline\.isHidden\(p\.clientId\) \? ' on' : ''\}`\}\s*aria-pressed=\{props\.outline\.isHidden\(p\.clientId\)\}/.test(scr) && !/className="ds-btn small"\s*aria-pressed=\{props\.outline/.test(scr));
     check('L2.8: the lobby draws it only where the importer is open and "Show other players’ imported robots" is on', /importerOn && showOthers\s*\? \{ isHidden:/.test(lob));
     const net = srcL('src/ui/NetworkSection.tsx');
-    check('L2.5: Configure, Network has the owner’s switch under Imported robots, with the agreed words',
-      net.includes('label="Share my imported robot’s look in rooms"') && net.includes('onDesc="Others see its picture, and its model in the BIOBUZZ 3D view"') && net.includes('offDesc="Others see its outline. Nothing is sent"') && /value=\{shareOwn === 'on'\}/.test(net) && net.indexOf('label="Show other players’ imported robots"') < net.indexOf('label="Share my imported robot’s look in rooms"'));
+    const row = srcL('src/ui/ShareLookRow.tsx');
+    check('L2.5: Configure, Network has the owner’s switch (ShareLookRow) under Imported robots, after the viewer’s',
+      net.includes('<ShareLookRow />') && net.indexOf('label="Show other players’ imported robots"') < net.indexOf('<ShareLookRow />'));
+    check('L2.5: ShareLookRow has the agreed words and reads and writes the per-device answer',
+      row.includes('label="Share my imported robot’s look in rooms"') && row.includes('onDesc="Others see its picture, and its model in the BIOBUZZ 3D view"') && row.includes('offDesc="Others see its outline. Nothing is sent"') && /value=\{v === 'on'\}/.test(row) && /onPick=\{setShareOwnLook\}/.test(row) && /useSyncExternalStore\(subscribe, getShareOwnLook, getShareOwnLook\)/.test(row));
+    check('L2.5: the lobby draws the switch in the Setup drawer, Your robot section, where the share dialog says it is, and the "isn’t shared" status line is left to the switch',
+      /\{sendImport && relays && <ShareLookRow \/>\}\s*<div className="ds-opts robots">/.test(lob) && /ownLook\.reason !== 'private'/.test(lob) && dlg.includes('in Setup.'));
+    check('L2.5: Configure’s Network entry names imported robots', srcL('src/ui/Configure.tsx').includes("hint: 'Prediction & imported robots'"));
     const cl = srcL('src/net/importVisualsClient.ts');
     check('L2.2: ⚠️ the app has exactly ONE `ImportVisualsClient` and it reads the stored answer (the class’s own default is for a client a test builds with assets of its own)',
       (() => {

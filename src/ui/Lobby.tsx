@@ -37,6 +37,7 @@ import { importVisuals, ownLookLine } from '../net/importVisualsClient';
 import { getShareOwnLook, getShowOthersImported, subscribeShareOwnLook, subscribeShowOthersImported } from '../net/importVisualsPref';
 import { IMPORT_FELL_BACK, IMPORT_HOST_OFF_CODE, IMPORTS2_CAP, isImportedSpec } from '../net/imported';
 import { ShareLookDialog } from './ShareLookDialog';
+import { ShareLookRow } from './ShareLookRow';
 import { standardRobotFor } from '../settings';
 import { zeroPowerOf } from '../sim/zeroPower';
 import { activeZenithAuto, activeZenithAutoId, zenithAutoById } from '../auto/library';
@@ -2095,7 +2096,7 @@ export function Lobby({
                 can show. It used to print over the lit card too, in a second vocabulary. */}
             {/* ...and when this seat's imported LOOK did not reach the room, why, in that same line's
                 place (`ownLookLine`), so the section does not move when it arrives */}
-            {sendImport && ownLook ? (
+            {sendImport && ownLook && ownLook.reason !== 'private' ? (
               <p className="ds-sub" role="status">
                 {ownLookLine(ownLook)}
               </p>
@@ -2107,6 +2108,7 @@ export function Lobby({
                 </div>
               )
             )}
+            {sendImport && relays && <ShareLookRow />}
             <div className="ds-opts robots">
               {settings.savedRobots.map((r, i) => (
                 // the builder's own card (`RobotCard`), so a saved robot reads the same here as

@@ -49,7 +49,7 @@ export function ShareLookDialog({ onAnswered }: { onAnswered?: () => void }) {
             Everyone in this room sees your imported robot’s outline. Sharing also sends them its top picture and, in
             BIOBUZZ, a lighter copy of the 3D model made from your CAD. The room keeps them in memory only while it lasts.
           </p>
-          <p className="ds-hint">You can change this in Configure, Network.</p>
+          <p className="ds-hint">You can change this in Setup.</p>
         </div>
         <div className="ds-dialog-actions">
           <button type="button" className="ds-btn" data-padnav-back onClick={keepPrivate}>

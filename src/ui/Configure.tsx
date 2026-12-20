@@ -52,7 +52,7 @@ const LABELS: Record<ConfigureSection, { label: string; hint: string }> = {
   // route key stays 'audio' — /configure/audio is deep-linkable and already shipped
   audio: { label: 'Audio and visual', hint: 'Sounds, voice & theme' },
   graphics: { label: 'Graphics', hint: '3D view quality' },
-  network: { label: 'Network', hint: 'Client prediction' },
+  network: { label: 'Network', hint: 'Prediction & imported robots' },
 };
 
 /** the Robot entry's hint: it names importing only where the importer is open (`importerEnabled`, the gate the
