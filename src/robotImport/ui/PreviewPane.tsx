@@ -30,7 +30,8 @@ export function PreviewPane({
   /** what the marks drawn over the model mean, on the steps that draw any */
   legend?: string | null;
   /** a click on a part while `state.picking` (`shift`: that one body, not its axle) */
-  onPickBody?: (body: number, shift: boolean) => void;
+  /** a click on a part (`body`), or on a shot's arrow (`body` −1, `shot` its index in `state.shots`) */
+  onPickBody?: (body: number, shift: boolean, alt?: boolean, shot?: number) => void;
   /** a placement handle picked or dragged in 3D while `state.gizmo` is set */
   gizmo?: GizmoCallbacks;
 }) {
@@ -91,7 +92,7 @@ export function PreviewPane({
   const pickRef = useRef(onPickBody);
   pickRef.current = onPickBody;
   useEffect(() => {
-    ctl.current?.onPickBody((b, shift) => pickRef.current?.(b, shift));
+    ctl.current?.onPickBody((b, shift, alt, shot) => pickRef.current?.(b, shift, alt, shot));
   }, [ready, failed, eng]);
   const gizmoRef = useRef(gizmo);
   gizmoRef.current = gizmo;

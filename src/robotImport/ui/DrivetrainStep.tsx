@@ -148,6 +148,7 @@ export function DrivetrainStep({
           min={0.1}
           max={10}
           step={0.05}
+          snap={0.01}
           onCommit={(externalRatio) => onDrive({ externalRatio })}
         />
         {drive.drivetrain === 'butterfly' ? (
@@ -159,6 +160,7 @@ export function DrivetrainStep({
             min={0.1}
             max={10}
             step={0.05}
+            snap={0.01}
             onCommit={(tankExternalRatio) => onDrive({ tankExternalRatio })}
           />
         ) : null}

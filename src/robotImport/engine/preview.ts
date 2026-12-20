@@ -64,10 +64,24 @@ export interface PreviewState {
   highlight: { active: number[]; others: number[] } | null;
   /** clicking a part reports its body (`onPickBody`); hovering tints it */
   picking: boolean;
+  /** not picking, a click on a part, or on a shot's arrow, still reports it (the Moving parts step opens its row) */
+  selectable?: boolean;
+  /** bodies left out of the picture and of what a click can hit, so a part behind them can be clicked; compared by value */
+  hidden?: readonly number[] | null;
   /** the bodies of the solid a body is in (`SolidIndex.peers`): hovering tints the whole solid */
   peers?: ((body: number) => readonly number[]) | null;
   /** the placements to edit in 3D, with the selected one under the move gizmo; null = none */
   gizmo: { handles: GizmoHandle[]; selected: string | null } | null;
+  /**
+   * THE MOVING PART BEING EDITED (its row, `MotionPart.group`): its axle or hinge drawn as a thin line, and, with
+   * `pose: 'loop'`, it alone runs on a loop (what is geared to it and what rides it too), resting while the
+   * pointer is over the view so a click picks a part where it is drawn. `start` and `end` hold it at either end
+   * of its travel (reduced motion: nothing loops). Null: none. Compared by value
+   */
+  focus?: { row: number; pose: 'loop' | 'start' | 'end' } | null;
+  /** each launcher's shot at rest (MODEL frame, inches; degrees counter-clockwise from the front), drawn as an
+   *  arrow; `on`: the one being edited. Compared by value */
+  shots?: { at: [number, number, number]; deg: number; on: boolean }[] | null;
 }
 
 /** the editor's camera presets (lane 4) */
@@ -80,8 +94,9 @@ export interface PreviewController {
   resetView(): void;
   /** one of the camera presets, framed on the model */
   setView(view: PreviewView): void;
-  /** called with the body under a click while `picking` (`shift`: the one body, not its axle) */
-  onPickBody(cb: ((body: number, shift: boolean) => void) | null): void;
+  /** called with the body under a click while `picking` or `selectable` (`shift`: the one body, not its axle;
+   *  `alt`: hide it). A click on a shot's arrow, while `selectable` and not picking: body −1, `shot` its index */
+  onPickBody(cb: ((body: number, shift: boolean, alt: boolean, shot?: number) => void) | null): void;
   /** called when a placement handle is picked or dragged while `gizmo` is set */
   onGizmo(cb: GizmoCallbacks | null): void;
   dispose(): void;
@@ -191,7 +206,7 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
   const tints = new THREE.Group();
   scene.add(tints);
   let hover = -1;
-  let pickCb: ((body: number, shift: boolean) => void) | null = null;
+  let pickCb: ((body: number, shift: boolean, alt: boolean, shot?: number) => void) | null = null;
 
   let frame = 0;
   const render = (): void => {
@@ -279,6 +294,40 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
       overlays.add(line(ring(top), COLORS.hull, true));
       for (const p of state.hull) overlays.add(line([new THREE.Vector3(p.x, p.y, z), new THREE.Vector3(p.x, p.y, top)], COLORS.hull));
     }
+    // each launcher's shot, the one being edited in the selection colour
+    for (const s of state.shots ?? []) {
+      const r = (s.deg * Math.PI) / 180;
+      overlays.add(new THREE.ArrowHelper(new THREE.Vector3(Math.cos(r), Math.sin(r), 0), new THREE.Vector3(...s.at), s.on ? 7 : 5, s.on ? COLORS.pickActive : COLORS.shooter, 1.4, 1));
+    }
+    // the edited part's axle, hinge or rail: a thin line through its pivot, a little longer than the part
+    // reaches along it at rest
+    const f = state.focus;
+    if (f) {
+      for (const m of moving) {
+        if (m.part.group !== f.row) continue;
+        const a = new THREE.Vector3(...m.part.axis).normalize();
+        const pivot = new THREE.Vector3(...m.part.pivot);
+        let half = Math.max(1.5, m.part.radius + 1);
+        const box = new THREE.Box3();
+        // the node's own meshes, in its own frame (their vertices are shifted to its pivot); a rider is a node
+        for (const c of m.node.children) {
+          const g = (c as THREE.Mesh).isMesh ? (c as THREE.Mesh).geometry : null;
+          if (!g) continue;
+          if (!g.boundingBox) g.computeBoundingBox();
+          if (g.boundingBox) box.union(g.boundingBox);
+        }
+        if (!box.isEmpty()) {
+          const s = box.getSize(new THREE.Vector3());
+          const c = box.getCenter(new THREE.Vector3());
+          half = Math.max(half, Math.abs(c.dot(a)) + 0.5 * (Math.abs(s.x * a.x) + Math.abs(s.y * a.y) + Math.abs(s.z * a.z)) + 1);
+        }
+        // drawn through the part: an axle sits inside what turns on it
+        const axle = line([pivot.clone().addScaledVector(a, -half - 1.5), pivot.clone().addScaledVector(a, half + 1.5)], COLORS.pickActive);
+        (axle.material as THREE.LineBasicMaterial).depthTest = false;
+        axle.renderOrder = 2;
+        overlays.add(axle);
+      }
+    }
     const over = !!state.size && Math.max(state.size.length, state.size.width, state.size.height) > CUBE_IN + 1 / 64;
     cubeMat.color.setHex(over ? COLORS.cubeOver : COLORS.cube);
     cube.visible = state.showCube;
@@ -300,11 +349,14 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
     }
     moving = [];
     if (!state.parts) return;
+    // hidden parts are out of the picture and of the click test alike
+    const hide = state.hidden?.length ? [{ bodies: state.hidden }] : null;
+    const visible = (ps: MeshPart[]): MeshPart[] => (hide ? splitMoving(ps, hide).rest : ps);
     if (state.shown) {
-      pickModel = buildMeshGroup(state.parts, 'pick');
+      pickModel = buildMeshGroup(visible(state.parts), 'pick');
       pickModel.updateMatrixWorld(true);
     }
-    const parts = creaseParts(state.shown ?? state.parts);
+    const parts = creaseParts(visible(state.shown ?? state.parts));
     const motion = state.motion ?? [];
     const { rest, moving: groups } = splitMoving(parts, motion);
     model = buildMeshGroup(rest, 'preview');
@@ -340,12 +392,14 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
   /** the triangles of `bodies` as one tinted overlay (starting pose; picking stops the play loop) */
   const tint = (bodies: ReadonlySet<number>, color: number, opacity: number): THREE.Mesh | null => {
     if (!state.parts || !bodies.size) return null;
+    const hidden = new Set(state.hidden ?? []);
     const pos: number[] = [];
     for (const p of state.parts) {
       if (!p.body) continue;
       const n = Math.floor((p.indices ? p.indices.length : p.positions.length / 3) / 3);
       for (let t = 0; t < n; t++) {
-        if (!bodies.has(triangleBody(p, t))) continue;
+        const tb = triangleBody(p, t);
+        if (!bodies.has(tb) || hidden.has(tb)) continue;
         for (let c = 0; c < 3; c++) {
           const v = p.indices ? p.indices[3 * t + c] : 3 * t + c;
           pos.push(p.positions[3 * v], p.positions[3 * v + 1], p.positions[3 * v + 2]);
@@ -361,7 +415,8 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
   const rebuildTints = (): void => {
     disposeTree(tints);
     tints.clear();
-    const h = state.highlight;
+    // the tints are drawn in the starting pose: not while the edited part is out of it
+    const h = focusMoved() ? null : state.highlight;
     const others = tint(new Set(h?.others ?? []), COLORS.pickOther, 0.35);
     const active = tint(new Set(h?.active ?? []), COLORS.pickActive, 0.55);
     const hov = state.picking && hover >= 0 ? tint(new Set(state.peers ? state.peers(hover) : [hover]), COLORS.pickHover, 0.45) : null;
@@ -418,6 +473,33 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
     if (!hit?.face || !attr) return -1;
     return Math.round(attr.getX(hit.face.a));
   };
+  /** the shot arrow a click is on (within 8 px of its shaft on screen), or −1 */
+  const shotAt = (clientX: number, clientY: number): number => {
+    const r = canvas.getBoundingClientRect();
+    const scr = (p: THREE.Vector3): { x: number; y: number } => {
+      const v = p.clone().project(camera);
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    };
+    let best = -1;
+    let near = 8;
+    (state.shots ?? []).forEach((s, i) => {
+      const a = new THREE.Vector3(...s.at);
+      const rad = (s.deg * Math.PI) / 180;
+      const tip = a.clone().add(new THREE.Vector3(Math.cos(rad), Math.sin(rad), 0).multiplyScalar(s.on ? 7 : 5));
+      const p = scr(a);
+      const q = scr(tip);
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((clientX - p.x) * dx + (clientY - p.y) * dy) / l2));
+      const d = Math.hypot(clientX - (p.x + t * dx), clientY - (p.y + t * dy));
+      if (d < near) {
+        near = d;
+        best = i;
+      }
+    });
+    return best;
+  };
   let down: { x: number; y: number; t: number } | null = null;
   let hoverAt = 0;
   const onDown = (e: PointerEvent): void => {
@@ -434,9 +516,13 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
       layer?.click(e.clientX, e.clientY);
       return;
     }
-    if (!state.picking || !pickCb) return;
+    if (!(state.picking || state.selectable) || !pickCb) return;
+    if (!state.picking) {
+      const s = shotAt(e.clientX, e.clientY);
+      if (s >= 0) return pickCb(-1, e.shiftKey, e.altKey, s);
+    }
     const b = bodyAt(e.clientX, e.clientY);
-    if (b >= 0) pickCb(b, e.shiftKey);
+    if (b >= 0) pickCb(b, e.shiftKey, e.altKey);
   };
   const onMove = (e: PointerEvent): void => {
     if (layer?.move(e.clientX, e.clientY, down !== null)) return;
@@ -451,29 +537,41 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
     rebuildTints();
     render();
   };
+  // the edited part's loop rests while the pointer is over the view, so a click picks a part where it is drawn
+  let inside = false;
+  const onEnter = (): void => {
+    inside = true;
+    syncPlay();
+    rebuildTints();
+    render();
+  };
   const onLeave = (): void => {
-    if (hover < 0) return;
+    inside = false;
     hover = -1;
     canvas.style.cursor = '';
+    syncPlay();
     rebuildTints();
     render();
   };
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerenter', onEnter);
   canvas.addEventListener('pointerleave', onLeave);
 
   // ---- play: every moving part runs, on a loop, until stopped -----------------------------------
   let playFrame = 0;
   let playLast = 0;
   let playT = 0;
+  /** with Play off, only the edited part runs (`focus`), and what is geared to it */
+  const runsNow = (m: (typeof moving)[number]): boolean => state.playing || m.part.group === state.focus?.row;
   const pose = (dt: number): void => {
     playT += dt;
     // a ramp or a folding part deploys and folds back every four seconds
     const swing = 0.5 - 0.5 * Math.cos((playT * Math.PI) / 2);
     for (const m of moving) {
       const role = m.part.role;
-      if (m.part.follows) continue; // after its leader, below
+      if (m.part.follows || !runsNow(m)) continue; // after its leader, below
       if (role === 'wheel') m.angle += 4 * dt;
       else if (role === 'roller') m.angle += 9 * dt;
       else if (role === 'flywheel') m.angle += 16 * dt;
@@ -494,6 +592,29 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
       }
     }
   };
+  /** the edited part runs on its own: Play is off, it asks to loop, it has a node, and the pointer is not over the view */
+  const focusLoops = (): boolean => !state.playing && state.focus?.pose === 'loop' && !inside && moving.some((m) => m.part.group === state.focus!.row);
+  /** the edited part is drawn out of its starting pose (its loop runs, or it is held at its end) */
+  const focusMoved = (): boolean => focusLoops() || (!state.playing && state.focus?.pose === 'end');
+  /** hold the edited part at the far end of its travel (reduced motion's End) */
+  const holdEnd = (): void => {
+    const f = state.focus;
+    if (!f || f.pose !== 'end' || state.playing) return;
+    for (const m of moving) {
+      if (m.part.group !== f.row) continue;
+      const role = m.part.role;
+      m.angle = role === 'swing' || role === 'slide' ? (m.part.amount ?? 0) : role === 'turret' ? 0.6 : role === 'ramp' || role === 'fold' ? m.part.deploy : Math.PI / 2;
+      place(m);
+    }
+    for (const m of moving) {
+      const fl = m.part.follows;
+      const lead = fl ? moving.find((o) => o.part === state.motion?.[fl.index]) : undefined;
+      if (fl && lead && lead !== m && lead.part.group === f.row) {
+        m.angle = lead.angle * fl.ratio;
+        place(m);
+      }
+    }
+  };
   /** a part at its value: a slide moved along its axis (inches, the model's own unit), the rest turned */
   const place = (m: (typeof moving)[number]): void => {
     if (m.part.role === 'slide') m.node.position.copy(m.rest).addScaledVector(new THREE.Vector3(...m.part.axis), m.angle);
@@ -506,26 +627,31 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
       m.node.quaternion.identity();
     }
   };
+  const runs = (): boolean => (state.playing && !state.picking) || focusLoops();
   const loop = (now: number): void => {
     playFrame = 0;
-    if (!state.playing || state.picking) return;
+    if (!runs()) return;
     const dt = playLast ? Math.min(0.1, (now - playLast) / 1000) : 0;
     playLast = now;
     pose(dt);
     renderer.render(scene, camera);
     playFrame = requestAnimationFrame(loop);
   };
+  /** what runs changed (Play, the edited part, its pose): everything back to rest first */
+  let runKey = '';
   const syncPlay = (): void => {
-    if (state.playing && !state.picking) {
-      if (!playFrame) {
-        playLast = 0;
-        playFrame = requestAnimationFrame(loop);
-      }
-    } else {
+    const key = `${state.playing && !state.picking}|${focusLoops() ? state.focus!.row : ''}|${state.focus?.pose === 'end' && !state.playing ? state.focus.row : ''}`;
+    if (key !== runKey) {
+      runKey = key;
       if (playFrame) cancelAnimationFrame(playFrame);
       playFrame = 0;
       playT = 0;
       still();
+      holdEnd();
+    }
+    if (runs() && !playFrame) {
+      playLast = 0;
+      playFrame = requestAnimationFrame(loop);
     }
   };
 
@@ -533,10 +659,24 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
     const modelChanged =
       (next.parts !== undefined && next.parts !== state.parts) ||
       (next.shown !== undefined && next.shown !== state.shown) ||
-      (next.motion !== undefined && next.motion !== state.motion);
+      (next.motion !== undefined && next.motion !== state.motion) ||
+      next.hidden !== undefined;
     const gizmoChanged = next.gizmo !== undefined && next.gizmo !== state.gizmo;
-    const tintChanged = modelChanged || (next.highlight !== undefined && next.highlight !== state.highlight) || (next.picking !== undefined && next.picking !== state.picking) || (next.peers !== undefined && next.peers !== state.peers);
+    // `focus` and `shots` are made afresh each render: compared by value
+    const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    if (next.focus !== undefined && same(next.focus, state.focus)) delete next.focus;
+    if (next.shots !== undefined && same(next.shots, state.shots)) delete next.shots;
+    if (next.hidden !== undefined && same(next.hidden, state.hidden)) delete next.hidden;
+    const focusChanged = next.focus !== undefined;
+    const tintChanged =
+      modelChanged ||
+      focusChanged ||
+      (next.playing !== undefined && next.playing !== state.playing) ||
+      (next.highlight !== undefined && next.highlight !== state.highlight) ||
+      (next.picking !== undefined && next.picking !== state.picking) ||
+      (next.peers !== undefined && next.peers !== state.peers);
     const was = state.gizmo?.selected ?? null;
+    if (modelChanged) runKey = '';
     Object.assign(state, next);
     if (gizmoChanged) {
       if (state.gizmo) loadLayer();
@@ -564,6 +704,65 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
   update(initial);
   resetView();
 
+  // DEV BUILDS ONLY (the offscreen editor probe, `scripts/cadfieldprobe.cjs --phases edit`): where on screen a
+  // click lands on a body, and what the edited part and the shots are doing. Vite drops the block from a
+  // production build (checked by grepping `dist` for the name)
+  if (import.meta.env.DEV) {
+    // `any`: a point over the body in view, whatever is drawn on top of it there
+    const bodyScreen = (body: number, any = false): { x: number; y: number } | null => {
+      if (!state.parts) return null;
+      const r = canvas.getBoundingClientRect();
+      const v = new THREE.Vector3();
+      // every triangle of the body, then up to 80 of them spread over it, tried until one is in view and on top
+      const hits: [MeshPart, number][] = [];
+      if ((state.hidden ?? []).includes(body)) return null;
+      for (const p of state.parts) {
+        if (!p.body) continue;
+        const n = Math.floor((p.indices ? p.indices.length : p.positions.length / 3) / 3);
+        for (let t = 0; t < n; t++) if (triangleBody(p, t) === body) hits.push([p, t]);
+      }
+      const step = Math.max(1, Math.floor(hits.length / 80));
+      for (let k = 0; k < hits.length; k += step) {
+        const [p, t] = hits[k];
+        v.set(0, 0, 0);
+        for (let c = 0; c < 3; c++) {
+          const q = p.indices ? p.indices[3 * t + c] : 3 * t + c;
+          v.x += p.positions[3 * q] / 3;
+          v.y += p.positions[3 * q + 1] / 3;
+          v.z += p.positions[3 * q + 2] / 3;
+        }
+        v.project(camera);
+        const x = r.left + ((v.x + 1) / 2) * r.width;
+        const y = r.top + ((1 - v.y) / 2) * r.height;
+        if (Math.abs(v.x) < 0.98 && Math.abs(v.y) < 0.98 && (any || bodyAt(x, y) === body)) return { x, y };
+      }
+      return null;
+    };
+    const project = (p: [number, number, number]): { x: number; y: number } => {
+      const r = canvas.getBoundingClientRect();
+      const v = new THREE.Vector3(...p).project(camera);
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    };
+    (canvas as unknown as { __dsimPreviewProbe?: unknown }).__dsimPreviewProbe = {
+      bodyScreen,
+      bodyAt,
+      project,
+      running: () => playFrame !== 0,
+      angles: () => moving.map((m) => ({ row: m.part.group, role: m.part.role, angle: +m.angle.toFixed(3) })),
+      shots: () => state.shots ?? null,
+      shotScreen: (i: number): { x: number; y: number } | null => {
+        const s = state.shots?.[i];
+        if (!s) return null;
+        const rad = (s.deg * Math.PI) / 180;
+        const len = (s.on ? 7 : 5) * 0.5;
+        return project([s.at[0] + Math.cos(rad) * len, s.at[1] + Math.sin(rad) * len, s.at[2]]);
+      },
+      hidden: () => state.hidden ?? [],
+      focus: () => state.focus ?? null,
+      lines: () => overlays.children.filter((c) => (c as THREE.Line).isLine && !(c.parent instanceof THREE.ArrowHelper)).length,
+    };
+  }
+
   return {
     update,
     resize,
@@ -581,6 +780,7 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerenter', onEnter);
       canvas.removeEventListener('pointerleave', onLeave);
       controls.removeEventListener('change', render);
       disposed = true;

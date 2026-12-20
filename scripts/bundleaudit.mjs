@@ -300,6 +300,11 @@ function routeFor(file, buf) {
   // the scene's own chunk, by FILENAME: once three.js is hoisted into a chunk shared with the
   // importer, `renderScene-*.js` no longer carries the `WebGLRenderer` marker itself
   if (/^renderScene-[^/]*\.js$/.test(base)) return 'scene';
+  // `turretFace-*.js` is a turret's facing guess (`src/robotImport/turretFace.ts`, 2026-12-20), one rule the
+  // 3D scene's `renderImported.ts` and the importer's `motion.ts` both call, so Rollup gives it a chunk of
+  // its own. The BIOBUZZ 3D view preloads it whether or not the player ever opens the importer: billed to
+  // `scene`, 0.17 KB gz, inside the scene's tolerance (no baseline raised)
+  if (/^turretFace-[^/]*\.js$/.test(base)) return 'scene';
   // filename-first for a standalone `.wasm` asset (cheap, and a real one would be named after
   // its source module, e.g. `rapier_wasm3d_bg-<hash>.wasm`), then a content scan for both .js
   // and .wasm alike — content is what actually decided this in the measured build, where the
@@ -1042,7 +1047,9 @@ const BASELINE = {
   // `LibraryDialogs-*.js` 0.58. All of it is fetched only when the importer opens or a robot is acted on.
   // 2026-12-18: 49.67 -> 53.00, the built size: the drive motor read from the CAD's names, the hood's
   // editor row, the share check of `ImportSetup.hood`, and the solid table passed to the hood's search.
-  importerui: { gzip: 53.00 * 1000 },
+  // 2026-12-20: 53.00 -> 58.65, the built size: editing moving parts by hand (groups, the Add menu, the
+  // Shot entry and its overlay, click to select, hiding parts while picking).
+  importerui: { gzip: 58.65 * 1000 },
   other: { gzip: 1 * 1000 },
 };
 

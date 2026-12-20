@@ -246,6 +246,19 @@ export interface MotionGroup {
   /** the editor found it (`findWheelGroups`, `findRollerGroups`, …), not the player: said beside it
    *  until the player edits it */
   found?: boolean;
+  /** the editor found it and the row now differs from what was found (`editRow` in `ui/motionList.ts`): `found`
+   *  is gone while it does, so a search keeps it as a row the player made. A row changed back is `found` again.
+   *  Absent: found as it is, or added */
+  edited?: true;
+  /** `edited`: each field the player changed, as it was found (null: the found row had none), so a change back
+   *  is seen as one (`editRow`) */
+  foundAs?: Record<string, unknown>;
+  /** `turret`: the player's turn of its shot, degrees counter-clockwise in plan from the way it throws as
+   *  found (`MotionPart.throwDir`: its row's `face`, else `turretGuessFace`, else the robot's front).
+   *  Frame-free like `face`. An overlay on the row: it leaves `found` as it is, and a search carries it to the
+   *  turret found in the same place (`carryAims`). Set, the measured and stored facing is that way
+   *  (`MotionPart.face`). Absent: as found */
+  aimDeg?: number;
   /** `spin`, `swing`, `slide`: what moves it (absent: `always` for a spin, `intake` otherwise) */
   drive?: MotionDrive;
   /** `spin`, `swing`, `slide`: its direction (absent: its own round axle for a spin, `left` for a
@@ -392,8 +405,14 @@ export interface MotionPart {
   amount?: number;
   /** moves as part `index` does (an index into the measured parts), times `ratio` */
   follows?: { index: number; ratio: number };
-  /** `turret`: the way it throws at rest, radians counter-clockwise in plan from +x (its row's `face`) */
+  /** `turret`: the way it throws at rest, radians counter-clockwise in plan from +x (`throwDir` turned by its
+   *  row's `aimDeg`): what the bake stores. Absent: no flywheel to read it off and none set (it throws forward) */
   face?: number;
+  /** `turret`: the way it throws at rest AS FOUND, before the player's turn (`aimDeg`), radians as `face`: its
+   *  row's `face` when there is one, else `turretGuessFace` (the 3D scene's rule too), else the robot's front.
+   *  The editor shows this plus the row's `aimDeg`, so a measurement still on its way never doubles a turn.
+   *  Editor only, never stored */
+  throwDir?: number;
 }
 
 /**

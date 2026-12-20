@@ -14,6 +14,7 @@ import { BB_DECK_Z } from '../config';
 import { loader } from './renderElementsGlb';
 import { readStoredHood, readStoredMotion, ROBOT_MESH_BOX_IN, staleLine, type StoredHood, type StoredMotion } from '../../../robotImport/types';
 import { finishOf, OLD_FINISH } from '../../../robotImport/finish';
+import { turretFaceFromWheel } from '../../../robotImport/turretFace';
 
 /**
  * BIOBUZZ 3D — AN IMPORTED ROBOT'S OWN PARTS (`docs/robot-import-plan.md` §1 "In a match").
@@ -645,16 +646,13 @@ export function importedMotionNodes(mesh: THREE.Object3D): ImportedMotionNode[] 
   return out;
 }
 
-/** a turret's flywheel must stand this far off its pivot, across its throw, to say which way it throws, in */
-const TURRET_FACE_MIN_IN = 0.25;
-
 /**
  * ⚠️ **A TURRET IS DRAWN THROWING WHERE THE SIM AIMS IT** (2026-11-29). The match turned an import's turret
  * node by its aim against the chassis, from the pose the file has it in, so a turret turned in the CAD was
  * drawn that far off its shots for the whole match. Each turret's `face` is the way its launcher throws at
  * rest: square to its largest flywheel's axle, toward the side that flywheel stands off the turret's pivot
  * (the element rises through the ring beside the wheel and leaves over it). None when no flywheel rides
- * it, its axle is upright, or it stands within `TURRET_FACE_MIN_IN` of the pivot across its throw: the
+ * it, its axle is upright, or it stands within `TURRET_FACE_MIN_IN` (`turretFace.ts`) of the pivot across its throw: the
  * file's own pose stands, as before. Read off the stored parts, so every mesh ever stored gets it.
  * ⚠️ A mesh that stores its turret's `face` (read at import off the hood's exit, `turretThrow`) is drawn by
  * it: the guess drew a wheel that sits behind the ring and throws forward over it backwards (2026-12-20).
@@ -679,14 +677,9 @@ function turretFace(nodes: ImportedMotionNode[]): void {
     let fly: ImportedMotionNode | null = null;
     for (const f of nodes) if (f.info.role === 'flywheel' && carrier(f) === t && (!fly || f.info.radius > fly.info.radius)) fly = f;
     if (!fly) continue;
-    // the throw line, square to the axle in plan
-    const px = fly.axisRobot.y;
-    const py = -fly.axisRobot.x;
-    const l = Math.hypot(px, py);
-    if (l < 0.5) continue;
-    const side = ((fly.at.x - t.at.x) * px + (fly.at.y - t.at.y) * py) / l;
-    if (Math.abs(side) < TURRET_FACE_MIN_IN) continue;
-    t.face = side > 0 ? Math.atan2(py, px) : Math.atan2(-py, -px);
+    // the editor's own rule (`turretFaceFromWheel`); a mesh baked since 2026-12-20 stores its answer as `face`
+    const f = turretFaceFromWheel(t.at, fly.at, fly.axisRobot);
+    if (f !== null) t.face = f;
   }
 }
 

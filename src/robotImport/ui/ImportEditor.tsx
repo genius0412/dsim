@@ -112,7 +112,8 @@ import { libraryChanged, postRobotNotice, takeHandedFiles } from './handoff';
 import { ConfirmDialog, DuplicateDialog } from './LibraryDialogs';
 import { MechanismsStep } from './MechanismsStep';
 import { ModelStep } from './ModelStep';
-import { MotionPanel, type PickTarget } from './MotionPanel';
+import { MotionPanel, type PickTarget, type ShotKey } from './MotionPanel';
+import { addMotionRow, carryAims, editMotion, editRow, flipAim, flipFixedYaw, followRow, pickHingePin, rememberAims, setAim, setFixedYaw, SHOT_EDIT, shotArrows, turretAimFor, turretShotDeg, withMotionAdded, hiddenOn, hideMore, NO_HIDDEN, type HiddenParts, type TurretAim } from './motionList';
 import { TunePanel } from './TunePanel';
 import { driveTuneFields, mechTuneFields } from './tuneFields';
 import { PreviewPane } from './PreviewPane';
@@ -225,6 +226,21 @@ const progressLabel = (p: ImportProgress, file: string, full: boolean): string =
 
 /** a measurement still running after this long says so; a shorter one would only flicker */
 const MEASURING_NOTICE_MS = 300;
+
+/** prefers-reduced-motion, kept current: the Moving parts step then shows a part's two end poses on demand
+ *  instead of looping it */
+function useReducedMotion(): boolean {
+  const q = '(prefers-reduced-motion: reduce)';
+  const [reduced, setReduced] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(q).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(q);
+    const on = (): void => setReduced(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return reduced;
+}
 
 /** the shortcuts the Undo and Redo titles name: ⌘ on a Mac, Ctrl elsewhere */
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -363,6 +379,18 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const [hoverMotion, setHoverMotion] = useState<number | null>(null);
   const [pickTarget, setPickTarget] = useState<PickTarget>('bodies');
   const [playing, setPlaying] = useState(false);
+  /** the open Shot entry on the Moving parts step, and, under reduced motion, which end the selected part is shown at */
+  const [openShot, setOpenShot] = useState<ShotKey | null>(null);
+  const [motionPose, setMotionPose] = useState<'start' | 'end'>('start');
+  const reducedMotion = useReducedMotion();
+  /** parts hidden in the preview while a row is picked, so a part behind or inside them can be clicked, kept
+   *  with the model they were hidden on (`hiddenOn`); and whether a click hides a part (Alt-click always does) */
+  const [hiddenSet, setHiddenSet] = useState<HiddenParts>(NO_HIDDEN);
+  const [hideMode, setHideMode] = useState(false);
+  /** each turret's turn as last seen, by its parts (`rememberAims`), so a search carries it to the same turret */
+  const aimMemo = useRef<TurretAim[]>([]);
+  /** the rows the open row and Shot entry were opened on (`followRow`) */
+  const motionSeen = useRef<MotionGroup[] | undefined>(undefined);
   /** the Model step's Delete parts mode, and the bodies selected in it */
   const [deleting, setDeleting] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -991,6 +1019,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const lastMeasured = useRef<{ model: unknown; n: NormalisedModel } | null>(null);
   if (fresh) lastMeasured.current = { model, n: fresh };
   const normalised = fresh ?? (lastMeasured.current?.model === model ? lastMeasured.current.n : null);
+  // a model read again (a Detail change landing, even while a row is picked) hides nothing
+  const hiddenBodies = hiddenOn(hiddenSet, model);
   /** a new orientation is being measured; what is shown is the last one */
   const measuring = !!model && !fresh;
   /** the measurement is not coming (the worker threw, `normalise` threw, or the player gave up waiting): the
@@ -1413,7 +1443,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       if (!s) return;
       search(s, (f, current) => {
         // a search that failed keeps the rows as they were, and is not tried again
-        const again = f?.kind === 'motion' ? [...kept, ...f.motion] : motion0;
+        const again = f?.kind === 'motion' ? carryAims([...kept, ...f.motion], rememberAims(aimMemo.current, motion0)) : motion0;
         const hood = f?.kind === 'motion' ? f.hood : undefined;
         update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: { ...d.setup, removedFound: undefined, motion: again, motionFinder: MOTION_FINDER, hood } } : d), 'auto');
       });
@@ -1514,7 +1544,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     search(s, (f, current) => {
       if (f?.kind !== 'motion') return;
       // the found rows the player removed are found again: no longer removed
-      update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: { ...d.setup, motion: [...kept, ...f.motion], motionFinder: MOTION_FINDER, removedFound: undefined, hood: f.hood } } : d), { label: COPY.edits.findMoving });
+      const rows = carryAims([...kept, ...f.motion], rememberAims(aimMemo.current, motion0 ?? []));
+      update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: { ...d.setup, motion: rows, motionFinder: MOTION_FINDER, removedFound: undefined, hood: f.hood } } : d), { label: COPY.edits.findMoving });
     });
   };
   /** a Mechanisms change; Turret to Double turret and back also looks for the launcher's rows again
@@ -1527,22 +1558,125 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     if (!sw || !s) return;
     search(s, (f, current) => {
       if (f?.kind !== 'motion') return;
-      update((d) => (d.setup.motion === motion0 && current(d) && (bbLauncherOf(d.spec, BB_HOOD_DEFAULT_DEG).kind === 'twinturret') === sw.twin ? { ...d, setup: { ...d.setup, motion: withLauncherRows(sw.kept, f.motion), hood: f.hood } } : d), 'auto');
+      const rows = carryAims(withLauncherRows(sw.kept, f.motion), rememberAims(aimMemo.current, motion0 ?? []));
+      update((d) => (d.setup.motion === motion0 && current(d) && (bbLauncherOf(d.spec, BB_HOOD_DEFAULT_DEG).kind === 'twinturret') === sw.twin ? { ...d, setup: { ...d.setup, motion: rows, hood: f.hood } } : d), 'auto');
     });
   };
+  /** Add on the Moving parts step (`addMotionRow`): a ramp on a BIOBUZZ build whose intake is not a ramp makes it
+   *  one, on the SAME undo step as the row. True when it did */
+  const addMotionPart = (role: MotionGroup['role']): boolean => {
+    if (!built) return false;
+    const prev = motion ?? [];
+    const r = addMotionRow(game, built.spec, prev, role);
+    update((d) => withMotionAdded(d, r), r.spec ? { label: COPY.edits.addRamp } : motionEdit(prev, r.motion, motionNames(prev)));
+    return !!r.spec;
+  };
+  // ---- the shot: a turret row's turn (`aimDeg`, from the way it throws as found), or a fixed launcher's facing
+  // (`mech.shooterYawDeg`, the field the Mechanisms step's Facing edits) -------------------------------------
+  const shooterDef = defs.find((d) => d.field === 'shooter' && d.facingDeg !== undefined);
+  const fixedShotDeg = shooterDef && doc?.mech?.shooter && !(motion ?? []).some((g) => g.role === 'turret') ? (doc.mech.shooterYawDeg ?? shooterDef.facingDeg!) : null;
+  const measuredMotion = m?.motion;
+  const shotList = useMemo(() => {
+    const out: { key: ShotKey; deg: number }[] = fixedShotDeg !== null ? [{ key: 'fixed', deg: fixedShotDeg }] : [];
+    (motion ?? []).forEach((g, i) => {
+      const p = g.role === 'turret' ? measuredMotion?.find((q) => q.group === i) : undefined;
+      if (p) out.push({ key: i, deg: turretShotDeg(g, p) });
+    });
+    return out;
+  }, [motion, measuredMotion, fixedShotDeg]);
+  // each shot as drawn in the preview, in the order a click on an arrow reports it
+  const shotArrowList = m && doc ? shotArrows(motion ?? [], m.motion ?? [], doc.mech, fixedShotDeg) : [];
+  // a shot is an overlay on its row (`setAim`): a found turret stays found. Every press is its own undo step
+  const setShot = (key: ShotKey, deg: number): void => {
+    if (key === 'fixed') {
+      if (doc?.mech) update((d) => (d.mech ? { ...d, mech: setFixedYaw(d.mech, deg) } : d), SHOT_EDIT);
+      return;
+    }
+    const p = measuredMotion?.find((q) => q.group === key);
+    if (!motion?.[key] || !p) return;
+    const next = setAim(motion, key, turretAimFor(p, deg));
+    update((d) => ({ ...d, setup: { ...d.setup, motion: next } }), SHOT_EDIT);
+  };
+  const flipShot = (key: ShotKey): void => {
+    if (key === 'fixed') {
+      if (fixedShotDeg !== null) update((d) => (d.mech ? { ...d, mech: flipFixedYaw(d.mech, fixedShotDeg) } : d), SHOT_EDIT);
+      return;
+    }
+    if (!motion?.[key] || !measuredMotion?.some((q) => q.group === key)) return;
+    const next = setAim(motion, key, flipAim(motion[key].aimDeg));
+    update((d) => ({ ...d, setup: { ...d.setup, motion: next } }), SHOT_EDIT);
+  };
+  // the rows changed under the open row or Shot entry (Undo, Redo, Find moving parts, a launcher switch): it
+  // follows its part, or closes when the part is gone; each turret's turn is remembered for the next search
+  useEffect(() => {
+    const prev = motionSeen.current;
+    motionSeen.current = motion;
+    if (motion) aimMemo.current = rememberAims(aimMemo.current, motion);
+    if (!prev || !motion || prev === motion) return;
+    setActiveMotion((i) => followRow(prev, motion, i));
+    setOpenShot((k) => {
+      if (k === null || k === 'fixed') return k;
+      const j = followRow(prev, motion, k);
+      return j !== null && motion[j]?.role === 'turret' ? j : null;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [motion]);
   // a selected row is being edited: a click in the preview adds or takes out its parts
   const picking = step === MOVING_STEP && activeMotion !== null && !!motion?.[activeMotion];
+  // what was hidden to reach a part comes back when the picking ends
+  useEffect(() => {
+    if (picking) return;
+    setHiddenSet((h) => (h.bodies.length ? NO_HIDDEN : h));
+    setHideMode(false);
+  }, [picking]);
   // a click in the preview: the part under it (and, for something that spins, its axle; for the rest,
   // what is mounted on it) joins the group being picked, or leaves it when it is already in it.
   // A body belongs to one moving part at a time.
-  const onPickBody = (body: number, shift: boolean): void => {
+  const onPickBody = (body: number, shift: boolean, alt = false, shot?: number): void => {
     if (deletePicking) return onSelectBody(body, shift);
+    if (step === MOVING_STEP && !picking && motion) {
+      // not picking: a click on a part opens its row (a turret, its Shot), and one on a shot's arrow its Shot
+      if (shot !== undefined) {
+        const s = shotArrowList[shot];
+        if (s) {
+          setActiveMotion(null);
+          setOpenShot(s.turret ?? 'fixed');
+        }
+        return;
+      }
+      const r = motion.findIndex((g) => g.bodies.includes(body));
+      if (r < 0) return;
+      setPlaying(false);
+      if (motion[r].role === 'turret' && shotList.some((x) => x.key === r)) {
+        setActiveMotion(null);
+        setOpenShot(r);
+      } else {
+        setOpenShot(null);
+        setActiveMotion(r);
+        setPickTarget('bodies');
+        setMotionPose('start');
+      }
+      return;
+    }
     if (!picking || !normalised || !motion || activeMotion === null) return;
+    // hiding what is in the way: the whole solid the part is in
+    if (alt || hideMode) {
+      const take = peers ? peers(body) : [body];
+      setHiddenSet((h) => hideMore(h, model, take));
+      return;
+    }
     const g = motion[activeMotion];
     if (pickTarget === 'axis') {
       // naming a joint's axle (or a slide's rail): one click, and the picking ends
-      setMotion(motion.map((o, i) => (i === activeMotion ? { ...o, axis: 'part' as const, axisBody: body, found: undefined } : o)));
+      setMotion(editMotion(motion, activeMotion, { axis: 'part', axisBody: body }));
       setActiveMotion(null);
+      return;
+    }
+    if (pickTarget === 'pivot') {
+      // naming a ramp's or a fold's hinge pin (`planFolds` hinges it on that body's box centre): one click, and
+      // the row goes back to picking its parts
+      setMotion(pickHingePin(motion, activeMotion, body));
+      setPickTarget('bodies');
       return;
     }
     const parts = detectParts();
@@ -1553,7 +1687,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     const next = motion.map((o, i) => {
       if (i === activeMotion) {
         const bodies = leaving ? o.bodies.filter((b) => !set.has(b)) : [...new Set([...o.bodies, ...take])].sort((a, b) => a - b);
-        return { ...o, bodies, found: undefined };
+        return editRow(o, { bodies });
       }
       return leaving ? o : { ...o, bodies: o.bodies.filter((b) => !set.has(b)) };
     });
@@ -1765,9 +1899,22 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         playing: playing && step === MOVING_STEP && !picking,
         highlight: playing ? null : highlight,
         picking: picking || deletePicking,
+        selectable: step === MOVING_STEP && !picking,
+        hidden: picking ? hiddenBodies : null,
         peers,
+        // the selected row runs alone with its axle drawn; under reduced motion it is held at the end asked for
+        focus: picking && activeMotion !== null ? { row: activeMotion, pose: reducedMotion ? motionPose : ('loop' as const) } : null,
+        shots:
+          step === MOVING_STEP || step === REVIEW_STEP
+            ? shotArrowList.map((s) => ({ at: s.at, deg: s.deg, on: step === MOVING_STEP && openShot === (s.turret ?? 'fixed') }))
+            : null,
       }
     : null;
+  // DEV BUILDS ONLY (the offscreen editor probe, `scripts/cadfieldprobe.cjs --phases edit`): what the editor holds
+  // after each render. Vite drops the block from a production build (checked by grepping `dist` for the name)
+  if (import.meta.env.DEV) {
+    (window as unknown as { __dsimImportProbe?: unknown }).__dsimImportProbe = { doc, parts: m?.motion ?? null, spec: built?.spec ?? null, shots: shotList, history: { undo: toUndo?.label ?? null, redo: toRedo?.label ?? null } };
+  }
   /** a placement handle dragged in the 3D view: one undo step per handle, the way the map's drag is */
   const gizmo = {
     select: setSelHandle,
@@ -1803,7 +1950,10 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
             : COPY.legend.mech({ intake: !!doc.mech?.intakes?.length, shooter: !!doc.mech?.shooter, place: !!doc.mech?.place })
           : step === MOVING_STEP
             ? motion?.length
-              ? COPY.legend.moving
+              ? // the selected part's tint is not drawn while it is out of its start pose
+                picking && (!reducedMotion || motionPose === 'end')
+                ? COPY.legend.movingFocus
+                : COPY.legend.moving
               : null
             : null;
 
@@ -1841,7 +1991,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     built && m ? (
       <MotionPanel
         countOf={countOf}
-        rampOk={game === 'biobuzz' && bbIntakeKindOf(built.spec) === 'ramp'}
+        game={game}
         groups={motion ?? []}
         parts={m.motion ?? []}
         active={picking ? activeMotion : null}
@@ -1851,9 +2001,23 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         onActive={(i, target = 'bodies') => {
           setActiveMotion(i);
           setPickTarget(target);
+          if (i !== activeMotion) setMotionPose('start');
           if (i !== null) setPlaying(false);
         }}
         onChange={setMotion}
+        onAdd={addMotionPart}
+        shots={shotList}
+        shot={openShot}
+        onShotOpen={setOpenShot}
+        onShot={setShot}
+        onFlip={flipShot}
+        hidden={hiddenBodies.length}
+        hideMode={hideMode}
+        onHideMode={setHideMode}
+        onShowAll={() => setHiddenSet(NO_HIDDEN)}
+        reduced={reducedMotion}
+        pose={motionPose}
+        onPose={setMotionPose}
         hood={doc?.setup.hood}
         onHood={(next) => update((d) => ({ ...d, setup: { ...d.setup, hood: next } }), { label: COPY.edits.findMoving })}
         onRefind={refindMotion}
@@ -1946,7 +2110,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       <h1 className="ds-h1">{title}</h1>
 
       <div className="ds-import">
-        <div className="ds-import-in">
+        <div className={`ds-import-in${step === MOVING_STEP && hasModel ? ' moving' : ''}`}>
         <nav className="ds-tabs ds-import-steps" aria-label={COPY.stepsAria} data-padnav-sections>
           {COPY.steps.map((label, i) => (
             <button

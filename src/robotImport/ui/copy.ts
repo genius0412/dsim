@@ -23,10 +23,10 @@ const ROLE_NAME: Record<MotionRole, string> = {
 };
 /** what each kind is called where a player picks one to add */
 const ADD_KIND: Partial<Record<MotionRole, string>> = {
-  fold: 'A part that folds out',
-  spin: 'Something else that spins',
-  swing: 'An arm or flap that swings',
-  slide: 'A lift or a slide',
+  fold: 'Folding part',
+  spin: 'Spinning part',
+  swing: 'Swinging arm',
+  slide: 'Lift or slide',
 };
 const CORNER_NAME = ['Front-left wheel', 'Front-right wheel', 'Back-left wheel', 'Back-right wheel'];
 /** a count of CAD solids (`SolidIndex.count`); null: not known (a STEP import read before 2026-12-16), so no number */
@@ -80,6 +80,8 @@ export const COPY = {
     placement: 'move a placement',
     resetPlacement: 'reset the placement',
     addMoving: 'add a moving part',
+    addRamp: 'add a ramp',
+    shot: 'turn the shot',
     findMoving: 'find the moving parts',
     rename: 'rename the robot',
     teamNumber: 'change the team number',
@@ -307,6 +309,7 @@ export const COPY = {
       ['Arrow: the front.', has.intake ? 'Green bar: the intake.' : '', has.shooter ? 'Orange: the launcher.' : '', has.place ? 'Purple: where it places.' : ''].filter(Boolean).join(' '),
     mechEdit: 'Click the green bar or the orange and purple marks to pick one. Drag an arrow to move it. G grabs, then X, Y or Z locks an axis. Esc puts it back.',
     moving: 'Blue: the selected part. Orange: the other moving parts.',
+    movingFocus: 'Line: its axle or hinge.',
     deleting: 'Blue: the selected parts. Orange: the parts left out of the footprint.',
     apart: 'Orange: the parts left out of the footprint.',
     floating: 'Blue: the parts offered for deleting.',
@@ -381,13 +384,12 @@ export const COPY = {
   cadNoLift: 'no box tube',
   cadLift: (count: number, cell: string) => `${count > 1 ? `a box tube (${count} slides)` : 'a box tube'} at the ${cell.replace(/^(front|back)(left|right)$/, '$1 $2')}`,
   cadHandLoaded: 'no intake (loaded by hand)',
-  movingHint: 'Select a part to see it in the preview and change it.',
-  movingNone: 'Nothing moves yet. Find moving parts looks for the wheels, rollers, flywheels and a turret.',
+  movingNone: 'Nothing moves yet.',
   motionRole: (role: MotionRole, corner?: number) =>
     role === 'wheel' && corner !== undefined ? (CORNER_NAME[corner] ?? ROLE_NAME.wheel) : (ROLE_NAME[role] ?? 'Moving part'),
   motionSummary: (role: MotionRole, n: PartCount, p: MotionPart | undefined, found: boolean) => {
     const parts = n === null ? 'Parts' : nParts(n);
-    if (!p || typeof p !== 'object') return `${parts}. Couldn’t find how it turns, so it stays still. Add its round part.`;
+    if (!p || typeof p !== 'object') return `${parts} · no axle found`;
     const what =
       role === 'ramp' || role === 'fold'
         ? `${parts}, deploys ${Math.round((p.deploy * 180) / Math.PI)}°`
@@ -396,27 +398,24 @@ export const COPY = {
           : role === 'slide'
             ? `${parts}, slides ${Number((p.amount ?? 0).toFixed(2))} in`
             : parts;
-    return found ? `${what} · found automatically` : what;
+    return found ? `${what} · found` : what;
   },
-  motionEmpty: 'No parts yet. Click them in the preview.',
+  motionEmpty: 'No parts yet',
   hoodRow: 'Hood',
-  hoodSummary: (n: PartCount, lo: number, hi: number) => `${n === null ? 'Parts' : nParts(n)}, tilts ${Math.round(lo)}° to +${Math.round(hi)}° with the aim`,
+  hoodSummary: (n: PartCount, lo: number, hi: number) => `${n === null ? 'Parts' : nParts(n)}, tilts ${Math.round(lo)}° to +${Math.round(hi)}°`,
   motionEdit: 'Edit',
   motionDone: 'Done',
-  motionPickHint: (role: MotionRole) =>
-    role === 'wheel' || role === 'roller' || role === 'flywheel' || role === 'spin'
-      ? 'Click a part in the preview to add it or take it out. A click takes everything on that axle; Shift-click takes one part.'
-      : 'Click a part in the preview to add it or take it out, with what is mounted on it. Shift-click takes one part.',
-  motionReverse: (role: MotionRole) => (role === 'swing' ? 'Swings the other way' : role === 'slide' ? 'Slides the other way' : 'Turns the other way'),
+  motionPickHint: 'Click: add or remove. Shift-click: one part.',
+  motionReverse: (role: MotionRole) => (role === 'turret' ? 'Reverse rotation' : role === 'swing' ? 'Swings the other way' : role === 'slide' ? 'Slides the other way' : 'Turns the other way'),
   motionRemove: 'Remove',
   motionRemoveAria: (label: string) => `Remove ${label}`,
   motionFileAria: 'How the file shows it',
-  motionFile: { deployed: 'File shows it deployed', folded: 'File shows it folded' },
+  motionFile: { deployed: 'In the file: Deployed', folded: 'In the file: Folded' },
   motionFoldBy: 'Folds up by',
   motionDeployBy: 'Deploys by',
   motionFind: 'Find moving parts',
   motionFinding: 'Looking for moving parts…',
-  motionPickAxisHint: 'Click the part it turns about or slides along: an axle, a pin, a rail.',
+  motionPickAxisHint: 'Click its axle or rail.',
   motionDriveLabel: 'Moved by',
   motionDrives: { intake: 'Intake', shooter: 'Launcher', fire: 'Each shot', ramp: 'Ramp', drive: 'Driving', always: 'Always', place: 'Placing' } as const,
   motionGearedShort: 'Its gearing',
@@ -433,11 +432,27 @@ export const COPY = {
   motionRatio: 'Ratio',
   motionRides: 'Rides on',
   motionNone: 'Nothing',
-  motionAddCap: 'Add a moving part',
-  motionAddPick: 'Choose what it is…',
   motionAddKind: (role: MotionRole) => ADD_KIND[role] ?? ROLE_NAME[role] ?? 'Moving part',
   motionPlay: 'Play',
   motionStop: 'Stop',
+  motionSections: { drive: 'Drive', intake: 'Intake', launcher: 'Launcher', other: 'Other' } as const,
+  motionAddTo: (section: string) => `Add to ${section}`,
+  motionAdd: 'Add',
+  motionShot: 'Shot',
+  motionShotOf: (name: string) => `Shot · ${name}`,
+  motionShoots: 'Shoots',
+  motionSides: { front: 'Front', left: 'Left', back: 'Back', right: 'Right' } as const,
+  motionAngle: 'Angle',
+  motionDeg: (deg: number) => `${deg}°`,
+  motionFlipShot: 'Flip',
+  motionPivotPick: 'Pick hinge pin',
+  motionPivotAgain: 'Change hinge pin',
+  motionPivotHint: 'Click its hinge pin.',
+  motionHide: 'Hide parts',
+  motionShowAll: 'Show all',
+  motionPose: 'Pose',
+  motionPoses: { start: 'Start', end: 'End' } as const,
+  motionRampIntake: 'Intake: Deployable ramp',
   tuneDrive: 'Practice tuning',
   tuneMech: 'Mechanism tuning',
   tuneHint: 'Set these to match your real robot. They play in solo practice, Free Drive and the test drive; online rooms use the calculated numbers.',

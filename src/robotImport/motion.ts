@@ -8,6 +8,7 @@
  * drive wheels from the floor contacts, grows a click on one body into everything on its axle, and
  * FOLDS a ramp the file shows deployed, so the footprint that is measured is the starting one.
  */
+import { turretFaceFromWheel } from './turretFace';
 import type { DrivetrainType, Vec2 } from '../types';
 import type { MeshPart } from './geometry';
 import { floatsAndStrays, strayParts } from './floating';
@@ -5986,6 +5987,8 @@ export function planFolds(parts: readonly MeshPart[], motion: readonly MotionGro
         // not the roller whose shaft it swings on (`axisBody`): turning with it, that roller's own
         // tubing swung round by the whole deploy angle
         if (oi === gi || !isSpin(o.role) || !o.bodies.length || (g.axisBody !== undefined && o.bodies.includes(g.axisBody))) return false;
+        // a part the player put on another row rides that row's plan only (`rideOn`, below)
+        if (o.rideOn !== undefined && o.rideOn !== gi) return false;
         // a drive wheel row never rides a fold (by touch or by a shaft through it), unless it was found at
         // guessed spots and no wheels are placed (2026-12-19, review: a shaft through a fold's plates took a
         // wheel row; how the wheels were set says so, not how many corner rows were found)
@@ -6002,6 +6005,19 @@ export function planFolds(parts: readonly MeshPart[], motion: readonly MotionGro
         riders.push(oi);
         bodies.push(...o.bodies);
       }
+    }
+    // ⚠️ A PART THE PLAYER PUT ON IT RIDES IT, whatever the geometry says (`rideOn`, 2026-12-20): it folds with it
+    // into the starting pose, as `deriveMotion` hangs it on it, and so does what rides that part in turn (a roller
+    // on an arm on the fold). A hinged part on a hinged part is left to its own fold
+    for (let grew = true; grew; ) {
+      grew = false;
+      motion.forEach((o, oi) => {
+        if (oi === gi || riders.includes(oi) || isHinge(o.role) || !o.bodies.length || o.rideOn === undefined) return;
+        if (o.rideOn !== gi && !riders.includes(o.rideOn)) return;
+        riders.push(oi);
+        bodies.push(...o.bodies);
+        grew = true;
+      });
     }
     // the hinge. Deployed: at the part's innermost point along u, at the height of what is there.
     // Folded (standing up): at its foot, where the lowest band of it is.
@@ -7081,7 +7097,16 @@ export function contactIndex(parts: readonly MeshPart[]): ContactIndex {
 export function foldKey(motion: readonly MotionGroup[] | undefined): string {
   if (!motion || !motion.some((g) => isHinge(g.role) && g.bodies.length)) return '';
   return JSON.stringify(
-    motion.map((g) => (isHinge(g.role) ? [g.role, g.bodies, g.filePose ?? 'deployed', g.foldDeg ?? null, g.deployDeg ?? null, ...(g.axisBody !== undefined ? [g.axisBody] : [])] : isSpin(g.role) ? [g.bodies] : [])),
+    // (a part the player put on another rides a fold whatever it is: `planFolds`)
+    motion.map((g) =>
+      isHinge(g.role)
+        ? [g.role, g.bodies, g.filePose ?? 'deployed', g.foldDeg ?? null, g.deployDeg ?? null, ...(g.axisBody !== undefined ? [g.axisBody] : [])]
+        : g.rideOn !== undefined
+          ? [g.bodies, 'on', g.rideOn]
+          : isSpin(g.role)
+            ? [g.bodies]
+            : [],
+    ),
   );
 }
 
@@ -7244,14 +7269,40 @@ export function deriveMotion(modelParts: readonly MeshPart[], motion: readonly M
     out[i].axis = flipped.get(i) ? scale(lead, -1) : [...lead];
   };
   out.forEach((_, i) => align(i, 0));
-  // a turret's throw at rest, from its row's (`turretThrow`): off the way its lead flywheel stands now
+  // a turret's throw at rest: its row's (`turretThrow`), off the way its lead flywheel stands now, else the guess off
+  // its largest flywheel (`turretGuessFace`), turned by the player's `aimDeg`. Stored as its `face` whenever it is
+  // known, so the 3D match draws what the editor shows and never guesses again from where the bake put the pivot
   out.forEach((p, i) => {
-    const f = p.role === 'turret' ? motion[p.group]?.face : undefined;
-    if (f === undefined || !Number.isFinite(f)) return;
-    const off = leadFlywheelOff(out, i);
-    if (off) p.face = wrapPi(Math.atan2(off[1], off[0]) + (f * Math.PI) / 180);
+    if (p.role !== 'turret') return;
+    const row = motion[p.group];
+    const f = row?.face;
+    let found: number | undefined;
+    if (f !== undefined && Number.isFinite(f)) {
+      const off = leadFlywheelOff(out, i);
+      if (off) found = wrapPi(Math.atan2(off[1], off[0]) + (f * Math.PI) / 180);
+    }
+    const known = found ?? turretGuessFace(out, i) ?? undefined;
+    const base = known ?? 0;
+    const aim = row?.aimDeg;
+    if (aim !== undefined && Number.isFinite(aim)) p.face = wrapPi(base + (aim * Math.PI) / 180);
+    else if (known !== undefined) p.face = known;
+    p.throwDir = base;
   });
   return out;
+}
+
+/**
+ * A TURRET'S FACING GUESSED FROM ITS LARGEST FLYWHEEL (`turretFaceFromWheel`, the one rule the 3D scene's fallback
+ * also uses), on measured parts: its flywheels are the ones that ride it directly. Null when none rides it or the
+ * rule says none: the turret then throws toward the robot's front, as the file has it.
+ */
+export function turretGuessFace(parts: readonly MotionPart[], ti: number): number | null {
+  const t = parts[ti];
+  if (!t || t.role !== 'turret') return null;
+  let fly: MotionPart | null = null;
+  for (const p of parts) if (p.role === 'flywheel' && p.parent === ti && (!fly || p.radius > fly.radius)) fly = p;
+  if (!fly) return null;
+  return turretFaceFromWheel({ x: t.pivot[0], y: t.pivot[1] }, { x: fly.pivot[0], y: fly.pivot[1] }, { x: fly.axis[0], y: fly.axis[1] });
 }
 
 /** a shot this far off upright in plan (a share of its direction) has a facing `turretThrow` reads */

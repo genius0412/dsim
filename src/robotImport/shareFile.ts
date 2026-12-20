@@ -144,10 +144,31 @@ const num = (v: unknown): boolean => v === undefined || Number.isFinite(v);
  * player's, and these index each other (`follows`, `rideOn`) and name bodies, so a damaged one is
  * refused rather than read: every role and choice known, every number finite, every body an id, every
  * index another row's, and at most 64 rows (the stored mesh numbers its moving parts below 64).
- * Fields the editor does not write are not looked at.
+ * Fields the editor does not write are not looked at. `foundAs` (the found values of the fields a player changed)
+ * holds only those fields, each absent (`null`) or a value the row itself could hold.
  */
 export function isMotionList(v: unknown): boolean {
   const row = (r: unknown, self: number): boolean => Number.isInteger(r) && (r as number) >= 0 && (r as number) < (v as unknown[]).length && r !== self;
+  // each field the editor writes on a row, absent allowed
+  const FIELD: Record<string, (x: unknown, i: number) => boolean> = {
+    role: (x) => x === undefined || MOTION_ROLES.includes(x as MotionRole),
+    bodies: (x) => x === undefined || (Array.isArray(x) && x.every(isBody)),
+    flip: (x) => oneOf(x, [true, false]),
+    corner: (x) => oneOf(x, [0, 1, 2, 3]),
+    guessed: (x) => oneOf(x, [true]),
+    filePose: (x) => oneOf(x, ['deployed', 'folded']),
+    drive: (x) => oneOf(x, MOTION_DRIVES),
+    axis: (x) => oneOf(x, ['forward', 'left', 'up', 'part']),
+    axisBody: (x) => x === undefined || isBody(x),
+    foldDeg: num,
+    deployDeg: num,
+    amount: num,
+    face: num,
+    aimDeg: num,
+    follows: (x, i) => x === undefined || (isObj(x) && row(x.group, i) && Number.isFinite(x.ratio)),
+    rideOn: (x, i) => x === undefined || row(x, i),
+  };
+  const foundAs = (f: unknown, i: number): boolean => f === undefined || (isObj(f) && Object.entries(f).every(([k, x]) => k in FIELD && (x === null || (x !== undefined && FIELD[k](x, i)))));
   return (
     Array.isArray(v) &&
     v.length <= 64 &&
@@ -156,21 +177,10 @@ export function isMotionList(v: unknown): boolean {
         isObj(g) &&
         MOTION_ROLES.includes(g.role as MotionRole) &&
         Array.isArray(g.bodies) &&
-        g.bodies.every(isBody) &&
-        oneOf(g.flip, [true, false]) &&
+        Object.keys(FIELD).every((k) => FIELD[k](g[k], i)) &&
         oneOf(g.found, [true, false]) &&
-        oneOf(g.corner, [0, 1, 2, 3]) &&
-        oneOf(g.guessed, [true]) &&
-        oneOf(g.filePose, ['deployed', 'folded']) &&
-        oneOf(g.drive, MOTION_DRIVES) &&
-        oneOf(g.axis, ['forward', 'left', 'up', 'part']) &&
-        (g.axisBody === undefined || isBody(g.axisBody)) &&
-        num(g.foldDeg) &&
-        num(g.deployDeg) &&
-        num(g.amount) &&
-        num(g.face) &&
-        (g.follows === undefined || (isObj(g.follows) && row(g.follows.group, i) && Number.isFinite(g.follows.ratio))) &&
-        (g.rideOn === undefined || row(g.rideOn, i)),
+        oneOf(g.edited, [true]) &&
+        foundAs(g.foundAs, i),
     )
   );
 }

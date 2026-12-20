@@ -1686,6 +1686,82 @@ the live nodes for each drivetrain and for a saved six-wheel import.
   closed by a tolerance: the one measured stops many belt pitches short, partly off the pulley's
   plane, far past any gap a real belt leaves.
 
+### Editing moving parts by hand (Phase 1, 2026-12-20, with its two review rounds)
+
+The Moving parts step is the player's way to correct what the finder read. Logic in `ui/motionList.ts`
+(DOM-free); `MotionPanel.tsx` draws it and `ImportEditor.tsx` calls it. Smoke: 'import moving list:'.
+- **Groups.** Rows show under Drive · Intake · Launcher · Other (`sectionOf`, `motionSections`), in storage
+  order. A wheel is Drive, a roller or ramp Intake, a flywheel or turret Launcher; a part with no group of its
+  own takes the group of what it is geared to, else what it rides, else Other. A roller geared to or riding a
+  launcher part is Launcher. Every group folds from its header, which shows its count; Drive starts folded, and
+  a group holding the open row cannot fold. Each group's **Add** button opens a menu of its kinds (`addKinds`);
+  the same width in every group, opening above itself when there is no room under it. Arrow keys move in the
+  menu only; Enter or Space adds one row; Escape closes it and focus returns to the button.
+- **Click to select.** Outside a pick mode a part clicked in the 3D view opens its row and scrolls it into
+  view; a turret, or its shot arrow, opens its Shot entry (`PreviewState.selectable`, `shotAt`). When Undo,
+  Redo, Find moving parts or a launcher switch changes other rows, the open row and the open Shot follow their
+  PARTS (an edit of the open row alone, a pick included, keeps it open; `followRow`: the row of the same kind sharing most of its bodies, its own index on a tie), so two rows
+  of one kind that swap parts swap with them; a row with no parts yet, or emptied by a pick, keeps its index
+  while that row is still of its kind; otherwise it closes.
+- **One part runs.** Selecting a row loops that part alone (and what is geared to it or rides it) with its
+  axle, hinge or rail drawn as a thin line through its pivot (`PreviewState.focus`). The loop RESTS while the
+  pointer is over the view, so a click picks a part where it is drawn; the tints are hidden while the part is
+  out of its start pose, and the legend then names only the line. Under prefers-reduced-motion nothing loops:
+  hinged, swing and slide rows get Start/End.
+- **Hide what is in the way.** While picking parts or a hinge pin, Hide parts then a click (or Alt-click)
+  hides the clicked part and what is solid with it; Show all brings them back and hands focus to Hide parts.
+  Hidden parts are editor state, not an edit: never undone, never saved, cleared when picking ends
+  (`PreviewState.hidden`), and kept with the model they were hidden on (`HiddenParts`, `hiddenOn`), so a
+  Detail change landing while a row is picked hides nothing in the new read, whose bodies are numbered anew.
+- **The shot.** A Shot entry follows each turret row; a fixed launcher with a facing gets one first in
+  Launcher. Shoots (Front/Left/Back/Right, exactly 0, 90, 180, −90), Angle (the arrow keys step 15°, a
+  typed angle is kept to the whole degree; shown to 0.1°, −179.9 to 180, never −180) and Flip (+180°). A turret's turn is `MotionGroup.aimDeg`, degrees from the way it throws AS
+  FOUND: its row's `face` when there is one, else `turretGuessFace`, else the front. ONE rule for the guess:
+  `turretFace.ts` (`turretFaceFromWheel`, from a pivot to the largest flywheel on the turret), which the
+  editor's `turretGuessFace` and the 3D scene's fallback (`renderImported`, for a robot baked before the guess
+  was stored) both call. The editor passes the turret's ring pivot, the scene the turret node's place, which
+  `turretOnRing` sets on the ring: the two agree while the launcher sits on its ring. `deriveMotion` now
+  stores the guess as `MotionPart.face`, so a robot baked from here on draws the editor's own answer.
+  With `aimDeg` set the face is found + aim. Aims are kept to 1e-6°, so a Flip and a Flip back are exact and
+  a turn of 0 is no `aimDeg` at all. `MotionPart.throwDir` is the found way, editor only and never baked.
+  A Shot edit is an OVERLAY (`setAim`): the row stays `found`. A launcher switch and Find moving parts land
+  through `carryAims(rows, rememberAims(memo, rows))`. The memory is by turret PARTS (`TurretAim`): a found
+  turret takes the turn of the remembered turret sharing most of its bodies, so each turn returns to the
+  turret it was set on, also when Double → Turret leaves the second turret rather than the first. Each Shot press is its own undo step (`SHOT_EDIT` has no
+  coalescing key). A fixed launcher's Shot writes `mech.shooterYawDeg`, the field Mechanisms' Facing edits.
+  `shotArrows` counts only turret rows with parts, as the bake assigns heads. In 2D a turret is drawn by the
+  sim's aim, so its Flip shows in the 3D match and in the editor's arrows; a fixed launcher's shot moves the
+  sim's shot, 2D and 3D alike.
+- **Add a ramp.** BIOBUZZ always offers Ramp under Intake. On a build whose intake is not a ramp, the row
+  and the builder's own intake patch (`rampIntakePatch`, written as `Builder.send` writes it, feed and sorter
+  kept) land on ONE undo step (`addMotionRow` + `withMotionAdded`); the status says "Intake: Deployable ramp".
+  The 2D ramp keeps the game's standard length. Parts are picked by clicking them; Pick hinge pin sets only
+  `axisBody` (`pickHingePin`; `planFolds` hinges on that body's box centre); travel is Folds up by / Deploys by.
+- **Rides on** lists every other row with parts but a wheel or a flywheel, none that already rides it
+  (`rideCarriers`). `planFolds` adds a row whose `rideOn` is the fold, and what rides that row, to the fold's
+  riders; a row on another fold is in that fold's plan only, wherever it sits; a hinged row on a fold keeps
+  its own fold. `foldKey` carries `rideOn` so it re-plans.
+- **Data.** `MotionGroup.edited` means the row differs from what was found: `editRow` keeps the found values
+  of the changed fields in `foundAs`, and a row changed back is `found` again with no `edited` or `foundAs`
+  (a row saved before `foundAs` stays edited). Removing a row renumbers the row links inside `foundAs` as
+  well as the row's own (`removeMotionRow`), then compares again. `MotionGroup.aimDeg`. All optional, checked
+  by `isMotionList` (a `foundAs` holds only row fields, each `null` or a value the row itself could hold),
+  ignored by an older reader (the baked face still carries the turn). No share-version, `MOTION_FINDER` or
+  sim change.
+- **Typed numbers.** A `NumberField`'s arrow keys move by `step`; a typed value rounds to `snap`, which
+  defaults to `step` (the wheel fields at 1/16 in rely on that) (`numberCommit.ts`). Moving parts: Folds up
+  by, Deploys by, Swings by and Angle keep whole degrees (arrows 5° or 15°); Speed, Slides by and Ratio keep
+  0.01 (arrows 0.5, 0.25, 0.05). Elsewhere: the external and tank ratios keep 0.01 (arrows 0.05), the fixed
+  launcher's Facing whole degrees (arrows 15°). Placement (0.25 in), weight (0.1 lb), free speed (1 rpm),
+  wheel diameter (0.5 mm), the tune fields and the wheel fields still snap to their step.
+- **Narrow window.** On the Moving parts step below 860px the column is a flex column (a grid item cannot
+  stick past its row) and the preview sticks under the app bar (`--ds-bar-h`); its view buttons and legend
+  sit over the canvas, and every control in the list carries `scroll-margin-top: var(--ri-stuck)`, so Tab
+  focus and scroll-into-view stop under the preview.
+- **Probe hooks.** `__dsimImportProbe` (ImportEditor) and `__dsimPreviewProbe` (the preview canvas) exist only
+  under `import.meta.env.DEV`, for `cadfieldprobe.cjs --phases edit`; a production build has neither (grep `dist`).
+- **Next (Phase 3).** Picking parts and a hinge pin by keyboard.
+
 ## The drive motor from its name
 
 A new import's drive motor is read from the CAD's NAMES (`motorNames.ts`, the one table): a goBILDA

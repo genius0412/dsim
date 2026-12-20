@@ -41899,7 +41899,13 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     check('import UI wheels: an unknown layout in a shared file reads as unset', em.wheelLayoutOf({ ...old, wheelLayout: 'oval' as never }, nearDet) === 'rect');
     check(
       'import UI wheels: a number field left untouched commits nothing (it showed the value rounded to its step and snapped that on blur, so a Tab through a wheel field moved the wheel)',
-      /if \(raw === fmt\(value\)\) return;/.test(readFileSync('src/robotImport/ui/NumberField.tsx', 'utf8')),
+      // the rule moved into `numberCommit.ts` (2026-12-20): a wheel at 1/16 in shown to 2 decimals, its own text back
+      await (async () => {
+        const nc = await import('../src/robotImport/ui/numberCommit');
+        const r = { min: 0, max: 20, step: 1 / 16, digits: 2 };
+        return [11.3375, 5.03125, 0.0625].every((v) => nc.numberCommit(nc.numberText(v, r), { ...r, value: v }).commit === null) &&
+          /numberCommit\(/.test(readFileSync('src/robotImport/ui/NumberField.tsx', 'utf8'));
+      })(),
     );
     const offRect = em.moveWheel(w0, 0, { x: 6.3, y: 5.2 }, 'free');
     const toRect = em.layoutPatch({ wheels: offRect }, 'rect');
@@ -43940,8 +43946,8 @@ function fxImportFixed(): RobotSpec {
     );
     const { readStoredMotion } = await import('../src/robotImport/types');
     check(
-      'turret face: a row with no face derives none (the scene keeps its guess), and only a turret carries one',
-      mp[0].face === undefined && readStoredMotion({ ...scene.moving[1].info, face: 1 })?.face === undefined && readStoredMotion({ ...scene.moving[0].info, face: 7 })?.face === 7 - 2 * Math.PI,
+      'turret face: a row with no face stores the guess the scene draws (25°), so the match shows what the editor shows; only a turret carries one',
+      Math.abs((mp[0].face ?? NaN) - yaw) < 1e-6 && readStoredMotion({ ...scene.moving[1].info, face: 1 })?.face === undefined && readStoredMotion({ ...scene.moving[0].info, face: 7 })?.face === 7 - 2 * Math.PI,
       JSON.stringify(mp[0].face),
     );
   }
@@ -44570,9 +44576,9 @@ function fxImportFixed(): RobotSpec {
   const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8');
   check(
     'full detail: the preview draws `shown` and tests a click against the measured parts, never drawn; the editor hands it shownParts and bakes them, and reads a share file in the import worker, nothing simplified (source pins)',
-    /creaseParts\(state\.shown \?\? state\.parts\)/.test(pv) &&
+    /creaseParts\(visible\(state\.shown \?\? state\.parts\)\)/.test(pv) &&
       /e\.importModel\(\[file\], \{ budget: Number\.MAX_SAFE_INTEGER, signal: abort\.signal \}\)/.test(ed) &&
-      /pickModel = buildMeshGroup\(state\.parts, 'pick'\)/.test(pv) &&
+      /pickModel = buildMeshGroup\(visible\(state\.parts\), 'pick'\)/.test(pv) &&
       /const target = pickModel \?\? model;/.test(pv) &&
       /shown: normalised\.shownParts \?\? null,/.test(ed) &&
       /modelParts: normalised\.shownParts \?\? normalised\.modelParts,/.test(ed),
@@ -51885,7 +51891,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     const lines = [X.motionSummary('wheel', null, undefined, false), X.edits.deleteParts(null), X.edits.leaveOut(null), X.partsState(null, 0, 0), X.apartWarn(null), X.floating(null, 1, 2), X.motionSummary('wheel', 115, undefined, false)];
     check(
       'part counts not known: the lines say parts with no number',
-      lines[0].startsWith('Parts.') && lines[1] === 'delete parts' && lines[2] === 'leave parts out of the footprint' && lines[3] === 'Some selected' && lines[4].startsWith('Parts left out') && lines[5].startsWith('Parts float') && lines[6].startsWith('115 parts'),
+      lines[0] === 'Parts · no axle found' && lines[1] === 'delete parts' && lines[2] === 'leave parts out of the footprint' && lines[3] === 'Some selected' && lines[4].startsWith('Parts left out') && lines[5].startsWith('Parts float') && lines[6].startsWith('115 parts'),
       JSON.stringify(lines),
     );
   }
@@ -53342,6 +53348,590 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
         !em.rereadAsks(em.rereadLoses(em.handChoices(restored))) &&
         em.plateKept(after, true) && !em.plateKept(after, false) && !em.plateKept(restored, false) && !em.plateKept(read, true),
       JSON.stringify({ keep, removed: restored.setup.removed }),
+    );
+  }
+}
+
+// IMPORTER: EDITING MOVING PARTS BY HAND, PHASE 1 (2026-12-20). The list grouped Drive · Intake · Launcher ·
+// Other (`motionSections`); a turret's shot turned from the way it throws as found (`aimDeg`), with a stored face,
+// without one, with no flywheel, and on each turret of a double; a ramp added by hand making the intake a ramp on
+// ONE undo step; a part the player puts on a fold folding with it (`planFolds`); and the new row fields in old
+// and new share readers. Synthetic geometry, robot-local inches.
+{
+  const synth = await import('./robot-import/synthRobot');
+  const motion = await import('../src/robotImport/motion');
+  const ml = await import('../src/robotImport/ui/motionList');
+  const share = await import('../src/robotImport/shareFile');
+  const oldShare = await import('./robot-import/oldShareFile');
+  const geo = await import('../src/robotImport/geometry');
+  const H = await import('../src/robotImport/ui/editorHistory');
+  const { COPY } = await import('../src/robotImport/ui/copy');
+  const { storedSceneOf } = await import('../src/robotImport/engine/bakeScene');
+  const { readStoredMotion } = await import('../src/robotImport/types');
+  const { bbIntakeKindOf, bbLauncherOf } = await import('../src/games/biobuzz/mechs');
+  const { BB_DEFAULT_SPEC } = await import('../src/games/biobuzz/coerce');
+  const { BB_HOOD_DEFAULT_DEG } = await import('../src/games/biobuzz/config');
+  const { coerceSpec, DEFAULT_SPEC } = await import('../src/sim/spawn');
+  type V3 = import('./robot-import/synthRobot').V3;
+  type P = import('../src/robotImport/geometry').MeshPart;
+  type Row = import('../src/robotImport/types').MotionGroup;
+  const J = (v: unknown): string => JSON.stringify(v);
+  const grey: V3 = [0.6, 0.6, 0.6];
+  const deg = Math.PI / 180;
+  const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+  const sameAngle = (a: number | undefined, b: number): boolean => a !== undefined && Math.abs(wrap(a - b)) < 1e-4;
+
+  // a turret on a ring at x = `cx` with a flywheel 2 in off its axis along `yaw` (the turret-face scene's build)
+  const turretAt = (cx: number, yaw: number): ReturnType<typeof synth.synthParts> => {
+    const T = (v: V3): V3 => [v[0] + cx, v[1], v[2]];
+    const ring = [synth.cylZ('ring', grey, 0, 0, 3, 8, 8.25, 72), synth.box('plate', grey, -1, 1, -1, 1, 8.25, 8.5), synth.box('side', grey, -1, 1, -3, -2.8, 8.25, 12)];
+    const fly = [synth.cylY('disc', [0.1, 0.8, 0.2], 0, 0, 1.4, -0.5, 0.5, 64), synth.cylY('shaft', grey, 0, 0, 0.15, -2.5, 2.5, 12), synth.cylY('hub', grey, 0, 0, 0.5, -0.9, -0.5, 24)];
+    const at: V3 = [2 * Math.cos(yaw) + cx, 2 * Math.sin(yaw), 10];
+    const place = (v: V3): V3 => [v[0] * Math.cos(yaw) - v[1] * Math.sin(yaw) + at[0], v[0] * Math.sin(yaw) + v[1] * Math.cos(yaw) + at[1], v[2] + at[2]];
+    return [...synth.synthParts(ring, T), ...synth.synthParts(fly, place)];
+  };
+  const bodied = (ps: ReturnType<typeof synth.synthParts>): P[] => ps.map((p, i) => ({ ...p, body: new Uint32Array(p.positions.length / 3).fill(i) }) as unknown as P);
+  const yawA = 25 * deg;
+  const yawB = -40 * deg;
+  const one = bodied(turretAt(0, yawA));
+  const rowsOne: Row[] = [{ role: 'turret', bodies: [0, 1, 2], found: true }, { role: 'flywheel', bodies: [3, 4, 5], found: true }];
+  const turretOf = (mp: import('../src/robotImport/types').MotionPart[], row: number) => mp.find((p) => p.group === row)!;
+  const descriptor = { v: 1, id: 'c0ffee00c0ffee01', hull: [{ x: 8, y: 8 }, { x: -14, y: 8 }, { x: -14, y: -8 }, { x: 8, y: -8 }], heightIn: 13, mech: {} } as unknown as import('../src/types').ImportedRobot;
+
+  // a turret with NO stored face: it throws as guessed off its flywheel (`turretFaceFromWheel`, the 3D scene's rule
+  // too), and that guess is stored, so the match draws what the editor shows; Flip turns it 180° as an overlay
+  {
+    const mp = motion.deriveMotion(one, rowsOne, [], [0, 0, 0]);
+    const t = turretOf(mp, 0);
+    const shown = ml.turretShotDeg(rowsOne[0], t);
+    const flipped = ml.setAim(rowsOne, 0, ml.flipAim(rowsOne[0].aimDeg));
+    const mf = motion.deriveMotion(one, flipped, [], [0, 0, 0]);
+    const tf = turretOf(mf, 0);
+    const stored = storedSceneOf(one, mp, { x: 0, y: 0 }, descriptor).moving.find((m) => m.info?.role === 'turret')?.info;
+    const storedF = storedSceneOf(one, mf, { x: 0, y: 0 }, descriptor).moving.find((m) => m.info?.role === 'turret')?.info;
+    const back = ml.setAim(flipped, 0, ml.flipAim(flipped[0].aimDeg));
+    const mb = motion.deriveMotion(one, back, [], [0, 0, 0]);
+    check(
+      'import moving list: a turret with no stored face shows and stores the guess off its flywheel (25°); Flip stores aimDeg 180 and a face 180° off it, the row still found; Flip back leaves no aimDeg',
+      sameAngle(t.face, yawA) && sameAngle(t.throwDir, yawA) && Math.abs(shown - 25) < 0.05 && sameAngle(stored?.face, yawA) &&
+        flipped[0].aimDeg === 180 && flipped[0].found === true && flipped[0].edited === undefined && sameAngle(tf.face, yawA + Math.PI) && ml.shotShown(ml.turretShotDeg(flipped[0], tf)) === -155 &&
+        sameAngle(storedF?.face, yawA + Math.PI) && readStoredMotion(storedF)?.face !== undefined &&
+        !('aimDeg' in back[0]) && J(back) === J(rowsOne) && sameAngle(turretOf(mb, 0).face, yawA),
+      J({ shown, aim: flipped[0].aimDeg, face: tf.face, stored: stored?.face, back: back[0].aimDeg }),
+    );
+  }
+  // a turret WITH a stored face (read off its hood, 180° off the flywheel's stand-off): Flip turns it from there
+  {
+    const rows: Row[] = [{ ...rowsOne[0], face: 180 }, rowsOne[1]];
+    const t = turretOf(motion.deriveMotion(one, rows, [], [0, 0, 0]), 0);
+    const shown = ml.turretShotDeg(rows[0], t);
+    const flipped = ml.setAim(rows, 0, ml.flipAim(undefined));
+    const tf = turretOf(motion.deriveMotion(one, flipped, [], [0, 0, 0]), 0);
+    // Angle typed: 90 from the front
+    const typed = ml.setAim(rows, 0, ml.turretAimFor(t, 90));
+    const tt = turretOf(motion.deriveMotion(one, typed, [], [0, 0, 0]), 0);
+    check(
+      'import moving list: a turret with a stored face shows it (−155°); Flip turns the stored face to 25°, keeping the row’s face; Angle 90 stores a face of 90°',
+      sameAngle(t.face, yawA - Math.PI) && Math.abs(shown - -155) < 0.05 && flipped[0].face === 180 && sameAngle(tf.face, yawA) && sameAngle(tt.face, 90 * deg) && ml.shotShown(ml.turretShotDeg(typed[0], tt)) === 90,
+      J({ shown, flipped: tf.face, typed: tt.face }),
+    );
+  }
+  // a turret with no flywheel on it: it throws to the front; Angle turns it from there
+  {
+    const rows: Row[] = [{ role: 'turret', bodies: [0, 1, 2] }];
+    const t = turretOf(motion.deriveMotion(one, rows, [], [0, 0, 0]), 0);
+    const turned = ml.setAim(rows, 0, ml.turretAimFor(t, 90));
+    const tt = turretOf(motion.deriveMotion(one, turned, [], [0, 0, 0]), 0);
+    check(
+      'import moving list: a turret with no flywheel throws to the front (0°) and stores no face; Angle 90 stores aimDeg 90 and a face of 90°',
+      t.face === undefined && t.throwDir === 0 && turned[0].aimDeg === 90 && turned[0].edited === undefined && sameAngle(tt.face, 90 * deg),
+      J({ throwDir: t.throwDir, aim: turned[0].aimDeg, face: tt.face }),
+    );
+  }
+  // a DOUBLE turret: Flip only the second; the first is untouched in the rows, the measurement and the bake
+  {
+    const two = bodied([...turretAt(0, yawA), ...turretAt(-9, yawB)]);
+    const rows: Row[] = [...rowsOne, { role: 'turret', bodies: [6, 7, 8], found: true }, { role: 'flywheel', bodies: [9, 10, 11], found: true }];
+    const mp = motion.deriveMotion(two, rows, [], [0, 0, 0]);
+    const t2 = turretOf(mp, 2);
+    const flipped = ml.setAim(rows, 2, ml.flipAim(rows[2].aimDeg));
+    const mf = motion.deriveMotion(two, flipped, [], [0, 0, 0]);
+    const scene = storedSceneOf(two, mf, { x: 0, y: 0 }, descriptor);
+    const turrets = scene.moving.filter((m) => m.info?.role === 'turret').map((m) => m.info!);
+    const arrows = ml.shotArrows(flipped, mf, { shooter: { x: 0, y: 0, z: 11 }, shooter2: { x: -9, y: 0, z: 12 } }, null);
+    check(
+      'import moving list: on a double turret, Flip on the second turret changes only it: the first keeps its row and its guess (25°); the second stores 140°',
+      sameAngle(turretOf(mp, 0).throwDir, yawA) && sameAngle(t2.throwDir, yawB) && J(flipped.slice(0, 2)) === J(rows.slice(0, 2)) && J(flipped.slice(3)) === J(rows.slice(3)) &&
+        sameAngle(turretOf(mf, 0).face, yawA) && sameAngle(turretOf(mf, 0).throwDir, yawA) && sameAngle(turretOf(mf, 2).face, yawB + Math.PI) &&
+        turrets.length === 2 && sameAngle(turrets[0].face, yawA) && sameAngle(turrets[1].face, yawB + Math.PI) &&
+        arrows.length === 2 && Math.abs(arrows[0].deg - 25) < 0.05 && Math.abs(arrows[1].deg - 140) < 0.05 && arrows[0].at[2] === 11 && arrows[1].at[2] === 12,
+      J({ faces: mf.filter((p) => p.role === 'turret').map((p) => p.face), stored: turrets.map((t) => t.face), arrows: arrows.map((a) => a.deg) }),
+    );
+  }
+  // THE GROUPS: a part with no group of its own goes where what it is geared to or rides goes
+  {
+    const rows: Row[] = [
+      { role: 'wheel', bodies: [1], corner: 0 },
+      { role: 'wheel', bodies: [2], corner: 1 },
+      { role: 'roller', bodies: [3] },
+      { role: 'ramp', bodies: [4] },
+      { role: 'roller', bodies: [5], rideOn: 3 },
+      { role: 'turret', bodies: [6] },
+      { role: 'flywheel', bodies: [7], rideOn: 5 },
+      { role: 'roller', bodies: [8], follows: { group: 6, ratio: 0.5 } },
+      { role: 'spin', bodies: [9], follows: { group: 0, ratio: 2 } },
+      { role: 'swing', bodies: [10] },
+      { role: 'slide', bodies: [11] },
+      { role: 'spin', bodies: [12], rideOn: 10 },
+      { role: 'fold', bodies: [13] },
+    ];
+    const sec = ml.sectionOf(rows);
+    const list = ml.motionSections(rows, false);
+    const fixed = ml.motionSections(rows.filter((g) => g.role !== 'turret' && g.rideOn !== 5 && !g.follows), true);
+    check(
+      'import moving list: rows group as Drive (wheels, a gear on a wheel), Intake (rollers, the ramp, a roller on it), Launcher (turret, its flywheel, a feed roller geared to it) and Other, in their own order, with a Shot after each turret and a fixed launcher’s first',
+      J(sec) === J(['drive', 'drive', 'intake', 'intake', 'intake', 'launcher', 'launcher', 'launcher', 'drive', 'other', 'other', 'other', 'other']) &&
+        J(list.map((s) => s.id)) === J(['drive', 'intake', 'launcher', 'other']) &&
+        J(list[2].entries) === J([{ kind: 'row', index: 5 }, { kind: 'shot', turret: 5 }, { kind: 'row', index: 6 }, { kind: 'row', index: 7 }]) &&
+        J(fixed[2].entries[0]) === J({ kind: 'shot', turret: null }) && ml.motionSections([], false).every((s) => s.entries.length === 0),
+      J({ sec, launcher: list[2].entries }),
+    );
+    check(
+      'import moving list: BIOBUZZ always offers a ramp under Intake, the other games never; Drive adds nothing; Rides on lists every other row with parts but a wheel or a flywheel, and none riding it',
+      J(ml.addKinds('intake', 'biobuzz')) === J(['roller', 'ramp']) && J(ml.addKinds('intake', 'decode')) === J(['roller']) && ml.addKinds('drive', 'biobuzz').length === 0 &&
+        !ml.rideCarriers(rows, 3).includes(4) && ml.rideCarriers(rows, 4).includes(3) && ml.rideCarriers(rows, 9).length === rows.length - 4 &&
+        [0, 1, 6].every((j) => !ml.rideCarriers(rows, 2).includes(j)) && ml.rideCarriers(rows, 2).includes(5),
+      J({ r3: ml.rideCarriers(rows, 3), r9: ml.rideCarriers(rows, 9) }),
+    );
+    const removed = ml.removeMotionRow(rows, 3);
+    check('import moving list: removing a row renumbers what rides or follows the rows after it and drops what named it', removed[3].rideOn === undefined && removed[5].rideOn === 4 && removed[6].follows?.group === 5 && removed[10].rideOn === 9);
+  }
+  // ADD A RAMP on a BIOBUZZ build with a sweeper intake: the intake becomes a ramp, on ONE undo step; Undo takes
+  // back both, Redo puts back both, exactly
+  {
+    const base = coerceSpec(BB_DEFAULT_SPEC, undefined, 'biobuzz');
+    const spec0 = { ...base, bbMech: { ...base.bbMech!, intake: { ...base.bbMech!.intake, kind: 'sweeper' as const } } };
+    const rows: Row[] = [{ role: 'roller', bodies: [1, 2], found: true }];
+    const doc0 = {
+      v: 1, key: 'biobuzz:new', game: 'biobuzz', id: '0123456789abcdef', editId: null, step: 3,
+      setup: { ...geo.defaultImportSetup({ massLb: 30 }), motion: rows }, detected: null, mech: null, spec: spec0,
+      source: null, savedModel: false, created: null, sourceName: null, updated: 0,
+    } as never as Parameters<typeof H.applyEdit>[0];
+    const add = ml.addMotionRow('biobuzz', spec0, rows, 'ramp');
+    const done = H.applyEdit(doc0, undefined, (d) => ml.withMotionAdded(d, add), { label: COPY.edits.addRamp }, 1000)!;
+    const undone = H.undoDoc(done.doc, done.history, 2000)!;
+    const redone = H.redoDoc(undone.doc, undone.history, 3000)!;
+    check(
+      'import moving list: Add → Ramp on a sweeper intake adds the row and makes the intake a ramp in one step (launcher kept); Undo restores both, Redo puts back both',
+      bbIntakeKindOf(spec0) === 'sweeper' && !!add.spec && add.index === 1 && bbIntakeKindOf(done.doc.spec) === 'ramp' && done.doc.setup.motion?.length === 2 && done.doc.setup.motion[1].role === 'ramp' &&
+        bbLauncherOf(done.doc.spec, BB_HOOD_DEFAULT_DEG).kind === bbLauncherOf(spec0, BB_HOOD_DEFAULT_DEG).kind && done.history?.past.length === 1 && H.nextUndo(done.history)?.label === COPY.edits.addRamp &&
+        bbIntakeKindOf(undone.doc.spec) === 'sweeper' && J(undone.doc.spec) === J(spec0) && J(undone.doc.setup.motion) === J(rows) &&
+        J(redone.doc.spec) === J(done.doc.spec) && J(redone.doc.setup.motion) === J(done.doc.setup.motion),
+      J({ kind: bbIntakeKindOf(done.doc.spec), past: done.history?.past.length }),
+    );
+    const decode = coerceSpec(DEFAULT_SPEC, undefined, 'decode');
+    check(
+      'import moving list: a ramp on a build already a ramp, a roller, or another game changes no mechanism',
+      ml.addMotionRow('biobuzz', done.doc.spec, rows, 'ramp').spec === null && ml.addMotionRow('biobuzz', spec0, rows, 'roller').spec === null && ml.rampIntakePatch('decode', decode) === null,
+    );
+  }
+  // A PART THE PLAYER PUTS ON A FOLD FOLDS WITH IT (`rideOn`), and what rides that part too; geometry alone gives none
+  {
+    const C: V3 = [0.5, 0.5, 0.5];
+    const prisms = [
+      synth.cylZ('chassis', C, -2, 0, 6.5, 1, 6, 256),
+      synth.box('plate', C, 5, 8, -0.55, -0.4, 3.5, 5.5),
+      synth.box('plate', C, 5, 8, 0.4, 0.55, 3.5, 5.5),
+      synth.box('bar', C, 5, 5.3, -0.4, 0.4, 3.5, 3.8),
+      synth.box('arm', C, -6, -5, -0.2, 0.2, 6.2, 9),
+      synth.box('tip', C, -6, -5, -0.2, 0.2, 9, 9.5),
+    ];
+    const parts = bodied(synth.synthParts(prisms));
+    const fold: Row = { role: 'fold', bodies: [1, 2, 3] };
+    const loose: Row[] = [fold, { role: 'swing', bodies: [4] }, { role: 'spin', bodies: [5] }];
+    const riding: Row[] = [fold, { role: 'swing', bodies: [4], rideOn: 0 }, { role: 'spin', bodies: [5], rideOn: 1 }];
+    const hinged: Row[] = [fold, { role: 'fold', bodies: [4], rideOn: 0 }];
+    const [p0] = motion.planFolds(parts, loose);
+    const [p1] = motion.planFolds(parts, riding);
+    const ph = motion.planFolds(parts, hinged).find((p) => p.group === 0);
+    check(
+      'import moving list: a part set to ride a fold folds with it, and what rides that part; by geometry alone neither does; a hinged part on a fold is left to its own fold',
+      !!p0 && p0.riders.length === 0 && !!p1 && J(p1.riders) === J([1, 2]) && [4, 5].every((b) => p1.bodies.includes(b)) && p1.hinge.every((v, k) => Math.abs(v - p0.hinge[k]) < 1e-9) &&
+        !!ph && ph.riders.length === 0 && motion.foldKey(loose) !== motion.foldKey(riding),
+      J({ loose: p0?.riders, riding: p1?.riders, hinged: ph?.riders }),
+    );
+  }
+  // THE NEW ROW FIELDS IN A SHARE FILE: an old file's rows read unchanged; the new ones read by this build and
+  // by a reader from before; a damaged one refused
+  {
+    const oldRows: Row[] = [{ role: 'wheel', bodies: [1], corner: 0, found: true }, { role: 'turret', bodies: [2, 3], found: true, face: 180 }, { role: 'flywheel', bodies: [4], rideOn: 1 }];
+    const newRows: Row[] = [oldRows[0], { ...oldRows[1], found: undefined, edited: true, foundAs: { flip: null }, flip: true, aimDeg: 180 }, oldRows[2]].map((g) => JSON.parse(J(g)));
+    const setupOld = { ...geo.defaultImportSetup(), motion: oldRows };
+    const setupNew = { ...geo.defaultImportSetup(), motion: newRows };
+    const glb = share.buildGlb({ asset: { version: '2.0' }, buffers: [{ byteLength: 4 }] }, new Uint8Array(4));
+    const fileOld = share.writeShareFile(glb, { game: 'biobuzz', name: 'Old bot', spec: { ...DEFAULT_SPEC, name: 'Old bot' }, setup: setupOld });
+    const fileNew = share.writeShareFile(glb, { game: 'biobuzz', name: 'New bot', spec: { ...DEFAULT_SPEC, name: 'New bot' }, setup: setupNew });
+    const rOld = share.readShareFile(fileOld);
+    const rNew = share.readShareFile(fileNew);
+    const before = oldShare.readShareFile(fileNew);
+    check(
+      'import moving list: an old share file’s rows read unchanged; one with aimDeg, edited and foundAs reads in this build and in a reader from before, rows kept; a bad aimDeg, edited or foundAs is refused',
+      rOld.ok && J(share.coerceImportSetup(rOld.payload.setup).motion) === J(oldRows) &&
+        rNew.ok && J(share.coerceImportSetup(rNew.payload.setup).motion) === J(newRows) &&
+        before.ok && J(oldShare.coerceImportSetup(before.payload.setup).motion?.map((g) => g.bodies)) === J(newRows.map((g) => g.bodies)) &&
+        share.isMotionList(newRows) && !share.isMotionList([{ role: 'turret', bodies: [1], aimDeg: 'x' }]) && !share.isMotionList([{ role: 'turret', bodies: [1], edited: false }]) &&
+        !share.isMotionList([{ role: 'turret', bodies: [1], edited: true, foundAs: [1] }]),
+      J({ old: rOld.ok, now: rNew.ok, before: before.ok }),
+    );
+  }
+}
+
+// IMPORTER: EDITING MOVING PARTS BY HAND, PHASE 1 REVIEW (2026-12-20). The shot is an overlay that survives a
+// launcher switch and Find moving parts on the turret it was set on; its rounding never shows −180 and a Flip and a
+// Flip back are exact; Left is 90 and Right −90; the fixed launcher's shot and arrow; one undo step per press; a
+// row changed back is found again; Rides on never offers a wheel; a part on another fold is in that fold's plan
+// only; Pick hinge pin hinges the fold on the pin; the ramp patch keeps the feed and the sorter; an empty turret row
+// takes no head; the open row follows its part. Synthetic geometry.
+{
+  const synth = await import('./robot-import/synthRobot');
+  const motion = await import('../src/robotImport/motion');
+  const ml = await import('../src/robotImport/ui/motionList');
+  const em = await import('../src/robotImport/ui/editorModel');
+  const geo = await import('../src/robotImport/geometry');
+  const H = await import('../src/robotImport/ui/editorHistory');
+  const { bbIntakeFeedOf, bbNectarRejectOf, bbLauncherOf } = await import('../src/games/biobuzz/mechs');
+  const { BB_DEFAULT_SPEC } = await import('../src/games/biobuzz/coerce');
+  const { BB_HOOD_DEFAULT_DEG } = await import('../src/games/biobuzz/config');
+  const { coerceSpec } = await import('../src/sim/spawn');
+  type V3 = import('./robot-import/synthRobot').V3;
+  type P = import('../src/robotImport/geometry').MeshPart;
+  type Row = import('../src/robotImport/types').MotionGroup;
+  type MP = import('../src/robotImport/types').MotionPart;
+  const J = (v: unknown): string => JSON.stringify(v);
+  const C: V3 = [0.5, 0.5, 0.5];
+  const bodied = (ps: ReturnType<typeof synth.synthParts>): P[] => ps.map((p, i) => ({ ...p, body: new Uint32Array(p.positions.length / 3).fill(i) }) as unknown as P);
+  const part = (throwDir: number): Pick<MP, 'throwDir'> => ({ throwDir });
+
+  // THE SIDES: Left is exactly 90, Right exactly −90, Back 180, Front 0, from any found way; shown as that side
+  {
+    const bad: string[] = [];
+    for (let k = 0; k < 360; k += 7.3) {
+      const p = part(((k - 180) * Math.PI) / 180 + 1e-7 * k);
+      for (const s of ml.SHOOTS) {
+        const shown = ml.shotShown(ml.turretShotDeg({ aimDeg: ml.turretAimFor(p, s.deg) }, p));
+        if (shown !== (s.deg === -180 ? 180 : s.deg) || ml.shootsKey(shown) !== s.key) bad.push(`${k}:${s.key}:${shown}`);
+      }
+    }
+    check(
+      'import moving list: Front, Left, Back and Right set the shot to exactly 0, 90, 180 and −90 from any found way, and read back as that side',
+      J(ml.SHOOTS.map((s) => [s.key, s.deg])) === J([['front', 0], ['left', 90], ['back', 180], ['right', -90]]) && bad.length === 0 && ml.shootsKey(91) === null && ml.shootsKey(89.9) === null,
+      J(bad.slice(0, 5)),
+    );
+  }
+  // ROUNDING: never −180 shown; a Flip then a Flip back leaves aimDeg exactly as it was, absent when it was absent
+  {
+    const shownBad: number[] = [];
+    for (let d = -180.04; d <= 180.04; d += 0.01) if (ml.shotShown(d) === -180 || ml.shotShown(d) <= -180) shownBad.push(d);
+    const flipBad: string[] = [];
+    for (let k = 0; k < 973; k++) {
+      const p = part(Math.sin(k * 12.9898) * Math.PI);
+      for (const want of [undefined, 90, 37.5, -179.96, 12.345678]) {
+        const aim = want === undefined ? undefined : ml.turretAimFor(p, want);
+        const twice = ml.flipAim(ml.flipAim(aim));
+        if (twice !== aim) flipBad.push(`${k}:${want}:${aim}:${twice}`);
+        if (ml.shotShown(ml.turretShotDeg({ aimDeg: ml.flipAim(aim) }, p)) === -180) flipBad.push(`${k}:-180`);
+      }
+    }
+    check(
+      'import moving list: the shot never shows −180 (it shows 180); Flip then Flip back leaves aimDeg exactly as before, absent when it was absent, over 973 found ways',
+      ml.shotShown(-179.96) === 180 && ml.shotShown(-180) === 180 && ml.wrapDeg180(-180) === 180 && shownBad.length === 0 && flipBad.length === 0 && ml.flipAim(undefined) === 180 && ml.flipAim(180) === undefined,
+      J({ shownBad: shownBad.slice(0, 3), flipBad: flipBad.slice(0, 3) }),
+    );
+  }
+  // THE FIXED LAUNCHER: its Shot writes `shooterYawDeg`, its arrow is drawn at the launcher, and every press is its
+  // own undo step (two Flips are two steps and end where they began)
+  {
+    const mech = { shooter: { x: 1, y: 2, z: 9 }, shooterYawDeg: 0 };
+    const left = ml.setFixedYaw(mech, 90);
+    const flipped = ml.flipFixedYaw(left, 90);
+    const arrows = ml.shotArrows([], [], left, 90);
+    const doc0 = {
+      v: 1, key: 'biobuzz:new', game: 'biobuzz', id: '0123456789abcdef', editId: null, step: 3,
+      setup: geo.defaultImportSetup({ massLb: 30 }), detected: null, mech, spec: coerceSpec(BB_DEFAULT_SPEC, undefined, 'biobuzz'),
+      source: null, savedModel: false, created: null, sourceName: null, updated: 0,
+    } as never as Parameters<typeof H.applyEdit>[0];
+    const yawOf = (d: typeof doc0): number | undefined => (d.mech as { shooterYawDeg?: number } | null)?.shooterYawDeg;
+    const f1 = H.applyEdit(doc0, undefined, (d) => ({ ...d, mech: ml.flipFixedYaw(d.mech as typeof mech, yawOf(d) ?? 0) }), ml.SHOT_EDIT, 1000);
+    const f2 = f1 && H.applyEdit(f1.doc, f1.history, (d) => ({ ...d, mech: ml.flipFixedYaw(d.mech as typeof mech, yawOf(d) ?? 0) }), ml.SHOT_EDIT, 1100);
+    const u1 = f2 && H.undoDoc(f2.doc, f2.history, 1200);
+    check(
+      'import moving list: a fixed launcher’s Shot writes its facing (Left 90, Flip −90), its arrow sits at the launcher, and two quick Flips are two undo steps',
+      left.shooterYawDeg === 90 && flipped.shooterYawDeg === -90 && left.shooter === mech.shooter && J(arrows) === J([{ at: [1, 2, 9], deg: 90, turret: null }]) &&
+        !!f1 && !!f2 && !!u1 && yawOf(f1.doc) === 180 && yawOf(f2.doc) === 0 && f2.history?.past.length === 2 && yawOf(u1.doc) === 180,
+      J({ left: left.shooterYawDeg, past: f2?.history?.past.length, arrows }),
+    );
+  }
+  // THE SHOT SURVIVES A LAUNCHER SWITCH AND FIND MOVING PARTS: a found turret with a turn stays found; the switch
+  // and the search find it again, every other found row is there, and the turn lands on the turret it was set on
+  {
+    const base = coerceSpec(BB_DEFAULT_SPEC, undefined, 'biobuzz');
+    const asKind = (kind: 'turret' | 'twinturret') => ({ ...base, bbMech: { ...base.bbMech!, launcher: { ...bbLauncherOf(base, BB_HOOD_DEFAULT_DEG), kind } } });
+    const single = asKind('turret');
+    const twin = asKind('twinturret');
+    const wheel: Row = { role: 'wheel', bodies: [1], corner: 0, found: true };
+    const intake: Row = { role: 'roller', bodies: [2], found: true };
+    const t1: Row = { role: 'turret', bodies: [10, 11], found: true };
+    const f1: Row = { role: 'flywheel', bodies: [12], found: true };
+    const feed: Row = { role: 'roller', bodies: [13], found: true };
+    const t2: Row = { role: 'turret', bodies: [20, 21], found: true };
+    const f2: Row = { role: 'flywheel', bodies: [22], found: true };
+    // what the search finds for one turret and for two
+    const findOne = (): Row[] => [t1, f1, feed].map((g) => ({ ...g }));
+    const findTwo = (): Row[] => [t1, f1, feed, t2, f2].map((g) => ({ ...g }));
+    let memo: import('../src/robotImport/ui/motionList').TurretAim[] = [];
+    // a double turret, the second turned 180
+    let rows: Row[] = [wheel, intake, ...findTwo()];
+    rows = ml.setAim(rows, 5, ml.flipAim(undefined));
+    const overlay = rows[5].found === true && rows[5].edited === undefined && rows[5].aimDeg === 180;
+    memo = ml.rememberAims(memo, rows);
+    // Double → Turret
+    const s1 = em.launcherSwitch('biobuzz', twin, single, rows)!;
+    rows = ml.carryAims(em.withLauncherRows(s1.kept, findOne()), ml.rememberAims(memo, rows));
+    memo = ml.rememberAims(memo, rows);
+    const afterOne = rows.filter((g) => g.role === 'turret').length;
+    // Turret → Double
+    const s2 = em.launcherSwitch('biobuzz', single, twin, rows)!;
+    rows = ml.carryAims(em.withLauncherRows(s2.kept, findTwo()), ml.rememberAims(memo, rows));
+    memo = ml.rememberAims(memo, rows);
+    // Find moving parts
+    const kept = em.keepEditedMotion(rows);
+    rows = ml.carryAims([...kept, wheel, intake, ...findTwo()].map((g) => ({ ...g })), ml.rememberAims(memo, rows));
+    const turrets = rows.filter((g) => g.role === 'turret');
+    check(
+      'import moving list: after a Shot on the second turret, Double → Turret → Double and Find moving parts leave two turret rows, the second still turned 180, the first not, and every found row there',
+      overlay && !s1.twin && afterOne === 1 && s2.twin && turrets.length === 2 && turrets[0].aimDeg === undefined && turrets[1].aimDeg === 180 &&
+        J(turrets.map((g) => g.bodies)) === J([t1.bodies, t2.bodies]) && rows.length === 7 && ['wheel', 'roller', 'flywheel'].every((r) => rows.some((g) => g.role === r)) && rows.every((g) => g.found),
+      J(rows.map((g) => [g.role, g.aimDeg ?? null, !!g.found])),
+    );
+    // a turret turned on a single turret, then switched to a double: the turn stays on the first
+    let r1: Row[] = ml.setAim([wheel, intake, ...findOne()], 2, 90);
+    const m1 = ml.rememberAims([], r1);
+    const s3 = em.launcherSwitch('biobuzz', single, twin, r1)!;
+    r1 = ml.carryAims(em.withLauncherRows(s3.kept, findTwo()), m1);
+    check(
+      'import moving list: a single turret turned 90 and switched to a double keeps 90 on the first turret, none on the second',
+      J(r1.filter((g) => g.role === 'turret').map((g) => g.aimDeg ?? null)) === J([90, null]) && r1.length === 7,
+      J(r1.map((g) => [g.role, g.aimDeg ?? null])),
+    );
+  }
+  // `edited` MEANS SOMETHING: a found row changed is edited (found values kept), changed back is found again
+  {
+    const g: Row = { role: 'roller', bodies: [3, 1, 2], found: true };
+    const flip = ml.editRow(g, { flip: true });
+    const back = ml.editRow(flip, { flip: false });
+    const bodies = ml.editRow(g, { bodies: [1, 2] });
+    const bodiesBack = ml.editRow(bodies, { bodies: [2, 3, 1] });
+    const two = ml.editRow(ml.editRow(flip, { bodies: [1] }), { flip: undefined });
+    const added: Row = { role: 'spin', bodies: [] };
+    const legacy: Row = { role: 'roller', bodies: [1], edited: true };
+    check(
+      'import moving list: a found row changed is edited with its found values kept; changed back (bodies in any order) it is found again; with two changes, undoing one keeps it edited; an added row gets no mark',
+      flip.edited === true && flip.found === undefined && J(flip.foundAs) === J({ flip: null }) && back.found === true && back.edited === undefined && back.foundAs === undefined && !('flip' in back) &&
+        bodies.edited === true && bodiesBack.found === true && two.edited === true && J(two.foundAs) === J({ flip: null, bodies: [3, 1, 2] }) &&
+        J(ml.editRow(added, { bodies: [4] })) === J({ role: 'spin', bodies: [4] }) && ml.editRow(legacy, { flip: true }).edited === true,
+      J({ flip, back, two }),
+    );
+  }
+  // A PART ON ANOTHER FOLD is in that fold's plan only, though it sits on the first by geometry
+  {
+    const prisms = [
+      synth.cylZ('chassis', C, -2, 0, 6.5, 1, 6, 256),
+      synth.box('plate', C, 5, 8, -0.55, -0.4, 3.5, 5.5),
+      synth.box('plate', C, 5, 8, 0.4, 0.55, 3.5, 5.5),
+      synth.box('bar', C, 5, 5.3, -0.4, 0.4, 3.5, 3.8),
+      synth.cylY('shaft', C, 7.2, 4.5, 0.2, -0.25, 0.25, 16),
+      synth.cylY('wheel', C, 7.2, 4.5, 2, 0.9, 1.4, 32),
+      synth.cylY('wheel', C, 7.2, 4.5, 2, -1.4, -0.9, 32),
+      synth.box('arm', C, -6, -5, -0.2, 0.2, 6.2, 9),
+    ];
+    const parts = bodied(synth.synthParts(prisms));
+    const foldA: Row = { role: 'fold', bodies: [1, 2, 3] };
+    const foldB: Row = { role: 'fold', bodies: [7] };
+    const geomOnly = motion.planFolds(parts, [foldA, { role: 'roller', bodies: [4, 5, 6] }, foldB]);
+    const onB = motion.planFolds(parts, [foldA, { role: 'roller', bodies: [4, 5, 6], rideOn: 2 }, foldB]);
+    const bFirst = motion.planFolds(parts, [foldB, { role: 'roller', bodies: [4, 5, 6], rideOn: 0 }, foldA]);
+    const listing = (ps: ReturnType<typeof motion.planFolds>, row: number) => ps.filter((p) => p.riders.includes(row)).map((p) => p.group);
+    check(
+      'import moving list: a roller that sits on fold A, put on fold B by the player, is in B’s fold plan only, whichever fold is listed first',
+      J(listing(geomOnly, 1)) === J([0]) && J(listing(onB, 1)) === J([2]) && J(listing(bFirst, 1)) === J([0]),
+      J({ geomOnly: listing(geomOnly, 1), onB: listing(onB, 1), bFirst: listing(bFirst, 1) }),
+    );
+    // PICK HINGE PIN: the fold turns on the pin's box centre, wherever its own bodies would put it
+    const pinned = ml.pickHingePin([foldA], 0, 4);
+    const [plan] = motion.planFolds(parts, pinned);
+    const [free] = motion.planFolds(parts, [foldA]);
+    const shaftC = [7.2, 0, 4.5];
+    const off = plan ? [0, 1, 2].map((k) => plan.hinge[k] - shaftC[k]) : [9, 9, 9];
+    const along = plan ? off.reduce((s, v, k) => s + v * plan.axis[k], 0) : 0;
+    const across = Math.hypot(...off.map((v, k) => v - along * (plan?.axis[k] ?? 0)));
+    check(
+      'import moving list: Pick hinge pin sets the row’s axisBody, and the fold turns on that part’s centre, not where its own bodies put the hinge',
+      pinned[0].axisBody === 4 && !!plan && !!free && across < 1e-6 && Math.hypot(...[0, 1, 2].map((k) => free.hinge[k] - plan.hinge[k])) > 0.5,
+      J({ hinge: plan?.hinge, free: free?.hinge, across }),
+    );
+  }
+  // THE RAMP PATCH keeps the build's feed and sorter
+  {
+    const base = coerceSpec(BB_DEFAULT_SPEC, undefined, 'biobuzz');
+    const spec = { ...base, bbMech: { ...base.bbMech!, intake: { kind: 'sweeper' as const, feed: 'mixed' as const, reject: 'bar' as const } } };
+    const patch = ml.rampIntakePatch('biobuzz', spec);
+    const after = { ...spec, ...patch };
+    check(
+      'import moving list: Add → Ramp keeps the intake’s feed (mixed) and sorter (bar)',
+      bbIntakeFeedOf(spec) === 'mixed' && bbNectarRejectOf(spec) === 'bar' && bbIntakeFeedOf(after) === 'mixed' && bbNectarRejectOf(after) === 'bar',
+      J(patch?.bbMech?.intake),
+    );
+  }
+  // AN EMPTY TURRET ROW takes no head: the found turret after it is drawn at the first launcher, as the bake places it
+  {
+    const rows: Row[] = [{ role: 'turret', bodies: [] }, { role: 'turret', bodies: [5], found: true }];
+    const mp = [{ group: 1, role: 'turret', bodies: [5], pivot: [0, 0, 4], axis: [0, 0, 1], radius: 3, deploy: 0, parent: -1, throwDir: 0 }] as unknown as MP[];
+    const arrows = ml.shotArrows(rows, mp, { shooter: { x: 0, y: 0, z: 11 }, shooter2: { x: 0, y: 0, z: 15 } }, null);
+    check('import moving list: an empty turret row takes no launcher head; the found turret after it is drawn at the first', arrows.length === 1 && arrows[0].turret === 1 && arrows[0].at[2] === 11, J(arrows));
+  }
+  // THE OPEN ROW FOLLOWS ITS PART when the rows are renumbered, and closes when it is gone
+  {
+    const a: Row = { role: 'wheel', bodies: [1] };
+    const b: Row = { role: 'turret', bodies: [2, 3] };
+    const c: Row = { role: 'roller', bodies: [4] };
+    const prev = [a, b, c];
+    check(
+      'import moving list: the open row stays while the rows keep their kinds, follows its part when they renumber, closes when it is gone, and a row just added stays open',
+      ml.followRow(prev, [a, { ...b, flip: true }, c], 1) === 1 && ml.followRow(prev, [c, a, { ...b, bodies: [3, 9] }], 1) === 2 && ml.followRow(prev, [a, c], 1) === null &&
+        ml.followRow(prev, [...prev, { role: 'ramp', bodies: [] }], 3) === 3 && ml.followRow(prev, prev, null) === null,
+    );
+  }
+  // WHICH TURRET, NOT WHICH ORDER: a double whose second turret is turned 170, switched to one turret where the
+  // turret found is the physical second, keeps 170 on it; back to a double, the first takes none
+  {
+    const base = coerceSpec(BB_DEFAULT_SPEC, undefined, 'biobuzz');
+    const asKind = (kind: 'turret' | 'twinturret') => ({ ...base, bbMech: { ...base.bbMech!, launcher: { ...bbLauncherOf(base, BB_HOOD_DEFAULT_DEG), kind } } });
+    const single = asKind('turret');
+    const twin = asKind('twinturret');
+    const t1: Row = { role: 'turret', bodies: [10, 11], found: true };
+    const t2: Row = { role: 'turret', bodies: [20, 21], found: true };
+    const f2: Row = { role: 'flywheel', bodies: [22], found: true };
+    let rows: Row[] = ml.setAim([t1, { role: 'flywheel', bodies: [12], found: true }, t2, f2].map((g) => ({ ...g })), 0, 10);
+    rows = ml.setAim(rows, 2, 170);
+    let memo = ml.rememberAims([], rows);
+    const s1 = em.launcherSwitch('biobuzz', twin, single, rows)!;
+    rows = ml.carryAims(em.withLauncherRows(s1.kept, [t2, f2].map((g) => ({ ...g }))), ml.rememberAims(memo, rows));
+    memo = ml.rememberAims(memo, rows);
+    const one = rows.filter((g) => g.role === 'turret').map((g) => g.aimDeg ?? null);
+    const s2 = em.launcherSwitch('biobuzz', single, twin, rows)!;
+    rows = ml.carryAims(em.withLauncherRows(s2.kept, [t1, t2].map((g) => ({ ...g }))), ml.rememberAims(memo, rows));
+    const two = rows.filter((g) => g.role === 'turret').map((g) => g.aimDeg ?? null);
+    check(
+      'import moving list: a turn follows WHICH turret it was set on: Double → Turret where the second turret is the one found keeps its 170, and back to Double the first gets its own 10 again',
+      J(one) === J([170]) && J(two) === J([10, 170]),
+      J({ one, two }),
+    );
+  }
+  // TYPED NUMBERS ARE KEPT: a typed value rounds to the field's snap, not its arrow step; untouched text commits
+  // nothing; the wheel fields keep snapping to 1/16 in (the default); the Angle never shows −180
+  {
+    const nc = await import('../src/robotImport/ui/numberCommit');
+    const deg = { min: 0, max: 180, step: 5, snap: 1 };
+    const angle = { min: -180, max: 180, step: 15, snap: 1, digits: 1, normalize: ml.shotShown };
+    const typed = [
+      nc.numberCommit('96', { ...deg, value: 90 }).commit,
+      nc.numberCommit('37', { ...deg, value: 90 }).commit,
+      nc.numberCommit('1.33', { min: -100, max: 100, step: 0.05, snap: 0.01, value: 1 }).commit,
+      nc.numberCommit('37', { ...angle, value: 0 }).commit,
+      nc.numberCommit('1.33', { min: 0, max: 50, step: 0.5, snap: 0.01, value: 2 }).commit,
+      nc.numberCommit('4.8', { min: 0, max: 12, step: 1 / 16, digits: 2, value: 4 }).commit,
+      nc.numberCommit('-180', { ...angle, value: 0 }).commit,
+      nc.numberCommit('4.8', { min: 0, max: 12, step: 1 / 16, digits: 2, value: 4.796875 }).commit,
+      nc.numberCommit('500', { ...deg, value: 90 }).commit,
+    ];
+    const shownBad: string[] = [];
+    for (let d = -180; d <= 180; d += 0.05) {
+      const t = nc.numberText(ml.shotShown(d), angle);
+      if (t === '-180') shownBad.push(d.toFixed(2));
+    }
+    check(
+      'import moving list: typed 96° and 37° store 96 and 37 (arrows step 5), ratio and speed 1.33 store 1.33, Angle 37 stores 37 (arrows step 15); a wheel field still snaps 4.8 to 4.8125; −180 typed stores 180; untouched text commits nothing; out of range clamps; −179.6 shows −179.6 and −180 is never shown',
+      J(typed) === J([96, 37, 1.33, 37, 1.33, 4.8125, 180, null, 180]) && nc.numberText(-179.6, angle) === '-179.6' && nc.numberText(167.64, angle) === '167.6' && shownBad.length === 0,
+      J({ typed, shownBad: shownBad.slice(0, 3) }),
+    );
+  }
+  // REMOVING A ROW renumbers the found values kept in `foundAs`: a carrier set back to the found one is found again
+  {
+    const rows: Row[] = [
+      { role: 'roller', bodies: [1], found: true },
+      { role: 'fold', bodies: [2], found: true },
+      { role: 'fold', bodies: [3], found: true },
+      { role: 'roller', bodies: [4], rideOn: 2, found: true },
+    ];
+    const edited = ml.editMotion(rows, 3, { rideOn: 1 });
+    const removed = ml.removeMotionRow(edited, 0);
+    const back = ml.editMotion(removed, 2, { rideOn: 1 });
+    // its change was only the link to the row removed: as found now
+    const loose: Row[] = [...rows.slice(0, 3), { role: 'roller', bodies: [4], found: true }];
+    const linkOnly = ml.removeMotionRow(ml.editMotion(loose, 3, { rideOn: 1 }), 1);
+    check(
+      'import moving list: removing a row above renumbers foundAs, so setting a carrier back to the found one makes the row found again; a row changed only in its link to the removed row is found again',
+      J(removed[2].foundAs) === J({ rideOn: 1 }) && removed[2].rideOn === 0 && back[2].found === true && back[2].edited === undefined && back[2].rideOn === 1 &&
+        linkOnly[2].rideOn === undefined && linkOnly[2].found === true && linkOnly[2].edited === undefined,
+      J({ removed: removed[2], back: back[2], linkOnly: linkOnly[2] }),
+    );
+  }
+  // A SHARE FILE'S foundAs holds only the fields a row has, each absent (null) or a value the row could hold
+  {
+    const { isMotionList } = await import('../src/robotImport/shareFile');
+    const base = (foundAs: unknown) => [{ role: 'roller', bodies: [1], edited: true, foundAs }, { role: 'fold', bodies: [2], found: true }];
+    const good = [{ flip: null }, { bodies: [3, 1] }, { rideOn: 1, follows: null }, { follows: { group: 1, ratio: 2 } }, {}];
+    const bad = [{ nonsense: 1 }, { flip: 'x' }, { rideOn: 7 }, { rideOn: 0 }, { foldDeg: 'a' }, { bodies: [-1] }, { follows: { group: 1 } }, { axis: 'sideways' }, [1]];
+    check(
+      'import moving list: a share file’s foundAs is read with its found values checked: unknown fields, bad values and bad row links are refused, as a bad aimDeg is',
+      good.every((f) => isMotionList(base(f))) && bad.every((f) => !isMotionList(base(f))),
+      J({ good: good.map((f) => isMotionList(base(f))), bad: bad.map((f) => isMotionList(base(f))) }),
+    );
+  }
+  // THE OPEN ROW FOLLOWS ITS PARTS when two rows of one kind swap parts (an Undo of a Find, say)
+  {
+    const prev: Row[] = [{ role: 'wheel', bodies: [9] }, { role: 'roller', bodies: [1, 2] }, { role: 'roller', bodies: [3, 4] }];
+    const swapped: Row[] = [prev[0], { role: 'roller', bodies: [3, 4] }, { role: 'roller', bodies: [1, 2] }];
+    const emptied: Row[] = [prev[0], { role: 'roller', bodies: [] }, prev[2]];
+    const fresh: Row[] = [prev[0], { role: 'roller', bodies: [] }];
+    check(
+      'import moving list: the open row follows its parts when rows of one kind swap them; a row emptied by a pick stays open; an empty row stays open where it is',
+      ml.followRow(prev, swapped, 1) === 2 && ml.followRow(prev, swapped, 2) === 1 && ml.followRow(prev, emptied, 1) === 1 && ml.followRow(fresh, [...fresh], 1) === 1,
+    );
+  }
+  // ITS OWN PICK KEEPS THE OPEN ROW, even where another row of its kind shares more of its parts (a ramp added by
+  // hand next to the found one: a part taken out of the hand row must not open the found row)
+  {
+    const found: Row = { role: 'ramp', bodies: [1, 2, 3, 4, 5, 6, 7] };
+    const prev: Row[] = [found, { role: 'ramp', bodies: [1, 2, 3, 4, 5] }];
+    const took: Row[] = [found, { role: 'ramp', bodies: [1, 2, 4, 5] }];
+    const added: Row[] = [found, { role: 'ramp', bodies: [1, 2, 3, 4, 5, 6] }];
+    const both: Row[] = [{ role: 'ramp', bodies: [1, 2, 3, 4, 5] }, { role: 'ramp', bodies: [6, 7] }];
+    check(
+      'import moving list: a part taken out of or added to the open row keeps it open, though another row of its kind shares more of its parts; a reorder still follows the parts',
+      ml.followRow(prev, took, 1) === 1 && ml.followRow(prev, added, 1) === 1 && ml.followRow(prev, both, 1) === 0,
+      J([ml.followRow(prev, took, 1), ml.followRow(prev, added, 1), ml.followRow(prev, both, 1)]),
+    );
+  }
+  // HIDDEN PARTS belong to the model they were hidden on: a Detail change (a new model) hides nothing
+  {
+    const m1 = { read: 1 };
+    const m2 = { read: 2 };
+    const h = ml.hideMore(ml.hideMore(ml.NO_HIDDEN, m1, [5, 3]), m1, [3, 9]);
+    const after = ml.hideMore(h, m2, [1]);
+    check(
+      'import moving list: parts hidden on a model stay hidden on it; on the model a Detail change reads they are none, and hiding there starts over',
+      J(ml.hiddenOn(h, m1)) === J([3, 5, 9]) && J(ml.hiddenOn(h, m2)) === J([]) && J(ml.hiddenOn(after, m2)) === J([1]) && J(ml.hiddenOn(h, null)) === J([]),
     );
   }
 }

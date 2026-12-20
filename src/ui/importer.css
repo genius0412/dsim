@@ -187,6 +187,49 @@
     backdrop-filter: blur(6px);
   }
 }
+/* THE MOVING PARTS STEP ON A NARROW WINDOW: the 3D view stays in sight while the list scrolls under it (parts
+   are picked by clicking it). A grid item cannot stick past its own row, so the column is a flex column here */
+@container ri (max-width: 859px) {
+  .ds-import-in.moving {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ds-import-in.moving {
+    /* what the sticky view covers under the app bar: its stage and its padding */
+    --ri-stuck: calc(var(--ds-bar-h) + min(300px, 40dvh) + 2 * var(--ds-s-3) + var(--ds-s-2));
+  }
+  .ds-import-in.moving > .ds-import-preview {
+    position: sticky;
+    top: calc(var(--ds-bar-h) + 1px);
+    z-index: 2;
+  }
+  .ds-import-in.moving .ds-import-preview-stage {
+    height: min(300px, 40dvh);
+  }
+  /* the camera row and the legend sit over the stage, so the sticky part is the picture alone */
+  .ds-import-in.moving .ds-import-preview-tools {
+    position: absolute;
+    top: var(--ds-s-4);
+    right: var(--ds-s-4);
+    z-index: 3;
+  }
+  .ds-import-in.moving .ds-import-preview .ds-import-legend {
+    position: absolute;
+    left: var(--ds-s-4);
+    right: var(--ds-s-4);
+    bottom: var(--ds-s-4);
+    z-index: 3;
+    padding: var(--ds-s-1) var(--ds-s-2);
+    border: 1px solid var(--ds-hud-line);
+    border-radius: var(--ds-round);
+    background: color-mix(in srgb, var(--ds-panel) 86%, transparent);
+  }
+  /* Tab focus and a row scrolled into view stop below the sticky view, not under it */
+  .ds-import-in.moving .ds-import-body :is(button, input, select, li, [tabindex]) {
+    scroll-margin-top: var(--ri-stuck);
+  }
+}
 @container ri (max-width: 559px) {
   .ds-import-preview-stage {
     height: 300px;
@@ -332,6 +375,81 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--ds-s-2) var(--ds-s-3);
+}
+/* the four groups (Drive · Intake · Launcher · Other), each a label, its Add and its rows */
+.ds-import-moving-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.ds-import-moving-sec-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-s-2);
+}
+.ds-import-moving-sec-t {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--ds-s-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ds-t-sm);
+  color: var(--ds-mut);
+}
+.ds-import-moving-sec-t small {
+  font-family: var(--ds-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+button.ds-import-moving-sec-t {
+  cursor: pointer;
+}
+button.ds-import-moving-sec-t:disabled {
+  cursor: default;
+}
+/* a group's Add: one width in every group; its menu opens under it (above it with no room under), right-aligned,
+   as wide as its longest kind */
+.ds-import-add {
+  position: relative;
+  flex: none;
+  width: 72px;
+}
+.ds-import-add > .ds-btn {
+  width: 100%;
+}
+.ds-import-add > .ds-listbox-pop {
+  left: auto;
+  right: 0;
+  width: max-content;
+  min-width: 100%;
+}
+.ds-import-add > .ds-listbox-pop.up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+/* the moving parts status line holds nothing while nothing needs saying */
+.ds-import-moving-status:empty {
+  display: none;
+}
+/* the Shot entry's Angle, Flip and Done: one row, one height */
+.ds-import-shot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ds-s-2);
+}
+.ds-import-shot-row .ds-input,
+.ds-import-shot-row > .ds-btn {
+  height: 28px;
+  padding-block: 0;
+}
+/* a number with its unit right after it (`NumberField`'s `suffix`) */
+.ds-import-num {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-s-1);
 }
 /* what the marks over the model mean, under the camera buttons */
 .ds-import-legend {
