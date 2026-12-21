@@ -1052,7 +1052,9 @@ const BASELINE = {
   // 2026-12-20: 58.65 -> 63.87, the built size: moving parts Phase 2 (tags and Reset, removed rows kept and
   // restored, All settings with the Kind and list menus, the axle on every kind, Isolate, Clear, the share
   // check of the removed rows; the list as found, the normalising pass, the editor's second search).
-  importerui: { gzip: 68.8 * 1000 },
+  // 2026-12-21: 68.80 -> 72.88, the built size: moving parts Phase 3 (the parts list, row names, the hood row's
+  // controls, two-point axles, the exit point, the share check of the new row fields).
+  importerui: { gzip: 72.88 * 1000 },
   other: { gzip: 1 * 1000 },
 };
 

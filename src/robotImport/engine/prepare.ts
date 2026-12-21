@@ -31,6 +31,9 @@ export interface PreparedModel extends LoadedModel {
   solids?: number[][];
   /** the bodies each motor-like part name is on, lumps included (`LoadedModel.motorNames`) */
   motorNames?: { name: string; bodies: number[] }[];
+  /** the bodies each part name in the file is on, lumps included (`LoadedModel.partNames`): the parts list's names.
+   *  Absent on a saved robot reopened (its stored mesh carries none) and on a format that names nothing */
+  partNames?: { name: string; bodies: number[] }[];
 }
 
 /** `triBudget` as the simplifier takes it: Full is every triangle (`Infinity`), any other at least 1000 */
@@ -63,11 +66,11 @@ export async function simplifyModel(
   const { solidTable, ...rest } = model;
   const solidsOf = (): number[][] => solidGroups(solidTable, lumpOrigin);
   // a lump is named as the body it was cut from
-  const motorsOf = (): { motorNames?: { name: string; bodies: number[] }[] } => {
-    if (!model.motorNames?.length) return {};
+  const lumpNames = (list: readonly { name: string; bodies: number[] }[] | undefined): { name: string; bodies: number[] }[] | null => {
+    if (!list?.length) return null;
     const of = new Map<number, number>();
-    model.motorNames.forEach((m, i) => m.bodies.forEach((b) => of.set(b, i)));
-    const out = model.motorNames.map((m) => ({ name: m.name, bodies: [...m.bodies] }));
+    list.forEach((m, i) => m.bodies.forEach((b) => of.set(b, i)));
+    const out = list.map((m) => ({ name: m.name, bodies: [...m.bodies] }));
     for (const b of lumpOrigin.keys()) {
       let x = b;
       for (let n = 0; n < 64 && !of.has(x); n++) {
@@ -78,7 +81,12 @@ export async function simplifyModel(
       const i = of.get(x);
       if (i !== undefined && x !== b) out[i].bodies.push(b);
     }
-    return { motorNames: out };
+    return out;
+  };
+  const motorsOf = (): { motorNames?: { name: string; bodies: number[] }[]; partNames?: { name: string; bodies: number[] }[] } => {
+    const motorNames = lumpNames(model.motorNames);
+    const partNames = lumpNames(model.partNames);
+    return { ...(motorNames ? { motorNames } : {}), ...(partNames ? { partNames } : {}) };
   };
   if (isFullDetail(triBudget)) {
     const s = await simplifyParts(parts, MEASURE_TRI_BUDGET, onProgress, { ...opts, keepFull: true, keepBodies: true, lumpOrigin });

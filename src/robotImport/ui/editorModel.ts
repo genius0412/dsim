@@ -17,7 +17,7 @@ import { DRIVETRAIN_LABELS } from '../../ui/labelData';
 import { bbox, buildDescriptor, defaultImportSetup, isRectangle, linesToWheels, q64, squareWheels, WHEEL_SQUARE_TOL_IN, wheelLines, type WheelLines } from '../geometry';
 import { driveReadout, driveRpmFor, importedDriveFields } from '../drive';
 import { motorKey } from '../motorNames';
-import { ROBOT_MESH_BOX_IN, type DriveSetup, type FloatingGroup, type FrontDetection, type ImportCheck, type ImportMeasurement, type ImportSetup, type LengthUnit, type LibrarySource, type MotionGroup, type MotorChoice, type QuarterTurns, type RemovedRow, type UpAxis, type WheelLayout } from '../types';
+import { ROBOT_MESH_BOX_IN, type DriveSetup, type FloatingGroup, type FoundMotion, type FrontDetection, type ImportCheck, type ImportMeasurement, type ImportSetup, type LengthUnit, type LibrarySource, type MotionGroup, type MotorChoice, type QuarterTurns, type RemovedRow, type UpAxis, type WheelLayout } from '../types';
 import { validateMechFor } from './placement';
 import type { CadBuild } from '../motion';
 import { BB_TWIN_PARTNER, bbIntakeKindOf, bbLauncherOf, bbScoreModeMirror, type BbIntakeFeed, type BbIntakeKind } from '../../games/biobuzz/mechs';
@@ -28,6 +28,7 @@ import { BALL_RADIUS } from '../../config';
 import { BB_DEFAULT_SHOOTER_MOUNT, bbIntakeEdges, isEdgePos, type BbIntakeMount, type BbMountPos, type BbScoreMode } from '../../games/biobuzz/mounts';
 import { COPY } from './copy';
 import { tidyEdits } from './motionEdits';
+import { exitShifted } from './motionList';
 
 export const STEP_COUNT = 4;
 /** Model · Drivetrain · Mechanisms · Moving parts · Review */
@@ -677,11 +678,16 @@ export function withLauncherRows(kept: readonly MotionGroup[], found: readonly M
 export function pruneMotion(groups: readonly MotionGroup[], gone: ReadonlySet<number>): MotionGroup[] {
   const drop = new Set<number>();
   const kept = groups.map((g, i) => {
-    if (!g.bodies.some((b) => gone.has(b)) && !(g.axisBody !== undefined && gone.has(g.axisBody))) return g;
+    if (!g.bodies.some((b) => gone.has(b)) && !(g.axisBody !== undefined && gone.has(g.axisBody)) && !g.axisLine?.some((b) => gone.has(b))) return g;
     const out: MotionGroup = { ...g, bodies: g.bodies.filter((b) => !gone.has(b)) };
     if (out.axisBody !== undefined && gone.has(out.axisBody)) {
       delete out.axisBody;
       delete out.axis;
+    }
+    // an axle through a deleted part: the found axle again
+    if (out.axisLine?.some((b) => gone.has(b))) {
+      delete out.axisLine;
+      if (out.axis === 'part' && out.axisBody === undefined) delete out.axis;
     }
     if (g.bodies.length && !out.bodies.length) drop.add(i);
     return out;
@@ -874,7 +880,9 @@ export function followFrame(d: EditorDoc, sourceToModel: readonly number[]): Edi
   const stamp = [...sourceToModel];
   // the same linear part: every entry but the shift (12, 13, 14)
   const sameLinear = !!at && at.length === 16 && at.every((v, i) => i === 12 || i === 13 || i === 14 || v === sourceToModel[i]);
-  if (!sameLinear) return { ...d, mechAt: stamp };
+  // the exit point Clear edits puts back is written in the frame the placements are (`FoundMotion.exit`)
+  const fm = d.setup.foundMotion;
+  if (!sameLinear) return fm?.exit ? { ...d, mechAt: stamp, setup: { ...d.setup, foundMotion: withoutExit(fm) } } : { ...d, mechAt: stamp };
   const dx = sourceToModel[12] - at[12];
   const dy = sourceToModel[13] - at[13];
   const dz = sourceToModel[14] - at[14];
@@ -884,7 +892,15 @@ export function followFrame(d: EditorDoc, sourceToModel: readonly number[]): Edi
   if (d.mechAuto) out.mechAuto = shiftMech(d.mechAuto, dx, dy, dz);
   if (d.turretRing) out.turretRing = { x: d.turretRing.x + dx, y: d.turretRing.y + dy };
   if (d.setup.wheels) out.setup = { ...d.setup, wheels: d.setup.wheels.map((w) => ({ x: w.x + dx, y: w.y + dy })) };
+  if (fm?.exit) out.setup = { ...(out.setup ?? d.setup), foundMotion: { ...fm, exit: exitShifted(fm.exit, dx, dy, dz) } };
   return out;
+}
+
+/** a list as found without the exit point it remembers */
+function withoutExit(fm: FoundMotion): FoundMotion {
+  const { exit: _exit, ...rest } = fm;
+  void _exit;
+  return rest;
 }
 
 /** a MODEL-frame placement set moved by (dx, dy, dz): the points, and each span along its own edge */
@@ -1185,9 +1201,12 @@ export function foundRowsRemoved(prev: readonly MotionGroup[], next: readonly Mo
 
 /** each moving part's name: its kind (a wheel's corner), numbered when two share one */
 export function motionNames(groups: readonly MotionGroup[]): string[] {
-  const base = groups.map((g) => COPY.motionRole(g.role, g.corner));
+  // the player's own name, when it is not blank (`MotionGroup.name`); the rest generated, numbered among themselves
+  const own = (g: MotionGroup): string | null => (g.name && g.name.trim() ? g.name : null);
+  const base = groups.map((g) => (own(g) === null ? COPY.motionRole(g.role, g.corner) : null));
   const seen = new Map<string, number>();
-  return base.map((n) => {
+  return base.map((n, i) => {
+    if (n === null) return own(groups[i])!;
     if (base.filter((m) => m === n).length < 2) return n;
     const k = (seen.get(n) ?? 0) + 1;
     seen.set(n, k);

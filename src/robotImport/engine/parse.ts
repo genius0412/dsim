@@ -40,6 +40,8 @@ export interface LoadedModel {
   solidTable?: Uint32Array;
   /** the bodies each motor-like part name was read on (STEP: `namedBodies`), for the drive motor */
   motorNames?: { name: string; bodies: number[] }[];
+  /** the bodies each part name in the file was read on (STEP: `meshNames`), for the editor's parts list */
+  partNames?: { name: string; bodies: number[] }[];
 }
 
 /** what a parser hands back before the parts are merged */
@@ -56,6 +58,8 @@ export interface ParsedFiles {
   solidTable?: Uint32Array;
   /** `LoadedModel.motorNames` */
   motorNames?: { name: string; bodies: number[] }[];
+  /** `LoadedModel.partNames` */
+  partNames?: { name: string; bodies: number[] }[];
 }
 
 /** the formats `parseFiles` reads (and so the import worker can) */
@@ -154,7 +158,7 @@ export function assembleLoaded(name: string, format: ModelFormat, parsed: Parsed
   if (triangleCount(parts) === 0) {
     throw new ImportError('empty', `Couldn’t find any triangles in ${name}. Export the robot as a solid or a mesh and try again.`);
   }
-  return { name, format, bytes: parsed.bytes, fileUnit: parsed.fileUnit, parts, trisIn, notes: parsed.notes, ...(parsed.solidTable ? { solidTable: parsed.solidTable } : {}), ...(parsed.motorNames ? { motorNames: parsed.motorNames } : {}) };
+  return { name, format, bytes: parsed.bytes, fileUnit: parsed.fileUnit, parts, trisIn, notes: parsed.notes, ...(parsed.solidTable ? { solidTable: parsed.solidTable } : {}), ...(parsed.motorNames ? { motorNames: parsed.motorNames } : {}), ...(parsed.partNames ? { partNames: parsed.partNames } : {}) };
 }
 
 // ---- binary STL, streamed and welded -------------------------------------------------------

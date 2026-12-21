@@ -397,8 +397,12 @@ export function creaseParts(parts: readonly MeshPart[]): MeshPart[] {
   });
 }
 
-/** a part's node name in a stored GLB: word characters only, 40 at most, and its index */
-export const safePartName = (s: string, i: number): string => `${(s || 'part').replace(/[^\w.-]+/g, '_').slice(0, 40)}_${i}`;
+/**
+ * a part's node name in a stored GLB: `part_<i>`, whatever the file called it. The stored mesh is the library record,
+ * the body of a share file and the copy a room is sent, and a name from the player's file never leaves the device
+ * (`glbNames.ts`); the parts list reads the file's names from the robot's local record instead
+ */
+export const safePartName = (_s: string, i: number): string => `part_${i}`;
 
 /** colour key at `bits` bits per channel */
 const colourKey = (c: readonly number[], bits: number): number => {

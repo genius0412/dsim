@@ -2332,15 +2332,24 @@ export function placementCount(ix: StepIndex, plan: StepPlan, k: number): number
 /**
  * The bodies each motor-like name was read on (`StepParts.named`), over the reads in the order
  * `renumberBodies` numbers them (call it before): a read's body is its mesh's index. A read of one solid's
- * faces (`solid` set) is left out: its bodies are renumbered by placement, and a motor is never that big.
+ * faces (`solid` set) is left out: its bodies are renumbered by placement, and a motor is never that big;
+ * unless it carries `whole`, the solid's own name, which then names every body of it (the parts list's names:
+ * a solid read again in pieces is still that part, 2026-12-21).
  */
-export function namedBodies(reads: readonly { parts: readonly { body?: Uint32Array }[]; solid?: number; named?: readonly { mesh: number; name: string }[] }[]): { name: string; bodies: number[] }[] {
+export function namedBodies(reads: readonly { parts: readonly { body?: Uint32Array }[]; solid?: number; named?: readonly { mesh: number; name: string }[]; whole?: string | null }[]): { name: string; bodies: number[] }[] {
   const by = new Map<string, number[]>();
+  const add = (name: string, b: number): void => void (by.get(name) ?? by.set(name, []).get(name)!).push(b);
   let base = 0;
   for (const r of reads) {
     let top = -1;
     for (const p of r.parts) if (p.body) for (let i = 0; i < p.body.length; i++) if (p.body[i] > top) top = p.body[i];
-    if ((r.solid ?? -1) < 0) for (const n of r.named ?? []) if (n.mesh <= top) (by.get(n.name) ?? by.set(n.name, []).get(n.name)!).push(base + n.mesh);
+    if ((r.solid ?? -1) < 0) {
+      for (const n of r.named ?? []) if (n.mesh <= top) add(n.name, base + n.mesh);
+    } else if (r.whole) {
+      const seen = new Set<number>();
+      for (const p of r.parts) if (p.body) for (let i = 0; i < p.body.length; i++) seen.add(p.body[i]);
+      for (const b of [...seen].sort((x, y) => x - y)) add(r.whole, base + b);
+    }
     base += top + 1;
   }
   return [...by].map(([name, bodies]) => ({ name, bodies }));

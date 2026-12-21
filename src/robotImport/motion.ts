@@ -7165,6 +7165,8 @@ export function deriveMotion(modelParts: readonly MeshPart[], motion: readonly M
       const plan = plans.find((p) => p.group === gi);
       if (!plan) return;
       part = { role: g.role, bodies, pivot: add(plan.hinge, t), axis: plan.axis, radius: 0, deploy: plan.deploy, parent: -1, group: gi };
+      // a fold the player gave a drive deploys in a match as that drive goes (the 3D scene, `poseImportMotion`)
+      if (g.role === 'fold' && g.drive) part.drive = g.drive;
     } else if (g.role === 'turret') {
       const mo = setMoments(st, bodies);
       // it turns about its ring, not the middle of its box: a launcher stands off the ring's axis, and
@@ -7177,8 +7179,11 @@ export function deriveMotion(modelParts: readonly MeshPart[], motion: readonly M
     } else {
       // on its shaft's line, position and direction (`spinLine`); or on the axle the player picked (`axisBody`):
       // that part's round axis, with the part's own radius about it
-      const ab = g.axisBody !== undefined && g.axisBody < st.n.length && st.n[g.axisBody] > 0 ? fitRound(modelParts, [g.axisBody]) : null;
-      const on = ab ? { axis: ab.axis, pivot: ab.pivot, radius: fitRound(modelParts, bodies, ab.axis)?.radius ?? ab.radius, fit: ab } : spinLine(modelParts, bodies, g.role);
+      // ...or on the line through the two parts the player picked (`axisLine`), read first
+      const ln = axleLine(st, g, bodies);
+      const ab = !ln && g.axisBody !== undefined && g.axisBody < st.n.length && st.n[g.axisBody] > 0 ? fitRound(modelParts, [g.axisBody]) : null;
+      const lf = ln ? { axis: ln.axis, pivot: ln.pivot, radius: fitRound(modelParts, bodies, ln.axis)?.radius ?? 0 } : null;
+      const on = lf ? { ...lf, fit: lf } : ab ? { axis: ab.axis, pivot: ab.pivot, radius: fitRound(modelParts, bodies, ab.axis)?.radius ?? ab.radius, fit: ab } : spinLine(modelParts, bodies, g.role);
       if (!on) return;
       const fit = on.fit;
       let axis = on.axis;
@@ -7404,7 +7409,12 @@ function jointPart(modelParts: readonly MeshPart[], st: BodyStats, g: MotionGrou
   const mo = setMoments(st, bodies);
   let axis: V3 | null = g.axis && g.axis !== 'part' ? ROBOT_AXIS[g.axis] : null;
   let pivot: V3 | null = null;
-  if (ab !== null) {
+  // the line through two picked parts (`axisLine`), read first: its direction, and a swing turns on it
+  const ln = axleLine(st, g, bodies);
+  if (ln) {
+    axis = ln.axis;
+    if (role === 'swing') pivot = ln.pivot;
+  } else if (ab !== null) {
     if (role === 'slide') {
       const v = eigenSym3(setMoments(st, [ab]).cov).vectors[0];
       const k = Math.abs(v[0]) >= Math.abs(v[1]) && Math.abs(v[0]) >= Math.abs(v[2]) ? 0 : Math.abs(v[1]) >= Math.abs(v[2]) ? 1 : 2;
@@ -7446,6 +7456,24 @@ function jointPart(modelParts: readonly MeshPart[], st: BodyStats, g: MotionGrou
     pivot = Math.hypot(a[0], a[1]) <= Math.hypot(b[0], b[1]) ? a : b;
   }
   return { role, bodies, pivot, axis: ax, radius: 0, deploy: (amount * Math.PI) / 180, parent: -1, group: gi, drive, amount: (amount * Math.PI) / 180 };
+}
+
+/**
+ * THE AXLE THROUGH TWO PICKED PARTS (`MotionGroup.axisLine`): the line through their box centres, pointing from the
+ * first to the second, and the point on it nearest the middle of `bodies` (the row's parts). Null: no line, a part
+ * not in the model, or two centres closer than a hundredth of an inch.
+ */
+export function axleLine(st: BodyStats, g: MotionGroup, bodies: readonly number[]): { axis: V3; pivot: V3 } | null {
+  const l = g.axisLine;
+  if (!l || l.length !== 2 || !l.every((b) => Number.isInteger(b) && b >= 0 && b < st.n.length && st.n[b] > 0)) return null;
+  const a = boxCentre(setMoments(st, [l[0]]));
+  const d = sub(boxCentre(setMoments(st, [l[1]])), a);
+  const n = Math.hypot(d[0], d[1], d[2]);
+  if (n < 0.01) return null;
+  const axis = scale(d, 1 / n);
+  const live = bodies.filter((b) => b < st.n.length && st.n[b] > 0);
+  const c = live.length ? boxCentre(setMoments(st, live)) : a;
+  return { axis, pivot: add(a, scale(axis, dot(sub(c, a), axis))) };
 }
 
 /** a drive wheel turns about a LEVEL axle: the fit's own direction, laid flat */

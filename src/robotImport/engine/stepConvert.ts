@@ -47,7 +47,7 @@ export interface StepPart {
  * B-rep faces and triangles, two numbers a mesh (`wholeRuns`). `named`: the meshes a motor name is on
  * (`motorNamed`), for the drive motor (`motorNames.ts`).
  */
-export type StepParts = { kind: 'done'; parts: StepPart[]; trisIn: number; faces: number; meshes: number; meshSig: number[]; placementOf?: number[]; boxes?: number[]; named?: StepNamed[] } | { kind: 'error'; message: string };
+export type StepParts = { kind: 'done'; parts: StepPart[]; trisIn: number; faces: number; meshes: number; meshSig: number[]; placementOf?: number[]; boxes?: number[]; named?: StepNamed[]; names?: StepNamed[] } | { kind: 'error'; message: string };
 
 /** a mesh of one read and its name */
 export type StepNamed = { mesh: number; name: string };
@@ -70,6 +70,37 @@ export function motorNamed(res: Pick<OcctResult, 'meshes' | 'root'>, fallback: s
   for (let mi = 0; mi < res.meshes.length; mi++) {
     const own = res.meshes[mi].name || fallback || '';
     const name = says(own) ? own : up[mi];
+    if (name) out.push({ mesh: mi, name });
+  }
+  return out;
+}
+
+/** a part name's longest, in characters (the parts list's; a file's name for a part has no limit of its own) */
+export const PART_NAME_MAX = 80;
+
+/** a name from the file as the parts list keeps it: no control or direction-override characters, trimmed, at most
+ *  `PART_NAME_MAX` */
+export const partNameOf = (s: string | null | undefined): string =>
+  (s ?? '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, PART_NAME_MAX).trim();
+
+/**
+ * Each mesh's name, for the editor's parts list (`PreparedModel.partNames`): its own, else the nearest assembly's that
+ * holds it, else `fallback` (the part's, for meshes occt leaves nameless), as `partNameOf` keeps it. A mesh with none
+ * is left out. ON THIS DEVICE ONLY: the bake names no part after it (`safePartName`, `glbNames.ts`).
+ */
+export function meshNames(res: Pick<OcctResult, 'meshes' | 'root'>, fallback: string | null): StepNamed[] {
+  const up = new Array<string>(res.meshes.length).fill('');
+  // the whole file's name (the top node that holds the parts) names none of them: a mesh with only that is unnamed
+  const walk = (n: OcctResult['root'], near: string, top: boolean): void => {
+    const here = n.name || near;
+    const own = top ? '' : here;
+    for (const mi of n.meshes ?? []) if (mi < up.length) up[mi] = top && (n.meshes?.length ?? 0) === 1 && !n.children?.length ? here : own;
+    for (const c of n.children ?? []) walk(c, own, top && !n.name);
+  };
+  if (res.root) walk(res.root, '', true);
+  const out: StepNamed[] = [];
+  for (let mi = 0; mi < res.meshes.length; mi++) {
+    const name = partNameOf(res.meshes[mi].name || up[mi] || fallback);
     if (name) out.push({ mesh: mi, name });
   }
   return out;
@@ -254,7 +285,7 @@ export type StepRequest = { file: Blob; name: string; entry: ZipEntry | null; ke
 export type StepStage = 'unzip' | 'read' | 'step-wasm' | 'step-index' | 'step-parse';
 export type StepResponse =
   | { kind: 'progress'; stage: StepStage; frac?: number }
-  | { kind: 'done'; parts: StepPart[]; trisIn: number; notes: string[]; solids?: Uint32Array; motors?: StepMotorNames }
+  | { kind: 'done'; parts: StepPart[]; trisIn: number; notes: string[]; solids?: Uint32Array; motors?: StepMotorNames; partNames?: StepMotorNames }
   | { kind: 'error'; code: ImportErrorCode | null; message: string };
 
 /** the bodies each motor-like name was read on (`namedBodies`) */
@@ -288,7 +319,7 @@ export type OcctRequest = { id: number; bytes: Uint8Array; params: OcctParams; h
 export type OcctResponse =
   | { kind: 'reading'; id: number }
   /** `heap`: the occt wasm heap's size after the read, bytes (it never shrinks: the reader's high-water) */
-  | { kind: 'done'; id: number; parts: StepPart[]; trisIn: number; faces: number; heap: number; meshes: number; meshSig?: number[]; placementOf?: number[]; boxes?: number[]; named?: StepNamed[] }
+  | { kind: 'done'; id: number; parts: StepPart[]; trisIn: number; faces: number; heap: number; meshes: number; meshSig?: number[]; placementOf?: number[]; boxes?: number[]; named?: StepNamed[]; names?: StepNamed[] }
   | { kind: 'error'; id: number; message: string };
 
 /**
@@ -388,6 +419,7 @@ export function stepToParts(res: OcctResult, hint?: StepColourHint | null, solid
   let faces = 0;
   const meshSig: number[] = [];
   const named = motorNamed(res, solid?.name ?? null);
+  const names = meshNames(res, solid?.name ?? null);
   for (let mi = 0; mi < res.meshes.length; mi++) {
     const m = res.meshes[mi];
     const P = m.attributes.position.array;
@@ -434,5 +466,5 @@ export function stepToParts(res: OcctResult, hint?: StepColourHint | null, solid
     name: g.name,
     body: new Uint32Array(g.body),
   }));
-  return { kind: 'done', parts, trisIn, faces, meshes: res.meshes.length, meshSig, ...(runs ? { placementOf: runs.placementOf, boxes: runs.boxes } : {}), ...(named.length ? { named } : {}) };
+  return { kind: 'done', parts, trisIn, faces, meshes: res.meshes.length, meshSig, ...(runs ? { placementOf: runs.placementOf, boxes: runs.boxes } : {}), ...(named.length ? { named } : {}), ...(names.length ? { names } : {}) };
 }

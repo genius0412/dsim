@@ -1,16 +1,19 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GameId } from '../../types';
 import type { HoodSetup, JointAxis, MotionDrive, MotionGroup, MotionPart, MotionRole, RemovedRow } from '../types';
-import { HINGE_ROLES, JOINT_DEFAULT_AMOUNT, JOINT_ROLES, MOTION_DRIVES } from '../types';
+import { HINGE_ROLES, JOINT_DEFAULT_AMOUNT, JOINT_ROLES, MOTION_DRIVES, ROW_NAME_MAX } from '../types';
 import { COPY } from './copy';
 import { motionNames } from './editorModel';
-import { axleKind, canReset, flips, foundAxlePatch, kindsFor, rowTag } from './motionEdits';
+import { axleKind, canReset, editHood, flips, foundAxlePatch, kindsFor, lineAxle, rowName, rowTag } from './motionEdits';
 import { addKinds, editMotion, motionSections, rideCarriers, SHOOTS, shootsKey, shotShown, type MotionSection } from './motionList';
 import { NumberField } from './NumberField';
+import { PartsList } from './PartsList';
+import type { PartEntry, PartState } from './partsModel';
 
-/** what a click in the preview does while a row is being picked: add its parts, name its axle (a turret's
- *  bearing, a joint's axle or rail), or name a ramp's or fold's hinge pin */
-export type PickTarget = 'bodies' | 'axis' | 'pivot';
+/** what a click in the preview (or a part chosen in the parts list) does: add the open row's parts, name its axle
+ *  (a turret's bearing, a joint's axle or rail), name a ramp's or fold's hinge pin, take two parts its axle runs
+ *  through (`line`), move the open Shot's exit point (`exit`), or add the hood's parts or name its pin */
+export type PickTarget = 'bodies' | 'axis' | 'pivot' | 'line' | 'exit' | 'hood' | 'hoodPin';
 
 /** a launcher's shot entry: a turret row's (its index) or the fixed launcher's (`'fixed'`) */
 export type ShotKey = number | 'fixed';
@@ -53,6 +56,17 @@ export function MotionPanel({
   countOf,
   hood,
   onHood,
+  hoodOpen,
+  onHoodOpen,
+  hoodEdited,
+  hoodFoundPin,
+  onHoodReset,
+  lineFirst,
+  partEntries,
+  partStateOf,
+  onListPick,
+  onListFocus,
+  onExitPick,
   shots,
   shot,
   onShotOpen,
@@ -69,9 +83,26 @@ export function MotionPanel({
   onShowAll,
 }: {
   game: GameId;
-  /** the hood that tilts with the shot (`HoodSetup`), and taking it out */
+  /** the hood that tilts with the shot (`HoodSetup`): a change of it (undefined: taken out), one undo step `label` */
   hood?: HoodSetup;
-  onHood: (next: HoodSetup | undefined) => void;
+  onHood: (next: HoodSetup | undefined, label: string) => void;
+  /** the hood entry open (its parts are then what a click picks, `target` 'hood' or 'hoodPin') */
+  hoodOpen: boolean;
+  onHoodOpen: (open: boolean, target?: PickTarget) => void;
+  /** the hood differs from the one found, and the pin found (Reset and Found on its pin; none: no found hood) */
+  hoodEdited: boolean;
+  hoodFoundPin: number | undefined;
+  onHoodReset: () => void;
+  /** picking two parts for an axle (`target` 'line'): the first one, once picked */
+  lineFirst: number | null;
+  /** every part of the model by name (`partEntries`), each one's state for what is being picked, and a part chosen
+   *  in the list (it does what a click on it in the view does) or made active (tinted in the view) */
+  partEntries: readonly PartEntry[];
+  partStateOf: (body: number) => PartState;
+  onListPick: (body: number) => void;
+  onListFocus: (body: number | null) => void;
+  /** Pick on a Shot's exit point: a click then moves it (`target` 'exit'); again, stops */
+  onExitPick: (key: ShotKey, on: boolean) => void;
   /** how many CAD solids `bodies` are (`SolidIndex.count`); null: not known */
   countOf: (bodies: readonly number[]) => number | null;
   groups: readonly MotionGroup[];
@@ -128,7 +159,38 @@ export function MotionPanel({
   pose: 'start' | 'end';
   onPose: (pose: 'start' | 'end') => void;
 }) {
-  const [hoodOpen, setHoodOpen] = useState(false);
+  // the open parts list: which entry's (`r{i}`, `hood`, `s{key}`), else none
+  const [listFor, setListFor] = useState<string | null>(null);
+  useEffect(() => {
+    // a list belongs to its open entry: closed with it
+    if (listFor === null) return;
+    const live = listFor === 'hood' ? hoodOpen : listFor.startsWith('r') ? active === Number(listFor.slice(1)) : shot !== null && `s${shot}` === listFor;
+    if (!live) setListFor(null);
+  }, [listFor, hoodOpen, active, shot]);
+  /** the Parts list button of entry `key` */
+  const listBtn = (key: string): ReactNode => {
+    const open = listFor === key;
+    return (
+      <button id={`ri-mv-list-${key}`} type="button" className={`ds-btn small${open ? ' primary' : ' ghost'}`} aria-expanded={open} onClick={() => setListFor(open ? null : key)}>
+        {COPY.partsList}
+      </button>
+    );
+  };
+  /** entry `key`'s parts list, open; Escape closes it and focus goes back to its button */
+  const listBody = (key: string, label: string): ReactNode =>
+    listFor === key ? (
+      <PartsList
+        entries={partEntries}
+        stateOf={partStateOf}
+        onPick={onListPick}
+        onFocus={onListFocus}
+        label={label}
+        onClose={() => {
+          setListFor(null);
+          requestAnimationFrame(() => document.getElementById(`ri-mv-list-${key}`)?.focus());
+        }}
+      />
+    ) : null;
   // the folded groups: Drive starts folded, four wheels are rarely what is being edited; so does Removed
   const [closed, setClosed] = useState<ReadonlySet<MotionSection | 'removed'>>(() => new Set<MotionSection | 'removed'>(['drive', 'removed']));
   // All settings, once opened, stays open for every row this session
@@ -149,7 +211,7 @@ export function MotionPanel({
   /** Found on the axle or pin: picking stops, and a picked part goes (both, whichever there is) */
   const foundAxle = (i: number, g: MotionGroup, picking: boolean): void => {
     if (picking) onActive(i, 'bodies');
-    if (g.axisBody !== undefined || (JOINT_ROLES.includes(g.role) && g.axis === 'part')) set(i, foundAxlePatch(g.role));
+    if (g.axisBody !== undefined || g.axisLine || (JOINT_ROLES.includes(g.role) && g.axis === 'part')) set(i, foundAxlePatch(g.role));
   };
   /** Reset pressed: its button goes, so focus stays on the row */
   const resetHere = (i: number): void => {
@@ -231,7 +293,9 @@ export function MotionPanel({
     const summary = g.bodies.length ? COPY.motionSummary(g.role, countOf(g.bodies), p, tag) : COPY.motionEmpty(tag);
     const ends = reduced && !!p && (hinge || joint === 'swing' || joint === 'slide');
     const ak = axleKind(g.role);
-    const hint = target === 'axis' ? COPY.motionAxleHint[ak] : target === 'pivot' ? COPY.motionPivotHint : COPY.motionPickHint;
+    const hint =
+      target === 'axis' ? COPY.motionAxleHint[ak] : target === 'pivot' ? COPY.motionPivotHint : target === 'line' ? (lineFirst === null ? COPY.motionLineHint : COPY.motionLineNext) : COPY.motionPickHint;
+    const line = lineAxle(g.role);
     const kinds = kindsFor(game, g.role);
     return (
       <li key={`r${i}`} id={`ri-mv-r${i}`} className={on ? 'on' : undefined} onMouseEnter={() => onHover(i)}>
@@ -253,8 +317,10 @@ export function MotionPanel({
         {on ? (
           <div className="ds-import-moving-edit">
             <p className="ds-hint">{hint}</p>
-            {target !== 'axis' ? (
-              <div className="ds-import-turns">
+            <div className="ds-import-turns">
+              {listBtn(`r${i}`)}
+              {target !== 'axis' ? (
+                <>
                 <button ref={hideBtn} type="button" className={`ds-btn small${hideMode ? ' primary' : ' ghost'}`} aria-pressed={hideMode} onClick={() => onHideMode(!hideMode)}>
                   {COPY.motionHide}
                 </button>
@@ -278,8 +344,10 @@ export function MotionPanel({
                 >
                   {COPY.motionShowAll}
                 </button>
-              </div>
-            ) : null}
+                </>
+              ) : null}
+            </div>
+            {listBody(`r${i}`, names[i])}
             {ends ? (
               <div className="ds-segs" role="group" aria-label={COPY.motionPose}>
                 {(['start', 'end'] as const).map((v) => (
@@ -327,7 +395,18 @@ export function MotionPanel({
             </button>
             {allOpen ? (
               <div className="ds-import-moving-more">
+                <NameField label={COPY.motionName} value={g.name ?? ''} placeholder={COPY.motionRole(g.role, g.corner)} onCommit={(v) => set(i, { name: rowName(v) })} />
                 {/* no Kind on a wheel (its corner is the drive's) or a turret (the launcher on Mechanisms decides it) */}
+                {g.role === 'fold' ? (
+                  <div className="ds-import-moving-hinge">
+                    <PickMenu
+                      label={COPY.motionDriveLabel}
+                      value={g.drive ?? ''}
+                      options={[{ value: '', label: COPY.motionStaysFolded }, ...MOTION_DRIVES.map((d) => ({ value: d, label: COPY.motionDrives[d] }))]}
+                      onPick={(d) => set(i, { drive: d === '' ? undefined : (d as MotionDrive) })}
+                    />
+                  </div>
+                ) : null}
                 {kinds.length ? (
                 <div className="ds-import-moving-hinge">
                   <PickMenu
@@ -346,12 +425,22 @@ export function MotionPanel({
                   <div className="ds-field">
                     <span className="cap">{COPY.motionAxleLabel[ak]}</span>
                     <div className="ds-segs" role="group" aria-label={COPY.motionAxleLabel[ak]}>
-                      <button type="button" className={`ds-seg${g.axisBody === undefined && target !== 'axis' ? ' on' : ''}`} aria-pressed={g.axisBody === undefined && target !== 'axis'} onClick={() => foundAxle(i, g, target === 'axis')}>
+                      <button
+                        type="button"
+                        className={`ds-seg${g.axisBody === undefined && !g.axisLine && target !== 'axis' && target !== 'line' ? ' on' : ''}`}
+                        aria-pressed={g.axisBody === undefined && !g.axisLine && target !== 'axis' && target !== 'line'}
+                        onClick={() => foundAxle(i, g, target === 'axis' || target === 'line')}
+                      >
                         {COPY.motionFound}
                       </button>
-                      <button type="button" className={`ds-seg${g.axisBody !== undefined || target === 'axis' ? ' on' : ''}`} aria-pressed={g.axisBody !== undefined || target === 'axis'} onClick={() => onActive(i, target === 'axis' ? 'bodies' : 'axis')}>
+                      <button type="button" className={`ds-seg${(g.axisBody !== undefined && target !== 'line') || target === 'axis' ? ' on' : ''}`} aria-pressed={(g.axisBody !== undefined && target !== 'line') || target === 'axis'} onClick={() => onActive(i, target === 'axis' ? 'bodies' : 'axis')}>
                         {g.axisBody !== undefined ? COPY.motionAxisPicked : COPY.motionAxes.part}
                       </button>
+                      {line ? (
+                        <button type="button" className={`ds-seg${(g.axisLine && target !== 'axis') || target === 'line' ? ' on' : ''}`} aria-pressed={(!!g.axisLine && target !== 'axis') || target === 'line'} onClick={() => onActive(i, target === 'line' ? 'bodies' : 'line')}>
+                          {COPY.motionLine}
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -373,17 +462,23 @@ export function MotionPanel({
                     <div className="ds-field">
                       <span className="cap">{joint === 'slide' ? COPY.motionAlong : COPY.motionAbout}</span>
                       <div className="ds-segs" role="group" aria-label={joint === 'slide' ? COPY.motionAlong : COPY.motionAbout}>
-                        {(['forward', 'left', 'up', 'part'] as const).map((a) => (
-                          <button
-                            key={a}
-                            type="button"
-                            className={`ds-seg${axis === a ? ' on' : ''}`}
-                            aria-pressed={axis === a}
-                            onClick={() => (a === 'part' ? onActive(i, 'axis') : set(i, { axis: a, axisBody: undefined }))}
-                          >
-                            {a === 'part' && g.axis === 'part' && g.axisBody !== undefined ? COPY.motionAxisPicked : COPY.motionAxes[a]}
-                          </button>
-                        ))}
+                        {(['forward', 'left', 'up', 'part'] as const).map((a) => {
+                          const on = target === 'line' ? false : target === 'axis' ? a === 'part' : axis === a && !(a === 'part' && g.axisLine);
+                          return (
+                            <button
+                              key={a}
+                              type="button"
+                              className={`ds-seg${on ? ' on' : ''}`}
+                              aria-pressed={on}
+                              onClick={() => (a === 'part' ? onActive(i, 'axis') : set(i, { axis: a, axisBody: undefined, axisLine: undefined }))}
+                            >
+                              {a === 'part' && g.axis === 'part' && g.axisBody !== undefined ? COPY.motionAxisPicked : COPY.motionAxes[a]}
+                            </button>
+                          );
+                        })}
+                        <button type="button" className={`ds-seg${(g.axisLine && target !== 'axis') || target === 'line' ? ' on' : ''}`} aria-pressed={(!!g.axisLine && target !== 'axis') || target === 'line'} onClick={() => onActive(i, target === 'line' ? 'bodies' : 'line')}>
+                          {COPY.motionLine}
+                        </button>
                       </div>
                     </div>
                     {g.follows ? null : (
@@ -479,6 +574,17 @@ export function MotionPanel({
                 ))}
               </div>
             </div>
+            <div className="ds-import-turns">
+              <div className="ds-field">
+                <span className="cap">{COPY.motionExit}</span>
+                <button type="button" className={`ds-btn small${target === 'exit' ? ' primary' : ' ghost'}`} aria-pressed={target === 'exit'} onClick={() => onExitPick(key, target !== 'exit')}>
+                  {COPY.motionExitPick}
+                </button>
+              </div>
+              {target === 'exit' ? listBtn(`s${key}`) : null}
+            </div>
+            {target === 'exit' ? <p className="ds-hint">{COPY.motionExitHint}</p> : null}
+            {target === 'exit' ? listBody(`s${key}`, COPY.motionExit) : null}
             <div className="ds-import-shot-row">
               <NumberField label={COPY.motionAngle} suffix="°" value={shotShown(deg)} min={-180} max={180} step={15} snap={1} digits={1} normalize={shotShown} onCommit={(v) => onShot(key, v)} />
               <button type="button" className="ds-btn ghost small" onClick={() => onFlip(key)}>
@@ -494,29 +600,77 @@ export function MotionPanel({
     );
   };
 
-  const hoodEntry = (): ReactNode =>
-    hood ? (
-      <li key="hood" className={hoodOpen ? 'on' : undefined}>
-        <button type="button" className="ds-import-moving-row" aria-expanded={hoodOpen} onClick={() => setHoodOpen(!hoodOpen)}>
+  const hoodEntry = (): ReactNode => {
+    if (!hood) return null;
+    const pinPicking = hoodOpen && target === 'hoodPin';
+    const pinFound = hoodFoundPin !== undefined && hood.pin === hoodFoundPin && !pinPicking;
+    const edit = (patch: Partial<HoodSetup>): void => onHood(editHood(hood, patch), COPY.edits.hood);
+    return (
+      <li key="hood" id="ri-mv-hood" className={hoodOpen ? 'on' : undefined}>
+        <button type="button" className="ds-import-moving-row" aria-expanded={hoodOpen} onClick={() => onHoodOpen(!hoodOpen)}>
           <span className="what">
             {COPY.hoodRow}
-            <small>{COPY.hoodSummary(countOf(hood.bodies), hood.lo, hood.hi)}</small>
+            <small>{COPY.hoodSummary(countOf(hood.bodies), hood.lo, hood.hi, hoodEdited ? 'edited' : 'found')}</small>
           </span>
           {hoodOpen ? null : <span className="go">{COPY.motionEdit}</span>}
         </button>
         {hoodOpen ? (
           <div className="ds-import-moving-edit">
+            <p className="ds-hint">{pinPicking ? COPY.motionAxleHint.hinge : COPY.motionPickHint}</p>
+            <div className="ds-import-turns">{listBtn('hood')}</div>
+            {listBody('hood', COPY.hoodRow)}
+            <div className="ds-field">
+              <span className="cap">{COPY.motionPin}</span>
+              <div className="ds-segs" role="group" aria-label={COPY.motionPin}>
+                <button
+                  type="button"
+                  className={`ds-seg${pinFound ? ' on' : ''}`}
+                  aria-pressed={pinFound}
+                  disabled={hoodFoundPin === undefined}
+                  onClick={() => {
+                    if (pinPicking) onHoodOpen(true, 'hood');
+                    if (hoodFoundPin !== undefined && hood.pin !== hoodFoundPin) edit({ pin: hoodFoundPin });
+                  }}
+                >
+                  {COPY.motionFound}
+                </button>
+                <button type="button" className={`ds-seg${!pinFound ? ' on' : ''}`} aria-pressed={!pinFound} onClick={() => onHoodOpen(true, pinPicking ? 'hood' : 'hoodPin')}>
+                  {!pinFound && !pinPicking ? COPY.motionAxisPicked : COPY.motionAxes.part}
+                </button>
+              </div>
+            </div>
+            <div className="ds-import-moving-hinge">
+              <NumberField label={COPY.hoodFrom} unit="°" value={hood.lo} min={-90} max={0} step={5} snap={1} onCommit={(v) => edit({ lo: v })} />
+              <NumberField label={COPY.hoodTo} unit="°" value={hood.hi} min={0} max={90} step={5} snap={1} onCommit={(v) => edit({ hi: v })} />
+            </div>
             <div className="ds-import-turns">
-              <button type="button" className="ds-btn small primary" onClick={() => setHoodOpen(false)}>
+              <button type="button" className="ds-btn ghost small" aria-label={COPY.hoodReverse} onClick={() => edit({ sign: hood.sign < 0 ? 1 : -1 })}>
+                {COPY.motionFlipShot}
+              </button>
+              <button type="button" className="ds-btn small primary" onClick={() => onHoodOpen(false)}>
                 {COPY.motionDone}
               </button>
+              {hoodEdited && hoodFoundPin !== undefined ? (
+                <button
+                  type="button"
+                  className="ds-btn ghost small"
+                  aria-label={COPY.motionResetAria(COPY.hoodRow)}
+                  onClick={() => {
+                    onHoodReset();
+                    requestAnimationFrame(() => document.querySelector<HTMLElement>('#ri-mv-hood .ds-import-moving-row')?.focus());
+                  }}
+                >
+                  {COPY.motionReset}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="ds-btn ghost small"
                 aria-label={COPY.motionRemoveAria(COPY.hoodRow)}
                 onClick={() => {
-                  setHoodOpen(false);
-                  onHood(undefined);
+                  onHoodOpen(false);
+                  onHood(undefined, COPY.edits.removeHood);
+                  focusSoon([]);
                 }}
               >
                 {COPY.motionRemove}
@@ -525,7 +679,8 @@ export function MotionPanel({
           </div>
         ) : null}
       </li>
-    ) : null;
+    );
+  };
 
   const toggle = (id: MotionSection | 'removed'): void => {
     const next = new Set(closed);
@@ -746,6 +901,42 @@ function AddMenu({ label, kinds, onPick }: { label: string; kinds: readonly Moti
  * no setting changes, and no undo step is made, while a player looks through the list. Escape closes it and focus
  * returns to the button. Opens above itself with no room under it, like Add.
  */
+/**
+ * A ROW'S NAME: a text field committed on Enter or on leaving it, as typed; Escape puts the stored one back. Blank
+ * (and the placeholder shows the generated name) is no name.
+ */
+function NameField({ label, value, placeholder, onCommit }: { label: string; value: string; placeholder: string; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = (v: string): void => {
+    if (v !== value) onCommit(v);
+  };
+  return (
+    <label className="ds-field">
+      <span className="cap">{label}</span>
+      <input
+        className="ds-input"
+        type="text"
+        maxLength={ROW_NAME_MAX}
+        value={draft}
+        placeholder={placeholder}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => commit(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit(e.currentTarget.value);
+          } else if (e.key === 'Escape' && draft !== value) {
+            e.preventDefault();
+            e.stopPropagation();
+            setDraft(value);
+          }
+        }}
+      />
+    </label>
+  );
+}
+
 function PickMenu({ label, value, options, onPick }: { label: string; value: string; options: readonly { value: string; label: string }[]; onPick: (v: string) => void }) {
   const [open, setOpen] = useState(false);
   const at = Math.max(0, options.findIndex((o) => o.value === value));

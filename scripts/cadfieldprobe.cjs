@@ -73,7 +73,8 @@ try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__
 })();`;
 
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ width: 1600, height: 1000, show: false, useContentSize: true, webPreferences: { backgroundThrottling: false, offscreen: true, partition: `cadfield-${Date.now()}` } });
+  // `--partition persist:<name>`: a library kept between runs (a robot saved by one build, opened by the next)
+  const win = new BrowserWindow({ width: 1600, height: 1000, show: false, useContentSize: true, webPreferences: { backgroundThrottling: false, offscreen: true, partition: argOf('partition', `cadfield-${Date.now()}`) } });
   win.webContents.setAudioMuted(true);
   const downloads = [];
   win.webContents.session.on('will-download', (_e, item) => {
@@ -1759,6 +1760,396 @@ app.whenReady().then(async () => {
     }
   }
 
+  // PHASE 3 (2026-12-21): `p3synth` the synthetic robot: a ramp row built with the keyboard only (Add, parts and the
+  // hinge pin from the parts list by typed names, travel typed), saved, then driven (with `drive`); the list's layout
+  // at 720x900 and 1280x680, Tab order, Escape; screenshots light and dark. `p3owner` a single-turret robot: rename the
+  // turret, the hood's range (and the saved hood node), the exit point, Clear edits = as read. `p3axle` a fixed
+  // launcher: an axle from two points on a spinning part. `p3perf`: open the list and type a filter, per keystroke.
+  if (PHASES.some((p) => p.startsWith('p3'))) {
+    const p3 = (results.p3 = {});
+    const CODES = { a: 65, Tab: 9, Enter: 13, Escape: 27, ' ': 32, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35, PageDown: 34, Backspace: 8 };
+    const press = async (k, mods = 0) => {
+      const base = { key: k, code: k === ' ' ? 'Space' : k, windowsVirtualKeyCode: CODES[k], nativeVirtualKeyCode: CODES[k], modifiers: mods };
+      await dbg.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(k === 'Enter' ? { text: '\r' } : k === ' ' ? { text: ' ' } : {}) });
+      await dbg.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+      await sleep(160);
+    };
+    const typeText = async (t) => { await dbg.sendCommand('Input.insertText', { text: t }); await sleep(200); };
+    const focusDesc = () => js(`(() => { const a = document.activeElement; if (!a || a === document.body) return 'BODY'; return (a.id ? '#' + a.id + ' ' : '') + a.tagName.toLowerCase() + (a.getAttribute('role') ? '[' + a.getAttribute('role') + ']' : '') + ' ' + (a.getAttribute('aria-label') || a.textContent || a.value || '').trim().slice(0, 40); })()`);
+    /** Tab (or Shift+Tab) until `pred` (a JS expression over `a`, the focused element) holds; the presses and stops */
+    const tabUntil = async (pred, back = false, max = 90) => {
+      const stops = [];
+      for (let n = 1; n <= max; n++) {
+        await press('Tab', back ? 8 : 0);
+        stops.push(await focusDesc());
+        if (await js(`(() => { const a = document.activeElement; try { return !!(${pred}); } catch { return false; } })()`)) return { n, stops };
+      }
+      return { n: -1, stops };
+    };
+    const setupNow = () => js(`JSON.parse(JSON.stringify(${EP}?.doc?.setup ?? null))`);
+    const undoLabel = () => js(`${EP}?.history?.undo ?? null`);
+    const K = (v) => JSON.stringify(v ?? null);
+    const listOpen = () => js(`!!document.querySelector('.ds-import-parts')`);
+    const listFacts = () => js(`(() => { const l = document.querySelector('.ds-import-parts-list'); if (!l) return null; const r = l.getBoundingClientRect(); const opts = l.querySelectorAll('[role=option]'); const on = l.querySelector('.ds-import-parts-opt.on'); return { count: document.querySelector('.ds-import-parts-n')?.textContent, drawn: opts.length, top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height), active: on ? on.querySelector('.nm')?.textContent + ' / ' + on.querySelector('.st')?.textContent : null }; })()`);
+    /** what is in reach at this window size: the 3D view, the open row's Done, the list */
+    const reach = () => js(`(() => { const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) }; };
+      const done = [...document.querySelectorAll('.ds-import-moving-edit .ds-btn')].find((b) => b.textContent.trim() === 'Done');
+      const canvas = document.querySelector('.ds-import-canvas-host canvas');
+      const panel = document.querySelector('.ds-import-body');
+      return { w: innerWidth, h: innerHeight, canvas: box(canvas), done: box(done), list: box(document.querySelector('.ds-import-parts-list')), panel: box(panel), scrollY: Math.round(scrollY), docH: document.documentElement.scrollHeight, panelScroll: panel ? { top: Math.round(panel.scrollTop), sh: panel.scrollHeight, ch: panel.clientHeight } : null }; })()`);
+    const theme = async (t) => { await js(`localStorage.setItem('decodesim.theme', '${t}'); document.documentElement.dataset.theme = '${t}'; 1`); await sleep(400); };
+    const size = async (w, h) => { win.setContentSize(w, h); await sleep(900); };
+    const P3SHOTS = path.resolve(argOf('p3shots', 'scratch/import-edit/shots/phase3'));
+    fs.mkdirSync(P3SHOTS, { recursive: true });
+    const p3shot = async (name) => { await sleep(500); const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(P3SHOTS, `${name}.png`), img.toPNG()); return name; };
+    const saveP3 = async () => {
+      const before = new Set((await lib('robots')).map((x) => x.id));
+      const title = await js(`document.getElementById('ri-save-head')?.title ?? null`);
+      await click('#ri-save-head', null);
+      const left = await until(`!location.pathname.includes('/import')`, 120000);
+      if (!left) { log('p3 save did not leave', title, await panelTitle(), (await bodyText('.ds-import-body')).slice(0, 600)); await shot('p3-save-stuck'); }
+      await sleep(1500);
+      const all = await lib('robots');
+      return { left, rec: all.find((x) => !before.has(x.id)) ?? all[all.length - 1] ?? null };
+    };
+    /** the stored mesh's motion nodes (`extras.dsim` of each glb node) */
+    const meshNodes = async (id) => {
+      const b64 = await fileOf(`${id}:mesh`);
+      if (!b64) return null;
+      const buf = Buffer.from(b64, 'base64');
+      const jl = buf.readUInt32LE(12);
+      const json = JSON.parse(buf.subarray(20, 20 + jl).toString('utf8'));
+      return (json.nodes ?? []).map((n) => n.extras?.dsim ?? (n.extras?.dsimHood ? { hood: n.extras.dsimHood } : null)).filter(Boolean);
+    };
+    const openWith = async () => {
+      await freshDevice();
+      if (flag('light')) await js(`localStorage.setItem('decodesim.theme', 'light'); 1`);
+      const r0 = await dropFile(DETAILS[0]);
+      if (!r0.ok) { p3.drop = r0; return false; }
+      await waitFinding('p3: after the read');
+      await tabTo('Moving parts', 3);
+      await until(`!!${EP}?.parts`, 120000);
+      await js(`[...document.querySelectorAll('.ds-import-moving-sec-t[aria-expanded=false]:not(:disabled)')].forEach((b) => b.click()); 1`);
+      await sleep(400);
+      return true;
+    };
+
+    if (PHASES.includes('p3synth') && (await openWith())) {
+      const s = (p3.synth = {});
+      const rows0 = (await setupNow())?.motion ?? [];
+      s.asRead = { titles: await entryTitles(), rows: rows0.map((g) => g.role + 'x' + g.bodies.length) };
+      // the Intake group's Add, by Tab from the step's tabs
+      await js(`document.querySelectorAll('.ds-import-steps .ds-tab')[3]?.focus(); 1`);
+      s.toAdd = await tabUntil(`a.matches('.ds-import-moving-sec[aria-label=Intake] .ds-import-add > button')`);
+      await press('Enter');
+      await sleep(300);
+      s.menu = await js(`[...document.querySelectorAll('.ds-import-moving-sec[aria-label=Intake] .ds-import-add [role=menuitem]')].map((o) => o.textContent.trim())`);
+      s.menuFocus = await focusDesc();
+      let guard = 0;
+      while (guard++ < 12 && !/Ramp/.test(await focusDesc())) await press('ArrowDown');
+      await press('Enter');
+      await sleep(800);
+      const rowsA = (await setupNow())?.motion ?? [];
+      const ni = rowsA.length - 1;
+      s.added = { role: rowsA[ni]?.role, intake: await js(`${EP}.spec?.bbMech?.intake?.kind`), open: await openIds(), undo: await undoLabel(), focus: await focusDesc() };
+      // Parts list, by Tab; its order on the way there
+      s.toList = await tabUntil(`a.id === 'ri-mv-list-r${ni}'`, false, 40);
+      if (s.toList.n < 0) s.toListBack = await tabUntil(`a.id === 'ri-mv-list-r${ni}'`, true, 60);
+      await press('Enter');
+      await sleep(400);
+      s.listOpened = { open: await listOpen(), focus: await focusDesc(), facts: await listFacts() };
+      // at each size: closed, then opened by its button with Enter; the 3D view stays where it was, the list is in
+      // view, and Tab from the list reaches Done in view
+      s.layout = {};
+      for (const [w, h] of [[720, 900], [1280, 680]]) {
+        await press('Escape');
+        await size(w, h);
+        await js(`document.getElementById('ri-mv-list-r${ni}')?.focus(); 1`);
+        const closed = await reach();
+        await press('Enter');
+        await sleep(400);
+        const open = await reach();
+        const inView = (b) => !!b && b.top >= 0 && b.bottom <= open.h + 1;
+        const seen = (b) => (b ? Math.max(0, Math.min(b.bottom, open.h) - Math.max(b.top, 0)) : 0);
+        const tabs = await tabUntil(`a.textContent.trim() === 'Done' && !!a.closest('li.on')`, false, 30);
+        const atDone = await reach();
+        await js(`document.getElementById('ri-mv-list-r${ni}')?.focus(); 1`);
+        await press('Enter');
+        await sleep(300);
+        s.layout[`${w}x${h}`] = { canvasMoved: K(closed.canvas) !== K(open.canvas), canvasShownPx: [seen(closed.canvas), seen(open.canvas)], canvas: open.canvas, list: open.list, listInView: inView(open.list), tabsToDone: tabs.n, doneInView: inView(atDone.done), stops: tabs.stops };
+      }
+      await size(1600, 1000);
+      if (!(await listOpen())) { await js(`document.getElementById('ri-mv-list-r${ni}')?.focus(); 1`); await press('Enter'); await sleep(400); }
+      // parts by typed names: two parts no row has, then a wheel for the pin
+      const inRows = new Set(rowsA.flatMap((g) => g.bodies));
+      const total = await js(`${EP}.doc ? document.querySelector('.ds-import-parts-n')?.textContent : null`);
+      const nParts = Number(String(total ?? '').match(/(\d+) parts/)?.[1] ?? 0);
+      const free = [...Array(nParts).keys()].filter((b) => !inRows.has(b));
+      s.free = { nParts, free };
+      const picked = [];
+      for (const name of free.filter((b) => b >= 3).slice(-2).reverse().map((b) => `Part ${b + 1}`)) {
+        // the filter, the name typed; Enter goes to the list and picks nothing; Space there picks
+        await js(`document.querySelector('.ds-import-parts input')?.focus(); 1`);
+        s.pickFocus = await focusDesc();
+        await press('a', 2);
+        await typeText(name);
+        await sleep(300);
+        const f = await listFacts();
+        const before = K(((await setupNow())?.motion ?? [])[ni]?.bodies ?? null);
+        await press('Enter');
+        await sleep(400);
+        const enter = { focus: await focusDesc(), picked: K(((await setupNow())?.motion ?? [])[ni]?.bodies ?? null) !== before };
+        await press(' ');
+        await sleep(500);
+        picked.push({ name, facts: f, enter, after: await listFacts(), bodies: ((await setupNow())?.motion ?? [])[ni]?.bodies ?? null, undo: await undoLabel() });
+      }
+      s.picked = picked;
+      // focus is in the list itself now
+      s.listFocus = await focusDesc();
+      await press('Escape');
+      await sleep(400);
+      s.escape = { open: await listOpen(), focus: await focusDesc() };
+      // Hinge pin: A part, then the list, a wheel by name
+      s.toPin = await tabUntil(`a.classList.contains('ds-seg') && a.closest('[role=group]')?.getAttribute('aria-label') === 'Hinge pin' && a.textContent.trim() === 'A part'`, false, 40);
+      if (s.toPin.n < 0) s.toPinBack = await tabUntil(`a.classList.contains('ds-seg') && a.closest('[role=group]')?.getAttribute('aria-label') === 'Hinge pin' && a.textContent.trim() === 'A part'`, true, 60);
+      await press('Enter');
+      await sleep(400);
+      s.toList2 = await tabUntil(`a.id === 'ri-mv-list-r${ni}'`, true, 40);
+      await press('Enter');
+      await sleep(400);
+      await typeText(`Part ${rowsA.find((g) => g.role === 'wheel')?.bodies[0] + 1}`);
+      await sleep(300);
+      s.pinFacts = await listFacts();
+      await press('Enter');
+      await sleep(300);
+      await press(' ');
+      await sleep(600);
+      await press('Escape');
+      await sleep(300);
+      const rowP = ((await setupNow())?.motion ?? [])[ni];
+      s.pin = { axisBody: rowP?.axisBody, undo: await undoLabel(), focus: await focusDesc() };
+      // travel typed
+      const lbl = rowP?.filePose === 'folded' ? 'Deploys by' : 'Folds up by';
+      s.toTravel = await tabUntil(`a.tagName === 'INPUT' && a.closest('.ds-field')?.querySelector('.cap')?.childNodes[0]?.textContent.trim() === '${lbl}'`, false, 30);
+      await js(`document.activeElement.select?.(); 1`);
+      await typeText('80');
+      await press('Enter');
+      await sleep(600);
+      const rowT = ((await setupNow())?.motion ?? [])[ni];
+      s.travel = { label: lbl, stored: lbl === 'Deploys by' ? rowT?.deployDeg : rowT?.foldDeg, undo: await undoLabel() };
+      s.part = (await js(`JSON.parse(JSON.stringify(${EP}.parts))`)).find((p) => p.group === ni) ?? null;
+      s.row = rowT;
+      s.errorsBefore = errorsNow();
+      // screenshots: the list open and filtered, a renamed row; 1440x900 and 1280x680, light and dark; 720x900
+      await js(`[...document.querySelectorAll('.ds-import-moving-all')].find((b) => b.closest('li.on'))?.click(); 1`);
+      await sleep(300);
+      const nameIn = await js(`(() => { const f = [...document.querySelectorAll('.ds-import-moving-more .ds-field')].find((x) => x.querySelector('.cap')?.textContent.trim() === 'Name'); const i = f?.querySelector('input'); if (!i) return false; i.focus(); i.select(); return true; })()`);
+      if (nameIn) { await typeText('Front ramp'); await press('Enter'); await sleep(500); }
+      s.renamed = { titles: await entryTitles(), undo: await undoLabel(), name: ((await setupNow())?.motion ?? [])[ni]?.name };
+      await js(`document.getElementById('ri-mv-list-r${ni}')?.click(); 1`);
+      await sleep(400);
+      await typeText('part 1');
+      await sleep(400);
+      s.shots = [];
+      for (const [w, h] of [[1440, 900], [1280, 680]]) for (const t of ['light', 'dark']) {
+        await size(w, h);
+        await theme(t);
+        await js(`(() => { const l = document.querySelector('.ds-import-parts-list'); l?.scrollIntoView({ block: 'nearest' }); document.querySelector('.ds-import-parts input')?.focus(); })(); 1`);
+        s.shots.push(await p3shot(`p3-${w}x${h}-${t}`));
+      }
+      await size(720, 900);
+      await theme('light');
+      await js(`(() => { const l = document.querySelector('.ds-import-parts-list'); l?.scrollIntoView({ block: 'nearest' }); document.querySelector('.ds-import-parts input')?.focus(); })(); 1`);
+      s.shots.push(await p3shot('p3-720x900-light'));
+      await size(1600, 1000);
+      await theme('dark');
+      await press('Escape');
+      await sleep(300);
+      await pointerOut();
+      await waitFinding('p3: before Save');
+      const sv = await saveP3();
+      s.saved = { left: sv.left, intake: sv.rec?.mech?.intake?.kind ?? null, rows: sv.rec?.setup?.motion?.map((g) => g.role + (g.name ? `:${g.name}` : '')) };
+      if (sv.rec) imported.push({ rec: sv.rec, p: 'p3ramp' });
+      s.errors = errorsNow();
+      log('p3synth', JSON.stringify(s).slice(0, 4000));
+      dump();
+    }
+
+    if (PHASES.includes('p3owner') && (await openWith())) {
+      const o = (p3.owner = {});
+      const rows0 = (await setupNow())?.motion ?? [];
+      const hood0 = (await setupNow())?.hood ?? null;
+      o.asRead = { titles: await entryTitles(), hood: hood0 };
+      const ti = rows0.findIndex((g) => g.role === 'turret');
+      const tTitle = (await entryTitles())[0] !== undefined ? await js(`document.querySelector('#ri-mv-r${ti} .what')?.childNodes[0]?.textContent.trim()`) : null;
+      await js(`document.querySelector('#ri-mv-r${ti} .ds-import-moving-row')?.click(); 1`);
+      await sleep(500);
+      await js(`[...document.querySelectorAll('.ds-import-moving-all')].find((b) => b.closest('li.on') && b.getAttribute('aria-expanded') === 'false')?.click(); 1`);
+      await sleep(300);
+      await js(`(() => { const f = [...document.querySelectorAll('.ds-import-moving-more .ds-field')].find((x) => x.querySelector('.cap')?.textContent.trim() === 'Name'); const i = f?.querySelector('input'); i.focus(); i.select(); })()`);
+      await typeText('Top turret');
+      await press('Enter');
+      await sleep(500);
+      o.rename = { was: tTitle, titles: await entryTitles(), undo: await undoLabel(), rides: await js(`[...document.querySelectorAll('.ds-import-body')].map((b) => b.innerText).join(' ').includes('Top turret')`) };
+      await js(`document.querySelector('#ri-mv-r${ti} .ds-import-moving-row')?.click(); 1`);
+      await sleep(300);
+      // the hood: range, saved node
+      await js(`document.querySelector('#ri-mv-hood .ds-import-moving-row')?.click(); 1`);
+      await sleep(500);
+      o.hoodOpen = await openIds();
+      o.lo = await setNumber('Tilts from', -10);
+      await sleep(400);
+      o.hi = await setNumber('Tilts to', 25);
+      await sleep(400);
+      o.hoodEdited = { hood: (await setupNow())?.hood ?? null, undo: await undoLabel(), summary: await js(`document.querySelector('#ri-mv-hood .what small')?.textContent`) };
+      o.hoodShot = await shot('p3-owner-hood');
+      await js(`[...document.querySelectorAll('#ri-mv-hood .ds-btn')].find((b) => b.textContent.trim() === 'Done')?.click(); 1`);
+      await sleep(300);
+      // the exit point: the Shot entry, Pick, a click on a part of the turret
+      const titles = await entryTitles();
+      const shotTitle = titles.find((t) => /^Shot/.test(t));
+      await openEntry(shotTitle);
+      await sleep(500);
+      const mech0 = await js(`JSON.parse(JSON.stringify(${EP}.doc.mech ?? null))`);
+      const arrow0 = await shotsOf();
+      await click('#ri-moving .ds-btn, .ds-import-moving-edit .ds-btn', 'Pick', true);
+      await sleep(400);
+      const bodyPick = rows0[ti]?.bodies[Math.floor((rows0[ti]?.bodies.length ?? 1) / 2)];
+      o.exitClick = await clickBody(bodyPick);
+      await sleep(800);
+      o.exit = { mechWas: mech0?.shooter ?? null, mechNow: (await js(`JSON.parse(JSON.stringify(${EP}.doc.mech ?? null))`))?.shooter ?? null, arrowWas: arrow0, arrowNow: await shotsOf(), undo: await undoLabel() };
+      await key('Escape');
+      await sleep(300);
+      // Clear edits puts the exit point back (`FoundMotion.exit`), in the one step; one Undo returns the moved one
+      {
+        const shooterNow = async () => (await js(`JSON.parse(JSON.stringify(${EP}.doc.mech ?? null))`))?.shooter ?? null;
+        await js(`[...document.querySelectorAll('#ri-moving .ds-btn')].find((b) => b.textContent.trim() === 'Clear edits')?.click(); 1`);
+        await sleep(500);
+        await js(`[...document.querySelectorAll('.ds-modal .ds-dialog-actions .ds-btn')].find((b) => b.textContent.trim() === 'Clear')?.click(); 1`);
+        await sleep(900);
+        const cleared = await shooterNow();
+        const undoWas = await undoLabel();
+        await click('#ri-undo', null);
+        await sleep(900);
+        const undone = await shooterNow();
+        o.exitClear = { cleared, undoWas, undone, back: K(cleared) === K(o.exit.mechWas), returned: K(undone) === K(o.exit.mechNow), rowsBack: K((await setupNow())?.motion?.map((g) => g.name ?? null)) };
+      }
+      await pointerOut();
+      await waitFinding('p3 owner: before Save');
+      const sv = await saveP3();
+      o.saved = { left: sv.left, hood: sv.rec?.setup?.hood ?? null, shooter: sv.rec?.imported?.mech?.shooter ?? null, importedKeys: Object.keys(sv.rec?.imported ?? {}), mechKeys: Object.keys(sv.rec?.imported?.mech ?? {}), names: sv.rec?.setup?.motion?.map((g) => g.name).filter(Boolean) };
+      if (sv.rec) {
+        const nodes = await meshNodes(sv.rec.id);
+        o.savedHoodNodes = (nodes ?? []).filter((d) => d.hood).map((d) => ({ lo: +(d.hood.lo * 180 / Math.PI).toFixed(2), hi: +(d.hood.hi * 180 / Math.PI).toFixed(2), axis: d.hood.axis }));
+        imported.push({ rec: sv.rec, p: 'p3owner' });
+        // reopen, Clear edits, compare with the rows as read
+        await openSaved(sv.rec.id);
+        await js(`[...document.querySelectorAll('.ds-import-moving-sec-t[aria-expanded=false]:not(:disabled)')].forEach((b) => b.click()); 1`);
+        await sleep(300);
+        o.reopened = { titles: await entryTitles(), hood: (await setupNow())?.hood ?? null };
+        await js(`[...document.querySelectorAll('#ri-moving .ds-btn')].find((b) => b.textContent.trim() === 'Clear edits')?.click(); 1`);
+        await sleep(500);
+        await js(`[...document.querySelectorAll('.ds-modal .ds-dialog-actions .ds-btn')].find((b) => b.textContent.trim() === 'Clear')?.click(); 1`);
+        await sleep(900);
+        const sc = await setupNow();
+        const strip = (rows) => (rows ?? []).map((g) => { const { found, edited, foundAs, ...r } = g; return r; });
+        o.cleared = { rowsEqual: K(sc?.motion) === K(rows0), sameIgnoringMarks: K(strip(sc?.motion)) === K(strip(rows0)), hoodEqual: K(sc?.hood) === K(hood0), titles: await entryTitles(), undo: await undoLabel() };
+        if (!o.cleared.rowsEqual) o.cleared.diff = { now: sc?.motion?.map((g) => K(g)).filter((x) => !rows0.map((g) => K(g)).includes(x)).slice(0, 4), was: rows0.map((g) => K(g)).filter((x) => !(sc?.motion ?? []).map((g) => K(g)).includes(x)).slice(0, 4) };
+      }
+      o.errors = errorsNow();
+      log('p3owner', JSON.stringify(o).slice(0, 4000));
+      dump();
+    }
+
+    if (PHASES.includes('p3axle') && (await openWith())) {
+      const a = (p3.axle = {});
+      const rows0 = (await setupNow())?.motion ?? [];
+      const k = rows0.findIndex((g) => g.role === 'flywheel' && g.bodies.length > 1) >= 0 ? rows0.findIndex((g) => g.role === 'flywheel' && g.bodies.length > 1) : rows0.findIndex((g) => g.role === 'roller');
+      a.row = { k, role: rows0[k]?.role, n: rows0[k]?.bodies.length };
+      const part0 = (await js(`JSON.parse(JSON.stringify(${EP}.parts))`)).find((p) => p.group === k);
+      a.found = part0 ? { axis: part0.axis, pivot: part0.pivot } : null;
+      await js(`document.querySelector('#ri-mv-r${k} .ds-import-moving-row')?.click(); 1`);
+      await sleep(500);
+      await js(`[...document.querySelectorAll('.ds-import-moving-all')].find((b) => b.closest('li.on') && b.getAttribute('aria-expanded') === 'false')?.click(); 1`);
+      await sleep(300);
+      a.seg = await click('.ds-import-moving-more .ds-seg', 'Two points', true);
+      await sleep(300);
+      a.hint = await js(`document.querySelector('li.on .ds-import-moving-edit > .ds-hint')?.textContent`);
+      // two parts of the row on its axle: the two whose centres lie farthest apart along the found axis
+      const bodies = rows0[k].bodies;
+      // two parts ON its axle: what shows at points along the found axle, either side of its middle, the farthest
+      // apart pair of two different parts of the row
+      await showCanvas();
+      const fa = part0;
+      const cs = fa ? await js(`(() => { const out = []; const ax = ${JSON.stringify(fa.axis)}, pv = ${JSON.stringify(fa.pivot)}; const row = new Set(${JSON.stringify(bodies)});
+        for (let k = -6; k <= 6; k += 0.25) { const p = ${PP}.project([pv[0] + ax[0] * k, pv[1] + ax[1] * k, pv[2] + ax[2] * k]); if (!p) continue; const b = ${PP}.bodyAt(p.x, p.y); if (b >= 0 && row.has(b)) out.push({ b, k, x: p.x, y: p.y }); } return out; })()`) : [];
+      let two = null;
+      for (let i = 0; i < cs.length && !two; i++) for (let j = cs.length - 1; j > i; j--) if (cs[i].b !== cs[j].b && cs[i].k < 0 && cs[j].k > 0) { two = [cs[i], cs[j]]; break; }
+      a.shown = cs.length;
+      a.along = two ? two.map((c) => c.k) : null;
+      a.clicks = [];
+      for (const c of two ?? []) { await clickAt(c); a.clicks.push(c.b); await sleep(500); a.hintAfter = await js(`document.querySelector('li.on .ds-import-moving-edit > .ds-hint')?.textContent`); }
+      const rowL = ((await setupNow())?.motion ?? [])[k];
+      const partL = (await js(`JSON.parse(JSON.stringify(${EP}.parts))`)).find((p) => p.group === k);
+      a.line = { axisLine: rowL?.axisLine ?? null, axis: partL?.axis, pivot: partL?.pivot, undo: await undoLabel(), dot: part0 && partL ? +Math.abs(part0.axis.reduce((s, v, i) => s + v * partL.axis[i], 0)).toFixed(4) : null };
+      a.lineShot = await shot('p3-axle-line');
+      await click('#ri-undo', null);
+      await sleep(600);
+      a.undone = K(((await setupNow())?.motion ?? [])[k]) === K(rows0[k]);
+      await click('#ri-redo', null);
+      await sleep(600);
+      a.redone = K(((await setupNow())?.motion ?? [])[k]?.axisLine) === K(rowL?.axisLine);
+      await click('.ds-import-moving-more .ds-seg', 'Found', true);
+      await sleep(600);
+      a.foundBack = K(((await setupNow())?.motion ?? [])[k]) === K(rows0[k]);
+      a.errors = errorsNow();
+      log('p3axle', JSON.stringify(a).slice(0, 3000));
+      dump();
+    }
+
+    if (PHASES.includes('p3perf') && (await openWith())) {
+      const pf = (p3.perf = {});
+      const rows0 = (await setupNow())?.motion ?? [];
+      const k = Math.max(0, rows0.findIndex((g) => g.role !== 'wheel'));
+      await js(`document.querySelector('#ri-mv-r${k} .ds-import-moving-row')?.click(); 1`);
+      await sleep(600);
+      const frame = () => js(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))`);
+      await js(`window.__lt.length = 0; 1`);
+      let t0 = Date.now();
+      await js(`document.getElementById('ri-mv-list-r${k}')?.click(); 1`);
+      await frame();
+      pf.openMs = Date.now() - t0;
+      pf.facts = await listFacts();
+      pf.openLong = await longTasks('0');
+      const per = [];
+      for (const ch of 'motorscrew') {
+        await js(`window.__lt.length = 0; 1`);
+        t0 = Date.now();
+        await dbg.sendCommand('Input.insertText', { text: ch });
+        await frame();
+        const ms = Date.now() - t0;
+        const lt = await js(`(window.__lt || []).reduce((m, x) => Math.max(m, x.d), 0)`);
+        per.push({ ch, ms, longest: Math.round(lt), count: (await listFacts())?.count });
+      }
+      pf.keys = per;
+      pf.maxMs = Math.max(...per.map((x) => x.ms));
+      pf.maxLong = Math.max(...per.map((x) => x.longest));
+      // scrolling the full list: clear the filter, End, then a few PageUps
+      await js(`(() => { const i = document.querySelector('.ds-import-parts input'); i.select(); })()`);
+      await dbg.sendCommand('Input.insertText', { text: '' });
+      await press('Backspace');
+      await js(`document.querySelector('.ds-import-parts-list')?.focus(); 1`);
+      t0 = Date.now();
+      await press('End');
+      await frame();
+      pf.endMs = Date.now() - t0;
+      pf.endFacts = await listFacts();
+      pf.errors = errorsNow();
+      log('p3perf', JSON.stringify(pf));
+      dump();
+    }
+  }
+
   if (PHASES.includes('drive')) {
     const only = argOf('drive', '').split(',').filter(Boolean);
     const robots = (imported.length ? imported : (await lib('robots')).map((rec) => ({ rec, p: `${rec.setup?.triBudget ? 'light' : 'full'}` }))).filter((x) => !only.length || only.includes(x.p));
@@ -1786,7 +2177,7 @@ app.whenReady().then(async () => {
         const pose = () => js(`(() => { const c = ${ctl}; if (!c) return null; const r = c.world.robots[0]; return { x: +r.pos.x.toFixed(2), y: +r.pos.y.toFixed(2), h: +(r.heading * 180 / Math.PI).toFixed(1), vx: +r.vel.x.toFixed(1), vy: +r.vel.y.toFixed(1), imported: !!r.spec.imported, hullN: r.spec.imported?.hull?.length ?? 0, view: c.world.view ?? null }; })()`);
         dv.assets = await js(`(async () => { const ia = await import('/src/render/importedAssets.ts'); let slots = []; try { const m = await import('/src/games/biobuzz/scene/renderImported.ts'); slots = m.importedMeshSlots(); } catch (e) { slots = ['ERR ' + e]; } return { sizes: ia.importedAssetCacheSizes(), slots, canvases: document.querySelectorAll('canvas').length, view3d: !!document.querySelector('canvas[data-engine], .scene3d canvas') }; })()`);
         dv.pose0 = await pose();
-        const spins = () => js(`(() => { const c = ${ctl}; const R = c && c.scene && c.scene.robots; if (!R || !R.group) return null; const nodes = []; R.group.traverse((o) => { const m = o.userData && o.userData.importMotion; if (m) for (const n of m) nodes.push({ role: n.info.role, corner: n.info.corner ?? null, angle: +n.angle.toFixed(3) }); }); return { wheelSpin: R.wheelSpin, nodes }; })()`);
+        const spins = () => js(`(() => { const c = ${ctl}; const R = c && c.scene && c.scene.robots; if (!R || !R.group) return null; const nodes = []; const hoods = []; R.group.traverse((o) => { const m = o.userData && o.userData.importMotion; if (m) for (const n of m) nodes.push({ role: n.info.role, corner: n.info.corner ?? null, angle: +n.angle.toFixed(3) }); const hs = o.userData && o.userData.importHoods; if (hs) for (const h of hs) hoods.push(+(2 * Math.acos(Math.min(1, Math.abs(h.node.quaternion.w))) * 180 / Math.PI).toFixed(2)); }); return { wheelSpin: R.wheelSpin, nodes, hoods }; })()`);
         dv.shot0 = await shot(`${p}-drive-${view}-start`);
         for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: 800, y: 600, button: 'left', clickCount: 1 });
         win.webContents.focus();

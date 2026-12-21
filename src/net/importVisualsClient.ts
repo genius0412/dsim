@@ -563,6 +563,10 @@ export class ImportVisualsClient {
     try {
       if (want && this.own.describe) stale = !sameImportedRobot(await this.own.describe(id), want);
       if (!stale) bytes = kind === 'top' ? await this.own.top(id) : await this.own.mesh(id);
+      // ⚠️ NO NAME FROM THE PLAYER'S FILE GOES TO A ROOM (`glbNames.ts`), whichever copy this is (the stored mesh, the
+      // cached lighter one, one cut now) and whatever build stored it: made generic here, then checked as sent. Loaded
+      // here, where a mesh is actually sent, so the main chunk does not carry it
+      if (kind === 'mesh' && bytes) bytes = (await import('../robotImport/glbNames')).anonymiseGlb(bytes) ?? bytes;
     } catch {
       bytes = null;
     }

@@ -22,7 +22,7 @@
  * terminating it terminates the occt workers it made.
  */
 import { EXPORT_HINT, ImportError, notStep, stepCutOff } from './importError';
-import { STEP_PARAMS, STEP_PIECE_PARAMS, type OcctRequest, type OcctResponse, type StepColourHint, type StepPart, type StepRequest, type StepResponse, type StepSolidRead, type StepStage, type StepNamed } from './stepConvert';
+import { STEP_PARAMS, STEP_PIECE_PARAMS, type OcctRequest, type OcctResponse, type StepColourHint, type StepPart, type StepRequest, type StepResponse, type StepSolidRead, type StepStage, type StepNamed, partNameOf } from './stepConvert';
 import {
   CostlyPricing,
   HeapGate,
@@ -88,7 +88,7 @@ function devicePool(pieces: number): number {
 }
 
 /** what one occt read gave; `heap` is the reader's wasm heap after it, bytes */
-type OcctRead = { parts: StepPart[]; trisIn: number; faces: number; heap: number; meshes: number; meshSig: number[]; placementOf?: number[]; boxes?: number[]; named?: StepNamed[] };
+type OcctRead = { parts: StepPart[]; trisIn: number; faces: number; heap: number; meshes: number; meshSig: number[]; placementOf?: number[]; boxes?: number[]; named?: StepNamed[]; names?: StepNamed[] };
 
 /** one occt worker, read by read */
 class OcctReader {
@@ -110,7 +110,7 @@ class OcctReader {
         return;
       }
       this.pending.delete(m.id);
-      if (m.kind === 'done') p.resolve({ parts: m.parts, trisIn: m.trisIn, faces: m.faces, heap: Number(m.heap) || 0, meshes: Number(m.meshes) || 0, meshSig: m.meshSig ?? [], placementOf: m.placementOf, boxes: m.boxes, named: m.named });
+      if (m.kind === 'done') p.resolve({ parts: m.parts, trisIn: m.trisIn, faces: m.faces, heap: Number(m.heap) || 0, meshes: Number(m.meshes) || 0, meshSig: m.meshSig ?? [], placementOf: m.placementOf, boxes: m.boxes, named: m.named, names: m.names });
       else p.reject(new Error(m.message));
     };
     this.worker.onerror = (e) => {
@@ -163,7 +163,7 @@ function filePlacements(bytes: Uint8Array): number | null {
   }
 }
 
-async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean): Promise<{ parts: StepPart[]; trisIn: number; notes: string[]; solids: Uint32Array; motors: { name: string; bodies: number[] }[] }> {
+async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean): Promise<{ parts: StepPart[]; trisIn: number; notes: string[]; solids: Uint32Array; motors: { name: string; bodies: number[] }[]; partNames: { name: string; bodies: number[] }[] }> {
   progress('step-index');
   let ix;
   try {
@@ -205,7 +205,7 @@ async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean)
   progress('step-wasm');
   let out;
   try {
-    out = await readPieces<{ parts: StepPart[]; trisIn: number; solid: number; faceRoot: number; units: number[]; meshes: number; meshSig: number[]; placementOf?: number[]; boxes?: number[]; runs?: number[]; named?: StepNamed[] }>(plan.pieces, {
+    out = await readPieces<{ parts: StepPart[]; trisIn: number; solid: number; faceRoot: number; units: number[]; meshes: number; meshSig: number[]; placementOf?: number[]; boxes?: number[]; runs?: number[]; named?: StepNamed[]; names?: StepNamed[] }>(plan.pieces, {
       cost,
       geometry: (units) => units.reduce((s, u) => s + plan.units[u].bytes, 0),
       split: (units) =>
@@ -253,7 +253,7 @@ async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean)
               const k = plan.units[w.units[0]].root;
               placements.set(k, trustedPlacements(r.meshes, placementCount(ix, plan, k)));
             }
-            settle(i, { blank: r.trisIn === 0 && r.faces > 0, value: { parts: r.parts, trisIn: r.trisIn, solid: w.solid, faceRoot: w.faceRoot, units: w.units, meshes: r.meshes, meshSig: r.meshSig, placementOf: r.placementOf, boxes: r.boxes, named: r.named } });
+            settle(i, { blank: r.trisIn === 0 && r.faces > 0, value: { parts: r.parts, trisIn: r.trisIn, solid: w.solid, faceRoot: w.faceRoot, units: w.units, meshes: r.meshes, meshSig: r.meshSig, placementOf: r.placementOf, boxes: r.boxes, named: r.named, names: r.names } });
           },
         );
       },
@@ -307,11 +307,13 @@ async function readInPieces(bytes: Uint8Array, name: string, keepSmall: boolean)
   const reads = mergeSolidReads(out.kept).map((k) => k.value);
   const solids = solidTable(reads);
   const motors = namedBodies(reads);
+  // a solid read again by its faces is still that part: its name names every body of it (`whole`)
+  const bodyNames = namedBodies(reads.map((r) => ({ parts: r.parts, solid: r.solid, named: r.names, whole: r.solid >= 0 ? partNameOf(solidName(r.solid)) || null : null })));
   renumberBodies(reads);
   // one surface floor on every solid, as the whole read has (`dropSlivers`)
   const parts = reads.flatMap((r) => r.parts);
   dropSlivers(parts, solids);
-  return { parts, trisIn: reads.reduce((s, r) => s + r.trisIn, 0), notes, solids, motors };
+  return { parts, trisIn: reads.reduce((s, r) => s + r.trisIn, 0), notes, solids, motors, partNames: bodyNames };
 }
 
 ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
@@ -343,7 +345,7 @@ ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
         const postWhole = (): void => {
           const transfer: Transferable[] = [];
           for (const p of whole.parts) transfer.push(p.positions.buffer, p.indices.buffer, ...(p.body ? [p.body.buffer] : []));
-          ctx.postMessage({ kind: 'done', parts: whole.parts, trisIn: whole.trisIn, notes: [], motors: namedBodies([whole]) }, transfer);
+          ctx.postMessage({ kind: 'done', parts: whole.parts, trisIn: whole.trisIn, notes: [], motors: namedBodies([whole]), partNames: namedBodies([{ parts: whole.parts, named: whole.names }]) }, transfer);
         };
         if (whole.meshes === filePlacements(bytes)) {
           postWhole();
@@ -361,7 +363,7 @@ ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
         const transfer: Transferable[] = [];
         for (const p of out.parts) transfer.push(p.positions.buffer, p.indices.buffer, ...(p.body ? [p.body.buffer] : []));
         transfer.push(out.solids.buffer);
-        ctx.postMessage({ kind: 'done', parts: out.parts, trisIn: out.trisIn, notes: out.notes, solids: out.solids, motors: out.motors }, transfer);
+        ctx.postMessage({ kind: 'done', parts: out.parts, trisIn: out.trisIn, notes: out.notes, solids: out.solids, motors: out.motors, partNames: out.partNames }, transfer);
         return;
       }
     }
@@ -369,7 +371,7 @@ ctx.onmessage = async (e: MessageEvent<StepRequest>) => {
     const transfer: Transferable[] = [];
     for (const p of out.parts) transfer.push(p.positions.buffer, p.indices.buffer, ...(p.body ? [p.body.buffer] : []));
     transfer.push(out.solids.buffer);
-    ctx.postMessage({ kind: 'done', parts: out.parts, trisIn: out.trisIn, notes: out.notes, solids: out.solids, motors: out.motors }, transfer);
+    ctx.postMessage({ kind: 'done', parts: out.parts, trisIn: out.trisIn, notes: out.notes, solids: out.solids, motors: out.motors, partNames: out.partNames }, transfer);
   } catch (err) {
     if (err instanceof ImportError) ctx.postMessage({ kind: 'error', code: err.code, message: err.message });
     else ctx.postMessage({ kind: 'error', code: 'step-failed', message: `Couldn’t read ${req.name} as STEP (${err instanceof Error ? err.message : String(err)}). ${EXPORT_HINT}` });

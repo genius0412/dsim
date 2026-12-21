@@ -60,8 +60,9 @@ export interface PreviewState {
   /** run every moving part (wheels roll, rollers and flywheels turn, a turret sweeps, a ramp deploys
    *  and folds) — the editor's way of showing what was set up */
   playing: boolean;
-  /** bodies to tint: the moving part being edited (`active`) and the others */
-  highlight: { active: number[]; others: number[] } | null;
+  /** bodies to tint: the moving part being edited (`active`), the others, and the part active in the parts list
+   *  (`focus`, tinted as one under the pointer) */
+  highlight: { active: number[]; others: number[]; focus?: number[] } | null;
   /** clicking a part reports its body (`onPickBody`); hovering tints it */
   picking: boolean;
   /** not picking, a click on a part, or on a shot's arrow, still reports it (the Moving parts step opens its row) */
@@ -420,7 +421,8 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
     const others = tint(new Set(h?.others ?? []), COLORS.pickOther, 0.35);
     const active = tint(new Set(h?.active ?? []), COLORS.pickActive, 0.55);
     const hov = state.picking && hover >= 0 ? tint(new Set(state.peers ? state.peers(hover) : [hover]), COLORS.pickHover, 0.45) : null;
-    for (const m of [others, active, hov]) if (m) tints.add(m);
+    const listed = h?.focus?.length ? tint(new Set(h.focus), COLORS.pickHover, 0.45) : null;
+    for (const m of [others, active, hov, listed]) if (m) tints.add(m);
   };
 
   // ---- placement handles: drawn, picked and moved in 3D by `gizmo.ts` -----------------------------

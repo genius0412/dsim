@@ -35719,6 +35719,49 @@ function impPlayCheck(g: GameId): void {
   };
   check('hood: tilted to a pitch, the way out of it reads that pitch (both ways from the file)',
     !!m && !!shot && [m.lo / 2, m.hi / 2].every((t) => Math.abs(elevAt(t) - (shot.elevDeg + (t * 180) / Math.PI)) < 0.5), J(m && shot && { file: shot.elevDeg, lo: elevAt(m.lo / 2), hi: elevAt(m.hi / 2) }));
+  // HOOD EDITED BY HAND REACHES THE BAKED 3D MODEL (2026-12-21, Phase 3): its pin, range and Flip (`editHood`) are
+  // what the stored hood node carries (`storedSceneOf`), which is what the 3D scene tilts with the shot
+  if (h) {
+    const me = await import('../src/robotImport/ui/motionEdits');
+    const { storedSceneOf } = await import('../src/robotImport/engine/bakeScene');
+    const mp = (await import('../src/robotImport/motion')).deriveMotion(full.parts, full.rows, [], [0, 0, 0]);
+    const desc = { v: 1, id: '0123456789abcdef', hull: [{ x: 9, y: -9 }, { x: 9, y: 9 }, { x: -9, y: 9 }, { x: -9, y: -9 }], heightIn: 12 } as never;
+    const nodeOf = (hs: typeof h) => {
+      const mh = hoodMod.deriveHood(full.parts, hs);
+      return mh ? (storedSceneOf(full.parts, mp, { x: 0, y: 0 }, desc, mh).moving.find((n) => n.hood) ?? null) : null;
+    };
+    const was = nodeOf(h);
+    const ed = me.editHood(h, { lo: -12, hi: 18, sign: h.sign === 1 ? -1 : 1 });
+    const now = nodeOf(ed);
+    const DEG = Math.PI / 180;
+    check('import phase 3: a hood edited by hand (range, Flip) is what its baked node carries: the range as typed, the axis reversed, the pivot kept, and no longer found',
+      !!was?.hood && !!now?.hood && Math.abs(now.hood.lo - -12 * DEG) < 1e-9 && Math.abs(now.hood.hi - 18 * DEG) < 1e-9 && now.hood.axis.every((v, k) => Math.abs(v + was.hood!.axis[k]) < 1e-9) && J(now.pivot) === J(was.pivot) && ed.found === undefined,
+      J({ was: was?.hood, now: now?.hood }));
+    // its pin: another round body the hood can turn on moves the baked node's pivot to that body's axle
+    const ids = [...new Set(full.parts.map((q) => q.body?.[0] ?? -1))].filter((b) => b >= 0 && b !== h.pin);
+    const other = ids.find((b) => {
+      const d = hoodMod.deriveHood(full.parts, { ...h, pin: b });
+      return !!d && !!m && Math.hypot(d.pivot[0] - m.pivot[0], d.pivot[1] - m.pivot[1], d.pivot[2] - m.pivot[2]) > 0.05;
+    });
+    const moved = other !== undefined ? nodeOf(me.editHood(h, { pin: other })) : null;
+    // the editor's measurer (what Save bakes from) measures the hood edited by hand, and keeps it through a change
+    // that leaves the rows alone
+    {
+      const { Measurer } = await import('../src/robotImport/engine/measureSession');
+      const prepared = { name: 'hood.stl', format: 'stl' as const, bytes: 0, fileUnit: null, parts: full.parts, trisIn: geo.triangleCount(full.parts), notes: [], trisOut: geo.triangleCount(full.parts), simplifyError: 0 };
+      const meas = new Measurer(prepared as never);
+      const set0 = { ...geo.defaultImportSetup(), units: 'in' as const, up: '+z' as const, yaw: 0 as const, motion: full.rows, hood: h };
+      const lo0 = meas.normalise(set0).measurement.hood?.lo;
+      const set1 = { ...set0, hood: me.editHood(h, { lo: -12 }) };
+      const lo1 = meas.normalise(set1).measurement.hood?.lo;
+      const lo2 = meas.normalise({ ...set1, hullMaxVerts: (set1.hullMaxVerts ?? 16) - 1 }).measurement.hood?.lo;
+      check('import phase 3: the editor\'s measurer takes a hood edited by hand (what Save bakes), and keeps it through a change that leaves the rows alone',
+        lo0 !== undefined && Math.abs((lo1 ?? 0) - -12 * DEG) < 1e-9 && lo2 === lo1, J({ lo0, lo1, lo2 }));
+    }
+    check('import phase 3: the hood\'s pin picked by hand moves its baked pivot to that part\'s axle',
+      other !== undefined && !!moved && !!was && J(moved.pivot) !== J(was.pivot),
+      J({ other, was: was?.pivot, moved: moved?.pivot }));
+  }
   // its travel: both ways from the file, as far as the sector stays under the pinion (±30°: it spans 60°
   // round the shaft, centred on it), and clear of the rim over all of it
   const rimClear = (t: number): number => {
@@ -36736,9 +36779,9 @@ function impPlayCheck(g: GameId): void {
         dv.getUint32(binAt + 4, true) === 0x004e4942 && JSON.stringify(Array.from(out.subarray(binAt + 8, binAt + 8 + 7))) === '[1,2,3,4,5,6,7]',
     );
     check(
-      'robot import: share file round trip — format, version, game, name, setup survive; other extras kept',
+      'robot import: share file round trip — format, version, game, name, setup survive; other extras dropped (they can carry the file\'s names)',
       r.ok && r.payload.game === 'biobuzz' && r.payload.name === 'Test bot' && JSON.stringify(r.payload.setup) === JSON.stringify(setup) &&
-        (r.json.asset as { extras: { keep: number } }).extras.keep === 1,
+        !('keep' in (r.json.asset as { extras: Record<string, unknown> }).extras),
     );
     const again = share.writeShareFile(out, { game: 'chain', name: 'Renamed', spec: DEFAULT_SPEC, setup });
     const r2 = share.readShareFile(again);
@@ -39602,7 +39645,9 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
       viewTx.sent.filter((m) => m.t === 'visualGet').every((m) => m.kind === 'top') && delivered.every((d) => !d.assets.mesh));
     mesh = true;
     viewCli.refresh();
-    check('visuals/client: ...switching to the 3D view asks for it, and gets it identical', await until(() => delivered.some((d) => d.assets.mesh), 6000) && same(await bytesOf(delivered.find((d) => d.assets.mesh)?.assets.mesh), glb));
+    // identical to what the owner sends: the mesh with names and a foreign generator made generic (`glbNames.ts`)
+    const sentGlb = (await import('../src/robotImport/glbNames')).anonymiseGlb(glb) ?? glb;
+    check('visuals/client: ...switching to the 3D view asks for it, and gets it identical', await until(() => delivered.some((d) => d.assets.mesh), 6000) && same(await bytesOf(delivered.find((d) => d.assets.mesh)?.assets.mesh), sentGlb));
     ownerCli.reset();
     viewCli.reset();
     room.stop();
@@ -39991,7 +40036,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     /export const IMPORT_VISUALS_KEY = 'decodesim\.importVisuals'/.test(keys) && /key: IMPORT_VISUALS_KEY,/.test(keys) && /go to the room only if you share them \(Configure, Network\), and the room keeps them in memory only while it lasts/.test(keys));
   const lib = rd(joinPath('src', 'robotImport', 'library.ts'));
   check('visuals/pins: the lighter mesh is cached on the library record, dropped when the robot is re-saved, and removed with it',
-    /files\.delete\(fileKey\(robot\.id, LITE\)\)/.test(lib) && /for \(const k of \[\.\.\.KINDS, LITE\]\) files\.delete/.test(lib) && /export function meshLiteFor/.test(lib) && /export function putMeshLite/.test(lib));
+    /files\.delete\(fileKey\(robot\.id, LITE\)\)/.test(lib) && /for \(const k of \[\.\.\.KINDS, LITE, NAMES\]\) files\.delete/.test(lib) && /export function meshLiteFor/.test(lib) && /export function putMeshLite/.test(lib));
 }
 
 
@@ -41714,7 +41759,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     /update\(\(d\) => \(sameFrame\(d\.mechAt, m\.sourceToModel\) \? \{ \.\.\.d, mech: want\.mech, turretRing: want\.turretRing, mechAuto: auto \} : d\), 'auto'\)/, // the placements defaulting in
     /update\(\(d\) => followFrame\(d, frameNow\), 'auto'\)/, // the placements following the model frame
     /update\(\(d\) => \(\{ \.\.\.d, step: s \}\), 'auto'\)/, // a step change
-    /motion: again \}\), removedFound: undefined, motionFinder: MOTION_FINDER, hood \}\) \} : d\), 'auto'\)/, // rows from an older finder, found again
+    /motion: again, hood \}\), removedFound: undefined, motionFinder: MOTION_FINDER \}\) \} : d\), 'auto'\)/, // rows from an older finder, found again
     /cadBuild: r\?\.set \?\? \[\], \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // a new import's mechanisms read from its model (when the worker answers)
     /cadReread: undefined, \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // ...and read again after a turn
     /setup \};\n\s*\}, 'auto'\);\n\s*\}\);\n\s*\/\/ eslint-disable-next-line react-hooks\/exhaustive-deps\n\s*\}, \[doc\?\.setup\.motion, doc\?\.setup\.motionFinder/, // the moving parts found (and the drive motor, ratio and drivetrain the model says)
@@ -49339,8 +49384,8 @@ function fxImportFixed(): RobotSpec {
       mEm.readFailureText(imp, true, 'robot.step', true) === 'That STEP file is damaged.' && /^Couldn’t measure robot\.step\. Close other tabs and try again, choose Light detail, or choose another file\.$/.test(measure)
         && /^Couldn’t measure robot\.step\. Close other tabs and try again, or choose another file\.$/.test(light) && !/Export it again/.test(measure + light) && read === 'Couldn’t read robot.step. Export it again and retry.', `${measure} | ${light} | ${read}`);
     const ed = rd('src/robotImport/ui/ImportEditor.tsx');
-    const catchAt = ed.indexOf("console.warn('[import] read failed', err);");
-    const before = ed.slice(Math.max(0, catchAt - 700), catchAt);
+    const catchAt = ed.indexOf("console.warn('[import] read failed', err instanceof Error");
+    const before = ed.slice(Math.max(0, catchAt - 900), catchAt);
     check('M3: the read’s catch lets the model and its measure worker go before anything else, whoever stopped it (source pins; the window steps are in the report)',
       /if \(held\) e\.releaseModel\(held\);\s*if \(my !== gen\.current/.test(before) && /held = prepared;\s*measuring = true;/.test(ed) && /held = null; \/\/ the draft owns it from here/.test(ed));
   }
@@ -53742,7 +53787,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     check(
       'import moving list: a found row changed is edited with its found values kept; changed back (bodies in any order) it is found again; with two changes, undoing one keeps it edited; an added row gets no mark',
       flip.edited === true && flip.found === undefined && J(flip.foundAs) === J({ flip: null }) && back.found === true && back.edited === undefined && back.foundAs === undefined && !('flip' in back) &&
-        bodies.edited === true && bodiesBack.found === true && two.edited === true && J(two.foundAs) === J({ flip: null, bodies: [3, 1, 2] }) &&
+        bodies.edited === true && bodiesBack.found === true && two.edited === true && J(two.foundAs) === J({ bodies: [3, 1, 2], flip: null }) &&
         J(ml.editRow(added, { bodies: [4] })) === J({ role: 'spin', bodies: [4] }) && ml.editRow(legacy, { flip: true }).edited === true,
       J({ flip, back, two }),
     );
@@ -54651,8 +54696,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     const panel = readFileSync('src/robotImport/ui/MotionPanel.tsx', 'utf8');
     check(
       'import moving trust: Found on the hinge pin or axle stops picking and clears a picked part',
-      (panel.match(/onClick=\{\(\) => foundAxle\(i, g, target === '(pivot|axis)'\)\}/g) ?? []).length === 2 &&
-        /if \(picking\) onActive\(i, 'bodies'\);\s+if \(g\.axisBody !== undefined \|\| \(JOINT_ROLES\.includes\(g\.role\) && g\.axis === 'part'\)\) set\(i, foundAxlePatch\(g\.role\)\);/.test(panel),
+      (panel.match(/onClick=\{\(\) => foundAxle\(i, g, target === '(pivot|axis)'( \|\| target === 'line')?\)\}/g) ?? []).length === 2 &&
+        /if \(picking\) onActive\(i, 'bodies'\);\s+if \(g\.axisBody !== undefined \|\| g\.axisLine \|\| \(JOINT_ROLES\.includes\(g\.role\) && g\.axis === 'part'\)\) set\(i, foundAxlePatch\(g\.role\)\);/.test(panel),
     );
   }
 }
@@ -54972,12 +55017,16 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
 // IMPORTER: EDITING MOVING PARTS BY HAND, THE GUARANTEE AS A SEEDED RANDOM TEST (2026-12-20), 'import moving trust:'.
 // Every edit goes through `edits` (the normalising pass included) and every search lands the list as found. After
 // every step of any sequence of Remove, Restore, Reset, a kind change, part picks (turrets included), an added row,
-// a launcher switch, Find moving parts and Clear: (a) every body of the list as found is in a live row, a removed
-// row or the still list, and in at most one live row; (c) the setup passes the share reader; the pass changes
-// nothing run again; and (b) Clear gives the list as found byte for byte, no removed row, nothing still. A fixed
+// a launcher switch, Find moving parts and Clear, and (Phase 3, 2026-12-21) a rename, an axle through two parts and
+// the found axle back, a fold's drive, and the hood's parts, pin, range, flip and Reset: (a) every body of the list as found is in a live row, a removed
+// row or the still list, and in at most one live row, and the hood's parts are a turret's; (c) the setup passes the share reader; the pass changes
+// nothing run again; and (b) Clear gives the list as found byte for byte (its hood too), no removed row, nothing
+// still. A fixed
 // seed (xorshift, no Math.random); a failure prints the seed and the shortest sequence that still fails.
 {
   const me = await import('../src/robotImport/ui/motionEdits');
+  const ml = await import('../src/robotImport/ui/motionList');
+  const { MOTION_DRIVES } = await import('../src/robotImport/types');
   const em = await import('../src/robotImport/ui/editorModel');
   const share = await import('../src/robotImport/shareFile');
   const geo = await import('../src/robotImport/geometry');
@@ -55051,7 +55100,11 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     },
   ];
   type Robot = (typeof robots)[number];
-  type S = { t: T; twin: boolean };
+  // the hood each robot's search finds (on a turret's part, either count)
+  type Hood = import('../src/robotImport/types').HoodSetup;
+  const hoodOf = (R: Robot): Hood => (R.twin ? { bodies: [31], pin: 30, fileDeg: 30, sign: 1, lo: -20, hi: 20, found: true } : { bodies: [11], pin: 10, fileDeg: 30, sign: 1, lo: -20, hi: 20, found: true });
+  const NAMES = ['Left arm', '', '   ', 'x'.repeat(40)];
+  type S = { t: T; twin: boolean; bad?: string };
   const spec = (twin: boolean) => ({ ...DEFAULT_SPEC, scoreMode: twin ? 'twinturret' : 'turret' }) as never;
   const listOf = (R: Robot, twin: boolean): Row[] => (twin ? R.lists.two : R.lists.one);
   // the finder: the list's rows holding no part a kept row holds or one set still, links into [...have, ...found]
@@ -55066,7 +55119,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       return g;
     });
   };
-  const OPS = ['remove', 'remove', 'restore', 'restore', 'reset', 'out', 'into', 'tin', 'tout', 'kind', 'add', 'switch', 'find', 'clear'] as const;
+  const OPS = ['remove', 'remove', 'restore', 'restore', 'reset', 'out', 'into', 'tin', 'tout', 'kind', 'add', 'switch', 'find', 'clear', 'name', 'line', 'unline', 'fdrive', 'hpick', 'hpin', 'hrange', 'hflip', 'hreset'] as const;
   type Op = [(typeof OPS)[number], number, number];
   const turrets = (s: S): number[] => s.t.motion.map((g, i) => (g.role === 'turret' ? i : -1)).filter((i) => i >= 0);
   const step = (R: Robot, s: S, [op, a, b]: Op): S | null => {
@@ -55111,14 +55164,53 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
         const sw = em.launcherSwitch('biobuzz', spec(s.twin), spec(!s.twin), t.motion, t.removedRows);
         if (!sw) return null;
         const F = listOf(R, !s.twin);
-        return { twin: !s.twin, t: me.edits.land(t, em.withLauncherRows(sw.kept, finder(F, sw.kept, t.notMoving ?? [])), { motion: F }) };
+        return { twin: !s.twin, t: me.edits.land(t, em.withLauncherRows(sw.kept, finder(F, sw.kept, t.notMoving ?? [])), { motion: F, hood: hoodOf(R) }, hoodOf(R)) };
       }
       case 'find': {
         const kept = em.keepEditedMotion(t.motion);
-        return { ...s, t: me.edits.land(t, [...kept, ...finder(listOf(R, s.twin), kept, t.notMoving ?? [])], { motion: listOf(R, s.twin) }) };
+        return { ...s, t: me.edits.land(t, [...kept, ...finder(listOf(R, s.twin), kept, t.notMoving ?? [])], { motion: listOf(R, s.twin), hood: hoodOf(R) }, hoodOf(R)) };
       }
       case 'clear':
         return { ...s, t: me.edits.clear(t) };
+      case 'name':
+        return n ? { ...s, t: me.edits.set(t, { motion: ml.editMotion(t.motion, a % n, { name: me.rowName(NAMES[b % NAMES.length]) }) }) } : null;
+      case 'line': {
+        const can = t.motion.map((g, i) => (me.lineAxle(g.role) ? i : -1)).filter((i) => i >= 0);
+        if (!can.length) return null;
+        const i = can[a % can.length];
+        const patch = me.linePatch(t.motion[i].role, pool[a % pool.length], pool[b % pool.length]);
+        return patch ? { ...s, t: me.edits.set(t, { motion: ml.editMotion(t.motion, i, patch) }) } : null;
+      }
+      case 'unline': {
+        const can = t.motion.map((g, i) => (g.axisLine ? i : -1)).filter((i) => i >= 0);
+        if (!can.length) return null;
+        const i = can[a % can.length];
+        return { ...s, t: me.edits.set(t, { motion: ml.editMotion(t.motion, i, me.foundAxlePatch(t.motion[i].role)) }) };
+      }
+      case 'fdrive': {
+        const can = t.motion.map((g, i) => (g.role === 'fold' ? i : -1)).filter((i) => i >= 0);
+        if (!can.length) return null;
+        return { ...s, t: me.edits.set(t, { motion: ml.editMotion(t.motion, can[a % can.length], { drive: b % 8 === 7 ? undefined : MOTION_DRIVES[b % 7] }) }) };
+      }
+      case 'hpick': {
+        if (!t.hood) return null;
+        const take = [pool[b % pool.length]];
+        const held = !t.hood.bodies.includes(take[0]) && t.motion.some((g) => g.role !== 'turret' && g.bodies.includes(take[0]));
+        const next = me.edits.hood(t, me.pickHood(t.hood, t.motion, take, t.hood.bodies.includes(take[0])));
+        // a part another moving part holds is never taken into the hood
+        if (held && next.hood?.bodies.includes(take[0])) return { ...s, t: next, bad: 'a: the hood took another moving part\'s' };
+        return { ...s, t: next };
+      }
+      case 'hpin':
+        return t.hood ? { ...s, t: me.edits.hood(t, me.editHood(t.hood, { pin: pool[b % pool.length] })) } : null;
+      case 'hrange':
+        return t.hood ? { ...s, t: me.edits.hood(t, me.editHood(t.hood, { lo: -(b % 45), hi: a % 45 })) } : null;
+      case 'hflip':
+        return t.hood ? { ...s, t: me.edits.hood(t, me.editHood(t.hood, { sign: t.hood.sign === 1 ? -1 : 1 })) } : null;
+      case 'hreset': {
+        const h = me.resetHood(t);
+        return h ? { ...s, t: me.edits.hood(t, h) } : null;
+      }
     }
   };
   const base0 = geo.defaultImportSetup();
@@ -55131,21 +55223,22 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       if (!live && !(t.removedRows ?? []).some((r) => r.row.bodies.includes(b)) && !(t.notMoving ?? []).includes(b)) return `a: body ${b} in no place`;
       if (live > 1) return `a: body ${b} in ${live} live rows`;
     }
+    if (t.hood && !t.motion.some((g) => g.role === 'turret' && g.bodies.length)) return 'a: a hood with no turret';
     if (J(me.tidyEdits(t)) !== J(t)) return 'pass: a second run changed it';
-    const setup = em.savedSetup({ ...base0, ...t });
+    const setup = share.setupAsStored(em.savedSetup({ ...base0, ...t }));
     const back = share.coerceImportSetup(JSON.parse(J(setup)));
-    if (!share.isImportSetup(setup) || J([back.motion, back.removedRows, back.notMoving, back.foundMotion]) !== J([t.motion, t.removedRows, t.notMoving, t.foundMotion])) return 'c: the share reader refuses the setup';
+    if (!share.isImportSetup(setup) || J([back.motion, back.removedRows, back.notMoving, back.foundMotion, back.hood]) !== J([t.motion, t.removedRows, t.notMoving, t.foundMotion, t.hood])) return 'c: the share reader refuses the setup';
     const c = me.edits.clear(t);
-    if (J(c.motion) !== J(F) || c.removedRows !== undefined || c.notMoving !== undefined) return 'b: Clear is not the list as found';
+    if (J(c.motion) !== J(F) || c.removedRows !== undefined || c.notMoving !== undefined || J(c.hood) !== J(hoodOf(R))) return 'b: Clear is not the list as found';
     return null;
   };
   const run = (R: Robot, seq: readonly Op[]): string | null => {
-    let s: S = { t: { motion: listOf(R, R.twin), foundMotion: { motion: listOf(R, R.twin) } }, twin: R.twin };
+    let s: S = { t: { motion: listOf(R, R.twin), foundMotion: { motion: listOf(R, R.twin), hood: hoodOf(R) }, hood: hoodOf(R) }, twin: R.twin };
     for (const o of seq) {
       const nx = step(R, s, o);
       if (!nx) continue;
       s = nx;
-      const why = check1(R, s);
+      const why = nx.bad ?? check1(R, s);
       if (why) return why;
     }
     return null;
@@ -55186,8 +55279,749 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     }
   }
   const ms = performance.now() - t0;
-  check(`import moving trust: ${N} seeded random edit sequences on a single turret with riders and a Double keep every found body placed (once at most live), the setup readable, the pass idempotent, and Clear the list as found`, failed === 0, `${failed} failed; ${first}`);
+  check(`import moving trust: ${N} seeded random edit sequences on a single turret with riders and a Double (names, two-part axles, a fold's drive and hood edits among them) keep every found body placed (once at most live) and the hood on a turret, the setup readable, the pass idempotent, and Clear the list as found, its hood too`, failed === 0, `${failed} failed; ${first}`);
   console.log(`      (random edits: ${N} sequences, ${steps} steps, in ${ms.toFixed(0)} ms)`);
+}
+// IMPORTER: EDITING MOVING PARTS BY HAND, PHASE 3 (2026-12-21), 'import phase 3:'. The parts list (names from the
+// file, the filter, each part's state, the window drawn, and that choosing a part is the click path); a row's name
+// (shown everywhere a row is named, blank falls back, stored as typed, capped); an axle through two parts (and Found
+// back); the exit point (the fixed launcher's placement, a turret's height); a fold's drive (read from the stored
+// mesh); the hood's edits (a turret's parts only, Reset, Clear); the share file (a new field read by this build and
+// by the frozen reader; bad values refused; an old file unchanged). Synthetic geometry only.
+{
+  const synth = await import('./robot-import/synthRobot');
+  const motion = await import('../src/robotImport/motion');
+  const me = await import('../src/robotImport/ui/motionEdits');
+  const ml = await import('../src/robotImport/ui/motionList');
+  const pm = await import('../src/robotImport/ui/partsModel');
+  const em = await import('../src/robotImport/ui/editorModel');
+  const eh = await import('../src/robotImport/ui/editorHistory');
+  const share = await import('../src/robotImport/shareFile');
+  const frozen = await import('./robot-import/shareFile1220');
+  const geo = await import('../src/robotImport/geometry');
+  const types = await import('../src/robotImport/types');
+  const { DEFAULT_SPEC } = await import('../src/sim/spawn');
+  const { readFileSync } = await import('node:fs');
+  type P = import('../src/robotImport/geometry').MeshPart;
+  type Row = import('../src/robotImport/types').MotionGroup;
+  const J = (v: unknown): string => JSON.stringify(v);
+  const G: [number, number, number] = [0.6, 0.6, 0.6];
+  // 0 a flap, 1 and 2 two blocks either side of it on a line along x, 3 a roller lying along y, 4 a lone block
+  const prisms = [synth.box('flap', G, -2, 2, -0.2, 0.2, 0, 4), synth.box('blockA', G, -4, -3.5, -0.5, 0.5, 1, 2), synth.box('blockB', G, 3.5, 4, -0.5, 0.5, 1, 2), synth.cylY('roller', G, 0, 6, 1, -3, 3), synth.box('lone', G, 6, 7, 6, 7, 0, 1)];
+  const parts: P[] = prisms.map((pr, b) => {
+    const [q] = synth.synthParts([pr]);
+    return { ...q, indices: null, body: new Uint32Array(q.positions.length / 3).fill(b) } as unknown as P;
+  });
+  const near = (a: readonly number[], b: readonly number[], e = 1e-3): boolean => a.every((v, k) => Math.abs(v - b[k]) < e);
+
+  // ---- the parts list
+  {
+    const { meshNames } = await import('../src/robotImport/engine/stepConvert');
+    type R = Parameters<typeof meshNames>[0];
+    const node = (name: string, meshes: number[], children: unknown[] = []): unknown => ({ name, meshes, children });
+    const asm = { meshes: [{ name: '' }, { name: '' }, { name: ' Own ' }, { name: '' }], root: node('', [], [node('Robot', [0], [node('Bracket', [1]), node('', [2]), node('', [3])])]) } as unknown as R;
+    const one = { meshes: [{ name: '' }], root: node('', [], [node('Gear', [0])]) } as unknown as R;
+    const bare = { meshes: [{ name: '' }], root: node('', [0]) } as unknown as R;
+    check('import phase 3: a part is named by its own name, else the assembly that holds it, never by the whole file\'s name; a one-part file by its part; else the solid\'s',
+      J(meshNames(asm, null)) === J([{ mesh: 1, name: 'Bracket' }, { mesh: 2, name: 'Own' }]) && J(meshNames(one, null)) === J([{ mesh: 0, name: 'Gear' }]) && J(meshNames(bare, 'Solid')) === J([{ mesh: 0, name: 'Solid' }]),
+      J({ asm: meshNames(asm, null), one: meshNames(one, null) }));
+  }
+  const ents = pm.partEntries([4, 3, 2, 1, 0], [{ name: 'Bracket', bodies: [1, 3] }, { name: 'Roller', bodies: [2] }]);
+  check('import phase 3: the parts list names each part from the file, numbers a name several parts share, and names a part with none by its number',
+    J(ents.map((e) => e.name)) === J(['Part 1', 'Bracket (1)', 'Roller', 'Bracket (2)', 'Part 5']), J(ents));
+  check('import phase 3: the filter keeps the parts whose name holds every word typed, in any case; blank keeps all',
+    J(pm.filterParts(ents, 'brack 2').map((e) => e.body)) === J([3]) && J(pm.filterParts(ents, 'ROLL').map((e) => e.body)) === J([2]) && pm.filterParts(ents, '  ') === ents && !pm.filterParts(ents, 'zz').length);
+  check('import phase 3: a part\'s state is in (the row\'s, or what is picked), else hidden in the view, else out',
+    pm.partState(1, new Set([1]), new Set([1])) === 'in' && pm.partState(2, new Set([1]), new Set([2])) === 'hidden' && pm.partState(3, new Set([1]), new Set([2])) === 'out');
+  {
+    const big = 20000;
+    const w0 = pm.partsWindow(0, 224, 28, big);
+    const wm = pm.partsWindow(280000, 224, 28, big);
+    const we = pm.partsWindow(big * 28 - 224, 224, 28, big);
+    check('import phase 3: of a list of 20,000 parts, a dozen or so rows are drawn wherever it is scrolled, the active one among them',
+      w0.from === 0 && w0.to - w0.from <= 16 && wm.to - wm.from <= 17 && wm.from <= 10000 && wm.to > 10000 && we.to === big && pm.scrollToRow(10000, 0, 224, 28) === 10000 * 28 + 28 - 224 && pm.scrollToRow(3, 0, 224, 28) === 0,
+      J({ w0, wm, we }));
+    check('import phase 3: the list\'s keys: arrows by one, Page keys by a page, Home and End to the ends, held inside the list',
+      pm.moveActive(0, 'ArrowUp', 10, 7) === 0 && pm.moveActive(0, 'ArrowDown', 10, 7) === 1 && pm.moveActive(5, 'PageDown', 10, 7) === 9 && pm.moveActive(5, 'Home', 10, 7) === 0 && pm.moveActive(5, 'End', 10, 7) === 9 && pm.moveActive(5, 'a', 10, 7) === null);
+  }
+  {
+    // choosing a part in the list IS the click path: the editor hands it to the same handler as a Shift-click (one
+    // part, its whole solid), and the list hands Space or Enter on the active part to that; Enter in the filter only
+    // moves focus to the list (2026-12-21 review)
+    const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8').replace(/\r\n/g, '\n');
+    const pl = readFileSync('src/robotImport/ui/PartsList.tsx', 'utf8').replace(/\r\n/g, '\n');
+    const t: import('../src/robotImport/ui/motionEdits').Trust = { motion: [{ role: 'swing', bodies: [0] }] };
+    const after = me.edits.pick(t, 0, [4], false);
+    check('import phase 3: a part chosen in the parts list goes through the click handler as a Shift-click, Space or Enter on the active one; picked, its state is in',
+      ed.includes('onListPick={(b) => onPickBody(b, true)}') && /if \(fromFilter && e\.key === 'Enter'\) \{\s*e\.preventDefault\(\);\s*box\.current\?\.focus\(\);\s*return;\s*\}\s*if \(cur && !fromFilter && \(e\.key === 'Enter' \|\| e\.key === ' '\)\) \{\s*e\.preventDefault\(\);\s*onPick\(cur\.body\);/.test(pl) &&
+        pm.partState(4, new Set(after.motion[0].bodies), new Set()) === 'in' && pm.partState(4, new Set(me.edits.pick(after, 0, [4], true).motion[0].bodies), new Set()) === 'out');
+  }
+
+  // ---- names
+  {
+    const rows = [{ role: 'roller', bodies: [3], found: true }, { role: 'roller', bodies: [2], found: true }, { role: 'swing', bodies: [0] }] as Row[];
+    const named = ml.editMotion(rows, 0, { name: me.rowName('  Front roller') });
+    const blank = ml.editMotion(rows, 0, { name: me.rowName('   ') });
+    check('import phase 3: a row\'s name is shown for it, stored as typed (spaces kept) and capped at 32; blank is none and the generated name shows, the others numbering as before',
+      J(em.motionNames(named)) === J(['  Front roller', 'Intake roller', 'Swinging part']) && J(em.motionNames(blank)) === J(em.motionNames(rows)) && blank[0].name === undefined &&
+        me.rowName('x'.repeat(40))!.length === types.ROW_NAME_MAX && named[0].edited === true,
+      J({ named: em.motionNames(named), plain: em.motionNames(rows) }));
+    const renamed = ml.editMotion(rows, 2, { name: 'Wrist' });
+    const label = eh.motionEdit(rows, renamed, em.motionNames(rows)).label;
+    const gone = me.edits.remove({ motion: ml.editMotion(rows, 0, { name: 'Front roller' }) }, 0, em.motionNames(ml.editMotion(rows, 0, { name: 'Front roller' }))[0]);
+    const menu = em.motionNames(ml.editMotion([...rows, { role: 'spin', bodies: [4], rideOn: 2 } as Row], 2, { name: 'Wrist' }));
+    check('import phase 3: a rename is its own undo step by the old name, a removed row keeps its name, and the name is what menus list',
+      label === 'rename the swinging part' && gone?.removedRows?.[0].label === 'Front roller' && menu[2] === 'Wrist', J({ label, rec: gone?.removedRows?.[0].label, menu }));
+  }
+
+  // ---- an axle through two parts
+  {
+    const swing = motion.deriveMotion(parts, [{ role: 'swing', bodies: [0], axis: 'part', axisLine: [1, 2] }], [], [0, 0, 0])[0];
+    const spin = motion.deriveMotion(parts, [{ role: 'roller', bodies: [3], axisLine: [1, 2] }], [], [0, 0, 0])[0];
+    const own = motion.deriveMotion(parts, [{ role: 'roller', bodies: [3] }], [], [0, 0, 0])[0];
+    check('import phase 3: an axle through two parts runs through their centres: a swing turns on that line, a roller spins about it in place of its own axle',
+      !!swing && near(swing.axis, [1, 0, 0]) && Math.abs(swing.pivot[1]) < 1e-3 && Math.abs(swing.pivot[2] - 1.5) < 1e-3 && !!spin && Math.abs(Math.abs(spin.axis[0]) - 1) < 1e-3 && !!own && Math.abs(Math.abs(own.axis[1]) - 1) < 1e-3,
+      J({ swing: swing && [swing.axis, swing.pivot], spin: spin?.axis, own: own?.axis }));
+    const lined = ml.editMotion([{ role: 'roller', bodies: [3], found: true }] as Row[], 0, me.linePatch('roller', 1, 2)!);
+    const back = ml.editMotion(lined, 0, me.foundAxlePatch('roller'));
+    const again = motion.deriveMotion(parts, back, [], [0, 0, 0])[0];
+    check('import phase 3: Found puts the found axle back exactly (the row found again, its axle its own)',
+      J(back) === J([{ role: 'roller', bodies: [3], found: true }]) && !!again && J(again.axis) === J(own.axis) && lined[0].edited === true, J({ lined, back }));
+    check('import phase 3: two picks of the same part, or a turret or a hinge, make no line; a part deleted from under one puts the found axle back',
+      me.linePatch('roller', 1, 1) === null && me.linePatch('turret', 1, 2) === null && me.linePatch('ramp', 1, 2) === null &&
+        J(em.pruneMotion([{ role: 'swing', bodies: [0], axis: 'part', axisLine: [1, 2] }] as Row[], new Set([2]))) === J([{ role: 'swing', bodies: [0] }]));
+    // the same line from two parts of the list and two clicks in the view: body ids, so a turned model and Save keep it
+    const saved = em.savedSetup({ ...geo.defaultImportSetup(), motion: lined, up: 'y' } as never) as { motion: Row[] };
+    check('import phase 3: an axle through two parts is two body ids, kept as they are by Save and by a turn of the model', J(saved.motion[0].axisLine) === J([1, 2]));
+  }
+
+  // ---- the exit point
+  {
+    const c = ml.partCentre(parts, 3)!;
+    const fixed = ml.exitPatch(c, 'fixed', { shooter: { x: 1, y: 1, z: 1 } });
+    const turret = ml.exitPatch(c, 0, { shooter: { x: 5, y: 5, z: 1 } });
+    const arrows = ml.shotArrows([], [], fixed, 90);
+    const robot = geo.mechModelToRobot(fixed!, { x: 1, y: 2 });
+    check('import phase 3: a fixed launcher\'s exit point moves to the picked part\'s centre: the Shot arrow starts there and the saved placement (what the sim and the 2D sprite read) is it, robot-local',
+      near(c, [0, 0, 6]) && J(fixed) === J({ shooter: { x: 0, y: 0, z: 6 } }) && J(arrows[0].at) === J([0, 0, 6]) && J(robot.shooter) === J({ x: -1, y: -2, z: 6 }), J({ c, fixed, arrows, robot }));
+    check('import phase 3: a turret\'s exit point takes the picked part\'s height only (it turns about its ring); the second turret\'s is `shooter2`',
+      J(turret) === J({ shooter: { x: 5, y: 5, z: 6 } }) && ml.exitWhich([{ role: 'turret', bodies: [1] }, { role: 'turret', bodies: [2] }] as Row[], 1) === 1 && ml.exitWhich([], 'fixed') === 'fixed' && ml.exitPatch(c, 1, {}) === null && ml.exitPatch(null, 'fixed', {}) === null);
+  }
+
+  // ---- a fold's drive
+  {
+    const plan = { group: 0, hinge: [0, 0, 0], axis: [0, 1, 0], deploy: 1, riders: [] } as never;
+    const [f] = motion.deriveMotion(parts, [{ role: 'fold', bodies: [0], drive: 'intake' }], [plan], [0, 0, 0]);
+    const [still] = motion.deriveMotion(parts, [{ role: 'fold', bodies: [0] }], [plan], [0, 0, 0]);
+    const read = types.readStoredMotion({ v: 1, role: 'fold', axis: [0, 1, 0], radius: 0, deploy: 1, drive: 'intake' });
+    const old = types.readStoredMotion({ v: 1, role: 'fold', axis: [0, 1, 0], radius: 0, deploy: 1 });
+    const rr = readFileSync('src/games/biobuzz/scene/renderRobots.ts', 'utf8').replace(/\r\n/g, '\n');
+    check('import phase 3: a fold given a drive carries it to the stored mesh, which reads it back, and the 3D scene deploys it by the state a swing reads; without one it stays folded as before',
+      f?.drive === 'intake' && still?.drive === undefined && read?.drive === 'intake' && old?.drive === undefined &&
+        /role === 'fold' && m\.info\.drive\) \{[^}]*jointLevel\(m\.info\.drive, world, r, enabled, intaking, rampOut/.test(rr),
+      J({ f: f?.drive, read }));
+    check('import phase 3: a fold\'s drive is kept by a change to a fold and dropped by a change to a kind that has none',
+      me.edits.kind('biobuzz', DEFAULT_SPEC, { motion: [{ role: 'fold', bodies: [0], drive: 'intake' }] }, 0, 'ramp').t.motion[0].drive === undefined);
+  }
+
+  // ---- the hood
+  {
+    const H = { bodies: [11], pin: 10, fileDeg: 30, sign: 1, lo: -20, hi: 20, found: true } as import('../src/robotImport/types').HoodSetup;
+    const rows = [{ role: 'turret', bodies: [10, 11, 12], found: true }, { role: 'flywheel', bodies: [13], found: true }] as Row[];
+    const t0: import('../src/robotImport/ui/motionEdits').Trust = { motion: rows, hood: H, foundMotion: { motion: rows, hood: H } };
+    const more = me.pickHood(H, rows, [12], false);
+    const notTurret = me.pickHood(H, rows, [13], false);
+    const loose = me.pickHood(H, rows, [20], false);
+    const last = me.pickHood(H, rows, [11], true);
+    check('import phase 3: the hood takes a turret\'s part or one no row holds, never another moving part\'s, never loses its last one, and an edit makes it no longer found',
+      J(more.bodies) === J([11, 12]) && more.found === undefined && J(notTurret.bodies) === J([11]) && J(loose.bodies) === J([11, 20]) && last === H);
+    const edited = me.edits.hood(t0, me.editHood(H, { lo: -5, sign: -1 }));
+    const reset = me.edits.hood(edited, me.resetHood(edited)!);
+    const cleared = me.edits.clear(edited);
+    // a found hood holds parts no turret row does (as on an imported robot): an edit keeps every one
+    const wide = { ...H, bodies: [11, 20, 21] };
+    const wideEd = me.edits.hood({ motion: rows, hood: wide, foundMotion: { motion: rows, hood: wide } }, me.editHood(wide, { hi: 30 }));
+    const noTurret = me.edits.remove(t0, 0, 'Turret');
+    check('import phase 3: Reset and Clear put the found hood back; an edit keeps a found hood\'s parts that no turret row holds; with no turret, no hood (the pass)',
+      J(reset.hood) === J(H) && J(cleared.hood) === J(H) && me.hoodEdited(edited.hood) && !me.hoodEdited(reset.hood) && J(wideEd.hood?.bodies) === J([11, 20, 21]) && !!noTurret && noTurret.hood === undefined,
+      J({ reset: reset.hood, cleared: cleared.hood, wide: wideEd.hood, noTurret: noTurret?.hood }));
+    const kept = me.edits.land(edited, rows, { motion: rows, hood: H }, H);
+    const lost = me.edits.land(edited, [{ role: 'flywheel', bodies: [13], found: true }] as Row[], { motion: rows, hood: H }, H);
+    check('import phase 3: a search keeps a hood the player edited while its parts are still a turret\'s; else it takes the hood found',
+      J(kept.hood) === J(edited.hood) && lost.hood === undefined, J({ kept: kept.hood, lost: lost.hood }));
+  }
+
+  // ---- a search lands in one key order, so the list as read is the list Clear gives, byte for byte
+  {
+    const rows = [{ role: 'turret', bodies: [1], found: true, face: 0.5 }] as Row[];
+    const landed = me.edits.land({ motion: [] }, rows, { motion: rows });
+    check('import phase 3: a search\'s rows land in the one key order, so Clear edits gives the list as read byte for byte',
+      J(landed.motion) === J([{ role: 'turret', bodies: [1], face: 0.5, found: true }]) && J(me.edits.clear(landed).motion) === J(landed.motion) &&
+        readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8').includes('motion: canonRows(found), motionFinder: MOTION_FINDER'), J(landed.motion));
+  }
+
+  // ---- the share file
+  {
+    const glb = share.buildGlb({ asset: { version: '2.0' }, buffers: [{ byteLength: 4 }] }, new Uint8Array(4));
+    const motion0 = [{ role: 'roller', bodies: [3], name: 'Front roller', axisLine: [1, 2], edited: true, foundAs: { name: null, axisLine: null } }, { role: 'fold', bodies: [0], drive: 'intake', found: true }] as Row[];
+    const H = { bodies: [3], pin: 2, fileDeg: 30, sign: -1, lo: -10, hi: 12 } as import('../src/robotImport/types').HoodSetup;
+    const setup = { ...geo.defaultImportSetup(), motion: motion0, hood: H, foundMotion: { motion: [motion0[1]], hood: { ...H, found: true } } };
+    const file = share.writeShareFile(glb, { game: 'biobuzz', name: 'P3', spec: { ...DEFAULT_SPEC, name: 'P3' }, setup });
+    const now = share.readShareFile(file);
+    const back = now.ok ? share.coerceImportSetup(now.payload.setup) : null;
+    const old = frozen.readShareFile(file);
+    const oldSetup = old.ok ? frozen.coerceImportSetup(old.payload.setup) : null;
+    check('import phase 3: a robot with names, an axle through two parts, a fold\'s drive and an edited hood round-trips through the share file, and the frozen reader of the build before reads it',
+      !!back && J(back.motion) === J(motion0) && J(back.hood) === J(H) && J(back.foundMotion) === J(setup.foundMotion) && !!oldSetup && J(oldSetup.motion?.map((g) => g.bodies)) === J(motion0.map((g) => g.bodies)),
+      J({ now: now.ok, old: old.ok ? 'ok' : old }));
+    const bad = (patch: Record<string, unknown>): boolean => !share.isMotionList([{ role: 'roller', bodies: [3], ...patch }]);
+    check('import phase 3: a name that is not text or over 32 characters, and an axle through one part, a part twice or a part that is no body, are refused',
+      bad({ name: 'x'.repeat(33) }) && bad({ name: 5 }) && bad({ axisLine: [1, 1] }) && bad({ axisLine: [1] }) && bad({ axisLine: [-1, 2] }) && bad({ axisLine: [1, 2.5] }) && !bad({ name: 'x'.repeat(32), axisLine: [1, 2] }) &&
+        !share.isFoundMotion({ motion: [], hood: { bodies: 'x' } }));
+    // a file written before (no Phase 3 field) reads exactly as it did
+    const plain = { ...geo.defaultImportSetup(), motion: [{ role: 'roller', bodies: [3], found: true }] as Row[] };
+    const pf = share.writeShareFile(glb, { game: 'biobuzz', name: 'Old', spec: { ...DEFAULT_SPEC, name: 'Old' }, setup: plain });
+    const pfNow = share.readShareFile(pf);
+    const pfOld = frozen.readShareFile(pf);
+    check('import phase 3: a share file with none of the new fields reads the same in this build and the build before',
+      pfNow.ok && pfOld.ok && J(share.coerceImportSetup(pfNow.payload.setup)) === J(frozen.coerceImportSetup(pfOld.payload.setup)));
+  }
+}
+// ════════════════════════════════════════════════════════════════════════════
+// IMPORTER: NAMES FROM THE PLAYER'S FILE STAY ON THE DEVICE (2026-12-21), 'import names:'. A part, product or motor
+// name read from a CAD file is the team's own: a synthetic robot whose every name carries a marker is baked, stored,
+// exported and cut for a room, and the marker is looked for in the BYTES of each (never the parsed objects); the same
+// for a mesh stored by a build from before with the names in it. The local names field keeps them; the parts list,
+// the exit point Clear puts back, the typed row names read from a file, the default robot name. Synthetic only.
+// ════════════════════════════════════════════════════════════════════════════
+{
+  const THREE = await import('three');
+  const { writeStoredGlb } = await import('../src/robotImport/engine/storedGlb');
+  const { exportStoredScene } = await import('../src/robotImport/engine/floatGlb');
+  const { readStoredScene } = await import('../src/robotImport/engine/bakeMesh');
+  const { liteMesh } = await import('../src/robotImport/engine/lite');
+  const { creaseParts, safePartName } = await import('../src/robotImport/engine/meshOps');
+  const { meshNames, PART_NAME_MAX } = await import('../src/robotImport/engine/stepConvert');
+  const { namedBodies } = await import('../src/robotImport/engine/stepSplit');
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const { MeshoptDecoder } = await import('three/examples/jsm/libs/meshopt_decoder.module.js');
+  const names = await import('../src/robotImport/glbNames');
+  const share = await import('../src/robotImport/shareFile');
+  const types = await import('../src/robotImport/types');
+  const pm = await import('../src/robotImport/ui/partsModel');
+  const ml = await import('../src/robotImport/ui/motionList');
+  const me = await import('../src/robotImport/ui/motionEdits');
+  const em = await import('../src/robotImport/ui/editorModel');
+  const IV = await import('../src/net/importVisuals');
+  const VCK = await import('../src/net/visualCheck');
+  const { DEFAULT_SPEC } = await import('../src/sim/spawn');
+  const { readFileSync } = await import('node:fs');
+  type Part = import('../src/robotImport/geometry').MeshPart;
+  const J = (v: unknown): string => JSON.stringify(v);
+  const M = 'QZXMARKERQZX';
+  /** the marker anywhere in these bytes, as text of any encoding the JSON could hold it in */
+  const holds = (b: ArrayBuffer | Uint8Array | null): boolean => !!b && Buffer.from(b instanceof Uint8Array ? b : new Uint8Array(b)).includes(M);
+  const g = globalThis as unknown as { FileReader?: unknown };
+  const hadReader = !!g.FileReader;
+  if (!hadReader) {
+    g.FileReader = class {
+      result: unknown = null;
+      onloadend: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      readAsArrayBuffer(blob: Blob): void {
+        void blob.arrayBuffer().then((b) => {
+          this.result = b;
+          this.onloadend?.();
+          this.onload?.();
+        });
+      }
+    };
+  }
+  const partOf = (geo: import('three').BufferGeometry, at: [number, number, number], color: [number, number, number], name: string, body0: number): Part => {
+    const pos = geo.getAttribute('position');
+    const positions = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      positions[3 * i] = pos.getX(i) + at[0];
+      positions[3 * i + 1] = pos.getY(i) + at[1];
+      positions[3 * i + 2] = pos.getZ(i) + at[2];
+    }
+    const indices = geo.index ? Uint32Array.from(geo.index.array as ArrayLike<number>) : Uint32Array.from({ length: pos.count }, (_, i) => i);
+    return { positions, indices, color, name, body: new Uint32Array(pos.count).fill(body0) };
+  };
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder as Parameters<typeof loader.setMeshoptDecoder>[0]);
+  const sceneOf = async (b: ArrayBuffer | Uint8Array) => (await loader.parseAsync((b instanceof Uint8Array ? b.slice().buffer : b.slice(0)) as ArrayBuffer, '')).scene;
+  /** a GLB's JSON chunk and its BIN chunk */
+  const chunks = (b: Uint8Array): { json: Record<string, unknown>; bin: Uint8Array } => {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const jl = dv.getUint32(12, true);
+    const json = JSON.parse(new TextDecoder().decode(b.subarray(20, 20 + jl))) as Record<string, unknown>;
+    const at = 20 + jl;
+    return { json, bin: at + 8 <= b.byteLength ? b.slice(at + 8, at + 8 + dv.getUint32(at, true)) : new Uint8Array(0) };
+  };
+  /** the mesh as a build from before stored it: its file's names on every node, mesh and material, and more */
+  const oldForm = (b: Uint8Array): Uint8Array => {
+    const { json, bin } = chunks(b);
+    const list = (k: string): Record<string, unknown>[] => (Array.isArray(json[k]) ? (json[k] as Record<string, unknown>[]) : []);
+    list('nodes').forEach((n, i) => {
+      if (!(typeof n.name === 'string' && n.name.startsWith('dsim_'))) n.name = `${M}_bracket_${i}`;
+      if (n.extras) (n.extras as Record<string, unknown>).note = M;
+    });
+    list('meshes').forEach((m, i) => {
+      m.name = `${M} mesh ${i}`;
+      m.extras = { targetNames: [M] };
+    });
+    list('materials').forEach((m, i) => (m.name = `${M}-mat-${i}`));
+    list('scenes').forEach((s) => (s.name = `${M} product`));
+    json.asset = { ...(json.asset as object), copyright: M, extras: { product: M } };
+    json.extras = { author: M };
+    return share.buildGlb(json, bin);
+  };
+  try {
+    const box = partOf(new THREE.BoxGeometry(0.4, 0.05, 0.4, 6, 2, 6), [0, 0.08, 0], [0.8, 0.8, 0.82], `${M} chassis plate`, 1);
+    const tower = partOf(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 16, 2), [0.1, 0.25, -0.1], [0.05, 0.05, 0.05], `${M} tower`, 2);
+    const wheel = partOf(new THREE.TorusGeometry(0.045, 0.012, 12, 32).rotateY(Math.PI / 2), [0.21, 0.05, 0.15], [0.02, 0.02, 0.02], `${M} 5203 motor`, 3);
+    const scene = {
+      rest: creaseParts([box, tower]),
+      moving: [{ info: { v: 1 as const, role: 'wheel' as const, axis: [1, 0, 0] as [number, number, number], radius: 0.057, deploy: 0, corner: 0 }, pivot: [0.21, 0.05, 0.15] as [number, number, number], parent: -1, parts: creaseParts([wheel]) }],
+    };
+    check('import names: a stored part is named `part_<i>`, whatever the file called it', safePartName(`${M} gear`, 3) === 'part_3' && safePartName('', 0) === 'part_0');
+    const stored = new Uint8Array(await writeStoredGlb(scene));
+    const float = new Uint8Array(await exportStoredScene(scene));
+    check('import names: the stored mesh (the library record) holds no name from the file, in its bytes', !holds(stored) && Buffer.from(stored).includes('part_0'));
+    check('import names: the float mesh (what a room takes, the mesh saved before compression) holds none', !holds(float));
+    const { defaultImportSetup } = await import('../src/robotImport/geometry');
+    const payload = { game: 'biobuzz' as const, name: 'Typed bot', spec: { ...DEFAULT_SPEC, name: 'Typed bot' }, setup: defaultImportSetup() };
+    const shareNew = share.writeShareFile(stored, payload);
+    check('import names: a share file of it holds none, and reads back', !holds(shareNew) && share.readShareFile(shareNew).ok);
+    const lite = await liteMesh(stored.slice().buffer, IV.VISUAL_MAX_BYTES.mesh);
+    const liteSmall = await liteMesh(stored.slice().buffer, 30_000);
+    check('import names: the lighter copy cut for a room holds none, whole or simplified', !!lite && !holds(lite) && (liteSmall === null || !holds(liteSmall)), J({ lite: lite?.byteLength, small: liteSmall?.byteLength }));
+
+    // ---- a mesh stored by a build from before, with the file's names in it
+    const oldStored = oldForm(stored);
+    const oldFloat = oldForm(float);
+    check('import names: (the test meshes from before do carry the marker)', holds(oldStored) && holds(oldFloat));
+    const oldShare = share.writeShareFile(oldStored, payload);
+    const oldShareFloat = share.writeShareFile(oldFloat, payload);
+    check('import names: a share file exported from a mesh stored before holds none of its names, and reads back', !holds(oldShare) && !holds(oldShareFloat) && share.readShareFile(oldShare).ok && share.readShareFile(oldShareFloat).ok);
+    // every copy a room can be sent goes through the sender's `anonymiseGlb` (pinned below): the stored mesh as it
+    // is (an old float one that fits), a lighter copy cached before, one cut now from the old record
+    const sent = (b: Uint8Array): Uint8Array => names.anonymiseGlb(b) ?? b;
+    const oldLite = await liteMesh(oldStored.slice().buffer, IV.VISUAL_MAX_BYTES.mesh);
+    const cachedOld = oldForm(new Uint8Array(lite!));
+    check('import names: every mesh a room is sent holds none of an old record\'s names: the stored one as it is, a cached lighter one, one cut now',
+      !holds(sent(oldFloat)) && !holds(sent(cachedOld)) && !!oldLite && !holds(sent(new Uint8Array(oldLite))));
+    check('import names: ...and each is still a mesh the relay takes', IV.VISUAL_MAX_BYTES.mesh > 0 && VCK.validateMeshGlb(sent(oldFloat)) === null && VCK.validateMeshGlb(sent(cachedOld)) === null);
+    const vsrc = readFileSync('src/net/importVisualsClient.ts', 'utf8');
+    const at = vsrc.indexOf("if (kind === 'mesh' && bytes) bytes = (await import('../robotImport/glbNames')).anonymiseGlb(bytes) ?? bytes;");
+    check('import names: the room sender makes every mesh generic before it is checked and sent, loading the rewriter only there (source pin)',
+      at > 0 && at < vsrc.indexOf('check.validateVisual(kind, bytes)') && at > vsrc.indexOf('await this.own.mesh(id)') && !/^import .*glbNames/m.test(vsrc));
+    // the library record read again: rewritten without them, and nothing to do once it is
+    const oldBlob = new Blob([oldStored as Uint8Array<ArrayBuffer>]);
+    const cleanBlob = await names.anonymiseGlbBlob(oldBlob);
+    const cleanBytes = cleanBlob ? new Uint8Array(await cleanBlob.arrayBuffer()) : null;
+    check('import names: a record stored before is rewritten without its names when read (and a clean one is left alone)',
+      !!cleanBytes && !holds(cleanBytes) && (await names.anonymiseGlbBlob(cleanBlob!)) === null && names.anonymiseGlb(stored) === null);
+    const before = readStoredScene(await sceneOf(oldStored));
+    const after = readStoredScene(await sceneOf(cleanBytes!));
+    const tri = (s: typeof before): number => [...s.rest, ...s.moving.flatMap((m) => m.parts)].reduce((n, p) => n + (p.indices ? p.indices.length : p.positions.length / 3), 0);
+    check('import names: ...and draws the same: every moving part and its role, every triangle, every body id',
+      after.moving.length === before.moving.length && J(after.moving.map((m) => m.info)) === J(before.moving.map((m) => m.info)) && tri(after) === tri(before) && after.rest.every((p) => !!p.body),
+      J({ before: before.moving.length, after: after.moving.length }));
+    const lsrc = readFileSync('src/robotImport/library.ts', 'utf8');
+    check('import names: the library rewrites the stored mesh and the cached lighter one wherever it hands them out (source pin)',
+      /if \(kind !== 'mesh' && kind !== LITE\) return blob;[\s\S]{0,400}return \(await namelessFile\(rid, kind, blob, /.test(lsrc) && /const read = await namelessFile\(id, 'mesh', mesh, entry\.updated, /.test(lsrc) && /mesh: read\.blob/.test(lsrc) && /\(await namelessFile\(id, LITE, meshLite, entry\.updated, true\)\)\.blob/.test(lsrc));
+    const esrc = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8');
+    check('import names: a share file from before is stored without its names (source pin)', /const mesh = \(await anonymiseGlbBlob\(file\)\) \?\? file;/.test(esrc));
+
+    // ---- the local names field: on this device, read by nothing that leaves it
+    const node = (name: string, meshes: number[], children: unknown[] = []): unknown => ({ name, meshes, children });
+    type R = Parameters<typeof meshNames>[0];
+    const occt = { meshes: [{ name: `${M} bracket` }, { name: '' }], root: node(`${M} product`, [], [node(`${M} drive motor`, [1])]) } as unknown as R;
+    const local = meshNames(occt, null);
+    check('import names: the file\'s part and motor names are read for the parts list (the local field holds them)', holds(Buffer.from(J(local))) && local.length === 2, J(local));
+    const long = { meshes: [{ name: `a\u0007b\u202e${'x'.repeat(100_000)}` }], root: node('', [0]) } as unknown as R;
+    const ln = meshNames(long, null)[0]?.name ?? '';
+    check('import names: a part name is at most 80 characters, with no control or direction-override character', PART_NAME_MAX === 80 && ln.length === 80 && ln.startsWith('a b') && !/[\u0000-\u001f\u202e]/.test(ln), J(ln.slice(0, 8)));
+    check('import names: the share exporter, the room sender and the lighter copy never read the local names',
+      ['src/robotImport/shareFile.ts', 'src/robotImport/ui/exportRobot.ts', 'src/net/importVisualsClient.ts', 'src/robotImport/engine/lite.ts', 'src/robotImport/engine/floatGlb.ts', 'src/robotImport/engine/storedGlb.ts'].every((f) => !readFileSync(f, 'utf8').includes('partNames')));
+    check('import names: the local names are kept beside the record, never in it, and a saved robot opened again hands them to the parts list (source pin)',
+      /files\.put\(robot\.partNames\.map/.test(lsrc) && !/partNames/.test(lsrc.slice(lsrc.indexOf('const entryOf'), lsrc.indexOf('const entryOf') + 400)) && /partNames: rec\.partNames,/.test(esrc) && /prepared\.partNames = keptNames/.test(esrc));
+    const reopened = pm.partEntries([0, 1, 2], [{ name: `${M} bracket`, bodies: [0, 2] }, { name: `${M} tower`, bodies: [1] }]);
+    check('import names: the parts list of a robot opened again shows the names kept for it', J(reopened.map((e) => e.name)) === J([`${M} bracket (1)`, `${M} tower`, `${M} bracket (2)`]), J(reopened));
+    // N9: a solid read again by its faces is still that part
+    const pieces = { parts: [{ body: Uint32Array.from([0, 0, 1, 1, 2]) }], solid: 4, named: [{ mesh: 0, name: 'face bit' }], whole: 'Big plate' };
+    const plain = { parts: [{ body: Uint32Array.from([0, 1]) }], named: [{ mesh: 1, name: 'Gear' }] };
+    check('import names: the bodies of a solid read in pieces are named by the solid; a motor search (no `whole`) still leaves them out',
+      J(namedBodies([plain, pieces])) === J([{ name: 'Gear', bodies: [1] }, { name: 'Big plate', bodies: [2, 3, 4] }]) && J(namedBodies([plain, { ...pieces, whole: undefined }])) === J([{ name: 'Gear', bodies: [1] }]),
+      J(namedBodies([plain, pieces])));
+    const wsrc = readFileSync('src/robotImport/engine/stepWorker.ts', 'utf8');
+    check('import names: the step worker hands the solid\'s name to a read in pieces (source pin)', /whole: r\.solid >= 0 \? partNameOf\(solidName\(r\.solid\)\) \|\| null : null/.test(wsrc));
+
+    // ---- the parts list: no two names alike; the rows either side of the view
+    const coll = pm.partEntries([0, 1, 2, 3, 4], [{ name: 'Bracket', bodies: [0, 1] }, { name: 'Bracket (2)', bodies: [2] }, { name: 'Part 4', bodies: [4] }]);
+    const cn = coll.map((e) => e.name);
+    check('import names: a number or `Part n` a file\'s own name already is takes the next free one', new Set(cn).size === cn.length && J(cn) === J(['Bracket (1)', 'Bracket (3)', 'Bracket (2)', 'Part 4 (1)', 'Part 4']), J(cn));
+    const w = pm.partsWindow(280, 280, 28, 1000);
+    check('import names: the list draws the rows in view and 4 either side, clamped at the ends', J(w) === J({ from: 6, to: 24 }) && J(pm.partsWindow(0, 280, 28, 1000)) === J({ from: 0, to: 14 }) && J(pm.partsWindow(27720, 280, 28, 1000)) === J({ from: 986, to: 1000 }), J(w));
+    const psrc = readFileSync('src/robotImport/ui/PartsList.tsx', 'utf8');
+    check('import names: each option says its place and the list\'s size, a name reads in its own direction, Enter in the filter goes to the list and picks nothing (source pin)',
+      /aria-setsize=\{shown\.length\}/.test(psrc) && /aria-posinset=\{i \+ 1\}/.test(psrc) && /className="nm" dir="auto"/.test(psrc) && /if \(fromFilter && e\.key === 'Enter'\) \{\s*e\.preventDefault\(\);\s*box\.current\?\.focus\(\);\s*return;/.test(psrc) && /cur && !fromFilter && \(e\.key === 'Enter' \|\| e\.key === ' '\)/.test(psrc));
+
+
+    // ---- a row name another player typed, read from a share file
+    check('import names: a typed row name loses control and direction-override characters and is cut to 32',
+      share.cleanRowName('Front\u0007 ramp\u202e') === 'Front ramp' && share.cleanRowName('\u0000\u200f') === undefined && share.cleanRowName(5) === undefined && share.cleanRowName('é'.repeat(40))?.length === 32);
+    const named = { ...payload.setup, motion: [{ role: 'roller', bodies: [3], found: true, edited: true, name: 'In\u0007take\u202e', foundAs: { name: null } }] as import('../src/robotImport/types').MotionGroup[], removedRows: [{ row: { role: 'wheel', bodies: [5], found: true, name: 'W\u0001' } as import('../src/robotImport/types').MotionGroup, label: 'Wh\u0002eel' }] };
+    const nf = share.readShareFile(share.writeShareFile(stored, { ...payload, setup: named }));
+    const rs = nf.ok ? nf.payload.setup : null;
+    check('import names: the share reader cleans every typed name (a row\'s, a removed row\'s and its label), the record\'s shape otherwise as read',
+      !!rs && rs.motion?.[0].name === 'Intake' && J((rs.motion?.[0] as { foundAsMore?: unknown }).foundAsMore) === J({ name: null }) && rs.removedRows?.[0].row.name === 'W' && rs.removedRows?.[0].label === 'Wheel', J(rs?.motion));
+    const co = share.coerceImportSetup({ ...payload.setup, motion: [{ role: 'roller', bodies: [3], found: false, name: 'A\u0003B' }] });
+    check('import names: a record read on this device cleans them too', co.motion?.[0].name === 'AB', J(co.motion));
+    check('import names: a room carries no row name (the descriptor and the stored mesh\'s moving parts hold none)',
+      !readFileSync('src/robotImport/types.ts', 'utf8').slice(readFileSync('src/robotImport/types.ts', 'utf8').indexOf('export function readStoredMotion'), readFileSync('src/robotImport/types.ts', 'utf8').indexOf('export function readStoredMotion') + 3000).includes('name'));
+
+    // ---- Clear edits puts the exit point back
+    const P0 = { x: 1, y: 2, z: 3 };
+    const mech0 = { shooter: P0 };
+    const p1 = ml.exitPatch([4, 5, 6], 'fixed', mech0)!;
+    const memo1 = ml.exitMemo(undefined, mech0, p1);
+    const mech1 = { ...mech0, ...p1 };
+    const p2 = ml.exitPatch([7, 8, 9], 'fixed', mech1)!;
+    const memo2 = ml.exitMemo(memo1, mech1, p2);
+    const mech2 = { ...mech1, ...p2 };
+    check('import names: the exit point moved twice is put back to where it was before the first move',
+      J(memo2.shooter?.was) === J(P0) && J(memo2.shooter?.set) === J({ x: 7, y: 8, z: 9 }) && J(ml.exitCleared(memo2, mech2)?.shooter) === J(P0));
+    check('import names: ...one moved since on Mechanisms is left as it is; one the step added goes',
+      ml.exitCleared(memo2, { shooter: { x: 0, y: 0, z: 0 } }) === null && J(ml.exitCleared(ml.exitMemo(undefined, {}, { shooter: P0 }), { shooter: P0 })) === J({}));
+    const found = [{ role: 'roller', bodies: [3], found: true }] as import('../src/robotImport/types').MotionGroup[];
+    const t = me.edits.clear({ motion: found, foundMotion: { motion: found, exit: memo2 } });
+    check('import names: Clear drops the exit it put back from the list as found', !!t.foundMotion && !('exit' in t.foundMotion));
+    const stSetup = share.setupAsStored({ ...payload.setup, motion: found, foundMotion: { motion: found, exit: memo2 } });
+    const exitShare = share.writeShareFile(stored, { ...payload, setup: { ...payload.setup, foundMotion: { motion: found, exit: memo2 } } });
+    check('import names: the exit Clear remembers is never stored or shared', !!stSetup.foundMotion && !('exit' in stSetup.foundMotion) && !Buffer.from(exitShare).includes('"exit"'));
+    const sh = ml.exitShifted(memo2, 1, 1, 1);
+    check('import names: the exit Clear remembers moves with the placements when the frame shifts', J(sh.shooter) === J({ was: { x: 2, y: 3, z: 4 }, set: { x: 8, y: 9, z: 10 } }));
+    check('import names: the editor remembers the exit with the move and puts it back on Clear, in one step each (source pin)',
+      /foundMotion: \{ \.\.\.fm, exit: exitMemo\(fm\.exit, d\.mech, patch\) \}/.test(esrc) && /const mech = exitCleared\(d\.setup\.foundMotion\?\.exit, d\.mech\);/.test(esrc) && /\|\| !!exitCleared\(doc\?\.setup\.foundMotion\?\.exit, doc\?\.mech\)/.test(esrc));
+    // a failed read logs the kind of error only: its sentence can name the file's parts (a refusal lists them)
+    check('import names: a failed read logs no message, only the error kind (source pin)',
+      /console\.warn\('\[import\] read failed', err instanceof Error \? `\$\{err\.name\}/.test(esrc) && !/console\.warn\('\[import\] read failed', err\)/.test(esrc));
+  } finally {
+    if (!hadReader) delete g.FileReader;
+  }
+}
+// IMPORTER: A ROBOT SAVED BEFORE 2026-12-21, ITS FIRST READ (2026-12-21), 'import old record:'. The library rewrites
+// an old record's stored mesh without its file's names the first time it reads it (`namelessFile`). A Save that lands
+// between that read and the rewrite's write must win (the review reproduced the rewrite putting the old mesh back
+// over a new one, and a stale lighter copy back after the Save dropped it), and the record's part names move to its
+// local names key, so its parts list keeps them while no share file or room copy does. An in-memory IndexedDB; the
+// Save is landed at the moment the rewrite opens its write transaction, so the race is the same on every run.
+{
+  const THREE = await import('three');
+  const { writeStoredGlb } = await import('../src/robotImport/engine/storedGlb');
+  const { creaseParts } = await import('../src/robotImport/engine/meshOps');
+  const { liteMesh } = await import('../src/robotImport/engine/lite');
+  const share = await import('../src/robotImport/shareFile');
+  const glbNames = await import('../src/robotImport/glbNames');
+  const opn = await import('../src/robotImport/oldPartNames');
+  const { ROBOT_LIBRARY_DB } = await import('../src/storageKeys');
+  const { defaultImportSetup } = await import('../src/robotImport/geometry');
+  const { DEFAULT_SPEC } = await import('../src/sim/spawn');
+  type Part = import('../src/robotImport/geometry').MeshPart;
+  const J = (v: unknown): string => JSON.stringify(v);
+  const M = 'QZXOLDQZX';
+  const bytesOf = async (b: Blob | null | undefined): Promise<Uint8Array> => (b ? new Uint8Array(await b.arrayBuffer()) : new Uint8Array(0));
+  const holds = (b: Uint8Array): boolean => Buffer.from(b).includes(M);
+  // ---- an in-memory IndexedDB: stores, requests answered a task later, a transaction complete when none is left
+  const stores = new Map<string, Map<unknown, unknown>>();
+  const keyPaths = new Map<string, string | undefined>();
+  let onTx: ((mode: string) => void) | null = null;
+  type Tx = { pending: number; finished: boolean; oncomplete?: () => void; onerror?: () => void; onabort?: () => void; settle: () => void; objectStore: (n: string) => unknown };
+  const answer = (tx: Tx, fn: () => unknown): Record<string, unknown> => {
+    const r: Record<string, unknown> = {};
+    tx.pending++;
+    setTimeout(() => {
+      try {
+        r.result = fn();
+        (r.onsuccess as (() => void) | undefined)?.();
+      } catch (e) {
+        r.error = e;
+        (r.onerror as (() => void) | undefined)?.();
+      }
+      tx.pending--;
+      tx.settle();
+    }, 0);
+    return r;
+  };
+  const db: Record<string, unknown> = {
+    objectStoreNames: { contains: (n: string) => stores.has(n) },
+    createObjectStore: (n: string, o?: { keyPath?: string }) => {
+      stores.set(n, new Map());
+      keyPaths.set(n, o?.keyPath);
+      return { createIndex: () => {} };
+    },
+    close: () => {},
+    transaction: (_names: string | string[], mode = 'readonly') => {
+      onTx?.(mode);
+      const tx: Tx = {
+        pending: 0,
+        finished: false,
+        settle: () =>
+          void setTimeout(() => {
+            if (!tx.finished && tx.pending === 0) {
+              tx.finished = true;
+              tx.oncomplete?.();
+            }
+          }, 0),
+        objectStore: (n: string) => {
+          const m = stores.get(n)!;
+          const kp = keyPaths.get(n);
+          return {
+            get: (k: unknown) => answer(tx, () => m.get(k)),
+            getKey: (k: unknown) => answer(tx, () => (m.has(k) ? k : undefined)),
+            getAll: () => answer(tx, () => [...m.values()]),
+            index: () => ({ getAll: (v: unknown) => answer(tx, () => [...m.values()].filter((x) => (x as { game?: unknown }).game === v)) }),
+            put: (v: unknown, k?: unknown) => answer(tx, () => void m.set(kp ? (v as Record<string, unknown>)[kp] : k, v)),
+            delete: (k: unknown) => answer(tx, () => void m.delete(k)),
+          };
+        },
+      };
+      tx.settle();
+      return tx;
+    },
+  };
+  const gi = globalThis as unknown as { indexedDB?: unknown };
+  const hadIdb = 'indexedDB' in gi;
+  const prevIdb = gi.indexedDB;
+  gi.indexedDB = {
+    open: () => {
+      const r: Record<string, unknown> = { result: db };
+      setTimeout(() => {
+        (r.onupgradeneeded as (() => void) | undefined)?.();
+        (r.onsuccess as (() => void) | undefined)?.();
+      }, 0);
+      return r;
+    },
+    databases: async () => [{ name: ROBOT_LIBRARY_DB }],
+  };
+  const lib = await import('../src/robotImport/library');
+  // three's GLTFExporter (the lighter copy) reads its output through a FileReader
+  const gf = globalThis as unknown as { FileReader?: unknown };
+  const hadReader = !!gf.FileReader;
+  if (!hadReader) {
+    gf.FileReader = class {
+      result: unknown = null;
+      onloadend: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      readAsArrayBuffer(blob: Blob): void {
+        void blob.arrayBuffer().then((b) => {
+          this.result = b;
+          this.onloadend?.();
+          this.onload?.();
+        });
+      }
+    };
+  }
+  try {
+    // an old record: its file's names on its part nodes (the old `<name>_<i>`), three bodies
+    const geoPart = (geo: import('three').BufferGeometry, at: [number, number, number], color: [number, number, number], body: number): Part => {
+      const pos = geo.getAttribute('position');
+      const positions = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        positions[3 * i] = pos.getX(i) + at[0];
+        positions[3 * i + 1] = pos.getY(i) + at[1];
+        positions[3 * i + 2] = pos.getZ(i) + at[2];
+      }
+      const indices = geo.index ? Uint32Array.from(geo.index.array as ArrayLike<number>) : Uint32Array.from({ length: pos.count }, (_, i) => i);
+      return { positions, indices, color, name: '', body: new Uint32Array(pos.count).fill(body) };
+    };
+    const scene = {
+      rest: creaseParts([geoPart(new THREE.BoxGeometry(0.4, 0.05, 0.4, 4, 1, 4), [0, 0.08, 0], [0.8, 0.8, 0.82], 1), geoPart(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 12, 1), [0.1, 0.25, -0.1], [0.05, 0.05, 0.05], 2)]),
+      moving: [{ info: { v: 1 as const, role: 'wheel' as const, axis: [1, 0, 0] as [number, number, number], radius: 0.057, deploy: 0, corner: 0 }, pivot: [0.21, 0.05, 0.15] as [number, number, number], parent: -1, parts: creaseParts([geoPart(new THREE.TorusGeometry(0.045, 0.012, 8, 16).rotateY(Math.PI / 2), [0.21, 0.05, 0.15], [0.02, 0.02, 0.02], 3)]) }],
+    };
+    const fresh = new Uint8Array(await writeStoredGlb(scene));
+    /** a GLB as the old writer named it: `<the file's name, non-word characters as _>_<i>` on every part node */
+    const oldNamed = (glb: Uint8Array): { glb: Uint8Array; parts: string[] } => {
+      const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+      const jl = dv.getUint32(12, true);
+      const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jl))) as { nodes: { name?: string; mesh?: number }[] };
+      const bin = glb.slice(20 + jl + 8, 20 + jl + 8 + dv.getUint32(20 + jl, true));
+      const parts: string[] = [];
+      json.nodes.forEach((n, k) => {
+        if (n.mesh === undefined) n.name = `dsim_motion_${k}_wheel`;
+        else {
+          n.name = `${M}_part_${parts.length + 1}_${k}`;
+          parts.push(n.name);
+        }
+      });
+      return { glb: share.buildGlb(json as unknown as Record<string, unknown>, bin), parts };
+    };
+    const { glb: oldMesh, parts: partNodeNames } = oldNamed(fresh);
+    check('import old record: (the old mesh carries the names, and the fresh one none)', holds(oldMesh) && !holds(fresh) && partNodeNames.length >= 3, J(partNodeNames));
+    const oldLite = oldNamed(new Uint8Array((await liteMesh(fresh.slice().buffer, 1 << 30))!)).glb;
+    check('import old record: (its lighter copy carries them too)', holds(oldLite));
+    const tiny = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+    const spec = { ...DEFAULT_SPEC, name: 'Old bot' };
+    const record = (id: string, mesh: Uint8Array, updated: number, lite?: Uint8Array) =>
+      ({ id, game: 'biobuzz', spec, source: { name: 'old.step', format: 'step', bytes: 1 }, setup: defaultImportSetup(), created: 1, updated, mesh: new Blob([mesh as Uint8Array<ArrayBuffer>]), top: tiny, thumb: tiny, ...(lite ? { meshLite: new Blob([lite as Uint8Array<ArrayBuffer>]) } : {}) }) as unknown as import('../src/robotImport/types').LibraryRobot;
+    const files = (): Map<unknown, unknown> => stores.get('files')!;
+
+    // ---- a Save during the first read wins
+    const A = '00000000000000a1';
+    check('import old record: (an old record is stored)', (await lib.putRobot(record(A, oldMesh, 100, oldLite))).ok);
+    const saved = new Blob([fresh as Uint8Array<ArrayBuffer>]);
+    let landed = 0;
+    onTx = (mode) => {
+      if (mode !== 'readwrite' || landed) return;
+      // the player's Save, landing between the rewrite's read and its write: a new mesh, the lighter copy dropped
+      landed++;
+      stores.get('robots')!.set(A, { ...(stores.get('robots')!.get(A) as object), updated: 200 });
+      files().set(`${A}:mesh`, saved);
+      files().delete(`${A}:meshLite`);
+    };
+    const got = await lib.getRobot(A);
+    onTx = null;
+    check('import old record: ⚠️ a Save that lands during the first read is not lost: the new mesh stays stored, the old one is not put back over it',
+      landed === 1 && got.ok && files().get(`${A}:mesh`) === saved, J({ landed, size: (files().get(`${A}:mesh`) as Blob | undefined)?.size, saved: saved.size }));
+    check('import old record: ⚠️ ...and the lighter copy that Save dropped is not put back', !files().has(`${A}:meshLite`));
+    check('import old record: the read itself still hands out the old mesh without its names', got.ok && !holds(await bytesOf(got.value.mesh)) && !holds(await bytesOf(got.value.meshLite)));
+    // the same through the renderer's door (`meshFor`)
+    const B = '00000000000000b2';
+    await lib.putRobot(record(B, oldMesh, 100));
+    landed = 0;
+    onTx = (mode) => {
+      if (mode !== 'readwrite' || landed) return;
+      landed++;
+      stores.get('robots')!.set(B, { ...(stores.get('robots')!.get(B) as object), updated: 300 });
+      files().set(`${B}:mesh`, saved);
+    };
+    const viaFor = await lib.meshFor(B);
+    onTx = null;
+    check('import old record: ⚠️ the same through `meshFor`: the Save wins', landed === 1 && files().get(`${B}:mesh`) === saved && !holds(await bytesOf(viaFor)), J({ landed, same: files().get(`${B}:mesh`) === saved, holds: holds(await bytesOf(viaFor)), size: viaFor?.size }));
+
+    // a lighter copy cached meanwhile (`putMeshLite` leaves `updated` as it is) is not replaced either
+    const E = '00000000000000e5';
+    await lib.putRobot(record(E, fresh, 100, oldLite));
+    const newLite = new Blob([fresh.slice(0, fresh.byteLength - 4) as Uint8Array<ArrayBuffer>]);
+    landed = 0;
+    onTx = (mode) => {
+      if (mode !== 'readwrite' || landed) return;
+      landed++;
+      files().set(`${E}:meshLite`, newLite);
+    };
+    await lib.getRobot(E);
+    onTx = null;
+    check('import old record: ⚠️ a lighter copy cached during the first read stays, though the record\'s stamp is the same', landed === 1 && files().get(`${E}:meshLite`) === newLite);
+    // names kept meanwhile (another tab's read of the same record) are not replaced
+    const F = '00000000000000f6';
+    await lib.putRobot(record(F, oldMesh, 100));
+    landed = 0;
+    onTx = (mode) => {
+      if (mode !== 'readwrite' || landed) return;
+      landed++;
+      files().set(`${F}:partNames`, [{ name: 'Other tab', bodies: [2] }]);
+    };
+    await lib.getRobot(F);
+    onTx = null;
+    check('import old record: names kept meanwhile are not replaced, and the mesh is still rewritten', landed === 1 && J(files().get(`${F}:partNames`)) === J([{ name: 'Other tab', bodies: [2] }]) && !holds(await bytesOf(files().get(`${F}:mesh`) as Blob)));
+
+    // ---- no Save meanwhile: rewritten once, its names kept on this device
+    const C = '00000000000000c3';
+    await lib.putRobot(record(C, oldMesh, 100, oldLite));
+    const first = await lib.getRobot(C);
+    const storedNow = await bytesOf(files().get(`${C}:mesh`) as Blob);
+    const liteNow = await bytesOf(files().get(`${C}:meshLite`) as Blob);
+    const kept = files().get(`${C}:partNames`) as { name: string; bodies: number[] }[] | undefined;
+    const allBodies = [...new Set((kept ?? []).flatMap((n) => n.bodies))].sort((a, b) => a - b);
+    check('import old record: the first read rewrites the stored mesh and its lighter copy without the names', !holds(storedNow) && !holds(liteNow) && storedNow.byteLength > 0);
+    check('import old record: its part names go to its local names key, each with the bodies it is on, in the same read',
+      !!kept && kept.length === partNodeNames.length && kept.every((n) => n.name.startsWith(`${M} part `) && n.bodies.length > 0) && J(allBodies) === '[1,2,3]' && first.ok && J(first.value.partNames) === J(kept), J(kept));
+    const again = await lib.getRobot(C);
+    check('import old record: ...and a reopened robot lists them (read from the key, the mesh left as it is)', again.ok && J(again.value.partNames) === J(kept) && files().get(`${C}:mesh`) !== undefined && !holds(await bytesOf(again.value.mesh)));
+    // they never leave: a share file of the record, a room copy (the sender rewrites again) and the renderer's copy
+    const shareBytes = share.writeShareFile(await bytesOf(again.ok ? again.value.mesh : null), { game: 'biobuzz', name: 'Old bot', spec, setup: defaultImportSetup() });
+    const roomMesh = await bytesOf(await lib.meshFor(C));
+    const roomLite = await bytesOf(await lib.meshLiteFor(C));
+    check('import old record: the kept names are in no share file, no room copy (mesh or lighter) and no stored mesh, in their bytes',
+      !holds(shareBytes) && !holds(glbNames.anonymiseGlb(roomMesh) ?? roomMesh) && !holds(roomMesh) && !holds(roomLite) && !holds(storedNow));
+    // names already kept are never replaced by the mesh's
+    const D = '00000000000000d4';
+    await lib.putRobot({ ...record(D, oldMesh, 100), partNames: [{ name: 'Kept', bodies: [1] }] });
+    const dRead = await lib.getRobot(D);
+    check('import old record: a record that has local names keeps them', dRead.ok && J(dRead.value.partNames) === J([{ name: 'Kept', bodies: [1] }]) && J(files().get(`${D}:partNames`)) === J([{ name: 'Kept', bodies: [1] }]));
+    check('import old record: a mesh written now names nothing to keep, and an old name reads as the file wrote it',
+      (await opn.oldPartNames(new Blob([fresh as Uint8Array<ArrayBuffer>]))) === null && opn.oldNameOf('Drive_base_plate_12') === 'Drive base plate' && opn.oldNameOf('part_3') === null && opn.oldNameOf('dsim_motion_2_wheel') === null && opn.oldNameOf('colour_1') === null);
+  } finally {
+    onTx = null;
+    if (!hadReader) delete gf.FileReader;
+    (db.onversionchange as (() => void) | undefined)?.();
+    if (hadIdb) gi.indexedDB = prevIdb;
+    else delete gi.indexedDB;
+  }
+}
+// IMPORTER: EVERY NAME BY INDEX, EVERY ROW NAME CLEANED (2026-12-21), 'import names by index:'. The second review:
+// `anonymiseGltfJson` kept an old name that looked generic (a file's part called `part_3` or `dsim_robot`) and left
+// names inside extensions and `uri` strings alone; a typed row name kept a pasted control or direction override, and
+// a record read cleaned only its live rows. Synthetic only; the marker is looked for in the bytes.
+{
+  const names = await import('../src/robotImport/glbNames');
+  const share = await import('../src/robotImport/shareFile');
+  const me = await import('../src/robotImport/ui/motionEdits');
+  const { writeStoredGlb } = await import('../src/robotImport/engine/storedGlb');
+  const { defaultImportSetup } = await import('../src/robotImport/geometry');
+  const J = (v: unknown): string => JSON.stringify(v);
+  const M = 'QZXIDXQZX';
+  const doc = (): Record<string, unknown> => ({
+    asset: { version: '2.0', generator: 'DSIM importer', extensions: { X_meta: { title: M } }, extras: { dsim: { format: 'dsim-robot' } } },
+    extensionsUsed: ['EXT_meshopt_compression', 'KHR_lights_punctual', 'KHR_materials_variants'],
+    extensionsRequired: ['EXT_meshopt_compression', 'KHR_materials_variants'],
+    extensions: { KHR_lights_punctual: { lights: [{ name: M, type: 'point' }] }, KHR_materials_variants: { variants: [{ name: M }] } },
+    scenes: [{ name: 'dsim_robot', nodes: [0] }],
+    nodes: [
+      { name: 'part_7', children: [1, 2] },
+      { name: 'dsim_robot', mesh: 0, extensions: { KHR_lights_punctual: { light: 0 } } },
+      { name: 'colour_2', extras: { dsim: { v: 1, role: 'wheel' }, note: M } },
+    ],
+    meshes: [{ name: 'part_9', primitives: [{ attributes: { POSITION: 0 }, extensions: { KHR_materials_variants: { mappings: [{ variants: [0], material: 0, name: M }] } } }] }],
+    materials: [{ name: 'colour_0', normalTexture: { index: 0, extensions: { X_tex: { label: M } }, extras: { by: M } } }],
+    textures: [{ source: 0, name: M }],
+    images: [{ uri: `file:///C:/${M}/plate.png`, name: M }],
+    buffers: [{ byteLength: 4, uri: `${M}.bin` }],
+    bufferViews: [{ buffer: 0, byteLength: 4, extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 4, byteStride: 4, count: 1, mode: 'ATTRIBUTES' } } }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 1, type: 'SCALAR', name: M }],
+  });
+  const d = doc();
+  const changed = names.anonymiseGltfJson(d);
+  const text = J(d);
+  const nodes = d.nodes as Record<string, unknown>[];
+  check('import names by index: every node, mesh and material is named by its index, an old generic-looking name included',
+    changed && J(nodes.map((n) => n.name)) === J(['part_0', 'part_1', 'part_2']) && (d.meshes as { name: string }[])[0].name === 'part_0' && (d.materials as { name: string }[])[0].name === 'colour_0' && !('name' in (d.scenes as object[])[0]), text);
+  check('import names by index: names inside extensions (a light, a variant, an unknown one), every uri and every nested extra are gone, in the bytes',
+    !text.includes(M) && !('uri' in (d.images as object[])[0]) && !('uri' in (d.buffers as object[])[0]) && !('extensions' in d) && !('extensions' in nodes[1]), text);
+  check('import names by index: DSIM\'s own extensions, extras and share block stay, and the extension lists name only what is left',
+    J(d.extensionsUsed) === J(['EXT_meshopt_compression']) && J(d.extensionsRequired) === J(['EXT_meshopt_compression']) && !!(d.bufferViews as { extensions?: Record<string, unknown> }[])[0].extensions?.EXT_meshopt_compression &&
+      J(nodes[2].extras) === J({ dsim: { v: 1, role: 'wheel' } }) && J((d.asset as { extras?: unknown }).extras) === J({ dsim: { format: 'dsim-robot' } }));
+  check('import names by index: a second pass changes nothing', !names.anonymiseGltfJson(d) && J(d) === text);
+  const tet = (dx: number, body: number) => ({ positions: new Float32Array([dx, 0, 0, dx + 0.1, 0, 0, dx, 0.1, 0, dx, 0, 0.1]), indices: new Uint32Array([0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]), color: [0.5, 0.2 * body, 0.5] as [number, number, number], name: M, body: new Uint32Array(4).fill(body) });
+  const scene = { rest: [tet(0, 1), tet(0.3, 2), tet(0.6, 3)], moving: [{ info: { v: 1 as const, role: 'wheel' as const, axis: [1, 0, 0] as [number, number, number], radius: 0.05, deploy: 0, corner: 0 }, pivot: [0.9, 0, 0] as [number, number, number], parent: -1, parts: [tet(0.9, 4)] }] };
+  const fresh = new Uint8Array(await writeStoredGlb(scene));
+  check('import names by index: the stored mesh DSIM writes is already in that form: reading it back rewrites nothing', names.anonymiseGlb(fresh) === null && !Buffer.from(fresh).includes(M));
+
+  // ---- row names, on every read
+  check('import names by index: a typed row name loses pasted control and direction-override characters, is cut to 32, and blank is none',
+    me.rowName(`Front\u202e ramp\u0007`) === 'Front ramp' && me.rowName(' \u200f ') === undefined && me.rowName('x'.repeat(40))?.length === 32 && me.rowName('Lift  arm ') === 'Lift  arm ');
+  const base = defaultImportSetup();
+  const co = share.coerceImportSetup({
+    ...base,
+    motion: [{ role: 'roller', bodies: [3], found: false, name: 'Live\u202e' }],
+    foundMotion: { motion: [{ role: 'roller', bodies: [3], found: true, name: 'Found\u0001' }] },
+    removedRows: [{ row: { role: 'wheel', bodies: [5], found: true, name: 'Gone\u2066' }, label: 'Wheel\u202d' }],
+  });
+  check('import names by index: a record read cleans every row name: a live row\'s, the list as found, a removed row\'s and its label',
+    co.motion?.[0].name === 'Live' && co.foundMotion?.motion[0].name === 'Found' && co.removedRows?.[0].row.name === 'Gone' && co.removedRows?.[0].label === 'Wheel', J({ m: co.motion, f: co.foundMotion, r: co.removedRows }));
 }
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

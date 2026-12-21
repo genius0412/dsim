@@ -35,6 +35,8 @@ export type { NormalisedModel } from './measureSession';
 export { bake, exportGlb, renderTop, renderThumb, toRobotLocal } from './bake';
 // the relay's lighter mesh, made in the import worker (`liteMeshOff`; `lite.ts` is the work itself)
 export { liteMeshOff as liteMesh } from './importSession';
+/** the glTF meshopt decoder, its own lazy chunk (`meshoptDecoder.ts`): the old-name reader's (`oldPartNames.ts`) */
+export const meshoptDecoder = async (): Promise<typeof import('./meshoptDecoder').MeshoptDecoder> => (await import('./meshoptDecoder')).MeshoptDecoder;
 export type { BakeInput, BakeResult } from './bake';
 export { createPreview } from './preview';
 export type { PreviewController, PreviewState } from './preview';

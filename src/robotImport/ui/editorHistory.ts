@@ -283,7 +283,14 @@ export function motionEdit(prev: readonly MotionGroup[], next: readonly MotionGr
   const i = prev.findIndex((g, j) => JSON.stringify(g) !== JSON.stringify(next[j]));
   if (i < 0) return {};
   const name = lowerFirst(names[i] ?? COPY.motionRole(prev[i].role, prev[i].corner));
-  return { label: next.length < prev.length ? COPY.edits.removeMoving(name) : COPY.edits.change(name) };
+  if (next.length < prev.length) return { label: COPY.edits.removeMoving(name) };
+  // a name or an axle alone says so (the marks a change moves, `found`, `edited`, `foundAs`, are not the change)
+  const a = prev[i] as unknown as Record<string, unknown>;
+  const b = next[i] as unknown as Record<string, unknown>;
+  const changed = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !['found', 'edited', 'foundAs'].includes(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  if (changed.length === 1 && changed[0] === 'name') return { label: COPY.edits.renameMoving(name) };
+  if (changed.length && changed.every((k) => k === 'axisLine' || k === 'axisBody' || k === 'axis')) return { label: COPY.edits.axleMoving(name) };
+  return { label: COPY.edits.change(name) };
 }
 
 // ---- the keys --------------------------------------------------------------------------------

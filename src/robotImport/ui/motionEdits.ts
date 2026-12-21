@@ -11,8 +11,9 @@
  */
 import type { GameId } from '../../games/types';
 import type { RobotSpec } from '../../types';
-import type { FoundMotion, MotionGroup, MotionRole, RemovedRow } from '../types';
+import type { FoundMotion, HoodSetup, MotionGroup, MotionRole, RemovedRow } from '../types';
 import { HINGE_ROLES, JOINT_ROLES, REMOVED_ROWS_MAX } from '../types';
+import { cleanRowName } from '../rowNames';
 import { canonRow, editRow, rampIntakePatch, removeMotionRow } from './motionList';
 
 export { canonRow };
@@ -544,7 +545,10 @@ function applies(field: string, role: MotionRole, from: MotionRole): boolean {
     case 'deployDeg':
       return HINGE_ROLES.includes(role);
     case 'drive':
-      return JOINT_ROLES.includes(role);
+      return JOINT_ROLES.includes(role) || role === 'fold';
+    // an axle through two parts: every kind that turns or slides on an axle, not a turret or a hinge (their pin)
+    case 'axisLine':
+      return lineAxle(role);
     // a speed, an angle and a length are three things: kept only by the same kind
     case 'amount':
       return role === from && JOINT_ROLES.includes(role);
@@ -638,12 +642,29 @@ export function axleKind(role: MotionRole): AxleKind {
 /** the patch a picked part makes: a joint turns about (or slides along) that part (`axis: 'part'`); any other kind
  *  takes it as its axle, pivot or hinge pin (`axisBody`, read by `deriveMotion` and `planFolds`) */
 export function axlePatch(role: MotionRole, body: number): Partial<MotionGroup> {
-  return JOINT_ROLES.includes(role) ? { axis: 'part', axisBody: body } : { axisBody: body };
+  return JOINT_ROLES.includes(role) ? { axis: 'part', axisBody: body, axisLine: undefined } : { axisBody: body, axisLine: undefined };
 }
 
-/** the patch that puts the found axle back: no picked part (a joint: its own default direction too) */
+/** the patch that puts the found axle back: no picked part or line (a joint: its own default direction too) */
 export function foundAxlePatch(role: MotionRole): Partial<MotionGroup> {
-  return JOINT_ROLES.includes(role) ? { axis: undefined, axisBody: undefined } : { axisBody: undefined };
+  return JOINT_ROLES.includes(role) ? { axis: undefined, axisBody: undefined, axisLine: undefined } : { axisBody: undefined, axisLine: undefined };
+}
+
+/** the kinds an axle through two parts applies to (`MotionGroup.axisLine`): what spins, swings or slides */
+export function lineAxle(role: MotionRole): boolean {
+  return SPIN_KINDS.includes(role) || JOINT_ROLES.includes(role);
+}
+
+/** the patch two picked parts make: the axle runs through their centres (`axisLine`); the same part twice, none */
+export function linePatch(role: MotionRole, a: number, b: number): Partial<MotionGroup> | null {
+  if (a === b || !lineAxle(role)) return null;
+  return JOINT_ROLES.includes(role) ? { axis: 'part', axisBody: undefined, axisLine: [a, b] } : { axisBody: undefined, axisLine: [a, b] };
+}
+
+/** the name typed for a row, stored as typed less control and direction-override characters (`cleanRowName`),
+ *  capped at `ROW_NAME_MAX`; blank: none (the generated one) */
+export function rowName(typed: string): string | undefined {
+  return cleanRowName(typed);
 }
 
 /** Flip means something to it: it turns (a wheel, roller, flywheel, spinning part, turret), swings, slides, or folds */
@@ -705,15 +726,65 @@ export interface Trust {
   removedRows?: RemovedRow[];
   notMoving?: number[];
   foundMotion?: FoundMotion;
+  /** the hood that tilts with the shot (`ImportSetup.hood`): its parts are a turret's (2026-12-21) */
+  hood?: HoodSetup;
 }
 
 /** the fields of `s` an edit works on (`Trust`) */
-export const trustOf = (s: { motion?: MotionGroup[]; removedRows?: RemovedRow[]; notMoving?: number[]; foundMotion?: FoundMotion }): Trust => ({
+export const trustOf = (s: { motion?: MotionGroup[]; removedRows?: RemovedRow[]; notMoving?: number[]; foundMotion?: FoundMotion; hood?: HoodSetup }): Trust => ({
   motion: s.motion ?? [],
   ...(s.removedRows ? { removedRows: s.removedRows } : {}),
   ...(s.notMoving ? { notMoving: s.notMoving } : {}),
   ...(s.foundMotion ? { foundMotion: s.foundMotion } : {}),
+  ...(s.hood ? { hood: s.hood } : {}),
 });
+
+// ---- the hood ---------------------------------------------------------------------------------------
+
+/**
+ * A hood tilts on a turret: with no turret row with parts, no hood. Its parts are left as they are: the hood a search
+ * finds holds parts no turret row does (measured on an imported robot), so keeping them to the turrets' cut the found
+ * hood down on its first edit.
+ */
+export function tidyHood(hood: HoodSetup | undefined, motion: readonly MotionGroup[]): HoodSetup | undefined {
+  if (!hood) return undefined;
+  return motion.some((g) => g.role === 'turret' && g.bodies.length) ? hood : undefined;
+}
+
+/** the hood changed by the player: no longer the found one (`found` goes), so a search keeps it */
+export function editHood(hood: HoodSetup, patch: Partial<HoodSetup>): HoodSetup {
+  const out = { ...hood, ...patch } as HoodSetup & Record<string, unknown>;
+  for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
+  delete out.found;
+  return out;
+}
+
+/** parts clicked into or out of the hood: a turret's, or one no other moving part holds; never the last one out */
+export function pickHood(hood: HoodSetup, motion: readonly MotionGroup[], take: readonly number[], leaving: boolean): HoodSetup {
+  const other = new Set(motion.filter((g) => g.role !== 'turret').flatMap((g) => g.bodies));
+  const set = new Set(hood.bodies);
+  for (const b of take) {
+    if (leaving) set.delete(b);
+    else if (!other.has(b)) set.add(b);
+  }
+  if (!set.size) return hood;
+  return editHood(hood, { bodies: [...set].sort((a, b) => a - b) });
+}
+
+/** the hood a search lands with: the player's, when they changed it and it still has a turret's parts, else what
+ *  the search found */
+export function landHood(current: HoodSetup | undefined, found: HoodSetup | undefined, motion: readonly MotionGroup[]): HoodSetup | undefined {
+  if (current && !current.found) return tidyHood(current, motion) ?? found;
+  return found;
+}
+
+/** Reset on the hood: the one the search found (`FoundMotion.hood`); null when there is none to go back to */
+export function resetHood(t: Trust): HoodSetup | null {
+  return t.foundMotion?.hood ? { ...t.foundMotion.hood } : null;
+}
+
+/** the hood differs from the one found (`found` gone): what Reset shows on */
+export const hoodEdited = (hood: HoodSetup | undefined): boolean => !!hood && !hood.found;
 
 /**
  * THE NORMALISING PASS, run at the end of every edit (`edits` below): whatever an edit did, after it
@@ -792,6 +863,10 @@ export function tidyEdits<T extends Trust>(t: T): T {
     return out;
   });
   const next = { ...t, motion } as T;
+  // the hood's parts are a turret's
+  const hood = tidyHood(t.hood, motion);
+  if (hood) next.hood = hood;
+  else delete next.hood;
   if (removedRows.length) next.removedRows = removedRows;
   else delete next.removedRows;
   const n = listOrNone(still);
@@ -835,9 +910,13 @@ export const edits = {
     return tidyEdits({ ...t, ...next });
   },
   /** a search landing (`landSearch`): `found`, what the same search found with no edits, is the list as found */
-  land(t: Trust, rows: readonly MotionGroup[], found?: FoundMotion): Trust {
+  land(t: Trust, rows: readonly MotionGroup[], found?: FoundMotion, hood?: HoodSetup): Trust {
     const l = landSearch(rows, t.removedRows);
-    return tidyEdits({ ...t, motion: l.motion, removedRows: l.removedRows, ...(found ? { foundMotion: { ...found, motion: canonRows(found.motion) } } : {}) });
+    return tidyEdits({ ...t, motion: canonRows(l.motion), removedRows: l.removedRows, hood: landHood(t.hood, hood, l.motion), ...(found ? { foundMotion: { ...found, motion: canonRows(found.motion), ...(t.foundMotion?.exit ? { exit: t.foundMotion.exit } : {}) } } : {}) });
+  },
+  /** the hood changed (`editHood`, `pickHood`, `resetHood`); undefined takes it out */
+  hood(t: Trust, hood: HoodSetup | undefined): Trust {
+    return tidyEdits({ ...t, hood });
   },
   /** Clear edits: the list as found, exactly, no removed row and nothing still; without one, worked back from the
    *  edits (`clearEdits`) */
@@ -846,6 +925,14 @@ export const edits = {
       const out: Trust = { ...t, motion: canonRows(t.foundMotion.motion) };
       delete out.removedRows;
       delete out.notMoving;
+      // the hood found with them, when the list as found has one (a snapshot from before leaves the hood)
+      if (t.foundMotion.hood) out.hood = { ...t.foundMotion.hood };
+      // the exit point it put back (`exitCleared`, the caller's) is no longer an edit to remember
+      if (t.foundMotion.exit) {
+        const { exit: _exit, ...fm } = t.foundMotion;
+        void _exit;
+        out.foundMotion = fm;
+      }
       return out;
     }
     const c = clearEdits(t);

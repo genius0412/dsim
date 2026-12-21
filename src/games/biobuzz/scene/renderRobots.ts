@@ -5237,6 +5237,12 @@ function poseImportMotion(motion: readonly ImportedMotionNode[], world: World, r
       m.angle = turretValue(m.angle, (turret++ === 0 ? r.turretHeading : (r.bbTurret2Heading ?? r.turretHeading)) - r.heading - m.face);
     } else if (role === 'ramp') {
       m.angle = m.info.deploy * rampOut;
+    } else if (role === 'fold' && m.info.drive) {
+      // a fold the player gave a drive: out to its deploy angle as that drive goes, eased like a swing; the
+      // same state a swing reads (`jointLevel`), so nothing new crosses the wire
+      const level = jointLevel(m.info.drive, world, r, enabled, intaking, rampOut, Math.hypot(vx, vy));
+      const rate = (m.info.deploy / IMPORT_SWING_S) * dt;
+      m.angle += Math.max(-rate, Math.min(rate, m.info.deploy * level - m.angle));
     } else if (role === 'spin' || role === 'swing' || role === 'slide') {
       if (m.info.follow) continue; // after its leader, below
       const drive = m.info.drive ?? (role === 'spin' ? 'always' : 'intake');

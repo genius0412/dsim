@@ -21,7 +21,7 @@ export function readStep(
   onProgress?: StepProgress,
   signal?: AbortSignal,
   keepSmall = false,
-): Promise<{ parts: StepPart[]; trisIn: number; notes: string[]; solids?: Uint32Array; motors?: StepMotorNames }> {
+): Promise<{ parts: StepPart[]; trisIn: number; notes: string[]; solids?: Uint32Array; motors?: StepMotorNames; partNames?: StepMotorNames }> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(abortError());
@@ -52,7 +52,7 @@ export function readStep(
         return;
       }
       end();
-      if (m.kind === 'done') resolve({ parts: m.parts, trisIn: m.trisIn, notes: m.notes, ...(m.solids ? { solids: m.solids } : {}), ...(m.motors?.length ? { motors: m.motors } : {}) });
+      if (m.kind === 'done') resolve({ parts: m.parts, trisIn: m.trisIn, notes: m.notes, ...(m.solids ? { solids: m.solids } : {}), ...(m.motors?.length ? { motors: m.motors } : {}), ...(m.partNames?.length ? { partNames: m.partNames } : {}) });
       else reject(new ImportError(m.code ?? 'step-failed', m.message));
     };
     worker.onerror = (e) => {

@@ -212,7 +212,16 @@ export interface ImportSetup {
 export interface FoundMotion {
   motion: MotionGroup[];
   intake?: NonNullable<RobotSpec['bbMech']>['intake'];
+  /** the hood the search found with them (2026-12-21; absent: none found, or a snapshot from before) */
+  hood?: HoodSetup;
+  /** the launcher placements the Moving parts step moved since (its exit point): what each was (`null`: none) and
+   *  what the step set it to, in the editor's MODEL frame, for Clear edits. The editor's only: never stored or
+   *  shared (`setupAsStored`), since a saved robot's model frame is another */
+  exit?: { shooter?: { was: ExitPoint | null; set: ExitPoint }; shooter2?: { was: ExitPoint | null; set: ExitPoint } };
 }
+
+/** a launcher placement in `FoundMotion.exit` */
+export type ExitPoint = { x: number; y: number; z: number };
 
 /**
  * A FOUND ROW THE PLAYER REMOVED (`ImportSetup.removedRows`): the row as it was, and its row links both ways named
@@ -223,6 +232,50 @@ export interface FoundMotion {
  *  so), and the share reader reads that many, so an export never drops them. Far past any robot: a list holds at
  *  most 64 rows */
 export const REMOVED_ROWS_MAX = 256;
+
+/** the longest name a row takes (`MotionGroup.name`) */
+export const ROW_NAME_MAX = 32;
+
+/** a row's fields in the order the editor writes them (`canonRow`; a row's `foundAs` keeps the same order) */
+export const MOTION_ROW_KEYS = ['role', 'bodies', 'corner', 'guessed', 'name', 'filePose', 'foldDeg', 'deployDeg', 'flip', 'drive', 'axis', 'axisBody', 'axisLine', 'amount', 'follows', 'rideOn', 'face', 'aimDeg', 'rampFrom', 'found', 'edited', 'foundAs'] as const;
+
+/**
+ * THE FOUND VALUES OF FIELDS NEWER THAN A READER (2026-12-21): a reader from before refuses a row whose `foundAs`
+ * names a field it does not know, so a stored row keeps the found `name` and `axisLine` in `foundAsMore` instead
+ * (`rowsAsStored`), which such a reader never looks at, and this build puts them back (`rowsAsRead`).
+ */
+export const FOUND_AS_MORE = ['name', 'axisLine'] as const;
+
+/** a row's `foundAs` with its keys in `MOTION_ROW_KEYS` order */
+export function sortFoundAs(f: Record<string, unknown>): Record<string, unknown> {
+  const at = (k: string): number => {
+    const i = (MOTION_ROW_KEYS as readonly string[]).indexOf(k);
+    return i < 0 ? 99 : i;
+  };
+  return Object.fromEntries(Object.entries(f).sort((x, y) => at(x[0]) - at(y[0])));
+}
+
+/** rows as stored: the found values of `FOUND_AS_MORE` fields moved out of `foundAs` into `foundAsMore` */
+export function rowsAsStored<T extends object>(rows: readonly T[]): T[] {
+  return rows.map((g) => {
+    const fa = (g as { foundAs?: Record<string, unknown> }).foundAs;
+    if (!fa || !FOUND_AS_MORE.some((k) => k in fa)) return g;
+    const keep: Record<string, unknown> = {};
+    const more: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(fa)) ((FOUND_AS_MORE as readonly string[]).includes(k) ? more : keep)[k] = v;
+    return { ...g, foundAs: keep, foundAsMore: more };
+  });
+}
+
+/** rows as read: `foundAsMore` put back into `foundAs` (in order); a row with none as it was */
+export function rowsAsRead<T extends object>(rows: readonly T[]): T[] {
+  return rows.map((g) => {
+    const r = g as { foundAs?: Record<string, unknown>; foundAsMore?: Record<string, unknown> };
+    if (!r.foundAsMore) return g;
+    const { foundAsMore, ...rest } = r;
+    return { ...rest, foundAs: sortFoundAs({ ...(rest.foundAs ?? {}), ...foundAsMore }) } as T;
+  });
+}
 
 export interface RemovedRow {
   /** the row as it was; its own `follows` and `rideOn` (and those in its `foundAs`) are stale, set again on Restore */
@@ -322,6 +375,13 @@ export interface MotionGroup {
   /** `axis: 'part'`: the body whose axle (or, for a slide, long side) it takes; a swing also turns
    *  about that axle's line */
   axisBody?: number;
+  /** an axle through two parts' centres, picked by hand where no round part marks it (2026-12-21): the
+   *  two bodies, distinct. Read before `axisBody` by every spinning kind and by a swing or slide. Frame-free
+   *  like `axisBody`: body ids, so it survives a turn of the model and Save */
+  axisLine?: [number, number];
+  /** the player's name for the row (2026-12-21), at most `ROW_NAME_MAX` characters; absent or blank: the
+   *  generated one (`motionNames`) */
+  name?: string;
   /** `spin`: turns a second at full drive; `swing`: degrees at full drive; `slide`: inches at full
    *  drive (absent: `JOINT_DEFAULT_AMOUNT`) */
   amount?: number;
@@ -562,6 +622,8 @@ export function readStoredMotion(x: unknown): StoredMotion | null {
   }
   const line = int(o.line, 64);
   if (line !== null) out.line = line;
+  // a fold the player gave a drive (2026-12-21): it deploys as that drive goes; absent, it stays folded as before
+  if (out.role === 'fold' && MOTION_DRIVES.includes(o.drive as MotionDrive)) out.drive = o.drive as MotionDrive;
   if (out.role === 'turret' && typeof o.face === 'number' && Number.isFinite(o.face)) out.face = wrapPi(o.face);
   if (o.follow && typeof o.follow === 'object') {
     const f = o.follow as Record<string, unknown>;
@@ -773,7 +835,11 @@ export interface LibraryRobot {
   setup: ImportSetup;
   created: number;
   updated: number;
+  /** the part names read from the robot's file (`PreparedModel.partNames`), for the editor's parts list when the
+   *  robot is opened again. THIS DEVICE ONLY (2026-12-21): stored beside the record, never in it (`library.ts`),
+   *  and never read by the share exporter or the room sender; absent on a robot added from a share file */
+  partNames?: { name: string; bodies: number[] }[];
 }
 
 /** a library row without its blobs, for lists */
-export type LibraryEntry = Omit<LibraryRobot, 'mesh' | 'top' | 'thumb' | 'meshLite'>;
+export type LibraryEntry = Omit<LibraryRobot, 'mesh' | 'top' | 'thumb' | 'meshLite' | 'partNames'>;

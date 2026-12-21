@@ -17,9 +17,10 @@ import { coaxialBodies, isSpin, MOTION_FINDER, motionAsStored, mountedBodies } f
 import { drivePartNamed, motorKey } from '../motorNames';
 import type { Found, MotionSearch, Search, WheelInputs } from '../findMoving';
 import { askPersistentStorage, deleteRobot, getRobot, listRobots, newRobotId, putRobot } from '../library';
+import { anonymiseGlbBlob } from '../glbNames';
 import { editSaveId, planShareAdd } from '../libraryIds';
-import { coerceImportSetup, readShareFile, SHARE_MAX_FILE_BYTES, shareHeaderRefusal, type SharePayload } from '../shareFile';
-import { STORED_MESH_TO_ROBOT, type FoundMotion, type ImportSetup, type LibraryRobot, type MotionGroup, type QuarterTurns, type WheelLayout } from '../types';
+import { coerceImportSetup, readShareFile, setupAsStored, SHARE_MAX_FILE_BYTES, shareHeaderRefusal, type SharePayload } from '../shareFile';
+import { STORED_MESH_TO_ROBOT, type FoundMotion, type HoodSetup, type ImportSetup, type LibraryRobot, type MotionGroup, type QuarterTurns, type WheelLayout } from '../types';
 import { defaultMechFor, mechHandlesFor, mechRobotToModel, validateMechFor } from './placement';
 import { invalidateImportedAssets, registerImportedAssets, unregisterImportedAssets } from '../../render/importedAssets';
 import { COPY } from './copy';
@@ -113,8 +114,9 @@ import { ConfirmDialog, DuplicateDialog } from './LibraryDialogs';
 import { MechanismsStep } from './MechanismsStep';
 import { ModelStep } from './ModelStep';
 import { MotionPanel, type PickTarget, type ShotKey } from './MotionPanel';
-import { addMotionRow, carryAims, editMotion, flipAim, flipFixedYaw, followRow, pickHingePin, rememberAims, setAim, setFixedYaw, SHOT_EDIT, shotArrows, turretAimFor, turretShotDeg, withMotionAdded, hiddenOn, hideMore, NO_HIDDEN, type HiddenParts, type TurretAim } from './motionList';
-import { anyEdits, axlePatch, edits, rampBack, rampOnRestore, isolateHidden, searchStill, tidyEdits, trustOf, type Trust } from './motionEdits';
+import { addMotionRow, carryAims, editMotion, flipAim, flipFixedYaw, exitCleared, exitMemo, exitPatch, exitWhich, followRow, partCentre, pickHingePin, rememberAims, setAim, setFixedYaw, SHOT_EDIT, shotArrows, turretAimFor, turretShotDeg, withMotionAdded, hiddenOn, hideMore, NO_HIDDEN, type HiddenParts, type TurretAim } from './motionList';
+import { anyEdits, axlePatch, canonRows, editHood, edits, hoodEdited, linePatch, pickHood, rampBack, rampOnRestore, isolateHidden, resetHood, searchStill, tidyEdits, trustOf, type Trust } from './motionEdits';
+import { partEntries, partState, type PartState } from './partsModel';
 import { TunePanel } from './TunePanel';
 import { driveTuneFields, mechTuneFields } from './tuneFields';
 import { PreviewPane } from './PreviewPane';
@@ -239,7 +241,7 @@ function tidyTrust(s: ImportSetup): ImportSetup {
 /** the setup with an edit's moving-part fields (`Trust`) in it: a field the edit left out is gone */
 function withTrust(s: ImportSetup, t: Trust): ImportSetup {
   const out: ImportSetup = { ...s, motion: t.motion };
-  for (const k of ['removedRows', 'notMoving', 'foundMotion'] as const) {
+  for (const k of ['removedRows', 'notMoving', 'foundMotion', 'hood'] as const) {
     if (t[k] === undefined) delete out[k];
     else (out as unknown as Record<string, unknown>)[k] = t[k];
   }
@@ -247,9 +249,9 @@ function withTrust(s: ImportSetup, t: Trust): ImportSetup {
 }
 
 /** the list as found for a search's answer (`ImportSetup.foundMotion`), with the intake it was found with */
-function foundOf(rows: readonly MotionGroup[], spec: RobotSpec): FoundMotion {
+function foundOf(rows: readonly MotionGroup[], spec: RobotSpec, hood?: HoodSetup): FoundMotion {
   const intake = spec.bbMech?.intake;
-  return { motion: rows.map((g) => ({ ...g })), ...(intake ? { intake } : {}) };
+  return { motion: rows.map((g) => ({ ...g })), ...(intake ? { intake } : {}), ...(hood ? { hood: { ...hood } } : {}) };
 }
 
 /** prefers-reduced-motion, kept current: the Moving parts step then shows a part's two end poses on demand
@@ -406,6 +408,11 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const [playing, setPlaying] = useState(false);
   /** the open Shot entry on the Moving parts step, and, under reduced motion, which end the selected part is shown at */
   const [openShot, setOpenShot] = useState<ShotKey | null>(null);
+  // the hood entry open (its parts are what a click picks), the first part of an axle through two, and the part
+  // active in the parts list (tinted in the view)
+  const [hoodOpen, setHoodOpen] = useState(false);
+  const [lineFirst, setLineFirst] = useState<number | null>(null);
+  const [listFocus, setListFocus] = useState<number | null>(null);
   const [motionPose, setMotionPose] = useState<'start' | 'end'>('start');
   const reducedMotion = useReducedMotion();
   /** parts hidden in the preview while a row is picked, so a part behind or inside them can be clicked, kept
@@ -500,7 +507,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const readModel = useCallback(
     async (
       files: File[],
-      opts: ReadOpts & { spec?: RobotSpec; keepSource?: EditorDoc['source'] } = {},
+      opts: ReadOpts & { spec?: RobotSpec; keepSource?: EditorDoc['source']; partNames?: LibraryRobot['partNames'] } = {},
     ) => {
       const my = ++gen.current;
       // one import at a time: a new drop stops the last one's workers
@@ -551,6 +558,10 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         if (my !== gen.current) return;
         held = prepared;
         measuring = true;
+        // a saved robot's stored mesh names no part: the parts list reads the names kept on this device (its
+        // library record's, `LibraryRobot.partNames`; on a Detail re-read, the model's it replaces)
+        const keptNames = opts.partNames ?? (opts.keepHistory ? (draftRef.current?.model as PreparedModel | null | undefined)?.partNames : undefined);
+        if (!prepared.partNames?.length && keptNames?.length) prepared.partNames = keptNames.map((n) => ({ name: n.name, bodies: [...n.bodies] }));
         setPhase({ title: name, label: COPY.phase.measure });
         const cur = draftRef.current;
         let baseDoc = cur?.doc ?? freshDoc(settings, key, editId);
@@ -674,7 +685,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         // triangle, and nothing else will ever let it go (the engine keeps the last two models)
         if (held) e.releaseModel(held);
         if (my !== gen.current || (err instanceof Error && err.name === 'AbortError')) return;
-        console.warn('[import] read failed', err);
+        // the kind of failure only: an import's sentence can name the file's parts, which stay off the log (`glbNames.ts`)
+        console.warn('[import] read failed', err instanceof Error ? `${err.name}${(err as { code?: string }).code ? ` (${(err as { code?: string }).code})` : ''}` : typeof err);
         setPhase(null);
         // a measurement that threw is not the file's fault and exporting it again cannot change it (RI-03): it
         // gets a sentence of its own, with what can help (memory is the usual cause)
@@ -731,11 +743,14 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         // replacement under ITS id — UNLESS it is the account's active robot arriving on a second
         // device, which keeps the active id (`planShareAdd`, `libraryIds.ts` has the rule)
         const fileId = spec.imported.id;
+        // a share file from a build from before carries its parts' names: stored without them (`glbNames.ts`)
+        const mesh = (await anonymiseGlbBlob(file)) ?? file;
+        if (my !== gen.current) return;
         const record = (s: RobotSpec): LibraryRobot => ({
           id: s.imported!.id,
           game,
           spec: s,
-          mesh: file,
+          mesh,
           top,
           thumb,
           source: { name: file.name, format: 'glb', bytes: file.size, trisIn: model.trisIn, trisOut: model.trisIn },
@@ -952,6 +967,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
           savedModel: true,
           spec: { ...rec.spec },
           keepSource: rec.source,
+          partNames: rec.partNames,
         });
         // the saved placements, back into the model frame
         const cur = draftRef.current;
@@ -1197,7 +1213,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   /** the setup as the stored mesh needs it: the hinged parts already folded (`motionAsStored`), and no
    *  deleted parts (the mesh is made without them, `savedSetup`) */
   const storedSetup = (s: ImportSetup): ImportSetup =>
-    savedSetup(s.motion ? { ...s, motion: motionAsStored(s.motion, normalised?.measurement.motion) } : s);
+    setupAsStored(savedSetup(s.motion ? { ...s, motion: motionAsStored(s.motion, normalised?.measurement.motion) } : s));
 
   const finalSpec = (): RobotSpec | null => {
     if (!built || !doc) return null;
@@ -1267,6 +1283,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         setup: storedSetup(cur.doc.setup),
         created: cur.doc.created ?? now,
         updated: now,
+        // the file's part names, for the parts list when it is opened again: on this device only (`library.ts`)
+        ...(cur.model && (cur.model as PreparedModel).partNames?.length ? { partNames: (cur.model as PreparedModel).partNames } : {}),
       });
       if (!r.ok) {
         setActionError(r.message);
@@ -1509,7 +1527,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         // a search that failed keeps the rows as they were, and is not tried again
         const again = f?.kind === 'motion' ? carryAims([...kept, ...f.motion], rememberAims(aimMemo.current, motion0)) : motion0;
         const hood = f?.kind === 'motion' ? f.hood : undefined;
-        update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: tidyTrust({ ...(f?.kind === 'motion' ? withTrust(d.setup, landed(d, again, free)) : { ...d.setup, motion: again }), removedFound: undefined, motionFinder: MOTION_FINDER, hood }) } : d), 'auto');
+        update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: tidyTrust({ ...(f?.kind === 'motion' ? withTrust(d.setup, landed(d, again, free, hood)) : { ...d.setup, motion: again, hood }), removedFound: undefined, motionFinder: MOTION_FINDER }) } : d), 'auto');
       });
       return;
     }
@@ -1572,9 +1590,10 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         // ...and a drivetrain the wheels show (six in two lines: a tank), over the defaults only
         const shown = f?.kind === 'motion' ? f.drivetrain : undefined;
         const { drive, named } = driveFromSearch(d.setup.drive, !!d.editId, { motor, ratio, drivetrain: shown });
-        const setup: ImportSetup = { ...d.setup, motion: found, motionFinder: MOTION_FINDER, hood, drive };
+        // in the one key order (`canonRow`), as every later search lands, so Clear gives these rows byte for byte
+        const setup: ImportSetup = { ...d.setup, motion: canonRows(found), motionFinder: MOTION_FINDER, hood, drive };
         // a search with no edits: its rows are the list as found
-        if (f?.kind === 'motion') setup.foundMotion = foundOf(found, d.spec);
+        if (f?.kind === 'motion') setup.foundMotion = foundOf(found, d.spec, hood);
         return { ...d, ...(named && motor ? { cadMotor: motorKey(motor) } : {}), setup };
       }, 'auto');
     });
@@ -1611,8 +1630,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   };
   /** a search's rows landing (`edits.land`): removed rows found again taken out again, and `free`, the same search
    *  with no edits, as the list as found (a failed one keeps the list as found there was) */
-  const landed = (d: EditorDoc, rows: MotionGroup[], free: Found | null, stale = false): Trust => {
-    const t = edits.land(trustOf(d.setup), rows, free?.kind === 'motion' ? foundOf(free.motion, d.spec) : undefined);
+  const landed = (d: EditorDoc, rows: MotionGroup[], free: Found | null, hood: HoodSetup | undefined, stale = false): Trust => {
+    const t = edits.land(trustOf(d.setup), rows, free?.kind === 'motion' ? foundOf(free.motion, d.spec, free.hood) : undefined, hood);
     if (stale && free?.kind !== 'motion') delete t.foundMotion;
     return tidyEdits(t);
   };
@@ -1669,7 +1688,9 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       const t = edits.clear(trustOf(d.setup));
       const intake = d.setup.foundMotion?.intake;
       const back = intake && d.spec.bbMech ? { bbMech: { ...d.spec.bbMech, intake } } : rampBack(d.spec, d.setup.motion ?? [], t.motion);
-      return { ...d, ...(back ? { spec: { ...d.spec, ...back } } : {}), setup: withTrust(d.setup, t) };
+      // ...and the exit point moved on this step, unless it was moved since on Mechanisms (`exitCleared`)
+      const mech = exitCleared(d.setup.foundMotion?.exit, d.mech);
+      return { ...d, ...(back ? { spec: { ...d.spec, ...back } } : {}), ...(mech ? { mech } : {}), setup: withTrust(d.setup, t) };
     }, { label: COPY.edits.clearMoving });
   };
   /** Find moving parts: every row the player has not touched goes, and is looked for again. The rows
@@ -1685,7 +1706,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       if (f?.kind !== 'motion') return;
       // the found rows the player removed are found again: no longer removed
       const rows = carryAims([...kept, ...f.motion], rememberAims(aimMemo.current, motion0 ?? []));
-      update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: tidyTrust({ ...withTrust(d.setup, landed(d, rows, free)), motionFinder: MOTION_FINDER, removedFound: undefined, hood: f.hood }) } : d), { label: COPY.edits.findMoving });
+      update((d) => (d.setup.motion === motion0 && current(d) ? { ...d, setup: tidyTrust({ ...withTrust(d.setup, landed(d, rows, free, f.hood)), motionFinder: MOTION_FINDER, removedFound: undefined }) } : d), { label: COPY.edits.findMoving });
     });
   };
   /** a Mechanisms change; Turret to Double turret and back also looks for the launcher's rows again
@@ -1707,7 +1728,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       if (f?.kind !== 'motion') return;
       const rows = carryAims(withLauncherRows(sw.kept, f.motion), rememberAims(aimMemo.current, motion0 ?? []));
       // the list as found is the new count's: with no answer for it, there is none (Clear works back from the edits)
-      update((d) => (d.setup.motion === motion0 && current(d) && (bbLauncherOf(d.spec, BB_HOOD_DEFAULT_DEG).kind === 'twinturret') === sw.twin ? { ...d, setup: tidyTrust({ ...withTrust(d.setup, landed(d, rows, free, true)), hood: f.hood }) } : d), 'auto');
+      update((d) => (d.setup.motion === motion0 && current(d) && (bbLauncherOf(d.spec, BB_HOOD_DEFAULT_DEG).kind === 'twinturret') === sw.twin ? { ...d, setup: tidyTrust(withTrust(d.setup, landed(d, rows, free, f.hood, true))) } : d), 'auto');
     });
   };
   /** Add on the Moving parts step (`addMotionRow`): a ramp on a BIOBUZZ build whose intake is not a ramp makes it
@@ -1772,8 +1793,30 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [motion]);
-  // a selected row is being edited: a click in the preview adds or takes out its parts
-  const picking = step === MOVING_STEP && activeMotion !== null && !!motion?.[activeMotion];
+  // a selected row is being edited: a click in the preview adds or takes out its parts (or the hood's, or moves the
+  // open Shot's exit point)
+  const hoodPicking = step === MOVING_STEP && hoodOpen && !!doc?.setup.hood && (pickTarget === 'hood' || pickTarget === 'hoodPin');
+  const exitPicking = step === MOVING_STEP && openShot !== null && pickTarget === 'exit';
+  const picking = (step === MOVING_STEP && activeMotion !== null && !!motion?.[activeMotion]) || hoodPicking || exitPicking;
+  // two parts for an axle start again when the picking changes; a pick for a closed entry stops
+  useEffect(() => setLineFirst(null), [activeMotion, pickTarget]);
+  useEffect(() => {
+    if ((pickTarget === 'exit' && openShot === null) || ((pickTarget === 'hood' || pickTarget === 'hoodPin') && !hoodOpen)) setPickTarget('bodies');
+  }, [pickTarget, openShot, hoodOpen]);
+  useEffect(() => {
+    if (hoodOpen && (!doc?.setup.hood || step !== MOVING_STEP)) setHoodOpen(false);
+  }, [hoodOpen, doc?.setup.hood, step]);
+  // ---- the parts list (`partsModel.ts`): every part by its name in the file, and its state for what is picked
+  const partList = useMemo(() => partEntries(allBodies, (model as PreparedModel | null)?.partNames), [allBodies, model]);
+  const listHood = doc?.setup.hood;
+  const listRow = activeMotion !== null ? motion?.[activeMotion] : undefined;
+  const pickSet = useMemo(() => {
+    if (hoodPicking && listHood) return new Set(pickTarget === 'hoodPin' ? [listHood.pin] : listHood.bodies);
+    if (!listRow) return new Set<number>();
+    if (pickTarget === 'axis' || pickTarget === 'pivot') return new Set(listRow.axisBody !== undefined ? [listRow.axisBody] : []);
+    if (pickTarget === 'line') return new Set(lineFirst !== null ? [lineFirst] : (listRow.axisLine ?? []));
+    return new Set(listRow.bodies);
+  }, [hoodPicking, listHood, listRow, pickTarget, lineFirst]);
   // what was hidden to reach a part comes back when the picking ends
   useEffect(() => {
     if (picking) return;
@@ -1785,6 +1828,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   useEffect(() => setIsolate((v) => (v && v.row !== activeMotion ? null : v)), [activeMotion]);
   const isolatedNow = isolate && isolate.of === model && isolate.row === activeMotion && motion ? isolateHidden(allBodies, motion, isolate.row, isolate.carrier) : null;
   const previewHidden = useMemo(() => (isolatedNow ? [...new Set([...hiddenBodies, ...isolatedNow])] : hiddenBodies), [isolatedNow?.length, isolate, hiddenBodies, motion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hiddenNow = useMemo(() => new Set(previewHidden), [previewHidden]);
+  const partStateOf = (b: number): PartState => partState(b, pickSet, hiddenNow);
   // a click in the preview: the part under it (and, for something that spins, its axle; for the rest,
   // what is mounted on it) joins the group being picked, or leaves it when it is already in it.
   // A body belongs to one moving part at a time.
@@ -1814,14 +1859,56 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       }
       return;
     }
-    if (!picking || !normalised || !motion || activeMotion === null) return;
+    if (!picking || !normalised || !motion) return;
     // hiding what is in the way: the whole solid the part is in
     if (alt || hideMode) {
       const take = peers ? peers(body) : [body];
       setHiddenSet((h) => hideMore(h, model, take));
       return;
     }
+    // the open Shot's exit point: that part's centre (`exitPatch`), one undo step
+    if (exitPicking && openShot !== null) {
+      const which = exitWhich(motion, openShot);
+      const patch = which === null ? null : exitPatch(partCentre(normalised.modelParts, body), which, doc?.mech);
+      // what it was is kept beside the list as found, so Clear edits puts it back (`exitMemo`)
+      if (patch) {
+        update((d) => {
+          const fm = d.setup.foundMotion;
+          const setup = fm ? { ...d.setup, foundMotion: { ...fm, exit: exitMemo(fm.exit, d.mech, patch) } } : d.setup;
+          return { ...d, mech: { ...d.mech, ...patch }, setup };
+        }, { label: COPY.edits.exit });
+      }
+      setPickTarget('bodies');
+      return;
+    }
+    // the hood's parts (a turret's only: `pickHood`) or its pin
+    if (hoodPicking) {
+      const hood = doc?.setup.hood;
+      if (!hood) return;
+      if (pickTarget === 'hoodPin') {
+        if (body !== hood.pin) setTrust((t) => (t.hood ? edits.hood(t, editHood(t.hood, { pin: body })) : null), { label: COPY.edits.hood });
+        setPickTarget('hood');
+        return;
+      }
+      const take = solidIx.expand([body], rowOf);
+      const leaving = hood.bodies.includes(body);
+      setTrust((t) => (t.hood ? edits.hood(t, pickHood(t.hood, t.motion, take, leaving)) : null), { label: COPY.edits.hood });
+      return;
+    }
+    if (activeMotion === null) return;
     const g = motion[activeMotion];
+    if (pickTarget === 'line') {
+      // an axle through two parts' centres (`linePatch`): the first click remembers, the second sets it
+      if (lineFirst === null) {
+        setLineFirst(body);
+        return;
+      }
+      const patch = linePatch(g.role, lineFirst, body);
+      if (!patch) return;
+      setMotion(editMotion(motion, activeMotion, patch));
+      setPickTarget('bodies');
+      return;
+    }
     if (pickTarget === 'axis') {
       // naming a row's axle, a turret's bearing or a joint's axle or rail (`axlePatch`): one click, and the row goes
       // back to picking its parts
@@ -1939,12 +2026,19 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       return active.length || others.length ? { active, others } : null;
     }
     if (step !== MOVING_STEP || !motion) return null;
+    // the part active in the parts list, tinted as one under the pointer is (the whole solid)
+    const focus = listFocus !== null ? [...(peers ? peers(listFocus) : [listFocus])] : [];
+    // the open hood: its parts, the rest of the moving parts as others
+    if (hoodPicking && listHood) {
+      const inHood = new Set(listHood.bodies);
+      return { active: listHood.bodies, others: motion.flatMap((g) => g.bodies.filter((x) => !inHood.has(x))), focus };
+    }
     // the selected row, or else the one under the pointer
     const shown = activeMotion ?? (hoverMotion !== null && hoverMotion < motion.length ? hoverMotion : null);
     const active = shown !== null ? (motion[shown]?.bodies ?? []) : [];
     const others = motion.flatMap((g, i) => (i === shown ? [] : g.bodies));
-    return active.length || others.length ? { active, others } : null;
-  }, [step, motion, activeMotion, hoverMotion, deleting, selected, floatingBodies, apart]);
+    return active.length || others.length || focus.length ? { active, others, focus } : null;
+  }, [step, motion, activeMotion, hoverMotion, deleting, selected, floatingBodies, apart, listFocus, peers, hoodPicking, listHood]);
 
   // ---- undo and redo (`editorHistory.ts`) -------------------------------------------------------
   // The step the player is on stays: moving between steps is not an edit, and an undo that also
@@ -2151,6 +2245,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         playing={playing}
         onHover={setHoverMotion}
         onActive={(i, target = 'bodies') => {
+          if (i !== null) setHoodOpen(false);
           setActiveMotion(i);
           setPickTarget(target);
           if (i !== activeMotion) setMotionPose('start');
@@ -2165,13 +2260,21 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         onRestore={restoreMotionPart}
         notMoving={doc?.setup.notMoving ?? []}
         onRestoreStill={restoreStillParts}
-        clearable={anyEdits(doc?.setup ?? {})}
+        clearable={anyEdits(doc?.setup ?? {}) || !!exitCleared(doc?.setup.foundMotion?.exit, doc?.mech)}
         onClear={() => setDialog({ kind: 'clear' })}
         isolated={isolate && isolate.of === model && isolate.row === activeMotion ? { carrier: isolate.carrier } : null}
         onIsolate={(v) => setIsolate(v && activeMotion !== null ? { of: model, row: activeMotion, carrier: v.carrier } : null)}
         shots={shotList}
         shot={openShot}
-        onShotOpen={setOpenShot}
+        onShotOpen={(k) => {
+          if (k !== null) setHoodOpen(false);
+          setOpenShot(k);
+        }}
+        onExitPick={(k, on) => {
+          setHoodOpen(false);
+          setOpenShot(k);
+          setPickTarget(on ? 'exit' : 'bodies');
+        }}
         onShot={setShot}
         onFlip={flipShot}
         hidden={hiddenBodies.length}
@@ -2185,7 +2288,30 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         pose={motionPose}
         onPose={setMotionPose}
         hood={doc?.setup.hood}
-        onHood={(next) => update((d) => ({ ...d, setup: { ...d.setup, hood: next } }), { label: COPY.edits.findMoving })}
+        onHood={(next, label) => setTrust((t) => edits.hood(t, next), { label })}
+        hoodOpen={hoodOpen}
+        onHoodOpen={(open, target = 'hood') => {
+          setHoodOpen(open);
+          setPickTarget(open ? target : 'bodies');
+          if (open) {
+            setActiveMotion(null);
+            setOpenShot(null);
+            setPlaying(false);
+          }
+        }}
+        hoodEdited={hoodEdited(doc?.setup.hood)}
+        hoodFoundPin={doc?.setup.foundMotion?.hood?.pin}
+        onHoodReset={() =>
+          setTrust((t) => {
+            const h = resetHood(t);
+            return h ? edits.hood(t, h) : null;
+          }, { label: COPY.edits.resetHood })
+        }
+        lineFirst={lineFirst}
+        partEntries={partList}
+        partStateOf={partStateOf}
+        onListPick={(b) => onPickBody(b, true)}
+        onListFocus={setListFocus}
         onRefind={refindMotion}
         finding={finding}
         onPlay={(on) => {

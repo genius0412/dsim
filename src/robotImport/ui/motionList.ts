@@ -9,7 +9,8 @@ import type { GameId } from '../../games/types';
 import type { RobotSpec } from '../../types';
 import { BB_HOOD_DEFAULT_DEG } from '../../games/biobuzz/config';
 import { bbIntakeFeedOf, bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbScoreModeMirror } from '../../games/biobuzz/mechs';
-import type { MotionGroup, MotionPart, MotionRole } from '../types';
+import type { FoundMotion, MotionGroup, MotionPart, MotionRole } from '../types';
+import { MOTION_ROW_KEYS, sortFoundAs } from '../types';
 import { wrapDeg } from './mechMove';
 import { COPY } from './copy';
 
@@ -124,7 +125,7 @@ const norm = (k: string, v: unknown): unknown => (v === undefined || v === null 
 const MARKS = new Set(['found', 'edited', 'foundAs', 'rampFrom']);
 
 /** a row's fields in one order, so a row put back (Reset, Restore, Clear) is the found row byte for byte */
-const ROW_KEYS = ['role', 'bodies', 'corner', 'guessed', 'filePose', 'foldDeg', 'deployDeg', 'flip', 'drive', 'axis', 'axisBody', 'amount', 'follows', 'rideOn', 'face', 'aimDeg', 'rampFrom', 'found', 'edited', 'foundAs'];
+const ROW_KEYS: readonly string[] = MOTION_ROW_KEYS;
 const KEY_AT = new Map(ROW_KEYS.map((k, i) => [k, i]));
 
 /** the row with its fields in `ROW_KEYS` order (any other field after, as it was) */
@@ -153,7 +154,7 @@ export function editRow(g: MotionGroup, patch: Partial<MotionGroup>): MotionGrou
   const was: Record<string, unknown> = { ...(g.foundAs ?? {}) };
   for (const k of Object.keys(patch)) if (!MARKS.has(k) && !(k in was)) was[k] = (g as unknown as Record<string, unknown>)[k] ?? null;
   const differs = Object.keys(was).some((k) => JSON.stringify(norm(k, out[k])) !== JSON.stringify(norm(k, was[k])));
-  if (differs) return canonRow({ ...out, edited: true, foundAs: was });
+  if (differs) return canonRow({ ...out, edited: true, foundAs: sortFoundAs(was) });
   // back as found: exactly as found, field for field
   for (const k of Object.keys(was)) {
     if (was[k] === null) delete out[k];
@@ -427,4 +428,102 @@ export function hiddenOn(h: HiddenParts, model: unknown): readonly number[] {
 /** `take` hidden too, on `model` */
 export function hideMore(h: HiddenParts, model: unknown, take: readonly number[]): HiddenParts {
   return { of: model, bodies: [...new Set([...hiddenOn(h, model), ...take])].sort((a, b) => a - b) };
+}
+
+// ---- where the shot leaves -------------------------------------------------------------------------
+
+/** the box centre of `body` in `parts` (MODEL frame, inches), or null when it has no vertex there */
+export function partCentre(parts: readonly { positions: ArrayLike<number>; body?: ArrayLike<number> | null }[], body: number): [number, number, number] | null {
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of parts) {
+    const b = p.body;
+    if (!b) continue;
+    for (let v = 0; v < b.length; v++) {
+      if (b[v] !== body) continue;
+      for (let k = 0; k < 3; k++) {
+        const x = p.positions[3 * v + k];
+        if (x < lo[k]) lo[k] = x;
+        if (x > hi[k]) hi[k] = x;
+      }
+    }
+  }
+  return lo[0] <= hi[0] ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2] : null;
+}
+
+type Point3 = { x: number; y: number; z: number };
+
+/**
+ * THE EXIT POINT PICKED (2026-12-21): the launcher placement a picked part's centre makes. A fixed launcher's
+ * (`which: 'fixed'`, `mech.shooter`) moves to it; a turret's (`0`: `shooter`, `1`: `shooter2`) takes its height
+ * only, since it turns about its ring (`turretOnRing`). Null: no centre, or no placement to move.
+ */
+export function exitPatch(centre: readonly [number, number, number] | null, which: 'fixed' | 0 | 1, mech: { shooter?: Point3; shooter2?: Point3 } | null | undefined): { shooter?: Point3; shooter2?: Point3 } | null {
+  if (!centre || !centre.every(Number.isFinite)) return null;
+  if (which === 'fixed') return { shooter: { x: centre[0], y: centre[1], z: centre[2] } };
+  const key = which === 0 ? 'shooter' : 'shooter2';
+  const at = mech?.[key];
+  return at ? { [key]: { ...at, z: centre[2] } } : null;
+}
+
+/** `FoundMotion.exit`: per launcher placement the Moving parts step moved, what it was (`null`: none) and what the
+ *  step last set it to (MODEL frame, the editor's) */
+export type ExitMemo = NonNullable<FoundMotion['exit']>;
+
+const samePoint = (a: Point3 | null | undefined, b: Point3 | null | undefined): boolean => (!a && !b) || (!!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z);
+
+/**
+ * THE EXIT POINT REMEMBERED FOR CLEAR (2026-12-21): `memo` with `patch` (an `exitPatch`) applied to `mech`
+ * noted, so Clear edits puts each placement back. What a placement was is kept from the FIRST move on this step;
+ * what it was set to, from the last.
+ */
+export function exitMemo(memo: ExitMemo | undefined, mech: { shooter?: Point3; shooter2?: Point3 } | null | undefined, patch: { shooter?: Point3; shooter2?: Point3 }): ExitMemo {
+  const out: ExitMemo = { ...(memo ?? {}) };
+  for (const k of ['shooter', 'shooter2'] as const) {
+    const to = patch[k];
+    if (!to) continue;
+    out[k] = { was: memo?.[k] ? memo[k]!.was : mech?.[k] ? { ...mech[k]! } : null, set: { ...to } };
+  }
+  return out;
+}
+
+/**
+ * CLEAR'S EXIT POINT: `mech` with every placement the Moving parts step moved (`memo`) put back to what it was,
+ * unless it was changed since (on the Mechanisms step, say): that one is left as it is. Null: nothing to put back.
+ */
+export function exitCleared<M extends { shooter?: Point3; shooter2?: Point3 }>(memo: ExitMemo | undefined, mech: M | null | undefined): M | null {
+  if (!memo || !mech) return null;
+  let out: M | null = null;
+  for (const k of ['shooter', 'shooter2'] as const) {
+    const m = memo[k];
+    if (!m || !samePoint(mech[k], m.set)) continue;
+    out = out ?? { ...mech };
+    if (m.was) out[k] = { ...m.was } as M[typeof k];
+    else delete out[k];
+  }
+  return out;
+}
+
+/** the memo with every point moved by (dx, dy, dz), as `followFrame` moves the placements */
+export function exitShifted(memo: ExitMemo, dx: number, dy: number, dz: number): ExitMemo {
+  const p = (q: Point3): Point3 => ({ x: q.x + dx, y: q.y + dy, z: q.z + dz });
+  const out: ExitMemo = {};
+  for (const k of ['shooter', 'shooter2'] as const) {
+    const m = memo[k];
+    if (m) out[k] = { was: m.was ? p(m.was) : null, set: p(m.set) };
+  }
+  return out;
+}
+
+/** which launcher placement a Shot entry's key moves: the fixed launcher's, or the turret's by its count among the
+ *  turret rows with parts (as `shotArrows` and the bake count them) */
+export function exitWhich(groups: readonly MotionGroup[], key: number | 'fixed'): 'fixed' | 0 | 1 | null {
+  if (key === 'fixed') return 'fixed';
+  let k = 0;
+  for (let i = 0; i < groups.length; i++) {
+    if (groups[i].role !== 'turret' || !groups[i].bodies.length) continue;
+    if (i === key) return k === 0 ? 0 : k === 1 ? 1 : null;
+    k++;
+  }
+  return null;
 }

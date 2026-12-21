@@ -5,7 +5,7 @@
  * 5 on a whole CAD export (Full detail: goBILDA's 5.66M-triangle BIOBUZZ kit is 27 MB;
  * `docs/area/robot-import.md`, "Budgets").
  *
- * It holds what `exportStoredScene` holds: the static robot under the root node `dsim_robot`, each
+ * It holds what `exportStoredScene` holds: the static robot under the root node, each
  * moving part a node at its pivot with `extras.dsim` (`StoredMotion`), a rider under its carrier, one
  * material per colour with its finish (`finishOf`), normals and `_BODY`. Every mesh node carries its
  * own dequantisation (a translation and a uniform scale), so a reader that applies node transforms
@@ -23,7 +23,6 @@
 import { finishOf } from '../finish';
 import type { MeshPart } from '../geometry';
 import type { StoredScene } from './bakeMesh';
-import { safePartName } from './meshOps';
 
 type Encoder = typeof import('meshoptimizer/encoder').MeshoptEncoder;
 
@@ -164,7 +163,7 @@ export async function writeStoredGlb(scene: StoredScene, opts: StoredGlbOptions 
   };
 
   /** one part as a mesh node, positions taken relative to `origin`; null when it has no triangle */
-  const partNode = (p: MeshPart, i: number, origin: readonly number[]): number | null => {
+  const partNode = (p: MeshPart, origin: readonly number[]): number | null => {
     const nV = Math.floor(p.positions.length / 3);
     const idx = p.indices ? Uint32Array.from(p.indices) : Uint32Array.from({ length: nV - (nV % 3) }, (_, k) => k);
     if (idx.length < 3 || nV < 3) return null;
@@ -215,15 +214,17 @@ export async function writeStoredGlb(scene: StoredScene, opts: StoredGlbOptions 
     const ib = short ? new Uint8Array(Uint16Array.from(idx).buffer) : new Uint8Array(idx.buffer);
     accessors.push({ bufferView: view(ib, idx.length, short ? 2 : 4, 'TRIANGLES'), componentType: short ? 5123 : 5125, count: idx.length, type: 'SCALAR' });
     meshes.push({ primitives: [{ attributes, indices: accessors.length - 1, material: materialFor(p.color), mode: 4 }] });
-    nodes.push({ name: safePartName(p.name, i), mesh: meshes.length - 1, translation: [mn[0], mn[1], mn[2]], scale: [step, step, step] });
+    nodes.push({ name: `part_${nodes.length}`, mesh: meshes.length - 1, translation: [mn[0], mn[1], mn[2]], scale: [step, step, step] });
     return nodes.length - 1;
   };
 
   const meshNodes = (parts: readonly MeshPart[], origin: readonly number[]): number[] =>
-    parts.map((p, i) => partNode(p, i, origin)).filter((k): k is number => k !== null);
+    parts.map((p) => partNode(p, origin)).filter((k): k is number => k !== null);
 
   // the root and the static robot
-  nodes.push({ name: 'dsim_robot' });
+  // every node is named by its index (`part_<k>`), the form `glbNames.ts` rewrites any name to: no name from the
+  // file, and nothing to rewrite when the library reads it back
+  nodes.push({ name: `part_${nodes.length}` });
   const rootChildren = meshNodes(scene.rest, [0, 0, 0]);
   // each moving part at its pivot (relative to its carrier's), its riders nested in it; a parent that
   // is missing, itself, or more than eight deep drops the part to the root, as the float writer does
@@ -237,7 +238,7 @@ export async function writeStoredGlb(scene: StoredScene, opts: StoredGlbOptions 
     const parent = m.parent >= 0 && m.parent !== i ? make(m.parent, depth + 1) : null;
     const base = parent !== null ? scene.moving[m.parent].pivot : [0, 0, 0];
     const k = nodes.length;
-    nodes.push({ name: `dsim_motion_${i}_${m.info?.role ?? 'hood'}`, translation: [m.pivot[0] - base[0], m.pivot[1] - base[1], m.pivot[2] - base[2]], extras: m.info ? { dsim: m.info } : { dsimHood: m.hood } });
+    nodes.push({ name: `part_${k}`, translation: [m.pivot[0] - base[0], m.pivot[1] - base[1], m.pivot[2] - base[2]], extras: m.info ? { dsim: m.info } : { dsimHood: m.hood } });
     made.set(i, k);
     kids.set(k, meshNodes(m.parts, m.pivot));
     if (parent !== null) kids.get(parent)!.push(k);

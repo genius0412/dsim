@@ -59,11 +59,13 @@ interface Entry {
   /** the moving parts for `motionKey` (they read the orientation and `setup.motion`, never the wheels) */
   motionKey?: string;
   motion?: ImportMeasurement['motion'];
+  /** the hood measured with them (`setup.hood` is in `motionKey`) */
+  hood?: ImportMeasurement['hood'];
 }
 
 /** what `finishMeasure` (and the moving parts on it) reads that `orientKey` does not (the kept offer: the
  *  oversize sentence and a kept ground plate's reach) */
-const finishKey = (s: ImportSetup): string => JSON.stringify([s.wheels, s.hullMaxVerts, s.wheelLayout ?? null, s.motion ?? null, s.keepFloating ?? null]);
+const finishKey = (s: ImportSetup): string => JSON.stringify([s.wheels, s.hullMaxVerts, s.wheelLayout ?? null, s.motion ?? null, s.keepFloating ?? null, s.hood ?? null]);
 
 export class Measurer {
   private worker: Worker | null = null;
@@ -155,13 +157,17 @@ export class Measurer {
     // ⚠️ THE MOVING PARTS ARE KEPT, ARRAY AND ALL, while the orientation and `setup.motion` are. A
     // wheel nudge re-ran them (every vertex of the model) and handed the preview a new `motion`,
     // which rebuilt its whole mesh: a 100–120 ms task per nudge at 250k triangles (2026-10-03)
-    const mk = JSON.stringify(setup.motion ?? null);
+    // ⚠️ the hood with them: keyed on `setup.motion` alone, a hood edited by hand kept the hood first measured, and
+    // the saved robot tilted the found range (2026-12-21); a kept entry dropped the hood outright
+    const mk = JSON.stringify([setup.motion ?? null, setup.hood ?? null]);
     if (entry.motionKey === mk) {
       if (entry.motion) measurement.motion = entry.motion;
+      if (entry.hood) measurement.hood = entry.hood;
     } else {
       withMotion(measurement, entry.modelParts, setup, entry.oriented);
       entry.motionKey = mk;
       entry.motion = measurement.motion;
+      entry.hood = measurement.hood;
     }
     measurement.trisIn = this.model.trisIn;
     if (!this.model.fullDetail && this.model.trisOut < this.model.trisIn) {

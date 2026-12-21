@@ -1859,8 +1859,88 @@ Logic in `ui/motionEdits.ts` (DOM-free); the panel draws it, the editor applies 
 - **A launcher switch reads every turret again**, edited or not (one count's turret is not the other's): a part the
   player put in one goes back to the row found with it, else still (the pass). Before, an edited turret was kept,
   blocked the new count's turret rows, and could leave their parts in no row.
-- **Next.** Phase 3 (picking by keyboard, select by name) and Phase 4 (edits surviving a Detail change, names,
-  hood editing).
+- **Next.** Phase 3 (below) and Phase 4 (edits surviving a Detail change).
+
+### Names, the parts list, the hood, two-point axles, the exit point (Phase 3, 2026-12-21)
+
+⚠️ **NAMES FROM THE PLAYER'S FILE STAY ON THE DEVICE.** A part, product or motor name read from a CAD file is the
+team's own. They are kept ON THIS DEVICE for the parts list: the draft's model (`PreparedModel.partNames`) and the
+saved robot's `LibraryRobot.partNames`, stored beside its record under its own key (`library.ts`, `NAMES`), never in
+the record, so nothing that reads records meets them. They are never in a share file, anything sent to a room, the
+stored or baked mesh, logs or error reports. The bake names every node and mesh `part_<i>` and every material
+`colour_<i>` by its index (`safePartName`, `storedGlb.ts`); `glbNames.ts` (`anonymiseGlb`) renames every node, mesh
+and material by its index whatever it is called (a name that only looks generic is not trusted), drops every `uri`,
+keeps only DSIM's own extensions (meshopt, quantization) and its own extras (`dsim`, `dsimHood`), and leaves an
+absent name absent. It is idempotent, and moving parts are found through `extras.dsim`, never a name. It runs at each
+boundary, whatever the stored record holds: the share writer, the room sender (`importVisualsClient` `startUpload`,
+every mesh copy), a share file added to the library, and the library itself, which rewrites a mesh stored before
+2026-12-21 the first time it is read.
+⚠️ **A ROBOT SAVED BEFORE 2026-12-21 KEEPS ITS PART NAMES, ON THE DEVICE.** Its names were in its stored mesh's node
+names. On its first read, when it has no `partNames` key yet, `oldPartNames.ts` reads them off the old nodes (each
+node's `_BODY` ids, decoded with the engine's meshopt decoder through `loadImporterEngine`, the one door into
+`engine/`) and the library stores them under that local key, in the same transaction as the rewritten mesh,
+so its Parts list keeps them. ⚠️ **A SAVE MADE MEANWHILE WINS.** The rewrite reads in one transaction and writes in
+another, so the write re-reads the record and the file and puts the clean mesh (and the names) only if neither
+changed; else it leaves the store alone and hands back the clean copy. Without that check a Save landing during a
+first read was overwritten by the old mesh. Smoke: 'import old record:', a fake IndexedDB that lands a Save between
+the read and the write. The robot's name defaults to the file's name: the player sees it and can change it before
+saving, and it travels like any robot name. A name the player TYPES for a row travels in the share file only (a room
+carries no row name: the descriptor and the stored mesh's moving parts hold none); every reader cleans it
+(`rowNames.ts` `cleanRowName`: control and direction-override characters out, at most 32): the editor's own
+`rowName`, the share reader, and `coerceImportSetup` on the rows, the rows as found and the removed rows. Smoke:
+'import names:' and 'import names by index:', searching the bytes of every output for a marker; a scratch run of a
+marker file read in pieces and on the main thread found none in the share file, room frames or stored meshes, and
+the motor names stayed in the local draft.
+
+Logic in `ui/partsModel.ts`, `ui/motionEdits.ts` and `ui/motionList.ts` (DOM-free); `ui/PartsList.tsx` draws the
+list. Smoke: 'import phase 3:', and the seeded random test runs every new edit with the Phase 2 guarantees. Every
+search's rows land in `canonRow` order, so the list as read equals the list Clear edits gives, byte for byte.
+- **The parts list** (Parts list, on every open row, the hood, and the Shot entry while picking the exit point):
+  every part by the name the STEP file gives it (`meshNames`: the mesh's own name, else the assembly holding it,
+  never the whole file's top assembly, a solid read again in pieces by the solid's; several parts with one name are
+  numbered "Name (2)", never onto a name already taken), else `Part n`. Each name is at most 80 characters with no
+  control or direction-override character (`partNameOf`). A filter keeps names holding every word typed. Each part shows In / Out / Hidden for what is being picked. Space or Enter
+  (or a click) on a part goes through the SAME handler as a Shift-click in the view (`onPickBody(b, true)`), so it
+  picks a row's part, a hinge pin or axle, either point of a two-point axle, a hood part or pin, or the exit point,
+  whatever the view would. Enter in the filter moves focus to the list and picks nothing. The active part is tinted
+  in the view. ⚠️ Only the rows in view are drawn: fixed 28 px
+  rows, the window is a division (`partsWindow`, 4 rows either side), so the list costs the same at 10 parts or
+  tens of thousands; the filter is one pass over the names per keystroke. Escape closes it and focus goes back to
+  its button; opening it scrolls the whole list into view.
+- **A row's name** (`MotionGroup.name`, at most `ROW_NAME_MAX` = 32 characters, stored as typed, cleaned as read;
+  blank is none):
+  shown in the list, Geared to and Rides on, Removed, and undo labels (`rename the …`). The generated names number
+  among the unnamed rows only. Found rows keep the found name in `foundAs` like any field, so Reset takes it back.
+- **Fields newer than the frozen reader stay out of its way.** It refuses a row whose `foundAs` names a field it
+  does not know, so a stored setup (the library and the share file, `setupAsStored`) keeps the found `name` and
+  `axisLine` in `foundAsMore`, and `coerceImportSetup` puts them back (`rowsAsRead`). A row's own `name`,
+  `axisLine` and a fold's `drive` are fields its row reader passes. ⚠️ Without this, renaming a found row made the
+  robot unreadable by the build before.
+- **An axle through two parts** (`MotionGroup.axisLine`, two body ids; Two points under the axle or About): the
+  line through the two parts' box centres (`axleLine`), for spinning parts and the joints. A click takes the part's
+  centre, not the point hit, so it is body ids: frame-free, kept through Units, Up, a turn and Save with no
+  conversion. Found clears it; a part deleted from under it puts the found axle back (`pruneMotion`). Drawn as the
+  usual thin axle line.
+- **The hood** is a row like the others: its parts (a turret's, or one no other moving part holds; never its last out), its pin (Found or a
+  picked part), Tilts from / to, Flip (reverses the tilt), Reset (to the found hood), Remove. `ImportSetup.hood`
+  edits drop `found`; the found hood is kept in `foundMotion.hood`, so Reset and Clear edits put it back. A search
+  keeps an edited hood while there is a turret (`landHood`); with no turret row the pass drops the hood. ⚠️ It does
+  not keep the hood's parts to the turret rows': a found hood holds parts no turret row does, and the first build of
+  that rule cut an imported robot's hood down on its first edit.
+  The bake writes the hood node from the edited setup (`deriveHood` → `storedSceneOf`), which is what the 3D view
+  tilts with the shot. ⚠️ The editor's measurer (`measureSession.ts`) keys its kept moving parts on `setup.hood` too,
+  and keeps the hood with them: keyed on the rows alone, a hood edited by hand saved the range first measured.
+- **The exit point** (Shot entry, Pick, then a part): a fixed launcher's placement (`mech.shooter`) moves to the
+  part's centre; a turret's takes the centre's height only, as it turns about its ring (`exitPatch`). It follows
+  everywhere `mech.shooter` already goes: the Shot arrow, the sim's launch point (`mechModelToRobot` →
+  `importedMech`), the 2D fixed-launcher lip. It is a Mechanisms placement, one undo step. What it was before the
+  first move on this step is kept beside the list as found (`FoundMotion.exit`: was and set, MODEL frame, moved by
+  `followFrame`, dropped on a frame turn, never stored or shared, `setupAsStored`), and Clear edits puts it back
+  (`exitCleared`) in the same undo step, unless it was changed since on Mechanisms. Without a list as found (a robot
+  saved before, or opened again) Clear leaves it.
+- **A fold that moves in a match** (Moved by on a fold, Stays folded by default): the stored mesh carries the fold's
+  `drive` and the 3D scene eases it toward deployed by the level a swing with that drive reads (`jointLevel`). No
+  sim or wire state: the 2D sprite and the sim's footprint stay the start pose.
 
 ## The drive motor from its name
 

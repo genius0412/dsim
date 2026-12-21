@@ -740,3 +740,67 @@ button.ds-import-moving-sec-t:disabled {
     transition: none;
   }
 }
+/* THE PARTS LIST (keyboard picking, select by name): a filter, a count and a listbox of fixed-height rows, only the
+   ones in view drawn (`PartsList.tsx`). Its height is capped by the viewport so the row's buttons stay in reach. */
+.ds-import-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.ds-import-parts-n {
+  margin: 0;
+  font-size: var(--ds-t-sm);
+  color: var(--ds-mut);
+}
+.ds-import-parts-list {
+  position: relative;
+  max-height: min(224px, 28vh);
+  min-height: 84px;
+  overflow-y: auto;
+  background: var(--ds-tile);
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-round);
+}
+.ds-import-parts-list:focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--ds-accent);
+  box-shadow: 0 0 0 1px var(--ds-accent);
+}
+.ds-import-parts-run {
+  position: relative;
+}
+.ds-import-parts-opt {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-s-2);
+  padding: 0 var(--ds-s-2);
+  font-size: var(--ds-t-md);
+  color: var(--ds-ink);
+  cursor: pointer;
+}
+.ds-import-parts-opt .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ds-import-parts-opt .st {
+  flex: none;
+  font-size: var(--ds-t-sm);
+  color: var(--ds-mut);
+}
+.ds-import-parts-opt .st.in {
+  color: var(--ds-accent);
+}
+.ds-import-parts-opt.on {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-soft-ink);
+}
+.ds-import-parts-opt.on .st {
+  color: var(--ds-accent-soft-mut);
+}

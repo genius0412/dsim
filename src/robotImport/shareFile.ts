@@ -13,7 +13,10 @@ import type { GameId, RobotSpec } from '../types';
 import { ULTRAPLANETARY_MAX_STAGES } from './drive';
 import { defaultImportSetup, MAX_HULL_VERTS } from './geometry';
 import { shareModelRefusal } from './shareModelCheck';
-import { LENGTH_UNITS, MAX_MESH_BYTES, MOTION_DRIVES, MOTION_ROLES, REMOVED_ROWS_MAX, UP_AXES, type DriveSetup, type ImportSetup, type MotionRole } from './types';
+import { anonymiseGltfJson } from './glbNames';
+import { cleanRowNames, withoutControls } from './rowNames';
+export { cleanRowName, cleanRowNames, withoutControls } from './rowNames';
+import { FOUND_AS_MORE, LENGTH_UNITS, MAX_MESH_BYTES, MOTION_DRIVES, MOTION_ROLES, REMOVED_ROWS_MAX, ROW_NAME_MAX, UP_AXES, rowsAsRead, rowsAsStored, type DriveSetup, type ImportSetup, type MotionGroup, type MotionRole, type RemovedRow } from './types';
 
 const MAGIC = 0x46546c67; // 'glTF'
 const CHUNK_JSON = 0x4e4f534a; // 'JSON'
@@ -160,6 +163,10 @@ export function isMotionList(v: unknown): boolean {
     drive: (x) => oneOf(x, MOTION_DRIVES),
     axis: (x) => oneOf(x, ['forward', 'left', 'up', 'part']),
     axisBody: (x) => x === undefined || isBody(x),
+    // two distinct bodies the axle runs through
+    axisLine: (x) => x === undefined || (Array.isArray(x) && x.length === 2 && isBody(x[0]) && isBody(x[1]) && x[0] !== x[1]),
+    // the player's name: text of at most `ROW_NAME_MAX` characters
+    name: (x) => x === undefined || (typeof x === 'string' && x.length <= ROW_NAME_MAX),
     foldDeg: num,
     deployDeg: num,
     amount: num,
@@ -171,6 +178,8 @@ export function isMotionList(v: unknown): boolean {
     rampFrom: (x) => x === undefined || (isObj(x) && 'intake' in x && isObj(x.set)),
   };
   const foundAs = (f: unknown, i: number): boolean => f === undefined || (isObj(f) && Object.entries(f).every(([k, x]) => k in FIELD && (x === null || (x !== undefined && FIELD[k](x, i)))));
+  // the found values of fields newer than a reader from before, kept apart (`rowsAsStored`)
+  const more = (f: unknown, i: number): boolean => f === undefined || (foundAs(f, i) && Object.keys(f as object).every((k) => (FOUND_AS_MORE as readonly string[]).includes(k)));
   return (
     Array.isArray(v) &&
     v.length <= 64 &&
@@ -182,7 +191,8 @@ export function isMotionList(v: unknown): boolean {
         Object.keys(FIELD).every((k) => FIELD[k](g[k], i)) &&
         oneOf(g.found, [true, false]) &&
         oneOf(g.edited, [true]) &&
-        foundAs(g.foundAs, i),
+        foundAs(g.foundAs, i) &&
+        more(g.foundAsMore, i),
     )
   );
 }
@@ -338,7 +348,7 @@ export function isImportSetup(v: unknown): boolean {
 }
 
 /** `ImportSetup.foundMotion`: a row list as `isMotionList` reads one, and the intake as a builder object */
-export const isFoundMotion = (v: unknown): boolean => isObj(v) && isMotionList(v.motion) && (v.intake === undefined || isObj(v.intake));
+export const isFoundMotion = (v: unknown): boolean => isObj(v) && isMotionList(v.motion) && (v.intake === undefined || isObj(v.intake)) && (v.hood === undefined || isHoodSetup(v.hood));
 
 /**
  * A setup the editor can OPEN, from whatever a library record holds (`LibraryRobot.setup`). A record
@@ -374,7 +384,7 @@ export function coerceImportSetup(raw: unknown): ImportSetup {
     drive: isDriveSetup(s.drive) ? (s.drive as DriveSetup) : base.drive,
   };
   if (s.wheelLayout === 'rect' || s.wheelLayout === 'free') out.wheelLayout = s.wheelLayout;
-  if (isMotionList(s.motion)) out.motion = s.motion as ImportSetup['motion'];
+  if (isMotionList(s.motion)) out.motion = rowsAsRead(cleanRowNames(s.motion as MotionGroup[]));
   if (Number.isInteger(s.motionFinder) && (s.motionFinder as number) >= 0) out.motionFinder = s.motionFinder as number;
   if (isHoodSetup(s.hood)) out.hood = s.hood as ImportSetup['hood'];
   if (isObj(s.tune) && TUNE_KEYS.every((k) => num((s.tune as Record<string, unknown>)[k]))) out.tune = s.tune as ImportSetup['tune'];
@@ -382,9 +392,55 @@ export function coerceImportSetup(raw: unknown): ImportSetup {
   if (isBodyList(s.apart)) out.apart = s.apart as number[];
   if (isBodyList(s.keepFloating)) out.keepFloating = s.keepFloating as number[];
   if (isSolidList(s.solids)) out.solids = s.solids as number[][];
-  if (isRemovedRows(s.removedRows)) out.removedRows = s.removedRows as ImportSetup['removedRows'];
+  // the names typed for rows are cleaned on every read (`cleanRowNames`): a live row's, a removed one's and its label,
+  // the list as found
+  if (isRemovedRows(s.removedRows))
+    out.removedRows = (s.removedRows as RemovedRow[]).map((r) => {
+      const row = rowsAsRead(cleanRowNames([r.row]))[0];
+      const label = typeof r.label === 'string' ? withoutControls(r.label) : r.label;
+      return row === r.row && label === r.label ? r : { ...r, row, label };
+    });
   if (isBodyList(s.notMoving)) out.notMoving = s.notMoving as number[];
-  if (isFoundMotion(s.foundMotion)) out.foundMotion = s.foundMotion as ImportSetup['foundMotion'];
+  if (isFoundMotion(s.foundMotion)) {
+    const fm = s.foundMotion as NonNullable<ImportSetup['foundMotion']>;
+    out.foundMotion = Array.isArray(fm.motion) ? { ...fm, motion: cleanRowNames(fm.motion) } : fm;
+  }
+  return out;
+}
+
+/**
+ * A SETUP AS IT IS STORED (the library, a share file): its rows' found `name` and `axisLine` kept apart from
+ * `foundAs` (`rowsAsStored`), so a build from before reads it; `coerceImportSetup` puts them back.
+ */
+export function setupAsStored(s: ImportSetup): ImportSetup {
+  const out: ImportSetup = { ...s };
+  if (s.motion) out.motion = rowsAsStored(s.motion);
+  // the exit point Clear edits puts back is the editor's, in its model frame: never stored or shared
+  if (s.foundMotion?.exit) {
+    const { exit: _exit, ...fm } = s.foundMotion;
+    void _exit;
+    out.foundMotion = fm;
+  }
+  if (s.removedRows) out.removedRows = s.removedRows.map((r) => ({ ...r, row: rowsAsStored([r.row])[0] }));
+  return out;
+}
+
+/**
+ * A share file's setup with every row name in it cleaned (`cleanRowNames`: no control or direction-override
+ * characters, at most `ROW_NAME_MAX`) and a removed row's label likewise; its shape otherwise exactly as read, so a
+ * build from before still reads the record it is stored as.
+ */
+function setupNamesCleaned(s: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...s };
+  if (Array.isArray(s.motion)) out.motion = cleanRowNames(s.motion as object[]);
+  if (isObj(s.foundMotion) && Array.isArray(s.foundMotion.motion)) out.foundMotion = { ...s.foundMotion, motion: cleanRowNames(s.foundMotion.motion as object[]) };
+  if (Array.isArray(s.removedRows)) {
+    out.removedRows = (s.removedRows as Record<string, unknown>[]).map((r) => ({
+      ...r,
+      row: cleanRowNames([r.row as object])[0],
+      ...(typeof r.label === 'string' ? { label: withoutControls(r.label) } : {}),
+    }));
+  }
   return out;
 }
 
@@ -429,7 +485,8 @@ export function readShareFile(input: ArrayBuffer | Uint8Array): ShareReadResult 
       v: SHARE_VERSION,
       game: dsim.game as GameId,
       spec: dsim.spec as unknown as RobotSpec,
-      setup: dsim.setup as unknown as ImportSetup,
+      // the names a player typed for rows are another player's text: cleaned as read (`cleanRowNames`)
+      setup: setupNamesCleaned(dsim.setup) as unknown as ImportSetup,
       name: dsim.name,
     },
   };
@@ -445,9 +502,12 @@ export function writeShareFile(glb: ArrayBuffer | Uint8Array, payload: Omit<Shar
   const parsed = parseGlb(bytes);
   if ('ok' in parsed) throw new Error(`writeShareFile: ${parsed.message}`);
   const json = parsed.json;
+  // ⚠️ NO NAME FROM THE PLAYER'S FILE LEAVES THE DEVICE (`glbNames.ts`): a robot stored by a build from before
+  // carries its parts' names in its mesh, so they are made generic here, whatever the record holds
+  anonymiseGltfJson(json);
   const asset: Record<string, unknown> = isObj(json.asset) ? { ...json.asset } : { version: '2.0' };
   const extras = isObj(asset.extras) ? { ...asset.extras } : {};
-  extras.dsim = { format: SHARE_FORMAT, v: SHARE_VERSION, game: payload.game, spec: payload.spec, setup: payload.setup, name: payload.name };
+  extras.dsim = { format: SHARE_FORMAT, v: SHARE_VERSION, game: payload.game, spec: payload.spec, setup: isObj(payload.setup) ? setupAsStored(payload.setup as ImportSetup) : payload.setup, name: payload.name };
   asset.extras = extras;
   const text = new TextEncoder().encode(JSON.stringify({ ...json, asset }));
   const padded = (text.length + 3) & ~3;

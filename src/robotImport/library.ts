@@ -27,8 +27,11 @@ const DRAFT_MODELS = 'draftModels';
 const KINDS = ['mesh', 'top', 'thumb'] as const;
 /** the lighter mesh the room relay sends when the stored one is over its cap (`meshLite`); optional, never required */
 const LITE = 'meshLite' as const;
+/** the part names read from the robot's file (`LibraryRobot.partNames`): THIS DEVICE ONLY, beside the record and
+ *  never in it, so nothing that reads records (a list, an export, the room sender) meets them; optional */
+const NAMES = 'partNames' as const;
 type FileKind = (typeof KINDS)[number];
-const fileKey = (id: string, kind: FileKind | typeof LITE): string => `${id}:${kind}`;
+const fileKey = (id: string, kind: FileKind | typeof LITE | typeof NAMES): string => `${id}:${kind}`;
 
 export type LibraryError = 'unavailable' | 'quota' | 'not-found' | 'failed';
 export type LibraryResult<T> = { ok: true; value: T } | { ok: false; error: LibraryError; message: string };
@@ -279,9 +282,68 @@ export function getRobot(id: string): Promise<LibraryResult<LibraryRobot>> {
     if (!entry) return err('not-found');
     const files = tx.objectStore(FILES);
     const [mesh, top, thumb, meshLite] = (await Promise.all([...KINDS, LITE].map((k) => request(files.get(fileKey(id, k)))))) as (Blob | undefined)[];
+    const names = (await request(files.get(fileKey(id, NAMES)))) as unknown;
     if (!mesh || !top || !thumb) return err('not-found');
-    return ok({ ...entryOf(entry), mesh, top, thumb, ...(meshLite ? { meshLite } : {}) });
+    const read = await namelessFile(id, 'mesh', mesh, entry.updated, names !== undefined);
+    const lite = meshLite ? (await namelessFile(id, LITE, meshLite, entry.updated, true)).blob : undefined;
+    const partNames = cleanPartNames(names) ?? read.names;
+    return ok({ ...entryOf(entry), mesh: read.blob, top, thumb, ...(lite ? { meshLite: lite } : {}), ...(partNames ? { partNames } : {}) });
   }, () => err('not-found'));
+}
+
+/** the local part names as stored, or undefined when there are none or they are not that shape */
+function cleanPartNames(v: unknown): LibraryRobot['partNames'] {
+  if (!Array.isArray(v) || !v.length) return undefined;
+  const good = v.every((n) => !!n && typeof n === 'object' && typeof n.name === 'string' && Array.isArray(n.bodies) && n.bodies.every((b: unknown) => Number.isInteger(b) && (b as number) >= 0));
+  return good ? (v as NonNullable<LibraryRobot['partNames']>).map((n) => ({ name: n.name, bodies: [...n.bodies] })) : undefined;
+}
+
+/**
+ * A STORED MESH WITH NO NAME FROM THE FILE (`glbNames.ts`). One saved before 2026-12-21 named its nodes after the
+ * file's parts: it is rewritten the first time it is read, and the rewrite stored over it. Its part names, read
+ * first (`oldPartNames.ts`), go under the record's local names key when it has none (`hasNames`), so its parts
+ * list keeps them; they stay on this device.
+ *
+ * ⚠️ A SAVE MADE MEANWHILE WINS. The rewrite is written in a transaction of its own after the read, and a Save can
+ * land between the two (a new mesh, a lighter copy dropped). So the write re-reads, IN ITS OWN TRANSACTION, the
+ * record's `updated` and the file it replaces, and puts only when both are what was read (`updated` the stamp read
+ * with the blob, the file a blob of the same size); otherwise it puts nothing and the next read tries again. A
+ * failed write is harmless the same way.
+ */
+async function namelessFile(id: string, kind: 'mesh' | typeof LITE, blob: Blob, updated: number, hasNames: boolean): Promise<{ blob: Blob; names?: NonNullable<LibraryRobot['partNames']> }> {
+  let clean: Blob | null = null;
+  try {
+    // loaded here, on a read of a stored mesh, so the library's shared chunk does not carry it
+    clean = await (await import('./glbNames')).anonymiseGlbBlob(blob);
+  } catch {
+    clean = null;
+  }
+  if (!clean) return { blob };
+  let names: NonNullable<LibraryRobot['partNames']> | undefined;
+  if (kind === 'mesh' && !hasNames) {
+    try {
+      names = (await (await import('./oldPartNames')).oldPartNames(blob)) ?? undefined;
+    } catch {
+      names = undefined;
+    }
+  }
+  const db = await dbIfThere();
+  if (db) {
+    try {
+      const tx = db.transaction([ROBOTS, FILES], 'readwrite');
+      const files = tx.objectStore(FILES);
+      const entry = (await request(tx.objectStore(ROBOTS).get(id))) as LibraryEntry | undefined;
+      const now = (await request(files.get(fileKey(id, kind)))) as Blob | undefined;
+      if (entry && entry.updated === updated && now instanceof Blob && now.size === blob.size) {
+        files.put(clean, fileKey(id, kind));
+        if (names && (await request(files.get(fileKey(id, NAMES)))) === undefined) files.put(names, fileKey(id, NAMES));
+      }
+      await done(tx);
+    } catch {
+      /* stored again on the next read */
+    }
+  }
+  return { blob: clean, ...(names ? { names } : {}) };
 }
 
 /** add or replace a robot (and its three blobs) in one transaction */
@@ -298,6 +360,9 @@ export function putRobot(robot: LibraryRobot): Promise<LibraryResult<LibraryEntr
     // a replaced mesh makes any cached lighter copy stale: it goes unless this save carries one
     if (robot.meshLite) files.put(robot.meshLite, fileKey(robot.id, LITE));
     else files.delete(fileKey(robot.id, LITE));
+    // the file's part names stay on this device, beside the record (`NAMES`); a save without them drops them
+    if (robot.partNames?.length) files.put(robot.partNames.map((n) => ({ name: n.name, bodies: [...n.bodies] })), fileKey(robot.id, NAMES));
+    else files.delete(fileKey(robot.id, NAMES));
     const e = await done(tx);
     if (e) return err(e);
     topCache.clear(); // any id may answer through this robot (`answeringId`), not only its own
@@ -369,7 +434,7 @@ export function deleteRobot(id: string): Promise<LibraryResult<void>> {
     const tx = db.transaction([ROBOTS, FILES], 'readwrite');
     tx.objectStore(ROBOTS).delete(id);
     const files = tx.objectStore(FILES);
-    for (const k of [...KINDS, LITE]) files.delete(fileKey(id, k));
+    for (const k of [...KINDS, LITE, NAMES]) files.delete(fileKey(id, k));
     const e = await done(tx);
     if (e) return err(e);
     topCache.clear();
@@ -396,9 +461,15 @@ async function fileFor(id: string, kind: FileKind | typeof LITE): Promise<Blob |
   if (!db) return null;
   try {
     const rid = await answeringId(db, id);
-    const tx = db.transaction(FILES, 'readonly');
-    const blob = (await request(tx.objectStore(FILES).get(fileKey(rid, kind)))) as Blob | undefined;
-    return blob ?? null;
+    const tx = db.transaction([ROBOTS, FILES], 'readonly');
+    const entry = (await request(tx.objectStore(ROBOTS).get(rid))) as LibraryEntry | undefined;
+    const files = tx.objectStore(FILES);
+    const blob = (await request(files.get(fileKey(rid, kind)))) as Blob | undefined;
+    if (!blob) return null;
+    if (kind !== 'mesh' && kind !== LITE) return blob;
+    const hasNames = (await request(files.get(fileKey(rid, NAMES)))) !== undefined;
+    // a mesh saved before 2026-12-21 loses its file's names here, for the renderer and the room sender alike
+    return (await namelessFile(rid, kind, blob, entry?.updated ?? Number.NaN, hasNames)).blob;
   } catch {
     return null;
   }
