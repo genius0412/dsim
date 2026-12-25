@@ -36,6 +36,8 @@ merge, Vercel, then `./scripts/fly-deploy.sh` from a `main` worktree, then verif
   minute, so every machine sees the new act.
 - `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 15 and `REPLAY_FORMAT` 2 → 6. Only
   the Act 3 roll resets anything, and only in BIOBUZZ.
+- After the roll, publish an `act` announcement first: title `BIOBUZZ · Act 3 · Season 1`, tagline
+  `A NEW ACT BEGINS`, body “Record boards and ranked ratings start fresh. Act 2’s boards stay viewable.”
 - Publish the patch notes after the deploy is verified. They are live to everybody at once.
 
 ## 3. Patch notes
