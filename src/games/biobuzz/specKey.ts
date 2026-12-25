@@ -1,7 +1,7 @@
 import type { RobotSpec } from '../../types';
 import { COSMETIC_DEFAULTS, clampCosmetics } from '../../cosmetics';
 import { bbDeployedHeightIn } from './config';
-import { bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbNectarRejectOf } from './mechs';
+import { bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbRampEdgeOf } from './mechs';
 
 /**
  * A BUILD'S GEOMETRY IDENTITY — the fields that change what a BIOBUZZ robot LOOKS like in 3D,
@@ -68,11 +68,14 @@ export function bbSpecKey(spec: RobotSpec): string {
   // a NECTAR BAR is hardware on the mouth (`buildIntake`); appended only when there is one, so
   // every other build's key is the bytes it always was
   const bar = bbIntakeKindOf(spec) !== 'ramp' && bbNectarRejectOf(spec) === 'bar' ? '|bar' : '';
+  // the RAMP'S MOUTH, where a two-mouth build names one: it is on one end of the group or the other
+  const rampAt = bbRampEdgeOf(spec);
+  const ramp = rampAt ? `|ramp:${rampAt}` : '';
   // the PLATE FONT is painted into the sign texture at build time, so it is in the key for the
   // `teamNumber` reason above; appended only when it is not the default, so every build that never
   // picked one keeps the key it had
   const font = cosm.plateFont !== COSMETIC_DEFAULTS.plateFont ? `|font:${cosm.plateFont}` : '';
-  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${font}`;
+  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${ramp}${font}`;
 }
 
 /**

@@ -58,6 +58,8 @@ import {
   bbTurretRelease,
   bbFixedRelease,
   bbFixedFacing,
+  bbFixedSolution,
+  bbFixedSolved,
   bbFootprint,
   bbTurretOnTarget,
   bbTurretSolution,
@@ -263,7 +265,7 @@ function intakeTick(
   // sweeper's own reach, and a real bar's push is not modelled here on purpose.
   const act = bbIntakeAct(world, rob, {
     extraReach: bbIntakeExtraReach(rob, world.time),
-    takes: (b) => bbSorterTakes(world, rob, b),
+    takes: (b, edge) => bbSorterTakes(world, rob, b, edge),
   });
   for (const p of act.pull) p.ball.vel = p.vel;
   act.take.forEach((b, k) => {
@@ -757,10 +759,10 @@ export function updateBiobuzz(
     // build). BEFORE the landing prediction, so it predicts the speed the wheel has this tick.
     flyStep(rob, cmds.get(rob.id), enabled, world.time, dt);
     if (launcher.kind === 'fixed') {
-      // A FIXED LAUNCHER lands when the release it would make NOW — at this tick's wheel speed,
-      // along the chassis it does not aim — runs forward into the pretend-up cell. The assist
-      // turns the chassis while fire is held (step.ts); nothing here can change the arc's reach.
-      shots.set(rob.id, { target, speed: [], lands: [asking && bbFixedShotEnters(pretend, rob, dt)] });
+      // A FIXED LAUNCHER lands when the release it would make NOW, along the chassis it does not
+      // aim, runs forward into the pretend-up cell. The assist turns the chassis while fire is held
+      // (step.ts); the hood and the wheel speed are the launcher's own (`bbFixedShot`).
+      shots.set(rob.id, bbFixedShot(pretend, rob, target, asking, dt));
     } else if (bbIsTurreted(launcher)) {
       // EVERY TURRET: one for a single turret, both for a double (POLLEN turret 0, NECTAR 1).
       const speed: (number | undefined)[] = [];
@@ -1337,17 +1339,43 @@ export function bbTurretShotEnters(
 
 /**
  * WOULD A FIXED LAUNCHER'S SHOT GO IN — the release it would make NOW (`bbFixedRelease`, at the
- * speed the wheel is turning this tick) run forward through the flight stage. Stage 5b, 3D's stage
- * 11 and `shotPath.ts` all ask this one predicate, the `bbTurretShotEnters` rule.
+ * speed the wheel is turning this tick, or `speed` on a launcher that solves its own) run forward
+ * through the flight stage. Stage 5b, 3D's stage 11 and `shotPath.ts` all ask this one predicate,
+ * the `bbTurretShotEnters` rule.
  */
 export function bbFixedShotEnters(
   hive: BiobuzzState['hives'][Alliance],
   r: RobotState,
   dt: number,
   trace?: BbFlightTrace,
+  speed: number = flyExitSpeed(r),
 ): boolean {
-  const rel = bbFixedRelease(r, flyExitSpeed(r));
+  const rel = bbFixedRelease(r, speed);
   return bbFlightEnters(hive, r.alliance, rel.origin, rel.z, rel.vel, dt, trace);
+}
+
+/**
+ * STAGE 5b FOR A FIXED LAUNCHER, both pipelines (2D's `updateBiobuzz` and 3D's
+ * `elements3dAimAndLaunch`): tilt the hood one tick toward the shot, and answer whether the release it
+ * would make now lands. One on a setpoint wheel has nothing to tilt or solve.
+ */
+export function bbFixedShot(
+  hive: BiobuzzState['hives'][Alliance] | null,
+  r: RobotState,
+  target: ScoreTarget,
+  asking: boolean,
+  dt: number,
+): BbShot {
+  if (!bbFixedSolved(r.spec)) {
+    return { target, speed: [], lands: [asking && !!hive && bbFixedShotEnters(hive, r, dt)] };
+  }
+  const sol = bbFixedSolution(r, target);
+  bbSlewTurret(r, null, sol.pitch, dt);
+  return {
+    target,
+    speed: [sol.speed],
+    lands: [asking && !!hive && sol.reachable && bbFixedShotEnters(hive, r, dt, undefined, sol.speed)],
+  };
 }
 
 /** one band per BUILD (`bbFixedBand`) — a pure function of the spec, measured once */
@@ -1358,7 +1386,8 @@ const FIXED_BAND_CACHE = new Map<string, readonly [number, number] | null>();
  * cell's mouth axis, the robot facing it, parked, the wheel at its first setpoint) from which the
  * shot enters a settled up-cell: the run nearest the cell, or `null` when it scores from nowhere.
  * Measured by running `bbFixedShotEnters` itself at every inch, so it is the fire gate's own
- * answer and not a second ballistics. The AI stands in it (`ai/policy.ts`); smoke prints it.
+ * answer and not a second ballistics. A launcher that solves its own shot is asked with its hood
+ * already on the solution. The AI stands in it (`ai/policy.ts`); smoke prints it.
  *
  * Cached per build, keyed on everything the release reads. Pure, so the cache cannot make two
  * machines disagree.
@@ -1397,7 +1426,14 @@ export function bbFixedBand(spec: RobotSpec): readonly [number, number] | null {
       angVel: 0,
       flyRpm: rpm,
     } as unknown as RobotState;
-    if (bbFixedShotEnters(hive, r, C.SIM_DT)) {
+    let speed: number | undefined;
+    if (bbFixedSolved(spec)) {
+      const sol = bbFixedSolution(r, cell);
+      r.bbTurretPitch = sol.pitch;
+      r.heading = sol.heading;
+      speed = sol.reachable ? sol.speed : 0;
+    }
+    if (bbFixedShotEnters(hive, r, C.SIM_DT, undefined, speed)) {
       if (lo < 0) lo = d;
       hi = d;
     } else if (lo >= 0) {

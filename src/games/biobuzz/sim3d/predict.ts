@@ -112,7 +112,7 @@ export interface PredictedElement {
 }
 
 export interface Predictor {
-  /** `'light'` or `'full'` — what the Prediction setting and the Auto probe name it by. */
+  /** `'light'` or `'full'` — what the Prediction setting names it by. */
   readonly kind: 'light' | 'full';
   /** the server tick this predictor was last reset to. */
   readonly tick: number;
@@ -1073,12 +1073,10 @@ function makeElementBody(
  * THE AUTO PROBE (plan §5): how long ONE full reconcile of `PREDICT_MAX_TICKS` costs, in ms, on
  * THIS machine, measured against THIS world.
  *
- * Auto runs it during the pre-match countdown and picks Full when the answer is under
- * `PREDICT_FULL_BUDGET_MS`. It is a measurement and not a benchmark: it builds a real predictor,
+ * The PERF lanes hold it under `PREDICT_FULL_BUDGET_MS`. It is a measurement and not a benchmark: it builds a real predictor,
  * resets it to the real world and re-steps a real forty-tick window with a straight-ahead
  * command, then disposes it. The build cost is EXCLUDED from the timing on purpose — it is paid
- * once when the predictor is created, not once per reconcile, and including it would make Auto
- * choose Light on a machine that could comfortably run Full.
+ * once when the predictor is created, not once per reconcile.
  *
  * ⚠️ **`now` IS REQUIRED, AND HAS NO DEFAULT, BECAUSE THIS MODULE MAY NOT READ A CLOCK.**
  * `scripts/smoke.ts`'s source guard scans `sim3d/` for `Date`/`performance` — "replays must be

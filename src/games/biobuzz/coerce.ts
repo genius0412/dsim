@@ -19,7 +19,6 @@ import {
   bbStorageMax,
   BB_HALF_X,
   BB_HALF_Y,
-  BB_FIXED_FLY_DEFAULT,
   BB_FIXED_HOOD_DEFAULT_DEG,
   BB_FIXED_HOOD_MAX_DEG,
   BB_FIXED_HOOD_MIN_DEG,
@@ -39,6 +38,7 @@ import {
   bbDefaultFeed,
   bbFoldTwinMount,
   bbIntakeKindOf,
+  bbRampEdgeOf,
   bbLauncherBlocker,
   bbLauncherOf,
   bbLiftOf,
@@ -170,12 +170,15 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
    * THE SETPOINT FLYWHEEL — the FIXED launcher's speed, and only its. Every other launcher solves
    * its own throw, so a `flywheel` left on a turret or a dumper (a build switched over in the
    * builder, a hand-edited save) is dropped rather than carried as hardware the robot does not
-   * have. A fixed launcher without one gets the kit's (`BB_FIXED_FLY_DEFAULT`). The shared pass in
-   * `coerceSpec` has already shaped whatever arrived (`coerceFlywheel`); it is re-shaped here so a
-   * direct call cannot smuggle a malformed one, and re-shaping is idempotent.
+   * have. A fixed launcher WITHOUT one solves its hood and its speed per shot (`bbFixedSolved`),
+   * which is what a standard robot is (`standardizeSpec` takes the wheel off it); this pass used to
+   * put the kit's wheel on every fixed launcher, so nothing saved or recorded before 2026-12-25 reads
+   * as one by accident. The shared pass in `coerceSpec` has already shaped whatever arrived
+   * (`coerceFlywheel`); it is re-shaped here so a direct call cannot smuggle a malformed one, and
+   * re-shaping is idempotent.
    */
-  if (mech.launcher.kind === 'fixed') {
-    const fly = coerceFlywheel(raw.flywheel) ?? { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] };
+  const fly = mech.launcher.kind === 'fixed' ? coerceFlywheel(raw.flywheel) : undefined;
+  if (fly) {
     // ONE SETPOINT in this game: both kit robots run one, and the pad has no button left to step a
     // preset with (D-DOWN is unbound on purpose), so a presets wheel keeps its first speed
     out.flywheel = fly.mode === 'presets' ? { ...fly, mode: 'fixed', rpm: [fly.rpm[0]] } : fly;
@@ -197,6 +200,14 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
   // MIRROR the deprecated boolean, so a spec routed through an older peer round-trips to the
   // nearest legal mount instead of resetting to the default.
   out.intakeSide = out.intakeMount === 'side';
+  // THE RAMP'S OWN MOUTH, checked against the mount just resolved and dropped when it names none of
+  // its mouths. Absent stays absent: a spec from before it existed has a ramp on both, and the live
+  // default is `standardizeSpec`'s to write.
+  const rampEdge = raw.bbMech?.intake?.rampEdge;
+  if (rampEdge !== undefined && out.bbMech?.intake) {
+    const intake: BbIntakeSpec = { ...out.bbMech.intake, rampEdge };
+    if (bbRampEdgeOf({ ...out, bbMech: { ...out.bbMech, intake } })) out.bbMech = { ...out.bbMech, intake };
+  }
 
   // 2) SIZE, from the resolved intake mount (which is why step 1 runs first).
   // LENGTH FIRST, then the width range read off the clamped length: which R105.A rectangle can

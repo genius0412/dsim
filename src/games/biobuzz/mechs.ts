@@ -2,8 +2,11 @@ import type { Alliance, RobotSpec } from '../../types';
 import {
   BB_MOUNT_POSITIONS,
   BB_SCORE_MODES,
+  type BbEdge,
   type BbMountPos,
   type BbScoreMode,
+  bbIntakeEdges,
+  bbIntakeMountOf,
   bbShooterMountOf,
   isEdgePos,
   isTurreted,
@@ -161,6 +164,14 @@ export interface BbIntakeSpec {
   kind: BbIntakeKind;
   feed?: BbIntakeFeed;
   reject?: BbNectarReject;
+  /**
+   * WHICH MOUTH CARRIES THE RAMP, on a `ramp` intake with two (`frontback`, `side`). A robot has one
+   * FLOWER ramp (owner, 2026-12-25: "No one has a flower ramp on two sides. It is unrealistic."),
+   * and the other mouth is a plain sweeper. ABSENT reads as a ramp on every mouth, which is what
+   * every such build was before, so a replay recorded then is unchanged; a live two-mouth ramp
+   * robot always has one, because `standardizeSpec` (`src/sim/standard.ts`) writes it.
+   */
+  rampEdge?: BbEdge;
 }
 
 /** ALL THREE SLOTS, as they sit on the spec. The launcher is mandatory; the lift may be `null`;
@@ -274,14 +285,33 @@ export function bbHasRampBar(spec: RobotSpec): boolean {
 }
 
 /**
- * DOES THE MOUTH ON `edge` CARRY THIS BUILD'S RAMP? Every mouth of a `ramp` build does, except on an
- * import whose intake spans name the ramp's own (`ImportedMech.intakes[].ramp`): there only those
- * do. A robot that takes in at both ends with its FLOWER ramp at one of them (owner, 2026-11-06: "There
+ * THE RAMP'S OWN MOUTH on a standard two-mouth `ramp` build (`BbIntakeSpec.rampEdge`), or null where
+ * there is nothing to choose: another intake, one mouth, or an import, whose placed spans say it.
+ */
+export function bbRampEdgeOf(spec: RobotSpec): BbEdge | null {
+  if (spec.imported || bbIntakeKindOf(spec) !== 'ramp') return null;
+  const edges = bbIntakeEdges(bbIntakeMountOf(spec));
+  if (edges.length < 2) return null;
+  const e = spec.bbMech?.intake?.rampEdge;
+  return e !== undefined && edges.includes(e) ? e : null;
+}
+
+/** the mouth a live two-mouth ramp robot gets when its spec names none: the front, or the left */
+export function bbDefaultRampEdge(spec: RobotSpec): BbEdge {
+  return bbIntakeEdges(bbIntakeMountOf(spec))[0];
+}
+
+/**
+ * DOES THE MOUTH ON `edge` CARRY THIS BUILD'S RAMP? The one `bbRampEdgeOf` names on a standard robot
+ * with two mouths. On an import the intake spans name the ramp's own (`ImportedMech.intakes[].ramp`)
+ * and only those do. A robot that takes in at both ends with its FLOWER ramp at one of them (owner, 2026-11-06: "There
  * are also two intakes: front and back") would otherwise grow a second ramp it does not have, at the
  * end whose plain rollers take in. Absent the flag, every mouth, as every build before it.
  */
 export function bbRampOnEdge(spec: RobotSpec, edge: string): boolean {
   if (bbIntakeKindOf(spec) !== 'ramp') return false;
+  const own = bbRampEdgeOf(spec);
+  if (own) return edge === own;
   const spans = spec.imported?.mech?.intakes;
   if (!spans || !spans.some((s) => s.ramp)) return true;
   return spans.some((s) => s.edge === edge && !!s.ramp);

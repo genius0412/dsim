@@ -17,7 +17,7 @@ import { normalizeUsername } from './usernameRules';
 import { handleCompetitionApi, placementsOf } from './competitions';
 import { dbEnabled } from './db/pool';
 import { coerceWrappedTz, getWrapped } from './db/wrapped';
-import { WRAPPED_YEAR } from '../src/wrapped';
+import { WRAPPED_YEAR, wrappedClosed } from '../src/wrapped';
 import { RATE_SWEEP_EVERY_MS, sweepGate } from './sweepGate';
 import {
   acceptFriendRequest,
@@ -871,6 +871,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       const user = await verifyAuthToken(bearer(req));
       if (!user) return json(401, { error: 'sign in required' }), true;
       const year = url.searchParams.get('year');
+      if (wrappedClosed()) return json(404, { error: `Wrapped ${WRAPPED_YEAR} has closed.` }), true;
       if (year !== null && year !== String(WRAPPED_YEAR)) return json(404, { error: 'No Wrapped for that year.' }), true;
       if (!dbEnabled) return json(503, { error: 'Wrapped needs the database.' }), true;
       await ensureProfile(user.userId, user.handle);

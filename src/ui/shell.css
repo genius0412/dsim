@@ -5270,8 +5270,8 @@ tr.lb-detail td {
 .ds-opts.three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-/* LEAD: the first tile spans the row, a default above the choices it picks between (Prediction:
-   Auto over Off/Light/Balanced/Full), so five in two columns do not strand the fifth alone. */
+/* LEAD: the first tile spans the row, a default above the choices it picks between (Graphics:
+   Auto over the tiers), so an odd count in two columns does not strand the last alone. */
 .ds-opts.lead > :first-child {
   grid-column: 1 / -1;
 }

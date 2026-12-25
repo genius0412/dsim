@@ -3,7 +3,7 @@ import { SIM_DT } from '../../config';
 import { robotsEnabled } from '../../sim/match';
 import { BB_HOOD_DEFAULT_DEG } from './config';
 import { bbIsTurreted, bbLauncherOf, bbTurretFor } from './mechs';
-import { bbTurretSolution } from './robot';
+import { bbFixedSolution, bbFixedSolved, bbTurretSolution } from './robot';
 import { bbAimTarget, bbCellSideOf, bbDumpShotEnters, bbFixedShotEnters, bbPretendHive, bbTurretShotEnters, type BbFlightTrace } from './play';
 import { biobuzzPhysics } from './state';
 
@@ -128,7 +128,9 @@ export function solveShotPath(world: World, r: RobotState): boolean {
   // A FIXED SHOOTER: the release it would make now, run forward — the fire gate's own predicate
   // (`bbFixedShotEnters`), so a path is drawn exactly where holding fire would release
   if (launcher.kind === 'fixed') {
-    if (!bbFixedShotEnters(hive, r, SIM_DT, TRACE)) return false;
+    const sol = bbFixedSolved(r.spec) ? bbFixedSolution(r, target) : null;
+    if (sol && !sol.reachable) return false;
+    if (!bbFixedShotEnters(hive, r, SIM_DT, TRACE, sol?.speed)) return false;
     SHOT.made = true;
     SHOT.points = TRACE.n;
     return true;

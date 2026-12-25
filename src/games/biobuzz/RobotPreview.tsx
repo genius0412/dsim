@@ -13,7 +13,7 @@ import {
   BB_SIDE_ROLLER_R,
   bbSideRollerY,
 } from './config';
-import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf } from './mechs';
+import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbRampOnEdge } from './mechs';
 import { FootprintSvg, importedFootprintLabel } from '../../ui/FootprintSvg';
 import { useImportedTopUrl } from '../../ui/useImportedAssets';
 import { BB_INTAKE_LABELS, BB_MODE_LABELS } from './labels';
@@ -228,7 +228,7 @@ export function BiobuzzRobotPreview({
                   </g>
                 ))
               : null}
-            {intakeKind === 'ramp' ? (
+            {bbRampOnEdge(spec, m.edge) ? (
               <rect
                 x={f.depth - BB_RAMP_PIVOT_BACK - 0.15}
                 y={-(f.half - 0.7)}

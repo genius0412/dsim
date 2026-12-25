@@ -19,8 +19,10 @@ import {
   BB_SCORE_MODES,
   BB_SHOOTER_EDGES,
   BB_INTAKE_MOUNTS,
+  type BbEdge,
   type BbMountPos,
   type BbScoreMode,
+  bbIntakeEdges,
   bbIntakeMountOf,
   mountsClash,
   occupiedCells,
@@ -46,6 +48,7 @@ import {
   bbLauncherOf,
   bbLiftOf,
   bbNectarRejectOf,
+  bbRampEdgeOf,
   bbResolveLiftMount,
   bbResolveMount2,
   bbScoreModeMirror,
@@ -299,6 +302,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
   const intakeKind = bbIntakeKindOf(spec);
   const feed = bbIntakeFeedOf(spec);
   const reject = bbNectarRejectOf(spec);
+  const rampEdge = bbRampEdgeOf(spec);
+  const intake: BbIntakeSpec = { kind: intakeKind, feed, reject, ...(rampEdge ? { rampEdge } : {}) };
   const dials = bbDials(spec);
   const store = Math.min(spec.ballStorage ?? dials.storage.max, dials.storage.max);
   // THE HEIGHT, read through the resolver rather than off the raw field (same rule as the
@@ -317,10 +322,10 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
   // rebuilds `bbMech` from scratch (it is a container, not a set of independent fields), and
   // without this default every one of those edits would silently fold the intake back to the
   // sweeper on the next coercion (`coerceBbMech` reads `bbMech.intake` off exactly what is sent).
-  // The FEED and the sorter are always sent EXPLICITLY, resolved, so a launcher swap keeps the
+  // The RAMP'S SIDE rides along for the same reason. The FEED and the sorter are always sent EXPLICITLY, resolved, so a launcher swap keeps the
   // feed the player picked rather than the one the new launcher would imply; the coercer drops
   // whichever of the two is the default again.
-  function send(next: BbLauncherSpec, nextLift: BbLiftSpec | null, nextIntake: BbIntakeSpec = { kind: intakeKind, feed, reject }) {
+  function send(next: BbLauncherSpec, nextLift: BbLiftSpec | null, nextIntake: BbIntakeSpec = intake) {
     setSpec({
       scoreMode: bbScoreModeMirror(next.kind),
       shooterMount: next.mount,
@@ -331,18 +336,23 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
   /** INTAKE pick. The launcher and the Box Tube survive the swap — same reasoning as `pickLift`
    * keeping the launcher, the other way round — and so do the feed and the sorter. */
   function pickIntake(kind: BbIntakeKind) {
-    send(launcher, lift, { kind, feed, reject });
+    send(launcher, lift, { ...intake, kind });
   }
 
   /** FEED pick: what the intake is sized for. A double turret is always POLLEN + NECTAR, so its
    * POLLEN-only button is disabled rather than offered and then undone by the coercer. */
   function pickFeed(next: BbIntakeFeed) {
-    send(launcher, lift, { kind: intakeKind, feed: next, reject });
+    send(launcher, lift, { ...intake, feed: next });
   }
 
   /** SORTER pick: what a POLLEN + NECTAR intake does with the opponent's NECTAR. */
   function pickReject(next: BbNectarReject) {
-    send(launcher, lift, { kind: intakeKind, feed, reject: next });
+    send(launcher, lift, { ...intake, reject: next });
+  }
+
+  /** RAMP SIDE pick, on a ramp robot that takes in at two ends. */
+  function pickRampEdge(rampEdge: BbEdge) {
+    send(launcher, lift, { ...intake, rampEdge });
   }
 
   /** LAUNCHER pick. The mount and hood survive the swap. A corner a turret was bolted to folds
@@ -577,7 +587,24 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
           </button>
         ))}
       </div>
-
+      {/* ONE FLOWER RAMP A ROBOT. Where it takes in at two ends, which end the ramp is on */}
+      {intakeKind === 'ramp' && !spec.imported && bbIntakeEdges(bbIntakeMountOf(spec)).length > 1 && (
+        <div className="ds-field">
+          <span className="cap">Flower ramp</span>
+          <div className="ds-opts two">
+            {bbIntakeEdges(bbIntakeMountOf(spec)).map((e) => (
+              <button
+                key={e}
+                className={`ds-opt mini ${rampEdge === e ? 'on' : ''}`}
+                aria-pressed={rampEdge === e}
+                onClick={() => pickRampEdge(e)}
+              >
+                <span className="ot">{BB_MOUNT_POS_LABELS[e]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ---- LAUNCHER ---- */}
       <h3 className="ds-subh">Launcher</h3>
@@ -652,15 +679,19 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
           onPick={pickLauncherMount}
         />
       )}
-      {launcher.kind === 'fixed' && (
+      {/* A STANDARD ROBOT'S FIXED SHOOTER HAS NOTHING TO TUNE: its hood and its speed follow the
+          shot. A robot that is a real one (imported) can be held to one speed and one angle */}
+      {launcher.kind === 'fixed' && spec.imported && (
         <>
-          <HoodSlider
-            value={launcher.hoodDeg}
-            min={BB_FIXED_HOOD_MIN_DEG}
-            max={BB_FIXED_HOOD_MAX_DEG}
-            onChange={(hoodDeg) => send({ ...launcher, hoodDeg }, lift)}
-          />
-          <FlywheelRows spec={spec} setSpec={setSpec} allowAuto={false} allowPresets={false} defaultRpm={BB_FIXED_FLY_DEFAULT.rpm[0]} />
+          <FlywheelRows spec={spec} setSpec={setSpec} allowAuto allowPresets={false} defaultRpm={BB_FIXED_FLY_DEFAULT.rpm[0]} />
+          {spec.flywheel && (
+            <HoodSlider
+              value={launcher.hoodDeg}
+              min={BB_FIXED_HOOD_MIN_DEG}
+              max={BB_FIXED_HOOD_MAX_DEG}
+              onChange={(hoodDeg) => send({ ...launcher, hoodDeg }, lift)}
+            />
+          )}
         </>
       )}
       {launcher.kind === 'dumper' && (

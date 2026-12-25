@@ -21,7 +21,7 @@ import { PLATE_FONTS, loadPlateFont } from '../plateFonts';
 import { CHAIN_PRESETS } from '../games/chain/config';
 import { intakeMountOf, shooterMountOf } from '../games/chain/mounts';
 import { butterflyTankRpm, butterflyTankRpmLimits, driveParams, rpmLimits } from '../sim/drivetrain';
-import { coerceSpec, coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
+import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import { RobotPreview } from './RobotPreview';
 import { ChainRobotPreview } from '../games/chain/RobotPreview';
 import { moduleFor } from '../games';
@@ -38,7 +38,7 @@ import { importerEnabled } from '../seasonVisibility';
 import { answersFor, libraryEntryFor, sameImportedRobot } from '../robotImport/libraryIds';
 import { ImportedPanel, ImportedRow, useImportedActions, useRobotNotice } from '../robotImport/ui/ImportedRobots';
 import { removeSavedRobot } from './savedRobots';
-import { defaultSpecFor } from '../settings';
+import { coercePlayerSpec, defaultSpecFor } from '../settings';
 import { FootprintSvg } from './FootprintSvg';
 import { polyBounds as importBox } from '../sim/imported';
 import { handOffFiles } from '../robotImport/ui/handoff';
@@ -461,7 +461,7 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
     // it is length-capped on save, not mid-keystroke.
     const merged = { ...settings.spec, ...patch };
     const next: GameSettings['spec'] = {
-      ...coerceSpec(merged, undefined, settings.game),
+      ...coercePlayerSpec(merged, undefined, settings.game),
       name: merged.name,
       teamName: merged.teamName,
     };

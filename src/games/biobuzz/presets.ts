@@ -1,7 +1,6 @@
 import type { RobotSpec } from '../../types';
 import {
   BB_DEFAULT_SCORE_MODE,
-  BB_FIXED_FLY_DEFAULT,
   BB_FIXED_HOOD_DEFAULT_DEG,
   BB_HOOD_DEFAULT_DEG,
   BB_PRESETS,
@@ -11,7 +10,7 @@ import {
 import { flywheelEq } from '../../sim/flywheelSpec';
 import { zeroPowerOf } from '../../sim/zeroPower';
 import { bbIntakeMountOf, bbShooterMountOf } from './mounts';
-import { type BbMechSpec, bbLauncherOf, bbLiftOf } from './mechs';
+import { type BbMechSpec, bbLauncherOf, bbLiftOf, bbRampEdgeOf } from './mechs';
 import { bbCoerceSpec } from './robotConfig';
 
 /**
@@ -88,14 +87,12 @@ const BB_STARTER_BUILDS: readonly RobotSpec[] = [
     // placement mechanism.
     //   driveRpm: a 96 mm wheel on a ~312 rpm drive gearmotor (19.2:1),
     //             π·(96/25.4)·312/60 = 61.7 in/s ÷ (0.20367 · 1.06 tank) = 286
-    // THE LAUNCHER IS A FIXED FLYWHEEL (2026-10-02 — it used to be modelled as a dumper, which
-    // the kit robot is not). The kit's own teleop OpMode: one motor at 1:1 driving one 96-mm wheel
-    // under a fixed polycarbonate guide, run to LAUNCHER_TARGET_VELOCITY 1250 ticks/s at 28 PPR =
-    // 2679 rpm at any range, a windmill servo feeding only above LAUNCHER_MIN_VELOCITY 1200
-    // (`FLY_FEED_MIN_FRAC` is the DECODE kit's 1075/1125 = 0.956, against this kit's 0.960). No
-    // turret, so the robot turns to aim; a wheel sized for a 3-in POLLEN carries no NECTAR. The
-    // guide's angle is not published; `BB_FIXED_HOOD_DEFAULT_DEG` is measured on the CAD (68°).
-    // The windmill's rate is not (`BB_FIXED_FLY_DEFAULT.feedS`, APPROX). Holds 4 (`BB_STORAGE_MAX`).
+    // THE LAUNCHER IS A FIXED SHOOTER (2026-10-02 — it used to be modelled as a dumper, which the
+    // kit robot is not): one 96-mm wheel under a guide, no turret, so the robot turns to aim, and a
+    // wheel sized for a 3-in POLLEN carries no NECTAR. Until 2026-12-25 the card ran the kit's own
+    // teleop OpMode, one setpoint (2679 rpm, `BB_FIXED_FLY_DEFAULT`) under one guide angle; a standard
+    // robot solves both now (owner: "Fixed just means there is no turret"), and the kit's numbers are
+    // a sandbox robot's to set. `hoodDeg` is where the hood rests. Holds 4 (`BB_STORAGE_MAX`).
     name: 'StarterBot', teamName: 'Kit robot · 6WD tank', teamNumber: 0,
     // the CAD: 17.8 in long with the intake (the chassis plus the sweeper's 3-in reach) and 16.8 in
     // wide
@@ -106,7 +103,6 @@ const BB_STARTER_BUILDS: readonly RobotSpec[] = [
     intakeMount: 'front', shooterMount: 'back',
     ballStorage: BB_G407_CAP,
     bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: BB_FIXED_HOOD_DEFAULT_DEG }, lift: null },
-    flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] },
     assists: { ...BB_STARTER_ASSISTS },
   },
 ] as const;
@@ -219,11 +215,11 @@ function bbMechMatches(spec: RobotSpec, preset: RobotSpec): boolean {
   const sl = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const pl = bbLauncherOf(preset, BB_HOOD_DEFAULT_DEG);
   // the KIND too: a fixed launcher and a dumper share the flat `scoreMode` mirror, so the mirror
-  // alone cannot tell them apart; and a fixed launcher's speed is part of its build
+  // alone cannot tell them apart; and a setpoint wheel is part of the build that has one
   const launcherEq =
     sl.kind === pl.kind && sl.hoodDeg === pl.hoodDeg && sl.mount2 === pl.mount2 && flywheelEq(spec.flywheel, preset.flywheel);
   const sf = bbLiftOf(spec);
   const pf = bbLiftOf(preset);
   const liftEq = sf === null || pf === null ? sf === pf : sf.mount === pf.mount;
-  return launcherEq && liftEq;
+  return launcherEq && liftEq && bbRampEdgeOf(spec) === bbRampEdgeOf(preset);
 }

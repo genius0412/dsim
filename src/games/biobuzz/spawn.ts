@@ -37,7 +37,7 @@ import {
 import { capturePollen } from './elements';
 import { bbFlowerDropSlack, bbFlowerScatter, flowerStackZ } from './flower';
 import { bbCoerceSpec } from './robotConfig';
-import { bbFootprint } from './robot';
+import { bbFixedSolved, bbFootprint } from './robot';
 import { rotatedPolyBounds } from '../../sim/imported';
 import { bbIntakeMountOf } from './mounts';
 import { bbSnapStart } from './start';
@@ -282,11 +282,12 @@ function makeBiobuzzRobot(setup: RobotSetup, nth: number, physics: Physics): Rob
   // THE ELEVATION IS SEEDED TOO, at `BB_TURRET_PITCH_REST` — an angle the HIVE aim actually uses.
   // It was absent (read as 0, LEVEL), which is the hood's tallest pose and one no HIVE shot takes,
   // so every turret sat there until its first aim tick and then swung ~69° up (owner, 2026-09-24).
-  // Turretless builds still carry no pitch at all.
+  // A FIXED launcher that solves its own hood starts there too. Every other turretless build carries
+  // no pitch at all.
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const turreted = bbIsTurreted(launcher);
   const turretHeading = turreted ? datan2(0 - pose.pos.y, 0 - pose.pos.x) : pose.heading;
-  const pitch = turreted ? { bbTurretPitch: BB_TURRET_PITCH_REST } : {};
+  const pitch = turreted || bbFixedSolved(spec) ? { bbTurretPitch: BB_TURRET_PITCH_REST } : {};
   const twin = launcher.kind === 'twinturret' ? { bbTurret2Heading: turretHeading, bbTurret2Pitch: BB_TURRET_PITCH_REST } : {};
   return {
     id: setup.id,

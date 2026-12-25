@@ -93,6 +93,8 @@ import {
   BB_FIXED_HOOD_DEFAULT_DEG,
   BB_FIXED_HOOD_MAX_DEG,
   BB_FIXED_HOOD_MIN_DEG,
+  BB_FIXED_PITCH_MAX,
+  BB_FIXED_PITCH_MIN,
 } from './config';
 import { flyExitSpeed, flyFeedDue, flyPlannedSpeed, flyReady, flyShot } from '../../sim/flywheel';
 
@@ -429,9 +431,10 @@ export interface BbIntakeOpts {
    * THE ROBOT'S OWN STATE ON TOP OF ITS HARDWARE — `nectarReject.ts`'s `bbSorterTakes`: a `bar`
    * sorter's bar down keeps NECTAR out, and a reject the sorter has just thrown out is ignored
    * for `BB_SORT_IGNORE_S`. A filter rather than an import because `nectarReject.ts` reads this file's
-   * mouth geometry and an import back would be a cycle. Absent takes everything the spec accepts.
+   * mouth geometry and an import back would be a cycle. Asked per mouth (`edge`), because a ramp's
+   * bar covers one of two. Absent takes everything the spec accepts.
    */
-  takes?: (b: Artifact) => boolean;
+  takes?: (b: Artifact, edge: string) => boolean;
 }
 
 export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}): BbIntakeAct {
@@ -478,7 +481,6 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
     // so this only ever bites in 3D.
     if (b.z > BB3_INTAKE_Z) continue;
     if (!bbIntakeAccepts(r.spec, r.alliance, b.color, opponentNectar)) continue;
-    if (takes && !takes(b)) continue;
     const er = b.r ?? BB_POLLEN_R;
     const local = rot({ x: b.pos.x - r.pos.x, y: b.pos.y - r.pos.y }, -r.heading);
     const vLocal = rot(b.vel, -r.heading);
@@ -492,6 +494,7 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
       // inboard and lateral bounds stay the drawn rect's, so no edge can ever swallow something
       // behind or beside the chassis.
       if (!(u > g.uIn && u < g.uOut + reachOf[i] + er + BB_INTAKE_LIP)) continue;
+      if (takes && !takes(b, mouths[i].edge)) continue;
       // ...and LATERALLY, the element's CENTRE has to be UNDER THE BAR — `|v| < half`, the
       // roller's own span and not an inch more.
       //
@@ -762,10 +765,32 @@ export function bbFixedFacing(spec: RobotSpec): number {
   return EDGE_ANGLE[bbShooterEdgeOf({ shooterMount: l.mount })];
 }
 
-/** a FIXED launcher's hood, rad above level (the build angle, inside the head's travel) */
+/** a FIXED launcher's hood, rad above level (the build angle, inside the head's travel). A solved one
+ * rests here and moves off it per shot (`bbFixedPitch`). */
 export function bbFixedHood(spec: RobotSpec): number {
   const deg = clamp(bbLauncherOf(spec, BB_FIXED_HOOD_DEFAULT_DEG).hoodDeg, BB_FIXED_HOOD_MIN_DEG, BB_FIXED_HOOD_MAX_DEG);
   return (deg * Math.PI) / 180;
+}
+
+/**
+ * DOES THIS FIXED LAUNCHER WORK OUT ITS OWN HOOD AND WHEEL SPEED? (owner, 2026-12-25: "A fixed
+ * shooter can also have a hood and adjust their rpm. Fixed just means there is no turret.") Every
+ * one without a setpoint wheel (`RobotSpec.flywheel`), which is every standard robot: it is a
+ * turret's head without the ring, and the chassis does the yaw.
+ *
+ * With a setpoint wheel it throws one arc at its build angle, which is what an import or a sandbox
+ * robot can ask for and what every fixed launcher was before. `coerceBiobuzzSpec` used to force a
+ * wheel onto each of them, so a replay from then always carries one and still flies its one arc.
+ */
+export function bbFixedSolved(spec: RobotSpec): boolean {
+  return spec.flywheel === undefined && bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).kind === 'fixed';
+}
+
+/** the elevation a FIXED launcher's hood is at NOW, rad: its build angle, or where the solve has
+ * slewed it (`RobotState.bbTurretPitch`, the turret's own field). */
+export function bbFixedPitch(r: RobotState): number {
+  if (!bbFixedSolved(r.spec)) return bbFixedHood(r.spec);
+  return clamp(r.bbTurretPitch ?? bbFixedHood(r.spec), BB_FIXED_PITCH_MIN, BB_FIXED_PITCH_MAX);
 }
 
 /**
@@ -792,13 +817,22 @@ export function bbFixedAxisLocal(spec: RobotSpec): Vec2 {
   return turretLocal(spec, bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).mount);
 }
 
-export function bbFixedLocal(spec: RobotSpec): { x: number; y: number; z: number } {
+export function bbFixedLocal(spec: RobotSpec, pitch: number = bbFixedHood(spec)): { x: number; y: number; z: number } {
   const placed = spec.imported?.mech?.shooter;
-  if (spec.imported && placed) return { x: placed.x, y: placed.y, z: bbDumpZ(spec) };
+  if (spec.imported && placed) {
+    const rest = bbFixedHood(spec);
+    if (pitch === rest) return { x: placed.x, y: placed.y, z: bbDumpZ(spec) };
+    // an import's hood that moves carries its placed lip round the head's own axle
+    const face = bbFixedFacing(spec);
+    const a = bbMuzzleLocal(rest, 0);
+    const b = bbMuzzleLocal(pitch, 0);
+    const d = a.back - b.back;
+    return { x: placed.x + dcos(face) * d, y: placed.y + dsin(face) * d, z: bbDumpZ(spec) + b.z - a.z };
+  }
   const l = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const axis = turretLocal(spec, l.mount);
   const face = bbFixedFacing(spec);
-  const m = bbMuzzleLocal(bbFixedHood(spec), 0);
+  const m = bbMuzzleLocal(pitch, 0);
   return { x: axis.x - dcos(face) * m.back, y: axis.y - dsin(face) * m.back, z: m.z };
 }
 
@@ -809,12 +843,12 @@ export function bbFixedLocal(spec: RobotSpec): { x: number; y: number; z: number
  * `shotPath.ts` draws it — one answer, three readers, the `bbTurretRelease` rule.
  */
 export function bbFixedRelease(r: RobotState, speed: number): { origin: Vec2; z: number; vel: Vec3 } {
-  const loc = bbFixedLocal(r.spec);
+  const p = bbFixedPitch(r);
+  const loc = bbFixedLocal(r.spec, p);
   const o = rot({ x: loc.x, y: loc.y }, r.heading);
   const origin = { x: r.pos.x + o.x, y: r.pos.y + o.y };
   const carry = bbPointVel(r, origin);
   const h = r.heading + bbFixedFacing(r.spec);
-  const p = bbFixedHood(r.spec);
   const vh = dcos(p);
   return {
     origin,
@@ -839,6 +873,7 @@ export function bbFixedRelease(r: RobotState, speed: number): { origin: Vec2; z:
  * the landing predicate still sees it.
  */
 export function bbFixedAimHeading(r: RobotState, target: ScoreTarget, spinLead = false): number {
+  if (bbFixedSolved(r.spec)) return bbFixedSolution(r, target).heading;
   const loc = bbFixedLocal(r.spec);
   const face = bbFixedFacing(r.spec);
   const vh = Math.max(flyPlannedSpeed(r) * dcos(bbFixedHood(r.spec)), 1);
@@ -858,6 +893,43 @@ export function bbFixedAimHeading(r: RobotState, target: ScoreTarget, spinLead =
     h = wrapAngle(datan2(ty - oy, tx - ox) - face);
   }
   return h;
+}
+
+/**
+ * THE WHOLE SOLUTION OF A FIXED LAUNCHER THAT WORKS OUT ITS OWN SHOT (`bbFixedSolved`): the chassis
+ * heading that puts the head on `target`, and the hood angle and muzzle speed to throw it from there.
+ * `bbTurretSolution` with the ring taken away: the same head and the same virtual target, except that
+ * the yaw is the ROBOT's, so the head's own axis swings with the answer. That is a wider loop than a
+ * turret's, whose bolt point does not move, so it runs two passes more. A fixed count, for the same
+ * reason.
+ *
+ * The hood stops at `BB_FIXED_HOOD_MIN_DEG`..`MAX` (`bbSolveHood`). Led by the chassis's TRANSLATION, never its spin (see
+ * `bbFixedAimHeading`).
+ */
+export function bbFixedSolution(r: RobotState, target: ScoreTarget): { heading: number; pitch: number; speed: number; reachable: boolean } {
+  const axis = bbFixedAxisLocal(r.spec);
+  const face = bbFixedFacing(r.spec);
+  const zAt = (p: number): number => bbFixedLocal(r.spec, p).z;
+  let pitch = bbFixedHood(r.spec);
+  let h = r.heading;
+  let tx = target.pos.x;
+  let ty = target.pos.y;
+  let sol = { speed: 0, angle: pitch, reachable: false };
+  for (let i = 0; i < BB_TURRET_SOLVE_PASSES + 2; i++) {
+    const o = rot(axis, h);
+    const ox = r.pos.x + o.x;
+    const oy = r.pos.y + o.y;
+    const d = hyp(tx - ox, ty - oy) + bbMuzzleLocal(pitch, 0).back;
+    sol = bbSolveHood(d, target.z - zAt(pitch), BB_FIXED_PITCH_MIN, BB_FIXED_PITCH_MAX);
+    h = wrapAngle(datan2(ty - oy, tx - ox) - face);
+    pitch = sol.angle;
+    const t = flightTime(sol, d);
+    tx = target.pos.x - r.vel.x * t;
+    ty = target.pos.y - r.vel.y * t;
+  }
+  // AT ITS STEEPEST STOP it is too close, as a turret there is (`bbTurretSolution`): the flatter arc the
+  // speed could still make up scrapes the HIVE's front in 3D (0 of 4 from 20 in, 3 of 4 from 24)
+  return { heading: h, pitch, speed: sol.speed, reachable: sol.reachable && pitch < BB_FIXED_PITCH_MAX };
 }
 
 /** the mid-point of a turretless launcher's firing EDGE, in world space, plus that edge's
@@ -1060,8 +1132,9 @@ export function bbLaunch(world: World, r: RobotState, cmd: RobotCommand, enabled
     return;
   }
 
-  if (launcher.kind === 'fixed') {
-    // THE FIXED LAUNCHER: one element per feed, only while the wheel is back up to its minimum
+  const solvedFixed = bbFixedSolved(r.spec);
+  if (launcher.kind === 'fixed' && !solvedFixed) {
+    // A FIXED LAUNCHER ON A SETPOINT WHEEL: one element per feed, only while the wheel is back up to its minimum
     // (`flyReady`, the kit OpMode's own gate), at the speed the wheel is turning NOW — a shot fed
     // the moment it crosses the minimum leaves a little slow. The wheel gives some speed back
     // (`flyShot`) and the feeder's own time sets the next one; recovery is the ready gate.
@@ -1077,7 +1150,8 @@ export function bbLaunch(world: World, r: RobotState, cmd: RobotCommand, enabled
     return;
   }
 
-  // TURRETS: from the ring, along that turret's own heading and pitch, at the speed its arc
+  // TURRETS, and a FIXED launcher that solves its own shot (one exit, the chassis its yaw, the same
+  // beat): from the ring, along that turret's own heading and pitch, at the speed its arc
   // solution asked for. Speed and elevation travel TOGETHER — `bbSolveShot` returns a matched
   // pair — so a turret still swinging fires the stale pair and misses.
   //
@@ -1092,7 +1166,8 @@ export function bbLaunch(world: World, r: RobotState, cmd: RobotCommand, enabled
     for (const which of exits) {
       const colour = feed(which);
       if (colour === undefined || !lands(which)) continue;
-      const rel = bbTurretRelease(r, which, shot?.speed[which] ?? BB_LAUNCH_SPEED_DEFAULT);
+      const speed = shot?.speed[which] ?? BB_LAUNCH_SPEED_DEFAULT;
+      const rel = solvedFixed ? bbFixedRelease(r, speed) : bbTurretRelease(r, which, speed);
       // THE HEIGHT TRAVELS WITH THE POINT. `rel.z` is the hood lip at this turret's CURRENT
       // pitch, not `BB_LAUNCH_Z0` — a turret at full elevation releases ~2.1 in lower than one
       // at rest.
@@ -1124,6 +1199,29 @@ export function bbSolveShot(d: number, dh: number): { speed: number; angle: numb
   const dd = Math.max(d, 0.5);
   const reach = hyp(dd, dh);
   return { speed: Math.sqrt(GRAVITY * (dh + reach)), angle: datan2(dh + reach, dd) };
+}
+
+/**
+ * THE SAME ARC FROM A HOOD WITH STOPS — `bbSolveShot` when its elevation is inside `lo..hi`, else the
+ * speed that reaches from the nearer stop:
+ *
+ *   v² = g·d² / (2·cos²θ·(d·tanθ − dh))
+ *
+ * `reachable` is false when no speed does it (`d·tanθ ≤ dh`: too close for the hood to get over the
+ * target) or the one that does is past `BB_LAUNCH_SPEED_MAX`; the speed is then the cap, and the shot
+ * misses honestly.
+ */
+export function bbSolveHood(d: number, dh: number, lo: number, hi: number): { speed: number; angle: number; reachable: boolean } {
+  const free = bbSolveShot(d, dh);
+  let { speed, angle } = free;
+  if (angle < lo || angle > hi) {
+    angle = clamp(angle, lo, hi);
+    const dd = Math.max(d, 0.5);
+    const c = dcos(angle);
+    const den = 2 * c * (dd * dsin(angle) - dh * c);
+    speed = den > 1e-9 ? Math.sqrt((GRAVITY * dd * dd) / den) : Infinity;
+  }
+  return { speed: Math.min(speed, BB_LAUNCH_SPEED_MAX), angle, reachable: speed <= BB_LAUNCH_SPEED_MAX };
 }
 
 /**

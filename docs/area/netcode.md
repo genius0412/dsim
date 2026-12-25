@@ -198,8 +198,7 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
     3D client otherwise kept a ~1.2 MB engine save on every even tick for nothing. Client prediction
     only. Cost in Chrome on a 4-robot field: 0.6 ms per
     save (~1.2 MB), 1.1 ms per rollback rewind, against a 0.8 ms `step3d`; about 30–40 ms of CPU per
-    second of play. Full reconciles halve, because the prediction agrees more often. Auto's world
-    probe counts the saves.
+    second of play. Full reconciles halve, because the prediction agrees more often.
     ⚠️ The save also keeps the world's kinematic JSON, and a snapshot within the wire's rounding of
     it gets that JSON back exactly. The JSON a step ends on is not the bodies' readback
     (`groundRoll3d` damps velocities, `derive.ts` zeroes a resting element's), and rewriting it
@@ -217,18 +216,13 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   11–25 in into its flight), moving elements are drawn 0 ticks behind (was a median of 2–4 and a p95
   of 18–27), corrections equal or smaller; simulation CPU 68–200 ms per second of play against
   25–96. The old `sim3d/predict` Full is now its own pickable mode, **BALANCED** (owner: "old full
-  should also be an option"), between Light and Full on the Network screen. Auto probes the world
-  step first (a settled throwaway copy, warm runs, against `PREDICT_WORLD_BUDGET_MS`), then
-  Balanced; the slip rule steps Full → Balanced → Light, one level at a time, and never back up.
-  Measured on one match and seed: Light ~2 ms of CPU per second of play, Balanced ~40, Full ~80.
-- ⚠️ **AUTO PREDICTION JUDGES WARM RUNS, AND DEFAULTS TO FULL** (`maybeProbeAuto`, 2026-09-27; owner:
-  "even with great machines, prediction seems to default to light"). Its one probe used to be
-  the COLD first run of the Full predictor — 35–37 ms on a fast desktop whose warm runs cost 4–7
-  — so nearly everyone missed the 8 ms budget. Now it probes once per countdown frame, drops
-  the first run and takes the BEST of the rest (`AUTO_PROBE_RUNS`); a client that arrives after
-  the countdown starts on Full instead of Light; and the slip rule steps down on the MEDIAN of
-  `PREDICT_SLIP_WINDOW` reconciles, not a p95 three GC pauses decide. Only a probe that throws
-  sends Auto to Light unmeasured.
+  should also be an option"), between Light and Full on the Network screen. Measured on one match and seed: Light ~2 ms of CPU per second of play,
+  Balanced ~40, Full ~80.
+- ⚠️ **PREDICTION DEFAULTS TO FULL, AND NOTHING SWITCHES IT** (2026-12-25; owner: "Anything that is
+  not FULL prediction is honestly unplayable. Make that default. Get rid of AUTO as an option.").
+  The countdown probe, the world probe and the step-down rule are gone; a stored `'auto'` reads as
+  Full and an explicit pick is kept. When the MEDIAN of `PREDICT_SLIP_WINDOW` reconciles is over the
+  mode's budget, one event-log line per match names the lighter setting (`notePredictionCost`).
 - **`HOLD_TICKS` is 36 (600 ms)**: a TCP retransmit stalls the input stream 200–500 ms, and at 15 the
   room stopped a robot whose driver was still holding the stick (10.6 in yank at 500 ms, 0.03 now).
   ⚠️ Server constant: deploy it.
@@ -327,9 +321,8 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
     Smoke: "turret draw:" (RENDER; `game.ts` cannot be imported there, so its wiring is pinned by
     source).
   - **A LIGHT PREDICTOR CARRIES NO ELEMENTS**, so `elements()` returns `null` (not an empty list)
-    and it keeps the old drawing. That is the honest limit of this fix: Auto picks Full whenever
-    the machine holds `PREDICT_FULL_BUDGET_MS`, and a machine that cannot afford Full cannot
-    afford to predict elements either.
+    and it keeps the old drawing. That is the honest limit of this fix: Full is the default, and a machine that cannot afford it
+    cannot afford to predict elements either.
 - ⚠️ **A RE-TAG IS NOT A TELEPORT.** `displayWorld` SNAPPED an element to the newer snapshot on
   ANY `state.kind` change, which is right for a hopper and wrong for a game whose tags are
   DERIVED from body positions every tick (`derive.ts`): `ground`, `flight` and `element` all

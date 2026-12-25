@@ -71,7 +71,7 @@ import {
   turretLocal,
   turretRadius,
 } from './mounts';
-import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbFlowerInReach, bbFootprint, bbMouths, bbPlacePointLocal, bbRampPlanReach, bbRampPose, mouthAxes } from './robot';
+import { bbFixedAxisLocal, bbFixedFacing, bbFixedLocal, bbFixedPitch, bbFlowerInReach, bbFootprint, bbMouths, bbPlacePointLocal, bbRampPlanReach, bbRampPose, mouthAxes } from './robot';
 import { BB_ALLIANCE_BLUE, ELEMENT_FILL, ELEMENT_LINE } from './draw';
 
 /**
@@ -322,15 +322,15 @@ export function drawBiobuzzRobot(
     }
   } else if (launcher.kind === 'fixed' && pictured) {
     // over a picture: where the FIXED shooter is aimed, from its release
-    const loc = bbFixedLocal(r.spec);
+    const loc = bbFixedLocal(r.spec, bbFixedPitch(r));
     const x = r.pos.x + Math.cos(r.heading) * loc.x - Math.sin(r.heading) * loc.y;
     const y = r.pos.y + Math.sin(r.heading) * loc.x + Math.cos(r.heading) * loc.y;
     drawAimMark(ctx, x, y, r.heading + bbFixedFacing(r.spec), turretRadius(r.spec), loaded);
   } else if (launcher.kind === 'fixed') {
-    // THE FIXED SHOOTER: the turret's own head, with no ring under it, square to its edge and held
-    // at the build's hood angle — the sim's release (`bbFixedLocal`) is this head's lip, an
+    // THE FIXED SHOOTER: the turret's own head, with no ring under it, square to its edge with its
+    // hood where it is now — the sim's release (`bbFixedLocal`) is this head's lip, an
     // import's placed lip included (`bbFixedAxisLocal`, the 3D head's own axis)
-    drawTurret(ctx, r, launcher.mount, r.heading + bbFixedFacing(r.spec), bbFixedHood(r.spec), loaded, null, true, bbFixedAxisLocal(r.spec));
+    drawTurret(ctx, r, launcher.mount, r.heading + bbFixedFacing(r.spec), bbFixedPitch(r), loaded, null, true, bbFixedAxisLocal(r.spec));
   } else if (bbIsTurreted(launcher)) {
     // A DOUBLE turret is TWO INDIVIDUAL turrets, each at its own cell with its own yaw and pitch:
     // turret 0 (`mount`) launches POLLEN, turret 1 (`mount2`) launches NECTAR and wears the

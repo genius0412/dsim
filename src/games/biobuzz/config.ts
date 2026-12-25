@@ -2117,6 +2117,9 @@ export const BB_HOOD_MAX_DEG = 85;
 export const BB_FIXED_HOOD_MIN_DEG = 30;
 export const BB_FIXED_HOOD_MAX_DEG = 80;
 export const BB_FIXED_HOOD_DEFAULT_DEG = 68;
+/** ...and the same travel in radians, where a hood that solves its own angle stops (`bbFixedSolution`) */
+export const BB_FIXED_PITCH_MIN = (BB_FIXED_HOOD_MIN_DEG * Math.PI) / 180;
+export const BB_FIXED_PITCH_MAX = (BB_FIXED_HOOD_MAX_DEG * Math.PI) / 180;
 /** the kit launcher: one 96-mm wheel on a 1:1 motor at 1250 ticks/s (28 PPR ⇒ 2679 rpm). The feed
  * is a continuous windmill whose rate is not published; 0.3 s an element is APPROX. */
 export const BB_FIXED_FLY_DEFAULT: FlywheelSpec = { mode: 'fixed', rpm: [2679], wheelMm: 96, feedS: 0.3 };
@@ -4284,11 +4287,11 @@ export const PREDICT_ELEMENT_RADIUS = 36;
 export const PREDICT_ELEMENT_KEEP_SPEED = 12;
 
 /**
- * The budget one FULL reconcile of 40 ticks may cost (ms) — plan §3.10 and §5's Auto decision.
+ * The budget one FULL reconcile of 40 ticks may cost (ms) — plan §3.10.
  *
- * It is a DECISION THRESHOLD, not an assertion: `probeFullReconcileMs` times one real reconcile
- * during the pre-match countdown and Auto picks Full when the measurement lands under this and
- * Light when it does not. 8 ms is a sixth of a 60 Hz frame on the phone the plan sizes against,
+ * A median reconcile over it in a match earns the player one line naming the lighter mode
+ * (`GameController.notePredictionCost`); nothing is switched. `probeFullReconcileMs` is what the
+ * PERF lanes time against it. 8 ms is a sixth of a 60 Hz frame on the phone the plan sizes against,
  * which leaves the rest of the frame for the renderer.
  */
 export const PREDICT_FULL_BUDGET_MS = 8;
@@ -4309,7 +4312,7 @@ export const PREDICT_WORLD_BUDGET_MS = 12;
 export const PREDICT_LIGHT_BUDGET_MS = 1;
 
 /** how many ticks a reconcile re-steps at most — `MAX_PREDICT_LEAD` in `src/game.ts`, named here
- * because both predictors and the Auto probe are sized against it and neither may import the
+ * because both predictors and the PERF probe are sized against it and neither may import the
  * controller (it is DOM-adjacent and Lane C's). */
 export const PREDICT_MAX_TICKS = 40;
 

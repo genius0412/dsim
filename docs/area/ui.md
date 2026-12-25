@@ -813,8 +813,10 @@ rulings below are theirs, not defaults.
   (`display: none`, `visibility: hidden`): a 3D scene that drew and was then hidden came back blank.
 - **Every picker card carries its robot's picture**, presets included (owner: "I can't see the
   robot"). The 2D robot on Play is sized to the free area (`ResizeObserver`, 96..400px).
-- **A first visit (nothing stored) opens on BIOBUZZ**, web and activity alike; `defaultSettings()`
-  stays DECODE.
+- **BIOBUZZ is the default, Chain Reaction is last** (owner, 2026-12-25). `SEASONS` is the order every
+  picker lists; a list a player reads uses it (or `SEASON_ORDER`), never `GAME_IDS`, whose first entry
+  is the unknown-game fallback and stays DECODE. A first visit and Account's reset start on
+  `newPlayerSettings()`; `defaultSettings()` stays DECODE for the coercers.
 
 ## The first load and screen changes (2026-11-02)
 
@@ -1624,7 +1626,8 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   on `vite preview`. The key is `WRAPPED_SAMPLE_KEY`, read and never written, so it is not in the
   privacy inventory.
 - **The window.** Home's card and the profile menu's row show only inside `wrappedOpen()` (Dec 15 to
-  Feb 1 08:00 UTC) and signed in. The page answers at any time.
+  Jan 15 08:00 UTC, midnight Pacific) and signed in. At the close everything goes (`wrappedClosed()`):
+  `/wrapped` opens Home and the API route is a 404.
 - **The look: match-day posters on a dark stage** (2026-12-13, after the owner called the first cut
   "EXTREMELY bland"). The stage is dark in BOTH themes (category 3: `--ds-stage-bg`,
   `--ds-on-field*`), and so are its controls: the progress bar and `.wr-btn`, not `.ds-btn`. Each card

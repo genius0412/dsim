@@ -14,7 +14,7 @@ import {
   BB_SORT_PASS_S,
   BB_SORT_REVERSE_S,
 } from './config';
-import { bbAutoSorts, bbHasNectarBar, bbHasRampBar, bbIntakeKindOf, bbNectarRejectOf } from './mechs';
+import { bbAutoSorts, bbHasNectarBar, bbHasRampBar, bbIntakeKindOf, bbNectarRejectOf, bbRampEdgeOf } from './mechs';
 import { bbAwardFoul } from './penalties';
 import { bbMouths, bbRampAtBar, bbRampBarToggle, bbRampSettled, mouthAxes } from './robot';
 import type { BbSortEntry } from './state';
@@ -131,9 +131,16 @@ export function bbBarStep(world: World, r: RobotState, cmd: RobotCommand | undef
 /**
  * THE ROBOT-STATE HALF OF "WILL THIS INTAKE TAKE `b`" — `BbIntakeOpts.takes` (`bbIntakeAct`). The
  * spec half is `bbIntakeAccepts`; this adds the bar and the sorter's ignore list.
+ *
+ * `edge` is the mouth asking. A ramp doubles as the bar at its OWN mouth only, so on a robot with one
+ * ramp and two mouths (`bbRampEdgeOf`) the plain sweeper at the other end still takes NECTAR over a
+ * lowered bar. Asked for no mouth in particular (the penalty engine), it answers for the robot.
  */
-export function bbSorterTakes(world: World, r: RobotState, b: Artifact): boolean {
-  if (isNectar(b.color) && bbBarDown(world, r)) return false;
+export function bbSorterTakes(world: World, r: RobotState, b: Artifact, edge?: string): boolean {
+  if (isNectar(b.color) && bbBarDown(world, r)) {
+    const own = bbRampEdgeOf(r.spec);
+    if (!own || edge === own) return false;
+  }
   const q = world.biobuzz?.sorter?.[r.id];
   return !q || !q.some((e) => e.out && e.id === b.id);
 }

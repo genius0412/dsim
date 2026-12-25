@@ -30,6 +30,7 @@ import {
   bbLauncherOf,
   bbLiftOf,
   bbNectarRejectOf,
+  bbRampEdgeOf,
 } from './mechs';
 
 /**
@@ -64,7 +65,7 @@ export const BB_MODE_BLURBS: Record<BbScoreMode, string> = {
   turret: 'Aims itself · fires whatever the intake takes',
   twinturret: 'One POLLEN turret, one NECTAR turret',
   dumper: 'Heaves the whole hopper · turn to aim',
-  fixed: 'Turn to aim, one range',
+  fixed: 'No turret · turn the robot to aim',
 };
 
 /** the label for a resolved LAUNCHER slot. One function so a picker option, a preset card and a
@@ -210,12 +211,13 @@ export function bbSpecSheet(spec: RobotSpec): GameStatTile[] {
   const lift = bbLiftOf(spec);
   const feed = bbIntakeFeedOf(spec);
   const reject = bbNectarRejectOf(spec);
+  const ramp = bbRampEdgeOf(spec);
   const rows: GameStatTile[] = [
-    { label: 'Launcher', value: bbLauncherLabel(launcher), sub: bbLauncherWhere(launcher) },
+    { label: 'Launcher', value: bbLauncherLabel(launcher), sub: bbLauncherWhere(spec, launcher) },
     {
       label: 'Intake',
       value: BB_INTAKE_LABELS[bbIntakeKindOf(spec)],
-      sub: `${mountPhrase(bbIntakeMountOf(spec) ?? BB_DEFAULT_INTAKE_MOUNT)} · ${BB_FEED_LABELS[feed]}`,
+      sub: `${mountPhrase(bbIntakeMountOf(spec) ?? BB_DEFAULT_INTAKE_MOUNT)}${ramp ? `, ramp ${mountPhrase(ramp)}` : ''} · ${BB_FEED_LABELS[feed]}`,
     },
   ];
   // a SORTER is a question only a POLLEN + NECTAR intake has to answer: a POLLEN-only one takes no NECTAR
@@ -237,13 +239,13 @@ export function bbSpecSheet(spec: RobotSpec): GameStatTile[] {
 }
 
 /** where a launcher sits, as a spec-sheet line: a double turret names which turret is where, a
- * fixed shooter its hood, and a single turret or a dumper its one cell. */
-function bbLauncherWhere(launcher: BbLauncherSpec): string {
+ * fixed shooter on a setpoint wheel its one hood angle, and everything else its one cell. */
+function bbLauncherWhere(spec: RobotSpec, launcher: BbLauncherSpec): string {
   if (launcher.kind === 'twinturret' && launcher.mount2) {
     return `POLLEN ${MOUNT_WORDS[launcher.mount]} · NECTAR ${MOUNT_WORDS[launcher.mount2]}`;
   }
   const at = mountPhrase(launcher.mount);
-  return launcher.kind === 'fixed' ? `${at} · ${launcher.hoodDeg}° hood` : at;
+  return launcher.kind === 'fixed' && spec.flywheel ? `${at} · ${launcher.hoodDeg}° hood` : at;
 }
 
 /**
@@ -278,7 +280,7 @@ export function bbStatTiles(spec: RobotSpec): readonly GameStatTile[] {
       label: 'launcher',
       sub: bbIsTurreted(launcher)
         ? bbLauncherMountWords(launcher)
-        : launcher.kind === 'fixed'
+        : launcher.kind === 'fixed' && spec.flywheel
           ? `${MOUNT_WORDS[launcher.mount]} · ${launcher.hoodDeg}° hood`
           : MOUNT_WORDS[launcher.mount],
     },

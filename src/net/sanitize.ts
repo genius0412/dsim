@@ -6,6 +6,7 @@ import { isGameId, type GameId } from '../games/types';
 import { simModuleFor } from '../games/sim';
 import { coerceSpec, coerceAssists, coerceStartPose, DEFAULT_SPEC, DEFAULT_ASSISTS } from '../sim/spawn';
 import { clamp } from '../math';
+import { standardizeSpec } from '../sim/standard';
 
 /**
  * SERVER-SIDE untrusted-input sanitization for the lobby model. Everything a
@@ -49,7 +50,7 @@ export function coerceStartIndex(raw: unknown, game?: GameId): number {
  * server, never taken from the wire. */
 export function sanitizePlayer(raw: unknown, game?: GameId): Omit<LobbyPlayer, 'clientId'> {
   const p = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  const spec = coerceSpec(p.spec, DEFAULT_SPEC, game);
+  const spec = standardizeSpec(coerceSpec(p.spec, DEFAULT_SPEC, game), game);
   return {
     name: coerceName(p.name, 'Driver'),
     // team name/number live on the spec AND the top-level player; keep them in
@@ -86,7 +87,7 @@ export function sanitizePlayerPatch(raw: unknown, current: LobbyPlayer, game?: G
   if ('ready' in p) out.ready = p.ready === true;
   if ('assists' in p) out.assists = coerceAssists(p.assists, current.assists);
   if ('spec' in p) {
-    const spec = coerceSpec(p.spec, current.spec, game);
+    const spec = standardizeSpec(coerceSpec(p.spec, current.spec, game), game);
     out.spec = spec;
     // keep the top-level team fields consistent with the clamped spec
     out.teamName = spec.teamName;

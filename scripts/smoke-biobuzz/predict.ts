@@ -726,7 +726,7 @@ export function predictPerfChecks(check: Check): void {
       `${fullMs.toFixed(2)}ms on this machine (best of ${TIMING_REPS})`,
     );
     check(
-      'the Auto probe measures the same thing the budget is written against',
+      'probeFullReconcileMs measures the same thing the budget is written against',
       Number.isFinite(probe) && probe <= PREDICT_FULL_BUDGET_MS * 3,
       `probe ${probe.toFixed(1)}ms vs a direct replay of ${fullMs.toFixed(2)}ms`,
     );

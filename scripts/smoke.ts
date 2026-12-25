@@ -17387,14 +17387,14 @@ for (const game of ['decode', 'chain', 'biobuzz'] as const) {
   check('world predict source: FULL in a 3D room is the WHOLE game step; BALANCED is the sim3d/predict world',
     game.includes("return this.predicted3d() && this.predictionMode === 'full' && physics3dReady();") &&
       game.replace(/\r\n/g, '\n').includes("want === 'balanced'\n          ? impl.createFullPredictor("));
-  check('world predict source: Auto and the slip rule step Full, then Balanced, then Light',
-    game.includes("this.setPredictionMode('balanced');") && game.includes("? 'balanced' : 'light'") && game.includes("this.setPredictionMode('full');"));
+  check('world predict source: the mode is the player’s: nothing in the match steps it down',
+    !/setPredictionMode\('(full|balanced|light|off)'\)/.test(game) && game.includes('this.setPredictionMode(pref);'));
   check('world predict source: adoptWorld REWINDS the 3D engine in the world tier instead of throwing it away', game.includes('this.worldPredicted() && physics3dImpl().rewindEngineTo(prev, next)'));
   check('world predict source: FULL saves its engine on the snapshot ticks while predicting AND while replaying, so a reconcile is a rollback',
     (game.match(/this\.noteDigest\(\);\s*this\.saveForRollback\(\);/g) ?? []).length === 2 &&
       game.includes('physics3dImpl().saveEngineState(this.world, this.lastServerTick + 1)'));
   check('world predict source: a snapshot that agrees skips the replay, and a full resync is still forced every FULL_RESYNC_EVERY', game.includes('if (this.worldPredicted() && !firstSnap && this.snapshotAgrees(snap))') && game.includes('if (++this.snapsSinceResync >= FULL_RESYNC_EVERY) return false;'));
-  check('world predict source: Auto probes the world step FIRST, then the predictor only if that does not fit', game.includes("this.autoStage === 'world'") && game.includes('this.probeWorldReconcileMs()'));
+  check('world predict source: a rebuilt match goes back to the player’s pick', game.includes('this.predictionMode = this.predictionPref;'));
 }
 // ---- the controller is what game.ts actually runs (GameController needs a DOM) -----------------
 {
@@ -20238,12 +20238,15 @@ const recordDrive: CommandSource = (tick) => {
   const app = readFileSync('src/ui/App.tsx', 'utf8').replace(/\r\n/g, '\n');
   const { LEGACY_SEGMENTS } = await import('./siteroutes.mjs');
   check('wrapped: /wrapped is routed both ways and kept by the static host',
-    app.includes("if (rest.startsWith('/wrapped')) return at('wrapped');") && app.includes("case 'wrapped':\n      return '/wrapped';") && (LEGACY_SEGMENTS as string[]).includes('wrapped'));
+    app.includes("if (rest.startsWith('/wrapped')) return at(wrappedClosed() ? 'home' : 'wrapped');") && app.includes("case 'wrapped':\n      return '/wrapped';") && (LEGACY_SEGMENTS as string[]).includes('wrapped'));
   check('wrapped: the page is a lazy chunk, never a static import',
     app.includes("lazy(() => import('./wrapped/Wrapped'))") && !/^import [^\n]*'\.\/wrapped\/Wrapped'/m.test(app));
   check('wrapped: both entry points hang off `wrappedEntry()` through `useWrappedEntry`',
     app.includes('useWrappedEntry(accountUserId, isAdmin)') && app.includes("wrappedUi.entry === 'signin'") && app.includes('wrapped={') && !app.includes('wrappedOpen()'));
-  check('wrapped: the window opens on Dec 15 and closes before February', !W.wrappedOpen(Date.parse('2026-12-14T23:59:59Z')) && W.wrappedOpen(Date.parse('2026-12-15T00:00:00Z')) && W.wrappedOpen(Date.parse('2027-01-31T12:00:00Z')) && !W.wrappedOpen(Date.parse('2027-02-01T08:00:00Z')));
+  check('wrapped: the window opens on Dec 15 and closes on Jan 15, midnight Pacific', !W.wrappedOpen(Date.parse('2026-12-14T23:59:59Z')) && W.wrappedOpen(Date.parse('2026-12-15T00:00:00Z')) && W.wrappedOpen(Date.parse('2027-01-15T07:59:59Z')) && !W.wrappedOpen(Date.parse('2027-01-15T08:00:00Z')));
+  check('wrapped: at the close the page and its API route go too, not only the entry points',
+    W.wrappedClosed(Date.parse('2027-01-15T08:00:00Z')) && !W.wrappedClosed(Date.parse('2027-01-15T07:59:59Z')) && !W.wrappedClosed(Date.parse('2026-12-01T00:00:00Z')) &&
+      app.includes('wrappedStore.takeSignIn() && !wrappedClosed()') && readFileSync('server/api.ts', 'utf8').includes('if (wrappedClosed()) return json(404'));
   const src = readFileSync('src/ui/wrapped/source.ts', 'utf8');
   check('wrapped: the sample year answers on a local host only',
     src.includes("host !== 'localhost' && host !== '127.0.0.1'") && src.includes('WRAPPED_SAMPLE_KEY'));

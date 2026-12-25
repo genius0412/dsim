@@ -62,7 +62,7 @@ export function OptRow<T extends string | number | boolean>({
    *  stays lit, so the row still says what it will be when it comes back. */
   disabled?: boolean;
   /** the FIRST tile spans the whole row: a recommended default above the choices it picks
-   *  between (Prediction's Auto), so an odd count never strands the last choice alone */
+   *  between (Graphics' Auto), so an odd count never strands the last choice alone */
   lead?: boolean;
 }) {
   const grid = (

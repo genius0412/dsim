@@ -10,7 +10,7 @@ import {
   bbPassTargetOf,
   bbPretendHive,
   bbTurretShotEnters,
-  bbFixedShotEnters,
+  bbFixedShot,
 } from '../play';
 import {
   bbIntakeAct,
@@ -118,7 +118,7 @@ export function elements3dCapture(
     const act = bbIntakeAct(world, rob, {
       lowFlight: true,
       extraReach: bbIntakeExtraReach(rob, world.time),
-      takes: (b) => bbSorterTakes(world, rob, b),
+      takes: (b, edge) => bbSorterTakes(world, rob, b, edge),
     });
     for (const p of act.pull) p.ball.vel = p.vel;
     act.take.forEach((b, k) => {
@@ -271,8 +271,8 @@ export function elements3dAimAndLaunch(
     // the SETPOINT FLYWHEEL's tick, where 2D's stage 5b runs it (nothing for any other build)
     flyStep(rob, cmds.get(rob.id), enabled, world.time, dt);
     if (launcher.kind === 'fixed') {
-      // the FIXED launcher: 2D's own predicate (`bbFixedShotEnters`), against the pretend-up cell
-      shots.set(rob.id, { target, speed: [], lands: [asking && !!pretend && bbFixedShotEnters(pretend, rob, dt)] });
+      // the FIXED launcher: 2D's own (`bbFixedShot`), against the pretend-up cell
+      shots.set(rob.id, bbFixedShot(pretend, rob, target, asking, dt));
     } else if (bbIsTurreted(launcher)) {
       const speed: (number | undefined)[] = [];
       const lands: boolean[] = [];
