@@ -8,7 +8,9 @@ import { driveParams } from '../../src/sim/drivetrain';
 import { decodeFixedAim, decodeFixedRelease } from '../../src/sim/fixedShot';
 import { goalCenter } from '../../src/sim/field';
 import { standardizeSpec } from '../../src/sim/standard';
-import { clampTurretYaw, coerceSandbox, SANDBOX_MASS, SANDBOX_SHOT_PHYSICS, SANDBOX_SHOTS, slewLimitedTurret, solveSpun, spinStep } from '../../src/sim/sandbox';
+import { clampTurretYaw, coerceSandbox, SANDBOX_MASS, SANDBOX_SHOT_PHYSICS, SANDBOX_SHOTS, slewLimitedTurret, solveSpun, spinStep, turretStopTurn } from '../../src/sim/sandbox';
+import { CHAIN_SIM } from '../../src/games/chain/sim';
+import { accelSide } from '../../src/games/chain/state';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { hiveCellTarget } from '../../src/games/biobuzz/elements';
@@ -189,14 +191,41 @@ export function sandboxChecks(check: Check): void {
     check('turret: between its stops it goes back through the middle, never across the gap', Math.abs(at + 110 * DEG) < 1e-9 && far <= 110 * DEG + 1e-9 && through < 0.05, J({ at: at / DEG, far: far / DEG }));
     const inside = shoot('2d', { ...TURRET, sandbox: { shot: 'backspin', turret: stops } }, 44, { heading: 0 });
     const out = shoot('2d', { ...TURRET, sandbox: { shot: 'backspin', turret: { face: 0, left: 45, right: 45 } } }, 44, { heading: 0 });
-    check('turret: a cell inside its travel is scored on, and one outside it is not shot at', inside.scored >= 3 && out.fired === 0 && Math.abs(out.turret + 45) < 0.5, J({ inside, out }));
+    check('turret: a cell inside its travel is scored on; for one past its stop, held fire turns the robot until the turret reaches it, and that scores', inside.scored >= 3 && out.scored >= 3 && Math.abs(out.turret) <= 45.01 && Math.abs(out.turret) > 35, J({ inside, out }));
     const rear = shoot('3d', { ...TURRET, sandbox: { shot: 'backspin', turret: { face: 180, left: 60, right: 60 } } }, 44, { heading: Math.PI / 2 });
     check('turret: one that faces the back scores behind the robot, 3D', rear.scored >= 3, J(rear));
     const g = goalCenter('blue');
     const away = Math.atan2(-g.y, -g.x);
     const dec = decodeShoot({ sandbox: { shot: 'backspin', turret: { face: 0, left: 90, right: 90 } } }, 80, away);
     const decOk = decodeShoot({ sandbox: { shot: 'backspin', turret: { face: 0, left: 90, right: 90 } } }, 80, wrapAngle(away + Math.PI - 1.2));
-    check('turret DECODE: the same: held at its stop with the goal behind it, on the goal inside its travel', dec.fired === 0 && decOk.scored >= 3, J({ dec, decOk }));
+    const tank = decodeShoot({ drivetrain: 'tank', sandbox: { shot: 'backspin', turret: { face: 0, left: 90, right: 90 } } }, 80, away);
+    check('turret DECODE: the same, the goal behind it, on a mecanum and on a tank', dec.scored >= 3 && tank.scored >= 3 && decOk.scored >= 3, J({ dec, tank, decOk }));
+    const own = coerceSpec({ ...DEFAULT_SPEC, sandbox: { shot: 'backspin', turret: { face: 0, left: 90, right: 90 } } }, undefined, 'decode');
+    check('turret: the turn it asks for ends inside the stop, takes the short way, and is none inside the travel or on a turret with no stops',
+      turretStopTurn(own, 0, 1) === 0 && Math.abs(turretStopTurn(own, 0, 120 * DEG) - 34 * DEG) < 1e-9 && Math.abs(turretStopTurn(own, 0, -120 * DEG) + 34 * DEG) < 1e-9 && turretStopTurn(coerceSpec({ ...DEFAULT_SPEC, sandbox: { shot: 'flat' } }, undefined, 'decode'), 0, 3) === 0);
+    // Chain Reaction: auto fire never turns the robot, so a goal past the stop is not shot at; held fire turns it
+    const chain = (held: boolean): { fired: number; turned: number } => {
+      const cw = CHAIN_SIM.createWorld('match', 7, [{ id: 0, alliance: 'blue', spec: coerceSpec({ ...DEFAULT_SPEC, scoreMode: 'turret', sandbox: { shot: 'backspin', turret: { face: 0, left: 40, right: 40 } } }, undefined, 'chain'), assists: { ...DEFAULT_ASSISTS, autoFire: !held }, startIndex: 0 }]);
+      cw.match.phase = 'teleop';
+      cw.match.phaseTimeLeft = 100;
+      const cr = cw.robots[0];
+      cr.pos = { x: 0, y: -40 };
+      cr.heading = accelSide('blue') > 0 ? Math.PI : 0;
+      cr.turretHeading = cr.heading;
+      cr.hopper = ['purple', 'purple', 'purple'];
+      const h0 = cr.heading;
+      let fired = 0;
+      let had = cr.hopper.length;
+      for (let k = 0; k < 150; k++) {
+        CHAIN_SIM.step(cw, SIM_DT, new Map([[0, cmd({ fire: held })]]));
+        if (cr.hopper.length < had) fired += had - cr.hopper.length;
+        had = cr.hopper.length;
+      }
+      return { fired, turned: Math.abs(wrapAngle(cr.heading - h0)) / DEG };
+    };
+    const hold = chain(true);
+    const auto = chain(false);
+    check('turret Chain Reaction: past its stop, held fire turns the robot and shoots; auto fire does neither', hold.fired >= 3 && hold.turned > 60 && auto.fired === 0 && auto.turned < 5, J({ hold, auto }));
   }
 
   // ---- measured numbers ----------------------------------------------------------------------------

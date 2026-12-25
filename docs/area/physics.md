@@ -373,6 +373,9 @@ Rules that bind:
 - **A turret with stops is slewed unwrapped from the middle of its travel** (`turretRange`): between the stops
   it goes back through the middle, never across the gap.
 - **No `SIM_PATCH` bump**: everything is on the spec and absent on every robot that existed before.
+- **A turret with stops gets the chassis's help** (`turretStopTurn`, each game's aim assist): held fire on a
+  goal past a stop turns the robot until the turret reaches it. Without it a DECODE robot at its default
+  start, facing away from its goal with ±90° of turret, held its shot for ever and nothing said why.
 - Where one may play, its capability and its replay format: netcode.md, SANDBOX ROBOTS.
 
 ## Robot spec, builder, and drive feel

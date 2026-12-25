@@ -6,7 +6,7 @@ import { checkGoalEntry } from './goal';
 import { collideBallRect, collideBallStatic, driveIntent, stepFlightBall } from './physics';
 import { decodeImportLaunchZ, decodeImportTurret } from './importedMech';
 import { flyExitSpeed, flyPlannedSpeed } from './flywheel';
-import { shotPower, shotSpin, solveSpun } from './sandbox';
+import { shotPower, shotSpin, solveSpun, turretStopTurn } from './sandbox';
 import { fixedAimTurn } from './aimTurn';
 
 /**
@@ -257,7 +257,13 @@ export function decodeFixedShotScores(r: RobotState, dt: number): boolean {
  */
 export function decodeFixedAimAssist(r: RobotState, cmd: RobotCommand, enabled: boolean, world: { simPatch?: number } = {}): RobotCommand | null {
   if (!enabled || !cmd.fire || !r.aimAssist || r.autoPathActive || r.passive) return null;
-  if (!decodeFixedLauncher(r.spec)) return null;
+  if (!decodeFixedLauncher(r.spec)) {
+    const past = turretStopTurn(r.spec, r.heading, decodeFixedAim(r).yaw);
+    if (past === 0) return null;
+    const turn = fixedAimTurn(r, past);
+    const fwd = clamp(((cmd.leftDrive ?? 0) + (cmd.rightDrive ?? 0)) / 2, -(1 - Math.abs(turn)), 1 - Math.abs(turn));
+    return { ...cmd, rotate: turn, leftDrive: fwd - turn, rightDrive: fwd + turn };
+  }
   const fwd0 = ((cmd.leftDrive ?? 0) + (cmd.rightDrive ?? 0)) / 2;
   if (!C.simPatchAtLeast(world, 4)) {
     // a replay recorded before `SIM_PATCH` 4: the P-controller dead-banded at the flat tolerance,

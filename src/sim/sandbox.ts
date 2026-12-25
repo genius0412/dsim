@@ -166,6 +166,23 @@ export function slewLimitedTurret(spec: RobotSpec, heading: number, now: number,
   return wrapAngle(g.base + clamp(g.now + clamp(g.want - g.now, -maxStep, maxStep), -g.half, g.half));
 }
 
+/** how far inside its stop a turret is brought when the chassis turns to help it, rad (4°) */
+const TURRET_STOP_MARGIN = (4 * Math.PI) / 180;
+
+/**
+ * HOW FAR THE CHASSIS HAS TO TURN for a turret with stops to reach a world yaw, rad, signed; 0 when it is
+ * already inside the travel, and always 0 for a continuous turret. While the driver holds fire on a goal
+ * past a stop, each game's aim assist turns the robot by this much, as it does for a fixed launcher:
+ * otherwise the robot holds its shot and nothing says why. Inside the travel the heading is the driver's.
+ */
+export function turretStopTurn(spec: RobotSpec, heading: number, yaw: number): number {
+  const tr = turretTravel(spec);
+  if (!tr) return 0;
+  const at = wrapAngle(yaw - heading - tr.mid);
+  if (Math.abs(at) <= tr.half) return 0;
+  return Math.sign(at) * (Math.abs(at) - Math.max(tr.half - TURRET_STOP_MARGIN, 0));
+}
+
 // ---- the coercer --------------------------------------------------------------------------------------
 
 const whole = (v: unknown, lo: number, hi: number, d: number): number =>

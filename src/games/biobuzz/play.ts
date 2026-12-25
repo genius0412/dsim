@@ -1,6 +1,6 @@
 import type { Alliance, Artifact, RobotCommand, RobotSpec, RobotState, Vec2, World } from '../../types';
 import * as C from '../../config';
-import { clamp, dcos, dsin, hyp, nextRandom, rot, wrapAngle } from '../../math';
+import { clamp, dcos, dsin, hyp, nextRandom, rot, wrapAngle, datan2 } from '../../math';
 import { solveArtifacts, type SweepFrom } from '../../sim/physicsEngine';
 import { simModuleFor } from '../sim';
 import { stepGroundBall } from '../../sim/physics';
@@ -67,7 +67,7 @@ import {
   mouthAxes,
 } from './robot';
 import { type BiobuzzState, type ScoreTarget, type Vec3 } from './state';
-import { shotSpin, spinStep } from '../../sim/sandbox';
+import { shotSpin, spinStep, turretStopTurn } from '../../sim/sandbox';
 import { flyExitSpeed, flyStep } from '../../sim/flywheel';
 import { fixedAimTurn } from '../../sim/aimTurn';
 
@@ -1614,8 +1614,14 @@ export function bbAimAssist(
   // a replay recorded before `SIM_PATCH` 4 keeps the fixed launcher's old aim: led by the muzzle's
   // spin velocity too, and the dumper's P-controller dead-banded at `BB_FIXED_AIM_TOL_PRE4`
   const pre4 = !C.simPatchAtLeast(world, 4);
-  const want = bbAimHeading(r, bbAimTarget(world, r), pre4);
-  if (want === null) return null; // turreted: the turret does this
+  const target = bbAimTarget(world, r);
+  const want = bbAimHeading(r, target, pre4);
+  if (want === null) {
+    // turreted: the turret does this, unless it has stops (a sandbox robot's) and the cell is past one
+    if (!r.spec.sandbox?.turret) return null;
+    const past = turretStopTurn(r.spec, r.heading, datan2(target.pos.y - r.pos.y, target.pos.x - r.pos.x));
+    return past === 0 ? null : fixedAimTurn(r, past);
+  }
   const err = wrapAngle(want - r.heading);
   const fixed = bbLauncherOf(r.spec, BB_HOOD_DEFAULT_DEG).kind === 'fixed';
   if (fixed && !pre4) return fixedAimTurn(r, err);

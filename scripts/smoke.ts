@@ -45909,7 +45909,7 @@ function fxImportFixed(): RobotSpec {
   );
   check(
     'play: an imported robot DISABLES Solo record, Ranked and Duo record (no "last standard robot" note)',
-    (playSrc.match(/disabled: !multiplayer \|\| (!signedIn \|\| )?importedActive/g) ?? []).length === 3 &&
+    (playSrc.match(/disabled: !multiplayer \|\| (!signedIn \|\| )?unrankedActive/g) ?? []).length === 3 &&
       !playSrc.includes('standardOnly') &&
       !playSrc.includes('importNote'),
   );
@@ -47274,14 +47274,17 @@ function fxImportFixed(): RobotSpec {
     /onImport\?: \(id\?: string\) => void;/.test(modes) &&
       /\{onImport && \(\s*<button className="ds-btn small" onClick=\{\(\) => onImport\(\)\}>\s*Import\s*<\/button>\s*\)\}/.test(modes) &&
       !/<button[^>]*onClick=\{\(\) => onImport\(\)\}/.test(modes.replace(/\{onImport && \([\s\S]*?\n\s*\)\}/, '')));
+  const { SEASON_ORDER: SEASON_ORDER_L } = await import('../src/seasons');
+  check('a game picker lists the games in season order (BIOBUZZ, DECODE, Chain Reaction), not the module order',
+    /SEASON_ORDER\.indexOf\(a\.id\) - SEASON_ORDER\.indexOf\(b\.id\)/.test(readFileSync('src/seasonVisibility.ts', 'utf8')) && SEASON_ORDER_L.join() === 'biobuzz,decode,chain');
   check('A1: every <ModeSelect> call passes onImport only where the importer is open',
     calls.length === 2 && calls.every((c) => /onImport=\{importerOn \? [^\n]*: undefined\}/.test(c)), String(calls.length));
   check('A2: Solo record, Ranked and Duo record stay disabled for an import and show no imported-robot hint',
     !/importedNote|Pick a standard robot/.test(modes) &&
-      /entry\('Solo record', onRecordRun, \{ disabled: !multiplayer \|\| importedActive \}\)/.test(modes) &&
-      /entry\('Duo record', onDuoRecord, \{ disabled: !multiplayer \|\| importedActive \}\)/.test(modes) &&
-      /disabled: !multiplayer \|\| !signedIn \|\| importedActive,/.test(modes) &&
-      /note: !importedActive && multiplayer && !signedIn \? 'Sign in to play ranked' : null/.test(modes));
+      /entry\('Solo record', onRecordRun, \{ disabled: !multiplayer \|\| unrankedActive \}\)/.test(modes) &&
+      /entry\('Duo record', onDuoRecord, \{ disabled: !multiplayer \|\| unrankedActive \}\)/.test(modes) &&
+      /disabled: !multiplayer \|\| !signedIn \|\| unrankedActive,/.test(modes) &&
+      /note: !unrankedActive && multiplayer && !signedIn \? 'Sign in to play ranked' : null/.test(modes));
   check('A3: leaving the game screen by any route leaves the online session too',
     /const sessionLeftScreenRef = useRef\(screen\);\s*useEffect\(\(\) => \{\s*const was = sessionLeftScreenRef\.current;\s*sessionLeftScreenRef\.current = screen;\s*if \(was !== 'game' \|\| screen === 'game'\) return;\s*if \(sessionRef\.current\) leaveSession\(\);/.test(app));
   const { AppBoundary: ShellBoundary } = await import('../src/ui/AppBoundary');
@@ -49947,18 +49950,18 @@ function fxImportFixed(): RobotSpec {
       /lobby\.clientId === ''/.test(branch) && /hostOffRooms\.add\(roomCode\);\s*lobby\.dispose\(\);\s*join\(roomCode,/.test(branch) && !/lobby\.join\(/.test(branch) && !/\.send\(/.test(branch));
     check('L2.7: ...once per room code, and a seated `update` refusal (clientId set) is only a message', /!hostOffRooms\.has\(roomCode\)/.test(branch) && /!spectatingRef\.current/.test(branch));
     check('L2.7: the wire spec falls back to the standard robot when the room is off, read through a ref that handlers registered once can see',
-      /const wireSpec = \(s: GS\): RobotSpec => \(isImportedSpec\(s\.spec\) && \(!sendImport \|\| roomOffNow\(\)\) \? standardRobotFor\(s\) : s\.spec\);/.test(lob) &&
+      /const wireSpec = \(s: GS\): RobotSpec =>\s*\(isImportedSpec\(s\.spec\) && \(!sendImport \|\| roomOffNow\(\)\)\) \|\| \(isSandboxSpec\(s\.spec\) && \(!sendSandbox \|\| roomOffNow\(\)\)\)\s*\? standardRobotFor\(s\)\s*: s\.spec;/.test(lob) &&
         /const sendImport = importedActive && !isRecord && importOk === true && !roomOff;/.test(lob) &&
         /importerOn && importOk === true && !isRecord && !roomOff/.test(lob));
     check('L2.7: a PUBLIC room being created sends the standard robot only to a server that advertises `imports2`',
       /forcedOffRef\.current = hostOffRooms\.has\(roomCode\) \|\| \(creatingRef\.current && listed && signedIn && serverImports2Ref\.current\);/.test(lob) && /serverImports2Ref\.current = c\.includes\(IMPORTS2_CAP\) && !lanActive\(\);/.test(lob));
-    check('L2.7: the host-off line is the agreed one', lob.includes('The host turned imported robots off here, so you are using your last standard robot.') && /\{importedActive && !isRecord && importOk === true && roomOff && <p className="ds-hint">\{IMPORT_HOST_OFF_LINE\}<\/p>\}/.test(lob));
+    check('L2.7: the host-off line is the agreed one', lob.includes('The host allows standard robots only, so you are using your last standard robot.') && /=== true && roomOff\s*\? HOST_STANDARD_ONLY_LINE/.test(lob) && /\{standInLine && <p className="ds-hint">\{standInLine\}<\/p>\}/.test(lob));
     check('L2.2: the lobby may withdraw only from a server that advertises `imports2`', /roomServerHas\(IMPORTS2_CAP\)\.then\(\(ok\) => importVisuals\.setDropSupported\(ok\)\)/.test(lob));
-    check('L2.6: the host row is drawn only where the server holds the setting, the importer is open, and it is not a record or LAN room',
-      /imports: importerOn && importSettingsOk && !isRecord && !lanActive\(\),/.test(lob) && /roomTakesImportedRobots\(\), roomServerHas\(IMPORTS2_CAP\)/.test(srcL('src/net/api.ts')));
+    check('L2.6: the host row is drawn only where the server holds the setting (sandbox robots need no importer), and it is not a record or LAN room',
+      /imports: importSettingsOk && !isRecord && !lanActive\(\),/.test(lob) && /\[roomTakesImportedRobots\(\), roomTakesSandboxRobots\(\), roomServerHas\(IMPORTS2_CAP\)\]/.test(srcL('src/net/api.ts')));
     const scr = srcL('src/ui/RoomScreen.tsx');
-    check('L2.6: the row is Allowed / Not allowed, sends on/off, and Not allowed is disabled with its reason while an import is seated',
-      /<dt>Imported robots<\/dt>/.test(scr) && /'Allowed', \(\) => host\.onSettings\(\{ importedRobots: 'on' \}\)/.test(scr) && /'Not allowed',\s*\(\) => host\.onSettings\(\{ importedRobots: 'off' \}\)/.test(scr) && scr.includes('A driver here is using an imported robot'));
+    check('L2.6: the row is Any / Standard only, sends on/off, and Standard only is disabled with its reason while an imported or sandbox robot is seated',
+      /<dt>Robots<\/dt>/.test(scr) && /'Any', \(\) => host\.onSettings\(\{ importedRobots: 'on' \}\)/.test(scr) && /'Standard only',\s*\(\) => host\.onSettings\(\{ importedRobots: 'off' \}\)/.test(scr) && scr.includes('A driver here is not using a standard robot'));
     check('L2.8: the Outline button is a `ds-seg` (`on` while hidden) in a `ds-segs` group with `aria-pressed`, its label and title naming the player, for another player’s imported robot only',
       /props\.outline && !p\.bot && p\.clientId !== myId && isImportedSpec\(p\.spec\)/.test(scr) && /aria-pressed=\{props\.outline\.isHidden\(p\.clientId\)\}/.test(scr) && scr.includes('aria-label={`Show ${p.name}’s robot as an outline on your screen`}') && scr.includes('title={`Show ${p.name}’s robot as an outline on your screen`}') &&
         /<div className="ds-segs">\s*<button\s+type="button"\s+className=\{`ds-seg\$\{props\.outline\.isHidden\(p\.clientId\) \? ' on' : ''\}`\}\s*aria-pressed=\{props\.outline\.isHidden\(p\.clientId\)\}/.test(scr) && !/className="ds-btn small"\s*aria-pressed=\{props\.outline/.test(scr));

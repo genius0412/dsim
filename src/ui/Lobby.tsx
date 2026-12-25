@@ -472,8 +472,10 @@ export function Lobby({
   const ownLook = useSyncExternalStore(subscribeOwnLook, ownLookNow, ownLookNow);
   /** the spec this client puts on the wire: the active robot, or the standard one standing in for an import or a sandbox robot.
    *  ⚠️ `roomOffNow()` and not `roomOff`: this runs inside handlers registered once, which close over an old render */
-  const wireSpec = (s: GS): RobotSpec => 
-    (isImportedSpec(s.spec) && (!sendImport || roomOffNow())) || (isSandboxSpec(s.spec) && (!sendSandbox || roomOffNow())) ? standardRobotFor(s) : s.spec;
+  const wireSpec = (s: GS): RobotSpec =>
+    (isImportedSpec(s.spec) && (!sendImport || roomOffNow())) || (isSandboxSpec(s.spec) && (!sendSandbox || roomOffNow()))
+      ? standardRobotFor(s)
+      : s.spec;
   // THE OWNER'S OWN LOOK (`ShareOwnLook`): asked once, per device, the first time an imported robot is
   // about to go online. `relays` is whether this room's server holds the look relay at all.
   const shareAnswer = useSyncExternalStore(subscribeShare, getShareOwnLook, getShareOwnLook);
