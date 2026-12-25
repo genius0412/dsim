@@ -1,6 +1,7 @@
 /**
  * THE HIGH SHOOTER, MEASURED (`renderKitShooter.ts`), part of the RENDER lane. `buildTurret` alone is the plain
- * head every tier shares, so these build whole High robots and read the dressed heads off them:
+ * head every tier shares, so these build whole High robots and read the dressed heads off them (a deflector's
+ * are in `deflectorKit.ts`):
  *  (1) nothing the hood carries cuts anything that stands still, at any elevation, on any style;
  *  (2) the hood's pinion and the ring's are IN MESH the whole way: the teeth overlap in depth and
  *      never cut each other;
@@ -19,14 +20,14 @@ import { turretRadius } from '../../src/games/biobuzz/mounts';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 /** a flat list of triangles, nine numbers each, and the mesh each came from */
-interface Tris {
+export interface Tris {
   p: Float64Array;
   names: string[];
   n: number;
 }
 
 const V = new THREE.Vector3();
-function trisOf(roots: readonly THREE.Object3D[], frame: THREE.Matrix4, skip: RegExp | null = null): Tris {
+export function trisOf(roots: readonly THREE.Object3D[], frame: THREE.Matrix4, skip: RegExp | null = null): Tris {
   const list: number[] = [];
   const names: string[] = [];
   const m4 = new THREE.Matrix4();
@@ -68,7 +69,7 @@ function crosses(ax: number, ay: number, az: number, bx: number, by: number, bz:
 }
 
 /** where the edges of `A` cross faces of `B` or the other way round, less what `ok` allows */
-function cuts(A: Tris, B: Tris, ok: (at: readonly [number, number, number], a: string, b: string) => boolean): string[] {
+export function cuts(A: Tris, B: Tris, ok: (at: readonly [number, number, number], a: string, b: string) => boolean): string[] {
   const CELL = 0.5;
   const grid = new Map<string, number[]>();
   const span = (P: Float64Array, o: number, k: number): [number, number] => [Math.min(P[o + k], P[o + 3 + k], P[o + 6 + k]), Math.max(P[o + k], P[o + 3 + k], P[o + 6 + k])];
@@ -109,7 +110,7 @@ function cuts(A: Tris, B: Tris, ok: (at: readonly [number, number, number], a: s
 const pairAt = new Map<string, [number, number, number]>();
 
 /** how near a point comes to a triangle */
-function near(px: number, py: number, pz: number, T: THREE.Triangle): number {
+export function near(px: number, py: number, pz: number, T: THREE.Triangle): number {
   T.closestPointToPoint(V.set(px, py, pz), NEAR);
   return NEAR.distanceTo(V);
 }
@@ -129,7 +130,7 @@ export function shooterKitChecks(check: Check): void {
     const sweep: string[] = [];
     let poses = 0;
     let points = 0;
-    for (const shot of ['backspin', 'topspin', 'flat', 'deflector'] as SandboxShot[]) {
+    for (const shot of ['backspin', 'topspin', 'flat'] as SandboxShot[]) {
       const g = buildRobotGroup(mk({ sandbox: { shot }, ...mech('twinturret', 'left') }), 1, 'red', 'high');
       g.children.filter((o) => o.name === 'bb-turret').forEach((root, which) => {
         const label = `${shot} ${which ? 'NECTAR' : 'POLLEN'}`;
@@ -137,20 +138,18 @@ export function shooterKitChecks(check: Check): void {
         const head = root.userData.head as THREE.Object3D;
         const axle = root.userData.axle as THREE.Object3D;
         const pitch = root.userData.pitch as THREE.Object3D;
-        const node = axle.getObjectByName('bb-deflector');
         const pinion = axle.getObjectByName('bb-kit:hood-pinion')!;
         head.rotation.z = 0;
-        const pivot = node ? node.position : new THREE.Vector3();
         for (let deg = 0; deg <= 80; deg += 5) {
           poses++;
           poseHood(pitch, deg * DEG);
           g.updateMatrixWorld(true);
           const frame = axle.matrixWorld.clone().invert();
-          const up = trisOf(node ? [pitch, node] : [pitch], frame);
-          const still = trisOf([...axle.children.filter((o) => o !== pitch && o !== node && o !== pinion), ...head.children.filter((o) => o !== axle)], frame);
+          const up = trisOf([pitch], frame);
+          const still = trisOf([...axle.children.filter((o) => o !== pitch && o !== pinion), ...head.children.filter((o) => o !== axle)], frame);
           const pin = trisOf([pinion], frame);
           // (1) only what turns about the pivot may touch what holds it, and only at the pivot
-          for (const c of cuts(up, still, (at) => Math.hypot(at[0] - pivot.x, at[2] - pivot.z) < 0.8)) moving.push(`${label} ${deg}°: ${c}`);
+          for (const c of cuts(up, still, (at) => Math.hypot(at[0], at[2]) < 0.8)) moving.push(`${label} ${deg}°: ${c}`);
           for (const c of cuts(pin, still, (at) => Math.hypot(at[0] - pinion.position.x, at[2] - pinion.position.z) < 0.2)) moving.push(`${label} ${deg}°: ${c}`);
           // (2) the teeth
           for (const c of cuts(pin, up, () => false)) teeth.push(`${label} ${deg}°: ${c}`);
@@ -164,17 +163,11 @@ export function shooterKitChecks(check: Check): void {
           const reach = deep(up, pinion.position.x, pinion.position.z, /sector/);
           if (reach > tip - 0.09) teeth.push(`${label} ${deg}°: the sector's nearest tooth is ${(reach - tip).toFixed(3)} from the pinion's tips`);
 
-          // (3) the element: up the rotation axis, round the wheel (or straight up), and away
+          // (3) the element: up the rotation axis, round the wheel, and away
           const R = H.elemR;
           const th = deg * DEG;
           const way: [number, number][] = [];
-          if (shot === 'deflector') {
-            if (deg < 30) continue; // its plate's own range (`bbDeflectorHinge`)
-            const t = (-H.pathR + H.pathR * Math.sin(th)) / Math.cos(th);
-            const zt = H.pathR * Math.cos(th) + t * Math.sin(th);
-            for (let z = -2.6; z < zt; z += 0.25) way.push([-H.pathR, z]);
-            for (let s = 0; s < 6; s += 0.25) way.push([-H.pathR + s * Math.cos(th), zt + s * Math.sin(th)]);
-          } else if (shot !== 'topspin') {
+          if (shot !== 'topspin') {
             for (let z = -2.6; z < 0; z += 0.25) way.push([-H.pathR, z]);
             for (let a = 180; a > 90 + deg; a -= 5) way.push([H.pathR * Math.cos(a * DEG), H.pathR * Math.sin(a * DEG)]);
             for (let s = 0; s < 5; s += 0.25) way.push([-H.pathR * Math.sin(th) + s * Math.cos(th), H.pathR * Math.cos(th) + s * Math.sin(th)]);
@@ -195,8 +188,8 @@ export function shooterKitChecks(check: Check): void {
                 points++;
                 const d = near(x, 0, z, T);
                 // a wheel, and the hood the wheel presses it against, squeeze it by their
-                // compression (a deflector's plate is off the exact line by as much); nothing else reaches into it
-                if (d < R - (tyre ? 0.36 : /^bb-(turret-hood|shot-roller)$/.test(S.names[i]) ? 0.3 : /^bb-deflector/.test(S.names[i]) ? 0.24 * R : 0.06)) {
+                // compression; nothing else reaches into it
+                if (d < R - (tyre ? 0.36 : /^bb-(turret-hood|shot-roller)$/.test(S.names[i]) ? 0.3 : 0.06)) {
                   path.push(`${label} ${deg}°: ${S.names[i]} ${(R - d).toFixed(2)} into it at ${x.toFixed(1)}, ${z.toFixed(1)}`);
                   break;
                 }
@@ -231,7 +224,7 @@ export function shooterKitChecks(check: Check): void {
       });
       disposeRobotGroup(g);
     }
-    check(`robot/shooter: nothing on the hood cuts anything that stands still, 0° to 80° (4 styles, both heads, ${poses} poses)`, moving.length === 0 && poses === 136, [...new Set(moving)].slice(0, 8).join('; '));
+    check(`robot/shooter: nothing on the hood cuts anything that stands still, 0° to 80° (3 styles, both heads, ${poses} poses)`, moving.length === 0 && poses === 102, [...new Set(moving)].slice(0, 8).join('; '));
     check('robot/shooter: the hood\'s pinion is in mesh with its sector the whole way, and no tooth cuts another', teeth.length === 0, [...new Set(teeth)].slice(0, 6).join('; '));
     check(`robot/shooter: a POLLEN and a NECTAR travel their whole path at every hood angle through nothing but the wheels (${points} distances)`, path.length === 0 && points > 1e6, [...new Set(path)].slice(0, 8).join('; '));
     check('robot/shooter: a head turned all the way round clears its own drive', sweep.length === 0, sweep.slice(0, 6).join('; '));

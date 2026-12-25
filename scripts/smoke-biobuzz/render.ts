@@ -306,6 +306,7 @@ import { bbStandoffs } from '../../src/games/biobuzz/scene/kitChassis';
 import { poseHeld } from '../../src/games/biobuzz/scene/renderKit';
 import { BB_HOOD_COMPRESSION } from '../../src/games/biobuzz/config';
 import type { ShotWheel } from '../../src/games/biobuzz/scene/renderKitShooter';
+import { deflectorChecks } from './deflectorKit';
 import { shooterKitChecks } from './shooterKit';
 import { bbCounterRollers, poseHood } from '../../src/games/biobuzz/scene/renderRobots';
 import { bbRampEdgeOf } from '../../src/games/biobuzz/mechs';
@@ -1974,6 +1975,7 @@ export function renderChecks(check: Check): void {
   robotReviewFixChecks(check);
   robotKitChecks(check);
   sandboxHeadChecks(check);
+  deflectorChecks(check);
   shooterKitChecks(check);
   frontBackChecks(check);
   hoodPlateChecks(check);
@@ -3617,12 +3619,14 @@ function robotBayChecks(check: Check): void {
       const shape: string[] = [];
       const closed: string[] = [];
       const staged: string[] = [];
-      const rate = { n: 0, hub: 0, battery: 0, feed: 0, seen: 0, two: 0 };
+      const rate = { n: 0, hub: 0, battery: 0, feed: 0, defl: 0, deflFeed: 0, seen: 0, two: 0 };
       const launchers = [
         ...(['front', 'back', 'left', 'center', 'frontleft', 'backright'] as const).map((mount) => ({ kind: 'turret', mount })),
         ...(['front', 'left'] as const).flatMap((mount) => [{ kind: 'dumper', mount }, { kind: 'fixed', mount }]),
         { kind: 'twinturret', mount: 'right', mount2: 'left' },
         { kind: 'twinturret', mount: 'front', mount2: 'back' },
+        // a deflector has its wheel, motor and servos in the body too
+        ...[['turret', 'center'], ['turret', 'left'], ['fixed', 'front'], ['twinturret', 'left']].map(([kind, mount]) => ({ kind, mount, mount2: 'right', deflector: true })),
       ];
       for (const drivetrain of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const)
         for (const [length, width] of [[13.5, 14.5], [15, 17], [18, 14.5], [18, 18]] as const)
@@ -3631,7 +3635,7 @@ function robotBayChecks(check: Check): void {
               for (const [li, launcher] of launchers.entries()) {
                 const lift = [null, 'back', 'left', 'frontright'][(li + heightIn / 2) % 4];
                 const kind = (li + length) % 2 ? 'ramp' : 'sweeper';
-                const spec = mk({ drivetrain, length, width, heightIn, intakeMount, bbMech: { launcher: { hoodDeg: 45, ...launcher }, lift: lift ? { kind: 'vslide', mount: lift } : null, intake: { kind } } });
+                const spec = mk({ drivetrain, length, width, heightIn, intakeMount, ...('deflector' in launcher ? { sandbox: { shot: 'deflector' as const } } : {}), bbMech: { launcher: { hoodDeg: 45, ...launcher }, lift: lift ? { kind: 'vslide', mount: lift } : null, intake: { kind } } });
                 const tag = `${drivetrain} ${spec.length}x${spec.width}x${heightIn} ${intakeMount} ${kind} ${launcher.kind}@${launcher.mount} ${lift ?? ''}`;
                 const U = bbUpperBody(spec);
                 const lay = bbBodyLayout(spec);
@@ -3643,14 +3647,16 @@ function robotBayChecks(check: Check): void {
                 if (lay.hubs.length) rate.hub++;
                 if (lay.hubs.length > 1) rate.two++;
                 if (lay.battery) rate.battery++;
-                if (lay.lanes.length) rate.feed++;
+                const defl = 'deflector' in launcher;
+                if (defl) rate.defl++;
+                if (lay.lanes.length) rate[defl ? 'deflFeed' : 'feed']++;
                 if (lay.motors.length !== 4) bad.push(`${tag}: ${lay.motors.length} motors`);
                 const parts = bbBodyBoxes(lay);
                 parts.forEach((a, i) => {
                   const [x0, x1, y0, y1, , z1] = a.b;
                   if (x0 < -spec.length / 2 || x1 > spec.length / 2 || y0 < -spec.width / 2 || y1 > spec.width / 2) bad.push(`${tag}: ${a.what} outside the frame`);
                   if (!a.what.startsWith('lane') && z1 > U.z1 - BB_BODY_TOP_T + 1e-6) bad.push(`${tag}: ${a.what} in the top plate`);
-                  for (const b of parts.slice(i + 1)) if (a.what !== b.what && !(a.what.startsWith('lane') && b.what.startsWith('lane')) && boxesHit(a.b, b.b, 0)) bad.push(`${tag}: ${a.what} in ${b.what}`);
+                  for (const b of parts.slice(i + 1)) if (a.what !== b.what && !['lane', 'shooter'].some((k) => a.what.startsWith(k) && b.what.startsWith(k)) && boxesHit(a.b, b.b, 0)) bad.push(`${tag}: ${a.what} in ${b.what}`);
                 });
                 // the feed, its guides and rollers, the hubs and the battery against a mouth's 48 mm second stage
                 for (const m of bbMouths(spec)) {
@@ -3695,10 +3701,10 @@ function robotBayChecks(check: Check): void {
                 const tp = bbTopPlate(spec, 'low');
                 if ([...tp.pockets, ...tp.bores].reduce((t, P) => t + areaOf(P), 0) < 0.12 * areaOf(tp.outline)) closed.push(`${tag}: a top plate with ${tp.pockets.length} pockets`);
               }
-      const says = `${rate.n} builds: a hub on ${rate.hub} (two on ${rate.two}), a battery on ${rate.battery}, a feed on ${rate.feed}, ${rate.seen} hub openings`;
+      const says = `${rate.n} builds: a hub on ${rate.hub} (two on ${rate.two}), a battery on ${rate.battery}, a feed on ${rate.feed} of ${rate.n - rate.defl}, and on ${rate.deflFeed} of ${rate.defl} deflectors, ${rate.seen} hub openings`;
       check(`robot/body: nothing in the body stands in anything else in it, inside the frame and under the top plate, four drive motors on every build (${rate.n} builds)`, bad.length === 0 && rate.n > 2000, [...new Set(bad)].slice(0, 5).join('; ') || says);
       check('robot/body: the feed, the hubs and the battery keep clear of the 48 mm second stage behind every mouth', staged.length === 0, `${staged.length}: ${staged.slice(0, 4).join('; ')}`);
-      check('robot/body: a Control Hub on ≥ 95 % of builds, a battery on ≥ 85 %, a feed on ≥ 95 %', rate.hub >= rate.n * 0.95 && rate.battery >= rate.n * 0.85 && rate.feed >= rate.n * 0.95, says);
+      check('robot/body: a Control Hub on ≥ 95 % of builds, a battery on ≥ 85 %, a feed on ≥ 95 % (≥ 65 % of deflectors, whose wheel can leave no way in)', rate.hub >= rate.n * 0.95 && rate.battery >= rate.n * 0.85 && rate.feed >= (rate.n - rate.defl) * 0.95 && rate.deflFeed >= rate.defl * 0.65, says);
       check('robot/body plates: both sides rise to the upper deck, lap the pod plate, and slope down at an intake edge and nowhere else', shape.length === 0, shape.slice(0, 4).join('; '));
       check('robot/body plates: a side over 2.5 in tall is ≥ 25 % open and the top plate ≥ 12 % on at least 9 builds in 10', closed.length <= rate.n * 0.1, `${closed.length}: ${closed.slice(0, 4).join('; ')}`);
       const presets = [...BB_PRESETS, ...BB_STARTER_BOTS].map((q) => coerceBiobuzzSpec(q as RobotSpec));
@@ -4014,7 +4020,7 @@ function sandboxHeadChecks(check: Check): void {
           const g = buildRobotGroup(spec, 1, 'red', detail);
           if (shot === 'backspin') standard = trisOf(g);
           else if (detail === 'low' && trisOf(g) > standard) cost.push(`${label}: ${trisOf(g)} > ${standard}`);
-          if (meshesOf(g).some((m) => m.name === 'bb-kit:hood-sector') !== (detail === 'high')) kit.push(label);
+          if (meshesOf(g).some((m) => /^bb-kit:(hood-sector|tilt-gear|tilt-rod-bar)$/.test(m.name)) !== (detail === 'high')) kit.push(label);
           let which: 0 | 1 = 0;
           for (const root of g.children.filter((o) => o.name === 'bb-turret' || o.name === 'bb-fixed-shooter')) {
             heads++;
@@ -4026,7 +4032,7 @@ function sandboxHeadChecks(check: Check): void {
               const was = armGeo.get(m.geometry);
               // Low's no spin head stands in the backspin one's own plates
               const same = detail === 'low' && /^(backspin|flat)(backspin|flat)$/.test(`${was}${shot}`);
-              if (/side-plate$|bb-shot|deflector/.test(m.name) && was && was !== shot && !same) shared.push(`${label}: ${m.name} is ${was}'s`);
+              if (/side-plate$|bb-shot|defl/.test(m.name) && was && was !== shot && !same) shared.push(`${label}: ${m.name} is ${was}'s`);
               if (!was) armGeo.set(m.geometry, shot);
             }
             for (const deg of [20, 30, 45, 60, 80]) {
@@ -4064,6 +4070,8 @@ function sandboxHeadChecks(check: Check): void {
               poseHood(pitch, th);
               g.updateMatrixWorld(true);
               const at = (o: THREE.Object3D): THREE.Vector3 => axle.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+              // a deflector's wheel is not on the head (`deflectorKit.ts`)
+              if (shot === 'deflector') continue;
               const tyres = meshesOf(axle).filter((o) => o.name === 'bb-turret-flywheel').map(at);
               if (tyres.length !== 1 || Math.abs(tyres[0].y) > 1e-9) {
                 wheels.push(`${label}: ${tyres.length} flywheels`);
@@ -4072,8 +4080,7 @@ function sandboxHeadChecks(check: Check): void {
               const press = BB_FLYWHEEL_R + H.elemR - BB_HOOD_COMPRESSION;
               // its height over the element as that leaves, square to the shot
               const over = (tyres[0].x + H.pathR * Math.sin(th)) * -Math.sin(th) + (tyres[0].z - H.pathR * Math.cos(th)) * Math.cos(th);
-              if (shot !== 'deflector' && Math.abs(over - (shot === 'topspin' ? press : -press)) > 1e-6) wheels.push(`${label} at ${deg}°: the wheel is ${over.toFixed(2)} over the element`);
-              if (shot === 'deflector' && Math.abs(tyres[0].x + H.pathR - press) > 1e-6) wheels.push(`${label}: the wheel is not in front of the feed`);
+              if (Math.abs(over - (shot === 'topspin' ? press : -press)) > 1e-6) wheels.push(`${label} at ${deg}°: the wheel is ${over.toFixed(2)} over the element`);
               if (shot === 'topspin' && !pitch.getObjectByName('bb-shot-guide')) wheels.push(`${label}: no guide under the element`);
               if (shot === 'flat') {
                 // three of them, touching the arc the element's back runs on, between the feed and the exit
