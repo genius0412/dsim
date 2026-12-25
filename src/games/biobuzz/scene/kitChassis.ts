@@ -1,7 +1,7 @@
 /**
- * THE HIGH CHASSIS: the side plates' machined finish and hardware, the pocketed deck and its smoked
- * covers, the end panels, the front chevron, the Box Tube and the dumper. High, Ultra and Extreme
- * only, in the bay's lazy chunk; `renderKit.ts`'s `dressRobot` calls it.
+ * THE HIGH CHASSIS: the pod plates' and the upper body's machined finish and hardware, the end
+ * plates, the Box Tube and the dumper. High, Ultra and Extreme only, in the bay's lazy
+ * chunk; `renderKit.ts`'s `dressRobot` calls it.
  *
  * THE RULE (owner, 2026-12-25: "The details are extremely forced"): every part here holds, turns,
  * guides or drives something you can see, and joins what it holds. The layout of a plate is
@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import type { RobotSpec } from '../../../types';
+import { chassisFill } from '../../../config';
 import { clampCosmetics } from '../../../cosmetics';
 import {
   BB_BOX_TUBE_DRUM_R,
@@ -20,37 +21,28 @@ import {
   bbBodyLift,
   BB_DUMP_SEAT_PITCH,
   BB_LAUNCH_Z0,
-  bbHead,
 } from '../config';
-import { bbShooterEdgeOf, edgeGeom, turretRadius, type BbMountPos } from '../mounts';
-import { bbIsTurreted, bbLauncherOf } from '../mechs';
-import { bbSpecKey } from '../specKey';
-import { bbChassisKeepOuts, bbFrontMarks, bbRailGaps, bbRailSegments } from '../parts';
+import { bbShooterEdgeOf, edgeGeom, type BbMountPos } from '../mounts';
+import { bbMarkDeck, bbShapeKey } from '../parts';
 import {
-  BB_DECK_T,
-  BB_DRIVE_MOTOR,
   BB_PLATE_BAND,
   BB_PLATE_T,
-  BB_RAKE_X,
-  BB_RAKE_Z,
   BB_SIDE_PLATE_Z,
   BB_SIGN_H,
   BB_SIGN_W,
-  BB_TOP_CAP_Z,
-  bbCapSpan,
-  bbTopCapBand,
-  intakeArmKeepOuts,
-  MM,
-  SCREW,
-  solidMat,
-  BB_PROUD,
   type BbPt,
-  bbDeckOutline,
-  bbEndBars,
-  bbGuardBand,
+  bbEndPockets,
   bbInnerHalfWidth,
   bbRakes,
+  BB_BODY_T,
+  BB_BODY_TOP_T,
+  bbBodyLayout,
+  bbBodyPlates,
+  bbPodTop,
   bbSidePlate,
+  boxesHit,
+  bbBodyBoxes,
+  platePath,
   bbSidePlateWheels,
   butterflyTraction,
   chamferBoxAt,
@@ -64,6 +56,8 @@ import {
   trussCell,
   turnedPart,
 } from './renderRobots';
+import { bayParts, motorParts, printedParts } from './renderBay';
+import { bbTurretDrives } from './renderKitShooter';
 import { heldSite, type HeldSite, kitMat, mixMat, paint, PRINT, rod, STEEL } from './renderKit';
 
 const f = (v: number): string => v.toFixed(3);
@@ -87,7 +81,7 @@ function machined(g: THREE.BufferGeometry, ax: 0 | 1 | 2): THREE.BufferGeometry 
 const DARK_STEEL = '#565d66';
 /** a button-head screw standing on a face at `at`, out along `s`·axis */
 function bolt(at: readonly [number, number, number], ax: 'x' | 'y' | 'z', s: 1 | -1, r = 0.15): THREE.BufferGeometry {
-  const g = turnedPart([[0, r], [0.08, r * 0.62], [0.08, 0]], 9).rotateZ(Math.PI / 2);
+  const g = turnedPart([[0, r], [0.08, r * 0.62], [0.08, 0]], 6).rotateZ(Math.PI / 2);
   if (s < 0) g.rotateX(Math.PI);
   if (ax === 'x') g.rotateZ(-Math.PI / 2);
   else if (ax === 'z') g.rotateX(Math.PI / 2);
@@ -115,7 +109,7 @@ export function bbStandoffs(spec: RobotSpec): BbPt[] {
   const tr = spec.drivetrain === 'butterfly' ? wheels.flatMap((w) => butterflyTraction(spec, w.x) ?? []).map((t) => ({ x: t.x, r: 1.95 })) : [];
   const all = [...wheels.map((w) => ({ ...w, z: w.r })), ...tr.map((t) => ({ ...t, z: t.r }))];
   const hl = spec.length / 2;
-  const top = BB_SIDE_PLATE_Z[1] - BB_PLATE_BAND / 2;
+  const top = BB_SIDE_PLATE_Z[1] - BB_PLATE_BAND / 2 - 0.05;
   const bot = BB_SIDE_PLATE_Z[0] + BB_PLATE_BAND / 2;
   const [front, rear] = bbRakes(spec);
   const at: BbPt[] = [[0, bot], [hl - 0.5, bot], [-hl + 0.5, bot], [0, top]];
@@ -131,6 +125,7 @@ function plateParts(spec: RobotSpec): THREE.BufferGeometry[] {
   const hl = spec.length / 2;
   const { bosses } = bbSidePlate(spec, 'high');
   const off = bbStandoffs(spec);
+  const B = bbBodyLayout(spec).box;
   const gap = hw - BB_PLATE_T - (bbInnerHalfWidth(spec) + BB_PLATE_T);
   const out: THREE.BufferGeometry[] = [];
   const classic = clampCosmetics(spec).plate === 'classic';
@@ -146,292 +141,162 @@ function plateParts(spec: RobotSpec): THREE.BufferGeometry[] {
     for (const b of bosses) {
       // the axle's flanged bearing, and the hex shaft in it
       const race = (r0: number, r1: number, t: number, hex: string): THREE.BufferGeometry =>
-        paint(turnedPart([[t, 0], [t, r0], [t, r1 - 0.03], [t - 0.03, r1], [0, r1]].reverse().map(([a, r]): [number, number] => [a, r]), 18).rotateZ(s > 0 ? Math.PI / 2 : -Math.PI / 2).translate(b.u, s * hw, b.v), hex);
+        paint(turnedPart([[t, 0], [t, r0], [t, r1 - 0.03], [t - 0.03, r1], [0, r1]].reverse().map(([a, r]): [number, number] => [a, r]), 12).rotateZ(s > 0 ? Math.PI / 2 : -Math.PI / 2).translate(b.u, s * hw, b.v), hex);
       out.push(race(0.1, 0.42, 0.06, '#dfe3e7'), race(0.1, 0.29, 0.075, '#43494f'));
       out.push(paint(rod(0.17, 0.2, 'y', b.u, s * (hw + 0.02), b.v, 6), '#c9ced4'));
     }
-    // the sign's own panel, a plain sheet
-    const w = BB_SIGN_W / 2 + (classic ? 0.36 : 0);
-    const h = BB_SIGN_H / 2 + (classic ? 0.05 : 0);
-    out.push(machined(chamferBoxAt(w * 2, 0.045, h * 2, 0, s * (hw - 0.0025), zs, 0.01), 1));
-    if (classic) for (const u of [1, -1]) for (const v of [1, -1]) out.push(bolt([u * (BB_SIGN_W / 2 + 0.19), s * (hw + 0.02), zs + v * 0.95], 'y', s, 0.12));
+    // the bolts through the pod plate's top band and the upper plate behind it
+    if (B && Math.abs(hw - Math.abs(s > 0 ? B.y1 : B.y0)) < 1) {
+      const n = Math.max(2, Math.round((B.x1 - B.x0 - 1) / 2.6));
+      for (let i = 0; i <= n; i++) out.push(bolt([B.x0 + 0.5 + ((B.x1 - B.x0 - 1) * i) / n, s * hw, bbPodTop(spec) - 0.21], 'y', s, 0.14));
+    }
+    // the sign's frame is printed (`signFrames`); its screws
+    if (!classic) continue;
+    for (const u of [1, -1]) for (const v of [1, -1]) out.push(bolt([u * (BB_SIGN_W / 2 + 0.15), s * (hw + 0.11), zs + v * (v > 0 ? 0.85 : 1.1)], 'y', s, 0.1));
   }
   return out;
 }
 
-// ── the deck ─────────────────────────────────────────────────────────────────────────────────
-
-interface Rect {
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
+/** the frames round the two signs, their top corners cut */
+function signFrames(spec: RobotSpec): THREE.BufferGeometry[] {
+  if (clampCosmetics(spec).plate !== 'classic') return [];
+  const hw = spec.width / 2;
+  const [iw, ih] = [BB_SIGN_W / 2, BB_SIGN_H / 2];
+  const [w, h] = [iw + 0.3, ih + 0.24];
+  const frame: BbPt[] = [[-w, -h], [w, -h], [w, h - 0.4], [w - 0.4, h], [0.4 - w, h], [-w, h - 0.4]];
+  return ([1, -1] as const).map((s) => slabXZ(frame, [[[-iw, -ih], [iw, -ih], [iw, ih], [-iw, ih]]], 0.12, s > 0 ? hw - 0.01 : -hw - 0.11, 0.03).translate(0, 0, BB_DECK_Z / 2));
 }
-/** a deck pocket cell's smallest side, its margin inside the frame's ends, and the web between two (in) */
-const WIN_MIN = 1.5;
-const WIN_END = 1.2;
-const WIN_WEB = 0.55;
-/** the flange of deck a turret's ring is bolted to */
-const RING_FLANGE = 0.35;
 
-/** what stands on the deck: discs (a turret's ring) and plan rectangles (everything else) */
-function standing(spec: RobotSpec): { discs: { x: number; y: number; r: number }[]; boxes: Rect[] } {
-  const discs: { x: number; y: number; r: number }[] = [];
-  const boxes: Rect[] = [];
-  const turreted = bbIsTurreted(bbLauncherOf(spec, 0));
-  for (const k of bbChassisKeepOuts(spec)) {
-    if (k.z0 > BB_DECK_Z + 0.05 || k.z1 < BB_DECK_Z - BB_DECK_T) continue;
-    if (k.r !== undefined && turreted) discs.push({ x: k.cx, y: k.cy, r: k.r + RING_FLANGE });
-    else {
-      // a fixed shooter's keep-out is its ring's disc; what stands there is the square riser
-      const hx = (k.r !== undefined ? k.r * 0.7 : k.hx!) + 0.5;
-      const hy = (k.r !== undefined ? k.r * 0.7 : k.hy!) + 0.5;
-      boxes.push({ x0: k.cx - hx, x1: k.cx + hx, y0: k.cy - hy, y1: k.cy + hy });
+// ── the upper body ────────────────────────────────────────────────────────────────────────────
+
+/** THE BODY'S METAL: the two rising side plates, what ties them, and the brackets
+ *  the motors and the top plate are bolted to */
+function bodyParts(spec: RobotSpec): THREE.BufferGeometry[] {
+  const lay = bbBodyLayout(spec);
+  const B = lay.box;
+  const out: THREE.BufferGeometry[] = [];
+  const inner = bbInnerHalfWidth(spec);
+  const hw = spec.width / 2;
+  const boxed = spec.drivetrain === 'swerve' || spec.drivetrain === 'xdrive';
+  // a motor's face plate, bolted to the side plate beside it
+  for (const m of lay.motors) {
+    const wall = boxed ? hw - BB_PLATE_T : inner;
+    const y0 = Math.abs(m.y) - 0.78;
+    const [w, c] = [wall - y0, (wall + y0) / 2];
+    out.push(machined(chamferBoxAt(0.12, w, 1.56, m.x - m.dir * 0.06, m.sy * c, m.z, 0), 0));
+    for (const [y, z] of [[0.5, 0.5], [-0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]]) out.push(bolt([m.x - m.dir * 0.12, m.y + y, m.z + z], 'x', m.dir > 0 ? -1 : 1, 0.09));
+  }
+  if (!B) return out;
+  const zt = B.z1 - BB_BODY_TOP_T;
+  for (const p of bbBodyPlates(spec, 'high')) {
+    const face = p.y - p.s * BB_BODY_T;
+    out.push(machined(plateExtrude(platePath(p), BB_BODY_T, 0.03, 4).rotateX(Math.PI / 2).translate(0, p.s > 0 ? p.y : p.y + BB_BODY_T, 0), 1));
+    // angle brackets tie it to the top plate, and to the lid where it stands on one
+    const [f, r] = lay.run;
+    const xs = [B.x0 + r + 0.75, (B.x0 + r + B.x1 - f) / 2, B.x1 - f - 0.75];
+    const clear = (x: number, z: number): boolean => ![...bbBodyBoxes(lay).map((q) => q.b), ...(lay.tube ? [[lay.tube.x0, lay.tube.x1, lay.tube.y0, lay.tube.y1, 0, 99] as const] : [])].some((q) => boxesHit([x - 0.4, x + 0.4, Math.min(face, face - p.s * 0.6), Math.max(face, face - p.s * 0.6), z - 0.6, z + 0.6], [...q] as [number, number, number, number, number, number], 0));
+    for (const x of xs) {
+      if (clear(x, zt - 0.3)) {
+        out.push(machined(chamferBoxAt(0.7, 0.55, 0.1, x, face - p.s * 0.275, zt - 0.05, 0), 2), machined(chamferBoxAt(0.7, 0.1, 0.5, x, face - p.s * 0.05, zt - 0.34, 0), 1));
+        out.push(bolt([x, face - p.s * 0.32, B.z1], 'z', 1, 0.14));
+      }
+      if (hw - Math.abs(p.y) > 1 && clear(x, BB_DECK_Z + 0.3)) out.push(machined(chamferBoxAt(0.7, 0.55, 0.1, x, face - p.s * 0.275, BB_DECK_Z + 0.05, 0), 2), machined(chamferBoxAt(0.7, 0.1, 0.5, x, face - p.s * 0.05, BB_DECK_Z + 0.34, 0), 1));
     }
+    for (const [x, z] of lay.ties) out.push(bolt([x, p.y, z], 'y', p.s, 0.15));
   }
-  // the chevron is painted on the deck, so there is deck under it
-  const a = bbFrontMarks(spec).arrow;
-  if (a) boxes.push({ x0: a.base - 0.25, x1: a.apex + 0.1, y0: a.cy - a.half - 0.25, y1: a.cy + a.half + 0.25 });
-  return { discs, boxes };
-}
-
-/** `r` less every box, as rectangles with a web between them */
-function carve(r0: Rect, boxes: readonly Rect[]): Rect[] {
-  let free = [r0];
-  for (const b of boxes) {
-    free = free
-      .flatMap((r) => {
-        if (b.x1 <= r.x0 || b.x0 >= r.x1 || b.y1 <= r.y0 || b.y0 >= r.y1) return [r];
-        const x0 = Math.max(r.x0, b.x0) + WIN_WEB / 2;
-        const x1 = Math.min(r.x1, b.x1) - WIN_WEB / 2;
-        return [
-          { ...r, x1: b.x0 - WIN_WEB / 2 },
-          { ...r, x0: b.x1 + WIN_WEB / 2 },
-          { x0, x1, y0: r.y0, y1: b.y0 },
-          { x0, x1, y0: b.y1, y1: r.y1 },
-        ];
-      })
-      .filter((r) => r.x1 - r.x0 >= WIN_MIN && r.y1 - r.y0 >= WIN_MIN);
-  }
-  return free;
-}
-
-const WINDOWS = new Map<string, BbPt[][]>();
-/** THE DECK'S POCKETS over the bay, in the side plates' language: a turret's ring is a boss with a
- *  web to each corner of its half of the deck, and what is left is a zigzag truss. Clear of
- *  everything that stands on it. CCW, unfilleted, in the robot frame. EXPORTED for the RENDER lane. */
-export function bbDeckWindows(spec: RobotSpec): BbPt[][] {
-  const key = bbSpecKey(spec);
-  const hit = WINDOWS.get(key);
-  if (hit) return hit;
-  const hl = spec.length / 2 - WIN_END;
-  const hy = bbInnerHalfWidth(spec) - 0.25;
-  const { discs, boxes } = standing(spec);
-  const full: Rect = { x0: -hl, x1: hl, y0: -hy, y1: hy };
-  let zones: { r: Rect; d?: (typeof discs)[number] }[] = [{ r: full, d: discs[0] }];
-  if (discs.length > 1) {
-    // each turret owns the half of the bay on its side
-    const ax = Math.abs(discs[0].y - discs[1].y) >= Math.abs(discs[0].x - discs[1].x) ? 'y' : 'x';
-    const mid = (discs[0][ax] + discs[1][ax]) / 2;
-    zones = discs.map((d) => ({ d, r: d[ax] > mid ? { ...full, [`${ax}0`]: mid + WIN_WEB / 2 } : { ...full, [`${ax}1`]: mid - WIN_WEB / 2 } }));
-  }
-  const out: BbPt[][] = [];
-  for (const { r: zone, d } of zones) {
-    const at = (r: Rect): boolean => !!d && d.x > r.x0 && d.x < r.x1 && d.y > r.y0 && d.y < r.y1;
-    // a disc whose centre is outside the piece it cuts is cut as its box
-    const cut = carve(zone, boxes).flatMap((r) => (d && !at(r) ? carve(r, [{ x0: d.x - d.r, x1: d.x + d.r, y0: d.y - d.r, y1: d.y + d.r }]) : [r]));
-    for (const r of cut) {
-      const w = r.x1 - r.x0;
-      const h = r.y1 - r.y0;
-      if (d && at(r)) out.push(...trussCell([r.x0, r.x1, r.y0, r.y1], { u: d.x, v: d.y, r: d.r }, 0, 12, WIN_WEB));
-      else if (w >= h) out.push(...trussCell([r.x0, r.x1, r.y0, r.y1], null, Math.max(1, Math.round((w / h) * 0.9)), 1, WIN_WEB));
-      // taller than wide: the same zigzag, turned
-      else out.push(...trussCell([r.y0, r.y1, r.x0, r.x1], null, Math.max(1, Math.round((h / w) * 0.9)), 1, WIN_WEB).map((P) => P.map(([u, v]): BbPt => [v, u]).reverse()));
+  // round tubes across, between the plates
+  for (const [x, z] of lay.ties) out.push(post(0.2, B.y1 - B.y0 - 2 * BB_BODY_T, x, (B.y0 + B.y1) / 2, z));
+  // the arms that hold a feed's roller shafts, from its cheeks
+  for (const l of lay.lanes)
+    for (const r of l.rollers) {
+      const p = l.path[r.k];
+      const from: BbPt = lay.lanes.length > 1 && l.rollers[0].d === l.rollers[l.rollers.length - 1].d ? [r.d, zt - 0.35] : [p.d + p.n[0] * Math.min(0.7, p.c), Math.min(p.z + p.n[1] * Math.min(0.7, p.c), zt - 0.36)];
+      for (const s of [1, -1]) out.push(machined(armPlate(from, [r.d, r.z]).translate(0, (s > 0 ? r.v + l.half + 0.1 : r.v - l.half - 0.22), 0).rotateZ(Math.atan2(l.dir[1], l.dir[0])), l.dir[0] ? 1 : 0));
     }
-  }
-  const kept = out.filter((P) => P.reduce((t, a, i) => t + a[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * a[1], 0) > 1.4);
-  if (WINDOWS.size > 128) WINDOWS.clear();
-  WINDOWS.set(key, kept);
-  return kept;
+  return out;
 }
-const deckHoles = (spec: RobotSpec): BbPt[][] => bbDeckWindows(spec).map((w) => filletPoly(w, 0.3, 3));
-
-/** the bore a turret's ring is fed through (`buildTurret`'s own radius) */
-function feedBores(spec: RobotSpec): { x: number; y: number; r: number }[] {
-  const ring = turretRadius(spec);
-  return standing(spec).discs.map((d, i) => ({ x: d.x, y: d.y, r: Math.min(bbHead(i > 0 ? 1 : 0).elemR + 0.25, Math.max(0.2, ring - 0.45)) }));
-}
-const deckKey = (spec: RobotSpec): string => `D${bbRakes(spec)}|${bbDeckWindows(spec).map((w) => w.map((p) => p.map(f).join(':')).join(';')).join(',')}`;
-
-/** High's deck, in place of the plain slab: the same outline and planes, pocketed over the bay, and
- *  the same corner guards with their edges broken (`buildFrame`) */
-export function kitDeck(spec: RobotSpec): { key: string; parts: () => THREE.BufferGeometry[] } {
-  return {
-    key: deckKey(spec),
-    parts: () => {
-      const bores = feedBores(spec).map((h) => Array.from({ length: 32 }, (_, i): BbPt => [h.x + h.r * Math.cos((i / 16) * Math.PI), h.y + h.r * Math.sin((i / 16) * Math.PI)]));
-      const parts = [slab(bbDeckOutline(spec), [...deckHoles(spec), ...bores], BB_DECK_T, 0.05).translate(0, 0, BB_DECK_Z - BB_DECK_T)];
-      const [y0, y1] = bbGuardBand(spec);
-      const hl = spec.length / 2;
-      const T = 0.2;
-      bbRakes(spec).forEach((on, i) => {
-        if (!on) return;
-        const s = i ? -1 : 1;
-        const z = BB_DECK_Z;
-        const P: BbPt[] = [[s * hl, z - BB_RAKE_Z - T], [s * hl, z - BB_RAKE_Z], [s * (hl - BB_RAKE_X), z], [s * (hl - BB_RAKE_X), z - T]];
-        for (const sy of [1, -1]) parts.push(slabXZ(s > 0 ? P : P.slice().reverse(), [], y1 - y0, sy > 0 ? y0 : -y1, 0.04));
-        // the post under each end of the end bar (`barParts`)
-        const at = (u: number): number => z - BB_RAKE_Z + (u * BB_RAKE_Z) / BB_RAKE_X - 0.04;
-        const Q: BbPt[] = [[s * (hl - 0.7), at(0.7)], [s * (hl - 0.03), at(0.03)], [s * (hl - 0.03), z - 0.01], [s * (hl - 0.7), z - 0.01]];
-        const y = Math.min(y1, spec.width / 2 - 1) - 0.45;
-        for (const sy of [1, -1]) parts.push(slabXZ(s > 0 ? Q : Q.slice().reverse(), [], 0.2, sy * y - 0.1, 0.02));
-      });
-      return parts;
-    },
-  };
+/** a link plate between two points, round at both ends, in the x-z plane */
+function armPlate(a: BbPt, b: BbPt): THREE.BufferGeometry {
+  const th = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const end = (c: BbPt, r: number, from: number): BbPt[] => Array.from({ length: 5 }, (_, i): BbPt => [c[0] + r * Math.cos(from + (i / 4) * Math.PI), c[1] + r * Math.sin(from + (i / 4) * Math.PI)]);
+  return slabXZ([...end(b, 0.34, th - Math.PI / 2), ...end(a, 0.34, th + Math.PI / 2)], [], 0.12, 0, 0.02);
 }
 
 // ── the ends ─────────────────────────────────────────────────────────────────────────────────
 
-/** AN END BAR: an upright with mitred ends on a foot screwed to the deck, braced by gussets. Over a
- *  raked corner it runs past the deck, onto a post on the guard (`kitDeck`). */
-function barParts(spec: RobotSpec, b: ReturnType<typeof bbEndBars>['front']): THREE.BufferGeometry[] {
-  const s = b.x1 > 0 ? 1 : -1;
-  const x = s > 0 ? b.x1 : b.x0;
-  const deep = b.x1 - b.x0;
-  const raked = bbRakes(spec)[s > 0 ? 0 : 1];
-  const [lim] = bbGuardBand(spec);
-  const T = 0.26;
-  const out: THREE.BufferGeometry[] = [];
-  /** an x–z profile `[inboard from the outer face, up]`, `t` wide from `y` */
-  const prof = (P: BbPt[], t: number, y: number, c: number): THREE.BufferGeometry => slabXZ(P.map(([u, v]): BbPt => [s * u, v]).slice()[s > 0 ? 'slice' : 'reverse'](), [], t, y, c).translate(x, 0, 0);
-  for (const g of b.pieces) {
-    const free = (y: number): boolean => !b.pieces.some((q) => q !== g && (Math.abs(q.y0 - y) < 1e-6 || Math.abs(q.y1 - y) < 1e-6));
-    const m = Math.min(g.h * 0.4, (g.y1 - g.y0) / 4);
-    const face: BbPt[] = [[g.y0, 0], [g.y1, 0], [g.y1 - (free(g.y1) ? m : 0), g.h], [g.y0 + (free(g.y0) ? m : 0), g.h]];
-    // the upright, drawn in y–z and stood on the deck's edge
-    out.push(slab(face, [], T, 0.04).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(s > 0 ? x - T : x, 0, 0));
-    const f0 = raked ? Math.max(g.y0, -lim) : g.y0;
-    const f1 = raked ? Math.min(g.y1, lim) : g.y1;
-    if (f1 - f0 < 0.6) continue;
-    out.push(chamferBoxAt(deep - T, f1 - f0 - 0.1, 0.14, x - s * (T + (deep - T) / 2), (f0 + f1) / 2, 0.07, 0.03));
-    const n = Math.max(1, Math.round((f1 - f0) / 3.6));
-    for (let i = 0; i < n; i++) {
-      const y = f0 + ((f1 - f0) * (i + 0.5)) / n;
-      out.push(prof([[-deep + 0.06, 0.13], [-T + 0.02, 0.13], [-T + 0.02, g.h * 0.86], [-T - 0.08, g.h * 0.86]], 0.16, y - 0.08, 0.02));
-      for (const k of [-1, 1]) if ((f1 - f0) / n > 1.4) out.push(new THREE.CylinderGeometry(0.1, 0.14, 0.07, 8).rotateX(Math.PI / 2).translate(x - s * (T + (deep - T) / 2), y + k * 0.62, 0.175));
-    }
-  }
-  return out;
-}
-
-/** A FULL END PLATE, closed (owner, 2026-09-21: it hides the bay), its outer face milled out in the
- *  side plates' triangles: a frame and webs standing on a thin sheet */
-function endPlateParts(w: number, h: number, s: 1 | -1): THREE.BufferGeometry[] {
+/** AN END PLATE: an aluminium truss, as the side plates are; a full one over a thin sheet in the
+ *  chassis colour (owner, 2026-09-21: closed), a corner one open to the wheel */
+function endPlateParts(w: number, h: number, s: 1 | -1, fill: string | null): THREE.BufferGeometry[] {
   const [u, v] = [w / 2, h / 2];
   const T = BB_PLATE_T;
-  const pk = trussCell([-u + BB_PLATE_BAND, u - BB_PLATE_BAND, -v + BB_PLATE_BAND, v - BB_PLATE_BAND], null, Math.max(4, 2 * Math.round(w / 4.6)), 1).map((P) => filletPoly(P, 0.25, 3));
+  const pk = bbEndPockets(w, h).map((P) => filletPoly(P, 0.25, 1));
   const box: BbPt[] = [[-u, -v], [u, -v], [u, v], [-u, v]];
   // y–z faces; the webs outward
   const stand = (g: THREE.BufferGeometry, x: number): THREE.BufferGeometry => g.rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(x, 0, 0);
+  if (!fill) return [machined(stand(slab(box, pk, T, 0.03), -T / 2), 0)];
   const face = 0.13;
-  return [stand(slab(box, pk, face, 0.03), s > 0 ? T / 2 - face : -T / 2), stand(slab(box, [], T - face, 0), s > 0 ? -T / 2 : -T / 2 + face)];
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// CAP SCREWS — 2026-10-10
-// ─────────────────────────────────────────────────────────────────────────────
-/** goBILDA 2802-series M4 button head (zinc-plated steel): head Ø7.6 × 2.2 mm (ISO 7380 — APPROX,
- *  the series page gives the thread, not the head) */
-export const BB_CAP_SCREW_R = (7.6 * MM) / 2;
-export const BB_CAP_SCREW_H = 2.2 * MM;
-/** 72 mm — three of goBILDA's 24 mm hole pitches — between screws on one cap */
-export const BB_CAP_SCREW_PITCH = 72 * MM;
-/** how far a screw stays in from the end of a cap piece (in) */
-const CAP_SCREW_END = 0.4;
-
-/**
- * WHERE THE TOP CAPS ARE SCREWED DOWN: on each cap piece's centreline, `BB_CAP_SCREW_PITCH` apart,
- * centred on the piece and `CAP_SCREW_END` in from its ends. A piece is re-cut against the
- * mechanisms with the height band raised by a head plus `BB_PROUD` (`bbRailGaps`), so a head never
- * stands in a part that only clears the cap itself. Only the caps: a head on a vertical outer face
- * would stand proud of the frame line, outside the footprint.
- */
-export function bbCapFasteners(spec: RobotSpec): { x: number; y: number }[] {
-  const keep = [...bbChassisKeepOuts(spec), ...intakeArmKeepOuts(spec)];
-  const zBand: [number, number] = [BB_TOP_CAP_Z[0], BB_TOP_CAP_Z[1] + BB_CAP_SCREW_H + BB_PROUD];
-  const out: { x: number; y: number }[] = [];
-  for (const sy of [1, -1] as const) {
-    const band = bbTopCapBand(spec, sy);
-    const y = (band[0] + band[1]) / 2;
-    for (const sg of bbRailSegments(...bbCapSpan(spec), bbRailGaps(keep, 'x', band, zBand))) {
-      const span = sg.a1 - sg.a0 - 2 * CAP_SCREW_END;
-      if (span < 0) continue;
-      const n = Math.floor(span / BB_CAP_SCREW_PITCH + 1e-9) + 1;
-      const mid = (sg.a0 + sg.a1) / 2;
-      for (let i = 0; i < n; i++) out.push({ x: mid + (i - (n - 1) / 2) * BB_CAP_SCREW_PITCH, y });
-    }
-  }
-  return out;
-}
-
-/** the cap screws as one merged mesh, or `null` when a build has none. Casts no
- *  shadow: a 0.3-in head is under a texel of the sun's map. */
-function buildCapFasteners(spec: RobotSpec, id: number): THREE.Mesh | null {
-  const at = bbCapFasteners(spec);
-  if (!at.length) return null;
-  const key = `capScrews|${at.map((p) => `${p.x.toFixed(3)}:${p.y.toFixed(3)}`).join(',')}`;
-  const geo = framePart(key, () =>
-    at.map((p) => {
-      // a low frustum: the button head's dome, read at a few pixels, with its flat top
-      const g = new THREE.CylinderGeometry(BB_CAP_SCREW_R * 0.62, BB_CAP_SCREW_R, BB_CAP_SCREW_H, 8);
-      g.rotateX(Math.PI / 2);
-      g.translate(p.x, p.y, BB_TOP_CAP_Z[1] + BB_CAP_SCREW_H / 2);
-      return g;
-    }),
-  );
-  const mesh = tag(new THREE.Mesh(geo, solidMat(SCREW, 0.45, 0.5)), 'steel');
-  mesh.name = `robot:${id}:fasteners`;
-  return mesh;
+  return [machined(stand(slab(box, pk, face, 0.03), s > 0 ? T / 2 - face : -T / 2), 0), paint(stand(slab(box, [], T - face, 0), s > 0 ? -T / 2 : -T / 2 + face), fill)];
 }
 
 /** THE HIGH CHASSIS on a finished group */
 export function dressChassis(group: THREE.Object3D, spec: RobotSpec, id: number): void {
-  // the covers, flush in the deck's pockets
-  const wins = bbDeckWindows(spec);
-  if (wins.length) {
-    const g = framePart(`kit:cover|${deckKey(spec)}`, () => deckHoles(spec).map((w) => new THREE.ShapeGeometry(polyPath(new THREE.Shape(), w, false)).translate(0, 0, BB_DECK_Z - 0.06)));
-    const m = tag(new THREE.Mesh(g, kitMat('smoke', { color: '#20262d', roughness: 0.18, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false })), 'poly');
-    m.name = `robot:${id}:kit:cover`;
-    m.renderOrder = -1; // under the decal, which writes depth
-    group.add(m);
-  }
   const plates = group.getObjectByName('robot:frame:plates') as THREE.Mesh | undefined;
   if (plates) {
-    plates.geometry = framePart(`kit:plates|${spec.length}|${spec.width}|${spec.drivetrain}|${bbRakes(spec)}|${clampCosmetics(spec).plate === 'classic'}`, () => plateParts(spec));
+    plates.geometry = framePart(`kit:plates|${bbShapeKey(spec)}|${clampCosmetics(spec).plate === 'classic'}`, () => plateParts(spec));
     plates.material = aluMat();
   }
-  const screws = buildCapFasteners(spec, id);
-  if (screws) group.add(screws);
-  const bars = bbEndBars(spec);
-  for (const [name, b] of [['front', bars.front], ['rear', bars.rear]] as const) {
-    const m = group.getObjectByName(`robot:${id}:${name}:bar`) as THREE.Mesh | undefined;
-    if (m) m.geometry = framePart(`kit:bar|${name}|${spec.length}|${spec.width}|${bbRakes(spec)}|${b.pieces.map((g) => [g.y0, g.y1, g.h].map(f)).join('|')}`, () => barParts(spec, b));
+  let body = group.getObjectByName(`robot:${id}:body:plates`) as THREE.Mesh | undefined;
+  const metal = framePart(`kit:body|${bbShapeKey(spec)}`, () => bodyParts(spec));
+  if (body) {
+    body.geometry = metal;
+    body.material = aluMat();
+  } else {
+    // a flat robot has only the motors' brackets
+    body = tag(new THREE.Mesh(metal, aluMat()), 'alu');
+    body.name = `robot:${id}:body:plates`;
+    group.add(body);
   }
-  for (const [end, s] of [['front', 1], ['back', -1]] as const) {
-    const m = group.getObjectByName(`robot:${id}:endplate:${end}`) as THREE.Mesh | undefined;
-    if (!m) continue;
+  const bay = group.getObjectByName(`robot:${id}:body:bay`) as THREE.Mesh | undefined;
+  if (bay) bay.geometry = framePart(`kit:bay|${bbShapeKey(spec)}`, () => bayParts(spec));
+  const printed = group.getObjectByName(`robot:${id}:body:printed`) as THREE.Mesh | undefined;
+  if (printed) printed.geometry = framePart(`kit:printed|${bbShapeKey(spec)}|${clampCosmetics(spec).plate === 'classic'}`, () => [...signFrames(spec), ...printedParts(spec)]);
+  // THE TOP PLATE IS SOLID UNDER A TURRET'S SERVO, out from the ring, so its foot bolts to metal
+  const skin = group.getObjectByName('robot:frame:skin') as THREE.Mesh | undefined;
+  const drives = bbTurretDrives(spec);
+  if (skin && drives.some(Boolean)) {
+    const { discs } = bbBodyLayout(spec);
+    const pads = drives.flatMap((d, i) => (d && discs[i] ? [{ d, c: discs[i] }] : []));
+    const was = skin.geometry;
+    skin.geometry = framePart(`kit:skin|${bbShapeKey(spec)}|${pads.map(({ d }) => [d.phi, d.d].map(f).join()).join('|')}`, () => [
+      was.clone(),
+      ...pads.flatMap(({ d: { phi, d, box: b }, c }) => {
+        const z = bbMarkDeck(spec)[2] - BB_BODY_TOP_T / 2;
+        const from = c.r - 0.25;
+        return [
+          chamferBoxAt(b.x1 - b.x0, b.y1 - b.y0, BB_BODY_TOP_T, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, z, 0.04),
+          chamferBoxAt(d - from, 1.2, BB_BODY_TOP_T, (d + from) / 2, 0, 0, 0.04).rotateZ(phi).translate(c.x, c.y, z),
+        ];
+      }),
+    ]);
+  }
+  const fill = chassisFill(spec.chassisColor);
+  group.traverse((o) => {
+    const at = /:endplate:(front|back)(:[lr])?$/.exec(o.name);
+    if (!at) return;
+    const m = o as THREE.Mesh;
     m.geometry.computeBoundingBox();
     const { min, max } = m.geometry.boundingBox!;
-    const [w, h] = [max.y - min.y, max.z - min.z];
-    m.geometry = framePart(`kit:end|${s}|${f(w)}|${f(h)}`, () => endPlateParts(w, h, s));
-  }
+    const [w, h, s] = [max.y - min.y, max.z - min.z, at[1] === 'front' ? 1 : -1] as const;
+    const sheet = at[2] ? null : fill;
+    m.geometry = framePart(`kit:end|${s}|${f(w)}|${f(h)}|${sheet}`, () => endPlateParts(w, h, s, sheet));
+    m.material = aluMat();
+  });
 }
 
 // ── the dumper ───────────────────────────────────────────────────────────────────────────────
 
 /** a belt round two pulleys in the x–z plane, `w` wide about `y` */
-function beltLoop(a: BbPt, ra: number, b: BbPt, rb: number, w: number, y: number): THREE.BufferGeometry {
+export function beltLoop(a: BbPt, ra: number, b: BbPt, rb: number, w: number, y: number): THREE.BufferGeometry {
   const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const th = Math.atan2(b[1] - a[1], b[0] - a[0]);
   const loop = (k: number): BbPt[] => {
@@ -457,9 +322,10 @@ export function dressDumper(group: THREE.Object3D, spec: RobotSpec, mount: BbMou
   const len = dist - 0.7 - pivot;
   const shaftZ = BB_LAUNCH_Z0 + bbBodyLift(spec) - 2.3;
   const dz = 2.3;
-  const key = `${f(half)}|${f(pivot)}|${f(len)}|${f(shaftZ)}`;
+  const base = bbMarkDeck(spec)[2];
+  const key = `${f(half)}|${f(pivot)}|${f(len)}|${f(shaftZ)}|${f(base)}`;
   const posts = root.children[0] as THREE.Mesh;
-  const h = shaftZ - BB_DECK_Z;
+  const h = shaftZ - base;
   posts.geometry = framePart(`kit:dumpposts|${key}`, () => {
     const p: THREE.BufferGeometry[] = [paint(rod(0.2, half * 2 + 0.1, 'y', pivot, 0, shaftZ, 6), '#c9ced4')];
     // an A-frame each side: a boss for the shaft and one pocket between the legs
@@ -467,21 +333,19 @@ export function dressDumper(group: THREE.Object3D, spec: RobotSpec, mount: BbMou
     const hole = trussCell([-1.2, 1.2, 0.35, h - 0.6], null, 1, 1, 0, (P) => clipLine(clipLine(P, [1.15, 0], [0.42, h + 0.42], 0.34), [-0.42, h + 0.42], [-1.15, 0], 0.34));
     const pocket = hole.length ? [filletPoly(clipLine(clipLine([[-1.2, 0.35], [1.2, 0.35], [1.2, h - 0.6], [-1.2, h - 0.6]], [1.15, 0], [0.42, h + 0.42], 0.34), [-0.42, h + 0.42], [-1.15, 0], 0.34), 0.2, 4)] : [];
     for (const s of [1, -1] as const) {
-      p.push(machined(slabXZ(A, pocket, 0.2, s > 0 ? half - 0.2 : -half).translate(pivot, 0, BB_DECK_Z), 1));
+      p.push(machined(slabXZ(A, pocket, 0.2, s > 0 ? half - 0.2 : -half).translate(pivot, 0, base), 1));
       // its foot on the deck, and the bearing the shaft turns in
-      p.push(machined(chamferBoxAt(2.1, 0.5, 0.12, pivot, s * (half - 0.45), BB_DECK_Z + 0.06, 0.03), 2));
-      for (const x of [-0.8, 0.8]) p.push(bolt([pivot + x, s * (half - 0.45), BB_DECK_Z + 0.12], 'z', 1));
+      p.push(machined(chamferBoxAt(2.1, 0.5, 0.12, pivot, s * (half - 0.45), base + 0.06, 0.03), 2));
+      for (const x of [-0.8, 0.8]) p.push(bolt([pivot + x, s * (half - 0.45), base + 0.12], 'z', 1));
       p.push(paint(rod(0.36, 0.06, 'y', pivot, s * (half + 0.03), shaftZ, 24), '#dfe3e7'));
     }
     // the drive, inboard of the left arm: motor, its mount, the belt and the shaft's pulley
-    const M = BB_DRIVE_MOTOR;
     const y = -(half - 1.35);
-    const mz = BB_DECK_Z + 0.95;
+    const mz = base + 0.95;
     const mx = pivot - 0.2;
     const mount0 = y + 0.42;
-    p.push(machined(slabXZ(filletPoly([[mx - 0.95, BB_DECK_Z], [mx + 0.95, BB_DECK_Z], [mx + 0.95, mz + 0.4], [mx + 0.4, mz + 0.95], [mx - 0.4, mz + 0.95], [mx - 0.95, mz + 0.4]], 0.15, 3), [], 0.16, mount0 - 0.08), 1));
-    p.push(paint(rod(M.gearR, M.gearL, 'y', mx, mount0 + 0.08 + M.gearL / 2, mz, 24), '#c3c9cf'));
-    p.push(paint(rod(M.canR, M.len - M.gearL, 'y', mx, mount0 + 0.08 + (M.len + M.gearL) / 2, mz, 24), '#2b313a'));
+    p.push(machined(slabXZ(filletPoly([[mx - 0.95, base], [mx + 0.95, base], [mx + 0.95, mz + 0.4], [mx + 0.4, mz + 0.95], [mx - 0.4, mz + 0.95], [mx - 0.95, mz + 0.4]], 0.15, 3), [], 0.16, mount0 - 0.08), 1));
+    p.push(...motorParts().map((g) => g.rotateZ(Math.PI / 2).translate(mx, mount0 + 0.08, mz)));
     p.push(paint(rod(0.36, 0.36, 'y', mx, y, mz, 20), '#aeb5bd'), paint(rod(0.16, 0.9, 'y', mx, y + 0.15, mz, 6), '#c9ced4'));
     p.push(paint(rod(0.62, 0.36, 'y', pivot, y, shaftZ, 28), '#aeb5bd'));
     p.push(paint(beltLoop([mx, mz], 0.36, [pivot, shaftZ], 0.62, 0.3, y), '#33383f'));

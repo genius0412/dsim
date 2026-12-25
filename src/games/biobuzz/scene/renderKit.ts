@@ -13,38 +13,13 @@ import { BB_NECTAR_R, BB_POLLEN_R } from '../config';
 import { bbLauncherOf } from '../mechs';
 import { type BbElementGeometries, loadElementGeometries } from './renderElementsGlb';
 import { dressShooter, type ShotWheel } from './renderKitShooter';
-import { SHARED_GEO, SHARED_MAT } from './renderRobots';
+import { kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
 import { dressIntake } from './kitIntake';
 import { dressChassis, dressDumper, dressTube } from './kitChassis';
 
 // ── materials ────────────────────────────────────────────────────────────────────────────────
 
-const MATS = new Map<string, THREE.MeshStandardMaterial>();
-/** a material every robot shares: never disposed with a group, and twinned once by the physical
- *  tier even though it carries a map (`userData.bbShared`, `renderSurfaceRobots.ts`) */
-export function kitMat(key: string, p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
-  let m = MATS.get(key);
-  if (!m) {
-    m = new THREE.MeshStandardMaterial(p);
-    m.userData.bbShared = true;
-    MATS.set(key, m);
-    SHARED_MAT.add(m);
-  }
-  return m;
-}
-/** small parts of many colours in one mesh */
-export const mixMat = (): THREE.MeshStandardMaterial => kitMat('mix', { vertexColors: true, roughness: 0.55, metalness: 0.15 });
-const TINT = new THREE.Color();
-/** paint a part for `mixMat` */
-export function paint(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
-  TINT.set(hex);
-  const n = g.getAttribute('position').count;
-  const c = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) TINT.toArray(c, i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  return g;
-}
-
+export { kitMat, mixMat, paint };
 export const BLACK = '#15181d';
 export const STEEL = '#b9c0c9';
 export const PRINT = '#23282f';

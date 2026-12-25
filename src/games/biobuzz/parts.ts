@@ -35,6 +35,7 @@ import {
   BB3_TURRET_TOP_Z,
   BB_DECK_Z,
   bbBodyLift,
+  bbUpperBody,
   BB_LAUNCH_Z0,
   BB_TURRET_RING_H,
   bbBoxTubeFrame,
@@ -368,11 +369,10 @@ const EDGE_DIR: Record<'front' | 'back' | 'left' | 'right', { x: number; y: numb
 
 /**
  * ⚠️ **EVERY MECHANISM'S FOOTPRINT, SO NOTHING DECORATIVE IS DRAWN THROUGH ONE** (owner,
- * 2026-09-28: "The robot itself has a lot of overlapping parts"). The end bars, the deck arrow
- * and the side plates' top caps are chassis DRESSING: none is a collider and none is hardware a
- * mechanism bolts through. Measured over 2,381 builds (every launcher on every mount × every
+ * 2026-09-28: "The robot itself has a lot of overlapping parts"). The sprite's end bars
+ * and the arrows are chassis DRESSING: no mechanism bolts through one. Measured over 2,381 builds (every launcher on every mount × every
  * intake × every Box Tube cell), a turret on any front- or back-row cell ran its ring and head
- * through the end bar on 1,080 of them and an edge or corner ring cut the top cap on 1,297; a
+ * through the end bar on 1,080 of them and a
  * centre turret sat on the deck arrow on 1,190. The dressing reads this list and yields.
  *
  * The numbers are the mechanisms' OWN: a turret is its fixed ring (`turretRadius`, drawn to
@@ -488,51 +488,22 @@ export function bbRailSegments(lo: number, hi: number, gaps: readonly { a0: numb
   return out;
 }
 
-/** one drawn piece of an end bar: its span in y and its height above the deck */
+/** a piece of an end bar, along y (in) */
 export interface BbBarPiece {
   y0: number;
   y1: number;
-  h: number;
 }
 
-/** an end bar's drawn pieces along y (`bbFrontMarks`). The 2D sprite fills their spans; 3D also
- * reads each piece's height. */
+/** an end bar's pieces along y (`bbFrontMarks`), which the 2D sprite fills */
 export function bbEndBarSegments(bar: { pieces: readonly BbBarPiece[] }): BbBarPiece[] {
   return [...bar.pieces];
 }
 
-/** the lowest an end bar is drawn where it runs under a mechanism rather than stopping (in) */
-const BAR_LOW_MIN = 0.3;
-
-/**
- * AN END BAR OVER `[x0, x1]`, LESS WHAT STANDS ON IT. Where a mechanism reaches down to the deck
- * (a turret's fixed ring, a Box Tube's pivot plates) the bar STOPS; where one only passes OVER it
- * (a turret's head, whose underside is `BB_TURRET_RING_H` above the deck) the bar runs on LOWER,
- * just under it — so a front turret on a narrow chassis, whose head sweeps the whole front edge,
- * still leaves a light bar across the front rather than none.
- */
-export function bbEndBarPieces(keep: readonly BbKeepOut[], x0: number, x1: number, halfY: number): BbBarPiece[] {
-  const band: [number, number] = [x0, x1];
-  const zBand: [number, number] = [BB_DECK_Z, BB_DECK_Z + BB_END_BAR_H];
-  const hard = keep.filter((k) => k.z0 < BB_DECK_Z + BAR_LOW_MIN + 0.05);
-  const low = keep.filter((k) => k.z0 >= BB_DECK_Z + BAR_LOW_MIN + 0.05);
-  const segs = bbRailSegments(-halfY, halfY, bbRailGaps(hard, 'y', band, zBand));
-  const caps = low.flatMap((k) => bbRailGaps([k], 'y', band, zBand).map((g) => ({ ...g, h: Math.min(BB_END_BAR_H, k.z0 - BB_DECK_Z - 0.05) })));
-  const out: BbBarPiece[] = [];
-  for (const s of segs) {
-    const cuts = [s.a0, s.a1, ...caps.flatMap((c) => [c.a0, c.a1]).filter((v) => v > s.a0 && v < s.a1)].sort((p, q) => p - q);
-    for (let i = 0; i + 1 < cuts.length; i++) {
-      const y0 = cuts[i];
-      const y1 = cuts[i + 1];
-      if (y1 - y0 < 1e-6) continue;
-      const mid = (y0 + y1) / 2;
-      const h = caps.reduce((m, c) => (mid > c.a0 && mid < c.a1 ? Math.min(m, c.h) : m), BB_END_BAR_H);
-      const last = out[out.length - 1];
-      if (last && Math.abs(last.y1 - y0) < 1e-9 && Math.abs(last.h - h) < 1e-9) last.y1 = y1;
-      else out.push({ y0, y1, h });
-    }
-  }
-  return out;
+/** an end bar over `[x0, x1]`, less what stands on the plate at `z` in its way: a turret's ring, a Box
+ *  Tube, a dumper. It runs on under a part that only passes over it. */
+function endBarPieces(keep: readonly BbKeepOut[], x0: number, x1: number, halfY: number, z: number): BbBarPiece[] {
+  const hard = keep.filter((k) => k.z0 < z + 0.35);
+  return bbRailSegments(-halfY, halfY, bbRailGaps(hard, 'y', [x0, x1], [z, z + 0.35])).map((g) => ({ y0: g.a0, y1: g.a1 }));
 }
 
 /**
@@ -545,15 +516,13 @@ export function bbEndBarPieces(keep: readonly BbKeepOut[], x0: number, x1: numbe
  */
 const ARROW_CLEAR = 0.2;
 function placeArrow(
-  spec: Pick<RobotSpec, 'length' | 'width'>,
+  [rear, front, z]: readonly [number, number, number],
   keep: readonly BbKeepOut[],
   halfY: number,
 ): { apex: number; base: number; half: number; cy: number } | null {
-  const hl = spec.length / 2;
-  const deckTop = BB_DECK_Z + 0.02 + BB_FRONT_ARROW_T;
-  const low = keep.filter((k) => k.z0 < deckTop);
-  const xMin = -hl + BB_END_BAR_T + BB_FRONT_ARROW_GAP;
-  const xMax = hl - BB_END_BAR_T - BB_FRONT_ARROW_GAP;
+  const low = keep.filter((k) => k.z0 < z + 0.02 + BB_FRONT_ARROW_T && k.z1 > z);
+  const xMin = rear + BB_END_BAR_T + BB_FRONT_ARROW_GAP;
+  const xMax = front - BB_END_BAR_T - BB_FRONT_ARROW_GAP;
   const yLim = halfY;
   const clear = (px: number, py: number): boolean =>
     low.every((k) =>
@@ -617,16 +586,15 @@ function placeArrow(
  * alliance colour, so "red at that end" competed with "red team" for the same cue.
  *
  * ── THE LANGUAGE ────────────────────────────────────────────────────────────
- * The FRONT is marked and the back is not. Two marks, the same two in both renderers, neither in
- * an alliance colour:
- *  1. a **LIGHT BAR** across the FULL front edge, near-white (`BB_FRONT_INK`) — headlights, the
- *     most-read "this end goes first" signal there is, and full-width so it survives being
- *     partly occluded by whatever is mounted up front;
- *  2. a **CHEVRON** on the deck pointing forward, in the same near-white, sitting just ahead of
- *     the rear rail where no mechanism is ever drawn (the front third belongs to the intake and
- *     the turret; an arrow there is under something on half the builds).
- * The REAR takes a plain bar in the chassis' own structural dark (`BB_REAR_INK`) — a rail, not a
- * marking. It is there so the arrow has something to point away from.
+ * The FRONT is marked and the back is not, never in an alliance colour. The 2D sprite, the match's
+ * top-down view, draws:
+ *  1. a **LIGHT BAR** across the full front edge, near-white (`BB_FRONT_INK`), wide enough to survive
+ *     being partly covered by what is mounted up front;
+ *  2. a **CHEVRON** on the deck pointing forward, ahead of the rear rail, where no mechanism is;
+ *  3. a plain rear bar in the chassis' structural dark (`BB_REAR_INK`), a rail and not a marking.
+ * ⚠️ 3D draws none of the three (owner, 2026-12-25, on parts that hold nothing: "The details are
+ * extremely forced"). A real robot has no such bars: there the sloped front and the intake say which
+ * end it is, with a small painted arrow on the top plate's front edge (`bbDeckMark`).
  *
  * ⚠️ **NO HAZARD STRIPES** (owner, 2026-09-22: "what is this ugly ass yellow and black beams
  * rendered in 3D? It is awful and does not fit FTC"). The first pass gave the rear amber ribs on
@@ -664,21 +632,11 @@ export const BB_END_BAR_INSET = 1.0;
 export const BB_FRONT_ARROW_GAP = 0.6;
 export const BB_FRONT_ARROW_LEN = 2.8;
 export const BB_FRONT_ARROW_HALF = 3.0;
-/** 3D ONLY: how far the two end bars stand above the deck, and how thick the extruded deck arrow
- *  is (in). The bars are deliberately TALL enough to break the chassis silhouette from a chase
- *  camera — flush with the deck they were invisible from behind, which is the view a driver
- *  spends the match in. 1.3 puts the top at 5.9, clear of the 5.3 (`BB3_CHASSIS_TOP_Z`) the whole
- *  LOW BODY is drawn under, so a sweeper roller at either end cannot hide the mark on that end: 1.1
- *  sat inside the roller's own envelope, and a `frontback` build hid BOTH marks from a chase camera.
- *  It was 1.8 until 2026-12-25, which read as a wall across the deck rather than a bar.
- *  Neither is a collider; see `buildFrontMarks`. */
-export const BB_END_BAR_H = 1.3;
+/** the deck arrow's thickness on an import, 3D only (in) */
 export const BB_FRONT_ARROW_T = 0.12;
 
 /**
- * The three marks in the ROBOT frame (+x forward), as plain numbers — no canvas, no three.js.
- * ONE derivation, so the 2D sprite and the 3D chassis cannot drift apart about which end is
- * which, the same bargain `bbBoxTubeGlyph` already makes for the tube.
+ * The three marks in the ROBOT frame (+x forward), as plain numbers.
  *
  * `front`/`rear` are bars `[x0, x1] × [−halfY, halfY]` less their `gaps` (`bbEndBarSegments`);
  * `arrow` is the chevron — apex `(apex, cy)`, base corners `(base, cy ± half)` — or `null` when no
@@ -691,18 +649,40 @@ export interface BbFrontMarks {
   rear: { x0: number; x1: number; halfY: number; pieces: BbBarPiece[] };
   arrow: { apex: number; base: number; half: number; cy: number } | null;
 }
+/** how far back from an intake edge the upper body's slope starts, `[front, rear]` (0 at an edge with
+ *  no mouth): the top plate's corners are cut by it */
+export function bbBodyRun(spec: RobotSpec): [number, number] {
+  const U = bbUpperBody(spec);
+  if (!U) return [0, 0];
+  const open = [spec.length / 2 - U.x1 > 1, spec.length / 2 + U.x0 > 1];
+  const c = Math.min(3, Math.max(0.8, (U.x1 - U.x0 - 6) / (open[0] && open[1] ? 2 : 1)));
+  return [open[0] ? c : 0, open[1] ? c : 0];
+}
+/** the plate the marks are on: `[rear edge, front edge, height]`, the upper body's top, or the low
+ *  deck on a replay's flat robot */
+export function bbMarkDeck(spec: RobotSpec): [number, number, number] {
+  const U = spec.imported || (!spec.bbMech && spec.scoreMode === undefined) ? null : bbUpperBody(spec);
+  return U ? [U.x0, U.x1, U.z1] : [-spec.length / 2, spec.length / 2, BB_DECK_Z];
+}
+/** everything a standard robot's shape is built from, and none of its cosmetics */
+export const bbShapeKey = (spec: Pick<RobotSpec, 'length' | 'width'> & Partial<RobotSpec>): string =>
+  JSON.stringify([spec.length, spec.width, spec.drivetrain ?? 0, spec.heightIn ?? 0, spec.bbLowDeck ?? 0, spec.bbMech ?? 0, spec.scoreMode ?? 0, spec.shooterMount ?? 0, spec.shooterRear ?? 0, spec.intake ?? 0, spec.intakeMount ?? 0, spec.sandbox ?? 0]);
 const FRONT_MARKS_CACHE = new Map<string, BbFrontMarks>();
 export function bbFrontMarks(spec: Pick<RobotSpec, 'length' | 'width'> & Partial<RobotSpec>): BbFrontMarks {
-  const key = JSON.stringify([spec.length, spec.width, spec.bbMech ?? null, spec.scoreMode ?? null, spec.shooterMount ?? null, spec.shooterRear ?? null, spec.intake ?? null, spec.intakeMount ?? null]);
+  const key = bbShapeKey(spec);
   const hit = FRONT_MARKS_CACHE.get(key);
   if (hit) return hit;
-  const hl = spec.length / 2;
-  const halfY = Math.max(0.5, spec.width / 2 - BB_END_BAR_INSET);
+  const deck = bbMarkDeck(spec as RobotSpec);
+  const [x0, x1, z] = deck;
+  const run = z > BB_DECK_Z ? bbBodyRun(spec as RobotSpec) : [0, 0];
+  const U = z > BB_DECK_Z ? bbUpperBody(spec as RobotSpec) : null;
+  const half = U ? Math.min(U.y1, -U.y0) - 0.2 : Math.max(0.5, spec.width / 2 - BB_END_BAR_INSET);
   const keep = bbChassisKeepOuts(spec);
+  const bar = (a: number, b: number, halfY: number): BbFrontMarks['front'] => ({ x0: a, x1: b, halfY, pieces: endBarPieces(keep, a, b, halfY, z) });
   const marks: BbFrontMarks = {
-    front: { x0: hl - BB_END_BAR_T, x1: hl, halfY, pieces: bbEndBarPieces(keep, hl - BB_END_BAR_T, hl, halfY) },
-    rear: { x0: -hl, x1: -hl + BB_END_BAR_T, halfY, pieces: bbEndBarPieces(keep, -hl, -hl + BB_END_BAR_T, halfY) },
-    arrow: placeArrow(spec, keep, halfY),
+    front: bar(x1 - BB_END_BAR_T, x1, half - run[0]),
+    rear: bar(x0, x0 + BB_END_BAR_T, half - run[1]),
+    arrow: placeArrow(deck, keep, half - run[1]),
   };
   if (FRONT_MARKS_CACHE.size > 256) FRONT_MARKS_CACHE.clear();
   FRONT_MARKS_CACHE.set(key, marks);

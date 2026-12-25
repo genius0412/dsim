@@ -22,9 +22,9 @@ import type { RobotSpec, SandboxShot } from '../../../types';
 import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_WRAP, BB_SHOOTER_PLATE_T, BB_SIDE_PLATE_BOTTOM_Z, BB_TURRET_PLATE_TOP_Z, BB_TURRET_RING_H, bbHead, bbUpperBody, bbUpperDeckZ, type BbHeadDims } from '../config';
 import { turretLocal, turretRadius } from '../mounts';
 import { bbIsTurreted, bbLauncherOf } from '../mechs';
-import { bbChassisKeepOuts, bbFrontMarks, type BbKeepOut } from '../parts';
+import { bbChassisKeepOuts, type BbKeepOut } from '../parts';
 import { kitMat, mixMat, paint, rod } from './renderKit';
-import { ALU, bbCounterRollers, bbDeflectorHinge, bbTopWheel, cast, chamferBoxAt, chamferRing, framePart, intakeArmKeepOuts, plateExtrude, solidMat, tag, turnedPart } from './renderRobots';
+import { ALU, bbCounterRollers, bbDeckMark, bbDeflectorHinge, bbTopWheel, cast, chamferBoxAt, chamferRing, framePart, intakeArmKeepOuts, plateExtrude, solidMat, tag, turnedPart } from './renderRobots';
 
 type P2 = [number, number];
 /** an outline's corner and the radius it is rounded to */
@@ -472,7 +472,7 @@ export function bbTurretDrives(spec: RobotSpec): (TurretDrive | null)[] {
   // the other heads' own servo reaches a little further round than the standard one's
   const wide = (spec.sandbox?.shot ?? 'backspin') !== 'backspin';
   // off the front arrow wherever another place is free
-  const arrow = bbFrontMarks(spec).arrow;
+  const arrow = bbDeckMark(spec);
   const key = JSON.stringify([wide, arrow, spec.length, spec.width, spec.drivetrain, body, keep]);
   const hit = DRIVES.get(key);
   if (hit) return hit;
