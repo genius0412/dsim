@@ -244,6 +244,22 @@ export interface AwayNote {
   log: AwayStep[];
   lists: string;
   float?: number[];
+  /** the changes made to the copy already (`foldAway`): with it, `setup` is the copy with them, and `log` the ones since */
+  done?: AwayDone;
+}
+
+/** where the changes made to the copy stand: its rows, removed rows and parked rows by number, how many it had as left
+ *  (`copied`), the rows described (`named`), and what a later step on a row still here reads (`replay`) */
+export interface AwayDone {
+  copied: number;
+  rows: number[];
+  recs: number[];
+  parked: number[];
+  next: number;
+  named: number[];
+  inside: [number, number][];
+  taken: [number, number[]][];
+  only: [number, number[]][];
 }
 
 /** one change of the player's, in the ids of the Detail it was made at; `id` is the row's number */

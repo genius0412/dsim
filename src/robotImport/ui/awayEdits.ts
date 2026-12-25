@@ -5,11 +5,13 @@
  * was (`ImportSetup.detailHome`), every edit made away is written down as it is made (`AwayStep`, by `edits`), and coming
  * back runs those edits again on the copy, through the same functions, their parts taken by position. A field no step
  * names is the copy's by construction. The rows are numbered (`AwayNote`), so a step finds its row whatever the lists
- * look like at each Detail. DOM-free; smoke 'import I3:'.
+ * look like at each Detail. The steps are made to the copy as they come (`foldAway`, after every edit), so the note is
+ * the copy and the rows' numbers however many clicks there were, and coming back has nothing left to run (2026-12-25: a
+ * thousand edits took over half a second). DOM-free; smoke 'import I3:'.
  */
-import type { AwayNote, AwayStep, CarryWas, DetailNote, HoodSetup, MotionGroup } from '../types';
+import type { AwayDone, AwayNote, AwayStep, CarryWas, DetailNote, HoodSetup, MotionGroup } from '../types';
 import { keepEditedMotion, motionNames } from './editorModel';
-import { canReset, copied, edits, editHood, foundParts, fromSearch, kindRows, landNumbered, pairNos, resetHood, rowTag, tidyEdits, type Trust } from './motionEdits';
+import { canReset, copied, edits, editHood, foundParts, fromSearch, kindRows, landNumbered, pairNos, resetHood, rowTag, tidyEdits, TRUST_KEYS, trustOf, type Trust } from './motionEdits';
 import { canonRow, carryAims, editMotion, rememberAims } from './motionList';
 
 type BodyMap = ReadonlyMap<number, readonly number[]>;
@@ -21,7 +23,11 @@ export interface CameHome {
   recs: number[];
   parked: number[];
   next: number;
+  done: AwayDone;
 }
+
+/** numbers of the rows a Find gives the copy that the other Detail has none for: never one it gives later */
+const OWN_NO = 1e9;
 
 const AXLE = ['axis', 'axisBody', 'axisLine'];
 const sorted = (l: Iterable<number>): number[] => [...new Set(l)].sort((a, b) => a - b);
@@ -69,17 +75,18 @@ function foundAgain(motion: readonly MotionGroup[], F: readonly MotionGroup[], h
 /** the copy `t0` with the steps of `n` made at the Detail `away`, whose bodies `map` takes to this one's */
 export function replay(t0: Trust, n: Noted, away: number, map: BodyMap): CameHome {
   let t = t0;
-  let rows = t.motion.map((_, i) => i);
-  let recs = (t.removedRows ?? []).map((_, k) => rows.length + k);
+  const d = n.done;
+  let rows = d ? [...d.rows] : t.motion.map((_, i) => i);
+  let recs = d ? [...d.recs] : (t.removedRows ?? []).map((_, k) => rows.length + k);
   const parkedAt = rows.length + recs.length;
-  const parked = new Map((t.parkedRows ?? []).map((p, k) => [parkedAt + k, p]));
-  let next = Math.max(n.next, copied(n));
+  const parked = new Map((t.parkedRows ?? []).map((p, k) => [d?.parked[k] ?? parkedAt + k, p]));
+  let next = d?.next ?? OWN_NO;
   // a row only the other Detail has whose parts are a row's here: a step on it is on that row, for the parts it held
-  const inside = new Map<number, number>();
+  const inside = new Map<number, number>(d?.inside);
   // the parts a Remove took out of a row that is several rows there
-  const taken = new Map<number, number[]>();
+  const taken = new Map<number, number[]>(d?.taken);
   // rows only the other Detail's search found, with no row here, and the parts they came with (in no place here)
-  const only = new Map<number, number[]>();
+  const only = new Map<number, number[]>(d?.only);
   const src = sourcesOf(map);
   const here = (l: readonly number[]): number[] => sorted(l.flatMap((b) => map.get(b) ?? []));
   const gone = (l: readonly number[]): number[] => l.filter((b) => !map.get(b)?.length);
@@ -103,6 +110,18 @@ export function replay(t0: Trust, n: Noted, away: number, map: BodyMap): CameHom
     if (!was.from.length && !was.parked && !was.home) delete next2.was;
     t = tidyEdits({ ...t, motion: t.motion.map((o, j) => (j === i ? next2 : o)) });
   };
+  /** the axle that waits with a row goes when another is chosen */
+  const unpark = (i: number): void => {
+    const g = t.motion[i];
+    if (!g.was?.parked?.some((p) => AXLE.some((k) => k in (p.refs as object)))) return;
+    const parked = g.was.parked.flatMap((p) => {
+      const { axisBody: _b, axisLine: _l, axisPart: _p, fields, ...refs } = p.refs as { bodies?: number[]; fields?: string[] } & Record<string, unknown>;
+      const rest = fields?.filter((k) => !AXLE.includes(k));
+      return refs.bodies?.length || rest?.length || refs.follows || refs.rideOn ? [{ ...p, refs: { ...refs, ...(rest?.length ? { fields: rest } : {}) } }] : [];
+    });
+    const { parked: _parked, ...was } = g.was;
+    t = { ...t, motion: t.motion.map((o, j) => (j === i ? { ...g, was: { ...was, ...(parked.length ? { parked } : {}), own: true } } : o)) };
+  };
   const pick = (i: number, take: readonly number[], out: boolean): void => {
     if (take.length) t = edits.pick(t, i, take, out);
   };
@@ -125,6 +144,7 @@ export function replay(t0: Trust, n: Noted, away: number, map: BodyMap): CameHom
   const set = (i: number, to0: Record<string, unknown>): void => {
     const to = { ...to0 };
     const patch: Record<string, unknown> = {};
+    if (AXLE.some((k) => k in to)) unpark(i);
     const axle = [...((to.axisLine as number[] | null | undefined) ?? []), ...(typeof to.axisBody === 'number' ? [to.axisBody] : [])];
     if (axle.length) {
       const now = axle.map((b) => map.get(b)?.[0]);
@@ -155,7 +175,12 @@ export function replay(t0: Trust, n: Noted, away: number, map: BodyMap): CameHom
   };
 
   for (const s of n.log) one(s);
-  return { t, rows, recs, parked: (t.parkedRows ?? []).map((p) => [...parked].find(([, q]) => q === p)?.[0] ?? next++), next };
+  const waiting = (t.parkedRows ?? []).map((p) => [...parked].find(([, q]) => q === p)?.[0] ?? next++);
+  // of the rows gone from the other Detail for good no step can name one again
+  const live = new Set([...n.rows, ...n.recs]);
+  const kept = <V>(m: Map<number, V>): [number, V][] => [...m].filter(([id]) => live.has(id));
+  const named = [...(d?.named ?? []), ...n.log.flatMap((s) => (s.k === 'new' ? [s.id] : []))].filter((id) => live.has(id));
+  return { t, rows, recs, parked: waiting, next, done: { copied: copied(n), rows, recs, parked: waiting, next, named, inside: kept(inside), taken: kept(taken), only: kept(only) } };
 
   function one(s: AwayStep): void {
     if (s.k === 'still') {
@@ -316,4 +341,17 @@ export function replay(t0: Trust, n: Noted, away: number, map: BodyMap): CameHom
     if (bodies.length && bodies.join() !== cur.bodies.join()) patch.bodies = bodies;
     if (Object.keys(patch).length) t = edits.hood(t, editHood(cur, patch));
   }
+}
+
+/** THE NOTE WITH ITS STEPS MADE TO THE COPY: what coming home would have done with them, done now (the same `replay`), so
+ *  the two give the same. `away`: the Detail they were made at, whose bodies `map` takes to the copy's */
+export function foldAway(n: Noted, away: number, map: BodyMap): Noted {
+  if (!n.log.length) return n;
+  const r = replay(trustOf(n.setup), n, away, map);
+  const setup = { ...n.setup, motion: r.t.motion } as Record<string, unknown>;
+  for (const k of TRUST_KEYS) {
+    if (k === 'detailHome' || r.t[k] === undefined) delete setup[k];
+    else setup[k] = r.t[k];
+  }
+  return { ...n, setup, log: [], done: r.done };
 }
