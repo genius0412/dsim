@@ -33802,7 +33802,7 @@ const dumperSetup = (): RobotSetup => {
  * open where the importer is closed (`imports: false`).
  */
 {
-  const { SANDBOX_CAP, REPLAY_FORMAT_SANDBOX, SANDBOX_REFUSED_HERE, SANDBOX_ROOM_NEEDS_UPDATE, SANDBOX_MEMBER_NEEDS_UPDATE, SANDBOX_HOST_OFF, isSandboxSpec, replayHasSandbox } = await import('../src/net/sandbox');
+  const { SANDBOX_CAP, REPLAY_FORMAT_SANDBOX, SANDBOX_REFUSED_HERE, SANDBOX_ROOM_NEEDS_UPDATE, SANDBOX_MEMBER_NEEDS_UPDATE, SANDBOX_HOST_OFF, SANDBOX_START_REFUSED, isSandboxSpec, replayHasSandbox } = await import('../src/net/sandbox');
   const { isUnrankedSpec, replayStaysLocal, stripUnranked } = await import('../src/net/unranked');
   const { standardRobotFor, rememberStandardRobot, standardRobotChoices } = await import('../src/settings');
   const { keepSandboxFromOlderClient } = await import('../src/net/settingsKeep');
@@ -33846,6 +33846,18 @@ const dumperSetup = (): RobotSetup => {
     room.onMessage('a', { t: 'update', patch: { spec: sbSpec } });
     check('sandbox/room: one is not added beside a seat that cannot play it', errs(s, 'a').includes(SANDBOX_MEMBER_NEEDS_UPDATE), JSON.stringify(errs(s, 'a')));
     room.stop();
+    // the start backstop, as an import's: a seat that lost the capability under a room that holds one
+    const room2 = new Room('smoke-sb-start', () => {}, { kind: 'versus', imports: false });
+    room2.add(mk(s, 'c', CLIENT_CAPS, sbSpec, 'red'));
+    room2.add(mk(s, 'd', CLIENT_CAPS, DEFAULT_SPEC, 'blue'));
+    const d = (room2 as unknown as { clients: Map<string, Client> }).clients.get('d')!;
+    d.caps = [...noCap];
+    room2.onMessage('c', { t: 'start' });
+    check('sandbox/room: START is refused, with the sentence, when a seat cannot play the sandbox robot', errs(s, 'c').includes(SANDBOX_START_REFUSED) && room2.worldForTest() === null, JSON.stringify(errs(s, 'c')));
+    d.caps = [...CLIENT_CAPS];
+    room2.onMessage('c', { t: 'start' });
+    check('sandbox/room: ...and goes through once everyone can', room2.worldForTest() !== null);
+    room2.stop();
   }
   {
     const s: Sink = {};
@@ -33853,10 +33865,38 @@ const dumperSetup = (): RobotSetup => {
     room.add(mk(s, 'x', CLIENT_CAPS, sbSpec, 'blue'));
     check('sandbox/room: a record room refuses one', !welcomed(s, 'x') && errs(s, 'x')[0] === SANDBOX_REFUSED_HERE, String(errs(s, 'x')[0]));
     room.add(mk(s, 'b', CLIENT_CAPS, DEFAULT_SPEC, 'blue'));
-    (room as unknown as { clients: Map<string, Client> }).clients.get('b')!.player.spec = { ...sbSpec };
+    check('sandbox/room: ...takes the same driver with a standard robot', welcomed(s, 'b'));
+    const seat = (room as unknown as { clients: Map<string, Client> }).clients.get('b')!;
+    room.onMessage('b', { t: 'update', patch: { spec: sbSpec } });
+    check('sandbox/room: ...and refuses an update to a sandbox one, so the seat keeps its robot',
+      errs(s, 'b').includes(SANDBOX_REFUSED_HERE) && !isSandboxSpec(seat.player.spec), JSON.stringify(errs(s, 'b')));
+    seat.player.spec = { ...sbSpec };
     room.onMessage('b', { t: 'start' });
     const ms = started(s, 'b');
-    check('sandbox/room: ...and beginMatch strips one that got onto its roster some other way', !!ms && ms.setups.every((x) => !isSandboxSpec(x.spec)));
+    check('sandbox/room: ...and beginMatch strips one that got onto its roster some other way, back at a standard mass',
+      !!ms && ms.setups.every((x) => !isSandboxSpec(x.spec) && x.spec.massLb > 9));
+    room.stop();
+  }
+  {
+    // a STAGED ranked room: the queue already refused one, so this is the room's own answer
+    const s: Sink = {};
+    const room = new Room('smoke-sb-ranked', () => {}, { kind: 'versus', imports: true });
+    room.applyPending({
+      code: 'iad-sb', hostRegion: 'iad', mode: '1v1', seed: 9, ranked: true,
+      roster: [
+        // the staged spec carries one: however it got there, it must not be fielded
+        { userId: 'u-a', name: 'a', teamName: 'T', teamNumber: 1, spec: { ...sbSpec }, assists: { ...DEFAULT_ASSISTS }, startIndex: 0, alliance: 'red', introElo: 1200 },
+      ],
+    });
+    check('sandbox/room: a staged ranked room does not allow one', !room.allowsSandboxRobots() && room.importState().sandbox?.allows === false);
+    room.add(mk(s, 'x', CLIENT_CAPS, sbSpec, 'red'));
+    check('sandbox/room: ...and refuses a joiner who brings one', !welcomed(s, 'x') && errs(s, 'x')[0] === SANDBOX_REFUSED_HERE, String(errs(s, 'x')[0]));
+    // no 'strategy' cap: the immediate start, which builds from the STAGED spec
+    room.add({ ...mk(s, 'a', [], DEFAULT_SPEC, 'red'), userId: 'u-a' });
+    room.maybeStartRanked();
+    const ms = started(s, 'a');
+    check('sandbox/room: ...and beginMatch strips the staged one, so a ranked match is standard robots only',
+      !!ms && ms.ranked === true && ms.setups.every((x) => !isSandboxSpec(x.spec) && x.spec.massLb > 9));
     room.stop();
   }
   {
@@ -33893,6 +33933,45 @@ const dumperSetup = (): RobotSetup => {
       isDeepStrictEqual(kept.spec, stored.spec) && isDeepStrictEqual(kept.savedRobots, stored.savedRobots));
     check('settings keep: ...and one changed there stands as the older build sent it',
       keepSandboxFromOlderClient(stored, { ...sent, spec: { ...older(stored.spec), driveRpm: 211 }, savedRobots: [] }).spec !== stored.spec);
+  }
+  {
+    // SETTINGS SAVED BEFORE SANDBOX ROBOTS EXISTED, and the merge's edges (`settingsKeep.ts`, rule 7)
+    const { keepsSandbox, keepImportsFromOlderClient, SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX } = await import('../src/net/settingsKeep');
+    type Blob = Record<string, unknown> & { spec: Record<string, unknown>; savedRobots: Record<string, unknown>[]; loadouts: Record<string, { spec: Record<string, unknown> }> };
+    const json = (x: unknown): Blob => JSON.parse(JSON.stringify(x)) as Blob;
+    const old = coerceSettings(json({ ...coerceSettings({ game: 'decode' }), savedRobots: [DEFAULT_SPEC] }));
+    check('settings: a blob saved before sandbox robots reads back without the field, active, saved and in every other game',
+      !('sandbox' in old.spec) && !old.savedRobots.some((r) => 'sandbox' in r) && (['chain', 'biobuzz'] as const).every((g) => !('sandbox' in switchGame(old, g).spec)));
+    check('settings: a sandbox value that is not one is dropped, and the robot is a standard one again',
+      [true, 'topspin', 7, null, []].every((bad) => !('sandbox' in coerceSettings({ ...json(old), spec: { ...json(old).spec, massLb: 9, sandbox: bad } }).spec)) &&
+        coerceSettings({ ...json(old), spec: { ...json(old).spec, massLb: 9, sandbox: true } }).spec.massLb > 9);
+
+    // an older build's save, by what its coercer was MEASURED to send (7968d0d2's `coerceSettings`,
+    // 2026-12-25): no `sandbox`, the mass on its own floor, and a BIOBUZZ `fixed` launcher given the kit's wheel
+    const plainOf = (sp: Record<string, unknown>, extra: Record<string, unknown> = {}) => { const { sandbox: _s, ...rest } = sp; void _s; return { ...rest, massLb: 17, ...extra }; };
+    const fixedBb = coerceSpec({ ...switchGame(old, 'biobuzz').spec, bbMech: { launcher: { kind: 'fixed', mount: 'front', hoodDeg: 75 }, lift: null }, sandbox: { shot: 'flat' } }, undefined, 'biobuzz');
+    const kit = { mode: 'fixed', rpm: [2679], wheelMm: 96, feedS: 0.3 };
+    const inBb = { ...switchGame(old, 'biobuzz'), spec: fixedBb };
+    const stored = json({ ...switchGame(inBb, 'decode'), spec: sbSpec });
+    check('settings keep: the premise, a sandbox robot active and another in the archived game, its fixed launcher with no wheel of its own',
+      isSandboxSpec(stored.spec) && isSandboxSpec(stored.loadouts.biobuzz.spec) && fixedBb.flywheel === undefined && (fixedBb.bbMech?.launcher.kind === 'fixed'));
+    const sent = json(stored);
+    sent.spec = plainOf(sent.spec);
+    sent.loadouts.biobuzz.spec = plainOf(sent.loadouts.biobuzz.spec, { flywheel: kit });
+    const before = JSON.stringify([stored, sent]);
+    const kept = keepSandboxFromOlderClient(stored, sent) as Blob;
+    check('settings keep: the archived game’s sandbox robot is kept too, though the older build gave its fixed launcher the kit’s wheel',
+      isDeepStrictEqual(kept.spec, stored.spec) && isDeepStrictEqual(kept.loadouts.biobuzz.spec, stored.loadouts.biobuzz.spec), JSON.stringify(kept.loadouts.biobuzz.spec.flywheel));
+    const other = json(sent);
+    other.loadouts.biobuzz.spec.flywheel = { ...kit, rpm: [3000] };
+    check('settings keep: ...while a speed the player set there is a change, and stands',
+      !isSandboxSpec((keepSandboxFromOlderClient(stored, other) as Blob).loadouts.biobuzz.spec) && isSandboxSpec((keepSandboxFromOlderClient(stored, other) as Blob).spec));
+    check('settings keep: neither argument is mutated, and nothing to restore returns the incoming blob itself', JSON.stringify([stored, sent]) === before &&
+      keepSandboxFromOlderClient(null, sent) === sent && keepSandboxFromOlderClient(json(old), sent) === sent && keepSandboxFromOlderClient(stored, stored) === stored);
+    check('settings keep: a build with no caps at all goes through the import merge first, and its sandbox robot still comes back',
+      isDeepStrictEqual((keepSandboxFromOlderClient(stored, keepImportsFromOlderClient(stored, sent)) as Blob).spec, stored.spec));
+    check('settings keep: only a save whose caps name sandbox robots is taken as sent',
+      keepsSandbox([SETTINGS_KEEPS_SANDBOX]) && !keepsSandbox([SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER]) && !keepsSandbox(undefined) && !keepsSandbox('sandbox'));
   }
 }
 
@@ -34379,7 +34458,7 @@ const dumperSetup = (): RobotSetup => {
     check('imports/doors: the LAN tab host sanitises a guest’s player like the cloud join does', /player: \{ \.\.\.sanitizePlayer\(player\.player, game\), clientId: id \}/.test(hw) && /caps: coerceCaps\(player\.caps\)/.test(hw));
     check('imports/doors: ...and asks the same admission rule before it seats one', /importAdmission\(room\.importState\(\)/.test(hw));
     const rh = rd('server/roomHost.ts');
-    check('imports/doors: a worker room mirrors what it holds (RoomFacts.imports) and counts seats still in flight', /imports: \{ hasImport: imp\.hasImport/.test(rd('server/roomWorker.ts')) && /this\.unacked\.some\(\(u\) => u\.imp\)/.test(rh));
+    check('imports/doors: a worker room mirrors what it holds (RoomFacts.imports) and counts seats still in flight', /imports: \{\s*hasImport: imp\.hasImport,/.test(rd('server/roomWorker.ts')) && /sandbox: \{ has: imp\.sandbox\.has, capless: imp\.sandbox\.capless \}/.test(rd('server/roomWorker.ts')) && /this\.unacked\.some\(\(u\) => u\.imp\)/.test(rh) && /this\.unacked\.some\(\(u\) => u\.sbx\)/.test(rh));
     check('imports/ui: ranked, record and the custom lobby play a standard robot while the active one is an import',
       /const spec = standardRobotFor\(settings\);/.test(rd('src/ui/Matchmaking.tsx')) &&
       /Record runs use a standard robot\./.test(rd('src/ui/RecordRun.tsx')) &&
@@ -49767,6 +49846,8 @@ function fxImportFixed(): RobotSpec {
       const unasked = calls.length;
       lib.askPersistentStorage();
       lib.askPersistentStorage();
+      // the ask is a chain of four timers, longer than `settle` on a busy machine: wait for its last step
+      for (let i = 0; i < 80 && !calls.includes('persist'); i++) await settle();
       await settle();
       const first = calls.join();
       const marked = files.has('meta:persist-asked');

@@ -75,6 +75,9 @@ export const SANDBOX_ROOM_NEEDS_UPDATE =
   'Couldn’t join this room. It has a sandbox robot that your version of DSIM can’t play. Refresh the page to update, then try again.';
 export const SANDBOX_MEMBER_NEEDS_UPDATE =
   'Couldn’t use a sandbox robot. Someone in this room is on an older version of DSIM. Pick a standard robot, or ask them to refresh the page.';
+/** the host pressed START with a sandbox robot and a seat or watcher that cannot play it */
+export const SANDBOX_START_REFUSED =
+  'Couldn’t start the match. Someone here is on an older version of DSIM and can’t play a sandbox robot. Ask them to refresh the page, or pick a standard robot.';
 export const SANDBOX_HOST_OFF =
   'Couldn’t use a sandbox robot here. The host allows standard robots only in this room, so pick one of your saved robots and try again.';
 

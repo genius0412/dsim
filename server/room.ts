@@ -82,7 +82,7 @@ import {
   stripTune,
   type ImportRoomState,
 } from '../src/net/imported';
-import { hasSandboxCap, isSandboxSpec, setupsHaveSandbox, stripSandbox } from '../src/net/sandbox';
+import { hasSandboxCap, isSandboxSpec, SANDBOX_START_REFUSED, setupsHaveSandbox, stripSandbox } from '../src/net/sandbox';
 import { isUnrankedSpec, ROBOT_REFUSED_CODE } from '../src/net/unranked';
 import { standardizeSpec } from '../src/sim/standard';
 import { VisualRelay } from './importVisuals';
@@ -2862,6 +2862,11 @@ export class Room {
       const st = this.importState();
       if (st.allows && st.hasImport && st.capless) {
         this.broadcast({ t: 'error', message: IMPORT_START_REFUSED });
+        return;
+      }
+      // ...and a SANDBOX robot the same, under its own capability
+      if (st.sandbox?.allows && st.sandbox.has && st.sandbox.capless) {
+        this.broadcast({ t: 'error', message: SANDBOX_START_REFUSED });
         return;
       }
     }

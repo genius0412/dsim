@@ -279,7 +279,8 @@ export function keepZeroPowerFromOlderClient(stored: unknown, incoming: Obj): Ob
  *  · it puts the kit's wheel (`BB_FIXED_FLY_DEFAULT`) on a BIOBUZZ fixed launcher that has none. The
  *    live doors take it off a standard robot again, but a sandbox one would keep it.
  * The active robot, the last standard one and each saved one (paired by position) get the stored robot
- * back whole. Any other difference is a real change and stands, a standard robot's mass included. Never
+ * back whole. Any other difference is a real change and stands, a standard robot's mass included, and so
+ * does production's build turning that launcher into a turret (the header's limit). Never
  * mutates either argument.
  */
 export function keepSandboxFromOlderClient(stored: unknown, incoming: Obj): Obj {
@@ -296,7 +297,7 @@ export function keepSandboxFromOlderClient(stored: unknown, incoming: Obj): Obj 
   const lost = (sent: unknown, st: unknown): boolean => {
     if (!isObj(st) || !isObj(sent) || sent.sandbox !== undefined || rampEdgeOf(sent) !== undefined) return false;
     const sandbox = isObj(st.sandbox);
-    const kitWheel = st.flywheel === undefined && deepEqual(sent.flywheel, BB_FIXED_FLY_DEFAULT);
+    const kitWheel = st.flywheel === undefined && isObj(st.bbMech) && isObj(st.bbMech.launcher) && st.bbMech.launcher.kind === 'fixed' && deepEqual(sent.flywheel, BB_FIXED_FLY_DEFAULT);
     if (!sandbox && !kitWheel && rampEdgeOf(st) === undefined) return false; // it had nothing to lose
     return deepEqual(plain(sent, sandbox, kitWheel), plain(st, sandbox, kitWheel));
   };

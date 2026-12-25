@@ -1674,6 +1674,64 @@ async function main(): Promise<void> {
         'imports: ...with the import still in its setups',
         (back?.setups[0]?.spec as { imported?: { id?: string } } | undefined)?.imported?.id === imp.id,
       );
+
+      /**
+       * ---- A SANDBOX ROBOT IS NOT A RECORD EITHER (docs/area/netcode.md) --------------------------
+       * The same two writers: `submitRecord` reads the robot the board shows, `persistMatch` reads the
+       * replay's setups and every participant BEFORE a replay row or a board row exists. The control is
+       * the same run with a standard robot, which must be stored: a writer that refuses everything
+       * would pass the refusals.
+       */
+      const { coerceSpec } = await import('../src/sim/spawn');
+      const { REPLAY_FORMAT_SANDBOX } = await import('../src/net/sandbox');
+      const { persistMatch } = await import('../server/persist');
+      const std = coerceSpec({ ...DEFAULT_SPEC });
+      const sbx = coerceSpec({ ...DEFAULT_SPEC, massLb: 9, sandbox: { shot: 'topspin', hood: { min: 40, max: 60 } } });
+      check('sandbox: the premise, a robot with its settings on it', !!sbx.sandbox && sbx.massLb === 9 && !std.sandbox);
+      await repo.ensureProfile('phys-sbx', 'Sandboxer');
+      await repo.ensureProfile('phys-sbx2', 'Partner');
+      const rowsOf = async (sql: string) => Number((await db.query<{ n: string }>(sql)).rows[0].n);
+      const recordsNow = () => rowsOf(`select count(*)::text as n from records where user_id like 'phys-sbx%'`);
+      const replaysNow = () => rowsOf(`select count(*)::text as n from replays`);
+      const submit = async (spec: unknown, partnerSpec?: unknown): Promise<string> => {
+        try {
+          await repo.submitRecord({
+            userId: 'phys-sbx', ...(partnerSpec ? { partnerId: 'phys-sbx2' } : {}), mode: partnerSpec ? 'duo' : 'solo', drivetrain: 'mecanum', score: 97,
+            balanceVersion: SEASON, replayId: id2d, game: 'decode',
+            config: { spec, assists: DEFAULT_ASSISTS, ...(partnerSpec ? { partnerSpec } : {}) },
+          } as Parameters<typeof repo.submitRecord>[0]);
+          return '';
+        } catch (e) {
+          return e instanceof Error ? e.message : String(e);
+        }
+      };
+      const own = await submit(sbx);
+      check('sandbox: submitRecord REFUSES a record whose robot is a sandbox one', /sandbox/.test(own), own);
+      const partner = await submit(std, sbx);
+      check('sandbox: ...and a duo whose PARTNER brought one', /sandbox/.test(partner), partner);
+      check('sandbox: ...and neither left a row', (await recordsNow()) === 0);
+
+      // the whole write path, from a finished record run
+      const outcome = (o: { played: typeof std; inReplay: typeof std }) => ({
+        ranked: false, config: { kind: 'record' as const, record: 'solo' as const }, game: 'decode' as const,
+        participants: [{ clientId: 'c-sbx', userId: 'phys-sbx', handle: 'Sandboxer', alliance: 'blue' as const, drivetrain: 'mecanum' as const, score: 61, spec: o.played, assists: DEFAULT_ASSISTS }],
+        result: { score: { red: 0, blue: 61 }, foulPoints: { red: 0, blue: 0 }, hash: 0, ticks: 60 },
+        replay: {
+          format: o.inReplay.sandbox ? REPLAY_FORMAT_SANDBOX : 2, balanceVersion: SEASON, sim: 2, game: 'decode' as const, mode: 'match' as const,
+          seed: 5, ticks: 60, tracks: { 0: [1, 2, 3, 4, 5, 6, 7] },
+          setups: [{ id: 0, alliance: 'blue' as const, startIndex: 0, assists: DEFAULT_ASSISTS, spec: o.inReplay }],
+        },
+      }) satisfies Parameters<typeof persistMatch>[0];
+      const before = await replaysNow();
+      await persistMatch(outcome({ played: std, inReplay: sbx }));
+      check('sandbox: a record run whose REPLAY holds a sandbox robot is refused before anything is written: no replay row, no record',
+        (await replaysNow()) === before && (await recordsNow()) === 0, `${before} → ${await replaysNow()}`);
+      await persistMatch(outcome({ played: sbx, inReplay: std }));
+      check('sandbox: ...and so is one whose DRIVER fielded it', (await replaysNow()) === before && (await recordsNow()) === 0);
+      await persistMatch(outcome({ played: std, inReplay: std }));
+      check('sandbox: ...while the same run with a standard robot is stored, replay and record', (await replaysNow()) === before + 1 && (await recordsNow()) === 1,
+        `${before} → ${await replaysNow()}, ${await recordsNow()} record(s)`);
+      await db.query(`delete from records where user_id like 'phys-sbx%'`);
     }
 
     /**
@@ -1773,17 +1831,62 @@ async function main(): Promise<void> {
         delete pb.pad.buttons.bbBar;
         await repo.saveSettingsFromClient('set-prod', prodSave, undefined);
         const kept = await read('set-prod');
+        // the ROW is read for the run length: `coerceSettings` stopped reading it back when its picker went
+        const keptRaw = (await repo.getUserSettings('set-prod')) as { runLength?: unknown };
         check('settings: a save from production\'s build keeps what it cannot read (run length, toasts, pace, hold/toggle, the turn curve, the newer binds)',
-          kept.runLength === 'auto' && kept.communityToasts === false && kept.pace === 'wr' && kept.bindings.modes?.intake === 'toggle' &&
+          keptRaw.runLength === 'auto' && kept.communityToasts === false && kept.pace === 'wr' && kept.bindings.modes?.intake === 'toggle' &&
             kept.bindings.pad.turnCurve === 2.5 && kept.bindings.keys.bbReverse.join() === 'n' && kept.bindings.pad.buttons.bbBar.join() === '12',
-          JSON.stringify({ rl: kept.runLength, modes: kept.bindings.modes, tc: kept.bindings.pad.turnCurve, rev: kept.bindings.keys.bbReverse }));
+          JSON.stringify({ rl: keptRaw.runLength, modes: kept.bindings.modes, tc: kept.bindings.pad.turnCurve, rev: kept.bindings.keys.bbReverse }));
         // ...while a build that knows them and dropped one on purpose is stored as sent
         const reset = json(await repo.getUserSettings('set-prod'));
         delete (reset.bindings as typeof b).modes;
         delete reset.runLength;
         await repo.saveSettingsFromClient('set-prod', reset, ['robotImport', 'importTune', 'zeroPower']);
         const after = await read('set-prod');
-        check('settings: ...and a current build that cleared them is stored as sent (nothing comes back)', after.bindings.modes === undefined && after.runLength === undefined);
+        const afterRaw = (await repo.getUserSettings('set-prod')) as { runLength?: unknown };
+        check('settings: ...and a current build that cleared them is stored as sent (nothing comes back)', after.bindings.modes === undefined && afterRaw.runLength === undefined);
+      }
+
+      // A SANDBOX ROBOT, through the same table (rule 7). The older build is what alpha's coercer sends
+      // for one, measured at 7968d0d2: no `sandbox`, the mass back inside a standard robot's range.
+      {
+        await repo.ensureProfile('set-sbx', 'Sandbox');
+        let sb = coerceSettings({ game: 'biobuzz' });
+        const bbRobot = coerceSpec({ ...sb.spec, massLb: 9, sandbox: { shot: 'deflector', turret: { face: 0, left: 100, right: 80 } } }, undefined, 'biobuzz');
+        sb = rememberStandardRobot(sb, { ...sb, spec: bbRobot });
+        sb = switchGame(sb, 'decode');
+        const decRobot = coerceSpec({ ...sb.spec, massLb: 9, sandbox: { shot: 'topspin' } }, undefined, 'decode');
+        sb = { ...rememberStandardRobot(sb, { ...sb, spec: decRobot }), savedRobots: [decRobot] };
+        const now = ['robotImport', 'importTune', 'zeroPower', 'sandbox'];
+        const alpha = now.slice(0, 3);
+        const blob = json(sb);
+        const noSandbox = (spec: unknown): Record<string, unknown> => {
+          const o = { ...(spec as Record<string, unknown>), massLb: 17 };
+          delete (o as { sandbox?: unknown }).sandbox;
+          return o;
+        };
+        const alphaSave = json(blob);
+        alphaSave.spec = noSandbox(alphaSave.spec);
+        alphaSave.savedRobots = (alphaSave.savedRobots as unknown[]).map(noSandbox);
+        alphaSave.loadouts!.biobuzz.spec = noSandbox(alphaSave.loadouts!.biobuzz.spec);
+        const holds = (x: Awaited<ReturnType<typeof read>>): boolean =>
+          x.spec.sandbox?.shot === 'topspin' && x.spec.massLb === 9 && x.savedRobots[0]?.sandbox?.shot === 'topspin' &&
+          switchGame(x, 'biobuzz').spec.sandbox?.turret?.left === 100 && !!x.lastStandardSpec && !x.lastStandardSpec.sandbox;
+        await repo.saveSettingsFromClient('set-sbx', blob, now);
+        check('settings/sandbox: the premise, a save from this build is stored as sent', holds(await read('set-sbx')) && canon(await repo.getUserSettings('set-sbx')) === canon(blob));
+        await repo.saveSettingsFromClient('set-sbx', alphaSave, alpha);
+        check('settings/sandbox: an alpha build that predates it saves the same robots, and they stay sandbox robots: active, saved and archived', holds(await read('set-sbx')));
+        await repo.saveSettingsFromClient('set-sbx', alphaSave, undefined);
+        check('settings/sandbox: ...and so does a build with no caps at all (production’s)', holds(await read('set-sbx')));
+        await repo.saveSettingsFromClient('set-sbx', { ...alphaSave, spec: { ...alphaSave.spec, driveRpm: 211 } }, alpha);
+        const changed = await read('set-sbx');
+        check('settings/sandbox: a robot the older build really changed stands as it was sent, and the others are still kept',
+          !changed.spec.sandbox && changed.spec.driveRpm === 211 && changed.savedRobots[0]?.sandbox?.shot === 'topspin' && !!switchGame(changed, 'biobuzz').spec.sandbox);
+        await repo.saveSettingsFromClient('set-sbx', blob, now);
+        await repo.saveSettingsFromClient('set-sbx', alphaSave, now);
+        const off = await read('set-sbx');
+        check('settings/sandbox: a build that knows sandbox robots and turned it off is never "repaired"',
+          !off.spec.sandbox && !off.savedRobots[0]?.sandbox && !switchGame(off, 'biobuzz').spec.sandbox);
       }
 
       const apiSrc = readFileSync(join(ROOT, 'server/api.ts'), 'utf8');
