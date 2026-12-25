@@ -9,7 +9,7 @@
  * tolerable when somebody is there to pick another and not when a sweep renames them. For the same
  * reason nothing runs this by itself: a dry run is read by a person first.
  */
-import { q, tx } from './pool';
+import { q, tx, type Tx } from './pool';
 import { writeAudit } from './repo';
 import { locallyBlocked } from '../moderation';
 import { DEFAULT_SPEC } from '../../src/sim/specDefaults';
@@ -26,7 +26,7 @@ export interface NameSweep {
 }
 
 /** where a record keeps a name, and what replaces it */
-const RECORD_NAMES = [
+export const RECORD_NAMES = [
   { path: ['spec', 'name'], clean: DEFAULT_SPEC.name },
   { path: ['spec', 'teamName'], clean: '' },
   { path: ['partnerSpec', 'name'], clean: DEFAULT_SPEC.name },
@@ -41,6 +41,21 @@ async function refused<T>(rows: T[], bad: (r: T) => boolean): Promise<T[]> {
     await new Promise((done) => setImmediate(done));
   }
   return out;
+}
+
+/** replace these exact names wherever a record keeps one; how many row edits that took */
+export async function rewriteRecordNames(query: Tx, names: string[]): Promise<number> {
+  let n = 0;
+  for (const r of RECORD_NAMES) {
+    const path = r.path.join(',');
+    const hit = await query<{ id: string }>(
+      `update records set config = jsonb_set(config, '{${path}}', to_jsonb($2::text))
+        where config #>> '{${path}}' = any($1::text[]) returning id`,
+      [names, r.clean],
+    );
+    n += hit.length;
+  }
+  return n;
 }
 
 export async function sweepNames(opts: { apply: boolean; adminId: string }): Promise<NameSweep> {
@@ -71,16 +86,7 @@ export async function sweepNames(opts: { apply: boolean; adminId: string }): Pro
         if (a.username !== null)
           await query(`update profiles set username = null, updated_at = now() where user_id = $1 and username = $2`, [a.userId, a.username]);
       }
-      if (recordNames.length === 0) return;
-      for (const r of RECORD_NAMES) {
-        const path = r.path.join(',');
-        const hit = await query<{ id: string }>(
-          `update records set config = jsonb_set(config, '{${path}}', to_jsonb($2::text))
-            where config #>> '{${path}}' = any($1::text[]) returning id`,
-          [recordNames, r.clean],
-        );
-        recordRows += hit.length;
-      }
+      if (recordNames.length > 0) recordRows = await rewriteRecordNames(query, recordNames);
     });
     // the old names are the evidence, and this has just destroyed them (as `user.rename` does)
     for (const a of accounts) {

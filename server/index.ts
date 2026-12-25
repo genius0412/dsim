@@ -33,6 +33,7 @@ import { IMPORTS_OPEN_HERE, SERVER_CHANNEL, advertisedCaps, isAlphaServer } from
 import { makeAdopter, prodApiBase } from './usernameAdopt';
 import { moderateName } from './moderation';
 import { sweepNames } from './db/nameSweep';
+import { handleWatch } from './watch';
 import { LAN_MODE, enforceLanPolicy } from './lanMode';
 import { LAN_SIGNALLING, LAN_UPLOADS } from './lanUploads';
 import { LanSignalling } from './lanSignal';
@@ -1204,6 +1205,11 @@ const httpServer = createServer((req, res) => {
     // read it, so the build stamp is a HEADER: adding a word here would be a protocol
     // change dressed as a diagnostic.
     res.end('ok');
+    return;
+  }
+  // the cloud moderation job's own narrow door (server/watch.ts)
+  if (req.url?.startsWith('/api/watch/')) {
+    void handleWatch(req, res);
     return;
   }
   // ADMIN API — gated by ADMIN_USER_IDS (your account's UUID, via the signed-in

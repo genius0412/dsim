@@ -1,4 +1,4 @@
-<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, src/wrapped.ts, server/communityEvents.ts, server/usernameAdopt.ts, server/usernameRules.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
+<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, server/watch.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, src/wrapped.ts, server/communityEvents.ts, server/usernameAdopt.ts, server/usernameRules.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
 # Accounts, ranked, leaderboards, records, staff roles
 
 Glicko-2, per-game boards and periods, the badge rules, challenges and the party token, and the background ranked queue.
@@ -204,6 +204,17 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
   change to `MODERATION_BLOCKLIST`. Stored replays are cleaned as they are read (`cleanStoredSpec`).
 - ⚠️ **A `-word` ENTRY IS AN EXCEPTION** (a given name containing a starred word). A server older than
   2026-12-24 reads it as a word to BLOCK: deploy the code first, then set the list.
+- **THE CLOUD WATCH** (`server/watch.ts`, `/api/watch/*`, 2026-12-24). An unattended hourly cloud job reads
+  new names, misscore claims and player reports and rules on them through `scripts/watch.ts`. It reads text
+  players typed, so ITS LIMITS ARE SERVER CODE, never prompt text: its own key (`WATCH_TOKEN`; unset = the
+  routes 404, the off switch), a closed set of actions taking ids and numbers only (no route accepts free
+  text, so nothing a player wrote can reach another player), a cap per action per 24 h counted from
+  `admin_audit` under a lock with the row written BEFORE the action, never staff, no smite, no rating refund,
+  a total moved by at most 60 and once per match, and an uphold only on two reporters with accounts older
+  than a week. Everything it does is audited as `watch`; what it leaves for a person is a `watch.flag` row.
+  `WATCH_SUMMARY_TOKEN` opens `/api/watch/summary` alone, which holds ids, closed codes and numbers and NO
+  player-written text, because its reader can send email. **Never add a name or a claim to that answer.**
+  `npm run dbtest` ("watch:") drives it as a job that believed a hostile claim.
 - **The Ko-fi webhook token is compared as two sha256 digests with `timingSafeEqual`**
   (`server/api.ts`), so the compare takes the same time wherever the strings differ; a non-string token
   is a 401.
