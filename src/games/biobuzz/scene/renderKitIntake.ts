@@ -453,7 +453,7 @@ function dressMouth(g: THREE.Object3D, edge: string): void {
       for (let i = 0; i < 4; i++) p.push(paint(rod(0.08, 0.04, 'y', L.px + 0.36 * Math.cos((i + 0.5) * (Math.PI / 2)), q * (L.half - Y_ARM[0] + 0.02), L.pz + 0.36 * Math.sin((i + 0.5) * (Math.PI / 2)), 6), '#2b3038'));
     }
     if (L.motor) p.push(...belt(L.px, L.pz, 0.32, L.ax, L.az, 0.45, L.half - mid(Y_BELT), wide(Y_BELT), BN));
-    if (L.feed && L.mid) p.push(...belt(L.px, L.pz, 0.4, L.mid.x, L.mid.z, 0.4, L.belt, 0.2, BN), ...belt(L.mid.x, L.mid.z, 0.4, L.ax, L.az, 0.4, L.belt + 0.24, 0.2, BN));
+    if (L.feed && L.mid) p.push(...(L.end ? belt(L.px, L.pz, 0.4, L.mid.x, L.mid.z, 0.4, L.belt, 0.2, BN) : belt(L.px, L.pz, 0.4, L.ax, L.az, 0.4, L.belt, 0.2, BN)), ...belt(L.mid.x, L.mid.z, 0.4, L.ax, L.az, 0.4, L.belt + 0.24, 0.2, BN));
     else if (L.feed) p.push(...belt(L.px, L.pz, 0.4, L.ax, L.az, 0.4, L.belt, 0.2, BN));
     if (L.swing === 'bar') {
       const [sx, sz] = barServo(L);

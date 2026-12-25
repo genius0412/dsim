@@ -48,7 +48,12 @@ export const BB_ARM_T = 0.16;
 /** a mouth reaching further than this has a shaft of flexible tubes behind the roller of a POLLEN-only
  *  intake, this far out from the frame's face */
 export const BB_TUBES_REACH = 4.25;
-export const BB_TUBES_X = 0.95;
+/** ...its axis out from the frame's face, and the tubes' reach. A flank's frame side, with
+ *  the sign on it, stands behind the shaft up to the deck, so there it is further out with shorter tubes */
+export function bbTubes(spec: RobotSpec, edge: BbEdge): { x: number; r: number } {
+  const side = bbIntakeKindOf(spec) === 'siderollers' ? 0.03 : 0;
+  return edge === 'front' || edge === 'back' ? { x: 0.95 - side, r: 1.25 - side } : { x: 1.19 - side, r: 0.99 - side };
+}
 /** the least gap between two wheels on one shaft */
 const GAP = 0.2;
 
@@ -111,8 +116,9 @@ export function bbIntakePlan(spec: RobotSpec, edge: BbEdge, rail: number, tip: n
   const out: BbPlanRect[] = [];
   const shaft = (at: number): void => void out.push({ what: 'shaft', x: at - 0.16, y: -inner, w: 0.32, h: 2 * inner });
   if (!R.mixed && tip - rail > BB_TUBES_REACH && !spec.imported) {
-    shaft(rail + BB_TUBES_X);
-    for (let y = -R.span + 0.6; y < R.span; y += 1.2) out.push({ what: 'tube', x: rail + BB_TUBES_X - 1.25, y: y - 0.1, w: 2.5, h: 0.2 });
+    const T = bbTubes(spec, edge);
+    shaft(rail + T.x);
+    for (let y = -R.span + 0.6; y < R.span; y += 1.2) out.push({ what: 'tube', x: rail + T.x - T.r, y: y - 0.1, w: 2 * T.r, h: 0.2 });
   }
   shaft(x);
   for (const w of R.wheels) out.push({ what: w.vec ? 'vector' : 'gecko', x: x - R.r, y: w.y - w.w / 2, w: 2 * R.r, h: w.w });

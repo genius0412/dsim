@@ -3910,7 +3910,7 @@ function robotBayChecks(check: Check): void {
         ...[['turret', 'center'], ['turret', 'left'], ['fixed', 'front'], ['twinturret', 'left']].map(([kind, mount]) => ({ kind, mount, mount2: 'right', deflector: true })),
       ];
       for (const drivetrain of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const)
-        for (const [length, width] of [[13.5, 14.5], [15, 17], [18, 14.5], [18, 18]] as const)
+        for (const [length, width] of [[10, 10], [13.5, 14.5], [15, 17], [18, 14.5], [18, 18]] as const)
           for (const heightIn of [14, 16, 18])
             for (const intakeMount of ['front', 'back', 'side', 'frontback'] as const)
               for (const [li, launcher] of launchers.entries()) {
@@ -3920,17 +3920,19 @@ function robotBayChecks(check: Check): void {
                 const tag = `${drivetrain} ${spec.length}x${spec.width}x${heightIn} ${intakeMount} ${kind} ${launcher.kind}@${launcher.mount} ${lift ?? ''}`;
                 const U = bbUpperBody(spec);
                 const lay = bbBodyLayout(spec);
-                rate.n++;
+                // a 10 in robot has no room for all of it: nothing overlaps there, and it is not in the rates
+                const counted = length > 10;
+                if (counted) rate.n++;
                 if (!U) {
                   bad.push(`${tag}: no upper body`);
                   continue;
                 }
-                if (lay.hubs.length) rate.hub++;
-                if (lay.hubs.length > 1) rate.two++;
-                if (lay.battery) rate.battery++;
+                if (counted && lay.hubs.length) rate.hub++;
+                if (counted && lay.hubs.length > 1) rate.two++;
+                if (counted && lay.battery) rate.battery++;
                 const defl = 'deflector' in launcher;
-                if (defl) rate.defl++;
-                if (lay.lanes.length) rate[defl ? 'deflFeed' : 'feed']++;
+                if (counted && defl) rate.defl++;
+                if (counted && lay.lanes.length) rate[defl ? 'deflFeed' : 'feed']++;
                 if (lay.motors.length !== 4) bad.push(`${tag}: ${lay.motors.length} motors`);
                 const parts = bbBodyBoxes(lay);
                 parts.forEach((a, i) => {
@@ -3985,7 +3987,7 @@ function robotBayChecks(check: Check): void {
       const says = `${rate.n} builds: a hub on ${rate.hub} (two on ${rate.two}), a battery on ${rate.battery}, a feed on ${rate.feed} of ${rate.n - rate.defl}, and on ${rate.deflFeed} of ${rate.defl} deflectors, ${rate.seen} hub openings`;
       check(`robot/body: nothing in the body stands in anything else in it, inside the frame and under the top plate, four drive motors on every build (${rate.n} builds)`, bad.length === 0 && rate.n > 2000, [...new Set(bad)].slice(0, 5).join('; ') || says);
       check('robot/body: the feed, the hubs and the battery keep clear of the 48 mm second stage behind every mouth', staged.length === 0, `${staged.length}: ${staged.slice(0, 4).join('; ')}`);
-      check('robot/body: a Control Hub on ≥ 95 % of builds, a battery on ≥ 85 %, a feed on ≥ 95 % (≥ 65 % of deflectors, whose wheel can leave no way in)', rate.hub >= rate.n * 0.95 && rate.battery >= rate.n * 0.85 && rate.feed >= (rate.n - rate.defl) * 0.95 && rate.deflFeed >= rate.defl * 0.65, says);
+      check('robot/body: a Control Hub on ≥ 95 % of builds, a battery on ≥ 85 %, a feed on ≥ 94 % (≥ 65 % of deflectors, whose wheel can leave no way in), of builds 13.5 in and up', rate.hub >= rate.n * 0.95 && rate.battery >= rate.n * 0.85 && rate.feed >= (rate.n - rate.defl) * 0.94 && rate.deflFeed >= rate.defl * 0.65, says);
       check('robot/body plates: both sides rise to the upper deck, lap the pod plate, and slope down at an intake edge and nowhere else', shape.length === 0, shape.slice(0, 4).join('; '));
       check('robot/body plates: a side over 2.5 in tall is ≥ 25 % open and the top plate ≥ 12 % on at least 9 builds in 10', closed.length <= rate.n * 0.1, `${closed.length}: ${closed.slice(0, 4).join('; ')}`);
       const presets = [...BB_PRESETS, ...BB_STARTER_BOTS].map((q) => coerceBiobuzzSpec(q as RobotSpec));

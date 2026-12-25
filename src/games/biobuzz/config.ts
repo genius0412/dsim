@@ -42,7 +42,6 @@ import { SANDBOX_MASS, tuneOf } from '../../sim/sandbox';
 import type { Alliance, AssistConfig, DrivetrainType, FlywheelSpec, RobotSpec, StartCat, Vec2, World } from '../../types';
 import { DRIVETRAIN_LIMITS, INTAKE_PRESETS, INTAKE_RAIL_T, ROBOT_MAX_SIZE } from '../../config';
 import { clamp, datan2, dcos, dsin, hyp, wrapAngle } from '../../math';
-import { lengthLimits, widthLimits } from '../../sim/drivetrain';
 import { importPlaceExit, importPlacePoint } from '../../sim/importedMech';
 import {
   BB_DEFAULT_INTAKE_MOUNT,
@@ -2726,14 +2725,13 @@ export const BB_EXPANSION = BB_PRISM - ROBOT_MAX_SIZE; // 6" past the starting c
  * Chassis size range (in), BOTH axes — the range BIOBUZZ itself wants.
  *
  * The CEILING is R102's 18" starting cube (owner, 2026-09-24: it was 17, "a working inch for the
- * bumper", which no rule asks for). The FLOORS are DECODE's per-intake floors, because there is
- * no BIOBUZZ rule to argue a different one from: V1 sets robot size CEILINGS (R102, R105) and no
- * minimum, and its start rule (G304) is a set of pose clauses rather than a start zone a small
- * chassis would have to fill. The floors are APPROX.
+ * bumper", which no rule asks for). The FLOOR is 10 x 10 on every drivetrain and
+ * intake (owner, 2026-10-10): V1 sets robot size CEILINGS (R102, R105) and no minimum, and its start
+ * rule (G304) is a set of pose clauses rather than a start zone a small chassis would have to fill.
  */
-export const BB_MIN_LENGTH = 13.5;
+export const BB_MIN_LENGTH = 10;
 export const BB_MAX_LENGTH = ROBOT_MAX_SIZE;
-export const BB_MIN_WIDTH = 14.5;
+export const BB_MIN_WIDTH = 10;
 export const BB_MAX_WIDTH = ROBOT_MAX_SIZE;
 
 /**
@@ -2852,10 +2850,10 @@ function bbEnvelope(spec: RobotSpec): {
   prismFits: boolean;
 } {
   const ext = bbEnvelopeReach(spec);
-  // the shared per-intake / per-drivetrain FLOORS only — their ceilings are DECODE's in-cube
-  // intake rule, which a deploying sweeper does not answer to (see `bbSizeLimits`)
-  const minLength = Math.max(BB_MIN_LENGTH, lengthLimits(spec.intake).min);
-  const minWidth = Math.max(BB_MIN_WIDTH, widthLimits(spec.intake, spec.drivetrain).min);
+  // BIOBUZZ's own floor only (owner: 10 x 10 robots): DECODE's per-intake and swerve floors house a
+  // funnel and corner modules that this game's sweeper does not have
+  const minLength = BB_MIN_LENGTH;
+  const minWidth = BB_MIN_WIDTH;
   const candidate = (lengthLong: boolean) => {
     const capL = lengthLong ? BB_PRISM : BB_PRISM_NARROW;
     const capW = lengthLong ? BB_PRISM_NARROW : BB_PRISM;

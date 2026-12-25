@@ -124,7 +124,7 @@ export function intakeClearanceChecks(check: Check): void {
   try {
     const full = !!process.env.BB_INTAKE_FULL;
     const cap = Number(process.env.BB_INTAKE_CAP ?? 1e9);
-    const sizes = [[13.5, 14.5], [15, 17], [18, 18], [14, 13]];
+    const sizes = [[13.5, 14.5], [15, 17], [18, 18], [14, 13], [10, 10]];
     const launchers = [{ kind: 'turret', mount: 'center' }, { kind: 'turret', mount: 'front' }, { kind: 'twinturret', mount: 'left', mount2: 'right' }, { kind: 'fixed', mount: 'front' }, { kind: 'dumper', mount: 'back' }, { kind: 'twinturret', mount: 'backleft', mount2: 'frontright' }];
     let near: [number, string] = [1e9, 'nothing measured'];
     let loose = 0; // rubber outside the cylinders the clearance is measured from
@@ -146,7 +146,7 @@ export function intakeClearanceChecks(check: Check): void {
             const at = full || turn < 0 ? turn : Math.floor(turn / 14) * 7;
             // -1: the smallest chassis with a twin turret's second head at the mouth's corner, the
             // nearest a head comes to a parked arm; every lane run builds it
-            const [length, width] = at < 0 ? sizes[0] : sizes[at % 4];
+            const [length, width] = at < 0 ? sizes[0] : sizes[at % 5];
             const launcher = at < 0 ? launchers[5] : launchers[at % 6];
             const spec = coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, length, width, heightIn: at % 5 === 1 ? 14 : 16, intake, intakeMount, bbMech: { launcher: { ...launcher, hoodDeg: 45 }, lift: null, intake: { kind, feed, ...(reject ? { reject } : {}) } } } as unknown as RobotSpec);
             for (const detail of full ? (['low', 'high'] as const) : ([n % 3 ? 'high' : 'low'] as const)) {

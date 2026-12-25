@@ -16,7 +16,7 @@ import {
   bbUpperBody,
   bbUpperDeckZ,
 } from '../config';
-import { BB_ARM_IN, BB_ARM_T, BB_TUBES_REACH, BB_TUBES_X, bbIntakeRoller, type BbIntakeRoller } from '../intakeWheels';
+import { BB_ARM_IN, BB_ARM_T, BB_TUBES_REACH, bbIntakeRoller, bbTubes, type BbIntakeRoller } from '../intakeWheels';
 import { bbIntakeKindOf, bbLauncherOf, bbNectarRejectOf, bbRampOnEdge } from '../mechs';
 import { bbMouthFrame, type BbEdge } from '../mounts';
 import { bbChassisKeepOuts } from '../parts';
@@ -280,9 +280,10 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
     if (y.length > 1) feed = { y, y0: roll.belt - 0.2, y1: half - Y_MOTOR[1] - MOTOR_L - 0.02 };
   }
 
+  const tubes = bbTubes(spec, m.edge);
   const L: BbIntakeLay = {
     ...roll, edge: m.edge, rail, tip, half, end, bare, px, pz, ax, az: roll.z,
-    mid: !roll.mixed && reach > BB_TUBES_REACH && !bare ? { x: rail + BB_TUBES_X - (side ? 0.03 : 0), z: 3.95, r: side ? 1.22 : 1.25 } : null,
+    mid: !roll.mixed && reach > BB_TUBES_REACH && !bare ? { x: rail + tubes.x, z: 3.95, r: tubes.r } : null,
     bar: roll.mixed ? null : { x: tip, z0: side ? BB3_MOUTH_SLOT_Z + 0.02 : 2 * BB_POLLEN_R + 0.15, z1: side ? 4.4 : 3.95 },
     guard: roll.mixed ? [rad(28), rad(100)] : null,
     rod: roll.mixed ? [ax + (roll.r + 0.24) * Math.cos(rad(ROD)), roll.z + (roll.r + 0.24) * Math.sin(rad(ROD))] : null,

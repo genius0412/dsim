@@ -1941,6 +1941,10 @@ const boxOf = (b: BbBodyBox, grow = 0): BbBox3 => {
   const [ex, ey] = [out * c + l * s, out * s + l * c];
   return [b.at[0] - ex, b.at[0] + ex, b.at[1] - ey, b.at[1] + ey, b.at[2] - up, b.at[2] + up];
 };
+const laneBoxes = (l: BbFeedLane): BbBox3[] => [
+  ...l.path.slice(1).map((q, k) => slideBox(l.dir, l.half, l.path[k], q)),
+  ...l.rollers.map((r) => rollerBox(l.dir, l.half, r)),
+];
 /** what each part of the layout takes up, by name. EXPORTED for the RENDER lane's sweep. */
 export function bbBodyBoxes(lay: BbBodyLayout): { what: string; b: BbBox3 }[] {
   const out: { what: string; b: BbBox3 }[] = [];
@@ -1948,12 +1952,7 @@ export function bbBodyBoxes(lay: BbBodyLayout): { what: string; b: BbBox3 }[] {
   lay.shooter.forEach((b, i) => out.push({ what: `shooter${i}`, b }));
   lay.hubs.forEach((h, i) => out.push({ what: `hub${i}`, b: boxOf(h) }));
   if (lay.battery) out.push({ what: 'battery', b: boxOf(lay.battery) });
-  lay.lanes.forEach((l, i) => {
-    for (let k = 0; k + 1 < l.path.length; k++) {
-      out.push({ what: `lane${i}`, b: slideBox(l.dir, l.half, l.path[k], l.path[k + 1]) });
-    }
-    for (const r of l.rollers) out.push({ what: `lane${i}`, b: rollerBox(l.dir, l.half, r) });
-  });
+  lay.lanes.forEach((l, i) => out.push(...laneBoxes(l).map((b) => ({ what: `lane${i}`, b }))));
   return out;
 }
 
@@ -2155,7 +2154,15 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
             rollers.push({ d: p.d + p.n[0] * off, z, v: lift(z), k });
           }
         const ok = rollers.filter((r, i) => r.d < far && stage.every(([d, z]) => Math.hypot(r.d - d, r.z - z) > FEED_R + BB_STAGE_CLEAR) && r.z > (side || Math.abs(r.v) + half + 0.25 > inner ? 5.3 : 4.4) && r.z < zTop - BB_BODY_TOP_T - FEED_R && rollers.slice(0, i).every((q) => Math.hypot(q.d - r.d, q.z - r.z) > 2 * FEED_R + 0.15) && !shooter.some((b) => boxesHit(b, rollerBox(dir, half, r))));
-        lanes.push({ dir, half, path, rollers: ok });
+        const lane: BbFeedLane = { dir, half, path, rollers: ok };
+        // nor on a small robot where the drive motors or the second stage leave it no room
+        const clear = (p: BbFeedLane['path'][number], q: BbFeedLane['path'][number]): boolean =>
+          [0, 0.25, 0.5, 0.75].every((t) => [0, 1].every((k) => {
+            const at = (a: BbFeedLane['path'][number], j: 0 | 1): number => (j ? a.z : a.d) + a.n[j] * a.c * k;
+            return stage.every(([d, z]) => Math.hypot(at(p, 0) * (1 - t) + at(q, 0) * t - d, at(p, 1) * (1 - t) + at(q, 1) * t - z) > 1.03);
+          }));
+        if (path.some((p, i) => i > 0 && !clear(path[i - 1], p)) || laneBoxes(lane).some((b) => motors.some((q) => boxesHit(b, motorBox(q))))) continue;
+        lanes.push(lane);
       }
     }
 
@@ -2331,7 +2338,12 @@ export function bbTopPlate(spec: RobotSpec, detail: BbWheelDetail): BbTopPlate {
         const b = R[(i + 1) % R.length];
         return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= -1e-6;
       });
-      const c: BbPt = [0, 1].map((k) => lay.discs.reduce((s, d) => s + (k ? d.y : d.x), 0) / lay.discs.length) as BbPt;
+      // the points are put in order round a middle that is inside both: a turret on a short edge has its
+      // own centre outside the plate, and the plate drawn round that crossed itself
+      const c: BbPt = [0, 1].map((k) => {
+        const [lo, hi] = k ? [B.y0, B.y1] : [B.x0, B.x1];
+        return Math.max(lo + 0.3, Math.min(hi - 0.3, lay.discs.reduce((s, d) => s + (k ? d.y : d.x), 0) / lay.discs.length));
+      }) as BbPt;
       const lobes = lay.discs.flatMap((d) => disc(d, d.r)).filter((p) => !inR(p));
       if (lobes.length) {
         const cross: BbPt[] = lay.discs.flatMap((d) =>
@@ -3447,7 +3459,7 @@ export function guardSection(L: BbIntakeLay, n: number): [number, number][] {
 /** where the flexible tubes stand along the shaft between the two rollers, clear of the belts */
 export function tubeStations(L: BbIntakeLay): number[] {
   const lo = L.belt + 0.55;
-  const hi = L.span - 0.4;
+  const hi = L.span - 0.42;
   const n = Math.max(3, Math.round((hi - lo) / 1.7));
   return Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
 }
