@@ -279,28 +279,9 @@ export const COPY = {
 
   /** the status line over an EDIT whose unsaved changes came back from this device, until the next edit */
   draftRestored: 'Restored your unsaved changes.',
-  /** the status line once a Detail re-read's moving parts are in (`rereadNote`), until the next edit or read */
-  rereadNote: {
-    refound: 'Moving parts were found again at this detail. Check them under Moving parts.',
-    rows: 'The moving parts you changed or removed don’t carry to another detail, so they were found again. Check them under Moving parts.',
-    parts: 'Deleted and left-out parts don’t carry to another detail. Delete or leave them out again on the Model step.',
-    failed: 'Couldn’t find the moving parts at this detail. Use Find moving parts under Moving parts, or add them yourself.',
-  },
-  /** asked before a Detail change that would lose what the player made by hand (`rereadLoses`) */
-  detailLoseTitle: 'Change the detail?',
-  detailLoseBody: (loses: { rows: number; removedRows: number; parts: number; kept: number; still?: number; shown?: { parts: PartCount; kept: PartCount; still?: PartCount } }) => {
-    const l = { ...loses, ...(loses.shown ?? {}) };
-    const n = (k: number, one: string, many: string): string => (k === 1 ? `1 ${one}` : `${k} ${many}`);
-    const what = [
-      l.rows ? `your changes to ${n(l.rows, 'moving part', 'moving parts')}` : '',
-      l.removedRows ? `${n(l.removedRows, 'moving part', 'moving parts')} you removed, which may be found again` : '',
-      l.parts !== 0 ? `${nParts(l.parts)} you deleted or left out of the footprint` : '',
-      l.still !== 0 && l.still !== undefined ? `${nParts(l.still)} you set not moving` : '',
-      l.kept !== 0 ? `${nParts(l.kept)} you kept when the editor offered to delete ${l.kept === 1 ? 'it' : 'them'}, which will be offered again` : '',
-    ].filter(Boolean);
-    return `The file is read again at the new detail and its parts are numbered again. These don’t carry over, and Undo can’t bring them back: ${what.join('; ')}.`;
-  },
-  detailLoseConfirm: 'Change detail',
+  /** the Moving parts step's line after a Detail change, the parts it could not carry (`lostParts`), until the next
+   *  edit or read */
+  detailLost: (n: number) => (n === 1 ? '1 part is not in this detail level.' : `${n.toLocaleString('en-US')} parts are not in this detail level.`),
   /** why Save, Export and Test drive wait after a Detail change or a new file (`leaveGate`) */
   waitMoving: 'Wait for the moving parts to be found.',
 
@@ -452,6 +433,7 @@ export const COPY = {
   motionDeployBy: 'Deploys by',
   motionFind: 'Find moving parts',
   motionFinding: 'Looking for moving parts…',
+  motionFindFailed: 'Moving parts were not found.',
   /** the hint while a row's axle, bearing, rail or pin is picked (`axleKind`) */
   motionAxleHint: { axle: 'Click its axle.', pivot: 'Click its bearing.', joint: 'Click its axle or rail.', hinge: 'Click its hinge pin.' } as const,
   motionAxleLabel: { axle: 'Axle', pivot: 'Pivot' } as const,

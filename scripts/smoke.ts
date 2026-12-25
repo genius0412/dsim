@@ -41759,10 +41759,10 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     /update\(\(d\) => \(sameFrame\(d\.mechAt, m\.sourceToModel\) \? \{ \.\.\.d, mech: want\.mech, turretRing: want\.turretRing, mechAuto: auto \} : d\), 'auto'\)/, // the placements defaulting in
     /update\(\(d\) => followFrame\(d, frameNow\), 'auto'\)/, // the placements following the model frame
     /update\(\(d\) => \(\{ \.\.\.d, step: s \}\), 'auto'\)/, // a step change
-    /motion: again, hood \}\), removedFound: undefined, motionFinder: MOTION_FINDER \}\) \} : d\), 'auto'\)/, // rows from an older finder, found again
+    /land: \(_d, free, x\) => update\(\(d\) => landFound\(d, free, x, aimMemo\.current\), 'auto'\),/, // rows from an older finder, or carried across a Detail change, found again
     /cadBuild: r\?\.set \?\? \[\], \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // a new import's mechanisms read from its model (when the worker answers)
     /cadReread: undefined, \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // ...and read again after a turn
-    /setup \};\n\s*\}, 'auto'\);\n\s*\}\);\n\s*\/\/ eslint-disable-next-line react-hooks\/exhaustive-deps\n\s*\}, \[doc\?\.setup\.motion, doc\?\.setup\.motionFinder/, // the moving parts found (and the drive motor, ratio and drivetrain the model says)
+    /return basisKey\(next\) === basisKey\(d\) \? next : \{ \.\.\.next, carry: true \};\n\s*\}, 'auto'\);/, // the moving parts found (and the drive motor, ratio and drivetrain the model says)
     /triBudget: budget \} \}\), 'auto'\)/, // a Detail change
   ];
   const missing = autoSites.filter((re) => !re.test(ed)).map(String);
@@ -44860,8 +44860,8 @@ function fxImportFixed(): RobotSpec {
       flyAt < fmv.indexOf('findTurretGroup(parts, h.at, new Set([...taken(), ...wheels.flatMap((g) => g.bodies)]), h.exit, s.elementD)') &&
       fmv.includes('findRollerGroups(parts, intakes, taken(), new Set(over?.bodies ?? []))') &&
       waitAt > 0 &&
-      waitAt < ed.indexOf('const s0 = motionSearch([]);') &&
-      ed.includes('[doc?.setup.motion, doc?.setup.motionFinder, normalised, measuring, baseWheels, doc?.mech, doc?.cadBuild, doc?.cadReread]'),
+      waitAt < ed.indexOf('off: (d) => d.setup.motion !== undefined,') &&
+      ed.includes('[doc?.setup.motion, doc?.setup.motionFinder, normalised, measuring, baseWheels, doc?.mech, doc?.cadBuild, doc?.cadReread, doc?.carry, seekAgain]'),
   );
   // a lift's payload is looked for once every other moving part is (they are what it may not push), and
   // before the riders pass, which then sees the payload as the stage's own (owner, 2026-11-07)
@@ -44893,7 +44893,7 @@ function fxImportFixed(): RobotSpec {
   check(
     'the editor imports no finder (no find…, readBuild, readLauncher, ridersOf, liftPayload, wheelAxleVotes) and asks the measure worker, which runs runSearch on the parts it holds (source pins)',
     motionImport.length > 0 && !/\b(find\w+|readBuild|readLauncher|ridersOf|liftPayload|wheelAxleVotes)\b/.test(motionImport) &&
-      /e\.findMoving\(m0 as PreparedModel, doc\.setup, s\)/.test(ed) && /runSearch\(framed\.parts, m\.search\)/.test(worker) && !/\bfindAll\(/.test(ed),
+      /e\.findMoving\(m0 as PreparedModel, setup, s\)/.test(ed) && /e\.findMoving\(mdl, x\.setup, x\.search\)/.test(ed) && /runSearch\(framed\.parts, m\.search\)/.test(worker) && !/\bfindAll\(/.test(ed),
     motionImport,
   );
 }
@@ -47847,7 +47847,7 @@ function fxImportFixed(): RobotSpec {
     check('E5: a bad drive becomes the default drive with the rest kept; a bad optional list is dropped as if never set',
       JSON.stringify(noDrive.drive) === JSON.stringify(defaultImportSetup().drive) && isDriveSetup(noDrive.drive) && noDrive.yaw === 1 && noDrive.removed?.join() === '4,5' && badList.motion === undefined && badList.apart === undefined && badList.removed?.join() === '4,5');
     check('E5: the editor opens a library record through it, and a library robot is exported through it (source pins)',
-      /const recSetup = coerceImportSetup\(rec\.setup\);/.test(edSrc) && /setup: \{ \.\.\.recSetup, units: 'm'/.test(edSrc) && /coerceImportSetup\(r\.setup\)/.test(readFileSync('src/robotImport/ui/exportRobot.ts', 'utf8')));
+      /const recSetup = coerceImportSetup\(rec\.setup\);/.test(edSrc) && /setup: \{ \.\.\.tidied\(recSetup\), units: 'm'/.test(edSrc) && /coerceImportSetup\(r\.setup\)/.test(readFileSync('src/robotImport/ui/exportRobot.ts', 'utf8')));
   }
 
   // ---- E6: wheels at the footprint's edge block Review (real fixture, the editor's own pipeline) ----
@@ -50663,10 +50663,11 @@ function fxImportFixed(): RobotSpec {
 }
 
 /*
- * A DETAIL RE-READ KEEPS NOTHING THAT NAMES A BODY (`REREAD_KEEPS`, `setupForReread`, `restoreDoc`). A big
- * STEP is read in pieces and Light leaves its small parts out, so a body id names another solid at the
- * other detail: 2026-11-27, a real team assembly kept its Light moving parts across Light → Full, its
- * deployed ramp stayed down and Review blocked it as over 18 in.
+ * A DETAIL RE-READ STARTS FROM NOTHING THAT NAMES A BODY (`REREAD_KEEPS`, `setupForReread`, `restoreDoc`), and
+ * the player's moving-part work is carried onto the new read BY POSITION once it lands (`detailCarry.ts`, checked
+ * in its own blocks). A big STEP is read in pieces and Light leaves its small parts out, so a body id names
+ * another solid at the other detail: 2026-11-27, a real team assembly kept its Light moving parts across
+ * Light → Full, its deployed ramp stayed down and Review blocked it as over 18 in.
  */
 {
   const em = await import('../src/robotImport/ui/editorModel');
@@ -50702,8 +50703,14 @@ function fxImportFixed(): RobotSpec {
     foundMotion: { motion: [{ role: 'roller', bodies: [60], found: true }] },
     solids: [[40, 42]],
     hood: { bodies: [50, 51], pin: 52, fileDeg: 40, sign: 1, lo: -10, hi: 20, found: true },
+    stillWas: { from: [{ at: 0, refs: [61] }] },
+    listWas: { removed: { from: [{ at: 0, refs: [1, 2] }] } },
+    parkedRows: [{ at: 0, refs: { row: { role: 'roller', bodies: [62], found: true }, at: 1 } }],
+    parkedHood: { at: 0, refs: { bodies: [50], pin: 52, fileDeg: 40, sign: 1, lo: -10, hi: 20 } },
+    hoodOut: true,
+    detailHome: { at: 0, setup: {} },
   };
-  const BODY_KEYED = ['apart', 'foundMotion', 'hood', 'keepFloating', 'motion', 'motionFinder', 'notMoving', 'removed', 'removedFound', 'removedRows', 'solids'];
+  const BODY_KEYED = ['apart', 'detailHome', 'foundMotion', 'hood', 'hoodOut', 'keepFloating', 'listWas', 'motion', 'motionFinder', 'notMoving', 'parkedHood', 'parkedRows', 'removed', 'removedFound', 'removedRows', 'solids', 'stillWas'];
   const r = em.setupForReread(full, geo.FULL_DETAIL);
   const keys = Object.keys(full) as (keyof Setup)[];
   const kept = keys.filter((k) => !BODY_KEYED.includes(k) && k !== 'triBudget');
@@ -50779,37 +50786,17 @@ function fxImportFixed(): RobotSpec {
       J({ past: folded.past.map((e) => e.label), future: foldedR.future.map((e) => e.label) }),
     );
   }
-  // the line once a re-read's rows are in (`rereadNote`), from the document the read replaced as it was when the model landed
-  const found = [{ role: 'wheel' as const, bodies: [1], corner: 0, found: true }, { role: 'roller' as const, bodies: [2], found: true }];
-  const again = [{ role: 'roller' as const, bodies: [9], found: true }, { role: 'wheel' as const, bodies: [8], corner: 0, found: true }];
-  const changed = { motion: [{ ...found[0], flip: true, found: undefined }, found[1]] };
-  check(
-    'X1: after a Detail re-read the line says what was lost unasked (rows changed by hand, during the read too; deleted or left-out parts), "found again" when the player agreed or the rows differ in kind, a failed search as failed, and nothing when found rows came back alike',
-    em.rereadNote(changed, again) === 'rows' &&
-      em.rereadNote({ motion: found, removed: [3] }, again) === 'parts' &&
-      em.rereadNote(changed, again, { agreed: em.rereadLoses(changed).key }) === 'refound' &&
-      em.rereadNote({ motion: found }, again.slice(1)) === 'refound' &&
-      em.rereadNote(changed, [], { failed: true }) === 'failed' &&
-      em.rereadNote({ motion: undefined }, [], { failed: true }) === null &&
-      em.rereadNote({ motion: found }, again) === null &&
-      em.rereadNote({ motion: [] }, again) === null &&
-      em.rereadNote({ motion: found, removedFound: 1 }, [...again, { role: 'flywheel', bodies: [4], found: true }]) === 'rows',
-  );
-  // EVERY hand choice a Detail change loses is counted and asked about: rows changed, found rows removed,
-  // parts deleted or left out, and a Keep on parts offered for deleting
-  const X = (await import('../src/robotImport/ui/copy')).COPY;
-  const keepOnly = em.rereadLoses({ motion: found, keepFloating: [7, 8] });
-  const keepText = X.detailLoseBody(keepOnly);
-  const all = em.rereadLoses({ motion: changed.motion, removedFound: 2, removed: [3], apart: [4, 5], keepFloating: [7] });
-  check(
-    'X1: the Detail question is asked whenever a hand choice would be lost, a found row removed and a Keep on offered parts included, and names only what is lost (a Keep alone: the kept parts, nothing about moving parts)',
-    J({ ...all, key: '' }) === J({ rows: 1, removedRows: 2, parts: 3, kept: 1, still: 0, shown: { parts: 3, kept: 1, still: 0 }, key: '' }) &&
-      em.rereadAsks(keepOnly) && em.rereadAsks(em.rereadLoses({ motion: found, removedFound: 1 })) && !em.rereadAsks(em.rereadLoses({ motion: found })) &&
-      /2 parts you kept when the editor offered to delete them/.test(keepText) && !/moving part|deleted or left out/.test(keepText) &&
-      em.foundRowsRemoved(found, found.slice(1)) === 1 && em.foundRowsRemoved(changed.motion, changed.motion.slice(1)) === 0 && em.foundRowsRemoved(found, found) === 0 &&
-      em.rereadLoses({ motion: found }).key !== em.rereadLoses({ motion: found, keepFloating: [7] }).key,
-    keepText,
-  );
+  // the one line a Detail change says: the parts it could not carry (`COPY.detailLost`); the old question is gone
+  {
+    const X = (await import('../src/robotImport/ui/copy')).COPY as unknown as Record<string, unknown>;
+    const found = [{ role: 'wheel' as const, bodies: [1], corner: 0, found: true }, { role: 'roller' as const, bodies: [2], found: true }];
+    check(
+      'X1: a Detail change asks nothing and says one line, the parts it could not carry; the question and the old "found again" lines are gone',
+      (X.detailLost as (n: number) => string)(2) === '2 parts are not in this detail level.' && (X.detailLost as (n: number) => string)(1234) === '1,234 parts are not in this detail level.' && (X.detailLost as (n: number) => string)(1) === '1 part is not in this detail level.' &&
+        !('detailLoseTitle' in X) && !('detailLoseBody' in X) && !('rereadNote' in X) && !('rereadLoses' in em) && !('rereadNote' in em) &&
+        em.foundRowsRemoved(found, found.slice(1)) === 1 && em.foundRowsRemoved(found, found) === 0,
+    );
+  }
   // ONE GATE for every way out of the editor (`leaveGate`), and what the editor reads by itself (`autoDone`)
   const g = (o: Partial<Parameters<typeof em.leaveGate>[0]>) => em.leaveGate({ reading: false, busy: false, measuring: false, blocked: false, autoDone: true, ...o });
   const reread = { savedModel: false, editId: null, cadBuild: [], setup: em.setupForReread(full, geo.FULL_DETAIL) };
@@ -50818,6 +50805,7 @@ function fxImportFixed(): RobotSpec {
     g({}).ok && g({}).why === null && !g({ reading: true }).ok && !g({ busy: true }).ok && !g({ measuring: true }).ok && !g({ blocked: true }).ok &&
       !g({ autoDone: false }).ok && g({ autoDone: false }).why === (await import('../src/robotImport/ui/copy')).COPY.waitMoving &&
       !em.autoDone(reread) && !em.autoDone({ ...reread, editId: 'e1' }) && em.autoDone({ ...reread, setup: { ...reread.setup, motion: [] } }) &&
+      !em.autoDone({ ...reread, setup: { ...reread.setup, motion: [] }, carry: true }) &&
       em.autoDone({ ...reread, savedModel: true }) && !em.autoDone(null),
   );
   {
@@ -50845,9 +50833,9 @@ function fxImportFixed(): RobotSpec {
     (ed.match(/disabled=\{!gate\.ok\}/g) ?? []).length === 3 && /disabled=\{!gate\.ok && !gate\.review\}/.test(ed) && /\.\.\.docForRead\(baseDoc, opts\),/.test(ed) && /readId: \(baseDoc\.readId \?\? 0\) \+ 1,/.test(ed),
   );
   check(
-    'X1: an undo or redo clears the re-read line like any edit, and a re-read lands with its history folded (source pins)',
-    /setMotionNote\(null\);\s*setDraft\(\{ \.\.\.cur, doc: r\.doc, history: r\.history \}\)/.test(ed) &&
-      /history: opts\.keepHistory \? foldAcrossRead\(draftRef\.current\?\.history, baseDoc\) : undefined/.test(ed) && /rereadAsks\(lose\)/.test(ed),
+    'X1: the re-read line counts the parts parked in the setup, so an undo, a redo or an edit keeps it true, and a re-read lands with its history folded (source pins)',
+    /const parkedN = doc \? parkedParts\(doc\.setup, /.test(ed) && /COPY\.detailLost\(parkedN\)/.test(ed) && !/setMotionNote/.test(ed) &&
+      /history: opts\.keepHistory \? foldAcrossRead\(draftRef\.current\?\.history, baseDoc\) : undefined/.test(ed) && !/kind: 'detail'/.test(ed),
   );
 }
 /**
@@ -51767,7 +51755,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const { splitLumps } = await import('../src/robotImport/engine/meshOps');
   const { SolidIndex, solidGroups, toRanges, fromRanges } = await import('../src/robotImport/solids');
   const { coerceImportSetup, isImportSetup } = await import('../src/robotImport/shareFile');
-  const { REREAD_KEEPS, rereadLoses } = await import('../src/robotImport/ui/editorModel');
+  const { REREAD_KEEPS } = await import('../src/robotImport/ui/editorModel');
+  const { lostParts } = await import('../src/robotImport/ui/detailCarry');
   const { COPY: X } = await import('../src/robotImport/ui/copy');
   // a read: `bodies` meshes, a body each; `faceRoot` and each mesh's placement and box when given
   const read = (bodies: number, faceRoot = -1, placementOf?: number[], boxes?: number[], solid?: number) => ({
@@ -51933,8 +51922,10 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       JSON.stringify({ good: good.solids, bad }),
     );
     const ix = new SolidIndex([[0, 50]]);
-    const lose = rereadLoses({ removed: [0, 1, 2], apart: [3, 60], keepFloating: [10, 11] }, (b) => ix.count(b));
-    check('Detail question: the parts it would lose are counted in solids', lose.parts === 5 && lose.shown.parts === 2 && lose.shown.kept === 1 && /2 parts you deleted/.test(X.detailLoseBody(lose)), JSON.stringify(lose.shown));
+    // bodies 0..50 are one solid: three of its pieces lost count once, and not at all while another piece is carried
+    const n0 = lostParts([0, 1, 2, 60, 61], new Map(), [[0, 50]]);
+    const n1 = lostParts([0, 1, 2, 60], new Map([[3, [7]]]), [[0, 50]]);
+    check('Detail change: the parts it could not carry are counted in solids, a solid with a piece carried not at all', n0 === 3 && n1 === 1 && ix.count([0, 1, 2]) === 1 && typeof X.detailLost === 'function', JSON.stringify({ n0, n1 }));
   }
   {
     // a STEP import read before the table: no number rather than a body count
@@ -53376,11 +53367,11 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       !offered.some((b) => fixture.some((f) => b.includes(f))),
     JSON.stringify({ plate: first.plate, removed: s2.removed, hb, offered, fixture, nub, foot }),
   );
-  // the plate a read deleted is no hand choice a Detail change asks about; a part the player deleted is
+  // the plate a read deleted is no hand choice a Detail change carries (the new read finds it again); a part the player deleted is
   const doc = { setup: { ...s2, removed: [...(s2.removed ?? []), 3] }, plateOut: fixture };
   check(
-    'importer plate: a Detail change asks about the parts the player deleted, never the plate the read deleted',
-    !em.rereadAsks(em.rereadLoses(em.handChoices({ setup: s2, plateOut: fixture }))) && em.rereadLoses(em.handChoices(doc)).parts === 1,
+    'importer plate: a Detail change carries the parts the player deleted, never the plate the read deleted',
+    em.handChoices({ setup: s2, plateOut: fixture }).removed === undefined && JSON.stringify(em.handChoices(doc).removed) === '[3]',
     JSON.stringify(em.handChoices(doc)),
   );
   // Restore brings the plate back, and a Detail re-read then leaves it in, unasked; a new file deletes it again
@@ -53395,7 +53386,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     check(
       'importer plate: Restore brings the plate back; a Detail change then leaves it in and asks nothing; a new file read deletes it again',
       !restored.setup.removed?.length && keep && fixture.every((b) => rereadMesh.has(b)) &&
-        !em.rereadAsks(em.rereadLoses(em.handChoices(restored))) &&
+        em.handChoices(restored).removed === undefined &&
         em.plateKept(after, true) && !em.plateKept(after, false) && !em.plateKept(restored, false) && !em.plateKept(read, true),
       JSON.stringify({ keep, removed: restored.setup.removed }),
     );
@@ -54564,14 +54555,12 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     );
   }
   {
-    // P10: a removed row keeps the name it had; parts set still are named apart from deleted ones in the Detail question
+    // P10: a removed row keeps the name it had
     const s = rm(rm({ motion: [...linked, { role: 'roller', bodies: [20], found: true }] }, 2), 5);
-    const loses = em.rereadLoses({ ...geo.defaultImportSetup(), motion: linked, notMoving: [9, 10] });
-    const body = COPY.detailLoseBody(loses);
     check(
-      'import moving trust: removed rows keep their names from the list; parts set still are not called deleted in the Detail question',
-      J(s.removedRows?.map((r) => r.label)) === J(['Intake roller 1', 'Intake roller']) && loses.parts === 0 && loses.still === 2 && em.rereadAsks(loses) && body.includes('2 parts you set not moving') && !body.includes('deleted'),
-      J({ labels: s.removedRows?.map((r) => r.label), body }),
+      'import moving trust: removed rows keep their names from the list',
+      J(s.removedRows?.map((r) => r.label)) === J(['Intake roller 1', 'Intake roller']),
+      J({ labels: s.removedRows?.map((r) => r.label) }),
     );
   }
 }
@@ -55021,7 +55010,13 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
 // the found axle back, a fold's drive, and the hood's parts, pin, range, flip and Reset: (a) every body of the list as found is in a live row, a removed
 // row or the still list, and in at most one live row, and the hood's parts are a turret's; (c) the setup passes the share reader; the pass changes
 // nothing run again; and (b) Clear gives the list as found byte for byte (its hood too), no removed row, nothing
-// still. A fixed
+// still. Phase 4 (2026-12-20): a Detail change among them, to a read whose bodies are numbered anew and whose small
+// ones are gone, carried by position (`detailCarry.ts`) and searched again (`edits.landCarried`); after it every row
+// tagged found is a row of that Detail's list. Phase 4 fix round (2026-12-21): THREE reads (Full and two lighter ones,
+// each numbered anew), carried by `carryDetail` from the read each thing was named at; after every step also (d) no
+// part of a live row is in the still list, and (e) every row tagged found equals a row of the list as found; the
+// search message for the list as found is the fresh import's (`foundBasis`); A -> B -> A with no edit at B gives A
+// back byte for byte and A -> B -> C is A -> C. A fixed
 // seed (xorshift, no Math.random); a failure prints the seed and the shortest sequence that still fails.
 {
   const me = await import('../src/robotImport/ui/motionEdits');
@@ -55031,8 +55026,13 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const share = await import('../src/robotImport/shareFile');
   const geo = await import('../src/robotImport/geometry');
   const { DEFAULT_SPEC } = await import('../src/sim/spawn');
+  const dc = await import('../src/robotImport/ui/detailCarry');
+  const fb = await import('../src/robotImport/ui/foundSearch');
   type Row = import('../src/robotImport/types').MotionGroup;
   type T = import('../src/robotImport/ui/motionEdits').Trust;
+  // the placements the F1 check hands `foundBasis` (the same in the edited and the fresh document)
+  const MECH = { shooter: { x: 1, y: 2, z: 8 }, shooterYawDeg: 90 };
+  const AT_FRAME = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, -0.25, 0, 1];
   const J = (v: unknown): string => JSON.stringify(v);
   const SEED = 20261220;
   const N = 400;
@@ -55101,31 +55101,85 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   ];
   type Robot = (typeof robots)[number];
   // the hood each robot's search finds (on a turret's part, either count)
-  type Hood = import('../src/robotImport/types').HoodSetup;
   const hoodOf = (R: Robot): Hood => (R.twin ? { bodies: [31], pin: 30, fileDeg: 30, sign: 1, lo: -20, hi: 20, found: true } : { bodies: [11], pin: 10, fileDeg: 30, sign: 1, lo: -20, hi: 20, found: true });
   const NAMES = ['Left arm', '', '   ', 'x'.repeat(40)];
-  type S = { t: T; twin: boolean; bad?: string };
+  // THE THREE DETAIL LEVELS (Phase 4): level 0 the bodies above; levels 1 and 2 the same robot with its small bodies
+  // gone (each its own set) and every other one numbered anew (200 up and 300 up, each in another order), its box
+  // moved and sized a little, as a lighter read is measured to be. Each level's list as found is level 0's carried by
+  // the real matcher; a Detail change is `carryDetail` from the read each thing was named at, as the editor runs it
+  type Lv = 0 | 1 | 2;
+  type Hood = import('../src/robotImport/types').HoodSetup;
+  type Read = import('../src/robotImport/ui/detailCarry').DetailRead;
+  const DROPS = [new Set<number>(), new Set([6, 15, 36]), new Set([14, 36])];
+  const AT = [0, 250000, 100000];
+  const base0 = geo.defaultImportSetup();
+  const readFrom = (at: number, m: Map<number, { c: number[]; e: number[] }>): Read => {
+    const ids = [...m.keys()];
+    const box = new Float64Array(ids.length * 6);
+    ids.forEach((id, k) => box.set([...m.get(id)!.c, ...m.get(id)!.e], k * 6));
+    return { at, ids, box };
+  };
+  const levels = new Map<Robot, { one: Row[]; two: Row[]; hood: Hood; read: Read }[]>();
+  for (const R of robots) {
+    const h = hoodOf(R);
+    const U = [...new Set([...R.lists.one, ...R.lists.two].flatMap((g) => g.bodies).concat(h.bodies, [h.pin]))].sort((a, b) => a - b);
+    const small = new Set([...DROPS[1], ...DROPS[2]]);
+    const reads = AT.map((at, lv) => {
+      if (!lv) return readFrom(at, new Map(U.map((b) => [b, { c: [b * 4, (b % 3) * 0.5, 0], e: small.has(b) ? [0.2, 0.2, 0.2] : [1, 1, 1] }])));
+      const order = U.filter((b) => !DROPS[lv].has(b)).sort((a, b) => ((a * (lv === 1 ? 37 : 53)) % 101) - ((b * (lv === 1 ? 37 : 53)) % 101) || a - b);
+      const d = lv === 1 ? [0.03, 0.02, 1.04] : [-0.02, 0.03, 0.97];
+      return readFrom(at, new Map(order.map((b, k) => [100 * (lv + 1) + k, { c: [b * 4 + d[0], (b % 3) * 0.5 + d[1], 0], e: small.has(b) ? [0.2 * d[2], 0.2, 0.2] : [d[2], 1, 0.98] }])));
+    });
+    const at = (lv: number) => {
+      const map = dc.detailMap(reads[0], reads[lv]);
+      const list = (l: Row[]): Row[] => (lv ? dc.carrySetup({ ...base0, foundMotion: { motion: l } }, map).setup.foundMotion!.motion : l);
+      return { one: list(R.lists.one), two: list(R.lists.two), hood: lv ? dc.carrySetup({ ...base0, hood: h }, map).setup.hood! : h, read: reads[lv] };
+    };
+    levels.set(R, [at(0), at(1), at(2)]);
+  }
+  // a Detail change from level `lv` to `to`, as the editor runs it: carried from the read each thing was named at,
+  // then searched again with the kept rows, then every thing stamped as landed
+  const carryTo = (R: Robot, t: T, lv: Lv, to: Lv): T => {
+    const L = levels.get(R)!;
+    const readAt = (a: number) => L[AT.indexOf(a)].read;
+    const c = dc.carryDetail({ ...base0, ...t, triBudget: AT[lv] }, { D: AT[lv], E: AT[to], mapOf: (a) => dc.detailMap(readAt(a), L[to].read) });
+    return me.trustOf({ ...c, triBudget: AT[to] });
+  };
+  type S = { t: T; twin: boolean; lv: Lv; bad?: string };
   const spec = (twin: boolean) => ({ ...DEFAULT_SPEC, scoreMode: twin ? 'twinturret' : 'turret' }) as never;
-  const listOf = (R: Robot, twin: boolean): Row[] => (twin ? R.lists.two : R.lists.one);
+  const listOf = (R: Robot, twin: boolean, lv: Lv = 0): Row[] => (twin ? levels.get(R)![lv].two : levels.get(R)![lv].one);
+  const hoodAt = (R: Robot, lv: Lv): Hood => levels.get(R)![lv].hood;
   // the finder: the list's rows holding no part a kept row holds or one set still, links into [...have, ...found]
   const finder = (F: readonly Row[], have: readonly Row[], still: readonly number[]): Row[] => {
     const held = new Set([...have.flatMap((g) => g.bodies), ...still]);
     const keep = F.map((g, i) => (g.bodies.some((b) => held.has(b)) ? -1 : i)).filter((i) => i >= 0);
     const at = new Map(keep.map((o, k) => [o, have.length + k]));
+    // a rider of a part a kept row holds rides on that row, as the real search's riders pass reads it (a tie: the row
+    // of the same kind)
+    const haveOf = (o: number): number | undefined => {
+      let best: number | undefined;
+      let most = 0;
+      have.forEach((h, j) => {
+        const n = h.bodies.filter((b) => F[o].bodies.includes(b)).length + (h.role === F[o].role ? 0.5 : 0);
+        if (n > most && n >= 1) (most = n), (best = j);
+      });
+      return best;
+    };
+    const to = (o: number): number | undefined => at.get(o) ?? haveOf(o);
     return keep.map((i) => {
       const g: Row = { ...F[i] };
-      if (g.follows) at.has(g.follows.group) ? (g.follows = { ...g.follows, group: at.get(g.follows.group)! }) : delete g.follows;
-      if (g.rideOn !== undefined) at.has(g.rideOn) ? (g.rideOn = at.get(g.rideOn)!) : delete g.rideOn;
+      if (g.follows) to(g.follows.group) !== undefined ? (g.follows = { ...g.follows, group: to(g.follows.group)! }) : delete g.follows;
+      if (g.rideOn !== undefined) to(g.rideOn) !== undefined ? (g.rideOn = to(g.rideOn)!) : delete g.rideOn;
       return g;
     });
   };
-  const OPS = ['remove', 'remove', 'restore', 'restore', 'reset', 'out', 'into', 'tin', 'tout', 'kind', 'add', 'switch', 'find', 'clear', 'name', 'line', 'unline', 'fdrive', 'hpick', 'hpin', 'hrange', 'hflip', 'hreset'] as const;
+  const OPS = ['remove', 'remove', 'restore', 'restore', 'reset', 'out', 'into', 'tin', 'tout', 'kind', 'add', 'switch', 'find', 'clear', 'name', 'line', 'unline', 'fdrive', 'hpick', 'hpin', 'hrange', 'hflip', 'hreset', 'detail', 'detail'] as const;
   type Op = [(typeof OPS)[number], number, number];
   const turrets = (s: S): number[] => s.t.motion.map((g, i) => (g.role === 'turret' ? i : -1)).filter((i) => i >= 0);
   const step = (R: Robot, s: S, [op, a, b]: Op): S | null => {
     const t = s.t;
     const n = t.motion.length;
-    const pool = [...new Set(listOf(R, s.twin).flatMap((g) => g.bodies))];
+    const pool = [...new Set(listOf(R, s.twin, s.lv).flatMap((g) => g.bodies))];
     switch (op) {
       case 'remove': {
         if (!n) return null;
@@ -55163,12 +55217,28 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       case 'switch': {
         const sw = em.launcherSwitch('biobuzz', spec(s.twin), spec(!s.twin), t.motion, t.removedRows);
         if (!sw) return null;
-        const F = listOf(R, !s.twin);
-        return { twin: !s.twin, t: me.edits.land(t, em.withLauncherRows(sw.kept, finder(F, sw.kept, t.notMoving ?? [])), { motion: F, hood: hoodOf(R) }, hoodOf(R)) };
+        const F = listOf(R, !s.twin, s.lv);
+        return { twin: !s.twin, lv: s.lv, t: me.edits.land(t, em.withLauncherRows(sw.kept, finder(F, sw.kept, t.notMoving ?? [])), { motion: F, hood: hoodAt(R, s.lv) }, hoodAt(R, s.lv)) };
       }
       case 'find': {
         const kept = em.keepEditedMotion(t.motion);
-        return { ...s, t: me.edits.land(t, [...kept, ...finder(listOf(R, s.twin), kept, t.notMoving ?? [])], { motion: listOf(R, s.twin), hood: hoodOf(R) }, hoodOf(R)) };
+        return { ...s, t: me.edits.land(t, [...kept, ...finder(listOf(R, s.twin, s.lv), kept, t.notMoving ?? [])], { motion: listOf(R, s.twin, s.lv), hood: hoodAt(R, s.lv) }, hoodAt(R, s.lv)) };
+      }
+      case 'detail': {
+        // the editor's own order: the setup carried by position, then searched again with the edited rows kept
+        const lv = ((s.lv + 1 + (a % 2)) % 3) as Lv;
+        const home = dc.cameHome({ ...base0, ...t }, AT[lv]);
+        const ct = carryTo(R, t, s.lv, lv);
+        if (home) return { ...s, lv, t: ct };
+        const F = listOf(R, s.twin, lv);
+        const kept = em.keepEditedMotion(ct.motion);
+        const nt = me.trustOf(dc.stampSeen({ ...base0, ...me.edits.landCarried(ct, [...kept, ...finder(F, kept, ct.notMoving ?? [])], { motion: F, hood: hoodAt(R, lv) }, hoodAt(R, lv)) }));
+        // R2: a row tagged found is a row of this Detail's list (less the parts a removed row, the still list or
+        // another row holds, as after any search)
+        const elsewhere = (b: number, self: Row): boolean => (nt.removedRows ?? []).some((r) => r.row.bodies.includes(b)) || (nt.notMoving ?? []).includes(b) || nt.motion.some((h) => h !== self && h.bodies.includes(b));
+        const asFound = (g: Row): boolean => F.some((f) => f.role === g.role && g.bodies.every((b) => f.bodies.includes(b)) && f.bodies.every((b) => g.bodies.includes(b) || elsewhere(b, g)) && g.bodies.length > 0);
+        const bad = nt.motion.some((g) => me.rowTag(g) === 'found' && !asFound(g)) ? 'R2: a row tagged found is not in this Detail\'s list' : undefined;
+        return { ...s, lv, t: nt, ...(bad ? { bad } : {}) };
       }
       case 'clear':
         return { ...s, t: me.edits.clear(t) };
@@ -55213,27 +55283,42 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       }
     }
   };
-  const base0 = geo.defaultImportSetup();
-  /** the first broken rule, or null */
-  const check1 = (R: Robot, s: S): string | null => {
+  /** the first broken rule, or null. `found`: the list as found the setup holds (a search is still in flight) */
+  const check1 = (R: Robot, s: S, found?: { motion: readonly Row[]; hood?: Hood }): string | null => {
     const t = s.t;
-    const F = listOf(R, s.twin);
+    const F = found?.motion ?? listOf(R, s.twin, s.lv);
+    const HF = found ? found.hood : hoodAt(R, s.lv);
     for (const b of new Set(F.flatMap((g) => g.bodies))) {
       const live = t.motion.filter((g) => g.bodies.includes(b)).length;
       if (!live && !(t.removedRows ?? []).some((r) => r.row.bodies.includes(b)) && !(t.notMoving ?? []).includes(b)) return `a: body ${b} in no place`;
       if (live > 1) return `a: body ${b} in ${live} live rows`;
     }
     if (t.hood && !t.motion.some((g) => g.role === 'turret' && g.bodies.length)) return 'a: a hood with no turret';
+    // (d) a part a live row holds is never in the still list
+    const held = new Set(t.motion.flatMap((g) => g.bodies));
+    if ((t.notMoving ?? []).some((b) => held.has(b))) return 'd: a part of a live row is in the still list';
+    // (e) a row tagged found is, field for field (its links by the rows they name), a row of the list as found
+    const fps = (g: Row): number[] => ((g.foundAs?.bodies as number[] | undefined) ?? g.bodies);
+    const plain = (g: Row): string => J({ ...g, found: undefined, aimDeg: undefined, follows: undefined, rideOn: undefined });
+    const foundAt = (g: Row): string => J([g.follows ? [fps(t.motion[g.follows.group] ?? ({ bodies: [] } as unknown as Row)), g.follows.ratio] : null, g.rideOn !== undefined ? fps(t.motion[g.rideOn] ?? ({ bodies: [] } as unknown as Row)) : null]);
+    // a found link to a row no live row is or came from (found or edited), holding one of its parts, is no link (as
+    // after a Remove)
+    const liveF = (k: number): boolean => t.motion.some((h) => me.rowTag(h) !== 'added' && J(fps(h)) === J(F[k].bodies) && h.bodies.some((b) => F[k].bodies.includes(b)));
+    const fAt = (f: Row): string => J([f.follows && liveF(f.follows.group) ? [F[f.follows.group].bodies, f.follows.ratio] : null, f.rideOn !== undefined && liveF(f.rideOn) ? F[f.rideOn].bodies : null]);
+    for (const g of t.motion) if (me.rowTag(g) === 'found' && !F.some((f) => plain(f) === plain(g) && fAt(f) === foundAt(g))) return `e: a row tagged found is not a row of the list as found: ${J(g)}`;
     if (J(me.tidyEdits(t)) !== J(t)) return 'pass: a second run changed it';
+    // the search for the list as found is a fresh import's whatever the Moving parts step holds (`foundBasis`)
+    if (J(fb.foundBasis({ setup: { ...base0, ...t, triBudget: AT[s.lv] }, mech: MECH, cadMech: MECH, mechAt: AT_FRAME })) !== J(fb.foundBasis({ setup: { ...base0, triBudget: AT[s.lv] }, mech: MECH, cadMech: MECH, mechAt: AT_FRAME }))) return 'F1: the search message for the list as found differs from a fresh import\'s';
     const setup = share.setupAsStored(em.savedSetup({ ...base0, ...t }));
     const back = share.coerceImportSetup(JSON.parse(J(setup)));
-    if (!share.isImportSetup(setup) || J([back.motion, back.removedRows, back.notMoving, back.foundMotion, back.hood]) !== J([t.motion, t.removedRows, t.notMoving, t.foundMotion, t.hood])) return 'c: the share reader refuses the setup';
+    const own = share.withoutCarry({ ...base0, ...t });
+    if (!share.isImportSetup(setup) || J([back.motion, back.removedRows, back.notMoving, back.foundMotion, back.hood]) !== J([own.motion, own.removedRows, own.notMoving, own.foundMotion, own.hood])) return 'c: the share reader refuses the setup';
     const c = me.edits.clear(t);
-    if (J(c.motion) !== J(F) || c.removedRows !== undefined || c.notMoving !== undefined || J(c.hood) !== J(hoodOf(R))) return 'b: Clear is not the list as found';
+    if (J(c.motion) !== J(F) || c.removedRows !== undefined || c.notMoving !== undefined || J(c.hood) !== J(HF) || c.stillWas || c.parkedRows || c.parkedHood) return 'b: Clear is not the list as found';
     return null;
   };
   const run = (R: Robot, seq: readonly Op[]): string | null => {
-    let s: S = { t: { motion: listOf(R, R.twin), foundMotion: { motion: listOf(R, R.twin), hood: hoodOf(R) }, hood: hoodOf(R) }, twin: R.twin };
+    let s: S = { t: { motion: listOf(R, R.twin), foundMotion: { motion: listOf(R, R.twin), hood: hoodOf(R) }, hood: hoodOf(R) }, twin: R.twin, lv: 0 };
     for (const o of seq) {
       const nx = step(R, s, o);
       if (!nx) continue;
@@ -55260,8 +55345,9 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const gen = (): Op[] => {
     const len = LONG ? 12 + Math.floor(next() * 24) : 4 + Math.floor(next() * 12);
     const seq: Op[] = Array.from({ length: len }, () => [OPS[Math.floor(next() * OPS.length)], Math.floor(next() * 50), Math.floor(next() * 50)]);
-    // a long one has three launcher switches at least
+    // a long one has three launcher switches and three Detail changes at least
     if (LONG) for (let k = 0; k < 3; k++) seq[Math.floor(next() * len)] = ['switch', 0, 0];
+    if (LONG) for (let k = 0; k < 3; k++) seq[Math.floor(next() * len)] = ['detail', 0, 0];
     return seq;
   };
   let failed = 0;
@@ -55279,8 +55365,774 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     }
   }
   const ms = performance.now() - t0;
-  check(`import moving trust: ${N} seeded random edit sequences on a single turret with riders and a Double (names, two-part axles, a fold's drive and hood edits among them) keep every found body placed (once at most live) and the hood on a turret, the setup readable, the pass idempotent, and Clear the list as found, its hood too`, failed === 0, `${failed} failed; ${first}`);
+  check(`import moving trust: ${N} seeded random edit sequences on a single turret with riders and a Double (names, two-part axles, a fold's drive, hood edits and Detail changes among them) keep every found body placed (once at most live) and the hood on a turret, the setup readable, the pass idempotent, and Clear the list as found, its hood too`, failed === 0, `${failed} failed; ${first}`);
   console.log(`      (random edits: ${N} sequences, ${steps} steps, in ${ms.toFixed(0)} ms)`);
+  // THE SEARCH IN FLIGHT (Phase 4, second fix round, K1): a Detail change, a launcher switch, Find moving parts and a
+  // build choice (the drivetrain) through the editor's own loop (`seekFound`) and landing (`landFound`, `landFailed`),
+  // the worker's answers held back: a step `land` lets the oldest one in, `fail` fails it, and any edit, build choice
+  // or Detail change may come before. After every step the rules above hold against the list the setup has; a landing
+  // leaves the list as found the pure function of the current key; a carry has a search in flight; at rest nothing
+  // waits and Save is open
+  {
+    const FLY = 160;
+    type Doc = import('../src/robotImport/ui/editorModel').EditorDoc;
+    type Ask = import('../src/robotImport/ui/foundSearch').Ask;
+    type Ans = import('../src/robotImport/ui/foundSearch').MotionAnswer;
+    const X = (l: Row[]): Row[] => l.slice(0, -1).map((g) => (g.role === 'wheel' ? { ...g, corner: 2 } : g)) as Row[];
+    const FOPS = ['mark', 'mark', 'mark', 'go', 'go', 'go', 'build', 'build', 'land', 'land', 'land', 'land', 'fail', 'switch', 'find', 'edit', 'edit', 'edit', 'edit', 'edit', 'edit', 'edit', 'edit'] as const;
+    const EDITS = OPS.filter((o) => o !== 'detail' && o !== 'switch' && o !== 'find');
+    type FOp = [string, number, number];
+    const lvAt = (s: { triBudget: number }): Lv => AT.indexOf(s.triBudget) as Lv;
+    const pure = (R: Robot, lv: Lv, twin: boolean, x: boolean): Row[] => (x ? X(listOf(R, twin, lv)) : listOf(R, twin, lv));
+    const fly = async (R: Robot, seq: readonly FOp[]): Promise<string | null> => {
+      const twinOf = (d: Doc): boolean => (d.spec as { scoreMode?: string }).scoreMode === 'twinturret';
+      const xOf = (d: Doc): boolean => d.setup.drive.drivetrain === 'x';
+      const inputs = async (d: Doc): Promise<Ask> => {
+        const f = fb.foundBasis(d);
+        const search = { kind: 'motion', have: [], twin: twinOf(d), drivetrain: d.setup.drive.drivetrain } as unknown as Ask['search'];
+        return { key: fb.findKey(f.setup, search), setup: f.setup, search };
+      };
+      const answer = (x: Ask): Ans => {
+        const s = x.search as unknown as { twin: boolean; drivetrain: string; have: Row[]; still?: number[] };
+        const lv = lvAt(x.setup);
+        const F = pure(R, lv, s.twin, s.drivetrain === 'x');
+        return { kind: 'motion', motion: s.have.length || s.still ? finder(F, s.have, s.still ?? []) : F, hood: hoodAt(R, lv) } as unknown as Ans;
+      };
+      const known = new Map<string, Ans>();
+      let wait: { x: Ask; p: Promise<Ans>; ok: (a: Ans) => void; no: (e: Error) => void }[] = [];
+      let model = {};
+      let marks = 0;
+      let bad = '';
+      let d = { setup: { ...base0, motion: listOf(R, R.twin), hood: hoodOf(R), motionFinder: 99 }, spec: spec(R.twin), mech: MECH, cadMech: MECH, mechAt: AT_FRAME, cadBuild: [] } as unknown as Doc;
+      d = { ...d, setup: { ...d.setup, foundMotion: fb.foundOf(listOf(R, R.twin), d.spec, hoodOf(R), await inputs(d)) } };
+      const landedOn = (n: Doc): void => {
+        d = n;
+        if (J(d.setup.foundMotion?.motion) !== J(pure(R, lvAt(d.setup), twinOf(d), xOf(d)))) bad ||= `K1: a list landed that is not the current key's: ${J(d.setup.foundMotion?.motion)}`;
+        if (d.carry) bad ||= 'K1: the carry stays after its landing';
+      };
+      const seek = (then: { have?: (q: Doc) => readonly Row[]; off?: (q: Doc) => boolean; land: (q: Doc, free: Ans, x: Ask, live: Ans | null) => Doc }): void => {
+        const mine = model;
+        void fb.seekFound({
+          doc: () => (model === mine && !then.off?.(d) ? d : null),
+          inputs,
+          got: (k) => known.get(k),
+          ask: (x) => {
+            const w = wait.find((q) => q.x.key === x.key);
+            if (w) return w.p;
+            let ok!: (a: Ans) => void;
+            let no!: (e: Error) => void;
+            const p = new Promise<Ans>((a, b) => ((ok = a), (no = b)));
+            wait.push({ x, p, ok, no });
+            return p;
+          },
+          ...(then.have ? { have: then.have } : {}),
+          land: (q, free, x, live) => landedOn(then.land(q, free, x, live)),
+          failed: () => void (d = fb.landFailed(d)),
+        });
+      };
+      const calm = async (): Promise<void> => {
+        for (let k = 0; k < 14; k++) await null;
+      };
+      const landed = (q: Doc, rows: Row[], free: Ans, x: Ask, hood: Hood | undefined): Doc => ({ ...q, setup: fb.withTrust(q.setup, me.edits.land(me.trustOf(q.setup), rows, fb.foundOf(free.motion, q.spec, free.hood, x), hood)) });
+      const one = async ([op, a, b]: FOp): Promise<void> => {
+        const lv = lvAt(d.setup);
+        if (op === 'edit' || (EDITS as readonly string[]).includes(op)) {
+          const o = op === 'edit' ? EDITS[a % EDITS.length] : (op as Op[0]);
+          const nx = step(R, { t: me.trustOf(d.setup), twin: twinOf(d), lv }, [o, op === 'edit' ? b : a, op === 'edit' ? a * 7 + b : b]);
+          if (nx?.bad) bad ||= nx.bad;
+          if (nx) d = { ...d, setup: fb.tidyTrust(fb.withTrust(d.setup, nx.t)) };
+        } else if (op === 'mark') {
+          const n = d.setup.motion!.length;
+          if (n) d = { ...d, setup: fb.withTrust(d.setup, me.edits.set(me.trustOf(d.setup), { motion: ml.editMotion(d.setup.motion!, a % n, { name: `m${++marks}` }) })) };
+        } else if (op === 'build') d = { ...d, setup: { ...d.setup, drive: { ...d.setup.drive, drivetrain: xOf(d) ? 'mecanum' : 'x' } } };
+        else if (op === 'find') {
+          seek({ have: (q) => em.keepEditedMotion(q.setup.motion ?? []), land: (q, free, x, live) => (live && !q.carry ? landed(q, [...em.keepEditedMotion(q.setup.motion ?? []), ...live.motion], free, x, live.hood) : fb.landFound(q, free, x)) });
+        } else if (op === 'switch') {
+          const twin = twinOf(d);
+          const sw = em.launcherSwitch('biobuzz', spec(twin), spec(!twin), d.setup.motion, d.setup.removedRows);
+          const fm = d.setup.foundMotion!;
+          d = { ...d, spec: spec(!twin), ...(sw && fm.ask?.twin === undefined ? { setup: { ...d.setup, foundMotion: { ...fm, ask: { ...fm.ask, twin } } } } : {}) };
+          if (!sw || d.carry) return;
+          const motion0 = d.setup.motion;
+          seek({
+            off: (q) => twinOf(q) !== !twin,
+            have: (q) => (q.setup.motion === motion0 ? sw.kept : (q.setup.motion ?? [])),
+            land: (q, free, x, live) => (!live || q.carry || q.setup.motion !== motion0 ? fb.landFound(q, free, x) : landed(q, em.withLauncherRows(sw.kept, live.motion), free, x, live.hood)),
+          });
+        } else if (op === 'go') {
+          const to = ((lv + 1 + (a % 2)) % 3) as Lv;
+          const L = levels.get(R)!;
+          // the reads the editor has: the ones the setup named (`keptReads`) and the one it leaves
+          const reads = [...(d.reads ?? []), L[lv].read];
+          const mapOf = (q: number) => {
+            const r = reads.find((v) => v.at === q);
+            if (!r) bad ||= 'a read the setup names was not kept';
+            return r ? dc.detailMap(r, L[to].read) : null;
+          };
+          const carried = (key: string | null) => ({ ...dc.carryDetail(d.setup, { D: AT[lv], E: AT[to], mapOf, key }), triBudget: AT[to] });
+          const note = d.setup.detailHome?.key;
+          let home = false;
+          let setup = carried(null);
+          if (note !== undefined && dc.cameHome(d.setup, AT[to], note)) {
+            const back = carried(note);
+            if ((await inputs({ ...d, setup: back })).key === note) (home = true), (setup = back);
+          }
+          model = {};
+          wait = [];
+          const { carry: _c, ...rest } = d;
+          d = { ...rest, setup, reads: fb.keptReads(setup, reads), ...(home ? {} : { carry: true }) } as Doc;
+          if (home) {
+            if (J(d.setup.foundMotion?.motion) !== J(pure(R, to, twinOf(d), xOf(d)))) bad ||= 'K1: came home to a list that is not the current key\'s';
+          } else seek({ land: (q, free, x) => fb.landFound(q, free, x) });
+        } else if (op === 'land' || op === 'fail') {
+          const w = wait.shift();
+          if (!w) return;
+          if (op === 'land') {
+            const r = answer(w.x);
+            known.set(w.x.key, r);
+            w.ok(r);
+          } else w.no(new Error('failed'));
+        }
+      };
+      // every name the player gave (each `mark` its own), wherever its row is; a turret's goes when the launcher does
+      const names = (): Set<string> => new Set([...(d.setup.motion ?? []), ...(d.setup.removedRows ?? []).map((r) => r.row), ...(d.setup.parkedRows ?? []).map((p) => p.refs.row)].filter((g) => g.role !== 'turret' && /^m\d+$/.test(g.name ?? '')).map((g) => g.name!));
+      const look = (): string | null => {
+        if (bad) return bad;
+        if (d.carry && !wait.length) return 'K1: a carry with no search in flight';
+        if (!wait.length && !em.autoDone(d)) return 'K1: Save waits and nothing runs';
+        return check1(R, { t: me.trustOf(d.setup), twin: twinOf(d), lv: lvAt(d.setup) }, d.setup.foundMotion as { motion: Row[]; hood?: Hood });
+      };
+      await calm();
+      for (const o of seq) {
+        const had = names();
+        await one(o);
+        await calm();
+        // a Detail change, a landing and a failure lose nothing the player did, whenever they did it
+        if (['go', 'land', 'fail'].includes(o[0])) for (const n of had) if (!names().has(n)) bad ||= `an edit was lost by a ${o[0]}`;
+        const why = look();
+        if (why) return why;
+      }
+      for (let k = 0; wait.length && k < 40; k++) {
+        await one(['land', 0, 0]);
+        await calm();
+        const why = look();
+        if (why) return why;
+      }
+      return wait.length || d.carry ? 'K1: the searches never end' : null;
+    };
+    // a row the search only cut, named by the player, away and home while no list has landed: still the player's when one does
+    const named = await fly(robots[0], [['go', 40, 2], ['mark', 26, 46], ['go', 20, 48], ['go', 3, 33], ['land', 48, 23]]);
+    check('import phase 4: a name given to a row the search only cut survives two Detail changes before any list lands', named === null, String(named));
+    let bad = 0;
+    let firstBad = '';
+    for (let q = 0; q < FLY; q++) {
+      const R = robots[q % 2];
+      const len = LONG ? 14 + Math.floor(next() * 26) : 5 + Math.floor(next() * 14);
+      let seq: FOp[] = Array.from({ length: len }, () => [FOPS[Math.floor(next() * FOPS.length)], Math.floor(next() * 50), Math.floor(next() * 50)]);
+      const why = await fly(R, seq);
+      if (!why) continue;
+      bad++;
+      if (firstBad) continue;
+      for (let i = 0; i < seq.length; ) {
+        const t = [...seq.slice(0, i), ...seq.slice(i + 1)];
+        if ((await fly(R, t))?.slice(0, 30) === why.slice(0, 30)) (seq = t), (i = 0);
+        else i++;
+      }
+      firstBad = `${R.name}: ${await fly(R, seq)}; ${seq.map((o) => `${o[0]}(${o[1]},${o[2]})`).join(' ')}`;
+    }
+    check(`import phase 4: ${FLY} seeded sequences with searches in flight (Detail changes, build choices, a launcher switch, Find and edits before an answer lands, answers that fail): what lands is always the current build's list, every part stays placed, no carry is left with nothing running and Save is open at rest`, bad === 0, `${bad} failed; ${firstBad}`);
+  }
+  // R2 with no edit: a Detail change and back gives each level's fresh import, byte for byte
+  for (const R of robots) {
+    const s0: S = { t: { motion: listOf(R, R.twin), foundMotion: { motion: listOf(R, R.twin), hood: hoodOf(R) }, hood: hoodOf(R) }, twin: R.twin, lv: 0 };
+    const s1 = step(R, s0, ['detail', 0, 0])!;
+    const s2 = step(R, s1, ['detail', 1, 0])!;
+    const fresh = (lv: Lv): T => ({ motion: listOf(R, R.twin, lv), foundMotion: { motion: listOf(R, R.twin, lv), hood: hoodAt(R, lv) }, hood: hoodAt(R, lv) });
+    // what the device keeps for a change back (`detailHome`, a thing's `was`) aside
+    const bare = (t: T): string => J(me.trustOf(share.withoutCarry({ ...base0, ...t })));
+    check(
+      `import moving trust: (${R.name}) with nothing edited, a Detail change gives that Detail's fresh import byte for byte, and back again the first; the two levels really differ in their bodies`,
+      bare(s1.t) === J(fresh(1)) && bare(s2.t) === J(fresh(0)) && J(listOf(R, R.twin, 1)) !== J(listOf(R, R.twin, 0)) && listOf(R, R.twin, 1).flatMap((g) => g.bodies).every((b) => b >= 200),
+      J({ s1: s1.t, s2: s2.t }),
+    );
+  }
+  // R1: an edited row keeps its Rides on to a row the player never touched, which the search finds again
+  {
+    const R = robots[0];
+    const t0: T = { motion: listOf(R, R.twin), foundMotion: { motion: listOf(R, R.twin), hood: hoodOf(R) }, hood: hoodOf(R) };
+    const flipped: S = { t: me.edits.set(t0, { motion: ml.editMotion(t0.motion, 3, { flip: true }) }), twin: R.twin, lv: 0 };
+    const s1 = step(R, flipped, ['detail', 0, 0])!;
+    const s2 = step(R, s1, ['detail', 1, 0])!;
+    const rider = (s: S) => s.t.motion.find((g) => g.flip)!;
+    check(
+      'import moving trust: an edited row carried across Detail and back keeps riding on the row it rode on (found again by the search), flipped and tagged edited',
+      s1.t.motion[rider(s1).rideOn!]?.role === 'fold' && s2.t.motion[rider(s2).rideOn!]?.role === 'fold' && me.rowTag(rider(s2)) === 'edited' && J(rider(s2).bodies) === '[5]',
+      J({ s1: s1.t.motion, s2: s2.t.motion }),
+    );
+  }
+  // a mutation the R2 tag rule must catch: a carried row left tagged found though it is not this Detail's
+  {
+    const R = robots[0];
+    const s0: S = { t: { motion: listOf(R, R.twin), foundMotion: { motion: listOf(R, R.twin), hood: hoodOf(R) }, hood: hoodOf(R) }, twin: R.twin, lv: 0 };
+    const picked = step(R, s0, ['out', 1, 0])!;
+    const s1 = step(R, picked, ['detail', 0, 0])!;
+    const F = listOf(R, R.twin, 1);
+    const tagged = s1.t.motion.map((g) => me.rowTag(g));
+    check(
+      'import moving trust: an edited row carried across Detail stays edited (it differs from that Detail\'s search), the rows not touched are found again, and Reset on it gives that Detail\'s row',
+      tagged.filter((x) => x === 'edited').length === 1 && tagged.filter((x) => x === 'found').length === F.length - 1 &&
+        F.some((f) => J(me.resetRow(s1.t.motion[tagged.indexOf('edited')]).bodies) === J(f.bodies)),
+      J(s1.t.motion),
+    );
+  }
+  // F4a: seeded edits at one level, then A -> B -> A with no edit at B gives the setup at A back byte for byte, and
+  // A -> B -> C equals A -> C (both after every edit sequence, every pair of levels, both robots)
+  {
+    const EDITS = OPS.filter((o) => o !== 'detail' && o !== 'switch');
+    let bad = 0;
+    let firstBad = '';
+    const M = 200;
+    // sequences that once lost something, run as well: [robot, A, B, the row named at B, the edits]
+    const FIXED: [number, Lv, Lv, number, string][] = [
+      // an empty row of the player's taken for the found row whose only part is gone at B (the order, then a link)
+      [0, 0, 1, 0, 'fdrive(6,35) restore(1,26) tin(27,25) restore(0,16) tout(13,7) kind(21,46) remove(8,8) out(30,48)'],
+      // a row the search gave, re-linked at B, kept as if the player had edited it
+      [0, 1, 2, 0, 'name(47,25) restore(40,44) remove(24,43) hflip(18,19) remove(23,14) hreset(0,14) out(11,32) tout(11,42) into(7,2)'],
+      // a part in a removed row and in a live row too: live before the search, and only where it was named
+      [0, 2, 0, 74, 'into(0,23) remove(16,47) hpin(32,19) reset(22,35)'],
+      [0, 1, 2, 34, 'hreset(28,17) tout(46,21) reset(41,46) name(25,1) unline(2,38) remove(9,11) into(27,48) into(33,33) remove(45,10) reset(17,43)'],
+      // a joint's two-point axle whose part is gone at B; links to a row the player emptied
+      [1, 0, 2, 117, 'line(43,6) into(3,41) hreset(2,4)'],
+      [0, 2, 0, 8, 'remove(42,38) unline(8,9) hpick(29,40) line(7,16) restore(9,4) hpin(4,32) reset(18,48) hreset(7,8) hpick(43,2) into(46,25)'],
+    ];
+    const opsOf = (t: string): Op[] => [...t.matchAll(/(\w+)\((\d+),(\d+)\)/g)].map((m) => [m[1], Number(m[2]), Number(m[3])] as Op);
+    for (let q = 0; q < M + FIXED.length; q++) {
+      const fix = FIXED[q - M];
+      const k = fix ? fix[3] : q;
+      const R = robots[fix ? fix[0] : k % 2];
+      const A = (fix ? fix[1] : k % 3) as Lv;
+      // the start: a fresh import at level 0, carried to A
+      let s: S = { t: { motion: listOf(R, R.twin), foundMotion: { motion: listOf(R, R.twin), hood: hoodOf(R) }, hood: hoodOf(R) }, twin: R.twin, lv: 0 };
+      if (A) s = step(R, s, ['detail', A - 1, 0])!;
+      const len = 2 + Math.floor(next() * 10);
+      const seq: Op[] = fix ? opsOf(fix[4]) : Array.from({ length: len }, () => [EDITS[Math.floor(next() * EDITS.length)], Math.floor(next() * 50), Math.floor(next() * 50)]);
+      for (const o of seq) s = step(R, s, o) ?? s;
+      const B = (fix ? fix[2] : (A + 1 + (k % 2)) % 3) as Lv;
+      const C = (3 - A - B) as Lv;
+      const go = (x: S, to: Lv): S => step(R, x, ['detail', (to - x.lv + 3 - 1) % 3, 0])!;
+      const sB = go(s, B);
+      const back = go(sB, A);
+      const viaB = go(sB, C);
+      const direct = go(s, C);
+      // what exists at C: the setup without what the device keeps for a change back (`withoutCarry`), and without a
+      // row that holds nothing here (every part of it parked); the rows and the removed rows as sets, a removed row's
+      // place (`at`) and its row's link indices left out with the order (all follow the list each search landed on; the
+      // record names its links by parts), links (the found ones in `foundAs` too) by the parts of the row they name
+      const strip = (t0: T): string => {
+        const t = me.trustOf(share.withoutCarry({ ...base0, ...t0 }));
+        const partsOf = (i: number | undefined): number[] | null => (i === undefined ? null : (t.motion[i]?.bodies ?? null));
+        const faOf = (fa: Row['foundAs']): unknown => {
+          if (!fa) return undefined;
+          const out: Record<string, unknown> = { ...fa };
+          if (typeof fa.rideOn === 'number') out.rideOn = partsOf(fa.rideOn);
+          const ff = fa.follows as { group?: unknown } | null | undefined;
+          if (ff && typeof ff.group === 'number') out.follows = { ...ff, group: partsOf(ff.group) };
+          return out;
+        };
+        const rows = t.motion.filter((g) => g.bodies.length).map((g) => J({ ...g, follows: g.follows ? { ...g.follows, group: partsOf(g.follows.group) } : undefined, rideOn: partsOf(g.rideOn), foundAs: faOf(g.foundAs) })).sort();
+        return J({ ...t, motion: rows, removedRows: t.removedRows?.map((r) => J({ ...r, at: undefined, row: { ...r.row, rideOn: undefined, follows: r.row.follows ? { ...r.row.follows, group: undefined } : undefined } })).sort() });
+      };
+      // the first field that differs, both ways
+      const diff = (x: T, y: T): string => {
+        const X = x as unknown as Record<string, unknown>;
+        const Y = y as unknown as Record<string, unknown>;
+        const k = [...new Set([...Object.keys(X), ...Object.keys(Y)])].find((q) => J(X[q]) !== J(Y[q]));
+        if (k === 'motion') {
+          const i = Math.max(x.motion.length, y.motion.length) > 0 ? [...Array(Math.max(x.motion.length, y.motion.length)).keys()].find((j) => J(x.motion[j]) !== J(y.motion[j]))! : 0;
+          return `motion[${i}]: ${J(x.motion[i])} vs ${J(y.motion[i])}`;
+        }
+        return `${k}: ${J(X[k!])} vs ${J(Y[k!])}`;
+      };
+      // the setup's fields in their one order (`trustOf`), rows in theirs (`canonRow`)
+      const canon = (t: T): T => me.trustOf(t);
+      // one row named at B, then back: nothing else is lost (every row's parts, links and fields, the removed rows, the
+      // still list, the hood), the name kept
+      const named = step(R, sB, ['name', k, 7]);
+      // a row tagged found holds nothing of the player's: its links are the search's, as after Find moving parts, and
+      // so are a found removed row's
+      const isFound = (t0: T, g: Row): boolean => s.t.motion.some((x) => me.rowTag(x) === 'found' && x.role === g.role && J(x.bodies) === J(g.bodies)) && t0.motion.includes(g);
+      const bare = (t0: T): string => {
+        const o = JSON.parse(strip({ ...t0, motion: t0.motion.map((g) => ({ ...g, ...(isFound(t0, g) ? { follows: undefined, rideOn: undefined } : {}), name: undefined, found: undefined, edited: undefined, foundAs: undefined })) })) as { removedRows?: string[] };
+        o.removedRows = o.removedRows?.map((r) => {
+          const x = JSON.parse(r) as Record<string, unknown> & { row: Row };
+          for (const q of ['follows', 'rideOn', 'foundFollows', 'foundRideOn', 'inbound']) {
+            const v = x[q];
+            delete x[q];
+            if (!x.row.found && v !== undefined) x[q] = v;
+          }
+          delete (x.row as { follows?: unknown }).follows;
+          return J(x);
+        }).sort();
+        return J(o);
+      };
+      const backN = named && go(named, A);
+      const lost = backN && bare(backN.t) !== bare(s.t) ? `named at B, back at A: ${bare(s.t)} vs ${bare(backN.t)}` : null;
+      const why = lost ?? (J(canon(back.t)) !== J(canon(s.t)) ? `A->B->A ${diff(canon(s.t), canon(back.t))}` : strip(viaB.t) !== strip(direct.t) ? `A->B->C ${diff(me.trustOf(share.withoutCarry({ ...base0, ...viaB.t })), me.trustOf(share.withoutCarry({ ...base0, ...direct.t })))}` : null);
+      if (why) {
+        bad++;
+        if (!firstBad) firstBad = `${R.name} ${A}->${B}: ${seq.map((o) => `${o[0]}(${o[1]},${o[2]})`).join(' ')}: ${why}`;
+      }
+    }
+    check(`import phase 4: ${M} seeded edit sequences and ${FIXED.length} set ones: a Detail change and back with no edit gives the setup byte for byte, with one row named there loses nothing else, and through another level equals going straight there (three levels, both robots)`, bad === 0, `${bad} failed; ${firstBad}`);
+  }
+}
+// IMPORTER: A DETAIL CHANGE KEEPS THE PLAYER'S WORK (Phase 4, 2026-12-20), 'import phase 4:'. The same file read at
+// another Detail numbers its bodies anew (small ones gone, solids split otherwise), so the setup is carried by
+// POSITION: each body's box matched to the other read's (`matchBodies`: one to one within the tolerances, best first,
+// lower ids on a tie; then the pieces a body split into; then a coincident copy), by CAD solid (`bySolid`), and the
+// setup rewritten through the map (`carrySetup`); a row the player edited is the new search's row with their changes
+// (`edits.landCarried`). Synthetic boxes only.
+{
+  const dc = await import('../src/robotImport/ui/detailCarry');
+  const me = await import('../src/robotImport/ui/motionEdits');
+  const geo = await import('../src/robotImport/geometry');
+  const ml = await import('../src/robotImport/ui/motionList');
+  const { readFileSync } = await import('node:fs');
+  type Box = import('../src/robotImport/ui/detailCarry').BodyBox;
+  type Row = import('../src/robotImport/types').MotionGroup;
+  const J = (v: unknown): string => JSON.stringify(v);
+  const bx = (x: number, y = 0, s = 1, sy = s): Box => ({ c: [x, y, 0], e: [s, sy, s] });
+  // a frame 100 wide so the tolerances are the body's own (8% of its size for the centre, 30% for the size)
+  const frame = (m: [number, Box][]): Map<number, Box> => new Map([[999, bx(50, 0, 100)], ...m]);
+  const pairs = (m: Map<number, number[]>): string => J([...m].filter(([k]) => k !== 999).sort((a, b) => a[0] - b[0]));
+  {
+    const a = frame([[1, bx(10)], [2, bx(20)], [3, bx(30)]]);
+    const same = dc.matchBodies(a, frame([[7, bx(30)], [8, bx(10)], [9, bx(20)]]));
+    const near = dc.matchBodies(a, frame([[7, bx(10.07)], [8, bx(20, 0, 1.25)], [9, bx(31)]]));
+    check('import phase 4: the same bodies numbered anew are matched by their boxes; within 8% of a body\'s size at its centre and 30% in its size it is the same body, a body moved by its own size is not', pairs(same) === J([[1, [8]], [2, [9]], [3, [7]]]) && pairs(near) === J([[1, [7]], [2, [8]]]), pairs(near));
+    // two bodies equally good for one: the lower ids win, and the other finds its own
+    const tie = dc.matchBodies(frame([[1, bx(10)], [2, bx(10)]]), frame([[5, bx(10)], [6, bx(10)]]));
+    const tie2 = dc.matchBodies(frame([[2, bx(10)], [1, bx(10)]]), frame([[6, bx(10)], [5, bx(10)]]));
+    const tie3 = dc.matchBodies(frame([[1, bx(10)]]), frame([[6, bx(10)], [5, bx(10)]]));
+    check('import phase 4: a tie goes to the lower ids, whatever order the bodies come in', pairs(tie) === J([[1, [5]], [2, [6]]]) && pairs(tie2) === pairs(tie) && pairs(tie3) === J([[1, [5]]]), pairs(tie3));
+    // a big body read 25% larger is the same body (30% in size); one read 70% larger is not (a piece may stand out by the size tolerance at each side)
+    const big = dc.matchBodies(frame([[1, bx(40, 0, 10)], [2, bx(70, 0, 10)]]), frame([[5, bx(40, 0, 12.5)], [6, bx(70, 0, 17)]]));
+    check('import phase 4: the size tolerance is 30% of the body: 25% larger matches, 70% larger does not', pairs(big) === J([[1, [5]]]), pairs(big));
+    // a body read as two pieces at the other Detail: both; a small body inside a bigger one that Light leaves out: none
+    const split = dc.matchBodies(frame([[1, bx(10, 0, 2)], [2, bx(10.2, 0, 0.1)]]), frame([[5, { c: [9.5, 0, 0], e: [1, 2, 2] }], [6, { c: [10.5, 0, 0], e: [1, 2, 2] }]]));
+    check('import phase 4: a body read as pieces at the other Detail is those pieces; a small part inside a bigger body that the other Detail leaves out is not in it (never "the smallest body around it")', pairs(split) === J([[1, [5, 6]]]), pairs(split));
+    // two coincident copies read once at the other Detail: one takes it (the lower id), the other has no body there
+    // and is parked with what it belongs to (one body in two places collapsed an edit into an empty row, review F3)
+    const copy = dc.matchBodies(frame([[1, bx(10)], [2, bx(10)], [3, bx(20)]]), frame([[5, bx(10)], [6, bx(20)]]));
+    check('import phase 4: two coincident copies read once at the other Detail: one takes that body, the other has none there', pairs(copy) === J([[1, [5]], [3, [6]]]), pairs(copy));
+    // by CAD solid: a piece with no match takes the pieces of the new solid its siblings reached that no body took
+    const byS = dc.bySolid(new Map([[1, [11]], [2, [12]]]), [[1, 4]], [[11, 15]]);
+    const noS = dc.bySolid(new Map([[1, [11]]]), undefined, undefined);
+    check('import phase 4: by CAD solid a piece with no match takes its solid\'s unclaimed pieces at the new Detail, a matched piece keeps its own; no solid tables: the map as it is', J([...byS].sort((a, b) => a[0] - b[0])) === J([[1, [11]], [2, [12]], [3, [13, 14]]]) && J([...noS]) === J([[1, [11]]]), J([...byS]));
+    // the real shape: per-vertex body ids
+    const tri = (x: number) => [x, 0, 0, x + 1, 0, 0, x, 1, 1];
+    const boxes = dc.bodyBoxes([{ positions: [...tri(0), ...tri(5)], body: [3, 3, 3, 4, 4, 4] }]);
+    check('import phase 4: a model\'s body boxes are read from its parts\' per-vertex body ids', J([...boxes]) === J([[3, { c: [0.5, 0.5, 0.5], e: [1, 1, 1] }], [4, { c: [5.5, 0.5, 0.5], e: [1, 1, 1] }]]), J([...boxes]));
+  }
+  {
+    // THE SETUP THROUGH THE MAP: 1..9 map to 101..109, 7 and 8 are gone, 9 is two pieces
+    const map = new Map<number, number[]>([1, 2, 3, 4, 5, 6].map((b) => [b, [100 + b]]));
+    map.set(9, [109, 110]);
+    const s = {
+      ...geo.defaultImportSetup(),
+      motion: [
+        { role: 'spin', bodies: [1, 7], axis: 'part', axisBody: 8, edited: true, foundAs: { bodies: [1] } },
+        { role: 'fold', bodies: [2], axisLine: [3, 7], found: true },
+        { role: 'roller', bodies: [9], axisLine: [4, 5], rideOn: 1, found: true },
+        { role: 'spin', bodies: [], edited: true, foundAs: { bodies: [8] } },
+      ] as Row[],
+      removedRows: [{ row: { role: 'roller', bodies: [6], found: true } as Row, at: 1, rideOn: [2] }, { row: { role: 'roller', bodies: [7], found: true } as Row, at: 2 }],
+      notMoving: [3, 8],
+      hood: { bodies: [4, 7], pin: 5, fileDeg: 30, sign: 1 as const, lo: -10, hi: 10 },
+      foundMotion: { motion: [{ role: 'roller', bodies: [7], found: true }, { role: 'fold', bodies: [2], found: true }, { role: 'spin', bodies: [1], rideOn: 1, follows: { group: 0, ratio: 1 }, found: true }] as Row[], exit: { x: 1, y: 2, z: 3 } },
+      removed: [5, 8],
+      apart: [8],
+      keepFloating: [6],
+      removedFound: 2,
+      solids: [[1, 3]],
+    } as import('../src/robotImport/types').ImportSetup;
+    const { setup: o, lost } = dc.carrySetup(s, map);
+    const m = o.motion!;
+    check(
+      'import phase 4: every body-keyed field is carried through the map: rows (parts, axle part, two-point axle, found values), removed rows and their links, the still list, the hood, the list as found (links renumbered, exit kept), deleted, left-out and kept-floating parts',
+      J(m[0].bodies) === '[101]' && m[0].axis === undefined && m[0].axisBody === undefined && J(m[0].foundAs) === J({ bodies: [101] }) &&
+        J(m[1].bodies) === '[102]' && m[1].axisLine === undefined && J(m[2].bodies) === '[109,110]' && J(m[2].axisLine) === '[104,105]' && m[2].rideOn === 1 &&
+        // an edited row none of whose found parts is left is the player's own row
+        me.rowTag(m[3]) === 'added' && m[3].foundAs === undefined &&
+        o.removedRows!.length === 1 && J(o.removedRows![0].row.bodies) === '[106]' && J(o.removedRows![0].rideOn) === '[102]' &&
+        J(o.notMoving) === '[103]' && J(o.hood) === J({ bodies: [104], pin: 105, fileDeg: 30, sign: 1, lo: -10, hi: 10 }) &&
+        J(o.foundMotion) === J({ motion: [{ role: 'fold', bodies: [102], found: true }, { role: 'spin', bodies: [101], rideOn: 0, found: true }], exit: { x: 1, y: 2, z: 3 } }) &&
+        J(o.removed) === '[105]' && o.apart === undefined && J(o.keepFloating) === '[106]' && !('removedFound' in o) && !('solids' in o),
+      J(o),
+    );
+    check('import phase 4: the parts the player\'s moving-part choices named that are not at the new Detail are listed once each (the rows, removed rows, still list and hood; not deleted parts or the list as found)', J(lost) === '[7,8]', J(lost));
+    const id = dc.carrySetup(s, dc.identityMap([1, 2, 3, 4, 5, 6, 7, 8, 9]));
+    check('import phase 4: through the identity map the setup is unchanged but for the editor\'s own removed-row count and the old read\'s solids', J({ ...id.setup }) === J((({ removedFound: _r, solids: _s, ...rest }) => rest)(s)) && id.lost.length === 0, J(id.setup));
+    // a row's own lost part is counted; a two-point axle whose two parts are one body now goes
+    const one = dc.carrySetup({ ...geo.defaultImportSetup(), motion: [{ role: 'roller', bodies: [1, 7], found: true }, { role: 'spin', bodies: [2], axisLine: [3, 4], found: true }] as Row[] }, new Map([[1, [101]], [2, [102]], [3, [103]], [4, [103]]]));
+    check('import phase 4: a part a row held that is gone is counted; a two-point axle whose parts became one body goes', J(one.lost) === '[7]' && one.setup.motion![1].axisLine === undefined, J(one));
+    const n0 = dc.lostParts([0, 1, 2, 60, 61], new Map(), [[0, 50]]);
+    check('import phase 4: lost parts are counted in CAD solids', n0 === 3, String(n0));
+  }
+  {
+    // A LANDING: an edited row is its found row plus the player's changes (K2), found by its parts at the new Detail
+    const land = (motion: Row[], was: Row[], F: Row[]) => me.edits.landCarried({ motion, foundMotion: { motion: was } }, [], { motion: F }).motion;
+    const roll = { role: 'roller', bodies: [11, 12], flip: true, edited: true, foundAs: { flip: null } } as Row;
+    const F1 = [{ role: 'roller', bodies: [11, 12], found: true }, { role: 'fold', bodies: [13], found: true }] as Row[];
+    // the row it was found as is of its own kind, even when another kind holds more of its parts
+    const kind = land([roll], F1, [{ role: 'fold', bodies: [11, 12, 15], found: true }, { role: 'roller', bodies: [11], found: true }] as Row[]);
+    check('import phase 4: a kept row is matched to a found row of its own kind before one of another', kind.some((g) => g.flip && g.role === 'roller' && J(me.resetRow(g).bodies) === '[11]'), J(kind));
+    // every field the player did not change is the new found row's, and its parts are
+    const more = land([{ ...roll, name: 'N', foundAs: { flip: null, name: null } } as Row, F1[1]], F1, [{ role: 'roller', bodies: [11, 12, 14], drive: 'belt', rideOn: 1, found: true }, { role: 'fold', bodies: [13], found: true }] as unknown as Row[]);
+    check('import phase 4: a kept row takes every part and field of the new found row the player did not change, and keeps what they changed', J(more[0]) === J(me.canonRow({ role: 'roller', bodies: [11, 12, 14], drive: 'belt', rideOn: 1, flip: true, name: 'N', edited: true, foundAs: { name: null, flip: null } } as unknown as Row)), J(more));
+    const gone = land([{ role: 'swing', bodies: [40], edited: true, foundAs: { bodies: [41] } } as Row], F1, F1);
+    check('import phase 4: a kept row with no found row at the new Detail stays the player\'s row, its parts by their boxes', gone.some((g) => g.role === 'swing' && J(g.bodies) === '[40]'), J(gone));
+    // a kept edited row's Rides on a row the search finds again points at that row again; the found ones' order
+    const back = land([{ role: 'fold', bodies: [13], found: true }, { role: 'roller', bodies: [11, 12], flip: true, rideOn: 0, edited: true, foundAs: { flip: null, rideOn: null } }] as Row[], F1, [{ role: 'wheel', bodies: [1], corner: 0, found: true }, F1[1], F1[0]] as Row[]);
+    check('import phase 4: a kept row\'s link to a row found again is pointed at it again, the player\'s row after the row it followed', J(back.map((g) => g.role)) === J(['wheel', 'fold', 'roller']) && back[2].rideOn === 1, J(back));
+    // unchanged parts are the new found row's, not the ones the row's old bodies map to: a stranger a body maps to stays
+    // with the row it was found in
+    const asIs = { role: 'roller', bodies: [11, 12, 16, 17], name: 'N', edited: true, foundAs: { name: null } } as Row;
+    const stranger = land([{ ...asIs, was: { from: [], mine: { fields: ['name'], add: [], take: [], role: 'roller', row: asIs } } } as unknown as Row], F1, [F1[0], { role: 'fold', bodies: [13, 16], found: true }] as Row[]);
+    check('import phase 4: a kept row whose parts the player did not change holds exactly the new found row\'s parts; a body it only maps to stays in the row it was found in, or in none', J(stranger.map((g) => g.bodies)) === '[[11,12],[13,16]]', J(stranger));
+    // a removed row back where it was named: its links are the ones it had there and no other
+    const rec = (exact: boolean) => me.edits.landCarried({ motion: [F1[1]], removedRows: [{ row: { ...F1[0], was: { from: [], back: { record: { exact, links: {} } } } } as Row, at: 0 }], foundMotion: { motion: F1 } }, [], { motion: [{ ...F1[0], rideOn: 1 }, F1[1]] as Row[] }).removedRows![0];
+    check('import phase 4: a removed row back where it was named keeps exactly the links it had there; elsewhere it takes the search\'s', rec(true).rideOn === undefined && J(rec(false).rideOn) === '[13]', J([rec(true), rec(false)]));
+  }
+  // ---- the second fix round (2026-12-24): K1 to K4 ----
+  {
+    // K2 across a real carry: three parts at Full (4 is small, gone at Light), five things; what is named or picked at
+    // Light lands at Full as the Full found row with it
+    const fb = await import('../src/robotImport/ui/foundSearch');
+    const read = (at: number, m: [number, Box][]) => {
+      const box = new Float64Array(m.length * 6);
+      m.forEach(([, b], k) => box.set([...b.c, ...b.e], k * 6));
+      return { at, ids: m.map(([id]) => id), box };
+    };
+    const full = read(0, [[999, bx(50, 0, 100)], [1, bx(10)], [2, bx(20)], [3, bx(30)], [4, bx(40, 0, 0.2)], [5, bx(60)], [6, bx(70)]]);
+    const light = read(250000, [[1999, bx(50, 0, 100)], [11, bx(10.02)], [12, bx(20.02)], [13, bx(30.02)], [15, bx(60.02)], [16, bx(70.02)]]);
+    const FF = me.canonRows([{ role: 'roller', bodies: [1, 2, 4], rideOn: 1, found: true }, { role: 'fold', bodies: [3], found: true }, { role: 'spin', bodies: [5], follows: { group: 0, ratio: 2 }, found: true }, { role: 'turret', bodies: [6], found: true }] as Row[]);
+    const LF = me.canonRows([{ role: 'roller', bodies: [11, 12], rideOn: 1, found: true }, { role: 'fold', bodies: [13], found: true }, { role: 'spin', bodies: [15], follows: { group: 0, ratio: 2 }, found: true }, { role: 'turret', bodies: [16], found: true }] as Row[]);
+    const reads = [full, light];
+    type Setup = import('../src/robotImport/types').ImportSetup;
+    const at = (D: number, motion: Row[], more: Partial<Setup> = {}): Setup => ({ ...geo.defaultImportSetup(), triBudget: D, motion, foundMotion: { motion, ask: { key: `k${D}` } }, ...more });
+    const go = (s: Setup, E: number, key: string | null = null): Setup => ({ ...dc.carryDetail(s, { D: s.triBudget, E, key, mapOf: (a) => dc.detailMap(reads.find((r) => r.at === a)!, reads.find((r) => r.at === E)!) }), triBudget: E });
+    const land = (s: Setup): Setup => {
+      const F = s.triBudget ? LF : FF;
+      return dc.stampSeen(fb.withTrust(s, me.edits.landCarried(me.trustOf(s), [], { motion: F, ask: { key: `k${s.triBudget}` } })));
+    };
+    const edit = (s: Setup, i: number, patch: Partial<Row>): Setup => fb.withTrust(s, me.edits.set(me.trustOf(s), { motion: ml.editMotion(s.motion!, i, patch) }));
+    const bare = (l: readonly Row[]) => l.map((g) => dc.withoutWas(g));
+    const named = land(go(edit(at(250000, LF), 0, { name: 'N' }), 0));
+    check('import phase 4: a row named at Light is, at Full, Full\'s found row with the name; every other row is found and nothing is set still',
+      J(bare(named.motion!)) === J([me.canonRow({ ...dc.withoutWas(FF[0]), found: undefined, name: 'N', edited: true, foundAs: { name: null } } as unknown as Row), ...FF.slice(1)].map((g) => JSON.parse(J(g)))) && !named.notMoving,
+      J(named.motion));
+    // a part taken out and another put in at Light: those two changes at Full, the small part Light has not included
+    const picked0 = at(250000, LF);
+    const t1 = me.edits.pick(me.edits.pick(me.trustOf(picked0), 0, [12], true), 0, [15], false);
+    const picked = land(go(fb.withTrust(picked0, t1), 0));
+    check('import phase 4: parts added and taken out of a row at Light are added and taken out of Full\'s found row (never the whole set)', J(picked.motion![0].bodies) === '[1,4,5]' && J(picked.notMoving) === '[2]' && J(picked.motion![0].foundAs?.bodies) === '[1,2,4]', J(picked));
+    // a row the player made of a found row's part stays theirs, there and back
+    const own0 = fb.withTrust(at(0, FF), me.edits.pick(me.edits.set(me.trustOf(at(0, FF)), { motion: [...FF, { role: 'roller', bodies: [] }] }), 4, [1], false));
+    const ownB = land(go(own0, 250000));
+    const ownA = land(go(edit(ownB, 1, { name: 'F' }), 0));
+    const mineAt = (s: Setup, b: number): string => me.rowTag(s.motion!.find((g) => g.role === 'roller' && J(g.bodies) === J([b]))!);
+    check('import phase 4: a row the player made from a found row\'s part is still theirs at the other Detail and back (never taken for the found row)', mineAt(own0, 1) === 'added' && mineAt(ownB, 11) === 'added' && mineAt(ownA, 1) === 'added', J([ownB.motion, ownA.motion]));
+    // the editor's landing stamps what landed: left as it is, going back is home
+    const seenDoc = fb.landFound({ setup: go(at(0, FF), 250000), carry: true, reads, spec: {} } as never, { kind: 'motion', motion: LF } as never, { key: 'kL', search: {} } as never);
+    check('import phase 4: a list landed after a Detail change is stamped, so going back with nothing changed is home', dc.cameHome(seenDoc.setup, 0, 'k0') && seenDoc.carry === undefined, J(seenDoc.setup.detailHome?.seen?.slice(0, 80)));
+    // K1c: the note of the Detail before is under the key it landed with, and none is written before a landing
+    const there = go(at(0, FF), 250000);
+    check('import phase 4: coming home needs the list as found\'s key: another build choice, or a key not known, is not home', dc.cameHome(there, 0, 'k0') && !dc.cameHome(there, 0, 'k1') && !dc.cameHome(there, 0, null), J(there.detailHome));
+    check('import phase 4: a Detail left before its list landed writes no note to come home to', there.foundMotion?.ask?.carried === true && go(there, 0).detailHome === undefined && !!go(land(there), 0).detailHome, J(go(there, 0).detailHome));
+    // the notes never nest: after four changes the note holds one note, and that one none
+    let far = at(0, FF);
+    for (let k = 0; k < 5; k++) far = land(go(edit(far, 0, { name: `n${k}` }), far.triBudget ? 0 : 250000));
+    const inner = (far.detailHome!.setup as Setup).detailHome;
+    let deep = 0;
+    const depth = (v: unknown, n: number): void => {
+      if (!v || typeof v !== 'object') return;
+      for (const [k, x] of Object.entries(v)) {
+        if (k === 'home') deep = Math.max(deep, n + 1);
+        depth(x, k === 'home' ? n + 1 : n);
+      }
+    };
+    depth(far.motion, 0);
+    check('import phase 4: a note of the Detail before holds one note at most, a thing\'s home one home, however many changes', !!inner && !(inner.setup as Setup).detailHome && deep <= 2, `${deep} ${J(inner)?.slice(0, 300)}`);
+    // the reads the setup names: its things', its note's, a home's; the editor keeps those and no others
+    const r7 = { ...at(0, FF), detailHome: { at: 0, setup: { motion: [{ ...FF[0], was: { from: [{ at: 7, refs: { bodies: [1] } }] } }] } } } as unknown as Setup;
+    const r8 = { ...at(0, FF), motion: [{ ...FF[0], was: { from: [], home: { at: 0, thing: { ...FF[0], was: { from: [{ at: 8, refs: { bodies: [1] } }] } } } } }] } as unknown as Setup;
+    const some = [{ ...full, at: 7 }, { ...full, at: 9 }];
+    check('import phase 4: the reads named in the note of the Detail before, and in a thing\'s home, are kept; one nothing names is not', dc.readsNamed(r7).has(7) && dc.readsNamed(r8).has(8) && J(fb.keptReads(r7, some)?.map((r) => r.at)) === '[7]', J([...dc.readsNamed(r7), ...dc.readsNamed(r8)]));
+    // the still list and the hood's gears, edited at the other Detail: what was parked comes back with them
+    const sH = at(0, FF, { notMoving: [4], hood: { bodies: [6], pin: 6, fileDeg: 0, sign: 1, lo: -10, hi: 10, gears: [{ bodies: [3, 4], ratio: 2 }] } });
+    sH.motion = me.canonRows([{ role: 'roller', bodies: [1, 2], edited: true, foundAs: { bodies: [1, 2, 4] } }, ...FF.slice(1)] as Row[]);
+    const lH = land(go(sH, 250000));
+    const eH = { ...lH, notMoving: [15], motion: lH.motion!.map((g) => (g.bodies.includes(15) ? { ...g, bodies: [] } : g)), hood: { ...lH.hood!, hi: 12 } };
+    const bH = go(eH, 0);
+    check('import phase 4: the still list and the hood\'s gears changed at a Detail without one of their parts come back with that part and the change', !lH.notMoving && J(lH.hood?.gears) === J([{ bodies: [13], ratio: 2 }]) && J(bH.notMoving) === '[4,5]' && bH.hood?.hi === 12 && J(bH.hood?.gears) === J([{ bodies: [3, 4], ratio: 2 }]), J({ l: [lH.notMoving, lH.hood], b: [bH.notMoving, bH.hood] }));
+    check('import phase 4: the still list, landed, is stamped (left as it landed it is carried from where it was named)', J(lH.stillWas?.seen) !== undefined && J(go(lH, 0).notMoving) === '[4]' && dc.stampSeen({ ...lH, stillWas: { ...lH.stillWas!, seen: undefined } }).stillWas?.seen === lH.stillWas?.seen, J(lH.stillWas));
+    check('import phase 4: parked parts are counted in CAD solids: two bodies of one solid are one part', dc.parkedParts({ ...at(0, FF), stillWas: { from: [], parked: [{ at: 250000, refs: [11, 12, 13] }] } }, () => [[11, 13]]) === 2);
+    // the live search leaves the player's rows and still parts out; the list as found's never does
+    const ask = { key: 'k', setup: geo.defaultImportSetup(), search: { kind: 'motion', have: [] } } as unknown as import('../src/robotImport/ui/foundSearch').Ask;
+    const live = fb.askLive(ask, [], { ...geo.defaultImportSetup(), notMoving: [5] });
+    check('import phase 4: Find moving parts leaves the parts set still out of its search, under another key; with nothing to leave out it is the list as found\'s own', J((live?.search as { still?: number[] })?.still) === '[5]' && live!.key !== 'k' && fb.askLive(ask, [], geo.defaultImportSetup()) === null, J(live));
+    const k0 = fb.findKey(geo.defaultImportSetup(), ask.search);
+    check('import phase 4: the key follows the Detail, the orientation and the message', new Set([k0, fb.findKey({ ...geo.defaultImportSetup(), triBudget: 9 }, ask.search), fb.findKey({ ...geo.defaultImportSetup(), yaw: 1 }, ask.search), fb.findKey(geo.defaultImportSetup(), { ...ask.search, drivetrain: 'x' } as never)]).size === 4 && k0 === fb.findKey(geo.defaultImportSetup(), { ...ask.search }));
+  }
+  {
+    // two pieces at one Detail that are one body at the other: a piece taken out at the first is still out after the row
+    // was changed at the second, seen again at the first unchanged, and at the second once more
+    const fb = await import('../src/robotImport/ui/foundSearch');
+    const read = (at: number, m: [number, Box][], solids: number[][]) => {
+      const box = new Float64Array(m.length * 6);
+      m.forEach(([, b], k) => box.set([...b.c, ...b.e], k * 6));
+      return { at, ids: m.map(([id]) => id), box, solids };
+    };
+    const P = read(0, [[999, bx(50, 0, 100)], [31, { c: [9.5, 0, 0], e: [1, 2, 2] }], [32, { c: [10.5, 0, 0], e: [1, 2, 2] }], [33, bx(30)]], [[31, 33]]);
+    const Q = read(250000, [[1999, bx(50, 0, 100)], [41, bx(10, 0, 2)], [43, bx(30.02)]], [[41, 42]]);
+    const reads = [P, Q];
+    const FP = me.canonRows([{ role: 'roller', bodies: [31, 32], found: true }, { role: 'fold', bodies: [33], found: true }] as Row[]);
+    const FQ = me.canonRows([{ role: 'roller', bodies: [41], found: true }, { role: 'fold', bodies: [43], found: true }] as Row[]);
+    type Setup = import('../src/robotImport/types').ImportSetup;
+    const go = (s: Setup, E: number): Setup => {
+      const c = { ...dc.carryDetail(s, { D: s.triBudget, E, key: null, mapOf: (a) => dc.detailMap(reads.find((r) => r.at === a)!, reads.find((r) => r.at === E)!) }), triBudget: E };
+      return dc.stampSeen(fb.withTrust(c, me.edits.landCarried(me.trustOf(c), [], { motion: E ? FQ : FP, ask: { key: `k${E}` } })));
+    };
+    const s0: Setup = { ...geo.defaultImportSetup(), triBudget: 0, motion: FP, foundMotion: { motion: FP, ask: { key: 'k0' } } };
+    const out32 = fb.withTrust(s0, me.edits.pick(me.trustOf(s0), 0, [32], true));
+    const q1 = go(out32, 250000);
+    const q2 = fb.withTrust(q1, me.edits.set(me.trustOf(q1), { motion: ml.editMotion(q1.motion!, 0, { name: 'N' }) }));
+    const p1 = go(q2, 0);
+    const p2 = go(go(p1, 250000), 0);
+    check('import phase 4: a piece taken out of a row stays out through a Detail where the row is one body, changed there, back, there and back again', J(p1.motion![0].bodies) === '[31]' && J(p1.notMoving) === '[32]' && J(p2.motion![0].bodies) === '[31]' && J(p2.notMoving) === '[32]' && p2.motion![0].name === 'N', J([p1.motion, p1.notMoving, p2.motion, p2.notMoving]));
+  }
+  {
+    // K1: the loop itself: the document edited while its message is worked out, and while the search runs
+    const fb = await import('../src/robotImport/ui/foundSearch');
+    type Doc = import('../src/robotImport/ui/editorModel').EditorDoc;
+    const doc0 = { setup: { ...geo.defaultImportSetup(), motion: [] }, spec: {}, mech: null, cadMech: null } as unknown as Doc;
+    const tick = async (): Promise<void> => { for (let k = 0; k < 20; k++) await null; };
+    const seek = async (when: 'inputs' | 'ask', change: (d: Doc) => Doc): Promise<{ keys: string[]; landed: Doc[]; at: string[]; now: Doc }> => {
+      let d = doc0;
+      let done = false;
+      const once = (w: string): void => { if (w === when && !done) (done = true), (d = change(d)); };
+      const known = new Map<string, never>();
+      const keys: string[] = [];
+      const landed: Doc[] = [];
+      const at: string[] = [];
+      await fb.seekFound({
+        doc: () => d,
+        inputs: async (q) => { const search = { drivetrain: q.setup.drive.drivetrain } as never; await null; once('inputs'); return { key: fb.findKey(q.setup, search), setup: q.setup, search }; },
+        got: (k) => known.get(k),
+        ask: async (x) => { keys.push(x.key); await null; once('ask'); known.set(x.key, { kind: 'motion', motion: [] } as never); },
+        land: (q, _f, x) => { landed.push(q); at.push(x.key); },
+        failed: () => at.push('failed'),
+      });
+      await tick();
+      return { keys, landed, at, now: d };
+    };
+    const turned = (d: Doc): Doc => ({ ...d, setup: { ...d.setup, motion: [{ role: 'turret', bodies: [1], aimDeg: 180 }] as Row[] } });
+    const x = (d: Doc): Doc => ({ ...d, setup: { ...d.setup, drive: { ...d.setup.drive, drivetrain: 'x' } } }) as Doc;
+    const e1 = await seek('inputs', turned);
+    const e2 = await seek('ask', turned);
+    const b1 = await seek('inputs', x);
+    const b2 = await seek('ask', x);
+    check('import phase 4: a moving part edited while the search is worked out or runs never drops its answer: one search, landed on the rows as they are then', [e1, e2].every((r) => r.keys.length === 1 && r.landed.length === 1 && r.landed[0] === r.now && r.now !== doc0), J([e1.at, e2.at]));
+    check('import phase 4: a build choice made meanwhile is another key: the answer that lands is the new choice\'s', b1.keys.length === 1 && b2.keys.length === 2 && b2.keys[0] !== b2.keys[1] && b1.at[0] === b2.keys[1] && b2.at.join() === b2.keys[1], J([b1.keys, b2.keys, b1.at, b2.at]));
+  }
+  {
+    // K3: a robot saved and opened again: its rows hold the folded pose of its mesh, its list as found the file's
+    const fb = await import('../src/robotImport/ui/foundSearch');
+    const F = me.canonRows([{ role: 'wheel', bodies: [1], corner: 0, found: true }, { role: 'ramp', bodies: [2], filePose: 'deployed', foldDeg: 80, found: true }, { role: 'roller', bodies: [3], rideOn: 1, found: true }] as Row[]);
+    const { motionAsStored } = await import('../src/robotImport/motion');
+    const stored = motionAsStored(F, F.map((g, i) => ({ group: i, role: g.role, foldDeg: 80 })) as never)!;
+    const opened = fb.tidied({ ...geo.defaultImportSetup(), motion: stored, foundMotion: { motion: F } });
+    const t = me.trustOf(opened);
+    const tags = (l: readonly Row[]): string => l.map((g) => me.rowTag(g)).join();
+    const name0 = me.edits.set(t, { motion: ml.editMotion(t.motion, 0, { name: 'W' }) });
+    const name1 = me.edits.set(t, { motion: ml.editMotion(t.motion, 1, { name: 'R' }) });
+    const reset1 = me.edits.reset(name1, 1);
+    check('import phase 4: a robot saved and opened again has every untouched row found (its hinge in the folded pose of its mesh); naming a row changes that row\'s tag only',
+      stored[1].filePose === 'folded' && tags(opened.motion!) === 'found,found,found' && tags(name0.motion) === 'edited,found,found' && tags(name1.motion) === 'found,edited,found', J({ stored, o: opened.motion, n: name0.motion }));
+    check('import phase 4: Reset on a hinge renamed after a save gives the found pose once (folded, never folded again), Reset on a row found changes nothing, and Clear gives the same',
+      J(reset1.motion) === J(opened.motion) && J(me.edits.reset(t, 1).motion) === J(t.motion) && J(me.edits.clear(name1).motion) === J(opened.motion) && J(me.edits.clear(me.edits.clear(name1)).motion) === J(opened.motion), J({ r: reset1.motion, c: me.edits.clear(name1).motion }));
+    // a default written out is the default absent
+    const plain = me.tagRows([{ ...F[2], flip: false }, { ...F[1] }] as Row[], F);
+    const twice = me.edits.set(me.edits.set({ motion: F, foundMotion: { motion: F } }, { motion: ml.editMotion(F, 2, { flip: true }) }), { motion: ml.editMotion(F, 2, { flip: false }) });
+    check('import phase 4: Flip off is no Flip: the row is the found row byte for byte', J(twice.motion) === J(F) && plain.every((g) => me.rowTag(g) === 'found' || g.role === 'roller') && !('flip' in plain[0]), J({ plain, twice }));
+  }
+  {
+    // K2: a found row of another kind is a thing's own when they share half their parts (a roller read as a hinge), but
+    // never across a turret: whether there is one follows the launcher
+    {
+      const F = [{ role: 'turret', bodies: [1, 2], found: true }, { role: 'fold', bodies: [3, 4], found: true }] as Parameters<typeof me.pairFound>[1];
+      const p = me.pairFound([{ parts: [1, 2], role: 'spin' }, { parts: [3, 4], role: 'roller' }], F);
+      const q = me.pairFound([{ parts: [3, 4], role: 'turret' }], F);
+      check('import phase 4: a row pairs with a found row of another kind by its parts, never with a turret or from one', JSON.stringify([p, q]) === '[[-1,1],[-1]]', JSON.stringify([p, q]));
+    }
+    // K4: a row removed, one of its parts added to another row, that row removed too; the next landing: each Restore whole
+    const F = me.canonRows([{ role: 'roller', bodies: [1, 2], found: true }, { role: 'fold', bodies: [3, 4], found: true }, { role: 'spin', bodies: [5], found: true }] as Row[]);
+    let t: import('../src/robotImport/ui/motionEdits').Trust = { motion: F, foundMotion: { motion: F } };
+    t = me.edits.remove(t, 0, 'A')!;
+    t = me.edits.pick(t, 0, [1], false);
+    t = me.edits.remove(t, 0, 'B')!;
+    for (const [how, l] of [['Find moving parts', me.edits.land(t, F, { motion: F })], ['a Detail change', me.edits.landCarried(t, [], { motion: F })]] as const) {
+      const a = me.edits.restore(l, l.removedRows!.findIndex((r) => r.row.role === 'roller')).t.motion.find((g) => g.role === 'roller')!;
+      const b = me.edits.restore(l, l.removedRows!.findIndex((r) => r.row.role === 'fold')).t.motion.find((g) => g.role === 'fold')!;
+      check(`import phase 4: two removed rows that share a part each come back whole after ${how}`, J(a.bodies) === '[1,2]' && J([...b.bodies].sort()) === '[1,3,4]', J({ a, b, r: l.removedRows }));
+    }
+  }
+  {
+    // K4 at a Detail where the search does not find the first row again: its record keeps the part the other took in
+    const F = me.canonRows([{ role: 'roller', bodies: [1, 2], found: true }, { role: 'fold', bodies: [3, 4], found: true }, { role: 'spin', bodies: [5], found: true }] as Row[]);
+    let t: import('../src/robotImport/ui/motionEdits').Trust = { motion: F, foundMotion: { motion: F } };
+    t = me.edits.remove(t, 0, 'A')!;
+    t = me.edits.pick(t, 0, [1], false);
+    t = me.edits.remove(t, 0, 'B')!;
+    const F2 = F.slice(1);
+    for (const [how, l] of [['Find moving parts', me.edits.land(t, F2, { motion: F2 })], ['a Detail change', me.edits.landCarried(t, [], { motion: F2 })]] as const)
+      check(`import phase 4: a removed row the search does not find again keeps the part another removed row took in, after ${how}`, J(l.removedRows?.map((r) => [r.row.role, [...r.row.bodies].sort()]).sort()) === '[["fold",[1,3,4]],["roller",[1,2]]]', J(l.removedRows));
+  }
+  // ---- the fix round (2026-12-21): matching, tags, the still list, the carry that loses nothing, the search basis
+  {
+    // F8: two identical parts close together, both shifted by more than half their gap: each stays its own
+    const shift = dc.matchBodies(frame([[1, bx(10)], [2, bx(10.1)]]), frame([[5, bx(10.07)], [6, bx(10.17)]]));
+    check('import phase 4: two identical parts close together that the other Detail shifts by more than half their gap stay each its own (pairs by least total distance, not by id)', pairs(shift) === J([[1, [5]], [2, [6]]]), pairs(shift));
+    // pieces: a small body half inside bigger pieces is a part beside them, never a piece
+    const swallow = dc.matchBodies(frame([[1, bx(10, 0, 10)]]), frame([[5, { c: [7.5, 0, 0], e: [5, 10, 10] }], [6, { c: [12.5, 0, 0], e: [5, 10, 10] }], [7, bx(10, 0, 0.6)]]));
+    check('import phase 4: a body read as pieces takes the pieces, not a small body lying across them', pairs(swallow) === J([[1, [5, 6]]]), pairs(swallow));
+    // F5: one unmatched body the size of the model among thousands: a scan, not a grid over its box
+    const many = new Map<number, Box>([[999, bx(50, 0, 100)]]);
+    const after = new Map<number, Box>();
+    for (let k = 0; k < 4000; k++) {
+      many.set(k + 1, bx((k % 100) + 0.5, Math.floor(k / 100) * 0.5, 0.3));
+      after.set(k + 10001, bx((k % 100) + 0.5, Math.floor(k / 100) * 0.5, 0.3));
+    }
+    many.set(5000, { c: [50, 10, 0], e: [100, 20, 100] });
+    const t0 = performance.now();
+    const big = dc.matchBodies(many, after);
+    const ms = performance.now() - t0;
+    check(`import phase 4: a map over 4,000 bodies with one unmatched body the size of the model is quick (${ms.toFixed(0)} ms, at most 250)`, ms < 250 && big.get(1)?.[0] === 10001 && !big.has(5000), `${ms} ms`);
+  }
+  {
+    // F2 and F3 through the pass: a part a live row holds leaves the still list; tags are worked out from the list
+    const F = me.canonRows([{ role: 'roller', bodies: [1], found: true }, { role: 'fold', bodies: [2], found: true }, { role: 'roller', bodies: [3], rideOn: 1, found: true }] as Row[]);
+    const still = me.tidyEdits({ motion: [F[0], { ...F[1], bodies: [2, 4] }, F[2]], notMoving: [4, 5], foundMotion: { motion: F } });
+    check('import phase 4: a part a live row holds is never in the still list (the pass takes it out, whatever put it there)', J(still.notMoving) === '[5]', J(still));
+    const tags = me.tagRows([{ role: 'roller', bodies: [1], edited: true, foundAs: { flip: true } }, { role: 'fold', bodies: [2], found: true }, { role: 'roller', bodies: [3], flip: true, rideOn: 1, found: true }, { role: 'swing', bodies: [9], found: true }, { role: 'roller', bodies: [1], found: true, was: { from: [{ at: 0, refs: { bodies: [1] } }] } }] as Row[], F);
+    const empty = me.tagRows([{ role: 'fold', bodies: [], found: true }] as Row[], [{ role: 'fold', bodies: [], found: true }] as Row[]);
+    check('import phase 4: a tag is worked out, never carried: equal to a found row is found (a stale foundAs dropped), a changed one is edited with exactly the found values Reset needs, one from no found row is the player\'s, an empty row is never found',
+      J(tags[0]) === J(F[0]) && J(tags[1]) === J(F[1]) && me.rowTag(tags[2]) === 'edited' && J(tags[2].foundAs) === J({ flip: null }) && J(me.resetRow(tags[2])) === J(F[2]) && me.rowTag(tags[3]) === 'added' && me.rowTag(empty[0]) !== 'found',
+      J({ tags, empty }));
+    check('import phase 4: a row holding a part of another Detail (its `was`) is never found', me.rowTag(tags[4]) !== 'found', J(tags[4]));
+    const cut = me.tagRows([F[0], { role: 'roller', bodies: [3], found: true }] as Row[], F);
+    check('import phase 4: a found link to a row that is not live (removed) is no link: the rider stays found, as after a Remove', me.rowTag(cut[1]) === 'found', J(cut));
+  }
+  {
+    // a part put into a row, the row removed, the row it came from Reset: it is in both, and a search leaves it live
+    const F = [{ role: 'wheel', bodies: [1], corner: 0, found: true }, { role: 'roller', bodies: [2, 3], found: true }] as Row[];
+    const t0 = { motion: [F[1]], removedRows: [{ row: { role: 'wheel', bodies: [1, 2], corner: 0, edited: true, foundAs: { bodies: [1] } } as Row, at: 0, label: 'W' }], foundMotion: { motion: F } };
+    const t1 = me.edits.land(t0, F, { motion: F });
+    check('import phase 4: a part a live row holds stays there through Find moving parts though a removed row holds it too', J(t1.motion.map((g) => g.bodies)) === '[[2,3]]' && J(t1.removedRows?.map((r) => r.row.bodies)) === '[[1,2]]', J(t1));
+  }
+  {
+    // F4: a part parked at a Detail without it comes back with its row; A -> B -> A gives A; counts; Clear; device only
+    const A = new Map<number, Box>([[999, bx(50, 0, 100)], [1, bx(10)], [2, bx(20)], [3, bx(30)], [4, bx(40, 0, 0.2)], [5, bx(60)], [6, bx(45, 0, 0.2)], [7, bx(46, 0, 0.2)]]);
+    const Bm = new Map<number, Box>([[1999, bx(50, 0, 100)], [11, bx(10.02)], [12, bx(20.02)], [13, bx(30.02)], [15, bx(60.02)]]);
+    const read = (at: number, m: Map<number, Box>) => {
+      const ids = [...m.keys()];
+      const box = new Float64Array(ids.length * 6);
+      ids.forEach((id, k) => box.set([...m.get(id)!.c, ...m.get(id)!.e], k * 6));
+      return { at, ids, box, solids: at ? undefined : [[4, 5]] };
+    };
+    const rA = read(0, A);
+    const rB = read(250000, Bm);
+    const ctx = (D: number, E: number) => ({ D, E, mapOf: (at: number) => (at === 0 ? dc.detailMap(rA, E ? rB : rA) : dc.detailMap(rB, E ? rB : rA)) });
+    const H = { bodies: [4], pin: 3, fileDeg: 0, sign: 1 as const, lo: -10, hi: 10 };
+    const s0 = { ...geo.defaultImportSetup(), triBudget: 0, motion: [{ role: 'turret', bodies: [3, 4], name: 'T', edited: true, foundAs: { name: null } }, { role: 'swing', bodies: [5, 6] }] as Row[], removedRows: [{ row: { role: 'roller', bodies: [4], axisBody: 3, found: true } as Row, at: 2, label: 'R' }], notMoving: [2, 7], hood: H, removed: [4] };
+    const atB = dc.carryDetail(s0, ctx(0, 250000));
+    const back = dc.carryDetail({ ...atB, triBudget: 250000 }, ctx(250000, 0));
+    // edited at B (the swing renamed): it is carried from what it is now plus what was parked
+    const edB = { ...atB, triBudget: 250000, motion: atB.motion!.map((g, i) => (i === 1 ? { ...g, name: 'S' } : g)) };
+    const back2 = dc.carryDetail(edB, ctx(250000, 0));
+    check('import phase 4: at a Detail without a part, every thing that held it keeps it parked (rows, the removed row whole, the still list, the hood whole, deleted parts) and the line counts them in parts (a solid once)',
+      J(atB.motion!.map((g) => g.bodies)) === '[[13],[15]]' && !atB.removedRows && atB.parkedRows?.length === 1 && J(atB.notMoving) === '[12]' && !atB.hood && !!atB.parkedHood && !atB.removed && dc.parkedParts(atB, (at) => (at ? undefined : [[4, 5]])) === 3,
+      J(atB));
+    const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((q) => [q, (x as Record<string, unknown>)[q]])) : x));
+    check('import phase 4: back at the Detail before with no edit, the setup comes back field for field; with an edit there, every part parked comes back with its thing and the edit is kept',
+      canon({ ...back, triBudget: 0 }) === canon(s0) && J(back2.motion!.map((g) => [g.bodies, g.name ?? null])) === J([[[3, 4], 'T'], [[5, 6], 'S']]) && J(back2.notMoving) === '[2,7]' && J(back2.hood?.bodies) === '[4]' && back2.removedRows?.length === 1 && J(back2.removed) === '[4]' && !back2.parkedRows && !back2.parkedHood,
+      J({ back: Object.keys(back), m: back2.motion, n: back2.notMoving, h: back2.hood, r: back2.removedRows, x: back2.removed }));
+    // the exit point Clear puts back moves with the frame (`followFrame`, after the carry): coming back keeps the one here
+    const E1 = { shooter: { was: { x: 0, y: 0, z: 9 }, set: { x: 0, y: 0, z: 7 } } };
+    const E2 = { shooter: { was: { x: 0.5, y: 0, z: 9 }, set: { x: 0.5, y: 0, z: 7 } } };
+    const withExit = dc.carryDetail({ ...s0, foundMotion: { motion: [], exit: E1 } }, ctx(0, 250000));
+    const homeExit = dc.carryDetail({ ...withExit, triBudget: 250000, foundMotion: { ...withExit.foundMotion!, exit: E2 } }, ctx(250000, 0));
+    check('import phase 4: back at the Detail before, the exit point Clear puts back is the one the frame moved here (never moved twice)', dc.cameHome({ ...withExit, triBudget: 250000 }, 0) && J(homeExit.foundMotion?.exit) === J(E2), J(homeExit.foundMotion));
+    const readsB = dc.readsNamed({ ...atB, triBudget: 250000 });
+    check('import phase 4: the reads the editor keeps are the ones the setup still names (here the first read, for what is parked)', J([...readsB]) === '[0]', J([...readsB]));
+    const cleared = me.edits.clear(me.trustOf({ ...atB, foundMotion: { motion: [{ role: 'turret', bodies: [13], found: true }] as Row[] } }));
+    check('import phase 4: Clear edits leaves nothing of another Detail (no parked row, hood or still part, no note of the Detail before)', !cleared.parkedRows && !cleared.parkedHood && !cleared.stillWas && !cleared.detailHome && cleared.motion.every((g) => !g.was), J(cleared));
+    // Remove and Restore move a row's parked parts with it, by construction (they live in the row)
+    const t1 = me.tidyEdits(me.trustOf({ ...atB, foundMotion: { motion: [{ role: 'turret', bodies: [13], found: true }] as Row[] } }));
+    const rem = me.edits.remove(t1, 0, 'Turret')!;
+    const res = me.edits.restore(rem, rem.removedRows!.findIndex((r) => r.row.role === 'turret')).t;
+    check('import phase 4: Remove takes a row\'s parked parts into Removed with it and Restore brings them back (they live in the row)', !!rem.removedRows?.some((r) => r.row.role === 'turret' && !!r.row.was?.parked) && !!res.motion.find((g) => g.role === 'turret')?.was?.parked, J({ rem: rem.removedRows, res: res.motion }));
+  }
+  {
+    // F4e and F6 in the copy and the reader: the line in thousands; a stored exit point cleaned on read
+    const { COPY } = await import('../src/robotImport/ui/copy');
+    const share = await import('../src/robotImport/shareFile');
+    check('import phase 4: the line counts the parked parts with a thousands separator', COPY.detailLost(1234) === '1,234 parts are not in this detail level.' && COPY.detailLost(1) === '1 part is not in this detail level.', COPY.detailLost(1234));
+    const ok = share.cleanExit({ shooter: { was: null, set: { x: 1, y: 2, z: 3 } } });
+    const far = share.cleanExit({ shooter: { was: null, set: { x: 1e6, y: 2, z: 3 } } });
+    const nan = share.cleanExit({ shooter: { was: { x: Number.NaN, y: 0, z: 0 }, set: { x: 1, y: 2, z: 3 } } });
+    check('import phase 4: a stored exit point is read only finite and within bounds (anything else dropped)', J(ok) === J({ shooter: { was: null, set: { x: 1, y: 2, z: 3 } } }) && far === null && nan === null, J({ ok, far, nan }));
+  }
+  {
+    // F1: the search for the list as found reads nothing of the Moving parts step: a hinge flipped (which moves the
+    // frame, and every placement with it), a picked exit point and facing, rows, removed rows, the still list, the
+    // hood and what a Detail change keeps; the Mechanisms step's own placements do reach it
+    const fb = await import('../src/robotImport/ui/foundSearch');
+    const base = { ...geo.defaultImportSetup(), wheels: [{ x: 1, y: 2 }, { x: 3, y: 2 }, { x: 1, y: 4 }] };
+    const cad = { shooter: { x: 1, y: 1, z: 9 }, shooterYawDeg: 0 };
+    const fresh = { setup: base, mech: { intakes: [{ edge: 'front' as const, from: -2, to: 2 }], ...cad }, cadMech: cad, mechAt: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] };
+    const t = 0.375;
+    const edited = {
+      setup: { ...base, wheels: base.wheels.map((w) => ({ x: w.x + t, y: w.y })), motion: [{ role: 'fold', bodies: [3], flip: true, edited: true, foundAs: { flip: null } }] as Row[], notMoving: [5], removedRows: [{ row: { role: 'roller', bodies: [4], found: true } as Row, at: 1 }], hood: { bodies: [6], pin: 7, fileDeg: 0, sign: 1 as const, lo: 0, hi: 0 }, foundMotion: { motion: [] }, motionFinder: 9, detailHome: { at: 0, setup: {} } },
+      // (a front intake spans across the robot, so a shift along it moves its span not at all)
+      mech: { intakes: [{ edge: 'front' as const, from: -2, to: 2 }], shooter: { x: 5 + t, y: 5, z: 2 }, shooterYawDeg: 90 },
+      cadMech: { shooter: { x: 1 + t, y: 1, z: 9 }, shooterYawDeg: 0 },
+      mechAt: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t, 0, 0, 1],
+    };
+    const mechStep = { ...fresh, mech: { ...fresh.mech, intakes: [{ edge: 'back' as const, from: -1, to: 1 }] } };
+    check('import phase 4: the search for the list as found is a fresh import\'s whatever the Moving parts step holds (a flipped hinge that moved the frame, a picked exit point and facing, rows, removed rows, still parts, the hood), and follows the Mechanisms step',
+      J(fb.foundBasis(edited as never)) === J(fb.foundBasis(fresh as never)) && J(fb.foundBasis(mechStep as never)) !== J(fb.foundBasis(fresh as never)) && J(fb.basisIn(fb.foundBasis(fresh as never), [t, 0, 0]).setup.wheels) === J(edited.setup.wheels),
+      J({ e: fb.foundBasis(edited as never), f: fb.foundBasis(fresh as never) }));
+  }
+  {
+    // the editor: the carry runs when a Detail re-read lands, its search is `seekFound`'s, and nothing is asked
+    const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8').replace(/\r\n/g, '\n');
+    check(
+      'import phase 4: the editor maps each read the setup names to the new by box and solid, keeps the reads the setup names, carries the setup (the deleted and left-out parts before the measurement) when the model lands, comes home only on the key of the search asked for now, and asks nothing on a Detail change (source pins)',
+      /return r && readNew \? detailMap\(r, readNew\) : null;/.test(ed) && /carryDetail\(\{ \.\.\.d\.setup, removed: handChoices\(d\)\.removed \}, \{ D: atOld, E: budget, mapOf, key \}\)/.test(ed) &&
+        /if \(x\?\.key === note\) return \{ setup: back, home: true \};/.test(ed) && /const MEASURED = \['removed', 'apart'\] as const;/.test(ed) && /if \(carryMap\) setup = withMeasured\(setup, carried\(baseDoc\)\);/.test(ed) &&
+        /carry: carryMap && setup\.motion !== undefined && !home \? true : undefined,/.test(ed) && /reads: carryMap \? keptReads\(setup, reads\) :/.test(ed) &&
+        !/dialog\?\.kind === 'detail'/.test(ed) && /COPY\.detailLost\(parkedN\)/.test(ed),
+    );
+    // K1 and F1: every search that fills the list as found (the first read, a Detail change, Find moving parts, a
+    // launcher switch) is `seek`'s, which searches `foundInputs`' setup and message, built from `foundBasis`; `search`
+    // is only the build's; a carry set as a search ends starts the next, and a failure ends it
+    check('import phase 4: every path that fills the list as found goes through the one search, on the fresh import\'s setup and message, and a carry never outlives it (source pins)',
+      (ed.match(/void seek\(/g) ?? []).length === 3 && (ed.match(/seekOnce\(\{/g) ?? []).length === 2 && (ed.match(/\.findMoving\(/g) ?? []).length === 2 && /e\.findMoving\(mdl, x\.setup, x\.search\)/.test(ed) && /const b = foundBasis\(d\);/.test(ed) &&
+        (ed.match(/ search\(\{ kind: 'build'/g) ?? []).length === 2 && !/ search\(\{ kind: 'motion'/.test(ed) && /if \(engRef\.current && cur\?\.model === model && cur\.doc\.carry\) setSeekAgain/.test(ed) && /failed: \(\) => update\(landFailed, 'auto'\),/.test(ed) &&
+        (ed.match(/return landFound\(d, free, x, aimMemo\.current\);/g) ?? []).length === 2 && !/motionSearch/.test(ed));
+  }
 }
 // IMPORTER: EDITING MOVING PARTS BY HAND, PHASE 3 (2026-12-21), 'import phase 3:'. The parts list (names from the
 // file, the filter, each part's state, the window drawn, and that choosing a part is the click path); a row's name
@@ -55457,7 +56309,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     const landed = me.edits.land({ motion: [] }, rows, { motion: rows });
     check('import phase 3: a search\'s rows land in the one key order, so Clear edits gives the list as read byte for byte',
       J(landed.motion) === J([{ role: 'turret', bodies: [1], face: 0.5, found: true }]) && J(me.edits.clear(landed).motion) === J(landed.motion) &&
-        readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8').includes('motion: canonRows(found), motionFinder: MOTION_FINDER'), J(landed.motion));
+        readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8').includes('const motion = canonRows(f.motion);'), J(landed.motion));
   }
 
   // ---- the share file
@@ -55507,6 +56359,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const { MeshoptDecoder } = await import('three/examples/jsm/libs/meshopt_decoder.module.js');
   const names = await import('../src/robotImport/glbNames');
   const share = await import('../src/robotImport/shareFile');
+  const frozen = await import('./robot-import/shareFile1220');
   const types = await import('../src/robotImport/types');
   const pm = await import('../src/robotImport/ui/partsModel');
   const ml = await import('../src/robotImport/ui/motionList');
@@ -55680,6 +56533,22 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       !!rs && rs.motion?.[0].name === 'Intake' && J((rs.motion?.[0] as { foundAsMore?: unknown }).foundAsMore) === J({ name: null }) && rs.removedRows?.[0].row.name === 'W' && rs.removedRows?.[0].label === 'Wheel', J(rs?.motion));
     const co = share.coerceImportSetup({ ...payload.setup, motion: [{ role: 'roller', bodies: [3], found: false, name: 'A\u0003B' }] });
     check('import names: a record read on this device cleans them too', co.motion?.[0].name === 'AB', J(co.motion));
+    // Phase 4 (F4d): what a Detail change keeps (each thing's parts at another Detail, what is parked) is this
+    // device's alone: the share writer strips it, so the bytes of the file hold none of its keys, and a reader drops it
+    {
+      const W = { from: [{ at: 250000, refs: { bodies: [7] } }], parked: [{ at: 250000, refs: { bodies: [8] } }], seen: '[]' };
+      const carryRow = { role: 'roller', bodies: [3], was: W } as unknown as import('../src/robotImport/types').MotionGroup;
+      const carrying = { ...payload.setup, motion: [carryRow], removedRows: [{ row: { ...carryRow, found: true }, at: 0 }], foundMotion: { motion: [carryRow] }, hood: { bodies: [3], pin: 3, fileDeg: 0, sign: 1, lo: -5, hi: 5, was: W }, stillWas: W, listWas: { removed: W }, parkedRows: [{ at: 250000, refs: { row: carryRow, at: 0 } }], parkedHood: { at: 250000, refs: { bodies: [9], pin: 9, fileDeg: 0, sign: 1, lo: 0, hi: 0 } } } as unknown as import('../src/robotImport/types').ImportSetup;
+      const KEYS = ['"was"', 'stillWas', 'listWas', 'parkedRows', 'parkedHood', '"seen"'];
+      const bytes = Buffer.from(share.writeShareFile(stored, { ...payload, setup: carrying }));
+      const asStored = JSON.stringify(share.setupAsStored(carrying));
+      const parts0 = chunks(new Uint8Array(bytes));
+      ((parts0.json.asset as { extras: { dsim: { setup: unknown } } }).extras.dsim).setup = JSON.parse(JSON.stringify(carrying));
+      const inFile = share.readShareFile(share.buildGlb(parts0.json, parts0.bin));
+      const readCarry = JSON.stringify([share.coerceImportSetup(JSON.parse(JSON.stringify(carrying))), inFile.ok ? inFile.payload.setup : null]);
+      check('import names: what a Detail change keeps is in no stored setup or share file (byte search), and a reader drops it from a file or record that holds it',
+        inFile.ok && KEYS.every((k) => !bytes.includes(k) && !asStored.includes(k) && !readCarry.includes(k)), JSON.stringify({ file: KEYS.filter((k) => bytes.includes(k)), stored: KEYS.filter((k) => asStored.includes(k)), read: KEYS.filter((k) => readCarry.includes(k)) }));
+    }
     check('import names: a room carries no row name (the descriptor and the stored mesh\'s moving parts hold none)',
       !readFileSync('src/robotImport/types.ts', 'utf8').slice(readFileSync('src/robotImport/types.ts', 'utf8').indexOf('export function readStoredMotion'), readFileSync('src/robotImport/types.ts', 'utf8').indexOf('export function readStoredMotion') + 3000).includes('name'));
 
@@ -55699,9 +56568,19 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     const found = [{ role: 'roller', bodies: [3], found: true }] as import('../src/robotImport/types').MotionGroup[];
     const t = me.edits.clear({ motion: found, foundMotion: { motion: found, exit: memo2 } });
     check('import names: Clear drops the exit it put back from the list as found', !!t.foundMotion && !('exit' in t.foundMotion));
-    const stSetup = share.setupAsStored({ ...payload.setup, motion: found, foundMotion: { motion: found, exit: memo2 } });
-    const exitShare = share.writeShareFile(stored, { ...payload, setup: { ...payload.setup, foundMotion: { motion: found, exit: memo2 } } });
-    check('import names: the exit Clear remembers is never stored or shared', !!stSetup.foundMotion && !('exit' in stSetup.foundMotion) && !Buffer.from(exitShare).includes('"exit"'));
+    // Phase 4 (F6): the exit Clear puts back is stored with the list as found, in the robot's frame, so Clear on a
+    // robot opened again puts it back; a bad one is dropped on read, the rest of the list kept
+    const o = { x: 0.5, y: -0.25 };
+    const robotMemo = ml.exitToRobot(memo2, o);
+    const exitShare = share.writeShareFile(stored, { ...payload, setup: { ...payload.setup, foundMotion: { motion: found, exit: robotMemo } } });
+    const exitBack = share.readShareFile(exitShare);
+    const exitSetup = exitBack.ok ? share.coerceImportSetup(exitBack.payload.setup) : null;
+    const frozenBack = frozen.readShareFile(exitShare);
+    const exitModel = exitSetup?.foundMotion?.exit ? ml.exitFromRobot(exitSetup.foundMotion.exit, o) : null;
+    const badExit = share.coerceImportSetup({ ...payload.setup, foundMotion: { motion: found, exit: { shooter: { was: null, set: { x: Infinity, y: 0, z: 0 } } } } });
+    check('import names: the exit Clear remembers is stored in the robot\'s frame and read back; opened again around the model\'s origin, Clear puts it back; the frozen reader accepts the file; a bad one is dropped',
+      J(exitSetup?.foundMotion?.exit) === J(robotMemo) && J(ml.exitCleared(exitModel ?? undefined, mech2)?.shooter) === J(P0) && frozenBack.ok && !!badExit.foundMotion && !('exit' in badExit.foundMotion) && J(badExit.foundMotion.motion) === J(found),
+      J({ exit: exitSetup?.foundMotion?.exit, exitModel }));
     const sh = ml.exitShifted(memo2, 1, 1, 1);
     check('import names: the exit Clear remembers moves with the placements when the frame shifts', J(sh.shooter) === J({ was: { x: 2, y: 3, z: 4 }, set: { x: 8, y: 9, z: 10 } }));
     check('import names: the editor remembers the exit with the move and puts it back on Clear, in one step each (source pin)',

@@ -20,7 +20,7 @@
  * share file, the dev harness). Frames and budgets: `docs/area/robot-import.md`.
  */
 import type { Found, Search } from '../findMoving';
-import type { ImportSetup } from '../types';
+import type { ImportMeasurement, ImportSetup } from '../types';
 import { measurerFor, releaseMeasurer, type NormalisedModel } from './measureSession';
 import type { PreparedModel } from './prepare';
 
@@ -59,6 +59,14 @@ export function measureReady(model: PreparedModel, setup: ImportSetup): boolean 
 /** measure `setup`'s orientation in the measure worker; resolves when `measureReady` */
 export function prepareMeasure(model: PreparedModel, setup: ImportSetup): Promise<void> {
   return measurerFor(model).prepare(setup);
+}
+
+/** `setup`'s measurement alone (wheels, hull, origin, frame), its orientation measured in the measure worker first;
+ *  the orientation on screen keeps its model-frame parts (`Measurer.measureOnly`) */
+export async function measureFree(model: PreparedModel, setup: ImportSetup): Promise<ImportMeasurement> {
+  const m = measurerFor(model);
+  await m.prepare(setup);
+  return m.measureOnly(setup);
 }
 
 /** the build or the moving parts `setup`'s measured model shows, searched in the measure worker */

@@ -52,6 +52,7 @@ export function MotionPanel({
   onClear,
   onRefind,
   finding,
+  findFailed,
   onPlay,
   countOf,
   hood,
@@ -135,6 +136,8 @@ export function MotionPanel({
   onRefind: () => void;
   /** the search is running (in the measure worker): its rows land when it ends */
   finding: boolean;
+  /** the last search failed: one line, and Find is there */
+  findFailed: boolean;
   onPlay: (on: boolean) => void;
   /** each launcher's shot at rest, degrees counter-clockwise from the front; the fixed launcher's first when there is one */
   shots: { key: ShotKey; deg: number }[];
@@ -773,7 +776,7 @@ export function MotionPanel({
   return (
     <>
       <p className="ds-hint ds-import-moving-status" role="status">
-        {finding ? COPY.motionFinding : (note ?? (groups.length ? '' : COPY.movingNone))}
+        {finding ? COPY.motionFinding : (note ?? (findFailed ? COPY.motionFindFailed : groups.length ? '' : COPY.movingNone))}
       </p>
       <div className="ds-import-turns" id="ri-moving">
         {anyParts ? (

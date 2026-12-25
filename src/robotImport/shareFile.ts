@@ -16,7 +16,7 @@ import { shareModelRefusal } from './shareModelCheck';
 import { anonymiseGltfJson } from './glbNames';
 import { cleanRowNames, withoutControls } from './rowNames';
 export { cleanRowName, cleanRowNames, withoutControls } from './rowNames';
-import { FOUND_AS_MORE, LENGTH_UNITS, MAX_MESH_BYTES, MOTION_DRIVES, MOTION_ROLES, REMOVED_ROWS_MAX, ROW_NAME_MAX, UP_AXES, rowsAsRead, rowsAsStored, type DriveSetup, type ImportSetup, type MotionGroup, type MotionRole, type RemovedRow } from './types';
+import { FOUND_AS_MORE, LENGTH_UNITS, MAX_MESH_BYTES, MOTION_DRIVES, MOTION_ROLES, REMOVED_ROWS_MAX, ROW_NAME_MAX, UP_AXES, rowsAsRead, rowsAsStored, type DriveSetup, type ExitPoint, type FoundMotion, type ImportSetup, type MotionGroup, type MotionRole, type RemovedRow } from './types';
 
 const MAGIC = 0x46546c67; // 'glTF'
 const CHUNK_JSON = 0x4e4f534a; // 'JSON'
@@ -404,6 +404,58 @@ export function coerceImportSetup(raw: unknown): ImportSetup {
   if (isFoundMotion(s.foundMotion)) {
     const fm = s.foundMotion as NonNullable<ImportSetup['foundMotion']>;
     out.foundMotion = Array.isArray(fm.motion) ? { ...fm, motion: cleanRowNames(fm.motion) } : fm;
+    // the exit point Clear edits puts back: kept when it is points as the editor writes them, else dropped
+    const exit = cleanExit(fm.exit);
+    if (exit) out.foundMotion = { ...out.foundMotion, exit };
+    else if ('exit' in out.foundMotion) {
+      const { exit: _e, ...rest } = out.foundMotion;
+      void _e;
+      out.foundMotion = rest;
+    }
+  }
+  // what a Detail change keeps is this device's alone: a file that carries any of it is read without
+  return withoutCarry(out);
+}
+
+/** an exit point as stored (`FoundMotion.exit`, the robot's frame): each placement a `was` (a point or null) and a
+ *  `set` point, every coordinate finite and within `EXIT_MAX`; anything else is dropped (null: nothing left) */
+const EXIT_MAX = 1000;
+export function cleanExit(v: unknown): FoundMotion['exit'] | null {
+  if (!isObj(v)) return null;
+  const pt = (p: unknown): p is ExitPoint => isObj(p) && ['x', 'y', 'z'].every((k) => typeof p[k] === 'number' && Number.isFinite(p[k]) && Math.abs(p[k] as number) <= EXIT_MAX);
+  const out: NonNullable<FoundMotion['exit']> = {};
+  for (const k of ['shooter', 'shooter2'] as const) {
+    const e = v[k];
+    if (!isObj(e) || !pt(e.set) || !(e.was === null || pt(e.was))) continue;
+    out[k] = { was: e.was === null ? null : { x: e.was.x, y: e.was.y, z: e.was.z }, set: { x: e.set.x, y: e.set.y, z: e.set.z } };
+  }
+  return out.shooter || out.shooter2 ? out : null;
+}
+
+/**
+ * THE SETUP WITHOUT WHAT A DETAIL CHANGE KEEPS (`CarryWas`, `ImportSetup.stillWas`, `listWas`, `parkedRows`,
+ * `parkedHood`): device only, never in a library record, a share file or a room send, and dropped on every read.
+ */
+export function withoutCarry(s: ImportSetup): ImportSetup {
+  const row = <T extends { was?: unknown }>(g: T): T => {
+    if (!isObj(g) || !('was' in g)) return g;
+    const o = { ...g };
+    delete o.was;
+    return o;
+  };
+  const out: ImportSetup = { ...s };
+  for (const k of ['stillWas', 'listWas', 'parkedRows', 'parkedHood', 'hoodOut', 'detailHome'] as const) delete out[k];
+  if (Array.isArray(s.motion) && s.motion.some((g) => isObj(g) && 'was' in g)) out.motion = s.motion.map(row);
+  if (Array.isArray(s.removedRows) && s.removedRows.some((r) => isObj(r?.row) && 'was' in r.row)) out.removedRows = s.removedRows.map((r) => ({ ...r, row: row(r.row) }));
+  if (isObj(s.hood) && 'was' in s.hood) out.hood = row(s.hood);
+  if (isObj(s.foundMotion)) {
+    const fm = s.foundMotion;
+    const rows = Array.isArray(fm.motion) && fm.motion.some((g) => isObj(g) && 'was' in g);
+    const hood = isObj(fm.hood) && 'was' in fm.hood;
+    if (rows || hood || 'ask' in fm) {
+      out.foundMotion = { ...fm, ...(rows ? { motion: fm.motion.map(row) } : {}), ...(hood ? { hood: row(fm.hood!) } : {}) };
+      delete out.foundMotion.ask;
+    }
   }
   return out;
 }
@@ -412,15 +464,12 @@ export function coerceImportSetup(raw: unknown): ImportSetup {
  * A SETUP AS IT IS STORED (the library, a share file): its rows' found `name` and `axisLine` kept apart from
  * `foundAs` (`rowsAsStored`), so a build from before reads it; `coerceImportSetup` puts them back.
  */
-export function setupAsStored(s: ImportSetup): ImportSetup {
+export function setupAsStored(s0: ImportSetup): ImportSetup {
+  // what a Detail change keeps never leaves this device (`withoutCarry`); the exit point Clear edits puts back is
+  // stored with the list as found, in the robot's frame (the caller's, `exitInRobotFrame`)
+  const s = withoutCarry(s0);
   const out: ImportSetup = { ...s };
   if (s.motion) out.motion = rowsAsStored(s.motion);
-  // the exit point Clear edits puts back is the editor's, in its model frame: never stored or shared
-  if (s.foundMotion?.exit) {
-    const { exit: _exit, ...fm } = s.foundMotion;
-    void _exit;
-    out.foundMotion = fm;
-  }
   if (s.removedRows) out.removedRows = s.removedRows.map((r) => ({ ...r, row: rowsAsStored([r.row])[0] }));
   return out;
 }
@@ -486,7 +535,8 @@ export function readShareFile(input: ArrayBuffer | Uint8Array): ShareReadResult 
       game: dsim.game as GameId,
       spec: dsim.spec as unknown as RobotSpec,
       // the names a player typed for rows are another player's text: cleaned as read (`cleanRowNames`)
-      setup: setupNamesCleaned(dsim.setup) as unknown as ImportSetup,
+      // and what a Detail change keeps is the sender's device's alone: dropped (`withoutCarry`)
+      setup: withoutCarry(setupNamesCleaned(dsim.setup) as unknown as ImportSetup),
       name: dsim.name,
     },
   };

@@ -1054,7 +1054,11 @@ const BASELINE = {
   // check of the removed rows; the list as found, the normalising pass, the editor's second search).
   // 2026-12-21: 68.80 -> 72.88, the built size: moving parts Phase 3 (the parts list, row names, the hood row's
   // controls, two-point axles, the exit point, the share check of the new row fields).
-  importerui: { gzip: 72.88 * 1000 },
+  // 2026-12-24: 72.88 -> 91.55, the built size: moving parts Phase 4 (a Detail change carries the player's work by
+  // position: the body matcher, each named thing's parts and links kept from the read it was named at, the tags
+  // worked out from the list as found, one key and one loop for the search that fills it, an edited row kept as the
+  // player's changes, the stored exit point).
+  importerui: { gzip: 91.55 * 1000 },
   other: { gzip: 1 * 1000 },
 };
 

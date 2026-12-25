@@ -1556,7 +1556,7 @@ the live nodes for each drivetrain and for a saved six-wheel import.
     `removed` the Delete button writes (`groundPlateOut`). The Parts block lists it as deleted and Restore
     brings it back. Bodies wholly below the floor that touch only the plate or each other go with it
     (`floorFixture`, touching within 0.02 in). A saved robot reopened is never touched. Other parts below the floor are only offered. A
-    Detail change does not ask about the plate (`EditorDoc.plateOut`, `handChoices`): the next read deletes it again, unless the player restored it (`plateKept`); a new file starts clean.
+    Detail change does not carry the plate (`EditorDoc.plateOut`, `handChoices`): the next read deletes it again, unless the player restored it (`plateKept`); a new file starts clean.
   - **A fold is the deployed part alone** (`findOverhang`). The 18 in lines come from the robot's own free
     bodies, less the strays. A body or CAD solid that crosses both lines is the frame: never past,
     never grown into. A solid counts by its box only when its bodies run unbroken along the axis. Where a
@@ -1711,8 +1711,8 @@ The Moving parts step is the player's way to correct what the finder read. Logic
 - **Hide what is in the way.** While picking parts or a hinge pin, Hide parts then a click (or Alt-click)
   hides the clicked part and what is solid with it; Show all brings them back and hands focus to Hide parts.
   Hidden parts are editor state, not an edit: never undone, never saved, cleared when picking ends
-  (`PreviewState.hidden`), and kept with the model they were hidden on (`HiddenParts`, `hiddenOn`), so a
-  Detail change landing while a row is picked hides nothing in the new read, whose bodies are numbered anew.
+  (`PreviewState.hidden`), and kept with the model they were hidden on (`HiddenParts`, `hiddenOn`); a Detail
+  change carries them to the new read by position like the setup (`mapBodies`). Isolate ends with the read.
 - **The shot.** A Shot entry follows each turret row; a fixed launcher with a facing gets one first in
   Launcher. Shoots (Front/Left/Back/Right, exactly 0, 90, 180, −90), Angle (the arrow keys step 15°, a
   typed angle is kept to the whole degree; shown to 0.1°, −179.9 to 180, never −180) and Flip (+180°). A turret's turn is `MotionGroup.aimDeg`, degrees from the way it throws AS
@@ -1822,8 +1822,7 @@ Logic in `ui/motionEdits.ts` (DOM-free); the panel draws it, the editor applies 
   intake stays a ramp (`rampBack` is null), and Restore of a ramp row with `rampFrom` makes the intake a ramp again
   in the same undo step (`rampOnRestore`). Found on a hinge pin or axle always clears a picked part and stops
   picking.
-- **A Detail change still drops them** (body ids change): `REREAD_KEEPS` marks both `'drop'`, and the question
-  before the re-read counts removed rows, and names still parts apart from deleted ones. Carrying them is Phase 4.
+- **A Detail change carries them** by position (`carryDetail`, "A Detail change keeps the player's work" below).
 - **All settings** (on every row, open state remembered for the session): Kind (not on a wheel or a turret), the axle or pivot, Moved by,
   the travel, Geared to, Rides on. Lists are `PickMenu`s, not selects: arrows move the highlight only, Enter,
   Space or a click commits, Escape closes and focus returns to the button.
@@ -1859,7 +1858,7 @@ Logic in `ui/motionEdits.ts` (DOM-free); the panel draws it, the editor applies 
 - **A launcher switch reads every turret again**, edited or not (one count's turret is not the other's): a part the
   player put in one goes back to the row found with it, else still (the pass). Before, an edited turret was kept,
   blocked the new count's turret rows, and could leave their parts in no row.
-- **Next.** Phase 3 (below) and Phase 4 (edits surviving a Detail change).
+- **Next.** Phase 3 and Phase 4 (below).
 
 ### Names, the parts list, the hood, two-point axles, the exit point (Phase 3, 2026-12-21)
 
@@ -2023,7 +2022,7 @@ shells, a body each. The finders keep those bodies apart; a person is shown soli
   robot keeps its own (its stored mesh keeps the ids).
 - **Counted, picked and tinted by solid** (`SolidIndex`, `solids.ts`). The moving-part summaries, the
   Model step's selected, deleted and left-out counts, the floating offer, the undo labels, Review's
-  left-out line and the Detail question count solids. A click (motion or delete) takes the whole solid;
+  left-out line and the Detail change's lost-parts line count solids. A click (motion or delete) takes the whole solid;
   hovering tints it. The bake, the stored mesh and the match renderer work on bodies and are unchanged
   (`renderImported` drops `_body` once its axles are read).
 - **A solid the finders split is picked a piece at a time.** One CAD solid can be many lumps: on the
@@ -2073,31 +2072,88 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
 - **Never saved.** The stored mesh is made without the deleted bodies, so `savedSetup` drops
   `removed` on Save and Export, and a re-open never applies one (`readModel` with `savedModel`). A
   stored mesh's ids are the ones it was saved with, so `keepFloating` still names the same parts.
-  A new file clears both. ⚠️ So does a Detail change: a big STEP is read in pieces and Light leaves
-  its small parts out, so an id names another solid at the other detail (measured: of goBILDA's
-  BIOBUZZ bot's 7,235 Light ids, 4,585 name the same part at Full; REV 3,522 of 4,010). The moving
-  parts are no exception, see the next rule.
-- ⚠️ **NOTHING THAT NAMES A BODY OUTLIVES THE READ IT WAS MADE ON** (`REREAD_KEEPS`, `editorModel.ts`).
-  Every `ImportSetup` field is classified there, `'keep'` or `'drop'`, in a `Record` over every key: a
-  new field does not compile until someone decides whether it names bodies. A Detail change starts from
-  `setupForReread`; the moving parts are then found exactly as a first read finds them; `readSetup`
-  drops the same fields for a new file. Measured on a real team assembly, 2026-11-27: keeping the moving
-  parts across Light to Full named the wrong solids, so a deployed part stayed unfolded and Review
-  blocked the robot as over 18 in.
-- ⚠️ **A DETAIL CHANGE ASKS BEFORE IT LOSES ANY HAND CHOICE** (`rereadLoses`, `rereadAsks`;
-  `ConfirmDialog`, Cancel leaves Detail as it was): rows made or changed by hand, found rows removed
-  (`ImportSetup.removedFound`, editor-only, never saved), parts deleted or left out, and a Keep on parts
-  offered for deleting (`keepFloating`). The question names only what is lost, and says removed rows
-  MAY be found again, because the finders need not see that row at the other detail; undo cannot bring
-  any of it back. A new hand choice that names bodies needs a count there. Once the new read's rows are
-  in, the status line says what happened (`rereadNote`, from the document as it was when the model
-  landed, so an edit made during the read counts): hand rows or parts lost unasked, rows found again
-  (asked, or different in kind), or the search failed. It lasts until the player's next edit or the next
-  read, not a step change, and never covers Review's "N to fix". A second Detail change before the
-  first one's rows are in carries the first one's line on.
+  A new file clears both. A Detail change carries both by position, never by id: a big STEP is read in
+  pieces and Light leaves its small parts out, so an id names another solid at the other detail (measured:
+  of goBILDA's BIOBUZZ bot's 7,235 Light ids, 4,585 name the same part at Full; REV 3,522 of 4,010). See
+  the next rules.
+- ⚠️ **NO BODY ID OUTLIVES THE READ IT WAS MADE ON** (`REREAD_KEEPS`, `editorModel.ts`). Every
+  `ImportSetup` field is classified there, `'keep'` or `'drop'`, in a `Record` over every key: a new field
+  does not compile until someone decides whether it names bodies. A read starts from `setupForReread`
+  (`readSetup` for a new file), so no old id reaches the new model. Measured on a real team assembly,
+  2026-11-27: moving parts kept by id across Light to Full named the wrong solids, a deployed part stayed
+  unfolded and Review blocked the robot as over 18 in.
+- ⚠️ **A DETAIL CHANGE KEEPS THE PLAYER'S WORK, MATCHED BY POSITION** (Phase 4, 2026-12-20/21, `detailCarry.ts`).
+  Measured on synthetic geometry and real team assemblies: ids are not stable across Detail, Light has fewer bodies (small solids gone, solids split otherwise)
+  and boxes move a little. So bodies are mapped by box in the file's frame (`matchBodies`): one to
+  one within 8% of the body's size at the centre and 30% in size, over all pairs by ascending score, then the
+  best assignment outright inside each small group of look-alikes (identical parts close together that the
+  other Detail shifts by more than half their gap stay each its own); then the pieces a body split into
+  (unmatched bodies inside its box that fill it, none half inside bigger pieces, found by a scan along x, not
+  a grid over the box); then by CAD solid (`bySolid`: a piece with none takes its
+  solid's unmatched pieces; a part that is one body at one Detail and several at the other maps, both ways, to the
+  body or piece it lies in, of its own solid only, never a stranger inside a box).
+  - ⚠️ **K1, ONE KEY** (2026-12-24, `foundSearch.ts`). The list as found is a pure function of the find message, and
+    that message's key (`findKey`: Detail, orientation, message) is the only thing that caches, compares or discards
+    a list. `seekFound` is the one loop every such search runs: it asks for the CURRENT key and lands on the document
+    as it is then, so a moving-part edit made meanwhile never discards an answer and a build choice made meanwhile
+    is searched next. It ends landed, failed (`landFailed`: one line, Find offered) or with its model gone; a `carry`
+    never waits with nothing running. ⚠️ A landing stamps everything as
+    landed, so what the player changed while the search ran is marked theirs first (`ownChanged`): stamped with the
+    rest, the edit was put back at the next Detail change. `detailHome` is a memo under that key, written only once a list has landed, so
+    a drivetrain changed at the other Detail is not home. Its setup copy stays: the boxes alone give the same choices
+    back, not the same row order.
+  - ⚠️ **K2, AN EDITED ROW IS ITS FOUND ROW PLUS THE PLAYER'S CHANGES** (`changesOf`, `onFound`, `CarryWas.mine`):
+    the fields they changed, the parts they put in and the parts they took out, never the row or its part list whole
+    (a row renamed at Light was frozen at Light's parts). Everything else is the new found row's, matched by position
+    (`pairFound`, its own kind first); with no counterpart the row stays whole, by its boxes.
+  - ⚠️ **K3, ONE CANONICAL FORM** for a live row against a found row, on both sides (`sigVal`, `posedFound`): a
+    default written out (Flip off, deployed) is the default absent, and a found hinge takes the folded pose its
+    stored mesh has (`tidied`, on save and open). So a reopened robot's untouched rows are found, naming one row
+    changes that row's tag only, and Reset folds nothing twice.
+  - **Every map runs from the read where the player named the thing**, not from the last read. Each read's
+    ids and boxes are kept in memory (`EditorDoc.reads`, `DetailRead`, only the reads the setup still names);
+    each thing the player named (a row, a removed row, the hood, the still list, the deleted, left-out and
+    kept-floating parts) carries a `was`: the read it came from, the parts with no body here (`parked`) and
+    itself as it was there (`home`). A removed row or a hood with nothing here is parked whole
+    (`parkedRows`, `parkedHood`). The parked parts live inside the thing they belong to, so Undo, Redo, Reset,
+    Remove, Restore and Clear move them with it and no bookkeeping exists; Clear edits leaves none. A thing
+    not changed at the other Detail comes back as it was; A -> B -> A with no edit at B gives the setup at A
+    back byte for byte (`detailHome`, `cameHome`). A -> B -> C is A -> C for what exists at C but for
+    about one in a hundred random edit sequences, on known causes: coincident copies split between two rows, stacked
+    look-alike plates, a hood whose turret was removed, a row tagged edited one way and added the other. There a part
+    can end with the other look-alike or set still.
+  - **Device only.** `was`, the parked things and `detailHome` are editor state and draft; the share writer
+    strips them and the share reader drops them (`withoutCarry`), so no share file, room send or stored mesh
+    holds them. The smoke test byte-searches a written file for them next to the name checks.
+  - **A link survives by parts, not by place.** While the search runs, each kept row carries the parts of the
+    rows its links name (`CarryWas.back`); after the landing `settleLinks` points them at the rows holding
+    those parts, a link to a row the player emptied at that row. A link whose row is not here is parked like a
+    part. A row the search gave and only re-linked is not the player's (`CarryWas.search`): the next Detail
+    change searches it again. A found hood the player took out stays out (`hoodOut`). A part in a removed row
+    and in a live row as well stays in the live row through a search.
+  - **The list as found is a pure function of the geometry at that Detail and the Model, Drivetrain and
+    Mechanisms steps.** Every search that fills it (the first read, Find moving parts, a launcher switch, a
+    Detail change) runs on `foundBasis`: the setup without anything from the Moving parts step (rows, removed
+    rows, still parts, the hood, the exit point, what a Detail change keeps) and the placements without the
+    frame shift a flipped hinge made (`measureFree` measures that setup without showing it). A second search
+    with the player's rows kept lands as the rows. So Clear equals a fresh import at that Detail.
+  - **Tags are worked out, never carried** (`tagRows`, in the one `tidyEdits` pass): a row is found only if
+    it holds parts, carries no part of another Detail and equals a row of the current list as found, its
+    links included (a found link to a row that is not live counts as none); else edited if it descends from
+    a found row (with exactly the found values Reset needs); else the player's. A part a live row holds is
+    never in the still list.
+  - Nothing is asked; the line on Moving parts counts the parked parts in solids ("1,234 parts are not in
+    this detail level.") and goes at 0. Undo history is folded at a Detail change (`foldAcrossRead`), as
+    before: history entries are not carried. Save waits until the carried search lands (`autoDone`); a draft
+    keeps `carry`, so a reload searches again.
+  - **The exit point Clear puts back is stored** with the list as found, in the robot's frame
+    (`exitToRobot`/`exitFromRobot`), and cleaned on every read path (`cleanExit`); Clear is offered when it
+    differs. In the editor it moves with the frame like the placements (`followFrame`), so a Detail change back
+    keeps the one moved here and `detailHome` leaves it out (restoring it moved it twice). A robot saved before the
+    list as found was stored (no snapshot) still cannot Clear: a known limit.
 - ⚠️ **A MODEL LANDS ON THE DOCUMENT AS IT IS WHEN IT LANDS** (`readModel` re-reads `draftRef` after
   measuring). The step rail stays live during a read, so a rename, a drivetrain change or a moved
-  placement made meanwhile must survive it; only what names the old read's bodies goes. A Detail re-read
+  placement made meanwhile must survive it; what names the old read's bodies is carried. A Detail re-read
   keeps the placements, the front as found and the build (`docForRead`, `BUILD_KEYS`); every other read
   (a new file, a share file set up for this game, a saved robot opened) starts without the last model's
   build and placements.
@@ -2127,8 +2183,8 @@ the drive base generated again without them. `ImportSetup.apart` lists the bodie
   measurement with the cube left out to the file without it, field for field (`trisIn` aside).
 - **Saved, unlike deleted.** The stored mesh keeps these bodies and their `_BODY` ids, and a re-open
   re-measures it, so `savedSetup` keeps `apart` (it drops `removed`); without it a re-save would put
-  the ramp back into the footprint. A new file and a Detail change clear it (ids name another solid at
-  the other detail), and an undo across a read keeps the one in memory, like `removed` (`restoreDoc`).
+  the ramp back into the footprint. A new file clears it; a Detail change carries it by position
+  (`carryDetail`); an undo across a read keeps the one in memory, like `removed` (`restoreDoc`).
 - **The frame.** Same rule as a deletion, asked of the drive base: `removalMovesFrame` over
   `apart` vs `apart + selection` (`leaveOutBodies`, `includeAllBodies`); when the base's box moves,
   placed wheels and placements are found again. Deleting a body drops it from `apart`.

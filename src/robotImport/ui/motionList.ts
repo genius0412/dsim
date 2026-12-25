@@ -11,6 +11,7 @@ import { BB_HOOD_DEFAULT_DEG } from '../../games/biobuzz/config';
 import { bbIntakeFeedOf, bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbScoreModeMirror } from '../../games/biobuzz/mechs';
 import type { FoundMotion, MotionGroup, MotionPart, MotionRole } from '../types';
 import { MOTION_ROW_KEYS, sortFoundAs } from '../types';
+import { q64 } from '../geometry';
 import { wrapDeg } from './mechMove';
 import { COPY } from './copy';
 
@@ -513,6 +514,25 @@ export function exitShifted(memo: ExitMemo, dx: number, dy: number, dz: number):
     if (m) out[k] = { was: m.was ? p(m.was) : null, set: p(m.set) };
   }
   return out;
+}
+
+/**
+ * THE EXIT POINT AS STORED (Phase 4): a saved robot's model frame is another, so the memo is stored in the robot's
+ * frame, as the placements are (`mechModelToRobot`: less the origin, on the hull's grid), and put back around the
+ * reopened model's origin (`exitFromRobot`), where the placements go back the same way (`mechRobotToModel`).
+ */
+export function exitToRobot(memo: ExitMemo, origin: { x: number; y: number }): ExitMemo {
+  const p = (q: Point3): Point3 => ({ x: q64(q.x - origin.x), y: q64(q.y - origin.y), z: q64(q.z) });
+  const out: ExitMemo = {};
+  for (const k of ['shooter', 'shooter2'] as const) {
+    const m = memo[k];
+    if (m) out[k] = { was: m.was ? p(m.was) : null, set: p(m.set) };
+  }
+  return out;
+}
+/** a stored memo around a model's origin (`exitToRobot`'s inverse) */
+export function exitFromRobot(memo: ExitMemo, origin: { x: number; y: number }): ExitMemo {
+  return exitShifted(memo, origin.x, origin.y, 0);
 }
 
 /** which launcher placement a Shot entry's key moves: the fixed launcher's, or the turret's by its count among the
