@@ -184,8 +184,8 @@ export interface ImportSetup {
   solids?: number[][];
   /** the floating bodies (`findFloatingParts`) the player chose to keep, so they are not offered again */
   keepFloating?: number[];
-  /** how many FOUND moving-part rows the player removed since the rows were last found (editor only: a Detail
-   *  change brings them back, and asks first, `rereadLoses`). Never saved (`savedSetup`). Absent = none */
+  /** how many FOUND moving-part rows the player removed since the rows were last found (editor only; a Detail
+   *  change carries the removed rows themselves, `carrySetup`, and clears it). Never saved (`savedSetup`). Absent = none */
   removedFound?: number;
   /**
    * THE FOUND ROWS THE PLAYER REMOVED (`removeRow` in `ui/motionEdits.ts`), each as it was, so Find moving parts
@@ -205,6 +205,129 @@ export interface ImportSetup {
    * 2026-12-20 and until its next search: Clear then works back from the edits (`clearEdits`).
    */
   foundMotion?: FoundMotion;
+  /** DEVICE ONLY (`CarryWas`): the still list's parts as named at another Detail */
+  stillWas?: CarryWas<number[]>;
+  /** DEVICE ONLY (`CarryWas`): the deleted, left-out and kept-floating parts as named at another Detail */
+  listWas?: { removed?: CarryWas<number[]>; apart?: CarryWas<number[]>; keepFloating?: CarryWas<number[]> };
+  /** DEVICE ONLY: removed rows none of whose parts is in this Detail, each as it was where it was named */
+  parkedRows?: CarryFrom<RemovedRow>[];
+  /** DEVICE ONLY: the player's hood when its pin or every part of it is not in this Detail, as it was where named */
+  parkedHood?: CarryFrom<HoodSetup>;
+  /** DEVICE ONLY: the player took the found hood out, so no search after a Detail change puts one back */
+  hoodOut?: true;
+  /** DEVICE ONLY: the moving-part choices as they were at the Detail before (`at`), the key of the list as found they
+   *  were made on (`FoundAsk.key`), and every change made here since (`AwayNote`): back there with the same key, they
+   *  come back as they were with those changes (`comeHome`). Written only from a list that landed */
+  detailHome?: DetailNote;
+}
+
+/** `ImportSetup.detailHome`: the choices as left at the Detail `at`, and the note of what was changed since */
+export interface DetailNote extends Partial<AwayNote> {
+  at: number;
+  key?: string;
+  setup: Partial<ImportSetup>;
+  /** the moving parts as the note last had them: anything else changed them, the note is not used */
+  seen?: string;
+}
+
+/**
+ * WHAT THE PLAYER DID AWAY FROM A DETAIL (I3, `ui/awayEdits.ts`). Every row and removed row is numbered: the ones of the
+ * copy by their place there (its rows, its removed rows, its parked rows), one the copy does not have from `next` on.
+ * `rows`, `recs` and `parked` are the numbers of the rows, removed rows and parked rows as they are here, `log` the changes in order, `lists`
+ * the deleted and left-out parts, and `float` the kept-floating ones, as they came here.
+ */
+export interface AwayNote {
+  rows: number[];
+  recs: number[];
+  parked?: number[];
+  next: number;
+  log: AwayStep[];
+  lists: string;
+  float?: number[];
+}
+
+/** one change of the player's, in the ids of the Detail it was made at; `id` is the row's number */
+export type AwayStep =
+  /** a row the copy does not have: one the player added (`mine`), or one only this Detail's search found */
+  | { k: 'new'; id: number; row: MotionGroup; mine?: true }
+  /** fields of a row (`null`: gone); a link names its row by number */
+  | { k: 'set'; id: number; to: Record<string, unknown> }
+  /** parts into the row, or out of it (`out`); `now`: the row's parts after it */
+  | { k: 'pick'; id: number; take: number[]; out?: true; now: number[] }
+  | { k: 'kind'; id: number; role: MotionRole; from?: MotionGroup['rampFrom'] }
+  /** `parts`: what the row held; `rest`: what the live rows the copy does not have hold; `kept`: Restore was offered */
+  | { k: 'remove'; id: number; parts: number[]; rest: number[]; kept?: true }
+  | { k: 'restore'; id: number }
+  | { k: 'reset'; id: number }
+  | { k: 'still' }
+  /** the hood as changed (`null`: taken out; `found`: reset) and as it was */
+  | { k: 'hood'; to: HoodSetup | null; was?: HoodSetup }
+  /** Find moving parts (`list`: the rows were edited while it ran, so only the list landed); `rows`: the rows it gave */
+  | { k: 'find'; list?: true; rows: { id: number; role: MotionRole; parts: number[] }[] };
+
+/**
+ * WHAT A DETAIL CHANGE KEEPS OF A THING THE PLAYER NAMED (Phase 4, `ui/detailCarry.ts`): its parts as named at
+ * another Detail (`at`, the read's `triBudget`), by that read's body ids. Never stored or shared: the share writer
+ * strips every one and the share reader drops them (`setupAsStored`, `coerceImportSetup`).
+ */
+export interface CarryFrom<R = unknown> {
+  at: number;
+  refs: R;
+  /** of a thing parked whole: its parts with no body at the Detail it is parked at (what the line counts) */
+  missing?: number[];
+  /** ...and, of a removed row, the ones a live row held as well (`CarryLinks.record`) */
+  shared?: number[];
+}
+
+/** links by parts (`CarryWas.back`). `exact`: a removed row back where it was named, its links just these */
+export interface CarryLinks {
+  follows?: { bodies: number[]; ratio: number };
+  rideOn?: number[];
+  /** the row named holds no parts: `bodies` is what it was found with */
+  followsEmpty?: true;
+  rideEmpty?: true;
+  /** `shared`: parts of a removed row that were in a live row too, where it was named */
+  record?: { exact: boolean; shared?: number[]; links: Pick<RemovedRow, 'follows' | 'rideOn' | 'foundFollows' | 'foundRideOn' | 'inbound'> };
+  /** links the player did not set: the found row's stay */
+  own?: ('follows' | 'rideOn')[];
+}
+
+/**
+ * WHAT THE PLAYER CHANGED OF A FOUND ROW (or hood), in this Detail's ids: the fields, the parts put in and the parts
+ * taken out; and the row as it stood when this was written (`row`, with its links by parts), so a change made since is
+ * the difference from it (`changesOf`). A row across Details is that Detail's found row with these, never a row
+ * carried whole.
+ */
+export interface CarryMine {
+  fields: string[];
+  add: number[];
+  take: number[];
+  /** the found row's kind */
+  role?: MotionRole;
+  row: object;
+  follows?: { bodies: number[]; ratio: number };
+  rideOn?: number[];
+}
+
+/** a thing's parts across Detail changes: where it was named (`from`, the first its own), the parts with no body at
+ *  this Detail (`parked`), the whole thing as it was at the Detail it was last changed at (`home`: back there with
+ *  nothing changed since, it comes back as it was), and the thing as it landed here (`seen`: unchanged since, `from`
+ *  is carried again) */
+export interface CarryWas<R = unknown> {
+  from: CarryFrom<R>[];
+  parked?: CarryFrom<R>[];
+  home?: { at: number; thing: unknown };
+  seen?: string;
+  /** back at its home, where it had been changed since it came: carried from here again, whatever `seen` says */
+  own?: true;
+  /** a row's (or the hood's) changes against the found one, as carried here (`CarryMine`) */
+  mine?: CarryMine;
+  /** between a Detail change and its search landing: a row's or a removed row's links by the parts of the rows they
+   *  name (`settleLinks` points them at the rows the search gave) */
+  back?: CarryLinks;
+  /** a row the search gave, tagged edited only because the row it names is changed: the player named nothing of it, so
+   *  while it stays as it landed the next Detail change leaves it to the search */
+  search?: true;
 }
 
 /** `ImportSetup.foundMotion`: the rows a search with no edits found (`canonRow` key order), and the BIOBUZZ intake
@@ -215,9 +338,24 @@ export interface FoundMotion {
   /** the hood the search found with them (2026-12-21; absent: none found, or a snapshot from before) */
   hood?: HoodSetup;
   /** the launcher placements the Moving parts step moved since (its exit point): what each was (`null`: none) and
-   *  what the step set it to, in the editor's MODEL frame, for Clear edits. The editor's only: never stored or
-   *  shared (`setupAsStored`), since a saved robot's model frame is another */
+   *  what the step set it to, in the editor's MODEL frame, for Clear edits. Stored and shared in the ROBOT's frame
+   *  (less the origin, as the placements are: `exitToRobot`), and put back around the reopened model's origin
+   *  (Phase 4, 2026-12-21); a reader keeps only finite, bounded points (`cleanExit`) */
   exit?: { shooter?: { was: ExitPoint | null; set: ExitPoint }; shooter2?: { was: ExitPoint | null; set: ExitPoint } };
+  /** DEVICE ONLY: the search this list answers */
+  ask?: FoundAsk;
+}
+
+/** the search a list as found answers: its message's key (`findKey`), whether it asked for two turrets, and `carried`:
+ *  no search of this Detail gave it, it came with the rows from another one and waits for its own */
+export interface FoundAsk {
+  key?: string;
+  twin?: boolean;
+  /** the build it was found for (`buildKey`, hashed): another one on the robot waits for its own search (`listBehind`) */
+  build?: string;
+  carried?: true;
+  /** `carried`: the Detail the rows are at */
+  at?: number;
 }
 
 /** a launcher placement in `FoundMotion.exit` */
@@ -335,6 +473,8 @@ export const HINGE_ROLES: readonly MotionRole[] = ['ramp', 'fold'];
 
 /** one moving part as the player set it up (frame-free: bodies and choices, never positions) */
 export interface MotionGroup {
+  /** DEVICE ONLY: the row's parts as named at another Detail (`CarryWas`) */
+  was?: CarryWas;
   role: MotionRole;
   /** the model's bodies in it (`MeshPart.body` ids), ascending */
   bodies: number[];
@@ -424,6 +564,8 @@ export interface HoodSetup {
   /** gears it drives: each turns `ratio` times the hood's tilt about its own axle */
   gears?: { bodies: number[]; ratio: number }[];
   found?: boolean;
+  /** DEVICE ONLY: the hood's parts as named at another Detail (`CarryWas`) */
+  was?: CarryWas;
 }
 
 /** a hood as measured: MODEL frame, a positive turn about `axis` raises the shot (`deriveHood`) */

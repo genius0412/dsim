@@ -27,8 +27,9 @@ import { DECODE_IMPORT_LAUNCH_MIN } from '../../sim/importedMech';
 import { BALL_RADIUS } from '../../config';
 import { BB_DEFAULT_SHOOTER_MOUNT, bbIntakeEdges, isEdgePos, type BbIntakeMount, type BbMountPos, type BbScoreMode } from '../../games/biobuzz/mounts';
 import { COPY } from './copy';
-import { tidyEdits } from './motionEdits';
-import { exitShifted } from './motionList';
+import { chosenSpec, tidyEdits } from './motionEdits';
+import { exitShifted, rampIntakePatch } from './motionList';
+import type { DetailRead } from './detailCarry';
 
 export const STEP_COUNT = 4;
 /** Model · Drivetrain · Mechanisms · Moving parts · Review */
@@ -95,6 +96,17 @@ export interface EditorDoc {
   /** the model was turned (or its units or up axis changed) before the player changed the build:
    *  read it again in the new frame */
   cadReread?: boolean;
+  /**
+   * a Detail change carried the moving parts onto the new read by position (`carrySetup`, `detailCarry.ts`) and their
+   * search has not landed yet: the editor looks again with the carried rows kept (`edits.landCarried`), whatever rows
+   * are found, and nothing leaves the editor until it lands (`autoDone`). Kept in the draft, so a reload looks again.
+   */
+  carry?: true;
+  /** the Detail (`ImportSetup.triBudget`) the model on screen was read at (absent: a draft from before) */
+  readAt?: number;
+  /** DEVICE ONLY: the other reads the setup still names a body of (`DetailRead`, `readsNamed`), each thing matched
+   *  from the read it was named at on the next Detail change. Never saved with the robot */
+  reads?: DetailRead[];
   /**
    * the MODEL frame `mech`, `cadMech`, `turretRing` and the placed `setup.wheels` are written in:
    * the measurement's `sourceToModel` when they were (`followFrame`). Absent in drafts from before
@@ -275,8 +287,9 @@ export function frontAssumed(doc: Pick<EditorDoc, 'detected' | 'savedModel' | 's
  * failure was the MEASUREMENT of a model that read fine (`measuring`), a sentence of its own, since
  * exporting the file again cannot change that (RI-03); else the generic read failure.
  */
-export function readFailureText(err: unknown, measuring: boolean, name: string, full: boolean): string {
+export function readFailureText(err: unknown, measuring: boolean, name: string, full: boolean, reread = false): string {
   if (err instanceof Error && err.name === 'ImportError') return err.message;
+  if (reread) return COPY.detailFailed(full);
   return measuring ? COPY.readMeasureFailed(name, full) : `Couldn’t read ${name}. Export it again and retry.`;
 }
 
@@ -815,7 +828,7 @@ export function deleteBodies(d: EditorDoc, bodies: readonly number[], movesFrame
  * (`cadKey`), it is read again in the new frame (`cadReread`).
  */
 export function frameMoved(d: EditorDoc): Pick<EditorDoc, 'mech' | 'cadMech' | 'turretRing' | 'mechAuto'> & { cadReread?: boolean } {
-  const reread = d.cadBuild !== undefined && d.cadKey !== undefined && d.cadKey === cadMechKey(d.spec);
+  const reread = d.cadBuild !== undefined && d.cadKey !== undefined && d.cadKey === cadMechKey(chosenSpec(d));
   return { mech: null, cadMech: undefined, turretRing: undefined, mechAuto: undefined, ...(reread ? { cadReread: true } : {}) };
 }
 
@@ -1046,8 +1059,10 @@ export function docForRead(base: EditorDoc, opts: ReadOpts): EditorDoc {
  * 18 in, which it is not once folded. `'keep'` is the player's choices, valid on any read of the same
  * file: units, up axis and turn, the placed wheels (MODEL frame, carried by `followFrame`), the
  * drivetrain, tuning. A `Record` over every key, so a new `ImportSetup` field does not compile until it
- * is classified here. Read by `setupForReread` (a Detail change), `readSetup` (any read) and
- * `restoreDoc` (an undo or redo across reads, `EditorDoc.readId`).
+ * is classified here. Read by `setupForReread` (where a read starts), `readSetup` (any read) and
+ * `restoreDoc` (an undo or redo across reads, `EditorDoc.readId`). ⚠️ A DETAIL CHANGE CARRIES the `'drop'`
+ * fields BY POSITION onto the new read (`carryDetail`, `detailCarry.ts`, Phase 4) once the new model lands; any
+ * other read (a new file, a saved robot) starts without them.
  */
 export const REREAD_KEEPS: Readonly<Record<keyof ImportSetup, 'keep' | 'drop'>> = {
   v: 'keep',
@@ -1073,11 +1088,18 @@ export const REREAD_KEEPS: Readonly<Record<keyof ImportSetup, 'keep' | 'drop'>> 
   keepFloating: 'drop',
   // a count of the found rows above the player removed: it goes with them
   removedFound: 'drop',
-  // the found rows the player removed, and the parts they set still: bodies of this read (Phase 4 carries them)
+  // the found rows the player removed, and the parts they set still: bodies of this read (a Detail change carries them)
   removedRows: 'drop',
   notMoving: 'drop',
   // the list as found: bodies of this read, found again by the next search
   foundMotion: 'drop',
+  // what a Detail change keeps (device only, `detailCarry.ts`): bodies of other reads, carried with the rest
+  stillWas: 'drop',
+  listWas: 'drop',
+  parkedRows: 'drop',
+  parkedHood: 'drop',
+  hoodOut: 'drop',
+  detailHome: 'drop',
 };
 
 /** the setup fields that name bodies of the model as read (`REREAD_KEEPS`) */
@@ -1095,89 +1117,30 @@ export function setupForReread(s: ImportSetup, triBudget: number): ImportSetup {
 }
 
 /**
- * WHAT A DETAIL CHANGE CANNOT CARRY that the player chose by hand, every such choice counted: the
- * moving-part rows they made or changed (no longer `found`), the found rows they removed (found again),
- * the parts they deleted or left out of the footprint, and the parts they kept when the editor offered
- * them for deleting (offered again). All name bodies of this read. `key` tells one such set from another
- * (what the player agreed to lose, against what is there when the read lands).
- */
-export function rereadLoses(
-  s: Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating' | 'removedRows' | 'notMoving'>,
-  countOf?: (bodies: readonly number[]) => number | null,
-): { rows: number; removedRows: number; parts: number; kept: number; still: number; shown: { parts: number | null; kept: number | null; still: number | null }; key: string } {
-  const rows = (s.motion ?? []).filter((g) => !g.found);
-  // found rows removed: the ones kept to stay removed (`removedRows`), and any counted by a build from before
-  const removedRows = (s.removedRows?.length ?? 0) + (s.removedFound ?? 0);
-  const gone = [...(s.removed ?? []), ...(s.apart ?? [])];
-  const parts = gone.length;
-  const kept = s.keepFloating?.length ?? 0;
-  // ...and the parts set still, said apart from the deleted ones
-  const still = s.notMoving?.length ?? 0;
-  // `parts`, `kept` and `still` are bodies; what the question says is CAD solids (`SolidIndex.count`)
-  const shown = { parts: parts && countOf ? countOf(gone) : parts, kept: kept && countOf ? countOf(s.keepFloating ?? []) : kept, still: still && countOf ? countOf(s.notMoving ?? []) : still };
-  return { rows: rows.length, removedRows, parts, kept, still, shown, key: JSON.stringify([rows, removedRows, s.removed ?? [], s.apart ?? [], s.keepFloating ?? [], s.removedRows ?? [], s.notMoving ?? []]) };
-}
-
-/** does a Detail change lose any hand choice (`rereadLoses`), so it must be asked first? */
-export const rereadAsks = (l: ReturnType<typeof rereadLoses>): boolean => !!(l.rows || l.removedRows || l.parts || l.kept || l.still);
-
-/** what the status line says once a Detail re-read's moving parts are in (`rereadNote`) */
-export type RereadNote = 'rows' | 'parts' | 'refound' | 'failed';
-
-/**
- * THE LINE AFTER A DETAIL RE-READ, from the document the read replaced (`before`, as it was when the
- * model landed, so an edit made during the read counts), the rows found on the new read, whether that
- * search failed, and the losses the player agreed to before it (`agreed`, `rereadLoses().key`):
- * - `failed`: the search failed and there were rows before (never "found again" after a failure);
- * - `rows` / `parts`: hand-made rows, or deleted or left-out parts, were replaced without the player
- *   having agreed (made during the read, or no question was asked);
- * - `refound`: rows were found again and the player should look: they had changed some (and agreed), or
- *   the rows found differ in kind from the ones before (a found row they removed comes back, or the
- *   finders see another part at this detail);
- * - null: found rows found again alike, or nothing before.
- */
-export function rereadNote(
-  before: Pick<ImportSetup, 'motion' | 'removed' | 'apart' | 'removedFound' | 'keepFloating' | 'removedRows' | 'notMoving'>,
-  after: readonly MotionGroup[],
-  opts: { failed?: boolean; agreed?: string | null } = {},
-): RereadNote | null {
-  const had = before.motion ?? [];
-  const lost = rereadLoses(before);
-  if (opts.failed) return had.length || lost.removedRows ? 'failed' : null;
-  // parts set still are a moving-part edit: said with the rows
-  if (opts.agreed !== lost.key) {
-    if (lost.rows || lost.removedRows || lost.still) return 'rows';
-    if (lost.parts) return 'parts';
-  }
-  if (lost.rows || lost.removedRows || lost.still) return 'refound';
-  const kinds = (gs: readonly MotionGroup[]): string => gs.map((g) => `${g.role}:${g.corner ?? ''}`).sort().join();
-  return had.length && kinds(had) !== kinds(after) ? 'refound' : null;
-}
-
-/**
  * WHAT THE EDITOR READS BY ITSELF HAS LANDED: a new file's build, then its moving parts (each an effect a
  * render after the last), and after a Detail change or a file read in an edit, the moving parts again. A
  * saved robot opened as it was has nothing to wait for.
  */
-export function autoDone(doc: Pick<EditorDoc, 'savedModel' | 'editId' | 'cadBuild' | 'setup'> | null): boolean {
-  return !!doc && (doc.savedModel || (doc.setup.motion !== undefined && (!!doc.editId || doc.cadBuild !== undefined)));
+export function autoDone(doc: Pick<EditorDoc, 'savedModel' | 'editId' | 'cadBuild' | 'setup' | 'carry'> | null): boolean {
+  return !!doc && (doc.savedModel || (doc.setup.motion !== undefined && !doc.carry && (!!doc.editId || doc.cadBuild !== undefined)));
 }
 
 /**
  * ⚠️ **ONE GATE FOR EVERY WAY A ROBOT LEAVES THE EDITOR** (Save in the header and on Review, Export, Test
  * drive): not while a file is read (it replaces the model), the model is baked or measured, Review
  * blocks, or what the editor reads by itself is still coming (`autoDone`: after a Detail change the rows
- * are absent for a second or more, and a robot saved then has no moving parts). `why` is the title the
+ * are absent for a second or more, and a robot saved then has no moving parts), or a search of any kind
+ * runs or is due (`searching`: a build choice's own, `listBehind`; one that failed is over). `why` is the title the
  * buttons carry, null when nothing needs saying.
  */
-export function leaveGate(s: { reading: boolean; busy: boolean; measuring: boolean; blocked: boolean; autoDone: boolean }): { ok: boolean; why: string | null; review: boolean } {
-  const ok = !s.reading && !s.busy && !s.measuring && !s.blocked && s.autoDone;
+export function leaveGate(s: { reading: boolean; busy: boolean; measuring: boolean; blocked: boolean; autoDone: boolean; searching: boolean }): { ok: boolean; why: string | null; review: boolean } {
+  const ok = !s.reading && !s.busy && !s.measuring && !s.blocked && s.autoDone && !s.searching;
   // a block is said only once the moving parts are in and measured: a part the file shows deployed blocks
   // until its fold is found, and a block read off the last measurement may be gone in the next
-  const why = s.reading ? COPY.waitRead : !s.autoDone ? COPY.waitMoving : s.blocked && !s.measuring ? COPY.fixFirst : null;
+  const why = s.reading ? COPY.waitRead : !s.autoDone || s.searching ? COPY.waitMoving : s.blocked && !s.measuring ? COPY.fixFirst : null;
   // only Review's checks stand in the way: Save on another step goes to Review, where they are listed, rather than
   // doing nothing with its reason in a tooltip (a disabled Save on Moving parts said "the checks above", 2026-12-20)
-  const review = !ok && !s.reading && !s.busy && !s.measuring && s.autoDone && s.blocked;
+  const review = !ok && !s.reading && !s.busy && !s.measuring && s.autoDone && !s.searching && s.blocked;
   return { ok, why, review };
 }
 
@@ -1347,6 +1310,18 @@ export function buildFromCad(game: GameId, spec: RobotSpec, cad: CadBuild): { sp
  */
 export function buildReadPlacements(r: { spec: RobotSpec; set: string[]; mech?: ImportedMech }, frame: readonly number[]): Pick<EditorDoc, 'cadBuild' | 'spec' | 'mech' | 'cadMech' | 'cadKey' | 'mechAt' | 'turretRing' | 'mechAuto'> {
   return { cadBuild: r.set, spec: r.spec, mech: r.mech ?? null, cadMech: r.mech, cadKey: cadMechKey(r.spec), mechAt: [...frame], turretRing: undefined, mechAuto: undefined };
+}
+
+/** the model's build read again in a turned frame (`cadReread`): over the build as chosen outside the Moving parts step
+ *  (`chosenSpec`), a ramp intake made on that step kept on top of it */
+export function buildReread(game: GameId, d: EditorDoc, cad: CadBuild | null, frame: readonly number[]): EditorDoc {
+  const own = chosenSpec(d);
+  const r = cad ? buildFromCad(game, own, cad) : null;
+  if (!r) return { ...d, cadReread: undefined };
+  const intake = r.spec.bbMech?.intake;
+  const fm = d.setup.foundMotion;
+  const ramp = own === d.spec ? null : rampIntakePatch(game, r.spec);
+  return { ...d, cadReread: undefined, ...buildReadPlacements(r, frame), ...(ramp ? { spec: { ...r.spec, ...ramp } } : {}), setup: fm && intake ? { ...d.setup, foundMotion: { ...fm, intake } } : d.setup };
 }
 
 /** the mechanism fields `buildFromCad` sets, as a key: equal while the player has not changed them */

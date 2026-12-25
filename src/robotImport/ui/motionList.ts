@@ -11,6 +11,7 @@ import { BB_HOOD_DEFAULT_DEG } from '../../games/biobuzz/config';
 import { bbIntakeFeedOf, bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbScoreModeMirror } from '../../games/biobuzz/mechs';
 import type { FoundMotion, MotionGroup, MotionPart, MotionRole } from '../types';
 import { MOTION_ROW_KEYS, sortFoundAs } from '../types';
+import { q64 } from '../geometry';
 import { wrapDeg } from './mechMove';
 import { COPY } from './copy';
 
@@ -102,6 +103,13 @@ export function rampIntakePatch(game: GameId, spec: RobotSpec): Partial<RobotSpe
   };
 }
 
+/** a ramp's `rampFrom` for a build whose intake `patch` makes a ramp: the intake before (a build with none stored has
+ *  the default kind) and the one it sets */
+export function rampFromOf(spec: RobotSpec, patch: Partial<RobotSpec> | null): MotionGroup['rampFrom'] | undefined {
+  if (!patch?.bbMech) return undefined;
+  return { intake: spec.bbMech?.intake ?? { kind: bbIntakeKindOf(spec), feed: bbIntakeFeedOf(spec), reject: bbNectarRejectOf(spec) }, set: patch.bbMech.intake };
+}
+
 /**
  * ADD A MOVING PART: a new, empty row of `role` at the end (its parts are picked next), and, for a ramp on a
  * BIOBUZZ build whose intake is not a ramp, the mechanisms patch that makes it one (`rampIntakePatch`): the
@@ -110,7 +118,8 @@ export function rampIntakePatch(game: GameId, spec: RobotSpec): Partial<RobotSpe
 export function addMotionRow(game: GameId, spec: RobotSpec, groups: readonly MotionGroup[], role: MotionRole): { motion: MotionGroup[]; index: number; spec: Partial<RobotSpec> | null } {
   const patch = role === 'ramp' ? rampIntakePatch(game, spec) : null;
   // a ramp that switched the intake remembers the intake before, put back when the last such ramp goes (`rampBack`)
-  const row: MotionGroup = patch?.bbMech ? { role, bodies: [], rampFrom: { intake: spec.bbMech?.intake ?? null, set: patch.bbMech.intake } } : { role, bodies: [] };
+  const from = rampFromOf(spec, patch);
+  const row: MotionGroup = { role, bodies: [], ...(from ? { rampFrom: from } : {}) };
   return { motion: [...groups, row], index: groups.length, spec: patch };
 }
 
@@ -128,13 +137,24 @@ const MARKS = new Set(['found', 'edited', 'foundAs', 'rampFrom']);
 const ROW_KEYS: readonly string[] = MOTION_ROW_KEYS;
 const KEY_AT = new Map(ROW_KEYS.map((k, i) => [k, i]));
 
+/** A ROW'S NUMBER WHILE A SEARCH LANDS (`AwayNote`): a symbol, so it goes with the row through every step and into nothing
+ *  written down */
+export const ROW_NO = Symbol('row number');
+export type Numbered = { [ROW_NO]?: number };
+/** `to` with `from`'s number */
+export function sameNo<T extends object>(from: object, to: T): T {
+  const n = (from as Numbered)[ROW_NO];
+  if (n !== undefined) (to as Numbered)[ROW_NO] = n;
+  return to;
+}
+
 /** the row with its fields in `ROW_KEYS` order (any other field after, as it was) */
 export function canonRow(g: MotionGroup): MotionGroup {
   const keys = Object.keys(g);
   const sorted = [...keys].sort((a, b) => (KEY_AT.get(a) ?? 99) - (KEY_AT.get(b) ?? 99));
   if (sorted.every((k, i) => k === keys[i])) return g;
   const src = g as unknown as Record<string, unknown>;
-  return Object.fromEntries(sorted.map((k) => [k, src[k]])) as unknown as MotionGroup;
+  return sameNo(g, Object.fromEntries(sorted.map((k) => [k, src[k]])) as unknown as MotionGroup);
 }
 
 /**
@@ -513,6 +533,25 @@ export function exitShifted(memo: ExitMemo, dx: number, dy: number, dz: number):
     if (m) out[k] = { was: m.was ? p(m.was) : null, set: p(m.set) };
   }
   return out;
+}
+
+/**
+ * THE EXIT POINT AS STORED (Phase 4): a saved robot's model frame is another, so the memo is stored in the robot's
+ * frame, as the placements are (`mechModelToRobot`: less the origin, on the hull's grid), and put back around the
+ * reopened model's origin (`exitFromRobot`), where the placements go back the same way (`mechRobotToModel`).
+ */
+export function exitToRobot(memo: ExitMemo, origin: { x: number; y: number }): ExitMemo {
+  const p = (q: Point3): Point3 => ({ x: q64(q.x - origin.x), y: q64(q.y - origin.y), z: q64(q.z) });
+  const out: ExitMemo = {};
+  for (const k of ['shooter', 'shooter2'] as const) {
+    const m = memo[k];
+    if (m) out[k] = { was: m.was ? p(m.was) : null, set: p(m.set) };
+  }
+  return out;
+}
+/** a stored memo around a model's origin (`exitToRobot`'s inverse) */
+export function exitFromRobot(memo: ExitMemo, origin: { x: number; y: number }): ExitMemo {
+  return exitShifted(memo, origin.x, origin.y, 0);
 }
 
 /** which launcher placement a Shot entry's key moves: the fixed launcher's, or the turret's by its count among the

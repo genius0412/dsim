@@ -674,7 +674,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-hint` | src/ui/importer.css:357 | 255 |
+| `.ds-hint` | src/ui/importer.css:357 | 254 |
 | `.ds-hint-caption` | src/ui/shell.css:5050 | 1 |
 
 ## `ds-homestats` — 2

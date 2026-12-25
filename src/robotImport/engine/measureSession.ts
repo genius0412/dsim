@@ -127,6 +127,19 @@ export class Measurer {
     return p;
   }
 
+  /**
+   * THE MEASUREMENT ALONE for `setup` (its wheels, hull, origin and frame), from the orientation `prepare` made: no
+   * model-frame parts, no full-detail copy, and no older orientation's copy let go. What the list as found is
+   * searched with (`ui/foundSearch.ts`): a setup with no moving parts, which is not the orientation on screen.
+   */
+  measureOnly(setup: ImportSetup): ImportMeasurement {
+    const key = orientKey(setup);
+    const failed = this.failed.get(key);
+    if (failed && !this.entries.has(key)) throw failed;
+    const entry = this.entries.get(key) ?? this.computeHere(setup);
+    return finishMeasure(entry.oriented, setup);
+  }
+
   /** the measurement and the model-frame parts for `setup` (cached halves; see the file comment) */
   normalise(setup: ImportSetup): NormalisedModel {
     const key = orientKey(setup);

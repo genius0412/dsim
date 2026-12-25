@@ -52,6 +52,7 @@ export function MotionPanel({
   onClear,
   onRefind,
   finding,
+  findFailed,
   onPlay,
   countOf,
   hood,
@@ -135,6 +136,8 @@ export function MotionPanel({
   onRefind: () => void;
   /** the search is running (in the measure worker): its rows land when it ends */
   finding: boolean;
+  /** the last search failed: one line, and Find is there */
+  findFailed: boolean;
   onPlay: (on: boolean) => void;
   /** each launcher's shot at rest, degrees counter-clockwise from the front; the fixed launcher's first when there is one */
   shots: { key: ShotKey; deg: number }[];
@@ -254,7 +257,9 @@ export function MotionPanel({
     return () => cancelAnimationFrame(raf);
   }, [active, shot]);
   /** what the last Add or kind change did besides the rows (the intake made a ramp), said until the next change */
-  const [note, setNote] = useState<string | null>(null);
+  const [noted, setNote] = useState<string | null>(null);
+  // Clear, Undo or Remove took the ramp and its intake away: the line goes with them
+  const note = noted === COPY.motionRampIntake && !groups.some((g) => g.role === 'ramp') ? null : noted;
   // the measured part for each group (a group with no parts, or none it could fit, has none)
   const measured = new Map(parts.map((p) => [p.group, p]));
   const names = motionNames(groups);
@@ -773,7 +778,7 @@ export function MotionPanel({
   return (
     <>
       <p className="ds-hint ds-import-moving-status" role="status">
-        {finding ? COPY.motionFinding : (note ?? (groups.length ? '' : COPY.movingNone))}
+        {finding ? COPY.motionFinding : (note ?? (findFailed ? COPY.motionFindFailed : groups.length ? '' : COPY.movingNone))}
       </p>
       <div className="ds-import-turns" id="ri-moving">
         {anyParts ? (

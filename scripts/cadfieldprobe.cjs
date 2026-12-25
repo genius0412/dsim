@@ -68,7 +68,7 @@ try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__
 (() => { const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (cb) => raf((t) => { if (!window.__ft) return cb(t); const t0 = performance.now(); try { cb(t); } finally { const d = performance.now() - t0; const f = window.__ft; const last = f[f.length - 1]; if (last && last.t === t) last.d += d; else f.push({ t, d }); } });
   const W = window.Worker; window.__workers = [];
-  window.Worker = function (u, o) { const w = new W(u, o); const rec = { url: String(u).split('/').pop().split('?')[0], alive: true }; window.__workers.push(rec); const t = w.terminate.bind(w); w.terminate = () => { rec.alive = false; t(); }; return w; };
+  window.Worker = function (u, o) { const w = new W(u, o); const rec = { url: String(u).split('/').pop().split('?')[0], alive: true }; window.__workers.push(rec); const t = w.terminate.bind(w); w.terminate = () => { rec.alive = false; t(); }; const pm = w.postMessage.bind(w); w.postMessage = (m, x) => { try { if (m && m.kind === 'find' && m.search && m.search.kind === 'motion' && !(m.search.have || []).length && !m.search.still) (window.__finds = window.__finds || []).push(JSON.stringify([m.frame, m.search])); } catch {} return pm(m, x); }; return w; };
   window.Worker.prototype = W.prototype;
 })();`;
 
@@ -1765,7 +1765,7 @@ app.whenReady().then(async () => {
   // at 720x900 and 1280x680, Tab order, Escape; screenshots light and dark. `p3owner` a single-turret robot: rename the
   // turret, the hood's range (and the saved hood node), the exit point, Clear edits = as read. `p3axle` a fixed
   // launcher: an axle from two points on a spinning part. `p3perf`: open the list and type a filter, per keystroke.
-  if (PHASES.some((p) => p.startsWith('p3'))) {
+  if (PHASES.some((p) => p.startsWith('p3') || p === 'p4')) {
     const p3 = (results.p3 = {});
     const CODES = { a: 65, Tab: 9, Enter: 13, Escape: 27, ' ': 32, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35, PageDown: 34, Backspace: 8 };
     const press = async (k, mods = 0) => {
@@ -2107,6 +2107,268 @@ app.whenReady().then(async () => {
       dump();
     }
 
+    // PHASE 4 (2026-12-20): `p4` a Detail change keeps the player's work. Read at --details' first, edit (a row's flip
+    // or a field, a name, a two-point axle, the exit point, a Remove), change Detail to the second and back, Save and
+    // reopen; the rows, tags, names, removed rows and the list as found compared at each step, and the one line said
+    if (PHASES.includes('p4') && (await openWith())) {
+      const q = (p3.p4 = {});
+      const tagOf = (g) => (g.edited || (g.found && g.aimDeg !== undefined) ? 'edited' : g.found ? 'found' : 'added');
+      const snap = async () => {
+        const st = await setupNow();
+        const mech = await js(`JSON.parse(JSON.stringify(${EP}.doc.mech ?? null))`);
+        return {
+          detail: st?.triBudget ?? null,
+          rows: (st?.motion ?? []).map((g) => ({ role: g.role, name: g.name ?? null, tag: tagOf(g), n: g.bodies.length, flip: !!g.flip, line: !!g.axisLine, rideOn: g.rideOn ?? null, follows: g.follows?.group ?? null })),
+          removed: (st?.removedRows ?? []).map((r) => `${r.label ?? ''}:${r.row.role}:${r.row.bodies.length}`),
+          still: st?.notMoving?.length ?? 0,
+          hood: st?.hood ? { found: !!st.hood.found, lo: st.hood.lo, hi: st.hood.hi, n: st.hood.bodies.length } : null,
+          found: K(st?.foundMotion?.motion ?? null),
+          foundN: st?.foundMotion?.motion?.length ?? null,
+          shooter: mech?.shooter ?? null,
+          shooter2: mech?.shooter2 ?? null,
+          exitMemo: st?.foundMotion?.exit ?? null,
+          carry: await js(`!!${EP}.doc.carry`),
+        };
+      };
+      const rowsOf = async () => (await setupNow())?.motion ?? [];
+      const openRow = async (k) => { await js(`document.querySelector('#ri-mv-r${k} .ds-import-moving-row')?.click(); 1`); await sleep(500); };
+      const doneRow = async () => { await js(`document.querySelector('li.on .ds-import-turns .ds-btn.primary')?.click(); 1`); await sleep(400); };
+      const allSettings = async () => { await js(`[...document.querySelectorAll('.ds-import-moving-all')].find((b) => b.closest('li.on') && b.getAttribute('aria-expanded') === 'false')?.click(); 1`); await sleep(300); };
+      const rows0 = await rowsOf();
+      q.asRead = await snap();
+      // --p4plain: no edits, the Detail change alone (its list as found must equal the one as read)
+      if (!flag('p4plain')) {
+      // 1. a hinge row flipped, else a travel typed on a fold or a ramp
+      const hk = rows0.findIndex((g) => g.role === 'fold' || g.role === 'ramp' || g.role === 'swing');
+      if (hk >= 0) {
+        await openRow(hk);
+        const flip = await js(`(() => { const c = document.querySelector('li.on input[type=checkbox]'); if (!c) return 'missing'; c.click(); return 'ok'; })()`);
+        await sleep(400);
+        q.flip = { k: hk, role: rows0[hk].role, flip, undo: await undoLabel() };
+        await doneRow();
+      }
+      // 2. a name on the first spinning row
+      const nk = rows0.findIndex((g) => g.role === 'roller' || g.role === 'spin' || g.role === 'flywheel');
+      if (nk >= 0) {
+        await openRow(nk);
+        await allSettings();
+        const ok = await js(`(() => { const f = [...document.querySelectorAll('.ds-import-moving-more .ds-field')].find((x) => x.querySelector('.cap')?.textContent.trim() === 'Name'); const i = f?.querySelector('input'); if (!i) return false; i.focus(); i.select(); return true; })()`);
+        if (ok) { await typeText('Left arm'); await press('Enter'); await sleep(500); }
+        q.name = { k: nk, ok, undo: await undoLabel() };
+        await doneRow();
+      }
+      // 3. a two-point axle on a spinning row with two parts or more on its axle (the p3axle way)
+      {
+        const rr = await rowsOf();
+        const cand = rr.map((g, k) => ((g.role === 'flywheel' || g.role === 'roller' || g.role === 'spin') && g.bodies.length > 1 && k !== nk ? k : -1)).filter((k) => k >= 0);
+        q.axle = { tried: [] };
+        for (const k of cand.slice(0, 6)) {
+          const part0 = (await js(`JSON.parse(JSON.stringify(${EP}.parts))`)).find((p) => p.group === k);
+          if (!part0) continue;
+          await openRow(k);
+          await allSettings();
+          const seg = await click('.ds-import-moving-more .ds-seg', 'Two points', true);
+          await sleep(300);
+          await showCanvas();
+          const bodies = rr[k].bodies;
+          const cs = await js(`(() => { const out = []; const ax = ${JSON.stringify(part0.axis)}, pv = ${JSON.stringify(part0.pivot)}; const row = new Set(${JSON.stringify(bodies)});
+            for (let t = -6; t <= 6; t += 0.25) { const p = ${PP}.project([pv[0] + ax[0] * t, pv[1] + ax[1] * t, pv[2] + ax[2] * t]); if (!p) continue; const b = ${PP}.bodyAt(p.x, p.y); if (b >= 0 && row.has(b)) out.push({ b, k: t, x: p.x, y: p.y }); } return out; })()`);
+          let two = null;
+          for (let i = 0; i < cs.length && !two; i++) for (let j = cs.length - 1; j > i; j--) if (cs[i].b !== cs[j].b && cs[i].k < 0 && cs[j].k > 0) { two = [cs[i], cs[j]]; break; }
+          if (two) for (const c of two) { await clickAt(c); await sleep(500); }
+          const line = (await rowsOf())[k]?.axisLine ?? null;
+          q.axle.tried.push({ k, seg, shown: cs.length, line: !!line });
+          if (line) { q.axle.k = k; q.axle.undo = await undoLabel(); await doneRow(); break; }
+          await click('.ds-import-moving-more .ds-seg', 'Found', true);
+          await sleep(300);
+          await doneRow();
+        }
+      }
+      // 4. the exit point: the Shot entry, Pick, a click on a launcher part
+      {
+        const titles = await entryTitles();
+        const shotTitle = titles.find((t) => /^Shot/.test(t));
+        q.exit = { shotEntry: !!shotTitle };
+        if (shotTitle) {
+          await openEntry(shotTitle);
+          await sleep(500);
+          const was = (await js(`JSON.parse(JSON.stringify(${EP}.doc.mech ?? null))`))?.shooter ?? null;
+          const pick = await click('#ri-moving .ds-btn, .ds-import-moving-edit .ds-btn', 'Pick', true);
+          await sleep(400);
+          const rr = await rowsOf();
+          const tk = rr.findIndex((g) => g.role === 'turret');
+          const fk = rr.findIndex((g) => g.role === 'flywheel');
+          const from = rr[tk >= 0 ? tk : fk]?.bodies ?? [];
+          let at = null;
+          for (const b of [from[Math.floor(from.length / 2)], ...from.filter((_, i) => i % Math.max(1, Math.floor(from.length / 8)) === 0)].slice(0, 9)) {
+            at = await clickBody(b);
+            if (at) break;
+          }
+          await sleep(800);
+          const now = (await js(`JSON.parse(JSON.stringify(${EP}.doc.mech ?? null))`))?.shooter ?? null;
+          q.exit = { shotEntry: true, pick, at, moved: K(was) !== K(now), undo: await undoLabel() };
+          await key('Escape');
+          await sleep(300);
+        }
+      }
+      // 5. a Remove (last, so the indices above hold): a found roller or spin row other than the named one
+      {
+        const rr = await rowsOf();
+        const rk = rr.findIndex((g, k) => k !== nk && k !== q.axle?.k && g.found && (g.role === 'roller' || g.role === 'spin'));
+        if (rk >= 0) {
+          await openRow(rk);
+          const r = await click('li.on .ds-import-turns .ds-btn', 'Remove', true);
+          await sleep(600);
+          q.remove = { k: rk, role: rr[rk].role, r, undo: await undoLabel() };
+        }
+      }
+      }
+      await pointerOut();
+      await waitFinding('p4: after the edits');
+      q.edited = await snap();
+      // 6. Detail down and back up, on the Model step; each lands, carries and is searched again
+      const settledCarry = `(${EP}?.doc && !${EP}.doc.carry && ${saveReady})`;
+      const detailTo = async (d) => {
+        await tabTo('Model', 0);
+        const t = Date.now();
+        const c = await click('#ri-detail .ds-opt', d);
+        await sleep(1500);
+        const dialog = await js(`!!document.querySelector('.ds-modal')`);
+        await until(`!document.querySelector('.ds-import-drop .od') && ${modelReady}`, 1800000);
+        await until(settledCarry, 1800000);
+        await waitFinding(`p4: after ${d}`);
+        await sleep(1500);
+        await tabTo('Moving parts', 3);
+        await sleep(800);
+        const line = await js(`document.querySelector('.ds-import-body .ds-panel-title')?.textContent?.trim() ?? ''`);
+        return { click: c, dialog, s: +((Date.now() - t) / 1000).toFixed(1), line, snap: await snap(), shot: await shot(`p4-${d}`) };
+      };
+      q.down = await detailTo(DETAILS[1]);
+      q.up = await detailTo(DETAILS[0]);
+      const same = (a, b) => K(a) === K(b);
+      q.compare = {
+        rowsBack: same(q.up.snap.rows, q.edited.rows),
+        removedBack: same(q.up.snap.removed, q.edited.removed),
+        foundBack: q.up.snap.found === q.edited.found,
+        foundAsRead: q.up.snap.found === q.asRead.found,
+        shooterBack: same(q.up.snap.shooter, q.edited.shooter),
+        hoodBack: same(q.up.snap.hood, q.edited.hood),
+        downNames: same(q.down.snap.rows.map((r) => r.name).filter(Boolean), q.edited.rows.map((r) => r.name).filter(Boolean)),
+        downRemoved: q.down.snap.removed.length === q.edited.removed.length,
+        downEdited: q.down.snap.rows.filter((r) => r.tag !== 'found').length,
+        editedTags: q.edited.rows.filter((r) => r.tag !== 'found').length,
+      };
+      if (!q.compare.rowsBack) q.compare.rowsDiff = { now: q.up.snap.rows.map((r) => K(r)).filter((x) => !q.edited.rows.map((r) => K(r)).includes(x)).slice(0, 6), was: q.edited.rows.map((r) => K(r)).filter((x) => !q.up.snap.rows.map((r) => K(r)).includes(x)).slice(0, 6) };
+      // the messages the worker got for the list as found (frame and search, in order): the first read's, the second Detail's, and,
+      // after Find moving parts with every edit in place, one that must equal the first
+      const msgs = async () => ((await js(`(window.__finds ?? [])`)) ?? []).map((m) => crypto.createHash('sha1').update(m).digest('hex').slice(0, 12));
+      await tabTo('Moving parts', 3);
+      q.messages = { before: await msgs(), find: await click('#ri-moving .ds-btn', 'Find moving parts', true) };
+      await sleep(1500);
+      await until(`[...document.querySelectorAll('#ri-moving .ds-btn')].some((b) => b.textContent.trim() === 'Find moving parts' && !b.disabled)`, 600000);
+      await waitFinding('p4: find with the edits');
+      {
+        const f = await snap();
+        q.messages.after = await msgs();
+        q.messages.foundHash = crypto.createHash('sha1').update(String(f.found)).digest('hex').slice(0, 12);
+        q.messages.foundHashDown = crypto.createHash('sha1').update(String(q.down.snap.found)).digest('hex').slice(0, 12);
+        q.messages.equal = q.messages.after.length > q.messages.before.length && q.messages.after[q.messages.after.length - 1] === q.messages.after[0];
+        // where the two differ, when they do: each path with both values
+        if (!q.messages.equal) {
+          const all = ((await js(`(window.__finds ?? [])`)) ?? []).map((m) => JSON.parse(m));
+          const dif = [];
+          const walk = (a, b, at) => { if (dif.length > 20 || JSON.stringify(a) === JSON.stringify(b)) return; if (a && b && typeof a === 'object' && typeof b === 'object') for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) walk(a[k], b[k], `${at}.${k}`); else dif.push([at, a, b]); };
+          walk(all[0], all[all.length - 1], '');
+          q.messages.diff = dif;
+        }
+        q.messages.foundSame = f.found === q.asRead.found;
+        q.messages.rowsSame = K(f.rows) === K(q.edited.rows);
+      }
+      const clearNow = async () => {
+        // the button waits for a search in flight (at most 2 min)
+        const t0 = Date.now();
+        const enabled = await until(`[...document.querySelectorAll('#ri-moving .ds-btn')].some((b) => b.textContent.trim() === 'Clear edits' && !b.disabled)`, 120000);
+        q.clearWaits = [...(q.clearWaits ?? []), { s: +((Date.now() - t0) / 1000).toFixed(1), enabled, status: await js(`document.querySelector('.ds-import-moving-status')?.textContent ?? null`) }];
+        const c = await click('#ri-moving .ds-btn', 'Clear edits', true);
+        await sleep(500);
+        await js(`[...document.querySelectorAll('.ds-modal[role=dialog] .ds-dialog-actions button')].find((b) => b.textContent.trim() === 'Clear')?.click(); 1`);
+        await sleep(1200);
+        return c;
+      };
+      const near = (a, b) => !!a && !!b && ['x', 'y', 'z'].every((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) < 1e-3);
+      // F9: after the carry, Restore a removed row with the Restore button (the Removed section opened first)
+      await tabTo('Moving parts', 3);
+      await js(`[...document.querySelectorAll('.ds-import-moving-sec-t[aria-expanded=false]:not(:disabled)')].forEach((b) => b.click()); 1`);
+      await sleep(400);
+      const nRem = (await setupNow())?.removedRows?.length ?? 0;
+      const rb = await js(`(() => { const b = [...document.querySelectorAll('.ds-import-moving-sec[aria-label=Removed] .ds-import-moving-out button')][0]; if (!b) return null; b.click(); return b.getAttribute('aria-label'); })()`);
+      await sleep(1000);
+      q.restore = { before: nRem, button: rb, after: (await setupNow())?.removedRows?.length ?? 0, undo: await undoLabel() };
+      q.restore.ok = nRem === 0 || (!!rb && q.restore.after === nRem - 1);
+      if (rb) { await click('#ri-undo', null); await sleep(1000); }
+      // F9: a launcher switch there and back keeps the rows
+      {
+        const kind = await js(`${EP}.spec?.bbMech?.launcher?.kind ?? null`);
+        const pair = kind === 'twinturret' ? ['Single turret', 'Double turret'] : kind === 'turret' ? ['Fixed shooter', 'Single turret'] : null;
+        q.launcher = { kind };
+        if (pair) {
+          const sw = async (label) => { await tabTo('Mechanisms', 2); const r = await click('.ds-import-body button, .ds-import-body [role=radio], .ds-import-body .ds-opt', label, false); await sleep(2500); await waitFinding(`p4: ${label}`); await tabTo('Moving parts', 3); await sleep(1000); return r; };
+          const before = await snap();
+          q.launcher.away = await sw(pair[0]);
+          const mid = await snap();
+          q.launcher.back = await sw(pair[1]);
+          const after = await snap();
+          q.launcher.midRows = mid.rows.length;
+          q.launcher.rowsBack = K(after.rows) === K(before.rows);
+          q.launcher.removedBack = K(after.removed) === K(before.removed);
+          // the two switches undone (a Mechanisms placement the switch moved is not the Moving parts step's)
+          await click('#ri-undo', null); await sleep(1000); await click('#ri-undo', null); await sleep(1200);
+          await waitFinding('p4: switches undone');
+          const und = await snap();
+          q.launcher.undone = { rows: K(und.rows) === K(before.rows), shooter: near(und.shooter, before.shooter) };
+          if (!q.launcher.rowsBack) q.launcher.diff = { now: after.rows.map((r) => K(r)).filter((x) => !before.rows.map((r) => K(r)).includes(x)).slice(0, 6), was: before.rows.map((r) => K(r)).filter((x) => !after.rows.map((r) => K(r)).includes(x)).slice(0, 6) };
+        }
+      }
+      // F1: Clear edits gives the fresh import's rows (then Undo, so Save keeps the edits)
+      q.beforeClear = await snap();
+      q.clear = { click: await clearNow() };
+      await waitFinding('p4: clear');
+      const cl = await snap();
+      q.clear.rowsFresh = K(cl.rows) === K(q.asRead.rows);
+      q.clear.shooterFresh = near(cl.shooter, q.asRead.shooter);
+      q.clear.removed = cl.removed.length;
+      q.clear.shooter = cl.shooter;
+      if (!q.clear.rowsFresh) q.clear.diff = { now: cl.rows.map((r) => K(r)).filter((x) => !q.asRead.rows.map((r) => K(r)).includes(x)).slice(0, 6), was: q.asRead.rows.map((r) => K(r)).filter((x) => !cl.rows.map((r) => K(r)).includes(x)).slice(0, 6) };
+      await click('#ri-undo', null);
+      await sleep(1200);
+      // 7. Save and reopen
+      await pointerOut();
+      await waitFinding('p4: before Save');
+      const sv = await saveP3();
+      q.saved = { left: sv.left };
+      if (sv.rec) {
+        imported.push({ rec: sv.rec, p: 'p4' });
+        await openSaved(sv.rec.id);
+        await sleep(1500);
+        const re = await snap();
+        q.reopened = { rowsSame: same(re.rows, q.up.snap.rows), removedSame: same(re.removed, q.up.snap.removed), foundSame: re.found === q.up.snap.found, rows: re.rows.length };
+        if (!q.reopened.rowsSame) q.reopened.diff = { now: re.rows.map((r) => K(r)).filter((x) => !q.up.snap.rows.map((r) => K(r)).includes(x)).slice(0, 6), was: q.up.snap.rows.map((r) => K(r)).filter((x) => !re.rows.map((r) => K(r)).includes(x)).slice(0, 6) };
+        // F6: on the reopened robot Clear edits is offered and puts the exit point back
+        await tabTo('Moving parts', 3);
+        await sleep(800);
+        q.reopened.clearOffered = await js(`[...document.querySelectorAll('#ri-moving .ds-btn')].some((b) => b.textContent.trim() === 'Clear edits' && !b.disabled)`);
+        q.reopened.exitEdited = !near(re.shooter, q.asRead.shooter);
+        await clearNow();
+        const rc = await snap();
+        q.reopened.clearExit = near(rc.shooter, q.clear.shooter);
+        q.reopened.clearRows = K(rc.rows) === K(q.asRead.rows);
+        q.reopened.shooters = { asRead: q.asRead.shooter, reopened: re.shooter, cleared: rc.shooter };
+      }
+      q.errors = errorsNow();
+      log('p4', JSON.stringify({ ...q, asRead: { rows: q.asRead.rows.length, foundN: q.asRead.foundN }, edited: { rows: q.edited.rows, removed: q.edited.removed }, down: { ...q.down, snap: { rows: q.down.snap.rows, removed: q.down.snap.removed, foundN: q.down.snap.foundN } }, up: { ...q.up, snap: { rows: q.up.snap.rows.length, foundN: q.up.snap.foundN } } }).slice(0, 8000));
+      dump();
+    }
+
     if (PHASES.includes('p3perf') && (await openWith())) {
       const pf = (p3.perf = {});
       const rows0 = (await setupNow())?.motion ?? [];
@@ -2243,6 +2505,16 @@ app.whenReady().then(async () => {
         await sleep(800);
         dv.pose1 = await pose();
         dv.shot1 = await shot(`${p}-drive-${view}-afterW`);
+        // the intake held (K, the default intake key): the intake rows' running angles before and while held
+        if (view === '3d') {
+          const before = await spins();
+          win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'K' });
+          await sleep(700);
+          const held = await spins();
+          win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'K' });
+          await sleep(300);
+          dv.intakeSpin = (held?.nodes ?? []).map((n, i) => ({ role: n.role, turned: +Math.abs(n.angle - (before?.nodes?.[i]?.angle ?? n.angle)).toFixed(2) })).filter((n) => n.role !== 'wheel');
+        }
         if (dv.pose0 && dv.pose1) {
           const dx = dv.pose1.x - dv.pose0.x, dy = dv.pose1.y - dv.pose0.y;
           const hr = dv.pose0.h * Math.PI / 180;
