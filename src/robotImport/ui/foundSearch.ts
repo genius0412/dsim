@@ -28,7 +28,7 @@ import type { FoundAsk, FoundMotion, HoodSetup, ImportSetup, MotionGroup, Motion
 import { ownChanged, readsNamed, stampSeen, type DetailRead } from './detailCarry';
 import { shiftMech, withoutDefaults, type EditorDoc } from './editorModel';
 import type { GameId } from '../../games/types';
-import { chosenIntake, chosenSpec, edits, hashOf, pickedIntake, rampBack, rampOnRestore, searchStill, tidyEdits, TRUST_KEYS, trustOf, withoutList, type Trust } from './motionEdits';
+import { chosenIntake, chosenSpec, edits, hashOf, pickedIntake, rampBack, rampOnRestore, searchStill, tidyEdits, TRUST_KEYS, trustOf, underOf, withoutList, type Trust } from './motionEdits';
 import { carryAims, exitCleared, rememberAims, type TurretAim } from './motionList';
 
 export { hashOf };
@@ -155,6 +155,48 @@ export async function seekFound(io: SeekIO): Promise<void> {
   }
 }
 
+/**
+ * A SEARCH ASKED ONCE PER KEY (`known`: the answers of one model): the same key again waits for the same answer, and one that
+ * failed is asked anew. ⚠️ **THE CEILING ENDS THE WAIT, NOT THE SEARCH** (ROUND D, 2026-12-25): an answer that comes after its
+ * search was given up on (`SearchStuck.late`; a computer that slept through it) is the key's answer as any other, and
+ * `late` says so, for `lateWanted`.
+ */
+export async function askOnce(known: Map<string, Promise<MotionAnswer> | MotionAnswer>, x: Ask, run: () => Promise<Found>, late: (x: Ask) => void): Promise<MotionAnswer> {
+  const was = known.get(x.key);
+  if (was) return was;
+  const answer = (f: Found): MotionAnswer => {
+    if (f.kind !== 'motion') throw new Error('not a moving-part answer');
+    known.set(x.key, f);
+    return f;
+  };
+  const p = run().then(answer, (err) => {
+    // an earlier try's late answer came meanwhile
+    const got = known.get(x.key);
+    if (got && 'kind' in got) return got;
+    known.delete(x.key);
+    void (err as { late?: Promise<Found> } | null)?.late?.then((f) => {
+      const now = known.get(x.key);
+      if (now && 'kind' in now) return;
+      answer(f);
+      late(x);
+    });
+    throw err;
+  });
+  known.set(x.key, p);
+  return p;
+}
+
+/** a late answer to `x` is what the document waits for: its own search's now, which its list does not answer yet, or the one
+ *  with the player's rows kept (`askLive`). Else it lands nowhere (K1) */
+export async function lateWanted(io: Pick<SeekIO, 'doc' | 'inputs' | 'have'>, x: Ask): Promise<boolean> {
+  const d = io.doc();
+  const now = d && (await io.inputs(d));
+  const cur = io.doc();
+  if (!now || !cur || (cur !== d && basisKey(cur) !== basisKey(d))) return false;
+  if (now.key === x.key) return cur.setup.foundMotion?.ask?.key !== x.key;
+  return !!io.have && askLive(now, io.have(cur), cur.setup)?.key === x.key;
+}
+
 /** a setup with no removed rows holds no `removedRows` key at all (a setup from before has none) */
 export function tidyTrust(s: ImportSetup): ImportSetup {
   if (s.removedRows !== undefined) return s;
@@ -212,7 +254,9 @@ export function specDoc(d: EditorDoc, patch: Partial<RobotSpec>, twin?: boolean)
   const intake = pickedIntake(d, spec);
   if (fm && intake && JSON.stringify(spec.bbMech?.intake) !== JSON.stringify(d.spec.bbMech?.intake)) fm = { ...fm, intake };
   if (fm && twin !== undefined && fm.ask?.twin === undefined) fm = { ...fm, ask: { ...fm.ask, twin: !twin } };
-  return { ...d, spec, setup: fm === d.setup.foundMotion ? d.setup : { ...d.setup, foundMotion: fm } };
+  // no list to say which launcher the removed rows are of: said on them (`RemovedRow.under`)
+  const removedRows = !fm && twin !== undefined ? d.setup.removedRows?.map((r) => (r.under ? r : { ...r, under: [underOf(r, twin ? 1 : 2)] })) : undefined;
+  return { ...d, spec, setup: fm === d.setup.foundMotion && !removedRows ? d.setup : { ...d.setup, ...(fm ? { foundMotion: fm } : {}), ...(removedRows ? { removedRows } : {}) } };
 }
 
 /** the reads `setup` still names (`readsNamed`), of `reads`; none: absent */
@@ -226,7 +270,7 @@ export function keptReads(setup: ImportSetup, reads: ReadonlyMap<number, DetailR
  *  own, `chosenIntake`) and the search it answers */
 export function foundOf(rows: readonly MotionGroup[], d: EditorDoc, hood: HoodSetup | undefined, x: Ask): FoundMotion {
   const intake = chosenIntake(d);
-  const ask: FoundAsk = { key: x.key, twin: !!x.search.twin, build: buildHash(d) };
+  const ask: FoundAsk = { key: x.key, twin: !!x.search.twin, turrets: x.search.twin ? 2 : x.search.turret ? 1 : 0, build: buildHash(d) };
   return { motion: rows.map((g) => ({ ...g })), ...(intake ? { intake } : {}), ...(hood ? { hood: { ...hood } } : {}), ask };
 }
 
@@ -310,6 +354,14 @@ export function settleUndo(d: EditorDoc, live: EditorDoc, key: string | undefine
   // the same list as before the step: what left it behind (a search that failed, a turn) stands
   if (a?.ask?.key === b?.ask?.key || d.savedModel) return { doc: d, look: false };
   return a?.ask?.key === undefined ? { doc: { ...d, carry: true }, look: false } : { doc: d, look: true };
+}
+
+/** the build is read off the model once more, and the moving parts looked for after it: what a new import does */
+export function buildAgain(d: EditorDoc): EditorDoc {
+  if (d.editId || d.savedModel) return d;
+  const { cadBuild: _c, ...rest } = d;
+  const { motion: _m, foundMotion: _f, motionFinder: _n, ...setup } = d.setup;
+  return { ...rest, setup };
 }
 
 /** the build choices: the drivetrain, its wheels, the mechanisms */

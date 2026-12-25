@@ -804,14 +804,16 @@ export function deleteBodies(d: EditorDoc, bodies: readonly number[], movesFrame
   if (d.setup.foundMotion) setup.foundMotion = { ...d.setup.foundMotion, motion: pruneMotion(d.setup.foundMotion.motion, del) };
   if (setup.removedRows) {
     const keep = (l: number[]): number[] => l.filter((b) => !del.has(b));
-    setup.removedRows = setup.removedRows.map((r) => ({
+    const keptOf = (r: RemovedRow): RemovedRow => ({
       ...r,
       ...(r.follows ? { follows: { ...r.follows, bodies: keep(r.follows.bodies) } } : {}),
       ...(r.rideOn ? { rideOn: keep(r.rideOn) } : {}),
       ...(r.foundFollows ? { foundFollows: { ...r.foundFollows, bodies: keep(r.foundFollows.bodies) } } : {}),
       ...(r.foundRideOn ? { foundRideOn: keep(r.foundRideOn) } : {}),
       ...(r.inbound ? { inbound: r.inbound.map((x) => ({ ...x, bodies: keep(x.bodies) })) } : {}),
-    }));
+      ...(r.under ? { under: r.under.map((u) => ({ ...u, rec: keptOf({ ...u.rec, row: { ...u.rec.row, bodies: keep(u.rec.row.bodies) } }) })) } : {}),
+    });
+    setup.removedRows = setup.removedRows.map(keptOf);
   }
   if (setup.motion) {
     const t = tidyEdits({ motion: setup.motion, ...(setup.removedRows ? { removedRows: setup.removedRows } : {}), ...(setup.notMoving ? { notMoving: setup.notMoving } : {}), ...(setup.foundMotion ? { foundMotion: setup.foundMotion } : {}) });

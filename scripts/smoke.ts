@@ -48847,8 +48847,8 @@ function fxImportFixed(): RobotSpec {
       const quiet = made.length;
       m.dispose();
       check(
-        'import C4: a search the worker never answers fails at the ceiling and its worker is stopped; the search and the measurement behind it are answered by a new one, and so is the next search; a measurement longer than the ceiling is not stopped',
-        J2(all) === '["stuck true","ok next","ok"]' && ms >= 50 && ms < 4000 && later === 'ok motion,ok' && quiet === 2 && !made[0].alive,
+        'import C4: a search the worker never answers fails at the ceiling; the search and the measurement behind it are answered by a new one, and so is the next search; a measurement longer than the ceiling is not stopped',
+        J2(all) === '["stuck true","ok next","ok"]' && ms >= 50 && ms < 4000 && later === 'ok motion,ok' && quiet === 2,
         J2([all, Math.round(ms), later, made]),
       );
       const mdl = {};
@@ -48862,6 +48862,109 @@ function fxImportFixed(): RobotSpec {
       m3.dispose();
       doc = mdl;
       check('import C4: the moving parts search ends with it, as one that failed, and the ceiling is not under half a minute', failed === 1 && landed === 0 && SEARCH_CEILING_MS >= 30_000 && SEARCH_CEILING_MS <= 180_000, J2([failed, landed, SEARCH_CEILING_MS]));
+    } finally {
+      if (hadWorker) g.Worker = realWorker;
+      else delete g.Worker;
+    }
+  }
+
+  // ---- ROUND D (2026-12-25): the ceiling ends the wait, not the search: an answer after it still lands ----
+  {
+    const { LATE_CEILINGS, SearchStuck } = await import('../src/robotImport/engine/measureSession');
+    const fb = await import('../src/robotImport/ui/foundSearch');
+    const { orientParts } = await import('../src/robotImport/geometry');
+    const J2 = (v: unknown): string => JSON.stringify(v);
+    const g = globalThis as unknown as { Worker?: unknown };
+    const hadWorker = Object.prototype.hasOwnProperty.call(g, 'Worker');
+    const realWorker = g.Worker;
+    const pos: number[] = [];
+    for (const [x, y, z] of [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]) pos.push(x * 0.4, y * 0.4, z * 0.3);
+    const parts = [{ positions: new Float32Array(pos), indices: new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 0, 3, 7, 0, 7, 4]), color: [0.5, 0.5, 0.5], name: 'c' }];
+    const model = { name: 'x.glb', format: 'glb', bytes: 1, fileUnit: null, trisIn: 12, trisOut: 12, notes: [], simplifyError: 0, parts } as unknown as import('../src/robotImport/engine/prepare').PreparedModel;
+    const setup = { ...defaultImportSetup(), units: 'm' as const, up: '+z' as const, yaw: 0 };
+    type Fake = { alive: boolean; wake?: () => void };
+    const made: Fake[] = [];
+    let hangs = false;
+    // a search named `hang` (or any, while `hangs`) sleeps: it and all behind it are answered only when its worker is woken
+    g.Worker = class {
+      onmessage: ((e: { data: unknown }) => void) | null = null;
+      onerror: unknown = null;
+      me: Fake = { alive: true };
+      constructor() {
+        made.push(this.me);
+      }
+      postMessage(m: { kind: string; id?: number; setup?: typeof setup; search?: { kind: string; hang?: boolean } }): void {
+        if (m.kind !== 'orient' && m.kind !== 'find') return;
+        const say = (): void => void (this.me.alive && this.onmessage?.({ data: m.kind === 'orient' ? { kind: 'oriented', id: m.id, oriented: orientParts(parts as never, m.setup!, { format: 'glb', fileUnit: null, pieceDiameters: [] } as never).oriented } : { kind: 'found', id: m.id, found: { kind: 'motion', motion: [], of: m.search } } }));
+        if (m.search?.hang || (hangs && m.kind === 'find' && !this.me.wake)) this.me.wake = say;
+        else if (!this.me.wake) setTimeout(say, 1);
+      }
+      terminate(): void {
+        this.me.alive = false;
+      }
+    };
+    type Late = InstanceType<typeof SearchStuck>;
+    const tick = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+    try {
+      const CEIL = 80;
+      // two that hang, one after the other: each is given up on at its own ceiling, and a later one is answered
+      const m = new Measurer(model, CEIL);
+      await m.prepare(setup);
+      const t0 = performance.now();
+      const stuck = (n: number): Promise<{ e: Late; ms: number }> => m.find(setup, { kind: 'motion', hang: true, n } as never).then(() => Promise.reject(new Error('answered')), (e) => ({ e, ms: performance.now() - t0 }));
+      const [a, b] = await Promise.race([Promise.all([stuck(1), stuck(2)]), tick(6000).then(() => [null, null])]);
+      const after = await Promise.race([m.find(setup, { kind: 'motion', n: 3 } as never).catch(() => undefined), tick(3000)]);
+      const alive = made.map((w) => w.alive);
+      // the second one's answer comes late: it is that search's, and its worker is done
+      made[1]?.wake?.();
+      const late = await Promise.race([b?.e.late, tick(b ? 3000 : 1)]);
+      await tick(5);
+      const done = made.map((w) => w.alive);
+      check('import D2: two searches that hang one after the other each end at their own ceiling, and the next one is answered', !!a && !!b && a.e instanceof SearchStuck && b.e instanceof SearchStuck && a.e.own && b.e.own && a.ms >= CEIL - 5 && b.ms - a.ms >= CEIL - 5 && b.ms < 4000 && (after as { of?: { n: number } } | undefined)?.of?.n === 3, J2([a?.ms, b?.ms, after]));
+      check('import D2: a search given up on keeps its worker for its answer, one worker at most, and the answer stops it; the end stops it too', J2(alive) === '[false,true,true]' && (late as { of?: { n: number } } | undefined)?.of?.n === 2 && J2(done) === '[false,false,true]' && LATE_CEILINGS >= 2, J2([alive, late, done]));
+      const c = stuck(4);
+      await c;
+      m.dispose();
+      const end = made.every((w) => !w.alive);
+      // the document: its search is given up on, the wait ends, and the answer lands when it comes if it is still the one
+      // asked for; Find asks again
+      const row = (n: number) => [{ role: 'roller', bodies: [n], found: true }];
+      type Doc = { key: string; setup: { motion: unknown[]; foundMotion?: { ask: { key: string } } } };
+      const run = async (how: 'same' | 'build changed' | 'find first' | 'rows kept'): Promise<unknown> => {
+        made.length = 0;
+        let doc: Doc = { key: 'k1', setup: { motion: how === 'rows kept' ? [{ role: 'roller', bodies: [9] }] : [] } };
+        const m2 = new Measurer(model, CEIL);
+        await m2.prepare(setup);
+        hangs = true;
+        const known = new Map<string, never>();
+        const log: string[] = [];
+        const wanted: Promise<void>[] = [];
+        const seek = (): Promise<void> => {
+          const io: import('../src/robotImport/ui/foundSearch').SeekIO = {
+            doc: () => doc as never,
+            inputs: async (d) => ({ key: (d as unknown as Doc).key, setup, search: { kind: 'motion', n: 7 } as never }),
+            got: (k) => ((x) => (x && 'kind' in (x as object) ? x : undefined))(known.get(k)),
+            ...(how === 'rows kept' ? { have: (d) => d.setup.motion ?? [] } : {}),
+            ask: (x) => fb.askOnce(known, x, () => m2.find(x.setup, x.search), (y) => void wanted.push(fb.lateWanted(io, y).then(async (yes) => void (log.push(`late ${yes}`), yes && (await seek()))))),
+            land: (_d, _f, x) => ((doc = { ...doc, setup: { motion: row(1), foundMotion: { ask: { key: x.key } } } }), log.push('landed')),
+            failed: () => log.push('failed'),
+          };
+          return fb.seekFound(io);
+        };
+        await seek();
+        hangs = false;
+        if (how === 'build changed') doc.key = 'k2';
+        if (how === 'find first') await seek();
+        made[0].wake?.();
+        await tick(20);
+        await Promise.all(wanted);
+        m2.dispose();
+        return log;
+      };
+      const got = { same: await run('same'), changed: await run('build changed'), find: await run('find first'), rows: await run('rows kept') };
+      check('import D2: an answer after the ceiling lands if it is still what the document asks for (its own search, or the one with the player\'s rows kept), nowhere if the build changed since, and once; Find works after the ceiling', end && J2(got.same) === '["failed","late true","landed"]' && J2(got.changed) === '["failed","late false"]' && J2(got.find) === '["failed","landed"]' && J2(got.rows) === '["failed","late true","landed"]', J2([end, got]));
+      const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8');
+      check('import D2: the editor lands an answer after the ceiling (source pins): every moving parts search, and the build read off a new import the player has not changed', /askOnce\(known, x, \(\) => e\.findMoving\(mdl, x\.setup, x\.search\)/.test(ed) && /\.then\(\(yes\) => yes && void seek\(next\)\)/.test(ed) && /history\?\.past\.length\) update\(\(d\) => \(current\(d\) \? buildAgain\(d\) : d\), 'auto'\)/.test(ed) && J2(fb.buildAgain({ cadBuild: [], setup: { motion: [], foundMotion: {}, motionFinder: 9, up: '+z' } } as never)) === '{"setup":{"up":"+z"}}' && !!fb.buildAgain({ editId: 'x', cadBuild: [], setup: {} } as never).cadBuild);
     } finally {
       if (hadWorker) g.Worker = realWorker;
       else delete g.Worker;
@@ -55637,7 +55740,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   // then searched again with the kept rows, then every thing stamped as landed
   // the searches' keys, for the trips with edits away (I3): a list with one is a Find's when it lands again. Off elsewhere
   let keyed = false;
-  const askOf = (lv: Lv, twin: boolean): { ask?: { key: string } } => (keyed ? { ask: { key: `${lv} ${twin}` } } : {});
+  const askOf = (lv: Lv, twin: boolean): { ask?: { key: string; twin: boolean } } => (keyed ? { ask: { key: `${lv} ${twin}`, twin } } : {});
   const carryTo = (R: Robot, t: T, lv: Lv, to: Lv, key?: string): T => {
     const L = levels.get(R)!;
     const readAt = (a: number) => L[AT.indexOf(a)].read;
@@ -56775,6 +56878,130 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     check('import I3: an axle changed at Full, then put back as found after a trip, is a found row at Light, and a launcher switch there leaves its links as one made at Full does', s1.lv === 1 && s1.t.motion.every((g) => me.rowTag(g) === 'found') && s2[0] === s2[1] && s2[3].twin, J([s1.t.motion.map((g) => me.rowTag(g)), s2[0], s2[1]]));
     for (const [what, k] of Object.entries(kept4)) check(`import I3: ${what} is the same after changes at each Detail in turn with launcher switches as with all of them made here`, k[0] === k[1], J([k[0], k[1]]));
     check('import I3: a link to a row with no part is kept through a launcher switch at the other Detail', s3[0] === s3[1] && s3[2].t.motion.some((g) => g.follows && !s3[2].t.motion[g.follows.group].bodies.length || g.rideOn !== undefined && !s3[2].t.motion[g.rideOn].bodies.length), J([s3[0], s3[1]]));
+    // D1 (ROUND D): WHAT THE PLAYER REMOVED UNDER ONE LAUNCHER CHOICE IS WHAT IS REMOVED ON COMING BACK TO IT. The one
+    // turret's row holds parts of both halves of the double one, more of one than of the other
+    {
+      const fb = await import('../src/robotImport/ui/foundSearch');
+      const frozen = await import('./robot-import/shareFile1220');
+      const one: Row[] = me.canonRows([{ role: 'roller', bodies: [1], found: true }, { role: 'turret', bodies: [2, 3, 4, 5, 6], found: true }, { role: 'flywheel', bodies: [7], rideOn: 1, found: true }] as Row[]);
+      const two: Row[] = me.canonRows([{ role: 'roller', bodies: [1], found: true }, { role: 'turret', bodies: [2, 3, 4, 8], found: true }, { role: 'turret', bodies: [5, 6, 9], found: true }, { role: 'flywheel', bodies: [7], rideOn: 1, found: true }, { role: 'flywheel', bodies: [10], rideOn: 2, found: true }] as Row[]);
+      // `whole`: both halves are in the one turret's row whole
+      let whole = false;
+      const list = (n: number): Row[] => (n === 2 ? two : n ? one : one.slice(0, 1)).map((g) => ({ ...g, bodies: whole ? g.bodies.filter((b) => b !== 8 && b !== 9) : [...g.bodies] }));
+      type Y = { t: T; n: number };
+      const found = (n: number) => ({ motion: list(n), ask: { key: `${n}`, twin: n === 2, turrets: n } });
+      const at = (n: number): Y => ({ t: { motion: list(n), foundMotion: found(n) }, n });
+      const seen = (y: Y): string => J([(y.t.removedRows ?? []).map((r) => J([{ ...r.row, rideOn: undefined }, r.label ?? '', !!r.under])).sort(), y.t.motion.map((g) => J([g.role, g.bodies, me.rowTag(g)])).sort(), y.t.notMoving ?? []]);
+      // as the editor's switch lands (its rows searched again), as a list lands under rows changed since, and on a robot
+      // with no list, whose rows say nothing of the launcher
+      const by: Record<string, (y: Y, n: number) => Y> = {
+        switch: (y, n) => {
+          const sw = em.launcherSwitch('biobuzz', spec(y.n === 2), spec(n === 2), y.t.motion, y.t.removedRows, y.t.foundMotion?.motion)!;
+          return { n, t: me.edits.land(y.t, em.withLauncherRows(sw.kept, finder(list(n), sw.kept, y.t.notMoving ?? [])), found(n)) };
+        },
+        list: (y, n) => ({ n, t: me.edits.landCarried(y.t, [], found(n)) }),
+        'no list': (y, n) => {
+          const { foundMotion: _f, ...bare } = y.t;
+          const sw = em.launcherSwitch('biobuzz', spec(y.n === 2), spec(n === 2), bare.motion, bare.removedRows)!;
+          const d = fb.specDoc({ setup: { ...base0, ...bare }, spec: spec(y.n === 2) } as never, {}, n === 2);
+          return { n, t: me.edits.land(me.trustOf(d.setup), em.withLauncherRows(sw.kept, finder(list(n), sw.kept, bare.notMoving ?? [])), found(n)) };
+        },
+      };
+      const wrong: string[] = [];
+      const removed = (y: Y): string => J((y.t.removedRows ?? []).map((r) => J([r.row.role, r.row.bodies, r.row.foundAs ?? '', r.row.aimDeg ?? '', r.label ?? ''])).sort());
+      const drop = (y: Y, b: number): Y => ({ ...y, t: me.edits.remove(y.t, y.t.motion.findIndex((g) => g.bodies.includes(b)), `Row ${b}`)! });
+      for (const [how, go] of [...Object.entries(by), ...Object.entries(by).map(([k, f]) => [`${k}, whole`, f] as const)])
+        for (const from of [2, 1])
+          for (const rows of from === 2 ? [[2], [5], [2, 5], [5, 2], [10], [5, 7]] : [[2], [7], [2, 7]]) {
+            whole = how.endsWith('whole');
+            let y = at(from);
+            if (rows[0] !== 10 && rows.length === 1 && from === 2) y = { ...y, t: me.edits.set(y.t, { motion: ml.setAim(y.t.motion, y.t.motion.findIndex((g) => g.bodies.includes(rows[0])), 40) }) };
+            for (const r of rows) y = drop(y, r);
+            const [was, all] = [removed(y), seen(y)];
+            const there = go(y, 3 - from);
+            const back = go(there, from);
+            if (removed(back) !== was || (!how.startsWith('no list') && seen(back) !== all)) wrong.push(`${how} ${from} ${J(rows)}: ${seen(back)} not ${all}`);
+            // twice over is the same as once
+            if (removed(go(go(back, 3 - from), from)) !== was) wrong.push(`${how} ${from} ${J(rows)} twice`);
+            // saved there and opened again, by this build, and read by the one before
+            const file = share.setupAsStored(em.savedSetup({ ...base0, ...there.t } as Setup0));
+            const open = share.coerceImportSetup(JSON.parse(J(file))) as Setup0;
+            if (J(open.removedRows) !== J(there.t.removedRows) || !share.isImportSetup(JSON.parse(J(file))) || !frozen.isImportSetup(JSON.parse(J(file)))) wrong.push(`${how} ${from} ${J(rows)} in a file`);
+            const d = fb.specDoc({ setup: open, spec: spec(there.n === 2) } as never, {}, from === 2);
+            const again = go({ n: there.n, t: me.trustOf(d.setup) }, from);
+            if (whole && from === 2 && rows.length === 2 && rows[0] < 7 && rows[1] < 7 && (there.t.removedRows ?? []).length !== 1) wrong.push(`${how} ${J(rows)}: ${removed(there)} there`);
+            if (removed(again) !== was) wrong.push(`${how} ${from} ${J(rows)} saved, opened, back: ${removed(again)} not ${was}`);
+          }
+      // no turret at all between (a fixed launcher), and one removed under each choice
+      for (const [b, w] of [[2, false], [5, false], [2, true], [5, true]] as const) {
+        whole = w;
+        const y = drop(at(2), b);
+        if (removed(by.list(by.list(by.list(y, 0), 1), 2)) !== removed(y)) wrong.push(`none, one, two ${b}`);
+        const half = by.switch(drop(at(1), 2), 2);
+        const s = by.switch(drop(half, half.t.motion.some((g) => g.bodies.includes(2)) ? 2 : 5), 1);
+        if (!removed(s).includes(JSON.stringify(JSON.parse(removed(drop(at(1), 2)))[0]))) wrong.push(`one of each, back on one: ${removed(s)}`);
+        const e = by.switch(s, 2);
+        if ((e.t.removedRows ?? []).length !== 2 || e.t.motion.some((g) => g.role === 'turret')) wrong.push(`one of each, two: ${seen(e)}`);
+        // both halves are in the one turret's row: that row is all there is to restore
+        if (whole && s.t.removedRows?.length !== 1) wrong.push(`one of each, one row on one: ${removed(s)}`);
+        // the one turret removed with a half already removed before it
+        const f = drop(by.list(by.list(y, 0), 1), b === 2 ? 5 : 2);
+        const own1 = f.t.removedRows!.find((r) => r.row.bodies.includes(b === 2 ? 5 : 2) && !r.under)!;
+        const f1 = by.switch(by.switch(f, 2), 1);
+        if (!f1.t.removedRows?.some((r) => J(r.row.bodies) === J(own1.row.foundAs?.bodies ?? own1.row.bodies) || J(r.row.bodies) === J(own1.row.bodies))) wrong.push(`one after a half: ${removed(f1)} without ${J(own1.row)}`);
+      }
+      whole = false;
+      // a removed row changed first: its change is there on coming back
+      for (const [how, go] of Object.entries(by)) {
+        const y0 = at(2);
+        const y = drop({ ...y0, t: me.edits.pick(y0.t, y0.t.motion.findIndex((g) => g.bodies.includes(5)), [9], true) }, 5);
+        const back = go(go(y, 1), 2);
+        if (removed(back) !== removed(y) || J(back.t.notMoving) !== J(y.t.notMoving)) wrong.push(`${how}, changed: ${seen(back)} not ${seen(y)}`);
+      }
+      check('import D1: a row removed under one launcher choice is the row removed on coming back to it, with its parts, name and turn: either half of a double turret, both, a single one; after a switch, a list landing under later edits, a robot with no list, a save and a fixed launcher between', wrong.length === 0, `${wrong.length}: ${wrong.slice(0, 3).join(' | ')}`);
+      // ... at another Detail, in a file that carries what is this device's alone, and with a part of it deleted
+      keyed = true;
+      {
+        const half = (y: S): number => y.t.motion.findIndex((g) => key(y, g) === 'turret:12,20');
+        const y0 = act(start(), ['switch', 0, 0], 0, 0)!;
+        const y1 = act(act(y0, ['remove', half(y0), 0], half(y0), 0)!, ['switch', 0, 0], 0, 0)!;
+        const y2 = act(step(R, y1, ['detail', 0, 0])!, ['switch', 0, 0], 0, 0)!;
+        const r1 = y1.t.removedRows![0];
+        const open = share.withoutCarry({ ...base0, removedRows: [{ ...r1, under: r1.under!.map((u) => ({ ...u, rec: { ...u.rec, row: { ...u.rec.row, was: { from: [] } } } })) }] } as never) as Setup0;
+        const cut = em.deleteBodies({ setup: { ...base0, ...y1.t }, spec: spec(false) } as never, [20], false).setup.removedRows;
+        const n = [[true, true], [false, true], [false, false]].map(([twin, turret]) => me.turretsOf(fb.foundOf([], { setup: base0, spec: spec(false) } as never, undefined, { key: 'k', setup: base0, search: { kind: 'motion', twin, turret } } as never).ask));
+        const got = [y2.lv, y2.t.removedRows?.map((r) => key(y2, r.row)), J(open).includes('"was"'), r1.under?.[0].rec.row.bodies, cut?.[0].under?.[0].rec.row.bodies, n];
+        check('import D1: what was removed under another launcher choice is carried to another Detail, loses a deleted part, and a file never keeps what is this device\'s alone in it; a list says how many turrets it was looked for with', J(got) === J([1, ['turret:12,20'], false, [12, 20], [12], [2, 1, 0]]), J(got));
+      }
+      // ... and among random edits, at either Detail
+      let off2 = 0;
+      let say2 = '';
+      let some = 0;
+      // (those removed under this launcher: another's are here only as what they are in this list)
+      const own2 = (y: S): boolean[] => (y.t.removedRows ?? []).map((r) => !r.under || r.under[0].turrets === (y.twin ? 2 : 1));
+      const gone2 = (y: S): string[] => (y.t.removedRows ?? []).map((r) => J([key(y, r.row), r.label ?? '', r.row.aimDeg ?? '']));
+      for (let q = 0; q < 600; q++) {
+        let y = start();
+        const did: string[] = [];
+        for (let k = Math.floor(next() * 8); k >= 0; k--) {
+          const o = (k % 3 ? [ACTS[Math.floor(next() * ACTS.length)], Math.floor(next() * 50), Math.floor(next() * 50)] : [q % 2 ? 'switch' : 'remove', Math.floor(next() * 50), 0]) as Act;
+          const n = y.t.motion.length;
+          const z = n ? act(y, o, o[1] % n, o[2] % n) : null;
+          if (z) (y = fold(z)), did.push(`${o[0]}(${o[1]},${o[2]})`);
+          if (k === 4 && q % 3 === 0) (y = step(R, y, ['detail', y.lv ? 1 : 0, 0])!), did.push('detail');
+        }
+        const all = own2(y).every(Boolean);
+        const was = gone2(y).filter((_, k) => own2(y)[k]).sort();
+        if (was.length) some++;
+        const back = act(act(y, ['switch', 0, 0], 0, 0)!, ['switch', 0, 0], 0, 0)!;
+        const now = gone2(back).sort();
+        if (all ? J(now) === J(was) : was.every((r) => now.includes(r))) continue;
+        off2++;
+        say2 ||= `${did.join(' ')}: ${J(now)} not ${J(was)}`;
+      }
+      keyed = false;
+      check(`import D1: 600 seeded edit sequences, then a launcher switch and back: the same rows are removed (${some} with a removed row)`, off2 === 0 && some > 300, `${off2} failed; ${say2}`);
+    }
     // C3: A ROBOT SAVED WITHOUT ITS LIST (its search failed) IS ONE SAVED BEFORE THE LIST EXISTED: Clear gives the rows as
     // found, and no row is left empty but the player's own
     {
@@ -57496,7 +57723,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     // launcher switch, another build choice) is `seek`'s, which searches `foundInputs`' setup and message, built from `foundBasis`; `search`
     // is only the build's; a carry set as a search ends starts the next, and a failure ends it
     check('import phase 4: every path that fills the list as found goes through the one search, on the fresh import\'s setup and message, and a carry never outlives it (source pins)',
-      (ed.match(/void seek\(/g) ?? []).length === 4 && (ed.match(/seekOnce\(\{/g) ?? []).length === 2 && (ed.match(/\.findMoving\(/g) ?? []).length === 2 && /e\.findMoving\(mdl, x\.setup, x\.search\)/.test(ed) && /const b = foundBasis\(d\);/.test(ed) &&
+      (ed.match(/void seek\(/g) ?? []).length === 5 && (ed.match(/seekOnce\(\{/g) ?? []).length === 2 && (ed.match(/\.findMoving\(/g) ?? []).length === 2 && /e\.findMoving\(mdl, x\.setup, x\.search\)/.test(ed) && /const b = foundBasis\(d\);/.test(ed) &&
         (ed.match(/ search\(\{ kind: 'build'/g) ?? []).length === 2 && !/ search\(\{ kind: 'motion'/.test(ed) && /if \(engRef\.current && cur\?\.model === model && cur\.doc\.carry\) setSeekAgain/.test(ed) && /failed: \(\) => update\(landFailed, 'auto'\),/.test(ed) &&
         (ed.match(/return landFound\(d, free, x, aimMemo\.current\);/g) ?? []).length === 2 && !/motionSearch/.test(ed));
   }

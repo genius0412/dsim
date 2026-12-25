@@ -458,6 +458,16 @@ function rowThrough(g: MotionGroup, map: ReadonlyMap<number, readonly number[]>,
   return out;
 }
 
+/** a record with these as removed under another launcher choice (`RemovedRow.under`), less any with no part here */
+function underAt(r: RemovedRow, under: RemovedRow['under']): RemovedRow {
+  const left = under?.filter((u) => u.rec.row.bodies.length);
+  if (!left?.length && !r.under) return r;
+  const out = { ...r };
+  if (left?.length) out.under = left;
+  else delete out.under;
+  return out;
+}
+
 /** a removed row's record through the map: the row, and its links named by parts */
 function recordThrough(r: RemovedRow, map: ReadonlyMap<number, readonly number[]>, lost: Set<number>): RemovedRow {
   const quiet = new Set<number>();
@@ -467,7 +477,7 @@ function recordThrough(r: RemovedRow, map: ReadonlyMap<number, readonly number[]
   if (r.foundFollows) out.foundFollows = { ...r.foundFollows, bodies: through(map, r.foundFollows.bodies, quiet) };
   if (r.foundRideOn) out.foundRideOn = through(map, r.foundRideOn, quiet);
   if (r.inbound) out.inbound = r.inbound.map((x) => ({ ...x, bodies: through(map, x.bodies, quiet) }));
-  return out;
+  return underAt(out, r.under?.map((u) => ({ ...u, rec: recordThrough(u.rec, map, quiet) })));
 }
 
 /** the hood through the map; none when its pin or every part is gone */
@@ -1008,7 +1018,10 @@ function carryRecord(rec: RemovedRow, ctx: CarryCtx, live: ReadonlySet<number>):
   // which of its parts a live row holds is asked now, never of the record as it came: that row may be gone since
   const shared = cur.shared ? split(mapAt(ctx, ctx.D), cur.shared).live : [];
   const asRecOf = (h: unknown): RemovedRow => ('row' in (h as object) ? (h as RemovedRow) : { ...rec, row: homeRow(h as MotionGroup, rec.row) });
-  const noted = (o: RemovedRow, was: CarryWas | undefined, exact: boolean): RemovedRow => {
+  // what was removed under another launcher is asked of the record as it is now: a switch since rewrote it
+  const tags = (u: RemovedRow['under']): string => JSON.stringify(u?.map((x) => [x.turrets, x.rec.row.role]));
+  const noted = (o0: RemovedRow, was: CarryWas | undefined, exact: boolean): RemovedRow => {
+    const o = exact && tags(o0.under) === tags(rec.under) ? o0 : underAt(o0, rec.under?.map((u) => ({ ...u, rec: withRecordRefs(u.rec, recordRefsThrough(recordRefs(u.rec, new Set()), mapAt(ctx, ctx.D)).live) })));
     const links: Record<string, unknown> = {};
     for (const k of [...LINK_LISTS, 'inbound'] as const) {
       const v = k === 'inbound' ? o.inbound?.filter((x) => x.bodies.length) : o[k];
@@ -1211,7 +1224,7 @@ export function carryDetail(s: ImportSetup, ctx: CarryCtx): ImportSetup {
   if (out.foundMotion) {
     const { ask, ...fm } = out.foundMotion;
     const held = new Set([...(out.motion ?? []).flatMap((g) => g.bodies), ...recs.flatMap((r) => r.row.bodies), ...(out.notMoving ?? [])]);
-    out.foundMotion = { ...fm, motion: withoutEmpty(fm.motion.map((g) => ({ ...g, bodies: g.bodies.filter((b) => held.has(b)) }))), ask: { ...(ask?.twin !== undefined ? { twin: ask.twin } : {}), ...(ask?.build !== undefined ? { build: ask.build } : {}), carried: true, at: ctx.E } };
+    out.foundMotion = { ...fm, motion: withoutEmpty(fm.motion.map((g) => ({ ...g, bodies: g.bodies.filter((b) => held.has(b)) }))), ask: { ...(ask?.twin !== undefined ? { twin: ask.twin } : {}), ...(ask?.turrets !== undefined ? { turrets: ask.turrets } : {}), ...(ask?.build !== undefined ? { build: ask.build } : {}), carried: true, at: ctx.E } };
   }
   // a part the player's things hold is theirs, not a row's that only waits for the search (two bodies there can be one
   // here, and the other way round)
