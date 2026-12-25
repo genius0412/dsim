@@ -192,6 +192,18 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
   fail-open and never sets `budget`. Match-end writes (`scrubName`, `scrubSpecNames`) stay fail-open on
   purpose: nobody is there to tell. **Any new public, unthrottled route that moderates a name must pass
   `probe: true`; any new route that stores a name must refuse on `r.budget`.**
+- ⚠️ **EVERY NAME IS CHECKED WHEN IT IS WRITTEN, INCLUDING THE FIRST ONE** (2026-12-24). `ensureProfile`
+  stored the sign-up token's name (or the EMAIL when it had none) with no check, so a slur typed as the
+  account name went public. It goes through `firstHandle` now, which fails CLOSED to "Player": an address,
+  a refused name, or one nobody could check. The hosted model's own `flagged` also misses one-word
+  spellings, so a hate score of 0.25 refuses too (`HATE_REFUSE`, measured over every live name).
+- **THE LIST REACHES OLD NAMES ONLY THROUGH THE SWEEP** (`server/db/nameSweep.ts`,
+  `POST /api/admin/name-sweep`, admin or `ADMIN_SECRET`): a dry run lists the stored display names,
+  usernames and record robot / team names the list refuses; `apply=1` renames, clears and rewrites them,
+  audited. Local list only, and never automatic: a person reads the dry run first. Run it after every
+  change to `MODERATION_BLOCKLIST`. Stored replays are cleaned as they are read (`cleanStoredSpec`).
+- ⚠️ **A `-word` ENTRY IS AN EXCEPTION** (a given name containing a starred word). A server older than
+  2026-12-24 reads it as a word to BLOCK: deploy the code first, then set the list.
 - **The Ko-fi webhook token is compared as two sha256 digests with `timingSafeEqual`**
   (`server/api.ts`), so the compare takes the same time wherever the strings differ; a non-string token
   is a 401.

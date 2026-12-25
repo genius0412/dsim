@@ -26844,6 +26844,17 @@ const dumperSetup = (): RobotSetup => {
   check('blocklist: a whole-word entry does NOT fire inside a longer word, and a team number is not a word', wrong.length === 0, wrong.join(' | '));
   check('blocklist: a STARRED entry does fire inside a longer word (that is what the star is for)', hit('xxquafflexx') && !hit('xxzorpxx'));
   check('blocklist: digits alone never complete a starred word ("Team 455" is not three letters)', !blocklistHit(parseBlocklist('*teamass'), 'Team 455'));
+  // THE 2026-12-24 EVASIONS (each one is the shape of a name that was live on production)
+  const evaded = ['zorp12808', '12808zorp', 'zorp67', 'zo\u200brp', 'z\u043erp', 'ZOR\u0420', 'z*rp', 'zo*p', 'quafffle', 'qu*ffle'];
+  const evadedMissed = evaded.filter((n) => !hit(n));
+  check('blocklist: digits as separators, invisible and lookalike letters, and masked letters all still hit', evadedMissed.length === 0, evadedMissed.join(' | '));
+  const single = parseBlocklist('*snarg, *blib');
+  check('blocklist: ONE doubled letter does not hide a starred entry', blocklistHit(single, 'snaarg') && blocklistHit(single, 'xsnnargx'));
+  check('blocklist: 6 and 9 read as g, 1 as l', blocklistHit(single, 'snar9') && blocklistHit(single, 'snar6bot') && blocklistHit(single, 'b1ib'));
+  check('blocklist: a run of four digits is a team number, never letters', !blocklistHit(parseBlocklist('*nogab'), 'n09481') && blocklistHit(parseBlocklist('*nogab'), 'n09ab'));
+  check('blocklist: a word really written in Cyrillic is not half-read as Latin', !blocklistHit(parseBlocklist('*opa'), '\u0420\u043e\u0440\u0430\u0448'));
+  const exc = parseBlocklist('*snarg, -snargeld');
+  check('blocklist: an exception lets the innocent longer word through, and only that word', exc.size === 1 && !blocklistHit(exc, 'Ann Snargeld') && blocklistHit(exc, 'snargeld snarg') && blocklistHit(exc, 'snargbot'));
   // and the file that must never hold the words does not grow a default list
   const blSrc = readFileSync(pathResolve('server', 'blocklist.ts'), 'utf8');
   check('blocklist: the matcher ships NO built-in entries (the list is a runtime secret)', !/parseBlocklist\(\s*['"`]/.test(blSrc) && /envVar\('MODERATION_BLOCKLIST'\)/.test(readFileSync(pathResolve('server', 'moderation.ts'), 'utf8')));

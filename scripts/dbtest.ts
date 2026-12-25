@@ -47,6 +47,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
  */
 process.env.MODERATION_API_KEY = 'dbtest';
 process.env.MODERATION_API_URL = 'http://moderation.invalid/v1/moderations';
+// the local list too, in a made-up vocabulary (never a real word: server/blocklist.ts)
+process.env.MODERATION_BLOCKLIST = '*quaffle, -quafflebury';
 globalThis.fetch = (async (_url: unknown, init: { body: string }) => ({
   ok: true,
   json: async () => ({
@@ -89,6 +91,9 @@ function adapt(db: PGlite): DbPool {
     connect: async () => ({ query: query as DbPool['query'], release: () => {} }),
   };
 }
+
+/** does a record's config still carry the fixture word? */
+const locallyRefused = (config: unknown): boolean => /quaffle/i.test(JSON.stringify(config));
 
 async function main(): Promise<void> {
   const db = new PGlite();
@@ -8146,6 +8151,48 @@ async function main(): Promise<void> {
 
     setPoolForTests(adapt(db));
     await db2.close();
+  }
+
+  // ------------------------------------------------ names: sign-up and the stored-name sweep
+  {
+    const { sweepNames } = await import('../server/db/nameSweep');
+    const handleOf = async (id: string) => (await repo.getProfile(id))?.handle ?? null;
+    await repo.ensureProfile('nm-list', 'Big Quaffle');
+    await repo.ensureProfile('nm-model', 'SLUR person');
+    await repo.ensureProfile('nm-mail', 'someone@example.com');
+    await repo.ensureProfile('nm-ok', 'Ann Quafflebury');
+    check('⚠️ names: a sign-up name on the list, or refused by the model, is stored as Player', (await handleOf('nm-list')) === 'Player' && (await handleOf('nm-model')) === 'Player');
+    check('names: an email address is never a display name', (await handleOf('nm-mail')) === 'Player');
+    check('names: an ordinary sign-up name is kept', (await handleOf('nm-ok')) === 'Ann Quafflebury');
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('down'); }) as unknown as typeof fetch;
+    await repo.ensureProfile('nm-down', 'Unchecked Name');
+    globalThis.fetch = realFetch;
+    check('names: a sign-up name nobody could check is not stored', (await handleOf('nm-down')) === 'Player');
+    await repo.ensureProfile('nm-ok', 'Big Quaffle', true);
+    check('names: an existing profile keeps its name', (await handleOf('nm-ok')) === 'Ann Quafflebury');
+
+    // names from before the list, written straight to the tables
+    await db.query(`update profiles set handle = 'quaffle king' where user_id = 'nm-list'`);
+    await db.query(`update profiles set username = 'cleanname' where user_id = 'nm-list'`);
+    await db.query(`update profiles set username = 'xxquaffle1' where user_id = 'nm-ok'`);
+    await db.query(
+      `insert into records (user_id, mode, drivetrain, score, balance_version, config)
+       values ('nm-ok', 'solo', 'mecanum', 5, 1, $1::jsonb)`,
+      [JSON.stringify({ spec: { name: 'Quaffle bot', teamName: 'Fine Team', width: 17 }, partnerSpec: { name: 'Fine', teamName: 'quaffles' } })],
+    );
+    const configOf = async () => (await db.query<{ config: { spec: Record<string, unknown>; partnerSpec: Record<string, unknown> } }>(`select config from records where user_id = 'nm-ok'`)).rows[0].config;
+    const dry = await sweepNames({ apply: false, adminId: 'mod' });
+    check('sweep: a dry run names the accounts and record names', dry.accounts.length === 2 && dry.recordNames.slice().sort().join() === 'Quaffle bot,quaffles', JSON.stringify(dry));
+    check('sweep: ...and writes nothing', !dry.applied && (await handleOf('nm-list')) === 'quaffle king' && (await configOf()).spec.name === 'Quaffle bot');
+    const done = await sweepNames({ apply: true, adminId: 'mod' });
+    const cfg = await configOf();
+    check('sweep: a refused display name becomes the clean @username, a refused @username is cleared', (await handleOf('nm-list')) === 'cleanname' && (await repo.getProfile('nm-ok'))?.username === null && (await handleOf('nm-ok')) === 'Ann Quafflebury');
+    check('sweep: record names are replaced and nothing else in the build moves', done.recordRows === 2 && !locallyRefused(cfg) && cfg.spec.teamName === 'Fine Team' && cfg.spec.width === 17 && cfg.partnerSpec.name === 'Fine' && cfg.partnerSpec.teamName === '', JSON.stringify(cfg));
+    const log = (await db.query<{ action: string; detail: { from?: string } }>(`select action, detail from admin_audit where admin_id = 'mod' and (note = 'name sweep' or action = 'records.names.sweep')`)).rows;
+    check('sweep: every change is in the audit log with the old name', log.length === 3 && log.some((l) => l.detail.from === 'quaffle king') && log.some((l) => l.detail.from === 'xxquaffle1'), JSON.stringify(log));
+    const again = await sweepNames({ apply: true, adminId: 'mod' });
+    check('sweep: a second run finds nothing', again.accounts.length === 0 && again.recordNames.length === 0 && again.recordRows === 0);
   }
 
   await db.close();

@@ -1,3 +1,12 @@
+# HANDOFF — 2026-12-24 (name moderation: the gaps the live names came through)
+
+**State: on `alpha`. SERVER CHANGE, no migration. NOT on production.** Gates: server:check, build, bundleaudit, dbtest, test:mm, test:comp, docaudit, bbshard pass. smokeshard has ONE failure that is also on alpha without this change: `importer fold: parts deployed at both ends are two folds`.
+
+- **What was wrong.** Production's key and word list both work. Names got through because the sign-up token's name was stored unchecked (`ensureProfile`), names from before the list were never looked at again, and spelling variants beat both layers. The list also refused real given names.
+- **Built:** `firstHandle` (sign-up names, fails closed to Player, never an email); matcher readings, lookalikes, masks, digit separators and `-word` exceptions (`server/blocklist.ts`); a hate score of 0.25 refuses (`HATE_REFUSE`); `POST /api/admin/name-sweep` for stored names (dry run by default, audited); stored replays cleaned as read. Rules in `docs/area/accounts.md`.
+- **Next, in this order:** port to `main` and deploy; THEN set the extended `MODERATION_BLOCKLIST` (it has `-word` exceptions, which an older server would BLOCK); then the sweep, dry run first.
+- **Known:** competition team names are checked when written but not swept; a word with four digits inside it reads as a team number.
+
 # HANDOFF — 2026-12-20 (the importer after two more real team assemblies, a second turret, and a size tolerance)
 
 **2026-12-20, manual moving-parts editing, Phase 3 ("extensive").** On alpha; build and both suites green. No server, `src/sim`, game sim, version, `MOTION_FINDER` or share-version change.

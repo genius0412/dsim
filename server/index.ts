@@ -32,6 +32,7 @@ import { routeTarget } from './routing';
 import { IMPORTS_OPEN_HERE, SERVER_CHANNEL, advertisedCaps, isAlphaServer } from './channel';
 import { makeAdopter, prodApiBase } from './usernameAdopt';
 import { moderateName } from './moderation';
+import { sweepNames } from './db/nameSweep';
 import { LAN_MODE, enforceLanPolicy } from './lanMode';
 import { LAN_SIGNALLING, LAN_UPLOADS } from './lanUploads';
 import { LanSignalling } from './lanSignal';
@@ -1883,6 +1884,36 @@ const httpServer = createServer((req, res) => {
           res.end(JSON.stringify(r));
         } catch (e) {
           console.error('[recalc] failed:', e);
+          res.writeHead(500, { ...cors, 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: String((e as Error)?.message ?? e) }));
+        }
+        return;
+      }
+      /**
+       * POST /api/admin/name-sweep[?apply=1] — the names ALREADY STORED, against today's word list
+       * (`server/db/nameSweep.ts`). The filter runs when a name is written, so a word added to the
+       * list never reached a name from before it. Without `apply` it writes nothing and lists what
+       * it would change: read that list, add a `-word` exception for a false hit, then apply.
+       */
+      if (req.method === 'POST' && u.pathname === '/api/admin/name-sweep') {
+        const secretOk =
+          !!process.env.ADMIN_SECRET && u.searchParams.get('secret') === process.env.ADMIN_SECRET;
+        if (!isAdmin && !secretOk) {
+          res.writeHead(403, cors);
+          res.end('forbidden');
+          return;
+        }
+        if (!dbEnabled) {
+          res.writeHead(503, cors);
+          res.end('database disabled');
+          return;
+        }
+        try {
+          const r = await sweepNames({ apply: u.searchParams.get('apply') === '1', adminId: actor });
+          res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+          res.end(JSON.stringify(r));
+        } catch (e) {
+          console.error('[name-sweep] failed:', e);
           res.writeHead(500, { ...cors, 'content-type': 'application/json' });
           res.end(JSON.stringify({ ok: false, error: String((e as Error)?.message ?? e) }));
         }
