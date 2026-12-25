@@ -337,8 +337,14 @@ export const SIM_VERSION = 7;
  *      end, moves with the bar's own point rather than the chassis's centre, and holds an element
  *      crossing at up to `BB_INTAKE_CROSS_MAX`). Walls, robots and the field meet the same planes. An
  *      imported robot keeps its CAD's plates and the old grip. 2026-12-25, `alpha`.
+ *  17  BIOBUZZ, a standard robot's declared height is real: the launcher stands on an upper body
+ *      (`bbBodyLift`), so it releases 1.15 to 6.65 in higher, and in 3D the body is solid from the low
+ *      deck up (`bbUpperBody`, `bbMechEnvelopes`). The dial is 14 to 18 with 16 for an unset height
+ *      (was 12 to 18, and 14). A replay from before it has `RobotSpec.bbLowDeck` on every robot, in
+ *      every game (`stampReplayRules`), and the height it was recorded at. An imported robot steps
+ *      bit-identically. 2026-12-25, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 17).
+ *  LEDGER NOTES (comment only; the next patch is 18).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -354,7 +360,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 16;
+export const SIM_PATCH = 17;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */

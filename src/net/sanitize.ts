@@ -144,6 +144,15 @@ export function sanitizeReplay(raw: unknown, game?: GameId): Replay | null {
   // replay sanitized against DECODE's envelope comes back as a different robot.
   const replayGame: GameId = isGameId(r.game) ? r.game : (game ?? 'decode');
 
+  /**
+   * An upload is a FRESH recording (a practice save, a LAN host's archive), and an UNSTAMPED
+   * one comes from a site build that ran `SIM_PATCH` 1 before the recorder stamped it: the
+   * rule was live on the site from 2026-09-27 08:34:35Z, the stamp one deploy later. A
+   * pre-patch build would be a tab left open since before then. So absent reads 1 here, and
+   * only here — a stored replay read back through `getReplay` keeps its own column.
+   */
+  const patch = typeof r.patch === 'number' && Number.isFinite(r.patch) ? Math.max(0, Math.round(r.patch)) : 1;
+
   if (!Array.isArray(r.setups) || r.setups.length < 1 || r.setups.length > 4) return null;
   const setups: RobotSetup[] = [];
   const seen = new Set<number>();
@@ -158,7 +167,11 @@ export function sanitizeReplay(raw: unknown, game?: GameId): Replay | null {
     seen.add(id);
     // the SAME coercion `createWorld` runs, so a stored setup can never spawn a robot the
     // builder would not have offered
-    setups.push(coerceSetup({ ...(raws as RobotSetup), id }, replayGame));
+    const setup = coerceSetup({ ...(raws as RobotSetup), id }, replayGame);
+    // ...but at the size it was RECORDED at: a limit raised since must not resize an old robot
+    const recorded = (raws as RobotSetup).spec;
+    if (recorded && typeof recorded === 'object') setup.spec = simModuleFor(replayGame).recordedSpec?.(setup.spec, recorded, patch) ?? setup.spec;
+    setups.push(setup);
   }
 
   // tracks: flat number arrays keyed by a robot id that exists in `setups`, each a whole
@@ -185,14 +198,7 @@ export function sanitizeReplay(raw: unknown, game?: GameId): Replay | null {
         ? Math.round(r.balanceVersion)
         : 0,
     sim: typeof r.sim === 'number' && Number.isFinite(r.sim) ? Math.round(r.sim) : undefined,
-    /**
-     * An upload is a FRESH recording (a practice save, a LAN host's archive), and an UNSTAMPED
-     * one comes from a site build that ran `SIM_PATCH` 1 before the recorder stamped it: the
-     * rule was live on the site from 2026-09-27 08:34:35Z, the stamp one deploy later. A
-     * pre-patch build would be a tab left open since before then. So absent reads 1 here, and
-     * only here — a stored replay read back through `getReplay` keeps its own column.
-     */
-    patch: typeof r.patch === 'number' && Number.isFinite(r.patch) ? Math.max(0, Math.round(r.patch)) : 1,
+    patch,
     game: replayGame,
     // AN ENUM, not a passthrough: `physics` reaches `createWorld` the moment anyone watches
     // this back, and anything that is not the one known non-default value must come out

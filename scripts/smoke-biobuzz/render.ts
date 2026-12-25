@@ -65,6 +65,9 @@ import {
   tileSeamPolyline,
   tileTone,
 } from '../../src/games/biobuzz/scene/renderTiles';
+import { intakeClearanceChecks, intakePoseChecks } from './intakeClear';
+import { bbIntakePlan, bbVectorLines } from '../../src/games/biobuzz/intakeWheels';
+import { Y_ARM, Y_LUG, type BbIntakeLay } from '../../src/games/biobuzz/scene/renderIntakeLay';
 import { drawBiobuzzField, snapTapeGroup } from '../../src/games/biobuzz/drawField';
 // the CAD loader's own DOM-free exports — the AprilTag bitmap, the ID table the manual sets, and
 // the creased-normal pass. Importing a `scene/` module here is fine: this is a script, not the
@@ -108,7 +111,6 @@ import { bbFlowerInReach, bbFootprint, bbMouths, bbPlacePointLocal, bbRobotSolid
 import { chassis3dShapes } from '../../src/games/biobuzz/sim3d/bodies';
 import {
   BB_END_BAR_INSET,
-  BB_END_BAR_H,
   BB_FRONT_ARROW_T,
   BB_FRONT_INK,
   BB_REAR_INK,
@@ -116,6 +118,8 @@ import {
   bbChassisKeepOuts,
   bbEndBarSegments,
   bbFrontMarks,
+  bbMarkDeck,
+  bbBodyRun,
   type BbKeepOut,
 } from '../../src/games/biobuzz/parts';
 import { coerceBiobuzzSpec } from '../../src/games/biobuzz/coerce';
@@ -123,9 +127,8 @@ import { BB_FLOWER_PLATE_OUTLINE, BB_PRESETS } from '../../src/games/biobuzz/con
 import { cadFlowerRings } from '../../src/games/biobuzz/sim3d/fieldColliders';
 import { BB_STARTER_BOTS } from '../../src/games/biobuzz/presets';
 import { BB_SCORE_MODES } from '../../src/games/biobuzz/mounts';
-import { BB_TOP_CAP_Z, bbTopCapBand, bbTopCapSegments } from '../../src/games/biobuzz/scene/renderRobots';
 import { BB_INTAKE_KINDS, bbIntakeKindOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
-import { bbRollerLines, drawBiobuzzIntakeReach } from '../../src/games/biobuzz/drawRobot';
+import { drawBiobuzzIntakeReach } from '../../src/games/biobuzz/drawRobot';
 import {
   BB_BOX_TUBE_ARM_T,
   BB_BOX_TUBE_ARM_W,
@@ -216,6 +219,7 @@ import {
   BB_TURRET_PITCH_REST,
   BB_TURRET_PLATE_TOP_Z,
   BB3_HEIGHT_DEFAULT,
+  bbBodyLift,
   BB3_HEIGHT_MAX,
   BB3_HEIGHT_MIN,
   BB3_MOUTH_SLOT_Z,
@@ -227,7 +231,6 @@ import {
 // geometry were signed off by a lane that could only grep the source — see its own header, and
 // the SHOOTER block below.
 import {
-  BB_ROLLER_CLEAR,
   BB_ROLLER_RIBS,
   BB_SIGN_DIGIT_H,
   BB_SIGN_H,
@@ -247,6 +250,7 @@ import {
   buildDriveWheel,
   buildEndPlates,
   buildFrame,
+  bbDeckMark,
   buildFrontMarks,
   buildIntake,
   buildRobotGroup,
@@ -276,40 +280,46 @@ import {
   bbSidePlate,
   pocketSize,
 } from '../../src/games/biobuzz/scene/renderRobots';
-// ── the bay under the deck (gfx/robot-detail Stage 2, 2026-10-11), a block of its own. Its chunk
-// registers itself with `renderRobots.ts` as it loads (`bbRegisterBay`), so importing it here is
-// what puts the bay on every High robot this lane builds ──
-import { BB_DRIVE_MOTOR, bbInnerHalfWidth, bbPanLength, buildFixedShooter as bayBuildFixedShooter } from '../../src/games/biobuzz/scene/renderRobots';
+// ── the body and what is in it. The High chunk registers itself with `renderRobots.ts` as it loads
+// (`bbRegisterBay`), so importing it here is what dresses every High robot this lane builds ──
 import {
-  BB_BAY_CEILING,
-  BB_BAY_FLOOR,
-  BAY_LINER_T,
-  bbBayHit,
-  bbBayLayout,
-  bbBayShapes,
-  bbBayShown,
-  bbInnerPlateLands,
-  bbUnderDeckObstacles,
-  type BbBayShape,
-} from '../../src/games/biobuzz/scene/renderBay';
+  BB_BODY_LAP,
+  BB_BODY_T,
+  BB_BODY_TOP_T,
+  BB_DRIVE_MOTOR,
+  type BbBodyBox,
+  bbBodyBoxes,
+  bbBodyLayout,
+  bbBodyPlates,
+  bbStageAt,
+  bbPodTop,
+  bbTopPlate,
+  boxesHit,
+  buildFixedShooter as bayBuildFixedShooter,
+} from '../../src/games/biobuzz/scene/renderRobots';
+import '../../src/games/biobuzz/scene/renderBay';
+import { bbUpperBody, bbUpperDeckZ } from '../../src/games/biobuzz/config';
 import { applyRobotSurfaces, revertRobotSurfaces } from '../../src/games/biobuzz/scene/renderSurfaceRobots';
 import { ROBOT_FAMILY_FINISH as BAY_FAMILY_FINISH } from '../../src/games/biobuzz/graphics/finishes';
 // ── the robot-detail review fixes (gfx/robot-detail, 2026-10-11), a block of their own ──
-import { BB_CAP_SCREW_H, BB_CAP_SCREW_R, bbCapFasteners, bbDeckWindows, bbStandoffs } from '../../src/games/biobuzz/scene/kitChassis';
+import { bbStandoffs } from '../../src/games/biobuzz/scene/renderKitChassis';
 import { poseHeld } from '../../src/games/biobuzz/scene/renderKit';
+import { BB_HOOD_COMPRESSION } from '../../src/games/biobuzz/config';
+import type { ShotWheel } from '../../src/games/biobuzz/scene/renderKitShooter';
+import { deflectorChecks } from './deflectorKit';
 import { shooterKitChecks } from './shooterKit';
-import { bbShotWheel, poseHood } from '../../src/games/biobuzz/scene/renderRobots';
+import { poseHood } from '../../src/games/biobuzz/scene/renderRobots';
+import { bbCounterRollers } from '../../src/games/biobuzz/scene/renderShotHeads';
 import { bbRampEdgeOf } from '../../src/games/biobuzz/mechs';
 import { bbFixedPitch } from '../../src/games/biobuzz/robot';
-import { SANDBOX_SHOTS } from '../../src/sim/sandbox';
-import { bbBayLayoutKey } from '../../src/games/biobuzz/scene/renderBay';
+import { SANDBOX_SHOT_PHYSICS, SANDBOX_SHOTS } from '../../src/sim/sandbox';
 import { loadOptionalChunk, optionalChunkFailed } from '../../src/optionalChunks';
 // ── the High mechanisms (gfx/robot-detail, 2026-10-10), a block of their own ──
 import { turretRadius as bbTurretRadiusForDetail } from '../../src/games/biobuzz/mounts';
 import { BB_TURRET_RING_H as BB_RING_H_FOR_DETAIL } from '../../src/games/biobuzz/config';
 import { lengthLimits } from '../../src/sim/drivetrain';
 import { BB_MOUNT_POSITIONS, bbMouthFrame, turretLocal, type BbMountPos } from '../../src/games/biobuzz/mounts';
-import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbMuzzleLocal } from '../../src/games/biobuzz/robot';
+import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbMuzzleLocal, bbMuzzleZ } from '../../src/games/biobuzz/robot';
 import { BB_FIXED_HOOD_MAX_DEG, BB_FIXED_HOOD_MIN_DEG } from '../../src/games/biobuzz/config';
 import { INTAKE_RAIL_T } from '../../src/config';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
@@ -460,6 +470,7 @@ import {
   type QualityGovernor,
 } from '../../src/games/biobuzz/graphics/auto';
 import { coerceExtremeTrial, extremeTrialFor, setGraphicsSetting, type ExtremeTrial, type GraphicsState } from '../../src/games/biobuzz/graphics/settings';
+import '../../src/games/biobuzz/scene/renderTurretRest';
 import { GPU_TIMER_SLOTS, createGpuTimer } from '../../src/games/biobuzz/scene/renderGpuTimer';
 import {
   BASE_RIG,
@@ -501,8 +512,8 @@ import type { CameraRoom } from '../../src/games/biobuzz/scene/renderCameras';
 import { BB_HIVE_X as SIGHT_HIVE_X } from '../../src/games/biobuzz/config';
 import { ORBIT_RADIUS_MAX as CAM_ORBIT_RADIUS_MAX, createCameras as createSweepCameras } from '../../src/games/biobuzz/scene/renderCameras';
 import { Renderer } from '../../src/render/renderer';
-import type { RobotSpec, World } from '../../src/types';
-import { mkWorld, type Check } from './harness';
+import type { Artifact, RobotSpec, World } from '../../src/types';
+import { mkWorld, setup, type Check } from './harness';
 // COSMETICS (Day 4, `docs/cosmetics-plan.md`) — the 2D halo/decal helpers are DOM-free, so they
 // are checked directly against a stub context, same as the tape probe above.
 import { drawDecal, drawRobot as drawDecodeRobot, ROBOT_TRIM } from '../../src/render/drawRobot';
@@ -527,6 +538,24 @@ import { probeBoxFor, probeGains } from '../../src/games/biobuzz/scene/renderSur
 import { floorEdit } from '../../src/games/biobuzz/scene/renderSurfaceField'; // the tile joint (2026-10-10)
 // -- IMPORTED ROBOTS (robot import, rendering lane), in their own import block ----------------
 import { buildBiobuzzRobots, updateBiobuzzRobots } from '../../src/games/biobuzz/scene/renderRobots';
+import '../../src/games/biobuzz/scene/renderImportedRobot'; // a lazy chunk: it registers itself, like the bay
+import {
+  importHooks,
+  lateForTests,
+  lateKey,
+  lateSettled,
+  loadImports,
+  onLateChange,
+  registerImports,
+  loadShots,
+  registerShots,
+  shotHeads,
+  withDecals,
+} from '../../src/games/biobuzz/scene/renderLate';
+import { wantsEnvMaps } from '../../src/games/biobuzz/scene/renderEnvironment';
+import { bbRegisterBay } from '../../src/games/biobuzz/scene/renderRobots';
+import { dressRobot, poseHeld } from '../../src/games/biobuzz/scene/renderKit';
+import { brokenBox, brokenRing, motorCan, wheelPlate } from '../../src/games/biobuzz/scene/renderKitShapes';
 import {
   IMPORTED_MESH_TEMPLATE_CAP,
   cloneImportedMesh,
@@ -649,6 +678,167 @@ async function importedSettleProbe(): Promise<{ afterMesh: string; afterNone: st
   return { afterMesh, afterNone, immediate };
 }
 const IMPORT_SETTLE = await importedSettleProbe();
+
+/** LOW WITH NO BAY, as Low runs it: it never fetches the chunk, so nothing it builds may call one of the bay's
+ *  shapes. Before every other build, or a merged part High already cached would answer for it. */
+const LOW_NO_BAY = ((): { builds: number; bad: string[] } => {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  const bad: string[] = [];
+  let builds = 0;
+  bbRegisterBay(null as never);
+  try {
+    const sandbox = (['flat', 'topspin', 'deflector'] as const).flatMap((shot) =>
+      (['turret', 'twinturret', 'fixed'] as const).map((kind) => coerceSpec({ ...BB_DEFAULT_SPEC, name: `${shot} ${kind}`, sandbox: { shot }, bbMech: { launcher: { kind, mount: kind === 'turret' ? 'center' : kind === 'fixed' ? 'front' : 'left', mount2: 'right', hoodDeg: 45 } } }, BB_DEFAULT_SPEC, 'biobuzz')),
+    );
+    const drives = (['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly', 'omni'] as const).map((drivetrain) => coerceSpec({ ...BB_DEFAULT_SPEC, name: drivetrain, drivetrain }, BB_DEFAULT_SPEC, 'biobuzz'));
+    for (const spec of [...BB_PRESETS.map((s) => coerceBiobuzzSpec(s as RobotSpec)), ...BB_STARTER_BOTS.map((s) => coerceBiobuzzSpec(s as RobotSpec)), ...drives, ...sandbox]) {
+      builds++;
+      try {
+        disposeRobotGroup(buildRobotGroup(spec, 1, 'red', 'low'));
+      } catch (e) {
+        bad.push(`${spec.name}: ${String(e)}`);
+      }
+    }
+  } finally {
+    bbRegisterBay({ dress: dressRobot, held: poseHeld, brokenBox, brokenRing, wheelPlate, motorCan });
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
+  }
+  return { builds, bad };
+})();
+
+/**
+ * THE IMPORTED ROBOT'S CHUNK, LANDING LATE AND NOT AT ALL. The lane has the chunk registered from its
+ * first import, so this takes it away, drives a load by hand and puts it back. At module load because the
+ * waits are what is tested; `importedChunkChecks` asserts.
+ */
+interface ImportSeen { key: string; meshes: string[] }
+async function importedChunkProbe(): Promise<{ wait: ImportSeen; other: number; pending: boolean; landed: ImportSeen; told: number; tries: number; reloads: boolean; gone: ImportSeen; hull: number[]; back: ImportSeen }> {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  const chunk = importHooks()!;
+  const undo = lateForTests();
+  try {
+    const spec = coerceSpec({ ...BB_DEFAULT_SPEC, imported: { v: 1, id: '1a2b3c4d5e6f7a8e', hull: IMPORT_FIXTURE_HULL, heightIn: IMPORT_FIXTURE_HEIGHT } }, BB_DEFAULT_SPEC, 'biobuzz');
+    const world = createBiobuzzWorld('free', 5, [
+      { id: 0, alliance: 'red', spec, assists: {} as never, startIndex: 0 },
+      { id: 1, alliance: 'blue', spec: coerceBiobuzzSpec(BB_DEFAULT_SPEC), assists: {} as never, startIndex: 1 },
+    ]);
+    const robots = buildBiobuzzRobots();
+    const see = (id = 0): ImportSeen => {
+      updateBiobuzzRobots(robots, world);
+      const meshes: string[] = [];
+      robots.group.getObjectByName(`robot:${id}`)!.traverse((o) => void ((o as THREE.Mesh).isMesh && meshes.push(o.name)));
+      return { key: lateKey(spec), meshes };
+    };
+    // ON ITS WAY
+    let land = (): void => {};
+    let told = 0;
+    const off = onLateChange(() => told++);
+    void loadImports(() => new Promise<void>((r) => (land = () => (registerImports(chunk), r()))), 0);
+    const wait = see();
+    const other = see(1).meshes.length;
+    let settled = false;
+    const all = lateSettled([spec]).then(() => (settled = true));
+    await new Promise<void>((r) => setTimeout(r, 0));
+    const pending = !settled;
+    land();
+    await all;
+    const landed = see();
+    const seenTold = told;
+    // NEVER
+    lateForTests();
+    let tries = 0;
+    let reloads = false;
+    await loadImports(() => {
+      tries++;
+      return Promise.reject(new Error('Failed to fetch dynamically imported module: https://x/assets/renderImportedRobot-ab.js')).catch((e: unknown) => {
+        // what `main.tsx` asks from Vite's event, which fires inside the import's own catch
+        if (!optionalChunkFailed(e)) reloads = true;
+        throw e;
+      });
+    }, 0);
+    await lateSettled([spec]);
+    const gone = see();
+    const block = robots.group.getObjectByName('robot:0:block');
+    const b = block ? new THREE.Box3().setFromObject((block as THREE.Mesh).clone()) : new THREE.Box3();
+    // back, on a page where it does land: the block goes, and nothing of it is left behind
+    registerImports(chunk);
+    const back = see();
+    off();
+    robots.dispose();
+    return { wait, other, pending, landed, told: seenTold, tries, reloads, gone, hull: [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z], back };
+  } finally {
+    undo();
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
+  }
+}
+const IMPORT_CHUNK = await importedChunkProbe();
+
+/** whose a failed load is, with nothing in flight and with the bay in flight. Read before the lane, whose own
+ *  synchronous calls leave a load of the CAD balls in flight */
+const BAY_FAILURE = ((): { idle: boolean; during: boolean[] } => {
+  const chromium = new TypeError('Failed to fetch dynamically imported module: https://playdsim.com/assets/renderBay-CXTSjxJQ.js');
+  const other = new TypeError('Failed to fetch dynamically imported module: https://playdsim.com/assets/GraphicsSection-Ab12Cd34.js');
+  const safari = new TypeError('Importing a module script failed.');
+  const idle = !optionalChunkFailed(chromium) && !optionalChunkFailed(safari);
+  let release: () => void = () => undefined;
+  const pending = loadOptionalChunk('renderBay', () => new Promise<void>((r) => (release = r)));
+  const during = [optionalChunkFailed(chromium), optionalChunkFailed(other), optionalChunkFailed(safari)];
+  release();
+  void pending;
+  return { idle, during };
+})();
+
+/** THE SANDBOX HEADS' CHUNK, on the same terms: late, then not at all, for each style and detail. */
+type ShotSeen = { what: string; wait: number; landed: boolean; tries: number; plain: boolean };
+async function shotChunkProbe(): Promise<ShotSeen[]> {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  const chunk = shotHeads()!;
+  const undo = lateForTests();
+  const out: ShotSeen[] = [];
+  try {
+    for (const shot of ['flat', 'topspin', 'deflector'] as const)
+      for (const kind of ['turret', 'fixed'] as const) {
+        lateForTests();
+        const mk = (s: string): RobotSpec => coerceSpec({ ...BB_DEFAULT_SPEC, sandbox: { shot: s }, bbMech: { launcher: { kind, mount: kind === 'fixed' ? 'front' : 'center', hoodDeg: 45 } } }, BB_DEFAULT_SPEC, 'biobuzz');
+        const spec = mk(shot);
+        const see = (s: RobotSpec): string => {
+          const g = buildRobotGroup(s, 1, 'red', 'low');
+          const names: string[] = [];
+          g.traverse((o) => void ((o as THREE.Mesh).isMesh && names.push(`${o.name} ${(o as THREE.Mesh).geometry.getAttribute('position').count}`)));
+          disposeRobotGroup(g);
+          return names.join();
+        };
+        const standard = see(mk('backspin'));
+        let land = (): void => {};
+        void loadShots(() => new Promise<void>((r) => (land = () => (registerShots(chunk), r()))), 0);
+        const wait = lateKey(spec) === 'wait' ? see(spec).length : -1;
+        const all = lateSettled([spec]);
+        land();
+        await all;
+        const own = see(spec);
+        const landed = lateKey(spec) === '' && own.length > 0 && own !== standard;
+        lateForTests();
+        let tries = 0;
+        await loadShots(() => (tries++, Promise.reject(new Error('Failed to fetch dynamically imported module: https://x/assets/renderShotHeads-ab.js'))), 0);
+        await lateSettled([spec]);
+        out.push({ what: `${shot} ${kind}`, wait, landed, tries, plain: lateKey(spec) === 'plain' && see(spec) === standard });
+      }
+    return out;
+  } finally {
+    undo();
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
+  }
+}
+const SHOT_CHUNK = await shotChunkProbe();
+// the decals' painter: in before the lane, which builds synchronously, or its load would sit in flight
+let DECAL_PAINTER = false;
+await withDecals(() => void (DECAL_PAINTER = true));
 
 function walkTs(dir: string): string[] {
   const out: string[] = [];
@@ -1960,11 +2150,13 @@ export function renderChecks(check: Check): void {
   robotOverlapChecks(check);
   robotDetailChecks(check);
   intakeClearanceChecks(check);
+  intakePoseChecks(check);
   robotMechanismDetailChecks(check);
   robotBayChecks(check);
   robotReviewFixChecks(check);
   robotKitChecks(check);
   sandboxHeadChecks(check);
+  deflectorChecks(check);
   shooterKitChecks(check);
   frontBackChecks(check);
   hoodPlateChecks(check);
@@ -1972,6 +2164,9 @@ export function renderChecks(check: Check): void {
   driverEyeChecks(check);
   turretDrawChecks(check);
   importedRobotChecks(check);
+  importedChunkChecks(check);
+  shotChunkChecks(check);
+  lateBayChecks(check);
   fixedShooterChecks(check);
   retiredVenueChecks(check);
   modelVenueChecks(check);
@@ -2068,6 +2263,87 @@ function fixedShooterChecks(check: Check): void {
       moves.some(([x, y]) => Math.abs(x - axis.x) < 1e-9 && Math.abs(y - axis.y) < 1e-9) && !moves.some(([x, y]) => x === 2 && y === -3),
       JSON.stringify({ axis, moves: moves.slice(-4) }),
     );
+  }
+}
+
+/**
+ * THE IMPORTED ROBOT'S CHUNK (`renderLate.ts`): never another robot in its place while it is on its
+ * way, built the frame after it lands, its own hull as a block when it is not coming, and no static import
+ * that would fold it (or the garage's turntable) back into the scene chunk.
+ */
+function shotChunkChecks(check: Check): void {
+  check(`robot/bay chunk: a Low robot is built without it, on ${LOW_NO_BAY.builds} builds`, LOW_NO_BAY.builds > 15 && LOW_NO_BAY.bad.length === 0, LOW_NO_BAY.bad.join('; '));
+  const bad = SHOT_CHUNK.filter((s) => s.wait !== 0 || !s.landed || s.tries !== 3 || !s.plain);
+  check(`shot chunk: until it lands a robot with a sandbox head is not drawn; then it is its own, or after three failed tries the standard head, on ${SHOT_CHUNK.length} builds`, SHOT_CHUNK.length === 6 && bad.length === 0, JSON.stringify(bad));
+  check('decal chunk: it lands and paints', DECAL_PAINTER);
+  // `renderKit.ts` and `renderKitShooter.ts` are the bay's, so High has the heads with it
+  const LAZY = ['renderShotHeads', 'renderReticle', 'renderGpuTimer', 'renderEnvMaps', 'renderElementsGlb', 'renderMinimap', 'renderDecal', 'renderKitShapes', 'renderTurretRest', 'renderDeflector'];
+  const OWN = [...LAZY, 'renderBay', 'renderKit', 'renderKitShooter', 'renderKitIntake', 'renderKitChassis', 'renderPreview'];
+  const statics = readdirSync(SCENE_DIR)
+    .filter((f) => f.endsWith('.ts') && !OWN.includes(f.slice(0, -3)))
+    .filter((f) => codeLines(join(SCENE_DIR, f)).some((l) => new RegExp(`from\\s+'\\./(${LAZY.join('|')})'`).test(l) && !/import type/.test(l)));
+  check('lazy scene chunks: the sandbox heads and what only some settings or robots draw are reached only through import()', statics.length === 0, statics.join(', '));
+}
+function importedChunkChecks(check: Check): void {
+  const p = IMPORT_CHUNK;
+  check('import chunk: until it lands an import is drawn as nothing at all, and the robot beside it whole', p.wait.key === 'wait' && p.wait.meshes.length === 0 && p.other > 20, `${p.wait.key}: ${p.wait.meshes.join(', ')}; the other ${p.other}`);
+  check('import chunk: the first frame after it lands builds the import, and a preview is told', p.landed.meshes.includes('robot:0:hull:0') && p.told >= 1, `${p.landed.meshes.length} meshes, told ${p.told}`);
+  check('import chunk: assetsSettled waits for it (an export and the menu stage draw after that)', p.pending);
+  const hb = polyBounds(coerceImported({ v: 1, id: '1a2b3c4d5e6f7a8e', hull: IMPORT_FIXTURE_HULL, heightIn: IMPORT_FIXTURE_HEIGHT })!.hull);
+  const want = [hb.minX, hb.maxX, hb.minY, hb.maxY, 0.5, IMPORT_FIXTURE_HEIGHT];
+  check(
+    'import chunk: a failed load is tried three times without a page reload, then the import is one block, its own hull to its own height',
+    p.tries === 3 && !p.reloads && p.gone.meshes.join() === 'robot:0:block' && p.hull.every((v, i) => Math.abs(v - want[i]) < 1e-6),
+    JSON.stringify({ tries: p.tries, reloads: p.reloads, gone: p.gone, hull: p.hull, want }),
+  );
+  check('import chunk: a block is replaced like any other build', p.back.meshes.includes('robot:0:hull:0') && !p.back.meshes.includes('robot:0:block'));
+  const LAZY = ['renderImportedRobot', 'renderImported', 'renderPreview'];
+  const statics = readdirSync(SCENE_DIR)
+    .filter((f) => f.endsWith('.ts') && !LAZY.includes(f.slice(0, -3)))
+    .filter((f) => new RegExp(`from\\s+'\\./(${LAZY.join('|')})'`).test(readFileSync(join(SCENE_DIR, f), 'utf8')));
+  const src = (f: string): string => readFileSync(join(SCENE_DIR, f), 'utf8');
+  check(
+    'import chunk: it and the garage preview are reached only through import(), and the import chunk as an optional one',
+    statics.length === 0 && src('renderLate.ts').includes("import('./renderImportedRobot')") && src('renderLate.ts').includes("fetchLate('renderImportedRobot', ") && /async function fetchLate\([^}]*await loadOptionalChunk\(name, load\)/.test(src('renderLate.ts')) && src('renderScene.ts').includes("import('./renderPreview')"),
+    statics.join(', '),
+  );
+  const pv = src('renderPreview.ts');
+  const card = readFileSync(join(BIOBUZZ_DIR, 'Preview3D.tsx'), 'utf8');
+  check(
+    'import chunk: a saved robot\'s picture is taken after its import can be drawn, or the card would keep a blank one',
+    /async ready\(spec\?: RobotSpec\): Promise<void> \{[^}]*s && lateSettled\(\[s\]\),[^}]*\]\);\s*await warmUp\(\);/.test(pv) && card.indexOf('await scene.ready(req.spec);') > 0 && card.indexOf('await scene.ready(req.spec);') < card.indexOf('scene.capture(THUMB_CAPTURE_PX'),
+  );
+}
+
+/** A HIGH ROBOT BUILT BEFORE THE BAY'S CHUNK LANDS is the Low one, whole: some of High's own shapes are in
+ *  that chunk (`renderKitShapes.ts`), so nothing High may be built without it. */
+function lateBayChecks(check: Check): void {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  const bay = { dress: dressRobot, held: poseHeld, brokenBox, brokenRing, wheelPlate, motorCan };
+  const sig = (g: THREE.Object3D): string => {
+    const out: string[] = [];
+    g.traverse((o) => void ((o as THREE.Mesh).isMesh && out.push(`${o.name} ${(o as THREE.Mesh).geometry.getAttribute('position').count}`)));
+    return out.join();
+  };
+  try {
+    const bad: string[] = [];
+    const specs = [...BB_PRESETS, ...BB_STARTER_BOTS].map((s) => coerceBiobuzzSpec(s as RobotSpec));
+    specs.push(coerceSpec({ ...BB_DEFAULT_SPEC, imported: { v: 1, id: '1a2b3c4d5e6f7a8f', hull: IMPORT_FIXTURE_HULL, heightIn: IMPORT_FIXTURE_HEIGHT } }, BB_DEFAULT_SPEC, 'biobuzz'));
+    for (const spec of specs) {
+      const low = buildRobotGroup(spec, 1, 'red', 'low');
+      const high = buildRobotGroup(spec, 1, 'red', 'high');
+      bbRegisterBay(null as never);
+      const early = buildRobotGroup(spec, 1, 'red', 'high');
+      bbRegisterBay(bay);
+      if (sig(early) !== sig(low) || sig(high) === sig(low)) bad.push(spec.name);
+      for (const g of [low, high, early]) disposeRobotGroup(g);
+    }
+    check(`robot/bay chunk: a High robot built before the chunk lands is the Low robot, on ${specs.length} builds`, bad.length === 0, bad.join(', '));
+  } finally {
+    bbRegisterBay(bay);
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }
 }
 
@@ -2353,8 +2629,8 @@ function importedRobotChecks(check: Check): void {
 
     // ── THE PREVIEW keys and re-keys the same way (source checks: it has no DOM here) ────────
     const previewSrc = readFileSync(join(SCENE_DIR, 'renderPreview.ts'), 'utf8');
-    check('imported 3D preview: setSpec keys on bbSpecKey + alliance + the mesh state, and re-keys itself when a mesh lands',
-      previewSrc.includes('${bbSpecKey(next)}|${nextAlliance}|${importedMeshKey(next)}') && /onImportedMeshChange\(/.test(previewSrc));
+    check('imported 3D preview: setSpec keys on bbSpecKey + alliance + what has landed of the import, and re-keys itself when more does',
+      previewSrc.includes('${bbSpecKey(next)}|${nextAlliance}|${lateKey(next)}') && /onLateChange\(/.test(previewSrc));
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }
@@ -2365,14 +2641,11 @@ function importedRobotChecks(check: Check): void {
  * front and which is back in game. This is especially confusing in a symmetric robot in 3D").
  *
  * `bbFrontMarks`' header (`parts.ts`) is the design; this proves the two renderers actually draw
- * it and draw the SAME thing. The case the report is about is the one this sweeps: a `frontback`
+ * it. The case the report is about is the one this sweeps: a `frontback`
  * sweeper with a `center` turret is mirror-symmetric, so nothing else on the robot says which way
  * it points.
  *
- * ⚠️ IT ASSERTS THE MARKS ARE NOT COLLIDERS, the same way `endPlateChecks` does: they sit inside
- * the chassis box in x/y and only stand above the deck, so neither solve grows for them.
- *
- * ⚠️ AND IT ASSERTS THERE IS NO AMBER ANYWHERE ON THE ROBOT (owner, 2026-09-22: "what is this ugly
+ * ⚠️ IT ASSERTS THERE IS NO AMBER ANYWHERE ON THE ROBOT (owner, 2026-09-22: "what is this ugly
  * ass yellow and black beams rendered in 3D? It is awful and does not fit FTC"). The rear's
  * hazard stripes are gone; this is the check that keeps them gone, in both renderers and in the
  * shared geometry, rather than trusting that nobody re-adds a "clearer" version of them.
@@ -2416,74 +2689,44 @@ function frontBackChecks(check: Check): void {
     }
   }
 
-  // ---- 3D: the nodes exist, they are on the ends they name, and they grow nothing -----------
-  for (const [L, W] of [[13.5, 13.5], [18, 18], [17.5, 13.5]] as const) {
+  // ---- 3D: one small arrow, painted on the plate it lies on, and no bars (owner, 2026-12-25: parts
+  // that hold nothing) ------------------------------------------------------------------------
+  let drawn = 0;
+  let builds = 0;
+  const off: string[] = [];
+  for (const [L, W] of [[10, 10], [13.5, 13.5], [18, 18], [17.5, 13.5]] as const) {
     for (const mount of ['front', 'back', 'side', 'frontback'] as const) {
-      const spec: RobotSpec = { ...BB_DEFAULT_SPEC, ...SYMMETRIC, intakeMount: mount, length: L, width: W };
-      const tag = `${L}x${W}/${mount}`;
-      const nodes = buildFrontMarks(spec, ID);
-      for (const n of nodes) n.updateMatrixWorld(true);
-      const names = nodes.map((n) => n.name).sort();
-      check(
-        `front/back 3D ${tag}: exactly the three mark nodes exist — no legacy nose box, no hazard ribs`,
-        JSON.stringify(names) ===
-          JSON.stringify([`robot:${ID}:front:arrow`, `robot:${ID}:front:bar`, `robot:${ID}:rear:bar`]),
-        names.join(','),
-      );
-
-      const boxOf = (name: string) => {
-        const n = nodes.find((x) => x.name === `robot:${ID}:${name}`);
-        return n ? new THREE.Box3().setFromObject(n) : null;
-      };
-      const front = boxOf('front:bar');
-      const rear = boxOf('rear:bar');
-      const arrow = boxOf('front:arrow');
-      if (!front || !rear || !arrow) continue;
-
-      const hl = L / 2;
-      check(
-        `front/back 3D ${tag}: the light bar is at +x and flush with the front rail`,
-        front.min.x > 0 && Math.abs(front.max.x - hl) < 1e-6,
-        `x[${front.min.x.toFixed(3)}, ${front.max.x.toFixed(3)}] vs hl ${hl}`,
-      );
-      check(
-        `front/back 3D ${tag}: the rear rail is at −x and flush with the rear rail`,
-        rear.max.x < 0 && Math.abs(rear.min.x + hl) < 1e-6,
-        `x[${rear.min.x.toFixed(3)}, ${rear.max.x.toFixed(3)}]`,
-      );
-      // FULL WIDTH is the property that survives occlusion — a mark narrow enough to hide behind
-      // a turret is the nose box this replaced. A side mouth's arm roots stand 0.15 in over each
-      // end of both bars (the diagonal is high there, 2026-10-11), so there each bar stops 0.26 short
-      for (const [name, b] of [['light bar', front], ['rear rail', rear]] as const) {
-        check(
-          `front/back 3D ${tag}: the ${name} spans most of the chassis width`,
-          b.max.y - b.min.y >= W - 2 * BB_END_BAR_INSET - (mount === 'side' ? 0.6 : 0) - 1e-6,
-          `${(b.max.y - b.min.y).toFixed(2)} in of ${W}`,
-        );
-      }
-      check(
-        `front/back 3D ${tag}: the deck arrow POINTS FORWARD — apex ahead of its own base`,
-        arrow.max.x > arrow.min.x && Math.abs(arrow.max.x - (bbFrontMarks(spec).arrow?.apex ?? NaN)) < 1e-6,
-        `x[${arrow.min.x.toFixed(3)}, ${arrow.max.x.toFixed(3)}]`,
-      );
-      // NOT A COLLIDER — inside the frame box both solves already treat as solid, and above the
-      // deck. Same ruling as the end plates.
-      const frame3d = chassis3dShapes(spec, BB3_HEIGHT_DEFAULT)[0];
-      for (const n of nodes) {
-        const b = new THREE.Box3().setFromObject(n);
-        check(
-          `front/back 3D ${tag}: ${n.name} stays inside the chassis compound's own frame box`,
-          b.min.x >= -frame3d.hx - 1e-6 && b.max.x <= frame3d.hx + 1e-6 &&
-            b.min.y >= -frame3d.hy - 1e-6 && b.max.y <= frame3d.hy + 1e-6 &&
-            b.min.z >= BB_DECK_Z - 1e-6 && b.max.z <= BB3_HEIGHT_DEFAULT + 1e-6,
-          `x[${b.min.x.toFixed(2)},${b.max.x.toFixed(2)}] y[${b.min.y.toFixed(2)},${b.max.y.toFixed(2)}] z[${b.min.z.toFixed(2)},${b.max.z.toFixed(2)}]`,
-        );
+      for (const at of ['center', 'front', 'back', 'left'] as const) {
+        const spec = coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, ...SYMMETRIC, intakeMount: mount, length: L, width: W, bbMech: { ...BB_DEFAULT_SPEC.bbMech!, launcher: { kind: 'turret', mount: at, hoodDeg: 60 }, lift: null } } as RobotSpec);
+        const who = `${L}x${W}/${mount}/${at}`;
+        builds++;
+        const nodes = buildFrontMarks(spec, ID);
+        const a = bbDeckMark(spec);
+        if (nodes.length !== (a ? 1 : 0) || nodes.some((n) => n.name !== `robot:${ID}:front:arrow`)) off.push(`${who}: ${nodes.map((n) => n.name).join()}`);
+        if (!a) continue;
+        drawn++;
+        if (!(a.apex > a.base && a.apex <= bbMarkDeck(spec)[1])) off.push(`${who}: points back`);
+        // every sample of it is over metal: inside the plate's outline, and in no pocket or bore
+        const top = bbTopPlate(spec, 'high');
+        const has = (P: readonly (readonly [number, number])[], x: number, y: number): boolean =>
+          P.reduce((c, p, i) => {
+            const q = P[(i + 1) % P.length];
+            return p[1] > y !== q[1] > y && x < ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]) + p[0] ? !c : c;
+          }, false);
+        for (let i = 0; i <= 6; i++) for (let j = -6; j <= 6; j++) {
+          const x = a.base + ((a.apex - a.base) * i) / 6.01 + 1e-4;
+          const y = a.cy + (a.half * (1 - i / 6.01) * j) / 6.01;
+          if (!has(top.outline, x, y) || [...top.pockets, ...top.bores].some((P) => has(P, x, y))) off.push(`${who}: hangs at ${x.toFixed(2)},${y.toFixed(2)}`);
+          if (bbChassisKeepOuts(spec).some((k) => k.what === 'turretRing' && Math.hypot(x - k.cx, y - k.cy) < k.r!)) off.push(`${who}: under a ring`);
+        }
       }
     }
   }
+  check('front/back 3D: the only mark is one arrow pointing forward, painted on metal and clear of every ring', off.length === 0, off.slice(0, 4).join(' | '));
+  check('front/back 3D: ...and at least 3 builds in 4 have it', drawn >= builds * 0.75, `${drawn} of ${builds}`);
   check(
     'front/back 3D: NOTHING on a robot is emissive — the front bar is matte white, a robot part never glows (owner, 2026-09-27)',
-    ['renderRobots.ts', 'renderBay.ts', 'renderKit.ts'].every((f) => !/emissive/.test(readFileSync(join(SCENE_DIR, f), 'utf8').replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ''))),
+    ['renderRobots.ts', 'renderBay.ts', 'renderKit.ts', 'renderImportedRobot.ts'].every((f) => !/emissive/.test(readFileSync(join(SCENE_DIR, f), 'utf8').replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ''))),
   );
   check(
     'front/back 3D: the 0.7-in nose box is GONE (it is what the report was about)',
@@ -2533,13 +2776,15 @@ function frontBackChecks(check: Check): void {
       const { rects, tris } = record((c) => drawBiobuzzRobot(c, r, false, [], { x: 0, y: 1 }, world));
       const ink = BB_FRONT_INK.toLowerCase();
 
-      const bar = rects.find((q) => q.style === ink && Math.abs(q.x - m.front.x0) < 1e-6 && Math.abs(q.w - (m.front.x1 - m.front.x0)) < 1e-6);
+      // a bar is one rect, or its pieces where a turret's ring reaches the edge
+      const bars = rects.filter((q) => q.style === ink && Math.abs(q.x - m.front.x0) < 1e-6 && Math.abs(q.w - (m.front.x1 - m.front.x0)) < 1e-6);
+      const bar = bars.length ? { x: bars[0].x, w: bars[0].w, h: Math.max(...bars.map((q) => q.y + q.h)) - Math.min(...bars.map((q) => q.y)) } : null;
       check(`front/back 2D ${mount}: the light bar is filled at the FRONT rail, full width`, !!bar && bar.x > 0 && Math.abs(bar.h - m.front.halfY * 2) < 1e-6, bar ? `x ${bar.x.toFixed(2)} w ${bar.w.toFixed(2)} h ${bar.h.toFixed(2)}` : 'no such rect');
 
       check(
         `front/back 2D ${mount}: a plain rail at the REAR, in the chassis' own dark and with no stripes`,
-        rects.some((q) => q.style === BB_REAR_INK.toLowerCase() && Math.abs(q.x + r.spec.length / 2) < 1e-6) &&
-          rects.filter((q) => q.style === BB_REAR_INK.toLowerCase()).length === 1,
+        rects.some((q) => q.style === BB_REAR_INK.toLowerCase() && Math.abs(q.x - bbMarkDeck(r.spec)[0]) < 1e-6) &&
+          rects.filter((q) => q.style === BB_REAR_INK.toLowerCase()).length === bbEndBarSegments(m.rear).length,
         `${rects.filter((q) => q.style === BB_REAR_INK.toLowerCase()).length} rear fills`,
       );
 
@@ -2606,7 +2851,7 @@ function drawnHeightChecks(check: Check): void {
     return z;
   };
 
-  // ---- the LOW BODY: the frame and the intake assembly both sit under `BB3_CHASSIS_TOP_Z` ----
+  // ---- the frame's top is the upper body's collider's, and the intake sits under its own ----
   {
     let worst = -Infinity;
     let where = '';
@@ -2619,22 +2864,24 @@ function drawnHeightChecks(check: Check): void {
           intakeMount: mount,
           bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: BB_HOOD_DEFAULT_DEG }, lift: null, intake: { kind } },
         });
-        const z = zMax(buildFrame(spec));
-        roller = Math.max(roller, zMax(buildIntake(spec).nodes.flatMap((n) => n.children.filter((c) => /^robot:(sweeper|transfer|sideroller)/.test(c.name) || /:brace:/.test(c.name)))));
-        drive = Math.max(drive, zMax(buildIntake(spec).nodes.flatMap((n) => n.children.filter((c) => /:(plates|drive):/.test(c.name)))));
-        if (z > worst) {
+        const z = zMax(buildFrame(spec)) - bbUpperDeckZ(spec);
+        const nodes = buildIntake(spec).nodes;
+        const named = (re: RegExp): THREE.Object3D[] => nodes.flatMap((n) => (n.updateMatrixWorld(true), n.children.filter((c) => re.test(c.name))));
+        roller = Math.max(roller, zMax(named(/^robot:stage:/)));
+        drive = Math.max(drive, zMax(named(/^robot:(transfer|intake:fixed):/)));
+        if (Math.abs(z) > Math.abs(worst) || worst === -Infinity) {
           worst = z;
           where = `${kind}@${mount}`;
         }
       }
     check(
-      `drawn height: the frame stays under BB3_CHASSIS_TOP_Z (${BB3_CHASSIS_TOP_Z}) — the height the 3D low body is built to`,
-      worst <= BB3_CHASSIS_TOP_Z && worst > BB3_CHASSIS_TOP_Z - 0.6,
-      `tallest drawn chassis part ${worst.toFixed(3)} in (${where})`,
+      'drawn height: the frame tops out at `bbUpperDeckZ`, the height the 3D upper body is built to',
+      Math.abs(worst) < 1e-3,
+      `${worst.toFixed(3)} in off it (${where})`,
     );
-    // The roller's motor and the ramp's servo stand over the mouth, clear of the roller, so they are
-    // above the solid body there (as the roller's flaps were, to 6.5): the numbers, held
-    check('drawn height: ...the roller tops out at 5.95, 0.65 over it, and its motor and plates under 7.0', roller <= 5.951 && drive <= 7, `roller ${roller.toFixed(3)}, plates and drive ${drive.toFixed(3)}`);
+    // The stage swings over the mouth and the second stage turns just inside it, above the solid body
+    // there (as the roller's flaps were, to 6.5): the numbers, held
+    check('drawn height: ...the intake down tops out at 6.8, and what is bolted behind it at 7.0', roller <= 6.8 && drive <= 7, `stage ${roller.toFixed(3)}, behind ${drive.toFixed(3)}`);
   }
 
   // ---- the TURRET: its drawn top and the radius it sweeps about its own ring -----------------
@@ -2658,7 +2905,7 @@ function drawnHeightChecks(check: Check): void {
             const pos = m.geometry.getAttribute('position');
             for (let i = 0; i < pos.count; i++) {
               v.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(m.matrixWorld);
-              worst[which].z = Math.max(worst[which].z, v.z);
+              worst[which].z = Math.max(worst[which].z, v.z - bbBodyLift(spec));
               worst[which].r = Math.max(worst[which].r, Math.hypot(v.x - c.x, v.y - c.y));
             }
           });
@@ -2669,7 +2916,7 @@ function drawnHeightChecks(check: Check): void {
     ] as const) {
       const got = worst[which];
       check(
-        `drawn height: the ${label} turret head fits its own collider cylinder (r ${rc}, top ${zc}) at every mount and chassis size`,
+        `drawn height: the ${label} turret head fits its own collider cylinder (r ${rc}, top ${zc} on the low deck, up with the body) at every mount and chassis size`,
         got.z <= zc && got.r <= rc && got.z > zc - 0.2 && got.r > rc - 0.2,
         `drawn top ${got.z.toFixed(3)} r ${got.r.toFixed(3)}`,
       );
@@ -2740,32 +2987,26 @@ function cosmeticsChecks(check: Check): void {
       return (mesh?.material as THREE.MeshStandardMaterial | undefined)?.color.getHexString();
     };
     check('buildTurret keeps the flywheel at bare SWEEPER black', flywheelHex() === '12161c', String(flywheelHex()));
-    check(
-      'buildTurret takes NO accent argument — the cosmetic cannot reach the flywheel from anywhere',
-      // (2026-10-10: a trailing `detail` level joined `which`; the signature still has no accent)
-      /export function buildTurret\(\s*spec: RobotSpec,\s*mountPos: BbMountPos,\s*which: 0 \| 1 = 0,(?:\s*\/\*\*[^*]*\*\/)?\s*detail: BbWheelDetail = 'high',\s*\): THREE\.Group/.test(
-        readFileSync(join(root, 'src', 'games', 'biobuzz', 'scene', 'renderRobots.ts'), 'utf8'),
-      ),
-    );
     const robotsSrc = readFileSync(join(root, 'src', 'games', 'biobuzz', 'scene', 'renderRobots.ts'), 'utf8');
+    const turret = robotsSrc.slice(robotsSrc.indexOf('export function buildTurret('));
+    check(
+      'buildTurret takes no accent, and its one colour, the printed parts\', goes to a deflector\'s ring and ribs only — the cosmetic cannot reach the flywheel',
+      /^export function buildTurret\(\s*spec: RobotSpec,\s*mountPos: BbMountPos,\s*which: 0 \| 1 = 0,(?:\s*\/\*\*[^*]*\*\/)?\s*detail: BbWheelDetail = 'high',(?:\s*\/\*\*[^*]*\*\/)?\s*print: string = TURRET_RING,\s*\): THREE\.Group/.test(turret) &&
+        (turret.slice(0, turret.indexOf('\n}\n')).match(/^(?!\s*(\/\/|\/?\*)).*\bprint\b.*$/gm) ?? []).map((l) => l.trim()).join('|') === "print: string = TURRET_RING,|if (shot === 'deflector') shotHeads()!.deflector(group, head, spec, which, true, detail, print);",
+    );
     check(
       '...and the wheel mesh is built on a FLAT SWEEPER, not a tint3d of it',
       // (the optional third argument is High's segment count, 2026-10-10)
       /wheelGeometry\(BB_FLYWHEEL_R, fwW(?:, roundSeg\([^)]*\))?\), solidMat\(SWEEPER, 0\.45, 0\.2\)/.test(robotsSrc),
     );
-    // the 2D sprites make the same promise, in both games — one `drawRoller` call each, and the
-    // accent is not what they hand it
-    for (const [game, file] of [
-      ['biobuzz', join(root, 'src', 'games', 'biobuzz', 'drawRobot.ts')],
-      ['chain', join(root, 'src', 'games', 'chain', 'drawRobot.ts')],
-    ] as const) {
-      const src = readFileSync(file, 'utf8');
-      check(
-        `${game}'s 2D turret draws its flywheel on RUBBER_HI, never the cosmetic accent`,
-        src.includes('drawRoller(ctx, 0, gap / 2 - 0.35, 1.5, live, RUBBER_HI, 1.2)') ||
-          src.includes('drawRoller(ctx, 0, gap / 2 - 0.35, 1.5, loaded, RUBBER_HI, 1.2)'),
-      );
-    }
+    // the 2D sprites make the same promise, in both games: a wheel on the bare rubber tones
+    const sprite = (game: string): string => readFileSync(join(root, 'src', 'games', game, 'drawRobot.ts'), 'utf8');
+    check(
+      "chain's 2D turret draws its flywheel on RUBBER_HI, never the cosmetic accent",
+      /drawRoller\(ctx, 0, gap \/ 2 - 0\.35, 1\.5, (live|loaded), RUBBER_HI, 1\.2\)/.test(sprite('chain')),
+    );
+    const wheel = /function drawWheel\(([\s\S]*?)\n\}\n/.exec(sprite('biobuzz'))?.[0] ?? '';
+    check("biobuzz's 2D wheels, the turret's flywheel among them, are drawn on the rubber tones and take no accent", wheel.includes('RUBBER_HI') && !/accent|tintColor/.test(wheel) && sprite('biobuzz').includes("drawWheel(ctx, { what: 'gecko', x: -0.75,"));
   }
 
   // ---- buildSwervePod: the tyre tints with the accent; default is the same no-op -------------
@@ -2903,13 +3144,10 @@ function cosmeticsChecks(check: Check): void {
   // this lane has no renderer for — grepping the switch body is what the sign/plate checks in
   // this file already do for the same reason (`buildDumper`, `buildTurret`'s no-accent contract).
   {
-    const robotsSrc = readFileSync(join(root, 'src', 'games', 'biobuzz', 'scene', 'renderRobots.ts'), 'utf8');
-    const from = robotsSrc.indexOf('function getDecalTexture(');
-    const to = robotsSrc.indexOf('\nconst PLATE_SILVER', from);
-    const body = from > 0 ? robotsSrc.slice(from, to > from ? to : undefined) : '';
+    const body = readFileSync(join(root, 'src', 'games', 'biobuzz', 'scene', 'renderDecal.ts'), 'utf8');
     check(
-      '3D decal texture: getDecalTexture HANDLES "star" (a real case, not a silent fallthrough)',
-      from > 0 && to > from && /case 'star':/.test(body) && /starPoints\(/.test(body) && /ctx\.fill\(\)/.test(body),
+      '3D decal texture: paintDecal HANDLES "star" (a real case, not a silent fallthrough)',
+      body.includes('export function paintDecal(') && /case 'star':/.test(body) && /starPoints\(/.test(body) && /ctx\.fill\(\)/.test(body),
       `${body.length} chars scanned`,
     );
     check(
@@ -2994,7 +3232,7 @@ function cosmeticsChecks(check: Check): void {
  * SHARE A PLANE** (owner, 2026-09-28: "The robot itself has a lot of overlapping parts").
  *
  * (1) THE CHASSIS DRESSING GIVES WAY, over every launcher on every mount × every Box Tube cell: no
- *     end-bar piece, deck arrow or top-cap piece overlaps a mechanism's footprint in plan AND in
+ *     end-bar piece or deck arrow overlaps a mechanism's footprint in plan AND in
  *     height (`bbChassisKeepOuts`). Before, a front- or back-row turret ran through the end bar on
  *     1,080 of 2,381 builds, an edge ring cut the top cap on 1,297, and a centre ring sat on the
  *     arrow on 1,190.
@@ -3028,20 +3266,20 @@ function robotOverlapChecks(check: Check): void {
         : k.cx + k.hx! > x0 + 1e-6 && k.cx - k.hx! < x1 - 1e-6 && k.cy + k.hy! > y0 + 1e-6 && k.cy - k.hy! < y1 - 1e-6;
     const inside = (k: BbKeepOut, x: number, y: number): boolean =>
       k.r !== undefined ? Math.hypot(x - k.cx, y - k.cy) < k.r - 1e-6 : Math.abs(x - k.cx) < k.hx! - 1e-6 && Math.abs(y - k.cy) < k.hy! - 1e-6;
-    let bars = 0, arrows = 0, caps = 0, cut = 0, low = 0, moved = 0, dropped = 0;
+    let bars = 0, arrows = 0, cut = 0, moved = 0, dropped = 0;
     for (const spec of specs) {
       const keep = bbChassisKeepOuts(spec);
       const m = bbFrontMarks(spec);
+      const z = bbMarkDeck(spec)[2];
       for (const bar of [m.front, m.rear]) {
         const pieces = bbEndBarSegments(bar);
         if (pieces.length > 1 || pieces.some((p) => p.y1 - p.y0 < bar.halfY * 2 - 1e-6)) cut++;
-        if (pieces.some((p) => p.h < BB_END_BAR_H)) low++;
-        for (const p of pieces) for (const k of keep) if (k.z0 < BB_DECK_Z + p.h && k.z1 > BB_DECK_Z && hitRect(k, bar.x0, bar.x1, p.y0, p.y1)) bars++;
+        for (const p of pieces) for (const k of keep) if (k.z0 < z + 0.35 && k.z1 > z && hitRect(k, bar.x0, bar.x1, p.y0, p.y1)) bars++;
       }
       if (!m.arrow) dropped++;
       else {
         if (m.arrow.apex - m.arrow.base < 2.8 - 1e-6 || m.arrow.cy !== 0) moved++;
-        const top = BB_DECK_Z + 0.02 + BB_FRONT_ARROW_T;
+        const top = z + 0.02 + BB_FRONT_ARROW_T;
         const a = m.arrow;
         // the triangle, sampled: 21 columns from base to apex, each 21 points across its width there
         for (let i = 0; i <= 20; i++) {
@@ -3049,25 +3287,19 @@ function robotOverlapChecks(check: Check): void {
           const w = a.half * (1 - i / 20);
           for (let j = 0; j <= 20; j++) {
             const y = a.cy + w * ((2 * j) / 20 - 1);
-            for (const k of keep) if (k.z0 < top && inside(k, x, y)) arrows++;
+            for (const k of keep) if (k.z0 < top && k.z1 > z && inside(k, x, y)) arrows++;
           }
         }
       }
-      const segs = bbTopCapSegments(spec);
-      ([1, -1] as const).forEach((sy, i) => {
-        const [y0, y1] = bbTopCapBand(spec, sy);
-        for (const s of segs[i]) for (const k of keep) if (k.z0 < BB_TOP_CAP_Z[1] && k.z1 > BB_TOP_CAP_Z[0] && hitRect(k, s.a0, s.a1, y0, y1)) caps++;
-      });
     }
     check(`overlap/dressing: no end-bar piece stands in a mechanism, over ${specs.length} builds`, bars === 0, `${bars} hits`);
-    check('overlap/dressing: ...and the bars really did give way (cut, or run low under a turret head)', cut > 100 && low > 50, `${cut} bars cut, ${low} run low`);
+    check('overlap/dressing: ...and the bars really did give way', cut > 100, `${cut} bars cut`);
     check('overlap/dressing: no deck arrow sits under a mechanism', arrows === 0, `${arrows} sample points inside`);
     check('overlap/dressing: ...and the arrow really did move, shrink or go', moved + dropped > 30, `${moved} moved or shrunk, ${dropped} dropped`);
-    check('overlap/dressing: no top-cap piece cuts through a mechanism', caps === 0, `${caps} hits`);
     // the default build keeps its arrow ON the centreline, clear of the centre turret's ring
     const def = bbFrontMarks(coerceBiobuzzSpec(base));
     check('overlap/dressing: the default build keeps a centred arrow', !!def.arrow && def.arrow.cy === 0, JSON.stringify(def.arrow));
-    // a narrow chassis with a front turret keeps a light bar across the front (run low), not none
+    // a narrow chassis with a front turret keeps some of its light bar, not none
     const narrow = bbFrontMarks(specs[specs.length - 2]);
     check('overlap/dressing: an 11-in chassis with a front turret still has a light bar at the front',
       bbEndBarSegments(narrow.front).length > 0, JSON.stringify(narrow.front.pieces));
@@ -3171,6 +3403,9 @@ function robotOverlapChecks(check: Check): void {
             const A = list[i], B = list[j];
             if (A.n.dot(B.n) < 0.9998) continue;
             if (A.key === B.key && A.sn.dot(B.sn) > 0.9995) continue;
+            // (`d` is along each one's own normal, from the robot's middle: a degree between
+            // the two is 0.2 in of it out here. How far apart they are where they are)
+            if (Math.abs(B.n.dot(A.p[0]) - B.d) > 0.025 && Math.abs(A.n.dot(B.p[0]) - A.d) > 0.025) continue;
             const ov = area2(A, B);
             if (ov > 0.02) fights.push(`${label}: ${A.name} × ${B.name} ${ov.toFixed(3)} in²`);
           }
@@ -3234,214 +3469,19 @@ function robotOverlapChecks(check: Check): void {
 }
 
 /**
- * ⚠️ **NOTHING ON THE INTAKE PASSES THROUGH ANYTHING** (owner, 2026-12-25: "The intake rollers also
- * mesh with literally everything"). Measured on built robots, both levels, over every mount, reach,
- * kind, size and launcher (`BB_INTAKE_FULL=1` for every combination, 2,420 builds; the lane cycles
- * the size and the launcher):
- *  (1) every roller's SWEPT cylinder is `BB_ROLLER_CLEAR` from every mesh it does not carry. The
- *      drive belts to it and the side roller's motor carries it: those may be as near as 0.05;
- *  (2) the ramp and the NECTAR bar cross nothing at nine steps of their whole swing;
- *  (3) a turret's head turned right round crosses no part of the fixed intake.
- */
-function intakeClearanceChecks(check: Check): void {
-  const hadDoc = 'document' in globalThis;
-  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
-  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
-  type Tri = Float64Array; // nine numbers
-  const A = new THREE.Vector3();
-  const tris = (m: THREE.Mesh, inv?: THREE.Matrix4): Tri[] => {
-    const M = inv ? inv.clone().multiply(m.matrixWorld) : m.matrixWorld;
-    const p = m.geometry.getAttribute('position');
-    const ix = m.geometry.index;
-    const out: Tri[] = [];
-    for (let i = 0; i < (ix ? ix.count : p.count); i += 3) {
-      const t = new Float64Array(9);
-      for (let k = 0; k < 3; k++) A.fromBufferAttribute(p as THREE.BufferAttribute, ix ? ix.getX(i + k) : i + k).applyMatrix4(M).toArray(t, 3 * k);
-      out.push(t);
-    }
-    return out;
-  };
-  /** does an edge of one triangle pass through the other? */
-  const pierces = (e: Tri, t: Tri): boolean => {
-    for (let k = 0; k < 3; k++) {
-      const a = 3 * k;
-      const b = 3 * ((k + 1) % 3);
-      const [dx, dy, dz] = [e[b] - e[a], e[b + 1] - e[a + 1], e[b + 2] - e[a + 2]];
-      const [ux, uy, uz] = [t[3] - t[0], t[4] - t[1], t[5] - t[2]];
-      const [vx, vy, vz] = [t[6] - t[0], t[7] - t[1], t[8] - t[2]];
-      const [px, py, pz] = [dy * vz - dz * vy, dz * vx - dx * vz, dx * vy - dy * vx];
-      const det = ux * px + uy * py + uz * pz;
-      if (Math.abs(det) < 1e-9) continue;
-      const [sx, sy, sz] = [e[a] - t[0], e[a + 1] - t[1], e[a + 2] - t[2]];
-      const u = (sx * px + sy * py + sz * pz) / det;
-      if (u < 0 || u > 1) continue;
-      const [qx, qy, qz] = [sy * uz - sz * uy, sz * ux - sx * uz, sx * uy - sy * ux];
-      const v = (dx * qx + dy * qy + dz * qz) / det;
-      if (v < 0 || u + v > 1) continue;
-      const w = (vx * qx + vy * qy + vz * qz) / det;
-      if (w > 1e-4 && w < 1 - 1e-4) return true;
-    }
-    return false;
-  };
-  const boxOf = (t: Tri): number[] => [Math.min(t[0], t[3], t[6]), Math.max(t[0], t[3], t[6]), Math.min(t[1], t[4], t[7]), Math.max(t[1], t[4], t[7]), Math.min(t[2], t[5], t[8]), Math.max(t[2], t[5], t[8])];
-  const apart = (a: number[], b: number[]): boolean => a[0] > b[1] || a[1] < b[0] || a[2] > b[3] || a[3] < b[2] || a[4] > b[5] || a[5] < b[4];
-  const union = (bs: number[][]): number[] => bs.reduce((o, b) => o.map((v, i) => (i % 2 ? Math.max(v, b[i]) : Math.min(v, b[i]))), [1e9, -1e9, 1e9, -1e9, 1e9, -1e9]);
-  const crossing = (moving: THREE.Mesh[], fixed: { name: string; t: Tri[]; b: number[][]; u: number[] }[]): string | null => {
-    for (const m of moving) {
-      const mt = tris(m);
-      const mb = mt.map(boxOf);
-      const mu = union(mb);
-      for (const f of fixed) {
-        if (apart(mu, f.u)) continue;
-        const near = f.t.map((t, i) => i).filter((i) => !apart(mu, f.b[i]));
-        for (let i = 0; i < mt.length; i++) for (const j of near) if (!apart(mb[i], f.b[j]) && (pierces(mt[i], f.t[j]) || pierces(f.t[j], mt[i]))) return `${m.name || m.parent!.name} x ${f.name}`;
-      }
-    }
-    return null;
-  };
-  const solid = (m: THREE.Mesh): { name: string; t: Tri[]; b: number[][]; u: number[] } => {
-    const t = tris(m);
-    const b = t.map(boxOf);
-    return { name: m.name || m.parent!.name || m.geometry.type, t, b, u: union(b) };
-  };
-  try {
-    const full = !!process.env.BB_INTAKE_FULL;
-    const sizes = [[13.5, 14.5], [15, 17], [18, 18], [14, 13]];
-    const launchers = [{ kind: 'turret', mount: 'center' }, { kind: 'turret', mount: 'front' }, { kind: 'twinturret', mount: 'left', mount2: 'right' }, { kind: 'fixed', mount: 'front' }, { kind: 'dumper', mount: 'back' }, { kind: 'twinturret', mount: 'backleft', mount2: 'frontright' }];
-    const worst = new Map<string, [number, string]>();
-    const crossed = { swing: [] as string[], head: [] as string[] };
-    let builds = 0;
-    let swings = 0;
-    let heads = 0;
-    let n = 0;
-    for (const intakeMount of ['front', 'back', 'side', 'frontback', 'left'])
-      for (const intake of ['sloped', 'vector', 'triangle'])
-        for (const [kind, reject] of [['sweeper', ''], ['sweeper', 'bar'], ['siderollers', ''], ['ramp', '']])
-          for (const at of [...(full ? Array.from({ length: 20 }, (_, i) => i) : [n++ * 7]), ...(intake === 'sloped' && (reject || kind === 'ramp') ? [-1] : [])]) {
-            // -1: the smallest chassis with a twin turret's second head at the mouth's corner, the
-            // nearest a head comes to a parked arm; every lane run builds it
-            const [length, width] = at < 0 ? sizes[0] : sizes[at % 4];
-            const launcher = at < 0 ? launchers[5] : launchers[at % 5];
-            const spec = coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, length, width, intake, intakeMount, bbMech: { launcher: { ...launcher, hoodDeg: 45 }, lift: null, intake: { kind, ...(reject ? { feed: 'mixed', reject } : {}) } } } as unknown as RobotSpec);
-            for (const detail of ['low', 'high'] as const) {
-              const what = `${detail} ${spec.length}x${spec.width} ${intake}/${intakeMount} ${kind}${reject} ${launcher.kind}:${launcher.mount}`;
-              const g = buildRobotGroup(spec, 1, 'red', detail);
-              g.updateMatrixWorld(true);
-              builds++;
-              const meshes: THREE.Mesh[] = [];
-              g.traverse((o) => void ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh && meshes.push(o as THREE.Mesh)));
-              const under = (o: THREE.Object3D, r: THREE.Object3D): boolean => {
-                for (let q: THREE.Object3D | null = o; q; q = q.parent) if (q === r) return true;
-                return false;
-              };
-              // (1)
-              const rolls: THREE.Object3D[] = [];
-              g.traverse((o) => void (/^robot:(sweeper|transfer):[a-z]+$|^robot:sideroller:[a-z]+:[lr]$/.test(o.name) && rolls.push(o)));
-              for (const r of rolls) {
-                const up = /sideroller/.test(r.name);
-                const inv = r.matrixWorld.clone().invert();
-                const polar = (x: number, y: number, z: number): [number, number] => (up ? [Math.hypot(x, y), z] : [Math.hypot(x, z), y]);
-                let R = 0;
-                let a0 = 1e9;
-                let a1 = -1e9;
-                for (const t of tris(r.children[0] as THREE.Mesh, inv)) for (let k = 0; k < 9; k += 3) {
-                  const [rr, a] = polar(t[k], t[k + 1], t[k + 2]);
-                  R = Math.max(R, rr);
-                  a0 = Math.min(a0, a);
-                  a1 = Math.max(a1, a);
-                }
-                const G = 0.3;
-                const box = up ? [-R - G, R + G, -R - G, R + G, a0 - G, a1 + G] : [-R - G, R + G, a0 - G, a1 + G, -R - G, R + G];
-                for (const m of meshes) {
-                  if (under(m, r)) continue;
-                  const name = m.name || m.parent!.name || m.geometry.type;
-                  const carries = /:drive:/.test(name) || (up && /:motor:/.test(name));
-                  let d = G;
-                  for (const t of tris(m, inv)) {
-                    if (apart(boxOf(t), box)) continue;
-                    const s = Math.max(1, Math.ceil(Math.max(Math.hypot(t[0] - t[3], t[1] - t[4], t[2] - t[5]), Math.hypot(t[3] - t[6], t[4] - t[7], t[5] - t[8]), Math.hypot(t[6] - t[0], t[7] - t[1], t[8] - t[2])) / 0.3));
-                    for (let u = 0; u <= s; u++) for (let v = 0; v <= s - u; v++) {
-                      const w = s - u - v;
-                      const [rr, a] = polar((t[0] * w + t[3] * u + t[6] * v) / s, (t[1] * w + t[4] * u + t[7] * v) / s, (t[2] * w + t[5] * u + t[8] * v) / s);
-                      // the shaft it turns on goes into it
-                      if (up && carries && rr < 0.21) continue;
-                      d = Math.min(d, Math.hypot(Math.max(a0 - a, a - a1, 0), Math.max(rr - R, 0)));
-                    }
-                  }
-                  const k = carries ? 'drive' : 'rest';
-                  if (d < (worst.get(k)?.[0] ?? 1e9)) worst.set(k, [d, `${r.name} vs ${name}, ${what}`]);
-                }
-              }
-              // (2) the whole swing, folded (or parked) to deployed (or down)
-              const pivots: { node: THREE.Object3D; a0: number; a1: number }[] = [
-                ...((g.userData.rampPivots as THREE.Object3D[] | undefined) ?? []).map((node) => ({ node, a0: 0, a1: Math.PI / 2 + BB_RAMP_ANGLE })),
-                ...((g.userData.barPivots as { node: THREE.Object3D; up: number; down: number }[] | undefined) ?? []).map((p) => ({ node: p.node, a0: p.up, a1: p.down })),
-              ];
-              const headNodes = (g.userData.turretHeads as THREE.Object3D[] | undefined) ?? [];
-              const inHead = (m: THREE.Object3D): boolean => headNodes.some((h) => under(m, h));
-              for (const p of pivots) {
-                const rest = meshes.filter((m) => !under(m, p.node) && !inHead(m)).map(solid);
-                const mine = meshes.filter((m) => under(m, p.node));
-                for (let i = 0; i <= 8; i++) {
-                  p.node.rotation.y = p.a0 + ((p.a1 - p.a0) * i) / 8;
-                  p.node.updateMatrixWorld(true);
-                  const hit = crossing(mine, rest);
-                  if (hit) crossed.swing.push(`${hit} at ${i}/8, ${what}`);
-                }
-                swings++;
-                p.node.rotation.y = p.a0;
-                p.node.updateMatrixWorld(true);
-              }
-              // (3) with the ramp folded and the bar parked
-              if (launcher.kind !== 'fixed' && launcher.kind !== 'dumper' && headNodes.length) {
-                const intakeParts = meshes.filter((m) => {
-                  for (let q: THREE.Object3D | null = m; q; q = q.parent) if (/^robot:intake:[a-z]+$/.test(q.name)) return true;
-                  return false;
-                }).map(solid);
-                const u = union(intakeParts.map((q) => q.u));
-                for (const h of headNodes) {
-                  const mine = meshes.filter((m) => under(m, h)).filter((m) => {
-                    const b = new THREE.Box3().setFromObject(m);
-                    return b.min.z < u[5];
-                  });
-                  for (let i = 0; i < 24; i++) {
-                    h.rotation.z = (i * Math.PI) / 12;
-                    h.updateMatrixWorld(true);
-                    const hit = crossing(mine, intakeParts);
-                    if (hit) crossed.head.push(`${hit} at ${i * 15} deg, ${what}`);
-                  }
-                  heads++;
-                }
-              }
-              disposeRobotGroup(g);
-            }
-          }
-    const rest = worst.get('rest') ?? [0, 'nothing measured'];
-    const drive = worst.get('drive') ?? [0, 'nothing measured'];
-    check(`intake/clear: every roller's swept cylinder is ${BB_ROLLER_CLEAR} in or more (to 0.02, the High side plate's proud face) from every part it does not carry (${builds} builds)`, rest[0] >= BB_ROLLER_CLEAR - 0.02, `${rest[0].toFixed(3)}: ${rest[1]}`);
-    check('intake/clear: ...and 0.05 from the belt and motor that turn it', drive[0] >= 0.05, `${drive[0].toFixed(3)}: ${drive[1]}`);
-    check(`intake/clear: the ramp and the NECTAR bar cross nothing through their whole swing (${swings} swings, 9 poses)`, swings > 20 && crossed.swing.length === 0, `${crossed.swing.length}: ${crossed.swing.slice(0, 6).join(' | ')}`);
-    check(`intake/clear: a turret turned right round crosses no part of the intake, the folded ramp and the parked bar included (${heads} heads)`, heads > 20 && crossed.head.length === 0, `${crossed.head.length}: ${crossed.head.slice(0, 6).join(' | ')}`);
-  } finally {
-    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
-  }
-}
-
-/**
  * ⚠️ **THE HIGH CHASSIS: FORM AND FINISH, AND LOW IS TODAY'S ROBOT** (owner, 2026-10-10: "Make the
  * robots more high quality"). `renderRobots.ts`'s `ROBOT_LOD` lets the detail level (`low` on Low
  * and Medium, `high` on High, Ultra, Extreme and the fixed-High exports) break every chassis edge,
  * cut the outer side plates round the wheels and screw the top caps down. Pinned here:
- *  (1) LOW IS NOT HEAVIER — per build, Low's triangles, meshes and shadow casters are exactly the
- *      2026-10-09 counts (be3dc944), and no Low chassis part has a chamfer's corner facet;
+ *  (1) LOW'S COST IS PINNED: its triangles, meshes and shadow casters per build, and no Low chassis
+ *      part has a chamfer's corner facet;
  *  (2) THE BUDGET — High stays within +27,000 triangles, +10 meshes and +3 casters of its own
  *      2026-10-09 count, and the screws cast nothing;
  *  (3) THE OUTLINE — every chassis part's bounding box is the same on both levels, inside the
  *      frame and under the low body;
  *  (4) THE SIDE PLATE — every window is centred on a wheel `buildWheels` puts there, nothing cuts
  *      the sign land, webs ≥ 0.4, no cut under 0.45, over every drivetrain and size;
- *  (5) THE SCREWS — on a top-cap piece (clear of every other part: `robotReviewFixChecks`);
- *  (6) THE CACHE — bounded over builder-style rebuilds, and a live group's buffers are never freed.
+ *  (5) THE CACHE — bounded over builder-style rebuilds, and a live group's buffers are never freed.
  */
 function robotDetailChecks(check: Check): void {
   const hadDoc = 'document' in globalThis;
@@ -3449,7 +3489,7 @@ function robotDetailChecks(check: Check): void {
   if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
   try {
     const mk = (extra: Record<string, unknown>): RobotSpec => coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, ...extra } as RobotSpec);
-    // the bay (`robot:<id>:bay:*`, 2026-10-11) is counted apart: it has a budget of its own below
+    // what is inside the body (`body:bay` and `body:printed`) is counted apart: it has a budget of its own
     const count = (g: THREE.Object3D): { tris: number; meshes: number; casters: number; bay: { tris: number; meshes: number; casters: number } } => {
       let tris = 0;
       let meshes = 0;
@@ -3459,7 +3499,7 @@ function robotDetailChecks(check: Check): void {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;
         const n = (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count) / 3;
-        if (/:bay:/.test(m.name)) {
+        if (/:body:(bay|printed)$/.test(m.name)) {
           bay.meshes++;
           if (m.castShadow) bay.casters++;
           bay.tris += n;
@@ -3472,32 +3512,34 @@ function robotDetailChecks(check: Check): void {
       bay.tris = Math.round(bay.tris);
       return { tris: Math.round(tris), meshes, casters, bay };
     };
-    // ── (1) + (2): the counts measured at be3dc944, before any of this existed — [low, high], each
-    // [triangles, meshes, casters]. LOW RE-PINNED 2026-11-04, when the outer side plate's round cuts
-    // went to every tier (the owner ruled one pocketing for all of them): 9 builds got CHEAPER
-    // (−56 to −264 triangles: the cut plate stops under the deck, and its circles replace the even
-    // row) and the two 18-in ones +16. Meshes and casters did not move. The High column stays the
-    // be3dc944 measure the budget below is counted from.
+    // ── (1) + (2): [low, high], each [triangles, meshes, casters] of all but what is inside the body.
+    // LOW RE-PINNED for the upper body: the rising side plates, the pocketed top plate and the end
+    // trusses cost 309 to 706 triangles over the flat deck and its caps, in two or three meshes and
+    // three to six casters fewer (no end bars, and the arrow casts nothing).
+    // And again for the intake: every wheel on its shaft, the stage that swings and the second stage behind
+    // it, for 608 to 840 triangles and two meshes a mouth over the one plain cylinder.
+    // What is inside (motors, hub, battery, feed) is two meshes of at most 700 triangles that cast nothing. The High column is
+    // the be3dc944 measure the budget below is counted from.
     type Row = [string, RobotSpec, [number, number, number], [number, number, number]];
     const AT: Record<string, [[number, number, number], [number, number, number]]> = {
-      Pollinator: [[10336, 37, 34], [22416, 39, 37]],
-      Forager: [[4868, 35, 31], [20216, 39, 37]],
-      Skimmer: [[17128, 51, 48], [28080, 53, 51]],
-      Sniper: [[10332, 59, 55], [17284, 63, 61]],
-      StarterBot: [[8400, 41, 38], [18464, 43, 41]],
+      Pollinator: [[11590, 37, 33], [22416, 39, 37]],
+      Forager: [[6649, 37, 32], [20216, 39, 37]],
+      Skimmer: [[18442, 51, 47], [28080, 53, 51]],
+      Sniper: [[12417, 61, 56], [17284, 63, 61]],
+      StarterBot: [[9802, 41, 37], [18464, 43, 41]],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), ...(AT[s.name] ?? [[0, 0, 0], [0, 0, 0]])]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [8712, 45, 42], [19176, 55, 53]],
-      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [11156, 49, 46], [23236, 51, 49]],
-      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5156, 39, 36], [17184, 44, 42]],
-      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [8704, 41, 38], [18800, 43, 41]],
-      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [10840, 37, 34], [21928, 39, 37]],
-      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [11040, 45, 42], [29792, 47, 45]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [9954, 45, 41], [19176, 55, 53]],
+      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [12426, 49, 45], [23236, 51, 49]],
+      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [6310, 39, 35], [17184, 44, 42]],
+      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [9844, 40, 37], [18800, 43, 41]],
+      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [12187, 37, 33], [21928, 39, 37]],
+      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [12363, 45, 41], [29792, 47, 45]],
     ];
     check('robot/lod: the pinned table covers every preset and starter bot (else a new one went unmeasured)', PINNED.every((p) => p[2][0] > 0), PINNED.filter((p) => !p[2][0]).map((p) => p[0]).join(', '));
     // the chassis meshes, by name: what the High chassis changes
-    const CHASSIS = /^robot:(frame:(skin|rails)|\d+:(endplate|front:bar|front:arrow|rear:bar))/;
+    const CHASSIS = /^robot:(frame:(skin|rails)|\d+:(endplate|front:arrow))/;
     const corners = (g: THREE.Object3D): number => {
       let n = 0;
       const a = new THREE.Vector3();
@@ -3530,6 +3572,20 @@ function robotDetailChecks(check: Check): void {
       });
       return out;
     };
+    /** the triangles of the meshes `of` names, by their own name or a parent's */
+    const trisIn = (g: THREE.Object3D, of: (name: string) => boolean): number => {
+      let t = 0;
+      g.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        for (let p: THREE.Object3D | null = o; p; p = p.parent)
+          if (of(p.name)) {
+            t += (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count) / 3;
+            return;
+          }
+      });
+      return Math.round(t);
+    };
     const lowBad: string[] = [];
     const highBad: string[] = [];
     const outline: string[] = [];
@@ -3538,8 +3594,10 @@ function robotDetailChecks(check: Check): void {
     let lowCorners = 0;
     let highCorners = 0;
     let worst = 0;
-    let screwsCast = 0;
-    let screwMeshes = 0;
+    let heaviest = 0;
+    const bodyBad: string[] = [];
+    const bodyLines: string[] = [];
+    const lowInside: number[] = [];
     const bayBad: string[] = [];
     const bayLines: string[] = [];
     for (const [name, spec, lo, hi] of PINNED) {
@@ -3547,10 +3605,16 @@ function robotDetailChecks(check: Check): void {
       const gh = buildRobotGroup(spec, 1, 'red', 'high');
       const cl = count(gl);
       const ch = count(gh);
-      if (cl.tris !== lo[0] || cl.meshes !== lo[1] || cl.casters !== lo[2] || cl.bay.meshes) lowBad.push(`${name} ${cl.tris}/${cl.meshes}/${cl.casters} vs ${lo.join('/')}, ${cl.bay.meshes} bay meshes`);
-      if (ch.bay.tris > 4000 || ch.bay.meshes > 7 || ch.bay.casters) bayBad.push(`${name} ${ch.bay.tris}/${ch.bay.meshes}/${ch.bay.casters}`);
+      if (cl.tris !== lo[0] || cl.meshes !== lo[1] || cl.casters !== lo[2] || cl.bay.meshes !== 2 || cl.bay.casters || cl.bay.tris > 700) lowBad.push(`${name} ${cl.tris}/${cl.meshes}/${cl.casters} vs ${lo.join('/')}, inside ${cl.bay.tris}`);
+      lowInside.push(cl.bay.tris);
+      if (ch.bay.tris > 5500 || ch.bay.meshes !== 2) bayBad.push(`${name} ${ch.bay.tris}/${ch.bay.meshes}/${ch.bay.casters}`);
       bayLines.push(`${name} ${ch.bay.tris}/${ch.bay.meshes}`);
-      if (ch.tris > hi[0] + 27_000 || ch.tris > 52_000 || ch.meshes > hi[1] + 10 || ch.casters > hi[2] + 3) highBad.push(`${name} ${ch.tris}/${ch.meshes}/${ch.casters} vs ${hi.join('/')}`);
+      if (ch.tris > hi[0] + 27_000 || ch.tris > 52_000 || ch.meshes > hi[1] + 11 || ch.casters > hi[2] + 3) highBad.push(`${name} ${ch.tris}/${ch.meshes}/${ch.casters} vs ${hi.join('/')}`);
+      const all = ch.tris + ch.bay.tris;
+      const body = trisIn(gh, (n) => /^robot:frame:|:body:|:endplate|:(front|rear):|:sign:|^bb-(wheel|pod)|^robot:pod/.test(n));
+      heaviest = Math.max(heaviest, all);
+      if (all > 52_000 || body > 22_500) bodyBad.push(`${name} ${body} of ${all}`);
+      bodyLines.push(`${name} ${body}/${all}`);
       worst = Math.max(worst, ch.tris - hi[0]);
       lines.push(`${name} +${ch.tris - hi[0]} tris +${ch.meshes - hi[1]} meshes`);
       lowCorners += corners(gl);
@@ -3564,35 +3628,46 @@ function robotDetailChecks(check: Check): void {
         const same = !!l && l.min.distanceTo(b.min) <= 1e-4 && l.max.distanceTo(b.max) <= 1e-4;
         const inside = !!l && l.clone().expandByScalar(1e-4).containsBox(b);
         if (n === 'robot:frame:rails' ? !inside : !same) outline.push(`${name}: ${n}`);
-        // the end bars stand above the low body by design (the 2026-09-22 ruling); nothing else does
-        const top = /bar|arrow/.test(n) ? BB_DECK_Z + BB_END_BAR_H : BB3_CHASSIS_TOP_Z;
+        // (the top plate is in the skin, and on Low the upper side plates are in the rails)
+        const top = /arrow/.test(n) ? bbMarkDeck(spec)[2] + 0.05 : /skin|rails/.test(n) ? bbUpperDeckZ(spec) : BB3_CHASSIS_TOP_Z;
         const hl = spec.length / 2;
         const hw = spec.width / 2;
         if (b.min.x < -hl - 1e-6 || b.max.x > hl + 1e-6 || b.min.y < -hw - 1e-6 || b.max.y > hw + 1e-6 || b.min.z < -1e-6 || b.max.z > top + 1e-6) outside.push(`${name}: ${n}`);
       }
       if (bl.size !== bh.size) outline.push(`${name}: ${bl.size} chassis meshes on Low, ${bh.size} on High`);
-      gh.traverse((o) => {
-        if (o.name !== 'robot:1:fasteners') return;
-        screwMeshes++;
-        if ((o as THREE.Mesh).castShadow) screwsCast++;
-        const b = new THREE.Box3().setFromObject(o);
-        if (b.min.x < -spec.length / 2 || b.max.x > spec.length / 2 || b.min.y < -spec.width / 2 || b.max.y > spec.width / 2 || b.max.z > BB3_CHASSIS_TOP_Z) outside.push(`${name}: screws`);
-      });
-      if (gl.getObjectByName('robot:1:fasteners')) outline.push(`${name}: screws on Low`);
       disposeRobotGroup(gl);
       disposeRobotGroup(gh);
     }
-    check(`robot/lod: Low's cost is pinned — triangles, meshes and casters are the measured counts (re-pinned 2026-12-25: lighter than the one before it) on all ${PINNED.length} builds`, lowBad.length === 0, lowBad.join('; '));
+    check(`robot/lod: Low's cost is pinned — triangles, meshes and casters are the measured counts, and what is inside the body two meshes of at most 700 triangles (${Math.min(...lowInside)} to ${Math.max(...lowInside)}), on all ${PINNED.length} builds`, lowBad.length === 0, lowBad.join('; '));
     check('robot/lod: ...and no Low chassis part has a broken edge (no facet leaning on all three axes)', lowCorners === 0, `${lowCorners} on Low, ${highCorners} on High`);
     check('robot/lod: ...while the High chassis does (else the checks around this one test nothing)', highCorners > 100, String(highCorners));
-    check(`robot/budget: High stays within +27,000 triangles, +10 meshes, +3 casters per robot outside the bay (7,000, 2 and 1 before the kit; 17,000 before the vectored roller, two a robot on a front-and-back build) (worst +${worst})`, highBad.length === 0, highBad.join('; ') || lines.join(', '));
+    check(`robot/budget: High stays within +27,000 triangles, +11 meshes, +3 casters per robot outside the bay (10 before the intake’s printed parts were meshes of their own; 7,000, 2 and 1 before the kit; 17,000 before the vectored roller, two a robot on a front-and-back build) (worst +${worst})`, highBad.length === 0, highBad.join('; ') || lines.join(', '));
     check(
-      'robot/budget: the bay (Stage 2, 2026-10-11) is at most 4,000 triangles and 7 meshes per robot, and none of it casts a shadow',
+      'robot/budget: the motors, hub, battery and feed are two meshes of at most 5,500 triangles',
       bayBad.length === 0 && bayLines.length === PINNED.length,
       bayBad.join('; ') || bayLines.join(', '),
     );
-    check('robot/budget: the cap screws are one mesh per robot and cast no shadow (a 0.3-in head is under a texel)', screwMeshes === PINNED.length && screwsCast === 0, `${screwMeshes} meshes, ${screwsCast} casting`);
-    check('robot/footprint: every chassis part has the same bounding box on both levels (the structure inside it), and Low has no screws — a break only removes material', outline.length === 0, outline.slice(0, 6).join('; '));
+    check(`robot/budget: the body, what is in it and the drivetrain take at most 22,500 triangles on High, a whole robot 52,000 (heaviest ${heaviest})`, bodyBad.length === 0, bodyBad.join('; ') || bodyLines.join(', '));
+    // TWO TURRETS carry two High heads, about 26,000 triangles, so they have a cap of their own. Over 1,080
+    // of them (`twinturret`, every drivetrain, intake and shot, three sizes) the median is 54,715; 144 pass
+    // 60,000, all 18 by 18 with a topspin or two ramps, the worst 65,863.
+    {
+      const twin = (extra: Record<string, unknown>): RobotSpec => mk({ bbMech: { launcher: { kind: 'twinturret', mount: 'right', mount2: 'left', hoodDeg: 75 }, lift: null, intake: { kind: 'sweeper' } }, ...extra });
+      const twins: [string, RobotSpec][] = [
+        ['two turrets', twin({})],
+        ['two turrets, front and back intakes', twin({ intakeMount: 'frontback' })],
+        ['two turrets, 18x18 swerve', twin({ length: 18, width: 18, drivetrain: 'swerve' })],
+        ['two turrets, topspin', twin({ sandbox: { shot: 'topspin' } })],
+      ];
+      const got = twins.map(([n, sp]): [string, number] => {
+        const g = buildRobotGroup(sp, 1, 'red', 'high');
+        const c = count(g);
+        disposeRobotGroup(g);
+        return [n, c.tris + c.bay.tris];
+      });
+      check('robot/budget: a robot with two turrets takes at most 60,000 triangles on High', got.every(([, t]) => t <= 60_000 && t > 40_000), got.map(([n, t]) => `${n} ${t}`).join(', '));
+    }
+    check('robot/footprint: every chassis part has the same bounding box on both levels (the structure inside it) — a break only removes material', outline.length === 0, outline.slice(0, 6).join('; '));
     check('robot/footprint: ...inside the frame and under the low body (the end bars to their own ruled height)', outside.length === 0, outside.slice(0, 6).join('; '));
 
     // ── (4) THE SIDE PLATES — one truss, the same on every tier (2026-12-25) ─────────────────
@@ -3621,14 +3696,13 @@ function robotDetailChecks(check: Check): void {
         for (const intakeMount of ['front', 'frontback', 'side'] as const)
           for (const [L, W] of [[13.5, 14.5], [15, 17], [16.5, 16], [18, 18]] as const) {
             const spec = mk({ drivetrain: dt, length: L, width: W, intakeMount });
-            const lands = bbInnerPlateLands(spec);
             const tag = `${dt} ${spec.length}x${spec.width} ${intakeMount}`;
             builds++;
             const wh = buildWheels(spec);
             const axles = dt === 'swerve' || dt === 'xdrive' ? [] : wh.spin.map((w) => ({ x: w.node.position.x, r: w.r }));
             for (const [which, plate, low] of [
               ['outer', bbSidePlate(spec, 'high'), bbSidePlate(spec, 'low')],
-              ['inner', bbSidePlate(spec, 'high', lands), bbSidePlate(spec, 'low', lands)],
+              ['inner', bbSidePlate(spec, 'high', true), bbSidePlate(spec, 'low', true)],
             ] as const) {
               pockets += plate.pockets.length;
               const min = axles.length ? 6 : 2;
@@ -3649,7 +3723,7 @@ function robotDetailChecks(check: Check): void {
               if (low.pockets.length !== plate.pockets.length || low.pockets.some((P, i) => Math.hypot(mid(P)[0] - mid(plate.pockets[i])[0], mid(P)[1] - mid(plate.pockets[i])[1]) > 0.3)) tierBad.push(`${tag} ${which}`);
             }
             // a standoff lands on metal on both plates and touches no wheel
-            const [a, b] = [bbSidePlate(spec, 'high'), bbSidePlate(spec, 'high', lands)];
+            const [a, b] = [bbSidePlate(spec, 'high'), bbSidePlate(spec, 'high', true)];
             const off = bbStandoffs(spec);
             ties += off.length;
             if (axles.length && off.length < 2) bad.push(`${tag}: ${off.length} standoffs`);
@@ -3681,7 +3755,7 @@ function robotDetailChecks(check: Check): void {
       );
       check('robot/sideplate: the SAME pockets in the same places on every tier (High and Low differ in the points on a curve)', tierBad.length === 0, tierBad.slice(0, 6).join('; '));
       check(`robot/sideplate: the raked corners are at an intake end only, and clear the wheel under them (${raked} builds)`, rakeBad.length === 0 && raked > 8, [...new Set(rakeBad)].slice(0, 6).join('; '));
-      check("robot/sideplate: the plate stands off the tile and stops at the deck's underside", BB_SIDE_PLATE_Z[0] >= 0.4 && Math.abs(BB_SIDE_PLATE_Z[1] - (BB_DECK_Z - 0.26)) < 1e-9, BB_SIDE_PLATE_Z.join());
+      check('robot/sideplate: the plate stands off the tile, and rises to the low deck where an upper plate laps it', BB_SIDE_PLATE_Z[0] >= 0.4 && Math.abs(BB_SIDE_PLATE_Z[1] - (BB_DECK_Z - 0.26)) < 1e-9 && bbPodTop(mk({})) === BB_DECK_Z && bbPodTop({ ...mk({}), bbLowDeck: true }) === BB_SIDE_PLATE_Z[1], BB_SIDE_PLATE_Z.join());
       // BARE METAL on both levels (owner, 2026-12-25): never the chassis colour
       const metal: string[] = [];
       for (const detail of ['low', 'high'] as const) {
@@ -3700,34 +3774,27 @@ function robotDetailChecks(check: Check): void {
         disposeRobotGroup(g);
       }
       check('robot/sideplate: the outer plates are bare aluminium on Low and on High, whatever the chassis colour', metal.length === 0, metal.join('; '));
-    }
-
-    // ── (5) THE SCREWS ──────────────────────────────────────────────────────────────────────
-    {
-      const specs: RobotSpec[] = [];
-      for (const kind of BB_SCORE_MODES)
-        for (const mount of BB_MOUNT_POSITIONS)
-          for (const lift of [null, ...BB_MOUNT_POSITIONS.filter((m) => m !== 'center')])
-            specs.push(mk({ bbMech: { launcher: { kind, mount, hoodDeg: 45 }, lift: lift ? { kind: 'vslide', mount: lift } : null, intake: { kind: 'sweeper' } } }));
-      for (const w of [11, 18]) specs.push(mk({ length: w, width: w }));
-      let screws = 0;
-      let off = 0;
-      for (const spec of specs) {
-        const segs = bbTopCapSegments(spec);
-        for (const p of bbCapFasteners(spec)) {
-          screws++;
-          const sy = p.y > 0 ? 1 : -1;
-          const [y0, y1] = bbTopCapBand(spec, sy);
-          if (p.y < y0 || p.y > y1 || !segs[sy > 0 ? 0 : 1].some((g) => p.x >= g.a0 + 0.4 - 1e-6 && p.x <= g.a1 - 0.4 + 1e-6)) off++;
-        }
+      // THE PRINTED PARTS take the alliance's colour until the player picks one, and then the player's
+      const prints = (over: Partial<RobotSpec>, alliance: 'red' | 'blue', detail: 'low' | 'high'): string => {
+        const g = buildRobotGroup(mk(over), 1, alliance, detail);
+        const seen = new Set<string>();
+        g.traverse((o) => void (o.userData.printed === true && seen.add(((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString())));
+        disposeRobotGroup(g);
+        return [...seen].sort().join();
+      };
+      for (const detail of ['low', 'high'] as const) {
+        const [r, b, own, ownBlue] = [prints({}, 'red', detail), prints({}, 'blue', detail), prints({ chassisColor: 'lime' }, 'red', detail), prints({ chassisColor: 'lime' }, 'blue', detail)];
+        const hue = (h: string): number => new THREE.Color(`#${h}`).getHSL({ h: 0, s: 0, l: 0 }).h * 360;
+        const one = (v: string): boolean => v !== '' && !v.includes(',');
+        check(
+          `robot/print: every printed part is one colour, the alliance's, or the player's own once they pick one (${detail})`,
+          one(r) && one(b) && one(own) && (hue(r) > 340 || hue(r) < 20) && hue(b) > 200 && hue(b) < 240 && own === ownBlue && own !== r,
+          [r, b, own, ownBlue].join(' | '),
+        );
       }
-      check(`robot/fasteners: every cap screw sits on a top-cap piece, 0.4 in from its ends (${specs.length} builds, ${screws} screws)`, off === 0 && screws > specs.length * 4, `${off} off a cap`);
-      // whether a head stands in another part is tested on the BUILT triangles, over every intake
-      // kind and mount, in `robotReviewFixChecks`: tested here against the keep-outs that placed
-      // them, it passed while 419 of 600 random High builds had a head inside an intake arm
     }
 
-    // ── (6) THE CACHE ───────────────────────────────────────────────────────────────────────
+    // ── (5) THE CACHE ───────────────────────────────────────────────────────────────────────
     {
       const live = buildRobotGroup(mk({}), 1, 'red', 'high');
       let freed = 0;
@@ -3808,21 +3875,16 @@ function robotDetailChecks(check: Check): void {
  *  (4) THE KEYS — built High first, a Low head still gets Low's buffers.
  */
 /**
- * ⚠️ **THE BAY: WHAT AN OPEN END SHOWS UNDER THE DECK** (2026-10-11, owner: "Make the robots more high
- * quality"; Stage 2 of the robot plan). On High a build carries its drive motors (goBILDA 5203),
- * a REV Control Hub with an Expansion Hub on it and the REV slim battery (`bbBayLayout`), and the
- * shooter's motor is a 5203 profile in the can's own envelope. Pinned here:
- *  (1) THE LAYOUT, pure numbers over 540 builds: every item inside the frame, under the deck and on
- *      or over the pan; no item inside an obstacle under the deck (`bbUnderDeckObstacles`); two
- *      assemblies ≥ 0.05 apart; placement rates per drivetrain;
- *  (2) THE MESHES, built, on 12 robots: no other part's triangle reaches into a bay item (its box
- *      shrunk 0.02), every bay vertex is inside its own item, none of it casts, every mesh is
- *      tagged and enclosed;
- *  (3) THE PLATE: a motor's face and a mount's standoffs land on solid inner plate (High's plate
- *      leaves its lightening holes out there — `bbInnerPlateLands`);
- *  (4) THE SHOOTER'S MOTOR keeps its box to 1e-6 on every head;
- *  (5) THE PHYSICAL TWIN of a bay part is occluded from the room, and a part sharing its base
- *      material elsewhere is not.
+ * THE BODY AND WHAT IS IN IT (owner, 2026-12-25: "The chassis are not that low and are not just
+ * cubes", "motor and servo sizes all look weird and no control hub visible"). Pinned here:
+ *  (1) THE LAYOUT, over every drivetrain, size, height, mouth, launcher mount and Box Tube cell: no
+ *      two of the motors, hubs, battery and feeds in one place, all inside the frame and under the top
+ *      plate, four drive motors on every build, and how many builds a hub, battery or feed fits;
+ *  (2) THE PLATES: the sides rise to the upper deck, run down to an intake edge, lap the pod plate,
+ *      and are open enough to see through, as the top plate is; the hub looks out of its opening;
+ *  (3) THE MESHES, built: inside the box the sim gives the upper body, and no other part's triangle in
+ *      a hub, a battery or a motor;
+ *  (4) THE SHOOTER'S MOTOR keeps its box to 1e-6 on every head.
  */
 function robotBayChecks(check: Check): void {
   const hadDoc = 'document' in globalThis;
@@ -3830,290 +3892,189 @@ function robotBayChecks(check: Check): void {
   if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
   try {
     const mk = (extra: Record<string, unknown>): RobotSpec => coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, ...extra } as RobotSpec);
-    const extents = (s: BbBayShape): [number, number] => {
-      if (s.r !== undefined) return [s.r, s.r];
-      const c = Math.abs(Math.cos(s.a));
-      const n = Math.abs(Math.sin(s.a));
-      return [s.hx * c + s.hy * n, s.hx * n + s.hy * c];
-    };
+    const areaOf = (P: readonly BbPt[]): number => Math.abs(P.reduce((t, a, i) => t + a[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * a[1], 0)) / 2;
 
-    // ── (1) THE LAYOUT ──────────────────────────────────────────────────────────────────────
+    // ── (1) + (2) THE LAYOUT AND THE PLATES, PURE NUMBERS ───────────────────────────────────
     {
       const bad: string[] = [];
-      const rate: Record<string, { n: number; motors: number; hubs: number; stack: number; battery: number }> = {};
-      let builds = 0;
-      let shown = 0;
-      for (const dt of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const) {
-        for (const L of [13.5, 15, 16.5, 18]) {
-          for (const W of [14.5, 16, 18]) {
-            for (const im of ['front', 'side', 'frontback'] as const) {
-              for (const kind of ['sweeper', 'siderollers', 'ramp'] as const) {
-                const spec = mk({ drivetrain: dt, length: L, width: W, intakeMount: im, bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: null, intake: { kind } } });
-                const tag = `${dt} ${spec.length}x${spec.width} ${im} ${kind}`;
-                builds++;
-                if (bbBayShown(spec)) shown++;
-                const lay = bbBayLayout(spec);
-                const r = (rate[dt] ??= { n: 0, motors: 0, hubs: 0, stack: 0, battery: 0 });
-                r.n++;
-                if (lay.motors.length) r.motors++;
-                if (lay.hubs.length) r.hubs++;
-                if (lay.hubs.length > 1) r.stack++;
-                if (lay.battery) r.battery++;
-                if (lay.motors.length !== 0 && lay.motors.length !== 4) bad.push(`${tag}: ${lay.motors.length} motors`);
-                const hl = spec.length / 2;
-                const hw = spec.width / 2;
-                const shapes = bbBayShapes(spec, lay);
-                const obstacles = bbUnderDeckObstacles(spec);
-                for (const { what, s } of shapes) {
-                  const [ex, ey] = extents(s);
-                  if (Math.abs(s.cx) + ex > hl - 0.22 + 1e-6 || Math.abs(s.cy) + ey > hw - 0.22 + 1e-6 || s.z0 < BB_BAY_FLOOR - 1e-6 || s.z1 > BB_BAY_CEILING + 1e-6) bad.push(`${tag}: ${what} outside the bay`);
-                  for (const o of obstacles) if (bbBayHit(s, o, -1e-6)) bad.push(`${tag}: ${what} inside ${o.what}`);
-                }
-                shapes.forEach((a, i) =>
-                  shapes.slice(i + 1).forEach((b) => {
-                    if (a.what !== b.what && bbBayHit(a.s, b.s, 0.05)) bad.push(`${tag}: ${a.what} within 0.05 of ${b.what}`);
-                  }),
-                );
-              }
-            }
-          }
-        }
-      }
-      const all = Object.values(rate).reduce((t, r) => ({ n: t.n + r.n, hubs: t.hubs + r.hubs, battery: t.battery + r.battery }), { n: 0, hubs: 0, battery: 0 });
-      const lines = Object.entries(rate).map(([dt, r]) => `${dt}: motors ${r.motors}/${r.n}, hubs ${r.hubs} (stacked ${r.stack}), battery ${r.battery}`).join('; ');
-      check(
-        `robot/bay: every item inside the frame, under the deck and over the pan, inside no obstacle, two assemblies ≥ 0.05 apart (${builds} builds, ${shown} with a bay to see)`,
-        bad.length === 0 && shown > builds / 2,
-        [...new Set(bad)].slice(0, 6).join('; ') || lines,
-      );
-      check(
-        'robot/bay: the drive motors on every mecanum, tank, butterfly and swerve build, and on every X-drive 15 in long or more (shorter, the four meet in the middle and none is drawn)',
-        ['mecanum', 'tank', 'butterfly', 'swerve'].every((dt) => rate[dt].motors === rate[dt].n) && rate.xdrive.motors * 3 >= rate.xdrive.n * 2 - 1e-9,
-        lines,
-      );
-      check('robot/bay: a Control Hub on ≥ 95 % of builds and a battery on ≥ 90 %', all.hubs >= all.n * 0.95 && all.battery >= all.n * 0.9, `${all.hubs}/${all.n} hubs, ${all.battery}/${all.n} batteries`);
-      // the X-drive ruling, measured: 15 in long fits, 14 does not
-      check(
-        'robot/bay: an X-drive 15 x 16 (the Skimmer) carries its four motors; a 14 x 16 carries none',
-        bbBayLayout(mk({ drivetrain: 'xdrive', length: 15, width: 16 })).motors.length === 4 && bbBayLayout(mk({ drivetrain: 'xdrive', length: 14, width: 16 })).motors.length === 0,
-      );
-      check(
-        'robot/bay: a chassis under 14.73 in wide staggers its motors onto belt drives; 15 in wide does not',
-        bbBayLayout(mk({ width: 14.5 })).belts.length === 4 && bbBayLayout(mk({ width: 15 })).belts.length === 0,
-      );
-      check(
-        'robot/bay: every build shows its bay, through the deck windows (a side intake on a channel drivetrain too)',
-        (['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const).every((drivetrain) => (['front', 'side'] as const).every((intakeMount) => bbBayShown(mk({ drivetrain, intakeMount })) && bbDeckWindows(mk({ drivetrain, intakeMount })).length > 0)),
-      );
-    }
-
-    // ── (2) THE MESHES, BUILT ───────────────────────────────────────────────────────────────
-    {
-      const builds: [string, RobotSpec][] = [
-        ...[...BB_PRESETS, ...BB_STARTER_BOTS.slice(0, 1)].map((s): [string, RobotSpec] => [s.name, coerceBiobuzzSpec(s as RobotSpec)]),
-        ['tank 13.5x14.5', mk({ drivetrain: 'tank', length: 13.5, width: 14.5 })],
-        ['xdrive 18x18', mk({ drivetrain: 'xdrive', length: 18, width: 18 })],
-        ['xdrive 15x15', mk({ drivetrain: 'xdrive', length: 15, width: 15 })],
-        ['butterfly 18x18', mk({ drivetrain: 'butterfly', length: 18, width: 18 })],
-        ['mecanum 15x14.5 frontback', mk({ width: 14.5, intakeMount: 'frontback' })],
-        ['swerve 18x15 side', mk({ drivetrain: 'swerve', length: 18, width: 15, intakeMount: 'side', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } })],
-        ['tank ramp + tube', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } })],
+      const shape: string[] = [];
+      const closed: string[] = [];
+      const staged: string[] = [];
+      const rate = { n: 0, hub: 0, battery: 0, feed: 0, defl: 0, deflFeed: 0, seen: 0, two: 0 };
+      const launchers = [
+        ...(['front', 'back', 'left', 'center', 'frontleft', 'backright'] as const).map((mount) => ({ kind: 'turret', mount })),
+        ...(['front', 'left'] as const).flatMap((mount) => [{ kind: 'dumper', mount }, { kind: 'fixed', mount }]),
+        { kind: 'twinturret', mount: 'right', mount2: 'left' },
+        { kind: 'twinturret', mount: 'front', mount2: 'back' },
+        // a deflector has its wheel, motor and servos in the body too
+        ...[['turret', 'center'], ['turret', 'left'], ['fixed', 'front'], ['twinturret', 'left']].map(([kind, mount]) => ({ kind, mount, mount2: 'right', deflector: true })),
       ];
-      type V3 = [number, number, number];
-      const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-      const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-      const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-      /** does a triangle (in the box's own centred frame) cross a box of half-extents `h`? (SAT, 13 axes) */
-      const triBox = (v: V3[], h: V3): boolean => {
-        const e = [sub(v[1], v[0]), sub(v[2], v[1]), sub(v[0], v[2])];
-        const axes: V3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], cross(e[0], e[1])];
-        for (const f of e) for (const u of [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as V3[]) axes.push(cross(u, f));
-        for (const a of axes) {
-          if (dot(a, a) < 1e-14) continue;
-          const p = v.map((q) => dot(a, q));
-          const r = h[0] * Math.abs(a[0]) + h[1] * Math.abs(a[1]) + h[2] * Math.abs(a[2]);
-          if (Math.min(...p) > r || Math.max(...p) < -r) return false;
-        }
-        return true;
-      };
-      /** a point into a shape's centred frame */
-      const local = (s: BbBayShape, q: V3): V3 => {
-        const c = Math.cos(s.a);
-        const n = Math.sin(s.a);
-        const dx = q[0] - s.cx;
-        const dy = q[1] - s.cy;
-        return [dx * c + dy * n, -dx * n + dy * c, q[2] - (s.z0 + s.z1) / 2];
-      };
-      const half = (s: BbBayShape, grow: number): V3 => [s.hx + grow, s.hy + grow, (s.z1 - s.z0) / 2 + grow];
-      const intrude: string[] = [];
-      const stray: string[] = [];
-      const flags: string[] = [];
-      let bayMeshes = 0;
-      let triTests = 0;
-      for (const [label, spec] of builds) {
-        const g = buildRobotGroup(spec, 1, 'red', 'high');
-        g.updateMatrixWorld(true);
-        const lay = bbBayLayout(spec);
-        const shapes = bbBayShapes(spec, lay);
-        const meshes: THREE.Mesh[] = [];
-        g.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
-        });
-        const bay = meshes.filter((m) => /:bay:/.test(m.name));
-        bayMeshes += bay.length;
-        if (bbBayShown(spec) && lay.motors.length && bay.length < 4) flags.push(`${label}: ${bay.length} bay meshes`);
-        for (const m of bay) {
-          if (m.castShadow) flags.push(`${label}: ${m.name} casts`);
-          if (!m.userData.bbFamily || !(m.userData.bbFamily in BAY_FAMILY_FINISH)) flags.push(`${label}: ${m.name} untagged`);
-          if (m.userData.bbEnclosed !== true) flags.push(`${label}: ${m.name} not enclosed`);
-          const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
-          const v = new THREE.Vector3();
-          for (let i = 0; i < pos.count; i++) {
-            v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-            const q: V3 = [v.x, v.y, v.z];
-            // inside its own item (the port strips stand 0.05 proud of the case) — or on an
-            // X-drive motor's output shaft, which runs out of its face into the wheel's bore
-            const inItem = shapes.some(({ s }) => {
-              const p = local(s, q);
-              const h = half(s, 0.06);
-              // (a label and a strap lie up to 0.1 over their case)
-              return Math.abs(p[0]) <= h[0] && Math.abs(p[1]) <= h[1] && Math.abs(p[2]) <= h[2] + 0.05;
-            });
-            const onShaft = lay.motors.some((mo) => {
-              if (!mo.shaft) return false;
-              const t = (q[0] - mo.x) * mo.ux + (q[1] - mo.y) * mo.uy;
-              const rx = q[0] - mo.x - t * mo.ux;
-              const ry = q[1] - mo.y - t * mo.uy;
-              return t >= -BB_DRIVE_MOTOR.shaftL - 0.01 && t <= 0.01 && Math.hypot(rx, ry, q[2] - mo.z) <= BB_DRIVE_MOTOR.shaftR + 0.01;
-            });
-            // ...or on the pan's liner, flat on the belly pan
-            const onPan = m.name.endsWith(':bay:hub') && Math.abs(v.z - BB_BAY_FLOOR - BAY_LINER_T) < 1e-3 && Math.abs(v.x) <= bbPanLength(spec) / 2 && Math.abs(v.y) <= spec.width / 2;
-            if (!inItem && !onShaft && !onPan) {
-              stray.push(`${label}: ${m.name} vertex (${q.map((c) => c.toFixed(2)).join(', ')})`);
-              break;
-            }
-          }
-        }
-        // every OTHER part's triangles, against every bay item shrunk 0.02 (a face touching a
-        // motor's face or a standoff's end is a mount, not an overlap)
-        const boxes = shapes.map(({ what, s }) => {
-          const [ex, ey] = extents(s);
-          return { what, s, x0: s.cx - ex, x1: s.cx + ex, y0: s.cy - ey, y1: s.cy + ey };
-        });
-        for (const m of meshes) {
-          if (/:bay:/.test(m.name) || m.name === 'bb-kit:held') continue;
-          const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
-          const idx = m.geometry.getIndex();
-          const n = idx ? idx.count : pos.count;
-          const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-          for (let t = 0; t + 2 < n; t += 3) {
-            for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, idx ? idx.getX(t + k) : t + k).applyMatrix4(m.matrixWorld);
-            const lo = [Math.min(v[0].x, v[1].x, v[2].x), Math.min(v[0].y, v[1].y, v[2].y), Math.min(v[0].z, v[1].z, v[2].z)];
-            const hi = [Math.max(v[0].x, v[1].x, v[2].x), Math.max(v[0].y, v[1].y, v[2].y), Math.max(v[0].z, v[1].z, v[2].z)];
-            for (const b of boxes) {
-              if (hi[0] < b.x0 || lo[0] > b.x1 || hi[1] < b.y0 || lo[1] > b.y1 || hi[2] < b.s.z0 || lo[2] > b.s.z1) continue;
-              triTests++;
-              const tri = v.map((p) => local(b.s, [p.x, p.y, p.z]));
-              if (triBox(tri, half(b.s, -0.02))) {
-                intrude.push(`${label}: ${m.name || m.parent?.name || '?'} into ${b.what}`);
-                break;
+      for (const drivetrain of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const)
+        for (const [length, width] of [[13.5, 14.5], [15, 17], [18, 14.5], [18, 18]] as const)
+          for (const heightIn of [14, 16, 18])
+            for (const intakeMount of ['front', 'back', 'side', 'frontback'] as const)
+              for (const [li, launcher] of launchers.entries()) {
+                const lift = [null, 'back', 'left', 'frontright'][(li + heightIn / 2) % 4];
+                const kind = (li + length) % 2 ? 'ramp' : 'sweeper';
+                const spec = mk({ drivetrain, length, width, heightIn, intakeMount, ...('deflector' in launcher ? { sandbox: { shot: 'deflector' as const } } : {}), bbMech: { launcher: { hoodDeg: 45, ...launcher }, lift: lift ? { kind: 'vslide', mount: lift } : null, intake: { kind } } });
+                const tag = `${drivetrain} ${spec.length}x${spec.width}x${heightIn} ${intakeMount} ${kind} ${launcher.kind}@${launcher.mount} ${lift ?? ''}`;
+                const U = bbUpperBody(spec);
+                const lay = bbBodyLayout(spec);
+                rate.n++;
+                if (!U) {
+                  bad.push(`${tag}: no upper body`);
+                  continue;
+                }
+                if (lay.hubs.length) rate.hub++;
+                if (lay.hubs.length > 1) rate.two++;
+                if (lay.battery) rate.battery++;
+                const defl = 'deflector' in launcher;
+                if (defl) rate.defl++;
+                if (lay.lanes.length) rate[defl ? 'deflFeed' : 'feed']++;
+                if (lay.motors.length !== 4) bad.push(`${tag}: ${lay.motors.length} motors`);
+                const parts = bbBodyBoxes(lay);
+                parts.forEach((a, i) => {
+                  const [x0, x1, y0, y1, , z1] = a.b;
+                  if (x0 < -spec.length / 2 || x1 > spec.length / 2 || y0 < -spec.width / 2 || y1 > spec.width / 2) bad.push(`${tag}: ${a.what} outside the frame`);
+                  if (!a.what.startsWith('lane') && z1 > U.z1 - BB_BODY_TOP_T + 1e-6) bad.push(`${tag}: ${a.what} in the top plate`);
+                  for (const b of parts.slice(i + 1)) if (a.what !== b.what && !['lane', 'shooter'].some((k) => a.what.startsWith(k) && b.what.startsWith(k)) && boxesHit(a.b, b.b, 0)) bad.push(`${tag}: ${a.what} in ${b.what}`);
+                });
+                // the feed, its guides and rollers, the hubs and the battery against a mouth's 48 mm second stage
+                for (const m of bbMouths(spec)) {
+                  const side = m.edge === 'left' || m.edge === 'right';
+                  const sg = m.edge === 'front' || m.edge === 'left' ? 1 : -1;
+                  for (const [a, z] of bbStageAt(side)) {
+                    const d = (side ? spec.width : spec.length) / 2 - a;
+                    let gap = 9;
+                    for (const l of lay.lanes) {
+                      if (l.dir[side ? 1 : 0] !== sg) continue;
+                      for (const r of l.rollers) gap = Math.min(gap, Math.hypot(r.d - d, r.z - z) - 0.8);
+                      for (let i = 0; i + 1 < l.path.length; i++)
+                        for (let t = 0; t <= 10; t++) {
+                          const [p, q] = [l.path[i], l.path[i + 1]];
+                          const at = (u: number, v: number): number => u + ((v - u) * t) / 10;
+                          for (const k of [0, 1]) gap = Math.min(gap, Math.hypot(at(p.d + p.n[0] * p.c * k, q.d + q.n[0] * q.c * k) - d, at(p.z + p.n[1] * p.c * k, q.z + q.n[1] * q.c * k) - z));
+                        }
+                    }
+                    for (const q of parts) {
+                      if (!/hub|battery/.test(q.what)) continue;
+                      const [lo, hi] = side ? [q.b[2], q.b[3]] : [q.b[0], q.b[1]];
+                      gap = Math.min(gap, Math.hypot(Math.max(lo - sg * d, 0, sg * d - hi), Math.max(q.b[4] - z, 0, z - q.b[5])));
+                    }
+                    if (gap < 0.945 + 0.08) staged.push(`${tag}: ${gap.toFixed(2)} at ${m.edge}`);
+                  }
+                }
+                // the sides: up to the top plate, down to the lap, sloped to an intake edge
+                const run = bbBodyRun(spec);
+                // (an edge a FLOWER ramp folds up against is set back and sloped as a mouth's is)
+                if (run[0] > 0 !== spec.length / 2 - U.x1 > 1 || run[1] > 0 !== spec.length / 2 + U.x0 > 1 || (/front/.test(intakeMount) && !run[0]) || (/back/.test(intakeMount) && !run[1])) shape.push(`${tag}: slope ${run.join()}`);
+                for (const p of bbBodyPlates(spec, 'low')) {
+                  const us = p.outline.map((q) => q[0]);
+                  const vs = p.outline.map((q) => q[1]);
+                  const top = p.outline.filter((q) => Math.abs(q[1] - (U.z1 - BB_BODY_TOP_T)) < 1e-6).map((q) => q[0]);
+                  const foot = spec.width / 2 - Math.abs(p.y) < 1 ? BB_BODY_LAP : BB_DECK_Z;
+                  if (Math.abs(Math.min(...vs) - foot) > 1e-6 || top.length < 2) shape.push(`${tag}: a side from ${Math.min(...vs).toFixed(2)}`);
+                  if (Math.max(...us) - Math.max(...top) < run[0] - 0.01 || Math.min(...top) - Math.min(...us) < run[1] - 0.01) shape.push(`${tag}: a side that does not run down`);
+                  const open = [...p.pockets, ...(p.window ? [p.window] : [])].reduce((t, P) => t + areaOf(P), 0) / areaOf(p.outline);
+                  if (U.z1 - BB_DECK_Z > 2.5 && open < 0.25) closed.push(`${tag}: a side ${(open * 100).toFixed(0)} % open`);
+                  if (p.window) rate.seen++;
+                }
+                const tp = bbTopPlate(spec, 'low');
+                if ([...tp.pockets, ...tp.bores].reduce((t, P) => t + areaOf(P), 0) < 0.12 * areaOf(tp.outline)) closed.push(`${tag}: a top plate with ${tp.pockets.length} pockets`);
               }
-            }
-          }
-        }
-        disposeRobotGroup(g);
-      }
-      const side = buildRobotGroup(mk({ intakeMount: 'side' }), 1, 'red', 'high');
-      let sideBay = 0;
-      side.traverse((o) => {
-        if (/:bay:/.test(o.name)) sideBay++;
-      });
-      disposeRobotGroup(side);
+      const says = `${rate.n} builds: a hub on ${rate.hub} (two on ${rate.two}), a battery on ${rate.battery}, a feed on ${rate.feed} of ${rate.n - rate.defl}, and on ${rate.deflFeed} of ${rate.defl} deflectors, ${rate.seen} hub openings`;
+      check(`robot/body: nothing in the body stands in anything else in it, inside the frame and under the top plate, four drive motors on every build (${rate.n} builds)`, bad.length === 0 && rate.n > 2000, [...new Set(bad)].slice(0, 5).join('; ') || says);
+      check('robot/body: the feed, the hubs and the battery keep clear of the 48 mm second stage behind every mouth', staged.length === 0, `${staged.length}: ${staged.slice(0, 4).join('; ')}`);
+      check('robot/body: a Control Hub on ≥ 95 % of builds, a battery on ≥ 85 %, a feed on ≥ 95 % (≥ 65 % of deflectors, whose wheel can leave no way in)', rate.hub >= rate.n * 0.95 && rate.battery >= rate.n * 0.85 && rate.feed >= (rate.n - rate.defl) * 0.95 && rate.deflFeed >= rate.defl * 0.65, says);
+      check('robot/body plates: both sides rise to the upper deck, lap the pod plate, and slope down at an intake edge and nowhere else', shape.length === 0, shape.slice(0, 4).join('; '));
+      check('robot/body plates: a side over 2.5 in tall is ≥ 25 % open and the top plate ≥ 12 % on at least 9 builds in 10', closed.length <= rate.n * 0.1, `${closed.length}: ${closed.slice(0, 4).join('; ')}`);
+      const presets = [...BB_PRESETS, ...BB_STARTER_BOTS].map((q) => coerceBiobuzzSpec(q as RobotSpec));
+      const hub = [143, 29.5, 103].map((v) => v / 25.4);
       check(
-        `robot/bay mesh: no other part reaches into a bay item (${builds.length} built robots, ${bayMeshes} bay meshes, ${triTests} close triangles tested)`,
-        intrude.length === 0 && triTests > 1000,
-        [...new Set(intrude)].slice(0, 6).join('; ') || String(triTests),
+        'robot/body: every preset and starter bot has a real-size Control Hub (143 x 103 x 29.5 mm), a battery and four 131 mm motors',
+        presets.every((q) => {
+          const l = bbBodyLayout(q);
+          return l.hubs.length > 0 && !!l.battery && l.motors.length === 4 && l.hubs[0].size.every((v, i) => Math.abs(v - hub[i]) < 1e-9);
+        }) && Math.abs(BB_DRIVE_MOTOR.len * 25.4 - 131) < 0.01,
+        presets.map((q) => `${q.name} ${bbBodyLayout(q).hubs.length}/${bbBodyLayout(q).battery ? 1 : 0}`).join(', '),
       );
-      check(
-        `robot/bay mesh: ...every bay vertex is inside its own item, on an X-drive motor's shaft, or on the pan's liner, so no wire is loose in the bay`,
-        stray.length === 0,
-        stray.slice(0, 4).join('; '),
-      );
-      check('robot/bay mesh: ...every bay mesh is tagged, enclosed and casts nothing, and a side-intake mecanum builds its bay', flags.length === 0 && sideBay >= 4 && bayMeshes >= builds.length * 4, flags.slice(0, 4).join('; ') || `${sideBay} on the side build`);
     }
 
-    // ── (3) THE PLATE UNDER A MOTOR ─────────────────────────────────────────────────────────
+    // ── (3) THE MESHES, BUILT ───────────────────────────────────────────────────────────────
     {
-      const bad: string[] = [];
-      let samples = 0;
-      let dropped = 0;
-      for (const [label, spec] of [
-        ['mecanum 15x17', mk({})],
-        ['mecanum 18x18', mk({ length: 18, width: 18 })],
-        ['tank 13.5x14.5', mk({ drivetrain: 'tank', length: 13.5, width: 14.5 })],
-        ['butterfly 16.5x16', mk({ drivetrain: 'butterfly', length: 16.5, width: 16 })],
-      ] as [string, RobotSpec][]) {
-        const lay = bbBayLayout(spec);
-        const innerHW = bbInnerHalfWidth(spec);
-        const frames = { low: buildFrame(spec, 'low'), high: buildFrame(spec, 'high') };
-        const faces = (objs: THREE.Object3D[], sy: number): [number, number][][] => {
-          const out: [number, number][][] = [];
-          for (const o of objs) {
+      const mech = (kind: string, mount: string, lift: string | null, intake: string): Record<string, unknown> => ({ bbMech: { launcher: { kind, mount, mount2: 'left', hoodDeg: 45 }, lift: lift ? { kind: 'vslide', mount: lift } : null, intake: { kind: intake } } });
+      const builds: [string, RobotSpec][] = [
+        ...[...BB_PRESETS, ...BB_STARTER_BOTS.slice(0, 1)].map((q): [string, RobotSpec] => [q.name, coerceBiobuzzSpec(q as RobotSpec)]),
+        ['tank 13.5x14.5x14', mk({ drivetrain: 'tank', length: 13.5, width: 14.5, heightIn: 14 })],
+        ['xdrive 18x18x18', mk({ drivetrain: 'xdrive', length: 18, width: 18, heightIn: 18 })],
+        ['butterfly 18x18 twin', mk({ drivetrain: 'butterfly', length: 18, width: 18, ...mech('twinturret', 'right', null, 'sweeper') })],
+        ['mecanum frontback', mk({ intakeMount: 'frontback' })],
+        ['swerve 18x15 side', mk({ drivetrain: 'swerve', length: 18, width: 15, intakeMount: 'side', ...mech('fixed', 'back', null, 'siderollers') })],
+        ['tank ramp + tube', mk({ drivetrain: 'tank', ...mech('dumper', 'back', 'left', 'ramp') })],
+        ['corner turret + tube', mk({ heightIn: 18, ...mech('turret', 'frontleft', 'backright', 'sweeper') })],
+      ];
+      const intrude: string[] = [];
+      const outside: string[] = [];
+      let tested = 0;
+      const v = new THREE.Vector3();
+      for (const [label, spec] of builds)
+        for (const detail of ['low', 'high'] as const) {
+          const g = buildRobotGroup(spec, 1, 'red', detail);
+          g.updateMatrixWorld(true);
+          const lay = bbBodyLayout(spec);
+          const U = bbUpperBody(spec)!;
+          /** a box of the layout, shrunk by `by`, and the matrix into its own frame */
+          const solid = (b: BbBodyBox, by: number): { inv: THREE.Matrix4; h: THREE.Vector3 } => ({
+            inv: new THREE.Matrix4().makeTranslation(...b.at).multiply(new THREE.Matrix4().makeRotationZ(b.yaw - Math.PI / 2)).multiply(new THREE.Matrix4().makeRotationX(b.lean)).invert(),
+            h: new THREE.Vector3(b.size[0] / 2 - by, b.size[1] / 2 - by, b.size[2] / 2 - by),
+          });
+          const M = BB_DRIVE_MOTOR;
+          const solids: { what: string; inv: THREE.Matrix4; h: THREE.Vector3 }[] = [
+            ...lay.hubs.map((h) => ({ what: 'a hub', ...solid(h, 0.04) })),
+            ...(lay.battery ? [{ what: 'the battery', ...solid(lay.battery, 0.04) }] : []),
+            // the box inside a motor's can
+            ...lay.motors.map((m) => ({ what: 'a drive motor', inv: new THREE.Matrix4().makeTranslation(-(m.x + (m.dir * M.len) / 2), -m.y, -m.z), h: new THREE.Vector3(M.len / 2 - 0.1, M.canR * 0.68, M.canR * 0.68) })),
+          ];
+          g.traverse((o) => {
             const m = o as THREE.Mesh;
-            if (m.name !== 'robot:frame:rails') continue;
+            if (!m.isMesh || m.name === 'bb-kit:held') return;
             const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
             const idx = m.geometry.getIndex();
             const n = idx ? idx.count : pos.count;
-            const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-            for (let t = 0; t + 2 < n; t += 3) {
-              for (let k = 0; k < 3; k++) p[k].fromBufferAttribute(pos, idx ? idx.getX(t + k) : t + k);
-              const nn = new THREE.Vector3().subVectors(p[1], p[0]).cross(new THREE.Vector3().subVectors(p[2], p[0]));
-              if (nn.lengthSq() < 1e-12) continue;
-              nn.normalize();
-              // the inner plate's INBOARD face: in the plane |y| = innerHW, facing the bay
-              if (nn.y * sy > -0.99 || p.some((q) => Math.abs(q.y - sy * innerHW) > 1e-3)) continue;
-              out.push(p.map((q) => [q.x, q.z] as [number, number]));
+            if (/:body:|:frame:skin$/.test(m.name)) {
+              // the drawing against the box the sim gives the body (`bbUpperBody`), to 0.1 in; the
+              // plate under a turret's ring stands out with the ring, and a sign's frame 0.11 off its plate
+              const lobe = lay.discs.length > 0 && /:skin$/.test(m.name);
+              for (let i = 0; i < pos.count; i++) {
+                v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+                const past = Math.max(U.x0 - v.x, v.x - U.x1, U.y0 - v.y, v.y - U.y1);
+                const in2 = lobe && lay.discs.some((d) => Math.hypot(v.x - d.x, v.y - d.y) < d.r + 0.1);
+                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + (/:printed$/.test(m.name) ? 0.12 : 1e-4) || v.z > U.z1 + 0.1 || (v.z > BB_DECK_Z + 0.4 && past > 0.1 && !in2)) {
+                  outside.push(`${label} ${detail}: ${m.name} (${v.toArray().map((c) => c.toFixed(2)).join(', ')})`);
+                  break;
+                }
+              }
             }
-          }
-          return out;
-        };
-        const covered = (tris: [number, number][][], x: number, z: number): boolean =>
-          tris.some(([a, b, c]) => {
-            const s1 = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]);
-            const s2 = (c[0] - b[0]) * (z - b[1]) - (c[1] - b[1]) * (x - b[0]);
-            const s3 = (a[0] - c[0]) * (z - c[1]) - (a[1] - c[1]) * (x - c[0]);
-            return (s1 >= -1e-9 && s2 >= -1e-9 && s3 >= -1e-9) || (s1 <= 1e-9 && s2 <= 1e-9 && s3 <= 1e-9);
+            if (/:body:bay$/.test(m.name)) return;
+            const t = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+            for (const s of solids) {
+              const mat = s.inv.clone().multiply(m.matrixWorld);
+              const box = new THREE.Box3(s.h.clone().negate(), s.h);
+              for (let k = 0; k + 2 < n; k += 3) {
+                for (let j = 0; j < 3; j++) t[j].fromBufferAttribute(pos, idx ? idx.getX(k + j) : k + j).applyMatrix4(mat);
+                tested++;
+                if (box.intersectsTriangle(new THREE.Triangle(...(t as [THREE.Vector3, THREE.Vector3, THREE.Vector3])))) {
+                  intrude.push(`${label} ${detail}: ${m.name || m.parent?.name || '?'} in ${s.what}`);
+                  break;
+                }
+              }
+            }
           });
-        for (const sy of [1, -1] as const) {
-          const hiTris = faces(frames.high, sy);
-          const loTris = faces(frames.low, sy);
-          const points: [number, number][] = [];
-          for (const m of lay.motors) {
-            if (Math.abs(m.y - sy * innerHW) > 1e-6) continue;
-            // the face disc, in rings
-            for (const rr of [0.2, 0.45, 0.7]) for (let a = 0; a < 8; a++) points.push([m.x + rr * Math.cos((a * Math.PI) / 4), m.z + rr * Math.sin((a * Math.PI) / 4)]);
-          }
-          for (const b of lay.belts) {
-            if (b.sy !== sy) continue;
-            for (const x of [b.x0, b.x1]) for (const dz of [0.68, -0.68]) points.push([x, b.z + dz]);
-          }
-          for (const [x, z] of points) {
-            samples++;
-            if (!covered(hiTris, x, z)) bad.push(`${label} ${sy > 0 ? 'left' : 'right'}: (${x.toFixed(2)}, ${z.toFixed(2)}) over a hole`);
-            if (!covered(loTris, x, z)) dropped++;
-          }
+          disposeRobotGroup(g);
         }
-      }
-      check(
-        `robot/bay plate: every drive motor's face and every mount standoff lands on solid inner plate on High (${samples} points)`,
-        bad.length === 0 && samples > 100,
-        bad.slice(0, 4).join('; '),
-      );
-      check("robot/bay plate: ...where Low's evenly spaced lightening holes would have put some of them over a hole", dropped > 0, `${dropped} of ${samples}`);
-      check(
-        'robot/bay plate: the lands are the motors\' faces and the mounts, and a swerve or X-drive has none (no inner plate)',
-        bbInnerPlateLands(mk({})).length === 4 && bbInnerPlateLands(mk({ width: 14.5 })).length === 4 && bbInnerPlateLands(mk({ drivetrain: 'swerve' })).length === 0 && bbInnerPlateLands(mk({ drivetrain: 'xdrive' })).length === 0,
-      );
+      check(`robot/body mesh: no part of the robot stands in a hub, the battery or a drive motor (${builds.length} builds on two levels, ${tested} triangles tested)`, intrude.length === 0 && tested > 100_000, [...new Set(intrude)].slice(0, 6).join('; '));
+      check("robot/body mesh: the body is drawn inside the box the sim gives it, to 0.1 in, and inside the frame's plan", outside.length === 0, [...new Set(outside)].slice(0, 6).join('; '));
+      check('robot/body: the upper plates are thinner than the pod plates they bolt behind', BB_BODY_T < 0.22, String(BB_BODY_T));
     }
 
     // ── (4) THE SHOOTER'S MOTOR KEEPS ITS ENVELOPE ──────────────────────────────────────────
@@ -4153,38 +4114,18 @@ function robotBayChecks(check: Check): void {
     // scene file imports it statically: one static import and Rollup folds the bay back into the
     // scene chunk, whose 250 KB ceiling it was moved out of. Importing it registers its hooks.
     {
+      const HIGH = ['renderBay.ts', 'renderKitShapes.ts', 'renderKit.ts', 'renderKitShooter.ts', 'renderKitChassis.ts', 'renderKitIntake.ts'];
       const staticImporters = readdirSync(SCENE_DIR)
-        .filter((f) => f.endsWith('.ts') && f !== 'renderBay.ts')
-        .filter((f) => /from\s+'\.\/renderBay'/.test(readFileSync(join(SCENE_DIR, f), 'utf8')));
+        .filter((f) => f.endsWith('.ts') && !HIGH.includes(f))
+        .filter((f) => new RegExp(`from\\s+'\\./(${HIGH.map((h) => h.slice(0, -3)).join('|')})'`).test(readFileSync(join(SCENE_DIR, f), 'utf8')));
       const robotsSrc = readFileSync(join(SCENE_DIR, 'renderRobots.ts'), 'utf8');
       check(
-        "robot/bay chunk: no scene file imports renderBay.ts statically, and renderRobots.ts loads it with import()",
+        "robot/bay chunk: no scene file imports any of the High chunk's files statically, and renderRobots.ts loads it with import()",
         staticImporters.length === 0 && robotsSrc.includes("import('./renderBay')"),
         staticImporters.join(', '),
       );
     }
 
-    // ── (5) THE PHYSICAL TWIN UNDER THE DECK ───────────────────────────────────────────────
-    {
-      const g = buildRobotGroup(mk({}), 1, 'red', 'high');
-      applyRobotSurfaces(g);
-      const bayAo: number[] = [];
-      let screwAo = -1;
-      g.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh) return;
-        const mat = m.material as THREE.MeshPhysicalMaterial;
-        if (/:bay:/.test(m.name)) bayAo.push(mat.aoMap ? mat.aoMapIntensity : 0);
-        if (/:fasteners$/.test(m.name)) screwAo = mat.aoMap ? mat.aoMapIntensity : 0;
-      });
-      revertRobotSurfaces(g);
-      disposeRobotGroup(g);
-      check(
-        'robot/bay: in physical mode a bay part is occluded from the room (an aoMap at 0.5 on its twin) and the cap screws that share the gearbox\'s base material are not',
-        bayAo.length >= 4 && bayAo.every((a) => a === 0.5) && screwAo === 0,
-        `${bayAo.join(', ')} / screws ${screwAo}`,
-      );
-    }
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }
@@ -4197,10 +4138,9 @@ function robotBayChecks(check: Check): void {
  *      kit mesh, no clear panel, no mixed-colour material, no instanced mesh;
  *  (2) the kit stays in the robot: the High robot's plan box is Low's to within 0.35 in, and a
  *      shooter stays under its keep-out's top;
- *  (3) a deck window is over the bay, inside the frame, and clear of all that stands on the deck;
- *  (4) no shooter part wears the alliance, the accent reaches its printed parts, and the clear panels
+ *  (3) no shooter part wears the alliance, the accent reaches its printed parts, and the clear panels
  *      write no depth;
- *  (5) a held element is drawn from `r.hopper`, in its own colour and size, and is gone with it.
+ *  (4) a held element is drawn from `r.hopper`, in its own colour and size, and is gone with it.
  */
 function robotKitChecks(check: Check): void {
   const hadDoc = 'document' in globalThis;
@@ -4223,7 +4163,6 @@ function robotKitChecks(check: Check): void {
     const missing: string[] = [];
     const onLow: string[] = [];
     const big: string[] = [];
-    const panels: string[] = [];
     const meshesOf = (g: THREE.Object3D): THREE.Mesh[] => {
       const out: THREE.Mesh[] = [];
       g.traverse((o) => {
@@ -4237,67 +4176,37 @@ function robotKitChecks(check: Check): void {
       for (const m of meshesOf(g)) if (m.name !== HELD) b.expandByObject(m, true);
       return b;
     };
+    const printedBad: string[] = [];
     for (const [label, spec, want] of builds) {
       const gl = buildRobotGroup(spec, 1, 'red', 'low');
       const gh = buildRobotGroup(spec, 1, 'red', 'high');
       const names = new Set(meshesOf(gh).map((m) => m.name));
-      for (const n of ['robot:1:kit:cover', 'robot:frame:plates', ...want]) if (!names.has(n)) missing.push(`${label}: ${n}`);
+      for (const n of ['robot:1:body:plates', 'robot:1:body:bay', 'robot:1:body:printed', 'robot:frame:plates', ...want]) if (!names.has(n)) missing.push(`${label}: ${n}`);
       // owner, 2026-12-25: no channel along the top, no loose wire, no camera or switch
-      for (const n of names) if (/kit:(rails|fit|panel)/.test(n)) missing.push(`${label}: ${n} is back`);
+      for (const n of names) if (/kit:(rails|fit|panel|cover)/.test(n)) missing.push(`${label}: ${n} is back`);
       for (const m of meshesOf(gl)) {
         const mat = m.material as THREE.MeshStandardMaterial;
-        if (/\bkit:/.test(m.name) || m.userData.bbFamily === 'poly' || mat.userData.bbShared || (m as THREE.InstancedMesh).isInstancedMesh) onLow.push(`${label}: ${m.name}`);
+        // (what is in the body, an end plate and the intake's two assemblies are each one mesh of several colours on both tiers)
+        if (/\bkit:/.test(m.name) || m.userData.bbFamily === 'poly' || (mat.userData.bbShared && !/:body:bay$|:endplate:|:intake:(fixed|stage):/.test(m.name)) || (m as THREE.InstancedMesh).isInstancedMesh) onLow.push(`${label}: ${m.name}`);
+      }
+      for (const [t, g] of [['low', gl], ['high', gh]] as const) {
+        const p = meshesOf(g).filter((m) => m.userData.printed === true && m.name.startsWith('robot:1:'));
+        if (p.length !== 1 || p[0].name !== 'robot:1:body:printed' || (p[0].material as THREE.MeshStandardMaterial).vertexColors) printedBad.push(`${label} ${t}: ${p.map((m) => m.name).join()}`);
       }
       const bl = boxOf(gl).expandByScalar(0.35);
       const top = Math.max(bl.max.z, ...bbChassisKeepOuts(spec).filter((k) => k.what === 'turretHead').map((k) => k.z1));
       bl.max.z = top;
       const bh = boxOf(gh);
       if (!bl.containsBox(bh)) big.push(`${label}: ${bh.min.toArray().map((v) => v.toFixed(2))}…${bh.max.toArray().map((v) => v.toFixed(2))}`);
-      const panel = gh.getObjectByName('robot:1:kit:cover') as THREE.Mesh | undefined;
-      const pm = panel?.material as THREE.MeshStandardMaterial | undefined;
-      if (!pm || !pm.transparent || pm.depthWrite || pm.opacity > 0.6 || panel!.castShadow) panels.push(label);
       disposeRobotGroup(gl);
       disposeRobotGroup(gh);
     }
-    check(`robot/kit: every High build has its deck covers and machined plates, no rail, loom, camera or switch, and its own launcher's and lift's kit (${builds.length} builds)`, missing.length === 0, missing.join('; '));
+    check(`robot/kit: every High build has its machined plates and what is in its body, no rail, loom, camera or switch, and its own launcher's and lift's kit (${builds.length} builds)`, missing.length === 0, missing.join('; '));
+    check('robot/kit: the printed parts of the body are one marked mesh on both tiers, in one colour', printedBad.length === 0, printedBad.join('; '));
     check('robot/kit: ...and NOTHING of the kit is on Low (no kit mesh, clear panel, shared kit material or instanced mesh)', onLow.length === 0, onLow.slice(0, 6).join('; '));
     check('robot/kit: the High robot is no bigger than the Low one in plan (to 0.35 in, every vertex), nor taller than its shooter\'s keep-out', big.length === 0, big.join('; '));
-    check('robot/kit: a deck cover is transparent, writes no depth and casts nothing', panels.length === 0, panels.join('; '));
 
-    // ── (3) THE WINDOWS ─────────────────────────────────────────────────────────────────────
-    {
-      const bad: string[] = [];
-      let windows = 0;
-      let swept = 0;
-      let none = 0;
-      for (const drivetrain of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const)
-        for (const [length, width] of [[13.5, 14.5], [15, 16], [18, 18]] as const)
-          for (const kind of BB_SCORE_MODES)
-            for (const mount of BB_MOUNT_POSITIONS)
-              for (const lift of [null, 'left', 'back'] as const) {
-                const spec = mk({ drivetrain, length, width, ...mech(kind, mount, 'sweeper', lift) });
-                const label = `${drivetrain} ${spec.length}x${spec.width} ${kind}@${mount} ${lift ?? ''}`;
-                swept++;
-                const wins = bbDeckWindows(spec);
-                if (!wins.length) none++;
-                // the dumper's posts and a shooter's riser stand ON the deck; so does a tube's mast
-                const keep = bbChassisKeepOuts(spec).filter((k) => k.z0 <= BB_DECK_Z + 0.05 && k.z1 >= BB_BAY_CEILING);
-                for (const w of wins) {
-                  windows++;
-                  const area = w.reduce((t, [x, y], i) => t + x * w[(i + 1) % w.length][1] - w[(i + 1) % w.length][0] * y, 0) / 2;
-                  if (area < 0.5) bad.push(`${label}: a window of ${area.toFixed(2)} sq in (or wound clockwise)`);
-                  for (const [x, y] of w) {
-                    if (Math.abs(x) > spec.length / 2 - 0.5 || Math.abs(y) > spec.width / 2 - 0.5) bad.push(`${label}: a window at the frame's edge`);
-                    // a fixed shooter's keep-out is the disc round its square riser
-                    const hit = keep.find((k) => (k.r !== undefined ? Math.hypot(x - k.cx, y - k.cy) < (kind === 'fixed' ? k.r * 0.7 : k.r) : Math.abs(x - k.cx) < k.hx! && Math.abs(y - k.cy) < k.hy!));
-                    if (hit) bad.push(`${label}: a window under what stands at ${hit.cx.toFixed(1)}, ${hit.cy.toFixed(1)}`);
-                  }
-                }
-              }
-      check(`robot/kit windows: inside the frame, wound CCW, and clear of every mechanism on the deck (${windows} windows on ${swept} builds, ${none} builds with none)`, bad.length === 0 && windows > swept * 2 && none * 20 <= swept, [...new Set(bad)].slice(0, 5).join('; '));
-    }
-
-    // ── (4) + (5) ────────────────────────────────────────────────────────────────────────────
+    // ── (3) + (4) ────────────────────────────────────────────────────────────────────────────
     {
       const spec = mk({ ...mech('turret', 'center'), accent: 'red' });
       const red = buildRobotGroup(spec, 1, 'red', 'high');
@@ -4309,18 +4218,18 @@ function robotKitChecks(check: Check): void {
 
       const held = red.getObjectByName(HELD) as THREE.InstancedMesh;
       const empty = !held.visible;
-      poseHeld(red, ['red', 'yellow']);
+      poseHeld(red, ['red', 'yellow'], 0);
       const m = new THREE.Matrix4();
       held.getMatrixAt(0, m);
       const c = new THREE.Color();
       held.getColorAt(0, c);
       const pollen = held.visible && held.count === 1 && Math.abs(m.getMaxScaleOnAxis() - BB_POLLEN_R) < 1e-6 && c.r > c.b;
-      poseHeld(red, []);
+      poseHeld(red, [], 0);
       check('robot/kit held: a turret shows the next element to leave at its own size, and nothing when empty', empty && pollen && !held.visible);
       const d = buildRobotGroup(mk(mech('dumper', 'back')), 1, 'red', 'high');
-      const load = d.getObjectByName(HELD) as THREE.InstancedMesh;
-      poseHeld(d, ['yellow', 'yellow', 'red']);
-      check('robot/kit held: a dumper shows its whole load', load.visible && load.count === 3, String(load.count));
+      const loads = meshesOf(d).filter((m) => m.name === HELD) as THREE.InstancedMesh[];
+      poseHeld(d, ['yellow', 'yellow', 'red'], 0);
+      check('robot/kit held: a dumper shows its whole load', loads.map((m) => (m.visible ? m.count : 0)).join() === '2,1', loads.map((m) => m.count).join());
       // THE THROW: the bucket clears the deck, the motor and its belt from rest to the top
       const arm = d.getObjectByName('bb-dump-arm')!;
       const tray = arm.children[0] as THREE.Mesh;
@@ -4339,7 +4248,7 @@ function robotKitChecks(check: Check): void {
           lowest = Math.min(lowest, v.z);
           if (!inner.isEmpty() && inner.containsPoint(v)) hits++;
         }
-      check('robot/kit dumper: the bucket clears the deck and its own drive through the whole throw', lowest > BB_DECK_Z + 0.1 && hits === 0 && !inner.isEmpty(), `lowest ${lowest.toFixed(2)}, ${hits} vertices in the drive`);
+      check('robot/kit dumper: the bucket clears the deck and its own drive through the whole throw', lowest > bbMarkDeck(mk(mech('dumper', 'back')))[2] + 0.1 && hits === 0 && !inner.isEmpty(), `lowest ${lowest.toFixed(2)}, ${hits} vertices in the drive`);
       for (const g of [red, blue, d]) disposeRobotGroup(g);
     }
   } finally {
@@ -4352,7 +4261,7 @@ function robotKitChecks(check: Check): void {
  *  (1) `spec.sandbox.shot` builds a different machine on the same head: its exit is
  *      `bbMuzzleLocal`'s at every hood angle, a deflector's plate stands at (90° + θ) / 2 on the line
  *      that turns the feed's axis into the exit ray, a topspin wheel is over the element with the
- *      guide under it, flat wheels are one each side. Structure on both tiers, hardware on High only.
+ *      guide under it, no spin is the backspin layout with three counter rollers for a hood. Structure on both tiers, hardware on High only.
  *  (2) a fixed shooter's hood follows `bbFixedPitch` in a match and rests at its build angle elsewhere.
  *  (3) a two-mouthed ramp build has ONE ramp (`bbRampOnEdge`); the other mouth is a plain roller.
  */
@@ -4388,10 +4297,11 @@ function sandboxHeadChecks(check: Check): void {
         let standard = 0;
         for (const shot of SANDBOX_SHOTS) {
           const label = `${shot} ${kind} ${detail}`;
-          const g = buildRobotGroup(mk({ sandbox: { shot }, ...mech(kind) }), 1, 'red', detail);
+          const spec = mk({ sandbox: { shot }, ...mech(kind) });
+          const g = buildRobotGroup(spec, 1, 'red', detail);
           if (shot === 'backspin') standard = trisOf(g);
           else if (detail === 'low' && trisOf(g) > standard) cost.push(`${label}: ${trisOf(g)} > ${standard}`);
-          if (meshesOf(g).some((m) => m.name === 'bb-kit:hood-sector') !== (detail === 'high')) kit.push(label);
+          if (meshesOf(g).some((m) => /^bb-kit:(hood-sector|tilt-gear|tilt-rod-bar)$/.test(m.name)) !== (detail === 'high')) kit.push(label);
           let which: 0 | 1 = 0;
           for (const root of g.children.filter((o) => o.name === 'bb-turret' || o.name === 'bb-fixed-shooter')) {
             heads++;
@@ -4401,7 +4311,9 @@ function sandboxHeadChecks(check: Check): void {
             const pitch = axle.children.find((o) => o.name === 'bb-turret-pitch' || o.name === 'bb-fixed-pitch')!;
             for (const m of meshesOf(axle)) {
               const was = armGeo.get(m.geometry);
-              if (/side-plate$|bb-shot|deflector/.test(m.name) && was && was !== shot) shared.push(`${label}: ${m.name} is ${was}'s`);
+              // Low's no spin head stands in the backspin one's own plates
+              const same = detail === 'low' && /^(backspin|flat)(backspin|flat)$/.test(`${was}${shot}`);
+              if (/side-plate$|bb-shot|defl/.test(m.name) && was && was !== shot && !same) shared.push(`${label}: ${m.name} is ${was}'s`);
               if (!was) armGeo.set(m.geometry, shot);
             }
             for (const deg of [20, 30, 45, 60, 80]) {
@@ -4426,26 +4338,63 @@ function sandboxHeadChecks(check: Check): void {
                 // the envelope the sim gives a head, with half an inch for the ears and wheels over it
                 const b = new THREE.Box3();
                 for (const m of meshesOf(axle)) b.expandByObject(m, true);
-                const top = BB_TURRET_AXLE_Z + H.hoodR + 0.28;
+                const top = BB_TURRET_AXLE_Z + bbBodyLift(spec) + H.hoodR + 0.28;
                 if (b.max.z > top + 0.5) size.push(`${label} at ${deg}°: top ${b.max.z.toFixed(2)} over ${top.toFixed(2)}`);
               }
             }
-            if (shot === 'topspin' || shot === 'flat') {
-              const w = bbShotWheel(H, shot);
-              const tyres = pitch.children.filter((o) => o.name === 'bb-turret-flywheel');
-              const guide = pitch.getObjectByName('bb-shot-guide');
-              if (shot === 'topspin' && (tyres.length !== 1 || w.z - BB_FLYWHEEL_R < H.pathR || Math.abs(tyres[0].position.z - w.z) > 1e-9 || !guide)) wheels.push(label);
-              if (shot === 'flat' && (tyres.length !== 2 || Math.abs(tyres[0].position.y + tyres[1].position.y) > 1e-9 || Math.abs(tyres[0].position.z - H.pathR) > 1e-9 || Math.abs(tyres[0].position.y) < H.elemR)) wheels.push(label);
-              if (axle.children.some((o) => o.name === 'bb-turret-flywheel')) wheels.push(`${label}: a wheel under the element too`);
+            // which side of the element the wheel drives it on, and what stands across from it
+            const roll = bbCounterRollers(H);
+            const rollers = meshesOf(axle).filter((o) => o.name === 'bb-shot-roller');
+            if ((shot === 'flat') !== rollers.length > 0) wheels.push(`${label}: ${rollers.length} counter roller meshes`);
+            for (const deg of [20, 45, 80]) {
+              const th = deg * DEG;
+              poseHood(pitch, th);
+              g.updateMatrixWorld(true);
+              const at = (o: THREE.Object3D): THREE.Vector3 => axle.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+              // a deflector's wheel is not on the head (`deflectorKit.ts`)
+              if (shot === 'deflector') continue;
+              const tyres = meshesOf(axle).filter((o) => o.name === 'bb-turret-flywheel').map(at);
+              if (tyres.length !== 1 || Math.abs(tyres[0].y) > 1e-9) {
+                wheels.push(`${label}: ${tyres.length} flywheels`);
+                continue;
+              }
+              const press = BB_FLYWHEEL_R + H.elemR - BB_HOOD_COMPRESSION;
+              // its height over the element as that leaves, square to the shot
+              const over = (tyres[0].x + H.pathR * Math.sin(th)) * -Math.sin(th) + (tyres[0].z - H.pathR * Math.cos(th)) * Math.cos(th);
+              if (Math.abs(over - (shot === 'topspin' ? press : -press)) > 1e-6) wheels.push(`${label} at ${deg}°: the wheel is ${over.toFixed(2)} over the element`);
+              if (shot === 'topspin' && !pitch.getObjectByName('bb-shot-guide')) wheels.push(`${label}: no guide under the element`);
+              if (shot === 'flat') {
+                // three of them, touching the arc the element's back runs on, between the feed and the exit
+                const near = [Infinity, Infinity, Infinity];
+                const v = new THREE.Vector3();
+                for (const m of rollers) {
+                  const p = m.geometry.getAttribute('position');
+                  for (let i = 0; i < p.count; i++) {
+                    axle.worldToLocal(m.localToWorld(v.fromBufferAttribute(p, i)));
+                    const a = Math.atan2(v.z, v.x);
+                    roll.at.forEach((t, k) => {
+                      const off = Math.abs(((a - t - th + 9 * Math.PI) % (2 * Math.PI)) - Math.PI);
+                      if (off * roll.R < roll.r * 0.5) near[k] = Math.min(near[k], Math.hypot(v.x, v.z));
+                    });
+                  }
+                }
+                if (near.some((d) => Math.abs(d - H.hoodR) > 0.03) || (detail === 'high' && rollers.length !== 3)) wheels.push(`${label} at ${deg}°: rollers ${near.map((d) => (d - H.hoodR).toFixed(3))} off the arc`);
+              }
             }
             which = 1;
+          }
+          // turning: a wheel under the element carries its top forward, one over it its bottom, and the
+          // counter rollers go against the wheel
+          for (const w of (g.userData.shotWheels ?? []) as ShotWheel[]) {
+            const roller = w.node.name === 'bb-kit:roller';
+            if (w.way !== (shot === 'topspin' || roller ? -1 : 1)) wheels.push(`${label}: ${w.node.name} turns the wrong way`);
           }
           disposeRobotGroup(g);
         }
       }
     check(`robot/sandbox heads: the exit is bbMuzzleLocal's on every style, mount and hood angle (${heads} heads)`, exits.length === 0 && heads === 32, exits.slice(0, 4).join('; '));
     check('robot/sandbox heads: a deflector plate stands at (90° + θ) / 2, on the line that turns the feed into the exit', plates.length === 0, plates.slice(0, 4).join('; '));
-    check('robot/sandbox heads: topspin has its wheel over the element and a guide under it, flat has one each side', wheels.length === 0, wheels.join('; '));
+    check('robot/sandbox heads: a topspin wheel presses the element from over and behind it and every other from in front and under, no spin has three counter rollers on the hood\'s arc, and each turns the way that throws', wheels.length === 0, wheels.join('; '));
     check('robot/sandbox heads: no style draws another one\'s cached parts', shared.length === 0, [...new Set(shared)].slice(0, 4).join('; '));
     check('robot/sandbox heads: from 45° up a head stays within half an inch of a standard one\'s height', size.length === 0, size.slice(0, 4).join('; '));
     check('robot/sandbox heads: every style\'s tilt drive is on High and only there', kit.length === 0, kit.join('; '));
@@ -4505,7 +4454,7 @@ function sandboxHeadChecks(check: Check): void {
             const s = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
             return Math.max(s.x, s.y);
           };
-          if (!(Math.min(width('front'), width('back')) > spec.width - 2.2)) bad.push(`${edge} ${detail}: a roller is not full width`);
+          if (!(Math.min(width('front'), width('back')) > spec.width - 2.4)) bad.push(`${edge} ${detail}: a roller is not full width`);
           disposeRobotGroup(g);
         }
       check('robot/ramp: a front-and-back ramp build has one ramp, on its own edge, and a full-width roller on both', bad.length === 0, bad.join('; '));
@@ -4517,14 +4466,10 @@ function sandboxHeadChecks(check: Check): void {
 
 /**
  * ⚠️ **THE ROBOT-DETAIL REVIEW (2026-10-11)** — three faults the checks above could not see:
- *  (1) THE INTAKE'S ARMS RAN INTO THE FRAME, through the top caps, an end bar's end and the High cap
- *      screws, while `robot/fasteners` tested the screws against the keep-outs that had placed them. So
- *      these test the BUILT triangles: every intake triangle against every cap piece, screw head and end
- *      bar, and every screw head against every other mesh, over intake kind × mount × size ×
- *      drivetrain, on both levels. Since 2026-12-25 the intake bolts to the frame's face and none of it
- *      may be inside the frame.
- *  (2) THE BAY LAYOUT IS KEYED ON THE GEOMETRY (`bbBayLayoutKey`): a colour change is a cache hit,
- *      and nothing outside the key moves an obstacle.
+ *  (1) THE INTAKE'S ARMS RAN INTO THE FRAME: every built intake triangle against the top plate, over
+ *      intake kind × mount × size × drivetrain, on both levels. The intake bolts to the frame's face
+ *      and none of it may be inside the frame.
+ *  (2) THE BODY LAYOUT IS KEYED ON THE GEOMETRY (`bbShapeKey`): a colour change is a cache hit.
  *  (3) THE BAY IS AN OPTIONAL CHUNK (`optionalChunks.ts`): `main.tsx` leaves its failure, and only its
  *      own, to its loader instead of reloading the page.
  */
@@ -4540,21 +4485,6 @@ function robotReviewFixChecks(check: Check): void {
     const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const lo = (t: V3[], k: number): number => Math.min(t[0][k], t[1][k], t[2][k]);
     const hi = (t: V3[], k: number): number => Math.max(t[0][k], t[1][k], t[2][k]);
-    /** a triangle against an axis-aligned box (centre `c`, half-sizes `h`): separating axes */
-    const triBox = (t: V3[], c: V3, h: V3): boolean => {
-      for (let k = 0; k < 3; k++) if (lo(t, k) > c[k] + h[k] || hi(t, k) < c[k] - h[k]) return false;
-      const v = t.map((q) => sub(q, c));
-      const e = [sub(v[1], v[0]), sub(v[2], v[1]), sub(v[0], v[2])];
-      const axes: V3[] = [cross(e[0], e[1])];
-      for (const f of e) for (const u of [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as V3[]) axes.push(cross(u, f));
-      for (const a of axes) {
-        if (dot(a, a) < 1e-14) continue;
-        const p = v.map((q) => dot(a, q));
-        const r = h[0] * Math.abs(a[0]) + h[1] * Math.abs(a[1]) + h[2] * Math.abs(a[2]);
-        if (Math.min(...p) > r || Math.max(...p) < -r) return false;
-      }
-      return true;
-    };
     /** two triangles that overlap by more than 0.005 on every separating axis */
     const triTri = (A: V3[], B: V3[]): boolean => {
       for (let k = 0; k < 3; k++) if (lo(A, k) > hi(B, k) || lo(B, k) > hi(A, k)) return false;
@@ -4604,13 +4534,10 @@ function robotReviewFixChecks(check: Check): void {
         { kind: 'turret', mount: 'center', hoodDeg: 45 },
       ];
       const LIFTS = [null, { kind: 'vslide', mount: 'back' }, { kind: 'vslide', mount: 'frontright' }];
-      const S = 0.01; // a face that only touches is not a hit
       let builds = 0;
-      let screws = 0;
       let armVerts = 0;
-      const capHits: string[] = [];
+      const INTAKE_IN = 4.8;
       const barHits: string[] = [];
-      const screwHits: string[] = [];
       const armOut: string[] = [];
       let i = 0;
       for (const [L, W] of SIZES)
@@ -4625,120 +4552,51 @@ function robotReviewFixChecks(check: Check): void {
               builds++;
               const intakeTris: V3[][] = [];
               const barTris: V3[][] = [];
-              const others: { name: string; tris: V3[][] }[] = [];
               g.traverse((o) => {
                 const m = o as THREE.Mesh;
                 if (!m.isMesh) return;
                 const tris = trisOf(m);
                 if (inIntake(m)) {
                   intakeTris.push(...tris);
-                  // since 2026-12-25 the intake bolts to the frame's FACE: none of it is inside the frame
-                  // under its own top, where the caps, the end bars and the bay are
+                  // the pivot plates, the motor and the servos stand just inside the frame, over the
+                  // guard: no deeper than this behind the mouth's own face, and none of it lower but the
+                  // guides in the corners
                   for (const t of tris)
                     for (const q of t) {
                       armVerts++;
-                      if (Math.abs(q[0]) < spec.length / 2 - 0.01 && Math.abs(q[1]) < spec.width / 2 - 0.01 && q[2] < 7 && armOut.length < 4) armOut.push(`${label}: ${m.name} (${q.map((c) => c.toFixed(2)).join(', ')})`);
+                      const d = Math.max(Math.abs(q[0]) - spec.length / 2, Math.abs(q[1]) - spec.width / 2);
+                      if ((d < -INTAKE_IN || (d < -1 && q[2] < 2.9 && !/:guides:/.test(m.name))) && armOut.length < 4) armOut.push(`${label}: ${m.name} (${q.map((c) => c.toFixed(2)).join(', ')})`);
                     }
                 }
-                if (/:(front|rear):bar$/.test(m.name)) barTris.push(...tris);
-                if (!/:fasteners$/.test(m.name)) others.push({ name: m.name || m.parent?.name || '?', tris });
+                if (m.name === 'robot:frame:skin') barTris.push(...tris);
               });
-              // every intake triangle against every top-cap piece
-              const segs = bbTopCapSegments(spec);
-              for (const sy of [1, -1] as const) {
-                const [y0, y1] = bbTopCapBand(spec, sy);
-                for (const sg of segs[sy > 0 ? 0 : 1]) {
-                  const c: V3 = [(sg.a0 + sg.a1) / 2, (y0 + y1) / 2, (BB_TOP_CAP_Z[0] + BB_TOP_CAP_Z[1]) / 2];
-                  const h: V3 = [(sg.a1 - sg.a0) / 2 - S, (y1 - y0) / 2 - S, (BB_TOP_CAP_Z[1] - BB_TOP_CAP_Z[0]) / 2 - S];
-                  if (intakeTris.some((t) => triBox(t, c, h))) capHits.push(`${label}: cap ${sy > 0 ? 'L' : 'R'} ${sg.a0.toFixed(2)}..${sg.a1.toFixed(2)}`);
-                }
-              }
-              // ...and every end bar
+              // every intake triangle against the top plate, its flanges and the guards
               if (barTris.some((b) => intakeTris.some((t) => triTri(b, t)))) barHits.push(label);
-              // every screw head (High) against every other mesh the robot has, the cap it sits on
-              // included: the head's box starts a hair over the cap's top face
-              if (detail === 'high') {
-                for (const p of bbCapFasteners(spec)) {
-                  screws++;
-                  const c: V3 = [p.x, p.y, BB_TOP_CAP_Z[1] + BB_CAP_SCREW_H / 2 + S / 2];
-                  const h: V3 = [BB_CAP_SCREW_R * 0.9, BB_CAP_SCREW_R * 0.9, BB_CAP_SCREW_H / 2 - S / 2];
-                  const hit = others.find((o) => o.tris.some((t) => triBox(t, c, h)));
-                  if (hit && screwHits.length < 6) screwHits.push(`${label}: ${hit.name} at (${p.x.toFixed(2)}, ${p.y.toFixed(2)})`);
-                  else if (hit) screwHits.push('');
-                }
-              }
               disposeRobotGroup(g);
             }
           }
+      check(`robot/arms: no intake triangle stands in the top plate, its flanges or the guards, on Low or High (${builds} builds over intake kind × mount × size × drivetrain)`, barHits.length === 0 && builds >= 100, barHits.slice(0, 4).join('; '));
       check(
-        `robot/arms: no intake triangle stands in a top-cap piece, on Low or High (${builds} builds over intake kind × mount × size × drivetrain; it was every build with an intake)`,
-        capHits.length === 0 && builds >= 100,
-        capHits.slice(0, 4).join('; '),
-      );
-      check('robot/arms: ...nor in an end bar (an arm root stood in one on 114 of 400 random builds)', barHits.length === 0, barHits.slice(0, 4).join('; '));
-      check(
-        `robot/arms: no part of the intake is inside the frame (${armVerts} vertices), so nothing in it has to give way to one`,
+        `robot/arms: the intake stands no deeper than ${INTAKE_IN} in behind its mouth, and nothing but its guides is low enough there to stop an element (${armVerts} vertices)`,
         armOut.length === 0 && armVerts > 1000,
         armOut.join('; '),
       );
-      check(
-        `robot/fasteners: no cap screw head stands in any other part of the built robot (${screws} screws; 419 of 600 random High builds had one in an intake arm)`,
-        screwHits.length === 0 && screws > 300,
-        screwHits.filter(Boolean).join('; '),
-      );
     }
 
-    // ── (2) THE BAY LAYOUT'S KEY IS THE GEOMETRY ─────────────────────────────────────────────
+    // ── (2) THE BODY LAYOUT'S KEY IS THE GEOMETRY ────────────────────────────────────────────
     {
       const base = mk({});
-      const a = bbBayLayout(base);
-      const recoloured = mk({ chassisColor: 'white', teamNumber: 12345 });
-      // every launcher and lift: two builds with one key must have the same obstacles under the deck
-      // (the coercer may change a size to fit a lift, which is then a different key, rightly)
-      const sig = (s: RobotSpec): string => JSON.stringify(bbUnderDeckObstacles(s));
-      const byKey = new Map<string, string>();
-      let swept = 0;
-      const moved: string[] = [];
-      for (const dt of ['mecanum', 'xdrive'] as const)
-        for (const im of ['front', 'side'] as const)
-          for (const kind of BB_SCORE_MODES)
-            for (const mount of BB_MOUNT_POSITIONS)
-              for (const lift of [null, 'back', 'left', 'frontright'] as const) {
-                const s = mk({ drivetrain: dt, intakeMount: im, bbMech: { launcher: { kind, mount, hoodDeg: 45 }, lift: lift ? { kind: 'vslide', mount: lift } : null, intake: { kind: 'sweeper' } } });
-                swept++;
-                const key = bbBayLayoutKey(s);
-                const got = sig(s);
-                const want = byKey.get(key);
-                if (want === undefined) byKey.set(key, got);
-                else if (want !== got) moved.push(`${key}: ${kind}@${mount} lift ${lift} moved an obstacle`);
-              }
+      const a = bbBodyLayout(base);
       check(
-        `robot/bay key: a colour or team number reuses the cached layout, and no launcher or lift outside the key moves an obstacle under the deck (${swept} builds, ${byKey.size} keys)`,
-        bbSpecKey(recoloured) !== bbSpecKey(base) && bbBayLayout(recoloured) === a && moved.length === 0 && byKey.size >= 4,
-        moved.slice(0, 4).join('; '),
-      );
-      check(
-        'robot/bay key: ...while the size, drivetrain, mount and intake kind are in it',
-        new Set([base, mk({ length: 16 }), mk({ width: 16 }), mk({ drivetrain: 'tank' }), mk({ intakeMount: 'back' }), mk({ bbMech: { ...base.bbMech, intake: { kind: 'ramp' } } })].map(bbBayLayoutKey)).size === 6,
-      );
-      check(
-        'robot/bay plate: a channel drivetrain has its motor lands whatever the intake mount; a swerve and an X-drive have none',
-        (['mecanum', 'tank', 'butterfly'] as const).every((drivetrain) => (['front', 'side'] as const).every((intakeMount) => bbInnerPlateLands(mk({ drivetrain, intakeMount })).length > 0)) &&
-          (['swerve', 'xdrive'] as const).every((drivetrain) => bbInnerPlateLands(mk({ drivetrain })).length === 0),
+        'robot/body key: a colour or team number reuses the cached layout, and the size, height, drivetrain, mount, launcher and intake kind each have their own',
+        bbSpecKey(mk({ chassisColor: 'white', teamNumber: 12345 })) !== bbSpecKey(base) && bbBodyLayout(mk({ chassisColor: 'white', teamNumber: 12345 })) === a &&
+          new Set([base, mk({ length: 16 }), mk({ width: 16 }), mk({ heightIn: 18 }), mk({ drivetrain: 'tank' }), mk({ intakeMount: 'back' }), mk({ bbMech: { ...base.bbMech, launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 } } }), mk({ bbMech: { ...base.bbMech, intake: { kind: 'ramp' } } })].map(bbBodyLayout)).size === 8,
       );
     }
 
     // ── (3) THE BAY IS AN OPTIONAL CHUNK ─────────────────────────────────────────────────────
     {
-      const chromium = new TypeError('Failed to fetch dynamically imported module: https://playdsim.com/assets/renderBay-CXTSjxJQ.js');
-      const other = new TypeError('Failed to fetch dynamically imported module: https://playdsim.com/assets/GraphicsSection-Ab12Cd34.js');
-      const safari = new TypeError('Importing a module script failed.');
-      const idle = !optionalChunkFailed(chromium) && !optionalChunkFailed(safari);
-      let release: () => void = () => undefined;
-      const pending = loadOptionalChunk('renderBay', () => new Promise<void>((r) => (release = r)));
-      const during = [optionalChunkFailed(chromium), optionalChunkFailed(other), optionalChunkFailed(safari)];
-      release();
-      void pending;
+      const { idle, during } = BAY_FAILURE;
       check(
         "robot/bay chunk: while the bay loads, its own failure (the file named, or no file named as Safari says it) is left to its loader; another chunk's still reloads; with nothing in flight every failure reloads",
         idle && during[0] && !during[1] && during[2],
@@ -4753,27 +4611,6 @@ function robotReviewFixChecks(check: Check): void {
       );
     }
 
-    // ── (4) THE FRAME'S ALUMINIUM UNDER THE DECK IS ENCLOSED TOO ─────────────────────────────
-    {
-      const g = buildRobotGroup(mk({}), 1, 'red', 'high');
-      applyRobotSurfaces(g);
-      let rails = -1;
-      let skin = -1;
-      g.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh) return;
-        const mat = m.material as THREE.MeshPhysicalMaterial;
-        if (m.name === 'robot:frame:rails') rails = mat.aoMap ? mat.aoMapIntensity : 0;
-        if (m.name === 'robot:frame:skin') skin = mat.aoMap ? mat.aoMapIntensity : 0;
-      });
-      revertRobotSurfaces(g);
-      disposeRobotGroup(g);
-      check(
-        "robot/bay: in physical mode the inner plates and cross members (under the deck on every tier) are occluded from the room like the bay; the skin (deck, outer plates, caps) is not",
-        rails === 0.5 && skin === 0,
-        `rails ${rails}, skin ${skin}`,
-      );
-    }
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }
@@ -4800,12 +4637,12 @@ function robotMechanismDetailChecks(check: Check): void {
       // a wheel's own tessellation is `WHEEL_LOD`'s business, and the screws and the bay exist on
       // High only
       const skip = (o: THREE.Object3D): boolean => {
-        for (let q: THREE.Object3D | null = o; q; q = q.parent) if (/^(bb-wheel|bb-pod-wheel|robot:wheel)/.test(q.name) || /:fasteners$/.test(q.name) || /:bay:|\bkit:|robot:frame:(plates|rails)/.test(q.name)) return true;
+        for (let q: THREE.Object3D | null = o; q; q = q.parent) if (/^(bb-wheel|bb-pod-wheel|robot:wheel)/.test(q.name) || /:body:|\bkit:|robot:frame:(plates|rails)|:(feedhubs|sidehub):/.test(q.name)) return true;
         // the shooters are redrawn on High: `shooterKitChecks` measures those
         for (let q: THREE.Object3D | null = o; q; q = q.parent) if (q.name === 'bb-turret' || q.name === 'bb-fixed-shooter') return true;
         return false;
       };
-      const DUMPER_REMODEL = /^\((robot:dumper|bb-dump-arm)\)$|^robot:intake:(drive|caps):/;
+      const DUMPER_REMODEL = /^\((robot:dumper|bb-dump-arm)\)$|^robot:(intake|ramp|nectarbar|sideroller|kit):/;
       const parts = (g: THREE.Group): { name: string; box: THREE.Box3; tris: number }[] => {
         g.updateMatrixWorld(true);
         const out: { name: string; box: THREE.Box3; tris: number }[] = [];
@@ -4990,6 +4827,18 @@ function endPlateChecks(check: Check): void {
         const outward = n.name.includes(':front') ? box.max.x : box.min.x;
         const target = n.name.includes(':front') ? hl : -hl;
         check(`endplate/${tag}: ${n.name}'s outer face is flush with the chassis end, never past it`, Math.abs(outward - target) < 1e-6, `${outward.toFixed(6)} vs ${target}`);
+        // a corner plate is an open truss with the wheel behind it; a full one is closed
+        const open = /:[lr]$/.test(n.name);
+        const size = box.getSize(new THREE.Vector3());
+        const mid = box.getCenter(new THREE.Vector3());
+        let through = 0;
+        const rays = 20;
+        for (let i = 0; i < rays; i++) for (let j = 0; j < rays; j++) {
+          const from = new THREE.Vector3(outward * 1.5, mid.y + ((i + 0.5) / rays - 0.5) * size.y, mid.z + ((j + 0.5) / rays - 0.5) * size.z);
+          if (!new THREE.Raycaster(from, new THREE.Vector3(-Math.sign(outward), 0, 0)).intersectObject(n).length) through++;
+        }
+        const share = through / (rays * rays);
+        check(`endplate/${tag}: ${n.name} is ${open ? 'an open truss, a fifth or more of it cut away' : 'closed'}`, open ? share >= 0.2 : through === 0, share.toFixed(2));
       }
     }
   }
@@ -5203,10 +5052,10 @@ function hoodPlateChecks(check: Check): void {
       // fires from it, so a picture change that moved it would be the sixth round of the same bug.
       const w = new THREE.Vector3();
       exitNode.getWorldPosition(w);
-      const mz = bbMuzzleLocal(p, which);
+      const mz = { back: bbMuzzleLocal(p, which).back, z: bbMuzzleZ(BB_DEFAULT_SPEC, p, which) };
       const local = turretLocal(BB_DEFAULT_SPEC, mount);
       check(
-        `hood-inside/${label} @${tag}: ...and the drawn lip is still exactly bbMuzzleLocal(pitch)`,
+        `hood-inside/${label} @${tag}: ...and the drawn lip is still exactly where the sim releases (bbMuzzleZ)`,
         Math.hypot(w.x - local.x + mz.back, w.y - local.y, w.z - mz.z) < 1e-9,
         `drawn (${(w.x - local.x).toFixed(6)}, ${w.z.toFixed(6)}) vs sim (${(-mz.back).toFixed(6)}, ${mz.z.toFixed(6)})`,
       );
@@ -7674,7 +7523,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       const at = (s: string): number => body.indexOf(s);
       const order = [
         at('const timeGpu = this.governor.wantsGpu;'),
-        at('if (timeGpu && !this.gpuTimer) this.gpuTimer = createGpuTimer('),
+        at('if (timeGpu && !this.gpuTimer) this.loadGpuTimer();'),
         at('this.gpuTimer?.poll(this.gpuSink);'),
         at('if (timeGpu) this.gpuTimer?.begin();'),
         at('this.renderer.render(this.scene, camera);'),
@@ -7691,7 +7540,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         'auto/scene: no GPU timer is made at construction (Low to High, a hand pick and a fixed-tier scene never make one)',
         !/this\.gpuTimer = this\.fixedTier/.test(sceneSrc) &&
           (sceneSrc.match(/createGpuTimer\(/g) ?? []).length === 1 &&
-          sceneSrc.includes('if (timeGpu && !this.gpuTimer) this.gpuTimer = createGpuTimer('),
+          sceneSrc.includes('if (timeGpu && !this.gpuTimer) this.loadGpuTimer();'),
       );
       check(
         'auto/scene: the governor is told the GPU, the effects state, the page hides and the Extreme canvas size',
@@ -8400,19 +8249,10 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           }
         }
         check('the mouth is exactly as wide as the chassis at EVERY preset and mount (the hazard)', sites > 0 && flush === sites, `${flush}/${sites}`);
-        check(
-          '...so the arm is set inboard of the frame line rather than sharing its outer face',
-          robotsSrc.includes('const armY = L.half - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T / 2;'),
-        );
-        // the inset has to CLEAR the plate, not merely be non-zero: flush against the plate's
-        // inner face is still two coincident faces.
-        check(
-          '...by more than the outer plate is thick, so the two faces are genuinely apart',
-          BB_INTAKE_ARM_INSET > 0.22,
-          `${BB_INTAKE_ARM_INSET.toFixed(3)} in vs a 0.22-in plate`,
-        );
-        // ...and not so far that the arm stops reading as the mouth's own side
-        check('...and by less than half an inch, so the mouth still reads its own width', BB_INTAKE_ARM_INSET < 0.5, `${BB_INTAKE_ARM_INSET}`);
+        // the body's side plate stands in 0.30 to 0.46 in from the mouth's edge: the pivot plates are
+        // flush on its inside, and the arms swing 0.04 in or more clear of those
+        check('...so the pivot plates and the arms are set inboard of the frame line, inside its side plate', Y_LUG[0] >= 0.46 && Y_ARM[0] >= Y_LUG[1] + 0.04 - 1e-9, `${Y_LUG} / ${Y_ARM}`);
+        check('...and by less than an inch, so the mouth still reads its own width', Y_ARM[1] < 1, `${Y_ARM[1]}`);
       }
 
       // ══ ITEM B -- THE HOOD IS CARRIED, NOT FLOATING ══════════════════════════════════════
@@ -8458,15 +8298,16 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           const pBox = new THREE.Box3().setFromObject(plate);
           const hBox = new THREE.Box3().setFromObject(hood);
           const cBox = new THREE.Box3().setFromObject(cheek);
+          const axleZ = BB_TURRET_AXLE_Z + bbBodyLift(BB_DEFAULT_SPEC);
           check(
             'the CHEEK reaches the hood — the gap the owner saw is closed by the thing that moves',
-            cBox.max.z >= hBox.max.z - 1e-3 && cBox.min.z <= BB_TURRET_AXLE_Z,
-            `cheek z ${cBox.min.z.toFixed(3)}…${cBox.max.z.toFixed(3)} spans the axle ${BB_TURRET_AXLE_Z.toFixed(3)} to the hood top ${hBox.max.z.toFixed(3)}`,
+            cBox.max.z >= hBox.max.z - 1e-3 && cBox.min.z <= axleZ,
+            `cheek z ${cBox.min.z.toFixed(3)}…${cBox.max.z.toFixed(3)} spans the axle ${axleZ.toFixed(3)} to the hood top ${hBox.max.z.toFixed(3)}`,
           );
           check(
             '...and the FIXED plate went back to hugging the wheel rather than chasing the hood',
-            Math.abs(pBox.max.z - (BB_TURRET_AXLE_Z + BB_SIDE_PLATE_TOP_Z)) < 1e-3,
-            `plate top ${(pBox.max.z - BB_TURRET_AXLE_Z).toFixed(3)} above the axle — the cut, not hoodR ${hoodInner.toFixed(3)}`,
+            Math.abs(pBox.max.z - (axleZ + BB_SIDE_PLATE_TOP_Z)) < 1e-3,
+            `plate top ${(pBox.max.z - axleZ).toFixed(3)} above the axle — the cut, not hoodR ${hoodInner.toFixed(3)}`,
           );
           // THE EXIT IS STILL RELIEVED. The plate must not climb in FRONT of the lip, which is
           // what the flat top was for: forward of the axle it stays at the corridor cut.
@@ -8559,13 +8400,18 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
             `${up.toFixed(1)} sq in of ${foot.toFixed(0)} footprint`,
           );
           check(`${dt}: ...at least a quarter of the footprint`, up / foot > 0.25, `${((up / foot) * 100).toFixed(0)} %`);
-          // THE TOP PLATE COVERS THE WHOLE CHASSIS, WHEELS INCLUDED (owner, 2026-09-21). This used
-          // to assert the opposite — an inset deck, under 75 % of the footprint, "not a slab" — and
-          // that ruling is reversed: from above, no wheel pocket may be open.
-          check(`${dt}: the top plate covers the whole chassis, wheels included`, up / foot >= 0.99, `${((up / foot) * 100).toFixed(0)} %`);
+          // NO WHEEL SHOWS FROM ABOVE (owner, 2026-09-21): a ray down over each one meets a
+          // lid or the guard of a raked corner first
+          const frame = buildFrame(spec);
+          for (const p of frame) p.updateMatrixWorld(true);
+          const open: string[] = [];
+          for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const dx of [-1.9, -1, 0, 1, 1.9]) {
+            const at = [sx * (spec.length / 2 - 2.2) + dx, sy * (spec.width / 2 - (dt === 'swerve' ? 1.2 : 1.1))];
+            const hit = new THREE.Raycaster(new THREE.Vector3(at[0], at[1], 30), new THREE.Vector3(0, 0, -1)).intersectObjects(frame)[0];
+            if (!hit || hit.point.z < 2.9) open.push(at.map((v) => v.toFixed(1)).join(','));
+          }
+          check(`${dt}: no wheel shows from above, the chassis covers all four`, open.length === 0, open.join(' ') || '20 rays');
         }
-        check('the deck is cosmetic now, and the header says why', robotsSrc.includes('WHAT CARRIES THE COSMETIC COLOUR, AND WHY IT CHANGED'));
-        check('there is a cosmetic top cap on each side plate', /const BB_TOP_CAP_W = /.test(robotsSrc) && robotsSrc.includes('sy * (hw - BB_TOP_CAP_W / 2), BB_PLATE_H + BB_TOP_CAP_T / 2'));
         // and the ALLIANCE must not have moved into the cosmetic path -- G414 is a rules matter
         check(
           'the ALLIANCE is still the outline and the signs, never the fill',
@@ -8622,7 +8468,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         'the thumbnail batch starts on idle and captures one per idle slice, after `ready()`',
         slotCode.includes('void idle().then(drain)') &&
           !slotCode.includes('Promise.resolve().then(drain)') &&
-          slotCode.includes('await scene.ready()') &&
+          slotCode.includes('await scene.ready(req.spec)') &&
           slotCode.includes('await idle()'),
       );
       // and it opens no second WebGL context when the hero's turntable is up (2026-09-26): the
@@ -8753,32 +8599,21 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         'the generator reads no height at all — it cannot draw one',
         !/heightIn/.test(robotsCode) && !/BB3_HEIGHT_DEFAULT/.test(robotsCode),
       );
-      // ...AND THE VISUAL STILL FITS INSIDE THE COLLIDER. The tallest thing the generator builds
-      // is the shooter's side plate, whose top is fixed by the muzzle height and the hood chain —
-      // it does not vary with the chassis — so one sum covers every build, and it is checked
-      // against the SHORTEST legal robot rather than against the default. (The built group is at
-      // rest pitch, which is what this measures; a hood ELEVATED past level legitimately swings
-      // above the frame, the same way real hardware does inside R105's expanded volume.)
+      // ...AND WHAT IT DRAWS IS AS TALL AS THE SPEC SAYS, off the built group: the lift
+      // (`bbBodyLift`) takes a launcher's top to the declared height. At rest a turret's tallest part
+      // is its hood; elevated, it swings above the frame, as real hardware does inside R105's volume.
       {
-        // ⚠️ MEASURED OFF THE BUILT GROUP, NOT RE-DERIVED FROM SCRAPED LITERALS. The version this
-        // replaces reconstructed the chain (`BB_FLYWHEEL_R` + `BB_HOOD_COMPRESSION` +
-        // `BB_PLATE_R_OUT`) out of the renderer's source with three regexes, and when that chain
-        // moved into `config.ts` every one of them read NaN — a check that stops checking without
-        // ever going red. It also named the wrong part: the tallest thing at rest is the HOOD now,
-        // not the side plate, because the plate deliberately stops below it (owner item b).
-        const probe = buildTurret({ ...BB_DEFAULT_SPEC }, 'center');
-        probe.updateMatrixWorld(true);
-        const shooterTop = new THREE.Box3().setFromObject(probe).max.z;
-        disposeRobotGroup(probe);
+        const tops = [BB3_HEIGHT_MIN, BB3_HEIGHT_DEFAULT, BB3_HEIGHT_MAX].map((heightIn) => {
+          const probe = buildTurret({ ...BB_DEFAULT_SPEC, heightIn }, 'center');
+          probe.updateMatrixWorld(true);
+          const top = new THREE.Box3().setFromObject(probe).max.z;
+          disposeRobotGroup(probe);
+          return { heightIn, top };
+        });
         check(
-          'the tallest drawn part still fits inside the SHORTEST legal collider',
-          Number.isFinite(shooterTop) && shooterTop <= BB3_HEIGHT_MIN,
-          `${shooterTop.toFixed(2)} in vs ${BB3_HEIGHT_MIN}`,
-        );
-        check(
-          '...and the default height leaves air above it rather than being the reason for it',
-          shooterTop < BB3_HEIGHT_DEFAULT,
-          `${shooterTop.toFixed(2)} in vs ${BB3_HEIGHT_DEFAULT}`,
+          'a turret is drawn as tall as its robot says, at the lowest, default and tallest height, and never over it',
+          tops.every((t) => t.top <= t.heightIn && t.top > t.heightIn - 0.1),
+          tops.map((t) => `${t.top.toFixed(2)} of ${t.heightIn}`).join(', '),
         );
       }
       {
@@ -8806,7 +8641,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         robotsCode.includes('const wheelY = spec.width / 2 - BB_PLATE_T - BB_PLATE_GAP / 2;') &&
           /const BB_PLATE_GAP = BB_WHEEL_W \+ /.test(robotsCode),
       );
-      check('cross members, a belly pan and a deck — a frame, not a box', /CROSS MEMBERS/.test(robotsSrc) && /BELLY PAN/.test(robotsSrc));
+      check('cross members, a belly pan and a deck — a frame, not a box', /chamferBoxAt\(BB_RAIL_T, dropInner/.test(robotsCode) && /chamferBoxAt\(bbPanLength\(spec\), innerHW \* 2, BB_PAN_T/.test(robotsCode) && /for \(const r of lids\) parts\.push/.test(robotsCode));
 
       // ── THE SHOOTER: BUILT, POSED AND MEASURED — NOT GREPPED ────────────────────────────
       //
@@ -8848,19 +8683,21 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         });
         const named = (n: string): THREE.Mesh[] => meshes.filter((m) => m.name === n);
         const scratch = new THREE.Vector3();
-        /** every vertex of `m`, in the ROBOT frame — z is height off the tiles, x is measured from
+        const up = bbBodyLift(BB_DEFAULT_SPEC);
+        /** every vertex of `m`, in the ROBOT frame less the upper body's lift — z is height as if the
+         *  turret stood on the low deck, where its constants are written, and x is measured from
          *  the turret's own ROTATION AXIS (the group is built at `turretLocal('center')`). */
         const robotVerts = (m: THREE.Mesh): THREE.Vector3[] => {
           const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
           const out: THREE.Vector3[] = [];
-          for (let i = 0; i < pos.count; i++) out.push(scratch.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).clone());
+          for (let i = 0; i < pos.count; i++) out.push(scratch.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).clone().setZ(scratch.z - up));
           return out;
         };
         /** …and in the AXLE frame, which is the fixed node's own frame and the one every θ in
          *  `config.ts` is measured in. It is NOT the yaw node's any more — the axle sits `axleX`
          *  forward of the rotation axis, which is the whole of owner item (b). */
         const axleVerts = (m: THREE.Mesh): THREE.Vector3[] =>
-          robotVerts(m).map((v) => v.clone().applyMatrix4(axleInv));
+          robotVerts(m).map((v) => v.setZ(v.z + up).applyMatrix4(axleInv));
         /**
          * ⚠️ THE TOLERANCE EVERY MEASUREMENT BELOW IS PAID AT, AND WHY IT IS NOT 1e-9. A
          * `BufferAttribute`'s positions are FLOAT32 — that is what goes to the GPU, so it is what
@@ -8966,7 +8803,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
             pose(p);
             const w = new THREE.Vector3();
             (exitNode as THREE.Object3D).getWorldPosition(w);
-            const m = bbMuzzleLocal(p, which);
+            const m = { back: bbMuzzleLocal(p, which).back, z: bbMuzzleZ(BB_DEFAULT_SPEC, p, which) };
             // `back` is measured along the turret's heading from the ROTATION AXIS, which at zero
             // yaw is +x, so the drawn lip's x must be exactly `−back`
             const err = Math.hypot(w.x - -m.back, w.y, w.z - m.z);
@@ -8975,7 +8812,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
               where = `${((p * 180) / Math.PI).toFixed(1)}° drawn (${w.x.toFixed(4)}, ${w.z.toFixed(4)}) vs sim (${(-m.back).toFixed(4)}, ${m.z.toFixed(4)})`;
             }
           }
-          check(`${tag}: the DRAWN hood lip is at bbMuzzleLocal(pitch) at EVERY elevation, not just at rest`, worst < 1e-9, `worst ${worst.toExponential(2)} in — ${where}`);
+          check(`${tag}: the DRAWN hood lip is where the sim releases (bbMuzzleZ) at EVERY elevation, not just at rest`, worst < 1e-9, `worst ${worst.toExponential(2)} in — ${where}`);
           pose(BB_TURRET_PITCH_MIN);
           const rest = new THREE.Vector3();
           (exitNode as THREE.Object3D).getWorldPosition(rest);
@@ -9731,8 +9568,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           // the WHICH argument is the seam this pins. There USED to be a trailing `accent` here;
           // the flywheel stopped taking the cosmetic on 2026-09-21 and the parameter went with it.
           // (the trailing `detail` is the 2026-10-10 robot detail level, `ROBOT_LOD`)
-          robotsCode.includes('buildTurret(spec, launcher.mount, 0, detail)') &&
-            robotsCode.includes('buildTurret(spec, launcher.mount2, 1, detail)'),
+          robotsCode.includes('buildTurret(spec, launcher.mount, 0, detail, print)') &&
+            robotsCode.includes('buildTurret(spec, launcher.mount2, 1, detail, print)'),
         );
       }
       // ── 2026-09-19 OWNER PLAYTEST: "SWERVE IS NOT RENDERED PROPERLY AT ALL" ───────────────
@@ -10721,7 +10558,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       const spriteSrc = readFileSync(join(BIOBUZZ_DIR, 'drawRobot.ts'), 'utf8');
       check(
         'the 2D sprite draws the same mouths, out to the same tip',
-        spriteSrc.includes('for (const m of bbMouths(r.spec))') && spriteSrc.includes('const outer = d - BB_INTAKE_ROLLER_BACK;'),
+        spriteSrc.includes('for (const m of bbMouths(r.spec))') && spriteSrc.includes('bbIntakePlan(r.spec, m.edge, f.rail, d, h)'),
       );
       check('the muzzle height both renderers use is the sim’s release height', BB_LAUNCH_Z0 > 0 && robotsCode.includes('BB_LAUNCH_Z0'));
 
@@ -10751,7 +10588,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
             for (const m of bbMouths(spec)) {
               const f = bbMouthFrame(m, hl, hw);
               const node = group.getObjectByName(`robot:intake:${m.edge}`);
-              const brace = group.getObjectByName(`robot:intake:brace:${m.edge}`);
+              const brace = group.getObjectByName(`robot:intake:stage:${m.edge}`);
+              const lay = node?.userData.lay as BbIntakeLay;
               if (!node || !brace) {
                 check(`intake ${mount}/${chainIntake}/${m.edge}: the front brace exists`, false, 'no node');
                 continue;
@@ -10788,14 +10626,14 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
                 `outermost vertex ${outer.toFixed(4)} vs tip ${f.depth.toFixed(4)}`,
               );
               check(
-                `intake ${mount}/${chainIntake}/${m.edge}: the front brace spans the mouth and ends on the tip`,
-                span > f.half * 2 - 1.5 && Math.abs(braceOut - f.depth) < 1e-6,
+                `intake ${mount}/${chainIntake}/${m.edge}: the front bar spans the mouth and ends on the tip, or the big wheels do`,
+                span > f.half * 2 - 1.5 && Math.abs((lay.bar ? braceOut : outer) - f.depth) < 1e-6,
                 `span ${span.toFixed(2)} of ${(f.half * 2).toFixed(2)}, brace face ${braceOut.toFixed(4)} vs tip ${f.depth.toFixed(4)}`,
               );
               check(
-                `intake ${mount}/${chainIntake}/${m.edge}: an element still passes under the brace`,
-                bb.min.z >= 2 * BB_NECTAR_R - 1e-6,
-                `underside ${bb.min.z.toFixed(3)} vs a NECTAR's ${(2 * BB_NECTAR_R).toFixed(3)}`,
+                `intake ${mount}/${chainIntake}/${m.edge}: what this intake takes passes under the stage's arms and bar`,
+                bb.min.z >= 2 * (lay.mixed ? BB_NECTAR_R : BB_POLLEN_R) - 1e-6,
+                `underside ${bb.min.z.toFixed(3)} vs ${(2 * (lay.mixed ? BB_NECTAR_R : BB_POLLEN_R)).toFixed(3)}`,
               );
             }
           }
@@ -10810,24 +10648,14 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         const mk = (over: Partial<RobotSpec>): RobotSpec => bbCoerceSpec({ ...BB_DEFAULT_SPEC, ...over } as RobotSpec);
         const spec = mk({ intakeMount: 'front' });
         const f = bbMouthFrame(bbMouths(spec)[0], spec.length / 2, spec.width / 2);
-        const node = buildIntake(spec).nodes[0];
-        node.updateMatrixWorld(true);
-        const plates = new THREE.Box3().setFromObject(node.getObjectByName('robot:intake:plates:front')!);
-        check(
-          'intake: the side plates stand over the mouth\u2019s open ends, never in them (an element strafed in at floor height goes under)',
-          plates.min.z >= BB3_MOUTH_SLOT_Z - 1e-6,
-          `lowest ${plates.min.z.toFixed(3)} vs slot ${BB3_MOUTH_SLOT_Z}`,
-        );
-        check(
-          'intake: and they bolt to the frame\u2019s face, so nothing of them is inside the frame',
-          plates.min.x >= f.ox + f.rail - 1e-6,
-          `${plates.min.x.toFixed(3)} vs frame ${(f.ox + f.rail).toFixed(3)}`,
-        );
-        // THE VECTORED ENDS ARE HANDED TO WORK: where the roller touches an element (its underside,
-        // moving into the robot) the slanted rubber's outer end is the forward one, so what it drags
-        // goes in toward the middle. Read off the 2D line the sprite draws, whose slant is the top's
-        const slants = bbRollerLines(8, 1, 1, 2).filter(([, y0, , y1]) => Math.abs(y0 - y1) > 1e-9);
-        check('intake 2D: the vectored wheels\u2019 rubber slants back toward the end of the mouth, seen from above', slants.length > 0 && slants.every(([x0, y0, x1, y1]) => Math.abs(y1) > Math.abs(y0) && x1 < x0), JSON.stringify(slants));
+        // THE VECTOR WHEELS ARE HANDED TO WORK: where the roller touches an element (its underside,
+        // moving into the robot) the outer end of a tube is the forward one, so what it drags goes in
+        // toward the middle. Read off the 2D lines the sprite draws, whose slant is the top's
+        const plan = bbIntakePlan(spec, 'front', f.rail, f.depth, f.half);
+        const slants = plan.filter((p) => p.what === 'vector').flatMap(bbVectorLines);
+        check('intake 2D: the vector wheels\u2019 rubber slants back toward the end of the mouth, seen from above', slants.length >= 12 && slants.every(([x0, y0, x1, y1]) => Math.abs(y1) > Math.abs(y0) && x1 < x0), JSON.stringify(slants[0]));
+        const mixedPlan = bbIntakePlan(mk({ bbMech: { ...(BB_DEFAULT_SPEC as unknown as { bbMech: object }).bbMech, intake: { kind: 'sweeper', feed: 'mixed' } } } as unknown as Partial<RobotSpec>), 'front', f.rail, f.depth, f.half);
+        check('intake 2D: a POLLEN + NECTAR intake has four or five big wheels, a guard and no vector wheels', !mixedPlan.some((p) => p.what === 'vector' || p.what === 'bar') && mixedPlan.some((p) => p.what === 'guard') && [4, 5].includes(mixedPlan.filter((p) => p.what === 'gecko').length));
         // the live turn: 60 frames a second must see under half a rib's pitch, or it reads as standing
         // still or running backwards
         const spin = Number(/const BB_ROLLER_SPIN = ([\d.]+);/.exec(robotsSrc)?.[1]);
@@ -11107,7 +10935,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         check(
           'the sync code poses the ramp off the sim\'s own `bbRampPose(r, world.time)`',
           robotsCode.includes('BB_RAMP_DEPLOYED_ROT * bbRampPose(r, world.time)') &&
-            robotsCode.includes('const rampOut = bbRampPose(r, world.time)'), // an import's ramp joint too
+            codeLines(join(SCENE_DIR, 'renderImportedRobot.ts')).join('\n').includes('const rampOut = bbRampPose(r, world.time)'), // an import's ramp joint too
         );
         check(
           'the side rollers spin off the SAME running gate as the sweeper, opposite senses',
@@ -11418,10 +11246,9 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         {
           const spec = mkLift(15, 17, 'back', 'front');
           const m = bbFrontMarks(spec);
-          const bars = buildFrontMarks(spec, 9).find((n) => n.name === 'robot:9:rear:bar')!;
           const g = bbBoxTubeGlyph(spec, 'back', bbPlacePointLocal(spec));
-          const base = g.boxes.filter((b) => b.what !== 'claw').map((b) => bbTowerBoxRobot(g.frame, b));
-          const overlap = verts(bars).some((v) => base.some((b) => v.x > b.x0 + 1e-6 && v.x < b.x1 - 1e-6 && v.y > b.y0 + 1e-6 && v.y < b.y1 - 1e-6 && v.z < b.z1));
+          const base = g.boxes.filter((b) => b.what !== 'claw' && b.what !== 'mast').map((b) => bbTowerBoxRobot(g.frame, b));
+          const overlap = bbEndBarSegments(m.rear).some((q) => base.some((b) => b.x0 < m.rear.x1 - 1e-6 && b.y0 < q.y1 - 1e-6 && b.y1 > q.y0 + 1e-6 && b.z1 > bbMarkDeck(spec)[2] && b.z0 < bbMarkDeck(spec)[2] + 0.3));
           check(
             'box tube: a back-mounted tube splits the rear rail round its pivot, and no bar passes through it',
             bbEndBarSegments(m.rear).length === 2 && !overlap && bbEndBarSegments(bbFrontMarks({ ...spec, bbMech: { ...spec.bbMech!, lift: null } }).rear).length === 1,
@@ -13617,6 +13444,60 @@ function hudBandChecks(check: Check): void {
     updateBiobuzzElements(els, w);
     check('...so its release is a continuation, rolling only the 2 in it has actually moved', Math.abs(angleOf(beforeHeld, els.spin.get(7)!.q) - 2 / BB_POLLEN_R) < 1e-6);
 
+    // A SHOT TURNS THE WAY ITS LAUNCHER THREW IT, not as if it rolled: backspin backwards, topspin
+    // forwards, no spin barely, a dump not at all. Travel is +x, so forward is a turn about +y.
+    {
+      const thrown = (spec: Partial<RobotSpec>, spin?: number, by = true): { turn: number; hit: number; land: number } => {
+        const e = buildBiobuzzElements('sphere');
+        const ww = createBiobuzzWorld('free', 5, [setup(0, 'blue', spec)]);
+        const b = mkBall(9) as unknown as Artifact;
+        seat(b, ww);
+        b.state = { kind: 'held', robot: 0 };
+        updateBiobuzzElements(e, ww);
+        b.state = { kind: 'flight', target: 'blue', ...(by ? { by: 'blue' as const } : {}), ...(spin === undefined ? {} : { spin }) };
+        b.vel = { x: 150, y: 0 };
+        b.vz = 150;
+        const y = (): number => {
+          const q0 = e.spin.get(9)!.q.clone();
+          ww.tick += 1;
+          b.pos.x += b.vel.x / 60;
+          b.z += b.vz / 60;
+          updateBiobuzzElements(e, ww);
+          const q = e.spin.get(9)!.q.clone().multiply(q0.invert());
+          return 2 * Math.atan2(q.y, q.w);
+        };
+        y();
+        let turn = 0;
+        for (let i = 0; i < 6; i++) {
+          b.vz -= 386 / 60;
+          turn += y();
+        }
+        // off a wall or a rim, and then along the floor
+        b.vz += 200;
+        const hit = y();
+        b.state = { kind: 'ground' };
+        b.vz = 0;
+        return { turn, hit, land: y() };
+      };
+      const kind = (k: string): Partial<RobotSpec> => ({ bbMech: { launcher: { kind: k, mount: 'center', hoodDeg: 60 }, lift: null } as RobotSpec['bbMech'] });
+      const S = SANDBOX_SHOT_PHYSICS;
+      const std = thrown(kind('turret'));
+      const back = thrown(kind('turret'), S.backspin.spin);
+      const top = thrown(kind('turret'), S.topspin.spin);
+      const none = thrown(kind('turret'), S.flat.spin);
+      const dump = thrown(kind('dumper'));
+      const loose = thrown(kind('turret'), undefined, false);
+      const roll = 150 / 60 / BB_POLLEN_R;
+      check(
+        'spin: in flight a backspin shot turns backwards and a topspin shot forwards, a no spin shot barely, a dump not at all',
+        back.turn < -1.5 && top.turn > 1.5 && Math.abs(top.turn + back.turn) < 1e-6 && Math.abs(none.turn) < -back.turn / 8 && dump.turn === 0,
+        JSON.stringify({ back: back.turn, top: top.turn, none: none.turn, dump: dump.turn }),
+      );
+      check('spin: ...a standard robot\'s shot is a backspin shot, and an element nobody launched rolls through the air as it did', std.turn === back.turn && Math.abs(loose.turn - 6 * roll) < 1e-6, `${std.turn} ${loose.turn}`);
+      check('spin: ...slow enough to read: under 35° a frame', -back.turn / 6 < (35 * Math.PI) / 180, `${back.turn / 6}`);
+      check('spin: ...and off a bounce or along the floor it rolls the way it goes', [std, back, top, none, dump].every((t) => Math.abs(t.hit - roll) < 1e-6 && Math.abs(t.land - roll) < 1e-6), JSON.stringify([std, top]));
+    }
+
     // AND A BALL THAT LEAVES THE WORLD IS PRUNED, so a long session does not grow the map.
     w.balls.length = 0;
     w.tick += 1;
@@ -14135,7 +14016,17 @@ function environmentAndReadoutChecks(check: Check): void {
       }
       // a CALL, not the words: the file's own header explains why the star field is hashed
       // rather than random, and the check must not fail on its own reasoning
-      check('the dome is painted with no Math.random() call (an export must repaint the same sky)', !/Math\.random\(/.test(envSrc));
+      const mapsSrc = readFileSync(join(SCENE_DIR, 'renderEnvMaps.ts'), 'utf8');
+      check('the dome is painted with no Math.random() call (an export must repaint the same sky)', mapsSrc.includes('function paintSky(') && !/Math\.random\(/.test(mapsSrc + envSrc));
+      // the painter and the room are a chunk of their own: fetched before a first frame that needs them, never on Low's default
+      check('env maps: Low and Medium as shipped want no generated map; every tier that lights from the environment does', !wantsEnvMaps(GFX_PRESETS.low) && !wantsEnvMaps(GFX_PRESETS.medium) && wantsEnvMaps(GFX_PRESETS.high) && wantsEnvMaps(GFX_PRESETS.extreme));
+      check('env maps: a painted surround wants them with the lighting off', wantsEnvMaps({ environment: BB_ENVIRONMENTS.find((e) => e.look)!.id, envLighting: false }));
+      check(
+        'env maps: the match scene and a preview picture wait for them, and a failure leaves the plain room',
+        /wantsEnvMaps\(quality\) \? loadEnvMaps\(\) : null,\s*\]\);/.test(readFileSync(join(SCENE_DIR, 'renderScene.ts'), 'utf8')) &&
+          readFileSync(join(SCENE_DIR, 'renderPreview.ts'), 'utf8').includes('wantsEnvMaps(settings) && loadEnvMaps()') &&
+          envSrc.includes('if (!tex) return applyRoom(false);') && !/^import (?!type).*renderEnvMaps/m.test(envSrc),
+      );
     }
   }
 
@@ -14252,14 +14143,14 @@ function environmentAndReadoutChecks(check: Check): void {
       const sceneSrc = readFileSync(join(SCENE_DIR, 'renderScene.ts'), 'utf8');
       check('applyQuality lights and builds the venue from the RESOLVED row', /const def = environmentDefFor\(s\.environment\)/.test(sceneSrc));
       check('...and nothing in the scene reads the raw declared row any more', !/\benvironmentDef\(/.test(sceneSrc));
-      const envSrc = readFileSync(join(SCENE_DIR, 'renderEnvironment.ts'), 'utf8');
+      const envSrc = ['renderEnvironment.ts', 'renderEnvMaps.ts'].map((f) => readFileSync(join(SCENE_DIR, f), 'utf8')).join('\n');
       check('the loader resolves the same way before it considers fetching', /const def = environmentDefFor\(id\)/.test(envSrc));
       // A FAILURE IS REMEMBERED. Only successes were cached, so a refused fetch was re-issued on
       // every scene build and every graphics-settings change.
       check(
         'a failed .hdr is remembered for the document, not re-requested per scene',
         /failedHdri\.set\(id, \(failedHdri\.get\(id\) \?\? 0\) \+ 1\)/.test(envSrc) &&
-          /if \(\(failedHdri\.get\(id\) \?\? 0\) >= HDRI_MAX_TRIES\) \{/.test(envSrc),
+          /return \(failedHdri\.get\(id\) \?\? 0\) >= HDRI_MAX_TRIES;/.test(envSrc) && envSrc.includes('MAPS.hdriRefused(id)'),
       );
       check(
         'graphics: the environment picker offers only what this client can fetch',
@@ -14280,12 +14171,12 @@ function environmentAndReadoutChecks(check: Check): void {
         // itself a `catch (err)` with the set inside it — which is how this check first went
         // red. Counting the sites and pinning the one is the discriminator that holds.)
         (envSrc.match(/failedHdri\.set\(/g) ?? []).length === 1 &&
-          /loadAsync\(source\.url\);\s*\} catch \(err\) \{\s*failedHdri\.set\(/.test(envSrc),
+          /loadAsync\(url\);[^}]*\} catch \(err\) \{\s*failedHdri\.set\(/.test(envSrc),
       );
       check(
         '⚠️ ...and the count does not last the whole run: a success clears it, and it expires',
-        /failedHdri\.set\([^\n]*\n\s*hdriFailedAt\.set\(id, Date\.now\(\)\);\s*throw err;\s*\}\s*failedHdri\.delete\(id\);/.test(envSrc) &&
-          /if \(Date\.now\(\) - \(hdriFailedAt\.get\(id\) \?\? 0\) >= HDRI_RETRY_MS\) failedHdri\.delete\(id\);\s*if \(\(failedHdri\.get\(id\) \?\? 0\) >= HDRI_MAX_TRIES\) \{/.test(envSrc),
+        /failedHdri\.delete\(id\);[^\n]*\n\s*return src;\s*\} catch \(err\) \{\s*failedHdri\.set\([^\n]*\n\s*hdriFailedAt\.set\(id, Date\.now\(\)\);\s*throw err;/.test(envSrc) &&
+          /if \(Date\.now\(\) - \(hdriFailedAt\.get\(id\) \?\? 0\) >= HDRI_RETRY_MS\) failedHdri\.delete\(id\);\s*return \(failedHdri\.get\(id\) \?\? 0\) >= HDRI_MAX_TRIES;/.test(envSrc),
         'two blips in one Electron run used to mean the stand-in until a restart',
       );
       // and the failure lands on the entry's own stand-in rather than on the flattest row there is
@@ -14894,7 +14785,7 @@ function environmentAndReadoutChecks(check: Check): void {
     // runtime net for the day that type gets loosened to a plain string. "No robot material is
     // emissive" is already pinned (the front-bar block, above) — not duplicated here.
     {
-      const lines = [...codeLines(join(SCENE_DIR, 'renderRobots.ts')), ...codeLines(join(SCENE_DIR, 'renderBay.ts'))];
+      const lines = ['renderRobots.ts', 'renderBay.ts', 'renderImportedRobot.ts'].flatMap((f) => codeLines(join(SCENE_DIR, f)));
       const families = new Set(Object.keys(ROBOT_FAMILY_FINISH));
       const seen: string[] = [];
       const bad: string[] = [];
@@ -15850,7 +15741,7 @@ function modelVenueChecks(check: Check): void {
     check('venue model: the probe projects against the model’s room when it is live', /this\.modelLive \? def\.model\?\.cameraRoom : undefined/.test(sc));
     // the splat trial is gone (owner, 2026-11-04: "I dont want the rest"); nothing of Spark may come back in
     check('venue model: no splat renderer, no Spark dependency', !existsSync(join(SCENE_DIR, 'renderSplatVenue.ts')) && !/sparkjsdev|splat/i.test(sc) && !/sparkjsdev/.test(readFileSync(join(root, 'package.json'), 'utf8')));
-    check('venue model: the minimap cuts at the model’s ceiling like the overhead camera', /this\.pipCamera\.near = Number\.isFinite\(top\) \? Math\.max\(1, 300 - top\) : 1;/.test(sc));
+    check('venue model: the minimap cuts at the model’s ceiling like the overhead camera', /cameraRoom\.max\[2\] \?\? Infinity\) : Infinity;\s*MINIMAP\.drawMinimap\(/.test(sc) && /camera\.near = Number\.isFinite\(top\) \? Math\.max\(1, 300 - top\) : 1;/.test(readFileSync(join(SCENE_DIR, 'renderMinimap.ts'), 'utf8')));
     const vite = readFileSync(join(root, 'vite.config.ts'), 'utf8');
     // the entry, not its formatting: `optimizeDeps` may list more (the importer pre-bundles its own)
     check(

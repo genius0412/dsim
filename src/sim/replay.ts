@@ -358,10 +358,21 @@ export function replayPlayable(
 const tankSteered = (dt: RobotSpec['drivetrain']): boolean => dt === 'tank' || dt === 'butterfly';
 
 /**
- * Plays a replay forward one tick at a time, rebuilding the exact world and
- * feeding the recorded (hold-last) commands. `world` is live for rendering; the
- * UI replay viewer drives this at 60 Hz, the verifier runs it to completion.
+ * MAKE `world` RUN THE RULES OF `SIM_PATCH` `patch`, as a replay recorded under it does: the stamp every
+ * gate reads (`simPatchAtLeast`), each robot as it was recorded (`GameSimModule.recordedSpec`), and
+ * before patch 17 the `bbLowDeck` label on every robot of every game, for a rule that sees only a spec.
+ * Call it on a world `createWorld` has just made, before the first step builds a collider from a spec.
  */
+export function stampReplayRules(world: World, setups: readonly Pick<RobotSetup, 'id' | 'spec'>[], patch: number): void {
+  world.simPatch = patch;
+  const mod = simModuleFor(world.game);
+  for (const r of world.robots) {
+    const recorded = setups.find((s) => s.id === r.id)?.spec ?? r.spec;
+    r.spec = mod.recordedSpec?.(r.spec, recorded, patch) ?? r.spec;
+    if (!C.simPatchAtLeast(world, 17)) r.spec = { ...r.spec, bbLowDeck: true };
+  }
+}
+
 /** one line the sim emitted, with WHEN — see `ReplayPlayer.log` */
 export interface ReplayLogEntry {
   tick: number;
@@ -371,6 +382,11 @@ export interface ReplayLogEntry {
   timeLeft: number;
 }
 
+/**
+ * Plays a replay forward one tick at a time, rebuilding the exact world and
+ * feeding the recorded (hold-last) commands. `world` is live for rendering; the
+ * UI replay viewer drives this at 60 Hz, the verifier runs it to completion.
+ */
 export class ReplayPlayer {
   readonly world: World;
   /**
@@ -415,7 +431,7 @@ export class ReplayPlayer {
     );
     if (replay.mode === 'match') this.world.match.preCountdown = C.PRE_COUNTDOWN;
     // the rules this log was RECORDED under — an unstamped replay predates `SIM_PATCH` 1
-    this.world.simPatch = replay.patch ?? 0;
+    stampReplayRules(this.world, replay.setups, replay.patch ?? 0);
     // an auto-only run ends at the AUTO buzzer; the container says so (never the settings)
     if (replay.runLength === 'auto') this.world.runLength = 'auto';
     for (const s of this.replay.setups) this.current.set(s.id, { ...ZERO_CMD });

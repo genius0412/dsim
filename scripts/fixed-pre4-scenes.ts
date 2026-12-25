@@ -4,6 +4,8 @@
  * after four seconds. `smoke.ts` holds them, stepped as a replay recorded under patch 3, to the pins
  * the code before patch 4 produced. `npx tsx scripts/fixed-pre4-scenes.ts 3` (or `live`) prints them.
  */
+import { unlabelled } from './simGolden';
+import { stampReplayRules } from '../src/sim/replay';
 import type { RobotCommand, RobotSpec, World } from '../src/types';
 import { TURRET_OFFSET_FRAC, SIM_DT } from '../src/config';
 import { createWorld, DEFAULT_SPEC, coerceSpec } from '../src/sim/spawn';
@@ -24,11 +26,11 @@ const fnv = (s: string): number => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
   return h;
 };
-const hashOf = (w: World): string => `${worldHash(w)}:${fnv(JSON.stringify({ ...w, simPatch: undefined }))}`;
+const hashOf = (w: World): string => `${worldHash(w)}:${fnv(JSON.stringify(unlabelled(w)))}`;
 
 function decodeScene(patch: number | undefined, spec: RobotSpec, o: { yawErr: number; press?: number; fwd?: number }): string {
   const w = createWorld('match', 5, [{ id: 0, alliance: 'blue', spec: { ...DEFAULT_SPEC, ...spec } as RobotSpec, assists: { fieldCentric: false, aimAssist: true, autoIntake: false, autoFire: false }, startIndex: 0 }]);
-  if (patch !== undefined) w.simPatch = patch;
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 100;
   const r = w.robots[0];
@@ -73,7 +75,7 @@ const BB_KIT: Partial<RobotSpec> = {
 
 function bbScene(patch: number | undefined, physics: '2d' | '3d', spec: Partial<RobotSpec>, yaw: number, d: number): string {
   const w = createBiobuzzWorld('match', 3, [setup(0, 'blue', spec)], undefined, physics);
-  if (patch !== undefined) w.simPatch = patch;
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 100;
   const r = w.robots[0];

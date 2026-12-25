@@ -18,6 +18,7 @@ import { autoChecks } from './autos';
 import { autoUiChecks } from './autosUi';
 import { goldenChecks } from './golden';
 import { importedChecks, importedPerfChecks } from './imported';
+import { bodyHeightChecks } from './bodyHeight';
 import { fixedChecks } from './fixed';
 import { sandboxChecks } from './sandbox';
 import { intakeChecks } from './intake';
@@ -140,6 +141,9 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   // the intake is open at its ends (2026-12-25, SIM_PATCH 16): a strafe or a turn collects, and walls,
   // robots and older replays meet what they always did
   { name: 'INTAKE', fn: intakeChecks },
+  // a robot's declared height is built (2026-12-25, SIM_PATCH 17): the release, the solids, the limits,
+  // and a replay from before it
+  { name: 'HEIGHT', fn: bodyHeightChecks },
   { name: 'STAGE', fn: menuStageChecks },
   // EVERY ABSOLUTE WALL-CLOCK BUDGET ("this costs <= N ms"), and nothing else. A budget is a claim
   // about what the work costs on an idle machine, so `bbshard.mjs` never packs this lane beside

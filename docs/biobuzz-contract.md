@@ -152,7 +152,7 @@ export function capturePollen(world: World, r: RobotState, ball: Artifact): bool
  * placement use it). */
 export function takeHeld(world: World, r: RobotState, color: Artifact['color']): Artifact | null;
 /** launch ONE element with a world-frame velocity (+z), born at `origin` (default: chassis
- * centre) at height BB_LAUNCH_Z0. `color` names which to release (default: the hopper's LIFO
+ * centre) at its `bbMuzzleZ`. `color` names which to release (default: the hopper's LIFO
  * top), via `takeHeld`. `target` is unused — the caller has already solved the arc. */
 export function releasePollen(
   world: World, r: RobotState, v: Vec3, target?: ScoreTarget, origin?: Vec2, color?: Artifact['color'],
@@ -191,7 +191,7 @@ export function bbTurretSolution(r: RobotState, target: ScoreTarget, which?: 0 |
   { yaw: number; pitch: number; speed: number; reachable: boolean } | null;
 export function bbSlewTurret(r: RobotState, wantYaw: number | null, wantPitch: number | null, dt: number, which?: 0 | 1): void;
 export function bbDumpSolution(r: RobotState, target: ScoreTarget, n: number): BbThrow[] | null;
-export function bbMuzzleZ(spec: RobotSpec): number;              // === BB_LAUNCH_Z0, the release height
+export function bbMuzzleZ(spec: RobotSpec, pitch?: number, which?: 0 | 1): number; // the release height, up on the upper body
 // Box Tube placement (stage 5c reads these; the sprite + preview draw the marker at the point)
 export function bbPlacePointLocal(spec: RobotSpec): Vec2 | null; // null without a Box Tube
 export function bbPlacePoint(r: RobotState): Vec2 | null;

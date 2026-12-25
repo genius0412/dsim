@@ -175,7 +175,7 @@ async function drain(): Promise<void> {
       // the sign's face first: a capture is one synchronous frame, and a face that lands after it
       // repaints a live sign but never a picture already taken
       await loadPlateFont(plateFontOf(req.spec).key);
-      await scene.ready();
+      await scene.ready(req.spec);
       await idle();
       const url = scene.capture(THUMB_CAPTURE_PX, req.spec, req.alliance);
       if (url) {

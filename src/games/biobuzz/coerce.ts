@@ -5,6 +5,7 @@ import { DEFAULT_SPEC } from '../../sim/specDefaults';
 import {
   BB3_HEIGHT_MAX,
   BB3_HEIGHT_MIN,
+  BB3_HEIGHT_MIN_PRE17,
   bbDeployedHeightIn,
   BB_HOOD_DEFAULT_DEG,
   BB_HOOD_MAX_DEG,
@@ -261,8 +262,9 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
   // onto the dial and clamped to its range — up, so the cap `bbMechEnvelopes`/the 3D bands are
   // built under never shaves the top off the model — and it declares NO stow height: the CAD is
   // the starting configuration, already inside R102's cube, so stowed and deployed are one height.
+  // ITS FLOOR IS 12, not the dial's 14: 14 is what a standard robot needs under its launcher.
   if (out.imported && Number.isFinite(out.imported.heightIn)) {
-    out.heightIn = clamp(Math.ceil(out.imported.heightIn), BB3_HEIGHT_MIN, BB3_HEIGHT_MAX);
+    out.heightIn = clamp(Math.ceil(out.imported.heightIn), BB3_HEIGHT_MIN_PRE17, BB3_HEIGHT_MAX);
   } else if (typeof raw.heightIn === 'number' && Number.isFinite(raw.heightIn)) {
     out.heightIn = Math.round(clamp(raw.heightIn, BB3_HEIGHT_MIN, BB3_HEIGHT_MAX));
   } else {
@@ -307,7 +309,23 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
   delete out.catapultRange;
   delete out.catapultYaw;
   delete out.groundClearance;
+  // a replay's label (`stampReplayRules`), never a robot's own
+  delete out.bbLowDeck;
 
+  return out;
+}
+
+/**
+ * THE HEIGHTS A SPEC WAS RECORDED WITH, before `SIM_PATCH` 17 raised the dial's floor from 12 to 14:
+ * `spec` is the coerced spec, `recorded` the one in the replay. Without it a 12 or 13 in robot would
+ * replay as a 14 in one. An import's height is its CAD's and no floor moved.
+ */
+export function bbRecordedHeights(spec: RobotSpec, recorded: RobotSpec): RobotSpec {
+  if (spec.imported) return spec;
+  const out = { ...spec };
+  const dial = (v: number, hi: number): number => Math.round(clamp(v, BB3_HEIGHT_MIN_PRE17, hi));
+  if (Number.isFinite(recorded.heightIn)) out.heightIn = dial(recorded.heightIn!, BB3_HEIGHT_MAX);
+  if (Number.isFinite(recorded.stowHeightIn)) out.stowHeightIn = dial(recorded.stowHeightIn!, bbDeployedHeightIn({ ...out, bbLowDeck: true }));
   return out;
 }
 

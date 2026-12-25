@@ -34,7 +34,7 @@ merge, Vercel, then `./scripts/fly-deploy.sh` from a `main` worktree, then verif
   It cannot be undone, and it pays Act 2's podium and record badges at once. Check `/api/seasons?game=biobuzz`
   then says act 3, season 1 (production was on act 2, season 1 on 25 December). Keep maintenance up one more
   minute, so every machine sees the new act.
-- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 16 and `REPLAY_FORMAT` 2 → 6. Only
+- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 17 and `REPLAY_FORMAT` 2 → 6. Only
   the Act 3 roll resets anything, and only in BIOBUZZ.
 - After the roll, publish an `act` announcement first: title `BIOBUZZ · Act 3 · Season 1`, tagline
   `A NEW ACT BEGINS`, body “Record boards and ranked ratings start fresh. Act 2’s boards stay viewable.”
@@ -51,7 +51,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 - **Sandbox robots**: build the robot your team really has.
 - **Fixed shooters** that set their own hood and flywheel speed.
-- **Robots redrawn in 3D**, with four new venues to drive in.
+- **Robots redrawn in 3D** with real motors, wheels and a Control Hub, and four new venues to drive in.
 - **G408 and yellow cards**, as the Team Updates have them.
 - **DSIM Wrapped 2026**, until January 15.
 
@@ -61,6 +61,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Act 2 is kept.** Its boards stay viewable under Act 2 · Season 1, and its top drivers have badges to claim.
 - **You can now pick up the opponent’s NECTAR, and it can cost you a card.** See G408 below. Saved dumpers and double turrets collect both elements, so add a sorter if you don’t want theirs.
 - **A robot has one FLOWER ramp.** A saved robot with a ramp on two sides keeps one.
+- **A robot’s height is now real.** It is 14 to 18 in, and the launcher sits on top, so a taller robot shoots from higher up. A saved robot under 14 in becomes 14 in.
 - **Set hood angles and one-speed wheels are for sandbox robots now.** A saved fixed shooter with either one sets both itself. To keep your own, switch it to Sandbox and set them again.
 - **Older replays still play.** Some show a note that the ending may land differently. Scores on the boards are unaffected.
 - **You accept the updated terms once** when you sign in.
@@ -68,7 +69,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 ## Sandbox robots
 
 - **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.
-- **Four launchers**: backspin, low spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
+- **Four launchers**: backspin, no spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
 - **Hood travel** from 20° to 85°, or one fixed angle.
 - **Turret travel**: continuous, or limited with a stop you set on each side.
 - **Mass from 8 to 42 lb**, and your own measured numbers for top speed, acceleration, turn rate and shot interval.
@@ -93,7 +94,11 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 ## 3D
 
-- **Robots are redrawn**, with the most detail on High and above. Low costs what it did.
+- **Robots are redrawn** with pocketed aluminium sides, true-size motors and servos, a battery and a Control Hub. High and above show the most detail.
+- **Intakes fold up** to start the match, drop when it begins, and lift again when the hopper is full.
+- **POLLEN intakes have vector wheels at the ends.** POLLEN + NECTAR intakes have large gecko wheels on a stage that rides up over each element.
+- **Each sandbox launcher has its own mechanism**, and elements in the air turn the way it spins them.
+- **Printed parts match your alliance**, or your own colour once you pick one.
 - **New venues**: Championship hall, Event stage, Basketball court and Aircraft hangar.
 - **Extreme** is a new graphics preset above Ultra.
 - **The driver view** stands closer to the field, at your eye height.
@@ -138,7 +143,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 ## Sandbox robots
 
 - **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.
-- **Four launchers**: backspin, low spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
+- **Four launchers**: backspin, no spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
 - **Hood travel** from 20° to 85°, or one fixed angle.
 - **Turret travel**: continuous, or limited with a stop you set on each side. Hold fire on a goal past a stop and the robot turns to help.
 - **Flywheel**: automatic, one speed, or up to three presets you step through with Z or R3.
@@ -215,11 +220,11 @@ Release post, after the deploy is verified:
 @everyone **The winter update is live.**
 
 **Build your real robot**
-Pick Sandbox in the builder and set the launcher (backspin, low spin, topspin or deflector), the hood travel, where the turret stops, the mass, and the speeds you measured on your own robot. Drive it in practice, custom rooms and LAN. Ranked stays on standard robots.
+Pick Sandbox in the builder and set the launcher (backspin, no spin, topspin or deflector), the hood travel, where the turret stops, the mass, and the speeds you measured on your own robot. Drive it in practice, custom rooms and LAN. Ranked stays on standard robots.
 
 **BIOBUZZ Act 3**
 • Fixed shooters that turn onto the HIVE and set their own hood and flywheel
-• Robots redrawn in 3D, and four new venues
+• Robots redrawn in 3D, with intakes that fold, drop and lift, and four new venues
 • Sorters, a NECTAR bar and an intake reverse
 • G408 for the opponent's NECTAR, YELLOW CARDS and RED CARDS. Two yellows void your score, so read the notes before your next ranked match
 
@@ -250,7 +255,7 @@ Check the server's self-promotion rules and post in the channel they allow.
 
 https://playdsim.com. No install. BIOBUZZ, DECODE and Chain Reaction.
 
-New this week: sandbox robots. Set your launcher (backspin, low spin, topspin or deflector), hood travel, turret stops, mass, and the top speed and turn rate you measured, then drive that robot on the BIOBUZZ field in 3D.
+New this week: sandbox robots. Set your launcher (backspin, no spin, topspin or deflector), hood travel, turret stops, mass, and the top speed and turn rate you measured, then drive that robot on the BIOBUZZ field in 3D.
 
 • Gamepad, keyboard or phone
 • Solo practice, bots, custom rooms, LAN for a team meeting, 1v1 and 2v2 ranked
@@ -318,7 +323,7 @@ Venue models: “Indoor Basketball Court” by nguyennghiakk, “venue stage for
 **Post 2: which launcher is yours?**
 
 ```
-Backspin, low spin, topspin or deflector. Which one did your team build?
+Backspin, no spin, topspin or deflector. Which one did your team build?
 
 All four are in the DSIM sandbox, and each one flies its own arc. Link in bio.
 

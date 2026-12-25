@@ -15,6 +15,7 @@ import {
 } from './config';
 import { BIOBUZZ_BOT } from './ai';
 import { biobuzzColliders } from './colliders';
+import { bbRecordedHeights } from './coerce';
 import { biobuzzHud } from './hudRobot';
 import { bbRobotSolids } from './robot';
 import { bbSettled } from './settle';
@@ -134,6 +135,7 @@ export const BIOBUZZ_SIM: GameSimModule = {
   bounds: { halfX: BB_HALF_X, halfY: BB_HALF_Y, viewMargin: BB_VIEW_MARGIN },
   colliders: biobuzzColliders,
   createWorld: createBiobuzzSimWorld,
+  recordedSpec: (spec, recorded, patch) => (patch < 17 ? bbRecordedHeights(spec, recorded) : spec),
   step: biobuzzStep,
   // this game's UI may offer either physics (Day 1 seam) — DECODE and Chain Reaction leave
   // this absent, which reads as '2d' only.

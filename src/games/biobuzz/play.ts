@@ -21,6 +21,7 @@ import {
   BB_POLLEN_WALL_REST,
   BB_RAMP_OUT,
   bbFlowerReachOf,
+  bbBodyLift,
   bbHopperCap,
   bbLoadingZoneSpot,
   BB_SIDE_ROLLER_PROTRUDE,
@@ -1336,7 +1337,7 @@ export function bbTurretShotEnters(
   trace?: BbFlightTrace,
 ): boolean {
   const rel = bbTurretRelease(r, which, speed);
-  // FROM `rel.z`, NOT `BB_LAUNCH_Z0`: a turret's muzzle is the hood lip and it drops as the
+  // FROM `rel.z`: a turret's muzzle is the hood lip and it drops as the
   // barrel elevates. Predicting from the wrong height is predicting a different shot.
   return bbFlightEnters(hive, r.alliance, rel.origin, rel.z, rel.vel, dt, trace, shotSpin(r.spec));
 }
@@ -1413,7 +1414,7 @@ const FIXED_BAND_CACHE = new Map<string, readonly [number, number] | null>();
 export function bbFixedBand(spec: RobotSpec): readonly [number, number] | null {
   const l = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   if (l.kind !== 'fixed') return null;
-  const key = JSON.stringify([spec.length, spec.width, l, spec.flywheel, spec.imported?.hull, spec.imported?.mech, spec.imported?.heightIn, spec.sandbox]);
+  const key = JSON.stringify([spec.length, spec.width, l, spec.flywheel, spec.imported?.hull, spec.imported?.mech, spec.imported?.heightIn, spec.sandbox, bbBodyLift(spec)]);
   const hit = FIXED_BAND_CACHE.get(key);
   if (hit !== undefined) return hit;
   const hive: BiobuzzState['hives'][Alliance] = { up: 'north', contents: [], tips: 0, tipping: 0, released: false };

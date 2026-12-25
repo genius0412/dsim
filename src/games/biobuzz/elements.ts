@@ -9,7 +9,6 @@ import {
   BB_HIVE_OPEN_Z,
   BB_HIVE_UP_STAGED,
   BB_HIVE_X,
-  BB_LAUNCH_Z0,
   BB_POLLEN_R,
   FLOWER_MOUTH,
   bbHopperCap,
@@ -17,7 +16,7 @@ import {
 import { otherSide } from './hive';
 import { bbIntakeAccepts, bbLauncherOf } from './mechs';
 import { shotSpin } from '../../sim/sandbox';
-import { bbImportDumpZ } from './importMech';
+import { bbDumpZ } from './importMech';
 import { rectContains, type BbCellSide, type LocalRect, type ScoreTarget, type Vec3 } from './state';
 import { bbEvalStart } from './start';
 
@@ -171,7 +170,7 @@ export function takeHeld(world: World, r: RobotState, color: Artifact['color']):
  * that `origin` is, for the same reason: a TURRET's muzzle is the hood lip, which swings about
  * the flywheel axle, so its release drops as the barrel elevates (`bbMuzzleLocal`, `robot.ts` —
  * the one function the sim and the 3D scene both read). A caller that omits it releases at
- * `BB_LAUNCH_Z0`, which is what a DUMPER does: a tipping tray has no hood and its lip does not
+ * `bbDumpZ`, which is what a DUMPER does: a tipping tray has no hood and its lip does not
  * move. ⚠️ Whatever a caller passes here MUST be what it solved its arc against, or every shot
  * arrives off by the difference — that bug shipped once already, at 2 in.
  */
@@ -198,8 +197,8 @@ export function releasePollen(
   if (spin && bbLauncherOf(r.spec, 0).kind !== 'dumper') held.state.spin = spin;
   held.pos = { x: o.x, y: o.y };
   held.vel = { x: v.x, y: v.y };
-  // a dumper's tray lip: `BB_LAUNCH_Z0`, or an IMPORT's placed lip (`bbImportDumpZ`)
-  held.z = z ?? (r.spec.imported ? bbImportDumpZ(r.spec) : BB_LAUNCH_Z0);
+  // a dumper's tray lip (`bbDumpZ`: a standard robot's, or an IMPORT's placed one)
+  held.z = z ?? bbDumpZ(r.spec);
   held.vz = v.z;
 }
 

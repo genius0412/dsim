@@ -43,11 +43,16 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // `SIM_PATCH` 16 (2026-12-25): the intake is open at its ends, so a robot takes elements it used to
     // push along. Stamped 15, the scene still lands on the row it had. The 3D solo scene meets none
     // at its side, and did not move: to everything but an element the robot is the same body.
-    'biobuzz 2v2 (2d)': ['420b263ef3a62a77', '05b25489e4fcefe0', '8db4fcdfbbe22e72', '4877809bbfa40c85', 'ec9640846acf9ae7', '6f5384fa4c3fd532'],
+    // `SIM_PATCH` 17 (2026-12-25): the launcher stands on the upper body, so it releases higher, the 3D
+    // chassis is solid up to it, and the cards name their heights. Stamped 16, both scenes still land
+    // on the rows they had.
+    'biobuzz 2v2 (2d)': ['0942e742100313ae', '09c10307c2aa900d', 'c264bdc0fef9e4ad', '48e43b9e125d026e', '1d8775bd79ca091d', 'c9d6985e3bbd694c'],
+    'biobuzz 2v2 (2d) @ patch 16': ['420b263ef3a62a77', '05b25489e4fcefe0', '8db4fcdfbbe22e72', '4877809bbfa40c85', 'ec9640846acf9ae7', '6f5384fa4c3fd532'],
     'biobuzz 2v2 (2d) @ patch 15': ['e25d6570d218c2d2', 'fa3c62480cf3d832', '7c62475cef000a8a', '56e80d4e303082b9', '00d3b09ef85f2782', 'cdcccbe6e149e398'],
     'biobuzz 2v2 (2d) @ patch 12': ['e25d6570d218c2d2', 'fa3c62480cf3d832', 'fd2d0c6c61504af9', 'e86bb911f0f091c5', 'c981465a5b43a2b9', '5dac4ceb4eccbe59'],
     'biobuzz 2v2 (2d) @ patch 9': ['e25d6570d218c2d2', '683a19150e00f499', '26119334de40d3f5', '58e510fc59739850', 'fc95c371776b52b8', '9862699b7f18a07c'],
-    'biobuzz solo (3d)': ['d519c92daeaeff1e', '12ef7941c78c6823', 'd46fe240f75c7ca5'],
+    'biobuzz solo (3d)': ['36df618132fa127f', '51d3d556c76c0272', '3120f8ff90cb49e5'],
+    'biobuzz solo (3d) @ patch 16': ['d519c92daeaeff1e', '12ef7941c78c6823', 'd46fe240f75c7ca5'],
   },
 };
 
@@ -68,8 +73,10 @@ const armed = (w: World): World => {
 
 /** the robots these scenes were pinned with. The StarterBot card ran the kit's setpoint wheel until
  *  2026-12-25 and a standard robot no longer has one, so the scene names it. */
-const preset = (i: number) => {
-  const p = BB_PRESET_LIST[i % BB_PRESET_LIST.length];
+const preset = (i: number, heights = true) => {
+  const { heightIn, ...rest } = BB_PRESET_LIST[i % BB_PRESET_LIST.length];
+  // the cards named no height until `SIM_PATCH` 17, so a stamped scene has none
+  const p = heights ? { ...rest, heightIn } : rest;
   return p.name === 'StarterBot' ? { ...p, flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] } } : p;
 };
 
@@ -93,15 +100,33 @@ export function goldenChecks(check: Check): void {
       every: 400,
     },
     {
+      name: 'biobuzz 2v2 (2d) @ patch 16',
+      game: 'biobuzz',
+      build: () =>
+        armed(
+          createBiobuzzWorld('match', 31, [
+            setup(0, 'blue', preset(0, false), 0),
+            setup(1, 'red', preset(1, false), 0),
+            setup(2, 'blue', preset(2, false), 1),
+            setup(3, 'red', preset(3, false), 1),
+          ]),
+        ),
+      patch: 16,
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 2400,
+      every: 400,
+    },
+    {
       name: 'biobuzz 2v2 (2d) @ patch 15',
       game: 'biobuzz',
       build: () =>
         armed(
           createBiobuzzWorld('match', 31, [
-            setup(0, 'blue', preset(0), 0),
-            setup(1, 'red', preset(1), 0),
-            setup(2, 'blue', preset(2), 1),
-            setup(3, 'red', preset(3), 1),
+            setup(0, 'blue', preset(0, false), 0),
+            setup(1, 'red', preset(1, false), 0),
+            setup(2, 'blue', preset(2, false), 1),
+            setup(3, 'red', preset(3, false), 1),
           ]),
         ),
       patch: 15,
@@ -116,10 +141,10 @@ export function goldenChecks(check: Check): void {
       build: () =>
         armed(
           createBiobuzzWorld('match', 31, [
-            setup(0, 'blue', preset(0), 0),
-            setup(1, 'red', preset(1), 0),
-            setup(2, 'blue', preset(2), 1),
-            setup(3, 'red', preset(3), 1),
+            setup(0, 'blue', preset(0, false), 0),
+            setup(1, 'red', preset(1, false), 0),
+            setup(2, 'blue', preset(2, false), 1),
+            setup(3, 'red', preset(3, false), 1),
           ]),
         ),
       patch: 9,
@@ -134,10 +159,10 @@ export function goldenChecks(check: Check): void {
       build: () =>
         armed(
           createBiobuzzWorld('match', 31, [
-            setup(0, 'blue', preset(0), 0),
-            setup(1, 'red', preset(1), 0),
-            setup(2, 'blue', preset(2), 1),
-            setup(3, 'red', preset(3), 1),
+            setup(0, 'blue', preset(0, false), 0),
+            setup(1, 'red', preset(1, false), 0),
+            setup(2, 'blue', preset(2, false), 1),
+            setup(3, 'red', preset(3, false), 1),
           ]),
         ),
       patch: 12,
@@ -150,6 +175,16 @@ export function goldenChecks(check: Check): void {
       name: 'biobuzz solo (3d)',
       game: 'biobuzz',
       build: () => armed(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0), 0)], undefined, '3d')),
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 900,
+      every: 300,
+    },
+    {
+      name: 'biobuzz solo (3d) @ patch 16',
+      game: 'biobuzz',
+      build: () => armed(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0, false), 0)], undefined, '3d')),
+      patch: 16,
       step: biobuzzStep,
       command: bbCommand,
       ticks: 900,

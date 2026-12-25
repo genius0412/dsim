@@ -66,7 +66,7 @@ export function FlywheelRows({
   defaultRpm?: number;
 }) {
   const fly = spec.flywheel;
-  // two wheels throw at their own surface speed, so the same shot needs a slower one
+  // counter rollers turn the spin into speed, so the same shot needs a slower wheel
   const gain = wheelGain(spec);
   const seedRpm = Math.round(defaultRpm / gain / RPM_STEP) * RPM_STEP;
   const mode: 'auto' | FlywheelSpec['mode'] = fly ? fly.mode : 'auto';

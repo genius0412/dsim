@@ -1,3 +1,5 @@
+import { unlabelled } from '../simGolden';
+import { stampReplayRules } from '../../src/sim/replay';
 import type { Alliance, ImportedRobot, RobotCommand, RobotSpec, World } from '../../src/types';
 import { FLY_FEED_MIN_FRAC, SIM_DT } from '../../src/config';
 import { DEFAULT_SPEC } from '../../src/sim/spawn';
@@ -52,6 +54,12 @@ function fnv(s: string): number {
  * assists on, the fire button on a cadence. Never re-record one to make a fixed-shooter change pass.
  */
 const PINS: Record<'2d' | '3d', string> = {
+  '2d': 'fired=18 258234744:946965573 1278779379:3566133574 3603985451:3780884625',
+  '3d': 'fired=14 295656296:616646712 2437008896:3257676741',
+};
+/** both re-recorded 2026-12-25 for `SIM_PATCH` 17: the launcher stands on the upper body. These are the
+ *  pins they had; a world stepped under patch 16 must reproduce them. */
+const PINS_PATCH16: Record<'2d' | '3d', string> = {
   '2d': 'fired=22 3945199010:3589168027 1075991884:561557850 548983707:254628579',
   '3d': 'fired=14 95987191:2575571547 764275925:1802025828',
 };
@@ -125,7 +133,7 @@ function pinRun(physics: '2d' | '3d', ticks: number, patch?: number): string {
     undefined,
     physics,
   );
-  if (patch !== undefined) w.simPatch = patch;
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -135,7 +143,7 @@ function pinRun(physics: '2d' | '3d', ticks: number, patch?: number): string {
     for (let i = 0; i < w.robots.length; i++) cmds.set(w.robots[i].id, pinCmd(w, i, t));
     mod.step(w, SIM_DT, cmds);
     for (const r of w.robots) if (r.lastFireAt === w.time) fired++;
-    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${fnv(JSON.stringify(patch === undefined ? w : { ...w, simPatch: undefined }))}`);
+    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${fnv(JSON.stringify(patch === undefined ? w : unlabelled(w)))}`);
   }
   return `fired=${fired} ${out.join(' ')}`;
 }
@@ -154,8 +162,8 @@ const KIT: Partial<RobotSpec> = {
   flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] },
 };
 /** the same launcher on a steeper hood (77°, the angle the card used before the CAD was measured):
- *  its band has a far edge on the field, so "long of the band" is a pose a robot can be in */
-const STEEP: Partial<RobotSpec> = { ...KIT, bbMech: { ...KIT.bbMech!, launcher: { kind: 'fixed', mount: 'front', hoodDeg: 77 } } };
+ *  at the card's own height its band has a far edge on the field, so "long of the band" is a pose a robot can be in */
+const STEEP: Partial<RobotSpec> = { ...KIT, heightIn: 14, bbMech: { ...KIT.bbMech!, launcher: { kind: 'fixed', mount: 'front', hoodDeg: 77 } } };
 
 /** a parked shot: robot 0 on the north cell's mouth axis `d` in out, `yawErr` off facing it, fire
  * held for four seconds. Counts hive ENTRIES (a tip spills a cell, so a final count would lie). */
@@ -243,6 +251,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('2d', 900);
     check('fixed: the turret / double turret / dumper builds step byte-identically, 2D (worldHash + whole-world JSON, 900 ticks)', got === PINS['2d'], got);
+    const old16 = pinRun('2d', 900, 16);
+    check('fixed: …and under SIM_PATCH 16 (the launcher on the low deck) the 2D run lands on the pin it had before patch 17', old16 === PINS_PATCH16['2d'], old16);
     const old15 = pinRun('2d', 900, 15);
     check('fixed: …and under SIM_PATCH 15 (an intake with solid sides) the 2D run lands on the pin it had before patch 16', old15 === PINS_PATCH15['2d'], old15);
     const old12 = pinRun('2d', 900, 12);
@@ -251,6 +261,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('3d', 600);
     check('fixed: …and in 3D (600 ticks)', got === PINS['3d'], got);
+    const old16 = pinRun('3d', 600, 16);
+    check('fixed: …and under SIM_PATCH 16 the 3D run lands on the pin it had before patch 17', old16 === PINS_PATCH16['3d'], old16);
     const old15 = pinRun('3d', 600, 15);
     check('fixed: …and under SIM_PATCH 15 the 3D run lands on the pin it had before patch 16', old15 === PINS_PATCH15['3d'], old15);
     const old14 = pinRun('3d', 600, 14);
@@ -520,7 +532,13 @@ export function fixedChecks(check: Check): void {
       const at = ds.map((d) => parkedShot('2d', SOLVED, d));
       check(`solved: 2D, parked near, middle and far (${ds.join(', ')} in), every element scores`, at.every((s) => s.fired === 4 && s.scored === 4), J(at));
       const at3 = ds.map((d) => parkedShot('3d', SOLVED, d));
-      check('solved: …and in 3D', at3.every((s) => s.fired === 4 && s.scored >= 3), J(at3));
+      check('solved: …and in 3D from the middle and the far end', at3.slice(1).every((s) => s.fired === 4 && s.scored >= 3), J(at3));
+      // CLOSE IN, 3D elements clip the cell's lower rim and each other, so one spot says little: over ten
+      // spots at the near end most still score, as many as from the low deck (`SIM_PATCH` 16 measured 37/52
+      // over 23 to 35 in, 37 to 39 at 14, 16 and 18 in tall)
+      const near3 = Array.from({ length: 10 }, (_, i) => parkedShot('3d', SOLVED, got[0] + 1 + i));
+      const nearIn = near3.reduce((n, s) => n + s.scored, 0);
+      check('solved: …and in 3D from ten spots at the near end, six in ten score', nearIn >= 24 && near3.every((s) => s.fired === 4), `${nearIn}/40`);
       const off = parkedShot('2d', SOLVED, ds[1], { assist: false, yawErr: 0.4 });
       check('solved: it has NO turret: 23° off with aim assist off, the shot misses', off.fired > 0 && off.scored === 0, J(off));
       const turned = parkedShot('2d', SOLVED, ds[1], { yawErr: 0.6, ticks: 300 });

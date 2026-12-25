@@ -26,9 +26,10 @@ import {
   watchContextLoss,
   gpuProbe,
 } from './renderCore';
-import { createEnvironment, type BbEnvironment } from './renderEnvironment';
-import { bbWheelDetail, buildRobotGroup, disposeRobotGroup, onBayReady, type BbWheelDetail } from './renderRobots';
-import { importedMeshKey, onImportedMeshChange } from './renderImported';
+import { createEnvironment, loadEnvMaps, wantsEnvMaps, type BbEnvironment } from './renderEnvironment';
+import './renderTurretRest';
+import { bbLoadBay, bbWantsBay, bbWheelDetail, buildRobotGroup, disposeRobotGroup, onBayReady, type BbWheelDetail } from './renderRobots';
+import { LATE_WAIT, lateKey, lateSettled, onLateChange } from './renderLate';
 
 /**
  * THE ROBOT-BUILDER TURNTABLE (`docs/roadmap.md` item 1) — a small 3D scene that shows ONE robot,
@@ -189,8 +190,9 @@ export interface RobotPreviewScene {
   capture(size: number, spec?: RobotSpec, alliance?: Alliance): string;
   /** resolves once the first build's shaders are compiled — see `warmUp`. A thumbnail batch
    * awaits it before its first `capture`, which is synchronous and would otherwise block on the
-   * compile itself. */
-  ready(): Promise<void>;
+   * compile itself. Also once the light and High's parts are in, and with a `spec` that build's import
+   * (chunk and mesh): all load late, and a picture taken before them would be cached as it was then. */
+  ready(spec?: RobotSpec): Promise<void>;
   dispose(): void;
 }
 
@@ -495,9 +497,9 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
    *
    * ⚠️ It is deliberately not hardware and it is deliberately not in `buildRobotGroup`. The first
    * answer to "robot is way too tall for no apparent reason" put a solid two-post mast at the
-   * declared height on the robot itself, which is the same complaint in a thinner shape. A robot's
-   * visual height is whatever its mechanisms reach; `heightIn` is a COLLIDER extent (R105.A's
-   * sizing volume), so the one place it is shown is the panel where a player is dragging the
+   * declared height on the robot itself, which is the same complaint in a thinner shape. A standard
+   * robot is drawn as tall as it says (`bbBodyLift`); the box shows the whole sizing volume, and
+   * the one place it is shown is the panel where a player is dragging the
    * dial, drawn as a dashed envelope nobody could mistake for a part. The match view shows
    * nothing. `bbDeployedHeightIn` is the same resolver the rule reads, so the Stowed toggle —
    * which hands this scene a spec whose `heightIn` IS the stow height — moves the envelope free.
@@ -591,7 +593,8 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
       }
     }
     tuneMaterials();
-    void warmUp();
+    // (an import still waiting for its chunk has nothing to compile yet: its rebuild comes back here)
+    if (lateKey(spec) !== LATE_WAIT) void warmUp();
   }
 
   /** place the camera for this frame. `dt` advances the turntable; 0 leaves it where it is. */
@@ -699,12 +702,12 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
     );
   }
 
-  // AN IMPORT'S MESH LANDS BETWEEN TWO REACT RENDERS: `setSpec` is only called when React hands a
-  // spec, so the scene re-keys itself when the parse settles and swaps the placeholder for it
+  // AN IMPORT'S CHUNK AND ITS MESH LAND BETWEEN TWO REACT RENDERS: `setSpec` is only called when React
+  // hands a spec, so the scene re-keys itself when either does and rebuilds
   teardown.push(
-    onImportedMeshChange(() => {
+    onLateChange(() => {
       if (disposed || !builtSpec?.imported) return;
-      const k = `${bbSpecKey(builtSpec)}|${alliance}|${importedMeshKey(builtSpec)}`;
+      const k = `${bbSpecKey(builtSpec)}|${alliance}|${lateKey(builtSpec)}`;
       if (k === key) return;
       key = k;
       rebuild(builtSpec);
@@ -749,9 +752,9 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
     setSpec(next: RobotSpec, nextAlliance: Alliance): void {
       if (disposed) return;
       shownSpec = next;
-      // an IMPORT adds its mesh state, so the placeholder swaps for the mesh when it lands — the
+      // an IMPORT adds what has landed (its chunk, its mesh), so it is rebuilt when more does, the
       // match's `sync` keys the same way
-      const nextKey = `${bbSpecKey(next)}|${nextAlliance}|${importedMeshKey(next)}`;
+      const nextKey = `${bbSpecKey(next)}|${nextAlliance}|${lateKey(next)}`;
       // the FIT is arithmetic over three numbers and depends only on the dimensions, so it is
       // re-run unconditionally; the GROUP is the expensive half and only a key change earns one
       fit(next);
@@ -828,8 +831,14 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
       if (opts.animate !== false) draw(0);
       return url;
     },
-    ready(): Promise<void> {
-      return warmUp();
+    async ready(spec?: RobotSpec): Promise<void> {
+      const s = spec ?? builtSpec;
+      await Promise.all([
+        s && lateSettled([s]),
+        wantsEnvMaps(settings) && loadEnvMaps(),
+        bbWantsBay(settings, tier) && bbLoadBay(),
+      ]);
+      await warmUp();
     },
     dispose(): void {
       if (disposed) return;

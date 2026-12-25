@@ -31,7 +31,6 @@ import {
   BB_LAUNCH_LINE_FRAC,
   BB_LAUNCH_SPEED_DEFAULT,
   BB_LAUNCH_SPEED_MAX,
-  BB_LAUNCH_Z0,
   BB_PLACE_REACH,
   bbRampDeployS,
   BB_RAMP_ANGLE,
@@ -49,6 +48,8 @@ import {
   BB_TURRET_SOLVE_PASSES,
   BB_PLACE_TOL,
   BB_POLLEN_R,
+  bbBodyLift,
+  bbDeployed,
   bbHopperCap,
   BB_HALF_X,
   BB_HALF_Y,
@@ -282,6 +283,20 @@ export function bbRobotSolids(
  * derivation lives in `config.ts` so `elements.ts` can ask without importing this file (which
  * imports `elements.ts` for the release path — a cycle nobody needs). */
 export { bbHopperCap };
+
+/** has this robot room for no more elements? The capacity test `bbIntakeAct` stops pulling on. */
+export function bbHopperIsFull(r: RobotState): boolean {
+  return r.hopper.length >= bbHopperCap(r.spec);
+}
+
+/**
+ * IS THE INTAKE FOLDED UP INSIDE THE STARTING CUBE: before the match starts (`bbDeployed`), and while
+ * the hopper is full, when it has nothing to pick up. For the DRAWING only: capture and collision
+ * never read it, and the intake already takes nothing in either state.
+ */
+export function bbIntakeStowed(world: World, r: RobotState): boolean {
+  return !bbDeployed(world) || bbHopperIsFull(r);
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // THE ROLLER — what the intake does to a loose element
@@ -527,9 +542,8 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
   // the opponent's NECTAR is taken from `SIM_PATCH` 10 (`bbIntakeAccepts`); a replay recorded
   // before it refuses it the way that build did
   const opponentNectar = simPatchAtLeast(world, 10);
-  const cap = bbHopperCap(r.spec);
-  const room = cap - r.hopper.length;
-  // A FULL HOPPER DOES NOT PULL. The element is left to the solve and the chassis pushes it,
+  const room = bbHopperCap(r.spec) - r.hopper.length;
+  // A FULL HOPPER DOES NOT PULL (`bbHopperIsFull`). The element is left to the solve and the chassis pushes it,
   // which is what a plugged intake actually does — and `bbRobotSolids` has already made the
   // held elements a physical plug in the mouth.
   if (room <= 0) return NO_ACT;
@@ -958,7 +972,7 @@ export function bbFixedLocal(spec: RobotSpec, pitch: number = bbFixedHood(spec))
   const axis = turretLocal(spec, l.mount);
   const face = bbFixedFacing(spec);
   const m = bbMuzzleLocal(pitch, 0);
-  return { x: axis.x - dcos(face) * m.back, y: axis.y - dsin(face) * m.back, z: m.z };
+  return { x: axis.x - dcos(face) * m.back, y: axis.y - dsin(face) * m.back, z: m.z + bbBodyLift(spec) };
 }
 
 /**
@@ -1254,7 +1268,7 @@ export function bbLaunch(world: World, r: RobotState, cmd: RobotCommand, enabled
     } else {
       // aim assist off and out of range: straight over the edge, a parallel line, lobbed as far
       // as a dumper throws
-      const z0 = bbDumpZ(r.spec); // the tray's lip — `BB_LAUNCH_Z0` on a standard robot
+      const z0 = bbDumpZ(r.spec); // the tray's lip
       const lob = bbLobThrow(BB_DUMP_MAX_DIST, (target?.z ?? z0) - z0) ?? { vh: 0, vz: 0 };
       const { origin, dir, perp, half } = launchLine(r, bbShooterEdgeOf({ shooterMount: launcher.mount }));
       for (let i = 0; i < n; i++) {
@@ -1313,7 +1327,7 @@ export function bbLaunch(world: World, r: RobotState, cmd: RobotCommand, enabled
       const speed = shot?.speed[which] ?? BB_LAUNCH_SPEED_DEFAULT;
       const rel = solvedFixed ? bbFixedRelease(r, speed) : bbTurretRelease(r, which, speed);
       // THE HEIGHT TRAVELS WITH THE POINT. `rel.z` is the hood lip at this turret's CURRENT
-      // pitch, not `BB_LAUNCH_Z0` — a turret at full elevation releases ~2.1 in lower than one
+      // pitch — a turret at full elevation releases ~2.1 in lower than one
       // at rest.
       releasePollen(world, r, rel.vel, undefined, rel.origin, colour, rel.z);
       released = true;
@@ -1420,7 +1434,7 @@ export interface BbThrow {
  * release point at the cell centre removes both.
  *
  * ── THE RANGE ───────────────────────────────────────────────────────────────
- * Each element is thrown from the actual release height `BB_LAUNCH_Z0` (that is where
+ * Each element is thrown from the actual release height `bbDumpZ` (that is where
  * `releasePollen` puts it) as a LOB (`bbLobThrow`). It has a throw only inside the dumper's range,
  * `BB_DUMP_MIN_DIST`..`BB_DUMP_MAX_DIST` from its own release point; outside it there is no dump to
  * solve, and Aim Assist does not let the dump go.
@@ -1589,19 +1603,22 @@ export function bbMuzzleLocal(pitch: number, which: 0 | 1 = 0, axleZ: number = B
  * is actually born at cannot drift: the turret once solved from 2 in above the release and every
  * turret shot arrived 2 in low, which is the bug this function exists to make impossible.
  *
- * ⚠️ **A DUMPER HAS NO HOOD, SO ITS RELEASE IS STILL FLAT.** `BB_LAUNCH_Z0` is a tipping tray's
- * lip, it does not swing about a flywheel axle, and the turret's change must not leak into it —
- * `bbLobThrow`, `bbDumpSolution` and `bbLaunch`'s dumper branch all still use `BB_LAUNCH_Z0`
- * directly, and this returns it unchanged for a turretless build whatever `pitch` says.
+ * ⚠️ **A DUMPER HAS NO HOOD, SO ITS RELEASE IS FLAT.** `bbDumpZ` is a tipping tray's lip, it does
+ * not swing about a flywheel axle: `bbDumpSolution`, `bbDumpCluster` and `bbLaunch`'s dumper branch
+ * read it, and this returns it for a turretless build whatever `pitch` says.
+ *
+ * ⚠️ **BOTH STAND ON THE UPPER BODY** (`bbBodyLift`, `SIM_PATCH` 17), so a taller robot releases
+ * higher: 14 to 18 in tall is 2.65 to 6.65 in over `bbMuzzleLocal` on a turret.
  *
  * `pitch` defaults to the rest pose (`BB_TURRET_PITCH_MIN`), which is the muzzle a caller with no
  * elevation in hand means; `which` defaults to the POLLEN turret, which every turreted build has.
  */
 export function bbMuzzleZ(spec: RobotSpec, pitch: number = BB_TURRET_PITCH_MIN, which: 0 | 1 = 0): number {
-  if (!bbIsTurreted(bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG))) return spec.imported ? bbDumpZ(spec) : BB_LAUNCH_Z0;
+  if (!bbIsTurreted(bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG))) return bbDumpZ(spec);
   // an IMPORT's axle sits where its placed release height puts it (`bbImportTurretAxleZ`)
   if (spec.imported) return bbMuzzleLocal(pitch, which, bbImportTurretAxleZ(spec, which)).z;
-  return bbMuzzleLocal(pitch, which).z;
+  // a standard one stands on the upper body, its whole chain moved up with it
+  return bbMuzzleLocal(pitch, which).z + bbBodyLift(spec);
 }
 
 /**

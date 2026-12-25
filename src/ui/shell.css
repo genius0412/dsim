@@ -6004,7 +6004,11 @@ tr.lb-detail td {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
+  /* CLIPPED ACROSS ONLY. The lines this sits on are set tight (`--ds-lh-tight`), so a box that
+     clips both ways cut the tail off every "y" and "g" ("My Robot" on the robot card). The first
+     line is for a browser that does not know `clip`. */
   overflow: hidden;
+  overflow: clip visible;
   /* the non-scrolling fallback, and what reduced motion falls back to */
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6791,15 +6795,14 @@ button.bb-cell:where(:not(:disabled)):active {
     max-height: none;
     overflow-y: visible;
   }
-  /* the chip at the END OF THE RAIL'S ROW: same `--ds-bar` surface and the same bottom
-     rule, stretched to the rail's height, so the two read as one strip. No left padding —
-     the rail's own 12px is the gap between them. */
+  /* a strip the width of the page, the chip on the page's own 22px gutter. It was sized to sit
+     at the end of a nav rail's row; the rail is gone (the nav is in the bar), so it stopped where
+     the chip did and read as a small tab against the window's left edge. */
   .ds-friends.collapsed {
-    width: auto;
-    align-self: stretch;
+    width: 100%;
     align-items: flex-start;
     justify-content: center;
-    padding: var(--ds-s-2) var(--ds-s-3) var(--ds-s-2) 0;
+    padding: var(--ds-s-2) 22px;
     /* UNDO the desktop CARD, for the same reason the block above undoes the desktop
        column: here this is part of a strip across the top of the content, and a
        rounded, shadowed, inset card is just a box drawn around a chip. The media
@@ -6887,24 +6890,6 @@ button.bb-cell:where(:not(:disabled)):active {
     align-items: center;
     justify-content: center;
     text-align: center;
-  }
-  /* the collapsed friends chip at the end of the rail's row goes ICON-ONLY: its label is
-     visually hidden (the `.ds-sr` technique), not removed, so it stays the button's name.
-     `.ds-body >` only: in a room it is a strip of its own under the console, with room to
-     say what it is. */
-  .ds-body > .ds-friends.collapsed .fr-toggle-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .ds-body > .ds-friends.collapsed {
-    padding: var(--ds-s-2) var(--ds-s-2) var(--ds-s-2) 0;
-  }
-  .ds-body > .ds-friends.collapsed .fr-toggle {
-    padding: var(--ds-s-1) var(--ds-s-2);
   }
   .ds-home-title {
     margin-bottom: 16px;

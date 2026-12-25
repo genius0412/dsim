@@ -43,16 +43,27 @@ export const SANDBOX_SHOTS: readonly SandboxShot[] = ['backspin', 'flat', 'topsp
  * 215 in/s shot against gravity's 386: a flatter, slightly slower arc, not a floater.
  *
  * `power` scales the fastest exit. A deflector gives up speed in the bounce off its plate (APPROX
- * 15%), and the plate rubs a little backspin on. Two wheels grip both sides of the element and throw
- * it at their own surface speed, where one wheel rolls it along a hood at half that: `wheel` scales the
- * exit speed a setpoint wheel gives (`flyExitSpeedAt`'s efficiency is a single wheel's).
+ * 15%), and the plate rubs a little backspin on. `wheel` scales the exit speed a setpoint wheel gives
+ * (`flyExitSpeedAt`'s efficiency is one wheel against a hood).
+ *
+ * `flat` is one flywheel against a hood lined with small COUNTER ROLLERS that turn against it and take
+ * the spin off again, leaving a trace of backspin. APPROX, `wheel` 1.3: a wheel against a plain hood
+ * rolls the element at half its surface speed, and a thin shell rolling carries 2/3 as much energy in
+ * its spin as in its flight. The rollers are geared to nothing that drives the shot, so they only turn
+ * that spin into speed: √(1 + 2/3) = 1.29.
  */
 export const SANDBOX_SHOT_PHYSICS: Readonly<Record<SandboxShot, { spin: number; power: number; wheel: number }>> = {
   backspin: { spin: 0.19, power: 1, wheel: 1 },
-  flat: { spin: -0.03, power: 1, wheel: 1.9 },
+  flat: { spin: 0.02, power: 1, wheel: 1.3 },
   topspin: { spin: -0.19, power: 1, wheel: 1 },
   deflector: { spin: 0.05, power: 0.85, wheel: 0.85 },
 };
+
+/** `flat` in a replay recorded before `SIM_PATCH` 17, which is what `RobotSpec.bbLowDeck` marks */
+const FLAT_BEFORE_17 = { spin: -0.03, power: 1, wheel: 1.9 } as const;
+
+const shotPhysics = (spec: RobotSpec, shot: SandboxShot): { spin: number; power: number; wheel: number } =>
+  shot === 'flat' && spec.bbLowDeck ? FLAT_BEFORE_17 : SANDBOX_SHOT_PHYSICS[shot];
 
 /** a robot's own numbers over the derived ones: an import's practice tuning, or a sandbox robot's */
 export function tuneOf(spec: RobotSpec): ImportTuning | undefined {
@@ -61,17 +72,17 @@ export function tuneOf(spec: RobotSpec): ImportTuning | undefined {
 
 /** the spin this robot's launcher puts on a shot (`SANDBOX_SHOT_PHYSICS.spin`); 0 for every other robot */
 export function shotSpin(spec: RobotSpec): number {
-  return spec.sandbox ? SANDBOX_SHOT_PHYSICS[spec.sandbox.shot].spin : 0;
+  return spec.sandbox ? shotPhysics(spec, spec.sandbox.shot).spin : 0;
 }
 
 /** what a setpoint wheel's exit speed (under one wheel, `flyExitSpeedAt`) is multiplied by on this robot; 1 for every other robot */
 export function wheelGain(spec: RobotSpec): number {
-  return spec.sandbox ? SANDBOX_SHOT_PHYSICS[spec.sandbox.shot].wheel : 1;
+  return spec.sandbox ? shotPhysics(spec, spec.sandbox.shot).wheel : 1;
 }
 
 /** the fastest this robot's launcher throws, given the game's own cap */
 export function shotPower(spec: RobotSpec, cap: number): number {
-  return spec.sandbox ? cap * SANDBOX_SHOT_PHYSICS[spec.sandbox.shot].power : cap;
+  return spec.sandbox ? cap * shotPhysics(spec, spec.sandbox.shot).power : cap;
 }
 
 /**

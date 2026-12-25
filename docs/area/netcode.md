@@ -774,6 +774,11 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   CODE HAS**: the constant is one line that an alpha-into-main merge conflicts on, and resolved to
   the lower number every new replay is stamped below rules it was recorded with. Smoke "sim
   patch:" reads every `simPatchAtLeast(…, n)` under `src/` and fails on a mismatch.
+- **A PATCH THAT CHANGES WHAT A SPEC MEANS** goes through `stampReplayRules` (`src/sim/replay.ts`), the one
+  place that turns a fresh world into an old replay's: the stamp, each robot as it was recorded
+  (`GameSimModule.recordedSpec`), and `RobotSpec.bbLowDeck` before patch 17. It runs AFTER `createWorld`,
+  whose coercer would rewrite the old value and drops the label. `sanitizeReplay` asks `recordedSpec` too,
+  or an upload would store the robot at today's limits.
 - ⚠️ **ANY CHANGE TO WHAT `step()` PRODUCES CHANGES EVERY REPLAY RECORDED BEFORE IT**, a scoring
   or membership rule included: a replay is inputs, so one element behaving differently turns the
   rest of the match into a different game. Measure it (re-simulate stored replays against their

@@ -5,6 +5,7 @@ import {
   BB_HOOD_DEFAULT_DEG,
   BB_PRESETS,
   BB_STORAGE_MAX,
+  bbDeployedHeightIn,
   bbMassLimits,
 } from './config';
 import { sameSandbox } from '../../sim/sandbox';
@@ -97,7 +98,8 @@ const BB_STARTER_BUILDS: readonly RobotSpec[] = [
     name: 'StarterBot', teamName: 'Kit robot · 6WD tank', teamNumber: 0,
     // the CAD: 17.8 in long with the intake (the chassis plus the sweeper's 3-in reach) and 16.8 in
     // wide
-    length: 15, width: 16.75,
+    // height: APPROX, the lowest the sim builds; the kit is a flat chassis with the launcher on it
+    length: 15, width: 16.75, heightIn: 14,
     intake: 'sloped', massLb: 0, drivetrain: 'tank',
     driveRpm: 286, flywheelInertia: 0, canSort: false,
     scoreMode: 'dumper', // the flat mirror of a FIXED launcher (`bbScoreModeMirror`)
@@ -189,6 +191,8 @@ export function bbSpecMatches(spec: RobotSpec, preset: RobotSpec): boolean {
   return (
     spec.length === preset.length &&
     spec.width === preset.width &&
+    // resolved, so a robot saved before the cards had heights still reads as the default-height one
+    bbDeployedHeightIn(spec) === bbDeployedHeightIn(preset) &&
     spec.massLb === preset.massLb &&
     spec.drivetrain === preset.drivetrain &&
     spec.driveRpm === preset.driveRpm &&

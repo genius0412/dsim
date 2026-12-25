@@ -358,7 +358,7 @@ real robot as possible". So there are two kinds the builder makes:
   what it may not have (`hoodDeg`, `flywheel`, a second FLOWER ramp). It runs where a PLAYER's robot is
   read (`coercePlayerSpec` in settings, `sanitizePlayer` on the wire), **never in `coerceSpec`**: a replay
   or a fixture that names a kit wheel must still fly it.
-- **SANDBOX** (`RobotSpec.sandbox`): `shot` (backspin, flat, topspin, deflector), `hood` {min,max} (equal =
+- **SANDBOX** (`RobotSpec.sandbox`): `shot` (backspin, `flat` = "No spin", topspin, deflector), `hood` {min,max} (equal =
   one angle), `turret` {face,left,right} (absent = continuous, both stops ≤ 350° together), `tune` (the
   importer's `ImportTuning`), and mass 8–42 lb with no build floor. Never beside `imported`. Read from the
   RAW input only, so leaving it out is how a robot goes back to standard.
@@ -372,7 +372,13 @@ Rules that bind:
   spinless solve exactly at spin 0. The rates are APPROX and marked so.
 - **A turret with stops is slewed unwrapped from the middle of its travel** (`turretRange`): between the stops
   it goes back through the middle, never across the gap.
-- **No `SIM_PATCH` bump**: everything is on the spec and absent on every robot that existed before.
+- **Backspin lifts, topspin dips** (`spinStep`): a wheel under the element throws backspin, one over it topspin.
+- **`flat` is one flywheel and rollers that turn against it** (APPROX), so spin 0.02 and `wheel` 1.3. A hood
+  that only rubs lets an element leave at half the wheel's surface speed; rollers that take the spin off let
+  it leave at what one wheel's energy gives without the rolling share, √(1 + 2/3) = 1.29 times that for a
+  thin shell. It is not the 1.9 of two driven wheels. A replay from before `SIM_PATCH` 17 keeps the old pair
+  (`FLAT_BEFORE_17`, on `RobotSpec.bbLowDeck`); the SANDBOX lane pins two of its shots.
+- Otherwise the sandbox needed no `SIM_PATCH`: it is on the spec and absent on every robot from before.
 - **A turret with stops gets the chassis's help** (`turretStopTurn`, each game's aim assist): held fire on a
   goal past a stop turns the robot until the turret reaches it. Without it a DECODE robot at its default
   start, facing away from its goal with ±90° of turret, held its shot for ever and nothing said why. In

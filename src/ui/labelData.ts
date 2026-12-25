@@ -73,7 +73,7 @@ export function mountPhrase(pos: string): string {
 /** a SANDBOX robot's launcher (`RobotSpec.sandbox.shot`) */
 export const SANDBOX_SHOT_LABELS: Record<SandboxShot, string> = {
   backspin: 'Backspin',
-  flat: 'Low spin',
+  flat: 'No spin',
   topspin: 'Topspin',
   deflector: 'Deflector',
 };

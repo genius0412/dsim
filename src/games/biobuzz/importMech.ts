@@ -19,6 +19,7 @@ import {
   BB_INTAKES,
   BB_LAUNCH_LINE_FRAC,
   BB_LAUNCH_Z0,
+  bbBodyLift,
   BB_PLACE_REACH,
   BB_SIDE_ROLLER_OUT,
   BB_SIDE_ROLLER_PROTRUDE,
@@ -267,9 +268,10 @@ export function bbImportDumpZ(spec: RobotSpec): number {
   return p ? clamp(p.z, BB_IMPORT_DUMP_Z.min, BB_IMPORT_DUMP_Z.max) : BB_LAUNCH_Z0;
 }
 
-/** the release height a DUMPER's elements leave at, any robot (`BB_LAUNCH_Z0` on a standard one) */
+/** the release height a DUMPER's elements leave at, any robot: on a standard one `BB_LAUNCH_Z0`, up on
+ *  the upper body (`bbBodyLift`) */
 export function bbDumpZ(spec: RobotSpec): number {
-  return spec.imported ? bbImportDumpZ(spec) : BB_LAUNCH_Z0;
+  return spec.imported ? bbImportDumpZ(spec) : BB_LAUNCH_Z0 + bbBodyLift(spec);
 }
 
 /**

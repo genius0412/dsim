@@ -959,9 +959,12 @@ export function net3dChecks(check: Check): void {
     // EMPTY hopper, which is the opposite of the thing being checked — measured once as
     // `hopper 0,0` on a run that had held and fired eight elements.
     let peakHopper = 0;
+    let peakFar: number[] = [];
     const src = (tick: number, world: World): Map<number, RobotCommand> => {
       if (world.tick === 0) startPos = world.robots.map((r) => ({ ...r.pos }));
       for (const r of world.robots) peakHopper = Math.max(peakHopper, r.hopper.length);
+      // the PEAK here too: a robot can drive all over the field and end the run beside its start
+      peakFar = world.robots.map((r, i) => Math.max(peakFar[i] ?? 0, Math.hypot(r.pos.x - startPos[i].x, r.pos.y - startPos[i].y)));
       if (world.tick % 60 === 0) {
         marks.set(world.tick, {
           hash: worldHash(world),
@@ -988,15 +991,8 @@ export function net3dChecks(check: Check): void {
 
     // NOT VACUOUS. Two idle robots idle identically, and a scene that proves only that is the
     // trap `docs/area/netcode.md` names twice. The archetype's own code has to have run.
-    const drove =
-      startPos.length > 0 &&
-      run.world.robots.every((r, i) => Math.hypot(r.pos.x - startPos[i].x, r.pos.y - startPos[i].y) > 6);
-    check(`replay-${label}: the run DROVE (every robot left its start pose)`, drove,
-      startPos.length
-        ? run.world.robots
-            .map((r, i) => Math.hypot(r.pos.x - startPos[i].x, r.pos.y - startPos[i].y).toFixed(1))
-            .join(', ')
-        : 'no start sample');
+    check(`replay-${label}: the run DROVE (every robot got over a foot from its start pose)`, peakFar.length > 0 && peakFar.every((d) => d > 12),
+      peakFar.map((d) => d.toFixed(1)).join(', '));
     check(`replay-${label}: ...and the hoppers were worked (peak, not final)`, peakHopper > 0,
       `peak ${peakHopper}, final ${run.world.robots.map((r) => r.hopper.length).join(',')}`);
     check(`replay-${label}: ...and the run is worth comparing (it scored something)`,

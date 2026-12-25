@@ -330,7 +330,7 @@ export interface RobotSpec {
   bbPassPreset?: string;
   /**
    * BIOBUZZ 3D PHYSICS ONLY (Day 1 seam, `docs/biobuzz/plan-3d.md` §2.4/§3.3): the robot's
-   * height in inches (12..18, absent 14) — see `BB3_HEIGHT_MIN`/`_DEFAULT`/`_MAX` in
+   * height in inches (14..18, absent 16) — see `BB3_HEIGHT_MIN`/`_DEFAULT`/`_MAX` in
    * `src/games/biobuzz/config.ts`, R105.A's vertical dimension of the expansion prism. The 2D
    * pipeline ignores it entirely; `sim3d/robot3d.ts` extrudes the chassis collider to it.
    * Clamped (and dropped when not a finite number) in `coerceBiobuzzSpec`.
@@ -343,6 +343,12 @@ export interface RobotSpec {
    * clamp it to 18 (the RULE refuses at `startLegal`; clamping would make it true by construction).
    */
   stowHeightIn?: number;
+  /**
+   * REPLAYS ONLY: recorded before `SIM_PATCH` 17. Set by the replay player on every robot, in every
+   * game (`stampReplayRules`), never by a coercer and never sent. In BIOBUZZ the launcher then stands
+   * on the low deck, as every robot's did before the upper body (`bbBodyLift`).
+   */
+  bbLowDeck?: boolean;
   /**
    * IMPORTED ROBOT (`docs/robot-import-plan.md` §3.1): the measured geometry of a robot the
    * player imported from CAD. Absent on every standard robot, and every sim branch that reads it
