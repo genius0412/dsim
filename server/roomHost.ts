@@ -35,6 +35,7 @@ import { serverPhysics } from '../src/games/types';
 import { simModuleFor } from '../src/games/sim';
 import type { GameId, Physics } from '../src/types';
 import type { PendingMatch } from './matchTypes';
+import { hasSandboxCap, isSandboxSpec } from '../src/net/sandbox';
 import { hasImportCap, importIdOf, isImportedSpec, type ImportRoomState } from '../src/net/imported';
 import {
   CB_ACTIVE,
@@ -242,6 +243,9 @@ export class RemoteRoom implements RoomHandle {
      *  the cap — counted by `importState` until the worker's mirror has them */
     imp?: boolean;
     nocap?: boolean;
+    /** ...and the same two for a sandbox robot */
+    sbx?: boolean;
+    nosbx?: boolean;
     /** the imported robot's id an `add` brings, for the one-id-per-room rule */
     iid?: string;
   }[] = [];
@@ -391,13 +395,21 @@ export class RemoteRoom implements RoomHandle {
     for (const u of this.unacked) if (u.iid) ids.push(u.iid);
     // `Room.allowsImportedRobots`, the host's setting included: `config.settings` follows the
     // worker's room through `applyFacts`, so it is at most a message behind, and `Room.add` asks again
-    const eligible = this.config.imports && this.config.kind === 'versus' && !this.pending;
-    const hostOff = eligible && this.config.settings?.importedRobots === 'off';
+    const custom = this.config.kind === 'versus' && !this.pending;
+    const eligible = this.config.imports && custom;
+    const off = this.config.settings?.importedRobots === 'off';
+    const hostOff = eligible && off;
     return {
       allows: eligible && !hostOff,
       hasImport: this.facts.imports.hasImport || this.unacked.some((u) => u.imp),
       capless: this.facts.imports.capless || this.unacked.some((u) => u.nocap),
       ids,
+      sandbox: {
+        allows: custom && !off,
+        has: !!this.facts.imports.sandbox?.has || this.unacked.some((u) => u.sbx),
+        capless: !!this.facts.imports.sandbox?.capless || this.unacked.some((u) => u.nosbx),
+        ...(custom && off ? { hostOff: true } : {}),
+      },
       ...(hostOff ? { hostOff: true } : {}),
     };
   }
@@ -408,7 +420,7 @@ export class RemoteRoom implements RoomHandle {
     kind: 'add' | 'spec' | 'reattach' | 'pending',
     uid?: string,
     id?: string,
-    flags?: { imp?: boolean; nocap?: boolean; iid?: string },
+    flags?: { imp?: boolean; nocap?: boolean; iid?: string; sbx?: boolean; nosbx?: boolean },
   ): number {
     const seq = ++this.seq;
     this.lastActivityAt = Date.now();
@@ -430,6 +442,8 @@ export class RemoteRoom implements RoomHandle {
     const seq = this.populate('add', client.userId, client.id, {
       imp: isImportedSpec(client.player.spec),
       nocap: !hasImportCap(client.caps),
+      sbx: isSandboxSpec(client.player.spec),
+      nosbx: !hasSandboxCap(client.caps),
       iid: importIdOf(client.player.spec),
     });
     this.attached.add(sock);
@@ -441,7 +455,7 @@ export class RemoteRoom implements RoomHandle {
   addSpectator(client: Client): number {
     const sock = sockFor(client.send);
     this.reviveIfForgotten();
-    const seq = this.populate('spec', undefined, undefined, { nocap: !hasImportCap(client.caps) });
+    const seq = this.populate('spec', undefined, undefined, { nocap: !hasImportCap(client.caps), nosbx: !hasSandboxCap(client.caps) });
     this.attached.add(sock);
     this.pool.post(this.slot, { k: 'spec', rid: this.rid, seq, sock, client: dataOf(client) });
     return sock;
@@ -476,7 +490,7 @@ export class RemoteRoom implements RoomHandle {
     // here, to find that key
     const sock = sockFor(send);
     // a returning build without the import capability counts as one until the worker has it
-    const seq = this.populate('reattach', undefined, undefined, caps ? { nocap: !hasImportCap(caps) } : undefined);
+    const seq = this.populate('reattach', undefined, undefined, caps ? { nocap: !hasImportCap(caps), nosbx: !hasSandboxCap(caps) } : undefined);
     return this.request<boolean>((call) => ({ k: 'reattach', rid: this.rid, seq, call, id, sock, token, trusted, caps })).then(
       (ok) => {
         if (!ok) return null;

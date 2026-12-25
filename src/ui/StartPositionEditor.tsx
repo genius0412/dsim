@@ -332,7 +332,7 @@ export function StartPositionEditor({
         </div>
 
         <div className="ds-startpos-tools">
-          <label className="ds-startpos-toggle" title="On: releasing a drag on an illegal spot snaps to the nearest legal pose. Off: free placement, and an illegal pose isn’t saved.">
+          <label className="ds-startpos-toggle" title="On: an illegal drop snaps to the nearest legal pose. Off: place it anywhere; an illegal pose isn’t saved.">
             <input type="checkbox" checked={snapOn} onChange={(e) => setSnapOn(e.target.checked)} />
             <span>Snap to legal</span>
           </label>

@@ -76,6 +76,7 @@ export function RobotCard({
         <Marquee text={spec.name || 'Unnamed'} />
         {real ? <span className="ds-badge">Real robot</span> : null}
         {imported ? <span className="ds-badge">Imported</span> : null}
+        {spec.sandbox ? <span className="ds-badge">Sandbox</span> : null}
         {unsaved ? <span className="ds-badge">Unsaved</span> : null}
         {preset ? <span className="ds-badge">Preset</span> : null}
       </span>

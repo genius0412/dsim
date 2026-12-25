@@ -1,5 +1,5 @@
 import type { ImportTuning } from '../../types';
-import { COPY } from './copy';
+import { TUNE_COPY } from './tuneCopy';
 import { NumberField } from './NumberField';
 import { setTune, type TuneField } from './tuneFields';
 
@@ -11,12 +11,14 @@ import { setTune, type TuneField } from './tuneFields';
 export function TunePanel({
   id,
   title,
+  hint = TUNE_COPY.hint,
   fields,
   tune,
   onTune,
 }: {
   id: string;
   title: string;
+  hint?: string;
   fields: readonly TuneField[];
   tune: ImportTuning | undefined;
   onTune: (next: ImportTuning | undefined) => void;
@@ -28,7 +30,7 @@ export function TunePanel({
       <h3 className="ds-subh" id={id} tabIndex={-1}>
         {title}
       </h3>
-      <p className="ds-hint">{COPY.tuneHint}</p>
+      <p className="ds-hint">{hint}</p>
       <div className="ds-import-tune">
         {fields.map((f) => {
           const v = tune?.[f.key];
@@ -36,11 +38,11 @@ export function TunePanel({
             <div key={f.key} className={`ds-import-tune-row${v !== undefined ? ' on' : ''}`}>
               <NumberField label={f.label} unit={f.unit} value={v ?? f.calculated} min={f.min} max={f.max} step={f.step} onCommit={(n) => onTune(setTune(tune, f.key, n))} />
               {v !== undefined ? (
-                <button type="button" className="ds-btn ghost small" aria-label={COPY.tuneResetAria(f.label)} onClick={() => onTune(setTune(tune, f.key, undefined))}>
-                  {COPY.tuneReset}
+                <button type="button" className="ds-btn ghost small" aria-label={TUNE_COPY.resetAria(f.label)} onClick={() => onTune(setTune(tune, f.key, undefined))}>
+                  {TUNE_COPY.reset}
                 </button>
               ) : (
-                <span className="ds-hint">{COPY.tuneCalculated}</span>
+                <span className="ds-hint">{TUNE_COPY.calculated}</span>
               )}
             </div>
           );
@@ -49,7 +51,7 @@ export function TunePanel({
       {tuned ? (
         <div>
           <button type="button" className="ds-btn ghost small" onClick={() => onTune(fields.reduce<ImportTuning | undefined>((t, f) => setTune(t, f.key, undefined), tune))}>
-            {COPY.tuneResetAll}
+            {TUNE_COPY.resetAll}
           </button>
         </div>
       ) : null}

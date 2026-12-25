@@ -73,12 +73,12 @@ export class LanSignalClient implements LanSignalBus {
       try {
         ws = new WebSocket(url);
       } catch {
-        reject(new LanSignalError('Could not reach the DSIM server.', 'noserver'));
+        reject(new LanSignalError('Couldn’t reach the DSIM server.', 'noserver'));
         return;
       }
       this.ws = ws;
       ws.addEventListener('open', () => resolve());
-      ws.addEventListener('error', () => reject(new LanSignalError('Could not reach the DSIM server.', 'noserver')));
+      ws.addEventListener('error', () => reject(new LanSignalError('Couldn’t reach the DSIM server.', 'noserver')));
       ws.addEventListener('close', () => {
         this.ready = null;
         this.ws = null;

@@ -813,8 +813,10 @@ rulings below are theirs, not defaults.
   (`display: none`, `visibility: hidden`): a 3D scene that drew and was then hidden came back blank.
 - **Every picker card carries its robot's picture**, presets included (owner: "I can't see the
   robot"). The 2D robot on Play is sized to the free area (`ResizeObserver`, 96..400px).
-- **A first visit (nothing stored) opens on BIOBUZZ**, web and activity alike; `defaultSettings()`
-  stays DECODE.
+- **BIOBUZZ is the default, Chain Reaction is last** (owner, 2026-12-25). `SEASONS` is the order every
+  picker lists; a list a player reads uses it (or `SEASON_ORDER`), never `GAME_IDS`, whose first entry
+  is the unknown-game fallback and stays DECODE. A first visit and Account's reset start on
+  `newPlayerSettings()`; `defaultSettings()` stays DECODE for the coercers.
 
 ## The first load and screen changes (2026-11-02)
 
@@ -925,7 +927,11 @@ clamping (`DSIM_SCROLL_PAD=0` turns it off). A full `npm run shiftaudit` include
 
 ## Configure — the sections, and the three rules that hold them together
 
-`src/ui/Configure.tsx` routes five keys at `/configure/<key>`. ⚠️ **ROBOT IS CONFIGURE'S FIRST SECTION** (owner, 2026-11-01: "The robot configure menu feels like it should be in configure"; it was a Play page without the sub-nav from 2026-10-13). It is in the sub-nav (hint "Build, save & import" where the importer is open, "Presets, build, intake" where it is closed: `robotHint`), a bare `/configure` opens it, its trail is Configure's, and the importer's up is Configure. Home's Configure keycap reads "Robot, controls & settings". The builder also carries a way back in its hero, **Play with this robot** (`onPlay`), beside the bar's sections. **Save changes** updates the saved robot being edited (`editingSaved`, the slot last on, forgotten on another kind of pick), with **Save as new** beside it: Save used to add a copy every time, so with three saved an edit could not be saved at all. Leaving a match lands on **Play**, not Home (`exitGame`; a test drive and a competition match keep their own returns). Play still picks the robot (the strip) and opens the builder (Edit, New robot). **The ARRAY is the order on
+`src/ui/Configure.tsx` routes five keys at `/configure/<key>`. ⚠️ **ROBOT IS CONFIGURE'S FIRST SECTION** (owner, 2026-11-01: "The robot configure menu feels like it should be in configure"; it was a Play page without the sub-nav from 2026-10-13). It is in the sub-nav (hint "Build, save & import" where the importer is open, "Presets, build, intake" where it is closed: `hintOf`; the Network entry follows the same rule), a bare `/configure` opens it, its trail is Configure's, and the importer's up is Configure. Home's Configure keycap reads "Robot, controls & settings". The builder also carries a way back in its hero, **Play with this robot** (`onPlay`), beside the bar's sections. **Save changes** updates the saved robot being edited (`editingSaved`, the slot last on, forgotten on another kind of pick), with **Save as new** beside it: Save used to add a copy every time, so with three saved an edit could not be saved at all. Leaving a match lands on **Play**, not Home (`exitGame`; a test drive and a competition match keep their own returns). Play still picks the robot (the strip) and opens the builder (Edit, New robot). **Robot type** (Standard / Sandbox, `RobotKindRow`) is the first row of the
+Build panel; Sandbox adds rows to the blocks already there (`src/ui/SandboxRows.tsx`) and a Measured numbers
+block at the end, never a page of its own, and Standard and back restores what was set
+for that robot and no other (`src/ui/sandboxKept.ts`). A new sandbox control
+goes in the block of the mechanism it belongs to, and a standard robot never shows it. **The ARRAY is the order on
 screen; the KEYS are shipped URLs** (`audio` is Audio and Visual), so reordering must never
 rename one. Order is task order — Robot, Controls, Audio and Visual, Graphics, Network:
 build it, learn to drive it, set up the session, the two output sections, then the connection.
@@ -1226,6 +1232,11 @@ same arguments are not had again:
   ids are shown as words ("flower 1"), counts as counts ("5 more").
 - **One name per thing.** The rating is "rating", never "ELO", in anything a player reads (the
   system is Glicko-2). A player-made room is a **"room"** everywhere it is named (the setup option that starts from scratch is "Custom").
+- **A rank is written `#3`** in a table, a tile or a feed line, never `No.3` or `No. 3` (the
+  Wrapped posters keep their own setting).
+- **A button names where it is now.** Copy that tells a player to press something is checked
+  against the screen: a rename or a removed setting leaves the sentence behind it wrong, and the
+  guides in `site/pages` are the first to go stale.
 - **A CTA carries no trailing ▶**, and **no label is a dingbat alone**: a ✕ or ▶ is
   `aria-hidden` beside words or under an `aria-label` that names the target.
 - **Errors are plain language.** The raw text ("Failed to fetch", "HTTP 502", a server
@@ -1395,6 +1406,11 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   ragged 4 + 2. Not a scroller — a filter must not hide how many options there are.
 
 ## Shared primitives, touch and phone layout (design review 2026-09-22)
+
+- **The phone app bar is two rows, always** (2026-12-25): the trail, the presence chip and the staff
+  Admin button share the first and may not wrap, or the section buttons land on a third row that
+  hangs below the bar's fixed 103px. The trail shrinks to an ellipsis (`.ds-crumbs{flex:1 1 0}`),
+  and at 480px and under the chip steps aside for it on any page that has a trail.
 
 - ⚠️ **A LINK IN RENDERED MARKDOWN IS ONE OF THREE SHAPES** (`safeHref`, `src/ui/markdown.tsx`, exported;
   merge audit 2026-11-26). It admits `http(s)://`, `mailto:` and a single-slash path (`/x`), and returns
@@ -1624,7 +1640,8 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   on `vite preview`. The key is `WRAPPED_SAMPLE_KEY`, read and never written, so it is not in the
   privacy inventory.
 - **The window.** Home's card and the profile menu's row show only inside `wrappedOpen()` (Dec 15 to
-  Feb 1 08:00 UTC) and signed in. The page answers at any time.
+  Jan 15 08:00 UTC, midnight Pacific) and signed in. At the close everything goes (`wrappedClosed()`):
+  `/wrapped` opens Home and the API route is a 404.
 - **The look: match-day posters on a dark stage** (2026-12-13, after the owner called the first cut
   "EXTREMELY bland"). The stage is dark in BOTH themes (category 3: `--ds-stage-bg`,
   `--ds-on-field*`), and so are its controls: the progress bar and `.wr-btn`, not `.ds-btn`. Each card

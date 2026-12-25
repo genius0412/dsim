@@ -82,6 +82,9 @@ uses most and drops the near-duplicates around it.
 - **One owner per gap.** The space between stacked children belongs to the PARENT's `gap`,
   not to a margin on each child, and never to both. Adjacent-sibling margins
   (`.x + .x { margin-top }`) are allowed only where the parent cannot own the gap.
+- **The blocks of a page sit 24px apart (`--ds-s-5`), on every page and in a popup.** `.ds-main`
+  and `.ds-popup.page` own that gap; a page that is its own flex column sets the same gap and no
+  margins (the competition pages added the two and read 40 to 56px, Profile read 16).
 - **Panel body padding is `--ds-s-4`, always**, applied by a class. It is currently inlined
   as `style={{ padding: 16 }}` in several files; those are bugs, not style.
 

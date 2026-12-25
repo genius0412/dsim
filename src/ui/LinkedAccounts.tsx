@@ -80,7 +80,7 @@ export function LinkedAccounts() {
       </div>
       <div className="ds-panel-body stack">
         <p className="ds-hint">
-          Linking stores the account’s id. No email, no password, no access token.
+          Linking stores the account’s id and nothing else.
         </p>
         {/* ONE ROW PER PROVIDER (ui-standard §6 Row): name and hint left, then the state
             as a chip — "Connected" used to be implied only by the button reading Disconnect —

@@ -11,7 +11,7 @@ import {
   CHAIN_STORAGE_DEFAULT,
 } from '../games/chain/config';
 import { catalystMountOf, catalystSwingOf, intakeMountOf, isTurreted, shooterMountOf } from '../games/chain/mounts';
-import { DRIVETRAIN_LABELS, INTAKE_SHORT, MOUNT_WORDS, mountPhrase } from './labelData';
+import { DRIVETRAIN_LABELS, INTAKE_SHORT, MOUNT_WORDS, mountPhrase, sandboxShotPart } from './labelData';
 
 /**
  * The two label maps moved to the LEAF `./labelData` and are RE-EXPORTED here, so every
@@ -59,10 +59,12 @@ export function specSheet(spec: RobotSpec, game: GameId): GameStatTile[] {
       { label: 'Clearance', value: `${(spec.groundClearance ?? CHAIN_CLEARANCE_DEFAULT).toFixed(1)}"` },
     ];
   }
+  const shot = sandboxShotPart(spec);
   return [
     { label: 'Intake', value: INTAKE_SHORT[spec.intake], absent: spec.intake === 'none' },
     { label: 'Sorter', value: spec.canSort ? 'Colour sorter' : 'No sorter', absent: !spec.canSort },
     { label: 'Shooter', value: shotRange(spec.flywheelInertia), sub: `${spec.flywheelInertia.toFixed(2)} flywheel inertia` },
+    ...(shot ? [{ label: 'Shot', ...shot }] : []),
   ];
 }
 
@@ -122,7 +124,7 @@ export function buildParts(spec: RobotSpec, game: GameId): BuildPart[] {
   } else {
     parts.push({ value: spec.intake === 'none' ? INTAKE_SHORT.none : `${INTAKE_SHORT[spec.intake]} intake` });
     if (spec.canSort) parts.push({ value: 'Sorter' });
-    parts.push({ value: shotRange(spec.flywheelInertia) });
+    parts.push(sandboxShotPart(spec) ?? { value: shotRange(spec.flywheelInertia) });
   }
   return parts;
 }

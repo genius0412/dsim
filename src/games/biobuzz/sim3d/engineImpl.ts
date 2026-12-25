@@ -16,7 +16,7 @@ import { chassisInertia } from '../../../sim/robot';
 import { shoveMass } from '../../../sim/drivetrain';
 import { BALL_REST_SPEED, PHYS_WALL_FRICTION, GRAVITY, PHYS_SOLVER_ITERS, PHYS_ALLOWED_ERROR, simPatchAtLeast } from '../../../config';
 import { BB3_CCD_SPEED, BB3_CONTACT_FREQ, BB3_FIT_DEPTH, BB3_FIT_MAX, BB3_FIT_STEP, BB3_LAUNCH_CLEAR_MAX, BB3_LAUNCH_CLEAR_SLOP, BB3_LAUNCH_CLEAR_STEP, BB3_REST_SPEED, BB3_REST_TICKS, BB3_ROLL_DECEL, BB3_ROLL_FLOOR_Z, BB3_WALL_H, BB3_HIVE_SHED_AFTER, BB3_HIVE_SHED_MAX, BB3_HIVE_SHED_MIN_Z, BB3_HIVE_SHED_REGION_X, BB3_HIVE_SHED_REGION_Y, BB3_HIVE_SHED_SPEED, BB3_HIVE_SHED_VZ, BB_POLLEN_R, bbHeightNow } from '../config';
-import { bbRampSettled } from '../robot';
+import { bbRampSettled, intakeArmsPre16 } from '../robot';
 import { boxesOnTilesPre15, importBandCutsPre7, importSideRollersPre6, importSkirtsPre14 } from '../importMech';
 import {
   addChassis3dColliders,
@@ -274,7 +274,7 @@ function buildEngine(world: World): Engine3d {
   // DETERMINISTIC BUILD ORDER: statics, the two trays (above), robots by ascending id, elements
   // by ascending id (plan section 3.2 / this lane's binding design point 1).
   for (const r of [...world.robots].sort((a, b) => a.id - b.id)) {
-    syncRobot(RAPIER, engine, r, bbHeightNow(world, r.spec), bbRampSettled(r, world.time), importSideRollersPre6(world), importBandCutsPre7(world), importSkirtsPre14(world), boxesOnTilesPre15(world));
+    syncRobot(RAPIER, engine, r, bbHeightNow(world, r.spec), bbRampSettled(r, world.time), importSideRollersPre6(world), importBandCutsPre7(world), importSkirtsPre14(world), boxesOnTilesPre15(world), intakeArmsPre16(world));
   }
   for (const b of [...world.balls].sort((a, b) => a.id - b.id)) syncElement(RAPIER, engine, world, b);
   return engine;
@@ -342,8 +342,9 @@ function addChassisCollider(
   pre7: boolean,
   pre14: boolean,
   pre15: boolean,
+  pre16: boolean,
 ): void {
-  addChassis3dColliders(RAPIER, engine.world3d, body, r.spec, heightIn, rampReady, pre6, pre7, pre14, pre15);
+  addChassis3dColliders(RAPIER, engine.world3d, body, r.spec, heightIn, rampReady, pre6, pre7, pre14, pre15, pre16);
 }
 
 /** the height a robot's collider is CURRENTLY built to — the recorded one, falling back to the
@@ -499,11 +500,12 @@ function setChassisClear(
   pre7: boolean,
   pre14: boolean,
   pre15: boolean,
+  pre16: boolean,
 ): boolean {
   const parts: FitPart[] = [];
   let reach = 0;
   // the chassis boxes, pocket filler and mechanism shapes come first; the reach hardware after
-  const n = Math.min(body.numColliders(), chassis3dBaseColliderCount(r.spec, builtHeight(engine, r), pre6, pre7, pre14, pre15));
+  const n = Math.min(body.numColliders(), chassis3dBaseColliderCount(r.spec, builtHeight(engine, r), pre6, pre7, pre14, pre15, pre16));
   for (let i = 0; i < n; i++) {
     const c = body.collider(i);
     if (c.isSensor()) continue;
@@ -555,6 +557,7 @@ function syncRobot(
   pre7: boolean,
   pre14: boolean,
   pre15: boolean,
+  pre16: boolean,
 ): void {
   const z = r.z ?? 0;
   const heightIn = wantHeight;
@@ -596,7 +599,7 @@ function syncRobot(
      * end -- `hx`/`half` collapse to `spec.length/2`/`spec.width/2` for a mount with no reach,
      * so this is a strict generalization, not a behavior change, for a robot that has none.
      */
-    addChassisCollider(RAPIER, engine, body, r, heightIn, rampReady, pre6, pre7, pre14, pre15);
+    addChassisCollider(RAPIER, engine, body, r, heightIn, rampReady, pre6, pre7, pre14, pre15, pre16);
     engine.robots.set(r.id, body);
     engine.robotHeights.set(r.id, heightIn);
     engine.robotRampReady.set(r.id, rampReady);
@@ -626,9 +629,9 @@ function syncRobot(
        */
       if (heightChanged) {
         clearChassis3dColliders(engine.world3d, body);
-        addChassisCollider(RAPIER, engine, body, r, heightIn, rampReady, pre6, pre7, pre14, pre15);
+        addChassisCollider(RAPIER, engine, body, r, heightIn, rampReady, pre6, pre7, pre14, pre15, pre16);
       } else {
-        swapChassis3dReachColliders(RAPIER, engine.world3d, body, chassis3dBaseColliderCount(r.spec, heightIn, pre6, pre7, pre14, pre15), r.spec, heightIn, rampReady, pre6, pre15);
+        swapChassis3dReachColliders(RAPIER, engine.world3d, body, chassis3dBaseColliderCount(r.spec, heightIn, pre6, pre7, pre14, pre15, pre16), r.spec, heightIn, rampReady, pre6, pre15);
       }
       engine.robotHeights.set(r.id, heightIn);
       engine.robotRampReady.set(r.id, rampReady);
@@ -673,7 +676,7 @@ function syncRobot(
     Math.abs(last.y - r.pos.y) > POSE_EPS ||
     Math.abs(last.z - z) > POSE_EPS
   ) {
-    setChassisClear(engine, body, r, centreZ, pre6, pre7, pre14, pre15);
+    setChassisClear(engine, body, r, centreZ, pre6, pre7, pre14, pre15, pre16);
   }
   engine.lastRobot.set(r.id, {
     x: r.pos.x,
@@ -695,7 +698,8 @@ export function syncRobots(world: World, engine: Engine3d): void {
   const pre7 = importBandCutsPre7(world);
   const pre14 = importSkirtsPre14(world);
   const pre15 = boxesOnTilesPre15(world);
-  for (const r of world.robots) syncRobot(RAPIER, engine, r, bbHeightNow(world, r.spec), bbRampSettled(r, world.time), pre6, pre7, pre14, pre15);
+  const pre16 = intakeArmsPre16(world);
+  for (const r of world.robots) syncRobot(RAPIER, engine, r, bbHeightNow(world, r.spec), bbRampSettled(r, world.time), pre6, pre7, pre14, pre15, pre16);
 }
 
 /** the robot a chassis-body TRANSLATION corresponds to, for `readback` and `robot3d.ts`'s yaw
@@ -920,6 +924,7 @@ function birthClear(engine: Engine3d, world: World, b: Artifact, radius: number)
   const pre6 = importSideRollersPre6(world);
   const pre7 = importBandCutsPre7(world);
   const pre14 = importSkirtsPre14(world);
+  const pre16 = intakeArmsPre16(world);
   for (const rob of world.robots) {
     const h = builtHeight(engine, rob);
     // ⚠️ THE ARCHETYPE REACH HARDWARE TOO, NOT JUST THE BARE FRAME (owner ruling 2026-09-20: a
@@ -936,7 +941,7 @@ function birthClear(engine: Engine3d, world: World, b: Artifact, radius: number)
       py: rob.pos.y,
       pz: (rob.z ?? 0) + h / 2,
       heading: rob.heading,
-      shapes: [...chassis3dShapes(rob.spec, h, pre6, pre7, pre14), ...chassis3dReachShapes(rob.spec, h, bbRampSettled(rob, world.time), pre6)],
+      shapes: [...chassis3dShapes(rob.spec, h, pre6, pre7, pre14, false, pre16), ...chassis3dReachShapes(rob.spec, h, bbRampSettled(rob, world.time), pre6)],
     });
   }
   const writeBack = (): void => {

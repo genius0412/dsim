@@ -80,6 +80,10 @@ export interface Finish {
   roughness: number;
   /** 0 or 1. Nothing real is in between; the old 0.05–0.7 values were neither metal nor paint. */
   metalness: 0 | 1;
+  /** a SATIN metal's share of light scattered by its surface rather than mirrored, 0–1: a
+   * bead-blasted, clear-anodised face under a warm lamp looks silver, not lamp-coloured. The twin
+   * draws it as diffuse (`makeTwin`) and mutes the colour of what it does reflect (`BB_SATIN`). */
+  satin?: number;
   /** dielectrics only; a metal's F0 is its colour */
   ior?: number;
   clearcoat?: number;
@@ -277,8 +281,11 @@ export const FINISHES = {
     // before they are anodised, a satin finish, and at 0.4 the turret's side plate mirrored the
     // warm room probe as bronze: mean sRGB (176,162,145), HSV saturation 0.18, on the Extreme
     // front 3/4 close-up in the school hall. At 0.5 the same crop is (204,192,178), 0.13.
+    // 2026-12-25: still bronze in the gym (116,101,77), 0.34, and near black in the arena, until
+    // `satin`: (145,143,140), 0.03.
     roughness: 0.5,
     metalness: 1,
+    satin: 0.6,
     detail: { kind: 'bead', scaleIn: 0.25, normal: 0.05, rough: 0.12 },
     source:
       'goBILDA 1120 series "Clear Anodized" aluminium (photo median #bdbebf, highlight #dcdcdc → suggested #c4c7ca), roughness 0.35–0.45 (survey). APPROX: 0.5 for the bead-blasted satin goBILDA ships, measured against the room probe 2026-10-10. REV 15 mm 6063-T5 clear anodised. Anisotropy ~0.2 (goBILDA) / 0.4–0.6 (REV) left to the robot applier: robot UVs are per-face box UVs',
@@ -290,6 +297,7 @@ export const FINISHES = {
     color: 0xc4c7ca,
     roughness: 0.35,
     metalness: 1,
+    satin: 0.6,
     anisotropy: 0.5,
     detail: { kind: 'extrusion', scaleIn: 2, normal: 0.05, rough: 0.12 },
     source: 'REV 41-1432 15 mm extrusion, 6063-T5, clear anodised, die lines along the axis. Roughness 0.3–0.4, anisotropy 0.4–0.6',
@@ -313,6 +321,7 @@ export const FINISHES = {
     color: 0xc4c5c7,
     roughness: 0.4,
     metalness: 1,
+    satin: 0.5,
     detail: { kind: 'bead', scaleIn: 0.25, normal: 0.04, rough: 0.1 },
     source:
       'Steel F0 ≈ (0.56, 0.57, 0.58) linear (standard PBR metal chart) ≈ sRGB #c4c5c7; roughness 0.35–0.45. NOTE the GripForce mecanum plates are YELLOW-COATED steel (photo #fad309, suggested #eec200, dielectric)',
@@ -501,6 +510,8 @@ export const ROBOT_FAMILY_FINISH = {
   paint: 'markingPaint',
   /** the ROBOT SIGNS and the deck decal */
   vinyl: 'signVinyl',
+  /** the deck's and the dumper's clear panels (High) */
+  poly: 'panelPolycarbonate',
 } as const satisfies Record<string, FinishId>;
 
 export type RobotFamily = keyof typeof ROBOT_FAMILY_FINISH;

@@ -1,3 +1,4 @@
+import { tuneOf } from './sandbox';
 import type { DrivetrainType, IntakeStyle, RobotSpec } from '../types';
 import * as C from '../config';
 import { clamp, approach, hyp } from '../math';
@@ -77,7 +78,7 @@ export function driveParams(spec: RobotSpec, tankMode = false): DriveParams {
     REF_TURN * (maxSpeed / REF_SPEED) * (REF_HALF_DIAG / halfDiag) * p.turnMult,
     C.TURN_MAX_SPEED,
   );
-  const tune = spec.imported?.tune;
+  const tune = tuneOf(spec);
   if (tune) return tunedDrive(spec, tankMode, tune, { maxSpeed, strafeMult: p.strafeMult, maxTurn, accel, turnAccel: accel * C.TURN_ACCEL_PER_ACCEL, saturation: p.saturation });
   return {
     maxSpeed,
@@ -89,15 +90,22 @@ export function driveParams(spec: RobotSpec, tankMode = false): DriveParams {
   };
 }
 
+/** `spec` as the sim derives it, whichever kind of robot carries the tuning */
+export function withoutTune(spec: RobotSpec): RobotSpec {
+  if (spec.imported?.tune) return { ...spec, imported: { ...spec.imported, tune: undefined } };
+  if (spec.sandbox?.tune) return { ...spec, sandbox: { ...spec.sandbox, tune: undefined } };
+  return spec;
+}
+
 /**
- * AN IMPORT'S PRACTICE TUNING over the derived drive (`ImportTuning`): top speed and acceleration
+ * A ROBOT'S OWN NUMBERS (an import's practice tuning, a sandbox robot's) over the derived drive (`ImportTuning`): top speed and acceleration
  * as set, the turn rate as set or (when only the speed is) re-derived from the tuned speed the
  * way `driveParams` derives it. A BUTTERFLY's two sets keep their ratio: the tuning names the
  * mecanum set, and the traction set is scaled by the same factor. Only a robot with `tune` gets
  * here, so every other robot's numbers are the expressions above, untouched.
  */
 function tunedDrive(spec: RobotSpec, tankMode: boolean, tune: NonNullable<NonNullable<RobotSpec['imported']>['tune']>, d: DriveParams): DriveParams {
-  const base = tankMode && spec.drivetrain === 'butterfly' ? driveParams({ ...spec, imported: { ...spec.imported!, tune: undefined } }, false) : d;
+  const base = tankMode && spec.drivetrain === 'butterfly' ? driveParams(withoutTune(spec), false) : d;
   const kSpeed = tune.topSpeed !== undefined ? tune.topSpeed / base.maxSpeed : 1;
   const kAccel = tune.accel !== undefined ? tune.accel / base.accel : 1;
   const maxSpeed = d.maxSpeed * kSpeed;

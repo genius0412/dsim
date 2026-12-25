@@ -38,8 +38,9 @@
  * empty field, because it would look finished.
  */
 
+import { SANDBOX_MASS, tuneOf } from '../../sim/sandbox';
 import type { Alliance, AssistConfig, DrivetrainType, FlywheelSpec, RobotSpec, StartCat, Vec2, World } from '../../types';
-import { DRIVETRAIN_LIMITS, INTAKE_PRESETS, ROBOT_MAX_SIZE } from '../../config';
+import { DRIVETRAIN_LIMITS, INTAKE_PRESETS, INTAKE_RAIL_T, ROBOT_MAX_SIZE } from '../../config';
 import { clamp, datan2, dcos, dsin, hyp, wrapAngle } from '../../math';
 import { lengthLimits, widthLimits } from '../../sim/drivetrain';
 import { importPlaceExit, importPlacePoint } from '../../sim/importedMech';
@@ -789,7 +790,7 @@ export const BB_DEFAULT_INTAKE: BbIntakeStyle = 'sweeper';
  *
  * Every BIOBUZZ reader of "how far does the sweeper stick out" goes through this: `bbMouths`
  * (the capture area AND what both renderers draw), `bbFootprint` (the collision extent),
- * `bbRobotSolids` (the side plates a POLLEN meets) and the intake model in `bbIntakeAct`.
+ * the 3D compound's lintel, filler and arms (`sim3d/bodies.ts`) and the intake model in `bbIntakeAct`.
  * It is deliberately the SHARED preset's own number — 3.0 / 3.5 / 5.0 in for sloped / vector /
  * triangle, which is the 3–5 in an over-bumper intake really reaches — because
  * `footprintExtents` (`src/sim/field.ts`) grows the hitbox from that same preset, and a BIOBUZZ
@@ -829,8 +830,8 @@ export const BB_INTAKE_DRAW_IN = 84;
  * inboard pull. A full-width sweeper takes an element mostly straight back over the bumper; the
  * compliant wheels' funnel is a secondary effect, not the main one.
  * WAS 0.5. Raised to 0.6 alongside the `BB_INTAKE_DRAW_IN` bump — ceiling check 2:
- * `DRAW_IN * CENTRE_FRAC` = 84*0.6 = 50.4, comfortably under `BB_INTAKE_CROSS_MAX` (80), same
- * margin shape as before (was 52*0.5=26/80). This is the exact self-trip class of bug the
+ * `DRAW_IN * CENTRE_FRAC` = 84*0.6 = 50.4, comfortably under `BB_INTAKE_CROSS_MAX` (120, and 80
+ * before `SIM_PATCH` 16). This is the exact self-trip class of bug the
  * funnel's own lateral pull can cause against its own `CROSS_MAX` on the next tick — keep the
  * product well clear of the ceiling whenever either constant moves again. */
 export const BB_INTAKE_CENTRE_FRAC = 0.6;
@@ -847,6 +848,8 @@ export const BB_INTAKE_GRIP_ACCEL = 1200;
 /** the FEED THROAT, as a fraction of the mouth's lateral half-span. An element has to be drawn
  * into this band to be swallowed — everything else is the funnel's job, and it costs TIME. */
 export const BB_INTAKE_THROAT_FRAC = 0.72;
+/** how far INSIDE that band (in) the rollers aim an element coming in from an end (`SIM_PATCH` 16) */
+export const BB_INTAKE_THROAT_IN = 0.75;
 /** how far past the roller line an element's CENTRE may be (on top of its own radius) and still
  * count as touching the rollers. A contact tolerance, not extra reach: in 3D the chassis
  * collider is `robotExtents` — the roller line itself — so an element resting on it sits within
@@ -880,14 +883,30 @@ export const BB_INTAKE_LANE_W = 9;
  * inboard closing speed relative to the robot reaches `CLOSE_REF` in/s. */
 export const BB_INTAKE_CLOSE_REF = 30;
 export const BB_INTAKE_CLOSE_BONUS = 0.6;
-/** an element crossing the mouth SIDEWAYS faster than this (in/s, relative to the robot) is not
- * gripped at all — the rollers spin under it and it carries on past. */
-export const BB_INTAKE_CROSS_MAX = 80;
+/** an element crossing the mouth SIDEWAYS faster than this (in/s, relative to the bar) is not
+ * gripped at all — the rollers spin under it and it carries on past. Above every drivetrain's
+ * full-speed strafe (85 in/s, a 600 rpm mecanum, is the fastest measured), so a driver strafing
+ * into an element always takes it; an element rolling across faster than that is still missed. */
+export const BB_INTAKE_CROSS_MAX = 120;
+/** ...and before `SIM_PATCH` 16, when a full-speed strafe on the fastest drivetrains was over it */
+export const BB_INTAKE_CROSS_MAX_PRE16 = 80;
+/** how far BEHIND the frame's face, in element radii, the end of the bar still reaches an element
+ * outboard of it (`SIM_PATCH` 16): enough to roll one that meets the frame's corner round it. */
+export const BB_INTAKE_END_BACK = 0.6;
 /** wall clearance (in, past the element's own skin) under which an element counts as PINNED and
  * is taken wherever it lies across the roller, at the slow end of the timing. A funnel cannot
  * centre something a wall is holding — DECODE learned this as "I can't intake a ball in the
  * corner anymore" and `INTAKE_WALL_GRAB` is the same rule. */
 export const BB_INTAKE_WALL_GRAB = 1.2;
+/** speed relative to the bar (in/s) under which an element a wall is holding against the END of it
+ *  counts as wedged, and is taken there (`SIM_PATCH` 16) */
+export const BB_INTAKE_WEDGE_V = 12;
+/** an element carried round a SIDE ROLLER is steered to this far off its tread (in), so the grip
+ *  never presses it into the wheel, and back onto that line at this rate (1/s) (`SIM_PATCH` 16) */
+export const BB_INTAKE_WHEEL_GAP = 0.15;
+export const BB_INTAKE_WHEEL_HOLD = 20;
+/** ...and carried round at this speed (in/s) */
+export const BB_INTAKE_WHEEL_V = 40;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ROBOT — running the intake backwards, and the opponent-NECTAR sorters (`nectarReject.ts`)
@@ -1174,11 +1193,10 @@ export const BB_FLOWER_BITE = 0.5;
  * this section, which kept 1.90 and answered the complaint with packaging alone: "The side
  * rollers are rendered as being covered and still sticking out a ton. It cant be covered fully
  * because it needs to actually touch the balls"). That draft capped each wheel with a retainer
- * plate on the wheel's OWN radius — in plan, the whole wheel. It is a REAR YOKE now: a strap
- * above and a strap below, both running diagonally from the side arm's rail to the AXLE and
- * stopping there in a `BB_SIDE_ROLLER_BOSS_R` bearing boss, with nothing drawn forward of the
- * axle line except that boss and **223° of tread** left visible from every angle, full height.
- * The wheel itself is a hub with a lugged compliant tread. Both renderers build it and the RENDER
+ * plate on the wheel's OWN radius — in plan, the whole wheel. It hangs from its
+ * own motor under a plate bolted beneath the front brace now (`bbSideRollerMount`), with nothing
+ * drawn beside it, below it, or past the tip line outside a `BB_SIDE_ROLLER_BOSS_R` boss above it.
+ * The wheel itself is a hub with a ribbed compliant tread. Both renderers build it and the RENDER
  * lane measures the open arc off the built meshes' own vertices rather than trusting the numbers.
  */
 export const BB_SIDE_ROLLER_R = 1.5;
@@ -1196,49 +1214,48 @@ export const BB_SIDE_ROLLER_OUT = 0.15;
  * old 1.90 that costs neither retrieval population anything measurable — see this section's own
  * header for the two sweeps that fix both ends. */
 export const BB_SIDE_ROLLER_PROTRUDE = BB_SIDE_ROLLER_OUT + BB_SIDE_ROLLER_R;
-/** the yoke's own sheet (in): the plate above the wheel and the plate under it, both cantilevered
- * off the side arm's rail and stopping at the AXLE. The BOTTOM plate is what sets this — it has
- * to fit between the wheel's underside (`BB_SIDE_ROLLER_Z − H/2` = 0.5) and the FLOWER's lower
- * ring plate rim (0.354 in, the one thing at that height the module drives over), which leaves
- * 0.146 in; 0.12 is the nearest real sheet with clearance left (0.026 in). */
+/** the wheel's mount (in): a flat plate bolted under the front brace and the side plate's nose, its top
+ * at the mouth's slot (`BB3_MOUTH_SLOT_Z`), so it is under the FLOWER's upper plate (3.904). */
 export const BB_SIDE_ROLLER_PLATE_T = 0.12;
-/** how far BACK along the side arm the yoke's plates run from the wheel's axis (in) — far enough
- * inboard of the arm's own nose that the module reads as bolted along the rail rather than hung
- * off its end. Drawing only; nothing in the sim reads it. */
-export const BB_SIDE_ROLLER_YOKE_BACK = 2.4;
 /**
- * ⚠️ **THE BRACKET IS A REAR YOKE AND IT MAY NOT COVER THE WHEEL** (owner, 2026-09-21, rejecting
- * the housed module: "The side rollers are rendered as being covered and still sticking out a
- * ton. It cant be covered fully because it needs to actually touch the balls"). The plates run
- * from the arm to the AXLE and stop there in a bearing BOSS of this radius; nothing is drawn
- * forward of the axle line except that boss, and nothing caps the wheel's radius. The yoke STRAP
- * is `BB_SIDE_ROLLER_YOKE_W` wide and rides on the arm rail's own centreline, which is what keeps
- * the working arc open: MEASURED off the rail's `armY` on the default chassis, the strap first
- * occludes the wheel from above at **111.6°** off the outward direction, so **223°** of tread —
- * the whole forward and outboard working arc — is visible from every angle, full height. A
- * 0.9-wide strap (the first draft) starts occluding at 90° and leaves only 180°.
+ * ⚠️ **NOTHING MAY COVER THE WHEEL** (owner, 2026-09-21, rejecting the housed module: "The side
+ * rollers are rendered as being covered and still sticking out a ton. It cant be covered fully because
+ * it needs to actually touch the balls"). Past the tip line the mount is within this radius of the
+ * wheel's axis, and so is the motor under it that carries the wheel; nothing is below the wheel or
+ * beside it. (Until 2026-12-25 a yoke held it: a strap over the wheel and a second under it.)
  */
 export const BB_SIDE_ROLLER_BOSS_R = 0.55;
-/** the yoke strap's width (in) — see `BB_SIDE_ROLLER_BOSS_R` for the 223°-of-tread measurement
- * this number is chosen by. */
-export const BB_SIDE_ROLLER_YOKE_W = 0.5;
-/**
- * how far inboard of the mouth's lateral edge the yoke strap rides (in): the side ARM RAIL's own
- * centreline, `BB_INTAKE_ARM_INSET` (`BB_PLATE_T` 0.22 + 0.06) plus half a rail (`INTAKE_RAIL_T`
- * 0.5). Both of those live in `scene/renderRobots.ts`, which `drawRobot.ts` may not import (the
- * lazy-chunk boundary the RENDER lane enforces), so the ONE number both drawings place the yoke
- * by lives here instead of being typed twice — the same treatment `bbSideRollerY` gets, and the
- * RENDER lane asserts it against the 3D arm's own `armY` rather than trusting it.
- */
-export const BB_SIDE_ROLLER_YOKE_INSET = 0.53;
-/** the yoke strap's own y off the mouth's centreline, for a mouth of half-width `mouthHalf` (in).
- * ONE placement, read by the 3D scene, the 2D sprite and the checks. */
-export function bbSideRollerYokeY(mouthHalf: number): number {
-  return mouthHalf - BB_SIDE_ROLLER_YOKE_INSET;
+/** the mount's outline (x, y) in the mouth's frame, for the wheel at (`x`, `y`) and the side plate's
+ * outer face at `e` (signed): the 3D plate and the 2D one */
+export function bbSideRollerMount(tip: number, x: number, y: number, e: number): [number, number][] {
+  const s = Math.sign(e);
+  const r = BB_SIDE_ROLLER_BOSS_R;
+  const p: [number, number][] = [
+    [tip - 0.42, e],
+    [tip - 0.42, y - s * 1.1],
+    [tip - 0.05, y - s * 1.1],
+    [x + r * 0.3, y - s * r * 0.95],
+    [x + r * 0.95, y - s * r * 0.3],
+    [x + r * 0.95, y + s * r * 0.3],
+    [x + r * 0.3, y + s * r * 0.95],
+    [tip - 0.05, e],
+  ];
+  return s > 0 ? p.reverse() : p;
 }
+/**
+ * THE DRAWN INTAKE'S OWN NUMBERS (in), which the 3D scene, the 2D sprite and the builder's plan all
+ * read: the roller's radius and its axis behind the tip line; the side plates' outer faces in from the
+ * mouth's edge and their thickness; and the share of each half of the mouth its vectored end wheels
+ * take, the sim's own (an element there is walked in to the middle). Drawing only.
+ */
+export const BB_INTAKE_ROLLER_R = 1.15;
+export const BB_INTAKE_ROLLER_BACK = 1.7;
+export const BB_INTAKE_ARM_INSET = 0.28;
+export const BB_INTAKE_ARM_T = 0.25;
+export const BB_INTAKE_VECTOR_FRAC = 0.28;
 /** the wheel's own HUB radius (in): a moulded centre with the compliant tread lugged round it,
- * the same hub-and-lug language the sweeper's barrel uses. Drawing only — the SOLID is the full
- * `BB_SIDE_ROLLER_R` cylinder, and the drawn lugs' outer corners land exactly on it. */
+ * Drawing only — the SOLID is the full `BB_SIDE_ROLLER_R` cylinder, and the drawn tread's extremes
+ * land exactly on it. */
 export const BB_SIDE_ROLLER_HUB_R = 0.62;
 /** how far INBOARD of the mouth's lateral edge a wheel's axis sits (in): its own radius plus a
  * 0.1-in clearance to the side arm's plane. */
@@ -1399,12 +1416,25 @@ export const BB_RAMP_PIVOT_BACK = 2.0;
  * end into its bearing — a rail through an axle, at every width. On the shaft, the rail's eye IS
  * the bearing: nothing crosses anything, and every point of the blade stays 4.9 in from the axle
  * at EVERY swing angle, clear of the 2.0-in flap sweep without shortening the deck. It is how a
- * real over-the-roller ramp is carried. `BB3_MOUTH_SLOT_Z + 0.9` is `scene/renderRobots.ts`'s
- * `BB_ROLLER_Z` (the RENDER lane pins the two together); spelled from `BB_NECTAR_R` because
- * `BB3_MOUTH_SLOT_Z` is declared further down this file. The rails get steeper (18.7° → 36°) and
+ * real over-the-roller ramp is carried. (The drawn
+ * roller has stood 0.3 in forward of and 0.3 above this pivot since 2026-12-25, smaller and round, and
+ * the drawn arms turn on studs outside the side plates; nothing here moved.) Spelled from `BB_NECTAR_R`
+ * because `BB3_MOUTH_SLOT_Z` is declared further down this file. The rails get steeper (18.7° → 36°) and
  * longer (5.8 → 6.9 in), so a folded ramp stands 11.4 in tall, still inside R102's cube.
  */
 export const BB_RAMP_PIVOT_Z = 2 * BB_NECTAR_R + 0.9;
+/**
+ * how far INBOARD of the frame's edge an intake's side arm bolts on: the outer chassis plate's
+ * thickness plus a clearance. `scene/renderRobots.ts` draws it as `BB_INTAKE_ARM_INSET`; `sim3d/`
+ * may not import `scene/` (the physics chunk must not drag `three` in), so the number is spelled
+ * here for the physics and the RENDER lane asserts the two agree.
+ */
+const BB_RAMP_ARM_INSET = 0.22 + 0.06;
+/** a ramp rail's own y off the mouth's centreline, for a mouth of half-width `half` (in): just
+ *  inboard of the side arm, `scene/renderRobots.ts`'s `railY`. */
+export function bbRampRailY(half: number): number {
+  return half - BB_RAMP_ARM_INSET - INTAKE_RAIL_T - 0.15;
+}
 
 /** how far short of the peanut supports' own inner edge the ramp's lip stops (in). APPROX — the
  * supports' hulls start at z 0.35, i.e. at lip height, so this is a real hardware clearance and
@@ -1525,7 +1555,7 @@ export const BB_RAMP_DEPLOY_S = 0.3;
  *  (`ImportTuning.rampDeployS`). Every reader of the swing (the sim, the 3D jam guard, both
  *  renderers) asks this, so the drawn ramp and the credited one stay one ramp. */
 export function bbRampDeployS(spec: RobotSpec): number {
-  const t = spec.imported?.tune?.rampDeployS;
+  const t = tuneOf(spec)?.rampDeployS;
   return t !== undefined ? t : BB_RAMP_DEPLOY_S;
 }
 /** how deep a fixed body may press a SETTLED ramp vertically before it folds (in) — the 3D jam
@@ -2117,6 +2147,9 @@ export const BB_HOOD_MAX_DEG = 85;
 export const BB_FIXED_HOOD_MIN_DEG = 30;
 export const BB_FIXED_HOOD_MAX_DEG = 80;
 export const BB_FIXED_HOOD_DEFAULT_DEG = 68;
+/** ...and the same travel in radians, where a hood that solves its own angle stops (`bbFixedSolution`) */
+export const BB_FIXED_PITCH_MIN = (BB_FIXED_HOOD_MIN_DEG * Math.PI) / 180;
+export const BB_FIXED_PITCH_MAX = (BB_FIXED_HOOD_MAX_DEG * Math.PI) / 180;
 /** the kit launcher: one 96-mm wheel on a 1:1 motor at 1250 ticks/s (28 PPR ⇒ 2679 rpm). The feed
  * is a continuous windmill whose rate is not published; 0.3 s an element is APPROX. */
 export const BB_FIXED_FLY_DEFAULT: FlywheelSpec = { mode: 'fixed', rpm: [2679], wheelMm: 96, feedS: 0.3 };
@@ -3064,6 +3097,8 @@ export const BB_MASS_BOX_TUBE = 1.5;
 export const BB_MASS_STEP = 0.5;
 
 export function bbMassLimits(spec: RobotSpec): { min: number; max: number } {
+  // a SANDBOX robot is weighed, not priced
+  if (spec.sandbox) return SANDBOX_MASS;
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const mount = bbIntakeMountOf(spec);
   const edges = mount === 'frontback' || mount === 'side' ? 2 : 1;
@@ -3736,7 +3771,7 @@ export const BB3_IMPORT_FOOT_H = 0.5;
 // five drivetrains, the height slider's whole range, the chassis size envelope) — see
 // `scratch/drawnheight.ts` / `scratch/mechenv.ts`. The RENDER lane re-measures them against
 // `buildRobotGroup` and fails if the picture moves, which is the same bargain
-// `BB_PLATE_T_DUP` makes in `sim3d/bodies.ts`: `sim3d/` may not import `scene/`, so the
+// `BB_RAMP_ARM_INSET` makes above: `sim3d/` may not import `scene/`, so the
 // agreement is a CHECK rather than an import.
 //
 // ⚠️ **`heightIn` IS A CAP NOW, NOT AN EXTRUSION** — see `bbMechEnvelopes` below.
@@ -4284,11 +4319,11 @@ export const PREDICT_ELEMENT_RADIUS = 36;
 export const PREDICT_ELEMENT_KEEP_SPEED = 12;
 
 /**
- * The budget one FULL reconcile of 40 ticks may cost (ms) — plan §3.10 and §5's Auto decision.
+ * The budget one FULL reconcile of 40 ticks may cost (ms) — plan §3.10.
  *
- * It is a DECISION THRESHOLD, not an assertion: `probeFullReconcileMs` times one real reconcile
- * during the pre-match countdown and Auto picks Full when the measurement lands under this and
- * Light when it does not. 8 ms is a sixth of a 60 Hz frame on the phone the plan sizes against,
+ * A median reconcile over it in a match earns the player one line naming the lighter mode
+ * (`GameController.notePredictionCost`); nothing is switched. `probeFullReconcileMs` is what the
+ * PERF lanes time against it. 8 ms is a sixth of a 60 Hz frame on the phone the plan sizes against,
  * which leaves the rest of the frame for the renderer.
  */
 export const PREDICT_FULL_BUDGET_MS = 8;
@@ -4309,7 +4344,7 @@ export const PREDICT_WORLD_BUDGET_MS = 12;
 export const PREDICT_LIGHT_BUDGET_MS = 1;
 
 /** how many ticks a reconcile re-steps at most — `MAX_PREDICT_LEAD` in `src/game.ts`, named here
- * because both predictors and the Auto probe are sized against it and neither may import the
+ * because both predictors and the PERF probe are sized against it and neither may import the
  * controller (it is DOM-adjacent and Lane C's). */
 export const PREDICT_MAX_TICKS = 40;
 

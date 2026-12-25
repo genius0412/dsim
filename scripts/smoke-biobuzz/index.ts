@@ -19,6 +19,8 @@ import { autoUiChecks } from './autosUi';
 import { goldenChecks } from './golden';
 import { importedChecks, importedPerfChecks } from './imported';
 import { fixedChecks } from './fixed';
+import { sandboxChecks } from './sandbox';
+import { intakeChecks } from './intake';
 import { rejectChecks } from './reject';
 import { controlChecks } from './control';
 import { menuStageChecks } from './menuStage';
@@ -126,12 +128,18 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   // the FIXED launcher (2026-10-02): the kit robot's one-wheel launcher at a setpoint — the pins
   // that prove every other launcher is untouched, where it scores from, and that the ROBOT aims
   { name: 'FIXED', fn: fixedChecks },
+  // SANDBOX robots (2026-12-25): spin on the shot, a hood and a turret with their own travel, and
+  // measured numbers over the derived ones (`src/sim/sandbox.ts`)
+  { name: 'SANDBOX', fn: sandboxChecks },
   // the opponent's NECTAR (2026-10-24, SIM_PATCH 10): a POLLEN + NECTAR intake takes it, G408 warns
   // and cards, and REVERSE / auto-reverse / pass-through / the NECTAR bar get rid of it (`nectarReject.ts`)
   { name: 'REJECT', fn: rejectChecks },
   // G407 / G408 per manual TU07 and the Q&A (2026-11-01, SIM_PATCH 13): incidental contact is not
   // called and strategic control is — herding, MOMENTARY, the third five, G204, on top of the robot
   { name: 'CONTROL', fn: controlChecks },
+  // the intake is open at its ends (2026-12-25, SIM_PATCH 16): a strafe or a turn collects, and walls,
+  // robots and older replays meet what they always did
+  { name: 'INTAKE', fn: intakeChecks },
   { name: 'STAGE', fn: menuStageChecks },
   // EVERY ABSOLUTE WALL-CLOCK BUDGET ("this costs <= N ms"), and nothing else. A budget is a claim
   // about what the work costs on an idle machine, so `bbshard.mjs` never packs this lane beside

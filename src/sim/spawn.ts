@@ -1,3 +1,4 @@
+import { coerceSandbox, SANDBOX_MASS } from './sandbox';
 import { coerceZenithAuto } from '../auto/coerce';
 import type { ZenithAutoSetup } from '../auto/types';
 import type {
@@ -224,6 +225,10 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
   const hullBox = imported ? polyBounds(imported.hull) : null;
   if (imported) out.imported = imported;
   else delete out.imported;
+  // A SANDBOX ROBOT's settings, FROM THE RAW INPUT ONLY for the same reason. An import has its own
+  const sandbox = imported ? undefined : coerceSandbox(sp.sandbox);
+  if (sandbox) out.sandbox = sandbox;
+  else delete out.sandbox;
   out.length = clampFinite(hullBox ? hullBox.maxX - hullBox.minX : sp.length, len.min, len.max, base.length);
   out.width = clampFinite(hullBox ? hullBox.maxY - hullBox.minY : sp.width, wid.min, wid.max, base.width);
 
@@ -268,7 +273,7 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
     CHAIN_CATAPULT_RANGE_MAX,
     CHAIN_CATAPULT_RANGE_DEFAULT,
   );
-  const mass = massLimits(
+  const mass = sandbox ? SANDBOX_MASS : massLimits(
     out.drivetrain,
     out.flywheelInertia,
     game === 'chain'

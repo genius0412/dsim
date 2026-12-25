@@ -51,7 +51,7 @@ export function ShareButton({
   };
 
   return (
-    <button className="ds-btn ghost ds-share" onClick={onClick}>
+    <button className="ds-btn ghost small ds-share" onClick={onClick}>
       <span className={copied ? 'off' : undefined} aria-hidden={copied}>
         {label} <span aria-hidden="true">↗</span>
       </span>

@@ -21,7 +21,7 @@ import {
 } from '../net/api';
 import { KindBadge } from './Announcements';
 import { Markdown } from './markdown';
-import { SEASONS } from '../seasons';
+import { CURRENT_SEASON, SEASONS } from '../seasons';
 import type { GameId } from '../types';
 import { AdminLive } from './AdminLive';
 import { AdminReports, type WatchReplay } from './AdminReports';
@@ -186,7 +186,7 @@ export function Admin({
   const seasonGameName = SEASONS.find((s) => s.key === seasonGame)?.name ?? '';
 
   // moderation — leaderboard records
-  const [recGame, setRecGame] = useState<GameId>('decode');
+  const [recGame, setRecGame] = useState<GameId>(CURRENT_SEASON.key);
   const [recMode, setRecMode] = useState<RecMode>('solo');
   const [recDt, setRecDt] = useState<string>('overall');
   const [records, setRecords] = useState<AdminRecordRow[]>([]);

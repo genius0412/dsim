@@ -87,6 +87,9 @@
  *                High robot is built. It imports three.js from the scene chunk rather than carrying
  *                it, so it has no `scene` marker and would otherwise land in `other`. Matched by
  *                FILENAME.
+ *   hdri       — three's HDRLoader (`HDRLoader-*.js`, 2026-12-25), reached only through
+ *                `renderEnvironment.ts`'s `import()` the first time the HDRI environment is picked.
+ *                Matched by FILENAME.
  *   importer   — THE ROBOT IMPORTER ENGINE (`docs/robot-import-plan.md` §4, `docs/area/robot-import.md`):
  *                `importerEngine-*.js`, the lazy three.js zone `src/robotImport/engine/` behind
  *                `engineLoader.ts`'s one dynamic import — the loaders (glTF, STL, OBJ+MTL, 3MF with
@@ -241,6 +244,8 @@ function routeFor(file, buf) {
   if (/^renderSurfaces-[^/]*\.js$/.test(base)) return 'surfaces';
   // The bay under a High robot's deck, by FILENAME for the same reason (see the route table)
   if (/^renderBay-[^/]*\.js$/.test(base)) return 'bay';
+  // three's .hdr parser, by FILENAME for the same reason (see the route table)
+  if (/^HDRLoader-[^/]*\.js$/.test(base)) return 'hdri';
   // The WebXR driver station, by FILENAME for the same reason (see the route table)
   if (/^renderXR-[^/]*\.js$/.test(base)) return 'xr';
   // The modeled venue loader and the Basis transcoder KTX2Loader fetches, by FILENAME (route table)
@@ -756,8 +761,15 @@ const BASELINE = {
   surfaces: { gzip: 20.74 * 1000 },
   // 2026-10-11: NEW. `renderBay-*.js`, the bay under a High robot's deck, measured on the build that
   // introduced it: the 5203s, the REV hubs and battery, their pure-number layout (`bbBayLayout`) and
-  // the lead router (`bayWires`, 3.3 KB of it). Lazy: fetched by the first High robot built.
-  bay: { gzip: 7.89 * 1000 },
+  // the lead router (3.3 KB of it; gone 2026-12-25, with the leads). Lazy: fetched by the first High robot built.
+  // 7.89 -> 15.71 (+7.82) on 2026-12-25, MEASURED: `renderKit.ts`, the High robot's deck windows,
+  // channel, shooter, intake, dumper and Box Tube hardware. In this chunk because it is drawn only
+  // where the bay is; Low and Medium never fetch it.
+  // 15.71 -> 23.50 (+7.79) on 2026-12-25, MEASURED: `renderKitShooter.ts`, the High shooter heads
+  // (four styles, their gears and the turret's drive). Same chunk, same reason.
+  bay: { gzip: 23.5 * 1000 },
+  // 2026-12-25: NEW, MEASURED on the build that split it out of `scene` (which went 249.19 -> 247.84).
+  hdri: { gzip: 1.61 * 1000 },
   // 2026-11-02: NEW. `renderXR-*.js`, the WebXR driver station (PR #119), measured on the build that
   // made it lazy: the rig, the session hand-off, the venue scoreboard and the page context that
   // keeps MSAA off the flat view. Lazy: fetched by `createBiobuzzScene` only on a browser that can

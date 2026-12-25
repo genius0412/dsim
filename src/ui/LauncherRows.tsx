@@ -6,6 +6,7 @@ import {
   FLY_DEFAULT_FEED_S,
   FLY_DEFAULT_RPM,
   FLY_DEFAULT_WHEEL_MM,
+  FLY_EXIT_MAX,
   FLY_FEED_S_MAX,
   FLY_FEED_S_MIN,
   FLY_PRESETS_MAX,
@@ -15,6 +16,9 @@ import {
   FLY_WHEEL_MM_MIN,
 } from '../config';
 import { flyExitSpeedAt } from '../sim/flywheelSpec';
+import { wheelGain } from '../sim/sandbox';
+import { SandboxShotRows, SandboxTurretRows } from './SandboxRows';
+import { OptRow } from './OptRow';
 import { rangeFill } from './rangeFill';
 
 /**
@@ -62,14 +66,17 @@ export function FlywheelRows({
   defaultRpm?: number;
 }) {
   const fly = spec.flywheel;
+  // two wheels throw at their own surface speed, so the same shot needs a slower one
+  const gain = wheelGain(spec);
+  const seedRpm = Math.round(defaultRpm / gain / RPM_STEP) * RPM_STEP;
   const mode: 'auto' | FlywheelSpec['mode'] = fly ? fly.mode : 'auto';
   const modes: readonly { id: 'auto' | FlywheelSpec['mode']; label: string; blurb: string }[] = [
     ...(allowAuto ? [{ id: 'auto' as const, label: 'Auto', blurb: 'Sets its speed for the range' }] : []),
-    { id: 'fixed', label: 'One speed', blurb: 'One setpoint, one range' },
+    { id: 'fixed', label: 'One speed', blurb: 'One setpoint for every shot' },
     ...(allowPresets ? [{ id: 'presets' as const, label: 'Presets', blurb: 'Step through up to three' }] : []),
   ];
   const pick = (m: 'auto' | FlywheelSpec['mode']) =>
-    setSpec({ flywheel: m === 'auto' ? undefined : seedFlywheel(m, fly, defaultRpm) });
+    setSpec({ flywheel: m === 'auto' ? undefined : seedFlywheel(m, fly, seedRpm) });
   const edit = (patch: Partial<FlywheelSpec>) => fly && setSpec({ flywheel: { ...fly, ...patch } });
   const setRpm = (i: number, v: number) => fly && edit({ rpm: fly.rpm.map((r, k) => (k === i ? v : r)) });
   const setCount = (n: number) => {
@@ -82,19 +89,7 @@ export function FlywheelRows({
     <>
       {/* a single mode is a statement, not a choice: no cards for it */}
       {modes.length > 1 && (
-      <div className="ds-opts card4">
-        {modes.map((m) => (
-          <button
-            key={m.id}
-            className={`ds-opt ${mode === m.id ? 'on' : ''}`}
-            aria-pressed={mode === m.id}
-            onClick={() => pick(m.id)}
-          >
-            <span className="ot">{m.label}</span>
-            <span className="od">{m.blurb}</span>
-          </button>
-        ))}
-      </div>
+        <OptRow label="Flywheel" value={mode} cols={modes.length === 2 ? 'two' : undefined} options={modes.map((m) => ({ v: m.id, t: m.label, d: m.blurb }))} onPick={pick} />
       )}
       {fly && fly.mode === 'presets' && (
         <div className="ds-opts two">
@@ -119,7 +114,7 @@ export function FlywheelRows({
               <span className="cap">
                 {fly.mode === 'presets' ? `Speed ${i + 1}` : 'Flywheel speed'}{' '}
                 <span className="val">
-                  {r} rpm · {Math.round(flyExitSpeedAt(fly.wheelMm, r))} in/s
+                  {r} rpm · {Math.round(Math.min(FLY_EXIT_MAX, flyExitSpeedAt(fly.wheelMm, r) * gain))} in/s
                 </span>
               </span>
               <input
@@ -207,10 +202,10 @@ export function HoodSlider({
 }
 
 /**
- * DECODE's LAUNCHER block: how it aims (turret or bolted to the chassis), its hood (adjustable or
- * one angle) and its flywheel (solved, one setpoint or presets). The defaults are today's robot —
- * a turret with an adjustable hood and a solved speed — so a player who never opens this block
- * builds exactly what every DECODE robot was.
+ * DECODE's LAUNCHER block: a turret, or bolted to the chassis. That is the whole choice on a standard
+ * robot, whose hood and wheel speed follow the shot either way. A SANDBOX robot adds how it spins the
+ * artifact, its hood's travel, its turret's, and a wheel held at a speed; an IMPORT keeps the hood angle
+ * and the wheel it can be built with (`src/sim/standard.ts`).
  */
 export function DecodeLauncherRows({
   spec,
@@ -233,33 +228,41 @@ export function DecodeLauncherRows({
           <span className="od">Turn the robot to aim</span>
         </button>
       </div>
-      <div className="ds-opts card4">
-        <button
-          className={`ds-opt ${!hoodFixed ? 'on' : ''}`}
-          aria-pressed={!hoodFixed}
-          onClick={() => setSpec({ hoodDeg: undefined })}
-        >
-          <span className="ot">Adjustable hood</span>
-          <span className="od">Sets its angle for the range</span>
-        </button>
-        <button
-          className={`ds-opt ${hoodFixed ? 'on' : ''}`}
-          aria-pressed={hoodFixed}
-          onClick={() => setSpec({ hoodDeg: spec.hoodDeg ?? DECODE_KIT_HOOD_DEG })}
-        >
-          <span className="ot">Fixed hood</span>
-          <span className="od">One angle, built in</span>
-        </button>
-      </div>
-      {hoodFixed && (
-        <HoodSlider
-          value={spec.hoodDeg ?? DECODE_KIT_HOOD_DEG}
-          min={DECODE_HOOD_MIN_DEG}
-          max={DECODE_HOOD_MAX_DEG}
-          onChange={(hoodDeg) => setSpec({ hoodDeg })}
-        />
+      {spec.sandbox && !fixed && <SandboxTurretRows spec={spec} setSpec={setSpec} />}
+      {spec.sandbox && (
+        <SandboxShotRows spec={spec} setSpec={setSpec} travel={{ min: DECODE_HOOD_MIN_DEG, max: DECODE_HOOD_MAX_DEG }} oneAngle={DECODE_KIT_HOOD_DEG} />
       )}
-      <FlywheelRows spec={spec} setSpec={setSpec} allowAuto />
+      {spec.imported && (
+        <>
+          <div className="ds-opts card4">
+            <button
+              className={`ds-opt ${!hoodFixed ? 'on' : ''}`}
+              aria-pressed={!hoodFixed}
+              onClick={() => setSpec({ hoodDeg: undefined })}
+            >
+              <span className="ot">Adjustable hood</span>
+              <span className="od">Sets its angle for the range</span>
+            </button>
+            <button
+              className={`ds-opt ${hoodFixed ? 'on' : ''}`}
+              aria-pressed={hoodFixed}
+              onClick={() => setSpec({ hoodDeg: spec.hoodDeg ?? DECODE_KIT_HOOD_DEG })}
+            >
+              <span className="ot">Fixed hood</span>
+              <span className="od">One angle, built in</span>
+            </button>
+          </div>
+          {hoodFixed && (
+            <HoodSlider
+              value={spec.hoodDeg ?? DECODE_KIT_HOOD_DEG}
+              min={DECODE_HOOD_MIN_DEG}
+              max={DECODE_HOOD_MAX_DEG}
+              onChange={(hoodDeg) => setSpec({ hoodDeg })}
+            />
+          )}
+        </>
+      )}
+      {(spec.imported || spec.sandbox) && <FlywheelRows spec={spec} setSpec={setSpec} allowAuto />}
     </>
   );
 }

@@ -10,10 +10,11 @@ import {
   bbPassTargetOf,
   bbPretendHive,
   bbTurretShotEnters,
-  bbFixedShotEnters,
+  bbFixedShot,
 } from '../play';
 import {
   bbIntakeAct,
+  bbIntakeOpenEnds,
   bbIntakeExtraReach,
   bbLaunch,
   bbRampAtBar,
@@ -118,11 +119,15 @@ export function elements3dCapture(
     const act = bbIntakeAct(world, rob, {
       lowFlight: true,
       extraReach: bbIntakeExtraReach(rob, world.time),
-      takes: (b) => bbSorterTakes(world, rob, b),
+      takes: (b, edge) => bbSorterTakes(world, rob, b, edge),
     });
     for (const p of act.pull) p.ball.vel = p.vel;
+    // an element the rollers are walking in hops: its tag flips to `flight` for a tick or two at a
+    // time. The model picks it either way, and before `SIM_PATCH` 16 the hopper then refused it, so
+    // it sat in the mouth and held its feed lane shut.
+    const hop = bbIntakeOpenEnds(world, rob.spec);
     act.take.forEach((b, k) => {
-      if (capturePollen(world, rob, b)) bbOnCapture(world, rob, b, act.mouth[k]);
+      if (capturePollen(world, rob, b, hop)) bbOnCapture(world, rob, b, act.mouth[k]);
     });
   }
 }
@@ -271,8 +276,8 @@ export function elements3dAimAndLaunch(
     // the SETPOINT FLYWHEEL's tick, where 2D's stage 5b runs it (nothing for any other build)
     flyStep(rob, cmds.get(rob.id), enabled, world.time, dt);
     if (launcher.kind === 'fixed') {
-      // the FIXED launcher: 2D's own predicate (`bbFixedShotEnters`), against the pretend-up cell
-      shots.set(rob.id, { target, speed: [], lands: [asking && !!pretend && bbFixedShotEnters(pretend, rob, dt)] });
+      // the FIXED launcher: 2D's own (`bbFixedShot`), against the pretend-up cell
+      shots.set(rob.id, bbFixedShot(pretend, rob, target, asking, dt));
     } else if (bbIsTurreted(launcher)) {
       const speed: (number | undefined)[] = [];
       const lands: boolean[] = [];

@@ -9,7 +9,7 @@ import type { ZenithAutoSetup } from '../src/auto/types';
 import { AutoLoadError, autoAdapterFor, autoStartPose, createAutoSeat, loadZenithAuto, parseAutoText, verdictFromFindings, type AutoSeat, type LoadedAuto } from '../src/auto/zenithAutos';
 import * as C from '../src/config';
 import { newSettleClock, settleStep, type SettleClock } from '../src/sim/settle';
-import { coerceAutoPath, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
+import { coerceAutoPath, coerceSpec, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
 import { simModuleFor } from '../src/games/sim';
 import { serverPhysics, type RankFactsAt } from '../src/games/types';
 import { scrubName } from './moderation';
@@ -82,6 +82,9 @@ import {
   stripTune,
   type ImportRoomState,
 } from '../src/net/imported';
+import { hasSandboxCap, isSandboxSpec, SANDBOX_START_REFUSED, setupsHaveSandbox, stripSandbox } from '../src/net/sandbox';
+import { isUnrankedSpec, ROBOT_REFUSED_CODE } from '../src/net/unranked';
+import { standardizeSpec } from '../src/sim/standard';
 import { VisualRelay } from './importVisuals';
 import { stripUnentitledCosmetics } from '../src/cosmetics';
 import type { DodgeKind, DodgeVerdict } from '../src/dodge';
@@ -1018,7 +1021,7 @@ export class Room {
      * robot here would desync that player's own prediction. Nothing changes.
      */
     if (next.importedRobots === 'off' && this.settings.importedRobots !== 'off') {
-      if ([...this.clients.values()].some((m) => isImportedSpec(m.player.spec))) return IMPORT_OFF_REFUSED;
+      if ([...this.clients.values()].some((m) => isUnrankedSpec(m.player.spec))) return IMPORT_OFF_REFUSED;
     }
     for (const a of ['red', 'blue'] as const) {
       const over = this.sideCount(a) - next.perAlliance[a];
@@ -1544,6 +1547,7 @@ export class Room {
      */
     const refusal = importAdmission(this.importState(client.id), {
       imported: isImportedSpec(client.player.spec),
+      sandbox: isSandboxSpec(client.player.spec),
       caps: client.caps,
       id: importIdOf(client.player.spec),
     });
@@ -2047,7 +2051,7 @@ export class Room {
           // here a closed tab and a pulled cable are the same event, and pretending otherwise
           // would just advertise which one is cheaper (see src/dodge.ts).
           this.cancelPending(
-            'Match cancelled - a player disconnected.',
+            'Match cancelled. A player disconnected.',
             c.userId ? [{ userId: c.userId, kind: 'bail' as DodgeKind }] : [],
           );
           return;
@@ -2283,7 +2287,7 @@ export class Room {
     if (c.connected) {
       c.send({
         t: 'error',
-        message: 'This match was opened in another tab - that tab has it now.',
+        message: 'This match is open in another tab now.',
       });
     }
     c.send = send;
@@ -2652,7 +2656,7 @@ export class Room {
             break;
           }
           if (this.physicsReadyForRoom()) this.startMatch();
-          else c.send({ t: 'error', message: 'Server is starting up - try again in a moment.' });
+          else c.send({ t: 'error', message: 'The server is starting up. Try again in a moment.' });
         }
         break;
       case 'addBot': {
@@ -2738,10 +2742,12 @@ export class Room {
   private vetImportedPatch(c: Client, rawPatch: unknown): unknown {
     if (typeof rawPatch !== 'object' || rawPatch === null || !('spec' in rawPatch)) return rawPatch;
     const sent = (rawPatch as { spec?: unknown }).spec;
-    if (!isImportedSpec(sent)) return rawPatch;
-    const refusal = importAdmission(this.importState(c.id), { imported: true, caps: c.caps, id: importIdOf(sent) });
+    if (!isUnrankedSpec(sent)) return rawPatch;
+    const refusal = importAdmission(this.importState(c.id), { imported: isImportedSpec(sent), sandbox: isSandboxSpec(sent), caps: c.caps, id: importIdOf(sent) });
     if (!refusal) return rawPatch;
-    c.send(importErrorFrame(refusal)); // the host's "Not allowed" carries its code
+    // the host's "Not allowed" carries its code; any other refusal of a patch says it is only that, so a
+    // strategy window does not read it as its match being cancelled (`isRobotRefusal`)
+    c.send({ code: ROBOT_REFUSED_CODE, ...importErrorFrame(refusal) });
     // the team fields ride the spec when one is sent, so they go with it
     const rest = { ...(rawPatch as Record<string, unknown>) };
     delete rest.spec;
@@ -2858,6 +2864,11 @@ export class Room {
         this.broadcast({ t: 'error', message: IMPORT_START_REFUSED });
         return;
       }
+      // ...and a SANDBOX robot the same, under its own capability
+      if (st.sandbox?.allows && st.sandbox.has && st.sandbox.capless) {
+        this.broadcast({ t: 'error', message: SANDBOX_START_REFUSED });
+        return;
+      }
     }
     // Refuse to start if any driver's start pose is illegal for their chassis — we
     // block-and-warn rather than let createWorld silently relocate the robot. The
@@ -2871,7 +2882,7 @@ export class Room {
         if (!this.startPoseLegal(c.player.spec, a, c.player.startPose)) {
           this.broadcast({
             t: 'error',
-            message: 'A driver’s start position is invalid for their chassis - fix it to start.',
+            message: 'A driver’s start position is illegal for their chassis. Fix it to start.',
           });
           return;
         }
@@ -3037,6 +3048,11 @@ export class Room {
     if (!this.allowsImportedRobots()) {
       setups = setups.map((s) => (isImportedSpec(s.spec) ? { ...s, spec: stripImported(s.spec) } : s));
       this.visuals.reconcile();
+    }
+    // ...and a SANDBOX robot the same (`allowsSandboxRobots`), coerced back inside a standard robot's
+    // ranges: the numbers its settings allowed are still on the spec
+    if (!this.allowsSandboxRobots()) {
+      setups = setups.map((s) => (isSandboxSpec(s.spec) ? { ...s, spec: standardizeSpec(coerceSpec(stripSandbox(s.spec), undefined, this.game), this.game) } : s));
     }
     // ...and an import's PRACTICE TUNING never plays in a room, any room (`stripTune`)
     setups = setups.map((s) => {
@@ -3277,7 +3293,7 @@ export class Room {
         this.cancelPending(
           p.competition
             ? 'The match didn’t start: not every driver connected in time. The referee will call it again.'
-            : 'Match cancelled - an opponent did not connect.',
+            : 'Match cancelled. An opponent didn’t connect.',
           this.absentRoster().map((userId) => ({ userId, kind: 'noshow' as DodgeKind })),
         ),
       // a competition's call carries its own wait, what is left of it when the room was built
@@ -3563,7 +3579,7 @@ export class Room {
       // NEVER READIED: the players who sat out the window. Anyone who readied is innocent —
       // they did everything asked of them and still lost the match.
       this.cancelPending(
-        'Match cancelled - not everyone readied up in time.',
+        'Match cancelled. Not everyone readied up in time.',
         [
           ...[...this.clients.values()]
             .filter((c) => c.connected && c.userId && !c.player.ready)
@@ -3597,7 +3613,7 @@ export class Room {
     for (const c of this.clients.values()) if (c.connected && c.userId) byUser.set(c.userId, c);
     if (!p.roster.every((r) => r.userId && byUser.has(r.userId))) {
       this.cancelPending(
-        'Match cancelled - an opponent disconnected.',
+        'Match cancelled. An opponent disconnected.',
         this.absentRoster().map((userId) => ({ userId, kind: 'bail' as DodgeKind })),
       );
       return;
@@ -3631,7 +3647,7 @@ export class Room {
   /** a staged ranked match no player (or not everyone) showed up for: tell whoever
    * did connect and tear the room down (no rated match runs). */
   private cancelPending(
-    message = 'Match cancelled - an opponent did not connect.',
+    message = 'Match cancelled. An opponent didn’t connect.',
     culprits: { userId: string; kind: DodgeKind }[] = [],
   ): void {
     if (this.world !== null) return; // already started
@@ -4980,9 +4996,19 @@ export class Room {
     return this.importsEligible() && this.settings?.importedRobots !== 'off';
   }
 
+  /** may a SANDBOX robot play here? The same rooms and the same host setting, without the importer's
+   *  own gate (`importsHere`): nothing about one waits for the importer to ship */
+  allowsSandboxRobots(): boolean {
+    return this.customRoom() && this.settings?.importedRobots !== 'off';
+  }
+
+  private customRoom(): boolean {
+    return !this.ranked && !this.pendingMatch && this.config.kind === 'versus';
+  }
+
   /** every term of `allowsImportedRobots` but the host's setting */
   private importsEligible(): boolean {
-    return this.importsHere && !this.ranked && !this.pendingMatch && this.config.kind === 'versus';
+    return this.importsHere && this.customRoom();
   }
 
   /**
@@ -5000,17 +5026,31 @@ export class Room {
   importState(except?: string): ImportRoomState {
     let hasImport = this.phase === 'match' && setupsHaveImported(this.matchSetups);
     let capless = false;
+    const sandbox = { allows: this.allowsSandboxRobots(), has: this.phase === 'match' && setupsHaveSandbox(this.matchSetups), capless: false };
     const ids: string[] = [];
     for (const c of this.clients.values()) {
       if (isImportedSpec(c.player.spec)) hasImport = true;
+      if (isSandboxSpec(c.player.spec)) sandbox.has = true;
       if (!hasImportCap(c.caps)) capless = true;
+      if (!hasSandboxCap(c.caps)) sandbox.capless = true;
       const id = c.id === except ? undefined : importIdOf(c.player.spec);
       if (id !== undefined) ids.push(id);
     }
-    for (const s of this.spectators.values()) if (!hasImportCap(s.caps)) capless = true;
+    for (const s of this.spectators.values()) {
+      if (!hasImportCap(s.caps)) capless = true;
+      if (!hasSandboxCap(s.caps)) sandbox.capless = true;
+    }
     // `hostOff` only when the host's setting is the ONE reason, so the refusal can name it
-    const hostOff = this.importsEligible() && this.settings?.importedRobots === 'off';
-    return { allows: this.allowsImportedRobots(), hasImport, capless, ids, ...(hostOff ? { hostOff: true } : {}) };
+    const off = this.settings?.importedRobots === 'off';
+    const hostOff = this.importsEligible() && off;
+    return {
+      allows: this.allowsImportedRobots(),
+      hasImport,
+      capless,
+      ids,
+      sandbox: { ...sandbox, ...(this.customRoom() && off ? { hostOff: true } : {}) },
+      ...(hostOff ? { hostOff: true } : {}),
+    };
   }
 
   private broadcastRoster(): void {
@@ -5321,7 +5361,7 @@ export class Room {
    *  otherwise only reachable by waiting out RANKED_JOIN_GRACE_MS. */
   forceJoinGraceForTest(): void {
     this.cancelPending(
-      'Match cancelled - an opponent did not connect.',
+      'Match cancelled. An opponent didn’t connect.',
       this.absentRoster().map((userId) => ({ userId, kind: 'noshow' as DodgeKind })),
     );
   }

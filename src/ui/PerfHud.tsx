@@ -170,13 +170,12 @@ export const PerfHud = memo(function PerfHud({
               v={`${stats.reconciles} fixes${stats.correctionIn === null ? '' : ` · ${stats.correctionIn.toFixed(2)} in`}`}
             />
           )}
-          {/* what prediction is RUNNING, which Auto and the step-down rule can make differ from
-              the stored setting. The setting itself is Configure › Network. */}
+          {/* what prediction is RUNNING. The setting itself is Configure › Network. */}
           {pred && (
             <Row
               k="PREDICT"
               v={
-                `${pred.pref === 'auto' ? 'auto · ' : ''}${pred.mode}` +
+                pred.mode +
                 `${pred.reconcileP95 === null ? '' : ` · ${ms(pred.reconcileP95)} ms`}`
               }
             />

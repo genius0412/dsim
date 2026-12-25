@@ -1,3 +1,5 @@
+import { slewLimitedTurret, tuneOf, turretStopTurn } from '../../sim/sandbox';
+import { fixedAimTurn } from '../../sim/aimTurn';
 import type { Alliance, Artifact, RobotCommand, RobotState, Vec2, World } from '../../types';
 import * as C from '../../config';
 import { clamp, datan2, dcos, dsin, hyp, nextRandom, rot, wrapAngle } from '../../math';
@@ -225,9 +227,14 @@ export function updateChain(
       // fly along the STALE heading and miss. The launch reads r.turretHeading (physical).
       // solved FROM the turret's own position (see turretOrigin), not the chassis centre
       const desiredTurret = leadDir(turretOrigin(r), mouth, CHAIN_SHOT_SPEED, r.vel);
-      const tunedSlew = r.spec.imported?.tune?.turretSlew;
-      r.turretHeading = slewAngle(r.turretHeading, desiredTurret, (tunedSlew !== undefined ? (tunedSlew * Math.PI) / 180 : CHAIN_TURRET_SLEW) * dt);
-      if (wantsFire && r.hopper.length > 0 && world.time >= r.fireReadyAt) {
+      const tunedSlew = tuneOf(r.spec)?.turretSlew;
+      const maxStep = (tunedSlew !== undefined ? (tunedSlew * Math.PI) / 180 : CHAIN_TURRET_SLEW) * dt;
+      r.turretHeading = r.spec.sandbox?.turret
+        ? slewLimitedTurret(r.spec, r.heading, r.turretHeading, desiredTurret, maxStep)
+        : slewAngle(r.turretHeading, desiredTurret, maxStep);
+      // a sandbox turret resting on its stop is not on the goal, and may never be
+      const onGoal = !r.spec.sandbox?.turret || Math.abs(wrapAngle(desiredTurret - r.turretHeading)) <= CHAIN_AIM_TOL;
+      if (wantsFire && onGoal && r.hopper.length > 0 && world.time >= r.fireReadyAt) {
         const twin = mode === 'twinturret';
         r.hopper.shift();
         // TWIN: alternate the two muzzles. `twinBarrel` flips every shot, so the stream
@@ -241,7 +248,7 @@ export function updateChain(
         // hopper has been idle so a resumed burst can't catch up on accumulated debt.
         // A twin divides the interval by CHAIN_TWIN_FIRE_MULT — two barrels, one indexer.
         // an import's practice tuning names the time between shots, both barrels together
-        const tunedShot = r.spec.imported?.tune?.shotInterval;
+        const tunedShot = tuneOf(r.spec)?.shotInterval;
         r.fireReadyAt += tunedShot !== undefined ? tunedShot : twin ? CHAIN_FIRE_INTERVAL / CHAIN_TWIN_FIRE_MULT : CHAIN_FIRE_INTERVAL;
         if (r.fireReadyAt < world.time) r.fireReadyAt = world.time;
         r.lastFireAt = world.time;
@@ -269,7 +276,7 @@ export function updateChain(
           const n = r.hopper.length;
           r.hopper.length = 0;
           launchLine(world, chain, r, n, CHAIN_DUMP_SPEED, CHAIN_DUMP_SIDE_VAR);
-          const reload = r.spec.imported?.tune?.reload;
+          const reload = tuneOf(r.spec)?.reload;
           r.fireReadyAt = world.time + (reload !== undefined ? reload : CHAIN_DUMP_INTERVAL);
         }
         r.lastFireAt = world.time;
@@ -664,9 +671,15 @@ export function chainGoalAimHeading(r: RobotState): number {
  */
 export function chainAimAssist(r: RobotState, cmd: RobotCommand | undefined, enabled: boolean): number | null {
   const mode = r.spec.scoreMode ?? CHAIN_DEFAULT_SCORE_MODE;
-  if (mode !== 'drum' && mode !== 'dumper') return null;
+  const turret = mode !== 'drum' && mode !== 'dumper';
+  if (turret && !r.spec.sandbox?.turret) return null;
   if (!r.aimAssist) return null; // manual aiming: the driver turns the robot themselves
   if (!enabled || !(cmd?.fire ?? false)) return null; // only the manual button steers
+  if (turret) {
+    // a sandbox turret with stops, and the goal is past one
+    const past = turretStopTurn(r.spec, r.heading, leadDir(turretOrigin(r), { x: accelSide(r.alliance) * CHAIN_HALF_X, y: 0 }, CHAIN_SHOT_SPEED, r.vel));
+    return past === 0 ? null : fixedAimTurn(r, past);
+  }
   const err = wrapAngle(chainGoalAimHeading(r) - r.heading);
   return clamp(err * CHAIN_AIM_GAIN, -1, 1);
 }

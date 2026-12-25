@@ -1268,7 +1268,7 @@ const intIn = (v: unknown, min: number, max: number): number | null => {
 async function cleanPublic(v: string, what: string): Promise<string> {
   if (!v) return v;
   const r = await moderateName(v);
-  if (!r.allowed) refuse(400, `That ${what} isn’t allowed. Please choose another.`);
+  if (!r.allowed) refuse(400, `That ${what} isn’t allowed. Choose another.`);
   // unchecked only because the hosted budget is spent: this text is public and stays, so refuse it
   if (r.budget) refuse(400, NAME_CHECK_BUSY);
   return v;

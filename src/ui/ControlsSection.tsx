@@ -1108,8 +1108,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
             {/* the one rule a player cannot work out from the keycaps: how to make a combo, and
                 that it beats its own buttons at a price */}
             <p className="ds-hint">
-              Hold two or three buttons together while binding to make a combo. It wins over the
-              buttons it is made of, which then fire on their own only after the combo wait.
+              Hold two or three buttons while binding to make a combo. Each of them then waits for the combo wait before it fires on its own.
             </p>
             <ToggleRow
               label="Controller menu navigation"

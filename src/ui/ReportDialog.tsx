@@ -72,11 +72,11 @@ export function ReportDialog({
       <div className="ds-report" role="group" aria-labelledby={`${id}-sent`} onKeyDown={onKeyDown}>
         <h3 className="ds-report-h" id={`${id}-sent`}>Report submitted</h3>
         <p className="ds-hint">
-          A moderator will check it against the match. One report is enough.
+          A moderator will check it against the match. 
         </p>
         <div className="ds-report-actions">
           {/* SUBMIT unmounted under the focus; this takes it over */}
-          <button className="ds-btn" onClick={onClose} autoFocus>CLOSE</button>
+          <button className="ds-btn" onClick={onClose} autoFocus>Close</button>
         </div>
       </div>
     );
@@ -143,9 +143,9 @@ export function ReportDialog({
       </label>
 
       <div className="ds-report-actions">
-        <button className="ds-btn ghost" onClick={onClose}>CANCEL</button>
+        <button className="ds-btn ghost" onClick={onClose}>Cancel</button>
         <button
-          className="ds-btn"
+          className="ds-btn primary"
           disabled={!ready}
           onClick={() => {
             if (!ready || robotId === null || reason === null) return;
@@ -153,7 +153,7 @@ export function ReportDialog({
             setSent(true);
           }}
         >
-          SUBMIT REPORT
+          Submit report
         </button>
       </div>
     </div>

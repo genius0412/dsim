@@ -1,6 +1,5 @@
 import type { GameId } from '../../games/types';
-import { GAME_IDS } from '../../games/types';
-import { seasonFor } from '../../seasons';
+import { SEASON_ORDER, seasonFor } from '../../seasons';
 import { DRIVETRAIN_LABELS } from '../labelData';
 import type { WrappedData, PublicName } from '../../wrapped';
 
@@ -52,7 +51,7 @@ export const at = (p: PublicName): string => `@${p.username}`;
 
 /** the games in registry order with their share of the year, largest first; games with none left out */
 export function gameSplit(d: WrappedData): { game: GameId; matches: number; seconds: number }[] {
-  return GAME_IDS.map((game) => ({ game, ...(d.totals.byGame[game] ?? { matches: 0, seconds: 0 }) }))
+  return SEASON_ORDER.map((game) => ({ game, ...(d.totals.byGame[game] ?? { matches: 0, seconds: 0 }) }))
     .filter((g) => g.matches > 0 || g.seconds > 0)
     .sort((a, b) => b.matches - a.matches);
 }

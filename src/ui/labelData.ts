@@ -1,4 +1,4 @@
-import type { DrivetrainType, IntakeStyle } from '../types';
+import type { DrivetrainType, IntakeStyle, RobotSpec, SandboxShot } from '../types';
 
 /**
  * The SHARED robot-build label maps, as a LEAF module.
@@ -68,4 +68,22 @@ export const MOUNT_WORDS: Readonly<Record<string, string>> = {
 export function mountPhrase(pos: string): string {
   const w = MOUNT_WORDS[pos] ?? pos;
   return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+/** a SANDBOX robot's launcher (`RobotSpec.sandbox.shot`) */
+export const SANDBOX_SHOT_LABELS: Record<SandboxShot, string> = {
+  backspin: 'Backspin',
+  flat: 'Low spin',
+  topspin: 'Topspin',
+  deflector: 'Deflector',
+};
+
+/** a sandbox robot's shot as a build tag or a spec-sheet row (its hood and a limited turret beside it), or null on any other robot */
+export function sandboxShotPart(spec: RobotSpec): { value: string; sub?: string } | null {
+  const sb = spec.sandbox;
+  if (!sb) return null;
+  const bits: string[] = [];
+  if (sb.hood) bits.push(sb.hood.min === sb.hood.max ? `${sb.hood.min}°` : `${sb.hood.min}° to ${sb.hood.max}°`);
+  if (sb.turret) bits.push(`turret ${sb.turret.left + sb.turret.right}°`);
+  return { value: sb.shot === 'deflector' ? 'Deflector' : `${SANDBOX_SHOT_LABELS[sb.shot]} shot`, sub: bits.length ? bits.join(', ') : undefined };
 }

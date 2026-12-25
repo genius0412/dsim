@@ -198,8 +198,7 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
     3D client otherwise kept a ~1.2 MB engine save on every even tick for nothing. Client prediction
     only. Cost in Chrome on a 4-robot field: 0.6 ms per
     save (~1.2 MB), 1.1 ms per rollback rewind, against a 0.8 ms `step3d`; about 30–40 ms of CPU per
-    second of play. Full reconciles halve, because the prediction agrees more often. Auto's world
-    probe counts the saves.
+    second of play. Full reconciles halve, because the prediction agrees more often.
     ⚠️ The save also keeps the world's kinematic JSON, and a snapshot within the wire's rounding of
     it gets that JSON back exactly. The JSON a step ends on is not the bodies' readback
     (`groundRoll3d` damps velocities, `derive.ts` zeroes a resting element's), and rewriting it
@@ -217,18 +216,13 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   11–25 in into its flight), moving elements are drawn 0 ticks behind (was a median of 2–4 and a p95
   of 18–27), corrections equal or smaller; simulation CPU 68–200 ms per second of play against
   25–96. The old `sim3d/predict` Full is now its own pickable mode, **BALANCED** (owner: "old full
-  should also be an option"), between Light and Full on the Network screen. Auto probes the world
-  step first (a settled throwaway copy, warm runs, against `PREDICT_WORLD_BUDGET_MS`), then
-  Balanced; the slip rule steps Full → Balanced → Light, one level at a time, and never back up.
-  Measured on one match and seed: Light ~2 ms of CPU per second of play, Balanced ~40, Full ~80.
-- ⚠️ **AUTO PREDICTION JUDGES WARM RUNS, AND DEFAULTS TO FULL** (`maybeProbeAuto`, 2026-09-27; owner:
-  "even with great machines, prediction seems to default to light"). Its one probe used to be
-  the COLD first run of the Full predictor — 35–37 ms on a fast desktop whose warm runs cost 4–7
-  — so nearly everyone missed the 8 ms budget. Now it probes once per countdown frame, drops
-  the first run and takes the BEST of the rest (`AUTO_PROBE_RUNS`); a client that arrives after
-  the countdown starts on Full instead of Light; and the slip rule steps down on the MEDIAN of
-  `PREDICT_SLIP_WINDOW` reconciles, not a p95 three GC pauses decide. Only a probe that throws
-  sends Auto to Light unmeasured.
+  should also be an option"), between Light and Full on the Network screen. Measured on one match and seed: Light ~2 ms of CPU per second of play,
+  Balanced ~40, Full ~80.
+- ⚠️ **PREDICTION DEFAULTS TO FULL, AND NOTHING SWITCHES IT** (2026-12-25; owner: "Anything that is
+  not FULL prediction is honestly unplayable. Make that default. Get rid of AUTO as an option.").
+  The countdown probe, the world probe and the step-down rule are gone; a stored `'auto'` reads as
+  Full and an explicit pick is kept. When the MEDIAN of `PREDICT_SLIP_WINDOW` reconciles is over the
+  mode's budget, one event-log line per match names the lighter setting (`notePredictionCost`).
 - **`HOLD_TICKS` is 36 (600 ms)**: a TCP retransmit stalls the input stream 200–500 ms, and at 15 the
   room stopped a robot whose driver was still holding the stick (10.6 in yank at 500 ms, 0.03 now).
   ⚠️ Server constant: deploy it.
@@ -327,9 +321,8 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
     Smoke: "turret draw:" (RENDER; `game.ts` cannot be imported there, so its wiring is pinned by
     source).
   - **A LIGHT PREDICTOR CARRIES NO ELEMENTS**, so `elements()` returns `null` (not an empty list)
-    and it keeps the old drawing. That is the honest limit of this fix: Auto picks Full whenever
-    the machine holds `PREDICT_FULL_BUDGET_MS`, and a machine that cannot afford Full cannot
-    afford to predict elements either.
+    and it keeps the old drawing. That is the honest limit of this fix: Full is the default, and a machine that cannot afford it
+    cannot afford to predict elements either.
 - ⚠️ **A RE-TAG IS NOT A TELEPORT.** `displayWorld` SNAPPED an element to the newer snapshot on
   ANY `state.kind` change, which is right for a hopper and wrong for a game whose tags are
   DERIVED from body positions every tick (`derive.ts`): `ground`, `flight` and `element` all
@@ -488,6 +481,27 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   - **A mesh over 1 MiB, or a compressed one,** is cut once by the importer engine (`liteMesh`, in the stored mesh frame, colours kept, always a FLOAT GLB) and cached on the library record as `meshLite`; if even that does not fit, the picture alone goes. ⚠️ The stored mesh has been quantised and meshopt-packed since 2026-10-03, and every validator (this server, older servers, every client) refuses its two extensions, so the owner sends the stored file as it is only when `validateMeshGlb` takes it (a float mesh saved before) and `liteMesh`'s float copy otherwise. No wire or server change. Only a game with a 3D view (BIOBUZZ) uploads a mesh, and only a viewer in that view asks for one.
   - **LAN.** The tab host runs the same `Room`, so it relays with no code of its own; its `Client`s have no `backlog`, and no frame is over 64 KiB. A viewer opts out per device (Configure ▸ Network ▸ "Show other players’ imported robots", `IMPORT_VISUALS_KEY`; Network and not Graphics because Graphics is hidden for a game with no 3D view and this concerns the 2D picture too): off means the footprint and no request. Received assets reach the renderers through `importedAssetsBridge.ts`, the one adapter to the asset registry (`registerImportedAssets`), and leaving the room takes them back. ⚠️ **An asset is (owner, robot id)**: the bridge binds each id to the owner whose look arrived first and refuses another owner's, the registry has one LENDER per id (`relay:<owner>`; this device's own, `''`, always wins and is never replaced by a relayed one), and a viewer never asks for, or lends, a look under its own seat's robot id or an id its own library holds.
   - Checks: `smoke.ts` "visuals/…" (wire, validators including an external `uri` and an image in a mesh, pacing, budgets, a real `Room`, the client against a real `Room`, real GLTFExporter output through `liteMesh`), `npm run test:workers` (across the thread, the backlog pacing, the shared budget with a killed worker, the real doors on both server shapes), `npm run costprobe` (snapshot bytes unchanged).
+- ⚠️ **SANDBOX ROBOTS PLAY WHERE IMPORTED ONES DO** (`RobotSpec.sandbox`, `src/net/sandbox.ts`, 2026-12-25).
+  ⚠️ **A SERVER CHANGE, it needs a deploy**, and until then a custom room gets the last standard robot with a
+  line saying so. Solo practice, Free Drive, custom rooms and LAN; the ranked queue, staged rooms, record
+  rooms and `submitRecord` refuse one. **`isUnrankedSpec` (`src/net/unranked.ts`) is the question "may this
+  robot be ranked"**; `isImportedSpec` is only "is it from CAD". Differences from an import:
+  - **Not gated by the importer's channel**: it is open wherever its server says `'sandbox'` (`SANDBOX_CAP`).
+  - One door, `importAdmission`, carries both: `ImportRoomState.sandbox` is the sandbox half. A room without
+    it (an older worker) takes none.
+  - The host's setting (`RoomSettings.importedRobots`, shown as "Robots: Any / Standard only") covers both, and a
+    Public room starts with it off. The wire name stayed.
+  - Its measured numbers (`sandbox.tune`) DO play in a room, where an import's tuning is stripped: they are part
+    of the robot every seat is sent.
+  - A replay is format 6 and stays on the device (`replayStaysLocal`). ⚠️ **6 does not mean sandbox**: a
+    STANDARD BIOBUZZ robot an older build would rewrite (`olderBuildRewrites`: a fixed launcher with no set
+    wheel, a ramp at one end of two) is stamped 6 too, so that build refuses it instead of playing it wrong.
+    Those are ranked, recorded and uploaded as ever, so ask the setups (`replayHasSandbox`), never the stamp.
+  - ⚠️ **A refused robot PATCH is not a cancelled match.** It is an `error` like every other, and the strategy
+    window closed the socket on it, which charged the player a dodge. The refusal carries `robot_refused` and a
+    client asks `isRobotRefusal` (the code, or the sentence from a server that sends none), only once its
+    window is open: the same sentence before that is a refused join. The window offers standard robots only
+    (`strategyPicks`, the builder's `standardOnly`).
 - ⚠️ **IMPORTED ROBOTS GO PUBLIC: THE SERVER HALF (`'imports2'`, 2026-11-26).** ⚠️ **A SERVER CHANGE, it needs a deploy.** Still ALPHA ONLY (above): this is what has to be true on every machine BEFORE the flip adds `'stable'` to `IMPORTER_CHANNELS`, and it is correct with the importer closed (production today) and open. The server enforces every rule here; the client only avoids asking for what will be refused. Nothing is per tick (`costprobe` bytes unchanged).
   - **`'imports2'` is a SERVER cap only**, and `advertisedCaps` keeps it on a CLOSED server too: `/api/presence` listing it (and lacking `robotImport`/`importVisuals`) is how the flip proves every region runs this code, closed. No client cap pairs it: every new server field is ignored by an older client, and every new client message is sent only to a server that advertises it.
   - **The wire, all additive:**

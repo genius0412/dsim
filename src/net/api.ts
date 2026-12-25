@@ -11,9 +11,11 @@ import { appBuild, gameServerHttpUrl, lanActive, lanServerHttpUrl, setLanFromSer
 import { tabHosting } from '../lan/hosting';
 // (not in the smoke import graph: this file reads `./env` at load already)
 import { importerEnabled } from '../seasonVisibility';
-import { IMPORTS2_CAP, ROBOT_IMPORT_CAP, replayHasImported } from './imported';
+import { IMPORTS2_CAP, ROBOT_IMPORT_CAP } from './imported';
+import { SANDBOX_CAP } from './sandbox';
+import { replayStaysLocal } from './unranked';
 import { IMPORT_VISUALS_CAP } from './importVisuals';
-import { SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER } from './settingsKeep';
+import { SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX } from './settingsKeep';
 import { getAuthToken } from '../lib/authClient';
 import { readAccountSettings, sendWithTokenRetry } from './authFetch';
 import { DISCORD_REGION } from './discordActivity';
@@ -543,13 +545,17 @@ export function roomServerHas(cap: string): Promise<boolean> {
   return tabHosting() ? Promise.resolve(true) : roomServerCaps().then((c) => c.includes(cap));
 }
 
+/** does the server this room is on play SANDBOX robots? An older one would drop the settings and step a
+ *  different robot from the one this client predicts. */
+export const roomTakesSandboxRobots = (): Promise<boolean> => roomServerHas(SANDBOX_CAP);
+
 /**
  * MAY THE HOST'S "IMPORTED ROBOTS" SETTING BE OFFERED, AND SENT, TO THE SERVER THIS ROOM IS ON? The
- * server needs `'robotImport'` (it plays imports) AND `'imports2'` (it knows `RoomSettings.importedRobots`
+ * server needs `'robotImport'` or `'sandbox'` (it plays a robot the setting is about) AND `'imports2'` (it knows `RoomSettings.importedRobots`
  * and `visualDrop`): an older one ignores the patch, and a button that does nothing is worse than none.
  */
 export function roomTakesImportSettings(): Promise<boolean> {
-  return Promise.all([roomTakesImportedRobots(), roomServerHas(IMPORTS2_CAP)]).then(([a, b]) => a && b);
+  return Promise.all([roomTakesImportedRobots(), roomTakesSandboxRobots(), roomServerHas(IMPORTS2_CAP)]).then(([a, s, b]) => (a || s) && b);
 }
 
 /**
@@ -748,7 +754,7 @@ export async function saveAccountSettings(settings: unknown): Promise<void> {
     headers: { 'content-type': 'application/json' },
     // `caps` says this build keeps imported robots in the blob, so the server stores it as sent; a
     // save WITHOUT it is an older build's, which the server merges (`src/net/settingsKeep.ts`)
-    body: JSON.stringify({ settings, caps: [SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER] }),
+    body: JSON.stringify({ settings, caps: [SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX] }),
   }).catch(() => null);
   // best-effort by design (the next edit saves again), but not SILENT: a refused save is the
   // one way the account copy drifts from this device without anybody noticing
@@ -938,7 +944,7 @@ export async function uploadPracticeRun(
 ): Promise<PracticeRun | null> {
   // A RUN WITH AN IMPORTED ROBOT NEVER LEAVES THE DEVICE. The caller keeps it out of its backlog
   // (`pendingPracticeUploads`), the server refuses it, and this is the last line: no request at all.
-  if (replayHasImported(replay)) return null;
+  if (replayStaysLocal(replay)) return null;
   const base = gameServerHttpUrl();
   const token = await getAuthToken();
   if (!base || !token) return null;
@@ -1046,7 +1052,7 @@ export async function uploadLanRun(
 ): Promise<LanRun | 'refused' | null> {
   // as `uploadPracticeRun`: an imported robot's match stays on the host's device ('refused' retires
   // it from the backlog rather than leaving it at the head of the queue)
-  if (replayHasImported(replay)) return 'refused';
+  if (replayStaysLocal(replay)) return 'refused';
   const base = gameServerHttpUrl();
   const token = await getAuthToken();
   if (!base || !token) return null;

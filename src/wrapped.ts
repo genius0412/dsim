@@ -21,10 +21,11 @@ import type { GameId } from './games/types';
 
 /** the one year this build answers */
 export const WRAPPED_YEAR = 2026;
-/** the entry points (home card, profile menu) show inside this window; the page itself answers
- *  any time, so a link keeps working and testers can open it before the window */
+/** the entry points (home card, profile menu) show inside this window. The page answers before it,
+ *  so testers can open it early; at the close ALL of it goes: entry points, `/wrapped` and the API
+ *  route (owner: "Make the 2026 Wrapped disappear on January 15th."). Midnight Pacific. */
 export const WRAPPED_OPENS = Date.parse('2026-12-15T00:00:00Z');
-export const WRAPPED_CLOSES = Date.parse('2027-02-01T08:00:00Z');
+export const WRAPPED_CLOSES = Date.parse('2027-01-15T08:00:00Z');
 /** below this many matches in the year the player gets the short version */
 export const WRAPPED_MIN_MATCHES = 5;
 /** a rival or partner needs at least this many shared matches to be named */
@@ -36,9 +37,14 @@ export function wrappedOpen(now = Date.now()): boolean {
   return now >= WRAPPED_OPENS && now < WRAPPED_CLOSES;
 }
 
+/** is it over? `/wrapped` then opens Home and `/api/user/wrapped` is a 404 */
+export function wrappedClosed(now = Date.now()): boolean {
+  return now >= WRAPPED_CLOSES;
+}
+
 /**
  * WHERE THE PAGE IS OFFERED (Home's card, the profile menu, the invitation, the dot), as pure
- * functions over a key-value store so `npm test` holds them. The page itself answers any time.
+ * functions over a key-value store so `npm test` holds them. After the window: nothing, for anyone.
  *
  *  - inside the window: every signed-in player gets 'open'; signed out gets 'signin'
  *  - before it: an ADMIN (the account the Admin page already recognises) gets 'preview', and so

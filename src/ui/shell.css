@@ -912,6 +912,20 @@
   .ds-crumb {
     font-size: var(--ds-t-lg);
   }
+  /* NOTHING IN THE FIRST ROW MAY WRAP IT. The bar's height is fixed (`--ds-bar-h`, two rows here), so
+     a third row hung the sections 19px below it on every page with a trail: the trail takes what is
+     left (basis 0) and the online chip gives up its second count, then its place. */
+  .ds-crumbs {
+    flex: 1 1 0;
+  }
+  .ds-app.has-barnav .ds-presence-sub {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .ds-crumbs ~ .ds-bar-right > .ds-bar-live {
+    display: none;
+  }
 }
 
 /* region picker in the top bar: the Select plus its on-demand Ping button read as
@@ -2690,11 +2704,7 @@ button.ds-key:where(:not(:disabled)):active,
    is a plain block with no gap, and a `.ds-panel` carries no margin — so a second card starts
    exactly where the first one's border ends and the first one's shadow paints onto it. Two
    cards in a row used to be rare; the LAN page now stacks them twice (Host in this tab / Host
-   with no internet, Room code / Host address). 16px clears the shadow and reads as two cards
-   rather than one split one. */
-.ds-panel + .ds-panel {
-  margin-top: 16px;
-}
+   with no internet, Room code / Host address). The gap is with `.ds-panel`'s own rules, below. */
 
 /* the aside in a panel header (e.g. Match setup's "Ranked and Custom set …").
    The rest of the old <details>/<summary> collapse rules went with the panel. */
@@ -2715,29 +2725,36 @@ button.ds-key:where(:not(:disabled)):active,
    owns a gap of its own (`.ds-robot`, `.ds-subnav-body`) — so it is scoped to a DIRECT
    child of `.ds-main` here: nested one level deeper it must NOT also get a margin, or the
    two gaps would add instead of the wrapper's alone applying. */
-.ds-panel + .ds-panel,
+.ds-panel + .ds-panel {
+  margin-top: var(--ds-s-4);
+}
+/* A PAGE'S OWN BLOCKS ARE 24 APART (docs/ui-standard.md §6 Page), on every page: Configure and the
+   competition pages set 24 as a flex gap, and Profile, Account, Contributors, Privacy and a public
+   profile sat at 16. */
+.ds-main > .ds-panel + .ds-panel,
 .ds-main > .ds-sec + .ds-sec,
 .ds-main > .ds-panel + .ds-sec,
 .ds-main > .ds-sec + .ds-panel {
-  margin-top: var(--ds-s-4);
+  margin-top: var(--ds-s-5);
 }
 /* ...and the panel pair is held to the same rule: inside a flex column that owns a gap of
    its own, the margin would ADD to it (Configure's cards sat 40px apart, not 24). */
 .ds-subnav-body > .ds-panel + .ds-panel,
 .ds-robot > .ds-panel + .ds-panel,
 .ds-setup-side > .ds-panel + .ds-panel,
-.ds-solosetup > .ds-panel + .ds-panel {
+.ds-solosetup > .ds-panel + .ds-panel,
+.ds-popup > .ds-panel + .ds-panel {
   margin-top: 0;
 }
 /* ...and the trailing half, because the sibling rule above only fires when a panel is
    followed by ANOTHER panel. In Career the practice-replay panel is followed by the
    period picker, which is not one, so it had no gap below it at all and sat flush
    against the next control. `.ds-main` is a block, so this collapses with the rule
-   above rather than adding to it: consecutive panels stay 16 apart. Scoped to
+   above rather than adding to it: consecutive panels stay 24 apart. Scoped to
    `.ds-main` on purpose — `.ds-console-in` already owns a 22px gap for its children. */
 .ds-main > .ds-panel,
 .ds-main > .ds-sec {
-  margin-bottom: var(--ds-s-4);
+  margin-bottom: var(--ds-s-5);
 }
 /* the panel BODY. Written out as `style={{ padding: 16 }}` twelve times because this
    class did not exist. */
@@ -2868,6 +2885,10 @@ button.ds-key:where(:not(:disabled)):active,
 .cl-panel {
   width: fit-content;
   max-width: 100%;
+}
+/* with no notes there is no measure to fit, and it shrank to its one sentence */
+.cl-panel:has(.ds-empty) {
+  width: 100%;
 }
 .ds-panel-body.cl-body {
   padding: var(--ds-s-6);
@@ -3153,6 +3174,10 @@ button.ds-key:where(:not(:disabled)):active,
 :root[data-theme='dark'] .ds-select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23949e98' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
+/* beside inputs in a form it is their height; 32px is the toolbar and panel-header size */
+.ds-form .ds-select {
+  height: 36px;
+}
 .ds-select:hover {
   border-color: color-mix(in srgb, var(--ds-accent) 45%, var(--ds-line));
 }
@@ -3416,7 +3441,9 @@ button.ds-key:where(:not(:disabled)):active,
 .mh-type.ranked {
   color: var(--ds-accent);
 }
-.mh-players {
+/* a side wraps as one: its chip stays with its names */
+.mh-players,
+.mh-side {
   display: inline-flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -3424,6 +3451,7 @@ button.ds-key:where(:not(:disabled)):active,
 }
 .mh-player {
   font: inherit;
+  text-align: left; /* a linked name is a button, and one that wrapped was centred over the other side */
   padding: 0;
   border: none;
   background: none;
@@ -3486,10 +3514,6 @@ button.ds-key:where(:not(:disabled)):active,
 }
 .mh-vscore-dash {
   color: var(--ds-mut);
-}
-.mh-watch {
-  font-size: 12px;
-  padding: 4px 10px;
 }
 .mh-pager {
   display: flex;
@@ -4782,6 +4806,10 @@ tr.lb-detail td {
   gap: 12px;
   margin-bottom: 12px;
 }
+/* alone in a `stack start` body a form shrank to its input's default width (203px) */
+.ds-panel-body.start > .ds-form {
+  width: min(360px, 100%);
+}
 .ds-form label {
   display: flex;
   flex-direction: column;
@@ -5077,6 +5105,10 @@ tr.lb-detail td {
 .ds-head .ds-back {
   margin-bottom: 0;
 }
+/* a page title under a head row (the importer): the row's own keycap edge touched the title */
+.ds-head + .ds-h1 {
+  margin-top: var(--ds-s-3);
+}
 .ds-head-spacer {
   margin-left: auto;
 }
@@ -5270,8 +5302,8 @@ tr.lb-detail td {
 .ds-opts.three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-/* LEAD: the first tile spans the row, a default above the choices it picks between (Prediction:
-   Auto over Off/Light/Balanced/Full), so five in two columns do not strand the fifth alone. */
+/* LEAD: the first tile spans the row, a default above the choices it picks between (Graphics:
+   Auto over the tiers), so an odd count in two columns does not strand the last alone. */
 .ds-opts.lead > :first-child {
   grid-column: 1 / -1;
 }
@@ -5292,6 +5324,68 @@ tr.lb-detail td {
    a phone gave each blurb a 70px column and one word a line. */
 .ds-opts.card4 {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+/* THE MEASURED NUMBERS (`TunePanel`), in the importer and on a sandbox robot in the builder */
+.ds-import-tune {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-s-3);
+}
+.ds-import-tune-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ds-s-2);
+}
+/* A SANDBOX ROBOT'S LAUNCHER (`SandboxRows.tsx`): the side view on each shot card, and the turret's
+   travel from above beside its sliders */
+.ds-shot-sketch {
+  display: block;
+  width: 80px;
+  height: 40px;
+  margin-bottom: var(--ds-s-2);
+  color: var(--ds-mut);
+}
+.ds-opt.on .ds-shot-sketch {
+  color: var(--ds-accent);
+}
+.ds-turret-travel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-s-4);
+}
+.ds-turret-travel-rows {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ds-turret-dial {
+  flex: none;
+  width: 120px;
+  height: 120px;
+  fill: none;
+  stroke-width: 1.5;
+}
+.ds-turret-dial .ring {
+  stroke: var(--ds-line-strong);
+}
+.ds-turret-dial .sweep {
+  fill: var(--ds-accent);
+  fill-opacity: 0.22;
+  stroke: var(--ds-accent);
+}
+.ds-turret-dial .frame {
+  fill: var(--ds-panel);
+  stroke: var(--ds-mut);
+}
+.ds-turret-dial .nose {
+  stroke: var(--ds-mut);
+}
+.ds-turret-dial .mid {
+  stroke: var(--ds-accent);
+  stroke-dasharray: 3 3;
 }
 /* auto-FILL, not auto-fit: keeps the empty tracks, so a row holding FEWER items than
    columns leaves them one card wide instead of stretching one option across the whole
@@ -8027,9 +8121,9 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 10px 12px;
+  padding: var(--ds-s-2) var(--ds-s-3);
   border-radius: var(--ds-round);
-  font: 600 12px/1.4 var(--ds-font-ui);
+  font: 600 var(--ds-t-sm)/var(--ds-lh-prose) var(--ds-font-ui);
 }
 .ds-dodge.charged {
   color: var(--ds-red-ink);
@@ -8069,7 +8163,7 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 .ds-standing {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--ds-s-4);
   padding: 16px;
   border-radius: var(--ds-round);
   border: 1px solid var(--ds-line);
@@ -8120,7 +8214,7 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   .ds-standing-head {
     flex-direction: column;
     align-items: flex-start;
-    gap: 10px;
+    gap: var(--ds-s-3);
   }
 }
 /* the threshold notches: cut in the CARD's colour so they read as gaps in the band, over
@@ -8132,7 +8226,7 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 }
 .ds-gauge-mark {
   fill: var(--ds-mut);
-  font: 700 8px/1 var(--ds-font-mono);
+  font: 700 8px/var(--ds-lh-tight) var(--ds-font-mono);
 }
 .ds-gauge-track { stroke: color-mix(in srgb, var(--ds-mut) 24%, transparent); }
 .ds-gauge-fill {
@@ -8151,35 +8245,35 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
      box clears it (32.8). The 26 was never seen before now: this rule used to name
      `--ds-font`, which does not exist, so the whole shorthand was dropped and the
      number quietly inherited the card's size. */
-  font: 750 17px/1 var(--ds-font-ui);
+  font: 750 17px/var(--ds-lh-tight) var(--ds-font-ui);
 }
 .ds-gauge-max {
   fill: var(--ds-mut);
-  font: 700 10px/1 var(--ds-font-mono);
+  font: 700 10px/var(--ds-lh-tight) var(--ds-font-mono);
 }
 
 .ds-standing-name {
-  font: 750 17px/1.15 var(--ds-font-ui);
+  font: 750 var(--ds-t-lg)/var(--ds-lh-heading) var(--ds-font-ui);
   color: var(--ds-ink);
 }
-.ds-standing-line { font: 600 13px/1.45 var(--ds-font-ui); color: var(--ds-ink); }
+.ds-standing-line { font: 600 var(--ds-t-md)/var(--ds-lh-prose) var(--ds-font-ui); color: var(--ds-ink); }
 .ds-standing-lock {
   margin: 0;
   padding: 8px 12px;
   border-radius: var(--ds-round);
-  font: 600 12px/1.4 var(--ds-font-ui);
+  font: 600 var(--ds-t-sm)/var(--ds-lh-prose) var(--ds-font-ui);
   color: var(--ds-red-ink);
   background: color-mix(in srgb, var(--ds-red) 12%, var(--ds-panel));
   border: 1px solid color-mix(in srgb, var(--ds-red) 40%, var(--ds-line));
 }
 .ds-standing-cap {
-  font: 700 var(--ds-t-xs)/1 var(--ds-font-mono);
+  font: 700 var(--ds-t-xs)/var(--ds-lh-tight) var(--ds-font-mono);
   letter-spacing: 0.12em;
   color: var(--ds-mut);
 }
 .ds-standing-log {
   list-style: none;
-  /* the caption above each list is its label, so it sits CLOSE to it — the 14px card gap
+  /* the caption above each list is its label, so it sits CLOSE to it — the 16px card gap
      would otherwise put the same space above a heading as below it, which reads as two
      unrelated blocks */
   margin: -8px 0 0;
@@ -8191,10 +8285,10 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 .ds-standing-log li {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 10px;
+  gap: var(--ds-s-0) var(--ds-s-3);
   align-items: baseline;
 }
-.ds-standing-what { font: 600 12px/1.4 var(--ds-font-ui); color: var(--ds-ink); }
+.ds-standing-what { font: 600 var(--ds-t-sm)/var(--ds-lh-prose) var(--ds-font-ui); color: var(--ds-ink); }
 /* a PARDONED offence keeps its place and is struck through: a penalty that simply vanished
    would leave the player's score having moved with nothing on the card to explain why */
 .ds-standing-log li.voided .ds-standing-what {
@@ -8204,10 +8298,10 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 /* the moderator's reason, on its own line under the row it explains */
 .ds-standing-note {
   flex-basis: 100%;
-  font: 400 12px/1.5 var(--ds-font-ui);
+  font: 400 var(--ds-t-sm)/var(--ds-lh-prose) var(--ds-font-ui);
   color: var(--ds-ink-dim);
 }
-.ds-standing-cost { font: 600 11px/1.4 var(--ds-font-mono); }
+.ds-standing-cost { font: 600 var(--ds-t-xs)/var(--ds-lh-prose) var(--ds-font-mono); }
 
 /* =====================================================================
    MODERATOR NOTICES (0057) — the pop-up (`NoticeDialog`) and the career page's Messages and
@@ -8354,7 +8448,7 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   -webkit-appearance: none;
   background: none;
   border: 0;
-  padding: 6px 10px;
+  padding: var(--ds-s-1) var(--ds-s-2);
   border-radius: var(--ds-round-sm);
   color: var(--ds-mut);
   text-decoration: none;
@@ -8370,25 +8464,25 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 .sr-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-bottom: 22px;
+  gap: var(--ds-s-3);
+  margin-bottom: var(--ds-s-5);
 }
 .sr-row {
   border: 1px solid var(--ds-line);
   border-radius: var(--ds-round);
   background: var(--ds-panel);
-  padding: 12px 14px;
+  padding: var(--ds-s-3) var(--ds-s-4);
 }
 .sr-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font: 600 12px/1.3 var(--ds-font-ui);
+  font: 600 var(--ds-t-sm)/var(--ds-lh-heading) var(--ds-font-ui);
 }
 .sr-detail {
   margin: 8px 0 10px;
-  font: 400 13px/1.45 var(--ds-font-ui);
+  font: 400 var(--ds-t-md)/var(--ds-lh-prose) var(--ds-font-ui);
   color: var(--ds-ink);
   /* a claim is written by a player, so it can be one long unbroken string */
   overflow-wrap: anywhere;
@@ -8405,40 +8499,40 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 .results-report-done {
   align-self: center;
   margin: 0;
-  font: 600 12px/1.2 var(--ds-font-ui);
+  font: 600 var(--ds-t-sm)/var(--ds-lh-heading) var(--ds-font-ui);
   color: var(--ds-mut);
 }
 
 .results-report {
   align-self: center;
-  font: 600 12px/1.2 var(--ds-font-ui);
+  font: 600 var(--ds-t-sm)/var(--ds-lh-heading) var(--ds-font-ui);
   letter-spacing: 0.2px;
 }
 .ds-report {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--ds-s-3);
   text-align: left;
-  padding: 14px;
+  padding: var(--ds-s-4);
   margin-top: 8px;
   border-radius: var(--ds-round);
   border: 1px solid var(--ds-line);
   background: var(--ds-tile);
 }
 .ds-report-h {
-  font: 800 15px/1.2 var(--ds-font-ui);
+  font: 800 var(--ds-t-lg)/var(--ds-lh-heading) var(--ds-font-ui);
   margin: 0;
   color: var(--ds-ink);
 }
 .ds-report-cap {
-  font: 700 var(--ds-t-xs)/1 var(--ds-font-mono);
+  font: 700 var(--ds-t-xs)/var(--ds-lh-tight) var(--ds-font-mono);
   letter-spacing: 0.12em;
   color: var(--ds-mut);
 }
 .ds-report .ds-input {
   width: 100%;
   resize: vertical;
-  font: 500 13px/1.4 var(--ds-font-ui);
+  font: 500 var(--ds-t-md)/var(--ds-lh-prose) var(--ds-font-ui);
 }
 .ds-report-actions {
   display: flex;
@@ -8473,9 +8567,9 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   display: grid;
   grid-template-columns: minmax(120px, 1.4fr) auto minmax(0, 1.6fr) auto 16px;
   align-items: center;
-  gap: 10px;
+  gap: var(--ds-s-3);
   width: 100%;
-  padding: 10px 12px;
+  padding: var(--ds-s-2) var(--ds-s-3);
   background: none;
   border: none;
   text-align: left;
@@ -8487,7 +8581,7 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
 .adm-report-counts { display: flex; gap: 5px; flex-wrap: wrap; }
 .adm-report-reasons,
 .adm-report-when {
-  font: 600 11px/1.3 var(--ds-font-mono);
+  font: 600 var(--ds-t-xs)/var(--ds-lh-heading) var(--ds-font-mono);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8498,9 +8592,9 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   padding: 4px 12px 14px;
   border-top: 1px solid var(--ds-line);
 }
-.adm-report-list { display: flex; flex-direction: column; gap: 6px; }
+.adm-report-list { display: flex; flex-direction: column; gap: var(--ds-s-2); }
 .adm-report-item {
-  padding: 8px 10px;
+  padding: var(--ds-s-2) var(--ds-s-3);
   border-radius: var(--ds-round);
   background: var(--ds-tile);
   border: 1px solid var(--ds-line);
@@ -8510,10 +8604,10 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--ds-s-3);
   flex-wrap: wrap;
 }
-.adm-report-by { font: 600 11px/1.4 var(--ds-font-mono); margin-left: 6px; }
+.adm-report-by { font: 600 var(--ds-t-xs)/var(--ds-lh-prose) var(--ds-font-mono); margin-left: 6px; }
 .adm-report-detail {
   margin: 6px 0 0;
   color: var(--ds-ink);
@@ -9677,6 +9771,12 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   font-size: var(--ds-t-md);
   font-weight: 700;
   color: var(--ds-ink);
+}
+/* two of them on a phone left 60px for the text and "Semifinalist" ran out of its tile */
+@media (max-width: 640px) {
+  .ds-opts.two.appr-badges {
+    grid-template-columns: 1fr;
+  }
 }
 /* a badge tile: the art beside its name and count, rather than above them */
 .ds-opt.appr-badge {
@@ -11810,6 +11910,14 @@ input.admin-months {
 }
 .overlay-panel.ds-popup.page {
   text-align: left;
+  gap: var(--ds-s-5);
+}
+/* the dialog's own gap spaces the title from what follows; the page rule's margins added to it (46px) */
+.ds-popup > .ds-h1 {
+  margin: 0;
+}
+.ds-popup > .ds-h1 + * {
+  margin-top: 0;
 }
 /* ...and a left-aligned one keeps only the X's side */
 .ds-popup.page > .ds-dialog-title {
@@ -11819,6 +11927,10 @@ input.admin-months {
   position: absolute;
   top: var(--ds-s-3);
   right: var(--ds-s-3);
+}
+/* the X sits on the right end of the competition list's title row, over its New competition button */
+.ds-popup .ds-comp-head {
+  padding-right: var(--ds-s-5);
 }
 /* the page's own card would be a card inside the dialog's: the dialog is the card */
 .ds-popup .ds-console-in > .ds-panel {

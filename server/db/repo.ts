@@ -28,9 +28,10 @@ import {
   type BannerKind,
   type LockdownScope,
 } from '../../src/net/protocol';
-import { scrubSpecNames } from '../moderation';
+import { cleanStoredSpec, firstHandle, scrubSpecNames } from '../moderation';
 import { isImportedSpec } from '../../src/net/imported';
-import { keepImportsFromOlderClient, keepTuneFromOlderClient, keepZeroPowerFromOlderClient, keepsImports, keepsTune, keepsZeroPower } from '../../src/net/settingsKeep';
+import { isSandboxSpec } from '../../src/net/sandbox';
+import { keepImportsFromOlderClient, keepTuneFromOlderClient, keepSandboxFromOlderClient, keepZeroPowerFromOlderClient, keepsImports, keepsSandbox, keepsTune, keepsZeroPower } from '../../src/net/settingsKeep';
 
 /** every board/period is keyed by game; old callers/rows default to DECODE. */
 type Game = GameId;
@@ -467,12 +468,17 @@ const PROFILE_MEMO_MS = 10 * 60_000;
 export async function ensureProfile(userId: string, handle: string, fresh = false): Promise<void> {
   const at = profileEnsured.get(userId);
   if (!fresh && at !== undefined && Date.now() - at < PROFILE_MEMO_MS) return;
-  const made = await q<{ user_id: string }>(
-    `insert into profiles (user_id, handle) values ($1, $2)
-     on conflict (user_id) do nothing
-     returning user_id`,
-    [userId, handle],
-  );
+  // READ FIRST, because the name is only worth a hosted check when it is about to be stored: the
+  // token's name is whatever was typed at sign-up (`firstHandle`)
+  const there = await q<{ user_id: string }>(`select user_id from profiles where user_id = $1`, [userId]);
+  const made = there.length
+    ? []
+    : await q<{ user_id: string }>(
+        `insert into profiles (user_id, handle) values ($1, $2)
+         on conflict (user_id) do nothing
+         returning user_id`,
+        [userId, await firstHandle(handle)],
+      );
   // a row that did not exist a moment ago may be a DELETED account coming back (0054)
   if (made.length) await restoreTombstone(userId);
   profileEnsured.set(userId, Date.now());
@@ -841,7 +847,7 @@ export async function saveUserSettings(userId: string, settings: unknown): Promi
  * cannot interleave between them. Returns what was stored. The profile row is ensured by the caller.
  */
 export async function saveSettingsFromClient(userId: string, settings: Record<string, unknown>, caps: unknown): Promise<Record<string, unknown>> {
-  if (keepsImports(caps) && keepsTune(caps) && keepsZeroPower(caps)) {
+  if (keepsImports(caps) && keepsTune(caps) && keepsZeroPower(caps) && keepsSandbox(caps)) {
     await saveUserSettings(userId, settings);
     return settings;
   }
@@ -852,7 +858,9 @@ export async function saveSettingsFromClient(userId: string, settings: Record<st
     // one without coast, every robot's `zeroPower`
     const withImports = keepsImports(caps) ? settings : keepImportsFromOlderClient(stored, settings);
     const withTune = keepsTune(caps) ? withImports : keepTuneFromOlderClient(stored, withImports);
-    const kept = keepsZeroPower(caps) ? withTune : keepZeroPowerFromOlderClient(stored, withTune);
+    const withCoast = keepsZeroPower(caps) ? withTune : keepZeroPowerFromOlderClient(stored, withTune);
+    // ...and one without sandbox robots, the sandbox
+    const kept = keepsSandbox(caps) ? withCoast : keepSandboxFromOlderClient(stored, withCoast);
     await query(`update profiles set settings = $2, updated_at = now() where user_id = $1`, [userId, JSON.stringify(kept)]);
     return kept;
   });
@@ -2330,7 +2338,7 @@ export async function getReplay(id: string): Promise<Replay | null> {
     mode: 'match',
     seed: Number(r.seed),
     ticks: r.ticks,
-    setups: r.setups,
+    setups: r.setups.map((s) => ({ ...s, spec: cleanStoredSpec(s.spec) })),
     tracks: r.tracks,
   };
 }
@@ -2947,6 +2955,9 @@ export async function submitRecord(r: RecordSubmit): Promise<string> {
    */
   if (isImportedSpec(r.config?.spec) || isImportedSpec(r.config?.partnerSpec)) {
     throw new Error('record refused: an imported robot cannot set a record');
+  }
+  if (isSandboxSpec(r.config?.spec) || isSandboxSpec(r.config?.partnerSpec)) {
+    throw new Error('record refused: a sandbox robot cannot set a record');
   }
   const rows = await q<{ id: string }>(
     `insert into records (user_id, partner_id, mode, drivetrain, score, balance_version, replay_id, config, game, physics,

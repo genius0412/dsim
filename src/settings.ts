@@ -22,7 +22,10 @@ import {
 } from './sim/spawn';
 import { MAX_SAVED_ROBOTS, MAX_SAVED_STARTS_SUPPORTER } from './config';
 import { GAME_IDS, isGameId } from './games/types';
+import { CURRENT_SEASON } from './seasons';
 import { isImportedSpec } from './net/imported';
+import { isUnrankedSpec } from './net/unranked';
+import { sameSandbox } from './sim/sandbox';
 // the BIOBUZZ base robot, for `GAME_DEFAULT_SPEC`. `games/biobuzz/coerce.ts` is a LEAF of the
 // spawn chokepoint (its own header states the rule), so this reaches no further than the
 // `sim/spawn` import above already does.
@@ -30,12 +33,18 @@ import { BB_DEFAULT_SPEC } from './games/biobuzz/coerce';
 import { simModuleFor } from './games/sim';
 import type { StartSel, StartPose } from './types';
 
+/** every robot a PLAYER holds goes through this: coerced, then held to what a standard robot may be
+ *  (`src/sim/standard.ts`, which says why that is a step of its own) */
+export const coercePlayerSpec = (raw: unknown, base: RobotSpec | undefined, game: GameId): RobotSpec =>
+  standardizeSpec(coerceSpec(raw, base, game), game);
+
 /** how many named start anchors a game has (for clamping startIndex per game) —
  * the module owns the count, so a new game does not touch this file. */
 const startPoseCount = (game: GameId): number => simModuleFor(game).startPoseCount;
 import { cloneBindings, DEFAULT_BINDINGS, mergeBindings } from './input/bindings';
 import { clamp } from './math';
 import { zeroPowerOf } from './sim/zeroPower';
+import { standardizeSpec } from './sim/standard';
 
 // the key itself comes from the registry every privacy surface reads (src/storageKeys.ts)
 import { SETTINGS_KEY as STORAGE_KEY } from './storageKeys';
@@ -89,6 +98,12 @@ function coercePaceReplay(v: unknown): PaceReplayRef | null {
     alliance: r.alliance,
     label: typeof r.label === 'string' ? r.label.slice(0, 80) : '',
   };
+}
+
+/** what a player with nothing stored starts on, and what "Reset" goes back to: `defaultSettings()`
+ *  on the newest season (`CURRENT_SEASON`, the first in every picker) */
+export function newPlayerSettings(): GameSettings {
+  return switchGame(defaultSettings(), CURRENT_SEASON.key);
 }
 
 export function defaultSettings(): GameSettings {
@@ -290,21 +305,21 @@ export function defaultSpecFor(game: GameId): RobotSpec {
   return GAME_DEFAULT_SPEC[game] ?? DEFAULT_SPEC;
 }
 
-// ---- THE STANDARD ROBOT (imported robots play in custom rooms only) ---------------------------
+// ---- THE STANDARD ROBOT (imported and sandbox robots play in custom rooms only) ---------------
 //
-// Ranked, rated challenges and record runs refuse an imported robot (`server/index.ts`, and
+// Ranked, rated challenges and record runs refuse an imported robot and a sandbox robot (`server/index.ts`, and
 // `docs/area/netcode.md` IMPORTED ROBOTS). Refusing at the door is the server's job; these are the
-// client's half, so a player whose ACTIVE robot is an import is never sent to a door that will
+// client's half, so a player whose ACTIVE robot is one of those is never sent to a door that will
 // turn them away. They play the most recent standard robot this game had, and the picker offers
 // standard robots only.
 
 /** a robot read off storage or the account that must be a STANDARD one: coerced like any robot,
- *  and dropped (not repaired) if it carries an import, since the point of the field is to hold one
- *  that does not */
+ *  and dropped (not repaired) if it is imported or a sandbox robot, since the point of the field is to
+ *  hold one that is neither */
 function coerceStandardSpec(raw: unknown, game: GameId): RobotSpec | undefined {
-  if (typeof raw !== 'object' || raw === null || isImportedSpec(raw)) return undefined;
-  const spec = coerceSpec(raw, undefined, game);
-  return isImportedSpec(spec) ? undefined : spec;
+  if (typeof raw !== 'object' || raw === null || isUnrankedSpec(raw)) return undefined;
+  const spec = coercePlayerSpec(raw, undefined, game);
+  return isUnrankedSpec(spec) ? undefined : spec;
 }
 
 /** the build a picker compares robots by (the six fields `MatchStrategy` always has, and brake or
@@ -317,20 +332,21 @@ export const sameBuild = (a: RobotSpec, b: RobotSpec): boolean =>
   a.drivetrain === b.drivetrain &&
   a.driveRpm === b.driveRpm &&
   a.massLb === b.massLb &&
-  zeroPowerOf(a) === zeroPowerOf(b);
+  zeroPowerOf(a) === zeroPowerOf(b) &&
+  sameSandbox(a, b);
 
 /**
  * Keep `lastStandardSpec` current as the settings change. Called from `App`'s `update()`, the one
  * choke point every settings write passes through:
  *  · the active robot is standard ⇒ it IS the last standard robot;
- *  · it just became an import, and nothing was remembered yet ⇒ keep the standard one it replaced.
+ *  · it just became an import or a sandbox robot, and nothing was remembered yet ⇒ keep the standard one it replaced.
  * Returns `next` itself when there is nothing to change.
  */
 export function rememberStandardRobot(prev: GameSettings, next: GameSettings): GameSettings {
-  if (!isImportedSpec(next.spec)) {
+  if (!isUnrankedSpec(next.spec)) {
     return next.lastStandardSpec === next.spec ? next : { ...next, lastStandardSpec: next.spec };
   }
-  if (!next.lastStandardSpec && prev.game === next.game && !isImportedSpec(prev.spec)) {
+  if (!next.lastStandardSpec && prev.game === next.game && !isUnrankedSpec(prev.spec)) {
     return { ...next, lastStandardSpec: prev.spec };
   }
   return next;
@@ -341,7 +357,7 @@ export function rememberStandardRobot(prev: GameSettings, next: GameSettings): G
 export function standardRobotChoices(s: GameSettings): RobotSpec[] {
   const out: RobotSpec[] = [];
   const add = (r: RobotSpec | undefined): void => {
-    if (r && !isImportedSpec(r) && !out.some((o) => sameBuild(o, r))) out.push(r);
+    if (r && !isUnrankedSpec(r) && !out.some((o) => sameBuild(o, r))) out.push(r);
   };
   add(s.lastStandardSpec);
   add(s.spec);
@@ -349,15 +365,20 @@ export function standardRobotChoices(s: GameSettings): RobotSpec[] {
   return out;
 }
 
+/** what a strategy window that takes a standard robot only lists (`MatchStrategy`): the saved standard
+ *  robots, or with an import or a sandbox robot active, everything that could stand in for it */
+export const strategyPicks = (s: GameSettings): RobotSpec[] =>
+  isUnrankedSpec(s.spec) ? standardRobotChoices(s) : s.savedRobots.filter((r) => !isUnrankedSpec(r));
+
 /**
- * THE ROBOT TO PLAY WHERE AN IMPORT IS NOT ALLOWED (ranked, record runs, a custom room on a server
+ * THE ROBOT TO PLAY WHERE ONLY A STANDARD ONE IS ALLOWED (ranked, record runs, a custom room on a server
  * without imports): the active robot when it is standard, else the last standard one, else a saved
  * standard robot, else this game's default. Always a standard spec.
  */
 export function standardRobotFor(s: GameSettings): RobotSpec {
-  if (!isImportedSpec(s.spec)) return s.spec;
+  if (!isUnrankedSpec(s.spec)) return s.spec;
   const seed = defaultSpecFor(s.game);
-  return standardRobotChoices(s)[0] ?? coerceSpec(seed, seed, s.game);
+  return standardRobotChoices(s)[0] ?? coercePlayerSpec(seed, seed, s.game);
 }
 
 // ---- A BUILD WITHOUT THE IMPORTER (`importerEnabled`, src/seasonVisibility.ts) -----------------
@@ -402,7 +423,7 @@ function defaultLoadout(game: GameId): GameLoadout {
     // from `base` plus the fields it reads off the raw input, and the BIOBUZZ arm additionally
     // carries `bbMech`/`heightIn`/`stowHeightIn`/`bbPassTarget`/`massLb` across from the RAW
     // object by name. Passing the seed as `base` alone would drop every one of them.
-    spec: coerceSpec(seed, seed, game),
+    spec: coercePlayerSpec(seed, seed, game),
     // KEY PRESENT, value absent: `switchGame` spreads this over the flat settings, and an absent KEY
     // would leave the game it just left holding its standard robot in this one
     lastStandardSpec: undefined,
@@ -445,10 +466,10 @@ function coerceLoadout(raw: unknown, game: GameId): GameLoadout {
     ? (r.savedStartPoses as Record<string, unknown>)
     : {};
   return {
-    spec: r.spec !== undefined ? coerceSpec(r.spec, DEFAULT_SPEC, game) : d.spec,
+    spec: r.spec !== undefined ? coercePlayerSpec(r.spec, DEFAULT_SPEC, game) : d.spec,
     lastStandardSpec: coerceStandardSpec(r.lastStandardSpec, game),
     savedRobots: Array.isArray(r.savedRobots)
-      ? r.savedRobots.slice(0, MAX_SAVED_ROBOTS).map((x) => coerceSpec(x, undefined, game))
+      ? r.savedRobots.slice(0, MAX_SAVED_ROBOTS).map((x) => coercePlayerSpec(x, undefined, game))
       : d.savedRobots,
     startIndex: typeof r.startIndex === 'number' && Number.isFinite(r.startIndex)
       ? clamp(Math.round(r.startIndex), 0, startPoseCount(game) - 1)
@@ -530,7 +551,7 @@ export function coerceSettings(raw: unknown): GameSettings {
     // coerceSpec in sim/spawn): a hand-edited localStorage spec is clamped to the
     // same legal ranges as a spoofed wire spec, so both surfaces agree exactly.
     // Spec is coerced FIRST because its drivetrain decides the active-assist fallback.
-    if (s.spec !== undefined) out.spec = coerceSpec(s.spec, out.spec, out.game);
+    if (s.spec !== undefined) out.spec = coercePlayerSpec(s.spec, out.spec, out.game);
     /**
      * A BLOB THAT NAMES A GAME BUT CARRIES NO ROBOT still gets that game's OWN seed, not DECODE's
      * — `out.spec` came from `defaultSettings()`, whose `game` is always `'decode'`.
@@ -544,7 +565,7 @@ export function coerceSettings(raw: unknown): GameSettings {
      */
     else if (out.game !== 'decode') {
       const seed = defaultSpecFor(out.game);
-      out.spec = coerceSpec(seed, seed, out.game);
+      out.spec = coercePlayerSpec(seed, seed, out.game);
     }
     // ASSISTS RIDE THE ROBOT. `spec.assists` (already coerced above, defaulting all-ON) is
     // the stored preference; the flat `assists` is just its ACTIVE mirror, so the two can
@@ -565,7 +586,7 @@ export function coerceSettings(raw: unknown): GameSettings {
     if (lastStandard) out.lastStandardSpec = lastStandard;
     // saved libraries: validate each entry through the same coercers, cap the count
     if (Array.isArray(s.savedRobots)) {
-      out.savedRobots = s.savedRobots.slice(0, MAX_SAVED_ROBOTS).map((r) => coerceSpec(r, undefined, out.game));
+      out.savedRobots = s.savedRobots.slice(0, MAX_SAVED_ROBOTS).map((r) => coercePlayerSpec(r, undefined, out.game));
     }
     // `savedAutos` (the `.pp` library) is NOT read back: that import is gone (owner, 2026-09-25),
     // so a stored library is dropped here and never reaches a world. Autos are Zenith files now
@@ -607,7 +628,8 @@ export function coerceSettings(raw: unknown): GameSettings {
     }
     if (typeof s.practiceDummies === 'boolean') out.practiceDummies = s.practiceDummies;
     if (s.practicePhysics === '2d' || s.practicePhysics === '3d') out.practicePhysics = s.practicePhysics;
-    if (s.runLength === 'full' || s.runLength === 'auto') out.runLength = s.runLength;
+    // `runLength` is NOT read back: its picker is gone (2026-10-12), so a stored 'auto' left Solo practice and
+    // record runs ending at the AUTO buzzer with nothing on screen to change it. A room has its own setting.
     /**
      * THE BOT TIER IS COERCED BY THE GAME THAT HAS ONE — and PRESERVED by the game that does not.
      *

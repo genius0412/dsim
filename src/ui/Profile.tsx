@@ -80,8 +80,8 @@ export function Profile({
         {head(null)}
         <div className="ds-panel">
           <div className="ds-empty">
-            <div className="big">Profiles aren’t available here</div>
-            This build isn’t connected to a game server.
+            <div className="big">Profiles are unavailable</div>
+            This build has no game server.
           </div>
         </div>
       </>
@@ -92,7 +92,7 @@ export function Profile({
     <div className="ds-panel">
       <div className="ds-empty">
         <div className="big">No such player</div>
-        <code>@{username}</code>
+        Check the spelling, or search under Records.
       </div>
     </div>
   );
@@ -152,7 +152,12 @@ function Placements({ username, onOpen }: { username: string; onOpen?: (slug: st
                   ) : (
                     r.name
                   )}
-                  {r.official && <span className="ds-badge staff"> Official</span>}
+                  {r.official && (
+                    <>
+                      {' '}
+                      <span className="ds-badge staff">Official</span>
+                    </>
+                  )}
                 </td>
                 <td className="ds-muted">
                   {seasonFor(r.game).name} · of {r.entrants}

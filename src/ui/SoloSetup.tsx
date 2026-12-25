@@ -75,8 +75,8 @@ function useActiveAutoName(game: GameSettings['game'], plays: boolean): string |
  * with no commands cannot be an auto a team would run on its robot. Autos are Zenith files, which
  * name the robot's own commands (`AutonomousSetup`).
  *
- * ⚠️ THE RUN LENGTH PICKER IS GONE from here (owner, 2026-10-12). `GameSettings.runLength` is still
- * read by Solo practice, record runs and the rooms you create, and keeps whatever it was set to.
+ * ⚠️ THE RUN LENGTH PICKER IS GONE from here (owner, 2026-10-12). `coerceSettings` no longer
+ * reads a stored `runLength` back, so every run here is a full match; a room has its own (`RoomScreen`).
  */
 export function SoloSetup({
   settings,

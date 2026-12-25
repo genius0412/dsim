@@ -19,6 +19,7 @@ import type { Replay, ReplayResult } from '../sim/replay';
 import { clamp } from '../math';
 import { flywheelSpinTarget } from '../sim/field';
 import { IMPORTS2_CAP, ROBOT_IMPORT_CAP } from './imported';
+import { SANDBOX_CAP } from './sandbox';
 import { IMPORT_VISUALS_CAP, type VisualKind, type VisualRefusal } from './importVisuals';
 
 /**
@@ -601,7 +602,7 @@ export const ROOMS3_CAP = 'rooms3';
  * client is never stranded waiting for a `strategyStart` it can't render. Absent/old
  * clients send nothing ⇒ treated as no caps. Add new capability strings here as the
  * protocol grows. */
-export const CLIENT_CAPS: string[] = ['strategy', 'autoOnly', 'startpose', 'game', 'standing', 'recycle', 'bb3d', 'ready3d', 'viewready', 'seat', ROBOT_IMPORT_CAP, IMPORT_VISUALS_CAP, ROOMS3_CAP, 'autoHandover'];
+export const CLIENT_CAPS: string[] = ['strategy', 'autoOnly', 'startpose', 'game', 'standing', 'recycle', 'bb3d', 'ready3d', 'viewready', 'seat', ROBOT_IMPORT_CAP, IMPORT_VISUALS_CAP, ROOMS3_CAP, 'autoHandover', SANDBOX_CAP];
 
 /**
  * THE ONE CAPABILITY THAT IS A HARD GATE RATHER THAN A FEATURE FLAG.
@@ -857,6 +858,9 @@ export const SERVER_CAPS: string[] = [
    * `visualDrop` only to a server that says this; an older server ignores both.
    */
   IMPORTS2_CAP,
+  /** `'sandbox'` — THIS DEPLOY ADMITS A SANDBOX ROBOT TO A CUSTOM ROOM (`src/net/sandbox.ts`). An older
+   *  server's `coerceSpec` drops `spec.sandbox`, so a client sends one only to a server that says this. */
+  SANDBOX_CAP,
 ];
 
 /** the formats a "play a friend" challenge can be issued in.Shared so the API's
@@ -1306,7 +1310,13 @@ export type ErrorCode =
    * client can act on it: reconnect on a NEW socket with its last standard robot. Never re-send
    * `join` on the refused socket. Older servers send no code (their sentence differs too).
    */
-  | 'imports_off';
+  | 'imports_off'
+  /**
+   * An `update` patch asked for a robot this room does not take (`ROBOT_REFUSED_CODE`). The seat is
+   * untouched and keeps the robot it had; nothing about the room or its match ended. Older servers
+   * send the sentence alone, so a client asks `isRobotRefusal`, never the code by itself.
+   */
+  | 'robot_refused';
 
 export type ServerMsg =
   /**

@@ -92,7 +92,7 @@ const mmss = (sec: number): string => {
  * leaderboard period, and in the replays table it is the `balance_version` COLUMN that holds
  * it while `sim_version` holds this (see repo.ts + migration 0031).
  */
-const DIFFERENT_MATCH = 'so the same inputs would play back as a different match.';
+const DIFFERENT_MATCH = 'so the same inputs would play a different match.';
 
 const REFUSAL_TEXT: Record<ReplayRefusal, (r: Replay) => string> = {
   future: () => 'Recorded by a newer version of DSIM. Refresh the page, then open it again.',
@@ -103,13 +103,11 @@ const REFUSAL_TEXT: Record<ReplayRefusal, (r: Replay) => string> = {
     `Played on sim v${r.sim}; this build runs v${SIM_VERSION}. The physics or the rules have ` +
     `changed, ${DIFFERENT_MATCH}`,
   unstamped: () =>
-    'Recorded before DSIM tracked which sim version produced a replay, so there is no way to ' +
-    'tell whether it would play back correctly.',
+    'Recorded before replays carried a sim version, so DSIM can’t tell whether it would play back correctly.',
   // never the stale screen (a newer patch is a drift): here because this table names every reason
-  newer: () => 'Recorded by a newer build of DSIM than this one. Reload the page to watch it.',
+  newer: () => 'Recorded by a newer build of DSIM. Reload the page to watch it.',
   tank: () =>
-    'Recorded in an early format that had nowhere to store tank drive input, so the robot ' +
-    'would not move.',
+    'Recorded in an early format without tank drive input, so the robot wouldn’t move.',
 };
 
 /**
@@ -124,17 +122,16 @@ const DRIFT_TEXT: Record<'behaviour' | 'unstamped' | 'newer', (r: Replay) => str
   // land near its score (DECODE 88-163 replayed as 182-107, a winner flip in two of three), so
   // "may not land on exactly the saved score" understated it
   behaviour: () =>
-    'This replay was recorded on an older version of DSIM. The robots will not do what they did, ' +
-    'and the final score can be far from the saved one. The leaderboard figure is the real one.',
+    'Recorded on an older version of DSIM. The robots won’t do what they did, and the final score ' +
+    'can be far from the saved one. The leaderboard score is the real one.',
   // the one drift the player can end themselves: this tab (or the desktop app's bundled copy) is
   // behind the build that recorded it
   newer: () =>
-    'Recorded by a newer build of DSIM than this one, with a rule this build does not have. It ' +
-    'plays, but the ending may not land on exactly the saved score. Reload the page to get the ' +
-    'current build. The leaderboard figure is the real one.',
+    'Recorded by a newer build of DSIM. Reload the page to get it. Played here, the final score may ' +
+    'differ from the saved one. The leaderboard score is the real one.',
   unstamped: () =>
-    'Recorded before DSIM tracked which sim version produced a replay. It plays, but the ' +
-    'ending may not land on exactly the saved score. The leaderboard figure is the real one.',
+    'Recorded before replays carried a sim version. The final score may differ from the saved one. ' +
+    'The leaderboard score is the real one.',
 };
 
 /**
@@ -406,7 +403,8 @@ export function ReplayView({
           setStatus('private');
           return;
         }
-        setError(e instanceof Error ? e.message : String(e));
+        const why = e instanceof Error ? e.message : String(e);
+        setError(why === 'Server returned 404' ? 'It was removed, or the link is wrong.' : why);
         setStatus('error');
       });
     return () => {
@@ -1556,8 +1554,7 @@ export function ReplayView({
           {error}
           {/* only the MATCH case has a setting behind it, so only that one points at it */}
           {error.includes('played in the match') &&
-            ' A replay shows both alliances’ strategy, so it stays with the people who played' +
-              ' it. You can publish your own from Profile › Privacy.'}
+            ' Your own are set in Profile › Account › Privacy.'}
         </div>
       )}
       {status === 'stale' && (

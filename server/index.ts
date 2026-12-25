@@ -15,7 +15,9 @@ import {
   workerPerf,
   type RoomHandle,
 } from './roomHost';
-import { IMPORT_REFUSED_RANKED, importAdmission, importErrorFrame, importIdOf, isImportedSpec, stripImported } from '../src/net/imported';
+import { IMPORT_REFUSED_RANKED, importAdmission, importErrorFrame, importIdOf, isImportedSpec } from '../src/net/imported';
+import { isSandboxSpec, SANDBOX_REFUSED_RANKED } from '../src/net/sandbox';
+import { stripUnranked } from '../src/net/unranked';
 import { VisualGetGate, visualSourceKey } from './importVisuals';
 import { VISUAL_GETS_PER_SOURCE_MIN, VISUAL_ID_RX, VISUAL_REFUSAL_COPY, isVisualKind } from '../src/net/importVisuals';
 import { clientIp } from './analytics';
@@ -32,6 +34,8 @@ import { routeTarget } from './routing';
 import { IMPORTS_OPEN_HERE, SERVER_CHANNEL, advertisedCaps, isAlphaServer } from './channel';
 import { makeAdopter, prodApiBase } from './usernameAdopt';
 import { moderateName } from './moderation';
+import { sweepNames } from './db/nameSweep';
+import { handleWatch } from './watch';
 import { LAN_MODE, enforceLanPolicy } from './lanMode';
 import { LAN_SIGNALLING, LAN_UPLOADS } from './lanUploads';
 import { LanSignalling } from './lanSignal';
@@ -297,11 +301,11 @@ const LAN_REFUSALS: Record<
   'badcode' | 'taken' | 'busy' | 'auth' | 'nohost' | 'full' | 'toobig' | 'nopeer' | 'closed',
   string
 > = {
-  closed: 'Hosting in a browser tab is not switched on for this server yet.',
-  badcode: "That isn't a valid room code.",
-  taken: 'That code is already in use — try another.',
-  busy: 'This server is holding as many LAN rooms as it can right now. Try again shortly.',
-  auth: 'Sign in to host a LAN game — the match is saved to your account afterwards.',
+  closed: 'This server doesn’t offer browser hosting yet.',
+  badcode: "That isn’t a valid room code.",
+  taken: 'That code is already in use. Try another.',
+  busy: 'This server has no room for another LAN game right now. Try again shortly.',
+  auth: 'Sign in to host a LAN game. Matches are saved to your account.',
   nohost: "Nobody is hosting that code. Check it with the host and try again.",
   full: 'That LAN room is full.',
   toobig: 'That connection request was too large.',
@@ -1205,6 +1209,11 @@ const httpServer = createServer((req, res) => {
     res.end('ok');
     return;
   }
+  // the cloud moderation job's own narrow door (server/watch.ts)
+  if (req.url?.startsWith('/api/watch/')) {
+    void handleWatch(req, res);
+    return;
+  }
   // ADMIN API — gated by ADMIN_USER_IDS (your account's UUID, via the signed-in
   // JWT); the ADMIN_SECRET query still works for curl. CORS'd for the web app.
   //   GET  /api/admin/status                          -> { isAdmin, userId }
@@ -1888,6 +1897,36 @@ const httpServer = createServer((req, res) => {
         }
         return;
       }
+      /**
+       * POST /api/admin/name-sweep[?apply=1] — the names ALREADY STORED, against today's word list
+       * (`server/db/nameSweep.ts`). The filter runs when a name is written, so a word added to the
+       * list never reached a name from before it. Without `apply` it writes nothing and lists what
+       * it would change: read that list, add a `-word` exception for a false hit, then apply.
+       */
+      if (req.method === 'POST' && u.pathname === '/api/admin/name-sweep') {
+        const secretOk =
+          !!process.env.ADMIN_SECRET && u.searchParams.get('secret') === process.env.ADMIN_SECRET;
+        if (!isAdmin && !secretOk) {
+          res.writeHead(403, cors);
+          res.end('forbidden');
+          return;
+        }
+        if (!dbEnabled) {
+          res.writeHead(503, cors);
+          res.end('database disabled');
+          return;
+        }
+        try {
+          const r = await sweepNames({ apply: u.searchParams.get('apply') === '1', adminId: actor });
+          res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+          res.end(JSON.stringify(r));
+        } catch (e) {
+          console.error('[name-sweep] failed:', e);
+          res.writeHead(500, { ...cors, 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: String((e as Error)?.message ?? e) }));
+        }
+        return;
+      }
       if (u.pathname === '/api/admin/maintenance') {
         // ADMIN_SECRET is accepted here, like the restart notice, the season roll and the
         // announcement routes. A deploy is scripted end to end (scripts/announce-deploy.sh),
@@ -2200,7 +2239,7 @@ const httpServer = createServer((req, res) => {
               // the announcement goes to every game's players, so it says whose boards rolled.
               // Ratings are keyed by ACT: only an act roll starts them over, a season roll keeps them.
               body: bumpAct
-                ? `Fresh ${seasonFor(adminGame).name} leaderboards and ranked ratings are live. Set a new record and climb from the top.`
+                ? `Fresh ${seasonFor(adminGame).name} leaderboards and ranked ratings are live.`
                 : `Fresh ${seasonFor(adminGame).name} record boards are live. Ranked ratings carry over.`,
             }).catch((e) => console.error('[admin] announcement failed:', e));
           }
@@ -3842,6 +3881,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     {
       const refusal = importAdmission(r.importState(), {
         imported: isImportedSpec(msg.player?.spec),
+        sandbox: isSandboxSpec(msg.player?.spec),
         caps: coerceCaps(msg.caps),
         // two seats may not hold one robot id (its look is relayed and drawn by that id)
         id: importIdOf(msg.player?.spec),
@@ -4035,7 +4075,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       if (live && remoteLiveConflict(live.get(user.userId), code, (c) => rooms.has(c), true)) {
         send({
           t: 'error',
-          message: 'You already have a game in progress - rejoin or leave it first.',
+          message: 'You already have a game in progress. Rejoin or leave it first.',
           code: 'active_game',
         });
         abandon();
@@ -4131,7 +4171,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         // sentence stays self-sufficient for every build that predates the code.
         send({
           t: 'error',
-          message: 'You already have a game in progress - rejoin or leave it first.',
+          message: 'You already have a game in progress. Rejoin or leave it first.',
           code: 'active_game',
         });
         abandon();
@@ -4643,6 +4683,10 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
           send({ t: 'error', message: IMPORT_REFUSED_RANKED });
           return;
         }
+        if (isSandboxSpec(msg.player?.spec)) {
+          send({ t: 'error', message: SANDBOX_REFUSED_RANKED });
+          return;
+        }
         const gen = ++queueGen;
         /** has this queue attempt been overtaken — cancelled, closed, re-issued, or already
          *  seated in a room — while one of its awaits was outstanding? */
@@ -4708,12 +4752,12 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
            * for this user, and that is checked directly.
            */
           if (stagedElsewhere(u.userId)) {
-            send({ t: 'error', message: 'You are already in a ranked match - go back and load into it.' });
+            send({ t: 'error', message: 'You’re already in a ranked match. Go back and load into it.' });
             return;
           }
           // one live game per user: can't queue ranked while another game is live
           if (activeElsewhere(u.userId, '')) {
-            send({ t: 'error', message: 'You already have a game in progress - rejoin or leave it first.' });
+            send({ t: 'error', message: 'You already have a game in progress. Rejoin or leave it first.' });
             return;
           }
           // ...and in a live match on ANOTHER machine: the matchmaker lives on one region and
@@ -4723,7 +4767,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             const live = await liveRoomsByUser().catch(() => null);
             if (stale()) return;
             if (live && remoteLiveConflict(live.get(u.userId), '', (c) => rooms.has(c), false)) {
-              send({ t: 'error', message: 'You already have a game in progress - rejoin or leave it first.' });
+              send({ t: 'error', message: 'You already have a game in progress. Rejoin or leave it first.' });
               return;
             }
           }
@@ -4736,7 +4780,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
               // Never silently fall back to the OPEN queue here. The player asked
               // to play one specific person; quietly matching them against a
               // stranger for rating is worse than saying it didn't work.
-              send({ t: 'error', message: 'That challenge expired - send a new one.' });
+              send({ t: 'error', message: 'That challenge expired. Send a new one.' });
               return;
             }
             // Same rule as the join path above: the roster name is `profiles.handle`,
@@ -4769,8 +4813,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             // have corrected it. `prof` (fetched above) carries supporter + earned in one
             // query, same as the join path.
             const queuedPlayer = sanitizePlayer(msg.player, coerceGameId(msg.game));
-            // an import never reaches the pool: refused above, and dropped here as the backstop
-            queuedPlayer.spec = stripImported(stripUnentitledCosmetics(
+            // neither kind reaches the pool: refused above, and dropped here as the backstop
+            queuedPlayer.spec = stripUnranked(stripUnentitledCosmetics(
               queuedPlayer.spec,
               !!prof?.supporter,
               prof?.cosmetics ?? [],

@@ -1,3 +1,4 @@
+import { shotSpin, slewLimitedTurret, tuneOf } from './sandbox';
 import type { Artifact, ArtifactColor, RobotCommand, RobotSpec, RobotState, World } from '../types';
 import * as C from '../config';
 import { approach, rot, wrapAngle, hyp, dsin, dcos, datan2, clamp } from '../math';
@@ -12,6 +13,7 @@ import {
   decodeFixedAim,
   decodeFixedFacing,
   decodeFixedLauncher,
+  decodeFixedAimTol,
   decodeFixedOnTarget,
   decodeFixedRelease,
   decodeFixedShotScores,
@@ -797,7 +799,12 @@ function updateFixedShotActions(world: World, r: RobotState, cmd: RobotCommand, 
   const fixed = decodeFixedLauncher(r.spec);
   // ---- aim
   if (fixed) r.turretHeading = wrapAngle(r.heading + decodeFixedFacing(r.spec));
-  else r.turretHeading = aimAssistOn(world, r) ? decodeFixedAim(r).yaw : r.heading;
+  else {
+    const want = aimAssistOn(world, r) ? decodeFixedAim(r).yaw : r.heading;
+    // a sandbox turret turns at a rate, inside its own travel; every other turret is on its aim at once
+    const rate = ((tuneOf(r.spec)?.turretSlew ?? C.SANDBOX_TURRET_SLEW_DEG) * Math.PI) / 180;
+    r.turretHeading = r.spec.sandbox ? slewLimitedTurret(r.spec, r.heading, r.turretHeading, want, rate * dt) : want;
+  }
 
   // ---- flywheel
   const enabled = robotsEnabled(world);
@@ -825,7 +832,10 @@ function updateFixedShotActions(world: World, r: RobotState, cmd: RobotCommand, 
   let go = false;
   if (cmd.fire) {
     // the driver's call — and with aim assist turning a fixed launcher, once it is on target
-    go = !(fixed && aimAssistOn(world, r)) || decodeFixedOnTarget(r, cmd, world);
+    if (fixed && aimAssistOn(world, r)) go = decodeFixedOnTarget(r, cmd, world);
+    // ...or once a sandbox turret has come round to it, which one with stops may never do
+    else if (r.spec.sandbox && aimAssistOn(world, r)) go = Math.abs(wrapAngle(decodeFixedAim(r).yaw - r.turretHeading)) < decodeFixedAimTol(r);
+    else go = true;
   } else if (autoFireOn(world, r)) {
     go = decodeFixedShotScores(r, dt);
   }
@@ -837,6 +847,7 @@ function updateFixedShotActions(world: World, r: RobotState, cmd: RobotCommand, 
  * `decodeFixedRelease`, and the setpoint wheel's own cadence */
 function fireFixed(world: World, r: RobotState): void {
   const rel = decodeFixedRelease(r);
+  const spin = shotSpin(r.spec);
   const held = heldBallsOf(world, r.id);
   let fireBall: Artifact | undefined;
   if (r.spec.canSort) {
@@ -858,7 +869,7 @@ function fireFixed(world: World, r: RobotState): void {
   if (r.spec.flywheel) {
     // a SETPOINT WHEEL: the feeder's own time per artifact, and the wheel gives up some speed —
     // the next feed waits for it to come back (`flyReady`), which is the recovery
-    const tuned = r.spec.imported?.tune?.shotInterval;
+    const tuned = tuneOf(r.spec)?.shotInterval;
     r.fireReadyAt = world.time + (tuned !== undefined ? tuned : Math.max(r.spec.flywheel.feedS + sortPenalty, ip.fireCap));
     flyShot(r);
   } else {
@@ -871,13 +882,13 @@ function fireFixed(world: World, r: RobotState): void {
       C.FLYWHEEL_CLOSE_RECOVERY * Math.max(0, 1 - r.spec.flywheelInertia / C.FLYWHEEL_CLOSE_INERTIA_KNEE);
     const recovery =
       closeRecovery + C.FLYWHEEL_RECOVERY_MAX * shotNorm * shotNorm * (1 - r.spec.flywheelInertia);
-    const tuned = r.spec.imported?.tune?.shotInterval;
+    const tuned = tuneOf(r.spec)?.shotInterval;
     // a tuned interval is the whole cycle, scheduled a hair early so `flyFeedDue`'s exact
     // comparison cannot slip it a tick
     r.fireReadyAt = tuned !== undefined ? world.time + tuned - C.FLY_FEED_TIME_EPS : world.time + Math.max(ip.fireInterval + recovery + sortPenalty, ip.fireCap);
   }
   if (fireBall) {
-    fireBall.state = { kind: 'flight', target: r.alliance };
+    fireBall.state = { kind: 'flight', target: r.alliance, ...(spin ? { spin } : {}) };
     fireBall.pos = { x: rel.origin.x, y: rel.origin.y };
     fireBall.vel = { x: rel.vel.x, y: rel.vel.y };
     fireBall.z = rel.z;
@@ -886,7 +897,7 @@ function fireFixed(world: World, r: RobotState): void {
     world.balls.push({
       id: world.balls.reduce((m, b) => Math.max(m, b.id), 0) + 1,
       color,
-      state: { kind: 'flight', target: r.alliance },
+      state: { kind: 'flight', target: r.alliance, ...(spin ? { spin } : {}) },
       pos: { x: rel.origin.x, y: rel.origin.y },
       vel: { x: rel.vel.x, y: rel.vel.y },
       z: rel.z,
@@ -963,7 +974,7 @@ function fire(world: World, r: RobotState): void {
   const interval = Math.max(ip.fireInterval + recovery + sortPenalty, ip.fireCap);
   // an import's practice tuning names the whole cycle (`ImportTuning.shotInterval`), scheduled a
   // hair early so `world.time >= fireReadyAt` fires on its own tick rather than the next
-  const tunedShot = r.spec.imported?.tune?.shotInterval;
+  const tunedShot = tuneOf(r.spec)?.shotInterval;
   r.fireReadyAt = tunedShot !== undefined ? world.time + tunedShot - C.FLY_FEED_TIME_EPS : world.time + interval;
 
   const vel = {
@@ -1292,7 +1303,7 @@ export function updateIntake(world: World, r: RobotState, cmd: RobotCommand): vo
   // feed it fast. A FLAT vector intake gets NO clump bonus: it can't devour a pile,
   // so a clump feeds at the normal per-ball (vectoring) rate, not faster.
   const interval = candidates.length >= 2 && m.wedge ? m.clumpInterval : single;
-  const intakeK = r.spec.imported?.tune?.intakeTime;
+  const intakeK = tuneOf(r.spec)?.intakeTime;
   if (world.time - r.lastIntakeAt < (intakeK !== undefined ? interval * intakeK : interval)) return;
 
   // triangle devours TWO from a clump per cycle (its two front storage slots)

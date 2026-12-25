@@ -4,7 +4,7 @@ description: Every choice in the DSIM robot builder, from drivetrain and gearing
 nav: Building a robot
 order: 20
 schema: article
-updated: 2026-11-27
+updated: 2026-12-25
 -->
 <h1>Building a robot in DSIM</h1>
 <p class="lede">The <a href="/decode/configure/robot">robot builder</a> sets a drivetrain, gearing, size, mass and the mechanisms for the game you play. Each choice limits another, and the numbers behind them are in <a href="/guides/how-the-physics-works">how the physics works</a>.</p>
@@ -41,13 +41,11 @@ updated: 2026-11-27
 <h2 id="decode">DECODE</h2>
 <p>For how the game plays, see the <a href="/guides/decode">DECODE guide</a>. The Scoring section offers:</p>
 <ul>
-<li><strong>Flywheel inertia</strong> runs from 0 to 1 and raises the minimum mass by up to 4 lb. It costs drive power while the flywheel spins up. With an Auto flywheel, a light one needs up to 1.25 s extra between shots at maximum range, and about 0.2 removes the small penalty on close rapid fire.</li>
+<li><strong>Flywheel inertia</strong> runs from 0 to 1 and raises the minimum mass by up to 4 lb. It costs drive power while the flywheel spins up. A light one needs up to 1.25 s extra between shots at maximum range, and about 0.2 removes the small penalty on close rapid fire.</li>
 <li><strong>Colour sorter</strong> adds 0.25 s between shots.</li>
-<li><strong>Turret</strong> aims itself; <strong>Fixed</strong> means you turn the robot.</li>
-<li><strong>Adjustable hood</strong> sets its own angle. <strong>Fixed hood</strong> is one angle from 20 to 80 degrees, 70 by default.</li>
-<li>The flywheel is <strong>Auto</strong> (sets its speed for the range), <strong>One speed</strong> or <strong>Presets</strong> (2 or 3 speeds). The last two add sliders for speed (500 to 6000 rpm), <strong>Flywheel wheel</strong> (48 to 140 mm) and <strong>Feed per shot</strong> (0.05 to 1 s), which replaces the shot interval below.</li>
+<li><strong>Turret</strong> aims itself; <strong>Fixed</strong> turns the whole robot onto the goal while you hold Shoot, then sets its own hood and flywheel for the range.</li>
 </ul>
-<p>The intake sets length limits and how fast a robot takes and fires. The shot interval is for an Auto flywheel.</p>
+<p>The intake sets length limits and how fast a robot takes and fires.</p>
 <table>
 <thead>
 <tr><th>Intake</th><th>Reach past chassis (in)</th><th>Chassis length (in)</th><th>Shot interval (s)</th><th>Character</th></tr>
@@ -59,7 +57,7 @@ updated: 2026-11-27
 <tr><td>Hand loaded</td><td>0</td><td>15 to 18</td><td>0.1</td><td>No intake; the human player loads you</td></tr>
 </tbody>
 </table>
-<p>The reach counts toward the builder's 18 in cap on each side. The robot holds 3 artifacts. Start position is set in match setup, not in the builder.</p>
+<p>The reach counts toward the builder’s 18 in cap on each side. The robot holds 3 artifacts. Start position is set in match setup, not in the builder.</p>
 
 <h2 id="chain-reaction">Chain Reaction</h2>
 <p>The <a href="/guides/chain-reaction">Chain Reaction guide</a> covers the game. The choices are <strong>Turret shooter</strong>, <strong>Twin turret</strong>, <strong>Drum shooter</strong> and <strong>Dumper</strong>. The twin turret raises the minimum mass because of its second flywheel. The turrets aim themselves and pick a bolted position on a 3x3 map of the chassis. The drum and dumper aim by turning the robot and pick a firing edge. The intake is a single <strong>Sweeper</strong>, mounted <strong>FRONT</strong>, <strong>BACK</strong>, <strong>SIDES</strong> or <strong>FRONT+BACK</strong>. <strong>SIDES</strong> holds 60% of the hopper a front mount does, <strong>FRONT+BACK</strong> 75%.</p>
@@ -69,10 +67,20 @@ updated: 2026-11-27
 <h2 id="biobuzz">BIOBUZZ</h2>
 <p>The <a href="/guides/biobuzz">BIOBUZZ guide</a> covers the game. Here the Frame section also has <strong>Height</strong> (12 to 18 in) and <strong>Hopper</strong>, at most 4 pollen however you build, so a launcher is chosen for how it aims and releases, not for capacity. The lowest mass is the sum of your parts: a drivetrain base, each open intake edge, the launcher, a second turret and a box tube.</p>
 <ul>
-<li><strong>Intake:</strong> <strong>Ground intake</strong> takes from the floor only. <strong>Side rollers</strong> also reach into a flower and pull out the bottom POLLEN. <strong>Deployable ramp</strong> wedges under a flower and takes nothing while folded. The mount is <strong>FRONT</strong>, <strong>BACK</strong>, <strong>SIDES</strong> or <strong>FRONT+BACK</strong>, and each open edge cuts into the largest chassis the builder allows.</li>
-<li><strong>Feed:</strong> <strong>POLLEN only</strong> has nothing to sort. <strong>POLLEN + NECTAR</strong> also takes the opponent's NECTAR, because a roller cannot see colour, and offers a sorter: <strong>No sorter</strong>, <strong>Auto-reverse</strong>, <strong>Pass-through</strong> or <strong>NECTAR bar</strong>. A ramp doubles as its own bar.</li>
-<li><strong>Launcher:</strong> <strong>Single turret</strong> aims itself and fires what the intake took. <strong>Double turret</strong> has one POLLEN and one NECTAR turret, so its intake must take both. <strong>Dumper</strong> heaves the whole hopper, you turn to aim, and it lobs from up to 36 in away. <strong>Fixed shooter</strong> aims by turning at one range, with a <strong>Hood angle</strong> from 30 to 80 degrees and DECODE's flywheel rows minus Auto and Presets. Turrets pick a cell on the chassis map; a dumper or fixed shooter picks a firing edge.</li>
+<li><strong>Intake:</strong> <strong>Ground intake</strong> takes from the floor only, from the front or from either end of its roller. <strong>Side rollers</strong> also reach into a flower and pull out the bottom POLLEN. <strong>Deployable ramp</strong> wedges under a flower, and works like the Ground intake while folded. The mount is <strong>FRONT</strong>, <strong>BACK</strong>, <strong>SIDES</strong> or <strong>FRONT+BACK</strong>, and each open edge cuts into the largest chassis the builder allows. A ramp folds down on one edge only.</li>
+<li><strong>Feed:</strong> <strong>POLLEN only</strong> has nothing to sort. <strong>POLLEN + NECTAR</strong> also takes the opponent’s NECTAR, because a roller cannot see colour, and offers a sorter: <strong>No sorter</strong>, <strong>Auto-reverse</strong>, <strong>Pass-through</strong> or <strong>NECTAR bar</strong>. A ramp doubles as its own bar.</li>
+<li><strong>Launcher:</strong> <strong>Single turret</strong> aims itself and fires what the intake took. <strong>Double turret</strong> has one POLLEN and one NECTAR turret, so its intake must take both. <strong>Dumper</strong> heaves the whole hopper, you turn to aim, and it lobs from up to 36 in away. <strong>Fixed shooter</strong> turns the robot onto the hive while you hold Shoot, then sets its own hood and flywheel for the range. Turrets pick a cell on the chassis map; a dumper or fixed shooter picks a firing edge.</li>
 <li><strong>Flower scoring:</strong> <strong>None</strong> or a box tube. Only a box tube can score a flower. It adds 1.5 lb to the minimum mass and needs its own cell, clear of the launcher.</li>
+</ul>
+
+<h2 id="sandbox">Sandbox robots</h2>
+<p>A standard robot is a handful of choices and plays everywhere. To match a real robot more closely, set <strong>Robot type</strong> to <strong>Sandbox</strong>. A sandbox robot plays Solo practice, Free drive, custom rooms and LAN, but not ranked or records. It adds:</p>
+<ul>
+<li><strong>Shot</strong> in DECODE and BIOBUZZ: backspin, low spin, topspin or deflector. Spin bends the flight, and the robot allows for it when it aims.</li>
+<li><strong>Hood travel</strong> from 20 to 85 degrees, down to a single angle.</li>
+<li><strong>Turret travel:</strong> continuous, or limited with a stop on each side. If the goal is past a stop, holding Shoot turns the robot until the turret reaches it.</li>
+<li><strong>Mass</strong> from 8 to 42 lb.</li>
+<li><strong>Measured numbers</strong> in place of the calculated ones, such as top speed, acceleration, turn rate and the time between shots.</li>
 </ul>
 
 <h2 id="driving-panel">The Driving panel</h2>

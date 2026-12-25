@@ -331,8 +331,14 @@ export const SIM_VERSION = 7;
  *      takes a contact skin like every other robot shape (`cylinderDesc`): solved at zero
  *      distance against a field static, it now and then got a reversed contact inches deep that
  *      threw the robot up and sideways. 2026-12-16, `alpha`.
+ *  16  BIOBUZZ, a standard robot's intake is open at its ends: the two side arms no longer reach the
+ *      tiles for an element (`bbRobotSolids`, `chassis3dShapes`), so one met on a strafe rolls in
+ *      under the end of the bar and is walked to the middle (`bbIntakeAct`: it grips past the bar's
+ *      end, moves with the bar's own point rather than the chassis's centre, and holds an element
+ *      crossing at up to `BB_INTAKE_CROSS_MAX`). Walls, robots and the field meet the same planes. An
+ *      imported robot keeps its CAD's plates and the old grip. 2026-12-25, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 16).
+ *  LEDGER NOTES (comment only; the next patch is 17).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -348,7 +354,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 15;
+export const SIM_PATCH = 16;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */
@@ -2146,6 +2152,9 @@ export const FLY_DEFAULT_FEED_S = 0.2;
 export const FLY_EXIT_MAX = 450;
 /** DECODE's FIXED HOOD range, degrees above level. 80 is the adjustable hood's own ceiling
  * (`LAUNCH_ANGLE_MAX`); below 20 nothing rises 27 in to the opening. */
+/** a SANDBOX robot's turret turns at this unless it is tuned (`ImportTuning.turretSlew`), deg/s: BIOBUZZ's
+ *  own turret rate. A standard DECODE turret is on its aim at once and reads nothing here. */
+export const SANDBOX_TURRET_SLEW_DEG = 400;
 export const DECODE_HOOD_MIN_DEG = 20;
 export const DECODE_HOOD_MAX_DEG = 80;
 /** the hood an adjustable-speed-only solve falls back to when no angle reaches the goal: the
@@ -3313,13 +3322,13 @@ export const ROBOT_PRESETS: readonly RobotSpec[] = [
    *  · drive: skid-steer, two 312-rpm gearmotors (19.2:1) on 96-mm wheels, two driven and two
    *    omni ⇒ `tank`; `driveRpm` = π·(96/25.4)·312/60 = 61.7 in/s ÷ (`SPEED_PER_RPM` 0.20367 ·
    *    1.06 tank) = 286, the BIOBUZZ kit card's own conversion.
-   *  · launcher: no turret — the robot turns to aim ⇒ `launcher: 'fixed'`. One 1:1 motor
-   *    (6000 rpm, 28 PPR) driving two 96-mm wheels at LAUNCHER_TARGET_VELOCITY 1125 ticks/s =
-   *    2411 rpm, at any range ⇒ flywheel `fixed` [2411], 96 mm. The feeder (two continuous
-   *    servos) runs FEED_TIME 0.20 s a shot, and only above LAUNCHER_MIN_VELOCITY 1075
-   *    (`FLY_FEED_MIN_FRAC`).
-   *  · hood: fixed polycarbonate ramps; the guide exits at 90° (measured on the CAD), flown at the
-   *    effective `DECODE_KIT_HOOD_DEG` (see there: the flight stage has no spin).
+   *  · launcher: no turret — the robot turns to aim ⇒ `launcher: 'fixed'`, and that is all the card
+   *    says. The kit itself runs one 1:1 motor (6000 rpm, 28 PPR) and two 96-mm wheels at
+   *    LAUNCHER_TARGET_VELOCITY 1125 ticks/s = 2411 rpm at any range, with a 0.20-s feed, under fixed
+   *    polycarbonate ramps (`DECODE_KIT_HOOD_DEG`). Until 2026-12-25 the card carried those numbers.
+   *    A standard robot's launcher solves its own hood and wheel speed (`standardizeSpec` strips both),
+   *    so a card that kept them never read as selected, and drove by them until the next edit. They are a
+   *    sandbox robot's to set.
    *  · INTAKE: none — the human player loads it by hand in the LOADING ZONE (`intake: 'none'`,
    *    `handLoad`, G432). The launcher end is the robot's front: its autonomous starts with that
    *    end against the goal.
@@ -3330,7 +3339,7 @@ export const ROBOT_PRESETS: readonly RobotSpec[] = [
    *    the card sits ON the floor, with `flywheelInertia` 0 to keep it there.
    *  · RELEASE POINT: a standard fixed launcher releases at the turret's point (a sixth of the
    *    length behind the centre, `LAUNCH_HEIGHT` 12 in); the kit's is 13.0 in up and 3.2 in behind
-   *    its front. The effective hood is calibrated from the sim's point.
+   *    its front.
    *  · Width 16 is APPROX (the skid-steer's CAD file is cut off at the source; the mecanum
    *    variant's 17.8 in is across its wider wheels).
    */
@@ -3338,8 +3347,7 @@ export const ROBOT_PRESETS: readonly RobotSpec[] = [
     name: 'StarterBot', teamName: 'Kit robot · tank', teamNumber: 0,
     length: 17, width: 16, intake: 'none', massLb: 22, drivetrain: 'tank',
     driveRpm: 286, flywheelInertia: 0, canSort: false, assists: PRESET_ASSISTS,
-    launcher: 'fixed', hoodDeg: DECODE_KIT_HOOD_DEG,
-    flywheel: { mode: 'fixed', rpm: [2411], wheelMm: 96, feedS: 0.2 },
+    launcher: 'fixed',
   },
 ] as const;
 

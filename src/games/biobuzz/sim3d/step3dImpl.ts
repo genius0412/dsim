@@ -1,3 +1,4 @@
+import { spinStep } from '../../../sim/sandbox';
 import type { RobotCommand, Vec2, World } from '../../../types';
 import { updateRobot, type DriveWrench } from '../../../sim/robot';
 import { robotsEnabled } from '../../../sim/match';
@@ -108,6 +109,12 @@ export function step3d(world: World, dt: number, commands: Map<number, RobotComm
   // ...and the pre-solve velocity snapshot squareUpRobotsWalls needs at stage 8b -- see the
   // header. Nothing between here and readback (8) writes r.vel's JSON.
   const preVels3d = new Map<number, Vec2>(world.robots.map((r) => [r.id, { x: r.vel.x, y: r.vel.y }]));
+
+  // 4b. SPIN on a sandbox robot's shot (`spinStep`): a change of velocity on the JSON, which the sync
+  // below hands to the body like any other edit. Nothing else in the air carries one.
+  for (const b of world.balls) {
+    if (b.state.kind === 'flight' && b.state.spin) b.vz = spinStep(b.vel, b.vz, b.state.spin, dt);
+  }
 
   // 5. sync the persistent 3D world to this tick's JSON.
   const engine = engineFor(world);

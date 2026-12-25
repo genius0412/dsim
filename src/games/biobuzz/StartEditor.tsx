@@ -276,7 +276,7 @@ export function BiobuzzStartEditor({
         </div>
 
         <div className="ds-startpos-tools">
-          <label className="ds-startpos-toggle" title="When on, the robot follows your cursor along the legal band as you drag. Off = free placement (illegal poses aren't saved).">
+          <label className="ds-startpos-toggle" title="On: a drag stays inside the legal band. Off: place it anywhere; an illegal pose isn’t saved.">
             <input type="checkbox" checked={snapOn} onChange={(e) => setSnapOn(e.target.checked)} />
             <span>Snap to legal</span>
           </label>

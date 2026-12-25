@@ -15,7 +15,7 @@ import { worldHash } from '../../src/net/checksum';
 import { bbScoreWorld } from '../../src/games/biobuzz/score';
 import { bbFootprint, bbMouths, bbSolveShot, mouthAxes } from '../../src/games/biobuzz/robot';
 import { robotExtents } from '../../src/sim/physics';
-import { chassis3dShapes, chassis3dPocketShapes, chassis3dReachShapes, chassis3dPlanEnvelope, __setLegacyPrismForTests, GROUP_POCKET } from '../../src/games/biobuzz/sim3d/bodies';
+import { chassis3dArmShapes, chassis3dShapes, chassis3dPocketShapes, chassis3dReachShapes, chassis3dPlanEnvelope, __setLegacyPrismForTests, GROUP_POCKET } from '../../src/games/biobuzz/sim3d/bodies';
 import { solveShotPath } from '../../src/games/biobuzz/shotPath';
 import {
   BB3_CHASSIS_TOP_Z,
@@ -615,24 +615,18 @@ export function sim3dChecks(check: Check): void {
     }
   }
 
-  // ---- the SIDE of the intake is an obstacle, not a mouth (owner item 7, 2026-09-19) --------
+  // ---- a grip at the END of the bar never turns the robot (owner item 7, 2026-09-19) ---------
   /**
    * "If the side of the intake comes in contact with a pollen very gently, then a very weird
    * behavior happens where the pollen and the robot are stuck together and the robot turns by
    * itself."
    *
-   * ⚠️ THIS IS THE LANE THE BUG LIVED IN. `bbIntakeAct`'s lateral window was `half + er`, so an
-   * element whose CENTRE sat up to one radius OUTBOARD of the roller's end — on the far side of
-   * the side plate `bbRobotSolids` makes solid — was gripped and commanded `DRAW_IN ·
-   * CENTRE_FRAC` (50.4 in/s) straight INTO that plate, every tick. In 2D a ground element cannot
-   * push a robot, so it merely sat there; here it is a real dynamic body against a real collider,
-   * and that injected momentum was delivered to the chassis at an OFF-CENTRE point. MEASURED,
-   * robot parked, no command but the intake: heading drifted **0.335 rad (19.2°) in 6.7 s** at a
-   * steady −0.035 rad/s, the chassis walked 1.6 in, and the element was dragged 5.1 in along with
-   * it. The same scene with the intake OFF drifted 0.001 rad, which is what this check pins to.
-   *
-   * The sweep covers the whole band an element can rest in against the plate, because the failure
-   * was at every offset in it. It also BACKS AWAY at the end: a gripped element followed the robot.
+   * ⚠️ THIS IS THE LANE THE BUG LIVED IN. The grip reached past the bar's end into a side plate that
+   * was solid to an element, and commanded it 50.4 in/s into that plate every tick. Here that is a
+   * real body against a real collider, so the momentum went to the chassis at an OFF-CENTRE point:
+   * parked, no command but the intake, the heading drifted 0.335 rad in 6.7 s. The first fix stopped
+   * gripping there. From `SIM_PATCH` 16 the plate is open to an element and the grip is back, so the
+   * same scene has to TAKE the element and still not turn the robot (0.001 rad with the intake off).
    */
   {
     for (const frac of [0.3, 0.6, 0.9] as const) {
@@ -664,13 +658,10 @@ export function sim3dChecks(check: Check): void {
         step3d(w, 1 / 60, new Map([[0, cmd({ intake: true })]]));
         worstDrift = Math.max(worstDrift, Math.abs(wrapAngle(r.heading - h0)));
       }
-      const stuck = ball.state.kind !== 'ground';
-      for (let t = 0; t < 90; t++) step3d(w, 1 / 60, new Map([[0, cmd({ driveY: -0.5 })]]));
-      const sep = Math.hypot(ball.pos.x - r.pos.x, ball.pos.y - r.pos.y);
       check(
-        `intake side: a POLLEN against the side plate (+${frac}r outboard) is pushed, not gripped — no free yaw`,
-        !stuck && worstDrift < 0.01 && sep > 40,
-        `state=${ball.state.kind} worst drift ${worstDrift.toFixed(5)} rad (was 0.335 before the fix) · separation ${sep.toFixed(1)}in`,
+        `intake side: a POLLEN at the end of the bar (+${frac}r outboard) is taken with no free yaw`,
+        ball.state.kind === 'held' && worstDrift < 0.01,
+        `state=${ball.state.kind} worst drift ${worstDrift.toFixed(5)} rad (was 0.335 before the first fix)`,
       );
     }
   }
@@ -798,7 +789,7 @@ export function sim3dChecks(check: Check): void {
     };
 
     // THE COMPOUND'S OUTER PLAN ENVELOPE IS STILL `robotExtents`. This is the whole safety
-    // argument for opening the mouth: the arm tips and the lintel end exactly where the single
+    // argument for opening the mouth: the lintel, the filler and the arms end exactly where the single
     // cuboid ended, so wall contact, the wall-flush start pose and start legality cannot have
     // moved — and since 2026-09-21 it is also the bound a MECHANISM shape is clamped into
     // (`chassis3dMechShapes`), so a drawn turret head that overhangs its own rail is drawn
@@ -868,7 +859,8 @@ export function sim3dChecks(check: Check): void {
       const body = robotBodyOf(engineFor(w), 0)!;
       const h = bbHeightNow(w, w.robots[0].spec);
       const shapes = chassis3dShapes(w.robots[0].spec, h);
-      const pockets = chassis3dPocketShapes(w.robots[0].spec, h);
+      // the element-transparent half: the filler of each mouth, then its two side arms
+      const pockets = [...chassis3dPocketShapes(w.robots[0].spec, h), ...chassis3dArmShapes(w.robots[0].spec, h)];
       const all = [...shapes, ...pockets];
       let bad = '';
       for (let i = 0; i < body.numColliders(); i++) {
@@ -894,7 +886,7 @@ export function sim3dChecks(check: Check): void {
       }
       check(
         'corner 3d: every chassis box is a cuboid at its stated outer surface, edge-broken, and the pocket fillers carry the element filter',
-        body.numColliders() === all.length && pockets.length === bbMouths(w.robots[0].spec).length && bad === '',
+        body.numColliders() === all.length && pockets.length === 3 * bbMouths(w.robots[0].spec).length && bad === '',
         `colliders=${body.numColliders()} shapes=${shapes.length}+${pockets.length} mouths=${bbMouths(w.robots[0].spec).length} ${bad}`,
       );
       disposeEngineFor(w);

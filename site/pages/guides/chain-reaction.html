@@ -7,9 +7,9 @@ schema: article
 updated: 2026-11-27
 -->
 <h1>Chain Reaction in DSIM</h1>
-<p class="lede">Chain Reaction is not a FIRST Tech Challenge game. It is the Unofficial FTC Discord's CAD Competition game, and DSIM carries a rough, for-fun approximation of it. This page describes that approximation.</p>
+<p class="lede">Chain Reaction is not a FIRST Tech Challenge game. It is the Unofficial FTC Discord’s CAD Competition game, and DSIM carries a rough, for-fun approximation of it. This page describes that approximation.</p>
 
-<aside class="note">Chain Reaction in DSIM is for fun. Robots here do not drive, shoot or score like the real ones will, so do not base CAD decisions on it. DSIM is an independent project. It is not affiliated with, sponsored by or endorsed by FIRST, including FIRST Tech Challenge, or by any of their partners. DSIM does not reproduce the competition's rules, so read the competition's own manual for them. The first time you open Play with Chain Reaction loaded, a dialog says much the same.</aside>
+<aside class="note">Chain Reaction in DSIM is for fun. Robots here do not drive, shoot or score like the real ones will, so do not base CAD decisions on it. DSIM is an independent project. It is not affiliated with, sponsored by or endorsed by FIRST, including FIRST Tech Challenge, or by any of their partners. DSIM does not reproduce the competition’s rules, so read the competition’s own manual for them. The first time you open Play with Chain Reaction loaded, a dialog says much the same.</aside>
 
 <h2 id="a-match">A match from countdown to final score</h2>
 <p>You pick a mode from Play and start. After the countdown the timer panel moves through PRE-MATCH, AUTONOMOUS, TRANSITION, DRIVER-CONTROLLED and END GAME, the same phase names as the other games. Robots can move only in AUTONOMOUS and DRIVER-CONTROLLED, and you drive yourself through both. The bar shows MATCH OVER until the field has come to rest, then FINAL.</p>
@@ -27,7 +27,7 @@ updated: 2026-11-27
 
 <h2 id="terrain">Beams and ground clearance</h2>
 <p>A robot drags only while one of its four wheels is actually on a beam. A robot straddling a beam with all four wheels down rolls over it without drag, and crossing it square is two separate bumps, front axle then rear. Raising your ground clearance lets you cross a beam, but it raises the centre of gravity, which makes the robot slower to respond. Swerve is penalised more than the others, because tall modules tip and scrub. A raised centre of gravity does not weaken your pushing force in the sim, only your speed and turn rate.</p>
-<p>A strafing mecanum robot is stopped by a beam instead of dragged over it, because a mecanum wheel's small rollers cannot climb the tube sideways. Tank, swerve and X-drive are not blocked this way. The beam is drawn taller than it is, with a bob and shudder as a robot crosses. That is cosmetic: the physics uses the real height.</p>
+<p>A strafing mecanum robot is stopped by a beam instead of dragged over it, because a mecanum wheel’s small rollers cannot climb the tube sideways. Tank, swerve and X-drive are not blocked this way. The beam is drawn taller than it is, with a bob and shudder as a robot crosses. That is cosmetic: the physics uses the real height.</p>
 
 <h2 id="robot">The robot and the builder</h2>
 <p>The general trade-offs are in <a href="/guides/building-a-robot">building a robot</a>. The Chain Reaction choices are:</p>
@@ -35,7 +35,7 @@ updated: 2026-11-27
 <li><strong>Shooter:</strong> Turret shooter, Twin turret, Drum shooter or Dumper. A turret aims itself, with a limited slew rate, so a sudden shove can make shots miss while it catches up. A Twin turret is only slightly faster and holds less. A Drum shooter streams single particles from a random spot along its rollers. A Dumper throws the whole hopper at once at short range. The Drum and the Dumper aim by turning the robot. All of them lead the target, because a launched particle inherits the chassis velocity.</li>
 <li><strong>Shooter mount:</strong> turrets can sit at any of nine chassis positions. A Drum or a Dumper fires over one of four edges: FRONT, BACK, LEFT or RIGHT.</li>
 <li><strong>Intake:</strong> a Sweeper, mounted FRONT, BACK, SIDES or FRONT+BACK. The drawn bars are the pickup area, and the mount also changes the collision footprint.</li>
-<li><strong>Catalyst:</strong> Claw arm, Claw + catapult, Turret claw or Rail turret claw, each with a different reach and speed. The arm's usable reach depends on how small you build the chassis.</li>
+<li><strong>Catalyst:</strong> Claw arm, Claw + catapult, Turret claw or Rail turret claw, each with a different reach and speed. The arm’s usable reach depends on how small you build the chassis.</li>
 <li><strong>Ground clearance</strong> and <strong>Ball storage</strong> sliders. The storage cap is derived from the footprint, the shooter type and the intake mount.</li>
 </ul>
 <p>Start poses are TOP or BOTTOM roles, meaning which Lab corner, and a canvas editor places the robot with live legality feedback.</p>
@@ -54,7 +54,7 @@ updated: 2026-11-27
 <p>When a shot misses the accelerator, a person on a real field would pick the particle up and throw it back in. The sim does that for you: missed particles are retrieved and returned to play. Firing and intake have optional Auto fire and Auto intake assists in the Driving panel. Turretless shooters also turn the robot toward the goal while you hold fire, and this assist is always on.</p>
 
 <h2 id="fouls">Fouls the sim calls</h2>
-<p>Only two contact fouls are called, both credited to the other alliance. The HUD names them by code: <code>G06</code> for contacting an opponent that is entirely in its own half during AUTONOMOUS, and <code>G05</code> for contacting an opponent that is ascending during END GAME. Each fires once when contact starts and again if it is re-entered. Other rules are either built into the geometry, so they cannot be broken, or not modelled. The competition's own manual is the authority.</p>
+<p>Only two contact fouls are called, both credited to the other alliance. The HUD names them by code: <code>G06</code> for contacting an opponent that is entirely in its own half during AUTONOMOUS, and <code>G05</code> for contacting an opponent that is ascending during END GAME. Each fires once when contact starts and again if it is re-entered. Other rules are either built into the geometry, so they cannot be broken, or not modelled. The competition’s own manual is the authority.</p>
 
 <h2 id="not-modelled">What is not modelled or is simplified</h2>
 <ul>

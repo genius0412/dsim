@@ -6,6 +6,7 @@ import { checkGoalEntry } from './goal';
 import { collideBallRect, collideBallStatic, driveIntent, stepFlightBall } from './physics';
 import { decodeImportLaunchZ, decodeImportTurret } from './importedMech';
 import { flyExitSpeed, flyPlannedSpeed } from './flywheel';
+import { shotPower, shotSpin, solveSpun, turretStopTurn } from './sandbox';
 import { fixedAimTurn } from './aimTurn';
 
 /**
@@ -27,7 +28,7 @@ import { fixedAimTurn } from './aimTurn';
 
 /** does this spec have any part of a fixed shot? `false` = today's turret, byte-identically */
 export function decodeShotSpecial(spec: RobotSpec): boolean {
-  return spec.launcher === 'fixed' || spec.hoodDeg !== undefined || spec.flywheel !== undefined;
+  return spec.launcher === 'fixed' || spec.hoodDeg !== undefined || spec.flywheel !== undefined || spec.sandbox !== undefined;
 }
 
 /** is the launcher bolted to the chassis? */
@@ -60,9 +61,18 @@ function muzzleAt(r: RobotState, heading: number): Vec2 {
 
 /** the exact minimum-speed arc — `robot.ts`'s `solveShot`, restated so this file does not reach
  * back into the turret path it must leave alone */
-function minSpeedShot(dd: number, dh: number): { speed: number; angle: number } {
+function minSpeedShot(dd: number, dh: number, vmax: number): { speed: number; angle: number } {
   const reach = hyp(dd, dh);
-  return { speed: Math.min(Math.sqrt(C.GRAVITY * (dh + reach)), C.LAUNCH_MAX_SPEED), angle: datan2(dh + reach, dd) };
+  return { speed: Math.min(Math.sqrt(C.GRAVITY * (dh + reach)), vmax), angle: datan2(dh + reach, dd) };
+}
+
+/** the speed that reaches from a hood held at `th`, or the least-speed arc's when none does */
+function atAngle(th: number, dd: number, dh: number, vmax: number): { speed: number; angle: number } {
+  const c = dcos(th);
+  const s = dsin(th);
+  const den = 2 * c * c * (dd * (s / c) - dh);
+  const v = den > 0 ? Math.min(Math.sqrt((C.GRAVITY * dd * dd) / den), vmax) : minSpeedShot(dd, dh, vmax).speed;
+  return { speed: v, angle: th };
 }
 
 /**
@@ -71,11 +81,22 @@ function minSpeedShot(dd: number, dh: number): { speed: number; angle: number } 
  * plan around the setpoint; the release itself leaves at what the wheel is actually doing
  * (`decodeFixedRelease`).
  */
-export function decodePlannedShot(r: RobotState, d: number): { speed: number; angle: number } {
-  const lz = decodeLaunchZ(r.spec);
-  const dh = C.GOAL_OPENING_Z - lz;
+export function decodePlannedShot(r: RobotState, d: number): { speed: number; angle: number; t?: number } {
+  const dh = C.GOAL_OPENING_Z - decodeLaunchZ(r.spec);
   const dd = Math.max(d, 0.5);
-  const hood = r.spec.hoodDeg;
+  const sb = r.spec.sandbox;
+  if (!sb) return plannedArc(r, dd, dh, C.LAUNCH_MAX_SPEED);
+  // A SANDBOX ROBOT: the same plan through its own hood travel, its top speed and its spin. A wheel at
+  // one speed under a hood at one angle has nothing left to solve, spin or no spin
+  const vmax = shotPower(r.spec, C.LAUNCH_MAX_SPEED);
+  if (r.spec.flywheel && (r.spec.hoodDeg !== undefined || (sb.hood && sb.hood.min === sb.hood.max))) return plannedArc(r, dd, dh, vmax);
+  return solveSpun(dd, dh, shotSpin(r.spec), (at) => plannedArc(r, dd, at, vmax));
+}
+
+/** `decodePlannedShot` with no spin, for a target `dh` above the muzzle */
+function plannedArc(r: RobotState, dd: number, dh: number, vmax: number): { speed: number; angle: number } {
+  const travel = r.spec.sandbox?.hood;
+  const hood = r.spec.hoodDeg ?? (travel && travel.min === travel.max ? travel.min : undefined);
   if (r.spec.flywheel) {
     const v = flyPlannedSpeed(r);
     if (hood !== undefined) return { speed: v, angle: (hood * Math.PI) / 180 };
@@ -85,28 +106,27 @@ export function decodePlannedShot(r: RobotState, d: number): { speed: number; an
     // its longest throw so the shot falls honestly short.
     const g = C.GRAVITY;
     const disc = v * v * v * v - g * (g * dd * dd + 2 * dh * v * v);
-    const lo = (C.DECODE_HOOD_MIN_DEG * Math.PI) / 180;
-    const hi = (C.DECODE_HOOD_MAX_DEG * Math.PI) / 180;
+    const lo = ((travel?.min ?? C.DECODE_HOOD_MIN_DEG) * Math.PI) / 180;
+    const hi = ((travel?.max ?? C.DECODE_HOOD_MAX_DEG) * Math.PI) / 180;
     if (disc >= 0) {
       const high = datan2(v * v + Math.sqrt(disc), g * dd);
       if (high <= hi) return { speed: v, angle: Math.max(high, lo) };
       const low = datan2(v * v - Math.sqrt(disc), g * dd);
       return { speed: v, angle: clamp(low, lo, hi) };
     }
-    return { speed: v, angle: (C.DECODE_HOOD_FALLBACK_DEG * Math.PI) / 180 };
+    return { speed: v, angle: clamp((C.DECODE_HOOD_FALLBACK_DEG * Math.PI) / 180, lo, hi) };
   }
   if (hood !== undefined) {
     // FIXED HOOD, SOLVED SPEED: v² = g·d² / (2·cos²θ·(d·tanθ − dh)). Too close for the hood to
     // reach the opening at all (d·tanθ ≤ dh) has no answer; it throws the min-speed arc's speed
     // at its own angle and misses, which is what a speed table read past its end does.
-    const th = (hood * Math.PI) / 180;
-    const c = dcos(th);
-    const s = dsin(th);
-    const den = 2 * c * c * (dd * (s / c) - dh);
-    const v = den > 0 ? Math.min(Math.sqrt((C.GRAVITY * dd * dd) / den), C.LAUNCH_MAX_SPEED) : minSpeedShot(dd, dh).speed;
-    return { speed: v, angle: th };
+    return atAngle((hood * Math.PI) / 180, dd, dh, vmax);
   }
-  return minSpeedShot(dd, dh);
+  const free = minSpeedShot(dd, dh, vmax);
+  if (!travel) return free;
+  // an adjustable hood with stops of its own: past one, the speed is solved at the stop
+  const at = clamp(free.angle, (travel.min * Math.PI) / 180, (travel.max * Math.PI) / 180);
+  return at === free.angle ? free : atAngle(at, dd, dh, vmax);
 }
 
 /**
@@ -128,11 +148,11 @@ export function decodeFixedAim(r: RobotState, vel: Vec2 = r.vel): { yaw: number;
   let tx = g.x;
   let ty = g.y;
   let yaw = 0;
-  let sol = { speed: 0, angle: 0 };
+  let sol: { speed: number; angle: number; t?: number } = { speed: 0, angle: 0 };
   for (let i = 0; i < 4; i++) {
     const m = muzzleAt(r, fixed ? heading : r.heading);
     sol = decodePlannedShot(r, hyp(tx - m.x, ty - m.y));
-    const t = hyp(g.x - m.x, g.y - m.y) / Math.max(sol.speed * dcos(sol.angle), 1);
+    const t = sol.t ?? hyp(g.x - m.x, g.y - m.y) / Math.max(sol.speed * dcos(sol.angle), 1);
     tx = g.x - wv.x * t;
     ty = g.y - wv.y * t;
     yaw = datan2(ty - m.y, tx - m.x);
@@ -180,12 +200,13 @@ export function decodeShotEnters(
   vel: { x: number; y: number },
   vz: number,
   dt: number,
+  spin = 0,
 ): boolean {
   if (!(dt > 0)) return false;
   const b: Artifact = {
     id: -1,
     color: 'purple',
-    state: { kind: 'flight', target: alliance },
+    state: spin ? { kind: 'flight', target: alliance, spin } : { kind: 'flight', target: alliance },
     pos: { x: origin.x, y: origin.y },
     vel: { x: vel.x, y: vel.y },
     z,
@@ -214,7 +235,7 @@ export function decodeShotEnters(
 /** will THIS robot's release, made now, score in its own goal? */
 export function decodeFixedShotScores(r: RobotState, dt: number): boolean {
   const rel = decodeFixedRelease(r);
-  return decodeShotEnters(r.alliance, rel.origin, rel.z, rel.vel, rel.vz, dt);
+  return decodeShotEnters(r.alliance, rel.origin, rel.z, rel.vel, rel.vz, dt, shotSpin(r.spec));
 }
 
 /**
@@ -236,7 +257,13 @@ export function decodeFixedShotScores(r: RobotState, dt: number): boolean {
  */
 export function decodeFixedAimAssist(r: RobotState, cmd: RobotCommand, enabled: boolean, world: { simPatch?: number } = {}): RobotCommand | null {
   if (!enabled || !cmd.fire || !r.aimAssist || r.autoPathActive || r.passive) return null;
-  if (!decodeFixedLauncher(r.spec)) return null;
+  if (!decodeFixedLauncher(r.spec)) {
+    const past = turretStopTurn(r.spec, r.heading, decodeFixedAim(r).yaw);
+    if (past === 0) return null;
+    const turn = fixedAimTurn(r, past);
+    const fwd = clamp(((cmd.leftDrive ?? 0) + (cmd.rightDrive ?? 0)) / 2, -(1 - Math.abs(turn)), 1 - Math.abs(turn));
+    return { ...cmd, rotate: turn, leftDrive: fwd - turn, rightDrive: fwd + turn };
+  }
   const fwd0 = ((cmd.leftDrive ?? 0) + (cmd.rightDrive ?? 0)) / 2;
   if (!C.simPatchAtLeast(world, 4)) {
     // a replay recorded before `SIM_PATCH` 4: the P-controller dead-banded at the flat tolerance,

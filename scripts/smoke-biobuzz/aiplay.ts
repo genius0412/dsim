@@ -130,17 +130,23 @@ export function aiPlayChecks(check: Check): void {
 
   // ---- THEY PLAY ---------------------------------------------------------------------------
   /**
-   * A HARD bot, alone on the field against an idle robot, 3D, the whole match. Seed 7000 seats it
+   * A HARD bot, alone on the field against an idle robot, 3D, the whole match. Seed 7001 seats it
    * on the Forager (butterfly, dumper, Box Tube), so the match also exercises the dumper's stand
    * and the FLOWER plan. MEASURED (`npm run bench:ai`, 20 seeds, this build and every other):
-   * hard solo mean 240, worst 179; this seed 315, of which ~53 from the FLOWERS. The first
+   * hard solo mean 240, worst 179; seed 7000 then 315, of which ~53 from the FLOWERS. The first
    * policy's HARD solo was mean 62 and never above 91. The floor is 150: well clear of the old
    * driver's best, well under the new one's worst.
+   *
+   * 7000 → 7001 on 2026-12-25 (`SIM_PATCH` 16, the intake is open at its ends). The bots collect
+   * faster: over 7000–7019 the mean went 246 → 304. A bot that holds a TIP in the last seconds goes
+   * to fire it instead of parking (`chooseMode`), which 7000 now does, so its end points read 8. That
+   * choice is older than this change and is worth 20 against 5; it comes up in 6 of 20 matches now
+   * against 2. The bar did not move: 7001 is the same robot and parks at both ends.
    */
   {
-    const row = playBotMatch({ format: 'solo', blue: 'hard', red: 'idle', seed: 7000, physics: '3d', builds: 'bot' });
+    const row = playBotMatch({ format: 'solo', blue: 'hard', red: 'idle', seed: 7001, physics: '3d', builds: 'bot' });
     const blue = row.alliances.blue;
-    check('a HARD bot scores over 150 in a full 3D match alone (seed 7000)', blue.total >= 150, `${blue.total} pts, ${blue.tips} tips, flower ${blue.flowerPts}, ${stuckLine(row)}`);
+    check('a HARD bot scores over 150 in a full 3D match alone (seed 7001)', blue.total >= 150, `${blue.total} pts, ${blue.tips} tips, flower ${blue.flowerPts}, ${stuckLine(row)}`);
     check('…with the FLOWER plan paying (a Box Tube build places NECTAR in the last minute)', blue.flowerPts > 0, `flower ${blue.flowerPts}`);
     /**
      * …AND PLACED LAST. The plan used to start hoarding at 1:12 and placed from the 1:00 cue,

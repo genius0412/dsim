@@ -239,7 +239,7 @@ export function ScoreEditor({
   const save = async (): Promise<void> => {
     if (
       !window.confirm(
-        `Record this match as RED ${nextRed} — BLUE ${nextBlue}? ` +
+        `Record this match as RED ${nextRed}, BLUE ${nextBlue}? ` +
           `It changes ${match.participants.length === 1 ? 'the player’s' : 'every player’s'} match history, and they are told. ` +
           (refundOn
             ? `Rating given back: ${owed.map((x) => `${nameOf(x.p)} +${x.points}`).join(', ')}.`
@@ -376,8 +376,8 @@ export function ScoreEditor({
           re-rate it without re-rating everything after it for everyone involved. What it CAN
           do is give a wrongly-recorded loss back, which is what VALORANT and lichess do. */}
       <p className="rr-note">
-        Ratings are not recalculated. A player whose result gets better can be given back the
-        rating this match cost them, once. Nobody loses rating. Every player is told.
+        Ratings are not recalculated. A player whose result improves can get back the rating
+        this match cost them, once. Every player is told.
       </p>
 
       {/* a failed save in the error colour, not the success one (design review 09-11) */}

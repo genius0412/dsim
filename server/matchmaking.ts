@@ -494,7 +494,7 @@ export class Matchmaker {
         try {
           e.send({
             t: 'error',
-            message: 'You started a new search in another tab - this one was cancelled.',
+            message: 'You started a new search in another tab, so this one was cancelled.',
           });
         } catch {
           /* the socket went away; the entry is gone either way */

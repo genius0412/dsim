@@ -22,8 +22,8 @@ import { RobotCard } from './RobotCard';
 import { Menu } from './Menu';
 import { MatchAudio } from '../audio';
 import { ConsoleHead } from './ConsoleHead';
-import { isImportedSpec } from '../net/imported';
-import { standardRobotChoices } from '../settings';
+import { isUnrankedSpec } from '../net/unranked';
+import { strategyPicks } from '../settings';
 import { zeroPowerOf } from '../sim/zeroPower';
 
 /** beep once per second over the final STRAT_TICK_FROM seconds of the strategy
@@ -63,6 +63,9 @@ interface Props {
    * foot line says that instead of "it cancels".
    */
   competition?: { name: string; label: string } | null;
+  /** the room turned down a robot this seat asked for (`isRobotRefusal`): its sentence, shown over the
+   *  robots until the next pick. A new object per refusal. */
+  robotRefused?: { msg: string } | null;
 }
 
 /**
@@ -90,11 +93,15 @@ export function MatchStrategy({
   onLeave,
   ranked = true,
   competition = null,
+  robotRefused = null,
 }: Props) {
   // a competition window has the ranked gate and no ratings
   const rated = ranked && !competition;
   const [now, setNow] = useState(() => Date.now());
   const [building, setBuilding] = useState(false);
+  // the refusal the player has already answered with another pick
+  const [answered, setAnswered] = useState<{ msg: string } | null>(null);
+  const refused = robotRefused && robotRefused !== answered ? robotRefused.msg : null;
 
   useEffect(() => {
     const iv = window.setInterval(() => setNow(Date.now()), 250);
@@ -184,24 +191,37 @@ export function MatchStrategy({
   }, [startRole, me?.startIndex, me?.startPose, settings.startCat]);
 
   /**
-   * THE ACTIVE ROBOT IS AN IMPORT, and ranked refuses those (the server does, at the queue door
+   * THE ACTIVE ROBOT IS AN IMPORT OR A SANDBOX ROBOT, and ranked refuses those (the server does, at the queue door
    * and again on a re-pick). The room was queued with the last standard robot instead
    * (`standardRobotFor`), so this row says so and offers STANDARD robots only. A pick here must not
    * overwrite the imported robot the player has active, so it is remembered as the last standard
    * one and goes to the room, and the active robot is left alone.
+   *
+   * ⚠️ NO OTHER ROBOT EVER LEAVES THIS SCREEN (`offer`), and none is on it to pick: the row lists standard
+   * robots whatever is active, and the builder opens `standardOnly`. A room refuses one with an `error`,
+   * and every client from before `isRobotRefusal` reads that as its match being cancelled.
    */
-  const importedActive = isImportedSpec(settings.spec);
+  const unrankedActive = isUnrankedSpec(settings.spec);
 
   /** re-pick: swap to a saved robot (or any spec) — echoes to the server + persists */
   const pickSpec = (spec: RobotSpec): void => {
-    onSettingsChange(importedActive ? { ...settings, lastStandardSpec: spec } : { ...settings, spec });
-    lobby.update({ spec, assists: importedActive ? (spec.assists ?? settings.assists) : settings.assists });
+    if (isUnrankedSpec(spec)) return;
+    onSettingsChange(unrankedActive ? { ...settings, lastStandardSpec: spec } : { ...settings, spec });
+    offer(spec, unrankedActive ? (spec.assists ?? settings.assists) : settings.assists);
+  };
+  /** the one place a robot goes to the room from */
+  const offer = (spec: RobotSpec, assists: GameSettings['assists']): void => {
+    setAnswered(robotRefused);
+    lobby.update({ spec, assists });
   };
 
   /** the full builder edits settings.spec live; mirror every change to the server */
   const onBuilderChange = (next: GameSettings): void => {
+    // deleting the saved robot being driven moves to the next saved one, which may be a sandbox robot:
+    // the delete stands and the robot in this match stays
+    if (isUnrankedSpec(next.spec)) return onSettingsChange({ ...next, spec: settings.spec, assists: settings.assists });
     onSettingsChange(next);
-    lobby.update({ spec: next.spec, assists: next.assists });
+    offer(next.spec, next.assists);
   };
 
   const mySpec = me?.spec ?? settings.spec;
@@ -224,7 +244,12 @@ export function MatchStrategy({
       <div className="ds-console">
         <div className="ds-console-in">
           <ConsoleHead onBack={() => setBuilding(false)} backLabel="← Done" />
-          <Menu settings={settings} onChange={onBuilderChange} />
+          {refused && (
+            <p className="ds-hint err" role="alert">
+              {refused}
+            </p>
+          )}
+          <Menu settings={settings} onChange={onBuilderChange} standardOnly />
           <div className="ds-actions">
             <button className="ds-cta" onClick={() => setBuilding(false)}>
               DONE
@@ -427,9 +452,14 @@ export function MatchStrategy({
         {ranked && (
         <section className="ds-sec">
           <h2>Your robot</h2>
-          {importedActive && <p className="ds-hint">{competition ? 'Competitions use a standard robot.' : 'Ranked uses a standard robot.'}</p>}
+          {unrankedActive && <p className="ds-hint">{competition ? 'Competitions use a standard robot.' : 'Ranked uses a standard robot.'}</p>}
+          {refused && (
+            <p className="ds-hint err" role="alert">
+              {refused}
+            </p>
+          )}
           <div className="ds-opts robots">
-            {(importedActive ? standardRobotChoices(settings) : settings.savedRobots).map((r, i) => {
+            {strategyPicks(settings).map((r, i) => {
               const active =
                 r.length === mySpec.length &&
                 r.width === mySpec.width &&
@@ -452,7 +482,7 @@ export function MatchStrategy({
               );
             })}
             {/* the builder edits the ACTIVE robot, which is the import: not offered while it is */}
-            {!importedActive && (
+            {!unrankedActive && (
               <button className="ds-opt mini" onClick={() => setBuilding(true)}>
                 <span className="ot">Edit build</span>
               </button>

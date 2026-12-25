@@ -170,45 +170,14 @@ const MAX_PREDICT_LEAD = 40; // ticks
 const RAF_STALE_MS = 100;
 
 /**
- * HOW MANY RECONCILES AUTO WATCHES BEFORE IT DECIDES FULL IS TOO SLOW (plan §5's slip rule).
+ * HOW MANY RECONCILES ARE WATCHED BEFORE THE GAME SAYS PREDICTION IS SLOW HERE.
  *
  * Snapshots arrive at 30 Hz, so 90 of them is three seconds of evidence, and the verdict is the
- * MEDIAN of them, not the p95. The p95 of 60 is the third-worst reconcile in two seconds, and a
- * busy 3D page produces three GC pauses or a shader compile in that time on any machine — so a
- * fast desktop was being stepped down to Light for the rest of the match on noise (owner,
- * 2026-09-27: "even with great machines, prediction seems to default to light"). A machine that
- * genuinely cannot hold the budget misses it on most reconciles, which the median sees. Auto
- * steps down ONCE and then stops measuring — see `autoDropped`.
+ * MEDIAN of them, not the p95: a busy 3D page produces three GC pauses or a shader compile in two
+ * seconds on any machine, and a p95 called a fast desktop slow on that noise (owner, 2026-09-27).
+ * The mode is never changed by it (`notePredictionCost`).
  */
 const PREDICT_SLIP_WINDOW = 90;
-
-/**
- * HOW MANY TIMES AUTO RUNS THE FULL PROBE IN THE COUNTDOWN — one per frame, the FIRST thrown away.
- *
- * ⚠️ **THE FIRST RUN IS COLD, AND IT USED TO BE THE ONLY ONE.** Nothing has JIT-compiled the
- * predictor or touched its wasm yet, so the first forty-tick run cost 35–37 ms on a fast desktop
- * whose warm runs cost 4–7 ms — measured, three processes, every time. Against the 8 ms budget
- * that one number sent nearly every machine to Light. Now the first run warms the path and is
- * discarded, and the verdict is the BEST of the rest: the work is deterministic, so anything
- * slower than the fastest run is other load (a GC, the scene's shader compile), never the
- * reconcile itself — the same reason the PERF lane reads the minimum of many timings.
- */
-const AUTO_PROBE_RUNS = 6;
-
-/**
- * THE WORLD-STEP PROBE: how many real `step3d` ticks each countdown frame times, on a throwaway
- * copy of the match played as teleop with every robot driving and intaking — a quiet `pre` world
- * is asleep and would read far cheaper than a live one. The per-tick cost is scaled to the window
- * a reconcile actually replays (the lead, `WORLD_PROBE_MIN_WINDOW` at least) and judged against
- * `PREDICT_FULL_BUDGET_MS` like the predictor probe is. Measured on a fast desktop: 0.28 ms a
- * tick 1v1, 0.42 ms 2v2, so a 12-tick replay is 3.4–5 ms.
- */
-const WORLD_PROBE_TICKS = 8;
-
-const WORLD_PROBE_MIN_WINDOW = 12;
-/** ticks the probe world runs, untimed, before its first timed run: a freshly copied world has
- *  every element awake, which a settled match does not, and timing that overstated the cost */
-const WORLD_PROBE_SETTLE = 40;
 
 /**
  * The 3D predictor's shape, WITHOUT importing `sim3d/predict`.
@@ -812,38 +781,23 @@ export class GameController {
   // what makes `step3d` a cost the client never pays in a room, and it is why the reconcile
   // budget is 8 ms rather than the ~10 ms forty `step3d` calls measure.
 
-  /** the player's stored pick. `'auto'` until they choose otherwise; never overridden. */
-  private predictionPref: PredictionPref = 'auto';
-  /** what is actually RUNNING — `auto` resolved by the countdown probe, or by the slip rule. */
-  private predictionMode: PredictionMode = 'light';
+  /** the player's stored pick: Full until they choose otherwise, never overridden. */
+  private predictionPref: PredictionPref = 'full';
+  /** what is actually RUNNING: the pick, except where Balanced failed to build (`ensurePredictor`) */
+  private predictionMode: PredictionMode = 'full';
   /** the live predictor, or null (2D room, spectator, Off, or the chunk is not in hand yet). */
   private predictor: Predictor | null = null;
   /** which kind `this.predictor` is, so a mode change rebuilds and a repeat does not. */
   private predictorKind: PredictionMode | null = null;
-  /** Auto's probe stage: the world step first, then (only if that does not fit) the predictor */
-  private autoStage: 'world' | 'predictor' = 'world';
-  /** the throwaway world the world-step probe runs on (its own engine, disposed after) */
-  private probeWorld: World | null = null;
-  /** Auto has run its one probe for this match. */
-  private autoProbed = false;
-  /** what that probe measured, in ms — shown in the in-match panel, null before it runs. */
-  private autoProbeMs: number | null = null;
-  /** Auto has already stepped down to Light once. It does not step back up: a machine
-   *  that missed the budget under load will miss it again, and flapping is worse than Light. */
-  private autoDropped = false;
-  /** the countdown's probe runs so far, the first of them cold — see `AUTO_PROBE_RUNS` */
-  private autoProbeSamples: number[] = [];
+  /** the "prediction is slow on this machine" line has been said for this match */
+  private slowPredictionSaid = false;
   /** FULL (world tier): the predicted world's digest at each tick, and the bookkeeping for skips */
   private predictedDigests = new Map<number, WorldDigest>();
   private prevRemoteCmds = new Map<number, RobotCommand>();
   private snapsSinceResync = 0;
   /** how many snapshots agreed with the prediction and skipped the replay (read-out, tests) */
   skippedReconciles = 0;
-  /** the world-step probe's verdict (ms per reconcile), for the read-out */
-  private worldProbeMs: number | null = null;
-  /** the probe THREW, which is the one thing that still sends Auto to Light unmeasured */
-  private autoProbeFailed = false;
-  /** recent reconcile costs in ms (Full only), the window the slip rule takes a p95 over. */
+  /** recent reconcile costs in ms (Full and Balanced), the window `notePredictionCost` judges. */
   private reconcileMs: number[] = [];
   /**
    * THE INPUT CLOCK IN A PREDICTED 3D ROOM.
@@ -1165,15 +1119,15 @@ export class GameController {
           this.setPhysicsPending(false);
           // eslint-disable-next-line no-console
           console.warn('BIOBUZZ 3D physics failed to load for this match.', err);
-          this.world.events.push('Couldn’t load 3D physics — reload the page to rejoin this match.');
+          this.world.events.push('Couldn’t load 3D physics. Reload the page to rejoin this match.');
         },
       );
     }
     // PREDICTION (plan §5). Read once here and again on every change made anywhere in this tab
     // (Controls, the in-match connection panel), exactly like the view preference above. Inert
     // for a 2D room and for a spectator — see `predicted3d`.
-    this.resolvePredictionPref(getPredictionPref(), true);
-    this.unsubscribePredictionPref = subscribePredictionPref((p) => this.resolvePredictionPref(p, false));
+    this.adoptPredictionPref(getPredictionPref());
+    this.unsubscribePredictionPref = subscribePredictionPref((p) => this.adoptPredictionPref(p));
     this.prevPhase = this.world.match.phase;
     this.seedActionAudio();
     session?.onRestart(() => this.rebuildFromNet());
@@ -2436,7 +2390,7 @@ export class GameController {
     const was = t.step?.title ?? '';
     const more = t.advance();
     this.rebuildForTutorial();
-    if (completed && was) this.world.events.push(`STEP DONE — ${was.toUpperCase()}`);
+    if (completed && was) this.world.events.push(`STEP DONE: ${was.toUpperCase()}`);
     if (!more) {
       // FINISHED: the device flag is set here rather than on the way out of the screen, because
       // this is the moment it becomes true, and a player who closes the tab on the sign-off card
@@ -2635,9 +2589,6 @@ export class GameController {
       return;
     }
 
-    // AUTO's one measurement, taken in the countdown and nowhere else (plan §5).
-    this.maybeProbeAuto();
-
     // predict ahead in real time. HOW FAR is the lead controller's job: just enough that each
     // input reaches the room before the tick it is stamped for (`src/net/leadControl.ts`). It
     // gets there by running the accumulator a few percent fast or slow — never by stepping a
@@ -2789,33 +2740,10 @@ export class GameController {
     this.onSceneLoading?.(loading);
   }
 
-  /**
-   * ADOPT A STORED PREFERENCE. `auto` resolves at the countdown probe, so it starts as Light —
-   * the safe answer, and the one Auto falls back to anyway.
-   *
-   * `initial` distinguishes construction from a live change: the two differ only in the event
-   * log line Off earns, which is about a CHOICE and would be a strange thing to print at
-   * kickoff for a preference somebody set weeks ago... except that it is exactly then that it
-   * is useful. So both paths print it, once ever, and `initial` only decides whether the line
-   * can reach a log at all (there is no log before the first frame drains one — `netEvents` is
-   * drained in `frameLogic`, which has not run yet, so an early push simply waits).
-   */
-  private resolvePredictionPref(pref: PredictionPref, initial: boolean): void {
+  /** ADOPT A STORED PREFERENCE, at construction and on a live change alike. */
+  private adoptPredictionPref(pref: PredictionPref): void {
     this.predictionPref = pref;
-    if (pref === 'auto') {
-      // a live switch BACK to Auto re-arms the probe: the player has asked the game to decide
-      // again, and refusing to re-measure would leave them on whatever the last explicit pick was
-      if (!initial) {
-        this.autoProbed = false;
-        this.autoDropped = false;
-        this.autoProbeSamples = [];
-        this.autoProbeFailed = false;
-        this.autoStage = 'world';
-        this.disposeProbeWorld();
-      }
-      this.setPredictionMode(this.autoProbed ? this.predictionMode : 'light');
-      return;
-    }
+    this.slowPredictionSaid = false;
     this.setPredictionMode(pref);
   }
 
@@ -3058,127 +2986,11 @@ export class GameController {
   }
 
   /**
-   * AUTO'S ONE MEASUREMENT (plan §5), taken during the pre-match countdown.
-   *
-   * `probeFullReconcileMs` builds a real Full predictor, resets it to the real world and
-   * re-steps a real forty-tick window, which is the exact work a reconcile does — so the answer
-   * is about THIS machine and THIS match rather than about a synthetic benchmark. Under
-   * `PREDICT_FULL_BUDGET_MS` takes Full; anything else takes Light. Off is never chosen here.
-   *
-   * It runs in `pre` because that is the one moment in a match with nothing else happening and
-   * a guaranteed few seconds of it. A client that arrives past the countdown — a rejoin, a
-   * mid-match join — takes Light without probing: probing inside a live match would spend the
-   * budget it is trying to protect, at the worst possible time.
-   */
-  private maybeProbeAuto(): void {
-    if (this.autoProbed || this.predictionPref !== 'auto' || !this.predicted3d()) return;
-    if (this.world.match.phase !== 'pre') {
-      // past the countdown with the probe unfinished: a rejoin, a mid-match join, or a countdown
-      // that ended first. Decide on whatever was measured; with nothing, FULL (see below).
-      if (this.gotSnapshot) this.finishAutoProbe();
-      return;
-    }
-    if (!physics3dReady()) return; // still loading; the countdown is 3 s and this is idempotent
-    let ms = Number.POSITIVE_INFINITY;
-    try {
-      ms = this.autoStage === 'world'
-        ? this.probeWorldReconcileMs()
-        : physics3dImpl().probeFullReconcileMs(this.world, this.localRobotId, () => performance.now());
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.warn(`BIOBUZZ 3D prediction probe (${this.autoStage}) threw.`, err);
-      this.autoProbeFailed = true;
-      this.finishAutoProbe();
-      return;
-    }
-    this.autoProbeSamples.push(ms);
-    if (this.autoProbeSamples.length >= AUTO_PROBE_RUNS) this.finishAutoProbe();
-  }
-
-  /**
-   * ONE RUN OF THE WORLD-STEP PROBE (`WORLD_PROBE_TICKS`): the real game step on a throwaway copy
-   * of this match — its own 3D engine, built on the first run (which `finishAutoProbe` drops as
-   * the cold one) — played as a live match with every robot driving and intaking. Returns the cost
-   * of a reconcile at the window the lead controller is running.
-   */
-  private probeWorldReconcileMs(): number {
-    if (!this.probeWorld) {
-      const w = JSON.parse(JSON.stringify(this.world)) as World;
-      w.match.phase = 'teleop';
-      w.match.phaseTimeLeft = 100;
-      w.match.preCountdown = undefined;
-      this.probeWorld = w;
-      // built and settled on this, the cold run `finishAutoProbe` drops anyway
-      for (let i = 0; i < WORLD_PROBE_SETTLE; i++) this.mod.step(w, C.SIM_DT, new Map());
-    }
-    const w = this.probeWorld;
-    const tick = w.tick;
-    const cmds = new Map<number, RobotCommand>();
-    w.robots.forEach((r, i) => {
-      const a = tick / 30 + i;
-      cmds.set(r.id, { driveX: Math.sin(a) * 0.8, driveY: Math.cos(a) * 0.8, rotate: 0.2, leftDrive: 0.6, rightDrive: 0.6, intake: true, fire: false });
-    });
-    const t0 = performance.now();
-    for (let i = 0; i < WORLD_PROBE_TICKS; i++) this.mod.step(w, C.SIM_DT, cmds);
-    const perTick = (performance.now() - t0) / WORLD_PROBE_TICKS;
-    // a reconcile also restores one save and saves every other tick it replays (`saveForRollback`)
-    const s0 = performance.now();
-    physics3dImpl().saveEngineState(w, w.tick);
-    const save = performance.now() - s0;
-    const span = Math.max(WORLD_PROBE_MIN_WINDOW, (this.lead.target ?? 0) + 2);
-    return perTick * span + save * (span / 2 + 1);
-  }
-
-  private disposeProbeWorld(): void {
-    if (this.probeWorld) disposePhysics3dFor(this.probeWorld);
-    this.probeWorld = null;
-  }
-
-  /**
-   * Auto's verdict: the BEST warm probe run against the budget (`AUTO_PROBE_RUNS` says why the
-   * first run is dropped and why the best). With no warm run at all — the client arrived after
-   * the countdown, where probing would spend the very budget it protects — it takes FULL: the
-   * warm cost on an ordinary desktop is a fraction of the budget, most machines are that, and the
-   * slip rule steps a genuinely slow one down within seconds. Only a probe that THREW takes Light.
-   */
-  private finishAutoProbe(): void {
-    const warm = this.autoProbeSamples.slice(1).filter(Number.isFinite);
-    const best = warm.length ? Math.min(...warm) : null;
-    this.autoProbeSamples = [];
-    if (this.autoStage === 'world') {
-      this.disposeProbeWorld();
-      this.worldProbeMs = best;
-      // THE WORLD STEP FITS, or nothing was measured (a late join — the slip rule is the net):
-      // FULL, predicting everything
-      if (!this.autoProbeFailed && (best === null || best <= PREDICT_WORLD_BUDGET_MS)) {
-        this.autoProbed = true;
-        this.autoProbeMs = best;
-        this.setPredictionMode('full');
-        return;
-      }
-      // it does not fit here: measure the predictor next (the next frames of the countdown), or,
-      // past the countdown already, take it unmeasured for the same reason as above
-      this.autoStage = 'predictor';
-      this.autoProbeFailed = false;
-      if (this.world.match.phase === 'pre') return;
-    }
-    this.autoProbed = true;
-    this.autoProbeMs = best;
-    if (this.autoProbeFailed) this.setPredictionMode('light');
-    else this.setPredictionMode(best === null || best <= PREDICT_FULL_BUDGET_MS ? 'balanced' : 'light');
-  }
-
-  /**
-   * THE SLIP RULE (plan §5): if the reconciles cost more than the mode's budget in a match, Auto
-   * steps down ONE level and says so: Full → Balanced → Light.
-   *
-   * ⚠️ **ONLY WHEN THE MODE WAS AUTO'S TO PICK.** A player who chose Full explicitly keeps it,
-   * however slow it gets — the plan's words are "the player's explicit choice is never
-   * overridden", and silently undoing a setting somebody opened a menu to change is worse than
-   * a few dropped frames. The verdict is the MEDIAN of `PREDICT_SLIP_WINDOW` reconciles (~3 s at
-   * 30 Hz), so GC pauses cannot trigger it, and it never steps back up: a machine that missed the
-   * budget on most reconciles will miss it again, and a mode that flaps is worse than the cheaper
-   * one.
+   * WHEN PREDICTION IS TOO SLOW HERE, SAY SO, AND CHANGE NOTHING. The mode is the player's (owner:
+   * "Anything that is not FULL prediction is honestly unplayable. Make that default. Get rid of
+   * AUTO as an option."), so a slow machine gets one line per match naming the lighter setting
+   * instead of a switch it did not ask for. The verdict is the MEDIAN of `PREDICT_SLIP_WINDOW`
+   * reconciles (~3 s at 30 Hz), which GC pauses cannot move.
    */
   private notePredictionCost(ms: number): void {
     this.lastReconcileMs = ms;
@@ -3186,20 +2998,13 @@ export class GameController {
     const w = this.reconcileMs;
     w.push(ms);
     if (w.length > PREDICT_SLIP_WINDOW) w.shift();
-    if (this.autoDropped || this.predictionPref !== 'auto') return;
-    if (w.length < PREDICT_SLIP_WINDOW) return;
+    if (this.slowPredictionSaid || w.length < PREDICT_SLIP_WINDOW) return;
     const sorted = [...w].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)];
-    if (median <= (this.worldPredicted() ? PREDICT_WORLD_BUDGET_MS : PREDICT_FULL_BUDGET_MS)) return;
-    if (this.worldPredicted()) {
-      // the whole-field step does not fit this machine in THIS match: one level down
-      this.setPredictionMode('balanced');
-      this.netEvents.push('Prediction stepped down to Balanced. Full is too slow on this machine.');
-      return;
-    }
-    this.autoDropped = true;
-    this.setPredictionMode('light');
-    this.netEvents.push('Prediction stepped down to Light. Balanced is too slow on this machine.');
+    const full = this.worldPredicted();
+    if (median <= (full ? PREDICT_WORLD_BUDGET_MS : PREDICT_FULL_BUDGET_MS)) return;
+    this.slowPredictionSaid = true;
+    this.netEvents.push(`${full ? 'Full' : 'Balanced'} prediction is slow on this machine. ${full ? 'Balanced' : 'Light'} is in Settings › Network.`);
   }
 
   /**
@@ -3211,18 +3016,12 @@ export class GameController {
   getPredictionStats(): {
     pref: PredictionPref;
     mode: PredictionMode;
-    /** ms the Auto probe measured on this machine, or null (not Auto, or not probed yet) */
-    probeMs: number | null;
     /** the last reconcile's correction distance, inches */
     correctionIn: number;
     /** the last reconcile's cost, ms */
     reconcileMs: number;
     /** p95 reconcile cost over the recent window, or null before the window fills */
     reconcileP95: number | null;
-    /** Auto stepped down to Light this match */
-    stepped: boolean;
-    /** the world-step probe's verdict, ms per reconcile */
-    worldProbeMs: number | null;
   } | null {
     if (!this.predicted3d()) return null;
     const w = this.reconcileMs;
@@ -3234,12 +3033,9 @@ export class GameController {
     return {
       pref: this.predictionPref,
       mode: this.predictionMode,
-      probeMs: this.autoProbeMs,
       correctionIn: this.lastCorrection,
       reconcileMs: this.lastReconcileMs,
       reconcileP95: p95,
-      stepped: this.autoDropped,
-      worldProbeMs: this.worldProbeMs,
     };
   }
 
@@ -3710,7 +3506,7 @@ export class GameController {
           this.saveForRollback();
         }
       }
-      // FULL's world tier is measured like the predictor is — the slip rule reads it. From the
+      // FULL's world tier is measured like the predictor is — `notePredictionCost` reads it. From the
       // adopt, because the rollback's restore happens there.
       if (this.worldPredicted()) this.notePredictionCost(performance.now() - tAdopt);
     }
@@ -3800,22 +3596,15 @@ export class GameController {
     this.turretSmooth = { yaw: 0, yaw2: 0 };
     clearTickPoses(this.tickPoses);
     this.clearElementSmoothing();
-    // A REMATCH IS A NEW MATCH, so it gets a new probe and a new slip window. The predictor is
+    // A REMATCH IS A NEW MATCH, so it gets a new cost window. The predictor is
     // dropped rather than reset: `reset` re-seats bodies against a world, and the world it was
     // built from has just been replaced.
     this.predictTick = 0;
     this.lastCorrection = 0;
     this.reconcileMs.length = 0;
-    this.autoProbed = false;
-    this.autoProbeMs = null;
-    this.autoDropped = false;
-    this.autoProbeSamples = [];
-    this.autoProbeFailed = false;
-    this.autoStage = 'world';
-    this.worldProbeMs = null;
-    this.disposeProbeWorld();
+    this.slowPredictionSaid = false;
     this.disposePredictor();
-    if (this.predictionPref === 'auto') this.predictionMode = 'light';
+    this.predictionMode = this.predictionPref;
     this.seedActionAudio();
     this.toasts = [];
   }

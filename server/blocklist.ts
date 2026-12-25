@@ -27,6 +27,10 @@
  *            a substring match on them is the classic false positive every such filter ships.
  *   *word    a SUBSTRING entry. Matches anywhere in the name with the separators squeezed out.
  *            Only for a word with no innocent superstring; the star is the author's promise.
+ *   -word    an EXCEPTION: a longer innocent word (a given name, a country) that contains a
+ *            starred one. It is cut out before the starred entries are looked for, so the rest of
+ *            the name is still checked. ⚠️ A server from before 2026-12-24 reads `-word` as an
+ *            entry and BLOCKS it: deploy the code first, then set a list that has exceptions.
  *
  * ── WHAT A NAME IS NORMALISED TO BEFORE IT IS COMPARED ──────────────────────
  * Lower case; accents stripped (NFKD); the usual digit-and-symbol substitutions read back as the
@@ -35,6 +39,12 @@
  * with every run squeezed to one, against the entries squeezed the same way (`stretched`); and
  * single letters separated by spaces or punctuation read back together. Each of those
  * is one of the evasions the 2026-09-19 measurement actually saw get through.
+ *
+ * Added 2026-12-24, after the live names were read against the list: invisible characters are
+ * dropped; a word written wholly or partly in Cyrillic or Greek lookalikes is read as Latin; a digit
+ * is read in every way people use it (`READINGS`) and also as a separator, because a USERNAME has
+ * no other one; a single doubled letter no longer hides a starred entry; and `*` inside a word
+ * stands for the letters it covers.
  *
  * DOM-free and Node-free on purpose: `server/moderation.ts` is pulled into the LAN host's browser
  * tab through `server/room.ts`, where there is no list and this is simply never consulted.
@@ -60,6 +70,20 @@ const LEET: Readonly<Record<string, string>> = {
   '+': 't',
 };
 
+/** the same digits read the other ways people use them: 6 and 9 for g, 1 for l */
+const READINGS: readonly Readonly<Record<string, string>>[] = [
+  LEET,
+  { ...LEET, '6': 'g', '9': 'g' },
+  { ...LEET, '1': 'l' },
+];
+
+/** Cyrillic and Greek letters that LOOK like a Latin one (by shape, not by sound) */
+const LOOKALIKES: Readonly<Record<string, string>> = {
+  а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', п: 'n', т: 't', у: 'y', х: 'x',
+  і: 'i', ј: 'j', ѕ: 's', ԁ: 'd', ɡ: 'g', ո: 'n',
+  α: 'a', β: 'b', ε: 'e', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x',
+};
+
 export interface Blocklist {
   /** whole-word entries */
   words: ReadonlySet<string>;
@@ -69,19 +93,41 @@ export interface Blocklist {
    * compared against (see `squeezed`) */
   wordsSqueezed: ReadonlySet<string>;
   anywhereSqueezed: readonly string[];
+  /** the starred entries with no doubled letter of their own: compared against a name with its
+   * doubles squeezed, which is safe only for these (see `blocklistHit`) */
+  anywhereSingle: readonly string[];
+  /** the `-` entries, longest first: cut out before a starred entry is looked for */
+  except: readonly string[];
   /** how many entries were read — what the boot log prints INSTEAD of the entries */
   size: number;
 }
 
-export const EMPTY_BLOCKLIST: Blocklist = { words: new Set(), anywhere: [], wordsSqueezed: new Set(), anywhereSqueezed: [], size: 0 };
+export const EMPTY_BLOCKLIST: Blocklist = { words: new Set(), anywhere: [], wordsSqueezed: new Set(), anywhereSqueezed: [], anywhereSingle: [], except: [], size: 0 };
 
 const stripAccents = (s: string): string => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
 
+/** the name as it LOOKS: no invisible characters, and a word whose every letter is Latin or a
+ * Latin lookalike read as Latin. A word with any other letter in it is really written in that
+ * alphabet and is left alone: reading half of it would invent words nobody typed. */
+function asSeen(name: string): string {
+  const visible = name.replace(/[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]/g, '');
+  return visible
+    .split(/(\s+)/)
+    .map((w) => {
+      const read = [...w].map((ch) => {
+        const lat = LOOKALIKES[ch.toLowerCase()];
+        return lat === undefined ? ch : ch === ch.toLowerCase() ? lat : lat.toUpperCase();
+      });
+      return /[^\p{ASCII}]/u.test(stripAccents(read.join('')).replace(/[^\p{L}]/gu, '')) ? w : read.join('');
+    })
+    .join('');
+}
+
 /** letters only, after the substitutions — what an ENTRY is stored as and a token is compared as */
-function lettersOf(raw: string): string {
+function lettersOf(raw: string, reading: Readonly<Record<string, string>> = LEET): string {
   let out = '';
   for (const ch of stripAccents(raw.toLowerCase())) {
-    const c = LEET[ch] ?? ch;
+    const c = reading[ch] ?? ch;
     if (c >= 'a' && c <= 'z') out += c;
   }
   return out;
@@ -93,15 +139,16 @@ export function parseBlocklist(raw: string | undefined | null): Blocklist {
   if (!raw) return EMPTY_BLOCKLIST;
   const words = new Set<string>();
   const anywhere = new Set<string>();
+  const except = new Set<string>();
   for (const line of raw.split(/\r?\n/)) {
     const live = line.split('#')[0];
     for (const part of live.split(',')) {
       const entry = part.trim();
       if (!entry) continue;
-      const star = entry.startsWith('*');
-      const w = lettersOf(star ? entry.slice(1) : entry);
+      const kind = entry[0];
+      const w = lettersOf(kind === '*' || kind === '-' ? entry.slice(1) : entry);
       if (w.length < 2) continue;
-      (star ? anywhere : words).add(w);
+      (kind === '*' ? anywhere : kind === '-' ? except : words).add(w);
     }
   }
   const size = words.size + anywhere.size;
@@ -112,6 +159,8 @@ export function parseBlocklist(raw: string | undefined | null): Blocklist {
     anywhere: [...anywhere].sort(byLength),
     wordsSqueezed: new Set([...words].map(squeeze)),
     anywhereSqueezed: [...new Set([...anywhere].map(squeeze))].sort(byLength),
+    anywhereSingle: [...anywhere].filter((w) => squeeze(w) === w).sort(byLength),
+    except: [...except].sort(byLength),
     size,
   };
 }
@@ -162,16 +211,36 @@ function tokensOf(name: string): string[] {
     if (run) joined.push(run);
     for (const p of joined) {
       if (!/[a-z]/.test(p)) continue; // all digits/symbols: a number, not a word
-      const w = lettersOf(p);
-      if (w.length >= 2) out.add(w);
+      for (const reading of READINGS) {
+        const w = lettersOf(p, reading);
+        if (w.length >= 2) out.add(w);
+      }
+      // ...and a digit as a SEPARATOR: a username has no other one ("zorp12808", "12808zorp").
+      // Three letters at least, so the pieces of an ordinary tag are not read as words.
+      if (/\d/.test(p)) for (const run of p.split(/[^a-z]+/)) if (run.length >= 3) out.add(run);
     }
   }
   return [...out];
 }
 
+/** a word with `*` typed over some of its letters, against the entries it could be */
+function maskedHit(list: Blocklist, name: string): boolean {
+  for (const part of name.toLowerCase().split(/[^a-z*]+/)) {
+    if (!/[a-z]\*+[a-z]/.test(part) || part.replace(/\*/g, '').length < 2) continue;
+    const rx = new RegExp(`^${part.replace(/^\*+|\*+$/g, '').replace(/\*+/g, (m) => `[a-z]{${m.length}}`)}$`);
+    for (const w of list.words) if (rx.test(w)) return true;
+    for (const w of list.anywhere) if (rx.test(w)) return true;
+  }
+  return false;
+}
+
 /** does `name` hit the list? Pure; the caller decides what a hit means. */
-export function blocklistHit(list: Blocklist, name: string): boolean {
-  if (list.size === 0 || !name) return false;
+export function blocklistHit(list: Blocklist, raw: string): boolean {
+  if (list.size === 0 || !raw) return false;
+  // FOUR DIGITS IN A ROW ARE A TEAM NUMBER, wherever they sit: read as letters, the number on the
+  // end of a username finished a word its owner never typed (measured on a live account).
+  const name = asSeen(raw).replace(/\d{4,}/g, ' ');
+  if (maskedHit(list, name)) return true;
   const wordHit = (t: string, words: ReadonlySet<string>): boolean => {
     for (const suffix of BLOCK_SUFFIXES) {
       if (suffix && !t.endsWith(suffix)) continue;
@@ -189,16 +258,20 @@ export function blocklistHit(list: Blocklist, name: string): boolean {
   if (list.anywhere.length > 0) {
     // squeezed from the WORD tokens only — a bare number contributes nothing, or "Team 455" reads
     // back as three letters on the end of "team" and a starred entry finds a word nobody typed
-    const whole = lettersOf(
-      stripAccents(name.toLowerCase())
-        .split(/[^a-z0-9@$!+]+/)
-        .filter((p) => /[a-z]/.test(p))
-        .join(''),
-    );
-    for (const w of list.anywhere) if (whole.includes(w)) return true;
-    if (stretched(whole)) {
+    const joined = stripAccents(name.toLowerCase())
+      .split(/[^a-z0-9@$!+]+/)
+      .filter((p) => /[a-z]/.test(p))
+      .join('');
+    for (const reading of READINGS) {
+      // an exception is cut to a space, so the letters either side of it never join into a word
+      let whole = lettersOf(joined, reading);
+      for (const w of list.except) whole = whole.replaceAll(w, ' ');
+      for (const w of list.anywhere) if (whole.includes(w)) return true;
       const sq = squeeze(whole);
-      for (const w of list.anywhereSqueezed) if (sq.includes(w)) return true;
+      // ONE DOUBLED LETTER is ordinary English, so only an entry with no double of its own is
+      // compared here: squeezing an entry too would turn it into a shorter, commoner word.
+      if (sq !== whole) for (const w of list.anywhereSingle) if (sq.includes(w)) return true;
+      if (stretched(whole)) for (const w of list.anywhereSqueezed) if (sq.includes(w)) return true;
     }
   }
   return false;

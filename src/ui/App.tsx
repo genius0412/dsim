@@ -2,7 +2,7 @@ import { lazy, startTransition, useCallback, useEffect, useId, useMemo, useRef, 
 import type { ComponentType, ReactNode } from 'react';
 import { useDialog } from './useDialog';
 import type { GameSettings } from '../game';
-import { hasStoredSettings, keepImportActive, loadSettings, rememberStandardRobot, saveSettings, switchGame, syncAudioMirrors, withoutImport } from '../settings';
+import { hasStoredSettings, keepImportActive, loadSettings, newPlayerSettings, rememberStandardRobot, saveSettings, switchGame, syncAudioMirrors, withoutImport } from '../settings';
 import {
   saveAccountSettings,
   fetchAdminStatus,
@@ -61,6 +61,7 @@ const CompMatchPlay = lazy(() => import('./Competitions').then((m) => ({ default
  */
 const Wrapped = lazy(() => import('./wrapped/Wrapped'));
 import { useQuiet, useWrappedEntry, wrappedStore } from './wrappedEntry';
+import { wrappedClosed } from '../wrapped';
 import { WrappedInvite } from './WrappedInvite';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import type { RobotSpec } from '../types';
@@ -454,7 +455,8 @@ function parseScreen(rest: string): { screen: Screen } & RouteArgs {
   if (rest.startsWith('/account/appearance')) return at('account', { sub: 'appearance' });
   if (rest.startsWith('/account')) return at('account');
   if (rest.startsWith('/admin')) return at('admin');
-  if (rest.startsWith('/wrapped')) return at('wrapped');
+  // gone after its window, link and all (`WRAPPED_CLOSES`)
+  if (rest.startsWith('/wrapped')) return at(wrappedClosed() ? 'home' : 'wrapped');
   // /play (a live game) can't be restored without a session ⇒ home
   return at('home');
 }
@@ -629,7 +631,7 @@ export function App() {
      * page is the 3D field). It was the Discord activity alone until then.
      *
      * The default in `defaultSettings()` stays DECODE (the smoke suite, the server and every
-     * coercer read it); this seeds only an origin with NOTHING stored. A game-prefixed URL still
+     * coercer read it); `newPlayerSettings` seeds only an origin with NOTHING stored. A game-prefixed URL still
      * wins below, and a channel that hides BIOBUZZ falls back to DECODE through `gameVisible`.
      *
      * ⚠️ It seeds a DEFAULT, it does not pin a season. A player who picks another season
@@ -643,7 +645,7 @@ export function App() {
      * on the home page", both of which stay true — this only changes what that value
      * STARTS as, so there is no second source of truth for the season.
      */
-    const s = !hasStoredSettings() ? switchGame(stored, 'biobuzz') : stored;
+    const s = !hasStoredSettings() ? newPlayerSettings() : stored;
     // a SAVED game hidden on this channel is dropped as well, not just a hidden
     // URL prefix: `coerceSettings` validates `game` as a `GameId` and knows
     // nothing about channels, so a stored `biobuzz` from an alpha build (the same
@@ -1299,7 +1301,7 @@ export function App() {
   }, [screen, accountUserId]);
   // "Sign in to see your year" on Home: once the account is in, land on the page
   useEffect(() => {
-    if (accountUserId && screen === 'home' && wrappedStore.takeSignIn()) navigate('wrapped');
+    if (accountUserId && screen === 'home' && wrappedStore.takeSignIn() && !wrappedClosed()) navigate('wrapped');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountUserId, screen]);
   const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite);

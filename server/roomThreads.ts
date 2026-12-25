@@ -96,7 +96,7 @@ export interface RoomFacts {
    * and spectate doors read it through `RemoteRoom.importState`. `ids`: the robot ids the seats
    * hold, so the join door can refuse a second seat claiming one.
    */
-  imports: { hasImport: boolean; capless: boolean; ids: string[] };
+  imports: { hasImport: boolean; capless: boolean; ids: string[]; sandbox?: { has: boolean; capless: boolean } };
 }
 
 /** per-worker load, pushed once a second for `/api/perf` */

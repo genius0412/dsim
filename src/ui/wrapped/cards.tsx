@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { PLAYTIME_SINCE, type WrappedCardId, type WrappedData } from '../../wrapped';
 import { BADGE_LABELS, isBadgeId, type BadgeId } from '../../badges';
-import { GAME_IDS } from '../../games/types';
+import { SEASON_ORDER } from '../../seasons';
 import { BadgeArt } from '../BadgeMark';
 import { Logo } from '../Logo';
 import { ColumnBars, DotGrid, HeadToHead, RiseBars, RowBars, Sparkline, SplitBar } from './charts';
@@ -180,7 +180,7 @@ export const Depth = ({ id }: { id: string }) => (
 
 /** the title's band of game words, two offset rows behind the year, very faint, still */
 function WordBand() {
-  const run = `${GAME_IDS.map(gameName).join(' · ')} · `.repeat(3);
+  const run = `${SEASON_ORDER.map(gameName).join(' · ')} · `.repeat(3);
   return (
     <span className="wr-wordband" aria-hidden="true">
       <span>{run}</span>
@@ -556,7 +556,7 @@ export function cardView(id: WrappedCardId, d: WrappedData, summary: ReactNode, 
               </div>
             </dl>
             <ul className="wr-bands" aria-hidden="true">
-              {GAME_IDS.map((g) => (
+              {SEASON_ORDER.map((g) => (
                 <li key={g} className={`wr-band wr-on-${g}`}>
                   <span>{gameName(g)}</span>
                 </li>

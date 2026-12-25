@@ -10,14 +10,14 @@ import { monthsFor, policyFromEnv, whyNoMonths } from './kofi';
 import { coerceWindow, windowBounds } from './boardWindow';
 import { CHALLENGE_FORMATS, RETIRED_FORMATS, type AccessGroup } from '../src/net/protocol';
 import { sanitizeReplay } from '../src/net/sanitize';
-import { replayHasImported } from '../src/net/imported';
+import { replayStaysLocal } from '../src/net/unranked';
 import { moderateName, scrubName, NAME_CHECK_BUSY } from './moderation';
 import { LAN_UPLOADS } from './lanUploads';
 import { normalizeUsername } from './usernameRules';
 import { handleCompetitionApi, placementsOf } from './competitions';
 import { dbEnabled } from './db/pool';
 import { coerceWrappedTz, getWrapped } from './db/wrapped';
-import { WRAPPED_YEAR } from '../src/wrapped';
+import { WRAPPED_YEAR, wrappedClosed } from '../src/wrapped';
 import { RATE_SWEEP_EVERY_MS, sweepGate } from './sweepGate';
 import {
   acceptFriendRequest,
@@ -446,7 +446,7 @@ async function saveLanUpload(
      and nothing else, so an upload that holds one is refused outright (400 is a verdict, which
      `uploadLanRun` retires locally) rather than stored as a match nobody can re-simulate. The
      client never sends one (`pendingLanUploads`); this is the door behind it. */
-  if (replayHasImported(body.replay)) {
+  if (replayStaysLocal(body.replay)) {
     return json(400, { error: 'a match with an imported robot stays on the device', code: 'imported' }), true;
   }
   const replay = sanitizeReplay(body.replay, game);
@@ -749,7 +749,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       // the authority). Fails open on an outage; the admin console is the backstop.
       const nameCheck = await moderateName(clean);
       if (!nameCheck.allowed) {
-        return json(400, { error: 'That name isn’t allowed. Please choose another.' }), true;
+        return json(400, { error: 'That name isn’t allowed. Choose another.' }), true;
       }
       // a claim that went unchecked ONLY because the hosted budget is spent is refused, not passed
       if (nameCheck.budget) return json(400, { error: NAME_CHECK_BUSY }), true;
@@ -779,7 +779,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       // authoritative content moderation (fails open on an outage; admin is backstop)
       const nameCheck = await moderateName(username);
       if (!nameCheck.allowed) {
-        return json(400, { error: 'That username isn’t allowed. Please choose another.' }), true;
+        return json(400, { error: 'That username isn’t allowed. Choose another.' }), true;
       }
       if (nameCheck.budget) return json(400, { error: NAME_CHECK_BUSY }), true;
       if (dbEnabled) {
@@ -871,6 +871,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       const user = await verifyAuthToken(bearer(req));
       if (!user) return json(401, { error: 'sign in required' }), true;
       const year = url.searchParams.get('year');
+      if (wrappedClosed()) return json(404, { error: `Wrapped ${WRAPPED_YEAR} has closed.` }), true;
       if (year !== null && year !== String(WRAPPED_YEAR)) return json(404, { error: 'No Wrapped for that year.' }), true;
       if (!dbEnabled) return json(503, { error: 'Wrapped needs the database.' }), true;
       await ensureProfile(user.userId, user.handle);
@@ -920,7 +921,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
     if (url.pathname === '/api/user/badges' && req.method === 'POST') {
       const user = await verifyAuthToken(bearer(req));
       if (!user) return json(401, { error: 'sign in required' }), true;
-      if (!dbEnabled) return json(503, { error: 'Badges need the database.' }), true;
+      if (!dbEnabled) return json(503, { error: 'Badges are unavailable right now.' }), true;
       let body: Record<string, unknown>;
       try {
         body = JSON.parse(await readBody(req)) as Record<string, unknown>;
@@ -1312,7 +1313,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       }
       // A RUN WITH AN IMPORTED ROBOT STAYS ON THE DEVICE (docs/area/netcode.md, IMPORTED ROBOTS).
       // The client keeps it out of its backlog; this is the door behind that one.
-      if (replayHasImported(body.replay)) {
+      if (replayStaysLocal(body.replay)) {
         return json(400, { error: 'a run with an imported robot stays on the device', code: 'imported' }), true;
       }
       const replay = sanitizeReplay(body.replay, game);
@@ -1454,7 +1455,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (r.outcome === 'not-found') {
         return (
           json(404, {
-            error: "We can't find that transaction. Ko-fi payments can take a minute to arrive - try again shortly.",
+            error: "We can’t find that transaction. Ko-fi payments can take a minute to arrive. Try again shortly.",
           }),
           true
         );
@@ -1479,7 +1480,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
                   },
                   policyFromEnv(),
                 )
-              : "That payment doesn't meet the membership tier.",
+              : "That payment doesn’t meet the membership tier.",
           }),
           true
         );
@@ -1488,7 +1489,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
         return (
           json(409, {
             error:
-              'That payment came from a Ko-fi account already linked to a different DSIM account. One membership covers one account - email us if this is wrong.',
+              'That payment came from a Ko-fi account already linked to a different DSIM account. One membership covers one account. Email us if this is wrong.',
           }),
           true
         );
@@ -1529,7 +1530,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (!exportRateOk(user.userId)) {
         return (
           json(429, {
-            error: 'One export a minute. Try again shortly — the file you already asked for is the same one.',
+            error: 'You can export once a minute. Try again shortly.',
           }),
           true
         );
@@ -1785,7 +1786,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
           // 'blocked' deliberately reports the same generic failure as any other
           // refusal: a distinct message would let someone confirm they've been
           // blocked, which is exactly what the block exists to withhold.
-          if (outcome === 'blocked') return json(409, { error: "Couldn't send that request." }), true;
+          if (outcome === 'blocked') return json(409, { error: "Couldn’t send that request." }), true;
           if (outcome === 'already-friends') return json(409, { error: 'Already friends.' }), true;
           if (outcome === 'duplicate') return json(409, { error: 'Request already sent.' }), true;
           return json(200, { outcome }), true;

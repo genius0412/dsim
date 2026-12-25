@@ -9,6 +9,7 @@ import { ChainRobotPreview } from '../games/chain/RobotPreview';
 import { FootprintSvg } from './FootprintSvg';
 import { moduleFor } from '../games';
 import { stageOrbit, useStageMode } from './MenuStage';
+import { isUnrankedSpec } from '../net/unranked';
 import { APP_NAME } from '../seasons';
 import { markTutorialSeen, tutorialSeen } from '../tutorial/flag';
 
@@ -105,7 +106,7 @@ export function ModeSelect({
    * robot those tiles are DISABLED (owner, 2026-11-02). They used to start the last standard robot
    * under a "Uses your last standard robot" note, which picked a robot the player had not.
    */
-  const importedActive = !!settings.spec.imported;
+  const unrankedActive = isUnrankedSpec(settings.spec);
   /**
    * TWO OF THE ENTRIES BELOW ARE DEAD ENDS INSIDE A DISCORD ACTIVITY, and the embed asks the
    * question itself (`inDiscordActivity()`, host-based, cannot be lost). `activityCode` is the
@@ -271,7 +272,7 @@ export function ModeSelect({
             <div className="ds-play-tiles">
               {entry('Solo practice', onSoloMatch, { primary: true })}
               {entry('Free drive', onFreeDrive)}
-              {compete && entry('Solo record', onRecordRun, { disabled: !multiplayer || importedActive })}
+              {compete && entry('Solo record', onRecordRun, { disabled: !multiplayer || unrankedActive })}
             </div>
           </div>
           <div className="ds-play-group">
@@ -290,12 +291,12 @@ export function ModeSelect({
                   </>,
                   onRanked,
                   {
-                    disabled: !multiplayer || !signedIn || importedActive,
+                    disabled: !multiplayer || !signedIn || unrankedActive,
                     // no sign-in note while an import is active: signing in would not enable the tile
-                    note: !importedActive && multiplayer && !signedIn ? 'Sign in to play ranked' : null,
+                    note: !unrankedActive && multiplayer && !signedIn ? 'Sign in to play ranked' : null,
                   },
                 )}
-              {compete && entry('Duo record', onDuoRecord, { disabled: !multiplayer || importedActive })}
+              {compete && entry('Duo record', onDuoRecord, { disabled: !multiplayer || unrankedActive })}
               {entry('New room', onCustomRoom, { disabled: !multiplayer })}
               {/* ⚠️ THE LIST CAN NEVER HOLD THIS ACTIVITY'S OWN MATCH: every activity room is a custom
                   room, reachable only by its code, so the code is printed where the player looks */}

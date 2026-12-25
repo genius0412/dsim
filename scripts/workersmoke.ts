@@ -44,6 +44,7 @@ import {
   IMPORTS2_CAP,
   ROBOT_IMPORT_CAP,
 } from '../src/net/imported';
+import { SANDBOX_CAP, SANDBOX_REFUSED_HERE, SANDBOX_REFUSED_RANKED, SANDBOX_ROOM_NEEDS_UPDATE } from '../src/net/sandbox';
 import * as IV from '../src/net/importVisuals';
 import { visualBytesInUse, visualSourceKey } from '../server/importVisuals';
 import { IMPORTS_OPEN_HERE } from '../server/channel';
@@ -347,6 +348,17 @@ async function partA(): Promise<void> {
       so.msgs('welcome').length === 0 && so.msgs('error').some((m) => (m as { message?: string }).message === IMPORT_ROOM_NEEDS_UPDATE),
     );
     check('A: ...and the mirror settles back to no seat without the cap', await until(() => !imp.importState().capless, 3000));
+    // a SANDBOX robot rides the same mirror (`RoomFacts.imports.sandbox`): in flight, then applied
+    const sbr = createRoom('wt-sbx', () => {}, { kind: 'versus', game: 'decode', imports: false });
+    const ss = fakeSocket();
+    const cs = clientOn(ss, 's1', 'u-s', 'red');
+    cs.player.spec = { ...cs.player.spec, sandbox: { shot: 'topspin' } };
+    check('A: a custom room on a worker allows sandbox robots with the importer closed', !!sbr.importState().sandbox?.allows && !sbr.importState().allows);
+    sbr.add(cs);
+    check('A: a sandbox robot still in flight already counts', !!sbr.importState().sandbox?.has);
+    await until(() => ss.msgs('welcome').length > 0, 5000);
+    await until(() => sbr.lobbySummary().players === 1, 2000);
+    check('A: ⚠️ ...and so does the mirror once the worker has applied it', !!sbr.importState().sandbox?.has && !sbr.importState().sandbox?.capless, JSON.stringify(sbr.importState().sandbox));
     const rec = createRoom('wt-imp-rec', () => {}, { kind: 'record', record: 'solo', game: 'decode', imports: true });
     check('A: a record room on a worker does not allow imported robots', !rec.importState().allows);
   }
@@ -935,6 +947,42 @@ async function scenarios(s: Server): Promise<void> {
     const qe = await Q.until('error');
     check(L('the ranked queue refuses an imported robot before any queue attempt exists'), qe?.message === IMPORT_REFUSED_RANKED, qe?.message);
     Q.close();
+  }
+  {
+    // a SANDBOX robot at the same doors, by its own sentences (`src/net/sandbox.ts`)
+    const sbxP = (name: string, alliance: Alliance) => ({ ...makePlayer(name, alliance, 0), spec: { ...DEFAULT_SPEC, name, massLb: 9, sandbox: { shot: 'topspin' as const } } });
+    const noSbx = CLIENT_CAPS.filter((c) => c !== SANDBOX_CAP);
+    for (const record of ['solo', 'duo'] as const) {
+      const X = await open();
+      X.send({ t: 'join', room: newCode(), config: { kind: 'record', record, game: 'decode' }, player: sbxP('X', 'blue'), caps: CLIENT_CAPS });
+      const e = await X.until('error');
+      check(L(`a ${record} record room refuses a sandbox robot at the door, with the sentence`), e?.message === SANDBOX_REFUSED_HERE, e?.message);
+      X.close();
+    }
+    for (const mode of ['1v1', '2v2'] as const) {
+      const Q = await open();
+      Q.send({ t: 'queue', mode, player: sbxP('Q', 'red'), homeRegion: '', accessMs: 0, caps: CLIENT_CAPS, game: 'decode' });
+      const qe = await Q.until('error');
+      check(L(`the ranked ${mode} queue refuses a sandbox robot before any queue attempt exists`), qe?.message === SANDBOX_REFUSED_RANKED, qe?.message);
+      Q.close();
+    }
+    const room = newCode();
+    const P = await open();
+    P.send({ t: 'join', room, config: versus, player: sbxP('P', 'red'), caps: CLIENT_CAPS });
+    check(L('a custom room seats a sandbox robot'), !!(await P.until('welcome')));
+    const seated = await P.until('roster', (m) => m.players.length === 1);
+    check(L('...with its settings and its mass on the roster'), seated?.players[0].spec.sandbox?.shot === 'topspin' && seated.players[0].spec.massLb === 9);
+    const O = await open();
+    O.send({ t: 'join', room, config: versus, player: stdP('O', 'blue'), caps: noSbx });
+    const oe = await O.until('error');
+    check(L('...and turns away a build that cannot play one, with the sentence'), oe?.message === SANDBOX_ROOM_NEEDS_UPDATE, oe?.message);
+    O.close();
+    const W = await open();
+    W.send({ t: 'spectate', room, caps: noSbx });
+    const we = await W.until('error');
+    check(L('...and a watcher on one'), we?.message === SANDBOX_ROOM_NEEDS_UPDATE, we?.message);
+    W.close();
+    P.close();
   }
   {
     // a seat without the cap is in first, and an import is not added beside it. Read off what the

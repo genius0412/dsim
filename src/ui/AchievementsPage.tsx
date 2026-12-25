@@ -49,7 +49,6 @@ export function AchievementsPage({ myUserId, game }: { myUserId: string | null; 
 
   return (
     <>
-      <h1 className="ds-h1">Achievements</h1>
       <div className="ds-panel">
         <div className="ds-panel-h">
           <h2 className="ds-panel-title">Badges</h2>

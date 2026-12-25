@@ -438,11 +438,13 @@ function importedSideRollerChecks(check: Check): void {
   {
     // SIM_PATCH 6: the four scenes stepped as a replay recorded under patch 5 land on the pins the
     // code before the change produced (e5c3f6a8, measured 2026-10-04), and live none does
+    // (the second number of each pin was re-taken 2026-12-25 on the code of 7968d0d2, with the fixture
+    // naming the setpoint wheel the coercer used to fill in; every first number, the motion, is unmoved)
     const PRE6: Record<string, string> = {
-      bb2dFlower: 'held=1 stack=3 4137413556:71779836',
-      bb3dFlower: 'held=0 stack=4 868394184:2793652222',
-      bb3dFlowerSkew: 'held=0 stack=4 1221431464:2227753158',
-      bb3dPush: '669942157:3738788457',
+      bb2dFlower: 'held=1 stack=3 4137413556:3281130048',
+      bb3dFlower: 'held=0 stack=4 868394184:1196675966',
+      bb3dFlowerSkew: 'held=0 stack=4 1221431464:3263552894',
+      bb3dPush: '669942157:2031695153',
     };
     const old = pre6Scenes(5);
     const live = pre6Scenes(undefined);
@@ -558,10 +560,10 @@ function importedFlowerPlateChecks(check: Check): void {
     // 6, land on the pins the code before the change produced (square plates, uncut bands), and live
     // none does
     const PRE7: Record<string, string> = {
-      importCorner: '4186992891:2752920888',
-      importCornerOther: '1719389586:1537790104',
-      standardCorner: '1245461433:2638020036',
-      standardSquare: '3200283346:3985946132',
+      importCorner: '4186992891:3297167288',
+      importCornerOther: '1719389586:3725925316',
+      standardCorner: '1245461433:3270241464',
+      standardSquare: '3200283346:3163805968',
     };
     const old = pre7Scenes(6);
     const live = pre7Scenes(undefined);

@@ -24,8 +24,10 @@ import {
 } from '../../src/net/protocol';
 import {
   PREDICTION_BLURBS,
+  PREDICTION_DEFAULT,
   PREDICTION_LABELS,
   PREDICTION_PREFS,
+  isPredictionPref,
 } from '../../src/net/predictionPref';
 import { createFullPredictor, createLightPredictor, type Predictor } from '../../src/games/biobuzz/sim3d/predict';
 import { simModuleFor } from '../../src/games/sim';
@@ -1112,9 +1114,10 @@ export function net3dChecks(check: Check): void {
   // or the wrong buffer produces exactly the rubber-banding the predictors exist to remove, and
   // nothing in the other lane can see it.
   {
-    check('predict: the stored preference defaults to Auto', PREDICTION_PREFS[0] === 'auto', PREDICTION_PREFS.join(','));
-    check('predict: ...and Auto never picks Off (it is not in the resolved set)',
-      !['light', 'full'].includes('off'));
+    check('predict: a device that never picked gets FULL, and Full is listed first',
+      PREDICTION_DEFAULT === 'full' && PREDICTION_PREFS[0] === 'full', PREDICTION_PREFS.join(','));
+    check('predict: there is no Auto, and a stored one from an older build is not a preference (it reads as Full)',
+      !(PREDICTION_PREFS as readonly string[]).includes('auto') && !isPredictionPref('auto') && isPredictionPref('light'));
     check('predict: every preference has a label and a blurb',
       PREDICTION_PREFS.every((p) => !!PREDICTION_LABELS[p] && !!PREDICTION_BLURBS[p]));
 
@@ -1236,22 +1239,10 @@ export function net3dChecks(check: Check): void {
       'sim3d/predict must not be imported from src/game.ts',
     );
     check(
-      'predict: Auto probes with `probeFullReconcileMs` and the plan’s budget',
-      /probeFullReconcileMs\(/.test(game) && /PREDICT_FULL_BUDGET_MS/.test(game),
-    );
-    // AUTO PICKED LIGHT ON FAST MACHINES (owner, 2026-09-27): its one probe was the COLD first
-    // run, 35-37 ms against warm runs of 4-7 on a fast desktop. These pin the three halves of the fix.
-    check(
-      '⚠️ predict: Auto throws away the cold first probe run and judges the BEST of the rest',
-      game.includes('const warm = this.autoProbeSamples.slice(1)') && game.includes('Math.min(...warm)') && /AUTO_PROBE_RUNS = [3-9]/.test(game),
-    );
-    check(
-      '⚠️ predict: a client that never got to probe (joined after the countdown) starts on FULL, not Light',
-      game.includes('if (!this.autoProbeFailed && (best === null || best <= PREDICT_WORLD_BUDGET_MS)) {'),
-    );
-    check(
-      '⚠️ predict: the slip rule steps down on the MEDIAN reconcile, not a p95 a few GC pauses decide',
-      game.includes('const median = sorted[Math.floor(sorted.length / 2)]') && game.includes('if (median <= (this.worldPredicted() ? PREDICT_WORLD_BUDGET_MS : PREDICT_FULL_BUDGET_MS)) return;'),
+      '⚠️ predict: a slow machine is TOLD on the MEDIAN reconcile, once a match, and never switched',
+      game.includes('const median = sorted[Math.floor(sorted.length / 2)]') &&
+        game.includes('if (median <= (full ? PREDICT_WORLD_BUDGET_MS : PREDICT_FULL_BUDGET_MS)) return;') &&
+        game.includes('this.slowPredictionSaid = true;'),
     );
     check(
       'predict: Off renders the local robot interpolated (displayWorld stops exempting it)',

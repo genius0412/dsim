@@ -611,7 +611,7 @@ export const GFX_PRESETS: Record<GraphicsTier, GraphicsSettings> = {
 export const GFX_NOT_OFFERED: readonly { label: string; why: string }[] = [
   {
     label: 'SMAA',
-    why: 'Extreme already renders at 150% on top of MSAA 4×, which is sharper on this field’s thin edges, and SMAA would quadruple the download the effects need',
+    why: 'Extreme already renders at 150% with MSAA 4×, which is sharper on thin edges',
   },
 ];
 

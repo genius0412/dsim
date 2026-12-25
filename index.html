@@ -31,7 +31,7 @@
     <title>DSIM presented by Offset Robotics</title>
     <meta
       name="description"
-      content="An online driving simulator for FIRST Tech Challenge. Build a robot, drive DECODE, Chain Reaction or BIOBUZZ, and play solo or ranked."
+      content="An online driving simulator for FIRST Tech Challenge. Build a robot, drive BIOBUZZ, DECODE or Chain Reaction, and play solo or ranked."
     />
     <link rel="canonical" href="https://www.playdsim.com/" />
 
@@ -40,7 +40,7 @@
     <meta property="og:title" content="DSIM: Online FTC Driving Simulator" />
     <meta
       property="og:description"
-      content="An online driving simulator for FIRST Tech Challenge. Build a robot, drive DECODE, Chain Reaction or BIOBUZZ, and play solo or ranked."
+      content="An online driving simulator for FIRST Tech Challenge. Build a robot, drive BIOBUZZ, DECODE or Chain Reaction, and play solo or ranked."
     />
     <meta property="og:url" content="https://www.playdsim.com/" />
     <!--
@@ -66,7 +66,7 @@
     <meta name="twitter:title" content="DSIM: Online FTC Driving Simulator" />
     <meta
       name="twitter:description"
-      content="An online driving simulator for FIRST Tech Challenge. Build a robot, drive DECODE, Chain Reaction or BIOBUZZ, and play solo or ranked."
+      content="An online driving simulator for FIRST Tech Challenge. Build a robot, drive BIOBUZZ, DECODE or Chain Reaction, and play solo or ranked."
     />
     <meta name="twitter:image" content="https://www.playdsim.com/og.png" />
     <meta
@@ -133,7 +133,7 @@
         "name": "DSIM",
         "alternateName": "DSIM: Online FTC Driving Simulator",
         "url": "https://www.playdsim.com/",
-        "description": "An online driving simulator for FIRST Tech Challenge. Build a robot, drive DECODE, Chain Reaction or BIOBUZZ, and play solo or ranked.",
+        "description": "An online driving simulator for FIRST Tech Challenge. Build a robot, drive BIOBUZZ, DECODE or Chain Reaction, and play solo or ranked.",
         "inLanguage": "en",
         "publisher": { "@type": "Organization", "name": "DSIM", "url": "https://www.playdsim.com/" }
       }
@@ -150,7 +150,7 @@
       `dismissBoot` (src/ui/screenFade.ts) fades it off once that screen has painted,
       then removes it. Its menu, game links and footer are hidden there, not removed:
       it used to be the full pre-stage menu, inside #root, and a visitor saw an old
-      home page (DECODE picked, links that reload the page) swapped for the real one
+      home page (BIOBUZZ picked, links that reload the page) swapped for the real one
       in a single frame — for 7 s on a Slow 4G line (measured 2026-11-02).
 
       It is also where the site's only crawlable <a href> links live: every
@@ -447,21 +447,21 @@
            own title and description (see applyRouteMeta), and these are the only
            thing pointing a crawler at them. -->
       <nav class="sh-games" aria-label="Game">
-        <a class="on" href="/decode">DECODE</a>
+        <a class="on" href="/biobuzz">BIOBUZZ</a>
+        <a href="/decode">DECODE</a>
         <a href="/chain">Chain Reaction</a>
-        <a href="/biobuzz">BIOBUZZ</a>
       </nav>
       <p class="sh-about">
         DSIM is a free online driving simulator for FIRST Tech Challenge teams. Build a robot, drive
-        DECODE, Chain Reaction or BIOBUZZ, and play solo or ranked. The guides explain how the robot
+        BIOBUZZ, DECODE or Chain Reaction, and play solo or ranked. The guides explain how the robot
         physics work, how to drive, and how to practise.
       </p>
       <nav class="sh-menu" aria-label="Main">
-        <a class="sh-btn primary" href="/decode/modes"><b>Play</b><span>Pick a game mode</span></a>
-        <a class="sh-btn" href="/decode/configure/robot"
+        <a class="sh-btn primary" href="/biobuzz/modes"><b>Play</b><span>Pick a game mode</span></a>
+        <a class="sh-btn" href="/biobuzz/configure/robot"
           ><b>Configure</b><span>Robot &amp; match setup</span></a
         >
-        <a class="sh-btn" href="/decode/records"><b>Records</b><span>Leaderboard &amp; career</span></a>
+        <a class="sh-btn" href="/biobuzz/records"><b>Records</b><span>Leaderboard &amp; career</span></a>
         <a class="sh-btn" href="/decode/download"><b>Download</b><span>Desktop app</span></a>
       </nav>
       <p class="sh-foot">
