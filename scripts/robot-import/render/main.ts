@@ -164,7 +164,7 @@ async function run(): Promise<void> {
   // ── 3D: the BIOBUZZ turntable, the same generator the match uses ───────────────────────
   const trow = section('BIOBUZZ 3D — the builder turntable (buildRobotGroup)');
   try {
-    const { createRobotPreviewScene } = await import('../../../src/games/biobuzz/scene/renderScene');
+    const { createRobotPreviewScene } = await import('../../../src/games/biobuzz/scene/renderPreview');
     const { importedMeshKey } = await import('../../../src/games/biobuzz/scene/renderImported');
     const turret = games[2][2];
     const shots: [string, RobotSpec, 'high' | 'extreme'][] = [

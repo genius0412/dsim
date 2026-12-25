@@ -7,9 +7,7 @@ import { type WheelMount, wheelRollSpeed } from './renderWheelRoll';
 import { accentFill, clampCosmetics, type PlateFont } from '../../../cosmetics';
 import { PLATE_FONTS, loadPlateFont, plateFontOf, plateFontReady } from '../../../plateFonts';
 import { PLATE_FONT_METRICS, plateInkOf, plateTextLayout, type PlateInk } from '../../../plateLayout';
-import { starPoints } from '../../../render/drawRobot';
 import { robotsEnabled } from '../../../sim/match';
-import { importedWheels } from '../../../sim/imported';
 // TYPES ONLY, and the direction matters: `graphics/` may not import `scene/` or `three` (the
 // RENDER lane asserts it), but the scene reading the settings MODEL is how every other quality
 // dial already works — see `renderPreview.ts`, which imports the store itself.
@@ -108,7 +106,6 @@ import {
   BB_SIDE_ROLLER_R,
   BB_SIDE_ROLLER_Z,
   bbSideRollerMount,
-  BB_HOOD_COMPRESSION,
   BB_TURRET_AXLE_Z,
   BB_TURRET_BRACE_R,
   BB_TURRET_BRACES,
@@ -124,39 +121,19 @@ import {
   BB_POLLEN_R,
   type BbHeadDims,
 } from '../config';
-import { bbHasHead, bbIsTurreted, bbLauncherOf, bbLiftOf, type BbLauncherSpec } from '../mechs';
+import { bbIsTurreted, bbLauncherOf, bbLiftOf, type BbLauncherSpec } from '../mechs';
 import {
-  BB_FRONT_ARROW_T,
   BB_FRONT_INK,
   bbBodyRun,
   bbChassisKeepOuts,
   bbMarkDeck,
   bbShapeKey,
-  type BbKeepOut,
 } from '../parts';
-import { bbIntakeStowed, bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbFixedPitch, bbFlowerInReach, bbMouths, bbMuzzleLocal, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
-import { bbDumpZ, bbDumperFrame, bbImportTurretAxleZ, bbSideRollerOffsets } from '../importMech';
+import { bbIntakeStowed, bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedPitch, bbFlowerInReach, bbMouths, bbMuzzleLocal, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
+import { bbSideRollerOffsets } from '../importMech';
 import { bbSpecKey } from '../specKey';
 import { loadOptionalChunk } from '../../../optionalChunks';
-import { driveParams } from '../../../sim/drivetrain';
-import type { MotionDrive } from '../../../robotImport/types';
-import {
-  buildAimSight,
-  cloneImportedMesh,
-  importedBodyGeometries,
-  importedDeckZ,
-  importedFrontMarkGeometries,
-  importedMeshKey,
-  hoodPitch,
-  hoodTilt,
-  importedHoodNodes,
-  importedMotionNodes,
-  isImportShared,
-  turretValue,
-  releaseImportedMesh,
-  type ImportedHoodNode,
-  type ImportedMotionNode,
-} from './renderImported';
+import { importBlock, importHooks, importsGone, lateKey, LATE_WAIT, plainShot, shotHeads, withDecals } from './renderLate';
 import {
   bbMouthFrame,
   bbShooterEdgeOf,
@@ -167,7 +144,7 @@ import {
   turretRadius,
   type BbMountPos,
 } from '../mounts';
-import { BB_DEFL_CEIL, BB_DEFL_GUIDE, BB_DEFL_MAIN_Z, BB_DEFL_MOUNT_T, BB_DEFL_PLATE_T, BB_DEFL_ROD, bbDeflectorPlate, bbDeflectorRing, placeDeflector, type BbDeflectorBay } from '../deflector';
+import type { BbDeflectorBay } from '../deflector';
 
 /**
  * BIOBUZZ 3D SCENE — generated robots (Day 1, `docs/biobuzz/plan-3d.md` §3.3, §4.2).
@@ -226,11 +203,6 @@ function solidMat(color: string, roughness = 0.6, metalness = 0.1): THREE.MeshSt
     SHARED_MAT.add(m);
   }
   return m;
-}
-
-/** the front marks' matte white. Never emissive: a robot part does not glow (owner, 2026-09-27). */
-function frontBarMat(): THREE.MeshStandardMaterial {
-  return solidMat(BB_FRONT_INK, 0.45, 0.05);
 }
 
 const MATS = new Map<string, THREE.MeshStandardMaterial>();
@@ -295,7 +267,7 @@ const TREAD = '#262c35';
 const ALU = '#98a3b2';
 const ALU_DK = '#39414f';
 const TURRET_RING = '#39414f';
-const TURRET_BARREL = '#5c6676';
+export const TURRET_BARREL = '#5c6676';
 const SWEEPER = '#12161c';
 const DUMPER_BUCKET = '#8a94a3';
 const MOTOR = '#2b313a';
@@ -391,90 +363,10 @@ function boxAt(sx: number, sy: number, sz: number, x: number, y: number, z: numb
   return g;
 }
 
-/**
- * A BOX WITH EVERY EDGE BROKEN BY A 45° FLAT, exactly `sx × sy × sz` (2026-10-10, owner: "Make the
- * robots more high quality").
- *
- * A machined or laser-cut part has no knife edge: the edge break is a narrow flat at 45°, and it is
- * what catches the light along every edge of a real robot. At the chase camera's ~13 px/in a
- * 0.04-in flat is under a pixel wide and still reads, as a bright line, which is the point. 26 flat
- * faces, 44 triangles, flat normals — deliberately not a rounded box (`RoundedBoxGeometry` is 108+
- * triangles and its smooth normals look soft on a 0.2-in plate). A chamfer only REMOVES material,
- * so the bounding box is the plain box's and no collider is claimed.
- *
- * `c <= 0` returns the plain `BoxGeometry`, so a caller that passes `0` (the Low tier) builds
- * exactly what it built before. Non-indexed, with `position`, `normal` and `uv`, like every other
- * part `framePart` merges.
- */
+/** a box with every edge broken by a 45° flat (`brokenBox`, High's), or with `c <= 0` (Low) the plain one */
 function chamferBox(sx: number, sy: number, sz: number, c: number): THREE.BufferGeometry {
   if (!(c > 0)) return new THREE.BoxGeometry(sx, sy, sz);
-  const h = [sx / 2, sy / 2, sz / 2];
-  // never more than most of a half-extent: a thin part keeps a flat face on each side
-  const k = Math.min(c, ...h.map((v) => v * 0.45));
-  // the corner `s` (±1 per axis) pulled in by `k` along the two axes other than `a`: the vertex of
-  // the corner that lies on the face whose normal is axis `a`
-  const P = (s: readonly number[], a: number): number[] => h.map((v, i) => s[i] * (i === a ? v : v - k));
-  const pos: number[] = [];
-  const nrm: number[] = [];
-  const uv: number[] = [];
-  const tri = (A: number[], B: number[], C: number[]): void => {
-    const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
-    const w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
-    let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-    // the solid is convex and centred on the origin, so a face's outward normal points away from it
-    const cen = [A[0] + B[0] + C[0], A[1] + B[1] + C[1], A[2] + B[2] + C[2]];
-    if (n[0] * cen[0] + n[1] * cen[1] + n[2] * cen[2] < 0) {
-      [B, C] = [C, B];
-      n = n.map((q) => -q);
-    }
-    const len = Math.hypot(n[0], n[1], n[2]) || 1;
-    n = n.map((q) => q / len);
-    // box-style UVs in inches: the two axes the face is most nearly flat in
-    const ax = Math.abs(n[0]) >= Math.abs(n[1]) && Math.abs(n[0]) >= Math.abs(n[2]) ? 0 : Math.abs(n[1]) >= Math.abs(n[2]) ? 1 : 2;
-    const [ua, va] = ax === 0 ? [1, 2] : ax === 1 ? [0, 2] : [0, 1];
-    for (const p of [A, B, C]) {
-      pos.push(p[0], p[1], p[2]);
-      nrm.push(n[0], n[1], n[2]);
-      uv.push(p[ua], p[va]);
-    }
-  };
-  const quad = (A: number[], B: number[], C: number[], D: number[]): void => {
-    tri(A, B, C);
-    tri(A, C, D);
-  };
-  const corner = (a: number, sa: number, b: number, sb: number, t: number, st: number): number[] => {
-    const s = [0, 0, 0];
-    s[a] = sa;
-    s[b] = sb;
-    s[t] = st;
-    return s;
-  };
-  for (let a = 0; a < 3; a++) {
-    const b = (a + 1) % 3;
-    const t = (a + 2) % 3;
-    for (const sa of [1, -1]) {
-      // the face whose normal is axis `a`: its four corners in order round it
-      quad(
-        P(corner(a, sa, b, 1, t, 1), a),
-        P(corner(a, sa, b, -1, t, 1), a),
-        P(corner(a, sa, b, -1, t, -1), a),
-        P(corner(a, sa, b, 1, t, -1), a),
-      );
-      for (const sb of [1, -1]) {
-        // the edge flat between face `a` and face `b`, running along axis `t`
-        const hi = corner(a, sa, b, sb, t, 1);
-        const lo = corner(a, sa, b, sb, t, -1);
-        quad(P(hi, a), P(hi, b), P(lo, b), P(lo, a));
-      }
-    }
-  }
-  // the eight corner triangles
-  for (const s0 of [1, -1]) for (const s1 of [1, -1]) for (const s2 of [1, -1]) tri(P([s0, s1, s2], 0), P([s0, s1, s2], 1), P([s0, s1, s2], 2));
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
+  return BAY!.brokenBox(sx, sy, sz, c);
 }
 /** `chamferBox`, pre-placed — `boxAt`'s twin */
 function chamferBoxAt(sx: number, sy: number, sz: number, x: number, y: number, z: number, c: number): THREE.BufferGeometry {
@@ -507,75 +399,18 @@ function plateExtrude(shape: THREE.Shape, t: number, c: number, curveSegments = 
   return g;
 }
 
-/**
- * A BORED RING, `rIn … rOut` across and `[0, h]` tall about the z axis, its two TOP edges broken by
- * a 45° flat of `c` — a lathe of a six-segment profile, `seg` steps round. The bottom edges are
- * square: the ring stands on the deck and nothing sees under it.
- *
- * Built by hand rather than as a bevelled `ExtrudeGeometry` because of the normals. An extrusion's
- * side wall is flat-shaded per facet, which at the 24 steps the turret ring had read as a row of
- * light and dark stripes round its rim in every close-up; here each profile segment keeps its own
- * normal (crisp edges across the profile) while the normal turns smoothly round the axis. UVs in
- * inches: plan position on the flat faces, arc length × height on the walls. Non-indexed.
- */
+/** Low's bored ring: `2 * seg` steps round, square edges, and nothing of the bay's */
+export function plainRing(rIn: number, rOut: number, h: number, seg: number): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, rOut, 0, Math.PI * 2, false);
+  const bore = new THREE.Path();
+  bore.absarc(0, 0, rIn, 0, Math.PI * 2, true);
+  shape.holes.push(bore);
+  return new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: seg });
+}
+/** a bored ring with its top edges broken (`brokenRing`): High only */
 function chamferRing(rIn: number, rOut: number, h: number, c: number, seg: number): THREE.BufferGeometry {
-  const k = Math.min(c, (rOut - rIn) * 0.45, h * 0.45);
-  // the profile (r, z), wound so `(dz, −dr)` is the outward normal of each segment
-  const P: [number, number][] = [
-    [rIn, 0],
-    [rOut, 0],
-    [rOut, h - k],
-    [rOut - k, h],
-    [rIn + k, h],
-    [rIn, h - k],
-  ];
-  const pos: number[] = [];
-  const nrm: number[] = [];
-  const uv: number[] = [];
-  const vtx = (r: number, z: number, a: number): number[] => [r * Math.cos(a), r * Math.sin(a), z];
-  for (let i = 0; i < P.length; i++) {
-    const [r0, z0] = P[i];
-    const [r1, z1] = P[(i + 1) % P.length];
-    const len = Math.hypot(r1 - r0, z1 - z0);
-    const nr = (z1 - z0) / len;
-    const nz = -(r1 - r0) / len;
-    // a flat face takes plan UVs, anything else arc length × height
-    const flat = Math.abs(nz) > 0.999;
-    for (let j = 0; j < seg; j++) {
-      const a0 = (j / seg) * Math.PI * 2;
-      const a1 = ((j + 1) / seg) * Math.PI * 2;
-      const quad: [number, number, number][] = [
-        [r0, z0, a0],
-        [r1, z1, a0],
-        [r1, z1, a1],
-        [r0, z0, a1],
-      ];
-      // two triangles, wound so the face normal agrees with the profile's outward normal
-      const am = (a0 + a1) / 2;
-      const want = [nr * Math.cos(am), nr * Math.sin(am), nz];
-      for (const t of [
-        [0, 1, 2],
-        [0, 2, 3],
-      ]) {
-        let tri = t.map((q) => quad[q]);
-        const [A, B, C] = tri.map((q) => vtx(q[0], q[1], q[2]));
-        const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
-        const w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
-        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-        if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0) tri = [tri[0], tri[2], tri[1]];
-        for (const [r, z, a] of tri) {
-          pos.push(...vtx(r, z, a));
-          nrm.push(nr * Math.cos(a), nr * Math.sin(a), nz);
-          uv.push(flat ? r * Math.cos(a) : a * r, flat ? r * Math.sin(a) : z);
-        }
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
+  return BAY!.brokenRing(rIn, rOut, h, c, seg);
 }
 
 /**
@@ -922,7 +757,7 @@ const ROBOT_LOD: Record<BbWheelDetail, { chamfer: boolean; bay: boolean }> = {
   high: { chamfer: true, bay: true },
 };
 /** an edge break of `c` on High, none on Low */
-function edgeFor(detail: BbWheelDetail, c: number): number {
+export function edgeFor(detail: BbWheelDetail, c: number): number {
   return ROBOT_LOD[detail].chamfer ? c : 0;
 }
 /** the turret ring's steps round on High (`chamferRing`). Low's extrusion has the same 48 points
@@ -932,7 +767,7 @@ const TURRET_RING_SEG_HIGH = 48;
  *  and shafts read as polygons in a close-up at Low's 8–14; a silhouette is tessellation, which is
  *  what the tier may change. Every High count is a multiple of four, so a part's extents along its
  *  own axes are its true radius on both levels or larger, never smaller. */
-function roundSeg(detail: BbWheelDetail, low: number, high: number): number {
+export function roundSeg(detail: BbWheelDetail, low: number, high: number): number {
   return ROBOT_LOD[detail].chamfer ? high : low;
 }
 
@@ -1030,27 +865,7 @@ function plateGeometries(part: BbWheelPart, detail: BbWheelDetail): THREE.Buffer
   const ys = part.rows === 1 ? [-(part.w / 2 - part.plateT / 2), part.w / 2 - part.plateT / 2] : [0];
   const out: THREE.BufferGeometry[] = [];
   for (const y of ys) {
-    let g: THREE.BufferGeometry;
-    if (lod.holes > 0) {
-      // each circle at the steps its size needs: the disc 22, the bore 8, a Ø0.2-in bolt hole 5
-      const ring = (x: number, y: number, r: number, n: number): THREE.Vector2[] =>
-        Array.from({ length: n }, (_, i) => new THREE.Vector2(x + r * Math.cos((i / n) * 2 * Math.PI), y + r * Math.sin((i / n) * 2 * Math.PI)));
-      const shape = new THREE.Shape(ring(0, 0, part.plateR, 22));
-      const boltR = (32 * MM) / 2;
-      const holeR = Math.min(0.11, (boltR * Math.PI) / lod.holes / 2.2);
-      shape.holes.push(new THREE.Path(ring(0, 0, (14 * MM) / 2, 8).reverse()));
-      for (let i = 0; i < lod.holes; i++) {
-        const a = (i * Math.PI * 2) / lod.holes;
-        shape.holes.push(new THREE.Path(ring(Math.cos(a) * boltR, Math.sin(a) * boltR, holeR, 5).reverse()));
-      }
-      const ex = new THREE.ExtrudeGeometry(shape, { depth: part.plateT, bevelEnabled: false, steps: 1 });
-      // the same one-line reorientation `platePlane` makes: shape-y → world z, depth → world −y
-      ex.rotateX(Math.PI / 2);
-      ex.translate(0, part.plateT / 2, 0);
-      g = ex;
-    } else {
-      g = new THREE.CylinderGeometry(part.plateR, part.plateR, part.plateT, lod.plateSeg);
-    }
+    const g = lod.holes > 0 ? BAY!.wheelPlate(part.plateR, part.plateT, lod.holes) : new THREE.CylinderGeometry(part.plateR, part.plateR, part.plateT, lod.plateSeg);
     g.translate(0, y, 0);
     out.push(g);
   }
@@ -1156,7 +971,7 @@ export function buildDriveWheel(
 
 /** shared wheel geometry, one per (radius, width, segments) — four to six per robot, identical. */
 const WHEEL_GEO_CACHE = new Map<string, THREE.CylinderGeometry>();
-function wheelGeometry(r: number, w: number, seg = 14): THREE.CylinderGeometry {
+export function wheelGeometry(r: number, w: number, seg = 14): THREE.CylinderGeometry {
   const key = `${r}|${w}${seg !== 14 ? `|${seg}` : ''}`;
   const hit = WHEEL_GEO_CACHE.get(key);
   if (hit) return hit;
@@ -1476,7 +1291,7 @@ interface BbLiftSet {
   /** centre height with this set on the floor. */
   z: number;
 }
-interface BbSpinWheel {
+export interface BbSpinWheel {
   node: THREE.Object3D;
   r: number;
   /** where it is and which way it grips, for how fast it turns (`renderWheelRoll.ts`) */
@@ -2143,7 +1958,7 @@ export function bbBodyBoxes(lay: BbBodyLayout): { what: string; b: BbBox3 }[] {
 }
 
 /** THE DRIVE MOTORS, along the inner plates, two a side, or at a swerve's rings */
-function driveMotors(spec: RobotSpec): BbDriveMotor[] {
+export function driveMotors(spec: RobotSpec): BbDriveMotor[] {
   const motors: BbDriveMotor[] = [];
   if (spec.imported) return motors;
   const [hl, hw] = [spec.length / 2, spec.width / 2];
@@ -2165,13 +1980,13 @@ function driveMotors(spec: RobotSpec): BbDriveMotor[] {
   }
   return motors;
 }
-const motorBox = (m: BbDriveMotor): BbBox3 => {
+export const motorBox = (m: BbDriveMotor): BbBox3 => {
   const [R, e] = [BB_DRIVE_MOTOR.gearR, m.x + m.dir * BB_DRIVE_MOTOR.len];
   return [Math.min(m.x, e), Math.max(m.x, e), m.y - R, m.y + R, m.z - R, m.z + R];
 };
 /** what the intakes hold in the body: their lift servos and pivot plates just behind a mouth's edge,
  *  and each one's second stage */
-function intakeBoxes(spec: RobotSpec): BbBox3[] {
+export function intakeBoxes(spec: RobotSpec): BbBox3[] {
   const [hl, hw] = [spec.length / 2, spec.width / 2];
   const out: BbBox3[] = [];
   for (const m of spec.imported ? [] : bbMouths(spec)) {
@@ -2193,30 +2008,8 @@ function intakeBoxes(spec: RobotSpec): BbBox3[] {
   return out;
 }
 
-const BAYS = new Map<string, (BbDeflectorBay | null)[]>();
-/** where a deflector's wheel, motor and servos stand under the upper deck (`placeDeflector`), cached */
-export function bbDeflectorBays(spec: RobotSpec): (BbDeflectorBay | null)[] {
-  if (spec.sandbox?.shot !== 'deflector') return [];
-  const key = bodyKey(spec);
-  const hit = BAYS.get(key);
-  if (hit) return hit;
-  const out = placeDeflector(spec, [...driveMotors(spec).map(motorBox), ...intakeBoxes(spec)].map(([x0, x1, y0, y1, z0, z1]) => ({ x0, x1, y0, y1, z0, z1 })));
-  if (BAYS.size > 96) BAYS.clear();
-  BAYS.set(key, out);
-  return out;
-}
-
-/** where a fixed deflector's pushrod comes through the deck, or null */
-function bbDeflectorRodAt(spec: RobotSpec): { x: number; y: number } | null {
-  const bay = bbDeflectorBays(spec)[0];
-  if (!bay?.tiltSide) return null;
-  const { elemR } = bbHead(0);
-  const [c, a] = [bbFixedAxisLocal(spec), bbFixedFacing(spec)];
-  const [x, y] = [(-BB_DEFL_ROD.x * elemR) / 1.4, bay.tiltSide * (elemR + BB_DEFL_ROD.y)];
-  return { x: c.x + x * Math.cos(a) - y * Math.sin(a), y: c.y + x * Math.sin(a) + y * Math.cos(a) };
-}
-
-const bodyKey = (spec: RobotSpec): string => (spec.imported ? bbSpecKey(spec) : bbShapeKey(spec));
+const deflectorBays = (spec: RobotSpec): readonly (BbDeflectorBay | null)[] => shotHeads()?.bays(spec) ?? [];
+export const bodyKey = (spec: RobotSpec): string => (spec.imported ? bbSpecKey(spec) : bbShapeKey(spec));
 const BODY_LAYOUTS = new Map<string, BbBodyLayout>();
 /**
  * WHERE EVERYTHING IN THE BODY GOES, in pure numbers, on every tier: `buildBody` draws it plain, the
@@ -2251,7 +2044,7 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
     ? { x0: Math.min(...tb.map((k) => k.cx - k.hx!)) - 0.12, x1: Math.max(...tb.map((k) => k.cx + k.hx!)) + 0.12, y0: Math.min(...tb.map((k) => k.cy - k.hy!)) - 0.12, y1: Math.max(...tb.map((k) => k.cy + k.hy!)) + 0.12 }
     : null;
   const ring = turretRadius(spec);
-  const bays = bbDeflectorBays(spec);
+  const bays = deflectorBays(spec);
   const discs = keep
     .filter((k) => k.what === 'turretRing')
     .map((k, i) => ({ x: k.cx, y: k.cy, r: k.r!, bore: bays[i]?.bore ?? Math.min(bbHead(i > 0 ? 1 : 0).elemR + 0.25, Math.max(0.2, ring - 0.45)) }));
@@ -2575,7 +2368,7 @@ export function bbTopPlate(spec: RobotSpec, detail: BbWheelDetail): BbTopPlate {
     if (!turreted) boxes.push(grow({ x0: d.x, x1: d.x, y0: d.y, y1: d.y }, d.r * 0.7 + 0.5));
   }
   // a fixed deflector's pushrod comes up through a slot of its own
-  const rod = bbDeflectorRodAt(spec);
+  const rod = shotHeads()?.rodAt(spec) ?? null;
   if (rod) {
     const r = grow({ x0: rod.x, x1: rod.x, y0: rod.y, y1: rod.y }, 0.2);
     boxes.push(grow(r, 0.2));
@@ -2937,69 +2730,12 @@ export const BB_DRIVE_MOTOR = {
 } as const;
 
 /**
- * A SOLID OF REVOLUTION ABOUT +x from a profile of `[t, r]` points (t along the axis, r out from
- * it), with a crisp edge between profile segments and normals smooth round the axis — the build
- * `chamferRing` uses, for an open profile. A segment that runs onto the axis closes the part with a
- * fan (its degenerate half-quads are dropped). Wind the profile from the −t end so the solid is on
- * the axis side: then `(−dr, dt)` is each segment's outward normal.
- */
-export function turnedPart(profile: readonly (readonly [number, number])[], seg: number): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const nrm: number[] = [];
-  const uv: number[] = [];
-  const vtx = (t: number, r: number, a: number): [number, number, number] => [t, r * Math.cos(a), r * Math.sin(a)];
-  for (let i = 0; i + 1 < profile.length; i++) {
-    const [t0, r0] = profile[i];
-    const [t1, r1] = profile[i + 1];
-    const len = Math.hypot(t1 - t0, r1 - r0);
-    if (len < 1e-9) continue;
-    const nt = -(r1 - r0) / len;
-    const nr = (t1 - t0) / len;
-    const flat = Math.abs(nt) > 0.999;
-    for (let j = 0; j < seg; j++) {
-      const a0 = (j / seg) * Math.PI * 2;
-      const a1 = ((j + 1) / seg) * Math.PI * 2;
-      const quad: [number, number, number][] = [
-        [t0, r0, a0],
-        [t1, r1, a0],
-        [t1, r1, a1],
-        [t0, r0, a1],
-      ];
-      const am = (a0 + a1) / 2;
-      const want = [nt, nr * Math.cos(am), nr * Math.sin(am)];
-      for (const k of [
-        [0, 1, 2],
-        [0, 2, 3],
-      ]) {
-        let tri = k.map((q) => quad[q]);
-        const [A, B, C] = tri.map((q) => vtx(q[0], q[1], q[2]));
-        const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
-        const w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
-        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-        if (Math.hypot(n[0], n[1], n[2]) < 1e-12) continue;
-        if (n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0) tri = [tri[0], tri[2], tri[1]];
-        for (const [t, r, a] of tri) {
-          pos.push(...vtx(t, r, a));
-          nrm.push(nt, nr * Math.cos(a), nr * Math.sin(a));
-          uv.push(flat ? r * Math.cos(a) : a * r, flat ? r * Math.sin(a) : t);
-        }
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
-}
-
-/**
  * ⚠️ **THE BAY IS A LAZY CHUNK** (`renderBay.ts`, 2026-10-11). The hardware under the deck — drive
  * motors, hubs, battery, and the layout that places them — and the High kit that opens the
  * deck over it (`renderKit.ts`) are High-only, and the scene chunk's ceiling is 250 KB. So it is
  * fetched the first time a High robot is built (`bbLoadBay`), registers itself here
- * (`bbRegisterBay`), and every High robot built after that carries it. Until it lands a High robot
- * is built without it (and with the inner plates' even holes); `sync` keys a High group on whether
+ * (`bbRegisterBay`), and every High robot built after that carries it. Until it lands, or if it never
+ * does, a High robot is the Low one (`buildRobotGroup`), so nothing High builds with it missing; `sync` keys a High group on whether
  * it has landed, and the builder preview subscribes (`onBayReady`), so both rebuild once when it
  * does. A frame drawn before then shows the plain robot; `renderScene.ts` asks for the chunk as the
  * scene is created, so that is at most the first few.
@@ -3009,6 +2745,11 @@ export interface BbBayHooks {
   dress: (group: THREE.Group, spec: RobotSpec, id: number, alliance: Alliance, accent: string) => void;
   /** the elements it holds, drawn where they ride (`renderKit.ts`) */
   held: (group: THREE.Object3D, hopper: readonly string[], dt: number) => void;
+  /** shapes only High draws (`renderKitShapes.ts`) */
+  brokenBox: (sx: number, sy: number, sz: number, c: number) => THREE.BufferGeometry;
+  brokenRing: (rIn: number, rOut: number, h: number, c: number, seg: number) => THREE.BufferGeometry;
+  motorCan: (R: number, len: number) => THREE.BufferGeometry;
+  wheelPlate: (r: number, t: number, holes: number) => THREE.BufferGeometry;
 }
 let BAY: BbBayHooks | null = null;
 // what the bay's chunk builds with, from this one
@@ -3030,7 +2771,6 @@ export {
   chamferBoxAt,
   chamferRing,
   framePart,
-  intakeArmKeepOuts,
   MM,
   MOTOR,
   plateExtrude,
@@ -3040,6 +2780,8 @@ export {
   SWEEPER,
   tag,
 };
+// ...and the imported robot's (`renderImportedRobot.ts`), as well
+export { ALU_DK, BB_POD_WHEEL_R, buildDumper, getSignTexture };
 let bayLoading: Promise<void> | null = null;
 let bayFailures = 0;
 /** how many times a page fetches the bay's chunk before it stops asking */
@@ -3264,90 +3006,13 @@ function getDecalTexture(decal: string, accent: string, aspect: number): THREE.C
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = accent;
-  const hw = w / 2;
-  const hh = h / 2;
-  switch (decal) {
-    case 'stripe': {
-      const sw = h * 0.18;
-      ctx.fillRect(0, hh - sw / 2, w, sw);
-      break;
-    }
-    case 'racing': {
-      const sw = h * 0.1;
-      const off = h * 0.15;
-      ctx.fillRect(0, hh - off - sw / 2, w, sw);
-      ctx.fillRect(0, hh + off - sw / 2, w, sw);
-      break;
-    }
-    case 'chevron': {
-      const d = w * 0.22;
-      const notch = d * 0.55;
-      const half = hh * 0.82;
-      ctx.beginPath();
-      ctx.moveTo(hw + d * 0.5, hh);
-      ctx.lineTo(hw - d * 0.5, hh - half);
-      ctx.lineTo(hw - d * 0.5 + notch, hh - half);
-      ctx.lineTo(hw + d * 0.5 + notch, hh);
-      ctx.lineTo(hw - d * 0.5 + notch, hh + half);
-      ctx.lineTo(hw - d * 0.5, hh + half);
-      ctx.closePath();
-      ctx.fill();
-      break;
-    }
-    case 'hazard': {
-      // rear third — LOW U, since the chassis' rear is local −x, i.e. canvas U → 0
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, w / 3, h);
-      ctx.clip();
-      const bw = h * 0.16;
-      for (let o = -h; o < w / 3 + h; o += bw * 2) {
-        ctx.beginPath();
-        ctx.moveTo(o, 0);
-        ctx.lineTo(o + bw, 0);
-        ctx.lineTo(o + bw + h, h);
-        ctx.lineTo(o + h, h);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-      break;
-    }
-    case 'checker': {
-      const cols = 4;
-      const cw = w / cols;
-      const bandH = h * 0.3;
-      const rows = Math.max(1, Math.round(bandH / cw));
-      const rh = bandH / rows;
-      for (let i = 0; i < cols; i++) {
-        for (let j = 0; j < rows; j++) {
-          if ((i + j) % 2 === 0) ctx.fillRect(i * cw, hh - bandH / 2 + j * rh, cw, rh);
-        }
-      }
-      break;
-    }
-    case 'star': {
-      // Same call as 2D `drawDecal`'s `star` case (`render/drawRobot.ts`), not a
-      // re-derivation: `starPoints` needs one radius meaning the same physical distance on
-      // both axes, and it gets one here too because this canvas's per-pixel scale is already
-      // isotropic — `h` above is `w / aspect`, chosen so canvas px map to the same inches in
-      // U and V — so `Math.min(hw, hh)`, the canvas's own half-extents, IS that shared
-      // physical half-dimension, with no `aspect` division needed a second time. 0.8x
-      // matches the 2D case exactly, so both renderers draw the identical shape at the
-      // identical size.
-      const r = Math.min(hw, hh) * 0.8;
-      const pts = starPoints(hw, hh, r, 0); // angle 0 ⇒ +x from centre, i.e. forward (high U)
-      ctx.beginPath();
-      pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-      ctx.closePath();
-      ctx.fill();
-      break;
-    }
-  }
+  // painted in place by its own chunk, as a sign is when its font lands
   const tex = new THREE.CanvasTexture(canvas);
   DECAL_TEX_CACHE.set(key, tex);
+  void withDecals((paint) => {
+    paint(ctx, w, h, decal, accent);
+    tex.needsUpdate = true;
+  });
   return tex;
 }
 
@@ -3427,26 +3092,6 @@ export function bbRobotSignOrientation(side: 1 | -1): THREE.Quaternion {
  * shapes of it (one painted mesh per part that moves on its own) and poses it; High's own geometry is
  * `kitIntake.ts`, in the bay's chunk, swapped into the same nodes.
  */
-
-/** the drawn frame's fixed intake plates as keep-outs for the chassis dressing: the pivot plates and
- *  what stands on them, just inside the frame's face */
-function intakeArmKeepOuts(spec: RobotSpec): BbKeepOut[] {
-  if (spec.imported) return [];
-  return bbMouths(spec).flatMap((m) => {
-    const L = bbIntakeLay(spec, m);
-    const f = bbMouthFrame(m, spec.length / 2, spec.width / 2);
-    const c = Math.round(Math.cos(f.rot));
-    const s = Math.round(Math.sin(f.rot));
-    return ([1, -1] as const).map((q): BbKeepOut => {
-      const u0 = L.rail + (L.end ? -4.2 : -2.8);
-      const u = (u0 + L.rail) / 2;
-      const v = q * (L.half - (Y_LUG[0] + Y_MOTOR[1]) / 2);
-      const hu = (L.rail - u0) / 2;
-      const hv = (Y_MOTOR[1] - Y_LUG[0]) / 2;
-      return { what: 'intakeArm', cx: f.ox + u * c - v * s, cy: f.oy + u * s + v * c, hx: c ? hu : hv, hy: c ? hv : hu, z0: BB_DECK_Z, z1: L.pz + 0.9 };
-    });
-  });
-}
 
 /** ONE drawn roller: its node, turned about its own shaft */
 interface BbRoller {
@@ -3915,7 +3560,7 @@ const BB_FLYWHEEL_SPACER_R = 0.38;
 const BB_FW_PULLEY_R = 0.68;
 const BB_MOTOR_PULLEY_R = 0.54;
 const BB_BELT_T = 0.16;
-const BB_BELT_W = 0.35;
+export const BB_BELT_W = 0.35;
 /**
  * ⚠️ **THE BELT RUNS OUTBOARD OF A SIDE PLATE, AND IT HAS TO.** It used to run in the flywheel's
  * own centre gap, which worked while the motor sat in front of the wheel. The motor is BEHIND the
@@ -3925,7 +3570,7 @@ const BB_BELT_W = 0.35;
  * belt runs down the plate's outer face, which is where an FTC shooter's belt usually is anyway.
  * This is how far outboard of that face it sits.
  */
-const BB_BELT_CLEAR = 0.25;
+export const BB_BELT_CLEAR = 0.25;
 
 /** the AXLE-FRAME angle of the hood's exit lip: straight up over the wheel, at every pitch,
  * because the hood's own frame elevates with it. */
@@ -4126,7 +3771,7 @@ function roundedRect<T extends THREE.Path>(p: T, x0: number, x1: number, halfW: 
 function buildHoodNode(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail = 'high', shot: SandboxShot = 'backspin'): THREE.Group {
   const pitch = new THREE.Group();
   if (isHooded(shot)) addHood(pitch, H, which, detail, shot === 'flat');
-  else addShotArm(pitch, H, which, detail, shot as 'topspin' | 'deflector');
+  else shotHeads()!.arm(pitch, H, which, detail, shot as 'topspin' | 'deflector');
   // THE MUZZLE, as a named empty at the hood's LIP — `pathR` straight up from the axle in this
   // node's own frame, which becomes `bbMuzzleLocal(pitch, which)` once the node has turned.
   //
@@ -4159,7 +3804,7 @@ function addHood(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWhee
   // PROJECTION there is no such path, because the element fills it.
   const armW = H.plateGap / 2 - BB_HOOD_SIDE_CLEAR - halfW;
   const armHubR = 0.75;
-  const roll = bbCounterRollers(H);
+  const roll = rollers ? shotHeads()!.counter(H, which, detail) : null;
   // the rollers stand further out than the arc, so their cheeks stop a little short of its tail
   const thFeed = TH_EXIT + BB_HOOD_WRAP - (rollers ? 0.05 : 0);
 
@@ -4167,9 +3812,8 @@ function addHood(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWhee
   // thick, which is what stands it proud of the plates at every elevation.
   // High breaks its edges (0.025); the cheeks are 0.07 sheet and keep square ones
   const hoodC = edgeFor(detail, 0.025);
-  const hoodGeo = rollers
-    ? framePart(`hoodRollers:${which}|${detail}`, () => roll.at.map((th) => new THREE.CylinderGeometry(roll.r, roll.r, halfW * 2, roundSeg(detail, 10, 18)).translate(roll.R * Math.cos(th), 0, roll.R * Math.sin(th))))
-    : framePart(`hood:${which}${hoodC > 0 ? `|c${hoodC}` : ''}`, () => [arcBand(H.hoodR, H.hoodR + BB_HOOD_T, TH_EXIT, thFeed, halfW * 2, 0, hoodC)]);
+  const hoodGeo = roll?.geo ??
+    framePart(`hood:${which}${hoodC > 0 ? `|c${hoodC}` : ''}`, () => [arcBand(H.hoodR, H.hoodR + BB_HOOD_T, TH_EXIT, thFeed, halfW * 2, 0, hoodC)]);
   const hood = new THREE.Mesh(hoodGeo, rollers ? solidMat(SWEEPER, 0.45, 0.2) : solidMat(TURRET_BARREL, 0.35, 0.55));
   hood.name = rollers ? 'bb-shot-roller' : 'bb-turret-hood';
   pitch.add(cast(hood, rollers ? 'rubber' : 'dark'));
@@ -4185,7 +3829,7 @@ function addHood(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWhee
   for (const s of [1, -1] as const) {
     const y0 = s * (halfW + armW / 2);
     const cheekGeo = framePart(`hoodCheek:${which}:${s}${rollers ? '|rollers' : ''}`, () => {
-      const rOut = rollers ? roll.R + roll.r * 0.6 : H.hoodR + BB_HOOD_T;
+      const rOut = roll?.cheekR ?? H.hoodR + BB_HOOD_T;
       const shape = new THREE.Shape();
       shape.absarc(0, 0, rOut, TH_EXIT, thFeed, false);
       shape.lineTo(0, 0);
@@ -4260,7 +3904,7 @@ function addFixedShooter(head: THREE.Group, axle: THREE.Group, H: BbHeadDims, wh
   // The genus-0 ruling is also why there are no bolt HOLES in it: a hole is a hole to the check
   // that caught the hood-shaped one, and the pilot is where `bb-turret-shaft` crosses the plate.
   const sideGeo = framePart(`shooterSidePlate:${which}${ck(sideC)}${isHooded(shot) ? '' : `|${shot}`}`, () => {
-    if (!isHooded(shot)) return [polyPlate(TILT_YOKE, BB_SHOOTER_PLATE_T, sideC)];
+    if (!isHooded(shot)) return [shotHeads()!.yoke(sideC)];
     // ⚠️ HIGH DRAWS THE CORNERS AND NOTHING ELSE. Every constraint in `sidePlateR` is a straight
     // line, so the profile is the convex polygon through `sidePlateCorners` and the 480 samples Low
     // still takes all lie on its edges: about 1,900 triangles a plate for what is five corners.
@@ -4309,7 +3953,7 @@ function addFixedShooter(head: THREE.Group, axle: THREE.Group, H: BbHeadDims, wh
 
   if (shot === 'topspin') {
     // the wheel rides the tilting arm (`addShotArm`); here is what it pivots in, the motor on the pivot
-    axle.add(shooterBraces(H, which, detail), shotRod(H, which, detail), shooterMotor(H, which, detail, 0));
+    axle.add(shooterBraces(H, which, detail), shotHeads()!.rod(H, which, detail), shooterMotor(H, which, detail, 0));
     return;
   }
 
@@ -4451,23 +4095,8 @@ function shooterMotor(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, mx: nu
   // face is against the plate and is left open.
   const motorGeo = framePart(`shooterMotor:${which}${hk}${mx ? '' : '|pivot'}`, () => {
     if (!ROBOT_LOD[detail].chamfer) return [new THREE.CylinderGeometry(BB_TURRET_MOTOR_R, BB_TURRET_MOTOR_R, motorLen, roundSeg(detail, 12, 28)).translate(mx, motorFaceY - motorLen / 2, 0)];
-    const R = BB_TURRET_MOTOR_R;
-    const E = Math.min(BB_DRIVE_MOTOR.encR, R - 0.06);
-    const cap = Math.min(BB_DRIVE_MOTOR.encL, motorLen / 3);
-    const can = turnedPart(
-      [
-        [0, R],
-        [motorLen - cap - 0.03, R],
-        [motorLen - cap, R - 0.03],
-        [motorLen - cap, E],
-        [motorLen - 0.03, E],
-        [motorLen, E - 0.03],
-        [motorLen, 0],
-      ],
-      28,
-    );
     // +x (face → cover) onto −y: the face is on the drive-side plate, the cover toward the other
-    return [can.rotateZ(-Math.PI / 2).translate(mx, motorFaceY, 0)];
+    return [BAY!.motorCan(BB_TURRET_MOTOR_R, motorLen).rotateZ(-Math.PI / 2).translate(mx, motorFaceY, 0)];
   });
   const motor = new THREE.Mesh(motorGeo, solidMat(MOTOR, 0.5, 0.4));
   motor.name = 'bb-turret-motor';
@@ -4475,7 +4104,7 @@ function shooterMotor(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, mx: nu
 }
 
 /** a belt over a pulley at the axle and one `d` behind it (−x), in the plane `y = beltY` */
-function beltParts(d: number, beltY: number, detail: BbWheelDetail): THREE.BufferGeometry[] {
+export function beltParts(d: number, beltY: number, detail: BbWheelDetail): THREE.BufferGeometry[] {
   const parts: THREE.BufferGeometry[] = [];
   for (const [r, x] of [
     [BB_FW_PULLEY_R, 0],
@@ -4506,7 +4135,8 @@ function beltParts(d: number, beltY: number, detail: BbWheelDetail): THREE.Buffe
 // ── THE SANDBOX SHOT STYLES (`spec.sandbox.shot`) ─────────────────────────────────────────────
 // Three other machines on the same head: the same turret plate, axle node and exit
 // (`bbMuzzleLocal`), so nothing in the sim or the poses knows. Structure only, on every tier; High's
-// machines are `renderKitShooter.ts`'s. A standard robot is `backspin` and builds none of this.
+// machines are `renderKitShooter.ts`'s. A standard robot is `backspin` and builds none of this. What the
+// other three add is `renderShotHeads.ts`, a chunk of its own that a build waits for (`renderLate.ts`).
 //  · FLAT (no spin): the backspin machine, its hood three counter rollers instead of a sheet. They turn
 //    against the flywheel, so the element leaves with its spin taken off again.
 //  · TOPSPIN: the wheel is over and behind the element and a guide under it, both on an arm that tilts.
@@ -4515,147 +4145,6 @@ function beltParts(d: number, beltY: number, detail: BbWheelDetail): THREE.Buffe
 
 /** a head whose wheel is low in front and whose hood is behind and over it */
 const isHooded = (shot: SandboxShot): boolean => shot === 'backspin' || shot === 'flat';
-
-/** THE COUNTER ROLLERS, at rest: their radius, how far out they stand, and their angles about the
- *  axle. Their near faces lie on `hoodR`, where a plain hood's sheet is. */
-export function bbCounterRollers(H: BbHeadDims): { r: number; R: number; at: number[] } {
-  const r = H.elemR * 0.2;
-  const R = H.hoodR + r;
-  const step = (2 * r + 0.05) / R;
-  return { r, R, at: [0, 1, 2].map((i) => Math.PI / 2 + (r + 0.04) / R + i * step) };
-}
-
-/** where the topspin wheel stands in the arm's frame (`x` along the shot at rest, `z` up): over the
- *  element, pressing it by the hood's own compression, and a little behind the exit lip, so that at
- *  full elevation it is at the back of the head and clears the turntable */
-export function bbTopWheel(H: BbHeadDims): { x: number; z: number } {
-  return { x: -1, z: H.pathR + BB_FLYWHEEL_R + H.elemR - BB_HOOD_COMPRESSION };
-}
-
-/**
- * THE DEFLECTOR'S HINGE, in the axle frame. The element rises on `x = −pathR` and must leave along
- * the exit ray at every elevation, which puts the plate's face on a line that moves with θ. Those
- * lines have an envelope, and this is its point at θ = 55°: hinged here the face stays within 0.17 in
- * (POLLEN) of the right line from 30° to 80°.
- */
-export function bbDeflectorHinge(H: BbHeadDims): { x: number; z: number } {
-  const phi = (72.5 * Math.PI) / 180;
-  const c = Math.cos(phi);
-  const s = Math.sin(phi);
-  const along = (H.pathR * c) / (s * s);
-  const face = -H.pathR / s - H.elemR;
-  return { x: along * c + face * s, z: along * s - face * c };
-}
-
-/** a convex-or-not plate from an outline in the x–z plane (CCW), `t` thick, y ∈ [−t, 0] */
-function polyPlate(pts: readonly (readonly [number, number])[], t: number, c: number): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  pts.forEach(([x, z], i) => (i ? shape.lineTo(x, z) : shape.moveTo(x, z)));
-  shape.closePath();
-  return plateExtrude(shape, t, c, 1).rotateX(Math.PI / 2);
-}
-
-/** topspin's fixed side plate, axle frame: the arm tilts back over it, so it is a yoke round the pivot */
-const TILT_YOKE: readonly (readonly [number, number])[] = [[BB_SIDE_PLATE_FRONT_X, 0.9], [-0.3, 0.9], [-0.88, 0.35], [-0.88, BB_SIDE_PLATE_BOTTOM_Z], [BB_SIDE_PLATE_FRONT_X, BB_SIDE_PLATE_BOTTOM_Z]];
-
-/** the plain rod an arm pivots on, plate to plate */
-function shotRod(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail): THREE.Mesh {
-  const geo = framePart(`shotRod:${which}|${detail}`, () => [new THREE.CylinderGeometry(0.26, 0.26, H.tieSpan, roundSeg(detail, 8, 16))]);
-  const rod = new THREE.Mesh(geo, solidMat(ALU, 0.3, 0.7));
-  rod.name = 'bb-turret-shaft';
-  return cast(rod, 'steel');
-}
-
-/** what a shot style tilts: the arm under the pitch node, or the deflector's plate, which the pitch
- *  node only names (`userData.deflector`) because it turns half as fast, about its own hinge */
-function addShotArm(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, shot: Exclude<SandboxShot, 'backspin' | 'flat'>): void {
-  const c = edgeFor(detail, 0.025);
-  const part = (to: THREE.Object3D, name: string, mat: THREE.Material, family: Parameters<typeof cast>[1], parts: () => THREE.BufferGeometry[]): THREE.Mesh => {
-    const mesh = cast(new THREE.Mesh(framePart(`${shot}:${name}:${which}|${detail}`, parts), mat), family);
-    mesh.name = name;
-    to.add(mesh);
-    return mesh;
-  };
-  if (shot === 'deflector') {
-    const h = bbDeflectorHinge(H);
-    const k = H.elemR / 1.4;
-    const node = new THREE.Group();
-    node.name = 'bb-deflector';
-    node.position.set(h.x, 0, h.z);
-    pitch.userData.deflector = node;
-    // built flat along +x with its face at local z 0.08, half the hinge's error behind the pin
-    part(node, 'bb-defl-plate', solidMat(ALU, 0.4, 0.45), 'alu', () => [chamferBoxAt(3 * k, H.elemR * 2, 0.12, -0.65 * k, 0, 0.14, c)]);
-    part(node, 'bb-defl-pin', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [new THREE.CylinderGeometry(0.12, 0.12, H.elemR * 2 + 0.6, roundSeg(detail, 8, 16))]);
-    return;
-  }
-  const w = bbTopWheel(H);
-  const armW = H.plateGap / 2 - BB_HOOD_SIDE_CLEAR - H.elemR;
-  const guideZ = H.pathR - H.elemR - 0.03;
-  const cheeks: [number, number][] = [[0.8, 1.2], [0.05, guideZ + 1.6], [w.x + 0.75, w.z + 0.2], [w.x + 0.4, w.z + 0.6], [w.x - 0.5, w.z + 0.6], [w.x - 0.8, w.z - 0.4], [w.x - 0.3, guideZ + 1.4], [-1.5, guideZ + 0.2], [-0.6, -0.5], [0.6, -0.5]];
-  part(pitch, 'bb-shot-arm', solidMat(ALU, 0.4, 0.45), 'alu', () => ([1, -1] as const).map((s) => polyPlate(cheeks, armW, 0).translate(0, s > 0 ? H.elemR + armW : -H.elemR, 0)));
-  // the guide the element runs over, dropping away at the back where it comes in
-  part(pitch, 'bb-shot-guide', solidMat(TURRET_BARREL, 0.35, 0.55), 'dark', () => [
-    chamferBoxAt(1.7, H.elemR * 2, 0.14, -0.15, 0, guideZ - 0.07, c),
-    chamferBoxAt(0.62, H.elemR * 2, 0.14, -0.31, 0, -0.07, c).rotateY(-0.35).translate(-0.98, 0, guideZ),
-  ]);
-  const tyre = new THREE.Mesh(wheelGeometry(BB_FLYWHEEL_R, H.elemR, roundSeg(detail, 14, 36)), solidMat(SWEEPER, 0.45, 0.2));
-  tyre.name = 'bb-turret-flywheel';
-  tyre.position.set(w.x, 0, w.z);
-  pitch.add(cast(tyre, 'rubber'));
-  const beltY = H.plateGap / 2 + BB_SHOOTER_PLATE_T + BB_BELT_CLEAR + BB_BELT_W / 2;
-  const end = beltY + BB_BELT_W / 2 + 0.1;
-  part(pitch, 'bb-shot-hub', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [
-    new THREE.CylinderGeometry(0.5, 0.5, H.elemR + 0.06, roundSeg(detail, 12, 24)).translate(w.x, 0, w.z),
-    new THREE.CylinderGeometry(0.2, 0.2, end + H.elemR + 0.3, roundSeg(detail, 8, 16)).translate(w.x, (end - H.elemR - 0.3) / 2, w.z),
-    new THREE.CylinderGeometry(0.2, 0.2, end - H.plateGap / 2, roundSeg(detail, 8, 16)).translate(0, (end + H.plateGap / 2) / 2, 0),
-  ]);
-  // the motor is on the pivot, so the belt keeps its length at every tilt
-  const turn = Math.atan2(w.z, -w.x);
-  part(pitch, 'bb-turret-belt', solidMat(ALU_DK, 0.55, 0.3), 'belt', () => beltParts(Math.hypot(w.x, w.z), beltY, detail).map((g) => g.rotateY(turn)));
-}
-
-/** THE DEFLECTOR, plain: a ring and two ribs on the head, and under the deck, on the chassis, the wheel
- *  between its two plates with its motor and the guide across from it */
-function addDeflector(group: THREE.Group, head: THREE.Group, spec: RobotSpec, which: 0 | 1, turreted: boolean, detail: BbWheelDetail): void {
-  const H = bbHead(which);
-  const G = bbDeflectorRing(which, spec);
-  const bay = bbDeflectorBays(spec)[which];
-  const part = (to: THREE.Object3D, name: string, mat: THREE.Material, family: Parameters<typeof cast>[1], key: string, parts: () => THREE.BufferGeometry[]): THREE.Mesh => {
-    const mesh = cast(new THREE.Mesh(framePart(`${name}:${which}|${detail}|${key}`, parts), mat), family);
-    mesh.name = name;
-    to.add(mesh);
-    return mesh;
-  };
-  const top = turreted ? BB_DEFL_MAIN_Z[1] : BB_DEFL_MOUNT_T;
-  const r = turreted ? G.rp : H.elemR + 1;
-  part(head, 'bb-defl-ring', solidMat(TURRET_RING, 0.4, 0.5), 'dark', `${r.toFixed(3)}|${turreted}`, () => [chamferRing(G.bore, r, top, 0, roundSeg(detail, 20, 36))]);
-  const rib = bbDeflectorRib(H, top);
-  part(head, 'bb-defl-rib', solidMat(ALU_DK, 0.45, 0.4), 'dark', `${turreted}`, () => ([1, -1] as const).map((s) => polyPlate(rib, 0.18, 0).translate(0, s * (H.elemR + 0.16) + 0.09, 0)));
-  if (!bay) return;
-  const node = new THREE.Group();
-  node.name = 'bb-deflector-bay';
-  node.rotation.z = bay.yaw;
-  group.add(node);
-  const { wheel: w, motor: m, gap } = bay;
-  const key = [w.r, m.x, bay.side].map((v) => v.toFixed(3)).join();
-  part(node, 'bb-defl-side', solidMat(ALU, 0.4, 0.45), 'alu', key, () => ([1, -1] as const).map((s) => polyPlate(bbDeflectorPlate(bay, H.elemR).map(([x, z]) => [x, z] as const), BB_DEFL_PLATE_T, 0).translate(0, s > 0 ? gap + BB_DEFL_PLATE_T : -gap, 0)));
-  const tyre = new THREE.Mesh(wheelGeometry(w.r, H.elemR, roundSeg(detail, 14, 36)), solidMat(SWEEPER, 0.45, 0.2));
-  tyre.name = 'bb-defl-wheel';
-  tyre.position.set(w.x, 0, w.z);
-  node.add(cast(tyre, 'rubber'));
-  part(node, 'bb-defl-motor', solidMat(MOTOR, 0.5, 0.4), 'dark', key, () => [
-    new THREE.CylinderGeometry(0.73, 0.73, 4.13, roundSeg(detail, 12, 28)).translate(m.x, bay.side * (gap - 4.13 / 2), m.z),
-    new THREE.CylinderGeometry(0.16, 0.16, gap * 2 + 0.6, roundSeg(detail, 8, 16)).translate(w.x, 0, w.z),
-  ]);
-  part(node, 'bb-defl-guide', solidMat(TURRET_BARREL, 0.35, 0.55), 'dark', key, () => [chamferBoxAt(0.12, gap * 2, BB_DEFL_GUIDE - w.z + BB_DEFL_CEIL, -(H.elemR + 0.08), 0, (BB_DEFL_CEIL + w.z - BB_DEFL_GUIDE) / 2, 0)]);
-}
-/** a rib's corners in the head frame: from the ring at `z0` up to the plate's hinge */
-export function bbDeflectorRib(H: BbHeadDims, z0: number): (readonly [number, number])[] {
-  const k = H.elemR / 1.4;
-  const h = bbDeflectorHinge(H);
-  const [x, z] = [h.x + H.axleX, h.z + BB_TURRET_AXLE_Z - BB_DECK_Z];
-  return [[-1.45 * k, z0], [0.55 * k, z0], [0.5 * k, z0 + 0.5], [x + 0.32, z + 0.05], [x + 0.18, z + 0.3], [x - 0.18, z + 0.3], [x - 0.32, z + 0.05], [-1.45 * k, z0 + 1]];
-}
 
 /** PUT A HEAD'S HOOD AT ELEVATION `p` (rad): the pitch node, and a deflector's plate at half the rate */
 export function poseHood(pitch: THREE.Object3D, p: number): void {
@@ -4706,6 +4195,8 @@ export function buildTurret(
   which: 0 | 1 = 0,
   /** the robot's detail level (`ROBOT_LOD`): High breaks the head's edges and turns the ring */
   detail: BbWheelDetail = 'high',
+  /** what its printed parts are (`printTint`) */
+  print: string = TURRET_RING,
 ): THREE.Group {
   const group = new THREE.Group();
   const H = bbHead(which);
@@ -4722,12 +4213,7 @@ export function buildTurret(
   const ringC = edgeFor(detail, 0.03);
   const ringGeo = framePart(`turretRing:${ring.toFixed(4)}:${which}${ringC > 0 ? `|c${ringC}` : ''}`, () => {
     if (ringC > 0) return [chamferRing(ringBore, ring, BB_TURRET_RING_H, ringC, TURRET_RING_SEG_HIGH)];
-    const shape = new THREE.Shape();
-    shape.absarc(0, 0, ring, 0, Math.PI * 2, false);
-    const bore = new THREE.Path();
-    bore.absarc(0, 0, ringBore, 0, Math.PI * 2, true);
-    shape.holes.push(bore);
-    return [new THREE.ExtrudeGeometry(shape, { depth: BB_TURRET_RING_H, bevelEnabled: false, curveSegments: 24 })];
+    return [plainRing(ringBore, ring, BB_TURRET_RING_H, 24)];
   });
   const shot = spec.sandbox?.shot ?? 'backspin';
   if (shot !== 'deflector') {
@@ -4749,7 +4235,7 @@ export function buildTurret(
   const axle = new THREE.Group();
   axle.name = 'bb-turret-axle';
   axle.position.set(H.axleX, 0, BB_TURRET_AXLE_Z - BB_DECK_Z);
-  if (shot === 'deflector') addDeflector(group, head, spec, which, true, detail);
+  if (shot === 'deflector') shotHeads()!.deflector(group, head, spec, which, true, detail, print);
   else addFixedShooter(head, axle, H, which, detail, shot);
   const pitch = mountHood(axle, H, which, detail, shot, 'bb-turret-pitch', 0);
   head.add(axle);
@@ -4777,6 +4263,7 @@ export function buildFixedShooter(
   lip?: { x: number; y: number; z: number },
   /** the robot's detail level (`ROBOT_LOD`): High breaks the riser's and the head's edges */
   detail: BbWheelDetail = 'high',
+  print: string = TURRET_RING,
 ): THREE.Group {
   const group = new THREE.Group();
   const H = bbHead(0);
@@ -4807,7 +4294,7 @@ export function buildFixedShooter(
   const axle = new THREE.Group();
   axle.name = 'bb-fixed-axle';
   axle.position.set(H.axleX, 0, BB_TURRET_AXLE_Z - BB_DECK_Z);
-  if (shot === 'deflector') addDeflector(group, head, spec, 0, false, detail);
+  if (shot === 'deflector') shotHeads()!.deflector(group, head, spec, 0, false, detail, print);
   else addFixedShooter(head, axle, H, 0, detail, shot);
   const pitch = mountHood(axle, H, 0, detail, shot, 'bb-fixed-pitch', hood);
   head.add(axle);
@@ -4949,6 +4436,13 @@ export function buildRobotGroup(
    *  group when it changes. */
   detail: BbWheelDetail = 'high',
 ): THREE.Group {
+  // High's hardware and some of its shapes are a chunk of their own, fetched by the first High build:
+  // until it lands the robot is the Low one, whole
+  if (ROBOT_LOD[detail].bay && !BAY) {
+    void bbLoadBay();
+    detail = 'low';
+  }
+  spec = plainShot(spec);
   // every cached part this build uses is counted against the group — see `FRAME_REFS`
   const outer = frameClaims;
   const claims = new Set<string>();
@@ -4964,9 +4458,14 @@ export function buildRobotGroup(
   }
 }
 function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, detail: BbWheelDetail): THREE.Group {
-  // AN IMPORTED ROBOT is built by the same generator, from its own parts (`buildImportedRobot`
-  // below), so the match and the builder preview still share one function and one key
-  if (spec.imported) return buildImportedRobot(spec, spec.imported, id, alliance, detail);
+  // AN IMPORTED ROBOT is built by its own chunk (`renderLate.ts`), so the match and the builder
+  // preview still share one function and one key
+  if (lateKey(spec) === LATE_WAIT) {
+    const none = new THREE.Group();
+    none.name = `robot:${id}`;
+    return none;
+  }
+  if (spec.imported) return importHooks()?.build(spec, spec.imported, id, alliance, detail) ?? importStandIn(spec, spec.imported, id);
   const group = new THREE.Group();
   group.name = `robot:${id}`;
   const launcher = bbLauncherOf(spec, 0);
@@ -4983,8 +4482,6 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   const wheels = buildWheels(spec, accent, detail);
   for (const w of wheels.nodes) group.add(w);
   for (const m of buildBody(spec, id, detail, print)) group.add(m);
-  // High's hardware is a chunk of its own, fetched by the first High build (`bbLoadBay`)
-  if (ROBOT_LOD[detail].bay && !BAY) void bbLoadBay();
   // the handles the per-frame sync poses a MOVING drivetrain with. Absent for the three that do
   // not move (a preview has no `RobotState` at all, so both lists are simply empty there).
   group.userData.swervePods = wheels.pods;
@@ -5060,7 +4557,7 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   const heads: THREE.Group[] = [];
   const pitches: THREE.Group[] = [];
   if (bbIsTurreted(launcher)) {
-    const t0 = buildTurret(spec, launcher.mount, 0, detail);
+    const t0 = buildTurret(spec, launcher.mount, 0, detail, print);
     group.add(t0);
     heads.push(t0.userData.head as THREE.Group);
     pitches.push(t0.userData.pitch as THREE.Group);
@@ -5068,7 +4565,7 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
       // ⚠️ `1`, AND IT IS NOT A LABEL. Turret 1 is the NECTAR exit (`bbTurretFor`), and a NECTAR
       // is 3.6 in where a POLLEN is 2.8 — so this head is built to a different dimension set and
       // releases from a different muzzle, which is the sim's own answer too.
-      const t1 = buildTurret(spec, launcher.mount2, 1, detail);
+      const t1 = buildTurret(spec, launcher.mount2, 1, detail, print);
       group.add(t1);
       heads.push(t1.userData.head as THREE.Group);
       pitches.push(t1.userData.pitch as THREE.Group);
@@ -5078,7 +4575,7 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
     group.add(d);
     group.userData.dumpArm = d.userData.dumpArm;
   } else if (launcher.kind === 'fixed') {
-    const f = buildFixedShooter(spec, undefined, detail);
+    const f = buildFixedShooter(spec, undefined, detail, print);
     group.userData.fixedPitch = f.userData.pitch;
     group.add(f);
   }
@@ -5097,300 +4594,30 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
     group.userData.tube = tube.rig;
   }
 
-  if (heads.length) restTurretHeads(group, heads, [...intake.nodes, ...group.children.filter((c) => c.name === 'bb-turret' || c.name.endsWith(':tube'))]);
-  if (ROBOT_LOD[detail].bay && BAY) BAY.dress(group, spec, id, alliance, print);
+  if (heads.length) turretRest?.(group, heads, [...intake.nodes, ...group.children.filter((c) => c.name === 'bb-turret' || c.name.endsWith(':tube'))]);
+  if (ROBOT_LOD[detail].bay) BAY!.dress(group, spec, id, alliance, print);
   return group;
 }
 
-/**
- * AN IMPORTED ROBOT, built by the ONE generator (`docs/robot-import-plan.md` §1; the parts specific
- * to an import are in `renderImported.ts`, which this file imports and which imports nothing back).
- *
- * WITH ITS MESH on this device (the owner's own robot, or one whose GLB was lent to
- * `importedAssets`): the mesh, in the robot frame, plus only what the mesh cannot show — the two
- * ROBOT SIGNS (the alliance, R401) on its flanks, and for a turreted launcher an AIM SIGHT on the
- * nodes `sync` already poses. Nothing of the generator's own hardware: that would be a second robot
- * drawn through the first.
- *
- * WITHOUT IT (another player's robot, or the parse still running): a PLACEHOLDER — the hull (or
- * each `bands` prism) extruded solid to the deck in the chassis fill, the envelope above the deck
- * as an open tower, the wheels at `importedWheels`, the front marks, the signs, and this file's
- * own intake / launcher / Box Tube where the accessors put them, so the build reads the way a
- * standard one does and a remote player still sees where it intakes and aims from. The `userData`
- * handles are the standard ones, so `sync` animates the placeholder's rollers, pods and turrets
- * with no import branch of its own.
- */
-function buildImportedRobot(spec: RobotSpec, imp: ImportedRobot, id: number, alliance: Alliance, detail: BbWheelDetail): THREE.Group {
+/** an import while its chunk is on its way: nothing, never another robot. Once the chunk is known not to
+ *  be coming, its own hull as a plain block, so a robot on the field is never invisible. */
+function importStandIn(spec: RobotSpec, imp: ImportedRobot, id: number): THREE.Group {
   const group = new THREE.Group();
   group.name = `robot:${id}`;
-  const launcher = bbLauncherOf(spec, 0);
-  const lift = bbLiftOf(spec);
-  const cosm = clampCosmetics(spec);
-  const accent = accentFill(cosm.accent, spec.chassisColor);
-  const fill = solidMat(chassisFill(spec.chassisColor), 0.55, 0.15);
-  const dark = solidMat(ALU_DK, 0.5, 0.3);
-  const deckZ = importedDeckZ(imp);
-  group.userData.launcher = launcher;
-  group.userData.importedId = imp.id;
-
-  const mesh = cloneImportedMesh(spec);
-  const heads: THREE.Group[] = [];
-  const pitches: THREE.Group[] = [];
-  if (mesh) {
-    mesh.name = `robot:${id}:mesh`;
-    group.add(mesh);
-    group.userData.importedMesh = true;
-    // ITS OWN MOVING PARTS (wheels, rollers, flywheels, turret, ramp), posed by `sync` from the same
-    // state the standard parts read
-    group.userData.importMotion = importedMotionNodes(mesh);
-    // a hood that tilts with the shot (`importedHoodNodes`), posed by the turret's pitch
-    group.userData.importHoods = importedHoodNodes(mesh);
-    if (bbIsTurreted(launcher)) {
-      const mounts = launcher.kind === 'twinturret' && launcher.mount2 ? [launcher.mount, launcher.mount2] : [launcher.mount];
-      mounts.forEach((m, i) => {
-        // on the SIM's muzzle: the placed axle height and this head's own dimensions
-        const which: 0 | 1 = i === 0 ? 0 : 1;
-        const sight = buildAimSight(dark, turretLocal(spec, m), bbImportTurretAxleZ(spec, which), bbHead(which));
-        sight.pitch.rotation.y = -BB_TURRET_PITCH_REST; // a spawned head's pitch, until `sync` poses it
-        sight.node.name = `robot:${id}:aim:${i}`;
-        for (const m2 of sight.meshes) cast(m2, 'dark');
-        group.add(sight.node);
-        heads.push(sight.head);
-        pitches.push(sight.pitch);
-      });
-    }
-  } else {
-    // ── the PLACEHOLDER BODY: solid to the deck, an open tower above it (`renderImported.ts`) ──
-    for (const part of importedBodyGeometries(imp)) {
-      const m = part.kind === 'hull' ? cast(new THREE.Mesh(part.geometry, fill), 'fill') : cast(new THREE.Mesh(part.geometry, dark), 'dark');
-      m.name = `robot:${id}:${part.kind}:${part.index}`;
-      group.add(m);
-    }
-
-    // the WHEELS at the import's own contact points (FL, FR, BL, BR — `moduleAngles`' order)
-    const pts = importedWheels(imp);
-    const mx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-    const my = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-    const kind = wheelKindOf(spec.drivetrain);
-    const part = BB_WHEEL_PARTS[kind];
-    const pods: THREE.Group[] = [];
-    const spin: BbSpinWheel[] = [];
-    pts.forEach((p, i) => {
-      if (spec.drivetrain === 'swerve') {
-        const pod = buildSwervePod(accent, detail);
-        pod.name = `robot:pod:${i}`;
-        pod.position.set(p.x, p.y, 0);
-        group.add(pod);
-        pods.push(pod);
-        const w = pod.getObjectByName('bb-pod-wheel');
-        if (w) spin.push({ node: w, r: BB_POD_WHEEL_R, mount: { x: p.x, y: p.y, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: i } });
-        return;
-      }
-      const diag: 1 | -1 = (p.x - mx) * (p.y - my) >= 0 ? 1 : -1;
-      const wheel = buildDriveWheel(kind, detail, accent, diag);
-      wheel.name = `robot:wheel:${i}`;
-      wheel.position.set(p.x, p.y, part.r);
-      if (spec.drivetrain === 'xdrive') wheel.rotation.z = diag > 0 ? -Math.PI / 4 : Math.PI / 4;
-      group.add(wheel);
-      spin.push({
-        node: wheel,
-        r: part.r,
-        mount: { x: p.x, y: p.y, tread: spec.drivetrain === 'xdrive' ? wheel.rotation.z : 0, hand: kind === 'mecanum' ? diag : 0, rollerAngle: part.rollerAngle, corner: -1 },
-      });
-    });
-    group.userData.swervePods = pods;
-    group.userData.butterflySets = { traction: [], roller: [] };
-    group.userData.spinWheels = spin;
-
-    // which end is the front, on the hull
-    const rings = bbHasHead(launcher)
-      ? [launcher.mount, ...(launcher.kind === 'twinturret' && launcher.mount2 ? [launcher.mount2] : [])].map((m) => ({ ...turretLocal(spec, m), r: turretRadius(spec) }))
-      : [];
-    const marks = importedFrontMarkGeometries(imp.hull, deckZ, 0.8, BB_FRONT_ARROW_T, rings);
-    if (marks.bar) {
-      const bar = cast(new THREE.Mesh(marks.bar, frontBarMat()), 'paint');
-      bar.name = `robot:${id}:frontbar`;
-      group.add(bar);
-    }
-    const arrow = cast(new THREE.Mesh(marks.arrow, frontBarMat()), 'paint');
-    arrow.name = `robot:${id}:arrow`;
-    group.add(arrow);
-
-    // THE MECHANISMS, where the accessors put them — the standard builders, unchanged
-    const intake = buildIntake(spec, accent, detail);
-    for (const n of intake.nodes) group.add(n);
-    group.userData.intakeRollers = intake.rollers;
-    group.userData.sideRollers = intake.sideRollers;
-    group.userData.rampPivots = intake.rampPivots;
-    group.userData.intakeStages = intake.stages;
-    // ...each turret at its placed axle height (`bbImportTurretAxleZ`), so its drawn lip is the
-    // sim's muzzle; the dumper on the sim's release line and lip (`bbDumperFrame`, `bbDumpZ`)
-    // (the standard head, ridden up or down whole so its own proportions hold)
-    if (bbIsTurreted(launcher)) {
-      const t0 = buildTurret(spec, launcher.mount, 0, detail);
-      t0.position.z += bbImportTurretAxleZ(spec, 0) - BB_TURRET_AXLE_Z;
-      group.add(t0);
-      heads.push(t0.userData.head as THREE.Group);
-      pitches.push(t0.userData.pitch as THREE.Group);
-      if (launcher.kind === 'twinturret' && launcher.mount2) {
-        const t1 = buildTurret(spec, launcher.mount2, 1, detail);
-        t1.position.z += bbImportTurretAxleZ(spec, 1) - BB_TURRET_AXLE_Z;
-        group.add(t1);
-        heads.push(t1.userData.head as THREE.Group);
-        pitches.push(t1.userData.pitch as THREE.Group);
-      }
-    } else if (launcher.kind === 'dumper') {
-      const edge = bbShooterEdgeOf({ shooterMount: launcher.mount });
-      const d = buildDumper(spec, launcher, { ...bbDumperFrame(spec, edge), z: bbDumpZ(spec) }, detail);
-      group.add(d);
-      group.userData.dumpArm = d.userData.dumpArm;
-    } else if (launcher.kind === 'fixed') {
-      // the FIXED shooter with its muzzle on the sim's release (`bbFixedLocal`: the placed lip)
-      const f = buildFixedShooter(spec, bbFixedLocal(spec), detail);
-      group.userData.fixedPitch = f.userData.pitch;
-      group.add(f);
-    }
-    for (const p of pitches) poseHood(p, BB_TURRET_PITCH_REST);
-    if (lift) {
-      const tube = buildBoxTube(spec, lift.mount, id, detail);
-      group.add(tube.node);
-      group.userData.tubeStages = tube.stages;
-      group.userData.tube = tube.rig;
-    }
-  }
-  group.userData.turretHeads = heads;
-  group.userData.turretPitches = pitches;
-
-  // THE TWO ROBOT SIGNS (R401) — the alliance, on the hull's two flank-most edges, facing out
-  const signTex = getSignTexture(bbRobotSignText(spec), alliance, plateFontOf(spec).key);
-  const signGeo = new THREE.PlaneGeometry(BB_SIGN_W, BB_SIGN_H);
-  const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 });
-  for (const [side, where] of [[1, 'left'], [-1, 'right']] as const) {
-    const e = flankEdge(imp.hull, side);
-    if (!e) continue;
-    const sign = new THREE.Mesh(signGeo, signMat);
-    sign.name = `robot:${id}:sign:${where}`;
-    sign.position.set(e.mx + e.nx * 0.05, e.my + e.ny * 0.05, Math.min(BB_PLATE_H * 0.5, deckZ * 0.5));
-    // the axis-aligned sign, turned with the edge it stands on
-    const turn = Math.atan2(e.ny, e.nx) - (side > 0 ? Math.PI / 2 : -Math.PI / 2);
-    sign.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), turn).multiply(bbRobotSignOrientation(side)));
-    group.add(tag(sign, 'vinyl'));
+  if (importsGone()) {
+    const m = new THREE.Mesh(importBlock(imp), solidMat(chassisFill(spec.chassisColor), 0.55, 0.15));
+    m.name = `robot:${id}:block`;
+    group.add(cast(m, 'fill'));
   }
   return group;
 }
 
-/** the hull edge whose outward normal points most toward `side` (+1 left, −1 right): its midpoint
- * and normal — where a robot sign stands */
-function flankEdge(hull: readonly { x: number; y: number }[], side: 1 | -1): { mx: number; my: number; nx: number; ny: number } | null {
-  let best: { mx: number; my: number; nx: number; ny: number; s: number } | null = null;
-  for (let i = 0; i < hull.length; i++) {
-    const a = hull[i];
-    const b = hull[(i + 1) % hull.length];
-    const el = Math.hypot(b.x - a.x, b.y - a.y);
-    if (el < 1e-6) continue;
-    const nx = (b.y - a.y) / el;
-    const ny = -(b.x - a.x) / el;
-    // a long edge is preferred among the near-equally facing ones: a sign needs room
-    const s = ny * side + Math.min(el, BB_SIGN_W) * 0.01;
-    if (!best || s > best.s) best = { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, nx, ny, s };
-  }
-  return best;
-}
-
-/** the rest yaws `restTurretHeads` tries, in order of preference: forward, square, back, diagonal */
-const TURRET_REST_YAWS = [0, Math.PI / 2, -Math.PI / 2, Math.PI, Math.PI / 4, -Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4];
-/** a head sample closer than this to another part counts as touching it (in) */
-const TURRET_REST_PAD = 0.1;
-/** the sample spacing over each head part (in), and the most samples along one of its edges. At
- *  3 per edge, a head plate crossed an intake by 1–1.8 in between samples on ~300 double turrets. */
-const TURRET_REST_STEP = 0.75;
-const TURRET_REST_MAX_N = 10;
-
-/**
- * ⚠️ **THE TURRETS' REST YAW, MEASURED OFF THE BUILT PARTS** (owner, 2026-09-28: "The robot itself
- * has a lot of overlapping parts"). The match's `sync` aims every head from the sim on its first
- * frame; the builder preview and the saved-robot thumbnails never sync, so this is the pose they
- * show. Built facing +x, a head ran its plate and flywheel through the other turret on every
- * front/back or corner pair of a DOUBLE turret, and through a Box Tube stage beside it; a fixed
- * "side by side" rule traded those for heads over an intake or into a tube cell on the other side.
- *
- * So each candidate in `TURRET_REST_YAWS` is TRIED: both heads (a double turret's stay parallel)
- * are set to it, and a grid (`TURRET_REST_STEP`) over every head mesh's own box is counted against the boxes of
- * the parts it could hit — the intakes, the Box Tube and the other turret. The first yaw with the
- * fewest samples inside one wins, so a build with nothing in the way keeps its heads forward.
- */
-function restTurretHeads(group: THREE.Group, heads: readonly THREE.Group[], obstacles: readonly THREE.Object3D[]): void {
-  group.updateMatrixWorld(true);
-  const toGroup = group.matrixWorld.clone().invert();
-  const within = (o: THREE.Object3D, roots: readonly THREE.Object3D[]): boolean => {
-    for (let n: THREE.Object3D | null = o; n; n = n.parent) if (roots.includes(n)) return true;
-    return false;
-  };
-  const meshesOf = (roots: readonly THREE.Object3D[]): THREE.Mesh[] => {
-    const out: THREE.Mesh[] = [];
-    for (const r of roots) r.traverse((o) => (o as THREE.Mesh).isMesh && out.push(o as THREE.Mesh));
-    return out;
-  };
-  const boxOf = (m: THREE.Mesh): THREE.Box3 => {
-    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-    return m.geometry.boundingBox!;
-  };
-  const m = new THREE.Matrix4();
-  const p = new THREE.Vector3();
-  const score = (): number => {
-    group.updateMatrixWorld(true);
-    let hits = 0;
-    for (const h of heads) {
-      // everything but THIS head's own turret — the other turret's head moves with the candidate
-      const own = h.parent!;
-      const boxes = meshesOf(obstacles)
-        .filter((o) => !within(o, [own]))
-        .map((o) => boxOf(o).clone().applyMatrix4(m.multiplyMatrices(toGroup, o.matrixWorld)).expandByScalar(TURRET_REST_PAD));
-      for (const mesh of meshesOf([h])) {
-        const b = boxOf(mesh);
-        m.multiplyMatrices(toGroup, mesh.matrixWorld);
-        const n = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].map((s) => Math.min(TURRET_REST_MAX_N, Math.max(2, Math.ceil(s / TURRET_REST_STEP) + 1)));
-        for (let i = 0; i < n[0]; i++)
-          for (let j = 0; j < n[1]; j++)
-            for (let k = 0; k < n[2]; k++) {
-              p.set(
-                b.min.x + ((b.max.x - b.min.x) * i) / (n[0] - 1),
-                b.min.y + ((b.max.y - b.min.y) * j) / (n[1] - 1),
-                b.min.z + ((b.max.z - b.min.z) * k) / (n[2] - 1),
-              ).applyMatrix4(m);
-              if (boxes.some((q) => q.containsPoint(p))) hits++;
-            }
-      }
-    }
-    return hits;
-  };
-  // together first, so a double turret's heads stand parallel whenever that is clear…
-  let best = TURRET_REST_YAWS[0];
-  let hits = Infinity;
-  for (const yaw of TURRET_REST_YAWS) {
-    for (const h of heads) h.rotation.z = yaw;
-    const s = score();
-    if (s < hits) [best, hits] = [yaw, s];
-    if (s === 0) break;
-  }
-  for (const h of heads) h.rotation.z = best;
-  // …and each on its own, the other held, when it is not. Swept over 1,947 turreted builds, a
-  // head stood in another assembly on 876 facing forward, 60 with the heads together, 48 apart —
-  // a double turret at a corner with a Box Tube in the next cell, where no pose is clear.
-  if (heads.length > 1) {
-    for (let pass = 0; pass < 2 && hits > 0; pass++) {
-      for (const h of heads) {
-        let keep = h.rotation.z;
-        for (const yaw of TURRET_REST_YAWS) {
-          h.rotation.z = yaw;
-          const s = score();
-          if (s < hits) [keep, hits] = [yaw, s];
-        }
-        h.rotation.z = keep;
-      }
-    }
-  }
-  group.updateMatrixWorld(true);
+/** how a robot nothing aims rests its turrets (`renderTurretRest.ts`), once a still view has loaded it. A match
+ *  aims every head on its first frame, so its chunk does not carry it. */
+export type BbTurretRest = (group: THREE.Group, heads: readonly THREE.Group[], obstacles: readonly THREE.Object3D[]) => void;
+let turretRest: BbTurretRest | null = null;
+export function bbSetTurretRest(rest: BbTurretRest): void {
+  turretRest = rest;
 }
 
 /** THE FRONT ARROW, painted on the solid band along the top plate's front edge: apex, base, half width
@@ -5404,7 +4631,7 @@ export function bbDeckMark(spec: RobotSpec): { apex: number; base: number; half:
   const lim = (B ? Math.min(B.y1, -B.y0) - bbBodyLayout(spec).run[0] : spec.width / 2) - 0.2 - half;
   const keep = bbChassisKeepOuts(spec).filter((k) => k.z0 < z + 0.05 && k.z1 > z);
   const bores = bbTopPlate(spec, 'low').bores;
-  const gears = bbDeflectorBays(spec).flatMap((b) => [b?.yawDrive, b?.tiltDrive].flatMap((g) => g?.box ?? []));
+  const gears = deflectorBays(spec).flatMap((b) => [b?.yawDrive, b?.tiltDrive].flatMap((g) => g?.box ?? []));
   const clear = (cy: number): boolean =>
     keep.every((k) => {
       const [dx, dy] = [Math.max(base - k.cx, 0, k.cx - apex), Math.max(Math.abs(k.cy - cy) - half, 0)];
@@ -5827,150 +5054,6 @@ const BB_ROLLER_SPIN = 7;
 /** ribs round a roller or a side roller on High: under half a pitch a frame at `BB_ROLLER_SPIN` */
 export const BB_ROLLER_RIBS = 24;
 
-/** an imported flywheel that has an element to throw (and no setpoint the sim tracks) is drawn turning
- *  at this, rad/s; a setpoint wheel turns at `flyRpm`, capped at `IMPORT_SPIN_MAX` */
-const IMPORT_FLYWHEEL_IDLE = 18;
-/** no imported part is DRAWN turning faster than this, rad/s: past ~4 turns a second a spoked wheel
- *  sampled at 60 fps strobes into a random dance, which reads as a glitch, not as speed */
-const IMPORT_SPIN_MAX = 26;
-
-const qTmp = new THREE.Quaternion();
-/** a generic joint's full swing takes this long, s; a full slide, `IMPORT_SLIDE_S` */
-const IMPORT_SWING_S = 0.3;
-const IMPORT_SLIDE_S = 0.5;
-
-/**
- * POSE AN IMPORT'S OWN MOVING PARTS (`ImportedMotionNode`) for this frame. Every rule reads the
- * world, never a command, like the standard hardware in `sync`:
- *  · WHEEL — turns at the speed its contact patch moves along its tread, the robot's own rigid motion
- *    at that point (`r.vel`, `r.angVel`), so it rolls driving, turns opposite on a spin turn and (on a
- *    mecanum, through its rollers' 45°) turns when strafing; a swerve wheel along its pod's angle.
- *  · ROLLER — `BB_ROLLER_SPIN` while the intake runs (the standard roller's gate), backwards while it ejects (`dir`).
- *  · FLYWHEEL — at the setpoint wheel's `flyRpm`, else idling while there is something to throw.
- *  · TURRET — the turret's yaw against the chassis (`turretHeading`; a second turret part, the second).
- *  · RAMP — the standard ramp's own pose (`bbRampPose`), held at NECTAR bar height included.
- *  · FOLD — stays as it starts.
- */
-function poseImportMotion(motion: readonly ImportedMotionNode[], world: World, r: RobotState, dt: number, wheelSpin: boolean, dir: 1 | -1): void {
-  const enabled = robotsEnabled(world);
-  const intaking = enabled && (r.autoIntake || world.time - r.lastIntakeAt < 0.4) && r.hopper.length < bbHopperCap(r.spec);
-  const c = Math.cos(-r.heading);
-  const s = Math.sin(-r.heading);
-  const vx = r.vel.x * c - r.vel.y * s;
-  const vy = r.vel.x * s + r.vel.y * c;
-  const w = r.angVel ?? 0;
-  const rampOut = bbRampPose(r, world.time);
-  const mecanum = r.spec.drivetrain === 'mecanum' || (r.spec.drivetrain === 'butterfly' && !r.butterflyTank);
-  let turret = 0;
-  for (const m of motion) {
-    const role = m.info.role;
-    if (role === 'wheel') {
-      if (!wheelSpin || m.info.radius < 0.3) continue;
-      // the tread direction: a positive turn rolls the robot along it (`MotionPart`)
-      let tx = m.axisRobot.y;
-      let ty = -m.axisRobot.x;
-      const tl = Math.hypot(tx, ty);
-      if (tl < 1e-6) continue;
-      tx /= tl;
-      ty /= tl;
-      const px = vx - w * m.at.y;
-      const py = vy + w * m.at.x;
-      let speed: number;
-      if (r.spec.drivetrain === 'swerve' && m.info.corner !== undefined) {
-        const a = r.moduleAngles?.[m.info.corner] ?? 0;
-        speed = px * (tx * Math.cos(a) - ty * Math.sin(a)) + py * (tx * Math.sin(a) + ty * Math.cos(a));
-      } else if (mecanum) {
-        // the rollers take the slip along ρ, the tread turned 45° one way or the other by its corner
-        const diag = m.at.x * m.at.y >= 0 ? 1 : -1;
-        const rx = (tx - diag * ty) * Math.SQRT1_2;
-        const ry = (ty + diag * tx) * Math.SQRT1_2;
-        const den = tx * ry - ty * rx;
-        speed = Math.abs(den) < 1e-6 ? px * tx + py * ty : (px * ry - py * rx) / den;
-      } else {
-        speed = px * tx + py * ty;
-      }
-      m.angle += Math.max(-IMPORT_SPIN_MAX, Math.min(IMPORT_SPIN_MAX, speed / m.info.radius)) * dt;
-    } else if (role === 'roller') {
-      if (intaking) m.angle += IMPORT_SPIN_MAX * dt * dir;
-    } else if (role === 'flywheel') {
-      const rate = r.flyRpm ? (r.flyRpm * Math.PI) / 30 : enabled && r.hopper.length > 0 ? IMPORT_FLYWHEEL_IDLE : 0;
-      m.angle += Math.min(IMPORT_SPIN_MAX, rate) * dt;
-    } else if (role === 'turret') {
-      // its aim against the chassis, less the way it throws in the stored pose (`turretFace`)
-      m.angle = turretValue(m.angle, (turret++ === 0 ? r.turretHeading : (r.bbTurret2Heading ?? r.turretHeading)) - r.heading - m.face);
-    } else if (role === 'ramp') {
-      m.angle = m.info.deploy * rampOut;
-    } else if (role === 'fold' && m.info.drive) {
-      // a fold the player gave a drive: out to its deploy angle as that drive goes, eased like a swing; the
-      // same state a swing reads (`jointLevel`), so nothing new crosses the wire
-      const level = jointLevel(m.info.drive, world, r, enabled, intaking, rampOut, Math.hypot(vx, vy));
-      const rate = (m.info.deploy / IMPORT_SWING_S) * dt;
-      m.angle += Math.max(-rate, Math.min(rate, m.info.deploy * level - m.angle));
-    } else if (role === 'spin' || role === 'swing' || role === 'slide') {
-      if (m.info.follow) continue; // after its leader, below
-      const drive = m.info.drive ?? (role === 'spin' ? 'always' : 'intake');
-      const level = jointLevel(drive, world, r, enabled, intaking, rampOut, Math.hypot(vx, vy));
-      const amount = m.info.amount ?? 0;
-      if (role === 'spin') m.angle += Math.min(IMPORT_SPIN_MAX, amount * 2 * Math.PI * level) * dt * (drive === 'intake' ? dir : 1);
-      else {
-        const target = amount * level;
-        const rate = (amount / (role === 'swing' ? IMPORT_SWING_S : IMPORT_SLIDE_S)) * dt;
-        m.angle += Math.max(-rate, Math.min(rate, target - m.angle));
-      }
-    } else {
-      m.angle = 0;
-    }
-    placeJoint(m);
-  }
-  // A GEARED PART moves as its leader does, times the ratio (a gear train, a belt, a cascade stage);
-  // a chain of them settles in as many passes as it is long
-  const byId = new Map<number, ImportedMotionNode>();
-  for (const m of motion) if (m.info.id !== undefined) byId.set(m.info.id, m);
-  for (let pass = 0; pass < 4; pass++) {
-    for (const m of motion) {
-      const f = m.info.follow;
-      const lead = f ? byId.get(f.id) : undefined;
-      if (!f || !lead || lead === m) continue;
-      m.angle = lead.angle * f.ratio;
-      placeJoint(m);
-    }
-  }
-}
-
-/** a moving part's node at its value: a slide moved along its axis, anything else turned about it */
-function placeJoint(m: ImportedMotionNode): void {
-  if (m.info.role === 'slide') m.node.position.copy(m.rest).addScaledVector(m.axis, m.angle * m.perInch);
-  else m.node.quaternion.copy(qTmp.setFromAxisAngle(m.axis, m.angle));
-}
-
-/**
- * HOW MUCH A GENERIC JOINT'S DRIVE IS ON, 0..1, off the robot's state as the standard parts read it:
- * the intake running, the launcher spun up or just fired, a fire PULSE (up for 0.15 s, back by 0.4 s:
- * a kicker, a catapult arm), the ramp's own ease, the chassis's speed as a share of its top speed,
- * a FLOWER in the Box Tube's reach (a box tube's stages).
- */
-function jointLevel(drive: MotionDrive, world: World, r: RobotState, enabled: boolean, intaking: boolean, rampOut: number, speed: number): number {
-  switch (drive) {
-    case 'intake':
-      return intaking ? 1 : 0;
-    case 'shooter':
-      return enabled && ((r.flyRpm ?? 0) > 0 || world.time - r.lastFireAt < 0.6) ? 1 : 0;
-    case 'fire': {
-      const t = world.time - r.lastFireAt;
-      return t < 0 ? 0 : t < 0.15 ? t / 0.15 : t < 0.4 ? 1 - (t - 0.15) / 0.25 : 0;
-    }
-    case 'ramp':
-      return rampOut;
-    case 'drive':
-      return Math.min(1, speed / Math.max(1, driveParams(r.spec).maxSpeed));
-    case 'place':
-      // the Box Tube's own cue: the sim's `bbFlowerInReach`, as the standard tube's deploy reads it
-      return bbFlowerInReach(world, r) !== null ? 1 : 0;
-    default:
-      return enabled ? 1 : 0;
-  }
-}
-
 export function buildBiobuzzRobots(): BbRobots {
   const group = new THREE.Group();
   group.name = 'bb-robots';
@@ -5997,10 +5080,10 @@ export function buildBiobuzzRobots(): BbRobots {
       // it would make two machines disagree about whether two saved robots are the same robot.
       // This is a local rebuild key: the same spec at a different tessellation is the same build.
       //
-      // An IMPORT adds its mesh state (`importedMeshKey`: placeholder → mesh when the parse lands),
+      // An IMPORT adds its mesh state (`lateKey`: its chunk landing, then placeholder → mesh when the parse does),
       // per device for the same reason the tier is, so the group swaps on the first frame after.
       // ...and a High group whether the bay's chunk had landed (`bbLoadBay`): it is rebuilt once when it does
-      const key = `${bbSpecKey(r.spec)}|${wheelDetail}|${importedMeshKey(r.spec)}${ROBOT_LOD[wheelDetail].bay && BAY ? '|bay' : ''}`;
+      const key = `${bbSpecKey(r.spec)}|${wheelDetail}|${lateKey(r.spec)}${ROBOT_LOD[wheelDetail].bay && BAY ? '|bay' : ''}`;
       let entry = entries.get(r.id);
       if (!entry || entry.key !== key) {
         if (entry) {
@@ -6229,13 +5312,9 @@ export function buildBiobuzzRobots(): BbRobots {
       const dumpArm = entry.group.userData.dumpArm as THREE.Group | undefined;
       if (dumpArm) dumpArm.rotation.y = -DUMP_THROW_ANGLE * dumpThrowPhase(world, r);
 
-      // AN IMPORT'S OWN MOVING PARTS (`importedMotionNodes`): the same clocks and gates as the
-      // standard hardware above, so an imported roller runs exactly when a standard one would
-      const motion = entry.group.userData.importMotion as ImportedMotionNode[] | undefined;
-      if (motion && motion.length > 0) poseImportMotion(motion, world, r, dt, wheelSpin, dir);
-      // its HOOD tilts with the shot: the turret's pitch less the file's own, within its clearance
-      const hoods = entry.group.userData.importHoods as ImportedHoodNode[] | undefined;
-      if (hoods) for (const h of hoods) h.node.quaternion.setFromAxisAngle(h.axis, hoodTilt(h.info, hoodPitch(r, h.turret, h.info)));
+      // AN IMPORT'S OWN MOVING PARTS: the same clocks and gates as the standard hardware above, so an
+      // imported roller runs exactly when a standard one would
+      if (r.spec.imported) importHooks()?.pose(entry.group, world, r, dt, wheelSpin, dir);
     }
     for (const [id, entry] of entries) {
       if (!seen.has(id)) {
@@ -6299,6 +5378,7 @@ export function buildBiobuzzRobots(): BbRobots {
  * drivetrain picker back and forth frees the group and re-uses every buffer in it.
  */
 export function disposeRobotGroup(group: THREE.Group): void {
+  const imports = importHooks();
   // hand back the group's references to the shared merge cache, once
   const keys = group.userData.frameKeys as string[] | undefined;
   if (keys) {
@@ -6310,13 +5390,13 @@ export function disposeRobotGroup(group: THREE.Group): void {
   group.traverse((child) => {
     const mesh = child as Partial<THREE.Mesh>;
     const geo = mesh.geometry;
-    if (geo && !SHARED_GEO.has(geo) && !isImportShared(geo)) geo.dispose();
+    if (geo && !SHARED_GEO.has(geo) && !imports?.shared(geo)) geo.dispose();
     const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
-    for (const m of mats) if (!SHARED_MAT.has(m) && !isImportShared(m)) m.dispose();
+    for (const m of mats) if (!SHARED_MAT.has(m) && !imports?.shared(m)) m.dispose();
     // an instanced mesh owns its matrix and colour buffers
     if ((child as THREE.InstancedMesh).isInstancedMesh) (child as THREE.InstancedMesh).dispose();
   });
-  releaseImportedMesh(group);
+  imports?.release(group);
   evictFrameParts();
 }
 

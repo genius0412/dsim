@@ -6,7 +6,8 @@ import { bbLauncherOf } from '../mechs';
 import { BB_BOX_SLOTS, BB_BOX_T, bbNectarBoxSlot } from '../nectarBox';
 import { biobuzzPhysics } from '../state';
 import type { ElementDetail, ElementShadows } from '../graphics/settings';
-import { loadElementGeometries } from './renderElementsGlb';
+import { loadOptionalChunk } from '../../../optionalChunks';
+import type { BbElementGeometries } from './renderElementsGlb';
 
 /**
  * BIOBUZZ 3D SCENE — the 56 scoring elements, as two `InstancedMesh`es (Day 1,
@@ -221,6 +222,11 @@ export function buildBiobuzzElements(detail: ElementDetail = 'sphere'): BbElemen
   };
   setElementDetail(els, detail);
   return els;
+}
+
+/** the CAD balls, through their own lazy chunk: no tier under High draws them */
+export function loadElementGeometries(): Promise<BbElementGeometries> {
+  return loadOptionalChunk('renderElementsGlb', () => import('./renderElementsGlb')).then((m) => m.loadElementGeometries());
 }
 
 /**

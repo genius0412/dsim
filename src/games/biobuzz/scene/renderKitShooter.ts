@@ -22,11 +22,15 @@ import * as THREE from 'three';
 import type { RobotSpec, SandboxShot } from '../../../types';
 import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_WRAP, BB_SHOOTER_PLATE_T, BB_SIDE_PLATE_BOTTOM_Z, BB_TURRET_AXLE_Z, BB_TURRET_PLATE_TOP_Z, BB_TURRET_RING_H, bbHead, bbUpperBody, bbUpperDeckZ, type BbHeadDims } from '../config';
 import { BB_DEFL_CEIL, BB_DEFL_DECK_T, BB_DEFL_GUIDE, BB_DEFL_MAIN_Z, BB_DEFL_MOUNT_T, BB_DEFL_PLATE_T, BB_DEFL_ROD, BB_DEFL_TILT_Z, bbDeflectorPlate, bbDeflectorRing, type BbDeflectorBay, type BbDeflectorDrive } from '../deflector';
-import { turretLocal, turretRadius } from '../mounts';
+import { bbMouthFrame, turretLocal, turretRadius } from '../mounts';
 import { bbIsTurreted, bbLauncherOf } from '../mechs';
 import { bbChassisKeepOuts, type BbKeepOut } from '../parts';
+import { bbMouths } from '../robot';
+import { bbIntakeLay, Y_LUG, Y_MOTOR } from './renderIntakeLay';
 import { kitMat, mixMat, paint, rod } from './renderKit';
-import { ALU, bbCounterRollers, bbDeckMark, bbDeflectorBays, bbDeflectorHinge, bbDeflectorRib, bbTopWheel, cast, chamferBoxAt, chamferRing, framePart, intakeArmKeepOuts, plateExtrude, solidMat, tag, turnedPart } from './renderRobots';
+import { ALU, bbDeckMark, cast, chamferBoxAt, chamferRing, framePart, plateExtrude, solidMat, tag } from './renderRobots';
+import { turnedPart } from './renderKitShapes';
+import { bbCounterRollers, bbDeflectorBays, bbDeflectorHinge, bbDeflectorRib, bbTopWheel } from './renderShotHeads';
 
 type P2 = [number, number];
 /** an outline's corner and the radius it is rounded to */
@@ -465,6 +469,26 @@ export interface TurretDrive {
 /** the drive's two posts, either side of the pinion */
 const post = (pinR: number): number => pinR + 0.28;
 const DRIVES = new Map<string, (TurretDrive | null)[]>();
+/** the drawn frame's fixed intake plates as keep-outs for the chassis dressing: the pivot plates and
+ *  what stands on them, just inside the frame's face */
+function intakeArmKeepOuts(spec: RobotSpec): BbKeepOut[] {
+  if (spec.imported) return [];
+  return bbMouths(spec).flatMap((m) => {
+    const L = bbIntakeLay(spec, m);
+    const f = bbMouthFrame(m, spec.length / 2, spec.width / 2);
+    const c = Math.round(Math.cos(f.rot));
+    const s = Math.round(Math.sin(f.rot));
+    return ([1, -1] as const).map((q): BbKeepOut => {
+      const u0 = L.rail + (L.end ? -4.2 : -2.8);
+      const u = (u0 + L.rail) / 2;
+      const v = q * (L.half - (Y_LUG[0] + Y_MOTOR[1]) / 2);
+      const hu = (L.rail - u0) / 2;
+      const hv = (Y_MOTOR[1] - Y_LUG[0]) / 2;
+      return { what: 'intakeArm', cx: f.ox + u * c - v * s, cy: f.oy + u * s + v * c, hx: c ? hu : hv, hy: c ? hv : hu, z0: BB_DECK_Z, z1: L.pz + 0.9 };
+    });
+  });
+}
+
 export function bbTurretDrives(spec: RobotSpec): (TurretDrive | null)[] {
   const l = bbLauncherOf(spec, 0);
   if (!bbIsTurreted(l)) return [];

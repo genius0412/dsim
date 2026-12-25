@@ -59,8 +59,8 @@ import {
   tag,
   TUBING,
   tubeStations,
-  turnedPart,
 } from './renderRobots';
+import { turnedPart } from './renderKitShapes';
 import { BLACK, STEEL, mixMat, paint, rod, screwY } from './renderKit';
 
 type Pt = [number, number];

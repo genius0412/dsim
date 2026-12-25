@@ -87,8 +87,24 @@
  *                High robot is built. It imports three.js from the scene chunk rather than carrying
  *                it, so it has no `scene` marker and would otherwise land in `other`. Matched by
  *                FILENAME.
+ *   imported   — AN IMPORTED ROBOT IN THE 3D SCENE (`renderImportedRobot-*.js`, 2026-12-25): its mesh, its
+ *                placeholder and its moving parts, reached only through `renderLate.ts`'s `import()`
+ *                the first time a scene meets an import. With it, the two small files it shares with the
+ *                importer: `turretFace-*.js` (a turret's facing guess) and `finish-*.js` (a stored colour's
+ *                finish). Matched by FILENAME.
+ *   preview    — THE GARAGE'S TURNTABLE (`renderPreview-*.js`, 2026-12-25), reached only through
+ *                `renderScene.ts`'s `loadRobotPreview`. Matched by FILENAME.
+ *   shotheads  — THE SANDBOX'S SHOOTER HEADS (`renderShotHeads-*.js`, 2026-12-25): what a flat, a topspin or
+ *                a deflector head adds to the standard one, at either detail, reached only through
+ *                `renderLate.ts`'s `import()` for a robot with such a head. Matched by FILENAME.
+ *   extras     — WHAT ONLY SOME SETTINGS OR ROBOTS DRAW, each a small lazy chunk of the 3D scene
+ *                (2026-12-25): the painted domes and the HDRI fetch (`renderEnvMaps-*.js`) with three's room
+ *                (`RoomEnvironment-*.js`, shared with the importer), the perforated balls
+ *                (`renderElementsGlb-*.js`), the shot path (`renderReticle-*.js`), the GPU timer
+ *                (`renderGpuTimer-*.js`), the corner minimap (`renderMinimap-*.js`) and the decals' painter
+ *                (`renderDecal-*.js`). Low fetches none of them but the last. Matched by FILENAME.
  *   hdri       — three's HDRLoader (`HDRLoader-*.js`, 2026-12-25), reached only through
- *                `renderEnvironment.ts`'s `import()` the first time the HDRI environment is picked.
+ *                `renderEnvMaps.ts`'s `import()` the first time the HDRI environment is picked.
  *                Matched by FILENAME.
  *   importer   — THE ROBOT IMPORTER ENGINE (`docs/robot-import-plan.md` §4, `docs/area/robot-import.md`):
  *                `importerEngine-*.js`, the lazy three.js zone `src/robotImport/engine/` behind
@@ -244,6 +260,13 @@ function routeFor(file, buf) {
   if (/^renderSurfaces-[^/]*\.js$/.test(base)) return 'surfaces';
   // The bay under a High robot's deck, by FILENAME for the same reason (see the route table)
   if (/^renderBay-[^/]*\.js$/.test(base)) return 'bay';
+  // What only some settings or robots draw, and the sandbox's heads, by FILENAME for the same reason (route table)
+  if (/^(renderEnvMaps|RoomEnvironment|renderElementsGlb|renderReticle|renderGpuTimer|renderMinimap|renderDecal)-[^/]*\.js$/.test(base)) return 'extras';
+  if (/^renderShotHeads-[^/]*\.js$/.test(base)) return 'shotheads';
+  // An imported robot, with the two small files it shares with the importer, and the garage's turntable,
+  // by FILENAME for the same reason (see the route table)
+  if (/^(renderImportedRobot|turretFace|finish)-[^/]*\.js$/.test(base)) return 'imported';
+  if (/^renderPreview-[^/]*\.js$/.test(base)) return 'preview';
   // three's .hdr parser, by FILENAME for the same reason (see the route table)
   if (/^HDRLoader-[^/]*\.js$/.test(base)) return 'hdri';
   // The WebXR driver station, by FILENAME for the same reason (see the route table)
@@ -305,11 +328,6 @@ function routeFor(file, buf) {
   // the scene's own chunk, by FILENAME: once three.js is hoisted into a chunk shared with the
   // importer, `renderScene-*.js` no longer carries the `WebGLRenderer` marker itself
   if (/^renderScene-[^/]*\.js$/.test(base)) return 'scene';
-  // `turretFace-*.js` is a turret's facing guess (`src/robotImport/turretFace.ts`, 2026-12-20), one rule the
-  // 3D scene's `renderImported.ts` and the importer's `motion.ts` both call, so Rollup gives it a chunk of
-  // its own. The BIOBUZZ 3D view preloads it whether or not the player ever opens the importer: billed to
-  // `scene`, 0.17 KB gz, inside the scene's tolerance (no baseline raised)
-  if (/^turretFace-[^/]*\.js$/.test(base)) return 'scene';
   // filename-first for a standalone `.wasm` asset (cheap, and a real one would be named after
   // its source module, e.g. `rapier_wasm3d_bg-<hash>.wasm`), then a content scan for both .js
   // and .wasm alike — content is what actually decided this in the measured build, where the
@@ -719,7 +737,9 @@ const BASELINE = {
   // chunk of its own (`bay`, `surfaces`, `postfx` are the pattern).
   // 2026-12-18: 243.22 -> 246.74, the built size: an import's hood node turned with the turret's pitch
   // (`importedHoodNodes`, `hoodTilt`) and the stored hood's reader, with what this branch carried before.
-  scene: { gzip: 246.74 * 1000, budgetCeiling: 250 * 1000 },
+  // 2026-12-25: 246.74 -> 246.67, MEASURED. The round-three robots took it to 263.67; `imported`, `preview`,
+  // `shotheads` and `extras` below were split out of it, and High's shapes and motor went to `bay`.
+  scene: { gzip: 246.67 * 1000, budgetCeiling: 250 * 1000 },
   // 2026-09-21, THE EIGHT PAINTED ENVIRONMENTS: 4.01 -> 5.56 (+1.55), well inside the 4 KB
   // tolerance, so the number below is deliberately NOT moved — recorded here for the same reason
   // the `scene` note above records its own under-tolerance creep. The growth is DATA:
@@ -767,7 +787,14 @@ const BASELINE = {
   // where the bay is; Low and Medium never fetch it.
   // 15.71 -> 23.50 (+7.79) on 2026-12-25, MEASURED: `renderKitShooter.ts`, the High shooter heads
   // (four styles, their gears and the turret's drive). Same chunk, same reason.
-  bay: { gzip: 23.5 * 1000 },
+  // 23.50 -> 29.71 (+6.21) later that day, MEASURED: the round-three intake and shooter detail, and
+  // `renderKitShapes.ts` (the broken box and ring, the wheel plate, turned parts), which came from `scene`.
+  bay: { gzip: 29.71 * 1000 },
+  // 2026-12-25: NEW, all four MEASURED on the build that split them out of `scene`.
+  imported: { gzip: 8.07 * 1000 },
+  preview: { gzip: 4.52 * 1000 },
+  shotheads: { gzip: 4.76 * 1000 },
+  extras: { gzip: 5.86 * 1000 },
   // 2026-12-25: NEW, MEASURED on the build that split it out of `scene` (which went 249.19 -> 247.84).
   hdri: { gzip: 1.61 * 1000 },
   // 2026-11-02: NEW. `renderXR-*.js`, the WebXR driver station (PR #119), measured on the build that

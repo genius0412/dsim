@@ -1606,7 +1606,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   (smoke lanes, `hive-calibrate`, `costprobe`) still import the modules directly — there is no
   bundle to protect there. The RENDER lane fails on a static import of anything else.
 - **THE 3D ROBOT CREATOR (`docs/roadmap.md` item 1)** — `scene/renderPreview.ts` is a second,
-  small scene in the SAME chunk, and `Preview3D.tsx` (main chunk, no `three`) is the builder's
+  small scene in its own lazy chunk behind the scene's, and `Preview3D.tsx` (main chunk, no `three`) is the builder's
   2D/3D toggle, the `Stowed` toggle and the saved-robot thumbnails. Three rules hold it together,
   and each is asserted by the RENDER lane rather than left to a habit:
   - **ONE GENERATOR.** The preview calls `buildRobotGroup(spec, id, alliance)` — the function the
@@ -1618,10 +1618,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     identity, read by the generator inside the chunk and by the thumbnail cache outside it — the
     main chunk has to key a cache on it without loading the scene chunk to ask.
   - ⚠️ **ONE DYNAMIC SPECIFIER.** `index.ts` fills TWO slots (`scene`, `previewScene`) and both
-    write `import('./scene/renderScene')`; the preview factory is re-exported from there. Two
-    specifiers would hoist three.js into a shared chunk behind two facades, and a facade carries
-    none of the marker strings `bundleaudit` routes the `scene` budget by — both would land in
-    `other` and fail that audit for a reason that has nothing to do with size.
+    write `import('./scene/renderScene')`; the preview comes from its `loadRobotPreview`, which imports
+    `renderPreview.ts`. Two specifiers from outside would hoist three.js into a shared chunk behind two
+    facades, and a facade carries none of the marker strings `bundleaudit` routes the `scene` budget by.
   The COSMETIC CHASSIS COLOUR is rendered in 3D now (fill = `chassisFill(spec.chassisColor)`,
   alliance = the silhouette line plus the sign panel, the split the 2D sprite has always made);
   it was alliance-filled and the colour was not drawn at all, so it vanished when a player pressed
@@ -1629,12 +1628,14 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   box, `specKey` missing `drivetrain`, and a discarded group never disposed — all three were the
   MATCH's bugs and all three are fixed there.
 - **IMPORTED ROBOTS IN 3D** (`docs/robot-import-plan.md` §1, 2026-10-01). Still ONE generator and
-  ONE key: `buildRobotGroup` branches on `spec.imported` into `buildImportedRobot` (same file), which
-  composes `scene/renderImported.ts`'s parts with this file's own sign, intake, turret and Box Tube
-  builders. `renderImported.ts` imports nothing from `renderRobots.ts`, so the dependency runs one
-  way.
+  ONE key: `buildRobotGroup` branches on `spec.imported` into the build in
+  `scene/renderImportedRobot.ts`, which composes `scene/renderImported.ts`'s parts with the generator's own
+  sign, intake, turret and Box Tube builders. `renderImported.ts` imports nothing from `renderRobots.ts`, so
+  the dependency runs one way.
+  - ⚠️ **IT IS A LAZY CHUNK** (THE SCENE'S LATE CHUNKS below): until it lands an import is drawn as nothing, and
+    after three failed tries as one block, its hull to its height.
   - **With the mesh on this device** (the owner's robot, or a GLB lent to `render/importedAssets.ts`):
-    the stored GLB is parsed ONCE per id by the scene's own `GLTFLoader` (`renderElementsGlb.ts`'s
+    the stored GLB is parsed ONCE per id by the scene's own `GLTFLoader` (`renderFieldGlb.ts`'s
     `loader()`, meshopt attached), kept as a reference-counted TEMPLATE (LRU of
     `IMPORTED_MESH_TEMPLATE_CAP`) and cloned per robot; `disposeRobotGroup` skips everything a
     template owns (`isImportShared`) and hands the reference back. The root node carries the
@@ -1826,7 +1827,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     fight at match distance (`overlap/z-fight`).
   - **Cost, High** (triangles, body + inside + drivetrain / whole robot): StarterBot 16,253 / 34,955,
     Pollinator 18,613 / 38,335, Forager 19,921 / 40,117, Skimmer 19,149 / 50,881, Sniper 17,265 /
-    44,539. `robot/budget` holds the body to 22,500 and the robot to 52,000 on the pinned builds. A
+    44,539. `robot/budget` holds the body to 22,500 and the robot to 52,000 on the pinned builds, 60,000 with two turrets. A
     corner is one chord and a bracket has square edges: a smoother one does not show at match distance.
     **Low** is +309 to +706 on
     the pinned builds, plus 372 to 546 for what is inside: net no more meshes, three to six fewer casters.
@@ -1899,7 +1900,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     turret 24,996/44/37 → 37,176/48/39; twin 29,112/58/51 → 42,776/63/54; fixed 24,596/44/37 →
     35,040/48/39; dumper 21,364/32/25 → 31,476/36/26; the heaviest preset-size build (18 × 18
     butterfly) 32,956/52/45 → 46,064/56/47. A held element is one more draw call while it is held.
-    The lane holds its 11 pinned builds under 52,000 triangles, and to +20,000 / +10 / +3 over its 2026-10-09
+    The lane holds its pinned builds under 52,000 triangles (60,000 with two turrets), and to +20,000 / +10 / +3 over its 2026-10-09
     count outside the bay (`robot/budget`; +17,000 until the shooters were redrawn). **Low and Medium: +0 of anything**, pinned (`robot/lod`, `robot/kit`).
 - ⚠️ **THE SHOOTER HEADS ON HIGH ARE DRAWN AS MACHINES** (`scene/renderKitShooter.ts`, 2026-12-25;
   owner: "The shooter is lacking a ton of detail yet you tried to make it cooler by adding a wire
@@ -1928,8 +1929,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     hood cuts a still part from 0° to 80°, both gear pairs stay in mesh, a POLLEN and a NECTAR travel
     the path touching only what grips them, a head turned right round clears its own drive.
   - Cost per High head (triangles, turret / fixed): backspin 11,130 / 10,110, no spin 12,690 / 11,640,
-    topspin 12,780 / 11,900, deflector 13,220 / 8,390 (its wheel, motor and servos under the deck included); a NECTAR head 130 to 380 more. ⚠️ 52,000 is held for
-    the pinned builds only. A TWIN with a sandbox head is over it on a big chassis.
+    topspin 12,780 / 11,900, deflector 13,220 / 8,390 (its wheel, motor and servos under the deck included); a NECTAR head 130 to 380 more. ⚠️ The caps are held
+    for the pinned builds only. Of 1,080 two-turret builds the median is 54,715 and 144 pass 60,000, all 18 × 18 with
+    a topspin head or two ramps; the worst is 65,863.
 - ⚠️ **THE SANDBOX LAUNCHER HEADS** (`spec.sandbox.shot`, 2026-12-25). Three more machines on the
   standard head's frames: same turret plate, axle node and `bb-turret-exit`, so the exit is
   `bbMuzzleLocal`'s at every hood angle and nothing in the sim knows. `backspin` IS the standard head.
@@ -1942,7 +1944,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     then 48 mm wheel), and `bbBodyLayout` keeps the hub and battery out of its boxes and ends the feed at the
     wheel. Null on a `bbLowDeck` replay, an import, and mostly a 14 in robot with its launcher over its own
     intake: the ring and plate alone. Above the deck: a ring gear on a thin ball bearing, two ribs, one
-    plate. A second ring under the main one turns against it and pulls a link that tilts the plate; a fixed one has a
+    plate; the ring and ribs are printed (`printTint`), on Low too. A second ring under the main one turns against it and pulls a link that tilts the plate; a fixed one has a
     mounting plate, and a pushrod up through a slot. The face stands at (90° + θ) / 2, so it turns half as fast as
     the hood: pose a head with `poseHood`, never `pitch.rotation.y`. The hinge is `bbDeflectorHinge`: the lines
     the face must lie on have an envelope, and hinged on it the face is within 0.2 in of right from
@@ -1968,16 +1970,23 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - Smoke: `robot/sandbox heads`, and six of them in `overlap/z-fight`.
 - ⚠️ **HIGH'S PARTS ARE A LAZY CHUNK, "THE BAY"** (what goes in it: THE BODY above).
   - ⚠️ **THE BAY IS ITS OWN LAZY CHUNK** (`renderBay.ts` → `renderBay-*.js`, the `bay` route in
-    `npm run bundleaudit`). In the scene chunk it took that chunk from 237.63 to 245.49 KB gzip
-    against a 250 KB ceiling three other branches were also spending, the leads 3.3 KB of it. Now
-    the scene chunk is 238.70 (the shooter's 5203 profile, the loader, the rebuild keys) and the bay
-    is 7.89 KB fetched by the first High robot built (`bbLoadBay`). It registers itself with
-    `renderRobots.ts` as it loads (`bbRegisterBay`); until then a High robot is built without it and
-    with Low's evenly spaced inner-plate holes. `sync` keys a High group on whether it has landed
-    and the builder preview subscribes (`onBayReady`), so each rebuilds once when it lands. A
-    thumbnail taken before then has no bay. A replay export waits for it (`assetsSettled`, 2026-12-25):
-    since the kit is in this chunk, its first frames were the plain robot. Nothing outside `renderRobots.ts` may import it statically (RENDER lane, `robot/bay
+    `npm run bundleaudit`), fetched by the first High robot built (`bbLoadBay`). It registers itself with
+    `renderRobots.ts` as it loads (`bbRegisterBay`). ⚠️ Some of High's own shapes are in it (`renderKitShapes.ts`:
+    the broken box and ring, turned parts, the wheel plate), so until it lands, or if it never does, a High robot is
+    THE LOW ONE, WHOLE. `sync` keys a High group on whether it has landed and the builder preview subscribes
+    (`onBayReady`), so each rebuilds once when it lands. A thumbnail (`ready`) and a replay export
+    (`assetsSettled`) wait for it. Nothing outside `renderRobots.ts` may import it statically (RENDER lane, `robot/bay
     chunk`): one static import folds it back into the scene chunk.
+  - ⚠️ **THE SCENE'S LATE CHUNKS** (2026-12-25; the scene was 263.67 KB of its 250 and is 246.67). Something only some
+    robots or settings draw goes in a lazy file that nothing in the scene chunk imports statically (RENDER lane, `lazy
+    scene chunks`). Two are robots', behind `scene/renderLate.ts`: `renderImportedRobot.ts` and `renderShotHeads.ts` (what a
+    flat, topspin or deflector head adds, on Low and High). ⚠️ Every place that draws a robot keys its rebuild on
+    `lateKey(spec)`: while a chunk is on its way that robot is an empty group (`LATE_WAIT`), never a wrong robot, and
+    it is built when the chunk lands. After three failed tries an import is its hull's block and a sandbox head the
+    standard one (`plainShot`). `lateSettled` is what a thumbnail, an export and the menu stage await. The rest:
+    `renderDecal.ts` (painted in place when it lands), `renderEnvMaps.ts` (painted domes, three's room and the HDRI
+    fetch, awaited with the scene; without it, plain lights), `renderElementsGlb.ts`, `renderReticle.ts`,
+    `renderGpuTimer.ts`, `renderMinimap.ts`. Low as shipped fetches only what its robots need.
   - ⚠️ **THE BAY IS AN OPTIONAL CHUNK: ITS FAILURE NEVER RELOADS THE PAGE** (`src/optionalChunks.ts`,
     2026-10-11). `main.tsx` reloads once on Vite's `vite:preloadError` to pick up a new deploy. The
     bay is fetched by the first High robot, which can be mid-match after a switch to High, or as a

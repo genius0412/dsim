@@ -13,7 +13,8 @@ import { BB_NECTAR_R, BB_POLLEN_R } from '../config';
 import { bbLauncherOf } from '../mechs';
 import { type BbElementGeometries, loadElementGeometries } from './renderElementsGlb';
 import { dressShooter, type ShotWheel } from './renderKitShooter';
-import { bbDeflectorBays, kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
+import { kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
+import { bbDeflectorBays } from './renderShotHeads';
 import { dressIntake } from './kitIntake';
 import { dressChassis, dressDumper, dressTube } from './kitChassis';
 

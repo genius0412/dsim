@@ -762,8 +762,9 @@ export interface RobotPreviewScene {
   /** ONE frame at `size`x`size` CSS pixels, synchronously, as a PNG data URL — of `spec` when
    * given, with the build on show put back before the task ends. */
   capture(size: number, spec?: RobotSpec, alliance?: Alliance): string;
-  /** resolves once the first build's shaders are compiled off the main thread */
-  ready(): Promise<void>;
+  /** resolves once `spec` (else the build on show) can be drawn as it will stay, an import's code and mesh
+   * included, and the first build's shaders are compiled off the main thread */
+  ready(spec?: RobotSpec): Promise<void>;
   dispose(): void;
 }
 

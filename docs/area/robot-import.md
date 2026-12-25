@@ -1468,7 +1468,7 @@ the live nodes for each drivetrain and for a saved six-wheel import.
   its id, drive, amount and follow); a rider is its carrier's child. A viewer that ignores it draws
   the starting pose. `readStoredMotion` validates every field, since a relayed mesh is another
   player's file.
-- **Animated** in BIOBUZZ 3D by `poseImportMotion` (`renderRobots.ts`), off the same state the
+- **Animated** in BIOBUZZ 3D by `poseImportMotion` (`renderImportedRobot.ts`), off the same state the
   standard parts read: a wheel at its contact patch's speed (mecanum through its 45° rollers, swerve
   along its pod), a roller while the intake runs, a flywheel at `flyRpm`, a turret at its yaw less its
   `face`, a

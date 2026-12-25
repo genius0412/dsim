@@ -14,7 +14,8 @@ import { coerceBiobuzzSpec } from '../../src/games/biobuzz/robotConfig';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
 import { BB_DECK_Z, BB_RAMP_ANGLE, BB_TURRET_AXLE_Z, bbHead, bbUpperDeckZ } from '../../src/games/biobuzz/config';
 import { BB_DEFL_MAIN_Z, bbDeflectorRing } from '../../src/games/biobuzz/deflector';
-import { bbDeflectorBays, buildRobotGroup, disposeRobotGroup, poseHood, type BbIntakeStage } from '../../src/games/biobuzz/scene/renderRobots';
+import { bbDeflectorBays } from '../../src/games/biobuzz/scene/renderShotHeads';
+import { buildRobotGroup, disposeRobotGroup, poseHood, type BbIntakeStage } from '../../src/games/biobuzz/scene/renderRobots';
 import { cuts, near, trisOf } from './shooterKit';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import type { GameScene, GameSceneFactory, SceneCamera, SceneFrame, SceneOptions, SceneXR } from '../../module';
+import type { GameScene, GameSceneFactory, RobotPreviewFactory, SceneCamera, SceneFrame, SceneOptions, SceneXR } from '../../module';
 import type { World } from '../../../types';
-import { BB_HALF_X, BB_HALF_Y, BB_VIEW_MARGIN } from '../config';
+import { BB_HALF_X } from '../config';
 import {
   CAMERA_PREFS,
   getCameraPref,
@@ -42,19 +42,18 @@ import {
   type EffectsState,
   type QualityGovernor,
 } from '../graphics/auto';
-import { createGpuTimer, type GpuTimer } from './renderGpuTimer';
+import type { GpuTimer } from './renderGpuTimer';
 import { installViewKey, viewActionOf } from '../graphics/viewKey';
 import { buildBiobuzzField, updateBiobuzzField, type BbFieldHandles } from './renderField';
 import { resolveGlbUrl, setClearPanelCap } from './renderFieldGlb';
-import { buildBiobuzzElements, setElementDetail, setElementShadows, updateBiobuzzElements, type BbElements } from './renderElements';
-import { loadElementGeometries } from './renderElementsGlb';
+import { buildBiobuzzElements, setElementDetail, setElementShadows, updateBiobuzzElements, type BbElements, loadElementGeometries } from './renderElements';
 import { bbWantsBay, bbLoadBay, bbWheelDetail, buildBiobuzzRobots, updateBiobuzzRobots, type BbRobots } from './renderRobots';
-import { importedMeshesSettled } from './renderImported';
+import { lateSettled } from './renderLate';
 import { canSplit, createSplitPass, type BbSplitPass } from './renderSplitPass';
-import { buildBiobuzzReticle, updateBiobuzzReticle, type BbReticle } from './renderReticle';
+import type { BbReticle } from './renderReticle';
 import { applyVenueLayers, bbVenueDetail, buildBiobuzzVenue, syncVenueRigLayer, venueCameraRoom } from './renderVenue';
 import { createCameras, setCameraTuning, setDriverHeightIn, type BbCameras } from './renderCameras';
-import { applyEnvironmentRig, createEnvironment, type BbEnvironment } from './renderEnvironment';
+import { applyEnvironmentRig, createEnvironment, loadEnvMaps, wantsEnvMaps, type BbEnvironment } from './renderEnvironment';
 import { environmentDefFor, type EnvironmentDef } from '../graphics/environments';
 import { bbModelDetail, venueAssetUrl, venueBlocked } from '../graphics/venueFiles';
 import { createStats, type BbStats } from './renderStats';
@@ -86,14 +85,16 @@ import {
  * chunk, so `bundleaudit`'s `scene` route stays one measurable file. Two specifiers would make
  * three.js a hoisted shared chunk with a facade either side, and a facade carries none of the
  * marker strings that route says `scene` by — both would land in `other` and fail the audit for
- * a reason that has nothing to do with size. The re-export is what makes the second slot
- * reachable without a second entry.
+ * a reason that has nothing to do with size. `loadRobotPreview` fetches the second slot's own small
+ * chunk from inside this one, which it shares everything else with.
  *
  * `SceneUnsupportedError` is re-exported for a plainer reason: it used to be DECLARED here, and
  * a host catching it imports it from here.
  */
 export { SceneUnsupportedError } from './renderCore';
-export { createRobotPreviewScene, type RobotPreviewScene } from './renderPreview';
+/** the turntable (`renderPreview.ts`) is a chunk of its own: a match never fetches it. Its failure is a
+ *  screen the player opened failing, so it is not an optional chunk */
+export const loadRobotPreview = (): Promise<RobotPreviewFactory> => import('./renderPreview').then((m) => m.createRobotPreviewScene);
 
 /**
  * THE POST-PROCESSING CHUNK'S TYPE, NAMED WITHOUT AN IMPORT STATEMENT. `renderPost.ts` (AO and
@@ -176,17 +177,32 @@ function applyShadowFlags(field: BbFieldHandles): void {
  * position.
  */
 
-/** the PiP minimap's size as a fraction of the canvas's short edge, and its margin. §4.4 offers
- * it on Low/Medium, where the 3D shot is the least legible and a top-down aid earns its second
- * pass over the scene. */
-const PIP_FRACTION = 0.26;
-const PIP_MARGIN = 12;
-const PIP_MIN_PX = 120;
-const PIP_MAX_PX = 260;
 
 /** free cam drag-zoom: wheel-delta units per pixel of drag. The whole 20–420 in dolly range is
  * ~2,500 wheel units, so ~630 px of drag crosses it. */
 const FREE_ZOOM_DRAG_PX = 4;
+
+/** the corner minimap's chunk, asked for once a page */
+let MINIMAP: typeof import('./renderMinimap') | null = null;
+let minimapLoading: Promise<void> | null = null;
+function loadMinimap(): Promise<void> {
+  return (minimapLoading ??= loadOptionalChunk('renderMinimap', () => import('./renderMinimap')).then(
+    (m) => {
+      MINIMAP = m;
+    },
+    () => undefined,
+  ));
+}
+
+/**
+ * THE SHOT PATH AND THE REACH COLLAR (`renderReticle.ts`), a chunk of its own: `effects: 'minimal'`,
+ * Low's row, never draws them. Fetched before a first frame that does. An optional chunk
+ * (`loadOptionalChunk`): without it nothing is drawn there, and the next settings change asks again.
+ */
+let RETICLE: typeof import('./renderReticle') | null = null;
+async function loadReticle(): Promise<void> {
+  RETICLE ??= await loadOptionalChunk('renderReticle', () => import('./renderReticle')).catch(() => null);
+}
 
 class BiobuzzScene implements GameScene {
   /** A GETTER, not a field. The canvas is stable for the life of the scene today, but the
@@ -214,7 +230,8 @@ class BiobuzzScene implements GameScene {
   private readonly field: BbFieldHandles;
   private readonly elements: BbElements;
   private readonly robots: BbRobots;
-  private readonly reticle: BbReticle;
+  /** the shot path and the reach collar, once `syncReticle` has them */
+  private reticle: BbReticle | null = null;
   /** does the device's `effects` setting want the shot path at all (see `applyQuality`)? */
   private reticleOn = true;
   private readonly env: BbEnvironment;
@@ -281,9 +298,6 @@ class BiobuzzScene implements GameScene {
   private readonly blitScene = new THREE.Scene();
   private readonly blitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly blitMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  /** the dedicated PiP camera — NOT `cameras.overhead`, which carries the main shot's
-   * `setViewOffset` window and would render the minimap through the HUD's safe rect. */
-  private readonly pipCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 4000);
   private frameInterval = 0;
   private lastDraw = 0;
   /**
@@ -462,8 +476,6 @@ class BiobuzzScene implements GameScene {
     this.scene.add(this.elements.group);
     this.robots = buildBiobuzzRobots();
     this.scene.add(this.robots.group);
-    this.reticle = buildBiobuzzReticle();
-    this.scene.add(this.reticle.group);
     applyShadowFlags(this.field);
 
     // IMAGE-BASED LIGHTING (plan-3d.md §4.5) — the procedural `RoomEnvironment` PMREM, or one of
@@ -483,7 +495,6 @@ class BiobuzzScene implements GameScene {
     this.blitMesh.frustumCulled = false;
     this.blitScene.add(this.blitMesh);
 
-    this.pipCamera.up.set(0, 0, 1);
 
     this.cameras = createCameras();
     // the frame-time overlay is a driver's readout: a scene nobody drives (the menu stage) shows none
@@ -595,6 +606,7 @@ class BiobuzzScene implements GameScene {
     // value set here was overwritten on the next one and `minimal` never actually turned the shot
     // path off.
     this.reticleOn = s.effects !== 'minimal';
+    this.syncReticle();
 
     // ── environment and its lighting ───────────────────────────────────────────────────────
     //
@@ -794,6 +806,32 @@ class BiobuzzScene implements GameScene {
     }
   }
 
+  private gpuTimerAsked = false;
+  /** fetch and make the GPU timer, once. A lazy chunk: only Auto on Ultra or Extreme ever reads it, and
+   * without it the governor judges by late frames alone, as in a browser that has no timer. */
+  private loadGpuTimer(): void {
+    if (this.gpuTimerAsked) return;
+    this.gpuTimerAsked = true;
+    void loadOptionalChunk('renderGpuTimer', () => import('./renderGpuTimer')).then(
+      (m) => {
+        if (!this.disposed) this.gpuTimer = m.createGpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
+      },
+      () => undefined,
+    );
+  }
+
+  /** build the shot path's meshes when `effects` first wants them, fetching their chunk if it is not in */
+  private syncReticle(): void {
+    if (!this.reticleOn || this.reticle || this.disposed) return;
+    if (!RETICLE) {
+      void loadReticle().then(() => RETICLE && this.syncReticle());
+      return;
+    }
+    this.reticle = RETICLE.buildBiobuzzReticle();
+    this.scene.add(this.reticle.group);
+    this.split.collect(this.scene, [this.sun, this.hemi]);
+  }
+
   /**
    * AO AND BLOOM: fetch the post chunk the first time a setting wants it, free it the moment none
    * does. Fire-and-forget, like `env.apply` and `setElementDetail`: frames keep drawing without
@@ -981,7 +1019,7 @@ class BiobuzzScene implements GameScene {
    * its floor), the robots, the elements and the reticle. See `renderSurfaceProbe.ts`. */
   private probeHidden(): THREE.Object3D[] {
     const out = this.field.group.children.filter((c) => c !== this.field.floor);
-    out.push(this.robots.group, this.elements.group, this.reticle.group);
+    out.push(this.robots.group, this.elements.group, ...(this.reticle ? [this.reticle.group] : []));
     return out;
   }
 
@@ -1321,13 +1359,13 @@ class BiobuzzScene implements GameScene {
     // This frame is timed only while the governor reads GPU time; the timer is made the first
     // frame it does, once.
     const timeGpu = this.governor.wantsGpu;
-    if (timeGpu && !this.gpuTimer) this.gpuTimer = createGpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
+    if (timeGpu && !this.gpuTimer) this.loadGpuTimer();
     this.gpuTimer?.poll(this.gpuSink);
 
     updateBiobuzzField(this.field, world);
     updateBiobuzzElements(this.elements, world);
     updateBiobuzzRobots(this.robots, world);
-    updateBiobuzzReticle(this.reticle, world, frame.localRobotId, this.reticleOn);
+    if (this.reticle) RETICLE!.updateBiobuzzReticle(this.reticle, world, frame.localRobotId, this.reticleOn);
     // a modeled venue's LED wall over our field shows this match (`renderModelVenue.ts`,
     // `liveScreenTick`); it redraws a few times a second, not every frame
     (this.venue?.userData.tick as ((w: World, now: number) => void) | undefined)?.(world, t0);
@@ -1476,72 +1514,22 @@ class BiobuzzScene implements GameScene {
     for (const m of this.glowMats) m.emissiveIntensity = (m.userData.bloomBase as number) * gain;
   }
 
-  /**
-   * THE PiP MINIMAP (§4.4's last-but-one row) — the overhead shot, in a corner, over the main
-   * one. Drawn straight to the CANVAS (never through the MSAA target): it goes on top of the
-   * finished image, and a second pass through the target would mean a second blit.
-   *
-   * It is a second full pass over the scene, which is why the table has it ON at Low and Medium
-   * and OFF at High and Ultra — the machines that want a top-down aid are the ones whose 3D shot
-   * is hardest to read, and the ones that do not want a second pass are the ones already drawing
-   * a good one.
-   */
+  /** the corner minimap (`renderMinimap.ts`), a lazy chunk: the row is off on every preset */
   private renderMinimap(frame: SceneFrame): void {
-    const short = Math.min(this.lastW, this.lastH);
-    const size = Math.max(PIP_MIN_PX, Math.min(PIP_MAX_PX, short * PIP_FRACTION));
-    /**
-     * ⚠️ CSS PIXELS, NOT DRAWING-BUFFER PIXELS — and the origin is BOTTOM-left (the GL
-     * convention), not the top-left the rest of the app measures in.
-     *
-     * `WebGLRenderer.setViewport`/`setScissor` store what they are given and multiply by the
-     * renderer's own pixel ratio when they reach `gl.viewport`. Passing a figure that was
-     * already multiplied therefore squares the ratio: at Low (render scale 75 %) the whole
-     * scene rendered into 56 % of the canvas, tucked into the bottom-left corner with the rest
-     * of the frame left as backdrop — and it looked like a CAMERA bug, because the field was
-     * small and low, which is exactly what a bad fit looks like. It was this line.
-     */
-    const w = size;
-    const h = size;
-    const x = PIP_MARGIN;
-    const y = PIP_MARGIN;
-
-    // the fit: the whole field plus its view margin, squared off so a round minimap window shows
-    // the same extent on both axes whatever the main camera is doing
-    const ext = Math.max(BB_HALF_X, BB_HALF_Y) + BB_VIEW_MARGIN;
-    this.pipCamera.left = -ext;
-    this.pipCamera.right = ext;
-    this.pipCamera.top = ext;
-    this.pipCamera.bottom = -ext;
-    this.pipCamera.position.set(0, 0, 300);
-    // the near plane cuts at a modeled room's ceiling, like the overhead camera's (`renderCameras.ts`)
+    if (!MINIMAP) {
+      void loadMinimap();
+      return;
+    }
     const top = this.modelLive ? (environmentDefFor(this.settings.environment).model?.cameraRoom.max[2] ?? Infinity) : Infinity;
-    this.pipCamera.near = Number.isFinite(top) ? Math.max(1, 300 - top) : 1;
-    // `up` is the driver's own screen-up in world space (`rot({0,1}, -viewAngle)`), so the
-    // minimap is oriented exactly like the 2D map the same player sees when they press `t`
-    const theta = -frame.viewAngle;
-    this.pipCamera.up.set(-Math.sin(theta), Math.cos(theta), 0);
-    this.pipCamera.lookAt(0, 0, 0);
-    this.pipCamera.updateProjectionMatrix();
-
-    const r = this.renderer;
-    r.setScissorTest(true);
-    r.setScissor(x, y, w, h);
-    r.setViewport(x, y, w, h);
-    // clear only inside the scissor — `clear()` respects it, which is what makes this an inset
-    // rather than a wipe of the frame that was just drawn
-    r.autoClear = false;
-    r.clear(true, true, false);
-    r.render(this.scene, this.pipCamera);
-    r.setScissorTest(false);
-    r.autoClear = true;
-    r.setViewport(0, 0, this.cssW, this.cssH);
+    MINIMAP.drawMinimap(this.renderer, this.scene, Math.min(this.lastW, this.lastH), top, frame.viewAngle);
+    this.renderer.setViewport(0, 0, this.cssW, this.cssH);
   }
 
-  /** `GameScene.assetsSettled`: every imported robot's mesh in `world`, parsed or known absent —
+  /** `GameScene.assetsSettled`: every imported robot in `world` (its chunk, and its mesh parsed or known absent),
    * the environment's light-gathering map, a modeled venue's file and (High up) the robots' build
    * kit, loaded or failed */
   assetsSettled(world: World): Promise<void> {
-    return Promise.all([importedMeshesSettled(world.robots.map((r) => r.spec)), this.envLoading, this.modelLoading, bbWantsBay(this.settings, this.tier) ? bbLoadBay() : undefined]).then(() => undefined);
+    return Promise.all([lateSettled(world.robots.map((r) => r.spec)), this.envLoading, this.modelLoading, bbWantsBay(this.settings, this.tier) ? bbLoadBay() : undefined]).then(() => undefined);
   }
 
   /**
@@ -1590,7 +1578,7 @@ class BiobuzzScene implements GameScene {
     this.governor.dispose();
     this.gpuTimer?.dispose();
     this.stats.dispose();
-    this.reticle.dispose();
+    this.reticle?.dispose();
     this.env.dispose();
     this.post?.dispose();
     this.post = null;
@@ -1723,6 +1711,10 @@ export const createBiobuzzScene: GameSceneFactory = async (host: HTMLElement, op
     quality.elementDetail === 'cad' ? loadElementGeometries().catch(() => null) : null,
     !opts.quality && wantsPost(quality) ? import('./renderPost').catch(() => null) : null,
     !opts.quality && surfacesOn(quality) ? import('./renderSurfaces').catch(() => null) : null,
+    quality.effects !== 'minimal' ? loadReticle() : null,
+    quality.minimap ? loadMinimap() : null,
+    // the light of the first frame, so its shaders are compiled with it
+    wantsEnvMaps(quality) ? loadEnvMaps() : null,
   ]);
   // only the live game view can go immersive: a non-interactive host (the menu stage, the replay
   // export) never asks, so it never pays for the probe
@@ -1772,6 +1764,8 @@ export function warmBiobuzz3d(settings: GraphicsSettings = getGraphics().setting
   if (wantsPost(settings)) void import('./renderPost').catch(() => {});
   if (surfacesOn(settings)) void import('./renderSurfaces').catch(() => {});
   if (bbWantsBay(settings, tier)) void bbLoadBay();
+  if (wantsEnvMaps(settings)) void loadEnvMaps();
+  if (settings.effects !== 'minimal') void loadReticle();
   warmFetch(resolveGlbUrl('models/biobuzz', settings.meshDetail));
   prefetchVenue(settings, tier);
 }

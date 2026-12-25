@@ -55,8 +55,8 @@ import {
   sidePlateGeo,
   tag,
   trussCell,
-  turnedPart,
 } from './renderRobots';
+import { turnedPart } from './renderKitShapes';
 import { bayParts, motorParts, printedParts } from './renderBay';
 import { bbTurretDrives } from './renderKitShooter';
 import { heldSite, type HeldSite, kitMat, mixMat, paint, PRINT, rod, STEEL } from './renderKit';

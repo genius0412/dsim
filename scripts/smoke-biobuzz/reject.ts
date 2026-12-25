@@ -271,7 +271,7 @@ export function rejectChecks(check: Check): void {
       const m = seen();
       readIntakeDir(m, later({}));
       // the hold is the scene's own run window: the rollers do not flip to intake while it is still turning them
-      const robotsSrc = readFileSync(join(process.cwd(), 'src', 'games', 'biobuzz', 'scene', 'renderRobots.ts'), 'utf8');
+      const robotsSrc = ['renderRobots.ts', 'renderImportedRobot.ts'].map((f) => readFileSync(join(process.cwd(), 'src', 'games', 'biobuzz', 'scene', f), 'utf8')).join('\n');
       check('reverse draw: the hold is as long as the scene runs an intake after a stamp (0.4 s)', REVERSE_HOLD_S === 0.4 && (robotsSrc.match(/world\.time - r\.lastIntakeAt < 0\.4/g) ?? []).length >= 3);
       check('reverse draw: the direction is read once per robot per frame and handed to the hub, the side rollers and an import', robotsSrc.includes('const dir = readIntakeDir(entry.intake') && robotsSrc.includes('* dir;') && robotsSrc.includes('wheelSpin, dir)'));
       check('reverse draw: an eject holds its direction for the hold, and not past it', readIntakeDir(m, later({ time: 10.03 + REVERSE_HOLD_S - 0.01 })) === -1 && readIntakeDir(m, later({ time: 10.03 + REVERSE_HOLD_S + 0.01 })) === 1);

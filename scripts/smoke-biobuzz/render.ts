@@ -308,7 +308,8 @@ import { BB_HOOD_COMPRESSION } from '../../src/games/biobuzz/config';
 import type { ShotWheel } from '../../src/games/biobuzz/scene/renderKitShooter';
 import { deflectorChecks } from './deflectorKit';
 import { shooterKitChecks } from './shooterKit';
-import { bbCounterRollers, poseHood } from '../../src/games/biobuzz/scene/renderRobots';
+import { poseHood } from '../../src/games/biobuzz/scene/renderRobots';
+import { bbCounterRollers } from '../../src/games/biobuzz/scene/renderShotHeads';
 import { bbRampEdgeOf } from '../../src/games/biobuzz/mechs';
 import { bbFixedPitch } from '../../src/games/biobuzz/robot';
 import { SANDBOX_SHOT_PHYSICS, SANDBOX_SHOTS } from '../../src/sim/sandbox';
@@ -469,6 +470,7 @@ import {
   type QualityGovernor,
 } from '../../src/games/biobuzz/graphics/auto';
 import { coerceExtremeTrial, extremeTrialFor, setGraphicsSetting, type ExtremeTrial, type GraphicsState } from '../../src/games/biobuzz/graphics/settings';
+import '../../src/games/biobuzz/scene/renderTurretRest';
 import { GPU_TIMER_SLOTS, createGpuTimer } from '../../src/games/biobuzz/scene/renderGpuTimer';
 import {
   BASE_RIG,
@@ -536,6 +538,24 @@ import { probeBoxFor, probeGains } from '../../src/games/biobuzz/scene/renderSur
 import { floorEdit } from '../../src/games/biobuzz/scene/renderSurfaceField'; // the tile joint (2026-10-10)
 // -- IMPORTED ROBOTS (robot import, rendering lane), in their own import block ----------------
 import { buildBiobuzzRobots, updateBiobuzzRobots } from '../../src/games/biobuzz/scene/renderRobots';
+import '../../src/games/biobuzz/scene/renderImportedRobot'; // a lazy chunk: it registers itself, like the bay
+import {
+  importHooks,
+  lateForTests,
+  lateKey,
+  lateSettled,
+  loadImports,
+  onLateChange,
+  registerImports,
+  loadShots,
+  registerShots,
+  shotHeads,
+  withDecals,
+} from '../../src/games/biobuzz/scene/renderLate';
+import { wantsEnvMaps } from '../../src/games/biobuzz/scene/renderEnvironment';
+import { bbRegisterBay } from '../../src/games/biobuzz/scene/renderRobots';
+import { dressRobot, poseHeld } from '../../src/games/biobuzz/scene/renderKit';
+import { brokenBox, brokenRing, motorCan, wheelPlate } from '../../src/games/biobuzz/scene/renderKitShapes';
 import {
   IMPORTED_MESH_TEMPLATE_CAP,
   cloneImportedMesh,
@@ -658,6 +678,167 @@ async function importedSettleProbe(): Promise<{ afterMesh: string; afterNone: st
   return { afterMesh, afterNone, immediate };
 }
 const IMPORT_SETTLE = await importedSettleProbe();
+
+/** LOW WITH NO BAY, as Low runs it: it never fetches the chunk, so nothing it builds may call one of the bay's
+ *  shapes. Before every other build, or a merged part High already cached would answer for it. */
+const LOW_NO_BAY = ((): { builds: number; bad: string[] } => {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  const bad: string[] = [];
+  let builds = 0;
+  bbRegisterBay(null as never);
+  try {
+    const sandbox = (['flat', 'topspin', 'deflector'] as const).flatMap((shot) =>
+      (['turret', 'twinturret', 'fixed'] as const).map((kind) => coerceSpec({ ...BB_DEFAULT_SPEC, name: `${shot} ${kind}`, sandbox: { shot }, bbMech: { launcher: { kind, mount: kind === 'turret' ? 'center' : kind === 'fixed' ? 'front' : 'left', mount2: 'right', hoodDeg: 45 } } }, BB_DEFAULT_SPEC, 'biobuzz')),
+    );
+    const drives = (['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly', 'omni'] as const).map((drivetrain) => coerceSpec({ ...BB_DEFAULT_SPEC, name: drivetrain, drivetrain }, BB_DEFAULT_SPEC, 'biobuzz'));
+    for (const spec of [...BB_PRESETS.map((s) => coerceBiobuzzSpec(s as RobotSpec)), ...BB_STARTER_BOTS.map((s) => coerceBiobuzzSpec(s as RobotSpec)), ...drives, ...sandbox]) {
+      builds++;
+      try {
+        disposeRobotGroup(buildRobotGroup(spec, 1, 'red', 'low'));
+      } catch (e) {
+        bad.push(`${spec.name}: ${String(e)}`);
+      }
+    }
+  } finally {
+    bbRegisterBay({ dress: dressRobot, held: poseHeld, brokenBox, brokenRing, wheelPlate, motorCan });
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
+  }
+  return { builds, bad };
+})();
+
+/**
+ * THE IMPORTED ROBOT'S CHUNK, LANDING LATE AND NOT AT ALL. The lane has the chunk registered from its
+ * first import, so this takes it away, drives a load by hand and puts it back. At module load because the
+ * waits are what is tested; `importedChunkChecks` asserts.
+ */
+interface ImportSeen { key: string; meshes: string[] }
+async function importedChunkProbe(): Promise<{ wait: ImportSeen; other: number; pending: boolean; landed: ImportSeen; told: number; tries: number; reloads: boolean; gone: ImportSeen; hull: number[]; back: ImportSeen }> {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  const chunk = importHooks()!;
+  const undo = lateForTests();
+  try {
+    const spec = coerceSpec({ ...BB_DEFAULT_SPEC, imported: { v: 1, id: '1a2b3c4d5e6f7a8e', hull: IMPORT_FIXTURE_HULL, heightIn: IMPORT_FIXTURE_HEIGHT } }, BB_DEFAULT_SPEC, 'biobuzz');
+    const world = createBiobuzzWorld('free', 5, [
+      { id: 0, alliance: 'red', spec, assists: {} as never, startIndex: 0 },
+      { id: 1, alliance: 'blue', spec: coerceBiobuzzSpec(BB_DEFAULT_SPEC), assists: {} as never, startIndex: 1 },
+    ]);
+    const robots = buildBiobuzzRobots();
+    const see = (id = 0): ImportSeen => {
+      updateBiobuzzRobots(robots, world);
+      const meshes: string[] = [];
+      robots.group.getObjectByName(`robot:${id}`)!.traverse((o) => void ((o as THREE.Mesh).isMesh && meshes.push(o.name)));
+      return { key: lateKey(spec), meshes };
+    };
+    // ON ITS WAY
+    let land = (): void => {};
+    let told = 0;
+    const off = onLateChange(() => told++);
+    void loadImports(() => new Promise<void>((r) => (land = () => (registerImports(chunk), r()))), 0);
+    const wait = see();
+    const other = see(1).meshes.length;
+    let settled = false;
+    const all = lateSettled([spec]).then(() => (settled = true));
+    await new Promise<void>((r) => setTimeout(r, 0));
+    const pending = !settled;
+    land();
+    await all;
+    const landed = see();
+    const seenTold = told;
+    // NEVER
+    lateForTests();
+    let tries = 0;
+    let reloads = false;
+    await loadImports(() => {
+      tries++;
+      return Promise.reject(new Error('Failed to fetch dynamically imported module: https://x/assets/renderImportedRobot-ab.js')).catch((e: unknown) => {
+        // what `main.tsx` asks from Vite's event, which fires inside the import's own catch
+        if (!optionalChunkFailed(e)) reloads = true;
+        throw e;
+      });
+    }, 0);
+    await lateSettled([spec]);
+    const gone = see();
+    const block = robots.group.getObjectByName('robot:0:block');
+    const b = block ? new THREE.Box3().setFromObject((block as THREE.Mesh).clone()) : new THREE.Box3();
+    // back, on a page where it does land: the block goes, and nothing of it is left behind
+    registerImports(chunk);
+    const back = see();
+    off();
+    robots.dispose();
+    return { wait, other, pending, landed, told: seenTold, tries, reloads, gone, hull: [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z], back };
+  } finally {
+    undo();
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
+  }
+}
+const IMPORT_CHUNK = await importedChunkProbe();
+
+/** whose a failed load is, with nothing in flight and with the bay in flight. Read before the lane, whose own
+ *  synchronous calls leave a load of the CAD balls in flight */
+const BAY_FAILURE = ((): { idle: boolean; during: boolean[] } => {
+  const chromium = new TypeError('Failed to fetch dynamically imported module: https://playdsim.com/assets/renderBay-CXTSjxJQ.js');
+  const other = new TypeError('Failed to fetch dynamically imported module: https://playdsim.com/assets/GraphicsSection-Ab12Cd34.js');
+  const safari = new TypeError('Importing a module script failed.');
+  const idle = !optionalChunkFailed(chromium) && !optionalChunkFailed(safari);
+  let release: () => void = () => undefined;
+  const pending = loadOptionalChunk('renderBay', () => new Promise<void>((r) => (release = r)));
+  const during = [optionalChunkFailed(chromium), optionalChunkFailed(other), optionalChunkFailed(safari)];
+  release();
+  void pending;
+  return { idle, during };
+})();
+
+/** THE SANDBOX HEADS' CHUNK, on the same terms: late, then not at all, for each style and detail. */
+type ShotSeen = { what: string; wait: number; landed: boolean; tries: number; plain: boolean };
+async function shotChunkProbe(): Promise<ShotSeen[]> {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  const chunk = shotHeads()!;
+  const undo = lateForTests();
+  const out: ShotSeen[] = [];
+  try {
+    for (const shot of ['flat', 'topspin', 'deflector'] as const)
+      for (const kind of ['turret', 'fixed'] as const) {
+        lateForTests();
+        const mk = (s: string): RobotSpec => coerceSpec({ ...BB_DEFAULT_SPEC, sandbox: { shot: s }, bbMech: { launcher: { kind, mount: kind === 'fixed' ? 'front' : 'center', hoodDeg: 45 } } }, BB_DEFAULT_SPEC, 'biobuzz');
+        const spec = mk(shot);
+        const see = (s: RobotSpec): string => {
+          const g = buildRobotGroup(s, 1, 'red', 'low');
+          const names: string[] = [];
+          g.traverse((o) => void ((o as THREE.Mesh).isMesh && names.push(`${o.name} ${(o as THREE.Mesh).geometry.getAttribute('position').count}`)));
+          disposeRobotGroup(g);
+          return names.join();
+        };
+        const standard = see(mk('backspin'));
+        let land = (): void => {};
+        void loadShots(() => new Promise<void>((r) => (land = () => (registerShots(chunk), r()))), 0);
+        const wait = lateKey(spec) === 'wait' ? see(spec).length : -1;
+        const all = lateSettled([spec]);
+        land();
+        await all;
+        const own = see(spec);
+        const landed = lateKey(spec) === '' && own.length > 0 && own !== standard;
+        lateForTests();
+        let tries = 0;
+        await loadShots(() => (tries++, Promise.reject(new Error('Failed to fetch dynamically imported module: https://x/assets/renderShotHeads-ab.js'))), 0);
+        await lateSettled([spec]);
+        out.push({ what: `${shot} ${kind}`, wait, landed, tries, plain: lateKey(spec) === 'plain' && see(spec) === standard });
+      }
+    return out;
+  } finally {
+    undo();
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
+  }
+}
+const SHOT_CHUNK = await shotChunkProbe();
+// the decals' painter: in before the lane, which builds synchronously, or its load would sit in flight
+let DECAL_PAINTER = false;
+await withDecals(() => void (DECAL_PAINTER = true));
 
 function walkTs(dir: string): string[] {
   const out: string[] = [];
@@ -1983,6 +2164,9 @@ export function renderChecks(check: Check): void {
   driverEyeChecks(check);
   turretDrawChecks(check);
   importedRobotChecks(check);
+  importedChunkChecks(check);
+  shotChunkChecks(check);
+  lateBayChecks(check);
   fixedShooterChecks(check);
   retiredVenueChecks(check);
   modelVenueChecks(check);
@@ -2079,6 +2263,87 @@ function fixedShooterChecks(check: Check): void {
       moves.some(([x, y]) => Math.abs(x - axis.x) < 1e-9 && Math.abs(y - axis.y) < 1e-9) && !moves.some(([x, y]) => x === 2 && y === -3),
       JSON.stringify({ axis, moves: moves.slice(-4) }),
     );
+  }
+}
+
+/**
+ * THE IMPORTED ROBOT'S CHUNK (`renderLate.ts`): never another robot in its place while it is on its
+ * way, built the frame after it lands, its own hull as a block when it is not coming, and no static import
+ * that would fold it (or the garage's turntable) back into the scene chunk.
+ */
+function shotChunkChecks(check: Check): void {
+  check(`robot/bay chunk: a Low robot is built without it, on ${LOW_NO_BAY.builds} builds`, LOW_NO_BAY.builds > 15 && LOW_NO_BAY.bad.length === 0, LOW_NO_BAY.bad.join('; '));
+  const bad = SHOT_CHUNK.filter((s) => s.wait !== 0 || !s.landed || s.tries !== 3 || !s.plain);
+  check(`shot chunk: until it lands a robot with a sandbox head is not drawn; then it is its own, or after three failed tries the standard head, on ${SHOT_CHUNK.length} builds`, SHOT_CHUNK.length === 6 && bad.length === 0, JSON.stringify(bad));
+  check('decal chunk: it lands and paints', DECAL_PAINTER);
+  // `renderKit.ts` and `renderKitShooter.ts` are the bay's, so High has the heads with it
+  const LAZY = ['renderShotHeads', 'renderReticle', 'renderGpuTimer', 'renderEnvMaps', 'renderElementsGlb', 'renderMinimap', 'renderDecal', 'renderKitShapes', 'renderTurretRest'];
+  const OWN = [...LAZY, 'renderBay', 'renderKit', 'renderKitShooter', 'kitIntake', 'kitChassis', 'renderPreview'];
+  const statics = readdirSync(SCENE_DIR)
+    .filter((f) => f.endsWith('.ts') && !OWN.includes(f.slice(0, -3)))
+    .filter((f) => codeLines(join(SCENE_DIR, f)).some((l) => new RegExp(`from\\s+'\\./(${LAZY.join('|')})'`).test(l) && !/import type/.test(l)));
+  check('lazy scene chunks: the sandbox heads and what only some settings or robots draw are reached only through import()', statics.length === 0, statics.join(', '));
+}
+function importedChunkChecks(check: Check): void {
+  const p = IMPORT_CHUNK;
+  check('import chunk: until it lands an import is drawn as nothing at all, and the robot beside it whole', p.wait.key === 'wait' && p.wait.meshes.length === 0 && p.other > 20, `${p.wait.key}: ${p.wait.meshes.join(', ')}; the other ${p.other}`);
+  check('import chunk: the first frame after it lands builds the import, and a preview is told', p.landed.meshes.includes('robot:0:hull:0') && p.told >= 1, `${p.landed.meshes.length} meshes, told ${p.told}`);
+  check('import chunk: assetsSettled waits for it (an export and the menu stage draw after that)', p.pending);
+  const hb = polyBounds(coerceImported({ v: 1, id: '1a2b3c4d5e6f7a8e', hull: IMPORT_FIXTURE_HULL, heightIn: IMPORT_FIXTURE_HEIGHT })!.hull);
+  const want = [hb.minX, hb.maxX, hb.minY, hb.maxY, 0.5, IMPORT_FIXTURE_HEIGHT];
+  check(
+    'import chunk: a failed load is tried three times without a page reload, then the import is one block, its own hull to its own height',
+    p.tries === 3 && !p.reloads && p.gone.meshes.join() === 'robot:0:block' && p.hull.every((v, i) => Math.abs(v - want[i]) < 1e-6),
+    JSON.stringify({ tries: p.tries, reloads: p.reloads, gone: p.gone, hull: p.hull, want }),
+  );
+  check('import chunk: a block is replaced like any other build', p.back.meshes.includes('robot:0:hull:0') && !p.back.meshes.includes('robot:0:block'));
+  const LAZY = ['renderImportedRobot', 'renderImported', 'renderPreview'];
+  const statics = readdirSync(SCENE_DIR)
+    .filter((f) => f.endsWith('.ts') && !LAZY.includes(f.slice(0, -3)))
+    .filter((f) => new RegExp(`from\\s+'\\./(${LAZY.join('|')})'`).test(readFileSync(join(SCENE_DIR, f), 'utf8')));
+  const src = (f: string): string => readFileSync(join(SCENE_DIR, f), 'utf8');
+  check(
+    'import chunk: it and the garage preview are reached only through import(), and the import chunk as an optional one',
+    statics.length === 0 && src('renderLate.ts').includes("import('./renderImportedRobot')") && src('renderLate.ts').includes("fetchLate('renderImportedRobot', ") && /async function fetchLate\([^}]*await loadOptionalChunk\(name, load\)/.test(src('renderLate.ts')) && src('renderScene.ts').includes("import('./renderPreview')"),
+    statics.join(', '),
+  );
+  const pv = src('renderPreview.ts');
+  const card = readFileSync(join(BIOBUZZ_DIR, 'Preview3D.tsx'), 'utf8');
+  check(
+    'import chunk: a saved robot\'s picture is taken after its import can be drawn, or the card would keep a blank one',
+    /async ready\(spec\?: RobotSpec\): Promise<void> \{[^}]*s && lateSettled\(\[s\]\),[^}]*\]\);\s*await warmUp\(\);/.test(pv) && card.indexOf('await scene.ready(req.spec);') > 0 && card.indexOf('await scene.ready(req.spec);') < card.indexOf('scene.capture(THUMB_CAPTURE_PX'),
+  );
+}
+
+/** A HIGH ROBOT BUILT BEFORE THE BAY'S CHUNK LANDS is the Low one, whole: some of High's own shapes are in
+ *  that chunk (`renderKitShapes.ts`), so nothing High may be built without it. */
+function lateBayChecks(check: Check): void {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  const bay = { dress: dressRobot, held: poseHeld, brokenBox, brokenRing, wheelPlate, motorCan };
+  const sig = (g: THREE.Object3D): string => {
+    const out: string[] = [];
+    g.traverse((o) => void ((o as THREE.Mesh).isMesh && out.push(`${o.name} ${(o as THREE.Mesh).geometry.getAttribute('position').count}`)));
+    return out.join();
+  };
+  try {
+    const bad: string[] = [];
+    const specs = [...BB_PRESETS, ...BB_STARTER_BOTS].map((s) => coerceBiobuzzSpec(s as RobotSpec));
+    specs.push(coerceSpec({ ...BB_DEFAULT_SPEC, imported: { v: 1, id: '1a2b3c4d5e6f7a8f', hull: IMPORT_FIXTURE_HULL, heightIn: IMPORT_FIXTURE_HEIGHT } }, BB_DEFAULT_SPEC, 'biobuzz'));
+    for (const spec of specs) {
+      const low = buildRobotGroup(spec, 1, 'red', 'low');
+      const high = buildRobotGroup(spec, 1, 'red', 'high');
+      bbRegisterBay(null as never);
+      const early = buildRobotGroup(spec, 1, 'red', 'high');
+      bbRegisterBay(bay);
+      if (sig(early) !== sig(low) || sig(high) === sig(low)) bad.push(spec.name);
+      for (const g of [low, high, early]) disposeRobotGroup(g);
+    }
+    check(`robot/bay chunk: a High robot built before the chunk lands is the Low robot, on ${specs.length} builds`, bad.length === 0, bad.join(', '));
+  } finally {
+    bbRegisterBay(bay);
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }
 }
 
@@ -2364,8 +2629,8 @@ function importedRobotChecks(check: Check): void {
 
     // ── THE PREVIEW keys and re-keys the same way (source checks: it has no DOM here) ────────
     const previewSrc = readFileSync(join(SCENE_DIR, 'renderPreview.ts'), 'utf8');
-    check('imported 3D preview: setSpec keys on bbSpecKey + alliance + the mesh state, and re-keys itself when a mesh lands',
-      previewSrc.includes('${bbSpecKey(next)}|${nextAlliance}|${importedMeshKey(next)}') && /onImportedMeshChange\(/.test(previewSrc));
+    check('imported 3D preview: setSpec keys on bbSpecKey + alliance + what has landed of the import, and re-keys itself when more does',
+      previewSrc.includes('${bbSpecKey(next)}|${nextAlliance}|${lateKey(next)}') && /onLateChange\(/.test(previewSrc));
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }
@@ -2461,7 +2726,7 @@ function frontBackChecks(check: Check): void {
   check('front/back 3D: ...and at least 3 builds in 4 have it', drawn >= builds * 0.75, `${drawn} of ${builds}`);
   check(
     'front/back 3D: NOTHING on a robot is emissive — the front bar is matte white, a robot part never glows (owner, 2026-09-27)',
-    ['renderRobots.ts', 'renderBay.ts', 'renderKit.ts'].every((f) => !/emissive/.test(readFileSync(join(SCENE_DIR, f), 'utf8').replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ''))),
+    ['renderRobots.ts', 'renderBay.ts', 'renderKit.ts', 'renderImportedRobot.ts'].every((f) => !/emissive/.test(readFileSync(join(SCENE_DIR, f), 'utf8').replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ''))),
   );
   check(
     'front/back 3D: the 0.7-in nose box is GONE (it is what the report was about)',
@@ -2722,14 +2987,13 @@ function cosmeticsChecks(check: Check): void {
       return (mesh?.material as THREE.MeshStandardMaterial | undefined)?.color.getHexString();
     };
     check('buildTurret keeps the flywheel at bare SWEEPER black', flywheelHex() === '12161c', String(flywheelHex()));
-    check(
-      'buildTurret takes NO accent argument — the cosmetic cannot reach the flywheel from anywhere',
-      // (2026-10-10: a trailing `detail` level joined `which`; the signature still has no accent)
-      /export function buildTurret\(\s*spec: RobotSpec,\s*mountPos: BbMountPos,\s*which: 0 \| 1 = 0,(?:\s*\/\*\*[^*]*\*\/)?\s*detail: BbWheelDetail = 'high',\s*\): THREE\.Group/.test(
-        readFileSync(join(root, 'src', 'games', 'biobuzz', 'scene', 'renderRobots.ts'), 'utf8'),
-      ),
-    );
     const robotsSrc = readFileSync(join(root, 'src', 'games', 'biobuzz', 'scene', 'renderRobots.ts'), 'utf8');
+    const turret = robotsSrc.slice(robotsSrc.indexOf('export function buildTurret('));
+    check(
+      'buildTurret takes no accent, and its one colour, the printed parts\', goes to a deflector\'s ring and ribs only — the cosmetic cannot reach the flywheel',
+      /^export function buildTurret\(\s*spec: RobotSpec,\s*mountPos: BbMountPos,\s*which: 0 \| 1 = 0,(?:\s*\/\*\*[^*]*\*\/)?\s*detail: BbWheelDetail = 'high',(?:\s*\/\*\*[^*]*\*\/)?\s*print: string = TURRET_RING,\s*\): THREE\.Group/.test(turret) &&
+        (turret.slice(0, turret.indexOf('\n}\n')).match(/^(?!\s*(\/\/|\/?\*)).*\bprint\b.*$/gm) ?? []).map((l) => l.trim()).join('|') === "print: string = TURRET_RING,|if (shot === 'deflector') shotHeads()!.deflector(group, head, spec, which, true, detail, print);",
+    );
     check(
       '...and the wheel mesh is built on a FLAT SWEEPER, not a tint3d of it',
       // (the optional third argument is High's segment count, 2026-10-10)
@@ -2880,13 +3144,10 @@ function cosmeticsChecks(check: Check): void {
   // this lane has no renderer for — grepping the switch body is what the sign/plate checks in
   // this file already do for the same reason (`buildDumper`, `buildTurret`'s no-accent contract).
   {
-    const robotsSrc = readFileSync(join(root, 'src', 'games', 'biobuzz', 'scene', 'renderRobots.ts'), 'utf8');
-    const from = robotsSrc.indexOf('function getDecalTexture(');
-    const to = robotsSrc.indexOf('\nconst PLATE_SILVER', from);
-    const body = from > 0 ? robotsSrc.slice(from, to > from ? to : undefined) : '';
+    const body = readFileSync(join(root, 'src', 'games', 'biobuzz', 'scene', 'renderDecal.ts'), 'utf8');
     check(
-      '3D decal texture: getDecalTexture HANDLES "star" (a real case, not a silent fallthrough)',
-      from > 0 && to > from && /case 'star':/.test(body) && /starPoints\(/.test(body) && /ctx\.fill\(\)/.test(body),
+      '3D decal texture: paintDecal HANDLES "star" (a real case, not a silent fallthrough)',
+      body.includes('export function paintDecal(') && /case 'star':/.test(body) && /starPoints\(/.test(body) && /ctx\.fill\(\)/.test(body),
       `${body.length} chars scanned`,
     );
     check(
@@ -3352,7 +3613,7 @@ function robotDetailChecks(check: Check): void {
       const all = ch.tris + ch.bay.tris;
       const body = trisIn(gh, (n) => /^robot:frame:|:body:|:endplate|:(front|rear):|:sign:|^bb-(wheel|pod)|^robot:pod/.test(n));
       heaviest = Math.max(heaviest, all);
-      if (all > 52_000 || body > 26_500) bodyBad.push(`${name} ${body} of ${all}`);
+      if (all > 52_000 || body > 22_500) bodyBad.push(`${name} ${body} of ${all}`);
       bodyLines.push(`${name} ${body}/${all}`);
       worst = Math.max(worst, ch.tris - hi[0]);
       lines.push(`${name} +${ch.tris - hi[0]} tris +${ch.meshes - hi[1]} meshes`);
@@ -3387,6 +3648,25 @@ function robotDetailChecks(check: Check): void {
       bayBad.join('; ') || bayLines.join(', '),
     );
     check(`robot/budget: the body, what is in it and the drivetrain take at most 22,500 triangles on High, a whole robot 52,000 (heaviest ${heaviest})`, bodyBad.length === 0, bodyBad.join('; ') || bodyLines.join(', '));
+    // TWO TURRETS carry two High heads, about 26,000 triangles, so they have a cap of their own. Over 1,080
+    // of them (`twinturret`, every drivetrain, intake and shot, three sizes) the median is 54,715; 144 pass
+    // 60,000, all 18 by 18 with a topspin or two ramps, the worst 65,863.
+    {
+      const twin = (extra: Record<string, unknown>): RobotSpec => mk({ bbMech: { launcher: { kind: 'twinturret', mount: 'right', mount2: 'left', hoodDeg: 75 }, lift: null, intake: { kind: 'sweeper' } }, ...extra });
+      const twins: [string, RobotSpec][] = [
+        ['two turrets', twin({})],
+        ['two turrets, front and back intakes', twin({ intakeMount: 'frontback' })],
+        ['two turrets, 18x18 swerve', twin({ length: 18, width: 18, drivetrain: 'swerve' })],
+        ['two turrets, topspin', twin({ sandbox: { shot: 'topspin' } })],
+      ];
+      const got = twins.map(([n, sp]): [string, number] => {
+        const g = buildRobotGroup(sp, 1, 'red', 'high');
+        const c = count(g);
+        disposeRobotGroup(g);
+        return [n, c.tris + c.bay.tris];
+      });
+      check('robot/budget: a robot with two turrets takes at most 60,000 triangles on High', got.every(([, t]) => t <= 60_000 && t > 40_000), got.map(([n, t]) => `${n} ${t}`).join(', '));
+    }
     check('robot/footprint: every chassis part has the same bounding box on both levels (the structure inside it) — a break only removes material', outline.length === 0, outline.slice(0, 6).join('; '));
     check('robot/footprint: ...inside the frame and under the low body (the end bars to their own ruled height)', outside.length === 0, outside.slice(0, 6).join('; '));
 
@@ -3497,7 +3777,8 @@ function robotDetailChecks(check: Check): void {
       // THE PRINTED PARTS take the alliance's colour until the player picks one, and then the player's
       const prints = (over: Partial<RobotSpec>, alliance: 'red' | 'blue', detail: 'low' | 'high'): string => {
         const g = buildRobotGroup(mk(over), 1, alliance, detail);
-        const seen = new Set(meshesOf(g).filter((m) => m.userData.printed === true).map((m) => (m.material as THREE.MeshStandardMaterial).color.getHexString()));
+        const seen = new Set<string>();
+        g.traverse((o) => void (o.userData.printed === true && seen.add(((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString())));
         disposeRobotGroup(g);
         return [...seen].sort().join();
       };
@@ -3833,7 +4114,7 @@ function robotBayChecks(check: Check): void {
     // scene file imports it statically: one static import and Rollup folds the bay back into the
     // scene chunk, whose 250 KB ceiling it was moved out of. Importing it registers its hooks.
     {
-      const HIGH = ['renderBay.ts', 'renderKit.ts', 'renderKitShooter.ts', 'kitChassis.ts', 'kitIntake.ts'];
+      const HIGH = ['renderBay.ts', 'renderKitShapes.ts', 'renderKit.ts', 'renderKitShooter.ts', 'kitChassis.ts', 'kitIntake.ts'];
       const staticImporters = readdirSync(SCENE_DIR)
         .filter((f) => f.endsWith('.ts') && !HIGH.includes(f))
         .filter((f) => new RegExp(`from\\s+'\\./(${HIGH.map((h) => h.slice(0, -3)).join('|')})'`).test(readFileSync(join(SCENE_DIR, f), 'utf8')));
@@ -4315,15 +4596,7 @@ function robotReviewFixChecks(check: Check): void {
 
     // ── (3) THE BAY IS AN OPTIONAL CHUNK ─────────────────────────────────────────────────────
     {
-      const chromium = new TypeError('Failed to fetch dynamically imported module: https://playdsim.com/assets/renderBay-CXTSjxJQ.js');
-      const other = new TypeError('Failed to fetch dynamically imported module: https://playdsim.com/assets/GraphicsSection-Ab12Cd34.js');
-      const safari = new TypeError('Importing a module script failed.');
-      const idle = !optionalChunkFailed(chromium) && !optionalChunkFailed(safari);
-      let release: () => void = () => undefined;
-      const pending = loadOptionalChunk('renderBay', () => new Promise<void>((r) => (release = r)));
-      const during = [optionalChunkFailed(chromium), optionalChunkFailed(other), optionalChunkFailed(safari)];
-      release();
-      void pending;
+      const { idle, during } = BAY_FAILURE;
       check(
         "robot/bay chunk: while the bay loads, its own failure (the file named, or no file named as Safari says it) is left to its loader; another chunk's still reloads; with nothing in flight every failure reloads",
         idle && during[0] && !during[1] && during[2],
@@ -7250,7 +7523,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       const at = (s: string): number => body.indexOf(s);
       const order = [
         at('const timeGpu = this.governor.wantsGpu;'),
-        at('if (timeGpu && !this.gpuTimer) this.gpuTimer = createGpuTimer('),
+        at('if (timeGpu && !this.gpuTimer) this.loadGpuTimer();'),
         at('this.gpuTimer?.poll(this.gpuSink);'),
         at('if (timeGpu) this.gpuTimer?.begin();'),
         at('this.renderer.render(this.scene, camera);'),
@@ -7267,7 +7540,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         'auto/scene: no GPU timer is made at construction (Low to High, a hand pick and a fixed-tier scene never make one)',
         !/this\.gpuTimer = this\.fixedTier/.test(sceneSrc) &&
           (sceneSrc.match(/createGpuTimer\(/g) ?? []).length === 1 &&
-          sceneSrc.includes('if (timeGpu && !this.gpuTimer) this.gpuTimer = createGpuTimer('),
+          sceneSrc.includes('if (timeGpu && !this.gpuTimer) this.loadGpuTimer();'),
       );
       check(
         'auto/scene: the governor is told the GPU, the effects state, the page hides and the Extreme canvas size',
@@ -8195,7 +8468,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         'the thumbnail batch starts on idle and captures one per idle slice, after `ready()`',
         slotCode.includes('void idle().then(drain)') &&
           !slotCode.includes('Promise.resolve().then(drain)') &&
-          slotCode.includes('await scene.ready()') &&
+          slotCode.includes('await scene.ready(req.spec)') &&
           slotCode.includes('await idle()'),
       );
       // and it opens no second WebGL context when the hero's turntable is up (2026-09-26): the
@@ -9295,8 +9568,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           // the WHICH argument is the seam this pins. There USED to be a trailing `accent` here;
           // the flywheel stopped taking the cosmetic on 2026-09-21 and the parameter went with it.
           // (the trailing `detail` is the 2026-10-10 robot detail level, `ROBOT_LOD`)
-          robotsCode.includes('buildTurret(spec, launcher.mount, 0, detail)') &&
-            robotsCode.includes('buildTurret(spec, launcher.mount2, 1, detail)'),
+          robotsCode.includes('buildTurret(spec, launcher.mount, 0, detail, print)') &&
+            robotsCode.includes('buildTurret(spec, launcher.mount2, 1, detail, print)'),
         );
       }
       // ── 2026-09-19 OWNER PLAYTEST: "SWERVE IS NOT RENDERED PROPERLY AT ALL" ───────────────
@@ -10662,7 +10935,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         check(
           'the sync code poses the ramp off the sim\'s own `bbRampPose(r, world.time)`',
           robotsCode.includes('BB_RAMP_DEPLOYED_ROT * bbRampPose(r, world.time)') &&
-            robotsCode.includes('const rampOut = bbRampPose(r, world.time)'), // an import's ramp joint too
+            codeLines(join(SCENE_DIR, 'renderImportedRobot.ts')).join('\n').includes('const rampOut = bbRampPose(r, world.time)'), // an import's ramp joint too
         );
         check(
           'the side rollers spin off the SAME running gate as the sweeper, opposite senses',
@@ -13743,7 +14016,17 @@ function environmentAndReadoutChecks(check: Check): void {
       }
       // a CALL, not the words: the file's own header explains why the star field is hashed
       // rather than random, and the check must not fail on its own reasoning
-      check('the dome is painted with no Math.random() call (an export must repaint the same sky)', !/Math\.random\(/.test(envSrc));
+      const mapsSrc = readFileSync(join(SCENE_DIR, 'renderEnvMaps.ts'), 'utf8');
+      check('the dome is painted with no Math.random() call (an export must repaint the same sky)', mapsSrc.includes('function paintSky(') && !/Math\.random\(/.test(mapsSrc + envSrc));
+      // the painter and the room are a chunk of their own: fetched before a first frame that needs them, never on Low's default
+      check('env maps: Low and Medium as shipped want no generated map; every tier that lights from the environment does', !wantsEnvMaps(GFX_PRESETS.low) && !wantsEnvMaps(GFX_PRESETS.medium) && wantsEnvMaps(GFX_PRESETS.high) && wantsEnvMaps(GFX_PRESETS.extreme));
+      check('env maps: a painted surround wants them with the lighting off', wantsEnvMaps({ environment: BB_ENVIRONMENTS.find((e) => e.look)!.id, envLighting: false }));
+      check(
+        'env maps: the match scene and a preview picture wait for them, and a failure leaves the plain room',
+        /wantsEnvMaps\(quality\) \? loadEnvMaps\(\) : null,\s*\]\);/.test(readFileSync(join(SCENE_DIR, 'renderScene.ts'), 'utf8')) &&
+          readFileSync(join(SCENE_DIR, 'renderPreview.ts'), 'utf8').includes('wantsEnvMaps(settings) && loadEnvMaps()') &&
+          envSrc.includes('if (!tex) return applyRoom(false);') && !/^import (?!type).*renderEnvMaps/m.test(envSrc),
+      );
     }
   }
 
@@ -13860,14 +14143,14 @@ function environmentAndReadoutChecks(check: Check): void {
       const sceneSrc = readFileSync(join(SCENE_DIR, 'renderScene.ts'), 'utf8');
       check('applyQuality lights and builds the venue from the RESOLVED row', /const def = environmentDefFor\(s\.environment\)/.test(sceneSrc));
       check('...and nothing in the scene reads the raw declared row any more', !/\benvironmentDef\(/.test(sceneSrc));
-      const envSrc = readFileSync(join(SCENE_DIR, 'renderEnvironment.ts'), 'utf8');
+      const envSrc = ['renderEnvironment.ts', 'renderEnvMaps.ts'].map((f) => readFileSync(join(SCENE_DIR, f), 'utf8')).join('\n');
       check('the loader resolves the same way before it considers fetching', /const def = environmentDefFor\(id\)/.test(envSrc));
       // A FAILURE IS REMEMBERED. Only successes were cached, so a refused fetch was re-issued on
       // every scene build and every graphics-settings change.
       check(
         'a failed .hdr is remembered for the document, not re-requested per scene',
         /failedHdri\.set\(id, \(failedHdri\.get\(id\) \?\? 0\) \+ 1\)/.test(envSrc) &&
-          /if \(\(failedHdri\.get\(id\) \?\? 0\) >= HDRI_MAX_TRIES\) \{/.test(envSrc),
+          /return \(failedHdri\.get\(id\) \?\? 0\) >= HDRI_MAX_TRIES;/.test(envSrc) && envSrc.includes('MAPS.hdriRefused(id)'),
       );
       check(
         'graphics: the environment picker offers only what this client can fetch',
@@ -13888,12 +14171,12 @@ function environmentAndReadoutChecks(check: Check): void {
         // itself a `catch (err)` with the set inside it — which is how this check first went
         // red. Counting the sites and pinning the one is the discriminator that holds.)
         (envSrc.match(/failedHdri\.set\(/g) ?? []).length === 1 &&
-          /loadAsync\(source\.url\);\s*\} catch \(err\) \{\s*failedHdri\.set\(/.test(envSrc),
+          /loadAsync\(url\);[^}]*\} catch \(err\) \{\s*failedHdri\.set\(/.test(envSrc),
       );
       check(
         '⚠️ ...and the count does not last the whole run: a success clears it, and it expires',
-        /failedHdri\.set\([^\n]*\n\s*hdriFailedAt\.set\(id, Date\.now\(\)\);\s*throw err;\s*\}\s*failedHdri\.delete\(id\);/.test(envSrc) &&
-          /if \(Date\.now\(\) - \(hdriFailedAt\.get\(id\) \?\? 0\) >= HDRI_RETRY_MS\) failedHdri\.delete\(id\);\s*if \(\(failedHdri\.get\(id\) \?\? 0\) >= HDRI_MAX_TRIES\) \{/.test(envSrc),
+        /failedHdri\.delete\(id\);[^\n]*\n\s*return src;\s*\} catch \(err\) \{\s*failedHdri\.set\([^\n]*\n\s*hdriFailedAt\.set\(id, Date\.now\(\)\);\s*throw err;/.test(envSrc) &&
+          /if \(Date\.now\(\) - \(hdriFailedAt\.get\(id\) \?\? 0\) >= HDRI_RETRY_MS\) failedHdri\.delete\(id\);\s*return \(failedHdri\.get\(id\) \?\? 0\) >= HDRI_MAX_TRIES;/.test(envSrc),
         'two blips in one Electron run used to mean the stand-in until a restart',
       );
       // and the failure lands on the entry's own stand-in rather than on the flattest row there is
@@ -14502,7 +14785,7 @@ function environmentAndReadoutChecks(check: Check): void {
     // runtime net for the day that type gets loosened to a plain string. "No robot material is
     // emissive" is already pinned (the front-bar block, above) — not duplicated here.
     {
-      const lines = [...codeLines(join(SCENE_DIR, 'renderRobots.ts')), ...codeLines(join(SCENE_DIR, 'renderBay.ts'))];
+      const lines = ['renderRobots.ts', 'renderBay.ts', 'renderImportedRobot.ts'].flatMap((f) => codeLines(join(SCENE_DIR, f)));
       const families = new Set(Object.keys(ROBOT_FAMILY_FINISH));
       const seen: string[] = [];
       const bad: string[] = [];
@@ -15458,7 +15741,7 @@ function modelVenueChecks(check: Check): void {
     check('venue model: the probe projects against the model’s room when it is live', /this\.modelLive \? def\.model\?\.cameraRoom : undefined/.test(sc));
     // the splat trial is gone (owner, 2026-11-04: "I dont want the rest"); nothing of Spark may come back in
     check('venue model: no splat renderer, no Spark dependency', !existsSync(join(SCENE_DIR, 'renderSplatVenue.ts')) && !/sparkjsdev|splat/i.test(sc) && !/sparkjsdev/.test(readFileSync(join(root, 'package.json'), 'utf8')));
-    check('venue model: the minimap cuts at the model’s ceiling like the overhead camera', /this\.pipCamera\.near = Number\.isFinite\(top\) \? Math\.max\(1, 300 - top\) : 1;/.test(sc));
+    check('venue model: the minimap cuts at the model’s ceiling like the overhead camera', /cameraRoom\.max\[2\] \?\? Infinity\) : Infinity;\s*MINIMAP\.drawMinimap\(/.test(sc) && /camera\.near = Number\.isFinite\(top\) \? Math\.max\(1, 300 - top\) : 1;/.test(readFileSync(join(SCENE_DIR, 'renderMinimap.ts'), 'utf8')));
     const vite = readFileSync(join(root, 'vite.config.ts'), 'utf8');
     // the entry, not its formatting: `optimizeDeps` may list more (the importer pre-bundles its own)
     check(

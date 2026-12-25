@@ -11,7 +11,7 @@ import {
 import { polyGrow } from '../../../sim/imported';
 import { frontArrowSpot } from '../../../render/drawImported';
 import { BB_DECK_Z } from '../config';
-import { loader } from './renderElementsGlb';
+import { loader } from './renderFieldGlb';
 import { readStoredHood, readStoredMotion, ROBOT_MESH_BOX_IN, staleLine, type StoredHood, type StoredMotion } from '../../../robotImport/types';
 import { finishOf, OLD_FINISH } from '../../../robotImport/finish';
 import { turretFaceFromWheel } from '../../../robotImport/turretFace';

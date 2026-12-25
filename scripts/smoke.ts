@@ -38867,7 +38867,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
   check(
     'imports/export: the replay export awaits the pictures (2D) or the scene’s assetsSettled (3D), bounded, BEFORE recordFast draws frame 0; the BIOBUZZ scene implements it',
     wait > 0 && wait < at && /scene\.assetsSettled\?\.\(shot\.world\)/.test(rv) && /importedTopsSettled\(importIds\)/.test(rv) &&
-      /assetsSettled\(world: World\): Promise<void> \{\s*return (?:Promise\.all\(\[)?importedMeshesSettled\(/.test(rd('src/games/biobuzz/scene/renderScene.ts')),
+      /assetsSettled\(world: World\): Promise<void> \{\s*return (?:Promise\.all\(\[)?lateSettled\(/.test(rd('src/games/biobuzz/scene/renderScene.ts')),
   );
 }
 
@@ -44297,6 +44297,7 @@ function fxImportFixed(): RobotSpec {
   const { storedSceneOf } = await import('../src/robotImport/engine/bakeScene');
   const { writeStoredGlb } = await import('../src/robotImport/engine/storedGlb');
   const { prepareImportedMesh, importedMotionNodes, installImportedMeshForTests, needsSpinLines } = await import('../src/games/biobuzz/scene/renderImported');
+  await import('../src/games/biobuzz/scene/renderImportedRobot'); // the chunk registers itself with the scene
   const { restoreSpinLines } = await import('../src/games/biobuzz/scene/renderSpinLines');
   const { buildBiobuzzRobots, updateBiobuzzRobots } = await import('../src/games/biobuzz/scene/renderRobots');
   const { createBiobuzzWorld } = await import('../src/games/biobuzz/spawn');
@@ -52408,7 +52409,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   }
   check('import turret: its value runs on through the aim\'s wrap (three turns), equal to the aim mod a turn, and a part geared at -0.85 never moves more than one frame\'s 2° x 0.85',
     worst <= ((2 * Math.PI) / 180) * 0.85 + 1e-9 && span > 6 * Math.PI - 0.1, JSON.stringify({ worst, span }));
-  const src = readFileSync('src/games/biobuzz/scene/renderRobots.ts', 'utf8');
+  const src = readFileSync('src/games/biobuzz/scene/renderImportedRobot.ts', 'utf8');
   check('import turret: the match renderer poses a turret through turretValue (source pin)', /m\.angle = turretValue\(m\.angle,/.test(src));
 }
 
@@ -55828,7 +55829,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     const [still] = motion.deriveMotion(parts, [{ role: 'fold', bodies: [0] }], [plan], [0, 0, 0]);
     const read = types.readStoredMotion({ v: 1, role: 'fold', axis: [0, 1, 0], radius: 0, deploy: 1, drive: 'intake' });
     const old = types.readStoredMotion({ v: 1, role: 'fold', axis: [0, 1, 0], radius: 0, deploy: 1 });
-    const rr = readFileSync('src/games/biobuzz/scene/renderRobots.ts', 'utf8').replace(/\r\n/g, '\n');
+    const rr = readFileSync('src/games/biobuzz/scene/renderImportedRobot.ts', 'utf8').replace(/\r\n/g, '\n');
     check('import phase 3: a fold given a drive carries it to the stored mesh, which reads it back, and the 3D scene deploys it by the state a swing reads; without one it stays folded as before',
       f?.drive === 'intake' && still?.drive === undefined && read?.drive === 'intake' && old?.drive === undefined &&
         /role === 'fold' && m\.info\.drive\) \{[^}]*jointLevel\(m\.info\.drive, world, r, enabled, intaking, rampOut/.test(rr),
