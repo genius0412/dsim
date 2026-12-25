@@ -1774,8 +1774,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     Pollinator 22,416 → 23,156, Forager 20,216 → 23,900 (the most added, +3,684), Skimmer 28,080 →
     25,716 (−2,364: two turret heads, each 2,368 lighter, see THE MECHANISMS below), Sniper 17,284
     → 19,448, StarterBot 18,464 → 18,084, 18 × 18 butterfly 29,792 → 31,644 (the heaviest robot).
-    +1 mesh (the screws), +0 shadow casters. The RENDER lane holds every build to +7,000 / +2 / +1
-    (`robot/budget`). Low and Medium: +0 on all 11 pinned builds, and the digest of every Low
+    +1 mesh (the screws), +0 shadow casters. (THE HIGH KIT below adds to these.) Low and Medium: +0 on all 11 pinned builds, and the digest of every Low
     triangle is the one the chassis commit measured (until the 2026-10-11 arm keep-out moved the
     cap ends on every build with an intake; the counts are unchanged).
   - **THE MECHANISMS ON HIGH, same level** (`ROBOT_LOD`). Edge breaks on the turret plate (0.03),
@@ -1809,28 +1808,50 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     saturation 0.18 on the Extreme front 3/4 close-up in the school hall; at 0.50, (204,192,178),
     0.13. Standard mode was left alone: on the High close-up the same plate is (210,205,199), and
     the candidates (metalness +0.2, a darker base) moved it only to 194–201.
-  - NOT DONE, because each reverses an owner ruling the RENDER lane enforces: pockets in the deck
-    (2026-09-21, "the plate covers the whole chassis"), pockets in the full back plate
-    (2026-09-20). The bay hardware is drawn only where an open end already shows it (THE BAY below).
-    Also not done: a bolt circle on the turret ring (the turret plate sits on the ring's top face
+  - NOT DONE, because it reverses an owner ruling the RENDER lane enforces: pockets in the full back
+    plate (2026-09-20). Also not done: a bolt circle on the turret ring (the turret plate sits on the ring's top face
     and turns over it, so a head there would stand in the plate) and the cross members as U
     channel (under the deck, seen from nowhere).
     The z-fight sweep (`overlap/z-fight`) covers four more size-extreme builds and three Low ones,
     and finds no coplanar pair on any of 16.
-- ⚠️ **THE BAY: WHAT AN OPEN END SHOWS UNDER THE DECK, AND NOTHING WHERE NOTHING SHOWS** (2026-10-11,
-  the same owner ask: "Make the robots more high quality"). With the deck and back plate closed, the
-  space between the inner plates is seen through an END MOUTH (the end plate there is two corner
-  plates, so the bay is open from the tiles to the cross member, and the builder's turntable goes
-  down to 1°) and, on swerve and X-drive, through the outer plate's cuts (no inner plate behind
-  them). Captured from a low front, it was an empty box: pan, two plates, the back plate. Chase and
-  driver range show none of it; the builder preview and a low free camera do.
+- ⚠️ **THE HIGH KIT: WHAT MAKES A HIGH ROBOT READ AS BUILT, AND NONE OF IT BELOW HIGH** (owner,
+  2026-12-25: "The robots all look really bland right now ... I still need the lower graphics people
+  to not be affected"). `scene/renderKit.ts`, in the bay's lazy chunk; only `renderBay.ts` imports it.
+  - **What High, Ultra and Extreme add**: a deck with clear windows over the bay (`bbDeckWindows`: the
+    outline still covers the whole chassis, as ruled; the windows are filled) and fender holes; two
+    channel rails with the goBILDA hole grid; a wiring loom, a camera on a bracket (left out where a
+    turret or an arm would sweep it), and screws, corner angles and a main switch on a closed back
+    plate; slotted angle end bars; a ring gear in the ACCENT colour; bearings, screws, foot angles,
+    hood servo and an alliance strip on each shooter head; a ribbed flywheel; compliant wheels on the
+    intake roller, finned side rollers, a ribbed ramp; drilled Box Tube sections with their string;
+    a framed dumper with clear walls; and what the robot HOLDS (`bb-kit:held`: a dumper's bucket
+    load, a shooter's next element, off `r.hopper`).
+  - **How**: `renderRobots.ts` builds the group as it always did, then calls `BAY.dress` last. It swaps
+    named meshes' geometry and adds a few merged ones named `kit:…`. Node names, pivots and the
+    footprint do not move, so `sync` and the poses need nothing. A merged part with several finishes
+    paints each piece's vertex colour (`paint`) and wears `mixMat`, one draw call; its family is
+    `nylon`, because a metal twin goes black in a dark vertex colour on Extreme.
+  - **Holes are a texture** (`holeTexture`, one 96-px mip-mapped tile, sampled in inch UVs): cut
+    geometry under 0.45 in is the 2026-09-28 moiré, a mip-mapped tile averages to grey instead.
+  - **Nothing glows** (2026-09-27): the alliance strip is a bright matte colour. Shooter side plates
+    stay one uncut piece (`hood-inside`): hardware is added to them, nothing is cut.
+  - **Cost per robot, High and up** (triangles / draw calls / shadow casters, before → after):
+    turret 24,996/44/37 → 37,176/48/39; twin 29,112/58/51 → 42,776/63/54; fixed 24,596/44/37 →
+    35,040/48/39; dumper 21,364/32/25 → 31,476/36/26; the heaviest preset-size build (18 × 18
+    butterfly) 32,956/52/45 → 46,064/56/47. A held element is one more draw call while it is held.
+    The lane holds every build to +17,000 / +10 / +3 over its 2026-10-09 count outside the bay
+    (`robot/budget`). **Low and Medium: +0 of anything**, pinned (`robot/lod`, `robot/kit`).
+- ⚠️ **THE BAY: WHAT IS UNDER THE DECK, ON HIGH** (2026-10-11,
+  the same owner ask: "Make the robots more high quality"). Seen from above through the deck's clear
+  windows on every build since 2026-12-25, and through an end mouth or a swerve or X-drive's side
+  cuts as before (the builder's turntable goes down to 1°). Imports have none.
   - **What goes in, High only** (`renderBay.ts`'s `buildBay`, `ROBOT_LOD.bay`): a goBILDA 5203 on each driven wheel
     (Ø37.5 gearbox 41.6 long in bare metal, Ø36 can, 116.4 face to encoder end — APPROX which
     spec-sheet label is the gearbox and which the cover), a REV Control Hub on 6 mm standoffs with
     the Expansion Hub on 10 mm ones (143 × 103 × 29.5, ports along both long sides), the REV
-    slim battery (113.5 × 90.5 × 23), and each motor's lead to the Control Hub. Drawn only when
-    `bbBayShown`: a side intake on a mecanum, tank or butterfly shows none of it and builds none of
-    it. Low and Medium build nothing.
+    slim battery (113.5 × 90.5 × 23) under two straps, and each motor's lead to the Control Hub, on
+    a dark pan liner. The cases, pack, leads and liner are one vertex-coloured mesh. Low and Medium
+    build nothing.
   - **Placement is pure numbers** (`bbBayLayout`, cached per `bbBayLayoutKey` — see THE LAYOUT IS
     KEYED ON THE GEOMETRY below): motors coaxial with
     each end axle and face-bolted to the inner plate; under 14.73 in wide, where an axle's pair
@@ -1875,8 +1896,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - ⚠️ **A BAY PART'S PHYSICAL TWIN IS OCCLUDED FROM THE ROOM** (`bbEnclosed`, `renderSurfaceRobots.ts`).
     The probe is every twin's whole sky, so on the Extreme low close-up in the school hall the bare
     gearbox mirrored the warm room and read as brass: mean sRGB (195,179,155). A 1×1 black aoMap
-    at 0.8 cuts its indirect light and reflections (three's `computeSpecularOcclusion`), not its
-    direct light: (106,90,71), dark metal like the plates around it. Its own twin, so the cap
+    cuts its indirect light and reflections (three's `computeSpecularOcclusion`), not its
+    direct light: at 0.8, (106,90,71), dark metal like the plates around it. 0.5 since the deck has
+    windows (2026-12-25; not re-measured). Its own twin, so the cap
     screws that share the base material keep theirs. It is darker, not neutral: still saturation
     ~0.3 on the low front close-up, the same warm cast every bare metal part takes from that room's
     probe (THE HIGH CHASSIS, physical aluminium), which is the probe's to fix, not the bay's.
@@ -1906,10 +1928,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     colour or team-number change re-ran the layout (1.6 ms median, 3.5 worst, a new equal object);
     now it is a cache hit. The launcher and lift stay out of the key because nothing on the deck
     reaches under it, and the RENDER lane sweeps them (`robot/bay key`, 576 builds) to keep that
-    true. A build that shows no bay has no inner-plate lands (`bbInnerPlateLands`) and so never runs
-    the layout: a side-intake mecanum, tank or butterfly paid 1.8–2.5 ms median, 13–20 ms worst, per
-    new size for lands under motors that are not drawn. Where the bay shows, the bay needs the whole
-    layout anyway, so the lands read it from the same cache entry.
+    true. The inner-plate lands (`bbInnerPlateLands`) read it from the same cache entry.
   - ⚠️ **THE BAY IS ITS OWN LAZY CHUNK** (`renderBay.ts` → `renderBay-*.js`, the `bay` route in
     `npm run bundleaudit`). In the scene chunk it took that chunk from 237.63 to 245.49 KB gzip
     against a 250 KB ceiling three other branches were also spending, the leads 3.3 KB of it. Now
@@ -1940,9 +1959,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     arm, and a standard servo is 0.79 thick: outboard it leaves the footprint, inboard it is in the
     throat); the battery's lead
     (it ends in an XT30, the yellow the amber scan rejects); a shrink-wrap finish
-    for the battery (drawn in the hub cases' black plastic, one mesh fewer). Pockets in the deck
-    or the back plate, which would show the bay from above and behind, still need the owner's
-    word (THE HIGH CHASSIS).
+    for the battery (drawn in the hub cases' black plastic, one mesh fewer). Pockets in the back plate still need the
+    owner's word (THE HIGH CHASSIS).
   - RENDER lane `robotBayChecks`: the 540-build layout sweep (inside the frame, under the deck,
     clear of every obstacle, two assemblies ≥ 0.05 apart, the rates; every lead from inside its
     cover to inside a port, off the pan, clear of every part and lead), 12 built robots (no other

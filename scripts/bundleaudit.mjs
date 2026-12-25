@@ -757,7 +757,10 @@ const BASELINE = {
   // 2026-10-11: NEW. `renderBay-*.js`, the bay under a High robot's deck, measured on the build that
   // introduced it: the 5203s, the REV hubs and battery, their pure-number layout (`bbBayLayout`) and
   // the lead router (`bayWires`, 3.3 KB of it). Lazy: fetched by the first High robot built.
-  bay: { gzip: 7.89 * 1000 },
+  // 7.89 -> 15.71 (+7.82) on 2026-12-25, MEASURED: `renderKit.ts`, the High robot's deck windows,
+  // channel, shooter, intake, dumper and Box Tube hardware. In this chunk because it is drawn only
+  // where the bay is; Low and Medium never fetch it.
+  bay: { gzip: 15.71 * 1000 },
   // 2026-11-02: NEW. `renderXR-*.js`, the WebXR driver station (PR #119), measured on the build that
   // made it lazy: the rig, the session hand-off, the venue scoreboard and the page context that
   // keeps MSAA off the flat view. Lazy: fetched by `createBiobuzzScene` only on a browser that can

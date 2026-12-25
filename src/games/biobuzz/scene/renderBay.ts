@@ -11,7 +11,6 @@ import type { RobotSpec } from '../../../types';
 import { WHEEL_CORNERS } from '../../../config';
 import type { RobotFamily } from '../graphics/finishes';
 import { BB_DECK_Z } from '../config';
-import { bbMouths } from '../robot';
 import { bbSpecKey } from '../specKey';
 import { bbIntakeMountOf } from '../mounts';
 import { bbIntakeKindOf } from '../mechs';
@@ -48,22 +47,15 @@ import {
   turnedPart,
   wheelKindOf,
 } from './renderRobots';
+import { dressRobot, kitDeck, mixMat, paint, poseHeld } from './renderKit';
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // THE BAY (High) — 2026-10-11: the drive motors, hubs, battery and leads an open end shows
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 /**
- * ⚠️ **WHAT IS UNDER THE DECK, AND ONLY WHERE SOMETHING CAN SEE IT** (owner, 2026-10-10: "Make the
- * robots more high quality"). The deck covers the whole chassis (2026-09-21) and the back plate
- * closes the rear (2026-09-20), so the space between the inner side plates is seen through two
- * openings only:
- *  - an END that carries an intake mouth, where the end plate is two corner plates and the bay is
- *    open from the tiles to the cross member — the builder's turntable goes down to 1° and looks
- *    straight in, and so does any camera low and in front of the robot;
- *  - a swerve or X-drive's outer side plate, which has no inner plate behind its cuts.
- * A build with neither (a side intake on a channel drivetrain) shows nothing of the bay and builds
- * none of it (`bbBayShown`). Before this the bay was an empty box: a belly pan, two plates and the
- * back of the back plate.
+ * ⚠️ **WHAT IS UNDER THE DECK** (owner, 2026-10-10: "Make the robots more high quality"). High's deck
+ * has clear windows (`renderKit.ts`'s `bbDeckWindows`), so the bay is seen from above on every
+ * build, and still through an end mouth and a swerve or X-drive's side cuts. Imports have none.
  *
  * What goes in is what an FTC robot carries there: a goBILDA 5203 on each driven wheel, a REV
  * Control Hub with an Expansion Hub stacked on it, the REV slim battery, and each motor's lead to
@@ -278,9 +270,7 @@ export function bbBayShapes(spec: RobotSpec, lay: BbBayLayout): { what: string; 
 
 /** does any part of the bay show? See the section header. */
 export function bbBayShown(spec: RobotSpec): boolean {
-  if (spec.imported) return false;
-  if (spec.drivetrain === 'swerve' || spec.drivetrain === 'xdrive') return true;
-  return bbMouths(spec).some((m) => m.edge === 'front' || m.edge === 'back');
+  return !spec.imported;
 }
 
 /** the bay's ceiling: the deck's underside, less `BB_PROUD` (in) */
@@ -399,10 +389,8 @@ const BAY_OFFSETS_WIDE = bayOffsets(5);
  * WHERE A DRIVE MOTOR OR ITS BELT DRIVE IS BOLTED TO AN INNER SIDE PLATE, in the plate's own (x, z):
  * a lightening hole there would leave a motor's face over a hole — on a 15-in chassis the plate's
  * end holes (r 1.13 at x ±4.83) sat round the motors' whole faces at x ±4.75. High's inner plates
- * leave these solid (`buildFrame`). None where the bay is not drawn (`bbBayShown`): no motor is
- * bolted there, and a build that shows no bay never pays for the layout (1.8–2.5 ms median, up to
- * 20 ms, on a side-intake mecanum, tank or butterfly). Where it is drawn the layout is needed for the bay
- * anyway, and the cache hands both the same one. EXPORTED for the RENDER lane.
+ * leave these solid (`buildFrame`). The layout is
+ * needed for the bay anyway, and the cache hands both the same one. EXPORTED for the RENDER lane.
  */
 export function bbInnerPlateLands(spec: RobotSpec): { x0: number; x1: number; z0: number; z1: number }[] {
   if (spec.imported || spec.drivetrain === 'swerve' || spec.drivetrain === 'xdrive' || !bbBayShown(spec)) return [];
@@ -963,6 +951,15 @@ function driveMotorProfiles(shaft: boolean): { metal: THREE.BufferGeometry[]; ca
 }
 
 const HUB_CASE = '#1e2126';
+const HUB_LABEL = '#d5dae0';
+const PACK = '#2f4f86';
+const PACK_LABEL = '#dfe3e8';
+const STRAP = '#0f1216';
+/** the four motor leads' sleeves */
+const LEADS = ['#b3262c', '#e3e6ea', '#23282f', '#2c66b8'];
+/** the pan's plate: a darker floor than the powder coat it lies on, so the bay reads as a well */
+const BAY_LINER = '#3a424e';
+export const BAY_LINER_T = 0.03;
 /** JST-VH / PH housings, natural nylon — the motor and sensor ports along a hub's long sides */
 const HUB_PORTS = '#cfc9bb';
 
@@ -1032,7 +1029,7 @@ function wireTube(pts: readonly P3[], r: number, radial: number): THREE.BufferGe
 /** the lead's ring: five points round — a 2.5 mm lead is 1 to 4 px across in the builder */
 const BAY_WIRE_RADIAL = 5;
 
-/** THE BAY'S MESHES (High, and only on a build that shows it): the motors' bare gearboxes, their
+/** THE BAY'S MESHES (High): the motors' bare gearboxes, their
  *  cans, the hub cases with the battery, the standoffs and the leads, the port strips — and on a
  *  staggered build its belts and mount plates. None casts a shadow. */
 function buildBay(spec: RobotSpec, id: number): THREE.Mesh[] {
@@ -1118,20 +1115,36 @@ function buildBay(spec: RobotSpec, id: number): THREE.Mesh[] {
     add(
       'hub',
       framePart(`bay:case|${bk}|${lay.battery ? 'b' : ''}|w${wk}`, () => {
-        const parts = lay.hubs.map((b) => chamferBoxAt(b.hx * 2, b.hy * 2, b.h, b.cx, b.cy, b.z0 + b.h / 2, 0.06));
-        // the battery's shrink wrap and the leads' black PVC are drawn in the cases' dark plastic:
-        // one mesh, not three, for parts only an open end shows
+        // one mesh in several colours (`mixMat`): the pan's plate, the cases, the pack and the leads
+        const innerHW = innerHalfWidth(spec);
+        const parts: THREE.BufferGeometry[] = [paint(new THREE.PlaneGeometry(bbPanLength(spec) - 0.1, innerHW * 2 - 0.1).translate(0, 0, BB_BAY_FLOOR + BAY_LINER_T), BAY_LINER)];
+        const label = (b: { cx: number; cy: number; z0: number; h: number }, hx: number, hy: number, c: string, up = BB_PROUD): void => {
+          parts.push(paint(new THREE.PlaneGeometry(hx * 2, hy * 2).translate(b.cx, b.cy, b.z0 + b.h + up), c));
+        };
+        for (const b of lay.hubs) {
+          parts.push(paint(chamferBoxAt(b.hx * 2, b.hy * 2, b.h, b.cx, b.cy, b.z0 + b.h / 2, 0.06), HUB_CASE));
+          label(b, b.hx * 0.62, b.hy * 0.62, HUB_LABEL);
+          label(b, b.hx * 0.36, b.hy * 0.2, HUB_CASE, 2 * BB_PROUD);
+        }
         if (lay.battery) {
           const b = lay.battery;
-          parts.push(chamferBoxAt(b.hx * 2, b.hy * 2, b.h, b.cx, b.cy, b.z0 + b.h / 2, 0.08));
+          parts.push(paint(chamferBoxAt(b.hx * 2, b.hy * 2, b.h, b.cx, b.cy, b.z0 + b.h / 2, 0.08), PACK));
+          label(b, b.hx * 0.72, b.hy * 0.72, PACK_LABEL);
+          // the strap over it, across its short side
+          const long = b.hx > b.hy;
+          for (const s of [0.42, -0.42]) {
+            const w = 0.36;
+            // clear of the pack's label above and its underside below
+            parts.push(paint(chamferBoxAt(long ? w : b.hx * 2 + 0.1, long ? b.hy * 2 + 0.1 : w, b.h + 1.5 * BB_PROUD, b.cx + (long ? s * b.hx * 2 * 0.72 : 0), b.cy + (long ? 0 : s * b.hy * 2 * 0.72), b.z0 + BB_PROUD + (b.h + 1.5 * BB_PROUD) / 2, 0.03), STRAP));
+          }
         }
         for (const s of lay.standoffs) {
-          parts.push(new THREE.CylinderGeometry(HUB_STANDOFF_R, HUB_STANDOFF_R, s.z1 - s.z0, 6, 1, true).rotateX(Math.PI / 2).translate(s.x, s.y, (s.z0 + s.z1) / 2));
+          parts.push(paint(new THREE.CylinderGeometry(HUB_STANDOFF_R, HUB_STANDOFF_R, s.z1 - s.z0, 6, 1, true).rotateX(Math.PI / 2).translate(s.x, s.y, (s.z0 + s.z1) / 2), SCREW));
         }
-        for (const w of lay.wires) parts.push(wireTube(w.pts, BAY_WIRE_R, BAY_WIRE_RADIAL));
+        lay.wires.forEach((w, i) => parts.push(paint(wireTube(w.pts, BAY_WIRE_R, BAY_WIRE_RADIAL), LEADS[i % LEADS.length])));
         return parts;
       }),
-      solidMat(HUB_CASE, 0.6, 0.05),
+      mixMat(),
       'nylon',
     );
     if (lay.hubs.length) {
@@ -1162,4 +1175,4 @@ function buildBay(spec: RobotSpec, id: number): THREE.Mesh[] {
 }
 
 // ── registered with the scene chunk as this module loads (`bbLoadBay`) ─────────────────────────
-bbRegisterBay({ build: buildBay, lands: bbInnerPlateLands });
+bbRegisterBay({ build: buildBay, lands: bbInnerPlateLands, deck: kitDeck, dress: dressRobot, held: poseHeld });

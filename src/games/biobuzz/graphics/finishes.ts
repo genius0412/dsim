@@ -501,6 +501,8 @@ export const ROBOT_FAMILY_FINISH = {
   paint: 'markingPaint',
   /** the ROBOT SIGNS and the deck decal */
   vinyl: 'signVinyl',
+  /** the deck's and the dumper's clear panels (High) */
+  poly: 'panelPolycarbonate',
 } as const satisfies Record<string, FinishId>;
 
 export type RobotFamily = keyof typeof ROBOT_FAMILY_FINISH;

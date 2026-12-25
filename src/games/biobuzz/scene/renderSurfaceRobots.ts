@@ -158,16 +158,16 @@ function ensureAxisTangent(geo: THREE.BufferGeometry, axis: DetailAxis): boolean
  * `buildBay`, and the frame's aluminium inner plates and cross members, `buildFrame`). The room
  * probe and the dome are the whole sky to every twin, so a bare-metal 5203
  * gearbox in the bay mirrored the school hall's warm floor and lamps and read as brass on the
- * Extreme close-ups — a part that, on a real robot, sits between a closed deck, a belly pan and two
- * plates and sees the room only through the open end. A mesh tagged `userData.bbEnclosed` gets an
+ * Extreme close-ups — a part that, on a real robot, sits between a deck, a belly pan and two plates
+ * and sees the room only through the deck's windows and the open end. A mesh tagged `userData.bbEnclosed` gets an
  * ambient-occlusion term instead: a shared 1×1 black `aoMap` at `ENCLOSED_AO`, which three applies
  * to the indirect diffuse and, through `computeSpecularOcclusion`, to the indirect specular — the
  * reflections — and never to direct light (which the deck's own shadow handles on `shadows: max`).
- * 0.8 leaves a fifth of the environment: about what an end mouth 2.4 in tall opens of the
- * hemisphere a part in the bay looks out on. Its own twin, so the cap screws that share the
+ * It was 0.8 under a closed deck (a fifth of the environment); the windows (2026-12-25) open about
+ * half of the hemisphere a part in the bay looks out on. Its own twin, so the cap screws that share the
  * gearbox's base material keep theirs.
  */
-const ENCLOSED_AO = 0.8;
+const ENCLOSED_AO = 0.5;
 let enclosedAoMap: THREE.DataTexture | null = null;
 function enclosedAo(): THREE.DataTexture {
   if (!enclosedAoMap) {
@@ -229,7 +229,7 @@ function ownTwin(base: THREE.Material, recipe: TwinRecipe): THREE.MeshPhysicalMa
 const pick = (m: THREE.Material, mesh: THREE.Mesh): THREE.Material | null => {
   const recipe = recipeFor(mesh);
   if (!recipe) return null;
-  return (m as THREE.MeshStandardMaterial).map ? ownTwin(m, recipe) : ROBOT_TWINS.get(m, recipe);
+  return (m as THREE.MeshStandardMaterial).map && !m.userData.bbShared ? ownTwin(m, recipe) : ROBOT_TWINS.get(m, recipe);
 };
 
 /** swap every robot mesh under `root` onto its twin. Idempotent: a mesh already swapped is left,

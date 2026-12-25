@@ -1959,7 +1959,8 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
   // High's inner plates keep solid plate where the drive motors bolt on (`bbInnerPlateLands`, in
   // the bay's chunk: until it lands, the plates keep their even holes)
   const lands = lod.bay && BAY ? BAY.lands(spec) : [];
-  const key = `${spec.length}|${spec.width}|${spec.drivetrain}|${capSegs.map((s) => s.map((g) => `${g.a0.toFixed(3)}:${g.a1.toFixed(3)}`).join(',')).join('/')}${lod.chamfer ? '|hi' : ''}${lands.length ? `|L${lands.map((l) => [l.x0, l.x1, l.z0, l.z1].map((v) => v.toFixed(3)).join(':')).join(',')}` : ''}`;
+  const deck = lod.bay && BAY && !spec.imported ? BAY.deck(spec) : null;
+  const key = `${spec.length}|${spec.width}|${spec.drivetrain}|${capSegs.map((s) => s.map((g) => `${g.a0.toFixed(3)}:${g.a1.toFixed(3)}`).join(',')).join('/')}${lod.chamfer ? '|hi' : ''}${lands.length ? `|L${lands.map((l) => [l.x0, l.x1, l.z0, l.z1].map((v) => v.toFixed(3)).join(':')).join(',')}` : ''}${deck?.key ?? ''}`;
 
   // ⚠️ A SWERVE CHASSIS HAS NO WHEEL CHANNEL. The pods bolt UNDER a box frame at `BB_POD_INSET`
   // from each face, and a 1.5-in-wide pod wheel there runs straight through an inner side plate
@@ -2001,7 +2002,7 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
   // side plates and the cross members are the channel the robot is built from, drawn clear
   // anodised (`ALU`, the intake arms' material) where they used to be the fill and the dark
   // `ALU_DK`: dark on dark was most of why a chassis read as one black block. The pan stays in the
-  // fill rather than the aluminium because it is the floor of a bay a closed deck keeps in shade,
+  // fill rather than the aluminium because it is the floor of a bay the deck keeps in shade,
   // and robots receive no shadow in standard mode; the default fill is dark.
   const skin = framePart(`skin:${key}`, () => {
     const parts: THREE.BufferGeometry[] = [];
@@ -2022,7 +2023,8 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
     // INSET — `length − 2.47` by the inner channel — to avoid "one flat slab", which left the wheel
     // pockets open from above; that ruling is reversed. Every wheel and pod already lives under
     // `BB_DECK_Z − 0.26` (the pod stack is derived from it), so nothing pokes through the lid.
-    parts.push(chamferBoxAt(spec.length, spec.width, BB_DECK_T, 0, 0, BB_DECK_Z - BB_DECK_T / 2, edgeFor(detail, 0.05)));
+    if (deck) parts.push(...deck.parts());
+    else parts.push(chamferBoxAt(spec.length, spec.width, BB_DECK_T, 0, 0, BB_DECK_Z - BB_DECK_T / 2, edgeFor(detail, 0.05)));
     // BELLY PAN — thin, low, spanning the inner channel
     parts.push(chamferBoxAt(bbPanLength(spec), innerHW * 2, BB_PAN_T, 0, 0, BB_PAN_Z, edgeFor(detail, 0.03)));
     return parts;
@@ -2255,20 +2257,26 @@ export function turnedPart(profile: readonly (readonly [number, number])[], seg:
 
 /**
  * ⚠️ **THE BAY IS A LAZY CHUNK** (`renderBay.ts`, 2026-10-11). The hardware under the deck — drive
- * motors, hubs, battery, leads, and the router that places them — is High-only and seen only
- * through an open end, and it was 7.9 KB gzip of the scene chunk, whose ceiling is 250 KB. So it
- * is fetched the first time a High robot is built (`bbLoadBay`), registers itself here
+ * motors, hubs, battery, leads, and the router that places them — and the High kit that opens the
+ * deck over it (`renderKit.ts`) are High-only, and the scene chunk's ceiling is 250 KB. So it is
+ * fetched the first time a High robot is built (`bbLoadBay`), registers itself here
  * (`bbRegisterBay`), and every High robot built after that carries it. Until it lands a High robot
  * is built without it (and with the inner plates' even holes); `sync` keys a High group on whether
  * it has landed, and the builder preview subscribes (`onBayReady`), so both rebuild once when it
- * does. A thumbnail or an export taken before then has no bay — from where those cameras stand it
- * cannot be seen anyway.
+ * does. A frame drawn before then shows the plain robot; `renderScene.ts` asks for the chunk as the
+ * scene is created, so that is at most the first few.
  */
 export interface BbBayHooks {
   /** the bay's meshes for one robot (`buildBay`; High only) */
   build: (spec: RobotSpec, id: number) => THREE.Mesh[];
   /** where High's inner plates stay solid for a motor's mount (`bbInnerPlateLands`) */
   lands: (spec: RobotSpec) => { x0: number; x1: number; z0: number; z1: number }[];
+  /** High's deck with its windows (`renderKit.ts`), in place of the plain slab */
+  deck: (spec: RobotSpec) => { key: string; parts: () => THREE.BufferGeometry[] };
+  /** High's hardware on a finished group (`renderKit.ts`) */
+  dress: (group: THREE.Group, spec: RobotSpec, id: number, alliance: Alliance, accent: string) => void;
+  /** the elements it holds, drawn where they ride (`renderKit.ts`) */
+  held: (group: THREE.Object3D, hopper: readonly string[]) => void;
 }
 let BAY: BbBayHooks | null = null;
 // what the bay's chunk builds with, from this one
@@ -2286,12 +2294,17 @@ export {
   BB_RAIL_T,
   bbPanLength,
   chamferBox,
+  cast,
   chamferBoxAt,
+  chamferRing,
   framePart,
   intakeArmKeepOuts,
   MM,
   MOTOR,
+  plateExtrude,
   SCREW,
+  SHARED_GEO,
+  SHARED_MAT,
   solidMat,
   SWEEPER,
   tag,
@@ -4112,6 +4125,10 @@ export function buildFixedShooter(
   axle.add(pitch);
   head.add(axle);
   group.add(head);
+  // the same handles `buildTurret` leaves: `pitch.rotation.y` is minus the hood angle
+  group.userData.head = head;
+  group.userData.axle = axle;
+  group.userData.pitch = pitch;
   return group;
 }
 
@@ -4289,7 +4306,7 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   if (screws) group.add(screws);
   const wheels = buildWheels(spec, accent, detail);
   for (const w of wheels.nodes) group.add(w);
-  // what an open end shows under the deck (High): drive motors, hubs, battery, leads — the bay's
+  // what is under the deck (High): drive motors, hubs, battery, leads — the bay's
   // own chunk, fetched by the first High build (`bbLoadBay`)
   if (ROBOT_LOD[detail].bay) {
     if (BAY) for (const m of BAY.build(spec, id)) group.add(m);
@@ -4401,6 +4418,7 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   }
 
   if (heads.length) restTurretHeads(group, heads, [...intake.nodes, ...group.children.filter((c) => c.name === 'bb-turret' || c.name.endsWith(':tube'))]);
+  if (ROBOT_LOD[detail].bay && BAY) BAY.dress(group, spec, id, alliance, accent);
   return group;
 }
 
@@ -5555,6 +5573,8 @@ export function buildBiobuzzRobots(): BbRobots {
         }
       }
 
+      BAY?.held(entry.group, r.hopper);
+
       // THE CATAPULT'S ARM — one node, one rotation, off sim state alone (`dumpThrowPhase`).
       const dumpArm = entry.group.userData.dumpArm as THREE.Group | undefined;
       if (dumpArm) dumpArm.rotation.y = -DUMP_THROW_ANGLE * dumpThrowPhase(world, r);
@@ -5643,6 +5663,8 @@ export function disposeRobotGroup(group: THREE.Group): void {
     if (geo && !SHARED_GEO.has(geo) && !isImportShared(geo)) geo.dispose();
     const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
     for (const m of mats) if (!SHARED_MAT.has(m) && !isImportShared(m)) m.dispose();
+    // an instanced mesh owns its matrix and colour buffers
+    if ((child as THREE.InstancedMesh).isInstancedMesh) (child as THREE.InstancedMesh).dispose();
   });
   releaseImportedMesh(group);
   evictFrameParts();
