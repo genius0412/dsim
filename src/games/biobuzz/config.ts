@@ -2416,7 +2416,7 @@ export const BB_DECK_Z = 4.6;
 
 /** the Box Tube's PIVOT AXLE height (in) — the tower leans about it, and `bbBoxTubeStages`
  * sizes the slide against the FLOWER's 21.404-in top plate from it. 0.7 over the deck puts the
- * base tube's foot 0.25 clear of the deck and keeps the stowed tower under `BB3_HEIGHT_MIN` on
+ * base tube's foot 0.25 clear of the deck and keeps the stowed tower under 12 in on
  * every build (the RENDER lane measures it). */
 export const BB_BOX_TUBE_Z = BB_DECK_Z + 0.7;
 
@@ -3333,6 +3333,7 @@ const BB_PRESET_BUILDS: readonly RobotSpec[] = [
     // paying for swerve, and 435 rpm because this robot spends the match crossing the field
     // rather than winning a shove.
     //   mass: 19.5 lb of hardware, built properly, is 24.5.
+    //   height: none, so it is the default (`BB3_HEIGHT_DEFAULT`); so is every spec built on this one.
     name: 'Pollinator', teamName: 'Turret and Box Tube · the hive and the flowers', teamNumber: 0,
     length: 15, width: 17, intake: 'sloped', massLb: 24.5, drivetrain: 'mecanum',
     driveRpm: 435, flywheelInertia: 0, canSort: false,
@@ -3356,8 +3357,9 @@ const BB_PRESET_BUILDS: readonly RobotSpec[] = [
     // StarterBot is the same drivetrain and archetype at 18 lb. It also carried Chain
     // Reaction's Hauler card verbatim, name and team line both. This build scores 63.6 over
     // eight seeds, the second best on the list.
+    //   height: 15, low for the robot that pushes.
     name: 'Forager', teamName: 'Dumper · sweeps both ends, shifts to push', teamNumber: 0,
-    length: 15, width: 17, intake: 'sloped', massLb: 30.5, drivetrain: 'butterfly',
+    length: 15, width: 17, heightIn: 15, intake: 'sloped', massLb: 30.5, drivetrain: 'butterfly',
     driveRpm: 420, tankRpm: 300, flywheelInertia: 0, canSort: false,
     scoreMode: 'dumper',
     intakeMount: 'frontback', shooterMount: 'front',
@@ -3369,8 +3371,9 @@ const BB_PRESET_BUILDS: readonly RobotSpec[] = [
     // scores either element on the move without ever turning. The two cells are partners
     // (grid distance 2), which is what a double turret requires.
     //   mass: two whole flywheel assemblies, and it shows.
+    //   height: 15, low for the fastest card.
     name: 'Skimmer', teamName: 'Double turret · both elements on the strafe', teamNumber: 0,
-    length: 15, width: 16, intake: 'sloped', massLb: 27.5, drivetrain: 'xdrive',
+    length: 15, width: 16, heightIn: 15, intake: 'sloped', massLb: 27.5, drivetrain: 'xdrive',
     driveRpm: 520, flywheelInertia: 0, canSort: false,
     scoreMode: 'twinturret',
     intakeMount: 'front', shooterMount: 'right',
@@ -3383,8 +3386,9 @@ const BB_PRESET_BUILDS: readonly RobotSpec[] = [
     // cycle. A single turret feeds POLLEN only and it carries no tube: it does one half of the
     // game, at the highest rate on the list.
     //   mass: four steering modules and two sweeper assemblies is a genuinely heavy chassis.
+    //   height: 17, the tallest card: the highest release on the list.
     name: 'Sniper', teamName: 'Single turret · collect driving either way', teamNumber: 0,
-    length: 15, width: 17, intake: 'sloped', massLb: 26.5, drivetrain: 'swerve',
+    length: 15, width: 17, heightIn: 17, intake: 'sloped', massLb: 26.5, drivetrain: 'swerve',
     driveRpm: 480, flywheelInertia: 0, canSort: false,
     scoreMode: 'turret',
     intakeMount: 'frontback', shooterMount: 'center',
@@ -3417,33 +3421,29 @@ export { BB_DEFAULT_INTAKE_MOUNT };
 // ones); this is the first place BIOBUZZ names the VERTICAL one.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** `RobotSpec.heightIn` floor (in) — well under any real build; a robot has to be tall enough
- * to hold a drivetrain and a hopper at all. */
+/** `RobotSpec.heightIn` floor (in): the dumper, the tallest launcher (12.85 on the low deck), with
+ * enough under it for an upper body (`bbBodyLift` 1.15). */
 export const BB3_HEIGHT_MIN = 14;
+/** the floor before `SIM_PATCH` 17: a replay's from then, and still an IMPORT's, whose height is its CAD's */
+export const BB3_HEIGHT_MIN_PRE17 = 12;
 /**
  * `RobotSpec.heightIn` default (in) when absent.
  *
- * ⚠️ **14, NOT 18** (owner, 2026-09-18, off the 3D robot playtest: "robot is way too tall for no
- * apparent reason"). 18 was chosen as "a plausible mid-size chassis" before anything drew a robot
- * in three dimensions, and it happens to be R102's stow cube — but nothing a preset build CARRIES
- * needs it. The drivetrain is `BB_DECK_Z` 4.6 in, a dumper releases at `BB_LAUNCH_Z0` = 10 and a
- * turret between 7.55 and 9.63 depending on its elevation (`bbMuzzleLocal`, the hood rebuild of
- * 2026-09-19 — a turret's release came DOWN, so nothing here got tighter), and the tallest
- * mechanism geometry on any preset tops out around 12.1 in. 14 clears the
- * whole shooter with an inch or two of air, stays legal at stow (`BB3_STOW_MAX` is 18, so a
- * default build still folds inside the cube by construction) and still drives under the HIVE
- * (`BB_HIVE_BOTTOM_Z` 31.98). It is the 3D COLLIDER height for a spec that names none, so it
- * matters to the sim, not to the picture — which is why it is a number here and not a mast.
+ * The height is BUILT (`bbBodyLift`): the drawn robot, its 3D solids and its release all follow it, so
+ * this is what a spec that names none looks like and shoots from. 16 is a mid-size FTC robot: 4.65 in
+ * of upper body under a turret, still inside R102's 18-in starting cube and well under the HIVE
+ * (`BB_HIVE_BOTTOM_Z` 31.98). It was 14 while the height was only a cap on the solids.
  */
 export const BB3_HEIGHT_DEFAULT = 16;
+/** the default before `SIM_PATCH` 17, which a replay from then still reads (`RobotSpec.bbLowDeck`) */
+export const BB3_HEIGHT_DEFAULT_PRE17 = 14;
 /**
  * `RobotSpec.heightIn` ceiling (in), the robot's TOTAL height — the builder's slider and the
  * coercer both stop here, so they can never disagree.
  *
  * ⚠️ **18, NOT R105.A's 29** (owner, 2026-09-24: "height should not go up that high … total can
- * be like 18 inches"). The manual allows 29 in fully expanded, but no mechanism here stands
- * above the dumper's 12.85, so a 29-in dial described a robot nobody could see. 18 is also
- * R102's starting cube (`BB3_STOW_MAX`), so the builder no longer offers a stow height.
+ * be like 18 inches"). The manual allows 29 in fully expanded. 18 is also
+ * R102's starting cube (`BB3_STOW_MAX`), so the builder offers no stow height.
  */
 export const BB3_HEIGHT_MAX = 18;
 
@@ -3841,7 +3841,7 @@ export const BB3_DUMPER_WALL_T = 0.14;
  */
 export interface BbMechEnvelope {
   /** the mechanism's own name, for the smoke lanes' own reporting */
-  what: 'turret' | 'nectarTurret' | 'dumper' | 'fixedShooter' | 'liftBase' | 'liftColumn';
+  what: 'upperBody' | 'turret' | 'nectarTurret' | 'dumper' | 'fixedShooter' | 'liftBase' | 'liftColumn';
   cx: number;
   cy: number;
   /** a cylinder of this radius about `(cx, cy)`, or `undefined` for the box below */
@@ -3850,8 +3850,8 @@ export interface BbMechEnvelope {
   hy?: number;
   /** the drawn top above the tiles */
   top: number;
-  /** where the solid STARTS above the tiles, when it is not the deck — the Box Tube's column
-   * stands on its own base box (`bbBoxTubeEnvelopes`) */
+  /** where the solid STARTS above the tiles, when it is not the low deck: a launcher stands on the
+   * upper body (`bbUpperDeckZ`), the Box Tube's column on its own base box (`bbBoxTubeEnvelopes`) */
   bottom?: number;
   /** a box too small on top to carry a ball: built ROUNDED (`BB3_LIFT_EDGE_R`), which
    * `groundRoll3d` counts as a NARROW part, so an element that lands on it rolls off rather than
@@ -3870,29 +3870,41 @@ export const BB3_LIFT_EDGE_R = 0.2;
  * that read it are untouched (`bbDeployedHeightIn`/`bbStowHeightIn`/`bbStowLegal` are spec rules
  * and never looked at a collider; `bbHeightNow` still names the height the compound is built to,
  * and the R102 deploy edge still rebuilds on it) and what changes is only WHERE the robot is that
- * tall. It bites exactly once in the whole envelope: a 12-in declared robot with a DUMPER, whose
- * drawn bucket is 12.80.
+ * tall.
  *
- * ⚠️ **THE DIAL PROMISES A HEIGHT THE PICTURE DOES NOT BUILD, AND THE PICTURE WINS.** The drawn
- * robot tops out at 11.31 (turret) / 12.11 (double) / 12.80 (dumper) whatever the slider says —
- * the builder shows the declared height as a DASHED ENVELOPE (`buildHeightEnvelope`,
- * `renderPreview.ts`) precisely because no mesh stands that tall, and the match draws nothing at
- * all. Extruding a declared 29 in over the turret's own footprint would have kept 17 in of
- * invisible column exactly where the owner's report puts it (the A-frame leg's underside crosses
- * 11–14 in right under the hive), so the collider follows the drawing. MEASURED, that is the ONLY
- * behaviour a declared height still had: of 69 fixed colliders, everything a robot can reach
- * above the deck is VERTICAL over it (the walls, the flower columns 4.25…21.25, the hive frame)
- * except the four sloping A-FRAME LEGS and a 0.9-in rim on each flower's top plate — so
- * "declared taller ⇒ stopped sooner" only ever meant "gets less far under the hive", and it was
- * never drawn.
+ * ⚠️ **THE DECLARED HEIGHT IS BUILT.** The launcher stands on the upper body (`bbBodyLift`), so the
+ * drawn robot and these solids both top out at `heightIn`: the upper body over its own footprint up
+ * to `bbUpperDeckZ`, the launcher from there. What a taller robot pays for it is the HIVE's sloping
+ * A-FRAME LEGS, whose underside crosses 11 to 14 in right under the hive: everything else a robot can
+ * reach above the deck is vertical over it (the walls, the flower columns, the hive frame).
  */
 export function bbMechEnvelopes(spec: RobotSpec, heightIn: number): BbMechEnvelope[] {
   // an IMPORTED robot's turret, dumper and tower are in its CAD height bands already
   // (`sim3d/bodies.ts` `import3dShapes`) — a second, archetype-shaped solid would double them
   if (spec.imported) return [];
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
-  const cap = (z: number): number => Math.min(z, heightIn);
+  // the launcher stands on the upper body, its whole height moved up with it. A robot without one (a
+  // replay from before it) starts at the low deck, as `undefined` does
+  const lift = bbBodyLift(spec);
+  const cap = (z: number): number => Math.min(z + lift, heightIn);
+  const bottom = lift > 0 ? bbUpperDeckZ(spec) : undefined;
   const out: BbMechEnvelope[] = [];
+  // THE UPPER BODY, one box from the low deck to the plate the launcher is bolted to. `narrow`: an
+  // element that lands on it rolls off. It is a plate with a launcher on it, not a shelf, and a robot
+  // that carried what fell on it would be CONTROLLING it (G407/G408)
+  const body = bbUpperBody(spec);
+  if (body) {
+    out.push({
+      what: 'upperBody',
+      cx: (body.x0 + body.x1) / 2,
+      cy: (body.y0 + body.y1) / 2,
+      hx: (body.x1 - body.x0) / 2,
+      hy: (body.y1 - body.y0) / 2,
+      bottom: body.z0,
+      top: Math.min(body.z1, heightIn),
+      narrow: true,
+    });
+  }
   if (launcher.kind === 'dumper') {
     const edge = bbShooterEdgeOf({ shooterMount: launcher.mount });
     const { dist, span } = edgeGeom(spec, edge);
@@ -3911,6 +3923,7 @@ export function bbMechEnvelopes(spec: RobotSpec, heightIn: number): BbMechEnvelo
       hx: end ? uHalf : vHalf,
       hy: end ? vHalf : uHalf,
       top: cap(BB3_DUMPER_TOP_Z),
+      bottom,
     });
     out.push(...bbBoxTubeEnvelopes(spec, heightIn));
     return out;
@@ -3918,11 +3931,11 @@ export function bbMechEnvelopes(spec: RobotSpec, heightIn: number): BbMechEnvelo
   const t0 = turretLocal(spec, launcher.mount);
   // a FIXED launcher is the turret's head without its ring, at its edge cell (`turretLocal`), so
   // the turret's own cylinder bounds it at any hood angle
-  out.push({ what: launcher.kind === 'fixed' ? 'fixedShooter' : 'turret', cx: t0.x, cy: t0.y, r: BB3_TURRET_R, top: cap(BB3_TURRET_TOP_Z) });
+  out.push({ what: launcher.kind === 'fixed' ? 'fixedShooter' : 'turret', cx: t0.x, cy: t0.y, r: BB3_TURRET_R, top: cap(BB3_TURRET_TOP_Z), bottom });
   if (launcher.kind === 'twinturret') {
     const m2 = launcher.mount2 ?? bbResolveMount2(launcher.mount, undefined);
     const t1 = turretLocal(spec, m2);
-    out.push({ what: 'nectarTurret', cx: t1.x, cy: t1.y, r: BB3_NECTAR_TURRET_R, top: cap(BB3_NECTAR_TURRET_TOP_Z) });
+    out.push({ what: 'nectarTurret', cx: t1.x, cy: t1.y, r: BB3_NECTAR_TURRET_R, top: cap(BB3_NECTAR_TURRET_TOP_Z), bottom });
   }
   out.push(...bbBoxTubeEnvelopes(spec, heightIn));
   return out;
@@ -4421,7 +4434,7 @@ export const BB3_STOW_MAX = ROBOT_MAX_SIZE;
 /** the height this build stands at once it has DEPLOYED (in) — `heightIn`, with the absent
  * default spelled once. */
 export function bbDeployedHeightIn(spec: RobotSpec): number {
-  return spec.heightIn ?? BB3_HEIGHT_DEFAULT;
+  return spec.heightIn ?? (spec.bbLowDeck ? BB3_HEIGHT_DEFAULT_PRE17 : BB3_HEIGHT_DEFAULT);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { stampReplayRules } from '../../src/sim/replay';
 import type { Check } from './harness';
 import { bbCoerce, cmd, setup } from './harness';
 import { intakePre16Scenes } from '../intake-pre16-scenes';
@@ -46,7 +47,7 @@ interface Stage {
 /** one robot on a bare field with an empty hopper, its first mouth facing world angle `face` */
 function stage(physics: Physics, spec: Partial<RobotSpec>, pos: Vec2, face: number, patch?: number): Stage {
   const w = createBiobuzzWorld('free', 5, [setup(0, 'blue', spec)], undefined, physics);
-  if (patch !== undefined) w.simPatch = patch;
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   w.balls.length = 0;
   for (const f of w.biobuzz?.flowers ?? []) f.stack = [];
   const r = w.robots[0];
@@ -260,7 +261,7 @@ export function intakeChecks(check: Check): void {
       const all = JSON.stringify(before);
       if (!arms.every((a) => all.includes(JSON.stringify(a)))) shapes ||= `${mount}: the arms are not the ones a patch 15 world has`;
       const solids = bbRobotSolids(s.r, [], BB_POLLEN_R, s.w).structure.length;
-      s.w.simPatch = 15;
+      stampReplayRules(s.w, [], 15);
       const solids15 = bbRobotSolids(s.r, [], BB_POLLEN_R, s.w).structure.length;
       if (solids !== 0 || solids15 !== 2 * n) twoD ||= `${mount}: ${solids} now, ${solids15} under patch 15`;
     }

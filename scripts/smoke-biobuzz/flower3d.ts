@@ -12,7 +12,7 @@ import { bbFootprint, bbMouths, bbPlacePointLocal, bbRampSettled, mouthAxes } fr
 import { retrieveFromFlower, bbFlowerAtIntakeMouth, placeInFlower } from '../../src/games/biobuzz/play';
 import { BB_INTAKE_KINDS, type BbIntakeKind } from '../../src/games/biobuzz/mechs';
 import { PHYS_ALLOWED_ERROR, PHYS_LENGTH_UNIT, SIM_PATCH } from '../../src/config';
-import { ReplayPlayer, ReplayRecorder } from '../../src/sim/replay';
+import { stampReplayRules, ReplayPlayer, ReplayRecorder } from '../../src/sim/replay';
 import {
   BB3_FLOWER_NECTAR_SORT_D,
   BB3_FLOWER_CAGE_SEGMENTS,
@@ -236,7 +236,7 @@ export function flower3dChecks(check: Check): void {
   {
     const w = mkWorld3d('free', 904);
     w.balls.length = 0;
-    w.simPatch = 0; // what `ReplayPlayer` writes for an unstamped replay
+    stampReplayRules(w, [], 0); // what `ReplayPlayer` writes for an unstamped replay
     const f = BB_FLOWERS[F];
     w.balls.push({
       id: 1, color: 'red', state: { kind: 'ground' }, pos: { x: f.x, y: f.y }, vel: { x: 0, y: 0 },

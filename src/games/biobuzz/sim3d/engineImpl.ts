@@ -15,7 +15,7 @@ import type { Alliance, Artifact, BallState, RobotState, World } from '../../../
 import { chassisInertia } from '../../../sim/robot';
 import { shoveMass } from '../../../sim/drivetrain';
 import { BALL_REST_SPEED, PHYS_WALL_FRICTION, GRAVITY, PHYS_SOLVER_ITERS, PHYS_ALLOWED_ERROR, simPatchAtLeast } from '../../../config';
-import { BB3_CCD_SPEED, BB3_CONTACT_FREQ, BB3_FIT_DEPTH, BB3_FIT_MAX, BB3_FIT_STEP, BB3_LAUNCH_CLEAR_MAX, BB3_LAUNCH_CLEAR_SLOP, BB3_LAUNCH_CLEAR_STEP, BB3_REST_SPEED, BB3_REST_TICKS, BB3_ROLL_DECEL, BB3_ROLL_FLOOR_Z, BB3_WALL_H, BB3_HIVE_SHED_AFTER, BB3_HIVE_SHED_MAX, BB3_HIVE_SHED_MIN_Z, BB3_HIVE_SHED_REGION_X, BB3_HIVE_SHED_REGION_Y, BB3_HIVE_SHED_SPEED, BB3_HIVE_SHED_VZ, BB_POLLEN_R, bbHeightNow } from '../config';
+import { BB3_CCD_SPEED, BB3_CONTACT_FREQ, BB3_FIT_DEPTH, BB3_FIT_MAX, BB3_FIT_STEP, BB3_LAUNCH_CLEAR_MAX, BB3_LAUNCH_CLEAR_SLOP, BB3_LAUNCH_CLEAR_STEP, BB3_REST_SPEED, BB3_REST_TICKS, BB3_ROLL_DECEL, BB3_ROLL_FLOOR_Z, BB3_WALL_H, BB3_HIVE_SHED_AFTER, BB3_HIVE_SHED_MAX, BB3_HIVE_SHED_MIN_Z, BB3_HIVE_SHED_REGION_X, BB3_HIVE_SHED_REGION_Y, BB3_HIVE_SHED_SPEED, BB3_HIVE_SHED_VZ, BB_POLLEN_R, bbHeightNow, bbUpperBody } from '../config';
 import { bbRampSettled, intakeArmsPre16 } from '../robot';
 import { boxesOnTilesPre15, importBandCutsPre7, importSideRollersPre6, importSkirtsPre14 } from '../importMech';
 import {
@@ -1770,6 +1770,17 @@ function planWidth(v: Float32Array): number {
   return Number.isFinite(best) ? best : 0;
 }
 
+/**
+ * WHAT IS LEFT OF A ROBOT'S LOW DECK BESIDE ITS UPPER BODY IS A LEDGE, not a deck: 2.8 in and the intake
+ * at a mouth, 0.3 elsewhere. An element that comes to rest on it is shaken off, or the robot would carry
+ * it for the match, and carrying is CONTROLLING (G407/G408). A robot with no upper body (an import, a
+ * replay from before `SIM_PATCH` 17) has its whole deck, which holds an element.
+ */
+function lowDeckIsLedge(world: World, engine: Engine3d, other: InstanceType<Rapier3d['Collider']>): boolean {
+  const at = other.parent()?.handle;
+  return at !== undefined && world.robots.some((r) => engine.robots.get(r.id)?.handle === at && bbUpperBody(r.spec) !== null);
+}
+
 /** `SIM_PATCH` 5: the HIVE shed (`BB3_HIVE_SHED_*`). A live world always runs it; a replay
  * recorded before it keeps the old freeze. */
 function hiveShedOn(world: World): boolean {
@@ -1924,7 +1935,7 @@ export function groundRoll3d(world: World, engine: Engine3d, dt: number): void {
         // envelope it sweeps) or a side roller's compliant wheel. A ball perched on the flat top
         // of either is resting on something that is not drawn there, which is exactly the class
         // of report the narrow-hull vibration exists for. A robot's DECK is a `Cuboid` and stays
-        // BROAD: a flat deck really can carry a ball.
+        // BROAD: a flat deck really can carry a ball (`lowDeckIsLedge` is the exception).
         // ...and a ROUNDED box is narrow too: the one kind built is a Box Tube tower
         // (`BbMechEnvelope.narrow`), whose 1.3-in top carried a balanced POLLEN indefinitely
         const st = other.shapeType();
@@ -1939,6 +1950,8 @@ export function groundRoll3d(world: World, engine: Engine3d, dt: number): void {
           if (parent && (parent.handle === trayRed || parent.handle === trayBlue || (parent.isFixed() && inHiveFootprint))) {
             touchingHive = true;
           }
+        } else if (st === RAPIER.ShapeType.Cuboid && lowDeckIsLedge(world, engine, other)) {
+          touchingNarrow = true;
         } else {
           touchingBroad = true;
         }

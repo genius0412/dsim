@@ -1,3 +1,4 @@
+import { stampReplayRules } from '../../src/sim/replay';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1319,7 +1320,7 @@ export function autoChecks(check: Check): void {
           );
           // ...and a replay stamped before SIM_PATCH 9 ignores the bit: its shots stay in, as they did
           const old = BIOBUZZ_SIM.createWorld('match', 7, [s], undefined, '2d');
-          old.simPatch = 7;
+          stampReplayRules(old, [], 7);
           startMatch(old);
           for (const c of recorded) {
             map.set(0, c);

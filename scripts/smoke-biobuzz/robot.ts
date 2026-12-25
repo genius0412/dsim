@@ -1,3 +1,4 @@
+import { bbDumpZ } from '../../src/games/biobuzz/importMech';
 import type { Artifact, RobotCommand, RobotSpec, RobotState, Vec2, World } from '../../src/types';
 import { readFileSync } from 'node:fs';
 import * as C from '../../src/config';
@@ -34,6 +35,7 @@ import {
   BB_DUMP_MIN_DIST,
   BB_LAUNCH_SPEED_MAX,
   BB_LAUNCH_Z0,
+  bbBodyLift,
   BB_HALF_X,
   BB_HALF_Y,
   BB_INTAKE_CENTRE_FRAC,
@@ -1046,7 +1048,7 @@ export function robotChecks(check: Check): void {
   {
     const cellZ = (BB_HIVE_OPEN_Z[0] + BB_HIVE_OPEN_Z[1]) / 2;
     for (const d of [24, 48, 72, 96]) {
-      const hive = bbSolveShot(d, cellZ - BB_LAUNCH_Z0);
+      const hive = bbSolveShot(d, cellZ - BB_LAUNCH_Z0 - bbBodyLift(BB_DEFAULT_SPEC));
       check(`arc @${d}in: a HIVE turret solution exists`, Number.isFinite(hive.speed) && Number.isFinite(hive.angle));
       check(`arc @${d}in: its elevation is inside the turret envelope`, hive.angle <= BB_TURRET_PITCH_MAX, `${(hive.angle / BB_DEG).toFixed(1)}deg`);
     }
@@ -1222,7 +1224,7 @@ export function robotChecks(check: Check): void {
   }
   /**
    * ⚠️ THE DUMPER HAS NO HOOD, AND THE TURRET'S CHANGE MUST NOT LEAK INTO IT. A tipping tray's
-   * lip does not swing about a flywheel axle, so its release is `BB_LAUNCH_Z0` at every angle —
+   * lip does not swing about a flywheel axle, so its release is `bbDumpZ` at every angle —
    * `bbMuzzleZ` has to say so for a turretless build whatever pitch it is handed.
    */
   {
@@ -1230,8 +1232,8 @@ export function robotChecks(check: Check): void {
     const r = w.robots[0];
     r.spec = bbCoerce({ ...r.spec, ...mech({ launcher: { kind: 'dumper', mount: 'back', hoodDeg: BB_HOOD_DEFAULT_DEG }, lift: null }) });
     let flat = true;
-    for (let i = 0; i <= 16; i++) if (bbMuzzleZ(r.spec, (i / 16) * BB_TURRET_PITCH_MAX) !== BB_LAUNCH_Z0) flat = false;
-    check('dumper: its release stays FLAT at BB_LAUNCH_Z0 at every pitch (no hood to follow)', flat,
+    for (let i = 0; i <= 16; i++) if (bbMuzzleZ(r.spec, (i / 16) * BB_TURRET_PITCH_MAX) !== BB_LAUNCH_Z0 + bbBodyLift(r.spec)) flat = false;
+    check('dumper: its release stays FLAT at BB_LAUNCH_Z0, up on the upper body, at every pitch (no hood to follow)', flat,
       `${bbMuzzleZ(r.spec, BB_TURRET_PITCH_MAX)} at 80deg`);
     r.spec = bbCoerce({ ...r.spec, ...mech({ launcher: { kind: 'turret', mount: 'center', hoodDeg: BB_HOOD_DEFAULT_DEG }, lift: null }) });
     check('dumper: ...while a TURRET on the same chassis follows its hood down', bbMuzzleZ(r.spec, BB_TURRET_PITCH_MAX) < bbMuzzleZ(r.spec, BB_TURRET_PITCH_MIN),
@@ -1287,7 +1289,7 @@ export function robotChecks(check: Check): void {
    * down ON the target while descending (which `hiveAccepts` requires).
    */
   {
-    const dh = (BB_HIVE_OPEN_Z[0] + BB_HIVE_OPEN_Z[1]) / 2 - BB_LAUNCH_Z0;
+    const dh = (BB_HIVE_OPEN_Z[0] + BB_HIVE_OPEN_Z[1]) / 2 - bbDumpZ(bbCoerce(mech({ launcher: { kind: 'dumper', mount: 'back', hoodDeg: BB_HOOD_DEFAULT_DEG }, lift: null })));
     let bad = 0;
     let firstBad = '';
     for (let d = BB_DUMP_MIN_DIST; d <= BB_DUMP_MAX_DIST; d += 0.5) {
@@ -1734,14 +1736,14 @@ export function robotChecks(check: Check): void {
       `nectar z=${nectarAt?.z} (solve ${nectarAt?.mz}) pollen z=${pollenAt?.z} (solve ${pollenAt?.mz})`,
     );
     check(
-      'twin: ...and that height is the hood lip, below both the level muzzle and the old flat BB_LAUNCH_Z0',
+      'twin: ...and that height is the hood lip, below both the level muzzle and the tray lip a dumper would have',
       !!nectarAt &&
         !!pollenAt &&
         nectarAt.z < bbMuzzleZ(r.spec) &&
         pollenAt.z < bbMuzzleZ(r.spec) &&
-        nectarAt.z < BB_LAUNCH_Z0 &&
-        pollenAt.z < BB_LAUNCH_Z0,
-      `level=${bbMuzzleZ(r.spec).toFixed(3)} flat=${BB_LAUNCH_Z0} nectar=${nectarAt?.z.toFixed(3)} pollen=${pollenAt?.z.toFixed(3)}`,
+        nectarAt.z < BB_LAUNCH_Z0 + bbBodyLift(r.spec) &&
+        pollenAt.z < BB_LAUNCH_Z0 + bbBodyLift(r.spec),
+      `level=${bbMuzzleZ(r.spec).toFixed(3)} flat=${BB_LAUNCH_Z0 + bbBodyLift(r.spec)} nectar=${nectarAt?.z.toFixed(3)} pollen=${pollenAt?.z.toFixed(3)}`,
     );
   }
 
@@ -4018,7 +4020,8 @@ export function robotChecks(check: Check): void {
            and are not this function's business. */
         const at = typesSrc.indexOf('export interface RobotSpec');
         const specBody = typesSrc.slice(at, typesSrc.indexOf('\n}', at));
-        const declared = [...specBody.matchAll(/^ {2}(bb[A-Za-z0-9_]*)\??:/gm)].map((m) => m[1]);
+        // `bbLowDeck` is the other way round: a replay's label, which no coercer may let in (HEIGHT lane)
+        const declared = [...specBody.matchAll(/^ {2}(bb[A-Za-z0-9_]*)\??:/gm)].map((m) => m[1]).filter((f) => f !== 'bbLowDeck');
         /* the biobuzz arm of `coerceSpec`, from the game test to its return — scoped so a
            mention of the field ANYWHERE else in the file cannot satisfy this. */
         const armAt = spawnSrc.indexOf("if (game === 'biobuzz')");

@@ -216,6 +216,7 @@ import {
   BB_TURRET_PITCH_REST,
   BB_TURRET_PLATE_TOP_Z,
   BB3_HEIGHT_DEFAULT,
+  bbBodyLift,
   BB3_HEIGHT_MAX,
   BB3_HEIGHT_MIN,
   BB3_MOUTH_SLOT_Z,
@@ -309,7 +310,7 @@ import { turretRadius as bbTurretRadiusForDetail } from '../../src/games/biobuzz
 import { BB_TURRET_RING_H as BB_RING_H_FOR_DETAIL } from '../../src/games/biobuzz/config';
 import { lengthLimits } from '../../src/sim/drivetrain';
 import { BB_MOUNT_POSITIONS, bbMouthFrame, turretLocal, type BbMountPos } from '../../src/games/biobuzz/mounts';
-import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbMuzzleLocal } from '../../src/games/biobuzz/robot';
+import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbMuzzleLocal, bbMuzzleZ } from '../../src/games/biobuzz/robot';
 import { BB_FIXED_HOOD_MAX_DEG, BB_FIXED_HOOD_MIN_DEG } from '../../src/games/biobuzz/config';
 import { INTAKE_RAIL_T } from '../../src/config';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
@@ -2658,7 +2659,7 @@ function drawnHeightChecks(check: Check): void {
             const pos = m.geometry.getAttribute('position');
             for (let i = 0; i < pos.count; i++) {
               v.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(m.matrixWorld);
-              worst[which].z = Math.max(worst[which].z, v.z);
+              worst[which].z = Math.max(worst[which].z, v.z - bbBodyLift(spec));
               worst[which].r = Math.max(worst[which].r, Math.hypot(v.x - c.x, v.y - c.y));
             }
           });
@@ -2669,7 +2670,7 @@ function drawnHeightChecks(check: Check): void {
     ] as const) {
       const got = worst[which];
       check(
-        `drawn height: the ${label} turret head fits its own collider cylinder (r ${rc}, top ${zc}) at every mount and chassis size`,
+        `drawn height: the ${label} turret head fits its own collider cylinder (r ${rc}, top ${zc} on the low deck, up with the body) at every mount and chassis size`,
         got.z <= zc && got.r <= rc && got.z > zc - 0.2 && got.r > rc - 0.2,
         `drawn top ${got.z.toFixed(3)} r ${got.r.toFixed(3)}`,
       );
@@ -5203,10 +5204,10 @@ function hoodPlateChecks(check: Check): void {
       // fires from it, so a picture change that moved it would be the sixth round of the same bug.
       const w = new THREE.Vector3();
       exitNode.getWorldPosition(w);
-      const mz = bbMuzzleLocal(p, which);
+      const mz = { back: bbMuzzleLocal(p, which).back, z: bbMuzzleZ(BB_DEFAULT_SPEC, p, which) };
       const local = turretLocal(BB_DEFAULT_SPEC, mount);
       check(
-        `hood-inside/${label} @${tag}: ...and the drawn lip is still exactly bbMuzzleLocal(pitch)`,
+        `hood-inside/${label} @${tag}: ...and the drawn lip is still exactly where the sim releases (bbMuzzleZ)`,
         Math.hypot(w.x - local.x + mz.back, w.y - local.y, w.z - mz.z) < 1e-9,
         `drawn (${(w.x - local.x).toFixed(6)}, ${w.z.toFixed(6)}) vs sim (${(-mz.back).toFixed(6)}, ${mz.z.toFixed(6)})`,
       );
@@ -8458,15 +8459,16 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           const pBox = new THREE.Box3().setFromObject(plate);
           const hBox = new THREE.Box3().setFromObject(hood);
           const cBox = new THREE.Box3().setFromObject(cheek);
+          const axleZ = BB_TURRET_AXLE_Z + bbBodyLift(BB_DEFAULT_SPEC);
           check(
             'the CHEEK reaches the hood — the gap the owner saw is closed by the thing that moves',
-            cBox.max.z >= hBox.max.z - 1e-3 && cBox.min.z <= BB_TURRET_AXLE_Z,
-            `cheek z ${cBox.min.z.toFixed(3)}…${cBox.max.z.toFixed(3)} spans the axle ${BB_TURRET_AXLE_Z.toFixed(3)} to the hood top ${hBox.max.z.toFixed(3)}`,
+            cBox.max.z >= hBox.max.z - 1e-3 && cBox.min.z <= axleZ,
+            `cheek z ${cBox.min.z.toFixed(3)}…${cBox.max.z.toFixed(3)} spans the axle ${axleZ.toFixed(3)} to the hood top ${hBox.max.z.toFixed(3)}`,
           );
           check(
             '...and the FIXED plate went back to hugging the wheel rather than chasing the hood',
-            Math.abs(pBox.max.z - (BB_TURRET_AXLE_Z + BB_SIDE_PLATE_TOP_Z)) < 1e-3,
-            `plate top ${(pBox.max.z - BB_TURRET_AXLE_Z).toFixed(3)} above the axle — the cut, not hoodR ${hoodInner.toFixed(3)}`,
+            Math.abs(pBox.max.z - (axleZ + BB_SIDE_PLATE_TOP_Z)) < 1e-3,
+            `plate top ${(pBox.max.z - axleZ).toFixed(3)} above the axle — the cut, not hoodR ${hoodInner.toFixed(3)}`,
           );
           // THE EXIT IS STILL RELIEVED. The plate must not climb in FRONT of the lip, which is
           // what the flat top was for: forward of the axle it stays at the corridor cut.
@@ -8753,32 +8755,21 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         'the generator reads no height at all — it cannot draw one',
         !/heightIn/.test(robotsCode) && !/BB3_HEIGHT_DEFAULT/.test(robotsCode),
       );
-      // ...AND THE VISUAL STILL FITS INSIDE THE COLLIDER. The tallest thing the generator builds
-      // is the shooter's side plate, whose top is fixed by the muzzle height and the hood chain —
-      // it does not vary with the chassis — so one sum covers every build, and it is checked
-      // against the SHORTEST legal robot rather than against the default. (The built group is at
-      // rest pitch, which is what this measures; a hood ELEVATED past level legitimately swings
-      // above the frame, the same way real hardware does inside R105's expanded volume.)
+      // ...AND WHAT IT DRAWS IS AS TALL AS THE SPEC SAYS, off the built group: the lift
+      // (`bbBodyLift`) takes a launcher's top to the declared height. At rest a turret's tallest part
+      // is its hood; elevated, it swings above the frame, as real hardware does inside R105's volume.
       {
-        // ⚠️ MEASURED OFF THE BUILT GROUP, NOT RE-DERIVED FROM SCRAPED LITERALS. The version this
-        // replaces reconstructed the chain (`BB_FLYWHEEL_R` + `BB_HOOD_COMPRESSION` +
-        // `BB_PLATE_R_OUT`) out of the renderer's source with three regexes, and when that chain
-        // moved into `config.ts` every one of them read NaN — a check that stops checking without
-        // ever going red. It also named the wrong part: the tallest thing at rest is the HOOD now,
-        // not the side plate, because the plate deliberately stops below it (owner item b).
-        const probe = buildTurret({ ...BB_DEFAULT_SPEC }, 'center');
-        probe.updateMatrixWorld(true);
-        const shooterTop = new THREE.Box3().setFromObject(probe).max.z;
-        disposeRobotGroup(probe);
+        const tops = [BB3_HEIGHT_MIN, BB3_HEIGHT_DEFAULT, BB3_HEIGHT_MAX].map((heightIn) => {
+          const probe = buildTurret({ ...BB_DEFAULT_SPEC, heightIn }, 'center');
+          probe.updateMatrixWorld(true);
+          const top = new THREE.Box3().setFromObject(probe).max.z;
+          disposeRobotGroup(probe);
+          return { heightIn, top };
+        });
         check(
-          'the tallest drawn part still fits inside the SHORTEST legal collider',
-          Number.isFinite(shooterTop) && shooterTop <= BB3_HEIGHT_MIN,
-          `${shooterTop.toFixed(2)} in vs ${BB3_HEIGHT_MIN}`,
-        );
-        check(
-          '...and the default height leaves air above it rather than being the reason for it',
-          shooterTop < BB3_HEIGHT_DEFAULT,
-          `${shooterTop.toFixed(2)} in vs ${BB3_HEIGHT_DEFAULT}`,
+          'a turret is drawn as tall as its robot says, at the lowest, default and tallest height, and never over it',
+          tops.every((t) => t.top <= t.heightIn && t.top > t.heightIn - 0.1),
+          tops.map((t) => `${t.top.toFixed(2)} of ${t.heightIn}`).join(', '),
         );
       }
       {
@@ -8848,19 +8839,21 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         });
         const named = (n: string): THREE.Mesh[] => meshes.filter((m) => m.name === n);
         const scratch = new THREE.Vector3();
-        /** every vertex of `m`, in the ROBOT frame — z is height off the tiles, x is measured from
+        const up = bbBodyLift(BB_DEFAULT_SPEC);
+        /** every vertex of `m`, in the ROBOT frame less the upper body's lift — z is height as if the
+         *  turret stood on the low deck, where its constants are written, and x is measured from
          *  the turret's own ROTATION AXIS (the group is built at `turretLocal('center')`). */
         const robotVerts = (m: THREE.Mesh): THREE.Vector3[] => {
           const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
           const out: THREE.Vector3[] = [];
-          for (let i = 0; i < pos.count; i++) out.push(scratch.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).clone());
+          for (let i = 0; i < pos.count; i++) out.push(scratch.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).clone().setZ(scratch.z - up));
           return out;
         };
         /** …and in the AXLE frame, which is the fixed node's own frame and the one every θ in
          *  `config.ts` is measured in. It is NOT the yaw node's any more — the axle sits `axleX`
          *  forward of the rotation axis, which is the whole of owner item (b). */
         const axleVerts = (m: THREE.Mesh): THREE.Vector3[] =>
-          robotVerts(m).map((v) => v.clone().applyMatrix4(axleInv));
+          robotVerts(m).map((v) => v.setZ(v.z + up).applyMatrix4(axleInv));
         /**
          * ⚠️ THE TOLERANCE EVERY MEASUREMENT BELOW IS PAID AT, AND WHY IT IS NOT 1e-9. A
          * `BufferAttribute`'s positions are FLOAT32 — that is what goes to the GPU, so it is what
@@ -8966,7 +8959,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
             pose(p);
             const w = new THREE.Vector3();
             (exitNode as THREE.Object3D).getWorldPosition(w);
-            const m = bbMuzzleLocal(p, which);
+            const m = { back: bbMuzzleLocal(p, which).back, z: bbMuzzleZ(BB_DEFAULT_SPEC, p, which) };
             // `back` is measured along the turret's heading from the ROTATION AXIS, which at zero
             // yaw is +x, so the drawn lip's x must be exactly `−back`
             const err = Math.hypot(w.x - -m.back, w.y, w.z - m.z);
@@ -8975,7 +8968,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
               where = `${((p * 180) / Math.PI).toFixed(1)}° drawn (${w.x.toFixed(4)}, ${w.z.toFixed(4)}) vs sim (${(-m.back).toFixed(4)}, ${m.z.toFixed(4)})`;
             }
           }
-          check(`${tag}: the DRAWN hood lip is at bbMuzzleLocal(pitch) at EVERY elevation, not just at rest`, worst < 1e-9, `worst ${worst.toExponential(2)} in — ${where}`);
+          check(`${tag}: the DRAWN hood lip is where the sim releases (bbMuzzleZ) at EVERY elevation, not just at rest`, worst < 1e-9, `worst ${worst.toExponential(2)} in — ${where}`);
           pose(BB_TURRET_PITCH_MIN);
           const rest = new THREE.Vector3();
           (exitNode as THREE.Object3D).getWorldPosition(rest);

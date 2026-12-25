@@ -4,6 +4,7 @@
  * them, stepped as a replay recorded under patch 6, to the pins the code before patch 7 produced
  * (square plate corners). `npx tsx scripts/flowerplate-pre7-scenes.ts 6` (or `live`) prints them.
  */
+import { unlabelled } from './simGolden';
 import type { RobotSpec, World } from '../src/types';
 import { SIM_DT } from '../src/config';
 import { worldHash } from '../src/net/checksum';
@@ -20,7 +21,7 @@ const fnv = (s: string): number => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
   return h;
 };
-const hashOf = (w: World): string => `${worldHash(w)}:${fnv(JSON.stringify({ ...w, simPatch: undefined }))}`;
+const hashOf = (w: World): string => `${worldHash(w)}:${fnv(JSON.stringify(unlabelled(w)))}`;
 
 /** a STANDARD side-roller robot: the first preset's chassis with side rollers on the front */
 export const STANDARD_SIDE_ROLLERS: Partial<RobotSpec> = {

@@ -26,7 +26,7 @@ import { bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbRampEdgeOf 
  * drag of a slider that cannot change a single vertex.
  *
  * `heightIn` goes in RESOLVED (`bbDeployedHeightIn`), not raw, so an absent height and an
- * explicit 18 are one key rather than two. The STOWED preview is expressed as a spec whose
+ * explicit 16 are one key rather than two. The STOWED preview is expressed as a spec whose
  * `heightIn` IS the stow height, which is why the stow toggle rebuilds correctly for free.
  *
  * ⚠️ **`teamNumber` IS IN IT, EVEN THOUGH IT MOVES NO VERTEX.** It became geometry the day the
@@ -78,7 +78,9 @@ export function bbSpecKey(spec: RobotSpec): string {
   const sb = spec.sandbox;
   const sandbox = sb ? `|sb:${sb.shot}:${sb.hood ? `${sb.hood.min}-${sb.hood.max}` : ''}:${sb.turret ? `${sb.turret.face}/${sb.turret.left}/${sb.turret.right}` : ''}` : '';
   const font = cosm.plateFont !== COSMETIC_DEFAULTS.plateFont ? `|font:${cosm.plateFont}` : '';
-  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${ramp}${sandbox}${font}`;
+  // a replay's robot from before the upper body is drawn on the low deck
+  const low = spec.bbLowDeck ? '|low' : '';
+  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${ramp}${sandbox}${font}${low}`;
 }
 
 /**

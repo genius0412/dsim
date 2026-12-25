@@ -1,3 +1,4 @@
+import { stampReplayRules } from '../../src/sim/replay';
 import type { Artifact, RobotCommand, RobotSpec, RobotState, World } from '../../src/types';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -359,7 +360,7 @@ export function rejectChecks(check: Check): void {
     // button, and a replay recorded then still drops it that way.
     const drop = (patch: number | undefined, c: Partial<RobotCommand>): RobotState => {
       const { w, r } = staged(512, mech('dumper', { kind: 'sweeper', reject: 'bar' }));
-      if (patch !== undefined) w.simPatch = patch;
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       run(w, cmd(c), SIM_DT);
       run(w, cmd({}), 0.3);
       return r;
@@ -431,7 +432,7 @@ export function rejectChecks(check: Check): void {
   {
     // A REPLAY RECORDED AT SIM_PATCH 10: a ramp intake's `bar` sorter was its DEPLOYED ramp
     const { w, r } = staged(507, mech('dumper', { kind: 'ramp', reject: 'bar' }));
-    w.simPatch = 10;
+    stampReplayRules(w, [], 10);
     run(w, cmd({ bbRamp: true }), SIM_DT);
     run(w, cmd({}), 0.5);
     const red = atMouth(w, r, 'red');
@@ -466,7 +467,7 @@ export function rejectChecks(check: Check): void {
     const make = (patch?: number): { w: World; r: RobotState; b: Artifact } => {
       const { w, r } = staged(508, mech('turret', { kind: 'sweeper' }));
       w.match.phase = 'auto';
-      if (patch !== undefined) w.simPatch = patch;
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       const b: Artifact = { ...bbPollen(nextId(w), -10, 0) };
       w.balls.push(b);
       capturePollen(w, r, b);
@@ -489,7 +490,7 @@ export function rejectChecks(check: Check): void {
   // ── THE PATCH GATE, THROUGH THE WORLD ─────────────────────────────────────────────────────────
   {
     const { w, r } = staged(510, mech('dumper', { kind: 'sweeper' }));
-    w.simPatch = 9;
+    stampReplayRules(w, [], 9);
     const red = atMouth(w, r, 'red');
     run(w, cmd({ intake: true }), 0.4);
     check('patch gate: a world stamped SIM_PATCH 9 still refuses the opponent’s NECTAR at the intake', red.state.kind === 'ground' && !bbIntakeAccepts(r.spec, 'blue', 'red', false));

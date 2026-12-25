@@ -354,6 +354,12 @@ export interface GameSimModule {
   ): World;
   step(world: World, dt: number, commands: Map<number, RobotCommand>): void;
   /**
+   * A REPLAY'S ROBOT AS IT WAS RECORDED, where a later build's coercer would rewrite it: `spec` has
+   * been through today's `coerceSpec`, `recorded` is the container's, `patch` the `SIM_PATCH` it ran.
+   * Read by the replay player and by the upload door (`sanitizeReplay`). Absent: the coerced spec.
+   */
+  recordedSpec?(spec: RobotSpec, recorded: RobotSpec, patch: number): RobotSpec;
+  /**
    * This game's own HUD slice, read once per HUD poll and carried on
    * `HudSnapshot.gameHud`.
    *

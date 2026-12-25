@@ -6,6 +6,8 @@
  * grip that stopped at the bar's end). `npx tsx scripts/intake-pre16-scenes.ts 15` (or `live`)
  * prints them.
  */
+import { unlabelled } from './simGolden';
+import { stampReplayRules } from '../src/sim/replay';
 import type { Artifact, RobotCommand, RobotSpec, World } from '../src/types';
 import { SIM_DT } from '../src/config';
 import { worldHash } from '../src/net/checksum';
@@ -45,7 +47,7 @@ function scene(s: Scene, physics: '2d' | '3d', patch: number | undefined): strin
     bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: null, intake: { kind: s.kind, feed: s.feed } },
   });
   const w: World = createBiobuzzWorld('free', 77, [setup(0, 'blue', spec)], undefined, physics);
-  if (patch !== undefined) w.simPatch = patch;
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   const r = w.robots[0];
   w.balls = w.balls.filter((b) => b.state.kind !== 'ground' && b.state.kind !== 'held');
   r.hopper = [];
@@ -64,7 +66,7 @@ function scene(s: Scene, physics: '2d' | '3d', patch: number | undefined): strin
     }
   }
   for (let k = 0; k < 300; k++) biobuzzStep(w, SIM_DT, new Map([[0, command(k)]]));
-  return `held=${r.hopper.length} ${worldHash(w)}:${fnv(JSON.stringify({ ...w, simPatch: undefined }))}`;
+  return `held=${r.hopper.length} ${worldHash(w)}:${fnv(JSON.stringify(unlabelled(w)))}`;
 }
 
 /** every scene, stepped under `patch` (`undefined` = the live rules) */

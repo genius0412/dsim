@@ -40,7 +40,7 @@ import {
 } from '../src/net/discordActivity';
 import { step } from '../src/sim/world';
 import { clampBallPosToStatics as clampToStatics } from '../src/sim/physics';
-import { canonicalWorld, judgeGolden, runGolden, type GoldenScene } from './simGolden';
+import { unlabelled, canonicalWorld, judgeGolden, runGolden, type GoldenScene } from './simGolden';
 import { robotPenetration, robotSolids } from '../src/sim/artifactSolids';
 import { Keyboard } from '../src/input/keyboard';
 import { createTokenCache, readAccountSettings, sendWithTokenRetry } from '../src/net/authFetch';
@@ -376,6 +376,7 @@ import type { Artifact } from '../src/types';
 import { worldHash } from '../src/net/checksum';
 import { buildPaceCurve, clockKey, coerceCurve, netScore, paceAt, PaceCurveRecorder } from '../src/ui/pace/curve';
 import {
+  stampReplayRules,
   runRecordMatch,
   simulateReplay,
   verifyReplay,
@@ -7565,7 +7566,7 @@ function ramOffCentreSamples(
    *  DRIVER-CONTROLLED parked in a launch zone with a full hopper and no button held */
   const run = (patch?: number) => {
     const w = createWorld('match', 5, [{ ...setup(0, 'red', {}, 0), autoPath: path, autoPathEnabled: true }]);
-    if (patch !== undefined) w.simPatch = patch;
+    if (patch !== undefined) stampReplayRules(w, [], patch);
     w.balls.length = 0;
     w.match.phase = 'auto';
     w.match.phaseTimeLeft = 30;
@@ -34557,6 +34558,14 @@ const IMP_STANDARD_PINS: Record<string, string> = {
   'decode teleop': 'rr=2385 2830526011:2226150112 1035015855:1004815490 2338123926:2164772925',
   'chain auto': 'rr=1281 2431124453:1990244503 2262003531:670134973 4134157598:4089625147',
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
+  'biobuzz auto': 'rr=991 3902779487:3669862118 1844322405:2002786722 2060472141:836435038',
+  'biobuzz teleop': 'rr=991 837308651:3365538044 2360797245:3823455545 3265580101:3241912407',
+  'bb3d auto': 'rr=826 2008989983:1637261444 2254216870:3588776147',
+  'bb3d teleop': 'rr=826 779493523:1509027868 3819615698:4120670951',
+};
+// The BIOBUZZ rows re-pinned 2026-12-25 for `SIM_PATCH` 17: a launcher stands on the upper body, so it
+// releases higher and the robot is solid to its declared height. A world stepped under patch 16 lands here.
+const IMP_STANDARD_PINS_PATCH16: Record<string, string> = {
   'biobuzz auto': 'rr=991 1763138784:4126684711 3340084846:720726312 658969368:4287120058',
   'biobuzz teleop': 'rr=991 533642324:3401102545 3709077662:427303887 831127648:3341331031',
   'bb3d auto': 'rr=737 2100843798:1929214920 3260984302:3885383707',
@@ -34593,7 +34602,7 @@ const IMP_STANDARD_SPECS: Partial<RobotSpec>[] = [
 function impStandardRun(g: GameId | 'bb3d', phase: 'auto' | 'teleop', patch?: number): string {
   const { w, step: st } = impWorld(g, IMP_STANDARD_SPECS);
   // a replay recorded under an older `SIM_PATCH` — hashed WITHOUT the field, so the pin is the world's
-  if (patch !== undefined) w.simPatch = patch;
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   w.match.phase = phase;
   w.match.phaseTimeLeft = phase === 'auto' ? 30 : 25;
   const out: string[] = [];
@@ -34603,7 +34612,7 @@ function impStandardRun(g: GameId | 'bb3d', phase: 'auto' | 'teleop', patch?: nu
     for (let i = 0; i < w.robots.length; i++) cmds.set(w.robots[i].id, impChase(w, i, t));
     st(w, 1 / 60, cmds);
     rr += w.rrContacts.length;
-    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${impFnv(JSON.stringify(patch === undefined ? w : { ...w, simPatch: undefined }))}`);
+    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${impFnv(JSON.stringify(patch === undefined ? w : unlabelled(w)))}`);
   }
   return `rr=${rr} ${out.join(' ')}`;
 }
@@ -34613,6 +34622,11 @@ function impStandardCheck(g: GameId | 'bb3d'): void {
     const key = `${g} ${phase}`;
     const got = impStandardRun(g, phase);
     check(`imported robots: STANDARD robots step byte-identically — ${key} (worldHash + whole-world JSON, ${g === 'bb3d' ? 600 : 900} ticks)`, got === IMP_STANDARD_PINS[key], got);
+    const before16 = IMP_STANDARD_PINS_PATCH16[key];
+    if (before16) {
+      const old = impStandardRun(g, phase, 16);
+      check(`imported robots: ...and under SIM_PATCH 16 (a launcher on the low deck) the same scene steps to the pin it had before patch 17 — ${key}`, old === before16, old);
+    }
     const before15 = IMP_STANDARD_PINS_PATCH15[key];
     if (before15) {
       const old = impStandardRun(g, phase, 15);
@@ -37980,6 +37994,12 @@ function impPlayCheck(g: GameId): void {
 const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
+  biobuzz: 'held=1245 763378802:721279235 1446819687:42150639 24712779:3693727589',
+  bb3d: 'held=1021 233907438:3039140372 1498898227:1554118058',
+};
+// `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 17: a launcher stands on the upper body. The
+// patch-16 runs must still be the old pins.
+const L2_MECH_PINS_PATCH16 = {
   biobuzz: 'held=2287 2273078504:2915974703 4176593050:595957772 1690728495:1476317537',
   bb3d: 'held=738 46584714:1292738147 1940271217:800545209',
 };
@@ -38076,7 +38096,7 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
     undefined,
     g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
   );
-  if (patch !== undefined) w.simPatch = patch;
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -38086,7 +38106,7 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
     for (let i = 0; i < w.robots.length; i++) cmds.set(w.robots[i].id, l2MechCmd(w, i, t));
     mod.step(w, 1 / 60, cmds);
     for (const r of w.robots) held += r.hopper.length;
-    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${impFnv(JSON.stringify(patch === undefined ? w : { ...w, simPatch: undefined }))}`);
+    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${impFnv(JSON.stringify(patch === undefined ? w : unlabelled(w)))}`);
   }
   return `held=${held} ${out.join(' ')}`;
 }
@@ -38101,6 +38121,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
 {
   const got = l2MechRun('biobuzz', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 2D (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.biobuzz, got);
+  const old16 = l2MechRun('biobuzz', 900, 16);
+  check('imported mechanisms: ...and under SIM_PATCH 16 (a launcher on the low deck) the 2D run lands on the pin it had before patch 17', old16 === L2_MECH_PINS_PATCH16.biobuzz, old16);
   const old15 = l2MechRun('biobuzz', 900, 15);
   check('imported mechanisms: …and under SIM_PATCH 15 (an intake with solid sides) the 2D run lands on the pin it had before patch 16', old15 === L2_MECH_PINS_PATCH15.biobuzz, old15);
   const old9 = l2MechRun('biobuzz', 900, 9);
@@ -38112,6 +38134,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old16 = l2MechRun('bb3d', 600, 16);
+  check('imported mechanisms: ...and under SIM_PATCH 16 (a launcher on the low deck) the 3D scene steps to the pin it had before patch 17', old16 === L2_MECH_PINS_PATCH16.bb3d, old16);
   const old15 = l2MechRun('bb3d', 600, 15);
   check('imported mechanisms: ...and under SIM_PATCH 15 the biobuzz 3D scene steps to the pin it had before patch 16', old15 === L2_MECH_PINS_PATCH15.bb3d, old15);
   const old = l2MechRun('bb3d', 600, 2);

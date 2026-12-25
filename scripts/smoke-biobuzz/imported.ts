@@ -1,3 +1,4 @@
+import { stampReplayRules } from '../../src/sim/replay';
 import type { Check } from './harness';
 import { bbCoerce, cmd, mkWorld3dPair, setup } from './harness';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -706,7 +707,7 @@ function importedSkirtChecks(check: Check): void {
     // the authority builds them only from patch 14: a replay recorded before builds none
     const count = (patch?: number): number => {
       const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', sp)], undefined, '3d');
-      if (patch !== undefined) w.simPatch = patch;
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       return robotBodyOf(engineFor(w), 0)!.numColliders();
     };
     const live = count();
@@ -725,7 +726,7 @@ function importedSkirtChecks(check: Check): void {
   // penetration) where the standard box does not, and it always comes back down to the tiles.
   const drive = (patch: number | undefined, nectar: boolean, end: 'front' | 'back', pinned: boolean, y: number, deg: number, stick: number, ticks: number) => {
     const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', spec(2.25))], undefined, '3d');
-    if (patch !== undefined) w.simPatch = patch;
+    if (patch !== undefined) stampReplayRules(w, [], patch);
     const r = w.robots[0];
     for (const b of w.balls) if (b.state.kind === 'held' && b.state.robot === r.id) b.state = { kind: 'ground' };
     r.hopper = [];
@@ -838,7 +839,7 @@ function importedFloorChecks(check: Check): void {
     const tileColliders = (s: RobotSpec | undefined, patch?: number) => {
       const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', s)], undefined, '3d');
       if (patch !== undefined) {
-        w.simPatch = patch;
+        stampReplayRules(w, [], patch);
         biobuzzStep(w, SIM_DT, new Map([[0, cmd({})]]));
       }
       const body = robotBodyOf(engineFor(w), 0)!;
@@ -880,7 +881,7 @@ function importedFloorChecks(check: Check): void {
       wheels.length >= 2 &&
         wheels.every((x) => !x.meets && x.skin > 0.1) &&
         std.filter((x) => x.box).every((x) => x.meets) &&
-        std.every((x) => x.box || x.cyl) &&
+        std.filter((x) => !x.box && !x.cyl).length === 1 && // the upper body, a rounded box off the tiles by its height
         std14.every((x) => x.meets) &&
         std14.filter((x) => x.cyl).every((x) => x.skin === 0) &&
         skirts > 0 &&
@@ -946,7 +947,7 @@ function importedFloorChecks(check: Check): void {
         return seed / 0x7fffffff;
       };
       const w = createBiobuzzWorld('free', 26, [setup(0, 'blue', side('siderollers'))], undefined, '3d');
-      if (patch !== undefined) w.simPatch = patch;
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       const r = w.robots[0];
       r.pos = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 };
       r.heading = rnd() * 6.28;
@@ -985,7 +986,7 @@ function importedFloorChecks(check: Check): void {
       };
       const sp = bbCoerce({ drivetrain: 'mecanum', driveRpm: 312, bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } });
       const w = createBiobuzzWorld('free', 35, [setup(0, 'blue', sp)], undefined, '3d');
-      if (patch !== undefined) w.simPatch = patch;
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       const r = w.robots[0];
       r.pos = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 };
       r.heading = rnd() * 6.28;
@@ -1021,7 +1022,7 @@ function importedFloorChecks(check: Check): void {
     const ram = (patch?: number): { z: number; kick: number } => {
       const sp = bbCoerce({ drivetrain: 'mecanum', driveRpm: 312, intakeMount: 'front', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } });
       const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', sp)], undefined, '3d');
-      if (patch !== undefined) w.simPatch = patch;
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       w.balls.length = 0;
       const r = w.robots[0];
       r.hopper = [];

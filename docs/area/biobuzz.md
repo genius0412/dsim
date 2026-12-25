@@ -578,7 +578,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   strafe, from under the hive. You will suddenly turn because you hit something invisible").
   `chassis3dShapes` built the frame, both intake arms, the lintel and the pocket filler at the FULL
   `heightIn` over the whole footprint — a floor-to-roof prism, 14 in on a default build. The DRAWN
-  robot is a **5.3-in** chassis with a mechanism standing up only where it is bolted. MEASURED with
+  robot was a **5.3-in** chassis with a mechanism standing up only where it is bolted. MEASURED with
   the owner's own manoeuvre (`scratch/beamstrafe.ts`): the chassis jammed at y −3.89 with its −y
   edge at −12.39 and yawed 3° at the kick, 11° after 5 s — and the only non-floor contact was the
   hive's **A-FRAME LEG**, whose underside crosses z ≈ 14.1 at that y. The robot was being stopped
@@ -597,20 +597,31 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   makes. Each shape is CLAMPED into `robotExtents` in plan, because a drawn head overhangs its own
   rail by up to 1.45 in on an edge mount with no intake reach there and the wall-flush START POSES
   are seated on that footprint.
-  ⚠️ **`spec.heightIn` IS A CAP NOW, NOT AN EXTRUSION.** R102/R105, `bbDeployedHeightIn`,
-  `bbStowHeightIn`, `bbStowLegal` and the deploy-edge rebuild are all untouched — they are spec
-  rules and none of them ever read a collider — but a declared height no longer makes the robot
-  tall anywhere. The dial promises a height the picture does not build (the builder draws it as a
-  DASHED ENVELOPE, `buildHeightEnvelope`, precisely because no mesh stands that tall) and the
-  PICTURE WINS: extruding a declared 29 in over the turret's footprint would have kept 17 in of
-  invisible column exactly where this report puts it. MEASURED, that is the only behaviour a
-  declared height still had: of 69 fixed colliders, everything a robot can reach above the deck is
-  VERTICAL over it (walls, the flower columns 4.25…21.25, the hive frame) except the four sloping
-  A-FRAME LEGS and a 0.9-in rim on each flower top plate — so "declared taller ⇒ stopped sooner"
-  only ever meant "gets less far under the hive", and it was never drawn. The one check that
-  depended on the prism was the drive-under's own NON-VACUITY probe (a 34.98-in robot stopped by
-  the tray); it is a free SHAPE QUERY now, which proves the same thing without a robot shape that
-  does not exist.
+  ⚠️ **`spec.heightIn` IS BUILT, AND IT IS STILL NOT AN EXTRUSION** (`SIM_PATCH` 17, 2026-12-25; owner: "The
+  chassis are not that low and are not just cubes"). The launcher stands on an UPPER BODY, so the drawn
+  robot and the compound both top out at the declared height:
+  - `bbBodyLift(spec)` is what is left of the height over the launcher's own top on the low deck (11.35 turret
+    and fixed, 12.15 double, 12.85 dumper): 1.15 to 6.65 in on the 14–18 dial, default 16. 0 for an import
+    and for a replay from before it.
+  - **One source.** `bbMuzzleZ`, `bbFixedLocal`, `bbDumpZ`, `bbMechEnvelopes` and `bbChassisKeepOuts` all add
+    it, in 2D and 3D, so the release, every solve, the gate, the predictor and the drawn path agree. Nothing
+    else may add it. A cache keyed on a build that reads a release needs the lift in its key (`bbFixedBand`).
+  - **The upper body** (`bbUpperBody`) is one rounded box from the low deck (4.6) to the launcher's plate, in
+    0.3 at a plain edge and 2.8 at a mouth. The low body keeps its 5.3 top and is the wider of the two, so it
+    meets a wall, a FLOWER, a HIVE leg and another robot first. MEASURED on 34 straight lanes and 60 strafes
+    under the HIVE, 2.5 s each: a robot from the low deck and one 14, 16 or 18 in tall travel the same.
+  - **Nothing rides on it.** A rounded box is NARROW to `groundRoll3d`, and so is the ledge of low deck it
+    leaves (`lowDeckIsLedge`): a POLLEN or NECTAR that lands there is shaken off a parked robot and comes off
+    a driven one when it brakes. Of 50 dropped over a 14-in turret robot, parked, the low deck kept 16 and the
+    upper body none. A dumper's bucket top still holds what lands on it, 40 of 50 either way at 14 in.
+  - **Shooting.** The near edge of a fixed launcher's band moves in by an inch or two and the far one stays at
+    the wall. A 3D dumper's close limit comes in from 24 in to 23. Close in (23 to 35 in) 3D shots clip the
+    cell's rim about as often as before: of 52, turret 43 before and 43 to 46 now, fixed 37 and 37 to 39.
+  - **Replays** (`stampReplayRules`, `src/sim/replay.ts`): one stamped 16 or lower gets `RobotSpec.bbLowDeck`
+    on every robot in every game, 14 for an unset height, and the 12 or 13 it was recorded with
+    (`bbRecordedHeights`, also at the upload door). The label is never read off a coercer, the wire or a saved
+    robot. A test that steps an old patch calls `stampReplayRules`, never `world.simPatch =`, and hashes
+    `unlabelled(w)` (`scripts/simGolden.ts`).
   **MEASURED BEFORE/AFTER**, same 32 cases — both bars, both strafe directions, mecanum/x-drive/
   swerve/butterfly, robot- and field-centric (`scratch/beamsweep.ts`, with
   `__setLegacyPrismForTests` rebuilding the prism so the comparison is one process):
@@ -630,7 +641,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   (72→73, 68→70, 68→68 of 80, nothing ever unlaunched); the side-roller and ramp retrieval sweeps
   and the hive tip are untouched; two-run determinism holds. The DUMPER's documented close-range
   limit moved **22 → 24 in** (scored of 4 by distance: 22 **1→0**, 24 **2→3**, 26 and beyond 4/4
-  either side, with the release point identical at 10.69 in out / z 14.00) — a four-ball volley's
+  either side, with the release point identical at 10.69 in out / z 14.00; 23 since patch 17) — a four-ball volley's
   own in-flight collisions resolve differently once there is no roof to meet, at the range where
   the volley is marginal anyway.
   **AND A POLLEN CAN LAND ON THE REAL DECK NOW**, which the prism made impossible to see. It RESTS
@@ -2083,8 +2094,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - ⚠️ **`bbMuzzleLocal(pitch)` (`robot.ts`) IS THE ONE MUZZLE, AND `scene/renderRobots.ts` IMPORTS
     IT.** The shooter's whole dimension chain lives in `config.ts` now — it used to be private to
     the renderer, which is exactly how the picture and the physics disagreed for five rounds. A hood
-    on an axle pivot moves its own lip, so the release is no longer a flat `BB_LAUNCH_Z0`: it is
-    9.634 in level, 8.466 at 57.6° and 7.554 at the 80° cap, and it retreats along the heading as it
+    on an axle pivot moves its own lip, so the release is no longer a flat `BB_LAUNCH_Z0`: on the low
+    deck it is 9.634 in level, 8.466 at 57.6° and 7.554 at the 80° cap (`bbMuzzleZ` adds `bbBodyLift`), and it retreats along the heading as it
     drops. Same "one predictor, two drawings" rule the shot path follows, and the RENDER lane proves
     the drawn lip sits on the sim's muzzle at every pitch rather than assuming it.
   - ⚠️ **THE LOCAL ROBOT'S PREDICTED CHASSIS HAS AN OPEN MOUTH** (owner, 2026-09-24: full hopper,
@@ -2167,9 +2178,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     them all four, 70 of 112 elements**, against the stagger's 20 of 28 poses. The row at 22 in is
     the honest near edge — the bottom row's arc clips the HIVE structure below the opening while
     the top row goes over it.
-  - ⚠️ **A DUMPER HAS NO HOOD AND ITS RELEASE IS STILL FLAT.** `BB_LAUNCH_Z0` is a tipping tray's
-    lip; it does not swing about a flywheel axle. `bbLobThrow`, `bbDumpSolution` and `bbLaunch`'s
-    dumper branch all still read it directly, and the ROBOT lane has a leak guard: a dumper's release
+  - ⚠️ **A DUMPER HAS NO HOOD AND ITS RELEASE IS STILL FLAT.** `bbDumpZ` is a tipping tray's lip
+    (`BB_LAUNCH_Z0` up on the upper body); it does not swing about a flywheel axle. `bbDumpSolution`,
+    `bbDumpCluster` and `bbLaunch`'s dumper branch read it, and the ROBOT lane has a leak guard: a dumper's release
     stays flat at every pitch while a turret on the same chassis follows its hood down.
   - ⚠️ **THE BOX TUBE IS A VERTICAL TWO-STAGE SLIDE WITH A CLAW, NOT A TELESCOPING ARM** (owner,
     2026-09-22: "Offset boxtube still looks extremely weird"; four earlier reports on the same part:
@@ -2202,8 +2213,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     draws the same boxes (`bbBoxTubeStowedBoxes`) and snaps between the two end poses; the builder
     schematic draws the folded tower and the ring.
     ⚠️ **THE STOWED TOWER IS A COLLIDER** (`bbBoxTubeEnvelopes`, two boxes, like a dumper's): it
-    stands 7 in above the deck and every drawn vertex of it is inside the compound, top ≤ 11.90 ≤
-    `BB3_HEIGHT_MIN`. The deployed part above the stowed top exists only while the robot is parked
+    stands 7 in above the deck and every drawn vertex of it is inside the compound, top ≤ 11.90,
+    under the lowest robot (`BB3_HEIGHT_MIN`). The deployed part above the stowed top exists only while the robot is parked
     on a flower and is drawn outside the collider, the dumper mid-throw's bargain.
     Placement is still a proximity action; nothing here is written to the world.
   - **The hood's own feed mouth rotates away from the feed at elevation**, which is why the wrap is
@@ -2909,8 +2920,8 @@ one) and EASY stood idle for 113 s of 150. Head to head now, 12 seeded 2v2s each
   measurement (`--vs hard:easy`, `--builds <key>`, `--physics 2d`); `npm run test:ai` is the
   statistical tier ordering, a RATCHET — read `BB_AI_WIN_RATE_FLOOR`'s comment before changing it.
 
-**R102, the STOW HEIGHT and the DEPLOY LATCH** (plan §3.3). R105.A's 29 in is the EXPANDED height
-(`BB3_HEIGHT_MAX`); R102 limits the STARTING CONFIGURATION to an 18-in cube (`BB3_STOW_MAX`). A
+**R102, the STOW HEIGHT and the DEPLOY LATCH** (plan §3.3). R105.A allows 29 in EXPANDED, and the dial
+stops at 18 (`BB3_HEIGHT_MAX`); R102 limits the STARTING CONFIGURATION to an 18-in cube (`BB3_STOW_MAX`). A
 build over the cube is modelled as folding to exactly it (`bbStowHeightIn`), because `RobotSpec`
 carries no `stowHeightIn` field yet — adding one is a `src/types.ts` edit plus a carry-across in the
 shared `coerceSpec`, and until then a DECLARED value is read structurally so the rule binds the day
@@ -3221,7 +3232,8 @@ positions.
   centred on the placed lip at the placed height (`bbDumpZ`, 6–18) with no clearance push; the
   Box Tube reaches `BB_PLACE_REACH` out of the hull from its placed base (`importPlacePoint`, the
   same call in `bbLiftPlaceLocal`).
-- **Height**: `heightIn` is `imported.heightIn` rounded UP onto the 12–18 dial, with no stow height
+- **Height**: `heightIn` is `imported.heightIn` rounded UP to a whole inch in 12–18 (the dial's own floor is 14, which
+  is what a standard launcher needs under it), with no stow height
   (the CAD is the starting configuration, already inside R102's cube).
 - **3D is the CAD bands** (`import3dShapes`): per band, below `BB3_MOUTH_SLOT_Z` the 2D carve
   (chassis + plates) with a `GROUP_POCKET` filler per mouth, above it the whole band (a band wholly

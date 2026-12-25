@@ -495,9 +495,9 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
    *
    * ⚠️ It is deliberately not hardware and it is deliberately not in `buildRobotGroup`. The first
    * answer to "robot is way too tall for no apparent reason" put a solid two-post mast at the
-   * declared height on the robot itself, which is the same complaint in a thinner shape. A robot's
-   * visual height is whatever its mechanisms reach; `heightIn` is a COLLIDER extent (R105.A's
-   * sizing volume), so the one place it is shown is the panel where a player is dragging the
+   * declared height on the robot itself, which is the same complaint in a thinner shape. A standard
+   * robot is drawn as tall as it says (`bbBodyLift`); the box shows the whole sizing volume, and
+   * the one place it is shown is the panel where a player is dragging the
    * dial, drawn as a dashed envelope nobody could mistake for a part. The match view shows
    * nothing. `bbDeployedHeightIn` is the same resolver the rule reads, so the Stowed toggle —
    * which hands this scene a spec whose `heightIn` IS the stow height — moves the envelope free.
