@@ -4,6 +4,11 @@ import {
   BB_BOX_TUBE_SECTIONS,
   BB_BOX_TUBE_WALL,
   BB_HOOD_DEFAULT_DEG,
+  BB_INTAKE_ARM_INSET,
+  BB_INTAKE_ARM_T,
+  BB_INTAKE_ROLLER_BACK,
+  BB_INTAKE_ROLLER_R,
+  BB_INTAKE_VECTOR_FRAC,
   BB_LAUNCH_LINE_FRAC,
   BB_LAUNCH_PLATE_GAP,
   BB_LAUNCH_PLATE_OVERHANG,
@@ -19,7 +24,7 @@ import { useImportedTopUrl } from '../../ui/useImportedAssets';
 import { BB_INTAKE_LABELS, BB_MODE_LABELS } from './labels';
 import { BB_PLACE_MARK_R, bbBoxTubeGlyph } from './parts';
 import { EDGE_ANGLE, EDGE_DIR, EDGE_PERP, type BbMountPos, bbMouthFrame, bbShooterEdgeOf, edgeGeom, turretLocal, turretRadius } from './mounts';
-import { dumperFrame } from './drawRobot';
+import { bbRollerLines, dumperFrame } from './drawRobot';
 import { bbFixedFacing, bbFixedLocal } from './robot';
 import { bbFootprint, bbMouths, bbPlacePointLocal } from './robot';
 
@@ -140,50 +145,34 @@ export function BiobuzzRobotPreview({
   const deg = (rad: number): number => (rad * 180) / Math.PI;
 
   /**
-   * INTAKE — the same sweeper the match renderer draws (`drawBiobuzzIntake`), in SVG: two side
-   * plates bolted at the frame line, a roller across the tip, and a transfer roller at the
-   * frame when the mouth is deep enough. Authored through `bbMouthFrame`, so the preview and
+   * INTAKE — the same sweeper the match renderer draws (`drawBiobuzzIntake`), in SVG: two thin side
+   * plates, the brace, the roller with its vectored ends, and a second roller at the frame when the
+   * mouth is deep enough. Authored through `bbMouthFrame`, so the preview and
    * the sprite are one mechanism drawn twice.
    */
-  const roller = (cx: number, spanHalf: number, dia: number, key: string) => {
-    const flaps = Math.max(3, Math.round((spanHalf * 2) / 2.3));
-    return (
-      <g key={key}>
-        <rect
-          x={cx - dia / 2}
-          y={-spanHalf}
-          width={dia}
-          height={spanHalf * 2}
-          rx={dia * 0.42}
-          fill={COLORS.mat}
-          stroke={stroke}
-          strokeWidth={0.22}
-        />
-        {Array.from({ length: flaps }, (_, i) => {
-          const y = -spanHalf + 0.45 + ((i + 0.5) * (spanHalf * 2 - 0.9)) / flaps;
-          return (
-            <line
-              key={i}
-              x1={cx - dia * 0.3}
-              y1={y - 0.3}
-              x2={cx + dia * 0.3}
-              y2={y + 0.3}
-              stroke={stroke}
-              strokeWidth={0.18}
-              opacity={0.9}
-            />
-          );
-        })}
-      </g>
-    );
-  };
+  const roller = (cx: number, spanHalf: number, dia: number, key: string, vectored = 0) => (
+    <g key={key}>
+      <rect
+        x={cx - dia / 2}
+        y={-spanHalf}
+        width={dia}
+        height={spanHalf * 2}
+        rx={dia * 0.25}
+        fill={COLORS.mat}
+        stroke={stroke}
+        strokeWidth={0.22}
+      />
+      {bbRollerLines(spanHalf, dia / 2, 1.15, vectored).map(([x1, y1, x2, y2], i) => (
+        <line key={i} x1={cx + x1} y1={y1} x2={cx + x2} y2={y2} stroke={stroke} strokeWidth={0.18} opacity={0.9} />
+      ))}
+    </g>
+  );
   const intakeEl = mouths.length ? (
     <g transform={ROBOT_FRAME}>
       {mouths.map((m) => {
         const f = bbMouthFrame(m, len / 2, w / 2);
-        const outer = f.depth - 0.95;
-        const inner = f.rail - 0.2;
-        const deep = f.depth - f.rail > 2.2;
+        const span = f.half - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T - 0.2;
+        const deep = f.depth - f.rail > 4.25;
         return (
           <g key={m.edge} transform={`translate(${f.ox},${f.oy}) rotate(${deg(f.rot)})`}>
             {/* the open throat, neutral: the builder has no run/idle state to colour */}
@@ -191,17 +180,25 @@ export function BiobuzzRobotPreview({
             {[1, -1].map((sg) => (
               <rect
                 key={sg}
-                x={f.rail - 0.6}
-                y={sg > 0 ? f.half - 0.55 : -f.half}
-                width={f.depth - f.rail + 0.6}
-                height={0.55}
-                rx={0.2}
+                x={f.rail}
+                y={sg > 0 ? f.half - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T : BB_INTAKE_ARM_INSET - f.half}
+                width={f.depth - f.rail}
+                height={BB_INTAKE_ARM_T}
                 fill={stroke}
                 opacity={0.75}
               />
             ))}
-            {deep ? roller(inner, f.half - 1.35, 0.8, 'in') : null}
-            {roller(outer, f.half - 0.75, 1.5, 'out')}
+            <rect
+              x={f.depth - 0.42}
+              y={BB_INTAKE_ARM_INSET - f.half}
+              width={0.42}
+              height={(f.half - BB_INTAKE_ARM_INSET) * 2}
+              rx={0.12}
+              fill={stroke}
+              opacity={0.75}
+            />
+            {deep ? roller(f.rail + 0.77, span, 1.24, 'in') : null}
+            {roller(f.depth - BB_INTAKE_ROLLER_BACK, span, 2 * BB_INTAKE_ROLLER_R, 'out', BB_INTAKE_VECTOR_FRAC * f.half)}
             {/* ARCHETYPE EXTRAS — same numbers as `drawBiobuzzIntakeReach` in `drawRobot.ts`,
                 the sweeper's rest state only: this preview has no `RobotState` to ease a ramp
                 toggle against, so a `ramp` build always shows FOLDED. */}

@@ -664,12 +664,12 @@ export const BB_FRONT_ARROW_HALF = 3.0;
 /** 3D ONLY: how far the two end bars stand above the deck, and how thick the extruded deck arrow
  *  is (in). The bars are deliberately TALL enough to break the chassis silhouette from a chase
  *  camera — flush with the deck they were invisible from behind, which is the view a driver
- *  spends the match in. 1.8 puts the top at 6.4, clear of the 5.3 (`BB3_CHASSIS_TOP_Z`) the whole
- *  LOW BODY is drawn under, so a sweeper roller at either end cannot hide the mark on that end —
- *  measured from offscreen captures, 1.1 sat inside the roller's own envelope and a `frontback`
- *  build, which is the symmetric case the report is about, hid BOTH marks from a chase camera.
+ *  spends the match in. 1.3 puts the top at 5.9, clear of the 5.3 (`BB3_CHASSIS_TOP_Z`) the whole
+ *  LOW BODY is drawn under, so a sweeper roller at either end cannot hide the mark on that end: 1.1
+ *  sat inside the roller's own envelope, and a `frontback` build hid BOTH marks from a chase camera.
+ *  It was 1.8 until 2026-12-25, which read as a wall across the deck rather than a bar.
  *  Neither is a collider; see `buildFrontMarks`. */
-export const BB_END_BAR_H = 1.8;
+export const BB_END_BAR_H = 1.3;
 export const BB_FRONT_ARROW_T = 0.12;
 
 /**

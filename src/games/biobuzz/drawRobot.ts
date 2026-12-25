@@ -36,13 +36,15 @@ import {
   BB_POLLEN_R,
   BB_RAMP_BAR_E,
   BB_RAMP_PIVOT_BACK,
-  BB_SIDE_ROLLER_BOSS_R,
   BB_SIDE_ROLLER_HUB_R,
   BB_SIDE_ROLLER_OUT,
   BB_SIDE_ROLLER_R,
-  BB_SIDE_ROLLER_YOKE_BACK,
-  BB_SIDE_ROLLER_YOKE_W,
-  bbSideRollerYokeY,
+  bbSideRollerMount,
+  BB_INTAKE_ARM_INSET,
+  BB_INTAKE_ARM_T,
+  BB_INTAKE_ROLLER_BACK,
+  BB_INTAKE_ROLLER_R,
+  BB_INTAKE_VECTOR_FRAC,
   BB_TURRET_PITCH_MAX,
   BB_TURRET_PITCH_MIN,
   bbHopperCap,
@@ -130,6 +132,25 @@ const liveLine = (on: boolean, alpha = 0.9): string =>
  * compliant FLAPS along its length and a bearing at each end. `spanHalf` is the barrel's
  * half-length, `dia` its diameter.
  */
+/** the lines on a drawn roller seen from above (x out of the mouth, y along the shaft), as segments:
+ *  the joints between wheels `pitch` apart, and slanted rubber over the `vectored` inches at each end,
+ *  its outer end the one further back. Shared by the sprite and the builder's plan. */
+export function bbRollerLines(spanHalf: number, rh: number, pitch: number, vectored: number): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [];
+  const mid = spanHalf - vectored;
+  const n = Math.max(2, Math.round((2 * mid) / pitch));
+  for (let i = vectored ? 0 : 1; i <= (vectored ? n : n - 1); i++) {
+    const y = -mid + (2 * mid * i) / n;
+    out.push([-rh * 0.8, y, rh * 0.8, y]);
+  }
+  const m = Math.round(vectored / 0.8);
+  for (let i = 0; i < m; i++) for (const s of [1, -1]) {
+    const y = mid + ((i + 0.5) * vectored) / m;
+    out.push([rh * 0.75, s * (y - 0.4), -rh * 0.75, s * (y + 0.4)]);
+  }
+  return out;
+}
+
 function drawRoller(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -137,33 +158,33 @@ function drawRoller(
   dia: number,
   on: boolean,
   accent: string,
-  flapEvery = 2.3,
+  pitch = 1.15,
+  vectored = 0,
 ): void {
   const rh = dia / 2;
   const g = ctx.createLinearGradient(cx - rh, 0, cx + rh, 0);
   g.addColorStop(0, RUBBER_LO);
-  // the lit crown carries the cosmetic accent — see `games/chain/drawRobot.ts`'s twin
-  g.addColorStop(0.42, tintColor(RUBBER_HI, accent, 0.5));
+  // rubber stays rubber whatever the accent, which is on the printed end caps below (2026-12-25)
+  g.addColorStop(0.42, RUBBER_HI);
   g.addColorStop(0.75, '#2a3240');
   g.addColorStop(1, RUBBER_LO);
   ctx.fillStyle = g;
   roundRect(ctx, cx - rh, -spanHalf, dia, spanHalf * 2, rh * 0.85);
   ctx.fill();
-  // compliant flaps — the angled lugs that actually drag a POLLEN in. Deliberately FAINT: at
-  // 8 px/inch a bold hatch across a full-width roller turns into a barber pole and swallows
-  // the shape it is meant to describe.
+  // the wheels on it: a plain one's joint is a line across, and `vectored` in of each end the wheels'
+  // slanted rubber, seen from above, where it leans the way that walks an element to the middle.
+  // Deliberately FAINT: at 8 px/inch a bold hatch across a full-width roller turns into a barber pole
+  // and swallows the shape it is meant to describe.
   ctx.strokeStyle = on ? 'rgba(34,197,94,0.34)' : 'rgba(190,205,220,0.22)';
   ctx.lineWidth = Math.min(0.18, rh * 0.22);
-  const n = Math.max(3, Math.round((spanHalf * 2) / flapEvery));
-  for (let i = 0; i < n; i++) {
-    const y = -spanHalf + 0.45 + ((i + 0.5) * (spanHalf * 2 - 0.9)) / n;
-    ctx.beginPath();
-    ctx.moveTo(cx - rh * 0.6, y - 0.3);
-    ctx.lineTo(cx + rh * 0.6, y + 0.3);
-    ctx.stroke();
+  ctx.beginPath();
+  for (const [x0, y0, x1, y1] of bbRollerLines(spanHalf, rh, pitch, vectored)) {
+    ctx.moveTo(cx + x0, y0);
+    ctx.lineTo(cx + x1, y1);
   }
-  // bearings at both ends of the shaft — a roller has to be held up by something
-  ctx.fillStyle = ALU;
+  ctx.stroke();
+  // its printed end caps, on the shaft that holds it up
+  ctx.fillStyle = tintColor(ALU, accent, 0.5);
   for (const s of [1, -1] as const) {
     ctx.beginPath();
     ctx.arc(cx, s * (spanHalf - 0.1), Math.min(0.36, rh * 0.45), 0, TAU);
@@ -400,9 +421,9 @@ function drawFrontBack(ctx: CanvasRenderingContext2D, spec: RobotSpec): void {
  * ends). THE DRAWN MECHANISM IS THE GRAB AREA: it fills exactly one `bbMouths` rect, the same
  * rect the capture test uses.
  *
- * Built like the real thing rather than filled in like a paddle: two SIDE PLATES bolted to the
- * frame, an outer ROLLER on a shaft at the tip, an inner (transfer) roller at the frame line
- * when the mouth is deep enough, and the BELTS linking them along the plates. The throat
+ * Built like the real thing rather than filled in like a paddle: two thin SIDE PLATES bolted to the
+ * frame's face (above the elements: the mouth's ends are open under them), the ROLLER with its
+ * vectored end wheels, and the brace. The numbers are the 3D scene's (`config.ts`). The throat
  * between the plates stays OPEN — you can see the mat through it, which is what an intake
  * looks like from above and what makes it read as a mouth rather than a wall.
  */
@@ -428,38 +449,34 @@ function drawBiobuzzIntake(ctx: CanvasRenderingContext2D, r: RobotState, on: boo
     ctx.strokeStyle = 'rgba(210,224,240,0.35)';
     ctx.lineWidth = 0.16;
     for (const s of [1, -1] as const) {
-      const y = s > 0 ? h - 0.55 : -h;
-      roundRect(ctx, f.rail - 0.6, y, d - f.rail + 0.6, 0.55, 0.2);
+      const y = s > 0 ? h - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T : BB_INTAKE_ARM_INSET - h;
+      ctx.beginPath();
+      ctx.rect(f.rail, y, d - f.rail, BB_INTAKE_ARM_T);
       ctx.fill();
       ctx.stroke();
     }
 
     // THE FRONT BRACE, tying the two plates at the tip (owner, 2026-09-19: "add a bracing across
     // the two intake plates in the front"). The same part the 3D scene draws
-    // (`robot:intake:brace:*`) and the same thing the collider's lintel + pocket filler are, so
-    // the map, the 3D view and the solve all show one closed rectangular front instead of a fork.
-    // From above it is simply a bar: the height it clears an element at is the side view's story.
-    roundRect(ctx, d - 0.55, -h, 0.55, h * 2, 0.18);
+    // (`robot:intake:brace:*`) and the same thing the collider's lintel is. From above it is simply a
+    // bar: the height it clears an element at is the side view's story.
+    roundRect(ctx, d - 0.42, BB_INTAKE_ARM_INSET - h, 0.42, (h - BB_INTAKE_ARM_INSET) * 2, 0.12);
     ctx.fill();
     ctx.stroke();
 
-    const outer = d - 0.95; // roller axis, a shade inside the tip
-    const inner = f.rail - 0.2; // transfer roller, right at the frame line
-    const deep = d - f.rail > 2.2; // a shallow mouth gets ONE roller, not two crammed together
-
-    if (deep) {
-      // BELTS between the two rollers, run along the inside of each plate
+    // a smaller roller behind it on a mouth deep enough for one (reach 5), belted to the first
+    const outer = d - BB_INTAKE_ROLLER_BACK;
+    const span = h - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T - 0.2;
+    if (d - f.rail > 4.25) {
       ctx.strokeStyle = 'rgba(190,205,220,0.22)';
       ctx.lineWidth = 0.18;
-      for (const s of [1, -1] as const) {
-        ctx.beginPath();
-        ctx.moveTo(inner, s * (h - 0.78));
-        ctx.lineTo(outer, s * (h - 0.78));
-        ctx.stroke();
-      }
-      drawRoller(ctx, inner, h - 1.35, 0.8, on, accent, 3.2);
+      ctx.beginPath();
+      ctx.moveTo(f.rail + 0.77, -span);
+      ctx.lineTo(outer, -span);
+      ctx.stroke();
+      drawRoller(ctx, f.rail + 0.77, span, 1.24, on, accent);
     }
-    drawRoller(ctx, outer, h - 0.75, 1.5, on, accent);
+    drawRoller(ctx, outer, span, 2 * BB_INTAKE_ROLLER_R, on, accent, 1.15, BB_INTAKE_VECTOR_FRAC * h);
     ctx.restore();
   }
 }
@@ -542,39 +559,20 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
         // AT THE EDGE (owner, 2026-09-20), not the centreline; an IMPORT's inside its own hull
         const y = s * wheelV[s === 1 ? 0 : 1];
         const x = tip + BB_SIDE_ROLLER_OUT;
-        // ⚠️ **A REAR YOKE, AND IT MAY NOT COVER THE WHEEL** (owner, 2026-09-21, rejecting the
-        // housed draft this replaces: "The side rollers are rendered as being covered and still
-        // sticking out a ton. It cant be covered fully because it needs to actually touch the
-        // balls"). That draft capped the wheel with a plate on the WHEEL'S OWN RADIUS, which in
-        // plan is the whole wheel. The yoke is the same one `scene/renderRobots.ts` builds: a
-        // narrow strap from the side arm's rail to the AXLE, ending in a bearing boss, with
-        // nothing drawn forward of the axle line except that boss.
-        const backX = x - BB_SIDE_ROLLER_YOKE_BACK;
-        const armY = s * bbSideRollerYokeY(f.half);
-        // the DIAGONAL strap, rail to axle, then the bearing BOSS — the same two parts, at the
-        // same places, `scene/renderRobots.ts` builds. Drawn as a plain quad rather than a
-        // rounded rect because it is not axis-aligned: the rail sits further outboard than the
-        // axle, and a bar parallel to the rail would never reach it.
-        const nx = (y - armY) / Math.hypot(x - backX, y - armY);
-        const ny = -(x - backX) / Math.hypot(x - backX, y - armY);
-        const hwid = BB_SIDE_ROLLER_YOKE_W / 2;
+        // the MOUNT, the same plate the 3D scene bolts under the brace: past the tip line it is within
+        // `BB_SIDE_ROLLER_BOSS_R` of the axis, and it is drawn UNDER the wheel here, so the tread
+        // is never covered (owner, 2026-09-21: "It cant be covered fully because it needs to
+        // actually touch the balls")
         ctx.fillStyle = 'rgba(152,163,178,0.32)';
         ctx.strokeStyle = ALU;
         ctx.lineWidth = 0.14;
         ctx.beginPath();
-        ctx.moveTo(backX + nx * hwid, armY + ny * hwid);
-        ctx.lineTo(x + nx * hwid, y + ny * hwid);
-        ctx.lineTo(x - nx * hwid, y - ny * hwid);
-        ctx.lineTo(backX - nx * hwid, armY - ny * hwid);
+        bbSideRollerMount(tip, x, y, s * (f.half - BB_INTAKE_ARM_INSET)).forEach(([a, b], i) => void (i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)));
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(x, y, BB_SIDE_ROLLER_BOSS_R, 0, TAU);
-        ctx.fill();
-        ctx.stroke();
         // the wheel itself — hub and lugged tread, the same two parts the 3D wheel is built from
-        // and the same rubber shading the sweeper's own roller wears. Drawn AFTER the yoke, so
+        // and the same rubber shading the sweeper's own roller wears. Drawn AFTER the mount, so
         // the tread is never under it.
         ctx.fillStyle = on ? RUBBER_HI : RUBBER_LO;
         ctx.beginPath();
@@ -583,8 +581,8 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
         ctx.strokeStyle = 'rgba(210,224,240,0.35)';
         ctx.lineWidth = 0.12;
         ctx.stroke();
-        // the LUGS: twelve radial ticks from the hub out to the tread, the plan-view of the same
-        // 12 facets the 3D tread is lugged into (`sideRollerTreadGeometry`).
+        // the LUGS: twelve radial ticks from the hub out to the tread, the plan view of the 3D
+        // tread's grooves.
         ctx.strokeStyle = on ? 'rgba(34,197,94,0.38)' : 'rgba(190,205,220,0.26)';
         ctx.lineWidth = 0.1;
         ctx.beginPath();
@@ -605,7 +603,7 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
       // ON the pivot line: the "folded bar across the mouth, over the roller" IS this outline's
       // own resting state, not a second drawing.
       const frac = bbRampEaseFrac(r, world);
-      const railY = f.half - 0.7; // just inside the side plates (`h − 0.55` is their inner face)
+      const railY = f.half - 0.93; // the sim's rail
       const pivotX = tip - BB_RAMP_PIVOT_BACK;
       // the crossbar is drawn where the rails' tips stand in PLAN at this pose (`bbRampPlanReach`):
       // on the pivot line folded, at exactly `tip + BB_RAMP_OUT` deployed (where the 3D scene and

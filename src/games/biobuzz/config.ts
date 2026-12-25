@@ -1193,11 +1193,10 @@ export const BB_FLOWER_BITE = 0.5;
  * this section, which kept 1.90 and answered the complaint with packaging alone: "The side
  * rollers are rendered as being covered and still sticking out a ton. It cant be covered fully
  * because it needs to actually touch the balls"). That draft capped each wheel with a retainer
- * plate on the wheel's OWN radius — in plan, the whole wheel. It is a REAR YOKE now: a strap
- * above and a strap below, both running diagonally from the side arm's rail to the AXLE and
- * stopping there in a `BB_SIDE_ROLLER_BOSS_R` bearing boss, with nothing drawn forward of the
- * axle line except that boss and **223° of tread** left visible from every angle, full height.
- * The wheel itself is a hub with a lugged compliant tread. Both renderers build it and the RENDER
+ * plate on the wheel's OWN radius — in plan, the whole wheel. It hangs from its
+ * own motor under a plate bolted beneath the front brace now (`bbSideRollerMount`), with nothing
+ * drawn beside it, below it, or past the tip line outside a `BB_SIDE_ROLLER_BOSS_R` boss above it.
+ * The wheel itself is a hub with a ribbed compliant tread. Both renderers build it and the RENDER
  * lane measures the open arc off the built meshes' own vertices rather than trusting the numbers.
  */
 export const BB_SIDE_ROLLER_R = 1.5;
@@ -1215,49 +1214,48 @@ export const BB_SIDE_ROLLER_OUT = 0.15;
  * old 1.90 that costs neither retrieval population anything measurable — see this section's own
  * header for the two sweeps that fix both ends. */
 export const BB_SIDE_ROLLER_PROTRUDE = BB_SIDE_ROLLER_OUT + BB_SIDE_ROLLER_R;
-/** the yoke's own sheet (in): the plate above the wheel and the plate under it, both cantilevered
- * off the side arm's rail and stopping at the AXLE. The BOTTOM plate is what sets this — it has
- * to fit between the wheel's underside (`BB_SIDE_ROLLER_Z − H/2` = 0.5) and the FLOWER's lower
- * ring plate rim (0.354 in, the one thing at that height the module drives over), which leaves
- * 0.146 in; 0.12 is the nearest real sheet with clearance left (0.026 in). */
+/** the wheel's mount (in): a flat plate bolted under the front brace and the side plate's nose, its top
+ * at the mouth's slot (`BB3_MOUTH_SLOT_Z`), so it is under the FLOWER's upper plate (3.904). */
 export const BB_SIDE_ROLLER_PLATE_T = 0.12;
-/** how far BACK along the side arm the yoke's plates run from the wheel's axis (in) — far enough
- * inboard of the arm's own nose that the module reads as bolted along the rail rather than hung
- * off its end. Drawing only; nothing in the sim reads it. */
-export const BB_SIDE_ROLLER_YOKE_BACK = 2.4;
 /**
- * ⚠️ **THE BRACKET IS A REAR YOKE AND IT MAY NOT COVER THE WHEEL** (owner, 2026-09-21, rejecting
- * the housed module: "The side rollers are rendered as being covered and still sticking out a
- * ton. It cant be covered fully because it needs to actually touch the balls"). The plates run
- * from the arm to the AXLE and stop there in a bearing BOSS of this radius; nothing is drawn
- * forward of the axle line except that boss, and nothing caps the wheel's radius. The yoke STRAP
- * is `BB_SIDE_ROLLER_YOKE_W` wide and rides on the arm rail's own centreline, which is what keeps
- * the working arc open: MEASURED off the rail's `armY` on the default chassis, the strap first
- * occludes the wheel from above at **111.6°** off the outward direction, so **223°** of tread —
- * the whole forward and outboard working arc — is visible from every angle, full height. A
- * 0.9-wide strap (the first draft) starts occluding at 90° and leaves only 180°.
+ * ⚠️ **NOTHING MAY COVER THE WHEEL** (owner, 2026-09-21, rejecting the housed module: "The side
+ * rollers are rendered as being covered and still sticking out a ton. It cant be covered fully because
+ * it needs to actually touch the balls"). Past the tip line the mount is within this radius of the
+ * wheel's axis, and so is the motor under it that carries the wheel; nothing is below the wheel or
+ * beside it. (Until 2026-12-25 a yoke held it: a strap over the wheel and a second under it.)
  */
 export const BB_SIDE_ROLLER_BOSS_R = 0.55;
-/** the yoke strap's width (in) — see `BB_SIDE_ROLLER_BOSS_R` for the 223°-of-tread measurement
- * this number is chosen by. */
-export const BB_SIDE_ROLLER_YOKE_W = 0.5;
-/**
- * how far inboard of the mouth's lateral edge the yoke strap rides (in): the side ARM RAIL's own
- * centreline, `BB_INTAKE_ARM_INSET` (`BB_PLATE_T` 0.22 + 0.06) plus half a rail (`INTAKE_RAIL_T`
- * 0.5). Both of those live in `scene/renderRobots.ts`, which `drawRobot.ts` may not import (the
- * lazy-chunk boundary the RENDER lane enforces), so the ONE number both drawings place the yoke
- * by lives here instead of being typed twice — the same treatment `bbSideRollerY` gets, and the
- * RENDER lane asserts it against the 3D arm's own `armY` rather than trusting it.
- */
-export const BB_SIDE_ROLLER_YOKE_INSET = 0.53;
-/** the yoke strap's own y off the mouth's centreline, for a mouth of half-width `mouthHalf` (in).
- * ONE placement, read by the 3D scene, the 2D sprite and the checks. */
-export function bbSideRollerYokeY(mouthHalf: number): number {
-  return mouthHalf - BB_SIDE_ROLLER_YOKE_INSET;
+/** the mount's outline (x, y) in the mouth's frame, for the wheel at (`x`, `y`) and the side plate's
+ * outer face at `e` (signed): the 3D plate and the 2D one */
+export function bbSideRollerMount(tip: number, x: number, y: number, e: number): [number, number][] {
+  const s = Math.sign(e);
+  const r = BB_SIDE_ROLLER_BOSS_R;
+  const p: [number, number][] = [
+    [tip - 0.42, e],
+    [tip - 0.42, y - s * 1.1],
+    [tip - 0.05, y - s * 1.1],
+    [x + r * 0.3, y - s * r * 0.95],
+    [x + r * 0.95, y - s * r * 0.3],
+    [x + r * 0.95, y + s * r * 0.3],
+    [x + r * 0.3, y + s * r * 0.95],
+    [tip - 0.05, e],
+  ];
+  return s > 0 ? p.reverse() : p;
 }
+/**
+ * THE DRAWN INTAKE'S OWN NUMBERS (in), which the 3D scene, the 2D sprite and the builder's plan all
+ * read: the roller's radius and its axis behind the tip line; the side plates' outer faces in from the
+ * mouth's edge and their thickness; and the share of each half of the mouth its vectored end wheels
+ * take, the sim's own (an element there is walked in to the middle). Drawing only.
+ */
+export const BB_INTAKE_ROLLER_R = 1.15;
+export const BB_INTAKE_ROLLER_BACK = 1.7;
+export const BB_INTAKE_ARM_INSET = 0.28;
+export const BB_INTAKE_ARM_T = 0.25;
+export const BB_INTAKE_VECTOR_FRAC = 0.28;
 /** the wheel's own HUB radius (in): a moulded centre with the compliant tread lugged round it,
- * the same hub-and-lug language the sweeper's barrel uses. Drawing only — the SOLID is the full
- * `BB_SIDE_ROLLER_R` cylinder, and the drawn lugs' outer corners land exactly on it. */
+ * Drawing only — the SOLID is the full `BB_SIDE_ROLLER_R` cylinder, and the drawn tread's extremes
+ * land exactly on it. */
 export const BB_SIDE_ROLLER_HUB_R = 0.62;
 /** how far INBOARD of the mouth's lateral edge a wheel's axis sits (in): its own radius plus a
  * 0.1-in clearance to the side arm's plane. */
@@ -1418,9 +1416,10 @@ export const BB_RAMP_PIVOT_BACK = 2.0;
  * end into its bearing — a rail through an axle, at every width. On the shaft, the rail's eye IS
  * the bearing: nothing crosses anything, and every point of the blade stays 4.9 in from the axle
  * at EVERY swing angle, clear of the 2.0-in flap sweep without shortening the deck. It is how a
- * real over-the-roller ramp is carried. `BB3_MOUTH_SLOT_Z + 0.9` is `scene/renderRobots.ts`'s
- * `BB_ROLLER_Z` (the RENDER lane pins the two together); spelled from `BB_NECTAR_R` because
- * `BB3_MOUTH_SLOT_Z` is declared further down this file. The rails get steeper (18.7° → 36°) and
+ * real over-the-roller ramp is carried. (The drawn
+ * roller has stood 0.3 in forward of and 0.3 above this pivot since 2026-12-25, smaller and round, and
+ * the drawn arms turn on studs outside the side plates; nothing here moved.) Spelled from `BB_NECTAR_R`
+ * because `BB3_MOUTH_SLOT_Z` is declared further down this file. The rails get steeper (18.7° → 36°) and
  * longer (5.8 → 6.9 in), so a folded ramp stands 11.4 in tall, still inside R102's cube.
  */
 export const BB_RAMP_PIVOT_Z = 2 * BB_NECTAR_R + 0.9;

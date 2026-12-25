@@ -1,6 +1,6 @@
 import * as THREE from 'three';
+import { loadOptionalChunk } from '../../../optionalChunks';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { environmentDef, environmentDefFor, type EnvironmentDef, type EnvironmentLook } from '../graphics/environments';
 import type { EnvironmentId } from '../graphics/settings';
 
@@ -20,8 +20,8 @@ import type { EnvironmentId } from '../graphics/settings';
  *                 never otherwise. It is `HDRLoader` and NOT `RGBELoader`: three 0.186 renamed
  *                 it and the old name now logs a deprecation warning on every load, which is a
  *                 line of console noise a player would see for picking a setting. Same loader,
- *                 same `.hdr` parser, same few KB in this chunk — which is already the thing a
- *                 2D player never downloads.
+ *                 same `.hdr` parser. It is a chunk of its own too (2026-12-25), fetched with the
+ *                 first HDRI: one environment of the list is one.
  *   CACHED      — twice over. Poly Haven's CDN answers `Cache-Control: max-age=14400`, so a
  *                 re-pick inside four hours is a memory-cache hit; and this loader keeps the
  *                 generated PMREM per id for the life of the scene, so switching back and forth
@@ -458,6 +458,7 @@ export function createEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Sc
          */
         let src: THREE.DataTexture;
         try {
+          const { HDRLoader } = await loadOptionalChunk('HDRLoader', () => import('three/examples/jsm/loaders/HDRLoader.js'));
           src = await new HDRLoader().loadAsync(source.url);
         } catch (err) {
           failedHdri.set(id, (failedHdri.get(id) ?? 0) + 1);

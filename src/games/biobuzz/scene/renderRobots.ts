@@ -60,31 +60,30 @@ import {
   BB_HOOD_SIDE_CLEAR,
   BB_HOOD_T,
   BB_HOOD_WRAP,
-  BB_INTAKE_DRAW_IN,
+  BB_INTAKE_ARM_INSET,
+  BB_INTAKE_ARM_T,
+  BB_INTAKE_ROLLER_BACK,
+  BB_INTAKE_ROLLER_R,
   BB_LAUNCH_Z0,
   BB_MOTOR_MOUNT_RIM,
   BB_RAMP_ANGLE,
   BB_BAR_DEPLOY_S,
   BB_RAMP_DECK_Z,
+  BB_RAMP_FLOOR_Z,
   BB_RAMP_IN,
-  BB_RAMP_L,
   BB_RAMP_OUT,
   BB_RAMP_PIVOT_BACK,
   BB_RAMP_PIVOT_Z,
-  BB_RAMP_WEDGE_THICK,
   BB_SIDE_PLATE_BOTTOM_Z,
   BB_SIDE_PLATE_FRONT_X,
   BB_SIDE_PLATE_TOP_Z,
   BB_SIDE_ROLLER_BOSS_R,
   BB_SIDE_ROLLER_H,
-  BB_SIDE_ROLLER_HUB_R,
   BB_SIDE_ROLLER_OUT,
   BB_SIDE_ROLLER_PLATE_T,
   BB_SIDE_ROLLER_R,
-  BB_SIDE_ROLLER_YOKE_BACK,
-  BB_SIDE_ROLLER_YOKE_W,
-  bbSideRollerYokeY,
   BB_SIDE_ROLLER_Z,
+  bbSideRollerMount,
   BB_HOOD_COMPRESSION,
   BB_TURRET_AXLE_Z,
   BB_TURRET_BRACE_R,
@@ -107,7 +106,6 @@ import {
   BB_REAR_INK,
   bbChassisKeepOuts,
   bbEndBarPieces,
-  bbEndBarSegments,
   bbFrontMarks,
   bbRailGaps,
   bbRailSegments,
@@ -333,48 +331,6 @@ function bbPanLength(spec: Pick<RobotSpec, 'length'>): number {
  * shown is the BUILDER turntable, as a dashed measurement outline that is visibly not hardware
  * (`renderPreview.ts`). Do not reintroduce a height indicator here.
  */
-
-/**
- * A FLAT PLATE WITH LIGHTENING HOLES, in the chassis's x–z plane (thickness along y).
- *
- * `ExtrudeGeometry` with `Path` holes is core three.js, so a plate that looks milled costs one
- * extrusion and no dependency. Built in shape space `(u = along, v = up)` and rotated once:
- * `rotateX(+π/2)` maps shape `v → world z` and the extrusion depth `→ world −y`, which is the
- * orientation every caller wants (a side plate standing up along the chassis).
- *
- * `c` breaks every edge (`plateExtrude`); `0`, the default, is the plain extrusion. `keep`, given,
- * drops each hole it answers `false` for (centre `u, v` from the plate's centre, radius `r`).
- */
-function platePlane(along: number, up: number, t: number, holes: number, c = 0, keep?: (u: number, v: number, r: number) => boolean): THREE.ExtrudeGeometry {
-  const hu = along / 2;
-  const hv = up / 2;
-  const r = Math.min(0.6, up * 0.18);
-  const shape = new THREE.Shape();
-  shape.moveTo(-hu + r, -hv);
-  shape.lineTo(hu - r, -hv);
-  shape.quadraticCurveTo(hu, -hv, hu, -hv + r);
-  shape.lineTo(hu, hv - r);
-  shape.quadraticCurveTo(hu, hv, hu - r, hv);
-  shape.lineTo(-hu + r, hv);
-  shape.quadraticCurveTo(-hu, hv, -hu, hv - r);
-  shape.lineTo(-hu, -hv + r);
-  shape.quadraticCurveTo(-hu, -hv, -hu + r, -hv);
-  const holeR = Math.min(up * 0.26, along / (holes * 2.6));
-  if (holes > 0 && holeR > 0.25) {
-    for (let i = 0; i < holes; i++) {
-      const u = -hu + ((i + 0.5) * along) / holes;
-      // `keep` (High's inner plates) leaves solid plate where a motor is bolted on
-      if (keep && !keep(u, 0, holeR)) continue;
-      const path = new THREE.Path();
-      path.absarc(u, 0, holeR, 0, Math.PI * 2, true);
-      shape.holes.push(path);
-    }
-  }
-  const geo = plateExtrude(shape, t, c, 8);
-  geo.rotateX(Math.PI / 2);
-  geo.translate(0, t / 2, 0); // extrusion runs into −y; centre it on the plate's own plane
-  return geo;
-}
 
 /**
  * ⚠️ HOW FAR ONE PART STANDS PROUD OF ANOTHER WHERE THEIR FACES WOULD OTHERWISE SHARE A PLANE (in).
@@ -917,7 +873,7 @@ const WHEEL_LOD: Record<BbWheelDetail, {
  * mechanisms, the inner plates' solid lands where a drive motor bolts on (`bbInnerPlateLands`),
  * the polygon the outer plate's round cuts are drawn with (`SIDE_PLATE_SEGS` — never where they
  * are or what shape: every tier cuts the same round holes, `bbSidePlateCut`), the cap screws
- * (`bbCapFasteners`), how many steps round a round part takes (`roundSeg`), and the hardware in
+ * (`kitChassis.ts`), how many steps round a round part takes (`roundSeg`), and the hardware in
  * the bay under the deck, seen only through an open end (`buildBay`). The machine's outline, its
  * footprint and every part's bounding box are the same on both levels (to a break, or to the
  * radius a coarser polygon fell short of), and so is every colour.
@@ -930,9 +886,9 @@ const WHEEL_LOD: Record<BbWheelDetail, {
  * owner ruled one pocketing for every tier), drawn with fewer points than High's. The pinned table
  * in the RENDER lane holds Low's exact triangle count, so any further change to it is measured.
  */
-const ROBOT_LOD: Record<BbWheelDetail, { chamfer: boolean; fasteners: boolean; bay: boolean }> = {
-  low: { chamfer: false, fasteners: false, bay: false },
-  high: { chamfer: true, fasteners: true, bay: true },
+const ROBOT_LOD: Record<BbWheelDetail, { chamfer: boolean; bay: boolean }> = {
+  low: { chamfer: false, bay: false },
+  high: { chamfer: true, bay: true },
 };
 /** an edge break of `c` on High, none on Low */
 function edgeFor(detail: BbWheelDetail, c: number): number {
@@ -1201,7 +1157,7 @@ function wheelGeometry(r: number, w: number, seg = 14): THREE.CylinderGeometry {
  * axle; `null` for the axle that does not carry one.
  */
 const BUTTERFLY_CLEAR = 0.15;
-function butterflyTraction(spec: RobotSpec, axleX: number): { kind: 'traction' | 'podTraction'; x: number } | null {
+export function butterflyTraction(spec: RobotSpec, axleX: number): { kind: 'traction' | 'podTraction'; x: number } | null {
   const mec = BB_WHEEL_PARTS.mecanum.r;
   const xs = axleXs(spec);
   const inner = Math.min(...xs.map((v) => Math.abs(v))) - mec; // the mecanums' inboard edges, |x|
@@ -1647,10 +1603,9 @@ const BB_DECK_T = 0.26;
  * Box Tube pivot on that side does the same.
  */
 export function bbTopCapSegments(spec: RobotSpec): { a0: number; a1: number }[][] {
-  const hl = spec.length / 2;
   const keep = [...bbChassisKeepOuts(spec), ...intakeArmKeepOuts(spec)];
   return ([1, -1] as const).map((sy) => {
-    return bbRailSegments(-hl, hl, bbRailGaps(keep, 'x', bbTopCapBand(spec, sy), BB_TOP_CAP_Z));
+    return bbRailSegments(...bbCapSpan(spec), bbRailGaps(keep, 'x', bbTopCapBand(spec, sy), BB_TOP_CAP_Z));
   });
 }
 /** a top cap's y-band on side `sy` (`+1` left) */
@@ -1662,259 +1617,329 @@ export function bbTopCapBand(spec: Pick<RobotSpec, 'width'>, sy: 1 | -1): [numbe
 export const BB_TOP_CAP_Z: readonly [number, number] = [BB_PLATE_H, BB_PLATE_H + BB_TOP_CAP_T];
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THE OUTER SIDE PLATE — ROUND CUTS ONLY, ON EVERY TIER (2026-10-10, circles-only 2026-11-04)
+// THE SIDE PLATES — ONE CUT-OUT TRUSS PER PLATE, ON EVERY TIER (2026-12-25)
 // ─────────────────────────────────────────────────────────────────────────────
-/** a round cut in a side plate, in PLATE coordinates: `u` along the chassis x, `v` up from the
- *  floor (in) */
-export interface BbPlateWindow {
-  u: number;
-  v: number;
-  r: number;
-}
-/** the plate's own height: it stops under the deck (`buildFrame`) */
-export const BB_SIDE_PLATE_CUT_H = BB_PLATE_H - BB_DECK_T;
-/** the least web between a cut and another cut or a plate edge, and the solid bands kept along the
- *  plate's bottom and top edges and at its ends (in) */
+/** the side plates' heights: clear of the tile, up to the deck's underside (in) */
+export const BB_SIDE_PLATE_Z: readonly [number, number] = [0.5, BB_PLATE_H - BB_DECK_T];
+/** the least web between two pockets, the solid bands along a plate's edges, and the boss round an
+ *  axle's bearing (in) */
 export const BB_PLATE_WEB = 0.4;
-export const BB_PLATE_BAND = 0.5;
-/** ⚠️ NO CUT UNDER 0.45 in ACROSS — at the chase camera's ~13 px/in a goBILDA 4 mm hole is 2 px
- *  and its 8 mm grid a moiré (owner, 2026-09-28: "there should be nothing in graphics that mesh
- *  and create weird visual effects"). Windows are at least 0.9 across, lightening holes 0.8. */
-export const BB_PLATE_MIN_CUT = 0.45;
-const WINDOW_MAX_R = 1.0;
-/** a lightening hole: at least 0.8 across (the old pockets' floor), at most 1.6 — smaller than a
- *  bearing window, so the windows still read as the bearings */
-export const BB_PLATE_HOLE_MIN_D = 0.8;
-export const BB_PLATE_HOLE_MAX_R = 0.8;
-const HOLES_PER_HALF = 4;
+export const BB_PLATE_BAND = 0.42;
+const BOSS_R = 0.62;
+/** a drive motor's face on the inner plate: its Ø1.48 gearbox and a web */
+const MOTOR_BOSS_R = 0.95;
+const BELT_BOSS_R = 1.22;
+/** ⚠️ NO POCKET WHOSE INSCRIBED CIRCLE IS UNDER 0.4 in ACROSS: at the chase camera's ~13 px/in a
+ *  smaller one shimmers (owner, 2026-09-28) */
+export const BB_PLATE_MIN_CUT = 0.4;
+/** THE RAKED CORNERS at an intake end: over the wheel channels the deck stops this far short of the
+ *  frame line and a guard falls from it to this far below it (in). The wheel clears it by 0.2. */
+export const BB_RAKE_X = 2.2;
+export const BB_RAKE_Z = 1.6;
+const GUARD_T = 0.2;
 
+export type BbPt = [number, number];
+/** the part of convex `P` where `n·p ≥ c` */
+function clipPoly(P: readonly BbPt[], nx: number, ny: number, c: number): BbPt[] {
+  const out: BbPt[] = [];
+  P.forEach((p, i) => {
+    const q = P[(i + 1) % P.length];
+    const a = nx * p[0] + ny * p[1] - c;
+    const b = nx * q[0] + ny * q[1] - c;
+    if (a >= 0) out.push(p);
+    if (a * b < 0) out.push([p[0] + ((q[0] - p[0]) * a) / (a - b), p[1] + ((q[1] - p[1]) * a) / (a - b)]);
+  });
+  return out;
+}
+/** ...on the left of `a → b`, at least `d` from it */
+export function clipLine(P: readonly BbPt[], a: BbPt, b: BbPt, d: number): BbPt[] {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const nx = (a[1] - b[1]) / l;
+  const ny = (b[0] - a[0]) / l;
+  return clipPoly(P, nx, ny, nx * a[0] + ny * a[1] + d);
+}
+/** convex `P` less the disc round `c`, as one piece with a curved side, or as the two ends when the
+ *  disc cuts it through */
+function lessDisc(P: readonly BbPt[], c: BbPt, r: number, ends: readonly BbPt[], arc: number): BbPt[][] {
+  const out: BbPt[] = [];
+  let split = false;
+  P.forEach((p, i) => {
+    const q = P[(i + 1) % P.length];
+    const d: BbPt = [q[0] - p[0], q[1] - p[1]];
+    const f: BbPt = [p[0] - c[0], p[1] - c[1]];
+    const A = d[0] * d[0] + d[1] * d[1];
+    const B = f[0] * d[0] + f[1] * d[1];
+    const C = f[0] * f[0] + f[1] * f[1] - r * r;
+    const D = B * B - A * C;
+    if (C >= 0) out.push(p);
+    if (D <= 0) return;
+    const t0 = (-B - Math.sqrt(D)) / A;
+    const t1 = (-B + Math.sqrt(D)) / A;
+    if (t0 > 0 && t0 < 1 && t1 < 1) split = true;
+    const at = (t: number): BbPt => [p[0] + d[0] * t, p[1] + d[1] * t];
+    if (t0 > 0 && t0 < 1) {
+      // into the disc: round it the short way to where the outline comes out again
+      const e = at(t0);
+      out.push(e);
+      const back = P.map((_, k): BbPt[] => [P[(i + 1 + k) % P.length], P[(i + 2 + k) % P.length]]);
+      for (const [u, v] of back) {
+        const g: BbPt = [v[0] - u[0], v[1] - u[1]];
+        const h: BbPt = [u[0] - c[0], u[1] - c[1]];
+        const a = g[0] * g[0] + g[1] * g[1];
+        const bb = h[0] * g[0] + h[1] * g[1];
+        const cc = h[0] * h[0] + h[1] * h[1] - r * r;
+        if (cc >= 0 || bb * bb - a * cc <= 0) continue;
+        const t = (-bb + Math.sqrt(bb * bb - a * cc)) / a;
+        if (t > 1) continue;
+        const a0 = Math.atan2(e[1] - c[1], e[0] - c[0]);
+        let da = Math.atan2(u[1] + g[1] * t - c[1], u[0] + g[0] * t - c[0]) - a0;
+        while (da > 0) da -= 2 * Math.PI;
+        // the first and last step are the fillets' room
+        const s0 = Math.min(0.2 / r, -da / 4);
+        for (let k = 0; k <= arc; k++) {
+          const th = a0 - s0 + (da + 2 * s0) * (k / arc);
+          out.push([c[0] + r * Math.cos(th), c[1] + r * Math.sin(th)]);
+        }
+        break;
+      }
+    }
+    if (t1 > 0 && t1 < 1 && t0 < 0) out.push(at(t1));
+  });
+  if (!split) return [out];
+  return ends.map((e) => {
+    const l = Math.hypot(e[0] - c[0], e[1] - c[1]);
+    const nx = (e[0] - c[0]) / l;
+    const ny = (e[1] - c[1]) / l;
+    return clipPoly(P, nx, ny, nx * c[0] + ny * c[1] + r);
+  });
+}
+/** a pocket's corners filleted to `r` with `seg` chords; a sampled curve's points stay */
+export function filletPoly(P: readonly BbPt[], r: number, seg: number): BbPt[] {
+  return P.flatMap((p, i): BbPt[] => {
+    const a = P[(i + P.length - 1) % P.length];
+    const b = P[(i + 1) % P.length];
+    const la = Math.hypot(a[0] - p[0], a[1] - p[1]);
+    const lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const turn = Math.acos(Math.max(-1, Math.min(1, ((p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1])) / (la * lb))));
+    if (turn < 0.5) return [p];
+    const t = Math.min(r * Math.tan(turn / 2), la * 0.48, lb * 0.48);
+    return Array.from({ length: seg + 1 }, (_, k): BbPt => {
+      const u = k / seg;
+      const [x, y, z] = [(1 - u) * (1 - u), 2 * u * (1 - u), u * u];
+      return [0, 1].map((q) => x * (p[q] + ((a[q] - p[q]) / la) * t) + y * p[q] + z * (p[q] + ((b[q] - p[q]) / lb) * t)) as BbPt;
+    });
+  });
+}
+/** the diameter of the circle a pocket holds (2 × area / half-perimeter: exact for a triangle) */
+export function pocketSize(P: readonly BbPt[]): number {
+  let a = 0;
+  let l = 0;
+  P.forEach((p, i) => {
+    const q = P[(i + 1) % P.length];
+    a += p[0] * q[1] - q[0] * p[1];
+    l += Math.hypot(q[0] - p[0], q[1] - p[1]);
+  });
+  return (2 * a) / l;
+}
 /**
- * THE WHEELS AND PODS BEHIND AN OUTER SIDE PLATE, as `buildWheels` places them: the axle's x and the
- * part's radius (its centre height when it is down). The same expressions `buildWheels` places by,
- * so a window cannot be cut somewhere the wheel is not; the RENDER lane compares the two.
+ * THE POCKETS OF ONE TRUSS CELL, the rectangle `[u0, u1] × [v0, v1]` less `trim` (a raked corner):
+ * round a `boss`, a web from it to each corner; without one, `n` webs zigzag between the two chords.
+ * Every pocket is convex but for the curve round its boss. CCW, unfilleted.
  */
+export function trussCell(
+  [u0, u1, v0, v1]: readonly [number, number, number, number],
+  boss: { u: number; v: number; r: number } | null,
+  n: number,
+  arc: number,
+  web = BB_PLATE_WEB,
+  trim: (P: BbPt[]) => BbPt[] = (P) => P,
+): BbPt[][] {
+  const K: BbPt[] = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+  const C = trim(K);
+  const out: BbPt[][] = [];
+  if (boss) {
+    const c: BbPt = [boss.u, boss.v];
+    K.forEach((p, i) => {
+      const q = K[(i + 1) % 4];
+      const P = clipLine(clipLine(C, c, p, web / 2), q, c, web / 2);
+      if (P.length < 3) return;
+      // which pieces are big enough is read off the finest curve, so every tier keeps the same ones
+      const fine = lessDisc(P, c, boss.r, [p, q], 6);
+      out.push(...lessDisc(P, c, boss.r, [p, q], arc).filter((_, k) => pocketSize(fine[k]) >= BB_PLATE_MIN_CUT));
+    });
+  } else {
+    const w = (i: number): BbPt => [u0 + ((u1 - u0) * i) / n, i % 2 ? v1 : v0];
+    for (let i = 0; i <= n; i++) {
+      let P = C;
+      const [a, b, d] = [w(i - 1), w(i), w(i + 1)];
+      // right of the web before, left of the web after (each web's upward direction)
+      if (i > 0) P = b[1] > a[1] ? clipLine(P, b, a, web / 2) : clipLine(P, a, b, web / 2);
+      if (i < n) P = d[1] > b[1] ? clipLine(P, b, d, web / 2) : clipLine(P, d, b, web / 2);
+      if (P.length > 2 && pocketSize(P) >= BB_PLATE_MIN_CUT) out.push(P);
+    }
+  }
+  return out;
+}
+
+/** THE WHEELS BEHIND A SIDE PLATE, as `buildWheels` places them: the axle's x and the part's radius
+ *  (its centre height when it is down). None on swerve and X-drive, whose wheels do not turn on an
+ *  axle through the plate. */
 export function bbSidePlateWheels(spec: RobotSpec): { x: number; r: number }[] {
-  const hl = spec.length / 2;
-  const dt = spec.drivetrain;
-  if (dt === 'swerve') return [1, -1].map((sx) => ({ x: sx * (hl - BB_POD_INSET), r: BB_POD_WHEEL_R }));
-  const part = BB_WHEEL_PARTS[wheelKindOf(dt)];
-  const out: { x: number; r: number }[] = [];
-  for (const x of axleXs(spec)) {
-    out.push({ x: dt === 'xdrive' ? (Math.sign(x) || 1) * Math.max(0.5, hl - BB_XDRIVE_INSET_X) : x, r: part.r });
-    if (dt === 'butterfly') {
-      const t = butterflyTraction(spec, x);
-      if (t) out.push({ x: t.x, r: BB_WHEEL_PARTS[t.kind].r });
-    }
-  }
-  return out;
+  if (spec.drivetrain === 'swerve' || spec.drivetrain === 'xdrive') return [];
+  const r = BB_WHEEL_PARTS[wheelKindOf(spec.drivetrain)].r;
+  return axleXs(spec).map((x) => ({ x, r }));
 }
 
+/** WHICH ENDS ARE RAKED, `[front, rear]`: an intake end of a chassis with a wheel channel, unless a
+ *  mechanism stands on either corner. */
+export function bbRakes(spec: RobotSpec): [boolean, boolean] {
+  if (spec.imported || !bbSidePlateWheels(spec).length) return [false, false];
+  const keep = bbChassisKeepOuts(spec).filter((k) => k.z0 < BB_DECK_Z + 0.05);
+  const x0 = spec.length / 2 - BB_RAKE_X - 0.1;
+  const y0 = innerHalfWidth(spec);
+  return (['front', 'back'] as const).map(
+    (edge, i) =>
+      bbMouths(spec).some((m) => m.edge === edge) &&
+      !keep.some((k) => (i ? -k.cx : k.cx) + (k.r ?? k.hx!) > x0 && Math.abs(k.cy) + (k.r ?? k.hy!) > y0),
+  ) as [boolean, boolean];
+}
+/** where the deck, the caps and the caps' screws end over the wheel channels: `[x0, x1]` */
+export function bbCapSpan(spec: RobotSpec): [number, number] {
+  const [f, r] = bbRakes(spec);
+  return [-spec.length / 2 + (r ? BB_RAKE_X : 0), spec.length / 2 - (f ? BB_RAKE_X : 0)];
+}
+
+/** round points per detail level: a pocket's fillet, and the curve round a boss */
+const TRUSS_SEGS: Record<BbWheelDetail, readonly [number, number]> = { low: [1, 1], high: [3, 6] };
+export interface BbSidePlate {
+  outline: BbPt[];
+  pockets: BbPt[][];
+  /** the bosses the webs run to: the bearings (outer plate) or the motors' faces (inner) */
+  bosses: { u: number; v: number; r: number }[];
+}
 /**
- * ⚠️ **WHERE THE OUTER SIDE PLATE IS CUT, AND WHY IT IS ROUND HOLES AND NOTHING ELSE.**
- *
- * The plate used to carry `round(length / 4.5)` holes spaced evenly along it, which missed the
- * axles: on a 15-in chassis they sat at x = −5, 0, 5 against axles at ±4.75, and the middle one was
- * behind the sign. On 2026-10-10 High got a plate cut round its bearings, with ROUNDED-RECTANGLE
- * POCKETS in what was left, stacked two high wherever the plate was taller than 2.4 in, while Low
- * kept the even holes. So the same robot was pocketed two different ways depending on a graphics
- * setting, and High's stacked slots read as a grid of windows (owner, 2026-11-04: "Just default to
- * the circular pocketing only. The grid one is unrealistic and looks weird."). The pockets are gone,
- * and EVERY tier cuts the same plate:
- *  · a round WINDOW centred on each wheel or pod's axle, at its own centre height — radius ≤ 1.0,
- *    kept `0.35` off the floor edge, `BB_PLATE_WEB` off the plate end, and clear of the sign land;
- *    left out under `BB_PLATE_MIN_CUT`;
- *  · round LIGHTENING HOLES in what is left along the plate — between the sign land and a window,
- *    and outboard of one — ONE ROW of them, on the windows' centre line (the plate's mid band
- *    when there is no window), each `BB_PLATE_HOLE_MIN_D`…`2 × BB_PLATE_HOLE_MAX_R` across, webs
- *    ≥ `BB_PLATE_WEB`, solid bands `BB_PLATE_BAND` along the bottom, the top and the ends, at most
- *    `HOLES_PER_HALF` each side of the sign. Never a second row: two rows of equal holes is the
- *    grid this replaced;
- *  · the SIGN LAND solid, full height.
- * What a tier may still change is the polygon each circle is drawn with (`SIDE_PLATE_SEGS`), never
- * where a hole is or how big. Mirror-symmetric in u, because every drivetrain's wheels are. Pure
- * numbers, cached per build; the RENDER lane sweeps it over every drivetrain and size.
+ * ⚠️ **ONE SIDE PLATE** (owner, 2026-12-25: "Make the side plates actually feel aluminum and pocket
+ * it more", with real BIOBUZZ robots as the reference). It replaces the round cuts of 2026-11-04 and
+ * keeps that ruling's point: EVERY tier cuts the same pockets in the same places, only the points on
+ * a curve differ. In plate coordinates (`u` along the chassis x, `v` up from the floor):
+ *  · THE OUTLINE stands `BB_SIDE_PLATE_Z[0]` off the tile, so the wheels are what touches it, and is
+ *    raked down at an intake end (`bbRakes`);
+ *  · A CELL ROUND EACH END AXLE: a boss at the wheel's centre and a web to each corner, four
+ *    pockets with the wheel in them;
+ *  · THE MIDDLE is solid: the sign covers all of it but a sliver, and a swerve's drive motors bolt
+ *    to it (`BB_SIGN_LAND_HALF`).
+ * The inner plate (`lands` given) is the same truss with a boss the size of a motor's face at each
+ * `bbInnerPlateLands`, and square ends: it bounds the deck's tongue.
  */
-const PLATE_CUT_CACHE = new Map<string, { h: number; windows: BbPlateWindow[]; holes: BbPlateWindow[] }>();
-export function bbSidePlateCut(spec: RobotSpec): { h: number; windows: BbPlateWindow[]; holes: BbPlateWindow[] } {
-  const key = `${spec.length}|${spec.drivetrain}`;
-  const hit = PLATE_CUT_CACHE.get(key);
-  if (hit) return hit;
-  const hl = spec.length / 2;
-  const H = BB_SIDE_PLATE_CUT_H;
-  const land = BB_SIGN_LAND_HALF;
-  const windows: BbPlateWindow[] = [];
-  // the +u half; mirrored below
-  for (const w of bbSidePlateWheels(spec)
-    .filter((q) => q.x > 0)
-    .sort((p, q) => p.x - q.x)) {
-    const r = Math.min(WINDOW_MAX_R, w.r - 0.35, H - BB_PLATE_BAND - w.r, w.x - land, hl - BB_PLATE_WEB - w.x);
-    if (r < BB_PLATE_MIN_CUT) continue;
-    if (windows.some((o) => Math.hypot(o.u - w.x, o.v - w.r) < o.r + r + BB_PLATE_WEB)) continue;
-    windows.push({ u: w.x, v: w.r, r });
+export function bbSidePlate(
+  spec: RobotSpec,
+  detail: BbWheelDetail,
+  lands?: readonly { x0: number; x1: number; z0: number; z1: number }[],
+): BbSidePlate {
+  const inner = !!lands;
+  const hl = spec.length / 2 - (inner ? BB_PLATE_T + BB_PROUD : 0);
+  const [z0, z1] = BB_SIDE_PLATE_Z;
+  const [v0, v1] = [z0 + BB_PLATE_BAND, z1 - BB_PLATE_BAND];
+  const [seg, arc] = TRUSS_SEGS[detail];
+  const rakes = bbRakes(spec);
+  const wheels = bbSidePlateWheels(spec);
+  const outline: BbPt[] = [];
+  const pockets: BbPt[][] = [];
+  const bosses: BbSidePlate['bosses'] = [];
+  const zigzag = (w: number): number => Math.max(1, Math.round(w / 2.3));
+  for (const s of [1, -1] as const) {
+    const raked = !inner && rakes[s > 0 ? 0 : 1];
+    // the rake's line on the plate, just under the guard that lies along it
+    const a: BbPt = [hl - BB_RAKE_X, BB_PLATE_H - GUARD_T - 0.02];
+    const b: BbPt = [hl, a[1] - BB_RAKE_Z];
+    const trim = (P: BbPt[]): BbPt[] => (raked ? clipLine(P, b, a, BB_PLATE_BAND) : P);
+    // the two sides' motors on one end: on one axle, or either side of it on belted mounts, which
+    // the one boss then has to carry both of
+    const on = (lands ?? []).filter((l) => s * (l.x0 + l.x1) > 0);
+    const land = on.length ? (Math.min(...on.map((l) => l.x0)) + Math.max(...on.map((l) => l.x1))) / 2 : 0;
+    const belted = on.some((l) => Math.abs((l.x0 + l.x1) / 2 - land) > 0.01);
+    const w = wheels.find((q) => s * q.x > 1);
+    const boss = !w
+      ? null
+      : on.length
+        ? { u: s * land, v: (on[0].z0 + on[0].z1) / 2, r: belted ? BELT_BOSS_R : MOTOR_BOSS_R }
+        : { u: Math.abs(w.x), v: w.r, r: inner ? MOTOR_BOSS_R : BOSS_R };
+    if (boss) bosses.push({ ...boss, u: s * boss.u });
+    // the cell's inboard side: past the sign where the axle leaves room for it
+    const m = boss ? Math.max(1, Math.min(BB_SIGN_W / 2 + 0.2, boss.u - boss.r - 0.55)) : BB_SIGN_LAND_HALF;
+    const cell = trussCell([m + (boss ? BB_PLATE_WEB / 2 : 0), hl - BB_PLATE_BAND, v0, v1], boss, zigzag(hl - m), arc, BB_PLATE_WEB, trim);
+    const half: BbPt[] = raked
+      ? [[0, z0], [hl, z0], b, [Math.min(hl, a[0] + ((a[1] - z1) * BB_RAKE_X) / BB_RAKE_Z), z1], [0, z1]]
+      : [[0, z0], [hl, z0], [hl, z1], [0, z1]];
+    // (what is left out is the two corners at u = 0, where the halves meet)
+    const keep = (inner ? half : filletPoly(half, 0.35, seg)).filter((q) => q[0] > 0.4);
+    if (s > 0) outline.push(...keep);
+    else outline.push(...keep.map(([u, v]): BbPt => [-u, v]).reverse());
+    pockets.push(...cell.map((P) => (s > 0 ? P : P.map(([u, v]): BbPt => [-u, v]).reverse())));
   }
-  const v0 = BB_PLATE_BAND;
-  const v1 = H - BB_PLATE_BAND;
-  // THE ROW: on the bearings' centre line, so the holes line up with the windows they sit between
-  const row = windows.length ? windows.reduce((s, w) => s + w.v, 0) / windows.length : (v0 + v1) / 2;
-  const reach = Math.min(row - v0, v1 - row);
-  const holes: BbPlateWindow[] = [];
-  // what is blocked along u at the row: the land, each window (plus its web), the plate end
-  const blocked = windows.map((w) => [w.u - w.r - BB_PLATE_WEB, w.u + w.r + BB_PLATE_WEB] as const);
-  const stops = [...blocked.map((b) => b[0]), hl - BB_PLATE_BAND].sort((p, q) => p - q);
-  let at = land;
-  for (const stop of stops) {
-    const end = Math.min(stop, hl - BB_PLATE_BAND);
-    const width = end - at;
-    const d = Math.min(2 * BB_PLATE_HOLE_MAX_R, width, 2 * reach);
-    if (d >= BB_PLATE_HOLE_MIN_D) {
-      // as many as fit with a web between, spread evenly across the gap
-      const n = Math.max(1, Math.floor((width + BB_PLATE_WEB) / (d + BB_PLATE_WEB)));
-      for (let i = 0; i < n; i++) holes.push({ u: n === 1 ? (at + end) / 2 : at + d / 2 + (i * (width - d)) / (n - 1), v: row, r: d / 2 });
-    }
-    const b = blocked.find((q) => Math.abs(q[0] - stop) < 1e-9);
-    at = Math.max(at, b ? b[1] : end);
-  }
-  // the biggest few, if there are more than a half takes
-  holes.sort((p, q) => q.r - p.r || p.u - q.u);
-  holes.length = Math.min(holes.length, HOLES_PER_HALF);
-  holes.sort((p, q) => p.u - q.u);
-  const out = {
-    h: H,
-    windows: [...windows, ...windows.map((w) => ({ ...w, u: -w.u }))],
-    holes: [...holes, ...holes.map((p) => ({ ...p, u: -p.u }))],
-  };
-  if (PLATE_CUT_CACHE.size > 64) PLATE_CUT_CACHE.clear();
-  PLATE_CUT_CACHE.set(key, out);
-  return out;
+  return { outline, pockets: inner && detail === 'low' ? pockets : pockets.map((P) => filletPoly(P, 0.22, seg)), bosses };
 }
 
-/** a closed polygon path, `cw` for a hole — written as straight segments so the point count is
- *  exactly what is asked for, independent of the extrusion's `curveSegments` */
-function polyPath<T extends THREE.Path>(p: T, pts: readonly [number, number][], cw: boolean): T {
+/** a closed polygon path, `cw` for a hole */
+export function polyPath<T extends THREE.Path>(p: T, pts: readonly BbPt[], cw: boolean): T {
   const list = cw ? [...pts].reverse() : pts;
-  p.moveTo(list[0][0], list[0][1]);
-  for (let i = 1; i < list.length; i++) p.lineTo(list[i][0], list[i][1]);
+  list.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
   p.closePath();
   return p;
 }
-/** a rounded rectangle's outline, CCW, `seg` points per quarter round */
-function roundedRectPts(u0: number, u1: number, v0: number, v1: number, r: number, seg: number, rTop = r): [number, number][] {
-  const pts: [number, number][] = [];
-  const arc = (cu: number, cv: number, rr: number, a0: number): void => {
-    for (let i = 0; i <= seg; i++) {
-      const a = a0 + (i / seg) * (Math.PI / 2);
-      pts.push([cu + rr * Math.cos(a), cv + rr * Math.sin(a)]);
-    }
-  };
-  arc(u1 - r, v0 + r, r, -Math.PI / 2);
-  arc(u1 - rTop, v1 - rTop, rTop, 0);
-  arc(u0 + rTop, v1 - rTop, rTop, Math.PI / 2);
-  arc(u0 + r, v0 + r, r, Math.PI);
-  return pts;
+/** a side plate as a slab `BB_PLATE_T` thick, centred on y = 0 with z up from the floor */
+export function sidePlateGeo(spec: RobotSpec, detail: BbWheelDetail, lands?: Parameters<typeof bbSidePlate>[2]): THREE.BufferGeometry {
+  const p = bbSidePlate(spec, detail, lands);
+  const shape = polyPath(new THREE.Shape(), p.outline, false);
+  for (const h of p.pockets) shape.holes.push(polyPath(new THREE.Path(), h, true));
+  let slab: THREE.BufferGeometry;
+  // Low's inner plate is its two faces: the walls of its pockets are behind a wheel
+  if (lands && detail === 'low') {
+    const back = new THREE.ShapeGeometry(shape);
+    back.index!.array.reverse();
+    back.computeVertexNormals();
+    slab = mergeGeometries([back, new THREE.ShapeGeometry(shape).translate(0, 0, BB_PLATE_T)])!.toNonIndexed();
+  } else slab = plateExtrude(shape, BB_PLATE_T, lands ? 0 : edgeFor(detail, 0.035), 4);
+  return slab.rotateX(Math.PI / 2).translate(0, BB_PLATE_T / 2, 0);
 }
-/** points round one cut, per detail level: [window, lightening hole]. A multiple of four, so a
- *  circle's extents along u and v are its true radius. Low's are the cheaper polygon of the SAME
- *  circle; a tier never changes where a hole is or what shape it is. */
-const SIDE_PLATE_SEGS: Record<BbWheelDetail, readonly [number, number]> = { low: [16, 12], high: [24, 16] };
-/**
- * THE OUTER PLATE'S CUTS AS THE POLYGONS ITS SHAPE GETS — windows then holes, CW, plate
- * coordinates. Exported so the RENDER lane can hold every tier to round holes and nothing else.
- */
-export function bbSidePlateHoleLoops(spec: RobotSpec, detail: BbWheelDetail): [number, number][][] {
-  const cut = bbSidePlateCut(spec);
-  const [winSeg, holeSeg] = SIDE_PLATE_SEGS[detail];
-  const circle = (c: BbPlateWindow, n: number): [number, number][] => {
-    const pts: [number, number][] = [];
-    for (let i = 0; i < n; i++) pts.push([c.u + c.r * Math.cos((i / n) * Math.PI * 2), c.v + c.r * Math.sin((i / n) * Math.PI * 2)]);
-    return pts;
-  };
-  return [...cut.windows.map((w) => circle(w, winSeg)), ...cut.holes.map((h) => circle(h, holeSeg))];
+/** a box with its eight corners placed by `at` (each sign ±1): a leaning or tapered slab */
+export function hexa(at: (sx: number, sy: number, sz: number) => [number, number, number]): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(2, 2, 2).toNonIndexed();
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...at(p.getX(i), p.getY(i), p.getZ(i)));
+  g.computeVertexNormals();
+  return g;
 }
-/** the outer side plate's cut slab: `length × BB_SIDE_PLATE_CUT_H`, `t` thick, centred on y = 0
- *  with z up from the floor, the same frame `platePlane`'s output is placed in */
-const CUT_PLATE_CACHE = new Map<string, THREE.BufferGeometry>();
-function cutSidePlate(spec: RobotSpec, t: number, c: number, detail: BbWheelDetail): THREE.BufferGeometry {
-  // a source geometry per (length, drivetrain): the triangulation of a plate with its holes is the
-  // costly step, and a frame merge (keyed on everything else that moves the chassis) takes a clone
-  const key = `${spec.length}|${spec.drivetrain}|${t}|${c}|${detail}`;
-  let src = CUT_PLATE_CACHE.get(key);
-  if (!src) {
-    src = buildCutSidePlate(spec, t, c, detail);
-    if (CUT_PLATE_CACHE.size > 64) CUT_PLATE_CACHE.clear();
-    CUT_PLATE_CACHE.set(key, src);
-  }
-  return src.clone();
+/** the two corner guards of a raked end `s`, over the wheel: y from the inner plate's outer face to
+ *  the intake arm's inner one, `[y0, y1]` */
+export function bbGuardBand(spec: RobotSpec): [number, number] {
+  return [innerHalfWidth(spec) + BB_PLATE_T, spec.width / 2 - BB_INTAKE_ARM_INSET - INTAKE_RAIL_T - 0.06];
 }
-function buildCutSidePlate(spec: RobotSpec, t: number, c: number, detail: BbWheelDetail): THREE.BufferGeometry {
+function guardParts(spec: RobotSpec): THREE.BufferGeometry[] {
+  const [y0, y1] = bbGuardBand(spec);
   const hl = spec.length / 2;
-  // the bottom corners keep the old plate's 0.6 round; the top ones, under the deck, a 0.15 round
-  const shape = polyPath(new THREE.Shape(), roundedRectPts(-hl, hl, 0, BB_SIDE_PLATE_CUT_H, Math.min(0.6, BB_PLATE_H * 0.18), 4, 0.15), false);
-  for (const loop of bbSidePlateHoleLoops(spec, detail)) shape.holes.push(polyPath(new THREE.Path(), loop, true));
-  const geo = plateExtrude(shape, t, c, 4);
-  geo.rotateX(Math.PI / 2);
-  geo.translate(0, t / 2, 0);
-  return geo;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// CAP SCREWS (High) — 2026-10-10
-// ─────────────────────────────────────────────────────────────────────────────
-/** goBILDA 2802-series M4 button head (zinc-plated steel): head Ø7.6 × 2.2 mm (ISO 7380 — APPROX,
- *  the series page gives the thread, not the head) */
-export const BB_CAP_SCREW_R = (7.6 * MM) / 2;
-export const BB_CAP_SCREW_H = 2.2 * MM;
-/** 72 mm — three of goBILDA's 24 mm hole pitches — between screws on one cap */
-export const BB_CAP_SCREW_PITCH = 72 * MM;
-/** how far a screw stays in from the end of a cap piece (in) */
-const CAP_SCREW_END = 0.4;
-const SCREW = '#9ba2ab';
-
-/**
- * WHERE THE TOP CAPS ARE SCREWED DOWN: on each cap piece's centreline, `BB_CAP_SCREW_PITCH` apart,
- * centred on the piece and `CAP_SCREW_END` in from its ends. A piece is re-cut against the
- * mechanisms with the height band raised by a head plus `BB_PROUD` (`bbRailGaps`), so a head never
- * stands in a part that only clears the cap itself. Only the caps: a head on a vertical outer face
- * would stand proud of the frame line, outside the footprint.
- */
-export function bbCapFasteners(spec: RobotSpec): { x: number; y: number }[] {
-  const hl = spec.length / 2;
-  const keep = [...bbChassisKeepOuts(spec), ...intakeArmKeepOuts(spec)];
-  const zBand: [number, number] = [BB_TOP_CAP_Z[0], BB_TOP_CAP_Z[1] + BB_CAP_SCREW_H + BB_PROUD];
-  const out: { x: number; y: number }[] = [];
-  for (const sy of [1, -1] as const) {
-    const band = bbTopCapBand(spec, sy);
-    const y = (band[0] + band[1]) / 2;
-    for (const sg of bbRailSegments(-hl, hl, bbRailGaps(keep, 'x', band, zBand))) {
-      const span = sg.a1 - sg.a0 - 2 * CAP_SCREW_END;
-      if (span < 0) continue;
-      const n = Math.floor(span / BB_CAP_SCREW_PITCH + 1e-9) + 1;
-      const mid = (sg.a0 + sg.a1) / 2;
-      for (let i = 0; i < n; i++) out.push({ x: mid + (i - (n - 1) / 2) * BB_CAP_SCREW_PITCH, y });
-    }
-  }
-  return out;
-}
-
-/** the cap screws as one merged mesh, or `null` on Low (and when a build has none). Casts no
- *  shadow: a 0.3-in head is under a texel of the sun's map. */
-function buildCapFasteners(spec: RobotSpec, id: number, detail: BbWheelDetail): THREE.Mesh | null {
-  if (!ROBOT_LOD[detail].fasteners) return null;
-  const at = bbCapFasteners(spec);
-  if (!at.length) return null;
-  const key = `capScrews|${at.map((p) => `${p.x.toFixed(3)}:${p.y.toFixed(3)}`).join(',')}`;
-  const geo = framePart(key, () =>
-    at.map((p) => {
-      // a low frustum: the button head's dome, read at a few pixels, with its flat top
-      const g = new THREE.CylinderGeometry(BB_CAP_SCREW_R * 0.62, BB_CAP_SCREW_R, BB_CAP_SCREW_H, 8);
-      g.rotateX(Math.PI / 2);
-      g.translate(p.x, p.y, BB_TOP_CAP_Z[1] + BB_CAP_SCREW_H / 2);
-      return g;
-    }),
+  return bbRakes(spec).flatMap((on, i) =>
+    ([1, -1] as const).filter(() => on).map((sy) =>
+      hexa((x, y, z) => {
+        const s = i ? -1 : 1;
+        const low = s * x > 0;
+        return [s * (low ? hl : hl - BB_RAKE_X), sy * (sy * y > 0 ? y1 : y0), BB_DECK_Z - (low ? BB_RAKE_Z : 0) - (z > 0 ? 0 : GUARD_T)];
+      }),
+    ),
   );
-  const mesh = tag(new THREE.Mesh(geo, solidMat(SCREW, 0.45, 0.5)), 'steel');
-  mesh.name = `robot:${id}:fasteners`;
-  return mesh;
 }
+/** the deck's outline: the whole chassis, less the raked corners */
+export function bbDeckOutline(spec: RobotSpec): BbPt[] {
+  const hw = spec.width / 2;
+  const [y, hl] = [bbGuardBand(spec)[0], spec.length / 2];
+  const [x0, x1] = bbCapSpan(spec);
+  const front: BbPt[] = x1 < hl ? [[x1, -hw], [x1, -y], [hl, -y], [hl, y], [x1, y], [x1, hw]] : [[hl, -hw], [hl, hw]];
+  const rear: BbPt[] = x0 > -hl ? [[x0, hw], [x0, y], [-hl, y], [-hl, -y], [x0, -y], [x0, -hw]] : [[-hl, hw], [-hl, -hw]];
+  return [...front, ...rear];
+}
+
+/** a screw head's zinc */
+const SCREW = '#9ba2ab';
 
 /**
  * THE FRAME — side plates, cross members, belly pan, deck, tower. Two merged meshes: the
@@ -1952,7 +1977,6 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
   const innerHW = innerHalfWidth(spec);
   const outerY = hw - BB_PLATE_T / 2;
   const innerY = hw - BB_PLATE_T * 1.5 - BB_PLATE_GAP;
-  const holes = Math.max(2, Math.round(spec.length / 4.5));
   const capSegs = bbTopCapSegments(spec);
   const lod = ROBOT_LOD[detail];
   // NOT KEYED ON `heightIn`: nothing in the frame depends on it any more, so two builds that
@@ -1961,7 +1985,7 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
   // the bay's chunk: until it lands, the plates keep their even holes)
   const lands = lod.bay && BAY ? BAY.lands(spec) : [];
   const deck = lod.bay && BAY && !spec.imported ? BAY.deck(spec) : null;
-  const key = `${spec.length}|${spec.width}|${spec.drivetrain}|${capSegs.map((s) => s.map((g) => `${g.a0.toFixed(3)}:${g.a1.toFixed(3)}`).join(',')).join('/')}${lod.chamfer ? '|hi' : ''}${lands.length ? `|L${lands.map((l) => [l.x0, l.x1, l.z0, l.z1].map((v) => v.toFixed(3)).join(':')).join(',')}` : ''}${deck?.key ?? ''}`;
+  const key = `${spec.length}|${spec.width}|${spec.drivetrain}|${bbRakes(spec)}|${capSegs.map((s) => s.map((g) => `${g.a0.toFixed(3)}:${g.a1.toFixed(3)}`).join(',')).join('/')}${lod.chamfer ? '|hi' : ''}${lands.length ? `|L${lands.map((l) => [l.x0, l.x1, l.z0, l.z1].map((v) => v.toFixed(3)).join(':')).join(',')}` : ''}${deck?.key ?? ''}`;
 
   // ⚠️ A SWERVE CHASSIS HAS NO WHEEL CHANNEL. The pods bolt UNDER a box frame at `BB_POD_INSET`
   // from each face, and a 1.5-in-wide pod wheel there runs straight through an inner side plate
@@ -1972,29 +1996,11 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
   const dropInner = spec.drivetrain === 'swerve' || spec.drivetrain === 'xdrive';
   const plateYs = dropInner ? [outerY] : [outerY, innerY];
 
-  // ⚠️ THE SIDE PLATES STOP UNDER THE DECK (`BB_DECK_Z − BB_DECK_T`), as the end plates always have
-  // — all of them, on every tier since the outer plate's round cuts went to Low too (2026-11-04). A
-  // plate run up through the deck shares the deck's top face: a z-fight for an aluminium INNER
-  // plate (TWO TONES below), which drew a silver line along both deck edges on the first Low
-  // capture. On High the deck's edges are broken too, and a square plate corner standing through a
-  // chamfered deck edge would poke out of it.
-  const sidePlate = (sy: 1 | -1, y: number): THREE.BufferGeometry => {
-    // the INNER plate stops a plate's thickness short of each end: run to ±hl, its end face was in
-    // the plane of a full END PLATE's outer face (`buildEndPlate`), which z-fights once the two
-    // carry different surface detail (the physical-materials tier)
-    const inner = y !== outerY;
-    // the OUTER plate is the round-cut plate on every tier (`bbSidePlateCut`); the inner one keeps
-    // its even row of round holes, solid where a drive motor bolts on (High, `bbInnerPlateLands`)
-    if (!inner) return cutSidePlate(spec, BB_PLATE_T, edgeFor(detail, 0.03), detail).translate(0, sy * y, 0);
-    const plateH = BB_SIDE_PLATE_CUT_H;
-    const keep = lands.length
-      ? (u: number, v: number, r: number): boolean =>
-          lands.every((l) => Math.hypot(Math.max(0, l.x0 - u, u - l.x1), Math.max(0, l.z0 - (v + plateH / 2), v + plateH / 2 - l.z1)) >= r + BB_PLATE_WEB)
-      : undefined;
-    const p = platePlane(spec.length - 2 * (BB_PLATE_T + BB_PROUD), plateH, BB_PLATE_T, holes, edgeFor(detail, 0.03), keep);
-    p.translate(0, sy * y, plateH / 2);
-    return p;
-  };
+  // THE SIDE PLATES (`bbSidePlate`) stop under the deck: run up through it, a plate shares its top
+  // face with it, and a square corner stands through a broken deck edge. The inner one stops short
+  // of each end, whose plane is a full END PLATE's outer face (`buildEndPlate`).
+  const sidePlate = (sy: 1 | -1, y: number): THREE.BufferGeometry =>
+    sidePlateGeo(spec, detail, y === outerY ? undefined : lands).translate(0, sy * y, 0);
 
   // ── ⚠️ TWO TONES (2026-10-10): THE SHEET PARTS CARRY THE COLOUR, THE STRUCTURE IS ALUMINIUM ──
   // `skin` is what a team would paint or powder-coat — the deck, the OUTER side plates, the top
@@ -2008,7 +2014,6 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
   const skin = framePart(`skin:${key}`, () => {
     const parts: THREE.BufferGeometry[] = [];
     for (const sy of [1, -1] as const) {
-      parts.push(sidePlate(sy, outerY));
       // THE TOP CAP — lying ON that side's plate, the one perimeter surface a mechanism never
       // stands on, so a top-down view always has the colour somewhere even on a robot whose deck
       // is covered end to end.
@@ -2025,19 +2030,19 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
     // pockets open from above; that ruling is reversed. Every wheel and pod already lives under
     // `BB_DECK_Z − 0.26` (the pod stack is derived from it), so nothing pokes through the lid.
     if (deck) parts.push(...deck.parts());
-    else parts.push(chamferBoxAt(spec.length, spec.width, BB_DECK_T, 0, 0, BB_DECK_Z - BB_DECK_T / 2, edgeFor(detail, 0.05)));
+    else {
+      const shape = polyPath(new THREE.Shape(), bbDeckOutline(spec), false);
+      parts.push(plateExtrude(shape, BB_DECK_T, edgeFor(detail, 0.05)).translate(0, 0, BB_DECK_Z - BB_DECK_T), ...guardParts(spec));
+    }
     // BELLY PAN — thin, low, spanning the inner channel
     parts.push(chamferBoxAt(bbPanLength(spec), innerHW * 2, BB_PAN_T, 0, 0, BB_PAN_Z, edgeFor(detail, 0.03)));
     return parts;
   });
   const frame = framePart(`frame:${key}`, () => {
     const parts: THREE.BufferGeometry[] = [];
-    // THE INNER SIDE PLATES, the wheel channel's inboard wall
-    for (const sy of [1, -1] as const) {
-      for (const y of plateYs) {
-        if (y !== outerY) parts.push(sidePlate(sy, y));
-      }
-    }
+    // THE INNER SIDE PLATES, the wheel channel's inboard wall; and on Low, in the same mesh, the
+    // outer ones (High's are a mesh of their own, which the open room lights)
+    for (const sy of [1, -1] as const) for (const y of plateYs) if (y !== outerY || !lod.bay) parts.push(sidePlate(sy, y));
     // CROSS MEMBERS, front and rear, tying the two side assemblies together under the deck.
     // ⚠️ SET BACK BEHIND THE END PLATES AND BELOW THE DECK'S UNDERSIDE (owner, 2026-09-21: "something
     // with the back plate must be meshing because it is glitching"). They used to end flush on the
@@ -2047,7 +2052,7 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
     for (const sx of [1, -1] as const) {
       parts.push(
         // (and `BB_PROUD` under the deck's underside: a swerve pod's slew plate tops out there too)
-        chamferBoxAt(BB_RAIL_T, hw * 2 - BB_PLATE_T * 2, BB_RAIL_T, sx * (hl - BB_PLATE_T - BB_RAIL_T / 2), 0, BB_DECK_Z - BB_DECK_T - BB_PROUD - BB_RAIL_T / 2, edgeFor(detail, 0.04)),
+        chamferBoxAt(BB_RAIL_T, dropInner ? hw * 2 - BB_PLATE_T * 2 : innerHW * 2, BB_RAIL_T, sx * (hl - BB_PLATE_T - BB_RAIL_T / 2), 0, BB_DECK_Z - BB_DECK_T - BB_PROUD - BB_RAIL_T / 2, edgeFor(detail, 0.04)),
       );
     }
     return parts;
@@ -2061,7 +2066,14 @@ export function buildFrame(spec: RobotSpec, detail: BbWheelDetail = 'high'): THR
   // the deck, not the room (`renderSurfaceRobots.ts`). Made aluminium above, they mirrored the
   // school hall's warm probe as bronze in the bay on Extreme (2026-10-11).
   frameMesh.userData.bbEnclosed = true;
-  return [cast(skinMesh, 'fill'), cast(frameMesh, 'alu')];
+  const out = [cast(skinMesh, 'fill'), cast(frameMesh, 'alu')];
+  if (lod.bay) {
+    const plates = framePart(`plates:${key}`, () => [sidePlate(1, outerY), sidePlate(-1, outerY)]);
+    const m = cast(new THREE.Mesh(plates, solidMat(ALU, 0.45, 0.35)), 'alu');
+    m.name = 'robot:frame:plates';
+    out.push(m);
+  }
+  return out;
 }
 
 /**
@@ -2137,10 +2149,12 @@ function buildEndPlate(spec: RobotSpec, end: 'front' | 'back', mouthHalf: number
   // top `BB_DECK_T` of the end, and a plate run up through it put its outer face and its top face
   // in the planes of the deck's own end and top faces: z-fighting, visible once the two carry
   // different surface detail (the physical-materials tier).
-  const top = BB_PLATE_H - BB_DECK_T;
+  // (and under the guard of a raked corner). It stands off the tile as the side plates do.
+  const z0 = BB_SIDE_PLATE_Z[0];
+  const h = BB_PLATE_H - (bbRakes(spec)[sign > 0 ? 0 : 1] ? BB_RAKE_Z + GUARD_T : BB_DECK_T) - z0;
   if (mouthHalf === undefined) {
-    const mesh = cast(new THREE.Mesh(endPlateGeo(BB_PLATE_T, (hw - BB_PLATE_T) * 2, top, edgeFor(detail, 0.04)), mat), 'fill');
-    mesh.position.set(cx, 0, top / 2);
+    const mesh = cast(new THREE.Mesh(endPlateGeo(BB_PLATE_T, (hw - BB_PLATE_T) * 2, h, edgeFor(detail, 0.04)), mat), 'fill');
+    mesh.position.set(cx, 0, z0 + h / 2);
     return [mesh];
   }
 
@@ -2151,8 +2165,6 @@ function buildEndPlate(spec: RobotSpec, end: 'front' | 'back', mouthHalf: number
     const innerMag = Math.max(0, Math.abs(center) - half - BB_ENDPLATE_MARGIN);
     const width = Math.max(0.1, Math.abs(outerFace) - innerMag);
     const cy = (s * (Math.abs(outerFace) + innerMag)) / 2;
-    const z0 = 0; // floor to plate height — see the header: the frame face is solid already
-    const h = top - z0;
     const mesh = cast(new THREE.Mesh(endPlateGeo(BB_PLATE_T, width, h, edgeFor(detail, 0.04)), mat), 'fill');
     mesh.position.set(cx, cy, z0 + h / 2);
     out.push(mesh);
@@ -2258,7 +2270,7 @@ export function turnedPart(profile: readonly (readonly [number, number])[], seg:
 
 /**
  * ⚠️ **THE BAY IS A LAZY CHUNK** (`renderBay.ts`, 2026-10-11). The hardware under the deck — drive
- * motors, hubs, battery, leads, and the router that places them — and the High kit that opens the
+ * motors, hubs, battery, and the layout that places them — and the High kit that opens the
  * deck over it (`renderKit.ts`) are High-only, and the scene chunk's ceiling is 250 KB. So it is
  * fetched the first time a High robot is built (`bbLoadBay`), registers itself here
  * (`bbRegisterBay`), and every High robot built after that carries it. Until it lands a High robot
@@ -2691,145 +2703,152 @@ export function bbRobotSignOrientation(side: 1 | -1): THREE.Quaternion {
 // swapping mecanum for tank never rebuilt the wheels.)
 
 /**
- * THE INTAKE ROLLER — A RIGID HUB THAT CLEARS THE SLOT, AND COMPLIANT FLAPS THAT REACH INTO IT.
+ * THE INTAKE — ONE FRAME, ONE ROLLER, ONE MOTOR (owner, 2026-12-25: "The intake and the flower ramp
+ * are both still very chopped ... The intake rollers also mesh with literally everything").
  *
- * ⚠️ IT USED TO BE A 1-IN BARREL AT z 1.15, i.e. a rigid cylinder whose bottom sat 0.15 in off
- * the floor. A POLLEN is 2.8 in across and a NECTAR 3.6, so the drawn roller passed clean THROUGH
- * every element in the mouth — and `chassis3dShapes` leaves the pocket open from the floor to
- * `BB3_MOUTH_SLOT_Z` (= one NECTAR diameter) with no roller collider at all, so the PICTURE was
- * blocking a gap the PHYSICS says is clear, by 3.45 in. Owner, 2026-09-19: "the intake roller
- * seems way too low for it to intake pollen and nectar realistically", and "it should still allow
- * for pollen and nectar to pass under".
+ * After the real 2026–27 machines: a full-width roller of close-set rubber wheels with a VECTORED
+ * (mecanum-style) wheel or two at each end, handed to walk an element in from the end of the mouth,
+ * on one shaft in bearings in two raked plates. The plates bolt to the frame's face, so no part of
+ * the intake is inside the frame. The front brace is the lintel's drawn twin.
  *
- * Those two asks — GRIP it, and let it PASS UNDER — cannot both hold for a rigid part: gripping a
- * POLLEN needs the bottom below 2.8 and clearing a NECTAR needs it at 3.6 or more. They hold for
- * a real over-the-bumper intake because its low part is the COMPLIANT part, which is exactly
- * "grip when driven, yield when not". So the hub clears the slot and the flaps reach down into
- * it.
+ * ⚠️ **THE ROLLER'S CIRCLE IS EMPTY OF EVERYTHING ELSE BY `BB_ROLLER_CLEAR`** (`bbIntakeLay`): the
+ * brace, the frame, the motor and every other part. It is round, so what turns is its silhouette; the
+ * flaps it had swept 2.0 in through the brace, the arms and the front bar. Its underside is
+ * `BB_ROLLER_CLEAR / 2` over the mouth's slot (`BB3_MOUTH_SLOT_Z`), where every element passes.
  *
- * ⚠️ `BB_ROLLER_Z` IS DERIVED FROM THE COLLIDER, NOT TYPED. If the mouth slot ever moves, the
- * picture follows it instead of drifting — which is the whole failure this replaces.
+ * WHAT STANDS WHERE, across the mouth from its edge: the outboard 0.28 in is the SWING's (a ramp's or
+ * a NECTAR bar's arms and the belt that turns them), then the plate, then the roller's own belt, then
+ * the roller. An arm inboard of the plate would sweep through the brace on its way down.
+ *
+ * Low and Medium draw this file's plain shapes. High's own geometry is `kitIntake.ts`, in the bay's
+ * chunk, built from the same `BbIntakeLay`.
  */
-/** how far inboard of the frame line an intake side arm is set — the outer plate's own thickness
- *  plus a clearance, so the arm bolts to that plate's inner face instead of sharing its outer
- *  one. Exported for the RENDER lane, which checks it against the measured coplanarity hazard. */
-export const BB_INTAKE_ARM_INSET = BB_PLATE_T + 0.06;
+/** the front brace's section (in): its underside is the slot, its front face the tip line */
+const BRACE_X = 0.42;
+const BRACE_Z = 0.38;
+/** the least air between the roller's circle and any part it does not carry (in) */
+export const BB_ROLLER_CLEAR = 0.1;
+/** under a turret whose head sweeps out over the mouth (from `BB_DECK_Z + BB_TURRET_RING_H` up) */
+const ROLLER_R_SLIM = 0.7;
+/** the roller's motor and the two pulleys of its belt (in) */
+export const BB_INTAKE_MOTOR_R = 0.5;
+const MOTOR_L = 2.3;
 
-const BB_ROLLER_HUB_R = 0.75;
-/** the compliant flaps' tip radius — a 4-in wheel. They reach 0.30 in below a POLLEN's crown and
- *  1.10 below a NECTAR's; that overlap IS the compression that makes the roller grip. */
-const BB_ROLLER_FLAP_R = 2.0;
-/** hub bottom `BB3_MOUTH_SLOT_Z + 0.15`, i.e. a bolt's clearance above the open pocket. */
-const BB_ROLLER_Z = BB3_MOUTH_SLOT_Z + BB_ROLLER_HUB_R + 0.15;
+/** ONE MOUTH'S INTAKE, laid out in the mouth's frame (`bbMouthFrame`): the one source both the plain
+ *  shapes here and High's (`kitIntake.ts`) are built from, and the RENDER lane measures against */
+export interface BbIntakeLay {
+  /** the frame's face, the tip line, the mouth's half-width */
+  rail: number;
+  tip: number;
+  half: number;
+  /** the roller: its radius, its axis, its two ends across the mouth */
+  r: number;
+  ax: number;
+  az: number;
+  y0: number;
+  y1: number;
+  /** a second roller behind it, on a mouth deep enough for one */
+  back: { r: number; ax: number; az: number } | null;
+  /** the side (±1 across the mouth) the roller's motor stands on, 0 for none; and its axis */
+  motor: 1 | -1 | 0;
+  mx: number;
+  mz: number;
+  /** what swings on this mouth, about (`px`, `pz`), and the side its servo is on */
+  swing: 'ramp' | 'bar' | null;
+  px: number;
+  pz: number;
+  servo: 1 | -1 | 0;
+  sz: number;
+  /** how high each plate stands at the frame: [left, right] */
+  top: [number, number];
+}
+
+export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[number]): BbIntakeLay {
+  const f = bbMouthFrame(m, spec.length / 2, spec.width / 2);
+  const { rail, half } = f;
+  const tip = f.depth;
+  // what stands over the mouth, as boxes in the mouth's frame: a turret's head as it aims
+  const c = Math.round(Math.cos(f.rot));
+  const s = Math.round(Math.sin(f.rot));
+  const over = bbChassisKeepOuts(spec).map((k) => {
+    const dx = k.cx - f.ox;
+    const dy = k.cy - f.oy;
+    return { u: dx * c + dy * s, v: dy * c - dx * s, r: k.r ?? 0, hu: k.r ? 0 : c ? k.hx! : k.hy!, hv: k.r ? 0 : c ? k.hy! : k.hx!, z0: k.z0, z1: k.z1 };
+  });
+  const free = (u0: number, u1: number, v0: number, v1: number, z0: number, z1: number): boolean =>
+    !over.some((k) => {
+      const du = Math.max(0, u0 - k.u - k.hu, k.u - k.hu - u1);
+      const dv = Math.max(0, v0 - k.v - k.hv, k.v - k.hv - v1);
+      return k.z0 < z1 && k.z1 > z0 && Math.hypot(du, dv) < k.r + 0.05;
+    });
+  const zOf = (R: number): number => BB3_MOUTH_SLOT_Z + BB_ROLLER_CLEAR / 2 + R;
+  // the axis stands `R` and its clearance off the frame, on the shallowest mouth there is (3 in)
+  const xOf = (R: number): number => tip - BB_INTAKE_ROLLER_BACK - BB_INTAKE_ROLLER_R + R;
+  const fat = free(xOf(BB_INTAKE_ROLLER_R) - BB_INTAKE_ROLLER_R, xOf(BB_INTAKE_ROLLER_R) + BB_INTAKE_ROLLER_R, -half, half, BB_DECK_Z, zOf(BB_INTAKE_ROLLER_R) + BB_INTAKE_ROLLER_R);
+  const r = fat ? BB_INTAKE_ROLLER_R : ROLLER_R_SLIM;
+  const ax = xOf(r);
+  const az = zOf(r);
+  const mx = rail + 0.1 + BB_INTAKE_MOTOR_R;
+  const reach = r + BB_ROLLER_CLEAR + BB_INTAKE_MOTOR_R;
+  const mz = Math.max(BB_DECK_Z + 1.2, az + Math.sqrt(Math.max(0, reach * reach - (ax - mx) ** 2)));
+  const swing = bbRampOnEdge(spec, m.edge) ? 'ramp' : kindHasBar(spec) ? 'bar' : null;
+  const sz = az + r + 0.45;
+  const sides = ([1, -1] as const).filter((q) => free(rail, mx + BB_INTAKE_MOTOR_R, q > 0 ? half - 3.4 : -half, q > 0 ? half : 3.4 - half, BB_DECK_Z, Math.max(mz, sz) + 0.6));
+  const motor = sides[0] ?? 0;
+  const servo = swing ? (sides.find((q) => q !== motor) ?? 0) : 0;
+  const deep = ax - r - rail > 1.4;
+  const in0 = half - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T;
+  const belt = (q: 1 | -1): number => in0 - (motor === q || (deep && motor !== q && q === (motor ? -motor : -1)) ? 0.39 : BB_ROLLER_CLEAR);
+  const low = az + 0.62;
+  const topOf = (q: 1 | -1): number => (motor === q ? mz + 0.42 : servo === q ? sz + 0.55 : sides.includes(q) ? Math.min(BB_DECK_Z + 1.6, mz + 0.42) : Math.min(low, 5.1));
+  return {
+    rail, tip, half, r, ax, az, y0: -belt(-1), y1: belt(1),
+    back: deep ? { r: 0.62, ax: rail + 0.62 + 0.15, az: zOf(0.62) + 0.1 } : null,
+    motor, mx, mz, swing,
+    px: tip - BB_RAMP_PIVOT_BACK,
+    pz: swing === 'bar' ? BAR_PIVOT_Z : BB_RAMP_PIVOT_Z,
+    servo, sz,
+    top: [topOf(1), topOf(-1)],
+  };
+}
+
+/** the plate's outline (x, z), counter-clockwise, `h` high at the frame, raked down to the brace */
+export function bbIntakePlate(L: BbIntakeLay, h: number): [number, number][] {
+  const z = BB3_MOUTH_SLOT_Z + 0.02;
+  const nose = z + BRACE_Z;
+  // wide enough at the top for what stands there, and clear of the roller's bearing on a low one
+  const x = Math.min(L.tip - 0.5, h > L.az + 0.7 ? L.mx + 0.5 : L.ax + 0.45);
+  return [[L.rail + 0.02, z], [L.tip - 0.02, z], [L.tip - 0.02, nose], [x, h], [L.rail + 0.02, h]];
+}
 
 /**
- * THE INTAKE ARMS AS KEEP-OUTS, for the 3D chassis dressing (the top caps, their screws, the end
- * bars) and the bay — `buildIntake`'s own arm geometry, cut into 0.25-in slices along the arm.
- * Each slice gives two boxes: the bottom rail (and the boss post near the axle), and the diagonal
- * over that slice.
- *
- * ⚠️ THE DIAGONAL IS HIGH AT THE ROOT AND LOW AT THE TIP (2026-10-11). `buildIntake` runs it from
- * the rail's outer end up to `bossTop` at `armX0`, 1.1 in inside the frame, so over the frame it
- * stands at z 4.6–5.3: across the top caps' band, and on a side mouth across the end bars' ends.
- * This used to model the slope the other way (low at the root), which put the keep-out under the
- * caps: the cap ran on through the arm on every build with an intake, Low included, and the High
- * cap screws stood inside it on 419 of 600 random High builds.
+ * THE INTAKE PLATES AS KEEP-OUTS for the chassis dressing and the bay. They start at the frame's face
+ * now, so nothing inside the frame has to yield to one (until 2026-12-25 they ran 1.1 in into it,
+ * through the deck and the top caps).
  */
 function intakeArmKeepOuts(spec: RobotSpec): BbKeepOut[] {
-  const hl = spec.length / 2;
-  const hw = spec.width / 2;
-  const out: BbKeepOut[] = [];
-  const armT = INTAKE_RAIL_T;
-  const railZ = BB3_MOUTH_SLOT_Z + 0.25;
-  const bossTop = BB_ROLLER_Z + 0.6;
-  for (const m of bbMouths(spec)) {
-    const f = bbMouthFrame(m, hl, hw);
-    const tip = f.depth;
-    const armX0 = f.rail - 1.1;
-    const armLen = tip - armX0;
-    const outer = tip - BB_ROLLER_FLAP_R;
-    // the frame's own orientation, exact for the four edges
+  return bbMouths(spec).flatMap((m) => {
+    const L = bbIntakeLay(spec, m);
+    const f = bbMouthFrame(m, spec.length / 2, spec.width / 2);
     const c = Math.round(Math.cos(f.rot));
     const s = Math.round(Math.sin(f.rot));
-    const toRobot = (x: number, y: number): [number, number] => [f.ox + x * c - y * s, f.oy + x * s + y * c];
-    for (const sg of [1, -1] as const) {
-      const y = sg * (f.half - BB_INTAKE_ARM_INSET - armT / 2);
-      const step = 0.25;
-      // the diagonal's centreline height at `x`: `bossTop` at the root, `railZ` at the tip
-      const diagZ = (x: number): number => bossTop - ((x - armX0) / armLen) * (bossTop - railZ);
-      // from 0.06 before the root: the diagonal's square end leans 0.05 past it (half its depth
-      // times the slope's sine)
-      for (let x = armX0 - 0.06; x < tip - 1e-9; x += step) {
-        const x1 = Math.min(tip, x + step);
-        const [ax, ay] = toRobot(x, y - armT / 2);
-        const [bx, by] = toRobot(x1, y + armT / 2);
-        const box = (z0: number, z1: number): BbKeepOut => ({
-          what: 'intakeArm',
-          cx: (ax + bx) / 2,
-          cy: (ay + by) / 2,
-          hx: Math.abs(bx - ax) / 2,
-          hy: Math.abs(by - ay) / 2,
-          z0,
-          z1,
-        });
-        // the rail (0.5 deep about `railZ`), and the boss post and boss where the axle is
-        const boss = x1 > outer - 0.55 && x < outer + 0.55;
-        out.push(box(BB3_MOUTH_SLOT_Z, boss ? bossTop : railZ + 0.3));
-        // the diagonal over this slice: its centreline falls from `x` to `x1`; 0.2 covers half its
-        // 0.34 depth measured upright (0.18 at its slope) and its broken edges
-        out.push(box(diagZ(x1) - 0.2, diagZ(x) + 0.2));
-      }
-    }
-  }
-  return out;
-}
-/** how many compliant flaps go round the hub. */
-const BB_ROLLER_FLAPS = 3;
-/** the flaps' thickness (in) — half of it is what the deflection law has to clear the slot by. */
-const BB_ROLLER_FLAP_T = 0.14;
-/** where a flap tip has to be held to leave the collider's pocket genuinely open (in). */
-const BB_ROLLER_PASS_Z = BB3_MOUTH_SLOT_Z + BB_ROLLER_FLAP_T / 2;
-
-/**
- * HOW FAR A FLAP IS FOLDED BACK at hub angle `a` (rad, 0 = +x, CCW in the mouth's x–z plane).
- *
- * ⚠️ THIS IS WHAT MAKES "PASS UNDER" TRUE IN THE PICTURE, AND IT RUNS WHETHER OR NOT THE ROLLER
- * IS SPINNING (owner, 2026-09-19: an element must still be able to pass under the roller).
- * `chassis3dShapes` leaves the mouth's pocket open from the tiles to `BB3_MOUTH_SLOT_Z` and the
- * roller is not a collider in either backend — so the only thing that could ever block that
- * pocket is the DRAWING, and a rigid flap sweeping to `BB_ROLLER_FLAP_R` blocks it by 1.1 in.
- *
- * A flap is hinged at the hub rim, so its tip sits at `hypot`-by-cosine-rule radius
- * `√(hub² + L² + 2·hub·L·cos d)`. Solve that for the radius the slot allows and you get the
- * fold: none at all over the top of the sweep, total at bottom dead centre. That IS compliance —
- * "grip when driven, yield when not" — rather than an animation laid over a rigid part.
- */
-function flapFold(a: number): number {
-  const L = BB_ROLLER_FLAP_R - BB_ROLLER_HUB_R;
-  // how far BELOW the roller's own axis a flap tip may reach (negative)
-  const target = BB_ROLLER_PASS_Z - BB_ROLLER_Z;
-  const sa = Math.sin(a);
-  // the tip sits at `hub·sin a + L·sin(a − fold)`, so this is the sine the folded flap needs
-  const s = (target - BB_ROLLER_HUB_R * sa) / L;
-  if (sa >= s) return 0; // unfolded already clears it — no load, no yield
-  // `sin φ ≥ s` holds on [asin s, π − asin s], and `s` is always negative here (the hinge alone
-  // can never be `target` low), so the nearest edge going BACKWARD is the upper one
-  const phi = Math.PI - Math.asin(Math.max(-1, Math.min(1, s)));
-  const norm = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-  return Math.max(0, norm - phi);
+    return ([1, -1] as const).map((q): BbKeepOut => {
+      const u = (L.rail + 0.02 + L.tip) / 2;
+      const v = q * (L.half - BB_INTAKE_ARM_INSET / 2 - BB_INTAKE_ARM_T / 2);
+      const hu = (L.tip - L.rail - 0.02) / 2;
+      const hv = (BB_INTAKE_ARM_INSET + BB_INTAKE_ARM_T) / 2;
+      return { what: 'intakeArm', cx: f.ox + u * c - v * s, cy: f.oy + u * s + v * c, hx: c ? hu : hv, hy: c ? hv : hu, z0: BB3_MOUTH_SLOT_Z, z1: BB_DECK_Z + 2.4 };
+    });
+  });
 }
 
-/** ONE drawn roller: the hub that spins, and the flaps that are posed from the phase. */
+/** ONE drawn roller: its node, turned about its own shaft */
 interface BbRoller {
   hub: THREE.Object3D;
-  flaps: THREE.Object3D[];
   phase: number;
-  /** which way `phase` last ran: -1 while the intake draws in (the hub's underside moves into the robot), 1 while it ejects */
-  sense: 1 | -1;
 }
 
-/** ONE side-roller wheel (`siderollers`): a plain compliant-wheel cylinder that just spins about
- *  its own (vertical) axis — no flap fold, unlike the sweeper. `sign` is which way it turns, so
+/** ONE side-roller wheel (`siderollers`), turned about its own upright axis. `sign` is which way, so
  *  the pair draws a POLLEN in rather than fighting each other. */
 interface BbSideRoller {
   mesh: THREE.Object3D;
@@ -2837,70 +2856,56 @@ interface BbSideRoller {
   phase: number;
 }
 
-/**
- * the `siderollers` wheel: a moulded HUB with a LUGGED compliant tread round it, standing on its
- * own vertical axis, built in the wheel's own local frame (z is the spin axis) so the group that
- * carries it can simply take `rotation.z`. Two geometries because they are two materials — the
- * hub is aluminium and the tread takes the cosmetic accent, the same split the sweeper's own
- * barrel and flaps make. Nothing here is spec-dependent, so both are module-level singletons.
- *
- * ⚠️ **THE DRAWN TREAD'S EXTENT IS EXACTLY THE COLLIDER'S `BB_SIDE_ROLLER_R` CYLINDER, AND THAT
- * IS WHAT THE 15° LUG OFFSET IS FOR.** Each lug is one facet of the same 12-gon the solid is: its
- * outer face is the chord at `R·cos(15°)` and its corners land on `hypot(R·cos15, R·sin15) = R`.
- * Centre the first lug on 0° and those corners fall at 15°, 45°, … — never on the mouth's own
- * outward axis — and the drawn wheel would measure 1.449 where the sim credits 1.5. Centring them
- * on 15° + k·30° puts corners at 0°, 90°, 180° and 270°, so the RENDER lane's "the drawn part
- * that reaches is the part the sim credits" holds to the last decimal. The lugs ALTERNATE in
- * height — six full, six slightly recessed — which reads as a moulded tread rather than a smooth
- * puck without anything standing proud of the solid's own z band. 0.55 of the height was tried
- * first and reads as a STAR, not a wheel.
- */
-const SIDE_ROLLER_LUGS = 12;
-let sideRollerHubGeo: THREE.BufferGeometry | null = null;
-let sideRollerTreadGeo: THREE.BufferGeometry | null = null;
-function sideRollerHubGeometry(): THREE.BufferGeometry {
-  if (!sideRollerHubGeo) {
-    // a hair under the tread's full height, so the metal centre reads as recessed from above
-    const g = new THREE.CylinderGeometry(BB_SIDE_ROLLER_HUB_R, BB_SIDE_ROLLER_HUB_R, BB_SIDE_ROLLER_H * 0.86, 12);
-    g.rotateX(Math.PI / 2);
-    SHARED_GEO.add(g);
-    sideRollerHubGeo = g;
-  }
-  return sideRollerHubGeo;
-}
-function sideRollerTreadGeometry(): THREE.BufferGeometry {
-  if (!sideRollerTreadGeo) {
-    const half = Math.PI / SIDE_ROLLER_LUGS; // 15°
-    const faceR = BB_SIDE_ROLLER_R * Math.cos(half);
-    const lugW = 2 * BB_SIDE_ROLLER_R * Math.sin(half);
-    // the lug runs from just inside the hub out to the chord, so there is no seam at the root
-    const inner = BB_SIDE_ROLLER_HUB_R - 0.05;
-    const lugLen = faceR - inner;
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < SIDE_ROLLER_LUGS; k++) {
-      const tall = k % 2 === 0; // the EVEN lugs own the 0°/90°/180°/270° corners — see the header
-      const h = tall ? BB_SIDE_ROLLER_H : BB_SIDE_ROLLER_H * 0.78;
-      parts.push(new THREE.BoxGeometry(lugLen, lugW, h).translate(inner + lugLen / 2, 0, 0).rotateZ(half + (k * 2 * half)));
-    }
-    const merged = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false) ?? parts[0];
-    for (const p of parts) if (p !== merged) p.dispose();
-    SHARED_GEO.add(merged);
-    sideRollerTreadGeo = merged;
-  }
-  return sideRollerTreadGeo;
-}
-
-// ── RAMP DIMENSIONS THAT ARE THE PICTURE'S, NOT THE SIM'S — the rail section (the crossbar is now
-// the WEDGE, drawn from `config.ts`'s own leading-edge/crest/drop points and `BB_RAMP_WEDGE_THICK`
-// — there is nothing left for this file to size on its own for it). The reach itself (`BB_RAMP_L`,
-// `_PIVOT_BACK`, `_PIVOT_Z`, `_ANGLE`) is `config.ts`'s; these two only say how thick the rails
-// that carry it are drawn.
-const BB_RAMP_RAIL_X = 0.5;
-const BB_RAMP_RAIL_Y = 0.25;
 /** the pivot's DEPLOYED rotation about the mouth's own y-axis (rad): level (π/2 off the
  *  folded-vertical rest, built along local +z) plus the deployed tilt below it. FOLDED is
- *  rotation 0 — see the header on `buildIntake`'s `ramp` branch for the derivation. */
+ *  rotation 0. */
 const BB_RAMP_DEPLOYED_ROT = Math.PI / 2 + BB_RAMP_ANGLE;
+
+/** a point of the DEPLOYED ramp (`u` past the tip line, `z` off the tiles) in the pivot's own frame,
+ *  which is the folded pose: the deployed swing, undone */
+export function bbRampLocal(u: number, z: number): [number, number] {
+  const dx = u + BB_RAMP_PIVOT_BACK;
+  const dz = z - BB_RAMP_PIVOT_Z;
+  const c = Math.cos(BB_RAMP_DEPLOYED_ROT);
+  const s = Math.sin(BB_RAMP_DEPLOYED_ROT);
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+
+/** a plate drawn in (x, z) and extruded across the mouth, centred on `y` */
+export function extrudeY(pts: readonly (readonly [number, number])[], t: number, y: number, c = 0, holes: readonly (readonly (readonly [number, number])[])[] = []): THREE.BufferGeometry {
+  const path = <T extends THREE.Path>(p: T, q: readonly (readonly [number, number])[]): T => {
+    q.forEach(([a, b], i) => void (i ? p.lineTo(a, b) : p.moveTo(a, b)));
+    p.closePath();
+    return p;
+  };
+  const shape = path(new THREE.Shape(), pts);
+  for (const h of holes) shape.holes.push(path(new THREE.Path(), h));
+  return plateExtrude(shape, t, c).rotateX(Math.PI / 2).translate(0, y + t / 2, 0);
+}
+
+/** a loop round two circles in the (x, z) plane: a belt over its pulleys, as one solid */
+export function beltLoop(x0: number, z0: number, r0: number, x1: number, z1: number, r1: number, n: number): [number, number][] {
+  const d = Math.hypot(x1 - x0, z1 - z0);
+  const a = Math.atan2(z1 - z0, x1 - x0);
+  const off = Math.acos((r0 - r1) / d);
+  const out: [number, number][] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = a + off + ((2 * Math.PI - 2 * off) * i) / n;
+    out.push([x0 + r0 * Math.cos(t), z0 + r0 * Math.sin(t)]);
+  }
+  for (let i = 0; i <= n; i++) {
+    const t = a - off + (2 * off * i) / n;
+    out.push([x1 + r1 * Math.cos(t), z1 + r1 * Math.sin(t)]);
+  }
+  return out;
+}
+
+/** a round bar across the mouth, or an upright one */
+function roundBar(r: number, len: number, seg: number, x: number, y: number, z: number, up = false, open = false): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(r, r, len, seg, 1, open);
+  if (up) g.rotateX(Math.PI / 2);
+  return g.translate(x, y, z);
+}
 
 function smoothstep01(t: number): number {
   return t * t * (3 - 2 * t);
@@ -2917,29 +2922,29 @@ function clampAbs(d: number, max: number): number {
   return d > max ? max : d < -max ? -max : d;
 }
 
+/** the ramp's blade, its arms' foot and what joins them, in the DEPLOYED frame (`bbRampLocal`): the
+ *  sheet's back edge turns down toward the tiles, so an element runs off it into the mouth */
+export const BB_RAMP_TAIL: readonly [number, number] = [0.5, 0.26];
+
 /**
  * THE OVER-THE-BUMPER INTAKE (owner playtest #14), one assembly per mounted edge.
  *
  * ⚠️ THE REACH IS `bbMouths`, NEVER A LITERAL. The mouth rects are the sim's own capture areas
  * and `footprintExtents` grows the collider by the same `INTAKE_PRESETS[…].reach`, so reading
  * them here is what makes "the drawn intake is the grab area" true in 3D the way `drawRobot.ts`
- * already makes it true in 2D. It is also what makes this lane survive the intake sim changing
- * underneath it: lengthen the reach constant and the model gets longer for free.
+ * already makes it true in 2D.
  *
  * Built in the MOUTH's own frame (`bbMouthFrame`: origin at the mouth's inner edge, +x OUTWARD,
- * +y along the edge) for the same reason the sprite is — one orientation, no sign-juggling, and
- * no chance of a flank intake being drawn where a front one acts. `rail` is where the frame
- * line falls in that frame, so everything outboard of it is genuinely outside the robot.
+ * +y along the edge), so no flank intake can be drawn where a front one acts. `rail` is where the
+ * frame line falls in that frame, so everything outboard of it is genuinely outside the robot.
  */
-/* EXPORTED for the RENDER lane, which measures the drawn plate tips and the front brace against
- * `bbMouths` on the real group. It cannot go through `buildRobotGroup`: the wheel roller stripe
- * is a canvas texture and the lane has no DOM. */
+/* EXPORTED for the RENDER lane, which measures it against `bbMouths` on the real group. It cannot
+ * go through `buildRobotGroup`: the sign is a canvas texture and the lane has no DOM. */
 export function buildIntake(
   spec: RobotSpec,
-  /** the cosmetic accent (`accentFill`). Defaults to `SWEEPER` — a no-op tint — so every
-   * existing caller, this lane's own included, is unchanged. */
+  /** the cosmetic accent (`accentFill`): the printed parts (the ramp's sheet, the roller's caps) */
   accent: string = SWEEPER,
-  /** the robot's detail level (`ROBOT_LOD`): High breaks the arms' and the brace's edges */
+  /** the robot's detail level (`ROBOT_LOD`): High breaks the plates' and the brace's edges */
   detail: BbWheelDetail = 'high',
 ): {
   nodes: THREE.Object3D[];
@@ -2948,410 +2953,196 @@ export function buildIntake(
   rampPivots: THREE.Group[];
   barPivots: BbBarPivot[];
 } {
-  const rollerMat = solidMat(tint3d(SWEEPER, accent, 0.5), 0.5, 0.25);
+  const rubber = solidMat(INTAKE_RUBBER, 0.85, 0);
+  const printed = solidMat(sheetTint(accent), 0.42, 0);
+  const alu = solidMat(ALU, 0.45, 0.35);
   const nodes: THREE.Object3D[] = [];
   const rollers: BbRoller[] = [];
   const sideRollers: BbSideRoller[] = [];
   const rampPivots: THREE.Group[] = [];
   const barPivots: BbBarPivot[] = [];
-  // a `bar` sorter's NECTAR bar, on any intake but the ramp (whose ramp is its bar)
-  const bar = kindHasBar(spec);
-  // one archetype for the whole robot (`bbIntakeKindOf`), never per mouth — every mounted edge
-  // carries the same hardware. Byte-identical for `sweeper`: nothing below reads `kind` on that
-  // path except to skip the two blocks that draw the other archetypes' extra parts.
+  // one archetype for the whole robot (`bbIntakeKindOf`), never per mouth
   const kind = bbIntakeKindOf(spec);
   const hl = spec.length / 2;
   const hw = spec.width / 2;
+  const c = edgeFor(detail, 0.04);
   for (const m of bbMouths(spec)) {
     const f = bbMouthFrame(m, hl, hw);
+    const L = bbIntakeLay(spec, m);
+    const key = `${detail}|${JSON.stringify(L)}`;
     const g = new THREE.Group();
     g.name = `robot:intake:${m.edge}`;
     g.position.set(f.ox, f.oy, 0);
     g.rotation.z = f.rot;
+    g.userData.lay = L;
+    g.userData.printed = sheetTint(accent);
+    const add = (name: string, parts: () => THREE.BufferGeometry[], mat: THREE.Material, family: RobotFamily, to: THREE.Object3D = g): THREE.Mesh => {
+      const mesh = cast(new THREE.Mesh(framePart(`intake:${name}|${key}`, parts), mat), family);
+      mesh.name = `robot:intake:${name}:${m.edge}`;
+      to.add(mesh);
+      return mesh;
+    };
+    const armY = L.half - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T / 2;
 
-    const tip = f.depth; // the mouth's outer edge = the collision footprint of this edge
-    const armX0 = f.rail - 1.1; // the arms start INSIDE the frame, where they are bolted
-    const armLen = tip - armX0;
-    // the axle stands back by the FLAP radius, not the hub's: it is the compliant tips that
-    // sweep the collision extent, which is what reaches an element sitting against the mouth.
-    const outer = tip - BB_ROLLER_FLAP_R;
-    const inner = f.rail - 0.2; // the transfer roller, at the frame line
-    const deep = outer - inner > 1.8;
+    // ── THE TWO SIDE PLATES: bolted to the frame's face, raked down to the brace, and nothing of
+    // either below the slot, so the mouth's ends are as open as its front
+    add('plates', () => [1, -1].map((q) => extrudeY(bbIntakePlate(L, L.top[q > 0 ? 0 : 1]), BB_INTAKE_ARM_T, q * armY, c)), alu, 'alu');
 
-    // ── TWO SIDE ARMS, AS AN OPEN TRUSS ───────────────────────────────────────────────────
-    // ⚠️ NOT A SOLID PLATE (owner, 2026-09-19: the intake's sides must not be solid aluminium).
-    // Each arm was a `platePlane(armLen, 2.8, 0.3, 2)` — a 4.1 × 2.8 in wall standing in front of
-    // the mechanism, 3D only, while the 2D sprite has always drawn open rails. It is three
-    // members now (bottom rail, axle boss, diagonal) and NO member is thicker than
-    // `INTAKE_RAIL_T`, which is what the COLLIDER claims for a flank rail: the drawn arm must
-    // never claim more solid than the physics has.
-    const armT = INTAKE_RAIL_T;
-    const railZ = BB3_MOUTH_SLOT_Z + 0.25; // the rail's own centre — its underside IS the pocket
-    const bossTop = BB_ROLLER_Z + 0.6;
-    const armC = edgeFor(detail, 0.04);
-    const armGeo = framePart(`arm:${armLen.toFixed(2)}|${(outer - armX0).toFixed(2)}${armC > 0 ? `|c${armC}` : ''}`, () => {
-      const parts: THREE.BufferGeometry[] = [];
-      // (1) THE BOTTOM RAIL, its underside flush with the collider's open pocket
-      parts.push(chamferBoxAt(armLen, armT, 0.5, armX0 + armLen / 2, 0, railZ, armC));
-      /**
-       * (1b) THE ROUNDED NOSE. ⚠️ The rail used to end on a SQUARE corner at the tip line, 1.25
-       * in forward of the roller hub's own front face — which is the thing the owner was
-       * looking at: *"The intake plates stick out further than the intake rollers so the
-       * hitboxes are weird."* The plate still ends exactly on `tip` (the reach is the sim's and
-       * nothing here may move it), but it ends on an ARC swept about the tip line's own centre
-       * height instead of on a knife corner, so it reads as a plate wrapping the roller rather
-       * than as a prong sticking past it. Radius is half the rail's depth, so the nose cannot
-       * dip below the rail's underside and cannot close the pocket an element passes through.
-       */
-      const nose = new THREE.CylinderGeometry(0.25, 0.25, armT, 12);
-      nose.translate(tip - 0.25, 0, railZ);
-      parts.push(nose);
-      // (2) THE AXLE BOSS, where the roller shaft is carried
-      const boss = new THREE.CylinderGeometry(0.55, 0.55, armT, 12);
-      boss.translate(outer, 0, BB_ROLLER_Z);
-      parts.push(boss);
-      parts.push(chamferBoxAt(0.45, armT, bossTop - railZ, outer, 0, (bossTop + railZ) / 2, armC));
-      // (3) THE DIAGONAL, from the rail's outer end back up to where the arm is bolted on
-      const dx = armX0 - (armX0 + armLen);
-      const dz = bossTop - railZ;
-      const diag = chamferBox(Math.hypot(dx, dz), armT, 0.34, armC);
-      diag.rotateY(-Math.atan2(dz, dx));
-      diag.translate(armX0 + armLen / 2, 0, (railZ + bossTop) / 2);
-      parts.push(diag);
-      return parts;
-    });
-    // ⚠️ **THE ARM IS SET INBOARD OF THE FRAME LINE, AND THAT IS NOT A STYLE CHOICE** (owner,
-    // 2026-09-19: "the intake side plate is meshing with chassis"). `bbMouths` makes the mouth
-    // EXACTLY as wide as the chassis — measured across all three intake presets and all four
-    // mounts, `f.half` equals the chassis half-width/half-length to 0.0000 in, every time — so an
-    // arm at `f.half − armT/2` puts its outer face precisely ON the side plate's outer face. And
-    // `armX0 = f.rail − 1.1` runs the arm 1.1 in back INSIDE the frame, by design ("where they are
-    // bolted"). Two solids overlapping for 1.1 in with co-planar outer faces is per-pixel
-    // z-fighting along that whole seam — the same failure the alliance line round the bumper band
-    // is scaled out by a whisker to avoid, at a far bigger scale.
-    //
-    // `BB_PLATE_T` is the outer plate's thickness, so this lands the arm's outer face against
-    // that plate's INNER face, plus a clearance: which is where a real over-the-bumper intake's
-    // arm bolts anyway. The arm's own visible reach is unchanged outboard of the frame — it loses
-    // 0.28 in a side on a mouth that is 17 in wide.
-    for (const s of [1, -1] as const) {
-      const arm = new THREE.Mesh(armGeo, solidMat(ALU, 0.45, 0.35));
-      arm.position.set(0, s * (f.half - BB_INTAKE_ARM_INSET - armT / 2), 0);
-      g.add(cast(arm, 'alu'));
-    }
+    // ── THE FRONT BRACE, the drawn twin of the LINTEL (owner, 2026-09-19: "let's do a bracing in the
+    // front then, to make the collision hitbox a long rectangle across in the front"): plate to
+    // plate, its front face on the tip line and its underside the slot, so a NECTAR passes under it
+    add('brace', () => [chamferBoxAt(BRACE_X, 2 * (armY - BB_INTAKE_ARM_T / 2), BRACE_Z, L.tip - BRACE_X / 2, 0, BB3_MOUTH_SLOT_Z + BRACE_Z / 2, c)], alu, 'alu');
 
-    /**
-     * ⚠️ **THE FRONT BRACE — THE PART THE OWNER ASKED FOR, AND THE DRAWN TWIN OF THE LINTEL.**
-     * Owner, 2026-09-19: *"add a bracing across the two intake plates in the front to make the
-     * whole thing just have a rectangular hitbox"*, and then *"let's do a bracing in the front
-     * then, to make the collision hitbox a long rectangle across in the front"*.
-     *
-     * A straight bar the FULL mouth width, its outer face flush on the tip line, tying the two
-     * plates: what the picture had instead was two free-ended prongs with open air between them,
-     * which is exactly what the collider had too (`chassis3dPocketShapes`, `sim3d/bodies.ts`,
-     * closes the solve's half of it). The two halves are built from the same three numbers —
-     * `bbMouths` for the width, `f.depth` for the tip, `BB3_MOUTH_SLOT_Z` for the underside —
-     * so the drawn brace and the lintel cannot drift apart.
-     *
-     * ⚠️ **ITS UNDERSIDE IS THE SLOT, NOT A CHOSEN HEIGHT.** `BB3_MOUTH_SLOT_Z` is one NECTAR
-     * diameter (3.6 in), the tallest element there is, so a POLLEN or a NECTAR still passes
-     * under it and into the mouth — the same clearance the roller's flaps yield to keep, and the
-     * same plane the collider's lintel starts on. Drop it and the picture blocks a gap the
-     * physics says is open, which is the bug the compliant flaps were written to fix.
-     */
-    const braceT = 0.55;
-    const braceGeo = framePart(`intakeBrace:${f.half.toFixed(2)}|${braceT.toFixed(2)}${armC > 0 ? `|c${armC}` : ''}`, () => [
-      chamferBoxAt(braceT, f.half * 2 - 2 * BB_INTAKE_ARM_INSET, braceT, tip - braceT / 2, 0, BB3_MOUTH_SLOT_Z + braceT / 2, armC),
-    ]);
-    const brace = new THREE.Mesh(braceGeo, solidMat(ALU, 0.45, 0.35));
-    brace.name = `robot:intake:brace:${m.edge}`;
-    g.add(cast(brace, 'alu'));
-
-    // the `ramp`'s own rails sit inboard of the arms (`railY` below); its barrel is shortened to
-    // pass between them with the stated clearance. Every other kind keeps the full-width barrel
-    // that shipped before archetypes existed.
-    let barrel = f.half * 2 - 0.9;
-    let railY = 0;
-    // only the edge that carries the ramp has one (`bbRampOnEdge`); another mouth is a plain roller
-    const ramp = kind === 'ramp' && bbRampOnEdge(spec, m.edge);
-    if (ramp) {
-      railY = f.half - BB_INTAKE_ARM_INSET - armT - 0.15;
-      barrel = Math.min(barrel, 2 * (railY - 0.25));
-    }
-    const hubGeo = framePart(`rollerHub:${barrel.toFixed(2)}`, () => [
-      new THREE.CylinderGeometry(BB_ROLLER_HUB_R, BB_ROLLER_HUB_R, barrel, 12),
-    ]);
-    // the flap blade runs from the HINGE at the hub rim outward, so it is built with its inner
-    // end at its own origin: the flap group carries the hinge, and `flapFold` the yield
-    const flapGeo = framePart(`rollerFlap:${barrel.toFixed(2)}`, () => [
-      boxAt(
-        BB_ROLLER_FLAP_R - BB_ROLLER_HUB_R,
-        barrel,
-        BB_ROLLER_FLAP_T,
-        (BB_ROLLER_FLAP_R - BB_ROLLER_HUB_R) / 2,
-        0,
-        0,
-      ),
-    ]);
+    // ── THE ROLLER, and the smaller one behind it on a deep mouth
     const roll = new THREE.Group();
     roll.name = `robot:sweeper:${m.edge}`;
-    roll.position.set(outer, 0, BB_ROLLER_Z);
-    const hubMesh = cast(new THREE.Mesh(hubGeo, rollerMat), 'rubber');
-    roll.add(hubMesh);
-    const flaps: THREE.Object3D[] = [];
-    for (let i = 0; i < BB_ROLLER_FLAPS; i++) {
-      const flap = new THREE.Group();
-      flap.add(cast(new THREE.Mesh(flapGeo, rollerMat), 'rubber'));
-      roll.add(flap);
-      flaps.push(flap);
-    }
+    roll.position.set(L.ax, 0, L.az);
+    const across = (R: number, trim: number, seg: number) => (): THREE.BufferGeometry[] => [roundBar(R, L.y1 - L.y0 - trim, seg, 0, (L.y0 + L.y1) / 2, 0)];
+    add('roller', across(L.r, 0.06, 24), rubber, 'rubber', roll);
+    // its end caps, a hair proud of the rubber
+    add('caps', across(L.r * 0.72, 0, 10), printed, 'fill', roll).castShadow = false;
     g.add(roll);
-    rollers.push({ hub: hubMesh, flaps, phase: 0, sense: -1 });
-
-    if (deep) {
-      // the TRANSFER roller sits 0.9 in higher, well clear of the pocket, so it stays a plain
-      // barrel — there is nothing for a flap of its to yield to
-      const t = new THREE.Mesh(hubGeo, rollerMat);
+    rollers.push({ hub: roll, phase: 0 });
+    if (L.back) {
+      const B = L.back;
+      const t = new THREE.Group();
       t.name = `robot:transfer:${m.edge}`;
-      t.scale.set(0.62, 1, 0.62);
-      t.position.set(inner, 0, BB_ROLLER_Z + 0.9);
-      g.add(cast(t, 'rubber'));
-      rollers.push({ hub: t, flaps: [], phase: 0, sense: -1 });
-      // the BELTS down the inside of each arm, linking the two shafts
-      for (const s of [1, -1] as const) {
-        const belt = new THREE.Mesh(
-          new THREE.BoxGeometry(outer - inner, 0.12, 0.5),
-          solidMat(tint3d(SWEEPER, accent, 0.35), 0.8, 0),
-        );
-        belt.position.set((outer + inner) / 2, s * (f.half - 0.45), BB_ROLLER_Z + 0.45);
-        g.add(tag(belt, 'belt'));
-      }
+      t.position.set(B.ax, 0, B.az);
+      add('transfer', across(B.r, 0, 12), rubber, 'rubber', t);
+      g.add(t);
+      rollers.push({ hub: t, phase: 0 });
     }
 
-    // ── SIDE ROLLERS: two vertical-axis compliant wheels at the mouth's own edges, each carried
-    // on a REAR YOKE — a strap above and a strap below, both running from the side arm's own rail
-    // to the AXLE and stopping there in a bearing boss.
-    //
-    // ⚠️ **NOTHING MAY COVER THE WHEEL, AND NOTHING IS DRAWN FORWARD OF THE AXLE LINE EXCEPT THE
-    // BOSS** (owner, 2026-09-21, rejecting the housed module this replaced: "The side rollers are
-    // rendered as being covered and still sticking out a ton. It cant be covered fully because it
-    // needs to actually touch the balls"). The rejected draft capped each wheel with a retainer
-    // disc on the wheel's OWN radius, which is exactly the surface that has to be seen doing the
-    // work. The yoke stops at `wheelX`; the boss is `BB_SIDE_ROLLER_BOSS_R`, well inside the
-    // tread; and the strap rides the arm rail's centreline at `BB_SIDE_ROLLER_YOKE_W` wide, which
-    // is what leaves 223° of tread visible from every angle, full height — `config.ts`'s own
-    // header on `BB_SIDE_ROLLER_BOSS_R` carries that measurement and the RENDER lane asserts it
-    // against a real built group.
-    //
-    // The PROTRUSION came down with it, 1.90 → `BB_SIDE_ROLLER_PROTRUDE` 1.40 (the axis is now
-    // INSIDE the footprint), which is the smallest value that still retrieves straight-on 100 %
-    // of the time; `config.ts`'s header on `BB_SIDE_ROLLER_R` carries the 540-drive-in sweep.
-    if (kind === 'siderollers') {
-      // the yoke rides the arm RAIL's own centreline, and `bbSideRollerYokeY` is that number in
-      // `config.ts` so the 2D sprite can place it identically without importing this chunk — the
-      // RENDER lane asserts the two agree rather than trusting the copy.
-      const armY = bbSideRollerYokeY(f.half);
-      const wheelX = tip + BB_SIDE_ROLLER_OUT;
-      const wheelV = bbSideRollerOffsets(spec, mouthAxes(m, hl, hw));
-      const wheelZ0 = BB_SIDE_ROLLER_Z - BB_SIDE_ROLLER_H / 2;
-      const wheelZ1 = BB_SIDE_ROLLER_Z + BB_SIDE_ROLLER_H / 2;
-      const backX = wheelX - BB_SIDE_ROLLER_YOKE_BACK;
-      for (const s of [1, -1] as const) {
-        const rollerY = s * wheelV[s === 1 ? 0 : 1]; // ±: as wide as the chassis, inboard of the arm plane (an IMPORT's inside its hull)
-        const armOuter = s * (armY + armT / 2); // the arm rail's own outboard face
-        // ONE yoke strap: a narrow bar from the arm rail to the axle, ending in the bearing BOSS.
-        // Built per (z, side) rather than cached across them: `rollerY` and `armY` differ by side
-        // and by chassis width, the same reason the belts above are not shared either.
-        // ⚠️ **THE STRAP RUNS DIAGONALLY FROM THE RAIL TO THE AXLE, AND THAT IS WHAT KEEPS THE
-        // TREAD OPEN.** A strap parallel to the rail cannot reach the axle at all — the rail is
-        // `BB_SIDE_ROLLER_YOKE_INSET` off the mouth's edge and the axle another ~1.1 in inboard of
-        // that, so a straight bar would end beside the boss, not on it, and its front corners would
-        // sit in the tread's own radius square on the 90° line. MEASURED off the built meshes, the
-        // diagonal first occludes the tread at 132° off the outward direction (264° open) against
-        // the straight bar's 90° (180° open, and the owner asked for ~200°).
-        const dv = rollerY - s * armY;
-        const du = wheelX - backX;
-        const strapLen = Math.hypot(du, dv);
-        const strapAng = Math.atan2(dv, du);
-        const plate = (z0: number): THREE.BufferGeometry =>
-          framePart(`srYoke:${strapLen.toFixed(3)}:${strapAng.toFixed(5)}:${z0.toFixed(3)}:${backX.toFixed(3)}:${(s * armY).toFixed(3)}`, () => {
-            const boss = new THREE.CylinderGeometry(BB_SIDE_ROLLER_BOSS_R, BB_SIDE_ROLLER_BOSS_R, BB_SIDE_ROLLER_PLATE_T, 12);
-            boss.rotateX(Math.PI / 2);
-            boss.translate(wheelX, rollerY, z0 + BB_SIDE_ROLLER_PLATE_T / 2);
-            const strap = new THREE.BoxGeometry(strapLen, BB_SIDE_ROLLER_YOKE_W, BB_SIDE_ROLLER_PLATE_T)
-              .translate(strapLen / 2, 0, 0)
-              .rotateZ(strapAng)
-              .translate(backX, s * armY, z0 + BB_SIDE_ROLLER_PLATE_T / 2);
-            return [strap, boss];
-          });
-        for (const [tag, z0] of [
-          ['top', wheelZ1],
-          ['bot', wheelZ0 - BB_SIDE_ROLLER_PLATE_T],
-        ] as const) {
-          const yoke = cast(new THREE.Mesh(plate(z0), solidMat(ALU, 0.45, 0.35)), 'alu');
-          yoke.name = `robot:sideroller:yoke:${tag}:${m.edge}`;
-          g.add(yoke);
+    // ── THE DRIVE: a motor over the roller at one end of it, belted down to the shaft; the back
+    // roller's belt at the other end
+    const in0 = L.half - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T;
+    if (L.motor || L.back)
+      add('drive', () => {
+        const p: THREE.BufferGeometry[] = [];
+        if (L.motor) {
+          p.push(roundBar(BB_INTAKE_MOTOR_R, MOTOR_L, 8, L.mx, L.motor * (in0 - 0.4 - MOTOR_L / 2), L.mz));
+          p.push(extrudeY(beltLoop(L.ax, L.az, 0.46, L.mx, L.mz, 0.32, 4), 0.2, L.motor * (in0 - 0.16)));
         }
-        // the DEAD AXLE the wheel turns on, strap to strap — what makes the pair read as a
-        // bearing block rather than two loose shelves. Proud of both straps, so its ends are not in
-        // the plane of the bosses' outer faces (z-fighting, dark on aluminium).
-        const axle = new THREE.CylinderGeometry(0.17, 0.17, wheelZ1 - wheelZ0 + 2 * BB_SIDE_ROLLER_PLATE_T + 2 * BB_PROUD, 8);
-        axle.rotateX(Math.PI / 2);
-        axle.translate(wheelX, rollerY, BB_SIDE_ROLLER_Z);
-        const axleMesh = cast(new THREE.Mesh(axle, solidMat(ALU_DK, 0.5, 0.5)), 'dark');
-        axleMesh.name = `robot:sideroller:axle:${m.edge}`;
-        g.add(axleMesh);
-        // the WEB tying the two straps together where they leave the arm — entirely BEHIND the
-        // wheel's own rear tangent, so it takes nothing off the working arc.
-        const webT = INTAKE_RAIL_T * 0.6;
-        const webLen = Math.max(0.2, BB_SIDE_ROLLER_YOKE_BACK - BB_SIDE_ROLLER_R);
-        const web = boxAt(webLen, webT, wheelZ1 - wheelZ0, backX + webLen / 2, armOuter - (s * webT) / 2, BB_SIDE_ROLLER_Z);
-        const webMesh = cast(new THREE.Mesh(web, solidMat(ALU, 0.45, 0.35)), 'alu');
-        webMesh.name = `robot:sideroller:web:${m.edge}`;
-        g.add(webMesh);
+        if (L.back) p.push(extrudeY(beltLoop(L.ax, L.az, 0.4, L.back.ax, L.back.az, 0.4, 4), 0.2, -(L.motor || 1) * (in0 - 0.16)));
+        return p;
+      }, solidMat(MOTOR, 0.55, 0.3), 'dark');
 
-        // the WHEEL: hub + lugged tread, one group so the whole thing takes `rotation.z`
+    // ── SIDE ROLLERS: an upright compliant wheel at each end of the mouth, hung under a plate bolted
+    // beneath the brace, on the shaft of its own flat motor. Nothing is under it, beside it or in
+    // front of it (owner, 2026-09-21: "It cant be covered fully because it needs to actually touch
+    // the balls"), and the plate and motor are inside `BB_SIDE_ROLLER_BOSS_R` of the axis past the tip.
+    if (kind === 'siderollers') {
+      const wheelX = L.tip + BB_SIDE_ROLLER_OUT;
+      const wheelV = bbSideRollerOffsets(spec, mouthAxes(m, hl, hw));
+      const z1 = BB_SIDE_ROLLER_Z + BB_SIDE_ROLLER_H / 2;
+      const zp = BB3_MOUTH_SLOT_Z - BB_SIDE_ROLLER_PLATE_T;
+      const at = `|${wheelV.map((v) => v.toFixed(3)).join(':')}`;
+      add(`mounts${at}`, () => [1, -1].map((q, i) => {
+        const y = q * wheelV[i];
+        const s = new THREE.Shape();
+        bbSideRollerMount(L.tip, wheelX, y, q * (L.half - BB_INTAKE_ARM_INSET)).forEach(([a, b], j) => void (j ? s.lineTo(a, b) : s.moveTo(a, b)));
+        s.closePath();
+        return new THREE.ExtrudeGeometry(s, { depth: BB_SIDE_ROLLER_PLATE_T, bevelEnabled: false }).translate(0, 0, zp);
+      }), alu, 'alu').name = `robot:sideroller:mount:${m.edge}`;
+      add(`motors${at}`, () => [1, -1].flatMap((q, i) => [
+        roundBar(BB_SIDE_ROLLER_BOSS_R - 0.05, zp - z1 - BB_ROLLER_CLEAR, 10, wheelX, q * wheelV[i], (zp + z1 + BB_ROLLER_CLEAR) / 2, true),
+        roundBar(0.2, 0.3, 6, wheelX, q * wheelV[i], z1, true),
+      ]), solidMat(MOTOR, 0.55, 0.3), 'dark').name = `robot:sideroller:motor:${m.edge}`;
+      for (const q of [1, -1] as const) {
         const wheel = new THREE.Group();
-        wheel.name = `robot:sideroller:${m.edge}:${s === 1 ? 'l' : 'r'}`;
-        wheel.add(cast(new THREE.Mesh(sideRollerTreadGeometry(), rollerMat), 'rubber'));
-        wheel.add(cast(new THREE.Mesh(sideRollerHubGeometry(), solidMat(ALU, 0.5, 0.4)), 'alu'));
-        wheel.position.set(wheelX, rollerY, BB_SIDE_ROLLER_Z);
+        wheel.name = `robot:sideroller:${m.edge}:${q === 1 ? 'l' : 'r'}`;
+        // 16 sides, one of them's corner on each axis: the drawn wheel reaches as far as the solid one
+        const tread = cast(new THREE.Mesh(framePart('sideTread', () => [roundBar(BB_SIDE_ROLLER_R, BB_SIDE_ROLLER_H, 16, 0, 0, 0, true)]), rubber), 'rubber');
+        wheel.add(tread);
+        wheel.position.set(wheelX, q * wheelV[q === 1 ? 0 : 1], BB_SIDE_ROLLER_Z);
         g.add(wheel);
-        // FUNNEL INWARD: the wheel's leading face (local +x, where an oncoming POLLEN first
-        // touches it) carries the ball toward the centreline, not away — for the s=+1 (positive-y)
-        // wheel that is -y, which is `sign = -s` about the wheel's own vertical (z) axis; the
-        // s=-1 wheel mirrors it. See `BB_SIDE_ROLLER_REACH`'s header for why one wheel, not the
-        // pair, does the gripping at a flower.
-        sideRollers.push({ mesh: wheel, sign: (-s) as 1 | -1, phase: 0 });
+        // FUNNEL INWARD: the wheel's leading face carries an oncoming POLLEN toward the centreline
+        sideRollers.push({ mesh: wheel, sign: (-q) as 1 | -1, phase: 0 });
       }
     }
 
-    // ── RAMP: a U-frame pivoting on a bracket under the side arms, folded round the sweeper's own
-    // barrel and deployed to wedge under a POLLEN. Built in the PIVOT's own local frame with the
-    // rails along local +z — the FOLDED pose, so `pivot.rotation.y = 0` draws it there for free —
-    // and eased in `sync` toward `BB_RAMP_DEPLOYED_ROT` (derivation: rotating the folded tip
-    // `(0,0,BB_RAMP_L)` by `π/2 + BB_RAMP_ANGLE` about local y lands it at
-    // `(BB_RAMP_L·cos(BB_RAMP_ANGLE), 0, −BB_RAMP_L·sin(BB_RAMP_ANGLE))`, which added to the pivot's
-    // own position is exactly `(tip + BB_RAMP_OUT, ·, BB_RAMP_TIP_Z)` — `config.ts`'s own numbers,
-    // reached by construction rather than typed a second time).
-    if (ramp) {
+    // ── THE FLOWER RAMP: one sheet across the mouth in the robot's accent, on two thin arms that
+    // swing about a stud in each plate, outboard of it. Built in the PIVOT's own frame, FOLDED: `sync`
+    // turns the node to `BB_RAMP_DEPLOYED_ROT`. The sheet's flat is the sim's blade (`BB_RAMP_IN` to
+    // `BB_RAMP_OUT`, `BB_RAMP_FLOOR_Z` to `BB_RAMP_DECK_Z`, `±bbRampSheetHalf`).
+    if (L.swing === 'ramp') {
       const pivot = new THREE.Group();
       pivot.name = `robot:ramp:${m.edge}`;
-      // the pivot sits on the sweeper's own axle line (`BB_RAMP_PIVOT_BACK === BB_ROLLER_FLAP_R`,
-      // asserted by the RENDER lane) so the folded rails stand round the barrel, not through it
-      pivot.position.set(tip - BB_RAMP_PIVOT_BACK, 0, BB_RAMP_PIVOT_Z);
+      pivot.position.set(L.px, 0, L.pz);
       g.add(pivot);
       rampPivots.push(pivot);
-
-      const railGeo = framePart(`ramp:rail|${railY.toFixed(2)}`, () => [
-        boxAt(BB_RAMP_RAIL_X, BB_RAMP_RAIL_Y, BB_RAMP_L, 0, 0, BB_RAMP_L / 2),
-      ]);
-      for (const s of [1, -1] as const) {
-        const rail = cast(new THREE.Mesh(railGeo, solidMat(ALU, 0.5, 0.3)), 'alu');
-        rail.name = `robot:ramp:rail:${m.edge}:${s === 1 ? 'l' : 'r'}`;
-        rail.position.set(0, s * railY, 0);
-        pivot.add(rail);
-      }
-      // the WEDGE, replacing the flat bar (2026-09-20 — `config.ts`'s "THE DEPLOYABLE RAMP"): two
-      // boxes, the SAME leading-edge/crest/drop points the physics wedge uses
-      // (`chassis3dReachShapes`'s `rampWedgeSegment`). Built as CHILDREN of `pivot` so they fold
-      // with the rails, but each carries its OWN additional local tilt on top of the pivot's own
-      // swing — `wedgeSegment` solves for the LOCAL rotation that, composed with the pivot's own
-      // `π/2 + BB_RAMP_ANGLE` (the settled swing angle both this file and `bodies.ts` reach at
-      // full deploy), lands the segment at its target world angle (`BB_RAMP_WEDGE_RISE_ANGLE` or
-      // `-BB_RAMP_WEDGE_DROP_ANGLE`) — exact at full deploy, and only cosmetically off during the
-      // brief 0.3-s fold/deploy swing itself, when the pivot's own angle is not yet `θ_full`.
-      const thetaFull = Math.PI / 2 + BB_RAMP_ANGLE;
-      // ONE GROUP, node name `robot:ramp:bar:<edge>` UNCHANGED from the old single-mesh crossbar
-      // — the RENDER lane finds it by that name and measures it with `mouthExtent`'s own
-      // `traverse`, which reads every descendant mesh, so a two-box wedge under this group
-      // measures exactly as a one-box crossbar did.
-      const wedgeGroup = new THREE.Group();
-      wedgeGroup.name = `robot:ramp:bar:${m.edge}`;
-      pivot.add(wedgeGroup);
-      const wedgeSegment = (u0: number, z0: number, u1: number, z1: number, worldAngle: number, tag: string): void => {
-        const length = Math.hypot(u1 - u0, z1 - z0);
-        // ⚠️ the two points are the ramp's TOP SURFACE and the box HANGS BELOW them — the same
-        // rule (and the same arithmetic) as `sim3d/bodies.ts`'s `rampWedgeSegment`, which is what
-        // makes `BB_RAMP_FLOOR_Z` the drawn underside too. The RENDER lane pins both to config.
-        const uMid = (u0 + u1) / 2 + (BB_RAMP_WEDGE_THICK * (z1 - z0)) / length;
-        const zMid = (z0 + z1) / 2 - (BB_RAMP_WEDGE_THICK * (u1 - u0)) / length;
-        // mouth-frame (u, z), relative to the pivot (`u = tip − BB_RAMP_PIVOT_BACK` local-x-wise),
-        // rotated by `−θ_full` into the pivot's own UN-rotated ("folded") local frame — the inverse
-        // of the same rotation this docstring's derivation above applies forward.
-        const dx = uMid + BB_RAMP_PIVOT_BACK;
-        const dz = zMid - BB_RAMP_PIVOT_Z;
-        const cosT = Math.cos(thetaFull);
-        const sinT = Math.sin(thetaFull);
-        const lx = dx * cosT - dz * sinT;
-        const lz = dx * sinT + dz * cosT;
-        const geo = framePart(`ramp:wedge:${tag}|${length.toFixed(2)}|${railY.toFixed(2)}`, () => [
-          boxAt(length, railY * 2, BB_RAMP_WEDGE_THICK * 2, 0, 0, 0),
-        ]);
-        const mesh = cast(new THREE.Mesh(geo, solidMat(ALU, 0.5, 0.3)), 'alu');
-        mesh.name = `robot:ramp:bar:${m.edge}:${tag}`;
-        mesh.position.set(lx, 0, lz);
-        mesh.rotation.y = worldAngle - thetaFull;
-        wedgeGroup.add(mesh);
-      };
-      wedgeSegment(BB_RAMP_IN, BB_RAMP_DECK_Z, BB_RAMP_OUT, BB_RAMP_DECK_Z, 0, 'deck');
-
-      // the pivot BRACKET is fixed to the chassis (it does not rotate with the ramp) — a short
-      // strap hanging from each side arm's own rail down to the pivot axle
-      const pivotArmY = f.half - BB_INTAKE_ARM_INSET - armT / 2;
-      const pivotBracketGeo = framePart(`ramp:pivotbracket:${(tip - BB_RAMP_PIVOT_BACK).toFixed(2)}`, () => [
-        boxAt(
-          INTAKE_RAIL_T * 0.6,
-          INTAKE_RAIL_T * 0.6,
-          Math.abs(railZ - BB_RAMP_PIVOT_Z),
-          tip - BB_RAMP_PIVOT_BACK,
-          0,
-          (railZ + BB_RAMP_PIVOT_Z) / 2,
-        ),
-      ]);
-      for (const s of [1, -1] as const) {
-        const pb = cast(new THREE.Mesh(pivotBracketGeo, solidMat(ALU, 0.45, 0.35)), 'alu');
-        pb.name = `robot:ramp:pivotbracket:${m.edge}`;
-        pb.position.set(0, s * pivotArmY, 0);
-        g.add(pb);
-      }
+      const T = BB_RAMP_TAIL;
+      const loc = (q: readonly (readonly [number, number])[]): [number, number][] => q.map(([u, z]) => bbRampLocal(u, z));
+      const sheet = add('sheet', () => [
+        extrudeY(loc([[BB_RAMP_OUT, BB_RAMP_FLOOR_Z], [BB_RAMP_OUT, BB_RAMP_DECK_Z], [BB_RAMP_IN, BB_RAMP_DECK_Z], T, [T[0] + 0.06, T[1] - 0.05], [BB_RAMP_IN, BB_RAMP_FLOOR_Z]]), 2 * bbRampSheetHalf(L.half), 0),
+      ], printed, 'fill', pivot);
+      sheet.name = `robot:ramp:sheet:${m.edge}`;
+      add('arms', () => ([1, -1] as const).flatMap((q) => bbRampArm(L.half, q)), alu, 'alu', pivot).name = `robot:ramp:arms:${m.edge}`;
     }
 
-    // ── THE NECTAR BAR (`nectarReject.ts`): a round bar across the mouth on two arms pivoting on the
-    // side arms' axle bosses. Built in the PIVOT's frame along local +x, which is the arms
-    // pointing straight forward; `sync` swings it between `up` (arms vertical, the bar parked
-    // over the roller) and `down`, where the bar's underside sits `BAR_Z - BAR_R` = 3.0 in up,
-    // just past the tip line: under a POLLEN's 2.8-in top, into a NECTAR's 3.6. Plain aluminium
-    // and nothing else (owner, 2026-09-22: no gate markings on a robot).
-    if (bar) {
+    // ── THE NECTAR BAR (`nectarReject.ts`): a round bar across the mouth on two arms, swung by `sync`
+    // between `up` (parked over the roller) and `down`, where the bar's underside sits `BAR_Z - BAR_R`
+    // = 3.0 in up, just past the tip line: over a POLLEN's 2.8-in top, into a NECTAR's 3.6.
+    if (L.swing === 'bar') {
       const pivot = new THREE.Group();
       pivot.name = `robot:nectarbar:${m.edge}`;
-      pivot.position.set(outer, 0, bossTop);
+      pivot.position.set(L.px, 0, L.pz);
       g.add(pivot);
-      const dx = tip + BAR_PAST_TIP - outer;
-      const dz = BAR_Z - bossTop;
+      const dx = L.tip + BAR_PAST_TIP - L.px;
+      const dz = BAR_Z - L.pz;
       const len = Math.hypot(dx, dz);
-      const span = f.half - BB_INTAKE_ARM_INSET;
-      const barGeo = framePart(`nectarbar:bar|${span.toFixed(2)}`, () => [new THREE.CylinderGeometry(BAR_R, BAR_R, 2 * span, 12)]);
-      const barMesh = cast(new THREE.Mesh(barGeo, solidMat(ALU, 0.5, 0.3)), 'alu');
-      barMesh.name = `robot:nectarbar:bar:${m.edge}`;
-      barMesh.position.set(len, 0, 0);
-      pivot.add(barMesh);
-      const barArmGeo = framePart(`nectarbar:arm|${len.toFixed(2)}`, () => [boxAt(len, 0.25, 0.5, len / 2, 0, 0)]);
-      for (const sg of [1, -1] as const) {
-        const arm = cast(new THREE.Mesh(barArmGeo, solidMat(ALU, 0.45, 0.35)), 'alu');
-        arm.name = `robot:nectarbar:arm:${m.edge}:${sg === 1 ? 'l' : 'r'}`;
-        arm.position.set(0, sg * (span - 0.2), 0);
-        pivot.add(arm);
-      }
+      add('bar', () => {
+        const p = [roundBar(BAR_R, 2 * (L.half - 0.02), 8, len, 0, 0)];
+        for (const q of [1, -1]) p.push(extrudeY(bbBarArm(len), BB_SWING_ARM_T, q * (L.half - BB_SWING_ARM_Y)));
+        return p;
+      }, alu, 'alu', pivot).name = `robot:nectarbar:bar:${m.edge}`;
       // R_y(θ) carries local +x to (cos θ, 0, −sin θ): UP is −π/2, DOWN is the angle that lands
       // the bar's centre at (dx, dz) from the pivot
-      barPivots.push({ node: pivot, up: -Math.PI / 2, down: Math.asin(-dz / len) });
+      // ...and `BAR_LEAN` forward of upright, clear of a launcher on this edge
+      const up = BAR_LEAN - Math.PI / 2;
+      pivot.rotation.y = up;
+      barPivots.push({ node: pivot, up, down: Math.asin(-dz / len) });
     }
 
     nodes.push(g);
   }
   return { nodes, rollers, sideRollers, rampPivots, barPivots };
+}
+
+/** a printed part: the accent, and on a near-black robot a smoke grey, so the ramp is not lost on the floor */
+function sheetTint(accent: string): string {
+  const c = new THREE.Color(accent);
+  const k = Math.max(0, 0.06 - (c.r + c.g + c.b) / 3) / 0.06;
+  return k > 0 ? `#${c.lerp(new THREE.Color('#5d6875'), 0.8 * k).getHexString()}` : accent;
+}
+/** compliant rubber: charcoal, whatever the accent */
+const INTAKE_RUBBER = '#3c4148';
+/** a swing arm (the ramp's, the NECTAR bar's): its thickness, and its centre off the mouth's edge */
+export const BB_SWING_ARM_T = 0.12;
+export const BB_SWING_ARM_Y = 0.09;
+/** the ramp sheet's half-width: the sim's blade's own (`sim3d/bodies.ts` `rampRailY`) */
+export function bbRampSheetHalf(half: number): number {
+  return half - BB_INTAKE_ARM_INSET - INTAKE_RAIL_T - 0.15;
+}
+/** the plate that holds the sheet's edge, in the deployed frame, where the sim's rail is */
+const RAMP_FOOT: readonly [number, number][] = [[1.19, 0.3], [BB_RAMP_OUT, BB_RAMP_FLOOR_Z], [1.44, 2.26], [1.19, 1.92]];
+/**
+ * one side's ramp arm, in the pivot's folded frame: a flat bar from its hub, outboard of the side
+ * plate, stepped forward below a turret's head (which turns over the mouth's corner), and two
+ * standoffs in to that plate. The standoffs are over 4 in from the pivot, past the front brace's
+ * reach from it (2.2 in), so nothing of the arm passes through the brace on the way down.
+ */
+export function bbRampArm(half: number, q: 1 | -1, c = 0): THREE.BufferGeometry[] {
+  const [lx, lz] = bbRampLocal(BB_RAMP_OUT, 0.5);
+  const len = Math.hypot(lx, lz);
+  const at = (a: number, o: number): [number, number] => [(lx * a - lz * o) / len, (lz * a + lx * o) / len];
+  const yo = half - BB_SWING_ARM_Y;
+  const yi = bbRampSheetHalf(half) + BB_SWING_ARM_T / 2;
+  return [
+    extrudeY([at(-0.3, -0.3), at(0.6, -1), at(5.55, -0.87), at(5.55, -0.47), at(0.85, -0.48), at(0.2, 0.3), at(-0.3, 0.3)], BB_SWING_ARM_T, q * yo, c),
+    extrudeY(RAMP_FOOT.map(([u, z]) => bbRampLocal(u, z)), BB_SWING_ARM_T, q * yi, c),
+    ...[4.7, 5.3].map((a) => roundBar(0.13, yo - yi, 6, at(a, -0.67)[0], (q * (yo + yi)) / 2, at(a, -0.67)[1], false, true)),
+  ];
 }
 
 /** one mouth's NECTAR-bar pivot and its two end angles about local y */
@@ -3361,11 +3152,26 @@ interface BbBarPivot {
   down: number;
 }
 
-/** the NECTAR bar's round section, its centre height when down, and how far past the tip line it
- * stands. Underside at `BAR_Z − BAR_R` = 3.0 in: a 2.8-in POLLEN passes, a 3.6-in NECTAR does not. */
+/** the NECTAR bar's round section, its centre height when down, how far past the tip line it stands,
+ * and its pivot's height. Underside at `BAR_Z − BAR_R` = 3.0 in: a 2.8-in POLLEN passes, a 3.6-in
+ * NECTAR does not. */
 const BAR_R = 0.25;
 const BAR_Z = 3.25;
 const BAR_PAST_TIP = 0.4;
+const BAR_PIVOT_Z = 5.1;
+/** how far forward the parked bar leans (rad): a launcher's head on this edge turns inside it */
+const BAR_LEAN = 0.6;
+/**
+ * the bar's arm, in the pivot's frame (every level draws this one). Laid out in the parked pose,
+ * forward and up from the pivot: it steps forward below a turret's head, which turns over the
+ * mouth's corner, and then rises to the bar, `len` away.
+ */
+export function bbBarArm(len: number): [number, number][] {
+  const sn = Math.sin(BAR_LEAN);
+  const cs = Math.cos(BAR_LEAN);
+  return ([[-0.25, -0.3], [0.75, -0.3], [len * sn + 0.2, len * cs - 0.12], [len * sn - 0.2, len * cs + 0.12], [0.5, 0.14], [-0.25, 0.14]] as const)
+    .map(([f, h]) => [f * sn + h * cs, h * sn - f * cs]);
+}
 
 /** does this build draw the NECTAR bar? A `bar` sorter on an intake that is not the ramp. */
 function kindHasBar(spec: RobotSpec): boolean {
@@ -4376,7 +4182,8 @@ function buildDumper(
     shaft.translate(pivot, 0, shaftZ);
     parts.push(shaft);
     for (const s of [1, -1] as const) {
-      parts.push(chamferBoxAt(0.6, 0.6, shaftZ - BB_DECK_Z, pivot, s * (half - 0.3), (shaftZ + BB_DECK_Z) / 2, dc));
+      // an A-frame, as High's is
+      parts.push(hexa((x, y, z) => [pivot + x * (z > 0 ? 0.42 : 1.15), s * (half - 0.1) + y * 0.1, z > 0 ? shaftZ + 0.42 : BB_DECK_Z]));
     }
     return parts;
   });
@@ -4389,26 +4196,15 @@ function buildDumper(
   const tray = framePart(`dumper:${len.toFixed(2)}|${half.toFixed(2)}${dk}`, () => {
     const parts: THREE.BufferGeometry[] = [];
     const dz = lipZ - shaftZ;
-    // floor, tilted up toward the lip
-    const floor = chamferBox(len, half * 2, 0.22, dc);
-    floor.rotateY(-0.22);
-    floor.translate(len / 2, 0, dz - 1.5);
-    parts.push(floor);
-    // the two throwing arms, and the lip they end in
-    for (const s of [1, -1] as const) {
-      const a = chamferBox(len, 0.3, 1.9, dc);
-      a.rotateY(-0.22);
-      a.translate(len / 2, s * (half - 0.15), dz - 1.1);
-      parts.push(a);
-    }
-    parts.push(chamferBoxAt(0.6, half * 2, 0.5, len, 0, dz - 0.25, dc));
-    // the BACK WALL over the pivot — without it the tray reads as a plank rather than a bucket
-    parts.push(chamferBoxAt(0.3, half * 2, 2.6, 0.4, 0, dz - 2.4, dc));
-    // ...and the two SIDE WALLS that make it a bucket rather than a trough. The bucket holds four
-    // (`BB_DUMP_BUCKET`, two across by two high), so it has to look deep enough to.
-    for (const s of [1, -1] as const) {
-      parts.push(chamferBoxAt(len * 0.8, 0.28, BB_DUMP_SEAT_PITCH, len * 0.45, s * half, dz - 1.2 + BB_DUMP_SEAT_PITCH / 2, dc));
-    }
+    // High's bucket in flat plates (`dressDumper`): a floor tilted up toward the lip, a back wall
+    // over the pivot, and one plate a side that is the throwing arm and the wall in one
+    const floor = (x: number): number => dz - 1.5 + Math.tan(0.22) * (x - len / 2);
+    const top = dz - 1.2 + BB_DUMP_SEAT_PITCH;
+    const yp = half - 0.45;
+    parts.push(hexa((x, y, z) => [x > 0 ? len : 0.35, y * yp, floor(x > 0 ? len : 0.35) + z * 0.08]));
+    parts.push(hexa((x, y, z) => [0.38 + x * 0.06, y * yp, z > 0 ? top - 0.15 : floor(0.4)]));
+    const side: BbPt[] = [[-0.45, -0.4], [len, floor(len) - 0.42], [len, floor(len) + 0.35], [len * 0.62, top], [-0.45, top]];
+    for (const s of [1, -1] as const) parts.push(plateExtrude(polyPath(new THREE.Shape(), side, false), 0.16, dc).rotateX(Math.PI / 2).translate(0, s * yp + 0.08, 0));
     return parts;
   });
   arm.add(cast(new THREE.Mesh(tray, mat), 'alu'));
@@ -4476,11 +4272,9 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
 
   for (const part of buildFrame(spec, detail)) group.add(part);
   for (const part of buildEndPlates(spec, id, detail)) group.add(part);
-  const screws = buildCapFasteners(spec, id, detail);
-  if (screws) group.add(screws);
   const wheels = buildWheels(spec, accent, detail);
   for (const w of wheels.nodes) group.add(w);
-  // what is under the deck (High): drive motors, hubs, battery, leads — the bay's
+  // what is under the deck (High): drive motors, hubs, battery — the bay's
   // own chunk, fetched by the first High build (`bbLoadBay`)
   if (ROBOT_LOD[detail].bay) {
     if (BAY) for (const m of BAY.build(spec, id)) group.add(m);
@@ -4889,6 +4683,16 @@ function restTurretHeads(group: THREE.Group, heads: readonly THREE.Group[], obst
   group.updateMatrixWorld(true);
 }
 
+/** an end bar's upright, at its top edge (in) */
+export const BB_BAR_T = 0.3;
+/** the 3D end bars: the 2D sprite's, less the intake arms it draws flat beside them */
+export function bbEndBars(spec: RobotSpec): ReturnType<typeof bbFrontMarks> {
+  const m = bbFrontMarks(spec);
+  const keep = [...bbChassisKeepOuts(spec), ...intakeArmKeepOuts(spec)];
+  const less = <T extends typeof m.front>(b: T): T => ({ ...b, pieces: bbEndBarPieces(keep, b.x0, b.x1, b.halfY) });
+  return { ...m, front: less(m.front), rear: less(m.rear) };
+}
+
 /**
  * THE FRONT/BACK LANGUAGE, 3D half — three nodes, the same three rectangles the 2D sprite fills.
  *
@@ -4915,24 +4719,20 @@ function restTurretHeads(group: THREE.Group, heads: readonly THREE.Group[], obst
  * which is the same bargain `buildEndPlates` made — the RENDER lane asserts it for both.
  */
 export function buildFrontMarks(spec: RobotSpec, id: number, detail: BbWheelDetail = 'high'): THREE.Object3D[] {
-  const shared = bbFrontMarks(spec);
-  // the 3D bars also give way to the intake arms, which the 2D sprite draws flat beside them
-  const keep = [...bbChassisKeepOuts(spec), ...intakeArmKeepOuts(spec)];
-  const m = {
-    ...shared,
-    front: { ...shared.front, pieces: bbEndBarPieces(keep, shared.front.x0, shared.front.x1, shared.front.halfY) },
-    rear: { ...shared.rear, pieces: bbEndBarPieces(keep, shared.rear.x0, shared.rear.x1, shared.rear.halfY) },
-  };
+  const m = bbEndBars(spec);
   const out: THREE.Object3D[] = [];
-  const barZ = BB_DECK_Z + BB_END_BAR_H / 2;
+  const barZ = BB_DECK_Z;
 
   // an end bar stops where a mechanism stands on the same rail and runs lower where one passes over
-  // it (`bbFrontMarks`); each piece stands on the deck at its own height
-  const barC = edgeFor(detail, 0.06);
-  const barKey = (b: typeof m.front): string =>
-    b.pieces.map((g) => `|${g.y0.toFixed(3)}:${g.y1.toFixed(3)}:${g.h.toFixed(3)}`).join('') + (barC > 0 ? `|c${barC}` : '');
+  // it (`bbFrontMarks`); each piece stands on the deck at its own height. High's is `kitChassis.ts`'s
+  const barKey = (b: typeof m.front): string => b.pieces.map((g) => `|${g.y0.toFixed(3)}:${g.y1.toFixed(3)}:${g.h.toFixed(3)}`).join('');
   const barParts = (b: typeof m.front): THREE.BufferGeometry[] =>
-    bbEndBarSegments(b).map((sg) => chamferBoxAt(b.x1 - b.x0, sg.y1 - sg.y0, sg.h, (b.x0 + b.x1) / 2, (sg.y0 + sg.y1) / 2, sg.h / 2 - BB_END_BAR_H / 2, barC));
+    b.pieces.map((g) => {
+      const s = b.x1 > 0 ? 1 : -1;
+      const out = s > 0 ? b.x1 : b.x0;
+      const mit = (y: number, k: number): number => (b.pieces.some((q) => q !== g && Math.abs((k > 0 ? q.y0 : q.y1) - y) < 1e-6) ? 0 : Math.min(g.h * 0.4, (g.y1 - g.y0) / 4));
+      return hexa((x, y, z) => [out - (s * x > 0 ? 0 : s * (z > 0 ? BB_BAR_T : b.x1 - b.x0)), y > 0 ? g.y1 - (z > 0 ? mit(g.y1, 1) : 0) : g.y0 + (z > 0 ? mit(g.y0, -1) : 0), z > 0 ? g.h : 0]);
+    });
   if (m.front.pieces.length) {
     const front = cast(
       new THREE.Mesh(
@@ -5353,12 +5153,13 @@ export interface BbRobots {
   dispose(): void;
 }
 
-/** intake roller speed (rad/s at the drawn radius) while it is running. Cosmetic. */
-/** ⚠️ THE SIM'S OWN DRAW-IN, AT THE FLAP TIP — not a typed rate. A roller drawn at a surface
- *  speed other than the one the sim walks an element in at is a picture of a different
- *  machine, and at the old 26 rad/s x a 1.0-in barrel it was running at exactly HALF
- *  `BB_INTAKE_DRAW_IN`. Derived, so it cannot fall out of step again. */
-const BB_ROLLER_SPIN = BB_INTAKE_DRAW_IN / BB_ROLLER_FLAP_R;
+/** THE DRAWN ROLLERS' SPEED (rad/s), cosmetic. ⚠️ Not the sim's draw-in (`BB_INTAKE_DRAW_IN` at the
+ *  tread is 73): sampled at 60 frames a second that is over a turn between two of the roller's ribs,
+ *  so it stood still or ran backwards on screen. At this speed the widest-spaced pattern on it (the
+ *  ribs, `BB_ROLLER_RIBS`) moves under half its pitch a frame, so it always reads as turning in. */
+const BB_ROLLER_SPIN = 10;
+/** ribs round a roller or a side roller on High: under half a pitch a frame at `BB_ROLLER_SPIN` */
+export const BB_ROLLER_RIBS = 16;
 
 /** an imported flywheel that has an element to throw (and no setpoint the sim tracks) is drawn turning
  *  at this, rad/s; a setpoint wheel turns at `flyRpm`, capped at `IMPORT_SPIN_MAX` */
@@ -5424,7 +5225,7 @@ function poseImportMotion(motion: readonly ImportedMotionNode[], world: World, r
       }
       m.angle += Math.max(-IMPORT_SPIN_MAX, Math.min(IMPORT_SPIN_MAX, speed / m.info.radius)) * dt;
     } else if (role === 'roller') {
-      if (intaking) m.angle += Math.min(IMPORT_SPIN_MAX, BB_ROLLER_SPIN) * dt * dir;
+      if (intaking) m.angle += IMPORT_SPIN_MAX * dt * dir;
     } else if (role === 'flywheel') {
       const rate = r.flyRpm ? (r.flyRpm * Math.PI) / 30 : enabled && r.hopper.length > 0 ? IMPORT_FLYWHEEL_IDLE : 0;
       m.angle += Math.min(IMPORT_SPIN_MAX, rate) * dt;
@@ -5570,32 +5371,16 @@ export function buildBiobuzzRobots(): BbRobots {
           (r.autoIntake || world.time - r.lastIntakeAt < 0.4) &&
           r.hopper.length < bbHopperCap(r.spec);
         for (const roller of rollers) {
-          // `phase` runs DOWN while the intake draws in: the hub's underside, at the bottom of the turn,
+          // `phase` runs DOWN while the intake draws in: the roller's underside, where the element is,
           // moves into the robot (measured on the live node, `docs/area/biobuzz.md`)
-          if (running) {
-            roller.phase -= BB_ROLLER_SPIN * dt * dir;
-            roller.sense = dir > 0 ? -1 : 1;
-          }
+          if (running) roller.phase -= BB_ROLLER_SPIN * dt * dir;
           roller.hub.rotation.y = -roller.phase;
-          // ⚠️ THE FLAPS ARE POSED EVERY FRAME, RUNNING OR NOT. Pass-under is a statement about
-          // the drawn envelope, not about the animation: a stopped roller whose flaps hang into
-          // the collider's open pocket blocks it just as visibly as a spinning one.
-          for (let k = 0; k < roller.flaps.length; k++) {
-            const a = roller.phase + (k * Math.PI * 2) / roller.flaps.length;
-            // the flap trails the hub whichever way it turns. `flapFold` is written for `a` rising; for
-            // `a` falling the picture is mirrored about the vertical (`a` to `π - a`), which keeps its
-            // height and so the pass-under clearance
-            const fold = roller.sense > 0 ? flapFold(a) : -flapFold(Math.PI - a);
-            roller.flaps[k].position.set(Math.cos(a) * BB_ROLLER_HUB_R, 0, Math.sin(a) * BB_ROLLER_HUB_R);
-            // the flap TRAILS the hub, so the fold is subtracted from its own direction
-            roller.flaps[k].rotation.y = -(a - fold);
-          }
         }
       }
 
       // THE SIDE ROLLERS SPIN WHENEVER THE SWEEPER DOES — same gate, same clock — but the two
       // wheels of a pair turn OPPOSITE senses, drawing a POLLEN in from both faces rather than
-      // fighting each other. No flap fold: a plain compliant wheel has nothing to yield.
+      // fighting each other.
       const sideRollers = entry.group.userData.sideRollers as BbSideRoller[] | undefined;
       if (sideRollers && sideRollers.length > 0) {
         const running =

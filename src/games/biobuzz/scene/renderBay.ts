@@ -1,7 +1,7 @@
 /**
  * BIOBUZZ 3D — THE BAY UNDER THE DECK (High), a lazy chunk of its own.
  *
- * The drive motors, the REV hubs, the battery and the motors' leads, and the pure-number layout
+ * The drive motors, the REV hubs and the battery, and the pure-number layout
  * that places them (`bbBayLayout`). `renderRobots.ts` fetches this module the first time it builds
  * a High robot (`bbLoadBay`) and calls it through the hooks this file registers at its bottom
  * (`bbRegisterBay`); the note on `BbBayHooks` there says why it is not in the scene chunk.
@@ -47,10 +47,11 @@ import {
   turnedPart,
   wheelKindOf,
 } from './renderRobots';
-import { dressRobot, kitDeck, mixMat, paint, poseHeld } from './renderKit';
+import { kitDeck } from './kitChassis';
+import { dressRobot, mixMat, paint, poseHeld } from './renderKit';
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
-// THE BAY (High) — 2026-10-11: the drive motors, hubs, battery and leads an open end shows
+// THE BAY (High) — 2026-10-11: the drive motors, hubs and battery an open end shows
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 /**
  * ⚠️ **WHAT IS UNDER THE DECK** (owner, 2026-10-10: "Make the robots more high quality"). High's deck
@@ -58,13 +59,13 @@ import { dressRobot, kitDeck, mixMat, paint, poseHeld } from './renderKit';
  * build, and still through an end mouth and a swerve or X-drive's side cuts. Imports have none.
  *
  * What goes in is what an FTC robot carries there: a goBILDA 5203 on each driven wheel, a REV
- * Control Hub with an Expansion Hub stacked on it, the REV slim battery, and each motor's lead to
- * the Control Hub. Placement is pure numbers (`bbBayLayout`): the drive motors on fixed poses per
+ * Control Hub with an Expansion Hub stacked on it, and the REV slim battery. No wire is drawn: the
+ * motors' leads were, and from floor level read as loose hooks under the cans (2026-12-25). Placement is pure numbers (`bbBayLayout`): the drive motors on fixed poses per
  * drivetrain, then the hubs and the battery as one pair, trying a fixed list of poses and taking
  * the first that clears everything already placed and every obstacle under the deck by
- * `BAY_CLEAR`, then the leads, routed round all of it (`bayWires`). An item that fits nowhere is
- * left out rather than forced; the motors and the leads are all four or none, so a drivetrain is
- * never drawn half driven or half wired.
+ * `BAY_CLEAR`. An item that fits nowhere is
+ * left out rather than forced; the motors are all four or none, so a drivetrain is
+ * never drawn half driven.
  *
  * Nothing here is a collider or reads one: the chassis box is solid to the 3D solve at every
  * height under the deck already, and an element never enters it (the mouth's pocket is in front
@@ -116,24 +117,6 @@ const HUB_PORT_PROUD = 0.05;
 const HUB_PORT_T = 0.08;
 const HUB_PORT_H = 0.4;
 const HUB_PORT_DROP = 0.32;
-/** the same strip's numbers, for the RENDER lane (a lead must end inside one) */
-export const BB_HUB_PORT_STRIP = { inset: HUB_PORT_INSET, proud: HUB_PORT_PROUD, t: HUB_PORT_T, h: HUB_PORT_H, drop: HUB_PORT_DROP } as const;
-/** A DRIVE MOTOR'S LEAD (2026-10-11): the 5203's two 18 AWG leads (~2.2 mm each over the
- *  insulation) drawn as one 2.5 mm lead — APPROX: a pair is wider than it is deep, and the
- *  encoder's own 4-wire lead is not drawn. Its radius, the gap it keeps to every other part (it is
- *  tied down, so less than `BAY_CLEAR`), the grid it is routed on, the radius of its bends, how far
- *  off the case it rises before it turns into its port, the port pitch along a strip, and its
- *  centre height lying on the pan. */
-export const BAY_WIRE_R = 0.05;
-export const BAY_WIRE_CLEAR = 0.04;
-/** ...and between two leads, which may run side by side the way a tied bundle does, but never
- *  through each other */
-export const BAY_WIRE_GAP = 0.01;
-const BAY_WIRE_GRID = 0.125;
-const BAY_WIRE_BEND = 0.2;
-const BAY_PORT_OUT = 0.3;
-const BAY_PORT_PITCH = 0.3;
-export const BAY_WIRE_Z = BB_PAN_Z + BB_PAN_T / 2 + BAY_WIRE_R + 0.01;
 
 /** one drive motor: the centre of its mounting face, and its axis in plan (unit, face → encoder) */
 export interface BbBayMotor {
@@ -170,16 +153,6 @@ export interface BbBayLayout {
   hubs: BbBayBox[];
   battery: BbBayBox | null;
   standoffs: { x: number; y: number; z0: number; z1: number }[];
-  /** each drive motor's lead to the Control Hub (`bayWires`); a lead with no clear route is left out */
-  wires: BbBayWire[];
-}
-/** a drive motor's lead: `motors[motor]`'s, from inside its encoder cover to inside a port on the
- *  Control Hub's side, its corners already rounded (`pts`), and the port it ends in */
-export interface BbBayWire {
-  motor: number;
-  pts: [number, number, number][];
-  /** the lead's last point is in this port: the side's outward normal in plan, and its centre */
-  port: { nx: number; ny: number; x: number; y: number; z: number };
 }
 
 /** the bay solver's one shape: a box in plan, turned `a` about z, over [z0, z1] — or, with `r`, a
@@ -434,10 +407,8 @@ export function bbBayLayoutKey(spec: RobotSpec): string {
  *     (an X-drive). Placed one at a time, a hub took the middle and left the battery no room on any
  *     chassis under ~18 in wide.
  *  3. Where no pair fits, the hubs first and the battery wherever it then goes.
- *  4. THE LEADS, one per motor to the Control Hub, round everything above (`bayWires`).
  * Measured over 540 builds (`robot/bay`): motors on every channel and swerve build and on every
- * X-drive 15 in long or more, a Control Hub on all of them, a battery on 92 %, and the leads on
- * every driven build but 9 of the 81 driven X-drives. The misses are the 13.5 x 14.5 channel
+ * X-drive 15 in long or more, a Control Hub on all of them, a battery on 92 %. The misses are the 13.5 x 14.5 channel
  * chassis and the 14.5-in-wide X-drives; nothing is forced in.
  */
 export function bbBayLayout(spec: RobotSpec): BbBayLayout {
@@ -579,328 +550,11 @@ export function bbBayLayout(spec: RobotSpec): BbBayLayout {
   }
   const hubs = stack?.hubs ?? [];
   const standoffs = stack?.standoffs ?? [];
-  const out: BbBayLayout = { motors: drive.motors, belts: drive.belts, hubs, battery, standoffs, wires: [] };
-  // 4. THE LEADS, last, round everything placed (`bayWires`)
-  out.wires = bayWires(spec, obstacles, out);
+  const out: BbBayLayout = { motors: drive.motors, belts: drive.belts, hubs, battery, standoffs };
   if (BAY_LAYOUT_CACHE.size >= 64) BAY_LAYOUT_CACHE.delete(BAY_LAYOUT_CACHE.keys().next().value!);
   BAY_LAYOUT_CACHE.set(key, out);
   return out;
 }
-
-/** how far from a point to a bay shape (0 inside it). EXPORTED for the RENDER lane. */
-export function bbBayDist(s: BbBayShape, x: number, y: number, z: number): number {
-  const dz = Math.max(0, s.z0 - z, z - s.z1);
-  const dx = x - s.cx;
-  const dy = y - s.cy;
-  let dp: number;
-  if (s.r !== undefined) dp = Math.max(0, Math.hypot(dx, dy) - s.r);
-  else {
-    const c = Math.cos(s.a);
-    const n = Math.sin(s.a);
-    dp = Math.hypot(Math.max(0, Math.abs(dx * c + dy * n) - s.hx), Math.max(0, Math.abs(-dx * n + dy * c) - s.hy));
-  }
-  return Math.hypot(dp, dz);
-}
-
-type P3 = [number, number, number];
-/** round each corner of a polyline: a quadratic arc from `bend` before the corner to `bend` after
- *  it (at most 0.45 of either leg, so two corners never share a stretch), in `steps` pieces */
-function filletPolyline(p: readonly P3[], bend: number, steps: number): P3[] {
-  const pts = p.filter((q, i) => i === 0 || Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1], q[2] - p[i - 1][2]) > 1e-6);
-  const out: P3[] = [[...pts[0]]];
-  for (let i = 1; i + 1 < pts.length; i++) {
-    const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
-    const l1 = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    const l2 = Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]);
-    const d1 = [0, 1, 2].map((k) => (b[k] - a[k]) / l1);
-    const d2 = [0, 1, 2].map((k) => (c[k] - b[k]) / l2);
-    if (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2] > 0.9999) continue;
-    const t = Math.min(bend, 0.45 * l1, 0.45 * l2);
-    const p1 = [0, 1, 2].map((k) => b[k] - d1[k] * t);
-    const p2 = [0, 1, 2].map((k) => b[k] + d2[k] * t);
-    for (let j = 0; j <= steps; j++) {
-      const s = j / steps;
-      out.push([0, 1, 2].map((k) => (1 - s) * (1 - s) * p1[k] + 2 * s * (1 - s) * b[k] + s * s * p2[k]) as P3);
-    }
-  }
-  out.push([...pts[pts.length - 1]]);
-  return out;
-}
-/** points along a polyline no more than `step` apart, both ends included */
-function samplePolyline(p: readonly P3[], step: number): P3[] {
-  const out: P3[] = [[...p[0]]];
-  for (let i = 1; i < p.length; i++) {
-    const [a, b] = [p[i - 1], p[i]];
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / step));
-    for (let j = 1; j <= n; j++) out.push([0, 1, 2].map((k) => a[k] + ((b[k] - a[k]) * j) / n) as P3);
-  }
-  return out;
-}
-
-/** a lead may touch its own motor only within this much (plan) of where it leaves the cover, and
- *  the Control Hub only within this much of its own end, inside the port. EXPORTED for the lane. */
-export const BAY_WIRE_OWN = 0.3;
-export const BAY_WIRE_PORT_FREE = 0.12;
-
-/**
- * THE LEADS (High, 2026-10-11) — each drive motor's to a port on the Control Hub, routed round
- * everything already in the bay and never through it. Pure numbers, part of `bbBayLayout`.
- *
- * A lead leaves its motor straight DOWN from the encoder cover, lies on the belly pan, and runs
- * along it to a port on one of the Control Hub's long sides, where it rises `BAY_PORT_OUT` off the
- * case and turns into the port. The run on the pan is a fewest-steps path on a `BAY_WIRE_GRID`
- * grid: a breadth-first fill out from the open ports, then walked downhill from the motor's drop,
- * keeping its heading while that still descends, so a lead runs square to the frame the way a
- * tied-down one does and turns only where it has to. Every cell within `BAY_WIRE_R +
- * BAY_WIRE_CLEAR` of a part that reaches down to the pan is closed (the hubs' standoffs, the
- * battery, a staggered motor's mount plate, an X-drive's brackets and omnis, the inner plates), and
- * so is every other motor's drop and every lead already routed — a lead never crosses another. A
- * lead may pass UNDER a part that stands clear of the pan by the gap (a motor's can, a hub raised
- * on 48 mm standoffs over an X-drive's motors), but not under a hub less than 0.5 in up (the
- * Control Hub on its 6 mm standoffs), where it would run hidden and come out the far side. Its
- * corners are rounded (`filletPolyline`),
- * and the rounded lead is checked again, sample by sample, against every part, the pan and the
- * other leads; one that fails takes the next port, and one with no clear port is left out rather
- * than drawn through a part. The ports are `BAY_PORT_PITCH` apart along the strip, one lead each.
- */
-function bayWires(spec: RobotSpec, obstacles: readonly BbBayShape[], lay: BbBayLayout): BbBayWire[] {
-  const hub = lay.hubs[0];
-  if (!hub || !lay.motors.length) return [];
-  const R = BAY_WIRE_R;
-  const CL = BAY_WIRE_CLEAR;
-  const G = BAY_WIRE_GRID;
-  const Z = BAY_WIRE_Z;
-  const M = BB_DRIVE_MOTOR;
-  const innerHW = innerHalfWidth(spec);
-  const panHX = bbPanLength(spec) / 2;
-  type Solid = { what: string; s: BbBayShape; x0: number; x1: number; y0: number; y1: number };
-  const bound = (what: string, s: BbBayShape): Solid => {
-    const ex = s.r ?? s.hx * Math.abs(Math.cos(s.a)) + s.hy * Math.abs(Math.sin(s.a));
-    const ey = s.r ?? s.hx * Math.abs(Math.sin(s.a)) + s.hy * Math.abs(Math.cos(s.a));
-    return { what, s, x0: s.cx - ex, x1: s.cx + ex, y0: s.cy - ey, y1: s.cy + ey };
-  };
-  // every part a lead must clear but the pan, which it lies on (and keeps off by its own height)
-  const solids = [...obstacles.filter((o) => o.what !== 'pan').map((s) => bound(s.what ?? '', s)), ...bbBayShapes(spec, lay).map(({ what, s }) => bound(what, s))];
-  // on the pan the grid also keeps a lead out from under a hub stack standing on it, where it
-  // would run hidden and come out the far side (a raised hub, over an X-drive's motors, is open)
-  const low = solids.filter(({ s }) => s.z0 < Z + R + CL && s.z1 > Z - R - CL);
-  if (hub.z0 - BB_BAY_FLOOR < 0.5) low.push(bound('hubs', bayBox(hub.cx, hub.cy, hub.hx, hub.hy, BB_BAY_FLOOR, hub.z0)));
-  // the grid: cell centres on the pan, `R` in from its edges
-  const nx = Math.floor((2 * (panHX - R - 0.01)) / G) + 1;
-  const ny = Math.floor((2 * (innerHW - R - 0.01)) / G) + 1;
-  const x0 = (-(nx - 1) * G) / 2;
-  const y0 = (-(ny - 1) * G) / 2;
-  const cellOf = (x: number, y: number): number => {
-    const i = Math.round((x - x0) / G);
-    const j = Math.round((y - y0) / G);
-    return i < 0 || j < 0 || i >= nx || j >= ny ? -1 : j * nx + i;
-  };
-  /** close every cell within `d` of a solid at the lead's height on the pan (or, with no solid, of
-   *  a point) */
-  const stamp = (grid: Uint8Array, d: number, so: Solid | null, px = 0, py = 0): void => {
-    const [ax, bx, ay, by] = so ? [so.x0, so.x1, so.y0, so.y1] : [px, px, py, py];
-    const i0 = Math.max(0, Math.floor((ax - d - x0) / G));
-    const i1 = Math.min(nx - 1, Math.ceil((bx + d - x0) / G));
-    const j0 = Math.max(0, Math.floor((ay - d - y0) / G));
-    const j1 = Math.min(ny - 1, Math.ceil((by + d - y0) / G));
-    for (let j = j0; j <= j1; j++) {
-      for (let i = i0; i <= i1; i++) {
-        const x = x0 + i * G;
-        const y = y0 + j * G;
-        if ((so ? bbBayDist(so.s, x, y, Z) : Math.hypot(x - px, y - py)) < d) grid[j * nx + i] = 1;
-      }
-    }
-  };
-  const base = new Uint8Array(nx * ny);
-  for (const so of low) stamp(base, R + CL + G / 2, so);
-  const T = R + CL;
-  /** is a part within `T` of a point — but the Control Hub, near `end`, where the lead is in its port */
-  const touches = (q: P3, end: P3 | null, skip: string | null): boolean => {
-    const nearEnd = end !== null && Math.hypot(q[0] - end[0], q[1] - end[1], q[2] - end[2]) < BAY_WIRE_PORT_FREE;
-    for (const so of solids) {
-      const s = so.s;
-      if (q[0] < so.x0 - T || q[0] > so.x1 + T || q[1] < so.y0 - T || q[1] > so.y1 + T || q[2] < s.z0 - T || q[2] > s.z1 + T) continue;
-      if (so.what === skip) continue;
-      if (nearEnd && so.what === 'hubs') continue;
-      if (bbBayDist(s, q[0], q[1], q[2]) < T) return true;
-    }
-    return false;
-  };
-  /** a port's rise off the pan and its turn into the strip, clear of everything (a motor's can
-   *  over the pan closes the ports above it) */
-  const tailClear = (tail: readonly P3[]): boolean => {
-    const end = tail[tail.length - 1];
-    return samplePolyline(filletPolyline(tail, BAY_WIRE_BEND, 3), 0.03).every((q) => !touches(q, end, null));
-  };
-  // ── THE PORTS: both long sides of the Control Hub, `BAY_PORT_PITCH` apart along each strip
-  const along = hub.hx > hub.hy;
-  const hLong = along ? hub.hx : hub.hy;
-  const hShort = along ? hub.hy : hub.hx;
-  const zp = hub.z0 + hub.h - HUB_PORT_DROP;
-  const uMax = hLong - HUB_PORT_INSET - 0.15;
-  const count = Math.floor((2 * uMax) / BAY_PORT_PITCH + 1e-9) + 1;
-  /** `ok`: whether its rise and turn are clear, found the first time a search ends there */
-  type Port = { nx: number; ny: number; x: number; y: number; tail: P3[]; cell: number; ok: boolean | undefined };
-  const ports: Port[] = [];
-  for (const side of [1, -1] as const) {
-    const [nX, nY] = along ? [0, side] : [side, 0];
-    const [tX, tY] = along ? [1, 0] : [0, 1];
-    for (let k = 0; k < count; k++) {
-      const u = (-(count - 1) * BAY_PORT_PITCH) / 2 + k * BAY_PORT_PITCH;
-      const at = (off: number, z: number): P3 => [hub.cx + tX * u + nX * off, hub.cy + tY * u + nY * off, z];
-      // in at the pan, up `BAY_PORT_OUT` off the case, and 0.03 into the strip's face
-      const tail = [at(hShort + BAY_PORT_OUT, Z), at(hShort + BAY_PORT_OUT, zp), at(hShort + HUB_PORT_PROUD - 0.03, zp)];
-      const cell = cellOf(tail[0][0], tail[0][1]);
-      if (cell < 0 || base[cell]) continue;
-      ports.push({ nx: nX, ny: nY, x: tail[2][0], y: tail[2][1], tail, cell, ok: undefined });
-    }
-  }
-  // ── EACH MOTOR'S DROP: straight down from the middle of its encoder cover onto the pan
-  const tc = M.len - M.encL / 2;
-  const drops = lay.motors.map((m): P3 => [m.x + m.ux * tc, m.y + m.uy * tc, m.z - M.encR + 0.04]);
-  /** is a lead clear of everything — the parts (its own motor near its start and the hub inside
-   *  its port excepted), the pan, and the leads already routed (`near`, hashed by 0.25-in cell)? */
-  const clear = (pts: readonly P3[], own: number, near: Map<number, P3[]>): boolean => {
-    const start = pts[0];
-    const end = pts[pts.length - 1];
-    for (const q of pts) {
-      if (q[2] - R < BB_BAY_FLOOR + 0.005) return false;
-      const nearStart = Math.hypot(q[0] - start[0], q[1] - start[1]) < BAY_WIRE_OWN;
-      if (touches(q, end, nearStart ? `motor${own}` : null)) return false;
-      const ci = Math.floor(q[0] / 0.25);
-      const cj = Math.floor(q[1] / 0.25);
-      for (let dj = -1; dj <= 1; dj++) {
-        for (let di = -1; di <= 1; di++) {
-          for (const p of near.get((ci + di) * 4096 + cj + dj) ?? NONE) if (Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < 2 * R + BAY_WIRE_GAP) return false;
-        }
-      }
-    }
-    return true;
-  };
-  const NONE: readonly P3[] = [];
-  const hash = (map: Map<number, P3[]>, pts: readonly P3[]): void => {
-    for (const p of pts) {
-      const k = Math.floor(p[0] / 0.25) * 4096 + Math.floor(p[1] / 0.25);
-      let list = map.get(k);
-      if (!list) map.set(k, (list = []));
-      list.push(p);
-    }
-  };
-  // THE RUN: a breadth-first fill out from the open ports round the closed cells, then from the
-  // start downhill, keeping its heading while that still descends — a shortest run in steps that
-  // goes straight until it has to turn, square to the frame the way a tied-down lead runs
-  const DX = [1, 0, -1, 0];
-  const DY = [0, nx, 0, -nx];
-  const dist = new Int32Array(nx * ny);
-  const queue = new Int32Array(nx * ny);
-  const step = (c: number, e: number): number => {
-    const i = (c % nx) + DX[e];
-    return i < 0 || i >= nx ? -1 : c + DX[e] + DY[e];
-  };
-  /** the run's cells from `start` to a port's foot, or null if no open port can be reached */
-  const run = (grid: Uint8Array, start: number, target: Map<number, Port>): number[] | null => {
-    dist.fill(-1);
-    let qn = 0;
-    for (const c of target.keys()) {
-      dist[c] = 0;
-      queue[qn++] = c;
-    }
-    for (let qi = 0; qi < qn; qi++) {
-      const c = queue[qi];
-      for (let e = 0; e < 4; e++) {
-        const nc = step(c, e);
-        if (nc < 0 || nc >= nx * ny || grid[nc] || dist[nc] >= 0) continue;
-        dist[nc] = dist[c] + 1;
-        queue[qn++] = nc;
-      }
-    }
-    if (dist[start] < 0) return null;
-    const cells = [start];
-    for (let c = start, d = 0; dist[c] > 0; cells.push(c)) {
-      for (const e of [d, 0, 1, 2, 3]) {
-        const nc = step(c, e);
-        if (nc >= 0 && nc < nx * ny && dist[nc] === dist[c] - 1) {
-          [c, d] = [nc, e];
-          break;
-        }
-      }
-    }
-    return cells;
-  };
-  /** the lead along a run: its corners, the true ends in place of the cells they are in with each
-   *  end's leg kept square to the grid (a run with no corner takes up the two ends' offsets in a
-   *  jog halfway), the drop and the rise, every corner rounded */
-  const leadFrom = (cells: readonly number[], s0: P3, port: Port): P3[] => {
-    const at = (c: number): [number, number] => [x0 + (c % nx) * G, y0 + Math.floor(c / nx) * G];
-    const corners = cells.filter((c, i) => i === 0 || i === cells.length - 1 || c - cells[i - 1] !== cells[i + 1] - c).map(at);
-    if (corners.length === 1) corners.push(at(cells[0]));
-    const foot = port.tail[0];
-    const n = corners.length;
-    const firstX = corners[1][1] === corners[0][1];
-    const lastX = corners[n - 1][1] === corners[n - 2][1];
-    if (n === 2) {
-      const m = (firstX ? s0[0] + foot[0] : s0[1] + foot[1]) / 2;
-      corners.splice(1, 0, firstX ? [m, s0[1]] : [s0[0], m], firstX ? [m, foot[1]] : [foot[0], m]);
-    } else {
-      corners[1][firstX ? 1 : 0] = s0[firstX ? 1 : 0];
-      corners[n - 2][lastX ? 1 : 0] = foot[lastX ? 1 : 0];
-    }
-    corners[0] = [s0[0], s0[1]];
-    corners[corners.length - 1] = [foot[0], foot[1]];
-    return filletPolyline([s0, ...corners.map(([x, y]): P3 => [x, y, Z]), ...port.tail.slice(1)], BAY_WIRE_BEND, 3);
-  };
-  /** every motor's lead in `order`, each routed round the ones before it */
-  const routeAll = (order: readonly number[]): BbBayWire[] => {
-    const wires: BbBayWire[] = [];
-    const near = new Map<number, P3[]>();
-    const used = new Set<Port>();
-    const routedLow: P3[] = [];
-    for (const k of order) {
-      const s0 = drops[k];
-      const start = cellOf(s0[0], s0[1]);
-      if (start < 0) return [];
-      const grid = base.slice();
-      drops.forEach((d, j) => {
-        if (j !== k) stamp(grid, 2 * R + BAY_WIRE_GAP + 0.005, null, d[0], d[1]);
-      });
-      for (const p of routedLow) stamp(grid, 2 * R + BAY_WIRE_GAP + 0.005, null, p[0], p[1]);
-      if (grid[start]) return [];
-      const open = ports.filter((p) => !used.has(p) && !grid[p.cell]);
-      for (let attempt = 0; attempt < 4 && open.length; attempt++) {
-        const target = new Map(open.map((p) => [p.cell, p]));
-        const cells = run(grid, start, target);
-        if (!cells) break;
-        const port = target.get(cells[cells.length - 1])!;
-        port.ok ??= tailClear(port.tail);
-        if (!port.ok) {
-          // a part over the port's foot (a motor's can) closes the port for every lead
-          open.splice(open.indexOf(port), 1);
-          attempt--;
-          continue;
-        }
-        const pts = leadFrom(cells, s0, port);
-        const samples = samplePolyline(pts, 0.03);
-        if (clear(samples, k, near)) {
-          used.add(port);
-          hash(near, samples);
-          for (const p of samplePolyline(pts, G / 2)) if (p[2] < Z + 2 * R + BAY_WIRE_GAP) routedLow.push(p);
-          wires.push({ motor: k, pts, port: { nx: port.nx, ny: port.ny, x: port.x, y: port.y, z: zp } });
-          break;
-        }
-        // the rounded lead touched something the grid let through: the next port
-        open.splice(open.indexOf(port), 1);
-      }
-      if (wires.length === 0 || wires[wires.length - 1].motor !== k) return [];
-    }
-    return wires.sort((a, b) => a.motor - b.motor);
-  };
-  // ALL OR NONE, like the motors: a drivetrain is never drawn half wired. In motor order, else in
-  // the reverse order (a lead routed first can wall off a later one's only way to a port).
-  const ids = lay.motors.map((_, k) => k);
-  const first = routeAll(ids);
-  return first.length ? first : routeAll([...ids].reverse());
-}
-
 
 /** steps round a bay motor: a multiple of four, so it reaches its true radius on each axis */
 const BAY_MOTOR_SEG = 20;
@@ -955,82 +609,14 @@ const HUB_LABEL = '#d5dae0';
 const PACK = '#2f4f86';
 const PACK_LABEL = '#dfe3e8';
 const STRAP = '#0f1216';
-/** the four motor leads' sleeves */
-const LEADS = ['#b3262c', '#e3e6ea', '#23282f', '#2c66b8'];
 /** the pan's plate: a darker floor than the powder coat it lies on, so the bay reads as a well */
 const BAY_LINER = '#3a424e';
 export const BAY_LINER_T = 0.03;
 /** JST-VH / PH housings, natural nylon — the motor and sensor ports along a hub's long sides */
 const HUB_PORTS = '#cfc9bb';
 
-/** A LEAD as a tube round its (already rounded) centreline: a ring of `radial` points at each point,
- *  turned along the line by parallel transport so it never twists. Open at both ends: they are
- *  inside the encoder cover and inside the port. */
-function wireTube(pts: readonly P3[], r: number, radial: number): THREE.BufferGeometry {
-  const n = pts.length;
-  const sub = (a: readonly number[], b: readonly number[]): number[] => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const unit = (v: number[]): number[] => {
-    const l = Math.hypot(v[0], v[1], v[2]) || 1;
-    return [v[0] / l, v[1] / l, v[2] / l];
-  };
-  const cross = (a: number[], b: number[]): number[] => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const tangents = pts.map((_, i) => unit(i === 0 ? sub(pts[1], pts[0]) : i === n - 1 ? sub(pts[n - 1], pts[n - 2]) : [0, 1, 2].map((k) => unit(sub(pts[i + 1], pts[i]))[k] + unit(sub(pts[i], pts[i - 1]))[k])));
-  // the first ring's reference: horizontal and square to the first leg (which drops straight down)
-  let nrm = unit(cross(tangents[0], Math.abs(tangents[0][2]) > 0.9 ? [0, 1, 0] : [0, 0, 1]));
-  const rings: number[][][] = [];
-  const dirs: number[][][] = [];
-  for (let i = 0; i < n; i++) {
-    const t = tangents[i];
-    const d = nrm[0] * t[0] + nrm[1] * t[1] + nrm[2] * t[2];
-    nrm = unit([nrm[0] - d * t[0], nrm[1] - d * t[1], nrm[2] - d * t[2]]);
-    const bin = cross(t, nrm);
-    const ring: number[][] = [];
-    const dir: number[][] = [];
-    for (let k = 0; k < radial; k++) {
-      const a = (k / radial) * Math.PI * 2;
-      const v = [0, 1, 2].map((c) => Math.cos(a) * nrm[c] + Math.sin(a) * bin[c]);
-      dir.push(v);
-      ring.push([0, 1, 2].map((c) => pts[i][c] + r * v[c]));
-    }
-    rings.push(ring);
-    dirs.push(dir);
-  }
-  const pos: number[] = [];
-  const nor: number[] = [];
-  const uv: number[] = [];
-  let s = 0;
-  for (let i = 0; i + 1 < n; i++) {
-    const s1 = s + Math.hypot(...sub(pts[i + 1], pts[i]));
-    for (let k = 0; k < radial; k++) {
-      const k1 = (k + 1) % radial;
-      // (i,k) → (i,k1) → (i+1,k) winds counter-clockwise seen from outside (the ring turns
-      // right-handed about the tangent)
-      for (const [ii, kk] of [
-        [i, k],
-        [i, k1],
-        [i + 1, k],
-        [i, k1],
-        [i + 1, k1],
-        [i + 1, k],
-      ] as const) {
-        pos.push(...rings[ii][kk]);
-        nor.push(...dirs[ii][kk]);
-        uv.push((kk === k1 && k1 === 0 ? radial : kk) / radial, ii === i ? s : s1);
-      }
-    }
-    s = s1;
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return g;
-}
-/** the lead's ring: five points round — a 2.5 mm lead is 1 to 4 px across in the builder */
-const BAY_WIRE_RADIAL = 5;
-
 /** THE BAY'S MESHES (High): the motors' bare gearboxes, their
- *  cans, the hub cases with the battery, the standoffs and the leads, the port strips — and on a
+ *  cans, the hub cases with the battery, the standoffs, the port strips — and on a
  *  staggered build its belts and mount plates. None casts a shadow. */
 function buildBay(spec: RobotSpec, id: number): THREE.Mesh[] {
   // called on High only (`ROBOT_LOD.bay`, in `buildRobotGroupParts`)
@@ -1109,13 +695,11 @@ function buildBay(spec: RobotSpec, id: number): THREE.Mesh[] {
   const boxes = [...lay.hubs, ...(lay.battery ? [lay.battery] : [])];
   if (boxes.length) {
     const bk = boxes.map((b) => `${f(b.cx)},${f(b.cy)},${f(b.z0)},${f(b.hx)},${f(b.hy)}`).join('/');
-    // the leads are keyed on their own points: they go round everything in the bay, the intake
-    // arms included, so two builds with the same boxes can still route them differently
-    const wk = lay.wires.map((w) => w.pts.map((p) => p.map(f).join(',')).join(';')).join('/');
+    // the liner is the pan's size, so the pan is in the key: two chassis can share the same boxes
     add(
       'hub',
-      framePart(`bay:case|${bk}|${lay.battery ? 'b' : ''}|w${wk}`, () => {
-        // one mesh in several colours (`mixMat`): the pan's plate, the cases, the pack and the leads
+      framePart(`bay:case|${bk}|${lay.battery ? 'b' : ''}|${f(bbPanLength(spec))},${f(innerHalfWidth(spec))}`, () => {
+        // one mesh in several colours (`mixMat`): the pan's plate, the cases and the pack
         const innerHW = innerHalfWidth(spec);
         const parts: THREE.BufferGeometry[] = [paint(new THREE.PlaneGeometry(bbPanLength(spec) - 0.1, innerHW * 2 - 0.1).translate(0, 0, BB_BAY_FLOOR + BAY_LINER_T), BAY_LINER)];
         const label = (b: { cx: number; cy: number; z0: number; h: number }, hx: number, hy: number, c: string, up = BB_PROUD): void => {
@@ -1141,7 +725,6 @@ function buildBay(spec: RobotSpec, id: number): THREE.Mesh[] {
         for (const s of lay.standoffs) {
           parts.push(paint(new THREE.CylinderGeometry(HUB_STANDOFF_R, HUB_STANDOFF_R, s.z1 - s.z0, 6, 1, true).rotateX(Math.PI / 2).translate(s.x, s.y, (s.z0 + s.z1) / 2), SCREW));
         }
-        lay.wires.forEach((w, i) => parts.push(paint(wireTube(w.pts, BAY_WIRE_R, BAY_WIRE_RADIAL), LEADS[i % LEADS.length])));
         return parts;
       }),
       mixMat(),
