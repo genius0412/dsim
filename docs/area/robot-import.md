@@ -2144,9 +2144,10 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
       where they sit and not by their place in the list as found, and a link to a row with no part had no parts to
       name it (`byPlace`). Longer runs found work put back by a later Detail change: a part taken out before a list
       landed (`partsMoved`: once `mine` is written again nothing says the parts changed), a removed turret's turn, and
-      a removed row live again because a row since removed had held its part. Not covered: a found
-      link to a row the player emptied, whose part is in another row: after a launcher switch across trips it can
-      name the other of the two (1 in some hundred random sequences).
+      a removed row live again because a row since removed had held its part. Not covered (about 1
+      random sequence in 10,000, the same before ROUND E): a link that is not the found list's, to a row whose parts
+      went back since, goes by the part list written down with it (`CarryWas.back`) and can name the row next to it;
+      and a row that held another found row's parts and was then emptied itself.
     - The way home then writes a note of the Detail just left, so both are kept for any number of trips. A note
       never holds a note.
     - ⚠️ **A new edit on the step goes through `edits`.** The note holds a hash of the choices (`trustSeen`); one
@@ -2190,8 +2191,10 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     not changed at the other Detail comes back as it was; A -> B -> A is I3. The editor has two levels. ⚠️ Across a
     third level (A -> B -> C) only this is promised: nothing is lost, every part is in one place, a row named at A
     is one row at C. The order of travel can change which of two look-alikes a row holds, an emptied row's place
-    and a tag. A found link to a row the player
-    emptied is, after a landing, to the row its parts are in.
+    and a tag. **A found link to a row the player emptied is to the row that is its found row now**, the one its parts
+    are in, after every edit and landing (ROUND E: `tagRows` on edited rows as on found ones, `on` in `carryRows`; it
+    held for found rows only, so a launcher switch kept the emptied row and a trip named the other). A row holding
+    another found row's parts and none of its own is that one (`swapped`): its changes are counted from it.
     ⚠️ Clear at a Detail whose list has no hood takes the hood out: a list with a search key looked for one.
   - **Device only.** `was`, the parked things and `detailHome` are editor state and draft; the share writer
     strips them and the share reader drops them (`withoutCarry`), so no share file, room send or stored mesh

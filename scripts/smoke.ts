@@ -56786,7 +56786,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       return z.t.motion.map((g, j) => [key(z, g), j] as const).filter(([k]) => k === keys[i])[nth]?.[1] ?? -1;
     };
     const ACTS = ['name', 'flip', 'axle', 'axle', 'axle found', 'axle found', 'link', 'link', 'no link', 'out', 'into', 'reset', 'reset', 'remove', 'add', 'switch', 'switch', 'find'] as const;
-    type Act = readonly [(typeof ACTS)[number] | 'restore' | 'aim', number, number];
+    type Act = readonly [(typeof ACTS)[number] | 'restore' | 'aim' | 'empty', number, number];
     const act = (y: S, o: Act, i: number, j: number): S | null => {
       const t = y.t;
       const g = t.motion[i];
@@ -56801,6 +56801,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
         case 'no link': return set({ rideOn: undefined, follows: undefined });
         case 'out': return g.bodies.length ? { ...y, t: me.edits.pick(t, i, [[...g.bodies].sort((a, b) => a - b)[o[2] % g.bodies.length]], true) } : null;
         case 'into': return { ...y, t: me.edits.pick(t, i, [part], false) };
+        // a row emptied into another one, whose own parts go to the still list (E1)
+        case 'empty': return i === j || !g.bodies.length ? null : { ...y, t: ((own) => ((u) => (own.length ? me.edits.pick(u, j, own, true) : u))(me.edits.pick(t, j, [...g.bodies], false)))([...t.motion[j].bodies]) };
         case 'reset': return me.canReset(g) ? { ...y, t: me.edits.reset(t, i) } : y;
         case 'remove': return { ...y, t: me.edits.remove(t, i, em.motionNames(t.motion)[i]) ?? t };
         case 'add': return { ...y, t: me.edits.set(t, { motion: [...t.motion, { role: 'swing', bodies: [] }] }) };
@@ -56850,8 +56852,10 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     let firstBad = '';
     let switched = 0;
     const M = 400;
+    // here a row is emptied into another one as well (E1): the found links to it go on to the row its parts are in
+    const TRIP = [...ACTS, 'empty', 'empty'] as const;
     for (let q = 0; q < M; q++) {
-      const legs = Array.from({ length: 6 }, (_, k) => Array.from({ length: Math.floor(next() * (k % 2 ? 6 : 4)) }, () => [ACTS[Math.floor(next() * ACTS.length)], Math.floor(next() * 50), Math.floor(next() * 50)] as Act));
+      const legs = Array.from({ length: 6 }, (_, k) => Array.from({ length: Math.floor(next() * (k % 2 ? 6 : 4)) }, () => [TRIP[Math.floor(next() * TRIP.length)], Math.floor(next() * 50), Math.floor(next() * 50)] as Act));
       if (legs.flat().some((o) => o[0] === 'switch')) switched++;
       const [a, b] = both(legs);
       if (a === b) continue;
@@ -56871,6 +56875,11 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       'a launcher\'s rows in another order': both([[['reset', 46, 30]], [['into', 20, 46], ['name', 25, 36], ['switch', 29, 40]], [['switch', 21, 6]], [['reset', 21, 13]], [['remove', 23, 44], ['axle', 12, 20]], [['switch', 48, 30]]]),
       'a removed turret\'s turn': both([[['switch', 0, 0]], [['aim', tur, 0], ['remove', tur, 0], ['switch', 0, 0]], [['restore', 0, 0]]]),
       'a link to an emptied row': both([[], [['flip', 42, 4]], [], [['switch', 40, 18], ['add', 32, 23], ['find', 15, 42], ['out', 49, 33]], [['reset', 44, 29], ['switch', 22, 49]], [['switch', 47, 48]]]),
+      // E1 (2026-12-25): the row it was on is emptied, and the part is in another row by a third part's going elsewhere
+      'a found link to a row emptied, its part in another row': both([[], [['into', 44, 4]], [['into', 31, 11]], [], [], [['switch', 36, 27]]]),
+      'a found link to an emptied row, its parts all in one other row': both([[['empty', 0, 34]], [['empty', 19, 26]], [], [], [], [['switch', 25, 14]]]),
+      'a found link to an emptied row, after a trip': both([[['remove', 23, 46]], [['empty', 1, 39]], [], [], [], [['switch', 35, 49], ['empty', 4, 28]]]),
+      'a row that holds another found row\'s parts and none of its own': both([[], [['link', 8, 13]], [['switch', 41, 38]], [], [], [['switch', 36, 43], ['add', 15, 11], ['empty', 3, 45]]]),
       'a row found on a removed turret': both([[], [['remove', tur, 0]], [['into', tur + 1, 0]], [['switch', 0, 0]], [], [['restore', 0, 0]]]),
     };
     const s3 = both([[['add', 0, 0]], [['link', 1, listOf(R, false).length]], [], [['switch', 0, 0]]]);

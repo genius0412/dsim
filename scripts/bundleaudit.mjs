@@ -1099,7 +1099,9 @@ const BASELINE = {
   // player's changes, the stored exit point).
   // 2026-12-25: 91.55 -> 96.34, the built size: edits made at the other Detail are written down and run again on the
   // setup kept here (`awayEdits.ts`), and Save waits for the list of the build on screen.
-  importerui: { gzip: 96.34 * 1000 },
+  // 2026-12-25: 96.34 -> 100.47, the built size: what was removed is kept per launcher choice, a search that ends after
+  // the 60 s wait still lands, and a found link follows its row's parts when the player empties it.
+  importerui: { gzip: 100.47 * 1000 },
   other: { gzip: 1 * 1000 },
 };
 

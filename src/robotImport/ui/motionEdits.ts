@@ -627,9 +627,17 @@ export interface RowChanges {
   moved: Set<string>;
   role?: MotionRole;
 }
+/** every part `g` was found with is out and it is another found row now (its tag): its changes are from that one, as they
+ *  are with none written down; from the old one a trip gave it that row's links */
+const swapped = (g: MotionGroup, m: CarryMine): boolean => {
+  if (!m.role || !g.foundAs || !g.bodies.length) return false;
+  const [now, add, fb] = [new Set((m.row as MotionGroup).bodies), new Set(m.add), foundParts(g)];
+  const old = new Set([...[...now].filter((b) => !add.has(b)), ...m.take]);
+  return fb.length > 0 && old.size > 0 && !fb.some((b) => old.has(b));
+};
 export function changesOf(g: MotionGroup, rows?: readonly MotionGroup[]): RowChanges {
   const m = g.was?.mine;
-  if (!m) {
+  if (!m || swapped(g, m)) {
     const fb = new Set(foundParts(g));
     const now = new Set(g.bodies);
     const fields = Object.keys(g.foundAs ?? {}).filter((k) => k !== 'bodies');
@@ -1490,10 +1498,17 @@ export function tagRows(motion: readonly MotionGroup[], F: readonly MotionGroup[
     if (gRide(g) !== fRide(fl)) {
       const j = fRide(fl) === null ? undefined : inv(fl.rideOn);
       fa.rideOn = j === undefined || j === i ? null : j;
+    } else if (g.rideOn !== undefined) {
+      // still the found link: it names the row its found row is now here too, not one the player emptied
+      const j = inv(image(g.rideOn));
+      if (j !== undefined && j !== i) out.rideOn = j;
     }
     if (gFollow(g) !== fFollow(fl)) {
       const j = fl.follows ? inv(fl.follows.group) : undefined;
       fa.follows = fl.follows && j !== undefined && j !== i ? { ...fl.follows, group: j } : null;
+    } else if (g.follows) {
+      const j = inv(image(g.follows.group));
+      if (j !== undefined && j !== i) out.follows = { ...g.follows, group: j };
     }
     return canonRow({ ...out, edited: true, foundAs: sortFoundAs(fa) } as MotionGroup);
   });
@@ -1926,10 +1941,14 @@ function carryRows(t: Trust, found: FoundMotion, hood?: HoodSetup): Trust {
     rest.push(j);
     out.push({ ...f, found: true, bodies });
   });
-  // the found links, by where each found row is now (one emptied is no row to sit on, as the tags read it)
+  // the found links, by where each found row is now (one emptied is no row to sit on, as the tags read it: then the row
+  // that is that found row now, the player having put its parts in another)
   const on = (k: number): number | undefined => {
     const i = at.get(k);
-    return i !== undefined && out[i].bodies.some((b) => F[k].bodies.includes(b)) ? i : undefined;
+    if (i !== undefined && out[i].bodies.some((b) => F[k].bodies.includes(b))) return i;
+    const s = sigOf(F[k]);
+    const j = out.findIndex((g) => g.bodies.length && sigOf(g) === s);
+    return j >= 0 ? j : undefined;
   };
   const link = (i: number, f: MotionGroup, own: (k: 'follows' | 'rideOn') => boolean): void => {
     const g: MotionGroup = { ...out[i] };
