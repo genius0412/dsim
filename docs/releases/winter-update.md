@@ -11,13 +11,14 @@ conflict to that, and check that a 10 in BIOBUZZ robot still builds before going
 1. **DSIM Wrapped closes on 15 January 2027, 08:00 UTC.** It only exists on alpha, so every day before
    the merge is a day production players do not see it. If the release lands after that date, cut the
    Wrapped lines from every text below.
-2. **A new BIOBUZZ season, or not.** Contact physics and fouls both changed, so scores will move, by an
-   amount nobody has measured. The notes below say the boards carry over. If BIOBUZZ is rolled, use the
-   alternative line given in the notes. DECODE and Chain Reaction need no roll.
+2. **DECIDED 2026-12-25: BIOBUZZ opens Act 3 · Season 1.** Contact, fouls and the intake all changed. DECODE
+   and Chain Reaction do not roll. Planned release day: 26 December 2026.
 3. **The robot importer stays on alpha** (`IMPORTER_CHANNELS` in `src/net/imported.ts`). Nothing below
    mentions it. Sandbox robots are not behind that gate and do ship.
-4. **Self-updating desktop app.** The release workflow had never run on GitHub as of 26 November. Keep
-   the desktop line only if it has run since.
+4. **Self-updating desktop app: checked 2026-12-25.** The workflow has run twice by hand, on `alpha`: the
+   19 November run failed, the 27 November one built Windows, macOS and Linux. It has never published. The
+   push to `main` publishes the first release by itself. Once `releases/latest` shows it, add the desktop
+   line in section 4 to the release post. The installed 0.1.3 app has no updater, so its users install once more.
 
 ## 2. Order
 
@@ -28,18 +29,23 @@ merge, Vercel, then `./scripts/fly-deploy.sh` from a `main` worktree, then verif
   migrations (`0059` to `0063`, and `0065`) are all server side.
 - A client on the new build talking to the old server keeps its sandbox robot out of rooms and sends the
   last standard robot instead, so the gap between the two deploys is safe.
-- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 15 and `REPLAY_FORMAT` 2 → 6. No
-  board, rating or placement resets by itself.
+- **Roll BIOBUZZ into Act 3 after the server is verified, with maintenance still up**: admin console, Acts and
+  seasons, BIOBUZZ, START NEW ACT; or `curl -X POST "$GS/api/admin/season/start?game=biobuzz&act=new&announce=0&secret=$ADMIN_SECRET"`.
+  It cannot be undone, and it pays Act 2's podium and record badges at once. Check `/api/seasons?game=biobuzz`
+  then says act 3, season 1 (production was on act 2, season 1 on 25 December). Keep maintenance up one more
+  minute, so every machine sees the new act.
+- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 15 and `REPLAY_FORMAT` 2 → 6. Only
+  the Act 3 roll resets anything, and only in BIOBUZZ.
 - Publish the patch notes after the deploy is verified. They are live to everybody at once.
 
 ## 3. Patch notes
 
 Admin console, kind `patch`, tagline empty, one entry per game. Paste everything inside the fence.
 
-### BIOBUZZ, title `BIOBUZZ · Winter update`
+### BIOBUZZ, title `BIOBUZZ · Act 3`
 
 ```markdown
-# Welcome to the BIOBUZZ winter update
+# Welcome to BIOBUZZ · Act 3 · Season 1
 
 - **Sandbox robots**: build the robot your team really has.
 - **Fixed shooters** that set their own hood and flywheel speed.
@@ -49,7 +55,8 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 ## Before you play
 
-- **Boards, ratings and placements carry over.** Scores may move: robot contact and fouls both changed.
+- **BIOBUZZ opens Act 3 · Season 1.** Record boards start empty. Ranked ratings reset and you play your placements again.
+- **Act 2 is kept.** Its boards stay viewable under Act 2 · Season 1, and its top drivers have badges to claim.
 - **You can now pick up the opponent’s NECTAR, and it can cost you a card.** See G408 below. Saved dumpers and double turrets collect both elements, so add a sorter if you don’t want theirs.
 - **A robot has one FLOWER ramp.** A saved robot with a ramp on two sides keeps one.
 - **Set hood angles and one-speed wheels are for sandbox robots now.** A saved fixed shooter with either one sets both itself. To keep your own, switch it to Sandbox and set them again.
@@ -106,12 +113,6 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Brake or Coast** at zero power.
 - **Hold or toggle** for every button, with separate drive and turn curves for sticks.
 - **Friends are never matched against each other in ranked.** Rated 1v1 challenges between friends are gone.
-```
-
-If BIOBUZZ is rolled to a new season, replace the first line of “Before you play” with:
-
-```markdown
-- **BIOBUZZ opens a new season.** Record boards start empty. Ranked ratings carry over.
 ```
 
 ### DECODE, title `DECODE · Winter update`
@@ -213,7 +214,7 @@ Release post, after the deploy is verified:
 **Build your real robot**
 Pick Sandbox in the builder and set the launcher (backspin, low spin, topspin or deflector), the hood travel, where the turret stops, the mass, and the speeds you measured on your own robot. Drive it in practice, custom rooms and LAN. Ranked stays on standard robots.
 
-**BIOBUZZ**
+**BIOBUZZ Act 3**
 • Fixed shooters that turn onto the HIVE and set their own hood and flywheel
 • Robots redrawn in 3D, and four new venues
 • Sorters, a NECTAR bar and an intake reverse
@@ -228,10 +229,14 @@ Pick Sandbox in the builder and set the launcher (backspin, low spin, topspin or
 • Full prediction is on by default, so online feels like practice
 • Browse rooms, Auto and TeleOp record boards, and pace against your best run
 
-Boards and ratings carry over. Full notes are in the app under Changes. Play at https://playdsim.com and tell us what breaks in #bug-reports.
+BIOBUZZ opens Act 3 with empty record boards and fresh ratings. Act 2's boards stay viewable. DECODE and Chain Reaction carry over. Full notes are in the app under Changes. Play at https://playdsim.com and tell us what breaks in #bug-reports.
 ```
 
-Swap `#bug-reports` for the real channel.
+Swap `#bug-reports` for the real channel. Once the desktop release is up, add this under **Everywhere**:
+
+```
+• The desktop app updates itself from now on. Install it once more from the Download page to get there
+```
 
 ## 5. Public FTC Discord post
 
@@ -294,10 +299,11 @@ Venue models: “Indoor Basketball Court” by nguyennghiakk, “venue stage for
 ```
 The DSIM winter update is live.
 
-1. Sandbox robots: build the one your team really has
-2. Fixed shooters that set their own hood and flywheel
-3. Robots redrawn in 3D
-4. Four new venues
+1. BIOBUZZ Act 3: fresh boards and ratings
+2. Sandbox robots: build the one your team really has
+3. Fixed shooters that set their own hood and flywheel
+4. Robots redrawn in 3D
+5. Four new venues
 
 BIOBUZZ, DECODE and Chain Reaction. Free, link in bio.
 
