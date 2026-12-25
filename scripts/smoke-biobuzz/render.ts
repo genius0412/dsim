@@ -3492,6 +3492,23 @@ function robotDetailChecks(check: Check): void {
         disposeRobotGroup(g);
       }
       check('robot/sideplate: the outer plates are bare aluminium on Low and on High, whatever the chassis colour', metal.length === 0, metal.join('; '));
+      // THE PRINTED PARTS take the alliance's colour until the player picks one, and then the player's
+      const prints = (over: Partial<RobotSpec>, alliance: 'red' | 'blue', detail: 'low' | 'high'): string => {
+        const g = buildRobotGroup(mk(over), 1, alliance, detail);
+        const seen = new Set(meshesOf(g).filter((m) => m.userData.printed === true).map((m) => (m.material as THREE.MeshStandardMaterial).color.getHexString()));
+        disposeRobotGroup(g);
+        return [...seen].sort().join();
+      };
+      for (const detail of ['low', 'high'] as const) {
+        const [r, b, own, ownBlue] = [prints({}, 'red', detail), prints({}, 'blue', detail), prints({ chassisColor: 'lime' }, 'red', detail), prints({ chassisColor: 'lime' }, 'blue', detail)];
+        const hue = (h: string): number => new THREE.Color(`#${h}`).getHSL({ h: 0, s: 0, l: 0 }).h * 360;
+        const one = (v: string): boolean => v !== '' && !v.includes(',');
+        check(
+          `robot/print: every printed part is one colour, the alliance's, or the player's own once they pick one (${detail})`,
+          one(r) && one(b) && one(own) && (hue(r) > 340 || hue(r) < 20) && hue(b) > 200 && hue(b) < 240 && own === ownBlue && own !== r,
+          [r, b, own, ownBlue].join(' | '),
+        );
+      }
     }
 
     // ── (5) THE CACHE ───────────────────────────────────────────────────────────────────────

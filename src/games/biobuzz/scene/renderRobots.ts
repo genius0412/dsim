@@ -2679,7 +2679,7 @@ const bodySides = (spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
  * aluminium mesh, and the top plate is in its cosmetic one: `buildFrame`). High's kit replaces the
  * geometry of both (`kitChassis.ts`, `renderBay.ts`).
  */
-export function buildBody(spec: RobotSpec, id: number, detail: BbWheelDetail): THREE.Mesh[] {
+export function buildBody(spec: RobotSpec, id: number, detail: BbWheelDetail, print: string = BB_PRINT): THREE.Mesh[] {
   const lay = bbBodyLayout(spec);
   const key = bodyKey(spec);
   const out: THREE.Mesh[] = [];
@@ -2721,7 +2721,7 @@ export function buildBody(spec: RobotSpec, id: number, detail: BbWheelDetail): T
   );
   // THE 3D-PRINTED PARTS, one mesh in one material, marked so they can all take one colour
   if (lay.lanes.length || ROBOT_LOD[detail].bay) {
-    add('printed', new THREE.Mesh(framePart(`body:printed|${key}`, () => [NOTHING(), ...lay.lanes.flatMap((l) => laneSheets(l, 3).cheeks)]), solidMat(BB_PRINT, 0.7, 0.05)), 'nylon');
+    add('printed', new THREE.Mesh(framePart(`body:printed|${key}`, () => [NOTHING(), ...lay.lanes.flatMap((l) => laneSheets(l, 3).cheeks)]), solidMat(print, 0.6, 0)), 'nylon');
     out[out.length - 1].userData.printed = true;
   }
   // inside the body's own shadow
@@ -3521,6 +3521,16 @@ export function servoBox(x: number, z: number, up: boolean, l: number = SERVO.l)
  */
 /* EXPORTED for the RENDER lane, which measures it against `bbMouths` on the real group. It cannot
  * go through `buildRobotGroup`: the sign is a canvas texture and the lane has no DOM. */
+/**
+ * THE COLOUR OF A ROBOT'S 3D-PRINTED PARTS: its accent or chassis colour when the player has picked one,
+ * else its alliance's, which is what most teams print in. Aluminium, rubber and electronics never take it.
+ */
+export function printTint(spec: RobotSpec, alliance: Alliance): string {
+  const c = clampCosmetics(spec);
+  if (c.accent !== 'match' || c.chassisColor !== 'default') return accentFill(c.accent, spec.chassisColor);
+  return PRINT_OF[alliance];
+}
+const PRINT_OF: Record<Alliance, string> = { red: '#b81f2b', blue: '#1450a8' };
 /** a PRINTED part: one material on all of them, and a flag to find them by */
 export function bbPrinted(m: THREE.Mesh, tint: string, name: string): THREE.Mesh {
   m.material = solidMat(tint, 0.6, 0);
@@ -4867,12 +4877,13 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   // yet. The FILL is the cosmetic (see below); the ALLIANCE is the signs (and the name label).
   const cosm = clampCosmetics(spec);
   const accent = accentFill(cosm.accent, spec.chassisColor);
+  const print = printTint(spec, alliance);
 
   for (const part of buildFrame(spec, detail)) group.add(part);
   for (const part of buildEndPlates(spec, id)) group.add(part);
   const wheels = buildWheels(spec, accent, detail);
   for (const w of wheels.nodes) group.add(w);
-  for (const m of buildBody(spec, id, detail)) group.add(m);
+  for (const m of buildBody(spec, id, detail, print)) group.add(m);
   // High's hardware is a chunk of its own, fetched by the first High build (`bbLoadBay`)
   if (ROBOT_LOD[detail].bay && !BAY) void bbLoadBay();
   // the handles the per-frame sync poses a MOVING drivetrain with. Absent for the three that do
@@ -4940,7 +4951,7 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
     }
   }
 
-  const intake = buildIntake(spec, accent, detail);
+  const intake = buildIntake(spec, print, detail);
   for (const n of intake.nodes) group.add(n);
   group.userData.intakeRollers = intake.rollers;
   group.userData.sideRollers = intake.sideRollers;
@@ -4988,7 +4999,7 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   }
 
   if (heads.length) restTurretHeads(group, heads, [...intake.nodes, ...group.children.filter((c) => c.name === 'bb-turret' || c.name.endsWith(':tube'))]);
-  if (ROBOT_LOD[detail].bay && BAY) BAY.dress(group, spec, id, alliance, accent);
+  if (ROBOT_LOD[detail].bay && BAY) BAY.dress(group, spec, id, alliance, print);
   return group;
 }
 

@@ -1818,6 +1818,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - ⚠️ **NO BARS ON THE TOP PLATE** (2026-12-25: they held nothing). The 2D sprite keeps its light bar,
     chevron and rear bar (`bbFrontMarks`); 3D has one small white arrow painted on the solid band at the
     top plate's front edge (`bbDeckMark`), or none where a mechanism stands on all of it.
+  - ⚠️ **`printTint` IS THE ONE COLOUR OF EVERY PRINTED PART**: the alliance's, until the player picks an accent or
+    a chassis colour, then that. Aluminium, rubber and electronics never take it (`robot/print`).
   - ⚠️ **PRINTED PARTS ARE ONE MESH**, `robot:<id>:body:printed`, one material, `userData.printed` true:
     the sign frames, the trays of the hubs and the battery, and the feed's side guides.
   - ⚠️ **Labels and prints need 0.03 of step.** Two faces in different finishes closer than 0.025 in
