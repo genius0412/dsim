@@ -27,7 +27,7 @@ import { DECODE_IMPORT_LAUNCH_MIN } from '../../sim/importedMech';
 import { BALL_RADIUS } from '../../config';
 import { BB_DEFAULT_SHOOTER_MOUNT, bbIntakeEdges, isEdgePos, type BbIntakeMount, type BbMountPos, type BbScoreMode } from '../../games/biobuzz/mounts';
 import { COPY } from './copy';
-import { chosenSpec, tidyEdits } from './motionEdits';
+import { chosenSpec, cleanRecords, tidyEdits } from './motionEdits';
 import { exitShifted, rampIntakePatch } from './motionList';
 import type { DetailRead } from './detailCarry';
 
@@ -800,7 +800,7 @@ export function deleteBodies(d: EditorDoc, bodies: readonly number[], movesFrame
     if (left.length) setup.removedRows = left;
     else delete setup.removedRows;
   }
-  // the list as found loses them too, and the removed rows' links to them (`tidyEdits`: none left empty)
+  // the list as found loses them too, and the removed rows' links to them (`cleanRecords`: none left empty)
   if (d.setup.foundMotion) setup.foundMotion = { ...d.setup.foundMotion, motion: pruneMotion(d.setup.foundMotion.motion, del) };
   if (setup.removedRows) {
     const keep = (l: number[]): number[] => l.filter((b) => !del.has(b));
@@ -813,7 +813,7 @@ export function deleteBodies(d: EditorDoc, bodies: readonly number[], movesFrame
       ...(r.inbound ? { inbound: r.inbound.map((x) => ({ ...x, bodies: keep(x.bodies) })) } : {}),
       ...(r.under ? { under: r.under.map((u) => ({ ...u, rec: keptOf({ ...u.rec, row: { ...u.rec.row, bodies: keep(u.rec.row.bodies) } }) })) } : {}),
     });
-    setup.removedRows = setup.removedRows.map(keptOf);
+    setup.removedRows = cleanRecords(setup.removedRows.map(keptOf));
   }
   if (setup.motion) {
     const t = tidyEdits({ motion: setup.motion, ...(setup.removedRows ? { removedRows: setup.removedRows } : {}), ...(setup.notMoving ? { notMoving: setup.notMoving } : {}), ...(setup.foundMotion ? { foundMotion: setup.foundMotion } : {}) });

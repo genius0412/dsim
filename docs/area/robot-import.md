@@ -1792,6 +1792,12 @@ Logic in `ui/motionEdits.ts` (DOM-free); the panel draws it, the editor applies 
   only while the list in use is for another number, and is the record again when a list for that number lands. Halves
   folded into one row are both kept. `underAt` carries it to another Detail, `deleteBodies` takes a deleted part out,
   and both share readers take it (the frozen one ignores it).
+  ⚠️ **One cleaning for a record and its copies** (ROUND F, `cleanRecords`: no link list without a part, no copy whose
+  row has none). It ran on the record only: a copy kept an empty link once a rider's part was deleted or not at the
+  other Detail, the export was refused as damaged and a saved robot reopened without its removed rows. Whatever takes
+  parts out of a record ends in it (`tidyEdits`, `deleteBodies`, `carrySetup`), and a link Restore gives to a record
+  goes to its copy too (`withCopy`). A new rule for records goes in there. A setup the editor can reach passes both
+  share readers: the smoke models ask that after every step, with ridden rows removed and linked parts deleted.
 - **The list as found** (`ImportSetup.foundMotion`: rows in `canonRow` order, and the BIOBUZZ intake): what a
   search with NO edits finds for the current build. Every search lands through `edits.land`, and the editor runs
   the same search a second time without `have` and `still` when there are edits (`searchFound`; with none it is one
@@ -2214,7 +2220,8 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
   - **Tags are worked out, never carried** (`tagRows`, in the one `tidyEdits` pass): a row is found only if
     it holds parts, carries no part of another Detail and equals a row of the current list as found, its
     links included (a found link to a row that is not live counts as none); else edited if it descends from
-    a found row (with exactly the found values Reset needs); else the player's. A part a live row holds is
+    a found row (with exactly the found values Reset needs); else the player's. The pass asks twice when a
+    carried row is edited: the found values it works out are part of what `settled` compares (ROUND F). A part a live row holds is
     never in the still list.
   - Nothing is asked; the line on Moving parts counts the parked parts in solids ("1,234 parts are not in
     this detail level.") and goes at 0. Undo history is folded at a Detail change (`foldAcrossRead`), as

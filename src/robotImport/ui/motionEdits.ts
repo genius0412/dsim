@@ -261,6 +261,12 @@ function recordHolding(removedRows: readonly RemovedRow[], bodies: readonly numb
   );
 }
 
+/** a removed row's record changed by `f`, and the copy of it (`RemovedRow.under`) whose row `bodies` names with it */
+function withCopy(r: RemovedRow, bodies: readonly number[], f: (r: RemovedRow) => RemovedRow): RemovedRow {
+  const n = r.under ? recordHolding(r.under.map((u) => u.rec), bodies, -1) : -1;
+  return { ...f(r), ...(n >= 0 ? { under: r.under!.map((u, i) => (i === n ? { ...u, rec: f(u.rec) } : u)) } : {}) };
+}
+
 /** the rows with `row` put in at `at` (past the end: last), and every row link at or after it moved down one */
 function insertRow(groups: readonly MotionGroup[], at: number, row: MotionGroup): MotionGroup[] {
   const k = Math.max(0, Math.min(at, groups.length));
@@ -327,8 +333,7 @@ export function restoreRow(groups: readonly MotionGroup[], removedRows: readonly
     if (!mine.length) return;
     const add = { bodies: [...mine], ...entry };
     // once: a row removed and restored again hands the same link over again
-    if ((rest[j].inbound ?? []).some((x) => JSON.stringify(x) === JSON.stringify(add))) return;
-    rest[j].inbound = [...(rest[j].inbound ?? []), add];
+    rest[j] = withCopy(rest[j], bodies, (x) => ((x.inbound ?? []).some((y) => J(y) === J(add)) ? x : { ...x, inbound: [...(x.inbound ?? []), add] }));
   };
   // the links set again in their own place in the row
   const out = { ...row } as MotionGroup & Record<string, unknown>;
@@ -378,10 +383,10 @@ export function restoreRow(groups: readonly MotionGroup[], removedRows: readonly
       const mine = foundParts(r.row);
       if (!mine.length) continue;
       const to = x.link === 'follows' ? { bodies: [...mine], ratio: x.ratio ?? 1 } : [...mine];
-      if (x.found && rest[q].row.foundAs && x.link in rest[q].row.foundAs) {
-        const key = x.link === 'follows' ? 'foundFollows' : 'foundRideOn';
-        if (!rest[q][key]) rest[q] = { ...rest[q], [key]: to };
-      } else if (rest[q][x.link] === undefined) rest[q] = { ...rest[q], [x.link]: to };
+      rest[q] = withCopy(rest[q], x.bodies, (o) => {
+        const key = x.found && o.row.foundAs && x.link in o.row.foundAs ? (x.link === 'follows' ? 'foundFollows' : 'foundRideOn') : x.link;
+        return o[key] ? o : { ...o, [key]: to };
+      });
       continue;
     }
     const o = motion[j];
@@ -431,6 +436,27 @@ export function underOf(r: RemovedRow, turrets: number): RemovedUnder {
   const { was: _was, ...row } = rec.row;
   delete (rec as Numbered)[ROW_NO];
   return { turrets, rec: { ...rec, row } };
+}
+/**
+ * ⚠️ **THE ONE CLEANING OF A REMOVED ROW'S RECORD (ROUND F, 2026-12-25): ITS COPIES KEPT PER LAUNCHER CHOICE GO THROUGH IT
+ * TOO** (`RemovedRow.under`). No link list without a part, and no copy whose row has none: the share reader refuses either,
+ * so an export came back damaged and a saved robot lost its removed rows. What takes parts out of a record ends here; a
+ * rule for records is written here once, never beside it for the copies. The same objects when there is nothing to do.
+ */
+export function cleanRecords(recs: readonly RemovedRow[]): RemovedRow[] {
+  const full = (l: unknown): boolean => Array.isArray(l) && l.length > 0;
+  return recs.map((r) => {
+    const out: RemovedRow = { ...r };
+    if (out.follows && !full(out.follows.bodies)) delete out.follows;
+    if (out.rideOn !== undefined && !full(out.rideOn)) delete out.rideOn;
+    if (out.foundFollows && !full(out.foundFollows.bodies)) out.foundFollows = null;
+    if (out.foundRideOn && !full(out.foundRideOn)) out.foundRideOn = null;
+    if (out.inbound) out.inbound = out.inbound.filter((x) => full(x.bodies));
+    if (!out.inbound?.length) delete out.inbound;
+    if (out.under) out.under = out.under.filter((u) => full(foundParts(u.rec.row))).map((u) => ({ ...u, rec: cleanRecords([u.rec])[0] }));
+    if (!out.under?.length) delete out.under;
+    return J(out) === J(r) ? r : out;
+  });
 }
 /** the turrets a list as found was looked for with */
 export const turretsOf = (ask: FoundMotion['ask']): number | undefined => ask?.turrets ?? (ask?.twin === undefined ? undefined : ask.twin ? 2 : 1);
@@ -1585,26 +1611,13 @@ export function tidyEdits<T extends Trust>(t: T): T {
     }
     return canonRow(out);
   });
-  // no empty link on a removed row
-  const full = (l: unknown): boolean => Array.isArray(l) && l.length > 0;
-  const removedRows = recs.map((r) => {
-    if ((!r.follows || full(r.follows.bodies)) && (r.rideOn === undefined || full(r.rideOn)) && (!r.foundFollows || full(r.foundFollows.bodies)) && (!r.foundRideOn || full(r.foundRideOn)) && (r.inbound ?? []).every((x) => full(x.bodies)) && (!r.inbound || r.inbound.length) && (!r.under || (r.under.length && r.under.every((u) => full(foundParts(u.rec.row)))))) return r;
-    const out: RemovedRow = { ...r };
-    if (out.follows && !full(out.follows.bodies)) delete out.follows;
-    if (out.rideOn !== undefined && !full(out.rideOn)) delete out.rideOn;
-    if (out.foundFollows && !full(out.foundFollows.bodies)) out.foundFollows = null;
-    if (out.foundRideOn && !full(out.foundRideOn)) out.foundRideOn = null;
-    const inbound = (out.inbound ?? []).filter((x) => full(x.bodies));
-    if (inbound.length) out.inbound = inbound;
-    else delete out.inbound;
-    const under = (out.under ?? []).filter((u) => full(foundParts(u.rec.row)));
-    if (under.length) out.under = under;
-    else delete out.under;
-    return out;
-  });
+  const removedRows = cleanRecords(recs);
   // every row's tag worked out from the list as found (N8(e)): never carried
   const fm = t.foundMotion && posedFound(motion, t.foundMotion);
   if (fm) motion = tagRows(motion, fm.motion);
+  // the found values are part of what says a carried row changed here (`settled`): one whose values this pass worked out
+  // anew is asked again, else a row back as found was tagged edited until the next edit
+  if (fm && motion.some((g) => g.edited && g.was)) motion = tagRows(motion, fm.motion);
   const next = { ...t, motion } as T;
   if (fm) next.foundMotion = fm;
   // the hood's parts are a turret's
