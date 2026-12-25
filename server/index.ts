@@ -15,7 +15,9 @@ import {
   workerPerf,
   type RoomHandle,
 } from './roomHost';
-import { IMPORT_REFUSED_RANKED, importAdmission, importErrorFrame, importIdOf, isImportedSpec, stripImported } from '../src/net/imported';
+import { IMPORT_REFUSED_RANKED, importAdmission, importErrorFrame, importIdOf, isImportedSpec } from '../src/net/imported';
+import { isSandboxSpec, SANDBOX_REFUSED_RANKED } from '../src/net/sandbox';
+import { stripUnranked } from '../src/net/unranked';
 import { VisualGetGate, visualSourceKey } from './importVisuals';
 import { VISUAL_GETS_PER_SOURCE_MIN, VISUAL_ID_RX, VISUAL_REFUSAL_COPY, isVisualKind } from '../src/net/importVisuals';
 import { clientIp } from './analytics';
@@ -3842,6 +3844,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     {
       const refusal = importAdmission(r.importState(), {
         imported: isImportedSpec(msg.player?.spec),
+        sandbox: isSandboxSpec(msg.player?.spec),
         caps: coerceCaps(msg.caps),
         // two seats may not hold one robot id (its look is relayed and drawn by that id)
         id: importIdOf(msg.player?.spec),
@@ -4643,6 +4646,10 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
           send({ t: 'error', message: IMPORT_REFUSED_RANKED });
           return;
         }
+        if (isSandboxSpec(msg.player?.spec)) {
+          send({ t: 'error', message: SANDBOX_REFUSED_RANKED });
+          return;
+        }
         const gen = ++queueGen;
         /** has this queue attempt been overtaken — cancelled, closed, re-issued, or already
          *  seated in a room — while one of its awaits was outstanding? */
@@ -4769,8 +4776,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             // have corrected it. `prof` (fetched above) carries supporter + earned in one
             // query, same as the join path.
             const queuedPlayer = sanitizePlayer(msg.player, coerceGameId(msg.game));
-            // an import never reaches the pool: refused above, and dropped here as the backstop
-            queuedPlayer.spec = stripImported(stripUnentitledCosmetics(
+            // neither kind reaches the pool: refused above, and dropped here as the backstop
+            queuedPlayer.spec = stripUnranked(stripUnentitledCosmetics(
               queuedPlayer.spec,
               !!prof?.supporter,
               prof?.cosmetics ?? [],

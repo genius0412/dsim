@@ -348,6 +348,33 @@ Contract: `docs/robot-import-plan.md` §3.1 and §4.
   release line `launchLine` uses, in its edge's frame). A renderer that needs a position the sim
   does not expose gets an accessor here, gated on `spec.imported`, rather than its own arithmetic.
 
+## Standard robots and sandbox robots (`src/sim/standard.ts`, `src/sim/sandbox.ts`, 2026-12-25)
+
+Owner: "ranked robots should not really have that many complicated options", and "a sandbox where there
+are less limits to robot configuration ... so that teams can configure a robot that is as close to their
+real robot as possible". So there are two kinds the builder makes:
+
+- **STANDARD** (no `RobotSpec.sandbox`): a handful of picks, plays everything. `standardizeSpec` takes off
+  what it may not have (`hoodDeg`, `flywheel`, a second FLOWER ramp). It runs where a PLAYER's robot is
+  read (`coercePlayerSpec` in settings, `sanitizePlayer` on the wire), **never in `coerceSpec`**: a replay
+  or a fixture that names a kit wheel must still fly it.
+- **SANDBOX** (`RobotSpec.sandbox`): `shot` (backspin, flat, topspin, deflector), `hood` {min,max} (equal =
+  one angle), `turret` {face,left,right} (absent = continuous, both stops ≤ 350° together), `tune` (the
+  importer's `ImportTuning`), and mass 8–42 lb with no build floor. Never beside `imported`. Read from the
+  RAW input only, so leaving it out is how a robot goes back to standard.
+
+Rules that bind:
+- **Read a robot's own numbers through `tuneOf(spec)`**, never `spec.imported?.tune`: an import and a sandbox
+  robot both carry one. `withoutTune` is the calculated robot.
+- **Spin is one function, `spinStep`, straight after gravity**, in every flight stage (2D, 3D stage 4b,
+  DECODE's `stepFlightBall`) and in every run-forward that predicts one. Add a flight path and it calls it,
+  or the fire gate promises shots that miss. The launcher solves for it with `solveSpun`, which is the
+  spinless solve exactly at spin 0. The rates are APPROX and marked so.
+- **A turret with stops is slewed unwrapped from the middle of its travel** (`turretRange`): between the stops
+  it goes back through the middle, never across the gap.
+- **No `SIM_PATCH` bump**: everything is on the spec and absent on every robot that existed before.
+- Where one may play, its capability and its replay format: netcode.md, SANDBOX ROBOTS.
+
 ## Robot spec, builder, and drive feel
 
 - ⚠️ **TOGGLE BUTTONS ARE DEBOUNCED** (`debouncedPress`, `src/sim/robot.ts`; `TOGGLE_DEBOUNCE_S`

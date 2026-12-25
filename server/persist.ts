@@ -27,7 +27,9 @@ import { scrubSpecNames } from './moderation';
 import { announce } from './communityEvents';
 import type { GameId } from '../src/games/types';
 import { recordScore } from '../src/sim/replay';
-import { isImportedSpec, setupsHaveImported } from '../src/net/imported';
+import { setupsHaveImported } from '../src/net/imported';
+import { setupsHaveSandbox } from '../src/net/sandbox';
+import { isUnrankedSpec } from '../src/net/unranked';
 import { simModuleFor } from '../src/games/sim';
 import { serverPhysics } from '../src/games/types';
 import type { BehaviourReport, DodgeReport, MatchOutcome, PersistOutcome } from './room';
@@ -101,9 +103,9 @@ async function archiveMatch(o: MatchOutcome, archived: ArchivedIds): Promise<Per
    */
   if (
     o.config.kind === 'record' &&
-    (setupsHaveImported(o.replay.setups) || o.participants.some((p) => isImportedSpec(p.spec)))
+    (setupsHaveImported(o.replay.setups) || setupsHaveSandbox(o.replay.setups) || o.participants.some((p) => isUnrankedSpec(p.spec)))
   ) {
-    console.warn('[persist] SKIP record — an imported robot cannot set a record');
+    console.warn('[persist] SKIP record — an imported or sandbox robot cannot set a record');
     return {};
   }
   if (!dbEnabled) {

@@ -1,5 +1,5 @@
 import type { ImportedRobot, RobotSpec } from '../../../src/types';
-import { BB_FIXED_HOOD_DEFAULT_DEG } from '../../../src/games/biobuzz/config';
+import { BB_FIXED_FLY_DEFAULT, BB_FIXED_HOOD_DEFAULT_DEG } from '../../../src/games/biobuzz/config';
 
 /**
  * A REAL SIDE-ROLLER IMPORT, AS NUMBERS: the descriptor the production editor saved for a vendor's
@@ -69,6 +69,8 @@ export const SIDE_ROLLER_IMPORT_BUILD: Partial<RobotSpec> = {
   scoreMode: 'dumper',
   shooterMount: 'back',
   bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: BB_FIXED_HOOD_DEFAULT_DEG }, lift: null, intake: { kind: 'siderollers' } } as RobotSpec['bbMech'],
+  // the kit's setpoint wheel, which every fixed launcher had when these scenes were pinned
+  flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] },
   imported: SIDE_ROLLER_IMPORT,
 };
 

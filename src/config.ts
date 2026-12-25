@@ -2146,6 +2146,9 @@ export const FLY_DEFAULT_FEED_S = 0.2;
 export const FLY_EXIT_MAX = 450;
 /** DECODE's FIXED HOOD range, degrees above level. 80 is the adjustable hood's own ceiling
  * (`LAUNCH_ANGLE_MAX`); below 20 nothing rises 27 in to the opening. */
+/** a SANDBOX robot's turret turns at this unless it is tuned (`ImportTuning.turretSlew`), deg/s: BIOBUZZ's
+ *  own turret rate. A standard DECODE turret is on its aim at once and reads nothing here. */
+export const SANDBOX_TURRET_SLEW_DEG = 400;
 export const DECODE_HOOD_MIN_DEG = 20;
 export const DECODE_HOOD_MAX_DEG = 80;
 /** the hood an adjustable-speed-only solve falls back to when no angle reaches the goal: the

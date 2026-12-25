@@ -12,6 +12,7 @@ import type { RobotCommand, World } from '../../src/types';
 import { SIM_DT, SIM_VERSION } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
+import { BB_FIXED_FLY_DEFAULT } from '../../src/games/biobuzz/config';
 import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import { judgeGolden, runGolden, scriptedCommand, type GoldenScene } from '../simGolden';
 import { setup, type Check } from './harness';
@@ -61,7 +62,12 @@ const armed = (w: World): World => {
   return w;
 };
 
-const preset = (i: number) => BB_PRESET_LIST[i % BB_PRESET_LIST.length];
+/** the robots these scenes were pinned with. The StarterBot card ran the kit's setpoint wheel until
+ *  2026-12-25 and a standard robot no longer has one, so the scene names it. */
+const preset = (i: number) => {
+  const p = BB_PRESET_LIST[i % BB_PRESET_LIST.length];
+  return p.name === 'StarterBot' ? { ...p, flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] } } : p;
+};
 
 export function goldenChecks(check: Check): void {
   const scenes: GoldenScene[] = [

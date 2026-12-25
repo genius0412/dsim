@@ -58,14 +58,16 @@ import {
   bbTurretRelease,
   bbFixedRelease,
   bbFixedFacing,
+  bbFixedPitch,
   bbFixedSolution,
-  bbFixedSolved,
+  bbFixedTilts,
   bbFootprint,
   bbTurretOnTarget,
   bbTurretSolution,
   mouthAxes,
 } from './robot';
 import { type BiobuzzState, type ScoreTarget, type Vec3 } from './state';
+import { shotSpin, spinStep } from '../../sim/sandbox';
 import { flyExitSpeed, flyStep } from '../../sim/flywheel';
 import { fixedAimTurn } from '../../sim/aimTurn';
 
@@ -502,6 +504,7 @@ export function updateBiobuzz(
     b.pos.y += b.vel.y * dt;
     b.z += b.vz * dt;
     b.vz -= C.GRAVITY * dt;
+    if (b.state.spin) b.vz = spinStep(b.vel, b.vz, b.state.spin, dt);
     // a POLLEN thrown at the wall lands against it rather than through it
     clampPollenToWalls(b);
     const vel = { x: b.vel.x, y: b.vel.y, z: b.vz };
@@ -1334,7 +1337,7 @@ export function bbTurretShotEnters(
   const rel = bbTurretRelease(r, which, speed);
   // FROM `rel.z`, NOT `BB_LAUNCH_Z0`: a turret's muzzle is the hood lip and it drops as the
   // barrel elevates. Predicting from the wrong height is predicting a different shot.
-  return bbFlightEnters(hive, r.alliance, rel.origin, rel.z, rel.vel, dt, trace);
+  return bbFlightEnters(hive, r.alliance, rel.origin, rel.z, rel.vel, dt, trace, shotSpin(r.spec));
 }
 
 /**
@@ -1351,7 +1354,19 @@ export function bbFixedShotEnters(
   speed: number = flyExitSpeed(r),
 ): boolean {
   const rel = bbFixedRelease(r, speed);
-  return bbFlightEnters(hive, r.alliance, rel.origin, rel.z, rel.vel, dt, trace);
+  return bbFlightEnters(hive, r.alliance, rel.origin, rel.z, rel.vel, dt, trace, shotSpin(r.spec));
+}
+
+/** how close that is, rad: half a degree. At 82° one more is 4 in of range */
+const HOOD_SETTLED = 0.01;
+
+/**
+ * IS A ONE-SPEED LAUNCHER'S HOOD WHERE THE SHOT NEEDS IT? Its speed is given, so on the way to the angle
+ * it passes a flat arc that the forward run says enters and that clips the HIVE's front in 3D: the first
+ * ball of every load missed. A launcher that solves its speed too has the speed for the angle it is at.
+ */
+export function bbHoodSettled(r: RobotState, pitch: number): boolean {
+  return !r.spec.flywheel || Math.abs(bbFixedPitch(r) - pitch) < HOOD_SETTLED;
 }
 
 /**
@@ -1366,15 +1381,17 @@ export function bbFixedShot(
   asking: boolean,
   dt: number,
 ): BbShot {
-  if (!bbFixedSolved(r.spec)) {
+  if (!bbFixedTilts(r.spec)) {
     return { target, speed: [], lands: [asking && !!hive && bbFixedShotEnters(hive, r, dt)] };
   }
   const sol = bbFixedSolution(r, target);
   bbSlewTurret(r, null, sol.pitch, dt);
+  // a one-speed wheel under a tilting hood leaves at what the wheel is turning now
+  const speed = r.spec.flywheel ? flyExitSpeed(r) : sol.speed;
   return {
     target,
-    speed: [sol.speed],
-    lands: [asking && !!hive && sol.reachable && bbFixedShotEnters(hive, r, dt, undefined, sol.speed)],
+    speed: [speed],
+    lands: [asking && !!hive && sol.reachable && bbHoodSettled(r, sol.pitch) && bbFixedShotEnters(hive, r, dt, undefined, speed)],
   };
 }
 
@@ -1395,7 +1412,7 @@ const FIXED_BAND_CACHE = new Map<string, readonly [number, number] | null>();
 export function bbFixedBand(spec: RobotSpec): readonly [number, number] | null {
   const l = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   if (l.kind !== 'fixed') return null;
-  const key = JSON.stringify([spec.length, spec.width, l, spec.flywheel, spec.imported?.hull, spec.imported?.mech, spec.imported?.heightIn]);
+  const key = JSON.stringify([spec.length, spec.width, l, spec.flywheel, spec.imported?.hull, spec.imported?.mech, spec.imported?.heightIn, spec.sandbox]);
   const hit = FIXED_BAND_CACHE.get(key);
   if (hit !== undefined) return hit;
   const hive: BiobuzzState['hives'][Alliance] = { up: 'north', contents: [], tips: 0, tipping: 0, released: false };
@@ -1427,7 +1444,7 @@ export function bbFixedBand(spec: RobotSpec): readonly [number, number] | null {
       flyRpm: rpm,
     } as unknown as RobotState;
     let speed: number | undefined;
-    if (bbFixedSolved(spec)) {
+    if (bbFixedTilts(spec)) {
       const sol = bbFixedSolution(r, cell);
       r.bbTurretPitch = sol.pitch;
       r.heading = sol.heading;
@@ -1510,6 +1527,7 @@ export function bbFlightEnters(
   vel: Vec3,
   dt: number,
   trace?: BbFlightTrace,
+  spin = 0,
 ): boolean {
   if (!(dt > 0)) return false;
   const b = { pos: { x: pos.x, y: pos.y }, vel: { x: vel.x, y: vel.y } } as Artifact;
@@ -1523,6 +1541,7 @@ export function bbFlightEnters(
     b.pos.y += b.vel.y * dt;
     zz += vz * dt;
     vz -= C.GRAVITY * dt;
+    if (spin) vz = spinStep(b.vel, vz, spin, dt);
     clampPollenToWalls(b);
     if (trace && i % trace.every === 0) traceWrite(trace, b.pos.x, b.pos.y, zz);
     if (hiveAccepts(hive, owner, b.pos, zz, { x: b.vel.x, y: b.vel.y, z: vz })) {

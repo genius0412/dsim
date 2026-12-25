@@ -7,6 +7,7 @@ import { botLabel } from './SoloSetup';
 import { canTakeSeat, seatMap, settingsLine, shrinkState, type PendingSeat, type Seat, type SeatTo } from './lobbyRules';
 import { useDialog } from './useDialog';
 import { isImportedSpec } from '../net/imported';
+import { isUnrankedSpec } from '../net/unranked';
 import { autosMentioned } from '../auto/available';
 import './room.css';
 
@@ -564,19 +565,19 @@ function HostPanel({
         )}
         {host.imports && (
           <div className="rm-set-row">
-            <dt>Imported robots</dt>
+            <dt>Robots</dt>
             <dd className="ds-segs">
-              {seg(set.importedRobots !== 'off', 'Allowed', () => host.onSettings({ importedRobots: 'on' }))}
-              {/* the server refuses this while any seat holds an import (it never demotes anyone: a
+              {seg(set.importedRobots !== 'off', 'Any', () => host.onSettings({ importedRobots: 'on' }))}
+              {/* the server refuses this while any seat holds an imported or sandbox robot (it never demotes anyone: a
                   swapped robot would desync that player's own prediction), so the button says so first */}
               {(() => {
-                const inUse = set.importedRobots !== 'off' && players.some((p) => !p.bot && isImportedSpec(p.spec));
+                const inUse = set.importedRobots !== 'off' && players.some((p) => !p.bot && isUnrankedSpec(p.spec));
                 return seg(
                   set.importedRobots === 'off',
-                  'Not allowed',
+                  'Standard only',
                   () => host.onSettings({ importedRobots: 'off' }),
                   inUse,
-                  inUse ? 'A driver here is using an imported robot' : undefined,
+                  inUse ? 'A driver here is not using a standard robot' : undefined,
                 );
               })()}
             </dd>

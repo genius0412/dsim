@@ -32,10 +32,13 @@ import { RoomScreen, type RoomBots, type RoomHostPanel } from './RoomScreen';
 import { ConsoleHead } from './ConsoleHead';
 import { useEscape } from './useEscape';
 import { DISCORD_REGION } from '../net/discordActivity';
-import { roomServerHas, roomTakesImportedRobots, roomTakesImportSettings, roomTakesImportVisuals, serverCaps } from '../net/api';
+import { roomServerHas, roomTakesImportedRobots, roomTakesImportSettings, roomTakesSandboxRobots, roomTakesImportVisuals, serverCaps } from '../net/api';
 import { importVisuals, ownLookLine } from '../net/importVisualsClient';
 import { getShareOwnLook, getShowOthersImported, subscribeShareOwnLook, subscribeShowOthersImported } from '../net/importVisualsPref';
 import { IMPORT_FELL_BACK, IMPORT_HOST_OFF_CODE, IMPORTS2_CAP, isImportedSpec } from '../net/imported';
+import { isSandboxSpec } from '../net/sandbox';
+import { isUnrankedSpec } from '../net/unranked';
+import { sameSandbox } from '../sim/sandbox';
 import { ShareLookDialog } from './ShareLookDialog';
 import { ShareLookRow } from './ShareLookRow';
 import { standardRobotFor } from '../settings';
@@ -192,7 +195,8 @@ const hiddenNow = (): number => importVisuals.hiddenSnapshot();
 const hostOffRooms = new Set<string>();
 
 /** the one line "Your robot" shows while the room does not take imports (the lobby's own words, as `IMPORT_FELL_BACK` is) */
-const IMPORT_HOST_OFF_LINE = 'The host turned imported robots off here, so you are using your last standard robot.';
+const HOST_STANDARD_ONLY_LINE = 'The host allows standard robots only, so you are using your last standard robot.';
+const SANDBOX_FELL_BACK = 'This server can’t play sandbox robots yet, so you are using your last standard robot.';
 
 /** The lobby is a full-screen surface, so it cannot use AppShell's side panel.
  * Keep the actual room UI and the shared FriendsPanel as siblings here instead.
@@ -403,6 +407,20 @@ export function Lobby({
    * with one line saying so. `importOk` is null while the answer is on its way.
    */
   const importedActive = isImportedSpec(settings.spec);
+  /* ...and SANDBOX ROBOTS (`src/net/sandbox.ts`), the same question of the same server under their own
+     capability. The host's setting covers both kinds. */
+  const sandboxActive = isSandboxSpec(settings.spec);
+  const [sandboxOk, setSandboxOk] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!sandboxActive) return;
+    let alive = true;
+    void roomTakesSandboxRobots().then((ok) => {
+      if (alive) setSandboxOk(ok);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [sandboxActive]);
   // THE IMPORTED ROBOTS on this device, offered in "Your robot" beside the saved ones when the room
   // takes them (the importer, lane 4). The server is asked as soon as there is one to offer, not
   // only once one is active, so the cards can be shown before anybody picks one. Neither the library
@@ -435,12 +453,27 @@ export function Lobby({
   const roomOffNow = (): boolean => (roomSetRef.current ? roomSetRef.current.importedRobots === 'off' : forcedOffRef.current);
   const roomOff = roomSet ? roomSet.importedRobots === 'off' : forcedOffRef.current || hostOffRooms.has(code);
   const sendImport = importedActive && !isRecord && importOk === true && !roomOff;
+  const sendSandbox = sandboxActive && !isRecord && sandboxOk === true && !roomOff;
+  /** the active robot is one this room is not getting, and why: one line, or null */
+  const standInLine =
+    !importedActive && !sandboxActive
+      ? null
+      : isRecord
+        ? 'Record runs use a standard robot.'
+        : (importedActive ? importOk : sandboxOk) === false
+          ? importedActive
+            ? IMPORT_FELL_BACK
+            : SANDBOX_FELL_BACK
+          : (importedActive ? importOk : sandboxOk) === true && roomOff
+            ? HOST_STANDARD_ONLY_LINE
+            : null;
   // an imported look the room refused (out of space, a junk file, an id taken) or never got: said in
   // the robot's own line, so the owner learns why the others see an outline
   const ownLook = useSyncExternalStore(subscribeOwnLook, ownLookNow, ownLookNow);
-  /** the spec this client puts on the wire: the active robot, or the standard one standing in for an import.
+  /** the spec this client puts on the wire: the active robot, or the standard one standing in for an import or a sandbox robot.
    *  ⚠️ `roomOffNow()` and not `roomOff`: this runs inside handlers registered once, which close over an old render */
-  const wireSpec = (s: GS): RobotSpec => (isImportedSpec(s.spec) && (!sendImport || roomOffNow()) ? standardRobotFor(s) : s.spec);
+  const wireSpec = (s: GS): RobotSpec => 
+    (isImportedSpec(s.spec) && (!sendImport || roomOffNow())) || (isSandboxSpec(s.spec) && (!sendSandbox || roomOffNow())) ? standardRobotFor(s) : s.spec;
   // THE OWNER'S OWN LOOK (`ShareOwnLook`): asked once, per device, the first time an imported robot is
   // about to go online. `relays` is whether this room's server holds the look relay at all.
   const shareAnswer = useSyncExternalStore(subscribeShare, getShareOwnLook, getShareOwnLook);
@@ -461,7 +494,6 @@ export function Lobby({
   // the host's "Imported robots" row: only a server that holds the setting (`'robotImport'` and `'imports2'`)
   const [importSettingsOk, setImportSettingsOk] = useState(false);
   useEffect(() => {
-    if (!importerOn) return;
     let alive = true;
     void roomTakesImportSettings().then((ok) => {
       if (alive) setImportSettingsOk(ok);
@@ -1006,7 +1038,7 @@ export function Lobby({
         lobby.clientId === '' &&
         !spectatingRef.current &&
         !hostOffRooms.has(roomCode) &&
-        isImportedSpec(settingsRef.current.spec)
+        isUnrankedSpec(settingsRef.current.spec)
       ) {
         hostOffRooms.add(roomCode);
         lobby.dispose();
@@ -1372,12 +1404,12 @@ export function Lobby({
    */
   const offeredImportRef = useRef<RobotSpec | null>(null);
   useEffect(() => {
-    if (!sendImport || phase !== 'room' || !me || isImportedSpec(me.spec)) return;
+    if (!(sendImport || sendSandbox) || phase !== 'room' || !me || isUnrankedSpec(me.spec)) return;
     if (offeredImportRef.current === settings.spec) return;
     offeredImportRef.current = settings.spec;
     lobbyRef.current?.update({ spec: settings.spec, assists: settings.assists });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sendImport, phase, me?.spec, settings.spec]);
+  }, [sendImport, sendSandbox, phase, me?.spec, settings.spec]);
 
   const mySpec = me?.spec ?? settings.spec;
   /** is this saved robot the one this seat is bringing? The chassis fields, as the swap row
@@ -1389,7 +1421,8 @@ export function Lobby({
     r.drivetrain === mySpec.drivetrain &&
     r.driveRpm === mySpec.driveRpm &&
     r.massLb === mySpec.massLb &&
-    zeroPowerOf(r) === zeroPowerOf(mySpec);
+    zeroPowerOf(r) === zeroPowerOf(mySpec) &&
+    sameSandbox(r, mySpec);
 
   // 2v2 ROLE + consent swap: first robot on the alliance = CLOSE, second = FAR;
   // either can propose a swap the other must accept (see useRoleSwap).
@@ -1909,7 +1942,7 @@ export function Lobby({
         onSettings: (patch) => lobbyRef.current?.roomSettings(patch),
         runLength: !!serverRooms3 && serverAutoOnly,
         visibility: !!serverRooms3 && !group && !lanActive(),
-        imports: importerOn && importSettingsOk && !isRecord && !lanActive(),
+        imports: importSettingsOk && !isRecord && !lanActive(),
         signedIn,
         onUnlock: isRecord && roomSet ? () => lobbyRef.current?.unlockRoom() : undefined,
       }
@@ -1921,11 +1954,9 @@ export function Lobby({
     ? 'Your start position isn’t legal for this chassis. Open Setup to fix it.'
     : isHost && restartPending
       ? 'Server is restarting shortly. Starting is paused for a moment.'
-      : importedActive && !isRecord && importOk === false
-        ? IMPORT_FELL_BACK
-        : importedActive && !isRecord && importOk === true && roomOff
-          ? IMPORT_HOST_OFF_LINE
-          : null;
+      : isRecord
+        ? null
+        : standInLine;
   const react = (k: number): void => {
     if (reactBusy) return;
     lobbyRef.current?.react(k);
@@ -2087,10 +2118,8 @@ export function Lobby({
         {me && (
           <section className="ds-sec">
             <h2>Your robot</h2>
-            {/* an imported robot that is NOT going out, and why (see `importOk`): one line */}
-            {importedActive && isRecord && <p className="ds-hint">Record runs use a standard robot.</p>}
-            {importedActive && !isRecord && importOk === false && <p className="ds-hint">{IMPORT_FELL_BACK}</p>}
-            {importedActive && !isRecord && importOk === true && roomOff && <p className="ds-hint">{IMPORT_HOST_OFF_LINE}</p>}
+            {/* an imported or sandbox robot that is NOT going out, and why: one line */}
+            {standInLine && <p className="ds-hint">{standInLine}</p>}
             {/* WHAT YOU ARE BRINGING, said once. When it is one of your saved robots, the lit
                 card below says it; this line is for a build that is not saved, which no card
                 can show. It used to print over the lit card too, in a second vocabulary. */}

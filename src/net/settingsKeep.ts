@@ -73,6 +73,14 @@ export function keepsZeroPower(caps: unknown): boolean {
   return Array.isArray(caps) && caps.includes(SETTINGS_KEEPS_ZERO_POWER);
 }
 
+/** ...and the cap of a build that also round-trips a sandbox robot (`RobotSpec.sandbox`) and a two-ended intake's ramp end */
+export const SETTINGS_KEEPS_SANDBOX = 'sandbox';
+
+/** does a settings save come from a build that round-trips sandbox robots? */
+export function keepsSandbox(caps: unknown): boolean {
+  return Array.isArray(caps) && caps.includes(SETTINGS_KEEPS_SANDBOX);
+}
+
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isImported = (spec: unknown): boolean => isObj(spec) && isObj(spec.imported);
@@ -251,6 +259,46 @@ export function keepZeroPowerFromOlderClient(stored: unknown, incoming: Obj): Ob
     const stSaved = st.savedRobots;
     if (Array.isArray(sent.savedRobots) && Array.isArray(stSaved) && sent.savedRobots.some((r, i) => lostCoast(r, stSaved[i]))) {
       patch.savedRobots = sent.savedRobots.map((r, i) => (lostCoast(r, stSaved[i]) ? stSaved[i] : r));
+    }
+    if (Object.keys(patch).length === 0) continue;
+    const o = own();
+    if (g === inActive) Object.assign(o, patch);
+    else (o.loadouts as Obj)[g] = { ...((o.loadouts as Obj)[g] as Obj), ...patch };
+  }
+  return out ?? incoming;
+}
+
+/**
+ * 7. **A sandbox robot** (`RobotSpec.sandbox`). A build that predates it (no `SETTINGS_KEEPS_SANDBOX`)
+ * drops the field and puts the mass back inside its own floor, so that is how the stored robot is read
+ * for the comparison: everything but `sandbox` and `massLb` (and an intake's ramp end, `rampEdge`, which
+ * the same build added). The active robot and each saved one, paired by position, get the stored robot
+ * back whole; any other difference is a real change and stands. Never mutates either argument.
+ */
+export function keepSandboxFromOlderClient(stored: unknown, incoming: Obj): Obj {
+  if (!isObj(stored)) return incoming;
+  let out: Obj | null = null;
+  const own = (): Obj => (out ??= { ...incoming, ...(isObj(incoming.loadouts) ? { loadouts: { ...incoming.loadouts } } : {}) });
+  const inActive = activeGame(incoming);
+  const plain = (s: Obj): Obj => {
+    const m = s.bbMech;
+    const bbMech = isObj(m) && isObj(m.intake) ? { ...m, intake: { ...m.intake, rampEdge: undefined } } : m;
+    return { ...s, sandbox: undefined, massLb: undefined, bbMech };
+  };
+  const lost = (sent: unknown, st: unknown): boolean =>
+    isObj(st) && isObj(st.sandbox) && isObj(sent) && sent.sandbox === undefined && deepEqual(plain(sent), plain(st));
+  for (const g of GAME_IDS) {
+    const st = sliceOf(stored, g);
+    const sent = sliceOf(incoming, g);
+    if (!st || !sent) continue;
+    const patch: Obj = {};
+    if (lost(sent.spec, st.spec)) {
+      patch.spec = st.spec;
+      if (st.lastStandardSpec !== undefined) patch.lastStandardSpec = st.lastStandardSpec;
+    }
+    const stSaved = st.savedRobots;
+    if (Array.isArray(sent.savedRobots) && Array.isArray(stSaved) && sent.savedRobots.some((r, i) => lost(r, stSaved[i]))) {
+      patch.savedRobots = sent.savedRobots.map((r, i) => (lost(r, stSaved[i]) ? stSaved[i] : r));
     }
     if (Object.keys(patch).length === 0) continue;
     const o = own();

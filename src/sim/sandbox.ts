@@ -1,0 +1,210 @@
+import type { ImportTuning, RobotSpec, SandboxHood, SandboxShot, SandboxSpec, SandboxTurret } from '../types';
+import { GRAVITY } from '../config';
+import { clamp, dcos, dsin, hyp, wrapAngle } from '../math';
+import { coerceTune } from './imported';
+
+/**
+ * SANDBOX ROBOTS — `RobotSpec.sandbox` (owner, 2026-12-25: "A sandbox where there are less limits to
+ * robot configuration ... so that teams can configure a robot that is as close to their real robot as
+ * possible"). A standard robot is a handful of picks and plays ranked. A sandbox robot is the same
+ * chassis and mechanisms with the numbers opened up, and plays where an imported robot does: solo
+ * practice, Free Drive, custom rooms and LAN, never ranked or records (`src/net/unranked.ts`).
+ *
+ * What it adds, all of it here and all of it absent on every other robot:
+ *   · HOW THE LAUNCHER SPINS THE ELEMENT (`shot`): the flight curves (`spinStep`) and the launcher
+ *     solves for the curve (`solveSpun`);
+ *   · THE HOOD'S TRAVEL (`hood`), down to one angle;
+ *   · A TURRET'S TRAVEL (`turret`), or none for one that turns for ever;
+ *   · MEASURED NUMBERS over the derived ones (`tune`, the importer's own `ImportTuning`), and a mass
+ *     off a scale (`SANDBOX_MASS`).
+ *
+ * A LEAF, like `imported.ts`: `coerceSpec` depends on it. Deterministic (`dsin`/`dcos`).
+ */
+
+/** a sandbox robot's mass range, lb: the build's own floor does not apply, 42 is the rules' limit */
+export const SANDBOX_MASS = { min: 8, max: 42 } as const;
+/** the hood's travel, whole degrees above level */
+export const SANDBOX_HOOD = { min: 20, max: 85 } as const;
+/**
+ * A limited turret's travel, whole degrees, both ends together. 350 and not 360: the angle is carried
+ * wrapped, so the two stops need a gap between them for "which side of the back is it on" to have an
+ * answer. A turret that reaches all the way round is a continuous one (`turret` absent).
+ */
+export const SANDBOX_TURRET_SPAN = 350;
+
+export const SANDBOX_SHOTS: readonly SandboxShot[] = ['backspin', 'flat', 'topspin', 'deflector'];
+
+/**
+ * WHAT EACH LAUNCHER DOES TO THE SHOT.
+ *
+ * `spin` is the rate the Magnus force turns the velocity in its own vertical plane, 1/s, positive for
+ * backspin (it lifts). APPROX: for a 5-in artifact off a 96-mm wheel at 2700 rpm the ball leaves at
+ * about 60 rad/s, and a lift coefficient near 0.2 at that spin ratio gives 0.19/s. That is 40 in/s² on a
+ * 215 in/s shot against gravity's 386: a flatter, slightly slower arc, not a floater.
+ *
+ * `power` scales the fastest exit. A deflector gives up speed in the bounce off its plate (APPROX
+ * 15%), and the plate rubs a little backspin on. Two wheels grip both sides of the element and throw
+ * it at their own surface speed, where one wheel rolls it along a hood at half that: `wheel` scales the
+ * exit speed a setpoint wheel gives (`flyExitSpeedAt`'s efficiency is a single wheel's).
+ */
+export const SANDBOX_SHOT_PHYSICS: Readonly<Record<SandboxShot, { spin: number; power: number; wheel: number }>> = {
+  backspin: { spin: 0.19, power: 1, wheel: 1 },
+  flat: { spin: -0.03, power: 1, wheel: 1.9 },
+  topspin: { spin: -0.19, power: 1, wheel: 1 },
+  deflector: { spin: 0.05, power: 0.85, wheel: 0.85 },
+};
+
+/** a robot's own numbers over the derived ones: an import's practice tuning, or a sandbox robot's */
+export function tuneOf(spec: RobotSpec): ImportTuning | undefined {
+  return spec.imported?.tune ?? spec.sandbox?.tune;
+}
+
+/** the spin this robot's launcher puts on a shot (`SANDBOX_SHOT_PHYSICS.spin`); 0 for every other robot */
+export function shotSpin(spec: RobotSpec): number {
+  return spec.sandbox ? SANDBOX_SHOT_PHYSICS[spec.sandbox.shot].spin : 0;
+}
+
+/** what a setpoint wheel's exit speed (under one wheel, `flyExitSpeedAt`) is multiplied by on this robot; 1 for every other robot */
+export function wheelGain(spec: RobotSpec): number {
+  return spec.sandbox ? SANDBOX_SHOT_PHYSICS[spec.sandbox.shot].wheel : 1;
+}
+
+/** the fastest this robot's launcher throws, given the game's own cap */
+export function shotPower(spec: RobotSpec, cap: number): number {
+  return spec.sandbox ? cap * SANDBOX_SHOT_PHYSICS[spec.sandbox.shot].power : cap;
+}
+
+/**
+ * ONE TICK OF SPIN ON A SHOT IN THE AIR: the velocity turns in its own vertical plane, toward up for
+ * backspin. Speed is unchanged to first order, which is what a force square to the motion does. Every
+ * flight stage calls it straight after gravity (2D's, DECODE's, 3D's before its solve) and so does every
+ * run-forward of one, so a predicted shot and the shot are the same curve.
+ */
+export function spinStep(v: { x: number; y: number }, vz: number, spin: number, dt: number): number {
+  const vh = hyp(v.x, v.y);
+  if (vh < 1) return vz;
+  const k = 1 - (spin * vz * dt) / vh;
+  v.x *= k;
+  v.y *= k;
+  return vz + spin * vh * dt;
+}
+
+/**
+ * WHERE A SPUN SHOT IS when it has covered `d` inches of ground: its height over the muzzle, and the
+ * time it took. The exact solution of `spinStep`'s motion (a constant turn plus gravity is a cycloid),
+ * with the time found by a fixed number of Newton steps from the spinless answer.
+ */
+function spunAt(speed: number, angle: number, spin: number, d: number): { z: number; t: number } {
+  const c = GRAVITY / spin;
+  const a = speed * dcos(angle) - c;
+  const b = speed * dsin(angle);
+  let t = d / Math.max(speed * dcos(angle), 1);
+  let sn = 0;
+  let cs = 1;
+  for (let i = 0; i < 4; i++) {
+    sn = dsin(spin * t);
+    cs = dcos(spin * t);
+    const x = c * t + (a * sn - b * (1 - cs)) / spin;
+    const vx = c + a * cs - b * sn;
+    t = clamp(t + (d - x) / Math.max(vx, 1), 0, 4);
+  }
+  sn = dsin(spin * t);
+  cs = dcos(spin * t);
+  return { z: (a * (1 - cs) + b * sn) / spin, t };
+}
+
+/**
+ * A SHOT SOLVED FOR ITS SPIN. `base(dh)` is the launcher's own spinless solve for a target `dh` above the
+ * muzzle, stops and all; this aims it at a height that is off by what the spin does to the arc, found by
+ * a fixed number of corrections. With no spin it is `base` exactly.
+ */
+export function solveSpun<S extends { speed: number; angle: number }>(d: number, dh: number, spin: number, base: (dh: number) => S): S & { t?: number } {
+  if (spin === 0) return base(dh);
+  let at = dh;
+  let sol = base(at);
+  let hit = spunAt(sol.speed, sol.angle, spin, d);
+  for (let i = 0; i < 5; i++) {
+    at += dh - hit.z;
+    sol = base(at);
+    hit = spunAt(sol.speed, sol.angle, spin, d);
+  }
+  return { ...sol, t: hit.t };
+}
+
+// ---- the turret's travel ----------------------------------------------------------------------------
+
+/** a limited turret's middle and half-travel, rad: the middle is measured from chassis forward */
+export function turretTravel(spec: RobotSpec): { mid: number; half: number } | null {
+  const t = spec.sandbox?.turret;
+  if (!t) return null;
+  const k = Math.PI / 180;
+  return { mid: wrapAngle((t.face + (t.left - t.right) / 2) * k), half: ((t.left + t.right) / 2) * k };
+}
+
+/**
+ * WHERE A LIMITED TURRET IS AND WHERE IT CAN GO, as angles from the middle of its travel, unwrapped: a
+ * turret that has to get from one stop to the other goes back through the middle, never across the gap.
+ * `null` for a continuous turret.
+ */
+export function turretRange(spec: RobotSpec, heading: number, now: number, want: number): { base: number; half: number; now: number; want: number } | null {
+  const tr = turretTravel(spec);
+  if (!tr) return null;
+  const base = heading + tr.mid;
+  return { base, half: tr.half, now: wrapAngle(now - base), want: clamp(wrapAngle(want - base), -tr.half, tr.half) };
+}
+
+/** a world yaw brought inside this robot's turret travel (unchanged on a continuous one) */
+export function clampTurretYaw(spec: RobotSpec, heading: number, yaw: number): number {
+  const g = turretRange(spec, heading, yaw, yaw);
+  return g ? wrapAngle(g.base + g.want) : yaw;
+}
+
+/** a rate-limited turn toward `want` that stays inside the travel: DECODE's and Chain Reaction's turret */
+export function slewLimitedTurret(spec: RobotSpec, heading: number, now: number, want: number, maxStep: number): number {
+  const g = turretRange(spec, heading, now, want);
+  if (!g) return wrapAngle(now + clamp(wrapAngle(want - now), -maxStep, maxStep));
+  return wrapAngle(g.base + clamp(g.now + clamp(g.want - g.now, -maxStep, maxStep), -g.half, g.half));
+}
+
+// ---- the coercer --------------------------------------------------------------------------------------
+
+const whole = (v: unknown, lo: number, hi: number, d: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.round(clamp(v, lo, hi)) : d;
+
+function coerceHood(raw: unknown): SandboxHood | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const h = raw as Record<string, unknown>;
+  const min = whole(h.min, SANDBOX_HOOD.min, SANDBOX_HOOD.max, SANDBOX_HOOD.min);
+  return { min, max: Math.max(min, whole(h.max, SANDBOX_HOOD.min, SANDBOX_HOOD.max, SANDBOX_HOOD.max)) };
+}
+
+function coerceTurret(raw: unknown): SandboxTurret | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const t = raw as Record<string, unknown>;
+  const f = whole(t.face, -360, 360, 0);
+  const face = ((((f + 180) % 360) + 360) % 360) - 180;
+  const left = whole(t.left, 0, SANDBOX_TURRET_SPAN, 90);
+  const right = Math.min(whole(t.right, 0, SANDBOX_TURRET_SPAN, 90), SANDBOX_TURRET_SPAN - left);
+  return { face: face === -180 ? 180 : face, left, right };
+}
+
+/**
+ * `raw` as a sandbox robot's extra settings, or undefined when it is not one. IDEMPOTENT, and read from
+ * the raw input only, never from a base robot, so switching back to a standard robot (which sends none)
+ * takes them off.
+ */
+export function coerceSandbox(raw: unknown): SandboxSpec | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: SandboxSpec = { shot: SANDBOX_SHOTS.includes(r.shot as SandboxShot) ? (r.shot as SandboxShot) : 'backspin' };
+  const hood = coerceHood(r.hood);
+  if (hood) out.hood = hood;
+  const turret = coerceTurret(r.turret);
+  if (turret) out.turret = turret;
+  const tune = coerceTune(r.tune);
+  if (tune) out.tune = tune;
+  return out;
+}
+
+/** are two robots the same sandbox build (or both standard)? */
+export const sameSandbox = (a: RobotSpec, b: RobotSpec): boolean => JSON.stringify(coerceSandbox(a.sandbox)) === JSON.stringify(coerceSandbox(b.sandbox));

@@ -30,7 +30,8 @@ import {
 } from '../../src/net/protocol';
 import { scrubSpecNames } from '../moderation';
 import { isImportedSpec } from '../../src/net/imported';
-import { keepImportsFromOlderClient, keepTuneFromOlderClient, keepZeroPowerFromOlderClient, keepsImports, keepsTune, keepsZeroPower } from '../../src/net/settingsKeep';
+import { isSandboxSpec } from '../../src/net/sandbox';
+import { keepImportsFromOlderClient, keepTuneFromOlderClient, keepSandboxFromOlderClient, keepZeroPowerFromOlderClient, keepsImports, keepsSandbox, keepsTune, keepsZeroPower } from '../../src/net/settingsKeep';
 
 /** every board/period is keyed by game; old callers/rows default to DECODE. */
 type Game = GameId;
@@ -841,7 +842,7 @@ export async function saveUserSettings(userId: string, settings: unknown): Promi
  * cannot interleave between them. Returns what was stored. The profile row is ensured by the caller.
  */
 export async function saveSettingsFromClient(userId: string, settings: Record<string, unknown>, caps: unknown): Promise<Record<string, unknown>> {
-  if (keepsImports(caps) && keepsTune(caps) && keepsZeroPower(caps)) {
+  if (keepsImports(caps) && keepsTune(caps) && keepsZeroPower(caps) && keepsSandbox(caps)) {
     await saveUserSettings(userId, settings);
     return settings;
   }
@@ -852,7 +853,9 @@ export async function saveSettingsFromClient(userId: string, settings: Record<st
     // one without coast, every robot's `zeroPower`
     const withImports = keepsImports(caps) ? settings : keepImportsFromOlderClient(stored, settings);
     const withTune = keepsTune(caps) ? withImports : keepTuneFromOlderClient(stored, withImports);
-    const kept = keepsZeroPower(caps) ? withTune : keepZeroPowerFromOlderClient(stored, withTune);
+    const withCoast = keepsZeroPower(caps) ? withTune : keepZeroPowerFromOlderClient(stored, withTune);
+    // ...and one without sandbox robots, the sandbox
+    const kept = keepsSandbox(caps) ? withCoast : keepSandboxFromOlderClient(stored, withCoast);
     await query(`update profiles set settings = $2, updated_at = now() where user_id = $1`, [userId, JSON.stringify(kept)]);
     return kept;
   });
@@ -2947,6 +2950,9 @@ export async function submitRecord(r: RecordSubmit): Promise<string> {
    */
   if (isImportedSpec(r.config?.spec) || isImportedSpec(r.config?.partnerSpec)) {
     throw new Error('record refused: an imported robot cannot set a record');
+  }
+  if (isSandboxSpec(r.config?.spec) || isSandboxSpec(r.config?.partnerSpec)) {
+    throw new Error('record refused: a sandbox robot cannot set a record');
   }
   const rows = await q<{ id: string }>(
     `insert into records (user_id, partner_id, mode, drivetrain, score, balance_version, replay_id, config, game, physics,

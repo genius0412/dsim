@@ -37,13 +37,14 @@ import {
 import { capturePollen } from './elements';
 import { bbFlowerDropSlack, bbFlowerScatter, flowerStackZ } from './flower';
 import { bbCoerceSpec } from './robotConfig';
-import { bbFixedSolved, bbFootprint } from './robot';
+import { bbFixedTilts, bbFootprint } from './robot';
 import { rotatedPolyBounds } from '../../sim/imported';
 import { bbIntakeMountOf } from './mounts';
 import { bbSnapStart } from './start';
 import { bbWallsTouched } from './score';
 import { biobuzzPhysics, emptyBiobuzzState, type BiobuzzState } from './state';
 import { flySeed } from '../../sim/flywheel';
+import { clampTurretYaw } from '../../sim/sandbox';
 import { BB_HOOD_DEFAULT_DEG, BB_TURRET_PITCH_REST } from './config';
 import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf } from './mechs';
 
@@ -286,8 +287,8 @@ function makeBiobuzzRobot(setup: RobotSetup, nth: number, physics: Physics): Rob
   // no pitch at all.
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const turreted = bbIsTurreted(launcher);
-  const turretHeading = turreted ? datan2(0 - pose.pos.y, 0 - pose.pos.x) : pose.heading;
-  const pitch = turreted || bbFixedSolved(spec) ? { bbTurretPitch: BB_TURRET_PITCH_REST } : {};
+  const turretHeading = turreted ? clampTurretYaw(spec, pose.heading, datan2(0 - pose.pos.y, 0 - pose.pos.x)) : pose.heading;
+  const pitch = turreted || bbFixedTilts(spec) ? { bbTurretPitch: BB_TURRET_PITCH_REST } : {};
   const twin = launcher.kind === 'twinturret' ? { bbTurret2Heading: turretHeading, bbTurret2Pitch: BB_TURRET_PITCH_REST } : {};
   return {
     id: setup.id,

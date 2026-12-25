@@ -1,3 +1,4 @@
+import { spinStep } from './sandbox';
 import type { Alliance, Artifact, RobotCommand, RobotState, Vec2, World } from '../types';
 import * as C from '../config';
 import { classifierRect, footprintExtents, goalFaceNormal, goalFacePoints, goalLineValue, rectCorners, robotHullLocal, viewAngleOf, type Rect } from './field';
@@ -1104,6 +1105,7 @@ export function stepFlightBall(b: Artifact, dt: number): void {
   b.pos.y += b.vel.y * dt;
   b.z += b.vz * dt;
   b.vz -= C.GRAVITY * dt;
+  if (b.state.kind === 'flight' && b.state.spin) b.vz = spinStep(b.vel, b.vz, b.state.spin, dt);
 }
 
 /** walls + goal faces for balls (ground and low flight) */

@@ -19,6 +19,7 @@ import { autoUiChecks } from './autosUi';
 import { goldenChecks } from './golden';
 import { importedChecks, importedPerfChecks } from './imported';
 import { fixedChecks } from './fixed';
+import { sandboxChecks } from './sandbox';
 import { rejectChecks } from './reject';
 import { controlChecks } from './control';
 import { menuStageChecks } from './menuStage';
@@ -126,6 +127,9 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   // the FIXED launcher (2026-10-02): the kit robot's one-wheel launcher at a setpoint — the pins
   // that prove every other launcher is untouched, where it scores from, and that the ROBOT aims
   { name: 'FIXED', fn: fixedChecks },
+  // SANDBOX robots (2026-12-25): spin on the shot, a hood and a turret with their own travel, and
+  // measured numbers over the derived ones (`src/sim/sandbox.ts`)
+  { name: 'SANDBOX', fn: sandboxChecks },
   // the opponent's NECTAR (2026-10-24, SIM_PATCH 10): a POLLEN + NECTAR intake takes it, G408 warns
   // and cards, and REVERSE / auto-reverse / pass-through / the NECTAR bar get rid of it (`nectarReject.ts`)
   { name: 'REJECT', fn: rejectChecks },

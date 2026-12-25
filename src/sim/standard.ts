@@ -22,14 +22,15 @@ import { bbIntakeEdges, bbIntakeMountOf } from '../games/biobuzz/mounts';
  * play: the settings a player loads and edits (`src/settings.ts`, `Menu`) and the lobby a client talks
  * to (`src/net/sanitize.ts`). No replay path calls it.
  *
- * An IMPORTED robot and a SANDBOX robot pass through untouched: those numbers are what they are for.
+ * An IMPORTED robot passes through untouched, and a SANDBOX robot keeps its wheel and its hood: those
+ * numbers are what they are for. The one ramp holds for a sandbox robot too; nobody builds two.
  * Returns the same object when there is nothing to change.
  */
 export function standardizeSpec(spec: RobotSpec, game?: GameId): RobotSpec {
   if (spec.imported) return spec;
   if (game === 'biobuzz') return standardBiobuzz(spec);
   if (game === 'chain') return spec;
-  if (spec.hoodDeg === undefined && spec.flywheel === undefined) return spec;
+  if (spec.sandbox || (spec.hoodDeg === undefined && spec.flywheel === undefined)) return spec;
   const out = { ...spec };
   delete out.hoodDeg;
   delete out.flywheel;
@@ -39,7 +40,7 @@ export function standardizeSpec(spec: RobotSpec, game?: GameId): RobotSpec {
 function standardBiobuzz(spec: RobotSpec): RobotSpec {
   let out = spec;
   const mech = spec.bbMech;
-  if (mech && bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).kind === 'fixed') {
+  if (!spec.sandbox && mech && bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).kind === 'fixed') {
     if (spec.flywheel !== undefined || mech.launcher.hoodDeg !== BB_FIXED_HOOD_DEFAULT_DEG) {
       out = { ...spec, bbMech: { ...mech, launcher: { ...mech.launcher, hoodDeg: BB_FIXED_HOOD_DEFAULT_DEG } } };
       delete out.flywheel;

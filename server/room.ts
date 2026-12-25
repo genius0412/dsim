@@ -9,7 +9,7 @@ import type { ZenithAutoSetup } from '../src/auto/types';
 import { AutoLoadError, autoAdapterFor, autoStartPose, createAutoSeat, loadZenithAuto, parseAutoText, verdictFromFindings, type AutoSeat, type LoadedAuto } from '../src/auto/zenithAutos';
 import * as C from '../src/config';
 import { newSettleClock, settleStep, type SettleClock } from '../src/sim/settle';
-import { coerceAutoPath, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
+import { coerceAutoPath, coerceSpec, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
 import { simModuleFor } from '../src/games/sim';
 import { serverPhysics, type RankFactsAt } from '../src/games/types';
 import { scrubName } from './moderation';
@@ -82,6 +82,9 @@ import {
   stripTune,
   type ImportRoomState,
 } from '../src/net/imported';
+import { hasSandboxCap, isSandboxSpec, setupsHaveSandbox, stripSandbox } from '../src/net/sandbox';
+import { isUnrankedSpec } from '../src/net/unranked';
+import { standardizeSpec } from '../src/sim/standard';
 import { VisualRelay } from './importVisuals';
 import { stripUnentitledCosmetics } from '../src/cosmetics';
 import type { DodgeKind, DodgeVerdict } from '../src/dodge';
@@ -1018,7 +1021,7 @@ export class Room {
      * robot here would desync that player's own prediction. Nothing changes.
      */
     if (next.importedRobots === 'off' && this.settings.importedRobots !== 'off') {
-      if ([...this.clients.values()].some((m) => isImportedSpec(m.player.spec))) return IMPORT_OFF_REFUSED;
+      if ([...this.clients.values()].some((m) => isUnrankedSpec(m.player.spec))) return IMPORT_OFF_REFUSED;
     }
     for (const a of ['red', 'blue'] as const) {
       const over = this.sideCount(a) - next.perAlliance[a];
@@ -1544,6 +1547,7 @@ export class Room {
      */
     const refusal = importAdmission(this.importState(client.id), {
       imported: isImportedSpec(client.player.spec),
+      sandbox: isSandboxSpec(client.player.spec),
       caps: client.caps,
       id: importIdOf(client.player.spec),
     });
@@ -2738,8 +2742,8 @@ export class Room {
   private vetImportedPatch(c: Client, rawPatch: unknown): unknown {
     if (typeof rawPatch !== 'object' || rawPatch === null || !('spec' in rawPatch)) return rawPatch;
     const sent = (rawPatch as { spec?: unknown }).spec;
-    if (!isImportedSpec(sent)) return rawPatch;
-    const refusal = importAdmission(this.importState(c.id), { imported: true, caps: c.caps, id: importIdOf(sent) });
+    if (!isUnrankedSpec(sent)) return rawPatch;
+    const refusal = importAdmission(this.importState(c.id), { imported: isImportedSpec(sent), sandbox: isSandboxSpec(sent), caps: c.caps, id: importIdOf(sent) });
     if (!refusal) return rawPatch;
     c.send(importErrorFrame(refusal)); // the host's "Not allowed" carries its code
     // the team fields ride the spec when one is sent, so they go with it
@@ -3037,6 +3041,11 @@ export class Room {
     if (!this.allowsImportedRobots()) {
       setups = setups.map((s) => (isImportedSpec(s.spec) ? { ...s, spec: stripImported(s.spec) } : s));
       this.visuals.reconcile();
+    }
+    // ...and a SANDBOX robot the same (`allowsSandboxRobots`), coerced back inside a standard robot's
+    // ranges: the numbers its settings allowed are still on the spec
+    if (!this.allowsSandboxRobots()) {
+      setups = setups.map((s) => (isSandboxSpec(s.spec) ? { ...s, spec: standardizeSpec(coerceSpec(stripSandbox(s.spec), undefined, this.game), this.game) } : s));
     }
     // ...and an import's PRACTICE TUNING never plays in a room, any room (`stripTune`)
     setups = setups.map((s) => {
@@ -4980,9 +4989,19 @@ export class Room {
     return this.importsEligible() && this.settings?.importedRobots !== 'off';
   }
 
+  /** may a SANDBOX robot play here? The same rooms and the same host setting, without the importer's
+   *  own gate (`importsHere`): nothing about one waits for the importer to ship */
+  allowsSandboxRobots(): boolean {
+    return this.customRoom() && this.settings?.importedRobots !== 'off';
+  }
+
+  private customRoom(): boolean {
+    return !this.ranked && !this.pendingMatch && this.config.kind === 'versus';
+  }
+
   /** every term of `allowsImportedRobots` but the host's setting */
   private importsEligible(): boolean {
-    return this.importsHere && !this.ranked && !this.pendingMatch && this.config.kind === 'versus';
+    return this.importsHere && this.customRoom();
   }
 
   /**
@@ -5000,17 +5019,31 @@ export class Room {
   importState(except?: string): ImportRoomState {
     let hasImport = this.phase === 'match' && setupsHaveImported(this.matchSetups);
     let capless = false;
+    const sandbox = { allows: this.allowsSandboxRobots(), has: this.phase === 'match' && setupsHaveSandbox(this.matchSetups), capless: false };
     const ids: string[] = [];
     for (const c of this.clients.values()) {
       if (isImportedSpec(c.player.spec)) hasImport = true;
+      if (isSandboxSpec(c.player.spec)) sandbox.has = true;
       if (!hasImportCap(c.caps)) capless = true;
+      if (!hasSandboxCap(c.caps)) sandbox.capless = true;
       const id = c.id === except ? undefined : importIdOf(c.player.spec);
       if (id !== undefined) ids.push(id);
     }
-    for (const s of this.spectators.values()) if (!hasImportCap(s.caps)) capless = true;
+    for (const s of this.spectators.values()) {
+      if (!hasImportCap(s.caps)) capless = true;
+      if (!hasSandboxCap(s.caps)) sandbox.capless = true;
+    }
     // `hostOff` only when the host's setting is the ONE reason, so the refusal can name it
-    const hostOff = this.importsEligible() && this.settings?.importedRobots === 'off';
-    return { allows: this.allowsImportedRobots(), hasImport, capless, ids, ...(hostOff ? { hostOff: true } : {}) };
+    const off = this.settings?.importedRobots === 'off';
+    const hostOff = this.importsEligible() && off;
+    return {
+      allows: this.allowsImportedRobots(),
+      hasImport,
+      capless,
+      ids,
+      sandbox: { ...sandbox, ...(this.customRoom() && off ? { hostOff: true } : {}) },
+      ...(hostOff ? { hostOff: true } : {}),
+    };
   }
 
   private broadcastRoster(): void {

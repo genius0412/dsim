@@ -1,7 +1,7 @@
 import type { GameId } from '../types';
 import { withLocalPatch, type Replay, type ReplayResult } from '../sim/replay';
 import { getViewPref } from '../games/biobuzz/graphics/store';
-import { replayHasImported } from './imported';
+import { replayStaysLocal } from './unranked';
 
 /**
  * SOLO PRACTICE REPLAYS, kept on this device.
@@ -71,7 +71,7 @@ export interface PracticeRunMeta {
    */
   others?: number;
   /**
-   * AN IMPORTED ROBOT DROVE IT (`RobotSpec.imported`). Such a run STAYS ON THIS DEVICE: it is never
+   * AN IMPORTED OR A SANDBOX ROBOT DROVE IT (`replayStaysLocal`). Such a run STAYS ON THIS DEVICE: it is never
    * in `pendingPracticeUploads`, so it is never offered to `/api/practice` (which refuses it too).
    * Off the container's own setups, so it cannot disagree with what the log holds. Absent ⇒ a
    * standard robot, which is every run kept before imports existed.
@@ -156,7 +156,7 @@ export function savePracticeRun(replay: Replay, result: ReplayResult): PracticeR
     ...(replay.runLength === 'auto' ? { runLength: 'auto' as const } : {}),
     view: getViewPref(),
     others: Math.max(0, replay.setups.length - 1),
-    ...(replayHasImported(replay) ? { imported: true as const } : {}),
+    ...(replayStaysLocal(replay) ? { imported: true as const } : {}),
   };
 
   const body = JSON.stringify(replay);

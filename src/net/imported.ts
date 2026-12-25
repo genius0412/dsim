@@ -8,7 +8,7 @@
  * predicates, the refusal sentences, and the one function that decides whether a seat may enter
  * a room that has (or would gain) an imported robot.
  *
- * It imports nothing at runtime, because `server/room.ts` is bundled for the browser (the LAN
+ * It imports nothing at runtime but its sandbox twin (`sandbox.ts`, a leaf too), because `server/room.ts` is bundled for the browser (the LAN
  * host runs a `Room` in a tab) and the replay container reads it too.
  *
  * ⚠️ THE CAPABILITY IS A HARD GATE, LIKE `'bb3d'`, NOT A FEATURE FLAG. A client that predates
@@ -18,6 +18,8 @@
  * advertise `ROBOT_IMPORT_CAP`, and an imported robot is never added to a room that holds one
  * that does not.
  */
+
+import { SANDBOX_HOST_OFF, sandboxAdmission, type SandboxRoomState } from './sandbox';
 
 /**
  * WHERE THE IMPORTER SHIPS, by release channel (owner, 2026-10-10: "We will not deploy the robot
@@ -148,7 +150,7 @@ export const IMPORT_HOST_OFF_CODE = 'imports_off' as const;
  *  refused and nothing changes, as a seat shrink is. The server never demotes anyone, and a
  *  server-side swap would desync that player's own prediction. */
 export const IMPORT_OFF_REFUSED =
-  'Couldn’t turn imported robots off. A driver here is using one, so ask them to pick a standard robot first.';
+  'Couldn’t limit this room to standard robots. A driver here is using another kind, so ask them to pick a standard robot first.';
 
 /**
  * SERVER capability (`SERVER_CAPS`, `/api/presence`): this server understands
@@ -166,7 +168,7 @@ export const IMPORTS2_CAP = 'imports2';
  * `vetImportedPatch`, `reattach`, `addSpectator`), so no door can forget the code.
  */
 export function importErrorFrame(message: string): { t: 'error'; message: string; code?: typeof IMPORT_HOST_OFF_CODE } {
-  return message === IMPORT_HOST_OFF ? { t: 'error', message, code: IMPORT_HOST_OFF_CODE } : { t: 'error', message };
+  return message === IMPORT_HOST_OFF || message === SANDBOX_HOST_OFF ? { t: 'error', message, code: IMPORT_HOST_OFF_CODE } : { t: 'error', message };
 }
 
 /** the robot id (`ImportedRobot.id`) a spec carries, read off the RAW value, or undefined. The id
@@ -206,6 +208,9 @@ export interface ImportRoomState {
    * that predates it.
    */
   hostOff?: boolean;
+  /** the same questions about SANDBOX robots (`src/net/sandbox.ts`); absent on a mirror that predates
+   *  them, which then takes none */
+  sandbox?: SandboxRoomState;
 }
 
 /**
@@ -220,8 +225,10 @@ export interface ImportRoomState {
  */
 export function importAdmission(
   state: ImportRoomState,
-  who: { imported: boolean; caps: readonly string[] | undefined; id?: string },
+  who: { imported: boolean; sandbox?: boolean; caps: readonly string[] | undefined; id?: string },
 ): string | null {
+  const sandbox = sandboxAdmission(state.sandbox, { sandbox: who.sandbox ?? false, caps: who.caps });
+  if (sandbox) return sandbox;
   const cap = hasImportCap(who.caps);
   if (who.imported) {
     if (!state.allows) return state.hostOff ? IMPORT_HOST_OFF : IMPORT_REFUSED_HERE;

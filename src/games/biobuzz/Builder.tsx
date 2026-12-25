@@ -1,12 +1,15 @@
 import type { RobotSpec } from '../../types';
 import { rangeFill } from '../../ui/rangeFill';
 import { FlywheelRows, HoodSlider } from '../../ui/LauncherRows';
+import { SandboxShotRows, SandboxTurretRows } from '../../ui/SandboxRows';
+import { SANDBOX_HOOD } from '../../sim/sandbox';
 import {
   BB3_HEIGHT_MAX,
   BB3_HEIGHT_MIN,
   BB_DUMP_MAX_DIST,
   BB_HOOD_DEFAULT_DEG,
   BB_FIXED_FLY_DEFAULT,
+  BB_FIXED_HOOD_DEFAULT_DEG,
   BB_FIXED_HOOD_MAX_DEG,
   BB_FIXED_HOOD_MIN_DEG,
   BB_SIZE_STEP,
@@ -679,8 +682,21 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
           onPick={pickLauncherMount}
         />
       )}
-      {/* A STANDARD ROBOT'S FIXED SHOOTER HAS NOTHING TO TUNE: its hood and its speed follow the
-          shot. A robot that is a real one (imported) can be held to one speed and one angle */}
+      {/* A STANDARD ROBOT'S LAUNCHER HAS NOTHING TO TUNE: its hood and its speed follow the shot. A
+          sandbox robot has its spin, its hood, its turret's stops and its wheel; an import, a wheel held
+          at one speed and an angle */}
+      {spec.sandbox && (launcher.kind === 'turret' || launcher.kind === 'twinturret') && <SandboxTurretRows spec={spec} setSpec={setSpec} />}
+      {spec.sandbox && launcher.kind !== 'dumper' && (
+        <SandboxShotRows
+          spec={spec}
+          setSpec={setSpec}
+          travel={{ min: launcher.kind === 'fixed' ? BB_FIXED_HOOD_MIN_DEG : SANDBOX_HOOD.min, max: BB_FIXED_HOOD_MAX_DEG }}
+          oneAngle={BB_FIXED_HOOD_DEFAULT_DEG}
+        />
+      )}
+      {spec.sandbox && launcher.kind === 'fixed' && (
+        <FlywheelRows spec={spec} setSpec={setSpec} allowAuto allowPresets={false} defaultRpm={BB_FIXED_FLY_DEFAULT.rpm[0]} />
+      )}
       {launcher.kind === 'fixed' && spec.imported && (
         <>
           <FlywheelRows spec={spec} setSpec={setSpec} allowAuto allowPresets={false} defaultRpm={BB_FIXED_FLY_DEFAULT.rpm[0]} />

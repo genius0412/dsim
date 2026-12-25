@@ -25,6 +25,7 @@
  *
  * Time is `world.time`, the sim's own clock — never a wall clock.
  */
+import { tuneOf } from '../../../sim/sandbox';
 import { loadSeason } from '@horizon36596/zenith-season-biobuzz';
 import biobuzzField from '@horizon36596/zenith-season-biobuzz/field/biobuzz.field.json' with { type: 'json' };
 import type { AutoButtons, AutoCommand, AutoHost, GameAutoAdapter } from '../../../auto/types';
@@ -104,7 +105,7 @@ export function bbAimSettled(world: World, r: RobotState): boolean {
  */
 export function bbShotPatienceS(spec: RobotSpec): number {
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
-  const tune = spec.imported?.tune;
+  const tune = tuneOf(spec);
   let aimS: number;
   if (bbIsTurreted(launcher)) {
     const slew = tune?.turretSlew !== undefined ? (tune.turretSlew * Math.PI) / 180 : BB_TURRET_SLEW;

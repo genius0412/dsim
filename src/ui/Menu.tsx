@@ -45,6 +45,8 @@ import { handOffFiles } from '../robotImport/ui/handoff';
 import { PAGE_COPY as IMPORT_COPY } from '../robotImport/ui/pageCopy';
 import { rangeFill } from './rangeFill';
 import { flywheelEq } from '../sim/flywheelSpec';
+import { sameSandbox } from '../sim/sandbox';
+import { RobotKindRow, SandboxTuneRows } from './SandboxRows';
 import { starPoints } from '../render/drawRobot';
 
 /** does the current spec exactly match a preset? (value compare) */
@@ -65,7 +67,8 @@ function specMatches(a: RobotSpec, b: RobotSpec): boolean {
     // the launcher: turret or fixed, its hood and its flywheel (all absent on a turret build)
     (a.launcher ?? 'turret') === (b.launcher ?? 'turret') &&
     a.hoodDeg === b.hoodDeg &&
-    flywheelEq(a.flywheel, b.flywheel)
+    flywheelEq(a.flywheel, b.flywheel) &&
+    sameSandbox(a, b)
   );
 }
 
@@ -91,7 +94,8 @@ function chainSpecMatches(a: RobotSpec, b: RobotSpec): boolean {
     intakeMountOf(a) === intakeMountOf(b) &&
     shooterMountOf(a) === shooterMountOf(b) &&
     (a.ballStorage ?? 0) === (b.ballStorage ?? 0) &&
-    (a.groundClearance ?? 0) === (b.groundClearance ?? 0)
+    (a.groundClearance ?? 0) === (b.groundClearance ?? 0) &&
+    sameSandbox(a, b)
   );
 }
 
@@ -651,6 +655,7 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
               <div className="ds-hero-name">
                 <Marquee text={spec.name || 'Unnamed'} />
                 {spec.imported ? <span className="ds-badge">{IMPORT_COPY.badge}</span> : null}
+                {spec.sandbox ? <span className="ds-badge">Sandbox</span> : null}
               </div>
               {heroTeam ? (
                 <div className="ds-hero-team">
@@ -901,6 +906,8 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
                 </label>
               </div>
 
+              <RobotKindRow spec={spec} game={settings.game} setSpec={setSpec} />
+
               {/* ONE SUBSYSTEM PER BLOCK. Each mechanism's picker sits with the sliders that
                   tune THAT mechanism (catapult range/yaw under Catalyst, RPM under Drivetrain,
                   storage under Scoring) instead of the old layout, where every picker came
@@ -986,6 +993,7 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
               ) : (
                 <BuiltinMechRows spec={spec} setSpec={setSpec} game={settings.game} />
               )}
+              <SandboxTuneRows spec={spec} game={settings.game} setSpec={setSpec} />
             </div>
           </section>
         )}

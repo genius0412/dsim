@@ -15,7 +15,8 @@ import {
   bbHopperCap,
 } from './config';
 import { otherSide } from './hive';
-import { bbIntakeAccepts } from './mechs';
+import { bbIntakeAccepts, bbLauncherOf } from './mechs';
+import { shotSpin } from '../../sim/sandbox';
 import { bbImportDumpZ } from './importMech';
 import { rectContains, type BbCellSide, type LocalRect, type ScoreTarget, type Vec3 } from './state';
 import { bbEvalStart } from './start';
@@ -189,6 +190,9 @@ export function releasePollen(
   // 2026-09-12). It is stamped HERE, at the one place a POLLEN becomes a flight, so no launcher
   // archetype can forget it.
   held.state = { kind: 'flight', target: r.alliance, by: r.alliance };
+  // a sandbox launcher's SPIN rides the flight (`spinStep`); a dumper throws none
+  const spin = shotSpin(r.spec);
+  if (spin && bbLauncherOf(r.spec, 0).kind !== 'dumper') held.state.spin = spin;
   held.pos = { x: o.x, y: o.y };
   held.vel = { x: v.x, y: v.y };
   // a dumper's tray lip: `BB_LAUNCH_Z0`, or an IMPORT's placed lip (`bbImportDumpZ`)

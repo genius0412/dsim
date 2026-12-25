@@ -302,6 +302,12 @@ handle (`GATE_ARM_SHORT`) pokes OUT into the gate zone (what a robot pushes) and
 
 ## Fixed shooters (`src/sim/fixedShot.ts`, `src/sim/flywheel.ts`, 2026-10-02)
 
+⚠️ **A STANDARD ROBOT'S FIXED SHOOTER HAS NOTHING TO SET** (owner, 2026-12-25: "A fixed shooter can also have
+a hood and adjust their rpm. Fixed just means there is no turret."). Its hood angle and wheel speed are
+solved per shot like a turret's; the chassis does the yaw. `hoodDeg` and `flywheel` below belong to an
+IMPORT, a SANDBOX robot (whose hood travel is `sandbox.hood`) and stored replays; `standardizeSpec` takes
+them off everything else, and the builder's Launcher block is Turret / Fixed alone.
+
 Three optional spec fields, each ABSENT on every robot built before them, and absent means
 today's turret path byte for byte (`decodeShotSpecial` is the one gate; smoke `FX_PINS` were
 recorded before any of it existed):

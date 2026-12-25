@@ -7,6 +7,7 @@ import {
   BB_STORAGE_MAX,
   bbMassLimits,
 } from './config';
+import { sameSandbox } from '../../sim/sandbox';
 import { flywheelEq } from '../../sim/flywheelSpec';
 import { zeroPowerOf } from '../../sim/zeroPower';
 import { bbIntakeMountOf, bbShooterMountOf } from './mounts';
@@ -221,5 +222,5 @@ function bbMechMatches(spec: RobotSpec, preset: RobotSpec): boolean {
   const sf = bbLiftOf(spec);
   const pf = bbLiftOf(preset);
   const liftEq = sf === null || pf === null ? sf === pf : sf.mount === pf.mount;
-  return launcherEq && liftEq && bbRampEdgeOf(spec) === bbRampEdgeOf(preset);
+  return launcherEq && liftEq && sameSandbox(spec, preset) && bbRampEdgeOf(spec) === bbRampEdgeOf(preset);
 }

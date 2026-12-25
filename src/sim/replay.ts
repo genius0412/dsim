@@ -10,6 +10,7 @@ import {
   type QCommand,
 } from '../net/protocol';
 import { worldHash } from '../net/checksum';
+import { REPLAY_FORMAT_SANDBOX, setupsHaveSandbox } from '../net/sandbox';
 import { REPLAY_FORMAT_IMPORTED, REPLAY_FORMAT_TUNED, setupsHaveImported, setupsHaveTune } from '../net/imported';
 
 /**
@@ -52,12 +53,12 @@ const ZERO_Q: QCommand = { dx: 0, dy: 0, rot: 0, buttons: 0 };
  *    4/3/2 stay what they were), so a build that predates it reads `format > REPLAY_FORMAT` as
  *    `'future'` instead of playing the run on into a TELEOP that never happened.
  */
-export const REPLAY_FORMAT = 5;
+export const REPLAY_FORMAT = 6;
 
 /** what a container WITHOUT an imported robot is written as — the format before imports existed */
 export const REPLAY_FORMAT_BASE = 2;
 
-/** an auto-only container (`Replay.runLength`) — the same number as `REPLAY_FORMAT` */
+/** an auto-only container (`Replay.runLength`) */
 export const REPLAY_FORMAT_AUTO = 5;
 
 /** numbers per command entry, by container format. 1: [tick,dx,dy,rot,buttons] ·
@@ -191,9 +192,9 @@ export class ReplayRecorder {
     const tracks: Record<number, CommandTrack> = {};
     for (const [id, t] of this.tracks) tracks[id] = t;
     return {
-      // format 3 ONLY with an imported robot in the line-up; every other container is the format-2
+      // format 3 ONLY with an imported robot in the line-up, 6 only with a sandbox one; every other container is the format-2
       // container it was before imports (see REPLAY_FORMAT)
-      format: this.runLength === 'auto' ? REPLAY_FORMAT_AUTO : setupsHaveTune(this.setups) ? REPLAY_FORMAT_TUNED : setupsHaveImported(this.setups) ? REPLAY_FORMAT_IMPORTED : REPLAY_FORMAT_BASE,
+      format: setupsHaveSandbox(this.setups) ? REPLAY_FORMAT_SANDBOX : this.runLength === 'auto' ? REPLAY_FORMAT_AUTO : setupsHaveTune(this.setups) ? REPLAY_FORMAT_TUNED : setupsHaveImported(this.setups) ? REPLAY_FORMAT_IMPORTED : REPLAY_FORMAT_BASE,
       balanceVersion: C.BALANCE_VERSION,
       sim: C.SIM_VERSION,
       patch: C.SIM_PATCH,

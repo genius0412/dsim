@@ -74,8 +74,11 @@ export function bbSpecKey(spec: RobotSpec): string {
   // the PLATE FONT is painted into the sign texture at build time, so it is in the key for the
   // `teamNumber` reason above; appended only when it is not the default, so every build that never
   // picked one keeps the key it had
+  // a sandbox robot's launcher, hood travel and turret stops are drawn; its tuning is not
+  const sb = spec.sandbox;
+  const sandbox = sb ? `|sb:${sb.shot}:${sb.hood ? `${sb.hood.min}-${sb.hood.max}` : ''}:${sb.turret ? `${sb.turret.face}/${sb.turret.left}/${sb.turret.right}` : ''}` : '';
   const font = cosm.plateFont !== COSMETIC_DEFAULTS.plateFont ? `|font:${cosm.plateFont}` : '';
-  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${ramp}${font}`;
+  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${ramp}${sandbox}${font}`;
 }
 
 /**

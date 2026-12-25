@@ -5293,6 +5293,68 @@ tr.lb-detail td {
 .ds-opts.card4 {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
+/* THE MEASURED NUMBERS (`TunePanel`), in the importer and on a sandbox robot in the builder */
+.ds-import-tune {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-s-3);
+}
+.ds-import-tune-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ds-s-2);
+}
+/* A SANDBOX ROBOT'S LAUNCHER (`SandboxRows.tsx`): the side view on each shot card, and the turret's
+   travel from above beside its sliders */
+.ds-shot-sketch {
+  display: block;
+  width: 80px;
+  height: 40px;
+  margin-bottom: var(--ds-s-2);
+  color: var(--ds-mut);
+}
+.ds-opt.on .ds-shot-sketch {
+  color: var(--ds-accent);
+}
+.ds-turret-travel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-s-4);
+}
+.ds-turret-travel-rows {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ds-turret-dial {
+  flex: none;
+  width: 120px;
+  height: 120px;
+  fill: none;
+  stroke-width: 1.5;
+}
+.ds-turret-dial .ring {
+  stroke: var(--ds-line-strong);
+}
+.ds-turret-dial .sweep {
+  fill: var(--ds-accent);
+  fill-opacity: 0.22;
+  stroke: var(--ds-accent);
+}
+.ds-turret-dial .frame {
+  fill: var(--ds-panel);
+  stroke: var(--ds-mut);
+}
+.ds-turret-dial .nose {
+  stroke: var(--ds-mut);
+}
+.ds-turret-dial .mid {
+  stroke: var(--ds-accent);
+  stroke-dasharray: 3 3;
+}
 /* auto-FILL, not auto-fit: keeps the empty tracks, so a row holding FEWER items than
    columns leaves them one card wide instead of stretching one option across the whole
    panel. (The intake row has a single design today and will grow.) */

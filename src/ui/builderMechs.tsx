@@ -44,6 +44,8 @@ import {
   swingHomeFor,
 } from '../games/chain/mounts';
 import { lengthLimits, massLimits, widthLimits } from '../sim/drivetrain';
+import { SANDBOX_MASS } from '../sim/sandbox';
+import { SandboxTurretRows } from './SandboxRows';
 import { ToggleRow } from './OptRow';
 import { rangeFill } from './rangeFill';
 import { DecodeLauncherRows } from './LauncherRows';
@@ -76,10 +78,10 @@ const INTAKE_LABELS: Record<IntakeStyle, string> = {
 // (CHAIN_MODE_LABELS / CHAIN_INTAKE_LABELS) are shared with the leaderboard config
 // summary via ../games/chain/labels so both name the archetype/intake identically.
 const CHAIN_MODE_BLURBS: Record<ChainScoreMode, string> = {
-  turret: 'Aims itself · one at a time, from anywhere',
-  twinturret: 'Aims itself · two shooters, a little faster, holds less',
-  drum: 'Aim by turning · a fast stream',
-  dumper: 'Aim by turning · the whole load at once, up close',
+  turret: 'Aims itself. One at a time, from anywhere',
+  twinturret: 'Aims itself. Two shooters: a little faster, holds less',
+  drum: 'Turn the robot to aim. Fires a fast stream',
+  dumper: 'Turn the robot to aim. Throws the whole load at once, up close',
 };
 
 /**
@@ -127,7 +129,7 @@ export function BuiltinMechRows({
   const { min: minWidth, max: maxWidth } = isDecode
     ? dtWidth
     : { min: crSize.minWidth, max: crSize.maxWidth };
-  const { min: minMass, max: maxMass } = massLimits(
+  const { min: minMass, max: maxMass } = spec.sandbox ? SANDBOX_MASS : massLimits(
     spec.drivetrain,
     spec.flywheelInertia,
     // CR mechanisms that weigh something (today: the twin turret's second flywheel). Same
@@ -219,6 +221,7 @@ export function BuiltinMechRows({
               ))}
             </div>
           )}
+          {spec.sandbox && isTurreted(spec.scoreMode ?? CHAIN_DEFAULT_SCORE_MODE) && <SandboxTurretRows spec={spec} setSpec={setSpec} />}
         </>
       )}
 

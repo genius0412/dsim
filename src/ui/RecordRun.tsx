@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GameSettings } from '../game';
 import type { RobotSpec } from '../types';
-import { isImportedSpec } from '../net/imported';
+import { isUnrankedSpec } from '../net/unranked';
 import { sameBuild, standardRobotChoices, standardRobotFor } from '../settings';
 import { RobotCard } from './RobotCard';
 import { teamLine } from './robotLabels';
@@ -74,15 +74,15 @@ export function RecordRun({
   const [attempt, setAttempt] = useState(0);
   const startedRef = useRef(false);
   /**
-   * RECORD RUNS USE A STANDARD ROBOT. The server refuses an imported one at the door (a record is
-   * leaderboard proof), so while the ACTIVE robot is an import this screen stops to say so and to
+   * RECORD RUNS USE A STANDARD ROBOT. The server refuses an imported or a sandbox one at the door (a
+   * record is leaderboard proof), so while the ACTIVE robot is one of those this screen stops to say so and to
    * let the player pick the standard robot to run — the last one they used, preselected — before
    * it dials. With a standard robot active nothing changes: it connects straight away, as it
    * always did.
    */
-  const importedActive = isImportedSpec(settings.spec);
+  const unrankedActive = isUnrankedSpec(settings.spec);
   const [chosen, setChosen] = useState<RobotSpec>(() => standardRobotFor(settings));
-  const [go, setGo] = useState(!importedActive);
+  const [go, setGo] = useState(!unrankedActive);
 
   useEscape(onCancel); // Esc backs out, same as ← Back
 
@@ -174,7 +174,7 @@ export function RecordRun({
       });
 
       // the robot that runs: the active one, or — while that is an import — the standard one picked
-      const spec = importedActive ? chosen : settings.spec;
+      const spec = unrankedActive ? chosen : settings.spec;
       lobby.join(
         room,
         {
@@ -262,7 +262,7 @@ export function RecordRun({
 
   const kind = mode === 'duo' ? 'Duo 2v0' : 'Solo 1v0';
 
-  if (importedActive && !go && !error) {
+  if (unrankedActive && !go && !error) {
     return page(
       <>Record run</>,
       kind,

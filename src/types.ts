@@ -352,6 +352,8 @@ export interface RobotSpec {
    * imports sees a legal rectangle robot. Sanitised by `coerceImported` (`src/sim/imported.ts`).
    */
   imported?: ImportedRobot;
+  /** a SANDBOX robot's opened-up settings (`SandboxSpec`); never beside `imported` */
+  sandbox?: SandboxSpec;
   /**
    * DECODE: how the launcher is AIMED. Absent (or `'turret'`) is the turret every DECODE robot has
    * always had; `'fixed'` is bolted to the chassis, firing along the chassis heading (an import:
@@ -426,6 +428,37 @@ export interface ImportTuning {
   turretSlew?: number;
   /** BIOBUZZ: the ramp's swing time, s */
   rampDeployS?: number;
+}
+
+/** how a sandbox robot's launcher puts the element in the air (`SANDBOX_SHOT_PHYSICS`) */
+export type SandboxShot = 'backspin' | 'flat' | 'topspin' | 'deflector';
+
+/** a hood's travel, whole degrees above level; `min === max` is a fixed hood */
+export interface SandboxHood {
+  min: number;
+  max: number;
+}
+
+/** a turret with stops: the way it faces at zero (degrees counter-clockwise from chassis forward), and
+ *  how far it turns to each side of that, whole degrees */
+export interface SandboxTurret {
+  face: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * WHAT MAKES A ROBOT A SANDBOX ROBOT (`src/sim/sandbox.ts`): present on one, absent on every standard
+ * and imported robot. Practice and custom rooms only, like an import.
+ */
+export interface SandboxSpec {
+  shot: SandboxShot;
+  /** absent: the game's own hood travel */
+  hood?: SandboxHood;
+  /** absent: a turret that turns without a stop */
+  turret?: SandboxTurret;
+  /** numbers measured on the real robot, over the ones the sim derives */
+  tune?: ImportTuning;
 }
 
 export interface ImportedBand {
@@ -574,7 +607,7 @@ export type BallState =
    * rather than a TIP for blue. Optional because DECODE and Chain Reaction never ask — an older
    * snapshot, and every non-BIOBUZZ flight, carries nothing here and is accepted by whatever it
    * reaches, which is the pre-ruling behaviour. Plain JSON, so it survives `slimWorld`. */
-  | { kind: 'flight'; target: Alliance; by?: Alliance; scored?: boolean; funnelT?: number; staged?: boolean }
+  | { kind: 'flight'; target: Alliance; by?: Alliance; scored?: boolean; funnelT?: number; staged?: boolean; /** a sandbox launcher's spin (`spinStep`), absent for every other shot */ spin?: number }
   /** jumbling inside the goal's triangular basin, funnelling toward the
    * classifier entrance under gravity */
   | { kind: 'basin'; goal: Alliance }

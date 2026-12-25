@@ -38,6 +38,7 @@
  * empty field, because it would look finished.
  */
 
+import { SANDBOX_MASS, tuneOf } from '../../sim/sandbox';
 import type { Alliance, AssistConfig, DrivetrainType, FlywheelSpec, RobotSpec, StartCat, Vec2, World } from '../../types';
 import { DRIVETRAIN_LIMITS, INTAKE_PRESETS, ROBOT_MAX_SIZE } from '../../config';
 import { clamp, datan2, dcos, dsin, hyp, wrapAngle } from '../../math';
@@ -1525,7 +1526,7 @@ export const BB_RAMP_DEPLOY_S = 0.3;
  *  (`ImportTuning.rampDeployS`). Every reader of the swing (the sim, the 3D jam guard, both
  *  renderers) asks this, so the drawn ramp and the credited one stay one ramp. */
 export function bbRampDeployS(spec: RobotSpec): number {
-  const t = spec.imported?.tune?.rampDeployS;
+  const t = tuneOf(spec)?.rampDeployS;
   return t !== undefined ? t : BB_RAMP_DEPLOY_S;
 }
 /** how deep a fixed body may press a SETTLED ramp vertically before it folds (in) — the 3D jam
@@ -3067,6 +3068,8 @@ export const BB_MASS_BOX_TUBE = 1.5;
 export const BB_MASS_STEP = 0.5;
 
 export function bbMassLimits(spec: RobotSpec): { min: number; max: number } {
+  // a SANDBOX robot is weighed, not priced
+  if (spec.sandbox) return SANDBOX_MASS;
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const mount = bbIntakeMountOf(spec);
   const edges = mount === 'frontback' || mount === 'side' ? 2 : 1;

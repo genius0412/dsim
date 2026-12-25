@@ -24,6 +24,8 @@ import { MAX_SAVED_ROBOTS, MAX_SAVED_STARTS_SUPPORTER } from './config';
 import { GAME_IDS, isGameId } from './games/types';
 import { CURRENT_SEASON } from './seasons';
 import { isImportedSpec } from './net/imported';
+import { isUnrankedSpec } from './net/unranked';
+import { sameSandbox } from './sim/sandbox';
 // the BIOBUZZ base robot, for `GAME_DEFAULT_SPEC`. `games/biobuzz/coerce.ts` is a LEAF of the
 // spawn chokepoint (its own header states the rule), so this reaches no further than the
 // `sim/spawn` import above already does.
@@ -303,21 +305,21 @@ export function defaultSpecFor(game: GameId): RobotSpec {
   return GAME_DEFAULT_SPEC[game] ?? DEFAULT_SPEC;
 }
 
-// ---- THE STANDARD ROBOT (imported robots play in custom rooms only) ---------------------------
+// ---- THE STANDARD ROBOT (imported and sandbox robots play in custom rooms only) ---------------
 //
-// Ranked, rated challenges and record runs refuse an imported robot (`server/index.ts`, and
+// Ranked, rated challenges and record runs refuse an imported robot and a sandbox robot (`server/index.ts`, and
 // `docs/area/netcode.md` IMPORTED ROBOTS). Refusing at the door is the server's job; these are the
-// client's half, so a player whose ACTIVE robot is an import is never sent to a door that will
+// client's half, so a player whose ACTIVE robot is one of those is never sent to a door that will
 // turn them away. They play the most recent standard robot this game had, and the picker offers
 // standard robots only.
 
 /** a robot read off storage or the account that must be a STANDARD one: coerced like any robot,
- *  and dropped (not repaired) if it carries an import, since the point of the field is to hold one
- *  that does not */
+ *  and dropped (not repaired) if it is imported or a sandbox robot, since the point of the field is to
+ *  hold one that is neither */
 function coerceStandardSpec(raw: unknown, game: GameId): RobotSpec | undefined {
-  if (typeof raw !== 'object' || raw === null || isImportedSpec(raw)) return undefined;
+  if (typeof raw !== 'object' || raw === null || isUnrankedSpec(raw)) return undefined;
   const spec = coercePlayerSpec(raw, undefined, game);
-  return isImportedSpec(spec) ? undefined : spec;
+  return isUnrankedSpec(spec) ? undefined : spec;
 }
 
 /** the build a picker compares robots by (the six fields `MatchStrategy` always has, and brake or
@@ -330,20 +332,21 @@ export const sameBuild = (a: RobotSpec, b: RobotSpec): boolean =>
   a.drivetrain === b.drivetrain &&
   a.driveRpm === b.driveRpm &&
   a.massLb === b.massLb &&
-  zeroPowerOf(a) === zeroPowerOf(b);
+  zeroPowerOf(a) === zeroPowerOf(b) &&
+  sameSandbox(a, b);
 
 /**
  * Keep `lastStandardSpec` current as the settings change. Called from `App`'s `update()`, the one
  * choke point every settings write passes through:
  *  · the active robot is standard ⇒ it IS the last standard robot;
- *  · it just became an import, and nothing was remembered yet ⇒ keep the standard one it replaced.
+ *  · it just became an import or a sandbox robot, and nothing was remembered yet ⇒ keep the standard one it replaced.
  * Returns `next` itself when there is nothing to change.
  */
 export function rememberStandardRobot(prev: GameSettings, next: GameSettings): GameSettings {
-  if (!isImportedSpec(next.spec)) {
+  if (!isUnrankedSpec(next.spec)) {
     return next.lastStandardSpec === next.spec ? next : { ...next, lastStandardSpec: next.spec };
   }
-  if (!next.lastStandardSpec && prev.game === next.game && !isImportedSpec(prev.spec)) {
+  if (!next.lastStandardSpec && prev.game === next.game && !isUnrankedSpec(prev.spec)) {
     return { ...next, lastStandardSpec: prev.spec };
   }
   return next;
@@ -354,7 +357,7 @@ export function rememberStandardRobot(prev: GameSettings, next: GameSettings): G
 export function standardRobotChoices(s: GameSettings): RobotSpec[] {
   const out: RobotSpec[] = [];
   const add = (r: RobotSpec | undefined): void => {
-    if (r && !isImportedSpec(r) && !out.some((o) => sameBuild(o, r))) out.push(r);
+    if (r && !isUnrankedSpec(r) && !out.some((o) => sameBuild(o, r))) out.push(r);
   };
   add(s.lastStandardSpec);
   add(s.spec);
@@ -363,12 +366,12 @@ export function standardRobotChoices(s: GameSettings): RobotSpec[] {
 }
 
 /**
- * THE ROBOT TO PLAY WHERE AN IMPORT IS NOT ALLOWED (ranked, record runs, a custom room on a server
+ * THE ROBOT TO PLAY WHERE ONLY A STANDARD ONE IS ALLOWED (ranked, record runs, a custom room on a server
  * without imports): the active robot when it is standard, else the last standard one, else a saved
  * standard robot, else this game's default. Always a standard spec.
  */
 export function standardRobotFor(s: GameSettings): RobotSpec {
-  if (!isImportedSpec(s.spec)) return s.spec;
+  if (!isUnrankedSpec(s.spec)) return s.spec;
   const seed = defaultSpecFor(s.game);
   return standardRobotChoices(s)[0] ?? coercePlayerSpec(seed, seed, s.game);
 }

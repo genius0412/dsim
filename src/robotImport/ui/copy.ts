@@ -7,6 +7,7 @@
  * library's `LibraryResult.message`) are written to the same rules in their own files and shown as
  * they come; this file is what the UI adds around them.
  */
+import { TUNE_COPY } from './tuneCopy';
 import type { LengthUnit, MotionPart, MotionRole, UpAxis } from '../types';
 import { ZERO_POWER_LABEL } from '../../ui/labelData';
 
@@ -507,23 +508,12 @@ export const COPY = {
   motionRampIntake: 'Intake: Deployable ramp',
   tuneDrive: 'Practice tuning',
   tuneMech: 'Mechanism tuning',
-  tuneHint: 'Set these to match your real robot. They play in solo practice, Free Drive and the test drive; online rooms use the calculated numbers.',
-  tuneCalculated: 'Calculated',
-  tuneReset: 'Reset',
-  tuneResetAria: (label: string) => `Reset ${label.toLowerCase()} to the calculated number`,
-  tuneResetAll: 'Reset all to calculated',
-  tune: {
-    topSpeed: { label: 'Top speed', unit: 'in/s' },
-    accel: { label: 'Acceleration', unit: 'in/s²' },
-    turnRate: { label: 'Turn rate', unit: '°/s' },
-    aimTurn: { label: 'Aim turn rate', unit: '°/s' },
-    shotInterval: { label: 'Time between shots', unit: 's' },
-    spinUp: { label: 'Flywheel spin-up', unit: 'rpm/s' },
-    intakeTime: { label: 'Intake time', unit: '×' },
-    reload: { label: 'Reload', unit: 's' },
-    turretSlew: { label: 'Turret speed', unit: '°/s' },
-    rampDeployS: { label: 'Ramp swing', unit: 's' },
-  },
+  tuneHint: TUNE_COPY.hint,
+  tuneCalculated: TUNE_COPY.calculated,
+  tuneReset: TUNE_COPY.reset,
+  tuneResetAria: TUNE_COPY.resetAria,
+  tuneResetAll: TUNE_COPY.resetAll,
+  tune: TUNE_COPY.fields,
 
   // ---- Review ----
   allPass: 'All checks pass',

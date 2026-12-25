@@ -22,7 +22,7 @@ import { RobotCard } from './RobotCard';
 import { Menu } from './Menu';
 import { MatchAudio } from '../audio';
 import { ConsoleHead } from './ConsoleHead';
-import { isImportedSpec } from '../net/imported';
+import { isUnrankedSpec } from '../net/unranked';
 import { standardRobotChoices } from '../settings';
 import { zeroPowerOf } from '../sim/zeroPower';
 
@@ -184,18 +184,18 @@ export function MatchStrategy({
   }, [startRole, me?.startIndex, me?.startPose, settings.startCat]);
 
   /**
-   * THE ACTIVE ROBOT IS AN IMPORT, and ranked refuses those (the server does, at the queue door
+   * THE ACTIVE ROBOT IS AN IMPORT OR A SANDBOX ROBOT, and ranked refuses those (the server does, at the queue door
    * and again on a re-pick). The room was queued with the last standard robot instead
    * (`standardRobotFor`), so this row says so and offers STANDARD robots only. A pick here must not
    * overwrite the imported robot the player has active, so it is remembered as the last standard
    * one and goes to the room, and the active robot is left alone.
    */
-  const importedActive = isImportedSpec(settings.spec);
+  const unrankedActive = isUnrankedSpec(settings.spec);
 
   /** re-pick: swap to a saved robot (or any spec) — echoes to the server + persists */
   const pickSpec = (spec: RobotSpec): void => {
-    onSettingsChange(importedActive ? { ...settings, lastStandardSpec: spec } : { ...settings, spec });
-    lobby.update({ spec, assists: importedActive ? (spec.assists ?? settings.assists) : settings.assists });
+    onSettingsChange(unrankedActive ? { ...settings, lastStandardSpec: spec } : { ...settings, spec });
+    lobby.update({ spec, assists: unrankedActive ? (spec.assists ?? settings.assists) : settings.assists });
   };
 
   /** the full builder edits settings.spec live; mirror every change to the server */
@@ -427,9 +427,9 @@ export function MatchStrategy({
         {ranked && (
         <section className="ds-sec">
           <h2>Your robot</h2>
-          {importedActive && <p className="ds-hint">{competition ? 'Competitions use a standard robot.' : 'Ranked uses a standard robot.'}</p>}
+          {unrankedActive && <p className="ds-hint">{competition ? 'Competitions use a standard robot.' : 'Ranked uses a standard robot.'}</p>}
           <div className="ds-opts robots">
-            {(importedActive ? standardRobotChoices(settings) : settings.savedRobots).map((r, i) => {
+            {(unrankedActive ? standardRobotChoices(settings) : settings.savedRobots).map((r, i) => {
               const active =
                 r.length === mySpec.length &&
                 r.width === mySpec.width &&
@@ -452,7 +452,7 @@ export function MatchStrategy({
               );
             })}
             {/* the builder edits the ACTIVE robot, which is the import: not offered while it is */}
-            {!importedActive && (
+            {!unrankedActive && (
               <button className="ds-opt mini" onClick={() => setBuilding(true)}>
                 <span className="ot">Edit build</span>
               </button>

@@ -2861,6 +2861,23 @@ to feed the mass floor (`4 · flywheelInertia`), and a new BIOBUZZ spec is seede
 The turret (5) and dumper (3.5) absorbed the pound the presets' old value added, so preset
 floors did not move.
 
+⚠️ **A FIXED LAUNCHER SOLVES ITS OWN HOOD AND SPEED SINCE 2026-12-25** (`bbFixedSolved`: every one with no
+`RobotSpec.flywheel`, which is every standard robot). It is a turret's head without the ring: `bbFixedSolution`
+gives the chassis heading, the hood angle and the muzzle speed, the hood slews in `bbTurretPitch`, and the
+fire gate runs the release forward as a turret's does. The setpoint wheel described below is an import's, a
+sandbox robot's and a stored replay's. Three things to know:
+- **`bbFixedTilts` is "does its hood move"**, which is wider than `bbFixedSolved`: a sandbox one-speed wheel
+  tilts for the range. Drawing and release both read `bbFixedPitch(r)`, never `bbFixedHood(spec)`, for one.
+- **At its steepest stop it does not shoot** (0 of 4 from 20 in, 3 of 4 from 24 in 3D, off the HIVE's front),
+  unless the player set the hood's travel themselves.
+- **A one-speed launcher waits for its hood** (`bbHoodSettled`, half a degree). On the way up it passes flat arcs
+  the run-forward accepts and 3D bounces out: the first ball of every load missed.
+
+**ONE FLOWER RAMP A ROBOT** (owner, 2026-12-25: "No one has a flower ramp on two sides. It is unrealistic").
+A ramp intake that takes in at two ends has its ramp on one, `bbMech.intake.rampEdge` (absent = both, which only
+a replay or an import still is; `bbRampOnEdge` is the one question every reader asks). `standardizeSpec` puts the
+default end on, `front` before `right`, and the builder has a "Flower ramp" pick under the two-ended mounts.
+
 **THE FIXED LAUNCHER** (`bbMech.launcher.kind === 'fixed'`, 2026-10-02) is the kit robot's: the
 turret's own head with no slew ring, bolted at an EDGE cell (`turretLocal`), facing out of it (an
 import: `mech.shooterYawDeg`), at the build's `hoodDeg` (30–80, its own clamp; the dumper keeps
