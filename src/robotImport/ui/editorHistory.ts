@@ -23,6 +23,8 @@ import type { ImportedMech } from '../../types';
 import type { ImportSetup, MotionGroup } from '../types';
 import { COPY } from './copy';
 import { BODY_KEYED, type EditorDoc } from './editorModel';
+import { keptReads } from './foundSearch';
+import { chosenIntake } from './motionEdits';
 
 /** the most steps kept; the oldest goes first */
 export const HISTORY_CAP = 100;
@@ -140,6 +142,9 @@ export function restoreDoc(target: EditorDoc, current: EditorDoc): EditorDoc {
       if (current.setup[k] === undefined) delete out[k];
       else out[k] = current.setup[k];
     }
+    // the intake kept with that list is the build's (`chosenIntake`), and the build is `target`'s
+    const intake = setup.foundMotion && chosenIntake(target);
+    if (setup.foundMotion && intake) setup.foundMotion = { ...setup.foundMotion, intake };
   }
   // the placements come back WITH THE FRAME THEY ARE WRITTEN IN (`followFrame`): the setup restored
   // can fold or unfold a part and move the frame, and a frame kept from `current` would have them
@@ -148,6 +153,12 @@ export function restoreDoc(target: EditorDoc, current: EditorDoc): EditorDoc {
   for (const k of ['mechAt', 'cadMech', 'turretRing', 'mechAuto'] as const) {
     if (target[k] === undefined) delete out[k];
     else (out as unknown as Record<string, unknown>)[k] = target[k];
+  }
+  // the reads its moving parts name (`EditorDoc.reads`): a landing since let go of the ones nothing named any more
+  if (target.readId === current.readId && target.reads) {
+    const reads = keptReads(setup, new Map([...(current.reads ?? []), ...target.reads].map((r) => [r.at, r])));
+    if (reads) out.reads = reads;
+    else delete out.reads;
   }
   return out;
 }

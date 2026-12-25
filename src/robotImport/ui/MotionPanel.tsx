@@ -257,7 +257,9 @@ export function MotionPanel({
     return () => cancelAnimationFrame(raf);
   }, [active, shot]);
   /** what the last Add or kind change did besides the rows (the intake made a ramp), said until the next change */
-  const [note, setNote] = useState<string | null>(null);
+  const [noted, setNote] = useState<string | null>(null);
+  // Clear, Undo or Remove took the ramp and its intake away: the line goes with them
+  const note = noted === COPY.motionRampIntake && !groups.some((g) => g.role === 'ramp') ? null : noted;
   // the measured part for each group (a group with no parts, or none it could fit, has none)
   const measured = new Map(parts.map((p) => [p.group, p]));
   const names = motionNames(groups);

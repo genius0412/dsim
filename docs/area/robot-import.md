@@ -2104,6 +2104,18 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     rest, the edit was put back at the next Detail change. `detailHome` is a memo under that key, written only once a list has landed, so
     a drivetrain changed at the other Detail is not home. Its setup copy stays: the boxes alone give the same choices
     back, not the same row order.
+  - ⚠️ **I1, NOTHING ON MOVING PARTS IS A BUILD CHOICE** (2026-12-25). Add Ramp, a kind changed to Ramp and Restore
+    write the ramp intake, which is also the Mechanisms step's field. The search a build choice starts read it, found
+    a ramp and stored it, so Clear edits left the ramp. The intake chosen outside the step is kept with the list
+    (`FoundMotion.intake`), and the key, the search and the stored list read that one (`chosenIntake`, `chosenSpec`);
+    Clear and the last ramp's Remove put it back. An intake picked on Mechanisms is the build's and is searched; a
+    feed or sorter picked over a hand-made ramp changes that field only (`pickedIntake`). The exit point and a fixed
+    launcher's facing are the other two shared fields: `foundBasis` never reads them. A new control on the step that
+    writes a build field goes through the same.
+  - ⚠️ **I2, UNDO AND REDO KEEP K1** (`settleUndo`, 2026-12-25). A snapshot taken while a search ran holds the list from
+    before it. A list put back stays only if it is the one for the restored build's own key; else the live list, when
+    it is that key's, lands under the restored edits as a search does; else it is searched. A step back to an older
+    build with its own list keeps that list. A build left and come back to while a search runs is looked at again.
   - ⚠️ **K2, AN EDITED ROW IS ITS FOUND ROW PLUS THE PLAYER'S CHANGES** (`changesOf`, `onFound`, `CarryWas.mine`):
     the fields they changed, the parts they put in and the parts they took out, never the row or its part list whole
     (a row renamed at Light was frozen at Light's parts). Everything else is the new found row's, matched by position

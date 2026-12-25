@@ -11,10 +11,11 @@
  */
 import type { GameId } from '../../games/types';
 import type { RobotSpec } from '../../types';
+import { bbIntakeKindOf } from '../../games/biobuzz/mechs';
 import type { CarryFrom, CarryLinks, CarryMine, CarryWas, FoundMotion, HoodSetup, MotionGroup, MotionRole, RemovedRow } from '../types';
 import { HINGE_ROLES, JOINT_ROLES, MOTION_ROW_KEYS, REMOVED_ROWS_MAX, sortFoundAs } from '../types';
 import { cleanRowName } from '../rowNames';
-import { canonRow, editRow, rampIntakePatch, removeMotionRow } from './motionList';
+import { canonRow, editRow, rampFromOf, rampIntakePatch, removeMotionRow } from './motionList';
 
 export { canonRow };
 
@@ -868,12 +869,6 @@ function applies(field: string, role: MotionRole, from: MotionRole): boolean {
   }
 }
 
-/** a ramp's `rampFrom` for a build whose intake `patch` makes a ramp: the intake before and the one it sets */
-function rampFromOf(spec: RobotSpec, patch: Partial<RobotSpec> | null): MotionGroup['rampFrom'] | undefined {
-  if (!patch?.bbMech) return undefined;
-  return { intake: spec.bbMech?.intake ?? null, set: patch.bbMech.intake };
-}
-
 /**
  * CHANGE ROW `i` TO `role`, keeping its parts and what still applies (links, the picked axle or pin, Flip on the
  * same kind of axle); what the new kind does not read goes (`applies`). A joint's robot-axis direction goes with the
@@ -903,9 +898,14 @@ export function changeKind(game: GameId, spec: RobotSpec, groups: readonly Motio
  * THE INTAKE BACK: when the rows no longer hold a hand-made ramp (`rampFrom`: reset, cleared, removed or changed to
  * another kind) and `before` did, the patch that puts back the intake the first such row replaced. Null when no
  * such row went, a ramp row is left, or the intake is no longer the one that row set (the player changed it on
- * Mechanisms since: theirs stays).
+ * Mechanisms since: theirs stays). `chosen`: the build's own intake (`chosenIntake`), what goes back whichever
+ * ramp row was the first.
  */
-export function rampBack(spec: RobotSpec, before: readonly MotionGroup[], after: readonly MotionGroup[]): Partial<RobotSpec> | null {
+export function rampBack(spec: RobotSpec, before: readonly MotionGroup[], after: readonly MotionGroup[], chosen?: Intake): Partial<RobotSpec> | null {
+  if (chosen && spec.bbMech) {
+    const back = bbIntakeKindOf(spec) === 'ramp' && chosen.kind !== 'ramp' && before.some((g) => g.role === 'ramp') && !after.some((g) => g.role === 'ramp');
+    return back ? { bbMech: { ...spec.bbMech, intake: chosen } } : null;
+  }
   const was = before.find((g) => g.rampFrom)?.rampFrom;
   // any ramp row left (hand-made or found, with or without the memory) keeps the ramp intake
   if (!was || after.some((g) => g.role === 'ramp')) return null;
@@ -925,6 +925,49 @@ export function rampOnRestore(game: GameId, spec: RobotSpec, groups: readonly Mo
   const from = rampFromOf(spec, patch);
   if (!patch || !from) return { motion: [...groups], spec: null };
   return { motion: groups.map((o, j) => (j === i ? canonRow({ ...o, rampFrom: from }) : o)), spec: patch };
+}
+
+// ---- the intake as the build chose it --------------------------------------------------------------
+
+type Intake = NonNullable<NonNullable<RobotSpec['bbMech']>['intake']>;
+type Built = { spec: RobotSpec; setup: { motion?: readonly MotionGroup[]; foundMotion?: FoundMotion } };
+
+/**
+ * ⚠️ **A RAMP MADE ON THE MOVING PARTS STEP IS AN EDIT, NOT A BUILD CHOICE** (I1, 2026-12-25). Add, a kind change and
+ * Restore write a ramp intake into the spec, which is also the Mechanisms step's field, so a search that read the spec
+ * searched for that ramp and stored it as found, and Clear edits put the ramp back. The intake chosen outside this step
+ * is kept beside the list as found (`FoundMotion.intake`: the model's read, else the Mechanisms pick, `pickedIntake`),
+ * and it is what the key, the search and the list read (`chosenSpec`), and what Clear and the last ramp's Remove put
+ * back. With no list as found: the one the live ramp row remembers (`rampFrom`).
+ */
+export function chosenIntake(d: Built): Intake | undefined {
+  const now = d.spec.bbMech?.intake;
+  if (now?.kind !== 'ramp') return now;
+  const kept = d.setup.foundMotion?.intake;
+  if (kept) return kept.kind === 'ramp' ? now : kept;
+  const row = d.setup.motion?.find((g) => g.rampFrom && J(g.rampFrom.set) === J(now));
+  return (row?.rampFrom?.intake as Intake | null | undefined) ?? now;
+}
+
+/** the spec as the steps before Moving parts chose it (`chosenIntake`) */
+export function chosenSpec(d: Built): RobotSpec {
+  const intake = chosenIntake(d);
+  return !d.spec.bbMech || intake === d.spec.bbMech.intake ? d.spec : { ...d.spec, bbMech: { ...d.spec.bbMech, intake } };
+}
+
+/** the intake a Mechanisms edit chooses, going to `spec`: its own, or, over a ramp made on the Moving parts step and
+ *  left a ramp, the kind chosen before with the fields the edit changed (the feed, the sorter) */
+export function pickedIntake(d: Built, spec: RobotSpec): Intake | undefined {
+  const to = spec.bbMech?.intake;
+  const now = d.spec.bbMech?.intake;
+  const chosen = chosenIntake(d);
+  if (!to || !now || !chosen || chosen.kind === now.kind || to.kind !== now.kind) return to;
+  const { kind: _kind, rampEdge: _edge, ...rest } = to;
+  void _kind;
+  void _edge;
+  const out = { ...chosen } as Intake & Record<string, unknown>;
+  for (const [k, v] of Object.entries(rest)) if (v !== now[k as keyof Intake]) out[k] = v;
+  return out;
 }
 
 // ---- the axle, pin or rail ------------------------------------------------------------------------

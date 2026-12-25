@@ -15,16 +15,21 @@
  * in, and lands it on the document as it is then: a Moving parts edit made meanwhile is under it, a build choice made
  * meanwhile is another key, searched next. It ends landed, failed or with its model gone, so a carry never waits for
  * nothing.
+ *
+ * ⚠️ **NOTHING ON THE MOVING PARTS STEP IS A BUILD CHOICE (I1).** Its one write to a build field, the ramp intake, is read
+ * here as chosen outside the step (`chosenSpec`), so no edit there changes a key, starts a search or is stored as found.
+ * An Undo or Redo is held to the same key (I2, `settleUndo`).
  */
 import type { ImportedMech, RobotSpec } from '../../types';
 import type { Found, MotionSearch } from '../findMoving';
 import { orientKey, q64 } from '../geometry';
 import { MOTION_FINDER } from '../motion';
-import type { FoundAsk, FoundMotion, HoodSetup, ImportSetup, MotionGroup } from '../types';
+import type { FoundAsk, FoundMotion, HoodSetup, ImportSetup, MotionGroup, MotionRole } from '../types';
 import { ownChanged, readsNamed, stampSeen, type DetailRead } from './detailCarry';
 import { shiftMech, withoutDefaults, type EditorDoc } from './editorModel';
-import { edits, searchStill, tidyEdits, TRUST_KEYS, trustOf, type Trust } from './motionEdits';
-import { carryAims, rememberAims, type TurretAim } from './motionList';
+import type { GameId } from '../../games/types';
+import { chosenIntake, chosenSpec, edits, pickedIntake, rampBack, rampOnRestore, searchStill, tidyEdits, TRUST_KEYS, trustOf, type Trust } from './motionEdits';
+import { carryAims, exitCleared, rememberAims, type TurretAim } from './motionList';
 
 /** the setup fields the Moving parts step (and a Detail change's carry) writes: none of them reaches the search */
 export const MOVING_KEYS = ['motion', 'removedRows', 'notMoving', 'hood', 'foundMotion', 'stillWas', 'listWas', 'parkedRows', 'parkedHood', 'hoodOut', 'detailHome', 'removedFound', 'motionFinder'] as const;
@@ -82,7 +87,7 @@ export function basisIn(b: FoundBasis, t: readonly number[]): FoundBasis {
 // ---- the key, and the one way an answer lands -------------------------------------------------------------------------
 
 /** a string as 106 bits and its length (two cyrb53 runs): a message holds the solids of a whole robot */
-function hashOf(s: string): string {
+export function hashOf(s: string): string {
   const run = (seed: number): string => {
     let a = 0xdeadbeef ^ seed;
     let b = 0x41c6ce57 ^ seed;
@@ -101,8 +106,11 @@ function hashOf(s: string): string {
 /** THE KEY OF A SEARCH: the read (its Detail), the orientation the worker searches it in, and the message */
 export const findKey = (setup: ImportSetup, search: MotionSearch): string => hashOf(`${setup.triBudget}|${orientKey(setup)}|${JSON.stringify(search)}`);
 
+/** the spec's part of a key: as chosen outside the Moving parts step, less the names */
+const specKey = (d: EditorDoc): object => ({ ...chosenSpec(d), name: '', teamName: '' });
+
 /** everything of a document its message is built from: two documents equal here have one key (the reverse is not so) */
-export const basisKey = (d: EditorDoc): string => JSON.stringify([foundBasis(d), { ...d.spec, name: '', teamName: '' }]);
+export const basisKey = (d: EditorDoc): string => JSON.stringify([foundBasis(d), specKey(d)]);
 
 export type MotionAnswer = Extract<Found, { kind: 'motion' }>;
 /** a search and its key */
@@ -180,6 +188,48 @@ export function withTrust(s: ImportSetup, t: Trust): ImportSetup {
   return out;
 }
 
+// ---- the edits that write the intake too (I1), each ONE undo step ------------------------------------------------------
+
+const withSpec = (d: EditorDoc, patch: Partial<RobotSpec> | null): Pick<EditorDoc, 'spec'> | object => (patch ? { spec: { ...d.spec, ...patch } } : {});
+
+/** a Moving parts edit on the document: the last ramp row gone, the intake the build chose comes back (`rampBack`) */
+export const trustDoc = (d: EditorDoc, t: Trust): EditorDoc => ({ ...d, ...withSpec(d, rampBack(d.spec, d.setup.motion ?? [], t.motion, d.setup.foundMotion?.intake)), setup: withTrust(d.setup, t) });
+
+/** a row's kind changed (`edits.kind`), read off `spec`, the built one: to a ramp, the intake is one; away from it, back */
+export function kindDoc(game: GameId, d: EditorDoc, spec: RobotSpec, i: number, role: MotionRole): EditorDoc {
+  const r = edits.kind(game, spec, trustOf(d.setup), i, role);
+  const e = trustDoc(d, r.t);
+  return r.spec ? { ...e, ...withSpec(e, r.spec) } : e;
+}
+
+/** a removed row restored (`edits.restore`): a hand-made ramp makes the intake one again (`rampOnRestore`) */
+export function restoredDoc(game: GameId, d: EditorDoc, spec: RobotSpec, k: number): { doc: EditorDoc; index: number } {
+  const r = edits.restore(trustOf(d.setup), k);
+  const ramp = rampOnRestore(game, spec, r.t.motion, r.index);
+  return { doc: ramp.spec ? { ...d, ...withSpec(d, ramp.spec), setup: withTrust(d.setup, edits.set(r.t, { motion: ramp.motion })) } : trustDoc(d, r.t), index: r.index };
+}
+
+/** Clear edits: the list as found, the intake the build chose, and the exit point as it was before this step moved it,
+ *  unless it was moved since on Mechanisms (`exitCleared`) */
+export function clearDoc(d: EditorDoc): EditorDoc {
+  const t = edits.clear(trustOf(d.setup));
+  const intake = d.setup.foundMotion?.intake;
+  const mech = exitCleared(d.setup.foundMotion?.exit, d.mech);
+  const e = trustDoc(d, t);
+  return { ...e, ...(intake && d.spec.bbMech ? { spec: { ...d.spec, bbMech: { ...d.spec.bbMech, intake } } } : {}), ...(mech ? { mech } : {}) };
+}
+
+/** a Mechanisms edit: the intake picked there is the build's (`pickedIntake`). `twin`: a launcher switch to or from two
+ *  turrets (the list as found is the other count's until its search lands) */
+export function specDoc(d: EditorDoc, patch: Partial<RobotSpec>, twin?: boolean): EditorDoc {
+  const spec = { ...d.spec, ...patch };
+  let fm = d.setup.foundMotion;
+  const intake = pickedIntake(d, spec);
+  if (fm && intake && JSON.stringify(spec.bbMech?.intake) !== JSON.stringify(d.spec.bbMech?.intake)) fm = { ...fm, intake };
+  if (fm && twin !== undefined && fm.ask?.twin === undefined) fm = { ...fm, ask: { ...fm.ask, twin: !twin } };
+  return { ...d, spec, setup: fm === d.setup.foundMotion ? d.setup : { ...d.setup, foundMotion: fm } };
+}
+
 /** the reads `setup` still names (`readsNamed`), of `reads`; none: absent */
 export function keptReads(setup: ImportSetup, reads: ReadonlyMap<number, DetailRead> | readonly DetailRead[] | undefined): DetailRead[] | undefined {
   const need = readsNamed(setup);
@@ -187,10 +237,10 @@ export function keptReads(setup: ImportSetup, reads: ReadonlyMap<number, DetailR
   return out.length ? out : undefined;
 }
 
-/** the list as found for a search's answer (`ImportSetup.foundMotion`), with the intake it was found with and the
- *  search it answers */
-export function foundOf(rows: readonly MotionGroup[], spec: RobotSpec, hood: HoodSetup | undefined, x: Ask): FoundMotion {
-  const intake = spec.bbMech?.intake;
+/** the list as found for a search's answer (`ImportSetup.foundMotion`), with the intake it was found with (the build's
+ *  own, `chosenIntake`) and the search it answers */
+export function foundOf(rows: readonly MotionGroup[], d: Pick<EditorDoc, 'spec' | 'setup'>, hood: HoodSetup | undefined, x: Ask): FoundMotion {
+  const intake = chosenIntake(d);
   const ask: FoundAsk = { key: x.key, twin: !!x.search.twin };
   return { motion: rows.map((g) => ({ ...g })), ...(intake ? { intake } : {}), ...(hood ? { hood: { ...hood } } : {}), ask };
 }
@@ -205,9 +255,11 @@ export function withoutCarry(d: EditorDoc): EditorDoc {
 
 /** THE LIST AS FOUND LANDS under the rows as they are (`edits.landCarried`): a Detail change, a draft from an older
  *  finder, and a Find or a launcher switch the rows were edited during. `aims`: the turns turrets had (`rememberAims`) */
-export function landFound(d0: EditorDoc, free: MotionAnswer, x: Ask, aims: readonly TurretAim[] = []): EditorDoc {
+export const landFound = (d: EditorDoc, free: MotionAnswer, x: Ask, aims: readonly TurretAim[] = []): EditorDoc => landList(d, foundOf(free.motion, d, free.hood, x), aims);
+
+function landList(d0: EditorDoc, found: FoundMotion, aims: readonly TurretAim[]): EditorDoc {
   const d: EditorDoc = { ...d0, setup: ownChanged(d0.setup) };
-  const t = edits.landCarried(trustOf(d.setup), [], foundOf(free.motion, d.spec, free.hood, x), free.hood);
+  const t = edits.landCarried(trustOf(d.setup), [], found, found.hood);
   const motion = carryAims(t.motion, rememberAims(aims, d.setup.motion ?? []));
   const setup = tidyTrust({ ...withTrust(d.setup, { ...t, motion }), removedFound: undefined, motionFinder: MOTION_FINDER });
   // after a Detail change: each thing left as it landed is carried from where it was named next time (`stampSeen`)
@@ -229,8 +281,28 @@ export const foundBehind = (d: EditorDoc, key: string): boolean => {
   return !d.savedModel && d.setup.motion !== undefined && was !== undefined && was !== key;
 };
 
+/**
+ * ⚠️ **AN UNDO OR REDO KEEPS K1 (I2, 2026-12-25).** A snapshot taken while a search ran holds the list from before it: the
+ * drivetrain before's, or the rows a Detail change carried. `d` is what the step put back over `live`, `key` its own
+ * search's key (undefined: not worked out yet). A list that is `key`'s stays (an older build with its own list); else the
+ * live one, when it is `key`'s, lands under the restored edits as a search does (`landList`); else `look`: the editor
+ * searches as after a build change (`foundBehind`), and carried rows, which have no list, wait for theirs (`carry`).
+ */
+export function settleUndo(d: EditorDoc, live: EditorDoc, key: string | undefined, aims: readonly TurretAim[] = []): { doc: EditorDoc; look: boolean } {
+  const a = d.setup.foundMotion;
+  const b = live.setup.foundMotion;
+  if (d.carry || d.setup.motion === undefined || (!a?.ask && (d.savedModel || !b?.ask)) || (key !== undefined && a?.ask?.key === key)) return { doc: d, look: false };
+  if (b && key !== undefined && b.ask?.key === key) {
+    const intake = chosenIntake(d);
+    return { doc: landList(d, { motion: b.motion, ...(intake ? { intake } : {}), ...(b.hood ? { hood: b.hood } : {}), ask: b.ask }, aims), look: false };
+  }
+  // the same list as before the step: what left it behind (a search that failed, a turn) stands
+  if (a?.ask?.key === b?.ask?.key || d.savedModel) return { doc: d, look: false };
+  return a?.ask?.key === undefined ? { doc: { ...d, carry: true }, look: false } : { doc: d, look: true };
+}
+
 /** the build choices: the drivetrain, its wheels, the mechanisms */
-export const buildKey = (d: EditorDoc): string => JSON.stringify([d.setup.drive.drivetrain, d.setup.drive.wheel, { ...d.spec, name: '', teamName: '' }]);
+export const buildKey = (d: EditorDoc): string => JSON.stringify([d.setup.drive.drivetrain, d.setup.drive.wheel, specKey(d)]);
 
 /** the setup with the one pass over it (`tidyEdits`): a robot opened, and one about to be stored, has its list as found
  *  in the pose of its mesh and its tags from it (K3); one with no list as found is as it was */

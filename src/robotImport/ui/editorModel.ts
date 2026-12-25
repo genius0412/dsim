@@ -27,8 +27,8 @@ import { DECODE_IMPORT_LAUNCH_MIN } from '../../sim/importedMech';
 import { BALL_RADIUS } from '../../config';
 import { BB_DEFAULT_SHOOTER_MOUNT, bbIntakeEdges, isEdgePos, type BbIntakeMount, type BbMountPos, type BbScoreMode } from '../../games/biobuzz/mounts';
 import { COPY } from './copy';
-import { tidyEdits } from './motionEdits';
-import { exitShifted } from './motionList';
+import { chosenSpec, tidyEdits } from './motionEdits';
+import { exitShifted, rampIntakePatch } from './motionList';
 import type { DetailRead } from './detailCarry';
 
 export const STEP_COUNT = 4;
@@ -828,7 +828,7 @@ export function deleteBodies(d: EditorDoc, bodies: readonly number[], movesFrame
  * (`cadKey`), it is read again in the new frame (`cadReread`).
  */
 export function frameMoved(d: EditorDoc): Pick<EditorDoc, 'mech' | 'cadMech' | 'turretRing' | 'mechAuto'> & { cadReread?: boolean } {
-  const reread = d.cadBuild !== undefined && d.cadKey !== undefined && d.cadKey === cadMechKey(d.spec);
+  const reread = d.cadBuild !== undefined && d.cadKey !== undefined && d.cadKey === cadMechKey(chosenSpec(d));
   return { mech: null, cadMech: undefined, turretRing: undefined, mechAuto: undefined, ...(reread ? { cadReread: true } : {}) };
 }
 
@@ -1309,6 +1309,18 @@ export function buildFromCad(game: GameId, spec: RobotSpec, cad: CadBuild): { sp
  */
 export function buildReadPlacements(r: { spec: RobotSpec; set: string[]; mech?: ImportedMech }, frame: readonly number[]): Pick<EditorDoc, 'cadBuild' | 'spec' | 'mech' | 'cadMech' | 'cadKey' | 'mechAt' | 'turretRing' | 'mechAuto'> {
   return { cadBuild: r.set, spec: r.spec, mech: r.mech ?? null, cadMech: r.mech, cadKey: cadMechKey(r.spec), mechAt: [...frame], turretRing: undefined, mechAuto: undefined };
+}
+
+/** the model's build read again in a turned frame (`cadReread`): over the build as chosen outside the Moving parts step
+ *  (`chosenSpec`), a ramp intake made on that step kept on top of it */
+export function buildReread(game: GameId, d: EditorDoc, cad: CadBuild | null, frame: readonly number[]): EditorDoc {
+  const own = chosenSpec(d);
+  const r = cad ? buildFromCad(game, own, cad) : null;
+  if (!r) return { ...d, cadReread: undefined };
+  const intake = r.spec.bbMech?.intake;
+  const fm = d.setup.foundMotion;
+  const ramp = own === d.spec ? null : rampIntakePatch(game, r.spec);
+  return { ...d, cadReread: undefined, ...buildReadPlacements(r, frame), ...(ramp ? { spec: { ...r.spec, ...ramp } } : {}), setup: fm && intake ? { ...d.setup, foundMotion: { ...fm, intake } } : d.setup };
 }
 
 /** the mechanism fields `buildFromCad` sets, as a key: equal while the player has not changed them */

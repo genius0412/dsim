@@ -103,6 +103,13 @@ export function rampIntakePatch(game: GameId, spec: RobotSpec): Partial<RobotSpe
   };
 }
 
+/** a ramp's `rampFrom` for a build whose intake `patch` makes a ramp: the intake before (a build with none stored has
+ *  the default kind) and the one it sets */
+export function rampFromOf(spec: RobotSpec, patch: Partial<RobotSpec> | null): MotionGroup['rampFrom'] | undefined {
+  if (!patch?.bbMech) return undefined;
+  return { intake: spec.bbMech?.intake ?? { kind: bbIntakeKindOf(spec), feed: bbIntakeFeedOf(spec), reject: bbNectarRejectOf(spec) }, set: patch.bbMech.intake };
+}
+
 /**
  * ADD A MOVING PART: a new, empty row of `role` at the end (its parts are picked next), and, for a ramp on a
  * BIOBUZZ build whose intake is not a ramp, the mechanisms patch that makes it one (`rampIntakePatch`): the
@@ -111,7 +118,8 @@ export function rampIntakePatch(game: GameId, spec: RobotSpec): Partial<RobotSpe
 export function addMotionRow(game: GameId, spec: RobotSpec, groups: readonly MotionGroup[], role: MotionRole): { motion: MotionGroup[]; index: number; spec: Partial<RobotSpec> | null } {
   const patch = role === 'ramp' ? rampIntakePatch(game, spec) : null;
   // a ramp that switched the intake remembers the intake before, put back when the last such ramp goes (`rampBack`)
-  const row: MotionGroup = patch?.bbMech ? { role, bodies: [], rampFrom: { intake: spec.bbMech?.intake ?? null, set: patch.bbMech.intake } } : { role, bodies: [] };
+  const from = rampFromOf(spec, patch);
+  const row: MotionGroup = { role, bodies: [], ...(from ? { rampFrom: from } : {}) };
   return { motion: [...groups, row], index: groups.length, spec: patch };
 }
 

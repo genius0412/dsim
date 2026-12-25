@@ -42143,7 +42143,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     /update\(\(d\) => \(\{ \.\.\.d, step: s \}\), 'auto'\)/, // a step change
     /land: \(_d, free, x\) => update\(\(d\) => landFound\(d, free, x, aimMemo\.current\), 'auto'\),/, // rows from an older finder, or carried across a Detail change, found again
     /cadBuild: r\?\.set \?\? \[\], \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // a new import's mechanisms read from its model (when the worker answers)
-    /cadReread: undefined, \.\.\.\(r \? buildReadPlacements\(r, frame\) : \{\}\) \};\n\s*\}, 'auto'\)/, // ...and read again after a turn
+    /return buildReread\(game, d, cad, frame\);\n\s*\}, 'auto'\)/, // ...and read again after a turn
     /return basisKey\(next\) === basisKey\(d\) \? next : \{ \.\.\.next, carry: true \};\n\s*\}, 'auto'\);/, // the moving parts found (and the drive motor, ratio and drivetrain the model says)
     /triBudget: budget \} \}\), 'auto'\)/, // a Detail change
   ];
@@ -55067,7 +55067,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       J({ keep, again: again.spec }),
     );
     const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8');
-    check('import moving trust: Restore applies a ramp row’s intake in the same undo step', /const ramp = built \? rampOnRestore\(game, built\.spec, r\.t\.motion, r\.index\) : null;/.test(ed) && /spec: \{ \.\.\.d\.spec, \.\.\.patch \}, setup/.test(ed));
+    check('import moving trust: Restore applies a ramp row’s intake in the same undo step', /update\(\(d\) => restoredDoc\(game, d, built\?\.spec \?\? d\.spec, k\)\.doc, \{ label/.test(ed));
   }
   {
     // N7: Found on the hinge pin or axle always clears a picked part, picking or not
@@ -55796,30 +55796,43 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   // the worker's answers held back: a step `land` lets the oldest one in, `fail` fails it, and any edit, build choice
   // or Detail change may come before. After every step the rules above hold against the list the setup has; a landing
   // leaves the list as found the pure function of the current key; a carry has a search in flight; at rest nothing
-  // waits and Save is open
+  // waits and Save is open. ROUND A (2026-12-25): the document has a real BIOBUZZ build, whose intake the Moving parts
+  // step's ramps write and the Mechanisms step picks, and a history. I1: no Moving parts edit changes the key, the build
+  // or the list as found. I2: Undo and Redo are steps like any other
   {
     const FLY = 160;
+    const H = await import('../src/robotImport/ui/editorHistory');
     type Doc = import('../src/robotImport/ui/editorModel').EditorDoc;
     type Ask = import('../src/robotImport/ui/foundSearch').Ask;
     type Ans = import('../src/robotImport/ui/foundSearch').MotionAnswer;
     const X = (l: Row[]): Row[] => l.slice(0, -1).map((g) => (g.role === 'wheel' ? { ...g, corner: 2 } : g)) as Row[];
-    const FOPS = ['mark', 'mark', 'mark', 'go', 'go', 'go', 'build', 'build', 'land', 'land', 'land', 'land', 'fail', 'switch', 'find', 'edit', 'edit', 'edit', 'edit', 'edit', 'edit', 'edit', 'edit'] as const;
+    const FOPS = ['undo', 'undo', 'undo', 'redo', 'ramp', 'kramp', 'unremove', 'clear', 'intake', 'exit', 'face', 'mark', 'mark', 'mark', 'go', 'go', 'go', 'build', 'build', 'land', 'land', 'land', 'land', 'fail', 'switch', 'find', 'edit', 'edit', 'edit', 'edit', 'edit', 'edit', 'edit', 'edit'] as const;
     const EDITS = OPS.filter((o) => o !== 'detail' && o !== 'switch' && o !== 'find');
     type FOp = [string, number, number];
     const lvAt = (s: { triBudget: number }): Lv => AT.indexOf(s.triBudget) as Lv;
-    const pure = (R: Robot, lv: Lv, twin: boolean, x: boolean): Row[] => (x ? X(listOf(R, twin, lv)) : listOf(R, twin, lv));
+    // a search for a ramp intake reads the fold as the ramp, as the real one does
+    const rampOf = (l: Row[]): Row[] => l.map((g) => (g.role === 'fold' ? { ...g, role: 'ramp' as const } : g));
+    const pureX = (R: Robot, lv: Lv, twin: boolean, x: boolean, ramp: boolean): Row[] => ((l: Row[]) => (ramp ? rampOf(l) : l))(x ? X(listOf(R, twin, lv)) : listOf(R, twin, lv));
+    const bbSpec = (twin: boolean) => ({ ...DEFAULT_SPEC, scoreMode: twin ? 'twinturret' : 'turret', shooterMount: 'center', bbMech: { launcher: { kind: twin ? 'twinturret' : 'turret', mount: 'center', hoodDeg: 45 }, lift: null, intake: { kind: 'sweeper', feed: 'mixed', reject: 'none' } } }) as unknown as import('../src/types').RobotSpec;
+    const intakeOf = (d: Doc): NonNullable<NonNullable<Doc['spec']['bbMech']>['intake']> => d.spec.bbMech!.intake!;
     const fly = async (R: Robot, seq: readonly FOp[]): Promise<string | null> => {
       const twinOf = (d: Doc): boolean => (d.spec as { scoreMode?: string }).scoreMode === 'twinturret';
       const xOf = (d: Doc): boolean => d.setup.drive.drivetrain === 'x';
+      // a ramp intake picked on the Mechanisms step: the test's own note, on the setup so a step back takes it along
+      const rampPicked = (d: Doc): boolean => (d.setup as unknown as { ramp?: true }).ramp === true;
+      const pure = (R: Robot, lv: Lv, d: Doc): Row[] => pureX(R, lv, twinOf(d), xOf(d), rampPicked(d));
+      const keys = new Map<string, string>();
       const inputs = async (d: Doc): Promise<Ask> => {
         const f = fb.foundBasis(d);
-        const search = { kind: 'motion', have: [], twin: twinOf(d), drivetrain: d.setup.drive.drivetrain } as unknown as Ask['search'];
-        return { key: fb.findKey(f.setup, search), setup: f.setup, search };
+        const search = { kind: 'motion', have: [], twin: twinOf(d), drivetrain: d.setup.drive.drivetrain, rampIntake: intakeOf({ ...d, spec: me.chosenSpec(d) }).kind === 'ramp' } as unknown as Ask['search'];
+        const key = fb.findKey(f.setup, search);
+        keys.set(fb.basisKey(d), key);
+        return { key, setup: f.setup, search };
       };
       const answer = (x: Ask): Ans => {
-        const s = x.search as unknown as { twin: boolean; drivetrain: string; have: Row[]; still?: number[] };
+        const s = x.search as unknown as { twin: boolean; drivetrain: string; rampIntake: boolean; have: Row[]; still?: number[] };
         const lv = lvAt(x.setup);
-        const F = pure(R, lv, s.twin, s.drivetrain === 'x');
+        const F = pureX(R, lv, s.twin, s.drivetrain === 'x', s.rampIntake);
         return { kind: 'motion', motion: s.have.length || s.still ? finder(F, s.have, s.still ?? []) : F, hood: hoodAt(R, lv) } as unknown as Ans;
       };
       const known = new Map<string, Ans>();
@@ -55827,14 +55840,33 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       let model = {};
       let marks = 0;
       let bad = '';
-      let d = { setup: { ...base0, motion: listOf(R, R.twin), hood: hoodOf(R), motionFinder: 99 }, spec: spec(R.twin), mech: MECH, cadMech: MECH, mechAt: AT_FRAME, cadBuild: [] } as unknown as Doc;
-      d = { ...d, setup: { ...d.setup, foundMotion: fb.foundOf(listOf(R, R.twin), d.spec, hoodOf(R), await inputs(d)) } };
+      let followed = '';
+      let lost = false;
+      let d = { setup: { ...base0, motion: listOf(R, R.twin), hood: hoodOf(R), motionFinder: 99 }, game: 'biobuzz', readId: 1, spec: bbSpec(R.twin), mech: MECH, cadMech: MECH, mechAt: AT_FRAME, cadBuild: [] } as unknown as Doc;
+      d = { ...d, setup: { ...d.setup, foundMotion: fb.foundOf(listOf(R, R.twin), d, hoodOf(R), await inputs(d)) } };
+      let hist: import('../src/robotImport/ui/editorHistory').EditorHistory | undefined;
+      let clock = 0;
+      // one of the player's edits: one undo step
+      const player = (f: (q: Doc) => Doc): void => {
+        const q = H.applyEdit(d, hist, f, { label: 'x' }, (clock += 5000));
+        if (q) (d = q.doc), (hist = q.history);
+      };
+      // I1: an edit of the Moving parts step changes no key, no build and nothing of the list as found (what the exit
+      // point was, kept beside it for Clear, aside)
+      const listed = (q: Doc): string => J({ ...q.setup.foundMotion, exit: undefined });
+      const moving = async (f: (q: Doc) => Doc, what: string): Promise<void> => {
+        const q = d;
+        player(f);
+        if (d === q) return;
+        if ((await inputs(q)).key !== (await inputs(d)).key || fb.buildKey(q) !== fb.buildKey(d) || fb.basisKey(q) !== fb.basisKey(d)) bad ||= `I1: ${what} changed the search's key`;
+        if (listed(q) !== listed(d)) bad ||= `I1: ${what} changed the list as found: ${listed(q)} -> ${listed(d)}`;
+      };
       const landedOn = (n: Doc): void => {
         d = n;
-        if (J(d.setup.foundMotion?.motion) !== J(pure(R, lvAt(d.setup), twinOf(d), xOf(d)))) bad ||= `K1: a list landed that is not the current key's: ${J(d.setup.foundMotion?.motion)}`;
+        if (J(d.setup.foundMotion?.motion) !== J(pure(R, lvAt(d.setup), d))) bad ||= `K1: a list landed that is not the current key's: ${J(d.setup.foundMotion?.motion)}`;
         if (d.carry) bad ||= 'K1: the carry stays after its landing';
       };
-      const seek = (then: { have?: (q: Doc) => readonly Row[]; off?: (q: Doc) => boolean; land: (q: Doc, free: Ans, x: Ask, live: Ans | null) => Doc }): void => {
+      const seek = (then: { step?: true; have?: (q: Doc) => readonly Row[]; off?: (q: Doc) => boolean; land: (q: Doc, free: Ans, x: Ask, live: Ans | null) => Doc }): void => {
         const mine = model;
         void fb.seekFound({
           doc: () => (model === mine && !then.off?.(d) ? d : null),
@@ -55850,32 +55882,81 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
             return p;
           },
           ...(then.have ? { have: then.have } : {}),
-          land: (q, free, x, live) => landedOn(then.land(q, free, x, live)),
+          // Find is the player's step; every other landing is the editor's own
+          land: (q, free, x, live) => {
+            const n = then.land(q, free, x, live);
+            if (then.step) player(() => n);
+            landedOn(n);
+          },
           failed: () => void (d = fb.landFailed(d)),
         });
       };
       const calm = async (): Promise<void> => {
         for (let k = 0; k < 14; k++) await null;
       };
-      const landed = (q: Doc, rows: Row[], free: Ans, x: Ask, hood: Hood | undefined): Doc => ({ ...q, setup: fb.withTrust(q.setup, me.edits.land(me.trustOf(q.setup), rows, fb.foundOf(free.motion, q.spec, free.hood, x), hood)) });
+      const landed = (q: Doc, rows: Row[], free: Ans, x: Ask, hood: Hood | undefined): Doc => ({ ...q, setup: fb.withTrust(q.setup, me.edits.land(me.trustOf(q.setup), rows, fb.foundOf(free.motion, q, free.hood, x), hood)) });
       const one = async ([op, a, b]: FOp): Promise<void> => {
         const lv = lvAt(d.setup);
         if (op === 'edit' || (EDITS as readonly string[]).includes(op)) {
           const o = op === 'edit' ? EDITS[a % EDITS.length] : (op as Op[0]);
           const nx = step(R, { t: me.trustOf(d.setup), twin: twinOf(d), lv }, [o, op === 'edit' ? b : a, op === 'edit' ? a * 7 + b : b]);
           if (nx?.bad) bad ||= nx.bad;
-          if (nx) d = { ...d, setup: fb.tidyTrust(fb.withTrust(d.setup, nx.t)) };
+          if (nx) await moving((q) => ({ ...fb.trustDoc(q, nx.t) }), o);
+        } else if (op === 'ramp') {
+          const add = ml.addMotionRow('biobuzz', d.spec, d.setup.motion!, 'ramp');
+          await moving((q) => ((w) => ({ ...w, setup: fb.withTrust(w.setup, me.edits.set(me.trustOf(w.setup), {})) }))(ml.withMotionAdded(q, add)), 'Add Ramp');
+        } else if (op === 'kramp') {
+          const can = d.setup.motion!.map((g, i) => (me.kindsFor('biobuzz', g.role).includes('ramp') ? i : -1)).filter((i) => i >= 0);
+          if (can.length) await moving((q) => fb.kindDoc('biobuzz', q, q.spec, can[a % can.length], 'ramp'), 'a kind changed to Ramp');
+        } else if (op === 'unremove') {
+          const n = d.setup.removedRows?.length;
+          if (n) await moving((q) => fb.restoredDoc('biobuzz', q, q.spec, n - 1).doc, 'Restore');
+        } else if (op === 'clear') {
+          await moving(fb.clearDoc, 'Clear');
+          if (J(d.setup.motion) !== J(d.setup.foundMotion!.motion) || intakeOf(d).kind !== intakeOf({ ...d, spec: me.chosenSpec(d) }).kind) bad ||= 'I1: Clear leaves the intake of a ramp made on this step';
+          if (!d.carry && !wait.length && rampPicked(d) !== (intakeOf(d).kind === 'ramp')) bad ||= 'I1: Clear is not the build';
+        } else if (op === 'exit') {
+          await moving((q) => {
+            const patch = { shooter: { x: a / 8, y: b / 8, z: 9 } };
+            const fm = q.setup.foundMotion!;
+            return { ...q, mech: { ...q.mech, ...patch }, setup: { ...q.setup, foundMotion: { ...fm, exit: ml.exitMemo(fm.exit, q.mech, patch) } } };
+          }, 'the exit point');
+        } else if (op === 'face') await moving((q) => ({ ...q, mech: ml.setFixedYaw(q.mech!, a * 7) }), 'the shot');
+        else if (op === 'intake') {
+          const kind = (['sweeper', 'siderollers', 'ramp'] as const)[a % 3];
+          const was = intakeOf(d).kind;
+          player((q) => fb.specDoc(q, { bbMech: { ...q.spec.bbMech!, intake: { ...intakeOf(q), kind, ...(b % 3 ? {} : { feed: intakeOf(q).feed === 'mixed' ? 'pollen' : 'mixed' }) } } }));
+          // picked over a ramp made on the Moving parts step, Ramp is no change
+          const { ramp: _r, ...plain } = d.setup as Doc['setup'] & { ramp?: true };
+          if (kind !== was) d = { ...d, setup: (kind === 'ramp' ? { ...plain, ramp: true } : plain) as Doc['setup'] };
+          if (kind !== was && me.chosenIntake(d)?.kind !== kind) bad ||= 'I1: the intake picked on Mechanisms is not the build\'s';
+        } else if (op === 'undo' || op === 'redo') {
+          const r = (op === 'undo' ? H.undoDoc : H.redoDoc)(d, hist, (clock += 5000));
+          if (!r) return;
+          const live = d.setup.foundMotion?.ask?.key;
+          const knew = keys.has(fb.basisKey(r.doc));
+          const z = fb.settleUndo(r.doc, d, keys.get(fb.basisKey(r.doc)));
+          hist = r.history;
+          d = z.doc;
+          const waits = !!z.doc.carry && !r.doc.carry;
+          if (z.look) followed = '';
+          if (waits) seek({ land: (q, free, x) => fb.landFound(q, free, x) });
+          // I2 (a key not worked out yet is looked at after the step): this build's list there before the step is there after it, at once; one landed earlier, by the end
+          const key = (await inputs(d)).key;
+          if (knew && live === key && d.setup.foundMotion?.ask?.key !== key) bad ||= `I2: ${op} let go of the build's own list`;
+          if (!lost && !wait.length && !d.carry && !z.look && d.setup.foundMotion?.ask?.key !== key && known.has(key) && fb.buildKey(d) === followed) bad ||= `I2: ${op} put back a list that is not the build's`;
         } else if (op === 'mark') {
           const n = d.setup.motion!.length;
-          if (n) d = { ...d, setup: fb.withTrust(d.setup, me.edits.set(me.trustOf(d.setup), { motion: ml.editMotion(d.setup.motion!, a % n, { name: `m${++marks}` }) })) };
-        } else if (op === 'build') d = { ...d, setup: { ...d.setup, drive: { ...d.setup.drive, drivetrain: xOf(d) ? 'mecanum' : 'x' } } };
+          if (n) await moving((q) => fb.trustDoc(q, me.edits.set(me.trustOf(q.setup), { motion: ml.editMotion(q.setup.motion!, a % n, { name: `m${++marks}` }) })), 'a name');
+        } else if (op === 'build') player((q) => ({ ...q, setup: { ...q.setup, drive: { ...q.setup.drive, drivetrain: xOf(q) ? 'mecanum' : 'x' } } }));
         else if (op === 'find') {
-          seek({ have: (q) => em.keepEditedMotion(q.setup.motion ?? []), land: (q, free, x, live) => (live && !q.carry ? landed(q, [...em.keepEditedMotion(q.setup.motion ?? []), ...live.motion], free, x, live.hood) : fb.landFound(q, free, x)) });
+          seek({ step: true, have: (q) => em.keepEditedMotion(q.setup.motion ?? []), land: (q, free, x, live) => (live && !q.carry ? landed(q, [...em.keepEditedMotion(q.setup.motion ?? []), ...live.motion], free, x, live.hood) : fb.landFound(q, free, x)) });
         } else if (op === 'switch') {
           const twin = twinOf(d);
-          const sw = em.launcherSwitch('biobuzz', spec(twin), spec(!twin), d.setup.motion, d.setup.removedRows);
-          const fm = d.setup.foundMotion!;
-          d = { ...d, spec: spec(!twin), ...(sw && fm.ask?.twin === undefined ? { setup: { ...d.setup, foundMotion: { ...fm, ask: { ...fm.ask, twin } } } } : {}) };
+          const to = bbSpec(!twin);
+          const patch = { scoreMode: to.scoreMode, shooterMount: to.shooterMount, bbMech: { ...to.bbMech!, intake: intakeOf(d) } };
+          const sw = em.launcherSwitch('biobuzz', d.spec, { ...d.spec, ...patch }, d.setup.motion, d.setup.removedRows);
+          player((q) => fb.specDoc(q, patch, sw?.twin));
           if (!sw || d.carry) return;
           const motion0 = d.setup.motion;
           seek({
@@ -55904,9 +55985,10 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
           model = {};
           wait = [];
           const { carry: _c, ...rest } = d;
-          d = { ...rest, setup, reads: fb.keptReads(setup, reads), ...(home ? {} : { carry: true }) } as Doc;
+          hist = H.foldAcrossRead(hist, d);
+          d = { ...rest, readId: (d.readId ?? 0) + 1, setup, reads: fb.keptReads(setup, reads), ...(home ? {} : { carry: true }) } as Doc;
           if (home) {
-            if (J(d.setup.foundMotion?.motion) !== J(pure(R, to, twinOf(d), xOf(d)))) bad ||= 'K1: came home to a list that is not the current key\'s';
+            if (J(d.setup.foundMotion?.motion) !== J(pure(R, to, d))) bad ||= 'K1: came home to a list that is not the current key\'s';
           } else seek({ land: (q, free, x) => fb.landFound(q, free, x) });
         } else if (op === 'land' || op === 'fail') {
           const w = wait.shift();
@@ -55927,10 +56009,10 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
         return check1(R, { t: me.trustOf(d.setup), twin: twinOf(d), lv: lvAt(d.setup) }, d.setup.foundMotion as { motion: Row[]; hood?: Hood });
       };
       // a build choice made at rest is looked for again, each build once, as the editor's effect does (`foundBehind`)
-      let followed = '';
-      let lost = false;
       const follow = async (): Promise<void> => {
-        if (wait.length || d.carry || fb.buildKey(d) === followed) return;
+        if (fb.buildKey(d) === followed) return;
+        followed = '';
+        if (wait.length || d.carry) return;
         followed = fb.buildKey(d);
         if (fb.foundBehind(d, (await inputs(d)).key)) seek({ land: (q, free, x) => fb.landFound(q, free, x) });
       };
@@ -55955,12 +56037,75 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
         const why = look();
         if (why) return why;
       }
-      if (!lost && !wait.length && J(d.setup.foundMotion?.motion) !== J(pure(R, lvAt(d.setup), twinOf(d), xOf(d)))) return 'K1: at rest the list as found is another build\'s';
+      if (!lost && !wait.length && J(d.setup.foundMotion?.motion) !== J(pure(R, lvAt(d.setup), d))) return 'K1: at rest the list as found is another build\'s';
       return wait.length || d.carry ? 'K1: the searches never end' : null;
     };
     // a row the search only cut, named by the player, away and home while no list has landed: still the player's when one does
     const named = await fly(robots[0], [['go', 40, 2], ['mark', 26, 46], ['go', 20, 48], ['go', 3, 33], ['land', 48, 23]]);
     check('import phase 4: a name given to a row the search only cut survives two Detail changes before any list lands', named === null, String(named));
+    // I1: Add Ramp, the time a search would take, Clear; two ramps added and removed; a kind changed to Ramp and back; the
+    // same intake picked on the Mechanisms step is a search. I2: the two Undo stories, and one back to a build with its
+    // own list
+    const stories: Record<string, FOp[]> = {
+      'I1 Add Ramp, Clear': [['ramp', 0, 0], ['land', 0, 0], ['clear', 0, 0], ['undo', 0, 0]],
+      'I1 a kind to Ramp, Clear': [['kramp', 2, 0], ['land', 0, 0], ['clear', 0, 0]],
+      'I1 Ramp on Mechanisms, Clear': [['intake', 2, 1], ['land', 0, 0], ['clear', 0, 0]],
+      'I2 the drivetrain, a name, Undo': [['build', 0, 0], ['mark', 1, 0], ['land', 0, 0], ['undo', 0, 0], ['clear', 0, 0]],
+      'I2 a Detail change, a name, Undo': [['go', 0, 0], ['mark', 1, 0], ['land', 0, 0], ['undo', 0, 0], ['redo', 0, 0], ['undo', 0, 0], ['clear', 0, 0]],
+      'a build left and come back to while a search runs': [['build', 0, 0], ['undo', 0, 0], ['switch', 0, 0], ['undo', 0, 0], ['land', 0, 0], ['land', 0, 0], ['land', 0, 0], ['build', 0, 0]],
+      'I2 back to a build with its list': [['build', 0, 0], ['land', 0, 0], ['mark', 1, 0], ['undo', 0, 0], ['undo', 0, 0], ['redo', 0, 0]],
+    };
+    const told: string[] = [];
+    for (const [what, q] of Object.entries(stories)) for (const R of robots) {
+      const why = await fly(R, q);
+      if (why) told.push(`${what} (${R.name}): ${why}`);
+    }
+    check('import found I1/I2: a ramp made on the Moving parts step starts no search and Clear leaves none of it, the one picked on Mechanisms does; an Undo of a name given while a search ran keeps the list that landed, and one back to an older build has that build\'s own', told.length === 0, told.join(' | '));
+    {
+      const R = robots[0];
+      const base = { game: 'biobuzz', spec: bbSpec(false), mech: MECH, cadMech: MECH, mechAt: AT_FRAME, setup: { ...base0, motion: listOf(R, false), foundMotion: { motion: listOf(R, false), intake: bbSpec(false).bbMech!.intake, ask: { key: 'k', twin: false } } } } as unknown as Doc;
+      const add = (q: Doc): Doc => ml.withMotionAdded(q, ml.addMotionRow('biobuzz', q.spec, q.setup.motion!, 'ramp'));
+      const n = base.setup.motion!.length;
+      const one = add(base);
+      const two = add(one);
+      const drop = (q: Doc, i: number): Doc => fb.trustDoc(q, me.edits.remove(me.trustOf(q.setup), i)!);
+      const gone = drop(drop(two, n), n);
+      // over a ramp made by hand, a feed picked on Mechanisms is that field alone; Ramp to another kind is the pick
+      const fed = fb.specDoc(one, { bbMech: { ...one.spec.bbMech!, intake: { ...intakeOf(one), feed: 'pollen' } } });
+      const side = fb.specDoc(one, { bbMech: { ...one.spec.bbMech!, intake: { ...intakeOf(one), kind: 'siderollers' } } });
+      // a found row changed to a ramp, removed and restored: the intake is a ramp again, in the same document
+      const made = fb.kindDoc('biobuzz', base, base.spec, 1, 'ramp');
+      const again = fb.restoredDoc('biobuzz', drop(made, 1), base.spec, 0).doc;
+      const x = { key: 'k', setup: base0, search: { twin: false } } as unknown as Ask;
+      // an Undo onto another read takes the list from there and the intake from the build it puts back
+      const later = { ...fb.specDoc(base, { bbMech: { ...base.spec.bbMech!, intake: { ...intakeOf(base), kind: 'siderollers' } } }), readId: 2 } as Doc;
+      const back = H.restoreDoc({ ...one, readId: 1 } as Doc, later);
+      // the build read again after a turn keeps the ramp made by hand on top of what the model shows
+      const cad = { intake: { edge: 'front', upright: true } } as unknown as Parameters<typeof em.buildReread>[2];
+      const turned = em.buildReread('biobuzz', one, cad, AT_FRAME);
+      check(
+        'import found I1: the intake chosen outside the Moving parts step is what a list is stored with, what the last of two ramps removed puts back, what a feed picked over the ramp keeps, what an Undo onto another read restores and what a turned model writes',
+        intakeOf(one).kind === 'ramp' && intakeOf(made).kind === 'ramp' && intakeOf(drop(made, 1)).kind === 'sweeper' && intakeOf(again).kind === 'ramp' && fb.buildKey(again) === fb.buildKey(base) && fb.buildKey(two) === fb.buildKey(base) && fb.basisKey(two) === fb.basisKey(base) && fb.foundOf([], two, undefined, x).intake!.kind === 'sweeper' &&
+          J(intakeOf(gone)) === J(intakeOf(base)) && J(intakeOf(fb.clearDoc(two))) === J(intakeOf(base)) &&
+          J(fed.setup.foundMotion!.intake) === J({ ...intakeOf(base), feed: 'pollen' }) && intakeOf(fed).kind === 'ramp' && side.setup.foundMotion!.intake!.kind === 'siderollers' &&
+          later.setup.foundMotion!.intake!.kind === 'siderollers' && back.setup.foundMotion!.intake!.kind === 'sweeper' &&
+          intakeOf(turned).kind === 'ramp' && turned.setup.foundMotion!.intake!.kind === 'siderollers' && me.chosenIntake(turned)?.kind === 'siderollers',
+        J([intakeOf(gone), fed.setup.foundMotion!.intake, back.setup.foundMotion!.intake, turned.setup.foundMotion!.intake]),
+      );
+      // an Undo whose list is neither its own build's nor followed by one that is: looked for again; carried rows wait for
+      // theirs; the list a failed search left stands
+      const asked = (ask: object): Doc => ({ ...base, setup: { ...base.setup, foundMotion: { ...base.setup.foundMotion!, ask } } }) as Doc;
+      const s1 = fb.settleUndo(asked({ key: 'a' }), asked({ key: 'b' }), undefined);
+      const s2 = fb.settleUndo(asked({ carried: true, at: 0 }), asked({ key: 'b' }), 'c');
+      const s3 = fb.settleUndo(asked({ key: 'a' }), asked({ key: 'a' }), 'c');
+      const s4 = fb.settleUndo({ ...asked({ key: 'a' }), savedModel: true }, asked({ key: 'b' }), 'c');
+      check('import found I2: a list put back that no search of its build gave is looked for again, carried rows wait for theirs, and the list a step did not change stands, as a saved robot\'s does', s1.look && !s1.doc.carry && !!s2.doc.carry && !s3.look && !s3.doc.carry && !s4.look && !s4.doc.carry);
+      const src = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8');
+      check(
+        'import found I1/I2: the editor searches with the build as chosen (`chosenSpec`) and settles every Undo and Redo (`settleUndo`) (source pin)',
+        /buildSpec\(\{ \.\.\.d, spec: chosenSpec\(d\), setup: f\.setup, mech: f\.have \}, mF\)/.test(src) && /noted === COPY\.motionRampIntake && !groups\.some/.test(readFileSync('src/robotImport/ui/MotionPanel.tsx', 'utf8')) && /const s = settleUndo\(r\.doc, cur\.doc,/.test(src) && /setDraft\(\{ \.\.\.cur, doc: s\.doc, history: r\.history \}\);/.test(src),
+      );
+    }
     let bad = 0;
     let firstBad = '';
     for (let q = 0; q < FLY; q++) {
@@ -55978,7 +56123,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       }
       firstBad = `${R.name}: ${await fly(R, seq)}; ${seq.map((o) => `${o[0]}(${o[1]},${o[2]})`).join(' ')}`;
     }
-    check(`import phase 4: ${FLY} seeded sequences with searches in flight (Detail changes, build choices, a launcher switch, Find and edits before an answer lands, answers that fail): what lands is always the current build's list, every part stays placed, no carry is left with nothing running, Save is open at rest and the list then is the build's (no search failed)`, bad === 0, `${bad} failed; ${firstBad}`);
+    check(`import phase 4: ${FLY} seeded sequences with searches in flight (Detail changes, build choices, a launcher switch, Find, Undo, Redo and edits before an answer lands, answers that fail): what lands is always the current build's list, every part stays placed, no carry is left with nothing running, Save is open at rest and the list then is the build's (no search failed)`, bad === 0, `${bad} failed; ${firstBad}`);
   }
   // B4 and B2, the editor's side: a list of another build is looked for again, never a saved robot's or one with no key;
   // a Detail change writes no Detail until its model lands, so a read that failed can be chosen again, and says so
@@ -57105,7 +57250,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     const sh = ml.exitShifted(memo2, 1, 1, 1);
     check('import names: the exit Clear remembers moves with the placements when the frame shifts', J(sh.shooter) === J({ was: { x: 2, y: 3, z: 4 }, set: { x: 8, y: 9, z: 10 } }));
     check('import names: the editor remembers the exit with the move and puts it back on Clear, in one step each (source pin)',
-      /foundMotion: \{ \.\.\.fm, exit: exitMemo\(fm\.exit, d\.mech, patch\) \}/.test(esrc) && /const mech = exitCleared\(d\.setup\.foundMotion\?\.exit, d\.mech\);/.test(esrc) && /\|\| !!exitCleared\(doc\?\.setup\.foundMotion\?\.exit, doc\?\.mech\)/.test(esrc));
+      /foundMotion: \{ \.\.\.fm, exit: exitMemo\(fm\.exit, d\.mech, patch\) \}/.test(esrc) && /const mech = exitCleared\(d\.setup\.foundMotion\?\.exit, d\.mech\);/.test(readFileSync('src/robotImport/ui/foundSearch.ts', 'utf8')) && /update\(clearDoc, \{ label/.test(esrc) && /\|\| !!exitCleared\(doc\?\.setup\.foundMotion\?\.exit, doc\?\.mech\)/.test(esrc));
     // a failed read logs the kind of error only: its sentence can name the file's parts (a refusal lists them)
     check('import names: a failed read logs no message, only the error kind (source pin)',
       /console\.warn\('\[import\] read failed', err instanceof Error \? `\$\{err\.name\}/.test(esrc) && !/console\.warn\('\[import\] read failed', err\)/.test(esrc));

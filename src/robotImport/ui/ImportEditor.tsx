@@ -42,6 +42,7 @@ import {
   rectangleWheels,
   buildFromCad,
   buildReadPlacements,
+  buildReread,
   deleteBodies,
   frameMoved,
   floatingOffer,
@@ -111,10 +112,10 @@ import { MechanismsStep } from './MechanismsStep';
 import { ModelStep } from './ModelStep';
 import { MotionPanel, type PickTarget, type ShotKey } from './MotionPanel';
 import { addMotionRow, carryAims, editMotion, flipAim, flipFixedYaw, exitCleared, exitFromRobot, exitMemo, exitToRobot, exitPatch, exitWhich, followRow, partCentre, pickHingePin, rememberAims, setAim, setFixedYaw, SHOT_EDIT, shotArrows, turretAimFor, turretShotDeg, withMotionAdded, hiddenOn, hideMore, NO_HIDDEN, type HiddenParts, type TurretAim } from './motionList';
-import { anyEdits, axlePatch, canonRows, editHood, edits, hoodEdited, linePatch, pickHood, rampBack, rampOnRestore, isolateHidden, resetHood, tidyEdits, trustOf, type Trust } from './motionEdits';
+import { anyEdits, axlePatch, canonRows, chosenSpec, editHood, edits, hoodEdited, linePatch, pickHood, isolateHidden, resetHood, tidyEdits, trustOf, type Trust } from './motionEdits';
 import { partEntries, partState, type PartState } from './partsModel';
 import { cameHome, carryDetail, detailMap, mapBodies, parkedParts, readOf, type DetailRead } from './detailCarry';
-import { basisIn, basisKey, buildKey, findKey, foundBasis, foundBehind, foundOf, keptReads, landFailed, landFound, seekFound, tidied, tidyTrust, withTrust, type Ask, type MotionAnswer, type SeekIO } from './foundSearch';
+import { basisIn, basisKey, buildKey, clearDoc, findKey, foundBasis, foundBehind, foundOf, hashOf, keptReads, kindDoc, landFailed, landFound, restoredDoc, seekFound, settleUndo, specDoc, tidied, tidyTrust, trustDoc, withTrust, type Ask, type MotionAnswer, type SeekIO } from './foundSearch';
 import { TunePanel } from './TunePanel';
 import { driveTuneFields, mechTuneFields } from './tuneFields';
 import { PreviewPane } from './PreviewPane';
@@ -1499,7 +1500,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     const m0 = await e.measureFree(mdl, b.setup);
     const f = basisIn(b, [m0.sourceToModel[12], m0.sourceToModel[13], m0.sourceToModel[14]]);
     const mF = f.setup.wheels ? await e.measureFree(mdl, f.setup) : m0;
-    const spec0 = buildSpec({ ...d, setup: f.setup, mech: f.have }, mF).spec;
+    const spec0 = buildSpec({ ...d, spec: chosenSpec(d), setup: f.setup, mech: f.have }, mF).spec;
     const mech = defaultMechFor(game, spec0, mF.origin, f.have);
     const motors = mdl.motorNames?.filter((x) => drivePartNamed(x.name));
     const search: MotionSearch = {
@@ -1518,8 +1519,14 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       ...(d.setup.solids?.length ? { solids: d.setup.solids } : {}),
       ...(motors?.length ? { motors } : {}),
     };
-    return { key: findKey(f.setup, search), setup: f.setup, search };
+    const key = findKey(f.setup, search);
+    let of = keys.current.get(mdl);
+    if (!of) keys.current.set(mdl, (of = new Map()));
+    of.set(hashOf(basisKey(d)), key);
+    return { key, setup: f.setup, search };
   };
+  /** each model's search keys worked out so far, by the document's basis: an Undo reads its own at once (`settleUndo`) */
+  const keys = useRef(new WeakMap<PreparedModel, Map<string, string>>());
   /** each model's answers by key (`findKey`): the list as found is a function of it. A search that failed leaves none */
   const answers = useRef(new WeakMap<PreparedModel, Map<string, Promise<MotionAnswer> | MotionAnswer>>());
   /**
@@ -1601,8 +1608,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         const cad = f?.kind === 'build' ? f.cad : null;
         update((d) => {
           if (!d.cadReread || !current(d)) return d;
-          const r = cad ? buildFromCad(game, d.spec, cad) : null;
-          return { ...d, cadReread: undefined, ...(r ? buildReadPlacements(r, frame) : {}) };
+          return buildReread(game, d, cad, frame);
         }, 'auto');
       });
       return;
@@ -1672,7 +1678,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
           // in the one key order (`canonRow`), as every later search lands, so Clear gives these rows byte for byte.
           // A search with no edits: its rows are the list as found
           const motion = canonRows(f.motion);
-          const setup: ImportSetup = { ...d.setup, motion, motionFinder: MOTION_FINDER, hood: f.hood, drive, foundMotion: foundOf(motion, d.spec, f.hood, x) };
+          const setup: ImportSetup = { ...d.setup, motion, motionFinder: MOTION_FINDER, hood: f.hood, drive, foundMotion: foundOf(motion, d, f.hood, x) };
           const next: EditorDoc = { ...d, ...(named && motor ? { cadMotor: motorKey(motor) } : {}), setup };
           // the drive read off the model is a build choice like any other: another key is another search
           return basisKey(next) === basisKey(d) ? next : { ...next, carry: true };
@@ -1687,8 +1693,11 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   // lands under the player's edits (`foundBehind`). Each build once: a search that failed waits for Find
   const followed = useRef<{ model: unknown; build: string } | null>(null);
   useEffect(() => {
-    if (!doc || !model || !normalised || measuring || finding || phase || doc.carry || doc.savedModel || !doc.setup.foundMotion?.ask) return;
+    if (!doc || !model) return;
     const build = buildKey(doc);
+    // left while a search runs, a build is looked at again on coming back to it (a drivetrain changed there and back)
+    if (followed.current?.model === model && followed.current.build !== build) followed.current = { model, build: '' };
+    if (!normalised || measuring || finding || phase || doc.carry || doc.savedModel || !doc.setup.foundMotion?.ask) return;
     if (followed.current?.model !== model) followed.current = { model, build };
     if (followed.current.build === build) return;
     // a value typed or dragged is one search
@@ -1720,15 +1729,12 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const setTrust = (step: (t: Trust) => Trust | null, edit: Parameters<typeof update>[1]): void => {
     update((d) => {
       const next = step(trustOf(d.setup));
-      if (!next) return d;
-      // the last hand-made ramp gone (reset, removed): the intake it replaced comes back (`rampBack`)
-      const back = rampBack(d.spec, d.setup.motion ?? [], next.motion);
-      return { ...d, ...(back ? { spec: { ...d.spec, ...back } } : {}), setup: withTrust(d.setup, next) };
+      return next ? trustDoc(d, next) : d;
     }, edit);
   };
   /** a search's rows landing on rows it was asked with (`edits.land`): removed rows found again are taken out again */
   const landed = (d: EditorDoc, rows: MotionGroup[], free: MotionAnswer, x: Ask, hood: HoodSetup | undefined): ImportSetup =>
-    tidyTrust(withTrust(d.setup, tidyEdits(edits.land(trustOf(d.setup), rows, foundOf(free.motion, d.spec, free.hood, x), hood))));
+    tidyTrust(withTrust(d.setup, tidyEdits(edits.land(trustOf(d.setup), rows, foundOf(free.motion, d, free.hood, x), hood))));
   const motionName = (i: number): string => lowerFirst(motionNames(motion ?? [])[i] ?? '');
   /** Remove on a row: a found one is kept to stay removed (`removeRow`), an added one just goes */
   const removeMotionPart = (i: number): boolean => {
@@ -1750,14 +1756,9 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const restoreMotionPart = (k: number): number | null => {
     const removedRows = doc?.setup.removedRows;
     if (!removedRows?.[k] || !motion || !doc) return null;
-    const r = edits.restore(trustOf(doc.setup), k);
-    const label = { label: COPY.edits.restoreMoving(lowerFirst(COPY.motionRole(removedRows[k].row.role, removedRows[k].row.corner))) };
     // a hand-made ramp brings its ramp intake back in the same step (`rampOnRestore`)
-    const ramp = built ? rampOnRestore(game, built.spec, r.t.motion, r.index) : null;
-    if (ramp?.spec) {
-      const patch = ramp.spec;
-      update((d) => ({ ...d, spec: { ...d.spec, ...patch }, setup: withTrust(d.setup, edits.set(r.t, { motion: ramp.motion })) }), label);
-    } else setTrust(() => r.t, label);
+    const r = restoredDoc(game, doc, built?.spec ?? doc.spec, k);
+    update((d) => restoredDoc(game, d, built?.spec ?? d.spec, k).doc, { label: COPY.edits.restoreMoving(lowerFirst(COPY.motionRole(removedRows[k].row.role, removedRows[k].row.corner))) });
     return r.index;
   };
   /** Restore on the parts set still: a search may find them again */
@@ -1767,25 +1768,13 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     if (!built || !motion?.[i]) return;
     const spec = built.spec;
     // a hand-made ramp changed to another kind: the intake it replaced comes back in the same step (`rampBack`)
-    update((d) => {
-      const r = edits.kind(game, spec, trustOf(d.setup), i, role);
-      const patch = r.spec ?? rampBack(d.spec, d.setup.motion ?? [], r.t.motion);
-      return { ...d, ...(patch ? { spec: { ...d.spec, ...patch } } : {}), setup: withTrust(d.setup, r.t) };
-    }, { label: COPY.edits.kind(motionName(i)) });
+    update((d) => kindDoc(game, d, spec, i, role), { label: COPY.edits.kind(motionName(i)) });
   };
   /** Clear, once confirmed: back to what was found, every edit in ONE undo step (`clearEdits`) */
   const clearMotionEdits = (): void => {
     setActiveMotion(null);
     setOpenShot(null);
-    // with the list as found: it, and the intake found with it; without one, the intake a hand-made ramp replaced
-    update((d) => {
-      const t = edits.clear(trustOf(d.setup));
-      const intake = d.setup.foundMotion?.intake;
-      const back = intake && d.spec.bbMech ? { bbMech: { ...d.spec.bbMech, intake } } : rampBack(d.spec, d.setup.motion ?? [], t.motion);
-      // ...and the exit point moved on this step, unless it was moved since on Mechanisms (`exitCleared`)
-      const mech = exitCleared(d.setup.foundMotion?.exit, d.mech);
-      return { ...d, ...(back ? { spec: { ...d.spec, ...back } } : {}), ...(mech ? { mech } : {}), setup: withTrust(d.setup, t) };
-    }, { label: COPY.edits.clearMoving });
+    update(clearDoc, { label: COPY.edits.clearMoving });
   };
   /** Find moving parts: every row the player has not touched goes, and is looked for again, one undo step. Edited
    *  meanwhile, the list as found lands under the rows as they are (`landFound`) */
@@ -1809,16 +1798,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
    *  (`launcherSwitch`): they land on the same undo step, unless the launcher was switched back meanwhile */
   const editSpec = (patch: Partial<RobotSpec>): void => {
     const sw = built ? launcherSwitch(game, built.spec, { ...built.spec, ...patch }, motion, doc?.setup.removedRows) : null;
-    update((d) => {
-      const spec = { ...d.spec, ...patch };
-      // the intake picked on Mechanisms is the one Clear edits keeps
-      const fm = d.setup.foundMotion;
-      const intake = spec.bbMech?.intake;
-      let setup = fm && intake && JSON.stringify(intake) !== JSON.stringify(d.spec.bbMech?.intake) ? { ...d.setup, foundMotion: { ...fm, intake } } : d.setup;
-      // the list as found is the other count's until the search lands
-      if (sw && setup.foundMotion && setup.foundMotion.ask?.twin === undefined) setup = { ...setup, foundMotion: { ...setup.foundMotion, ask: { ...setup.foundMotion.ask, twin: !sw.twin } } };
-      return { ...d, spec, setup };
-    }, { label: COPY.edits.mechanisms, key: `spec:${Object.keys(patch).sort().join()}` });
+    update((d) => specDoc(d, patch, sw?.twin), { label: COPY.edits.mechanisms, key: `spec:${Object.keys(patch).sort().join()}` });
     // carried rows wait for a search already: it is asked with the new count (`seekFound`)
     if (!sw || draftRef.current?.doc.carry) return;
     const motion0 = motion;
@@ -2158,7 +2138,10 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     if (activeMotion !== null && !r.doc.setup.motion?.[activeMotion]) setActiveMotion(null);
     // the last step either way disables the button pressed, so focus goes to the other one
     if (fromButton && !(dir === 'undo' ? nextUndo(r.history) : nextRedo(r.history))) pendingFocus.current = dir === 'undo' ? 'ri-redo' : 'ri-undo';
-    setDraft({ ...cur, doc: r.doc, history: r.history });
+    // the list as found it puts back is the current one for its own build, or it is not used (`settleUndo`)
+    const s = settleUndo(r.doc, cur.doc, keys.current.get(cur.model as PreparedModel)?.get(hashOf(basisKey(r.doc))), aimMemo.current);
+    if (s.look) followed.current = { model: cur.model, build: '' };
+    setDraft({ ...cur, doc: s.doc, history: r.history });
   };
   const historyKeys = useRef(stepHistory);
   historyKeys.current = stepHistory;
