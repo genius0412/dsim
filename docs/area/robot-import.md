@@ -2097,7 +2097,9 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     a list. `seekFound` is the one loop every such search runs: it asks for the CURRENT key and lands on the document
     as it is then, so a moving-part edit made meanwhile never discards an answer and a build choice made meanwhile
     is searched next. It ends landed, failed (`landFailed`: one line, Find offered) or with its model gone; a `carry`
-    never waits with nothing running. ⚠️ A landing stamps everything as
+    never waits with nothing running. A build choice made at rest (`buildKey`: drivetrain, wheel, mechanisms) that
+    changes the key starts it too (`foundBehind`), once per build; not on a saved robot, whose list was found on its
+    file and not on its stored mesh (Find looks again there). ⚠️ A landing stamps everything as
     landed, so what the player changed while the search ran is marked theirs first (`ownChanged`): stamped with the
     rest, the edit was put back at the next Detail change. `detailHome` is a memo under that key, written only once a list has landed, so
     a drivetrain changed at the other Detail is not home. Its setup copy stays: the boxes alone give the same choices
@@ -2106,6 +2108,10 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     the fields they changed, the parts they put in and the parts they took out, never the row or its part list whole
     (a row renamed at Light was frozen at Light's parts). Everything else is the new found row's, matched by position
     (`pairFound`, its own kind first); with no counterpart the row stays whole, by its boxes.
+    A part taken out is where the player put it: in a row, a removed row or the still list. One in none of these
+    stays in the removed row that held it, else is its found row's: a landing never sets a part still. A row the
+    player emptied takes a found row only if no other does, and whether it was emptied is asked of it as it was at
+    the Detail where it was (a piece only this Detail has is not one the player left in it).
   - ⚠️ **K3, ONE CANONICAL FORM** for a live row against a found row, on both sides (`sigVal`, `posedFound`): a
     default written out (Flip off, deployed) is the default absent, and a found hinge takes the folded pose its
     stored mesh has (`tidied`, on save and open). So a reopened robot's untouched rows are found, naming one row
@@ -2119,9 +2125,11 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     Remove, Restore and Clear move them with it and no bookkeeping exists; Clear edits leaves none. A thing
     not changed at the other Detail comes back as it was; A -> B -> A with no edit at B gives the setup at A
     back byte for byte (`detailHome`, `cameHome`). A -> B -> C is A -> C for what exists at C but for
-    about one in a hundred random edit sequences, on known causes: coincident copies split between two rows, stacked
+    a few random edit sequences in a thousand, on known causes: coincident copies split between two rows, stacked
     look-alike plates, a hood whose turret was removed, a row tagged edited one way and added the other. There a part
-    can end with the other look-alike or set still.
+    can end with the other look-alike, and an emptied row's order or tag can differ. A found link to a row the player
+    emptied is, after a landing, to the row its parts are in.
+    ⚠️ Clear at a Detail whose list has no hood takes the hood out: a list with a search key looked for one.
   - **Device only.** `was`, the parked things and `detailHome` are editor state and draft; the share writer
     strips them and the share reader drops them (`withoutCarry`), so no share file, room send or stored mesh
     holds them. The smoke test byte-searches a written file for them next to the name checks.
@@ -2681,7 +2689,8 @@ pattern, or `import` reads as a section name). Four steps: Model, Drivetrain, Me
   (`stepAfterReread`, W-3): it is the same file at another detail, so Review stays Review; only a model with
   no footprint goes to the Model step. A new file starts on the Model step.
 - **A FIRST READ THAT FAILS IN THE MEASUREMENT SAYS SO** (`readFailureText`, M3). The sentence is the
-  engine's `ImportError` text, else, when the file read fine and its MEASUREMENT failed,
+  engine's `ImportError` text, else one line naming the Detail when a Detail change failed (`COPY.detailFailed`; the
+  model on screen stays), else, when the file read fine and its MEASUREMENT failed,
   `COPY.readMeasureFailed` ("Couldn’t measure …. Close other tabs and try again, choose Light detail
   (only at Full), or choose another file."), else the generic read failure. Exporting the file again
   cannot fix a measurement failure, so it is never offered. `readModel`'s catch releases the model
@@ -2710,8 +2719,8 @@ pattern, or `import` reads as a section name). Four steps: Model, Drivetrain, Me
     ⚠️ **UNDO KEYS ON THE READ, NEVER ON THE DETAIL NUMBER** (`EditorDoc.readId`, raised by `readModel`
     each time a model lands; `restoreDoc`). A snapshot of another read gets the body-keyed fields of
     the document in memory; one of the same read is restored whole. The Detail is written when the
-    re-read STARTS, so an edit made while it runs holds the new number and the old ids (an undo after
-    landing put the Light rows back into the Full model), and a Detail change with no files (after a
+    new model LANDS (written as the read started, a read that failed left the choice on a Detail not on screen, and
+    choosing it again did nothing), so an edit made while it runs holds the old number and ids, and a Detail change with no files (after a
     test drive) changes the number but not the model. Absent `readId` (an older draft) means no read has
     landed since it was restored. ⚠️ **AN UNDO STEP IS NEVER A NO-OP** (`foldAcrossRead`, applied when a
     re-read lands): every snapshot then belongs to the old read, so a step whose only change was in its

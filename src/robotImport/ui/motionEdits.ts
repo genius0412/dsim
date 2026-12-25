@@ -658,9 +658,10 @@ export function onFound(f: MotionGroup, g: MotionGroup, c: RowChanges): MotionGr
  * its kind, `F` the list. The same parts and kind first; then the same kind, then any, by the share of parts in common
  * (over both), a pair counting only when it holds half of the smaller one's parts (any kind: half of both). One found
  * row to one thing, never one its `not` refuses, never a turret to another kind (whether there is one follows the
- * launcher, not the parts); -1: it has none, and stays the player's whole.
+ * launcher, not the parts); -1: it has none, and stays the player's whole. One the player emptied (`last`) takes only
+ * what no other does: its parts are in another row now.
  */
-export function pairFound(things: readonly { parts: readonly number[]; role?: MotionRole; not?: (f: MotionGroup) => boolean }[], F: readonly MotionGroup[]): number[] {
+export function pairFound(things: readonly { parts: readonly number[]; role?: MotionRole; last?: boolean; not?: (f: MotionGroup) => boolean }[], F: readonly MotionGroup[]): number[] {
   const out = things.map(() => -1);
   const taken = new Set<number>();
   const at = new Map<number, number[]>();
@@ -676,7 +677,7 @@ export function pairFound(things: readonly { parts: readonly number[]; role?: Mo
       const same = F[j].role === t.role;
       if (!same && (F[j].role === 'turret' || t.role === 'turret')) continue;
       if (k * 2 < (same ? Math.min(a, b) : Math.max(a, b))) continue;
-      pairs.push([same ? (k === a && k === b ? 0 : 1) : 2, -k / (a + b - k), i, j]);
+      pairs.push([(same ? (k === a && k === b ? 0 : 1) : 2) + (t.last ? 3 : 0), -k / (a + b - k), i, j]);
     }
   });
   pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || p[3] - q[3]);
@@ -1426,11 +1427,14 @@ export const edits = {
     const recs = t.removedRows ?? [];
     const cs = kept.map((i) => changesOf(t.motion[i], t.motion));
     const rc = recs.map((r) => changesOf(r.row));
-    // the parts found rows hold: a removed row (or one emptied by the player) that was found with them too does not
-    // take that found row (Reset or Find moving parts gave it back)
+    // the parts found rows hold: a removed row that was found with them too does not take that found row (Reset or
+    // Find moving parts gave it back), nor does one the player had emptied before (`take`)
     const foundAgain = new Set(t.motion.flatMap((g) => (searched(g) ? g.bodies : [])));
-    const thing = (g: MotionGroup, c: RowChanges): { parts: number[]; role?: MotionRole } => ({ parts: partsAsFound(g, c), role: c.role });
-    const pairs = pairFound([...kept.map((i, k) => thing(t.motion[i], cs[k])), ...recs.map((r, k) => ({ ...thing(r.row, rc[k]), not: (f: MotionGroup) => f.bodies.every((b) => foundAgain.has(b) || !!r.row.was?.back?.record?.shared?.includes(b)) }))], F);
+    const thing = (g: MotionGroup, c: RowChanges): { parts: number[]; role?: MotionRole; last: boolean } => {
+      const parts = partsAsFound(g, c);
+      return { parts, role: c.role, last: parts.every((b) => c.take.has(b)) };
+    };
+    const pairs = pairFound([...kept.map((i, k) => thing(t.motion[i], cs[k])), ...recs.map((r, k) => ({ ...thing(r.row, rc[k]), not: (f: MotionGroup) => f.bodies.every((b) => foundAgain.has(b) || rc[k].take.has(b) || !!r.row.was?.back?.record?.shared?.includes(b)) }))], F);
     // what the player put somewhere: in a row (the first says), or still (unless a row holds it)
     const claim = new Map<number, number>();
     kept.forEach((i, k) => (pairs[k] < 0 ? t.motion[i].bodies : cs[k].add).forEach((b) => claim.has(b) || claim.set(b, k)));
@@ -1476,7 +1480,9 @@ export const edits = {
     F.forEach((f, j) => {
       const k = at.get(j);
       if (k !== undefined) {
-        const bodies = f.bodies.filter((b) => cs[k].take.has(b) && foundAgain.has(b) && free(b, -1));
+        // a part taken out is in the row the player put it in, still, or removed; one in none of those was put in a
+        // row that is the found one now: asked of the changes, so a part with no body at the Detail left counts too
+        const bodies = f.bodies.filter((b) => cs[k].take.has(b) && free(b, -1));
         if (!bodies.length) return;
         if (!out[k].bodies.length) at.set(j, out.length);
         rest.push(j);
@@ -1488,6 +1494,40 @@ export const edits = {
       if (f.bodies.length && !bodies.length) return;
       if (rec !== undefined) given.set(out.length, rec);
       at.set(j, out.length);
+      rest.push(j);
+      out.push({ ...f, found: true, bodies });
+    });
+    // A PART NOBODY PLACED IS NEVER SET STILL (only the player does that): with the removed rows matched, a found part no
+    // row, no removed row and not the still list has stays in the removed row that held it, else with its found row
+    const asRec = (r: RemovedRow, k: number, add: readonly number[]): RemovedRow => {
+      const j = pairs[kept.length + k];
+      if (j < 0 || (r.row.found && !add.length)) return r;
+      const c = add.length ? { ...rc[k], add: new Set([...rc[k].add, ...add]) } : rc[k];
+      const row: MotionGroup = { ...onFound(F[j], r.row, c), ...(r.row.follows ? { follows: r.row.follows } : {}), ...(r.row.rideOn !== undefined ? { rideOn: r.row.rideOn } : {}) };
+      const fa = Object.fromEntries(Object.entries(r.row.foundAs ?? {}).filter(([key]) => key === 'follows' || key === 'rideOn'));
+      return { ...r, row: canonRow({ ...row, ...(r.row.found ? { found: undefined } : {}), foundAs: sortFoundAs({ ...row.foundAs, ...fa }) }) };
+    };
+    const recNow = recs.map((r, k) => asRec(r, k, []));
+    const placed = new Set([
+      ...out.flatMap((g, i) => (given.has(i) ? [] : g.bodies)),
+      ...recNow.flatMap((r, k) => (r.row.found && pairs[kept.length + k] >= 0 ? F[pairs[kept.length + k]].bodies : r.row.bodies)),
+      ...still,
+    ]);
+    const lone = new Set(F.flatMap((f) => f.bodies).filter((b) => !placed.has(b)));
+    const removedRows = recNow.map((r, k) => {
+      const add = pairs[kept.length + k] < 0 ? [] : recs[k].row.bodies.filter((b) => lone.has(b));
+      add.forEach((b) => lone.delete(b));
+      return add.length ? asRec(recs[k], k, add) : r;
+    });
+    F.forEach((f, j) => {
+      const bodies = f.bodies.filter((b) => lone.has(b));
+      if (!bodies.length) return;
+      const i = at.get(j);
+      if (i !== undefined && i >= kept.length && !given.has(i)) {
+        out[i] = { ...out[i], bodies: f.bodies.filter((b) => lone.has(b) || out[i].bodies.includes(b)) };
+        return;
+      }
+      if (i === undefined || !out[i].bodies.length || given.has(i)) at.set(j, out.length);
       rest.push(j);
       out.push({ ...f, found: true, bodies });
     });
@@ -1514,16 +1554,6 @@ export const edits = {
       const i = rest.indexOf(j);
       if (j >= 0 && i >= 0) out[kept.length + i] = canonRow({ ...out[kept.length + i], aimDeg: turned[n].aimDeg });
     });
-    const removedRows = recs.map((r, k) => {
-      const j = pairs[kept.length + k];
-      if (j < 0 || r.row.found) return r;
-      const row: MotionGroup = { ...onFound(F[j], r.row, rc[k]), ...(r.row.follows ? { follows: r.row.follows } : {}), ...(r.row.rideOn !== undefined ? { rideOn: r.row.rideOn } : {}) };
-      const fa = Object.fromEntries(Object.entries(r.row.foundAs ?? {}).filter(([key]) => key === 'follows' || key === 'rideOn'));
-      return { ...r, row: canonRow({ ...row, foundAs: sortFoundAs({ ...row.foundAs, ...fa }) }) };
-    });
-    // a part taken out that no row holds now stays out
-    const placed = new Set([...out.flatMap((g) => g.bodies), ...removedRows.flatMap((r) => r.row.bodies)]);
-    for (const c of cs) for (const b of c.take) if (!placed.has(b)) still.add(b);
     const mineHood = t.hood && !t.hood.found ? onFoundHood(found.hood, t.hood) : t.hood;
     // a hood the player took out stays out (`hoodOut`)
     const base: Trust = { ...t, ...(recs.length ? { removedRows } : {}), notMoving: sorted([...(t.notMoving ?? []), ...still]), ...(mineHood ? { hood: mineHood } : {}) };
@@ -1565,6 +1595,9 @@ export const edits = {
       delete out.detailHome;
       // the hood found with them, when the list as found has one (a snapshot from before leaves the hood)
       if (t.foundMotion.hood) out.hood = { ...t.foundMotion.hood };
+      // a list with its search noted (`key`) looked for one, so there is none here (on its way to another Detail, the search
+      // brings it)
+      else if (t.foundMotion.ask?.carried || t.foundMotion.ask?.key !== undefined) delete out.hood;
       // the exit point it put back (`exitCleared`, the caller's) is no longer an edit to remember
       if (t.foundMotion.exit) {
         const { exit: _exit, ...fm } = t.foundMotion;

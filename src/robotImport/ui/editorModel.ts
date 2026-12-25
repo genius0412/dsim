@@ -287,8 +287,9 @@ export function frontAssumed(doc: Pick<EditorDoc, 'detected' | 'savedModel' | 's
  * failure was the MEASUREMENT of a model that read fine (`measuring`), a sentence of its own, since
  * exporting the file again cannot change that (RI-03); else the generic read failure.
  */
-export function readFailureText(err: unknown, measuring: boolean, name: string, full: boolean): string {
+export function readFailureText(err: unknown, measuring: boolean, name: string, full: boolean, reread = false): string {
   if (err instanceof Error && err.name === 'ImportError') return err.message;
+  if (reread) return COPY.detailFailed(full);
   return measuring ? COPY.readMeasureFailed(name, full) : `Couldn’t read ${name}. Export it again and retry.`;
 }
 

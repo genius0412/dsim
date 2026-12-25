@@ -1011,8 +1011,10 @@ function carryRecord(rec: RemovedRow, ctx: CarryCtx, live: ReadonlySet<number>):
     return { ...o, row: canonRow({ ...o.row, was: { ...(was ?? { from: [] }), mine: mineFrom(asRow(r.refs)), back: { record: { exact, ...(r.refs.shared?.length ? { shared: r.refs.shared } : {}), links } } } }) };
   };
   if (r.home) return noted(asRecOf(r.home), r.was, true);
-  // none of its parts is here: parked whole (a row the player emptied held none, and is carried empty)
-  const held = rec.row.bodies.length || (rec.row.was as CarryWas<RecordRefs | RowRefs> | undefined)?.parked?.some((p) => asRow(p.refs).bodies.length);
+  // none of its parts is here: parked whole (a row the player emptied held none, and is carried empty: asked of it as
+  // it was where it was last changed, since a piece only this Detail has is not one the player left in it)
+  const asked = r.base ? asRecOf(r.base).row : rec.row;
+  const held = asked.bodies.length || (asked.was as CarryWas<RecordRefs | RowRefs> | undefined)?.parked?.some((p) => asRow(p.refs).bodies.length);
   if (!r.refs.row.bodies.length && held) return null;
   return noted(withRecordRefs(r.base ? asRecOf(r.base) : rec, r.refs), r.was, false);
 }

@@ -256,6 +256,8 @@ export const COPY = {
   shareTooBig: (name: string) => `Couldn’t open ${name}. It is larger than any robot file DSIM saves. Export it again from DSIM.`,
   /** an error shown over a model that is still loaded (a failed Replace, a refused file): the model stays usable */
   dismiss: 'Dismiss',
+  /** a Detail change that failed: the model on screen, and its Detail, stay */
+  detailFailed: (full: boolean) => `Couldn’t read the file at ${full ? 'Full' : 'Light'} detail. Try again.`,
   /** the model never measured (a restored draft, or a setting the measurement cannot take) */
   /** a NEW file whose first measurement threw: the file read fine, so exporting it again cannot help */
   readMeasureFailed: (name: string, full: boolean) =>

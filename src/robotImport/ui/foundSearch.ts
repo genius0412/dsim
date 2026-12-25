@@ -219,6 +219,19 @@ export function landFound(d0: EditorDoc, free: MotionAnswer, x: Ask, aims: reado
 /** the search failed: the rows and the list stay as they are, and nothing waits */
 export const landFailed = (d: EditorDoc): EditorDoc => ({ ...withoutCarry(d), setup: { ...d.setup, motionFinder: MOTION_FINDER } });
 
+/**
+ * THE LIST AS FOUND IS AN OLDER BUILD'S: `key` is the document's own search now, and the list answers another. The editor
+ * asks this at rest after a build choice (`buildKey`), and looks again. A saved robot's
+ * list was found on its file, not on the mesh it is opened from, so there is nothing to compare; Find looks again there.
+ */
+export const foundBehind = (d: EditorDoc, key: string): boolean => {
+  const was = d.setup.foundMotion?.ask?.key;
+  return !d.savedModel && d.setup.motion !== undefined && was !== undefined && was !== key;
+};
+
+/** the build choices: the drivetrain, its wheels, the mechanisms */
+export const buildKey = (d: EditorDoc): string => JSON.stringify([d.setup.drive.drivetrain, d.setup.drive.wheel, { ...d.spec, name: '', teamName: '' }]);
+
 /** the setup with the one pass over it (`tidyEdits`): a robot opened, and one about to be stored, has its list as found
  *  in the pose of its mesh and its tags from it (K3); one with no list as found is as it was */
 export const tidied = (s: ImportSetup): ImportSetup => (s.foundMotion && s.motion ? withTrust(s, tidyEdits(trustOf(s))) : s);

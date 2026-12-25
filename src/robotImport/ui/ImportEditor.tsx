@@ -114,7 +114,7 @@ import { addMotionRow, carryAims, editMotion, flipAim, flipFixedYaw, exitCleared
 import { anyEdits, axlePatch, canonRows, editHood, edits, hoodEdited, linePatch, pickHood, rampBack, rampOnRestore, isolateHidden, resetHood, tidyEdits, trustOf, type Trust } from './motionEdits';
 import { partEntries, partState, type PartState } from './partsModel';
 import { cameHome, carryDetail, detailMap, mapBodies, parkedParts, readOf, type DetailRead } from './detailCarry';
-import { basisIn, basisKey, findKey, foundBasis, foundOf, keptReads, landFailed, landFound, seekFound, tidied, tidyTrust, withTrust, type Ask, type MotionAnswer, type SeekIO } from './foundSearch';
+import { basisIn, basisKey, buildKey, findKey, foundBasis, foundBehind, foundOf, keptReads, landFailed, landFound, seekFound, tidied, tidyTrust, withTrust, type Ask, type MotionAnswer, type SeekIO } from './foundSearch';
 import { TunePanel } from './TunePanel';
 import { driveTuneFields, mechTuneFields } from './tuneFields';
 import { PreviewPane } from './PreviewPane';
@@ -722,7 +722,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         // a measurement that threw is not the file's fault and exporting it again cannot change it (RI-03): it
         // gets a sentence of its own, with what can help (memory is the usual cause)
         const budget = opts.setup?.triBudget ?? draftRef.current?.doc.setup.triBudget ?? defaultImportSetup().triBudget;
-        const msg = readFailureText(err, measuring, name, isFullDetail(budget));
+        const msg = readFailureText(err, measuring, name, isFullDetail(budget), opts.keepHistory);
         // the reader that did not load (a dropped connection) is worth another go; a file it could
         // not read is not, and its sentence already says what to export instead
         const retry = err instanceof Error && (err as { code?: string }).code === 'step-reader';
@@ -1430,8 +1430,9 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const onDetail = (budget: number): void => {
     if (!doc || doc.savedModel || budget === doc.setup.triBudget) return;
     const files = sourceFiles.current;
-    update((d) => ({ ...d, setup: { ...d.setup, triBudget: budget } }), 'auto');
-    if (!files) return;
+    // with no file it is the next read's. Else the setup keeps the Detail of the model on screen until the new one
+    // lands: a read that fails or is stopped leaves the choice there, and choosing again reads again
+    if (!files) return update((d) => ({ ...d, setup: { ...d.setup, triBudget: budget } }), 'auto');
     // the model lands on the document as it is THEN, placements, front and edits made during the read included
     const setup = setupForReread(doc.setup, budget);
     void readModel(files, { setup, keepHistory: true });
@@ -1682,6 +1683,29 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.setup.motion, doc?.setup.motionFinder, normalised, measuring, baseWheels, doc?.mech, doc?.cadBuild, doc?.cadReread, doc?.carry, seekAgain]);
+  // A BUILD CHOICE CHANGES THE LIST AS FOUND (K1): made at rest, it is looked for again, as a launcher switch is, and
+  // lands under the player's edits (`foundBehind`). Each build once: a search that failed waits for Find
+  const followed = useRef<{ model: unknown; build: string } | null>(null);
+  useEffect(() => {
+    if (!doc || !model || !normalised || measuring || finding || phase || doc.carry || doc.savedModel || !doc.setup.foundMotion?.ask) return;
+    const build = buildKey(doc);
+    if (followed.current?.model !== model) followed.current = { model, build };
+    if (followed.current.build === build) return;
+    // a value typed or dragged is one search
+    const t = window.setTimeout(() => {
+      void foundInputs(doc, model as PreparedModel).then(
+        (x) => {
+          const cur = draftRef.current;
+          if (!x || running.current || cur?.model !== model || cur.doc.carry || buildKey(cur.doc) !== build) return;
+          followed.current = { model, build };
+          if (foundBehind(cur.doc, x.key)) void seek({ land: (_d, free, y) => update((d) => landFound(d, free, y, aimMemo.current), 'auto') });
+        },
+        () => (followed.current = { model, build }),
+      );
+    }, 400);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, model, normalised, measuring, finding, phase]);
   /** a moving parts edit, named by the row it added, removed or changed */
   const setMotion = (next: MotionGroup[]): void => {
     const prev = motion ?? [];
