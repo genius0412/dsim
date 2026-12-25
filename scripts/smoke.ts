@@ -39758,7 +39758,7 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
     check('visuals/room: ⚠️ the viewer receives the owner’s picture byte for byte', same(assemble(s, 'b', 'a', 'top'), png));
     check('visuals/room: ...and the watcher, who did not ask, received no chunk', s.w.filter((m) => m.t === 'visualChunk').length === 0);
     room.onMessage('w', { t: 'visualGet', owner: 'a', id: ID, kind: 'top' });
-    await sleepMs(250);
+    for (let waited = 0; waited < 3000 && !same(assemble(s, 'w', 'a', 'top'), png); waited += 50) await sleepMs(50); // as above
     check('visuals/room: a watcher can ask, and gets it identical', same(assemble(s, 'w', 'a', 'top'), png));
     // a client attaching later is greeted
     room.addSpectator(mk(s, 'w2', PROTO.CLIENT_CAPS, DEFAULT_SPEC));
