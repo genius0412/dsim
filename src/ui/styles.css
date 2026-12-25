@@ -2467,6 +2467,12 @@ button {
 .resx-notes p {
   margin: 0;
 }
+/* one note on its own reads level with the buttons beside it, not with their top edge */
+@media (min-aspect-ratio: 1/1) {
+  .resx-notes > p:first-child:is(:only-child, :has(+ .resx-reports:empty:last-child)) {
+    margin-top: var(--resx-u);
+  }
+}
 .resx-notes .resx-void {
   font-weight: 700;
   color: var(--ds-ink);
