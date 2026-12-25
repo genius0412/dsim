@@ -290,7 +290,7 @@ THE MENU STAGE). Everything it decides is DOM-free (`src/auto/library.ts`, `src/
   "It ends" / "These end" (`countOf`, `planVerdict`, `warningsFact`).
 - **THE COMMAND LIST IS OPEN FOR AN EMPTY LIBRARY** (DSIM-8) and sits under the Play switch otherwise,
   not below everything, so it is found. Deleting the last auto opens it again.
-- **THE PRE-MATCH CARD SHOWS THE AUTO AS A ROW, AND SAYS WHAT WILL NOT RUN** (W4-D13): an `AUTO`
+- **THE PRE-MATCH CARD SHOWS THE AUTO AS A ROW, AND SAYS WHAT WILL NOT RUN** (W4-D13): an `Auto`
   label and the routine's name, `Manual` when none is seated, or `Off` when the seat refused it (`autoPreValue`); no row at all where a
   build or mode cannot seat one. `GameAutoStatus` carries `unsupported`
   (commands DSIM does not run), `unsupportedConditions` and `notOnRobot`, told apart in
@@ -304,7 +304,7 @@ THE MENU STAGE). Everything it decides is DOM-free (`src/auto/library.ts`, `src/
   that auto starts…" (`SoloSetup.tsx`, `useActiveAutoName`). A picked start used to be ignored with
   nothing said. `saveAutoLibrary` fires `AUTO_LIBRARY_CHANGED` on `window` so that note follows the
   panel's switch; another tab's write arrives as `storage`.
-- **THE BUTTON IS RESET** (W4-D14): the HUD button, the pre-match hint ("R · reset") and this panel's
+- **THE BUTTON IS RESET** (W4-D14): the HUD button, the start card's button and this panel's
   help line all say RESET. RESTART was tried and is 14px wider, which pushed the sponsor chip off a
   360px phone's HUD row. Controls still names the action Restart (`controlsLayout.ts`).
 

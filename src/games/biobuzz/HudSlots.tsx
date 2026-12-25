@@ -509,7 +509,7 @@ export function BiobuzzScoreBar({ hud }: GameHudProps) {
  * the count rows gone there is no such pair left to explain.
  *
  * ── THERE IS NO TOTAL ROW HERE, DELIBERATELY ────────────────────────────────
- * Both consumers append their own (`Results.tsx`'s `.resx-total`, off the shared
+ * Both consumers append their own (`Results.tsx`'s Total row, off the shared
  * `ScoreBreakdown.total`), so a second one would print the number twice — and would DISAGREE
  * with it on a VOIDED match, where the shared row reads 0 over a full breakdown on purpose.
  * PENALTIES is therefore the last section and the screen's own TOTAL closes the table.
@@ -534,11 +534,11 @@ export function biobuzzResultsRows(hud: HudSnapshot): readonly ResultsSection[] 
   const row = (label: string, k: keyof BbAllianceScore) =>
     [label, n(f?.score[me], k), n(f?.score[opp], k)] as const;
   return [
-    ['AUTONOMOUS', [row('LEAVE', 'leave'), row('PARK', 'parkAuto')]],
-    ['HIVE', [row('TIPS', 'tipPts'), row('Up CELL contents', 'cellPts')]],
-    ['FLOWER', [row('OWNED FLOWER', 'ownedPts'), row('Bottom NECTAR Bonus', 'bottomPts')]],
-    ['GARDEN', [row('GARDEN', 'gardenPts')]],
-    ['END OF MATCH', [row('PARK', 'parkTele')]],
+    ['AUTONOMOUS', [row('Leave', 'leave'), row('Park', 'parkAuto')]],
+    ['HIVE', [row('Tips', 'tipPts'), row('Up CELL contents', 'cellPts')]],
+    ['FLOWER', [row('Owned FLOWER', 'ownedPts'), row('Bottom NECTAR bonus', 'bottomPts')]],
+    ['GARDEN', [row('Garden', 'gardenPts')]],
+    ['END OF MATCH', [row('Park', 'parkTele')]],
     // points AWARDED to each alliance, i.e. earned from the OPPONENT's violations — the same
     // direction the shared breakdown prints, so the two reconcile against their totals.
     ['PENALTIES', [row('Fouls awarded', 'foul')]],

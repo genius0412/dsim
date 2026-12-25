@@ -200,12 +200,10 @@ share the same padding**, so the panel does not jump height when data lands.
   Capping only the duration makes an infinite animation loop faster, not stop.
 - No animation on first paint of a list or panel. A screen fade is not one: it fades the whole
   screen once, never its rows in turn.
-- **Named exception: the results reveal** (`Results.tsx`, the `.resx-*` keyframes in
-  `styles.css`; design review 06-14). Its sections and rows land in sequence on first paint
-  because the order carries information: the breakdown before the totals, the totals before
-  the verdict. The allowance is the stagger, not the style. It settles on ease-out and never
-  scales past 1 (the old overshoot and `brightness()` punches are gone), and under
-  `prefers-reduced-motion` every element is one short cross-fade with the sting removed.
+- **Named exception: the results reveal** (`Results.tsx`; design review 06-14). Its values count up
+  section by section on first paint because the order carries information: the breakdown before the
+  totals, the totals before the verdict. The allowance is the stagger, not the style: nothing moves
+  or scales, and under `prefers-reduced-motion` every value is there at once.
 
 ## 8. Copy
 

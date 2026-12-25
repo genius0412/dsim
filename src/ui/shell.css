@@ -186,7 +186,7 @@
 
   /* ---- THE THREE REWARD HUES — one job each, all CATEGORY 2 (fills with fixed ink) ----
        --ds-gold          SUPPORTER. Paid for. The ♥ badge and its membership surfaces.
-       --ds-podium-*      PLACED. A ranked podium, and a WORLD RECORD on the results stage.
+       --ds-podium-*      PLACED. A ranked podium, and a WORLD RECORD on the results.
        --ds-award         EARNED from the season ledger: the award hexagon, a title chip,
                           the record-holder ribbon, the claim dialog's record tier.
      Two golds 5° apart used to sit side by side with the WR banner in the SUPPORTER one, so
@@ -275,10 +275,9 @@
   --ds-on-field-dim: #b9beb8;
   --ds-on-field-accent: #5fb597;
   --ds-on-field-accent-ink: #10241b; /* ink ON an --ds-on-field-accent fill (6.6:1); category 3 too */
-  /* the full-screen RESULTS SCREEN's own backdrop (`src/ui/Results.tsx`) — a broadcast
-     scoreboard, same doctrine as the field: fixed, deliberately absent from the dark
-     block below. Its own shade (not `--ds-mat`'s exact value, which is a TS constant in
-     `src/config.ts`, not a CSS token) so it stays a token the design system actually owns. */
+  /* THE STAGE'S GROUND: the menu stage, a match opening and the loading screen under the 3D view.
+     Fixed like the field, deliberately absent from the dark block below. Its own shade (not
+     `--ds-mat`'s exact value, a TS constant in `src/config.ts`). */
   --ds-stage-bg: #14171c;
   /* SCRIMS — the dark veils laid over the field or the app behind a dialog. Category 3 like
      the stage: dark in BOTH themes, so they live here only. --ds-scrim is the light veil (an

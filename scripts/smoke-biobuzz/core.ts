@@ -364,10 +364,10 @@ export function coreChecks(check: Check): void {
     check(
       'the nine rows, in order',
       labels.join(' | ') ===
-        'LEAVE | PARK | TIPS | Up CELL contents | OWNED FLOWER | Bottom NECTAR Bonus | GARDEN | PARK | Fouls awarded',
+        'Leave | Park | Tips | Up CELL contents | Owned FLOWER | Bottom NECTAR bonus | Garden | Park | Fouls awarded',
       labels.join(' | '),
     );
-    // `label` is the React key and PARK appears in TWO sections, so uniqueness is only ever
+    // `label` is the React key and Park appears in TWO sections, so uniqueness is only ever
     // per-section — each section's own `<tbody key={title}>` in Results.tsx is what holds that.
     for (const [title, rs] of rows?.({ alliance: 'red' } as unknown as HudSnapshot) ?? []) {
       const ls = rs.map(([l]) => l);
@@ -377,7 +377,7 @@ export function coreChecks(check: Check): void {
 
   // ---- the one-panel results banner (the WINNER slot, on a screen with no opponent) ----
   // Every branch here is a product decision about what a finished run was WORTH, and the
-  // whole point of the slot is that the six states are told apart at a glance. A silent
+  // whole point of the slot is that the states are told apart at a glance. A silent
   // collapse — two states printing the same thing, or gold landing on the wrong one — is
   // exactly the failure nobody would notice in a screenshot of one of them.
   section('the one-panel results banner (recordBanner)');
@@ -392,11 +392,10 @@ export function coreChecks(check: Check): void {
       isWR: false,
       ...o,
     });
-    const wr = recordBanner(info({ isWR: true, isPB: true, rank: 1 }), false);
-    const pb = recordBanner(info({ isPB: true, rank: 3 }), false);
-    const plain = recordBanner(info({}), false);
-    const pending = recordBanner(null, false);
-    const practice = recordBanner(null, true);
+    const wr = recordBanner(info({ isWR: true, isPB: true, rank: 1 }));
+    const pb = recordBanner(info({ isPB: true, rank: 3 }));
+    const plain = recordBanner(info({}));
+    const pending = recordBanner(null);
     check('WORLD RECORD takes the gold fill', wr.text === 'WORLD RECORD' && wr.tone === 'gold', `${wr.text} / ${wr.tone}`);
     // a world record is ALWAYS also a personal best, so the order of those two tests is
     // itself the behaviour — read the other way round, a WR would announce itself as a PB.
@@ -406,8 +405,7 @@ export function coreChecks(check: Check): void {
     // blank is RESERVED, not absent: the slot holds its height or the driver row under it
     // jumps when the rank lands. Signed out, alpha and still-computing are all this one.
     check('no rank yet prints nothing at all', pending.text === '', JSON.stringify(pending));
-    check('practice says what it is', practice.text === 'PRACTICE' && practice.tone === 'quiet', `${practice.text} / ${practice.tone}`);
-    const shown = [wr, pb, plain, practice].map((b) => `${b.text}/${b.tone ?? '-'}`);
+    const shown = [wr, pb, plain].map((b) => `${b.text}/${b.tone ?? '-'}`);
     check('no two VISIBLE states print the same banner', new Set(shown).size === shown.length, shown.join(' | '));
   }
 

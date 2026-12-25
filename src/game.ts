@@ -574,6 +574,10 @@ export class GameController {
   private soloSeed = 0;
   /** the setups the current solo world was built from — the recorder needs the same array */
   private soloSetups: RobotSetup[] = [];
+  /** the seats of the match on screen: the room's online, the solo world's own otherwise */
+  getSetups(): readonly RobotSetup[] {
+    return this.session?.setups ?? this.soloSetups;
+  }
   /** records the solo practice run in flight; null when not recording (free drive, or
    *  multiplayer, where the SERVER owns the recording) */
   private recorder: ReplayRecorder | null = null;

@@ -46083,6 +46083,22 @@ function fxImportFixed(): RobotSpec {
     'boot screen: its loading bar holds still under reduced motion',
     /prefers-reduced-motion[\s\S]*\.sh-load span \{\s*animation: none/.test(html),
   );
+  // NO LAYOUT SHIFT WHILE LOADING (owner, 2026-12-25): each of these once moved something
+  check(
+    'boot screen: it names system fonts only, so its words do not move when the app’s font files land',
+    [...html.matchAll(/font-family:([^;]*);/g)].length >= 3 &&
+      [...html.matchAll(/font-family:([^;]*);/g)].every((m) => !/Plus Jakarta|Space Grotesk/.test(m[1])),
+  );
+  const gameSrc = readFileSync('src/ui/GameView.tsx', 'utf8').replace(/\r\n/g, '\n');
+  const gameCss = readFileSync('src/ui/styles.css', 'utf8').replace(/\r\n/g, '\n');
+  check(
+    'loading screen: it stays until the HUD is mounted and the field framed, not only until the loads end',
+    /busy=\{loading \|\| !framed\}/.test(gameSrc),
+  );
+  check(
+    'loading screen: a line’s status word has a fixed column, so “Loading…” to “Ready” moves nothing',
+    /\.game-loading-steps li > span:last-child \{[^}]*flex: 0 0 \d+ch;/.test(gameCss),
+  );
   const arrivals = css.slice(css.indexOf('---- SCREEN ARRIVALS'));
   check(
     'screen fade: ONE token (--ds-dur-screen) is defined, and the arrivals run on it',
@@ -46962,7 +46978,7 @@ function fxImportFixed(): RobotSpec {
     const main = readFileSync('src/main.tsx', 'utf8').replace(/\r\n/g, '\n');
     check(
       '⚠️ boot: a rejected `initPhysics()` is handled — it sets the failure and still mounts',
-      /Promise\.all\(\[initPhysics\(\), lanReady, statusOrTimeout\]\)\.then\(\s*\(\) => \{[\s\S]*?\},[\s\S]*?\(err: unknown\) => \{[\s\S]*?bootFailed = true;\s*bumpBoot\(\);\s*mount\(\);/.test(main),
+      /Promise\.all\(\[initPhysics\(\), lanReady, statusOrTimeout, fontsOrTimeout\]\)\.then\(\s*\(\) => \{[\s\S]*?\},[\s\S]*?\(err: unknown\) => \{[\s\S]*?bootFailed = true;\s*bumpBoot\(\);\s*mount\(\);/.test(main),
       'src/main.tsx — with no handler, mount() never ran and the boot screen stayed up forever',
     );
     check(

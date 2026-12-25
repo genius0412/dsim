@@ -837,6 +837,9 @@ worktree that did it; frame sheets in HANDOFF's 2026-11-02 section).
   appears once, whole. The menu, game
   links and footer are hidden in that look, not removed: they are still what a crawler and a no-JS
   client get, and the sponsor line is a contracted placement.
+  ⚠️ **It names system fonts only**: with the app's families in its list the words jumped 7px when their files
+  landed. And it waits for those two files (`main.tsx`, at most `FONT_HOLD_MS`, 3 s), so Home is never laid
+  out twice.
 - **A baked-closed build (the alpha) waits on the boot screen for its first access answer**
   (`main.tsx`, `GATE_WAIT_MS` 10 s), so a tester no longer sees "Alpha is closed · Checking your
   account…" on every cold load. An idle `dsim-alpha-primary` took 7.8 s to answer `/api/status`.
@@ -1190,10 +1193,19 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   camera reframes the field around it, so a diagnostic carrying one would change the shot it
   was turned on to measure. Its three ancestors each drew their own corner box and two of them
   landed on something — `?perf=1` over MENU/RESET, the 3D overlay over the event log.
-- **A 3D match opens on the loading screen, never on the 2D field.** `GameController.sceneLoading`
+- **A match opens on the loading screen, never on half a match.** `GameController.sceneLoading`
   is true until the first scene mounts; the 2D pass draws nothing meanwhile and `LoadingScreen`
   (GameView) covers the field and HUD. First load only: a mid-match 2D → 3D switch keeps the 2D
   view until the scene lands.
+  ⚠️ **ONE BOX FROM ITS FIRST FRAME TO ITS LAST (2026-12-25).** Its lines are worked out at mount
+  (`loadLines`: physics, view, other drivers) and only change their status word, in a fixed-width column; a
+  line added when its wait began moved the card 10px. It stays, in both views, until the HUD is mounted and
+  the field has been framed around it (`framed`, two frames), then fades. It used to leave ~240 ms before the
+  first HUD, and over the 2D view it flashed from dark to the light page: `.flat` is that view's themed ground.
+- **THE START CARD** (solo practice, before the countdown; `.pre-card`): the side as a filled band, robot,
+  auto and motif as label and value rows, then START MATCH, MENU and RESET as buttons that carry their key.
+  The mouse can start a match now. The field behind it is not blurred. Free Drive has no card: it is drivable
+  from tick 0.
 - **`data-hud-band` goes on the thing that covers the field, not on its wrapper.** It is on
   `.status-row` (the chips), not on `.status-wrap`, so a panel stacked under the chips cannot
   grow the reserved inset mid-match.
@@ -1469,7 +1481,7 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   surfaces that used to be skipped: the 3D view's scrim (its tokens are parsed from
   `.game-root.view-3d .eventlog` in `styles.css`, so retuning the scrim retunes the check), the
   prediction panel, the server notice, the touch pad's idle labels, the score-bar
-  tips and the replay-video labels, plus the results stage on `--ds-stage-bg`. A new in-match
+  tips and the replay-video labels, and both grounds of the loading screen. A new in-match
   surface gets its pairs there.
   **A pair must be the one that RENDERS.** The Home primary keycap's sub-line was `color-mix(accent-ink 74%,
   transparent)` (4.40:1 in light) while `contrast.mjs` held solid `--ds-accent-ink` for it, so the audit
@@ -1573,38 +1585,28 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   player does not meet the reason there, and the server's own refusal sentence still reaches the bar if
   the press comes another way.
 - **THE RANKED SCREEN OPENS ON YOUR STANDING** (`RankedStanding`, above the 1v1/2v2 pick): the rating for the picked format, its rank, the games it is over and the overall W–L, from the one `fetchUserStats` read, in a box that is RESERVED while the read is in flight and stays empty on failure.
-- ⚠️ **THE RESULTS SCREEN MUST NOT SCROLL (2026-10-10).** `.resx-stage` is `100dvh` and was measured with a real
-  solo match at six sizes: 1920x1080, 1366x768, 1280x720 fit, and 1024x600, 844x390, 390x844 scrolled by 63,
-  320 and 244px. A short or narrow window (`max-height: 640px`, `max-width: 720px`) now lays the SOLO breakdown
-  out in two columns, shrinks the edge inset, and a stacked half is a `22vh` floor, not a `40vh` share; the
-  first five now fit; the short-window rule also drops the eyebrow and sets the breakdown at 2.2u (it needs `.resx-body` in front of `.resx-breakdown`, whose base block sits LATER in the file), which brought **844x390 to fit** (435px to 390). The **VERSUS board is measured too**, with a BIOBUZZ solo match and an AI opponent (the one way to get both alliances onto it without a second driver): it scrolled by 241px at 844x390 and 141px at 390x844, and now fits all six sizes by splitting its value | label | value table into two columns, narrowing the halves to 24% on a short window and letting stacked halves size to their content (a `min-height` floor let the big total spill over the table). 
-  The results ad
-  (`ResultsAd`, a 300x250 in the one column) cost ~264px and scrolled even a 1080p stage, so it mounts only
-  at `min-height: 1180px`; that is inventory traded for the no-scroll rule, and moving it into the alliance
-  panel's empty middle is the way to win it back. To re-measure: **`npm run resultsaudit`** (below).
-- ⚠️ **THE BREAKDOWN SPLITS INTO TWO COLUMNS ONLY WHERE ONE CANNOT FIT (2026-11-04).** The split above
-  started at 640px tall, which is an ordinary laptop browser (1366x768 less the browser's chrome, 1920x1080
-  at 150%). The owner met it there on alpha and read it as a broken screen: two loose columns, headings
-  flush left, FLOWER's second row heading the next column, values nowhere near their alliance panel.
-  Nothing had changed that day; it was the 2026-10-10 layout (`49b4b59c`), never pictured below 768px tall.
-  Now: at 541-640px tall the board stays ONE column at 2.2u (it fits down to ~521px, measured), and the
-  split is `(max-height: 540px), (max-width: 720px), (max-width: 1000px) and (max-height: 600px)` (the
-  last because under ~450px of centre column the actions wrap to two rows). In the split, a section is
-  its own `<tbody>` (`Results.tsx`) with `break-inside: avoid`, so it never breaks across columns; its
-  heading is a block, so it centres over its own rows (as a lone table cell it shrink-wrapped to the left
-  edge); and the line a whole section costs (9 | 6 where loose rows went 8 | 7) is bought back with 2u
-  type, 0.06em rows and 0.5u headings, so 844x390 and 390x844 still fit.
-- **`npm run resultsaudit` (~30s, no build, no server)** renders the real `<Results>` and stylesheets on
-  fixture props (`scripts/results-fixture/`): BIOBUZZ, DECODE and Chain Reaction, versus and one-panel,
-  both themes, at 1920x1080, 1366x768, 1366x625, 1280x600, 1024x600, 844x390 and 390x844, and fails on
-  a scrolling stage, a half off its chip colour, a section broken across columns, a heading off the centre
-  of its rows, two columns where one fits, or a value away from its alliance's edge. It fails 362 ways on
-  `49b4b59c`'s layout. Run it after any change to `Results.tsx` or a `.resx-*` rule; `--shots=DIR`
-  writes a PNG of every board. Not in `npm test`, for `contrast`'s reason.
-- **`.resx-body .resx-breakdown-solo .resx-cat`**, not `.resx-breakdown-solo .resx-cat`, in the split: the
-  base rule of that name (centred, 4em gutters) sits LATER in `styles.css` and won the tie, so the split's
-  solo labels were centred and wrapped to three lines. Any `.resx-*` override in a media block above its
-  base rule needs one more class than the base, for the same reason as the 2.2u rule.
+- **THE RESULTS SCREEN IS A SCORE SHEET (`Results.tsx`, 2026-12-25; owner: "the ugly final result screen").**
+  One layout for solo, record, versus, ranked and LAN, and it THEMES: ground `--ds-bg`, cards `--ds-panel`,
+  only the two alliance fills fixed. Reading order: the outcome as the title, the score card (label, tag,
+  total, drivers and ratings), the breakdown table, one line of notes with the quiet report links, then the
+  actions with the one primary rightmost. MENU is alone at the left and live from the first frame.
+  - ⚠️ **NOTHING MOVES WHEN THE SCORE LANDS.** The sheet is laid out whole while the field settles: seats from
+    `GameController.getSetups()`, `recordRun` from GameView's `recordMode` (the result says it too late), a dash
+    for every value, the tag, the ratings, the notes and the other actions holding their boxes invisibly. A
+    fact that can land late needs a reserved box; `resultsaudit`'s `steady` check compares before and after.
+  - **The section is a row group down the left**, not a heading row over its rows: BIOBUZZ is nine lines, not
+    fifteen, so one column fits every window and there is no two-column breakdown any more. One `<tbody>` per
+    section still, because `key={label}` repeats across sections (BIOBUZZ has Park twice).
+  - Every size is a multiple of `--resx-u`. Landscape puts the table beside the card, portrait under it.
+- ⚠️ **THE RESULTS SCREEN MUST NOT SCROLL (2026-10-10).** It fits every size `resultsaudit` lists, and 375x667;
+  under that a DECODE 2v2 board scrolls. The results ad (`ResultsAd`, a 300x250) mounts only at
+  `min-height: 1180px` and its 264px come out of the unit (`.resx-stage.with-ad`), held from the first frame.
+- **`npm run resultsaudit` (~3 min, no build, no server)** renders the real `<Results>` and stylesheets on
+  fixture props (`scripts/results-fixture/`): the three games, versus, solo and record, ranked, tied,
+  forfeited and waiting, both themes, thirteen sizes. It fails on a scroll, an action off the window or
+  covered, a half off its chip colour, a number out of its panel, a value out of its column, the wrong
+  arrangement, or anything that moves when the score lands. Run it after any change to `Results.tsx` or a
+  `.resx-*` rule; `--shots=DIR` writes a PNG of every board. Not in `npm test`, for `contrast`'s reason.
 - ⚠️ **Breakpoints are literals, repeated across CSS and TS** (18-10: no shared module yet).
   `FriendsPanel.tsx`'s `SQUEEZE` query (`(max-width: 1099px) and (min-width: 901px)`) must
   match `shell.css` by hand — change one, grep for the other.

@@ -113,10 +113,13 @@ function useMinHeight(px: number): boolean {
 }
 
 /** the post-match results ad. Same reasoning as `MenuAd`; separate unit id so
- *  the two can be enabled, priced, and reported on independently. */
-export function ResultsAd() {
+ *  the two can be enabled, priced, and reported on independently. The screen asks
+ *  `useResultsAd` first and holds the box from its first frame, so the unit moves nothing. */
+export function useResultsAd(): boolean {
   const tall = useMinHeight(RESULTS_AD_MIN_HEIGHT_PX);
-  if (!useAdUnitActive('results') || !tall) return null;
+  return useAdUnitActive('results') && tall;
+}
+export function ResultsAd() {
   return (
     <div className="menu-ad">
       <AdSlot unit="results" />

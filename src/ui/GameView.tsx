@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { screenFadeMs } from './screenFade';
 import { useDialog } from './useDialog';
 import {
   GameController,
@@ -134,38 +135,34 @@ function MatchOverlay({
   );
 }
 
+/** one line of the loading screen */
+type LoadStep = { k: string; status: string; done: boolean };
+
 /**
- * THE 3D LOADING SCREEN — the physics chunk and the 3D view, each with its own line.
+ * THE LOADING SCREEN: everything between the match opening and the match being whole.
  *
- * Opaque, over the HUD, on the fixed dark stage (`--ds-stage-bg`, the results screen's ground),
- * because what it replaces is a frame of the 2D field and a HUD with nothing under it. Not a
- * dialog: there is nothing to answer, and Esc still leaves the match. `role="status"` so a step
- * finishing is announced.
+ * ⚠️ ONE BOX FROM ITS FIRST FRAME TO ITS LAST. `steps` is every line this match can wait on, worked
+ * out at mount, and each only changes its status word; the box, the title and the bar never move.
+ * (A line used to be added when its wait began, which re-centred the card.) It covers the field AND
+ * the HUD until the first HUD is laid out and the field has been framed around it, then fades off a
+ * finished picture. `flat` is the 2D view, whose ground themes, so the page behind does not flash.
+ *
+ * The card waits 250 ms before it shows, so a match that opens at once shows a ground and no words.
+ * Not a dialog: there is nothing to answer, and Esc still leaves. `role="status"` announces a step.
  */
-function LoadingScreen({
-  game,
-  physics,
-  view,
-  hold,
-}: {
-  game: string;
-  physics: boolean;
-  view: boolean;
-  /** the room is holding the match for other drivers (`NetStatus.hold`) */
-  hold?: { secs: number; waiting: number } | null;
-}) {
-  // a step is listed once it has been waited on, and stays listed (as Ready) after. A 2D-physics
-  // practice on the 3D view never waits on physics, and a room on the 2D view never waits on a
-  // view, so neither gets a line claiming something it did not do.
-  const seen = useRef({ physics, view });
-  seen.current.physics ||= physics;
-  seen.current.view ||= view;
-  const steps: { k: string; busy: boolean }[] = [];
-  if (seen.current.physics) steps.push({ k: '3D physics', busy: physics });
-  if (seen.current.view) steps.push({ k: '3D view', busy: view });
-  const waiting = hold && hold.waiting > 0 ? hold : null;
+function LoadingScreen({ busy, game, flat, steps }: { busy: boolean; game: string; flat: boolean; steps: LoadStep[] }) {
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (busy) {
+      setGone(false);
+      return;
+    }
+    const t = window.setTimeout(() => setGone(true), screenFadeMs() + 50);
+    return () => window.clearTimeout(t);
+  }, [busy]);
+  if (gone && !busy) return null;
   return (
-    <div className="game-loading" role="status">
+    <div className={`game-loading${flat ? ' flat' : ''}${busy ? '' : ' out'}`} role="status">
       <div className="game-loading-card">
         <div className="game-loading-game">{game}</div>
         <div className="game-loading-title">Getting the field ready</div>
@@ -174,17 +171,11 @@ function LoadingScreen({
         </div>
         <ul className="game-loading-steps">
           {steps.map((st) => (
-            <li key={st.k} className={st.busy ? 'busy' : 'done'}>
+            <li key={st.k} className={st.done ? 'done' : 'busy'}>
               <span>{st.k}</span>
-              <span>{st.busy ? 'Loading…' : 'Ready'}</span>
+              <span>{st.status}</span>
             </li>
           ))}
-          {waiting && (
-            <li className="busy">
-              <span>{waiting.waiting === 1 ? 'Another driver' : `${waiting.waiting} drivers`}</span>
-              <span>{`Loading… starts in ${waiting.secs}s`}</span>
-            </li>
-          )}
         </ul>
       </div>
     </div>
@@ -708,6 +699,42 @@ export function GameView({
   // builds it asks the same), so a build or mode that can never seat one shows no row at all
   const autoSeatable =
     ZENITH_AVAILABLE && !session && !runTutorial && !driveSpec && !!moduleFor(hud?.game ?? settings.game).zenithAutos;
+  /** which lines the loading screen has: fixed at mount, so its box never changes size */
+  const [loadLines] = useState(() => {
+    const mod = moduleFor(settings.game);
+    return {
+      physics: !!mod.physicsOptions?.includes('3d') && (!!session || (settings.practicePhysics ?? '3d') === '3d'),
+      view: !!mod.scene && getViewPref() === '3d',
+      drivers: !!session && session.setups.filter((s) => !s.passive).length > 1,
+    };
+  });
+  const hold = hud?.net?.hold ?? null;
+  const physicsBusy = physicsLoading || roomPhysicsLoading;
+  const loading = !hud || physicsBusy || sceneLoading || !!hold;
+  // the HUD is mounted and nothing is loading: two frames for the field to be framed around it
+  const [framed, setFramed] = useState(false);
+  useEffect(() => {
+    if (loading || framed) return;
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => setFramed(true));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [loading, framed]);
+  const loadSteps: LoadStep[] = [];
+  const step = (k: string, busy: boolean): void => {
+    loadSteps.push({ k, status: busy ? 'Loading…' : 'Ready', done: !busy });
+  };
+  if (loadLines.physics) step('3D physics', physicsBusy);
+  // the view is not asked for until there is a controller, so before the first HUD it is not ready
+  if (loadLines.view) step('3D view', sceneLoading || !hud);
+  if (loadLines.drivers) {
+    const others = hold?.waiting ?? 0;
+    loadSteps.push({
+      k: 'Other drivers',
+      status: !hud || !others ? (hud ? 'Ready' : 'Loading…') : `${others} loading, ${hold?.secs ?? 0} s`,
+      done: !!hud && !others,
+    });
+  }
   const [scene3d, setScene3d] = useState(false);
   useEffect(() => {
     const host = viewportRef.current;
@@ -806,14 +833,12 @@ export function GameView({
           exists, a room's answer comes back from the controller (`roomPhysicsLoading`). The
           view is always the controller's. It covers the field and the HUD, so a 3D match no
           longer opens on a flash of the 2D render. */}
-      {(physicsLoading || roomPhysicsLoading || sceneLoading || !!hud?.net?.hold) && (
-        <LoadingScreen
-          game={seasonFor(hud?.game ?? settings.game).name}
-          physics={physicsLoading || roomPhysicsLoading}
-          view={sceneLoading}
-          hold={hud?.net?.hold}
-        />
-      )}
+      <LoadingScreen
+        busy={loading || !framed}
+        game={seasonFor(hud?.game ?? settings.game).name}
+        flat={!loadLines.view}
+        steps={loadSteps}
+      />
       {coarsePointer && controllerRef.current && (
         <MobileControls
           inputManager={controllerRef.current.getInputManager()}
@@ -959,69 +984,68 @@ export function GameView({
         <SponsorGameChip />
       </div>
       {hud?.phase === 'pre' && hud.countdown === null && !session && (
-        <MatchOverlay titleId="gv-pre-title" card="overlay-panel pre-card">
+        <MatchOverlay titleId="gv-pre-title" scrim="overlay pre-overlay" card="overlay-panel pre-card">
           {/* FILLED, not ink (design review 05-12): which side you are on is the one fact this
-              panel exists for, and DESIGN reserves the alliance chip fill for exactly it. */}
-          <h2 id="gv-pre-title">
-            <span className={`chip alliance-${hud.alliance}`}>{hud.alliance.toUpperCase()} ALLIANCE</span>
-          </h2>
-          {hud.game === 'decode' && (
-            <div className="pre-row">
-              {/* the dots' own label says "Motif", so the visible word is not read twice */}
-              <span className="sub-hud-lbl" aria-hidden="true">MOTIF</span> <MotifDots motif={hud.motif} />
+              card exists for, and DESIGN reserves the alliance chip fill for exactly it. */}
+          <header className={`pre-head ${hud.alliance}`}>
+            <span className="pre-kind">Solo practice</span>
+            <h2 id="gv-pre-title">{hud.alliance === 'red' ? 'Red' : 'Blue'} alliance</h2>
+          </header>
+          <dl className="pre-rows">
+            <div>
+              <dt>Robot</dt>
+              <dd title={settings.spec.name}>{settings.spec.name}</dd>
             </div>
-          )}
-          {/* THE AUTO, BEFORE THE DRIVER COMMITS: a labelled row, the routine's name or Manual,
-              on a build and a mode that can seat one at all (the controller's own test, above).
-              Under it, only when there is something to say, why the routine will not play or what
-              Zenith flags in it (`autoHud.ts`): a file the seat refuses used to leave the robot
-              sitting through AUTO with this panel saying nothing. */}
-          {autoSeatable && (
-            <div className="pre-row">
-              <span className="sub-hud-lbl">AUTO</span>
-              <span className="pre-val" title={preAutoName}>
-                {preAutoName}
-              </span>
-            </div>
-          )}
+            {/* THE AUTO, BEFORE THE DRIVER COMMITS: the routine's name or Manual, on a build and a
+                mode that can seat one at all (the controller's own test, above). Under the rows,
+                only when there is something to say, why the routine will not play or what Zenith
+                flags in it (`autoHud.ts`): a file the seat refuses used to leave the robot sitting
+                through AUTO with this card saying nothing. */}
+            {autoSeatable && (
+              <div>
+                <dt>Auto</dt>
+                <dd title={preAutoName}>{preAutoName}</dd>
+              </div>
+            )}
+            {hud.game === 'decode' && (
+              <div>
+                {/* the dots' own label says "Motif", so the visible word is not read twice */}
+                <dt aria-hidden="true">Motif</dt>
+                <dd>
+                  <MotifDots motif={hud.motif} />
+                </dd>
+              </div>
+            )}
+          </dl>
           {autoSeatable && preAuto && (
             <p className={`ds-hint ${preAuto.tone}`} role="status">
               {preAuto.text}
             </p>
           )}
-          {!coarsePointer && (
-            <p className="big pre-start">
-              <span>Press</span>
-              <span className="ds-key fixed">{keyLabel(effBindings.keys.start[0] ?? 'enter')}</span>
-              <span>or</span>
-              <span className="ds-key fixed">{padBindLabel(livePadBinds(effBindings.pad, 'start')[0] ?? [9])}</span>
-              <span>to start</span>
-            </p>
-          )}
-          {/* `.overlay-buttons`, not `.ds-cta`: every other button in every
-              `.overlay-panel` — including the net overlay's REFRESH/MENU a few
-              lines up — is that one, and `.ds-cta.secondary` grounds on `--ds-line`,
-              which is the wrong edge for a card floating on a dark scrim. */}
-          {coarsePointer && (
-            <div className="overlay-buttons stack">
-              <button onClick={() => controllerRef.current?.startMatch()}>START MATCH</button>
-              <button className="secondary" onClick={onExit}>
-                BACK TO MENU
-              </button>
-            </div>
-          )}
-          {/* KEYBOARD ONLY. A phone has just been handed START MATCH and BACK TO
-              MENU precisely because it has no keys to press. */}
-          {!coarsePointer && (
-            <div className="ds-hint pre-hints">
-              <span className="pre-hint">
-                <span className="ds-key fixed">Esc</span> Menu
-              </span>
-              <span className="pre-hint">
-                <span className="ds-key fixed">{keyLabel(effBindings.keys.restart[0] ?? '?')}</span> Reset
-              </span>
-            </div>
-          )}
+          {/* `.overlay-buttons`, not `.ds-cta`: every other button in every `.overlay-panel` is that
+              one. Each carries the key that does the same (the pad's, with a pad connected), and a
+              phone, which has neither, gets the bare words. `startMatch` ignores a second start, so
+              Enter on the focused button is one start. */}
+          <div className="overlay-buttons pre-actions">
+            <button className="primary" onClick={() => controllerRef.current?.startMatch()}>
+              START MATCH
+              {!coarsePointer && (
+                <kbd>
+                  {navigator.getGamepads?.().some(Boolean)
+                    ? padBindLabel(livePadBinds(effBindings.pad, 'start')[0] ?? [9])
+                    : keyLabel(effBindings.keys.start[0] ?? 'enter')}
+                </kbd>
+              )}
+            </button>
+            <button className="secondary" onClick={onExit}>
+              MENU
+              {!coarsePointer && <kbd>Esc</kbd>}
+            </button>
+            <button className="secondary" onClick={() => controllerRef.current?.restart()}>
+              RESET
+              {!coarsePointer && <kbd>{keyLabel(effBindings.keys.restart[0] ?? '?')}</kbd>}
+            </button>
+          </div>
         </MatchOverlay>
       )}
       {intro && hud?.phase === 'pre' && (
@@ -1101,6 +1125,8 @@ export function GameView({
           /* who was in each seat — the roster's badge/title source. Empty in solo and
              against a server older than the fields, where a row simply renders bare. */
           drivers={session?.drivers}
+          setups={controllerRef.current?.getSetups() ?? null}
+          recordRun={!!recordMode}
         />
       )}
       </div>

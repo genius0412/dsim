@@ -1,17 +1,15 @@
 import type { RecordRankInfo } from '../net/protocol';
 
 /**
- * WHAT THE BANNER ACROSS THE TOP OF A ONE-PANEL RESULTS SCREEN SAYS.
+ * WHAT THE TAG ON A RECORD RUN'S SCORE CARD SAYS.
  *
- * The versus board puts WINNER there. A record run has no opponent to beat, so the same slot
- * carries what the run was actually worth — a world record, a personal best, or just where it
- * placed — and solo practice, which has no leaderboard at all, says so.
+ * The versus card puts WINNER there. A record run has no opponent to beat, so the same slot
+ * carries what the run was worth: a world record, a personal best, or where it placed.
  *
- * ── THE BANNER HEADLINES, THE LINE UNDER IT QUALIFIES ───────────────────────
- * `RecordStanding` prints the category and the rank beneath this, so nothing here repeats a
- * fact that line already carries. A world record's banner does not also say `#1`, because the
- * words mean the same thing and the line says it anyway; a plain placing has no headline to
- * give, so the rank IS its banner and the line drops to the category alone.
+ * ── THE TAG HEADLINES, THE LINE UNDER THE SCORE QUALIFIES ───────────────────
+ * `RecordStanding` prints the category and the rank, so nothing here repeats a fact that line
+ * already carries. A world record's tag does not also say `#1`; a plain placing has no headline
+ * to give, so the rank IS its tag and the line drops to the category alone.
  *
  * ── AN EMPTY STRING IS "RESERVED BUT BLANK", NOT "NO BANNER" ────────────────
  * The rank arrives after the score does, and for a signed-out run or an alpha build it never
@@ -36,14 +34,11 @@ export interface ResultBanner {
 
 /**
  * `info` is null until the server's `recordResult` lands, and forever for an anonymous run.
- * `practice` is a run with no leaderboard behind it at all, which is a different thing from a
- * record run whose rank has not arrived yet — hence a parameter and not `info === null`.
  */
-export function recordBanner(info: RecordRankInfo | null, practice: boolean): ResultBanner {
+export function recordBanner(info: RecordRankInfo | null): ResultBanner {
   // `gold` is the PODIUM gold (`--ds-podium-gold`, the placement family), not `--ds-gold`,
   // which means SUPPORTER — see "THE THREE REWARD HUES" in shell.css. A personal best takes the ordinary banner: it is the player's own
   // best, not the board's, and spending the loudest treatment on it leaves nothing for a WR.
-  if (practice) return { text: 'PRACTICE', tone: 'quiet' };
   if (!info) return { text: '' };
   // no glyph: the podium-gold fill is already the loudest treatment on the stage and an emoji beside
   // it says the same thing twice, in a face that is not the UI's.

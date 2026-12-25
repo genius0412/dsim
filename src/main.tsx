@@ -17,7 +17,7 @@ import { adoptLanFromOrigin } from './net/lanAdopt';
 import { CHUNK_RELOAD_KEY } from './storageKeys';
 import { optionalChunkFailed } from './optionalChunks';
 import { appBuild, probePrimary } from './net/env';
-import { dismissBoot } from './ui/screenFade';
+import { dismissBoot, holdBoot } from './ui/screenFade';
 import { AppBoundary, StartFailed } from './ui/AppBoundary';
 // Self-hosted (not a CDN <link>): the Electron build runs from file:// with
 // vite `base: './'`, so fingerprinted woff2 must be bundled to resolve offline.
@@ -42,6 +42,22 @@ initScrollbarWidth();
 // by the time React mounts - a CMP that waited for the first ad slot would arrive
 // far too late to gate anything. No-ops without a publisher id, and under Electron.
 loadCmp();
+
+/**
+ * THE APP'S TWO FACES BEFORE THE FIRST SCREEN. Asked for now, not when the first text wants them, and
+ * the boot screen waits for them (at most `FONT_HOLD_MS`), so Home is never laid out in the fallback
+ * face and laid out again a moment later.
+ */
+const FONT_HOLD_MS = 3000;
+/** ...and the app itself waits this long, so Home is laid out once even under the boot screen */
+const FONT_MOUNT_MS = 1000;
+const fontsLoaded: Promise<unknown> = document.fonts
+  ? Promise.all(['1em "Plus Jakarta Sans Variable"', '1em "Space Grotesk Variable"'].map((f) => document.fonts.load(f))).catch(() => {})
+  : Promise.resolve();
+const releaseFonts = holdBoot();
+void fontsLoaded.then(releaseFonts);
+window.setTimeout(releaseFonts, FONT_HOLD_MS);
+const fontsOrTimeout = Promise.race([fontsLoaded, new Promise<void>((r) => setTimeout(r, FONT_MOUNT_MS))]);
 
 // Init the Rapier physics WASM (shared src/sim) before the first sim step. It
 // inlines its WASM as base64 (no separate asset), so this is a fast local
@@ -184,14 +200,14 @@ if (BUILD_CLOSED) mount();
 void statusRead.then(() => {
   if (isClosed(getSiteState())) mount();
 });
-Promise.all([initPhysics(), lanReady, statusOrTimeout]).then(
+Promise.all([initPhysics(), lanReady, statusOrTimeout, fontsOrTimeout]).then(
   () => {
     bootReady = true;
     bumpBoot();
     mount();
   },
-  // A REJECTION IS A SCREEN, NOT A SILENCE. `initPhysics()` is the one input that can reject (the other
-  // two are caught or timed), and with nothing handling it `mount()` never ran: the boot screen stayed
+  // A REJECTION IS A SCREEN, NOT A SILENCE. `initPhysics()` is the one input that can reject (the others
+  // are caught or timed), and with nothing handling it `mount()` never ran: the boot screen stayed
   // up for good, the mark and its bar, with no message and nothing to press. Mount the failure card; the
   // boot screen fades off it like off any first screen. A site closed since (`Root`) still gets its own.
   (err: unknown) => {

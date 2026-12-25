@@ -361,11 +361,10 @@ export function RecordRun({
       {/* a line in the stack, not `.ds-loading`: that one's 32px padding is for an empty
           panel, and inside this 16px body it read as a hollow card */}
       <p className="ds-hint">{status}</p>
-      {!loading3d && (
-        <p className="ds-hint">
-          First run after a quiet spell waits a few seconds for the server to wake.
-        </p>
-      )}
+      {/* the second line keeps its place through the first wait, so the button under it never moves */}
+      <p className="ds-hint" style={{ visibility: loading3d ? 'hidden' : undefined }}>
+        First run after a quiet spell waits a few seconds for the server to wake.
+      </p>
       <div className="ds-actions">
         <button className="ds-cta secondary" onClick={onCancel}>
           BACK TO HOME

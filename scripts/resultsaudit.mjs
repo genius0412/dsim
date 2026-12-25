@@ -1,24 +1,23 @@
 /**
- * RESULTS-SCREEN LAYOUT AUDIT — `npm run resultsaudit` (~1 min, no build, no game server).
+ * RESULTS-SCREEN LAYOUT AUDIT — `npm run resultsaudit` (~3 min, no build, no game server).
  *
  * Renders the real `<Results>` with the app's real stylesheets on fixture props
- * (`scripts/results-fixture/main.tsx`): BIOBUZZ, DECODE and Chain Reaction, versus and one-panel,
- * both themes, at seven window sizes from 1920x1080 down to the two phones, and fails on:
+ * (`scripts/results-fixture/main.tsx`): BIOBUZZ, DECODE and Chain Reaction, versus, solo and record,
+ * ranked, tied, forfeited and waiting, both themes, at thirteen window sizes from 1920x1080 down to
+ * the two phones, and fails on:
  *
  *   no-scroll        the stage scrolls (docs/area/ui.md, "THE RESULTS SCREEN MUST NOT SCROLL")
+ *   reachable, tap   an action is off the window, covered, or does not take a finger
  *   alliance-fill    a half is not its alliance's chip colour
- *   section-whole    a section broke across the two columns, so rows sit under no heading
- *   heading-centred  a section heading is off the centre of its own rows
- *   one-column       the breakdown flowed into two columns on a window that holds one
- *   anatomy          on one column, a red value is not at the red edge, a blue value not at the
- *                    blue edge, or value | label | value overlap
+ *   half-fits        a score, a tag or a rating runs out of its panel
+ *   sections         a section does not head exactly its own rows
+ *   columns          a value is out of its alliance's column, or a label runs into one
+ *   arrangement      the table is not beside the card in landscape, or not under it in portrait
+ *   steady           something on the sheet moved when the score landed
  *
- * WHY IT EXISTS (2026-11-04). The owner opened a BIOBUZZ results screen on alpha and read it as
- * broken: two loose columns, headings flush left, no board. Nothing had changed that day. It was
- * the short-window layout from 2026-10-10, met on an ordinary laptop browser (it started at 640px
- * tall), and it had three faults no review caught because every check of this screen was a
- * picture at 1366x768 or 1920x1080, where it never appears. These checks fail on that layout and
- * pass on the fix (`styles.css`, "THE BREAKDOWN IN TWO COLUMNS").
+ * WHY IT EXISTS (2026-11-04). The owner opened a BIOBUZZ results screen on an ordinary laptop browser
+ * and read it as broken: a short-window layout nobody had pictured. Every review of this screen had
+ * been a picture at 1366x768 or 1920x1080. The sheet was rebuilt on 2026-12-25 and the checks with it.
  *
  * Deliberately NOT in `npm test`, for the reason `contrast` and `uiaudit` are not: a red
  * `npm test` must keep meaning "physics broke". Run it after any change to `Results.tsx` or the

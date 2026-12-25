@@ -239,7 +239,7 @@ if (pedroPlayed) {
   const pre = page.locator('.pre-card');
   await pre.waitFor({ timeout: 30000 });
   const preText = (await pre.textContent()) ?? '';
-  check('the pre-match card names the Pedro auto', /AUTO\s*south-wall-run/.test(preText), preText.trim().slice(0, 160));
+  check('the pre-match card names the Pedro auto', /AUTO\s*south-wall-run/i.test(preText), preText.trim().slice(0, 160));
   await page.screenshot({ path: join(out, '10-dsim-pre-match.png') });
   await page.keyboard.press('Enter');
   const seen = new Set();

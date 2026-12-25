@@ -759,6 +759,13 @@ button {
 }
 
 /* the unit and the jitter: the same line, a step quieter than the figure it qualifies */
+/* room for two digits, so 9 to 10 does not move the card's edge four times a second */
+.perf-n {
+  display: inline-block;
+  min-width: 2ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .perf-u {
   font-weight: 400;
   color: var(--ds-mut);
@@ -1659,7 +1666,7 @@ button {
 
    Its ground is the canvas, so category 3 throughout — `--ds-stage-bg` fill, `--ds-on-field`
    ink, `--ds-on-field-dim` edge — which are the three pairs `scripts/contrast.mjs` already
-   audits for the loading screen and the results stage. Nothing here themes, and nothing here
+   audits for the loading screen. Nothing here themes, and nothing here
    may: the field is hardcoded dark in both themes. */
 .focus-hint {
   position: absolute;
@@ -1748,11 +1755,14 @@ button {
   z-index: 20;
 }
 
-/* THE 3D LOADING SCREEN (`LoadingScreen` in GameView). OPAQUE and over the HUD (the
-   countdown is z-30, the results stage z-40), because what it hides is a frame of the 2D
-   field and a HUD floating over nothing. The ground is the results screen's fixed stage, so
-   the inks are the on-field family, which does not theme either. */
+/* THE LOADING SCREEN (`LoadingScreen` in GameView). OPAQUE and over the HUD (the countdown is z-30,
+   the results z-40), because what it hides is a field that is not framed yet. The ground is the one the
+   match has: the fixed dark stage under the 3D view, the themed page under the 2D view (`.flat`). */
 .game-loading {
+  --gl-bg: var(--ds-stage-bg);
+  --gl-ink: var(--ds-on-field);
+  --gl-mut: var(--ds-on-field-dim);
+  --gl-accent: var(--ds-on-field-accent);
   position: absolute;
   inset: 0;
   z-index: 35;
@@ -1760,8 +1770,23 @@ button {
   align-items: center;
   justify-content: center;
   padding: var(--ds-s-4);
-  background: var(--ds-stage-bg);
-  color: var(--ds-on-field);
+  background: var(--gl-bg);
+  color: var(--gl-ink);
+}
+.game-loading.flat {
+  --gl-bg: var(--ds-bg);
+  --gl-ink: var(--ds-ink);
+  --gl-mut: var(--ds-mut);
+  --gl-accent: var(--ds-accent);
+}
+.game-loading.out {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ds-dur-screen) var(--ds-ease);
+}
+/* the words go at once: fading, they would print through the start card under them */
+.game-loading.out .game-loading-card {
+  visibility: hidden;
 }
 
 .game-loading-card {
@@ -1769,6 +1794,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: var(--ds-s-2);
+  /* a match that opens at once shows a ground and no words */
+  animation: ds-screen-in var(--ds-dur-screen) var(--ds-ease) 250ms both;
 }
 
 .game-loading-game {
@@ -1776,7 +1803,7 @@ button {
   font-size: var(--ds-t-xs);
   letter-spacing: 1px;
   text-transform: uppercase;
-  color: var(--ds-on-field-dim);
+  color: var(--gl-mut);
 }
 
 .game-loading-title {
@@ -1794,7 +1821,7 @@ button {
   margin: var(--ds-s-1) 0;
   overflow: hidden;
   border-radius: var(--ds-round-full);
-  box-shadow: inset 0 0 0 1px var(--ds-on-field-dim);
+  box-shadow: inset 0 0 0 1px var(--gl-mut);
 }
 
 .game-loading-bar > span {
@@ -1802,7 +1829,7 @@ button {
   inset: 0 auto 0 0;
   width: 40%;
   border-radius: inherit;
-  background: var(--ds-on-field-accent);
+  background: var(--gl-accent);
   animation: game-loading-sweep 1.1s ease-in-out infinite;
 }
 
@@ -1829,11 +1856,19 @@ button {
 .game-loading-steps li {
   display: flex;
   justify-content: space-between;
-  color: var(--ds-on-field-dim);
+  line-height: var(--ds-lh-prose);
+  white-space: nowrap;
+  color: var(--gl-mut);
 }
 
+/* the status column is one box, whatever word is in it: "Ready" in place of "Loading…" moves nothing */
+.game-loading-steps li > span:last-child {
+  flex: 0 0 18ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .game-loading-steps li.done > span:last-child {
-  color: var(--ds-on-field-accent);
+  color: var(--gl-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1841,6 +1876,12 @@ button {
   .game-loading-bar > span {
     animation: none;
     left: 30%;
+  }
+  .game-loading-card {
+    animation: none;
+  }
+  .game-loading.out {
+    transition: none;
   }
 }
 
@@ -1880,78 +1921,114 @@ button {
   -webkit-overflow-scrolling: touch;
 }
 
-/* THE MATCH OVERLAY'S TITLE — `RED ALLIANCE`, all caps, tracked like the HUD chips it
-   sits over. Exactly one element wears it (`GameView`'s pre-match panel); every other
-   `.overlay-panel` is a SHELL dialog and takes `.ds-dialog-title` below. */
-/* THE PANEL'S OWN HEADING only. A popup over Play holds a page's cards (Solo setup, a room's
-   settings), and their card titles and section headings are h2s too: as a descendant rule this gave
-   every one of them the match overlay's 20px tracked caps (2026-11-01). */
-.overlay-panel > h2 {
-  letter-spacing: 3px;
-  font-size: 20px;
+/* THE START CARD (`GameView`, solo practice before the countdown): the shared `.overlay-panel` surface
+   with the side as a filled band across its top, what is about to be driven as label and value rows,
+   and the three things you can do. The field stays in view behind it: no blur, half the scrim. */
+.overlay.pre-overlay {
+  background: color-mix(in srgb, var(--ds-scrim) 50%, transparent);
+  backdrop-filter: none;
+}
+.overlay-panel.pre-card {
+  width: min(360px, 100%);
+  padding: 0;
+  gap: 0;
+  text-align: left;
+}
+.pre-head {
+  padding: var(--ds-s-4) var(--ds-s-5);
+}
+.pre-head.red {
+  background: var(--ds-red-chip);
+  color: var(--ds-red-chip-ink);
+}
+.pre-head.blue {
+  background: var(--ds-blue-chip);
+  color: var(--ds-blue-chip-ink);
+}
+.pre-kind {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 700;
+  letter-spacing: var(--ds-track-caps);
+  text-transform: uppercase;
+}
+.pre-head h2 {
+  margin: 0;
+  font-size: var(--ds-t-2xl);
   font-weight: 800;
+  letter-spacing: var(--ds-track-tight);
+  line-height: var(--ds-lh-heading);
 }
-/* the side as a FILLED alliance chip (design review 05-12) at the title's own size — `.chip`
-   alone is the 12px HUD chip. The fill and ink are `.chip.alliance-*`'s fixed pair. */
-.overlay-panel h2 .chip {
-  font-size: inherit;
-  font-weight: inherit;
-  letter-spacing: inherit;
-  padding: var(--ds-s-1) var(--ds-s-4);
+.pre-rows {
+  margin: 0;
+  padding: var(--ds-s-2) var(--ds-s-5) 0;
 }
-
-.overlay-panel .big {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-/* THE PRE-MATCH CARD (`GameView`): the shared `.overlay-panel` surface, its rows built from the HUD
-   card's own label (`.sub-hud-lbl`) and the bind screen's keycap (`.ds-key.fixed`). A labelled row
-   is the label in the muted ink and its value in the ink; a long routine name ends in an ellipsis
-   (the full name is its `title`). The keycaps are sized down the way the pad legend sizes them
-   (`.ds-padhint`), the start prompt's a step bigger as it is the card's main line. */
-.pre-card .pre-row,
-.pre-card .pre-start,
-.pre-card .pre-hints {
+.pre-rows > div {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--ds-s-2);
-  min-width: 0;
+  justify-content: space-between;
+  gap: var(--ds-s-4);
+  min-height: 40px;
 }
-.pre-card .pre-hints {
-  gap: var(--ds-s-3);
+.pre-rows > div + div {
+  border-top: 1px solid var(--ds-line);
 }
-.pre-card .pre-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ds-s-1);
-}
-.pre-card .pre-row .sub-hud-lbl {
+.pre-rows dt {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 700;
+  letter-spacing: var(--ds-track-caps);
+  text-transform: uppercase;
   color: var(--ds-mut);
 }
-.pre-card .pre-val {
+/* a long name ends in an ellipsis (the whole one is its `title`) */
+.pre-rows dd {
   min-width: 0;
-  max-width: 24ch;
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--ds-t-md);
+  font-size: var(--ds-t-lg);
   font-weight: 700;
-  line-height: var(--ds-lh-tight);
-  color: var(--ds-ink);
 }
-.pre-card .ds-key.fixed {
-  min-width: 0;
+.pre-rows .motif-dot {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+.pre-card > .ds-hint {
+  padding: 0 var(--ds-s-5);
+}
+.overlay-buttons.pre-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-4) var(--ds-s-5) var(--ds-s-5);
+}
+.pre-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-s-2);
+  min-height: 44px;
+  font-size: var(--ds-t-control);
+}
+.pre-actions button.primary {
+  grid-column: 1 / -1;
+  min-height: 52px;
+  font-size: var(--ds-t-lg);
+}
+/* the key that does the same: an outline in the button's own ink */
+.pre-actions kbd {
   padding: var(--ds-s-0) var(--ds-s-1);
+  border-radius: var(--ds-round-sm);
+  box-shadow: inset 0 0 0 1px currentColor;
+  font-family: var(--ds-font-mono);
   font-size: var(--ds-t-xs);
-  color: var(--ds-ink);
-  background: var(--ds-tile);
-}
-.pre-card .pre-start .ds-key.fixed {
-  padding: var(--ds-s-1) var(--ds-s-2);
-  font-size: var(--ds-t-sm);
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: var(--ds-lh-heading);
+  text-transform: uppercase;
 }
 
 /* THE PRE-MATCH PANEL'S AUTO LINE (GameView, `autoHud.ts`) when the auto is off or Zenith flags
@@ -1989,12 +2066,6 @@ button {
   letter-spacing: var(--ds-track-tight);
   line-height: var(--ds-lh-heading);
   color: var(--ds-ink);
-}
-/* the mobile pre-match panel stacks: `stretch` so both buttons are the same width,
-   where the inline `alignItems: center` it replaces sized each to its own text */
-.overlay-buttons.stack {
-  flex-direction: column;
-  align-items: stretch;
 }
 .overlay-buttons {
   display: flex;
@@ -2045,1026 +2116,528 @@ button {
 
 
 /* ============================================================ results screen ====
-   A FULL-SCREEN broadcast takeover, built against the official FTC scoring software's
-   audience "Match Results" display — not a card on a scrim. RED half | breakdown |
-   BLUE half, each half carrying its team rows and a huge final total, a winner banner
-   on the winning side, a ~3.2s lead-up sequence (`src/ui/Results.tsx`'s `usePhase`)
-   before the actions row appears. `.resx-*` is this screen's own prefix; `.overlay-
-   buttons`/`.ds-hint`/`.ds-linkbtn` are shared chrome reused unchanged (see the file
-   header comment for why they still theme normally on top of a fixed-dark stage).
+   A SCORE SHEET (`src/ui/Results.tsx`): the outcome, the score card beside the breakdown, a line of
+   notes, one row of actions. It THEMES like any page (ground `--ds-bg`, cards `--ds-panel`), and only
+   the two alliance fills are fixed. `.resx-*` is this screen's own prefix.
 
-   FIXED-DARK, NOT THEMED: `--ds-stage-bg` and `--ds-on-field*` are the CANVAS-GROUND
-   family (shell.css) — same doctrine as the game field itself, which never inverts
-   with the app's light/dark preference. A broadcast scoreboard does not go light-mode. */
-
+   ONE UNIT drives every size, so the proportions hold in any window and there is one number to tune.
+   Landscape, the sheet is ~78u tall with DECODE's eleven rows and 112u wide; the 7px floor keeps the
+   smallest type (1.6u) at 11px. ⚠️ IT MUST NOT SCROLL (docs/area/ui.md): `npm run resultsaudit`. */
 .resx-stage {
-  /* ONE UNIT drives every size on this stage, and every multiplier below is the ratio this
-     screen already shipped — so the proportions hold at any viewport with no second
-     breakpoint, and there is exactly one number to tune. This screen was chrome-sized type
-     on what is often a 1400px-tall display: only `.resx-sting` and `.resx-total-num` scaled,
-     so at 2560x1392 a 28px title and a 15px table floated in a void (measured: the whole red
-     half carried ink on 22 rows out of 1340).
-
-     `vh` is the primary arm because the ROW COUNT sets the budget — 9 rows + 6 headings is
-     57.3u, and DECODE's inline 11 rows + 4 headings is 58.0u, so one unit serves both games.
-     The `0.62vw` arm takes over below aspect 1.484 (under 16:10, over 4:3) because the
-     content column is only half the width. The 7px floor is what keeps the SMALLEST step
-     (`.resx-note`, 1.8u) above the 12px it replaces on a short window; the 19px cap wants
-     ~2065px of height before it binds, so it costs a normal display nothing. */
-  --resx-u: clamp(7px, min(0.92vh, 0.62vw), 19px);
-  /* every EDGE inset on this stage, and the one value that must never fall below today's
-     24px. It drives `.resx-half`'s padding, BOTH winbanner bleeds, `.resx-bar`'s top and
-     `.resx-secondary`'s bottom, so the four cannot drift apart. */
-  --resx-pad: clamp(24px, 3vmin, 64px);
+  --resx-u: clamp(7px, min(1.2vh, 0.84vw), 17px);
+  --resx-row: 3.8;
   position: fixed;
   inset: 0;
   z-index: 40; /* above the HUD and the pre-match countdown (z-index 30) */
   display: flex;
-  flex-direction: column;
-  background: var(--ds-stage-bg);
-  color: var(--ds-on-field);
+  background: var(--ds-bg);
+  color: var(--ds-ink);
   overflow-y: auto;
+  animation: ds-screen-in var(--ds-dur-screen) var(--ds-ease);
 }
-/* the pointer is a PROMISE that a click skips the sequence, so it is worn only while there is
-   a sequence to skip (`skippable` in Results.tsx) — at `done` a click does nothing. */
+.resx-stage:focus {
+  outline: none;
+}
+/* the ad's 264px come out of the unit, so the sheet still fits (`RESULTS_AD_MIN_HEIGHT_PX`) */
+.resx-stage.with-ad {
+  --resx-u: clamp(7px, min(0.9vh, 0.84vw), 17px);
+}
+.resx-ad {
+  grid-column: 1 / -1;
+  min-height: 264px;
+}
+.resx-ad .menu-ad {
+  margin: 0;
+}
+/* the pointer is a PROMISE that a click skips the reveal, so it is worn only while there is one
+   (`skippable` in Results.tsx) */
 .resx-stage.skippable {
   cursor: pointer;
 }
-/* the primary action + hint text ARE clickable/selectable; the stage-level click-to-
-   skip must not fight them (a click still bubbles and calls `skip`, which is a no-op
-   once the sequence has finished — see the doc comment on `usePhase`). */
-.resx-stage .overlay-buttons,
-.resx-stage .resx-note,
-.resx-stage a {
+.resx-stage :is(.overlay-buttons, .resx-notes) {
   cursor: auto;
 }
 
-/* ⚠️ THE FOCUS RING HAS TO CHANGE TOKEN ON THIS STAGE, and only here. The shared
-   `.overlay-buttons button:focus-visible` rule rings in `--ds-ink`, which is correct on a
-   THEMED panel — but this stage's ground is `--ds-stage-bg`, a fixed-dark canvas token that
-   does not invert, so in light theme a near-black ring sat on near-black and the keyboard
-   focus this screen AUTOFOCUSES was invisible. `--ds-on-field` is the canvas-ground ink
-   (CLAUDE.md's third token category), which is what reads on a dark ground in both themes.
-   Colour only — the outline still never moves the box (`shiftaudit`). */
-.resx-stage .overlay-buttons button:focus-visible {
-  outline-color: var(--ds-on-field);
+/* auto margins, not `align-items: center`: a sheet taller than the window then scrolls from its top */
+.resx-sheet {
+  width: min(100% - 2 * var(--ds-s-4), calc(112 * var(--resx-u)));
+  margin: auto;
+  padding: var(--ds-s-3) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: 'head head' 'board detail' 'foot foot';
+  gap: calc(2.4 * var(--resx-u));
+}
+.resx-sheet.single {
+  width: min(100% - 2 * var(--ds-s-4), calc(92 * var(--resx-u)));
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
 }
 
-/* SCOPED TO THIS STAGE. `.overlay-buttons` is shared chrome — the pre-match panel and every
-   dialog use it — and keeps its own `10px 22px` everywhere else.
-   `em` padding so the box tracks its own text and there is one number to tune. The explicit
-   `line-height` is what makes the vertical budget checkable; without it the height rides on
-   the UA's `normal`. The tracking OVERRIDES `.overlay-buttons button`'s flat `1.5px`, which
-   is fine at 14px and reads as gaps between letters at 30px.
-   Nothing here needs a `max-width` to satisfy "two side by side and one or two under":
-   `.overlay-buttons` is already `flex-wrap: wrap`, and now that the centre track is a fixed
-   percentage the wrap falls out of the widths by itself. */
-.resx-stage .overlay-buttons button {
-  font-size: calc(2.3 * var(--resx-u));
-  line-height: var(--ds-lh-heading);
-  padding: 0.5em 1.2em;
-  letter-spacing: 0.08em;
-}
-
-/* ⚠️ THE ROW IS RE-TOKENED HERE, NOT THEMED (design review 06-06 / 06-11). The shared caps are
-   themed — they expect a themed panel under them — but this ground is `--ds-stage-bg`, fixed
-   dark. On it the themed ghost was a near-white slab in light mode (the loudest thing in the
-   row) and ~1.1:1 in dark (gone), so the row's hierarchy flipped with the theme. Here both
-   ranks are category 3: the ONE `.primary` (Results.tsx `primaryAction`) is the on-field mint
-   with its fixed ink (6.6:1); every other button is a `.secondary` outline in on-field ink.
-   `--cap-edge` is each rank's keycap edge, mixed toward the stage so it stays fixed too; the
-   sink and press that read it are shell.css's shared KEYCAP block. */
-.resx-stage .overlay-buttons button.primary {
-  --cap-edge: color-mix(in srgb, var(--ds-on-field-accent) 50%, var(--ds-stage-bg));
-  background: var(--ds-on-field-accent);
-  color: var(--ds-on-field-accent-ink);
-  border-color: transparent;
-}
-.resx-stage .overlay-buttons button.secondary {
-  --cap-edge: color-mix(in srgb, var(--ds-on-field-dim) 35%, var(--ds-stage-bg));
-  background: transparent;
-  color: var(--ds-on-field);
-  border-color: var(--ds-on-field-dim);
-}
-/* THE VOTED REMATCH (`.on`, with `aria-pressed`): held flush, as a cap that stayed down, and
-   ringed INSIDE in on-field ink so it reads on the mint and on the outline alike. An inset
-   shadow and a transform, so the box keeps its size and the row does not reflow; the label
-   switching to WAITING… is the words for the same state. */
-.resx-stage .overlay-buttons button.on,
-.resx-stage .overlay-buttons button.on:hover {
-  transform: translateY(3px);
-  box-shadow: inset 0 0 0 2px var(--ds-on-field);
-}
-
-.resx-sting {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 var(--ds-s-5);
-  text-align: center;
-  font-size: clamp(32px, 8vw, 96px);
-  font-weight: 800;
-  letter-spacing: 6px;
-  pointer-events: none;
-  z-index: 5;
-  animation: resx-sting-in 700ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
-}
-
-.resx-bar {
-  grid-area: 1 / 2 / 2 / 3;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: calc(0.5 * var(--resx-u));
-  padding: var(--resx-pad) var(--ds-s-4) var(--ds-s-3);
-  text-align: center;
-  animation: resx-bar-drop 500ms ease-out 650ms both;
+.resx-head {
+  grid-area: head;
 }
 .resx-eyebrow {
-  font-size: calc(2 * var(--resx-u));
-  letter-spacing: 0.18em;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 calc(2 * var(--resx-u));
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: calc(1.6 * var(--resx-u));
   font-weight: 700;
-  color: var(--ds-on-field-dim);
+  letter-spacing: var(--ds-track-caps);
+  text-transform: uppercase;
+  color: var(--ds-mut);
+}
+.resx-eyebrow > :first-child {
+  color: var(--ds-ink);
 }
 .resx-title {
   margin: 0;
-  /* DEMOTED (design review 06-13): the sting has already said MATCH RESULTS, so the header is a
-     label over the board, not its headline. At 5.4u it out-sized WINNER; the order by size is
-     now totals (11u), WINNER (5.2u), alliance names (4u), then this. */
-  font-size: calc(3 * var(--resx-u));
-  letter-spacing: var(--ds-track-caps);
+  font-size: calc(5 * var(--resx-u));
   font-weight: 800;
-}
-.resx-season {
-  font-size: calc(2.3 * var(--resx-u));
-  color: var(--ds-on-field-dim);
-}
-
-.resx-wait {
-  margin: 0;
-  padding-bottom: var(--ds-s-5);
-  text-align: center;
-  /* it declared NO size and inherited the document's 16px — the one piece of text on this
-     stage that never scaled with anything, and the only thing on screen during `wait`. */
-  font-size: calc(2.6 * var(--resx-u));
-  letter-spacing: 0.1em;
-  color: var(--ds-on-field-dim);
-}
-.resx-wait-text {
-  margin: 0 0 var(--ds-s-4);
+  letter-spacing: var(--ds-track-tight);
+  line-height: var(--ds-lh-heading);
+  white-space: nowrap;
+  animation: ds-screen-in var(--ds-dur-screen) var(--ds-ease);
 }
 
-/* ---- the body: RED half | breakdown | BLUE half, or one half centred (solo).
-
-   IT CARRIES THE HEADER AND THE ACTIONS ROW TOO, down its centre column, because the two
-   halves run the FULL HEIGHT of the stage — a header band above them would push both panels
-   off the top edge. Everything is placed by `grid-area` rather than by source order, so the
-   DOM keeps its reading and tab order (header, red, breakdown, blue, actions) while the
-   halves span every row. ---- */
-.resx-body {
-  flex: 1;
+/* ---- the score card: one half per alliance, in its chip fill ---- */
+.resx-board {
+  grid-area: board;
   display: grid;
-  /* ⚠️ PERCENTAGES, NOT `1fr auto 1fr`. The `auto` centre track sized itself to the table,
-     which is why a shrink-wrapped breakdown floated in a void between two near-empty panels
-     — and it is also what made both halves NARROW by 9px (measured 525 → 516) the moment the
-     wider actions row appeared at `done`. A percentage track cannot size to content, so the
-     old ⚠️ KNOWN note below is closed by construction; keep it a percentage.
-     25 + 25 gives the two alliances half the stage between them and leaves the details column
-     the other half, which is the same rule the one-panel board applies.
-     `minmax(0, …)` because a bare `1fr` is `minmax(auto, 1fr)`, and `.overlay-buttons button`
-     is `white-space: nowrap` — a min-content floor would let the actions row push the panels
-     back in exactly the way the percentage is here to prevent. */
-  grid-template-columns: 30% minmax(0, 1fr) 30%;
-  /* item 8 at the one seam the padding does not cover: the outer value column would otherwise
-     sit flush against the alliance fill now that the table spans its track. */
-  column-gap: calc(1.5 * var(--resx-u));
-  grid-template-rows: auto 1fr auto;
-  align-items: stretch;
-  min-height: 0;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border-radius: var(--ds-round-md);
+  box-shadow: var(--ds-block);
 }
-/* the placements themselves live in each element's OWN block further down — a selector may
-   be declared only once at the top level (`uiaudit`'s `duplicate-selector`, a hard 0). Row 1
-   is the header, row 2 the breakdown, row 3 the actions; the halves span all three. Only the
-   pair below shares a cell, and only because they are mutually exclusive: the wait line
-   shows while `!revealed`, which is only while the phase is `wait`, which is exactly when
-   the breakdown is not rendered. */
-.resx-wait,
-.resx-breakdown {
-  grid-area: 2 / 2 / 3 / 3;
-}
-/* ---- ONE PANEL — a record run, or practice with no opponent. TWO columns: the alliance
-   panel owns the left one TOP TO BOTTOM, and the header, the breakdown and the actions stack
-   down the right one. That span IS the feature: the title arriving in row 1 and the actions
-   row arriving in row 3 cannot trim the panel, shrink it or overlap it at any point in the
-   reveal, because they are never in its column.
-
-   ⚠️ It was a CENTRED FLEX COLUMN — header above the panel, buttons below it, both eating
-   into the fill, and the panel's height changing as the sequence revealed them. The width cap
-   on every child was what made a side column impossible. Row and column placement is
-   inherited from `.resx-body` above: its rows are already header / breakdown / actions and
-   its column 2 is already the content column, so only the track sizes and the half move. ---- */
-.resx-body-solo {
-  /* the owner's ask, verbatim: "make the alliance take up half the screen during solo
-     practice matches". `minmax(0, …)` on the CONTENT track for the same reason the versus
-     board needs it — `.resx-secondary` has no `min-width: 0` and its buttons are
-     `white-space: nowrap`, so a bare `1fr` keeps a content floor the width of the widest
-     button and the panel is not the half it says it is. */
-  grid-template-columns: 50% minmax(0, 1fr);
-}
-/* ⚠️ COMPOUND, and a LIST. Plain `.resx-body-solo .resx-half` ties `.resx-half.red
-   { grid-area }` at (0,2,0) and loses on source order — which is precisely what once left the
-   half spanning three rows with the header auto-placed underneath it. `.red`/`.blue` wins at
-   (0,3,0), and a multi-selector list claims no name, so `duplicate-selector` stays at 0.
-   Red's own area is already this; BLUE's points at a third column that does not exist here,
-   and a record run is always blue (`RecordRun.tsx` forces it). */
-.resx-body-solo .resx-half.red,
-.resx-body-solo .resx-half.blue {
-  grid-area: 1 / 1 / 4 / 2;
-}
-/* ---- A BLUE ONE-PANEL BOARD MIRRORS: panel RIGHT, content left. ----
-   The winner banner bleeds toward its own alliance's OUTER wall — red's to the left, blue's
-   to the right — and that direction is a property of the alliance, not of the layout. With
-   every one-panel board pinned to the left column, a blue panel squared its banner against
-   the INNER seam, so the tag read as glued to the details column instead of running off the
-   edge of the screen. Record runs are forced blue server-side, so that was every one of them.
-
-   Scoped to `min-width: 721px`, the exact complement of the narrow breakpoint below: stacked,
-   there is one column and nothing to mirror, and scoping it here means the narrow rules do
-   not each need a `:has()` counterpart to out-specify. `@media` interiors are exempt from
-   `duplicate-selector`, and only the TRACKS and the placements move — `.resx-half.blue`'s own
-   colours, bleed and rounding are already right, which is the whole point. */
-@media (min-width: 721px) {
-  .resx-body-solo:has(.resx-half.blue) {
-    grid-template-columns: minmax(0, 1fr) 50%;
-  }
-  .resx-body-solo:has(.resx-half.blue) .resx-half.blue {
-    grid-area: 1 / 2 / 4 / 3;
-    /* it arrives from the wall it is pinned to, like the versus board's blue half */
-    animation-name: resx-half-in-right;
-  }
-  .resx-body-solo:has(.resx-half.blue) .resx-bar {
-    grid-area: 1 / 1 / 2 / 2;
-  }
-  .resx-body-solo:has(.resx-half.blue) .resx-wait,
-  .resx-body-solo:has(.resx-half.blue) .resx-breakdown {
-    grid-area: 2 / 1 / 3 / 2;
-  }
-  .resx-body-solo:has(.resx-half.blue) .resx-secondary {
-    grid-area: 3 / 1 / 4 / 2;
-  }
-}
-
-/* ---- one alliance half: solid alliance fill, full height, white ink throughout (the
-   ONLY validated pair for text on `--ds-{alliance}-chip` — see shell.css) ---- */
 .resx-half {
   display: flex;
   flex-direction: column;
-  gap: calc(1.6 * var(--resx-u));
   min-width: 0;
-  /* ⚠️ COUPLED to both `.resx-winbanner` bleeds below, which cancel exactly this value to
-     reach the stage wall. Scale one without the other and the banner is inset on one side
-     and overhanging on the other. `--resx-pad` never drops below the 24px it replaces. */
-  padding: var(--resx-pad);
+  padding: calc(2.2 * var(--resx-u)) calc(2.4 * var(--resx-u));
+}
+.resx-half:first-child {
+  border-radius: var(--ds-round-md) 0 0 var(--ds-round-md);
+}
+.resx-half:last-child {
+  border-radius: 0 var(--ds-round-md) var(--ds-round-md) 0;
+}
+.resx-half:only-child {
+  border-radius: var(--ds-round-md);
 }
 .resx-half.red {
-  grid-area: 1 / 1 / 4 / 2;
   background: var(--ds-red-chip);
   color: var(--ds-red-chip-ink);
-  animation: resx-half-in-left 700ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
 }
 .resx-half.blue {
-  grid-area: 1 / 3 / 4 / 4;
   background: var(--ds-blue-chip);
   color: var(--ds-blue-chip-ink);
-  animation: resx-half-in-right 700ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
 }
-/* the lone half always slides in from the left — there is no second half to meet it, and it
-   is the left column. ONE block: `uiaudit` does not catch a repeated DESCENDANT selector. */
-.resx-body-solo .resx-half {
-  animation-name: resx-half-in-left;
-}
-/* a one-panel board has ONE driver row in a half-width panel, where a versus board has up to
-   two in a 30% one — so it carries the name and team number at display size rather than at
-   the versus board's. */
-.resx-body-solo .resx-roster-row {
-  font-size: calc(5.2 * var(--resx-u));
-}
-/* THE NARROW RESULTS SCREEN — one 720px block (design review 18-18: it was three, two of them
-   seven lines apart). Kept BELOW the base `.resx-half` rules it overrides.
-   RED above BLUE on a narrow screen, breakdown between, full width each — instead of
-   three columns squeezed into 375px (which clipped every value). The header stays FIRST:
-   stacked, there is no centre column for it to sit beside.
-   The one-panel screen had NO narrow rules at all — every versus rule is
-   `:not(.resx-body-solo)` — so at 375px it kept trying to hold a 1fr/2fr split: one column,
-   panel first. */
-@media (max-width: 720px) {
-  /* STACKED, the content column is the full width, so the `0.62vw` arm's premise is gone and
-     the `vh` arm alone would give 8.1px at 375x812 — SMALLER than the chrome type it
-     replaced. A width driver is the right one here. Re-declaring `.resx-stage` inside a
-     media query is exempt from `duplicate-selector` (it only inspects depth 0). */
-  .resx-stage {
-    --resx-u: clamp(7px, 1.9vw, 11px);
-  }
-  .resx-body:not(.resx-body-solo) {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto auto auto auto auto;
-  }
-  .resx-body:not(.resx-body-solo) .resx-bar {
-    grid-area: 1 / 1 / 2 / 2;
-  }
-  .resx-body:not(.resx-body-solo) .resx-half.red {
-    grid-area: 2 / 1 / 3 / 2;
-  }
-  .resx-body:not(.resx-body-solo) .resx-wait,
-  .resx-body:not(.resx-body-solo) .resx-breakdown {
-    grid-area: 3 / 1 / 4 / 2;
-  }
-  .resx-body:not(.resx-body-solo) .resx-half.blue {
-    grid-area: 4 / 1 / 5 / 2;
-  }
-  .resx-body:not(.resx-body-solo) .resx-secondary {
-    grid-area: 5 / 1 / 6 / 2;
-  }
-  .resx-body:not(.resx-body-solo) .resx-half {
-    min-height: 40vh;
-  }
-  .resx-body-solo {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto auto auto auto;
-  }
-  .resx-body-solo .resx-half.red,
-  .resx-body-solo .resx-half.blue {
-    grid-area: 1 / 1 / 2 / 2;
-    min-height: 40vh;
-  }
-  .resx-body-solo .resx-bar {
-    grid-area: 2 / 1 / 3 / 2;
-  }
-  .resx-body-solo .resx-wait,
-  .resx-body-solo .resx-breakdown {
-    grid-area: 3 / 1 / 4 / 2;
-  }
-  .resx-body-solo .resx-secondary {
-    grid-area: 4 / 1 / 5 / 2;
-  }
-}
-
-/* ---- A SHORT OR NARROW WINDOW MUST NOT SCROLL THE RESULTS (UX redesign, 2026-10-10) ----
-   Measured with a real solo match at six sizes: 1920x1080, 1366x768 and 1280x720 fit, and 1024x600,
-   844x390 and 390x844 scrolled by 63, 320 and 244px. Three causes, and one fix each:
-   - `--resx-u` bottoms out at 7px, so under ~640px tall the breakdown's 15 lines at full size are
-     taller than the window. Here the table steps down to 2.2u and the eyebrow and season line go,
-     which is enough for ONE column down to ~521px (measured, 2026-11-04).
-   - under that, or on a phone upright, one column cannot fit at any size worth reading, and the
-     table flows into TWO (the next block).
-   - stacked on a phone, each half had `min-height: 40vh`, which is a third of the height before the
-     breakdown or the buttons arrive. It is a floor now, not a share.
-   The edge inset also shrinks here: 24px of padding on every side is a real fraction of 390px. */
-@media (max-height: 640px), (max-width: 720px) {
-  .resx-stage {
-    --resx-pad: clamp(12px, 2.4vmin, 24px);
-  }
-  /* the season line repeats what the eyebrow and the panel say, and a heading must not wrap */
-  .resx-season {
-    display: none;
-  }
-  /* `.resx-body` in front: the base `.resx-breakdown` block sits LATER in the file and would win a tie */
-  .resx-body .resx-breakdown {
-    margin-block: var(--ds-s-1);
-    font-size: calc(2.2 * var(--resx-u));
-  }
-  /* the eyebrow (SOLO PRACTICE) is the panel's own title one line up; the heading carries it */
-  .resx-eyebrow {
-    display: none;
-  }
-  .resx-section th {
-    letter-spacing: 0.08em;
-  }
-  /* the VERSUS halves step their big type down so it stays inside its cell (measured offline with
-     a BIOBUZZ solo match and an AI opponent, the one way to get both alliances onto the board
-     without a second driver: before this, 844x390 scrolled by 241px and 390x844 by 141px) */
-  .resx-body:not(.resx-body-solo) .resx-total-num {
-    font-size: calc(8 * var(--resx-u));
-  }
-  .resx-body:not(.resx-body-solo) .resx-winbanner {
-    font-size: calc(3.6 * var(--resx-u));
-  }
-  .resx-body:not(.resx-body-solo) .resx-roster-row {
-    font-size: calc(2.8 * var(--resx-u));
-  }
-}
-/* ---- THE BREAKDOWN IN TWO COLUMNS: only where one column cannot fit (2026-11-04) ----
-   A phone on its side (844x390) or upright (390x844). It used to start at 640px tall, which is an
-   ordinary laptop browser (1366x768 less the browser's chrome, 1920x1080 at 150%), and the owner
-   met it there and read it as a broken screen. Three things were wrong with the split:
-   - a SECTION could break across the two columns: the rows were siblings in one `<tbody>`, so the
-     column break landed wherever the height fell, and FLOWER's second row opened the next column
-     with no heading over it. A section is its own `<tbody>` now (Results.tsx) and never breaks.
-   - the HEADINGS sat flush left: the row went `display: block`, but its `th` stayed a table cell,
-     which wraps itself in an anonymous table that shrink-wraps to the text. The solo table always
-     made its heading a block; the versus copy of the split forgot to. Both take it from here.
-   - on a laptop the split broke the board's anatomy for nothing: the red value no longer sat
-     against the red panel nor the blue against the blue, and one column fits there (block above).
-   WHERE ONE COLUMN FITS, measured: ~525px of height with the actions on one row, and ~570 when
-   they wrap to two, which they do in a centre column under ~450px (a window under ~1000px wide at
-   24% halves), hence the third condition.
-   `npm run resultsaudit` renders every board at the sizes that matter and fails on each of these. */
-@media (max-height: 540px), (max-width: 720px), (max-width: 1000px) and (max-height: 600px) {
-  /* the TABLE is the multicol container and a section is the unit it flows.
-     ⚠️ THE LINE A WHOLE SECTION COSTS. Kept whole, BIOBUZZ's 3+3+3+2+2+2 lines and DECODE's
-     5+4+3+3 can only split 9 | 6, where loose rows split 8 | 7, and the board fit 844x390 with no
-     slack at all. The line comes back here: type at 2u (the headings' size) instead of 2.2u, on
-     the heading line-height, rows at 0.06em instead of 0.16em, headings at 0.5u above and nothing
-     below, and no margin round the table. */
-  .resx-body .resx-breakdown {
-    display: block;
-    column-count: 2;
-    column-gap: calc(2 * var(--resx-u));
-    margin-block: 0;
-    font-size: calc(2 * var(--resx-u));
-    line-height: var(--ds-lh-heading);
-  }
-  .resx-breakdown tbody {
-    display: block;
-    break-inside: avoid;
-  }
-  .resx-breakdown .resx-section th {
-    display: block;
-    padding-top: calc(0.5 * var(--resx-u));
-    padding-bottom: 0;
-  }
-  /* VERSUS: each row a three-cell grid, value | label | value */
-  .resx-body:not(.resx-body-solo) .resx-breakdown tr {
-    display: grid;
-    grid-template-columns: minmax(2.4ch, auto) minmax(0, 1fr) minmax(2.4ch, auto);
-    align-items: baseline;
-  }
-  .resx-body:not(.resx-body-solo) .resx-breakdown .resx-section {
-    display: block;
-  }
-  .resx-body:not(.resx-body-solo) .resx-breakdown td {
-    padding: 0.06em 0.25em;
-  }
-  /* SOLO: a block per row, the value out of flow at its right edge (`.resx-breakdown-solo .resx-val`) */
-  .resx-breakdown-solo tr,
-  .resx-breakdown-solo .resx-cat {
-    display: block;
-  }
-  /* the label only has to clear the value. `.resx-body` in front for the reason the 2.2u rule above
-     gives: the base `.resx-breakdown-solo .resx-cat` (centred, 4em gutters) is LATER in the file, and
-     at a tie it won — the split's labels were centred in 4em gutters and wrapped to three lines. */
-  .resx-body .resx-breakdown-solo .resx-cat {
-    padding: 0.06em 2.4em 0.06em 0.4em;
-    text-align: left;
-  }
-  .resx-body .resx-breakdown-solo .resx-val {
-    padding-block: 0.06em;
-  }
-}
-@media (max-height: 640px) and (min-width: 721px) {
-  /* the centre column takes the room the two halves give back: two table columns below 540px,
-     and above it the actions on ONE row (at 30% halves, 1024 wide, they wrap to two and the one
-     column no longer fits under 600px tall) */
-  .resx-body:not(.resx-body-solo) {
-    grid-template-columns: 24% minmax(0, 1fr) 24%;
-  }
-}
-/* a PHONE UPRIGHT: the stacked halves size to their content (a floor under the content let the big
-   total spill out of its cell and over the table, measured), and the breakdown sits between them */
-@media (max-width: 720px) {
-  .resx-body:not(.resx-body-solo) .resx-half {
-    min-height: 0;
-  }
-}
-
-/* a SHORT but WIDE window (a phone on its side, a small laptop): the alliance panel gives the
-   breakdown more of the width, so its two columns each have room for a label and a value. The
-   mirrored (blue) board has its own track rule above, so it is restated here after it. */
-@media (max-height: 640px) and (min-width: 721px) {
-  .resx-body-solo {
-    grid-template-columns: 42% minmax(0, 1fr);
-  }
-  .resx-body-solo:has(.resx-half.blue) {
-    grid-template-columns: minmax(0, 1fr) 42%;
-  }
-  /* the panel's three big things step down together, so the stack still fits its half */
-  .resx-total-num {
-    font-size: calc(8 * var(--resx-u));
-  }
-  .resx-winbanner,
-  .resx-body-solo .resx-roster-row {
-    font-size: calc(4 * var(--resx-u));
-  }
-}
-@media (max-width: 720px) {
-  .resx-body:not(.resx-body-solo) .resx-half,
-  .resx-body-solo .resx-half.red,
-  .resx-body-solo .resx-half.blue {
-    min-height: 22vh;
-  }
-}
-
-/* the standing + roster block, and it CENTRES. The banner used to live in here and is a
-   direct child of the half now, so it stays welded to the top edge while this grows into
-   whatever is left between it and the total — which is what closes "name and stats towards
-   the centre". `.resx-half-lower`'s `margin-top: auto` still pins the total under it. */
 .resx-half-top {
-  flex: 1;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: calc(1.1 * var(--resx-u));
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-s-2);
+  min-height: calc(3 * var(--resx-u));
 }
-/* a light banner ON the alliance fill, not a coloured tag — the fill already IS the
-   alliance's colour, so the badge reads by flipping the relationship, like a real
-   scoreboard's WINNER tag. Fixed ink (`--ds-stage-bg` on `--ds-on-field`), matching
-   the rest of the stage rather than the app's own inverting panel/ink pair.
-
-   IT IS RENDERED ON BOTH HALVES AND HIDDEN ON THE LOSER, so the two rosters and the two
-   totals stay on one line without anything having to guess this element's height. It is a
-   block, so it fills the half's width, and it BLEEDS past the half's own padding to the
-   outer edge of the stage — squared off against the wall, rounded on the inner end, text
-   pushed toward the centre. */
-.resx-winbanner {
-  visibility: hidden;
-  display: block;
-  /* ⚠️ `min-height`, or an EMPTY banner reserves NOTHING. `visibility: hidden` keeps a box,
-     but a block with no text has no line box either, so the slot collapsed to its 8px of
-     padding — measured, the losing half's roster sat 28px above the winner's, which is the
-     one thing this reserved slot exists to prevent. `1em` is this element's own font-size and
-     the padding below is added back because the box is border-box, so an empty banner is
-     exactly a filled one's height and stays that way if either value changes. */
-  min-height: calc(1em + 2 * 0.34em);
+.resx-side {
+  margin: 0;
+  font-size: calc(2.2 * var(--resx-u));
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  white-space: nowrap;
+}
+/* the tag keeps its box and shows its words with the totals, so nothing beside it moves */
+.resx-tag {
+  padding: calc(0.6 * var(--resx-u)) calc(1 * var(--resx-u));
+  border-radius: var(--ds-round-sm);
+  font-family: var(--ds-font-mono);
+  font-size: calc(1.6 * var(--resx-u));
+  font-weight: 700;
+  letter-spacing: var(--ds-track-caps);
+  line-height: var(--ds-lh-tight);
+  white-space: nowrap;
   background: var(--ds-on-field);
   color: var(--ds-stage-bg);
-  border-radius: var(--ds-round-full);
-  /* ⚠️ THE VERTICAL HALF IS COUPLED TO THE `min-height` ABOVE and the two must move together:
-     the reserved slot has to equal a FILLED banner's height exactly, and with `line-height: 1`
-     that height is `1em + 2 × this`. Both are `em` of the banner's own font-size, so they stay
-     equal at every viewport — the `2 *` is written out rather than pre-multiplied so the
-     relationship is readable at the two sites.
-     4px of vertical padding was a chrome-scale number under 67px type: the pill was a tight
-     band around the glyphs. The horizontal is `--ds-round-full`, so at this size the effective
-     radius is ~37px and a flat inset puts the first glyph inside the curve. */
-  padding: 0.34em 0.75em;
-  font-size: calc(5.2 * var(--resx-u));
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: var(--ds-lh-tight);
+  opacity: 0;
+  transition: opacity var(--ds-dur-screen) var(--ds-ease);
 }
-.resx-half.red .resx-winbanner {
-  margin-left: calc(-1 * var(--resx-pad));
-  border-radius: 0 var(--ds-round-full) var(--ds-round-full) 0;
-  text-align: right;
+.resx-tag.on {
+  opacity: 1;
 }
-.resx-half.blue .resx-winbanner {
-  margin-right: calc(-1 * var(--resx-pad));
-  border-radius: var(--ds-round-full) 0 0 var(--ds-round-full);
-  text-align: left;
+.resx-tag.quiet {
+  background: none;
+  color: inherit;
+  box-shadow: inset 0 0 0 1px currentColor;
 }
-/* only the WINNER's copy is visible, and only it animates — the loser's reserved slot must
-   never play an entrance for a banner nobody can see. */
-.resx-winbanner.on {
-  visibility: visible;
-  /* ease-out-quint into a scale that stops AT 1 — no overshoot in the curve or the keyframes
-     (design review 06-14: bounce easing is a tell). */
-  animation: resx-winbanner-in 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-/* QUIET: a tie, a plain placing, a practice run — present and readable, but not a result
-   anyone is being congratulated for. */
-.resx-winbanner.quiet {
-  background: var(--ds-on-field-dim);
-}
-/* A WORLD RECORD wears the PODIUM gold — the placement family (shell.css, "THE THREE REWARD
-   HUES"), not --ds-gold, which means SUPPORTER. `--ds-podium-ink` on `--ds-podium-gold` is an
-   audited AA pair (`contrast.mjs`). A personal best keeps the ordinary banner, because it is
-   the player's own best and spending the loudest treatment there leaves nothing above it. */
-.resx-winbanner.gold {
+/* a world record is a PLACING: the podium's gold, not the supporter's */
+.resx-tag.gold {
   background: var(--ds-podium-gold);
   color: var(--ds-podium-ink);
 }
-
-/* ---- the line UNDER the banner on a record run: the category, and the placing when the
-   banner did not already say it. It was a two-line flex block carrying the whole message,
-   back when there was no banner above it to carry the headline. ---- */
-.resx-standing {
-  margin: 0;
-  font-size: calc(2.3 * var(--resx-u));
+.resx-total-num {
+  margin: auto 0;
+  padding: calc(1.6 * var(--resx-u)) 0;
+  font-family: var(--ds-font-mono);
+  font-size: calc(10.6 * var(--resx-u));
   font-weight: 700;
-  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--ds-track-tight);
+  line-height: var(--ds-lh-tight);
 }
-/* the three no-rank states are a different kind of sentence from a placing — prose, not a
-   label — so they drop the tracking and the weight. */
-.resx-standing.pending,
-.resx-standing.signin {
+.resx-sheet.single .resx-total-num {
+  font-size: calc(14 * var(--resx-u));
+}
+/* four digits (a Chain Reaction run can) still fit half a card */
+.resx-sheet.long .resx-total-num {
+  font-size: calc(8 * var(--resx-u));
+}
+/* weight, not alpha: the alliance ink has no contrast to give away */
+.resx-half:is(.lost, .pending) .resx-total-num {
   font-weight: 400;
-  letter-spacing: 0;
 }
-/* ⚠️ the sign-in offer sits ON THE ALLIANCE FILL, not on the dark stage, so it takes the
-   panel's own ink (`currentColor` is the chip ink) and NOT `--ds-on-field-dim`, which is
-   2.78:1 against the red fill. Specificity (0,3,0) is what it takes to outrank
-   `.resx-stage .resx-linkbtn` further down, which is written for the stage. */
-.resx-stage .resx-standing.signin {
+
+/* a record run's category and placing. Two lines held, so a rank landing late moves nothing. */
+.resx-standing {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0 calc(1.6 * var(--resx-u));
+  min-height: calc(4.4 * var(--resx-u));
+  margin: 0;
+  font-size: calc(1.7 * var(--resx-u));
+  font-weight: 600;
+  line-height: calc(2.2 * var(--resx-u));
+}
+.resx-standing .results-report {
+  align-self: flex-start;
   color: inherit;
   text-decoration: underline;
 }
 
-/* ---- team list ---- */
 .resx-roster {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: calc(0.5 * var(--resx-u));
 }
-/* ⚠️ `nowrap`, and the NAME is the part that gives. It used to wrap, which is how a long name
-   pushed the team number onto a second line — and on a versus board that put the two halves'
-   rows at different heights, the one thing the reserved banner slot exists to prevent. The
-   name marquees instead (`Marquee`), so the row is always exactly one line. */
 .resx-roster-row {
   display: flex;
-  align-items: baseline;
-  flex-wrap: nowrap;
-  justify-content: space-between;
-  /* the column gap is the ONLY thing separating the name block from the team number once a
-     long name has eaten the slack that `space-between` would otherwise provide. */
-  gap: 2px calc(2 * var(--resx-u));
-  font-size: calc(3 * var(--resx-u));
-  opacity: 0;
-  animation: resx-row-in 400ms ease-out both;
+  flex-direction: column;
+  gap: calc(0.4 * var(--resx-u));
+  padding: calc(1.1 * var(--resx-u)) 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  font-size: calc(1.8 * var(--resx-u));
 }
-/* it TAKES the slack and it SHRINKS: `min-width: 0` is what lets a flex item go narrower than
-   its content, which is the whole precondition for the clip inside it ever overflowing. */
+.resx-roster-row:last-child {
+  padding-bottom: 0;
+}
+/* ⚠️ ONE LINE, and the NAME is the part that gives: it scrolls (`Marquee`) and never wraps, so the two
+   halves' rows stay level.
+   ⚠️ THE STATUS DISC ONLY ON THIS ROW, DELIBERATELY, no earned badges. The marks beside a name are
+   `flex: 0 0 auto`, so the name is what shrinks: on a 340px half "Maximiliano Featherstone" clipped to
+   "M." beside a title chip, and three badges with counters cost about the same. */
 .resx-roster-name {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.25em;
-  flex: 0 1 auto;
+  gap: 0.4em;
   min-width: 0;
   font-weight: 700;
+  line-height: var(--ds-lh-heading);
 }
-/* ⚠️ THE STATUS DISC ONLY ON THIS ROW, DELIBERATELY — no earned badges.
-   Every other surface that prints a name prints the disc THEN the worn badges, and this one
-   does not, because the roster row is ONE LINE by contract: `.resx-roster-row` is
-   `flex-wrap: nowrap` and `Marquee` scrolls rather than wrapping, precisely so the two
-   alliance halves' rows stay level with each other. The marks beside the name are
-   `flex: 0 0 auto`, so the name is what shrinks. Measured on a 340px half, when a variable-
-   width title chip still existed, "Maximiliano Featherstone" clipped to "M." beside it; three
-   badges with `×N` counters cost about the same. The disc is ~1em and fixed, so it fits; the
-   badges belong here only with a second line to put them on, which is a layout decision. */
-/* both of these are sized in `em` OFF THE ROSTER ROW rather than off the unit: they are
-   parts of that row, so they scale for free and cannot drift out of proportion with it. */
 .resx-you {
-  font-size: 0.85em;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  border: 1px solid currentColor;
-  border-radius: var(--ds-round-sm);
-  padding: 0 0.35em;
-}
-/* OVER 1em on purpose — the team number is the thing a driver looks for on a scoreboard, so
-   it is the largest item in the row rather than the smallest. The ELO delta rides the same
-   size for the same reason: it is the other number that belongs to the player. */
-.resx-roster-meta {
-  display: inline-flex;
-  align-items: center;
   flex: none;
-  gap: 0.6em;
+  padding: 0 0.4em;
+  border-radius: var(--ds-round-sm);
+  box-shadow: inset 0 0 0 1px currentColor;
   font-family: var(--ds-font-mono);
-  font-size: 1.05em;
+  font-size: calc(1.6 * var(--resx-u));
+  letter-spacing: var(--ds-track-caps);
+}
+.resx-roster-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(1 * var(--resx-u));
+  min-height: 1.2em;
+  font-family: var(--ds-font-mono);
+  font-size: calc(1.6 * var(--resx-u));
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-lh-heading);
 }
 .resx-elo {
-  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  white-space: nowrap;
+  transition: opacity var(--ds-dur-screen) var(--ds-ease);
+}
+.resx-elo.in {
+  opacity: 1;
 }
 
-/* ---- the breakdown: red value | category | blue value (versus, centred between the
-   two halves) — or category | value beside the total (solo) ---- */
+/* ---- where the points came from ---- */
+.resx-detail {
+  grid-area: detail;
+  display: flex;
+  padding: calc(0.8 * var(--resx-u)) calc(2 * var(--resx-u));
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round-md);
+  background: var(--ds-panel);
+  box-shadow: var(--ds-block);
+}
 .resx-breakdown {
-  /* `width: 100%` is what stops the table shrink-wrapping in the middle of its track. With
-     `.resx-cat` below taking the surplus, `.resx-rv`/`.resx-bv`'s existing right/left
-     alignment finally means something: the values go hard out to the two alliance panels,
-     which is the anatomy of the real FTC audience display.
-     `align-self: center` STAYS — the leftover vertical is ~65px across 15 rows, and buying
-     4px a row with a stretched table box would make Chain Reaction's three rows look broken. */
-  align-self: center;
   width: 100%;
   border-collapse: collapse;
-  margin: var(--ds-s-4) auto;
-  font-size: calc(2.6 * var(--resx-u));
+  font-size: calc(1.7 * var(--resx-u));
+  line-height: var(--ds-lh-heading);
 }
-.resx-breakdown td,
-.resx-breakdown th {
-  padding: 0.16em 1em;
-}
-/* a grid item in the content column now, not a flex child of the panel — so it takes
-   `.resx-breakdown`'s own centring and margin and only has to be allowed to shrink. */
-.resx-breakdown-solo {
-  min-width: 0;
-  /* ⚠️ ONE-PANEL ONLY. On the versus board the value column is MEANT to sit hard against the
-     alliance fill beside it — that is the audience-display anatomy, and the fill catches it.
-     Here the outer edge is the stage WALL and nothing catches it, so the table takes the same
-     inset as every other edge on this stage.
-     ⚠️ It has to be WIDTH, not padding: this table is `border-collapse: collapse`, and in the
-     collapsing border model a table's own padding is ignored outright. Measured — with
-     `padding-inline` the last value's box still ended exactly on the viewport edge (gap 0).
-     `margin: … auto` above re-centres what the width gives back, so both sides match. */
-  width: calc(100% - 2 * var(--resx-pad));
-}
-.resx-section th {
-  padding-top: calc(0.9 * var(--resx-u));
-  font-size: calc(2 * var(--resx-u));
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  color: var(--ds-on-field-dim);
-  text-align: center;
-}
-.resx-breakdown-solo .resx-section th {
-  text-align: center;
-}
-.resx-cat {
-  /* the label column absorbs the whole surplus, which is what pushes the two value columns
-     out to the edges of the track rather than leaving them huddled around the label. */
-  width: 100%;
-  text-align: center;
-  color: var(--ds-on-field-dim);
-  font-weight: 400;
-}
-/* CENTRED, the same as the versus board. Left-aligned, the label sat hard against the panel
-   seam with its value at the far wall and the row read as two unrelated things across a
-   1280px column. */
-.resx-breakdown-solo .resx-cat {
-  text-align: center;
-  /* SYMMETRIC, and that is the whole trick: the value below is OUT OF FLOW, so this cell is
-     the table's only column and its centre is the table midline — the same axis `.resx-bar`
-     and `.resx-secondary` centre on. The gutters only have to be WIDE ENOUGH to keep a long
-     label (a record run's `Fouls committed (3 minor · 1 major)`) off the value; they cannot
-     move the centre, because they are equal. */
-  padding-inline: 4em;
-}
-/* the containing block for the value below — see it for why the value is positioned at all */
-.resx-breakdown-solo tr {
-  position: relative;
-}
-.resx-rv,
-.resx-bv,
-.resx-val {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ds-on-field);
-}
-.resx-rv {
-  text-align: right;
-}
-.resx-bv {
+.resx-breakdown :is(th, td) {
+  height: calc(var(--resx-row) * var(--resx-u));
+  padding: 0;
   text-align: left;
+  vertical-align: middle;
 }
-.resx-val {
-  text-align: right;
+.resx-breakdown :is(tbody, tfoot) {
+  border-top: 1px solid var(--ds-line);
 }
-/* ⚠️ OUT OF FLOW, so that the LABEL column can span the whole table. In flow it took a column
-   of its own, and `.resx-cat` (`width: 100%`) then centred on the midline of everything LEFT
-   of it — so every label and every section heading sat half a value-column to the left of the
-   header and the button row above and below them, which centre on the content column itself.
-   The number does not move: `right: 0` plus the cell's own `1em` padding is exactly where the
-   in-flow column put it, against the table's right edge. `top: 0` lands on the label's line,
-   since both carry the same `0.16em` cell padding and the same line-height, and the row's
-   height is now the label's alone. */
-.resx-breakdown-solo .resx-val {
-  position: absolute;
-  top: 0;
-  right: 0;
-}
-/* ⚠️ THE ENTRANCE IS A SEPARATE CLASS BECAUSE IT IS GATED ON THE ROWS BEAT, not applied on
-   mount. The table mounts during `wipe` but `rowsActive` is 1350 ms later, so an
-   unconditional animation cascaded every row in reading 0 and left them sitting there for
-   over a second before they counted up. The old flat 55 ms ramp hid it; a per-section
-   rhythm with a leading heading does not. The bare class keeps them invisible until then. */
-.resx-row {
-  opacity: 0;
-}
-.resx-row.in {
-  animation: resx-row-in 400ms ease-out both;
-}
-
-/* ---- the lower band: VERSUS pins just the total to the half's bottom edge (`margin-
-   top: auto`); SOLO turns into a row so the breakdown sits BESIDE the total. ---- */
-.resx-half-lower {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-}
-.resx-total {
-  padding-top: calc(1.2 * var(--resx-u));
-  border-top: 1px solid currentColor;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: calc(1.2 * var(--resx-u));
-}
-/* the alliance's own name, labelling its total — and the half's ONLY heading, so it is what
-   names the `<section>` to a screen reader. `margin: 0` because it is an `<h3>`: the UA
-   margin would break the baseline `.resx-total` aligns on. */
-.resx-total-label {
-  margin: 0;
-  /* one step UNDER the winbanner's 5.2u (06-13): at the same size, WINNER did not read first */
-  font-size: calc(4 * var(--resx-u));
-  font-weight: 800;
-  letter-spacing: 0.03em;
-}
-.resx-total-num {
+.resx-breakdown :is(.resx-detail-title, .resx-section, .resx-col) {
   font-family: var(--ds-font-mono);
-  /* 11u: the largest thing on the stage, about 2:1 over WINNER (5.2u). The old `6vw` was the only WIDTH-driven size here and it pinned at
-     its 72px ceiling on every desktop, so the number stopped growing while nothing else had
-     started. It lives in the alliance panel, so it costs the breakdown's budget nothing. */
-  font-size: calc(11 * var(--resx-u));
-  font-variant-numeric: tabular-nums;
-  line-height: var(--ds-lh-tight);
-}
-/* the totals LAND once the totals beat hits: a scale-up that SETTLES at 1 on an ease-out,
-   never past it. It was a game-show punch (1.15 overshoot + a `brightness(1.5)` flash), which
-   the design guide rules out as bounce easing (design review 06-14). */
-.resx-total-num.landed {
-  animation: resx-total-punch 550ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* ---- secondary info: ELO note, save/record confirmation, actions, ad — all fade in
-   together once the sequence reaches `done` ---- */
-.resx-secondary {
-  grid-area: 3 / 2 / 4 / 3;
-  /* ⚠️ FIXED, and it must stay fixed: this row's buttons are wider than the breakdown, so
-     while the versus centre track was `auto` it GREW when the row appeared at `done` and
-     both alliance panels narrowed — measured, 525px to 516px. Neither `width: 0; min-width:
-     100%` nor `contain: inline-size` stopped the intrinsic contribution; a PERCENTAGE track
-     did, because it cannot size to content at all. `.resx-body` is `25% minmax(0, 1fr) 25%`
-     now. Put an `auto` track back and this returns. */
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  /* deliberately the TIGHTEST rhythm on the stage: this block is the binding constraint on
-     the vertical budget (2 notes + a 2-row button block + 2 report links, on ranked). */
-  gap: calc(0.6 * var(--resx-u));
-  padding: var(--ds-s-4) var(--ds-s-4) var(--resx-pad);
-  animation: resx-fade-up 400ms ease-out both;
-}
-.resx-void {
-  margin: 0;
-  text-align: center;
+  font-size: calc(1.6 * var(--resx-u));
   font-weight: 700;
+  letter-spacing: var(--ds-track-caps);
+  text-transform: uppercase;
+  color: var(--ds-mut);
+}
+.resx-breakdown .resx-section {
+  width: 1%;
+  padding-right: calc(3 * var(--resx-u));
+  white-space: nowrap;
+  /* on its first row's line, however many rows it heads */
+  padding-top: calc((var(--resx-row) - 1.92) / 2 * var(--resx-u));
+  vertical-align: top;
+}
+.resx-breakdown tr:only-child > .resx-section {
+  padding-top: 0;
+  vertical-align: middle;
+}
+.resx-col.red {
+  color: var(--ds-red-ink);
+}
+.resx-col.blue {
+  color: var(--ds-blue-ink);
+}
+.resx-breakdown .resx-val {
+  width: calc(7.4 * var(--resx-u));
+  text-align: right;
+  font-family: var(--ds-font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.resx-breakdown .resx-val.zero {
+  font-weight: 400;
+  color: var(--ds-mut);
+}
+.resx-breakdown tfoot :is(th, td) {
   font-size: calc(2 * var(--resx-u));
-  color: var(--ds-on-field);
+  font-weight: 800;
 }
-.resx-note {
+
+/* ---- notes and actions: the way out on the left, the next step on the right ---- */
+.resx-foot {
+  grid-area: foot;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: calc(2 * var(--resx-u));
+}
+.resx-notes {
+  /* three lines held: the notes land after the score, and the sheet is centred on its own height */
+  min-height: calc(6.6 * var(--resx-u));
+  font-size: calc(1.6 * var(--resx-u));
+  line-height: calc(2.2 * var(--resx-u));
+  color: var(--ds-mut);
+  opacity: 0;
+  transition: opacity var(--ds-dur-screen) var(--ds-ease);
+}
+.resx-notes.in {
+  opacity: 1;
+}
+.resx-notes:not(.in) :is(button, a) {
+  visibility: hidden;
+}
+.resx-notes p {
   margin: 0;
-  text-align: center;
-  font-size: calc(1.8 * var(--resx-u));
-  color: var(--ds-on-field-dim);
 }
-.resx-note.ok {
-  color: var(--ds-on-field-accent);
+.resx-notes .resx-void {
+  font-weight: 700;
+  color: var(--ds-ink);
 }
-/* the quiet report links + the "reported" confirmation sit directly on the fixed-dark
-   stage, so they need the on-field family too, not `--ds-linkbtn`'s themed ink.
-   Scoped under `.resx-stage` (not `!important`) to outrank shell.css's `.ds-linkbtn:hover`,
-   which loads after this file and would otherwise win the tie. */
-.resx-stage .resx-linkbtn {
-  color: var(--ds-on-field-dim);
-  /* ⚠️ THE SIZE HAS TO BE SET HERE, and inheritance cannot do it. `.results-report` and
-     `.results-report-done` set theirs through a `font:` SHORTHAND in shell.css, and a
-     shorthand's expanded longhand is not something an ancestor's `font-size` can reach — so
-     the three report links sat at 12px under 30px buttons. Every one of them also carries
-     `resx-linkbtn` (Results.tsx), and this selector is (0,2,0), which beats the shorthand's
-     (0,1,0) whichever file loads last. One declaration, all four elements, no shell.css edit
-     — which is also what keeps `off-scale-font-size` frozen at its baseline. */
-  font-size: calc(1.8 * var(--resx-u));
+.resx-reports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 calc(2 * var(--resx-u));
 }
-.resx-stage .resx-linkbtn:hover {
-  color: var(--ds-on-field);
+.resx-stage .results-report {
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+  text-decoration: underline;
 }
-/* the ring changes token for the same reason the ink does: `.ds-linkbtn`'s accent ring is
-   2.8:1 on the dark stage in light theme. The sign-in offer sits on the ALLIANCE fill, where
-   on-field would do no better than accent, so it rings in its own chip ink. Colour only. */
-.resx-stage .resx-linkbtn:focus-visible {
-  outline-color: var(--ds-on-field);
+.resx-stage .overlay-buttons {
+  flex-wrap: nowrap;
+  gap: var(--ds-s-2);
 }
-.resx-stage .resx-standing.signin:focus-visible {
-  outline-color: currentColor;
+.resx-stage .overlay-buttons button {
+  padding: calc(1.2 * var(--resx-u)) calc(2 * var(--resx-u));
+  font-size: calc(1.6 * var(--resx-u));
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-caps);
 }
-
-@keyframes resx-sting-in {
-  0% {
-    transform: scale(0.9);
-    opacity: 0;
-  }
-  35% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(0.94);
-  }
+.resx-actions {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--ds-dur-screen) var(--ds-ease);
 }
-@keyframes resx-bar-drop {
-  from {
-    transform: translateY(-16px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
+.resx-actions.in {
+  opacity: 1;
+  visibility: visible;
 }
-@keyframes resx-half-in-left {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-@keyframes resx-half-in-right {
-  from {
-    transform: translateX(100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-@keyframes resx-row-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes resx-winbanner-in {
-  from {
-    transform: scale(0.85);
-    opacity: 0;
-  }
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-@keyframes resx-total-punch {
-  from {
-    transform: scale(0.85);
-    opacity: 0;
-  }
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-@keyframes resx-fade-up {
-  from {
-    transform: translateY(10px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
+/* THE VOTED REMATCH (`.on`, with `aria-pressed`): held flush, as a cap that stayed down, and ringed
+   inside. A shadow and a transform, so the row does not reflow. */
+.resx-stage .overlay-buttons button.on,
+.resx-stage .overlay-buttons button.on:hover {
+  transform: translateY(3px);
+  box-shadow: inset 0 0 0 2px currentColor;
 }
 
-/* reduced motion: the SEQUENCE already skips straight to `done` in JS (`usePhase`), but
-   every element below still mounts with its own entrance `animation` — without this they
-   would all fire AT ONCE instead of not firing at all. Cap every one of them to a single
-   short cross-fade, per the "skip to the final screen" ask, rather than just their
-   duration (a fast slam is still a slam). */
+/* PORTRAIT (a phone, a tablet held upright): one column, the board over the table */
+@media (max-aspect-ratio: 1/1) {
+  .resx-stage {
+    --resx-u: clamp(7px, min(0.9vh, 1.9vw), 14px);
+    --resx-row: 3.6;
+  }
+  .resx-stage.with-ad {
+    --resx-u: clamp(7px, min(0.7vh, 1.9vw), 14px);
+  }
+  .resx-sheet,
+  .resx-sheet.single {
+    width: min(100% - 2 * var(--ds-s-4), calc(68 * var(--resx-u)));
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'head' 'board' 'detail' 'foot';
+    gap: calc(2 * var(--resx-u));
+  }
+  .resx-title {
+    font-size: calc(4.4 * var(--resx-u));
+  }
+  .resx-sheet .resx-total-num,
+  .resx-sheet.single .resx-total-num {
+    padding: calc(1 * var(--resx-u)) 0;
+    font-size: calc(8 * var(--resx-u));
+  }
+  .resx-breakdown .resx-section {
+    padding-right: calc(1.4 * var(--resx-u));
+  }
+  .resx-breakdown .resx-val {
+    width: calc(6 * var(--resx-u));
+  }
+  .resx-standing {
+    min-height: calc(2.2 * var(--resx-u));
+  }
+  /* the notes take their own row, and every action is one cell of a two-column pad under them */
+  .resx-foot {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ds-s-2);
+  }
+  .resx-notes {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-height: calc(4.4 * var(--resx-u));
+  }
+  .resx-foot > .overlay-buttons {
+    display: contents;
+  }
+  .resx-stage .overlay-buttons button {
+    min-height: 44px;
+    padding: var(--ds-s-2) var(--ds-s-1);
+  }
+  /* an odd count leaves the primary the last row to itself */
+  .resx-actions > button:last-child:nth-child(even) {
+    grid-column: 1 / -1;
+  }
+}
+/* `display: contents` drops the box the row's opacity and visibility sit on, so its buttons carry them */
+@media (max-aspect-ratio: 1/1) {
+  .resx-actions:not(.in) > button {
+    visibility: hidden;
+  }
+}
+/* a SHORT phone: the rows and gaps tighten and the title joins the eyebrow's line */
+@media (max-aspect-ratio: 1/1) and (max-height: 740px) {
+  .resx-stage {
+    --resx-row: 2.9;
+  }
+  .resx-sheet,
+  .resx-sheet.single {
+    padding: var(--ds-s-2) 0;
+    gap: calc(1.2 * var(--resx-u));
+  }
+  .resx-half {
+    padding: calc(1.4 * var(--resx-u)) calc(1.8 * var(--resx-u));
+  }
+  .resx-roster-row {
+    padding-top: calc(0.6 * var(--resx-u));
+  }
+  .resx-detail {
+    padding: 0 calc(1.6 * var(--resx-u));
+  }
+}
+/* a PHONE ON ITS SIDE: the title on the eyebrow's line, the rows at their tightest */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .resx-stage {
+    --resx-row: 2.9;
+  }
+  .resx-sheet {
+    padding: var(--ds-s-2) 0;
+    gap: calc(1 * var(--resx-u));
+  }
+  .resx-half {
+    padding: calc(1.4 * var(--resx-u)) calc(1.8 * var(--resx-u));
+  }
+  .resx-detail {
+    padding: 0 calc(1.6 * var(--resx-u));
+  }
+  .resx-notes {
+    min-height: 0;
+    max-height: 44px;
+    overflow-y: auto;
+  }
+}
+@media (max-height: 480px) and (min-aspect-ratio: 1/1), (max-aspect-ratio: 1/1) and (max-height: 740px) {
+  .resx-head {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .resx-title {
+    font-size: calc(2.8 * var(--resx-u));
+  }
+}
+@media (pointer: coarse) {
+  .resx-stage .overlay-buttons button {
+    min-height: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .resx-sting,
-  .resx-bar,
-  .resx-half,
-  .resx-roster-row,
-  .resx-row,
-  .resx-winbanner,
-  .resx-total-num.landed,
-  .resx-secondary {
-    animation: resx-reduced-fade 200ms ease-out both !important;
-    transform: none !important;
-    filter: none !important;
+  .resx-stage,
+  .resx-title {
+    animation: none;
   }
-  .resx-sting {
-    display: none;
-  }
-}
-@keyframes resx-reduced-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
+  .resx-tag,
+  .resx-elo,
+  .resx-notes,
+  .resx-actions {
+    transition: none;
   }
 }
 

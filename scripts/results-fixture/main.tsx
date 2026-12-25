@@ -5,7 +5,9 @@
  * finished match handed in as props: no game server, no match to play, every board in a second.
  * Served from the repo root by the audit's own Vite server at `/scripts/results-fixture/`.
  *
- *   ?case=bbVersus | bbSolo | decodeVersus | decodeSolo | chainVersus
+ *   ?case=bbVersus | bbSolo | decodeVersus | decodeSolo | chainVersus | bbRecord | decodeRecord | chainRecord
+ *   &ranked=1  &two=1  &wait=1  &lost=1  &tie=1  &void=1  &long=1
+ *   &standing=wr | pb | rank | pending | anon   (a record run)
  *   &theme=light | dark
  *
  * The scores are chosen to be the WIDEST a board meets: three-digit values on one side and one
@@ -57,14 +59,18 @@ const bbAlliance = (o: Record<string, number>) => ({
 });
 
 const versus = name.endsWith('Versus');
+const record = name.endsWith('Record');
+const long = qp.get('long') === '1';
 // ?two=1: a 2v2, four seats and four rating rows — the tallest roster the half has to hold
 const two = qp.get('two') === '1';
 // ?wait=1: the score has not been finalized yet — the screen between the buzzer and the reveal
 const setups = versus
   ? two
-    ? [seat(0, 'red', 'Red Driver'), seat(1, 'red', 'Red Partner'), seat(2, 'blue', 'Blue Driver'), seat(3, 'blue', 'Blue Partner')]
+    ? [seat(0, 'red', long ? 'Maximiliano Featherstone-Haugh' : 'Red Driver'), seat(1, 'red', 'Red Partner'), seat(2, 'blue', 'Blue Driver'), seat(3, 'blue', 'Blue Partner')]
     : [seat(0, 'red', 'Red Driver'), seat(1, 'blue', 'Blue Driver')]
-  : [seat(0, 'red', 'Red Driver')];
+  : record && two
+    ? [seat(0, 'red', 'Red Driver'), seat(1, 'red', 'Red Partner')]
+    : [seat(0, 'red', 'Red Driver')];
 let hud: HudSnapshot;
 if (name.startsWith('bb')) {
   const red = bbAlliance({ leave: 3, tipPts: 40, gardenPts: 1, total: 44 });
@@ -92,6 +98,9 @@ if (name.startsWith('bb')) {
   });
 }
 
+if (qp.get('tie') === '1') hud = { ...hud, oppScore: hud.score };
+if (qp.get('void') === '1') hud = { ...hud, oppScore: { ...hud.oppScore, voided: true, total: 0 } };
+
 const practiceRun = {
   replay: { setups } as unknown as Replay,
   result: { score: { red: hud.score.total, blue: hud.oppScore.total }, foulPoints: { red: 0, blue: 0 } },
@@ -118,26 +127,49 @@ const eloResults = ranked
   : null;
 const matchResult = ranked
   ? ({ kind: 'versus', result: practiceRun.result, replay: practiceRun.replay } as unknown as MatchResultInfo)
-  : null;
-
-createRoot(document.getElementById('root')!).render(
-  <Results
-    hud={hud}
-    final={qp.get('wait') !== '1'}
-    lost={false}
-    ranked={false}
-    eloResults={null}
-    canRematch
-    onRematch={noop}
-    rematchVote={null}
-    onRematchVote={noop}
-    onExit={noop}
-    matchResult={null}
-    practiceRun={practiceRun}
-    recordResult={null}
-    signedIn
-    onWatchReplay={noop}
-    reportable={ranked ? [{ robotId: 1, name: 'Blue Driver' }] : []}
-    localRobotId={0}
-  />,
-);
+  : record
+    ? ({ kind: 'record', result: practiceRun.result, replay: practiceRun.replay } as unknown as MatchResultInfo)
+    : null;
+const standing = qp.get('standing') ?? 'pb';
+const recordResult =
+  record && standing !== 'pending' && standing !== 'anon'
+    ? {
+        mode: two ? 'duo' : 'solo', drivetrain: 'mecanum', score: hud.score.total,
+        rank: standing === 'wr' ? 1 : standing === 'pb' ? 3 : 41, total: 128, isPB: standing !== 'rank', isWR: standing === 'wr',
+      }
+    : null;
+const lost = qp.get('lost') === '1';
+const online = ranked || record;
+const root = createRoot(document.getElementById('root')!);
+const show = (waiting: boolean): void =>
+  root.render(
+    <Results
+      hud={hud}
+      final={!waiting && !lost}
+      lost={lost}
+      ranked={ranked}
+      eloResults={waiting ? null : (eloResults as never)}
+      canRematch={!online}
+      onRematch={noop}
+      onRunAgain={record ? noop : undefined}
+      rematchVote={ranked || (record && two) ? { votes: 0, need: two ? 4 : 2, mine: false } : null}
+      onRematchVote={noop}
+      onQueueAgain={ranked ? noop : undefined}
+      onExit={noop}
+      matchResult={waiting || lost ? null : matchResult}
+      practiceRun={online || waiting || lost ? null : practiceRun}
+      recordResult={waiting ? null : (recordResult as never)}
+      signedIn={standing !== 'anon'}
+      onSignIn={noop}
+      onWatchReplay={noop}
+      reportable={ranked ? [{ robotId: 1, name: 'Blue Driver' }] : []}
+      onReport={ranked ? noop : undefined}
+      onReportScore={online ? noop : undefined}
+      setups={setups as never}
+      recordRun={record}
+      localRobotId={0}
+    />,
+  );
+show(qp.get('wait') === '1');
+/** `&wait=1`, then this: the score lands on the screen that was waiting for it */
+(window as unknown as { __finish: () => void }).__finish = () => show(false);

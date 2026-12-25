@@ -505,8 +505,9 @@ export function MatchStrategy({
         {/* ⚠️ THE WAIT OUTRANKS "Everyone ready. Starting…", which is the line this screen used
             to sit on for as long as a chunk took to arrive — a sentence that says the match is
             starting while nothing happens is the report this window was built for. A seat that
-            is still loading is named above and said here. */}
-        <p className={loading3d.length ? 'ds-loading' : 'ds-hint'}>
+            is still loading is named above and said here. One class in every state, so the last
+            seat landing changes the words and not the height. */}
+        <p className="ds-hint">
           {loading3d.length
             ? 'Loading 3D physics… The match starts as soon as every driver’s field is ready.'
             : !ranked

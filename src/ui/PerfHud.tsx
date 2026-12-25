@@ -120,12 +120,12 @@ export const PerfHud = memo(function PerfHud({
           reads), and the ping with its jitter, which is what makes a ping bad. */}
       <div className="perf-head">
         <span className="perf-stat">
-          {Math.round(stats.fps)}
+          <span className="perf-n">{Math.round(stats.fps)}</span>
           <span className="perf-u"> fps</span>
         </span>
         {stats.p99 > 0 && (
           <span className="perf-stat">
-            {Math.round(1000 / stats.p99)}
+            <span className="perf-n">{Math.round(1000 / stats.p99)}</span>
             <span className="perf-u"> 1% low</span>
           </span>
         )}

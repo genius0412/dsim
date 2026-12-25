@@ -22,24 +22,19 @@ const arg = (k, d) => {
 const PORT = arg('port', '');
 const SHOTS = arg('shots', '');
 const VERBOSE = process.argv.includes('--verbose');
-const CASES = ['bbVersus', 'bbSolo', 'decodeVersus', 'decodeSolo', 'chainVersus', 'bbRanked', 'decodeRanked', 'bbRanked2v2', 'decodeRanked2v2', 'decodeRankedWait'];
+/** a case is the fixture's own query; `&wait=1` boards are checked waiting, then again once the score lands */
+const CASES = [
+  'bbVersus', 'bbSolo', 'decodeVersus', 'decodeSolo', 'chainVersus',
+  'bbVersus&ranked=1', 'decodeVersus&ranked=1', 'bbVersus&ranked=1&two=1&long=1', 'decodeVersus&ranked=1&two=1',
+  'bbVersus&tie=1', 'decodeVersus&void=1', 'bbRecord&standing=wr', 'decodeRecord&standing=anon', 'chainRecord&standing=rank',
+  'decodeVersus&ranked=1&wait=1', 'bbRecord&wait=1',
+];
 const THEMES = ['light', 'dark'];
-/** [width, height, one column?]. ONE is the board's own anatomy — value | label | value across the
- *  centre, each value against its alliance's panel — and every window that can hold it must get it;
- *  1366x625 and 1280x600 are a laptop's browser, where the owner met the two-column flow. The last
- *  two are the phones, which cannot hold it and flow into two columns. */
+/** [width, height]. 1366x625 and 1280x600 are a laptop's browser, 390x844 and 844x390 a phone, and
+ *  the 1180/820 ones an iPad as Safari gives it. */
 const SIZES = [
-  [1920, 1080, true],
-  [1366, 768, true],
-  [1366, 625, true],
-  [1280, 600, true],
-  [1024, 600, true],
-  [844, 390, false],
-  [390, 844, false],
-  // the iPad (10th gen) as Safari gives it: landscape, portrait, and landscape under the toolbar
-  [1180, 820, true],
-  [820, 1180, true],
-  [1180, 740, true],
+  [1920, 1080], [1440, 900], [1280, 800], [1366, 768], [1366, 625], [1280, 600], [1024, 600], [900, 700],
+  [844, 390], [390, 844], [1180, 820], [820, 1180], [1180, 740],
 ];
 const pick = (all, list, key) => (list ? all.filter((x) => list.split(',').includes(key(x))) : all);
 const cases = pick(CASES, arg('cases', ''), (c) => c);
@@ -51,12 +46,12 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('mute-audio');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => {
-  console.log('resultsaudit: WATCHDOG — gave up after 5 minutes');
+  console.log('resultsaudit: WATCHDOG — gave up after 10 minutes');
   app.exit(2);
-}, 300000);
+}, 600000);
 
 /** in the page: every check, against the board as it is laid out right now. Returns failures. */
-const CHECK = (oneColumn, versus) => `(() => {
+const CHECK = `(() => {
   const fails = [];
   const fail = (check, detail) => fails.push(check + ': ' + detail);
   const box = (e) => e.getBoundingClientRect();
@@ -69,11 +64,11 @@ const CHECK = (oneColumn, versus) => `(() => {
   if (over > 1) fail('no-scroll', 'the stage scrolls by ' + over + 'px');
 
   // EVERY ACTION IS ON SCREEN AND TAPPABLE: inside the window, and the topmost thing at its centre
-  // (a scrim or a stray layer over a button is a dead button on a touch screen)
-  for (const el of document.querySelectorAll('.resx-secondary button, .resx-secondary a')) {
+  const shown = [...document.querySelectorAll('.resx-foot button')].filter((e) => getComputedStyle(e).visibility === 'visible');
+  if (!shown.some((e) => e.textContent.trim() === 'MENU')) fail('reachable', 'no MENU on the screen');
+  for (const el of shown) {
     const b = box(el);
     const label = (el.textContent || '').trim();
-    if (b.width === 0 || b.height === 0) continue;
     if (b.top < -1 || b.left < -1 || b.bottom > innerHeight + 1 || b.right > innerWidth + 1)
       fail('reachable', label + ' is off the window (' + Math.round(b.top) + '..' + Math.round(b.bottom) + ' of ' + innerHeight + ')');
     else {
@@ -82,78 +77,55 @@ const CHECK = (oneColumn, versus) => `(() => {
     }
   }
 
-  // THE ALLIANCE FILLS: each half wears its own chip colour, resolved from the token itself
+  // THE ALLIANCE FILLS: each half wears its own chip colour, resolved from the token itself, and its
+  // score and its tag stay inside it
   const probe = document.createElement('i');
   stage.appendChild(probe);
   const token = (t) => { probe.style.color = 'var(' + t + ')'; return getComputedStyle(probe).color; };
-  for (const a of ['red', 'blue']) {
-    const half = document.querySelector('.resx-half.' + a);
-    if (!half) continue;
+  const halves = [...document.querySelectorAll('.resx-half')];
+  for (const half of halves) {
+    const a = half.classList.contains('red') ? 'red' : 'blue';
     const want = token('--ds-' + a + '-chip');
     const got = getComputedStyle(half).backgroundColor;
     if (got !== want) fail('alliance-fill', a + ' half is ' + got + ', not --ds-' + a + '-chip ' + want);
+    const h = box(half);
+    const text = document.createRange();
+    text.selectNodeContents(half.querySelector('.resx-total-num'));
+    for (const [what, r] of [['the score', text], ...[...half.querySelectorAll('.resx-tag, .resx-elo')].map((e) => [e.textContent, e])])
+      if (r.getBoundingClientRect().right > h.right - 4) fail('half-fits', a + ': ' + what + ' runs out of the panel');
   }
   probe.remove();
-  if (${versus} && !(document.querySelector('.resx-half.red') && document.querySelector('.resx-half.blue')))
-    fail('alliance-fill', 'a versus board without both halves');
+  if (halves.length === 2 && Math.abs(box(halves[0]).width - box(halves[1]).width) > 1) fail('halves', 'the two halves are not one width');
 
-  // SECTIONS: a heading row, then its rows until the next heading
-  const sections = [];
-  for (const tr of table.querySelectorAll('tr')) {
-    if (tr.classList.contains('resx-section')) sections.push({ head: tr, rows: [] });
-    else if (sections.length) sections[sections.length - 1].rows.push(tr);
+  // THE BREAKDOWN: a section heads exactly its own rows, and every value sits in its alliance's column
+  const heads = [...table.querySelectorAll('thead .resx-val')].map((e) => box(e).right);
+  if (heads.length !== halves.length) fail('columns', heads.length + ' value columns beside ' + halves.length + ' halves');
+  for (const body of table.querySelectorAll('tbody')) {
+    const head = body.querySelector('.resx-section');
+    if (!head || head.rowSpan !== body.rows.length) { fail('sections', 'a group without its own heading'); continue; }
+    if (box(head).top > box(body.rows[0]).top + 1) fail('sections', head.textContent + ' is not on its first row');
   }
-  if (sections.length === 0) fail('sections', 'no section headings');
-  for (const s of sections) {
-    const title = s.head.textContent.trim();
-    const h = box(s.head);
-    // A SECTION NEVER BREAKS ACROSS COLUMNS: every row sits in its heading's column, under it
-    for (const r of s.rows) {
-      const b = box(r);
-      if (Math.abs(b.left - h.left) > 1 || b.top < h.bottom - 1)
-        fail('section-whole', title + ': row "' + (r.querySelector('.resx-cat') || r).textContent.trim() + '" is not under its heading (row at x ' + Math.round(b.left) + ', heading at x ' + Math.round(h.left) + ')');
-    }
-    // THE HEADING CENTRES OVER ITS OWN ROWS (it sat flush left when its cell shrink-wrapped)
-    if (s.rows.length) {
-      const range = document.createRange();
-      range.selectNodeContents(s.head.querySelector('th') || s.head);
-      const t = range.getBoundingClientRect();
-      const left = Math.min(...s.rows.map((r) => box(r).left));
-      const right = Math.max(...s.rows.map((r) => box(r).right));
-      const off = (t.left + t.right) / 2 - (left + right) / 2;
-      if (Math.abs(off) > 2) fail('heading-centred', title + ' is ' + Math.round(off) + 'px off the centre of its rows');
-    }
+  for (const tr of table.querySelectorAll('tbody tr, tfoot tr')) {
+    const vals = [...tr.querySelectorAll('.resx-val')];
+    const cat = tr.querySelector('.resx-cat, .resx-sum');
+    if (vals.length !== heads.length || vals.some((v, i) => Math.abs(box(v).right - heads[i]) > 1)) fail('columns', cat.textContent + ': a value is out of its column');
+    const r = document.createRange();
+    r.selectNodeContents(cat);
+    if (r.getBoundingClientRect().right > box(vals[0]).left + 1) fail('columns', cat.textContent + ' runs into its value');
   }
 
-  // ONE COLUMN wherever one fits: every heading at one x
-  const xs = [...new Set(sections.map((s) => Math.round(box(s.head).left)))];
-  if (${oneColumn} && xs.length > 1) fail('one-column', 'the breakdown flows into ' + xs.length + ' columns on a window that holds one');
-
-  // THE BOARD'S ANATOMY on one column: red value at the table's left edge, against the red panel,
-  // blue value at its right edge, against the blue panel, and the label between them
-  if (${oneColumn} && ${versus}) {
-    const tb = box(table);
-    for (const tr of table.querySelectorAll('tr:not(.resx-section)')) {
-      const rv = tr.querySelector('.resx-rv'), cat = tr.querySelector('.resx-cat'), bv = tr.querySelector('.resx-bv');
-      if (!rv || !cat || !bv) { fail('anatomy', 'a versus row without value | label | value'); break; }
-      const label = cat.textContent.trim();
-      if (Math.abs(box(rv).left - tb.left) > 1) fail('anatomy', label + ': the red value is not at the red edge');
-      if (Math.abs(box(bv).right - tb.right) > 1) fail('anatomy', label + ': the blue value is not at the blue edge');
-      if (!(box(rv).right <= box(cat).left + 1 && box(cat).right <= box(bv).left + 1)) fail('anatomy', label + ': value | label | value overlap');
-    }
-  }
+  // BESIDE in a landscape window, UNDER in a portrait one
+  const board = box(document.querySelector('.resx-board')), detail = box(document.querySelector('.resx-detail'));
+  const beside = detail.left >= board.right - 1;
+  if (beside !== innerWidth > innerHeight) fail('arrangement', beside ? 'the table is beside the card in a portrait window' : 'the table is under the card in a landscape window');
   return fails;
 })()`;
 
-/** the screen before the reveal: MENU is on the window and the topmost thing at its centre */
-const WAIT_CHECK = `(() => {
-  const b = document.querySelector('.resx-wait .overlay-buttons button');
-  if (!b) return ['wait: no MENU on the screen that waits for the final score'];
-  const r = b.getBoundingClientRect();
-  if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) return ['wait: MENU is off the window'];
-  const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-  return hit && b.contains(hit) ? [] : ['wait: MENU is covered'];
-})()`;
+/** where everything on the sheet is: the same before and after the score lands (`steady`) */
+const BOXES = `Object.fromEntries(['.resx-eyebrow', '.resx-board', '.resx-half', '.resx-total-num', '.resx-roster', '.resx-detail', '.resx-breakdown tfoot', '.resx-foot', '.resx-foot button'].map((s) => {
+  const b = document.querySelector(s).getBoundingClientRect();
+  return [s, [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 2) / 2).join(',')];
+}))`;
 
 app.whenReady().then(async () => {
   if (!PORT) {
@@ -191,7 +163,7 @@ app.whenReady().then(async () => {
     let last = '';
     for (let i = 0; i < 20; i++) {
       await sleep(120);
-      const now = await js(`[...document.querySelectorAll('.resx-breakdown tr, .resx-half, .resx-secondary')].map((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round).join(','); }).join(';')`);
+      const now = JSON.stringify(await js(BOXES));
       if (now === last) return;
       last = now;
     }
@@ -200,15 +172,13 @@ app.whenReady().then(async () => {
   let failures = 0;
   let checked = 0;
   for (const c of cases) {
-    const waiting = c.endsWith('Wait');
-    const ranked = /Ranked(2v2|Wait)?$/.test(c);
-    const versus = c.endsWith('Versus') || ranked;
-    const fixture = ranked ? c.replace(/Ranked(2v2|Wait)?$/, 'Versus') + '&ranked=1' + (c.endsWith('2v2') ? '&two=1' : '') + (waiting ? '&wait=1' : '') : c;
+    const waiting = c.includes('&wait=1');
+    const ranked = c.includes('&ranked=1');
     for (const theme of themes) {
       size(sizes[0][0], sizes[0][1]);
       for (let t = 0; ; t++) {
         try {
-          await win.loadURL(`http://localhost:${PORT}/scripts/results-fixture/index.html?case=${fixture}&theme=${theme}`);
+          await win.loadURL(`http://localhost:${PORT}/scripts/results-fixture/index.html?case=${c}&theme=${theme}`);
           break;
         } catch (e) {
           if (t >= 3) throw e;
@@ -220,7 +190,7 @@ app.whenReady().then(async () => {
       const t0 = Date.now();
       while (Date.now() - t0 < 60000 && !(await js(`!!document.querySelector('.resx-stage')`))) await sleep(150);
       await js(`document.querySelector('.resx-stage') && document.querySelector('.resx-stage').click()`);
-      const ready = waiting ? '.resx-wait .overlay-buttons' : '.resx-secondary';
+      const ready = waiting ? '.resx-stage' : '.resx-actions.in';
       for (let i = 0; i < 80 && !(await js(`!!document.querySelector('${ready}')`)); i++) await sleep(100);
       if (!(await js(`!!document.querySelector('${ready}')`))) {
         console.log(`FAIL ${c} ${theme}  mount: the results screen did not reach its actions row in ${Math.round((Date.now() - t0) / 1000)}s`);
@@ -232,18 +202,20 @@ app.whenReady().then(async () => {
         Promise.all(document.getAnimations().filter((a) => a.effect && a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => 0))),
         new Promise((r) => setTimeout(r, 3000)),
       ]).then(() => document.fonts.ready).then(() => 1)`);
-      for (const [w, h, one] of sizes) {
+      const before = new Map();
+      for (const [w, h] of sizes) {
         size(w, h);
         await settle();
-        const fails = waiting ? await js(WAIT_CHECK) : await js(CHECK(one, versus));
+        const fails = await js(CHECK);
+        if (waiting) before.set(`${w}x${h}`, await js(BOXES));
         checked++;
         // A FINGER, not a mouse: every action in the row is tapped with touch events through the
         // debugger and must register a press (Safari on an iPad sends exactly this)
-        if (ranked) {
+        if (ranked && !waiting) {
           const dbg = win.webContents.debugger;
           if (!dbg.isAttached()) dbg.attach('1.3');
           await dbg.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-          const pts = await js(`[...document.querySelectorAll('.resx-secondary .overlay-buttons button, .resx-wait .overlay-buttons button')].map((e) => { const b = e.getBoundingClientRect(); return [(e.textContent || '').trim(), (b.left + b.right) / 2, (b.top + b.bottom) / 2]; })`);
+          const pts = await js(`[...document.querySelectorAll('.resx-foot .overlay-buttons button')].map((e) => { const b = e.getBoundingClientRect(); return [(e.textContent || '').trim(), (b.left + b.right) / 2, (b.top + b.bottom) / 2]; })`);
           for (const [label, x, y] of pts) {
             const before = await js('window.__taps || 0');
             await dbg.sendCommand('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -257,7 +229,24 @@ app.whenReady().then(async () => {
         }
         for (const f of fails) console.log(`FAIL ${c} ${theme} ${w}x${h}  ${f}`);
         failures += fails.length;
-        if (SHOTS) fs.writeFileSync(path.join(SHOTS, `${c}.${theme}.${w}x${h}.png`), (await win.webContents.capturePage()).toPNG());
+        if (SHOTS) fs.writeFileSync(path.join(SHOTS, `${c.replace(/[&=]/g, '_')}.${theme}.${w}x${h}.png`), (await win.webContents.capturePage()).toPNG());
+      }
+      // STEADY: the score lands on the screen that waited for it, and nothing on the sheet moves
+      if (waiting) {
+        await js(`window.__finish()`);
+        await sleep(100);
+        await js(`document.querySelector('.resx-stage').click()`);
+        for (const [w, h] of sizes) {
+          size(w, h);
+          await settle();
+          const then = before.get(`${w}x${h}`);
+          const now = await js(BOXES);
+          for (const k of Object.keys(now))
+            if (now[k] !== then[k]) {
+              console.log(`FAIL ${c} ${theme} ${w}x${h}  steady: ${k} moved when the score landed, ${then[k]} to ${now[k]}`);
+              failures++;
+            }
+        }
       }
     }
   }

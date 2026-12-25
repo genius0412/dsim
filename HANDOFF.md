@@ -1,3 +1,13 @@
+# HANDOFF — 2026-12-25 (results screen, loading screen, start card)
+
+**State: CLIENT ONLY. On the branch `ui-screens`, from 5d07274b.** Rules in `docs/area/ui.md`: "THE RESULTS SCREEN IS A SCORE SHEET", "A match opens on the loading screen", "THE START CARD".
+
+- **Owner:** the final result screen is ugly, the loading screen shifts, the start match card in solo practice is ugly.
+- **Results:** one themed sheet for every mode. Laid out whole while the field settles, so nothing moves when the score lands. `recordBanner` lost its `practice` argument; the BIOBUZZ row labels are sentence case.
+- **Loading:** one box from first frame to last, up until the HUD is framed, then a fade. The boot screen uses system fonts and waits up to 3 s for the app's two.
+- **Start card:** START MATCH, MENU and RESET are buttons on a desktop too.
+- **Not seen live:** a ranked, record or LAN result was checked on the fixture (`npm run resultsaudit`), not from a server match, and neither was the room's "Other drivers" line.
+
 # HANDOFF — 2026-12-25 (Winter update: sandbox robots, solved fixed shooters, robots redrawn, release kit)
 
 On `claude/laughing-maxwell-lo57zp` and `alpha`. Alpha SITE and SERVER both run b0f04d58 (server deployed 2026-12-25 21:42Z from the owner's computer, image `deployment-01MAQJBGKQNANPBA8EVWE45244`; `/health` ok, one machine, clean boot). It includes the importer session's five commits (Detail changes keep moving-part edits). Nothing on `main`, nothing published. Release planned for 26 December with BIOBUZZ Act 3 · Season 1. Gates on the merged tree: tsc, server:check, build, smokeshard, every BIOBUZZ lane (Zenith's skip), test:mm, test:comp, dbtest, uiaudit, uiindex, docaudit, contrast, siteaudit. Three fail in the cloud container: `perf` (bot 2v2 p95 1.64 ms against 1.5; the build before measured 1.47; run it on a real machine), `test:workers` as written (tsx worker resolution on Node 22.24; bundled with esbuild, 233 pass), `bundleaudit` (two routes UNDER baseline because Zenith is not installed; do not lower them).
