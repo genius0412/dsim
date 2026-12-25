@@ -4,7 +4,7 @@ import { intakePre16Scenes } from '../intake-pre16-scenes';
 import { SIM_DT } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
-import { bbHopperCap, bbIntakeAct, bbMouths, bbRobotSolids, mouthAxes, type BbMouthAxes } from '../../src/games/biobuzz/robot';
+import { bbHopperCap, bbIntakeAct, bbIntakeStowed, bbMouths, bbRobotSolids, mouthAxes, type BbMouthAxes } from '../../src/games/biobuzz/robot';
 import { capturePollen } from '../../src/games/biobuzz/elements';
 import { BB3_CHASSIS_TOP_Z, BB3_MOUTH_SLOT_Z, BB_HALF_X, BB_HALF_Y, BB_NECTAR_R, BB_POLLEN_R } from '../../src/games/biobuzz/config';
 import { chassis3dArmShapes, chassis3dPocketShapes, chassis3dShapes, GROUP_POCKET } from '../../src/games/biobuzz/sim3d/bodies';
@@ -347,6 +347,31 @@ export function intakeChecks(check: Check): void {
       disposeEngineFor(s.w);
     }
     check('intake: the FULL predictor agrees with the server while a strafe collects', worst < 0.6 && yaw < 0.02 && got === 8, `${worst.toFixed(3)} in, ${yaw.toFixed(4)} rad at 12 ticks ahead, ${got}/8 taken`);
+  }
+
+  // ---- the stow the drawing reads -----------------------------------------------------------------
+  {
+    const s = stage('3d', specFor('front'), { x: 0, y: -40 }, 0);
+    const cap = bbHopperCap(s.r.spec);
+    const seen: string[] = [];
+    for (const phase of ['pre', 'auto', 'teleop', 'freeplay'] as const) {
+      s.w.match.phase = phase;
+      for (const n of [0, cap - 1, cap]) {
+        s.r.hopper = Array(n).fill('yellow');
+        const before = JSON.stringify(s.w);
+        const up = bbIntakeStowed(s.w, s.r);
+        if (up !== (phase === 'pre' || n === cap) || JSON.stringify(s.w) !== before) seen.push(`${phase} ${n}/${cap}: ${up}`);
+      }
+    }
+    check('intake: it reads STOWED before the match and on a full hopper, down otherwise, and the read writes nothing', seen.length === 0, seen.join(', '));
+    // "full" is the intake's own answer: an element under the bar is pulled exactly when it is not stowed
+    s.w.match.phase = 'freeplay';
+    s.put(s.at(s.g.uOut, 0));
+    const pulls = [cap - 1, cap].map((n) => {
+      s.r.hopper = Array(n).fill('yellow');
+      return bbIntakeAct(s.w, s.r, { lowFlight: true, seat: 'footprint' }).pull.length > 0;
+    });
+    check('intake: ...and it is down exactly while the roller would still pull', pulls[0] && !pulls[1], pulls.join('/'));
   }
 
   // ---- old replays --------------------------------------------------------------------------------

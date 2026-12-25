@@ -49,6 +49,7 @@ import {
   BB_TURRET_SOLVE_PASSES,
   BB_PLACE_TOL,
   BB_POLLEN_R,
+  bbDeployed,
   bbHopperCap,
   BB_HALF_X,
   BB_HALF_Y,
@@ -282,6 +283,20 @@ export function bbRobotSolids(
  * derivation lives in `config.ts` so `elements.ts` can ask without importing this file (which
  * imports `elements.ts` for the release path — a cycle nobody needs). */
 export { bbHopperCap };
+
+/** has this robot room for no more elements? The capacity test `bbIntakeAct` stops pulling on. */
+export function bbHopperIsFull(r: RobotState): boolean {
+  return r.hopper.length >= bbHopperCap(r.spec);
+}
+
+/**
+ * IS THE INTAKE FOLDED UP INSIDE THE STARTING CUBE: before the match starts (`bbDeployed`), and while
+ * the hopper is full, when it has nothing to pick up. For the DRAWING only: capture and collision
+ * never read it, and the intake already takes nothing in either state.
+ */
+export function bbIntakeStowed(world: World, r: RobotState): boolean {
+  return !bbDeployed(world) || bbHopperIsFull(r);
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // THE ROLLER — what the intake does to a loose element
@@ -527,9 +542,8 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
   // the opponent's NECTAR is taken from `SIM_PATCH` 10 (`bbIntakeAccepts`); a replay recorded
   // before it refuses it the way that build did
   const opponentNectar = simPatchAtLeast(world, 10);
-  const cap = bbHopperCap(r.spec);
-  const room = cap - r.hopper.length;
-  // A FULL HOPPER DOES NOT PULL. The element is left to the solve and the chassis pushes it,
+  const room = bbHopperCap(r.spec) - r.hopper.length;
+  // A FULL HOPPER DOES NOT PULL (`bbHopperIsFull`). The element is left to the solve and the chassis pushes it,
   // which is what a plugged intake actually does — and `bbRobotSolids` has already made the
   // held elements a physical plug in the mouth.
   if (room <= 0) return NO_ACT;
