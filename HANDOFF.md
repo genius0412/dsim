@@ -1,3 +1,19 @@
+# HANDOFF — 2026-12-25 (Winter update: sandbox robots, solved fixed shooters, robots redrawn, release kit)
+
+On branch `claude/laughing-maxwell-lo57zp`, based on alpha. Nothing merged to `alpha` or `main`, nothing deployed, nothing published. Gates on the merged tree: tsc, server:check, build, smokeshard 6,228 and bbshard 6,257, test:mm, test:comp, test:ai, dbtest, uiaudit, uiindex, docaudit, contrast, siteaudit. Three fail here and on alpha alike: `perf` (heavy-import reconcile 8.5 ms against 8), `test:workers` as written (tsx worker resolution on Node 22.24; bundled with esbuild, 233 pass), `bundleaudit` (two routes UNDER baseline because Zenith is not installed; do not lower them).
+
+- **Release kit:** `docs/releases/winter-update.md`, in order: owner decisions, release steps, patch notes for the three games, Discord posts, the public FTC post, Instagram captions. The images and reels are NOT in the repo (it is public and they are large); they were handed to the owner in the session.
+- **Defaults:** Full prediction, no Auto (a stored `'auto'` reads as Full). BIOBUZZ first and Chain Reaction last everywhere (`SEASON_ORDER`). Wrapped closes 15 January 2027, 08:00 UTC, on the page, the entry points and the API.
+- **Fixed shooter:** no turret, and nothing else fixed. The hood and wheel solve for the range. A set hood or wheel is a sandbox setting now; `coercePlayerSpec` takes both off a standard robot. Old replays keep theirs (the fact is on the spec).
+- **One FLOWER ramp:** `rampEdge` on the intake; a two-ended ramp build keeps the front.
+- **Sandbox robots** (`RobotSpec.sandbox`, `src/sim/sandbox.ts`): shot style, hood travel, turret stops, measured numbers, 8 to 42 lb. Same standing as an import (never ranked, a record or an upload), but not behind the importer's channel gate. Ask `isUnrankedSpec`, never one kind alone.
+- **Turret stops:** holding fire (or a BIOBUZZ pass) on a target past a stop turns the chassis. While driving past the HIVE the turn reverses more often than it did with the simpler rule, for about 13% more shots.
+- **Replay format 6** means "an older build cannot play this", NOT "sandbox": a standard BIOBUZZ fixed shooter with no set wheel or a one-ended ramp gets it too. `replayHasSandbox` asks the setups. `SIM_PATCH` stays 15.
+- **A refused robot does not end a match** (`isRobotRefusal`, code `robot_refused`). Before, any `error` in a strategy window read as a cancel and cost the player a dodge.
+- **3D robots:** `renderKit.ts` in the lazy bay chunk, High and up; Low and Medium draw what they did. Pose a hood with `poseHood`, never `pitch.rotation.y` (a deflector plate turns at half rate). `satin` in `finishes.ts` is what keeps aluminium silver in a warm venue. The scene chunk has about 1 KB left under its ceiling.
+- **Known:** at sunset the metal is still a warm cream. Frame times were only measured on a software renderer; try High and Extreme on a real GPU. Not checked: VR, the Discord activity, the desktop shell, `shiftaudit`. Auto-only runs in custom rooms do not reach the Auto board.
+- **Next:** the owner's decisions in the release doc, then alpha → main and the server deploy.
+
 # HANDOFF — 2026-12-24 (The cloud watch: names, misscore claims and reports ruled on by an hourly cloud job)
 
 **State: SERVER CHANGE, no migration. Inert until `WATCH_TOKEN` is set on the server.** Rules in `docs/area/accounts.md`, "THE CLOUD WATCH".

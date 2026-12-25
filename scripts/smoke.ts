@@ -50231,7 +50231,7 @@ function fxImportFixed(): RobotSpec {
       row.includes('label="Share my imported robot’s look in rooms"') && row.includes('onDesc="Others see its picture, and its model in the BIOBUZZ 3D view"') && row.includes('offDesc="Others see its outline. Nothing is sent"') && /value=\{v === 'on'\}/.test(row) && /onPick=\{setShareOwnLook\}/.test(row) && /useSyncExternalStore\(subscribe, getShareOwnLook, getShareOwnLook\)/.test(row));
     check('L2.5: the lobby draws the switch in the Setup drawer, Your robot section, where the share dialog says it is, and the "isn’t shared" status line is left to the switch',
       /\{sendImport && relays && <ShareLookRow \/>\}\s*<div className="ds-opts robots">/.test(lob) && /ownLook\.reason !== 'private'/.test(lob) && dlg.includes('in Setup.'));
-    check('L2.5: Configure’s Network entry names imported robots', srcL('src/ui/Configure.tsx').includes("hint: 'Prediction & imported robots'"));
+    check('L2.5: Configure’s Network entry names imported robots (where the importer is open: S1)', srcL('src/ui/Configure.tsx').includes("network: 'Prediction & imported robots'"));
     const cl = srcL('src/net/importVisualsClient.ts');
     check('L2.2: ⚠️ the app has exactly ONE `ImportVisualsClient` and it reads the stored answer (the class’s own default is for a client a test builds with assets of its own)',
       (() => {
@@ -50360,9 +50360,11 @@ function fxImportFixed(): RobotSpec {
   const nan = measure([part([NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN])]);
   const tiny = measure([part([0, 0, 0, 0.002, 0, 0, 0, 0.002, 0.002])], { ...setup, units: 'in' });
   const cfg = readFileSync('src/ui/Configure.tsx', 'utf8').replace(/\r\n/g, '\n');
-  check('S1: Configure’s Robot hint names importing only where the importer is open, and keeps production’s words where it is closed',
+  check('S1: Configure’s Robot and Network hints name importing only where the importer is open, and keep production’s words where it is closed',
     /robot: \{ label: 'Robot', hint: 'Presets, build, intake' \}/.test(cfg) &&
-      /importerEnabled\(\) \? 'Build, save & import' : LABELS\.robot\.hint/.test(cfg) &&
+      /network: \{ label: 'Network', hint: 'Online prediction' \}/.test(cfg) &&
+      /\(importerEnabled\(\) \? IMPORTER_HINTS\[s\] : undefined\) \?\? LABELS\[s\]\.hint/.test(cfg) &&
+      !/hint: '[^']*import/i.test(cfg) &&
       /\{hintOf\(s\)\}/.test(cfg) && !/\{LABELS\[s\]\.hint\}/.test(cfg));
   check('S2: a model with no triangles, or no finite vertex, has no extent (it is a failed measurement, not a 0 x 0 x 0 in robot)',
     em.modelHasNoExtent(none, setup) && em.modelHasNoExtent(nan, setup));

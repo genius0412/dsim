@@ -46,19 +46,19 @@ export function isConfigureSection(s: string | null): s is ConfigureSection {
  * as unfinished. The narrow layouts hide `.sh` with the rail's `.rh`.
  */
 const LABELS: Record<ConfigureSection, { label: string; hint: string }> = {
-  // where the importer is closed (production) the hint says nothing of importing: `robotHint`, below
+  // where the importer is closed (production) the hint says nothing of importing: `hintOf`, below
   robot: { label: 'Robot', hint: 'Presets, build, intake' },
   controls: { label: 'Controls', hint: 'Keyboard & gamepad' },
   // route key stays 'audio' — /configure/audio is deep-linkable and already shipped
   audio: { label: 'Audio and visual', hint: 'Sounds, voice & theme' },
   graphics: { label: 'Graphics', hint: '3D view quality' },
-  network: { label: 'Network', hint: 'Prediction & imported robots' },
+  network: { label: 'Network', hint: 'Online prediction' },
 };
 
-/** the Robot entry's hint: it names importing only where the importer is open (`importerEnabled`, the gate the
- *  rest of Configure reads); production's closed build keeps the words it has always had */
-const robotHint = (): string => (importerEnabled() ? 'Build, save & import' : LABELS.robot.hint);
-const hintOf = (s: ConfigureSection): string => (s === 'robot' ? robotHint() : LABELS[s].hint);
+/** what the Robot and Network entries say where the importer is open (`importerEnabled`, the gate the
+ *  rest of Configure reads); production's closed build keeps the words in `LABELS`, which name no importing */
+const IMPORTER_HINTS: Partial<Record<ConfigureSection, string>> = { robot: 'Build, save & import', network: 'Prediction & imported robots' };
+const hintOf = (s: ConfigureSection): string => (importerEnabled() ? IMPORTER_HINTS[s] : undefined) ?? LABELS[s].hint;
 
 /**
  * Configure — everything you tune before a match, behind one destination with a
