@@ -41,11 +41,12 @@ const SHOT_BLURBS: Record<SandboxShot, string> = {
   backspin: 'Wheel under the ball, hood over it. The shot floats',
   flat: 'Backspin wheel, with rollers in the hood that take the spin off',
   topspin: 'Wheel over the ball, guide under it. The shot dips',
-  deflector: 'Throws straight up into a plate that turns it',
+  deflector: 'The wheel sits in the robot and throws straight up. A plate on top aims it',
 };
 
 /** each launcher from the side, shooting right: its wheel, what holds the ball on it, and which way the
- *  ball turns in the air (backspin counter-clockwise, topspin clockwise) */
+ *  ball turns in the air (backspin counter-clockwise, topspin clockwise). The line across a deflector is
+ *  the robot's upper deck */
 function ShotSketch({ shot }: { shot: SandboxShot }) {
   const wheel = (cx: number, cy: number): ReactNode => (
     <>
@@ -94,11 +95,11 @@ function ShotSketch({ shot }: { shot: SandboxShot }) {
       )}
       {shot === 'deflector' && (
         <>
-          {wheel(27, 30)}
-          <path d="M9.5 38 L9.5 26" />
-          <path d="M15 31 L15 22 M12 25 L15 22 L18 25" strokeWidth={1.5} />
-          <path d="M6 18 L14 4" strokeWidth={3} />
-          {ball(37, 10, 'M46 7 L62 3 M56 1.5 L62 3 L58.5 7.5', 0)}
+          {wheel(29, 30)}
+          <path d="M3 18.5 H10 M22 18.5 H58" />
+          <path d="M16 37 V15 M12.5 18.5 L16 15 L19.5 18.5" strokeWidth={1.5} />
+          <path d="M8.5 14 L13 2.5" strokeWidth={3} />
+          {ball(35, 9.5, 'M44 7 L60 3 M54 1.5 L60 3 L56.5 7.5')}
         </>
       )}
     </svg>

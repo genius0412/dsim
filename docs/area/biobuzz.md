@@ -1926,17 +1926,25 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     hood cuts a still part from 0° to 80°, both gear pairs stay in mesh, a POLLEN and a NECTAR travel
     the path touching only what grips them, a head turned right round clears its own drive.
   - Cost per High head (triangles, turret / fixed): backspin 11,130 / 10,110, no spin 12,690 / 11,640,
-    topspin 12,780 / 11,900, deflector 10,790 / 9,740; a NECTAR head 130 to 380 more. ⚠️ 52,000 is held for
+    topspin 12,780 / 11,900, deflector 13,220 / 8,390 (its wheel, motor and servos under the deck included); a NECTAR head 130 to 380 more. ⚠️ 52,000 is held for
     the pinned builds only. A TWIN with a sandbox head is over it on a big chassis.
 - ⚠️ **THE SANDBOX LAUNCHER HEADS** (`spec.sandbox.shot`, 2026-12-25). Three more machines on the
   standard head's frames: same turret plate, axle node and `bb-turret-exit`, so the exit is
   `bbMuzzleLocal`'s at every hood angle and nothing in the sim knows. `backspin` IS the standard head.
-  Turret, twin and fixed all build through `addFixedShooter` + `mountHood`.
-  - **Deflector**: the wheel throws up the feed's own axis; a flat plate hinged in tall ears of the
-    side plates turns it out. The face stands at (90° + θ) / 2, so it turns half as fast as the hood:
-    pose a head with `poseHood`, never `pitch.rotation.y`. The hinge is `bbDeflectorHinge`: the lines
+  Turret, twin and fixed all build through `addFixedShooter` + `mountHood` (a deflector through `addDeflector`).
+  - **Deflector**: ⚠️ **NOTHING POWERED ON THE TURRET OR ABOVE THE UPPER DECK** (owner: "Deflector has no
+    wheels above turret. There are NO actuators above turret"). `deflector.ts` holds the numbers. The wheel, its
+    motor, belt and both servos hang under the deck on the chassis, the wheel's rim against the bore, a guide
+    across from it, and it throws straight up. `bbDeflectorBays(spec)` picks the first arrangement that clears
+    the drive motors, intake stages and Box Tube (four headings, motor past the wheel or behind the guide, 72 mm
+    then 48 mm wheel), and `bbBodyLayout` keeps the hub and battery out of its boxes and ends the feed at the
+    wheel. Null on a `bbLowDeck` replay, an import, and mostly a 14 in robot with its launcher over its own
+    intake: the ring and plate alone. Above the deck: a ring gear on a thin ball bearing, two ribs, one
+    plate. A second ring under the main one turns against it and pulls a link that tilts the plate; a fixed one has a
+    mounting plate, and a pushrod up through a slot. The face stands at (90° + θ) / 2, so it turns half as fast as
+    the hood: pose a head with `poseHood`, never `pitch.rotation.y`. The hinge is `bbDeflectorHinge`: the lines
     the face must lie on have an envelope, and hinged on it the face is within 0.2 in of right from
-    30° to 80°, with no slide.
+    30° to 80°, with no slide. Smoke: `robot/deflector` (`deflectorKit.ts`).
   - **Topspin**: the wheel is high at the back, over the element, and a curved guide low in front under
     it, both between two plates that tilt on a yoke. The motor is on the pivot so the belt keeps its length.
     A fixed wheel could not do it: the sim's exit swings about the pivot (`bbMuzzleLocal`), and a wheel

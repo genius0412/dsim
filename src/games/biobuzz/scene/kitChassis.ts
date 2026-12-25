@@ -22,6 +22,7 @@ import {
   BB_DUMP_SEAT_PITCH,
   BB_LAUNCH_Z0,
 } from '../config';
+import { bbDeflectorRing } from '../deflector';
 import { bbShooterEdgeOf, edgeGeom, type BbMountPos } from '../mounts';
 import { bbMarkDeck, bbShapeKey } from '../parts';
 import {
@@ -195,8 +196,10 @@ function bodyParts(spec: RobotSpec): THREE.BufferGeometry[] {
     const [f, r] = lay.run;
     const xs = [B.x0 + r + 0.75, (B.x0 + r + B.x1 - f) / 2, B.x1 - f - 0.75];
     const clear = (x: number, z: number): boolean => ![...bbBodyBoxes(lay).map((q) => q.b), ...(lay.tube ? [[lay.tube.x0, lay.tube.x1, lay.tube.y0, lay.tube.y1, 0, 99] as const] : [])].some((q) => boxesHit([x - 0.4, x + 0.4, Math.min(face, face - p.s * 0.6), Math.max(face, face - p.s * 0.6), z - 0.6, z + 0.6], [...q] as [number, number, number, number, number, number], 0));
+    // a deflector's ring clamp hangs under the top plate, where the bracket would be
+    const clamp = (x: number): boolean => spec.sandbox?.shot === 'deflector' && lay.discs.some((d, i) => Math.hypot(Math.max(0, Math.abs(x - d.x) - 0.35), Math.max(0, Math.abs(face - d.y) - 0.55)) < bbDeflectorRing(i as 0 | 1, spec).race + 0.3);
     for (const x of xs) {
-      if (clear(x, zt - 0.3)) {
+      if (clear(x, zt - 0.3) && !clamp(x)) {
         out.push(machined(chamferBoxAt(0.7, 0.55, 0.1, x, face - p.s * 0.275, zt - 0.05, 0), 2), machined(chamferBoxAt(0.7, 0.1, 0.5, x, face - p.s * 0.05, zt - 0.34, 0), 1));
         out.push(bolt([x, face - p.s * 0.32, B.z1], 'z', 1, 0.14));
       }

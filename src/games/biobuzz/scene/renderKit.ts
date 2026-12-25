@@ -13,7 +13,7 @@ import { BB_NECTAR_R, BB_POLLEN_R } from '../config';
 import { bbLauncherOf } from '../mechs';
 import { type BbElementGeometries, loadElementGeometries } from './renderElementsGlb';
 import { dressShooter, type ShotWheel } from './renderKitShooter';
-import { kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
+import { bbDeflectorBays, kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
 import { dressIntake } from './kitIntake';
 import { dressChassis, dressDumper, dressTube } from './kitChassis';
 
@@ -131,16 +131,21 @@ export function dressRobot(group: THREE.Group, spec: RobotSpec, id: number, _all
   group.userData.shotWheels = wheels;
   const launcher = bbLauncherOf(spec, 0);
   let which: 0 | 1 = 0;
+  // a deflector's stands in the body, against its wheel
+  const bays = bbDeflectorBays(spec);
+  const wait = (t: THREE.Object3D, pick: HeldSite['pick']): HeldSite => {
+    const bay = bays[which];
+    return bay ? heldSite(t, pick, 1, () => [0, 0, bay.entry.z - t.position.z]) : heldSite(t.userData.head as THREE.Object3D, pick, 1, () => [0, 0, 1]);
+  };
   for (const t of [...group.children]) {
     if (t.name === 'bb-turret') {
       wheels.push(...dressShooter(t, spec, which, accent));
       const pick = launcher.kind === 'twinturret' ? (which ? 'nectar' : 'pollen') : 'next';
-      held.push(heldSite(t.userData.head as THREE.Object3D, pick, 1, () => [0, 0, 1]));
+      held.push(wait(t, pick));
       which = 1;
     } else if (t.name === 'bb-fixed-shooter') {
       wheels.push(...dressShooter(t, spec, 0, accent));
-      const head = t.getObjectByName('bb-fixed-head');
-      if (head) held.push(heldSite(head, 'next', 1, () => [0, 0, 1]));
+      held.push(wait(t, 'next'));
     }
   }
   if (launcher.kind === 'dumper') dressDumper(group, spec, launcher.mount);

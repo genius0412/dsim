@@ -167,6 +167,7 @@ import {
   turretRadius,
   type BbMountPos,
 } from '../mounts';
+import { BB_DEFL_CEIL, BB_DEFL_GUIDE, BB_DEFL_MAIN_Z, BB_DEFL_MOUNT_T, BB_DEFL_PLATE_T, BB_DEFL_ROD, bbDeflectorPlate, bbDeflectorRing, placeDeflector, type BbDeflectorBay } from '../deflector';
 
 /**
  * BIOBUZZ 3D SCENE — generated robots (Day 1, `docs/biobuzz/plan-3d.md` §3.3, §4.2).
@@ -2094,6 +2095,8 @@ export interface BbBodyLayout {
   tube: { x0: number; x1: number; y0: number; y1: number } | null;
   discs: { x: number; y: number; r: number; bore: number }[];
   motors: BbDriveMotor[];
+  /** a deflector's own wheel, motor and servos (`bbDeflectorBays`) */
+  shooter: BbBox3[];
   hubs: BbBodyBox[];
   battery: BbBodyBox | null;
   lanes: BbFeedLane[];
@@ -2101,7 +2104,20 @@ export interface BbBodyLayout {
   ties: BbPt[];
 }
 /** a robot-frame point of a lane */
-export const lanePoint = (l: BbFeedLane, d: number, v: number, z: number): [number, number, number] => [l.dir[0] * d - l.dir[1] * v, l.dir[1] * d + l.dir[0] * v, z];
+export const lanePoint = (l: Pick<BbFeedLane, 'dir'>, d: number, v: number, z: number): [number, number, number] => [l.dir[0] * d - l.dir[1] * v, l.dir[1] * d + l.dir[0] * v, z];
+const rollerBox = (dir: BbFeedLane['dir'], half: number, r: { d: number; z: number; v: number }): BbBox3 => {
+  const c = [-1, 1].map((s) => lanePoint({ dir }, r.d + s * FEED_R, r.v + s * (half + 0.2), r.z + s * FEED_R));
+  const at = (j: number): [number, number] => [Math.min(c[0][j], c[1][j]), Math.max(c[0][j], c[1][j])];
+  return [...at(0), ...at(1), ...at(2)];
+};
+type LanePoint = BbFeedLane['path'][number];
+/** one length of a lane's slide, its guides included */
+const slideBox = (dir: BbFeedLane['dir'], half: number, p: LanePoint, q: LanePoint): BbBox3 => {
+  const h = half + 0.12;
+  const c = [p, q].flatMap((a) => [-0.12, 1.4].flatMap((o) => [-h, h].map((v) => lanePoint({ dir }, a.d + a.n[0] * o, a.v + v, a.z + a.n[1] * o))));
+  const at = (j: number): [number, number] => [Math.min(...c.map((a) => a[j])), Math.max(...c.map((a) => a[j]))];
+  return [...at(0), ...at(1), ...at(2)];
+};
 const boxOf = (b: BbBodyBox, grow = 0): BbBox3 => {
   const [l, t, h] = b.size.map((v) => v / 2 + grow);
   const out = t * Math.cos(b.lean) + h * Math.sin(b.lean);
@@ -2112,29 +2128,92 @@ const boxOf = (b: BbBodyBox, grow = 0): BbBox3 => {
 };
 /** what each part of the layout takes up, by name. EXPORTED for the RENDER lane's sweep. */
 export function bbBodyBoxes(lay: BbBodyLayout): { what: string; b: BbBox3 }[] {
-  const R = BB_DRIVE_MOTOR.gearR;
   const out: { what: string; b: BbBox3 }[] = [];
-  lay.motors.forEach((m, i) => {
-    const e = m.x + m.dir * BB_DRIVE_MOTOR.len;
-    out.push({ what: `motor${i}`, b: [Math.min(m.x, e), Math.max(m.x, e), m.y - R, m.y + R, m.z - R, m.z + R] });
-  });
+  lay.motors.forEach((m, i) => out.push({ what: `motor${i}`, b: motorBox(m) }));
+  lay.shooter.forEach((b, i) => out.push({ what: `shooter${i}`, b }));
   lay.hubs.forEach((h, i) => out.push({ what: `hub${i}`, b: boxOf(h) }));
   if (lay.battery) out.push({ what: 'battery', b: boxOf(lay.battery) });
   lay.lanes.forEach((l, i) => {
     for (let k = 0; k + 1 < l.path.length; k++) {
-      const [p, q] = [l.path[k], l.path[k + 1]];
-      const h = l.half + 0.12;
-      const c = [p, q].flatMap((a) => [-0.12, 1.4].flatMap((o) => [-h, h].map((v) => lanePoint(l, a.d + a.n[0] * o, a.v + v, a.z + a.n[1] * o))));
-      const at = (j: number): [number, number] => [Math.min(...c.map((a) => a[j])), Math.max(...c.map((a) => a[j]))];
-      out.push({ what: `lane${i}`, b: [...at(0), ...at(1), ...at(2)] });
+      out.push({ what: `lane${i}`, b: slideBox(l.dir, l.half, l.path[k], l.path[k + 1]) });
     }
-    for (const r of l.rollers) {
-      const c = [-1, 1].map((s) => lanePoint(l, r.d + s * FEED_R, r.v + s * (l.half + 0.2), r.z + s * FEED_R));
-      const at = (j: number): [number, number] => [Math.min(c[0][j], c[1][j]), Math.max(c[0][j], c[1][j])];
-      out.push({ what: `lane${i}`, b: [...at(0), ...at(1), ...at(2)] });
-    }
+    for (const r of l.rollers) out.push({ what: `lane${i}`, b: rollerBox(l.dir, l.half, r) });
   });
   return out;
+}
+
+/** THE DRIVE MOTORS, along the inner plates, two a side, or at a swerve's rings */
+function driveMotors(spec: RobotSpec): BbDriveMotor[] {
+  const motors: BbDriveMotor[] = [];
+  if (spec.imported) return motors;
+  const [hl, hw] = [spec.length / 2, spec.width / 2];
+  const M = BB_DRIVE_MOTOR;
+  const dt = spec.drivetrain;
+  const lowZ = bbSidePlateWheels(spec)[0]?.r ?? 1.9;
+  const upZ = Math.min(lowZ + 1.6, bbUpperBody(spec) ? 9 : BB_DECK_Z - BB_DECK_T - 0.1 - M.gearR);
+  for (const sy of [1, -1] as const) {
+    if (dt === 'swerve') {
+      // side by side at the rings' height, each at a pod's ring
+      const face = hl - BB_POD_INSET - BB_POD_RING_R - 0.45;
+      const z = BB_DECK_Z - BB_DECK_T - 0.08 - M.gearR;
+      for (const dir of [1, -1] as const) motors.push({ x: -dir * face, y: sy * (hw - BB_PLATE_T - 0.12 - M.gearR - (dir > 0 ? 1.6 : 0)), z, dir, sy, axle: null });
+    } else {
+      const ax = dt === 'xdrive' ? hl - BB_XDRIVE_INSET_X - 0.7 : Math.max(...axleXs(spec));
+      const y = dt === 'xdrive' ? hw - BB_XDRIVE_INSET_Y - 0.7 : innerHalfWidth(spec) - 0.12 - M.gearR;
+      for (const dir of [1, -1] as const) motors.push({ x: -dir * (ax - 1), y: sy * y, z: dir > 0 ? lowZ : upZ, dir, sy, axle: { x: -dir * ax, z: lowZ } });
+    }
+  }
+  return motors;
+}
+const motorBox = (m: BbDriveMotor): BbBox3 => {
+  const [R, e] = [BB_DRIVE_MOTOR.gearR, m.x + m.dir * BB_DRIVE_MOTOR.len];
+  return [Math.min(m.x, e), Math.max(m.x, e), m.y - R, m.y + R, m.z - R, m.z + R];
+};
+/** what the intakes hold in the body: their lift servos and pivot plates just behind a mouth's edge,
+ *  and each one's second stage */
+function intakeBoxes(spec: RobotSpec): BbBox3[] {
+  const [hl, hw] = [spec.length / 2, spec.width / 2];
+  const out: BbBox3[] = [];
+  for (const m of spec.imported ? [] : bbMouths(spec)) {
+    const side = m.edge === 'left' || m.edge === 'right';
+    const e = m.edge === 'front' || m.edge === 'left' ? 1 : -1;
+    if (!side) {
+      const xs = [e * (hl - (spec.bbMech?.intake?.kind === 'ramp' ? 4.8 : 4.35)), e * (hl - 2.5)].sort((a, b) => a - b);
+      for (const s of [1, -1]) {
+        const ys = [s * (hw - 2.75), s * (hw - 0.4)].sort((a, b) => a - b);
+        out.push([xs[0], xs[1], ys[0], ys[1], 4.8, 6.45]);
+      }
+    }
+    for (const [a, z] of bbStageAt(side)) {
+      const [c, w] = side ? [e * (hw - a), hl] : [e * (hl - a), hw];
+      const q = [c - BB_STAGE_CLEAR, c + BB_STAGE_CLEAR] as const;
+      out.push(side ? [-w, w, ...q, z - BB_STAGE_CLEAR, z + BB_STAGE_CLEAR] : [...q, -w, w, z - BB_STAGE_CLEAR, z + BB_STAGE_CLEAR]);
+    }
+  }
+  return out;
+}
+
+const BAYS = new Map<string, (BbDeflectorBay | null)[]>();
+/** where a deflector's wheel, motor and servos stand under the upper deck (`placeDeflector`), cached */
+export function bbDeflectorBays(spec: RobotSpec): (BbDeflectorBay | null)[] {
+  if (spec.sandbox?.shot !== 'deflector') return [];
+  const key = bodyKey(spec);
+  const hit = BAYS.get(key);
+  if (hit) return hit;
+  const out = placeDeflector(spec, [...driveMotors(spec).map(motorBox), ...intakeBoxes(spec)].map(([x0, x1, y0, y1, z0, z1]) => ({ x0, x1, y0, y1, z0, z1 })));
+  if (BAYS.size > 96) BAYS.clear();
+  BAYS.set(key, out);
+  return out;
+}
+
+/** where a fixed deflector's pushrod comes through the deck, or null */
+function bbDeflectorRodAt(spec: RobotSpec): { x: number; y: number } | null {
+  const bay = bbDeflectorBays(spec)[0];
+  if (!bay?.tiltSide) return null;
+  const { elemR } = bbHead(0);
+  const [c, a] = [bbFixedAxisLocal(spec), bbFixedFacing(spec)];
+  const [x, y] = [(-BB_DEFL_ROD.x * elemR) / 1.4, bay.tiltSide * (elemR + BB_DEFL_ROD.y)];
+  return { x: c.x + x * Math.cos(a) - y * Math.sin(a), y: c.y + x * Math.sin(a) + y * Math.cos(a) };
 }
 
 const bodyKey = (spec: RobotSpec): string => (spec.imported ? bbSpecKey(spec) : bbShapeKey(spec));
@@ -2156,7 +2235,6 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
   if (hit) return hit;
   const [hl, hw] = [spec.length / 2, spec.width / 2];
   const innerHW = innerHalfWidth(spec);
-  const M = BB_DRIVE_MOTOR;
   const U = spec.imported ? null : bbUpperBody(spec);
   const mouths = spec.imported ? [] : bbMouths(spec);
   const isOpen = (e: string): boolean => mouths.some((m) => m.edge === e);
@@ -2173,28 +2251,14 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
     ? { x0: Math.min(...tb.map((k) => k.cx - k.hx!)) - 0.12, x1: Math.max(...tb.map((k) => k.cx + k.hx!)) + 0.12, y0: Math.min(...tb.map((k) => k.cy - k.hy!)) - 0.12, y1: Math.max(...tb.map((k) => k.cy + k.hy!)) + 0.12 }
     : null;
   const ring = turretRadius(spec);
+  const bays = bbDeflectorBays(spec);
   const discs = keep
     .filter((k) => k.what === 'turretRing')
-    .map((k, i) => ({ x: k.cx, y: k.cy, r: k.r!, bore: Math.min(bbHead(i > 0 ? 1 : 0).elemR + 0.25, Math.max(0.2, ring - 0.45)) }));
+    .map((k, i) => ({ x: k.cx, y: k.cy, r: k.r!, bore: bays[i]?.bore ?? Math.min(bbHead(i > 0 ? 1 : 0).elemR + 0.25, Math.max(0.2, ring - 0.45)) }));
 
-  // ── the motors ──
-  const motors: BbDriveMotor[] = [];
-  const dt = spec.drivetrain;
-  const lowZ = bbSidePlateWheels(spec)[0]?.r ?? 1.9;
-  const upZ = Math.min(lowZ + 1.6, U ? 9 : BB_DECK_Z - BB_DECK_T - 0.1 - M.gearR);
-  for (const sy of spec.imported ? [] : ([1, -1] as const)) {
-    if (dt === 'swerve') {
-      // side by side at the rings' height, each at a pod's ring
-      const face = hl - BB_POD_INSET - BB_POD_RING_R - 0.45;
-      const z = BB_DECK_Z - BB_DECK_T - 0.08 - M.gearR;
-      for (const dir of [1, -1] as const) motors.push({ x: -dir * face, y: sy * (hw - BB_PLATE_T - 0.12 - M.gearR - (dir > 0 ? 1.6 : 0)), z, dir, sy, axle: null });
-    } else {
-      const ax = dt === 'xdrive' ? hl - BB_XDRIVE_INSET_X - 0.7 : Math.max(...axleXs(spec));
-      const y = dt === 'xdrive' ? hw - BB_XDRIVE_INSET_Y - 0.7 : innerHW - 0.12 - M.gearR;
-      for (const dir of [1, -1] as const) motors.push({ x: -dir * (ax - 1), y: sy * y, z: dir > 0 ? lowZ : upZ, dir, sy, axle: { x: -dir * ax, z: lowZ } });
-    }
-  }
-  const inner = Math.min(...motors.map((m) => Math.abs(m.y) - M.gearR), innerHW) - 0.1;
+  const motors = driveMotors(spec);
+  const shooter = bays.flatMap((b) => b?.boxes ?? []).map((b): BbBox3 => [b.x0, b.x1, b.y0, b.y1, b.z0, b.z1]);
+  const inner = Math.min(...motors.map((m) => Math.abs(m.y) - BB_DRIVE_MOTOR.gearR), innerHW) - 0.1;
 
   // ── the feed ──
   const lanes: BbFeedLane[] = [];
@@ -2229,15 +2293,17 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
           if (Math.abs(v0) > lim + 1e-6) continue;
         }
         const z0 = side ? BB_DECK_Z + 0.1 : BB_PAN_Z + BB_PAN_T / 2 + 0.08;
-        const zEnd = zTop - BB_BODY_TOP_T - 0.03;
+        // a deflector's ends under its wheel, every other launcher's under the deck
+        const bay = bays[gi];
+        const zEnd = bay ? zTop + bay.wheel.z - bay.wheel.r - 0.1 : zTop - BB_BODY_TOP_T - 0.03;
         const stage = bbStageAt(side).map(([a, z]): BbPt => [(side ? hw : hl) - a, z]);
         let A = side ? (dir[1] > 0 ? U.y1 : -U.y0) - 0.3 : hl - 0.35;
         const e = both ? T + 0.2 : T - g.r;
-        const F1: BbPt = [e, both ? Math.max(z0 + 0.4, zEnd - 4.4) : zEnd];
+        const F1: BbPt = [e, both ? Math.max(z0 + 0.4, Math.min(zEnd, zTop - 4.6)) : zEnd];
         const C: BbPt = [both ? Math.min(A - 1, T + 3.4) : e, z0];
         if (A - e < 1.5) continue;
         const lift = (z: number): number => {
-          const u = Math.max(0, Math.min(1, (z - 5.4) / Math.max(1, zTop - 5.4)));
+          const u = Math.max(0, Math.min(1, (z - 5.4) / Math.max(1, (bay ? zEnd : zTop) - 5.4)));
           return v0 + (vT - v0) * u * u * (3 - 2 * u);
         };
         const curve = (): BbFeedLane['path'] => Array.from({ length: segs + 1 }, (_, i) => {
@@ -2268,6 +2334,13 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
         }
         // no room to turn: the stage lifts into the launcher above it itself
         if (both && A - e < 2.5) continue;
+        if (bay) {
+          // nor does it run on into the wheel's own plates, or end away from the wheel
+          const stop = path.findIndex((p, i) => i > 0 && shooter.some((b) => boxesHit(b, slideBox(dir, half, path[i - 1], p))));
+          if (stop >= 0) path.length = stop;
+          const end = path[path.length - 1];
+          if (path.length < 5 || end.d - T > 2.6 || Math.abs(end.v - vT) > 0.5) continue;
+        }
         // and no way through to a launcher over the other end's second stage
         if (mouths.length > 1 && !side && path.some((p) => stage.some(([d, z]) => Math.hypot(p.d + d, p.z - z) < BB_STAGE_CLEAR + 0.1))) continue;
         const tall = path.map((p) => {
@@ -2281,38 +2354,22 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
         const rollers: BbFeedLane['rollers'] = [];
         if (both) for (const dz of [0.95, 3.1]) rollers.push({ d: T + g.r + FEED_R - 0.1, z: zTop - BB_BODY_TOP_T - dz, v: lift(zTop - dz), k: segs });
         else
-          for (const k of [segs, segs - 2, segs - 4]) {
+          for (const o of [1, 3, 5]) {
+            const k = path.length - o;
             const p = path[k];
+            if (!p) break;
             const z = Math.min(p.z + p.n[1] * off, zTop - BB_BODY_TOP_T - FEED_R - 0.1);
             rollers.push({ d: p.d + p.n[0] * off, z, v: lift(z), k });
           }
-        const ok = rollers.filter((r, i) => r.d < far && stage.every(([d, z]) => Math.hypot(r.d - d, r.z - z) > FEED_R + BB_STAGE_CLEAR) && r.z > (side || Math.abs(r.v) + half + 0.25 > inner ? 5.3 : 4.4) && r.z < zTop - BB_BODY_TOP_T - FEED_R && rollers.slice(0, i).every((q) => Math.hypot(q.d - r.d, q.z - r.z) > 2 * FEED_R + 0.15));
+        const ok = rollers.filter((r, i) => r.d < far && stage.every(([d, z]) => Math.hypot(r.d - d, r.z - z) > FEED_R + BB_STAGE_CLEAR) && r.z > (side || Math.abs(r.v) + half + 0.25 > inner ? 5.3 : 4.4) && r.z < zTop - BB_BODY_TOP_T - FEED_R && rollers.slice(0, i).every((q) => Math.hypot(q.d - r.d, q.z - r.z) > 2 * FEED_R + 0.15) && !shooter.some((b) => boxesHit(b, rollerBox(dir, half, r))));
         lanes.push({ dir, half, path, rollers: ok });
       }
     }
 
-  const lay: BbBodyLayout = { box: U && { x0: U.x0, x1: U.x1, y0: U.y0, y1: U.y1, z1: U.z1 }, run, open, tube, discs, motors, hubs: [], battery: null, lanes, ties: [] };
+  const lay: BbBodyLayout = { box: U && { x0: U.x0, x1: U.x1, y0: U.y0, y1: U.y1, z1: U.z1 }, run, open, tube, discs, motors, shooter, hubs: [], battery: null, lanes, ties: [] };
   const taken = bbBodyBoxes(lay).map((q) => q.b);
   for (const k of keep) if (k.what === 'tube' || (k.what === 'dumper' && !U)) taken.push([k.cx - (k.r ?? k.hx!), k.cx + (k.r ?? k.hx!), k.cy - (k.r ?? k.hy!), k.cy + (k.r ?? k.hy!), k.z0, k.z1]);
-  // the intake's lift servos and pivot plates, just behind a mouth's edge
-  for (const m of mouths) {
-    for (const s of [1, -1]) {
-      if (m.edge === 'front' || m.edge === 'back') {
-        const e = m.edge === 'front' ? 1 : -1;
-        const xs = [e * (hl - (spec.bbMech?.intake?.kind === 'ramp' ? 4.8 : 4.35)), e * (hl - 2.5)].sort((a, b) => a - b);
-        const ys = [s * (hw - 2.75), s * (hw - 0.4)].sort((a, b) => a - b);
-        taken.push([xs[0], xs[1], ys[0], ys[1], 4.8, 6.45]);
-      }
-    }
-    // and its second stage
-    const side = m.edge === 'left' || m.edge === 'right';
-    const e = m.edge === 'front' || m.edge === 'left' ? 1 : -1;
-    for (const [a, z] of bbStageAt(side)) {
-      const [c, w] = side ? [e * (hw - a), hl] : [e * (hl - a), hw];
-      const q = [c - BB_STAGE_CLEAR, c + BB_STAGE_CLEAR] as const;
-      taken.push(side ? [-w, w, ...q, z - BB_STAGE_CLEAR, z + BB_STAGE_CLEAR] : [...q, -w, w, z - BB_STAGE_CLEAR, z + BB_STAGE_CLEAR]);
-    }
-  }
+  taken.push(...intakeBoxes(spec));
   const free = (b: BbBox3): boolean => !taken.some((t) => boxesHit(b, t));
 
   // ── the battery and the hubs ──
@@ -2516,6 +2573,13 @@ export function bbTopPlate(spec: RobotSpec, detail: BbWheelDetail): BbTopPlate {
     bores.push(disc(d, d.bore).reverse());
     // a fixed shooter stands on the square under its riser
     if (!turreted) boxes.push(grow({ x0: d.x, x1: d.x, y0: d.y, y1: d.y }, d.r * 0.7 + 0.5));
+  }
+  // a fixed deflector's pushrod comes up through a slot of its own
+  const rod = bbDeflectorRodAt(spec);
+  if (rod) {
+    const r = grow({ x0: rod.x, x1: rod.x, y0: rod.y, y1: rod.y }, 0.2);
+    boxes.push(grow(r, 0.2));
+    bores.push([[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]]);
   }
   if (!lay.discs.length && B) {
     // a dumper is fed through a square one
@@ -4186,7 +4250,7 @@ function addFixedShooter(head: THREE.Group, axle: THREE.Group, H: BbHeadDims, wh
   // The genus-0 ruling is also why there are no bolt HOLES in it: a hole is a hole to the check
   // that caught the hood-shaped one, and the pilot is where `bb-turret-shaft` crosses the plate.
   const sideGeo = framePart(`shooterSidePlate:${which}${ck(sideC)}${isHooded(shot) ? '' : `|${shot}`}`, () => {
-    if (!isHooded(shot)) return [polyPlate(shotPlate(H, shot), BB_SHOOTER_PLATE_T, sideC)];
+    if (!isHooded(shot)) return [polyPlate(TILT_YOKE, BB_SHOOTER_PLATE_T, sideC)];
     // ⚠️ HIGH DRAWS THE CORNERS AND NOTHING ELSE. Every constraint in `sidePlateR` is a straight
     // line, so the profile is the convex polygon through `sidePlateCorners` and the 480 samples Low
     // still takes all lie on its edges: about 1,900 triangles a plate for what is five corners.
@@ -4297,12 +4361,8 @@ function addFixedShooter(head: THREE.Group, axle: THREE.Group, H: BbHeadDims, wh
   // fastened through them with screws, it does not pass through them.
   const wallX = -(H.wallR + BB_FEED_WALL_T / 2);
   const wallTop = BB_SIDE_PLATE_TOP_Z - 0.06;
-  const deflects = shot === 'deflector';
-  // a deflector's stops under its plate and stands against the element, which goes straight up it
-  const wx = deflects ? -(H.pathR + H.elemR + 0.04 + BB_FEED_WALL_T / 2) : wallX;
-  const wt = deflects ? -0.05 : wallTop;
-  const throatGeo = framePart(`feedThroat:${which}${ck(sideC)}${deflects ? '|deflector' : ''}`, () => [
-    chamferBoxAt(BB_FEED_WALL_T, H.plateGap, wt - BB_SIDE_PLATE_BOTTOM_Z, wx, 0, (wt + BB_SIDE_PLATE_BOTTOM_Z) / 2, sideC),
+  const throatGeo = framePart(`feedThroat:${which}${ck(sideC)}`, () => [
+    chamferBoxAt(BB_FEED_WALL_T, H.plateGap, wallTop - BB_SIDE_PLATE_BOTTOM_Z, wallX, 0, (wallTop + BB_SIDE_PLATE_BOTTOM_Z) / 2, sideC),
   ]);
   const throat = new THREE.Mesh(throatGeo, solidMat(ALU, 0.4, 0.45));
   throat.name = 'bb-turret-throat';
@@ -4440,8 +4500,8 @@ function beltParts(d: number, beltY: number, detail: BbWheelDetail): THREE.Buffe
 //  · FLAT (no spin): the backspin machine, its hood three counter rollers instead of a sheet. They turn
 //    against the flywheel, so the element leaves with its spin taken off again.
 //  · TOPSPIN: the wheel is over and behind the element and a guide under it, both on an arm that tilts.
-//  · DEFLECTOR: the wheel throws straight up the feed's own axis; a flat plate over it, hinged in
-//    tall ears of the side plates, turns the element out. Its face stands at (90° + θ) / 2.
+//  · DEFLECTOR: the wheel is in the robot, under the deck (`bbDeflectorBays`), and throws straight up
+//    the bore. The turret is a ring and one plate on two ribs, its face at (90° + θ) / 2.
 
 /** a head whose wheel is low in front and whose hood is behind and over it */
 const isHooded = (shot: SandboxShot): boolean => shot === 'backspin' || shot === 'flat';
@@ -4485,17 +4545,8 @@ function polyPlate(pts: readonly (readonly [number, number])[], t: number, c: nu
   return plateExtrude(shape, t, c, 1).rotateX(Math.PI / 2);
 }
 
-/** a shot style's fixed side plate, axle frame */
-function shotPlate(H: BbHeadDims, shot: SandboxShot): [number, number][] {
-  const B = BB_SIDE_PLATE_BOTTOM_Z;
-  const F = BB_SIDE_PLATE_FRONT_X;
-  // the arm tilts back over this one, so it is only a yoke round the pivot
-  if (shot !== 'deflector') return [[F, 0.9], [-0.3, 0.9], [-0.88, 0.35], [-0.88, B], [F, B]];
-  const std = sidePlateCorners(H).map((th): [number, number] => [Math.cos(th) * sidePlateR(th, H), Math.sin(th) * sidePlateR(th, H)]);
-  const h = bbDeflectorHinge(H);
-  const T = BB_SIDE_PLATE_TOP_Z;
-  return [std[0], [0.5, T], [h.x + 0.9, h.z + 0.5], [h.x - 0.45, h.z + 0.5], [h.x - 0.9, T], ...std.slice(1)];
-}
+/** topspin's fixed side plate, axle frame: the arm tilts back over it, so it is a yoke round the pivot */
+const TILT_YOKE: readonly (readonly [number, number])[] = [[BB_SIDE_PLATE_FRONT_X, 0.9], [-0.3, 0.9], [-0.88, 0.35], [-0.88, BB_SIDE_PLATE_BOTTOM_Z], [BB_SIDE_PLATE_FRONT_X, BB_SIDE_PLATE_BOTTOM_Z]];
 
 /** the plain rod an arm pivots on, plate to plate */
 function shotRod(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail): THREE.Mesh {
@@ -4523,8 +4574,8 @@ function addShotArm(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbW
     node.position.set(h.x, 0, h.z);
     pitch.userData.deflector = node;
     // built flat along +x with its face at local z 0.08, half the hinge's error behind the pin
-    part(node, 'bb-deflector-plate', solidMat(ALU, 0.4, 0.45), 'alu', () => [chamferBoxAt(2.8 * k, H.plateGap - 2 * BB_HOOD_SIDE_CLEAR, 0.12, -0.4 * k, 0, 0.14, c)]);
-    part(node, 'bb-deflector-pin', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [new THREE.CylinderGeometry(0.12, 0.12, H.tieSpan, roundSeg(detail, 8, 16))]);
+    part(node, 'bb-defl-plate', solidMat(ALU, 0.4, 0.45), 'alu', () => [chamferBoxAt(3 * k, H.elemR * 2, 0.12, -0.65 * k, 0, 0.14, c)]);
+    part(node, 'bb-defl-pin', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [new THREE.CylinderGeometry(0.12, 0.12, H.elemR * 2 + 0.6, roundSeg(detail, 8, 16))]);
     return;
   }
   const w = bbTopWheel(H);
@@ -4551,6 +4602,49 @@ function addShotArm(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbW
   // the motor is on the pivot, so the belt keeps its length at every tilt
   const turn = Math.atan2(w.z, -w.x);
   part(pitch, 'bb-turret-belt', solidMat(ALU_DK, 0.55, 0.3), 'belt', () => beltParts(Math.hypot(w.x, w.z), beltY, detail).map((g) => g.rotateY(turn)));
+}
+
+/** THE DEFLECTOR, plain: a ring and two ribs on the head, and under the deck, on the chassis, the wheel
+ *  between its two plates with its motor and the guide across from it */
+function addDeflector(group: THREE.Group, head: THREE.Group, spec: RobotSpec, which: 0 | 1, turreted: boolean, detail: BbWheelDetail): void {
+  const H = bbHead(which);
+  const G = bbDeflectorRing(which, spec);
+  const bay = bbDeflectorBays(spec)[which];
+  const part = (to: THREE.Object3D, name: string, mat: THREE.Material, family: Parameters<typeof cast>[1], key: string, parts: () => THREE.BufferGeometry[]): THREE.Mesh => {
+    const mesh = cast(new THREE.Mesh(framePart(`${name}:${which}|${detail}|${key}`, parts), mat), family);
+    mesh.name = name;
+    to.add(mesh);
+    return mesh;
+  };
+  const top = turreted ? BB_DEFL_MAIN_Z[1] : BB_DEFL_MOUNT_T;
+  const r = turreted ? G.rp : H.elemR + 1;
+  part(head, 'bb-defl-ring', solidMat(TURRET_RING, 0.4, 0.5), 'dark', `${r.toFixed(3)}|${turreted}`, () => [chamferRing(G.bore, r, top, 0, roundSeg(detail, 20, 36))]);
+  const rib = bbDeflectorRib(H, top);
+  part(head, 'bb-defl-rib', solidMat(ALU_DK, 0.45, 0.4), 'dark', `${turreted}`, () => ([1, -1] as const).map((s) => polyPlate(rib, 0.18, 0).translate(0, s * (H.elemR + 0.16) + 0.09, 0)));
+  if (!bay) return;
+  const node = new THREE.Group();
+  node.name = 'bb-deflector-bay';
+  node.rotation.z = bay.yaw;
+  group.add(node);
+  const { wheel: w, motor: m, gap } = bay;
+  const key = [w.r, m.x, bay.side].map((v) => v.toFixed(3)).join();
+  part(node, 'bb-defl-side', solidMat(ALU, 0.4, 0.45), 'alu', key, () => ([1, -1] as const).map((s) => polyPlate(bbDeflectorPlate(bay, H.elemR).map(([x, z]) => [x, z] as const), BB_DEFL_PLATE_T, 0).translate(0, s > 0 ? gap + BB_DEFL_PLATE_T : -gap, 0)));
+  const tyre = new THREE.Mesh(wheelGeometry(w.r, H.elemR, roundSeg(detail, 14, 36)), solidMat(SWEEPER, 0.45, 0.2));
+  tyre.name = 'bb-defl-wheel';
+  tyre.position.set(w.x, 0, w.z);
+  node.add(cast(tyre, 'rubber'));
+  part(node, 'bb-defl-motor', solidMat(MOTOR, 0.5, 0.4), 'dark', key, () => [
+    new THREE.CylinderGeometry(0.73, 0.73, 4.13, roundSeg(detail, 12, 28)).translate(m.x, bay.side * (gap - 4.13 / 2), m.z),
+    new THREE.CylinderGeometry(0.16, 0.16, gap * 2 + 0.6, roundSeg(detail, 8, 16)).translate(w.x, 0, w.z),
+  ]);
+  part(node, 'bb-defl-guide', solidMat(TURRET_BARREL, 0.35, 0.55), 'dark', key, () => [chamferBoxAt(0.12, gap * 2, BB_DEFL_GUIDE - w.z + BB_DEFL_CEIL, -(H.elemR + 0.08), 0, (BB_DEFL_CEIL + w.z - BB_DEFL_GUIDE) / 2, 0)]);
+}
+/** a rib's corners in the head frame: from the ring at `z0` up to the plate's hinge */
+export function bbDeflectorRib(H: BbHeadDims, z0: number): (readonly [number, number])[] {
+  const k = H.elemR / 1.4;
+  const h = bbDeflectorHinge(H);
+  const [x, z] = [h.x + H.axleX, h.z + BB_TURRET_AXLE_Z - BB_DECK_Z];
+  return [[-1.45 * k, z0], [0.55 * k, z0], [0.5 * k, z0 + 0.5], [x + 0.32, z + 0.05], [x + 0.18, z + 0.3], [x - 0.18, z + 0.3], [x - 0.32, z + 0.05], [-1.45 * k, z0 + 1]];
 }
 
 /** PUT A HEAD'S HOOD AT ELEVATION `p` (rad): the pitch node, and a deflector's plate at half the rate */
@@ -4625,9 +4719,12 @@ export function buildTurret(
     shape.holes.push(bore);
     return [new THREE.ExtrudeGeometry(shape, { depth: BB_TURRET_RING_H, bevelEnabled: false, curveSegments: 24 })];
   });
-  const ringMesh = new THREE.Mesh(ringGeo, solidMat(TURRET_RING, 0.4, 0.5));
-  ringMesh.name = 'bb-turret-ring';
-  group.add(cast(ringMesh, 'dark'));
+  const shot = spec.sandbox?.shot ?? 'backspin';
+  if (shot !== 'deflector') {
+    const ringMesh = new THREE.Mesh(ringGeo, solidMat(TURRET_RING, 0.4, 0.5));
+    ringMesh.name = 'bb-turret-ring';
+    group.add(cast(ringMesh, 'dark'));
+  }
 
   // ⚠️ THE YAW NODE'S ORIGIN IS THE ROTATION AXIS, AT DECK HEIGHT, AND IT USED TO BE THE AXLE.
   // It has to be the axis: `rotation.z` turns this node's children about its own origin, so with
@@ -4642,8 +4739,8 @@ export function buildTurret(
   const axle = new THREE.Group();
   axle.name = 'bb-turret-axle';
   axle.position.set(H.axleX, 0, BB_TURRET_AXLE_Z - BB_DECK_Z);
-  const shot = spec.sandbox?.shot ?? 'backspin';
-  addFixedShooter(head, axle, H, which, detail, shot);
+  if (shot === 'deflector') addDeflector(group, head, spec, which, true, detail);
+  else addFixedShooter(head, axle, H, which, detail, shot);
   const pitch = mountHood(axle, H, which, detail, shot, 'bb-turret-pitch', 0);
   head.add(axle);
   group.add(head);
@@ -4691,15 +4788,17 @@ export function buildFixedShooter(
   const riser = new THREE.Mesh(riserGeo, solidMat(TURRET_RING, 0.4, 0.5));
   riser.name = 'bb-fixed-riser';
   riser.rotation.z = face;
-  group.add(cast(riser, 'dark'));
+  const shot = spec.sandbox?.shot ?? 'backspin';
+  const stands = shot !== 'deflector';
+  if (stands) group.add(cast(riser, 'dark'));
   const head = new THREE.Group();
   head.name = 'bb-fixed-head';
   head.rotation.z = face;
   const axle = new THREE.Group();
   axle.name = 'bb-fixed-axle';
   axle.position.set(H.axleX, 0, BB_TURRET_AXLE_Z - BB_DECK_Z);
-  const shot = spec.sandbox?.shot ?? 'backspin';
-  addFixedShooter(head, axle, H, 0, detail, shot);
+  if (shot === 'deflector') addDeflector(group, head, spec, 0, false, detail);
+  else addFixedShooter(head, axle, H, 0, detail, shot);
   const pitch = mountHood(axle, H, 0, detail, shot, 'bb-fixed-pitch', hood);
   head.add(axle);
   group.add(head);
@@ -5294,11 +5393,13 @@ export function bbDeckMark(spec: RobotSpec): { apex: number; base: number; half:
   const lim = (B ? Math.min(B.y1, -B.y0) - bbBodyLayout(spec).run[0] : spec.width / 2) - 0.2 - half;
   const keep = bbChassisKeepOuts(spec).filter((k) => k.z0 < z + 0.05 && k.z1 > z);
   const bores = bbTopPlate(spec, 'low').bores;
+  const gears = bbDeflectorBays(spec).flatMap((b) => [b?.yawDrive, b?.tiltDrive].flatMap((g) => g?.box ?? []));
   const clear = (cy: number): boolean =>
     keep.every((k) => {
       const [dx, dy] = [Math.max(base - k.cx, 0, k.cx - apex), Math.max(Math.abs(k.cy - cy) - half, 0)];
       return k.r !== undefined ? Math.hypot(dx, dy) > k.r + 0.1 : dx > k.hx! + 0.1 || dy > k.hy! + 0.1;
-    }) && !bores.some((b) => b.some((p) => p[0] > base - 0.1 && Math.abs(p[1] - cy) < half + 0.1));
+    }) && !bores.some((b) => b.some((p) => p[0] > base - 0.1 && Math.abs(p[1] - cy) < half + 0.1)) &&
+    !gears.some((g) => g.x1 > base && g.y1 > cy - half && g.y0 < cy + half);
   for (let i = 0; i * 0.25 <= lim; i++) for (const cy of i ? [i * 0.25, -i * 0.25] : [0]) if (clear(cy)) return { apex, base, half, cy };
   return null;
 }
