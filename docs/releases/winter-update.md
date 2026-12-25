@@ -78,7 +78,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 ## Building
 
-- **Fixed shooter**: a launcher with no turret. Hold fire and the robot turns onto the HIVE, then the hood and flywheel set themselves for the range.
+- **Fixed shooter**: a launcher with no turret. Hold the fire button and the robot turns onto the HIVE, then the hood and flywheel set themselves for the range.
 - **Intakes choose what they collect**: POLLEN only, or POLLEN + NECTAR.
 - **Sorters** deal with the opponent’s NECTAR: Auto-reverse, Pass-through or a NECTAR bar.
 - **The intake collects from its sides.** Strafe or turn into an element and the roller takes it in, on every mount.
@@ -145,7 +145,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.
 - **Four launchers**: backspin, no spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
 - **Hood travel** from 20° to 85°, or one fixed angle.
-- **Turret travel**: continuous, or limited with a stop you set on each side. Hold fire on a goal past a stop and the robot turns to help.
+- **Turret travel**: continuous, or limited with a stop you set on each side. Hold the fire button on a goal past a stop and the robot turns to help.
 - **Flywheel**: automatic, one speed, or up to three presets you step through with Z or R3.
 - **Mass from 8 to 42 lb**, and your own measured numbers for top speed, acceleration, turn rate and shot interval.
 - **Sandbox robots play** solo practice, Free drive, custom rooms and LAN. Ranked and records use standard robots.
@@ -190,7 +190,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 ## Robots
 
-- **Hold fire on a tank drum or dumper** and the robot turns onto the goal, then shoots. A Butterfly in tank mode does the same.
+- **Hold the fire button on a tank drum or dumper** and the robot turns onto the goal, then shoots. A Butterfly in tank mode does the same.
 - **Low-clearance robots with one intake** no longer park it on top of a beam.
 - **The HUD no longer calls a catalyst in reach** when only a catapult throw is available.
 - **Choose Sandbox under Robot type** for a turret with stops, a mass from 8 to 42 lb, and measured top speed, acceleration and turn rate. Sandbox robots play solo practice, Free drive, custom rooms and LAN.
