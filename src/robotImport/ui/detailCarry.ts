@@ -9,8 +9,9 @@
  */
 import { fromRanges } from '../solids';
 import { canonRow } from './motionList';
-import { changesOf, hoodChanges, linkParts, mineOf, partsAsFound, searched, seenOf, tidyEdits, TRUST_KEYS, trustOf } from './motionEdits';
-import type { CarryFrom, CarryLinks, CarryMine, CarryWas, HoodSetup, ImportSetup, MotionGroup, MotionRole, RemovedRow } from '../types';
+import { replay, sourcesOf, type Noted } from './awayEdits';
+import { changesOf, copied, hoodChanges, linkParts, mineOf, partsAsFound, searched, seenOf, tidyEdits, TRUST_KEYS, trustOf, trustSeen } from './motionEdits';
+import type { CarryFrom, CarryLinks, CarryMine, CarryWas, DetailNote, HoodSetup, ImportSetup, MotionGroup, MotionRole, RemovedRow } from '../types';
 
 /** a body's box: its centre and its size per axis, the file's frame */
 export interface BodyBox {
@@ -346,13 +347,15 @@ function around(b: BodyBox | undefined, ids: readonly number[], of: ReadonlyMap<
 export function bySolid(map: ReadonlyMap<number, readonly number[]>, fromSolids: readonly number[][] | undefined, toSolids: readonly number[][] | undefined, boxes?: { from: ReadonlyMap<number, BodyBox>; to: ReadonlyMap<number, BodyBox> }): Map<number, number[]> {
   const out = new Map<number, number[]>([...map].map(([k, v]) => [k, [...v]]));
   const toOf = new Map<number, number[]>();
+  // a solid's table names every body of the file, the ones a lighter read left out too: those are no body here
+  const here = (r: readonly number[], of?: ReadonlyMap<number, BodyBox>): number[] => fromRanges(r).filter((b) => !of || of.has(b));
   for (const r of toSolids ?? []) {
-    const ids = fromRanges(r);
+    const ids = here(r, boxes?.to);
     for (const b of ids) toOf.set(b, ids);
   }
   const claimed = new Set([...map.values()].flat());
   for (const r of fromSolids ?? []) {
-    const ids = fromRanges(r);
+    const ids = here(r, boxes?.from);
     const open = ids.filter((b) => !map.get(b)?.length);
     const reached = new Set(ids.flatMap((b) => map.get(b) ?? []).flatMap((t) => toOf.get(t) ?? []));
     const left = [...reached].filter((t) => !claimed.has(t)).sort((x, y) => x - y);
@@ -1083,16 +1086,6 @@ function carryHood(h: HoodSetup, ctx: CarryCtx, found?: HoodSetup): { live: Hood
   return { live: out, parked };
 }
 
-const backOf = new WeakMap<BodyMap, Map<number, number[]>>();
-/** the bodies a map sends to each body of the new read */
-function sourcesOf(m: BodyMap): Map<number, number[]> {
-  let out = backOf.get(m);
-  if (!out) {
-    backOf.set(m, (out = new Map()));
-    for (const [b, now] of m) for (const t of now) out.set(t, [...(out.get(t) ?? []), b]);
-  }
-  return out;
-}
 /** a list set still, deleted or left out: a body that is several here and one there goes on it only when every piece
  *  is on it (one piece set still does not still the whole) */
 const listThrough = (r: number[], m: BodyMap | typeof IDENT | null): { live: number[]; parked: number[] | null } => {
@@ -1130,30 +1123,8 @@ const fromItsRead = (ctx: CarryCtx, at: number): CarryCtx => ({ ...ctx, D: at })
  * `stampSeen` runs once the rows have landed.
  */
 export function carryDetail(s: ImportSetup, ctx: CarryCtx): ImportSetup {
-  // back at the Detail before with nothing changed here: the choices as they were there, byte for byte
-  if (cameHome(s, ctx.E, ctx.key)) {
-    const home = s.detailHome!.setup as Record<string, unknown>;
-    const out = { ...s } as ImportSetup;
-    const o = out as unknown as Record<string, unknown>;
-    for (const k of HOME_KEYS) {
-      if (home[k] === undefined) delete o[k];
-      else o[k] = home[k];
-    }
-    // its own note of the Detail before it, as it was
-    if (home.detailHome) out.detailHome = home.detailHome as ImportSetup['detailHome'];
-    else delete out.detailHome;
-    // the exit point Clear puts back is a placement: it follows the frame with the placements (`followFrame` moves it
-    // after this), so it is the one here, not the one as it was there
-    if (out.foundMotion) {
-      const fm = { ...out.foundMotion };
-      if (s.foundMotion?.exit) fm.exit = s.foundMotion.exit;
-      else delete fm.exit;
-      out.foundMotion = fm;
-    }
-    delete out.removedFound;
-    delete out.solids;
-    return out;
-  }
+  // back at the Detail before: the choices as they were there, with what was changed here (I3)
+  if (cameHome(s, ctx.E, ctx.key)) return comeHome(s, ctx);
   const mD = mapAt(ctx, ctx.D);
   const quietMap: BodyMap = mD === IDENT ? identityMap([]) : (mD ?? new Map());
   const legacy = mD === IDENT ? null : carrySetup({ ...s, motion: undefined, removedRows: undefined, notMoving: undefined, hood: s.hood?.found ? s.hood : undefined, removed: undefined, apart: undefined, keepFloating: undefined }, quietMap).setup;
@@ -1166,17 +1137,20 @@ export function carryDetail(s: ImportSetup, ctx: CarryCtx): ImportSetup {
   if (s.motion) out.motion = s.motion.map((g) => carryRow(g, ctx, s.motion!));
   // removed rows: carried, or parked whole; the parked ones carried from their own read
   const recs: RemovedRow[] = [];
+  // ...and which each came from: the removed rows, then the parked ones
+  const from: number[] = [];
   const liveNow = new Set((s.motion ?? []).flatMap((g) => g.bodies));
   const parkedRows: CarryFrom<RemovedRow>[] = [];
-  for (const r of s.removedRows ?? []) {
+  const parkedFrom: number[] = [];
+  for (const [k, r] of (s.removedRows ?? []).entries()) {
     const c = carryRecord(r, ctx, liveNow);
-    if (c) recs.push(c);
-    else parkedRows.push({ at: ctx.D, refs: r, ...((x) => (x.length ? { shared: x } : {}))(recordRefs(r, liveNow).shared ?? []), missing: missingAt(rowParts(r.row), mapAt(ctx, ctx.D)) });
+    if (c) recs.push(c), from.push(k);
+    else parkedFrom.push(k), parkedRows.push({ at: ctx.D, refs: r, ...((x) => (x.length ? { shared: x } : {}))(recordRefs(r, liveNow).shared ?? []), missing: missingAt(rowParts(r.row), mapAt(ctx, ctx.D)) });
   }
-  for (const p of s.parkedRows ?? []) {
+  for (const [k, p] of (s.parkedRows ?? []).entries()) {
     const c = carryRecord(p.refs, fromItsRead(ctx, p.at), new Set(p.shared ?? []));
-    if (c) recs.push(c);
-    else parkedRows.push({ at: p.at, refs: p.refs, ...(p.shared ? { shared: p.shared } : {}), missing: missingAt(rowParts(p.refs.row), mapAt(ctx, p.at)) });
+    if (c) recs.push(c), from.push((s.removedRows?.length ?? 0) + k);
+    else parkedFrom.push((s.removedRows?.length ?? 0) + k), parkedRows.push({ at: p.at, refs: p.refs, ...(p.shared ? { shared: p.shared } : {}), missing: missingAt(rowParts(p.refs.row), mapAt(ctx, p.at)) });
   }
   if (recs.length) out.removedRows = recs;
   else delete out.removedRows;
@@ -1232,7 +1206,7 @@ export function carryDetail(s: ImportSetup, ctx: CarryCtx): ImportSetup {
   if (out.foundMotion) {
     const { ask, ...fm } = out.foundMotion;
     const held = new Set([...(out.motion ?? []).flatMap((g) => g.bodies), ...recs.flatMap((r) => r.row.bodies), ...(out.notMoving ?? [])]);
-    out.foundMotion = { ...fm, motion: withoutEmpty(fm.motion.map((g) => ({ ...g, bodies: g.bodies.filter((b) => held.has(b)) }))), ask: { ...(ask?.twin !== undefined ? { twin: ask.twin } : {}), carried: true, at: ctx.E } };
+    out.foundMotion = { ...fm, motion: withoutEmpty(fm.motion.map((g) => ({ ...g, bodies: g.bodies.filter((b) => held.has(b)) }))), ask: { ...(ask?.twin !== undefined ? { twin: ask.twin } : {}), ...(ask?.build !== undefined ? { build: ask.build } : {}), carried: true, at: ctx.E } };
   }
   // a part the player's things hold is theirs, not a row's that only waits for the search (two bodies there can be one
   // here, and the other way round)
@@ -1267,20 +1241,12 @@ export function carryDetail(s: ImportSetup, ctx: CarryCtx): ImportSetup {
       return g.found || g.was ? g : canonRow({ ...g, was: { from: [], search: true, mine: mineOf(g, { fields: new Set(), add: new Set(), take: new Set(), role: s.motion![i].role }, all) } });
     });
   if (out.removedRows) out.removedRows = out.removedRows.map((r) => (r.row.was?.mine ? { ...r, row: canonRow({ ...r.row, was: { ...r.row.was, mine: { ...r.row.was.mine, row: mineOf(r.row, { fields: new Set(), add: new Set(), take: new Set() }).row } } }) } : r));
-  // the choices as they are here, for a change back with nothing changed there (`cameHome`): only on a list that landed
-  // here, under its key
+  // the choices as they are here, for the change back (`comeHome`): only on a list that landed here, under its key
   delete out.detailHome;
   if (!s.foundMotion?.ask?.carried) {
-    const home: Record<string, unknown> = {};
-    for (const k of HOME_KEYS) if (s[k] !== undefined) home[k] = s[k];
-    // with the note it had, one deep (so the notes never nest further)
-    if (s.detailHome) {
-      const inner = { ...s.detailHome.setup };
-      delete inner.detailHome;
-      home.detailHome = { ...s.detailHome, setup: inner };
-    }
-    const key = s.foundMotion?.ask?.key;
-    out.detailHome = { at: ctx.D, ...(key !== undefined ? { key } : {}), setup: home as Partial<ImportSetup> };
+    const home = copyOf(s, ctx.D);
+    const rows = (s.motion ?? []).map((_, i) => i);
+    out.detailHome = { ...home, rows, recs: from.map((k) => rows.length + k), ...(parkedFrom.length ? { parked: parkedFrom.map((k) => rows.length + k) } : {}), next: copied(home), log: [], lists: listsOf(out), ...(out.keepFloating ? { float: out.keepFloating } : {}) };
   }
   // each thing as carried: unchanged until the search lands (which stamps again), it is carried from where it was named
   return stampSeen(out);
@@ -1288,18 +1254,80 @@ export function carryDetail(s: ImportSetup, ctx: CarryCtx): ImportSetup {
 
 /** the setup fields a change of Detail carries (the moving-part choices and the Model step's part lists) */
 const HOME_KEYS = ['motion', 'removedRows', 'notMoving', 'hood', 'foundMotion', 'motionFinder', 'removed', 'apart', 'keepFloating', 'stillWas', 'listWas', 'parkedRows', 'parkedHood', 'hoodOut'] as const;
-// the exit point Clear puts back is left out: it is a placement, moved with the frame, and coming back keeps it as it is
-const homeSeen = (s: ImportSetup): string => J(HOME_KEYS.map((k) => (k === 'foundMotion' && s.foundMotion?.exit ? (({ exit: _e, ...fm }) => fm)(s.foundMotion) : s[k]) ?? null));
+/** the setup's choices kept as they are (`ImportSetup.detailHome`) */
+function copyOf(s: ImportSetup, at: number): DetailNote {
+  const setup: Record<string, unknown> = {};
+  for (const k of HOME_KEYS) if (s[k] !== undefined) setup[k] = s[k];
+  const key = s.foundMotion?.ask?.key;
+  return { at, ...(key !== undefined ? { key } : {}), setup: setup as Partial<ImportSetup> };
+}
+/** the deleted and left-out parts: every search reads them, so another set is another list (K1) */
+const listsOf = (s: ImportSetup): string => J([s.removed ?? [], s.apart ?? []]);
 
-/** whether a change to Detail `E` gives the choices back as they were there (`ImportSetup.detailHome`): the Detail
- *  before, nothing changed here since they landed, and the list as found there answers the search the build asks for
- *  now (`key`, the find message's: another drivetrain or launcher is another key). No search is needed then */
+/** whether a change to Detail `E` comes back to the choices as left there (`ImportSetup.detailHome`): the Detail before,
+ *  the list as found there answering the search the build asks for now (`key`: another drivetrain, launcher or deleted
+ *  part is another), and every change made here written down (`DetailNote.seen`). No search is needed then */
 export function cameHome(s: ImportSetup, E: number, key?: string | null): boolean {
-  return !!s.detailHome && s.detailHome.at === E && s.detailHome.key === key && s.detailHome.seen !== undefined && s.detailHome.seen === homeSeen(s);
+  const n = s.detailHome;
+  return !!n?.log && n.at === E && n.key === key && n.lists === listsOf(s) && n.seen === trustSeen(s);
 }
 
-/** BEFORE A LIST LANDS: a thing the player changed since it was carried is marked theirs from here (`CarryWas.own`), and
- *  the note of the Detail before goes if anything did. The landing stamps everything (`stampSeen`), and an edit made
+/** THE CHOICES AS LEFT AT `ctx.E`, WITH WHAT WAS CHANGED SINCE (I3, `replay`) */
+function comeHome(s: ImportSetup, ctx: CarryCtx): ImportSetup {
+  const n = s.detailHome as Noted;
+  const out: ImportSetup = { ...s };
+  const o = out as unknown as Record<string, unknown>;
+  for (const k of HOME_KEYS) {
+    if (n.setup[k] === undefined) delete o[k];
+    else o[k] = n.setup[k];
+  }
+  delete out.detailHome;
+  const m = mapAt(ctx, ctx.D);
+  const map: BodyMap = m === IDENT || !m ? new Map() : m;
+  const r = n.log.length ? replay(trustOf(out), n, ctx.D, map) : { t: trustOf(out), rows: (out.motion ?? []).map((_, i) => i), recs: (out.removedRows ?? []).map((_, k) => (out.motion?.length ?? 0) + k), parked: (out.parkedRows ?? []).map((_, k) => (out.motion?.length ?? 0) + (out.removedRows?.length ?? 0) + k), next: n.next };
+  if (n.log.length) {
+    out.motion = r.t.motion;
+    for (const k of TRUST_KEYS) {
+      if (r.t[k] === undefined) delete o[k];
+      else o[k] = r.t[k];
+    }
+  }
+  // the kept-floating parts (no search reads them): the ones added and taken out here
+  const was = new Set(n.float ?? []);
+  const now = new Set(s.keepFloating ?? []);
+  const add = [...now].filter((b) => !was.has(b));
+  const take = new Set([...was].filter((b) => !now.has(b)).flatMap((b) => map.get(b) ?? []));
+  if (add.length || take.size) {
+    const float = listOrNone(sortNum([...(out.keepFloating ?? []).filter((b) => !take.has(b)), ...add.flatMap((b) => map.get(b) ?? [])]));
+    if (float) out.keepFloating = float;
+    else delete out.keepFloating;
+  }
+  // the exit point Clear puts back is a placement: it follows the frame with the placements (`followFrame` moves it
+  // after this), so it is the one here, not the one as it was there
+  if (out.foundMotion) {
+    const fm = { ...out.foundMotion };
+    if (s.foundMotion?.exit) fm.exit = s.foundMotion.exit;
+    else delete fm.exit;
+    // ...and the intake is the one chosen now: the Mechanisms step's, another one there being another search (I1)
+    if (s.foundMotion?.intake) fm.intake = s.foundMotion.intake;
+    out.foundMotion = fm;
+  }
+  delete out.removedFound;
+  delete out.solids;
+  // and the Detail left is kept the same way: its rows by the numbers they had, one of them the other has not got a new one
+  if (s.foundMotion && !s.foundMotion.ask?.carried) {
+    const home = copyOf(s, ctx.D);
+    const there = new Map([...n.rows, ...n.recs, ...(n.parked ?? [])].map((id, i) => [id, i]));
+    let next = copied(home);
+    const no = (id: number): number => there.get(id) ?? next++;
+    out.detailHome = { ...home, rows: r.rows.map(no), recs: r.recs.map(no), ...(r.parked.length ? { parked: r.parked.map(no) } : {}), next: 0, log: [], lists: listsOf(out), ...(out.keepFloating ? { float: out.keepFloating } : {}) };
+    out.detailHome.next = next;
+    out.detailHome.seen = trustSeen(out);
+  }
+  return out;
+}
+
+/** BEFORE A LIST LANDS: a thing the player changed since it was carried is marked theirs from here (`CarryWas.own`). The landing stamps everything (`stampSeen`), and an edit made
  *  while the search ran, stamped as it landed, was put back to what it was at the Detail before */
 export function ownChanged(s: ImportSetup): ImportSetup {
   const own = <W extends CarryWas>(w: W | undefined, thing: object): W | undefined => (w && !w.own && w.seen !== undefined && w.seen !== seenOf(thing) ? { ...w, own: true } : w);
@@ -1314,7 +1342,9 @@ export function ownChanged(s: ImportSetup): ImportSetup {
     for (const k of ['removed', 'apart', 'keepFloating'] as const) if (lw[k]) lw[k] = own(lw[k], { list: s[k] ?? [] });
     out.listWas = lw;
   }
-  if (s.detailHome?.seen !== undefined && s.detailHome.seen !== homeSeen(s)) delete out.detailHome;
+  // a change no step was written for: the note cannot give the copy back with it
+  if (s.detailHome?.seen !== undefined && s.detailHome.seen !== trustSeen(s)) delete out.detailHome;
+  else if (s.detailHome) out.detailHome = { ...s.detailHome, seen: trustSeen(out) };
   return out;
 }
 
@@ -1335,7 +1365,7 @@ export function stampSeen(s: ImportSetup): ImportSetup {
     }
     out.listWas = lw;
   }
-  if (out.detailHome) out.detailHome = { ...out.detailHome, seen: homeSeen(out) };
+  if (out.detailHome) out.detailHome = { ...out.detailHome, seen: trustSeen(out) };
   return out;
 }
 

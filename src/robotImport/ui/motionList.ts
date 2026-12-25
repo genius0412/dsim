@@ -137,13 +137,24 @@ const MARKS = new Set(['found', 'edited', 'foundAs', 'rampFrom']);
 const ROW_KEYS: readonly string[] = MOTION_ROW_KEYS;
 const KEY_AT = new Map(ROW_KEYS.map((k, i) => [k, i]));
 
+/** A ROW'S NUMBER WHILE A SEARCH LANDS (`AwayNote`): a symbol, so it goes with the row through every step and into nothing
+ *  written down */
+export const ROW_NO = Symbol('row number');
+export type Numbered = { [ROW_NO]?: number };
+/** `to` with `from`'s number */
+export function sameNo<T extends object>(from: object, to: T): T {
+  const n = (from as Numbered)[ROW_NO];
+  if (n !== undefined) (to as Numbered)[ROW_NO] = n;
+  return to;
+}
+
 /** the row with its fields in `ROW_KEYS` order (any other field after, as it was) */
 export function canonRow(g: MotionGroup): MotionGroup {
   const keys = Object.keys(g);
   const sorted = [...keys].sort((a, b) => (KEY_AT.get(a) ?? 99) - (KEY_AT.get(b) ?? 99));
   if (sorted.every((k, i) => k === keys[i])) return g;
   const src = g as unknown as Record<string, unknown>;
-  return Object.fromEntries(sorted.map((k) => [k, src[k]])) as unknown as MotionGroup;
+  return sameNo(g, Object.fromEntries(sorted.map((k) => [k, src[k]])) as unknown as MotionGroup);
 }
 
 /**

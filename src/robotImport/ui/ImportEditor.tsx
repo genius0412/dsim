@@ -115,7 +115,7 @@ import { addMotionRow, carryAims, editMotion, flipAim, flipFixedYaw, exitCleared
 import { anyEdits, axlePatch, canonRows, chosenSpec, editHood, edits, hoodEdited, linePatch, pickHood, isolateHidden, resetHood, tidyEdits, trustOf, type Trust } from './motionEdits';
 import { partEntries, partState, type PartState } from './partsModel';
 import { cameHome, carryDetail, detailMap, mapBodies, parkedParts, readOf, type DetailRead } from './detailCarry';
-import { basisIn, basisKey, buildKey, clearDoc, findKey, foundBasis, foundBehind, foundOf, hashOf, keptReads, kindDoc, landFailed, landFound, restoredDoc, seekFound, settleUndo, specDoc, tidied, tidyTrust, trustDoc, withTrust, type Ask, type MotionAnswer, type SeekIO } from './foundSearch';
+import { basisIn, basisKey, buildKey, buildSeen, clearDoc, findKey, foundBasis, forItsBuild, foundBehind, foundOf, hashOf, keptReads, kindDoc, landFailed, landFound, listBehind, restoredDoc, seekFound, settleUndo, specDoc, tidied, tidyTrust, trustDoc, withTrust, type Ask, type MotionAnswer, type SeekIO } from './foundSearch';
 import { TunePanel } from './TunePanel';
 import { driveTuneFields, mechTuneFields } from './tuneFields';
 import { PreviewPane } from './PreviewPane';
@@ -548,7 +548,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
          *  the list as found kept with it answers the search the build asks for now, on this model */
         const landingOn = async (d: EditorDoc): Promise<{ setup: ImportSetup; home: boolean }> => {
           const note = d.setup.detailHome?.key;
-          if (note !== undefined && cameHome(d.setup, budget, note)) {
+          if (note !== undefined && cameHome({ ...d.setup, removed: handChoices(d).removed }, budget, note)) {
             const back: ImportSetup = { ...carried(d, note), triBudget: budget };
             if (prepared.solids) back.solids = prepared.solids;
             const x = await foundInputs({ ...d, setup: back }, prepared);
@@ -1322,7 +1322,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         top: b.top,
         thumb: b.thumb,
         source: { ...cur.doc.source, trisOut: b.trisOut },
-        setup: storedSetup(cur.doc.setup),
+        setup: storedSetup(forItsBuild(cur.doc)),
         created: cur.doc.created ?? now,
         updated: now,
         // the file's part names, for the parts list when it is opened again: on this device only (`library.ts`)
@@ -1373,7 +1373,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       const b = await ensureBaked();
       const cur = draftRef.current;
       if (!spec || !b || !cur) return;
-      const bytes = await shareBytes(b.mesh, { game, spec, setup: storedSetup(cur.doc.setup), name: spec.name });
+      const bytes = await shareBytes(b.mesh, { game, spec, setup: storedSetup(forItsBuild(cur.doc)), name: spec.name });
       downloadBytes(bytes, shareFileName(spec.name));
     });
 
@@ -1692,14 +1692,19 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   // A BUILD CHOICE CHANGES THE LIST AS FOUND (K1): made at rest, it is looked for again, as a launcher switch is, and
   // lands under the player's edits (`foundBehind`). Each build once: a search that failed waits for Find
   const followed = useRef<{ model: unknown; build: string } | null>(null);
+  /** the build whose own search failed: nothing waits for it (`leaveGate`) */
+  const [gaveUp, setGaveUp] = useState<string | null>(null);
   useEffect(() => {
     if (!doc || !model) return;
     const build = buildKey(doc);
     // left while a search runs, a build is looked at again on coming back to it (a drivetrain changed there and back)
     if (followed.current?.model === model && followed.current.build !== build) followed.current = { model, build: '' };
+    if (gaveUp !== null && gaveUp !== build) setGaveUp(null);
     if (!normalised || measuring || finding || phase || doc.carry || doc.savedModel || !doc.setup.foundMotion?.ask) return;
     if (followed.current?.model !== model) followed.current = { model, build };
-    if (followed.current.build === build) return;
+    // Save waits for a list still another build's (`listBehind`), so it is always looked for: a draft opened again, a step
+    // put back
+    if (followed.current.build === build && !(listBehind(doc) && gaveUp !== build)) return;
     // a value typed or dragged is one search
     const t = window.setTimeout(() => {
       void foundInputs(doc, model as PreparedModel).then(
@@ -1707,14 +1712,18 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
           const cur = draftRef.current;
           if (!x || running.current || cur?.model !== model || cur.doc.carry || buildKey(cur.doc) !== build) return;
           followed.current = { model, build };
-          if (foundBehind(cur.doc, x.key)) void seek({ land: (_d, free, y) => update((d) => landFound(d, free, y, aimMemo.current), 'auto') });
+          if (foundBehind(cur.doc, x.key)) void seek({ land: (_d, free, y) => update((d) => landFound(d, free, y, aimMemo.current), 'auto'), failed: (d) => setGaveUp(buildKey(d)) });
+          else update(buildSeen, 'auto');
         },
-        () => (followed.current = { model, build }),
+        () => {
+          followed.current = { model, build };
+          setGaveUp(build);
+        },
       );
     }, 400);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, model, normalised, measuring, finding, phase]);
+  }, [doc, model, normalised, measuring, finding, phase, gaveUp]);
   /** a moving parts edit, named by the row it added, removed or changed */
   const setMotion = (next: MotionGroup[]): void => {
     const prev = motion ?? [];
@@ -1819,10 +1828,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     if (!built) return false;
     const prev = motion ?? [];
     const r = addMotionRow(game, built.spec, prev, role);
-    update((d) => {
-      const a = withMotionAdded(d, r);
-      return { ...a, setup: withTrust(a.setup, edits.set(trustOf(a.setup), {})) };
-    }, r.spec ? { label: COPY.edits.addRamp } : motionEdit(prev, r.motion, motionNames(prev)));
+    update((d) => ({ ...withMotionAdded(d, r), setup: withTrust(d.setup, edits.set(trustOf(d.setup), { motion: r.motion })) }), r.spec ? { label: COPY.edits.addRamp } : motionEdit(prev, r.motion, motionNames(prev)));
     return !!r.spec;
   };
   // ---- the shot: a turret row's turn (`aimDeg`, from the way it throws as found), or a fixed launcher's facing
@@ -1849,7 +1855,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     const p = measuredMotion?.find((q) => q.group === key);
     if (!motion?.[key] || !p) return;
     const next = setAim(motion, key, turretAimFor(p, deg));
-    update((d) => ({ ...d, setup: { ...d.setup, motion: next } }), SHOT_EDIT);
+    update((d) => ({ ...d, setup: withTrust(d.setup, edits.set(trustOf(d.setup), { motion: next })) }), SHOT_EDIT);
   };
   const flipShot = (key: ShotKey): void => {
     if (key === 'fixed') {
@@ -1858,7 +1864,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     }
     if (!motion?.[key] || !measuredMotion?.some((q) => q.group === key)) return;
     const next = setAim(motion, key, flipAim(motion[key].aimDeg));
-    update((d) => ({ ...d, setup: { ...d.setup, motion: next } }), SHOT_EDIT);
+    update((d) => ({ ...d, setup: withTrust(d.setup, edits.set(trustOf(d.setup), { motion: next })) }), SHOT_EDIT);
   };
   // the rows changed under the open row or Shot entry (Undo, Redo, Find moving parts, a launcher switch): it
   // follows its part, or closes when the part is gone; each turret's turn is remembered for the next search
@@ -2410,7 +2416,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   // replaces the model), a bake or a measurement, a block, or what the editor reads by itself not yet in
   // (`autoDone`: a new file's build and moving parts, a Detail change's moving parts), so nothing leaves
   // the editor half-read
-  const gate = leaveGate({ reading: !!phase, busy, measuring, blocked, autoDone: autoDoneOf(doc) });
+  const gate = leaveGate({ reading: !!phase, busy, measuring, blocked, autoDone: autoDoneOf(doc), searching: finding || (!!doc && listBehind(doc) && gaveUp !== buildKey(doc)) });
   const why = gate.why ?? undefined;
   // a read goes on while the player is on another step (the rail stays live): its bar is on the Model step,
   // so the title of the step they are on says one is running, and Save says why it waits

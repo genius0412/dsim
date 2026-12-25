@@ -28,8 +28,10 @@ import type { FoundAsk, FoundMotion, HoodSetup, ImportSetup, MotionGroup, Motion
 import { ownChanged, readsNamed, stampSeen, type DetailRead } from './detailCarry';
 import { shiftMech, withoutDefaults, type EditorDoc } from './editorModel';
 import type { GameId } from '../../games/types';
-import { chosenIntake, chosenSpec, edits, pickedIntake, rampBack, rampOnRestore, searchStill, tidyEdits, TRUST_KEYS, trustOf, type Trust } from './motionEdits';
+import { chosenIntake, chosenSpec, edits, hashOf, pickedIntake, rampBack, rampOnRestore, searchStill, tidyEdits, TRUST_KEYS, trustOf, type Trust } from './motionEdits';
 import { carryAims, exitCleared, rememberAims, type TurretAim } from './motionList';
+
+export { hashOf };
 
 /** the setup fields the Moving parts step (and a Detail change's carry) writes: none of them reaches the search */
 export const MOVING_KEYS = ['motion', 'removedRows', 'notMoving', 'hood', 'foundMotion', 'stillWas', 'listWas', 'parkedRows', 'parkedHood', 'hoodOut', 'detailHome', 'removedFound', 'motionFinder'] as const;
@@ -85,23 +87,6 @@ export function basisIn(b: FoundBasis, t: readonly number[]): FoundBasis {
 }
 
 // ---- the key, and the one way an answer lands -------------------------------------------------------------------------
-
-/** a string as 106 bits and its length (two cyrb53 runs): a message holds the solids of a whole robot */
-export function hashOf(s: string): string {
-  const run = (seed: number): string => {
-    let a = 0xdeadbeef ^ seed;
-    let b = 0x41c6ce57 ^ seed;
-    for (let i = 0; i < s.length; i++) {
-      const c = s.charCodeAt(i);
-      a = Math.imul(a ^ c, 2654435761);
-      b = Math.imul(b ^ c, 1597334677);
-    }
-    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
-  };
-  return `${s.length.toString(36)}.${run(0)}.${run(1)}`;
-}
 
 /** THE KEY OF A SEARCH: the read (its Detail), the orientation the worker searches it in, and the message */
 export const findKey = (setup: ImportSetup, search: MotionSearch): string => hashOf(`${setup.triBudget}|${orientKey(setup)}|${JSON.stringify(search)}`);
@@ -239,9 +224,9 @@ export function keptReads(setup: ImportSetup, reads: ReadonlyMap<number, DetailR
 
 /** the list as found for a search's answer (`ImportSetup.foundMotion`), with the intake it was found with (the build's
  *  own, `chosenIntake`) and the search it answers */
-export function foundOf(rows: readonly MotionGroup[], d: Pick<EditorDoc, 'spec' | 'setup'>, hood: HoodSetup | undefined, x: Ask): FoundMotion {
+export function foundOf(rows: readonly MotionGroup[], d: EditorDoc, hood: HoodSetup | undefined, x: Ask): FoundMotion {
   const intake = chosenIntake(d);
-  const ask: FoundAsk = { key: x.key, twin: !!x.search.twin };
+  const ask: FoundAsk = { key: x.key, twin: !!x.search.twin, build: buildHash(d) };
   return { motion: rows.map((g) => ({ ...g })), ...(intake ? { intake } : {}), ...(hood ? { hood: { ...hood } } : {}), ask };
 }
 
@@ -263,7 +248,7 @@ function landList(d0: EditorDoc, found: FoundMotion, aims: readonly TurretAim[])
   const motion = carryAims(t.motion, rememberAims(aims, d.setup.motion ?? []));
   const setup = tidyTrust({ ...withTrust(d.setup, { ...t, motion }), removedFound: undefined, motionFinder: MOTION_FINDER });
   // after a Detail change: each thing left as it landed is carried from where it was named next time (`stampSeen`)
-  if (!d.carry && !d.reads) return { ...withoutCarry(d), setup };
+  if (!d.carry && !d.reads && !d.setup.detailHome) return { ...withoutCarry(d), setup };
   const s = stampSeen(setup);
   return { ...withoutCarry(d), setup: s, reads: keptReads(s, d.reads) };
 }
@@ -277,8 +262,24 @@ export const landFailed = (d: EditorDoc): EditorDoc => ({ ...withoutCarry(d), se
  * list was found on its file, not on the mesh it is opened from, so there is nothing to compare; Find looks again there.
  */
 export const foundBehind = (d: EditorDoc, key: string): boolean => {
-  const was = d.setup.foundMotion?.ask?.key;
-  return !d.savedModel && d.setup.motion !== undefined && was !== undefined && was !== key;
+  const ask = d.setup.foundMotion?.ask;
+  return !d.savedModel && d.setup.motion !== undefined && ask !== undefined && (ask.key === undefined ? listBehind(d) : ask.key !== key);
+};
+/** the list as found was found for another build than the robot's (`FoundAsk.build`): its search is due or running, or
+ *  it failed. Save waits for it; one saved after a search that failed goes without the list (`forItsBuild`) */
+export const listBehind = (d: EditorDoc): boolean => {
+  const build = d.setup.foundMotion?.ask?.build;
+  return !d.savedModel && d.setup.motion !== undefined && build !== undefined && build !== buildHash(d);
+};
+/** the same list answers this build too (a choice no search reads): stamped with it, so nothing waits */
+export const buildSeen = (d: EditorDoc): EditorDoc =>
+  listBehind(d) ? { ...d, setup: { ...d.setup, foundMotion: { ...d.setup.foundMotion!, ask: { ...d.setup.foundMotion!.ask, build: buildHash(d) } } } } : d;
+/** ⚠️ **NO ROBOT IS STORED WITH A LIST AS FOUND FOR ANOTHER BUILD (K1 at Save, 2026-12-25).** A search that failed does
+ *  not keep a robot from being saved: the rows and the edits go, the list does not, as on a robot from before lists */
+export const forItsBuild = (d: EditorDoc): ImportSetup => {
+  if (!listBehind(d)) return d.setup;
+  const { foundMotion: _list, ...setup } = d.setup;
+  return setup;
 };
 
 /**
@@ -294,7 +295,7 @@ export function settleUndo(d: EditorDoc, live: EditorDoc, key: string | undefine
   if (d.carry || d.setup.motion === undefined || (!a?.ask && (d.savedModel || !b?.ask)) || (key !== undefined && a?.ask?.key === key)) return { doc: d, look: false };
   if (b && key !== undefined && b.ask?.key === key) {
     const intake = chosenIntake(d);
-    return { doc: landList(d, { motion: b.motion, ...(intake ? { intake } : {}), ...(b.hood ? { hood: b.hood } : {}), ask: b.ask }, aims), look: false };
+    return { doc: landList(d, { motion: b.motion, ...(intake ? { intake } : {}), ...(b.hood ? { hood: b.hood } : {}), ask: { ...b.ask, build: buildHash(d) } }, aims), look: false };
   }
   // the same list as before the step: what left it behind (a search that failed, a turn) stands
   if (a?.ask?.key === b?.ask?.key || d.savedModel) return { doc: d, look: false };
@@ -303,6 +304,7 @@ export function settleUndo(d: EditorDoc, live: EditorDoc, key: string | undefine
 
 /** the build choices: the drivetrain, its wheels, the mechanisms */
 export const buildKey = (d: EditorDoc): string => JSON.stringify([d.setup.drive.drivetrain, d.setup.drive.wheel, specKey(d)]);
+const buildHash = (d: EditorDoc): string => hashOf(buildKey(d));
 
 /** the setup with the one pass over it (`tidyEdits`): a robot opened, and one about to be stored, has its list as found
  *  in the pose of its mesh and its tags from it (K3); one with no list as found is as it was */

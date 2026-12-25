@@ -2091,7 +2091,8 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
   (unmatched bodies inside its box that fill it, none half inside bigger pieces, found by a scan along x, not
   a grid over the box); then by CAD solid (`bySolid`: a piece with none takes its
   solid's unmatched pieces; a part that is one body at one Detail and several at the other maps, both ways, to the
-  body or piece it lies in, of its own solid only, never a stranger inside a box).
+  body or piece it lies in, of its own solid only, never a stranger inside a box). The solids' table lists every
+  body of the file, the ones a lighter read left out too: the map names only bodies that are in the read.
   - ⚠️ **K1, ONE KEY** (2026-12-24, `foundSearch.ts`). The list as found is a pure function of the find message, and
     that message's key (`findKey`: Detail, orientation, message) is the only thing that caches, compares or discards
     a list. `seekFound` is the one loop every such search runs: it asks for the CURRENT key and lands on the document
@@ -2102,8 +2103,26 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     file and not on its stored mesh (Find looks again there). ⚠️ A landing stamps everything as
     landed, so what the player changed while the search ran is marked theirs first (`ownChanged`): stamped with the
     rest, the edit was put back at the next Detail change. `detailHome` is a memo under that key, written only once a list has landed, so
-    a drivetrain changed at the other Detail is not home. Its setup copy stays: the boxes alone give the same choices
-    back, not the same row order.
+    a drivetrain changed at the other Detail is not home.
+    **It holds at Save** (ROUND B): a list carries the build it was found for (`FoundAsk.build`), and Save, Export and
+    Test drive wait while the robot has another one (`listBehind`), search running or about to. A search that fails
+    lets go of the wait; that robot is then stored with its rows and without the list (`forItsBuild`), never with
+    another build's. A build choice that leaves the key alone stamps the list for the new build (`buildSeen`).
+  - ⚠️ **I3, A DETAIL YOU COME BACK TO IS AS YOU LEFT IT, PLUS WHAT YOU DID AWAY** (2026-12-25, `awayEdits.ts`).
+    The setup of the Detail just left is kept (`detailHome`), rows numbered as the outbound carry paired them, and
+    every edit made away is written down as it is made (`DetailNote.log`, by every function of `edits`). Coming back
+    runs those edits again on the copy through the same functions, parts taken by position: a field no step names is
+    the copy's byte for byte. The earlier way carried the result of the edits back and compared it: one random
+    two-level trip in a hundred ended with a link, tag, hood, order or part different in something not touched.
+    - The way home then writes a note of the Detail just left, so both are kept for any number of trips. A note
+      never holds a note.
+    - ⚠️ **A new edit on the step goes through `edits`.** The note holds a hash of the choices (`trustSeen`); one
+      changed any other way makes it unused, and the carry by position runs, with a new search.
+    - The copy ends with its build (K1: another key at the landing), with the parts deleted or left out changed
+      away, and with Clear, which gives the list as found at home. What follows is the carry by position.
+    - Reset away of a row that home cannot reset (only the other Detail's search found it) gives its parts back to
+      the rows they were found in there.
+    - The note is no edit: `sameDoc` ignores it, so a name typed and put back leaves no undo step.
   - ⚠️ **I1, NOTHING ON MOVING PARTS IS A BUILD CHOICE** (2026-12-25). Add Ramp, a kind changed to Ramp and Restore
     write the ramp intake, which is also the Mechanisms step's field. The search a build choice starts read it, found
     a ramp and stored it, so Clear edits left the ramp. The intake chosen outside the step is kept with the list
@@ -2135,11 +2154,10 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     itself as it was there (`home`). A removed row or a hood with nothing here is parked whole
     (`parkedRows`, `parkedHood`). The parked parts live inside the thing they belong to, so Undo, Redo, Reset,
     Remove, Restore and Clear move them with it and no bookkeeping exists; Clear edits leaves none. A thing
-    not changed at the other Detail comes back as it was; A -> B -> A with no edit at B gives the setup at A
-    back byte for byte (`detailHome`, `cameHome`). A -> B -> C is A -> C for what exists at C but for
-    a few random edit sequences in a thousand, on known causes: coincident copies split between two rows, stacked
-    look-alike plates, a hood whose turret was removed, a row tagged edited one way and added the other. There a part
-    can end with the other look-alike, and an emptied row's order or tag can differ. A found link to a row the player
+    not changed at the other Detail comes back as it was; A -> B -> A is I3. The editor has two levels. ⚠️ Across a
+    third level (A -> B -> C) only this is promised: nothing is lost, every part is in one place, a row named at A
+    is one row at C. The order of travel can change which of two look-alikes a row holds, an emptied row's place
+    and a tag. A found link to a row the player
     emptied is, after a landing, to the row its parts are in.
     ⚠️ Clear at a Detail whose list has no hood takes the hood out: a list with a search key looked for one.
   - **Device only.** `was`, the parked things and `detailHome` are editor state and draft; the share writer
@@ -2164,12 +2182,12 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     never in the still list.
   - Nothing is asked; the line on Moving parts counts the parked parts in solids ("1,234 parts are not in
     this detail level.") and goes at 0. Undo history is folded at a Detail change (`foldAcrossRead`), as
-    before: history entries are not carried. Save waits until the carried search lands (`autoDone`); a draft
+    before: history entries are not carried. Save waits until the carried search lands (`autoDone`, K1); a draft
     keeps `carry`, so a reload searches again.
   - **The exit point Clear puts back is stored** with the list as found, in the robot's frame
     (`exitToRobot`/`exitFromRobot`), and cleaned on every read path (`cleanExit`); Clear is offered when it
     differs. In the editor it moves with the frame like the placements (`followFrame`), so a Detail change back
-    keeps the one moved here and `detailHome` leaves it out (restoring it moved it twice). A robot saved before the
+    keeps the one moved here and coming home keeps the live one (restoring the copy's moved it twice). A robot saved before the
     list as found was stored (no snapshot) still cannot Clear: a known limit.
 - ⚠️ **A MODEL LANDS ON THE DOCUMENT AS IT IS WHEN IT LANDS** (`readModel` re-reads `draftRef` after
   measuring). The step rail stays live during a read, so a rename, a drivetrain change or a moved

@@ -105,10 +105,11 @@ export function redo<T>(h: History<T>, current: T): { doc: T; history: History<T
 
 /** the same document, the edit time aside (an edit that changes nothing records nothing) */
 export function sameDoc(a: EditorDoc, b: EditorDoc): boolean {
-  // `edited` is the draft's mark that the player touched it, not part of what an edit changes
+  // `edited` is the draft's mark that the player touched it, and the steps written down since a Detail change
+  // (`ImportSetup.detailHome`) are how, not what: a name typed and put back is no edit
   const key = (d: EditorDoc): string => {
     const { edited: _edited, ...rest } = d;
-    return JSON.stringify({ ...rest, updated: 0 });
+    return JSON.stringify({ ...rest, updated: 0, setup: { ...d.setup, detailHome: undefined } });
   };
   return key(a) === key(b);
 }

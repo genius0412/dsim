@@ -216,10 +216,54 @@ export interface ImportSetup {
   /** DEVICE ONLY: the player took the found hood out, so no search after a Detail change puts one back */
   hoodOut?: true;
   /** DEVICE ONLY: the moving-part choices as they were at the Detail before (`at`), the key of the list as found they
-   *  were made on (`FoundAsk.key`), and the same choices as they landed here (`seen`): back there with nothing changed
-   *  here and the same key, they come back as they were (`cameHome`). Written only from a list that landed */
-  detailHome?: { at: number; key?: string; setup: Partial<ImportSetup>; seen?: string };
+   *  were made on (`FoundAsk.key`), and every change made here since (`AwayNote`): back there with the same key, they
+   *  come back as they were with those changes (`comeHome`). Written only from a list that landed */
+  detailHome?: DetailNote;
 }
+
+/** `ImportSetup.detailHome`: the choices as left at the Detail `at`, and the note of what was changed since */
+export interface DetailNote extends Partial<AwayNote> {
+  at: number;
+  key?: string;
+  setup: Partial<ImportSetup>;
+  /** the moving parts as the note last had them: anything else changed them, the note is not used */
+  seen?: string;
+}
+
+/**
+ * WHAT THE PLAYER DID AWAY FROM A DETAIL (I3, `ui/awayEdits.ts`). Every row and removed row is numbered: the ones of the
+ * copy by their place there (its rows, its removed rows, its parked rows), one the copy does not have from `next` on.
+ * `rows`, `recs` and `parked` are the numbers of the rows, removed rows and parked rows as they are here, `log` the changes in order, `lists`
+ * the deleted and left-out parts, and `float` the kept-floating ones, as they came here.
+ */
+export interface AwayNote {
+  rows: number[];
+  recs: number[];
+  parked?: number[];
+  next: number;
+  log: AwayStep[];
+  lists: string;
+  float?: number[];
+}
+
+/** one change of the player's, in the ids of the Detail it was made at; `id` is the row's number */
+export type AwayStep =
+  /** a row the copy does not have: one the player added (`mine`), or one only this Detail's search found */
+  | { k: 'new'; id: number; row: MotionGroup; mine?: true }
+  /** fields of a row (`null`: gone); a link names its row by number */
+  | { k: 'set'; id: number; to: Record<string, unknown> }
+  /** parts into the row, or out of it (`out`); `now`: the row's parts after it */
+  | { k: 'pick'; id: number; take: number[]; out?: true; now: number[] }
+  | { k: 'kind'; id: number; role: MotionRole; from?: MotionGroup['rampFrom'] }
+  /** `parts`: what the row held; `rest`: what the live rows the copy does not have hold; `kept`: Restore was offered */
+  | { k: 'remove'; id: number; parts: number[]; rest: number[]; kept?: true }
+  | { k: 'restore'; id: number }
+  | { k: 'reset'; id: number }
+  | { k: 'still' }
+  /** the hood as changed (`null`: taken out; `found`: reset) and as it was */
+  | { k: 'hood'; to: HoodSetup | null; was?: HoodSetup }
+  /** Find moving parts (`list`: the rows were edited while it ran, so only the list landed); `rows`: the rows it gave */
+  | { k: 'find'; list?: true; rows: { id: number; role: MotionRole; parts: number[] }[] };
 
 /**
  * WHAT A DETAIL CHANGE KEEPS OF A THING THE PLAYER NAMED (Phase 4, `ui/detailCarry.ts`): its parts as named at
@@ -307,6 +351,8 @@ export interface FoundMotion {
 export interface FoundAsk {
   key?: string;
   twin?: boolean;
+  /** the build it was found for (`buildKey`, hashed): another one on the robot waits for its own search (`listBehind`) */
+  build?: string;
   carried?: true;
   /** `carried`: the Detail the rows are at */
   at?: number;

@@ -1129,17 +1129,18 @@ export function autoDone(doc: Pick<EditorDoc, 'savedModel' | 'editId' | 'cadBuil
  * ⚠️ **ONE GATE FOR EVERY WAY A ROBOT LEAVES THE EDITOR** (Save in the header and on Review, Export, Test
  * drive): not while a file is read (it replaces the model), the model is baked or measured, Review
  * blocks, or what the editor reads by itself is still coming (`autoDone`: after a Detail change the rows
- * are absent for a second or more, and a robot saved then has no moving parts). `why` is the title the
+ * are absent for a second or more, and a robot saved then has no moving parts), or a search of any kind
+ * runs or is due (`searching`: a build choice's own, `listBehind`; one that failed is over). `why` is the title the
  * buttons carry, null when nothing needs saying.
  */
-export function leaveGate(s: { reading: boolean; busy: boolean; measuring: boolean; blocked: boolean; autoDone: boolean }): { ok: boolean; why: string | null; review: boolean } {
-  const ok = !s.reading && !s.busy && !s.measuring && !s.blocked && s.autoDone;
+export function leaveGate(s: { reading: boolean; busy: boolean; measuring: boolean; blocked: boolean; autoDone: boolean; searching: boolean }): { ok: boolean; why: string | null; review: boolean } {
+  const ok = !s.reading && !s.busy && !s.measuring && !s.blocked && s.autoDone && !s.searching;
   // a block is said only once the moving parts are in and measured: a part the file shows deployed blocks
   // until its fold is found, and a block read off the last measurement may be gone in the next
-  const why = s.reading ? COPY.waitRead : !s.autoDone ? COPY.waitMoving : s.blocked && !s.measuring ? COPY.fixFirst : null;
+  const why = s.reading ? COPY.waitRead : !s.autoDone || s.searching ? COPY.waitMoving : s.blocked && !s.measuring ? COPY.fixFirst : null;
   // only Review's checks stand in the way: Save on another step goes to Review, where they are listed, rather than
   // doing nothing with its reason in a tooltip (a disabled Save on Moving parts said "the checks above", 2026-12-20)
-  const review = !ok && !s.reading && !s.busy && !s.measuring && s.autoDone && s.blocked;
+  const review = !ok && !s.reading && !s.busy && !s.measuring && s.autoDone && !s.searching && s.blocked;
   return { ok, why, review };
 }
 

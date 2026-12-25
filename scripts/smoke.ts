@@ -48178,7 +48178,7 @@ function fxImportFixed(): RobotSpec {
   // ---- E3: nothing stores or drives the old model while a file is being read ----
   {
     check('E3: header Save, Export, Test drive and Review’s Save are disabled while a file is read, and say why (source pins)',
-      (edSrc.match(/disabled=\{!gate\.ok\}/g) ?? []).length === 3 && /disabled=\{!gate\.ok && !gate\.review\}/.test(edSrc) && /const gate = leaveGate\(\{ reading: !!phase, busy, measuring, blocked, autoDone: autoDoneOf\(doc\) \}\);/.test(edSrc) && /const why = gate\.why \?\? undefined;/.test(edSrc) && /^Wait for/.test(ECOPY.waitRead));
+      (edSrc.match(/disabled=\{!gate\.ok\}/g) ?? []).length === 3 && /disabled=\{!gate\.ok && !gate\.review\}/.test(edSrc) && /const gate = leaveGate\(\{ reading: !!phase, busy, measuring, blocked, autoDone: autoDoneOf\(doc\), searching: /.test(edSrc) && /const why = gate\.why \?\? undefined;/.test(edSrc) && /^Wait for/.test(ECOPY.waitRead));
   }
 
   // ---- E4: a draft that never measures has its way out; a throw in the editor has a boundary ----
@@ -51187,12 +51187,13 @@ function fxImportFixed(): RobotSpec {
     );
   }
   // ONE GATE for every way out of the editor (`leaveGate`), and what the editor reads by itself (`autoDone`)
-  const g = (o: Partial<Parameters<typeof em.leaveGate>[0]>) => em.leaveGate({ reading: false, busy: false, measuring: false, blocked: false, autoDone: true, ...o });
+  const g = (o: Partial<Parameters<typeof em.leaveGate>[0]>) => em.leaveGate({ reading: false, busy: false, measuring: false, blocked: false, autoDone: true, searching: false, ...o });
   const reread = { savedModel: false, editId: null, cadBuild: [], setup: em.setupForReread(full, geo.FULL_DETAIL) };
   check(
-    'X1: Save, Export and Test drive share one gate: not while a file is read, baked, measured or blocked, nor until the rows are found again after a Detail change (in a new import and in an edit)',
+    'X1: Save, Export and Test drive share one gate: not while a file is read, baked, measured or blocked, nor until the rows are found again after a Detail change (in a new import and in an edit), nor while any search runs or is due',
     g({}).ok && g({}).why === null && !g({ reading: true }).ok && !g({ busy: true }).ok && !g({ measuring: true }).ok && !g({ blocked: true }).ok &&
       !g({ autoDone: false }).ok && g({ autoDone: false }).why === (await import('../src/robotImport/ui/copy')).COPY.waitMoving &&
+      !g({ searching: true }).ok && g({ searching: true }).why === (await import('../src/robotImport/ui/copy')).COPY.waitMoving && !g({ searching: true, blocked: true }).review &&
       !em.autoDone(reread) && !em.autoDone({ ...reread, editId: 'e1' }) && em.autoDone({ ...reread, setup: { ...reread.setup, motion: [] } }) &&
       !em.autoDone({ ...reread, setup: { ...reread.setup, motion: [] }, carry: true }) &&
       em.autoDone({ ...reread, savedModel: true }) && !em.autoDone(null),
@@ -55405,7 +55406,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
 // each numbered anew), carried by `carryDetail` from the read each thing was named at; after every step also (d) no
 // part of a live row is in the still list, and (e) every row tagged found equals a row of the list as found; the
 // search message for the list as found is the fresh import's (`foundBasis`); A -> B -> A with no edit at B gives A
-// back byte for byte and A -> B -> C is A -> C. A fixed
+// back byte for byte, and through a third level nothing is lost (the order of travel is not promised there). A fixed
 // seed (xorshift, no Math.random); a failure prints the seed and the shortest sequence that still fails.
 {
   const me = await import('../src/robotImport/ui/motionEdits');
@@ -55537,10 +55538,13 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   }
   // a Detail change from level `lv` to `to`, as the editor runs it: carried from the read each thing was named at,
   // then searched again with the kept rows, then every thing stamped as landed
-  const carryTo = (R: Robot, t: T, lv: Lv, to: Lv): T => {
+  // the searches' keys, for the trips with edits away (I3): a list with one is a Find's when it lands again. Off elsewhere
+  let keyed = false;
+  const askOf = (lv: Lv, twin: boolean): { ask?: { key: string } } => (keyed ? { ask: { key: `${lv} ${twin}` } } : {});
+  const carryTo = (R: Robot, t: T, lv: Lv, to: Lv, key?: string): T => {
     const L = levels.get(R)!;
     const readAt = (a: number) => L[AT.indexOf(a)].read;
-    const c = dc.carryDetail({ ...base0, ...t, triBudget: AT[lv] }, { D: AT[lv], E: AT[to], mapOf: (a) => dc.detailMap(readAt(a), L[to].read) });
+    const c = dc.carryDetail({ ...base0, ...t, triBudget: AT[lv] }, { D: AT[lv], E: AT[to], key, mapOf: (a) => dc.detailMap(readAt(a), L[to].read) });
     return me.trustOf({ ...c, triBudget: AT[to] });
   };
   type S = { t: T; twin: boolean; lv: Lv; bad?: string };
@@ -55629,17 +55633,18 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       }
       case 'find': {
         const kept = em.keepEditedMotion(t.motion);
-        return { ...s, t: me.edits.land(t, [...kept, ...finder(listOf(R, s.twin, s.lv), kept, t.notMoving ?? [])], { motion: listOf(R, s.twin, s.lv), hood: hoodAt(R, s.lv) }, hoodAt(R, s.lv)) };
+        return { ...s, t: me.edits.land(t, [...kept, ...finder(listOf(R, s.twin, s.lv), kept, t.notMoving ?? [])], { motion: listOf(R, s.twin, s.lv), hood: hoodAt(R, s.lv), ...askOf(s.lv, s.twin) }, hoodAt(R, s.lv)) };
       }
       case 'detail': {
         // the editor's own order: the setup carried by position, then searched again with the edited rows kept
         const lv = ((s.lv + 1 + (a % 2)) % 3) as Lv;
-        const home = dc.cameHome({ ...base0, ...t }, AT[lv]);
-        const ct = carryTo(R, t, s.lv, lv);
+        const key = askOf(lv, s.twin).ask?.key;
+        const home = dc.cameHome({ ...base0, ...t }, AT[lv], key);
+        const ct = carryTo(R, t, s.lv, lv, key);
         if (home) return { ...s, lv, t: ct };
         const F = listOf(R, s.twin, lv);
         const kept = em.keepEditedMotion(ct.motion);
-        const nt = me.trustOf(dc.stampSeen({ ...base0, ...me.edits.landCarried(ct, [...kept, ...finder(F, kept, ct.notMoving ?? [])], { motion: F, hood: hoodAt(R, lv) }, hoodAt(R, lv)) }));
+        const nt = me.trustOf(dc.stampSeen({ ...base0, ...me.edits.landCarried(ct, [...kept, ...finder(F, kept, ct.notMoving ?? [])], { motion: F, hood: hoodAt(R, lv), ...askOf(lv, s.twin) }, hoodAt(R, lv)) }));
         // R2: a row tagged found is a row of this Detail's list (less the parts a removed row, the still list or
         // another row holds, as after any search)
         const elsewhere = (b: number, self: Row): boolean => (nt.removedRows ?? []).some((r) => r.row.bodies.includes(b)) || (nt.notMoving ?? []).includes(b) || nt.motion.some((h) => h !== self && h.bodies.includes(b));
@@ -55841,6 +55846,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       let marks = 0;
       let bad = '';
       let followed = '';
+      let followedOn: object | null = null;
+      let gaveUp = '';
       let lost = false;
       let d = { setup: { ...base0, motion: listOf(R, R.twin), hood: hoodOf(R), motionFinder: 99 }, game: 'biobuzz', readId: 1, spec: bbSpec(R.twin), mech: MECH, cadMech: MECH, mechAt: AT_FRAME, cadBuild: [] } as unknown as Doc;
       d = { ...d, setup: { ...d.setup, foundMotion: fb.foundOf(listOf(R, R.twin), d, hoodOf(R), await inputs(d)) } };
@@ -55866,7 +55873,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
         if (J(d.setup.foundMotion?.motion) !== J(pure(R, lvAt(d.setup), d))) bad ||= `K1: a list landed that is not the current key's: ${J(d.setup.foundMotion?.motion)}`;
         if (d.carry) bad ||= 'K1: the carry stays after its landing';
       };
-      const seek = (then: { step?: true; have?: (q: Doc) => readonly Row[]; off?: (q: Doc) => boolean; land: (q: Doc, free: Ans, x: Ask, live: Ans | null) => Doc }): void => {
+      const seek = (then: { step?: true; own?: true; have?: (q: Doc) => readonly Row[]; off?: (q: Doc) => boolean; land: (q: Doc, free: Ans, x: Ask, live: Ans | null) => Doc }): void => {
         const mine = model;
         void fb.seekFound({
           doc: () => (model === mine && !then.off?.(d) ? d : null),
@@ -55888,7 +55895,10 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
             if (then.step) player(() => n);
             landedOn(n);
           },
-          failed: () => void (d = fb.landFailed(d)),
+          failed: () => {
+            if (then.own) gaveUp = fb.buildKey(d);
+            else d = fb.landFailed(d);
+          },
         });
       };
       const calm = async (): Promise<void> => {
@@ -55904,7 +55914,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
           if (nx) await moving((q) => ({ ...fb.trustDoc(q, nx.t) }), o);
         } else if (op === 'ramp') {
           const add = ml.addMotionRow('biobuzz', d.spec, d.setup.motion!, 'ramp');
-          await moving((q) => ((w) => ({ ...w, setup: fb.withTrust(w.setup, me.edits.set(me.trustOf(w.setup), {})) }))(ml.withMotionAdded(q, add)), 'Add Ramp');
+          await moving((q) => ({ ...ml.withMotionAdded(q, add), setup: fb.withTrust(q.setup, me.edits.set(me.trustOf(q.setup), { motion: add.motion })) }), 'Add Ramp');
         } else if (op === 'kramp') {
           const can = d.setup.motion!.map((g, i) => (me.kindsFor('biobuzz', g.role).includes('ramp') ? i : -1)).filter((i) => i >= 0);
           if (can.length) await moving((q) => fb.kindDoc('biobuzz', q, q.spec, can[a % can.length], 'ramp'), 'a kind changed to Ramp');
@@ -56010,31 +56020,47 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       };
       // a build choice made at rest is looked for again, each build once, as the editor's effect does (`foundBehind`)
       const follow = async (): Promise<void> => {
-        if (fb.buildKey(d) === followed) return;
-        followed = '';
+        const due = (): boolean => fb.listBehind(d) && gaveUp !== fb.buildKey(d);
+        if (followedOn === model && fb.buildKey(d) === followed && !due()) return;
+        if (followedOn === model) followed = '';
+        if (gaveUp !== fb.buildKey(d)) gaveUp = '';
         if (wait.length || d.carry) return;
+        // another read: a list still another build's is looked for there
+        if (followedOn !== model) (followedOn = model), (followed = fb.buildKey(d));
+        if (fb.buildKey(d) === followed && !due()) return;
         followed = fb.buildKey(d);
-        if (fb.foundBehind(d, (await inputs(d)).key)) seek({ land: (q, free, x) => fb.landFound(q, free, x) });
+        if (fb.foundBehind(d, (await inputs(d)).key)) seek({ own: true, land: (q, free, x) => fb.landFound(q, free, x) });
+        else d = fb.buildSeen(d);
+      };
+      // SAVE (K1, 2026-12-25): open, what is stored has no list as found of another build's; shut, something is on its way
+      const saved = async (rest: boolean): Promise<string | null> => {
+        const open = em.leaveGate({ reading: false, busy: false, measuring: false, blocked: false, autoDone: em.autoDone(d), searching: wait.length > 0 || (fb.listBehind(d) && gaveUp !== fb.buildKey(d)) }).ok;
+        if (!open) return rest && !wait.length ? 'B1: Save waits and nothing runs' : null;
+        const fm = fb.forItsBuild(d).foundMotion;
+        const key = (await inputs(d)).key;
+        return fm?.ask?.key !== undefined && fm.ask.key !== key ? 'B1: a robot saved with the list as found of another build' : null;
       };
       await calm();
       for (const o of seq) {
         const had = names();
         await one(o);
         await calm();
+        bad ||= (await saved(false)) ?? '';
         if (o[0] === 'fail') lost = true;
         await follow();
         await calm();
         // a Detail change, a landing and a failure lose nothing the player did, whenever they did it
         if (['go', 'land', 'fail'].includes(o[0])) for (const n of had) if (!names().has(n)) bad ||= `an edit was lost by a ${o[0]}`;
         const why = look();
-        if (why) return why;
+        const why2 = why ?? (await saved(true));
+        if (why2) return why2;
       }
       for (let k = 0; wait.length && k < 40; k++) {
         await one(['land', 0, 0]);
         await calm();
         await follow();
         await calm();
-        const why = look();
+        const why = look() ?? (await saved(true));
         if (why) return why;
       }
       if (!lost && !wait.length && J(d.setup.foundMotion?.motion) !== J(pure(R, lvAt(d.setup), d))) return 'K1: at rest the list as found is another build\'s';
@@ -56136,12 +56162,30 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       'import phase 4: the list as found is behind its build when its key is another, never on a saved robot or a list with no key; the drivetrain is a build choice, a turn or a deleted part is not',
       fb.foundBehind(a, 'j') && !fb.foundBehind(a, 'k') && !fb.foundBehind(doc(undefined), 'j') && !fb.foundBehind(doc({ key: 'k' }, { savedModel: true }), 'j') && fb.buildKey(b) !== fb.buildKey(a) && fb.buildKey(c) === fb.buildKey(a),
     );
+    // B1 (ROUND B): what a Save stores, and that it waits. The list carries its build; another on the robot is behind
+    const found = (d: Parameters<typeof fb.foundBehind>[0]) => ({ ...d, setup: { ...d.setup, foundMotion: fb.foundOf([], d as never, undefined, { key: 'k', setup: base0, search: {} } as never) } });
+    const own = found(a);
+    const tank = { ...own, setup: { ...own.setup, drive: { ...own.setup.drive, drivetrain: 'x' as const } } };
+    const seen = fb.buildSeen(tank as never) as typeof tank;
+    check(
+      'import B1: a list as found is behind when the robot has another build than the one it was found for: Save waits for its search; one stored after a search that failed goes without the list, its rows kept; the same list found right for the new build is stamped with it',
+      !fb.listBehind(own as never) && fb.listBehind(tank as never) && !fb.listBehind({ ...tank, savedModel: true } as never) && !fb.listBehind(a) && fb.forItsBuild(own as never) === own.setup && !('foundMotion' in fb.forItsBuild(tank as never)) && fb.forItsBuild(tank as never).motion === tank.setup.motion &&
+        !fb.listBehind(seen as never) && seen.setup.foundMotion.ask!.key === 'k' && fb.foundBehind(tank as never, 'j') && !fb.foundBehind(tank as never, 'k') &&
+        // carried rows whose search failed, on a robot whose build changed since: looked for again
+        fb.foundBehind({ ...tank, setup: { ...tank.setup, foundMotion: { ...tank.setup.foundMotion, ask: { carried: true, build: own.setup.foundMotion.ask!.build } } } } as never, 'k'),
+    );
     const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8').replace(/\r\n/g, '\n');
     const at = ed.indexOf('const onDetail = (budget: number)');
     const body = ed.slice(at, ed.indexOf('\n  };', at));
     check(
       'import phase 4: a Detail change with the file leaves the setup at the Detail on screen until its model lands, a failed one says so in one line, and a build choice at rest starts the one search (source pin)',
       (body.match(/triBudget: budget/g) ?? []).length === 1 && /if \(!files\) return update\(/.test(body) && /readFailureText\(err, measuring, name, isFullDetail\(budget\), opts\.keepHistory\)/.test(ed) && /if \(foundBehind\(cur\.doc, x\.key\)\) void seek\(\{ land:/.test(ed),
+    );
+    check(
+      'import B1: the editor\'s Save, Export and Test drive wait for every search, running or due, until one fails; both write the setup without another build\'s list; a shot, its flip and Add go through `edits` (source pin)',
+      /searching: finding \|\| \(!!doc && listBehind\(doc\) && gaveUp !== buildKey\(doc\)\) \}\);/.test(ed) && (ed.match(/storedSetup\(forItsBuild\(cur\.doc\)\)/g) ?? []).length === 2 && !/storedSetup\(cur\.doc\.setup\)/.test(ed) &&
+        /if \(followed\.current\.build === build && !\(listBehind\(doc\) && gaveUp !== build\)\) return;/.test(ed) && (ed.match(/setGaveUp\(build/g) ?? []).length === 2 && /else update\(buildSeen, 'auto'\);/.test(ed) &&
+        (ed.match(/edits\.set\(trustOf\(d\.setup\), \{ motion: next \}\)\) \}\), SHOT_EDIT\)/g) ?? []).length === 2 && /edits\.set\(trustOf\(d\.setup\), \{ motion: r\.motion \}\)/.test(ed),
     );
     check(
       'import phase 4: a Detail change that failed says which Detail, in one line; a file error keeps its own sentence',
@@ -56246,8 +56290,9 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     }
     check(`import phase 4: a found row's parts all moved to a new row of its kind are in no still list after a Detail change and back, and a part put in another found row is in it at each level (${n} cases)`, n > 100 && !bad, bad);
   }
-  // F4a: seeded edits at one level, then A -> B -> A with no edit at B gives the setup at A back byte for byte, and
-  // A -> B -> C equals A -> C (both after every edit sequence, every pair of levels, both robots)
+  // F4a: seeded edits at one level, then A -> B -> A with no edit at B gives the setup at A back byte for byte; on to a
+  // third level nothing is lost (every part placed, a name given at A still on its row). The editor has two levels: that
+  // A -> B -> C is A -> C is not promised, and is not asserted
   {
     const EDITS = OPS.filter((o) => o !== 'detail' && o !== 'switch');
     let bad = 0;
@@ -56285,8 +56330,10 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       const go = (x: S, to: Lv): S => step(R, x, ['detail', (to - x.lv + 3 - 1) % 3, 0])!;
       const sB = go(s, B);
       const back = go(sB, A);
-      const viaB = go(sB, C);
-      const direct = go(s, C);
+      const mark = s.t.motion.length ? k % s.t.motion.length : -1;
+      const viaB = go(go({ ...s, t: me.edits.set(s.t, { motion: ml.editMotion(s.t.motion, mark, { name: 'mark' }) }) }, B), C);
+      const kept = [...viaB.t.motion, ...(viaB.t.removedRows ?? []).map((r) => r.row), ...(viaB.t.parkedRows ?? []).map((r) => r.refs.row)].filter((g) => g.name === 'mark').length;
+      const lost3 = viaB.bad ?? check1(R, viaB) ?? (mark >= 0 && kept !== 1 ? `the row named at A is ${kept} rows` : null);
       // what exists at C: the setup without what the device keeps for a change back (`withoutCarry`), and without a
       // row that holds nothing here (every part of it parked); the rows and the removed rows as sets, a removed row's
       // place (`at`) and its row's link indices left out with the order (all follow the list each search landed on; the
@@ -56317,7 +56364,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
         return `${k}: ${J(X[k!])} vs ${J(Y[k!])}`;
       };
       // the setup's fields in their one order (`trustOf`), rows in theirs (`canonRow`)
-      const canon = (t: T): T => me.trustOf(t);
+      const canon = (t: T): T => ({ ...me.trustOf(t), detailHome: undefined });
       // one row named at B, then back: nothing else is lost (every row's parts, links and fields, the removed rows, the
       // still list, the hood), the name kept
       const named = step(R, sB, ['name', k, 7]);
@@ -56343,13 +56390,137 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       };
       const backN = named && go(named, A);
       const lost = backN && bare(backN.t) !== bare(s.t) ? `named at B, back at A: ${bare(s.t)} vs ${bare(backN.t)}` : null;
-      const why = lost ?? (J(canon(back.t)) !== J(canon(s.t)) ? `A->B->A ${diff(canon(s.t), canon(back.t))}` : strip(viaB.t) !== strip(direct.t) ? `A->B->C ${diff(me.trustOf(share.withoutCarry({ ...base0, ...viaB.t })), me.trustOf(share.withoutCarry({ ...base0, ...direct.t })))}` : null);
+      const why = lost ?? (J(canon(back.t)) !== J(canon(s.t)) ? `A->B->A ${diff(canon(s.t), canon(back.t))}` : lost3 ? `A->B->C ${lost3}` : null);
       if (why) {
         bad++;
         if (!firstBad) firstBad = `${R.name} ${A}->${B}: ${seq.map((o) => `${o[0]}(${o[1]},${o[2]})`).join(' ')}: ${why}`;
       }
     }
-    check(`import phase 4: ${M} seeded edit sequences and ${FIXED.length} set ones: a Detail change and back with no edit gives the setup byte for byte, with one row named there loses nothing else, and through another level equals going straight there (three levels, both robots)`, bad === 0, `${bad} failed; ${firstBad}`);
+    check(`import phase 4: ${M} seeded edit sequences and ${FIXED.length} set ones: a Detail change and back with no edit gives the setup byte for byte, with one row named there loses nothing else, and on through a third level every part is placed and a name given is still on its one row (both robots)`, bad === 0, `${bad} failed; ${firstBad}`);
+  }
+  // I3 (ROUND B, 2026-12-25): A DETAIL COME BACK TO IS AS IT WAS LEFT, PLUS WHAT WAS DONE AWAY. Seeded edits at A, one to
+  // four of any kind at B, then back. Everything no step touched is byte for byte the setup left at A: rows, their links
+  // and tags, their order, removed rows, still parts, the hood. A row is touched when its own fields or parts, or a
+  // removed row or still part of it, are not what they were at B; bodies are named by the part they are at every level.
+  // One edit alone is, at A, that edit made there. B again is B as left, and so is A after it
+  {
+    const EDITS = OPS.filter((o) => o !== 'detail' && o !== 'switch');
+    const M = 260;
+    keyed = true;
+    let bad = 0;
+    let firstBad = '';
+    let whole = 0;
+    let same = 0;
+    for (let q = 0; q < M; q++) {
+      const R = robots[q % 2];
+      const L = levels.get(R)!;
+      const A = (q % 4 < 2 ? 0 : 1) as Lv;
+      const B = (1 - A) as Lv;
+      const ops = (n: number, from: readonly string[]): Op[] => Array.from({ length: n }, () => [from[Math.floor(next() * from.length)], Math.floor(next() * 50), Math.floor(next() * 50)] as Op);
+      const pre = ops(Math.floor(next() * 9), EDITS);
+      const post = ops(1 + Math.floor(next() * 4) * (q % 3 ? 1 : 0), EDITS);
+      const go = (y: S, to: Lv): S => step(R, y, ['detail', (to - y.lv + 3 - 1) % 3, 0])!;
+      let s: S = { t: { motion: listOf(R, R.twin), foundMotion: { motion: listOf(R, R.twin), hood: hoodOf(R), ...askOf(0, R.twin) }, hood: hoodOf(R) }, twin: R.twin, lv: 0 };
+      if (A) s = go(s, A);
+      for (const o of pre) s = step(R, s, o) ?? s;
+      const b0 = go(s, B);
+      let b1 = b0;
+      const did: Op[] = [];
+      for (const o of post) {
+        const n = step(R, b1, o);
+        if (n && J(me.trustOf(n.t)) !== J(me.trustOf(b1.t))) (b1 = n), did.push(o);
+      }
+      const cleared = did.some((o) => o[0] === 'clear');
+      const searched = cleared || did.some((o) => o[0] === 'find');
+      const back = go(b1, A);
+      const plain = (t: T): string => J(me.trustOf(share.withoutCarry({ ...base0, ...t })));
+      // the part each body is, by the body it is at level 0
+      const names = [0, 1].map((lv) => new Map(L[0].read.ids.flatMap((b) => (lv ? (dc.detailMap(L[0].read, L[lv].read).get(b) ?? []) : [b]).map((h) => [h, b] as [number, number]))));
+      const P = (lv: Lv, l: readonly number[]): number[] => l.map((b) => names[lv].get(b)!);
+      const field = (lv: Lv, t: T, g: Row): string => {
+        const to = (k: number | undefined): unknown => (k === undefined ? null : P(lv, [...(t.motion[k]?.bodies ?? []), ...me.foundParts(t.motion[k])]));
+        return J({ ...g, was: undefined, found: undefined, edited: undefined, foundAs: undefined, bodies: P(lv, g.bodies), axisBody: g.axisBody === undefined ? undefined : P(lv, [g.axisBody]), axisLine: g.axisLine && P(lv, g.axisLine), follows: g.follows && [to(g.follows.group), g.follows.ratio], rideOn: to(g.rideOn) });
+      };
+      const all = (g: Row): number[] => [...g.bodies, ...me.foundParts(g)];
+      const note = (t: T) => t.detailHome as unknown as { rows: number[]; recs: number[]; log: { id?: number }[] } | undefined;
+      let why = back.bad ?? check1(R, back);
+      if (!cleared && did.length && !note(b1.t)) why ??= 'an edit at B was not written down';
+      if (!did.length && plain(back.t) !== plain(s.t)) why ??= 'nothing done at B, and A is not as it was';
+      if (did[did.length - 1]?.[0] === 'clear' && plain(back.t) !== plain({ motion: listOf(R, s.twin, A), foundMotion: { motion: listOf(R, s.twin, A), hood: hoodAt(R, A), ...askOf(A, s.twin) }, hood: hoodAt(R, A) })) why ??= 'Clear at B is not the list as found at A';
+      if (!searched && !why) {
+        // touched: by a step's row number, or by where a body is
+        const touched = new Set<number>((note(b1.t)?.log ?? []).flatMap((l) => (l.id === undefined ? [] : P(A, all(s.t.motion[l.id] ?? s.t.removedRows?.[l.id - s.t.motion.length]?.row ?? ({ bodies: [] } as unknown as Row))))));
+        const places = (y: S): Map<number, string> => {
+          const at = new Map<number, string>();
+          y.t.motion.forEach((g, k) => g.bodies.forEach((b) => at.set(b, `${note(y.t)?.rows[k]} ${field(y.lv, y.t, g)}`)));
+          (y.t.removedRows ?? []).forEach((r) => r.row.bodies.forEach((b) => at.set(b, `${at.get(b) ?? ''} removed`)));
+          (y.t.notMoving ?? []).forEach((b) => at.set(b, 'still'));
+          return at;
+        };
+        const p0 = places(b0);
+        const p1 = places(b1);
+        for (const b of new Set([...p0.keys(), ...p1.keys()])) if (p0.get(b) !== p1.get(b)) touched.add(P(B, [b])[0]);
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const t of [s.t, back.t]) for (const g of [...t.motion, ...(t.removedRows ?? []).map((r) => r.row)]) {
+            const l = P(A, all(g));
+            if (l.some((b) => touched.has(b)) && l.some((b) => !touched.has(b))) l.forEach((b) => touched.add(b)), (grew = true);
+          }
+        }
+        const free = (l: readonly number[]): boolean => l.length > 0 && !P(A, l).some((b) => touched.has(b));
+        const F = listOf(R, s.twin, A);
+        // a row linked to a touched one, or found linked to one, has that row's change in its link and its tag
+        const linked = (t: T, g: Row): boolean => [g.follows?.group, g.rideOn].some((k) => k !== undefined && t.motion[k] && !free(all(t.motion[k]))) || F.some((f) => f.bodies.some((b) => all(g).includes(b)) && [f.follows?.group, f.rideOn].some((k) => k !== undefined && !free(F[k].bodies)));
+        const key = (g: Row): string => J(P(A, all(g)).sort((c, d) => c - d));
+        const skip = new Set([s.t, back.t].flatMap((t) => t.motion.filter((g) => linked(t, g)).map(key)));
+        // a row added at B arrives as a new one
+        const old = s.t.motion.length + (s.t.removedRows?.length ?? 0) + (s.t.parkedRows?.length ?? 0);
+        const made = (t: T, k: number, l: 'rows' | 'recs' = 'rows'): boolean => {
+          const n = note(b1.t);
+          const j = t === back.t ? (note(t)?.[l][k] ?? -1) : -1;
+          return !!n && j >= 0 && ([...n.rows, ...n.recs][j] ?? 0) >= old;
+        };
+        const seen = (t0: T): string[] => {
+          const t = me.trustOf(share.withoutCarry({ ...base0, ...t0 }));
+          return [
+            ...t.motion.filter((g, k) => free(all(g)) && !skip.has(key(g)) && !made(t0, k)).map((g) => `${me.rowTag(g)} ${field(A, t, g)}`),
+            ...(t.removedRows ?? []).filter((r, k) => free(all(r.row)) && !made(t0, k, 'recs')).map((r) => `removed ${J({ ...r.row, follows: undefined, rideOn: undefined, foundAs: undefined })}`),
+            `still ${J((t.notMoving ?? []).filter((b) => free([b])))}`,
+          ];
+        };
+        const u = seen(back.t);
+        const v = seen(s.t);
+        whole += v.length;
+        if (J(u) !== J(v)) why = `a thing no step touched changed: ${J(u.filter((l) => !v.includes(l)))} was ${J(v.filter((l) => !u.includes(l)))}`;
+        const turret = (t: T): boolean => t.motion.some((g) => g.role === 'turret' && g.bodies.length);
+        if (!why && !did.some((o) => o[0][0] === 'h') && turret(back.t) && J(b1.t.hood) === J(b0.t.hood) && J(back.t.hood) !== J(s.t.hood) && !P(A, [...(s.t.hood?.bodies ?? []), s.t.hood?.pin ?? 0]).some((b) => touched.has(b))) why = `the hood no step touched changed: ${J(s.t.hood)} vs ${J(back.t.hood)}`;
+      }
+      // one edit alone on a row that is the same row at both: at A it is that edit made there
+      const n1 = note(b1.t)?.log ?? [];
+      if (!why && did.length === 1 && n1.length === 1 && n1[0].id !== undefined && n1[0].id < s.t.motion.length && ['name', 'remove', 'reset', 'fdrive'].includes(did[0][0])) {
+        const i = n1[0].id;
+        const g = b0.t.motion[note(b0.t)!.rows.indexOf(i)];
+        const h = s.t.motion[i];
+        if (h.bodies.length && J(P(A, h.bodies)) === J(P(B, g.bodies)) && J([...P(A, me.foundParts(h))].sort()) === J([...P(B, me.foundParts(g))].sort())) {
+          const at = did[0][0] === 'reset' ? me.edits.reset(s.t, i) : did[0][0] === 'remove' ? me.edits.remove(s.t, i, em.motionNames(s.t.motion)[i])! : me.edits.set(s.t, { motion: ml.editMotion(s.t.motion, i, did[0][0] === 'name' ? { name: me.rowName(NAMES[did[0][2] % NAMES.length]) } : { drive: did[0][2] % 8 === 7 ? undefined : MOTION_DRIVES[did[0][2] % 7] }) });
+          same++;
+          if (plain(at) !== plain(back.t)) why = `not that edit made at A: ${plain(at)} vs ${plain(back.t)}`;
+        }
+      }
+      if (!why && !cleared) {
+        const b2 = go(back, B);
+        const a2 = go(b2, A);
+        if (plain(b2.t) !== plain(b1.t)) why = 'B again is not B as it was left';
+        else if (plain(a2.t) !== plain(back.t)) why = 'A again is not A as it was left';
+      }
+      if (why) {
+        bad++;
+        const say = (l: readonly Op[]): string => l.map((o) => `${o[0]}(${o[1]},${o[2]})`).join(' ');
+        if (!firstBad) firstBad = `${R.name} at ${A}: ${say(pre)} | ${say(did)}: ${why}`;
+      }
+    }
+    keyed = false;
+    check(`import I3: ${M} seeded trips to the other Detail with one to four edits there: every row, link, tag, order, removed row, still part and hood no step touched comes back byte for byte (${whole} compared); one edit alone is that edit made at home (${same}); each Detail is as it was left after that, and Clear there is the list as found here`, bad === 0 && whole > 500 && same > 0, `${bad} failed; ${firstBad}`);
   }
 }
 // IMPORTER: A DETAIL CHANGE KEEPS THE PLAYER'S WORK (Phase 4, 2026-12-20), 'import phase 4:'. The same file read at
@@ -56515,8 +56686,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     // K1c: the note of the Detail before is under the key it landed with, and none is written before a landing
     const there = go(at(0, FF), 250000);
     check('import phase 4: coming home needs the list as found\'s key: another build choice, or a key not known, is not home', dc.cameHome(there, 0, 'k0') && !dc.cameHome(there, 0, 'k1') && !dc.cameHome(there, 0, null), J(there.detailHome));
-    check('import phase 4: a Detail left before its list landed writes no note to come home to', there.foundMotion?.ask?.carried === true && go(there, 0).detailHome === undefined && !!go(land(there), 0).detailHome, J(go(there, 0).detailHome));
-    // the notes never nest: after four changes the note holds one note, and that one none
+    check('import phase 4: a Detail left before its list landed writes no note to come home to, one left after it does', there.foundMotion?.ask?.carried === true && go(there, 0).detailHome === undefined && !!go(land(there), 0).detailHome, J(go(there, 0).detailHome));
+    // the notes never nest: after any number of changes there is one, of the Detail before
     let far = at(0, FF);
     for (let k = 0; k < 5; k++) far = land(go(edit(far, 0, { name: `n${k}` }), far.triBudget ? 0 : 250000));
     const inner = (far.detailHome!.setup as Setup).detailHome;
@@ -56529,7 +56700,210 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       }
     };
     depth(far.motion, 0);
-    check('import phase 4: a note of the Detail before holds one note at most, a thing\'s home one home, however many changes', !!inner && !(inner.setup as Setup).detailHome && deep <= 2, `${deep} ${J(inner)?.slice(0, 300)}`);
+    check('import phase 4: the note of the Detail before holds no other note, a thing\'s home one home, however many changes', far.detailHome?.at === (far.triBudget ? 0 : 250000) && !inner && deep <= 2, `${deep} ${J(inner)?.slice(0, 300)}`);
+    const share5 = await import('../src/robotImport/shareFile');
+    const em5 = await import('../src/robotImport/ui/editorModel');
+    const { motionNames: names5 } = em5;
+    const spec5 = { ...(await import('../src/sim/spawn')).DEFAULT_SPEC, scoreMode: 'turret' } as never;
+    // I3, each kind of step by itself: made at Light, at Full it is that step made there; nothing else moves
+    {
+      const T = me.trustOf;
+      const put = (s: Setup, t: ReturnType<typeof T>): Setup => fb.withTrust(s, t);
+      const plain = (s: Setup): string => J(T(share5.withoutCarry(s)));
+      const hood = { bodies: [6], pin: 6, fileDeg: 30, sign: 1 as const, lo: -10, hi: 10, found: true };
+      const lite = { ...hood, bodies: [16], pin: 16 };
+      const F6 = me.canonRows([...FF, { role: 'spin', bodies: [7], found: true }, { role: 'roller', bodies: [8], follows: { group: 4, ratio: 3 }, found: true }] as Row[]);
+      const L6 = me.canonRows([...LF, { role: 'spin', bodies: [17], found: true }, { role: 'roller', bodies: [18], follows: { group: 4, ratio: 3 }, found: true }] as Row[]);
+      const more = (r: typeof full, d: number): typeof full => ({ ...r, ids: [...r.ids, d + 7, d + 8], box: Float64Array.from([...r.box, 900, 0, 0, 9, 9, 9, 990, 0, 0, 7, 7, 7]) });
+      const two = [more(full, 0), more(light, 10)];
+      const F = (D: number) => ({ motion: D ? L6 : F6, hood: D ? lite : hood, ask: { key: `k${D}` } });
+      const start = (D: number): Setup => ({ ...geo.defaultImportSetup(), triBudget: D, motion: F(D).motion, hood: F(D).hood, foundMotion: F(D) });
+      const hop = (s: Setup, E: number): Setup => {
+        const home = dc.cameHome(s, E, `k${E}`);
+        const c: Setup = { ...dc.carryDetail(s, { D: s.triBudget, E, key: home ? `k${E}` : null, mapOf: (a) => dc.detailMap(two.find((r) => r.at === a)!, two.find((r) => r.at === E)!) }), triBudget: E };
+        return home ? c : dc.stampSeen(put(c, me.edits.landCarried(T(c), [], F(E), F(E).hood)));
+      };
+      // the setup at Full the trips start from: a row linked by hand to another, one out of place, one removed, one still
+      let at0 = start(0);
+      at0 = put(at0, me.edits.set(T(at0), { motion: ml.editMotion(at0.motion!, 5, { rideOn: 1 }) }));
+      at0 = put(at0, me.edits.remove(T(at0), 2)!);
+      at0 = put(at0, me.edits.pick(T(at0), 3, [7], true));
+      // the row of the part `b` at Full, wherever it is, and that part's body here
+      const row = (s: Setup, b: number): number => s.motion!.findIndex((g) => [...g.bodies, ...me.foundParts(g)].includes(s.triBudget ? b + 10 : b));
+      const id = (s: Setup, b: number): number => (s.triBudget ? b + 10 : b);
+      const field = (s: Setup, b: number, patch: Partial<Row>) => me.edits.set(T(s), { motion: ml.editMotion(s.motion!, row(s, b), patch) });
+      const kinds: Record<string, (s: Setup) => ReturnType<typeof T>> = {
+        'a name': (s) => field(s, 3, { name: 'Left arm' }),
+        'a flip': (s) => field(s, 1, { flip: true }),
+        'a turret turned': (s) => me.edits.set(T(s), { motion: ml.setAim(s.motion!, row(s, 6), 40) }),
+        'an axle by a part': (s) => field(s, 3, { axis: 'part', axisBody: id(s, 6) } as Partial<Row>),
+        'a link': (s) => field(s, 3, { rideOn: row(s, 6) }),
+        'a link taken off': (s) => field(s, 8, { rideOn: undefined }),
+        'a kind': (s) => me.edits.kind('biobuzz', spec5, T(s), row(s, 1), 'spin').t,
+        'a part put in': (s) => me.edits.pick(T(s), row(s, 3), [id(s, 2)], false),
+        'a part taken out': (s) => me.edits.pick(T(s), row(s, 1), [id(s, 2)], true),
+        'a row added': (s) => me.edits.pick(me.edits.set(T(s), { motion: [...s.motion!, { role: 'swing', bodies: [] }] }), s.motion!.length, [id(s, 7)], false),
+        Remove: (s) => me.edits.remove(T(s), row(s, 3), names5(s.motion!)[row(s, 3)])!,
+        Restore: (s) => me.edits.restore(T(s), 0).t,
+        Reset: (s) => me.edits.reset(T(s), row(s, 8)),
+        'the still list cleared': (s) => me.edits.set(T(s), { notMoving: undefined }),
+        'the hood\'s range': (s) => me.edits.hood(T(s), me.editHood(s.hood!, { hi: 25 })),
+        'the hood out': (s) => me.edits.hood(T(s), undefined),
+        Clear: (s) => me.edits.clear(T(s)),
+      };
+      const wrong: string[] = [];
+      for (const [what, f] of Object.entries(kinds)) {
+        const away = hop(at0, 250000);
+        const there = put(away, f(away));
+        const back = hop(there, 0);
+        const here = put(at0, f(at0));
+        if (plain(there) === plain(away)) wrong.push(`${what}: nothing done`);
+        else if (plain(back) !== plain(here)) wrong.push(`${what}: ${plain(back)} not ${plain(here)}`);
+        else if (what !== 'Clear' && plain(hop(back, 250000)) !== plain(there)) wrong.push(`${what}: Light again is not as it was left`);
+        // over and back once more with a second step: still that copy, and both steps
+        const twice = put(hop(back, 250000), field(hop(back, 250000), 6, { name: 'Top' }));
+        if (what !== 'Clear' && plain(hop(twice, 0)) !== plain(put(here, field(here, 6, { name: 'Top' })))) wrong.push(`${what}, then a name on the next trip`);
+      }
+      check(`import I3: at Full, a step made at Light is that step made at Full, of every kind (${Object.keys(kinds).length}), the links, the order, the removed row and the still part beside it byte for byte; Light again is as it was left, and a second trip adds to it`, wrong.length === 0, wrong.join(' | ').slice(0, 1500));
+      // Find moving parts there is Find here: the named row first, then the rest of the list
+      const find = (s: Setup): Setup => {
+        const l = s.foundMotion!.motion;
+        const kept = em5.keepEditedMotion(s.motion!);
+        const mine = kept.map((g) => l.findIndex((f) => f.bodies.some((b) => g.bodies.includes(b))));
+        const order = [...mine, ...l.map((_, j) => j).filter((j) => !mine.includes(j))];
+        const to = (j: number): number => order.indexOf(j);
+        const rows = order.slice(kept.length).map((j) => ({ ...l[j], ...(l[j].follows ? { follows: { ...l[j].follows!, group: to(l[j].follows!.group) } } : {}), ...(l[j].rideOn !== undefined ? { rideOn: to(l[j].rideOn!) } : {}) }));
+        return put(s, me.edits.land(T(s), [...kept, ...me.canonRows(rows)], F(s.triBudget), F(s.triBudget).hood));
+      };
+      let f0 = start(0);
+      f0 = put(f0, me.edits.set(T(f0), { motion: ml.editMotion(f0.motion!, 3, { name: 'Top' }) }));
+      f0 = put(f0, me.edits.remove(T(f0), 2)!);
+      const f1 = hop(find(hop(f0, 250000)), 0);
+      check('import I3: Find moving parts at Light is, at Full, Find there: the named row first, the removed one still removed, every link on its row', f1.removedRows?.length === 1 && f1.motion!.length === 5 && f1.motion![0].name === 'Top' && plain(f1) === plain(find(f0)), `${plain(f1)} not ${plain(find(f0))}`);
+      // a row only Light finds, given a part and Reset there: here it goes, the part back in its row
+      {
+        const less = me.canonRows(F6.slice(0, 4) as Row[]);
+        const h0 = { ...start(0), motion: less, foundMotion: { motion: less, hood, ask: { key: 'k0' } } } as Setup;
+        const l0 = hop(h0, 250000);
+        const l1 = put(l0, me.edits.pick(T(l0), row(l0, 7), [12], false));
+        const l2 = put(l1, me.edits.reset(T(l1), row(l1, 7)));
+        const [m0, m1, m2] = [l0, l1, l2].map((x) => hop(x, 0));
+        check(
+          'import I3: a row only Light\'s search found arrives at Full with what was done to it, and Reset there takes it away, its part back in the row it came from',
+          plain(m0) === plain(h0) && m1.motion!.length === 5 && J(m1.motion![4].bodies) === '[2,7]' && J(m1.motion![0].bodies) === '[1,4]' && plain(m2) === plain(h0),
+          J([m1.motion, m2.motion, m2.removedRows]),
+        );
+      }
+      // a row only Light finds, named, removed and put back there: its parts here (7) or in no place here (19)
+      {
+        const less = me.canonRows(F6.slice(0, 4) as Row[]);
+        const lone = me.canonRows([...L6, { role: 'swing', bodies: [19], found: true }] as Row[]);
+        const r = [two[0], { ...two[1], ids: [...two[1].ids, 19], box: Float64Array.from([...two[1].box, 2000, 0, 0, 5, 5, 5]) }];
+        const list = (D: number) => ({ motion: D ? lone : less, hood: D ? lite : hood, ask: { key: `k${D}` } });
+        const h0 = { ...start(0), motion: less, foundMotion: list(0) } as Setup;
+        const move = (s: Setup, E: number): Setup => {
+          const home = dc.cameHome(s, E, `k${E}`);
+          const c: Setup = { ...dc.carryDetail(s, { D: s.triBudget, E, key: home ? `k${E}` : null, mapOf: (a) => dc.detailMap(r.find((x) => x.at === a)!, r.find((x) => x.at === E)!) }), triBudget: E };
+          return home ? c : dc.stampSeen(put(c, me.edits.landCarried(T(c), [], list(E), list(E).hood)));
+        };
+        const l0 = move(h0, 250000);
+        const out: unknown[] = [];
+        let ok = l0.motion!.length === 7;
+        for (const b of [17, 19]) {
+          const at = l0.motion!.findIndex((g) => g.bodies.includes(b));
+          const named = put(l0, me.edits.set(T(l0), { motion: ml.editMotion(l0.motion!, at, { name: 'Lone' }) }));
+          const gone = put(named, me.edits.remove(T(named), at)!);
+          const again = put(gone, me.edits.restore(T(gone), 0).t);
+          const h1 = move(again, 0);
+          const back = move(h1, 250000);
+          const h2 = move(gone, 0);
+          // still removed at Full, then put back at Light on the next trip
+          const l2 = move(h2, 250000);
+          const h3 = move(put(l2, me.edits.restore(T(l2), 0).t), 0);
+          const has = (s: Setup): number => s.motion!.filter((g) => g.name === 'Lone' && J(g.bodies) === (b === 17 ? '[7]' : '[]')).length;
+          ok &&= has(h1) === 1 && has(h2) === 0 && has(h3) === 1 && h3.motion!.length === 5 && plain(back) === plain(again) && plain(l2) === plain(gone) && ((h2.removedRows?.length ?? 0) + (h2.parkedRows?.length ?? 0)) === 1 && !h3.removedRows && !h3.parkedRows && J(h2.motion!.map((g) => g.bodies)) === J(less.map((g) => g.bodies));
+          out.push([h1.motion, h2.removedRows, h2.parkedRows, h3.motion, h3.parkedRows]);
+        }
+        // named at Light first, so Full has it as the player's row with nothing in it; then removed at Light, then put back
+        {
+          const at = lone.findIndex((g) => g.bodies.includes(19));
+          const v0 = { ...h0, triBudget: 250000, motion: lone, hood: lite, foundMotion: list(250000) } as Setup;
+          const v1 = move(put(v0, me.edits.set(T(v0), { motion: ml.editMotion(v0.motion!, at, { name: 'Lone' }) })), 0);
+          const v2 = move(v1, 250000);
+          const v3 = put(v2, me.edits.remove(T(v2), v2.motion!.findIndex((g) => g.name === 'Lone'))!);
+          const v4 = move(v3, 0);
+          const v5 = move(v4, 250000);
+          const v6 = move(put(v5, me.edits.restore(T(v5), 0).t), 0);
+          const n = [v1, v4, v6].map((x) => x.motion!.filter((g) => g.name === 'Lone').length);
+          ok &&= J(n) === '[1,0,1]' && v4.parkedRows?.[0].refs.row.name === 'Lone' && !v6.parkedRows && plain(v5) === plain(v3);
+          out.push([n, v4.parkedRows, v6.motion]);
+        }
+        check('import I3: a row only Light\'s search found, named, removed and put back there, is at Full with its name; removed only, it waits removed at Full and comes with Restore on a later trip, its parts here or not', ok, J(out).slice(0, 1600));
+      }
+      // one body here that is two there: it moves when both do
+      {
+        const r = [{ at: 0, ids: [1, 2, 3], box: Float64Array.from([-13, 0, 0, 24, 50, 10, 13, 0, 0, 24, 50, 10, 200, 0, 0, 20, 20, 20]), solids: [[1, 2]] }, { at: 250000, ids: [1, 3], box: Float64Array.from([0, 0, 0, 50, 50, 10, 200, 0, 0, 20, 20, 20]) }];
+        const list = (D: number): Row[] => me.canonRows([{ role: 'roller', bodies: D ? [1] : [1, 2], found: true }, { role: 'spin', bodies: [3], found: true }] as Row[]);
+        const st: Setup = { ...geo.defaultImportSetup(), triBudget: 250000, motion: list(1), foundMotion: { motion: list(1), ask: { key: 'k250000' } } };
+        const move = (s: Setup, E: number): Setup => {
+          const home = dc.cameHome(s, E, `k${E}`);
+          const c: Setup = { ...dc.carryDetail(s, { D: s.triBudget, E, key: home ? `k${E}` : null, mapOf: (a) => dc.detailMap(r.find((x) => x.at === a)!, r.find((x) => x.at === E)!) }), triBudget: E };
+          return home ? c : dc.stampSeen(put(c, me.edits.landCarried(T(c), [], { motion: list(E), ask: { key: `k${E}` } })));
+        };
+        const up = move(st, 0);
+        const half = put(up, me.edits.pick(T(up), 1, [2], false));
+        const whole = put(half, me.edits.pick(T(half), 1, [1], false));
+        const [h, w] = [move(half, 250000), move(whole, 250000)];
+        check('import I3: a body that is two at the other Detail stays in its row while one of the two is still in it there, and moves when both were moved', J(up.motion!.map((g) => g.bodies)) === '[[1,2],[3]]' && J(h.motion!.map((g) => g.bodies)) === '[[1],[3]]' && J(w.motion!.map((g) => g.bodies)) === '[[],[1,3]]', J([up.motion, h.motion, w.motion]));
+      }
+      // one part there that is two here, one of them set still: a step on it is on the one in a row
+      {
+        const r = [{ at: 0, ids: [1, 2, 3], box: Float64Array.from([-13, 0, 0, 24, 50, 10, 13, 0, 0, 24, 50, 10, 200, 0, 0, 20, 20, 20]), solids: [[1, 2]] }, { at: 250000, ids: [1, 3], box: Float64Array.from([0, 0, 0, 50, 50, 10, 200, 0, 0, 20, 20, 20]) }];
+        const list = (D: number): Row[] => me.canonRows([{ role: 'roller', bodies: D ? [1] : [1, 2], found: true }, { role: 'spin', bodies: [3], found: true }] as Row[]);
+        const fm = (D: number) => ({ motion: list(D), ask: { key: `k${D}` } });
+        const move = (s: Setup, E: number): Setup => {
+          const home = dc.cameHome(s, E, `k${E}`);
+          const c: Setup = { ...dc.carryDetail(s, { D: s.triBudget, E, key: home ? `k${E}` : null, mapOf: (a) => dc.detailMap(r.find((x) => x.at === a)!, r.find((x) => x.at === E)!) }), triBudget: E };
+          return home ? c : dc.stampSeen(put(c, me.edits.landCarried(T(c), [], fm(E))));
+        };
+        let st: Setup = { ...geo.defaultImportSetup(), triBudget: 0, motion: list(0), foundMotion: fm(0) };
+        st = put(st, me.edits.pick(T(st), 0, [2], true));
+        // taken out it goes back to its found row or is set still: here it is the player's still part
+        st = put(st, me.edits.set(T(st), { motion: st.motion!, notMoving: [2] }));
+        const away = move(st, 250000);
+        const back = move(put(away, me.edits.pick(T(away), 1, [1], false)), 0);
+        check('import I3: a part set still at Full stays still when the part it is one with at Light is put in another row there', J(st.notMoving) === '[2]' && J(away.motion!.map((g) => g.bodies)) === '[[1],[3]]' && J(back.notMoving) === '[2]' && J(back.motion!.map((g) => g.bodies)) === '[[],[1,3]]', J([st.notMoving, away.motion, back.motion, back.notMoving]));
+      }
+      // a list carried and not searched yet says which build it is of (B1)
+      const own = dc.carryDetail({ ...at0, foundMotion: { ...at0.foundMotion!, ask: { key: 'k0', build: 'b1' } } }, { D: 0, E: 250000, key: null, mapOf: () => dc.detailMap(two[0], two[1]) }).foundMotion!.ask!;
+      check('import B1: a list carried to the other Detail keeps the build it was found for until that Detail\'s own lands', own.carried === true && own.build === 'b1' && own.key === undefined, J(own));
+      // the copy ends with its build (K1), with a deleted part, and with a change nothing wrote down, which is carried
+      const away = hop(at0, 250000);
+      const other = put(away, me.edits.landCarried(T(away), [], { ...F(250000), ask: { key: 'another' } }, lite));
+      const quiet = { ...away, motion: ml.editMotion(away.motion!, row(away, 3), { name: 'Q' }) };
+      const q0 = hop(quiet, 0);
+      check(
+        'import I3: the copy of the Detail before ends when another build\'s list lands, when a part is deleted there and when a change was not written down; that change is carried by position',
+        !!away.detailHome && !other.detailHome && dc.cameHome(away, 0, 'k0') && !dc.cameHome({ ...away, removed: [11] }, 0, 'k0') && !dc.cameHome(quiet, 0, 'k0') && q0.motion!.filter((g) => g.name === 'Q' && J(g.bodies) === '[3]').length === 1,
+        J([other.detailHome, q0.motion]),
+      );
+      // a name typed and put back is no undo step, though the note of the Detail before has both written down
+      const H = await import('../src/robotImport/ui/editorHistory');
+      const d0 = { setup: away, spec: {} } as unknown as Parameters<typeof H.applyEdit>[0];
+      const to = (name: string | undefined) => (d: typeof d0): typeof d0 => ({ ...d, setup: put(d.setup, field(d.setup, 3, { name })) });
+      const e1 = H.applyEdit(d0, undefined, to('N'), { label: 'n', key: 'n' }, 1000)!;
+      const e2 = H.applyEdit(e1.doc, e1.history, to(undefined), { label: 'n', key: 'n' }, 1100)!;
+      check('import I3: a name typed and put back at the other Detail leaves no undo step', e1.history.past.length === 1 && e2.history.past.length === 0, J([e1.history.past.length, e2.history.past.length]));
+    }
+    // a body the solids' table names that is not in the read (a lighter one left it out) is no part of the map
+    {
+      const mk = (at: number, m: [number, number[]][], solids: number[][]) => ({ at, ids: m.map(([b]) => b), box: Float64Array.from(m.flatMap(([, b]) => b)), solids });
+      const a = mk(0, [[1, [0, 0, 0, 50, 50, 10]], [2, [40, 40, 40, 4, 4, 4]], [3, [80, 0, 0, 30, 10, 10]]], [[1, 3]]);
+      const b = mk(250000, [[1, [0, 0, 0, 50, 50, 10]], [3, [80, 0, 0, 30, 10, 10]]], [[1, 3]]);
+      const m = dc.detailMap(a, b);
+      const w = dc.detailMap(b, a);
+      check('import phase 4: the map between two reads names only bodies that are in them, though each solids\' table lists every body of the file', [...m.values()].flat().every((x) => x !== 2) && !w.has(2) && J(m.get(1)) === '[1]', J([[...m], [...w]]));
+    }
     // the reads the setup names: its things', its note's, a home's; the editor keeps those and no others
     const r7 = { ...at(0, FF), detailHome: { at: 0, setup: { motion: [{ ...FF[0], was: { from: [{ at: 7, refs: { bodies: [1] } }] } }] } } } as unknown as Setup;
     const r8 = { ...at(0, FF), motion: [{ ...FF[0], was: { from: [], home: { at: 0, thing: { ...FF[0], was: { from: [{ at: 8, refs: { bodies: [1] } }] } } } } }] } as unknown as Setup;

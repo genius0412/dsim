@@ -1070,7 +1070,9 @@ const BASELINE = {
   // position: the body matcher, each named thing's parts and links kept from the read it was named at, the tags
   // worked out from the list as found, one key and one loop for the search that fills it, an edited row kept as the
   // player's changes, the stored exit point).
-  importerui: { gzip: 91.55 * 1000 },
+  // 2026-12-25: 91.55 -> 96.34, the built size: edits made at the other Detail are written down and run again on the
+  // setup kept here (`awayEdits.ts`), and Save waits for the list of the build on screen.
+  importerui: { gzip: 96.34 * 1000 },
   other: { gzip: 1 * 1000 },
 };
 
