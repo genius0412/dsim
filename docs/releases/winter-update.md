@@ -257,7 +257,9 @@ DSIM is a community project and is not affiliated with or endorsed by FIRST.
 ## 6. Instagram (@playdsim)
 
 Images are 1080 × 1350 and reels are 1080 × 1920. Every frame is captured from the build. Post one a
-day, the reel first. No sound is added to the reels, so pick a track in the app.
+day, the reel first. No sound is added to the reels, so pick a track in the app. Three of the venues
+are CC BY 4.0 models, so keep the credit line in each caption that has one. The launcher names are the
+builder's own labels.
 
 **Reel 1: sandbox robots**
 
@@ -267,6 +269,8 @@ Your robot, on the BIOBUZZ field.
 Pick Sandbox in the DSIM builder and set the launcher, the hood travel, where the turret stops, the mass and the speeds you measured. Then drive it.
 
 Free, in your browser. Link in bio.
+
+Venue models: “Indoor Basketball Court” by nguyennghiakk, “Aircraft Hangar” by jimbogies and “Diamond Da42” by helijah (Sketchfab, CC BY 4.0).
 
 #FTC #BIOBUZZ #FIRSTTechChallenge #robotics #DSIM
 ```
@@ -279,6 +283,8 @@ BIOBUZZ in DSIM, after the winter update.
 New robots, new venues, and the G408 and card rules from the Team Updates.
 
 Free, in your browser. Link in bio.
+
+Venue models: “Indoor Basketball Court” by nguyennghiakk, “venue stage for great events” by QuarizonStudio, “Aircraft Hangar” by jimbogies and “Diamond Da42” by helijah (Sketchfab, CC BY 4.0).
 
 #FTC #BIOBUZZ #FIRSTTechChallenge #robotics #DSIM
 ```
@@ -295,15 +301,19 @@ The DSIM winter update is live.
 
 BIOBUZZ, DECODE and Chain Reaction. Free, link in bio.
 
+Venue models: “Indoor Basketball Court” by nguyennghiakk, “venue stage for great events” by QuarizonStudio, “Aircraft Hangar” by jimbogies and “Diamond Da42” by helijah (Sketchfab, CC BY 4.0).
+
 #FTC #BIOBUZZ #DECODE #FIRSTTechChallenge #robotics #DSIM
 ```
 
 **Post 2: which launcher is yours?**
 
 ```
-Backspin, flat, topspin or deflector. Which one did your team build?
+Backspin, low spin, topspin or deflector. Which one did your team build?
 
 All four are in the DSIM sandbox, and each one flies its own arc. Link in bio.
+
+Venue model: “Indoor Basketball Court” by nguyennghiakk (Sketchfab, CC BY 4.0).
 
 #FTC #BIOBUZZ #FIRSTTechChallenge #robotics #DSIM
 ```
