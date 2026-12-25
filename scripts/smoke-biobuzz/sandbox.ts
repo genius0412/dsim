@@ -45,14 +45,15 @@ function shoot(physics: '2d' | '3d', spec: Partial<RobotSpec>, d: number, opts: 
   r.heading = opts.heading ?? -Math.PI / 2;
   r.turretHeading = clampTurretYaw(r.spec, r.heading, r.heading);
   const start = r.hopper.length;
-  let scored = 0;
+  // by element: one knocked back out of the cell and in again is one score
+  const scored = new Set<number>();
   const cmds = new Map([[0, cmd({ fire: true })]]);
   for (let k = 0; k < (opts.ticks ?? 200); k++) {
     const flying = new Set(w.balls.filter((b) => b.state.kind === 'flight').map((b) => b.id));
     biobuzzStep(w, SIM_DT, cmds);
-    for (const b of w.balls) if (flying.has(b.id) && b.state.kind === 'element' && (b.state as { el: string }).el === 'hive:blue') scored++;
+    for (const b of w.balls) if (flying.has(b.id) && b.state.kind === 'element' && (b.state as { el: string }).el === 'hive:blue') scored.add(b.id);
   }
-  return { fired: start - r.hopper.length, scored, turret: wrapAngle(r.turretHeading - r.heading) / DEG };
+  return { fired: start - r.hopper.length, scored: scored.size, turret: wrapAngle(r.turretHeading - r.heading) / DEG };
 }
 
 function decodeShoot(spec: Partial<RobotSpec>, d: number, heading?: number): { fired: number; scored: number; turret: number } {
@@ -163,13 +164,13 @@ export function sandboxChecks(check: Check): void {
   {
     const one = shoot('2d', { ...TURRET, sandbox: { shot: 'backspin', hood: { min: 72, max: 72 } } }, 40);
     check('hood: held at one angle, a launcher with a free wheel speed still scores', one.fired >= 3 && one.scored === one.fired, J(one));
-    const fly = { mode: 'fixed' as const, rpm: [2350], wheelMm: 96, feedS: 0.3 };
+    const fly = { mode: 'fixed' as const, rpm: [2100], wheelMm: 96, feedS: 0.3 };
     const tilt = bbCoerce({ ...FIXED, flywheel: fly, sandbox: { shot: 'flat', hood: { min: 40, max: 85 } } });
     const stuck = bbCoerce({ ...FIXED, flywheel: fly, sandbox: { shot: 'flat', hood: { min: 68, max: 68 } } });
     const a = bbFixedBand(tilt);
     const b = bbFixedBand(stuck);
     const span = (x: readonly [number, number] | null): number => (x ? x[1] - x[0] : -1);
-    check('hood: one wheel speed under a tilting hood scores from a band at least 10 in deeper than under a fixed one', bbFixedTilts(tilt) && !bbFixedTilts(stuck) && span(a) > span(b) + 10, J({ tilt: a, stuck: b }));
+    check('hood: one wheel speed under a tilting hood scores from a band at least 10 in deeper than under a fixed one', bbFixedTilts(tilt) && !bbFixedTilts(stuck) && b !== null && span(a) > span(b) + 10, J({ tilt: a, stuck: b }));
     if (a) {
       const d = Math.round((a[0] + a[1]) / 2);
       const runs = [shoot('2d', tilt, d, { ticks: 260 }), shoot('3d', tilt, d, { ticks: 260 })];
