@@ -9,8 +9,8 @@
  */
 import { fromRanges } from '../solids';
 import { canonRow } from './motionList';
-import { replay, sourcesOf, type Noted } from './awayEdits';
-import { changesOf, copied, hoodChanges, linkParts, mineOf, partsAsFound, searched, seenOf, tidyEdits, TRUST_KEYS, trustOf, trustSeen } from './motionEdits';
+import { foldAway, replay, sourcesOf, type Noted } from './awayEdits';
+import { changesOf, copied, hoodChanges, linkParts, mineOf, partsAsFound, partsMoved, searched, seenOf, tidyEdits, TRUST_KEYS, trustOf, trustSeen } from './motionEdits';
 import type { CarryFrom, CarryLinks, CarryMine, CarryWas, DetailNote, HoodSetup, ImportSetup, MotionGroup, MotionRole, RemovedRow } from '../types';
 
 /** a body's box: its centre and its size per axis, the file's frame */
@@ -697,7 +697,9 @@ function carryWas<R>(cur: R, thing: object, was: CarryWas<R> | undefined, ctx: C
   if (h0 && h0.at === ctx.E) {
     const refs = was!.from[0]?.at === ctx.E ? was!.from.slice(1).reduce((a, s) => merge(a, through(s.refs, mapAt(ctx, s.at)).live), was!.from[0].refs) : cur;
     const w = wasOf(h0.thing) as CarryWas<R> | undefined;
-    return { refs, was: w && { ...w, own: true }, home: h0.thing };
+    const t = h0.thing as { bodies?: number[]; row?: { bodies: number[] } };
+    const now = t.bodies ?? t.row?.bodies;
+    return { refs, was: w && { ...w, ...(now && partsMoved(w, now) ? { from: [] } : {}), own: true }, home: h0.thing };
   }
   const home = untouched ? h0 : { at: ctx.D, thing: oneDeep(thing) };
   // changed since it came: what was changed starts from here, and what is as it came (`same`) still starts from where
@@ -1001,7 +1003,10 @@ function mergeRecord(a: RecordRefs, b0: RecordRefs): RecordRefs {
 
 /** a removed row carried; null when none of its row's parts is here (it is parked whole, `ImportSetup.parkedRows`) */
 function carryRecord(rec: RemovedRow, ctx: CarryCtx, live: ReadonlySet<number>): RemovedRow | null {
-  const r = carryWas<RecordRefs>(recordRefs(rec, live), rec, rec.row.was as CarryWas<RecordRefs> | undefined, ctx, recordRefsThrough, mergeRecord);
+  const cur = recordRefs(rec, live);
+  const r = carryWas<RecordRefs>(cur, rec, rec.row.was as CarryWas<RecordRefs> | undefined, ctx, recordRefsThrough, mergeRecord);
+  // which of its parts a live row holds is asked now, never of the record as it came: that row may be gone since
+  const shared = cur.shared ? split(mapAt(ctx, ctx.D), cur.shared).live : [];
   const asRecOf = (h: unknown): RemovedRow => ('row' in (h as object) ? (h as RemovedRow) : { ...rec, row: homeRow(h as MotionGroup, rec.row) });
   const noted = (o: RemovedRow, was: CarryWas | undefined, exact: boolean): RemovedRow => {
     const links: Record<string, unknown> = {};
@@ -1011,7 +1016,7 @@ function carryRecord(rec: RemovedRow, ctx: CarryCtx, live: ReadonlySet<number>):
       if (v === undefined || (v !== null && !(Array.isArray(v) ? v : v.bodies).length)) continue;
       links[k] = v;
     }
-    return { ...o, row: canonRow({ ...o.row, was: { ...(was ?? { from: [] }), mine: mineFrom(asRow(r.refs)), back: { record: { exact, ...(r.refs.shared?.length ? { shared: r.refs.shared } : {}), links } } } }) };
+    return { ...o, row: canonRow({ ...o.row, was: { ...(was ?? { from: [] }), mine: mineFrom(asRow(r.refs)), back: { record: { exact, ...(shared.length ? { shared } : {}), links } } } }) };
   };
   if (r.home) return noted(asRecOf(r.home), r.was, true);
   // none of its parts is here: parked whole (a row the player emptied held none, and is carried empty: asked of it as
@@ -1272,6 +1277,24 @@ export function cameHome(s: ImportSetup, E: number, key?: string | null): boolea
   return !!n?.log && n.at === E && n.key === key && n.lists === listsOf(s) && n.seen === trustSeen(s);
 }
 
+/** the read of the model on screen (`readOf`), kept with the model: the editor asks after every edit (`foldHome`) */
+export function readHere(model: { full?: Parameters<typeof readOf>[0] | null; parts: Parameters<typeof readOf>[0]; solids?: number[][] }, at: number): DetailRead {
+  let r = hereCache.get(model);
+  if (r?.at !== at) hereCache.set(model, (r = readOf(model.full ?? model.parts, at, model.solids)));
+  return r!;
+}
+const hereCache = new WeakMap<object, DetailRead>();
+
+/** AFTER EVERY EDIT: `s` with what was changed since the Detail before made to the copy of it (`foldAway`). `here`: the read
+ *  the changes were made at; `reads`: the ones kept (the other one not among them: the changes wait) */
+export function foldHome(s: ImportSetup, here: () => DetailRead, reads: readonly DetailRead[] | undefined): ImportSetup {
+  const n = s.detailHome;
+  const to = n?.log?.length ? reads?.find((r) => r.at === n.at) : undefined;
+  if (!to) return s;
+  const from = here();
+  return { ...s, detailHome: foldAway(n as Noted, from.at, detailMap(from, to)) };
+}
+
 /** THE CHOICES AS LEFT AT `ctx.E`, WITH WHAT WAS CHANGED SINCE (I3, `replay`) */
 function comeHome(s: ImportSetup, ctx: CarryCtx): ImportSetup {
   const n = s.detailHome as Noted;
@@ -1284,8 +1307,9 @@ function comeHome(s: ImportSetup, ctx: CarryCtx): ImportSetup {
   delete out.detailHome;
   const m = mapAt(ctx, ctx.D);
   const map: BodyMap = m === IDENT || !m ? new Map() : m;
-  const r = n.log.length ? replay(trustOf(out), n, ctx.D, map) : { t: trustOf(out), rows: (out.motion ?? []).map((_, i) => i), recs: (out.removedRows ?? []).map((_, k) => (out.motion?.length ?? 0) + k), parked: (out.parkedRows ?? []).map((_, k) => (out.motion?.length ?? 0) + (out.removedRows?.length ?? 0) + k), next: n.next };
-  if (n.log.length) {
+  const changed = n.log.length > 0 || !!n.done;
+  const r = changed ? replay(trustOf(out), n, ctx.D, map) : { t: trustOf(out), rows: (out.motion ?? []).map((_, i) => i), recs: (out.removedRows ?? []).map((_, k) => (out.motion?.length ?? 0) + k), parked: (out.parkedRows ?? []).map((_, k) => (out.motion?.length ?? 0) + (out.removedRows?.length ?? 0) + k), next: n.next };
+  if (changed) {
     out.motion = r.t.motion;
     for (const k of TRUST_KEYS) {
       if (r.t[k] === undefined) delete o[k];
@@ -1437,6 +1461,8 @@ export function readsNamed(s: ImportSetup): Set<number> {
   }
   was(s.stillWas);
   for (const k of ['removed', 'apart', 'keepFloating'] as const) was(s.listWas?.[k]);
+  // the Detail before's own read too: what is changed here is made to the choices kept of it (`foldHome`)
+  if (s.detailHome) out.add(s.detailHome.at);
   if (s.detailHome) for (const at of readsNamed({ ...(s.detailHome.setup as ImportSetup), triBudget: s.detailHome.at })) out.add(at);
   if (s.triBudget !== undefined) out.delete(s.triBudget);
   return out;

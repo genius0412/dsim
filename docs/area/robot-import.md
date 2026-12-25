@@ -2107,13 +2107,34 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     **It holds at Save** (ROUND B): a list carries the build it was found for (`FoundAsk.build`), and Save, Export and
     Test drive wait while the robot has another one (`listBehind`), search running or about to. A search that fails
     lets go of the wait; that robot is then stored with its rows and without the list (`forItsBuild`), never with
-    another build's. A build choice that leaves the key alone stamps the list for the new build (`buildSeen`).
+    another build's. ⚠️ **With no list a robot is one saved before the list existed** (`withoutList`, ROUND C): each found
+    part belongs to one found row, a row the player made is theirs, and each found link is the list's. Clear then
+    removes the player's rows and gives every found row its parts and links, as it does for an old robot; the tags of
+    the list called both the emptied row and the one its parts went to found, and Clear left the emptied one. The hood
+    a removed turret took with it does not come back, as for an old robot.
+    ⚠️ **The wait has a ceiling** (`SEARCH_CEILING_MS`, `Measurer`): a worker that spends longer on one search is
+    stopped, that search failed, and what waited behind it is asked again of a new worker. Only the request the worker
+    is on is timed, and only a search. A build choice that leaves the key alone stamps the list for the new build (`buildSeen`).
   - ⚠️ **I3, A DETAIL YOU COME BACK TO IS AS YOU LEFT IT, PLUS WHAT YOU DID AWAY** (2026-12-25, `awayEdits.ts`).
     The setup of the Detail just left is kept (`detailHome`), rows numbered as the outbound carry paired them, and
-    every edit made away is written down as it is made (`DetailNote.log`, by every function of `edits`). Coming back
-    runs those edits again on the copy through the same functions, parts taken by position: a field no step names is
-    the copy's byte for byte. The earlier way carried the result of the edits back and compared it: one random
+    every edit made away is written down as it is made (`DetailNote.log`, by every function of `edits`) and made to
+    the copy at once through the same functions, parts taken by position (`foldHome`, after every edit): a field no
+    step names is the copy's byte for byte. The earlier way carried the result of the edits back and compared it: one random
     two-level trip in a hundred ended with a link, tag, hood, order or part different in something not touched.
+    - ⚠️ **The note is as big as the rows and the parts, never as the clicks** (ROUND C). The log kept a row's whole
+      part list per click and ran them all on the way home. `AwayDone` holds what a later step needs of the earlier
+      ones (which row each number is, the parked parts, the parts taken by a row of the player's), so the log is empty
+      after an edit; it waits only when the other read is not in memory. `readsNamed` keeps that read. The
+      smoke test compares it with every step run in order, byte for byte.
+    - ⚠️ **The same edits made here and across trips give the same rows, tags and links**, launcher switches included
+      (smoke test, two Details that differ in ids only). What broke it: a row changed away and put back stayed Edited
+      (`settled`; also when the other Detail lacks
+      parts of the row or the axle's: only waiting parts it was not found with keep it Edited), a found link followed a row's number and not its found row, a launcher switch took its rows by
+      where they sit and not by their place in the list as found, and a link to a row with no part had no parts to
+      name it (`byPlace`). Longer runs found work put back by a later Detail change: a part taken out before a list
+      landed (`partsMoved`: once `mine` is written again nothing says the parts changed), a removed turret's turn, and
+      a removed row live again because a row since removed had held its part. Not covered: a turret removed under one
+      launcher count, switched twice; which of the two halves is the removed one can differ.
     - The way home then writes a note of the Detail just left, so both are kept for any number of trips. A note
       never holds a note.
     - ⚠️ **A new edit on the step goes through `edits`.** The note holds a hash of the choices (`trustSeen`); one

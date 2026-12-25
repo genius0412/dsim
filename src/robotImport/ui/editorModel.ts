@@ -623,18 +623,18 @@ function keepMotionRows(groups: readonly MotionGroup[], keep: readonly number[])
 
 /**
  * THE LAUNCHER'S FOUND ROWS, by index, from `from` on: the first turret or flywheel the search found and every
- * found row after it but a wheel, a ramp, a fold or a slide (the finder lays out the launcher after the wheels and
+ * found row after it (`after`: which those are, when their places say it no longer) but a wheel, a ramp, a fold or a slide (the finder lays out the launcher after the wheels and
  * the intake rollers: its turrets, gears and flywheels, then the feed and stage rollers and belts it read from
  * them), and every found row that follows or rides one of those
  */
-function launcherRowsAt(groups: readonly MotionGroup[], from = 0, removedAt = Infinity): Set<number> {
+function launcherRowsAt(groups: readonly MotionGroup[], from = 0, removedAt = Infinity, after?: (i: number) => boolean): Set<number> {
   const set = new Set<number>();
   const found = groups.findIndex((g, i) => i >= from && g.found && (g.role === 'turret' || g.role === 'flywheel'));
   // a removed found turret or flywheel still starts the launcher where it sat: what rode it lost the link to it
   const first = Math.min(found < 0 ? Infinity : found, removedAt >= from ? removedAt : Infinity);
-  if (!Number.isFinite(first)) return set;
+  if (!after && !Number.isFinite(first)) return set;
   groups.forEach((g, i) => {
-    if (i >= first && g.found && g.role !== 'wheel' && g.role !== 'ramp' && g.role !== 'fold' && g.role !== 'slide') set.add(i);
+    if ((after ? after(i) : i >= first) && g.found && g.role !== 'wheel' && g.role !== 'ramp' && g.role !== 'fold' && g.role !== 'slide') set.add(i);
   });
   for (let grew = true; grew; ) {
     grew = false;
@@ -655,7 +655,7 @@ function launcherRowsAt(groups: readonly MotionGroup[], from = 0, removedAt = In
  * every row but the launcher's found ones (the player's edits and the rest of the robot stay as they are).
  * Null for any other change, or with no rows yet.
  */
-export function launcherSwitch(game: GameId, before: RobotSpec, after: RobotSpec, motion: readonly MotionGroup[] | undefined, removedRows?: readonly RemovedRow[]): { twin: boolean; kept: MotionGroup[] } | null {
+export function launcherSwitch(game: GameId, before: RobotSpec, after: RobotSpec, motion: readonly MotionGroup[] | undefined, removedRows?: readonly RemovedRow[], found?: readonly MotionGroup[]): { twin: boolean; kept: MotionGroup[] } | null {
   if (game !== 'biobuzz' || !motion) return null;
   const k0 = bbLauncherOf(before, BB_HOOD_DEFAULT_DEG).kind;
   const k1 = bbLauncherOf(after, BB_HOOD_DEFAULT_DEG).kind;
@@ -666,7 +666,11 @@ export function launcherSwitch(game: GameId, before: RobotSpec, after: RobotSpec
   const at = recs
     .filter((r) => r.row.found && (r.row.role === 'turret' || r.row.role === 'flywheel') && r.at !== undefined)
     .map((r) => r.at! - recs.filter((o) => o !== r && o.at !== undefined && o.at < r.at!).length);
-  const gone = launcherRowsAt(motion, 0, at.length ? Math.max(0, Math.min(...at)) : Infinity);
+  // a row found is the launcher's by its place in the list as found, not by where it sits now (a switch or a Detail
+  // change puts the rows in another order); with no such list, by where it sits
+  const place = found && motion.map((g) => found.findIndex((f) => f.role === g.role && f.bodies.length === g.bodies.length && f.bodies.every((b) => g.bodies.includes(b))));
+  const first = found ? found.findIndex((f) => (f.role === 'turret' || f.role === 'flywheel') && (motion.some((g, i) => g.found && found[place![i]] === f) || recs.some((r) => r.row.found && r.row.role === f.role && r.row.bodies.some((b) => f.bodies.includes(b))))) : -1;
+  const gone = place ? launcherRowsAt(motion, 0, 0, (i) => first >= 0 && place[i] >= first) : launcherRowsAt(motion, 0, at.length ? Math.max(0, Math.min(...at)) : Infinity);
   // a turret is read again with the new count, its parts changed or not (one turret's parts are not the other
   // count's); a part the player put in it goes back to the row found with it (`tidyEdits`, after the landing)
   motion.forEach((g, i) => g.role === 'turret' && gone.add(i));

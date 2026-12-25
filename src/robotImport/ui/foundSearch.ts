@@ -28,7 +28,7 @@ import type { FoundAsk, FoundMotion, HoodSetup, ImportSetup, MotionGroup, Motion
 import { ownChanged, readsNamed, stampSeen, type DetailRead } from './detailCarry';
 import { shiftMech, withoutDefaults, type EditorDoc } from './editorModel';
 import type { GameId } from '../../games/types';
-import { chosenIntake, chosenSpec, edits, hashOf, pickedIntake, rampBack, rampOnRestore, searchStill, tidyEdits, TRUST_KEYS, trustOf, type Trust } from './motionEdits';
+import { chosenIntake, chosenSpec, edits, hashOf, pickedIntake, rampBack, rampOnRestore, searchStill, tidyEdits, TRUST_KEYS, trustOf, withoutList, type Trust } from './motionEdits';
 import { carryAims, exitCleared, rememberAims, type TurretAim } from './motionList';
 
 export { hashOf };
@@ -274,12 +274,22 @@ export const listBehind = (d: EditorDoc): boolean => {
 /** the same list answers this build too (a choice no search reads): stamped with it, so nothing waits */
 export const buildSeen = (d: EditorDoc): EditorDoc =>
   listBehind(d) ? { ...d, setup: { ...d.setup, foundMotion: { ...d.setup.foundMotion!, ask: { ...d.setup.foundMotion!.ask, build: buildHash(d) } } } } : d;
+
+/** a setup with no list as found, its rows as `withoutList` has them */
+const listGone = (s: ImportSetup, list?: ImportSetup['motion']): ImportSetup => {
+  if (!s.motion) return s;
+  const w = withoutList(s.motion, s.removedRows, list);
+  const out = { ...s, ...w };
+  if (!w.removedRows) delete out.removedRows;
+  return out;
+};
+
 /** ⚠️ **NO ROBOT IS STORED WITH A LIST AS FOUND FOR ANOTHER BUILD (K1 at Save, 2026-12-25).** A search that failed does
  *  not keep a robot from being saved: the rows and the edits go, the list does not, as on a robot from before lists */
 export const forItsBuild = (d: EditorDoc): ImportSetup => {
   if (!listBehind(d)) return d.setup;
-  const { foundMotion: _list, ...setup } = d.setup;
-  return setup;
+  const { foundMotion: list, ...setup } = d.setup;
+  return listGone(setup, list?.motion);
 };
 
 /**
@@ -308,4 +318,4 @@ const buildHash = (d: EditorDoc): string => hashOf(buildKey(d));
 
 /** the setup with the one pass over it (`tidyEdits`): a robot opened, and one about to be stored, has its list as found
  *  in the pose of its mesh and its tags from it (K3); one with no list as found is as it was */
-export const tidied = (s: ImportSetup): ImportSetup => (s.foundMotion && s.motion ? withTrust(s, tidyEdits(trustOf(s))) : s);
+export const tidied = (s: ImportSetup): ImportSetup => (!s.motion ? s : s.foundMotion ? withTrust(s, tidyEdits(trustOf(s))) : listGone(s));

@@ -114,7 +114,7 @@ import { MotionPanel, type PickTarget, type ShotKey } from './MotionPanel';
 import { addMotionRow, carryAims, editMotion, flipAim, flipFixedYaw, exitCleared, exitFromRobot, exitMemo, exitToRobot, exitPatch, exitWhich, followRow, partCentre, pickHingePin, rememberAims, setAim, setFixedYaw, SHOT_EDIT, shotArrows, turretAimFor, turretShotDeg, withMotionAdded, hiddenOn, hideMore, NO_HIDDEN, type HiddenParts, type TurretAim } from './motionList';
 import { anyEdits, axlePatch, canonRows, chosenSpec, editHood, edits, hoodEdited, linePatch, pickHood, isolateHidden, resetHood, tidyEdits, trustOf, type Trust } from './motionEdits';
 import { partEntries, partState, type PartState } from './partsModel';
-import { cameHome, carryDetail, detailMap, mapBodies, parkedParts, readOf, type DetailRead } from './detailCarry';
+import { cameHome, carryDetail, detailMap, foldHome, mapBodies, parkedParts, readHere, type DetailRead } from './detailCarry';
 import { basisIn, basisKey, buildKey, buildSeen, clearDoc, findKey, foundBasis, forItsBuild, foundBehind, foundOf, hashOf, keptReads, kindDoc, landFailed, landFound, listBehind, restoredDoc, seekFound, settleUndo, specDoc, tidied, tidyTrust, trustDoc, withTrust, type Ask, type MotionAnswer, type SeekIO } from './foundSearch';
 import { TunePanel } from './TunePanel';
 import { driveTuneFields, mechTuneFields } from './tuneFields';
@@ -449,6 +449,10 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         // the player changed something: what the restore said is no longer news (the editor's own edits are 'auto'),
         // and the document is now worth keeping as a draft (`EditorDoc.edited`)
         if (how !== 'auto') setRestoredNote(false);
+        // what was changed since a Detail change is made to the choices kept for the Detail before at once (`foldHome`)
+        const [mdl, at] = [cur.model as PreparedModel | null | undefined, r.doc.readAt];
+        const setup = mdl && at !== undefined ? foldHome(r.doc.setup, () => readHere(mdl, at), r.doc.reads) : r.doc.setup;
+        if (setup !== r.doc.setup) r.doc = { ...r.doc, setup };
         setDraft({ ...cur, doc: withEditMark(r.doc, how), history: r.history });
       }
     },
@@ -530,14 +534,16 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         // each thing is matched from the read it was named at (`carryDetail`), so A -> B -> A gives A back
         const was0 = draftRef.current?.doc;
         const atOld = was0?.readAt ?? (oldModel?.fullDetail ? FULL_READ : LIGHT_READ);
-        const readNew: DetailRead | null = oldModel ? readOf(prepared.full ?? prepared.parts, budget, prepared.solids) : null;
+        const readNew: DetailRead | null = oldModel ? readHere(prepared, budget) : null;
         const reads = new Map<number, DetailRead>((was0?.reads ?? []).map((r) => [r.at, r]));
-        if (oldModel) reads.set(atOld, readOf(oldModel.full ?? oldModel.parts, atOld, oldModel.solids));
+        if (oldModel) reads.set(atOld, readHere(oldModel, atOld));
         const mapOf = (at: number): ReadonlyMap<number, readonly number[]> | null => {
           const r = reads.get(at);
           return r && readNew ? detailMap(r, readNew) : null;
         };
         const carryMap = oldModel ? mapOf(atOld) : null;
+        // the way back too, for the changes made after it (`foldHome`): not on the first of them
+        if (readNew && carryMap) detailMap(readNew, reads.get(atOld)!);
         const keptNames = opts.partNames ?? (opts.keepHistory ? oldModel?.partNames : undefined);
         if (!prepared.partNames?.length && keptNames?.length) {
           prepared.partNames = keptNames.map((n) => ({ name: n.name, bodies: carryMap ? mapBodies(carryMap, n.bodies) : [...n.bodies] })).filter((n) => n.bodies.length);
@@ -1806,7 +1812,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   /** a Mechanisms change; Turret to Double turret and back also looks for the launcher's rows again
    *  (`launcherSwitch`): they land on the same undo step, unless the launcher was switched back meanwhile */
   const editSpec = (patch: Partial<RobotSpec>): void => {
-    const sw = built ? launcherSwitch(game, built.spec, { ...built.spec, ...patch }, motion, doc?.setup.removedRows) : null;
+    const sw = built ? launcherSwitch(game, built.spec, { ...built.spec, ...patch }, motion, doc?.setup.removedRows, doc?.setup.foundMotion?.motion) : null;
     update((d) => specDoc(d, patch, sw?.twin), { label: COPY.edits.mechanisms, key: `spec:${Object.keys(patch).sort().join()}` });
     // carried rows wait for a search already: it is asked with the new count (`seekFound`)
     if (!sw || draftRef.current?.doc.carry) return;
@@ -1820,6 +1826,11 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
           const rows = carryAims(withLauncherRows(sw.kept, live.motion), rememberAims(aimMemo.current, motion0 ?? []));
           return { ...d, setup: landed(d, rows, free, x, live.hood) };
         }, 'auto'),
+      // it failed for this build: not looked for a second time by itself, and nothing waits for it
+      failed: (d) => {
+        followed.current = { model, build: buildKey(d) };
+        setGaveUp(buildKey(d));
+      },
     });
   };
   /** Add on the Moving parts step (`addMotionRow`): a ramp on a BIOBUZZ build whose intake is not a ramp makes it
