@@ -87,7 +87,7 @@ import {
   BB_TURRET_PITCH_SLEW,
   BB_TURRET_SLEW,
 } from './config';
-import { bbAutoSorts, bbIntakeAccepts, bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbRampOnEdge, bbTurretFor } from './mechs';
+import { bbAutoSorts, bbIntakeAccepts, bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbRampOnEdge, bbTurretFor, type BbLauncherSpec } from './mechs';
 import { approach } from '../../math';
 import { EDGE_ANGLE } from './mounts';
 import {
@@ -1006,6 +1006,28 @@ function isNectarColour(c: string): boolean {
 }
 
 /**
+ * THE LIFO-TOP ELEMENT EXIT `which` IS FED, or `undefined` when that exit has nothing to fire.
+ *
+ * For a single turret and a dumper `bbTurretFor` answers 0 for every colour, so this is the hopper's
+ * top. For a DOUBLE it is the top POLLEN for turret 0 and the top NECTAR for turret 1 — two feeds off
+ * one hopper, which is what lets both fire on one beat.
+ *
+ * NEVER AN OPPONENT NECTAR THE SORTER IS THROWING BACK (`nectarReject.ts`). On a `reverse` or
+ * `passthrough` build that element is in the reject path, not the feed, so the launcher fires past it.
+ * A build with no sorter launches whatever is on top, the opponent's NECTAR included: shooting it away
+ * is one of the two ways its driver has to get rid of it.
+ */
+export function bbFedElement(r: RobotState, launcher: BbLauncherSpec, which: 0 | 1): RobotState['hopper'][number] | undefined {
+  const sorts = bbAutoSorts(r.spec);
+  for (let i = r.hopper.length - 1; i >= 0; i--) {
+    const c = r.hopper[i];
+    if (sorts && isNectarColour(c) && c !== r.alliance) continue;
+    if (bbTurretFor(launcher, isNectarColour(c)) === which) return c;
+  }
+  return undefined;
+}
+
+/**
  * WHAT STAGE 5b WORKED OUT ABOUT A SHOT, handed to `bbLaunch` in the same tick.
  *
  * Carried as a local, never as a `RobotState` field: it is read one stage after it is written,
@@ -1088,29 +1110,7 @@ export function bbLaunch(world: World, r: RobotState, cmd: RobotCommand, enabled
   const dumper = launcher.kind === 'dumper';
   /** the exits this launcher has: both turrets of a double, one for everything else. */
   const exits: readonly (0 | 1)[] = launcher.kind === 'twinturret' ? [0, 1] : [0];
-  /**
-   * THE LIFO-TOP ELEMENT `which` IS FED, or `undefined` when that exit has nothing to fire.
-   *
-   * For a single turret and a dumper `bbTurretFor` answers 0 for every colour, so this is the
-   * hopper's top and every line below is what it always was. For a DOUBLE it is the top POLLEN
-   * for turret 0 and the top NECTAR for turret 1 — two feeds off one hopper, which is what lets
-   * both fire on one beat.
-   */
-  /**
-   * ...AND NEVER AN OPPONENT NECTAR THE SORTER IS THROWING BACK (`nectarReject.ts`). On a `reverse` or
-   * `passthrough` build that element is in the reject path, not the feed, so the launcher fires
-   * past it. A build with no sorter launches whatever is on top, the opponent's NECTAR included:
-   * shooting it away is one of the two ways its driver has to get rid of it.
-   */
-  const sorts = bbAutoSorts(r.spec);
-  const feed = (which: 0 | 1): (typeof r.hopper)[number] | undefined => {
-    for (let i = r.hopper.length - 1; i >= 0; i--) {
-      const c = r.hopper[i];
-      if (sorts && isNectarColour(c) && c !== r.alliance) continue;
-      if (bbTurretFor(launcher, isNectarColour(c)) === which) return c;
-    }
-    return undefined;
-  };
+  const feed = (which: 0 | 1): (typeof r.hopper)[number] | undefined => bbFedElement(r, launcher, which);
   // A ZENITH AUTO'S SHOT (`cmd.bbFireUnaimed`, set only by the auto seat once aiming has had its
   // time) is released like aim assist off: the team's robot runs its own `shootAll` and fires
   // whether or not it would land. `SIM_PATCH` 9; no earlier replay carries the bit.

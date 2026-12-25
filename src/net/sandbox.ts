@@ -16,7 +16,9 @@
 export const SANDBOX_CAP = 'sandbox';
 
 /** a replay container that holds a sandbox robot is stamped with this and no other, so a build that
- *  cannot play one refuses it as `'future'` rather than re-simulating the wrong robot */
+ *  cannot play one refuses it as `'future'` rather than re-simulating the wrong robot. So is one that
+ *  holds a STANDARD robot such a build would rewrite (`olderBuildRewrites`, `src/sim/standard.ts`), so
+ *  the stamp alone does not say there is a sandbox robot in it: `replayHasSandbox` asks the setups. */
 export const REPLAY_FORMAT_SANDBOX = 6;
 
 /** does this spec (anything shaped like one, typically straight off the wire) carry sandbox settings? */
@@ -39,11 +41,12 @@ export function setupsHaveSandbox(setups: readonly { spec?: unknown }[] | null |
   return !!setups && setups.some((s) => isSandboxSpec(s?.spec));
 }
 
-/** does this replay container (raw or sanitised) hold a sandbox robot, by its setups or its stamp? */
+/** does this replay container (raw or sanitised) hold a sandbox robot? By its setups and never its stamp:
+ *  a ranked, record or practice replay of a standard robot can be stamped `REPLAY_FORMAT_SANDBOX` too */
 export function replayHasSandbox(replay: unknown): boolean {
   if (typeof replay !== 'object' || replay === null) return false;
-  const r = replay as { format?: unknown; setups?: unknown };
-  return r.format === REPLAY_FORMAT_SANDBOX || (Array.isArray(r.setups) && setupsHaveSandbox(r.setups as { spec?: unknown }[]));
+  const { setups } = replay as { setups?: unknown };
+  return Array.isArray(setups) && setupsHaveSandbox(setups as { spec?: unknown }[]);
 }
 
 export function hasSandboxCap(caps: readonly string[] | undefined): boolean {

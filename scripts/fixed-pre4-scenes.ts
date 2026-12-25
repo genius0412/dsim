@@ -9,7 +9,7 @@ import { TURRET_OFFSET_FRAC, SIM_DT } from '../src/config';
 import { createWorld, DEFAULT_SPEC, coerceSpec } from '../src/sim/spawn';
 import { step } from '../src/sim/world';
 import { goalCenter, goalFaceNormal } from '../src/sim/field';
-import { ROBOT_PRESETS } from '../src/config';
+import { DECODE_KIT_HOOD_DEG, ROBOT_PRESETS } from '../src/config';
 import { worldHash } from '../src/net/checksum';
 import { createBiobuzzWorld } from '../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../src/games/biobuzz/step';
@@ -102,7 +102,8 @@ function bbScene(patch: number | undefined, physics: '2d' | '3d', spec: Partial<
 export async function pre4Pins(patch: number | undefined): Promise<Record<string, string>> {
   await initPhysics();
   await initPhysics3d();
-  const kit = ROBOT_PRESETS.find((p) => p.name === 'StarterBot')!;
+  // the kit's own hood and wheel, which its card carried when these were pinned
+  const kit: RobotSpec = { ...ROBOT_PRESETS.find((p) => p.name === 'StarterBot')!, hoodDeg: DECODE_KIT_HOOD_DEG, flywheel: { mode: 'fixed', rpm: [2411], wheelMm: 96, feedS: 0.2 } };
   const tw = coerceSpec({ ...DEFAULT_SPEC, ...ROBOT_PRESETS[0], launcher: 'fixed', hoodDeg: kit.hoodDeg, flywheel: kit.flywheel } as RobotSpec);
   return {
     decodeKit: decodeScene(patch, kit, { yawErr: 0.5 }),

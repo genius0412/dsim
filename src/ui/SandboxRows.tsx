@@ -6,6 +6,7 @@ import { driveTuneFields, mechTuneFields } from '../robotImport/ui/tuneFields';
 import { SANDBOX_SHOT_LABELS } from './labelData';
 import { OptRow } from './OptRow';
 import { rangeFill } from './rangeFill';
+import { keepSandbox, sandboxKeptFor } from './sandboxKept';
 
 /**
  * THE SANDBOX ROBOT'S CONTROLS (`RobotSpec.sandbox`, `src/sim/sandbox.ts`). One switch at the top of the
@@ -14,9 +15,6 @@ import { rangeFill } from './rangeFill';
  */
 
 type SetSpec = (patch: Partial<RobotSpec>) => void;
-
-/** what a robot had as a sandbox one, per game, so switching to Standard and back loses nothing this visit */
-const kept = new Map<GameId, Pick<RobotSpec, 'sandbox' | 'massLb' | 'flywheel'>>();
 
 export function RobotKindRow({ spec, game, setSpec }: { spec: RobotSpec; game: GameId; setSpec: SetSpec }) {
   return (
@@ -29,9 +27,9 @@ export function RobotKindRow({ spec, game, setSpec }: { spec: RobotSpec; game: G
         { v: 'sandbox', t: 'Sandbox', d: 'More settings, to match your real robot. Practice and custom rooms' },
       ]}
       onPick={(k) => {
-        if (k === 'sandbox' && !spec.sandbox) setSpec(kept.get(game) ?? { sandbox: { shot: 'backspin' } });
+        if (k === 'sandbox' && !spec.sandbox) setSpec(sandboxKeptFor(game, spec) ?? { sandbox: { shot: 'backspin' } });
         else if (k === 'standard' && spec.sandbox) {
-          kept.set(game, { sandbox: spec.sandbox, massLb: spec.massLb, flywheel: spec.flywheel });
+          keepSandbox(game, spec);
           setSpec({ sandbox: undefined });
         }
       }}

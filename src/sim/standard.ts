@@ -37,6 +37,18 @@ export function standardizeSpec(spec: RobotSpec, game?: GameId): RobotSpec {
   return out;
 }
 
+/**
+ * WOULD A BUILD FROM BEFORE 2026-12-25 REWRITE ONE OF THESE ROBOTS? Its coercer drops `rampEdge`, so a
+ * two-ended intake goes back to a ramp at each end, and it bolts the kit's one-speed wheel onto a fixed
+ * launcher that has none. Either way its re-simulation is a different match, so a replay of one is
+ * stamped with the format such a build refuses (`REPLAY_FORMAT_SANDBOX`) instead of being played wrong.
+ * BIOBUZZ only: DECODE's fixed launcher without a wheel, and all of Chain Reaction, read the same there.
+ */
+export function olderBuildRewrites(game: GameId, setups: readonly { spec: RobotSpec }[]): boolean {
+  if (game !== 'biobuzz') return false;
+  return setups.some(({ spec }) => bbRampEdgeOf(spec) !== null || (spec.flywheel === undefined && bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).kind === 'fixed'));
+}
+
 function standardBiobuzz(spec: RobotSpec): RobotSpec {
   let out = spec;
   const mech = spec.bbMech;

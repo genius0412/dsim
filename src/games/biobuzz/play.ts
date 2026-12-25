@@ -1,6 +1,6 @@
 import type { Alliance, Artifact, RobotCommand, RobotSpec, RobotState, Vec2, World } from '../../types';
 import * as C from '../../config';
-import { clamp, dcos, dsin, hyp, nextRandom, rot, wrapAngle, datan2 } from '../../math';
+import { clamp, dcos, dsin, hyp, nextRandom, rot, wrapAngle } from '../../math';
 import { solveArtifacts, type SweepFrom } from '../../sim/physicsEngine';
 import { simModuleFor } from '../sim';
 import { stepGroundBall } from '../../sim/physics';
@@ -63,11 +63,12 @@ import {
   bbFixedTilts,
   bbFootprint,
   bbTurretOnTarget,
+  bbFedElement,
   bbTurretSolution,
   mouthAxes,
 } from './robot';
 import { type BiobuzzState, type ScoreTarget, type Vec3 } from './state';
-import { shotSpin, spinStep, turretStopTurn } from '../../sim/sandbox';
+import { shotSpin, spinStep, turretStopTurn, turretTravel } from '../../sim/sandbox';
 import { flyExitSpeed, flyStep } from '../../sim/flywheel';
 import { fixedAimTurn } from '../../sim/aimTurn';
 
@@ -1610,23 +1611,60 @@ export function bbAimAssist(
   cmd: RobotCommand,
   enabled: boolean,
 ): number | null {
-  if (!enabled || !cmd.fire || !r.aimAssist) return null;
+  if (!enabled || !r.aimAssist) return null;
+  if (r.spec.sandbox?.turret && bbIsTurreted(bbLauncherOf(r.spec, BB_HOOD_DEFAULT_DEG))) {
+    // the target stage 5b puts the turret on: a held PASS wins over fire there, so it does here
+    return cmd.fire || cmd.bbPass ? bbTurretStopAssist(r, bbAimTarget(world, r, !!cmd.bbPass)) : null;
+  }
+  if (!cmd.fire) return null;
   // a replay recorded before `SIM_PATCH` 4 keeps the fixed launcher's old aim: led by the muzzle's
   // spin velocity too, and the dumper's P-controller dead-banded at `BB_FIXED_AIM_TOL_PRE4`
   const pre4 = !C.simPatchAtLeast(world, 4);
   const target = bbAimTarget(world, r);
   const want = bbAimHeading(r, target, pre4);
-  if (want === null) {
-    // turreted: the turret does this, unless it has stops (a sandbox robot's) and the cell is past one
-    if (!r.spec.sandbox?.turret) return null;
-    const past = turretStopTurn(r.spec, r.heading, datan2(target.pos.y - r.pos.y, target.pos.x - r.pos.x));
-    return past === 0 ? null : fixedAimTurn(r, past);
-  }
+  if (want === null) return null; // turreted: the turret does this
   const err = wrapAngle(want - r.heading);
   const fixed = bbLauncherOf(r.spec, BB_HOOD_DEFAULT_DEG).kind === 'fixed';
   if (fixed && !pre4) return fixedAimTurn(r, err);
   if (Math.abs(err) < (fixed ? BB_FIXED_AIM_TOL_PRE4 : BB_AIM_TOL)) return 0; // lined up — hold still rather than hunt
   return clamp(err * BB_AIM_GAIN, -1, 1);
+}
+
+/**
+ * THE TURN FOR A TURRET WITH STOPS (a sandbox robot's): enough to bring the target inside its travel, or
+ * `null` when it is there already and the heading is the driver's.
+ *
+ * The yaw asked about is the turret's OWN solution (`bbTurretSolution`), not the bearing from the chassis
+ * centre. The two differ by the turret's offset and by the lead. Standing still that is worth little (over
+ * a grid of mounts, stops and distances the two score the same); driving past, about one shot in eight.
+ *
+ * A DOUBLE turret has two solutions and one chassis. Only a turret with something to fire is asked (both
+ * when the hopper is empty), and where the travel holds both the turn is to the middle of the pair. Where
+ * it cannot hold both, turret 0's is the answer until turret 0 is empty, never one and then the other.
+ */
+function bbTurretStopAssist(r: RobotState, target: ScoreTarget): number | null {
+  const travel = turretTravel(r.spec);
+  if (!travel) return null;
+  const launcher = bbLauncherOf(r.spec, BB_HOOD_DEFAULT_DEG);
+  const loaded = (which: 0 | 1): boolean => bbFedElement(r, launcher, which) !== undefined;
+  // for the chassis STANDING on its heading: led by the spin of its own turn as well, the answer moves
+  // against the turn and the robot hunts (what `pre4` was, for a fixed launcher)
+  const still: RobotState = { ...r, angVel: 0 };
+  const a = bbTurretSolution(still, target, 0);
+  const b = bbTurretSolution(still, target, 1); // null on a single turret
+  const first = b && loaded(1) && !loaded(0) ? b : a;
+  if (!first) return null;
+  let yaw = first.yaw;
+  let spread = 0;
+  if (a && b && loaded(0) === loaded(1)) {
+    const apart = wrapAngle(b.yaw - a.yaw) / 2;
+    if (Math.abs(apart) <= travel.half) {
+      yaw = a.yaw + apart;
+      spread = Math.abs(apart);
+    }
+  }
+  const past = turretStopTurn(r.spec, r.heading, yaw, spread);
+  return past === 0 ? null : fixedAimTurn(r, past);
 }
 
 /** the two DECODE-only exemption sets `solveArtifacts` takes, empty for BIOBUZZ and shared

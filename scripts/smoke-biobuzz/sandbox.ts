@@ -1,4 +1,4 @@
-import type { RobotSpec, SandboxShot, World } from '../../src/types';
+import type { Artifact, RobotSpec, SandboxShot, World } from '../../src/types';
 import { GRAVITY, SIM_DT } from '../../src/config';
 import { dcos, dsin, wrapAngle } from '../../src/math';
 import { coerceSpec, DEFAULT_ASSISTS, DEFAULT_SPEC } from '../../src/sim/spawn';
@@ -15,8 +15,9 @@ import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { hiveCellTarget } from '../../src/games/biobuzz/elements';
 import { bbFixedBand } from '../../src/games/biobuzz/play';
-import { bbFixedTilts, bbSolveHood } from '../../src/games/biobuzz/robot';
+import { bbFixedTilts, bbSolveHood, bbTurretSolution } from '../../src/games/biobuzz/robot';
 import { bbRampEdgeOf } from '../../src/games/biobuzz/mechs';
+import { createFullPredictor } from '../../src/games/biobuzz/sim3d/predict';
 import { BB_LAUNCH_SPEED_MAX } from '../../src/games/biobuzz/config';
 import { type Check, bbCoerce, cmd, setup } from './harness';
 
@@ -226,6 +227,93 @@ export function sandboxChecks(check: Check): void {
     const hold = chain(true);
     const auto = chain(false);
     check('turret Chain Reaction: past its stop, held fire turns the robot and shoots; auto fire does neither', hold.fired >= 3 && hold.turned > 60 && auto.fired === 0 && auto.turned < 5, J({ hold, auto }));
+  }
+
+  // ---- the chassis turns to what the TURRET is on, in every aim: fire, a pass, two turrets ----------
+  {
+    type Aim = { d: number; heading: number; fire?: boolean; pass?: boolean; hop?: Artifact['color'][]; assist?: boolean; drive?: readonly [number, number]; ticks?: number };
+    /** `d` in out from the north cell, buttons held: what it fired, how far it turned, how often the turn
+     *  reversed, and at the end how many degrees turret 1 of a double is off (0 on a single) */
+    const hold = (spec: Partial<RobotSpec>, o: Aim): { fired: number; turned: number; flips: number; off: number } => {
+      const w = createBiobuzzWorld('match', 3, [setup(0, 'blue', spec)], undefined, '2d');
+      w.balls = w.balls.filter((b) => b.state.kind === 'held');
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 100;
+      const r = w.robots[0];
+      r.aimAssist = o.assist ?? true;
+      if (o.hop) {
+        r.hopper = o.hop.slice() as typeof r.hopper;
+        w.balls.forEach((b, i) => (b.color = o.hop![i]));
+      }
+      const t = hiveCellTarget('blue', 'north');
+      r.pos = { x: t.pos.x - 20 * (o.drive?.[0] ?? 0), y: t.pos.y + o.d };
+      r.heading = o.heading * DEG;
+      r.turretHeading = clampTurretYaw(r.spec, r.heading, r.heading);
+      const start = r.hopper.length;
+      const cmds = new Map([[0, cmd({ fire: o.fire ?? false, bbPass: o.pass ?? false, driveX: o.drive?.[0] ?? 0, driveY: o.drive?.[1] ?? 0 })]]);
+      let turned = 0;
+      let flips = 0;
+      let way = 0;
+      for (let k = 0; k < (o.ticks ?? 300) && r.hopper.length > 0; k++) {
+        biobuzzStep(w, SIM_DT, cmds);
+        turned += Math.abs(r.angVel) * SIM_DT;
+        const s = Math.abs(r.angVel) > 0.05 ? Math.sign(r.angVel) : 0;
+        if (s && way && s !== way) flips++;
+        if (s) way = s;
+      }
+      return { fired: start - r.hopper.length, turned: turned / DEG, flips, off: Math.abs(turretStopTurn(r.spec, r.heading, bbTurretSolution(r, t, 1)?.yaw ?? r.heading)) / DEG };
+    };
+    const at = (kind: string, mount: string, face: number, stop: number, mount2?: string): Partial<RobotSpec> => ({
+      bbMech: { launcher: { kind, mount, hoodDeg: 75, ...(mount2 ? { mount2 } : {}) }, lift: null } as RobotSpec['bbMech'],
+      sandbox: { shot: 'backspin', turret: { face, left: stop, right: stop } },
+    });
+    // DRIVING PAST, with 5° of travel each way: the lead is in the turret's answer and not in the bearing from
+    // the chassis centre, which took 156 of these 576 shots. One pose proves little here (some lose a shot to
+    // the other), so it is the whole grid.
+    let past = 0;
+    for (const mount of ['left', 'center', 'frontleft']) for (const d of [28, 34, 42, 55]) for (const heading of [20, 110, 200, 290]) for (const drive of [[1, 0], [-1, 0], [0, 0.6]] as const)
+      past += hold(at('turret', mount, 45, 5), { d, heading, fire: true, drive, ticks: 90 }).fired;
+    check('turret stops: a robot driving past is turned to where its turret leads the shot, so it scores far more of them', past >= 240, `${past} of 576`);
+    const passes = (['left', 'center', 'back'] as const).map((m) => [hold(at('turret', m, 0, 45), { d: 40, heading: 90, pass: true }), hold(at('turret', m, 0, 45), { d: 40, heading: 90, pass: true, fire: true })]).flat();
+    check('turret stops: a pass point past the stop turns the robot too, and a pass held with fire turns it to the pass, as the turret is', passes.every((s) => s.fired === 4 && s.turned > 20), J(passes));
+    const twins = [at('twinturret', 'front', 0, 45, 'back'), at('twinturret', 'left', 90, 30, 'right'), at('twinturret', 'front', 0, 0, 'back')].flatMap((spec) =>
+      [20, 200].map((heading) => hold(spec, { d: 40, heading, fire: true, hop: ['blue', 'yellow', 'blue', 'yellow'] })));
+    check('turret stops: a double turret empties both kinds and the robot never turns back and forth between its two answers', twins.every((s) => s.fired === 4 && s.flips <= 1), J(twins));
+    const nectar = (['front', 'left'] as const).map((m) => hold(at('twinturret', m, 0, 0, m === 'front' ? 'back' : 'right'), { d: 26, heading: 20, fire: true, hop: ['blue', 'blue', 'blue', 'blue'] }));
+    check('turret stops: ...and with only NECTAR on board it turns to the NECTAR turret’s answer and stops there', nectar.every((s) => s.fired === 4 && s.flips === 0 && s.off < 3), J(nectar));
+    const off = hold(at('turret', 'center', 0, 45), { d: 40, heading: 90, pass: true, fire: true, assist: false });
+    const std = [hold(TURRET, { d: 40, heading: 90, fire: true, pass: true }), hold(FIXED, { d: 40, heading: 90, pass: true })];
+    check('turret stops: ...while aim assist off, a turret with no stops, and a pass held on a fixed launcher turn nothing', [off, ...std].every((s) => s.turned < 1), J([off, ...std]));
+  }
+
+  // ---- the shot in Balanced prediction --------------------------------------------------------------
+  {
+    const drift = (spin: number | undefined): number => {
+      const w = createBiobuzzWorld('match', 3, [setup(0, 'blue', TURRET)], undefined, '3d');
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 100;
+      const b = w.balls.find((x) => x.state.kind === 'held')!;
+      const r = w.robots[0];
+      r.hopper = r.hopper.slice(1);
+      r.pos = { x: 0, y: -50 };
+      w.balls = w.balls.filter((x) => x === b || x.state.kind === 'held');
+      b.state = { kind: 'flight', target: 'blue', ...(spin ? { spin } : {}) } as Artifact['state'];
+      b.pos = { x: -40, y: -50 };
+      b.z = 14;
+      b.vel = { x: 60, y: 60 };
+      b.vz = 170;
+      const p = createFullPredictor(w, 0);
+      p.reset(w, w.tick);
+      for (let k = 0; k < 20; k++) {
+        biobuzzStep(w, SIM_DT, new Map());
+        p.step(cmd({}));
+      }
+      const e = p.elements()?.find((x) => x.id === b.id);
+      p.dispose();
+      return e && b.state.kind === 'flight' ? Math.hypot(e.x - b.pos.x, e.y - b.pos.y, e.z - b.z!) : Infinity;
+    };
+    const runs = { back: drift(SANDBOX_SHOT_PHYSICS.backspin.spin), top: drift(SANDBOX_SHOT_PHYSICS.topspin.spin), none: drift(undefined) };
+    check('spin: Balanced prediction curves the shot as the room does, within 0.05 in over 20 ticks', Object.values(runs).every((x) => x < 0.05), J(runs));
   }
 
   // ---- measured numbers ----------------------------------------------------------------------------

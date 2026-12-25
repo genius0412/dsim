@@ -33653,7 +33653,7 @@ const dumperSetup = (): RobotSetup => {
     /onReset\(newPlayerSettings\(\)\)/.test(rdG('src/ui/Account.tsx')));
   const menu = rdG('src/ui/Menu.tsx');
   check('importer gate/client: the robot page reads no library and draws no Imported robots row where the importer is closed',
-    /const importerOn = importerEnabled\(\);\n  const library = useLibrary\(settings\.game, importerOn\);/.test(menu) && /\{importerOn && \(\s*<ImportedRow/.test(menu));
+    /const importerOn = importerEnabled\(\);\n  const library = useLibrary\(settings\.game, importerOn\);/.test(menu) && /\{importerOn && !standardOnly && \(\s*<ImportedRow/.test(menu));
   const lobby = rdG('src/ui/Lobby.tsx');
   check('importer gate/client: the custom room reads no library and offers no imported cards where the importer is closed',
     /useLibrary\(settings\.game, importerOn\)/.test(lobby) && /\{importerOn && importOk === true && !isRecord/.test(lobby));
@@ -33894,6 +33894,168 @@ const dumperSetup = (): RobotSetup => {
     check('settings keep: ...and one changed there stands as the older build sent it',
       keepSandboxFromOlderClient(stored, { ...sent, spec: { ...older(stored.spec), driveRpm: 211 }, savedRobots: [] }).spec !== stored.spec);
   }
+}
+
+// WHAT AN OLDER BUILD DOES TO A 2026-12-25 ROBOT: its settings save, and a replay it is handed
+{
+  const { keepSandboxFromOlderClient } = await import('../src/net/settingsKeep');
+  const { replayStaysLocal } = await import('../src/net/unranked');
+  const { coercePlayerSpec } = await import('../src/settings');
+  const { BB_FIXED_FLY_DEFAULT } = await import('../src/games/biobuzz/config');
+  const mech = (kind: string, intake?: unknown): Partial<RobotSpec> => ({ bbMech: { launcher: { kind, mount: 'front', hoodDeg: 68 }, lift: null, ...(intake ? { intake } : {}) } as RobotSpec['bbMech'] });
+  const bb = (s: Partial<RobotSpec>): RobotSpec => coercePlayerSpec({ ...DEFAULT_SPEC, ...s }, undefined, 'biobuzz');
+  const plainTurret = bb(mech('turret'));
+  const fixedStd = bb(mech('fixed'));
+  const fixedSb = bb({ ...mech('fixed'), sandbox: { shot: 'flat' } });
+  const rampBack = bb({ ...mech('turret', { kind: 'ramp', feed: 'mixed', rampEdge: 'back' }), intakeMount: 'frontback' });
+  const rampFront = bb({ ...mech('turret', { kind: 'ramp', feed: 'mixed' }), intakeMount: 'frontback' });
+  // the 7968d0d2 coercer, as measured: no `sandbox`, no `rampEdge`, the kit's wheel on a wheel-less fixed launcher
+  const older = (s: RobotSpec): RobotSpec => {
+    const o = JSON.parse(JSON.stringify(s)) as RobotSpec;
+    delete o.sandbox;
+    if (o.bbMech?.intake) delete o.bbMech.intake.rampEdge;
+    if (o.bbMech?.launcher?.kind === 'fixed' && !o.flywheel) o.flywheel = { ...BB_FIXED_FLY_DEFAULT };
+    return o;
+  };
+  const save = (st: RobotSpec, edit: Partial<RobotSpec> = {}, last?: RobotSpec) => {
+    const stored = { game: 'biobuzz', spec: st, savedRobots: [st], ...(last ? { lastStandardSpec: last } : {}) };
+    const sent = { game: 'biobuzz', spec: { ...older(st), ...edit }, savedRobots: [older(st)], ...(last ? { lastStandardSpec: older(last) } : {}) };
+    return { stored, sent, out: keepSandboxFromOlderClient(stored, sent) as unknown as { spec: RobotSpec; savedRobots: RobotSpec[]; lastStandardSpec?: RobotSpec } };
+  };
+  {
+    const k = save(fixedSb);
+    check('settings keep: a sandbox fixed shooter that solves its own speed comes back whole, though the older build put a wheel on it',
+      k.out.spec === k.stored.spec && k.out.savedRobots[0] === k.stored.savedRobots[0], JSON.stringify(k.out.spec.flywheel));
+    const r = save(rampBack);
+    check('settings keep: a standard robot’s ramp stays at the end it was put on, active and saved',
+      r.stored.spec.bbMech?.intake?.rampEdge === 'back' && r.out.spec === r.stored.spec && r.out.savedRobots[0] === r.stored.savedRobots[0]);
+    const e = save(rampBack, { massLb: rampBack.massLb + 2 });
+    check('settings keep: ...and a standard robot whose mass was changed there stands as sent', e.out.spec === e.sent.spec);
+    const l = save(rampBack, { driveRpm: 211 }, rampBack);
+    check('settings keep: ...and the last standard robot is kept on its own', l.out.spec === l.sent.spec && l.out.lastStandardSpec === l.stored.lastStandardSpec);
+    const p = save(plainTurret);
+    check('settings keep: ...and a robot with none of it changes nothing', keepSandboxFromOlderClient(p.stored, p.sent) === (p.sent as unknown));
+  }
+  {
+    const rec = (game: 'biobuzz' | 'decode', spec: RobotSpec, runLength?: 'auto'): Replay =>
+      new ReplayRecorder(5, [{ id: 0, alliance: 'blue', spec, assists: { ...DEFAULT_ASSISTS }, startIndex: 0 }], 'match', game, '2d', runLength).finish();
+    const dk = coercePlayerSpec(ROBOT_PRESETS.find((p) => p.name === 'StarterBot')!, undefined, 'decode');
+    check('replay format: a standard BIOBUZZ robot an older build would rewrite is stamped 6, an AUTO-only run included',
+      rec('biobuzz', fixedStd).format === 6 && rec('biobuzz', rampBack).format === 6 && rec('biobuzz', rampFront).format === 6 && rec('biobuzz', fixedStd, 'auto').format === 6 && rec('biobuzz', fixedStd, 'auto').runLength === 'auto');
+    check('replay format: ...and every robot it reads the same keeps the format it had',
+      rec('biobuzz', plainTurret).format === 2 && rec('biobuzz', plainTurret, 'auto').format === 5 && rec('decode', dk).format === 2 &&
+        rec('biobuzz', { ...fixedStd, flywheel: { ...BB_FIXED_FLY_DEFAULT } }).format === 2);
+    // played for real, then through the doors an upload and a viewer go through
+    const setups: RobotSetup[] = [{ id: 0, alliance: 'blue', spec: fixedStd, assists: { ...DEFAULT_ASSISTS }, startIndex: 0 }];
+    const w = simModuleFor('biobuzz').createWorld('match', 5, setups);
+    const recorder = new ReplayRecorder(5, setups, 'match', 'biobuzz');
+    for (let k = 0; k < 90; k++) {
+      const cmds = new Map([[0, { driveX: 51 / 127, driveY: 25 / 127, rotate: 38 / 127, leftDrive: 0, rightDrive: 0, intake: false, fire: k > 40 } as RobotCommand]]);
+      simModuleFor('biobuzz').step(w, 1 / 60, cmds);
+      recorder.record(w.tick, cmds);
+    }
+    const sent = JSON.parse(JSON.stringify(recorder.finish())) as Replay;
+    const back = sanitizeReplay(sent, 'biobuzz');
+    check('replay format: the stamp does not make it a sandbox run: it uploads, is kept as sent and plays on this build',
+      sent.format === 6 && !replayStaysLocal(sent) && back?.format === 6 && back.setups[0].spec.flywheel === undefined && replayRefusal(back, back.balanceVersion, back.sim ?? 0) === null);
+    const p = new ReplayPlayer(back!);
+    while (!p.done) p.stepOnce();
+    check('replay format: ...to the same world it was recorded from', worldHash(p.world) === worldHash(w), JSON.stringify([p.world.tick, w.tick]));
+    check('replay format: ...while a real sandbox run still stays on this device', replayStaysLocal(rec('biobuzz', fixedSb)));
+  }
+}
+
+/**
+ * A ROBOT REFUSED IN A STRATEGY WINDOW IS NOT A CANCELLED MATCH. The room refused the patch and carried on;
+ * the client took the `error` for the end, closed the socket, and the player was charged a dodge.
+ */
+{
+  const { ROBOT_REFUSED_CODE, isRobotRefusal, isUnrankedSpec } = await import('../src/net/unranked');
+  const SB = await import('../src/net/sandbox');
+  const IM = await import('../src/net/imported');
+  const sb = coerceSpec({ ...DEFAULT_SPEC, name: 'Bench', sandbox: { shot: 'topspin' } });
+  {
+    const got: Record<string, ServerMsg[]> = { a: [], b: [] };
+    const room = new Room('iad-sbref', () => {}, { kind: 'versus', imports: true });
+    room.applyPending({
+      code: 'iad-sbref', hostRegion: 'iad', mode: '1v1', seed: 9, ranked: true,
+      roster: (['a', 'b'] as const).map((n, i) => ({ userId: 'u-' + n, name: n, teamName: 'T', teamNumber: 1, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS }, startIndex: 0, alliance: i ? 'blue' as const : 'red' as const, introElo: 1200 })),
+    });
+    for (const n of ['a', 'b'] as const) {
+      room.add({
+        id: n, send: (m) => got[n].push(m), connected: true, disconnectAt: 0, caps: [...CLIENT_CAPS], userId: 'u-' + n,
+        player: { clientId: n, name: n, teamName: 'T', teamNumber: 1, alliance: n === 'a' ? 'red' : 'blue', startIndex: 0, ready: false, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+      });
+    }
+    room.maybeStartRanked();
+    const phase = (): string => (room as unknown as { phase: string }).phase;
+    const opened = phase() === 'strategy' && got.a.some((m) => m.t === 'strategyStart');
+    room.onMessage('a', { t: 'update', patch: { spec: sb } });
+    const errs = got.a.filter((m) => m.t === 'error') as Extract<ServerMsg, { t: 'error' }>[];
+    const seat = (room as unknown as { clients: Map<string, Client> }).clients.get('a');
+    check('robot refused: a ranked window turns a sandbox robot down with its own code, keeps the seat and its robot, and stays open',
+      opened && errs.length === 1 && errs[0].code === ROBOT_REFUSED_CODE && errs[0].message === SB.SANDBOX_REFUSED_HERE && phase() === 'strategy' && !!seat && !isUnrankedSpec(seat.player.spec) && got.b.every((m) => m.t !== 'error'),
+      JSON.stringify({ opened, errs, phase: phase() }));
+    check('robot refused: ...and the client reads it as that, with the code or from a server that sends the sentence alone',
+      errs.length === 1 && isRobotRefusal(errs[0].message, errs[0].code) && isRobotRefusal(errs[0].message));
+    room.stop();
+  }
+  const said = [...Object.entries(SB), ...Object.entries(IM)].filter(([k, v]) => /^(SANDBOX|IMPORT)_/.test(k) && typeof v === 'string' && /^Couldn’t (use|join)/.test(v)).map(([, v]) => v as string);
+  check('robot refused: every sentence a patch can be refused with is one', said.length >= 9 && said.every((s) => isRobotRefusal(s)), String(said.length));
+  // ...and nothing else a room says is: each literal message in the room, the two cancellations included
+  const roomSays = [...readFileSync('server/room.ts', 'utf8').matchAll(/['`]([A-Z][^'`\n]{12,}[.!])['`]/g)].map((m) => m[1]);
+  check('robot refused: no other sentence a room sends is one', roomSays.length > 10 && roomSays.some((s) => /cancel/i.test(s)) && !roomSays.some((s) => isRobotRefusal(s)), JSON.stringify([roomSays.length, roomSays.filter((s) => isRobotRefusal(s))]));
+  const rd = (f: string): string => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  const mm = rd('src/ui/Matchmaking.tsx');
+  check('robot refused: no error handler in the ranked screen ends a match without asking',
+    !/on\('error', (strategyCancelled|parkedEnd|\(msg\) =>)/.test(mm) && (mm.match(/on\('error', roomError\)/g) ?? []).length === 2 && (mm.match(/!onlyMyRobot\(msg, code\)/g) ?? []).length === 2 && /roomError\(msg, code\);/.test(mm) &&
+      /if \(windowOpen && isRobotRefusal\(msg, code\)\) return/.test(rd('src/ui/CompMatchPlay.tsx')));
+
+  const { strategyPicks } = await import('../src/settings');
+  const std = coerceSettings({ game: 'decode' });
+  const plain = { ...std.spec, name: 'Plainbot', driveRpm: 300 };
+  const names = (st: typeof std): string => strategyPicks(st).map((r) => r.name).join();
+  const both = { ...std, savedRobots: [plain, { ...sb, name: 'Benchbot' }] };
+  check('robot refused: the window lists saved standard robots and never a sandbox one, whichever kind is active',
+    names(both) === 'Plainbot' && names({ ...both, spec: sb, lastStandardSpec: std.spec }) === `${std.spec.name},Plainbot`, JSON.stringify([names(both), names({ ...both, spec: sb, lastStandardSpec: std.spec })]));
+  // the two components read `import.meta.env`, which only the browser build has, so these three are read
+  const ms = rd('src/ui/MatchStrategy.tsx');
+  const menu = rd('src/ui/Menu.tsx');
+  check('robot refused: ...and the builder it opens has no Robot type row, no import row and no sandbox robot to load',
+    /<Menu settings=\{settings\} onChange=\{onBuilderChange\} standardOnly \/>/.test(ms) && /\{!standardOnly && <RobotKindRow /.test(menu) && /\{importerOn && !standardOnly && \(/.test(menu) && /savedRobots\.map\(\(r, i\) => canLoad\(r\) && \(/.test(menu));
+  check('robot refused: ...and a robot leaves the window from one place, after the check that it is a standard one',
+    (ms.match(/lobby\.update\(\{ spec/g) ?? []).length === 1 && /const pickSpec = \(spec: RobotSpec\): void => \{\s*if \(isUnrankedSpec\(spec\)\) return;/.test(ms) && /const onBuilderChange = [\s\S]{0,260}?if \(isUnrankedSpec\(next\.spec\)\) return /.test(ms));
+}
+
+// A LOADED ROBOT GOES THROUGH THE LIVE DOOR, and sandbox numbers stay with the robot they were set on
+{
+  const { coercePlayerSpec } = await import('../src/settings');
+  const { keepSandbox, carrySandboxKept, sandboxKeptFor } = await import('../src/ui/sandboxKept');
+  const card = ROBOT_PRESETS.find((p) => p.name === 'StarterBot')!;
+  const live = coercePlayerSpec(card, undefined, 'decode');
+  check('presets: the DECODE StarterBot card carries no set hood or wheel, so loading it changes nothing and it reads as selected',
+    card.launcher === 'fixed' && card.hoodDeg === undefined && card.flywheel === undefined && live.launcher === 'fixed' && live.massLb === card.massLb && live.length === card.length && live.width === card.width && live.driveRpm === card.driveRpm);
+  const src = readFileSync('src/ui/Menu.tsx', 'utf8').replace(/\r\n/g, '\n');
+  check('presets: every robot the builder and the Play strip load is coerced as an edited one is',
+    /const applySpec = \(next: RobotSpec\) => putSpec\(coercePlayerSpec\(next, undefined, settings\.game\)\);/.test(src) &&
+      /const applySpec = \(raw: RobotSpec\) => \{\s*const next = coercePlayerSpec\(raw, undefined, settings\.game\);/.test(src));
+  check('presets: ...and New robot too', /return p \? coercePlayerSpec\(\{ \.\.\.p, name: who\.name/.test(src));
+
+  const a = coerceSpec({ ...DEFAULT_SPEC, name: 'A', massLb: 9, sandbox: { shot: 'topspin' } });
+  const edit = (s: RobotSpec, patch: Partial<RobotSpec>): RobotSpec => {
+    const next = coercePlayerSpec({ ...s, ...patch }, undefined, 'decode');
+    carrySandboxKept('decode', s, next);
+    return next;
+  };
+  keepSandbox('decode', a);
+  const a1 = edit(a, { sandbox: undefined });
+  const a2 = edit(a1, { driveRpm: 300 });
+  check('sandbox kept: Standard and back gives the robot its own numbers again, edits in between and a settings round trip included',
+    a1.sandbox === undefined && sandboxKeptFor('decode', a2)?.massLb === 9 && sandboxKeptFor('decode', JSON.parse(JSON.stringify(a2)) as RobotSpec)?.sandbox?.shot === 'topspin');
+  const b = coercePlayerSpec({ ...ROBOT_PRESETS[2], name: a2.name }, undefined, 'decode');
+  const b1 = edit(b, { driveRpm: 310 });
+  check('sandbox kept: a robot loaded in between never gets them, whatever its name, nor does another game’s',
+    sandboxKeptFor('decode', b) === undefined && sandboxKeptFor('decode', b1) === undefined && sandboxKeptFor('biobuzz', a2) === undefined);
 }
 
 /**
@@ -42217,9 +42379,9 @@ function fxPinRun(phase: 'auto' | 'teleop'): string {
   check('fixed shooter: …and through AUTO', got === FX_PINS.auto, got);
 }
 
-/** the DECODE kit card */
+/** the DECODE kit robot on the kit's own hood and wheel: the numbers its card carried until 2026-12-25 */
 function fxKit(): RobotSpec {
-  return ROBOT_PRESETS.find((p) => p.name === 'StarterBot')!;
+  return { ...ROBOT_PRESETS.find((p) => p.name === 'StarterBot')!, hoodDeg: DECODE_KIT_HOOD_DEG, flywheel: { mode: 'fixed', rpm: [2411], wheelMm: 96, feedS: 0.2 } };
 }
 /** a one-robot DECODE world, teleop, robot 0 placed so its MUZZLE is `d` in from the blue goal's
  * centroid along the face normal, facing the goal `yawErr` off; fire held (or not) for `ticks`.
@@ -49048,7 +49210,7 @@ function fxImportFixed(): RobotSpec {
       /const refusal = importAdmission\(r\.importState\(\), \{\s*imported: isImportedSpec\(msg\.player\?\.spec\),[\s\S]{0,300}?send\(importErrorFrame\(refusal\)\)/.test(idx));
     check('imports/public: Room.add, vetImportedPatch and reattach send theirs through importErrorFrame',
       /imported: isImportedSpec\(client\.player\.spec\),[\s\S]{0,200}?client\.send\(importErrorFrame\(refusal\)\)/.test(rm) &&
-        /importAdmission\(this\.importState\(c\.id\), \{ imported: isImportedSpec\(sent\), sandbox: isSandboxSpec\(sent\), caps: c\.caps, id: importIdOf\(sent\) \}\);\s*if \(!refusal\) return rawPatch;\s*c\.send\(importErrorFrame\(refusal\)\)/.test(rm) &&
+        /importAdmission\(this\.importState\(c\.id\), \{ imported: isImportedSpec\(sent\), sandbox: isSandboxSpec\(sent\), caps: c\.caps, id: importIdOf\(sent\) \}\);\s*if \(!refusal\) return rawPatch;[\s\S]{0,300}?c\.send\(\{ code: ROBOT_REFUSED_CODE, \.\.\.importErrorFrame\(refusal\) \}\)/.test(rm) &&
         /importAdmission\(this\.importState\(\), \{ imported: false, caps \}\);\s*if \(refusal\) \{\s*send\(importErrorFrame\(refusal\)\)/.test(rm) &&
         !/\{ t: 'error', message: refusal \}/.test(rm));
   }

@@ -83,7 +83,7 @@ import {
   type ImportRoomState,
 } from '../src/net/imported';
 import { hasSandboxCap, isSandboxSpec, setupsHaveSandbox, stripSandbox } from '../src/net/sandbox';
-import { isUnrankedSpec } from '../src/net/unranked';
+import { isUnrankedSpec, ROBOT_REFUSED_CODE } from '../src/net/unranked';
 import { standardizeSpec } from '../src/sim/standard';
 import { VisualRelay } from './importVisuals';
 import { stripUnentitledCosmetics } from '../src/cosmetics';
@@ -2745,7 +2745,9 @@ export class Room {
     if (!isUnrankedSpec(sent)) return rawPatch;
     const refusal = importAdmission(this.importState(c.id), { imported: isImportedSpec(sent), sandbox: isSandboxSpec(sent), caps: c.caps, id: importIdOf(sent) });
     if (!refusal) return rawPatch;
-    c.send(importErrorFrame(refusal)); // the host's "Not allowed" carries its code
+    // the host's "Not allowed" carries its code; any other refusal of a patch says it is only that, so a
+    // strategy window does not read it as its match being cancelled (`isRobotRefusal`)
+    c.send({ code: ROBOT_REFUSED_CODE, ...importErrorFrame(refusal) });
     // the team fields ride the spec when one is sent, so they go with it
     const rest = { ...(rawPatch as Record<string, unknown>) };
     delete rest.spec;

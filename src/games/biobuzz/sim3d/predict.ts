@@ -7,6 +7,7 @@ import { shoveMass } from '../../../sim/drivetrain';
 import { robotExtents, robotHullWorld, squareUpTurnsWalls } from '../../../sim/physics';
 import { polySatGap, rotatedPolyBounds } from '../../../sim/imported';
 import { dcos, dsin } from '../../../math';
+import { spinStep } from '../../../sim/sandbox';
 import {
   BB3_CCD_SPEED,
   BB3_CHASSIS_TOP_Z,
@@ -518,7 +519,7 @@ export function createFullPredictor(world: World, localRobotId: number): Predict
   /** the near elements, plus the RADIUS each body was built with — the readback subtracts it to
    *  get back to `Artifact.z` (the sphere's BOTTOM), the same way the chassis readback subtracts
    *  the half-height it added. */
-  const elements = new Map<number, { body: InstanceType<Rapier3d['RigidBody']>; r: number }>();
+  const elements = new Map<number, { body: InstanceType<Rapier3d['RigidBody']>; r: number; spin: number }>();
   let tick = 0;
   let disposed = false;
 
@@ -646,7 +647,7 @@ export function createFullPredictor(world: World, localRobotId: number): Predict
            * the authority last had it, because this client has no business predicting it.
            */
           const seated = b.state.kind === 'element';
-          elements.set(b.id, { body: makeElementBody(RAPIER, world3d, b, seated), r: b.r ?? BB_POLLEN_R });
+          elements.set(b.id, { body: makeElementBody(RAPIER, world3d, b, seated), r: b.r ?? BB_POLLEN_R, spin: b.state.kind === 'flight' ? (b.state.spin ?? 0) : 0 });
         }
       }
     },
@@ -693,6 +694,14 @@ export function createFullPredictor(world: World, localRobotId: number): Predict
         const rate = t.dHeading / SIM_DT;
         body.setAngvel({ x: 0, y: 0, z: body.angvel().z + t.dAngVel + rate }, true);
         if (rate !== 0) squareRate.set(id, rate);
+      }
+      // a sandbox robot's shot curves here as it does on the authority (`step3d` stage 4b)
+      for (const e of elements.values()) {
+        if (!e.spin) continue;
+        const ev = e.body.linvel();
+        const flat = { x: ev.x, y: ev.y };
+        const vz = spinStep(flat, ev.z, e.spin, SIM_DT);
+        e.body.setLinvel({ x: flat.x, y: flat.y, z: vz }, true);
       }
       world3d.step();
       const t = localBody.translation();

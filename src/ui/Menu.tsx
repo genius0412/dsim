@@ -47,6 +47,8 @@ import { rangeFill } from './rangeFill';
 import { flywheelEq } from '../sim/flywheelSpec';
 import { sameSandbox } from '../sim/sandbox';
 import { RobotKindRow, SandboxTuneRows } from './SandboxRows';
+import { carrySandboxKept } from './sandboxKept';
+import { isUnrankedSpec } from '../net/unranked';
 import { starPoints } from '../render/drawRobot';
 
 /** does the current spec exactly match a preset? (value compare) */
@@ -106,6 +108,9 @@ interface Props {
   onImport?: (id?: string) => void;
   /** to the Play page with this robot */
   onPlay?: () => void;
+  /** opened over a match that takes a standard robot only (`MatchStrategy`): no Robot type row, and no
+   *  saved sandbox or imported robot to load */
+  standardOnly?: boolean;
 }
 
 /**
@@ -441,19 +446,23 @@ function CosmeticsRows({
  * identity stay in Account. Matches start from `ModeSelect` — there is
  * deliberately no "start match" here.
  */
-export function Menu({ settings, onChange, onImport, onPlay }: Props) {
+export function Menu({ settings, onChange, onImport, onPlay, standardOnly = false }: Props) {
   const set = (patch: Partial<GameSettings>) => onChange({ ...settings, ...patch });
   // Apply a fully-formed spec. ASSISTS RIDE THE ROBOT, so the ACTIVE assists always
   // re-mirror from the incoming spec — loading a preset or a saved robot (or switching
   // games, via switchGame) brings that robot's own drive frame + automation with it.
   // Used by the drivetrain buttons, the intake/slider edits (via setSpec), and loads.
-  const applySpec = (next: RobotSpec) => {
+  const putSpec = (next: RobotSpec) => {
     onChange({
       ...settings,
       spec: next,
       assists: coerceAssists(next.assists, PLAYER_ASSISTS),
     });
   };
+  // A LOADED robot (a preset, a saved robot, an import) goes through the same door as an edited one
+  // (`coercePlayerSpec`). A preset card is a literal, and one carrying a number a standard robot may
+  // not have would play by it until the first edit took it off.
+  const applySpec = (next: RobotSpec) => putSpec(coercePlayerSpec(next, undefined, settings.game));
   // any spec edit RE-CLAMPS all coupled values (mass floor moves with drivetrain +
   // flywheel inertia; rpm ceiling with drivetrain; length with the intake preset)
   const setSpec = (patch: Partial<GameSettings['spec']>) => {
@@ -469,18 +478,17 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
       name: merged.name,
       teamName: merged.teamName,
     };
-    applySpec(next);
+    carrySandboxKept(settings.game, settings.spec, next);
+    putSpec(next); // not `applySpec`: that would trim the text mid-keystroke
   };
   // an assist edit writes ONTO THE ROBOT (`spec.assists`) and mirrors to the active
   // `assists`, so the choice is saved with the build — it rides saved-robot slots, the
   // per-game loadout, and account sync, instead of being a separate global preference.
   const setAssist = (patch: Partial<GameSettings['assists']>) => {
     const merged = { ...settings.assists, ...patch };
-    onChange({
-      ...settings,
-      spec: { ...settings.spec, assists: merged },
-      assists: merged,
-    });
+    const spec = { ...settings.spec, assists: merged };
+    carrySandboxKept(settings.game, settings.spec, spec);
+    onChange({ ...settings, spec, assists: merged });
   };
 
   const spec = settings.spec;
@@ -576,6 +584,7 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
 
   // ---- the player's SAVED robot library (their own full robots, up to 3) ----
   const savedRobots = settings.savedRobots;
+  const canLoad = (r: RobotSpec): boolean => !standardOnly || !isUnrankedSpec(r);
   const alreadySaved = savedRobots.some((r) => sameRobot(spec, r));
   const onSlot = spec.imported ? -1 : savedRobots.findIndex((r) => sameRobot(spec, r));
   if (onSlot >= 0) editingSaved.set(settings.game, onSlot);
@@ -710,7 +719,7 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
             {/* ONE CARD SYSTEM for both rows (`RobotCard`): a name, a team when there is one, and
                 one build line. `.robots` is an auto-FILL grid, so a lone saved robot is one card
                 wide, the width of a preset, instead of a slab across the whole panel. */}
-            {savedRobots.length > 0 && (
+            {savedRobots.some(canLoad) && (
               <div className="ds-field">
                 <span className="cap">
                   Your robots{' '}
@@ -719,7 +728,7 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
                   </span>
                 </span>
                 <div className="ds-opts robots">
-                  {savedRobots.map((r, i) => (
+                  {savedRobots.map((r, i) => canLoad(r) && (
                     <RobotCard
                       key={i}
                       spec={r}
@@ -748,7 +757,7 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
 
             {/* IMPORTED ROBOTS: here wherever the importer is open, because it is where an import
                 starts. Empty, it is the "Import a robot" card alone. */}
-            {importerOn && (
+            {importerOn && !standardOnly && (
               <ImportedRow
                 view={library}
                 activeId={importedEntry?.id ?? importedId}
@@ -906,7 +915,7 @@ export function Menu({ settings, onChange, onImport, onPlay }: Props) {
                 </label>
               </div>
 
-              <RobotKindRow spec={spec} game={settings.game} setSpec={setSpec} />
+              {!standardOnly && <RobotKindRow spec={spec} game={settings.game} setSpec={setSpec} />}
 
               {/* ONE SUBSYSTEM PER BLOCK. Each mechanism's picker sits with the sliders that
                   tune THAT mechanism (catapult range/yaw under Catalyst, RPM under Drivetrain,
@@ -1142,7 +1151,7 @@ export function startNewRobot(settings: GameSettings, onChange: (s: GameSettings
 function presetBuildFor(settings: GameSettings, who: RobotSpec = settings.spec): RobotSpec | null {
   const mod = moduleFor(settings.game);
   const p = (mod.presets ? mod.presets.list : settings.game === 'decode' ? ROBOT_PRESETS : CHAIN_PRESETS)[0];
-  return p ? { ...p, name: who.name, teamName: who.teamName, teamNumber: who.teamNumber } : null;
+  return p ? coercePlayerSpec({ ...p, name: who.name, teamName: who.teamName, teamNumber: who.teamNumber }, undefined, settings.game) : null;
 }
 
 /**
@@ -1170,7 +1179,10 @@ export function RobotStrip({
   onEdit: () => void;
 }) {
   const spec = settings.spec;
-  const applySpec = (next: RobotSpec) => onChange({ ...settings, spec: next, assists: coerceAssists(next.assists, PLAYER_ASSISTS) });
+  const applySpec = (raw: RobotSpec) => {
+    const next = coercePlayerSpec(raw, undefined, settings.game);
+    onChange({ ...settings, spec: next, assists: coerceAssists(next.assists, PLAYER_ASSISTS) });
+  };
   const mod = moduleFor(settings.game);
   const isDecode = settings.game === 'decode';
   const Preview = mod.Preview;

@@ -32,6 +32,7 @@ import { OptRow, ToggleRow } from './OptRow';
 import { formatLabel, type PendingChallenge } from './challenge';
 import { clearStagedMatch, loadStagedMatch, saveStagedMatch } from '../net/stagedMatch';
 import { standardRobotFor } from '../settings';
+import { isRobotRefusal } from '../net/unranked';
 import { authClient, authEnabled } from '../lib/authClient';
 
 /**
@@ -249,6 +250,8 @@ export function Matchmaking({
   const foundRef = useRef(false);
   const assignedRoomRef = useRef<string | null>(null);
   const strategyRef = useRef<ParkedStrategy | null>(null);
+  /** the last robot the room turned down (`roomError`); a new object each time, so each one shows */
+  const [robotRefused, setRobotRefused] = useState<{ msg: string } | null>(null);
   /** `lobbyRef` holds the MATCH ROOM's socket (our seat), not the matchmaker's */
   const joinedRef = useRef(false);
   /** the CURRENT player info, for the sockets that outlive this render. A parked socket joins
@@ -345,7 +348,9 @@ export function Matchmaking({
           found: true,
         });
       });
-      lobby.on('error', (msg) => updateQueue({ error: msg }));
+      lobby.on('error', (msg, code) => {
+        if (!onlyMyRobot(msg, code)) updateQueue({ error: msg });
+      });
       lobby.on('closed', () => updateQueue({ error: 'Lost connection to the game server.' }));
       parkQueue(parkedState(lobby, false));
       return;
@@ -477,7 +482,7 @@ export function Matchmaking({
       });
       lobby.on('dodgeVerdict', (yours, others) => setDodge({ yours, others }));
       lobby.on('standingLock', (until, score) => { setLock({ until, score }); setSearching(false); });
-      lobby.on('error', (msg) => strategyCancelled(msg));
+      lobby.on('error', roomError);
       lobby.on('closed', () => {
         if (!startedRef.current && !assigningRef.current)
           setError('Lost connection to the game server.');
@@ -639,6 +644,7 @@ export function Matchmaking({
       // is a match the player cannot ready up for and is then billed for missing.
       foundRef.current = true;
       setFound(true);
+      setRobotRefused(null);
       strategyRef.current = {
         deadline, yourRobotId, mode: m, intros, players: lobby.players, myClientId: lobby.clientId,
       };
@@ -672,7 +678,7 @@ export function Matchmaking({
       });
       lobby.on('dodgeVerdict', (yours, others) => setDodge({ yours, others }));
       lobby.on('standingLock', (until, score) => { setLock({ until, score }); setSearching(false); });
-      lobby.on('error', (msg) => strategyCancelled(msg));
+      lobby.on('error', roomError);
       lobby.on('closed', () => {
         if (!startedRef.current) strategyCancelled('Lost connection to the match server.');
       });
@@ -700,14 +706,16 @@ export function Matchmaking({
       matchFound();
       updateQueue({ start: m, found: true });
     });
-    // every error a staged room sends ends the match, so the way back and the socket go with it
+    // every error a staged room sends ends the match (but a refused robot: `onlyMyRobot`), so the way back and the socket go with it
     // (`strategyCancelled` is the live twin); the adopting screen shows the error
     const parkedEnd = (msg: string): void => {
       clearStagedMatch();
       lobby.dispose();
       updateQueue({ error: msg });
     };
-    lobby.on('error', parkedEnd);
+    lobby.on('error', (msg, code) => {
+      if (!onlyMyRobot(msg, code)) parkedEnd(msg);
+    });
     lobby.on('closed', () => parkedEnd('Lost connection to the match server.'));
   };
 
@@ -761,6 +769,17 @@ export function Matchmaking({
       return;
     }
     updateQueue({ lobby, assignedRoom: room, joined: true, found: true });
+  };
+
+  /** the room turned down a robot this seat asked for in its open strategy window, and nothing else
+   *  happened: the seat, its robot and the match stand (`isRobotRefusal`) */
+  const onlyMyRobot = (msg: string, code?: string): boolean => !!strategyRef.current && isRobotRefusal(msg, code);
+
+  /** an `error` on a socket this screen is watching: shown in the window when it is only about the robot,
+   *  else the end of the match */
+  const roomError = (msg: string, code?: string): void => {
+    if (onlyMyRobot(msg, code)) setRobotRefused({ msg });
+    else strategyCancelled(msg);
   };
 
   /** a cancel/close arrived (deadline lapsed, opponent left): drop the strategy
@@ -956,7 +975,7 @@ export function Matchmaking({
     lobby.on('dodgeVerdict', (yours, others) => setDodge({ yours, others }));
     lobby.on('standingLock', (until, score) => { setLock({ until, score }); setSearching(false); });
     lobby.on('error', (msg, code) => {
-      strategyCancelled(msg);
+      roomError(msg, code);
       if (code === 'email_unverified' || /verify your email/i.test(msg)) setUnverified(true);
     });
     lobby.on('closed', () => {
@@ -1093,6 +1112,7 @@ export function Matchmaking({
         intros={strategy.intros}
         settings={settings}
         onSettingsChange={onSettingsChange}
+        robotRefused={robotRefused}
         onLeave={() => {
           // LEAVING IS LEAVING. Forget the match FIRST: otherwise `teardown` parks the seat
           // (it is a live room socket now) and the takeover drags the player straight back

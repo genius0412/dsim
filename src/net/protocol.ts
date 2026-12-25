@@ -1310,7 +1310,13 @@ export type ErrorCode =
    * client can act on it: reconnect on a NEW socket with its last standard robot. Never re-send
    * `join` on the refused socket. Older servers send no code (their sentence differs too).
    */
-  | 'imports_off';
+  | 'imports_off'
+  /**
+   * An `update` patch asked for a robot this room does not take (`ROBOT_REFUSED_CODE`). The seat is
+   * untouched and keeps the robot it had; nothing about the room or its match ended. Older servers
+   * send the sentence alone, so a client asks `isRobotRefusal`, never the code by itself.
+   */
+  | 'robot_refused';
 
 export type ServerMsg =
   /**

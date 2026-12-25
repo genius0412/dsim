@@ -3316,13 +3316,13 @@ export const ROBOT_PRESETS: readonly RobotSpec[] = [
    *  · drive: skid-steer, two 312-rpm gearmotors (19.2:1) on 96-mm wheels, two driven and two
    *    omni ⇒ `tank`; `driveRpm` = π·(96/25.4)·312/60 = 61.7 in/s ÷ (`SPEED_PER_RPM` 0.20367 ·
    *    1.06 tank) = 286, the BIOBUZZ kit card's own conversion.
-   *  · launcher: no turret — the robot turns to aim ⇒ `launcher: 'fixed'`. One 1:1 motor
-   *    (6000 rpm, 28 PPR) driving two 96-mm wheels at LAUNCHER_TARGET_VELOCITY 1125 ticks/s =
-   *    2411 rpm, at any range ⇒ flywheel `fixed` [2411], 96 mm. The feeder (two continuous
-   *    servos) runs FEED_TIME 0.20 s a shot, and only above LAUNCHER_MIN_VELOCITY 1075
-   *    (`FLY_FEED_MIN_FRAC`).
-   *  · hood: fixed polycarbonate ramps; the guide exits at 90° (measured on the CAD), flown at the
-   *    effective `DECODE_KIT_HOOD_DEG` (see there: the flight stage has no spin).
+   *  · launcher: no turret — the robot turns to aim ⇒ `launcher: 'fixed'`, and that is all the card
+   *    says. The kit itself runs one 1:1 motor (6000 rpm, 28 PPR) and two 96-mm wheels at
+   *    LAUNCHER_TARGET_VELOCITY 1125 ticks/s = 2411 rpm at any range, with a 0.20-s feed, under fixed
+   *    polycarbonate ramps (`DECODE_KIT_HOOD_DEG`). Until 2026-12-25 the card carried those numbers.
+   *    A standard robot's launcher solves its own hood and wheel speed (`standardizeSpec` strips both),
+   *    so a card that kept them never read as selected, and drove by them until the next edit. They are a
+   *    sandbox robot's to set.
    *  · INTAKE: none — the human player loads it by hand in the LOADING ZONE (`intake: 'none'`,
    *    `handLoad`, G432). The launcher end is the robot's front: its autonomous starts with that
    *    end against the goal.
@@ -3333,7 +3333,7 @@ export const ROBOT_PRESETS: readonly RobotSpec[] = [
    *    the card sits ON the floor, with `flywheelInertia` 0 to keep it there.
    *  · RELEASE POINT: a standard fixed launcher releases at the turret's point (a sixth of the
    *    length behind the centre, `LAUNCH_HEIGHT` 12 in); the kit's is 13.0 in up and 3.2 in behind
-   *    its front. The effective hood is calibrated from the sim's point.
+   *    its front.
    *  · Width 16 is APPROX (the skid-steer's CAD file is cut off at the source; the mecanum
    *    variant's 17.8 in is across its wider wheels).
    */
@@ -3341,8 +3341,7 @@ export const ROBOT_PRESETS: readonly RobotSpec[] = [
     name: 'StarterBot', teamName: 'Kit robot · tank', teamNumber: 0,
     length: 17, width: 16, intake: 'none', massLb: 22, drivetrain: 'tank',
     driveRpm: 286, flywheelInertia: 0, canSort: false, assists: PRESET_ASSISTS,
-    launcher: 'fixed', hoodDeg: DECODE_KIT_HOOD_DEG,
-    flywheel: { mode: 'fixed', rpm: [2411], wheelMm: 96, feedS: 0.2 },
+    launcher: 'fixed',
   },
 ] as const;
 

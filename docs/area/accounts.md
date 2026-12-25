@@ -639,7 +639,9 @@ gets the stored `zeroPower` back on the active robot, the last standard robot an
 robot (paired by position) that came back as the stored one minus the field
 (`keepZeroPowerFromOlderClient`); `carriesNew` lists it too, so a build with no caps at all keeps it.
 A fourth, `sandbox` (2026-12-25), keeps a sandbox robot the same way (`keepSandboxFromOlderClient`),
-compared without its mass, which an older build puts back inside the standard floor.
+compared without its mass, which an older build puts back inside the standard floor. The same rule undoes
+the two other things that build does to a robot: it drops an intake's `rampEdge`, and it bolts the kit's
+wheel (`BB_FIXED_FLY_DEFAULT`) onto a BIOBUZZ fixed launcher that has none.
 ⚠️ **PRODUCTION'S BUILD SAVES TO THE SAME ROW** (2026-11-18). Production's `main` sends no caps, and
 its `coerceSettings` drops everything newer than it: `runLength`, `communityToasts`, `pace`,
 `paceReplays`, `audio.volume.penalty`, `bindings.modes`, `pad.turnCurve`, `pad.sticks`, the binds of

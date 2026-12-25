@@ -929,7 +929,8 @@ clamping (`DSIM_SCROLL_PAD=0` turns it off). A full `npm run shiftaudit` include
 
 `src/ui/Configure.tsx` routes five keys at `/configure/<key>`. ⚠️ **ROBOT IS CONFIGURE'S FIRST SECTION** (owner, 2026-11-01: "The robot configure menu feels like it should be in configure"; it was a Play page without the sub-nav from 2026-10-13). It is in the sub-nav (hint "Build, save & import" where the importer is open, "Presets, build, intake" where it is closed: `robotHint`), a bare `/configure` opens it, its trail is Configure's, and the importer's up is Configure. Home's Configure keycap reads "Robot, controls & settings". The builder also carries a way back in its hero, **Play with this robot** (`onPlay`), beside the bar's sections. **Save changes** updates the saved robot being edited (`editingSaved`, the slot last on, forgotten on another kind of pick), with **Save as new** beside it: Save used to add a copy every time, so with three saved an edit could not be saved at all. Leaving a match lands on **Play**, not Home (`exitGame`; a test drive and a competition match keep their own returns). Play still picks the robot (the strip) and opens the builder (Edit, New robot). **Robot type** (Standard / Sandbox, `RobotKindRow`) is the first row of the
 Build panel; Sandbox adds rows to the blocks already there (`src/ui/SandboxRows.tsx`) and a Measured numbers
-block at the end, never a page of its own, and Standard and back restores what was set. A new sandbox control
+block at the end, never a page of its own, and Standard and back restores what was set
+for that robot and no other (`src/ui/sandboxKept.ts`). A new sandbox control
 goes in the block of the mechanism it belongs to, and a standard robot never shows it. **The ARRAY is the order on
 screen; the KEYS are shipped URLs** (`audio` is Audio and Visual), so reordering must never
 rename one. Order is task order — Robot, Controls, Audio and Visual, Graphics, Network:

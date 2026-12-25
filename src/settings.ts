@@ -365,6 +365,11 @@ export function standardRobotChoices(s: GameSettings): RobotSpec[] {
   return out;
 }
 
+/** what a strategy window that takes a standard robot only lists (`MatchStrategy`): the saved standard
+ *  robots, or with an import or a sandbox robot active, everything that could stand in for it */
+export const strategyPicks = (s: GameSettings): RobotSpec[] =>
+  isUnrankedSpec(s.spec) ? standardRobotChoices(s) : s.savedRobots.filter((r) => !isUnrankedSpec(r));
+
 /**
  * THE ROBOT TO PLAY WHERE ONLY A STANDARD ONE IS ALLOWED (ranked, record runs, a custom room on a server
  * without imports): the active robot when it is standard, else the last standard one, else a saved

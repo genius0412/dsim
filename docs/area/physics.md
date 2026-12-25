@@ -375,7 +375,12 @@ Rules that bind:
 - **No `SIM_PATCH` bump**: everything is on the spec and absent on every robot that existed before.
 - **A turret with stops gets the chassis's help** (`turretStopTurn`, each game's aim assist): held fire on a
   goal past a stop turns the robot until the turret reaches it. Without it a DECODE robot at its default
-  start, facing away from its goal with ±90° of turret, held its shot for ever and nothing said why.
+  start, facing away from its goal with ±90° of turret, held its shot for ever and nothing said why. In
+  BIOBUZZ it turns to what the turret is on (`bbTurretStopAssist`): a held pass before fire, the turret's own
+  led solution rather than the chassis centre's bearing (standing still they score the same; driving past, the
+  centre's lost about one shot in eight), and for a double turret one answer, never two in turn.
+- **A Balanced client predicts the shot itself** (`createFullPredictor`), so it calls `spinStep` too: without it
+  a spun shot was drawn 1.7 in off after 20 ticks.
 - Where one may play, its capability and its replay format: netcode.md, SANDBOX ROBOTS.
 
 ## Robot spec, builder, and drive feel

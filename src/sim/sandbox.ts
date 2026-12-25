@@ -174,13 +174,15 @@ const TURRET_STOP_MARGIN = (4 * Math.PI) / 180;
  * already inside the travel, and always 0 for a continuous turret. While the driver holds fire on a goal
  * past a stop, each game's aim assist turns the robot by this much, as it does for a fixed launcher:
  * otherwise the robot holds its shot and nothing says why. Inside the travel the heading is the driver's.
+ * `spread` keeps that much of the travel free on each side of `yaw`, for two turrets aiming either side of it.
  */
-export function turretStopTurn(spec: RobotSpec, heading: number, yaw: number): number {
+export function turretStopTurn(spec: RobotSpec, heading: number, yaw: number, spread = 0): number {
   const tr = turretTravel(spec);
   if (!tr) return 0;
   const at = wrapAngle(yaw - heading - tr.mid);
-  if (Math.abs(at) <= tr.half) return 0;
-  return Math.sign(at) * (Math.abs(at) - Math.max(tr.half - TURRET_STOP_MARGIN, 0));
+  const half = tr.half - spread;
+  if (Math.abs(at) <= half) return 0;
+  return Math.sign(at) * (Math.abs(at) - Math.max(half - TURRET_STOP_MARGIN, 0));
 }
 
 // ---- the coercer --------------------------------------------------------------------------------------

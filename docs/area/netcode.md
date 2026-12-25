@@ -493,7 +493,15 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
     Public room starts with it off. The wire name stayed.
   - Its measured numbers (`sandbox.tune`) DO play in a room, where an import's tuning is stripped: they are part
     of the robot every seat is sent.
-  - A replay is format 6 and stays on the device (`replayStaysLocal`).
+  - A replay is format 6 and stays on the device (`replayStaysLocal`). ⚠️ **6 does not mean sandbox**: a
+    STANDARD BIOBUZZ robot an older build would rewrite (`olderBuildRewrites`: a fixed launcher with no set
+    wheel, a ramp at one end of two) is stamped 6 too, so that build refuses it instead of playing it wrong.
+    Those are ranked, recorded and uploaded as ever, so ask the setups (`replayHasSandbox`), never the stamp.
+  - ⚠️ **A refused robot PATCH is not a cancelled match.** It is an `error` like every other, and the strategy
+    window closed the socket on it, which charged the player a dodge. The refusal carries `robot_refused` and a
+    client asks `isRobotRefusal` (the code, or the sentence from a server that sends none), only once its
+    window is open: the same sentence before that is a refused join. The window offers standard robots only
+    (`strategyPicks`, the builder's `standardOnly`).
 - ⚠️ **IMPORTED ROBOTS GO PUBLIC: THE SERVER HALF (`'imports2'`, 2026-11-26).** ⚠️ **A SERVER CHANGE, it needs a deploy.** Still ALPHA ONLY (above): this is what has to be true on every machine BEFORE the flip adds `'stable'` to `IMPORTER_CHANNELS`, and it is correct with the importer closed (production today) and open. The server enforces every rule here; the client only avoids asking for what will be refused. Nothing is per tick (`costprobe` bytes unchanged).
   - **`'imports2'` is a SERVER cap only**, and `advertisedCaps` keeps it on a CLOSED server too: `/api/presence` listing it (and lacking `robotImport`/`importVisuals`) is how the flip proves every region runs this code, closed. No client cap pairs it: every new server field is ignored by an older client, and every new client message is sent only to a server that advertises it.
   - **The wire, all additive:**

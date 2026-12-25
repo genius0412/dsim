@@ -44,6 +44,7 @@
  * DOM-free, no runtime imports beyond the game list and the bindings' action table: the server (`server/db/repo.ts`) and the smoke
  * suite read it, and the client reads the capability.
  */
+import { BB_FIXED_FLY_DEFAULT } from '../games/biobuzz/config';
 import { GAME_IDS, isGameId } from '../games/types';
 import type { GameId } from '../types';
 import { INTAKE_PRESETS, ROBOT_MAX_SIZE, ROBOT_MIN_WIDTH, SWERVE_MIN_WIDTH } from '../config';
@@ -117,7 +118,8 @@ function olderReading(stored: Obj): Obj {
   };
 }
 
-function deepEqual(a: unknown, b: unknown): boolean {
+/** same value; a key set to `undefined` counts as absent */
+export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
@@ -269,24 +271,35 @@ export function keepZeroPowerFromOlderClient(stored: unknown, incoming: Obj): Ob
 }
 
 /**
- * 7. **A sandbox robot** (`RobotSpec.sandbox`). A build that predates it (no `SETTINGS_KEEPS_SANDBOX`)
- * drops the field and puts the mass back inside its own floor, so that is how the stored robot is read
- * for the comparison: everything but `sandbox` and `massLb` (and an intake's ramp end, `rampEdge`, which
- * the same build added). The active robot and each saved one, paired by position, get the stored robot
- * back whole; any other difference is a real change and stands. Never mutates either argument.
+ * 7. **A sandbox robot, and the two things a standard robot gained with it** (`RobotSpec.sandbox`). A
+ * build that predates them (no `SETTINGS_KEEPS_SANDBOX`) rewrites a robot in four ways, and undoing
+ * them is how the stored robot is read for the comparison:
+ *  · it drops `sandbox`, and puts that robot's mass back inside its own floor;
+ *  · it drops an intake's ramp end (`rampEdge`), so a ramp chosen for the back came back on the front;
+ *  · it puts the kit's wheel (`BB_FIXED_FLY_DEFAULT`) on a BIOBUZZ fixed launcher that has none. The
+ *    live doors take it off a standard robot again, but a sandbox one would keep it.
+ * The active robot, the last standard one and each saved one (paired by position) get the stored robot
+ * back whole. Any other difference is a real change and stands, a standard robot's mass included. Never
+ * mutates either argument.
  */
 export function keepSandboxFromOlderClient(stored: unknown, incoming: Obj): Obj {
   if (!isObj(stored)) return incoming;
   let out: Obj | null = null;
   const own = (): Obj => (out ??= { ...incoming, ...(isObj(incoming.loadouts) ? { loadouts: { ...incoming.loadouts } } : {}) });
   const inActive = activeGame(incoming);
-  const plain = (s: Obj): Obj => {
+  const rampEdgeOf = (s: Obj): unknown => (isObj(s.bbMech) && isObj(s.bbMech.intake) ? s.bbMech.intake.rampEdge : undefined);
+  const plain = (s: Obj, wasSandbox: boolean, kitWheel: boolean): Obj => {
     const m = s.bbMech;
     const bbMech = isObj(m) && isObj(m.intake) ? { ...m, intake: { ...m.intake, rampEdge: undefined } } : m;
-    return { ...s, sandbox: undefined, massLb: undefined, bbMech };
+    return { ...s, bbMech, ...(wasSandbox ? { sandbox: undefined, massLb: undefined } : {}), ...(kitWheel ? { flywheel: undefined } : {}) };
   };
-  const lost = (sent: unknown, st: unknown): boolean =>
-    isObj(st) && isObj(st.sandbox) && isObj(sent) && sent.sandbox === undefined && deepEqual(plain(sent), plain(st));
+  const lost = (sent: unknown, st: unknown): boolean => {
+    if (!isObj(st) || !isObj(sent) || sent.sandbox !== undefined || rampEdgeOf(sent) !== undefined) return false;
+    const sandbox = isObj(st.sandbox);
+    const kitWheel = st.flywheel === undefined && deepEqual(sent.flywheel, BB_FIXED_FLY_DEFAULT);
+    if (!sandbox && !kitWheel && rampEdgeOf(st) === undefined) return false; // it had nothing to lose
+    return deepEqual(plain(sent, sandbox, kitWheel), plain(st, sandbox, kitWheel));
+  };
   for (const g of GAME_IDS) {
     const st = sliceOf(stored, g);
     const sent = sliceOf(incoming, g);
@@ -295,7 +308,7 @@ export function keepSandboxFromOlderClient(stored: unknown, incoming: Obj): Obj 
     if (lost(sent.spec, st.spec)) {
       patch.spec = st.spec;
       if (st.lastStandardSpec !== undefined) patch.lastStandardSpec = st.lastStandardSpec;
-    }
+    } else if (lost(sent.lastStandardSpec, st.lastStandardSpec)) patch.lastStandardSpec = st.lastStandardSpec;
     const stSaved = st.savedRobots;
     if (Array.isArray(sent.savedRobots) && Array.isArray(stSaved) && sent.savedRobots.some((r, i) => lost(r, stSaved[i]))) {
       patch.savedRobots = sent.savedRobots.map((r, i) => (lost(r, stSaved[i]) ? stSaved[i] : r));
