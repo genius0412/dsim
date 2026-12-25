@@ -22,7 +22,7 @@ import {
   BB_DUMP_SEAT_PITCH,
   BB_LAUNCH_Z0,
 } from '../config';
-import { bbDeflectorRing } from '../deflector';
+import { bbDeflectorRing } from './renderDeflector';
 import { bbShooterEdgeOf, edgeGeom, type BbMountPos } from '../mounts';
 import { bbMarkDeck, bbShapeKey } from '../parts';
 import {

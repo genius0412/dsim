@@ -8,12 +8,12 @@
  * The BAY FRAME: the origin on the bore's axis at the top of the upper deck, x toward the wheel, z up.
  * `yaw` turns it into the robot's; `side` is the y its belt is on.
  */
-import type { RobotSpec } from '../../types';
-import { BB_FLYWHEEL_R, BB_HOOD_COMPRESSION, bbHead, bbUpperBody, bbUpperDeckZ, type BbHeadDims } from './config';
-import { bbIsTurreted, bbLauncherOf } from './mechs';
-import { turretLocal, turretRadius } from './mounts';
-import { bbChassisKeepOuts } from './parts';
-import { bbFixedAxisLocal, bbFixedFacing } from './robot';
+import type { RobotSpec } from '../../../types';
+import { BB_FLYWHEEL_R, BB_HOOD_COMPRESSION, bbHead, bbUpperBody, bbUpperDeckZ, type BbHeadDims } from '../config';
+import { bbIsTurreted, bbLauncherOf } from '../mechs';
+import { turretLocal, turretRadius } from '../mounts';
+import { bbChassisKeepOuts } from '../parts';
+import { bbFixedAxisLocal, bbFixedFacing } from '../robot';
 
 export interface BbBox {
   x0: number;

@@ -144,7 +144,7 @@ import {
   turretRadius,
   type BbMountPos,
 } from '../mounts';
-import type { BbDeflectorBay } from '../deflector';
+import type { BbDeflectorBay } from './renderDeflector';
 
 /**
  * BIOBUZZ 3D SCENE — generated robots (Day 1, `docs/biobuzz/plan-3d.md` §3.3, §4.2).
@@ -746,7 +746,7 @@ const WHEEL_LOD: Record<BbWheelDetail, {
  *
  * It may change what the outline does not depend on: edge breaks (`chamferBox`, `plateExtrude`,
  * `chamferRing`), steps round a curve (`TRUSS_SEGS`, `roundSeg`), and whether the parts bolted to the
- * plates and the full hub, pack and motors are drawn (`kitChassis.ts`, `renderBay.ts`). Every tier
+ * plates and the full hub, pack and motors are drawn (`renderKitChassis.ts`, `renderBay.ts`). Every tier
  * has the same plates, pockets, layout (`bbBodyLayout`) and colours.
  *
  * ⚠️ **`low` IS THE CHEAP BUILD, AND THE RENDER LANE PINS ITS COST** (`robot/lod`): a Low path is the
@@ -2534,7 +2534,7 @@ const bodySides = (spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
 /**
  * THE BODY: what is inside it as simple shapes, and on High its side plates (Low's are in the frame's
  * aluminium mesh, and the top plate is in its cosmetic one: `buildFrame`). High's kit replaces the
- * geometry of both (`kitChassis.ts`, `renderBay.ts`).
+ * geometry of both (`renderKitChassis.ts`, `renderBay.ts`).
  */
 export function buildBody(spec: RobotSpec, id: number, detail: BbWheelDetail, print: string = BB_PRINT): THREE.Mesh[] {
   const lay = bbBodyLayout(spec);
@@ -3090,7 +3090,7 @@ export function bbRobotSignOrientation(side: 1 | -1): THREE.Quaternion {
  * it on the same line the gearmotor and the second stage that passes an element up into the body. Where
  * everything stands, and how it moves, is `renderIntakeLay.ts`. This file draws Low's and Medium's plain
  * shapes of it (one painted mesh per part that moves on its own) and poses it; High's own geometry is
- * `kitIntake.ts`, in the bay's chunk, swapped into the same nodes.
+ * `renderKitIntake.ts`, in the bay's chunk, swapped into the same nodes.
  */
 
 /** ONE drawn roller: its node, turned about its own shaft */

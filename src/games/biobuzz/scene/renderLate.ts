@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { Alliance, ImportedRobot, RobotSpec, RobotState, World } from '../../../types';
 import { loadOptionalChunk } from '../../../optionalChunks';
 import type { BbHeadDims } from '../config';
-import type { BbDeflectorBay } from '../deflector';
+import type { BbDeflectorBay } from './renderDeflector';
 import type { BbWheelDetail } from './renderRobots';
 
 export interface ImportHooks {

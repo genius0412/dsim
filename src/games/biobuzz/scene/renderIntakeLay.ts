@@ -23,7 +23,7 @@ import { bbChassisKeepOuts } from '../parts';
 import { bbMouths } from '../robot';
 
 /**
- * THE INTAKE'S LAYOUT AND ITS POSES, as plain numbers: `renderRobots.ts` (Low), `kitIntake.ts` (High)
+ * THE INTAKE'S LAYOUT AND ITS POSES, as plain numbers: `renderRobots.ts` (Low), `renderKitIntake.ts` (High)
  * and the RENDER lane all read this.
  *
  * ONE MACHINE, after the 2026-27 robots: a STAGE (two side arms, the roller, a front bar or a guard

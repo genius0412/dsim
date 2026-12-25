@@ -34,7 +34,7 @@ import {
   polyPath,
   type BbPt,
 } from './renderRobots';
-import { beltLoop } from './kitChassis';
+import { beltLoop } from './renderKitChassis';
 import { brokenBox, brokenRing, motorCan, turnedPart, wheelPlate } from './renderKitShapes';
 import { dressRobot, paint, poseHeld, rod } from './renderKit';
 

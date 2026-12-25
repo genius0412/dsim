@@ -1,6 +1,6 @@
 /**
- * THE HIGH ROBOT'S BUILD KIT: what its three files share (`kitChassis.ts`, `renderKitShooter.ts`,
- * `kitIntake.ts`), and what a robot holds. Drawn on High, Ultra and Extreme only. Ships in the bay's lazy chunk
+ * THE HIGH ROBOT'S BUILD KIT: what its three files share (`renderKitChassis.ts`, `renderKitShooter.ts`,
+ * `renderKitIntake.ts`), and what a robot holds. Drawn on High, Ultra and Extreme only. Ships in the bay's lazy chunk
  * (`renderBay.ts` registers it), so Low and Medium neither download nor draw any of it.
  *
  * It works on a finished group: `deck` gives `buildFrame` the High deck, `dress` swaps the geometry
@@ -15,8 +15,8 @@ import { type BbElementGeometries, loadElementGeometries } from './renderElement
 import { dressShooter, type ShotWheel } from './renderKitShooter';
 import { kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
 import { bbDeflectorBays } from './renderShotHeads';
-import { dressIntake } from './kitIntake';
-import { dressChassis, dressDumper, dressTube } from './kitChassis';
+import { dressIntake } from './renderKitIntake';
+import { dressChassis, dressDumper, dressTube } from './renderKitChassis';
 
 // ── materials ────────────────────────────────────────────────────────────────────────────────
 

@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { RobotSpec, SandboxShot } from '../../../types';
-import { BB_DEFL_CEIL, BB_DEFL_GUIDE, BB_DEFL_MAIN_Z, BB_DEFL_MOUNT_T, BB_DEFL_PLATE_T, BB_DEFL_ROD, bbDeflectorPlate, bbDeflectorRing, placeDeflector, type BbDeflectorBay } from '../deflector';
+import { BB_DEFL_CEIL, BB_DEFL_GUIDE, BB_DEFL_MAIN_Z, BB_DEFL_MOUNT_T, BB_DEFL_PLATE_T, BB_DEFL_ROD, bbDeflectorPlate, bbDeflectorRing, placeDeflector, type BbDeflectorBay } from './renderDeflector';
 import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_COMPRESSION, BB_HOOD_SIDE_CLEAR, BB_SHOOTER_PLATE_T, BB_SIDE_PLATE_BOTTOM_Z, BB_SIDE_PLATE_FRONT_X, BB_TURRET_AXLE_Z, type BbHeadDims, bbHead } from '../config';
 import { bbFixedAxisLocal, bbFixedFacing } from '../robot';
 import { ALU, ALU_DK, BB_BELT_CLEAR, BB_BELT_W, type BbWheelDetail, MOTOR, SWEEPER, TURRET_BARREL, bbPrinted, beltParts, bodyKey, cast, chamferBoxAt, plainRing, driveMotors, edgeFor, framePart, intakeBoxes, motorBox, plateExtrude, roundSeg, solidMat, wheelGeometry } from './renderRobots';

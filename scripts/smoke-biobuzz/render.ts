@@ -302,7 +302,7 @@ import { bbUpperBody, bbUpperDeckZ } from '../../src/games/biobuzz/config';
 import { applyRobotSurfaces, revertRobotSurfaces } from '../../src/games/biobuzz/scene/renderSurfaceRobots';
 import { ROBOT_FAMILY_FINISH as BAY_FAMILY_FINISH } from '../../src/games/biobuzz/graphics/finishes';
 // ── the robot-detail review fixes (gfx/robot-detail, 2026-10-11), a block of their own ──
-import { bbStandoffs } from '../../src/games/biobuzz/scene/kitChassis';
+import { bbStandoffs } from '../../src/games/biobuzz/scene/renderKitChassis';
 import { poseHeld } from '../../src/games/biobuzz/scene/renderKit';
 import { BB_HOOD_COMPRESSION } from '../../src/games/biobuzz/config';
 import type { ShotWheel } from '../../src/games/biobuzz/scene/renderKitShooter';
@@ -2277,8 +2277,8 @@ function shotChunkChecks(check: Check): void {
   check(`shot chunk: until it lands a robot with a sandbox head is not drawn; then it is its own, or after three failed tries the standard head, on ${SHOT_CHUNK.length} builds`, SHOT_CHUNK.length === 6 && bad.length === 0, JSON.stringify(bad));
   check('decal chunk: it lands and paints', DECAL_PAINTER);
   // `renderKit.ts` and `renderKitShooter.ts` are the bay's, so High has the heads with it
-  const LAZY = ['renderShotHeads', 'renderReticle', 'renderGpuTimer', 'renderEnvMaps', 'renderElementsGlb', 'renderMinimap', 'renderDecal', 'renderKitShapes', 'renderTurretRest'];
-  const OWN = [...LAZY, 'renderBay', 'renderKit', 'renderKitShooter', 'kitIntake', 'kitChassis', 'renderPreview'];
+  const LAZY = ['renderShotHeads', 'renderReticle', 'renderGpuTimer', 'renderEnvMaps', 'renderElementsGlb', 'renderMinimap', 'renderDecal', 'renderKitShapes', 'renderTurretRest', 'renderDeflector'];
+  const OWN = [...LAZY, 'renderBay', 'renderKit', 'renderKitShooter', 'renderKitIntake', 'renderKitChassis', 'renderPreview'];
   const statics = readdirSync(SCENE_DIR)
     .filter((f) => f.endsWith('.ts') && !OWN.includes(f.slice(0, -3)))
     .filter((f) => codeLines(join(SCENE_DIR, f)).some((l) => new RegExp(`from\\s+'\\./(${LAZY.join('|')})'`).test(l) && !/import type/.test(l)));
@@ -4114,7 +4114,7 @@ function robotBayChecks(check: Check): void {
     // scene file imports it statically: one static import and Rollup folds the bay back into the
     // scene chunk, whose 250 KB ceiling it was moved out of. Importing it registers its hooks.
     {
-      const HIGH = ['renderBay.ts', 'renderKitShapes.ts', 'renderKit.ts', 'renderKitShooter.ts', 'kitChassis.ts', 'kitIntake.ts'];
+      const HIGH = ['renderBay.ts', 'renderKitShapes.ts', 'renderKit.ts', 'renderKitShooter.ts', 'renderKitChassis.ts', 'renderKitIntake.ts'];
       const staticImporters = readdirSync(SCENE_DIR)
         .filter((f) => f.endsWith('.ts') && !HIGH.includes(f))
         .filter((f) => new RegExp(`from\\s+'\\./(${HIGH.map((h) => h.slice(0, -3)).join('|')})'`).test(readFileSync(join(SCENE_DIR, f), 'utf8')));

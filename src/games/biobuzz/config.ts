@@ -4398,7 +4398,7 @@ const UPPER_INSET_RAMP = 2.8;
 /**
  * THE UPPER BODY'S FOOTPRINT AND BAND: the pocketed side plates and the top plate that carry the
  * launcher from the low deck up to `bbUpperDeckZ` (`bbBodyLift`). The collider (`sim3d/bodies.ts`)
- * and the drawing (`scene/kitChassis.ts`) both read this one box. Null on a robot too short to have
+ * and the drawing (`scene/renderKitChassis.ts`) both read this one box. Null on a robot too short to have
  * one, on an import, and on a replay from before it. A Box Tube tower stands through a cut-out in it.
  */
 export function bbUpperBody(spec: RobotSpec): { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number } | null {

@@ -11,7 +11,7 @@
  *  · TOPSPIN: the wheel high at the back, over the element, and a printed scoop low in front under it,
  *    both between two plates that tilt on a yoke.
  *  · DEFLECTOR: the wheel, its motor and every servo are under the deck, on the chassis, and it throws
- *    straight up through the turret, which is two ring gears and a plate on a hinge (`deflector.ts`).
+ *    straight up through the turret, which is two ring gears and a plate on a hinge (`renderDeflector.ts`).
  *  · TURRET: a ring gear on a thin bearing, turned by a servo standing on the deck beside it.
  *
  * The axle frame: x forward, y left, z up, the origin on the hood's pivot, which is the flywheel's axle
@@ -21,7 +21,7 @@
 import * as THREE from 'three';
 import type { RobotSpec, SandboxShot } from '../../../types';
 import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_WRAP, BB_SHOOTER_PLATE_T, BB_SIDE_PLATE_BOTTOM_Z, BB_TURRET_AXLE_Z, BB_TURRET_PLATE_TOP_Z, BB_TURRET_RING_H, bbHead, bbUpperBody, bbUpperDeckZ, type BbHeadDims } from '../config';
-import { BB_DEFL_CEIL, BB_DEFL_DECK_T, BB_DEFL_GUIDE, BB_DEFL_MAIN_Z, BB_DEFL_MOUNT_T, BB_DEFL_PLATE_T, BB_DEFL_ROD, BB_DEFL_TILT_Z, bbDeflectorPlate, bbDeflectorRing, type BbDeflectorBay, type BbDeflectorDrive } from '../deflector';
+import { BB_DEFL_CEIL, BB_DEFL_DECK_T, BB_DEFL_GUIDE, BB_DEFL_MAIN_Z, BB_DEFL_MOUNT_T, BB_DEFL_PLATE_T, BB_DEFL_ROD, BB_DEFL_TILT_Z, bbDeflectorPlate, bbDeflectorRing, type BbDeflectorBay, type BbDeflectorDrive } from './renderDeflector';
 import { bbMouthFrame, turretLocal, turretRadius } from '../mounts';
 import { bbIsTurreted, bbLauncherOf } from '../mechs';
 import { bbChassisKeepOuts, type BbKeepOut } from '../parts';

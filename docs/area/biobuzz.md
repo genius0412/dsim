@@ -841,7 +841,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   start or lift when full"; a NECTAR and POLLEN intake needs "massive wheels" or a stage that lifts, and
   vector wheels do not work with it). Shaped after real 2026–27 robots. `bbIntakeLay`
   (`scene/renderIntakeLay.ts`) lays out one mouth and how it moves; Low's plain shapes
-  (`renderRobots.ts`), High's (`kitIntake.ts`, in the bay's chunk) and the RENDER lane read it. The
+  (`renderRobots.ts`), High's (`renderKitIntake.ts`, in the bay's chunk) and the RENDER lane read it. The
   wheels are in `intakeWheels.ts`, which the 2D sprite and the builder's plan draw from too. All of it is
   DRAWN ONLY: capture, reach and the ramp's collider do not read any of it.
   - **POLLEN only** (`bbIntakeFeedOf`): 57 mm vector wheels at each end, handed so that at the roller's
@@ -1811,7 +1811,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - ⚠️ **A ROBOT WITH NO UPPER BODY STILL HAS ITS LOW DECK** (`bbUpperBody` null: an old replay's flat
     build). `bbMarkDeck(spec)` is the plate the marks, the dumper and a decal stand on; read that, never
     `BB_DECK_Z`.
-  - **High bolts to that** (`scene/kitChassis.ts`): flanged bearings and hex shafts, standoffs between
+  - **High bolts to that** (`scene/renderKitChassis.ts`): flanged bearings and hex shafts, standoffs between
     the pod plates, the lap's bolts, and the sign frames' screws. `machined` tints a plate's faces satin and its
     cut edges bright. Every chassis box and plate has a 45° broken edge on High (0.02 to 0.06).
   - **The colour**: the top plate, guards and end sheets take the chassis colour; the plates, the belly
@@ -1888,7 +1888,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     spool, up the outside, over a pulley on the bearing block and down inside; a dumper bucket of one
     bent sheet between two pocketed arm plates, on a hex shaft in two A-frames, belted to a 5203 on the
     top plate. Low's dumper is the same shape in flat plates. The rest: the shooter heads (THE SHOOTER
-    HEADS below); the intake (`kitIntake.ts`); and what the robot HOLDS (`bb-kit:held`: a dumper's
+    HEADS below); the intake (`renderKitIntake.ts`); and what the robot HOLDS (`bb-kit:held`: a dumper's
     bucket load, a shooter's next element, off `r.hopper`).
   - **How**: `renderRobots.ts` builds the group as it always did, then calls `BAY.dress` last. It swaps
     named meshes' geometry and adds a few merged ones named `kit:…`. Node names, pivots and the
@@ -1937,7 +1937,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   `bbMuzzleLocal`'s at every hood angle and nothing in the sim knows. `backspin` IS the standard head.
   Turret, twin and fixed all build through `addFixedShooter` + `mountHood` (a deflector through `addDeflector`).
   - **Deflector**: ⚠️ **NOTHING POWERED ON THE TURRET OR ABOVE THE UPPER DECK** (owner: "Deflector has no
-    wheels above turret. There are NO actuators above turret"). `deflector.ts` holds the numbers. The wheel, its
+    wheels above turret. There are NO actuators above turret"). `scene/renderDeflector.ts` holds the numbers. The wheel, its
     motor, belt and both servos hang under the deck on the chassis, the wheel's rim against the bore, a guide
     across from it, and it throws straight up. `bbDeflectorBays(spec)` picks the first arrangement that clears
     the drive motors, intake stages and Box Tube (four headings, motor past the wheel or behind the guide, 72 mm
