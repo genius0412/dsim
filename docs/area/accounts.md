@@ -150,6 +150,21 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
   behind an editor was by itself enough to keep the game server — which auto-stops when idle —
   permanently awake.
 
+### Names (2026-12-24)
+
+- ⚠️ **EVERY NAME IS CHECKED WHEN IT IS WRITTEN, INCLUDING THE FIRST ONE** (2026-12-24). `ensureProfile`
+  stored the sign-up token's name (or the EMAIL when it had none) with no check, so a slur typed as the
+  account name went public. It goes through `firstHandle` now, which fails CLOSED to "Player": an address,
+  a refused name, or one nobody could check. The hosted model's own `flagged` also misses one-word
+  spellings, so a hate score of 0.25 refuses too (`HATE_REFUSE`, measured over every live name).
+- **THE LIST REACHES OLD NAMES ONLY THROUGH THE SWEEP** (`server/db/nameSweep.ts`,
+  `POST /api/admin/name-sweep`, admin or `ADMIN_SECRET`): a dry run lists the stored display names,
+  usernames and record robot / team names the list refuses; `apply=1` renames, clears and rewrites them,
+  audited. Local list only, and never automatic: a person reads the dry run first. Run it after every
+  change to `MODERATION_BLOCKLIST`. Stored replays are cleaned as they are read (`cleanStoredSpec`).
+- ⚠️ **A `-word` ENTRY IS AN EXCEPTION** (a given name containing a starred word). A server older than
+  2026-12-24 reads it as a word to BLOCK: deploy the code first, then set the list.
+
 ### Lockdown and access groups (0023, 0051)
 
 The one `maintenance` row is the LOCKDOWN. `server/siteState.ts` caches it (10 s) and owns the

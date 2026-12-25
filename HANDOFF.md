@@ -1,3 +1,9 @@
+# HANDOFF — 2026-12-24 (name moderation on main: sign-up names checked, evasive spellings, a sweep of stored names)
+
+**State: the alpha commit 9a10dbb4 ported to `main`. SERVER CHANGE, no migration.** Rules in `docs/area/accounts.md`, "Names (2026-12-24)".
+
+- Order that matters: this deploy first, THEN the extended `MODERATION_BLOCKLIST` (its `-word` exceptions are read as words to block by an older server), then `POST /api/admin/name-sweep`, dry run first.
+
 # HANDOFF — 2026-11-01 (Records on main: duo pairs once, shared tie ranks, duo awards, both drivers' settings)
 
 **State: on `main`; server change with migration 0064, so production needs the Fly deploy as well as Vercel.** `npm test` (2975) ALL PASS, `dbtest` (914), `build`, `server:check`, `uiaudit`, `uiindex`, `docaudit` pass.

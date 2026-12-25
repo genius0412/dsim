@@ -25,7 +25,7 @@ import {
   type BannerKind,
   type LockdownScope,
 } from '../../src/net/protocol';
-import { scrubSpecNames } from '../moderation';
+import { cleanStoredSpec, firstHandle, scrubSpecNames } from '../moderation';
 
 /** every board/period is keyed by game; old callers/rows default to DECODE. */
 type Game = GameId;
@@ -448,12 +448,17 @@ const PROFILE_MEMO_MS = 10 * 60_000;
 export async function ensureProfile(userId: string, handle: string, fresh = false): Promise<void> {
   const at = profileEnsured.get(userId);
   if (!fresh && at !== undefined && Date.now() - at < PROFILE_MEMO_MS) return;
-  const made = await q<{ user_id: string }>(
-    `insert into profiles (user_id, handle) values ($1, $2)
-     on conflict (user_id) do nothing
-     returning user_id`,
-    [userId, handle],
-  );
+  // READ FIRST, because the name is only worth a hosted check when it is about to be stored: the
+  // token's name is whatever was typed at sign-up (`firstHandle`)
+  const there = await q<{ user_id: string }>(`select user_id from profiles where user_id = $1`, [userId]);
+  const made = there.length
+    ? []
+    : await q<{ user_id: string }>(
+        `insert into profiles (user_id, handle) values ($1, $2)
+         on conflict (user_id) do nothing
+         returning user_id`,
+        [userId, await firstHandle(handle)],
+      );
   // a row that did not exist a moment ago may be a DELETED account coming back (0054)
   if (made.length) await restoreTombstone(userId);
   profileEnsured.set(userId, Date.now());
@@ -2258,7 +2263,7 @@ export async function getReplay(id: string): Promise<Replay | null> {
     mode: 'match',
     seed: Number(r.seed),
     ticks: r.ticks,
-    setups: r.setups,
+    setups: r.setups.map((s) => ({ ...s, spec: cleanStoredSpec(s.spec) })),
     tracks: r.tracks,
   };
 }
