@@ -331,8 +331,14 @@ export const SIM_VERSION = 7;
  *      takes a contact skin like every other robot shape (`cylinderDesc`): solved at zero
  *      distance against a field static, it now and then got a reversed contact inches deep that
  *      threw the robot up and sideways. 2026-12-16, `alpha`.
+ *  16  BIOBUZZ, a standard robot's intake is open at its ends: the two side arms no longer reach the
+ *      tiles for an element (`bbRobotSolids`, `chassis3dShapes`), so one met on a strafe rolls in
+ *      under the end of the bar and is walked to the middle (`bbIntakeAct`: it grips past the bar's
+ *      end, moves with the bar's own point rather than the chassis's centre, and holds an element
+ *      crossing at up to `BB_INTAKE_CROSS_MAX`). Walls, robots and the field meet the same planes. An
+ *      imported robot keeps its CAD's plates and the old grip. 2026-12-25, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 16).
+ *  LEDGER NOTES (comment only; the next patch is 17).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -348,7 +354,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 15;
+export const SIM_PATCH = 16;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */

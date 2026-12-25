@@ -2566,7 +2566,7 @@ function frontBackChecks(check: Check): void {
  *
  * ⚠️ **IT HAS TO BE A CHECK AND NOT AN IMPORT.** `sim3d/` may not import `scene/` (the lazy-chunk
  * boundary this lane enforces a few hundred lines up), so the physics side carries its own copy
- * of the drawn robot's heights — the same bargain `BB_PLATE_T_DUP` makes for the ramp rails'
+ * of the drawn robot's heights — the same bargain `BB_RAMP_ARM_INSET` makes for the ramp rails'
  * inboard offset. What makes the copy safe is this: the meshes are BUILT here and measured off
  * their own vertices, so a picture that grows taller than the collider fails immediately.
  *

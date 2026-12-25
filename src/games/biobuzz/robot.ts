@@ -39,7 +39,12 @@ import {
   BB_RAMP_L,
   BB_RAMP_OUT,
   BB_RAMP_PIVOT_BACK,
+  BB_RAMP_PIVOT_Z,
+  BB_SIDE_ROLLER_OUT,
   BB_SIDE_ROLLER_PROTRUDE,
+  BB_SIDE_ROLLER_R,
+  bbRampRailY,
+  bbSideRollerY,
   BB_TURRET_AXLE_Z,
   BB_TURRET_SOLVE_PASSES,
   BB_PLACE_TOL,
@@ -51,7 +56,9 @@ import {
   BB_INTAKE_CLOSE_BONUS,
   BB_INTAKE_CLOSE_REF,
   BB_INTAKE_CROSS_MAX,
+  BB_INTAKE_CROSS_MAX_PRE16,
   BB_INTAKE_DRAW_IN,
+  BB_INTAKE_END_BACK,
   BB_INTAKE_GRIP_ACCEL,
   BB_INTAKE_LANE_W,
   BB_INTAKE_LIP,
@@ -59,7 +66,12 @@ import {
   BB_INTAKE_PERIOD_MIN,
   BB_INTAKE_SEAT,
   BB_INTAKE_THROAT_FRAC,
+  BB_INTAKE_THROAT_IN,
   BB_INTAKE_WALL_GRAB,
+  BB_INTAKE_WEDGE_V,
+  BB_INTAKE_WHEEL_GAP,
+  BB_INTAKE_WHEEL_HOLD,
+  BB_INTAKE_WHEEL_V,
   bbIntakeReach,
 } from './config';
 import {
@@ -207,16 +219,15 @@ export function bbFootprint(spec: RobotSpec): { front: number; rear: number; hal
  *
  * WHAT IS ACTUALLY SOLID, and nothing beyond it, because the season has no manual yet:
  *  · the CHASSIS box `[-hl, hl] × [-hw, hw]`, always;
- *  · per mounted edge, the sweeper's two SIDE PLATES — thin rails along the lateral edges of
- *    that edge's MOUTH (`bbMouths`, so the drawn mouth and the solid agree), spanning only the
- *    OUTBOARD band between the frame and the roller line. Thickness is the shared
- *    `INTAKE_RAIL_T`: the same plate DECODE's vector preset has, reused rather than invented,
- *    since a BIOBUZZ number here would be a guess with no figure behind it;
+ *  · in a replay from before `SIM_PATCH` 16 only (`world` says which), the sweeper's two SIDE
+ *    PLATES per mounted edge — thin rails along the lateral edges of that edge's MOUTH, from the
+ *    frame to the roller line. No robot was ever drawn with one: the arms carry the roller above
+ *    an element's height. They stopped every element met on a strafe, so they are gone;
  *  · the POLLEN it is carrying, as circles at their storage slots — a full hopper is a
  *    physical plug in the mouth, which is why the radius is the caller's and not DECODE's.
  *
- * THE MOUTH ITSELF IS OPEN, exactly as DECODE's is (product decision #10): a sweeper roller
- * rides above pollen height and a POLLEN rolls in under it to the frame. That is also what
+ * THE MOUTH ITSELF IS OPEN (product decision #10), from the front and from either end: a sweeper
+ * roller rides above pollen height and a POLLEN rolls in under it to the frame. That is also what
  * makes `interact()`'s capture-before-the-frame-arrives honest — a solid mouth would plow
  * what the roller is supposed to pick up.
  *
@@ -228,6 +239,7 @@ export function bbRobotSolids(
   r: RobotState,
   heldBalls: readonly Artifact[],
   radius: number = BB_POLLEN_R,
+  world?: { simPatch?: number },
 ): RobotSolids {
   // an IMPORTED robot: its hull with the mouths open and a plate either side of each
   // (`bbImportSolids`), plus what it holds
@@ -239,7 +251,8 @@ export function bbRobotSolids(
   // Rapier cannot hull
   const t = Math.max(1e-3, Math.min(INTAKE_RAIL_T, hw / 2, hl / 2));
   const structure: SolidShape[] = [];
-  if (reach > 1e-6) {
+  // a replay recorded before `SIM_PATCH` 16 met a SIDE PLATE down to the tiles at each end of a mouth
+  if (reach > 1e-6 && world && intakeArmsPre16(world)) {
     for (const m of bbMouths(r.spec)) {
       if (m.edge === 'front' || m.edge === 'back') {
         // the band from the frame out to the roller line, on this end
@@ -370,21 +383,24 @@ const NO_ACT: BbIntakeAct = { pull: [], take: [], mouth: [] };
  * ── THE MODEL ──────────────────────────────────────────────────────────────
  *  1. ELIGIBLE: a ground element (a low FLIGHT one too, in 3D) under the roller's reach in z,
  *     of a colour this build takes (`bbIntakeAccepts`), inside a mouth — out to the roller line
- *     plus its own radius plus `BB_INTAKE_LIP` of contact tolerance, and no further. A FULL
+ *     plus its own radius plus `BB_INTAKE_LIP` of contact tolerance, and past either END of the
+ *     bar by its own radius (from `SIM_PATCH` 16; an import, only under the bar). A FULL
  *     hopper returns nothing at all: the element is not pulled, and the chassis pushes it.
  *  2. GRIP: the rollers cannot hold something crossing them sideways faster than
- *     `BB_INTAKE_CROSS_MAX` relative to the robot — it carries on past.
+ *     `BB_INTAKE_CROSS_MAX` relative to the bar — it carries on past.
  *  3. PULL: everything gripped is drawn toward the SEAT — its skin flush on the frame face,
  *     `BB_INTAKE_CENTRE_FRAC` of the pull spent walking it toward the throat. This is a
  *     VELOCITY the caller hands to the solve, never a position: the shared solve is still the
  *     only writer of where a ground element is (`docs/biobuzz-contract.md` §1), and this is the
  *     same shape as DECODE's `intakeSuction`, which is applied at the same point in the tick
- *     and for the same reason.
+ *     and for the same reason. Outboard of the bar's end the pull is
+ *     turned to run round the frame's corner, not into it (`bbRollRound`).
  *  4. SWALLOW: only once it has arrived — inside the throat band AND drawn back to within
  *     `BB_INTAKE_SEAT` of the frame face — which is a short transit rather than a teleport.
  *     An element PINNED on a wall is taken where it lies instead, at the slow end of the
  *     timing, because a funnel cannot centre something a wall is holding (DECODE's
- *     `INTAKE_WALL_GRAB`, and the reason its corner pickups work).
+ *     `INTAKE_WALL_GRAB`, and the reason its corner pickups work). Outboard of the bar's end that
+ *     needs it to have STOPPED there (`BB_INTAKE_WEDGE_V`).
  *  5. CADENCE: one element per `BB_INTAKE_PERIOD_*` through the feed — fast dead centre, slow
  *     at the roller's ends, faster still when the robot is driving INTO it — and as many as the
  *     bar has FEED LANES (`BB_INTAKE_LANE_W`) side by side, so a wide sweeper eats a cluster
@@ -439,6 +455,69 @@ export interface BbIntakeOpts {
   takes?: (b: Artifact, edge: string) => boolean;
 }
 
+/** does `world` build the intake's side arms down to the tiles, solid to an element, and grip only
+ *  under the bar, as before `SIM_PATCH` 16? Only a replay recorded then. */
+export function intakeArmsPre16(world: { simPatch?: number }): boolean {
+  return !simPatchAtLeast(world, 16);
+}
+
+/** is this robot's intake open at its ends, with the grip that goes with it (`bbIntakeAct`)? Every
+ *  standard robot from `SIM_PATCH` 16. An import keeps the plates its CAD has, and the old grip. */
+export function bbIntakeOpenEnds(world: { simPatch?: number }, spec: RobotSpec): boolean {
+  return !spec.imported && !intakeArmsPre16(world);
+}
+
+/**
+ * is an element at `out` (in past the tip line) and `v` on the far side of a DEPLOYED ramp's rail
+ * from the feed? The rail is a real solid, so the rollers cannot pull through it. It climbs back to
+ * the roller's shaft, and an element close to the frame passes under it.
+ */
+function bbBehindRampRail(out: number, v: number, half: number, er: number): boolean {
+  if (Math.abs(v) < bbRampRailY(half)) return false;
+  const railZ = BB_RAMP_PIVOT_Z - (out + BB_RAMP_PIVOT_BACK) * (dsin(BB_RAMP_ANGLE) / dcos(BB_RAMP_ANGLE));
+  return (railZ - er) * dcos(BB_RAMP_ANGLE) < er + 0.25;
+}
+
+/**
+ * THE PULL, TURNED ROUND WHAT IS IN ITS WAY (`SIM_PATCH` 16). `ru`/`rv` is the speed the rollers want
+ * an element at (`u`, `v`) to have relative to the bar; what comes back never drives it INTO the frame
+ * corner behind an open end, or into a side roller, so a grip cannot push the robot it belongs to (the
+ * free turn the old bound was there to stop). An element on the corner rolls round it and in.
+ *
+ * A SIDE ROLLER is itself driven: its inner face runs into the robot, so its front face runs toward
+ * the middle and its outer face runs forward. An element met on its outer half is carried round the
+ * front and in, the way the wheel turns.
+ */
+function bbRollRound(g: BbMouthAxes, u: number, v: number, er: number, ru: number, rv: number, rel: { u: number; v: number } | null, dt: number): [number, number] {
+  const s = v < 0 ? -1 : 1;
+  const a = Math.abs(v);
+  if (rel) {
+    // where it is about to be, so the turn round the wheel starts before it is due
+    const wx = u + rel.u * dt - (g.uOut + BB_SIDE_ROLLER_OUT);
+    const wy = a + s * rel.v * dt - bbSideRollerY(g.half);
+    const d = hyp(wx, wy);
+    const orbit = BB_SIDE_ROLLER_R + er + BB_INTAKE_WHEEL_GAP;
+    if ((wy > 0 || wx > 0) && d > 1e-6 && d < orbit + BB_INTAKE_LIP) {
+      const speed = BB_INTAKE_WHEEL_V;
+      // ...held to its rim: a plain tangent throws it clear of the wheel on the way round
+      const back = (orbit - d) * BB_INTAKE_WHEEL_HOLD;
+      return [(wy / d) * speed + (wx / d) * back, s * ((-wx / d) * speed + (wy / d) * back)];
+    }
+  }
+  const past = a - g.half;
+  if (past <= 0) return [ru, rv];
+  // the nearest point of the frame: its corner, or its flank beside it
+  const cu = Math.max(0, u - g.dist);
+  const d = hyp(cu, past);
+  if (d > er + BB_INTAKE_LIP || d < 1e-6) return [ru, rv];
+  const nu = cu / d;
+  const nv = (s * past) / d;
+  // along the surface toward the front of the bar, then in: the way the ends of the rollers turn
+  const speed = BB_INTAKE_DRAW_IN * BB_INTAKE_CENTRE_FRAC;
+  const into = ru * nu + rv * nv;
+  return into < 0 ? [(past / d) * speed, -s * nu * speed] : [ru, rv];
+}
+
 export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}): BbIntakeAct {
   const lowFlight = opts.lowFlight ?? false;
   const atRoller = opts.seat === 'footprint';
@@ -464,6 +543,12 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
   const rampKind = bbIntakeKindOf(r.spec) === 'ramp';
   const reachOf = mouths.map((m) => (rampKind && !bbRampOnEdge(r.spec, m.edge) ? 0 : extraReach));
   const velRobot = rot(r.vel, -r.heading);
+  const open = bbIntakeOpenEnds(world, r.spec);
+  const crossMax = open ? BB_INTAKE_CROSS_MAX : BB_INTAKE_CROSS_MAX_PRE16;
+  // the archetypes' hardware is solid in 3D only (`chassis3dReachShapes`); 2D has nothing there to
+  // go round, and no rail to be behind
+  const rampDown = open && lowFlight && rampKind && extraReach > 0;
+  const rollers = open && lowFlight && bbIntakeKindOf(r.spec) === 'siderollers';
 
   interface Cand {
     ball: Artifact;
@@ -491,36 +576,40 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
       const g = axes[i];
       const u = local.x * g.n.x + local.y * g.n.y;
       const v = local.x * g.p.x + local.y * g.p.y - g.vc;
-      // INSIDE THE MOUTH, and no further. The outward bound is the roller line plus the
+      // INSIDE THE MOUTH, or touching it. The outward bound is the roller line plus the
       // element's OWN radius (a NECTAR is 1.8 where a POLLEN is 1.4) plus the contact lip; the
-      // inboard and lateral bounds stay the drawn rect's, so no edge can ever swallow something
-      // behind or beside the chassis.
+      // inboard bound stays the drawn rect's.
       if (!(u > g.uIn && u < g.uOut + reachOf[i] + er + BB_INTAKE_LIP)) continue;
       if (takes && !takes(b, mouths[i].edge)) continue;
-      // ...and LATERALLY, the element's CENTRE has to be UNDER THE BAR — `|v| < half`, the
-      // roller's own span and not an inch more.
+      // ...and LATERALLY, the BAR HAS TO REACH IT: under it, or (`SIM_PATCH` 16) outboard of its end
+      // by less than the element's own radius, which is a roller's end resting on it. That second
+      // half is what collects on a strafe. Beside or behind the frame is still out: past the end,
+      // the element has to be in front of the frame's face, or on its corner (`BB_INTAKE_END_BACK`).
       //
-      // ⚠️ IT USED TO BE `half + er`, AND THAT IS WHERE "IT TOUCHED THE SIDE OF MY INTAKE AND
-      // THE ROBOT SPUN" CAME FROM (owner report 2026-09-19, item 7). `bbRobotSolids` puts a
-      // SIDE PLATE at each lateral end of the mouth, so an element whose centre is outboard of
-      // `half` is on the far side of a solid the roller cannot reach through. The old bound
-      // gripped it anyway and commanded it `DRAW_IN * CENTRE_FRAC` (50.4 in/s) straight INTO
-      // that plate, every tick, for as long as the intake ran. In 2D the element simply sat
-      // there fighting the clamp; in 3D — every server match — it is a real body against a real
-      // collider, so the injected momentum was delivered to the chassis at an off-centre point:
-      // a free force and a free torque with no command. MEASURED, robot parked, intake held, a
-      // POLLEN resting against the plate: heading drifted 0.335 rad (19.2°) in 6.7 s at a steady
-      // −0.035 rad/s and the robot walked 1.6 in, dragging the element with it. With the intake
-      // OFF the same scene drifts 0.001 rad. An element the bar cannot reach is now just an
-      // obstacle, which is what it is.
+      // ⚠️ **A GRIP MAY NEVER PULL AN ELEMENT INTO SOMETHING SOLID.** The first model did, with
+      // the same `half + er` bound: a side plate stood at each end of the mouth then, the element was
+      // commanded 50.4 in/s straight into it, and in 3D that is a free force and a free torque on
+      // the robot (owner report 2026-09-19: parked, intake held, 0.335 rad of heading in 6.7 s).
+      // The answer that day was to grip only `|v| < half`, which left the plate, and a strafe
+      // collected nothing. The plates are gone now, `bbRollRound` turns the pull round the frame
+      // corner that is left, and the same scene drifts 0.0006 rad.
       //
-      // The bound is the mouth's OWN half-span, so it moves with the geometry: the sweeper is
-      // `widthFrac` 1.0, which puts it on the chassis sides — exactly where the plates are.
-      if (!(Math.abs(v) < g.half)) continue;
+      // An import still has its plates, from its CAD, so it keeps the narrow bound with them.
+      const past = Math.abs(v) - g.half; // how far outboard of the bar's end the centre is
+      if (!open) {
+        if (!(past < 0)) continue;
+      } else {
+        if (past >= 0 && !(past < er + (rollers ? BB_INTAKE_LIP : 0) && u > g.dist - er * BB_INTAKE_END_BACK)) continue;
+        if (rampDown && bbRampOnEdge(r.spec, mouths[i].edge) && bbBehindRampRail(u - g.uOut, v, g.half, er)) continue;
+      }
+      // THE BAR'S OWN VELOCITY where the element is: the chassis's, plus what its turn gives that
+      // point (`SIM_PATCH` 16). With no plate to carry an element round, a grip that only knew the
+      // chassis's translation let a turning robot swing its mouth off everything in it.
+      const bar = open ? { x: velRobot.x - r.angVel * local.y, y: velRobot.y + r.angVel * local.x } : velRobot;
       // GRIP: the relative motion across the rollers. Too fast and they spin under it.
-      const relU = (vLocal.x - velRobot.x) * g.n.x + (vLocal.y - velRobot.y) * g.n.y;
-      const relV = (vLocal.x - velRobot.x) * g.p.x + (vLocal.y - velRobot.y) * g.p.y;
-      if (Math.abs(relV) > BB_INTAKE_CROSS_MAX) break;
+      const relU = (vLocal.x - bar.x) * g.n.x + (vLocal.y - bar.y) * g.n.y;
+      const relV = (vLocal.x - bar.x) * g.p.x + (vLocal.y - bar.y) * g.p.y;
+      if (Math.abs(relV) > crossMax) break;
 
       // THE FEED THROAT. ⚠️ THE WHOLE ROLLER, in the backend whose mouth is SOLID: with the
       // chassis collider out at `robotExtents` there is no open mouth for a funnel to walk an
@@ -532,7 +621,10 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
       // THE SEAT: skin flush on whichever face this backend lets it reach (see `BbIntakeOpts`).
       const face = atRoller ? g.uOut : g.dist;
       const tu = face + er;
-      const tv = clamp(v, -throatHalf, throatHalf);
+      // aimed INSIDE the band, not at its edge: an element walked in from an end arrives from outside
+      // it, and one aimed at the edge stops there, a hair short of being taken (`SIM_PATCH` 16)
+      const tvMax = open ? throatHalf - BB_INTAKE_THROAT_IN : throatHalf;
+      const tv = clamp(v, -tvMax, tvMax);
       const du = tu - u;
       const dv = tv - v;
       const dl = hyp(du, dv);
@@ -547,11 +639,11 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
       // full `BB_INTAKE_DRAW_IN` sideways — which then read as an element crossing the rollers
       // at 52 in/s, tripped `BB_INTAKE_CROSS_MAX`, and dropped it out of the mouth on the next
       // tick. Measured: 0/1 captured and 66 in of plow on a POLLEN 0.7 in off the throat.
-      const wu = velRobot.x * g.n.x + velRobot.y * g.n.y + (dl > 0.05 ? (du / dl) * BB_INTAKE_DRAW_IN : 0);
-      const wv =
-        velRobot.x * g.p.x +
-        velRobot.y * g.p.y +
-        (dl > 0.05 ? (dv / dl) * BB_INTAKE_DRAW_IN * BB_INTAKE_CENTRE_FRAC : 0);
+      let ru = dl > 0.05 ? (du / dl) * BB_INTAKE_DRAW_IN : 0;
+      let rv = dl > 0.05 ? (dv / dl) * BB_INTAKE_DRAW_IN * BB_INTAKE_CENTRE_FRAC : 0;
+      if (open) [ru, rv] = bbRollRound(g, u, v, er, ru, rv, rollers ? { u: relU, v: relV } : null, dt);
+      const wu = bar.x * g.n.x + bar.y * g.n.y + ru;
+      const wv = bar.x * g.p.x + bar.y * g.p.y + rv;
       // ⚠️ THE RAMP IS AN ACCELERATION TIMES `dt`, NOT THE TARGET SPEED ITSELF. This used to pass
       // `BB_INTAKE_DRAW_IN` — a speed — straight in as `approach`'s per-TICK `maxDelta`, which
       // reached the full draw-in speed from rest in exactly one tick (52 in/s ÷ (1/60 s) = 3120
@@ -571,7 +663,11 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
       const wallClear = Math.min(BB_HALF_X - Math.abs(b.pos.x), BB_HALF_Y - Math.abs(b.pos.y));
       const pinned = wallClear <= er + BB_INTAKE_WALL_GRAB;
       const arrived = u < face + er + BB_INTAKE_SEAT;
-      const seated = arrived && (Math.abs(v) < throatHalf || pinned);
+      // ...outboard of the bar's end, only once it has STOPPED there: a wall and the frame's corner hold
+      // it between them (a NECTAR does not fit in front of the frame at all), and the end of the bar
+      // drags it over the corner. One still moving is on its way round and in.
+      const held = past < 0 || hyp(relU, relV) < BB_INTAKE_WEDGE_V;
+      const seated = arrived && (Math.abs(v) < throatHalf || (pinned && held));
       const t = pinned ? 1 : clamp(Math.abs(v) / g.half, 0, 1);
       const closing = clamp(-relU / BB_INTAKE_CLOSE_REF, 0, 1);
       const period0 =

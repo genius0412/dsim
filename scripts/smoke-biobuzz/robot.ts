@@ -121,6 +121,7 @@ import {
   bbRampSettled,
   bbRampStep,
   bbRampSwingProgress,
+  bbIntakeAct,
   bbRobotSolids,
   bbSlewTurret,
   bbSolveShot,
@@ -2011,32 +2012,20 @@ export function robotChecks(check: Check): void {
       );
     }
 
-    // ── THE SIDE OF THE INTAKE IS AN OBSTACLE, NOT A MOUTH (owner item 7, 2026-09-19) ────────
+    // ── THE END OF THE BAR TAKES A POLLEN, AND THE ROBOT DOES NOT TURN (2026-09-19, 2026-12-25) ──
     /**
      * "If the side of the intake comes in contact with a pollen very gently, then a very weird
      * behavior happens where the pollen and the robot are stuck together and the robot turns by
-     * itself."
+     * itself." That was a grip pulling an element into the side plate that stood there. The first
+     * fix kept the plate and stopped gripping; from `SIM_PATCH` 16 there is no plate and the end of
+     * the roller takes the element. Neither may turn the robot. The INTAKE lane has the strafes.
      *
-     * The grip's lateral window used to be `half + er`, so an element whose CENTRE was up to one
-     * radius OUTBOARD of the roller's end — on the far side of the side plate `bbRobotSolids`
-     * makes solid — was gripped anyway and commanded 50.4 in/s straight INTO that plate, every
-     * tick, forever.
-     *
-     * ⚠️ THIS IS THE PARITY TWIN, NOT THE FALSIFYING ONE. In 2D a ground element cannot push a
-     * robot at all — there is no pin half of the round loop here (`play.ts`'s own header) — so
-     * the yaw never appeared in this pipeline and this block PASSED on the broken code too. The
-     * check that goes red on a revert is the SIM3D lane's, where the element is a real body and
-     * the drift measured 0.335 rad. This one is kept so the two pipelines cannot answer the same
-     * scene differently later, which is the whole reason `bbIntakeAct` is one function.
-     *
-     * The sweep is over the whole outboard band an element can rest in, because the failure was
-     * at every offset in it, not at one.
+     * The sweep is over the whole band outboard of the bar's end that an element can rest in.
      */
     for (const frac of [0.3, 0.6, 0.9] as const) {
       const { w, r } = staged(48, 0, -30);
       const m = bbMouths(r.spec)[0];
       const reach = bbIntakeReach(r.spec);
-      // beside the side plate, level with the middle of the reach band
       const b = bbPollen(nextId(w), r.spec.length / 2 + reach / 2, -30 + m.y1 + BB_POLLEN_R * frac);
       w.balls.push(b);
       const h0 = r.heading;
@@ -2045,14 +2034,10 @@ export function robotChecks(check: Check): void {
         tick(w, cmd({ intake: true }));
         worstDrift = Math.max(worstDrift, Math.abs(wrapAngle(r.heading - h0)));
       }
-      const stuck = b.state.kind !== 'ground';
-      // ...and it SEPARATES when the robot leaves: a gripped element used to be dragged along.
-      run(w, cmd({ driveY: -0.5 }), 1.5);
-      const sep = Math.hypot(b.pos.x - r.pos.x, b.pos.y - r.pos.y);
       check(
-        `roller: a POLLEN resting against the intake's SIDE PLATE (+${frac}r outboard) is not gripped, and the robot does not turn`,
-        !stuck && worstDrift < 0.01 && sep > 40,
-        `state=${b.state.kind} drift=${worstDrift.toFixed(5)}rad separation=${sep.toFixed(1)}in`,
+        `roller: a POLLEN at the END of the bar (+${frac}r outboard) is taken, and the robot does not turn`,
+        b.state.kind === 'held' && worstDrift < 0.01,
+        `state=${b.state.kind} drift=${worstDrift.toFixed(5)}rad`,
       );
     }
 
@@ -2094,24 +2079,22 @@ export function robotChecks(check: Check): void {
     }
 
     // A POLLEN CROSSING THE ROLLERS AT SPEED IS NOT GRIPPED — the rect test took it instantly.
-    // WAS run for 0.25 s. Measured: this fast POLLEN hits the mouth's own solid geometry around
-    // tick 8 (~0.13 s) and the COLLISION, not the intake, kills most of its speed — after that it
-    // is a legitimately slow ball near the mouth and the funnel is right to take it (that part
-    // used to complete after 0.25 s under the old, slower `BB_INTAKE_DRAW_IN`; the faster draw-in
-    // now reaches the seat before 0.25 s is up). Shortened to 0.1 s (6 ticks, safely before the
-    // bounce) so this asserts what its name says — REJECTED WHILE STILL CROSSING FAST — instead
-    // of depending on how many ticks an unrelated collision takes to settle it.
+    // Asked of `bbIntakeAct` itself, one tick, because stepping cannot show it: the 2D solve caps a
+    // ground element at `C.BALL_MAX_SPEED` (90), under the limit, so only a robot moving the other way
+    // makes one cross this fast, and a tick later it is out of the mouth.
     {
       const { w, r } = staged(47, 0, -30);
       const m = bbMouths(r.spec)[0];
       const fast = bbPollen(nextId(w), (m.x0 + m.x1) / 2, -30 - 6);
       fast.vel = { x: 0, y: BB_INTAKE_CROSS_MAX + 40 };
       w.balls.push(fast);
-      run(w, cmd({ intake: true }), 0.1);
+      const act = bbIntakeAct(w, r);
+      fast.vel = { x: 0, y: BB_INTAKE_CROSS_MAX - 5 };
+      const slower = bbIntakeAct(w, r);
       check(
-        'roller: a POLLEN crossing the mouth faster than BB_INTAKE_CROSS_MAX is not gripped',
-        fast.state.kind === 'ground',
-        `state=${fast.state.kind}`,
+        'roller: a POLLEN crossing the mouth faster than BB_INTAKE_CROSS_MAX is not gripped, and one a little slower is',
+        act.pull.length === 0 && act.take.length === 0 && slower.pull.length === 1,
+        `over: ${act.pull.length} pulled, under: ${slower.pull.length}`,
       );
     }
 
@@ -3571,25 +3554,11 @@ export function robotChecks(check: Check): void {
       `solids [${intakeMount}]: the chassis solid IS the chassis box`,
       chassis.kind === 'box' && Math.abs(chassis.hx - hl) < 1e-9 && Math.abs(chassis.hy - hw) < 1e-9 && chassis.cx === 0 && chassis.cy === 0,
     );
-    const edgeOf = (sh: { kind: string; cx?: number; cy?: number }): string => {
-      const cx = sh.cx ?? 0;
-      const cy = sh.cy ?? 0;
-      if (cx > hl) return 'front';
-      if (cx < -hl) return 'back';
-      if (cy > hw) return 'left';
-      if (cy < -hw) return 'right';
-      return 'inside-the-frame';
-    };
-    const edges = sol.structure.map((sh) => edgeOf(sh as { kind: string; cx?: number; cy?: number }));
-    check(
-      `solids [${intakeMount}]: two sweeper side plates per mounted edge, and none anywhere else`,
-      sol.structure.length === mounted.size * 2 &&
-        edges.every((e) => mounted.has(e as 'front' | 'back' | 'left' | 'right')) &&
-        [...mounted].every((e) => edges.filter((x) => x === e).length === 2),
-      `mounted=[${[...mounted].join(',')}] plates on [${edges.join(',')}]`,
-    );
+    // the roller is above a POLLEN and nothing holds its ends at floor height, on a mounted edge or
+    // any other (the INTAKE lane has the plates a patch 15 replay still meets)
+    check(`solids [${intakeMount}]: nothing but the chassis box at floor height, no plate at either end of a mouth`, sol.structure.length === 0, `${sol.structure.length} shapes`);
     let openOk = true;
-    let plateOk = true;
+    let endOk = true;
     for (const m of bbMouths(r.spec)) {
       const mid =
         m.edge === 'front'
@@ -3600,13 +3569,18 @@ export function robotChecks(check: Check): void {
               ? { x: 0, y: hw + reach - 0.1 }
               : { x: 0, y: -hw - reach + 0.1 };
       if (robotPenetration(r, sol, mid, BB_POLLEN_R)) openOk = false;
-    }
-    for (const sh of sol.structure) {
-      const b = sh as { cx: number; cy: number };
-      if (!robotPenetration(r, sol, { x: b.cx, y: b.cy }, BB_POLLEN_R)) plateOk = false;
+      // ...and at both ends of it: a POLLEN centred on the mouth's own edge, clear of the frame
+      const alongX = m.edge === 'left' || m.edge === 'right';
+      for (const e of [1, -1]) {
+        const out = BB_POLLEN_R + 0.01;
+        const p = alongX
+          ? { x: e * hl, y: (m.edge === 'left' ? 1 : -1) * (hw + out) }
+          : { x: (m.edge === 'front' ? 1 : -1) * (hl + out), y: e * hw };
+        if (robotPenetration(r, sol, p, BB_POLLEN_R)) endOk = false;
+      }
     }
     check(`solids [${intakeMount}]: the sweeper MOUTH is open to a POLLEN`, openOk);
-    check(`solids [${intakeMount}]: the sweeper SIDE PLATES are solid to a POLLEN`, plateOk);
+    check(`solids [${intakeMount}]: ...and at both its ENDS`, endOk);
     r.spec.ballStorage = Math.max(1, r.spec.ballStorage ?? 1);
     const held = [bbPollen(900, 0, 0)];
     held[0].state = { kind: 'held', robot: r.id, lx: 0, ly: 0 } as Artifact['state'];

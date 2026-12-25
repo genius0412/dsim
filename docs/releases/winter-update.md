@@ -34,7 +34,7 @@ merge, Vercel, then `./scripts/fly-deploy.sh` from a `main` worktree, then verif
   It cannot be undone, and it pays Act 2's podium and record badges at once. Check `/api/seasons?game=biobuzz`
   then says act 3, season 1 (production was on act 2, season 1 on 25 December). Keep maintenance up one more
   minute, so every machine sees the new act.
-- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 15 and `REPLAY_FORMAT` 2 → 6. Only
+- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 16 and `REPLAY_FORMAT` 2 → 6. Only
   the Act 3 roll resets anything, and only in BIOBUZZ.
 - After the roll, publish an `act` announcement first: title `BIOBUZZ · Act 3 · Season 1`, tagline
   `A NEW ACT BEGINS`, body “Record boards and ranked ratings start fresh. Act 2’s boards stay viewable.”
@@ -80,6 +80,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Fixed shooter**: a launcher with no turret. Hold fire and the robot turns onto the HIVE, then the hood and flywheel set themselves for the range.
 - **Intakes choose what they collect**: POLLEN only, or POLLEN + NECTAR.
 - **Sorters** deal with the opponent’s NECTAR: Auto-reverse, Pass-through or a NECTAR bar.
+- **The intake collects from its sides.** Strafe or turn into an element and the roller takes it in, on every mount.
 - **Reverse intake** is on `;` or D-pad down. The NECTAR bar is on `'` or B.
 - **The StarterBot preset** is now a fixed shooter on 6WD tank.
 

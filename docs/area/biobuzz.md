@@ -62,7 +62,8 @@ take a trailing optional artifact RADIUS defaulting to `C.BALL_RADIUS`, so BIOBU
 byte-identical. The SHAPES a pollen meets are this game's own — `bbRobotSolids` (`robot.ts`),
 wired through the `GameSimModule.artifactSolids` slot — because the shared `robotSolids` builds
 DECODE's front funnel and a BIOBUZZ sweeper is a roller bar on whichever edge `intakeMount`
-names. That is GEOMETRY, which Lane B owns; it is not a physics constant, and none is added.
+names. (At floor height that is the chassis box and what it holds; the bar has no solid ends, see
+"THE INTAKE IS OPEN AT ITS ENDS" below.) That is GEOMETRY, which Lane B owns; it is not a physics constant, and none is added.
 `play.ts` therefore has no ground integrator, no separation pass and no
 eviction pass; it calls the shared solve, the shared rolling-friction pass (`stepGroundBall`,
 which is the only thing that brings a pollen to rest — the solve has no gravity and no floor),
@@ -2050,10 +2051,10 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     drive into a row of POLLEN on the wall, "my whole robot jumps upwards"). The one `robotExtents`
     cuboid put a solid face where the authority's pocket is, the wall-pinned row could not move, and
     the solver lifted the predicted chassis over it: 2.1–2.2 in at a 20-tick lead while the
-    authority's z stayed 0. `fitChassis` now builds the authority's frame, mechanisms, ARMS and
+    authority's z stayed 0. `fitChassis` now builds the authority's frame, mechanisms and
     pocket filler for the local robot, with the lintel folded into the filler (`predictChassisShapes`).
-    The arms are not optional: without them the prediction drove 1.1 in deeper into a wall row
-    every window. Cost in the PREDICT lane's push scene: 3 ms → 4 ms against the 8 ms budget (the
+    It carried the side arms too while they were solid to an element; from `SIM_PATCH` 16 they are
+    not, and the filler already covers them for a wall. Cost in the PREDICT lane's push scene: 3 ms → 4 ms against the 8 ms budget (the
     full compound was 5). Remote robots keep the cuboid. Pinned by the PREDICT lane's wall-row check.
   - ⚠️ **A SEATED ELEMENT IS KINEMATIC IN THE FULL PREDICTOR — DYNAMIC PUT IT IN FREE FALL.**
     The near set is every non-`held`/`stock` ball within `PREDICT_ELEMENT_RADIUS`, and it used to
@@ -2168,11 +2169,41 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - **The hood's own feed mouth rotates away from the feed at elevation**, which is why the wrap is
     0.556 rad and not the 1.05 it was: a FIXED feed shoe at `BB_FEED_SHOE_R` spans 146°–202° and
     takes over the entry. It bolts to both side plates, so it is also the rear tie.
+  - ⚠️ **THE INTAKE IS OPEN AT ITS ENDS** (`SIM_PATCH` 16; owner, 2026-12-25: "There are no slopes in
+    the sides that block the entry yet the pollen cannot go in from the side. It should have acted
+    like a vector wheel intake in the first place"). A floor-to-top side plate stood at each end of
+    every mouth in both backends, for elements too. Nobody drew it: the drawn arms carry the roller
+    above an element's height. A strafe into a line of twenty POLLEN collected 1 to 7 of them in 3D.
+    - **WHO MEETS WHAT.** In 3D the plates still exist (`chassis3dArmShapes`) in `GROUP_POCKET`, so a
+      wall, a robot and the field meet them and an ELEMENT does not. ⚠️ Do not delete them as
+      redundant with the filler: that was tried, and a robot driven square into the HIVE's foot bar
+      took up to 2.6° of yaw from some exact poses where it takes under 0.1. In 2D
+      `bbRobotSolids` returns no plate unless `world` is a replay from before 16, and
+      robot-vs-wall there is the `robotExtents` box as ever.
+    - **THE GRIP (`bbIntakeAct`)** reaches an element outboard of the bar's end by less than its
+      radius, down to `BB_INTAKE_END_BACK` radii behind the frame's face. The pull is turned round the frame's corner
+      (`bbRollRound`), never into it, and in 3D round a side roller's wheel the way the wheel turns.
+      The bar's speed is the bar POINT's (`v + ω × r`), so a turn collects. An element is aimed
+      `BB_INTAKE_THROAT_IN` inside the throat band, because one aimed at its edge stopped a hair
+      outside it. `BB_INTAKE_CROSS_MAX` is 120, over the fastest measured strafe (85 in/s).
+    - ⚠️ **AN ELEMENT HOPPING IN THE MOUTH IS TAGGED `flight`, AND `capturePollen` USED TO REFUSE
+      IT** after `bbIntakeAct` had chosen it, so it held its feed lane and blocked the ones behind.
+      That was most of the 3D jams in front of the robot. It takes one now (`lowFlight`), for a
+      standard robot from patch 16.
+    - **MEASURED** (sweeper, three mounts and FRONT+BACK, 3D): strafes 1–7 of 20 → 20 of 20, a turn
+      into an element 0 of 18 → 18, six in a cluster (48 offered) 31–35 → 44–46, a row on the wall
+      with the mouth on it 0 of 12 → 12. Jams (over 1 s in contact, intake on, room left) over 300
+      random ten-second drives: 30 → 0 in 3D, 8 → 0 in 2D. Parked with the intake on and an element
+      at the end of the bar, the robot turns 0.0006 rad for a POLLEN.
+    - **LEFT ALONE:** an IMPORT keeps the plates its CAD has and the old grip, so it still does not
+      collect on a strafe. A DEPLOYED ramp's rails are real and stay solid. Old replays: every
+      rule above is gated, pinned by `scripts/intake-pre16-scenes.ts`.
   - ⚠️ **INTAKING FROM A FLOWER IS ARCHETYPE-AWARE** (owner, 2026-09-20: "intaking from the flower
     should now only be done if it is physically possible"). `BB_INTAKE_KINDS` — `sweeper` /
     `siderollers` / `ramp` (`RobotSpec.bbMech.intake`, `bbIntakeKindOf`) — are three hardware
     variants on the SAME sweeper mouth (`bbMouths`, `bbRobotSolids` stay archetype-blind; a ground
-    POLLEN is taken identically by every build). What differs is whether the hardware can reach
+    POLLEN is taken by every build, and in 3D a side roller's wheels carry one met from the side round
+    their front). What differs is whether the hardware can reach
     the retrieval opening measured off the CAD: the bottom POLLEN sits on the tiles inside the
     lower bore, 3.55 in tall and open from the plate's field edge back 3.57 in to the peanut
     supports (§9.7 Fig 9-12; the numbers are `config.ts`'s "ROBOT — intake ARCHETYPES" section
@@ -2528,7 +2559,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     covered fully because it needs to actually touch the balls"). `config.ts`'s own header on
     `BB_SIDE_ROLLER_R` carries the full working and both tables.
     - **What the chassis stops against is the FLOWER's own ring plates, on the TIP LINE.** A
-      BIOBUZZ chassis is one RECTANGULAR PRISM to a static (frame + arms + lintel +
+      BIOBUZZ chassis is one RECTANGULAR PRISM to a static (frame + lintel + `chassis3dArmShapes` +
       `chassis3dPocketShapes`), so its whole front face stops at `uOut`. Probed off the real 3D
       colliders (`scratch/srgeom.ts`), in the approach frame: the LOWER RING PLATE is `u ≤ 2.404`,
       `z −0.199 … 0.354`, the MID PLATE `u ≤ 2.415`, `z 3.904 … 5.254`, and between them the

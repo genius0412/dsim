@@ -703,7 +703,7 @@ export function updateBiobuzz(
     solids.set(
       rob.id,
       mod.artifactSolids
-        ? mod.artifactSolids(rob, heldBalls, BB_POLLEN_R)
+        ? mod.artifactSolids(rob, heldBalls, BB_POLLEN_R, world)
         : robotSolids(rob, heldBalls, BB_POLLEN_R),
     );
   }

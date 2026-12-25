@@ -14,6 +14,7 @@ import {
 } from '../play';
 import {
   bbIntakeAct,
+  bbIntakeOpenEnds,
   bbIntakeExtraReach,
   bbLaunch,
   bbRampAtBar,
@@ -121,8 +122,12 @@ export function elements3dCapture(
       takes: (b, edge) => bbSorterTakes(world, rob, b, edge),
     });
     for (const p of act.pull) p.ball.vel = p.vel;
+    // an element the rollers are walking in hops: its tag flips to `flight` for a tick or two at a
+    // time. The model picks it either way, and before `SIM_PATCH` 16 the hopper then refused it, so
+    // it sat in the mouth and held its feed lane shut.
+    const hop = bbIntakeOpenEnds(world, rob.spec);
     act.take.forEach((b, k) => {
-      if (capturePollen(world, rob, b)) bbOnCapture(world, rob, b, act.mouth[k]);
+      if (capturePollen(world, rob, b, hop)) bbOnCapture(world, rob, b, act.mouth[k]);
     });
   }
 }

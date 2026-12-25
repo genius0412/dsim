@@ -415,8 +415,10 @@ export interface GameSimModule {
    *
    * ONE GEOMETRY AUTHORITY still holds: whatever a game returns here is what its artifact
    * solve collides on, what its pin test would measure against, and what its sprite must draw.
+   *
+   * `world` lets a game keep an old replay's shapes (`SIM_PATCH`); absent reads as a live world.
    */
-  artifactSolids?(r: RobotState, heldBalls: readonly Artifact[], radius: number): RobotSolids;
+  artifactSolids?(r: RobotState, heldBalls: readonly Artifact[], radius: number, world?: World): RobotSolids;
   /**
    * WHICH PHYSICS BACKENDS THIS GAME'S UI MAY OFFER, for a room or practice setup — absent ⇒
    * only `'2d'`, which is every game before BIOBUZZ's Day 1 seam. BIOBUZZ fills

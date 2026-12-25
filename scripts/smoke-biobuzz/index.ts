@@ -20,6 +20,7 @@ import { goldenChecks } from './golden';
 import { importedChecks, importedPerfChecks } from './imported';
 import { fixedChecks } from './fixed';
 import { sandboxChecks } from './sandbox';
+import { intakeChecks } from './intake';
 import { rejectChecks } from './reject';
 import { controlChecks } from './control';
 import { menuStageChecks } from './menuStage';
@@ -136,6 +137,9 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   // G407 / G408 per manual TU07 and the Q&A (2026-11-01, SIM_PATCH 13): incidental contact is not
   // called and strategic control is — herding, MOMENTARY, the third five, G204, on top of the robot
   { name: 'CONTROL', fn: controlChecks },
+  // the intake is open at its ends (2026-12-25, SIM_PATCH 16): a strafe or a turn collects, and walls,
+  // robots and older replays meet what they always did
+  { name: 'INTAKE', fn: intakeChecks },
   { name: 'STAGE', fn: menuStageChecks },
   // EVERY ABSOLUTE WALL-CLOCK BUDGET ("this costs <= N ms"), and nothing else. A budget is a claim
   // about what the work costs on an idle machine, so `bbshard.mjs` never packs this lane beside

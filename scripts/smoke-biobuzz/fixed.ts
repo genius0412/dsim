@@ -52,6 +52,12 @@ function fnv(s: string): number {
  * assists on, the fire button on a cadence. Never re-record one to make a fixed-shooter change pass.
  */
 const PINS: Record<'2d' | '3d', string> = {
+  '2d': 'fired=22 3945199010:3589168027 1075991884:561557850 548983707:254628579',
+  '3d': 'fired=14 95987191:2575571547 764275925:1802025828',
+};
+/** both re-recorded 2026-12-25 for `SIM_PATCH` 16: the intake is open at its ends, so these robots
+ *  collect more. These are the pins they had; a world stepped under patch 15 must reproduce them. */
+const PINS_PATCH15: Record<'2d' | '3d', string> = {
   '2d': 'fired=17 2126857166:3273781951 3482816271:29907275 1881524541:3492805298',
   '3d': 'fired=11 900199740:224077844 2331922158:2144693302',
 };
@@ -237,12 +243,16 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('2d', 900);
     check('fixed: the turret / double turret / dumper builds step byte-identically, 2D (worldHash + whole-world JSON, 900 ticks)', got === PINS['2d'], got);
+    const old15 = pinRun('2d', 900, 15);
+    check('fixed: …and under SIM_PATCH 15 (an intake with solid sides) the 2D run lands on the pin it had before patch 16', old15 === PINS_PATCH15['2d'], old15);
     const old12 = pinRun('2d', 900, 12);
     check('fixed: …and under SIM_PATCH 12 (G407/G408 before TU07) the 2D run lands on the pin it had before patch 13', old12 === PIN_2D_PATCH12, old12);
   }
   {
     const got = pinRun('3d', 600);
     check('fixed: …and in 3D (600 ticks)', got === PINS['3d'], got);
+    const old15 = pinRun('3d', 600, 15);
+    check('fixed: …and under SIM_PATCH 15 the 3D run lands on the pin it had before patch 16', old15 === PINS_PATCH15['3d'], old15);
     const old14 = pinRun('3d', 600, 14);
     check('fixed: …and under SIM_PATCH 14 the 3D run lands on the pin it had before patch 15', old14 === PIN_3D_PATCH14, old14);
     const old = pinRun('3d', 600, 2);

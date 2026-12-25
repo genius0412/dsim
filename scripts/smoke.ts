@@ -34557,6 +34557,14 @@ const IMP_STANDARD_PINS: Record<string, string> = {
   'decode teleop': 'rr=2385 2830526011:2226150112 1035015855:1004815490 2338123926:2164772925',
   'chain auto': 'rr=1281 2431124453:1990244503 2262003531:670134973 4134157598:4089625147',
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
+  'biobuzz auto': 'rr=991 1763138784:4126684711 3340084846:720726312 658969368:4287120058',
+  'biobuzz teleop': 'rr=991 533642324:3401102545 3709077662:427303887 831127648:3341331031',
+  'bb3d auto': 'rr=737 2100843798:1929214920 3260984302:3885383707',
+  'bb3d teleop': 'rr=737 3199120298:2886931931 2695732462:3690907571',
+};
+// The BIOBUZZ rows re-pinned 2026-12-25 for `SIM_PATCH` 16: an element no longer meets a side plate at
+// the ends of an intake. These are the pins they had; a world stepped under patch 15 lands on them.
+const IMP_STANDARD_PINS_PATCH15: Record<string, string> = {
   'biobuzz auto': 'rr=991 4255951604:2662367511 660269574:1959277593 4168578138:2355650975',
   'biobuzz teleop': 'rr=991 1190480768:2589840997 1619190486:802938886 1865481434:3779862946',
   'bb3d auto': 'rr=669 1607295770:1409803632 2200351981:4275673017',
@@ -34605,6 +34613,11 @@ function impStandardCheck(g: GameId | 'bb3d'): void {
     const key = `${g} ${phase}`;
     const got = impStandardRun(g, phase);
     check(`imported robots: STANDARD robots step byte-identically — ${key} (worldHash + whole-world JSON, ${g === 'bb3d' ? 600 : 900} ticks)`, got === IMP_STANDARD_PINS[key], got);
+    const before15 = IMP_STANDARD_PINS_PATCH15[key];
+    if (before15) {
+      const old = impStandardRun(g, phase, 15);
+      check(`imported robots: ...and under SIM_PATCH 15 (an intake with solid sides) the same scene steps to the pin it had before patch 16 — ${key}`, old === before15, old);
+    }
     const before = IMP_STANDARD_PINS_PATCH2[key];
     if (before) {
       const old = impStandardRun(g, phase, 2);
@@ -37967,6 +37980,12 @@ function impPlayCheck(g: GameId): void {
 const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
+  biobuzz: 'held=2287 2273078504:2915974703 4176593050:595957772 1690728495:1476317537',
+  bb3d: 'held=738 46584714:1292738147 1940271217:800545209',
+};
+// `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 16: an intake is open at its ends to an
+// element. The patch-15 runs must still be the old pins.
+const L2_MECH_PINS_PATCH15 = {
   biobuzz: 'held=1093 3422097223:3040454596 993448729:2438157807 1743880239:3853964565',
   bb3d: 'held=777 3049241681:3778369401 2685850193:3289783338',
 };
@@ -38082,6 +38101,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
 {
   const got = l2MechRun('biobuzz', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 2D (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.biobuzz, got);
+  const old15 = l2MechRun('biobuzz', 900, 15);
+  check('imported mechanisms: …and under SIM_PATCH 15 (an intake with solid sides) the 2D run lands on the pin it had before patch 16', old15 === L2_MECH_PINS_PATCH15.biobuzz, old15);
   const old9 = l2MechRun('biobuzz', 900, 9);
   check('imported mechanisms: …and under SIM_PATCH 9 (opponent NECTAR refused at the intake) the 2D run lands on the pin it had before patch 10', old9 === L2_MECH_PINS_PATCH9.biobuzz, old9);
   const old12 = l2MechRun('biobuzz', 900, 12);
@@ -38091,6 +38112,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old15 = l2MechRun('bb3d', 600, 15);
+  check('imported mechanisms: ...and under SIM_PATCH 15 the biobuzz 3D scene steps to the pin it had before patch 16', old15 === L2_MECH_PINS_PATCH15.bb3d, old15);
   const old = l2MechRun('bb3d', 600, 2);
   check('imported mechanisms: ...and under SIM_PATCH 2 the biobuzz 3D scene still steps to the pin it had before the wall square-up moved into the solve', old === L2_MECH_PINS_PATCH2.bb3d, old);
   const old14 = l2MechRun('bb3d', 600, 14);
@@ -38184,11 +38207,12 @@ function l2RectImport(x0: number, x1: number, y0: number, y1: number): ImportedR
     const ax = mouthAxes(a[0], hl, hw);
     const bx = mouthAxes(b[0], sp.length / 2, sp.width / 2);
     check(`imported mechanisms: BIOBUZZ ${mount} — ...the standard face and roller line, centred`, ax.dist === bx.dist && ax.uOut === bx.uOut && bx.vc === 0 && ax.half === bx.half);
-    const sa = bbRobotSolids({ spec: std, id: 0 } as RobotState, []);
+    // an import keeps the side plates a standard robot lost at `SIM_PATCH` 16, so it is held to that one's
+    const sa = bbRobotSolids({ spec: std, id: 0 } as RobotState, [], undefined, { simPatch: 15 });
     const sb = bbRobotSolids({ spec: sp, id: 0 } as RobotState, []);
     check(
-      `imported mechanisms: BIOBUZZ ${mount} — ...and the standard chassis and side plates`,
-      l2SamePoly(l2Pts(sa.chassis), l2Pts(sb.chassis)) && sa.structure.length === sb.structure.length && sa.structure.every((s) => sb.structure.some((t) => l2SamePoly(l2Pts(s), l2Pts(t)))),
+      `imported mechanisms: BIOBUZZ ${mount} — ...and the standard chassis, with the side plates it had before SIM_PATCH 16`,
+      sa.structure.length === 2 && l2SamePoly(l2Pts(sa.chassis), l2Pts(sb.chassis)) && sa.structure.length === sb.structure.length && sa.structure.every((s) => sb.structure.some((t) => l2SamePoly(l2Pts(s), l2Pts(t)))),
     );
   }
   for (const mount of ['front', 'back'] as const) {

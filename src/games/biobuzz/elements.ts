@@ -94,9 +94,12 @@ export function pollenIn(world: World, r: RobotState, mouth: LocalRect): Artifac
  * decline. Before 10 the opponent's was refused here for every build, and a replay recorded then
  * still is. All of it is the one pure predicate `bbIntakeAccepts`. A refused element is simply not
  * taken: it stays on the floor for the solve to push, exactly like one meeting a full hopper.
+ *
+ * `lowFlight` takes one tagged `flight` too: in 3D, an element hopping in the mouth
+ * (`sim3d/elements3d.ts`, `SIM_PATCH` 16).
  */
-export function capturePollen(world: World, r: RobotState, ball: Artifact): boolean {
-  if (ball.state.kind !== 'ground') return false;
+export function capturePollen(world: World, r: RobotState, ball: Artifact, lowFlight = false): boolean {
+  if (ball.state.kind !== 'ground' && !(lowFlight && ball.state.kind === 'flight')) return false;
   if (!bbIntakeAccepts(r.spec, r.alliance, ball.color, simPatchAtLeast(world, 10))) return false;
   if (r.hopper.length >= bbHopperCap(r.spec)) return false;
   ball.state = { kind: 'held', robot: r.id, slot: r.hopper.length, lx: 0, ly: 0, side: 0 };

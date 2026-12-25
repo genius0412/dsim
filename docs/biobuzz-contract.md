@@ -180,7 +180,7 @@ export function bbMouths(spec: RobotSpec): LocalRect[];          // capture area
 export function bbFootprint(spec: RobotSpec): { front: number; rear: number; half: number };
 export function bbAimHeading(r: RobotState, target: ScoreTarget): number | null; // dumper aim; null for a turret
 export function bbLaunch(world: World, r: RobotState, cmd: RobotCommand, enabled: boolean, shot?: BbShot): void;
-export function bbRobotSolids(r: RobotState, held: readonly Artifact[], radius?: number): RobotSolids;
+export function bbRobotSolids(r: RobotState, held: readonly Artifact[], radius?: number, world?: { simPatch?: number }): RobotSolids;
 // the ROLLER: what the intake pulls and what it has drawn to the throat this tick. PURE — the
 // caller applies both halves. `play.ts` (2D) and `sim3d/elements3d.ts` (3D) are its only readers,
 // which is what keeps one intake model across two physics backends.
@@ -211,9 +211,9 @@ by **stage 5c of `updateBiobuzz`**, edge-triggered through a namespaced latch in
 
 `bbRobotSolids` is what a ground POLLEN actually collides with, wired to the sim module through
 the `GameSimModule.artifactSolids` slot and read by `play.ts` stage 4. It is GEOMETRY, not
-physics: the chassis box, the sweeper's side plates on the mounted edge(s) (derived from
-`bbMouths`, so the drawn mouth and the solid cannot drift), and the held POLLEN as circles at
-the pollen radius. Without it the game ran on the shared `robotSolids`, which is DECODE's front
+physics: the chassis box and the held POLLEN as circles at the pollen radius. A mouth has no solid
+ends. (`world` is for a replay recorded before `SIM_PATCH` 16, which had a side plate at each end of
+the mounted edge(s).) Without it the game ran on the shared `robotSolids`, which is DECODE's front
 funnel — wedges a BIOBUZZ robot does not have, on an edge its roller is not on. The prohibition
 in §1 is unaffected: no ground-pollen physics CONSTANT lives here, and the solve is still the
 shared one.

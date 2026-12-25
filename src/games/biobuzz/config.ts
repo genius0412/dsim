@@ -40,7 +40,7 @@
 
 import { SANDBOX_MASS, tuneOf } from '../../sim/sandbox';
 import type { Alliance, AssistConfig, DrivetrainType, FlywheelSpec, RobotSpec, StartCat, Vec2, World } from '../../types';
-import { DRIVETRAIN_LIMITS, INTAKE_PRESETS, ROBOT_MAX_SIZE } from '../../config';
+import { DRIVETRAIN_LIMITS, INTAKE_PRESETS, INTAKE_RAIL_T, ROBOT_MAX_SIZE } from '../../config';
 import { clamp, datan2, dcos, dsin, hyp, wrapAngle } from '../../math';
 import { lengthLimits, widthLimits } from '../../sim/drivetrain';
 import { importPlaceExit, importPlacePoint } from '../../sim/importedMech';
@@ -790,7 +790,7 @@ export const BB_DEFAULT_INTAKE: BbIntakeStyle = 'sweeper';
  *
  * Every BIOBUZZ reader of "how far does the sweeper stick out" goes through this: `bbMouths`
  * (the capture area AND what both renderers draw), `bbFootprint` (the collision extent),
- * `bbRobotSolids` (the side plates a POLLEN meets) and the intake model in `bbIntakeAct`.
+ * the 3D compound's lintel, filler and arms (`sim3d/bodies.ts`) and the intake model in `bbIntakeAct`.
  * It is deliberately the SHARED preset's own number — 3.0 / 3.5 / 5.0 in for sloped / vector /
  * triangle, which is the 3–5 in an over-bumper intake really reaches — because
  * `footprintExtents` (`src/sim/field.ts`) grows the hitbox from that same preset, and a BIOBUZZ
@@ -830,8 +830,8 @@ export const BB_INTAKE_DRAW_IN = 84;
  * inboard pull. A full-width sweeper takes an element mostly straight back over the bumper; the
  * compliant wheels' funnel is a secondary effect, not the main one.
  * WAS 0.5. Raised to 0.6 alongside the `BB_INTAKE_DRAW_IN` bump — ceiling check 2:
- * `DRAW_IN * CENTRE_FRAC` = 84*0.6 = 50.4, comfortably under `BB_INTAKE_CROSS_MAX` (80), same
- * margin shape as before (was 52*0.5=26/80). This is the exact self-trip class of bug the
+ * `DRAW_IN * CENTRE_FRAC` = 84*0.6 = 50.4, comfortably under `BB_INTAKE_CROSS_MAX` (120, and 80
+ * before `SIM_PATCH` 16). This is the exact self-trip class of bug the
  * funnel's own lateral pull can cause against its own `CROSS_MAX` on the next tick — keep the
  * product well clear of the ceiling whenever either constant moves again. */
 export const BB_INTAKE_CENTRE_FRAC = 0.6;
@@ -848,6 +848,8 @@ export const BB_INTAKE_GRIP_ACCEL = 1200;
 /** the FEED THROAT, as a fraction of the mouth's lateral half-span. An element has to be drawn
  * into this band to be swallowed — everything else is the funnel's job, and it costs TIME. */
 export const BB_INTAKE_THROAT_FRAC = 0.72;
+/** how far INSIDE that band (in) the rollers aim an element coming in from an end (`SIM_PATCH` 16) */
+export const BB_INTAKE_THROAT_IN = 0.75;
 /** how far past the roller line an element's CENTRE may be (on top of its own radius) and still
  * count as touching the rollers. A contact tolerance, not extra reach: in 3D the chassis
  * collider is `robotExtents` — the roller line itself — so an element resting on it sits within
@@ -881,14 +883,30 @@ export const BB_INTAKE_LANE_W = 9;
  * inboard closing speed relative to the robot reaches `CLOSE_REF` in/s. */
 export const BB_INTAKE_CLOSE_REF = 30;
 export const BB_INTAKE_CLOSE_BONUS = 0.6;
-/** an element crossing the mouth SIDEWAYS faster than this (in/s, relative to the robot) is not
- * gripped at all — the rollers spin under it and it carries on past. */
-export const BB_INTAKE_CROSS_MAX = 80;
+/** an element crossing the mouth SIDEWAYS faster than this (in/s, relative to the bar) is not
+ * gripped at all — the rollers spin under it and it carries on past. Above every drivetrain's
+ * full-speed strafe (85 in/s, a 600 rpm mecanum, is the fastest measured), so a driver strafing
+ * into an element always takes it; an element rolling across faster than that is still missed. */
+export const BB_INTAKE_CROSS_MAX = 120;
+/** ...and before `SIM_PATCH` 16, when a full-speed strafe on the fastest drivetrains was over it */
+export const BB_INTAKE_CROSS_MAX_PRE16 = 80;
+/** how far BEHIND the frame's face, in element radii, the end of the bar still reaches an element
+ * outboard of it (`SIM_PATCH` 16): enough to roll one that meets the frame's corner round it. */
+export const BB_INTAKE_END_BACK = 0.6;
 /** wall clearance (in, past the element's own skin) under which an element counts as PINNED and
  * is taken wherever it lies across the roller, at the slow end of the timing. A funnel cannot
  * centre something a wall is holding — DECODE learned this as "I can't intake a ball in the
  * corner anymore" and `INTAKE_WALL_GRAB` is the same rule. */
 export const BB_INTAKE_WALL_GRAB = 1.2;
+/** speed relative to the bar (in/s) under which an element a wall is holding against the END of it
+ *  counts as wedged, and is taken there (`SIM_PATCH` 16) */
+export const BB_INTAKE_WEDGE_V = 12;
+/** an element carried round a SIDE ROLLER is steered to this far off its tread (in), so the grip
+ *  never presses it into the wheel, and back onto that line at this rate (1/s) (`SIM_PATCH` 16) */
+export const BB_INTAKE_WHEEL_GAP = 0.15;
+export const BB_INTAKE_WHEEL_HOLD = 20;
+/** ...and carried round at this speed (in/s) */
+export const BB_INTAKE_WHEEL_V = 40;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ROBOT — running the intake backwards, and the opponent-NECTAR sorters (`nectarReject.ts`)
@@ -1406,6 +1424,18 @@ export const BB_RAMP_PIVOT_BACK = 2.0;
  * longer (5.8 → 6.9 in), so a folded ramp stands 11.4 in tall, still inside R102's cube.
  */
 export const BB_RAMP_PIVOT_Z = 2 * BB_NECTAR_R + 0.9;
+/**
+ * how far INBOARD of the frame's edge an intake's side arm bolts on: the outer chassis plate's
+ * thickness plus a clearance. `scene/renderRobots.ts` draws it as `BB_INTAKE_ARM_INSET`; `sim3d/`
+ * may not import `scene/` (the physics chunk must not drag `three` in), so the number is spelled
+ * here for the physics and the RENDER lane asserts the two agree.
+ */
+const BB_RAMP_ARM_INSET = 0.22 + 0.06;
+/** a ramp rail's own y off the mouth's centreline, for a mouth of half-width `half` (in): just
+ *  inboard of the side arm, `scene/renderRobots.ts`'s `railY`. */
+export function bbRampRailY(half: number): number {
+  return half - BB_RAMP_ARM_INSET - INTAKE_RAIL_T - 0.15;
+}
 
 /** how far short of the peanut supports' own inner edge the ramp's lip stops (in). APPROX — the
  * supports' hulls start at z 0.35, i.e. at lip height, so this is a real hardware clearance and
@@ -3742,7 +3772,7 @@ export const BB3_IMPORT_FOOT_H = 0.5;
 // five drivetrains, the height slider's whole range, the chassis size envelope) — see
 // `scratch/drawnheight.ts` / `scratch/mechenv.ts`. The RENDER lane re-measures them against
 // `buildRobotGroup` and fails if the picture moves, which is the same bargain
-// `BB_PLATE_T_DUP` makes in `sim3d/bodies.ts`: `sim3d/` may not import `scene/`, so the
+// `BB_RAMP_ARM_INSET` makes above: `sim3d/` may not import `scene/`, so the
 // agreement is a CHECK rather than an import.
 //
 // ⚠️ **`heightIn` IS A CAP NOW, NOT AN EXTRUSION** — see `bbMechEnvelopes` below.

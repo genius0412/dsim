@@ -787,8 +787,8 @@ function buildKinematicTray(
  * from 3–6 ms to 9–11 ms with the compound on the LOCAL robot alone, and to 16–17 ms on all four
  * (dev box, best of five, alternated A/B against the tree without it). `PREDICT_FULL_BUDGET_MS`
  * is 8, Auto reads that probe, and it would have picked LIGHT on nearly every machine — the
- * fidelity fix would have switched Full prediction OFF. The mismatch is real, small (the arm
- * tips end exactly where `robotExtents` ends, so walls, robots and the hive meet the same
+ * fidelity fix would have switched Full prediction OFF. The mismatch is real, small (the
+ * compound ends exactly where `robotExtents` ends, so walls, robots and the hive meet the same
  * surfaces; only the pocket differs) and cheaper to reconcile than to predict. If the budget or
  * the compound ever gets cheaper, `fitChassis` is the one place to change.
  *
@@ -908,11 +908,13 @@ function fitChassis(
    *
    * So the LOCAL chassis, when it has a mouth, is the authority's compound (`chassis3dShapes`,
    * `chassis3dPocketShapes`, `chassis3dReachShapes`) with one change: each lintel is folded into
-   * its pocket filler, which is taken up to the chassis top (`predictChassisShapes`). A filler alone,
-   * without the ARMS, was tried first and was worse on a wall row: the arms pin the row's END
-   * elements and stop the authority's chassis, and without them the prediction drove 1.1 in deeper
-   * every window. Over the seven bot builds at a 6-tick lead: no lift at all, p95 error 0.25 → 0.06
-   * in, worst 2.88 → 2.48. A remote robot keeps the cuboid (`usesCompound`).
+   * its pocket filler, which is taken up to the chassis top (`predictChassisShapes`). Over the seven
+   * bot builds at a 6-tick lead: no lift at all, p95 error 0.25 → 0.06 in, worst 2.88 → 2.48. A
+   * remote robot keeps the cuboid (`usesCompound`).
+   *
+   * THE AUTHORITY'S SIDE ARMS (`chassis3dArmShapes`) ARE LEFT OUT. While they were solid to an
+   * element (before `SIM_PATCH` 16) the predictor had to carry them: they pinned a wall row's END
+   * elements. An element passes them now, and to a wall or a robot they are inside the filler.
    *
    * ⚠️ **THE COST THAT REFUSED THE COMPOUND ON 2026-09-19 IS NOT WHAT IT COSTS NOW.** That note
    * (above `makeRobotBody`) measured 9–11 ms per forty-tick reconcile against an 8 ms budget. The
@@ -921,7 +923,7 @@ function fitChassis(
    * past `PREDICT_FULL_BUDGET_MS`, and Light predicts no elements at all.
    */
   if (usesCompound(body, r, heightIn)) {
-    // the frame, the mechanisms and each mouth's two arms, exactly as the authority builds them
+    // the frame and the mechanisms, exactly as the authority builds them
     // (a prism or cylinder off the tiles, `tileGroups`, as the authority builds it from patch 15)
     for (const sh of predictChassisShapes(r.spec, heightIn)) {
       world3d.createCollider(
@@ -993,15 +995,13 @@ function predictBaseColliderCount(body: InstanceType<Rapier3d['RigidBody']>, r: 
  */
 /**
  * The authority's `chassis3dShapes` WITHOUT the lintels: the frame, then one shape per standing
- * mechanism, then per mouth two arms and a lintel, in that order (`bodies.ts`). The predictor
+ * mechanism, then a lintel per mouth, in that order (`bodies.ts`). The predictor
  * folds each lintel into its pocket filler instead (`fitChassis`). Measured against the full
  * compound over the seven bot builds: the same accuracy (p95 0.06 in) at 4 ms against 5 in the
  * PREDICT lane's push scene, best of five, where the old cuboid was 3.
  */
 function predictChassisShapes(spec: RobotState['spec'], heightIn: number) {
-  const all = chassis3dShapes(spec, heightIn);
-  const mech = chassis3dMechShapes(spec, heightIn).length;
-  return all.filter((_, k) => k <= mech || (k - mech - 1) % 3 !== 2);
+  return chassis3dShapes(spec, heightIn).slice(0, 1 + chassis3dMechShapes(spec, heightIn).length);
 }
 
 function usesCompound(body: InstanceType<Rapier3d['RigidBody']>, r: RobotState, heightIn: number): boolean {
