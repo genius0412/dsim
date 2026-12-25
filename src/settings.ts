@@ -623,7 +623,8 @@ export function coerceSettings(raw: unknown): GameSettings {
     }
     if (typeof s.practiceDummies === 'boolean') out.practiceDummies = s.practiceDummies;
     if (s.practicePhysics === '2d' || s.practicePhysics === '3d') out.practicePhysics = s.practicePhysics;
-    if (s.runLength === 'full' || s.runLength === 'auto') out.runLength = s.runLength;
+    // `runLength` is NOT read back: its picker is gone (2026-10-12), so a stored 'auto' left Solo practice and
+    // record runs ending at the AUTO buzzer with nothing on screen to change it. A room has its own setting.
     /**
      * THE BOT TIER IS COERCED BY THE GAME THAT HAS ONE — and PRESERVED by the game that does not.
      *

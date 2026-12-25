@@ -4,12 +4,12 @@ description: How DSIM simulates DECODE presented by RTX: the match flow, which p
 nav: DECODE
 order: 60
 schema: article
-updated: 2026-11-27
+updated: 2026-12-25
 -->
 <h1>DECODE in DSIM</h1>
 <p class="lede">DECODE presented by RTX is the FIRST Tech Challenge game for 2025-26. This page describes how DSIM simulates it: what happens in a match, what is physics, what is scripted, and what is left out. It does not teach the rules.</p>
 
-<aside class="note">DSIM is an independent project. It is not affiliated with, sponsored by or endorsed by FIRST, including FIRST Tech Challenge, or by any of their partners. The rules, scoring and field drawings belong to FIRST. For any rules question, read the Competition Manual on <a href="https://ftc-resources.firstinspires.org/ftc/archive/2026/game">FIRST's DECODE game page</a>. If DSIM and the manual disagree, the manual is right.</aside>
+<aside class="note">DSIM is an independent project. It is not affiliated with, sponsored by or endorsed by FIRST, including FIRST Tech Challenge, or by any of their partners. The rules, scoring and field drawings belong to FIRST. For any rules question, read the Competition Manual on <a href="https://ftc-resources.firstinspires.org/ftc/archive/2026/game">FIRST’s DECODE game page</a>. If DSIM and the manual disagree, the manual is right.</aside>
 
 <h2 id="a-match">A match from countdown to final score</h2>
 <p>You start from Play, choose a mode (<a href="/guides/practice-routine">a practice routine</a> says what each one does) and press start. An announcer countdown runs first. Then the clock moves through the phases the HUD names: PRE-MATCH, AUTONOMOUS, TRANSITION, DRIVER-CONTROLLED and END GAME. Robots move only in AUTONOMOUS and DRIVER-CONTROLLED. They are held still in PRE-MATCH, TRANSITION and after the buzzer.</p>
@@ -31,9 +31,9 @@ updated: 2026-11-27
 <li><strong>Drivetrain:</strong> Mecanum, Tank, Swerve, X-drive or Butterfly, with a Drive RPM slider and a Zero power choice of Brake or Coast.</li>
 <li><strong>Intake:</strong> Sloped, Vector wheel, Triangle or Hand loaded. The intake is part of the footprint, so it cannot clip a wall or a goal. A Hand loaded robot is fed by the human player.</li>
 <li><strong>Colour sorter:</strong> an on/off toggle. A sorter robot fires the hopper colour that matches the next unfilled motif slot; otherwise it fires first in, first out.</li>
-<li><strong>Launcher:</strong> Turret aims itself; Fixed means you turn the robot to aim. The hood is Adjustable or Fixed, and the flywheel is Auto, One speed or Presets. A Flywheel inertia slider trades recovery between shots against weight and power draw.</li>
+<li><strong>Launcher:</strong> Turret aims itself; Fixed turns the whole robot onto the goal while you hold Shoot. Either way the hood and flywheel set themselves for the range. A Flywheel inertia slider trades recovery between shots against weight and power draw.</li>
 </ul>
-<p>The turret never misses: DSIM solves the shot so the artifact reaches the goal opening. A Fixed launcher can miss, because it flies one arc and the flight and goal check decide the result. The sim refuses to fire outside a launch zone.</p>
+<p>The turret never misses: DSIM solves the shot so the artifact reaches the goal opening. A Fixed launcher can miss, because the flight and goal check decide the result. The sim refuses to fire outside a launch zone.</p>
 <p>You choose the starting pose in a canvas editor. Illegal poses show in red and cannot be saved. In a 2v2 the two robots take a Close and a Far role, and partners can swap by mutual agreement.</p>
 
 <h2 id="hud">What the HUD shows</h2>
@@ -50,15 +50,15 @@ updated: 2026-11-27
 <p>Your drive style also has two assists, Auto intake and Auto fire, in the Driving panel. With a Fixed launcher, Auto fire releases a shot only if the simulated arc would score.</p>
 
 <h2 id="fouls">Fouls the sim calls</h2>
-<p>The sim detects these and credits them to the other alliance. The HUD names each by code, and the codes are FIRST's:</p>
+<p>The sim detects these and credits them to the other alliance. The HUD names each by code, and the codes are FIRST’s:</p>
 <ul>
-<li>touching an opponent's gate, and artifacts drained from an opponent's ramp because you opened their gate (<code>G417</code>, <code>G418</code>);</li>
+<li>touching an opponent’s gate, and artifacts drained from an opponent’s ramp because you opened their gate (<code>G417</code>, <code>G418</code>);</li>
 <li>contact inside protected areas: the gate zone, the secret tunnel, the loading zone and the base (<code>G424</code>, <code>G425</code>, <code>G426</code>, <code>G427</code>);</li>
 <li>interference with the opponent during AUTONOMOUS (<code>G402</code>);</li>
 <li>controlling too many artifacts, including herding them (<code>G408</code>);</li>
 <li>holding an opponent in place while it tries to move (<code>G422</code>).</li>
 </ul>
-<p>Control of an artifact is judged by a proxy for a referee's eye: contact on a flat or concave face that carries the artifact somewhere, held for a set time. Clipping an artifact in passing does not count. The manual is the authority on what each rule means.</p>
+<p>Control of an artifact is judged by a proxy for a referee’s eye: contact on a flat or concave face that carries the artifact somewhere, held for a set time. Clipping an artifact in passing does not count. The manual is the authority on what each rule means.</p>
 
 <h2 id="ranked">Scored and ranked</h2>
 <p>DECODE is a full scored match in DSIM. Online it feeds ranked play, records and leaderboards, with boards of its own. See <a href="/guides/online-play">online play</a>. Play offers a short tutorial on a device that has not done it yet, covering driving, intake, loading, scoring and returning to base.</p>
@@ -67,8 +67,8 @@ updated: 2026-11-27
 <ul>
 <li>The human player is a script. It makes no mistakes and takes no instructions.</li>
 <li>Artifacts in flight, in the goal basin and on the ramp are scripted by design, not solved as bodies.</li>
-<li>Referee judgement is replaced by measurable tests, such as a time-and-distance proxy for "intentional".</li>
+<li>Referee judgement is replaced by measurable tests, such as a time-and-distance proxy for “intentional”.</li>
 <li>Only the penalties listed above are called. Others in the manual are not.</li>
-<li>Your robot is modelled from motor curves and the builder's parts, not from CAD. A robot that works here still needs testing on a real field.</li>
+<li>Your robot is modelled from motor curves and the builder’s parts, not from CAD. A robot that works here still needs testing on a real field.</li>
 </ul>
 <p>Next: <a href="/guides/driving">driving technique</a>, or <a href="/decode">open DECODE in DSIM</a>.</p>

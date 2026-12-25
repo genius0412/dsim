@@ -1220,6 +1220,7 @@ const goldenScore = (w: World): number => w.match.scores.red.total + w.match.sco
 
   // settings: new start fields default sanely + saved library caps per category
   const def = coerceSettings({});
+  check('a stored auto-only run length is not read back: its picker is gone, so it could not be turned off', coerceSettings({ ...def, runLength: 'auto' }).runLength !== 'auto');
   check('coerceSettings defaults startCat/library/memory', def.startCat === 'close' && Array.isArray(def.savedStartPoses.close) && def.startMemory.far.index === 1);
   const capped = coerceSettings({ savedStartPoses: { close: [{ x: 5, y: 6, headingDeg: 0 }, { x: 7, y: 8, headingDeg: 10 }, { x: 9, y: 9, headingDeg: 20 }], far: [{ x: NaN, y: 0, headingDeg: 0 }, 'junk'] } });
   // The PERSIST cap is the SUPPORTER ceiling, deliberately — not the free one.
@@ -9622,7 +9623,7 @@ function pushContest(A: Partial<RobotSpec>, B: Partial<RobotSpec>, seconds = 3):
     );
     /* ⚠️ SAME FACT, NEW SENTENCE. This read `/guests install nothing/i`, which matched a bolded
        `Your guests install nothing.` The plain-copy pass replaced it with `Players don’t install
-       anything.` — shorter, and it drops a guests-versus-hosts split the rest of the screen no
+       anything.`, and the 2026-12-25 one with `Players only need a browser.` — shorter, and it drops a guests-versus-hosts split the rest of the screen no
        longer makes: everyone who is not the host is a PLAYER here, in the join box, in the
        waiting count and in the code hint.
        The reason the check exists is untouched. The block above this sentence lists four
@@ -9635,7 +9636,7 @@ function pushContest(A: Partial<RobotSpec>, B: Partial<RobotSpec>, seconds = 3):
        directly above it. */
     check(
       'lan guide: the page says guests install nothing (the half people assume wrong)',
-      /Players don’t install anything\./.test(lanText),
+      /Players only need a browser\./.test(lanText),
     );
 
     // the four commands, and that the clone URL is not a second copy of the repo address
@@ -10574,8 +10575,8 @@ function pushContest(A: Partial<RobotSpec>, B: Partial<RobotSpec>, seconds = 3):
     const lpText = lp.replace(/\s+/g, ' ');
     check(
       'lan tab: the copy states the one internet dependency up front',
-      /Needs internet for a moment at the start so players can find each other\./.test(lpText) &&
-        /After that the match stays on your network\./.test(lpText),
+      /Needs internet at the start so players can find each other\./.test(lpText) &&
+        /The match itself stays on your network\./.test(lpText),
     );
     check(
       'lan tab: joining by code normalizes it, so a host reading letters out is enough',
@@ -20631,8 +20632,8 @@ const recordDrive: CommandSource = (tick) => {
     feedAgo(new Date(now - 30_000).toISOString(), now) === 'just now' && feedAgo(new Date(now - 5 * 60_000).toISOString(), now) === '5m ago' &&
       feedAgo(new Date(now - 3 * 3600_000).toISOString(), now) === '3h ago' && feedAgo(new Date(now - 4 * 86400_000).toISOString(), now) === '4d ago');
   check('records feed: the verb names the place and the board',
-    feedVerb({ rank: 1, mode: 'solo', score: 412, partnerHandle: null }) === 'took No.1 in Solo with 412' &&
-      feedVerb({ rank: 2, mode: 'duo', score: 640, partnerHandle: 'x' }) === 'reached No.2 in Duo with 640');
+    feedVerb({ rank: 1, mode: 'solo', score: 412, partnerHandle: null }) === 'took #1 in Solo with 412' &&
+      feedVerb({ rank: 2, mode: 'duo', score: 640, partnerHandle: 'x' }) === 'reached #2 in Duo with 640');
   const latestSrc = readFileSync('src/ui/LatestRecords.tsx', 'utf8');
   check('records: Latest records reads the season and lists the latest few (its time-frame picker went with the Window control)',
     latestSrc.includes("fetchRecentRecords('season', game)") && LATEST_ROWS === 8 && !/FEED_WINDOWS|Time frame/.test(latestSrc));
@@ -37315,7 +37316,9 @@ function impPlayCheck(g: GameId): void {
   const sameList = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
   // ---- what a file is ----
-  const cut = stepBytes.slice(0, Math.floor(stepBytes.length * 0.6));
+  // 5 bytes past 60%: with LF line endings (any Linux checkout) 60% lands exactly between two entities,
+  // where `indexStep` has nothing half-read to refuse and this check failed on an unchanged tree
+  const cut = stepBytes.slice(0, Math.floor(stepBytes.length * 0.6) + 5);
   let cutIndex = '';
   try {
     split.indexStep(cut);
@@ -47525,7 +47528,7 @@ function fxImportFixed(): RobotSpec {
     const text = /behaviour: \(\) =>\s*((?:'[^']*'\s*\+?\s*)+),/.exec(src)?.[1] ?? '';
     const said = Array.from(text.matchAll(/'([^']*)'/g)).map((m) => m[1]).join('');
     check('G6: a replay from an older sim version is said to play differently, with the score possibly far from the saved one',
-      said === 'This replay was recorded on an older version of DSIM. The robots will not do what they did, and the final score can be far from the saved one. The leaderboard figure is the real one.', said);
+      said === 'Recorded on an older version of DSIM. The robots won’t do what they did, and the final score can be far from the saved one. The leaderboard score is the real one.', said);
     check('G6: ...in house style: no dash, no ASCII apostrophe, no exclamation mark', !/[—–]| - |'|!/.test(said));
   }
 }

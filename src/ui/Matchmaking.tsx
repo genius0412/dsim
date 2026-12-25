@@ -845,10 +845,10 @@ export function Matchmaking({
     const who = dodge.others.filter((o) => o.kind).length;
     return (
       <div className="ds-dodge clear">
-        <b>Nothing was charged to you</b>
+        <b>Your standing is unchanged</b>
         <span>
           {who > 0
-            ? `${who === 1 ? 'A player' : `${who} players`} didn’t make it to the match. You were ready, so this one is on them.`
+            ? `${who === 1 ? 'A player' : `${who} players`} didn’t make it to the match.`
             : 'The match was cancelled before it started.'}
         </span>
       </div>

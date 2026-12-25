@@ -102,11 +102,15 @@ function Players({
     return (
       <span className="mh-players">
         {/* the alliance is named in a FILLED chip, never by the names' ink alone (DESIGN.md) */}
-        <span className="ds-chip red mh-al">Red</span>
-        {join(red)}
+        <span className="mh-side">
+          <span className="ds-chip red mh-al">Red</span>
+          {join(red)}
+        </span>
         <span className="mh-vs">vs</span>
-        <span className="ds-chip blue mh-al">Blue</span>
-        {join(blue)}
+        <span className="mh-side">
+          <span className="ds-chip blue mh-al">Blue</span>
+          {join(blue)}
+        </span>
       </span>
     );
   }
@@ -347,7 +351,7 @@ export function MatchHistory({
                       </td>
                       <td className="r">
                         {watchable ? (
-                          <button className="ds-btn ghost mh-watch" onClick={() => onWatch!(r.replayId!)}>
+                          <button className="ds-btn ghost small" onClick={() => onWatch!(r.replayId!)}>
                             Watch
                           </button>
                         ) : (
@@ -365,11 +369,11 @@ export function MatchHistory({
               {from}–{to} of {total}
             </span>
             <span className="ds-head-spacer" />
-            <button className="ds-btn ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>
+            <button className="ds-btn ghost small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>
               ← Prev
             </button>
             <button
-              className="ds-btn ghost"
+              className="ds-btn ghost small"
               disabled={offset + pageSize >= total}
               onClick={() => setOffset(offset + pageSize)}
             >

@@ -3,7 +3,7 @@
  * sandbox robot (`src/ui/SandboxRows.tsx`) and is in the main chunk, where the importer's `copy.ts` is not.
  */
 export const TUNE_COPY = {
-  hint: 'Set these to match your real robot. They play in solo practice, Free Drive and the test drive; online rooms use the calculated numbers.',
+  hint: 'Set these to match your real robot. They play in solo practice, Free drive and the test drive; online rooms use the calculated numbers.',
   calculated: 'Calculated',
   reset: 'Reset',
   resetAria: (label: string) => `Reset ${label.toLowerCase()} to the calculated number`,

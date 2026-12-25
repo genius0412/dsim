@@ -189,12 +189,12 @@ function MyRecordsBody({ nav, userId }: { nav: MyRecordsNav; userId: string }) {
   const elo1 = stats?.elo.find((e) => e.mode === '1v1');
   const elo2 = stats?.elo.find((e) => e.mode === '2v2');
   const best = (r: typeof solo): [string, string] =>
-    !r || r.best == null ? ['—', 'No run yet'] : [String(r.best), r.rank ? `No.${r.rank}` : 'Unranked'];
+    !r || r.best == null ? ['—', 'No run yet'] : [String(r.best), r.rank ? `#${r.rank}` : 'Unranked'];
   const rating = (e: typeof elo1, mode: '1v1' | '2v2'): [string, string] =>
     !e || e.games === 0
       ? ['—', 'No matches yet']
       : e.rank != null
-        ? [String(e.rating), `No.${e.rank} · ${e.games} games`]
+        ? [String(e.rating), `#${e.rank} · ${e.games} games`]
         : e.games < RANKED_PLACEMENT[mode]
           ? [String(e.rating), `Placing · ${e.games} of ${RANKED_PLACEMENT[mode]}`]
           : [String(e.rating), `Unranked · ${e.games} games`];

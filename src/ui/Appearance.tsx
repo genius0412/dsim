@@ -249,7 +249,7 @@ function BadgePicker() {
         </span>
       </div>
       <div className="ds-panel-body stack start">
-        <div className="ds-opts two" role="group" aria-label="Badges">
+        <div className="ds-opts two appr-badges" role="group" aria-label="Badges">
           {listedBadges(counts).map((id) => {
             const n = counts[id] ?? 0;
             const on = worn.includes(id);

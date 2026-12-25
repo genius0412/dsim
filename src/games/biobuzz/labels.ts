@@ -129,9 +129,9 @@ export const BB_INTAKE_LABELS: Record<BbIntakeKind, string> = {
  * identically (`mechs.ts`); what differs is whether the hardware can also reach the POLLEN
  * sitting at the bottom of a FLOWER's opening, which the sweeper's roller line never does. */
 export const BB_INTAKE_KIND_BLURBS: Record<BbIntakeKind, string> = {
-  sweeper: 'Picks up from the ground. Can’t reach into a FLOWER',
-  siderollers: 'Reaches into a FLOWER and pulls the bottom POLLEN out',
-  ramp: 'Lowers under a FLOWER’s bottom POLLEN. Folded, it takes nothing',
+  sweeper: 'Takes from the ground only',
+  siderollers: 'Also pulls the bottom POLLEN out of a FLOWER',
+  ramp: 'Lowers under a FLOWER to take its bottom POLLEN',
 };
 
 /** what the intake is sized for (`BbIntakeFeed`, `mechs.ts`) */
@@ -143,7 +143,7 @@ export const BB_FEED_LABELS: Record<BbIntakeFeed, string> = {
 /** ...and the tradeoff. A roller cannot see colour, so a NECTAR intake takes the opponent's too. */
 export const BB_FEED_BLURBS: Record<BbIntakeFeed, string> = {
   pollen: 'NECTAR doesn’t fit, so there is nothing to sort',
-  mixed: 'Also takes the opponent’s NECTAR. Holding one is G408',
+  mixed: 'Also takes the opponent’s NECTAR, which is G408',
 };
 
 /** what a POLLEN + NECTAR intake does with the opponent's NECTAR (`BbNectarReject`, `mechs.ts`) */
@@ -158,9 +158,9 @@ export const BB_REJECT_LABELS: Record<BbNectarReject, string> = {
  * the builder says so under the choices (`BB_RAMP_BAR_NOTE`). */
 export const BB_REJECT_BLURBS: Record<BbNectarReject, string> = {
   none: 'You reverse the intake to spit it out',
-  reverse: 'Sees it, reverses and spits it out. Still G408',
-  passthrough: 'Passes it straight through without stopping. Still G408',
-  bar: 'Drop the bar to keep every NECTAR out',
+  reverse: 'Spots it and spits it back out',
+  passthrough: 'Lets it out the other side',
+  bar: 'A bar you drop to keep every NECTAR out',
 };
 
 /** under a ramp intake's sorter choices: the ramp doubles as the NECTAR bar, on its own button */

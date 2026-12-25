@@ -157,7 +157,7 @@ export async function lockdownRefusal(
 export function lockoutMessage(w: MaintenanceWindow = lock, now = Date.now()): string {
   const site = w.scope === 'site';
   const base = w.message?.trim() || (site ? 'DSIM is closed right now.' : 'DSIM is down for maintenance.');
-  if (!w.endsAt) return site ? base : `${base} Please try again shortly.`;
+  if (!w.endsAt) return site ? base : `${base} Try again shortly.`;
   const mins = Math.max(1, Math.round((w.endsAt - now) / 60000));
   return `${base} Back in about ${mins} minute${mins === 1 ? '' : 's'}.`;
 }

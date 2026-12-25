@@ -6910,7 +6910,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         g().preset === 'auto' && g().tier === 'ultra' && g().extremeTrial?.pass === false && g().extremeTrial?.gpu === 'GPU-A',
         state(),
       );
-      check('auto/guard: ...with one line that names the GPU time', lines.filter((l) => /lowered to Ultra — 25\.0 ms GPU p95 on Extreme/.test(l)).length === 1, lines.join(' | '));
+      check('auto/guard: ...with one line that names the GPU time', lines.filter((l) => /lowered to Ultra: 25\.0 ms GPU p95 on Extreme/.test(l)).length === 1, lines.join(' | '));
       const once = g().tier;
       feed(gov, clock, 6000, { cpu: 40, gpu: 40 });
       check('auto/guard: once per scene, shared with the CPU slip', g().tier === once, g().tier);
@@ -7350,7 +7350,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       );
       check(
         'auto/ui: ...and it says a failed Extreme is remembered until Reset to Auto',
-        /If Extreme falls behind, Auto goes back to Ultra and stays there on this GPU until you press Reset to Auto\./.test(ui),
+        /If Extreme is too slow it stays on Ultra until you press Reset to Auto\./.test(ui),
       );
     }
 

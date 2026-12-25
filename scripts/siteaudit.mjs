@@ -22,7 +22,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT_FILES, APP_SITEMAP, matchesAppRewrite } from './siteroutes.mjs';
 import { checkRoutes, readRouterSegments } from './siteroutecheck.mjs';
-import { CSS, FIRST_DISCLAIMER_HTML, GA_DENY_REGIONS, LIMITS, SITE_URL, TOKENS, buildSite, gaSnippet, plainText, readGameIds, readPagesDir, wordCount } from './sitegen.mjs';
+import { CSS, FIRST_DISCLAIMER_HTML, GA_DENY_REGIONS, LIMITS, SITE_URL, TOKENS, FONTS, tokenName, buildSite, gaSnippet, plainText, readGameIds, readPagesDir, wordCount } from './sitegen.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const USE_DIST = process.argv.includes('--dist');
@@ -96,7 +96,7 @@ const ratio = (a, b) => {
 {
   const pairs = [
     ['ink', 'bg'], ['ink', 'panel'], ['inkDim', 'bg'], ['inkDim', 'panel'], ['mut', 'bg'], ['mut', 'panel'],
-    ['accent', 'bg'], ['accent', 'panel'], ['accentInk', 'accent'], ['warn', 'bg'], ['ink', 'soft'],
+    ['accent', 'bg'], ['accent', 'panel'], ['accentInk', 'accent'], ['warn', 'bg'], ['accentSoftInk', 'accentSoft'], ['mut', 'bar'], ['inkDim', 'bar'],
   ];
   const bad = [];
   for (const theme of ['light', 'dark']) for (const [fg, bg] of pairs) {
@@ -104,6 +104,18 @@ const ratio = (a, b) => {
     if (r < 4.5) bad.push(`${theme} ${fg} on ${bg} = ${r.toFixed(2)}`);
   }
   bad.length ? fail('text colours reach WCAG AA (4.5:1) in both themes', bad.join('; ')) : pass('text colours reach WCAG AA (4.5:1) in both themes', `${pairs.length * 2} pairs`);
+  // the site looks like the app: every token here is the app's own value (src/ui/shell.css)
+  const shell = readFileSync(join(ROOT, 'src/ui/shell.css'), 'utf8');
+  const blocks = { light: /:root \{([\s\S]*?)\n\}/.exec(shell)?.[1] ?? '', dark: /:root\[data-theme='dark'\] \{([\s\S]*?)\n\}/.exec(shell)?.[1] ?? '' };
+  const drift = ['light', 'dark'].flatMap((t) =>
+    Object.entries(TOKENS[t]).flatMap(([k, v]) => {
+      const app = new RegExp(`\\s${tokenName(k)}:\\s*([^;]+);`).exec(blocks[t])?.[1];
+      return app === v ? [] : [`${t} ${tokenName(k)}: site ${v}, app ${app}`];
+    }),
+  );
+  drift.length ? fail('site tokens are the app’s (src/ui/shell.css)', drift.join('; ')) : pass('site tokens are the app’s (src/ui/shell.css)');
+  const noFont = FONTS.filter((f) => !existsSync(join(ROOT, 'node_modules', f.from)) || !CSS.includes(`url(/${f.path})`));
+  noFont.length ? fail('the app’s fonts load on the site', noFont.map((f) => f.path).join(', ')) : pass('the app’s fonts load on the site');
   // the page's border and focus ring must be at least visible (3:1 for the focus ring)
   const ring = ['light', 'dark'].map((t) => ratio(TOKENS[t].accent, TOKENS[t].bg));
   ring.every((r) => r >= 3) ? pass('focus ring reaches 3:1 against the page', ring.map((r) => r.toFixed(2)).join(' / ')) : fail('focus ring contrast', ring.join(' / '));

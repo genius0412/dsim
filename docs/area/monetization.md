@@ -292,6 +292,9 @@ framework, no client bundle (`npm run bundleaudit` must not move).
   (missing key, length, a disallowed element or attribute, a second h1, an internal link that resolves
   to nothing). `/guides` (the hub), `/patch-notes`, `404.html` and `sitemap.xml` are generated, not
   written. Voice and truth rules for the writers are in `scratch/site/BRIEF-common.md`.
+- **Look**: the app's own. `TOKENS` in `sitegen.mjs` copies `shell.css`'s values and the page CSS
+  restates the app's bar, buttons, panels and table; both fonts are served from `/fonts/`.
+  `siteaudit` fails when a token drifts from `shell.css` or a font is not emitted.
 - **Plugin**: `scripts/sitePlugin.mjs`, in `vite.config.ts`. Build emits `<path>/index.html` per page and
   fails ONLY for a page validation error or a route disagreement, never for announcements data (rows of
   the wrong shape are dropped, any error building `/patch-notes` gives the failed-fetch page). `vite

@@ -212,7 +212,7 @@ export function HomeMenu({
           title={
             discord.people.length
               ? `In this activity: ${discord.people.map(discordDisplayName).join(', ')}`
-              : 'Everyone in this activity lands in the same lobby'
+              : 'Everyone in this activity joins the same room'
           }
         >
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor">

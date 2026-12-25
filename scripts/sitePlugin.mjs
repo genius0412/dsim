@@ -25,7 +25,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { matchesAppRewrite } from './siteroutes.mjs';
 import { checkRoutes } from './siteroutecheck.mjs';
-import { buildSite, readGameIds, readPagesDir } from './sitegen.mjs';
+import { FONTS, buildSite, readGameIds, readPagesDir } from './sitegen.mjs';
 
 /** the production game server, as `src/seo.ts`'s SITE_URL is the production site. Used only for a
  *  STABLE build that sets no server URL of its own (the desktop build bakes the same host). */
@@ -97,6 +97,8 @@ export function sitePagesPlugin({ root, channel, electron, env }) {
   // the snippet needs the same build flag the Your data switch reads (VITE_ANALYTICS=1)
   const gaId = (env.VITE_ANALYTICS || '').trim() === '1' ? env.VITE_GA_ID : '';
 
+  const fontFile = (f) => readFileSync(join(root, 'node_modules', f.from));
+
   // ---- dev: build once, reuse until site/pages changes ----
   let devSig = '';
   let devBuild = null; // announcements-free build, for everything but /patch-notes
@@ -121,6 +123,11 @@ export function sitePagesPlugin({ root, channel, electron, env }) {
         url = decodeURIComponent((req.url || '/').split('?')[0]).replace(/\/+$/, '') || '/';
       } catch {
         return next(); // a malformed percent-escape is not ours
+      }
+      const font = FONTS.find((f) => url === '/' + f.path);
+      if (font) {
+        res.setHeader('content-type', 'font/woff2');
+        return res.end(fontFile(font));
       }
       if (!isOurs(url)) return next(); // everything else: no work at all
       try {
@@ -175,6 +182,7 @@ export function sitePagesPlugin({ root, channel, electron, env }) {
       if (r.errors.length) throw new Error(`site/pages failed validation (${r.errors.length}):\n  ${r.errors.join('\n  ')}`);
       for (const w of r.warnings) this.warn(w);
       for (const [fileName, source] of r.files) this.emitFile({ type: 'asset', fileName, source });
+      for (const f of FONTS) this.emitFile({ type: 'asset', fileName: f.path, source: fontFile(f) });
     },
     configureServer(server) {
       if (!electron) serve(server);

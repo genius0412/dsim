@@ -423,13 +423,13 @@ export function Leaderboard({
           <div className="ds-empty">
             <div className="big">{score ? (unsupported ? 'Not available yet' : 'No entries yet') : 'No placed players yet'}</div>
             {score && unsupported
-              ? 'This server can’t rank by period yet. Try again after the next update.'
+              ? 'This server can’t rank by period yet.'
               : score
                 ? cat === 'total'
                   ? 'Be the first to set a score on this board.'
                   : cat === 'auto'
-                    ? 'No Auto scores yet. Run “Auto only” from Practice settings, then start a Solo record, to post here.'
-                    : 'No TeleOp scores yet. Runs set from now on are split by period and appear here.'
+                    ? 'No Auto scores yet. New runs are split by period and appear here.'
+                    : 'No TeleOp scores yet. New runs are split by period and appear here.'
                 : `Players appear here after ${minGames} ranked matches.`}
           </div>
         )}

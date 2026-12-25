@@ -39,7 +39,7 @@ export function ProfileFriendActions({
   if (isBlocked) {
     return (
       <button
-        className="ds-btn ghost"
+        className="ds-btn ghost small"
         disabled={busy}
         onClick={() => run(() => friends.unblock(username))}
       >
@@ -58,17 +58,17 @@ export function ProfileFriendActions({
         <span className="ds-chip on">Friends</span>
         {challengeable && (
           <button
-            className="ds-btn primary"
+            className="ds-btn primary small"
             disabled={busy}
             onClick={() => friends.openChallenge(username)}
           >
             Challenge
           </button>
         )}
-        <button className="ds-btn ghost" disabled={busy} onClick={() => confirmUnfriend(username) && run(() => friends.unfriend(username))}>
+        <button className="ds-btn ghost small" disabled={busy} onClick={() => confirmUnfriend(username) && run(() => friends.unfriend(username))}>
           Unfriend
         </button>
-        <button className="ds-btn ghost" disabled={busy} onClick={() => confirmBlock(username) && run(() => friends.block(username))}>
+        <button className="ds-btn ghost small" disabled={busy} onClick={() => confirmBlock(username) && run(() => friends.block(username))}>
           Block
         </button>
       </span>
@@ -77,16 +77,13 @@ export function ProfileFriendActions({
 
   if (incomingReq) {
     return (
-      // DEFAULT size, like every other branch and like the `ShareButton` this shares
-      // a header row with. This was the only state that used `.ds-btn small`, so the
-      // profile header's controls changed HEIGHT depending on your relationship with
-      // the person — and nothing about "they sent you a request" argues for smaller
-      // buttons.
+      // `small`, like every other branch, the `ShareButton` beside it and every other panel
+      // header's action: one size, whatever your relationship with the person is.
       <span className="ds-profile-friend-actions">
-        <button className="ds-btn primary" disabled={busy} onClick={() => run(() => friends.accept(username))}>
+        <button className="ds-btn primary small" disabled={busy} onClick={() => run(() => friends.accept(username))}>
           Accept
         </button>
-        <button className="ds-btn ghost" disabled={busy} onClick={() => run(() => friends.decline(username))}>
+        <button className="ds-btn ghost small" disabled={busy} onClick={() => run(() => friends.decline(username))}>
           Decline
         </button>
       </span>
@@ -95,7 +92,7 @@ export function ProfileFriendActions({
 
   if (outgoingReq) {
     return (
-      <button className="ds-btn ghost" disabled={busy} onClick={() => run(() => friends.cancel(username))}>
+      <button className="ds-btn ghost small" disabled={busy} onClick={() => run(() => friends.cancel(username))}>
         Request sent · Cancel
       </button>
     );
@@ -103,10 +100,10 @@ export function ProfileFriendActions({
 
   return (
     <span className="ds-profile-friend-actions">
-      <button className="ds-btn" disabled={busy} onClick={() => run(() => friends.add(username))}>
+      <button className="ds-btn small" disabled={busy} onClick={() => run(() => friends.add(username))}>
         Add friend
       </button>
-      <button className="ds-btn ghost" disabled={busy} onClick={() => confirmBlock(username) && run(() => friends.block(username))}>
+      <button className="ds-btn ghost small" disabled={busy} onClick={() => confirmBlock(username) && run(() => friends.block(username))}>
         Block
       </button>
     </span>

@@ -126,7 +126,7 @@ const EARN_HINT: Record<string, string> = {
 function lockReason(id: CosmeticId, supporter: boolean, earned: readonly string[]): string | undefined {
   if (cosmeticAllowed(id, supporter, earned)) return undefined;
   if (cosmeticTier(id) !== 'earned') return 'Supporter perk';
-  return EARN_HINT[id] ?? 'Earned — see Career';
+  return EARN_HINT[id] ?? 'Earned. See Achievements';
 }
 
 /** one swatch button, shared by all five axis rows below: same size, hover, ring and

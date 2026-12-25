@@ -73,7 +73,7 @@ const FORMATS: VideoFormat[] = [
   {
     id: 'mp4',
     label: 'MP4 · H.264',
-    note: 'Plays on any device. Use this one unless you need something else.',
+    note: 'Plays on any device.',
     ext: 'mp4',
     fast: true,
   },
@@ -87,7 +87,7 @@ const FORMATS: VideoFormat[] = [
   {
     id: 'webm-vp8',
     label: 'WebM · VP8',
-    note: 'Older WebM, for players that will not open VP9.',
+    note: 'Older WebM, for players that can’t open VP9.',
     ext: 'webm',
     fast: true,
   },
@@ -95,7 +95,7 @@ const FORMATS: VideoFormat[] = [
 
 /** what the MP4 option has to say for itself where WebCodecs has no H.264 encoder */
 const MP4_SLOW_NOTE =
-  'Plays on any device, but this browser can only film it in real time, so it takes the full match.';
+  'Plays on any device. This browser records it in real time, so it takes the full match.';
 
 const VP9 = 'vp09.00.10.08';
 /**

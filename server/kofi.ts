@@ -88,7 +88,7 @@ export function monthsFor(p: KofiPayment, policy: KofiPolicy = DEFAULT_POLICY): 
 export function whyNoMonths(p: KofiPayment, policy: KofiPolicy = DEFAULT_POLICY): string {
   const currency = (p.currency ?? '').toUpperCase();
   if (currency && currency !== policy.currency) {
-    return `That payment was in ${currency}, and memberships are priced in ${policy.currency}. Email us and we'll sort it out.`;
+    return `That payment was in ${currency}, and memberships are priced in ${policy.currency}. Email us and we’ll sort it out.`;
   }
-  return `Thank you for the tip! It's below the ${policy.currency} ${policy.monthlyPrice.toFixed(2)} monthly tier, so it doesn't start a membership.`;
+  return `Thank you for the tip! It’s below the ${policy.currency} ${policy.monthlyPrice.toFixed(2)} monthly tier, so it doesn’t start a membership.`;
 }

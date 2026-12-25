@@ -1231,6 +1231,11 @@ same arguments are not had again:
   ids are shown as words ("flower 1"), counts as counts ("5 more").
 - **One name per thing.** The rating is "rating", never "ELO", in anything a player reads (the
   system is Glicko-2). A player-made room is a **"room"** everywhere it is named (the setup option that starts from scratch is "Custom").
+- **A rank is written `#3`** in a table, a tile or a feed line, never `No.3` or `No. 3` (the
+  Wrapped posters keep their own setting).
+- **A button names where it is now.** Copy that tells a player to press something is checked
+  against the screen: a rename or a removed setting leaves the sentence behind it wrong, and the
+  guides in `site/pages` are the first to go stale.
 - **A CTA carries no trailing ▶**, and **no label is a dingbat alone**: a ✕ or ▶ is
   `aria-hidden` beside words or under an `aria-label` that names the target.
 - **Errors are plain language.** The raw text ("Failed to fetch", "HTTP 502", a server
@@ -1400,6 +1405,11 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   ragged 4 + 2. Not a scroller — a filter must not hide how many options there are.
 
 ## Shared primitives, touch and phone layout (design review 2026-09-22)
+
+- **The phone app bar is two rows, always** (2026-12-25): the trail, the presence chip and the staff
+  Admin button share the first and may not wrap, or the section buttons land on a third row that
+  hangs below the bar's fixed 103px. The trail shrinks to an ellipsis (`.ds-crumbs{flex:1 1 0}`),
+  and at 480px and under the chip steps aside for it on any page that has a trail.
 
 - ⚠️ **A LINK IN RENDERED MARKDOWN IS ONE OF THREE SHAPES** (`safeHref`, `src/ui/markdown.tsx`, exported;
   merge audit 2026-11-26). It admits `http(s)://`, `mailto:` and a single-slash path (`/x`), and returns

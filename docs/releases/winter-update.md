@@ -62,7 +62,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Hood travel** from 20° to 85°, or one fixed angle.
 - **Turret travel**: continuous, or limited with a stop you set on each side.
 - **Mass from 8 to 42 lb**, and your own measured numbers for top speed, acceleration, turn rate and shot interval.
-- **Sandbox robots play** solo practice, Free Drive, custom rooms and LAN. Ranked and records use standard robots.
+- **Sandbox robots play** solo practice, Free drive, custom rooms and LAN. Ranked and records use standard robots.
 - **Hosts can limit a room** to standard robots.
 
 ## Building
@@ -137,7 +137,7 @@ If BIOBUZZ is rolled to a new season, replace the first line of “Before you pl
 - **Turret travel**: continuous, or limited with a stop you set on each side. Hold fire on a goal past a stop and the robot turns to help.
 - **Flywheel**: automatic, one speed, or up to three presets you step through with Z or R3.
 - **Mass from 8 to 42 lb**, and your own measured numbers for top speed, acceleration, turn rate and shot interval.
-- **Sandbox robots play** solo practice, Free Drive, custom rooms and LAN. Ranked and records use standard robots.
+- **Sandbox robots play** solo practice, Free drive, custom rooms and LAN. Ranked and records use standard robots.
 
 ## Building
 
@@ -154,7 +154,6 @@ If BIOBUZZ is rolled to a new season, replace the first line of “Before you pl
 
 - **DSIM Wrapped 2026** is on the home screen until January 15. Sign in to see yours.
 - **BIOBUZZ is now the first game** a new player sees. Yours stays on the game you last played.
-- **Full prediction is the default.** Your robot, the others and the artifacts all respond at once online. Auto is gone; Balanced, Light and Off are still in Settings › Network.
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
@@ -183,12 +182,11 @@ If BIOBUZZ is rolled to a new season, replace the first line of “Before you pl
 - **Hold fire on a tank drum or dumper** and the robot turns onto the goal, then shoots. A Butterfly in tank mode does the same.
 - **Low-clearance robots with one intake** no longer park it on top of a beam.
 - **The HUD no longer calls a catalyst in reach** when only a catapult throw is available.
-- **Choose Sandbox under Robot type** for a turret with stops, a mass from 8 to 42 lb, and measured top speed, acceleration and turn rate. Sandbox robots play solo practice, Free Drive, custom rooms and LAN.
+- **Choose Sandbox under Robot type** for a turret with stops, a mass from 8 to 42 lb, and measured top speed, acceleration and turn rate. Sandbox robots play solo practice, Free drive, custom rooms and LAN.
 
 ## Everywhere in DSIM
 
 - **DSIM Wrapped 2026** is on the home screen until January 15. Sign in to see yours.
-- **Full prediction is the default.** Your robot, the others and the particles all respond at once online. Auto is gone; Balanced, Light and Off are still in Settings › Network.
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.

@@ -209,7 +209,7 @@ export function RecordRun({
       void serverCaps().then((caps) => {
         if (cancelled) return;
         if (caps.includes('autoOnly')) connectNow();
-        else setError('This server can’t run auto-only yet. Pick Full match in Practice settings.');
+        else setError('This server can’t run Auto only yet. Try again after the next update.');
       });
     };
 

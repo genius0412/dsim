@@ -2051,7 +2051,7 @@ export class Room {
           // here a closed tab and a pulled cable are the same event, and pretending otherwise
           // would just advertise which one is cheaper (see src/dodge.ts).
           this.cancelPending(
-            'Match cancelled - a player disconnected.',
+            'Match cancelled. A player disconnected.',
             c.userId ? [{ userId: c.userId, kind: 'bail' as DodgeKind }] : [],
           );
           return;
@@ -2287,7 +2287,7 @@ export class Room {
     if (c.connected) {
       c.send({
         t: 'error',
-        message: 'This match was opened in another tab - that tab has it now.',
+        message: 'This match is open in another tab now.',
       });
     }
     c.send = send;
@@ -2656,7 +2656,7 @@ export class Room {
             break;
           }
           if (this.physicsReadyForRoom()) this.startMatch();
-          else c.send({ t: 'error', message: 'Server is starting up - try again in a moment.' });
+          else c.send({ t: 'error', message: 'The server is starting up. Try again in a moment.' });
         }
         break;
       case 'addBot': {
@@ -2875,7 +2875,7 @@ export class Room {
         if (!this.startPoseLegal(c.player.spec, a, c.player.startPose)) {
           this.broadcast({
             t: 'error',
-            message: 'A driver’s start position is invalid for their chassis - fix it to start.',
+            message: 'A driver’s start position is illegal for their chassis. Fix it to start.',
           });
           return;
         }
@@ -3286,7 +3286,7 @@ export class Room {
         this.cancelPending(
           p.competition
             ? 'The match didn’t start: not every driver connected in time. The referee will call it again.'
-            : 'Match cancelled - an opponent did not connect.',
+            : 'Match cancelled. An opponent didn’t connect.',
           this.absentRoster().map((userId) => ({ userId, kind: 'noshow' as DodgeKind })),
         ),
       // a competition's call carries its own wait, what is left of it when the room was built
@@ -3572,7 +3572,7 @@ export class Room {
       // NEVER READIED: the players who sat out the window. Anyone who readied is innocent —
       // they did everything asked of them and still lost the match.
       this.cancelPending(
-        'Match cancelled - not everyone readied up in time.',
+        'Match cancelled. Not everyone readied up in time.',
         [
           ...[...this.clients.values()]
             .filter((c) => c.connected && c.userId && !c.player.ready)
@@ -3606,7 +3606,7 @@ export class Room {
     for (const c of this.clients.values()) if (c.connected && c.userId) byUser.set(c.userId, c);
     if (!p.roster.every((r) => r.userId && byUser.has(r.userId))) {
       this.cancelPending(
-        'Match cancelled - an opponent disconnected.',
+        'Match cancelled. An opponent disconnected.',
         this.absentRoster().map((userId) => ({ userId, kind: 'bail' as DodgeKind })),
       );
       return;
@@ -3640,7 +3640,7 @@ export class Room {
   /** a staged ranked match no player (or not everyone) showed up for: tell whoever
    * did connect and tear the room down (no rated match runs). */
   private cancelPending(
-    message = 'Match cancelled - an opponent did not connect.',
+    message = 'Match cancelled. An opponent didn’t connect.',
     culprits: { userId: string; kind: DodgeKind }[] = [],
   ): void {
     if (this.world !== null) return; // already started
@@ -5354,7 +5354,7 @@ export class Room {
    *  otherwise only reachable by waiting out RANKED_JOIN_GRACE_MS. */
   forceJoinGraceForTest(): void {
     this.cancelPending(
-      'Match cancelled - an opponent did not connect.',
+      'Match cancelled. An opponent didn’t connect.',
       this.absentRoster().map((userId) => ({ userId, kind: 'noshow' as DodgeKind })),
     );
   }

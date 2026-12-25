@@ -1753,8 +1753,7 @@ export function Lobby({
                 struggles with it — practice is where the 2D solve still lives. */}
             {entryMode === 'create' && physicsOffered && (
               <p className="ds-hint">
-                Online rooms run on the 3D physics, so everyone in the room loads it. Practice
-                can still run on the 2D physics.
+                Rooms run on 3D physics. Solo practice can use 2D.
               </p>
             )}
             {entryMode === 'create' && serverRooms2 && !isRecord && (
@@ -1806,8 +1805,7 @@ export function Lobby({
                     an impossible one. The server's own sentence already covers that case. */}
                 {errorCode === 'region_full' && multiServer() && (
                   <p className="ds-hint warn">
-                    Nothing is wrong with your connection. Choose another region above,
-                    then try again. Whoever you are playing with needs to pick the same one.
+                    Choose another region above and try again. Everyone in the room must pick the same one.
                   </p>
                 )}
                 {/* the season is a home-page setting, not a room one, so this screen can only

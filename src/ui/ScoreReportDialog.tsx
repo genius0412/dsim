@@ -78,17 +78,17 @@ export function ScoreReportDialog({
 
       <div className="ds-report-actions">
         <button className="ds-btn ghost" onClick={onClose}>
-          CANCEL
+          Cancel
         </button>
         <button
-          className="ds-btn"
+          className="ds-btn primary"
           disabled={!ready}
           onClick={() => {
             if (!ready) return;
             onSubmit(detail.trim());
           }}
         >
-          SUBMIT
+          Submit
         </button>
       </div>
     </div>

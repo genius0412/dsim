@@ -124,7 +124,7 @@ export function RoomBrowser({
         ) : rooms.length === 0 ? (
           <div className="ds-empty">
             <div className="big">No open rooms right now</div>
-            Host one and it shows up here for anyone to join.
+            Host a public room and it shows here.
           </div>
         ) : (
           <div className="ds-panel-body ds-lobbies">
@@ -150,8 +150,7 @@ export function RoomBrowser({
       <WatchLive onWatch={onWatchLive} />
       {configured && (
         <p className="ds-hint">
-          A room that goes Private can take a few seconds to leave this list, and a code you have already seen
-          still works.
+          A room that goes private leaves this list within a few seconds. Its code still works.
         </p>
       )}
     </>

@@ -1119,7 +1119,7 @@ export class GameController {
           this.setPhysicsPending(false);
           // eslint-disable-next-line no-console
           console.warn('BIOBUZZ 3D physics failed to load for this match.', err);
-          this.world.events.push('Couldn’t load 3D physics — reload the page to rejoin this match.');
+          this.world.events.push('Couldn’t load 3D physics. Reload the page to rejoin this match.');
         },
       );
     }
@@ -2390,7 +2390,7 @@ export class GameController {
     const was = t.step?.title ?? '';
     const more = t.advance();
     this.rebuildForTutorial();
-    if (completed && was) this.world.events.push(`STEP DONE — ${was.toUpperCase()}`);
+    if (completed && was) this.world.events.push(`STEP DONE: ${was.toUpperCase()}`);
     if (!more) {
       // FINISHED: the device flag is set here rather than on the way out of the screen, because
       // this is the moment it becomes true, and a player who closes the tab on the sign-off card

@@ -299,8 +299,8 @@ function MaxFpsRow({ value, onPick }: { value: MaxFps; onPick: (v: MaxFps) => vo
         <>
           <p className="ds-hint warn">
             {perf?.unlimitedFps
-              ? 'DSIM is still running with your display’s frame-rate limit on. The switch is set for the next launch.'
-              : 'DSIM is still running with the frame-rate limit off. Restarting puts it back.'}
+              ? 'The limit comes off at the next launch.'
+              : 'The limit comes back at the next launch.'}
           </p>
           <div className="ds-field-row">
             <button className="ds-btn small" onClick={() => void bridge?.perf?.relaunch()}>
@@ -760,10 +760,8 @@ export function GraphicsSection() {
               through a timed trial on this GPU (`graphics/auto.ts`), and a failed one is stored
               until Reset to Auto, which is the only way back, so the copy says both. */}
           <p className="ds-hint">
-            Auto measures two seconds of real frames, and lowers itself a step if a match keeps
-            dropping under 40 fps. It moves to Extreme only after timing three seconds of it on
-            this GPU. If Extreme falls behind, Auto goes back to Ultra and stays there on this GPU
-            until you press Reset to Auto.
+            Auto times this GPU, and drops a step if a match keeps falling under 40 fps. If
+            Extreme is too slow it stays on Ultra until you press Reset to Auto.
           </p>
         </div>
       </section>
@@ -863,7 +861,7 @@ export function GraphicsSection() {
             onPick={set('ao')}
             options={[
               { v: 'off' as const, t: 'Off' },
-              { v: 'ssao' as const, t: 'On', d: 'A second pass over the scene, plus a denoise. Downloads once, the first time you turn it on' },
+              { v: 'ssao' as const, t: 'On', d: 'Contact shading in corners. One small download' },
             ]}
           />
           {/* THE ENVIRONMENT PICKER (§4.5). Each HDRI states its download size, because picking
@@ -884,7 +882,7 @@ export function GraphicsSection() {
               environments arrive as DATA (`graphics/environments.ts`), so a sentence saying
               "the two with a size" goes stale the day a third lands. A size on a tile means a
               download; no size means generated. Credits are on the Contributors page. */}
-          <p className="ds-hint">A choice with a size downloads once, the first time you pick it.</p>
+          <p className="ds-hint">A choice with a size downloads the first time you pick it.</p>
           <ToggleRow label="Environment lighting" value={s.envLighting} onPick={set('envLighting')} />
           <ToggleRow
             label="Reflections"
@@ -898,7 +896,7 @@ export function GraphicsSection() {
             label="Bloom"
             value={s.bloom}
             onPick={set('bloom')}
-            onDesc="A few extra passes. Downloads once, the first time you turn it on"
+            onDesc="Glow around bright parts. One small download"
           />
         </div>
       </section>
@@ -960,7 +958,7 @@ export function GraphicsSection() {
               {
                 v: 'physical' as const,
                 t: 'Physical',
-                d: 'Measured finishes and room reflections. Downloads once, the first time you turn it on',
+                d: 'Measured finishes and room reflections. One download',
               },
             ]}
           />
@@ -1001,7 +999,7 @@ export function GraphicsSection() {
             />
           </label>
           {/* the one fact the number needs: what a person sees, which is also where the slider stops */}
-          <p className="ds-hint">Measured across the screen. Both of your eyes together see about {GFX_FOV_MAX}°.</p>
+          <p className="ds-hint">Measured across the screen. Two eyes see about {GFX_FOV_MAX}°.</p>
           <OptRow
             label="Camera motion"
             value={s.cameraMotion}

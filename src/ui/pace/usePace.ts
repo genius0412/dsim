@@ -118,7 +118,7 @@ export function usePace(
             ? err.message
             : err instanceof Error && err.message
               ? err.message
-              : 'Could not load the pace run.';
+              : 'Couldn’t load the pace run.';
         setState({ tag, curve: null, why, short: err instanceof PaceStale ? err.short : 'UNAVAILABLE' });
       }
     })();
