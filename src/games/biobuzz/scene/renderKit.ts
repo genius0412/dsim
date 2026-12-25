@@ -8,7 +8,7 @@
  * `renderRobots.ts`'s and stay as they were. No part glows.
  */
 import * as THREE from 'three';
-import type { Alliance, RobotSpec } from '../../../types';
+import type { Alliance, RobotSpec, SandboxShot } from '../../../types';
 import {
   BB_DECK_Z,
   BB_DUMP_SEAT_PITCH,
@@ -35,7 +35,9 @@ import {
   ALU,
   BB_DECK_T,
   BB_PROUD,
+  bbDeflectorHinge,
   bbInnerHalfWidth,
+  bbShotWheel,
   cast,
   chamferBox,
   chamferBoxAt,
@@ -411,20 +413,22 @@ const LED: Record<Alliance, string> = { red: '#ff2b2b', blue: '#2f7bff' };
 
 /** ONE SHOOTER HEAD's hardware, on the fixed axle node: bearings, screws, feet, the hood servo and
  *  its lead, and the alliance LED strip. Nothing cuts or splits a side plate. */
-function dressHead(axle: THREE.Object3D, which: 0 | 1, alliance: Alliance): void {
+function dressHead(axle: THREE.Object3D, which: 0 | 1, alliance: Alliance, shot: SandboxShot): void {
   const H = bbHead(which);
   const yOut = H.plateGap / 2 + BB_SHOOTER_PLATE_T;
   const z0 = BB_SIDE_PLATE_BOTTOM_Z;
   const x1 = BB_SIDE_PLATE_FRONT_X;
-  const xFoot0 = -H.wallR;
-  const geo = framePart(`kit:head|${which}|${alliance}`, () => {
+  // topspin and flat stand in a short yoke (`shotPlate`), so only the pivot's own hardware fits it
+  const yoke = shot === 'topspin' || shot === 'flat';
+  const xFoot0 = yoke ? -1.1 : -H.wallR;
+  const geo = framePart(`kit:head|${which}|${alliance}${shot === 'backspin' ? '' : `|${shot}`}`, () => {
     const p: THREE.BufferGeometry[] = [];
     for (const s of [1, -1] as const) {
       const y = s * yOut;
       p.push(...bearing(0, 0, y, s, s > 0 ? 0.36 : 0.5));
       for (const b of BB_TURRET_BRACES) p.push(screwY(Math.cos(b.th) * b.r, Math.sin(b.th) * b.r, y, s, 0.17));
       // the feed wall's screws
-      for (const z of [-1.1, -0.2, 0.6]) p.push(screwY(-H.wallR - 0.12, z, y, s, 0.1));
+      if (shot === 'backspin') for (const z of [-1.1, -0.2, 0.6]) p.push(screwY(-H.wallR - 0.12, z, y, s, 0.1));
       // the plate's foot: an angle along its bottom edge
       const len = x1 - 0.3 - (xFoot0 + 0.3);
       const cx = (x1 - 0.3 + xFoot0 + 0.3) / 2;
@@ -434,6 +438,7 @@ function dressHead(axle: THREE.Object3D, which: 0 | 1, alliance: Alliance): void
       p.push(paint(chamferBoxAt(len - 0.3, 0.05, 0.3, cx, y + s * 0.025, z0 + 0.68, 0.01), BLACK));
       p.push(paint(chamferBoxAt(len - 0.4, 0.06, 0.2, cx, y + s * 0.075, z0 + 0.68, 0.02), LED[alliance]));
     }
+    if (yoke) return p;
     // motor face screws round the motor's boss, drive side
     for (let i = 0; i < 4; i++) {
       const a = Math.PI / 4 + (i * Math.PI) / 2;
@@ -447,8 +452,20 @@ function dressHead(axle: THREE.Object3D, which: 0 | 1, alliance: Alliance): void
     p.push(paint(chamferBoxAt(2.1, 0.1, 0.69, sx, ys - 0.62, sz, 0.02), '#2b3038'));
     p.push(paint(chamferBoxAt(1.1, 0.03, 0.5, sx - 0.1, ys - 0.8 - BB_PROUD - 0.015, sz, 0.005), '#c9ced6'));
     p.push(paint(rod(0.4, 0.14, 'y', sx + 0.45, ys - 0.95, sz, 20), PRINT));
-    p.push(paint(chamferBoxAt(1.7, 0.1, 0.22, sx + 1.2, ys - 0.95, sz - 0.02, 0.03), ALU));
-    p.push(paint(rod(0.3, 0.7, 'y', 0, ys - 0.6, 0, 16), PRINT));
+    if (shot === 'deflector') {
+      // the servo's pushrod runs up to a horn on the plate's hinge pin
+      const h = bbDeflectorHinge(H);
+      const a: [number, number] = [sx + 0.45, sz];
+      const b: [number, number] = [h.x + 0.65, h.z];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      p.push(paint(chamferBoxAt(0.1, 0.1, l, 0, 0, 0, 0.02).rotateY(Math.atan2(b[0] - a[0], b[1] - a[1])).translate((a[0] + b[0]) / 2, ys - 1.08, (a[1] + b[1]) / 2), STEEL));
+      p.push(paint(chamferBoxAt(0.95, 0.14, 0.34, h.x + 0.35, ys - 0.95, h.z, 0.04), PRINT));
+      p.push(paint(rod(0.14, 1.1, 'y', h.x, ys - 0.5, h.z, 12), STEEL));
+      for (const s of [1, -1] as const) p.push(paint(rod(0.3, 0.1, 'y', h.x, s * (yOut + 0.05), h.z, 18), STEEL));
+    } else {
+      p.push(paint(chamferBoxAt(1.7, 0.1, 0.22, sx + 1.2, ys - 0.95, sz - 0.02, 0.03), ALU));
+      p.push(paint(rod(0.3, 0.7, 'y', 0, ys - 0.6, 0, 16), PRINT));
+    }
     // its lead, and the motor's, down to the turret plate
     p.push(paint(cable([[sx - 0.8, ys - 0.4, sz], [sx - 1.15, ys - 0.45, sz - 0.3], [sx - 1.2, ys - 0.3, z0 + 0.6], [sx - 0.9, ys - 0.2, z0 + 0.12]], 0.06), BLACK));
     return p;
@@ -456,6 +473,49 @@ function dressHead(axle: THREE.Object3D, which: 0 | 1, alliance: Alliance): void
   const m = cast(new THREE.Mesh(geo, mixMat()), 'nylon');
   m.name = 'bb-kit:head';
   axle.add(m);
+  if (shot !== 'backspin') dressShot(axle, which, shot);
+}
+
+/** the hardware on the part a sandbox shot tilts (`addShotArm`): it moves with it */
+function dressShot(axle: THREE.Object3D, which: 0 | 1, shot: Exclude<SandboxShot, 'backspin'>): void {
+  const H = bbHead(which);
+  const geo = framePart(`kit:shot|${which}|${shot}`, () => {
+    const p: THREE.BufferGeometry[] = [];
+    if (shot === 'deflector') {
+      const k = H.elemR / 1.4;
+      const w = H.plateGap / 2 - 0.35;
+      // knuckles on the pin, two stiffening ribs up the back, and the screws through to the face
+      for (const y of [-w, 0, w]) p.push(paint(rod(0.24, 0.5, 'y', 0, y, 0, 16), PRINT));
+      for (const y of [-w * 0.55, w * 0.55]) p.push(paint(chamferBoxAt(2.5 * k, 0.16, 0.3, -0.4 * k, y, 0.32, 0.03), PRINT));
+      for (const y of [-w, w]) for (const x of [-1.55 * k, -0.75 * k, 0.75 * k]) p.push(paint(rod(0.12, 0.08, 'z', x, y, 0.24, 8), '#2b3038'));
+      return p;
+    }
+    const w = bbShotWheel(H, shot);
+    const y0 = H.plateGap / 2 - 0.12;
+    if (shot === 'topspin') {
+      for (const s of [1, -1] as const) {
+        // a flanged collar inside the belt, the wheel's bearing and the cheek's screws
+        p.push(...bearing(w.x, w.z, s * y0, s, 0.4));
+        for (const [x, z] of [[-1.35, w.z + 0.25], [-0.2, 0.75], [-0.7, 0.75], [-0.45, w.z - 0.9]]) p.push(screwY(x, z, s * y0, s, 0.09));
+      }
+      return p;
+    }
+    // a hex nut and washer on each wheel, its hub's screws, and the motors' screws through the plate
+    const top = w.z + 0.55;
+    for (const s of [1, -1] as const) {
+      p.push(paint(rod(0.32, 0.06, 'z', w.x, s * w.y, top + 0.03, 18), STEEL), paint(rod(0.2, 0.2, 'z', w.x, s * w.y, top + 0.15, 6), STEEL));
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        p.push(paint(rod(0.09, 0.08, 'z', w.x + Math.cos(a) * 0.85, s * w.y + Math.sin(a) * 0.85, w.z + 0.53, 8), STEEL));
+        if (i % 3) p.push(paint(rod(0.08, 0.07, 'z', w.x + Math.cos(a) * 0.5, s * w.y + Math.sin(a) * 0.5, H.pathR - H.elemR + 0.005, 8), '#2b3038'));
+      }
+    }
+    return p;
+  });
+  const node = axle.getObjectByName(shot === 'deflector' ? 'bb-deflector' : 'bb-turret-exit')!;
+  const m = cast(new THREE.Mesh(geo, mixMat()), 'nylon');
+  m.name = 'bb-kit:shot';
+  (shot === 'deflector' ? node : node.parent!).add(m);
 }
 
 /** swap a named mesh's geometry, if the build has it */
@@ -880,17 +940,18 @@ export function dressRobot(group: THREE.Group, spec: RobotSpec, id: number, alli
   const held: HeldSite[] = [];
   group.userData.kitHeld = held;
   const launcher = bbLauncherOf(spec, 0);
+  const shot = spec.sandbox?.shot ?? 'backspin';
   let which: 0 | 1 = 0;
   for (const t of [...group.children]) {
     if (t.name === 'bb-turret') {
       dressRing(t, spec, which, accent);
-      dressHead(t.userData.axle as THREE.Object3D, which, alliance);
+      dressHead(t.userData.axle as THREE.Object3D, which, alliance, shot);
       const pick = launcher.kind === 'twinturret' ? (which ? 'nectar' : 'pollen') : 'next';
       held.push(heldSite(t.userData.head as THREE.Object3D, pick, 1, () => [0, 0, 1]));
       which = 1;
     } else if (t.name === 'bb-fixed-shooter') {
       const axle = t.getObjectByName('bb-fixed-axle');
-      if (axle) dressHead(axle, 0, alliance);
+      if (axle) dressHead(axle, 0, alliance, shot);
       const head = t.getObjectByName('bb-fixed-head');
       if (head) held.push(heldSite(head, 'next', 1, () => [0, 0, 1]));
     }
@@ -901,7 +962,9 @@ export function dressRobot(group: THREE.Group, spec: RobotSpec, id: number, alli
     const m = o as THREE.Mesh;
     if (!m.isMesh || m.name !== 'bb-turret-flywheel') return;
     m.geometry.computeBoundingBox();
-    const w = m.geometry.boundingBox!.max.y - m.geometry.boundingBox!.min.y;
-    m.geometry = framePart(`kit:tyre|${f(w)}`, () => [ribbedTyre(BB_FLYWHEEL_R, w)]);
+    const { min, max } = m.geometry.boundingBox!;
+    const w = max.y - min.y;
+    const r = max.z;
+    m.geometry = framePart(`kit:tyre|${f(w)}${r < BB_FLYWHEEL_R - 0.01 ? `|${f(r)}` : ''}`, () => [ribbedTyre(r, w)]);
   });
 }

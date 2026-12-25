@@ -1538,9 +1538,10 @@ class BiobuzzScene implements GameScene {
   }
 
   /** `GameScene.assetsSettled`: every imported robot's mesh in `world`, parsed or known absent —
-   * and the environment's light-gathering map and a modeled venue's file, loaded or failed */
+   * the environment's light-gathering map, a modeled venue's file and (High up) the robots' build
+   * kit, loaded or failed */
   assetsSettled(world: World): Promise<void> {
-    return Promise.all([importedMeshesSettled(world.robots.map((r) => r.spec)), this.envLoading, this.modelLoading]).then(() => undefined);
+    return Promise.all([importedMeshesSettled(world.robots.map((r) => r.spec)), this.envLoading, this.modelLoading, bbWantsBay(this.settings, this.tier) ? bbLoadBay() : undefined]).then(() => undefined);
   }
 
   /**

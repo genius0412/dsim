@@ -300,6 +300,10 @@ import { ROBOT_FAMILY_FINISH as BAY_FAMILY_FINISH } from '../../src/games/biobuz
 // ── the robot-detail review fixes (gfx/robot-detail, 2026-10-11), a block of their own ──
 import { BB_CAP_SCREW_R, intakeArmKeepOuts } from '../../src/games/biobuzz/scene/renderRobots';
 import { bbDeckWindows, poseHeld } from '../../src/games/biobuzz/scene/renderKit';
+import { bbShotWheel, poseHood } from '../../src/games/biobuzz/scene/renderRobots';
+import { bbRampEdgeOf } from '../../src/games/biobuzz/mechs';
+import { bbFixedPitch } from '../../src/games/biobuzz/robot';
+import { SANDBOX_SHOTS } from '../../src/sim/sandbox';
 import { bbBayLayoutKey } from '../../src/games/biobuzz/scene/renderBay';
 import { loadOptionalChunk, optionalChunkFailed } from '../../src/optionalChunks';
 // ── the High mechanisms (gfx/robot-detail, 2026-10-10), a block of their own ──
@@ -1961,6 +1965,7 @@ export function renderChecks(check: Check): void {
   robotBayChecks(check);
   robotReviewFixChecks(check);
   robotKitChecks(check);
+  sandboxHeadChecks(check);
   frontBackChecks(check);
   hoodPlateChecks(check);
   freeCamChecks(check);
@@ -3078,6 +3083,8 @@ function robotOverlapChecks(check: Check): void {
       ['tank 13.5x14.5', mk({ drivetrain: 'tank', length: 13.5, width: 14.5 })],
       ['butterfly 13.5x14.5', mk({ drivetrain: 'butterfly', length: 13.5, width: 14.5 })],
       ['xdrive 18x18', mk({ drivetrain: 'xdrive', length: 18, width: 18 })],
+      ...(['flat', 'topspin', 'deflector'] as const).flatMap((shot): [string, RobotSpec][] =>
+        (['twinturret', 'fixed'] as const).map((kind) => [`${shot} ${kind}`, mk({ sandbox: { shot }, bbMech: { launcher: { kind, mount: kind === 'fixed' ? 'front' : 'left', mount2: 'right', hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper' } } })])),
       ['swerve 18x18 dumper', mk({ drivetrain: 'swerve', length: 18, width: 18, bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'sweeper' } } })],
     ];
     // ...and on LOW, for the drivetrains with an inner plate: the two tones are on every tier, and
@@ -4290,6 +4297,174 @@ function robotKitChecks(check: Check): void {
       poseHeld(d, ['yellow', 'yellow', 'red']);
       check('robot/kit held: a dumper shows its whole load', load.visible && load.count === 3, String(load.count));
       for (const g of [red, blue, d]) disposeRobotGroup(g);
+    }
+  } finally {
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
+  }
+}
+
+/**
+ * THE SANDBOX LAUNCHER HEADS, THE LIVE FIXED HOOD AND THE ONE RAMP (2026-12-25).
+ *  (1) `spec.sandbox.shot` builds a different machine on the same head: its exit is
+ *      `bbMuzzleLocal`'s at every hood angle, a deflector's plate stands at (90° + θ) / 2 on the line
+ *      that turns the feed's axis into the exit ray, a topspin wheel is over the element with the
+ *      guide under it, flat wheels are one each side. Structure on both tiers, hardware on High only.
+ *  (2) a fixed shooter's hood follows `bbFixedPitch` in a match and rests at its build angle elsewhere.
+ *  (3) a two-mouthed ramp build has ONE ramp (`bbRampOnEdge`); the other mouth is a plain roller.
+ */
+function sandboxHeadChecks(check: Check): void {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  try {
+    const mk = (extra: Record<string, unknown>): RobotSpec => coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, ...extra } as RobotSpec);
+    const mech = (kind: string, intake = 'sweeper'): Record<string, unknown> => ({ bbMech: { launcher: { kind, mount: kind === 'fixed' ? 'front' : kind === 'turret' ? 'center' : 'left', mount2: 'right', hoodDeg: 60 }, lift: null, intake: { kind: intake } } });
+    const DEG = Math.PI / 180;
+    const meshesOf = (g: THREE.Object3D): THREE.Mesh[] => {
+      const out: THREE.Mesh[] = [];
+      g.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh);
+      });
+      return out;
+    };
+    const trisOf = (g: THREE.Object3D): number => meshesOf(g).reduce((n, m) => n + (m.geometry.getIndex()?.count ?? m.geometry.getAttribute('position').count) / 3, 0);
+
+    // ── (1) ────────────────────────────────────────────────────────────────────────────────────
+    const exits: string[] = [];
+    const plates: string[] = [];
+    const wheels: string[] = [];
+    const kit: string[] = [];
+    const size: string[] = [];
+    const shared: string[] = [];
+    const cost: string[] = [];
+    let heads = 0;
+    for (const detail of ['low', 'high'] as const)
+      for (const kind of ['turret', 'twinturret', 'fixed']) {
+        const armGeo = new Map<THREE.BufferGeometry, string>();
+        let standard = 0;
+        for (const shot of SANDBOX_SHOTS) {
+          const label = `${shot} ${kind} ${detail}`;
+          const g = buildRobotGroup(mk({ sandbox: { shot }, ...mech(kind) }), 1, 'red', detail);
+          if (shot === 'backspin') standard = trisOf(g);
+          else if (detail === 'low' && trisOf(g) > standard) cost.push(`${label}: ${trisOf(g)} > ${standard}`);
+          if (meshesOf(g).some((m) => m.name === 'bb-kit:shot') !== (detail === 'high' && shot !== 'backspin')) kit.push(label);
+          let which: 0 | 1 = 0;
+          for (const root of g.children.filter((o) => o.name === 'bb-turret' || o.name === 'bb-fixed-shooter')) {
+            heads++;
+            const H = bbHead(which);
+            const head = root.userData.head as THREE.Object3D;
+            const axle = root.userData.axle as THREE.Object3D;
+            const pitch = axle.children.find((o) => o.name === 'bb-turret-pitch' || o.name === 'bb-fixed-pitch')!;
+            for (const m of meshesOf(axle)) {
+              const was = armGeo.get(m.geometry);
+              if (/side-plate$|bb-shot|deflector|flywheel$/.test(m.name) && was && was !== shot && !(m.name === 'bb-turret-flywheel' && shot === 'deflector')) shared.push(`${label}: ${m.name} is ${was}'s`);
+              if (!was) armGeo.set(m.geometry, shot);
+            }
+            for (const deg of [20, 30, 45, 60, 80]) {
+              const th = deg * DEG;
+              poseHood(pitch, th);
+              g.updateMatrixWorld(true);
+              const exit = head.worldToLocal(axle.getObjectByName('bb-turret-exit')!.getWorldPosition(new THREE.Vector3()));
+              const want = bbMuzzleLocal(th, which);
+              if (Math.hypot(exit.x + want.back, exit.y, exit.z + BB_DECK_Z - want.z) > 1e-3) exits.push(`${label} at ${deg}°: ${exit.toArray().map((v) => v.toFixed(3))}`);
+              if (shot === 'deflector') {
+                const plate = axle.getObjectByName('bb-deflector')!;
+                const along = new THREE.Vector3(1, 0, 0).applyEuler(plate.rotation);
+                const angle = Math.atan2(along.z, along.x) / DEG;
+                if (Math.abs(angle - (90 + deg) / 2) > 1e-6) plates.push(`${label}: ${angle.toFixed(2)}° at ${deg}°`);
+                // where the feed's axis meets the exit ray, an element touches the plate's face
+                const t = (-H.pathR + H.pathR * Math.sin(th)) / Math.cos(th);
+                const turn = new THREE.Vector3(-H.pathR, 0, H.pathR * Math.cos(th) + t * Math.sin(th));
+                const off = turn.sub(plate.position).dot(new THREE.Vector3(along.z, 0, -along.x)) + 0.08 - H.elemR;
+                if (deg >= 30 && Math.abs(off) > 0.2 * (H.elemR / 1.4)) plates.push(`${label}: the face is ${off.toFixed(2)} in off at ${deg}°`);
+              }
+              if (deg >= 45) {
+                // the envelope the sim gives a head, with half an inch for the ears and wheels over it
+                const b = new THREE.Box3();
+                for (const m of meshesOf(axle)) b.expandByObject(m, true);
+                const top = BB_TURRET_AXLE_Z + H.hoodR + 0.28;
+                if (b.max.z > top + 0.5) size.push(`${label} at ${deg}°: top ${b.max.z.toFixed(2)} over ${top.toFixed(2)}`);
+              }
+            }
+            if (shot === 'topspin' || shot === 'flat') {
+              const w = bbShotWheel(H, shot);
+              const tyres = pitch.children.filter((o) => o.name === 'bb-turret-flywheel');
+              const guide = pitch.getObjectByName('bb-shot-guide');
+              if (shot === 'topspin' && (tyres.length !== 1 || w.z - BB_FLYWHEEL_R < H.pathR || Math.abs(tyres[0].position.z - w.z) > 1e-9 || !guide)) wheels.push(label);
+              if (shot === 'flat' && (tyres.length !== 2 || Math.abs(tyres[0].position.y + tyres[1].position.y) > 1e-9 || Math.abs(tyres[0].position.z - H.pathR) > 1e-9 || Math.abs(tyres[0].position.y) < H.elemR)) wheels.push(label);
+              if (axle.children.some((o) => o.name === 'bb-turret-flywheel')) wheels.push(`${label}: a wheel under the element too`);
+            }
+            which = 1;
+          }
+          disposeRobotGroup(g);
+        }
+      }
+    check(`robot/sandbox heads: the exit is bbMuzzleLocal's on every style, mount and hood angle (${heads} heads)`, exits.length === 0 && heads === 32, exits.slice(0, 4).join('; '));
+    check('robot/sandbox heads: a deflector plate stands at (90° + θ) / 2, on the line that turns the feed into the exit', plates.length === 0, plates.slice(0, 4).join('; '));
+    check('robot/sandbox heads: topspin has its wheel over the element and a guide under it, flat has one each side', wheels.length === 0, wheels.join('; '));
+    check('robot/sandbox heads: no style draws another one\'s cached parts', shared.length === 0, [...new Set(shared)].slice(0, 4).join('; '));
+    check('robot/sandbox heads: from 45° up a head stays within half an inch of a standard one\'s height', size.length === 0, size.slice(0, 4).join('; '));
+    check('robot/sandbox heads: the moving hardware is High\'s and only a sandbox style\'s', kit.length === 0, kit.join('; '));
+    check('robot/sandbox heads: on Low every style costs no more triangles than the standard head', cost.length === 0, cost.join('; '));
+    {
+      const plain = buildRobotGroup(mk(mech('turret')), 1, 'red', 'high');
+      const back = buildRobotGroup(mk({ sandbox: { shot: 'backspin' }, ...mech('turret') }), 1, 'red', 'high');
+      const a = meshesOf(plain.getObjectByName('bb-turret')!).map((m) => m.geometry.uuid).join();
+      const b = meshesOf(back.getObjectByName('bb-turret')!).map((m) => m.geometry.uuid).join();
+      check('robot/sandbox heads: a backspin head IS the standard one, part for part', a === b);
+      disposeRobotGroup(plain);
+      disposeRobotGroup(back);
+    }
+
+    // ── (2) ────────────────────────────────────────────────────────────────────────────────────
+    {
+      const spec = mk(mech('fixed'));
+      const robots = buildBiobuzzRobots();
+      const w = createBiobuzzWorld('free', 5, [{ id: 0, alliance: 'red', spec, assists: {} as never, startIndex: 0 }]);
+      const r = w.robots[0];
+      const seen: number[] = [];
+      for (const p of [r.bbTurretPitch, 0.9, 1.2]) {
+        r.bbTurretPitch = p;
+        updateBiobuzzRobots(robots, w);
+        const node = robots.group.getObjectByName('bb-fixed-pitch')!;
+        seen.push(Math.abs(-node.rotation.y - bbFixedPitch(r)));
+      }
+      const moved = Math.abs(bbFixedPitch(r) - bbFixedHood(spec)) > 0.01;
+      const still = buildRobotGroup(spec, 1, 'red', 'low');
+      const rest = -still.getObjectByName('bb-fixed-pitch')!.rotation.y;
+      check('robot/fixed: the hood is drawn where bbFixedPitch has it, and a preview rests at the build angle', moved && Math.max(...seen) < 1e-9 && Math.abs(rest - bbFixedHood(spec)) < 1e-9, `${seen} ${rest}`);
+      disposeRobotGroup(still);
+    }
+
+    // a replay export records from its first frame, so `assetsSettled` waits for the kit's chunk
+    {
+      const src = readFileSync(join(process.cwd(), 'src/games/biobuzz/scene/renderScene.ts'), 'utf8');
+      check('robot/kit: assetsSettled waits for the build kit where the tier draws it', /assetsSettled\(world: World\)[^}]*bbWantsBay\(this\.settings, this\.tier\) \? bbLoadBay\(\)/.test(src));
+    }
+
+    // ── (3) ────────────────────────────────────────────────────────────────────────────────────
+    {
+      const bad: string[] = [];
+      for (const detail of ['low', 'high'] as const)
+        for (const edge of ['front', 'back'] as const) {
+          const base = mk({ intakeMount: 'frontback', ...mech('turret', 'ramp') });
+          const spec = mk({ ...base, bbMech: { ...base.bbMech, intake: { ...base.bbMech!.intake, rampEdge: edge } } });
+          const g = buildRobotGroup(spec, 1, 'red', detail);
+          const ramps: string[] = [];
+          g.traverse((o) => {
+            if (/^robot:ramp:(front|back|left|right)$/.test(o.name)) ramps.push(o.name);
+          });
+          if (bbRampEdgeOf(spec) !== edge || ramps.join() !== `robot:ramp:${edge}`) bad.push(`${edge} ${detail}: ${bbRampEdgeOf(spec)} [${ramps}]`);
+          const width = (e: string): number => {
+            const o = g.getObjectByName(`robot:sweeper:${e}`)!;
+            g.updateMatrixWorld(true);
+            const s = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
+            return Math.max(s.x, s.y);
+          };
+          if (!(width(edge === 'front' ? 'back' : 'front') > width(edge) + 0.3)) bad.push(`${edge} ${detail}: the plain roller is not full width`);
+          disposeRobotGroup(g);
+        }
+      check('robot/ramp: a front-and-back ramp build has one ramp, on its own edge, and a full-width roller on the other', bad.length === 0, bad.join('; '));
     }
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
@@ -8204,15 +8379,15 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       //
       // Owner: "the hood is way too high up and it looks disconnected from the shooter."
       //
-      // FIRST, IT IS NOT A PREVIEW ARTIFACT. `pitches[0].rotation.y` is written ONLY by the match
-      // sync, so the preview's pitch node sits at its BUILD value of 0 -- which is
+      // FIRST, IT IS NOT A PREVIEW ARTIFACT. A spec's hood is posed from a `RobotState` (`poseHood`) ONLY by
+      // the match sync, so the preview's pitch node sits at its BUILD value of 0 -- which is
       // `BB_TURRET_PITCH_MIN`, i.e. the resting match pose. The preview and a resting match robot
       // are the same picture, so what the close-up found is real geometry.
       {
         check('the preview shows the RESTING match pose (its pitch node is never written)', BB_TURRET_PITCH_MIN === 0, `${BB_TURRET_PITCH_MIN}`);
         check(
           '...because only the match sync writes it',
-          (robotsSrc.match(/pitches\[\d\]\.rotation\.y = -\(r\./g) ?? []).length === 2 && !previewSrc.includes('rotation.y'),
+          (robotsSrc.match(/poseHood\(pitches\[\d\], r\./g) ?? []).length === 2 && (robotsSrc.match(/poseHood\(fixedPitch, bbFixedPitch\(r\)\)/g) ?? []).length === 1 && !/rotation\.y|poseHood/.test(previewSrc),
         );
 
         // THE GEOMETRY, run rather than grepped. `sidePlateR` is not exported (it is an internal
@@ -9498,9 +9673,11 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         check(
           'the node names are still the interface the sync writes to',
           robotsCode.includes("head.name = 'bb-turret-head'") &&
-            robotsCode.includes("pitch.name = 'bb-turret-pitch'") &&
+            robotsCode.includes("mountHood(axle, H, which, detail, shot, 'bb-turret-pitch', 0)") &&
+            /pitch\.name = name;/.test(robotsCode) &&
             robotsCode.includes("exit.name = 'bb-turret-exit'") &&
-            robotsCode.includes('pitches[0].rotation.y = -(r.bbTurretPitch ?? 0);') &&
+            robotsCode.includes('poseHood(pitches[0], r.bbTurretPitch ?? 0);') &&
+            robotsCode.includes('  pitch.rotation.y = -p;') &&
             robotsCode.includes('heads[0].rotation.z = r.turretHeading - r.heading;'),
         );
         check(
@@ -14636,6 +14813,14 @@ function environmentAndReadoutChecks(check: Check): void {
         wrongDielectric.join(', '),
       );
 
+      // SATIN (2026-12-25): bead-blasted anodise mirrored a wood gym as bronze. Only a metal scatters
+      const badSatin = ids.filter((id) => FINISHES[id].satin !== undefined && !(FINISHES[id].metalness === 1 && FINISHES[id].satin! > 0 && FINISHES[id].satin! < 1));
+      check(
+        'satin is a metal\'s share of scattered light, between 0 and 1, and the anodised aluminiums have it',
+        badSatin.length === 0 && !!FINISHES.aluminiumClearAnodised.satin && !!FINISHES.aluminiumExtrusion.satin,
+        badSatin.join(', '),
+      );
+
       const robotFamilyIds = Object.values(ROBOT_FAMILY_FINISH);
       check(
         'every ROBOT_FAMILY_FINISH value is a FINISHES key',
@@ -15904,7 +16089,7 @@ function modelVenueChecks(check: Check): void {
     check('venue model: the procedural venue goes in first, the model is fetched only from High up', /this\.swapVenue\(buildBiobuzzVenue\(def\.venue, detail\), def\);\s*\n\s*this\.venueKey = key;\s*\n\s*if \(model\) this\.loadModel\(def, key\);/.test(sc) && /def\.model && bbModelDetail\(s, this\.tier\)/.test(sc));
     check('venue model: the cameras are held in the model’s room from the moment it is picked', /this\.cameras\.setRoom\(model \? model\.cameraRoom : venueCameraRoom\(def\.venue, detail\)\)/.test(sc));
     check('venue model: a swap frees the old venue’s model textures, and so does the scene', (sc.match(/freeModelTextures\(/g) ?? []).length >= 6);
-    check('venue model: an export waits for the model like the light map', /this\.envLoading, this\.modelLoading\]/.test(sc));
+    check('venue model: an export waits for the model like the light map', /this\.envLoading, this\.modelLoading\b[^\]]*\]/.test(sc));
     check('venue model: the probe projects against the model’s room when it is live', /this\.modelLive \? def\.model\?\.cameraRoom : undefined/.test(sc));
     // the splat trial is gone (owner, 2026-11-04: "I dont want the rest"); nothing of Spark may come back in
     check('venue model: no splat renderer, no Spark dependency', !existsSync(join(SCENE_DIR, 'renderSplatVenue.ts')) && !/sparkjsdev|splat/i.test(sc) && !/sparkjsdev/.test(readFileSync(join(root, 'package.json'), 'utf8')));

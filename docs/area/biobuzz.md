@@ -1808,6 +1808,15 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     saturation 0.18 on the Extreme front 3/4 close-up in the school hall; at 0.50, (204,192,178),
     0.13. Standard mode was left alone: on the High close-up the same plate is (210,205,199), and
     the candidates (metalness +0.2, a darker base) moved it only to 194–201.
+  - ⚠️ **...AND SATIN (`Finish.satin`, 2026-12-25).** Roughness alone still left the plate bronze in
+    the gym's wood and near black in the arena, the workshop and the builder card, because a pure metal
+    is whatever is round it. A satin metal scatters a stated share as diffuse (the twin's metalness is
+    1 − satin) and keeps 15 % of the room's colour in both halves of its image-based light
+    (`BB_SATIN`). The table still says metalness 0 or 1. Anodised aluminium and extrusion 0.6, steel
+    0.5; Extreme only, no draw call or texture. The turret's side plate, Extreme front 3/4 close-up,
+    mean sRGB and HSV saturation, before → after: gym (116,101,77) 0.34 → (145,143,140) 0.03; arena
+    (18,22,29) 0.37 → (107,113,128) 0.17; sunset (127,85,63) 0.51 → (162,146,132) 0.19; overcast 0.10 →
+    0.06; room 0.05 → 0.03. What is left is the direct light's own colour.
   - NOT DONE, because it reverses an owner ruling the RENDER lane enforces: pockets in the full back
     plate (2026-09-20). Also not done: a bolt circle on the turret ring (the turret plate sits on the ring's top face
     and turns over it, so a head there would stand in the plate) and the cross members as U
@@ -1841,6 +1850,22 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     butterfly) 32,956/52/45 → 46,064/56/47. A held element is one more draw call while it is held.
     The lane holds every build to +17,000 / +10 / +3 over its 2026-10-09 count outside the bay
     (`robot/budget`). **Low and Medium: +0 of anything**, pinned (`robot/lod`, `robot/kit`).
+- ⚠️ **THE SANDBOX LAUNCHER HEADS** (`spec.sandbox.shot`, 2026-12-25). Three more machines on the
+  standard head's frames: same turret plate, axle node and `bb-turret-exit`, so the exit is
+  `bbMuzzleLocal`'s at every hood angle and nothing in the sim knows. `backspin` IS the standard head.
+  Turret, twin and fixed all build through `addFixedShooter` + `mountHood`.
+  - **Deflector**: the wheel throws up the feed's own axis; a flat plate hinged in tall ears of the
+    side plates turns it out. The face stands at (90° + θ) / 2, so it turns half as fast as the hood:
+    pose a head with `poseHood`, never `pitch.rotation.y`. The hinge is `bbDeflectorHinge`: the lines
+    the face must lie on have an envelope, and hinged on it the face is within 0.2 in of right from
+    30° to 80°, with no slide.
+  - **Topspin**: the wheel is over the element with a dark guide under it, both on a tilting arm, the
+    motor on the arm's pivot so the belt keeps its length. **Flat**: two wheels lying in the shot's
+    plane, one each side, each on its own motor under the plate.
+  - Structure on every tier, each no dearer than the standard head on Low; `renderKit.ts`'s
+    `dressShot` hangs the moving hardware on High. ⚠️ Every `framePart` key in there names the shot.
+    A topspin wheel stands up to 1 in over the sim's head cylinder below a 40° hood.
+  - Smoke: `robot/sandbox heads`, and six of them in `overlap/z-fight`.
 - ⚠️ **THE BAY: WHAT IS UNDER THE DECK, ON HIGH** (2026-10-11,
   the same owner ask: "Make the robots more high quality"). Seen from above through the deck's clear
   windows on every build since 2026-12-25, and through an end mouth or a swerve or X-drive's side
@@ -1937,8 +1962,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     `renderRobots.ts` as it loads (`bbRegisterBay`); until then a High robot is built without it and
     with Low's evenly spaced inner-plate holes. `sync` keys a High group on whether it has landed
     and the builder preview subscribes (`onBayReady`), so each rebuilds once when it lands. A
-    thumbnail or an export taken before then has no bay; from where those cameras stand it cannot
-    be seen. Nothing outside `renderRobots.ts` may import it statically (RENDER lane, `robot/bay
+    thumbnail taken before then has no bay. A replay export waits for it (`assetsSettled`, 2026-12-25):
+    since the kit is in this chunk, its first frames were the plain robot. Nothing outside `renderRobots.ts` may import it statically (RENDER lane, `robot/bay
     chunk`): one static import folds it back into the scene chunk.
   - ⚠️ **THE BAY IS AN OPTIONAL CHUNK: ITS FAILURE NEVER RELOADS THE PAGE** (`src/optionalChunks.ts`,
     2026-10-11). `main.tsx` reloads once on Vite's `vite:preloadError` to pick up a new deploy. The
@@ -2885,7 +2910,8 @@ gives the chassis heading, the hood angle and the muzzle speed, the hood slews i
 fire gate runs the release forward as a turret's does. The setpoint wheel described below is an import's, a
 sandbox robot's and a stored replay's. Three things to know:
 - **`bbFixedTilts` is "does its hood move"**, which is wider than `bbFixedSolved`: a sandbox one-speed wheel
-  tilts for the range. Drawing and release both read `bbFixedPitch(r)`, never `bbFixedHood(spec)`, for one.
+  tilts for the range. Drawing and release both read `bbFixedPitch(r)`, never `bbFixedHood(spec)`, for one
+  (the 3D head's `userData.fixedPitch`, posed in `sync`; a preview or thumbnail rests at `bbFixedHood`).
 - **At its steepest stop it does not shoot** (0 of 4 from 20 in, 3 of 4 from 24 in 3D, off the HIVE's front),
   unless the player set the hood's travel themselves.
 - **A one-speed launcher waits for its hood** (`bbHoodSettled`, half a degree). On the way up it passes flat arcs
@@ -2895,6 +2921,7 @@ sandbox robot's and a stored replay's. Three things to know:
 A ramp intake that takes in at two ends has its ramp on one, `bbMech.intake.rampEdge` (absent = both, which only
 a replay or an import still is; `bbRampOnEdge` is the one question every reader asks). `standardizeSpec` puts the
 default end on, `front` before `right`, and the builder has a "Flower ramp" pick under the two-ended mounts.
+The 3D model asks it per mouth (`buildIntake`): the other end keeps its plain full-width roller.
 
 **THE FIXED LAUNCHER** (`bbMech.launcher.kind === 'fixed'`, 2026-10-02) is the kit robot's: the
 turret's own head with no slew ring, bolted at an EDGE cell (`turretLocal`), facing out of it (an
