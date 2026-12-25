@@ -59,7 +59,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 ## Sandbox robots
 
 - **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.
-- **Four launchers**: backspin, flat, topspin and deflector. Spin bends the flight, and the robot aims for it.
+- **Four launchers**: backspin, low spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
 - **Hood travel** from 20° to 85°, or one fixed angle.
 - **Turret travel**: continuous, or limited with a stop you set on each side.
 - **Mass from 8 to 42 lb**, and your own measured numbers for top speed, acceleration, turn rate and shot interval.
@@ -134,7 +134,7 @@ If BIOBUZZ is rolled to a new season, replace the first line of “Before you pl
 ## Sandbox robots
 
 - **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.
-- **Four launchers**: backspin, flat, topspin and deflector. Spin bends the flight, and the robot aims for it.
+- **Four launchers**: backspin, low spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
 - **Hood travel** from 20° to 85°, or one fixed angle.
 - **Turret travel**: continuous, or limited with a stop you set on each side. Hold fire on a goal past a stop and the robot turns to help.
 - **Flywheel**: automatic, one speed, or up to three presets you step through with Z or R3.
@@ -211,7 +211,7 @@ Release post, after the deploy is verified:
 @everyone **The winter update is live.**
 
 **Build your real robot**
-Pick Sandbox in the builder and set the launcher (backspin, flat, topspin or deflector), the hood travel, where the turret stops, the mass, and the speeds you measured on your own robot. Drive it in practice, custom rooms and LAN. Ranked stays on standard robots.
+Pick Sandbox in the builder and set the launcher (backspin, low spin, topspin or deflector), the hood travel, where the turret stops, the mass, and the speeds you measured on your own robot. Drive it in practice, custom rooms and LAN. Ranked stays on standard robots.
 
 **BIOBUZZ**
 • Fixed shooters that turn onto the HIVE and set their own hood and flywheel
@@ -242,7 +242,7 @@ Check the server's self-promotion rules and post in the channel they allow.
 
 https://playdsim.com. No install. BIOBUZZ, DECODE and Chain Reaction.
 
-New this week: sandbox robots. Set your launcher (backspin, flat, topspin or deflector), hood travel, turret stops, mass, and the top speed and turn rate you measured, then drive that robot on the BIOBUZZ field in 3D.
+New this week: sandbox robots. Set your launcher (backspin, low spin, topspin or deflector), hood travel, turret stops, mass, and the top speed and turn rate you measured, then drive that robot on the BIOBUZZ field in 3D.
 
 • Gamepad, keyboard or phone
 • Solo practice, bots, custom rooms, LAN for a team meeting, 1v1 and 2v2 ranked
