@@ -588,7 +588,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   are `BB3_CHASSIS_TOP_Z` / `bbMechEnvelopes` in `config.ts`, taken off the built meshes' own
   vertices over every archetype the builder can make — `scratch/drawnheight.ts`,
   `scratch/mechenv.ts`): a LOW BODY to **5.30** in (frame top cap 4.80, nose 5.10; the
-  drawn roller tops out at 5.95 and its motor under 7.0, over the mouth, since 2026-12-25) carrying the unchanged plan logic — arms, lintel, mouth slot, the edge-break
+  drawn intake tops out at 6.8 down, and its motor under 7.0, over the mouth, since 2026-12-25) carrying the unchanged plan logic — arms, lintel, mouth slot, the edge-break
   skin, `GROUP_POCKET`, the reach hardware — plus **one tall shape per standing mechanism**: a
   CYLINDER per turret head (POLLEN r **5.04** top **11.31**, NECTAR r **5.56** top **12.12**) and a
   BOX for a dumper (top **12.80**, its own edge-frame extents reproduced from `mounts.ts`). A turret
@@ -817,9 +817,10 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     turret ring, turret head sweep, dumper posts, Box Tube boxes). A bar
     STOPS where a part stands on the plate, so a narrow chassis keeps a light bar. The arrow stays centred and shrinks before it slides sideways; `null` if nothing fits.
     Over 2,381 builds: turret × bar 1,080 → 0, ring × arrow 1,190 → 0.
-  - ⚠️ **NOTHING OF THE INTAKE IS INSIDE THE FRAME** (2026-12-25). Its two plates bolt to the frame's
-    face, and `intakeArmKeepOuts` are plain boxes outside the frame, so nothing yields to one. RENDER
-    lane `robot/arms` tests every intake triangle against the top plate and every vertex against the frame.
+  - ⚠️ **THE INTAKE'S FIXED HALF IS INSIDE THE FRAME, OVER THE GUARDS** (2026-12-25): pivot plates, motor, lift
+    servos and second stage, no deeper than 4.8 in behind the mouth. The body keeps its feed, hubs and
+    battery off them (`bbStageAt`, `BB_STAGE_CLEAR`); move the stage's shaft and those move too. RENDER lane
+    `robot/arms` tests every intake triangle against the top plate, its flanges and the guards.
   - The Box Tube's slide-block cache key lacked the section length, so a second robot got the first
     one's blocks at the wrong height. Keyed now.
   - The butterfly's inboard traction wheels overlapped each other on every chassis under ~18.4 in;
@@ -836,45 +837,56 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     neighbouring cell (12–48), which is also where the 48 resting heads above are. Fixing these
     means a coercer rule, which changes saved builds. Not measured: heads as the sim aims them
     during a match.
-- ⚠️ **THE INTAKE: ONE ROLLER, ONE FRAME, ONE MOTOR, AND NOTHING PASSES THROUGH ANYTHING** (owner,
-  2026-12-25: "The intake and the flower ramp are both still very chopped and intuitively there is no
-  reason for the flower ramp to have those lines. The intake rollers also mesh with literally
-  everything"). Shaped after real 2026–27 robots. `bbIntakeLay` (`renderRobots.ts`) lays out one mouth;
-  Low's plain shapes and High's (`kitIntake.ts`, in the bay's chunk) are both built from it.
-  - **The roller** is a full-width cylinder, r 1.15, its axis 1.7 behind the tip line at z 4.8:
-    close-set ribbed rubber wheels, and at each end (28 % of each half, the sim's own share) vectored
-    wheels whose slanted rubber walks an element in to the middle, handed so that at the roller's
-    UNDERSIDE the outer end leads. It replaces a hub with three compliant flaps, whose r-2.0 sweep went
-    through the brace, the arms and the front bar. Low and Medium draw one plain round cylinder: the
-    vectored ends in few enough triangles read as a wrench's jaws.
-  - **Rubber is charcoal whatever the accent** (`INTAKE_RUBBER`; a red accent made it pink). The accent is
-    on what a team prints: the roller's caps and hubs, the side rollers' hubs, the ramp's sheet. The 2D
-    sprite's roller follows it.
-  - **Its swept circle is empty of everything it does not carry by 0.1 in** (`BB_ROLLER_CLEAR`; measured
-    over 2,420 builds with `BB_INTAKE_FULL=1`, 140 in the lane, `intakeClearanceChecks`). Its underside is
-    0.05 over the mouth's slot: a NECTAR (3.6) clears it by that and a POLLEN (2.8) by 0.85, so the
-    picture never shows the rubber touching what it takes. Open: a roller that squeezes needs the sim to
-    lift or compress an element, which it does not.
-  - Under a turret whose head sweeps out over the mouth (a front turret and a front intake) the roller is
-    r 0.7, and the motor goes to the side the head does not reach.
-  - **The plates** bolt to the frame's face and are wholly over the slot, so the mouth's ends are open at
-    floor height, as the sim's are. The **brace** is the lintel's twin (front face on the tip line,
-    underside 3.6).
-  - **Across the mouth from its edge**: 0.28 in for what SWINGS (the ramp's or NECTAR bar's arms and the
-    belt from their servo), the plate, the roller's belt, the roller. A swing arm inboard of the plate
-    goes through the brace on its way down. The ramp's arm is a flat bar
-    outboard of the plate all the way, stepped forward below a turret's head, and two standoffs, past the
-    brace's reach, carry the plate that holds the sheet, where the sim's rail is (0.93 in from the edge).
-  - **The FLOWER ramp** is one plain sheet in the accent on two arms: nothing on it. Its flat is the sim's
-    blade to 1e-3 (`BB_RAMP_IN` to `BB_RAMP_OUT`), and its back edge turns down, drawn only. A near-black
-    accent is lifted to a smoke grey (`sheetTint`), or the sheet is lost against the floor.
-  - **The parked NECTAR bar leans 0.6 rad forward** (`BAR_LEAN`), and its arm, like the ramp's, steps
-    forward from the pivot before it rises. Straight up, the bar was 1.03 in inside the circle a front
-    turret's head turns in, and 1.55 inside a twin's second head. Both now clear every head by 0.03 or
-    more, twins at the mouth's corners included; 0.5 rad does not. The pose is drawn only: the sim reads
-    `bbBarOut` and `bbBarAt`, and the swing takes `BB_BAR_DEPLOY_S` whatever its angle.
-  - **It turns at 10 rad/s** (`BB_ROLLER_SPIN`), not at the element's speed: over half a rib's pitch a
-    frame it stands still or runs backwards on screen. Checked.
+- ⚠️ **THE INTAKE IS TWO MACHINES, AND EITHER ONE SWINGS** (owner, 2026-12-25: intakes "drop down at game
+  start or lift when full"; a NECTAR and POLLEN intake needs "massive wheels" or a stage that lifts, and
+  vector wheels do not work with it). Shaped after real 2026–27 robots. `bbIntakeLay`
+  (`scene/renderIntakeLay.ts`) lays out one mouth and how it moves; Low's plain shapes
+  (`renderRobots.ts`), High's (`kitIntake.ts`, in the bay's chunk) and the RENDER lane read it. The
+  wheels are in `intakeWheels.ts`, which the 2D sprite and the builder's plan draw from too. All of it is
+  DRAWN ONLY: capture, reach and the ramp's collider do not read any of it.
+  - **POLLEN only** (`bbIntakeFeedOf`): 57 mm vector wheels at each end, handed so that at the roller's
+    UNDERSIDE the outer end of a tube leads, small gecko wheels between them with the shaft showing, and a
+    flat bar on the tip line that a POLLEN passes under. A `triangle` mouth has a middle shaft of flexible
+    tubes between the roller and the frame.
+  - **POLLEN + NECTAR**: four or five 96 mm gecko wheels on spokes and a bent guard sheet over them, no vector
+    wheels, no bar. 72 mm where 96 will not fold: a corner the frame does not rake (swerve, X-drive, a Box
+    Tube on it), `frontback`, and side rollers.
+  - **THE STAGE FLOATS** (`stageFloat`): an element under a wheel lifts the stage until the wheel squeezes it
+    by 0.05 to 0.15 in, 0.06 s to settle back. On a NECTAR that is 0.2 to 0.3 rad.
+  - **IT FOLDS** (`bbIntakeStowed`): up before the match and while the hopper is full, `BB_STAGE_SWING_S`
+    0.35 s each way, eased, from the world's own clock; a client that joins late or scrubs draws the pose at
+    once. The 2D sprite always shows it down.
+  - **What folds inside 18 in.** `L.out` is how far the folded stage stands past the frame. The robot fits if
+    its length (or width, for a flank) plus the `out` of both ends is 18 or less. Every starter robot fits
+    (`intake/cube`). On a plain sweeper at 16 in tall, 71 of 80 POLLEN builds and 51 of 80 mixed ones do (a
+    ratchet). What does not: a chassis within `out` of 18 in, which is most at 16 in long and all at 18; a
+    launcher right over the mouth on a 14 in robot, where the stage has nowhere to go (3 to 5 in); a FLOWER
+    ramp with side rollers; a flank mouth beside a twin turret. Making those fit is a build rule (a shorter
+    frame limit, or no launcher over an intake), not a drawing.
+  - **Nothing touches.** `scripts/smoke-biobuzz/intakeClear.ts` measures on the built group: every wheel's swept
+    cylinder is 0.07 in or more from every part that does not turn with it, and the stage, the ramp and the
+    NECTAR bar cross nothing, down, floated, half folded and folded, the ramp in and out, every turret head
+    turned right round. A lane run builds 54; `BB_INTAKE_FROM=n` samples another part of the grid,
+    `BB_INTAKE_FULL=1` builds all of it, `BB_INTAKE_LOG=1` names every hit.
+  - **Across the mouth from its edge**: 0.28 in for the ramp's or NECTAR bar's arms, the body's side plate, the
+    pivot plate flush inside it (`Y_LUG`), the arm (`Y_ARM`), the belt, the gearmotor on the pivot's axis.
+    The stage turns on the motor's own shaft, so its belt keeps its length as it swings; a servo at the other
+    end lifts it. The second stage's wheels are on that shaft and hand an element to the body's feed.
+    There is none under a launcher whose plate comes out over them.
+  - **Colour**: rubber is charcoal and the vector tubes tan, whatever the accent. What a team prints (hubs,
+    guides, guard) goes through `bbPrinted` and carries `userData.printed`.
+  - **Cost on High**: 10,600 triangles a mouth. A robot with two mouths or two turret heads (`L.plain`) gets
+    16 chevrons a wheel for 24 and fewer sides on small round parts, 7,300 to 8,900 a mouth, so the
+    heaviest starter robot stays under the 52,000 cap.
+  - **The FLOWER ramp** is one plain sheet in the accent between two rails: nothing on it. Its flat is the
+    sim's blade to 1e-3 (`BB_RAMP_IN` to `BB_RAMP_OUT`), and its back edge turns down, drawn only. A
+    near-black accent is lifted to a smoke grey (`sheetTint`), or the sheet is lost against the floor. Folded,
+    it leans forward (`L.lean`) as far as a turret head over the mouth needs, and the stage folds behind it.
+  - **The parked NECTAR bar leans 0.6 rad forward** (`BAR_LEAN`), clear of every head by 0.03 or more, twins at
+    the mouth's corners included; 0.5 rad is not. The pose is drawn only: the sim reads `bbBarOut` and
+    `bbBarAt`, and the swing takes `BB_BAR_DEPLOY_S` whatever its angle.
+  - **It turns at 7 rad/s** (`BB_ROLLER_SPIN`), not at the element's speed: over half a tread's pitch a frame
+    it stands still or runs backwards on screen. Checked.
 - ⚠️ **NO REPEATING RELIEF OR SPECK TEXTURE ON A FLOOR** (same day: "there should be nothing in
   graphics that mesh and create weird visual effects"). The mat's grain normal map (four identical
   copies per tile) and the venue ground's 200 hard-edged specks (identical in every 48-in repeat)
@@ -2335,8 +2347,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     ⚠️ **THE RAMP PIVOTS ON THE SWEEPER'S OWN SHAFT** (owner, 2026-09-21: "the ramp collides with
     the intake rollers when it is folded up"; and the original spec — *"the hole created by the U
     is where the intake rollers are situated in when the ramp is folded up vertically"*).
-    `BB_RAMP_PIVOT_Z` = the roller's axis height THEN (4.5) and `BB_RAMP_PIVOT_BACK` its `u`. (The drawn
-    roller has stood 0.3 in forward of and above it since 2026-12-25; the ramp turns on studs in the plates.) It used to hang 2.3 in UNDER the axle on the same `u`, so a
+    `BB_RAMP_PIVOT_Z` = the roller's axis height THEN (4.5) and `BB_RAMP_PIVOT_BACK` its `u`. (The
+    drawn roller no longer turns on it since 2026-12-25; the ramp turns on studs in the pivot plates.) It used to hang 2.3 in UNDER the axle on the same `u`, so a
     folded rail stood across the shaft exactly where it runs from the barrel's end into its
     bearing, and the blade sat 0.77 in inside the r-2.0 flap sweep. On the shaft the rail's eye IS
     the bearing, the rails stand outboard of the barrel's ±7.32, and the blade keeps 4.93 in from

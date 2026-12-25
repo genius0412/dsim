@@ -16,6 +16,30 @@ import { importedWheels } from '../../../sim/imported';
 import type { GraphicsSettings, GraphicsTier } from '../graphics/settings';
 import type { RobotFamily } from '../graphics/finishes';
 import {
+  armOutline,
+  BAR_R,
+  barServo,
+  BB_ROLLER_CLEAR,
+  BB_STAGE_SWING_S,
+  bbIntakeLay,
+  BAR_GEAR,
+  BAR_PINION,
+  GUARD_GAP,
+  GUARD_SHEET_T,
+  hull,
+  nectarBar,
+  SERVO,
+  STAGE2_R,
+  stageFloat,
+  Y_ARM,
+  Y_BAR_ARM,
+  Y_BELT,
+  Y_LUG,
+  Y_MOTOR,
+  type BbIntakeLay,
+  type UnderStage,
+} from './renderIntakeLay';
+import {
   BB3_MOUTH_SLOT_Z,
   BB_BOX_TUBE_ARM_T,
   BB_BOX_TUBE_ARM_W,
@@ -64,9 +88,6 @@ import {
   BB_HOOD_T,
   BB_HOOD_WRAP,
   BB_INTAKE_ARM_INSET,
-  BB_INTAKE_ARM_T,
-  BB_INTAKE_ROLLER_BACK,
-  BB_INTAKE_ROLLER_R,
   BB_LAUNCH_Z0,
   BB_MOTOR_MOUNT_RIM,
   BB_RAMP_ANGLE,
@@ -99,9 +120,11 @@ import {
   BB_TURRET_PLATE_TOP_Z,
   BB_TURRET_RING_H,
   bbHopperCap,
+  BB_NECTAR_R,
+  BB_POLLEN_R,
   type BbHeadDims,
 } from '../config';
-import { bbHasHead, bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbRampOnEdge, type BbLauncherSpec } from '../mechs';
+import { bbHasHead, bbIsTurreted, bbLauncherOf, bbLiftOf, type BbLauncherSpec } from '../mechs';
 import {
   BB_FRONT_ARROW_T,
   BB_FRONT_INK,
@@ -111,7 +134,7 @@ import {
   bbShapeKey,
   type BbKeepOut,
 } from '../parts';
-import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbFixedPitch, bbFlowerInReach, bbMouths, bbMuzzleLocal, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
+import { bbIntakeStowed, bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbFixedPitch, bbFlowerInReach, bbMouths, bbMuzzleLocal, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
 import { bbDumpZ, bbDumperFrame, bbImportTurretAxleZ, bbSideRollerOffsets } from '../importMech';
 import { bbSpecKey } from '../specKey';
 import { loadOptionalChunk } from '../../../optionalChunks';
@@ -1610,7 +1633,7 @@ const GUARD_T = 0.2;
 
 export type BbPt = [number, number];
 /** the part of convex `P` where `n·p ≥ c` */
-function clipPoly(P: readonly BbPt[], nx: number, ny: number, c: number): BbPt[] {
+export function clipPoly(P: readonly BbPt[], nx: number, ny: number, c: number): BbPt[] {
   const out: BbPt[] = [];
   P.forEach((p, i) => {
     const q = P[(i + 1) % P.length];
@@ -2245,6 +2268,8 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
         }
         // no room to turn: the stage lifts into the launcher above it itself
         if (both && A - e < 2.5) continue;
+        // and no way through to a launcher over the other end's second stage
+        if (mouths.length > 1 && !side && path.some((p) => stage.some(([d, z]) => Math.hypot(p.d + d, p.z - z) < BB_STAGE_CLEAR + 0.1))) continue;
         const tall = path.map((p) => {
           let c = 0.05;
           while (c < 1.1 && near(p, c + 0.1) > BB_STAGE_CLEAR + 0.04) c += 0.1;
@@ -3332,140 +3357,29 @@ export function bbRobotSignOrientation(side: 1 | -1): THREE.Quaternion {
 // swapping mecanum for tank never rebuilt the wheels.)
 
 /**
- * THE INTAKE — ONE FRAME, ONE ROLLER, ONE MOTOR (owner, 2026-12-25: "The intake and the flower ramp
- * are both still very chopped ... The intake rollers also mesh with literally everything").
- *
- * After the real 2026–27 machines: a full-width roller of close-set rubber wheels with a VECTORED
- * (mecanum-style) wheel or two at each end, handed to walk an element in from the end of the mouth,
- * on one shaft in bearings in two raked plates. The plates bolt to the frame's face, so no part of
- * the intake is inside the frame. The front brace is the lintel's drawn twin.
- *
- * ⚠️ **THE ROLLER'S CIRCLE IS EMPTY OF EVERYTHING ELSE BY `BB_ROLLER_CLEAR`** (`bbIntakeLay`): the
- * brace, the frame, the motor and every other part. It is round, so what turns is its silhouette; the
- * flaps it had swept 2.0 in through the brace, the arms and the front bar. Its underside is
- * `BB_ROLLER_CLEAR / 2` over the mouth's slot (`BB3_MOUTH_SLOT_Z`), where every element passes.
- *
- * WHAT STANDS WHERE, across the mouth from its edge: the outboard 0.28 in is the SWING's (a ramp's or
- * a NECTAR bar's arms and the belt that turns them), then the plate, then the roller's own belt, then
- * the roller. An arm inboard of the plate would sweep through the brace on its way down.
- *
- * Low and Medium draw this file's plain shapes. High's own geometry is `kitIntake.ts`, in the bay's
- * chunk, built from the same `BbIntakeLay`.
+ * THE INTAKE, one assembly per mounted edge: a stage on two swinging arms, the roller in it, and behind
+ * it on the same line the gearmotor and the second stage that passes an element up into the body. Where
+ * everything stands, and how it moves, is `renderIntakeLay.ts`. This file draws Low's and Medium's plain
+ * shapes of it (one painted mesh per part that moves on its own) and poses it; High's own geometry is
+ * `kitIntake.ts`, in the bay's chunk, swapped into the same nodes.
  */
-/** the front brace's section (in): its underside is the slot, its front face the tip line */
-const BRACE_X = 0.42;
-const BRACE_Z = 0.38;
-/** the least air between the roller's circle and any part it does not carry (in) */
-export const BB_ROLLER_CLEAR = 0.1;
-/** under a turret whose head sweeps out over the mouth (from `BB_DECK_Z + BB_TURRET_RING_H` up) */
-const ROLLER_R_SLIM = 0.7;
-/** the roller's motor and the two pulleys of its belt (in) */
-export const BB_INTAKE_MOTOR_R = 0.5;
-const MOTOR_L = 2.3;
 
-/** ONE MOUTH'S INTAKE, laid out in the mouth's frame (`bbMouthFrame`): the one source both the plain
- *  shapes here and High's (`kitIntake.ts`) are built from, and the RENDER lane measures against */
-export interface BbIntakeLay {
-  /** the frame's face, the tip line, the mouth's half-width */
-  rail: number;
-  tip: number;
-  half: number;
-  /** the roller: its radius, its axis, its two ends across the mouth */
-  r: number;
-  ax: number;
-  az: number;
-  y0: number;
-  y1: number;
-  /** a second roller behind it, on a mouth deep enough for one */
-  back: { r: number; ax: number; az: number } | null;
-  /** the side (±1 across the mouth) the roller's motor stands on, 0 for none; and its axis */
-  motor: 1 | -1 | 0;
-  mx: number;
-  mz: number;
-  /** what swings on this mouth, about (`px`, `pz`), and the side its servo is on */
-  swing: 'ramp' | 'bar' | null;
-  px: number;
-  pz: number;
-  servo: 1 | -1 | 0;
-  sz: number;
-  /** how high each plate stands at the frame: [left, right] */
-  top: [number, number];
-}
-
-export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[number]): BbIntakeLay {
-  const f = bbMouthFrame(m, spec.length / 2, spec.width / 2);
-  const { rail, half } = f;
-  const tip = f.depth;
-  // what stands over the mouth, as boxes in the mouth's frame: a turret's head as it aims
-  const c = Math.round(Math.cos(f.rot));
-  const s = Math.round(Math.sin(f.rot));
-  const over = bbChassisKeepOuts(spec).map((k) => {
-    const dx = k.cx - f.ox;
-    const dy = k.cy - f.oy;
-    return { u: dx * c + dy * s, v: dy * c - dx * s, r: k.r ?? 0, hu: k.r ? 0 : c ? k.hx! : k.hy!, hv: k.r ? 0 : c ? k.hy! : k.hx!, z0: k.z0, z1: k.z1 };
-  });
-  const free = (u0: number, u1: number, v0: number, v1: number, z0: number, z1: number): boolean =>
-    !over.some((k) => {
-      const du = Math.max(0, u0 - k.u - k.hu, k.u - k.hu - u1);
-      const dv = Math.max(0, v0 - k.v - k.hv, k.v - k.hv - v1);
-      return k.z0 < z1 && k.z1 > z0 && Math.hypot(du, dv) < k.r + 0.05;
-    });
-  const zOf = (R: number): number => BB3_MOUTH_SLOT_Z + BB_ROLLER_CLEAR / 2 + R;
-  // the axis stands `R` and its clearance off the frame, on the shallowest mouth there is (3 in)
-  const xOf = (R: number): number => tip - BB_INTAKE_ROLLER_BACK - BB_INTAKE_ROLLER_R + R;
-  const fat = free(xOf(BB_INTAKE_ROLLER_R) - BB_INTAKE_ROLLER_R, xOf(BB_INTAKE_ROLLER_R) + BB_INTAKE_ROLLER_R, -half, half, BB_DECK_Z, zOf(BB_INTAKE_ROLLER_R) + BB_INTAKE_ROLLER_R);
-  const r = fat ? BB_INTAKE_ROLLER_R : ROLLER_R_SLIM;
-  const ax = xOf(r);
-  const az = zOf(r);
-  const mx = rail + 0.1 + BB_INTAKE_MOTOR_R;
-  const reach = r + BB_ROLLER_CLEAR + BB_INTAKE_MOTOR_R;
-  const mz = Math.max(BB_DECK_Z + 1.2, az + Math.sqrt(Math.max(0, reach * reach - (ax - mx) ** 2)));
-  const swing = bbRampOnEdge(spec, m.edge) ? 'ramp' : kindHasBar(spec) ? 'bar' : null;
-  const sz = az + r + 0.45;
-  const sides = ([1, -1] as const).filter((q) => free(rail, mx + BB_INTAKE_MOTOR_R, q > 0 ? half - 3.4 : -half, q > 0 ? half : 3.4 - half, BB_DECK_Z, Math.max(mz, sz) + 0.6));
-  const motor = sides[0] ?? 0;
-  const servo = swing ? (sides.find((q) => q !== motor) ?? 0) : 0;
-  const deep = ax - r - rail > 1.4;
-  const in0 = half - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T;
-  const belt = (q: 1 | -1): number => in0 - (motor === q || (deep && motor !== q && q === (motor ? -motor : -1)) ? 0.39 : BB_ROLLER_CLEAR);
-  const low = az + 0.62;
-  const topOf = (q: 1 | -1): number => (motor === q ? mz + 0.42 : servo === q ? sz + 0.55 : sides.includes(q) ? Math.min(BB_DECK_Z + 1.6, mz + 0.42) : Math.min(low, 5.1));
-  return {
-    rail, tip, half, r, ax, az, y0: -belt(-1), y1: belt(1),
-    back: deep ? { r: 0.62, ax: rail + 0.62 + 0.15, az: zOf(0.62) + 0.1 } : null,
-    motor, mx, mz, swing,
-    px: tip - BB_RAMP_PIVOT_BACK,
-    pz: swing === 'bar' ? BAR_PIVOT_Z : BB_RAMP_PIVOT_Z,
-    servo, sz,
-    top: [topOf(1), topOf(-1)],
-  };
-}
-
-/** the plate's outline (x, z), counter-clockwise, `h` high at the frame, raked down to the brace */
-export function bbIntakePlate(L: BbIntakeLay, h: number): [number, number][] {
-  const z = BB3_MOUTH_SLOT_Z + 0.02;
-  const nose = z + BRACE_Z;
-  // wide enough at the top for what stands there, and clear of the roller's bearing on a low one
-  const x = Math.min(L.tip - 0.5, h > L.az + 0.7 ? L.mx + 0.5 : L.ax + 0.45);
-  return [[L.rail + 0.02, z], [L.tip - 0.02, z], [L.tip - 0.02, nose], [x, h], [L.rail + 0.02, h]];
-}
-
-/**
- * THE INTAKE PLATES AS KEEP-OUTS for the end bars and a turret's drive. They start at the frame's
- * face, so nothing inside the frame has to yield to one.
- */
+/** the drawn frame's fixed intake plates as keep-outs for the chassis dressing: the pivot plates and
+ *  what stands on them, just inside the frame's face */
 function intakeArmKeepOuts(spec: RobotSpec): BbKeepOut[] {
+  if (spec.imported) return [];
   return bbMouths(spec).flatMap((m) => {
     const L = bbIntakeLay(spec, m);
     const f = bbMouthFrame(m, spec.length / 2, spec.width / 2);
     const c = Math.round(Math.cos(f.rot));
     const s = Math.round(Math.sin(f.rot));
     return ([1, -1] as const).map((q): BbKeepOut => {
-      const u = (L.rail + 0.02 + L.tip) / 2;
-      const v = q * (L.half - BB_INTAKE_ARM_INSET / 2 - BB_INTAKE_ARM_T / 2);
-      const hu = (L.tip - L.rail - 0.02) / 2;
-      const hv = (BB_INTAKE_ARM_INSET + BB_INTAKE_ARM_T) / 2;
-      return { what: 'intakeArm', cx: f.ox + u * c - v * s, cy: f.oy + u * s + v * c, hx: c ? hu : hv, hy: c ? hv : hu, z0: BB3_MOUTH_SLOT_Z, z1: BB_DECK_Z + 2.4 };
+      const u0 = L.rail + (L.end ? -4.2 : -2.8);
+      const u = (u0 + L.rail) / 2;
+      const v = q * (L.half - (Y_LUG[0] + Y_MOTOR[1]) / 2);
+      const hu = (L.rail - u0) / 2;
+      const hv = (Y_MOTOR[1] - Y_LUG[0]) / 2;
+      return { what: 'intakeArm', cx: f.ox + u * c - v * s, cy: f.oy + u * s + v * c, hx: c ? hu : hv, hy: c ? hv : hu, z0: BB_DECK_Z, z1: L.pz + 0.9 };
     });
   });
 }
@@ -3474,6 +3388,13 @@ function intakeArmKeepOuts(spec: RobotSpec): BbKeepOut[] {
 interface BbRoller {
   hub: THREE.Object3D;
   phase: number;
+}
+
+/** ONE mouth's stage: the node that swings, and the NECTAR bar it carries */
+export interface BbIntakeStage {
+  node: THREE.Group;
+  lay: BbIntakeLay;
+  bar: { node: THREE.Group; pinion: THREE.Group; up: number; down: number } | null;
 }
 
 /** ONE side-roller wheel (`siderollers`), turned about its own upright axis. `sign` is which way, so
@@ -3550,116 +3471,183 @@ function clampAbs(d: number, max: number): number {
   return d > max ? max : d < -max ? -max : d;
 }
 
-/** the ramp's blade, its arms' foot and what joins them, in the DEPLOYED frame (`bbRampLocal`): the
- *  sheet's back edge turns down toward the tiles, so an element runs off it into the mouth */
+/** the back edge of the ramp's sheet, in the DEPLOYED frame (`bbRampLocal`): it turns down toward the
+ *  tiles, so an element runs off it into the mouth */
 export const BB_RAMP_TAIL: readonly [number, number] = [0.5, 0.26];
 
+/** where a pivot plate is bolted: back along the body's side plate, or to its face on a flank */
+export function bbLugOutline(L: BbIntakeLay, q: 1 | -1, n: number): [number, number][] {
+  const back = L.rail + (L.bare ? 0.02 : L.end ? -4.1 : -2.78);
+  const p: [number, number][] = [[back, L.end ? 4.9 : 5], [back, L.pz + 0.45]];
+  const disc = (x: number, z: number, r: number): void => {
+    for (let i = 0; i < n; i++) p.push([x + r * Math.cos((2 * Math.PI * i) / n), z + r * Math.sin((2 * Math.PI * i) / n)]);
+  };
+  disc(L.px, L.pz, 0.48);
+  if (L.swing === 'ramp') disc(L.rx, L.rz, 0.34);
+  if (L.swing === 'ramp' && q > 0 && L.rsUp) p.push([L.rsx - 0.3, 6.5], [L.rsx + 0.3, 6.5]);
+  return hull(p);
+}
+
+/** the curved guides low at the mouth's corners, inside the frame: from the wheel pod in to the feed */
+export function bbGuide(L: BbIntakeLay, q: 1 | -1, n: number): [number, number][] {
+  const a: [number, number] = [L.rail - 0.12, L.half - 2.8];
+  const b: [number, number] = [L.rail - 1.95, 2.3];
+  const k: [number, number] = [L.rail - 1.75, L.half - 3.1];
+  const at = (t: number, off: number): [number, number] => {
+    const x = (1 - t) ** 2 * a[0] + 2 * t * (1 - t) * k[0] + t * t * b[0];
+    const y = (1 - t) ** 2 * a[1] + 2 * t * (1 - t) * k[1] + t * t * b[1];
+    const dx = 2 * (1 - t) * (k[0] - a[0]) + 2 * t * (b[0] - k[0]);
+    const dy = 2 * (1 - t) * (k[1] - a[1]) + 2 * t * (b[1] - k[1]);
+    const l = Math.hypot(dx, dy);
+    return [x + (dy / l) * off, q * (y - (dx / l) * off)];
+  };
+  const run = (off: number): [number, number][] => Array.from({ length: n + 1 }, (_, i) => at(i / n, off));
+  const p = [...run(0), ...run(0.14).reverse()];
+  return q > 0 ? p : p.reverse();
+}
+/** the guides' height band */
+export const BB_GUIDE_Z: readonly [number, number] = [0.6, 2.6];
+
+/** a servo's box (x0, x1, z0, z1) round its shaft at (x, z), lying back from it or standing up */
+export function servoBox(x: number, z: number, up: boolean, l: number = SERVO.l): [number, number, number, number] {
+  const near = l / 2 - SERVO.off;
+  return up ? [x - SERVO.w / 2, x + SERVO.w / 2, z - near, z + l - near] : [x + near - l, x + near, z - SERVO.w / 2, z + SERVO.w / 2];
+}
+
 /**
- * THE OVER-THE-BUMPER INTAKE (owner playtest #14), one assembly per mounted edge.
- *
- * ⚠️ THE REACH IS `bbMouths`, NEVER A LITERAL. The mouth rects are the sim's own capture areas
- * and `footprintExtents` grows the collider by the same `INTAKE_PRESETS[…].reach`, so reading
- * them here is what makes "the drawn intake is the grab area" true in 3D the way `drawRobot.ts`
- * already makes it true in 2D.
- *
  * Built in the MOUTH's own frame (`bbMouthFrame`: origin at the mouth's inner edge, +x OUTWARD,
- * +y along the edge), so no flank intake can be drawn where a front one acts. `rail` is where the
- * frame line falls in that frame, so everything outboard of it is genuinely outside the robot.
+ * +y along the edge), so no flank intake can be drawn where a front one acts. The reach is `bbMouths`,
+ * the sim's own capture area, never a literal. Built DEPLOYED, the pose the builder shows.
  */
 /* EXPORTED for the RENDER lane, which measures it against `bbMouths` on the real group. It cannot
  * go through `buildRobotGroup`: the sign is a canvas texture and the lane has no DOM. */
+/** a PRINTED part: one material on all of them, and a flag to find them by */
+export function bbPrinted(m: THREE.Mesh, tint: string, name: string): THREE.Mesh {
+  m.material = solidMat(tint, 0.6, 0);
+  m.name = name;
+  m.userData.printed = true;
+  return cast(m, 'nylon');
+}
+
 export function buildIntake(
   spec: RobotSpec,
-  /** the cosmetic accent (`accentFill`): the printed parts (the ramp's sheet, the roller's caps) */
+  /** the cosmetic accent (`accentFill`): the printed parts (hubs, guides, guard, the ramp's sheet) */
   accent: string = SWEEPER,
-  /** the robot's detail level (`ROBOT_LOD`): High breaks the plates' and the brace's edges */
+  /** the robot's detail level (`ROBOT_LOD`) */
   detail: BbWheelDetail = 'high',
 ): {
   nodes: THREE.Object3D[];
   rollers: BbRoller[];
   sideRollers: BbSideRoller[];
   rampPivots: THREE.Group[];
-  barPivots: BbBarPivot[];
+  stages: BbIntakeStage[];
 } {
   const rubber = solidMat(INTAKE_RUBBER, 0.85, 0);
-  const printed = solidMat(sheetTint(accent), 0.42, 0);
+  const print = sheetTint(accent);
   const alu = solidMat(ALU, 0.45, 0.35);
   const nodes: THREE.Object3D[] = [];
   const rollers: BbRoller[] = [];
   const sideRollers: BbSideRoller[] = [];
   const rampPivots: THREE.Group[] = [];
-  const barPivots: BbBarPivot[] = [];
-  // one archetype for the whole robot (`bbIntakeKindOf`), never per mouth
-  const kind = bbIntakeKindOf(spec);
+  const stages: BbIntakeStage[] = [];
   const hl = spec.length / 2;
   const hw = spec.width / 2;
-  const c = edgeFor(detail, 0.04);
   for (const m of bbMouths(spec)) {
     const f = bbMouthFrame(m, hl, hw);
     const L = bbIntakeLay(spec, m);
-    const key = `${detail}|${JSON.stringify(L)}`;
+    const key = `${detail}|${print}|${JSON.stringify(L)}`;
     const g = new THREE.Group();
     g.name = `robot:intake:${m.edge}`;
     g.position.set(f.ox, f.oy, 0);
     g.rotation.z = f.rot;
     g.userData.lay = L;
-    g.userData.printed = sheetTint(accent);
+    g.userData.tint = print;
     const add = (name: string, parts: () => THREE.BufferGeometry[], mat: THREE.Material, family: RobotFamily, to: THREE.Object3D = g): THREE.Mesh => {
       const mesh = cast(new THREE.Mesh(framePart(`intake:${name}|${key}`, parts), mat), family);
       mesh.name = `robot:intake:${name}:${m.edge}`;
       to.add(mesh);
       return mesh;
     };
-    const armY = L.half - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T / 2;
+    /** a node of `parent` that turns about a point of the mouth's frame */
+    const node = (name: string, x: number, z: number, parent: THREE.Object3D = g): THREE.Group => {
+      const n = new THREE.Group();
+      n.name = `robot:${name}:${m.edge}`;
+      n.position.set(x, 0, z);
+      if (parent !== g) n.position.sub(parent.position);
+      parent.add(n);
+      return n;
+    };
+    const mid = (p: readonly [number, number]): number => (p[0] + p[1]) / 2;
+    const wide = (p: readonly [number, number]): number => p[1] - p[0];
 
-    // ── THE TWO SIDE PLATES: bolted to the frame's face, raked down to the brace, and nothing of
-    // either below the slot, so the mouth's ends are as open as its front
-    add('plates', () => [1, -1].map((q) => extrudeY(bbIntakePlate(L, L.top[q > 0 ? 0 : 1]), BB_INTAKE_ARM_T, q * armY, c)), alu, 'alu');
+    // ── WHAT IS BOLTED TO THE ROBOT: the two pivot plates, the gearmotor on the pivot line, the servo
+    // that swings the stage, and the guides at the mouth's corners
+    add('fixed', () => {
+      const p = ([1, -1] as const).map((q) => paint(extrudeY(bbLugOutline(L, q, 6), wide(Y_LUG), q * (L.half - mid(Y_LUG))), ALU));
+      const servo = (x: number, z: number, q: 1 | -1, up: boolean): void => {
+        const [x0, x1, z0, z1] = servoBox(x, z, up);
+        p.push(paint(new THREE.BoxGeometry(x1 - x0, SERVO.h, z1 - z0).translate((x0 + x1) / 2, q * (L.half - Y_ARM[1] - 0.12 - SERVO.h / 2), (z0 + z1) / 2), SWEEPER));
+      };
+      if (L.motor) p.push(paint(roundBar(BB_DRIVE_MOTOR.canR, BB_DRIVE_MOTOR.len, 10, L.px, L.half - Y_MOTOR[1] - BB_DRIVE_MOTOR.len / 2, L.pz), MOTOR));
+      if (L.servo) servo(L.px, L.pz, -1, false);
+      if (L.swing === 'ramp' && !L.bare) servo(L.rsx, L.rsz, 1, L.rsUp);
+      return p;
+    }, mixMat(), 'nylon');
+    // THE PRINTED PARTS are meshes of their own in one material (`bbPrinted`): the guides, the guard sheet
+    // and the wheels' hubs
+    const printed = (name: string, parts: () => THREE.BufferGeometry[], to: THREE.Object3D = g): THREE.Mesh => bbPrinted(add(name, parts, rubber, 'nylon', to), print, `robot:intake:${name}:${m.edge}`);
+    if (L.end && !L.bare)
+      printed('guides', () => ([1, -1] as const).map((q) => {
+        const s = new THREE.Shape();
+        bbGuide(L, q, 4).forEach(([a, b], i) => void (i ? s.lineTo(a, b) : s.moveTo(a, b)));
+        s.closePath();
+        return new THREE.ExtrudeGeometry(s, { depth: BB_GUIDE_Z[1] - BB_GUIDE_Z[0], bevelEnabled: false }).translate(0, 0, BB_GUIDE_Z[0]);
+      }));
 
-    // ── THE FRONT BRACE, the drawn twin of the LINTEL (owner, 2026-09-19: "let's do a bracing in the
-    // front then, to make the collision hitbox a long rectangle across in the front"): plate to
-    // plate, its front face on the tip line and its underside the slot, so a NECTAR passes under it
-    add('brace', () => [chamferBoxAt(BRACE_X, 2 * (armY - BB_INTAKE_ARM_T / 2), BRACE_Z, L.tip - BRACE_X / 2, 0, BB3_MOUTH_SLOT_Z + BRACE_Z / 2, c)], alu, 'alu');
-
-    // ── THE ROLLER, and the smaller one behind it on a deep mouth
-    const roll = new THREE.Group();
-    roll.name = `robot:sweeper:${m.edge}`;
-    roll.position.set(L.ax, 0, L.az);
-    const across = (R: number, trim: number, seg: number) => (): THREE.BufferGeometry[] => [roundBar(R, L.y1 - L.y0 - trim, seg, 0, (L.y0 + L.y1) / 2, 0)];
-    add('roller', across(L.r, 0.06, 24), rubber, 'rubber', roll);
-    // its end caps, a hair proud of the rubber
-    add('caps', across(L.r * 0.72, 0, 10), printed, 'fill', roll).castShadow = false;
-    g.add(roll);
-    rollers.push({ hub: roll, phase: 0 });
-    if (L.back) {
-      const B = L.back;
-      const t = new THREE.Group();
-      t.name = `robot:transfer:${m.edge}`;
-      t.position.set(B.ax, 0, B.az);
-      add('transfer', across(B.r, 0, 12), rubber, 'rubber', t);
-      g.add(t);
+    // ── THE SECOND STAGE, on the pivot line: small gecko wheels over the body's feed
+    if (L.feed) {
+      const F = L.feed;
+      const t = node('transfer', L.px, L.pz);
+      add('transfer', () => [...F.y.map((y) => roundBar(STAGE2_R, 0.63, 10, 0, y, 0)), roundBar(0.16, F.y1 - F.y0, 5, 0, (F.y0 + F.y1) / 2, 0)], rubber, 'rubber', t);
       rollers.push({ hub: t, phase: 0 });
     }
 
-    // ── THE DRIVE: a motor over the roller at one end of it, belted down to the shaft; the back
-    // roller's belt at the other end
-    const in0 = L.half - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T;
-    if (L.motor || L.back)
-      add('drive', () => {
+    // ── THE STAGE: the side arms, the flat bar or the guard sheet, and the belts to the roller
+    const stage = node('stage', L.px, L.pz);
+    add('stage', () => {
+      const p = [1, -1].map((q) => paint(extrudeY(armOutline(L, 6), wide(Y_ARM), q * (L.half - mid(Y_ARM))), ALU));
+      const inner = 2 * (L.half - Y_ARM[1]);
+      if (L.bar) p.push(paint(new THREE.BoxGeometry(0.12, inner + 2 * wide(Y_ARM), L.bar.z1 - L.bar.z0).translate(L.bar.x - 0.06, 0, (L.bar.z0 + L.bar.z1) / 2), ALU));
+      p.push(paint(roundBar(0.16, 2 * (L.half - Y_ARM[0]), 5, L.ax, 0, L.az), ALU));
+      if (L.mid) p.push(paint(roundBar(0.16, 2 * (L.half - Y_ARM[0]), 5, L.mid.x, 0, L.mid.z), ALU));
+      if (L.motor) p.push(paint(extrudeY(beltLoop(L.px, L.pz, 0.3, L.ax, L.az, 0.3, 2), wide(Y_BELT), L.half - mid(Y_BELT)), SWEEPER));
+      if (L.feed) p.push(paint(extrudeY(beltLoop(L.px, L.pz, 0.32, L.ax, L.az, 0.32, 2), 0.2, L.belt), SWEEPER));
+      if (L.swing === 'bar') p.push(paint(new THREE.BoxGeometry(SERVO.l, SERVO.h, SERVO.w).translate(-SERVO.off, 0, 0).rotateY(-Math.atan2(L.az - L.pz, L.ax - L.px)).translate(barServo(L)[0], Y_ARM[1] + 0.12 + SERVO.h / 2 - L.half, barServo(L)[1]), SWEEPER));
+      return p.map((q) => q.translate(-L.px, 0, -L.pz));
+    }, mixMat(), 'nylon', stage);
+    if (L.guard) printed('guard', () => [extrudeY(guardSection(L, 5), 2 * (L.half - Y_ARM[1]), 0).translate(-L.px, 0, -L.pz)], stage);
+    const roll = node('sweeper', L.ax, L.az, stage);
+    add('roller', () => L.wheels.filter((w) => !w.vec).map((w) => roundBar(L.r, w.w, 12, 0, w.y, 0)), rubber, 'rubber', roll);
+    // on Low a vector wheel is an eight-sided tan drum between two printed discs
+    if (!L.mixed) add('vectors', () => L.wheels.filter((w) => w.vec).map((w) => roundBar(L.r, w.w - 0.2, 8, 0, w.y, 0)), solidMat(TUBING, 0.8, 0), 'rubber', roll);
+    printed('hubs', () => L.wheels.map((w) => (w.vec ? roundBar(L.r - 0.12, w.w, 8, 0, w.y, 0) : roundBar(L.mixed ? 0.75 : 0.5, w.w + 0.08, 8, 0, w.y, 0))), roll).castShadow = false;
+    rollers.push({ hub: roll, phase: 0 });
+    if (L.mid) {
+      const M = L.mid;
+      const t = node('midroller', M.x, M.z, stage);
+      add('mid', () => {
         const p: THREE.BufferGeometry[] = [];
-        if (L.motor) {
-          p.push(roundBar(BB_INTAKE_MOTOR_R, MOTOR_L, 8, L.mx, L.motor * (in0 - 0.4 - MOTOR_L / 2), L.mz));
-          p.push(extrudeY(beltLoop(L.ax, L.az, 0.46, L.mx, L.mz, 0.32, 4), 0.2, L.motor * (in0 - 0.16)));
-        }
-        if (L.back) p.push(extrudeY(beltLoop(L.ax, L.az, 0.4, L.back.ax, L.back.az, 0.4, 4), 0.2, -(L.motor || 1) * (in0 - 0.16)));
+        for (const y of tubeStations(L)) for (let i = 0; i < 3; i++) p.push(paint(new THREE.BoxGeometry(0.2, 0.2, 2 * M.r).rotateY((i * Math.PI) / 3).translate(0, y, 0), TUBING));
         return p;
-      }, solidMat(MOTOR, 0.55, 0.3), 'dark');
+      }, mixMat(), 'nylon', t);
+      rollers.push({ hub: t, phase: 0 });
+    }
 
-    // ── SIDE ROLLERS: an upright compliant wheel at each end of the mouth, hung under a plate bolted
-    // beneath the brace, on the shaft of its own flat motor. Nothing is under it, beside it or in
-    // front of it (owner, 2026-09-21: "It cant be covered fully because it needs to actually touch
-    // the balls"), and the plate and motor are inside `BB_SIDE_ROLLER_BOSS_R` of the axis past the tip.
-    if (kind === 'siderollers') {
+    // ── SIDE ROLLERS: an upright compliant wheel at each end of the mouth, hung under a plate bolted to
+    // the arm, on the shaft of its own flat motor. Nothing is under it, beside it or in front of it
+    // (owner, 2026-09-21: "It cant be covered fully because it needs to actually touch the balls").
+    // They ride on the stage, so they fold up with it
+    if (L.side) {
       const wheelX = L.tip + BB_SIDE_ROLLER_OUT;
       const wheelV = bbSideRollerOffsets(spec, mouthAxes(m, hl, hw));
       const z1 = BB_SIDE_ROLLER_Z + BB_SIDE_ROLLER_H / 2;
@@ -3670,72 +3658,82 @@ export function buildIntake(
         const s = new THREE.Shape();
         bbSideRollerMount(L.tip, wheelX, y, q * (L.half - BB_INTAKE_ARM_INSET)).forEach(([a, b], j) => void (j ? s.lineTo(a, b) : s.moveTo(a, b)));
         s.closePath();
-        return new THREE.ExtrudeGeometry(s, { depth: BB_SIDE_ROLLER_PLATE_T, bevelEnabled: false }).translate(0, 0, zp);
-      }), alu, 'alu').name = `robot:sideroller:mount:${m.edge}`;
+        return new THREE.ExtrudeGeometry(s, { depth: BB_SIDE_ROLLER_PLATE_T, bevelEnabled: false }).translate(-L.px, 0, zp - L.pz);
+      }), alu, 'alu', stage).name = `robot:sideroller:mount:${m.edge}`;
       add(`motors${at}`, () => [1, -1].flatMap((q, i) => [
         roundBar(BB_SIDE_ROLLER_BOSS_R - 0.05, zp - z1 - BB_ROLLER_CLEAR, 10, wheelX, q * wheelV[i], (zp + z1 + BB_ROLLER_CLEAR) / 2, true),
         roundBar(0.2, 0.3, 6, wheelX, q * wheelV[i], z1, true),
-      ]), solidMat(MOTOR, 0.55, 0.3), 'dark').name = `robot:sideroller:motor:${m.edge}`;
+      ].map((b) => b.translate(-L.px, 0, -L.pz))), solidMat(MOTOR, 0.55, 0.3), 'dark', stage).name = `robot:sideroller:motor:${m.edge}`;
       for (const q of [1, -1] as const) {
         const wheel = new THREE.Group();
         wheel.name = `robot:sideroller:${m.edge}:${q === 1 ? 'l' : 'r'}`;
         // 16 sides, one of them's corner on each axis: the drawn wheel reaches as far as the solid one
         const tread = cast(new THREE.Mesh(framePart('sideTread', () => [roundBar(BB_SIDE_ROLLER_R, BB_SIDE_ROLLER_H, 16, 0, 0, 0, true)]), rubber), 'rubber');
         wheel.add(tread);
-        wheel.position.set(wheelX, q * wheelV[q === 1 ? 0 : 1], BB_SIDE_ROLLER_Z);
-        g.add(wheel);
+        wheel.position.set(wheelX - L.px, q * wheelV[q === 1 ? 0 : 1], BB_SIDE_ROLLER_Z - L.pz);
+        stage.add(wheel);
         // FUNNEL INWARD: the wheel's leading face carries an oncoming POLLEN toward the centreline
         sideRollers.push({ mesh: wheel, sign: (-q) as 1 | -1, phase: 0 });
       }
     }
 
     // ── THE FLOWER RAMP: one sheet across the mouth in the robot's accent, on two thin arms that
-    // swing about a stud in each plate, outboard of it. Built in the PIVOT's own frame, FOLDED: `sync`
-    // turns the node to `BB_RAMP_DEPLOYED_ROT`. The sheet's flat is the sim's blade (`BB_RAMP_IN` to
-    // `BB_RAMP_OUT`, `BB_RAMP_FLOOR_Z` to `BB_RAMP_DECK_Z`, `±bbRampSheetHalf`).
+    // swing about a stud in each pivot plate, outboard of it. Built in the PIVOT's own frame, FOLDED:
+    // `sync` turns the node to `BB_RAMP_DEPLOYED_ROT`. The sheet's flat is the sim's blade (`BB_RAMP_IN`
+    // to `BB_RAMP_OUT`, `BB_RAMP_FLOOR_Z` to `BB_RAMP_DECK_Z`, `±bbRampSheetHalf`).
     if (L.swing === 'ramp') {
-      const pivot = new THREE.Group();
-      pivot.name = `robot:ramp:${m.edge}`;
-      pivot.position.set(L.px, 0, L.pz);
-      g.add(pivot);
+      const pivot = node('ramp', L.rx, L.rz);
+      pivot.rotation.y = pivot.userData.lean = L.lean;
       rampPivots.push(pivot);
       const T = BB_RAMP_TAIL;
       const loc = (q: readonly (readonly [number, number])[]): [number, number][] => q.map(([u, z]) => bbRampLocal(u, z));
       const sheet = add('sheet', () => [
         extrudeY(loc([[BB_RAMP_OUT, BB_RAMP_FLOOR_Z], [BB_RAMP_OUT, BB_RAMP_DECK_Z], [BB_RAMP_IN, BB_RAMP_DECK_Z], T, [T[0] + 0.06, T[1] - 0.05], [BB_RAMP_IN, BB_RAMP_FLOOR_Z]]), 2 * bbRampSheetHalf(L.half), 0),
-      ], printed, 'fill', pivot);
+      ], solidMat(print, 0.42, 0), 'fill', pivot);
       sheet.name = `robot:ramp:sheet:${m.edge}`;
       add('arms', () => ([1, -1] as const).flatMap((q) => bbRampArm(L.half, q)), alu, 'alu', pivot).name = `robot:ramp:arms:${m.edge}`;
     }
 
-    // ── THE NECTAR BAR (`nectarReject.ts`): a round bar across the mouth on two arms, swung by `sync`
-    // between `up` (parked over the roller) and `down`, where the bar's underside sits `BAR_Z - BAR_R`
-    // = 3.0 in up, just past the tip line: over a POLLEN's 2.8-in top, into a NECTAR's 3.6.
+    // ── THE NECTAR BAR (`nectarReject.ts`): a round bar on two arms that turn on the roller's shaft, over
+    // the front of the wheels, swung by `sync` between parked and `down`, where its underside is 3.0 in
+    // up, just past the tip line: over a POLLEN's 2.8-in top, into a NECTAR's 3.6
+    let bar: BbIntakeStage['bar'] = null;
     if (L.swing === 'bar') {
-      const pivot = new THREE.Group();
-      pivot.name = `robot:nectarbar:${m.edge}`;
-      pivot.position.set(L.px, 0, L.pz);
-      g.add(pivot);
-      const dx = L.tip + BAR_PAST_TIP - L.px;
-      const dz = BAR_Z - L.pz;
-      const len = Math.hypot(dx, dz);
-      add('bar', () => {
-        const p = [roundBar(BAR_R, 2 * (L.half - 0.02), 8, len, 0, 0)];
-        for (const q of [1, -1]) p.push(extrudeY(bbBarArm(len), BB_SWING_ARM_T, q * (L.half - BB_SWING_ARM_Y)));
-        return p;
-      }, alu, 'alu', pivot).name = `robot:nectarbar:bar:${m.edge}`;
-      // R_y(θ) carries local +x to (cos θ, 0, −sin θ): UP is −π/2, DOWN is the angle that lands
-      // the bar's centre at (dx, dz) from the pivot
-      // ...and `BAR_LEAN` forward of upright, clear of a launcher on this edge
-      const up = BAR_LEAN - Math.PI / 2;
-      pivot.rotation.y = up;
-      barPivots.push({ node: pivot, up, down: Math.asin(-dz / len) });
+      const pivot = node('nectarbar', L.ax, L.az, stage);
+      const B = nectarBar(L);
+      add('bar', () => [
+        roundBar(BAR_R, 2 * (L.half - Y_BAR_ARM[0]), 8, B.len, 0, 0),
+        ...[1, -1].map((q) => extrudeY(bbBarArm(B.len), wide(Y_BAR_ARM), q * (L.half - mid(Y_BAR_ARM)))),
+      ], alu, 'alu', pivot).name = `robot:nectarbar:bar:${m.edge}`;
+      // R_y(θ) carries local +x to (cos θ, 0, −sin θ)
+      bar = { node: pivot, pinion: node('barpinion', ...barServo(L), stage), up: -B.up, down: -B.down };
+      pivot.rotation.y = bar.up;
     }
-
+    stages.push({ node: stage, lay: L, bar });
     nodes.push(g);
   }
-  return { nodes, rollers, sideRollers, rampPivots, barPivots };
+  return { nodes, rollers, sideRollers, rampPivots, stages };
 }
+
+/** the guard sheet's section round the roller: `n` steps of its arc, inside and out */
+export function guardSection(L: BbIntakeLay, n: number): [number, number][] {
+  const [a0, a1] = L.guard!;
+  const at = (r: number, i: number): [number, number] => {
+    const a = a0 + ((a1 - a0) * i) / n;
+    return [L.ax + r * Math.cos(a), L.az + r * Math.sin(a)];
+  };
+  const run = (r: number): [number, number][] => Array.from({ length: n + 1 }, (_, i) => at(r, i));
+  return [...run(L.r + GUARD_GAP + GUARD_SHEET_T), ...run(L.r + GUARD_GAP).reverse()];
+}
+/** where the flexible tubes stand along the shaft between the two rollers, clear of the belts */
+export function tubeStations(L: BbIntakeLay): number[] {
+  const lo = L.belt + 0.55;
+  const hi = L.span - 0.4;
+  const n = Math.max(3, Math.round((hi - lo) / 1.7));
+  return Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
+}
+/** surgical tubing */
+export const TUBING = '#b48a52';
 
 /** a printed part: the accent, and on a near-black robot a smoke grey, so the ramp is not lost on the floor */
 function sheetTint(accent: string): string {
@@ -3745,65 +3743,40 @@ function sheetTint(accent: string): string {
 }
 /** compliant rubber: charcoal, whatever the accent */
 const INTAKE_RUBBER = '#3c4148';
-/** a swing arm (the ramp's, the NECTAR bar's): its thickness, and its centre off the mouth's edge */
+/** the ramp's swing arm: its thickness, and its centre off the mouth's edge */
 export const BB_SWING_ARM_T = 0.12;
 export const BB_SWING_ARM_Y = 0.09;
 /** the ramp sheet's half-width: the sim's blade's own (`sim3d/bodies.ts` `rampRailY`) */
 export function bbRampSheetHalf(half: number): number {
   return half - BB_INTAKE_ARM_INSET - INTAKE_RAIL_T - 0.15;
 }
-/** the plate that holds the sheet's edge, in the deployed frame, where the sim's rail is */
-const RAMP_FOOT: readonly [number, number][] = [[1.19, 0.3], [BB_RAMP_OUT, BB_RAMP_FLOOR_Z], [1.44, 2.26], [1.19, 1.92]];
+/** the side rail that holds the sheet's edge along its whole length, in the deployed frame: taller where
+ *  the arm is bolted to it */
+const RAMP_RAIL: readonly [number, number][] = [[BB_RAMP_TAIL[0], 0.2], [BB_RAMP_IN, BB_RAMP_FLOOR_Z], [BB_RAMP_OUT, BB_RAMP_FLOOR_Z], [BB_RAMP_OUT - 0.08, 0.66], [2.75, 1], [1.95, 1], [1.3, 0.72], [BB_RAMP_TAIL[0] - 0.02, 0.52]];
 /**
- * one side's ramp arm, in the pivot's folded frame: a flat bar from its hub, outboard of the side
- * plate, stepped forward below a turret's head (which turns over the mouth's corner), and two
- * standoffs in to that plate. The standoffs are over 4 in from the pivot, past the front brace's
- * reach from it (2.2 in), so nothing of the arm passes through the brace on the way down.
+ * one side of the ramp, in the pivot's folded frame: a flat arm from its hub, outboard of everything,
+ * stepped forward below a turret's head (which turns over the mouth's corner), the side rail inboard of
+ * it, and two standoffs between them. The feet are over 5.5 in from the pivot, past the reach of the
+ * stage as it folds up behind the ramp.
  */
-export function bbRampArm(half: number, q: 1 | -1, c = 0): THREE.BufferGeometry[] {
-  const [lx, lz] = bbRampLocal(BB_RAMP_OUT, 0.5);
-  const len = Math.hypot(lx, lz);
-  const at = (a: number, o: number): [number, number] => [(lx * a - lz * o) / len, (lz * a + lx * o) / len];
+export function bbRampArm(half: number, q: 1 | -1, c = 0, holes: readonly (readonly (readonly [number, number])[])[] = []): THREE.BufferGeometry[] {
   const yo = half - BB_SWING_ARM_Y;
   const yi = bbRampSheetHalf(half) + BB_SWING_ARM_T / 2;
   return [
-    extrudeY([at(-0.3, -0.3), at(0.6, -1), at(5.55, -0.87), at(5.55, -0.47), at(0.85, -0.48), at(0.2, 0.3), at(-0.3, 0.3)], BB_SWING_ARM_T, q * yo, c),
-    extrudeY(RAMP_FOOT.map(([u, z]) => bbRampLocal(u, z)), BB_SWING_ARM_T, q * yi, c),
-    ...[4.7, 5.3].map((a) => roundBar(0.13, yo - yi, 6, at(a, -0.67)[0], (q * (yo + yi)) / 2, at(a, -0.67)[1], false, true)),
+    extrudeY(bbRampArmOutline(), BB_SWING_ARM_T, q * yo, c, holes),
+    extrudeY(RAMP_RAIL.map(([u, z]) => bbRampLocal(u, z)), BB_SWING_ARM_T, q * yi, c),
+    ...BB_RAMP_STANDOFFS.map((a) => roundBar(0.13, yo - yi - BB_SWING_ARM_T, 6, a[0], (q * (yo + yi)) / 2, a[1], false, true)),
   ];
 }
-
-/** one mouth's NECTAR-bar pivot and its two end angles about local y */
-interface BbBarPivot {
-  node: THREE.Group;
-  up: number;
-  down: number;
+export const BB_RAMP_STANDOFFS: readonly [number, number][] = [[0.66, 5.62], [0.36, 5.98]];
+/** the arm's outline in the folded frame, counter-clockwise */
+export function bbRampArmOutline(): [number, number][] {
+  return [[-0.3, -0.3], [0.3, -0.3], [1, 0.6], [0.98, 5.55], [0.62, 6.2], [0.2, 6.2], [0.42, 5.4], [0.5, 0.85], [-0.3, 0.3]];
 }
 
-/** the NECTAR bar's round section, its centre height when down, how far past the tip line it stands,
- * and its pivot's height. Underside at `BAR_Z − BAR_R` = 3.0 in: a 2.8-in POLLEN passes, a 3.6-in
- * NECTAR does not. */
-const BAR_R = 0.25;
-const BAR_Z = 3.25;
-const BAR_PAST_TIP = 0.4;
-const BAR_PIVOT_Z = 5.1;
-/** how far forward the parked bar leans (rad): a launcher's head on this edge turns inside it */
-const BAR_LEAN = 0.6;
-/**
- * the bar's arm, in the pivot's frame (every level draws this one). Laid out in the parked pose,
- * forward and up from the pivot: it steps forward below a turret's head, which turns over the
- * mouth's corner, and then rises to the bar, `len` away.
- */
+/** the NECTAR bar's arm, in its pivot's frame: from a hub on the roller's shaft out to the bar */
 export function bbBarArm(len: number): [number, number][] {
-  const sn = Math.sin(BAR_LEAN);
-  const cs = Math.cos(BAR_LEAN);
-  return ([[-0.25, -0.3], [0.75, -0.3], [len * sn + 0.2, len * cs - 0.12], [len * sn - 0.2, len * cs + 0.12], [0.5, 0.14], [-0.25, 0.14]] as const)
-    .map(([f, h]) => [f * sn + h * cs, h * sn - f * cs]);
-}
-
-/** does this build draw the NECTAR bar? A `bar` sorter on an intake that is not the ramp. */
-function kindHasBar(spec: RobotSpec): boolean {
-  return bbIntakeKindOf(spec) !== 'ramp' && bbNectarRejectOf(spec) === 'bar';
+  return [[-0.36, -0.3], [0.3, -0.36], [len, -0.2], [len + 0.18, 0], [len, 0.2], [0.3, 0.36], [-0.36, 0.3]];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4972,7 +4945,7 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   group.userData.intakeRollers = intake.rollers;
   group.userData.sideRollers = intake.sideRollers;
   group.userData.rampPivots = intake.rampPivots;
-  group.userData.barPivots = intake.barPivots;
+  group.userData.intakeStages = intake.stages;
 
   const heads: THREE.Group[] = [];
   const pitches: THREE.Group[] = [];
@@ -5139,7 +5112,7 @@ function buildImportedRobot(spec: RobotSpec, imp: ImportedRobot, id: number, all
     group.userData.intakeRollers = intake.rollers;
     group.userData.sideRollers = intake.sideRollers;
     group.userData.rampPivots = intake.rampPivots;
-    group.userData.barPivots = intake.barPivots;
+    group.userData.intakeStages = intake.stages;
     // ...each turret at its placed axle height (`bbImportTurretAxleZ`), so its drawn lip is the
     // sim's muzzle; the dumper on the sim's release line and lip (`bbDumperFrame`, `bbDumpZ`)
     // (the standard head, ridden up or down whole so its own proportions hold)
@@ -5691,6 +5664,29 @@ interface RobotEntry {
   tubeSwing: number;
   /** what the last frame showed of the intake clock, to tell an eject from a capture (`renderIntakeDir.ts`) */
   intake: IntakeMemo;
+  /** how far the intake's stage has folded up, 0..1 of its time (-1: not posed yet), and how far each
+   *  one is lifted by what is under it (rad) */
+  stow: number;
+  float: number[];
+}
+
+/** the elements on the tiles under a robot's stage, in the mouth's frame (`stageFloat`) */
+function underStage(world: World, r: RobotState, s: BbIntakeStage): UnderStage[] {
+  const L = s.lay;
+  const g = s.node.parent!;
+  const [ch, sh] = [Math.cos(r.heading), Math.sin(r.heading)];
+  const [cg, sg] = [Math.cos(g.rotation.z), Math.sin(g.rotation.z)];
+  const out: UnderStage[] = [];
+  for (const b of world.balls) {
+    if (b.state.kind !== 'ground') continue;
+    const [dx, dy] = [b.pos.x - r.pos.x, b.pos.y - r.pos.y];
+    if (dx * dx + dy * dy > 400) continue;
+    const [lx, ly] = [dx * ch + dy * sh - g.position.x, dy * ch - dx * sh - g.position.y];
+    const y = ly * cg - lx * sg;
+    const rad = b.color === 'yellow' ? BB_POLLEN_R : BB_NECTAR_R;
+    if (Math.abs(y) < L.half - Y_ARM[1] + rad * 0.3) out.push({ x: lx * cg + ly * sg, z: Math.max(0, b.z) + rad, r: rad });
+  }
+  return out;
 }
 
 export interface BbRobots {
@@ -5715,9 +5711,9 @@ export interface BbRobots {
  *  tread is 73): sampled at 60 frames a second that is over a turn between two of the roller's ribs,
  *  so it stood still or ran backwards on screen. At this speed the widest-spaced pattern on it (the
  *  ribs, `BB_ROLLER_RIBS`) moves under half its pitch a frame, so it always reads as turning in. */
-const BB_ROLLER_SPIN = 10;
+const BB_ROLLER_SPIN = 7;
 /** ribs round a roller or a side roller on High: under half a pitch a frame at `BB_ROLLER_SPIN` */
-export const BB_ROLLER_RIBS = 16;
+export const BB_ROLLER_RIBS = 24;
 
 /** an imported flywheel that has an element to throw (and no setpoint the sim tracks) is drawn turning
  *  at this, rad/s; a setpoint wheel turns at `flyRpm`, capped at `IMPORT_SPIN_MAX` */
@@ -5878,6 +5874,7 @@ export function buildBiobuzzRobots(): BbRobots {
     // the world clock, not a wall clock: this module has no business owning one, and a replay
     // scrub that jumps backwards must not spin a roller a thousand turns to catch up
     const dt = Math.max(0, Math.min(0.2, world.time - lastTime));
+    const jumped = world.time < lastTime || world.time > lastTime + 1;
     lastTime = world.time;
     const placed = flowerPlacedCount(world.balls);
     for (const r of world.robots) {
@@ -5899,7 +5896,7 @@ export function buildBiobuzzRobots(): BbRobots {
           disposeRobotGroup(entry.group);
         }
         const g = buildRobotGroup(r.spec, r.id, r.alliance, wheelDetail);
-        entry = { group: g, key, tubeEase: 0, tubeLean: Math.PI / 2, tubeExt: 0, tubePsi: 0, tubeSwing: 0, intake: newIntakeMemo() };
+        entry = { group: g, key, tubeEase: 0, tubeLean: Math.PI / 2, tubeExt: 0, tubePsi: 0, tubeSwing: 0, intake: newIntakeMemo(), stow: -1, float: [] };
         entries.set(r.id, entry);
         group.add(g);
       }
@@ -5959,15 +5956,31 @@ export function buildBiobuzzRobots(): BbRobots {
       if (rampPivots && rampPivots.length > 0) {
         // the sim's own pose, held at NECTAR bar height included (`bbRampPose`)
         const angle = BB_RAMP_DEPLOYED_ROT * bbRampPose(r, world.time);
-        for (const pivot of rampPivots) pivot.rotation.y = angle;
+        for (const pivot of rampPivots) pivot.rotation.y = Math.max(angle, (pivot.userData.lean as number | undefined) ?? 0);
       }
-      // ...and a NECTAR bar the same way, off `bbBarAt` and `BB_BAR_DEPLOY_S`
-      const barPivots = entry.group.userData.barPivots as BbBarPivot[] | undefined;
-      if (barPivots && barPivots.length > 0) {
+      // THE STAGE: folded up inside the starting cube or swung down (`bbIntakeStowed`), floated up over an
+      // element under the roller. The state says which, not since when, so the swing is eased here,
+      // and jumps to its end on a robot's first frame and across a jump of the clock.
+      const stages = entry.group.userData.intakeStages as BbIntakeStage[] | undefined;
+      if (stages && stages.length > 0) {
+        const to = bbIntakeStowed(world, r) ? 1 : 0;
+        if (entry.stow < 0 || jumped) entry.stow = to;
+        entry.stow = Math.max(0, Math.min(1, entry.stow + clampAbs(to - entry.stow, dt / BB_STAGE_SWING_S)));
+        const up = smoothstep01(entry.stow);
+        // the bar's own swing off `bbBarAt` and `BB_BAR_DEPLOY_S`
         const t = Math.max(0, Math.min(1, (world.time - (r.bbBarAt ?? -Infinity)) / BB_BAR_DEPLOY_S));
-        const e = smoothstep01(t);
-        const down = r.bbBarOut ? e : 1 - e;
-        for (const b of barPivots) b.node.rotation.y = b.up + (b.down - b.up) * down;
+        const down = r.bbBarOut ? smoothstep01(t) : 1 - smoothstep01(t);
+        stages.forEach((s, i) => {
+          const want = up < 1 ? stageFloat(s.lay, underStage(world, r, s)) : 0;
+          // it rides straight up over an element, and springs back
+          const was = entry!.float[i] ?? 0;
+          entry!.float[i] = jumped ? want : Math.max(want, was + (want - was) * (1 - Math.exp(-dt / 0.06)));
+          s.node.rotation.y = -Math.max(s.lay.fold * up, entry!.float[i]);
+          if (s.bar) {
+            s.bar.node.rotation.y = s.bar.up + (s.bar.down - s.bar.up) * Math.max(down, up);
+            s.bar.pinion.rotation.y = (-s.bar.node.rotation.y * BAR_GEAR) / BAR_PINION;
+          }
+        });
       }
 
       // THE DRIVETRAIN POSE. Both of these are state the sim already writes and the 3D view was

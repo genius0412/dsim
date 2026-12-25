@@ -35,16 +35,12 @@ import {
   BB_LAUNCH_PLATE_OVERHANG,
   BB_POLLEN_R,
   BB_RAMP_BAR_E,
+  BB_INTAKE_ARM_INSET,
   BB_RAMP_PIVOT_BACK,
   BB_SIDE_ROLLER_HUB_R,
   BB_SIDE_ROLLER_OUT,
   BB_SIDE_ROLLER_R,
   bbSideRollerMount,
-  BB_INTAKE_ARM_INSET,
-  BB_INTAKE_ARM_T,
-  BB_INTAKE_ROLLER_BACK,
-  BB_INTAKE_ROLLER_R,
-  BB_INTAKE_VECTOR_FRAC,
   BB_TURRET_PITCH_MAX,
   BB_TURRET_PITCH_MIN,
   bbHopperCap,
@@ -64,6 +60,7 @@ import {
   bbBoxTubeStages,
   type BbBoxTubeFrame,
 } from './config';
+import { type BbPlanRect, bbIntakePlan, bbIntakeRoller, bbVectorLines } from './intakeWheels';
 import { type BbLauncherSpec, type BbLiftSpec, bbHasHead, bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbRampOnEdge } from './mechs';
 import {
   EDGE_ANGLE,
@@ -124,71 +121,38 @@ const TAU = Math.PI * 2;
 const liveLine = (on: boolean, alpha = 0.9): string =>
   on ? `rgba(34,197,94,${alpha})` : `rgba(190,205,220,${alpha * 0.55})`;
 
-/**
- * A ROLLER seen from above: a cylinder lying along the local y axis, centred at local x `cx`.
- *
- * Drawn with a cross-axis GRADIENT (dark lip → lit crown → dark lip), because that shading is
- * the one cue that separates a cylinder from a rectangle in a top-down view, plus the
- * compliant FLAPS along its length and a bearing at each end. `spanHalf` is the barrel's
- * half-length, `dia` its diameter.
- */
-/** the lines on a drawn roller seen from above (x out of the mouth, y along the shaft), as segments:
- *  the joints between wheels `pitch` apart, and slanted rubber over the `vectored` inches at each end,
- *  its outer end the one further back. Shared by the sprite and the builder's plan. */
-export function bbRollerLines(spanHalf: number, rh: number, pitch: number, vectored: number): [number, number, number, number][] {
-  const out: [number, number, number, number][] = [];
-  const mid = spanHalf - vectored;
-  const n = Math.max(2, Math.round((2 * mid) / pitch));
-  for (let i = vectored ? 0 : 1; i <= (vectored ? n : n - 1); i++) {
-    const y = -mid + (2 * mid * i) / n;
-    out.push([-rh * 0.8, y, rh * 0.8, y]);
-  }
-  const m = Math.round(vectored / 0.8);
-  for (let i = 0; i < m; i++) for (const s of [1, -1]) {
-    const y = mid + ((i + 0.5) * vectored) / m;
-    out.push([rh * 0.75, s * (y - 0.4), -rh * 0.75, s * (y + 0.4)]);
-  }
-  return out;
-}
+const TUBE = '#b48a52'; // a vector wheel's rubber tube, as in the 3D scene
 
-function drawRoller(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  spanHalf: number,
-  dia: number,
-  on: boolean,
-  accent: string,
-  pitch = 1.15,
-  vectored = 0,
-): void {
-  const rh = dia / 2;
-  const g = ctx.createLinearGradient(cx - rh, 0, cx + rh, 0);
+/**
+ * ONE WHEEL seen from above, a short cylinder with its shaft along local y. Drawn with a cross-axis
+ * GRADIENT (dark lip, lit crown, dark lip), because that shading is the one cue that separates a
+ * cylinder from a rectangle in a top-down view. A vector wheel is slanted tan tubes round a dark drum.
+ */
+function drawWheel(ctx: CanvasRenderingContext2D, p: BbPlanRect, on: boolean): void {
+  const g = ctx.createLinearGradient(p.x, 0, p.x + p.w, 0);
   g.addColorStop(0, RUBBER_LO);
-  // rubber stays rubber whatever the accent, which is on the printed end caps below (2026-12-25)
   g.addColorStop(0.42, RUBBER_HI);
   g.addColorStop(0.75, '#2a3240');
   g.addColorStop(1, RUBBER_LO);
   ctx.fillStyle = g;
-  roundRect(ctx, cx - rh, -spanHalf, dia, spanHalf * 2, rh * 0.85);
+  roundRect(ctx, p.x, p.y, p.w, p.h, 0.16);
   ctx.fill();
-  // the wheels on it: a plain one's joint is a line across, and `vectored` in of each end the wheels'
-  // slanted rubber, seen from above, where it leans the way that walks an element to the middle.
-  // Deliberately FAINT: at 8 px/inch a bold hatch across a full-width roller turns into a barber pole
-  // and swallows the shape it is meant to describe.
-  ctx.strokeStyle = on ? 'rgba(34,197,94,0.34)' : 'rgba(190,205,220,0.22)';
-  ctx.lineWidth = Math.min(0.18, rh * 0.22);
-  ctx.beginPath();
-  for (const [x0, y0, x1, y1] of bbRollerLines(spanHalf, rh, pitch, vectored)) {
-    ctx.moveTo(cx + x0, y0);
-    ctx.lineTo(cx + x1, y1);
-  }
-  ctx.stroke();
-  // its printed end caps, on the shaft that holds it up
-  ctx.fillStyle = tintColor(ALU, accent, 0.5);
-  for (const s of [1, -1] as const) {
+  if (p.what === 'vector') {
+    ctx.strokeStyle = TUBE;
+    ctx.lineWidth = 0.3;
     ctx.beginPath();
-    ctx.arc(cx, s * (spanHalf - 0.1), Math.min(0.36, rh * 0.45), 0, TAU);
-    ctx.fill();
+    for (const [x0, y0, x1, y1] of bbVectorLines(p)) {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    }
+    ctx.stroke();
+  } else if (on) {
+    ctx.strokeStyle = 'rgba(34,197,94,0.34)';
+    ctx.lineWidth = 0.14;
+    ctx.beginPath();
+    ctx.moveTo(p.x + 0.2, p.y + p.h / 2);
+    ctx.lineTo(p.x + p.w - 0.2, p.y + p.h / 2);
+    ctx.stroke();
   }
 }
 
@@ -421,11 +385,9 @@ function drawFrontBack(ctx: CanvasRenderingContext2D, spec: RobotSpec): void {
  * ends). THE DRAWN MECHANISM IS THE GRAB AREA: it fills exactly one `bbMouths` rect, the same
  * rect the capture test uses.
  *
- * Built like the real thing rather than filled in like a paddle: two thin SIDE PLATES bolted to the
- * frame's face (above the elements: the mouth's ends are open under them), the ROLLER with its
- * vectored end wheels, and the brace. The numbers are the 3D scene's (`config.ts`). The throat
- * between the plates stays OPEN — you can see the mat through it, which is what an intake
- * looks like from above and what makes it read as a mouth rather than a wall.
+ * Built like the real thing rather than filled in like a paddle, from the 3D scene's own numbers
+ * (`bbIntakePlan`): two thin arms, one shaft of separate wheels with the mat in sight between them, and
+ * the flat bar (POLLEN only) or the guard sheet (POLLEN + NECTAR) over the front. Always drawn down.
  */
 function drawBiobuzzIntake(ctx: CanvasRenderingContext2D, r: RobotState, on: boolean, accent: string): void {
   for (const m of bbMouths(r.spec)) {
@@ -443,40 +405,25 @@ function drawBiobuzzIntake(ctx: CanvasRenderingContext2D, r: RobotState, on: boo
     ctx.fillStyle = on ? 'rgba(34,197,94,0.11)' : 'rgba(160,175,195,0.06)';
     ctx.fillRect(f.rail, -h, d - f.rail, h * 2);
 
-    // SIDE PLATES: the two rails everything else is bolted between. They start at the frame
-    // and run out to the tip, so the intake reads as bolted ON rather than floating.
-    ctx.fillStyle = ALU_MID;
-    ctx.strokeStyle = 'rgba(210,224,240,0.35)';
-    ctx.lineWidth = 0.16;
-    for (const s of [1, -1] as const) {
-      const y = s > 0 ? h - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T : BB_INTAKE_ARM_INSET - h;
-      ctx.beginPath();
-      ctx.rect(f.rail, y, d - f.rail, BB_INTAKE_ARM_T);
+    ctx.lineWidth = 0.12;
+    for (const p of bbIntakePlan(r.spec, m.edge, f.rail, d, h)) {
+      if (p.what === 'gecko' || p.what === 'vector') {
+        drawWheel(ctx, p, on);
+        continue;
+      }
+      ctx.fillStyle = p.what === 'tube' ? TUBE : p.what === 'guard' ? tintColor(ALU_MID, accent, 0.5) : p.what === 'arm' ? ALU_MID : ALU;
+      ctx.strokeStyle = 'rgba(210,224,240,0.35)';
+      if (p.what === 'guard') roundRect(ctx, p.x, p.y, p.w, p.h, 0.3);
+      else {
+        ctx.beginPath();
+        ctx.rect(p.x, p.y, p.w, p.h);
+      }
+      // the wheels show through the guard sheet: from above it would hide what the intake is
+      ctx.globalAlpha = p.what === 'guard' ? 0.5 : 1;
       ctx.fill();
-      ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (p.what !== 'tube' && p.what !== 'shaft') ctx.stroke();
     }
-
-    // THE FRONT BRACE, tying the two plates at the tip (owner, 2026-09-19: "add a bracing across
-    // the two intake plates in the front"). The same part the 3D scene draws
-    // (`robot:intake:brace:*`) and the same thing the collider's lintel is. From above it is simply a
-    // bar: the height it clears an element at is the side view's story.
-    roundRect(ctx, d - 0.42, BB_INTAKE_ARM_INSET - h, 0.42, (h - BB_INTAKE_ARM_INSET) * 2, 0.12);
-    ctx.fill();
-    ctx.stroke();
-
-    // a smaller roller behind it on a mouth deep enough for one (reach 5), belted to the first
-    const outer = d - BB_INTAKE_ROLLER_BACK;
-    const span = h - BB_INTAKE_ARM_INSET - BB_INTAKE_ARM_T - 0.2;
-    if (d - f.rail > 4.25) {
-      ctx.strokeStyle = 'rgba(190,205,220,0.22)';
-      ctx.lineWidth = 0.18;
-      ctx.beginPath();
-      ctx.moveTo(f.rail + 0.77, -span);
-      ctx.lineTo(outer, -span);
-      ctx.stroke();
-      drawRoller(ctx, f.rail + 0.77, span, 1.24, on, accent);
-    }
-    drawRoller(ctx, outer, span, 2 * BB_INTAKE_ROLLER_R, on, accent, 1.15, BB_INTAKE_VECTOR_FRAC * h);
     ctx.restore();
   }
 }
@@ -496,7 +443,7 @@ function bbRampEaseFrac(r: RobotState, world: World | undefined): number {
 /**
  * THE NECTAR BAR (`nectarReject.ts`) — a plain aluminium bar across each mouth on two short pivot arms,
  * the 2D twin of the 3D scene's. Raised, it sits back over the roller; down, it stands just past
- * the roller line, where it stops a NECTAR and lets a POLLEN under. Eased over `BB_BAR_DEPLOY_S`
+ * the tip line, where it stops a NECTAR and lets a POLLEN under. Eased over `BB_BAR_DEPLOY_S`
  * off `bbBarAt`, the ramp's way (`bbRampEaseFrac`). Plain hardware colours: no marking says it is
  * a gate (owner, 2026-09-22: FTC-looking parts only).
  */
@@ -506,8 +453,10 @@ function drawNectarBar(ctx: CanvasRenderingContext2D, r: RobotState, world: Worl
   const e = r.bbBarOut ? ease : 1 - ease;
   for (const m of bbMouths(r.spec)) {
     const f = bbMouthFrame(m, r.spec.length / 2, r.spec.width / 2);
-    const pivot = f.depth - 1.4;
-    const x = pivot + e * 2.1;
+    // it turns on the roller's shaft, and down it is 0.4 in past the tip line
+    const { back } = bbIntakeRoller(r.spec, f.half, m.edge);
+    const pivot = f.depth - back;
+    const x = pivot + 1.2 + e * (back - 0.8);
     ctx.save();
     ctx.translate(f.ox, f.oy);
     ctx.rotate(f.rot);
@@ -847,13 +796,11 @@ function drawTurret(
   // THE FLYWHEEL, spanning the channel on its axle: the element is pinched between it and the
   // opposite plate, so it sits ON the centreline.
   //
-  // ⚠️ `RUBBER_HI`, NOT THE ACCENT — `tintColor(RUBBER_HI, RUBBER_HI, …)` is RUBBER_HI, so this is
-  // the bare crown every build had before cosmetics. The flywheel is BLACK whatever the accent
-  // (owner, 2026-09-21); the intake rollers above still take it.
+  // The flywheel is BLACK whatever the accent (owner, 2026-09-21).
   ctx.save();
   ctx.translate(wheelX, 0);
-  ctx.rotate(Math.PI / 2); // drawRoller lays its barrel along local y; the axle runs across
-  drawRoller(ctx, 0, gap / 2 - 0.35, 1.5, live, RUBBER_HI, 1.2);
+  ctx.rotate(Math.PI / 2); // `drawWheel` lays its shaft along local y; the axle runs across
+  drawWheel(ctx, { what: 'gecko', x: -0.75, y: 0.35 - gap / 2, w: 1.5, h: gap - 0.7 }, live);
   ctx.restore();
 
   // the exit, and the running accent: a short bar across the channel at the muzzle line

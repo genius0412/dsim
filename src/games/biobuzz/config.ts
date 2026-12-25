@@ -1244,17 +1244,9 @@ export function bbSideRollerMount(tip: number, x: number, y: number, e: number):
   ];
   return s > 0 ? p.reverse() : p;
 }
-/**
- * THE DRAWN INTAKE'S OWN NUMBERS (in), which the 3D scene, the 2D sprite and the builder's plan all
- * read: the roller's radius and its axis behind the tip line; the side plates' outer faces in from the
- * mouth's edge and their thickness; and the share of each half of the mouth its vectored end wheels
- * take, the sim's own (an element there is walked in to the middle). Drawing only.
- */
-export const BB_INTAKE_ROLLER_R = 1.15;
-export const BB_INTAKE_ROLLER_BACK = 1.7;
+/** a side roller's plate and the FLOWER ramp's arms: how far in from the mouth's edge (in). The rest of
+ *  the drawn intake's numbers are `intakeWheels.ts`'s and `scene/renderIntakeLay.ts`'s. Drawing only. */
 export const BB_INTAKE_ARM_INSET = 0.28;
-export const BB_INTAKE_ARM_T = 0.25;
-export const BB_INTAKE_VECTOR_FRAC = 0.28;
 /** the wheel's own HUB radius (in): a moulded centre with the compliant tread lugged round it,
  * Drawing only — the SOLID is the full `BB_SIDE_ROLLER_R` cylinder, and the drawn tread's extremes
  * land exactly on it. */
