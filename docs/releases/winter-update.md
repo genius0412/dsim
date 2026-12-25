@@ -2,7 +2,7 @@
 
 Prepared 2026-12-25. Nothing here has been published, merged or deployed.
 
-`main` is at `e049032c` and is **not** an ancestor of `alpha`, so this is a real merge with conflicts.
+`main` is at `49f6fc14` and is **not** an ancestor of `alpha`, so this is a real merge with conflicts.
 The merged tree is alpha plus main's 10 × 10 in BIOBUZZ chassis floor and two test edits: resolve every
 conflict to that, and check that a 10 in BIOBUZZ robot still builds before going on.
 
