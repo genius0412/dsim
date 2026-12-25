@@ -344,6 +344,12 @@ export interface RobotSpec {
    */
   stowHeightIn?: number;
   /**
+   * BIOBUZZ, REPLAYS ONLY: this robot's launcher stands on the low deck, as every robot's did before
+   * the upper body (`bbBodyLift`). Set by the replay player for a recording older than that, never by
+   * a coercer and never sent.
+   */
+  bbLowDeck?: boolean;
+  /**
    * IMPORTED ROBOT (`docs/robot-import-plan.md` §3.1): the measured geometry of a robot the
    * player imported from CAD. Absent on every standard robot, and every sim branch that reads it
    * runs only when it is present, so standard robots step byte-identically. An imported spec

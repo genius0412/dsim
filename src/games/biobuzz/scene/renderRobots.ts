@@ -50,6 +50,8 @@ import {
   bbBoxTubeStowedBoxes,
   type BbBoxTubeFrame,
   BB_DECK_Z,
+  bbBodyLift,
+  bbUpperDeckZ,
   BB_FLOWERS,
   FLOWER_MOUTH,
   BB_DUMP_RELOAD_S,
@@ -4010,7 +4012,7 @@ export function buildTurret(
   const ring = turretRadius(spec);
   const local = turretLocal(spec, mountPos);
   group.name = 'bb-turret';
-  group.position.set(local.x, local.y, BB_DECK_Z);
+  group.position.set(local.x, local.y, bbUpperDeckZ(spec));
 
   // THE SLEW RING STAYS WITH THE CHASSIS — the toothed outer race is bolted to the frame and the
   // head turns on it, which is the same statement `drawRobot.ts` makes in 2D. It is BORED, because
@@ -4083,7 +4085,7 @@ export function buildFixedShooter(
   // placed lip along the facing, and the whole head rides up or down so its lip is at the placed
   // height, the placeholder turret's own bargain
   const axis = bbFixedAxisLocal(spec);
-  group.position.set(axis.x, axis.y, lip ? BB_DECK_Z + (lip.z - muzzle.z) : BB_DECK_Z);
+  group.position.set(axis.x, axis.y, lip ? BB_DECK_Z + (lip.z - muzzle.z) : bbUpperDeckZ(spec));
   const ring = turretRadius(spec);
   const side = Math.max(1.2, ring * 1.3);
   const riserC = edgeFor(detail, 0.04);
@@ -4159,7 +4161,7 @@ function buildDumper(
 ): THREE.Group {
   const edge = bbShooterEdgeOf({ shooterMount: launcher.mount });
   const { dist, span } = at ?? edgeGeom(spec, edge);
-  const lipZ = at ? at.z : BB_LAUNCH_Z0;
+  const lipZ = at ? at.z : BB_LAUNCH_Z0 + bbBodyLift(spec);
   const group = new THREE.Group();
   group.name = 'robot:dumper';
   group.rotation.z = EDGE_ANGLE[edge];
@@ -4176,7 +4178,7 @@ function buildDumper(
   const dk = dc > 0 ? `|c${dc}` : '';
 
   // the FIXED half: the shaft and the posts that stand it off the deck.
-  const mount = framePart(`dumpmount:${half.toFixed(2)}|${pivot.toFixed(2)}${at ? `|${shaftZ.toFixed(3)}` : ''}${dk}`, () => {
+  const mount = framePart(`dumpmount:${half.toFixed(2)}|${pivot.toFixed(2)}|${shaftZ.toFixed(3)}${dk}`, () => {
     const parts: THREE.BufferGeometry[] = [];
     const shaft = new THREE.CylinderGeometry(0.34, 0.34, half * 2, roundSeg(detail, 8, 16));
     shaft.translate(pivot, 0, shaftZ);

@@ -17,6 +17,7 @@ import {
   BB_BOX_TUBE_PLATE_T,
   BB_BOX_TUBE_SECTIONS,
   BB_DECK_Z,
+  bbBodyLift,
   BB_DUMP_SEAT_PITCH,
   BB_LAUNCH_Z0,
   bbHead,
@@ -454,9 +455,9 @@ export function dressDumper(group: THREE.Object3D, spec: RobotSpec, mount: BbMou
   const half = span * 0.86;
   const pivot = dist - Math.min(8, dist * 0.8);
   const len = dist - 0.7 - pivot;
-  const shaftZ = BB_LAUNCH_Z0 - 2.3;
+  const shaftZ = BB_LAUNCH_Z0 + bbBodyLift(spec) - 2.3;
   const dz = 2.3;
-  const key = `${f(half)}|${f(pivot)}|${f(len)}`;
+  const key = `${f(half)}|${f(pivot)}|${f(len)}|${f(shaftZ)}`;
   const posts = root.children[0] as THREE.Mesh;
   const h = shaftZ - BB_DECK_Z;
   posts.geometry = framePart(`kit:dumpposts|${key}`, () => {

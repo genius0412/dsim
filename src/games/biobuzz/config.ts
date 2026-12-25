@@ -46,11 +46,13 @@ import { lengthLimits, widthLimits } from '../../sim/drivetrain';
 import { importPlaceExit, importPlacePoint } from '../../sim/importedMech';
 import {
   BB_DEFAULT_INTAKE_MOUNT,
+  type BbEdge,
   type BbIntakeMount,
   type BbMountPos,
   type BbScoreMode,
   EDGE_ANGLE,
   MOUNT_DIR,
+  bbIntakeEdges,
   bbIntakeMountOf,
   bbShooterEdgeOf,
   edgeGeom,
@@ -59,7 +61,7 @@ import {
 } from './mounts';
 // `mechs.ts` is a LEAF over `types` + `mounts`, so this import adds no cycle — the same reason
 // `mounts.ts` itself is safe to import here.
-import { type BbIntakeKind, bbLauncherOf, bbLiftOf, bbResolveMount2 } from './mechs';
+import { type BbIntakeKind, bbLauncherOf, bbLiftOf, bbRampOnEdge, bbResolveMount2 } from './mechs';
 // THE FIELD'S DIMENSIONS ARE GENERATED FROM THE CAD, NOT TYPED HERE (owner ruling, 2026-09-18:
 // "the CAD is authoritative for dimensions"). `fieldDims.gen.ts` is written by `npm run
 // field-cad` out of `public/models/biobuzz/field-measurements.json`, and its header states the
@@ -3417,7 +3419,7 @@ export { BB_DEFAULT_INTAKE_MOUNT };
 
 /** `RobotSpec.heightIn` floor (in) — well under any real build; a robot has to be tall enough
  * to hold a drivetrain and a hopper at all. */
-export const BB3_HEIGHT_MIN = 12;
+export const BB3_HEIGHT_MIN = 14;
 /**
  * `RobotSpec.heightIn` default (in) when absent.
  *
@@ -3433,7 +3435,7 @@ export const BB3_HEIGHT_MIN = 12;
  * (`BB_HIVE_BOTTOM_Z` 31.98). It is the 3D COLLIDER height for a spec that names none, so it
  * matters to the sim, not to the picture — which is why it is a number here and not a mast.
  */
-export const BB3_HEIGHT_DEFAULT = 14;
+export const BB3_HEIGHT_DEFAULT = 16;
 /**
  * `RobotSpec.heightIn` ceiling (in), the robot's TOTAL height — the builder's slider and the
  * coercer both stop here, so they can never disagree.
@@ -4358,6 +4360,55 @@ export const PREDICT_MAX_TICKS = 40;
 // asked; the 3D robot is a cuboid `length × width × heightIn`, so the day the height became
 // real the start height became real with it.
 // ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * HOW FAR THIS BUILD'S UPPER BODY LIFTS ITS LAUNCHER OVER THE LOW DECK (in).
+ *
+ * Owner, 2026-12-25: "The chassis are not that low and are not just cubes." A real robot's wheel
+ * pods are about 4.6 in tall (`BB_DECK_Z`) and pocketed side plates carry the body, and the shooter
+ * on it, up from there. So the declared height is a real one: the launcher rides up until the drawn
+ * robot is `heightIn` tall, and the space it leaves is the upper body (`bbUpperBody`). The launcher's
+ * own dimension chain does not change; it is moved up whole.
+ *
+ * 0 for an IMPORT (its CAD says) and for a replay recorded before this (`RobotSpec.bbLowDeck`).
+ */
+export function bbBodyLift(spec: RobotSpec): number {
+  if (spec.imported || spec.bbLowDeck) return 0;
+  const kind = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).kind;
+  const top = kind === 'dumper' ? BB3_DUMPER_TOP_Z : kind === 'twinturret' ? BB3_NECTAR_TURRET_TOP_Z : BB3_TURRET_TOP_Z;
+  return Math.max(0, bbDeployedHeightIn(spec) - top);
+}
+
+/** the top of the upper body: the plate the launcher is bolted to (in off the tiles) */
+export function bbUpperDeckZ(spec: RobotSpec): number {
+  return BB_DECK_Z + bbBodyLift(spec);
+}
+
+/** how far the upper body stands in from the chassis edge (in): a plain edge, one an intake folds up
+ * against, and one a FLOWER ramp stands at when it is folded */
+const UPPER_INSET = 0.3;
+const UPPER_INSET_MOUTH = 2.8;
+const UPPER_INSET_RAMP = 2.8;
+
+/**
+ * THE UPPER BODY'S FOOTPRINT AND BAND: the pocketed side plates and the top plate that carry the
+ * launcher from the low deck up to `bbUpperDeckZ` (`bbBodyLift`). The collider (`sim3d/bodies.ts`)
+ * and the drawing (`scene/kitChassis.ts`) both read this one box. Null on a robot too short to have
+ * one, on an import, and on a replay from before it. A Box Tube tower stands through a cut-out in it.
+ */
+export function bbUpperBody(spec: RobotSpec): { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number } | null {
+  if (bbBodyLift(spec) < 0.75) return null;
+  const mouths = bbIntakeEdges(bbIntakeMountOf(spec));
+  const inset = (e: BbEdge): number => (bbRampOnEdge(spec, e) ? UPPER_INSET_RAMP : mouths.includes(e) ? UPPER_INSET_MOUTH : UPPER_INSET);
+  return {
+    x0: -spec.length / 2 + inset('back'),
+    x1: spec.length / 2 - inset('front'),
+    y0: -spec.width / 2 + inset('right'),
+    y1: spec.width / 2 - inset('left'),
+    z0: BB_DECK_Z,
+    z1: bbUpperDeckZ(spec),
+  };
+}
 
 /**
  * R102's starting cube, vertical dimension (in) — the height a ROBOT must be inside at the
