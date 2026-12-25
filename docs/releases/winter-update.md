@@ -52,6 +52,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Boards, ratings and placements carry over.** Scores may move: robot contact and fouls both changed.
 - **You can now pick up the opponent’s NECTAR, and it can cost you a card.** See G408 below. Saved dumpers and double turrets collect both elements, so add a sorter if you don’t want theirs.
 - **A robot has one FLOWER ramp.** A saved robot with a ramp on two sides keeps one.
+- **Set hood angles and one-speed wheels are for sandbox robots now.** A saved fixed shooter with either one sets both itself. To keep your own, switch it to Sandbox and set them again.
 - **Older replays still play.** Some show a note that the ending may land differently. Scores on the boards are unaffected.
 - **You accept the updated terms once** when you sign in.
 
@@ -126,6 +127,7 @@ If BIOBUZZ is rolled to a new season, replace the first line of “Before you pl
 ## Before you play
 
 - **Boards, ratings and placements carry over**, and no foul changed.
+- **Set hood angles and one-speed wheels are for sandbox robots now.** A saved robot with either one sets both itself. To keep your own, switch it to Sandbox and set them again.
 - **Older replays still play.** Some show a note that the ending may land differently. Scores on the boards are unaffected.
 - **You accept the updated terms once** when you sign in.
 
