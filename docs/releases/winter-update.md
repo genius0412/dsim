@@ -1,10 +1,10 @@
 # Winter update release (alpha → main)
 
-Prepared 2026-12-25. Nothing here has been published, merged or deployed.
+Prepared 2026-12-25. Nothing here has been published or deployed.
 
-`main` is at `49f6fc14` and is **not** an ancestor of `alpha`, so this is a real merge with conflicts.
-The merged tree is alpha plus main's 10 × 10 in BIOBUZZ chassis floor and two test edits: resolve every
-conflict to that, and check that a 10 in BIOBUZZ robot still builds before going on.
+The merge is done and tested on the working branch, with `main` at `49f6fc14` as a parent, so `main`
+fast-forwards to it. It is alpha plus main's 10 × 10 in BIOBUZZ chassis floor. If `main` has moved since,
+merge it in again and run the gates again before going on.
 
 ## 1. Owner decisions
 

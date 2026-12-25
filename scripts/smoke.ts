@@ -34600,7 +34600,10 @@ const IMP_STANDARD_SPECS: Partial<RobotSpec>[] = [
   { drivetrain: 'xdrive', length: 13, width: 14 },
 ];
 function impStandardRun(g: GameId | 'bb3d', phase: 'auto' | 'teleop', patch?: number): string {
-  const { w, step: st } = impWorld(g, IMP_STANDARD_SPECS);
+  // BIOBUZZ raised that X-drive to its old floor, 13.5 x 14.5; with the floor at 10 x 10 the size is named,
+  // so these pins stay the ones recorded before and show that nothing but the floor moved
+  const specs = g === 'biobuzz' || g === 'bb3d' ? IMP_STANDARD_SPECS.map((q) => (q.drivetrain === 'xdrive' ? { ...q, length: 13.5, width: 14.5 } : q)) : IMP_STANDARD_SPECS;
+  const { w, step: st } = impWorld(g, specs);
   // a replay recorded under an older `SIM_PATCH` — hashed WITHOUT the field, so the pin is the world's
   if (patch !== undefined) stampReplayRules(w, [], patch);
   w.match.phase = phase;
