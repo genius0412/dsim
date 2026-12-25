@@ -358,11 +358,6 @@ export function replayPlayable(
 const tankSteered = (dt: RobotSpec['drivetrain']): boolean => dt === 'tank' || dt === 'butterfly';
 
 /**
- * Plays a replay forward one tick at a time, rebuilding the exact world and
- * feeding the recorded (hold-last) commands. `world` is live for rendering; the
- * UI replay viewer drives this at 60 Hz, the verifier runs it to completion.
- */
-/**
  * MAKE `world` RUN THE RULES OF `SIM_PATCH` `patch`, as a replay recorded under it does: the stamp every
  * gate reads (`simPatchAtLeast`), each robot as it was recorded (`GameSimModule.recordedSpec`), and
  * before patch 17 the `bbLowDeck` label on every robot of every game, for a rule that sees only a spec.
@@ -387,6 +382,11 @@ export interface ReplayLogEntry {
   timeLeft: number;
 }
 
+/**
+ * Plays a replay forward one tick at a time, rebuilding the exact world and
+ * feeding the recorded (hold-last) commands. `world` is live for rendering; the
+ * UI replay viewer drives this at 60 Hz, the verifier runs it to completion.
+ */
 export class ReplayPlayer {
   readonly world: World;
   /**
