@@ -205,7 +205,8 @@ export async function verifyAuthToken(token: string | undefined): Promise<Authed
       console.log('[auth] verify: token has no `sub` claim; claims=', Object.keys(payload).join(','));
       return null;
     }
-    const name = payload.name ?? payload.email ?? undefined;
+    // NEVER THE EMAIL: this becomes the first public display name (`ensureProfile`)
+    const name = payload.name;
     // BOTH SPELLINGS: `email_verified` is the OIDC claim name, `emailVerified` is
     // Better Auth’s own field, and which one a Neon Auth project signs is its
     // configuration rather than ours. Anything that is not a boolean is "not told".

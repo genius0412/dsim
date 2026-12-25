@@ -140,6 +140,14 @@ function cacheSet(key: string, allowed: boolean): void {
   cache.set(key, allowed);
 }
 
+/**
+ * THE MODEL'S OWN `flagged` IS TOO LENIENT ON A ONE-WORD NAME. Measured 2026-12-24 over every name
+ * live on production (8,436): four spellings of one slur scored 0.33 to 0.39 for hate and came
+ * back unflagged, and no innocent name scored above 0.10. Hate only: the other categories put
+ * ordinary names well above their real hits (a surname at 0.56 sexual, "sillyman" at 0.34).
+ */
+const HATE_REFUSE = 0.25;
+
 /** POST the text to the moderation endpoint; resolve to whether it is ALLOWED
  *  (i.e. NOT flagged). Throws on a network / non-2xx / malformed response so the
  *  caller can fail open. */
@@ -154,10 +162,30 @@ async function callProvider(text: string): Promise<boolean> {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`moderation HTTP ${res.status}`);
-  const body = (await res.json()) as { results?: Array<{ flagged?: boolean }> };
+  const body = (await res.json()) as {
+    results?: Array<{ flagged?: boolean; category_scores?: Record<string, number> }>;
+  };
   const flagged = body.results?.[0]?.flagged;
   if (typeof flagged !== 'boolean') throw new Error('moderation: unexpected response shape');
-  return !flagged;
+  const scores = body.results?.[0]?.category_scores;
+  return !flagged && !(Math.max(scores?.hate ?? 0, scores?.['hate/threatening'] ?? 0) >= HATE_REFUSE);
+}
+
+/** does the LOCAL list alone refuse this name? No network: for a read path and the name sweep. */
+export const locallyBlocked = (raw: string | null | undefined): boolean => !!raw && blocklistHit(BLOCKLIST, raw);
+
+/**
+ * The display name a NEW profile starts with. It comes off the sign-up token, which nobody at
+ * DSIM ever checked, and until 2026-12-24 it was stored as it stood: the one name path that
+ * skipped moderation. An address is never a public name. FAILS CLOSED, unlike a claim: the person
+ * is not blocked, they start as "Player" and can set a name themselves.
+ */
+export async function firstHandle(raw: string): Promise<string> {
+  const name = (raw ?? '').trim();
+  if (/\S@\S+\.\S/.test(name)) return 'Player';
+  if (!name || !moderationEnabled) return name;
+  const r = await moderateName(name);
+  return r.allowed && r.checked ? name : 'Player';
 }
 
 /**
@@ -226,4 +254,13 @@ export async function scrubSpecNames(spec: RobotSpec): Promise<RobotSpec> {
     scrubName(spec.teamName, ''),
   ]);
   return name === spec.name && teamName === spec.teamName ? spec : { ...spec, name, teamName };
+}
+
+/** `scrubSpecNames` with the LOCAL list only, for a stored replay as it is read: one saved before a
+ * word was on the list still draws that word over the robot. Same object when clean. */
+export function cleanStoredSpec(spec: RobotSpec): RobotSpec {
+  const name = locallyBlocked(spec.name);
+  const team = locallyBlocked(spec.teamName);
+  if (!name && !team) return spec;
+  return { ...spec, name: name ? DEFAULT_SPEC.name : spec.name, teamName: team ? '' : spec.teamName };
 }

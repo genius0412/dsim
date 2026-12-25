@@ -1218,7 +1218,7 @@ const friendsOf = (table: Record<string, string[]>) => async (u: string): Promis
     calls++;
     if (broken) throw new Error('provider down');
     const input = (JSON.parse(init.body) as { input: string }).input;
-    return { ok: true, json: async () => ({ results: [{ flagged: BAD.has(input) }] }) };
+    return { ok: true, json: async () => ({ results: [{ flagged: BAD.has(input), category_scores: { hate: /^hate/.test(input) ? 0.33 : 0.1, sexual: 0.9 } }] }) };
   };
   console.warn = () => {};
   Date.now = () => clock;
@@ -1274,6 +1274,11 @@ const friendsOf = (table: Record<string, string[]>) => async (u: string): Promis
     const down = await m3.moderateName('provider down name');
     check('I1: a provider failure is allowed and unchecked, NOT flagged as budget', down.allowed === true && down.checked === false && down.budget === undefined);
     broken = false;
+
+    // the provider's own flag misses a one-word name: a hate score of 0.25 refuses, no other category does
+    const hate = await m3.moderateName('hateful one');
+    const other = await m3.moderateName('ordinary one');
+    check('names: an unflagged name with a high hate score is refused, a high score elsewhere is not', !hate.allowed && hate.checked && other.allowed && other.checked);
 
     // probe on a pool someone else already spent leaves the probe counter alone (no throw, no call)
     const m4 = await fresh('i1-take');
