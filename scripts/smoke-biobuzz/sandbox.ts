@@ -105,7 +105,7 @@ export function sandboxChecks(check: Check): void {
   {
     // the solver's closed form against the tick stage it plans for, over the range of real shots
     let worst = 0;
-    for (const spin of [0.19, -0.19, 0.05, -0.03]) {
+    for (const spin of [SANDBOX_SHOT_PHYSICS.backspin.spin, SANDBOX_SHOT_PHYSICS.topspin.spin, SANDBOX_SHOT_PHYSICS.deflector.spin, SANDBOX_SHOT_PHYSICS.flat.spin]) {
       for (const [d, dh] of [[30, 28], [60, 28], [110, 28], [130, 20]]) {
         const sol = solveSpun(d, dh, spin, (x) => bbSolveHood(d, x, 20 * DEG, 85 * DEG));
         const v = { x: sol.speed * dcos(sol.angle), y: 0 };
@@ -163,7 +163,7 @@ export function sandboxChecks(check: Check): void {
   {
     const one = shoot('2d', { ...TURRET, sandbox: { shot: 'backspin', hood: { min: 72, max: 72 } } }, 40);
     check('hood: held at one angle, a launcher with a free wheel speed still scores', one.fired >= 3 && one.scored === one.fired, J(one));
-    const fly = { mode: 'fixed' as const, rpm: [1600], wheelMm: 96, feedS: 0.3 };
+    const fly = { mode: 'fixed' as const, rpm: [2350], wheelMm: 96, feedS: 0.3 };
     const tilt = bbCoerce({ ...FIXED, flywheel: fly, sandbox: { shot: 'flat', hood: { min: 40, max: 85 } } });
     const stuck = bbCoerce({ ...FIXED, flywheel: fly, sandbox: { shot: 'flat', hood: { min: 68, max: 68 } } });
     const a = bbFixedBand(tilt);
@@ -323,6 +323,46 @@ export function sandboxChecks(check: Check): void {
     check('measured: top speed, acceleration and turn rate are the ones entered', p.maxSpeed === 50 && p.accel === 90 && Math.abs(p.maxTurn - 200 * DEG) < 1e-9, J(p));
     const slow = shoot('2d', { ...TURRET, sandbox: { shot: 'backspin', tune: { shotInterval: 1 } } }, 44, { ticks: 150 });
     check('measured: a one-second shot interval is one shot a second', slow.fired >= 2 && slow.fired <= 3, J(slow));
+  }
+  {
+    // NO SPIN: one flywheel and rollers that turn against it, so hardly any spin and no second wheel's
+    // speed. A replay from before `SIM_PATCH` 17 (`bbLowDeck`) keeps the two-wheel numbers it was
+    // recorded with, flight for flight: these hashes were taken before the change
+    const flat = SANDBOX_SHOT_PHYSICS.flat;
+    check('no spin: a quarter of a deflector\'s spin or less, and more speed than one wheel into a hood but not two driven wheels\'', Math.abs(flat.spin) <= 0.02 && flat.wheel > 1 && flat.wheel < 1.42, J(flat));
+    const hash = (v: string): string => {
+      let h = 0x811c9dc5;
+      for (let i = 0; i < v.length; i++) h = Math.imul(h ^ v.charCodeAt(i), 0x01000193);
+      return (h >>> 0).toString(16);
+    };
+    const run = (spec: Partial<RobotSpec>, old: boolean): string => {
+      const w = createBiobuzzWorld('match', 3, [setup(0, 'blue', spec)], undefined, '2d');
+      const r = w.robots[0];
+      if (old) {
+        w.simPatch = 16;
+        r.spec.bbLowDeck = true;
+      }
+      w.match.phase = 'teleop';
+      w.match.phaseTimeLeft = 100;
+      r.aimAssist = true;
+      const t = hiveCellTarget('blue', 'north');
+      r.pos = { x: t.pos.x, y: t.pos.y + 44 };
+      r.heading = -Math.PI / 2;
+      r.turretHeading = r.heading;
+      const seen: unknown[] = [];
+      for (let k = 0; k < 200; k++) {
+        biobuzzStep(w, SIM_DT, new Map([[0, cmd({ fire: true })]]));
+        if (k % 10 === 0) seen.push(w.balls.filter((b) => b.state.kind !== 'stock').map((b) => [b.id, b.state, b.pos, b.z, b.vel, b.vz]));
+      }
+      return hash(J(seen));
+    };
+    const builds = [
+      { ...TURRET, sandbox: { shot: 'flat' } },
+      { ...FIXED, flywheel: { mode: 'fixed', rpm: [1500], wheelMm: 96, feedS: 0.3 }, sandbox: { shot: 'flat' } },
+    ] as Partial<RobotSpec>[];
+    const was = builds.map((b) => run(b, true));
+    check('no spin: a replay from before patch 17 flies its old shots exactly, turret and fixed', J(was) === J(['a5e0b892', 'fe9178ad']), J(was));
+    check('no spin: ...and a match of today does not', builds.every((b, i) => run(b, false) !== was[i]));
   }
   {
     // the DECODE release carries the style, and nothing else's does

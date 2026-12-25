@@ -1904,29 +1904,31 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   owner: "The shooter is lacking a ton of detail yet you tried to make it cooler by adding a wire
   which does nothing", "Make the side plates actually feel aluminum and pocket it more"). Called by
   `dressRobot`, High and up; Low and Medium keep the plain head and cost what they did.
-  - **Every part has a job.** One belt on the +y side from a face-mounted motor to the wheel; a hub,
-    webbed core, smooth tyre, steel inertia disc and flanged bearings on one shaft; two pocketed side
-    plates tied by standoffs; a clear hood between two arms, tilted by a servo's pinion on the hood's
-    own sector; one feed guide with a driven wheel in its slot; a ring gear on the turntable, driven
-    by a pinion on a servo bolted to the deck. A FIXED shooter stands on a bench on two channels and
-    has no ring. The alliance strip and its lead are gone: they did nothing.
+  - **Every part has a job and is the size it is bought in** (redrawn 2026-12-25 from teams' CAD and
+    videos; owner: "motor and servo sizes all look weird"): a 72 mm flywheel on spoked hubs with a steel
+    weight, a bare 5203 (Ø37 x 105 mm, yellow label) face-bolted to the drive plate and belted to it, a
+    full-size servo on a bracket turning the hood's sector, S-curved pocketed plates tied by standoffs, a
+    turntable on a thin bearing with its ring gear, and a servo standing on the upper deck to turn it. The
+    motor is longer than a POLLEN head is wide, so its tail runs out through the plain plate.
+  - **3D printed parts are their own meshes, marked `userData.printed`**: the ring gear, the feed guide or
+    collar, the hood's sector, the roller cores, the topspin scoop.
+  - **The wheels turn while the robot holds an element** (`shotWheels`, `poseHeld`): a wheel under the
+    element carries its top forward, one over it its bottom, counter rollers go against the wheel. A held
+    element is the field's own, holes and all (`heldSite`).
   - **Replaced rulings**: the uncut side plate with a flat top (`hood-inside`, 2026-09-21) now binds
     Low's plate only; the ribbed flywheel; the dark solid hood; the ring fixed to the chassis.
   - ⚠️ **The gears turn themselves.** `geared()` nodes work out their angle from the head's or the
     hood's in `updateMatrix`, so `sync`, `poseHood` and the previews know nothing about them.
-    `bbTurretDrives(spec)` picks where the turret's servo stands, clear of the rails, the Box Tube and
-    the other head.
+    `bbTurretDrives(spec)` picks where the turret's servo stands, clear of the upper body's
+    edge, the Box Tube and the other head, and off the front arrow where another place is free.
   - ⚠️ **A pocket is wound anticlockwise in (x, z).** `pocket` keeps the left of each edge, so a
     clockwise list is cut to nothing and the plate is silently solid.
   - `scripts/smoke-biobuzz/shooterKit.ts` (`robot/shooter`, RENDER lane) measures it: nothing on the
     hood cuts a still part from 0° to 80°, both gear pairs stay in mesh, a POLLEN and a NECTAR travel
     the path touching only what grips them, a head turned right round clears its own drive.
-  - Cost per High head, before → after (triangles / draws / casters): backspin 7,728/16/15 →
-    10,836/16/11, topspin 5,936/15/14 → 9,520/16/11, flat 6,500/14/13 → 11,540/16/11, deflector
-    6,804/16/15 → 9,692/17/13. ⚠️ 52,000 is held for
-    the pinned builds only (the heaviest, the 18 × 18 butterfly, is 49,680 with its bay). A TWIN is over
-    it on the big chassis: 62,612 for a flat twin on an 18 × 18 butterfly with a Box Tube, 60,332 for the
-    standard twin without one (54,116 before the heads were redrawn).
+  - Cost per High head (triangles, turret / fixed): backspin 11,130 / 10,110, no spin 12,690 / 11,640,
+    topspin 12,780 / 11,900, deflector 10,790 / 9,740; a NECTAR head 130 to 380 more. ⚠️ 52,000 is held for
+    the pinned builds only. A TWIN with a sandbox head is over it on a big chassis.
 - ⚠️ **THE SANDBOX LAUNCHER HEADS** (`spec.sandbox.shot`, 2026-12-25). Three more machines on the
   standard head's frames: same turret plate, axle node and `bb-turret-exit`, so the exit is
   `bbMuzzleLocal`'s at every hood angle and nothing in the sim knows. `backspin` IS the standard head.
@@ -1936,12 +1938,24 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     pose a head with `poseHood`, never `pitch.rotation.y`. The hinge is `bbDeflectorHinge`: the lines
     the face must lie on have an envelope, and hinged on it the face is within 0.2 in of right from
     30° to 80°, with no slide.
-  - **Topspin**: the wheel is over the element with a dark guide under it, both on a tilting arm, the
-    motor on the arm's pivot so the belt keeps its length. **Flat**: two wheels lying in the shot's
-    plane, one each side, each on its own motor under the plate.
+  - **Topspin**: the wheel is high at the back, over the element, and a curved guide low in front under
+    it, both between two plates that tilt on a yoke. The motor is on the pivot so the belt keeps its length.
+    A fixed wheel could not do it: the sim's exit swings about the pivot (`bbMuzzleLocal`), and a wheel
+    that stayed put would miss it by up to 4 in over the hood's travel.
+  - **Flat, labelled "No spin"**: the backspin layout with a wide drum for a wheel and THREE COUNTER
+    ROLLERS for a hood (`bbCounterRollers`). Their near faces lie on `hoodR`, where a plain hood's sheet is,
+    and they turn against the wheel, which takes the spin off. Two short rails carry the element up to them:
+    a longer pair would strike the turntable at 80°. ⚠️ It is not two side wheels; the owner has said so.
   - Structure on every tier, each no dearer than the standard head on Low; High redraws it in
-    `renderKitShooter.ts` (`dressArm`, `dressDeflector`). ⚠️ Every `framePart` key in there names the shot.
-    A topspin wheel stands up to 1 in over the sim's head cylinder below a 40° hood.
+    `renderKitShooter.ts` (`dressNoSpin`, `dressTopspin`, `dressDeflector`). ⚠️ Every `framePart` key in
+    there names the shot.
+  - **Outside the sim's head cylinder**: a topspin wheel below a 45° hood (1.04 in over the top at 30°, 1.57
+    at 20°), and a no spin head's servo (0.34 in over the top, NECTAR 0.42) and the front of its rack below
+    35° (0.39 in past the radius at 20°, NECTAR 0.94). High only for no spin.
+- **AN ELEMENT IN FLIGHT TURNS BY ITS LAUNCHER** (`renderElements.ts` `launchSpin`): backspin backwards,
+  topspin forwards, no spin hardly at all, a dumper's not at all. The standard head is a backspin head. The
+  rate comes off the launch speed and `state.spin`, drawn at a fifth so 60 frames a second read the right
+  way round. It rolls again once it bounces or lands. Nothing is on the wire for it.
   - Smoke: `robot/sandbox heads`, and six of them in `overlap/z-fight`.
 - ⚠️ **THE BAY: WHAT IS UNDER THE DECK, ON HIGH** (2026-10-11,
   the same owner ask: "Make the robots more high quality"). Seen from above through the deck's clear

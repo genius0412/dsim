@@ -174,7 +174,7 @@ export function shooterKitChecks(check: Check): void {
             const zt = H.pathR * Math.cos(th) + t * Math.sin(th);
             for (let z = -2.6; z < zt; z += 0.25) way.push([-H.pathR, z]);
             for (let s = 0; s < 6; s += 0.25) way.push([-H.pathR + s * Math.cos(th), zt + s * Math.sin(th)]);
-          } else if (shot === 'backspin') {
+          } else if (shot !== 'topspin') {
             for (let z = -2.6; z < 0; z += 0.25) way.push([-H.pathR, z]);
             for (let a = 180; a > 90 + deg; a -= 5) way.push([H.pathR * Math.cos(a * DEG), H.pathR * Math.sin(a * DEG)]);
             for (let s = 0; s < 5; s += 0.25) way.push([-H.pathR * Math.sin(th) + s * Math.cos(th), H.pathR * Math.cos(th) + s * Math.sin(th)]);
@@ -196,7 +196,7 @@ export function shooterKitChecks(check: Check): void {
                 const d = near(x, 0, z, T);
                 // a wheel, and the hood the wheel presses it against, squeeze it by their
                 // compression (a deflector's plate is off the exact line by as much); nothing else reaches into it
-                if (d < R - (tyre ? 0.36 : S.names[i] === 'bb-turret-hood' ? 0.3 : /^bb-deflector/.test(S.names[i]) ? 0.24 * R : 0.06)) {
+                if (d < R - (tyre ? 0.36 : /^bb-(turret-hood|shot-roller)$/.test(S.names[i]) ? 0.3 : /^bb-deflector/.test(S.names[i]) ? 0.24 * R : 0.06)) {
                   path.push(`${label} ${deg}°: ${S.names[i]} ${(R - d).toFixed(2)} into it at ${x.toFixed(1)}, ${z.toFixed(1)}`);
                   break;
                 }
@@ -279,7 +279,7 @@ export function shooterKitChecks(check: Check): void {
         const c = pin.position;
         let d = Infinity;
         for (let i = 0; i < R.n * 3; i++) d = Math.min(d, Math.hypot(R.p[i * 3] - c.x, R.p[i * 3 + 1] - c.y));
-        const tip = (rp / n) * 16 + (0.9 * 2 * rp) / n;
+        const tip = (rp / n) * bbTurretDrives(spec)[0]!.n + (0.9 * 2 * rp) / n;
         if (d > tip - 0.11) ringBad.push(`${k}: a ring tooth ${(d - tip).toFixed(3)} from the pinion's tips`);
       }
       check('robot/shooter: the ring gear turns with the head and its pinion stays in mesh all the way round (48 headings)', ringBad.length === 0 && ring.parent === head, ringBad.slice(0, 4).join('; '));

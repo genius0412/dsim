@@ -298,11 +298,13 @@ import { ROBOT_FAMILY_FINISH as BAY_FAMILY_FINISH } from '../../src/games/biobuz
 // ── the robot-detail review fixes (gfx/robot-detail, 2026-10-11), a block of their own ──
 import { BB_CAP_SCREW_H, BB_CAP_SCREW_R, bbCapFasteners, bbDeckWindows, bbStandoffs } from '../../src/games/biobuzz/scene/kitChassis';
 import { poseHeld } from '../../src/games/biobuzz/scene/renderKit';
+import { BB_HOOD_COMPRESSION } from '../../src/games/biobuzz/config';
+import type { ShotWheel } from '../../src/games/biobuzz/scene/renderKitShooter';
 import { shooterKitChecks } from './shooterKit';
-import { bbShotWheel, poseHood } from '../../src/games/biobuzz/scene/renderRobots';
+import { bbCounterRollers, poseHood } from '../../src/games/biobuzz/scene/renderRobots';
 import { bbRampEdgeOf } from '../../src/games/biobuzz/mechs';
 import { bbFixedPitch } from '../../src/games/biobuzz/robot';
-import { SANDBOX_SHOTS } from '../../src/sim/sandbox';
+import { SANDBOX_SHOT_PHYSICS, SANDBOX_SHOTS } from '../../src/sim/sandbox';
 import { bbBayLayoutKey } from '../../src/games/biobuzz/scene/renderBay';
 import { loadOptionalChunk, optionalChunkFailed } from '../../src/optionalChunks';
 // ── the High mechanisms (gfx/robot-detail, 2026-10-10), a block of their own ──
@@ -502,8 +504,8 @@ import type { CameraRoom } from '../../src/games/biobuzz/scene/renderCameras';
 import { BB_HIVE_X as SIGHT_HIVE_X } from '../../src/games/biobuzz/config';
 import { ORBIT_RADIUS_MAX as CAM_ORBIT_RADIUS_MAX, createCameras as createSweepCameras } from '../../src/games/biobuzz/scene/renderCameras';
 import { Renderer } from '../../src/render/renderer';
-import type { RobotSpec, World } from '../../src/types';
-import { mkWorld, type Check } from './harness';
+import type { Artifact, RobotSpec, World } from '../../src/types';
+import { mkWorld, setup, type Check } from './harness';
 // COSMETICS (Day 4, `docs/cosmetics-plan.md`) — the 2D halo/decal helpers are DOM-free, so they
 // are checked directly against a stub context, same as the tape probe above.
 import { drawDecal, drawRobot as drawDecodeRobot, ROBOT_TRIM } from '../../src/render/drawRobot';
@@ -4310,18 +4312,18 @@ function robotKitChecks(check: Check): void {
 
       const held = red.getObjectByName(HELD) as THREE.InstancedMesh;
       const empty = !held.visible;
-      poseHeld(red, ['red', 'yellow']);
+      poseHeld(red, ['red', 'yellow'], 0);
       const m = new THREE.Matrix4();
       held.getMatrixAt(0, m);
       const c = new THREE.Color();
       held.getColorAt(0, c);
       const pollen = held.visible && held.count === 1 && Math.abs(m.getMaxScaleOnAxis() - BB_POLLEN_R) < 1e-6 && c.r > c.b;
-      poseHeld(red, []);
+      poseHeld(red, [], 0);
       check('robot/kit held: a turret shows the next element to leave at its own size, and nothing when empty', empty && pollen && !held.visible);
       const d = buildRobotGroup(mk(mech('dumper', 'back')), 1, 'red', 'high');
-      const load = d.getObjectByName(HELD) as THREE.InstancedMesh;
-      poseHeld(d, ['yellow', 'yellow', 'red']);
-      check('robot/kit held: a dumper shows its whole load', load.visible && load.count === 3, String(load.count));
+      const loads = meshesOf(d).filter((m) => m.name === HELD) as THREE.InstancedMesh[];
+      poseHeld(d, ['yellow', 'yellow', 'red'], 0);
+      check('robot/kit held: a dumper shows its whole load', loads.map((m) => (m.visible ? m.count : 0)).join() === '2,1', loads.map((m) => m.count).join());
       // THE THROW: the bucket clears the deck, the motor and its belt from rest to the top
       const arm = d.getObjectByName('bb-dump-arm')!;
       const tray = arm.children[0] as THREE.Mesh;
@@ -4353,7 +4355,7 @@ function robotKitChecks(check: Check): void {
  *  (1) `spec.sandbox.shot` builds a different machine on the same head: its exit is
  *      `bbMuzzleLocal`'s at every hood angle, a deflector's plate stands at (90° + θ) / 2 on the line
  *      that turns the feed's axis into the exit ray, a topspin wheel is over the element with the
- *      guide under it, flat wheels are one each side. Structure on both tiers, hardware on High only.
+ *      guide under it, no spin is the backspin layout with three counter rollers for a hood. Structure on both tiers, hardware on High only.
  *  (2) a fixed shooter's hood follows `bbFixedPitch` in a match and rests at its build angle elsewhere.
  *  (3) a two-mouthed ramp build has ONE ramp (`bbRampOnEdge`); the other mouth is a plain roller.
  */
@@ -4389,7 +4391,8 @@ function sandboxHeadChecks(check: Check): void {
         let standard = 0;
         for (const shot of SANDBOX_SHOTS) {
           const label = `${shot} ${kind} ${detail}`;
-          const g = buildRobotGroup(mk({ sandbox: { shot }, ...mech(kind) }), 1, 'red', detail);
+          const spec = mk({ sandbox: { shot }, ...mech(kind) });
+          const g = buildRobotGroup(spec, 1, 'red', detail);
           if (shot === 'backspin') standard = trisOf(g);
           else if (detail === 'low' && trisOf(g) > standard) cost.push(`${label}: ${trisOf(g)} > ${standard}`);
           if (meshesOf(g).some((m) => m.name === 'bb-kit:hood-sector') !== (detail === 'high')) kit.push(label);
@@ -4402,7 +4405,9 @@ function sandboxHeadChecks(check: Check): void {
             const pitch = axle.children.find((o) => o.name === 'bb-turret-pitch' || o.name === 'bb-fixed-pitch')!;
             for (const m of meshesOf(axle)) {
               const was = armGeo.get(m.geometry);
-              if (/side-plate$|bb-shot|deflector/.test(m.name) && was && was !== shot) shared.push(`${label}: ${m.name} is ${was}'s`);
+              // Low's no spin head stands in the backspin one's own plates
+              const same = detail === 'low' && /^(backspin|flat)(backspin|flat)$/.test(`${was}${shot}`);
+              if (/side-plate$|bb-shot|deflector/.test(m.name) && was && was !== shot && !same) shared.push(`${label}: ${m.name} is ${was}'s`);
               if (!was) armGeo.set(m.geometry, shot);
             }
             for (const deg of [20, 30, 45, 60, 80]) {
@@ -4427,26 +4432,62 @@ function sandboxHeadChecks(check: Check): void {
                 // the envelope the sim gives a head, with half an inch for the ears and wheels over it
                 const b = new THREE.Box3();
                 for (const m of meshesOf(axle)) b.expandByObject(m, true);
-                const top = BB_TURRET_AXLE_Z + H.hoodR + 0.28;
+                const top = BB_TURRET_AXLE_Z + bbBodyLift(spec) + H.hoodR + 0.28;
                 if (b.max.z > top + 0.5) size.push(`${label} at ${deg}°: top ${b.max.z.toFixed(2)} over ${top.toFixed(2)}`);
               }
             }
-            if (shot === 'topspin' || shot === 'flat') {
-              const w = bbShotWheel(H, shot);
-              const tyres = pitch.children.filter((o) => o.name === 'bb-turret-flywheel');
-              const guide = pitch.getObjectByName('bb-shot-guide');
-              if (shot === 'topspin' && (tyres.length !== 1 || w.z - BB_FLYWHEEL_R < H.pathR || Math.abs(tyres[0].position.z - w.z) > 1e-9 || !guide)) wheels.push(label);
-              if (shot === 'flat' && (tyres.length !== 2 || Math.abs(tyres[0].position.y + tyres[1].position.y) > 1e-9 || Math.abs(tyres[0].position.z - H.pathR) > 1e-9 || Math.abs(tyres[0].position.y) < H.elemR)) wheels.push(label);
-              if (axle.children.some((o) => o.name === 'bb-turret-flywheel')) wheels.push(`${label}: a wheel under the element too`);
+            // which side of the element the wheel drives it on, and what stands across from it
+            const roll = bbCounterRollers(H);
+            const rollers = meshesOf(axle).filter((o) => o.name === 'bb-shot-roller');
+            if ((shot === 'flat') !== rollers.length > 0) wheels.push(`${label}: ${rollers.length} counter roller meshes`);
+            for (const deg of [20, 45, 80]) {
+              const th = deg * DEG;
+              poseHood(pitch, th);
+              g.updateMatrixWorld(true);
+              const at = (o: THREE.Object3D): THREE.Vector3 => axle.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+              const tyres = meshesOf(axle).filter((o) => o.name === 'bb-turret-flywheel').map(at);
+              if (tyres.length !== 1 || Math.abs(tyres[0].y) > 1e-9) {
+                wheels.push(`${label}: ${tyres.length} flywheels`);
+                continue;
+              }
+              const press = BB_FLYWHEEL_R + H.elemR - BB_HOOD_COMPRESSION;
+              // its height over the element as that leaves, square to the shot
+              const over = (tyres[0].x + H.pathR * Math.sin(th)) * -Math.sin(th) + (tyres[0].z - H.pathR * Math.cos(th)) * Math.cos(th);
+              if (shot !== 'deflector' && Math.abs(over - (shot === 'topspin' ? press : -press)) > 1e-6) wheels.push(`${label} at ${deg}°: the wheel is ${over.toFixed(2)} over the element`);
+              if (shot === 'deflector' && Math.abs(tyres[0].x + H.pathR - press) > 1e-6) wheels.push(`${label}: the wheel is not in front of the feed`);
+              if (shot === 'topspin' && !pitch.getObjectByName('bb-shot-guide')) wheels.push(`${label}: no guide under the element`);
+              if (shot === 'flat') {
+                // three of them, touching the arc the element's back runs on, between the feed and the exit
+                const near = [Infinity, Infinity, Infinity];
+                const v = new THREE.Vector3();
+                for (const m of rollers) {
+                  const p = m.geometry.getAttribute('position');
+                  for (let i = 0; i < p.count; i++) {
+                    axle.worldToLocal(m.localToWorld(v.fromBufferAttribute(p, i)));
+                    const a = Math.atan2(v.z, v.x);
+                    roll.at.forEach((t, k) => {
+                      const off = Math.abs(((a - t - th + 9 * Math.PI) % (2 * Math.PI)) - Math.PI);
+                      if (off * roll.R < roll.r * 0.5) near[k] = Math.min(near[k], Math.hypot(v.x, v.z));
+                    });
+                  }
+                }
+                if (near.some((d) => Math.abs(d - H.hoodR) > 0.03) || (detail === 'high' && rollers.length !== 3)) wheels.push(`${label} at ${deg}°: rollers ${near.map((d) => (d - H.hoodR).toFixed(3))} off the arc`);
+              }
             }
             which = 1;
+          }
+          // turning: a wheel under the element carries its top forward, one over it its bottom, and the
+          // counter rollers go against the wheel
+          for (const w of (g.userData.shotWheels ?? []) as ShotWheel[]) {
+            const roller = w.node.name === 'bb-kit:roller';
+            if (w.way !== (shot === 'topspin' || roller ? -1 : 1)) wheels.push(`${label}: ${w.node.name} turns the wrong way`);
           }
           disposeRobotGroup(g);
         }
       }
     check(`robot/sandbox heads: the exit is bbMuzzleLocal's on every style, mount and hood angle (${heads} heads)`, exits.length === 0 && heads === 32, exits.slice(0, 4).join('; '));
     check('robot/sandbox heads: a deflector plate stands at (90° + θ) / 2, on the line that turns the feed into the exit', plates.length === 0, plates.slice(0, 4).join('; '));
-    check('robot/sandbox heads: topspin has its wheel over the element and a guide under it, flat has one each side', wheels.length === 0, wheels.join('; '));
+    check('robot/sandbox heads: a topspin wheel presses the element from over and behind it and every other from in front and under, no spin has three counter rollers on the hood\'s arc, and each turns the way that throws', wheels.length === 0, wheels.join('; '));
     check('robot/sandbox heads: no style draws another one\'s cached parts', shared.length === 0, [...new Set(shared)].slice(0, 4).join('; '));
     check('robot/sandbox heads: from 45° up a head stays within half an inch of a standard one\'s height', size.length === 0, size.slice(0, 4).join('; '));
     check('robot/sandbox heads: every style\'s tilt drive is on High and only there', kit.length === 0, kit.join('; '));
@@ -13609,6 +13650,60 @@ function hudBandChecks(check: Check): void {
     w.tick += 1;
     updateBiobuzzElements(els, w);
     check('...so its release is a continuation, rolling only the 2 in it has actually moved', Math.abs(angleOf(beforeHeld, els.spin.get(7)!.q) - 2 / BB_POLLEN_R) < 1e-6);
+
+    // A SHOT TURNS THE WAY ITS LAUNCHER THREW IT, not as if it rolled: backspin backwards, topspin
+    // forwards, no spin barely, a dump not at all. Travel is +x, so forward is a turn about +y.
+    {
+      const thrown = (spec: Partial<RobotSpec>, spin?: number, by = true): { turn: number; hit: number; land: number } => {
+        const e = buildBiobuzzElements('sphere');
+        const ww = createBiobuzzWorld('free', 5, [setup(0, 'blue', spec)]);
+        const b = mkBall(9) as unknown as Artifact;
+        seat(b, ww);
+        b.state = { kind: 'held', robot: 0 };
+        updateBiobuzzElements(e, ww);
+        b.state = { kind: 'flight', target: 'blue', ...(by ? { by: 'blue' as const } : {}), ...(spin === undefined ? {} : { spin }) };
+        b.vel = { x: 150, y: 0 };
+        b.vz = 150;
+        const y = (): number => {
+          const q0 = e.spin.get(9)!.q.clone();
+          ww.tick += 1;
+          b.pos.x += b.vel.x / 60;
+          b.z += b.vz / 60;
+          updateBiobuzzElements(e, ww);
+          const q = e.spin.get(9)!.q.clone().multiply(q0.invert());
+          return 2 * Math.atan2(q.y, q.w);
+        };
+        y();
+        let turn = 0;
+        for (let i = 0; i < 6; i++) {
+          b.vz -= 386 / 60;
+          turn += y();
+        }
+        // off a wall or a rim, and then along the floor
+        b.vz += 200;
+        const hit = y();
+        b.state = { kind: 'ground' };
+        b.vz = 0;
+        return { turn, hit, land: y() };
+      };
+      const kind = (k: string): Partial<RobotSpec> => ({ bbMech: { launcher: { kind: k, mount: 'center', hoodDeg: 60 }, lift: null } as RobotSpec['bbMech'] });
+      const S = SANDBOX_SHOT_PHYSICS;
+      const std = thrown(kind('turret'));
+      const back = thrown(kind('turret'), S.backspin.spin);
+      const top = thrown(kind('turret'), S.topspin.spin);
+      const none = thrown(kind('turret'), S.flat.spin);
+      const dump = thrown(kind('dumper'));
+      const loose = thrown(kind('turret'), undefined, false);
+      const roll = 150 / 60 / BB_POLLEN_R;
+      check(
+        'spin: in flight a backspin shot turns backwards and a topspin shot forwards, a no spin shot barely, a dump not at all',
+        back.turn < -1.5 && top.turn > 1.5 && Math.abs(top.turn + back.turn) < 1e-6 && Math.abs(none.turn) < -back.turn / 8 && dump.turn === 0,
+        JSON.stringify({ back: back.turn, top: top.turn, none: none.turn, dump: dump.turn }),
+      );
+      check('spin: ...a standard robot\'s shot is a backspin shot, and an element nobody launched rolls through the air as it did', std.turn === back.turn && Math.abs(loose.turn - 6 * roll) < 1e-6, `${std.turn} ${loose.turn}`);
+      check('spin: ...slow enough to read: under 35° a frame', -back.turn / 6 < (35 * Math.PI) / 180, `${back.turn / 6}`);
+      check('spin: ...and off a bounce or along the floor it rolls the way it goes', [std, back, top, none, dump].every((t) => Math.abs(t.hit - roll) < 1e-6 && Math.abs(t.land - roll) < 1e-6), JSON.stringify([std, top]));
+    }
 
     // AND A BALL THAT LEAVES THE WORLD IS PRUNED, so a long session does not grow the map.
     w.balls.length = 0;

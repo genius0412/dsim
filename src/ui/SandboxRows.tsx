@@ -38,55 +38,67 @@ export function RobotKindRow({ spec, game, setSpec }: { spec: RobotSpec; game: G
 }
 
 const SHOT_BLURBS: Record<SandboxShot, string> = {
-  backspin: 'Wheel under the ball, hood over it',
-  flat: 'Wheels on both sides, almost no spin',
-  topspin: 'Wheel over the ball. The shot dips',
-  deflector: 'Launches up into a plate that turns it',
+  backspin: 'Wheel under the ball, hood over it. The shot floats',
+  flat: 'Backspin wheel, with rollers in the hood that take the spin off',
+  topspin: 'Wheel over the ball, guide under it. The shot dips',
+  deflector: 'Throws straight up into a plate that turns it',
 };
 
-/** each launcher from the side: its wheels, its hood or plate, and the way the ball leaves */
+/** each launcher from the side, shooting right: its wheel, what holds the ball on it, and which way the
+ *  ball turns in the air (backspin counter-clockwise, topspin clockwise) */
 function ShotSketch({ shot }: { shot: SandboxShot }) {
-  const wheel = (cx: number, cy: number, r = 7): ReactNode => (
+  const wheel = (cx: number, cy: number): ReactNode => (
     <>
-      <circle cx={cx} cy={cy} r={r} />
+      <circle cx={cx} cy={cy} r={8} />
       <circle cx={cx} cy={cy} r={1.5} fill="currentColor" stroke="none" />
     </>
   );
-  const ball = (cx: number, cy: number): ReactNode => <circle cx={cx} cy={cy} r={5} fill="currentColor" stroke="none" />;
+  /** the ball in the air, its spin round it and its flight ahead of it */
+  const ball = (cx: number, cy: number, flight: string, spin = 0): ReactNode => {
+    const at = (deg: number, r: number): string => `${(cx + r * Math.cos((deg * Math.PI) / 180)).toFixed(1)} ${(cy - r * Math.sin((deg * Math.PI) / 180)).toFixed(1)}`;
+    const [from, to] = spin > 0 ? [70, 215] : [215, 70];
+    const back = to - 28 * Math.sign(spin);
+    return (
+      <>
+        <circle cx={cx} cy={cy} r={4} fill="currentColor" stroke="none" />
+        {spin !== 0 && <path strokeWidth={1.5} d={`M${at(from, 7)} A7 7 0 0 ${spin > 0 ? 0 : 1} ${at(to, 7)} M${at(back, 9.5)} L${at(to, 7)} L${at(back, 4.8)}`} />}
+        <path d={flight} />
+      </>
+    );
+  };
   return (
     <svg className="ds-shot-sketch" viewBox="0 0 80 40" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
       {shot === 'backspin' && (
         <>
-          {wheel(24, 29)}
-          <path d="M8 26 A17 17 0 0 1 26 11" />
-          {ball(33, 17)}
-          <path d="M43 14 L62 7 M56 6 L62 7 L59 12" />
+          {wheel(26, 30)}
+          <path d="M9 32 A17 17 0 0 1 19 14.5" />
+          {ball(38, 12, 'M48 8 L64 3 M58 1.5 L64 3 L60.5 8', 1)}
         </>
       )}
       {shot === 'flat' && (
         <>
-          {wheel(22, 11)}
-          {wheel(30, 31)}
-          {ball(27, 21)}
-          <path d="M42 17 L62 10 M56 9 L62 10 L59 15" />
+          {wheel(28, 30)}
+          <path d="M6 34 A22 22 0 0 1 19 10" />
+          <circle cx={10.9} cy={26.4} r={2.3} fill="currentColor" stroke="none" />
+          <circle cx={13.7} cy={20} r={2.3} fill="currentColor" stroke="none" />
+          <circle cx={18.7} cy={15.2} r={2.3} fill="currentColor" stroke="none" />
+          {ball(40, 14, 'M48 11 L64 5.5 M58 4 L64 5.5 L60.5 10.5')}
         </>
       )}
       {shot === 'topspin' && (
         <>
-          {wheel(24, 11)}
-          <path d="M8 16 A18 18 0 0 0 28 32" />
-          {ball(34, 23)}
-          <path d="M44 20 C52 14 60 14 66 22 M60 20 L66 22 L67 16" />
+          {wheel(17, 14)}
+          <path d="M23 38 C23 33 25 30 29 27.5 L35 24" />
+          {ball(37, 15, 'M47 11 C55 8 62 11 66 18 M60.5 15.5 L66 18 L67.5 12', -1)}
         </>
       )}
       {shot === 'deflector' && (
         <>
-          {wheel(15, 32, 6)}
-          {wheel(37, 32, 6)}
-          {ball(26, 25)}
-          <path d="M26 16 L26 13" />
-          <path d="M16 13 L36 3" strokeWidth={3} />
-          <path d="M42 11 L63 9 M57 6 L63 9 L58 13" />
+          {wheel(27, 30)}
+          <path d="M9.5 38 L9.5 26" />
+          <path d="M15 31 L15 22 M12 25 L15 22 L18 25" strokeWidth={1.5} />
+          <path d="M6 18 L14 4" strokeWidth={3} />
+          {ball(37, 10, 'M46 7 L62 3 M56 1.5 L62 3 L58.5 7.5', 0)}
         </>
       )}
     </svg>

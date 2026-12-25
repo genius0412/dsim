@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Artifact, ArtifactColor, World } from '../../../types';
+import { SANDBOX_SHOT_PHYSICS } from '../../../sim/sandbox';
 import { BB_HIVE_W, BB_NECTAR_R, BB_POLLEN_R } from '../config';
+import { bbLauncherOf } from '../mechs';
 import { BB_BOX_SLOTS, BB_BOX_T, bbNectarBoxSlot } from '../nectarBox';
 import { biobuzzPhysics } from '../state';
 import type { ElementDetail, ElementShadows } from '../graphics/settings';
@@ -77,6 +79,16 @@ interface BbSpin {
    * that a ball re-entering play does not roll through the gap it was away for. */
   x: number;
   y: number;
+  z: number;
+  /** the velocity last frame, to see a shot hit something */
+  vx: number;
+  vy: number;
+  vz: number;
+  /** the robot that last held it (-1: not seen held), whose launcher its next flight is spun by;
+   *  null once that flight has begun */
+  from: number | null;
+  /** a launched element's own turn in the air: rad/s, positive forward (topspin). Null while it rolls. */
+  air: number | null;
 }
 
 export interface BbElements {
@@ -340,38 +352,88 @@ function seedOrientation(id: number): THREE.Quaternion {
  * Every ball keeps an entry, not only the ones that are rolling — a held POLLEN in a hopper, one
  * parked in a hive cell, one seated in a flower — so that the frame it comes back into play its
  * displacement is measured from where it actually was rather than from wherever it was last
- * loose. `updateBiobuzzElements` is what calls `track` for those; this function is only the
- * rolling half.
+ * loose. `updateBiobuzzElements` is what calls `track` for those; `rollSpin` is only the
+ * rolling half. A shot in the air does not roll: it turns as its launcher threw it (`launchSpin`).
  */
-function trackSpin(els: BbElements, id: number, x: number, y: number): BbSpin {
-  let s = els.spin.get(id);
+function trackSpin(els: BbElements, b: Artifact): BbSpin {
+  let s = els.spin.get(b.id);
   if (!s) {
-    s = { q: seedOrientation(id), x, y };
-    els.spin.set(id, s);
+    s = { q: seedOrientation(b.id), x: b.pos.x, y: b.pos.y, z: b.z, vx: 0, vy: 0, vz: 0, from: -1, air: null };
+    els.spin.set(b.id, s);
   }
   return s;
 }
 
-/** record where a ball is WITHOUT turning it — a held, stock or parked one, and every ball on a
- * frame `rollingSpin` is off for. Its orientation is kept exactly as it was. */
-function parkSpin(els: BbElements, id: number, x: number, y: number): THREE.Quaternion {
-  const s = trackSpin(els, id, x, y);
+/** put this frame's position and velocity on the entry, for the next one to measure from */
+function markSpin(s: BbSpin, b: Artifact, x: number, y: number): void {
   s.x = x;
   s.y = y;
+  s.z = b.z;
+  s.vx = b.vel.x;
+  s.vy = b.vel.y;
+  s.vz = b.vz;
+}
+
+/** record where a ball is WITHOUT turning it — a held, stock or parked one, and every ball on a
+ * frame `rollingSpin` is off for. Its orientation is kept exactly as it was. */
+function parkSpin(els: BbElements, b: Artifact, x: number, y: number): THREE.Quaternion {
+  const s = trackSpin(els, b);
+  if (b.state.kind === 'held') s.from = b.state.robot;
+  if (b.state.kind !== 'flight') s.air = null;
+  markSpin(s, b, x, y);
   return s.q;
 }
 
-function rollSpin(els: BbElements, id: number, x: number, y: number, r: number): THREE.Quaternion {
-  const s = trackSpin(els, id, x, y);
+/**
+ * HOW FAST A SHOT IS DRAWN TURNING, as a share of `v / r` at full backspin or topspin. A real one is
+ * nearer half (`SANDBOX_SHOT_PHYSICS`), which between two frames is more than the spacing of the holes,
+ * so it stands still or runs backwards on screen. At this share a full-speed shot turns about 30° a
+ * frame and reads the way it goes.
+ */
+const SHOT_TURN = 0.2;
+/** the change in velocity between two frames that is a bounce and not gravity (in/s) */
+const BOUNCE_DV = 60;
+
+/**
+ * WHAT A LAUNCHER PUT ON A SHOT, rad/s, positive forward. A flywheel leaves the element turning in
+ * proportion to the speed it threw it at. A sandbox shot carries its `spin`; every other flywheel is the
+ * backspin head; a dumper throws its load with none. Null for an element in the air that nobody
+ * launched (no `by`), which turns as it was rolling.
+ */
+function launchSpin(world: World, b: Artifact, from: number, r: number): number | null {
+  if (b.state.kind !== 'flight' || !b.state.by) return null;
+  const full = SANDBOX_SHOT_PHYSICS.backspin.spin;
+  let spin = b.state.spin;
+  if (spin === undefined) {
+    const robot = world.robots.find((q) => q.id === from);
+    spin = robot && bbLauncherOf(robot.spec, 0).kind === 'dumper' ? 0 : full;
+  }
+  return (-spin / full) * SHOT_TURN * (Math.hypot(b.vel.x, b.vel.y, b.vz) / r);
+}
+
+function rollSpin(els: BbElements, world: World, b: Artifact, r: number): THREE.Quaternion {
+  const s = trackSpin(els, b);
+  const { x, y } = b.pos;
   const dx = x - s.x;
   const dy = y - s.y;
-  s.x = x;
-  s.y = y;
   const d = Math.hypot(dx, dy);
+  const flying = b.state.kind === 'flight';
+  // off the launcher it turns as it was thrown, until it hits something or lands
+  if (!flying) s.air = null;
+  else if (s.from !== null) s.air = launchSpin(world, b, s.from, r);
+  else if (s.air !== null && (b.vz - s.vz > BOUNCE_DV || Math.hypot(b.vel.x - s.vx, b.vel.y - s.vy) > BOUNCE_DV)) s.air = null;
+  if (flying) s.from = null;
+  let turn = d / r;
+  if (s.air !== null) {
+    // its own rate over the time this frame's travel took
+    const v = Math.hypot(b.vel.x, b.vel.y, b.vz);
+    turn = v > 1 ? (s.air * Math.hypot(d, b.z - s.z)) / v : 0;
+  }
+  markSpin(s, b, x, y);
   if (d > MIN_ROLL_STEP_IN && d < MAX_ROLL_STEP_IN && r > 0.01) {
     // up × travel, up = (0,0,1): (0,0,1) × (dx,dy,0) = (-dy, dx, 0)
     spinAxis.set(-dy, dx, 0).normalize();
-    spinDelta.setFromAxisAngle(spinAxis, d / r);
+    spinDelta.setFromAxisAngle(spinAxis, turn);
     s.q.premultiply(spinDelta);
   }
   return s.q;
@@ -486,8 +548,8 @@ export function updateBiobuzzElements(els: BbElements, world: World): void {
     const box = b.state.kind === 'stock' && slot < BB_BOX_SLOTS ? bbNectarBoxSlot(b.state.alliance, slot) : null;
     const spin =
       spinning && (b.state.kind === 'ground' || b.state.kind === 'flight')
-        ? rollSpin(els, b.id, b.pos.x, b.pos.y, r)
-        : parkSpin(els, b.id, box ? box.x : b.pos.x, box ? box.y : b.pos.y);
+        ? rollSpin(els, world, b, r)
+        : parkSpin(els, b, box ? box.x : b.pos.x, box ? box.y : b.pos.y);
 
     if (box) {
       // resting ON the box's floor slab

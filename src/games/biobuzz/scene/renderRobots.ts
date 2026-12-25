@@ -2291,7 +2291,7 @@ export interface BbBayHooks {
   /** High's hardware on a finished group (`renderKit.ts`) */
   dress: (group: THREE.Group, spec: RobotSpec, id: number, alliance: Alliance, accent: string) => void;
   /** the elements it holds, drawn where they ride (`renderKit.ts`) */
-  held: (group: THREE.Object3D, hopper: readonly string[]) => void;
+  held: (group: THREE.Object3D, hopper: readonly string[], dt: number) => void;
 }
 let BAY: BbBayHooks | null = null;
 // what the bay's chunk builds with, from this one
@@ -3452,8 +3452,8 @@ function roundedRect<T extends THREE.Path>(p: T, x0: number, x1: number, halfW: 
  */
 function buildHoodNode(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail = 'high', shot: SandboxShot = 'backspin'): THREE.Group {
   const pitch = new THREE.Group();
-  if (shot === 'backspin') addHood(pitch, H, which, detail);
-  else addShotArm(pitch, H, which, detail, shot);
+  if (isHooded(shot)) addHood(pitch, H, which, detail, shot === 'flat');
+  else addShotArm(pitch, H, which, detail, shot as 'topspin' | 'deflector');
   // THE MUZZLE, as a named empty at the hood's LIP — `pathR` straight up from the axle in this
   // node's own frame, which becomes `bbMuzzleLocal(pitch, which)` once the node has turned.
   //
@@ -3469,8 +3469,9 @@ function buildHoodNode(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail = 'hig
   return pitch;
 }
 
-/** the hood itself: the arc and its two cheeks (`buildHoodNode`) */
-function addHood(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail): void {
+/** the hood itself: the arc and its two cheeks (`buildHoodNode`), or a no spin launcher's counter
+ *  rollers between the same cheeks */
+function addHood(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, rollers = false): void {
   const halfW = H.elemR;
   // a cheek's lateral width is DERIVED, not chosen: the channel's half, less `BB_HOOD_SIDE_CLEAR`
   // from the side plate's inner face, less the hood. 0.07 in on EITHER head — 14-gauge sheet. The
@@ -3485,18 +3486,20 @@ function addHood(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWhee
   // PROJECTION there is no such path, because the element fills it.
   const armW = H.plateGap / 2 - BB_HOOD_SIDE_CLEAR - halfW;
   const armHubR = 0.75;
-  const thFeed = TH_EXIT + BB_HOOD_WRAP;
+  const roll = bbCounterRollers(H);
+  // the rollers stand further out than the arc, so their cheeks stop a little short of its tail
+  const thFeed = TH_EXIT + BB_HOOD_WRAP - (rollers ? 0.05 : 0);
 
   // THE ARC — one element diameter clear of the wheel, less the compression, and `BB_HOOD_T`
   // thick, which is what stands it proud of the plates at every elevation.
   // High breaks its edges (0.025); the cheeks are 0.07 sheet and keep square ones
   const hoodC = edgeFor(detail, 0.025);
-  const hoodGeo = framePart(`hood:${which}${hoodC > 0 ? `|c${hoodC}` : ''}`, () => [
-    arcBand(H.hoodR, H.hoodR + BB_HOOD_T, TH_EXIT, thFeed, halfW * 2, 0, hoodC),
-  ]);
-  const hood = new THREE.Mesh(hoodGeo, solidMat(TURRET_BARREL, 0.35, 0.55));
-  hood.name = 'bb-turret-hood';
-  pitch.add(cast(hood, 'dark'));
+  const hoodGeo = rollers
+    ? framePart(`hoodRollers:${which}|${detail}`, () => roll.at.map((th) => new THREE.CylinderGeometry(roll.r, roll.r, halfW * 2, roundSeg(detail, 10, 18)).translate(roll.R * Math.cos(th), 0, roll.R * Math.sin(th))))
+    : framePart(`hood:${which}${hoodC > 0 ? `|c${hoodC}` : ''}`, () => [arcBand(H.hoodR, H.hoodR + BB_HOOD_T, TH_EXIT, thFeed, halfW * 2, 0, hoodC)]);
+  const hood = new THREE.Mesh(hoodGeo, rollers ? solidMat(SWEEPER, 0.45, 0.2) : solidMat(TURRET_BARREL, 0.35, 0.55));
+  hood.name = rollers ? 'bb-shot-roller' : 'bb-turret-hood';
+  pitch.add(cast(hood, rollers ? 'rubber' : 'dark'));
 
   // THE TWO CHEEKS — see the header. One merged part per side; the key carries the side, because
   // the two are mirror images and a shared buffer would put both on one.
@@ -3508,8 +3511,8 @@ function addHood(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWhee
   // bracket between the plate and the wheel.
   for (const s of [1, -1] as const) {
     const y0 = s * (halfW + armW / 2);
-    const cheekGeo = framePart(`hoodCheek:${which}:${s}`, () => {
-      const rOut = H.hoodR + BB_HOOD_T;
+    const cheekGeo = framePart(`hoodCheek:${which}:${s}${rollers ? '|rollers' : ''}`, () => {
+      const rOut = rollers ? roll.R + roll.r * 0.6 : H.hoodR + BB_HOOD_T;
       const shape = new THREE.Shape();
       shape.absarc(0, 0, rOut, TH_EXIT, thFeed, false);
       shape.lineTo(0, 0);
@@ -3583,8 +3586,8 @@ function addFixedShooter(head: THREE.Group, axle: THREE.Group, H: BbHeadDims, wh
   // whole plate now, rear flat included, so there is no seam to draw and nothing to keep in step.
   // The genus-0 ruling is also why there are no bolt HOLES in it: a hole is a hole to the check
   // that caught the hood-shaped one, and the pilot is where `bb-turret-shaft` crosses the plate.
-  const sideGeo = framePart(`shooterSidePlate:${which}${ck(sideC)}${shot === 'backspin' ? '' : `|${shot}`}`, () => {
-    if (shot !== 'backspin') return [polyPlate(shotPlate(H, shot), BB_SHOOTER_PLATE_T, sideC)];
+  const sideGeo = framePart(`shooterSidePlate:${which}${ck(sideC)}${isHooded(shot) ? '' : `|${shot}`}`, () => {
+    if (!isHooded(shot)) return [polyPlate(shotPlate(H, shot), BB_SHOOTER_PLATE_T, sideC)];
     // ⚠️ HIGH DRAWS THE CORNERS AND NOTHING ELSE. Every constraint in `sidePlateR` is a straight
     // line, so the profile is the convex polygon through `sidePlateCorners` and the 480 samples Low
     // still takes all lie on its edges: about 1,900 triangles a plate for what is five corners.
@@ -3631,10 +3634,9 @@ function addFixedShooter(head: THREE.Group, axle: THREE.Group, H: BbHeadDims, wh
     axle.add(cast(plate, 'alu'));
   }
 
-  if (shot === 'topspin' || shot === 'flat') {
-    // both wheels ride the tilting arm (`addShotArm`); here is what it pivots in
-    axle.add(shooterBraces(H, which, detail), shotRod(H, which, detail));
-    if (shot === 'topspin') axle.add(shooterMotor(H, which, detail, 0));
+  if (shot === 'topspin') {
+    // the wheel rides the tilting arm (`addShotArm`); here is what it pivots in, the motor on the pivot
+    axle.add(shooterBraces(H, which, detail), shotRod(H, which, detail), shooterMotor(H, which, detail, 0));
     return;
   }
 
@@ -3834,24 +3836,31 @@ function beltParts(d: number, beltY: number, detail: BbWheelDetail): THREE.Buffe
 
 // ── THE SANDBOX SHOT STYLES (`spec.sandbox.shot`) ─────────────────────────────────────────────
 // Three other machines on the same head: the same turret plate, axle node and exit
-// (`bbMuzzleLocal`), so nothing in the sim or the poses knows. Structure only, on every tier; the
-// hardware on them is `renderKit.ts`'s. A standard robot is `backspin` and builds none of this.
+// (`bbMuzzleLocal`), so nothing in the sim or the poses knows. Structure only, on every tier; High's
+// machines are `renderKitShooter.ts`'s. A standard robot is `backspin` and builds none of this.
+//  · FLAT (no spin): the backspin machine, its hood three counter rollers instead of a sheet. They turn
+//    against the flywheel, so the element leaves with its spin taken off again.
+//  · TOPSPIN: the wheel is over and behind the element and a guide under it, both on an arm that tilts.
 //  · DEFLECTOR: the wheel throws straight up the feed's own axis; a flat plate over it, hinged in
 //    tall ears of the side plates, turns the element out. Its face stands at (90° + θ) / 2.
-//  · TOPSPIN: the wheel is over the element and a guide under it, both on an arm that tilts.
-//  · FLAT: two wheels lying in the shot's plane, one each side of the element, on a tilting plate.
 
-/** the topspin wheel's radius, and how far behind the exit lip it and the flat wheels stand */
-const BB_TOP_WHEEL_R = 1.1;
-const BB_TOP_WHEEL_X = -1;
-const BB_FLAT_WHEEL_X = -0.4;
-const BB_FLAT_WHEEL_W = 1;
+/** a head whose wheel is low in front and whose hood is behind and over it */
+const isHooded = (shot: SandboxShot): boolean => shot === 'backspin' || shot === 'flat';
 
-/** where a shot's moving wheel stands in the arm's frame (`x` along the shot at rest, `z` up) */
-export function bbShotWheel(H: BbHeadDims, shot: 'topspin' | 'flat'): { x: number; y: number; z: number } {
-  return shot === 'topspin'
-    ? { x: BB_TOP_WHEEL_X, y: 0, z: H.pathR + BB_TOP_WHEEL_R + H.elemR - BB_HOOD_COMPRESSION }
-    : { x: BB_FLAT_WHEEL_X, y: BB_FLYWHEEL_R + H.elemR - BB_HOOD_COMPRESSION, z: H.pathR };
+/** THE COUNTER ROLLERS, at rest: their radius, how far out they stand, and their angles about the
+ *  axle. Their near faces lie on `hoodR`, where a plain hood's sheet is. */
+export function bbCounterRollers(H: BbHeadDims): { r: number; R: number; at: number[] } {
+  const r = H.elemR * 0.2;
+  const R = H.hoodR + r;
+  const step = (2 * r + 0.05) / R;
+  return { r, R, at: [0, 1, 2].map((i) => Math.PI / 2 + (r + 0.04) / R + i * step) };
+}
+
+/** where the topspin wheel stands in the arm's frame (`x` along the shot at rest, `z` up): over the
+ *  element, pressing it by the hood's own compression, and a little behind the exit lip, so that at
+ *  full elevation it is at the back of the head and clears the turntable */
+export function bbTopWheel(H: BbHeadDims): { x: number; z: number } {
+  return { x: -1, z: H.pathR + BB_FLYWHEEL_R + H.elemR - BB_HOOD_COMPRESSION };
 }
 
 /**
@@ -3899,7 +3908,7 @@ function shotRod(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail): THREE.Mesh
 
 /** what a shot style tilts: the arm under the pitch node, or the deflector's plate, which the pitch
  *  node only names (`userData.deflector`) because it turns half as fast, about its own hinge */
-function addShotArm(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, shot: Exclude<SandboxShot, 'backspin'>): void {
+function addShotArm(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, shot: Exclude<SandboxShot, 'backspin' | 'flat'>): void {
   const c = edgeFor(detail, 0.025);
   const part = (to: THREE.Object3D, name: string, mat: THREE.Material, family: Parameters<typeof cast>[1], parts: () => THREE.BufferGeometry[]): THREE.Mesh => {
     const mesh = cast(new THREE.Mesh(framePart(`${shot}:${name}:${which}|${detail}`, parts), mat), family);
@@ -3919,42 +3928,30 @@ function addShotArm(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbW
     part(node, 'bb-deflector-pin', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [new THREE.CylinderGeometry(0.12, 0.12, H.tieSpan, roundSeg(detail, 8, 16))]);
     return;
   }
-  const w = bbShotWheel(H, shot);
+  const w = bbTopWheel(H);
   const armW = H.plateGap / 2 - BB_HOOD_SIDE_CLEAR - H.elemR;
   const guideZ = H.pathR - H.elemR - 0.03;
-  const cheeks = (pts: readonly (readonly [number, number])[]): THREE.BufferGeometry[] => ([1, -1] as const).map((s) => polyPlate(pts, armW, 0).translate(0, s > 0 ? H.elemR + armW : -H.elemR, 0));
-  const alu = solidMat(ALU, 0.4, 0.45);
-  const tyre = (r: number, width: number, y: number): THREE.Mesh => {
-    const mesh = new THREE.Mesh(wheelGeometry(r, width, roundSeg(detail, 14, 36)), solidMat(SWEEPER, 0.45, 0.2));
-    mesh.name = 'bb-turret-flywheel';
-    mesh.position.set(w.x, y, w.z);
-    pitch.add(cast(mesh, 'rubber'));
-    return mesh;
-  };
-  if (shot === 'topspin') {
-    part(pitch, 'bb-shot-arm', alu, 'alu', () => cheeks([[0.7, 1], [0.1, w.z - 0.2], [-0.5, w.z + 0.5], [-1.5, w.z + 0.5], [-1.8, w.z - 0.3], [-1.4, 1], [-0.6, -0.5], [0.6, -0.5]]));
-    part(pitch, 'bb-shot-guide', solidMat(TURRET_BARREL, 0.35, 0.55), 'dark', () => [chamferBoxAt(1.6, H.elemR * 2, 0.14, -0.3, 0, guideZ - 0.07, c)]);
-    tyre(BB_TOP_WHEEL_R, H.elemR, 0);
-    const beltY = H.plateGap / 2 + BB_SHOOTER_PLATE_T + BB_BELT_CLEAR + BB_BELT_W / 2;
-    const end = beltY + BB_BELT_W / 2 + 0.1;
-    part(pitch, 'bb-shot-hub', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [
-      new THREE.CylinderGeometry(0.5, 0.5, H.elemR + 0.06, roundSeg(detail, 12, 24)).translate(w.x, 0, w.z),
-      new THREE.CylinderGeometry(0.2, 0.2, end + H.elemR + 0.3, roundSeg(detail, 8, 16)).translate(w.x, (end - H.elemR - 0.3) / 2, w.z),
-      new THREE.CylinderGeometry(0.2, 0.2, end - H.plateGap / 2, roundSeg(detail, 8, 16)).translate(0, (end + H.plateGap / 2) / 2, 0),
-    ]);
-    // the motor is on the pivot, so the belt keeps its length at every tilt
-    const turn = Math.atan2(w.z, -w.x);
-    part(pitch, 'bb-turret-belt', solidMat(ALU_DK, 0.55, 0.3), 'belt', () => beltParts(Math.hypot(w.x, w.z), beltY, detail).map((g) => g.rotateY(turn)));
-    return;
-  }
-  part(pitch, 'bb-shot-arm', alu, 'alu', () => [
-    chamferBoxAt(2.2, 2 * (w.y + 0.85), 0.12, w.x, 0, guideZ - 0.06, c),
-    ...cheeks([[0.6, guideZ - 0.12], [-1, guideZ - 0.12], [-0.55, -0.5], [0.55, -0.5]]),
+  const cheeks: [number, number][] = [[0.8, 1.2], [0.05, guideZ + 1.6], [w.x + 0.75, w.z + 0.2], [w.x + 0.4, w.z + 0.6], [w.x - 0.5, w.z + 0.6], [w.x - 0.8, w.z - 0.4], [w.x - 0.3, guideZ + 1.4], [-1.5, guideZ + 0.2], [-0.6, -0.5], [0.6, -0.5]];
+  part(pitch, 'bb-shot-arm', solidMat(ALU, 0.4, 0.45), 'alu', () => ([1, -1] as const).map((s) => polyPlate(cheeks, armW, 0).translate(0, s > 0 ? H.elemR + armW : -H.elemR, 0)));
+  // the guide the element runs over, dropping away at the back where it comes in
+  part(pitch, 'bb-shot-guide', solidMat(TURRET_BARREL, 0.35, 0.55), 'dark', () => [
+    chamferBoxAt(1.7, H.elemR * 2, 0.14, -0.15, 0, guideZ - 0.07, c),
+    chamferBoxAt(0.62, H.elemR * 2, 0.14, -0.31, 0, -0.07, c).rotateY(-0.35).translate(-0.98, 0, guideZ),
   ]);
-  for (const s of [1, -1]) tyre(BB_FLYWHEEL_R, BB_FLAT_WHEEL_W, s * w.y).rotation.x = Math.PI / 2;
-  const spin = (r: number, len: number, z: number, n: number): THREE.BufferGeometry[] => [1, -1].map((s) => new THREE.CylinderGeometry(r, r, len, n).rotateX(Math.PI / 2).translate(w.x, s * w.y, z));
-  part(pitch, 'bb-shot-hub', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [...spin(0.5, BB_FLAT_WHEEL_W + 0.1, w.z, roundSeg(detail, 12, 24)), ...spin(0.2, 1, w.z - 0.8, roundSeg(detail, 8, 16))]);
-  part(pitch, 'bb-turret-motor', solidMat(MOTOR, 0.5, 0.4), 'dark', () => spin(BB_TURRET_MOTOR_R, 1.8, guideZ - 1.02, roundSeg(detail, 12, 28)));
+  const tyre = new THREE.Mesh(wheelGeometry(BB_FLYWHEEL_R, H.elemR, roundSeg(detail, 14, 36)), solidMat(SWEEPER, 0.45, 0.2));
+  tyre.name = 'bb-turret-flywheel';
+  tyre.position.set(w.x, 0, w.z);
+  pitch.add(cast(tyre, 'rubber'));
+  const beltY = H.plateGap / 2 + BB_SHOOTER_PLATE_T + BB_BELT_CLEAR + BB_BELT_W / 2;
+  const end = beltY + BB_BELT_W / 2 + 0.1;
+  part(pitch, 'bb-shot-hub', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [
+    new THREE.CylinderGeometry(0.5, 0.5, H.elemR + 0.06, roundSeg(detail, 12, 24)).translate(w.x, 0, w.z),
+    new THREE.CylinderGeometry(0.2, 0.2, end + H.elemR + 0.3, roundSeg(detail, 8, 16)).translate(w.x, (end - H.elemR - 0.3) / 2, w.z),
+    new THREE.CylinderGeometry(0.2, 0.2, end - H.plateGap / 2, roundSeg(detail, 8, 16)).translate(0, (end + H.plateGap / 2) / 2, 0),
+  ]);
+  // the motor is on the pivot, so the belt keeps its length at every tilt
+  const turn = Math.atan2(w.z, -w.x);
+  part(pitch, 'bb-turret-belt', solidMat(ALU_DK, 0.55, 0.3), 'belt', () => beltParts(Math.hypot(w.x, w.z), beltY, detail).map((g) => g.rotateY(turn)));
 }
 
 /** PUT A HEAD'S HOOD AT ELEVATION `p` (rad): the pitch node, and a deflector's plate at half the rate */
@@ -5542,7 +5539,7 @@ export function buildBiobuzzRobots(): BbRobots {
       const fixedPitch = entry.group.userData.fixedPitch as THREE.Object3D | undefined;
       if (fixedPitch) poseHood(fixedPitch, bbFixedPitch(r));
 
-      BAY?.held(entry.group, r.hopper);
+      BAY?.held(entry.group, r.hopper, dt);
 
       // THE CATAPULT'S ARM — one node, one rotation, off sim state alone (`dumpThrowPhase`).
       const dumpArm = entry.group.userData.dumpArm as THREE.Group | undefined;
