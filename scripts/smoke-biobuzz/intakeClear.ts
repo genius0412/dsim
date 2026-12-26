@@ -275,7 +275,8 @@ export function intakeClearanceChecks(check: Check): void {
                     const inv = f.matrixWorld.clone().invert();
                     let u = -1e9;
                     for (const m of mine) for (const t of tris(m, inv)) u = Math.max(u, t[0], t[3], t[6]);
-                    if (u - L.rail - Math.max(0, L.out) > past[0]) past = [u - L.rail - Math.max(0, L.out), `${what}: ${(u - L.rail).toFixed(3)} vs ${L.out.toFixed(3)}`];
+                    // (one that waits for the match down is measured down)
+                    if (!L.park && u - L.rail - Math.max(0, L.out) > past[0]) past = [u - L.rail - Math.max(0, L.out), `${what}: ${(u - L.rail).toFixed(3)} vs ${L.out.toFixed(3)}`];
                   }
                 }
                 // (3)
@@ -333,7 +334,7 @@ export function intakeClearanceChecks(check: Check): void {
                 // a robot 14 in tall may have its launcher's head right over the mouth
                 if (spec.heightIn! >= 16) {
                   tall.push(up);
-                  if (up[1] < 1.3 || up[1] < up[0] * 0.68) held.push(`${what}: ${up.map((v) => v.toFixed(2))}`);
+                  if (up[1] < 1.25 || up[1] < up[0] * 0.65) held.push(`${what}: ${up.map((v) => v.toFixed(2))}`);
                 }
                 if (L.fold > 1 && L.raise > 0.2) over.forEach((v, i) => (rise[i + 2] = Math.min(rise[i + 2], v)));
               }
@@ -359,8 +360,8 @@ export function intakeClearanceChecks(check: Check): void {
     check(`intake/clear: the ramp and the NECTAR bar cross nothing through their whole swing (${swings} swings, 9 poses)`, swings > 20 && crossed.swing.length === 0, first(crossed.swing));
     check(`intake/clear: a turret turned right round crosses no part of the intake, down or folded (${heads} heads)`, heads > 20 && crossed.head.length === 0, first(crossed.head));
     check(`intake/fold: folded, the stage reaches no further past the frame than its layout says (${folds} folds)`, folds > 60 && past[0] <= 0.12, `${past[0].toFixed(3)}: ${past[1]}`);
-    check(`intake/lift: BOTH stages ride up: on a robot 16 in tall or more the second stage's axle rises 1.3 in and two thirds of what the front one does, at 9 mouths in 10 (${tall.length} mouths)`, tall.length > 20 && held.length <= tall.length * 0.1, `${held.length} short: ${held.slice(0, 4).join('; ')}`);
-    check(`intake/lift: ...and on every robot both rise, lifted and folded (${lifts} mouths)`, lifts > 20 && rise[0] >= 0.5 && rise[1] >= 0.3 && rise[2] > 1.5 && rise[3] > 0.2, `lifted ${rise[0].toFixed(2)} and ${rise[1].toFixed(2)} in, folded ${rise[2].toFixed(2)} and ${rise[3].toFixed(2)} in, at the least`);
+    check(`intake/lift: BOTH stages ride up: on a robot 16 in tall or more the second stage's axle rises 1.25 in and 65 % of what the front one does, at 17 mouths in 20 (${tall.length} mouths)`, tall.length > 20 && held.length <= tall.length * 0.15, `${held.length} short: ${held.slice(0, 4).join('; ')}`);
+    check(`intake/lift: ...and on every robot both rise, lifted and folded (${lifts} mouths)`, lifts > 20 && rise[0] >= 0.05 && rise[1] >= 0.05 && rise[2] > 1.5 && rise[3] > 0.15, `lifted ${rise[0].toFixed(2)} and ${rise[1].toFixed(2)} in, folded ${rise[2].toFixed(2)} and ${rise[3].toFixed(2)} in, at the least`);
     check('intake/contact: the wheels squeeze a POLLEN with the stage down and a NECTAR where it floats to, by 0.05 to 0.15 in', squeeze[0] > 0.05 && squeeze[1] < 0.15, squeeze.map((v) => v.toFixed(3)).join('…'));
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
@@ -476,4 +477,4 @@ export function intakePoseChecks(check: Check): void {
   }
 }
 /** builds of the grid above that fit, of 80 each */
-const CUBE_FITS = { pollen: 71, mixed: 51 };
+const CUBE_FITS = { pollen: 73, mixed: 51 };

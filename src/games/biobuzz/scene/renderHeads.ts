@@ -64,7 +64,7 @@ import {
   MOTOR,
   motorCan,
   paint,
-  plainRing,
+  lidRing,
   plateExtrude,
   roundSeg,
   solidMat,
@@ -159,9 +159,10 @@ export function bbGuideFace(H: BbHeadDims, gap: number, top: number, n: number):
   })];
 }
 
-/** an outline's corners `[x, z, radius]` rounded in `n` steps, for the plates */
-export function eased(o: readonly (readonly [number, number, number])[], n = 2): HeadPt[] {
+/** an outline's corners `[x, z, radius]` rounded in `n0` steps, for the plates (a small one in half as many) */
+export function eased(o: readonly (readonly [number, number, number])[], n0 = 2): HeadPt[] {
   return o.flatMap(([x, z, r], i): HeadPt[] => {
+    const n = r < 0.65 ? Math.ceil(n0 / 2) : n0;
     if (r < 0.1) return [[x, z]];
     const at = (q: readonly [number, number, number]): HeadPt => {
       const l = Math.hypot(q[0] - x, q[1] - z);
@@ -196,9 +197,9 @@ export function bbHeadPlate(_H: BbHeadDims, sites: readonly HeadPt[], n: number,
     [m - R, b, 0.7], [f, b, 0.3], [f, t, 0.42],
     ...(shot === 'flat'
       ? [[-1.3, t, 0.7], [-1.75, b + 0.45, 0.7], [w, b + 0.45, 0.35], [w, top, 0.6]] as const
-      : [[-0.9, t, 0.9], [w, top > 1.3 ? 0.2 : -0.1, 1.1], [m + 1.05, top, 0.9]] as const),
+      : [[-1.3, t, 0.7], [w, top > 1.3 ? 0.2 : -0.1, 1.1], [m + 1.05, top, 0.9]] as const),
     [m - R, top, 0.9],
-  ], Math.max(2, Math.round(n / 5)));
+  ], Math.max(2, Math.round(n / 7)));
 }
 
 /** THE TURNTABLE's outline in plan: a disc on the bearing, brought forward under the side plates */
@@ -270,7 +271,7 @@ export function motorMesh(part: HeadPart, to: THREE.Object3D, H: BbHeadDims, [x,
 /** THE CROSS-MEMBER between the side plates, in front, under the shot: one folded sheet up from `z0`, bolted through
  *  the plates at `BB_TURRET_BRACES`' first `ends` places */
 export function addBraces(axle: THREE.Object3D, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, z0 = -1, ends = 2): void {
-  const n = roundSeg(detail, 6, 12);
+  const n = roundSeg(detail, 4, 12);
   part(axle, 'bb-turret-brace', plateMat(), 'alu', () => [
     polyPlate([[1.66, z0 - 0.3], [1.98, z0], [1.98, 0.42], [1.7, 0.82], [1.56, 0.71], [1.8, 0.36], [1.8, z0 + 0.07], [1.54, z0 - 0.18]], H.plateGap + 0.04, 0).translate(0, H.plateGap / 2 + 0.02, 0),
     ...BB_TURRET_BRACES.slice(0, ends).flatMap((s) => [1, -1].map((q) => crossBar(0.17, -0.12, 0.12, Math.cos(s.th) * s.r, Math.sin(s.th) * s.r, n).translate(0, q * (H.tieSpan / 2 - 0.08), 0))),
@@ -399,7 +400,7 @@ export function buildTurret(spec: RobotSpec, mountPos: BbMountPos, which: 0 | 1 
   part(group, 'bb-turret-ring', solidMat(BRIGHT, 0.35, 0.65), 'alu', () => {
     const [h, c, n] = [BB_TURRET_RING_H, edgeFor(detail, 0.04), 60];
     if (c > 0) return [chamferRing(bore, ringR, h * 0.55, c, n), chamferRing(bore, ringR - 0.16, h, 0.001, n)];
-    return [plainRing(bore, ringR, h, 14)];
+    return [lidRing(bore, ringR, h, 14)];
   }, ringR.toFixed(4));
   const head = new THREE.Group();
   head.name = 'bb-turret-head';

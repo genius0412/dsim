@@ -82,19 +82,19 @@ const ROLLER_DRIVE = 0.5;
  */
 function carriage(pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, print: string): void {
   const { r, R, at } = bbCounterRollers(H);
-  const n = roundSeg(detail, 8, 18);
+  const [n, m] = [roundSeg(detail, 8, 18), roundSeg(detail, 6, 18)];
   const pos = at.map((th): HeadPt => [R * Math.cos(th), R * Math.sin(th)]);
   pos.forEach(([x, z], i) => {
     // (High's turn, `shotWheels`: three ribs along each say so. One faces the wheel at rest)
-    const m = part(pitch, 'bb-shot-roller', solidMat(BB_ROLLER_COLOR, 0.7, 0), 'rubber', () => bbSleeves(H, H.elemR).flatMap(([a, b]) => (detail === 'low' ? [crossBar(r, a, b, 0, 0, n)] : [
+    const roller = part(pitch, 'bb-shot-roller', solidMat(BB_ROLLER_COLOR, 0.7, 0), 'rubber', () => bbSleeves(H, H.elemR).flatMap(([a, b]) => (detail === 'low' ? [crossBar(r, a, b, 0, 0, n)] : [
       crossBar(r - 0.04, a, b, 0, 0, n),
-      ...[0, 1, 2].map((k) => new THREE.BoxGeometry(0.12, b - a, 0.14).translate(0.06 - r, (a + b) / 2, 0).rotateY((k * 2 * Math.PI) / 3 - at[i])),
+      ...[0, 1, 2].map((k) => new THREE.BoxGeometry(0.12, b - a, 0.14).translate(0.075 - r, (a + b) / 2, 0).rotateY((k * 2 * Math.PI) / 3 - at[i])),
     ])), `${i}`);
-    m.position.set(x, 0, z);
+    roller.position.set(x, 0, z);
   });
   // the shafts, out to the pulleys on one side and just proud of the plate on the other
   const [y0, y1] = [H.plateGap / 2 + BB_SHOOTER_PLATE_T + 0.1, H.plateGap / 2 + BB_SHOOTER_PLATE_T + 0.28];
-  part(pitch, 'bb-shot-axles', plateMat(), 'steel', () => pos.flatMap(([x, z]) => [
+  part(pitch, 'bb-shot-axles', plateMat(), 'steel', () => pos.flatMap(([x, z]) => detail === 'low' ? [crossBar(BB_ROLLER_SHAFT, -y1 - 0.24, H.plateGap / 2 + 0.2, x, z, m)] : [
     crossBar(BB_ROLLER_SHAFT, -H.elemR, H.elemR, x, z, 6),
     crossBar(0.13, -y1 - 0.24, -H.elemR, x, z, n),
     crossBar(0.13, H.elemR, H.plateGap / 2 + 0.2, x, z, n),
@@ -104,8 +104,8 @@ function carriage(pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbW
     const [u, mid] = [at[1], pos[1]];
     const s = (ROLLER_DRIVE + ROLLER_PULLEY) / R;
     return [
-      band(hull(pos.flatMap(([x, z]) => disc(x, z, ROLLER_PULLEY, n))), y1, y1 + 0.16),
-      ...pos.map(([x, z]) => paint(crossBar(ROLLER_PULLEY - 0.06, -y1 - 0.2, -y1, x, z, n), BRIGHT)),
+      band(hull(pos.flatMap(([x, z]) => disc(x, z, ROLLER_PULLEY, m))), y1, y1 + 0.16),
+      ...pos.map(([x, z]) => paint(crossBar(ROLLER_PULLEY - 0.06, -y1 - 0.2, -y1 - 0.05, x, z, m), BRIGHT)),
       // the crossed belt: each strand leaves one pulley on its inside of the other
       ...[1, -1].map((q) => {
         const c = q * Math.sqrt(1 - s * s);
@@ -116,13 +116,13 @@ function carriage(pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbW
         return band(hull([[a[0] + e * N[0], a[1] + e * N[1]], [a[0] - e * N[0], a[1] - e * N[1]], [b[0] + e * N[0], b[1] + e * N[1]], [b[0] - e * N[0], b[1] - e * N[1]]]), q > 0 ? y0 : y0 + 0.08, q > 0 ? y0 + 0.05 : y0 + 0.13);
       }),
       paint(crossBar(ROLLER_DRIVE + 0.04, -y0 - 0.13, -y0, 0, 0, n), '#14171b'),
-      paint(crossBar(ROLLER_DRIVE - 0.1, -y0 - 0.18, -y0 + 0.02, 0, 0, n), BRIGHT),
-      paint(crossBar(ROLLER_PULLEY + 0.03, -y0 - 0.13, -y0, ...mid, n), '#14171b'),
+      paint(crossBar(ROLLER_DRIVE - 0.1, -y0 - 0.18, -y0 - 0.05, 0, 0, m), BRIGHT),
+      paint(crossBar(ROLLER_PULLEY + 0.03, -y0 - 0.13, -y0, ...mid, m), '#14171b'),
     ];
   });
   const armW = H.plateGap / 2 - BB_HOOD_SIDE_CLEAR - H.elemR;
   bbPrinted(part(pitch, 'bb-turret-hood-cheek', solidMat(print), 'nylon', () => {
-    const arm = hull([...disc(0, 0, 0.62, n), ...pos.flatMap(([x, z]) => disc(x, z, r + 0.1, n))]);
+    const arm = hull([...disc(0, 0, 0.62, m), ...pos.flatMap(([x, z]) => disc(x, z, r + 0.1, n))]);
     return ([1, -1] as const).map((s) => polyPlate(arm, armW, 0).translate(0, s > 0 ? H.elemR + armW : -H.elemR, 0));
   }), print, 'bb-turret-hood-cheek');
 }

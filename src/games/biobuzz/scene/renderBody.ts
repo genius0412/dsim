@@ -188,7 +188,7 @@ const ARCH_GAP = 0.2;
 const ARCH_LIP = 0.13;
 const ARCH_DEEP = 0.5;
 /** how deep a turret's bore is drawn (less on a low body, whose intake wheels turn just under it) */
-const WELL = 0.5;
+const WELL = 0.3;
 
 export const bodyKey = (spec: RobotSpec): string => (spec.imported ? bbSpecKey(spec) : bbShapeKey(spec));
 
@@ -362,7 +362,7 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
 export function bbSidePanel(spec: RobotSpec, detail: BbWheelDetail): { outline: BbPt[]; arches: BbArch[] } {
   const hl = spec.length / 2;
   const [z0, z1] = BB_SIDE_PLATE_Z;
-  const arches = bbArches(spec, detail === 'low' ? 6 : 16);
+  const arches = bbArches(spec, detail === 'low' ? 5 : 14);
   const [f, r] = bbRakes(spec);
   const seg = detail === 'low' ? 1 : 4;
   const top: BbPt[] = [
@@ -554,7 +554,7 @@ function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
 function shoulderParts(spec: RobotSpec): THREE.BufferGeometry[] {
   const lay = bbBodyLayout(spec);
   if (!lay.box) return [];
-  const [P, Q] = [bodyPlan(lay, 0), bodyPlan(lay, BB_SHOULDER - 0.03)];
+  const [P, Q] = [bodyPlan(lay, 0), bodyPlan(lay, BB_SHOULDER - 0.05)];
   const [z0, z1] = [lay.box.z1 - BB_SHOULDER, lay.box.z1 - 0.03];
   const t = lay.tube;
   return P.flatMap((a, i): THREE.BufferGeometry[] => {
@@ -597,7 +597,7 @@ function markParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     else if (zt - zb > 0.4) {
       const m = (B.y0 + B.y1) / 2;
       const [w0, w1] = [0.4, 0.8].map((q) => q * ((B.y1 - B.y0) / 2 - 0.8));
-      for (const Q of slot(lay, s, [[m - w0, zb], [m + w0, zb], [m + w1, zt], [m - w1, zt]])) out.push(panel(Q, 'x', s, x + s * 0.06, 0.1, edgeFor(detail, 0.02)));
+      for (const Q of slot(lay, s, [[m - w0, zb], [m + w0, zb], [m + w1, zt], [m - w1, zt]])) out.push(panel(Q, 'x', s, x + s * 0.06, 0.055, edgeFor(detail, 0.02)));
     }
   }
   return out;
@@ -638,7 +638,8 @@ function trimParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     run([x1, y1], [x0, y1], 0, [...door('left'), ...(t && t.y1 > B.y1 - 0.2 ? [[t.x0, t.x1] as const] : [])]);
     run([x0, y1], [x0, y0], 1, t && t.x0 < B.x0 + 0.2 ? [[t.y0, t.y1]] : []);
   }
-  for (const a of bbSidePanel(spec, detail).arches) {
+  const { arches } = bbSidePanel(spec, detail);
+  for (const a of arches) {
     const P = a.over;
     // the same curve a lip's thickness in, met square at the feet
     const cx = (P[0][0] + P[P.length - 1][0]) / 2;
@@ -657,7 +658,8 @@ function trimParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
         const [p, q, u, v] = [P[i], P[i + 1], off[i], off[i + 1]];
         const face = quad([p[0], yo, p[1]], [q[0], yo, q[1]], [v[0], yo, v[1]], [u[0], yo, u[1]]);
         const under = quad([u[0], yo, u[1]], [v[0], yo, v[1]], [v[0], yi, v[1]], [u[0], yi, u[1]]);
-        for (const T of [face, under]) tris.push(...(s > 0 ? T : [T[0], T[2], T[1], T[3], T[5], T[4]]));
+        // (Low's four arches a side do without the underside, which no camera is low enough to see)
+        for (const T of detail === 'low' && arches.length > 2 ? [face] : [face, under]) tris.push(...(s > 0 ? T : [T[0], T[2], T[1], T[3], T[5], T[4]]));
       }
       out.push(facets(tris));
     }
@@ -794,10 +796,11 @@ export function buildBody(spec: RobotSpec, detail: BbWheelDetail, fill: string, 
 export function bbDeckMark(spec: RobotSpec): { apex: number; base: number; half: number; cy: number } | null {
   const [, x1, z] = bbMarkDeck(spec);
   const [len, half] = [0.8, 1.2];
-  const apex = x1 - 0.2;
-  const base = apex - len;
   const lay = bbBodyLayout(spec);
   const { box: B, run } = lay;
+  // (the upper body's top stands in from its faces by the shoulder)
+  const apex = x1 - 0.2 - (B ? BB_SHOULDER : 0);
+  const base = apex - len;
   const lim = (B ? Math.min(B.y1, -B.y0) - run[0] : spec.width / 2) - 0.2 - half;
   // (a turret's head turns over the panel out to its table's corners)
   const swept = Math.max(...[0, 1].slice(0, Math.max(1, lay.discs.length)).map((i) => Math.hypot(bbHead(i as 0 | 1).plateFrontX, bbHead(i as 0 | 1).plateHalfW)));

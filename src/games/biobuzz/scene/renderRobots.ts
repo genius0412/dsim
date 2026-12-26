@@ -372,6 +372,16 @@ export function plainRing(rIn: number, rOut: number, h: number, seg: number): TH
   shape.holes.push(bore);
   return new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: seg });
 }
+/** the same with no underside, for one that lies flat on a panel */
+export function lidRing(rIn: number, rOut: number, h: number, seg: number): THREE.BufferGeometry {
+  const g = plainRing(rIn, rOut, h, seg);
+  const [p, idx] = [g.getAttribute('position'), [] as number[]];
+  for (let i = 0; i < p.count; i += 3) if (Math.max(p.getZ(i), p.getZ(i + 1), p.getZ(i + 2)) > 1e-6) idx.push(i, i + 1, i + 2);
+  g.setIndex(idx);
+  const out = g.toNonIndexed();
+  g.dispose();
+  return out;
+}
 /** a bored ring with its top edges broken (`brokenRing`): High only */
 function chamferRing(rIn: number, rOut: number, h: number, c: number, seg: number): THREE.BufferGeometry {
   return KIT!.brokenRing(rIn, rOut, h, c, seg);
@@ -1814,7 +1824,7 @@ export function buildIntake(
       const F = L.feed;
       const t = node('transfer', L.px, L.pz, stage);
       add('transfer', () => F.map((y) => roundBar(STAGE2_R, 0.63, 10, 0, y, 0)), rubber, 'rubber', t);
-      printed('feedhubs', () => F.map((y) => roundBar(0.42, 0.72, detail === 'low' ? 6 : 14, 0, y, 0)), t).castShadow = false;
+      printed('feedhubs', () => F.map((y) => roundBar(0.42, 0.72, detail === 'low' ? 5 : 14, 0, y, 0)), t).castShadow = false;
       rollers.push({ hub: t, phase: 0 });
     }
     if (L.guard) printed('guard', () => [extrudeY(guardSection(L, 5), 2 * (L.half - Y_ARM[1]), 0).translate(-L.px, 0, -L.pz)], stage);
@@ -1822,7 +1832,7 @@ export function buildIntake(
     add('roller', () => L.wheels.filter((w) => !w.vec).map((w) => roundBar(L.r, w.w, 12, 0, w.y, 0)), rubber, 'rubber', roll);
     // on Low a vector wheel is an eight-sided tan drum between two printed discs
     if (!L.mixed) add('vectors', () => L.wheels.filter((w) => w.vec).map((w) => roundBar(L.r, w.w - 0.2, 8, 0, w.y, 0)), solidMat(TUBING, 0.8, 0), 'rubber', roll);
-    printed('hubs', () => L.wheels.map((w) => (w.vec ? roundBar(L.r - 0.12, w.w, 8, 0, w.y, 0) : roundBar(L.mixed ? 0.75 : 0.5, w.w + 0.08, 8, 0, w.y, 0))), roll).castShadow = false;
+    printed('hubs', () => L.wheels.map((w) => (w.vec ? roundBar(L.r - 0.12, w.w, 8, 0, w.y, 0) : roundBar(L.mixed ? 0.75 : 0.5, w.w + 0.08, detail === 'low' ? 6 : 8, 0, w.y, 0))), roll).castShadow = false;
     rollers.push({ hub: roll, phase: 0 });
     if (L.mid) {
       const M = L.mid;
@@ -2830,7 +2840,7 @@ export function buildBiobuzzRobots(): BbRobots {
           const was = entry!.float[i] ?? 0;
           entry!.float[i] = jumped ? want : Math.max(want, was + (want - was) * (1 - Math.exp(-dt / 0.06)));
           const [fold, lift] = stowAt(s.lay, up);
-          poseStage(s, fold, Math.max(lift, entry!.float[i]));
+          poseStage(s, fold, Math.max(s.lay.park && world.match.phase === 'pre' ? 0 : lift, entry!.float[i]));
           if (s.bar) {
             s.bar.node.rotation.y = s.bar.up + (s.bar.down - s.bar.up) * Math.max(down, up);
             s.bar.pinion.rotation.y = (-s.bar.node.rotation.y * BAR_GEAR) / BAR_PINION;

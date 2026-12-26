@@ -17,7 +17,7 @@ import {
   bbUpperDeckZ,
 } from '../config';
 import { BB_ARM_IN, BB_ARM_T, BB_TUBES_REACH, bbIntakeRoller, bbTubes, type BbIntakeRoller } from '../intakeWheels';
-import { bbIntakeKindOf, bbLauncherOf, bbNectarRejectOf, bbRampOnEdge } from '../mechs';
+import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbNectarRejectOf, bbRampOnEdge } from '../mechs';
 import { bbMouthFrame, type BbEdge } from '../mounts';
 import { bbBodyRun, bbChassisKeepOuts } from '../parts';
 import { bbMouths } from '../robot';
@@ -110,6 +110,8 @@ export interface BbIntakeLay extends BbIntakeRoller {
   mid: { x: number; z: number; r: number } | null;
   /** two mouths or two turret heads on this robot: High spends fewer triangles on each */
   plain: boolean;
+  /** it stays down before the match: ridden up, with no room to fold, it would stand out of the 18 in cube */
+  park: boolean;
   /** the flat bar across the front, of a POLLEN-only intake: its front face, underside and top */
   bar: { x: number; z0: number; z1: number } | null;
   /** the steel rod that ties the two arms behind the guard */
@@ -261,6 +263,7 @@ function stagePoints(L: BbIntakeLay): Pt[] {
     p.push([L.ax + (L.r + 0.18) * Math.cos(a), L.az + (L.r + 0.18) * Math.sin(a)]);
   }
   if (L.mid) p.push(...ring(L.mid.x, L.mid.z, L.mid.r, 16));
+  if (L.rod) p.push(...ring(...L.rod, 0.14, 8));
   if (L.bar) p.push([L.bar.x, L.bar.z0], [L.bar.x, L.bar.z1]);
   if (L.side) for (const s of [-1, 1]) for (const z of [BB_SIDE_ROLLER_Z - BB_SIDE_ROLLER_H / 2, BB3_MOUTH_SLOT_Z]) p.push([L.tip + BB_SIDE_ROLLER_OUT + s * BB_SIDE_ROLLER_R, z]);
   if (L.swing === 'bar') p.push(...ring(L.tip + BAR_PAST_TIP, BAR_Z, BAR_R, 8));
@@ -303,8 +306,12 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
     const [dx, dy] = [k.cx - f.ox, k.cy - f.oy];
     return { u: dx * c + dy * s, v: dy * c - dx * s, r: k.r ?? 0, hu: k.r ? 0 : c ? k.hx! : k.hy!, hv: k.r ? 0 : c ? k.hy! : k.hx!, z0, z1 };
   };
-  const over = bbChassisKeepOuts(spec).map((k) => (k.what === 'turretRing' ? box({ ...k, r: k.r! + 0.4 }, k.z0 - 0.3, k.z1) : box(k, k.z0, k.z1)));
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
+  // (a fixed shooter's plinth has corners past its ring, and a turret at a corner has the panel's lobe round it)
+  const ringAir = (k: { cx: number; cy: number }): number => (launcher.kind === 'fixed' ? 0.6 : Math.min(Math.abs(k.cx), Math.abs(k.cy)) > 1 ? 0.2 : 0.1);
+  const over = bbChassisKeepOuts(spec).map((k) => (k.what === 'turretRing' ? box({ ...k, r: k.r! + ringAir(k) }, k.z0 - 0.3, k.z1) : box(k, k.z0, k.z1)));
+  // the dark of a turret's bore, which hangs a little under the panel
+  if (bbIsTurreted(launcher)) for (const k of bbChassisKeepOuts(spec)) if (k.what === 'turretRing') over.push(box({ cx: k.cx, cy: k.cy, r: 2.25 }, k.z0 - 0.12 - Math.max(0.1, Math.min(0.3, k.z0 - 7)), k.z0));
   if (launcher.kind === 'dumper')
     for (const k of bbMechEnvelopes(spec, 99).filter((e) => e.what === 'dumper')) {
       // ...a dumper's bucket, which hangs under its shaft, and the two posts that hold the shaft
@@ -312,7 +319,8 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
       const [x, y] = [Math.sign(k.cx), Math.sign(k.cy)];
       const span = 0.86 * (x ? spec.width : spec.length) / 2 - 0.1;
       const back = Math.abs(x ? k.cx : k.cy) - (x ? k.hx! : k.hy!) + BB3_DUMPER_SHAFT_R;
-      for (const v of [span, -span]) over.push(box({ cx: x ? x * back : v, cy: x ? v : y * back, hx: x ? 1.15 : 0.15, hy: x ? 0.15 : 1.15 }, BB_DECK_Z, 7 + lift));
+      // (each stands on the top panel, on a foot 3 in long)
+      for (const v of [span, -span]) for (const [l, z0, z1] of [[1.55, BB_DECK_Z - 0.1, BB_DECK_Z + 0.9], [1.15, BB_DECK_Z + 0.9, 7]]) over.push(box({ cx: x ? x * back : v, cy: x ? v : y * back, hx: x ? l : 0.15, hy: x ? 0.15 : l }, z0 + lift, z1 + lift));
     }
   const hits = (u0: number, u1: number, v0: number, v1: number, z0: number, z1: number, air = 0.08): boolean =>
     over.some((k) => {
@@ -342,8 +350,11 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
     feed, swing, side,
     plain: bbMouths(spec).length > 1 || launcher.kind === 'twinturret',
     rx: tip - BB_RAMP_PIVOT_BACK, rz: BB_RAMP_PIVOT_Z,
-    fold: 0, out: 0, lift: MAX_FLOAT, lean: 0,
+    fold: 0, out: 0, lift: MAX_FLOAT, lean: 0, park: false,
   };
+
+  // (under a low robot's launcher the rod that ties the arms has no room behind the guard, and goes over its front)
+  if (L.rod && hits(L.rod[0] - 0.14, L.rod[0] + 0.14, -half, half, L.rod[1] - 0.14, L.rod[1] + 0.14)) L.rod = [ax + (roll.r + 0.42) * Math.cos(rad(62)), roll.z + (roll.r + 0.42) * Math.sin(rad(62))];
 
   // HOW FAR IT FOLDS: up until it is behind the frame's face, or as near as it gets with nothing in the
   // way. What is across the mouth meets the body's front; an arm meets its corner, which is cut further back
@@ -367,38 +378,45 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const raked = end && bbRakes(spec)[m.edge === 'front' ? 0 : 1];
   const low = (u: number): number => BB_DECK_Z - (raked ? (Math.max(0, u - rail + BB_RAKE_X) * BB_RAKE_Z) / BB_RAKE_X : 0);
   const [k0, k1] = [half - Y_LINK[1], half - Y_BELT_IN[0]].sort((a, b) => a - b);
-  const hubAt = (p: StagePose): boolean => {
-    const [u, w] = hingeAt(L, p);
+  /** a link's hub, and half way back along it */
+  const linkAt = (p: StagePose, k: number): boolean => {
+    const h = hingeAt(L, p);
+    const [u, w] = [L.lx + (h[0] - L.lx) * k, L.lz + (h[1] - L.lz) * k];
     return [1, -1].some((q) => hits(u - LINK_HUB_R, u + LINK_HUB_R, q > 0 ? k0 : -k1, q > 0 ? k1 : -k0, w - LINK_HUB_R, w + LINK_HUB_R, 0));
   };
   const DOWN: StagePose = { link: 0, tip: 0 };
   const wheelP = L.feed ? ring(px, pz, STAGE2_R, 16) : [];
   const [v0, v1] = [half - Y_ARM[1], half - Y_ARM[0]];
   /** what each part of the carriage is across the mouth */
-  const bands: { P: readonly Pt[]; arm: boolean; at: readonly (readonly [number, number])[] }[] = [
-    { P: wideP, arm: false, at: [[-v0, v0]] },
-    { P: armP, arm: true, at: [[v0, v1], [-v1, -v0]] },
-    { P: wheelP, arm: false, at: (L.feed ?? []).map((y) => [y - 0.32, y + 0.32] as const) },
+  const bands: { P: readonly Pt[]; arm: boolean; at: readonly (readonly [number, number])[]; skip: Set<number> }[] = [
+    { P: wideP, arm: false, at: [[-v0, v0]], skip: new Set() },
+    { P: armP, arm: true, at: [[v0, v1], [-v1, -v0]], skip: new Set() },
+    { P: wheelP, arm: false, at: (L.feed ?? []).map((y) => [y - 0.32, y + 0.32] as const), skip: new Set() },
   ];
+  const touches = ({ P, arm, at }: (typeof bands)[number], [x, z]: Pt, p: StagePose): boolean => {
+    const [u, w] = stageAt(L, x, z, p);
+    if (P !== wheelP && w < low(u) + 0.1 && ((u < rail - 0.1 && z > w) || (u < rail + 0.08 && x > Math.max(u, rail + 0.08)))) return true;
+    // (a wheel stands nearer the body's face, down, than an arm may come to it)
+    if (P === wheelP ? w > BB_DECK_Z + 0.2 && w < z1 && rail - u > 2.72 : inBody(u, w, arm)) return true;
+    return at.some(([a, b]) => hits(u, u, a, b, w, w));
+  };
   const blocked = (p: StagePose): boolean =>
-    // (a hub already inside a post's box stands beside the post)
-    (hubAt(p) && !hubAt(DOWN)) ||
+    // (a link already inside a post's box stands beside the post)
+    [1, 0.5].some((k) => linkAt(p, k) && !linkAt(DOWN, k)) ||
     (ramp !== null && ([...pts, ...wheelP].some(([x, z]) => within(ramp, stageAt(L, x, z, p))) || ramp.some(([x, z]) => within(shell, stageFrom(L, x, z, p))))) ||
-    bands.some(({ P, arm, at }) => P.some(([x, z]) => {
-      if (P !== wheelP && Math.hypot(x - px, z - pz) < 0.9) return false;
-      const [u, w] = stageAt(L, x, z, p);
-      if (w < low(u) + 0.1 && u < rail - 0.1 && z > w) return true;
-      if (P !== wheelP && inBody(u, w, arm)) return true;
-      return at.some(([a, b]) => hits(u, u, a, b, w, w));
-    }));
+    bands.some((b) => b.P.some((q, i) => !b.skip.has(i) && touches(b, q, p)));
+  // (round the hinge an arm is let into what holds it: what is in the way there already, down, is not looked at)
+  for (const b of bands) if (b.P !== wheelP) b.P.forEach((q, i) => void (Math.hypot(q[0] - px, q[1] - pz) < 0.9 && touches(b, q, DOWN) && b.skip.add(i)));
   const front = (p: StagePose): number => Math.max(...pts.map(([x, z]) => stageAt(L, x, z, p)[0])) - rail;
   L.out = front(DOWN);
   if (bare) return L;
   // ...with the links up as far as that leaves room for. Of the places its fixed end can stand, the one that
   // lifts both stages the furthest, and of those the one that folds the furthest in
   const pose = (): Pick<BbIntakeLay, 'fold' | 'out' | 'raise' | 'float' | 'tilt' | 'lift' | 'lx' | 'lz'> => ({ fold: 0, out: front(DOWN), raise: L.raise, float: L.float, tilt: L.tilt, lift: L.lift, lx: L.lx, lz: L.lz });
-  // what is left of the 18 in cube on this side
-  const room = (18 - (end ? spec.length : spec.width)) / bbMouths(spec).filter((q) => (q.edge === 'front' || q.edge === 'back') === end).length;
+  // what is left of the 18 in cube on this side: half of it where there is a mouth across from it, but all where the
+  // launcher stands over this one, for the other then folds right in
+  const two = bbMouths(spec).some((q) => q !== m && q.edge !== m.edge && (q.edge === 'front' || q.edge === 'back') === end);
+  const room = 0.015 + (18 - (end ? spec.length : spec.width)) / (two && launcher.mount !== m.edge ? 2 : 1);
   let best = { ...pose(), score: -1 };
   for (const up of LINK_UP) {
     Object.assign(L, linkBack(up));
@@ -426,7 +444,9 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
       const score = Math.min(1, (stageAt(L, ax, L.az, stagePose(L, 0, L.lift))[1] - L.az) / ROLLER_RISE) + Math.min(1, (hingeAt(L, stagePose(L, 0, L.lift))[1] - pz) / STAGE2_RISE);
       if (score > got.score + 0.02) got = { ...pose(), score };
     }
-    if (got.score < best.score + (best.score < 0 ? 0 : -0.05)) continue;
+    const fits = best.score > 0 && best.out <= room;
+    // (a place that folds it into the 18 in cube is worth some lift)
+    if (got.score < best.score - (best.score < 0 ? 0 : fits ? 0.05 : 0.35)) continue;
     const better = got.score > best.score + 0.05;
     Object.assign(L, { lift: got.lift, float: got.float, tilt: got.tilt });
     let mine: typeof best | null = null;
@@ -443,11 +463,14 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
       // (a lower raise lets the second stage down again: only where it folds much further in, or into the cube)
       if (!mine || (out < mine.out - 0.7 && raise > 0.4) || (out <= room && mine.out > room) || (mine.out > room && out < mine.out - 0.12)) mine = { ...pose(), fold, out, score: got.score };
     }
-    if (better || mine!.out < best.out - 0.12) best = mine!;
+    const [o, b] = [mine!.out, best.out];
+    if (best.score < 0 || (o <= room !== fits ? o <= room || got.score > best.score + 0.35 : better || (o < b - 0.12 && got.score > best.score - 0.05))) best = mine!;
   }
   const { score: _, ...at } = best;
   Object.assign(L, at);
-  L.out = Math.max(L.out, front(stagePose(L, ...stowAt(L, 1))));
+  const up = front(stagePose(L, ...stowAt(L, 1)));
+  L.park = L.fold === 0 && up > room && L.out <= room;
+  if (!L.park) L.out = Math.max(L.out, up);
   return L;
 }
 
