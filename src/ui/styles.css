@@ -477,9 +477,12 @@ button {
   animation: blink 1s steps(2) infinite;
 }
 
+/* ⚠️ THE INK FADES, NEVER `opacity`. An opacity animation gives the text a layer of its own, and an
+   iPhone kept the old digits in it as the clock changed: several numbers on top of each other
+   (owner, 2026-12-26). A colour is painted with the text. Both users of this are --ds-red-ink. */
 @keyframes blink {
   50% {
-    opacity: 0.55;
+    color: color-mix(in srgb, var(--ds-red-ink) 55%, transparent);
   }
 }
 

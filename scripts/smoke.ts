@@ -59125,6 +59125,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       cs.includes('{!padOnly && (\n            <div className="ds-bind-col">\n              <h3>Keyboard</h3>') && phoneConf.includes("onSection('controller')") &&
         text('src/ui/Configure.tsx').includes("if (section === 'controller' && !phone) section = 'controls';"));
   }
+  check('⚠️ clock: the last-ten blink fades the ink, never opacity (an iPhone left the old digits up)',
+    /@keyframes blink \{\n  50% \{\n    color: [^}]*\}/.test(text('src/ui/styles.css')));
   check('save screen: the social links are Home’s own, not a copy',
     text('src/ui/PhoneScreens.tsx').includes('<SocialLinks />') && text('src/ui/HomeMenu.tsx').includes('<SocialLinks />'));
   check('⚠️ turn screen: a solo match waits under it, an online one never does',
