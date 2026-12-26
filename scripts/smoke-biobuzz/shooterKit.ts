@@ -5,6 +5,7 @@
  *  (2) the element's own path is clear, POLLEN and NECTAR, at every hood angle;
  *  (3) the motors in sight: two on a single shooter, turret or fixed, one a head on a twin, none on a
  *      deflector or a dumper, each beside or behind the wheel it drives and joined to it by a belt;
+ *      and no servo, gear or linkage on any head;
  *  (4) nothing that turns the turret shows: above the panel there is a ring, a table and the head;
  *  (5) no internals: no node of a robot is a battery, hub, drive motor, servo, wire or feed;
  *  (6) a counter-roller hood is short: it covers no more than 75 degrees of the wheel, however wide its travel is set.
@@ -150,10 +151,12 @@ export function shooterKitChecks(check: Check): void {
             poseHood(pitch, deg * DEG);
             g.updateMatrixWorld(true);
             const frame = axle.matrixWorld.clone().invert();
-            const up = trisOf([pitch], frame);
-            const still = trisOf([...axle.children.filter((o) => o !== pitch), ...head.children.filter((o) => o !== axle)], frame);
+            const leaf = pitch.userData.leaf as THREE.Object3D | undefined;
+            const up = trisOf(leaf ? [pitch, leaf] : [pitch], frame);
+            const still = trisOf([...axle.children.filter((o) => o !== pitch && o !== leaf), ...head.children.filter((o) => o !== axle)], frame);
             // (1) only what turns about the pivot may touch what holds it, and only at the pivot
             for (const c of cuts(up, still, (at) => Math.hypot(at[0], at[2]) < 0.8)) moving.push(`${label} ${deg}°: ${c}`);
+            if (leaf) for (const c of cuts(trisOf([pitch], frame), trisOf([leaf], frame), () => false)) moving.push(`${label} ${deg}°: ${c}`);
 
             // (2) the element: up the rotation axis, round the wheel, and away
             const R = H.elemR;
@@ -175,7 +178,7 @@ export function shooterKitChecks(check: Check): void {
                   const d = near(x, 0, z, T);
                   // the wheel, and what it presses the element against, squeeze it by their
                   // compression; nothing else reaches into it
-                  if (d < R - (tyre ? 0.36 : /^bb-(turret-(hood|guide|throat)|shot-(roller|guide))$/.test(S.names[i]) ? 0.3 : 0.06)) {
+                  if (d < R - (tyre ? 0.36 : /^bb-(turret-(hood|hood-leaf|guide|throat)|shot-(roller|guide))$/.test(S.names[i]) ? 0.3 : 0.06)) {
                     path.push(`${label} ${deg}°: ${S.names[i]} ${(R - d).toFixed(2)} into it at ${x.toFixed(1)}, ${z.toFixed(1)}`);
                     break;
                   }
@@ -193,6 +196,7 @@ export function shooterKitChecks(check: Check): void {
     const loose: string[] = [];
     const drive: string[] = [];
     const inside: string[] = [];
+    const tilt: string[] = [];
     const seen = new Map<string, number>();
     let [builds, motors] = [0, 0];
     for (const detail of ['low', 'high'] as const)
@@ -220,9 +224,10 @@ export function shooterKitChecks(check: Check): void {
             }
             // (4) nothing outside the turntable's own ring above the panel, and nothing that turns it
             const head = root.userData.head as THREE.Object3D | undefined;
+            root.traverse((o) => void (/servo|gear|pinion|sector|horn|rod\b|linkage/i.test(o.name) && tilt.push(`${label}: ${o.name}`)));
             if (root.name !== 'bb-turret' || !head) return;
             root.traverse((o) => {
-              if (/servo|gear|kit:(race|base|turret-pinion)/.test(o.name) && !/hood-pinion/.test(o.name)) drive.push(`${label}: ${o.name}`);
+              if (/kit:(race|base)/.test(o.name)) drive.push(`${label}: ${o.name}`);
               if (!(o as THREE.Mesh).isMesh) return;
               for (let q: THREE.Object3D | null = o; q; q = q.parent) if (q === head) return;
               if (o.name === 'bb-turret-ring') return;
@@ -236,6 +241,7 @@ export function shooterKitChecks(check: Check): void {
     check(`robot/motors: the only motors drawn drive a flywheel: two on a single shooter, turret or fixed, one a head on a twin, none on a deflector or a dumper (${builds} builds, ${motors} motors)`, wrong.length === 0 && builds === 60 && motors === 80, `${motors}; ${wrong.slice(0, 6).join('; ')}`);
     check('robot/motors: ...and each is within a belt of its wheel, with the belt drawn', loose.length === 0, loose.slice(0, 6).join('; '));
     check('robot/turret: nothing that turns the turret is drawn: over the top panel there is a plain ring, and what turns on it', drive.length === 0, [...new Set(drive)].slice(0, 6).join('; '));
+    check('robot/shooter: no head of any style, tier or launcher shows a servo, a gear or a linkage: a slot says its hood moves (owner, 2026-12-26)', tilt.length === 0, [...new Set(tilt)].slice(0, 6).join('; '));
     check('robot/internals: no robot carries a battery, hub, drive motor, servo, wire or feed in its drawing', inside.length === 0, [...new Set(inside)].slice(0, 6).join('; '));
 
     // (6)

@@ -25,7 +25,7 @@ const DEG = Math.PI / 180;
 const STEP = 0.1;
 /** what guides the element, by style */
 const GUIDE: Record<SandboxShot, RegExp> = {
-  backspin: /^bb-turret-(hood|guide|throat)$/,
+  backspin: /^bb-turret-(hood|hood-leaf|guide)$/,
   flat: /^bb-(turret-(guide|throat)|shot-roller)$/,
   topspin: /^bb-shot-guide$/,
   deflector: /^bb-defl-(plate|rib|chute)$/,
@@ -69,7 +69,7 @@ export function hoodChecks(check: Check): void {
   const hadDoc = 'document' in globalThis;
   const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
   if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
-  const mk = (shot: SandboxShot, kind: string): RobotSpec => coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, sandbox: { shot }, bbMech: { launcher: { kind, mount: kind === 'fixed' ? 'back' : 'left', mount2: 'right', hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper' } } } as RobotSpec);
+  const mk = (shot: SandboxShot, kind: string): RobotSpec => coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, sandbox: { shot, ...(shot === 'flat' ? { hood: { min: 30, max: 80 } } : {}) }, bbMech: { launcher: { kind, mount: kind === 'fixed' ? 'back' : 'left', mount2: 'right', hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper' } } } as RobotSpec);
   const bad: Record<'gap' | 'slack' | 'step' | 'tube' | 'exit' | 'axle' | 'touch' | 'box', string[]> = { touch: [], box: [], gap: [], slack: [], step: [], tube: [], exit: [], axle: [] };
   const seen: string[] = [];
   let poses = 0;
@@ -116,7 +116,7 @@ export function hoodChecks(check: Check): void {
 
               // (3) what is in the element's way
               for (const [i, n] of nearest(T, way, /^(?!bb-(turret-(flywheel|belt)$))/, R).entries()) {
-                const guide = GUIDE[shot].test(n.name) || /^bb-turret-(hood|throat)$/.test(n.name);
+                const guide = GUIDE[shot].test(n.name) || /^bb-turret-(hood|hood-leaf|throat)$/.test(n.name);
                 const into = R - n.d;
                 if (guide) most.into = Math.max(most.into, into);
                 if (into > (guide ? (shot === 'deflector' ? 0.12 * (R / 1.4) : LIMIT.into) : 0.02)) bad.tube.push(`${label}: ${n.name} ${into.toFixed(2)} into it at ${way[i].map((v) => v.toFixed(1))}`);
@@ -226,12 +226,11 @@ export function hoodChecks(check: Check): void {
                 most.box = [Math.max(most.box[0], open / all), Math.max(most.box[1], out / rim)];
                 for (const s of [1, -1]) {
                   const arm = round(/^bb-shot-arm$/, w.x, w.z, s, 0.5);
-                  // (High's motor comes out through its plain cheek)
-                  const root = round(/^bb-shot-arm$/, 0, 0, s, detail === 'high' ? 1 : 0.6);
+                  const root = round(/^bb-shot-arm$/, 0, 0, s, 0.6);
                   const side = round(/^bb-turret-side-plate$/, 0, 0, s, 1.05);
                   const [a, b] = [ends(/^bb-shot-hub$/, w.x, w.z, s), ends(/^bb-(shot-hub|turret-shaft)$/, 0, 0, s)];
                   if (arm.ways < 12 || a < arm.y1) bad.axle.push(`${label}: its axle reaches ${a.toFixed(2)}, the plate ${arm.y1.toFixed(2)}, ${arm.ways}/12 round it`);
-                  if (root.ways < (detail === 'high' ? 7 : 12) || side.ways < 8 || b < side.y1) bad.axle.push(`${label}: the pivot reaches ${b.toFixed(2)}, the fixed plate ${side.y1.toFixed(2)}, ${root.ways} and ${side.ways}/12 round it`);
+                  if (root.ways < 12 || side.ways < 8 || b < side.y1) bad.axle.push(`${label}: the pivot reaches ${b.toFixed(2)}, the fixed plate ${side.y1.toFixed(2)}, ${root.ways} and ${side.ways}/12 round it`);
                   if (Math.abs(side.foot - BB_SIDE_PLATE_BOTTOM_Z) > 0.02 || arm.y1 > side.y0) bad.axle.push(`${label}: the fixed plate's foot is at ${side.foot.toFixed(2)}`);
                 }
               }
