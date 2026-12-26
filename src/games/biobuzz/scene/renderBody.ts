@@ -247,26 +247,33 @@ export function bbRakes(spec: RobotSpec): [boolean, boolean] {
   ) as [boolean, boolean];
 }
 
+/** the shortest body whose lower panel has room for a full plate and its wheels: only the sandbox goes under it */
+const SIGN_LONG = 9.95;
 /** IS THE ROBOT SIGN ON THE UPPER BODY? Where both its sides are flat and big enough; else it is between
- *  the wheels. */
-export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number; high: boolean } {
+ *  the wheels. `k` is its size: a full one (R401) on every robot a match allows, smaller on a sandbox body too
+ *  short to carry one without hiding its wheels. */
+export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number; high: boolean; k: number } {
   const { box: B, run: [f, r], tube } = bbBodyLayout(spec);
-  const low = { x: 0, y: spec.width / 2, z: 2.35, high: false };
+  // (between the wheels: what leaves 1.4 in of each arch beside it)
+  const low = { x: 0, y: spec.width / 2, z: 2.35, high: false, k: spec.length < SIGN_LONG ? (spec.length / 2 - 2.2) / (BB_SIGN_W / 2) : 1 };
   if (!B || bbMouths(spec).some((m) => m.edge === 'left' || m.edge === 'right')) return low;
   const [v0, v1] = [BB_DECK_Z + BB_SPLIT_H, B.z1 - BB_SHOULDER];
-  if (v1 - v0 < BB_SIGN_H + 0.28) return low;
-  // as near the middle as it fits: a short robot's front facets leave it more room further down
-  const [z0, z9] = [v0 + BB_SIGN_H / 2 + 0.1, (v0 + v1) / 2];
-  for (let z = z9; z > z0 - 0.1; z = z > z0 ? Math.max(z0, z - 0.1) : -1) {
-    // between the facets at the sign's own top corners
-    const k = Math.max(0, (z + BB_SIGN_H / 2 + 0.05 - BB_BODY_TOE) / (v1 - BB_BODY_TOE));
-    let [x0, x1] = [B.x0 + r * k + 0.1, B.x1 - f * k - 0.1];
-    if (tube && (tube.y1 > B.y1 - 0.3 || tube.y0 < B.y0 + 0.3)) {
-      if (tube.x0 + tube.x1 < x0 + x1) x0 = Math.max(x0, tube.x1 + 0.25);
-      else x1 = Math.min(x1, tube.x0 - 0.25);
+  for (const k of spec.length < SIGN_LONG ? [1, 0.85, 0.7, 0.58, 0.46] : [1]) {
+    const [w, h] = [k * BB_SIGN_W, k * BB_SIGN_H];
+    if (v1 - v0 < h + 0.28 * k) continue;
+    // as near the middle as it fits: a short robot's front facets leave it more room further down
+    const [z0, z9] = [v0 + h / 2 + 0.1, (v0 + v1) / 2];
+    for (let z = z9; z > z0 - 0.1; z = z > z0 ? Math.max(z0, z - 0.1) : -1) {
+      // between the facets at the sign's own top corners
+      const u = Math.max(0, (z + h / 2 + 0.05 - BB_BODY_TOE) / (v1 - BB_BODY_TOE));
+      let [x0, x1] = [B.x0 + r * u + 0.1, B.x1 - f * u - 0.1];
+      if (tube && (tube.y1 > B.y1 - 0.3 || tube.y0 < B.y0 + 0.3)) {
+        if (tube.x0 + tube.x1 < x0 + x1) x0 = Math.max(x0, tube.x1 + 0.25);
+        else x1 = Math.min(x1, tube.x0 - 0.25);
+      }
+      if (x1 - x0 < w) continue;
+      return { x: Math.max(x0 + w / 2, Math.min(x1 - w / 2, (B.x0 + B.x1) / 2)), y: Math.min(B.y1, -B.y0), z, high: true, k };
     }
-    if (x1 - x0 < BB_SIGN_W) continue;
-    return { x: Math.max(x0 + BB_SIGN_W / 2, Math.min(x1 - BB_SIGN_W / 2, (B.x0 + B.x1) / 2)), y: Math.min(B.y1, -B.y0), z, high: true };
   }
   return low;
 }
@@ -289,7 +296,9 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
     dt === 'swerve' ? [1, -1].map((s) => ({ x: s * (hl - BB_POD_INSET), r: k * (BB_POD_WHEEL_R + 0.1) }))
     : dt === 'xdrive' ? [1, -1].map((s) => ({ x: s * (hl - BB_XDRIVE_INSET_X), r: k * BB_WHEEL_PARTS.omni.r }))
     : axleXs(spec).map((x) => ({ x, r: k * BB_WHEEL_PARTS[wheelKindOf(dt)].r }));
-  const low = !bbSignPlace(spec).high;
+  const sign = bbSignPlace(spec);
+  const low = !sign.high;
+  const land = sign.k * (BB_SIGN_W / 2) + BB_SIGN_LAND_HALF - BB_SIGN_W / 2;
   // a butterfly's inboard set, which is drawn up off the tiles
   if (dt === 'butterfly') for (const s of [1, -1]) {
     const t = butterflyTraction(spec, s);
@@ -298,10 +307,10 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
   const rakes = bbRakes(spec);
   // from the front back; two that meet, or leave only a sliver of panel between them, are one opening
   const groups: { x: number; r: number }[][] = [];
-  // (the sign's own panel covers what is inboard)
+  // (the sign's own panel covers what is inboard, and parts the front ones from the rear)
   for (const w of at.filter((q, i) => !low || (Math.abs(q.x) >= 1 && i < 4 && (dt !== 'butterfly' || i < 2))).sort((p, q) => q.x - p.x)) {
     const last = groups.at(-1)?.at(-1);
-    if (last && last.x - last.r - (w.x + w.r) < 2 * ARCH_GAP + 0.5) groups.at(-1)!.push(w);
+    if (last && !(low && last.x * w.x < 0) && last.x - last.r - (w.x + w.r) < 2 * ARCH_GAP + 0.5) groups.at(-1)!.push(w);
     else groups.push([w]);
   }
   return groups.flatMap((G) => {
@@ -324,7 +333,7 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
     const ends = ([1, -1] as const).filter((s) => G.some((w) => s * w.x > 1 && s * w.x > hl - 4.5));
     for (const s of ends) {
       P = clipPoly(P, -s, 0, -(hl - 0.42));
-      if (low) P = clipPoly(P, s, 0, BB_SIGN_LAND_HALF);
+      if (low) P = clipPoly(P, s, 0, land);
       if (rakes[s > 0 ? 0 : 1]) {
         const a: BbPt = [s * (hl - BB_RAKE_X), z1];
         const b: BbPt = [s * hl, z1 - BB_RAKE_Z];

@@ -3952,7 +3952,7 @@ function sandboxHeadChecks(check: Check): void {
           }
           // turning: a wheel under the element carries its top forward, one over it its bottom
           for (const w of (g.userData.shotWheels ?? []) as ShotWheel[]) {
-            if (w.way !== (shot === 'topspin' ? -1 : 1)) wheels.push(`${label}: ${w.node.name} turns the wrong way`);
+            if (w.way !== (shot === 'topspin' || w.node.name === 'bb-shot-roller' ? -1 : 1)) wheels.push(`${label}: ${w.node.name} turns the wrong way`);
           }
           disposeRobotGroup(g);
         }

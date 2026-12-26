@@ -448,6 +448,8 @@ function framePart(key: string, build: () => THREE.BufferGeometry[]): THREE.Buff
   // its bare rim, a swerve pod as one fork plate. It has cost two rounds of owner feedback, both
   // times on a build whose whole point was the piece that vanished. Normalizing here makes the
   // mistake unmakeable instead of leaving each caller to remember.
+  // (a part a build has none of is an empty one: `mergeGeometries` throws at an empty list)
+  if (!built.length) built.push(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)).setAttribute('normal', new THREE.Float32BufferAttribute([], 3)));
   const parts = built.map((p) => (p.index ? p.toNonIndexed() : p));
   const merged = mergeGeometries(parts, false) ?? parts[0];
   for (const p of new Set([...built, ...parts])) if (p !== merged) p.dispose();
@@ -744,18 +746,23 @@ function axleXs(spec: RobotSpec): number[] {
   // mecanum: a tank's 96 mm Hogback is 0.157 in smaller in the radius and sits that much further
   // out, which is where a real six-wheel drop-centre puts it
   const end = spec.length / 2 - BB_WHEEL_PARTS[wheelKindOf(spec.drivetrain)].r - 0.7;
-  if (spec.drivetrain === 'tank') return [end, 0, -end];
+  // (a tank too short for three wheels a side has two)
+  if (spec.drivetrain === 'tank' && end > 1.5 * BB_TRACTION.r) return [end, 0, -end];
   return [end, -end];
 }
 
-/** HOW MUCH SMALLER A SANDBOX ROBOT'S OWN WHEEL IS DRAWN (`sandbox.wheelMm`) than the drivetrain's real part. A bigger
- *  one is drawn at the part's size, which is as big as fits under the low deck; a swerve's at half of it or more, for
- *  its fork stands on the pod's own ring */
+/** HOW MUCH SMALLER THAN THE DRIVETRAIN'S REAL PART A WHEEL IS DRAWN: a sandbox robot's own size
+ *  (`sandbox.wheelMm`), and on a short chassis what leaves two on one side clear of each other. A bigger one is
+ *  drawn at the part's size, which is as big as fits under the low deck; a swerve's at half of it or more, for its
+ *  fork stands on the pod's own ring */
 export function driveWheelScale(spec: RobotSpec): number {
+  if (spec.imported) return 1;
+  const swerve = spec.drivetrain === 'swerve';
+  const r = swerve ? BB_POD_WHEEL_R : BB_WHEEL_PARTS[wheelKindOf(spec.drivetrain)].r;
+  const xs = axleXs(spec);
+  const room = swerve ? 1 : spec.drivetrain === 'xdrive' ? (spec.length / 2 - BB_XDRIVE_INSET_X - 0.05) / BB_XDRIVE_REACH : ((xs[0] - xs[1]) / 2 - 0.06) / r;
   const mm = spec.sandbox?.wheelMm;
-  if (mm === undefined || spec.imported) return 1;
-  const r = spec.drivetrain === 'swerve' ? BB_POD_WHEEL_R : BB_WHEEL_PARTS[wheelKindOf(spec.drivetrain)].r;
-  return Math.max(spec.drivetrain === 'swerve' ? 0.5 : 0.2, Math.min(1, mm / 50.8 / r));
+  return Math.max(swerve ? 0.5 : 0.2, Math.min(1, room, mm === undefined ? 1 : mm / 50.8 / r));
 }
 
 /**
@@ -2209,12 +2216,14 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
     // that is flat and big enough, else on the chassis's between the wheels (`bbSignPlace`)
     sign.position.set(at.x, side * (at.y + 0.05), at.z);
     sign.quaternion.copy(bbRobotSignOrientation(side));
+    sign.scale.setScalar(at.k);
     group.add(tag(sign, 'vinyl'));
     if (plateGeo && plateMat) {
       const plate = new THREE.Mesh(plateGeo, plateMat);
       plate.name = `robot:${id}:plate:${where}`;
       plate.position.set(at.x, side * (at.y + 0.05 + 0.02), at.z);
       plate.quaternion.copy(bbRobotSignOrientation(side));
+      plate.scale.setScalar(at.k);
       group.add(tag(plate, cosm.plate === 'bold' ? 'fill' : 'alu'));
     }
   }

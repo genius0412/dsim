@@ -217,18 +217,18 @@ export function closedBodyChecks(check: Check): void {
       if (a !== b || !a.startsWith('alu')) metal.push(`${detail}: ${a} | ${b}`);
       if (color(undefined, 'robot:frame:inside') !== color('lime', 'robot:frame:inside')) metal.push(`${detail}: the inside`);
       for (const intakeMount of ['front', 'side', 'frontback'] as const)
-        for (const [length, width, heightIn] of [[10, 10, 14], [13.5, 14.5, 14], [15, 17, 16], [18, 18, 18]] as const)
+        for (const [length, width, heightIn] of [[8, 8, 14], [8, 18, 12], [10, 10, 14], [13.5, 14.5, 14], [15, 17, 16], [18, 18, 18]] as const)
           for (const lift of [null, 'left']) {
             const spec = mk({ intakeMount, length, width, heightIn, bbMech: { ...BB_DEFAULT_SPEC.bbMech, lift: lift ? { kind: 'vslide', mount: lift } : null } });
             const s = bbSignPlace(spec);
             const parts = body(spec, detail);
             // its four corners and its middle lie on one panel, at the depth the plate is mounted at
             const mouth = bbMouths(spec).some((m) => m.edge === 'left' || m.edge === 'right');
-            const h = s.high ? BB_SIGN_H / 2 : 0.9;
+            const h = s.high ? (s.k * BB_SIGN_H) / 2 : 0.9;
             for (const side of [1, -1] as const) {
               signs++;
               const at = [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([i, j]) => {
-                const hit = new THREE.Raycaster(new THREE.Vector3(s.x + (i * BB_SIGN_W) / 2.02, side * 30, s.z + j * h), new THREE.Vector3(0, -side, 0)).intersectObjects(parts)[0];
+                const hit = new THREE.Raycaster(new THREE.Vector3(s.x + (i * s.k * BB_SIGN_W) / 2.02, side * 30, s.z + j * h), new THREE.Vector3(0, -side, 0)).intersectObjects(parts)[0];
                 return hit ? Math.abs(hit.point.y) : -1;
               });
               if (Math.max(...at) - Math.min(...at) > 0.02 || Math.abs(at[0] - s.y) > 0.02) sign.push(`${detail} ${intakeMount}${mouth ? ' (side mouth)' : ''} ${length}x${width}x${heightIn} ${lift ?? ''}: ${at.map((d) => d.toFixed(2))} vs ${s.y.toFixed(2)}`);

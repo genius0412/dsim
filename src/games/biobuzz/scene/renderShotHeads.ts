@@ -311,11 +311,18 @@ export function deflectorChute(H: BbHeadDims, z0: number, t: number, seg: number
 
 /** the thickness of a deflector's cheek, and its inner face off the middle past the element */
 const CHEEK = { t: 0.2, off: 0.11 } as const;
-/** ONE OF ITS CHEEKS, head frame, CCW: a broad solid plate from the table up to a round boss at the hinge */
+/** ONE OF ITS CHEEKS, head frame, CCW: a long foot on the table and one arm swept up off the back of it, the same
+ *  width all the way, to a round boss at the hinge */
 export function bbDeflectorCheek(H: BbHeadDims, z0: number, n: number): HeadPt[] {
   const k = H.elemR / 1.4;
   const h = bbDeflectorHinge(H);
-  return hull([[-2.15 * k, z0], [1.75 * k, z0], [1.75 * k, z0 + 0.4], [1.5 * k, z0 + 0.75], [-2.15 * k, z0 + 1.2], ...disc(h.x + H.axleX, h.z + BB_TURRET_AXLE_Z - BB_DECK_Z, 0.5, n)]);
+  const [x, z] = [h.x + H.axleX, h.z + BB_TURRET_AXLE_Z - BB_DECK_Z];
+  const q = 0.55;
+  const m = Math.max(2, Math.round(n / 4));
+  return eased([
+    [-2.15 * k, z0, 0.15], [1.85 * k, z0, 0.1], [1.85 * k, z0 + 0.5, 0.45], [-0.55 * k, z0 + 0.72, 1.5],
+    [x + q, z - 0.7, 0.6], [x + q, z + q, 0.5], [x - q, z + q, 0.5], [x - q - 0.1, z - 1, 0.8], [-2.15 * k, z0 + 1.5, 0.9],
+  ], m);
 }
 /** where the pushrod is pinned to the plate's back, off its hinge along and out of it (on a POLLEN head) */
 const ROD_PIN = [-1.15, 0.42] as const;
@@ -350,7 +357,7 @@ function deflector(head: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: H
     const rib: HeadPt[] = [[x0 + 0.15, 0.19], [x1 - 0.1, 0.19], [0.35 * k, 0.5], [ROD_PIN[0] * k - 0.25, 0.5]];
     return [
       chamferBoxAt(x1 - x0, w, 0.12, (x0 + x1) / 2, 0, 0.14, c),
-      ...[1, -1].map((s) => chamferBoxAt(x1 - x0, 0.08, 0.34, (x0 + x1) / 2, s * (H.elemR - 0.04), -0.09, 0)),
+      ...[1, -1].map((s) => polyPlate([[x0, 0.08], [x0 + 0.5, -0.26], [x1 - 0.9, -0.26], [x1, 0.08]], 0.08, 0).translate(0, s * (H.elemR - 0.04) + 0.04, 0)),
       chamferBoxAt(lip, w, 0.12, lip / 2, 0, 0, c).rotateY(-0.7).translate(x1 - 0.03, 0, 0.14),
       ...[1, -1].map((s) => polyPlate(rib, 0.12, 0).translate(0, s * 0.26 + 0.06, 0)),
     ];

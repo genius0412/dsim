@@ -135,9 +135,13 @@ export function dressRobot(group: THREE.Group, spec: RobotSpec, id: number): voi
   const heads = group.children.filter((o) => o.name === 'bb-turret' || o.name === 'bb-fixed-shooter');
   heads.forEach((t, i) => held.push(heldSite(t.userData.head as THREE.Object3D, launcher.kind === 'twinturret' ? (i ? 'nectar' : 'pollen') : 'next', 1, () => [0, 0, 1])));
   group.userData.shotWheels = heads.flatMap((t) => {
-    const w = t.getObjectByName('bb-turret-flywheel');
-    // over the element it turns the other way
-    return w ? [{ node: w, way: (spec.sandbox?.shot === 'topspin' ? -1 : 1) as 1 | -1 }] : [];
+    const list: ShotWheel[] = [];
+    // a wheel over the element turns against one under it: a topspin's, and a no spin's counter rollers
+    t.traverse((o) => {
+      const roller = o.name === 'bb-shot-roller';
+      if (roller || o.name === 'bb-turret-flywheel') list.push({ node: o, way: roller || spec.sandbox?.shot === 'topspin' ? -1 : 1 });
+    });
+    return list;
   });
   const arm = group.userData.dumpArm as THREE.Object3D | undefined;
   if (arm) held.push(heldSite(arm, 'all', 4, arm.userData.seat as HeldSite['at']));
