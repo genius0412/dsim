@@ -263,8 +263,8 @@ export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number;
   return { x: Math.max(x0 + BB_SIGN_W / 2, Math.min(x1 - BB_SIGN_W / 2, (B.x0 + B.x1) / 2)), y: Math.min(B.y1, -B.y0), z, high: true };
 }
 
-/** how low an end's lip comes over the wheels, the fender's lower */
-export const bbEndLip = (rake: boolean): number => (rake ? BB_DECK_Z - BB_RAKE_Z - 0.75 : BB_DECK_Z - 1.3);
+/** how low an end's lip comes over the wheels: lower on a fender, and over a swerve's smaller wheels */
+export const bbEndLip = (spec: RobotSpec, rake: boolean): number => (rake ? BB_DECK_Z - BB_RAKE_Z - 0.75 : BB_DECK_Z - (spec.drivetrain === 'swerve' ? 1.85 : 1.3));
 
 export interface BbArch {
   /** the opening, clockwise from its foot nearest the rear: up, over and down again */
@@ -306,7 +306,7 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
     const i = P.reduce((b, p, k) => (p[1] < z0 + 1e-6 && (P[b][1] > z0 + 1e-6 || p[0] > P[b][0]) ? k : b), 0);
     const over = [...P.slice(i), ...P.slice(0, i)];
     // next to an end there is no post down to the floor in front of the wheel: the panel stops at the lip
-    const lip = bbEndLip(rakes[s > 0 ? 0 : 1]);
+    const lip = bbEndLip(spec, rakes[s > 0 ? 0 : 1]);
     if (Math.abs(x) > 1 && hl - Math.abs(over[s > 0 ? 0 : over.length - 1][0]) < 1) {
       if (s < 0) over.reverse();
       const k = over.findIndex((p) => p[1] > lip + 0.05);
@@ -445,7 +445,7 @@ function chassisParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeome
     const open = mouths.some((m) => m.edge === end);
     const top = rakes[s > 0 ? 0 : 1] ? z1 - BB_RAKE_Z : z1;
     // the wheels are in sight from behind and in front: a lip over each, and a closed end's middle between
-    const lip = bbEndLip(rakes[s > 0 ? 0 : 1]);
+    const lip = bbEndLip(spec, rakes[s > 0 ? 0 : 1]);
     const w = lay.wall + 0.05;
     const seg = detail === 'low' ? 1 : 5;
     const P: BbPt[] = open ? [] : filletPoly([[-y, lip], [-w, lip], [-w, z0], [w, z0], [w, lip], [y, lip], [y, top], [-y, top]], 0.45, seg);

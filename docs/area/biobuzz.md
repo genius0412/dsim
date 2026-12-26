@@ -1824,8 +1824,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     mirrored the warm room as bronze), and `Finish.satin` scatters a stated share as diffuse (the twin's metalness is
     1 − satin) and keeps 15 % of the room's colour in its image-based light (`BB_SATIN`). The table still says
     metalness 0 or 1. Anodised aluminium and extrusion 0.6, steel 0.5; Extreme only, no draw call or texture.
-  - **Cost** (visible triangles, before → after 2026-12-26). High: Pollinator @HP@, Forager @HF@, Skimmer
-    @HK@, Sniper @HS@. Low: @LP@, @LF@, @LK@, @LS@.
+  - **Cost** (visible triangles, before → after 2026-12-26). High: Pollinator 40,297 → 22,426, Forager 40,225 → 22,029, Skimmer
+    36,107 → 18,087, Sniper 46,153 → 29,041. Low: 12,024 → 6,046, 7,125 → 6,085, 12,438 → 5,271, 13,011 → 7,757.
     `robot/budget` holds a High robot to 32,000 and its body to 12,500, 35,000 with two turrets; `robot/lod` pins Low.
 - ⚠️ **THE HIGH KIT: WHAT HIGH ADDS** (`scene/renderKit.ts`, a lazy chunk, THE KIT below). High, Ultra and Extreme are
   Low's robot, dressed: broken edges and rounder curves (`ROBOT_LOD`), the panels' screws and the wheels' bearings
