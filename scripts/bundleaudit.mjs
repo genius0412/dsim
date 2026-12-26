@@ -599,7 +599,7 @@ const BASELINE = {
   // the settling line that opens it.
   main: { gzip: 1111.3 * 1000 },
   // 2026-12-26: NEW, MEASURED: the winter decor's components. Its stylesheet is a lazy file beside it (2 KB), and the
-  // boot screen's half is in `index.html` (+3.5 KB). `main` grew 0.67 KB for the loader and the wiring, inside
+  // boot screen's half is in `index.html` (+4.3 KB). `main` grew 0.67 KB for the loader and the wiring, inside
   // the tolerance, so its baseline stays.
   winter: { gzip: 0.73 * 1000 },
   // `@discord/embedded-app-sdk` behind `watchDiscordParticipants`'s dynamic import —

@@ -2595,7 +2595,7 @@ export function App() {
         page={popup ? 'modes' : screen}
         scrollPage={scrollPage}
         popup={popup}
-        decor={winter && (stageView || screen === 'home') ? <winter.WinterLights menu /> : null}
+        decor={winter && screen === 'home' ? <winter.WinterLights menu /> : null}
       >
       {authEnabled && <AccountSync onUser={onSyncUser} onLoad={onSyncLoad} seed={onSyncSeed} />}
       {/* THE BLOCKING GATES, NESTED RATHER THAN STACKED. A brand-new account trips both

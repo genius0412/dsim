@@ -141,7 +141,7 @@ export function AppShell({
   /** the Play popup that is up (`POPUPS` in App), if any: with `page` and `scrollPage` it is what
    *  clears a failed page, since a popup changes the content and neither of those */
   popup?: string;
-  /** the winter lights over Home and Play (`Winter.tsx`): fixed, behind the bar and the page's content */
+  /** the winter lights over Home (`Winter.tsx`): fixed, behind the bar and the page's content */
   decor?: ReactNode;
 }) {
   const lanOn = useLanEnabled();

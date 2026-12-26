@@ -30,7 +30,8 @@ function useSharedClock(ref: React.RefObject<HTMLElement>): void {
 
 /**
  * Snow and the drift, filling the box it is in. `ground` is what it lies on: the dark stage, or the
- * themed page (`shell`), whose light theme has its own colours. `menu` is Home and Play.
+ * themed page (`shell`), whose light theme has its own colours. `menu` is Home and Play. Over the menu
+ * stage there is snow alone: a painted drift in front of the 3D hall reads as a sticker on it.
  */
 export function WinterScene({ ground, menu = false, lights = false }: { ground: 'stage' | 'shell'; menu?: boolean; lights?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -39,7 +40,7 @@ export function WinterScene({ ground, menu = false, lights = false }: { ground: 
     <div ref={ref} className={`wx${ground === 'shell' ? ' shell' : ''}${menu ? ' menu' : ''}`} aria-hidden="true">
       <i />
       <i />
-      <div className="wx-drift" />
+      {!(menu && ground === 'stage') && <div className="wx-drift" />}
       <i />
       <i />
       {lights && <WinterLights />}

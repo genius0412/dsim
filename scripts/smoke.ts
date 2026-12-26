@@ -20413,9 +20413,15 @@ const recordDrive: CommandSource = (tick) => {
     /\.wx i,\s*:root\[data-winter\] \.wx-wire b \{\s*animation: none;/.test(still) && /reduced-motion: reduce\)[\s\S]*wx-card \{\s*animation: none;/.test(sheet));
   check('winter decor: only transform, translate and opacity are animated',
     [...boot.matchAll(/@keyframes [\w-]+ \{((?:[^{}]*\{[^{}]*\})*)/g)].every((m) => [...m[1].matchAll(/([\w-]+):/g)].every((d) => ['transform', 'translate', 'opacity'].includes(d[1]))));
-  const markup = (x: string): string => x.replace(/className=/g, 'class=').replace(/ aria-hidden="true"/g, '').replace(/<(i|b) \/>/g, '<$1></$1>').replace(/\s+/g, '');
+  const markup = (x: string): string => x.replace(/className=/g, 'class=').replace(/ aria-hidden="true"/g, '').replace(/<(i|b) \/>/g, '<$1></$1>').replace(/\s+/g, '').replace(/\{!\([^)]*\)&&/g, '');
   check('winter decor: the boot screen and the app draw the same scene',
     ['<i></i><i></i><divclass="wx-drift"', '<b></b><b></b><b></b>'].every((x) => markup(html).includes(x) && markup(ui).includes(x)));
+  // a tile narrower than the window shows the same group of flakes side by side; the first layer is dust
+  const tiles = [...block(boot, ':root[data-winter] .wx').matchAll(/<svg xmlns='[^']+' width='(\d+)' height='(\d+)'/g)].slice(0, 4).map((m) => [Number(m[1]), Number(m[2])]);
+  check('winter decor: the snow never repeats inside a 1920x1080 window (its dust aside), and no two layers share a tile size',
+    tiles.length === 4 && tiles.slice(1).every(([w, h]) => w > 1920 && h > 1080) && new Set(tiles.flat()).size === 8, tiles.join(' | '));
+  check('winter decor: over the menu stage there is no drift, and the lights are on Home alone (Play has caps on its panels)',
+    ui.includes("{!(menu && ground === 'stage') && <div className=\"wx-drift\" />}") && app.includes("decor={winter && screen === 'home' ?") && /\.ds-setup-picker, \.ds-play-modes[^{]*::before \{/.test(sheet));
   check('winter decor: its chunk is lazy and optional, and nothing imports it statically',
     kit.includes("loadOptionalChunk('Winter', () => import('./Winter'))") && !/^import (?!type).*'\.\/Winter'/m.test(app + kit + readFileSync('src/ui/GameView.tsx', 'utf8')));
   check('winter decor: Configure has the switch, in season only, and it writes through setWinter',

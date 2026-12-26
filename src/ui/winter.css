@@ -27,13 +27,13 @@
   z-index: 1;
   background: transparent;
 }
-/* THE LIGHTS ARE IN THE SHELL (`AppShell`'s `decor`), under the bar and the page's own content. Home hangs
-   them from the window's top edge, over the column's scrim; Play and a phone's Home from the bar. */
+/* THE LIGHTS ARE IN THE SHELL (`AppShell`'s `decor`), under the bar and the page's own content: from the
+   window's top edge over the column's scrim, and on a phone from the bar. Home only: on Play the panels
+   cut the string into pieces. */
 :root[data-winter] .wx-wire.menu {
   position: fixed;
   z-index: -1;
   transform: translateY(var(--ds-bar-h));
-  transition: transform var(--ds-dur-fly) ease-in-out;
 }
 :root[data-winter] .stage-home > .wx-wire.menu {
   z-index: 0;
@@ -46,26 +46,37 @@
 }
 
 /* ---- every other shell page: a small string under the bar. It is the page's own background, so it is
-   behind the text, takes no space and scrolls away with the page ---- */
+   behind the text, takes no space and scrolls away with the page. Its last peg is `--wx-end` from the right
+   edge, clear of the friends panel, and the first layer covers the tiles after that peg ---- */
 :root[data-winter] .ds-app:not(.on-stage, .is-home) {
-  background-image: var(--wx-lights);
-  background-repeat: repeat-x;
-  background-position: 50% var(--ds-bar-h);
+  --wx-end: 0px;
+  --wx-top: var(--ds-bar-h);
+  background-image: linear-gradient(var(--ds-bg), var(--ds-bg)), var(--wx-lights);
+  background-repeat: no-repeat, repeat-x;
+  background-size: var(--wx-end) 34px, auto 34px;
+  background-position: right top var(--wx-top), right var(--wx-end) top var(--wx-top);
   background-attachment: local;
 }
-
-@media (max-width: 720px) {
-  /* a phone's friends strip is the first thing under the bar */
+@media (min-width: 901px) {
   :root[data-winter] .ds-app:not(.on-stage, .is-home):has(> .ds-body .ds-friends) {
-    background-position-y: calc(var(--ds-bar-h) + 53px);
+    --wx-end: 268px;
+  }
+  :root[data-winter] .ds-app:not(.on-stage, .is-home):has(> .ds-body .ds-friends.collapsed) {
+    --wx-end: calc(64px + 2 * var(--ds-s-4));
+  }
+}
+@media (max-width: 900px) {
+  /* here the friends panel is a strip across the page, the first thing under the bar */
+  :root[data-winter] .ds-app:not(.on-stage, .is-home):has(> .ds-body .ds-friends) {
+    --wx-top: calc(var(--ds-bar-h) + 53px);
   }
 }
 
-/* ---- settled snow, on Home's Play button and the download card ---- */
-:root[data-winter] :is(.ds-home .ds-menu-btn:first-child, .ds-dl-hero) {
+/* ---- settled snow, on Home's Play button, Play's two panels and the download card ---- */
+:root[data-winter] :is(.ds-home .ds-menu-btn:first-child, .ds-setup-picker, .ds-play-modes, .ds-dl-hero) {
   position: relative;
 }
-:root[data-winter] :is(.ds-home .ds-menu-btn:first-child, .ds-dl-hero)::before {
+:root[data-winter] :is(.ds-home .ds-menu-btn:first-child, .ds-setup-picker, .ds-play-modes, .ds-dl-hero)::before {
   content: '';
   position: absolute;
   z-index: 1;
@@ -82,6 +93,23 @@
   width: 160px;
   height: 14px;
   background-image: var(--wx-cap);
+}
+/* the snow sits outside the panel's box: neither panel needs its clip (what scrolls in them clips itself),
+   and the column that scrolls the modes gets 8px of room above them. `min-height` is what the clip implied */
+:root[data-winter] :is(.ds-setup-picker, .ds-play-modes) {
+  overflow: visible;
+  min-height: 0;
+}
+:root[data-winter] .ds-setup > .ds-setup-side > .ds-play-modes::before {
+  left: auto;
+  right: -3px;
+  transform: scaleX(-1);
+}
+@media (min-width: 721px) {
+  :root[data-winter] .ds-setup-side {
+    margin-top: calc(-1 * var(--ds-s-2));
+    padding-top: var(--ds-s-2);
+  }
 }
 
 /* ---- the first-visit card (`WinterCard`): over Home's foot, clear of the footer and its sponsor mark ---- */
@@ -129,9 +157,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-winter] .wx-wire.menu {
-    transition: none;
-  }
   :root[data-winter] .wx-card {
     animation: none;
   }
