@@ -64,7 +64,7 @@ it stops does not change the result.
 | `robotFromShareFile(bytes)` | an imported robot from its `.glb` |
 | `standardRobots()`, `standardRobot(id, { intake })` | DSIM's preset robots |
 | `robotFromSpec(spec)` | a bare DSIM robot spec |
-| `robotFromZenith(robotJson)` | a DSIM robot like a Zenith `robot.json`; `notes` lists what it assumed |
+| `robotFromZenith(robotJson, { shotIntervalS })` | a DSIM robot like a Zenith `robot.json`, with its speed, acceleration and turn rate, and a launch every `shotIntervalS` when given; `notes` lists what it assumed |
 | `toZenithRobot(robot)` | the `robot.json` DSIM plans that robot with |
 
 Every call that takes input answers `{ ok: true, value }` or `{ ok: false, error: { code, message } }`

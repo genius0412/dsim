@@ -152,6 +152,10 @@ check('robot: an import is drawn from its hull, with its ramp', rampImport.robot
     Math.abs(b.extents.front + b.extents.rear - s.extents.front - s.extents.rear) < 0.3 && Math.abs(b.topSpeedInPerS - s.topSpeedInPerS) < 0.5 && Math.abs(b.accelInPerS2 - s.accelInPerS2) < 1 && b.intake === 'ramp' && back.notes.length > 0,
     back.notes.join(' | '),
   );
+  // a measured drivetrain is far slower off the line than any standard robot; it has to keep that
+  const slow = must(api.robotFromZenith({ ...(file as Record<string, unknown>), kinematics: { ...(file as { kinematics: object }).kinematics, accelInPerS2: { value: 60 }, maxForwardVelInPerS: { value: 60 } } })).summary;
+  check('robot: robotFromZenith takes the time between launches', (must(api.robotFromZenith(file, { shotIntervalS: 0.62 })).spec as unknown as RobotSpec).sandbox?.tune?.shotInterval === 0.62);
+  check('robot: robotFromZenith gives a slow file its own acceleration and top speed', Math.abs(slow.accelInPerS2 - 60) < 1 && Math.abs(slow.topSpeedInPerS - 60) < 0.5, JSON.stringify([slow.accelInPerS2, slow.topSpeedInPerS]));
 }
 
 // ── the same run, tick for tick ─────────────────────────────────────────────────────────────────
