@@ -1603,73 +1603,64 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   player does not meet the reason there, and the server's own refusal sentence still reaches the bar if
   the press comes another way.
 - **THE RANKED SCREEN OPENS ON YOUR STANDING** (`RankedStanding`, above the 1v1/2v2 pick): the rating for the picked format, its rank, the games it is over and the overall W–L, from the one `fetchUserStats` read, in a box that is RESERVED while the read is in flight and stays empty on failure.
-- **THE RESULTS SCREEN IS A SCORE SHEET (`Results.tsx`, 2026-12-25; owner: "the ugly final result screen").**
-  One layout for solo, record, versus, ranked and LAN, and it THEMES: ground `--ds-bg`, cards `--ds-panel`,
-  only the two alliance fills fixed. Reading order: the outcome as the title, the score card (label, tag,
-  total, drivers and ratings), the breakdown table, one line of notes with the quiet report links, then the
-  actions with the one primary rightmost. MENU is alone at the left of every sheet.
-  - **While the field settles there is no sheet**: the arena and the HUD stay on the screen, MENU included,
-    under one line, "Field settling" (`.resx-settling`). `ResultsStage` mounts when the score is final or
-    `lost`, whole and at rest; a fact that can land late (a rank, a rating) has a reserved box on it.
-  - **The section is a row group down the left**, not a heading row over its rows: BIOBUZZ is nine lines, not
-    fifteen, so one column fits every window and there is no two-column breakdown any more. One `<tbody>` per
-    section still, because `key={label}` repeats across sections (BIOBUZZ has Park twice).
-  - Every size is a multiple of `--resx-u`. Landscape puts the table beside the card, portrait under it.
-  - **Report a player and Report a misscore open in the app's popup** (`ReportPopup.tsx`), never in the stage: it is a
-    flex row, and a form inside it squeezed the sheet. `GameView`'s own Escape listener skips a press a dialog took,
-    or closing the form left the match. `resultsaudit`'s `report` check opens both on every ranked board.
-- ⚠️ **THE RESULTS SCREEN MUST NOT SCROLL (2026-10-10).** It fits every size `resultsaudit` lists, and 375x667;
-  under that a DECODE 2v2 board scrolls. The results ad (`ResultsAd`, a 300x250) mounts only at
-  `min-height: 1180px` and its 264px come out of the unit (`.resx-stage.with-ad`), held from the first frame.
-- **THE SCORE REVEAL (`ScoreReveal.tsx`, 2026-12-26; owner: "Final score showing is not grand at all. It
-  needs to be grand.").** The two alliances' panels sweep in over the dimmed arena, the lines of the score
-  come up between them while the totals count, the winner's panel takes the screen, and the same panels and
-  numbers shrink onto the sheet's card. The edge between the two colours is the one idea; a tie is the two
-  meeting, a world record is the podium's gold driving across.
-  - **A run alone is what is played most, and is a show of its own**: one panel to 70% of the screen, FINAL
-    SCORE set to the width of a number that nearly fills it, the arena still lit past the edge with the lines of
-    the score on it. A 0 says MATCH OVER, smaller, with no hit, light or sound.
-  - **One thing hits, and only the panel with the result overshoots** (`DRIVE`, 1.6%): the panel, the number, the light on
-    its edge, the paper and the sound are cued to the same frame.
-  - **The light is static paint** (`.rv-tone`: shade over the chip, darker only, so ink on it gains contrast;
-    the arena shows through a little). Low graphics has all of it. The paper flies behind every word and
-    number, and never in the ink's own colour, which reads as chips out of the figures.
-  - On a phone held upright the two land as ONE BLOCK: the loser's panel lies under the winner's, whose side and top
-    edges move inside the shrinking block, so the two never cross.
-  - Files: `revealPlan.ts` (every timing and what is shown, no DOM), `revealSkip.ts` (one press, spent
-    whole), `revealSound.ts` (synthesized, through `MatchAudio.revealBus` at the field cues' level),
-    `reveal.css`. All one lazy chunk (`revealLoader.ts`), asked for when the match is on the screen; if it
-    never came the results open on the sheet. The two report forms are in it too: a press on their link with
-    no chunk asks for it again and says so if it does not come. `Results.tsx` passes `RevealFacts`, its own
-    figures; what is made of them is made in the chunk, because `main` is at its ceiling.
-  - Lengths, score final to live sheet: versus 5.5 to 7 s (a close score is held a further 0.6 s before its
-    last line), practice against bots about 4 s, a run alone 3 s, a personal best 4.3 s, a world record
-    4.8 s. The first number of a match and the total of a run land on the strike in `match_result.wav` (1.35 s).
-  - ⚠️ **It says only what is true.** Confetti and the bright chord are the viewer's own win (or a watcher's).
-    A loss shows the winner's colour, shorter and quieter. PERSONAL BEST in practice is
-    `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim, against a
-    mark of its own, because the run list keeps ten. The first run of a kind beats nothing and says nothing.
+- **THE RESULTS SCREEN IS THE SCORE REVEAL, AT REST (`Results.tsx`, 2026-12-26; owner: "I'm not even sure if there
+  is a need for this second screen with the white background. Just style the actual cool stuff better").** One screen
+  for solo, record, versus, ranked and LAN: the alliances' panels over the dimmed arena, the verdict and the totals
+  on them, every line of the score between them, the actions in a bar along the foot. The show plays into that
+  layout and it stays until the player leaves. There is no second sheet and nothing turns light.
+  - **Rest is the layout, and it is plain CSS** (`results.css`). The show (`revealPlay.ts`) only animates the live
+    DOM INTO it, from where `[data-at='count']` lays the same elements out, so a skip, reduced motion, a reopened
+    screen and a late fact are all "at rest" and nothing has to be landed or measured twice.
+  - **Everything leans 7 degrees about one line** (`--lean`): the edge, the type, the rows. That is what holds the gap
+    from every figure to the edge beside it constant: `--gap` is at least 3% of the width and 32 px, 16 px on a phone
+    (owner: "the scores in the middle are very close to the slanted lines"). A new row gets it by being in the lean;
+    `resultsaudit`'s `gap` check measures every one. Upright the edge is 3 degrees across and the type stands.
+  - **The panels carry who and what**: the word, the total (`--n-own` digits wide, so it never shifts as it counts),
+    each driver with team number and rating. The player's own rating change is the large one, counts from the old
+    value once, and stays. The winner's panel is lit and wide, the other in shade; a tie is two halves alike.
+  - **PENALTIES is a line like any other, 0 included, for every alliance**, under the game's own rows. A run with no
+    opponent shows what its own fouls gave away (taken off a record's net). A red card adds a RED CARD line that
+    takes the points away, so the lines still reach the 0.
+  - One row of numbers comes from the game's `resultsRows` per SECTION with its rows under it; a section of one row
+    names it without repeating the figure. Nothing here knows a game.
+  - **It does not scroll** at a laptop's height or more. In a short window or held upright only the lines do
+    (`.rv-mid`), with the totals and the actions always on screen; there the notes and report links are at their foot.
+    The results ad (`ResultsAd`, a 300x250) sits under the lines from `min-height: 1180px`.
+  - It lies on the arena, so it is dark in both themes, on category 3 tokens and the alliance chips. Low graphics
+    has all of it.
+  - **While the field settles** the arena and the HUD stay, under one line, "Field settling" (`ResultsHost.tsx`, in
+    `main`). It mounts the lazy chunk (`resultsLoader.ts`, asked for once a match is on the screen); if that never
+    comes, a dialog gives the score, MENU and TRY AGAIN.
+  - **Report a player and Report a misscore open in the app's popup** (`ReportPopup.tsx`), never in the stage.
+    `GameView`'s own Escape listener skips a press a dialog took, or closing the form left the match.
+- **THE SHOW (`revealPlay.ts`, `revealPlan.ts`; owner: "It needs to be grand", and of its first cut "the little bounce
+  animation for solo is very ai-like and sloppy").** The panels sweep in, the lines come up while the totals count, the
+  winner's panel lights and takes the screen, the rest of the facts and the bar arrive.
+  - ⚠️ **NOTHING BOUNCES.** No overshoot, spring, scale pop, wind-up or wobble. One curve (`OUT`, `--drive` in the CSS):
+    at speed, slowing to a stop on its mark. The weight is in the light, the contrast, the timing and the sound,
+    cued to one frame. No confetti, no light sweep, no shadow under a figure. `resultsaudit` records every frame and
+    fails on a panel or a number that turns back.
+  - Lengths, score final to live actions: a match 5.5 to 6.2 s (a close one is held 0.6 s before its last line),
+    practice against bots 2.7 s, a run alone 2.6 s, a best 3.2 s. The first number of a match and the total of a run
+    land on the strike in `match_result.wav` (1.35 s).
+  - ⚠️ **It says only what is true.** The bright chord is the viewer's own win (or a watcher's). PERSONAL BEST in
+    practice is `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim. The
+    first run of a kind beats nothing and says nothing. A 0 says MATCH OVER, with no hit, light or sound.
   - ⚠️ **It never hides anything on a clock.** The room's countdown and a rematch vote show in its corner, and
-    with the room under 12 s from closing (`REVEAL_ROOM_MS`) there is no reveal.
-  - ⚠️ **The press that skips it is only a skip.** Keys are taken in the capture phase with their repeats and
-    release, a pointer with its click, a pad button is masked until it is up, and
-    `GameController.setResultsCover` makes start, restart and the vote deaf meanwhile. Escape skips; a
-    second Escape leaves.
-  - **The field is not drawn behind it** (the same call): the 3D and 2D passes stop, the last frame leans in by
-    a CSS transform, and only transforms and opacities animate. Low graphics drops the paper, the light
-    sweep and the lean.
-  - It lies on the arena, so it is dark in both themes, on category 3 tokens and the alliance chips.
-  - A new line in it is a new SECTION from the game's `resultsRows`: nothing here knows a game.
-- **`npm run resultsaudit` (~22 min, no build, no server)** renders the real `<Results>` and stylesheets on
-  fixture props (`scripts/results-fixture/`). THE SHEET: the three games, versus, solo and record, ranked,
-  tied, forfeited and lost, both themes, thirteen sizes; it fails on a scroll, an action off the window or
-  covered, a half off its chip colour, a number out of its panel, a value out of its column or the wrong
-  arrangement. THE REVEAL, in real time at three sizes: it ends on the live sheet in time and exactly on its
-  card, nothing on the sheet moves, nothing it shows leaves the window or lies under Skip, a mouse, key or pad press skips it
-  from every phase and does nothing else, it plays once, hides nothing on a clock, and is still under
-  reduced motion. Run it after any change to `Results.tsx`, a `.resx-*` rule or the reveal; `--cases=`,
-  `--sizes=` narrow it and `--shots=DIR` writes a PNG of every sheet. Not in `npm test`, for `contrast`'s
-  reason. As root it needs `ELECTRON_DISABLE_SANDBOX=1` and a display (`xvfb-run`).
+    with the room under 12 s from closing (`REVEAL_ROOM_MS`) the screen opens at rest.
+  - ⚠️ **The press that skips it is only a skip** (`revealSkip.ts`). Keys are taken in the capture phase with their
+    repeats and release, a pointer with its click, a pad button is masked until it is up, and
+    `GameController.setResultsCover` makes start, restart and the vote deaf meanwhile. Escape skips; a second leaves.
+  - **The field is not drawn behind the screen** (the same call): the last frame stands under a scrim. Only
+    transforms and opacities animate. Reduced motion is the screen at rest with one fade.
+- **`npm run resultsaudit` (~4 min, no build, no server)** renders the real screen and stylesheets on fixture props
+  (`scripts/results-fixture/`). AT REST: a dozen boards that are laid out differently, thirteen sizes: figure-to-edge
+  gaps on every row, contrast on both colours, anything off the window, actions reachable by mouse and finger, the
+  report popups. THE SHOW, in real time with every frame recorded: no bounce, no jitter, rest exactly on the layout,
+  skips by mouse, key and pad that do nothing else, once per match, nothing on a clock hidden, reduced motion. Run
+  it after any change to `Results.tsx`, `results.css` or the reveal; `--cases=`, `--sizes=` narrow it and
+  `--shots=DIR` writes a PNG of every board. Not in `npm test`, for `contrast`'s reason. As root it needs
+  `ELECTRON_DISABLE_SANDBOX=1` and a display (`xvfb-run`).
 - ⚠️ **Breakpoints are literals, repeated across CSS and TS** (18-10: no shared module yet).
   `FriendsPanel.tsx`'s `SQUEEZE` query (`(max-width: 1099px) and (min-width: 901px)`) must
   match `shell.css` by hand — change one, grep for the other.

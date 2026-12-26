@@ -8511,21 +8511,6 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   gap: 8px;
 }
 
-/* the misscore claim's acknowledgement — it REPLACES the link rather than sitting beside it,
-   because the one thing a filer needs to know is that it landed and that filing it again is
-   not the next step */
-.results-report-done {
-  align-self: center;
-  margin: 0;
-  font: 600 var(--ds-t-sm)/var(--ds-lh-heading) var(--ds-font-ui);
-  color: var(--ds-mut);
-}
-
-.results-report {
-  align-self: center;
-  font: 600 var(--ds-t-sm)/var(--ds-lh-heading) var(--ds-font-ui);
-  letter-spacing: 0.2px;
-}
 /* the two report forms (`ReportPopup.tsx`): the body of a `.ds-popup` over the results screen */
 .ds-report {
   display: flex;

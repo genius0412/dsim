@@ -17,13 +17,13 @@ import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../inpu
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls } from './MobileControls';
 import { timerPanel } from './timerPanel';
-import { loadReveal } from './revealLoader';
+import { loadResults } from './resultsLoader';
 import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
 import { FoulChip } from './FoulChip';
 import { CardSignal } from './CardSignal';
 import { AdSlot, useAdUnitActive } from './AdSlot';
 import { SponsorGameChip } from './Sponsor';
-import { Results } from './Results';
+import { ResultsHost } from './ResultsHost';
 
 import { DEFAULT_MOBILE_LAYOUT } from '../settings';
 import type { NetSession } from '../net/session';
@@ -554,7 +554,7 @@ export function GameView({
         ? (r, res, pace) => practiceRunRef.current?.(r, res, pace)
         : null;
       setIntro(controller.getIntro()); // ranked matches only; null otherwise
-      void loadReveal(); // the whole match to arrive in, and the end of it never waits
+      void loadResults(); // the whole match to arrive in, and the end of it never waits
       hudTimer = window.setInterval(() => setHud(controller.getHud()), 100);
       onKey = (e: KeyboardEvent) => {
         // Escape is reserved (never rebindable); restart is handled by the
@@ -1084,7 +1084,7 @@ export function GameView({
         </div>
       )}
       {hud?.phase === 'post' && (
-        <Results
+        <ResultsHost
           hud={hud}
           final={hud.resultFinal}
           lost={hud.resultLost}

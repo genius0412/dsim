@@ -405,8 +405,8 @@ only bare. `getProfile` projects `equipped_badges` (the profile row the room joi
 reads), so `LobbyPlayer.badges` is server-authored beside `supporter`/`role` — a badge is a claim
 to have won something. `sanitizePlayer` is an allowlist and `PlayerPatch` is a `Pick`, neither of
 which names it, so a client cannot put it on the wire. `MatchDriver` carries `supporter`/`role`
-for the results roster but deliberately **not** the badges: that row is one line with a
-marqueeing name — see the note beside `.resx-roster-name` in `src/ui/styles.css`.
+for the results screen but deliberately **not** the badges: a driver there is one line with a
+marqueeing name (`Seats` in `src/ui/Results.tsx`).
 Two surfaces print no badge because they print no person: `DiscordLobbyList` (room codes and
 seat counts) and `ChallengePicker` (a `@username` in its own dialog title, reached from a
 friends row that already carries both).

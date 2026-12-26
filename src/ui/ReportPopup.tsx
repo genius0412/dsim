@@ -3,9 +3,8 @@ import { createPortal } from 'react-dom';
 import { OverlayDialog } from './OverlayDialog';
 
 /**
- * The results screen's report forms in the app's own popup. PORTALLED to <body>: the results stage is
- * a flex row, a scroller and a modal of its own, so a form inside it took width from the score sheet,
- * and the stage's focus trap would share the Tab key with this one.
+ * The results screen's report forms in the app's own popup. PORTALLED to <body>: the results stage
+ * leans, clips and is a modal of its own, whose focus trap would share the Tab key with this one.
  */
 export function ReportPopup({
   title,

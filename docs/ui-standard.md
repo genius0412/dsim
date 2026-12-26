@@ -200,11 +200,11 @@ share the same padding**, so the panel does not jump height when data lands.
   Capping only the duration makes an infinite animation loop faster, not stop.
 - No animation on first paint of a list or panel. A screen fade is not one: it fades the whole
   screen once, never its rows in turn.
-- **Named exception: the score reveal** (`ScoreReveal.tsx`, owner 2026-12-26: "It needs to be grand"). The
-  one full-screen show in the app: 3 s for a run alone, 5 to 7 s for a match, once per match, ended by any
-  press. The panel that carries the result lands with a small overshoot, the only one in the app. Its rules
-  are in `docs/area/ui.md`. The sheet it lands on (`Results.tsx`) has no first-paint
-  motion at all, and under `prefers-reduced-motion` the reveal is one still card between two fades.
+- **Named exception: the results screen's show** (`revealPlay.ts`, owner 2026-12-26: "It needs to be grand"). The
+  one full-screen show in the app: 3 s for a run alone, about 6 s for a match, once per match, ended by any press.
+  Things arrive at speed and slow to a stop; nothing overshoots or bounces, here or anywhere else. It plays into the
+  results screen itself, which then stands still. Its rules are in `docs/area/ui.md`. Under
+  `prefers-reduced-motion` the screen is there at rest, with one fade.
 
 ## 8. Copy
 
