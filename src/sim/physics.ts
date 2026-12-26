@@ -6,6 +6,7 @@ import { dot, rot, clamp, hyp, datan2, dcos, dsin, wrapAngle } from '../math';
 import { robotPenetration, type RobotSolids } from './artifactSolids';
 import { activeDrive, driveParams } from './drivetrain';
 import { importedWheels, polyAtPose, polyAxes, polyFeature, polysOverlap } from './imported';
+import { bbExtentsNow } from '../games/biobuzz/intakeStage';
 import { decodeImportHeldSlot, decodeImportMouth, decodeImportSolids, importChassisPoly } from './importedMech';
 
 const ALLIANCES: Alliance[] = ['red', 'blue'];
@@ -16,7 +17,9 @@ const ALLIANCES: Alliance[] = ['red', 'blue'];
  * the robot, so the footprint extends forward by its reach. For an IMPORTED robot, the hull's
  * bounding box (see `footprintExtents`) — a bound, not the shape. */
 export function robotExtents(r: RobotState): { front: number; rear: number; half: number } {
-  return footprintExtents(r.spec);
+  const e = footprintExtents(r.spec);
+  // a BIOBUZZ intake still folded up is not out there yet
+  return r.bbStage ? bbExtentsNow(r, e) : e;
 }
 
 /**

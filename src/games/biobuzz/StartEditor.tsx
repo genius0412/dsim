@@ -6,7 +6,7 @@ import { samePose, startHandleReach } from '../../ui/startPositions';
 import { footprintCorners } from '../../sim/field';
 import type { StartEditorProps } from '../module';
 import { BB_HALF_X, BB_HALF_Y, BB_START_POSES, BB_VIEW_MARGIN, bbAnchorCat, bbAnchorName, bbRoleLabel } from './config';
-import { bbEvalStart, bbSnapStart, bbStartBox } from './start';
+import { bbEvalStart, bbSnapStart, bbStartBox, bbStartFootprint } from './start';
 import { BIOBUZZ_SIM } from './sim';
 import { drawBiobuzzField } from './drawField';
 import { drawBiobuzzRobot } from './drawRobot';
@@ -129,7 +129,20 @@ export function BiobuzzStartEditor({
     const tpl = world.robots[0];
     const hRad = (pose.headingDeg * Math.PI) / 180;
     const robot: RobotState = { ...tpl, pos: { x: pose.x, y: pose.y }, heading: hRad, turretHeading: hRad };
+    // it starts with its intake folded up, and the sprite only knows it down: cut off at the folded footprint
+    const f = bbStartFootprint(spec);
+    ctx.save();
+    if (!spec.imported) {
+      ctx.translate(pose.x, pose.y);
+      ctx.rotate(hRad);
+      ctx.beginPath();
+      ctx.rect(-f.rear, -f.half, f.front + f.rear, 2 * f.half);
+      ctx.clip();
+      ctx.rotate(-hRad);
+      ctx.translate(-pose.x, -pose.y);
+    }
     drawBiobuzzRobot(ctx, robot, false, [], { x: 0, y: 1 }, world);
+    ctx.restore();
 
     // THE TESTED SHAPE: the footprint's axis-aligned box, which every G304 clause is judged on
     const col = legality.legal ? '#37d67a' : '#ff4d4d';

@@ -1,0 +1,582 @@
+import type { Artifact, RobotCommand, RobotSpec, RobotState, World } from '../../src/types';
+import { SIM_DT } from '../../src/config';
+import { rot, wrapAngle } from '../../src/math';
+import { decodeServerMsg, encodeMsg, localizeCommand, quantizeCommand } from '../../src/net/protocol';
+import { CLIENT_CAPS, applyBallDelta, unslimWorld, type ServerMsg } from '../../src/net/protocol';
+import { DEFAULT_ASSISTS, type RobotSetup } from '../../src/sim/spawn';
+import { worldDigest } from '../../src/net/worldDigest';
+import { Room, type Client } from '../../server/room';
+import { BB_FLOWERS, BB_HALF_X, BB_HALF_Y, BB_NECTAR_R, BB_POLLEN_R, BB_START_POSES, bbHeightNow } from '../../src/games/biobuzz/config';
+import {
+  BB_STAGE_FOLDED,
+  BB_STAGE_LIFTED,
+  BB_STAGE_SWING_S,
+  bbFoldedFootprint,
+  bbStageKey,
+  bbStagePose,
+  bbStageRules,
+  bbStageWaiting,
+  type BbStageRule,
+} from '../../src/games/biobuzz/intakeStage';
+import { bbFootprint, bbHopperCap, bbMouths } from '../../src/games/biobuzz/robot';
+import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
+import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
+import { bbLeftNow, bbWallsTouched } from '../../src/games/biobuzz/score';
+import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
+import { bbEvalStart, bbSnapStart, bbStartBox } from '../../src/games/biobuzz/start';
+import { biobuzzStep } from '../../src/games/biobuzz/step';
+import { bbIntakeLay, stageAt, stagePose } from '../../src/games/biobuzz/scene/renderIntakeLay';
+import { chassis3dPocketShapes, chassis3dReachShapes, chassis3dShapes } from '../../src/games/biobuzz/sim3d/bodies';
+import { disposeEngineFor, engineFor, rewindEngineTo, robotBodyOf } from '../../src/games/biobuzz/sim3d/engineImpl';
+import { createFullPredictor } from '../../src/games/biobuzz/sim3d/predict';
+import { step3d } from '../../src/games/biobuzz/sim3d/step3d';
+import { bbCoerce, cmd, mkWorld, setup, type Check } from './harness';
+
+/**
+ * FOLD lane: the intake's fold and lift are solid (`src/games/biobuzz/intakeStage.ts`, `SIM_PATCH` 20). A folded
+ * robot stands closer to whatever its mouth faces, waits up for as long as something is under it, and comes down
+ * by itself once there is room, onto nothing.
+ */
+
+const mech = (kind: string, launcher: unknown, feed = 'pollen'): Partial<RobotSpec> => ({ bbMech: { launcher, lift: null, intake: { kind, feed } } }) as Partial<RobotSpec>;
+const BACK = { kind: 'turret', mount: 'back', hoodDeg: 70 };
+const MID = { kind: 'turret', mount: 'center', hoodDeg: 70 };
+const BUILDS: [string, Partial<RobotSpec>][] = [
+  ...BB_PRESET_LIST.map((p): [string, Partial<RobotSpec>] => [p.name, p]),
+  ['mixed front', { intakeMount: 'front', length: 15, width: 17, ...mech('sweeper', BACK, 'mixed') }],
+  ['side rollers', { intakeMount: 'front', length: 15, width: 16, ...mech('siderollers', BACK) }],
+  ['side mount', { intakeMount: 'side', drivetrain: 'mecanum', length: 15, width: 15, ...mech('sweeper', BACK) }],
+  ['both ends', { intakeMount: 'frontback', drivetrain: 'swerve', length: 14, width: 16, ...mech('sweeper', MID) }],
+  ['dumper', { intakeMount: 'front', length: 14, width: 16, ...mech('sweeper', { kind: 'dumper', mount: 'back', hoodDeg: 75 }) }],
+];
+
+/** the direction a mouth faces from the robot's front, and the stick that drives that way */
+const ANGLE = { front: 0, back: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 } as const;
+function toward(edge: BbStageRule['edge'], v: number, intake = false): RobotCommand {
+  const fwd = edge === 'front' ? v : edge === 'back' ? -v : 0;
+  const side = edge === 'left' ? -v : edge === 'right' ? v : 0;
+  return cmd({ driveY: fwd, driveX: side, leftDrive: fwd, rightDrive: fwd, intake });
+}
+
+/** a bare field with the given robots in it, folded, empty and still */
+function scene(specs: Partial<RobotSpec>[]): World {
+  const w = createBiobuzzWorld('free', 7, specs.map((s, i) => setup(i, i ? 'red' : 'blue', s, i % 2)), undefined, '3d');
+  w.balls.length = 0;
+  for (const f of w.biobuzz!.flowers) f.stack = [];
+  for (const r of w.robots) {
+    r.hopper = [];
+    r.autoIntake = false;
+    r.vel = { x: 0, y: 0 };
+  }
+  return w;
+}
+function put(r: RobotState, edge: BbStageRule['edge'], x: number, y: number, face: number): void {
+  r.pos = { x, y };
+  r.heading = wrapAngle(face - ANGLE[edge]);
+}
+const half = (r: RobotState, edge: BbStageRule['edge']): number => (edge === 'front' || edge === 'back' ? r.spec.length : r.spec.width) / 2;
+const moved = (r: RobotState, from: { x: number; y: number; h: number; z: number }): number => Math.max(Math.hypot(r.pos.x - from.x, r.pos.y - from.y), Math.abs((r.z ?? 0) - from.z), Math.abs(wrapAngle(r.heading - from.h)) * 8);
+const at = (r: RobotState): { x: number; y: number; h: number; z: number } => ({ x: r.pos.x, y: r.pos.y, h: r.heading, z: r.z ?? 0 });
+const element = (id: number, x: number, y: number, nectar = false): Artifact =>
+  ({ id, color: nectar ? 'blue' : 'yellow', r: nectar ? BB_NECTAR_R : BB_POLLEN_R, state: { kind: 'ground' }, pos: { x, y }, vel: { x: 0, y: 0 }, z: 0, vz: 0 }) as Artifact;
+/** an element in front of mouth `edge`, `u` in past the chassis's edge and `v` along it */
+function ahead(r: RobotState, edge: BbStageRule['edge'], u: number, v = 0): { x: number; y: number } {
+  const n = rot({ x: half(r, edge) + u, y: v }, r.heading + ANGLE[edge]);
+  return { x: r.pos.x + n.x, y: r.pos.y + n.y };
+}
+
+/** the deepest two robots' built solids are into each other, by the engine's own contacts */
+function deepest(w: World, a: number, b: number): number {
+  const e = engineFor(w);
+  const [p, q] = [robotBodyOf(e, a)!, robotBodyOf(e, b)!];
+  let worst = 0;
+  for (let i = 0; i < p.numColliders(); i++)
+    for (let j = 0; j < q.numColliders(); j++) {
+      if (!p.collider(i).collisionGroups() || !q.collider(j).collisionGroups()) continue; // not there (`chassis3dSlots`)
+      const c = p.collider(i).contactCollider(q.collider(j), 0);
+      if (c) worst = Math.max(worst, -c.distance);
+    }
+  return worst;
+}
+
+export function foldChecks(check: Check): void {
+  ruleChecks(check);
+  startChecks(check);
+  waitChecks(check);
+  noseToNose(check);
+  liftChecks(check);
+  elementChecks(check);
+  rampChecks(check);
+  agreeChecks(check);
+}
+
+/** the sim's short rules against the drawn layout they stand for, over the builder's range */
+function ruleChecks(check: Check): void {
+  const seen = new Set<string>();
+  const past: [number, string][] = [];
+  const over: [number, string][] = [];
+  let folds = 0;
+  let mouths = 0;
+  let c = 0;
+  const one = (spec: RobotSpec): void => {
+    const rules = bbStageRules(spec);
+    bbMouths(spec).forEach((m, i) => {
+      const q = rules[i];
+      const L = bbIntakeLay(spec, m);
+      const name = `${m.edge} ${spec.length}x${spec.width}x${spec.heightIn} ${spec.intake} ${JSON.stringify(spec.bbMech)}`;
+      mouths++;
+      if (q.edge !== m.edge) past.push([99, `order: ${name}`]);
+      if (q.folds) {
+        folds++;
+        past.push([L.out - q.foldedOut, name]);
+      }
+      if (q.lift) over.push([q.lift - (stageAt(L, L.ax, L.az, stagePose(L, 0, 0, L.lift))[1] - L.az), name]);
+    });
+  };
+  for (const p of BB_PRESET_LIST) one(bbCoerce(p));
+  for (const [drivetrain, length, width, heightIn] of [['mecanum', 13.5, 14, 14], ['swerve', 15, 17, 16], ['tank', 17, 17.5, 18], ['mecanum', 14, 18, 18], ['mecanum', 18, 14, 16]] as const)
+    for (const intake of ['sloped', 'vector', 'triangle'] as const)
+      for (const intakeMount of ['front', 'side', 'frontback'] as const)
+        for (const kind of ['sweeper', 'siderollers', 'ramp'])
+          for (const feed of ['pollen', 'mixed'])
+            for (const [lk, mount] of [['turret', 'center'], ['turret', 'back'], ['turret', 'left'], ['twinturret', 'left'], ['dumper', 'back'], ['fixed', 'back']]) {
+              if (c++ % 7) continue;
+              const lift = c % 3 ? null : { kind: 'boxtube', mount: ['front-right', 'left', 'back'][c % 9 === 0 ? 0 : c % 9 === 3 ? 1 : 2] };
+              const spec = bbCoerce({ drivetrain, length, width, heightIn, intake, intakeMount, bbMech: { launcher: { kind: lk, mount, hoodDeg: 60 }, lift, intake: { kind, feed } } } as unknown as Partial<RobotSpec>);
+              const key = JSON.stringify([spec.length, spec.width, spec.heightIn, spec.intake, spec.intakeMount, spec.bbMech]);
+              if (seen.has(key)) continue;
+              seen.add(key);
+              one(spec);
+            }
+  const top = (a: [number, string][]): [number, string] => a.reduce((p, q) => (q[0] > p[0] ? q : p), [-9, '']);
+  const [a, b] = [top(past), top(over)];
+  check(`fold/rule: a folded stage is drawn no more than 0.5 in past what is solid (${folds} of ${mouths} mouths fold)`, folds > 60 && a[0] <= 0.5, `${a[0].toFixed(2)}: ${a[1]}`);
+  check('fold/rule: ...and within 0.25 in at 19 in 20', past.filter((q) => q[0] > 0.25).length <= past.length / 20, String(past.filter((q) => q[0] > 0.25).length));
+  check('fold/rule: a lifted stage is drawn at least as high as its solid, within 0.2 in', over.length > 60 && b[0] <= 0.2, `${b[0].toFixed(2)}: ${b[1]}`);
+  const im = createBiobuzzWorld('match', 3, [setup(0, 'blue', {})], undefined, '2d');
+  check('fold/rule: a 2D robot carries no fold state', im.robots[0].bbStage === undefined && !JSON.stringify(im).includes('bbStage'));
+}
+
+/** a start with the mouth at the wall: closer than it drives, touching nothing past the wall, and it is a start */
+function startChecks(check: Check): void {
+  const bad: string[] = [];
+  let closer = 0;
+  let n = 0;
+  for (const [name, p] of BUILDS)
+    for (const alliance of ['red', 'blue'] as const)
+      for (let i = 0; i < BB_START_POSES.length; i++) {
+        const w = createBiobuzzWorld('match', 5, [{ id: 0, alliance, spec: bbCoerce(p), assists: { ...DEFAULT_ASSISTS }, startIndex: i } as RobotSetup], undefined, '3d');
+        const r = w.robots[0];
+        const pose = { x: r.pos.x, y: r.pos.y, headingDeg: (r.heading * 180) / Math.PI };
+        n++;
+        const v = bbEvalStart(r.spec, pose, alliance);
+        if (!v.legal) bad.push(`${name} ${alliance} ${i}: ${v.reason}`);
+        const fold = bbFoldedFootprint(r.spec, bbFootprint(r.spec));
+        if (bbFootprint(r.spec).rear - fold.rear > 1) closer++;
+        const key = bbStageKey(r, w.time);
+        const h = bbHeightNow(w, r.spec);
+        for (const s of [...chassis3dShapes(r.spec, h, false, false, false, false, false, false, key), ...chassis3dPocketShapes(r.spec, h, false, false, false, false, false, key), ...chassis3dReachShapes(r.spec, h, false, false, key)]) {
+          if (s.shape === 'round' || s.shape === 'prism') continue;
+          for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+            const q = rot({ x: s.cx + a * s.hx, y: s.cy + b * s.hy }, r.heading);
+            if (Math.abs(r.pos.x + q.x) > BB_HALF_X + 1e-6 || Math.abs(r.pos.y + q.y) > BB_HALF_Y + 1e-6) bad.push(`${name} ${alliance} ${i}: past the wall`);
+          }
+        }
+        // before the match nothing moves, however long it waits
+        const from = at(r);
+        for (let t = 0; t < 30; t++) step3d(w, SIM_DT, new Map());
+        if (moved(r, from) > 0.03 || r.bbStage?.some((q, k) => k % 2 === 0 && q > BB_STAGE_FOLDED)) bad.push(`${name} ${alliance} ${i}: moved ${moved(r, from).toFixed(3)} before the match`);
+        disposeEngineFor(w);
+      }
+  check(`fold/start: every start is legal, inside the wall and still before the match, seated on the folded footprint (${n} starts, ${closer} with a mouth at the wall)`, bad.length === 0 && closer > 10, bad.slice(0, 4).join('; '));
+
+  const spec = bbCoerce(BB_PRESET_LIST[0]); // a front sweeper
+  const down = bbFootprint(spec);
+  const face = { x: BB_HALF_X - 1, y: -4, headingDeg: 0 };
+  const seat = bbSnapStart(spec, face, 'blue');
+  const old = bbSnapStart(spec, face, 'blue', down);
+  const box = bbStartBox(spec, seat);
+  check('fold/start: the start editor seats a robot facing the wall about 2.5 in closer, its outline at the wall', seat.x - old.x > 2 && Math.abs(box.x1 - BB_HALF_X) < 0.05, `${(seat.x - old.x).toFixed(2)} in, outline ${(BB_HALF_X - box.x1).toFixed(3)} off`);
+  check('fold/start: a pose saved with the lowered intake at the wall is still a legal start', bbEvalStart(spec, old, 'blue').legal, String(bbEvalStart(spec, old, 'blue').reason));
+  for (const [what, pose] of [['folded', seat], ['lowered', old]] as const) {
+    const w = createBiobuzzWorld('match', 5, [{ id: 0, alliance: 'blue', spec, assists: { ...DEFAULT_ASSISTS }, startIndex: 0, startPose: pose } as RobotSetup], undefined, '3d');
+    const r = w.robots[0];
+    const walls = w.biobuzz!.startWalls[0];
+    w.match.preCountdown = 0.05;
+    for (let t = 0; t < 90; t++) biobuzzStep(w, SIM_DT, new Map());
+    check(`fold/start: a robot seated by its ${what} intake has a wall to LEAVE, and has not left it by standing still through the start of AUTO`, w.match.phase === 'auto' && walls !== 0 && !bbLeftNow(r, walls) && Math.abs(r.pos.x - pose.x) < 0.05, `walls ${walls}, ${bbWallsTouched(r)} at the end, moved ${(r.pos.x - pose.x).toFixed(3)}`);
+    disposeEngineFor(w);
+  }
+  const flat = mkWorld('match', 5, BB_PRESET_LIST[0]);
+  const w2 = createBiobuzzWorld('match', 5, [{ id: 0, alliance: 'blue', spec, assists: { ...DEFAULT_ASSISTS }, startIndex: 0, startPose: seat } as RobotSetup], undefined, '2d');
+  check('fold/start: 2D keeps the lowered footprint', flat.robots[0].bbStage === undefined && Math.abs(w2.robots[0].pos.x - old.x) < 0.05, `${w2.robots[0].pos.x.toFixed(2)} vs ${old.x.toFixed(2)}`);
+}
+
+/** folded against a wall, a robot, a HIVE leg's foot and a FLOWER: it waits, comes down when backed off, collects */
+function waitChecks(check: Check): void {
+  const other = bbCoerce(BB_PRESET_LIST[0]);
+  const F = BB_FLOWERS.reduce((a, b) => (b.x > a.x ? b : a)); // the one on the +x wall
+  const spots: { name: string; x: number; y: number; face: number }[] = [
+    { name: 'wall', x: BB_HALF_X - 22, y: -8, face: 0 },
+    { name: 'robot', x: 45, y: -45, face: 0 },
+    { name: 'HIVE leg', x: 46, y: 17, face: Math.PI },
+    { name: 'FLOWER', x: F.x - 26, y: F.y, face: 0 },
+  ];
+  for (const spot of spots) {
+    const bad: string[] = [];
+    let worst = 0;
+    let n = 0;
+    for (const [name, p] of BUILDS) {
+      const spec = bbCoerce(p);
+      const rule = bbStageRules(spec).find((q) => q.folds);
+      if (!rule) continue;
+      n++;
+      const pair = spot.name === 'robot';
+      const w = scene(pair ? [p, other] : [p]);
+      const [r, o] = w.robots;
+      const i = bbStageRules(r.spec).findIndex((q) => q.edge === rule.edge);
+      put(r, rule.edge, spot.x, spot.y, spot.face);
+      const folded = [...r.bbStage!];
+      if (pair) {
+        // its flank a quarter inch off the folded face
+        put(r, rule.edge, BB_HALF_X - other.width - rule.foldedOut - half(r, rule.edge) - 0.3, spot.y, 0);
+        o.pos = { x: BB_HALF_X - other.width / 2 - 0.05, y: spot.y };
+        o.heading = Math.PI / 2;
+      } else {
+        // driven up to it while it is kept folded
+        for (let t = 0; t < 110; t++) {
+          r.bbStage = [...folded];
+          step3d(w, SIM_DT, new Map([[0, toward(rule.edge, 0.5)]]));
+        }
+      }
+      r.bbStage = [...folded];
+      for (let t = 0; t < 20; t++) step3d(w, SIM_DT, new Map());
+      const from = at(r);
+      const oFrom = o && at(o);
+      for (let t = 0; t < 90; t++) step3d(w, SIM_DT, new Map());
+      const still = Math.max(moved(r, from), o ? moved(o, oFrom) : 0);
+      worst = Math.max(worst, still);
+      if (still > 0.05) bad.push(`${name} moved ${still.toFixed(3)}`);
+      if (r.bbStage?.[2 * i] !== BB_STAGE_FOLDED || !bbStageWaiting(r)) bad.push(`${name} did not wait (${r.bbStage})`);
+      if (o && deepest(w, 0, 1) > 0.02) bad.push(`${name} is ${deepest(w, 0, 1).toFixed(3)} in inside it`);
+      // it takes nothing while it waits, even an element right in the mouth
+      const x = ahead(r, rule.edge, Math.min(1.6, rule.out - 1));
+      const early = element(900, x.x, x.y);
+      w.balls.push(early);
+      for (let t = 0; t < 20; t++) step3d(w, SIM_DT, new Map([[0, toward(rule.edge, 0, true)]]));
+      if (r.hopper.length || early.state.kind === 'held') bad.push(`${name} took one while up`);
+      w.balls.length = 0;
+      // ...backs off
+      const back = o && at(o);
+      let down = -1;
+      for (let t = 0; t < 120; t++) {
+        step3d(w, SIM_DT, new Map([[0, toward(rule.edge, t < 45 ? -0.5 : 0)]]));
+        if (down < 0 && bbStagePose(r, i, w.time).fold === 0) down = t;
+      }
+      if (down < 0 || r.bbStage?.[2 * i]) bad.push(`${name} never came down`);
+      if (o && moved(o, back) > 0.1) bad.push(`${name} pushed the other ${moved(o, back).toFixed(3)}`);
+      // ...and collects
+      const y = ahead(r, rule.edge, 9);
+      w.balls.push(element(901, y.x, y.y));
+      for (let t = 0; t < 60 && !r.hopper.length; t++) step3d(w, SIM_DT, new Map([[0, toward(rule.edge, 0.35, true)]]));
+      if (r.hopper.length !== 1) bad.push(`${name} did not collect afterwards`);
+      disposeEngineFor(w);
+    }
+    check(`fold/wait ${spot.name}: ${n} builds folded against it stay up and still, take nothing, come down once backed off and then collect`, n >= 7 && bad.length === 0, `worst ${worst.toFixed(3)} in${bad.length ? `; ${bad.slice(0, 5).join('; ')}` : ''}`);
+  }
+}
+
+/** two robots nose to nose, both waiting: at most one is let down into a space that holds one */
+function noseToNose(check: Check): void {
+  const a = bbCoerce(BB_PRESET_LIST[1]);
+  const q = bbStageRules(a).find((k) => k.folds)!;
+  const run = (gap: number, swap = false): { w: World; down: number; worst: number; seen: string } => {
+    const w = scene([a, a]);
+    const [r, o] = swap ? [w.robots[1], w.robots[0]] : w.robots;
+    const d = half(r, q.edge) + gap / 2;
+    put(r, q.edge, -d, -45, 0);
+    put(o, q.edge, d, -45, Math.PI);
+    const seen: string[] = [];
+    const from = w.robots.map(at);
+    let worst = 0;
+    for (let t = 0; t < 240; t++) {
+      step3d(w, SIM_DT, new Map());
+      const s = w.robots.map((k) => bbStageKey(k, w.time) || 'd').join('');
+      if (seen[seen.length - 1] !== s) seen.push(s);
+      worst = Math.max(worst, ...w.robots.map((k, i) => moved(k, from[i])));
+    }
+    const out = { w, down: w.robots.filter((k) => !k.bbStage).length, worst: Math.max(worst, deepest(w, 0, 1)), seen: seen.join(' ') };
+    disposeEngineFor(w);
+    return out;
+  };
+  const [none, one, both] = [run(2 * q.foldedOut + 0.4), run(q.foldedOut + q.out + 0.4), run(2 * q.out + 0.4)];
+  check('fold/nose: with room for no intake both wait, for one the first comes down and the other waits, for two both come down', none.down === 0 && one.down === 1 && both.down === 2, `${none.down} ${one.down} ${both.down}: ${one.seen} / ${both.seen}`);
+  check('fold/nose: ...and nobody is pushed or inside the other', Math.max(none.worst, one.worst, both.worst) < 0.05, [none, one, both].map((k) => k.worst.toFixed(3)).join(' '));
+  check('fold/nose: the choice is settled once, and the same every time', one.seen.split(' ').length <= 3 && JSON.stringify(one.w) === JSON.stringify(run(q.foldedOut + q.out + 0.4).w), one.seen);
+}
+
+/** full: it rides up over a foot bar and lowers only when it is clear of it */
+function liftChecks(check: Check): void {
+  const FACE = 24.73; // the bar's outer face
+  const bad: string[] = [];
+  let yaw = 0;
+  let n = 0;
+  let through = 0;
+  for (const [name, p] of BUILDS) {
+    const spec = bbCoerce(p);
+    const rules = bbStageRules(spec);
+    const rule = rules.find((q) => q.lift >= 1 && !q.side && !q.ramp);
+    if (!rule) continue;
+    n++;
+    const i = rules.indexOf(rule);
+    for (const y of [0, 5]) {
+      const w = scene([p]);
+      const r = w.robots[0];
+      delete r.bbStage;
+      put(r, rule.edge, 48, y, Math.PI);
+      const cap = bbHopperCap(r.spec);
+      r.hopper = Array(cap).fill('yellow');
+      for (let t = 0; t < 60; t++) step3d(w, SIM_DT, new Map());
+      if (bbStagePose(r, i, w.time).lift !== 1) bad.push(`${name} did not lift`);
+      const h = r.heading;
+      for (let t = 0; t < 110; t++) {
+        step3d(w, SIM_DT, new Map([[0, toward(rule.edge, 0.7)]]));
+        yaw = Math.max(yaw, Math.abs(wrapAngle(r.heading - h)));
+      }
+      const gap = r.pos.x - half(r, rule.edge) - FACE; // the frame to the bar
+      through = Math.max(through, Math.abs(gap));
+      if (Math.abs(gap) > 0.3) bad.push(`${name} frame ${gap.toFixed(2)} off the bar`);
+      // room in the hopper: it wants down, and the bar is under it
+      r.hopper = [];
+      for (let t = 0; t < 20; t++) step3d(w, SIM_DT, new Map());
+      const from = at(r);
+      for (let t = 0; t < 90; t++) step3d(w, SIM_DT, new Map());
+      if (r.bbStage?.[2 * i] !== BB_STAGE_LIFTED || !bbStageWaiting(r)) bad.push(`${name} came down on the bar`);
+      if (moved(r, from) > 0.05) bad.push(`${name} moved ${moved(r, from).toFixed(3)} on the bar`);
+      for (let t = 0; t < 80; t++) step3d(w, SIM_DT, new Map([[0, toward(rule.edge, t < 30 ? -0.5 : 0)]]));
+      if (r.bbStage) bad.push(`${name} did not come down off the bar`);
+      disposeEngineFor(w);
+    }
+  }
+  check(`fold/lift: ${n} full robots drive a lifted intake over a HIVE foot bar until the frame meets it, turning under 5 deg; emptied there they stay up and still, and lower once backed off`, n >= 5 && bad.length === 0 && yaw < 0.0873, `yaw ${((yaw * 180) / Math.PI).toFixed(2)} deg, frame within ${through.toFixed(2)} in${bad.length ? `; ${bad.slice(0, 5).join('; ')}` : ''}`);
+
+  // the rule about when: full, and nothing taken or fired for half a second
+  const w = scene([BB_PRESET_LIST[0]]);
+  const r = w.robots[0];
+  delete r.bbStage;
+  put(r, 'front', 0, -48, 0);
+  r.hopper = Array(bbHopperCap(r.spec) - 1).fill('yellow');
+  const x = ahead(r, 'front', 2.2);
+  w.balls.push(element(1, x.x, x.y));
+  let took = -1;
+  let up = -1;
+  for (let t = 0; t < 90; t++) {
+    step3d(w, SIM_DT, new Map([[0, cmd({ intake: true })]]));
+    if (took < 0 && r.hopper.length === bbHopperCap(r.spec)) took = t;
+    if (up < 0 && r.bbStage) up = t;
+  }
+  check('fold/lift: the intake lifts half a second after the pickup that filled the hopper', took >= 0 && up - took >= 29 && up - took <= 32, `${took} ${up}`);
+  // one fired, an element already under the roller: how long the next pickup takes
+  const y = ahead(r, 'front', 2.2);
+  w.balls.push(element(2, y.x, y.y));
+  for (let t = 0; t < 5; t++) step3d(w, SIM_DT, new Map());
+  w.balls = w.balls.filter((b) => b.id !== 1);
+  r.hopper.pop();
+  let again = -1;
+  for (let t = 1; t < 60 && again < 0; t++) {
+    step3d(w, SIM_DT, new Map([[0, cmd({ intake: true })]]));
+    if (r.hopper.length === bbHopperCap(r.spec)) again = t;
+  }
+  check('fold/lift: with room again, an element already under the roller is taken within the swing down (0.35 s)', again > 1 && again <= Math.ceil(BB_STAGE_SWING_S * 60) + 1, `${again} ticks`);
+  disposeEngineFor(w);
+}
+
+/** elements on the tiles under it as it comes down: none lost, launched or left inside a solid */
+function elementChecks(check: Check): void {
+  const bad: string[] = [];
+  let v = 0;
+  let z = 0;
+  let n = 0;
+  for (const [name, p] of BUILDS) {
+    const rules = bbStageRules(bbCoerce(p));
+    const rule = rules.find((q) => q.folds);
+    if (!rule) continue;
+    for (const u of [0.8, 1.6, 2.6, 3.6]) {
+      const w = scene([p]);
+      const r = w.robots[0];
+      put(r, rule.edge, 0, -45, 0);
+      const wide = (rule.edge === 'front' || rule.edge === 'back' ? r.spec.width : r.spec.length) / 2 - 2;
+      [-wide, -3.2, 0.4, wide].forEach((s, k) => {
+        const at0 = ahead(r, rule.edge, u + (k % 2) * 0.4, s);
+        w.balls.push(element(10 + k, at0.x, at0.y, k === 1));
+      });
+      n += 4;
+      const from = at(r);
+      for (let t = 0; t < 90; t++) {
+        step3d(w, SIM_DT, new Map());
+        for (const b of w.balls) {
+          v = Math.max(v, Math.hypot(b.vel.x, b.vel.y, b.vz));
+          z = Math.max(z, b.z);
+        }
+      }
+      if (w.balls.length !== 4 || w.balls.some((b) => !Number.isFinite(b.pos.x) || Math.abs(b.pos.x) > BB_HALF_X || b.z < -0.3)) bad.push(`${name} ${u} lost one`);
+      // side rollers hang to the tiles: with an element where a roller comes down they stay up
+      if (r.bbStage && !rule.side) bad.push(`${name} ${u} still up (${r.bbStage})`);
+      if (moved(r, from) > 0.3) bad.push(`${name} ${u} moved the robot ${moved(r, from).toFixed(2)}`);
+      disposeEngineFor(w);
+    }
+  }
+  check(`fold/element: an intake coming down over elements on the tiles (${n}) loses, launches and stands on none`, bad.length === 0 && z < 1 && v < 30, `fastest ${v.toFixed(1)} in/s, highest ${z.toFixed(2)} in${bad.length ? `; ${bad.slice(0, 4).join('; ')}` : ''}`);
+}
+
+/** the colliders a stage leaves on a robot are the ones a robot built in that stage has, whatever changed with it */
+function rampChecks(check: Check): void {
+  const bad: string[] = [];
+  const solid = (w: World): string => {
+    const b = robotBodyOf(engineFor(w), 0)!;
+    const out: unknown[] = [];
+    for (let i = 0; i < b.numColliders(); i++) {
+      const c = b.collider(i);
+      out.push(c.collisionGroups() && [c.shape, c.contactSkin(), c.translationWrtParent(), c.collisionGroups()]);
+    }
+    return JSON.stringify(out);
+  };
+  const counts = new Set<number>();
+  const keys = new Set<string>();
+  for (const kind of ['ramp', 'sweeper', 'siderollers'])
+    // a replay from before 16 has the side arms solid to an element too
+    for (const patch of [undefined, 12]) {
+      const w = scene([{ intakeMount: 'frontback', length: 15, width: 16, ...mech(kind, MID, 'mixed') }]);
+      if (patch) (w as { simPatch?: number }).simPatch = patch;
+      const r = w.robots[0];
+      put(r, 'front', 0, -45, 0);
+      const n = bbMouths(r.spec).length;
+      for (let k = 0; k < 12; k++) {
+        // the ramp settles or folds on the same tick as an intake moves
+        r.bbRampOut = k % 2 === 0;
+        r.bbRampAt = -99;
+        if (k % 3 === 2) delete r.bbStage;
+        else r.bbStage = Array.from({ length: 2 * n }, (_, i) => (i % 2 ? 0 : BB_STAGE_FOLDED));
+        keys.add(bbStageKey(r, w.time));
+        const fresh = JSON.parse(JSON.stringify(w)) as World;
+        step3d(w, SIM_DT, new Map());
+        step3d(fresh, SIM_DT, new Map());
+        const a = solid(w);
+        const b = solid(fresh);
+        counts.add(robotBodyOf(engineFor(w), 0)!.numColliders());
+        if (a !== b) bad.push(`${kind} ${patch ?? ''} ${k}`);
+        disposeEngineFor(fresh);
+      }
+      disposeEngineFor(w);
+    }
+  check('fold/ramp: a ramp and an intake that move on the same tick leave the colliders a new robot is built with', counts.size > 1 && keys.size > 1 && bad.length === 0, `${[...counts].join('/')} colliders, stages ${[...keys].join('/')}${bad.length ? `; differs at ${bad.join('; ')}` : ''}`);
+}
+
+/** determinism, a real room's snapshots against a client running the whole step, and the Balanced predictor */
+function agreeChecks(check: Check): void {
+  const seats: RobotSetup[] = [0, 1, 2, 3].map((id) => ({ id, alliance: id < 2 ? 'blue' : 'red', spec: bbCoerce(BB_PRESET_LIST[(id * 2 + 1) % BB_PRESET_LIST.length]), assists: { ...DEFAULT_ASSISTS, fieldCentric: false }, startIndex: id % 2 }) as RobotSetup);
+  const drive = (tick: number, id: number): RobotCommand => {
+    const p = tick / 60 + id * 1.7;
+    return cmd({ driveX: Math.sin(p * 0.9), driveY: Math.cos(p * 0.7), rotate: Math.sin(p * 1.3) * 0.5, leftDrive: Math.cos(p), rightDrive: Math.sin(p), intake: true, fire: tick % 200 > 170 });
+  };
+  const play = (): string => {
+    const w = createBiobuzzWorld('match', 11, seats, undefined, '3d');
+    w.match.phase = 'teleop';
+    w.match.phaseTimeLeft = 100;
+    const out: string[] = [];
+    for (let t = 0; t < 400; t++) {
+      biobuzzStep(w, SIM_DT, new Map(w.robots.map((r) => [r.id, drive(t, r.id)])));
+      if (t % 50 === 49) out.push(JSON.stringify(w));
+    }
+    disposeEngineFor(w);
+    return out.join('\n');
+  };
+  const [a, b] = [play(), play()];
+  check('fold/agree: two runs of a 2v2 that folds and lifts are the same to the last bit', a === b && a.includes('bbStage'));
+
+  // through the real Room and the real wire
+  const LEAD = 6;
+  const room = new Room('fold-full', () => {}, { kind: 'versus', game: 'biobuzz', physics: '3d' });
+  let setups: RobotSetup[] = [];
+  const base = new Map<number, Artifact>();
+  let fresh: { tick: number; world: World } | null = null;
+  const sink = (raw: ServerMsg): void => {
+    const m = decodeServerMsg(encodeMsg(raw));
+    if (m.t === 'matchStart') setups = m.setups;
+    if (m.t !== 'snapshot') return;
+    fresh = { tick: m.serverTick, world: structuredClone(unslimWorld(m.w, applyBallDelta(base, m.balls), (id) => setups.find((s) => s.id === id)!.spec)) };
+  };
+  const ids = seats.map((s) => `fold-${s.id}`);
+  seats.forEach((s, i) =>
+    room.add({
+      id: ids[i],
+      send: i === 0 ? sink : () => {},
+      player: { clientId: ids[i], name: ids[i], teamName: 'Smoke', teamNumber: 1, alliance: s.alliance, startIndex: s.startIndex, ready: true, spec: s.spec, assists: s.assists },
+      connected: true,
+      disconnectAt: 0,
+      caps: CLIENT_CAPS,
+    } as Client),
+  );
+  for (const id of ids) room.onMessage(id, { t: 'physicsReady' });
+  room.onMessage(ids[0], { t: 'start' });
+  room.advanceForTest(1);
+  let client: World | null = null;
+  const guess = new Map<number, string>();
+  const codes = (w: World): string => worldDigest(w).discrete.split('|')[1];
+  let snaps = 0;
+  let wrong = 0;
+  let far = 0;
+  let predictorPop = 0;
+  const kinds = new Set<number>();
+  const buf = new Map<number, Map<number, RobotCommand>>();
+  const want = new Map<number, { x: number; y: number }>();
+  let predictor: ReturnType<typeof createFullPredictor> | null = null;
+  for (let n = 0; n < 700; n++) {
+    const tick = room.tick + LEAD;
+    const row = new Map<number, RobotCommand>();
+    seats.forEach((s, i) => {
+      const c = drive(tick, i);
+      room.onMessage(ids[i], { t: 'input', tick, q: quantizeCommand(c) });
+      row.set(s.id, localizeCommand(c));
+    });
+    buf.set(tick, row);
+    room.advanceForTest(1);
+    const snap = fresh as { tick: number; world: World } | null;
+    fresh = null;
+    if (!snap) continue;
+    const w = snap.world;
+    if (w.match.phase !== 'pre') {
+      for (const r of w.robots) for (let k = 0; k < (r.bbStage?.length ?? 0); k += 2) kinds.add(r.bbStage![k]);
+      const g = guess.get(snap.tick);
+      if (g !== undefined) {
+        snaps++;
+        if (g !== codes(w)) wrong++;
+      }
+      const p = want.get(snap.tick);
+      if (p) predictorPop = Math.max(predictorPop, Math.hypot(p.x - w.robots[0].pos.x, p.y - w.robots[0].pos.y));
+    }
+    // the Full client: rewound onto the snapshot, then run ahead on the inputs it has
+    const next = structuredClone(w);
+    const was = client?.robots.map((r) => ({ ...r.pos }));
+    if (client) rewindEngineTo(client, next);
+    client = next;
+    for (let t = snap.tick + 1; t <= snap.tick + LEAD; t++) {
+      biobuzzStep(client, SIM_DT, buf.get(t) ?? new Map());
+      guess.set(t, codes(client));
+    }
+    if (was && w.match.phase !== 'pre') for (const [i, r] of client.robots.entries()) far = Math.max(far, Math.hypot(r.pos.x - was[i].x, r.pos.y - was[i].y));
+    // the Balanced one, for the local robot
+    predictor ??= createFullPredictor(w, 0);
+    predictor.reset(w, snap.tick);
+    want.clear();
+    for (let t = snap.tick + 1; t <= snap.tick + LEAD; t++) {
+      const pose = predictor.step(buf.get(t)?.get(0) ?? cmd({}));
+      want.set(t, { x: pose.pos.x, y: pose.pos.y });
+    }
+  }
+  predictor?.dispose();
+  if (client) disposeEngineFor(client);
+  check('fold/agree: a Full client running 6 ticks ahead of a real Room has every intake where the server puts it', snaps > 150 && wrong <= snaps * 0.05 && kinds.size >= 3, `${wrong} of ${snaps} snapshots differ, states ${[...kinds].sort().join(',')}`);
+  check('fold/agree: ...and no robot jumps between two of its frames', far < 8, `${far.toFixed(2)} in over two ticks`);
+  check('fold/agree: the Balanced predictor stays with the server through the fold and the lift', predictorPop < 4, `${predictorPop.toFixed(2)} in`);
+}

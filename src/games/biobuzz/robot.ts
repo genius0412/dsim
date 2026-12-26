@@ -50,7 +50,6 @@ import {
   BB_PLACE_TOL,
   BB_POLLEN_R,
   bbBodyLift,
-  bbDeployed,
   bbHopperCap,
   BB_HALF_X,
   BB_HALF_Y,
@@ -290,15 +289,6 @@ export { bbHopperCap };
 /** has this robot room for no more elements? The capacity test `bbIntakeAct` stops pulling on. */
 export function bbHopperIsFull(r: RobotState): boolean {
   return r.hopper.length >= bbHopperCap(r.spec);
-}
-
-/**
- * WHERE THE INTAKE IS, for the DRAWING only (capture and collision never read it, and it takes nothing in
- * either of the first two): `folded` up inside the starting cube before the match starts (`bbDeployed`),
- * `lifted` whole while the hopper is full, else `down`.
- */
-export function bbIntakePose(world: World, r: RobotState): 'folded' | 'lifted' | 'down' {
-  return !bbDeployed(world) ? 'folded' : bbHopperIsFull(r) ? 'lifted' : 'down';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

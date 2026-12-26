@@ -841,8 +841,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   vector wheels do not work with it). Shaped after real 2026–27 robots. `bbIntakeLay`
   (`scene/renderIntakeLay.ts`) lays out one mouth and how it moves; Low's plain shapes
   (`renderRobots.ts`), High's (`renderKitIntake.ts`, in the kit's chunk) and the RENDER lane read it. The
-  wheels are in `intakeWheels.ts`, which the 2D sprite and the builder's plan draw from too. All of it is
-  DRAWN ONLY: capture, reach and the ramp's collider do not read any of it.
+  wheels are in `intakeWheels.ts`, which the 2D sprite and the builder's plan draw from too. None of the
+  LAYOUT reaches the sim: reach and the ramp's collider do not read it, and the fold and the lift are the
+  sim's own short rules (`intakeStage.ts`, below) that the drawing follows.
   - **POLLEN only** (`bbIntakeFeedOf`): 57 mm vector wheels at each end, handed so that at the roller's
     UNDERSIDE the outer end of a tube leads, small gecko wheels between them with the shaft showing, and a
     flat bar on the tip line that a POLLEN passes under. A `triangle` mouth has a middle shaft of flexible
@@ -863,17 +864,39 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     (`renderKitIntake.ts`, `arm`, `strut`). Low draws the same outlines plain. Its motor and lift servo are in the body.
   - **THE STAGE FLOATS** (`stageFloat`): an element under a wheel lifts the stage until the wheel squeezes it
     by 0.05 to 0.15 in, 0.06 s to settle back. On a NECTAR that is 0.2 to 0.3 rad.
-  - **IT FOLDS BEFORE THE MATCH AND LIFTS WHOLE WHEN FULL** (`bbIntakePose`). ⚠️ A full hopper is the LIFT, never
+  - **IT FOLDS BEFORE THE MATCH AND LIFTS WHOLE WHEN FULL.** ⚠️ A full hopper is the LIFT, never
     the fold: folded, the front roller is up 6 in and the second stage 1.5, and the owner read that as "lifting
     only one intake when full" twice (2026-12-26). It rises LEVEL (`stagePose`'s `full`), both stages by the
-    same 1.5 in; only the float over an element tips. `BB_STAGE_SWING_S`
-    0.35 s each way, eased, from the world's own clock; a client that joins late or scrubs draws the pose at
-    once. The 2D sprite always shows it down.
-  - ⚠️ **IT NEVER COMES DOWN ON ANYTHING, BECAUSE THE SOLID IS ALWAYS THE LOWERED INTAKE** (owner, 2026-12-26: "How
-    are you handling the fact that the intake may drop onto a wall or another robot?"). The poses are drawing
-    only: a robot stops with its frame `bbIntakeReach` off a wall or a robot, folded, lifted or down
-    (`intake/drop`). The price: a robot with its intake up cannot get 3 in closer, as a real one could. Drawn,
-    the lift goes 0.4 in past the solid at most; the swing down at match start goes 0.8 in past for 0.15 s.
+    same 1.5 in; only the float over an element tips. `BB_STAGE_SWING_S` 0.35 s each way, eased.
+  - ⚠️ **THE FOLD AND THE LIFT ARE SOLID IN 3D, AND THE INTAKE WAITS FOR ROOM** (`SIM_PATCH` 20; owner, 2026-12-26: "How
+    are you handling the fact that the intake may drop onto a wall or another robot?", "Why is it only in drawing?").
+    `intakeStage.ts` owns it: `bbStageRules` (what a build's mouth does), `bbStageTick` (when), `bbStageSolids` (what is
+    solid), `bbStagePose` (what the scene draws, waiting included). The FOLD lane checks all of it.
+    - **State**: `RobotState.bbStage`, two numbers a mouth (what, since which tick). Absent means every mouth is down, which
+      is most of a match. It changes at transitions only. A new `BB_STAGE_*` code must go in `worldDigest` too.
+    - **The rules are short on purpose**: the sim must not run `bbIntakeLay`'s search. They were fitted to it over 5,677
+      mouths: folded, the drawing stands at most 0.48 in past the solid (10 mouths over 0.25); lifted, the solid is at most
+      0.16 in above the drawing. Move the layout and `fold/rule` says so. A mouth that cannot fold usefully (Skimmer and
+      Forager in front, a launcher right over it) stays down before the match, and a ramp never moves.
+    - **Folded**, the mouth is one lintel as deep as the stage still stands out. **Lifted**, it is one flat box over the whole
+      mouth, up by the lift, at the full reach. ⚠️ Never two arms: a fork caught on the HIVE's foot bars and yawed the
+      robot. Below it the mouth is open to the frame, so a foot bar passes under and meets the frame's flat face.
+    - **Waiting** (`stageHasRoom`, `bodies.ts`): it comes down when the lowered solid holds nothing but elements, and no
+      element where a side roller goes. Slack 0.08 in. Of two robots within 48 in one is asked per tick, so
+      nose to nose the first comes down and the other waits. Each mouth decides alone.
+    - ⚠️ **IT LIFTS HALF A SECOND AFTER THE LAST PICKUP OR SHOT** (`LIFT_AFTER_S`), not on the tick the hopper fills. Lifting at
+      once cost up to 28 % of the pickups of a robot that fires and collects together. After a pause, the first
+      element already under the roller is taken 0.28 s later (POLLEN; 0.13 s NECTAR); one 14 in ahead, no later.
+    - ⚠️ **NEVER ADD OR REMOVE A COLLIDER FOR IT: RESHAPE THE ONE THERE** (`chassis3dSlots`, `reshapeSlots`). A part a stage
+      does not have stays, with collision groups 0. Taking colliders out and putting others in left every later step 15
+      to 20 % dearer for the rest of the match, from the second swap on, and a Balanced reconcile 30 %. So
+      skip groups 0 when reading a chassis's colliders. A ramp does add and remove its own, and both can move on one
+      tick: the ramp first.
+    - **The start** is seated on the FOLDED footprint (`bbStartFootprint`: spawn, `bbEvalStart`, `bbSnapStart`, the editor's
+      outline). A pose saved for the lowered footprint is still legal. LEAVE counts a wall that either footprint touches
+      (`bbWallsAtStart`), or a robot seated folded, or one seated lowered, had left by standing still. In 2D the
+      intake is always down.
+    - Bots, autos and Zenith's outline read the LOWERED footprint: that is what drives. An import has no stage.
   - **What folds inside 18 in.** `L.out` is how far the folded stage stands past the frame. The robot fits if
     its length (or width, for a flank) plus the `out` of both ends is 18 or less. Every starter robot fits
     (`intake/cube`). On a plain sweeper at 16 in tall, 73 of 80 POLLEN builds and 51 of 80 mixed ones do (a

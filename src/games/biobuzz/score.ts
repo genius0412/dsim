@@ -135,6 +135,15 @@ export function bbWallsTouched(r: RobotState): number {
 }
 
 /**
+ * THE WALLS A ROBOT STARTS AGAINST (`BiobuzzState.startWalls`): those it touches folded, and those its intake
+ * will touch once it is down. A pose seated by the lowered intake is a legal start (`bbEvalStart`) that stands
+ * about 2.5 in off folded; read by the folded footprint alone it started "clear" and had LEFT without moving.
+ */
+export function bbWallsAtStart(r: RobotState): number {
+  return bbWallsTouched(r) | (r.bbStage ? bbWallsTouched({ ...r, bbStage: undefined }) : 0);
+}
+
+/**
  * LEAVE (Table 10-2): the ROBOT is "no longer contacting the perimeter wall".
  *
  * ⚠️ **THE perimeter wall — the article is the rule.** `walls` is the mask of walls the ROBOT STARTED
