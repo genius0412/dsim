@@ -19,7 +19,7 @@ export function rememberPopup(panel: HTMLElement): void {
   left = {
     ghost: panel.cloneNode(true) as HTMLElement,
     rect: panel.getBoundingClientRect(),
-    into: panel.closest('.ds-app') ?? document.body,
+    into: document.querySelector('.ds-app') ?? document.body,
     at: performance.now(),
   };
 }
