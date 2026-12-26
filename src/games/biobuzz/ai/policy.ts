@@ -68,6 +68,8 @@ import {
   BB_AI_STUCK_MOVE,
   BB_AI_STUCK_STICK,
   BB_AI_STUCK_WINDOW,
+  BB_AI_WALL_END,
+  BB_AI_WALL_SLACK,
   BB_AI_WEIGHTS,
   type BbAiWeights,
 } from './tuning';
@@ -881,9 +883,7 @@ function inOwnGarden(b: Artifact, a: Alliance): boolean {
  *
  * Tried in order of how natural it is: the mounted edge nearest the bearing, the element dead
  * centre in the mouth, the bearing itself — then swung off the bearing, then the element to one
- * side of the mouth, then just inside the roller line (the rollers DRAW an element in from there,
- * `bbIntakeAct`, which is what lets a wall element be taken with the chassis flush). The first
- * pose `poseClear` accepts wins.
+ * side of the mouth, then square to the wall it lies on. The first pose `poseClear` accepts wins.
  */
 function approach(c: Ctx, at: Vec2, prefer?: number): { goal: Vec2; heading: number; phi: number } | null {
   const { r } = c;
@@ -907,23 +907,39 @@ function approach(c: Ctx, at: Vec2, prefer?: number): { goal: Vec2; heading: num
     const m = mouths.find((x) => x.edge === edge);
     if (!m) continue;
     const ax = mouthAxes(m, hl, hw);
+    // well under the roller
     const deep = (ax.uIn + ax.uOut) / 2 + BB_POLLEN_R * 0.3;
-    const lip = ax.uOut + BB_POLLEN_R * 0.2;
     const side = Math.max(0, ax.half - BB_POLLEN_R - 0.6);
-    for (const off of offsets) {
-      const phi = bearing + off;
+    const poseAt = (phi: number, u: number, v: number, slack?: number): { goal: Vec2; heading: number; phi: number } | null => {
       const heading = wrapAngle(phi - EDGE_ANGLE[edge]);
-      for (const u of [deep, lip]) {
-        for (const v of [0, side, -side]) {
-          // robot-frame offset of the element from the robot centre
-          // `+ ax.vc`: an imported robot's mouth need not be centred on its edge (0 otherwise)
-          const lx = EDGE_DIR[edge].x * u + EDGE_PERP[edge].x * (v + ax.vc);
-          const ly = EDGE_DIR[edge].y * u + EDGE_PERP[edge].y * (v + ax.vc);
-          const off2 = rot({ x: lx, y: ly }, heading);
-          const gx = at.x - off2.x;
-          const gy = at.y - off2.y;
-          if (poseClear(c.fp, gx, gy, heading)) return { goal: { x: gx, y: gy }, heading, phi };
-        }
+      // robot-frame offset of the element from the robot centre
+      // `+ ax.vc`: an imported robot's mouth need not be centred on its edge (0 otherwise)
+      const lx = EDGE_DIR[edge].x * u + EDGE_PERP[edge].x * (v + ax.vc);
+      const ly = EDGE_DIR[edge].y * u + EDGE_PERP[edge].y * (v + ax.vc);
+      const off2 = rot({ x: lx, y: ly }, heading);
+      const gx = at.x - off2.x;
+      const gy = at.y - off2.y;
+      return poseClear(c.fp, gx, gy, heading, slack) ? { goal: { x: gx, y: gy }, heading, phi } : null;
+    };
+    for (const off of offsets) {
+      for (const v of [0, side, -side]) {
+        const p = poseAt(bearing + off, deep, v);
+        if (p) return p;
+      }
+    }
+    // LYING ON A WALL: the wheels have it only once the roller line is all but on that wall, so the
+    // mouth goes in square to it (any other heading puts a corner on the wall first)
+    const end = Math.max(0, ax.half - BB_AI_WALL_END);
+    for (const [phi, d] of [
+      [0, BB_HALF_X - at.x],
+      [Math.PI, BB_HALF_X + at.x],
+      [Math.PI / 2, BB_HALF_Y - at.y],
+      [-Math.PI / 2, BB_HALF_Y + at.y],
+    ]) {
+      if (d > ax.uOut - deep + 1) continue;
+      for (const v of [0, side, -side, end, -end]) {
+        const p = poseAt(phi, Math.max(deep, ax.uOut - d + BB_AI_WALL_SLACK + 0.05), v, BB_AI_WALL_SLACK);
+        if (p) return p;
       }
     }
   }

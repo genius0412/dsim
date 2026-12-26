@@ -1,3 +1,4 @@
+import { BB_WHEEL_INSET } from '../../src/games/biobuzz/intakeWheels';
 import { bbDumpZ } from '../../src/games/biobuzz/importMech';
 import type { Artifact, RobotCommand, RobotSpec, RobotState, Vec2, World } from '../../src/types';
 import { readFileSync } from 'node:fs';
@@ -2023,15 +2024,14 @@ export function robotChecks(check: Check): void {
      * behavior happens where the pollen and the robot are stuck together and the robot turns by
      * itself." That was a grip pulling an element into the side plate that stood there. The first
      * fix kept the plate and stopped gripping; from `SIM_PATCH` 16 there is no plate and the end of
-     * the roller takes the element. Neither may turn the robot. The INTAKE lane has the strafes.
-     *
-     * The sweep is over the whole band outboard of the bar's end that an element can rest in.
+     * the roller takes the element, and from 18 only one its last wheel touches. Neither may turn the
+     * robot. The INTAKE lane has the strafes.
      */
-    for (const frac of [0.3, 0.6, 0.9] as const) {
+    for (const [past, takes] of [[0.2, true], [0.4, true], [0.6, true], [1.3, false], [2, false]] as const) {
       const { w, r } = staged(48, 0, -30);
       const m = bbMouths(r.spec)[0];
       const reach = bbIntakeReach(r.spec);
-      const b = bbPollen(nextId(w), r.spec.length / 2 + reach / 2, -30 + m.y1 + BB_POLLEN_R * frac);
+      const b = bbPollen(nextId(w), r.spec.length / 2 + reach / 2, -30 + m.y1 - BB_WHEEL_INSET + past);
       w.balls.push(b);
       const h0 = r.heading;
       let worstDrift = 0;
@@ -2040,8 +2040,8 @@ export function robotChecks(check: Check): void {
         worstDrift = Math.max(worstDrift, Math.abs(wrapAngle(r.heading - h0)));
       }
       check(
-        `roller: a POLLEN at the END of the bar (+${frac}r outboard) is taken, and the robot does not turn`,
-        b.state.kind === 'held' && worstDrift < 0.01,
+        `roller: a POLLEN ${past} in past the last wheel is ${takes ? 'taken' : 'left'}, and the robot does not turn`,
+        (b.state.kind === 'held') === takes && worstDrift < 0.01,
         `state=${b.state.kind} drift=${worstDrift.toFixed(5)}rad`,
       );
     }

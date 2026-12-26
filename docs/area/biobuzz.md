@@ -2235,6 +2235,26 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
       with the mouth on it 0 of 12 → 12. Jams (over 1 s in contact, intake on, room left) over 300
       random ten-second drives: 30 → 0 in 3D, 8 → 0 in 2D. Parked with the intake on and an element
       at the end of the bar, the robot turns 0.0006 rad for a POLLEN.
+    - ⚠️ **THE GRIP STARTS WHERE A DRAWN WHEEL TOUCHES** (`SIM_PATCH` 18; owner, 2026-12-26: "The vector
+      intake has way too much reach. Use the actual geometry"). The bound above is only the outer limit
+      now. `bbRollerTouches` asks the hardware: the roller cylinder (`bbIntakeAxle`, the same numbers
+      `bbIntakeRoller` draws from), a side roller's circle, or a settled ramp's lip and deck between its
+      rails, each plus `BB_INTAKE_SQUEEZE`. A POLLEN is taken from 0.47 in BEHIND the roller line (was
+      1.75 ahead) and a NECTAR from about 0.6 ahead; past the end of the wheels nothing is. A strafe
+      still collects, from 1.2 to 2.4 in ahead of the frame. One the frame's corner meets first is
+      knocked away, so turning on the spot does not collect; driving round onto one does.
+    - ⚠️ **A GRIP PUSHES BACK, AND A PARKED ROBOT STAYS PARKED** (`SIM_PATCH` 18; owner: "the robot would
+      start spinning by itself with no input very slowly"). The 3D grip wrote a velocity on the element
+      and nothing on the robot. With the ramp down and a POLLEN + NECTAR intake, a NECTAR on the deck
+      jammed under the robot's own mouth lintel (3.6 in over a deck that needs 4.28) and turned a parked
+      robot at 0.064 rad/s. Three parts: the lintel is `mouthSlotZ`; every grip goes through `gripPush`
+      (`grip3d.ts`), equal and opposite; and `step3d` stage 8a' holds a robot with no drive command
+      against a push under `BB3_PARK_V` / `BB3_PARK_SPIN`. 120 random drives that end parked: 23 drifted
+      before, 0 after. Do not write an element's velocity from a mechanism without `gripPush`.
+    - **THE BOTS AIM FOR IT.** An element on a wall is only under the wheels with the roller line all but on
+      that wall, so `approach` goes in square to it (`BB_AI_WALL_SLACK`). Without that a bot found no pose
+      for any wall element and stood still. Hard solo, seeds 7000 to 7011: 223 (290 on patch 17, whose
+      reach did the aiming; 246 before patch 16).
     - **LEFT ALONE:** an IMPORT keeps the plates its CAD has and the old grip, so it still does not
       collect on a strafe. A DEPLOYED ramp's rails are real and stay solid. Old replays: every
       rule above is gated, pinned by `scripts/intake-pre16-scenes.ts`.
@@ -2332,6 +2352,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     flag. **MEASURED**: a ground POLLEN fired at 30 in/s into the deployed bar's plane stops/
     bounces, never crosses it, across the whole tested lateral spread.
   - ⚠️ **THE INTAKE'S OWN PULL REACHES `BB_RAMP_OUT` FURTHER OUT, ONCE DEPLOYED AND SETTLED.**
+    (From `SIM_PATCH` 18 the lip or the deck also has to be touching it, `bbRollerTouches`.)
     `bbIntakeAct` (`robot.ts`) gained `BbIntakeOpts.extraReach`, added only to the eligibility
     bound (`g.uOut + extraReach + er + BB_INTAKE_LIP`) — an element sitting anywhere inside the
     ramp's U, on the tiles or resting on the crossbar, is now something the rollers can grip and

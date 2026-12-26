@@ -5,9 +5,10 @@ import { intakePre16Scenes } from '../intake-pre16-scenes';
 import { SIM_DT } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
-import { bbHopperCap, bbIntakeAct, bbIntakeStowed, bbMouths, bbRobotSolids, mouthAxes, type BbMouthAxes } from '../../src/games/biobuzz/robot';
+import { bbHopperCap, bbIntakeAct, bbIntakeExtraReach, bbIntakeStowed, bbMouths, bbRobotSolids, mouthAxes, type BbMouthAxes } from '../../src/games/biobuzz/robot';
+import { bbIntakeRoller, type BbIntakeRoller } from '../../src/games/biobuzz/intakeWheels';
 import { capturePollen } from '../../src/games/biobuzz/elements';
-import { BB3_CHASSIS_TOP_Z, BB3_MOUTH_SLOT_Z, BB_HALF_X, BB_HALF_Y, BB_NECTAR_R, BB_POLLEN_R } from '../../src/games/biobuzz/config';
+import { BB3_CHASSIS_TOP_Z, BB3_MOUTH_SLOT_Z, BB_HALF_X, BB_HALF_Y, BB_NECTAR_R, BB_POLLEN_R, BB_RAMP_DECK_Z, BB_RAMP_OUT } from '../../src/games/biobuzz/config';
 import { chassis3dArmShapes, chassis3dPocketShapes, chassis3dShapes, GROUP_POCKET } from '../../src/games/biobuzz/sim3d/bodies';
 import { disposeEngineFor, engineFor, robotBodyOf } from '../../src/games/biobuzz/sim3d/engineImpl';
 import { createFullPredictor } from '../../src/games/biobuzz/sim3d/predict';
@@ -22,6 +23,10 @@ import type { Artifact, RobotCommand, RobotSpec, RobotState, Vec2, World } from 
  * An element met by the END of the roller is walked in, in both backends and on every mount; a wall,
  * a robot and the field meet the robot exactly where they did; an older replay keeps the plates that
  * stood there. Every collecting scene is also run under patch 15, so none passes on the old rules.
+ *
+ * ...AND IT REACHES AS FAR AS ITS WHEELS DO (`SIM_PATCH` 18; owner, 2026-12-26: "The vector intake has way
+ * too much reach"). A scene puts its elements where the drawn wheels pass over them, and the sweep below
+ * holds the first touch to the drawn wheel, both ways: nothing before it, everything after it.
  */
 
 type Physics = '2d' | '3d';
@@ -103,7 +108,7 @@ export function intakeChecks(check: Check): void {
     for (const mount of MOUNTS) {
       const run = (patch?: number): number => {
         let n = 0;
-        for (const side of [1, -1] as const) for (const stick of [0.25, 0.6, 1]) for (const uo of [0.8, 2.4]) n += strafe(physics, specFor(mount), side, stick, uo, false, patch);
+        for (const side of [1, -1] as const) for (const stick of [0.25, 0.6, 1]) for (const uo of [1.4, 2.2]) n += strafe(physics, specFor(mount), side, stick, uo, false, patch);
         return n;
       };
       const now = run();
@@ -112,29 +117,30 @@ export function intakeChecks(check: Check): void {
     }
     const nectar = [1, -1].reduce((n, side) => n + [0.25, 1].reduce((m, k) => m + strafe(physics, specFor('front', 'sweeper', 'mixed'), side as 1 | -1, k, 1.6, true), 0), 0);
     check(`intake side (${physics}): ...and every NECTAR, on a build that takes it`, nectar === 12, `${nectar}/12`);
-    const fast = [1, -1].reduce((n, side) => n + [0.8, 1.6, 2.4, 3.2].reduce((m, uo) => m + strafe(physics, specFor('front', 'sweeper', 'pollen', { drivetrain: 'mecanum', driveRpm: 600 }), side as 1 | -1, 1, uo), 0), 0);
-    check(`intake side (${physics}): ...and off the fastest mecanum (85 in/s, over the old crossing limit)`, fast === 24, `${fast}/24`);
-    // the other two kinds: a folded ramp is the same roller, a side roller carries it round its front
+    const fast = [1, -1].reduce((n, side) => n + [1.4, 1.8, 2.2].reduce((m, uo) => m + strafe(physics, specFor('front', 'sweeper', 'pollen', { drivetrain: 'mecanum', driveRpm: 600 }), side as 1 | -1, 1, uo), 0), 0);
+    check(`intake side (${physics}): ...and off the fastest mecanum (85 in/s, over the old crossing limit)`, fast === 18, `${fast}/18`);
+    // the other two kinds: a folded ramp is the same roller, a side roller carries it round its front (one met on the wheel's back
+    // half at full speed is thrown off it, the way that side of the wheel turns)
     for (const kind of ['siderollers', 'ramp'] as const) {
       let n = 0;
-      for (const side of [1, -1] as const) for (const stick of [0.25, 0.6, 1]) n += strafe(physics, specFor('front', kind), side, stick, 1.6);
+      for (const side of [1, -1] as const) for (const stick of [0.25, 0.6, 1]) n += strafe(physics, specFor('front', kind), side, stick, kind === 'ramp' ? 1.6 : 2.4);
       check(`intake side (${physics}): ${kind === 'ramp' ? 'a FOLDED ramp collects' : 'SIDE ROLLERS collect'} on a strafe too`, n === 18, `${n}/18`);
     }
   }
 
   // ---- turning into one, a wall row, a corner, and head-on is no worse ---------------------------
   for (const physics of ['2d', '3d'] as const) {
-    const turn = (patch?: number): number => {
+    const turn = (): number => {
       let n = 0;
       for (const mount of ['front', 'side'] as const) {
         for (const s0 of [1, -1] as const) {
           for (const k of [0.35, 1]) {
-            const s = stage(physics, specFor(mount), { x: 0, y: -45 }, 0, patch);
-            const R = Math.hypot(s.g.dist, s.g.half) + 1.2;
-            const a = datan2(s.g.half, s.g.dist) + 0.9;
-            const b = s.put(s.at(R * Math.cos(a), s0 * R * Math.sin(a)));
+            const s = stage(physics, specFor(mount), { x: 0, y: -45 }, 0);
+            // well past the end of the bar, so only the turn brings the mouth round to it. Turning on the
+            // spot does not: the frame's corner stands further out than its wheels and gets there first
+            const b = s.put(s.at(s.g.uOut + 8, s0 * (s.g.half + 4)));
             const sense = s.g.n.x * s.g.p.y - s.g.n.y * s.g.p.x;
-            for (let t = 0; t < 100; t++) s.step(s.go(0, 0, t < 45 / k ? s0 * k * sense : 0));
+            for (let t = 0; t < 110 / k; t++) s.step(s.go(k, 0, s0 * 0.3 * k * sense));
             n += taken([b]);
             disposeEngineFor(s.w);
           }
@@ -156,7 +162,7 @@ export function intakeChecks(check: Check): void {
     };
     const turned = turn();
     const row = wallRow();
-    check(`intake side (${physics}): turning in place sweeps the mouth's end into a POLLEN and takes it`, turned === 8 && turn(15) === 0, `${turned}/8`);
+    check(`intake side (${physics}): driving round onto a POLLEN off to one side takes it`, turned === 8, `${turned}/8`);
     check(`intake side (${physics}): a row of POLLEN on the wall is taken by sliding along it with the mouth on the wall`, row === 6, `${row}/6 (under patch 15: ${wallRow(15)}/6)`);
     // an element in the corner, reached by sliding along the wall into it: wedged between two walls
     // and the end of the bar, it is taken rather than stopping the robot
@@ -170,16 +176,16 @@ export function intakeChecks(check: Check): void {
       disposeEngineFor(s.w);
     }
     check(`intake side (${physics}): a POLLEN in a corner is taken by strafing into it`, corner === 2, `${corner}/2`);
-    // head-on, across the whole width and a little past each end
+    // head-on, across the whole run of wheels
     let head = 0;
-    for (const vf of [0, 0.5, -0.5, 0.9, -0.9, 1.06, -1.06]) {
+    for (const vf of [0, 0.35, -0.35, 0.6, -0.6, 0.9, -0.9]) {
       const s = stage(physics, specFor('front'), { x: -45, y: -45 }, 0);
       const bs = [0, 1].map((i) => s.put(s.at(s.g.uOut + 8 + 8 * i, vf * s.g.half)));
       for (let t = 0; t < 90; t++) s.step(s.go(1, 0));
       head += taken(bs);
       disposeEngineFor(s.w);
     }
-    check(`intake side (${physics}): head-on, everything the roller reaches is taken, out past both ends of the bar`, head === 14, `${head}/14`);
+    check(`intake side (${physics}): head-on, everything in front of the wheels is taken, out to the last of them at both ends`, head === 14, `${head}/14`);
   }
 
   // ---- a grip never drives the robot, and nothing is taken that the bar does not reach -----------
@@ -203,6 +209,113 @@ export function intakeChecks(check: Check): void {
     }
     check(`intake side (${physics}): a parked robot running its intake against an element at its side does not turn or creep`, drift < 0.003 && move < 0.02, `${drift.toFixed(5)} rad, ${move.toFixed(4)} in`);
     check(`intake side (${physics}): ...and an element beside the frame, behind the bar, is not taken`, wrong === '', wrong);
+  }
+
+  // ---- it reaches as far as its wheels ------------------------------------------------------------
+  {
+    /** the gap between an element on the tiles and the drawn wheels, from the drawing's own numbers */
+    const gap = (R: BbIntakeRoller, g: BbMouthAxes, u: number, v: number, er: number): number =>
+      Math.hypot(Math.max(0, Math.hypot(u - (g.uOut - R.back), R.z - er) - R.r), Math.max(0, Math.abs(v) - Math.max(...R.wheels.map((q) => q.y + q.w / 2)))) - er;
+    let bad = '';
+    let far = -Infinity;
+    for (const mount of MOUNTS) {
+      for (const [feed, nectar] of [['pollen', false], ['mixed', false], ['mixed', true]] as const) {
+        const s = stage('2d', specFor(mount, 'sweeper', feed), { x: 0, y: -30 }, 0);
+        const R = bbIntakeRoller(s.r.spec, s.g.half, bbMouths(s.r.spec)[0].edge);
+        const b = s.put(s.r.pos, nectar);
+        const er = b.r!;
+        for (let u = s.g.uOut - R.back; u < s.g.uOut + 4; u += 0.05) {
+          for (const v of [0, 0.5, 0.8, 0.9, 0.95, 1, 1.1, 1.2].map((k) => k * s.g.half)) {
+            b.pos = s.at(u, v);
+            const pulled = bbIntakeAct(s.w, s.r).pull.length > 0;
+            const d = gap(R, s.g, u, v, er);
+            if (pulled && !nectar) far = Math.max(far, u - s.g.uOut);
+            // a tenth of an inch of tread, and nothing else, between touching and being gripped
+            if (pulled ? d > 0.101 : d < 0.099) bad ||= `${mount} ${feed} ${nectar ? 'NECTAR' : 'POLLEN'} u=${(u - s.g.uOut).toFixed(2)} v=${v.toFixed(2)}: gap ${d.toFixed(3)}, ${pulled ? 'pulled' : 'left'}`;
+          }
+        }
+      }
+    }
+    check('intake reach: a sweeper grips an element exactly when a drawn wheel touches it, on every mount and feed', bad === '', bad);
+    check('intake reach: ...so a POLLEN is never gripped in front of the roller line', far < 0 && far > -0.8, `${far.toFixed(2)} in past it (1.75 before SIM_PATCH 18)`);
+    for (const physics of ['2d', '3d'] as const) {
+      const out: string[] = [];
+      for (const [name, du, dv] of [['ahead', 0.2, 0], ['at the end', -1.5, 0.3]] as const) {
+        const s = stage(physics, specFor('front'), { x: 0, y: -45 }, 0);
+        const from = s.at(s.g.uOut + du, dv ? s.g.half + dv : 0);
+        const b = s.put(from);
+        for (let t = 0; t < 90; t++) s.step(s.go(0, 0));
+        const moved = Math.hypot(b.pos.x - from.x, b.pos.y - from.y);
+        if (b.state.kind !== 'ground' || moved > 0.02) out.push(`${name}: ${b.state.kind}, moved ${moved.toFixed(2)}`);
+        disposeEngineFor(s.w);
+      }
+      check(`intake reach (${physics}): a POLLEN the wheels do not touch stays where it is, ahead of them or past their end`, out.length === 0, out.join('; '));
+    }
+    // the lip of a deployed ramp meets an element on the tiles before its centre is over it
+    const touch = (nectar: boolean, down: boolean): number => {
+      const s = stage('3d', specFor('front', 'ramp', 'mixed'), { x: 0, y: -45 }, 0);
+      s.r.bbRampOut = down;
+      const b = s.put(s.r.pos, nectar);
+      let last = -Infinity;
+      for (let u = s.g.uOut - 1; u < s.g.uOut + 8; u += 0.02) {
+        b.pos = s.at(u, 0);
+        if (bbIntakeAct(s.w, s.r, { lowFlight: true, extraReach: bbIntakeExtraReach(s.r, s.w.time) }).pull.length) last = u - s.g.uOut;
+      }
+      return last;
+    };
+    const lip = (er: number): number => BB_RAMP_OUT + Math.sqrt(er * er - (er - BB_RAMP_DECK_Z) ** 2);
+    const off = [false, true].map((n) => touch(n, true) - lip(n ? BB_NECTAR_R : BB_POLLEN_R));
+    check('intake reach: a deployed ramp grips an element where its lip touches it, and a folded one adds nothing', off.every((d) => d > 0 && d < 0.15) && touch(false, false) < 0, `${off.map((d) => d.toFixed(2)).join(' / ')} in past the lip's touch, folded ${touch(false, false).toFixed(2)}`);
+  }
+
+  // ---- a robot nobody is driving stays where it is ------------------------------------------------
+  /**
+   * OWNER, 2026-12-26: "when i contacted a ball in a specific way, the robot would start spinning by itself
+   * with no input very slowly. This started happening on the 3d biobuzz sim, with ramp down". A NECTAR half
+   * on the ramp met the robot's own body and never went in, and the grip pushed the robot round with it.
+   */
+  {
+    const parked = (kind: Kind, feed: 'pollen' | 'mixed', patch?: number): { spin: number; creep: number; got: number; put: number } => {
+      const out = { spin: 0, creep: 0, got: 0, put: 0 };
+      for (const nectar of feed === 'mixed' ? [false, true] : [false]) {
+        for (const vf of [0.3, 0.5, 0.7]) {
+          for (const uo of [1.4, 4.4]) {
+            const s = stage('3d', specFor('front', kind, feed), { x: 0, y: -45 }, 0, patch);
+            s.r.bbRampOut = kind === 'ramp';
+            const b = s.put(s.at(s.g.uOut + uo, vf * s.g.half), nectar);
+            // up to it at half speed, then hands off
+            for (let t = 0; t < 25; t++) s.step(s.go(0.5, 0));
+            for (let t = 0; t < 40; t++) s.step(s.go(0, 0));
+            const h = s.r.heading;
+            const p = { ...s.r.pos };
+            for (let t = 0; t < 90; t++) s.step(s.go(0, 0));
+            out.spin = Math.max(out.spin, Math.abs(s.r.heading - h) / 1.5);
+            out.creep = Math.max(out.creep, Math.hypot(s.r.pos.x - p.x, s.r.pos.y - p.y) / 1.5);
+            out.put++;
+            out.got += taken([b]);
+            disposeEngineFor(s.w);
+          }
+        }
+      }
+      return out;
+    };
+    const old = parked('ramp', 'mixed', 17);
+    check('intake (3D): under patch 17 the scene below does turn a parked robot, so it is a test', old.spin > 0.03 && old.creep > 0.3, `${old.spin.toFixed(4)} rad/s, ${old.creep.toFixed(3)} in/s`);
+    for (const [kind, feed] of [['ramp', 'mixed'], ['ramp', 'pollen'], ['sweeper', 'mixed'], ['siderollers', 'mixed']] as const) {
+      const now = parked(kind, feed);
+      check(`intake (3D): a parked robot (${kind}, ${feed}) with its intake running does not turn or creep`, now.spin === 0 && now.creep === 0, `${now.spin.toFixed(5)} rad/s, ${now.creep.toFixed(4)} in/s`);
+      if (kind === 'ramp') check(`intake (3D): ...and a deployed ramp takes what it was driven up to (${feed})`, now.got === now.put, `${now.got}/${now.put}`);
+    }
+    // the hold is the tyres' grip, not a brake on being hit: a shove moves a parked robot as it did
+    const shoved = [undefined, 17].map((patch) => {
+      const s = stage('3d', specFor('front'), { x: 0, y: -45 }, 0, patch);
+      s.r.vel = { x: 12, y: 0 };
+      for (let t = 0; t < 60; t++) s.step(cmd({}));
+      const x = s.r.pos.x;
+      disposeEngineFor(s.w);
+      return x;
+    });
+    check('intake (3D): ...and one that is pushed still slides and stops where it did', Math.abs(shoved[0] - shoved[1]) < 0.02 && shoved[0] > 0.1, shoved.map((x) => x.toFixed(4)).join(' / '));
   }
 
   // ---- a FULL hopper: nothing is taken and nothing is trapped ------------------------------------
@@ -367,7 +480,7 @@ export function intakeChecks(check: Check): void {
     check('intake: it reads STOWED before the match and on a full hopper, down otherwise, and the read writes nothing', seen.length === 0, seen.join(', '));
     // "full" is the intake's own answer: an element under the bar is pulled exactly when it is not stowed
     s.w.match.phase = 'freeplay';
-    s.put(s.at(s.g.uOut, 0));
+    s.put(s.at(s.g.uOut - 1, 0));
     const pulls = [cap - 1, cap].map((n) => {
       s.r.hopper = Array(n).fill('yellow');
       return bbIntakeAct(s.w, s.r, { lowFlight: true, seat: 'footprint' }).pull.length > 0;
@@ -383,6 +496,13 @@ export function intakeChecks(check: Check): void {
     check('SIM_PATCH 16: a replay recorded under patch 15 collects exactly as the code before the change did (ten scenes, every mount and kind, 2D and 3D)', bad.length === 0 && Object.keys(old).length === 10, bad.map((k) => `${k}: ${old[k]}`).join(' | '));
     check('SIM_PATCH 16: ...and live, every one of those scenes runs the new rules (none lands on its old pin)', Object.keys(PRE16).every((k) => live[k] !== PRE16[k]), JSON.stringify(live));
   }
+  {
+    const old = intakePre16Scenes(17);
+    const bad = Object.keys(PRE18).filter((k) => old[k] !== PRE18[k]);
+    check('SIM_PATCH 18: a replay recorded under patch 17 collects exactly as the code before the change did', bad.length === 0 && Object.keys(old).length === 10, bad.map((k) => `${k}: ${old[k]}`).join(' | '));
+    const live = intakePre16Scenes(undefined);
+    check('SIM_PATCH 18: ...and live, every one of those scenes runs the new reach', Object.keys(PRE18).every((k) => live[k] !== PRE18[k]), JSON.stringify(live));
+  }
 }
 
 /** recorded on 422f7148, before any of the code above existed. Never re-record one. */
@@ -397,4 +517,18 @@ const PRE16: Record<string, string> = {
   'sweeper side (3d)': 'held=1 2060716829:2735122747',
   'siderollers frontback (3d)': 'held=0 2821878589:1040383585',
   'ramp front (3d)': 'held=0 618613271:4261298079',
+};
+
+/** recorded on 183bc6a5, before the reach and the push back existed. Never re-record one. */
+const PRE18: Record<string, string> = {
+  'sweeper front (2d)': 'held=0 1797207548:4060288623',
+  'sweeper back (2d)': 'held=0 1199440814:294682612',
+  'sweeper side (2d)': 'held=4 3746664868:4053715613',
+  'siderollers frontback (2d)': 'held=0 2166328543:3047334049',
+  'ramp front (2d)': 'held=0 1507468794:3079418565',
+  'sweeper front (3d)': 'held=0 1079073108:2249949822',
+  'sweeper back (3d)': 'held=0 3839715934:2035721866',
+  'sweeper side (3d)': 'held=0 272443041:2738787808',
+  'siderollers frontback (3d)': 'held=0 2401295921:3205379539',
+  'ramp front (3d)': 'held=0 1079073108:2614761513',
 };

@@ -2,10 +2,11 @@ import type { RobotSpec } from '../../types';
 import { BB_DECK_Z, BB_POLLEN_R } from './config';
 import { bbIntakeFeedOf, bbIntakeKindOf, bbNectarRejectOf } from './mechs';
 import { bbIntakeMountOf, type BbEdge } from './mounts';
-import { bbChassisKeepOuts } from './parts';
+import { bbChassisKeepOuts } from './keepOuts';
 
 /**
- * WHAT IS ON THE INTAKE'S ROLLER, for the 3D scene, the 2D sprite and the builder's plan. Drawing only.
+ * WHAT IS ON THE INTAKE'S ROLLER, for the 3D scene, the 2D sprite and the builder's plan, and where it
+ * touches an element, for the sim (`bbIntakeAct`): the drawn wheels are the wheels that grip.
  *
  *  · A POLLEN-only intake: 57 mm vector wheels at both ends, which walk an element in from the end of
  *    the mouth, and a few 57 mm (2.25 in) compliant wheels between them.
@@ -22,16 +23,18 @@ export interface BbIntakeWheel {
   /** a vector wheel's end of the mouth (±1), 0 for a gecko wheel */
   vec: 1 | -1 | 0;
 }
-export interface BbIntakeRoller {
+export interface BbIntakeAxle {
   mixed: boolean;
   /** the wheels' radius */
   r: number;
   /** the axle, behind the tip line and over the tiles */
   back: number;
   z: number;
-  wheels: BbIntakeWheel[];
-  /** half the shaft's length between the arms */
+  /** half the run of wheels between the arms */
   span: number;
+}
+export interface BbIntakeRoller extends BbIntakeAxle {
+  wheels: BbIntakeWheel[];
   /** the middle of the belt between the wheels on the −y side, which turns the second stage */
   belt: number;
   /** are the wheel pods' corners under it cut down (a front or back mouth) */
@@ -65,13 +68,27 @@ function podsCutDown(spec: RobotSpec, edge: 'front' | 'back'): boolean {
   return !bbChassisKeepOuts(spec).some((k) => k.z0 < BB_DECK_Z + 0.05 && s * k.cx + (k.r ?? k.hx!) > spec.length / 2 - 2.4 && Math.abs(k.cy) + (k.r ?? k.hy!) > spec.width / 2 - 2.9);
 }
 
-export function bbIntakeRoller(spec: RobotSpec, half: number, edge: BbEdge): BbIntakeRoller {
+/** the wheels' size and where their axle stands, for the sim and for `bbIntakeRoller` */
+export function bbIntakeAxle(spec: RobotSpec, half: number, edge: BbEdge): BbIntakeAxle {
   const span = half - BB_WHEEL_INSET;
   // a side roller's plate hangs across the front of the arm, 3.5 in up: the wheels stand clear behind it
-  const podsCut = (edge === 'front' || edge === 'back') && podsCutDown(spec, edge);
   const side = bbIntakeKindOf(spec) === 'siderollers';
   if (bbIntakeFeedOf(spec) !== 'mixed') {
     const r = 28.5 * MM;
+    return { mixed: false, r, back: side ? 1.66 : r + 0.35, z: 2.7 + r, span };
+  }
+  const podsCut = (edge === 'front' || edge === 'back') && podsCutDown(spec, edge);
+  const big = podsCut && bbIntakeMountOf(spec) !== 'frontback';
+  const r = (side ? (podsCut ? 36 : 28.5) : big ? 48 : 36) * MM;
+  const z = 2.74 + r;
+  return { mixed: true, r, back: side ? 0.54 + Math.sqrt(r * r - (z - 3.6) ** 2) : r, z, span };
+}
+
+export function bbIntakeRoller(spec: RobotSpec, half: number, edge: BbEdge): BbIntakeRoller {
+  const axle = bbIntakeAxle(spec, half, edge);
+  const { span } = axle;
+  const podsCut = (edge === 'front' || edge === 'back') && podsCutDown(spec, edge);
+  if (!axle.mixed) {
     const w = 27 * MM;
     const n = half < 8.4 ? 2 : 3;
     const wheels: BbIntakeWheel[] = [];
@@ -82,10 +99,8 @@ export function bbIntakeRoller(spec: RobotSpec, half: number, edge: BbEdge): BbI
     const room = inner - 0.75;
     const g = Math.max(2, Math.min(4, Math.ceil((2 * room) / 2.7)));
     for (let i = 0; i < g; i++) wheels.push({ y: -room + (2 * room * (i + 0.5)) / g, w: 16 * MM, vec: 0 });
-    return { mixed: false, r, back: side ? 1.66 : r + 0.35, z: 2.7 + r, wheels, span, belt, podsCut };
+    return { ...axle, wheels, belt, podsCut };
   }
-  const big = podsCut && bbIntakeMountOf(spec) !== 'frontback';
-  const r = (side ? (podsCut ? 36 : 28.5) : big ? 48 : 36) * MM;
   const w = 24 * MM;
   // a NECTAR bar's servo stands over the shaft at the −y end, so the last wheel there is further in
   const lo = -(span - w / 2 - (bbNectarRejectOf(spec) === 'bar' ? 1.72 : 0));
@@ -95,8 +110,7 @@ export function bbIntakeRoller(spec: RobotSpec, half: number, edge: BbEdge): BbI
   // four or five, with the shaft in sight between them and no gap an element fits through
   const n = Math.max(3, Math.ceil((hi - lo) / (2 * BB_POLLEN_R + w - 0.05)));
   const wheels = Array.from({ length: n + 1 }, (_, i): BbIntakeWheel => ({ y: lo + ((hi - lo) * i) / n, w, vec: 0 }));
-  const z = 2.74 + r;
-  return { mixed: true, r, back: side ? 0.54 + Math.sqrt(r * r - (z - 3.6) ** 2) : r, z, wheels, span, belt, podsCut };
+  return { ...axle, wheels, belt, podsCut };
 }
 
 /** a rectangle of the intake seen from above, in the mouth's frame (`bbMouthFrame`): x out of the robot,

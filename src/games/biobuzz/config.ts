@@ -857,6 +857,10 @@ export const BB_INTAKE_THROAT_IN = 0.75;
  * a hair of the rect bound and a strict test missed it entirely (measured: 0/1 at the mouth's
  * lateral edge, and 35–70 ticks where 2D took 15). */
 export const BB_INTAKE_LIP = 0.35;
+/** how far an element presses into the tread of the wheel that grips it (in): from `SIM_PATCH` 18 a grip
+ * starts where the drawn wheel touches the element, and this is the only allowance on it
+ * (`bbRollerTouches`). The drawn wheels clear the tiles by 0.1 in less than an element is tall. */
+export const BB_INTAKE_SQUEEZE = 0.1;
 /** how far INBOARD of the frame face an element must have been drawn to be swallowed — the
  * throat depth. With `BB_INTAKE_DRAW_IN` this is what makes a capture a SHORT TRANSIT (~3–6
  * ticks from the roller line) instead of a teleport out of the whole mouth rect. */
@@ -3567,6 +3571,13 @@ export const BB3_HIVE_SHED_REGION_Y = 22.5;
  * note). Above any legal robot (29, R105.A) and below the HIVE's lowest structure (30.652). */
 export const BB3_HIVE_SHED_MIN_Z = 30;
 
+/** a robot asked for nothing stays put unless one tick's push gets it past these (in/s, summed over the
+ * two axes, and rad/s): what tyres on foam hold it against (`step3dImpl.ts`, stage 8a'; `SIM_PATCH` 18).
+ * 0.4 in/s in a tick is 24 in/s², a sixteenth of its weight, and the tiles grip about as hard as it
+ * weighs. The spin is the same speed at a robot's corner. */
+export const BB3_PARK_V = 0.4;
+export const BB3_PARK_SPIN = 0.04;
+
 /** perimeter wall collider height (in) — APPROX, tall enough that nothing legal on this field
  * clears it (R105.A lets a robot stand 29 in). */
 export const BB3_WALL_H = 40;
@@ -4534,7 +4545,7 @@ export const BB_AI_SLOW_FLOOR = 0.3;
  * — measured, for 140 seconds of one match, with the hopper at 2 and an element 2.5 in from the
  * roller. APPROX.
  */
-export const BB_AI_GRAB_TOL = 0.5;
+export const BB_AI_GRAB_TOL = 0.3;
 
 /**
  * How many DECISIONS a bot ignores an element it has given up on.

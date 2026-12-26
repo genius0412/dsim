@@ -1249,9 +1249,20 @@ export function chassis3dMechShapes(
   return out;
 }
 
+/**
+ * how high a standard robot's mouth is open to an ELEMENT, at the roller line. A POLLEN + NECTAR
+ * intake's roller stage floats up over what it takes (`intakeWheels.ts`), so its mouth clears a NECTAR
+ * standing on the deployed ramp's deck (`SIM_PATCH` 18; before, 3.6 in: a NECTAR on the deck stood 0.5
+ * in into the robot's own body, never went in, and the grip pushed the parked robot round with it).
+ * Everything that is not an element meets the pocket filler below this line at the same faces.
+ */
+export function mouthSlotZ(spec: RobotSpec, pre18 = false): number {
+  return !pre18 && bbIntakeFeedOf(spec) === 'mixed' ? 2 * BB_NECTAR_R + BB_RAMP_DECK_Z + 0.2 : BB3_MOUTH_SLOT_Z;
+}
+
 /** `pre6`/`pre7`: a replay recorded before `SIM_PATCH` 6/7 (an import's side-roller strip and its
  *  band cuts, `import3dShapes`) */
-export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false, pre15 = false, pre16 = false): Chassis3dShape[] {
+export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false, pre15 = false, pre16 = false, pre18 = false): Chassis3dShape[] {
   // an IMPORTED robot is its CAD height bands, its mouths carved below the slot (`import3dShapes`)
   if (spec.imported) return import3dShapes(spec, heightIn, pre6, pre7, pre14, pre15).chassis;
   const hl = spec.length / 2;
@@ -1313,7 +1324,7 @@ export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false,
   // slot to `heightIn`. Its job is unchanged (only an ELEMENT fits through the mouth's pocket;
   // a wall, a robot, the HIVE and a FLOWER all meet it at the arm tips' own distance) because
   // everything it has to stop is met by the LOW BODY at exactly the same plan extent.
-  const slot = Math.min(BB3_MOUTH_SLOT_Z, bodyTop - 0.1);
+  const slot = Math.min(mouthSlotZ(spec, pre18), bodyTop - 0.1);
   const lintelHz = Math.max(1e-3, (bodyTop - slot) / 2);
   const lintelCz = -half + slot + lintelHz;
   for (const [i, m] of bbMouths(spec).entries()) {
@@ -1407,14 +1418,14 @@ export function chassis3dArmShapes(spec: RobotSpec, heightIn: number): Chassis3d
  * room-tick A/B sees none of it: paired against a 2v2 Chain Reaction room, 1.445 before and
  * 1.434 after.
  */
-export function chassis3dPocketShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false, pre15 = false): Chassis3dShape[] {
+export function chassis3dPocketShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false, pre15 = false, pre18 = false): Chassis3dShape[] {
   if (spec.imported) return import3dShapes(spec, heightIn, pre6, pre7, pre14, pre15).pocket;
   const reach = bbIntakeReach(spec);
   if (reach <= 1e-6) return [];
   const hl = spec.length / 2;
   const hw = spec.width / 2;
   const half = heightIn / 2;
-  const slot = Math.min(BB3_MOUTH_SLOT_Z, heightIn - 0.1);
+  const slot = Math.min(mouthSlotZ(spec, pre18), heightIn - 0.1);
   // the pocket floor is the chassis floor; its ceiling is the lintel's own underside, so the two
   // meet exactly and the prism has no seam an edge can be generated on.
   const cz = -half + slot / 2;
@@ -1776,9 +1787,10 @@ export function addChassis3dColliders(
   pre14 = false,
   pre15 = false,
   pre16 = false,
+  pre18 = false,
 ): void {
   // from `SIM_PATCH` 15 every robot meets the tiles through boxes only (`tileGroups`)
-  for (const s of chassis3dShapes(spec, heightIn, pre6, pre7, pre14, pre15, pre16)) {
+  for (const s of chassis3dShapes(spec, heightIn, pre6, pre7, pre14, pre15, pre16, pre18)) {
     // a MECHANISM shape may be a CYLINDER (a turret sweeps a disc — `bbMechEnvelopes`); every
     // other box keeps the edge break exactly as it was. Groups/friction/restitution unchanged,
     // so a mechanism is solid to the same set the prism it replaces was.
@@ -1798,7 +1810,7 @@ export function addChassis3dColliders(
    * (z -0.20..0.35, reaching 0.19 in further infield than the column above it) a knife corner,
    * and the column graze that the break had lifted to 0.4 in fell straight back to 0.2.
    */
-  const pocket = chassis3dPocketShapes(spec, heightIn, pre6, pre7, pre14, pre15);
+  const pocket = chassis3dPocketShapes(spec, heightIn, pre6, pre7, pre14, pre15, pre18);
   if (!pre16) pocket.push(...chassis3dArmShapes(spec, heightIn));
   for (const s of pocket) {
     world3d.createCollider(

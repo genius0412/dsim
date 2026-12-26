@@ -59,6 +59,10 @@ export const BB_AI_ESCAPE_LEN = 5;
  * a pose the solver refuses by a hair — which is what a bot pressed into a wall for ten seconds
  * looked like: a goal 0.4 in inside the wall, a command easing toward it forever. */
 export const BB_AI_POSE_SLACK = 0.6;
+/** ...and the clearance of the one pose that takes an element lying ON a wall (`approach`) */
+export const BB_AI_WALL_SLACK = 0.15;
+/** ...and how near the end of the wheels (in) that pose may take one lying in a corner */
+export const BB_AI_WALL_END = 0.6;
 
 /** the radius (in) around an element in which other candidates count toward its CLUSTER value */
 export const BB_AI_CLUSTER_R = 20;

@@ -34558,6 +34558,14 @@ const IMP_STANDARD_PINS: Record<string, string> = {
   'decode teleop': 'rr=2385 2830526011:2226150112 1035015855:1004815490 2338123926:2164772925',
   'chain auto': 'rr=1281 2431124453:1990244503 2262003531:670134973 4134157598:4089625147',
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
+  'biobuzz auto': 'rr=991 3902779487:3669862118 1844322405:2002786722 2769764508:2276508609',
+  'biobuzz teleop': 'rr=991 837308651:3365538044 2360797245:3823455545 663502340:1734730572',
+  'bb3d auto': 'rr=834 2008989983:1637261444 214601232:3628326304',
+  'bb3d teleop': 'rr=834 779493523:1509027868 3386615772:2973821161',
+};
+// The BIOBUZZ rows re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch an
+// element, and in 3D it pushes back on the robot. A world stepped under patch 17 lands here.
+const IMP_STANDARD_PINS_PATCH17: Record<string, string> = {
   'biobuzz auto': 'rr=991 3902779487:3669862118 1844322405:2002786722 2060472141:836435038',
   'biobuzz teleop': 'rr=991 837308651:3365538044 2360797245:3823455545 3265580101:3241912407',
   'bb3d auto': 'rr=826 2008989983:1637261444 2254216870:3588776147',
@@ -34625,6 +34633,11 @@ function impStandardCheck(g: GameId | 'bb3d'): void {
     const key = `${g} ${phase}`;
     const got = impStandardRun(g, phase);
     check(`imported robots: STANDARD robots step byte-identically — ${key} (worldHash + whole-world JSON, ${g === 'bb3d' ? 600 : 900} ticks)`, got === IMP_STANDARD_PINS[key], got);
+    const before17 = IMP_STANDARD_PINS_PATCH17[key];
+    if (before17) {
+      const old = impStandardRun(g, phase, 17);
+      check(`imported robots: ...and under SIM_PATCH 17 (a grip that reached past the roller) the same scene steps to the pin it had before patch 18 — ${key}`, old === before17, old);
+    }
     const before16 = IMP_STANDARD_PINS_PATCH16[key];
     if (before16) {
       const old = impStandardRun(g, phase, 16);
@@ -37997,6 +38010,12 @@ function impPlayCheck(g: GameId): void {
 const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
+  biobuzz: 'held=1896 887203782:4137349730 2617221458:272804026 1167508707:325804915',
+  bb3d: 'held=953 3078568658:3861513644 2562052656:883451286',
+};
+// `biobuzz` and `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch
+// an element. The patch-17 runs must still be the old pins.
+const L2_MECH_PINS_PATCH17 = {
   biobuzz: 'held=1245 763378802:721279235 1446819687:42150639 24712779:3693727589',
   bb3d: 'held=1021 233907438:3039140372 1498898227:1554118058',
 };
@@ -38124,6 +38143,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
 {
   const got = l2MechRun('biobuzz', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 2D (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.biobuzz, got);
+  const old17 = l2MechRun('biobuzz', 900, 17);
+  check('imported mechanisms: ...and under SIM_PATCH 17 (a grip that reached past the roller) the 2D run lands on the pin it had before patch 18', old17 === L2_MECH_PINS_PATCH17.biobuzz, old17);
   const old16 = l2MechRun('biobuzz', 900, 16);
   check('imported mechanisms: ...and under SIM_PATCH 16 (a launcher on the low deck) the 2D run lands on the pin it had before patch 17', old16 === L2_MECH_PINS_PATCH16.biobuzz, old16);
   const old15 = l2MechRun('biobuzz', 900, 15);
@@ -38137,6 +38158,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old17 = l2MechRun('bb3d', 600, 17);
+  check('imported mechanisms: ...and under SIM_PATCH 17 (a grip that reached past the roller) the 3D scene steps to the pin it had before patch 18', old17 === L2_MECH_PINS_PATCH17.bb3d, old17);
   const old16 = l2MechRun('bb3d', 600, 16);
   check('imported mechanisms: ...and under SIM_PATCH 16 (a launcher on the low deck) the 3D scene steps to the pin it had before patch 17', old16 === L2_MECH_PINS_PATCH16.bb3d, old16);
   const old15 = l2MechRun('bb3d', 600, 15);

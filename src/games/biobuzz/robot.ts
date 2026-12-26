@@ -35,6 +35,7 @@ import {
   bbRampDeployS,
   BB_RAMP_ANGLE,
   BB_RAMP_BAR_E,
+  BB_RAMP_DECK_Z,
   BB_RAMP_L,
   BB_RAMP_OUT,
   BB_RAMP_PIVOT_BACK,
@@ -66,6 +67,7 @@ import {
   BB_INTAKE_PERIOD_MAX,
   BB_INTAKE_PERIOD_MIN,
   BB_INTAKE_SEAT,
+  BB_INTAKE_SQUEEZE,
   BB_INTAKE_THROAT_FRAC,
   BB_INTAKE_THROAT_IN,
   BB_INTAKE_WALL_GRAB,
@@ -87,6 +89,7 @@ import {
   mountOrigin,
   turretLocal,
 } from './mounts';
+import { bbIntakeAxle, type BbIntakeAxle } from './intakeWheels';
 import { releasePollen } from './elements';
 import type { LocalRect, ScoreTarget, Vec3 } from './state';
 import {
@@ -399,7 +402,8 @@ const NO_ACT: BbIntakeAct = { pull: [], take: [], mouth: [] };
  *  1. ELIGIBLE: a ground element (a low FLIGHT one too, in 3D) under the roller's reach in z,
  *     of a colour this build takes (`bbIntakeAccepts`), inside a mouth — out to the roller line
  *     plus its own radius plus `BB_INTAKE_LIP` of contact tolerance, and past either END of the
- *     bar by its own radius (from `SIM_PATCH` 16; an import, only under the bar). A FULL
+ *     bar by its own radius (from `SIM_PATCH` 16; an import, only under the bar). From `SIM_PATCH` 18
+ *     a standard robot's hardware also has to be TOUCHING it (`bbRollerTouches`). A FULL
  *     hopper returns nothing at all: the element is not pulled, and the chassis pushes it.
  *  2. GRIP: the rollers cannot hold something crossing them sideways faster than
  *     `BB_INTAKE_CROSS_MAX` relative to the bar — it carries on past.
@@ -482,6 +486,35 @@ export function bbIntakeOpenEnds(world: { simPatch?: number }, spec: RobotSpec):
   return !spec.imported && !intakeArmsPre16(world);
 }
 
+/** does `world` reach past the roller line by an element's whole radius, and draw one in with no push
+ *  back on the robot in 3D, as before `SIM_PATCH` 18? Only a replay recorded then. */
+export function intakeReachPre18(world: { simPatch?: number }): boolean {
+  return !simPatchAtLeast(world, 18);
+}
+
+/**
+ * IS THE INTAKE TOUCHING THIS ELEMENT? (`SIM_PATCH` 18; owner, 2026-12-26: "The vector intake has way too
+ * much reach. Use the actual geometry".) The element is a ball of radius `er` whose centre is `zc` over
+ * the tiles, at (`u`, `v`) in the mouth's frame, and what it has to touch is the hardware that is drawn:
+ *
+ *  · THE ROLLER, `bbIntakeAxle`: a cylinder as long as the run of wheels. Its axle stands behind the tip
+ *    line and above the element, so a POLLEN on the tiles is touched half an inch BEHIND the tip line,
+ *    where the grip used to start 1.75 in in front of it. Behind the axle the second stage has it.
+ *  · A SIDE ROLLER, all the way round it.
+ *  · THE LIP AND DECK OF A SETTLED RAMP, between its rails. The lip is driven (`BB_RAMP_ROLLER_V`), and an
+ *    element on the tiles meets it before its centre is over it.
+ */
+function bbRollerTouches(axle: BbIntakeAxle, g: BbMouthAxes, u: number, v: number, zc: number, er: number, sides: boolean, ramp: boolean): boolean {
+  const a = Math.abs(v);
+  const rho = hyp(Math.max(0, u - (g.uOut - axle.back)), axle.z - zc);
+  if (hyp(Math.max(0, rho - axle.r), Math.max(0, a - axle.span)) < er + BB_INTAKE_SQUEEZE) return true;
+  if (sides && hyp(u - (g.uOut + BB_SIDE_ROLLER_OUT), a - bbSideRollerY(g.half)) < BB_SIDE_ROLLER_R + er + BB_INTAKE_LIP) return true;
+  if (!ramp || a >= bbRampRailY(g.half)) return false;
+  // how far the lip stands under the element: 0 once it is up on the deck
+  const under = clamp(BB_RAMP_DECK_Z - (zc - er), 0, er);
+  return u - g.uOut < BB_RAMP_OUT + Math.sqrt(under * (2 * er - under)) + BB_INTAKE_SQUEEZE;
+}
+
 /**
  * is an element at `out` (in past the tip line) and `v` on the far side of a DEPLOYED ramp's rail
  * from the feed? The rail is a real solid, so the rollers cannot pull through it. It climbs back to
@@ -558,6 +591,9 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
   const reachOf = mouths.map((m) => (rampKind && !bbRampOnEdge(r.spec, m.edge) ? 0 : extraReach));
   const velRobot = rot(r.vel, -r.heading);
   const open = bbIntakeOpenEnds(world, r.spec);
+  // from `SIM_PATCH` 18 the grip starts where the drawn wheels touch the element
+  const axles = open && !intakeReachPre18(world) ? axes.map((g, i) => bbIntakeAxle(r.spec, g.half, mouths[i].edge)) : null;
+  const sideRollers = bbIntakeKindOf(r.spec) === 'siderollers';
   const crossMax = open ? BB_INTAKE_CROSS_MAX : BB_INTAKE_CROSS_MAX_PRE16;
   // the archetypes' hardware is solid in 3D only (`chassis3dReachShapes`); 2D has nothing there to
   // go round, and no rail to be behind
@@ -594,6 +630,7 @@ export function bbIntakeAct(world: World, r: RobotState, opts: BbIntakeOpts = {}
       // element's OWN radius (a NECTAR is 1.8 where a POLLEN is 1.4) plus the contact lip; the
       // inboard bound stays the drawn rect's.
       if (!(u > g.uIn && u < g.uOut + reachOf[i] + er + BB_INTAKE_LIP)) continue;
+      if (axles && !bbRollerTouches(axles[i], g, u, v, b.z + er, er, sideRollers, rampKind && reachOf[i] > 0)) continue;
       if (takes && !takes(b, mouths[i].edge)) continue;
       // ...and LATERALLY, the BAR HAS TO REACH IT: under it, or (`SIM_PATCH` 16) outboard of its end
       // by less than the element's own radius, which is a roller's end resting on it. That second

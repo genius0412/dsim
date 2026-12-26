@@ -566,7 +566,8 @@ export function sim3dChecks(check: Check): void {
       // nearest an element can physically get. It used to be dropped at `hl + 1`, i.e. 2 in
       // INSIDE that collider, which the old instant-capture rule swallowed before the
       // penetration recovery could fire; the roller model draws it in from where it can
-      // actually be instead (`bbIntakeAct`).
+      // actually be instead (`bbIntakeAct`). From `SIM_PATCH` 18 the wheels have to touch it, and they
+      // do that once it is half an inch under the roller line, so the robot is DRIVEN onto it.
       r.heading = 0;
       r.pos.x = target.pos.x - (bbFootprint(r.spec).front + BB_POLLEN_R + 0.2);
       r.pos.y = target.pos.y;
@@ -586,9 +587,9 @@ export function sim3dChecks(check: Check): void {
       // `BB_INTAKE_PERIOD_MIN`..`_MAX` (`bbIntakeAct`), so the budget is the slow end of that
       // plus a few ticks of transit rather than a fixed dwell, which no longer exists as a
       // capture rule.
-      const maxTicks = Math.ceil(BB_INTAKE_PERIOD_MAX * 60) + 6;
+      const maxTicks = Math.ceil(BB_INTAKE_PERIOD_MAX * 60) + 21;
       for (let t = 0; t < maxTicks; t++) {
-        step3d(w, 1 / 60, new Map([[0, cmd({ intake: true })]]));
+        step3d(w, 1 / 60, new Map([[0, cmd({ driveY: 0.5, intake: true })]]));
         const now = w.balls.find((b) => b.id === target.id)!;
         if (now.state.kind === 'held') {
           capturedAtTick = t;
@@ -627,11 +628,12 @@ export function sim3dChecks(check: Check): void {
    * was solid to an element, and commanded it 50.4 in/s into that plate every tick. Here that is a
    * real body against a real collider, so the momentum went to the chassis at an OFF-CENTRE point:
    * parked, no command but the intake, the heading drifted 0.335 rad in 6.7 s. The first fix stopped
-   * gripping there. From `SIM_PATCH` 16 the plate is open to an element and the grip is back, so the
-   * same scene has to TAKE the element and still not turn the robot (0.001 rad with the intake off).
+   * gripping there. From `SIM_PATCH` 16 the plate is open to an element, and from 18 the grip is as
+   * long as the run of wheels: one they rest on is TAKEN, one past their end is left where it lies, and
+   * neither turns the robot (0.001 rad with the intake off).
    */
   {
-    for (const frac of [0.3, 0.6, 0.9] as const) {
+    for (const frac of [-0.4, 0.3, 0.6, 0.9] as const) {
       const w = mkWorld3d('free', 26);
       const r = w.robots[0];
       for (const b of w.balls) {
@@ -644,6 +646,7 @@ export function sim3dChecks(check: Check): void {
       r.angVel = 0;
       const m = bbMouths(r.spec).find((x) => x.edge === 'front') ?? bbMouths(r.spec)[0];
       const reach = bbFootprint(r.spec).front - r.spec.length / 2;
+      const takes = frac < 0;
       const ball: Artifact = {
         id: 9100 + Math.round(frac * 10),
         color: 'yellow',
@@ -661,8 +664,8 @@ export function sim3dChecks(check: Check): void {
         worstDrift = Math.max(worstDrift, Math.abs(wrapAngle(r.heading - h0)));
       }
       check(
-        `intake side: a POLLEN at the end of the bar (+${frac}r outboard) is taken with no free yaw`,
-        ball.state.kind === 'held' && worstDrift < 0.01,
+        `intake side: a POLLEN at the end of the bar (${frac}r outboard) is ${takes ? 'taken' : 'left alone'} with no free yaw`,
+        (ball.state.kind === 'held') === takes && worstDrift < 0.01,
         `state=${ball.state.kind} worst drift ${worstDrift.toFixed(5)} rad (was 0.335 before the first fix)`,
       );
     }
@@ -1108,17 +1111,18 @@ export function sim3dChecks(check: Check): void {
       const { w, r } = stage(63, -40, -30);
       const cap = r.hopper.length;
       void cap;
-      const b0 = pollen(w, -40 + bbFootprint(r.spec).front + BB_POLLEN_R + 0.2, -30);
+      const ahead = (): Artifact => pollen(w, r.pos.x + bbFootprint(r.spec).front + BB_POLLEN_R + 0.2, -30);
+      const b0 = ahead();
       // fill the hopper to its cap through the real capture path, then meet one more
-      run3d(w, new Map([[0, cmd({ intake: true })]]), 0.5);
+      const onto = new Map([[0, cmd({ driveY: 0.3, intake: true })]]);
+      run3d(w, onto, 0.5);
       const filler: Artifact[] = [];
       while (r.hopper.length < 4) {
-        const f = pollen(w, -40 + bbFootprint(r.spec).front + BB_POLLEN_R + 0.2, -30);
-        filler.push(f);
-        run3d(w, new Map([[0, cmd({ intake: true })]]), 0.5);
+        filler.push(ahead());
+        run3d(w, onto, 0.5);
         if (filler.length > 6) break;
       }
-      const extra = pollen(w, -40 + bbFootprint(r.spec).front + BB_POLLEN_R + 0.2, -30);
+      const extra = ahead();
       const x0 = extra.pos.x;
       run3d(w, new Map([[0, cmd({ driveY: 0.6, intake: true })]]), 0.8);
       // NOT `=== 'ground'`: `derive.ts` tags a bouncing element `flight`, and a bulldozed one

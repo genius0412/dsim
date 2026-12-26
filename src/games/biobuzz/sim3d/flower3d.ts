@@ -21,6 +21,8 @@ import { bbFlowerInReach, bbRampSettled } from '../robot';
 import { importSideRollersPre6 } from '../importMech';
 import type { BbMouthAxes } from '../robot';
 import { flowerAtRetrieval } from './flowerTube';
+import { engineFor } from './engineImpl';
+import { gripPush } from './grip3d';
 
 /**
  * BIOBUZZ 3D PHYSICS — FLOWERS (Day 2, `docs/biobuzz/plan-3d.md` §3.7).
@@ -284,7 +286,7 @@ function releaseFromFlowerGround(
  * driver holds the intake (the roller is on the same motor), only on the candidate the retrieval
  * gates have already agreed on, and it stops the tick the release fires.
  */
-function rampRollerDrive(rob: RobotState, ax: BbMouthAxes, ball: Artifact): void {
+function rampRollerDrive(world: World, rob: RobotState, ax: BbMouthAxes, ball: Artifact): void {
   /**
    * ⚠️ **ALONG THE DECK, AND FLAT — WHICH IS THE OPPOSITE OF THE FIRST THREE DRAFTS.** A roller on
    * a TILTED lip drives up the slope, and the first three drafts of this did, because the ramp was
@@ -303,8 +305,10 @@ function rampRollerDrive(rob: RobotState, ax: BbMouthAxes, ball: Artifact): void
   const dir = rot({ x: -ax.n.x, y: -ax.n.y }, rob.heading);
   const along = ball.vel.x * dir.x + ball.vel.y * dir.y;
   if (along < BB_RAMP_ROLLER_V) {
-    ball.vel.x += (BB_RAMP_ROLLER_V - along) * dir.x;
-    ball.vel.y += (BB_RAMP_ROLLER_V - along) * dir.y;
+    const vel = { x: ball.vel.x + (BB_RAMP_ROLLER_V - along) * dir.x, y: ball.vel.y + (BB_RAMP_ROLLER_V - along) * dir.y };
+    gripPush(world, engineFor(world), rob, [{ ball, vel }]);
+    ball.vel.x = vel.x;
+    ball.vel.y = vel.y;
   }
 }
 
@@ -368,7 +372,7 @@ export function flowerRetrieve3d(
       bb.flowers[i].stack = stack.slice(1);
       return true;
     }
-    rampRollerDrive(rob, ax, ball);
+    rampRollerDrive(world, rob, ax, ball);
     return false;
   }
 

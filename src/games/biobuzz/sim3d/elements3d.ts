@@ -34,6 +34,7 @@ import { flyStep } from '../../../sim/flywheel';
 import { type BiobuzzState } from '../state';
 import { flowerPlace3d, flowerRetrieve3d } from './flower3d';
 import { engineFor, type Engine3d } from './engineImpl';
+import { gripPush } from './grip3d';
 import { rapier3d } from './engine';
 import { rampSwingBlocked } from './bodies';
 import { GROUP_RAMP } from './groups';
@@ -105,10 +106,8 @@ export function elements3dCapture(
   cmds: Map<number, RobotCommand>,
   enabled: boolean,
 ): void {
-  // `engine` is kept in the signature (and unused) because this is the stage-11 slot `step3d`
-  // calls; the roller model reads the WORLD's JSON and nothing else, which is what lets 2D and
-  // 3D run the same function.
-  void engine;
+  // The roller model reads the WORLD's JSON and nothing else, which is what lets 2D and 3D run the same
+  // function; `engine` is only for the push a grip gives back (`gripPush`).
   const robots = [...world.robots].sort((a, b) => a.id - b.id);
   for (const rob of robots) {
     if (rob.passive) continue;
@@ -121,6 +120,7 @@ export function elements3dCapture(
       extraReach: bbIntakeExtraReach(rob, world.time),
       takes: (b, edge) => bbSorterTakes(world, rob, b, edge),
     });
+    gripPush(world, engine, rob, act.pull);
     for (const p of act.pull) p.ball.vel = p.vel;
     // an element the rollers are walking in hops: its tag flips to `flight` for a tick or two at a
     // time. The model picks it either way, and before `SIM_PATCH` 16 the hopper then refused it, so

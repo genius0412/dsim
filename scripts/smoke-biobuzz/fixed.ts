@@ -54,6 +54,12 @@ function fnv(s: string): number {
  * assists on, the fire button on a cadence. Never re-record one to make a fixed-shooter change pass.
  */
 const PINS: Record<'2d' | '3d', string> = {
+  '2d': 'fired=11 3525934781:3812545783 1988126172:1703690097 2975500586:1371265807',
+  '3d': 'fired=12 1099624915:3757282548 262056147:1825264160',
+};
+/** both re-recorded 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch an
+ *  element. These are the pins they had; a world stepped under patch 17 must reproduce them. */
+const PINS_PATCH17: Record<'2d' | '3d', string> = {
   '2d': 'fired=18 258234744:946965573 1278779379:3566133574 3603985451:3780884625',
   '3d': 'fired=14 295656296:616646712 2437008896:3257676741',
 };
@@ -251,6 +257,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('2d', 900);
     check('fixed: the turret / double turret / dumper builds step byte-identically, 2D (worldHash + whole-world JSON, 900 ticks)', got === PINS['2d'], got);
+    const old17 = pinRun('2d', 900, 17);
+    check('fixed: …and under SIM_PATCH 17 (a grip that reached past the roller) the 2D run lands on the pin it had before patch 18', old17 === PINS_PATCH17['2d'], old17);
     const old16 = pinRun('2d', 900, 16);
     check('fixed: …and under SIM_PATCH 16 (the launcher on the low deck) the 2D run lands on the pin it had before patch 17', old16 === PINS_PATCH16['2d'], old16);
     const old15 = pinRun('2d', 900, 15);
@@ -261,6 +269,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('3d', 600);
     check('fixed: …and in 3D (600 ticks)', got === PINS['3d'], got);
+    const old17 = pinRun('3d', 600, 17);
+    check('fixed: …and under SIM_PATCH 17 (a grip that reached past the roller) the 3D run lands on the pin it had before patch 18', old17 === PINS_PATCH17['3d'], old17);
     const old16 = pinRun('3d', 600, 16);
     check('fixed: …and under SIM_PATCH 16 the 3D run lands on the pin it had before patch 17', old16 === PINS_PATCH16['3d'], old16);
     const old15 = pinRun('3d', 600, 15);

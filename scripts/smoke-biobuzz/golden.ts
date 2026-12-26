@@ -46,7 +46,10 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // `SIM_PATCH` 17 (2026-12-25): the launcher stands on the upper body, so it releases higher, the 3D
     // chassis is solid up to it, and the cards name their heights. Stamped 16, both scenes still land
     // on the rows they had.
-    'biobuzz 2v2 (2d)': ['0942e742100313ae', '09c10307c2aa900d', 'c264bdc0fef9e4ad', '48e43b9e125d026e', '1d8775bd79ca091d', 'c9d6985e3bbd694c'],
+    // `SIM_PATCH` 18 (2026-12-26): the grip starts where the drawn wheels touch an element, half an inch
+    // under the roller line. Stamped 17, the 2v2 scene lands on the row it had. The 3D solo did not move.
+    'biobuzz 2v2 (2d)': ['0942e742100313ae', '8124fbaf0f6f5ae3', 'd95c558460b3b9c0', '6ebfd24adbdd76e0', 'caea6b5d76ce6717', '8f8d6281443c5ae2'],
+    'biobuzz 2v2 (2d) @ patch 17': ['0942e742100313ae', '09c10307c2aa900d', 'c264bdc0fef9e4ad', '48e43b9e125d026e', '1d8775bd79ca091d', 'c9d6985e3bbd694c'],
     'biobuzz 2v2 (2d) @ patch 16': ['420b263ef3a62a77', '05b25489e4fcefe0', '8db4fcdfbbe22e72', '4877809bbfa40c85', 'ec9640846acf9ae7', '6f5384fa4c3fd532'],
     'biobuzz 2v2 (2d) @ patch 15': ['e25d6570d218c2d2', 'fa3c62480cf3d832', '7c62475cef000a8a', '56e80d4e303082b9', '00d3b09ef85f2782', 'cdcccbe6e149e398'],
     'biobuzz 2v2 (2d) @ patch 12': ['e25d6570d218c2d2', 'fa3c62480cf3d832', 'fd2d0c6c61504af9', 'e86bb911f0f091c5', 'c981465a5b43a2b9', '5dac4ceb4eccbe59'],
@@ -94,6 +97,24 @@ export function goldenChecks(check: Check): void {
             setup(3, 'red', preset(3), 1),
           ]),
         ),
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 2400,
+      every: 400,
+    },
+    {
+      name: 'biobuzz 2v2 (2d) @ patch 17',
+      game: 'biobuzz',
+      build: () =>
+        armed(
+          createBiobuzzWorld('match', 31, [
+            setup(0, 'blue', preset(0), 0),
+            setup(1, 'red', preset(1), 0),
+            setup(2, 'blue', preset(2), 1),
+            setup(3, 'red', preset(3), 1),
+          ]),
+        ),
+      patch: 17,
       step: biobuzzStep,
       command: bbCommand,
       ticks: 2400,

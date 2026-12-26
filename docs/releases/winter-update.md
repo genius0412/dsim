@@ -81,7 +81,8 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Fixed shooter**: a launcher with no turret. Hold the fire button and the robot turns onto the HIVE, then the hood and flywheel set themselves for the range.
 - **Intakes choose what they collect**: POLLEN only, or POLLEN + NECTAR.
 - **Sorters** deal with the opponent’s NECTAR: Auto-reverse, Pass-through or a NECTAR bar.
-- **The intake collects from its sides.** Strafe or turn into an element and the roller takes it in, on every mount.
+- **The intake collects from its sides.** Strafe into an element and the roller takes it in, on every mount. It has to touch the wheels.
+- **A parked robot stays parked.** An element jammed at the intake no longer turns it slowly by itself.
 - **Reverse intake** is on `;` or D-pad down. The NECTAR bar is on `'` or B.
 - **The StarterBot preset** is now a fixed shooter on 6WD tank.
 

@@ -344,7 +344,14 @@ export const SIM_VERSION = 7;
  *      every game (`stampReplayRules`), and the height it was recorded at. An imported robot steps
  *      bit-identically. 2026-12-25, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 18).
+ *  18  BIOBUZZ, a standard robot's intake grips an element where its drawn wheels touch it
+ *      (`bbRollerTouches`), not from an element's radius in front of the roller line. In 3D a grip
+ *      pushes back on the robot (`gripPush`), so an element caught against the robot's own hardware no
+ *      longer turns it, a parked robot holds against a small steady push (stage 8a'), and a POLLEN +
+ *      NECTAR mouth clears a NECTAR standing on the ramp (`mouthSlotZ`).
+ *      An imported robot keeps its own reach. 2026-12-26, `alpha`.
+ *
+ *  LEDGER NOTES (comment only; the next patch is 19).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -360,7 +367,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 17;
+export const SIM_PATCH = 18;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */
