@@ -14214,7 +14214,7 @@ function tileSeamContrastChecks(check: Check): void {
 
 /** the points a camera must see in a match, field inches: the field's corners on the mat and at
  *  its wall tops, both hive tops, the centre, and both alliance areas' centres */
-const SIGHT_POINTS: readonly [number, number, number][] = (() => {
+export const SIGHT_POINTS: readonly [number, number, number][] = (() => {
   const pts: [number, number, number][] = [];
   for (const sx of [-1, 1]) {
     for (const sy of [-1, 1]) {
@@ -14238,7 +14238,7 @@ const SIGHT_POINTS: readonly [number, number, number][] = (() => {
  * middle and highest pitch, dollied in and out; the overhead; and the menu stage's eyes. `visit`
  * gets each camera as `update` returned it.
  */
-function sweepMatchEyes(room: CameraRoom | null, visit: (label: string, cam: THREE.Camera) => void): void {
+export function sweepMatchEyes(room: CameraRoom | null, visit: (label: string, cam: THREE.Camera) => void): void {
   const world = mkWorld('practice', 1);
   const robot = world.robots[0];
   const cams = createSweepCameras();
@@ -14869,7 +14869,7 @@ const MODEL_SCENES: Map<string, THREE.Group | null> = new Map(
   await Promise.all(BB_ENVIRONMENTS.filter((e) => e.model && isGeneratedModel(e.model)).map(async (e) => [e.id, await parseModelScene(e.model!.file)] as const)),
 );
 
-const MODEL_FILES: Map<string, VenueTris | null> = new Map(
+export const MODEL_FILES: Map<string, VenueTris | null> = new Map(
   await Promise.all(BB_ENVIRONMENTS.filter((e) => e.model).map(async (e) => [e.id, await parseModelTris(e.model!.file)] as const)),
 );
 

@@ -181,7 +181,8 @@ async function oneCell(cfg) {
   await cmd('Network.enable');
   // `--env`: the tier's column with another environment, stored as the picker stores it (Custom)
   const gfx = JSON.stringify(cfg.env ? { preset: 'custom', tier: cfg.tier, rev: 4, settings: { environment: cfg.env } } : { preset: cfg.tier, tier: cfg.tier, rev: 4 });
-  const seed = `if (!sessionStorage.getItem('__flSeeded')) { sessionStorage.setItem('__flSeeded', '1'); localStorage.setItem('decodesim.graphics', ${JSON.stringify(gfx)}); }`;
+  // the winter decor off: the ceilings are the same all year
+  const seed = `if (!sessionStorage.getItem('__flSeeded')) { sessionStorage.setItem('__flSeeded', '1'); localStorage.setItem('decodesim.graphics', ${JSON.stringify(gfx)}); localStorage.setItem('decodesim.winter', 'off'); }`;
   await cmd('Page.addScriptToEvaluateOnNewDocument', { source: INSTR(seed) });
   if (cfg.cpu > 1) await cmd('Emulation.setCPUThrottlingRate', { rate: cfg.cpu });
   if (cfg.net === 'slow')

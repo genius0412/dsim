@@ -156,7 +156,7 @@ function buildFull(g: THREE.Group, lay: WinterLayout, solid: THREE.Material, o: 
   };
 
   if (at.length) cut(instances('bb-winter:trees', tree.soup.geometry(), solid, at), dressed.filter((t) => !t.near).length, at.length);
-  if (wild.length) g.add(instances('bb-winter:treeline', treeSoup('far', 11).soup.geometry(), solid, wild.map(treeMatrix)));
+  if (wild.length) g.add(instances('bb-winter:treeline', treeSoup(high ? 'far' : 'mini', 11).soup.geometry(), solid, wild.map(treeMatrix)));
   const still = new THREE.Mesh(props.geometry(), solid);
   still.name = 'bb-winter:props';
   cut(still, farProps, props.triangles * 3);

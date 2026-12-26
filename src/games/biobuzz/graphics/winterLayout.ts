@@ -189,8 +189,8 @@ const MODELS: Record<string, () => WinterLayout> = {
     return {
       tone: 0.62,
       trees: [
-        { x: -250, y: 171, z: hallZ, h: 128, gifts: 4 },
-        { x: 255, y: 172, z: hallZ, h: 116, gifts: 2 },
+        { x: -250, y: 175, z: hallZ, h: 128, gifts: 4 },
+        { x: 252, y: 165.5, z: hallZ, h: 98, gifts: 2 },
         { x: -400, y: -86, z: hallZ, h: 128, gifts: 4 },
         { x: -404, y: 112, z: hallZ, h: 128, gifts: 3 },
         { x: 529, y: -96, z: WINTER_FLOOR_Z, h: 104, gifts: 3 },
@@ -199,7 +199,7 @@ const MODELS: Record<string, () => WinterLayout> = {
         { at: supports([-186, 198.6, 69], [562, 198.6, 69], 11), sag: 11 },
         { at: supports([-466, 58, 69], [-354, 58, 69], 2), sag: 9 },
       ],
-      garlands: [table(-104, -18), table(16, 108), table(300, 398), table(418, 510), rail(-186, 96), rail(146, 412), rail(458, 742)],
+      garlands: [table(-104, -18), table(16, 108), table(299, 389), table(418, 510), rail(-186, 96), rail(146, 412), rail(458, 742)],
     };
   },
   /** the auditorium's stage: its back wall at y 390.7 with the screen on the middle 480 in, planters
@@ -211,8 +211,8 @@ const MODELS: Record<string, () => WinterLayout> = {
       trees: [
         { x: -330, y: 326, z, h: 150, gifts: 4 },
         { x: 512, y: 296, z, h: 150, gifts: 4 },
-        { x: 640, y: 168, z, h: 122, gifts: 3 },
-        { x: -640, y: 168, z, h: 122, gifts: 3 },
+        { x: 586, y: 165, z, h: 122, gifts: 3 },
+        { x: -586, y: 165, z, h: 122, gifts: 3 },
       ],
       lights: [
         { at: supports([-506, 386, 150], [-252, 386, 150], 3), sag: 20, arm: [0, 4] },
@@ -256,8 +256,8 @@ const MODELS: Record<string, () => WinterLayout> = {
         { x: -314, y: -214, z, h: 100, gifts: 2 },
       ],
       lights: [
-        { at: ys.map((y) => [-366, y, 122] as const), sag: 20, arm: [-5, 0] },
-        { at: ys.map((y) => [380, y, 122] as const), sag: 20, arm: [6, 0] },
+        { at: ys.map((y) => [-366, y, 122] as const), sag: 20, arm: [-9, 0] },
+        { at: ys.map((y) => [380, y, 122] as const), sag: 20, arm: [7, 0] },
       ],
       garlands: [],
     };

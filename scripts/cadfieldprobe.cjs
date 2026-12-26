@@ -157,7 +157,7 @@ app.whenReady().then(async () => {
   const workersAlive = () => js(`(window.__workers || []).filter((w) => w.alive).map((w) => w.url)`);
   const freshDevice = async () => {
     await win.loadURL(BASE + '/');
-    await js(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('decodesim.theme', 'dark'); localStorage.setItem('decodesim.graphics', JSON.stringify({ preset: 'low', tier: 'low' })); localStorage.setItem('decodesim.view.v2', '2d');
+    await js(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.theme', 'dark'); localStorage.setItem('decodesim.graphics', JSON.stringify({ preset: 'low', tier: 'low' })); localStorage.setItem('decodesim.view.v2', '2d');
       new Promise((r) => { const q = indexedDB.deleteDatabase('decodesim.robots'); q.onsuccess = q.onerror = q.onblocked = () => r(1); })`);
   };
   const DROP = '.ds-import-drop input[type=file]';

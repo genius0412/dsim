@@ -28,8 +28,8 @@ const C = {
   ivoryDark: linear(0x8f8878),
   kraft: linear(0x9b7a57),
   kraftDark: linear(0x84664a),
-  slate: linear(0x4c5663),
-  slateDark: linear(0x414a56),
+  slate: linear(0x585d64),
+  slateDark: linear(0x4c5157),
   pine: linear(0x2c4438),
   copper: linear(0xa9714e),
   silver: linear(0xb4bcc6),
@@ -166,8 +166,8 @@ export interface Bulb {
 
 /** the height the tree shapes are drawn at; a placed tree is scaled from it */
 export const TREE_H = 130;
-/** its widest bough, at that height */
-export const TREE_R = 43;
+/** its widest bough, at that height: exact, `treeSoup` fits the finished shape to it */
+export const TREE_R = 45;
 
 interface TreeDetail {
   tiers: number;
@@ -203,7 +203,7 @@ export function treeSoup(kind: 'high' | 'medium' | 'far' | 'mini', seed: number)
   const bulbs: Bulb[] = [];
   let n = seed * 1000;
   const r = (): number => rnd(n++);
-  const base = 13;
+  const base = 22;
   const span = TREE_H - base - 9;
 
   out.lathe(0, 0, [[3.1, 0], [2.7, base], [0.5, TREE_H - 5]], rough ? 4 : 7, C.bark);
@@ -327,9 +327,23 @@ export function treeSoup(kind: 'high' | 'medium' | 'far' | 'mini', seed: number)
       const u = (i + 0.5) / d.bulbs;
       const zt = base + 4 + span * Math.pow(u, 0.8) * 0.97;
       const a = i * 2.399963 + r() * 0.5;
-      const rr = (TREE_R * Math.pow(1 - (zt - base) / span, 0.88) + 4) * (0.88 + r() * 0.14);
+      const rr = (TREE_R * Math.pow(Math.max(0, 1 - (zt - base) / span), 0.88) + 4) * (0.88 + r() * 0.14);
       bulbs.push({ x: Math.cos(a) * rr, y: Math.sin(a) * rr, z: zt - rr * 0.18, s: 0.68 });
     }
+  }
+  // the twigs reach past the boughs they grow on, by an amount the seed decides: fit the whole to the
+  // radius the layouts are placed by, and keep the lowest tips off the floor
+  let far = 0;
+  for (let i = 0; i < out.pos.length; i += 3) far = Math.max(far, Math.hypot(out.pos[i], out.pos[i + 1]));
+  const fit = TREE_R / far;
+  for (let i = 0; i < out.pos.length; i += 3) {
+    out.pos[i] *= fit;
+    out.pos[i + 1] *= fit;
+    if (out.pos[i + 2] < 0.6 && out.pos[i + 2] !== 0) out.pos[i + 2] = 0.6;
+  }
+  for (const b of bulbs) {
+    b.x *= fit;
+    b.y *= fit;
   }
   return { soup: out, bulbs };
 }
@@ -446,9 +460,9 @@ export function gifts(out: Soup, x: number, y: number, z: number, R: number, cou
   for (let i = 0; i < count; i++) {
     const q = seed * 40 + i * 7;
     const a = face + (i - (count - 1) / 2) * 0.62 + (rnd(q) - 0.5) * 0.18;
-    const rr = R * (0.66 + (i % 2) * 0.16);
+    const rr = R * (0.8 + (i % 2) * 0.13);
     const w = 11 + rnd(q + 1) * 8, d = 9 + rnd(q + 2) * 7, h = 6 + rnd(q + 3) * 9;
-    gift(out, x + Math.cos(a) * rr, y + Math.sin(a) * rr, z + 0.9, w, d, h, a + (rnd(q + 4) - 0.5) * 0.9, seed + i);
+    gift(out, x + Math.cos(a) * rr, y + Math.sin(a) * rr, z, w, d, h, a + (rnd(q + 4) - 0.5) * 0.9, seed + i);
   }
 }
 
@@ -521,7 +535,7 @@ export function lightString(out: Soup, run: WinterRun, level: WinterLevel, bulbs
 export function garland(out: Soup, run: WinterRun, level: WinterLevel, bulbs: Bulb[], seed: number): void {
   const high = level === 'high';
   holders(out, run, high);
-  const step = high ? 2.6 : 4.4;
+  const step = high ? 2 : 4.4;
   const leaves = high ? 6 : 4;
   let q = seed * 3001;
   for (let i = 0; i + 1 < run.at.length; i++) {
@@ -540,7 +554,7 @@ export function garland(out: Soup, run: WinterRun, level: WinterLevel, bulbs: Bu
         const l = 3.1 + rnd(q++) * 1.9;
         const lean = (rnd(q++) - 0.3) * 1.5;
         const ox = a.x * Math.cos(ang) + b.x * Math.sin(ang), oy = a.y * Math.cos(ang) + b.y * Math.sin(ang), oz = a.z * Math.cos(ang) + b.z * Math.sin(ang);
-        const w = high ? 1.05 : 1.7;
+        const w = high ? 0.72 : 1.7;
         const tip: P3 = [p[0] + ox * l + t.x * lean * l * 0.6, p[1] + oy * l + t.y * lean * l * 0.6, p[2] + oz * l + t.z * lean * l * 0.6];
         const shade = 0.8 + rnd(q++) * 0.45;
         // snow sits on what faces up

@@ -3561,3 +3561,31 @@ rejection of a session already ending.
 - On Vision Pro the FLAT Safari window ran the 3D view at ~7 fps (CPU ~2.6 ms/frame, so a GPU
   or compositor limit; the contributor's report). Not investigated. The page's `antialias` was one
   suspect and is gone (above); whether it was the cause is not known.
+
+## WINTER DECOR — 2026-12-26
+
+Owner: "optional holiday/winter effects and decor all around that can be turned off in settings & onboarding".
+The switch is `src/winter.ts` (`winterOn()`: December and January, unless turned off). DRAWING ONLY.
+
+- **Files.** `graphics/winterLayout.ts` is the places, per venue, no three.js. `scene/renderWinterParts.ts` is
+  the shapes, `scene/renderWinter.ts` puts them together. One lazy chunk, fetched only while the decor shows.
+  `renderScene.ts` owns when (`syncWinter`). The 2D boards' dressing is `src/render/winterBackdrop.ts`, its own
+  chunk, all three games.
+- ⚠️ **NOTHING STANDS BETWEEN AN EYE AND THE FIELD.** In a modeled room the decor is outside the row's
+  `cameraRoom`; in a generated one it is past the 620-in orbit, or behind the stands' camera line. A piece nearer
+  than that is marked `near` and an eye past `WINTER_NEAR_EYE_R` leaves it out (`syncWinterNear`: a shorter
+  instance count and draw range, not another draw). The WINTER lane sweeps every in-match eye against the built
+  triangles. Move a tree, run `--lane winter`.
+- ⚠️ **A NEW MODELED ROOM NEEDS ITS OWN LAYOUT**, measured off its file (`MODELS` in `winterLayout.ts`): the lane
+  fails for a row without one, and checks that each tree stands on that room's floor and each line hangs from it.
+- **Not lit, not in the shadows, not in the room probe.** The bulbs are emissive only: the field looks exactly as
+  it does without them. VSM draws casters AND receivers, so the decor is neither.
+- **Colours keep off the game's**: no red, blue, yellow or bright green. The lane reads the vertex colours.
+- **Cost** (`WINTER_CAPS`): Low one draw, Medium three (four outdoors), High three (five outdoors, with the
+  falling snow, which is one draw of points moved by the world's own clock). No other per-frame work.
+- **Off by construction** where the date must not matter: no page (the smoke lanes), a fixed-tier scene (a
+  replay's video, a gallery still), a 2D canvas that is not on the page (the 2D video). `shots.cjs`,
+  `firstload.cjs` and `cadfieldprobe.cjs` store it off.
+- **It arrives with the room, never after it**: in the first frame when its chunk is in (`createBiobuzzScene`
+  waits for it, `warmBiobuzz3d` warms it), and in the same swap as a modeled room. A later change goes through
+  `onLateSwap`, so the menu stage crossfades it.

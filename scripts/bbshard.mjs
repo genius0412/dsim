@@ -66,7 +66,7 @@ const SOLO = new Set(['perf']);
 const COST = {
   sim3d: 87, ai: 55, net3d: 55, aiplay: 47, overlap: 80, import: 38, clearance: 72, sandbox: 30, render: 50, golden: 30,
   hive3d: 29, field: 27, flower3d: 27, predict: 21, intake: 18, robot: 17, fixed: 16, server: 13, rules: 10, reject: 6,
-  tutorial: 3.5, height: 2, control: 1, zenith: 0.8, stage: 0.4, core: 0.2, sponsor: 0.1,
+  tutorial: 3.5, height: 2, winter: 20, control: 1, zenith: 0.8, stage: 0.4, core: 0.2, sponsor: 0.1,
   perf: 5, // SOLO: never packed, so its cost only matters to the median below
 };
 

@@ -146,7 +146,8 @@ app.whenReady().then(async () => {
   for (const theme of THEMES) {
     // Stamped by the blocking inline script in index.html, so it has to precede the load.
     await win.loadURL(BASE + '/');
-    await js(`localStorage.setItem('decodesim.theme', ${JSON.stringify(theme)}); 'ok'`);
+    // the winter decor off: the goldens must not depend on the month they are taken in
+    await js(`localStorage.setItem('decodesim.theme', ${JSON.stringify(theme)}); localStorage.setItem('decodesim.winter', 'off'); 'ok'`);
     await win.loadURL(BASE + GALLERY);
     if (flag('show')) win.showInactive();
 
@@ -206,7 +207,7 @@ app.whenReady().then(async () => {
     }
   }
 
-  await js(`localStorage.removeItem('decodesim.theme'); 'ok'`);
+  await js(`localStorage.removeItem('decodesim.theme'); localStorage.removeItem('decodesim.winter'); 'ok'`);
   writeSheet(OUT, shots);
   console.log(`===== ${shots.length} shots -> ${OUT} =====`);
   console.log(`      contact sheet: ${path.join(OUT, 'index.html')}`);
