@@ -56,11 +56,16 @@ export const SERVO = { l: 1.575, w: 0.787, h: 1.43, flange: 2.14, off: 0.39 } as
 export const BB_ROLLER_CLEAR = 0.1;
 /** the stage's stop above its working height (rad) */
 const MAX_FLOAT = 0.42;
-/** a link is raised one of these (rad) by the time the carriage is tipped `LINK_BY`: the first that takes the
- *  second stage's axle up `LINK_RISE` (in), so that stage is seen to rise too */
-const LINK_FLOAT = [0.15, 0.3, 0.5, 0.6, 0.7, 0.8, 0.95] as const;
-const LINK_RISE = 0.65;
-const LINK_BY = 0.25;
+/** the links swing the carriage up like a four-bar, their belts holding it nearly level: how far they take the
+ *  second stage's axle (in), and how far the carriage tips on them meanwhile (rad), the least that lets the
+ *  roller up `ROLLER_RISE` (in) */
+const LINK_RISE = 1.5;
+const LINK_MAX = 1.6;
+const LINK_TILT = [0.11, 0.2, 0.3, MAX_FLOAT] as const;
+const ROLLER_RISE = 1.9;
+const STAGE2_RISE = 1.4;
+/** the links' angle at the end of the fold: the first that will do */
+const FOLD_RAISE = [1.3, 1.05, 0.8, 0.65, 0.5, 0.35, 0.25, 0.15, 0.08] as const;
 /** how far the link's fixed end is behind the second stage's axle and above it (in): the higher, the further
  *  back a sloped body lets it stand; the lower, the less the carriage comes forward as it rises */
 const LINK_BACK = 1.5;
@@ -90,12 +95,14 @@ export interface BbIntakeLay extends BbIntakeRoller {
   /** the second stage's axle, down, which the carriage tips about */
   px: number;
   pz: number;
-  /** the links' fixed end, behind it and above, and how far a link is raised over an element and at the end
+  /** the links' fixed end, behind it and above, and how far a link is raised at the stop and at the end
    *  of the fold (rad). An import has none (its length is 0) and tips about a fixed line */
   lx: number;
   lz: number;
   float: number;
   raise: number;
+  /** how far the carriage is tipped at the stop (rad) */
+  tilt: number;
   /** the roller's axle, down */
   ax: number;
   az: number;
@@ -120,33 +127,44 @@ export interface BbIntakeLay extends BbIntakeRoller {
   /** how far the stage folds up (rad), and how far past the frame's face it still stands then */
   fold: number;
   out: number;
-  /** how far it may float up (rad): its stop, or what stands over the mouth */
+  /** how far it may ride up (`stagePose`): its stop, or what stands over the mouth */
   lift: number;
   /** how far forward the FLOWER ramp leans when it is folded, for a turret's head to turn behind it */
   lean: number;
 }
 
-/** how far the links are raised with the carriage tipped `a` (rad): most of the way by the time it is over an
- *  element, the rest through the fold */
-export function linkAt(L: Pick<BbIntakeLay, 'raise' | 'float'>, a: number): number {
-  return L.float * Math.min(1, a / LINK_BY) + (L.raise - L.float) * Math.max(0, Math.min(1, (a - MAX_FLOAT) / 0.7));
+type Hinge = Pick<BbIntakeLay, 'px' | 'pz' | 'lx' | 'lz'>;
+/** WHERE A CARRIAGE IS: its links raised `link` and the carriage tipped `tip` (rad) */
+export interface StagePose {
+  link: number;
+  tip: number;
 }
+/**
+ * ITS TWO MOVES, and both at once. Ridden up over an element by `lift` (`MAX_FLOAT` is its stop) the links do
+ * the work and the carriage stays nearly level, so BOTH STAGES RISE TOGETHER (owner, 2026-12-26: "Only one intake
+ * stage is lifting up. Both should be."). Folded, by `fold` rad, it tips up on them as they rise.
+ */
+export function stagePose(L: Pick<BbIntakeLay, 'raise' | 'float' | 'tilt'>, fold: number, lift = 0): StagePose {
+  const k = lift / MAX_FLOAT;
+  return { link: Math.max(L.raise * Math.min(1, fold / 0.7), L.float * k), tip: Math.max(fold, L.tilt * k) };
+}
+/** `k` (0 to 1) of the way to stowed: folded, or where nothing over it lets it fold, ridden up to its stop */
+export const stowAt = (L: Pick<BbIntakeLay, 'fold' | 'lift'>, k: number): [fold: number, lift: number] => (L.fold > 0 ? [L.fold * k, 0] : [0, L.lift * k]);
 /** the second stage's axle then */
-export function hingeAt(L: Pick<BbIntakeLay, 'px' | 'pz' | 'lx' | 'lz' | 'raise' | 'float'>, a: number): Pt {
-  const [dx, dz, b] = [L.px - L.lx, L.pz - L.lz, linkAt(L, a)];
-  return [L.lx + dx * Math.cos(b) - dz * Math.sin(b), L.lz + dx * Math.sin(b) + dz * Math.cos(b)];
+export function hingeAt(L: Hinge, p: StagePose): Pt {
+  const [dx, dz, c, s] = [L.px - L.lx, L.pz - L.lz, Math.cos(p.link), Math.sin(p.link)];
+  return [L.lx + dx * c - dz * s, L.lz + dx * s + dz * c];
 }
-type Hinge = Pick<BbIntakeLay, 'px' | 'pz' | 'lx' | 'lz' | 'raise' | 'float'>;
-/** a point of the carriage when it is tipped `a` up */
-export function stageAt(L: Hinge, x: number, z: number, a: number): Pt {
-  const [dx, dz, c, s] = [x - L.px, z - L.pz, Math.cos(a), Math.sin(a)];
-  const [hx, hz] = hingeAt(L, a);
+/** a point of the carriage then */
+export function stageAt(L: Hinge, x: number, z: number, p: StagePose): Pt {
+  const [dx, dz, c, s] = [x - L.px, z - L.pz, Math.cos(p.tip), Math.sin(p.tip)];
+  const [hx, hz] = hingeAt(L, p);
   return [hx + dx * c - dz * s, hz + dx * s + dz * c];
 }
 /** ...and the point of it, down, that is at (x, z) then */
-export function stageFrom(L: Hinge, x: number, z: number, a: number): Pt {
-  const [hx, hz] = hingeAt(L, a);
-  const [dx, dz, c, s] = [x - hx, z - hz, Math.cos(a), Math.sin(a)];
+export function stageFrom(L: Hinge, x: number, z: number, p: StagePose): Pt {
+  const [hx, hz] = hingeAt(L, p);
+  const [dx, dz, c, s] = [x - hx, z - hz, Math.cos(p.tip), Math.sin(p.tip)];
   return [L.px + dx * c + dz * s, L.pz - dx * s + dz * c];
 }
 
@@ -234,10 +252,10 @@ function cut(h: readonly Pt[], nx: number, nz: number, c: number): Pt[] {
   });
 }
 
-/** the outline of everything the carriage carries across the mouth, down, for the fold's own clearance */
+/** the outline of everything the carriage carries across the mouth, down, for the fold's own clearance (its
+ *  second stage's wheels aside, which stand between what is in the way) */
 function stagePoints(L: BbIntakeLay): Pt[] {
   const p = ring(L.ax, L.az, L.r, 24);
-  if (L.feed) p.push(...ring(L.px, L.pz, STAGE2_R, 16));
   if (L.guard) for (let i = 0; i <= 8; i++) {
     const a = L.guard[0] + ((L.guard[1] - L.guard[0]) * i) / 8;
     p.push([L.ax + (L.r + 0.18) * Math.cos(a), L.az + (L.r + 0.18) * Math.sin(a)]);
@@ -316,7 +334,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
 
   const tubes = bbTubes(spec, m.edge);
   const L: BbIntakeLay = {
-    ...roll, edge: m.edge, rail, tip, half, end, bare, px, pz, ...(bare ? { lx: px, lz: pz } : linkBack(LINK_UP[0])), float: 0.5, raise: 0.5, ax, az: roll.z,
+    ...roll, edge: m.edge, rail, tip, half, end, bare, px, pz, ...(bare ? { lx: px, lz: pz } : linkBack(LINK_UP[0])), float: 0.5, raise: 0.5, tilt: LINK_TILT[0], ax, az: roll.z,
     mid: mid ? { x: rail + tubes.x, z: 3.95, r: tubes.r } : null,
     bar: roll.mixed ? null : { x: tip, z0: side ? BB3_MOUTH_SLOT_Z + 0.02 : 2 * BB_POLLEN_R + 0.15, z1: side ? 4.4 : 3.95 },
     guard: roll.mixed ? [rad(28), rad(100)] : null,
@@ -334,7 +352,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const pts = [...wideP, ...armP];
   const z1 = bbUpperDeckZ(spec) + 0.2;
   // a FLOWER ramp folded up in front of it: its sheet, and the feet of its arms
-  const rampAt = (a: number): Pt[] => RAMP_FOLDED.map(([x, z]) => stageAt({ px: L.rx, pz: L.rz, lx: L.rx, lz: L.rz, raise: 0, float: 0 }, L.rx + x, L.rz + z, -a));
+  const rampAt = (a: number): Pt[] => RAMP_FOLDED.map(([x, z]) => stageAt({ px: L.rx, pz: L.rz, lx: L.rx, lz: L.rz }, L.rx + x, L.rz + z, { link: 0, tip: -a }));
   if (swing === 'ramp') while (L.lean < 0.6 && rampAt(L.lean).some(([u, w]) => hits(u, u, -half, half, w, w))) L.lean += 0.02;
   const ramp = swing === 'ramp' ? dense(hull(rampAt(L.lean)), 0.5) : null;
   const shell = hull(pts);
@@ -349,72 +367,87 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const raked = end && bbRakes(spec)[m.edge === 'front' ? 0 : 1];
   const low = (u: number): number => BB_DECK_Z - (raked ? (Math.max(0, u - rail + BB_RAKE_X) * BB_RAKE_Z) / BB_RAKE_X : 0);
   const [k0, k1] = [half - Y_LINK[1], half - Y_BELT_IN[0]].sort((a, b) => a - b);
-  const hub = (a: number): boolean => {
-    const [u, w] = hingeAt(L, a);
+  const hubAt = (p: StagePose): boolean => {
+    const [u, w] = hingeAt(L, p);
     return [1, -1].some((q) => hits(u - LINK_HUB_R, u + LINK_HUB_R, q > 0 ? k0 : -k1, q > 0 ? k1 : -k0, w - LINK_HUB_R, w + LINK_HUB_R, 0));
   };
-  const blocked = (a: number): boolean =>
-    hub(a) ||
-    (ramp !== null && (pts.some(([x, z]) => within(ramp, stageAt(L, x, z, a))) || ramp.some(([x, z]) => within(shell, stageFrom(L, x, z, a))))) ||
-    [wideP, armP].some((P, arm) => P.some(([x, z]) => {
-      if (Math.hypot(x - px, z - pz) < 0.9) return false;
-      const [u, w] = stageAt(L, x, z, a);
+  const DOWN: StagePose = { link: 0, tip: 0 };
+  const wheelP = L.feed ? ring(px, pz, STAGE2_R, 16) : [];
+  const [v0, v1] = [half - Y_ARM[1], half - Y_ARM[0]];
+  /** what each part of the carriage is across the mouth */
+  const bands: { P: readonly Pt[]; arm: boolean; at: readonly (readonly [number, number])[] }[] = [
+    { P: wideP, arm: false, at: [[-v0, v0]] },
+    { P: armP, arm: true, at: [[v0, v1], [-v1, -v0]] },
+    { P: wheelP, arm: false, at: (L.feed ?? []).map((y) => [y - 0.32, y + 0.32] as const) },
+  ];
+  const blocked = (p: StagePose): boolean =>
+    // (a hub already inside a post's box stands beside the post)
+    (hubAt(p) && !hubAt(DOWN)) ||
+    (ramp !== null && ([...pts, ...wheelP].some(([x, z]) => within(ramp, stageAt(L, x, z, p))) || ramp.some(([x, z]) => within(shell, stageFrom(L, x, z, p))))) ||
+    bands.some(({ P, arm, at }) => P.some(([x, z]) => {
+      if (P !== wheelP && Math.hypot(x - px, z - pz) < 0.9) return false;
+      const [u, w] = stageAt(L, x, z, p);
       if (w < low(u) + 0.1 && u < rail - 0.1 && z > w) return true;
-      if (inBody(u, w, !!arm)) return true;
-      const [v0, v1] = [half - Y_ARM[1], half - Y_ARM[0]];
-      return arm ? hits(u, u, v0, v1, w, w) || hits(u, u, -v1, -v0, w, w) : hits(u, u, -v0, v0, w, w);
+      if (P !== wheelP && inBody(u, w, arm)) return true;
+      return at.some(([a, b]) => hits(u, u, a, b, w, w));
     }));
-  const front = (a: number): number => Math.max(...pts.map(([x, z]) => stageAt(L, x, z, a)[0])) - rail;
-  L.out = front(0);
+  const front = (p: StagePose): number => Math.max(...pts.map(([x, z]) => stageAt(L, x, z, p)[0])) - rail;
+  L.out = front(DOWN);
   if (bare) return L;
-  // ...with the links up as far as that leaves room for: the highest that folds as far in as any
-  let best = { fold: 0, out: L.out, raise: L.raise, float: L.float, lift: L.lift, lx: L.lx, lz: L.lz };
-  // (or that folds inside the 18 in cube)
+  // ...with the links up as far as that leaves room for. Of the places its fixed end can stand, the one that
+  // lifts both stages the furthest, and of those the one that folds the furthest in
+  const pose = (): Pick<BbIntakeLay, 'fold' | 'out' | 'raise' | 'float' | 'tilt' | 'lift' | 'lx' | 'lz'> => ({ fold: 0, out: front(DOWN), raise: L.raise, float: L.float, tilt: L.tilt, lift: L.lift, lx: L.lx, lz: L.lz });
+  // what is left of the 18 in cube on this side
   const room = (18 - (end ? spec.length : spec.width)) / bbMouths(spec).filter((q) => (q.edge === 'front' || q.edge === 'back') === end).length;
-  let tried = false;
+  let best = { ...pose(), score: -1 };
   for (const up of LINK_UP) {
     Object.assign(L, linkBack(up));
     const lug = LINK_HUB_R + 0.05;
-    if (up < 0 && (tried || pz + up - lug < BB_DECK_Z)) break;
+    if (up < 0 && (best.score > 0 || pz + up - lug < BB_DECK_Z)) break;
     // (not where a turret turns over the plate that holds it)
     if (up >= 0 && [1, -1].some((q) => hits(L.lx - lug - 0.5, L.lx + lug, q > 0 ? half - Y_LINK[1] - 0.2 : -half, q > 0 ? half : Y_LINK[1] + 0.2 - half, L.lz - lug - 0.5, L.lz + lug))) continue;
-    if (tried && px - L.lx < 1) continue;
+    if (best.score > 0 && px - L.lx < 1) continue;
+    /** how far up it goes before it meets something: the last clear step of 0.02 */
     const stop = (): number => {
-      for (let a = 0.02; a <= MAX_FLOAT; a += 0.02) if (blocked(a)) return a - 0.02;
-      return MAX_FLOAT;
+      let a = 0;
+      while (a < MAX_FLOAT - 1e-6 && !blocked(stagePose(L, 0, a + 0.06))) a += 0.06;
+      while (a < MAX_FLOAT - 1e-6 && !blocked(stagePose(L, 0, a + 0.02))) a += 0.02;
+      return Math.min(a, MAX_FLOAT);
     };
-    // a short link swings further, so the second stage's wheels go up as far as they can be seen to
     const risen = (q: number): number => (px - L.lx) * Math.sin(q) + (L.lz - pz) * (1 - Math.cos(q));
-    let want = LINK_FLOAT.findIndex((q) => risen(q) >= LINK_RISE);
-    if (want < 0) want = LINK_FLOAT.length - 1;
-    // ...and no further than still lets the carriage all the way up
-    let got = [-1, 0, -1];
-    for (let i = want; i >= 0 && got[0] < MAX_FLOAT; i--) {
-      L.float = L.raise = LINK_FLOAT[i];
-      const at = stop();
-      const both = at + risen(L.float) * Math.min(1, at / LINK_BY);
-      if (both > got[2] + 1e-6) got = [at, L.float, both];
+    let want = 0;
+    while (want < LINK_MAX && risen(want) < LINK_RISE) want += 0.05;
+    let got = { ...pose(), score: -1 };
+    for (const tilt of LINK_TILT) for (let q = want; q > -0.01 && got.score < 1.995; q -= 0.1) {
+      Object.assign(L, { tilt, float: Math.max(0, q), raise: Math.max(0, q), lift: MAX_FLOAT });
+      if (got.score > 1 + Math.min(1, risen(L.float) / STAGE2_RISE)) break;
+      L.lift = stop();
+      // (the least of each stage's own share of what it should be, then the two together)
+      const score = Math.min(1, (stageAt(L, ax, L.az, stagePose(L, 0, L.lift))[1] - L.az) / ROLLER_RISE) + Math.min(1, (hingeAt(L, stagePose(L, 0, L.lift))[1] - pz) / STAGE2_RISE);
+      if (score > got.score + 0.02) got = { ...pose(), score };
     }
-    [L.lift, L.float] = got;
-    if (tried && L.lift < best.lift) continue;
-    const first = !tried;
-    tried = true;
-    for (const raise of [1.05, 0.8, 0.65, 0.5, 0.35, 0.25, 0.15, 0.08]) {
-      if (best.out <= 0) break;
+    if (got.score < best.score + (best.score < 0 ? 0 : -0.05)) continue;
+    const better = got.score > best.score + 0.05;
+    Object.assign(L, { lift: got.lift, float: got.float, tilt: got.tilt });
+    let mine: typeof best | null = null;
+    for (const raise of FOLD_RAISE) {
       L.raise = raise;
-      let [fold, out] = [0, front(0)];
-      for (let d = 2; d <= 150; d++) {
-        const a = rad(d);
-        if (blocked(a)) break;
-        const o = front(a);
-        if (o < out) [fold, out] = [a, o];
+      let [fold, out] = [0, front(DOWN)];
+      for (let d = 2; d <= 150; d += 2) {
+        const p = stagePose(L, rad(d));
+        if (blocked(p)) break;
+        const o = front(p);
+        if (o < out) [fold, out] = [rad(d), o];
         if (o < -0.03) break;
       }
-      // (the last two keep the second stage nearly where it was: only where nothing else gets it into the cube)
-      if ((out < best.out - 0.12 && (raise > 0.2 || best.out > room)) || (out <= room && best.out > room) || (first && raise === 1.05)) best = { fold, out, raise, float: L.float, lift: L.lift, lx: L.lx, lz: L.lz };
+      // (a lower raise lets the second stage down again: only where it folds much further in, or into the cube)
+      if (!mine || (out < mine.out - 0.7 && raise > 0.4) || (out <= room && mine.out > room) || (mine.out > room && out < mine.out - 0.12)) mine = { ...pose(), fold, out, score: got.score };
     }
+    if (better || mine!.out < best.out - 0.12) best = mine!;
   }
-  Object.assign(L, best);
+  const { score: _, ...at } = best;
+  Object.assign(L, at);
+  L.out = Math.max(L.out, front(stagePose(L, ...stowAt(L, 1))));
   return L;
 }
 
@@ -426,7 +459,7 @@ export interface UnderStage {
 }
 
 /**
- * HOW FAR THE STAGE IS LIFTED (rad) by the elements under it: up until every one of them is only
+ * HOW FAR THE STAGE IS LIFTED (`stagePose`) by the elements under it: up until every one of them is only
  * squeezed by the wheels, and under the front bar, or it is at its stop (`lift`).
  */
 export function stageFloat(L: BbIntakeLay, under: readonly UnderStage[]): number {
@@ -434,10 +467,10 @@ export function stageFloat(L: BbIntakeLay, under: readonly UnderStage[]): number
   for (const e of under) {
     if (e.x < L.px || e.x > L.tip + e.r) continue;
     for (; a < L.lift; a += 0.005) {
-      const [u, w] = stageAt(L, L.ax, L.az, a);
+      const [u, w] = stageAt(L, L.ax, L.az, stagePose(L, 0, a));
       let clear = Math.hypot(u - e.x, w - e.z) >= L.r + e.r - SQUEEZE - 1e-6;
       if (clear && L.bar) {
-        const [bx, bz] = stageAt(L, L.bar.x - 0.06, L.bar.z0, a);
+        const [bx, bz] = stageAt(L, L.bar.x - 0.06, L.bar.z0, stagePose(L, 0, a));
         clear = Math.hypot(bx - e.x, bz - e.z) >= e.r;
       }
       if (clear) break;

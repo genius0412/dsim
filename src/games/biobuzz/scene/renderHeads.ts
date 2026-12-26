@@ -35,7 +35,6 @@ import {
   BB_SIDE_PLATE_FRONT_X,
   BB_SIDE_PLATE_TOP_Z,
   BB_TURRET_AXLE_Z,
-  BB_TURRET_BRACE_R,
   BB_TURRET_BRACES,
   BB_TURRET_MOTOR_R,
   BB_TURRET_PITCH_MIN,
@@ -75,9 +74,9 @@ import {
 
 export type HeadPt = [number, number];
 /** a satin black part: guides, tables, the counter-roller's carriage */
-export const HEAD_DARK = '#23272d';
 /** the bare end of a motor, and a pulley */
-const BRIGHT = '#c3c9d0';
+export const BRIGHT = '#c3c9d0';
+export const HEAD_DARK = '#23272d';
 
 /** ONE compliant wheel, centred (owner, 2026-09-19: "there should just be one in the center"), half an
  *  element wide, black whatever the cosmetics say (owner, 2026-09-21: "keep the flywheel black") */
@@ -160,15 +159,46 @@ export function bbGuideFace(H: BbHeadDims, gap: number, top: number, n: number):
   })];
 }
 
+/** an outline's corners `[x, z, radius]` rounded in `n` steps, for the plates */
+export function eased(o: readonly (readonly [number, number, number])[], n = 2): HeadPt[] {
+  return o.flatMap(([x, z, r], i): HeadPt[] => {
+    if (r < 0.1) return [[x, z]];
+    const at = (q: readonly [number, number, number]): HeadPt => {
+      const l = Math.hypot(q[0] - x, q[1] - z);
+      const k = Math.min(r, l * 0.49) / l;
+      return [x + (q[0] - x) * k, z + (q[1] - z) * k];
+    };
+    const [p, q] = [at(o[(i + o.length - 1) % o.length]), at(o[(i + 1) % o.length])];
+    return Array.from({ length: n + 1 }, (_, k): HeadPt => {
+      const [a, b, c] = [(1 - k / n) ** 2, (2 * k * (1 - k / n)) / n, (k / n) ** 2];
+      return [a * p[0] + b * x + c * q[0], a * p[1] + b * z + c * q[1]];
+    });
+  });
+}
+
 /**
- * ONE SIDE PLATE, from the motors to the muzzle, solid (owner, 2026-09-21: "the plate in the back that
- * mounts the motor and the plate that retains the flywheel should be the same plate", "there shouldn't be a
- * hole for the hood"). CCW, convex: its foot on the turntable, a low front under the shot, and a rim round
- * each motor. The hood swings inside it.
+ * ONE SIDE PLATE, from the motors to the muzzle, one piece with no hole in it (owner, 2026-09-21: "the plate in the
+ * back that mounts the motor and the plate that retains the flywheel should be the same plate", "there shouldn't be a
+ * hole for the hood"). CCW: its foot on the turntable, a low rounded nose under the shot, a waist behind the wheel
+ * that takes its weight out, and a lobe round the motors. The hood swings inside it.
+ *
+ * NO SPIN's waist goes right down to a rail along the turntable, so that the counter rollers, their shafts and their
+ * belt are in plain sight from the side at every hood angle: they are how that shooter is told from a backspin one.
  */
-export function bbHeadPlate(H: BbHeadDims, sites: readonly HeadPt[], n: number): HeadPt[] {
+export function bbHeadPlate(_H: BbHeadDims, sites: readonly HeadPt[], n: number, shot: SandboxShot = 'backspin'): HeadPt[] {
   const [f, b, t] = [BB_SIDE_PLATE_FRONT_X, BB_SIDE_PLATE_BOTTOM_Z, BB_SIDE_PLATE_TOP_Z];
-  return hull([[f - 0.2, b], [f, b + 0.2], [f, 0.6], [f - 0.08, 0.86], [f - 0.26, t], [-(H.wallR + BB_FEED_WALL_T), b], ...sites.flatMap(([x, z]) => ring(x, z, BB_TURRET_MOTOR_R + MOTOR_RIM, n))]);
+  const R = BB_TURRET_MOTOR_R + MOTOR_RIM;
+  const m = sites[0][0];
+  const top = Math.max(...sites.map((p) => p[1])) + R;
+  // how far behind the axle the waist is
+  const w = m + (shot === 'flat' ? 1.04 : 2.4);
+  return eased([
+    [m - R, b, 0.7], [f, b, 0.3], [f, t, 0.42],
+    ...(shot === 'flat'
+      ? [[-1.3, t, 0.7], [-1.75, b + 0.45, 0.7], [w, b + 0.45, 0.35], [w, top, 0.6]] as const
+      : [[-0.9, t, 0.9], [w, top > 1.3 ? 0.2 : -0.1, 1.1], [m + 1.05, top, 0.9]] as const),
+    [m - R, top, 0.9],
+  ], Math.max(2, Math.round(n / 5)));
 }
 
 /** THE TURNTABLE's outline in plan: a disc on the bearing, brought forward under the side plates */
@@ -237,9 +267,14 @@ export function motorMesh(part: HeadPart, to: THREE.Object3D, H: BbHeadDims, [x,
   }, [x, z, len].map((v) => v.toFixed(3)).join());
 }
 
-/** the braces between the side plates, in front, under the shot (`BB_TURRET_BRACES`) */
-export function addBraces(axle: THREE.Object3D, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail): void {
-  part(axle, 'bb-turret-brace', plateMat(), 'alu', () => BB_TURRET_BRACES.map((s) => crossBar(BB_TURRET_BRACE_R, -H.tieSpan / 2, H.tieSpan / 2, Math.cos(s.th) * s.r, Math.sin(s.th) * s.r, roundSeg(detail, 8, 16))));
+/** THE CROSS-MEMBER between the side plates, in front, under the shot: one folded sheet up from `z0`, bolted through
+ *  the plates at `BB_TURRET_BRACES`' first `ends` places */
+export function addBraces(axle: THREE.Object3D, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, z0 = -1, ends = 2): void {
+  const n = roundSeg(detail, 6, 12);
+  part(axle, 'bb-turret-brace', plateMat(), 'alu', () => [
+    polyPlate([[1.66, z0 - 0.3], [1.98, z0], [1.98, 0.42], [1.7, 0.82], [1.56, 0.71], [1.8, 0.36], [1.8, z0 + 0.07], [1.54, z0 - 0.18]], H.plateGap + 0.04, 0).translate(0, H.plateGap / 2 + 0.02, 0),
+    ...BB_TURRET_BRACES.slice(0, ends).flatMap((s) => [1, -1].map((q) => crossBar(0.17, -0.12, 0.12, Math.cos(s.th) * s.r, Math.sin(s.th) * s.r, n).translate(0, q * (H.tieSpan / 2 - 0.08), 0))),
+  ], `${z0}|${ends}`);
 }
 
 /** the turntable every launcher but a deflector stands on, on the yaw node */
@@ -256,7 +291,7 @@ function addShooter(axle: THREE.Group, H: BbHeadDims, part: HeadPart, detail: Bb
   const c = edgeFor(detail, 0.03);
   const n = roundSeg(detail, 10, 28);
   const sites = motorSites(H, motors, shot);
-  for (const s of [1, -1] as const) part(axle, 'bb-turret-side-plate', plateMat(), 'alu', () => [polyPlate(bbHeadPlate(H, sites, n), BB_SHOOTER_PLATE_T, c)], `${motors}`).position.y = s > 0 ? H.plateGap / 2 + BB_SHOOTER_PLATE_T : -H.plateGap / 2;
+  for (const s of [1, -1] as const) part(axle, 'bb-turret-side-plate', plateMat(), 'alu', () => [polyPlate(bbHeadPlate(H, sites, n, shot), BB_SHOOTER_PLATE_T, c)], `${motors}`).position.y = s > 0 ? H.plateGap / 2 + BB_SHOOTER_PLATE_T : -H.plateGap / 2;
   addBraces(axle, H, part, detail);
 
   const w = H.elemR * 2 * BB_FLYWHEEL_W_FRAC;

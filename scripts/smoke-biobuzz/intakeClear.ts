@@ -8,7 +8,7 @@ import { bbMouthFrame } from '../../src/games/biobuzz/mounts';
 import { bbHopperIsFull, bbIntakeStowed, bbMouths } from '../../src/games/biobuzz/robot';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { rot } from '../../src/math';
-import { bbIntakeLay, hingeAt, STAGE2_R, stageAt, stageFloat } from '../../src/games/biobuzz/scene/renderIntakeLay';
+import { bbIntakeLay, hingeAt, STAGE2_R, stageAt, stageFloat, stagePose, stowAt } from '../../src/games/biobuzz/scene/renderIntakeLay';
 import { buildBiobuzzRobots, buildRobotGroup, poseStage, updateBiobuzzRobots, disposeRobotGroup, tubeStations, type BbIntakeStage } from '../../src/games/biobuzz/scene/renderRobots';
 import { setup, type Check } from './harness';
 
@@ -176,7 +176,8 @@ export function intakeClearanceChecks(check: Check): void {
               /** the stages at `k` of their fold, or lifted `lift` */
               const pose = (k: number, lift = 0): void => {
                 for (const q of stages) {
-                  poseStage(q, Math.max(q.lay.fold * k, Math.min(lift, q.lay.lift)));
+                  const [fold, up] = stowAt(q.lay, k);
+                  poseStage(q, fold, Math.max(up, Math.min(lift, q.lay.lift)));
                   if (q.bar) q.bar.node.rotation.y = q.bar.up + (q.bar.down - q.bar.up) * k;
                 }
                 g.updateMatrixWorld(true);
@@ -186,12 +187,12 @@ export function intakeClearanceChecks(check: Check): void {
                   const f = node.parent!;
                   const v = P.set(x, y, z);
                   f.worldToLocal(v);
-                  const [hx, hz] = hingeAt(L, -node.rotation.y);
+                  const [hx, hz] = hingeAt(L, node.userData.pose);
                   // the second stage's axle, where the links hold it, and the links' fixed end
                   if (Math.hypot(v.x - hx, v.z - hz) < 0.45 || Math.hypot(v.x - L.lx, v.z - L.lz) < 0.45 || (L.swing === 'ramp' && Math.hypot(v.x - L.rx, v.z - L.rz) < 0.37)) return true;
-                  const [ax, az] = stageAt(L, L.ax, L.az, -node.rotation.y);
+                  const [ax, az] = stageAt(L, L.ax, L.az, node.userData.pose);
                   if (Math.hypot(v.x - ax, v.z - az) < 0.37) return true;
-                  const [mx, mz] = L.mid ? stageAt(L, L.mid.x, L.mid.z, -node.rotation.y) : [99, 99];
+                  const [mx, mz] = L.mid ? stageAt(L, L.mid.x, L.mid.z, node.userData.pose) : [99, 99];
                   return Math.hypot(v.x - mx, v.z - mz) < 0.3;
                 });
               const poses: [string, number, number][] = [['down', 0, 0], ['floated', 0, 0.3], ['half folded', 0.5, 0], ['folded', 1, 0]];
@@ -333,7 +334,7 @@ export function intakeClearanceChecks(check: Check): void {
               for (const { lay: L } of stages)
                 for (const e of L.mixed ? [BB_POLLEN_R, BB_NECTAR_R] : [BB_POLLEN_R]) {
                   const a = stageFloat(L, [{ x: L.ax, z: e, r: e }]);
-                  const [x, z] = stageAt(L, L.ax, L.az, a);
+                  const [x, z] = stageAt(L, L.ax, L.az, stagePose(L, 0, a));
                   // a stage stopped by a launcher's head over it squeezes a NECTAR harder
                   if (a >= L.lift - 1e-9) continue;
                   const s = L.r + e - Math.hypot(x - L.ax, z - e);
@@ -434,7 +435,7 @@ export function intakePoseChecks(check: Check): void {
       const robot = buildRobotGroup(spec, 1, 'red', 'high');
       const box = new THREE.Box3();
       for (const s of robot.userData.intakeStages as BbIntakeStage[]) {
-        poseStage(s, s.lay.fold);
+        poseStage(s, ...stowAt(s.lay, 1));
         if (s.bar) s.bar.node.rotation.y = s.bar.down;
       }
       robot.updateMatrixWorld(true);

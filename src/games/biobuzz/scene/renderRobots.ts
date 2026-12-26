@@ -31,7 +31,8 @@ import {
   STAGE2_R,
   stageFloat,
   hingeAt,
-  linkAt,
+  stagePose,
+  stowAt,
   LINK_HUB_R,
   Y_LINK,
   Y_ARM,
@@ -747,6 +748,16 @@ function axleXs(spec: RobotSpec): number[] {
   return [end, -end];
 }
 
+/** HOW MUCH SMALLER A SANDBOX ROBOT'S OWN WHEEL IS DRAWN (`sandbox.wheelMm`) than the drivetrain's real part. A bigger
+ *  one is drawn at the part's size, which is as big as fits under the low deck; a swerve's at half of it or more, for
+ *  its fork stands on the pod's own ring */
+export function driveWheelScale(spec: RobotSpec): number {
+  const mm = spec.sandbox?.wheelMm;
+  if (mm === undefined || spec.imported) return 1;
+  const r = spec.drivetrain === 'swerve' ? BB_POD_WHEEL_R : BB_WHEEL_PARTS[wheelKindOf(spec.drivetrain)].r;
+  return Math.max(spec.drivetrain === 'swerve' ? 0.5 : 0.2, Math.min(1, mm / 50.8 / r));
+}
+
 /**
  * WHICH REAL PART A DRIVETRAIN RUNS. The one place the mapping is written, read by `buildWheels`,
  * by `axleXs`, by the X-drive insets and by the RENDER lane — so "an X-drive is on omnis" is a
@@ -1068,6 +1079,12 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
   const dt = spec.drivetrain;
   const kind = wheelKindOf(dt);
   const part = BB_WHEEL_PARTS[kind];
+  // (a small wheel is narrower too, but not by as much)
+  const k = driveWheelScale(spec);
+  const sized = <T extends THREE.Object3D>(n: T): T => {
+    n.scale.set(k, Math.sqrt(k), k);
+    return n;
+  };
   if (dt === 'swerve') {
     // ── ORDER MATTERS. The pods are built in `WHEEL_CORNERS` order (FL, FR, BL, BR) — the order
     // `RobotState.moduleAngles` is in and every other renderer and the sim read it in. Two orders
@@ -1082,6 +1099,7 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
     for (const [sx, sy] of WHEEL_CORNERS) {
       const pod = buildSwervePod(accent, detail);
       pod.name = `robot:pod:${out.pods.length}`;
+      pod.scale.setScalar(k);
       pod.position.set(sx * (hl - BB_POD_INSET), sy * (hw - BB_POD_INSET), 0);
       out.nodes.push(pod);
       out.pods.push(pod);
@@ -1089,7 +1107,7 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
       if (podWheel) {
         out.spin.push({
           node: podWheel,
-          r: BB_POD_WHEEL_R,
+          r: BB_POD_WHEEL_R * k,
           mount: { x: pod.position.x, y: pod.position.y, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: out.pods.length - 1 },
         });
       }
@@ -1116,10 +1134,10 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
       // rotation to face outward, and `rotation.y` is its roll.
       const wheel = buildDriveWheel(kind, detail, accent, hand);
       wheel.name = `robot:wheel:${out.spin.length}`;
-      wheel.position.set(x, sy * wheelY, part.r);
+      sized(wheel).position.set(x, sy * wheelY, part.r * k);
       // the tread is forward, or an X-drive's cant (below), and a mecanum's roller leans by `hand`
       const mount: WheelMount = { x, y: sy * wheelY, tread: 0, hand: kind === 'mecanum' ? hand : 0, rollerAngle: part.rollerAngle, corner: -1 };
-      out.spin.push({ node: wheel, r: part.r, mount });
+      out.spin.push({ node: wheel, r: part.r * k, mount });
       if (dt === 'xdrive') {
         // at the CORNER, inset by the canted wheel's own reach — see `BB_XDRIVE_INSET_X`
         wheel.position.x = (Math.sign(x) || 1) * Math.max(0.5, hl - BB_XDRIVE_INSET_X);
@@ -1135,7 +1153,7 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
         // axle — narrower AND smaller in the radius, so the two read as two different parts rather
         // than as one fat wheel. `butterflyTank` decides which one is down — the sync does that, so
         // a preview shows the spawn default (mecanum down).
-        out.roller.push({ node: wheel, z: part.r });
+        out.roller.push({ node: wheel, z: part.r * k });
         const t = butterflyTraction(spec, x);
         if (t) {
           const tPart = BB_WHEEL_PARTS[t.kind];
@@ -1532,12 +1550,15 @@ export interface BbIntakeStage {
   bar: { node: THREE.Group; pinion: THREE.Group; up: number; down: number } | null;
 }
 
-/** put a mouth's carriage `a` (rad) up: its links and with them the second stage's axle, and its tip about that */
-export function poseStage(s: Pick<BbIntakeStage, 'node' | 'link' | 'lay'>, a: number): void {
-  const [x, z] = hingeAt(s.lay, a);
+/** put a mouth's carriage `fold` (rad) folded and `lift` up (`stagePose`): its links and with them the second stage's
+ *  axle, and its tip about that */
+export function poseStage(s: Pick<BbIntakeStage, 'node' | 'link' | 'lay'>, fold: number, lift = 0): void {
+  const p = stagePose(s.lay, fold, lift);
+  const [x, z] = hingeAt(s.lay, p);
   s.node.position.set(x, 0, z);
-  s.node.rotation.y = -a;
-  if (s.link) s.link.rotation.y = -linkAt(s.lay, a);
+  s.node.rotation.y = -p.tip;
+  if (s.link) s.link.rotation.y = -p.link;
+  s.node.userData.pose = p;
 }
 
 /** ONE side-roller wheel (`siderollers`), turned about its own upright axis. `sign` is which way, so
@@ -2799,7 +2820,8 @@ export function buildBiobuzzRobots(): BbRobots {
           // it rides straight up over an element, and springs back
           const was = entry!.float[i] ?? 0;
           entry!.float[i] = jumped ? want : Math.max(want, was + (want - was) * (1 - Math.exp(-dt / 0.06)));
-          poseStage(s, Math.max(s.lay.fold * up, entry!.float[i]));
+          const [fold, lift] = stowAt(s.lay, up);
+          poseStage(s, fold, Math.max(lift, entry!.float[i]));
           if (s.bar) {
             s.bar.node.rotation.y = s.bar.up + (s.bar.down - s.bar.up) * Math.max(down, up);
             s.bar.pinion.rotation.y = (-s.bar.node.rotation.y * BAR_GEAR) / BAR_PINION;
