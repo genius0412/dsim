@@ -219,7 +219,7 @@ export function AppShell({
     {/* `is-home` is Home OFF the stage (a phone), where the footer is the "More" sheet instead */}
     <div
       ref={appRef}
-      className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${phoneHome ? ' ph-home-app' : tabs ? ' ph-menu-app' : ''}${arrive ? ' ds-arrive' : ''}`}
+      className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${phoneHome ? ' ph-home-app' : phonePlay && !popup ? ' ph-play-app' : tabs ? ' ph-menu-app' : ''}${arrive ? ' ds-arrive' : ''}`}
     >
       {!phonePage && (
       <header className="ds-bar">
@@ -356,7 +356,8 @@ export function AppShell({
         <main ref={mainRef} className="ds-main ds-main-home">{content}</main>
       )}
 
-      {phoneHome && (
+      {/* on Play sideways it stands beside Back; a room or a queue over Play has its own */}
+      {(phoneHome || (phonePlay && !popup)) && (
         <FriendsPanel
           signedIn={signedIn}
           onOpenProfile={onOpenProfile}

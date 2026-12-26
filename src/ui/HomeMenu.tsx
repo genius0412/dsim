@@ -84,7 +84,7 @@ export function HomeMenu({
   discord: { people: DiscordParticipant[]; onJoin: () => void } | null;
   /** the year card: inside its window, or `preview` for an admin before it; `signin` asks a signed-out
    *  visitor to sign in first (`wrappedEntry`) */
-  wrapped?: { entry: 'open' | 'preview' | 'signin'; onOpen: () => void };
+  wrapped?: { entry: 'open' | 'preview' | 'signin'; unseen: boolean; onOpen: () => void };
   onNav: (n: ShellNav) => void;
   /** switch the selected game (DECODE / Chain Reaction) */
   onGame: (g: GameId) => void;
@@ -210,16 +210,14 @@ export function HomeMenu({
 
   /* DSIM WRAPPED, in its window only: one line and Open, under the keycaps it does not compete with;
      the title card's identity in small (its brand-green field, the tile seams, the bold year) */
+  const openYear = (): void => {
+    if (wrapped?.entry === 'signin') {
+      wrappedStore.markSignIn();
+      setAuthOpen(true);
+    } else wrapped?.onOpen();
+  };
   const year = wrapped && (
-    <button
-      className="ds-menu-btn ds-home-wrapped"
-      onClick={() => {
-        if (wrapped.entry === 'signin') {
-          wrappedStore.markSignIn();
-          setAuthOpen(true);
-        } else wrapped.onOpen();
-      }}
-    >
+    <button className="ds-menu-btn ds-home-wrapped" onClick={openYear}>
       <span className="ml">
         {wrapped.entry === 'signin' ? (
           <>
@@ -267,6 +265,27 @@ export function HomeMenu({
             ))}
           </div>
         )}
+        {/* THE YEAR, AS A STORY (owner, 2026-12-26): a ring that is lit until it has been watched. On a phone
+            this stands in for the one-time invitation, which lay over Play */}
+        {wrapped && (
+          <button className={`ph-story${wrapped.unseen || wrapped.entry === 'signin' ? ' unseen' : ''}`} onClick={openYear}>
+            <span className="ph-story-ring ds-num" aria-hidden="true">
+              {WRAPPED_YEAR}
+            </span>
+            <span className="ph-story-what">
+              <b>Your {WRAPPED_YEAR}</b>
+              <small>
+                {wrapped.entry === 'signin'
+                  ? 'Sign in to see your year'
+                  : wrapped.entry === 'preview'
+                    ? 'Preview'
+                    : wrapped.unseen
+                      ? 'Your year on DSIM is ready'
+                      : 'Watch again'}
+              </small>
+            </span>
+          </button>
+        )}
         <StageRobot settings={settings} className="ph-home-view" />
         <div className="ph-home-foot">
           <SponsorPresents />
@@ -281,7 +300,6 @@ export function HomeMenu({
             title="Menu"
             extra={
               <>
-                {year}
                 {links}
                 {multiplayer && (
                   <div className="ds-homestats" aria-busy={!stats}>

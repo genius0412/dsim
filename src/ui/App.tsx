@@ -1231,6 +1231,13 @@ export function App() {
    * format means.
    */
   const onJoinInvite = (invite: RoomInvite): void => {
+    // A PHONE IN A ROOM IS ASKED FIRST (owner, 2026-12-26). Here, so the list and the toast both ask;
+    // `.ph-room` is on the page exactly while the phone is in a room (`PhoneRoom`)
+    if (
+      document.querySelector('.ph-room') &&
+      !window.confirm(`Leave this room to play with ${invite.from.handle ?? `@${invite.from.username}`}?`)
+    )
+      return;
     // Accepting CONSUMES the challenge. The server also clears it once we actually
     // join the room (or, for a rated format, once the matchmaker stages the match
     // this token produced) — that half covers every client, including one that
@@ -2665,6 +2672,7 @@ export function App() {
       signedIn={signedIn}
       activity={screen === 'record' ? 'match' : popup && screen !== 'rooms' && screen !== 'competitions' ? 'lobby' : 'menu'}
       game={settings.game}
+      me={handle}
       sound={settings.audio.volume.master > 0}
       onHostRoom={hostForChallenge}
       onQueueChallenge={startChallenge}
@@ -2755,10 +2763,10 @@ export function App() {
           wrapped={
             wrappedUi.entry === 'signin'
               ? authEnabled
-                ? { entry: 'signin', onOpen: openWrapped }
+                ? { entry: 'signin', unseen: true, onOpen: openWrapped }
                 : undefined
               : wrappedUi.entry
-                ? { entry: wrappedUi.entry, onOpen: openWrapped }
+                ? { entry: wrappedUi.entry, unseen: wrappedUi.unseen, onOpen: openWrapped }
                 : undefined
           }
           onNav={goNav}
@@ -2766,8 +2774,9 @@ export function App() {
         />
       )}
 
-      {/* THE ONE-TIME INVITATION, after everything else has had its turn (`useQuiet`) and never over a popup */}
-      {screen === 'home' && inviteQuiet && !modalsWait && accountUserId && (
+      {/* THE ONE-TIME INVITATION, after everything else has had its turn (`useQuiet`) and never over a popup.
+          A phone's Home has the story's ring instead */}
+      {screen === 'home' && !phoneHome && inviteQuiet && !modalsWait && accountUserId && (
         <WrappedInvite
           onOpen={() => {
             wrappedStore.invited(accountUserId);

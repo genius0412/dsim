@@ -565,6 +565,54 @@ body:has(.ds-queuebar) .ph-build-body {
     font-size: var(--ds-t-sm);
   }
 }
+/* the year in review, as a story: its ring is lit until it has been watched */
+.ph-story {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round-md);
+  background: var(--ds-panel);
+  color: var(--ds-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ph-story-ring {
+  box-sizing: border-box;
+  flex: none;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  /* the poster inside its ring, with the card showing between them */
+  border: 6px double var(--ds-line-strong);
+  border-radius: var(--ds-round-full);
+  background: var(--ds-wr-pitch);
+  color: var(--ds-wr-pitch-hi);
+  font-size: var(--ds-t-sm);
+  font-weight: 800;
+}
+.ph-story.unseen .ph-story-ring {
+  border-color: var(--ds-accent);
+}
+.ph-story-what {
+  min-width: 0;
+  display: grid;
+  gap: var(--ds-s-1);
+}
+.ph-story-what > b {
+  font-size: var(--ds-t-lg);
+  font-weight: 800;
+}
+.ph-story-what > small {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+}
 .ph-home-view {
   flex: 1;
   min-height: 0;
@@ -644,10 +692,6 @@ body:has(.ds-queuebar) .ph-build-body {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
-}
-.ph-home-app > .ds-friends-overlay {
-  top: 0;
-  padding-top: var(--ph-top);
 }
 /* the 2D field, behind the robot in the free space */
 .ph-stage-home > .ds-stage-2d {
@@ -1752,9 +1796,6 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
 :has(> .ph-room) > .ds-friends.collapsed {
   display: none;
 }
-:has(> .ph-room) > .ds-friends-overlay {
-  padding-top: var(--ph-top);
-}
 /* a ranked search, and a friend's request, off the buttons */
 body:has(.ph-room) .ds-queuebar {
   left: var(--ds-s-3);
@@ -1783,6 +1824,215 @@ body:has(.ph-room) .fr-toasts {
 .ph-room > .rm-drawer > .rm-drawer-body {
   padding: var(--ds-s-3) max(var(--ds-s-3), var(--ph-notch-r)) max(var(--ds-s-3), env(safe-area-inset-bottom))
     max(var(--ds-s-3), var(--ph-notch-l));
+}
+
+/* THE FRIENDS LIST (`PhoneFriends`): the screen upright, a panel on the right sideways */
+.ph-friends {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  padding: var(--ph-top) var(--ds-s-3) max(var(--ds-s-3), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--ds-bg);
+}
+.ph-friends:focus {
+  outline: 0;
+}
+@media (orientation: landscape) {
+  .ph-friends {
+    left: auto;
+    width: calc(320px + max(var(--ds-s-3), var(--ph-notch-r)));
+    padding: var(--ds-s-3) max(var(--ds-s-3), var(--ph-notch-r)) max(var(--ds-s-3), env(safe-area-inset-bottom)) var(--ds-s-3);
+    border-left: 1px solid var(--ds-line);
+  }
+}
+/* nothing pops up over the list: it already shows what waits */
+body:has(.ph-friends) .fr-toasts {
+  display: none;
+}
+.ph-friends-h,
+.ph-person {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.ph-friends-t {
+  flex: 1;
+  min-width: 0;
+}
+.ph-friends-t > h2,
+.ph-person h2 {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.ph-person p {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+/* the status is a line of text, its target taller than it looks */
+.ph-friends-t > .ph-key.ph-pick {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-friends-t > .ph-pick > select {
+  inset: -24px 0 -8px;
+  height: auto;
+}
+.ph-ava {
+  position: relative;
+}
+.ph-ava > .fr-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 2px var(--ds-bg);
+}
+.ph-friends .fr-row {
+  min-height: 56px;
+  gap: var(--ds-s-2);
+}
+.ph-friends .fr-who {
+  min-height: 44px;
+  justify-content: center;
+}
+.ph-friends .fr-name {
+  font-size: var(--ds-t-lg);
+}
+.ph-friends .fr-sub,
+.ph-friends :is(.fr-note, .fr-error, .fr-empty) {
+  font-size: var(--ds-t-md);
+}
+.ph-friends .fr-actions {
+  gap: var(--ds-s-2);
+}
+.ph-friends :is(.fr-actions > .ds-btn, .ds-input) {
+  min-height: 44px;
+}
+.ph-friends .fr-fold > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.ph-friends-wait {
+  padding: var(--ds-s-3) var(--ds-s-3) var(--ds-s-1);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round-md);
+  background: var(--ds-panel);
+  container-type: inline-size;
+}
+/* narrow (a small phone, the sideways panel): the answers go under the name, which keeps the row's width */
+@container (max-width: 310px) {
+  .ph-friends-wait .fr-row {
+    flex-wrap: wrap;
+    padding-bottom: var(--ds-s-2);
+  }
+  .ph-friends-wait .fr-who {
+    flex-basis: calc(100% - 48px);
+  }
+  .ph-friends-wait .fr-actions {
+    flex: 1 1 100%;
+  }
+  .ph-friends-wait .fr-actions > .primary {
+    flex: 1;
+  }
+}
+.ph-sheet .fr-note {
+  margin: 0;
+  padding: 0;
+  color: var(--ds-mut);
+}
+.ph-friends-none {
+  margin: auto 0;
+  display: grid;
+  justify-items: center;
+  gap: var(--ds-s-3);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-lg);
+  text-align: center;
+}
+.ph-friends-none > p {
+  margin: 0;
+  max-width: 280px;
+}
+.ph-sheet .ph-key.wide {
+  width: 100%;
+}
+.ph-person-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-s-3);
+}
+.ph-person-stats dt {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+}
+.ph-person-stats dd {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 700;
+}
+.ph-person-block.ds-btn {
+  grid-column: 1 / -1;
+  margin-top: var(--ds-s-3);
+  color: var(--ds-danger);
+}
+/* ...and its button on Play, beside Back: the game picker keeps its place free */
+.ph-play-app > .ds-friends.collapsed {
+  position: fixed;
+  z-index: 1;
+  top: var(--ds-s-3);
+  left: calc(var(--ds-s-3) + 44px + var(--ds-s-3));
+  width: 112px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.ph-play-app > .ds-friends.collapsed .fr-toggle {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0;
+  gap: 0;
+  flex-direction: row;
+  justify-content: center;
+  border: 1px solid var(--ds-line);
+  background: var(--ds-panel);
+  box-shadow: 0 3px 0 var(--ds-line);
+  color: var(--ds-ink);
+}
+.ph-play-app > .ds-friends.collapsed .fr-toggle-icon {
+  position: static;
+  width: 0;
+  margin: 0;
+}
+.ph-play-app > .ds-friends.collapsed .fr-toggle-icon > svg {
+  display: none;
+}
+.ph-play-app > .ds-friends.collapsed .fr-toggle-label {
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+}
+.ph-play-app .ph-play-top > .ph-key:first-child {
+  margin-right: calc(112px + var(--ds-s-3));
 }
 
 /* A SHEET (`PhoneSheet`), up from the bottom edge */

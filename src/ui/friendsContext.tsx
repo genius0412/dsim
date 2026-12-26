@@ -54,6 +54,8 @@ export interface FriendsCtx extends FriendsApi {
   challenge: (username: string, format: ChallengeFormat) => Promise<void>;
   /** the game challenges are created for (the caller's selected game) */
   game: GameId;
+  /** your own display name, for the phone list's header */
+  me: string | null | undefined;
   toasts: FriendToast[];
   dismissToast: (id: number) => void;
   /** hold the expiry clock while the stack is hovered or holds focus (WCAG 2.2.1) */
@@ -139,6 +141,7 @@ export function FriendsProvider({
   signedIn,
   activity = 'menu',
   game,
+  me,
   sound,
   onHostRoom,
   onQueueChallenge,
@@ -147,6 +150,7 @@ export function FriendsProvider({
   signedIn: boolean;
   activity?: Activity;
   game: GameId;
+  me?: string | null;
   /** play the arrival chime (master sound on) */
   sound: boolean;
   /** host a freshly-created room after a challenge invite is sent. `kind` picks
@@ -306,7 +310,7 @@ export function FriendsProvider({
   // would leave the stack paused forever; any change in the stack re-arms the timer
   useEffect(() => pauseToasts(false), [toasts.length]);
 
-  const value: FriendsCtx = { ...api, openChallenge, challenge, game, toasts, dismissToast, pauseToasts };
+  const value: FriendsCtx = { ...api, openChallenge, challenge, game, me, toasts, dismissToast, pauseToasts };
   return (
     <Ctx.Provider value={value}>
       {children}

@@ -10,13 +10,24 @@ import { canTakeSeat, seatMap, watchBlocked } from './lobbyRules';
 import { useDialog } from './useDialog';
 
 /** a sheet over a phone page, up from the bottom edge: Done, Escape or a tap outside closes it */
-export function PhoneSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function PhoneSheet({
+  title,
+  head,
+  onClose,
+  children,
+}: {
+  title: string;
+  /** in place of the title, when it is more than words */
+  head?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const ref = useDialog(onClose);
   return (
     <div className="ds-modal-backdrop ph-sheet-back">
       <div ref={ref} className="ph-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <div className="ph-sheet-h">
-          <h2>{title}</h2>
+          {head ?? <h2>{title}</h2>}
           <button type="button" className="ds-btn ph-key" onClick={onClose}>
             Done
           </button>

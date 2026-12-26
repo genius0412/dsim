@@ -59007,7 +59007,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     phoneApp.includes("const phoneHome = phonePages && screen === 'home';"));
   check('phone Home: it draws at Play\'s camera, so tapping Play moves nothing', phoneApp.includes("phoneHome ? 'setup' : screen === 'home'"));
   check('⚠️ phone Home: it has no bar or footer, so it carries the games, the menu, the robot, Play and the bottom bar',
-    ['aria-label="Menu"', 'onGame(g.id)', '<StageRobot', '<SponsorPresents />', '<RobotStrip', "onNav('play')", '<PhoneTabs on="home"', '<MoreSheet', '{links}', '{year}'].every((t) => phoneHome.includes(t)));
+    ['aria-label="Menu"', 'onGame(g.id)', '<StageRobot', '<SponsorPresents />', '<RobotStrip', "onNav('play')", '<PhoneTabs on="home"', '<MoreSheet', '{links}', 'className={`ph-story'].every((t) => phoneHome.includes(t)));
   check('⚠️ phone Home: it counts as the page being on screen for the blank-page watch',
     text('src/ui/shellWatch.ts').includes("'.ph-home'") && phoneHome.includes('className="ph-home"'));
   // A PHONE'S CONFIGURE (owner, approved 2026-12-25, built 2026-12-26)
@@ -59052,6 +59052,21 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       /pushed: e\.pushed === true \|\| undefined/.test(text('src/ui/pageScroll.ts')));
   check('phone Profile: its history and competitions are one-line rows, and the history knows whose it is',
     phoneProf.includes('{phone ? (\n        <PhoneRows>') && /phone=\{phone\}\n\s+userId=\{stats\?\.userId\}/.test(text('src/ui/CareerView.tsx')));
+  // A PHONE'S WRAPPED STORY AND FRIENDS LIST (owner, approved 2026-12-26)
+  const wr = text('src/ui/wrapped/Wrapped.tsx');
+  check('⚠️ phone Wrapped: a story on phones only; pausing, sharing and the turn screen all stop its clock',
+    wr.includes('const story = useIsPhone() && !inDiscordActivity();') && wr.includes('const hidden = away || (story && !upright);') &&
+      wr.includes('hold || paused || sharing || hidden ||') && wr.includes('<StoryShare key={id}'));
+  check('phone Wrapped: Home has the ring, and the invitation stays off it (it covered Play)',
+    text('src/ui/HomeMenu.tsx').includes("wrapped.unseen || wrapped.entry === 'signin' ? ' unseen'") &&
+      phoneApp.includes("{screen === 'home' && !phoneHome && inviteQuiet"));
+  const phoneFr = text('src/ui/PhoneFriends.tsx');
+  check('⚠️ phone Friends: one button a row; Do not disturb gets none, and in a room a friend is invited to it, never challenged away',
+    text('src/ui/FriendsPanel.tsx').includes('if (phone)\n    return (') &&
+      /f\.watch\s+\? watchKey\(f\)\s+: !canChallenge\(f\)\s+\? null\s+: inRoom\s+\? inviteKey/.test(phoneFr) &&
+      phoneFr.includes('!canChallenge(f) ? null : inRoom ? inviteKey(f.username!, true) : <Formats'));
+  check('⚠️ phone Friends: accepting a challenge from a room asks before leaving it, from the list and from a toast',
+    /const onJoinInvite = [\s\S]{0,420}querySelector\('\.ph-room'\) &&\s+!window\.confirm\([\s\S]{0,120}return;[\s\S]{0,900}dismissRoomInvite/.test(phoneApp));
   check('phone pages: a list a control replaces comes back under the page’s own top row',
     text('src/ui/pageScroll.ts').includes(".ph-menu > .ph-bar"));
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',

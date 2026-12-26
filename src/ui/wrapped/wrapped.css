@@ -1639,6 +1639,135 @@
   }
 }
 
+/* ---- A PHONE'S STORY (`story` in `Wrapped.tsx`): the card is the whole screen, the chrome lies on it.
+   `--wr-top` and `--wr-foot` are what the chrome covers, and a card's unit shrinks on a short phone so the
+   same poster fits between them (58u is a 9:16 card's height less its two paddings). ---- */
+.wr-stage.story {
+  --wr-row: 44px;
+  --wr-top: calc(env(safe-area-inset-top, 0px) + 24px + var(--wr-row) + var(--ds-s-2));
+  --wr-foot: calc(max(var(--ds-s-3), env(safe-area-inset-bottom, 0px)) + 48px + var(--ds-s-3));
+  padding: 0;
+}
+.story .wr-frame {
+  width: 100%;
+  height: 100%;
+  gap: 0;
+}
+.story .wr-card-slot {
+  width: 100%;
+  height: 100%;
+}
+.story .wr-card {
+  --u: min(calc(100cqw / 36), calc((100cqh - var(--wr-top) - var(--wr-foot)) / 58));
+  --wr-px: calc(100cqw / 12);
+  padding: var(--wr-top) var(--wr-px) var(--wr-foot);
+}
+.story .wr-bg {
+  outline: 0;
+}
+.story .wr-mat {
+  object-fit: cover;
+}
+.story .wr-card-people {
+  padding: 0;
+}
+.story .wr-half {
+  flex-basis: auto;
+}
+.story .wr-half:first-of-type {
+  padding-top: var(--wr-top);
+}
+.story .wr-half:last-of-type {
+  padding-bottom: var(--wr-foot);
+}
+.story .wr-dots {
+  width: min(100%, calc(var(--u) * 24));
+}
+.story .wr-year.sum {
+  font-size: calc(var(--u) * 11.5);
+}
+/* the summary's address: the shared picture carries it */
+.story .wr-url {
+  display: none;
+}
+.story .wr-bands {
+  margin-bottom: 0;
+}
+.wr-stage.story .wr-top,
+.wr-stage.story .wr-share {
+  --wr-chrome-ink: var(--wr-ink, var(--ds-on-field));
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  padding: 0 var(--ds-s-3);
+}
+.story .wr-top {
+  color: var(--wr-chrome-ink);
+  top: env(safe-area-inset-top, 0px);
+  height: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, var(--wr-row));
+  gap: 0;
+  pointer-events: none;
+}
+.story .wr-top > .wr-btn {
+  color: inherit;
+  pointer-events: auto;
+}
+.story .wr-progress {
+  grid-column: 1 / -1;
+}
+.story .wr-seg::before,
+.story .wr-fill {
+  height: 3px;
+  border-radius: var(--ds-round-full);
+}
+/* the chrome lies on the card, so it wears the card's own ink (`palette` on the row) */
+.story .wr-seg::before {
+  background: color-mix(in srgb, var(--wr-chrome-ink) 34%, transparent);
+}
+.story .wr-seg.done::before,
+.story .wr-seg.on.still::before,
+.story .wr-fill {
+  background: var(--wr-chrome-ink);
+}
+.wr-story-name {
+  align-self: center;
+  font-size: var(--ds-t-control);
+  font-weight: 700;
+}
+.wr-pause {
+  width: var(--wr-row);
+  padding: 0;
+}
+.story .wr-close {
+  grid-column: 4;
+  /* the glyph, not its 44px target, stands 12px from the edge */
+  transform: translateX(var(--ds-s-3));
+}
+.wr-share {
+  bottom: max(var(--ds-s-3), env(safe-area-inset-bottom, 0px));
+  transition: opacity var(--ds-dur-fade) var(--ds-ease);
+}
+.wr-share .wr-btn {
+  width: 100%;
+  height: 48px;
+  background: var(--wr-ink);
+  color: var(--wr-fill);
+}
+.wr-share .wr-fail {
+  right: var(--ds-s-3);
+  color: var(--ds-on-field);
+}
+.story .wr-frame.held .wr-top,
+.wr-frame.held .wr-share {
+  opacity: 0;
+}
+.story .wr-gate {
+  bottom: var(--wr-foot);
+}
+
 /* ---- MOTION ----
    The only CSS motion on the page. Every entrance and change is `stage.ts`; this is the world's
    shapes drifting (each on its own long period, all from rest, so a restart never jumps) and the

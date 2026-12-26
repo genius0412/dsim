@@ -16,7 +16,8 @@
 - **Checked** in hidden windows imitating an iPhone and an iPad: both screens, turning mid-match and back, a finished match's results both ways up, leaving the privacy page. Desktop is unchanged.
 - **Not checked:** a real phone. Before release: Google sign-in from the saved iPhone app, and Android's install box and self-turning.
 - **Red on this Windows PC, not from this branch:** `importer fold: parts deployed at both ends are two folds` in `npm test` (importer code is identical to alpha), and `bundleaudit` asks to lower `autos` only because Zenith is not installed.
-- **Next:** the owner's word on the five, then what a read of the rest found: Wrapped's invite covers the phone's bottom bar, the friends list is a small desktop sheet, replays are the desktop page, a solo match runs on under the turn screen, LAN and the importer need a ruling.
+- **Wrapped as a story, and the phone friends list** (approved from mockups, same day): `story` in `Wrapped.tsx`, the ring on phone Home, `PhoneFriends.tsx`, and Friends beside Back on sideways Play. Tablets and desktop keep theirs. Tried at 390x844, 375x667, 320x568 and 844x390, and in a room on a local server with a pretend account. **Not checked:** a real phone's share sheet, sound, or a real friend.
+- **Next:** the owner's word on these, then what a read of the rest found: replays are the desktop page, a solo match runs on under the turn screen, LAN and the importer need a ruling.
 
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 

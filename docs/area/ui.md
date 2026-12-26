@@ -1517,6 +1517,12 @@ The decisions are pure functions checked in smoke.
   line: Play draws its own `QueueBar` on its top row and `phone.css` hides the shell's there.
   - ⚠️ A match can be found with the phone upright, under the turn screen. `Matchmaking` puts the ready-up
     deadline in `shellState.found`, and the turn screen says "Match found", counts it down and drops Back.
+- **A PHONE'S FRIENDS LIST** (`PhoneFriends.tsx`, owner 2026-12-26) is the screen upright and a panel on the
+  right sideways; `FriendsPanel` opens it and keeps the state both share. One button a row (Watch, Invite in a
+  room, else Challenge; none for Do not disturb), and a tap on the person opens a sheet with the rest.
+  `TILES` and `useSendChallenge` (`ChallengePicker`) are the formats for both. The toasts are off while it is
+  open. `App.onJoinInvite` asks before it leaves a phone's room, so the list and a toast both do.
+  - Play's Friends button is `AppShell`'s, pinned beside Back: 112px wide, and `.ph-play-top` leaves that gap.
 - **PLAY'S POPUPS** take `.ph-pop` on a phone; upright they are the whole page.
 - **FIRST-TIME SETUP** (`PhoneSetup.tsx`) stands in Home's place on a phone that had nothing stored.
   `phoneSetupStore.ts` writes `pending` on that first load, because settings are saved on the first render
@@ -1791,6 +1797,16 @@ The decisions are pure functions checked in smoke.
   `--ds-wr-<name>` / `-ink` in `shell.css` `:root`, every pair and the 80% "dim" ink composite in
   `contrast.mjs`). The card slot is a size container, so heroes are `cqw`/`cqh`, and a number is sized
   from its digit width (`--wr-n`). Nothing on the page themes.
+- **ON A PHONE IT IS A STORY** (owner, 2026-12-26: "behave like instagram stories"; `story` in `Wrapped.tsx`,
+  `.story` in the sheet). The card is the screen and the chrome lies on it in the card's own ink
+  (`palette` on both rows). `--wr-top` and `--wr-foot` are what the chrome covers and `--u` shrinks to fit
+  between them, so a new card needs no phone rule: check it at 320x568. Tap right or left, hold to hide
+  everything but the card, swipe down to close, a pause button. A tap always moves on; the desktop's first
+  one lands a card's lead-in. Pause, the share sheet and the turn screen stop the clock through `setPaused`.
+  - **Share is on every card** (`drawCardImage`): a 4:5 picture whose words are read off the card, so they
+    cannot differ; charts are left out. A card with a new kind of text needs its class in that list. It is
+    drawn on pointerdown, because iOS refuses a share sheet that comes too long after the tap.
+  - **Home's ring** replaces `WrappedInvite` there, which covered Play. Lit until watched.
 - **The summary's Download, Share and Close are on the stage**, in the step row under the card (they
   replace the count and Next), so the card itself is the poster the share image copies.
 - **Layout.** The frame is sized from whichever runs out first: `min(avail w, avail h x 9/16)` after the
