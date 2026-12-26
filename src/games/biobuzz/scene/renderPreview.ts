@@ -28,7 +28,7 @@ import {
 } from './renderCore';
 import { createEnvironment, loadEnvMaps, wantsEnvMaps, type BbEnvironment } from './renderEnvironment';
 import './renderTurretRest';
-import { bbLoadBay, bbWantsBay, bbWheelDetail, buildRobotGroup, disposeRobotGroup, onBayReady, type BbWheelDetail } from './renderRobots';
+import { bbLoadKit, bbWantsKit, bbWheelDetail, buildRobotGroup, disposeRobotGroup, onKitReady, type BbWheelDetail } from './renderRobots';
 import { LATE_WAIT, lateKey, lateSettled, onLateChange } from './renderLate';
 
 /**
@@ -714,10 +714,10 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
     }),
   );
 
-  // THE BAY'S CHUNK LANDS AFTER THE FIRST HIGH BUILD (`renderRobots.ts`'s `bbLoadBay`): a High
-  // robot built before it has no bay, so it is rebuilt once when it does
+  // THE KIT'S CHUNK LANDS AFTER THE FIRST HIGH BUILD (`renderRobots.ts`'s `bbLoadKit`): a High
+  // robot built before it is the plain one, so it is rebuilt once when it does
   teardown.push(
-    onBayReady(() => {
+    onKitReady(() => {
       if (!disposed && builtSpec && builtWheelDetail === 'high') rebuild(builtSpec);
     }),
   );
@@ -836,7 +836,7 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
       await Promise.all([
         s && lateSettled([s]),
         wantsEnvMaps(settings) && loadEnvMaps(),
-        bbWantsBay(settings, tier) && bbLoadBay(),
+        bbWantsKit(settings, tier) && bbLoadKit(),
       ]);
       await warmUp();
     },

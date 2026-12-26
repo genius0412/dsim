@@ -1,4 +1,5 @@
-import { coerceSandbox, SANDBOX_MASS } from './sandbox';
+import { coerceSandbox } from './sandbox';
+import { onDial, SANDBOX_LIMITS } from './sandboxLimits';
 import { coerceZenithAuto } from '../auto/coerce';
 import type { ZenithAutoSetup } from '../auto/types';
 import type {
@@ -186,6 +187,13 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
     out.drivetrain = sp.drivetrain;
   }
 
+  // A SANDBOX ROBOT's settings, FROM THE RAW INPUT ONLY for the reason `imported` is, below, and before every
+  // range: which table a dial is clamped to is this field's to say. An import has its own and never this one
+  const imported = coerceImported(sp.imported);
+  const sandbox = imported ? undefined : coerceSandbox(sp.sandbox);
+  if (sandbox) out.sandbox = sandbox;
+  else delete out.sandbox;
+
   // 1) SIZE: length from the intake preset, width floored per drivetrain (DECODE).
   // CR sizes are bounded per BUILD: the sweeper is structure inside the 18" start cube, and
   // its MOUNT decides which axis it eats (ends → length, flanks → width). Resolve the mount
@@ -200,11 +208,11 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
   const len =
     game === 'chain'
       ? { min: crSize.minLength, max: crSize.maxLength }
-      : lengthLimits(out.intake);
+      : lengthLimits(out.intake, !!sandbox);
   const wid =
     game === 'chain'
       ? { min: crSize.minWidth, max: crSize.maxWidth }
-      : widthLimits(out.intake, out.drivetrain);
+      : widthLimits(out.intake, out.drivetrain, !!sandbox);
   /**
    * AN IMPORTED ROBOT (`docs/robot-import-plan.md` §3.1), resolved HERE, with the size, because
    * it decides the size: an import's `length`/`width` are its HULL's bounding box (x and y
@@ -221,14 +229,9 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
    * and falling back to `base` would keep the import on every `update` that meant to remove it.
    * Carried for EVERY game; the BIOBUZZ arm below re-reads the size from the same hull.
    */
-  const imported = coerceImported(sp.imported);
   const hullBox = imported ? polyBounds(imported.hull) : null;
   if (imported) out.imported = imported;
   else delete out.imported;
-  // A SANDBOX ROBOT's settings, FROM THE RAW INPUT ONLY for the same reason. An import has its own
-  const sandbox = imported ? undefined : coerceSandbox(sp.sandbox);
-  if (sandbox) out.sandbox = sandbox;
-  else delete out.sandbox;
   out.length = clampFinite(hullBox ? hullBox.maxX - hullBox.minX : sp.length, len.min, len.max, base.length);
   out.width = clampFinite(hullBox ? hullBox.maxY - hullBox.minY : sp.width, wid.min, wid.max, base.width);
 
@@ -237,10 +240,10 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
   // set, clamped to the torque-biased tank envelope. `tankRpm` is written for butterfly
   // only and STRIPPED otherwise, so a spec that switches away can't smuggle a stale value
   // back if it switches return — the same normalize-at-the-chokepoint rule the CR mounts use.
-  const rpm = rpmLimits(out.drivetrain);
+  const rpm = rpmLimits(out.drivetrain, !!sandbox);
   out.driveRpm = clampFinite(sp.driveRpm, rpm.min, rpm.max, base.driveRpm);
   if (out.drivetrain === 'butterfly') {
-    const tl = butterflyTankRpmLimits();
+    const tl = butterflyTankRpmLimits(!!sandbox);
     const rawTank = sp.tankRpm !== undefined ? sp.tankRpm : base.tankRpm;
     out.tankRpm = clampFinite(rawTank, tl.min, tl.max, clamp(out.driveRpm, tl.min, tl.max));
   } else {
@@ -267,13 +270,14 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
     : (base.catalystType ?? CHAIN_DEFAULT_CATALYST);
   // the catapult's RANGE feeds its weight, so it has to be resolved before the mass clamp
   // (it is written to `out` further down, in the catalyst block)
+  const throwL = sandbox ? SANDBOX_LIMITS.catapultRange : { min: CHAIN_CATAPULT_RANGE_MIN, max: CHAIN_CATAPULT_RANGE_MAX };
   const preRange = clampFinite(
     sp.catapultRange !== undefined ? sp.catapultRange : base.catapultRange,
-    CHAIN_CATAPULT_RANGE_MIN,
-    CHAIN_CATAPULT_RANGE_MAX,
+    throwL.min,
+    throwL.max,
     CHAIN_CATAPULT_RANGE_DEFAULT,
   );
-  const mass = sandbox ? SANDBOX_MASS : massLimits(
+  const mass = sandbox ? SANDBOX_LIMITS.massLb : massLimits(
     out.drivetrain,
     out.flywheelInertia,
     game === 'chain'
@@ -366,15 +370,16 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
   out.catapultRange = Math.round(
     clampFinite(
       sp.catapultRange !== undefined ? sp.catapultRange : base.catapultRange,
-      CHAIN_CATAPULT_RANGE_MIN,
-      CHAIN_CATAPULT_RANGE_MAX,
+      throwL.min,
+      throwL.max,
       CHAIN_CATAPULT_RANGE_DEFAULT,
     ),
   );
   {
     const rawYaw = sp.catapultYaw !== undefined ? sp.catapultYaw : base.catapultYaw;
     const y = clampFinite(rawYaw, -180, 180, CHAIN_CATAPULT_YAW_DEFAULT);
-    out.catapultYaw = Math.round(y / CHAIN_CATAPULT_YAW_STEP) * CHAIN_CATAPULT_YAW_STEP;
+    const yawStep = sandbox ? SANDBOX_LIMITS.catapultYaw.step : CHAIN_CATAPULT_YAW_STEP;
+    out.catapultYaw = Math.round(y / yawStep) * yawStep;
   }
   out.intakeMount = game === 'chain' ? preMount : hasIntakeMount ? intakeMountOf(rawMounts) : intakeMountOf(base);
   out.shooterMount = hasShooterMount ? shooterMountOf(rawMounts) : shooterMountOf(base);
@@ -505,10 +510,11 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
     ),
   );
   // Chain Reaction ground clearance (inches) — over-a-beam capability vs raised CoG
+  const clr = sandbox ? SANDBOX_LIMITS.clearance : { min: CHAIN_CLEARANCE_MIN, max: CHAIN_CLEARANCE_MAX };
   out.groundClearance = clampFinite(
     sp.groundClearance,
-    CHAIN_CLEARANCE_MIN,
-    CHAIN_CLEARANCE_MAX,
+    clr.min,
+    clr.max,
     base.groundClearance ?? CHAIN_CLEARANCE_DEFAULT,
   );
 
@@ -538,14 +544,14 @@ export function coerceSpec(raw: unknown, base: RobotSpec = DEFAULT_SPEC, game?: 
    * passes it that way — see `coerceSetup`).
    */
   {
-    const fly = game === 'chain' ? undefined : coerceFlywheel(sp.flywheel);
+    const fly = game === 'chain' ? undefined : coerceFlywheel(sp.flywheel, !!sandbox);
     if (fly) out.flywheel = fly;
     else delete out.flywheel;
     const decodeArm = game !== 'chain' && game !== 'biobuzz';
     if (decodeArm && sp.launcher === 'fixed') out.launcher = 'fixed';
     else delete out.launcher;
     if (decodeArm && typeof sp.hoodDeg === 'number' && Number.isFinite(sp.hoodDeg)) {
-      out.hoodDeg = Math.round(clamp(sp.hoodDeg, C.DECODE_HOOD_MIN_DEG, C.DECODE_HOOD_MAX_DEG));
+      out.hoodDeg = sandbox ? onDial(sp.hoodDeg, SANDBOX_LIMITS.hood, C.DECODE_HOOD_MIN_DEG) : Math.round(clamp(sp.hoodDeg, C.DECODE_HOOD_MIN_DEG, C.DECODE_HOOD_MAX_DEG));
     } else {
       delete out.hoodDeg;
     }

@@ -4,7 +4,7 @@
 
 - **Owner:** room header alignment, Fix start position opens Match setup, set up a bot, where did spectating go, Find match shrinks into the queue card, click off a popup to close it, one Setup popup with tabs.
 - **Spectating was never removed:** Watch was hidden from the host. The host sees it now; it hands the room to another driver, and is off while there is none.
-- **Bot setup:** difficulty, start position and preload (0 to 4). The bot's robot is drawn at START, so a custom pose is made legal for it then. A replay with a smaller preload is stamped format 6.
+- **Bot setup:** difficulty, start position and preload (0 to 4). The bot's robot is drawn at START, so a custom pose is made legal for it then. A replay with a smaller preload is stamped format 7.
 - **Known:** players have no preload setting, only bots. Only the first two robots of an alliance are preloaded, so a third or fourth bot's pick does nothing and the drawer does not say so.
 - **Windows checkouts:** with `core.autocrlf=true` two BIOBUZZ source checks (`buildTurret`, the 2D wheels) fail on line endings alone. Run them from an LF checkout.
 - **Not checked:** the Autonomous tab's real panel (Zenith is not installed on this machine; only its "not included" sentence was seen), and a real signed-in ranked search (the ack was simulated).

@@ -6102,6 +6102,38 @@ tr.lb-detail td {
   color: var(--ds-ink);
   font-weight: 600;
 }
+/* A TYPED DIAL (`DialField` on a sandbox robot): the readout is a number field with its unit, over the
+   same slider. Two to a row on a phone's builder is too tight for a caption beside a field, so the
+   column is wider than a plain slider's. */
+.ds-fields > .ds-dial {
+  flex-basis: 220px;
+}
+.ds-dial > .cap {
+  align-items: center;
+}
+.ds-dial-num {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-s-1);
+}
+.ds-dial-num .ds-input {
+  width: 76px;
+  padding: var(--ds-s-1) var(--ds-s-2);
+  font-family: var(--ds-font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  appearance: textfield;
+}
+/* no spinner: it eats a third of the box, and the arrow keys step without it */
+.ds-dial-num .ds-input::-webkit-inner-spin-button,
+.ds-dial-num .ds-input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+/* one width for every unit, so the fields of a column line up */
+.ds-dial-num .unit {
+  min-width: 26px;
+}
 /* ---- chunky sliders -------------------------------------------------
    A thick track with rounded caps in a light grey-beige, a mint fill, and a
    large circular "puck". `accent-color` alone can't give us the cap radius or

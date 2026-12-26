@@ -1,0 +1,243 @@
+/**
+ * THE CLOSED BODY (owner, 2026-12-26: "looks very unprofessional to users if the internals are shown AND
+ * they look off ... I would figure out a way to hide the internals with panels"). `scene/renderBody.ts`,
+ * held here on the built meshes:
+ *  (1) IT IS THE SIZE THE SIM SAYS: inside the chassis' plan and the box `bbUpperBody` gives the solids,
+ *      its top at `bbUpperDeckZ`;
+ *  (2) IT IS SHUT: a level ray at any side, and one straight down, meets a panel or the dark behind an
+ *      opening, never the far side of the robot;
+ *  (3) THE WHEELS ARE IN SIGHT: from the side through the arches, and from behind and in front under the
+ *      lips, with the arch and the fender clear of the wheel;
+ *  (4) THE FINISH: the lower panels are bare metal whatever the chassis colour, and the number plate lies
+ *      on one flat panel.
+ */
+import * as THREE from 'three';
+import { bbMouths } from '../../src/games/biobuzz/robot';
+import type { RobotSpec } from '../../src/types';
+import type { Check } from './util';
+import { BB_DEFAULT_SPEC, coerceBiobuzzSpec } from '../../src/games/biobuzz/coerce';
+import { BB_DECK_Z, bbUpperBody, bbUpperDeckZ } from '../../src/games/biobuzz/config';
+import {
+  BB_RAKE_X,
+  BB_RAKE_Z,
+  BB_SIDE_PLATE_Z,
+  BB_SIGN_H,
+  BB_SIGN_W,
+  type BbPt,
+  bbBodyLayout,
+  bbRakes,
+  bbSidePanel,
+  bbSignPlace,
+  buildBody,
+  buildRobotGroup,
+  buildWheels,
+  disposeRobotGroup,
+} from '../../src/games/biobuzz/scene/renderRobots';
+
+const mk = (extra: Record<string, unknown>): RobotSpec => coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, ...extra } as RobotSpec);
+const FILL = '#23272d';
+const body = (spec: RobotSpec, detail: 'low' | 'high'): THREE.Mesh[] => {
+  const parts = buildBody(spec, detail, FILL, '#cc2222');
+  for (const p of parts) p.updateMatrixWorld(true);
+  return parts;
+};
+const inside = (p: BbPt, P: readonly BbPt[]): boolean =>
+  P.reduce((on, a, i) => {
+    const b = P[(i + 1) % P.length];
+    return a[1] > p[1] !== b[1] > p[1] && p[0] < a[0] + ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) ? !on : on;
+  }, false);
+
+export function closedBodyChecks(check: Check): void {
+  const hadDoc = 'document' in globalThis;
+  const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
+  if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
+  const v = new THREE.Vector3();
+  const say = (l: string[]): string => `${l.length}: ${[...new Set(l)].slice(0, 5).join('; ')}`;
+  try {
+    // ── (1) + (2), over the builder's whole range ──────────────────────────────────────────────
+    const launchers = [
+      ...(['front', 'left', 'center', 'backright'] as const).map((mount) => ({ kind: 'turret', mount })),
+      { kind: 'dumper', mount: 'back' },
+      { kind: 'fixed', mount: 'front' },
+      { kind: 'twinturret', mount: 'right', mount2: 'left' },
+      { kind: 'twinturret', mount: 'front', mount2: 'back' },
+    ];
+    const outside: string[] = [];
+    const top: string[] = [];
+    const open: string[] = [];
+    const four: string[] = [];
+    let builds = 0;
+    let rays = 0;
+    const DT = ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const;
+    let k = 0;
+    for (const [length, width] of [[10, 10], [13.5, 14.5], [15, 17], [18, 14.5], [18, 18]] as const)
+      for (const heightIn of [14, 16, 18])
+        for (const intakeMount of ['front', 'back', 'side', 'frontback'] as const)
+          for (const launcher of launchers) {
+            k++;
+            const lift = [null, 'back', null, 'left', 'frontright'][k % 5];
+            const spec = mk({ drivetrain: DT[k % 7 % 5], length, width, heightIn, intakeMount, bbMech: { launcher: { hoodDeg: 45, ...launcher }, lift: lift ? { kind: 'vslide', mount: lift } : null, intake: { kind: ['sweeper', 'ramp', 'siderollers'][k % 3] } } });
+            const tag = `${spec.drivetrain} ${spec.length}x${spec.width}x${heightIn} ${intakeMount} ${launcher.kind}@${launcher.mount} ${lift ?? ''}`;
+            const U = bbUpperBody(spec);
+            const detail = k % 2 ? 'high' : 'low';
+            const parts = body(spec, detail);
+            builds++;
+            if (parts.map((p) => p.name.slice(12)).join() !== 'chassis,skin,trim,inside' || !U) {
+              four.push(tag);
+              continue;
+            }
+            const lay = bbBodyLayout(spec);
+            let z1 = -Infinity;
+            for (const m of parts) {
+              const pos = m.geometry.getAttribute('position');
+              for (let i = 0; i < pos.count; i++) {
+                v.fromBufferAttribute(pos, i);
+                // the panel under a turret's ring stands out with the ring, and the dark lines its bore; a Box
+                // Tube's notch is trimmed round
+                const lobe = lay.discs.some((d) => Math.hypot(v.x - d.x, v.y - d.y) < d.r + 0.1);
+                const T = lay.tube;
+                const notch = !!T && Math.max(T.x0 - v.x, v.x - T.x1, T.y0 - v.y, v.y - T.y1) < 0.4;
+                if (!lobe || m.name !== 'robot:frame:inside') z1 = Math.max(z1, v.z);
+                const past = Math.max(U.x0 - v.x, v.x - U.x1, U.y0 - v.y, v.y - U.y1);
+                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + 1e-4 || v.z < 0.3 || (v.z > BB_DECK_Z + 0.05 && past > 0.1 && !lobe && !notch)) {
+                  outside.push(`${tag}: ${m.name} (${v.toArray().map((c) => c.toFixed(2)).join(', ')}) past ${past.toFixed(2)}`);
+                  break;
+                }
+              }
+            }
+            if (Math.abs(z1 - bbUpperDeckZ(spec)) > 1e-3) top.push(`${tag}: ${z1.toFixed(3)} vs ${bbUpperDeckZ(spec).toFixed(3)}`);
+            // LEVEL rays at the upper body, in from each side, and PLUMB ones over all of it
+            const cast = (from: THREE.Vector3, dir: THREE.Vector3): void => {
+              rays++;
+              // (a ray along the edge two triangles share can miss both, so it has a second try beside it)
+              const shut = [0, 0.02].some((d) => new THREE.Raycaster(new THREE.Vector3(from.x + d, from.y - d, from.z + d / 3), dir).intersectObjects(parts).length > 0);
+              if (!shut) open.push(`${tag}: ${from.toArray().map((c) => c.toFixed(1)).join(', ')}`);
+            };
+            // (a Box Tube's tower stands in a notch, and is what a ray meets there)
+            const T = lay.tube;
+            const N = 7;
+            for (let i = 1; i < N; i++)
+              for (let j = 1; j < 5; j++) {
+                                const [x, y] = [U.x0 + ((U.x1 - U.x0) * i) / N, U.y0 + ((U.y1 - U.y0) * i) / N];
+                const z = BB_DECK_Z + 0.1 + ((U.z1 - 0.3 - BB_DECK_Z - 0.1) * j) / 5;
+                for (const s of [1, -1]) {
+                  if (!T || x < T.x0 || x > T.x1) cast(new THREE.Vector3(x, s * 30, z), new THREE.Vector3(0, -s, 0));
+                  if (!T || y < T.y0 || y > T.y1) cast(new THREE.Vector3(s * 30, y, z), new THREE.Vector3(-s, 0, 0));
+                }
+                const w = U.y0 + ((U.y1 - U.y0) * j) / 5;
+                if (!T || x < T.x0 || x > T.x1 || w < T.y0 || w > T.y1) cast(new THREE.Vector3(x, w, 40), new THREE.Vector3(0, 0, -1));
+              }
+          }
+    check(`robot/body: four meshes and no more: lower panels, body, printed trim and the dark behind an opening (${builds} builds)`, four.length === 0 && builds > 400, say(four));
+    check("robot/body: drawn inside the chassis' plan and the box the sim gives the upper body, to 0.1 in, and clear of the tile", outside.length === 0, say(outside));
+    check('robot/body: ...its top panel at `bbUpperDeckZ`', top.length === 0, say(top));
+    check(`robot/body: SHUT: no level or plumb ray gets through the upper body (${rays} rays)`, open.length === 0 && rays > 40_000, say(open));
+
+    // ── (3) the wheels ───────────────────────────────────────────────────────────────────────────
+    const tight: string[] = [];
+    const rake: string[] = [];
+    const share: Record<string, number[]> = { side: [], end: [] };
+    let raked = 0;
+    for (const drivetrain of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const)
+      for (const intakeMount of ['front', 'frontback', 'side'] as const)
+        for (const [length, width] of [[13.5, 14.5], [15, 17], [18, 18]] as const) {
+          const spec = mk({ drivetrain, length, width, intakeMount });
+          const tag = `${drivetrain} ${spec.length}x${spec.width} ${intakeMount}`;
+          const wh = buildWheels(spec);
+          for (const n of wh.nodes) n.updateMatrixWorld(true);
+          const parts = body(spec, 'high');
+          const hl = spec.length / 2;
+          const along = drivetrain !== 'swerve' && drivetrain !== 'xdrive';
+          const panel = bbSidePanel(spec, 'high').outline;
+          if (along)
+            for (const w of wh.spin) {
+              const [x, r] = [w.node.position.x, w.r];
+              // the arch: nothing of the side panel within 0.15 of an end wheel's rim (a middle one is behind the plate)
+              if (Math.abs(x) > 1)
+                for (let i = 0; i <= 24; i++) {
+                  const a = (Math.PI * i) / 24;
+                  const p: BbPt = [x + (r + 0.15) * Math.cos(a), r + (r + 0.15) * Math.sin(a)];
+                  // (under a fender or the sign's own panel the arch is cut back on purpose)
+                  if (p[1] < BB_DECK_Z - 2.4 && Math.abs(p[0]) > BB_SIGN_W / 2 + 0.3 && Math.abs(p[0]) < hl - 0.5 && inside(p, panel)) tight.push(`${tag}: ${p.map((c) => c.toFixed(2)).join()}`);
+                }
+            }
+          const seen = (from: THREE.Vector3, dir: THREE.Vector3): number => {
+            const hit = new THREE.Raycaster(from, dir).intersectObjects([...parts, ...wh.nodes], true)[0];
+            return hit && !parts.includes(hit.object as THREE.Mesh) ? 1 : 0;
+          };
+          for (const n of wh.nodes) {
+            const b = new THREE.Box3().setFromObject(n);
+            const c = b.getCenter(v).clone();
+            // a middle wheel is behind the number plate
+            if (Math.abs(c.x) < 3) continue;
+            let [side, end, m] = [0, 0, 0];
+            for (let i = 0; i < 6; i++)
+              for (let j = 0; j < 5; j++) {
+                m++;
+                const z = 0.35 + (j * 1.9) / 4;
+                side += seen(new THREE.Vector3(b.min.x + ((b.max.x - b.min.x) * (i + 0.5)) / 6, Math.sign(c.y) * 30, z), new THREE.Vector3(0, -Math.sign(c.y), 0));
+                end += seen(new THREE.Vector3(Math.sign(c.x) * 30, b.min.y + ((b.max.y - b.min.y) * (i + 0.5)) / 6, z), new THREE.Vector3(-Math.sign(c.x), 0, 0));
+              }
+            share.side.push(side / m);
+            share.end.push(end / m);
+          }
+          const [f, r] = bbRakes(spec);
+          if ((f || r) && (intakeMount === 'side' || !along)) rake.push(`${tag}: raked`);
+          if (r && intakeMount === 'front') rake.push(`${tag}: raked at the back`);
+          if (f || r) {
+            raked++;
+            const wx = Math.max(...wh.spin.map((w) => w.node.position.x));
+            const wr = wh.spin[0].r;
+            // the fender's underside, 0.2 under the line from (hl - X, deck) to (hl, deck - Z)
+            const d = ((BB_DECK_Z - 0.2 - wr) * BB_RAKE_X - (wx - (hl - BB_RAKE_X)) * BB_RAKE_Z) / Math.hypot(BB_RAKE_X, BB_RAKE_Z) - wr;
+            if (d < 0.05) rake.push(`${tag}: a fender ${d.toFixed(2)} from the wheel`);
+          }
+        }
+    const low = (l: number[]): string => `least ${(Math.min(...l) * 100).toFixed(0)} %, mean ${((l.reduce((a, b) => a + b, 0) / l.length) * 100).toFixed(0)} %`;
+    const mean = (l: number[]): number => l.reduce((a, b) => a + b, 0) / l.length;
+    check('robot/wheels: the side panel is arched clear of every end wheel', tight.length === 0, say(tight));
+    check(`robot/wheels: the end wheels are in sight from the side, through their arches (${low(share.side)})`, Math.min(...share.side) > 0.3 && mean(share.side) > 0.6);
+    check(`robot/wheels: ...and from behind and in front, under the lips (${low(share.end)})`, Math.min(...share.end) > 0.5 && mean(share.end) > 0.75);
+    check(`robot/wheels: a fender only at an intake end, clear of the wheel under it (${raked} builds)`, rake.length === 0 && raked > 8, say(rake));
+    check('robot/body: the lower panels stand off the tile and stop at the low deck', BB_SIDE_PLATE_Z[0] >= 0.4 && BB_SIDE_PLATE_Z[1] === BB_DECK_Z, BB_SIDE_PLATE_Z.join());
+
+    // ── (4) the finish and the number plate ──────────────────────────────────────────────────────
+    const metal: string[] = [];
+    const sign: string[] = [];
+    let signs = 0;
+    for (const detail of ['low', 'high'] as const) {
+      const color = (chassisColor: string | undefined, n: string): string => {
+        const g = buildRobotGroup(mk(chassisColor ? { chassisColor } : {}), 1, 'red', detail);
+        const m = g.getObjectByName(n) as THREE.Mesh;
+        const out = `${m.userData.bbFamily} ${(m.material as THREE.MeshStandardMaterial).color.getHexString()}`;
+        disposeRobotGroup(g);
+        return out;
+      };
+      const [a, b] = [color('red', 'robot:frame:chassis'), color('lime', 'robot:frame:chassis')];
+      if (a !== b || !a.startsWith('alu')) metal.push(`${detail}: ${a} | ${b}`);
+      if (color(undefined, 'robot:frame:inside') !== color('lime', 'robot:frame:inside')) metal.push(`${detail}: the inside`);
+      for (const intakeMount of ['front', 'side', 'frontback'] as const)
+        for (const [length, width, heightIn] of [[10, 10, 14], [13.5, 14.5, 14], [15, 17, 16], [18, 18, 18]] as const)
+          for (const lift of [null, 'left']) {
+            const spec = mk({ intakeMount, length, width, heightIn, bbMech: { ...BB_DEFAULT_SPEC.bbMech, lift: lift ? { kind: 'vslide', mount: lift } : null } });
+            const s = bbSignPlace(spec);
+            const parts = body(spec, detail);
+            // its four corners and its middle lie on one panel, at the depth the plate is mounted at
+            const mouth = bbMouths(spec).some((m) => m.edge === 'left' || m.edge === 'right');
+            const h = s.high ? BB_SIGN_H / 2 : 0.9;
+            for (const side of [1, -1] as const) {
+              signs++;
+              const at = [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([i, j]) => {
+                const hit = new THREE.Raycaster(new THREE.Vector3(s.x + (i * BB_SIGN_W) / 2.02, side * 30, s.z + j * h), new THREE.Vector3(0, -side, 0)).intersectObjects(parts)[0];
+                return hit ? Math.abs(hit.point.y) : -1;
+              });
+              if (Math.max(...at) - Math.min(...at) > 0.02 || Math.abs(at[0] - s.y) > 0.02) sign.push(`${detail} ${intakeMount}${mouth ? ' (side mouth)' : ''} ${length}x${width}x${heightIn} ${lift ?? ''}: ${at.map((d) => d.toFixed(2))} vs ${s.y.toFixed(2)}`);
+            }
+          }
+    }
+    check('robot/body: the lower panels are bare aluminium and the inside is dark, whatever the chassis colour, on Low and High', metal.length === 0, say(metal));
+    check(`robot/body: the number plate lies on one flat panel, corner to corner (${signs} plates)`, sign.length === 0, say(sign));
+  } finally {
+    if (!hadDoc) delete (globalThis as { document?: unknown }).document;
+  }
+}

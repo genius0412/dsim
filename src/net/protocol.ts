@@ -873,7 +873,7 @@ export const SERVER_CAPS: string[] = [
    * `visualDrop` only to a server that says this; an older server ignores both.
    */
   IMPORTS2_CAP,
-  /** `'sandbox'` — THIS DEPLOY ADMITS A SANDBOX ROBOT TO A CUSTOM ROOM (`src/net/sandbox.ts`). An older
+  /** `'sandbox2'` — THIS DEPLOY ADMITS A SANDBOX ROBOT TO A CUSTOM ROOM (`src/net/sandbox.ts`). An older
    *  server's `coerceSpec` drops `spec.sandbox`, so a client sends one only to a server that says this. */
   SANDBOX_CAP,
 ];

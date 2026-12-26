@@ -65,6 +65,8 @@
  *   tiles      — THE FIELD MAT'S GEOMETRY (`renderTiles-*.js`, 2026-12-14): the BIOBUZZ soft tiles'
  *                measured outlines, tones and joint weights, shared by the 3D floor and the card page's
  *                poster mat, so Rollup splits it out of both. Pure numbers, no three.js.
+ *   reveal     — THE SCORE REVEAL (`ScoreReveal-*.js`, 2026-12-26): the full-time show over the results sheet,
+ *                its motion, skip and sound. `revealLoader.ts` asks for it once a match is on the screen.
  *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
  *                a year. Lazy for the reason `admin` is, matched by FILENAME before the content scans.
  *   score      — THE CARD PAGE'S MUSIC (`score-*.js`, 2026-12-14): eleven synthesized cues, fetched by
@@ -81,12 +83,11 @@
  *                `renderScene.ts`'s `import('./renderModelVenue')` when a modeled venue is picked
  *                from High up. Matched by FILENAME. The venue files themselves are static files
  *                under `public/venues/`, not chunks.
- *   bay        — BIOBUZZ 3D's BAY (`renderBay-*.js`, 2026-10-11): the hardware under a robot's deck on
- *                High (drive motors, hubs, battery, leads) and the layout and lead router that place
- *                it, reached only through `renderRobots.ts`'s `import('./renderBay')` the first time a
- *                High robot is built. It imports three.js from the scene chunk rather than carrying
- *                it, so it has no `scene` marker and would otherwise land in `other`. Matched by
- *                FILENAME.
+ *   kit        — BIOBUZZ 3D's HIGH KIT (`renderKit-*.js`, 2026-12-26; `bay` before it): the shapes and the
+ *                intake hardware only a High robot draws, reached only through `renderRobots.ts`'s
+ *                `import('./renderKit')` the first time a High robot is built. It imports three.js from
+ *                the scene chunk rather than carrying it, so it has no `scene` marker and would
+ *                otherwise land in `other`. Matched by FILENAME.
  *   imported   — AN IMPORTED ROBOT IN THE 3D SCENE (`renderImportedRobot-*.js`, 2026-12-25): its mesh, its
  *                placeholder and its moving parts, reached only through `renderLate.ts`'s `import()`
  *                the first time a scene meets an import. With it, the two small files it shares with the
@@ -244,6 +245,8 @@ function routeFor(file, buf) {
   // `src/ui/wrapped/Wrapped.tsx` (the cards, the figures, the share-image drawer and the two sample
   // years), and Vite names the chunk after it. Main carries the route, `wrappedOpen` and two buttons.
   if (/^Wrapped-[^/]*\.js$/.test(base)) return 'wrapped';
+  // the full-time show over the results (`src/ui/ScoreReveal.tsx`), fetched while the match is played
+  if (/^ScoreReveal-[^/]*\.js$/.test(base)) return 'reveal';
   // the card page's music, split from it (`src/ui/wrapped/score.ts`), by FILENAME
   if (/^score-[^/]*\.js$/.test(base)) return 'score';
   // The field mat's tile geometry, by FILENAME: `renderTiles.ts` is imported by the 3D floor and by
@@ -258,8 +261,8 @@ function routeFor(file, buf) {
   // names it after `renderSurfaces.ts`, its `renderSurface*.ts` helpers are merged into it (only
   // it imports them), and it imports three.js from `renderScene-*.js` rather than containing it.
   if (/^renderSurfaces-[^/]*\.js$/.test(base)) return 'surfaces';
-  // The bay under a High robot's deck, by FILENAME for the same reason (see the route table)
-  if (/^renderBay-[^/]*\.js$/.test(base)) return 'bay';
+  // A High robot's kit, by FILENAME for the same reason (see the route table)
+  if (/^renderKit-[^/]*\.js$/.test(base)) return 'kit';
   // What only some settings or robots draw, and the sandbox's heads, by FILENAME for the same reason (route table)
   if (/^(renderEnvMaps|RoomEnvironment|renderElementsGlb|renderReticle|renderGpuTimer|renderMinimap|renderDecal)-[^/]*\.js$/.test(base)) return 'extras';
   if (/^renderShotHeads-[^/]*\.js$/.test(base)) return 'shotheads';
@@ -579,7 +582,10 @@ const BASELINE = {
   // none of the importer's measuring code is in `main` (its check sentences exist only in
   // `geometry-*.js`), and `src/net/visualCheck.ts` takes its two mesh-box constants from
   // `robotImport/types.ts`, a types-and-constants module (its only import is `import type`).
-  main: { gzip: 1097.36 * 1000 },
+  // 2026-12-26: 1097.36 -> 1120.62 (+23.26), MEASURED. 21.17 of it was already there (drift inside the
+  // tolerance, not attributed here); +2.09 is the wide sandbox ranges: the typed dial and its slider, the
+  // limits table and the settings merge for a build with the narrow ranges.
+  main: { gzip: 1120.62 * 1000 },
   // `@discord/embedded-app-sdk` behind `watchDiscordParticipants`'s dynamic import —
   // loaded only inside a real Discord Activity embed (`onDiscordHost()` gates the
   // import), so no ordinary player downloads it. MEASURED 2026-09-18.
@@ -601,7 +607,9 @@ const BASELINE = {
   // 2026-10-07: NEW, MEASURED. `paceWorker-*.js` (see the route table): the server-safe sim and
   // Rapier 2D, the replay player and the curve. The same weight as the LAN host's sim, and like it
   // fetched only by somebody who uses it: a player with a pace on whose curve is not yet stored.
-  paceWorker: { gzip: 725.11 * 1000 },
+  // 2026-12-26: 725.11 -> 739.65 (+14.54), MEASURED: 13.38 of drift already there, +1.16 the wide sandbox
+  // ranges in the sim it carries.
+  paceWorker: { gzip: 739.65 * 1000 },
   // 2026-10-04: 1125.06 -> 1147.60 (+22.54), MEASURED. 22.26 of it was already on alpha
   // (e5c3f6a8 builds 1147.32, 0.24 under the tolerance edge); the side-roller import fix
   // (`SIM_PATCH` 6: `bbImportClipReach`, the patch flag threaded through the 3D compound) is the
@@ -734,12 +742,13 @@ const BASELINE = {
   // 243.22, MEASURED on the merge, which is each branch's own growth added together (auto +0.78,
   // venues +3.75, robots +4.35 over be3dc944's 234.35). The baseline moves to it. 6.8 KB of
   // ceiling left: the next renderer feature that is not drawn on every frame belongs in a lazy
-  // chunk of its own (`bay`, `surfaces`, `postfx` are the pattern).
+  // chunk of its own (`kit`, `surfaces`, `postfx` are the pattern).
   // 2026-12-18: 243.22 -> 246.74, the built size: an import's hood node turned with the turret's pitch
   // (`importedHoodNodes`, `hoodTilt`) and the stored hood's reader, with what this branch carried before.
   // 2026-12-25: 246.74 -> 246.67, MEASURED. The round-three robots took it to 263.67; `imported`, `preview`,
   // `shotheads` and `extras` below were split out of it, and High's shapes and motor went to `bay`.
-  scene: { gzip: 246.67 * 1000, budgetCeiling: 250 * 1000 },
+  // 2026-12-26: 246.67 -> 244.19, MEASURED: the closed body and one set of launcher heads for every tier.
+  scene: { gzip: 244.19 * 1000, budgetCeiling: 250 * 1000 },
   // 2026-09-21, THE EIGHT PAINTED ENVIRONMENTS: 4.01 -> 5.56 (+1.55), well inside the 4 KB
   // tolerance, so the number below is deliberately NOT moved — recorded here for the same reason
   // the `scene` note above records its own under-tolerance creep. The growth is DATA:
@@ -779,21 +788,14 @@ const BASELINE = {
   // `materials` row is `physical` (Extreme, or a Custom that turns it on); a 2D player and a
   // standard-materials 3D player pay nothing.
   surfaces: { gzip: 20.74 * 1000 },
-  // 2026-10-11: NEW. `renderBay-*.js`, the bay under a High robot's deck, measured on the build that
-  // introduced it: the 5203s, the REV hubs and battery, their pure-number layout (`bbBayLayout`) and
-  // the lead router (3.3 KB of it; gone 2026-12-25, with the leads). Lazy: fetched by the first High robot built.
-  // 7.89 -> 15.71 (+7.82) on 2026-12-25, MEASURED: `renderKit.ts`, the High robot's deck windows,
-  // channel, shooter, intake, dumper and Box Tube hardware. In this chunk because it is drawn only
-  // where the bay is; Low and Medium never fetch it.
-  // 15.71 -> 23.50 (+7.79) on 2026-12-25, MEASURED: `renderKitShooter.ts`, the High shooter heads
-  // (four styles, their gears and the turret's drive). Same chunk, same reason.
-  // 23.50 -> 29.71 (+6.21) later that day, MEASURED: the round-three intake and shooter detail, and
-  // `renderKitShapes.ts` (the broken box and ring, the wheel plate, turned parts), which came from `scene`.
-  bay: { gzip: 29.71 * 1000 },
+  // 2026-12-26: `bay` (29.71) -> `kit` (7.00), MEASURED on the build that closed the robot's body: the motors, hubs,
+  // battery, feed, gears and High-only shooters are gone. What is left is High's broken edges, its intake
+  // (`renderKitIntake.ts`), the panels' screws and the Box Tube's string. Lazy: Low and Medium never fetch it.
+  kit: { gzip: 7 * 1000 },
   // 2026-12-25: NEW, all four MEASURED on the build that split them out of `scene`.
   imported: { gzip: 8.07 * 1000 },
   preview: { gzip: 4.52 * 1000 },
-  shotheads: { gzip: 4.76 * 1000 },
+  shotheads: { gzip: 3.97 * 1000 },
   extras: { gzip: 5.86 * 1000 },
   // 2026-12-25: NEW, MEASURED on the build that split it out of `scene` (which went 249.19 -> 247.84).
   hdri: { gzip: 1.61 * 1000 },
@@ -879,6 +881,8 @@ const BASELINE = {
   // 2026-12-14: 24.1 -> 20.9, lowered: the score moved to its own lazy chunk (`score` below), the page
   // keeps the seam, the cue timings and the per-card grid. MEASURED 20.72.
   wrapped: { gzip: 20.9 * 1000 },
+  // 2026-12-26: NEW, the score reveal (`ScoreReveal.tsx`)
+  reveal: { gzip: 7.8 * 1000 },
   // 2026-12-14: NEW, the card page's music (`score.ts`): a cue per card, the game's own sounds as
   // instruments, split out of `wrapped` and fetched when the page opens. MEASURED 10.24.
   score: { gzip: 10.5 * 1000 },

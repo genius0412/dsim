@@ -1857,7 +1857,7 @@ async function main(): Promise<void> {
         sb = switchGame(sb, 'decode');
         const decRobot = coerceSpec({ ...sb.spec, massLb: 9, sandbox: { shot: 'topspin' } }, undefined, 'decode');
         sb = { ...rememberStandardRobot(sb, { ...sb, spec: decRobot }), savedRobots: [decRobot] };
-        const now = ['robotImport', 'importTune', 'zeroPower', 'sandbox'];
+        const now = ['robotImport', 'importTune', 'zeroPower', 'sandbox', 'sandbox2'];
         const alpha = now.slice(0, 3);
         const blob = json(sb);
         const noSandbox = (spec: unknown): Record<string, unknown> => {
@@ -1878,6 +1878,13 @@ async function main(): Promise<void> {
         check('settings/sandbox: an alpha build that predates it saves the same robots, and they stay sandbox robots: active, saved and archived', holds(await read('set-sbx')));
         await repo.saveSettingsFromClient('set-sbx', alphaSave, undefined);
         check('settings/sandbox: ...and so does a build with no caps at all (production’s)', holds(await read('set-sbx')));
+        {
+          const wide = json(blob);
+          wide.spec = { ...wide.spec, driveRpm: 1200 } as typeof wide.spec;
+          await repo.saveSettingsFromClient('set-sbx', wide, now);
+          await repo.saveSettingsFromClient('set-sbx', { ...wide, spec: { ...wide.spec, driveRpm: 600 } }, now.slice(0, 4));
+          check('settings/sandbox: a build with the old ranges clamps a wide number, and the stored one stays', (await read('set-sbx')).spec.driveRpm === 1200);
+        }
         await repo.saveSettingsFromClient('set-sbx', { ...alphaSave, spec: { ...alphaSave.spec, driveRpm: 211 } }, alpha);
         const changed = await read('set-sbx');
         check('settings/sandbox: a robot the older build really changed stands as it was sent, and the others are still kept',

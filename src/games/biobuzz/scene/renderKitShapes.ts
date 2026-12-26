@@ -1,9 +1,8 @@
 /**
- * SHAPES ONLY A HIGH ROBOT DRAWS, in the bay's chunk: the box and the ring with broken edges, turned parts, and the wheel
- * plate with its bolt holes. `renderRobots.ts` calls them through `BbBayHooks`, and Low has its own plain ones there.
+ * SHAPES ONLY A HIGH ROBOT DRAWS, in the kit's chunk: the box and the ring with broken edges, turned parts and a
+ * motor's can. `renderRobots.ts` calls them through `BbKitHooks`, and Low has its own plain ones there.
  */
 import * as THREE from 'three';
-import { BB_DRIVE_MOTOR, MM } from './renderRobots';
 
 /**
  * A BOX WITH EVERY EDGE BROKEN BY A 45° FLAT, exactly `sx × sy × sz` (2026-10-10, owner: "Make the
@@ -160,26 +159,6 @@ export function brokenRing(rIn: number, rOut: number, h: number, c: number, seg:
   return g;
 }
 
-/** a wheel's side plate (axle along y): a disc with its bore and a ring of bolt holes */
-export function wheelPlate(r: number, t: number, holes: number): THREE.BufferGeometry {
-  // each circle at the steps its size needs: the disc 22, the bore 8, a Ø0.2-in bolt hole 5
-  const ring = (x: number, y: number, q: number, n: number): THREE.Vector2[] =>
-    Array.from({ length: n }, (_, i) => new THREE.Vector2(x + q * Math.cos((i / n) * 2 * Math.PI), y + q * Math.sin((i / n) * 2 * Math.PI)));
-  const shape = new THREE.Shape(ring(0, 0, r, 22));
-  const boltR = (32 * MM) / 2;
-  const holeR = Math.min(0.11, (boltR * Math.PI) / holes / 2.2);
-  shape.holes.push(new THREE.Path(ring(0, 0, (14 * MM) / 2, 8).reverse()));
-  for (let i = 0; i < holes; i++) {
-    const a = (i * Math.PI * 2) / holes;
-    shape.holes.push(new THREE.Path(ring(Math.cos(a) * boltR, Math.sin(a) * boltR, holeR, 5).reverse()));
-  }
-  const ex = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false, steps: 1 });
-  // the same one-line reorientation `platePlane` makes: shape-y → world z, depth → world −y
-  ex.rotateX(Math.PI / 2);
-  ex.translate(0, t / 2, 0);
-  return ex;
-}
-
 /**
  * A SOLID OF REVOLUTION ABOUT +x from a profile of `[t, r]` points (t along the axis, r out from
  * it), with a crisp edge between profile segments and normals smooth round the axis — the build
@@ -237,9 +216,11 @@ export function turnedPart(profile: readonly (readonly [number, number])[], seg:
   return g;
 }
 
-/** a flywheel motor along +x from its open face: the can, and a drive motor's encoder cover behind a broken edge */
+/** a goBILDA 5203's encoder cap, off its STEP file: its radius and its length (in) */
+const CAP = [0.65, 0.925] as const;
+/** a flywheel motor along +x from its open face: the can, and its encoder cap behind a broken edge */
 export function motorCan(R: number, len: number): THREE.BufferGeometry {
-  const E = Math.min(BB_DRIVE_MOTOR.encR, R - 0.06);
-  const cap = Math.min(BB_DRIVE_MOTOR.encL, len / 3);
+  const E = Math.min(CAP[0], R - 0.06);
+  const cap = Math.min(CAP[1], len / 3);
   return turnedPart([[0, R], [len - cap - 0.03, R], [len - cap, R - 0.03], [len - cap, E], [len - 0.03, E], [len, E - 0.03], [len, 0]], 28);
 }

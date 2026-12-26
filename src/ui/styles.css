@@ -2130,10 +2130,44 @@ button {
   inset: 0;
   z-index: 40; /* above the HUD and the pre-match countdown (z-index 30) */
   display: flex;
-  background: var(--ds-bg);
   color: var(--ds-ink);
   overflow-y: auto;
-  animation: ds-screen-in var(--ds-dur-screen) var(--ds-ease);
+}
+/* THE GROUND IS ITS OWN LAYER, under the sheet: while the reveal plays the arena shows through, and the
+   reveal fades this and the sheet in as it lands (`ScoreReveal.tsx`). It never moves on its own. */
+.resx-ground {
+  position: fixed;
+  inset: 0;
+  background: var(--ds-bg);
+}
+.resx-stage.revealing {
+  overflow: hidden;
+}
+.resx-stage.revealing > :is(.resx-ground, .resx-sheet) {
+  opacity: 0;
+}
+/* the HUD gives the arena up to the results, and comes back with the next match */
+.game-root:has(> .resx-stage) > :is(.hud, .game-buttons, .mobile-touch, .mobile-overlay) {
+  visibility: hidden;
+}
+/* THE FIELD SETTLING, before any of it: a line over the arena, which stays in view */
+.resx-settling {
+  position: absolute;
+  z-index: 12;
+  left: 50%;
+  bottom: calc(var(--hud-bottom) + 76px);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: var(--ds-s-2) var(--ds-s-4);
+  border-radius: var(--ds-round-sm);
+  background: var(--ds-scrim-strong);
+  color: var(--ds-on-field);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: ds-screen-in var(--ds-dur-screen) var(--ds-ease) 700ms backwards;
 }
 .resx-stage:focus {
   outline: none;
@@ -2149,14 +2183,6 @@ button {
 .resx-ad .menu-ad {
   margin: 0;
 }
-/* the pointer is a PROMISE that a click skips the reveal, so it is worn only while there is one
-   (`skippable` in Results.tsx) */
-.resx-stage.skippable {
-  cursor: pointer;
-}
-.resx-stage :is(.overlay-buttons, .resx-notes) {
-  cursor: auto;
-}
 
 /* auto margins, not `align-items: center`: a sheet taller than the window then scrolls from its top */
 .resx-sheet {
@@ -2167,6 +2193,7 @@ button {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-areas: 'head head' 'board detail' 'foot foot';
   gap: calc(2.4 * var(--resx-u));
+  position: relative; /* over the ground */
 }
 .resx-sheet.single {
   width: min(100% - 2 * var(--ds-s-4), calc(92 * var(--resx-u)));
@@ -2198,7 +2225,6 @@ button {
   letter-spacing: var(--ds-track-tight);
   line-height: var(--ds-lh-heading);
   white-space: nowrap;
-  animation: ds-screen-in var(--ds-dur-screen) var(--ds-ease);
 }
 
 /* ---- the score card: one half per alliance, in its chip fill ---- */
@@ -2247,7 +2273,7 @@ button {
   line-height: var(--ds-lh-tight);
   white-space: nowrap;
 }
-/* the tag keeps its box and shows its words with the totals, so nothing beside it moves */
+/* the tag keeps its box while it has no words, so a rank landing late moves nothing beside it */
 .resx-tag {
   padding: calc(0.6 * var(--resx-u)) calc(1 * var(--resx-u));
   border-radius: var(--ds-round-sm);
@@ -2455,14 +2481,6 @@ button {
   font-size: calc(1.6 * var(--resx-u));
   line-height: calc(2.2 * var(--resx-u));
   color: var(--ds-mut);
-  opacity: 0;
-  transition: opacity var(--ds-dur-screen) var(--ds-ease);
-}
-.resx-notes.in {
-  opacity: 1;
-}
-.resx-notes:not(.in) :is(button, a) {
-  visibility: hidden;
 }
 .resx-notes p {
   margin: 0;
@@ -2635,13 +2653,11 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .resx-stage,
-  .resx-title {
+  .resx-settling {
     animation: none;
   }
   .resx-tag,
   .resx-elo,
-  .resx-notes,
   .resx-actions {
     transition: none;
   }

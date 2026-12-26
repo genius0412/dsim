@@ -1477,6 +1477,7 @@ export class GameController {
     this.renderer.camera.configure(this.canvas, this.viewAlliance(), this.mod.bounds);
     this.hudInsetsDirty = true;
     this.hudInsetsEpoch = null; // a new viewport is a new layout — see `refreshHudInsets`
+    this.heldRedraws = 2;
     this.scene?.resize(this.canvas.clientWidth, this.canvas.clientHeight, window.devicePixelRatio || 1);
   };
 
@@ -2093,6 +2094,10 @@ export class GameController {
       o.y *= kr;
       o.heading *= kr;
     }
+    if (this.fieldHeld && !this.xrDriving && this.heldRedraws-- <= 0) {
+      this.raf = requestAnimationFrame(this.loop);
+      return;
+    }
     // solo renders the predicted world directly; the networked path renders remote
     // robots + balls INTERPOLATED (smooth) with the local robot predicted. Under a 3D view, solo
     // draws the frame's own moment between the last two ticks (`tickDraw.ts`); the 2D view, which
@@ -2314,8 +2319,10 @@ export class GameController {
       clearTickPoses(this.tickPoses);
       return;
     }
-    if (this.input.startPressed) this.startMatch();
-    if (this.input.restartPressed) this.restart();
+    if (!this.revealing) {
+      if (this.input.startPressed) this.startMatch();
+      if (this.input.restartPressed) this.restart();
+    }
 
     /**
      * STEP ON WHAT THE RECORDER STORES, not on the raw stick.
@@ -2514,9 +2521,10 @@ export class GameController {
     //    run down unilaterally — the run belongs to both people — so it never
     //    returns early here; the match keeps stepping while the vote sits.
     //  - SOLO record: ask the UI for a whole new run (a fresh room).
-    if (this.input.restartPressed && this.rematchTally()) {
+    const restart = this.input.restartPressed && !this.revealing;
+    if (restart && this.rematchTally()) {
       this.toggleRematch();
-    } else if (this.input.restartPressed && this.restartRequestCb) {
+    } else if (restart && this.restartRequestCb) {
       this.restartRequestCb();
       return; // the session is going away this frame; don't predict into it
     }
@@ -3611,6 +3619,25 @@ export class GameController {
     this.predictionMode = this.predictionPref;
     this.seedActionAudio();
     this.toasts = [];
+  }
+
+  /**
+   * THE RESULTS ARE OVER THE FIELD (`Results.tsx`). `drawn` false: nothing of the field is seen, or it is
+   * held still behind the score reveal, so the 3D and 2D passes stop and the frame belongs to the reveal.
+   * `revealing`: the press that skips it is only a skip, so start, restart and the vote do not read it.
+   */
+  setResultsCover(cover: { drawn: boolean; revealing: boolean }): void {
+    this.fieldHeld = !cover.drawn;
+    this.revealing = cover.revealing;
+  }
+  private fieldHeld = false;
+  private revealing = false;
+  /** a held field is drawn once more after a resize, which clears its canvases */
+  private heldRedraws = 0;
+
+  /** the sound the score reveal plays through (`MatchAudio.revealBus`) */
+  revealBus(): ReturnType<MatchAudio['revealBus']> {
+    return this.audio.revealBus();
   }
 
   /** RECORD runs: route the restart binding to a full new run. Passing null (the

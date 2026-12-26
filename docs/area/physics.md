@@ -359,9 +359,10 @@ real robot as possible". So there are two kinds the builder makes:
   read (`coercePlayerSpec` in settings, `sanitizePlayer` on the wire), **never in `coerceSpec`**: a replay
   or a fixture that names a kit wheel must still fly it.
 - **SANDBOX** (`RobotSpec.sandbox`): `shot` (backspin, `flat` = "No spin", topspin, deflector), `hood` {min,max} (equal =
-  one angle), `turret` {face,left,right} (absent = continuous, both stops ≤ 350° together), `tune` (the
-  importer's `ImportTuning`), and mass 8–42 lb with no build floor. Never beside `imported`. Read from the
-  RAW input only, so leaving it out is how a robot goes back to standard.
+  one angle), `turret` {face,left,right} (absent = continuous, both stops ≤ 350° together), `wheelMm` (the drive
+  wheel, absent = 104), `tune` (the importer's numbers and `shotSpeed`), and its own range on every shared
+  dial ("Sandbox limits", below). Never beside `imported`. Read from the RAW input only, so leaving it out is
+  how a robot goes back to standard.
 
 Rules that bind:
 - **Read a robot's own numbers through `tuneOf(spec)`**, never `spec.imported?.tune`: an import and a sandbox
@@ -388,6 +389,49 @@ Rules that bind:
 - **A Balanced client predicts the shot itself** (`createFullPredictor`), so it calls `spinStep` too: without it
   a spun shot was drawn 1.7 in off after 20 ticks.
 - Where one may play, its capability and its replay format: netcode.md, SANDBOX ROBOTS.
+- **`flat` has its own hood travel, 45 to 70°** (`SANDBOX_FLAT_HOOD`, `sandboxHoodTravel`), until the player sets
+  one. Measured, it scores all from 24 to 100 in in DECODE and from 30 to 72 in in BIOBUZZ; closer it does not fire.
+
+### Sandbox limits (`src/sim/sandboxLimits.ts`, 2026-12-26, `SIM_PATCH` 19)
+
+Owner: "The limits need to be even more lenient for sandbox. Like rpm and stuff are still the same. It shouldnt
+be." A sandbox dial stops where the SIMULATION stops holding, or at an FTC rule about the robot itself: the
+18-in starting cube (R102) and four elements at a time (G407). ⚠️ **There is no weight rule (R104)**: a standard
+robot's 42 lb is our balance, so mass is a measured cap too.
+
+| dial | standard | sandbox | what sets the end |
+|---|---|---|---|
+| drive rpm (any drivetrain) | 200–600 by type | 20–2000 | bare motor on a wheel; the top speed cap is what binds |
+| drive wheel | 104 mm | 30–250 mm | fits under a robot |
+| top speed | from the drivetrain | 5–250 in/s | at 300 the 3D chassis pops 6 in up a wall and overlaps 4 in |
+| mass | build floor to 42 lb | 5–150 lb | the pin measurement below |
+| length, width | 10–18 in by intake | from 8 in to the same top | the 18-in cube with the intake's reach in it |
+| BIOBUZZ height | 14–18 in | 12–18 in | a launcher needs the room |
+| flywheel rpm, wheel | 500–6000, 48–140 mm | 50–15000, 20–250 mm | the shot speed cap binds |
+| shot speed | 260 (BIOBUZZ), 320 (DECODE) | 40–600 in/s | 1500 stepped clean; past 600 it leaves the picture |
+| hood | the head's own | 0–90° | flat to straight up |
+| turn rate, acceleration | from the drivetrain | 10–1200°/s, 20–3000 in/s² | under the solver's 1432°/s guard |
+
+- ⚠️ **NOTHING OUTSIDE THE SANDBOX READS THAT FILE.** The limit functions take `sandbox` as an argument, the coercer
+  passes the robot's own, and a standard robot claiming a sandbox number is clamped (SANDBOX lane, every dial).
+- **The shove is bounded** (`SANDBOX_SHOVE` 2–320, `shoveMass`). It goes with mass SQUARED over the motor's pull,
+  so 5 lb against 150 is 1700 to 1 and the 2D solver drove the heavy robot clean through the light one (14.5 in of
+  overlap). So a robot past about 85 lb pushes no harder, and it still weighs and accelerates as it says.
+- **...and the contact is stiffer when it has to be** (`SANDBOX_CONTACT`, `robotContactFreq`): on a tick where the
+  hardest push over the lightest shove passes 500 in/s² and a sandbox robot is on the field, 45 Hz instead of 12.
+  At 12 Hz a contact gives 2.6 in at 40 to 1 and 9 in at 80 to 1; at 45 Hz 0.4 in at 160 to 1. More solver
+  iterations changed nothing.
+- **Measured with both in place**, 150 on 5 lb pinned on a wall, head on and in a corner, three games, both steps:
+  overlap ≤ 0.15 in. Random ramming at 250 in/s: no NaN, nothing through a wall, robot overlap ≤ 4 in for a few
+  ticks (a standard robot reaches 1.9). Straight into the HIVE, a beam and a wall at 250 in/s it stops where a standard
+  robot does. The 12-tick 3D prediction error: p95 0.45 in at 250 in/s against 0.04 standard.
+- **Nothing on the wire quantises a speed**: commands are stick axes and snapshots are JSON, so no cap comes from it.
+- **`RobotSpec.sandbox.pre19`** (`beforePatch19`) marks a robot of an older replay: old hood, shove and stiffness.
+  `stampReplayRules` sets it AFTER `createWorld`, since the coercer drops it. 32 old scenes step identically;
+  the lane pins three.
+- Not opened: turret travel past 350° with stops (the angle is stored wrapped; Continuous is the pick past that),
+  hopper size, a height under 12 in, turret acceleration, swerve steering speed. Chain Reaction models no hood or
+  shot speed.
 
 ## Robot spec, builder, and drive feel
 
@@ -399,7 +443,7 @@ Rules that bind:
 `RobotSpec` is shared by both games; some fields are game-specific and optional.
 
 Shared: `name`/`teamName`/`teamNumber`, `length`, `width`, `intake` (`IntakeStyle`), `massLb`
-(20–42), `drivetrain`, `driveRpm` (200–600), `flywheelInertia` (0–1), `canSort`.
+(20–42), `drivetrain`, `driveRpm` (200–600; a sandbox robot's ranges are above), `flywheelInertia` (0–1), `canSort`.
 Chain-only (optional, defaulted in `coerceSpec`): `ballStorage`, `groundClearance`,
 `scoreMode`, `chainIntake`, `intakeMount`, `shooterMount` (+ two deprecated mirrors).
 

@@ -17,6 +17,7 @@ import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../inpu
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls } from './MobileControls';
 import { timerPanel } from './timerPanel';
+import { loadReveal } from './revealLoader';
 import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
 import { FoulChip } from './FoulChip';
 import { CardSignal } from './CardSignal';
@@ -326,6 +327,8 @@ export function GameView({
    */
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
+  /** the score reveal is up: a pad press is only its skip (`Results`' `onCover`) */
+  const revealing = useRef(false);
   /** the latest restart / practice-run callbacks, for `boot` — see where it registers them */
   const restartRunRef = useRef(onRestartRun);
   restartRunRef.current = onRestartRun;
@@ -333,7 +336,9 @@ export function GameView({
   practiceRunRef.current = onPracticeRun;
   useEffect(() => {
     suspendPadNav('match');
-    setPadMenuHandler(() => exitRef.current());
+    setPadMenuHandler(() => {
+      if (!revealing.current) exitRef.current();
+    });
     return () => {
       setPadMenuHandler(null);
       resumePadNav('match');
@@ -549,6 +554,7 @@ export function GameView({
         ? (r, res, pace) => practiceRunRef.current?.(r, res, pace)
         : null;
       setIntro(controller.getIntro()); // ranked matches only; null otherwise
+      void loadReveal(); // the whole match to arrive in, and the end of it never waits
       hudTimer = window.setInterval(() => setHud(controller.getHud()), 100);
       onKey = (e: KeyboardEvent) => {
         // Escape is reserved (never rebindable); restart is handled by the
@@ -1127,6 +1133,11 @@ export function GameView({
           drivers={session?.drivers}
           setups={controllerRef.current?.getSetups() ?? null}
           recordRun={!!recordMode}
+          revealBus={() => controllerRef.current?.revealBus() ?? null}
+          onCover={(cover) => {
+            revealing.current = cover.revealing;
+            controllerRef.current?.setResultsCover(cover);
+          }}
         />
       )}
       </div>

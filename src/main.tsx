@@ -78,7 +78,7 @@ const lanReady = adoptLanFromOrigin().catch(() => false);
 // build that reloaded: the same build failing again is the loop being stopped, while the NEW
 // build it reloaded into going stale at the next deploy is a fresh case and reloads once more.
 window.addEventListener('vite:preloadError', (e) => {
-  // a chunk the app runs without (the BIOBUZZ bay) handles its own failure: `optionalChunks.ts`
+  // a chunk the app runs without (the BIOBUZZ robot kit) handles its own failure: `optionalChunks.ts`
   if (optionalChunkFailed(e.payload)) return;
   const build = appBuild();
   try {

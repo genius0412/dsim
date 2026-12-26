@@ -53,6 +53,7 @@ import { catalystMountOf, catalystSwingOf, intakeMountOf } from './mounts';
 import { INTAKE_PRESETS, ROBOT_MAX_SIZE } from '../../config';
 import { massLimits } from '../../sim/drivetrain';
 import { polyArea, polyBounds } from '../../sim/imported';
+import { SANDBOX_LIMITS } from '../../sim/sandboxLimits';
 
 /** millimetres → inches (the sim's world unit) */
 export const mm = (v: number): number => v / 25.4;
@@ -524,9 +525,9 @@ export function chainSizeLimits(spec: RobotSpec): {
   // max drops BELOW the min and `chainMountFits` reports the combination as impossible.
   // Flooring here would hand back a robot that overruns the prism instead.
   return {
-    minLength: CHAIN_MIN_LENGTH,
+    minLength: spec.sandbox ? SANDBOX_LIMITS.size.min : CHAIN_MIN_LENGTH,
     maxLength: Math.min(CHAIN_MAX_LENGTH, CHAIN_PRISM - ends * reach),
-    minWidth: CHAIN_MIN_WIDTH,
+    minWidth: spec.sandbox ? SANDBOX_LIMITS.size.min : CHAIN_MIN_WIDTH,
     maxWidth: Math.min(CHAIN_MAX_WIDTH, CHAIN_PRISM - flanks * reach),
   };
 }
@@ -594,6 +595,8 @@ export function chainMountStoreMult(mount: ChainIntakeMount): number {
 export function chainStorageMax(spec: RobotSpec): number {
   // an IMPORT stores in its HULL's area (a chamfered robot holds less than its bounding box)
   const area = spec.imported ? polyArea(spec.imported.hull) : spec.length * spec.width;
+  // a SANDBOX robot's hopper is the player's own design: the whole footprint, whatever launches from it
+  if (spec.sandbox) return Math.max(CHAIN_STORAGE_MIN, Math.min(CHAIN_STORAGE_MAX, Math.round(area / CHAIN_STORE_AREA_PER_BALL)));
   const mode = spec.scoreMode ?? CHAIN_DEFAULT_SCORE_MODE;
   const mult =
     (mode === 'turret'
@@ -848,7 +851,8 @@ export const CHAIN_DEFAULT_CATALYST_MOUNT: ChainCatalystMount = 'front';
 export function chainCatapultRange(spec: RobotSpec): number {
   const r = spec.catapultRange;
   if (typeof r !== 'number' || !Number.isFinite(r)) return CHAIN_CATAPULT_RANGE_DEFAULT;
-  return Math.max(CHAIN_CATAPULT_RANGE_MIN, Math.min(CHAIN_CATAPULT_RANGE_MAX, r));
+  const L = spec.sandbox ? SANDBOX_LIMITS.catapultRange : { min: CHAIN_CATAPULT_RANGE_MIN, max: CHAIN_CATAPULT_RANGE_MAX };
+  return Math.max(L.min, Math.min(L.max, r));
 }
 
 /** the catapult's fixed mounting yaw in RADIANS (from chassis forward), clamped + defaulted. */

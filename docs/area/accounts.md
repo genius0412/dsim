@@ -642,6 +642,9 @@ A fourth, `sandbox` (2026-12-25), keeps a sandbox robot the same way (`keepSandb
 compared without its mass, which an older build puts back inside the standard floor. The same rule undoes
 the two other things that build does to a robot: it drops an intake's `rampEdge`, and it bolts the kit's
 wheel (`BB_FIXED_FLY_DEFAULT`) onto a BIOBUZZ fixed launcher that has none.
+A fifth, `sandbox2` (2026-12-26), is for the build that had sandbox robots and the narrow ranges
+(`keepSandboxRangesFromOlderClient`): it saves each wide number back inside its own, so a robot that came back as the
+stored one put through those old ranges (`sameButClamped`) is the stored one, and any other number is the player's change.
 ⚠️ **PRODUCTION'S BUILD SAVES TO THE SAME ROW** (2026-11-18). Production's `main` sends no caps, and
 its `coerceSettings` drops everything newer than it: `runLength`, `communityToasts`, `pace`,
 `paceReplays`, `audio.volume.penalty`, `bindings.modes`, `pad.turnCurve`, `pad.sticks`, the binds of

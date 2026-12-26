@@ -1,7 +1,8 @@
-import type { ImportTuning, RobotSpec, SandboxHood, SandboxShot, SandboxSpec, SandboxTurret } from '../types';
-import { GRAVITY } from '../config';
+import type { RobotSpec, SandboxHood, SandboxShot, SandboxSpec, SandboxTuning, SandboxTurret } from '../types';
+import { FLY_EXIT_MAX, GRAVITY, HELD_SLIDE_SPEED, TURN_MAX_SPEED, WHEEL_DIAMETER_MM } from '../config';
 import { clamp, dcos, dsin, hyp, wrapAngle } from '../math';
-import { coerceTune } from './imported';
+import { tuneInside } from './imported';
+import { onDial, SANDBOX_LIMITS, SANDBOX_TUNE } from './sandboxLimits';
 
 /**
  * SANDBOX ROBOTS — `RobotSpec.sandbox` (owner, 2026-12-25: "A sandbox where there are less limits to
@@ -15,16 +16,20 @@ import { coerceTune } from './imported';
  *     solves for the curve (`solveSpun`);
  *   · THE HOOD'S TRAVEL (`hood`), down to one angle;
  *   · A TURRET'S TRAVEL (`turret`), or none for one that turns for ever;
- *   · MEASURED NUMBERS over the derived ones (`tune`, the importer's own `ImportTuning`), and a mass
- *     off a scale (`SANDBOX_MASS`).
+ *   · MEASURED NUMBERS over the derived ones (`tune`, the importer's own `ImportTuning` and a top shot
+ *     speed), and the drive wheel's own diameter (`wheelMm`);
+ *   · WIDE RANGES on the dials a standard robot has too: rpm, mass, size, height, the setpoint wheel,
+ *     Chain Reaction's clearance and catapult. All of them are in `sandboxLimits.ts`.
  *
  * A LEAF, like `imported.ts`: `coerceSpec` depends on it. Deterministic (`dsin`/`dcos`).
  */
 
-/** a sandbox robot's mass range, lb: the build's own floor does not apply, 42 is the rules' limit */
-export const SANDBOX_MASS = { min: 8, max: 42 } as const;
-/** the hood's travel, whole degrees above level */
-export const SANDBOX_HOOD = { min: 20, max: 85 } as const;
+/**
+ * WHERE A COUNTER-ROLLER HOOD MOVES when the player has not said (owner, 2026-12-26: it "has a massive hood
+ * range for no reason"). The rollers sit in the hood and turn off the flywheel's own drive, so the whole
+ * assembly tilts and it is built around the few angles it shoots at. Whole degrees above level.
+ */
+export const SANDBOX_FLAT_HOOD: SandboxHood = { min: 45, max: 70 };
 /**
  * A limited turret's travel, whole degrees, both ends together. 350 and not 360: the angle is carried
  * wrapped, so the two stops need a gap between them for "which side of the back is it on" to have an
@@ -65,9 +70,39 @@ const FLAT_BEFORE_17 = { spin: -0.03, power: 1, wheel: 1.9 } as const;
 const shotPhysics = (spec: RobotSpec, shot: SandboxShot): { spin: number; power: number; wheel: number } =>
   shot === 'flat' && spec.bbLowDeck ? FLAT_BEFORE_17 : SANDBOX_SHOT_PHYSICS[shot];
 
+/** is this robot in a replay from before `SIM_PATCH` 19, which it has to step like (`stampReplayRules`)? */
+export const beforePatch19 = (spec: RobotSpec): boolean => !!(spec.sandbox?.pre19 || spec.bbLowDeck);
+
 /** a robot's own numbers over the derived ones: an import's practice tuning, or a sandbox robot's */
-export function tuneOf(spec: RobotSpec): ImportTuning | undefined {
+export function tuneOf(spec: RobotSpec): SandboxTuning | undefined {
   return spec.imported?.tune ?? spec.sandbox?.tune;
+}
+
+/** the hood travel this sandbox robot has of its own: what the player set, else its launcher's (only a
+ *  counter-roller has one). `undefined` is the game's own hood, and so is every robot that is not sandbox. */
+export function sandboxHoodTravel(spec: RobotSpec): SandboxHood | undefined {
+  const sb = spec.sandbox;
+  if (!sb) return undefined;
+  return sb.hood ?? (sb.shot === 'flat' && !beforePatch19(spec) ? SANDBOX_FLAT_HOOD : undefined);
+}
+
+/** drive rpm at the wheel the sim's speeds are calibrated on: a sandbox robot's own wheel, bigger or
+ *  smaller, is that many turns more or fewer (speed up, force down, and the reverse) */
+export function atReferenceWheel(spec: RobotSpec, rpm: number): number {
+  const mm = spec.sandbox?.wheelMm;
+  return mm === undefined ? rpm : (rpm * mm) / WHEEL_DIAMETER_MM;
+}
+
+/** the fastest this chassis turns, rad/s. A sandbox robot's turn is its own up to where the solver's guard is */
+export function turnCap(spec: RobotSpec): number {
+  return spec.sandbox && !beforePatch19(spec) ? (SANDBOX_TUNE.turnRate.max * Math.PI) / 180 : TURN_MAX_SPEED;
+}
+
+/** how fast a held element slides to its slot, in/s: always faster than the chassis drives at it
+ *  (`HELD_SLIDE_SPEED`), which a sandbox robot's own top speed can pass. Never above the shared one on
+ *  a robot that drives under 130. */
+export function heldSlide(spec: RobotSpec, topSpeed: number): number {
+  return spec.sandbox ? Math.max(HELD_SLIDE_SPEED, topSpeed * 1.15) : HELD_SLIDE_SPEED;
 }
 
 /** the spin this robot's launcher puts on a shot (`SANDBOX_SHOT_PHYSICS.spin`); 0 for every other robot */
@@ -80,9 +115,16 @@ export function wheelGain(spec: RobotSpec): number {
   return spec.sandbox ? shotPhysics(spec, spec.sandbox.shot).wheel : 1;
 }
 
-/** the fastest this robot's launcher throws, given the game's own cap */
+/** the fastest this robot's launcher throws, given the game's own cap: a sandbox robot's own top shot speed
+ *  when it has one, else the cap less what its launcher gives up */
 export function shotPower(spec: RobotSpec, cap: number): number {
-  return spec.sandbox ? cap * shotPhysics(spec, spec.sandbox.shot).power : cap;
+  return spec.sandbox ? (spec.sandbox.tune?.shotSpeed ?? cap * shotPhysics(spec, spec.sandbox.shot).power) : cap;
+}
+
+/** the fastest a setpoint wheel throws on this robot, in/s, however fast it turns. The top shot speed is for a
+ *  launcher that sets its own speed: at a wheel speed the wheel is the answer */
+export function wheelExitCap(spec: RobotSpec): number {
+  return spec.sandbox && !beforePatch19(spec) ? SANDBOX_TUNE.shotSpeed.max : FLY_EXIT_MAX;
 }
 
 /**
@@ -204,8 +246,9 @@ const whole = (v: unknown, lo: number, hi: number, d: number): number =>
 function coerceHood(raw: unknown): SandboxHood | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const h = raw as Record<string, unknown>;
-  const min = whole(h.min, SANDBOX_HOOD.min, SANDBOX_HOOD.max, SANDBOX_HOOD.min);
-  return { min, max: Math.max(min, whole(h.max, SANDBOX_HOOD.min, SANDBOX_HOOD.max, SANDBOX_HOOD.max)) };
+  const L = SANDBOX_LIMITS.hood;
+  const min = onDial(h.min, L, L.min);
+  return { min, max: Math.max(min, onDial(h.max, L, L.max)) };
 }
 
 function coerceTurret(raw: unknown): SandboxTurret | undefined {
@@ -231,7 +274,8 @@ export function coerceSandbox(raw: unknown): SandboxSpec | undefined {
   if (hood) out.hood = hood;
   const turret = coerceTurret(r.turret);
   if (turret) out.turret = turret;
-  const tune = coerceTune(r.tune);
+  if (typeof r.wheelMm === 'number' && Number.isFinite(r.wheelMm)) out.wheelMm = onDial(r.wheelMm, SANDBOX_LIMITS.wheelMm, WHEEL_DIAMETER_MM);
+  const tune = tuneInside(r.tune, SANDBOX_TUNE);
   if (tune) out.tune = tune;
   return out;
 }

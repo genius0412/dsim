@@ -1,8 +1,10 @@
 import type { RobotSpec } from '../../types';
 import { rangeFill } from '../../ui/rangeFill';
+import { bbHoodTravel } from './robot';
 import { FlywheelRows, HoodSlider } from '../../ui/LauncherRows';
 import { SandboxShotRows, SandboxTurretRows } from '../../ui/SandboxRows';
-import { SANDBOX_HOOD } from '../../sim/sandbox';
+import { DialField } from '../../ui/DialField';
+import { SANDBOX_LIMITS } from '../../sim/sandboxLimits';
 import {
   BB3_HEIGHT_MAX,
   BB3_HEIGHT_MIN,
@@ -125,6 +127,12 @@ export interface BiobuzzBuilderProps {
 function dialText(v: number, step: number): string {
   const decimals = step >= 1 ? 0 : String(step).split('.')[1]?.length ?? 1;
   return v.toFixed(decimals);
+}
+
+/** the hood the sim gives this build when the player has not set one, in whole degrees */
+function hoodTravelDeg(spec: RobotSpec): { min: number; max: number } {
+  const { lo, hi } = bbHoodTravel(spec);
+  return { min: Math.round((lo * 180) / Math.PI), max: Math.round((hi * 180) / Math.PI) };
 }
 
 /** hover text for a double turret's cell that cannot take `which` turret, or undefined. */
@@ -312,6 +320,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
   // THE HEIGHT, read through the resolver rather than off the raw field (same rule as the
   // launcher above) so an absent height shows the default.
   const deployed = bbDeployedHeightIn(spec);
+  // a sandbox robot types its numbers, over its own ranges
+  const typed = !!spec.sandbox;
 
   // ── WHY EVERY EDIT RE-SENDS `scoreMode`/`shooterMount` ALONGSIDE `bbMech` ──────────────
   // The container is what `coerceBbMech` (`./coerce.ts`) resolves, and the two flat fields are
@@ -425,54 +435,36 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
       <div className="ds-fields">
         {!hideFrame && (
           <>
-          <label className="ds-field">
-            <span className="cap">
-              Length <span className="val">{dialText(spec.length, BB_SIZE_STEP)}&quot;</span>
-            </span>
-            <input
-              className="ds-range"
-              type="range"
-              min={dials.length.min}
-              max={dials.length.max}
-              step={BB_SIZE_STEP}
-              value={spec.length}
-              aria-valuetext={`${dialText(spec.length, BB_SIZE_STEP)} inches`}
-              style={rangeFill(spec.length, dials.length.min, dials.length.max)}
-              onChange={(e) => setSpec({ length: Number(e.target.value) })}
-            />
-          </label>
-          <label className="ds-field">
-            <span className="cap">
-              Width <span className="val">{dialText(spec.width, BB_SIZE_STEP)}&quot;</span>
-            </span>
-            <input
-              className="ds-range"
-              type="range"
-              min={dials.width.min}
-              max={dials.width.max}
-              step={BB_SIZE_STEP}
-              value={spec.width}
-              aria-valuetext={`${dialText(spec.width, BB_SIZE_STEP)} inches`}
-              style={rangeFill(spec.width, dials.width.min, dials.width.max)}
-              onChange={(e) => setSpec({ width: Number(e.target.value) })}
-            />
-          </label>
-          <label className="ds-field">
-            <span className="cap">
-              Mass <span className="val">{dialText(spec.massLb, BB_MASS_STEP)} lb</span>
-            </span>
-            <input
-              className="ds-range"
-              type="range"
-              min={dials.mass.min}
-              max={dials.mass.max}
-              step={BB_MASS_STEP}
-              value={spec.massLb}
-              aria-valuetext={`${dialText(spec.massLb, BB_MASS_STEP)} pounds`}
-              style={rangeFill(spec.massLb, dials.mass.min, dials.mass.max)}
-              onChange={(e) => setSpec({ massLb: Number(e.target.value) })}
-            />
-          </label>
+          <DialField
+            label="Length"
+            value={spec.length}
+            range={{ ...dials.length, step: typed ? SANDBOX_LIMITS.size.step : BB_SIZE_STEP }}
+            unit="in"
+            spoken="inches"
+            show={`${dialText(spec.length, BB_SIZE_STEP)}"`}
+            typed={typed}
+            onChange={(length) => setSpec({ length })}
+          />
+          <DialField
+            label="Width"
+            value={spec.width}
+            range={{ ...dials.width, step: typed ? SANDBOX_LIMITS.size.step : BB_SIZE_STEP }}
+            unit="in"
+            spoken="inches"
+            show={`${dialText(spec.width, BB_SIZE_STEP)}"`}
+            typed={typed}
+            onChange={(width) => setSpec({ width })}
+          />
+          <DialField
+            label="Mass"
+            value={spec.massLb}
+            range={{ ...dials.mass, step: typed ? SANDBOX_LIMITS.massLb.step : BB_MASS_STEP }}
+            unit="lb"
+            spoken="pounds"
+            show={`${dialText(spec.massLb, BB_MASS_STEP)} lb`}
+            typed={typed}
+            onChange={(massLb) => setSpec({ massLb })}
+          />
           </>
         )}
         {/* HOPPER sits with the FRAME, under the dimensions, because that is what sets it: the
@@ -504,22 +496,16 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
             of number. It stops at `BB3_HEIGHT_MAX` (18), R102's starting cube, so no build has
             to fold to start and there is no stow height to declare. */}
         {!hideFrame && (
-          <label className="ds-field">
-            <span className="cap">
-              Height <span className="val">{dialText(deployed, 1)}&quot;</span>
-            </span>
-            <input
-              className="ds-range"
-              type="range"
-              min={BB3_HEIGHT_MIN}
-              max={BB3_HEIGHT_MAX}
-              step={1}
-              value={deployed}
-              aria-valuetext={`${dialText(deployed, 1)} inches`}
-              style={rangeFill(deployed, BB3_HEIGHT_MIN, BB3_HEIGHT_MAX)}
-              onChange={(e) => setSpec({ heightIn: Number(e.target.value) })}
-            />
-          </label>
+          <DialField
+            label="Height"
+            value={deployed}
+            range={typed ? SANDBOX_LIMITS.heightIn : { min: BB3_HEIGHT_MIN, max: BB3_HEIGHT_MAX, step: 1 }}
+            unit="in"
+            spoken="inches"
+            show={`${dialText(deployed, 1)}"`}
+            typed={typed}
+            onChange={(heightIn) => setSpec({ heightIn })}
+          />
         )}
       </div>
 
@@ -690,7 +676,7 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
         <SandboxShotRows
           spec={spec}
           setSpec={setSpec}
-          travel={{ min: launcher.kind === 'fixed' ? BB_FIXED_HOOD_MIN_DEG : SANDBOX_HOOD.min, max: BB_FIXED_HOOD_MAX_DEG }}
+          travel={hoodTravelDeg(spec)}
           oneAngle={BB_FIXED_HOOD_DEFAULT_DEG}
         />
       )}

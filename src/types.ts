@@ -164,10 +164,10 @@ export interface RobotSpec {
   length: number;
   width: number;
   intake: IntakeStyle;
-  /** mass in lb (20–42): heavier shoves harder, accelerates slower */
+  /** mass in lb (`massLimits`; a sandbox robot's, `SANDBOX_LIMITS`): heavier shoves harder, accelerates slower */
   massLb: number;
   drivetrain: DrivetrainType;
-  /** wheel RPM abstraction (200–600): top speed up, acceleration down.
+  /** wheel RPM after the gearbox (`rpmLimits`, 200–600; a sandbox robot's, `SANDBOX_LIMITS`): top speed up, acceleration down.
    * For BUTTERFLY this is the MECANUM-mode gearing; `tankRpm` is the other set. */
   driveRpm: number;
   /** BUTTERFLY only: the TANK-mode wheel RPM. A butterfly carries two independently
@@ -439,6 +439,13 @@ export interface ImportTuning {
 /** how a sandbox robot's launcher puts the element in the air (`SANDBOX_SHOT_PHYSICS`) */
 export type SandboxShot = 'backspin' | 'flat' | 'topspin' | 'deflector';
 
+/** a sandbox robot's own numbers: the importer's, and one an import takes from its game. Ranges:
+ *  `SANDBOX_TUNE` (`src/sim/sandboxLimits.ts`) */
+export interface SandboxTuning extends ImportTuning {
+  /** the fastest its launcher throws, in/s */
+  shotSpeed?: number;
+}
+
 /** a hood's travel, whole degrees above level; `min === max` is a fixed hood */
 export interface SandboxHood {
   min: number;
@@ -459,12 +466,19 @@ export interface SandboxTurret {
  */
 export interface SandboxSpec {
   shot: SandboxShot;
-  /** absent: the game's own hood travel */
+  /** absent: the launcher's own hood travel (`sandboxHoodTravel`) */
   hood?: SandboxHood;
   /** absent: a turret that turns without a stop */
   turret?: SandboxTurret;
+  /** drive wheel diameter, mm; absent: the 104-mm wheel `driveRpm` is calibrated on */
+  wheelMm?: number;
   /** numbers measured on the real robot, over the ones the sim derives */
-  tune?: ImportTuning;
+  tune?: SandboxTuning;
+  /**
+   * REPLAYS ONLY: recorded before `SIM_PATCH` 19 (`stampReplayRules`), like `RobotSpec.bbLowDeck`. The
+   * coercer drops it. `beforePatch19` in `src/sim/sandbox.ts` reads it.
+   */
+  pre19?: boolean;
 }
 
 export interface ImportedBand {

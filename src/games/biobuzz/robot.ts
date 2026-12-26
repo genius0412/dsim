@@ -1,4 +1,4 @@
-import { shotPower, shotSpin, solveSpun, tuneOf, turretRange } from '../../sim/sandbox';
+import { sandboxHoodTravel, shotPower, shotSpin, solveSpun, tuneOf, turretRange } from '../../sim/sandbox';
 import type { Artifact, RobotCommand, RobotSpec, RobotState, Vec2, World } from '../../types';
 import { INTAKE_RAIL_T, SIM_DT, simPatchAtLeast } from '../../config';
 import { importedSolids, type RobotSolids, type SolidShape } from '../../sim/artifactSolids';
@@ -917,7 +917,7 @@ export function bbFixedFacing(spec: RobotSpec): number {
 /** a FIXED launcher's hood, rad above level (the build angle, inside the head's travel). A solved one
  * rests here and moves off it per shot (`bbFixedPitch`). */
 export function bbFixedHood(spec: RobotSpec): number {
-  const own = spec.sandbox?.hood;
+  const own = sandboxHoodTravel(spec);
   const deg = clamp(bbLauncherOf(spec, BB_FIXED_HOOD_DEFAULT_DEG).hoodDeg, own?.min ?? BB_FIXED_HOOD_MIN_DEG, own?.max ?? BB_FIXED_HOOD_MAX_DEG);
   return (deg * Math.PI) / 180;
 }
@@ -962,7 +962,7 @@ export function bbFixedPitch(r: RobotState): number {
  * which is what a robot with one hood angle does all match.
  */
 export function bbHoodTravel(spec: RobotSpec): { lo: number; hi: number; own: boolean } {
-  const h = spec.sandbox?.hood;
+  const h = sandboxHoodTravel(spec);
   if (h) return { lo: (h.min * Math.PI) / 180, hi: (h.max * Math.PI) / 180, own: true };
   return bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).kind === 'fixed'
     ? { lo: BB_FIXED_PITCH_MIN, hi: BB_FIXED_PITCH_MAX, own: false }
