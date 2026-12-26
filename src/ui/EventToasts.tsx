@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSPrope
 import { openToastTarget, subscribeToasts, toastRunner, type Toast } from '../eventToasts';
 import { useShellState } from './shellState';
 import { useOpenDialogs } from './useDialog';
-import { CloseGlyph } from './FriendsPanel';
+import { CloseGlyph } from './CloseGlyph';
 
 /**
  * THE EVENT TOAST — the one corner notice (`src/eventToasts.ts` holds the rules, the queue and

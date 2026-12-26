@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import { CloseGlyph } from './FriendsPanel';
+import { CloseGlyph } from './CloseGlyph';
 import { useDialog } from './useDialog';
 
 /**

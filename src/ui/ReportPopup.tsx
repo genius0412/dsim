@@ -19,11 +19,12 @@ export function ReportPopup({
   actions: ReactNode;
   children: ReactNode;
 }) {
-  return createPortal(
+  const dialog = (
     <OverlayDialog title={title} onClose={onClose} page sheet>
       <div className="ds-report">{children}</div>
       <div className="ds-dialog-actions">{actions}</div>
-    </OverlayDialog>,
-    document.body,
+    </OverlayDialog>
   );
+  // the headless suite renders the forms to a string, where there is no page to portal to
+  return typeof document === 'undefined' ? dialog : createPortal(dialog, document.body);
 }

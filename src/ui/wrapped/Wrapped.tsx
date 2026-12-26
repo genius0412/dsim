@@ -14,7 +14,7 @@ import { wrappedCards, WRAPPED_YEAR, type WrappedCardId, type WrappedData } from
 import { fetchWrapped } from '../../net/api';
 import { authClient, authEnabled } from '../../lib/authClient';
 import { AuthPanel } from '../AuthPanel';
-import { CloseGlyph } from '../FriendsPanel';
+import { CloseGlyph } from '../CloseGlyph';
 import { Logo } from '../Logo';
 import { cardClass, cardView, FieldMat, Mark } from './cards';
 import { leadOf } from './leads';

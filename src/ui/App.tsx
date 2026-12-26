@@ -22,7 +22,7 @@ import { moduleFor } from '../games';
 import { preloadRoomPhysics } from '../net/roomPhysics';
 import { preloadRoomView } from '../net/roomView';
 import { FriendsProvider, FriendToasts } from './friendsContext';
-import { CloseGlyph } from './FriendsPanel';
+import { CloseGlyph } from './CloseGlyph';
 import { challengeOf, type PendingChallenge } from './challenge';
 import type { RoomConfig, RoomKind } from '../net/protocol';
 import { useNewVersion } from '../net/version';

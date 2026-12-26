@@ -32999,7 +32999,8 @@ const dumperSetup = (): RobotSetup => {
   );
   check(
     'game view: Escape leaves through the live onExit, not the mount-time copy',
-    /if \(e\.key === 'Escape'\) exitRef\.current\(\);/.test(gv) && !/if \(e\.key === 'Escape'\) onExit\(\);/.test(gv),
+    /if \(e\.key === 'Escape' && !e\.defaultPrevented && !e\.repeat\) exitRef\.current\(\);/.test(gv) && !/e\.key === 'Escape'[^\n]*\bonExit\(\);/.test(gv),
+    'and never on a press a popup over the match has taken, or a held key',
   );
   for (const [file, gameExpr] of [
     ['src/ui/MyRecords.tsx', 'game'],

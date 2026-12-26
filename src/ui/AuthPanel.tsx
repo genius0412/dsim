@@ -7,7 +7,7 @@ import { SITE_URL } from '../seo';
 import { acceptTerms, updateUsername } from '../net/api';
 import { TermsAgreement } from './TermsGate';
 import { UsernameInput, useUsernameCheck, usernameHintClass } from './UsernameField';
-import { CloseGlyph } from './FriendsPanel';
+import { CloseGlyph } from './CloseGlyph';
 import { useDialog } from './useDialog';
 import { VerifyCodeForm } from './VerifyCodeForm';
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { authClient } from '../lib/authClient';
 import { requestEmailVerification } from '../lib/authFlows';
-import { CloseGlyph } from './FriendsPanel';
+import { CloseGlyph } from './CloseGlyph';
 import { VerifyCodeForm } from './VerifyCodeForm';
 
 /**
