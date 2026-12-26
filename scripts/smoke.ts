@@ -2,6 +2,7 @@
  * Headless smoke test of the sim core: drives, shoots (incl. on the move),
  * opens the gate, and checks scoring math. Run with: npx tsx scripts/smoke.ts
  */
+import { intakeStaysDown } from './smoke-biobuzz/harness';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as joinPath, resolve as pathResolve, sep as pathSep } from 'node:path';
@@ -34730,6 +34731,12 @@ const IMP_STANDARD_PINS: Record<string, string> = {
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
   'biobuzz auto': 'rr=991 3902779487:3669862118 1844322405:2002786722 2769764508:2276508609',
   'biobuzz teleop': 'rr=991 837308651:3365538044 2360797245:3823455545 663502340:1734730572',
+  'bb3d auto': 'rr=626 2920187437:1929833165 1906845618:2360792116',
+  'bb3d teleop': 'rr=626 1690690977:1348519936 2513323534:2091393323',
+};
+// The bb3d rows re-pinned 2026-12-26 for `SIM_PATCH` 20: robots start with the intake folded and lift it on a full
+// hopper, so they meet each other 3 in later. It has no gate; with the intakes held down they land here.
+const IMP_STANDARD_PINS_PATCH19: Record<string, string> = {
   'bb3d auto': 'rr=834 2008989983:1637261444 214601232:3628326304',
   'bb3d teleop': 'rr=834 779493523:1509027868 3386615772:2973821161',
 };
@@ -34784,6 +34791,7 @@ function impStandardRun(g: GameId | 'bb3d', phase: 'auto' | 'teleop', patch?: nu
   const { w, step: st } = impWorld(g, specs);
   // a replay recorded under an older `SIM_PATCH` — hashed WITHOUT the field, so the pin is the world's
   if (patch !== undefined) stampReplayRules(w, [], patch);
+  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
   w.match.phase = phase;
   w.match.phaseTimeLeft = phase === 'auto' ? 30 : 25;
   const out: string[] = [];
@@ -34803,6 +34811,11 @@ function impStandardCheck(g: GameId | 'bb3d'): void {
     const key = `${g} ${phase}`;
     const got = impStandardRun(g, phase);
     check(`imported robots: STANDARD robots step byte-identically — ${key} (worldHash + whole-world JSON, ${g === 'bb3d' ? 600 : 900} ticks)`, got === IMP_STANDARD_PINS[key], got);
+    const before19 = IMP_STANDARD_PINS_PATCH19[key];
+    if (before19) {
+      const old = impStandardRun(g, phase, 19);
+      check(`imported robots: ...and with every intake held down the same scene steps to the pin it had before patch 20 — ${key}`, old === before19, old);
+    }
     const before17 = IMP_STANDARD_PINS_PATCH17[key];
     if (before17) {
       const old = impStandardRun(g, phase, 17);
@@ -38181,8 +38194,11 @@ const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   biobuzz: 'held=1896 887203782:4137349730 2617221458:272804026 1167508707:325804915',
-  bb3d: 'held=953 3078568658:3861513644 2562052656:883451286',
+  bb3d: 'held=514 2798353608:3740570462 1528305517:1670671211',
 };
+// `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 20 (the intake folds and lifts, and a robot starts nearer the wall its
+// back mouth faces); with the intakes held down it lands on this, as before
+const L2_MECH_PIN_PATCH19_BB3D = 'held=953 3078568658:3861513644 2562052656:883451286';
 // `biobuzz` and `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch
 // an element. The patch-17 runs must still be the old pins.
 const L2_MECH_PINS_PATCH17 = {
@@ -38289,6 +38305,7 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
     g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
   );
   if (patch !== undefined) stampReplayRules(w, [], patch);
+  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -38328,6 +38345,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old19 = l2MechRun('bb3d', 600, 19);
+  check('imported mechanisms: ...and with every intake held down the 3D scene steps to the pin it had before patch 20', old19 === L2_MECH_PIN_PATCH19_BB3D, old19);
   const old17 = l2MechRun('bb3d', 600, 17);
   check('imported mechanisms: ...and under SIM_PATCH 17 (a grip that reached past the roller) the 3D scene steps to the pin it had before patch 18', old17 === L2_MECH_PINS_PATCH17.bb3d, old17);
   const old16 = l2MechRun('bb3d', 600, 16);
@@ -46948,9 +46967,11 @@ function fxImportFixed(): RobotSpec {
   walk('src');
   const newest = gates.reduce((a, g) => (g.n > a.n ? g : a), { n: 0, at: '' });
   check('sim patch: the gates were found (the next check is not vacuous)', gates.length >= 20, String(gates.length));
+  // patches with no gate, each by the owner's decision: their rule runs for every replay (the ledger says so)
+  const ungated = [20]; // the BIOBUZZ 3D intake that folds and lifts
   check(
-    'sim patch: SIM_PATCH is the newest gate the code has (a lower value stamps every new replay below rules it was recorded with)',
-    newest.n === Cfg.SIM_PATCH,
+    'sim patch: SIM_PATCH is the newest gate the code has, or a patch named as having none (a lower value stamps every new replay below rules it was recorded with)',
+    Math.max(newest.n, ...ungated) === Cfg.SIM_PATCH && ungated.every((n) => !gates.some((g) => g.n === n) && readFileSync('src/config.ts', 'utf8').includes(` *  ${n}  BIOBUZZ 3D`)),
     `SIM_PATCH ${Cfg.SIM_PATCH}, newest gate ${newest.n} in ${newest.at}`,
   );
 }

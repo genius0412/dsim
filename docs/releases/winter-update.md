@@ -82,6 +82,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Intakes choose what they collect**: POLLEN only, or POLLEN + NECTAR.
 - **Sorters** deal with the opponent’s NECTAR: Auto-reverse, Pass-through or a NECTAR bar.
 - **The intake collects from its sides.** Strafe into an element and the roller takes it in, on every mount. It has to touch the wheels.
+- **The intake really folds and lifts in 3D.** It starts folded, so you can line up closer to a wall. It comes down when it has room, and lifts half a second after your hopper fills.
 - **A parked robot stays parked.** An element jammed at the intake no longer turns it slowly by itself.
 - **Reverse intake** is on `;` or D-pad down. The NECTAR bar is on `'` or B.
 - **The StarterBot preset** is now a fixed shooter on 6WD tank.

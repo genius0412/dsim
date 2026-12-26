@@ -1,3 +1,14 @@
+# HANDOFF: 2026-12-26 (the 3D intake folds and lifts for real)
+
+**State: on `intake-real`, not merged, not deployed. A SERVER change (`SIM_PATCH` 20): it needs an alpha server deploy.** Rules in `docs/area/biobuzz.md`, "THE FOLD AND THE LIFT ARE SOLID IN 3D".
+
+- **What changed:** in 3D a standard robot starts with its intake folded and solid only where it is, comes down when there is room, rises when the hopper has been full half a second, and collects nothing until it is down. 2D and imports are as they were.
+- **Not gated, by the owner's decision:** an older BIOBUZZ 3D replay plays under the new rule and differs, with no drift warning. The next patch is 21.
+- **Starts:** a robot with its mouth at the wall starts up to about 2.5 in closer. A saved pose stays legal.
+- **LEAVE:** a side-roller robot with its back mouth at the wall used to leave for free. It has to drive off now.
+- **Known:** a lifted robot pressed on a HIVE foot bar stands 3 in further in, so strafing there meets the leg.
+- **Not checked:** a live match in a browser, `test:ai`, the feel on a real GPU.
+
 # HANDOFF: 2026-12-26 (faster tests, robots, results screen, sandbox limits, Zenith)
 
 **State: on `alpha`, green. The alpha server runs `dsim-alpha:8bcc0e26` (`SIM_PATCH` 19); everything since is client only.** Nothing on `main`. The production release waits for the owner's go-ahead and start time.
@@ -8,7 +19,7 @@
 - **Windows checkouts:** two source checks (the 2D wheels, "parts deployed at both ends") failed on CRLF alone and now normalise line endings.
 - **Robots:** panels cover the CHASSIS only and nothing inside it is modelled. The shooters and intake are pocketed aluminium: the owner asked for that back after one round without it. High draws them in `scene/renderKitShooter.ts` and `renderKitIntake.ts`, Low and Medium in `renderHeads.ts` and `renderShotHeads.ts`, so a change to a head goes in both. Two flywheel motors on a single launcher, one per head on a double. Both intake stages lift. High caps are 40,000 triangles, 47,500 with two turrets.
 - **Robots' plates:** the pocketed aluminium side plates are back as every robot's outside, in front of the closed body (`scene/renderPlates.ts`; `docs/area/biobuzz.md`, THE PLATES). Drawing only, every tier. The scene chunk has 0.04 KB left under its 250 KB ceiling, so anything added to it must move something out first, and front-and-back intakes with the ramp or side rollers are over 40,000 triangles on High (they were before too; no check pins them).
-- **Intake:** a full hopper lifts it whole and level, both stages by the same 1.5 in (`stagePose`'s `full`). The solid is still the lowered intake at every pose. IN PROGRESS on branch `intake-real`: the owner wants the fold and the lift real in the 3D physics, with no old-replay gate. It needs an alpha server deploy.
+- **Intake:** a full hopper lifts it whole and level, both stages by the same 1.5 in (`stagePose`'s `full`). Solid too since the section above.
 - **Winter decor** (`src/winter.ts`): on by itself in December and January, else as the device chose (`decodesim.winter`). The site is `src/ui/Winter.tsx` and `winter.css`, the 3D venues `scene/renderWinter.ts`, the 2D boards `src/render/winterBackdrop.ts`; one switch for all of it. The audit drivers store it off; `DSIM_WINTER=on` measures it. ⚠️ Playwright hides scroll bars, so a decoration past the edge of a scrolling column looks fine in a screenshot and grows a bar for players: launch with `ignoreDefaultArgs: ['--hide-scrollbars']` and compare `scrollWidth`.
 - **Zenith files on Production (Vercel):** set `ZENITH_VENDOR_REPO`, `ZENITH_VENDOR_REF` and the token there before the release; today's `main` uses none of them, so its deploys do not test the token.
 - **Wheels:** `scene/renderWheels.ts`, from goBILDA's 104 mm GripForce mecanum.

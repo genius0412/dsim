@@ -34,6 +34,9 @@ export interface WorldDigest {
   discrete: string;
 }
 
+/** where a 3D robot's intake is: what is solid in front of it, so a wrong guess of it is worth a replay */
+const stageOf = (r: World['robots'][number]): string => (r.bbStage ? `/${r.bbStage.filter((_, i) => i % 2 === 0).join('')}` : '');
+
 export function worldDigest(w: World): WorldDigest {
   const pos: number[] = [];
   const ang: number[] = [];
@@ -46,7 +49,7 @@ export function worldDigest(w: World): WorldDigest {
   if (bb?.hives) for (const a of ['red', 'blue']) ang.push(bb.hives[a]?.angle ?? 0);
   const discrete =
     w.match.phase +
-    '|' + w.robots.map((r) => `${r.id}:${r.hopper.length}`).join(',') +
+    '|' + w.robots.map((r) => `${r.id}:${r.hopper.length}${stageOf(r)}`).join(',') +
     '|' + w.balls.map((b) => `${b.id}${b.state.kind[0]}`).join('') +
     '|' + JSON.stringify(w.match.scores);
   return { robots: w.robots.length * 3, pos: Float64Array.from(pos), ang: Float64Array.from(ang), discrete };

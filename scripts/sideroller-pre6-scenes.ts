@@ -13,7 +13,7 @@ import { worldHash } from '../src/net/checksum';
 import { createBiobuzzWorld } from '../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../src/games/biobuzz/step';
 import { BB_FLOWERS, FLOWER_MOUTH } from '../src/games/biobuzz/config';
-import { cmd, setup } from './smoke-biobuzz/harness';
+import { cmd, intakeStaysDown, midDrive, setup } from './smoke-biobuzz/harness';
 import { SIDE_ROLLER_IMPORT_BUILD, SIDE_ROLLER_IMPORT_CAD_WHEEL } from './smoke-biobuzz/fixtures/sideRollerImport';
 import { initPhysics } from '../src/sim/physicsEngine';
 import { initPhysics3d } from '../src/games/biobuzz/sim3d/engine';
@@ -43,7 +43,9 @@ export function stageFlowerDriveIn(
   delta = 0,
 ): { w: World; column: number[] } {
   const w = createBiobuzzWorld('free', 4100 + fi, [setup(0, 'blue', spec)], undefined, physics);
-  if (patch !== undefined) stampReplayRules(w, [], patch);
+  // (patch 20's fold and lift have no gate: a pin from before it is run with the intake kept down)
+  if (patch !== undefined) stampReplayRules(intakeStaysDown(w), [], patch);
+  else midDrive('free', w);
   const r = w.robots[0];
   w.balls = w.balls.filter((b) => b.state.kind !== 'ground' && b.state.kind !== 'held');
   r.hopper = [];
@@ -91,7 +93,9 @@ export function flowerDriveInTakes(w: World, column: readonly number[]): number 
 function pushScene(patch: number | undefined): string {
   const std: Partial<RobotSpec> = { intakeMount: 'front', bbMech: { launcher: null, lift: null, intake: { kind: 'siderollers' } } as unknown as RobotSpec['bbMech'] };
   const w = createBiobuzzWorld('free', 4200, [setup(0, 'blue', SIDE_ROLLER_IMPORT_BUILD), setup(1, 'red', std, 1)], undefined, '3d');
-  if (patch !== undefined) stampReplayRules(w, [], patch);
+  // (patch 20's fold and lift have no gate: a pin from before it is run with the intake kept down)
+  if (patch !== undefined) stampReplayRules(intakeStaysDown(w), [], patch);
+  else midDrive('free', w);
   w.balls = w.balls.filter((b) => b.state.kind !== 'ground' && b.state.kind !== 'held');
   const [a, b] = w.robots;
   a.hopper = [];

@@ -507,6 +507,3 @@ export function stageFloat(L: BbIntakeLay, under: readonly UnderStage[]): number
   }
   return a;
 }
-
-/** seconds to fold up or swing down */
-export const BB_STAGE_SWING_S = 0.35;

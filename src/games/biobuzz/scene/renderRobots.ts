@@ -19,7 +19,6 @@ import {
   BAR_R,
   barServo,
   BB_ROLLER_CLEAR,
-  BB_STAGE_SWING_S,
   bbIntakeLay,
   BAR_GEAR,
   BAR_PINION,
@@ -110,7 +109,8 @@ import {
   BB_FRONT_INK,
   bbMarkDeck,
   } from '../parts';
-import { bbIntakePose, bbFixedPitch, bbFlowerInReach, bbHoodTravel, bbMouths, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
+import { bbStagePose } from '../intakeStage';
+import { bbFixedPitch, bbFlowerInReach, bbHoodTravel, bbMouths, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
 import { bbSideRollerOffsets } from '../importMech';
 import { bbSpecKey } from '../specKey';
 import { loadOptionalChunk } from '../../../optionalChunks';
@@ -2696,10 +2696,7 @@ interface RobotEntry {
   tubeSwing: number;
   /** what the last frame showed of the intake clock, to tell an eject from a capture (`renderIntakeDir.ts`) */
   intake: IntakeMemo;
-  /** how far the intake is folded for the start and how far it is lifted by a full hopper, 0..1 of its time
-   *  (`stow` -1: not posed yet), and how far each stage is lifted by what is under it (rad) */
-  stow: number;
-  full: number;
+  /** how far each stage is lifted by what is under it (rad) */
   float: number[];
 }
 
@@ -2785,7 +2782,7 @@ export function buildBiobuzzRobots(): BbRobots {
           disposeRobotGroup(entry.group);
         }
         const g = buildRobotGroup(r.spec, r.id, r.alliance, wheelDetail);
-        entry = { group: g, key, tubeEase: 0, tubeLean: Math.PI / 2, tubeExt: 0, tubePsi: 0, tubeSwing: 0, intake: newIntakeMemo(), stow: -1, full: 0, float: [] };
+        entry = { group: g, key, tubeEase: 0, tubeLean: Math.PI / 2, tubeExt: 0, tubePsi: 0, tubeSwing: 0, intake: newIntakeMemo(), float: [] };
         entries.set(r.id, entry);
         group.add(g);
       }
@@ -2847,32 +2844,23 @@ export function buildBiobuzzRobots(): BbRobots {
         const angle = BB_RAMP_DEPLOYED_ROT * bbRampPose(r, world.time);
         for (const pivot of rampPivots) pivot.rotation.y = Math.max(angle, (pivot.userData.lean as number | undefined) ?? 0);
       }
-      // THE INTAKE: folded up inside the starting cube before the match, down in it, ridden up over an element
-      // under the roller, and lifted WHOLE while the hopper is full. ⚠️ Full is the lift and never the fold: the
-      // fold swings the front roller 6 in up and the second stage 1.5, which reads as one stage lifting (owner,
-      // twice on 2026-12-26). The state says which, not since when, so the swing is eased here, and jumps to
-      // its end on a robot's first frame and across a jump of the clock.
+      // THE INTAKE, WHERE THE SIM HAS IT (`bbStagePose`): folded up for the start, waiting there while something is
+      // under it, down, or lifted whole while the hopper is full. Nothing is eased here, so what is drawn is what
+      // is solid. Only the ride up over an element under the roller (`float`) is drawing alone. (Full is the lift and
+      // never the fold, which would swing the front roller 6 in up and the second stage 1.5: owner, 2026-12-26.)
       const stages = entry.group.userData.intakeStages as BbIntakeStage[] | undefined;
       if (stages && stages.length > 0) {
-        const at = bbIntakePose(world, r);
-        const [to, fullTo] = [at === 'folded' ? 1 : 0, at === 'lifted' ? 1 : 0];
-        if (entry.stow < 0 || jumped) [entry.stow, entry.full] = [to, fullTo];
-        const step = dt / BB_STAGE_SWING_S;
-        entry.stow = Math.max(0, Math.min(1, entry.stow + clampAbs(to - entry.stow, step)));
-        // (a robot full at the start swings down first: nothing clears the way for both moves at once)
-        if (entry.stow === 0 || fullTo === 0) entry.full = Math.max(0, Math.min(1, entry.full + clampAbs(fullTo - entry.full, step)));
-        const up = smoothstep01(entry.stow);
-        const risen = smoothstep01(entry.full);
         // the bar's own swing off `bbBarAt` and `BB_BAR_DEPLOY_S`
         const t = Math.max(0, Math.min(1, (world.time - (r.bbBarAt ?? -Infinity)) / BB_BAR_DEPLOY_S));
         const down = r.bbBarOut ? smoothstep01(t) : 1 - smoothstep01(t);
         stages.forEach((s, i) => {
+          const { fold: up, lift: risen } = bbStagePose(r, i, world.time);
           const want = up < 1 ? stageFloat(s.lay, underStage(world, r, s)) : 0;
           // it rides straight up over an element, and springs back
           const was = entry!.float[i] ?? 0;
           entry!.float[i] = jumped ? want : Math.max(want, was + (want - was) * (1 - Math.exp(-dt / 0.06)));
           const [fold, lift] = stowAt(s.lay, up);
-          poseStage(s, fold, Math.max(s.lay.park ? 0 : lift, entry!.float[i]), s.lay.lift * risen);
+          poseStage(s, fold, Math.max(lift, entry!.float[i]), s.lay.lift * risen);
           if (s.bar) {
             s.bar.node.rotation.y = s.bar.up + (s.bar.down - s.bar.up) * Math.max(down, up);
             s.bar.pinion.rotation.y = (-s.bar.node.rotation.y * BAR_GEAR) / BAR_PINION;

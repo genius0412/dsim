@@ -15,12 +15,15 @@ import type { Alliance, Artifact, BallState, RobotState, World } from '../../../
 import { chassisInertia } from '../../../sim/robot';
 import { shoveMass } from '../../../sim/drivetrain';
 import { BALL_REST_SPEED, PHYS_WALL_FRICTION, GRAVITY, PHYS_SOLVER_ITERS, PHYS_ALLOWED_ERROR, simPatchAtLeast } from '../../../config';
-import { BB3_CCD_SPEED, BB3_CONTACT_FREQ, BB3_FIT_DEPTH, BB3_FIT_MAX, BB3_FIT_STEP, BB3_LAUNCH_CLEAR_MAX, BB3_LAUNCH_CLEAR_SLOP, BB3_LAUNCH_CLEAR_STEP, BB3_REST_SPEED, BB3_REST_TICKS, BB3_ROLL_DECEL, BB3_ROLL_FLOOR_Z, BB3_WALL_H, BB3_HIVE_SHED_AFTER, BB3_HIVE_SHED_MAX, BB3_HIVE_SHED_MIN_Z, BB3_HIVE_SHED_REGION_X, BB3_HIVE_SHED_REGION_Y, BB3_HIVE_SHED_SPEED, BB3_HIVE_SHED_VZ, BB_POLLEN_R, bbHeightNow, bbUpperBody } from '../config';
+import { BB3_CCD_SPEED, BB3_CONTACT_FREQ, BB3_FIT_DEPTH, BB3_FIT_MAX, BB3_FIT_STEP, BB3_LAUNCH_CLEAR_MAX, BB3_LAUNCH_CLEAR_SLOP, BB3_LAUNCH_CLEAR_STEP, BB3_REST_SPEED, BB3_REST_TICKS, BB3_ROLL_DECEL, BB3_ROLL_FLOOR_Z, BB3_WALL_H, BB3_HIVE_SHED_AFTER, BB3_HIVE_SHED_MAX, BB3_HIVE_SHED_MIN_Z, BB3_HIVE_SHED_REGION_X, BB3_HIVE_SHED_REGION_Y, BB3_HIVE_SHED_SPEED, BB3_HIVE_SHED_VZ, BB_POLLEN_R, bbDeployed, bbHeightNow, bbUpperBody } from '../config';
+import { bbStageKey, bbStageTick } from '../intakeStage';
 import { bbRampSettled, intakeArmsPre16, intakeReachPre18 } from '../robot';
 import { boxesOnTilesPre15, importBandCutsPre7, importSideRollersPre6, importSkirtsPre14 } from '../importMech';
 import {
   addChassis3dColliders,
   chassis3dBaseColliderCount,
+  stageHasRoom,
+  setChassis3dStage,
   clearChassis3dColliders,
   chassis3dShapes,
   chassis3dReachShapes,
@@ -41,7 +44,7 @@ import {
   ELEMENT_ROLL_DAMP,
   GROUP_ELEMENT,
 } from './bodies';
-import { hyp3, hypXY, quatMul, QUAT_IDENTITY, round4, yawQuat, yawOfQuat } from './math3';
+import { hyp3, hypXY, quatMul, QUAT_IDENTITY, rotVec, round4, yawQuat, yawOfQuat } from './math3';
 import { datan2, dcos, dsin, nextRandom, rot } from '../../../math';
 import { polyFeature } from '../../../sim/imported';
 
@@ -125,6 +128,8 @@ export interface Engine3d {
    * tick, not only once at the `pre` boundary.
    */
   robotRampReady: Map<number, boolean>;
+  /** where each robot's intake mouths were when its colliders were built (`bbStageKey`), the rebuild key's third part */
+  robotStage: Map<number, string>;
   /** element ids whose body was ASLEEP at the last `readback`. An element asleep then AND now
    * has not moved in between, so `readback` has nothing to write for it (see there). */
   asleepAtReadback: Set<number>;
@@ -267,6 +272,7 @@ function buildEngine(world: World): Engine3d {
     lastElement: new Map(),
     robotHeights: new Map(),
     robotRampReady: new Map(),
+    robotStage: new Map(),
     asleepAtReadback: new Set(),
     lastTick: world.tick,
     containmentFixes: 0,
@@ -274,7 +280,7 @@ function buildEngine(world: World): Engine3d {
   // DETERMINISTIC BUILD ORDER: statics, the two trays (above), robots by ascending id, elements
   // by ascending id (plan section 3.2 / this lane's binding design point 1).
   for (const r of [...world.robots].sort((a, b) => a.id - b.id)) {
-    syncRobot(RAPIER, engine, r, bbHeightNow(world, r.spec), bbRampSettled(r, world.time), importSideRollersPre6(world), importBandCutsPre7(world), importSkirtsPre14(world), boxesOnTilesPre15(world), intakeArmsPre16(world), intakeReachPre18(world));
+    syncRobot(RAPIER, engine, r, bbHeightNow(world, r.spec), bbRampSettled(r, world.time), bbStageKey(r, world.time), importSideRollersPre6(world), importBandCutsPre7(world), importSkirtsPre14(world), boxesOnTilesPre15(world), intakeArmsPre16(world), intakeReachPre18(world));
   }
   for (const b of [...world.balls].sort((a, b) => a.id - b.id)) syncElement(RAPIER, engine, world, b);
   return engine;
@@ -344,8 +350,9 @@ function addChassisCollider(
   pre15: boolean,
   pre16: boolean,
   pre18: boolean,
+  stage: string,
 ): void {
-  addChassis3dColliders(RAPIER, engine.world3d, body, r.spec, heightIn, rampReady, pre6, pre7, pre14, pre15, pre16, pre18);
+  addChassis3dColliders(RAPIER, engine.world3d, body, r.spec, heightIn, rampReady, pre6, pre7, pre14, pre15, pre16, pre18, stage);
 }
 
 /** the height a robot's collider is CURRENTLY built to — the recorded one, falling back to the
@@ -371,17 +378,6 @@ interface FitStatic {
 
 /** built once per engine: every fixed collider never moves. */
 const FIT_STATICS = new WeakMap<Engine3d, FitStatic[]>();
-
-function rotVec(q: { x: number; y: number; z: number; w: number }, v: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
-  const tx = 2 * (q.y * v.z - q.z * v.y);
-  const ty = 2 * (q.z * v.x - q.x * v.z);
-  const tz = 2 * (q.x * v.y - q.y * v.x);
-  return {
-    x: v.x + q.w * tx + (q.y * tz - q.z * ty),
-    y: v.y + q.w * ty + (q.z * tx - q.x * tz),
-    z: v.z + q.w * tz + (q.x * ty - q.y * tx),
-  };
-}
 
 /** a radius that bounds `shape` about its own origin; Infinity for a shape it does not know. */
 function shapeRadius(shape: Shape3): number {
@@ -509,7 +505,7 @@ function setChassisClear(
   const n = Math.min(body.numColliders(), chassis3dBaseColliderCount(r.spec, builtHeight(engine, r), pre6, pre7, pre14, pre15, pre16));
   for (let i = 0; i < n; i++) {
     const c = body.collider(i);
-    if (c.isSensor()) continue;
+    if (c.isSensor() || c.collisionGroups() === 0) continue;
     const t = c.translationWrtParent() ?? { x: 0, y: 0, z: 0 };
     const q = c.rotationWrtParent() ?? QUAT_IDENTITY;
     const shape = c.shape;
@@ -554,6 +550,7 @@ function syncRobot(
   r: RobotState,
   wantHeight: number,
   rampReady: boolean,
+  stage: string,
   pre6: boolean,
   pre7: boolean,
   pre14: boolean,
@@ -601,14 +598,16 @@ function syncRobot(
      * end -- `hx`/`half` collapse to `spec.length/2`/`spec.width/2` for a mount with no reach,
      * so this is a strict generalization, not a behavior change, for a robot that has none.
      */
-    addChassisCollider(RAPIER, engine, body, r, heightIn, rampReady, pre6, pre7, pre14, pre15, pre16, pre18);
+    addChassisCollider(RAPIER, engine, body, r, heightIn, rampReady, pre6, pre7, pre14, pre15, pre16, pre18, stage);
     engine.robots.set(r.id, body);
     engine.robotHeights.set(r.id, heightIn);
     engine.robotRampReady.set(r.id, rampReady);
+    engine.robotStage.set(r.id, stage);
   } else {
     const heightChanged = Math.abs((engine.robotHeights.get(r.id) ?? heightIn) - heightIn) > 1e-9;
     const rampChanged = (engine.robotRampReady.get(r.id) ?? false) !== rampReady;
-    if (heightChanged || rampChanged) {
+    const stageChanged = (engine.robotStage.get(r.id) ?? '') !== stage;
+    if (heightChanged || rampChanged || stageChanged) {
       /**
        * THE REBUILD EDGE — height OR ramp-ready changing. Height's is the DEPLOY EDGE (plan
        * §3.3): the robot has just stood up (or, on a rewind, sat back down), so the chassis
@@ -631,12 +630,17 @@ function syncRobot(
        */
       if (heightChanged) {
         clearChassis3dColliders(engine.world3d, body);
-        addChassisCollider(RAPIER, engine, body, r, heightIn, rampReady, pre6, pre7, pre14, pre15, pre16, pre18);
+        addChassisCollider(RAPIER, engine, body, r, heightIn, rampReady, pre6, pre7, pre14, pre15, pre16, pre18, stage);
       } else {
-        swapChassis3dReachColliders(RAPIER, engine.world3d, body, chassis3dBaseColliderCount(r.spec, heightIn, pre6, pre7, pre14, pre15, pre16), r.spec, heightIn, rampReady, pre6, pre15);
+        const gates = { pre6, pre7, pre14, pre15, pre16, pre18 };
+        // the ramp first: it is the one that adds or removes colliders, and both can change on one tick
+        if (rampChanged) swapChassis3dReachColliders(RAPIER, engine.world3d, body, chassis3dBaseColliderCount(r.spec, heightIn, pre6, pre7, pre14, pre15, pre16), r.spec, heightIn, rampReady, pre6, pre15);
+        // an intake that folded, lifted or came down: only what stands in front of the mouths
+        if (stageChanged || stage) setChassis3dStage(RAPIER, body, r.spec, heightIn, rampReady, stage, gates);
       }
       engine.robotHeights.set(r.id, heightIn);
       engine.robotRampReady.set(r.id, rampReady);
+      engine.robotStage.set(r.id, stage);
       if (heightChanged) {
         body.setTranslation({ x: r.pos.x, y: r.pos.y, z: centreZ }, true);
         placed = true;
@@ -702,7 +706,40 @@ export function syncRobots(world: World, engine: Engine3d): void {
   const pre15 = boxesOnTilesPre15(world);
   const pre16 = intakeArmsPre16(world);
   const pre18 = intakeReachPre18(world);
-  for (const r of world.robots) syncRobot(RAPIER, engine, r, bbHeightNow(world, r.spec), bbRampSettled(r, world.time), pre6, pre7, pre14, pre15, pre16, pre18);
+  for (const r of world.robots) syncRobot(RAPIER, engine, r, bbHeightNow(world, r.spec), bbRampSettled(r, world.time), bbStageKey(r, world.time), pre6, pre7, pre14, pre15, pre16, pre18);
+}
+
+/** two robots nearer than this could want the same space for their intakes (in): two half-diagonals and reaches */
+const STAGE_NEAR = 48;
+
+/**
+ * EVERY ROBOT'S INTAKE MOUTHS, THIS TICK (`intakeStage.ts`), on the poses the solve left.
+ *
+ * What a mouth is let into is solid from the next sync, before anything moves again, so nothing can drive in under
+ * an intake that is on its way down. ⚠️ ONE ROBOT OF A PAIR AT A TIME: the query sees the colliders of the last
+ * solve, not what another robot was let into this tick, so of two standing nose to nose both would have been told
+ * there was room. The first in `world.robots` order goes, and the other asks again next tick.
+ */
+export function intakeStages3d(world: World, engine: Engine3d): void {
+  const running = bbDeployed(world);
+  if (!running) return;
+  const RAPIER = rapier3d();
+  let elements: Set<number> | null = null;
+  const moved: RobotState[] = [];
+  for (const r of world.robots) {
+    const body = engine.robots.get(r.id);
+    if (!body) continue;
+    const near = moved.some((o) => hypXY(o.pos.x - r.pos.x, o.pos.y - r.pos.y) < STAGE_NEAR);
+    let went = false;
+    bbStageTick(r, running, world.time, (i, to) => {
+      if (near) return false;
+      elements ??= new Set([...engine.elements.values()].map((b) => b.handle));
+      const ids = elements;
+      if (!stageHasRoom(RAPIER, engine.world3d, body, r.spec, builtHeight(engine, r), i, to, (h) => ids.has(h))) return false;
+      return (went = true);
+    });
+    if (went) moved.push(r);
+  }
 }
 
 /** the robot a chassis-body TRANSLATION corresponds to, for `readback` and `robot3d.ts`'s yaw
@@ -962,6 +999,7 @@ function birthClear(engine: Engine3d, world: World, b: Artifact, radius: number)
   const pre18 = intakeReachPre18(world);
   for (const rob of world.robots) {
     const h = builtHeight(engine, rob);
+    const stage = engine.robotStage.get(rob.id) ?? '';
     // ⚠️ THE ARCHETYPE REACH HARDWARE TOO, NOT JUST THE BARE FRAME (owner ruling 2026-09-20: a
     // side roller's wheel and a settled ramp's crossbar/rails are both solid to an ELEMENT now
     // — `chassis3dReachShapes`/`elementSolid`, `bodies.ts` — so a launch point born inside one is
@@ -976,7 +1014,7 @@ function birthClear(engine: Engine3d, world: World, b: Artifact, radius: number)
       py: rob.pos.y,
       pz: (rob.z ?? 0) + h / 2,
       heading: rob.heading,
-      shapes: [...chassis3dShapes(rob.spec, h, pre6, pre7, pre14, false, pre16, pre18), ...chassis3dReachShapes(rob.spec, h, bbRampSettled(rob, world.time), pre6)],
+      shapes: [...chassis3dShapes(rob.spec, h, pre6, pre7, pre14, false, pre16, pre18, stage), ...chassis3dReachShapes(rob.spec, h, bbRampSettled(rob, world.time), pre6, stage)],
     });
   }
   const writeBack = (): void => {
@@ -1216,6 +1254,7 @@ interface SavedEngine {
   lastElement: Map<number, LastElement>;
   robotHeights: Map<number, number>;
   robotRampReady: Map<number, boolean>;
+  robotStage: Map<number, string>;
   /** the world's own kinematic JSON at the save, which is NOT the bodies' (see `rewindEngineTo`) */
   robotJson: Map<number, RobotJson>;
   elementJson: Map<number, LastElement>;
@@ -1263,6 +1302,7 @@ export function saveEngineState(world: World, keepFrom: number): void {
     lastElement: new Map([...e.lastElement].map(([id, r]) => [id, { ...r }])),
     robotHeights: new Map(e.robotHeights),
     robotRampReady: new Map(e.robotRampReady),
+    robotStage: new Map(e.robotStage),
     robotJson: new Map(
       world.robots.map((r) => [
         r.id,
@@ -1303,6 +1343,7 @@ function restoreSaved(e: Engine3d, s: SavedEngine): void {
   e.lastElement = s.lastElement;
   e.robotHeights = s.robotHeights;
   e.robotRampReady = s.robotRampReady;
+  e.robotStage = s.robotStage;
   FIT_STATICS.delete(e); // its colliders belonged to the world just freed
 }
 
