@@ -1,3 +1,18 @@
+# HANDOFF: 2026-12-26 (intake reach, parked robot spin, physics package for Zenith)
+
+**State: green, on `claude/laughing-maxwell-lo57zp` and `alpha`. A SERVER change (`SIM_PATCH` 18).** Nothing on `main`. The owner wants every finished build on alpha without being asked. Instagram posts and reels are ON HOLD until the owner likes how everything looks. The production release needs their explicit go and a start time.
+
+- **Intake reach** (`SIM_PATCH` 18): the grip starts where a drawn wheel, side roller or ramp lip touches the element (`bbRollerTouches`), not a radius ahead of it. Rules in `docs/area/biobuzz.md`, "THE GRIP STARTS WHERE A DRAWN WHEEL TOUCHES".
+- **Parked robot turning by itself** (3D only): a NECTAR on the ramp deck jammed under the mouth and the grip pushed on it without pushing back. `gripPush`, `mouthSlotZ` and a parked hold in `step3d`. 120 random drives that end parked: 23 drifted, now 0.
+- **Bots** needed a square approach for an element on a wall. Hard solo in 3D averages 223 over 12 seeds (290 on patch 17, 246 before patch 16).
+- **Physics package:** `packages/biobuzz-physics` lets Zenith run an auto in DSIM's physics, imported robots included. `npm run physics:pack`, `physics:test` (90 checks against DSIM's own loop, tick for tick), `physics:browser`. Unpublished. Rules in `docs/area/autos.md`, "The physics package".
+  - An auto is not bit-identical between JS engines: Zenith's follower uses plain `Math` trig. The sim is.
+  - `initPhysics3d` keeps a failed load forever; the package works around it. The lazy `autos` chunk is at 64.12 of 64.20 KB.
+  - **Owner to decide:** its licence (DSIM is PolyForm Noncommercial, Zenith is MIT) and how Zenith gets it.
+- **AUTO lane:** ten checks were red since patch 17, because StarterBot now scores from the spot they used as out of range. The spot moved from 28 in to 18 in.
+- **Not checked:** the feel on a real GPU (the cloud browser draws 1 fps), `test:ai`, a player's own CAD in the package.
+- **Next:** the owner is not yet happy with the looks (shooters, results, loading, start card) and has been asked which ones.
+
 # HANDOFF — 2026-12-25 (results screen, loading screen, start card)
 
 **State: CLIENT ONLY. Merged into `claude/laughing-maxwell-lo57zp`, with the `hoods` branch. The alpha server runs c6d3df4e (deployed 2026-12-26 from the cloud session, image `dsim-alpha:c6d3df4e`) and the `alpha` branch has the same code.** The owner wants every finished build on alpha without being asked (`docs/deploy.md`). No Instagram posts or reels until the owner says the looks are right. Rules in `docs/area/ui.md`: "THE RESULTS SCREEN IS A SCORE SHEET", "A match opens on the loading screen", "THE START CARD".

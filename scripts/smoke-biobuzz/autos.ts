@@ -1243,7 +1243,8 @@ export function autoChecks(check: Check): void {
 
   // ── W4-D3: a shootAll from a pose the robot cannot score from FIRES, like the robot ─────────
   // Aim Assist is on for every robot, so a held FIRE leaves only when the shot would land. StarterBot
-  // (a tank with a fixed launcher at the back) scores from 41 to 46 in off the cell; from 28 in its
+  // (a tank with a fixed launcher at the back) scores from 22 in off the cell and out (41 in before
+  // `SIM_PATCH` 17 raised its launcher); from 18 in its
   // shootAll held FIRE for the rest of AUTO (29.5 s). The team's robot runs its own shootAll and
   // fires anyway, so once aim assist has had the build's aim window and the aim has settled, the
   // host presses `bbFireUnaimed` (`SIM_PATCH` 9): all four leave, and miss.
@@ -1255,9 +1256,9 @@ export function autoChecks(check: Check): void {
       alliance: 'RED',
       start: { pose: { xIn: -13, yIn: -63, headingRad: Math.PI / 2 } },
       steps: [
-        { id: 'driveOut', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: -13, yIn: -42 } }], heading: { mode: 'constant', headingRad: Math.PI / 2 } },
+        { id: 'driveOut', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: -13, yIn: -32 } }], heading: { mode: 'constant', headingRad: Math.PI / 2 } },
         { id: 'shoot', kind: 'command', name: 'shootAll', args: { count: 4 } },
-        { id: 'slide', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: -36, yIn: -42 } }], heading: { mode: 'constant', headingRad: Math.PI / 2 } },
+        { id: 'slide', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: -36, yIn: -32 } }], heading: { mode: 'constant', headingRad: Math.PI / 2 } },
       ],
     });
     const window = bbAimWindowS(starter);
@@ -1294,7 +1295,7 @@ export function autoChecks(check: Check): void {
           if (st.cantShoot !== undefined) cant = true;
         }
         check(
-          `AUTO shoot ${physics} ${alliance}: StarterBot from 28 in fires all four once aiming has had its window, and the routine finishes inside AUTO`,
+          `AUTO shoot ${physics} ${alliance}: StarterBot from 18 in fires all four once aiming has had its window, and the routine finishes inside AUTO`,
           seat.status().state === 'done' && ticks * SIM_DT < 30 && held === 4 && r.hopper.length === 0 && firstLaunch - shootStart >= window - 1e-6,
           `${seat.status().state} at ${(ticks * SIM_DT).toFixed(2)} s, hopper ${held} -> ${r.hopper.length}, first shot ${(firstLaunch - shootStart).toFixed(2)} s into the step (window ${window.toFixed(2)})`,
         );
