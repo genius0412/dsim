@@ -33,6 +33,7 @@ import {
   BB_POD_INSET,
   BB_POD_WHEEL_R,
   BB_SIGN_H,
+  BB_SIGN_LAND_HALF,
   BB_SIGN_W,
   BB_WHEEL_PARTS,
   BB_XDRIVE_INSET_X,
@@ -293,7 +294,7 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
     P = clipPoly(P, 0, -1, -(z1 - 0.3));
     if (Math.abs(x) > 1) {
       P = clipPoly(P, -s, 0, -(hl - 0.42));
-      if (low) P = clipPoly(P, s, 0, BB_SIGN_W / 2 + 0.25);
+      if (low) P = clipPoly(P, s, 0, BB_SIGN_LAND_HALF);
       if (rakes[s > 0 ? 0 : 1]) {
         const a: BbPt = [s * (hl - BB_RAKE_X), z1];
         const b: BbPt = [s * hl, z1 - BB_RAKE_Z];

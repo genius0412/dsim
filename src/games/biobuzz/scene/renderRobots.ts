@@ -147,14 +147,12 @@ import {
  * `sim3d` builds its cuboid from); nothing on a real FTC robot is solid to that height.
  *
  * So the picture is built the way the machine is:
- *  · a LOW DRIVETRAIN — two parallel side plates per side with the wheels BETWEEN them, cross
- *    members front and rear, a belly pan and a partial deck, all inside `BB_PLATE_H`;
- *  · an OPEN TOWER — four thin uprights and a top rail carrying the declared height, so a tall
- *    build still reads as tall without reading as a brick;
- *  · the MECHANISMS standing on the deck: a hooded flywheel on its turntable (or a dumper's
+ *  · a CLOSED BODY (`renderBody.ts`): a low chassis of side panels with an arch over each wheel, and the
+ *    upper body's panels on it, the box `bbUpperBody` gives the sim. Nothing inside it is drawn;
+ *  · the MECHANISMS standing on its top panel: a hooded flywheel on its turntable (or a dumper's
  *    pivoted tray) and an over-the-bumper intake reaching the sim's own footprint.
  *
- * The footprint is still exactly `spec.length × spec.width` — the outer face of each side plate
+ * The footprint is still exactly `spec.length × spec.width` — the outer face of each side panel
  * IS the frame — and the intake still reaches exactly `bbMouths`, which is `footprintExtents`.
  */
 
@@ -295,22 +293,9 @@ const BB_PLATE_T = 0.22;
  *  DECLARED HERE ANY MORE. They are declared with the wheels, see `BB_WHEEL_PARTS` below. They used to be a typed
  *  "4-in wheel, the FTC default", which was neither the wheel the owner asked for nor the 104 mm
  *  `C.WHEEL_DIAMETER_MM` the sim's own top speed is derived from. */
-/** square section of the cross members, the belly pan and the tower uprights. */
-const BB_RAIL_T = 0.95;
-
-/** the drivetrain's inner clear width (between the two inner plates) for a given chassis. */
-function innerHalfWidth(spec: Pick<RobotSpec, 'width'>): number {
-  return Math.max(0.6, spec.width / 2 - BB_PLATE_T * 2 - BB_PLATE_GAP);
-}
-/** `innerHalfWidth`, for the RENDER lane (the face a drive motor is bolted to) */
-export const bbInnerHalfWidth = (spec: Pick<RobotSpec, 'width'>): number => innerHalfWidth(spec);
-/** the belly pan (`buildFrame`): its centre height, thickness and length. Its top face is the
- *  floor the bay's hubs and battery stand on (`bbBayLayout`). */
+/** the plain floor of the wheel wells and an intake's throat: its middle's height and its thickness */
 const BB_PAN_Z = 0.85;
 const BB_PAN_T = 0.22;
-function bbPanLength(spec: Pick<RobotSpec, 'length'>): number {
-  return spec.length - BB_RAIL_T * 2.6;
-}
 
 /**
  * ⚠️ NOTHING HERE DRAWS `heightIn`, AND THAT IS THE POINT (owner, 2026-09-18).
@@ -591,7 +576,7 @@ const BB_PLATE_GAP = BB_WHEEL_W + 0.4;
 /**
  * ⚠️ **THE TIER CHANGES DETAIL THE OUTLINE DOES NOT DEPEND ON, NEVER THE MACHINE** (owner,
  * 2026-09-21: "of course, its fidelity and simplification should depend on graphics settings"). On
- * a wheel that is the tessellation; since 2026-10-10 the same level also adds the chassis and bay
+ * a wheel that is the tessellation; since 2026-10-10 the same level also adds the
  * detail listed at `ROBOT_LOD` below.
  *
  * Two levels, because the honest question a wheel asks the GPU is "how many sides does a barrel
@@ -637,9 +622,9 @@ export function bbWantsKit(settings: Pick<GraphicsSettings, 'meshDetail'>, tier:
  * robot built before it rebuilds once.
  *
  * It may change what the outline does not depend on: edge breaks (`chamferBox`, `plateExtrude`,
- * `chamferRing`), steps round a curve (`TRUSS_SEGS`, `roundSeg`), and whether the parts bolted to the
- * plates and the full hub, pack and motors are drawn (`renderKitChassis.ts`, `renderBay.ts`). Every tier
- * has the same plates, pockets, layout (`bbBodyLayout`) and colours.
+ * `chamferRing`), steps round a curve (`roundSeg`), and whether the parts bolted to the
+ * panels and High's intake are drawn (`renderKitChassis.ts`, `renderKitIntake.ts`). Every tier has the same
+ * panels, layout (`bbBodyLayout`), launchers and colours.
  *
  * ⚠️ **`low` IS THE CHEAP BUILD, AND THE RENDER LANE PINS ITS COST** (`robot/lod`): a Low path is the
  * plain builder with a break of 0, and any change to its triangle count has to be re-measured there.
@@ -793,6 +778,8 @@ export function wheelKindOf(dt: RobotSpec['drivetrain']): BbWheelKind {
  * 1.945, so the wheels tuck FURTHER inside the frame than the rule they were checked against.
  */
 const BB_XDRIVE_REACH = (2 * BB_OMNI.r + BB_OMNI.w) / (2 * Math.SQRT2);
+/** what an X-drive pod keeps clear of the frame's ends (in) */
+const BB_RAIL_T = 0.95;
 const BB_XDRIVE_CLEAR = 0.15;
 export const BB_XDRIVE_INSET_X = BB_XDRIVE_REACH + BB_RAIL_T + BB_XDRIVE_CLEAR;
 export const BB_XDRIVE_INSET_Y = BB_XDRIVE_REACH + BB_PLATE_T + BB_XDRIVE_CLEAR;
@@ -1171,20 +1158,6 @@ export * from './renderBody';
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // HIGH'S KIT — its own lazy chunk, `renderKit.ts`
 // ═══════════════════════════════════════════════════════════════════════════════════════════
-/** goBILDA 5203 Yellow Jacket, measured off its STEP file: a Ø36 mm gearbox barrel behind a yellow
- *  label, a Ø35.6 mm can, 131 mm from the mounting face to the end of the black encoder cap, and an
- *  8 mm REX shaft 23.5 mm long */
-export const BB_DRIVE_MOTOR = {
-  gearR: (36 * MM) / 2,
-  gearL: 28 * MM,
-  canR: (35.6 * MM) / 2,
-  len: 131 * MM,
-  encR: (33 * MM) / 2,
-  encL: 23.5 * MM,
-  shaftR: (8 * MM) / 2,
-  shaftL: 23.5 * MM,
-} as const;
-
 /**
  * ⚠️ **HIGH'S KIT IS A LAZY CHUNK** (`renderKit.ts`): the shapes and the intake hardware only High draws. The scene
  * chunk's ceiling is 250 KB, so it is fetched the first time a High robot is built (`bbLoadKit`), registers
@@ -1218,8 +1191,6 @@ export {
   BB_PLATE_T,
   BB_POD_INSET,
   BB_PROUD,
-  BB_RAIL_T,
-  bbPanLength,
   chamferBox,
   cast,
   chamferBoxAt,
@@ -1312,8 +1283,8 @@ export function onKitReady(f: () => void): () => void {
  */
 export const BB_SIGN_W = 6.5;
 /** the SIGN LAND — solid plate behind the robot sign (R401.D: supported by the structure), out to
- *  the widest sign frame a cosmetic can add (`'bold'`, 0.35 a side), so no frame ever overhangs a
- *  cut (`bbSidePlateCut`). Full height, |u| ≤ this. */
+ *  the widest sign frame a cosmetic can add (`'bold'`, 0.35 a side), so no frame ever overhangs an
+ *  arch (`bbArches`). Full height, |u| ≤ this. */
 export const BB_SIGN_LAND_HALF = BB_SIGN_W / 2 + 0.35;
 /** R403.A — cap height of the numerals. */
 export const BB_SIGN_DIGIT_H = 2.25;
@@ -2103,8 +2074,7 @@ function buildDumper(
  *
  * ── THE ALLIANCE AND THE COSMETIC COLOUR (roadmap item 1) ──────────────────────────────────
  * The chassis FILL is the supporter cosmetic (`chassisFill`, the 7-key allowlist in
- * `src/config.ts`) — it goes on the sheet parts: the top plate, the pods' lids and guards, the end
- * plates' sheet and the belly pan (`buildFrame`) — and the ALLIANCE is
+ * `src/config.ts`) — it goes on the upper body's panels (`buildBody`) — and the ALLIANCE is
  * the sign panel (the red/blue silhouette line was removed 2026-09-21; the name label over the
  * robot carries the alliance now). Scoping the cosmetic to the FILL is what keeps it from ever making a red
  * robot read as blue, which is the one thing a cosmetic may not do here.

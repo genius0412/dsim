@@ -3,7 +3,6 @@
  * motor's can. `renderRobots.ts` calls them through `BbKitHooks`, and Low has its own plain ones there.
  */
 import * as THREE from 'three';
-import { BB_DRIVE_MOTOR } from './renderRobots';
 
 /**
  * A BOX WITH EVERY EDGE BROKEN BY A 45° FLAT, exactly `sx × sy × sz` (2026-10-10, owner: "Make the
@@ -217,9 +216,11 @@ export function turnedPart(profile: readonly (readonly [number, number])[], seg:
   return g;
 }
 
-/** a flywheel motor along +x from its open face: the can, and a drive motor's encoder cover behind a broken edge */
+/** a goBILDA 5203's encoder cap, off its STEP file: its radius and its length (in) */
+const CAP = [0.65, 0.925] as const;
+/** a flywheel motor along +x from its open face: the can, and its encoder cap behind a broken edge */
 export function motorCan(R: number, len: number): THREE.BufferGeometry {
-  const E = Math.min(BB_DRIVE_MOTOR.encR, R - 0.06);
-  const cap = Math.min(BB_DRIVE_MOTOR.encL, len / 3);
+  const E = Math.min(CAP[0], R - 0.06);
+  const cap = Math.min(CAP[1], len / 3);
   return turnedPart([[0, R], [len - cap - 0.03, R], [len - cap, R - 0.03], [len - cap, E], [len - 0.03, E], [len, E - 0.03], [len, 0]], 28);
 }

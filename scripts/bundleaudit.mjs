@@ -81,12 +81,11 @@
  *                `renderScene.ts`'s `import('./renderModelVenue')` when a modeled venue is picked
  *                from High up. Matched by FILENAME. The venue files themselves are static files
  *                under `public/venues/`, not chunks.
- *   bay        — BIOBUZZ 3D's BAY (`renderBay-*.js`, 2026-10-11): the hardware under a robot's deck on
- *                High (drive motors, hubs, battery, leads) and the layout and lead router that place
- *                it, reached only through `renderRobots.ts`'s `import('./renderBay')` the first time a
- *                High robot is built. It imports three.js from the scene chunk rather than carrying
- *                it, so it has no `scene` marker and would otherwise land in `other`. Matched by
- *                FILENAME.
+ *   kit        — BIOBUZZ 3D's HIGH KIT (`renderKit-*.js`, 2026-12-26; `bay` before it): the shapes and the
+ *                intake hardware only a High robot draws, reached only through `renderRobots.ts`'s
+ *                `import('./renderKit')` the first time a High robot is built. It imports three.js from
+ *                the scene chunk rather than carrying it, so it has no `scene` marker and would
+ *                otherwise land in `other`. Matched by FILENAME.
  *   imported   — AN IMPORTED ROBOT IN THE 3D SCENE (`renderImportedRobot-*.js`, 2026-12-25): its mesh, its
  *                placeholder and its moving parts, reached only through `renderLate.ts`'s `import()`
  *                the first time a scene meets an import. With it, the two small files it shares with the
@@ -258,8 +257,8 @@ function routeFor(file, buf) {
   // names it after `renderSurfaces.ts`, its `renderSurface*.ts` helpers are merged into it (only
   // it imports them), and it imports three.js from `renderScene-*.js` rather than containing it.
   if (/^renderSurfaces-[^/]*\.js$/.test(base)) return 'surfaces';
-  // The bay under a High robot's deck, by FILENAME for the same reason (see the route table)
-  if (/^renderBay-[^/]*\.js$/.test(base)) return 'bay';
+  // A High robot's kit, by FILENAME for the same reason (see the route table)
+  if (/^renderKit-[^/]*\.js$/.test(base)) return 'kit';
   // What only some settings or robots draw, and the sandbox's heads, by FILENAME for the same reason (route table)
   if (/^(renderEnvMaps|RoomEnvironment|renderElementsGlb|renderReticle|renderGpuTimer|renderMinimap|renderDecal)-[^/]*\.js$/.test(base)) return 'extras';
   if (/^renderShotHeads-[^/]*\.js$/.test(base)) return 'shotheads';
@@ -734,12 +733,13 @@ const BASELINE = {
   // 243.22, MEASURED on the merge, which is each branch's own growth added together (auto +0.78,
   // venues +3.75, robots +4.35 over be3dc944's 234.35). The baseline moves to it. 6.8 KB of
   // ceiling left: the next renderer feature that is not drawn on every frame belongs in a lazy
-  // chunk of its own (`bay`, `surfaces`, `postfx` are the pattern).
+  // chunk of its own (`kit`, `surfaces`, `postfx` are the pattern).
   // 2026-12-18: 243.22 -> 246.74, the built size: an import's hood node turned with the turret's pitch
   // (`importedHoodNodes`, `hoodTilt`) and the stored hood's reader, with what this branch carried before.
   // 2026-12-25: 246.74 -> 246.67, MEASURED. The round-three robots took it to 263.67; `imported`, `preview`,
   // `shotheads` and `extras` below were split out of it, and High's shapes and motor went to `bay`.
-  scene: { gzip: 246.67 * 1000, budgetCeiling: 250 * 1000 },
+  // 2026-12-26: 246.67 -> 244.19, MEASURED: the closed body and one set of launcher heads for every tier.
+  scene: { gzip: 244.19 * 1000, budgetCeiling: 250 * 1000 },
   // 2026-09-21, THE EIGHT PAINTED ENVIRONMENTS: 4.01 -> 5.56 (+1.55), well inside the 4 KB
   // tolerance, so the number below is deliberately NOT moved — recorded here for the same reason
   // the `scene` note above records its own under-tolerance creep. The growth is DATA:
@@ -779,21 +779,14 @@ const BASELINE = {
   // `materials` row is `physical` (Extreme, or a Custom that turns it on); a 2D player and a
   // standard-materials 3D player pay nothing.
   surfaces: { gzip: 20.74 * 1000 },
-  // 2026-10-11: NEW. `renderBay-*.js`, the bay under a High robot's deck, measured on the build that
-  // introduced it: the 5203s, the REV hubs and battery, their pure-number layout (`bbBayLayout`) and
-  // the lead router (3.3 KB of it; gone 2026-12-25, with the leads). Lazy: fetched by the first High robot built.
-  // 7.89 -> 15.71 (+7.82) on 2026-12-25, MEASURED: `renderKit.ts`, the High robot's deck windows,
-  // channel, shooter, intake, dumper and Box Tube hardware. In this chunk because it is drawn only
-  // where the bay is; Low and Medium never fetch it.
-  // 15.71 -> 23.50 (+7.79) on 2026-12-25, MEASURED: `renderKitShooter.ts`, the High shooter heads
-  // (four styles, their gears and the turret's drive). Same chunk, same reason.
-  // 23.50 -> 29.71 (+6.21) later that day, MEASURED: the round-three intake and shooter detail, and
-  // `renderKitShapes.ts` (the broken box and ring, the wheel plate, turned parts), which came from `scene`.
-  bay: { gzip: 29.71 * 1000 },
+  // 2026-12-26: `bay` (29.71) -> `kit` (7.00), MEASURED on the build that closed the robot's body: the motors, hubs,
+  // battery, feed, gears and High-only shooters are gone. What is left is High's broken edges, its intake
+  // (`renderKitIntake.ts`), the panels' screws and the Box Tube's string. Lazy: Low and Medium never fetch it.
+  kit: { gzip: 7 * 1000 },
   // 2026-12-25: NEW, all four MEASURED on the build that split them out of `scene`.
   imported: { gzip: 8.07 * 1000 },
   preview: { gzip: 4.52 * 1000 },
-  shotheads: { gzip: 4.76 * 1000 },
+  shotheads: { gzip: 3.97 * 1000 },
   extras: { gzip: 5.86 * 1000 },
   // 2026-12-25: NEW, MEASURED on the build that split it out of `scene` (which went 249.19 -> 247.84).
   hdri: { gzip: 1.61 * 1000 },

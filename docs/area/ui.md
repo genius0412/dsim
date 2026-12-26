@@ -1008,7 +1008,7 @@ where the settings are stored, which nobody picks a section by, and went as clut
 - **THE IDLE WARM COVERS MORE THAN THE CHUNK (BIOBUZZ 3D, 2026-10-24).** `preloadRoomView` also
   starts the 3D physics solve (solo practice has no lobby to do it) and calls the game's
   `warmScene` (`warmBiobuzz3d`, same `./scene/renderScene` specifier as `scene`): the post /
-  surfaces / bay chunks its settings want, plus a low-priority fetch of the field glb (`/models`
+  surfaces / kit chunks its settings want, plus a low-priority fetch of the field glb (`/models`
   carries a day's `max-age` in `vercel.json`, so it fills the cache). The first draw's hitch now
   runs BEFORE it: `createBiobuzzScene` awaits `compileAsync` (capped 1 s) before resolving. Field glb / HDR module caches were NOT added (unmeasured).
 
