@@ -39,6 +39,8 @@ import { cpus } from 'node:os';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SERIAL = process.argv.includes('--serial');
+/** `npm run test:changed`: both suites, minus what already passed with identical inputs (`testcache.mjs`) */
+const CHANGED = process.argv.includes('--changed') ? ['--changed'] : [];
 
 /** run one suite to completion, buffering its output so two suites do not interleave. With
  *  `gate`, the child's stdin is a pipe that `release` closes (`bbshard.mjs --gate`). */
@@ -63,15 +65,15 @@ const t0 = Date.now();
  * ONE CORE BUDGET FOR BOTH RUNNERS. Each sizes itself as if it had the box to itself (12 and 6
  * processes, each capped at cores - 1), so together they ask for 18. That fits a 32-thread box
  * and nothing smaller: on 8 threads it was 13 processes, and the timing checks in both suites
- * are the first thing an oversubscribed box fails. Below 18 the budget is split 2:1, the ratio
- * of the defaults. `--serial` runs one at a time, so each keeps its own default.
+ * are the first thing an oversubscribed box fails. Below 18 the budget is split 3:2, the ratio
+ * of the two suites' measured CPU (2026-12-26). `--serial` runs one at a time, so each keeps its own default.
  */
 const BUDGET = Math.max(2, cpus().length - 1);
-const split = SERIAL || BUDGET >= 18 ? 0 : Math.max(1, Math.round((BUDGET * 2) / 3));
+const split = SERIAL || BUDGET >= 18 ? 0 : Math.max(1, Math.round((BUDGET * 3) / 5));
 const SHARED = resolve(ROOT, 'scripts/smokeshard.mjs');
 const BB = resolve(ROOT, 'scripts/bbshard.mjs');
-const sharedArgs = split ? [`--shards=${split}`] : [];
-const bbArgs = split ? [`--shards=${Math.max(1, BUDGET - split)}`] : [];
+const sharedArgs = [...CHANGED, ...(split ? [`--shards=${split}`] : [])];
+const bbArgs = [...CHANGED, ...(split ? [`--shards=${Math.max(1, BUDGET - split)}`] : [])];
 const results = [];
 if (SERIAL) {
   results.push(await run('shared', SHARED, sharedArgs).done);

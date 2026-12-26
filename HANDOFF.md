@@ -1,3 +1,11 @@
+# HANDOFF: 2026-12-26 (faster tests: `test:changed`, rebalanced shards)
+
+**State: on `alpha`, committed, not pushed. Test tooling only: no app, sim or server change.**
+
+- **`npm run test:changed`** runs only the smoke blocks and BIOBUZZ lanes whose inputs changed since they last passed. Inputs are observed (import graph plus every file read), not a path map: many blocks read `src/ui`, `server` and `fly.toml` as text, so "UI change, skip the sim suite" would miss real failures. Rules and the known limit are in the header of `scripts/testcache.mjs`. Store: `dsim-test-cache.json` in git's common directory; deleting it is safe.
+- **`npm test`** still runs everything. RENDER had grown from 1 s to about 2 minutes behind a stale cost table; it is three lanes now (RENDER, OVERLAP, CLEARANCE) and both cost tables are re-measured.
+- **Windows checkouts:** two source checks (the 2D wheels, "parts deployed at both ends") failed on CRLF alone and now normalise line endings.
+
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 
 **State: on `alpha`, committed, not pushed. Bot setup is a SERVER change (new `'botSetup'` cap, no migration, no `SIM_PATCH`); until the game server is deployed the bot card stays as it was.** The rest is client only. Rules in `docs/area/ui.md` and `docs/area/netcode.md`.

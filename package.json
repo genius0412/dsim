@@ -20,6 +20,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "node scripts/test-all.mjs",
+    "test:changed": "node scripts/test-all.mjs --changed",
     "test:serial": "tsx scripts/smoke.ts && tsx scripts/smoke-biobuzz/index.ts",
     "test:calibrate": "node scripts/smokeshard.mjs --calibrate",
     "test:bb": "tsx scripts/smoke-biobuzz/index.ts",
