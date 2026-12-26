@@ -1499,22 +1499,6 @@ button {
   border-color: var(--ds-ink);
 }
 
-/* THE TOUCH LAYER'S 2D ⇄ 3D TOGGLE (`MobileControls`). It borrows `.game-btn` whole (fill,
-   edge, press travel, the mono caps face) and adds only its position, so there is no second
-   pressable style to keep in step with the first.
-
-   ⚠️ UNDER the top strip's right end, not centred in it. It was top-centre first and landed
-   straight on the PRESENTED BY sponsor mark at phone width, which is centred there — measured
-   on a 375px viewport, the two overlapped by most of the button. Below the strip the whole row
-   is clear, and the right edge keeps it away from the drive thumb and from `.game-buttons` on
-   the left. */
-.mobile-view-btn {
-  position: absolute;
-  top: var(--ds-s-7);
-  right: var(--ds-s-3);
-  z-index: 10;
-}
-
 /* on-screen leave/reset buttons (Esc/R keyboard shortcuts also work) */
 .game-buttons {
   position: absolute;
@@ -3119,13 +3103,6 @@ button {
   .bb-hud-left {
     gap: var(--ds-s-1);
   }
-  /* BIOBUZZ's 2D/3D cap (`.mobile-view-btn`) sits in the same top-right corner, 48px down —
-     right where the card starts. The card moves LEFT of the cap rather than under it, because
-     under it is the height a landscape gutter does not have. 44px is the cap's own width
-     ("3D" at the compact `.game-btn` size); the rest is the one gap between them. */
-  .game-root:has(.mobile-view-btn) .status-wrap {
-    right: calc(max(12px, env(safe-area-inset-right)) + 44px + var(--ds-s-2));
-  }
   /* THE ROBOT STATUS CHIPS. `.status-wrap` is anchored `right: 12px` and grows
      LEFTWARD, and `.robot-status` is a nowrap row — so on a phone the chip row
      (TURRET / HOPPER / multiplier / …) measured 514px against a 320px screen and ran
@@ -3183,10 +3160,6 @@ button {
        signal for the 2.5 s it lasted, the very moment the card landed (captured 2026-11-04). The
        standing state wins over the fading copy of it. */
     z-index: 1;
-  }
-  /* BIOBUZZ's 2D/3D cap holds the corner: the row stops short of it on the left too */
-  .game-root:has(.mobile-view-btn) .status-wrap {
-    max-width: calc(100vw - 24px - 44px - var(--ds-s-2));
   }
 }
 
@@ -3301,10 +3274,6 @@ button {
     flex-direction: row-reverse;
     flex-wrap: wrap;
     align-items: flex-start;
-  }
-  /* the 2D/3D cap took 52px of this gutter (`right` above), so the cap comes off it too */
-  .game-root:has(.mobile-view-btn) .status-wrap {
-    max-width: max(120px, calc((100vw - 100vh) / 2 - 6px - 44px - var(--ds-s-2)));
   }
   /* the card again, one step smaller, so card + gap + read-out clears that 147px:
      DECODE 6 + 84 + 8 + 30 = 128px, Chain Reaction 150 and BIOBUZZ 150 against their own

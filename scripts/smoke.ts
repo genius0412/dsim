@@ -302,11 +302,13 @@ import {
 import { ACTION_LABELS, ALL_GAMES_PANELS, allGamesPanels, modeColumns, seasonPanels } from '../src/ui/controlsLayout';
 import { HoldFollower, RELEASE_DEBOUNCE_MS, ToggleLatch, type SimToggleState } from '../src/input/pressModes';
 import { InputManager } from '../src/input/input';
+import { Camera } from '../src/render/camera';
 import {
   TOUCH_BTN_SECONDARY,
   TOUCH_OTHER_ACTIONS,
   allTouchButtons,
   packTouchControls,
+  touchStage,
   touchButtonsFor,
   touchCoverageGaps,
   touchLiveOf,
@@ -30644,14 +30646,82 @@ const dumperSetup = (): RobotSetup => {
         // the top-left block is MENU / RESET / the sponsor mark, measured at 212×102; the
         // top-right is the status chip row. A button landing on either is a control the
         // driver cannot press, which is how the connection chip lost its clicks for months.
+        // A sideways PHONE has one 44px row there and the score stack under it instead (`phone.css`).
+        const phone = touchStage(vp) === 'phone';
         check(
           `touch: ${g} · ${vp.name} — no button lands on the top-left MENU stack`,
-          packed.buttons.every((c) => c.x - c.size / 2 > 218 || c.y - c.size / 2 > 108),
+          packed.buttons.every((c) =>
+            phone
+              ? c.y - c.size / 2 >= 60 && (c.x - c.size / 2 >= 132 || c.y - c.size / 2 >= 200)
+              : c.x - c.size / 2 > 218 || c.y - c.size / 2 > 108,
+          ),
         );
         check(
           `touch: ${g} · ${vp.name} — none lands on the top-right status chips`,
           packed.buttons.every((c) => c.x + c.size / 2 < vp.w - 218 || c.y - c.size / 2 > 64),
         );
+      }
+    }
+    // THE APPROVED PICTURES (owner, 2026-12-26), to the pixel: a phone and a tablet, both sideways
+    {
+      const bb = visibleTouchButtons('biobuzz', ctx(DEFAULT_SPEC as RobotSpec)).filter((b) =>
+        ['fire', 'bbPass', 'flipFront', 'park', 'bbNectar'].includes(b.action),
+      );
+      const at = (vp: { w: number; h: number; l?: number; r?: number }): string => {
+        const p = packTouchControls(bb, DEFAULT_MOBILE_LAYOUT, vp);
+        const box = (c: { x: number; y: number; size: number }): string =>
+          [c.x - c.size / 2, c.y - c.size / 2, c.size].map(Math.round).join(',');
+        return [
+          `drive ${box(p.drive)}`,
+          `turn ${box(p.turn)}`,
+          ...p.buttons.map((c) => `${c.button.action} ${box(c)}`).sort(),
+        ].join(' | ');
+      };
+      const phone = at({ w: 844, h: 390 });
+      check(
+        '⚠️ touch: a sideways phone is the approved picture',
+        phone ===
+          'drive 12,248,130 | turn 702,248,130 | bbNectar 154,318,60 | bbPass 668,180,60 | fire 740,148,92 | flipFront 154,174,60 | park 154,246,60',
+        phone,
+      );
+      const tab = at({ w: 1180, h: 820 });
+      check(
+        '⚠️ touch: a sideways tablet is the approved picture',
+        tab ===
+          'drive 12,516,160 | turn 1008,516,160 | bbNectar 12,432,72 | bbPass 980,432,72 | fire 1064,400,104 | flipFront 96,432,72 | park 12,348,72',
+        tab,
+      );
+      const notched = packTouchControls(bb, DEFAULT_MOBILE_LAYOUT, { w: 844, h: 390, l: 0, r: 59 });
+      check(
+        'touch: a notch moves the buttons in on its own side and leaves the corner sticks',
+        Math.round(notched.turn.x) === 767 &&
+          notched.buttons.every((c) => c.button.side !== 'right' || c.x + c.size / 2 <= 844 - 59 + 0.5),
+      );
+    }
+    // THE 2D FOLLOW VIEW: closer than the whole field, the robot always on screen, and null puts back
+    // exactly the fit it started from
+    {
+      const g = globalThis as { window?: unknown };
+      const had = g.window;
+      g.window = { devicePixelRatio: 1, matchMedia: () => ({ matches: true }) };
+      try {
+        const cam = new Camera();
+        cam.configure({ clientWidth: 844, clientHeight: 390 } as HTMLCanvasElement, 'blue');
+        const whole = [cam.scale, cam.cx, cam.cy].join();
+        const base = cam.scale;
+        let off = '';
+        for (const p of [{ x: 0, y: 0 }, { x: 62, y: 62 }, { x: -62, y: 62 }, { x: 62, y: -62 }, { x: -62, y: -62 }]) {
+          cam.follow(p);
+          const s = cam.worldToScreen(p);
+          // clear of the sticks' rings, which start 142px in from each side
+          if (cam.scale <= base || s.x < 142 || s.x > 702 || s.y < 12 || s.y > 378) off ||= `${p.x},${p.y} at ${s.x},${s.y}`;
+        }
+        cam.follow(null);
+        check('⚠️ touch: the 2D follow view keeps the robot on screen and clear of the sticks, corners included', off === '', off);
+        check('touch: and the whole field comes back exactly', [cam.scale, cam.cx, cam.cy].join() === whole);
+      } finally {
+        if (had === undefined) delete g.window;
+        else g.window = had;
       }
     }
     // a DRAGGED control keeps exactly where the player put it; an untouched one arranges itself

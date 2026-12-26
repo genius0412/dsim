@@ -280,13 +280,12 @@ export const TOUCH_OTHER_ACTIONS: Readonly<Record<string, string>> = {
   rotateCCW: 'turn stick',
   rotateCW: 'turn stick',
   // both are already on-screen chrome on a coarse pointer: START MATCH is a button in the
-  // pre-match overlay panel (`GameView`), RESET is one of the two top-left `.game-btn`s.
+  // pre-match overlay panel (`GameView`), RESET is a top-left button, or in a phone's menu.
   start: 'pre-match overlay button',
   restart: 'RESET button',
-  // the 3D view keys (`VIEW_ACTIONS`) move the camera, not the robot. The view toggle is the
-  // 2D/3D chip on the touch overlay (`MobileControls`); the camera and its eye height are set in
-  // Configure ▸ Graphics (Camera, Your height), which a finger reaches between matches.
-  viewToggle: '2D / 3D chip',
+  // the 3D view keys (`VIEW_ACTIONS`) move the camera, not the robot. All of them are settings a
+  // finger reaches between matches (owner, 2026-12: no view button during a match).
+  viewToggle: 'Graphics ▸ Field view',
   cameraCycle: 'Graphics ▸ Camera',
   eyeUp: 'Graphics ▸ Your height',
   eyeDown: 'Graphics ▸ Your height',
@@ -401,6 +400,117 @@ const TOUCH_SIDE_FRACTION = 0.4;
 export interface Viewport {
   w: number;
   h: number;
+  /** px the phone's notch takes off each side (0 on the side it is not on) */
+  l?: number;
+  r?: number;
+}
+
+/**
+ * WHICH SIDEWAYS LAYOUT A TOUCH SCREEN GETS (owner, approved from pictures 2026-12-25). `phone`: score and
+ * buttons in the gutters beside a field as tall as the screen. `tablet`: score across the top, controls
+ * low at the two edges, clear of the corners the hands hold. Null upright, which only a Discord activity
+ * still plays in; there the old packed layout stands.
+ */
+export type TouchStage = 'phone' | 'tablet' | null;
+export const touchStage = (vp: Viewport): TouchStage => (vp.w <= vp.h ? null : vp.h < 600 ? 'phone' : 'tablet');
+
+/** the phone's score stack (`phone.css`): its width, and where it ends */
+const PHONE_SCORE = { w: 118, bottom: 198 } as const;
+
+/** every length the packer needs, for this screen */
+interface PadMetrics {
+  stage: TouchStage;
+  joy: number;
+  primary: number;
+  secondary: number;
+  /** to the screen's edge */
+  edge: number;
+  /** the sticks' distance from the bottom: a tablet's thumbs rest higher than its corners */
+  lift: number;
+  /** nothing goes above this */
+  top: number;
+}
+
+function padMetrics(vp: Viewport, scale: number): PadMetrics {
+  const stage = touchStage(vp);
+  if (!stage)
+    return {
+      stage,
+      joy: TOUCH_JOY_R * 2 * scale,
+      primary: TOUCH_BTN_PRIMARY * scale,
+      secondary: TOUCH_BTN_SECONDARY * scale,
+      edge: TOUCH_GAP,
+      lift: TOUCH_BOTTOM_RESERVE,
+      top: TOUCH_TOP_RESERVE.left,
+    };
+  const phone = stage === 'phone';
+  const [w, h] = phone ? [844, 390] : [1180, 820]; // the approved pictures
+  const fit = Math.max(phone ? 0.74 : 0.8, Math.min(1.15, vp.w / w, vp.h / h));
+  const k = fit * scale;
+  const secondary = Math.max(TOUCH_MIN_TARGET, (phone ? 60 : 72) * k);
+  return {
+    stage,
+    joy: (phone ? 130 : 160) * k,
+    primary: Math.max(secondary, (phone ? 92 : 104) * k),
+    secondary,
+    edge: TOUCH_EDGE,
+    lift: phone ? TOUCH_EDGE : 144 * fit,
+    top: phone ? 68 : 112,
+  };
+}
+
+/** the one gap of the phone pages: to the edges, and between two buttons in a row */
+const TOUCH_EDGE = 12;
+
+/**
+ * The cells of a SIDEWAYS screen, nearest the thumb first. A phone's left thumb has a column beside its
+ * stick (the score is above it); everywhere else the row above the stick comes first.
+ */
+function sidewaysCells(side: 'left' | 'right', size: number, vp: Viewport, m: PadMetrics, stick: PlacedControl): PlacedControl[] {
+  const r = size / 2;
+  const pitch = size + TOUCH_EDGE;
+  const phone = m.stage === 'phone';
+  const notch = (side === 'left' ? vp.l : vp.r) ?? 0;
+  const edge = Math.max(TOUCH_EDGE, notch);
+  const out: PlacedControl[] = [];
+  const put = (off: number, y: number): void => {
+    const x = side === 'right' ? vp.w - off : off;
+    if (off + r > vp.w * 0.45 || y - r < m.top || y + r > vp.h - TOUCH_GAP) return;
+    // the phone's corners: the score on the left, the hopper card and the notes on the right
+    if (phone && side === 'left' && off - r < edge + PHONE_SCORE.w + 4 && y - r < PHONE_SCORE.bottom + 4) return;
+    if (phone && side === 'right' && ((off - r < edge + 60 && y - r < 132) || y - r < 100)) return;
+    const c = { x, y, size };
+    if (!overlaps(c, stick)) out.push(c);
+  };
+  const stickTop = stick.y - stick.size / 2;
+  const above = (rows: number, from = 0): void => {
+    for (let row = from; row < rows; row++) {
+      const y = stickTop - (phone ? TOUCH_GAP : TOUCH_EDGE) - r - row * pitch;
+      put(edge + r, y);
+      // past SHOOT, which is wider than the rest
+      const next = edge + (side === 'right' ? m.primary : size) + TOUCH_EDGE + r;
+      put(next, y);
+      // a tablet's left thumb gets two and then the row above, as approved
+      if (phone || side === 'right') put(next + pitch, y);
+    }
+  };
+  const beside = (): void => {
+    let off = TOUCH_EDGE + m.joy + TOUCH_EDGE + r;
+    // the notch pushes the score inward, and the whole column with it, so it stays one line
+    if (phone && side === 'left' && notch > TOUCH_EDGE) off = Math.max(off, notch + PHONE_SCORE.w + TOUCH_GAP + r);
+    for (let col = 0; col < 3; col++) {
+      for (let y = stick.y + stick.size / 2 - r; y - r >= m.top; y -= pitch) put(off + col * pitch, y);
+    }
+  };
+  if (phone && side === 'left') {
+    beside();
+    above(3);
+  } else {
+    above(phone ? 1 : 3);
+    beside();
+    above(4, phone ? 1 : 3);
+  }
+  return out;
 }
 
 /** a placed control: CENTRE in px, and the diameter of its circle */
@@ -436,12 +546,12 @@ const overlaps = (a: PlacedControl, b: PlacedControl): boolean =>
   Math.hypot(a.x - b.x, a.y - b.y) < (a.size + b.size) / 2 + TOUCH_GAP;
 
 /** keep the whole circle on screen, clear of the top strip */
-function clampOn(c: PlacedControl, vp: Viewport): PlacedControl {
+function clampOn(c: PlacedControl, vp: Viewport, top: number = TOUCH_TOP_RESERVE.left): PlacedControl {
   const r = c.size / 2;
   return {
     size: c.size,
     x: Math.max(r + TOUCH_GAP, Math.min(vp.w - r - TOUCH_GAP, c.x)),
-    y: Math.max(TOUCH_TOP_RESERVE.left + r, Math.min(vp.h - TOUCH_BOTTOM_RESERVE - r, c.y)),
+    y: Math.max(top + r, Math.min(vp.h - TOUCH_BOTTOM_RESERVE - r, c.y)),
   };
 }
 
@@ -499,37 +609,24 @@ export function packTouchControls(
   layout: MobileLayout,
   vp: Viewport,
 ): PackedTouchControls {
-  const scale = layout.scale;
-  const joy = TOUCH_JOY_R * 2 * scale;
+  const m = padMetrics(vp, layout.scale);
+  const joy = m.joy;
   // the sticks: the stored fraction once dragged, otherwise the bottom corners, which is where
   // a thumb already is. Clamped either way — a landscape-tuned fraction put the default drive
   // base's left edge off a portrait screen.
   const corner = (side: 'left' | 'right'): PlacedControl => ({
     size: joy,
-    x: side === 'left' ? joy / 2 + TOUCH_GAP : vp.w - joy / 2 - TOUCH_GAP,
-    y: vp.h - TOUCH_BOTTOM_RESERVE - joy / 2,
+    x: side === 'left' ? joy / 2 + m.edge : vp.w - joy / 2 - m.edge,
+    y: vp.h - m.lift - joy / 2,
   });
-  const drive = clampOn(moved(layout, 'drive') ? { ...px(layout.drive, vp), size: joy } : corner('left'), vp);
-  const turn = clampOn(moved(layout, 'turn') ? { ...px(layout.turn, vp), size: joy } : corner('right'), vp);
+  const drive = clampOn(moved(layout, 'drive') ? { ...px(layout.drive, vp), size: joy } : corner('left'), vp, m.top);
+  const turn = clampOn(moved(layout, 'turn') ? { ...px(layout.turn, vp), size: joy } : corner('right'), vp, m.top);
 
-  /**
-   * ⚠️ IN LANDSCAPE THE HUD IS IN THE GUTTERS, WHICH IS WHERE THE THUMBS ARE.
-   *
-   * `styles.css`'s `(orientation: landscape) and (pointer: coarse)` block moves the score bar
-   * into the LEFT gutter as a vertical stack and the breakdown chips into the RIGHT one, both
-   * centred on the height — the field is square, so those columns are the only spare room and
-   * the chrome above and below it moves there. A button packed into the same cell sits on the
-   * score, which is the one read-out a driver glances at without looking away from the robot.
-   * Two obstacles, sized to those two blocks (a ~72 px stack and a 120 px chip column).
-   */
-  const gutters: PlacedControl[] =
-    vp.w > vp.h
-      ? [
-          { x: TOUCH_GAP + 36, y: vp.h / 2, size: 150 },
-          { x: vp.w - TOUCH_GAP - 60, y: vp.h / 2, size: 150 },
-        ]
-      : [];
-  const taken: PlacedControl[] = [drive, turn, ...gutters];
+  const cells = (side: 'left' | 'right', size: number): PlacedControl[] => {
+    const stick = side === 'left' ? drive : turn;
+    return m.stage ? sidewaysCells(side, size, vp, m, stick) : candidates(side, size, vp, stick);
+  };
+  const taken: PlacedControl[] = [drive, turn];
   const out: PlacedTouchButton[] = [];
   const auto: TouchButton[] = [];
 
@@ -537,15 +634,18 @@ export function packTouchControls(
   // obstacle for pass 2. Doing it in this order is what stops an arranged button landing on a
   // placed one, whichever way round the two appear in the list.
   for (const b of buttons) {
-    const size = (b.primary ? TOUCH_BTN_PRIMARY : TOUCH_BTN_SECONDARY) * scale;
+    const size = b.primary ? m.primary : m.secondary;
     if (b.slot && moved(layout, b.slot)) {
-      const p = clampOn({ ...px(layout[b.slot], vp), size }, vp);
+      const p = clampOn({ ...px(layout[b.slot], vp), size }, vp, m.top);
       taken.push(p);
       out.push({ ...p, button: b, stored: true });
     } else {
       auto.push(b);
     }
   }
+
+  // a phone's left column reads PARK then FLIP going up, as approved
+  if (m.stage === 'phone') auto.sort((a, b) => Number(a.action === 'flipFront') - Number(b.action === 'flipFront'));
 
   // PASS 2 — the rest climb their own thumb's columns. A side with no room left falls back to
   // the other one before it gives up, so a short landscape phone stacks rather than drops: a
@@ -555,7 +655,7 @@ export function packTouchControls(
   // still under the thumb. The old last resort was the middle of the screen, which on a field
   // is on top of the robot.
   for (const b of auto) {
-    const full = (b.primary ? TOUCH_BTN_PRIMARY : TOUCH_BTN_SECONDARY) * scale;
+    const full = b.primary ? m.primary : m.secondary;
     const other = b.side === 'left' ? 'right' : 'left';
     let p: PlacedControl | undefined;
     // ⚠️ 82 → 64 → 44, NOT 82 → 44. The ladder used to drop the primary straight to the floor,
@@ -563,13 +663,13 @@ export function packTouchControls(
     // sideways is 667 — rendered SHOOT, the button pressed most, at 29% of its intended area
     // and as the SMALLEST circle on a pad whose secondaries were all 64. A 64 px cell fits
     // wherever a secondary fits, so the middle rung is the one that almost always lands.
-    const sizes = [...new Set([TOUCH_BTN_PRIMARY * scale, TOUCH_BTN_SECONDARY * scale, TOUCH_MIN_TARGET])].filter(
+    const sizes = [...new Set([m.primary, m.secondary, TOUCH_MIN_TARGET])].filter(
       (s) => s <= full && s >= TOUCH_MIN_TARGET,
     );
     for (const size of sizes.length ? sizes : [full]) {
       const cands = [
-        ...candidates(b.side, size, vp, b.side === 'left' ? drive : turn),
-        ...candidates(other, size, vp, other === 'left' ? drive : turn),
+        ...cells(b.side, size),
+        ...cells(other, size),
       ];
       p = cands.find((c) => !taken.some((t) => overlaps(c, t)));
       if (p) break;

@@ -214,6 +214,19 @@
   stroke-width: 4;
 }
 
+/* THE NOTCH, on the side it is really on. iOS reports its inset on both sides, so `device.ts` says which
+   (`data-notch`); Android's own numbers are already one-sided. The touch pad reads these too. */
+:root {
+  --ph-notch-l: env(safe-area-inset-left, 0px);
+  --ph-notch-r: env(safe-area-inset-right, 0px);
+}
+:root[data-notch='left'] {
+  --ph-notch-r: 0px;
+}
+:root[data-notch='right'] {
+  --ph-notch-l: 0px;
+}
+
 /* ---- A PHONE'S PLAY, HELD SIDEWAYS (`ModeSelect.tsx`) ---------------------------------------
    The robot fills the screen (`.ph-stage`) and everything else floats on it, 12px from every edge.
    The left corners ignore the notch, which covers only the middle of its side; the card on the
@@ -236,16 +249,13 @@
 }
 .ph-play,
 .ph-stage {
-  --ph-right: max(var(--ds-s-3), env(safe-area-inset-right));
+  --ph-right: max(var(--ds-s-3), var(--ph-notch-r));
   --ph-side: min(328px, 54vw);
 }
 .ph-play {
   position: fixed;
   inset: 0;
   font-family: var(--ds-font-ui);
-}
-:root[data-notch-left] :is(.ph-play, .ph-stage) {
-  --ph-right: var(--ds-s-3);
 }
 /* the drag surface for the orbit. Its padding clears the corner buttons for a 2D game's robot card */
 .ph-play-view {
@@ -365,4 +375,178 @@
 }
 .ph-play-side .ds-tile .d {
   margin: 0;
+}
+
+/* ---- A PHONE'S MATCH, HELD SIDEWAYS (`GameView.tsx`, `touchStage`) ---------------------------
+   Approved from pictures (owner, 2026-12-26). The field is as tall as the screen, and the HUD stands in
+   the gutters: the menu and the sponsor top left over the score, the hopper card top right with the
+   notes beside it. The thumb controls are placed by `mobileActions.ts`, which knows where these end:
+   move one and move its number there (`PHONE_SCORE`, and the corners in `sidewaysCells`). */
+.ph-match,
+.tb-match {
+  --ph-l: max(var(--ds-s-3), var(--ph-notch-l));
+  --ph-r: max(var(--ds-s-3), var(--ph-notch-r));
+  --hud-bottom: var(--ds-s-1);
+}
+.ph-match .game-buttons {
+  top: var(--ds-s-3);
+  left: var(--ds-s-3);
+  flex-direction: row;
+}
+.ph-match .ph-menu {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ph-match .sponsor-chip {
+  box-sizing: border-box;
+  height: 44px;
+}
+/* trimmed to end before a full-height field starts */
+.ph-match .sponsor-pre {
+  letter-spacing: 0;
+}
+.ph-match .sponsor-logo {
+  width: auto;
+  height: 18px;
+}
+.ph-match .hud .scorebar {
+  top: 68px;
+  left: var(--ph-l);
+  width: 118px;
+}
+.ph-match .scorebar :is(.score-panel, .timer-panel) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 43px;
+}
+/* the card is the desktop's own, a step up from the compact one, on the 12px edge */
+.ph-match .hud .status-wrap {
+  top: var(--ds-s-3);
+  right: var(--ph-r);
+  max-width: none;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-wrap: nowrap;
+}
+.ph-match .robot-status {
+  zoom: 1.18;
+}
+/* the 2D games' cards are wider */
+.ph-match:has(.dec-hud-left) {
+  --ph-card: 85px;
+}
+.ph-match:has(.cr-hud-left) {
+  --ph-card: 77px;
+}
+.tb-match:has(.dec-hud-left) {
+  --ph-card: 121px;
+}
+.tb-match:has(.cr-hud-left) {
+  --ph-card: 111px;
+}
+.ph-match .perf-hud {
+  position: absolute;
+  top: 144px;
+  right: 108px;
+}
+/* the notes, left of the card; the marks that come and go (reversed, a referee's card) under them */
+.ph-match .hud .breakdown-row {
+  top: var(--ds-s-3);
+  right: calc(var(--ph-r) + var(--ph-card, 52px) + var(--ds-s-3));
+  transform: none;
+  min-width: 0;
+}
+.ph-match .hud :is(.sub-hud, .card-signal) {
+  position: absolute;
+  top: 116px;
+  right: 64px;
+}
+.ph-match .hud .card-signal {
+  top: 84px;
+}
+/* the tutorial's card and the layout bar: across the top between the sponsor and the hopper card, off
+   the robot and both thumbs */
+.ph-match .ds-tut,
+.ph-match .mobile-edit-bar {
+  top: var(--ds-s-3);
+  bottom: auto;
+  left: 254px;
+  right: calc(var(--ph-r) + var(--ph-card, 52px) + var(--ds-s-3));
+  transform: none;
+  max-width: none;
+}
+.ph-match .meb-hint {
+  flex: 1;
+  max-width: none;
+}
+/* what just happened, top centre, where neither thumb is */
+.ph-match .eventlog {
+  top: var(--ds-s-3);
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+}
+/* the phone's menu: one column of full-width buttons */
+.ph-menu-list {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--ds-s-3);
+}
+.ph-menu-list button {
+  min-height: 44px;
+}
+
+/* ---- A TABLET'S MATCH, HELD SIDEWAYS: the score across the top, the rest a size up ------------ */
+.tb-match .game-buttons {
+  top: var(--ds-s-3);
+  left: var(--ds-s-3);
+  flex-flow: row wrap;
+  max-width: 220px;
+}
+.tb-match .game-btn {
+  min-height: 44px;
+}
+.tb-match .hud .scorebar {
+  top: var(--ds-s-3);
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: row;
+  width: min(548px, 46vw);
+  height: 85px;
+}
+.tb-match .scorebar :is(.score-panel, .timer-panel) {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.tb-match .hud .scorebar .panel-score,
+.tb-match .hud .scorebar .timer-time {
+  font-size: 40px;
+}
+.tb-match .hud .status-wrap {
+  top: var(--ds-s-3);
+  right: var(--ds-s-3);
+  max-width: none;
+  flex-flow: column nowrap;
+  align-items: flex-end;
+}
+.tb-match .robot-status {
+  zoom: 1.7;
+}
+.tb-match .hud .breakdown-row {
+  top: var(--ds-s-3);
+  right: calc(var(--ds-s-3) + var(--ph-card, 73px) + var(--ds-s-3));
+  transform: none;
+  min-width: 0;
+}
+.tb-match .breakdown-row > span {
+  font-size: var(--ds-t-md);
+}
+.tb-match .eventlog {
+  top: 116px;
+  left: var(--ds-s-3);
 }

@@ -154,7 +154,7 @@ export function initTouchDevice(): void {
   // an edge with nothing on it; `phone.css` keeps a panel clear of the right edge unless it is on the left
   const stamp = (): void => {
     const angle = screen.orientation?.angle ?? (window as { orientation?: number }).orientation;
-    document.documentElement.toggleAttribute('data-notch-left', deviceOs() === 'ios' && angle === 90);
+    if (deviceOs() === 'ios') document.documentElement.dataset.notch = angle === 90 ? 'left' : 'right';
   };
   stamp();
   watch(stamp);

@@ -424,8 +424,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-stage` | src/ui/phone.css:221 | 9 |
-| `.ds-stage-2d` | src/ui/phone.css:226 | 2 |
+| `.ds-stage` | src/ui/phone.css:234 | 9 |
+| `.ds-stage-2d` | src/ui/phone.css:239 | 2 |
 | `.ds-stage-3d` | src/ui/shell.css:10818 | 1 |
 | `.ds-stage-veil` | src/ui/shell.css:10841 | 1 |
 | `.ds-stage-wait` | src/ui/shell.css:10855 | 1 |
@@ -480,10 +480,10 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-play-group` | src/ui/phone.css:341 | 2 |
-| `.ds-play-head` | src/ui/phone.css:344 | 2 |
+| `.ds-play-group` | src/ui/phone.css:351 | 2 |
+| `.ds-play-head` | src/ui/phone.css:354 | 2 |
 | `.ds-play-modes` | src/ui/shell.css:11340 | 1 |
-| `.ds-play-tiles` | src/ui/phone.css:341 | 2 |
+| `.ds-play-tiles` | src/ui/phone.css:351 | 2 |
 
 ## `ds-report` — 4
 
@@ -648,7 +648,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-dialog-actions` | src/ui/shell.css:7445 | 13 |
-| `.ds-dialog-title` | src/ui/room.css:456 | 14 |
+| `.ds-dialog-title` | src/ui/room.css:456 | 15 |
 
 ## `ds-field` — 2
 
@@ -1207,7 +1207,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-tile` | src/ui/phone.css:350 | 1 |
+| `.ds-tile` | src/ui/phone.css:360 | 1 |
 
 ## `ds-tiles` — 1
 

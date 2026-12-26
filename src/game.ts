@@ -58,7 +58,7 @@ import { markTutorialSeen } from './tutorial/flag';
 import type { TutorialHintCtx, TutorialSpec, TutorialView } from './tutorial/types';
 import type { GameModule } from './games';
 import type { GameScene, SceneCamera, SceneFrame, SceneInsets } from './games/module';
-import { getViewPref, subscribeViewPref } from './games/biobuzz/graphics/store';
+import { getCameraPref, getViewPref, subscribeViewPref } from './games/biobuzz/graphics/store';
 import { initPhysics3d, physics3dReady, physics3dImpl, disposePhysics3dFor } from './games/biobuzz/sim3d/engine';
 import { PREDICT_FULL_BUDGET_MS, PREDICT_WORLD_BUDGET_MS } from './games/biobuzz/config';
 import { biobuzzPhysics } from './games/biobuzz/state';
@@ -936,6 +936,8 @@ export class GameController {
    * fresh `MediaQueryList` up to 144 times a second (`useCoarsePointer`'s complaint about
    * the old per-render `matchMedia()` calls, at render-loop frequency instead of 10 Hz). */
   private mqCoarse: MediaQueryList | null = null;
+  /** the 2D view follows the robot (read at each fit: it is a setting, never changed mid-match) */
+  private followView = false;
 
   // ------------------------------------------------------------ HUD-SAFE CAMERA FRAMING --
   //
@@ -1475,6 +1477,7 @@ export class GameController {
 
   private onResize = (): void => {
     this.renderer.camera.configure(this.canvas, this.viewAlliance(), this.mod.bounds);
+    this.followView = !!this.mqCoarse?.matches && getCameraPref() === 'chase';
     this.hudInsetsDirty = true;
     this.hudInsetsEpoch = null; // a new viewport is a new layout — see `refreshHudInsets`
     this.heldRedraws = 2;
@@ -1526,7 +1529,8 @@ export class GameController {
     const ins = this.hudInsets;
     const host = this.sceneHost ?? this.canvas;
     const root = this.hudHost;
-    if (!root) {
+    // a phone's HUD stands in the gutters and floats on the scene: the field is centred, full height
+    if (!root || root.classList.contains('ph-match')) {
       ins.top = ins.right = ins.bottom = ins.left = 0;
       this.hudInsetsDirty = false;
       return;
@@ -2107,6 +2111,9 @@ export class GameController {
       : this.scene
         ? drawAtAlpha(this.tickPoses, this.world, clamp(this.acc / C.SIM_DT, 0, 1))
         : this.world;
+    // MATCH VIEW on a touch screen, for the 2D games too: the 3D scene reads the same pick itself
+    const mine = !this.scene && !this.spectator && this.followView ? world.robots.find((r) => r.id === this.localRobotId) : null;
+    this.renderer.camera.follow(mine?.pos ?? null);
     // the DRAW half of the read-out's split (the sim half is timed in `frameLogic`) — the 3D
     // pass, if there is one, plus the 2D pass that always runs.
     const drawT0 = performance.now();

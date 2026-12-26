@@ -56,6 +56,7 @@ import { StickCapture, type PadStickMap } from '../input/padAxes';
 import type { GameId } from '../games/types';
 import { seasonFor } from '../seasons';
 import { visibleSeasons } from '../seasonVisibility';
+import { getCameraPref, setCameraPref, subscribeCameraPref } from '../games/biobuzz/graphics/store';
 import { OptRow, ToggleRow } from './OptRow';
 import { rangeFill } from './rangeFill';
 import { useCoarsePointer } from './useCoarsePointer';
@@ -213,6 +214,8 @@ function PadSlider({
 export function ControlsSection({ bindings, onChange, onEditTouchControls, onTutorial, activeGame }: Props) {
   const [scope, setScope] = useState<Scope>('all');
   const coarse = useCoarsePointer();
+  const [camera, setCamera] = useState(getCameraPref);
+  useEffect(() => subscribeCameraPref(setCamera), []);
   const [capture, setCapture] = useState<Capture | null>(null);
   /** a confirmation, a refused bind, or what a main edit took from a row this scope does not
    *  show — shown IN PLACE OF the title of the card the edit was made in, so it costs no line of
@@ -1017,13 +1020,28 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
      only way back in for a player who skipped the Modes page's first-run card. */
   const startPanel = (
     <section className="ds-panel">
-      <div className="ds-panel-body">
+      <div className={`ds-panel-body${coarse ? ' stack' : ''}`}>
         <div className="ds-ctl-row">
           <h2 className="ds-panel-title">Touch controls</h2>
           <button className="ds-btn small" onClick={onEditTouchControls}>
             Customize
           </button>
         </div>
+        {/* MATCH VIEW (owner, 2026-12: both views, chosen in settings, never a button in the match). It is
+            the Camera pick under Graphics, in the two answers a touch screen needs, and it covers the
+            2D games as well */}
+        {coarse && (
+          <OptRow
+            label="Match view"
+            value={camera === 'chase' ? 'chase' : 'auto'}
+            cols="two"
+            onPick={setCameraPref}
+            options={[
+              { v: 'auto' as const, t: 'Whole field' },
+              { v: 'chase' as const, t: 'Follow robot' },
+            ]}
+          />
+        )}
         {onTutorial && (
           <div className="ds-ctl-row">
             <h2 className="ds-panel-title">{`${seasonFor(activeGame).name} tutorial`}</h2>

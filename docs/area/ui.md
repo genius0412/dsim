@@ -1460,8 +1460,20 @@ The decisions are pure functions checked in smoke.
     its own wheel.
   - The camera frames the robot in `.ph-play-view` plus `PHONE_UNDER` (`insetsFor`), which keeps it large
     with its intake clear of the card.
-  - ⚠️ iOS reports the notch's inset on BOTH sides. `data-notch-left` (`device.ts`) says when the right
-    edge is free. The left corners ignore the notch, which covers only the middle of its side.
+  - ⚠️ iOS reports the notch's inset on BOTH sides. `data-notch` (`device.ts`) says which side it is on,
+    and `phone.css` turns that into `--ph-notch-l` / `--ph-notch-r`: use those, never `env()` itself. The
+    corners ignore the notch, which covers only the middle of its side.
+- **A SIDEWAYS MATCH is `.ph-match` or `.tb-match` on `.game-root`** (`touchStage`, `mobileActions.ts`: by
+  the screen's shape and height, under 600 is a phone). The owner approved both from pictures and smoke
+  pins the two pads to the pixel at 844x390 and 1180x820.
+  - `packTouchControls` places the sticks and buttons, `phone.css` everything else, and each knows where
+    the other ends. Move the score, the hopper card or the notes and move `PHONE_SCORE` or the corner
+    numbers in `sidewaysCells` too. A position the player dragged still wins.
+  - A phone's one top button opens a menu holding Reset, so a thumb never restarts a run by accident.
+    `actions` in `GameView` is the one list both layouts draw.
+  - **No view button and no frame rate over the field.** Match view (whole field, or follow the robot) is
+    in Controls and is the Camera pick (`auto` / `chase`); the 2D games follow through `Camera.follow`,
+    which stops near the field's edge. The performance read-out is off on touch until it is turned on.
 
 ## Shared primitives, touch and phone layout (design review 2026-09-22)
 

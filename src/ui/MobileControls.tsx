@@ -3,16 +3,15 @@ import type { HudSnapshot } from '../game';
 import type { InputManager } from '../input/input';
 import type { MobileLayout, RobotSpec } from '../types';
 import {
-  TOUCH_JOY_MAX_RADIUS,
   packTouchControls,
   touchLiveOf,
   touchReady,
   visibleTouchButtons,
   type PlacedTouchButton,
   type TouchButton,
+  type Viewport,
 } from './mobileActions';
-import { getViewPref, subscribeViewPref } from '../games/biobuzz/graphics/store';
-import { installViewKey, toggleViewPref } from '../games/biobuzz/graphics/viewKey';
+import { installViewKey } from '../games/biobuzz/graphics/viewKey';
 
 type Which = 'drive' | 'turn';
 interface StickRT {
@@ -28,13 +27,16 @@ const idleStick = (): StickRT => ({ active: false, touchId: null, bx: 0, by: 0, 
 /** viewport size, re-read on resize + orientation change. The pad arranges itself against it
  *  (`packTouchControls`), so a rotation re-lays the whole thing out rather than reinterpreting
  *  a fraction that was only ever right one way up. */
-function useViewport(): { w: number; h: number } {
-  const [vp, setVp] = useState(() => ({
-    w: typeof window !== 'undefined' ? window.innerWidth : 800,
-    h: typeof window !== 'undefined' ? window.innerHeight : 600,
-  }));
+export function useViewport(): Viewport {
+  const read = (): Viewport => {
+    // the notch, on the side it is really on (`phone.css`, `data-notch`)
+    const css = getComputedStyle(document.documentElement);
+    const side = (k: string): number => parseFloat(css.getPropertyValue(k)) || 0;
+    return { w: window.innerWidth, h: window.innerHeight, l: side('--ph-notch-l'), r: side('--ph-notch-r') };
+  };
+  const [vp, setVp] = useState(read);
   useEffect(() => {
-    const on = (): void => setVp({ w: window.innerWidth, h: window.innerHeight });
+    const on = (): void => setVp(read());
     window.addEventListener('resize', on);
     window.addEventListener('orientationchange', on);
     return () => {
@@ -190,33 +192,11 @@ export function MobileControls({
   onLayoutChange?: (l: MobileLayout) => void;
 }) {
   const vp = useViewport();
-  const scale = layout.scale;
-
-  /**
-   * THE 2D ⇄ 3D TOGGLE (plan-3d.md §4.3: "a `view` key in `MobileLayout`").
-   *
-   * A phone has no `t` key, so the touch layer needs a control of its own — and this is the one
-   * surface where the 3D view's default camera is already the overhead shot
-   * (`GameController.sceneCameraFor` returns `'overhead'` on a coarse pointer), so switching is
-   * a genuine choice between two readable pictures rather than a downgrade.
-   *
-   * It is NOT part of the draggable `MobileLayout`, deliberately: a layout key would mean a new
-   * field in `src/types.ts` and a settings migration, on another lane's files, for a button that
-   * is pressed twice a session. It is pinned to the top strip instead — the band `onTouchStart`
-   * already refuses to start a drive stick in ("leave the top strip for chips / menu"), so it
-   * cannot be hit by a thumb reaching for the joystick.
-   *
-   * Hidden while EDITING the layout: everything else on that screen is draggable and a fixed
-   * control among them reads as one that will not move.
-   */
-  const [view, setView] = useState(() => getViewPref());
-  useEffect(() => subscribeViewPref(setView), []);
   // the key is reference-counted, so holding it here costs nothing on a device that has no
   // keyboard and works immediately on one that does (a tablet with a case, a Chromebook in
   // tablet mode) without waiting on a mount somewhere else
   useEffect(() => installViewKey(), []);
   const game = hud?.game ?? 'decode';
-  const showView = !editing && game === 'biobuzz';
 
   // live-editable working copy while in edit mode (persist on release)
   const [edit, setEdit] = useState<MobileLayout>(layout);
@@ -228,8 +208,6 @@ export function MobileControls({
   // joystick runtime lives in a ref (touch matching) + a force-render tick
   const sticks = useRef<{ drive: StickRT; turn: StickRT }>({ drive: idleStick(), turn: idleStick() });
   const [, force] = useReducer((n: number) => n + 1, 0);
-
-  const maxR = TOUCH_JOY_MAX_RADIUS * scale;
 
   // WHICH BUTTONS, AND WHERE. Both are derived — the set from `ACTION_GAMES` through the game's
   // own table, the arrangement from the live viewport — so a season that adds an action cannot
@@ -245,6 +223,8 @@ export function MobileControls({
       })
     : [];
   const packed = packTouchControls(buttons, L, vp);
+  /** how far a finger pushes a stick for full power: just inside its ring */
+  const maxR = packed.drive.size * 0.45;
   // laying the pad out is not driving it: every button that exists is drawn live there
   const live = hud && !editing ? touchLiveOf(hud) : null;
 
@@ -397,16 +377,6 @@ export function MobileControls({
           so the canvas keeps its drag, and anything in it that is meant to be pressed has to
           re-enable them ON ITSELF (docs/area/ui.md). `.mobile-btn` does. */}
       <div className="mobile-overlay">
-        {showView && (
-          <button
-            className="game-btn mobile-view-btn"
-            data-hud-band
-            onClick={toggleViewPref}
-            aria-pressed={view === '3d'}
-          >
-            {view === '3d' ? '3D' : '2D'}
-          </button>
-        )}
         {joystick('drive')}
         {joystick('turn')}
         {packed.buttons.map(renderButton)}

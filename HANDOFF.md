@@ -1,14 +1,15 @@
-# HANDOFF: 2026-12-26 (phones and tablets: save screen, turn screens, zoom lock, phone Play)
+# HANDOFF: 2026-12-26 (phones and tablets: save screen, turn screens, zoom lock, phone Play, the sideways match)
 
-**On `feat/mobile-landscape` (off alpha), NOT merged, not deployed. CLIENT ONLY.** Do not merge it to alpha until the phone pages below are built: the match and the menus are still laid out for a desktop. Rules in `docs/area/ui.md`, "PHONES AND TABLETS".
+**On `feat/mobile-landscape` (off alpha), NOT merged, not deployed. CLIENT ONLY.** Do not merge it to alpha until the phone pages below are built: the menus are still laid out for a desktop. Rules in `docs/area/ui.md`, "PHONES AND TABLETS".
 
-- **Owner approved every main page from mockups** (Home, Play, Configure, Controls, builder, records, profile, room, results, matchmaking, match, first-time setup, sign-in). Built so far: the save and turn screens, and Play.
+- **Owner approved every main page from mockups** (Home, Play, Configure, Controls, builder, records, profile, room, results, matchmaking, match, first-time setup, sign-in). Built so far: the save and turn screens, Play, and the match.
 - **Built:** a phone or tablet browser must save DSIM to the home screen first; matches ask to be held sideways, a phone's menus upright; no pinch zoom on a touch device.
 - **Phone Play:** its own layout of the same parts (`if (phone)` in `ModeSelect.tsx`), 12px from everything, no scrolling from 568x320 up. BIOBUZZ is 3D on every phone now. New robot and Import are not on it; they belong to the phone builder. Popups over it are still the desktop ones.
+- **Sideways match, phone and tablet:** the approved layouts (`touchStage`, `packTouchControls`, `.ph-match` / `.tb-match`). A phone keeps Reset and Leave behind one menu button. Match view (whole field or follow the robot) is a setting under Controls, in all three games; the 2D/3D button is gone and the performance read-out is off on touch until turned on. The thumb swap is not built: it goes with the Controls page.
 - **Checked** in hidden windows imitating an iPhone and an iPad: both screens, turning mid-match and back, a finished match's results both ways up, leaving the privacy page. Desktop is unchanged.
 - **Not checked:** a real phone. Before release: Google sign-in from the saved iPhone app, and Android's install box and self-turning.
 - **Red on this Windows PC, not from this branch:** `importer fold: parts deployed at both ends are two folds` in `npm test` (importer code is identical to alpha), and `bundleaudit` asks to lower `autos` only because Zenith is not installed.
-- **Next:** the pages one at a time, shown to the owner each time. The match is next. The robot builder joins `turnFor` as sideways when its page is built; "Match found" goes on the turn screen with matchmaking; new phone panels go in `STAGE_UI` (`shellWatch.ts`).
+- **Next:** the pages one at a time, shown to the owner each time. Home is next. The robot builder joins `turnFor` as sideways when its page is built; "Match found" goes on the turn screen with matchmaking; new phone panels go in `STAGE_UI` (`shellWatch.ts`).
 
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 

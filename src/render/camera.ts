@@ -14,6 +14,9 @@ const DECODE_BOUNDS: FieldBounds = { halfX: FIELD_HALF, halfY: FIELD_HALF, viewM
 const HUD_TOP = 56;
 const HUD_BOTTOM = 96;
 
+/** how much closer the follow view is than the whole field: about a third of the field on a phone */
+const FOLLOW_ZOOM = 2;
+
 export class Camera {
   w = 0; // CSS pixels
   h = 0;
@@ -57,12 +60,45 @@ export class Camera {
     // so fitting it to the height leaves ~250px of dead space on each side. The HUD
     // moves into those gutters (see the landscape block in styles.css) and the field
     // takes the full height — worth ~15% more field per side, ~30% more area.
-    const topBand = compact ? (landscape ? 4 : 6) : HUD_TOP;
+    // A TABLET has the height for its score across the top (`touchStage`, `phone.css`).
+    const tablet = coarse && landscape && this.h >= 600;
+    const topBand = tablet ? 108 : compact ? (landscape ? 4 : 6) : HUD_TOP;
     const bottomBand = compact ? (landscape ? 4 : 72) : HUD_BOTTOM;
     const usableH = Math.max(this.h - topBand - bottomBand, 100);
     this.scale = Math.min(this.w / spanW, usableH / spanH);
     this.cx = this.w / 2;
     this.cy = topBand + usableH / 2;
+    this.top = topBand;
+    this.half = Math.max(bounds.halfX, bounds.halfY);
+    this.whole = { scale: this.scale, cx: this.cx, cy: this.cy };
+  }
+
+  /** the band kept for the HUD at the top, in px */
+  private top = 0;
+  /** the field's half size, in inches */
+  private half = 0;
+  private whole = { scale: 1, cx: 0, cy: 0 };
+
+  /** FOLLOW A ROBOT, closer in, or show the whole field (null). Called every frame, over `configure`'s
+   *  own fit; the view never turns, so the sticks mean the same in both. */
+  follow(p: Vec2 | null): void {
+    this.scale = this.whole.scale * (p ? FOLLOW_ZOOM : 1);
+    if (!p) {
+      this.cx = this.whole.cx;
+      this.cy = this.whole.cy;
+      return;
+    }
+    // Up and down it may show as much floor as the HUD at the top covers.
+    // ⚠️ IT STOPS NEAR THE FIELD'S EDGE, or a robot at the wall is watched beside half a screen of
+    // nothing. Sideways it may go a fifth of the screen past, so the robot stays clear of the sticks.
+    const r = rot(p, this.viewAngle);
+    const edge = this.half * this.scale;
+    const stop = (v: number, view: number, past: number): number => {
+      const most = Math.max(0, edge + past - view / 2);
+      return Math.max(-most, Math.min(most, v * this.scale));
+    };
+    this.cx = this.w / 2 - stop(r.x, this.w, this.w * 0.2);
+    this.cy = this.h / 2 + stop(r.y, this.h, this.top + 8);
   }
 
   /** set the canvas transform so draw calls use field inches */
