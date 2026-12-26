@@ -698,7 +698,7 @@ export function GraphicsSection() {
                 v: '3d' as const,
                 t: '3D',
                 // the player's own bind (Controls ▸ BIOBUZZ ▸ 3D view), not a literal T
-                d: viewKeyName('viewToggle')
+                d: touch ? 'BIOBUZZ only' : viewKeyName('viewToggle')
                   ? `BIOBUZZ only. Press ${viewKeyName('viewToggle')} in a match to switch`
                   : 'BIOBUZZ only. Bind a key under Controls to switch in a match',
               },

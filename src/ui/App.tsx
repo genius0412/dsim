@@ -317,7 +317,8 @@ function screenSuffix(screen: Screen, a: RouteArgs): string {
     case 'modes':
       return '/modes';
     case 'configure':
-      return `/configure/${isConfigureSection(a.sub) ? a.sub : 'robot'}`;
+      // `menu` is a phone's list of the sections; anywhere else it opens Robot
+      return `/configure/${isConfigureSection(a.sub) || a.sub === 'menu' ? a.sub : 'robot'}`;
     case 'robotimport':
       return `/configure/robot/import${a.sub ? `/${a.sub}` : ''}`;
     case 'records':
@@ -917,7 +918,7 @@ export function App() {
   /** the rail and the home menu. PROFILE lands on its Appearance page — the "profile" half of
    *  the destination (`ProfileTabs`); the rest map one to one. */
   const goNav = (n: ShellNav): void =>
-    n === 'profile' ? navigate('account', { sub: 'appearance' }) : navigate(screenForNav(n));
+    n === 'profile' ? navigate('account', { sub: 'appearance' }) : navigate(screenForNav(n), n === 'configure' && phonePages ? { sub: 'menu' } : {});
   const profileTab = (t: ProfileTab): void => navigate('account', t === 'appearance' ? { sub: 'appearance' } : {});
   /** open a replay. `matchId` is passed only from the admin panel, where the match behind the
    *  replay is known and a moderator may need to correct what it scored. */
@@ -985,6 +986,8 @@ export function App() {
    * code) read `discordGroupId`, and they degrade to "no party" rather than to "not embedded".
    */
   const inActivity = useMemo(() => inDiscordActivity(), []);
+  /** this device has the phone's own menu pages (`docs/area/ui.md`): never a tablet, a small window or Discord */
+  const phonePages = useIsPhone() && !inActivity;
   const discordMainCode = useMemo(
     () => (discordGroupId ? roomCodeForInstance(discordInstanceId()) : ''),
     [discordGroupId],
@@ -2415,7 +2418,9 @@ export function App() {
   const phone = usePhone();
   // ...unless it IS a phone: then Home is its own page over Play's camera (owner, 2026-12-25). Not in a
   // Discord activity, which keeps the page its lobby button is on
-  const phoneHome = useIsPhone() && !inActivity && screen === 'home';
+  const phoneHome = phonePages && screen === 'home';
+  /** a phone's Configure: the list, and every section but the builder, which is held sideways */
+  const phoneConfigure = phonePages && screen === 'configure' && route.sub !== 'robot';
   const stageView: StageView | null =
     phoneHome ? 'setup' : screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup ? 'setup' : null;
   /** the bar's trail, which is also where "up" goes (`crumbs.ts`). Under a popup it is Play's. */
@@ -2467,6 +2472,7 @@ export function App() {
         onExit={exitGame}
         onSettingsChange={update}
         editLayout={editMobileLayout}
+        onLayoutDone={phonePages && editMobileLayout ? () => navigate('configure', { sub: 'controls' }) : undefined}
         tutorial={tutorialRun}
         testDrive={testDrive?.spec}
         onRestartRun={sessionKind === 'record' && !sessionCoop ? restartRun : undefined}
@@ -2585,7 +2591,7 @@ export function App() {
     ? 'modes'
     : [
         screen,
-        screen === 'configure' ? configureSection : screen === 'records' ? recordsView : (route.sub ?? ''),
+        screen === 'configure' && !phoneConfigure ? configureSection : screen === 'records' ? recordsView : (route.sub ?? ''),
         route.username ?? '',
         route.replayId ?? '',
         route.dev ?? '',
@@ -2644,6 +2650,7 @@ export function App() {
         page={popup ? 'modes' : screen}
         scrollPage={scrollPage}
         popup={popup}
+        tabs={phoneConfigure ? 'configure' : undefined}
       >
       {authEnabled && <AccountSync onUser={onSyncUser} onLoad={onSyncLoad} seed={onSyncSeed} />}
       {/* THE BLOCKING GATES, NESTED RATHER THAN STACKED. A brand-new account trips both
@@ -3124,6 +3131,11 @@ export function App() {
           onImport={importerOn ? (id) => navigate('robotimport', { sub: id ?? null }) : undefined}
           onEditTouchControls={editTouchControls}
           onTutorial={moduleFor(settings.game).tutorial ? startTutorial : undefined}
+          phone={
+            phoneConfigure
+              ? { list: !isConfigureSection(route.sub) || (route.sub === 'graphics' && !moduleFor(settings.game).scene), onBack: () => navigate('configure', { sub: 'menu' }), onGame: pickGame }
+              : undefined
+          }
         />
       )}
 

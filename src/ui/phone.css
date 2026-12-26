@@ -220,6 +220,12 @@
   --ph-notch-l: env(safe-area-inset-left, 0px);
   --ph-notch-r: env(safe-area-inset-right, 0px);
 }
+/* a phone's upright pages: the status bar's room, and the bottom bar (its own 56px, and the part of the home
+   indicator's space it does not already leave) */
+:root {
+  --ph-top: max(var(--ds-s-3), env(safe-area-inset-top));
+  --ph-tabs: calc(56px + max(var(--ds-s-2), env(safe-area-inset-bottom) - 14px));
+}
 :root[data-notch='left'] {
   --ph-notch-r: 0px;
 }
@@ -390,11 +396,6 @@
 /* ---- A PHONE'S HOME, HELD UPRIGHT (`HomeMenu.tsx`) -------------------------------------------
    The robot fills the screen and the column floats on it, 12px from the edges and between everything.
    What is drawn straight on the field keeps the on-field inks: the stage is dark in both themes. */
-.ph-home-app {
-  --ph-top: max(var(--ds-s-3), env(safe-area-inset-top));
-  /* the bar's own 56px, and the part of the home indicator's space it does not already leave */
-  --ph-tabs: calc(56px + max(var(--ds-s-2), env(safe-area-inset-bottom) - 14px));
-}
 .ph-home {
   position: fixed;
   inset: 0;
@@ -550,7 +551,7 @@
 }
 /* THE BOTTOM BAR (`PhoneTabs.tsx`) */
 .ph-tabs {
-  position: absolute;
+  position: fixed;
   inset: auto 0 0;
   box-sizing: border-box;
   height: var(--ph-tabs);
@@ -581,25 +582,219 @@
   outline: 2px solid var(--ds-accent);
   outline-offset: -4px;
 }
-/* a search still running: across the page, on the bar, and Home makes the room for it */
-body:has(.ph-home) .ds-queuebar {
-  --q: calc(56px + max(var(--ds-s-2), env(safe-area-inset-bottom) - 14px) + var(--ds-s-3));
+/* a search still running: across the page, on the bar, and the page makes the room for it */
+body:has(.ph-tabs) .ds-queuebar {
   left: var(--ds-s-3);
   right: var(--ds-s-3);
-  bottom: var(--q);
+  bottom: calc(var(--ph-tabs) + var(--ds-s-3));
   box-sizing: border-box;
   min-height: 46px;
 }
-body:has(.ph-home) .ds-queuebar .qb-txt {
+body:has(.ph-tabs) .ds-queuebar .qb-txt {
   flex: 1;
 }
-body:has(.ds-queuebar) .ph-home {
+body:has(.ds-queuebar) .ph-home,
+body:has(.ds-queuebar) .ph-menu {
   padding-bottom: calc(var(--ph-tabs) + 2 * var(--ds-s-3) + 46px);
 }
 /* a friend's request drops in under the game buttons, off Play and the bar */
-body:has(.ph-home) .fr-toasts {
-  top: calc(max(var(--ds-s-3), env(safe-area-inset-top)) + 112px);
+body:has(.ph-tabs) .fr-toasts {
+  top: calc(var(--ph-top) + 112px);
   bottom: auto;
+}
+
+/* ---- A PHONE'S MENU PAGES (`PhoneConfigure.tsx`), HELD UPRIGHT -------------------------------
+   A top row that stays, cards 12px apart and from the edges, and the bottom bar. */
+.ph-menu {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 var(--ds-s-3) calc(var(--ph-tabs) + var(--ds-s-3));
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-menu-app {
+  scrollbar-width: none;
+}
+/* no room for a notice over the top row, so it floats on the bottom bar, above a search */
+.ph-menu-app > .ds-maint-wrap {
+  position: fixed;
+  z-index: 2;
+  left: var(--ds-s-3);
+  right: var(--ds-s-3);
+  bottom: calc(var(--ph-tabs) + var(--ds-s-3));
+  padding: 0;
+}
+body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
+  bottom: calc(var(--ph-tabs) + 2 * var(--ds-s-3) + 46px);
+}
+.ph-menu-app:has(> .ds-maint-wrap) > .ph-menu {
+  padding-bottom: calc(var(--ph-tabs) + 3 * var(--ds-s-3) + 92px);
+}
+.ph-bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0 calc(-1 * var(--ds-s-3)) calc(-1 * var(--ds-s-3));
+  padding: var(--ph-top) var(--ds-s-3) var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  background: var(--ds-bg);
+}
+.ph-bar > h1 {
+  margin: 0;
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+}
+.ph-bar > button {
+  width: 44px;
+  padding: 0;
+}
+.ph-menu .ds-subnav-body {
+  gap: var(--ds-s-3);
+}
+.ph-menu > .ds-panel {
+  margin: 0;
+}
+.ph-menu .ds-panel-h,
+.ph-menu .ds-panel-body {
+  padding: var(--ds-s-3);
+}
+.ph-robot {
+  padding: var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.ph-robot > div {
+  flex: 1;
+  min-width: 0;
+}
+.ph-robot b,
+.ph-item b {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+}
+.ph-robot small,
+.ph-item small {
+  display: block;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  line-height: var(--ds-lh-heading);
+}
+.ph-robot b {
+  font-size: var(--ds-t-xl);
+}
+.ph-item {
+  width: 100%;
+  min-height: 62px;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-5);
+  border: 0;
+  background: none;
+  color: var(--ds-ink);
+  font: inherit;
+  text-align: left;
+}
+.ph-item + .ph-item {
+  border-top: 1px solid var(--ds-line);
+}
+.ph-item > svg {
+  flex: none;
+  color: var(--ds-accent);
+}
+.ph-item > span {
+  flex: 1;
+  min-width: 0;
+}
+.ph-item > i {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-xl);
+  font-style: normal;
+}
+.ph-item:active {
+  background: var(--ds-tile);
+}
+.ph-item:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -4px;
+}
+.ph-set {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.ph-set > span {
+  flex: 0 0 104px;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+}
+.ph-set > div {
+  flex: 1;
+  display: flex;
+}
+.ph-seg {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--ds-s-1);
+  border: 0;
+  border-radius: var(--ds-round);
+  background: none;
+  color: var(--ds-mut);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+}
+@media (max-width: 359px) {
+  .ph-set > span {
+    flex-basis: 92px;
+  }
+  .ph-seg {
+    flex-basis: auto;
+    font-size: var(--ds-t-sm);
+  }
+}
+.ph-seg[aria-pressed='true'] {
+  background: var(--ds-accent);
+  color: var(--ds-accent-ink);
+}
+.ph-seg:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+/* the pad on the field: the field is dark in both themes */
+.ph-pad {
+  width: 100%;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round);
+  background: var(--ds-stage-bg);
+}
+.ph-pad circle,
+.ph-pad .field {
+  fill: none;
+  stroke: var(--ds-on-field-dim);
+  stroke-width: 5;
+}
+.ph-pad .main {
+  stroke: var(--ds-on-field-accent);
+}
+.ph-pad text {
+  fill: var(--ds-on-field);
+  font-family: var(--ds-font-ui);
+  font-weight: 700;
 }
 
 /* ---- A PHONE'S MATCH, HELD SIDEWAYS (`GameView.tsx`, `touchStage`) ---------------------------

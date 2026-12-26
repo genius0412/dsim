@@ -2457,6 +2457,7 @@ export class GameController {
       bindings: this.bindings,
       gamepad: this.input.gamepadConnected,
       touch: this.mqCoarse?.matches ?? false,
+      touchRight: this.settings.mobileLayout.rightDrive,
     };
   }
 

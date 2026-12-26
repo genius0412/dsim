@@ -309,6 +309,7 @@ import {
   allTouchButtons,
   packTouchControls,
   touchStage,
+  withDriveThumb,
   touchButtonsFor,
   touchCoverageGaps,
   touchLiveOf,
@@ -19358,7 +19359,7 @@ const recordDrive: CommandSource = (tick) => {
   check('blank page: the whole app sits inside the full boundary', /<AppBoundary full>\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<AdsProvider>\s*<App \/>/.test(main));
   check(
     'blank page: every shell page renders through the page boundary, and stage pages are watched',
-    (shell.match(/\{content\}/g) ?? []).length === 3 && !/<main[^>]*>\{children\}<\/main>/.test(shell) && /useStageWatch\(!!stage, page,/.test(shell),
+    (shell.match(/\{content\}/g) ?? []).length === 4 && !/<main[^>]*>\{children\}<\/main>/.test(shell) && /useStageWatch\(!!stage, page,/.test(shell),
   );
 }
 
@@ -30691,6 +30692,30 @@ const dumperSetup = (): RobotSetup => {
           'drive 12,516,160 | turn 1008,516,160 | bbNectar 12,432,72 | bbPass 980,432,72 | fire 1064,400,104 | flipFront 96,432,72 | park 12,348,72',
         tab,
       );
+      // WHICH THUMB DRIVES: the whole pad mirrors, at every size Controls offers, on phones and tablets
+      const right = withDriveThumb(DEFAULT_MOBILE_LAYOUT, true);
+      const mirrored = packTouchControls(bb, right, { w: 844, h: 390 });
+      const shoot = mirrored.buttons.find((b) => b.button.action === 'fire');
+      check('touch: driving with the right thumb puts its stick on the right, and SHOOT under the left one',
+        mirrored.drive.x > 422 && mirrored.turn.x < 422 && !!shoot && shoot.x < 422 && shoot.size === 92);
+      check('touch: what the player dragged is mirrored with it, and back again',
+        withDriveThumb({ ...DEFAULT_MOBILE_LAYOUT, shoot: { x: 0.75, y: 0.5 } }, true).shoot.x === 0.25 &&
+          JSON.stringify(withDriveThumb(right, false)) === JSON.stringify(DEFAULT_MOBILE_LAYOUT));
+      const kept = coerceSettings({ mobileLayout: { ...right, scale: 1.15 } }).mobileLayout;
+      check('touch: the driving thumb is saved, and a layout without one is the left thumb',
+        kept.rightDrive === true && kept.scale === 1.15 && coerceSettings({ mobileLayout: DEFAULT_MOBILE_LAYOUT }).mobileLayout.rightDrive === undefined);
+      const bad: string[] = [];
+      for (const [w, h] of [[844, 390], [932, 430], [667, 375], [740, 360], [568, 320], [1180, 820]] as const)
+        for (const scale of [0.85, 1, 1.15])
+          for (const base of [DEFAULT_MOBILE_LAYOUT, right])
+            for (const g of GAME_IDS) {
+              const p = packTouchControls(visibleTouchButtons(g, ctx(DEFAULT_SPEC as RobotSpec)), { ...base, scale }, { w, h });
+              const all = [p.drive, p.turn, ...p.buttons];
+              const off = all.some((c) => c.x - c.size / 2 < 0 || c.x + c.size / 2 > w || c.y - c.size / 2 < 0 || c.y + c.size / 2 > h);
+              const hit = all.some((a, i) => all.some((b, j) => j > i && Math.hypot(a.x - b.x, a.y - b.y) < (a.size + b.size) / 2));
+              if (off || hit) bad.push(`${g} ${w}x${h} ${scale}${base === right ? ' right' : ''}`);
+            }
+      check('⚠️ touch: every button size, with either thumb, stays on screen with nothing overlapping', bad.length === 0, bad.join(', '));
       const notched = packTouchControls(bb, DEFAULT_MOBILE_LAYOUT, { w: 844, h: 390, l: 0, r: 59 });
       check(
         'touch: a notch moves the buttons in on its own side and leaves the corner sticks',
@@ -58956,12 +58981,20 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const phoneHome = homeText.slice(homeText.indexOf('  if (phone)\n'), homeText.indexOf('<div className="ds-home">'));
   const phoneApp = text('src/ui/App.tsx');
   check('⚠️ phone Home: a phone only (never a width), and not in Discord, whose Home holds the lobby button',
-    phoneApp.includes("const phoneHome = useIsPhone() && !inActivity && screen === 'home';"));
+    phoneApp.includes("const phoneHome = phonePages && screen === 'home';"));
   check('phone Home: it draws at Play\'s camera, so tapping Play moves nothing', phoneApp.includes("phoneHome ? 'setup' : screen === 'home'"));
   check('⚠️ phone Home: it has no bar or footer, so it carries the games, the menu, the robot, Play and the bottom bar',
     ['aria-label="Menu"', 'onGame(g.id)', '<StageRobot', '<SponsorPresents />', '<RobotStrip', "onNav('play')", '<PhoneTabs on="home"', '<MoreSheet', '{links}', '{year}'].every((t) => phoneHome.includes(t)));
   check('⚠️ phone Home: it counts as the page being on screen for the blank-page watch',
     text('src/ui/shellWatch.ts').includes("'.ph-home'") && phoneHome.includes('className="ph-home"'));
+  // A PHONE'S CONFIGURE (owner, approved 2026-12-25, built 2026-12-26)
+  const phoneConf = text('src/ui/PhoneConfigure.tsx');
+  check('⚠️ phone Configure: a phone only, and the builder keeps its own page until its sideways one is built',
+    phoneApp.includes("const phonePages = useIsPhone() && !inActivity;") && phoneApp.includes("phonePages && screen === 'configure' && route.sub !== 'robot'"));
+  check('phone Configure: its pages carry their own Back and the bottom bar',
+    /<PhoneBar title=\{LABELS\[section\]\.label\} onBack=\{phone\.onBack\} \/>/.test(text('src/ui/Configure.tsx')) && text('src/ui/AppShell.tsx').includes('<PhoneTabs on={tabs} onNav={onNav} />'));
+  check('phone Controls: Auto fire is not offered where the game has none, and the picture is the match’s own packer',
+    phoneConf.includes('offersAutoFire !== false && (') && phoneConf.includes('packTouchControls(visibleTouchButtons('));
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
     /function wants3d\(game: GameId\): boolean \{\n  if \(!moduleFor\(game\)\.scene\) return false;\n  return getViewPref\(\) === '3d';\n\}/.test(text('src/ui/MenuStage.tsx')));
 }

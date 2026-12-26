@@ -2,7 +2,9 @@ import { lazy } from 'react';
 import { LoadBoundary } from './LoadBoundary';
 import type { GameSettings } from '../game';
 import { Menu } from './Menu';
+import type { GameId } from '../games/types';
 import { ControlsSection } from './ControlsSection';
+import { PhoneBar, PhoneConfigureList, PhoneControls } from './PhoneConfigure';
 import { AudioSection } from './AudioSection';
 import { NetworkSection } from './NetworkSection';
 import { moduleFor } from '../games';
@@ -80,6 +82,7 @@ export function Configure({
   onTutorial,
   onImport,
   onPlay,
+  phone,
 }: {
   settings: GameSettings;
   onChange: (s: GameSettings) => void;
@@ -93,6 +96,8 @@ export function Configure({
   onImport?: (id?: string) => void;
   /** to Play with the robot on (the builder's way back, since the shell has no rail) */
   onPlay?: () => void;
+  /** A PHONE'S OWN PAGES (`PhoneConfigure.tsx`): the list, or one section under a Back to it */
+  phone?: { list: boolean; onBack: () => void; onGame: (g: GameId) => void };
 }) {
   // Graphics only exists for a game with a 3D view (the module's `scene` slot) — every row in it
   // is a 3D setting. The route key stays valid so a bookmarked /configure/graphics under a 2D
@@ -102,6 +107,40 @@ export function Configure({
   // it should be in configure"). It was a Play page without the sub-nav from 2026-10-13.
   const sections = CONFIGURE_SECTIONS.filter((s) => s !== 'graphics' || has3d);
   if (!sections.includes(section)) section = 'robot';
+  const controls = (
+    <ControlsSection
+      activeGame={settings.game}
+      bindings={settings.bindings}
+      onChange={(bindings) => onChange({ ...settings, bindings })}
+      onEditTouchControls={onEditTouchControls}
+      onTutorial={onTutorial}
+      bindsOnly={!!phone}
+    />
+  );
+  /* THE SECTION, named for a screen reader: a section change lands here at the top of the page
+     and focus comes to it (`data-page-focus`, `pageScroll.ts`) */
+  const body = (
+    <section className="ds-subnav-body" aria-label={LABELS[section].label} data-page-focus tabIndex={-1}>
+      {section === 'robot' && <Menu settings={settings} onChange={onChange} onImport={onImport} onPlay={onPlay} />}
+      {section === 'controls' &&
+        (phone ? <PhoneControls settings={settings} onChange={onChange} onMove={onEditTouchControls} binds={controls} /> : controls)}
+      {section === 'audio' && <AudioSection settings={settings} onChange={onChange} />}
+      {section === 'graphics' && (
+        <LoadBoundary what="the graphics settings" fallback={<div className="ds-loading">Loading graphics settings…</div>}>
+          <GraphicsSection />
+        </LoadBoundary>
+      )}
+      {section === 'network' && <NetworkSection />}
+    </section>
+  );
+  if (phone?.list) return <PhoneConfigureList settings={settings} onSection={onSection} onGame={phone.onGame} onTutorial={onTutorial} />;
+  if (phone)
+    return (
+      <>
+        <PhoneBar title={LABELS[section].label} onBack={phone.onBack} />
+        {body}
+      </>
+    );
   return (
     <>
       <h1 className="ds-h1">Configure</h1>
@@ -129,27 +168,7 @@ export function Configure({
           ))}
         </nav>
 
-        {/* THE SECTION, named for a screen reader: a section change lands here at the top of the page
-            and focus comes to it (`data-page-focus`, `pageScroll.ts`) */}
-        <section className="ds-subnav-body" aria-label={LABELS[section].label} data-page-focus tabIndex={-1}>
-          {section === 'robot' && <Menu settings={settings} onChange={onChange} onImport={onImport} onPlay={onPlay} />}
-          {section === 'controls' && (
-            <ControlsSection
-              activeGame={settings.game}
-              bindings={settings.bindings}
-              onChange={(bindings) => onChange({ ...settings, bindings })}
-              onEditTouchControls={onEditTouchControls}
-              onTutorial={onTutorial}
-            />
-          )}
-          {section === 'audio' && <AudioSection settings={settings} onChange={onChange} />}
-          {section === 'graphics' && (
-            <LoadBoundary what="the graphics settings" fallback={<div className="ds-loading">Loading graphics settings…</div>}>
-              <GraphicsSection />
-            </LoadBoundary>
-          )}
-          {section === 'network' && <NetworkSection />}
-        </section>
+        {body}
       </div>
     </>
   );

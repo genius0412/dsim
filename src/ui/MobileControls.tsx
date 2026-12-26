@@ -8,6 +8,7 @@ import {
   touchReady,
   visibleTouchButtons,
   type PlacedTouchButton,
+  type TouchSlot,
   type TouchButton,
   type Viewport,
 } from './mobileActions';
@@ -233,7 +234,7 @@ export function MobileControls({
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
       if (t.clientY < vp.h * 0.3) continue; // leave the top strip for chips / menu
-      const which: Which = t.clientX < vp.w / 2 ? 'drive' : 'turn';
+      const which: Which = t.clientX < vp.w / 2 !== !!L.rightDrive ? 'drive' : 'turn';
       const st = sticks.current[which];
       if (st.active) continue; // that stick already owns a finger
       sticks.current[which] = { active: true, touchId: t.identifier, bx: t.clientX, by: t.clientY, hx: 0, hy: 0 };
@@ -281,7 +282,7 @@ export function MobileControls({
   };
 
   // drag a control's HOME position in edit mode (clamped on-screen, persisted on release)
-  const dragControl = (name: Exclude<keyof MobileLayout, 'scale'>, clientX: number, clientY: number): void => {
+  const dragControl = (name: TouchSlot, clientX: number, clientY: number): void => {
     const x = Math.max(0.04, Math.min(0.96, clientX / vp.w));
     const y = Math.max(0.06, Math.min(0.94, clientY / vp.h));
     setEdit((prev) => ({ ...prev, [name]: { x, y } }));

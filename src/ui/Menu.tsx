@@ -49,7 +49,7 @@ import { rangeFill } from './rangeFill';
 import { flywheelEq } from '../sim/flywheelSpec';
 import { sameSandbox } from '../sim/sandbox';
 import { RobotKindRow, SandboxTuneRows, SandboxWheelRow } from './SandboxRows';
-import { carrySandboxKept } from './sandboxKept';
+import { carrySandboxKept, withAssists } from './sandboxKept';
 import { isUnrankedSpec } from '../net/unranked';
 import { starPoints } from '../render/drawRobot';
 
@@ -483,15 +483,7 @@ export function Menu({ settings, onChange, onImport, onPlay, standardOnly = fals
     carrySandboxKept(settings.game, settings.spec, next);
     putSpec(next); // not `applySpec`: that would trim the text mid-keystroke
   };
-  // an assist edit writes ONTO THE ROBOT (`spec.assists`) and mirrors to the active
-  // `assists`, so the choice is saved with the build — it rides saved-robot slots, the
-  // per-game loadout, and account sync, instead of being a separate global preference.
-  const setAssist = (patch: Partial<GameSettings['assists']>) => {
-    const merged = { ...settings.assists, ...patch };
-    const spec = { ...settings.spec, assists: merged };
-    carrySandboxKept(settings.game, settings.spec, spec);
-    onChange({ ...settings, spec, assists: merged });
-  };
+  const setAssist = (patch: Partial<GameSettings['assists']>) => onChange(withAssists(settings, patch));
 
   const spec = settings.spec;
   // ---- IMPORTED ROBOTS (the CAD importer, `src/robotImport/`): this device's library for this

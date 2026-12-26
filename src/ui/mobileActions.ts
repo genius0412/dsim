@@ -124,6 +124,9 @@ export interface TouchLive {
   bb?: { flowerInReach: boolean; nectarOk: boolean; alliance: Alliance };
 }
 
+/** a control whose position the player can drag */
+export type TouchSlot = Exclude<keyof MobileLayout, 'scale' | 'rightDrive'>;
+
 export interface TouchButton {
   /** the `ACTION_GAMES` row this button reaches. It is the identity: `touchCoverageGaps`
    *  matches on it, and no two buttons may carry the same one. */
@@ -144,7 +147,7 @@ export interface TouchButton {
   side: 'left' | 'right';
   /** the `MobileLayout` key that positions it, for the controls that shipped with one. A
    *  button without one is packed automatically and cannot be dragged. */
-  slot?: Exclude<keyof MobileLayout, 'scale'>;
+  slot?: TouchSlot;
   /** could a press EVER change something for this build with these assists? Absent means
    *  always. Fixed for the match, so a button never appears or vanishes mid-match. */
   present?(ctx: TouchCtx): boolean;
@@ -466,7 +469,7 @@ const TOUCH_EDGE = 12;
  * The cells of a SIDEWAYS screen, nearest the thumb first. A phone's left thumb has a column beside its
  * stick (the score is above it); everywhere else the row above the stick comes first.
  */
-function sidewaysCells(side: 'left' | 'right', size: number, vp: Viewport, m: PadMetrics, stick: PlacedControl): PlacedControl[] {
+function sidewaysCells(side: 'left' | 'right', size: number, vp: Viewport, m: PadMetrics, stick: PlacedControl, hasShoot: boolean): PlacedControl[] {
   const r = size / 2;
   const pitch = size + TOUCH_EDGE;
   const phone = m.stage === 'phone';
@@ -488,10 +491,10 @@ function sidewaysCells(side: 'left' | 'right', size: number, vp: Viewport, m: Pa
       const y = stickTop - (phone ? TOUCH_GAP : TOUCH_EDGE) - r - row * pitch;
       put(edge + r, y);
       // past SHOOT, which is wider than the rest
-      const next = edge + (side === 'right' ? m.primary : size) + TOUCH_EDGE + r;
+      const next = edge + (hasShoot ? m.primary : size) + TOUCH_EDGE + r;
       put(next, y);
       // a tablet's left thumb gets two and then the row above, as approved
-      if (phone || side === 'right') put(next + pitch, y);
+      if (phone || hasShoot) put(next + pitch, y);
     }
   };
   const beside = (): void => {
@@ -534,12 +537,28 @@ export interface PackedTouchControls {
 
 const px = (p: MobilePos, vp: Viewport): { x: number; y: number } => ({ x: p.x * vp.w, y: p.y * vp.h });
 
+const otherSide = (s: 'left' | 'right'): 'left' | 'right' => (s === 'left' ? 'right' : 'left');
+
 /** has the player moved this control off the shipped default? That, and nothing else, is what
  *  turns a stored fraction back on — see the file header. */
-function moved(layout: MobileLayout, key: Exclude<keyof MobileLayout, 'scale'>): boolean {
+function moved(layout: MobileLayout, key: TouchSlot): boolean {
   const a = layout[key];
   const b = DEFAULT_MOBILE_LAYOUT[key];
   return a.x !== b.x || a.y !== b.y;
+}
+
+/**
+ * WHICH THUMB DRIVES (owner, approved 2026-12-25). The whole pad mirrors, buttons too: SHOOT belongs to the
+ * thumb that is not driving, whichever that is. What the player dragged is mirrored with it.
+ */
+export function withDriveThumb(layout: MobileLayout, right: boolean): MobileLayout {
+  if (!!layout.rightDrive === right) return layout;
+  const { rightDrive: _was, ...rest } = layout;
+  const out: MobileLayout = right ? { ...rest, rightDrive: true } : rest;
+  for (const k of ['drive', 'turn', 'shoot', 'intake', 'catalyst', 'fling', 'bbNectar'] as const) {
+    if (moved(layout, k)) out[k] = { x: 1 - layout[k].x, y: layout[k].y };
+  }
+  return out;
 }
 
 const overlaps = (a: PlacedControl, b: PlacedControl): boolean =>
@@ -619,12 +638,13 @@ export function packTouchControls(
     x: side === 'left' ? joy / 2 + m.edge : vp.w - joy / 2 - m.edge,
     y: vp.h - m.lift - joy / 2,
   });
-  const drive = clampOn(moved(layout, 'drive') ? { ...px(layout.drive, vp), size: joy } : corner('left'), vp, m.top);
-  const turn = clampOn(moved(layout, 'turn') ? { ...px(layout.turn, vp), size: joy } : corner('right'), vp, m.top);
+  const driveSide = layout.rightDrive ? 'right' : 'left';
+  const drive = clampOn(moved(layout, 'drive') ? { ...px(layout.drive, vp), size: joy } : corner(driveSide), vp, m.top);
+  const turn = clampOn(moved(layout, 'turn') ? { ...px(layout.turn, vp), size: joy } : corner(otherSide(driveSide)), vp, m.top);
 
   const cells = (side: 'left' | 'right', size: number): PlacedControl[] => {
-    const stick = side === 'left' ? drive : turn;
-    return m.stage ? sidewaysCells(side, size, vp, m, stick) : candidates(side, size, vp, stick);
+    const stick = side === driveSide ? drive : turn;
+    return m.stage ? sidewaysCells(side, size, vp, m, stick, side !== driveSide) : candidates(side, size, vp, stick);
   };
   const taken: PlacedControl[] = [drive, turn];
   const out: PlacedTouchButton[] = [];
@@ -656,7 +676,8 @@ export function packTouchControls(
   // is on top of the robot.
   for (const b of auto) {
     const full = b.primary ? m.primary : m.secondary;
-    const other = b.side === 'left' ? 'right' : 'left';
+    const side = layout.rightDrive ? otherSide(b.side) : b.side;
+    const other = otherSide(side);
     let p: PlacedControl | undefined;
     // ⚠️ 82 → 64 → 44, NOT 82 → 44. The ladder used to drop the primary straight to the floor,
     // so EVERY landscape viewport narrower than 675 px — an iPhone SE/8 class phone held
@@ -668,7 +689,7 @@ export function packTouchControls(
     );
     for (const size of sizes.length ? sizes : [full]) {
       const cands = [
-        ...cells(b.side, size),
+        ...cells(side, size),
         ...cells(other, size),
       ];
       p = cands.find((c) => !taken.some((t) => overlaps(c, t)));
@@ -685,7 +706,7 @@ export function packTouchControls(
     // is what stops the second and third overflow landing on the first.
     if (!p) {
       const size = Math.min(full, TOUCH_MIN_TARGET);
-      const col = [...lastResortColumn(b.side, size, vp), ...lastResortColumn(other, size, vp)];
+      const col = [...lastResortColumn(side, size, vp), ...lastResortColumn(other, size, vp)];
       const cost = (c: PlacedControl): number =>
         ([drive, turn].some((s) => overlaps(c, s)) ? 1e3 : 0) + taken.filter((t) => overlaps(c, t)).length;
       p = col.reduce((best, c) => (cost(c) < cost(best) ? c : best), col[0]);

@@ -1364,6 +1364,8 @@ export interface MobileLayout {
   bbNectar: MobilePos;
   /** overall control size multiplier (0.7..1.5). */
   scale: number;
+  /** the RIGHT thumb drives: the whole pad is mirrored. Absent is the left thumb */
+  rightDrive?: boolean;
 }
 
 export interface World {

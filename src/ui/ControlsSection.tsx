@@ -99,6 +99,8 @@ interface Props {
   /** the season the player has picked. All games lists its own mechanisms, and the tutorial row
    *  runs its tutorial and names it (design review 12-20). */
   activeGame: GameId;
+  /** a phone's own Controls page has the touch rows (`PhoneConfigure`): draw the binds alone */
+  bindsOnly?: boolean;
 }
 
 /**
@@ -211,7 +213,7 @@ function PadSlider({
   );
 }
 
-export function ControlsSection({ bindings, onChange, onEditTouchControls, onTutorial, activeGame }: Props) {
+export function ControlsSection({ bindings, onChange, onEditTouchControls, onTutorial, activeGame, bindsOnly }: Props) {
   const [scope, setScope] = useState<Scope>('all');
   const coarse = useCoarsePointer();
   const [camera, setCamera] = useState(getCameraPref);
@@ -1148,7 +1150,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
           closed, behind one disclosure. A tablet with a pad paired opens it. */}
       {coarse ? (
         <>
-          {startPanel}
+          {!bindsOnly && startPanel}
           <details className="ds-fold ds-bind-fold">
             <summary>Keyboard &amp; gamepad bindings</summary>
             <div className="ds-fold-body">

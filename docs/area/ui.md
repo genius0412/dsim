@@ -1471,6 +1471,15 @@ The decisions are pure functions checked in smoke.
   - The footer, socials and counts are in the menu sheet. Friends is the shell's own panel, restyled.
   - `PhoneTabs` is the bottom bar for every upright page. The search bar sits on it, and Home makes room.
   - A notice floats under the game buttons (`.ds-maint-wrap`); it used to lie behind both phone pages.
+- **A PHONE'S MENU PAGES** (`PhoneConfigure.tsx` is the first) take `tabs` on `AppShell`: no app bar,
+  footer, ad strip or friends column; the page brings `PhoneBar` (its name, Back, one control) and the
+  shell draws `PhoneTabs`. `phonePages` in `App.tsx` decides who gets them.
+  - Configure is a list at `/configure/menu` (any other device opens Robot there), and Controls is the
+    phone's own page. Audio, Graphics and Network are the desktop sections in the phone frame. The robot
+    builder keeps the desktop page until its sideways one is built.
+  - A pad's binds show on Controls only while a gamepad is connected.
+  - **Which thumb drives** is `MobileLayout.rightDrive`. Set it with `withDriveThumb`, never by hand: the
+    whole pad mirrors, SHOOT and any dragged button included. The picture on Controls is the match's packer.
 - **A SIDEWAYS MATCH is `.ph-match` or `.tb-match` on `.game-root`** (`touchStage`, `mobileActions.ts`: by
   the screen's shape and height, under 600 is a phone). The owner approved both from pictures and smoke
   pins the two pads to the pixel at 844x390 and 1180x820.

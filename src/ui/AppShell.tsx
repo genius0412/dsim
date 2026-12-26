@@ -7,6 +7,7 @@ import { inDiscordActivity } from '../net/discordActivity';
 import { useLanEnabled } from './useLanEnabled';
 import type { GameId } from '../games/types';
 import { MenuAd } from './AdSlot';
+import { PhoneTabs } from './PhoneTabs';
 import { FriendsPanel } from './FriendsPanel';
 import { FriendToasts } from './friendsContext';
 import { Logo } from './Logo';
@@ -85,8 +86,12 @@ export function AppShell({
   page,
   scrollPage,
   popup,
+  tabs,
 }: {
   onNav: (n: ShellNav) => void;
+  /** A PHONE'S MENU PAGE: the page's own top row and the bottom bar on this section, in place of the app
+   *  bar, the footer, the ad strip and the friends column (`PhoneConfigure.tsx`) */
+  tabs?: ShellNav;
   right?: ReactNode;
   children: ReactNode;
   /** show the Admin entry (only the signed-in admin account) */
@@ -178,7 +183,7 @@ export function AppShell({
   const phonePlay = stage === 'setup' && sideways;
   // ...and so does its Home, over Play's camera: its own top row and bottom bar (`HomeMenu`)
   const phoneHome = home && stage === 'setup';
-  const phonePage = phonePlay || phoneHome;
+  const phonePage = phonePlay || phoneHome || !!tabs;
   // ...and the trail drops that root while the sections show it: "PLAY" twice in one bar said nothing
   // twice. Deeper crumbs stay ("RANKED", "LEADERBOARDS"); the section button is the way up.
   const trail = barNav && section ? crumbs.slice(1) : crumbs;
@@ -214,7 +219,7 @@ export function AppShell({
     {/* `is-home` is Home OFF the stage (a phone), where the footer is the "More" sheet instead */}
     <div
       ref={appRef}
-      className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${phoneHome ? ' ph-home-app' : ''}${arrive ? ' ds-arrive' : ''}`}
+      className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${phoneHome ? ' ph-home-app' : tabs ? ' ph-menu-app' : ''}${arrive ? ' ds-arrive' : ''}`}
     >
       {!phonePage && (
       <header className="ds-bar">
@@ -317,6 +322,14 @@ export function AppShell({
         // THE PLAY PAGE OVER THE STAGE: the robot is the picture, so no page ad under it and no friends
         // panel beside it (owner, 2026-10-18); the banner strip below still runs
         <main ref={mainRef} className={phonePage ? 'ph-main' : 'ds-main ds-main-stage'}>{content}</main>
+      ) : tabs ? (
+        <>
+          <main ref={mainRef} className="ph-menu">
+            {content}
+            <MenuAd />
+          </main>
+          <PhoneTabs on={tabs} onNav={onNav} />
+        </>
       ) : !home ? (
         <div className="ds-body">
           <main ref={mainRef} className={wide ? 'ds-main wide' : 'ds-main'}>
@@ -361,9 +374,9 @@ export function AppShell({
           thing a visitor (and an AdSense reviewer) sees should read as a product, not as inventory,
           and nothing above the page's own content is an ad. `.ds-body` takes the spare height, so on a
           short page the strip still lands at the foot of the window. */}
-      {!home && !phonePlay && <BannerStrip fitted={stage === 'setup'} />}
+      {!home && !phonePage && <BannerStrip fitted={stage === 'setup'} />}
 
-      {stage !== 'setup' && (
+      {stage !== 'setup' && !tabs && (
         <footer className="ds-foot">
           <FootBody />
         </footer>

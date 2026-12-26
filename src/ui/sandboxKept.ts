@@ -1,3 +1,4 @@
+import type { GameSettings } from '../types';
 import type { GameId, RobotSpec } from '../types';
 import { deepEqual } from '../net/settingsKeep';
 
@@ -36,4 +37,16 @@ export function sandboxKeptFor(game: GameId, spec: RobotSpec): SandboxNumbers | 
   if (!k || !deepEqual(k.owner, spec)) return undefined;
   const { left, numbers } = k;
   return Object.fromEntries(Object.entries(numbers).filter(([key]) => key === 'sandbox' || !left || deepEqual(left[key as keyof RobotSpec], spec[key as keyof RobotSpec])));
+}
+
+/**
+ * The settings with an assist changed. An assist edit writes ONTO THE ROBOT (`spec.assists`) and mirrors to
+ * the active `assists`, so the choice is saved with the build: it rides saved-robot slots, the per-game
+ * loadout and account sync. The builder's Driving panel and a phone's Controls both write through here.
+ */
+export function withAssists(settings: GameSettings, patch: Partial<GameSettings['assists']>): GameSettings {
+  const assists = { ...settings.assists, ...patch };
+  const spec = { ...settings.spec, assists };
+  carrySandboxKept(settings.game, settings.spec, spec);
+  return { ...settings, spec, assists };
 }

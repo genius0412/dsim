@@ -16,7 +16,7 @@ import type { PerfDisplay } from '../types';
 import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../input/bindings';
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls, useViewport } from './MobileControls';
-import { touchStage } from './mobileActions';
+import { touchStage, withDriveThumb } from './mobileActions';
 import { timerPanel } from './timerPanel';
 import { loadReveal } from './revealLoader';
 import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
@@ -229,6 +229,8 @@ interface Props {
   onSettingsChange?: (s: GameSettings) => void;
   /** start in mobile-control-layout EDIT mode (launched from the Controls menu) */
   editLayout?: boolean;
+  /** Done in that editor leaves for the page it was opened from (a phone's Controls) */
+  onLayoutDone?: () => void;
   /** solo RECORD runs only: abandon this run and start a fresh one. Tears the
    * session down and re-enters the record flow rather than rebuilding the world
    * in place — an in-place reset desyncs against a server that is still running
@@ -291,6 +293,7 @@ export function GameView({
   signedIn = false,
   onSettingsChange,
   editLayout = false,
+  onLayoutDone,
   onRestartRun,
   onQueueAgain,
   onBackToLobby,
@@ -917,11 +920,11 @@ export function GameView({
           <span className="meb-hint">Drag the sticks and buttons to reposition</span>
           <button
             className="game-btn"
-            onClick={() => onSettingsChange?.({ ...settings, mobileLayout: DEFAULT_MOBILE_LAYOUT })}
+            onClick={() => onSettingsChange?.({ ...settings, mobileLayout: withDriveThumb({ ...DEFAULT_MOBILE_LAYOUT, scale: settings.mobileLayout.scale }, !!settings.mobileLayout.rightDrive) })}
           >
             RESET
           </button>
-          <button className="game-btn primary" onClick={() => setEditingLayout(false)}>
+          <button className="game-btn primary" onClick={() => (onLayoutDone ? onLayoutDone() : setEditingLayout(false))}>
             DONE
           </button>
         </div>
