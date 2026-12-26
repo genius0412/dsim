@@ -13,7 +13,8 @@ import { ChainStartEditor } from './ChainStartEditor';
 import { moduleFor } from '../games';
 import { OptRow } from './OptRow';
 import { practiceSeatsFor } from '../settings';
-import { lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, useEffect, useRef, useState } from 'react';
+import { usePageTop } from './pageScroll';
 import { activeZenithAuto, AUTO_LIBRARY_CHANGED } from '../auto/library';
 import { AUTOS_UNAVAILABLE, ZENITH_AVAILABLE, autosMentioned } from '../auto/available';
 import { ZENITH_AUTOS_KEY } from '../storageKeys';
@@ -96,9 +97,7 @@ export function SoloSetup({
   const tab: SetupTab = part === 'auto' && !hasAuto ? 'match' : part;
   // a new tab starts at its top: the dialog is what scrolls, and it outlives the tab
   const root = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    root.current?.closest('[role="dialog"]')?.scrollTo(0, 0);
-  }, [tab]);
+  usePageTop(tab, root, false);
   const set = (patch: Partial<GameSettings>) => onChange({ ...settings, ...patch });
   const setAlliance = (alliance: Alliance) => set({ alliance });
   // the start-position editor is built on DECODE's G304 legality + goal geometry —
