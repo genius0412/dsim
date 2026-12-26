@@ -110,7 +110,7 @@ import {
   BB_FRONT_INK,
   bbMarkDeck,
   } from '../parts';
-import { bbIntakeStowed, bbFixedPitch, bbFlowerInReach, bbMouths, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
+import { bbIntakeStowed, bbFixedPitch, bbFlowerInReach, bbHoodTravel, bbMouths, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
 import { bbSideRollerOffsets } from '../importMech';
 import { bbSpecKey } from '../specKey';
 import { loadOptionalChunk } from '../../../optionalChunks';
@@ -2031,6 +2031,15 @@ const DUMP_THROW_ANGLE = 1.05;
  * posts that carry it stay on the chassis. The per-frame sync rotates that one node by
  * `dumpThrowPhase`, and nothing else about the dumper moves.
  */
+/** a dumper's two plates a side, for High to pocket: the bucket's wall (arm frame) and the leg it swings on */
+export interface BbDumperPlates {
+  side: BbPt[];
+  yp: number;
+  leg: BbPt[];
+  half: number;
+  pivot: number;
+  base: number;
+}
 function buildDumper(
   spec: RobotSpec,
   launcher: BbLauncherSpec,
@@ -2065,10 +2074,9 @@ function buildDumper(
 
   // the FIXED half: the shaft, and a solid A-frame a side that stands it off the deck. What turns it is
   // under the top panel.
+  const leg = hull([[-1.5, 0], [1.5, 0], ...Array.from({ length: n }, (_, i): BbPt => [0.5 * Math.cos((2 * Math.PI * i) / n), shaftZ - base + 0.5 * Math.sin((2 * Math.PI * i) / n)])]);
   const legs = cast(new THREE.Mesh(framePart(`dump:legs|${key}`, () => {
-    const h = shaftZ - base;
-    const A = hull([[-1.5, 0], [1.5, 0], ...Array.from({ length: n }, (_, i): BbPt => [0.5 * Math.cos((2 * Math.PI * i) / n), h + 0.5 * Math.sin((2 * Math.PI * i) / n)])]);
-    return [crossBar(0.24, -half, half, pivot, shaftZ, n), ...[1, -1].map((s) => slab(A, 0.2, s * (half - 0.1)).translate(pivot, 0, base))];
+    return [crossBar(0.24, -half, half, pivot, shaftZ, n), ...[1, -1].map((s) => slab(leg, 0.2, s * (half - 0.1)).translate(pivot, 0, base))];
   }), mat), 'alu');
   legs.name = 'robot:dumper:legs';
   group.add(legs);
@@ -2105,6 +2113,8 @@ function buildDumper(
   arm.add(walls, sheet);
   // four seats across the floor, against the back wall (`renderKit.ts` draws what is in them)
   const pitch = Math.min(3.75, (yp * 2 - 0.4) / 4);
+  // ...and the outlines it cuts pockets in
+  group.userData.plates = { side, yp, leg, half, pivot, base } satisfies BbDumperPlates;
   arm.userData.seat = (i: number, r: number): [number, number, number] => [0.55 + r, (i - 1.5) * pitch, floor(0.55 + r) + 0.12 + r / Math.cos(0.22)];
   group.add(arm);
   group.userData.dumpArm = arm;
@@ -2284,7 +2294,9 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   // A BUILT ROBOT'S HOOD STARTS WHERE A SPAWNED ONE DOES — `BB_TURRET_PITCH_REST`, an elevation the
   // aim solve actually produces. The match's `sync` overwrites it on its first frame; the builder
   // preview and the saved-robot thumbnails never sync, so this is the pose they show.
-  for (const p of pitches) poseHood(p, BB_TURRET_PITCH_REST);
+  // (a sandbox hood's own travel can stop short of it)
+  const { lo, hi } = bbHoodTravel(spec);
+  for (const p of pitches) poseHood(p, Math.min(hi, Math.max(lo, BB_TURRET_PITCH_REST)));
   group.userData.turretHeads = heads;
   group.userData.turretPitches = pitches;
   group.userData.launcher = launcher;

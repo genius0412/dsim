@@ -14,6 +14,7 @@ import { type BbElementGeometries, loadElementGeometries } from './renderElement
 import { brokenBox, brokenRing, motorCan } from './renderKitShapes';
 import { bbRegisterKit, kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
 import { dressIntake } from './renderKitIntake';
+import { dressDumper, dressShooter } from './renderKitShooter';
 import { dressChassis, dressTube } from './renderKitChassis';
 
 // ── materials ────────────────────────────────────────────────────────────────────────────────
@@ -134,17 +135,11 @@ export function dressRobot(group: THREE.Group, spec: RobotSpec, id: number): voi
   // a shooter shows the element next to leave, standing in its feed; a dumper its whole load
   const heads = group.children.filter((o) => o.name === 'bb-turret' || o.name === 'bb-fixed-shooter');
   heads.forEach((t, i) => held.push(heldSite(t.userData.head as THREE.Object3D, launcher.kind === 'twinturret' ? (i ? 'nectar' : 'pollen') : 'next', 1, () => [0, 0, 1])));
-  group.userData.shotWheels = heads.flatMap((t) => {
-    const list: ShotWheel[] = [];
-    // a wheel over the element turns against one under it: a topspin's, and a no spin's counter rollers
-    t.traverse((o) => {
-      const roller = o.name === 'bb-shot-roller';
-      if (roller || o.name === 'bb-turret-flywheel') list.push({ node: o, way: roller || spec.sandbox?.shot === 'topspin' ? -1 : 1 });
-    });
-    return list;
-  });
+  group.userData.shotWheels = heads.flatMap((t, i) => dressShooter(t, spec, i as 0 | 1));
   const arm = group.userData.dumpArm as THREE.Object3D | undefined;
-  if (arm) held.push(heldSite(arm, 'all', 4, arm.userData.seat as HeldSite['at']));
+  if (!arm) return;
+  dressDumper(group.getObjectByName('robot:dumper')!);
+  held.push(heldSite(arm, 'all', 4, arm.userData.seat as HeldSite['at']));
 }
 
 // ── registered with the scene chunk as this module loads (`bbLoadKit`) ─────────────────────────

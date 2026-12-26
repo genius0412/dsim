@@ -1,7 +1,9 @@
 /**
- * THE HIGH ROBOT'S INTAKE: its vector wheels and gecko wheels, the bent guard, and the FLOWER ramp's formed
- * sheet. In High's lazy chunk, called by `renderKit.ts`'s `dressRobot`. The arms, shafts and belts are the
- * same on every tier (`buildIntake`).
+ * THE HIGH ROBOT'S INTAKE: its vector wheels and gecko wheels, the pocketed aluminium that carries them (pivot
+ * plates, links and side arms), the holed front bar or the bent guard, and the FLOWER ramp's formed sheet. In High's
+ * lazy chunk, called by `renderKit.ts`'s `dressRobot`. ⚠️ THE POCKETS ARE ASKED FOR (owner, 2026-12-26: "all of the
+ * pocketted aluminum plates that we had like the intake plate and stuff were pretty nice"); its motor and the servo
+ * that lifts it are in the body and are not drawn.
  *
  * Everything is built from the group's own `BbIntakeLay` (`renderIntakeLay.ts`), the numbers Low's plain
  * shapes are built from, and hung on the same nodes. A node's own mesh becomes its aluminium or its
@@ -13,16 +15,26 @@ import {
   BAR_GEAR,
   BAR_PINION,
   BAR_R,
+  armOutline,
+  barServo,
   GUARD_GAP,
   GUARD_SHEET_T,
   hull,
+  LINK_HUB_R,
   nectarBar,
+  PIVOT_HUB_R,
+  SERVO,
   STAGE2_R,
   Y_ARM,
   Y_BAR_ARM,
+  Y_BELT,
+  Y_BELT_IN,
+  Y_LINK,
+  Y_LUG,
   type BbIntakeLay,
 } from './renderIntakeLay';
 import {
+  ALU,
   BB_GUIDE_Z,
   BB_RAMP_STANDOFFS,
   BB_RAMP_TAIL,
@@ -32,6 +44,8 @@ import {
   BB_SWING_ARM_Y,
   bbBarArm,
   bbGuide,
+  bbLugOutline,
+  beltLoop,
   bbRampArm,
   bbRampLocal,
   bbRampSheetHalf,
@@ -41,11 +55,12 @@ import {
   filletPoly,
   framePart,
   pocketSize,
+  solidMat,
   tag,
   TUBING,
   tubeStations,
 } from './renderRobots';
-import { STEEL, mixMat, paint, rod } from './renderKit';
+import { BLACK, STEEL, mixMat, paint, rod } from './renderKit';
 
 type Pt = [number, number];
 const MM = 1 / 25.4;
@@ -167,9 +182,10 @@ function bentSheet(x: number, z: number, r0: number, r1: number, a0: number, a1:
 // ── aluminium ────────────────────────────────────────────────────────────────────────────────
 
 /** a convex outline moved in by `d` all round */
-const shrink = (H: readonly Pt[], d: number): Pt[] => H.reduce<Pt[]>((P, a, i) => clipLine(P, a, H[(i + 1) % H.length], d), [...H]);
+export const shrink = (H: readonly Pt[], d: number): Pt[] => H.reduce<Pt[]>((P, a, i) => clipLine(P, a, H[(i + 1) % H.length], d), [...H]);
 const WEB = 0.17;
-const holes = (P: Pt[][], min = 0.26): Pt[][] => P.filter((p) => p.length > 2 && pocketSize(p) > min).map((p) => filletPoly(p, 0.13, 2).reverse());
+export const holes = (P: Pt[][], min = 0.26): Pt[][] => P.filter((p) => p.length > 2 && pocketSize(p) > min).map((p) => filletPoly(p, 0.13, 2).reverse());
+const circle = (x: number, z: number, r: number, n: number): Pt[] => Array.from({ length: n }, (_, i): Pt => [x + r * Math.cos((2 * Math.PI * i) / n), z + r * Math.sin((2 * Math.PI * i) / n)]);
 /** how far a ray from `c` toward angle `a` runs before it leaves the convex `H` */
 function toEdge(H: readonly Pt[], c: Pt, a: number): number {
   const [dx, dy] = [Math.cos(a), Math.sin(a)];
@@ -184,10 +200,10 @@ function toEdge(H: readonly Pt[], c: Pt, a: number): number {
   return best;
 }
 /** triangles zigzagging between the two chords of a plate, from `u0` to `u1` along the line a to b */
-function strut(H: readonly Pt[], a: Pt, b: Pt, u0: number, u1: number): Pt[][] {
+export function strut(H: readonly Pt[], a: Pt, b: Pt, u0: number, u1: number, pitch = 0.8): Pt[][] {
   const t = Math.atan2(b[1] - a[1], b[0] - a[0]);
-  const n = Math.max(1, Math.round((u1 - u0) / 0.8));
-  if (u1 - u0 < 0.45) return [];
+  const n = Math.max(1, Math.round((u1 - u0) / pitch));
+  if (u1 - u0 < 0.45 || H.length < 3) return [];
   const node = (u: number, up: boolean): Pt => {
     const c: Pt = [a[0] + u * Math.cos(t), a[1] + u * Math.sin(t)];
     const d = t + (up ? Math.PI / 2 : -Math.PI / 2);
@@ -212,6 +228,61 @@ function strut(H: readonly Pt[], a: Pt, b: Pt, u0: number, u1: number): Pt[][] {
   }
   return out;
 }
+/** pockets between spokes from a boss at `c` out to the edge, `n` round from `a0` to `a1` */
+function spokes(H: readonly Pt[], c: Pt, rin: number, a0: number, a1: number, n: number, rmax: number, hub: Pt): Pt[][] {
+  const out: Pt[][] = [];
+  for (let i = 0; i < n; i++) {
+    const [b0, b1] = [a0 + ((a1 - a0) * i) / n, a0 + ((a1 - a0) * (i + 1)) / n];
+    const far = (t: number): number => {
+      let r = Math.min(toEdge(H, c, t), rmax);
+      while (r > 0 && Math.hypot(c[0] + r * Math.cos(t) - hub[0], c[1] + r * Math.sin(t) - hub[1]) < PIVOT_HUB_R + 0.16) r -= 0.05;
+      return r;
+    };
+    const at = (k: number, r: number): Pt => {
+      const m = WEB / 2 / r;
+      const t = b0 + m + (b1 - b0 - 2 * m) * k;
+      return [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)];
+    };
+    const outer = [0, 0.33, 0.67, 1].map((k) => at(k, Math.max(rin + 0.02, far(b0 + (b1 - b0) * k))));
+    if (Math.min(...[0, 1].map((k) => far(b0 + (b1 - b0) * k))) < rin + 0.25) continue;
+    out.push([...outer, at(1, rin), at(0.5, rin), at(0, rin)]);
+  }
+  return out;
+}
+/** a side arm: its outline and its pockets */
+function arm(L: BbIntakeLay): { o: Pt[]; cut: Pt[][] } {
+  const o = armOutline(L, 12);
+  const H = shrink(o, WEB);
+  const P: Pt = [L.px, L.pz];
+  // (the roller's axle can be right at the arm's flat underside)
+  const A: Pt = [L.ax, L.guard || H.length < 3 ? L.az : Math.max(L.az, Math.min(...H.map((q) => q[1])) + 0.3)];
+  const l = Math.hypot(A[0] - P[0], A[1] - P[1]);
+  const back = Math.atan2(P[1] - A[1], P[0] - A[0]);
+  const nose = L.r + GUARD_GAP - 0.05;
+  if (L.guard) {
+    const long = l - nose - PIVOT_HUB_R > 0.5;
+    const n = L.r > 1.6 ? 6 : 5;
+    const cut = spokes(H, A, 0.52, back - Math.PI, back + Math.PI, n, long ? nose : 9, P);
+    if (long) cut.push(...strut(H, P, A, PIVOT_HUB_R + 0.12, l - nose - WEB / 2));
+    return { o, cut: holes(cut) };
+  }
+  if (L.mid) {
+    const m = l - Math.hypot(L.mid.x - A[0], L.mid.z - A[1]);
+    return { o, cut: holes([...strut(H, P, A, PIVOT_HUB_R + 0.1, m - 0.42), ...strut(H, P, A, m + 0.42, l - 0.5)]) };
+  }
+  return { o, cut: holes(strut(H, P, A, PIVOT_HUB_R + 0.1, l - 0.5)) };
+}
+
+/** a belt over two toothed pulleys, `y` its middle */
+function belt(x0: number, z0: number, r0: number, x1: number, z1: number, r1: number, y: number, w: number, n = 8): THREE.BufferGeometry[] {
+  const p = [paint(extrudeY(beltLoop(x0, z0, r0, x1, z1, r1, n), w * 0.6, y), BLACK)];
+  for (const [x, z, r] of [[x0, z0, r0], [x1, z1, r1]]) p.push(paint(rod(r - 0.05, w, 'y', x, y, z, n + 6), PULLEY));
+  return p;
+}
+/** a flanged bearing flush in a plate, seen from the side `s` */
+/** (no prouder than the air between an arm and the pivot plate it folds past) */
+const seat = (x: number, z: number, y: number, r: number, n: number): THREE.BufferGeometry[] => [paint(rod(r, 0.056, 'y', x, y, z, n), STEEL), paint(rod(r * 0.6, 0.112, 'y', x, y, z, n - 4), '#3a4049')];
+
 export function dressIntake(group: THREE.Object3D): void {
   const mounts: THREE.Object3D[] = [];
   group.traverse((o) => void (o.userData.lay && mounts.push(o)));
@@ -232,9 +303,83 @@ function dressMouth(g: THREE.Object3D, edge: string): void {
     const n = to === null ? g : at(to);
     if (n) addTo(n, `robot:kit:${name}:${edge}`, `parts:${name}|${key}`, build);
   };
+  /** a node's own mesh in bare aluminium, for the plates */
+  const alu = (name: string, build: () => THREE.BufferGeometry[]): void => {
+    put(name, build);
+    const m = at(name) as THREE.Mesh | undefined;
+    if (!m) return;
+    m.material = solidMat(ALU, 0.45, 0.35);
+    tag(m, 'alu');
+  };
   const sides = [1, -1] as const;
   // sides of a round part, and of a small one
   const N = L.plain ? 10 : 16;
+  const BN = L.plain ? 4 : 8;
+  const local = (p: THREE.BufferGeometry[]): THREE.BufferGeometry[] => p.map((q) => q.translate(-L.px, 0, -L.pz));
+  const armOut = L.half - Y_ARM[0];
+
+  // ── bolted to the robot: the pivot plates, pocketed
+  alu('intake:fixed', () => {
+    const o = bbLugOutline(L, 12);
+    const back: Pt = [Math.min(...o.map((q) => q[0])), L.lz - 0.35];
+    const cut = L.bare ? [] : holes(strut(shrink(o, WEB), back, [L.lx, L.lz], 0.3, Math.hypot(L.lx - back[0], L.lz - back[1]) - LINK_HUB_R - 0.18));
+    return sides.map((q) => extrudeY(o, wide(Y_LUG) - 0.04, q * (L.half - mid(Y_LUG) - 0.02), 0.02, cut));
+  });
+  kit(null, 'fixed', () => sides.flatMap((q) => {
+    const out = L.half - Y_LUG[0] - 0.04;
+    return [
+      ...(L.bare ? [] : seat(L.lx, L.lz, q * out, 0.3, N)),
+      ...(L.swing === 'ramp' ? [paint(rod(0.16, 0.42, 'y', L.rx, q * (out + 0.14), L.rz, 10), STEEL)] : []),
+      // the bolts through its foot into the body's side
+      ...(L.bare ? [] : [L.rail - 3.3, L.rail - 2.6].map((x) => paint(rod(0.12, 0.06, 'y', x, q * (out + 0.03), L.end ? 5 : 5.25, 6), DARK))),
+    ];
+  }));
+
+  // ── the links: both ends on bearings, a slot between, and the belt that brings the drive in
+  if (!L.bare) {
+    const own = (p: THREE.BufferGeometry[]): THREE.BufferGeometry[] => p.map((q) => q.translate(-L.lx, 0, -L.lz));
+    alu('intake:link', () => {
+      const d = Math.hypot(L.px - L.lx, L.pz - L.lz);
+      const at = (k: number): Pt => [L.lx + (L.px - L.lx) * (k / d), L.lz + (L.pz - L.lz) * (k / d)];
+      const [a, b] = [at(LINK_HUB_R + 0.18), at(d - LINK_HUB_R - 0.18)];
+      const slot = d > 2 * LINK_HUB_R + 0.5 ? [hull([...circle(...a, 0.19, 10), ...circle(...b, 0.19, 10)]).reverse()] : [];
+      return own(sides.map((q) => extrudeY(beltLoop(L.lx, L.lz, LINK_HUB_R, L.px, L.pz, LINK_HUB_R, 10), wide(Y_LINK), q * (L.half - mid(Y_LINK)), 0.015, slot)));
+    });
+    kit('link', 'link', () => own([
+      ...belt(L.lx, L.lz, 0.38, L.px, L.pz, 0.38, L.half - mid(L.mid ? Y_BELT : Y_BELT_IN), wide(Y_BELT), BN),
+      ...sides.map((q) => paint(rod(0.2, 0.72, 'y', L.lx, q * (L.half - 0.83), L.lz, 12), STEEL)),
+    ]));
+  }
+
+  // ── the carriage: the side arms and the front bar in aluminium
+  alu('intake:stage', () => {
+    const { o, cut } = arm(L);
+    const p = sides.map((q) => extrudeY(o, wide(Y_ARM), q * (L.half - mid(Y_ARM)), 0.02, cut));
+    if (L.bar) {
+      // a flat bar with a row of holes, across the noses of the arms
+      const B = L.bar;
+      const s = new THREE.Shape([[-armOut, B.z0], [armOut, B.z0], [armOut, B.z1], [-armOut, B.z1]].map(([a, b]) => new THREE.Vector2(a, b)));
+      const n = Math.floor((2 * armOut - 1.4) / 0.63);
+      for (let i = 0; i <= n; i++) s.holes.push(new THREE.Path(circle((i - n / 2) * 0.63, (B.z0 + B.z1) / 2, 0.157, 8).reverse().map(([a, b]) => new THREE.Vector2(a, b))));
+      p.push(new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelEnabled: false }).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(B.x - 0.12, 0, 0));
+    }
+    return local(p);
+  });
+  kit('stage', 'stage', () => {
+    const p: THREE.BufferGeometry[] = [];
+    const shafts: Pt[] = [[L.ax, L.az], ...(L.mid ? [[L.mid.x, L.mid.z] as Pt] : []), ...(L.bare ? [] : [[L.px, L.pz] as Pt])];
+    for (const [x, z] of shafts) p.push(paint(rod(0.157, 2 * armOut, 'y', x, 0, z, 10), STEEL));
+    // (the hinge's bearing would stand in the pivot plate's way)
+    for (const [x, z] of L.bare ? shafts : shafts.slice(0, -1)) p.push(...sides.flatMap((q) => seat(x, z, q * armOut, 0.3, N)));
+    if (L.rod) p.push(paint(rod(0.118, 2 * (L.half - Y_ARM[1]), 'y', L.rod[0], 0, L.rod[1], 10), STEEL), ...sides.map((q) => paint(rod(0.12, 0.05, 'y', L.rod![0], q * (armOut + 0.004), L.rod![1], 6), DARK)));
+    if (L.bar) for (const q of sides) for (const z of [L.bar.z0 + 0.25, L.bar.z1 - 0.25]) p.push(paint(rod(0.12, 0.05, 'x', L.bar.x + 0.025, q * (L.half - mid(Y_ARM)), z, 8), DARK));
+    // a belt from stage to stage to the roller
+    const line = [...shafts.slice(1).reverse(), shafts[0]];
+    for (let i = line.length - 1, k = 0; i > 0; i--, k++) p.push(...belt(...line[i - 1], 0.38, ...line[i], 0.38, L.half - mid(k % 2 ? Y_BELT_IN : Y_BELT), wide(Y_BELT), BN));
+    if (L.swing === 'bar') p.push(paint(chamferBoxAt(SERVO.l, SERVO.h, SERVO.w, -SERVO.off, 0, 0, 0.03).rotateY(-Math.atan2(L.az - L.pz, L.ax - L.px)).translate(barServo(L)[0], Y_ARM[1] + 0.12 + SERVO.h / 2 - L.half, barServo(L)[1]), DARK));
+    return local(p);
+  });
+
   // ── the printed guides low in the mouth's corners, each with its foot against the wheel pod's plate
   put('intake:guides', () => sides.flatMap((q) => {
     const s = new THREE.Shape();
@@ -246,7 +391,6 @@ function dressMouth(g: THREE.Object3D, edge: string): void {
 
   // ── the second stage
   put('intake:transfer', () => L.feed!.flatMap((y) => gecko(STAGE2_R, y, 16 * MM, L.plain)));
-  const local = (p: THREE.BufferGeometry[]): THREE.BufferGeometry[] => p.map((q) => q.translate(-L.px, 0, -L.pz));
 
   // the guard, one bent sheet with a flange at each end against the arm
   put('intake:guard', () => {

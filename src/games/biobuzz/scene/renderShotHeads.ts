@@ -325,7 +325,7 @@ export function bbDeflectorCheek(H: BbHeadDims, z0: number, n: number): HeadPt[]
   ], m);
 }
 /** where the pushrod is pinned to the plate's back, off its hinge along and out of it (on a POLLEN head) */
-const ROD_PIN = [-1.15, 0.42] as const;
+export const BB_ROD_PIN = [-1.15, 0.42] as const;
 /**
  * THE DEFLECTOR HEAD: a table on the bearing, a chute, two solid cheeks and one formed plate between them, and the
  * rod that tilts it, which comes up through the table. ⚠️ NOTHING ON IT IS POWERED (owner, 2026-12-25): the
@@ -354,7 +354,7 @@ function deflector(head: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: H
   part(node, 'bb-defl-plate', plateMat(), 'alu', () => {
     const [x0, x1, w] = [a * k, b * k, H.elemR * 2];
     const lip = 0.42 * k;
-    const rib: HeadPt[] = [[x0 + 0.15, 0.19], [x1 - 0.1, 0.19], [0.35 * k, 0.5], [ROD_PIN[0] * k - 0.25, 0.5]];
+    const rib: HeadPt[] = [[x0 + 0.15, 0.19], [x1 - 0.1, 0.19], [0.35 * k, 0.5], [BB_ROD_PIN[0] * k - 0.25, 0.5]];
     return [
       chamferBoxAt(x1 - x0, w, 0.12, (x0 + x1) / 2, 0, 0.14, c),
       ...[1, -1].map((s) => polyPlate([[x0, 0.08], [x0 + 0.5, -0.26], [x1 - 0.9, -0.26], [x1, 0.08]], 0.08, 0).translate(0, s * (H.elemR - 0.04) + 0.04, 0)),
@@ -364,7 +364,7 @@ function deflector(head: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: H
   });
   // a pin either side: one across the head would be in the element's way
   part(node, 'bb-defl-pin', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [1, -1].map((s) => crossBar(0.16, -0.25, 0.25, 0, 0, n).translate(0, s * (H.elemR + CHEEK.off + 0.14), 0)));
-  part(node, 'bb-defl-pin', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [crossBar(0.08, -0.36, 0.36, ROD_PIN[0] * k, ROD_PIN[1], n)], 'rod');
+  part(node, 'bb-defl-pin', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [crossBar(0.08, -0.36, 0.36, BB_ROD_PIN[0] * k, BB_ROD_PIN[1], n)], 'rod');
   // the rod, from its pin down through a bush in the table
   const rod = part(head, 'bb-defl-rod', solidMat(ALU, 0.3, 0.7), 'steel', () => [new THREE.CylinderGeometry(0.09, 0.09, 1, roundSeg(detail, 6, 12)).rotateX(Math.PI / 2).translate(0, 0, 0.5)]);
   const foot = new THREE.Vector3(-(H.elemR + 0.85), 0, z0);
@@ -374,7 +374,7 @@ function deflector(head: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: H
   node.userData.at = (p: number): void => {
     const [d, al] = [bbDeflectorSlide(H, p), Math.PI / 4 + p / 2];
     node.position.set(h.x - d * Math.sin(al), 0, h.z + d * Math.cos(al));
-    pin.set(node.position.x + H.axleX + ROD_PIN[0] * k * Math.cos(al) - ROD_PIN[1] * Math.sin(al), 0, node.position.z + up + ROD_PIN[0] * k * Math.sin(al) + ROD_PIN[1] * Math.cos(al)).sub(foot);
+    pin.set(node.position.x + H.axleX + BB_ROD_PIN[0] * k * Math.cos(al) - BB_ROD_PIN[1] * Math.sin(al), 0, node.position.z + up + BB_ROD_PIN[0] * k * Math.sin(al) + BB_ROD_PIN[1] * Math.cos(al)).sub(foot);
     rod.position.copy(foot);
     rod.scale.z = pin.length();
     rod.quaternion.setFromUnitVectors(Z, pin.normalize());

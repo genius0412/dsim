@@ -2242,7 +2242,7 @@ function shotChunkChecks(check: Check): void {
   check(`shot chunk: until it lands a robot with a sandbox head is not drawn; then it is its own, or after three failed tries the standard head, on ${SHOT_CHUNK.length} builds`, SHOT_CHUNK.length === 6 && bad.length === 0, JSON.stringify(bad));
   check('decal chunk: it lands and paints', DECAL_PAINTER);
   const LAZY = ['renderShotHeads', 'renderReticle', 'renderGpuTimer', 'renderEnvMaps', 'renderElementsGlb', 'renderMinimap', 'renderDecal', 'renderKitShapes', 'renderTurretRest'];
-  const OWN = [...LAZY, 'renderKit', 'renderKitIntake', 'renderKitChassis', 'renderPreview'];
+  const OWN = [...LAZY, 'renderKit', 'renderKitShooter', 'renderKitIntake', 'renderKitChassis', 'renderPreview'];
   const statics = readdirSync(SCENE_DIR)
     .filter((f) => f.endsWith('.ts') && !OWN.includes(f.slice(0, -3)))
     .filter((f) => codeLines(join(SCENE_DIR, f)).some((l) => new RegExp(`from\\s+'\\./(${LAZY.join('|')})'`).test(l) && !/import type/.test(l)));
@@ -3522,7 +3522,7 @@ function robotDetailChecks(check: Check): void {
       return Math.round(t);
     };
     // High's caps: a robot's triangles, its body and wheels' share, and the meshes and casters over Low's
-    const HIGH = { robot: 32_000, body: 12_500, meshes: 5, casters: 2, twin: 35_000 };
+    const HIGH = { robot: 40_000, body: 12_500, meshes: 11, casters: 11, twin: 47_500 };
     const lowBad: string[] = [];
     const highBad: string[] = [];
     const outline: string[] = [];
@@ -3776,7 +3776,7 @@ function robotKitChecks(check: Check): void {
     // ── (5) THE KIT IS ITS OWN LAZY CHUNK ───────────────────────────────────────────────────
     // one static import and Rollup folds it back into the scene chunk, under whose ceiling it must stay out
     {
-      const HIGH = ['renderKitShapes.ts', 'renderKit.ts', 'renderKitChassis.ts', 'renderKitIntake.ts'];
+      const HIGH = ['renderKitShapes.ts', 'renderKit.ts', 'renderKitShooter.ts', 'renderKitChassis.ts', 'renderKitIntake.ts'];
       const staticImporters = readdirSync(SCENE_DIR)
         .filter((f) => f.endsWith('.ts') && !HIGH.includes(f))
         .filter((f) => new RegExp(`from\\s+'\\./(${HIGH.map((h) => h.slice(0, -3)).join('|')})'`).test(readFileSync(join(SCENE_DIR, f), 'utf8')));
