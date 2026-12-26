@@ -1,4 +1,4 @@
-import type { ImportTuning } from '../../types';
+import type { SandboxTuning } from '../../types';
 import { TUNE_COPY } from './tuneCopy';
 import { NumberField } from './NumberField';
 import { setTune, type TuneField } from './tuneFields';
@@ -20,8 +20,8 @@ export function TunePanel({
   title: string;
   hint?: string;
   fields: readonly TuneField[];
-  tune: ImportTuning | undefined;
-  onTune: (next: ImportTuning | undefined) => void;
+  tune: SandboxTuning | undefined;
+  onTune: (next: SandboxTuning | undefined) => void;
 }) {
   if (!fields.length) return null;
   const tuned = fields.some((f) => tune?.[f.key] !== undefined);
@@ -50,7 +50,7 @@ export function TunePanel({
       </div>
       {tuned ? (
         <div>
-          <button type="button" className="ds-btn ghost small" onClick={() => onTune(fields.reduce<ImportTuning | undefined>((t, f) => setTune(t, f.key, undefined), tune))}>
+          <button type="button" className="ds-btn ghost small" onClick={() => onTune(fields.reduce<SandboxTuning | undefined>((t, f) => setTune(t, f.key, undefined), tune))}>
             {TUNE_COPY.resetAll}
           </button>
         </div>

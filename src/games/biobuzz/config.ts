@@ -38,7 +38,8 @@
  * empty field, because it would look finished.
  */
 
-import { SANDBOX_MASS, tuneOf } from '../../sim/sandbox';
+import { tuneOf } from '../../sim/sandbox';
+import { SANDBOX_LIMITS } from '../../sim/sandboxLimits';
 import type { Alliance, AssistConfig, DrivetrainType, FlywheelSpec, RobotSpec, StartCat, Vec2, World } from '../../types';
 import { DRIVETRAIN_LIMITS, INTAKE_PRESETS, INTAKE_RAIL_T, ROBOT_MAX_SIZE } from '../../config';
 import { clamp, datan2, dcos, dsin, hyp, wrapAngle } from '../../math';
@@ -2840,8 +2841,8 @@ function floorToSizeStep(v: number): number {
  * legal range, because every limit `bbSizeLimits` reports is already on this grid (smoke asserts
  * that separately) and the caller re-clamps anyway.
  */
-export function bbSnapSize(v: number): number {
-  return Math.round(v / BB_SIZE_STEP) * BB_SIZE_STEP;
+export function bbSnapSize(v: number, step: number = BB_SIZE_STEP): number {
+  return Math.round(v / step) * step;
 }
 
 /** the resolved envelope: the slider limits (the width range read off `spec.length`), which
@@ -2856,8 +2857,8 @@ function bbEnvelope(spec: RobotSpec): {
   const ext = bbEnvelopeReach(spec);
   // BIOBUZZ's own floor only (owner: 10 x 10 robots): DECODE's per-intake and swerve floors house a
   // funnel and corner modules that this game's sweeper does not have
-  const minLength = BB_MIN_LENGTH;
-  const minWidth = BB_MIN_WIDTH;
+  const minLength = spec.sandbox ? SANDBOX_LIMITS.size.min : BB_MIN_LENGTH;
+  const minWidth = spec.sandbox ? SANDBOX_LIMITS.size.min : BB_MIN_WIDTH;
   const candidate = (lengthLong: boolean) => {
     const capL = lengthLong ? BB_PRISM : BB_PRISM_NARROW;
     const capW = lengthLong ? BB_PRISM_NARROW : BB_PRISM;
@@ -3094,7 +3095,7 @@ export const BB_MASS_STEP = 0.5;
 
 export function bbMassLimits(spec: RobotSpec): { min: number; max: number } {
   // a SANDBOX robot is weighed, not priced
-  if (spec.sandbox) return SANDBOX_MASS;
+  if (spec.sandbox) return { min: SANDBOX_LIMITS.massLb.min, max: SANDBOX_LIMITS.massLb.max };
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const mount = bbIntakeMountOf(spec);
   const edges = mount === 'frontback' || mount === 'side' ? 2 : 1;

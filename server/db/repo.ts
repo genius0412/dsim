@@ -31,7 +31,7 @@ import {
 import { cleanStoredSpec, firstHandle, scrubSpecNames } from '../moderation';
 import { isImportedSpec } from '../../src/net/imported';
 import { isSandboxSpec } from '../../src/net/sandbox';
-import { keepImportsFromOlderClient, keepTuneFromOlderClient, keepSandboxFromOlderClient, keepZeroPowerFromOlderClient, keepsImports, keepsSandbox, keepsTune, keepsZeroPower } from '../../src/net/settingsKeep';
+import { keepImportsFromOlderClient, keepTuneFromOlderClient, keepSandboxFromOlderClient, keepSandboxRangesFromOlderClient, keepZeroPowerFromOlderClient, keepsImports, keepsSandbox, keepsSandboxRanges, keepsTune, keepsZeroPower } from '../../src/net/settingsKeep';
 
 /** every board/period is keyed by game; old callers/rows default to DECODE. */
 type Game = GameId;
@@ -847,7 +847,7 @@ export async function saveUserSettings(userId: string, settings: unknown): Promi
  * cannot interleave between them. Returns what was stored. The profile row is ensured by the caller.
  */
 export async function saveSettingsFromClient(userId: string, settings: Record<string, unknown>, caps: unknown): Promise<Record<string, unknown>> {
-  if (keepsImports(caps) && keepsTune(caps) && keepsZeroPower(caps) && keepsSandbox(caps)) {
+  if (keepsImports(caps) && keepsTune(caps) && keepsZeroPower(caps) && keepsSandbox(caps) && keepsSandboxRanges(caps)) {
     await saveUserSettings(userId, settings);
     return settings;
   }
@@ -860,7 +860,9 @@ export async function saveSettingsFromClient(userId: string, settings: Record<st
     const withTune = keepsTune(caps) ? withImports : keepTuneFromOlderClient(stored, withImports);
     const withCoast = keepsZeroPower(caps) ? withTune : keepZeroPowerFromOlderClient(stored, withTune);
     // ...and one without sandbox robots, the sandbox
-    const kept = keepsSandbox(caps) ? withCoast : keepSandboxFromOlderClient(stored, withCoast);
+    const withSandbox = keepsSandbox(caps) ? withCoast : keepSandboxFromOlderClient(stored, withCoast);
+    // ...and one with them but not their wide ranges, the numbers it clamped
+    const kept = keepsSandboxRanges(caps) ? withSandbox : keepSandboxRangesFromOlderClient(stored, withSandbox);
     await query(`update profiles set settings = $2, updated_at = now() where user_id = $1`, [userId, JSON.stringify(kept)]);
     return kept;
   });

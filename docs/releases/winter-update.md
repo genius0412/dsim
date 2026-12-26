@@ -70,9 +70,9 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 - **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.
 - **Four launchers**: backspin, no spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
-- **Hood travel** from 20° to 85°, or one fixed angle.
+- **Hood travel** at any angles you set, or one fixed angle. The no spin launcher starts at 45° to 70°.
 - **Turret travel**: continuous, or limited with a stop you set on each side.
-- **Mass from 8 to 42 lb**, and your own measured numbers for top speed, acceleration, turn rate and shot interval.
+- **Type any number**: drive speed from 20 to 2000 rpm, your own wheel size, 5 to 150 lb, a flywheel up to 15000 rpm, and what you measured for top speed, acceleration, turn rate and shot interval.
 - **Sandbox robots play** solo practice, Free drive, custom rooms and LAN. Ranked and records use standard robots.
 - **Hosts can limit a room** to standard robots.
 
@@ -145,10 +145,10 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 - **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.
 - **Four launchers**: backspin, no spin, topspin and deflector. Spin bends the flight, and the robot aims for it.
-- **Hood travel** from 20° to 85°, or one fixed angle.
+- **Hood travel** at any angles you set, or one fixed angle. The no spin launcher starts at 45° to 70°.
 - **Turret travel**: continuous, or limited with a stop you set on each side. Hold the fire button on a goal past a stop and the robot turns to help.
 - **Flywheel**: automatic, one speed, or up to three presets you step through with Z or R3.
-- **Mass from 8 to 42 lb**, and your own measured numbers for top speed, acceleration, turn rate and shot interval.
+- **Type any number**: drive speed from 20 to 2000 rpm, your own wheel size, 5 to 150 lb, a flywheel up to 15000 rpm, and what you measured for top speed, acceleration, turn rate and shot interval.
 - **Sandbox robots play** solo practice, Free drive, custom rooms and LAN. Ranked and records use standard robots.
 
 ## Building
@@ -194,7 +194,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Hold the fire button on a tank drum or dumper** and the robot turns onto the goal, then shoots. A Butterfly in tank mode does the same.
 - **Low-clearance robots with one intake** no longer park it on top of a beam.
 - **The HUD no longer calls a catalyst in reach** when only a catapult throw is available.
-- **Choose Sandbox under Robot type** for a turret with stops, a mass from 8 to 42 lb, and measured top speed, acceleration and turn rate. Sandbox robots play solo practice, Free drive, custom rooms and LAN.
+- **Choose Sandbox under Robot type** for a turret with stops, a mass from 5 to 150 lb, your own drive rpm and wheel size, and measured top speed, acceleration and turn rate. Sandbox robots play solo practice, Free drive, custom rooms and LAN.
 
 ## Everywhere in DSIM
 

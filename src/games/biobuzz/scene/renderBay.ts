@@ -35,7 +35,7 @@ import {
   type BbPt,
 } from './renderRobots';
 import { beltLoop } from './renderKitChassis';
-import { brokenBox, brokenRing, motorCan, turnedPart, wheelPlate } from './renderKitShapes';
+import { brokenBox, brokenRing, motorCan, turnedPart } from './renderKitShapes';
 import { dressRobot, paint, poseHeld, rod } from './renderKit';
 
 const SILVER = '#c3c8ce';
@@ -228,4 +228,4 @@ export function bayParts(spec: RobotSpec): THREE.BufferGeometry[] {
 }
 
 // ── registered with the scene chunk as this module loads (`bbLoadBay`) ─────────────────────────
-bbRegisterBay({ dress: dressRobot, held: poseHeld, brokenBox, brokenRing, wheelPlate, motorCan });
+bbRegisterBay({ dress: dressRobot, held: poseHeld, brokenBox, brokenRing, motorCan });

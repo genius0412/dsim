@@ -41,13 +41,15 @@
  * a change. Production's build (no caps) also drops `plateFont` and a BIOBUZZ intake's `feed` /
  * `reject` (`bbMech.intake` comes back as `{ kind }`), so those are `carriesNew` too (2026-11-18).
  *
- * DOM-free, no runtime imports beyond the game list and the bindings' action table: the server (`server/db/repo.ts`) and the smoke
+ * DOM-free, no runtime imports beyond the game list, the games' ranges and the bindings' action table: the server (`server/db/repo.ts`) and the smoke
  * suite read it, and the client reads the capability.
  */
-import { BB_FIXED_FLY_DEFAULT } from '../games/biobuzz/config';
+import { BB3_HEIGHT_MAX, BB3_HEIGHT_MIN, BB_FIXED_FLY_DEFAULT, BB_FIXED_HOOD_MAX_DEG, BB_FIXED_HOOD_MIN_DEG, BB_MIN_LENGTH, BB_MIN_WIDTH, BB_SIZE_STEP } from '../games/biobuzz/config';
+import { CHAIN_CATAPULT_RANGE_MAX, CHAIN_CATAPULT_RANGE_MIN, CHAIN_CATAPULT_YAW_STEP, CHAIN_CLEARANCE_MAX, CHAIN_CLEARANCE_MIN, CHAIN_MIN_LENGTH, CHAIN_MIN_WIDTH, CHAIN_STORAGE_MIN, chainStorageMax } from '../games/chain/config';
 import { GAME_IDS, isGameId } from '../games/types';
-import type { GameId } from '../types';
-import { INTAKE_PRESETS, ROBOT_MAX_SIZE, ROBOT_MIN_WIDTH, SWERVE_MIN_WIDTH } from '../config';
+import type { DrivetrainType, GameId, IntakeStyle, RobotSpec } from '../types';
+import { IMPORT_TUNE } from '../sim/imported';
+import { BUTTERFLY_TANK_RPM, DECODE_HOOD_MAX_DEG, DECODE_HOOD_MIN_DEG, DRIVETRAIN_LIMITS, FLY_FEED_S_MAX, FLY_FEED_S_MIN, FLY_RPM_MAX, FLY_RPM_MIN, FLY_WHEEL_MM_MAX, FLY_WHEEL_MM_MIN, INTAKE_PRESETS, ROBOT_MAX_SIZE, ROBOT_MIN_WIDTH, SWERVE_MIN_WIDTH } from '../config';
 import { ACTION_GAMES } from '../input/bindings';
 
 /** the body field a settings save carries (`{ settings, caps }`) when the build keeps imports */
@@ -80,6 +82,15 @@ export const SETTINGS_KEEPS_SANDBOX = 'sandbox';
 /** does a settings save come from a build that round-trips sandbox robots? */
 export function keepsSandbox(caps: unknown): boolean {
   return Array.isArray(caps) && caps.includes(SETTINGS_KEEPS_SANDBOX);
+}
+
+/** ...and the cap of a build that also keeps a sandbox robot's numbers past a standard robot's ranges
+ *  (`src/sim/sandboxLimits.ts`), its drive wheel and its top shot speed */
+export const SETTINGS_KEEPS_SANDBOX_RANGES = 'sandbox2';
+
+/** does a settings save come from a build that round-trips a sandbox robot's wide numbers? */
+export function keepsSandboxRanges(caps: unknown): boolean {
+  return Array.isArray(caps) && caps.includes(SETTINGS_KEEPS_SANDBOX_RANGES);
 }
 
 type Obj = Record<string, unknown>;
@@ -274,7 +285,7 @@ export function keepZeroPowerFromOlderClient(stored: unknown, incoming: Obj): Ob
  * 7. **A sandbox robot, and the two things a standard robot gained with it** (`RobotSpec.sandbox`). A
  * build that predates them (no `SETTINGS_KEEPS_SANDBOX`) rewrites a robot in four ways, and undoing
  * them is how the stored robot is read for the comparison:
- *  · it drops `sandbox`, and puts that robot's mass back inside its own floor;
+ *  · it drops `sandbox`, and puts that robot's numbers back inside a standard robot's ranges (rule 8);
  *  · it drops an intake's ramp end (`rampEdge`), so a ramp chosen for the back came back on the front;
  *  · it puts the kit's wheel (`BB_FIXED_FLY_DEFAULT`) on a BIOBUZZ fixed launcher that has none. The
  *    live doors take it off a standard robot again, but a sandbox one would keep it.
@@ -284,35 +295,112 @@ export function keepZeroPowerFromOlderClient(stored: unknown, incoming: Obj): Ob
  * mutates either argument.
  */
 export function keepSandboxFromOlderClient(stored: unknown, incoming: Obj): Obj {
-  if (!isObj(stored)) return incoming;
-  let out: Obj | null = null;
-  const own = (): Obj => (out ??= { ...incoming, ...(isObj(incoming.loadouts) ? { loadouts: { ...incoming.loadouts } } : {}) });
-  const inActive = activeGame(incoming);
   const rampEdgeOf = (s: Obj): unknown => (isObj(s.bbMech) && isObj(s.bbMech.intake) ? s.bbMech.intake.rampEdge : undefined);
   const plain = (s: Obj, wasSandbox: boolean, kitWheel: boolean): Obj => {
     const m = s.bbMech;
     const bbMech = isObj(m) && isObj(m.intake) ? { ...m, intake: { ...m.intake, rampEdge: undefined } } : m;
     return { ...s, bbMech, ...(wasSandbox ? { sandbox: undefined, massLb: undefined } : {}), ...(kitWheel ? { flywheel: undefined } : {}) };
   };
-  const lost = (sent: unknown, st: unknown): boolean => {
+  const lost = (sent: unknown, st: unknown, game: GameId): boolean => {
     if (!isObj(st) || !isObj(sent) || sent.sandbox !== undefined || rampEdgeOf(sent) !== undefined) return false;
     const sandbox = isObj(st.sandbox);
     const kitWheel = st.flywheel === undefined && isObj(st.bbMech) && isObj(st.bbMech.launcher) && st.bbMech.launcher.kind === 'fixed' && deepEqual(sent.flywheel, BB_FIXED_FLY_DEFAULT);
     if (!sandbox && !kitWheel && rampEdgeOf(st) === undefined) return false; // it had nothing to lose
-    return deepEqual(plain(sent, sandbox, kitWheel), plain(st, sandbox, kitWheel));
+    const [a, b] = [plain(sent, sandbox, kitWheel), plain(st, sandbox, kitWheel)];
+    return sandbox ? sameButClamped(game, a, b) : deepEqual(a, b);
   };
+  return restoreRobots(stored, incoming, lost);
+}
+
+/**
+ * The ranges a sandbox robot had for the one day before they were opened (2026-12-25): what a build from
+ * then puts a number back into. `[low, high, grid]` by the path from the robot. A standard robot's own
+ * constants where that build used them, and literals where it had its own.
+ */
+function oldSandboxRanges(game: GameId, st: Obj): Record<string, readonly [number, number, number]> {
+  const dt = DRIVETRAIN_LIMITS[st.drivetrain as DrivetrainType] ?? DRIVETRAIN_LIMITS.mecanum;
+  const intake = INTAKE_PRESETS[st.intake as IntakeStyle] ?? INTAKE_PRESETS.sloped;
+  const decode = game !== 'chain' && game !== 'biobuzz';
+  const [minL, minW] =
+    game === 'chain' ? [CHAIN_MIN_LENGTH, CHAIN_MIN_WIDTH]
+    : game === 'biobuzz' ? [BB_MIN_LENGTH, BB_MIN_WIDTH]
+    : [intake.minLength, Math.max(st.drivetrain === 'swerve' ? SWERVE_MIN_WIDTH : ROBOT_MIN_WIDTH, intake.minWidth)];
+  const grid = game === 'biobuzz' ? BB_SIZE_STEP : 0;
+  return {
+    driveRpm: [dt.minRpm, dt.maxRpm, 0],
+    tankRpm: [BUTTERFLY_TANK_RPM.min, BUTTERFLY_TANK_RPM.max, 0],
+    massLb: [8, 42, 0],
+    length: [minL, ROBOT_MAX_SIZE, grid],
+    width: [minW, ROBOT_MAX_SIZE, grid],
+    heightIn: [BB3_HEIGHT_MIN, BB3_HEIGHT_MAX, 1],
+    stowHeightIn: [BB3_HEIGHT_MIN, BB3_HEIGHT_MAX, 1],
+    groundClearance: [CHAIN_CLEARANCE_MIN, CHAIN_CLEARANCE_MAX, 0],
+    catapultRange: [CHAIN_CATAPULT_RANGE_MIN, CHAIN_CATAPULT_RANGE_MAX, 1],
+    catapultYaw: [-180, 180, CHAIN_CATAPULT_YAW_STEP],
+    hoodDeg: [DECODE_HOOD_MIN_DEG, DECODE_HOOD_MAX_DEG, 1],
+    'bbMech.launcher.hoodDeg': [BB_FIXED_HOOD_MIN_DEG, BB_FIXED_HOOD_MAX_DEG, 1],
+    'flywheel.rpm': [FLY_RPM_MIN, FLY_RPM_MAX, 1],
+    'flywheel.wheelMm': [FLY_WHEEL_MM_MIN, FLY_WHEEL_MM_MAX, 1],
+    'flywheel.feedS': [FLY_FEED_S_MIN, FLY_FEED_S_MAX, 0.01],
+    'sandbox.hood.min': [20, 85, 1],
+    'sandbox.hood.max': [20, 85, 1],
+    ...(decode ? {} : { ballStorage: [CHAIN_STORAGE_MIN, chainStorageMax({ ...st, sandbox: undefined } as unknown as RobotSpec), 1] }),
+    ...Object.fromEntries(Object.entries(IMPORT_TUNE).map(([k, r]) => [`sandbox.tune.${k}`, [r.min, r.max, r.step]])),
+  };
+}
+
+/** is `sent` the stored sandbox robot as that build reads it back: its numbers clamped, and without what the
+ *  build did not know (the drive wheel, the top shot speed, and a `tune` that held nothing else)? */
+function sameButClamped(game: GameId, sentSpec: unknown, storedSpec: Obj): boolean {
+  const old = oldSandboxRanges(game, storedSpec);
+  const same = (sent: unknown, stored: unknown, at: string): boolean => {
+    if (sent === undefined && (at === 'sandbox.wheelMm' || at === 'sandbox.tune.shotSpeed')) return true;
+    if (sent === undefined && at === 'sandbox.tune' && isObj(stored)) return Object.keys(stored).every((k) => k === 'shotSpeed');
+    if (deepEqual(sent, stored)) return true;
+    // an array's entries share its path
+    if (Array.isArray(sent) && Array.isArray(stored)) return sent.length === stored.length && sent.every((v, i) => same(v, stored[i], at));
+    if (isObj(sent) && isObj(stored)) {
+      return [...new Set([...Object.keys(sent), ...Object.keys(stored)])].every((k) => same(sent[k], stored[k], at ? `${at}.${k}` : k));
+    }
+    const r = old[at];
+    if (!r || typeof sent !== 'number' || typeof stored !== 'number') return false;
+    const [lo, hi, grid] = r;
+    const read = Math.min(Math.max(stored, lo), hi);
+    return Math.abs(sent - (grid ? Math.round(read / grid) * grid : read)) < 1e-3;
+  };
+  return same(sentSpec, storedSpec, '');
+}
+
+/**
+ * 8. **A sandbox robot's wide numbers** (`src/sim/sandboxLimits.ts`). A build that keeps sandbox robots but
+ * predates them (no `SETTINGS_KEEPS_SANDBOX_RANGES`) sends the robot with each number back inside the old
+ * range and without its drive wheel or top shot speed. One that came back as the stored robot with only
+ * that done to it is the stored robot; any other difference is a real change and stands. Never mutates
+ * either argument.
+ */
+export function keepSandboxRangesFromOlderClient(stored: unknown, incoming: Obj): Obj {
+  return restoreRobots(stored, incoming, (sent, st, game) => isObj(st) && isObj(st.sandbox) && isObj(sent) && isObj(sent.sandbox) && !deepEqual(sent, st) && sameButClamped(game, sent, st));
+}
+
+/** `incoming` with each robot `lost` says an older build rewrote put back whole from `stored`: per game the
+ *  active robot, the last standard one and each saved one, paired by position */
+function restoreRobots(stored: unknown, incoming: Obj, lost: (sent: unknown, st: unknown, game: GameId) => boolean): Obj {
+  if (!isObj(stored)) return incoming;
+  let out: Obj | null = null;
+  const own = (): Obj => (out ??= { ...incoming, ...(isObj(incoming.loadouts) ? { loadouts: { ...incoming.loadouts } } : {}) });
+  const inActive = activeGame(incoming);
   for (const g of GAME_IDS) {
     const st = sliceOf(stored, g);
     const sent = sliceOf(incoming, g);
     if (!st || !sent) continue;
     const patch: Obj = {};
-    if (lost(sent.spec, st.spec)) {
+    if (lost(sent.spec, st.spec, g)) {
       patch.spec = st.spec;
       if (st.lastStandardSpec !== undefined) patch.lastStandardSpec = st.lastStandardSpec;
-    } else if (lost(sent.lastStandardSpec, st.lastStandardSpec)) patch.lastStandardSpec = st.lastStandardSpec;
+    } else if (lost(sent.lastStandardSpec, st.lastStandardSpec, g)) patch.lastStandardSpec = st.lastStandardSpec;
     const stSaved = st.savedRobots;
-    if (Array.isArray(sent.savedRobots) && Array.isArray(stSaved) && sent.savedRobots.some((r, i) => lost(r, stSaved[i]))) {
-      patch.savedRobots = sent.savedRobots.map((r, i) => (lost(r, stSaved[i]) ? stSaved[i] : r));
+    if (Array.isArray(sent.savedRobots) && Array.isArray(stSaved) && sent.savedRobots.some((r, i) => lost(r, stSaved[i], g))) {
+      patch.savedRobots = sent.savedRobots.map((r, i) => (lost(r, stSaved[i], g) ? stSaved[i] : r));
     }
     if (Object.keys(patch).length === 0) continue;
     const o = own();

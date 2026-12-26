@@ -4,7 +4,9 @@ import * as C from '../config';
 import { clampBallPosToStatics, robotExtents, robotHullWorld } from './physics';
 import { polyBounds } from './imported';
 import { robotPenetration, type RobotSolids, type SolidShape } from './artifactSolids';
-import { shoveMass } from './drivetrain';
+import { driveParams, shoveMass } from './drivetrain';
+import { beforePatch19 } from './sandbox';
+import { SANDBOX_CONTACT } from './sandboxLimits';
 import type { DriveWrench } from './robot';
 import { chassisInertia } from './robot';
 import { clamp, dcos, dsin, hyp, wrapAngle } from '../math';
@@ -194,6 +196,20 @@ function outsideBy(r: RobotState, bounds: { halfX: number; halfY: number }): Vec
   };
 }
 
+/** the robot solve's contact stiffness this tick: the shared one, unless a sandbox robot is on the
+ *  field and the pushes are ones that let two robots sink together at the shared one (`SANDBOX_CONTACT`) */
+function robotContactFreq(robots: readonly RobotState[]): number | undefined {
+  if (!robots.some((r) => r.spec.sandbox && !beforePatch19(r.spec))) return undefined;
+  let lo = Infinity;
+  let push = 0;
+  for (const r of robots) {
+    const m = shoveMass(r.spec, r.butterflyTank, r.powerDraw);
+    lo = Math.min(lo, m);
+    push = Math.max(push, m * driveParams(r.spec, r.butterflyTank).accel);
+  }
+  return push > lo * SANDBOX_CONTACT.accel ? SANDBOX_CONTACT.freq : undefined;
+}
+
 /**
  * Resolve robot translation + velocity for one tick via Rapier: build bodies at
  * the robots' current poses (rotation locked, linvel = r.vel, mass = `shoveMass` — push
@@ -244,7 +260,7 @@ export function solveRobots(
   const robots = world.robots;
   if (robots.length === 0) return preVels;
 
-  const rw = makeWorld(dt, colliders, undefined, undefined, R_STAT);
+  const rw = makeWorld(dt, colliders, robotContactFreq(robots), undefined, R_STAT);
   const bodies: { r: RobotState; body: RAPIER.RigidBody; wasOut: Vec2 }[] = [];
   for (const r of robots) {
     // Always record preVels for all robots, even if Rapier will not move this one

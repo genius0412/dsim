@@ -815,7 +815,8 @@ function updateFixedShotActions(world: World, r: RobotState, cmd: RobotCommand, 
     // the wheel's own speed is what draws current: a held setpoint, and its spin-up after a shot
     // or a preset change (spinning down is free) — the same two terms, on the same 0..1 scale
     r.flywheelSpinRate = dt > 0 ? Math.max(0, (now - before) / dt) / C.FLY_RPM_MAX : 0;
-    r.flywheelSpin = now / C.FLY_RPM_MAX;
+    // (a sandbox wheel can turn faster than the scale: it draws what a full-speed one does)
+    r.flywheelSpin = Math.min(1, now / C.FLY_RPM_MAX);
   } else {
     const target = flywheelSpinTarget(r.alliance, r.pos);
     r.flywheelSpinRate = dt > 0 ? Math.max(0, (target - r.flywheelSpin) / dt) : 0;

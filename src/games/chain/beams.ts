@@ -3,6 +3,7 @@ import type { Rect } from '../../sim/field';
 import { robotExtents, robotIntersectsRect, wheelContacts } from '../../sim/physics';
 import { clamp, dcos, dsin, hyp, wrapAngle } from '../../math';
 import { rotatedPolyBounds } from '../../sim/imported';
+import { SANDBOX_LIMITS } from '../../sim/sandboxLimits';
 import {
   CHAIN_BEAM_HEIGHT,
   CHAIN_BEAM_MOMENTUM_REF,
@@ -83,17 +84,21 @@ const TRACTION: Record<DrivetrainType, number> = {
 };
 
 export function clearanceOf(spec: RobotSpec): number {
-  return clamp(spec.groundClearance ?? CHAIN_CLEARANCE_DEFAULT, CHAIN_CLEARANCE_MIN, CHAIN_CLEARANCE_MAX);
+  const L = spec.sandbox ? SANDBOX_LIMITS.clearance : { min: CHAIN_CLEARANCE_MIN, max: CHAIN_CLEARANCE_MAX };
+  return clamp(spec.groundClearance ?? CHAIN_CLEARANCE_DEFAULT, L.min, L.max);
 }
+
+/** a sandbox robot can ride higher than a standard one, so it goes further along the same curve, down to this */
+const COG_FLOOR = 0.25;
 
 /** drive-authority factor (≤1) from the raised center of gravity: more clearance ⇒
  * more sluggish. Applied to the drive command in chainStep. SWERVE is hit MUCH harder
  * (tall tippy modules) — its own big penalty on a squared curve, so a high-CG swerve is
  * way more sluggish than any other drivetrain. */
 export function cogFactor(spec: RobotSpec): number {
-  const frac = clamp((clearanceOf(spec) - CHAIN_CLEARANCE_MIN) / (CHAIN_CLEARANCE_MAX - CHAIN_CLEARANCE_MIN), 0, 1);
-  if (spec.drivetrain === 'swerve') return 1 - CHAIN_COG_SWERVE_PENALTY * frac * frac;
-  return 1 - CHAIN_COG_PENALTY * frac;
+  const frac = clamp((clearanceOf(spec) - CHAIN_CLEARANCE_MIN) / (CHAIN_CLEARANCE_MAX - CHAIN_CLEARANCE_MIN), 0, spec.sandbox ? Infinity : 1);
+  if (spec.drivetrain === 'swerve') return Math.max(COG_FLOOR, 1 - CHAIN_COG_SWERVE_PENALTY * frac * frac);
+  return Math.max(COG_FLOOR, 1 - CHAIN_COG_PENALTY * frac);
 }
 
 /** does the robot's frame clear a beam at all? (the only hard gate — clearance). */

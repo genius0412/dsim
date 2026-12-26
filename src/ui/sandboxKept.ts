@@ -9,23 +9,31 @@ import { deepEqual } from '../net/settingsKeep';
  * the robot now on is not it and starts its sandbox settings fresh. Compared by value, because names
  * repeat and a settings round trip makes a new object of the same robot.
  */
-export type SandboxNumbers = Pick<RobotSpec, 'sandbox' | 'massLb' | 'flywheel'>;
+const NUMBERS = ['sandbox', 'massLb', 'flywheel', 'driveRpm', 'tankRpm', 'length', 'width', 'heightIn', 'groundClearance', 'ballStorage', 'catapultRange', 'catapultYaw'] as const satisfies readonly (keyof RobotSpec)[];
+export type SandboxNumbers = Partial<Pick<RobotSpec, (typeof NUMBERS)[number]>>;
 
-const kept = new Map<GameId, { owner: RobotSpec; numbers: SandboxNumbers }>();
+/** `left` is the standard robot the switch itself made, so a number the player set on it afterwards is told
+ *  from one the switch only brought inside a standard robot's range */
+const kept = new Map<GameId, { owner: RobotSpec; left?: RobotSpec; numbers: SandboxNumbers }>();
 
 /** `spec` is about to switch to Standard: keep its sandbox numbers */
 export function keepSandbox(game: GameId, spec: RobotSpec): void {
-  kept.set(game, { owner: spec, numbers: { sandbox: spec.sandbox, massLb: spec.massLb, flywheel: spec.flywheel } });
+  kept.set(game, { owner: spec, numbers: Object.fromEntries(NUMBERS.map((k) => [k, spec[k]])) });
 }
 
 /** the builder edited `from` into `to`: numbers kept for `from` are `to`'s now */
 export function carrySandboxKept(game: GameId, from: RobotSpec, to: RobotSpec): void {
   const k = kept.get(game);
-  if (k && deepEqual(k.owner, from)) k.owner = to;
+  if (!k || !deepEqual(k.owner, from)) return;
+  if (!k.left && !to.sandbox) k.left = to;
+  k.owner = to;
 }
 
-/** the sandbox numbers kept for this robot, or undefined when they are another robot's */
+/** the sandbox numbers kept for this robot, less any the player has changed since, or undefined when they
+ *  are another robot's */
 export function sandboxKeptFor(game: GameId, spec: RobotSpec): SandboxNumbers | undefined {
   const k = kept.get(game);
-  return k && deepEqual(k.owner, spec) ? k.numbers : undefined;
+  if (!k || !deepEqual(k.owner, spec)) return undefined;
+  const { left, numbers } = k;
+  return Object.fromEntries(Object.entries(numbers).filter(([key]) => key === 'sandbox' || !left || deepEqual(left[key as keyof RobotSpec], spec[key as keyof RobotSpec])));
 }
