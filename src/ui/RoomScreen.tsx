@@ -4,7 +4,7 @@ import { ROOM_CAPACITY, ROOM_REACTIONS, type LobbyPlayer, type RoomSettings, typ
 import { SupporterBadge } from './SupporterBadge';
 import { BadgeMarks } from './BadgeMark';
 import { botLabel } from './SoloSetup';
-import { canTakeSeat, seatMap, settingsLine, shrinkState, type PendingSeat, type Seat, type SeatTo } from './lobbyRules';
+import { canTakeSeat, watchBlocked, seatMap, settingsLine, shrinkState, type PendingSeat, type Seat, type SeatTo } from './lobbyRules';
 import { useDialog } from './useDialog';
 import { isImportedSpec } from '../net/imported';
 import { isUnrankedSpec } from '../net/unranked';
@@ -164,6 +164,7 @@ export function RoomScreen(props: RoomScreenProps) {
       ? [...props.watchers, { id: myId, name: me?.name ?? 'You' }]
       : props.watchers.filter((w) => !(pending && pending.to !== 'watch' && w.id === pending.id));
   const watchingNow = spectating || pending?.to === 'watch';
+  const noWatch = props.canWatch && !watchingNow ? watchBlocked(players, props.hostId, myId) : null;
   /** the side a host is dragging a card over, for the drop outline */
   const [dropOn, setDropOn] = useState<Alliance | null>(null);
   const [dragged, setDragged] = useState<{ id: string; from: Alliance } | null>(null);
@@ -377,7 +378,13 @@ export function RoomScreen(props: RoomScreenProps) {
                 )}
               </h2>
               {props.canWatch && !watchingNow && (
-                <button type="button" className="ds-btn small" disabled={props.watchersKnown && shownWatchers.length >= props.watcherCap} onClick={props.onWatch}>
+                <button
+                  type="button"
+                  className="ds-btn small"
+                  title={noWatch ?? (props.isHost ? 'Another driver becomes the host' : undefined)}
+                  disabled={!!noWatch || (props.watchersKnown && shownWatchers.length >= props.watcherCap)}
+                  onClick={props.onWatch}
+                >
                   Watch
                 </button>
               )}
@@ -386,7 +393,7 @@ export function RoomScreen(props: RoomScreenProps) {
               {!props.watchersKnown ? (
                 <li className="rm-empty">This server doesn’t list them</li>
               ) : shownWatchers.length === 0 ? (
-                <li className="rm-empty">Nobody is watching</li>
+                <li className="rm-empty">{noWatch ?? 'Nobody is watching'}</li>
               ) : (
                 shownWatchers.map((w) => (
                   <li key={w.id} className={`rm-watcher${w.id === myId ? ' mine' : ''}`}>

@@ -19621,13 +19621,18 @@ const recordDrive: CommandSource = (tick) => {
     /code: busy \? \('in_progress' as const\) : \('room_full' as const\)/.test(refusal) &&
       /busy \?\s*'A match is already running in this room\. You can join when it finishes\.'\s*: 'This room is full\.'/.test(refusal) &&
       /const busy = state === 'match' \|\| state === 'strategy';/.test(refusal));
-  check('spectate: Watch is offered to everyone but the host, a record run, a LAN room and an activity',
-    rules.canWatch({ isHost: false, record: false, lan: false, activity: false }) &&
-      !rules.canWatch({ isHost: true, record: false, lan: false, activity: false }) &&
-      !rules.canWatch({ isHost: false, record: true, lan: false, activity: false }) &&
-      !rules.canWatch({ isHost: false, record: false, lan: true, activity: false }) &&
-      !rules.canWatch({ isHost: false, record: false, lan: false, activity: true }) &&
-      lobby.includes('canWatch={canWatch({ isHost, record: isRecord, lan: lanActive(), activity: !!group })}'));
+  check('spectate: Watch is offered everywhere but a record run, a LAN room and an activity',
+    rules.canWatch({ record: false, lan: false, activity: false }) &&
+      !rules.canWatch({ record: true, lan: false, activity: false }) &&
+      !rules.canWatch({ record: false, lan: true, activity: false }) &&
+      !rules.canWatch({ record: false, lan: false, activity: true }) &&
+      lobby.includes('canWatch={canWatch({ record: isRecord, lan: lanActive(), activity: !!group })}'));
+  const seat = (clientId: string, bot?: string) => ({ clientId, bot });
+  check('spectate: the host can watch only when another driver, not a bot, is there to take the room',
+    rules.watchBlocked([seat('h')], 'h', 'h') !== null &&
+      rules.watchBlocked([seat('h'), seat('b', 'medium')], 'h', 'h') !== null &&
+      rules.watchBlocked([seat('h'), seat('g')], 'h', 'h') === null &&
+      rules.watchBlocked([seat('h'), seat('g')], 'h', 'g') === null);
   check('⚠️ spectate: on a rooms3 server Watch and Take seat move the SAME socket; an older one reconnects as before',
     /function watchRoom\(roomCode: string, inRoom: boolean\)[\s\S]*?serverRooms3Ref\.current[\s\S]*?lobby\.seat\('watch'[\s\S]*?join\(roomCode, hostRegionRef\.current, \{ spectate: true, inRoom \}\);/.test(lobby) &&
       /function takeSeat\(alliance: Alliance\)[\s\S]*?lobby\.seat\(alliance[\s\S]*?join\(code, hostRegionRef\.current, \{ alliance, inRoom: true \}\);/.test(lobby));

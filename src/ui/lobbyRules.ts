@@ -170,12 +170,23 @@ export function canTakeSeat(
 }
 
 /**
- * MAY THIS PLAYER WATCH INSTEAD OF DRIVE? Not the host (the room would be left with nobody to start
- * it), not a record run (its seats are the point), not a LAN room (a tab-hosted room has no watcher
- * socket) and not inside a Discord activity, whose room is everybody's one lobby.
+ * IS WATCH OFFERED IN THIS ROOM? Not in a record run (its seats are the point), not in a LAN room (a
+ * tab-hosted room has no watcher socket) and not inside a Discord activity, whose room is everybody's
+ * one lobby. The host has it too: with it hidden from them, spectating looked removed (owner,
+ * 2026-12-25). `watchBlocked` says when the host cannot use it yet.
  */
-export function canWatch(v: { isHost: boolean; record: boolean; lan: boolean; activity: boolean }): boolean {
-  return !v.isHost && !v.record && !v.lan && !v.activity;
+export function canWatch(v: { record: boolean; lan: boolean; activity: boolean }): boolean {
+  return !v.record && !v.lan && !v.activity;
+}
+
+/**
+ * WHY WATCH IS OFF RIGHT NOW, or null. A watcher holds no seat and only a seated driver can host, so
+ * the host's leaving hands the room to another driver (`Room.passCrown`). With no other driver (a bot
+ * is not one) the room would close, so the button waits for one.
+ */
+export function watchBlocked(players: readonly Pick<LobbyPlayer, 'clientId' | 'bot'>[], hostId: string, myId: string): string | null {
+  if (hostId !== myId || players.some((p) => !p.bot && p.clientId !== myId)) return null;
+  return 'You can watch once another driver joins to host.';
 }
 
 /** the room's title: which kind of room this is. It follows the host's Private/Public switch. */
