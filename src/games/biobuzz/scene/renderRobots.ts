@@ -770,7 +770,14 @@ export function driveWheelScale(spec: RobotSpec): number {
   const swerve = spec.drivetrain === 'swerve';
   const r = swerve ? BB_POD_WHEEL_R : BB_WHEEL_PARTS[wheelKindOf(spec.drivetrain)].r;
   const xs = axleXs(spec);
-  const room = swerve ? 1 : spec.drivetrain === 'xdrive' ? (spec.length / 2 - BB_XDRIVE_INSET_X - 0.05) / BB_XDRIVE_REACH : ((xs[0] - xs[1]) / 2 - 0.06) / r;
+  const room =
+    spec.drivetrain === 'swerve'
+      ? 1
+      : spec.drivetrain === 'xdrive'
+        ? (spec.length / 2 - BB_XDRIVE_INSET_X - 0.05) / BB_XDRIVE_REACH
+        : spec.drivetrain === 'butterfly'
+          ? (xs[0] - 0.06 - Math.min(0.9, 0.4 * xs[0])) / r // (its inboard wheel is between them)
+          : ((xs[0] - xs[1]) / 2 - 0.06) / r;
   const mm = spec.sandbox?.wheelMm;
   return Math.max(swerve ? 0.5 : 0.2, Math.min(1, room, mm === undefined ? 1 : mm / 50.8 / r));
 }
@@ -1176,10 +1183,14 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
           const tPart = BB_WHEEL_PARTS[t.kind];
           const tw = buildDriveWheel(t.kind, detail, accent);
           tw.name = `robot:wheel:tank:${out.traction.length}`;
-          tw.position.set(t.x, sy * wheelY, tPart.r + BB_BUTTERFLY_LIFT);
+          // (in what a short chassis leaves it between the mecanums, and no bigger than a sandbox asks for)
+          const mm = spec.sandbox?.wheelMm;
+          const q = Math.min(1, t.x ? 1 : (Math.abs(x) - part.r * k - 0.06) / tPart.r, mm === undefined ? 1 : mm / 50.8 / tPart.r);
+          tw.scale.set(q, Math.sqrt(q), q);
+          tw.position.set(t.x, sy * wheelY, tPart.r * q + BB_BUTTERFLY_LIFT);
           out.nodes.push(tw);
-          out.traction.push({ node: tw, z: tPart.r });
-          out.spin.push({ node: tw, r: tPart.r, mount: { x: t.x, y: sy * wheelY, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: -1 } });
+          out.traction.push({ node: tw, z: tPart.r * q });
+          out.spin.push({ node: tw, r: tPart.r * q, mount: { x: t.x, y: sy * wheelY, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: -1 } });
         }
       }
     }

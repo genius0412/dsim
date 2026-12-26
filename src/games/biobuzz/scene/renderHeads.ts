@@ -196,8 +196,8 @@ export function bbHeadPlate(_H: BbHeadDims, sites: readonly HeadPt[], n: number,
   return eased([
     [m - R, b, 0.7], [f, b, 0.3], [f, t, 0.42],
     ...(shot === 'flat'
-      ? [[-1.3, t, 0.7], [-1.75, b + 0.45, 0.7], [w, b + 0.45, 0.35], [w, top, 0.6]] as const
-      : [[-1.3, t, 0.7], [w, top > 1.3 ? 0.2 : -0.1, 1.1], [m + 1.05, top, 0.9]] as const),
+      ? [[-1.5, t, 0.65], [-1.75, b + 0.45, 0.7], [w, b + 0.45, 0.35], [w, top, 0.6]] as const
+      : [[-1.68, t, 0.65], [w, top > 1.3 ? 0.2 : -0.1, 1.1], [m + 1.05, top, 0.9]] as const),
     [m - R, top, 0.9],
   ], Math.max(2, Math.round(n / 7)));
 }

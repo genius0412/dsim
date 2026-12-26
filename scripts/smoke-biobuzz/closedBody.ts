@@ -33,6 +33,7 @@ import {
   buildWheels,
   disposeRobotGroup,
 } from '../../src/games/biobuzz/scene/renderRobots';
+import { bbMark, bbSkin } from '../../src/games/biobuzz/scene/renderBody';
 
 const mk = (extra: Record<string, unknown>): RobotSpec => coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, ...extra } as RobotSpec);
 const FILL = '#23272d';
@@ -237,6 +238,63 @@ export function closedBodyChecks(check: Check): void {
     }
     check('robot/body: the lower panels are bare aluminium and the inside is dark, whatever the chassis colour, on Low and High', metal.length === 0, say(metal));
     check(`robot/body: the number plate lies on one flat panel, corner to corner (${signs} plates)`, sign.length === 0, say(sign));
+
+    // ── (5) owner's second look, 2026-12-26: a butterfly's plate off its inboard wheels, a body that shows in a dark
+    // room, and whatever the sandbox builds ──────────────────────────────────────────────────
+    const inboard: string[] = [];
+    for (const [length, width] of [[12, 12], [15, 17], [18, 18]] as const) {
+      const spec = mk({ drivetrain: 'butterfly', length, width });
+      const parts = body(spec, 'high');
+      const wh = buildWheels(spec);
+      for (const n of wh.nodes) n.updateMatrixWorld(true);
+      if (!bbSignPlace(spec).high) inboard.push(`${length}x${width}: the plate is low`);
+      for (const w of wh.spin) {
+        const n = w.node;
+        const c = new THREE.Box3().setFromObject(n).getCenter(new THREE.Vector3());
+        if (Math.abs(c.x) > 3.6) continue;
+        let on = 0;
+        for (let i = 0; i < 25; i++) {
+          const from = new THREE.Vector3(c.x + (((i % 5) - 2) / 2) * w.r * 0.8, Math.sign(c.y) * 30, 0.4 + Math.floor(i / 5) * 0.45);
+          const hit = new THREE.Raycaster(from, new THREE.Vector3(0, -Math.sign(c.y), 0)).intersectObjects([...parts, ...wh.nodes], true)[0];
+          if (hit && !parts.includes(hit.object as THREE.Mesh)) on++;
+        }
+        if (on < 10) inboard.push(`${length}x${width}: ${on} of 25`);
+      }
+    }
+    check("robot/wheels: a butterfly's number plate is on the upper body and its inboard wheels are in sight", inboard.length === 0, say(inboard));
+
+    const luma = (h: string): number => 0.3 * parseInt(h.slice(1, 3), 16) + 0.59 * parseInt(h.slice(3, 5), 16) + 0.11 * parseInt(h.slice(5, 7), 16);
+    const apart = (a: string, b: string): number => Math.abs(luma(a) - luma(b));
+    check('robot/body: a very dark chassis colour is drawn as a charcoal of it, any other as picked, and the graphic shows on a body in its own colour',
+      ['#000000', '#1f242c', '#0a0a30'].every((c) => luma(bbSkin(c)) >= 50 && luma(bbSkin(c)) < 75) && ['#b6ff2e', '#808080', '#ffffff'].every((c) => bbSkin(c) === c) &&
+        ['#b6ff2e', '#b81f2b', '#ffffff', '#101010'].every((c) => apart(bbMark(c, c), c) > 30) && bbMark('#1f242c', '#b81f2b') === '#b81f2b');
+
+    const small: string[] = [];
+    let smalls = 0;
+    for (const drivetrain of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const)
+      for (const kind of ['turret', 'twinturret', 'fixed', 'dumper'] as const)
+        for (const [length, width, heightIn] of [[8, 8, 12], [8, 18, 14], [18, 8, 18]] as const)
+          for (const wheelMm of [30, 104, 250]) {
+            smalls++;
+            const tag = `${drivetrain} ${kind} ${length}x${width}x${heightIn} ${wheelMm} mm`;
+            try {
+              const spec = mk({ drivetrain, length, width, heightIn, sandbox: { wheelMm }, bbMech: { launcher: { kind, mount: kind === 'turret' ? 'center' : 'back', mount2: 'front', hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper' } } });
+              if (spec.length !== length || spec.width !== width) small.push(`${tag}: built ${spec.length}x${spec.width}`);
+              const g = buildRobotGroup(spec, 1, 'red', 'low');
+              g.updateMatrixWorld(true);
+              const box = new THREE.Box3();
+              for (const p of body(spec, 'low')) box.expandByObject(p);
+              if (![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite) || box.max.x > length / 2 + 0.1 || box.max.y > width / 2 + 0.1) small.push(`${tag}: body ${box.max.toArray().map((c) => c.toFixed(2))}`);
+              disposeRobotGroup(g);
+              const spin = buildWheels(spec).spin.map((w) => ({ p: w.node.getWorldPosition(new THREE.Vector3()), r: w.r }));
+              if (wheelMm === 30 && spin.some((w) => w.r > 1.1)) small.push(`${tag}: a 30 mm wheel ${Math.max(...spin.map((w) => w.r)).toFixed(2)} in radius`);
+              if (drivetrain !== 'xdrive' && drivetrain !== 'swerve')
+                for (const a of spin) for (const b of spin) if (a !== b && a.p.y * b.p.y > 0 && Math.abs(a.p.y - b.p.y) < 0.5 && Math.abs(a.p.x - b.p.x) < a.r + b.r) small.push(`${tag}: two wheels in one place`);
+            } catch (e) {
+              small.push(`${tag}: ${String(e).slice(0, 80)}`);
+            }
+          }
+    check(`robot/body: every small sandbox robot is drawn, inside its own plan, its wheels no bigger than asked and clear of each other (${smalls} builds)`, small.length === 0 && smalls === 180, say(small));
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }

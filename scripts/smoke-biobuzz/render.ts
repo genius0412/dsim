@@ -8281,7 +8281,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         // the hood, at every elevation.
         const TH_EXIT = Math.PI / 2;
         const sites = motorSites(H, 2, 'backspin');
-        const outline = bbHeadPlate(H, sites, 24);
+        const outline = bbHeadPlate(H, sites, 96);
         /** how far inside the plate's edge a point is; negative outside */
         const inPlate = (x: number, z: number): number => {
           let [d, on] = [Infinity, false];
