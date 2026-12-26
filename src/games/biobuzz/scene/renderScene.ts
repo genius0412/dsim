@@ -47,7 +47,7 @@ import { installViewKey, viewActionOf } from '../graphics/viewKey';
 import { buildBiobuzzField, updateBiobuzzField, type BbFieldHandles } from './renderField';
 import { resolveGlbUrl, setClearPanelCap } from './renderFieldGlb';
 import { buildBiobuzzElements, setElementDetail, setElementShadows, updateBiobuzzElements, type BbElements, loadElementGeometries } from './renderElements';
-import { bbWantsBay, bbLoadBay, bbWheelDetail, buildBiobuzzRobots, updateBiobuzzRobots, type BbRobots } from './renderRobots';
+import { bbWantsKit, bbLoadKit, bbWheelDetail, buildBiobuzzRobots, updateBiobuzzRobots, type BbRobots } from './renderRobots';
 import { lateSettled } from './renderLate';
 import { canSplit, createSplitPass, type BbSplitPass } from './renderSplitPass';
 import type { BbReticle } from './renderReticle';
@@ -1529,7 +1529,7 @@ class BiobuzzScene implements GameScene {
    * the environment's light-gathering map, a modeled venue's file and (High up) the robots' build
    * kit, loaded or failed */
   assetsSettled(world: World): Promise<void> {
-    return Promise.all([lateSettled(world.robots.map((r) => r.spec)), this.envLoading, this.modelLoading, bbWantsBay(this.settings, this.tier) ? bbLoadBay() : undefined]).then(() => undefined);
+    return Promise.all([lateSettled(world.robots.map((r) => r.spec)), this.envLoading, this.modelLoading, bbWantsKit(this.settings, this.tier) ? bbLoadKit() : undefined]).then(() => undefined);
   }
 
   /**
@@ -1740,7 +1740,7 @@ export const createBiobuzzScene: GameSceneFactory = async (host: HTMLElement, op
 /**
  * WARM EVERYTHING A 3D BIOBUZZ SCENE WILL ASK FOR, while the player is on some other screen
  * (`preloadRoomView` → `GameModule.warmScene`; same chunk, same specifier as `scene`). The effects
- * chunks its settings want, the bay chunk if its robots would be High, and the field's file and a
+ * chunks its settings want, the kit chunk if its robots would be High, and the field's file and a
  * modeled venue's, fetched at low priority so they only fill the cache (the real load then reads
  * them; `vercel.json` serves `/venues` immutable, each URL versioned by `venueAssetUrl`, and
  * `/models` revalidates). A generated venue fetches nothing. Idempotent per URL, every failure ignored: the
@@ -1763,7 +1763,7 @@ export function warmBiobuzz3d(settings: GraphicsSettings = getGraphics().setting
   const tier = getGraphics().tier;
   if (wantsPost(settings)) void import('./renderPost').catch(() => {});
   if (surfacesOn(settings)) void import('./renderSurfaces').catch(() => {});
-  if (bbWantsBay(settings, tier)) void bbLoadBay();
+  if (bbWantsKit(settings, tier)) void bbLoadKit();
   if (wantsEnvMaps(settings)) void loadEnvMaps();
   if (settings.effects !== 'minimal') void loadReticle();
   warmFetch(resolveGlbUrl('models/biobuzz', settings.meshDetail));

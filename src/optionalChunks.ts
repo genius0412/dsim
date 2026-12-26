@@ -3,8 +3,8 @@
  *
  * `main.tsx` reloads once on Vite's `vite:preloadError`, so a tab left open across a deploy picks up
  * the new build instead of asking for a hashed file that is gone. That is right for a screen the
- * player opened, and wrong for a part fetched without them asking: BIOBUZZ's bay (`renderRobots.ts`,
- * `bbLoadBay`) is fetched by the first High robot built, which can be mid-match after a switch to
+ * player opened, and wrong for a part fetched without them asking: BIOBUZZ's High robot kit (`renderRobots.ts`,
+ * `bbLoadKit`) is fetched by the first High robot built, which can be mid-match after a switch to
  * High, or as a fixed-High replay export starts on a Low device. The reload dropped the match or
  * the export for hardware under the deck.
  *
