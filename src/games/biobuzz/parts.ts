@@ -23,6 +23,7 @@ import type { RobotSpec, RobotState } from '../../types';
 import * as C from '../../config';
 import { roundRect, strokeInside, tintColor } from '../../render/drawRobot';
 import { wheelLocals } from '../../sim/robot';
+import { bbPlanRun } from './deck';
 import { bbChassisKeepOuts, type BbKeepOut } from './keepOuts';
 import {
   BB_DECK_Z,
@@ -491,11 +492,7 @@ export interface BbFrontMarks {
 /** how far back from an intake edge the upper body's slope starts, `[front, rear]` (0 at an edge with
  *  no mouth): the top plate's corners are cut by it */
 export function bbBodyRun(spec: RobotSpec): [number, number] {
-  const U = bbUpperBody(spec);
-  if (!U) return [0, 0];
-  const open = [spec.length / 2 - U.x1 > 1, spec.length / 2 + U.x0 > 1];
-  const c = Math.min(3, Math.max(0.8, (U.x1 - U.x0 - 6) / (open[0] && open[1] ? 2 : 1)));
-  return [open[0] ? c : 0, open[1] ? c : 0];
+  return bbUpperBody(spec) ? bbPlanRun(spec) : [0, 0];
 }
 /** the plate the marks are on: `[rear edge, front edge, height]`, the upper body's top, or the low
  *  deck on a replay's flat robot */

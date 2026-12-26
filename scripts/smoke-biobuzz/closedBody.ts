@@ -99,14 +99,11 @@ export function closedBodyChecks(check: Check): void {
               const pos = m.geometry.getAttribute('position');
               for (let i = 0; i < pos.count; i++) {
                 v.fromBufferAttribute(pos, i);
-                // the panel under a turret's ring stands out with the ring, and the dark lines its bore; a Box
-                // Tube's notch is trimmed round
+                // (the dark lines a turret's bore)
                 const lobe = lay.discs.some((d) => Math.hypot(v.x - d.x, v.y - d.y) < d.r + 0.1);
-                const T = lay.tube;
-                const notch = !!T && Math.max(T.x0 - v.x, v.x - T.x1, T.y0 - v.y, v.y - T.y1) < 0.4;
                 if (!lobe || m.name !== 'robot:frame:inside') z1 = Math.max(z1, v.z);
                 const past = Math.max(U.x0 - v.x, v.x - U.x1, U.y0 - v.y, v.y - U.y1);
-                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + 1e-4 || v.z < 0.3 || (v.z > BB_DECK_Z + 0.05 && past > 0.1 && !lobe && !notch)) {
+                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + 1e-4 || v.z < 0.3 || (v.z > BB_DECK_Z + 0.05 && past > 0.1)) {
                   outside.push(`${tag}: ${m.name} (${v.toArray().map((c) => c.toFixed(2)).join(', ')}) past ${past.toFixed(2)}`);
                   break;
                 }
@@ -120,7 +117,7 @@ export function closedBodyChecks(check: Check): void {
               const shut = [0, 0.02].some((d) => new THREE.Raycaster(new THREE.Vector3(from.x + d, from.y - d, from.z + d / 3), dir).intersectObjects(parts).length > 0);
               if (!shut) open.push(`${tag}: ${from.toArray().map((c) => c.toFixed(1)).join(', ')}`);
             };
-            // (a Box Tube's tower stands in a notch, and is what a ray meets there)
+            // (a Box Tube's mast fills its hole in the top panel, and is what a ray meets there)
             const T = lay.tube;
             const N = 7;
             for (let i = 1; i < N; i++)
@@ -128,8 +125,8 @@ export function closedBodyChecks(check: Check): void {
                                 const [x, y] = [U.x0 + ((U.x1 - U.x0) * i) / N, U.y0 + ((U.y1 - U.y0) * i) / N];
                 const z = BB_DECK_Z + 0.1 + ((U.z1 - 0.3 - BB_DECK_Z - 0.1) * j) / 5;
                 for (const s of [1, -1]) {
-                  if (!T || x < T.x0 || x > T.x1) cast(new THREE.Vector3(x, s * 30, z), new THREE.Vector3(0, -s, 0));
-                  if (!T || y < T.y0 || y > T.y1) cast(new THREE.Vector3(s * 30, y, z), new THREE.Vector3(-s, 0, 0));
+                  cast(new THREE.Vector3(x, s * 30, z), new THREE.Vector3(0, -s, 0));
+                  cast(new THREE.Vector3(s * 30, y, z), new THREE.Vector3(-s, 0, 0));
                 }
                 const w = U.y0 + ((U.y1 - U.y0) * j) / 5;
                 if (!T || x < T.x0 || x > T.x1 || w < T.y0 || w > T.y1) cast(new THREE.Vector3(x, w, 40), new THREE.Vector3(0, 0, -1));

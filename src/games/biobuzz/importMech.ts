@@ -31,6 +31,7 @@ import {
 } from './config';
 import { EDGE_DIR, EDGE_PERP, MOUNT_DIR, bbIntakeEdges, bbIntakeMountOf, edgeGeom, type BbEdge } from './mounts';
 import { bbIntakeKindOf, bbLauncherOf, bbLiftOf } from './mechs';
+import { bbDumperLine } from './deck';
 import type { LocalRect } from './state';
 
 /**
@@ -297,7 +298,7 @@ export function bbImportLaunchLine(spec: RobotSpec, edge: BbEdge, spanHalf: numb
  */
 export function bbDumperFrame(spec: RobotSpec, edge: BbEdge): { dist: number; span: number; lateral: number; room?: number } {
   const g = edgeGeom(spec, edge);
-  if (!spec.imported) return { dist: g.dist, span: g.span, lateral: 0 };
+  if (!spec.imported) return { dist: g.dist, span: bbDumperLine(spec, edge) / BB_LAUNCH_LINE_FRAC, lateral: 0 };
   const line = bbImportLaunchLine(spec, edge, g.span * BB_LAUNCH_LINE_FRAC);
   const n = EDGE_DIR[edge];
   const p = EDGE_PERP[edge];

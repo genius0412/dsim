@@ -18,7 +18,8 @@ import { FootprintSvg, importedFootprintLabel } from '../../ui/FootprintSvg';
 import { useImportedTopUrl } from '../../ui/useImportedAssets';
 import { BB_INTAKE_LABELS, BB_MODE_LABELS } from './labels';
 import { BB_PLACE_MARK_R, bbBoxTubeGlyph } from './parts';
-import { EDGE_ANGLE, EDGE_DIR, EDGE_PERP, type BbMountPos, bbMouthFrame, bbShooterEdgeOf, edgeGeom, turretLocal, turretRadius } from './mounts';
+import { EDGE_ANGLE, EDGE_DIR, EDGE_PERP, type BbMountPos, bbMouthFrame, bbShooterEdgeOf, edgeGeom } from './mounts';
+import { bbDumperLine, bbDumperStand, turretLocal, turretRadius } from './deck';
 import { dumperFrame } from './drawRobot';
 import { bbIntakePlan, bbVectorLines } from './intakeWheels';
 import { bbFixedFacing, bbFixedLocal } from './robot';
@@ -222,8 +223,8 @@ export function BiobuzzRobotPreview({
   // off the launcher's OWN resolved mount rather than `spec.shooterMount` read cold.
   const sEdge = bbShooterEdgeOf({ shooterMount: launcher.mount }); // a dumper fires over a SIDE
   const sGeom = edgeGeom(spec, sEdge);
-  const lineHalf = sGeom.span * BB_LAUNCH_LINE_FRAC; // dumper tray width
-  const dumpPivot = sGeom.dist - 7.4;
+  const lineHalf = bbDumperLine(spec, sEdge); // dumper tray width
+  const dumpPivot = bbDumperStand(spec, sEdge).pivot;
   const dumpLip = sGeom.dist - 0.9;
   const tR = turretRadius(spec); // the sim's ring size, for every turret
   const teeth = Math.max(14, Math.round(tR * 6)); // slew-ring teeth, as in the sprite
@@ -354,8 +355,7 @@ export function BiobuzzRobotPreview({
 
   /**
    * THE BOX TUBE — the stowed tower from above, the same boxes the sprite and the 3D tower are
-   * built from (`bbBoxTubeGlyph`): pivot plates, pulley and spool, the hollow mast and the folded
-   * claw's end — and a plain ring at `bbPlacePointLocal`. The ring is always hollow here: "in reach
+   * built from (`bbBoxTubeGlyph`): the flange, the hollow mast and the arm folded over the rail — and a plain ring at `bbPlacePointLocal`. The ring is always hollow here: "in reach
    * of a FLOWER" is a state of a match, and this preview has none, so nothing reaches out to it.
    */
   const liftEl = (() => {

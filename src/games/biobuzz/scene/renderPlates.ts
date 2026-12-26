@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import type { RobotSpec } from '../../../types';
 import { BB_DECK_Z } from '../config';
 import { bbMouths } from '../robot';
-import { BB_BODY_TOE, BB_RAKE_X, BB_RAKE_Z, BB_SHOULDER, bbBodyLayout, type BbPt, bbRakes, bbSideThroat, bbSignPlace, clipLine, notch, pocketSize } from './renderBody';
+import { BB_BODY_TOE, BB_RAKE_X, BB_RAKE_Z, BB_SHOULDER, bbBodyLayout, type BbPt, bbRakes, bbSideThroat, bbSignPlace, clipLine, pocketSize } from './renderBody';
 import { axleXs, BB_SIGN_H, BB_SIGN_W, BB_WHEEL_PARTS, type BbWheelDetail, driveWheelScale, wheelKindOf } from './renderRobots';
 
 /** the pod plates' heights: clear of the tile, up to the low deck (in) */
@@ -195,7 +195,7 @@ export function bbPodPlate(spec: RobotSpec, detail: BbWheelDetail): BbPlate {
 
 /** THE UPPER PLATE on one side, in (x, z), or `null` on a robot with no upper body */
 export function bbUpperPlate(spec: RobotSpec, s: 1 | -1): BbPlate | null {
-  const { box: B, run: [f, r], tube, face } = bbBodyLayout(spec);
+  const { box: B, run: [f, r], face } = bbBodyLayout(spec);
   if (!B || !face) return null;
   const y = face[s > 0 ? 1 : 0];
   // (its foot is inside the deck over the wheels)
@@ -203,9 +203,7 @@ export function bbUpperPlate(spec: RobotSpec, s: 1 | -1): BbPlate | null {
   const th = bbMouths(spec).some((m) => m.edge === (s > 0 ? 'left' : 'right')) ? bbSideThroat(spec)! : null;
   const cx = (B.x0 + B.x1) / 2;
   const hull: BbPt[] = [[B.x0, foot], [B.x1, foot], ...(f ? ([[B.x1, BB_BODY_TOE], [B.x1 - f, zt]] as BbPt[]) : ([[B.x1, zt]] as BbPt[])), ...(r ? ([[B.x0 + r, zt], [B.x0, BB_BODY_TOE]] as BbPt[]) : ([[B.x0, zt]] as BbPt[]))];
-  let outline: BbPt[] = th ? [hull[0], [cx - th[0], foot], [cx - th[0], th[1]], [cx + th[0], th[1]], [cx + th[0], foot], ...hull.slice(1)] : hull;
-  const t = tube && (s > 0 ? tube.y1 > y - BB_UPPER_T : -tube.y0 > y - BB_UPPER_T) ? tube : null;
-  if (t) outline = notch(outline, { x0: t.x0, x1: t.x1, y0: BB_DECK_Z - 0.04, y1: 99 });
+  const outline: BbPt[] = th ? [hull[0], [cx - th[0], foot], [cx - th[0], th[1]], [cx + th[0], th[1]], [cx + th[0], foot], ...hull.slice(1)] : hull;
   const sign = bbSignPlace(spec);
   const window = sign.high && !th && sign.z > BB_DECK_Z ? signWindow(spec) : null;
   const [v0, v1] = [BB_DECK_Z + 0.34, zt - 0.36];
@@ -227,8 +225,7 @@ export function bbUpperPlate(spec: RobotSpec, s: 1 | -1): BbPlate | null {
   for (const { z0, z1, cut: beside } of rows) {
     // the ribs meet a row's top edge where the slope passes it
     const k = Math.max(0, Math.min(1, (z1 + 0.36 - BB_BODY_TOE) / (zt - BB_BODY_TOE)));
-    const gaps = [...(t ? [[t.x0, t.x1]] : []), ...(beside && cut ? [[cut.x0 + 0.02, cut.x1 - 0.02]] : [])].sort((p, q) => p[0] - q[0]);
-    const ends = [...gaps, [B.x1, B.x1]];
+    const ends = [...(beside && cut ? [[cut.x0 + 0.02, cut.x1 - 0.02]] : []), [B.x1, B.x1]];
     let u = B.x0 + BAND;
     ends.forEach(([g0, g1], i) => {
       const e = g0 - BAND;

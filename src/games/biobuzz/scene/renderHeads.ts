@@ -46,7 +46,8 @@ import {
   type BbHeadDims,
 } from '../config';
 import { bbLauncherOf } from '../mechs';
-import { turretLocal, turretRadius, type BbMountPos } from '../mounts';
+import { bbShooterEdgeOf, type BbMountPos } from '../mounts';
+import { bbFixedPlinth, turretLocal, turretRadius } from '../deck';
 import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbMuzzleLocal } from '../robot';
 import { hull } from './renderIntakeLay';
 import { shotHeads } from './renderLate';
@@ -430,8 +431,8 @@ export function buildFixedShooter(spec: RobotSpec, lip?: { x: number; y: number;
   head.rotation.z = bbFixedFacing(spec);
   const r = Math.min(H.plateHalfW + 0.3, turretRadius(spec));
   const part = headPart(0, detail, 'backspin');
-  const [x0, x1] = [H.plateBackX + 0.5, H.plateFrontX - 0.35];
-  const riser = part(group, 'bb-fixed-riser', darkMat(), 'dark', () => [chamferBoxAt(x1 - x0, 2 * (r - 0.4), BB_TURRET_RING_H, (x0 + x1) / 2, 0, BB_TURRET_RING_H / 2, edgeFor(detail, 0.04))], r.toFixed(3));
+  const { u0: x0, u1: x1 } = spec.imported ? { u0: H.plateBackX + 0.5, u1: H.plateFrontX - 0.35 } : bbFixedPlinth(spec, bbShooterEdgeOf({ shooterMount: bbLauncherOf(spec, 0).mount }));
+  const riser = part(group, 'bb-fixed-riser', darkMat(), 'dark', () => [chamferBoxAt(x1 - x0, 2 * (r - 0.4), BB_TURRET_RING_H, (x0 + x1) / 2, 0, BB_TURRET_RING_H / 2, edgeFor(detail, 0.04))], [r, x0, x1].map((v) => v.toFixed(3)).join('|'));
   riser.rotation.z = head.rotation.z;
   const { axle, pitch } = fillHead(head, 'bb-fixed', spec, 0, detail, print, r, hood);
   group.add(head);

@@ -36873,7 +36873,7 @@ function impPlayCheck(g: GameId): void {
   const im = await import('../src/sim/importedMech');
   const cfg = await import('../src/config');
   const bbr = await import('../src/games/biobuzz/robot');
-  const bbmt = await import('../src/games/biobuzz/mounts');
+  const bbmt = { ...(await import('../src/games/biobuzz/mounts')), ...(await import('../src/games/biobuzz/deck')) };
   const bbmc = await import('../src/games/biobuzz/mechs');
   const bbim = await import('../src/games/biobuzz/importMech');
   const bbc = await import('../src/games/biobuzz/config');

@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import type { RobotSpec, SandboxShot } from '../../../types';
 import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_WRAP, BB_SHOOTER_PLATE_T, BB_SIDE_PLATE_BOTTOM_Z, BB_SIDE_PLATE_FRONT_X, BB_TURRET_AXLE_Z, BB_TURRET_PLATE_TOP_Z, BB_TURRET_RING_H, bbHead, type BbHeadDims } from '../config';
-import { turretRadius } from '../mounts';
+import { turretRadius } from '../deck';
 import { bbHoodTravel } from '../robot';
 import { BB_GUIDE_GAP, BB_GUIDE_TOP, BB_HOOD_TAIL, BB_HOOD_SHEET, bbGuideFace, bbShooterMotors } from './renderHeads';
 import { ALU, type BbDumperPlates, cast, chamferBoxAt, chamferRing, extrudeY, filletPoly, framePart, kitMat, mixMat, paint, plateExtrude, solidMat, tag } from './renderRobots';
@@ -1109,9 +1109,10 @@ export function dressDumper(root: THREE.Object3D): void {
   const key = JSON.stringify([side, leg, yp, half, pivot, base].flat(2).map((v) => +v.toFixed(3)));
   const mesh = (name: string): THREE.Mesh => root.getObjectByName(`robot:dumper:${name}`) as THREE.Mesh;
   const h = Math.max(...leg.map((q) => q[1])) - 0.5;
+  const w = Math.max(...leg.map((q) => q[0]));
   const legs = mesh('legs');
   legs.geometry = framePart(`kit:dumplegs|${key}`, () => {
-    const P = pocket([[-1.5, 0], [1.5, 0], [0.5, h], [-0.5, h]], [0.34, 0.34, 0, 0.34], [[0, h, 0.62]]);
+    const P = pocket([[-w, 0], [w, 0], [0.5, h], [-0.5, h]], [0.34, 0.34, 0, 0.34], [[0, h, 0.62]]);
     return [
       bar(0.24, half * 2, 'y', pivot, 0, h + base, 16),
       ...[1, -1].flatMap((s) => [

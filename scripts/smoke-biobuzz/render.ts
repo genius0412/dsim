@@ -130,10 +130,10 @@ import { BB_SCORE_MODES } from '../../src/games/biobuzz/mounts';
 import { BB_INTAKE_KINDS, bbIntakeKindOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import { drawBiobuzzIntakeReach } from '../../src/games/biobuzz/drawRobot';
 import {
-  BB_BOX_TUBE_ARM_T,
-  BB_BOX_TUBE_ARM_W,
-  BB_BOX_TUBE_BASE_BELOW,
+  BB_BOX_TUBE_ARM,
+  BB_BOX_TUBE_ARM_OVERLAP,
   BB_BOX_TUBE_CLAW_REACH,
+  BB_PLACE_REACH,
   BB_BOX_TUBE_EXTEND_S,
   BB_BOX_TUBE_FLOWER_GAP,
   BB_BOX_TUBE_JAW_H,
@@ -143,12 +143,9 @@ import {
   BB_BOX_TUBE_SECTIONS,
   BB_BOX_TUBE_TIP_CLEAR,
   BB_BOX_TUBE_WALL,
-  BB_BOX_TUBE_WRIST_E,
   BB_BOX_TUBE_WRIST_H,
   BB_BOX_TUBE_WRIST_HALF,
   BB_BOX_TUBE_WRIST_TOP,
-  BB_BOX_TUBE_YOKE_OUT,
-  BB_BOX_TUBE_CLAW_HALF,
   BB_BOX_TUBE_Z,
   bbBoxTubeJoints,
   bbBoxTubePhases,
@@ -281,9 +278,9 @@ import { bbFixedPitch } from '../../src/games/biobuzz/robot';
 import { SANDBOX_SHOT_PHYSICS, SANDBOX_SHOTS } from '../../src/sim/sandbox';
 import { loadOptionalChunk, optionalChunkFailed } from '../../src/optionalChunks';
 // ── the High mechanisms (gfx/robot-detail, 2026-10-10), a block of their own ──
-import { turretRadius as bbTurretRadiusForDetail } from '../../src/games/biobuzz/mounts';
+import { BB_TUBE_INSET, turretLocal, turretRadius as bbTurretRadiusForDetail } from '../../src/games/biobuzz/deck';
 import { lengthLimits } from '../../src/sim/drivetrain';
-import { BB_MOUNT_POSITIONS, bbMouthFrame, turretLocal, type BbMountPos } from '../../src/games/biobuzz/mounts';
+import { BB_MOUNT_POSITIONS, bbMouthFrame, type BbMountPos } from '../../src/games/biobuzz/mounts';
 import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbMuzzleLocal, bbMuzzleZ } from '../../src/games/biobuzz/robot';
 import { BB_FIXED_HOOD_MAX_DEG, BB_FIXED_HOOD_MIN_DEG } from '../../src/games/biobuzz/config';
 import { INTAKE_RAIL_T } from '../../src/config';
@@ -10322,15 +10319,14 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       {
         check(
           'box tube: the 3D tower is built from the SHARED frame and the sim’s own placement point',
-          robotsCode.includes('const place = bbPlacePointLocal(spec);') &&
-            robotsCode.includes('const frame = bbBoxTubeFrame(spec, mount, place);') &&
-            robotsCode.includes('node.rotation.z = Math.atan2(frame.uy, frame.ux);'),
+          robotsCode.includes('const frame = bbBoxTubeFrame(spec, mount, bbPlacePointLocal(spec));') &&
+            robotsCode.includes('(node.rotation.z = Math.atan2(frame.uy, frame.ux))'),
         );
         check(
           'box tube: the renderer names no box-tube constant of its own (they are hardware, in config.ts)',
           !/const BB_BOX_TUBE_[A-Z_]+ =/.test(robotsCode) && robotsCode.includes('BB_BOX_TUBE_SECTIONS'),
         );
-        check('box tube: the tubes are HOLLOW — a tube, not a bar', /const wall = BB_BOX_TUBE_WALL;/.test(robotsCode));
+        check('box tube: the tubes are HOLLOW — a tube, not a bar', robotsCode.includes('boxAt(w, BB_BOX_TUBE_WALL, L,'));
         check(
           'box tube: THREE nested tubes, the OFFSET™ kit’s "2-stage" slide — not a five-piece antenna',
           BB_BOX_TUBE_SECTIONS.length === 3 &&
@@ -10338,8 +10334,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           BB_BOX_TUBE_SECTIONS.join(' / '),
         );
         check(
-          'box tube: the WHOLE slide leans — every tube hangs off the pitch node, each nested in the one outboard of it',
-          robotsCode.includes('(i === 0 ? pitch : stages[i - 1]).add(mesh);') && !robotsCode.includes('(i === 0 ? node : pitch)'),
+          'box tube: the mast stands still, each stage nested in the one outboard of it',
+          robotsCode.includes('(i ? stages[i - 1] : node).add(mesh);') && !/tube:pitch|\.lean/.test(robotsCode),
         );
         check(
           'box tube: it deploys off the sim’s reach predicate, on the WORLD clock, and writes nothing back',
@@ -10356,31 +10352,30 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         );
         check(
           'box tube: a change of target SLEWS once the arm is out, and a stowed arm takes its first target whole',
-          /entry\.tubeLean \+= clampAbs\(pose\.lean - entry\.tubeLean, slew\);/.test(robotsCode) &&
-            /entry\.tubePsi \+= clampAbs\(wrapPi\(pose\.psi - entry\.tubePsi\), slew\);/.test(robotsCode) &&
-            /if \(entry\.tubeEase <= 0\) \{/.test(robotsCode),
+          /at\.arm \+= clampAbs\(pose\.arm - at\.arm, far\);/.test(robotsCode) &&
+            /at\.psi \+= clampAbs\(wrapPi\(pose\.psi - at\.psi\), slew\);/.test(robotsCode) &&
+            /if \(entry\.tubeEase <= 0\) Object\.assign\(at, pose\);/.test(robotsCode),
         );
-        // THE SEQUENCE: each joint starts and stops at zero rate, and the claw moves only once the
-        // slide is out and only turns over the bore once it is level — the order the sweep below
-        // found is the only one that clears the flower
+        // THE SEQUENCE: each joint starts and stops at zero rate, the arm turns only once the mast is almost
+        // out, and it goes in over the bore only once it has turned to the field side of it
         {
           let order = true;
           let ends = true;
           for (let i = 0; i <= 1000; i++) {
             const q = bbBoxTubePhases(i / 1000);
-            if (q.swing > 0 && q.extend < 1) order = false;
-            if (q.reach > 0 && q.swing < 1) order = false;
+            if (q.turn > 0 && q.extend < 0.95) order = false;
+            if (q.reach > 0 && q.turn < 1) order = false;
           }
           const q0 = bbBoxTubePhases(0);
           const q1 = bbBoxTubePhases(1);
-          for (const k of ['lean', 'turn', 'extend', 'swing', 'reach'] as const) {
+          for (const k of ['extend', 'turn', 'reach'] as const) {
             if (q0[k] !== 0 || q1[k] !== 1) ends = false;
             const d0 = bbBoxTubePhases(1e-4)[k] - q0[k];
             const d1 = q1[k] - bbBoxTubePhases(1 - 1e-4)[k];
             if (d0 > 1e-3 || d1 > 1e-3) ends = false;
           }
           check('box tube: every phase runs 0 → 1 and leaves and arrives at zero rate', ends);
-          check('box tube: the claw swings only once the slide is fully out, and turns in only once it is level', order);
+          check('box tube: the arm turns only once the mast is out, and reaches in only once it has turned', order);
         }
 
         const mounts = ['front', 'back', 'left', 'right', 'frontleft', 'frontright', 'backleft', 'backright'] as const;
@@ -10414,7 +10409,6 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           let belowDeck = '';
           let outCollider = '';
           let topBad = '';
-          let turretWorst = Infinity;
           let detached = '';
           let stowTop = 0;
           let builds = 0;
@@ -10430,14 +10424,14 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
                 if (!copy || Math.abs(copy.x - place.x) > 1e-12 || Math.abs(copy.y - place.y) > 1e-12) placeBad ||= `${mount}/${intakeMount}/${L}x${W}`;
                 const tube = buildBoxTube(spec, lift.mount, 9);
                 const vs = verts(tube.node);
-                const edgeMount = ['front', 'back', 'left', 'right'].includes(lift.mount);
                 // the COERCED chassis, not the asked-for one: a lift and a turret can widen it
                 const hl = spec.length / 2;
                 const hw = spec.width / 2;
-                const shapes = chassis3dShapes(spec, BB3_HEIGHT_MIN);
+                const H = spec.heightIn ?? BB3_HEIGHT_DEFAULT;
+                const shapes = chassis3dShapes(spec, H);
                 const inShape = (v: THREE.Vector3): boolean =>
                   shapes.some((s) => {
-                    const z = v.z - BB3_HEIGHT_MIN / 2;
+                    const z = v.z - H / 2;
                     if (Math.abs(z - s.cz) > s.hz + 1e-6) return false;
                     if (s.shape === 'cylinder') return Math.hypot(v.x - s.cx, v.y - s.cy) <= s.hx + 1e-6;
                     return Math.abs(v.x - s.cx) <= s.hx + 1e-6 && Math.abs(v.y - s.cy) <= s.hy + 1e-6;
@@ -10446,46 +10440,36 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
                 for (const v of vs) {
                   top = Math.max(top, v.z);
                   if (Math.abs(v.x) > hl + 1e-6 || Math.abs(v.y) > hw + 1e-6) outFrame ||= `${mount}/${intakeMount}/${L}x${W} (${v.x.toFixed(2)}, ${v.y.toFixed(2)})`;
-                  // the pivot belt alone runs 0.05 in down into its slot in the deck
-                  if (v.z < BB_DECK_Z - 0.051) belowDeck ||= `${mount}/${intakeMount} z ${v.z.toFixed(3)}`;
+                  if (v.z < BB_DECK_Z - 1e-6) belowDeck ||= `${mount}/${intakeMount} z ${v.z.toFixed(3)}`;
                   if (!inShape(v)) outCollider ||= `${mount}/${intakeMount}/${L}x${W} (${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)})`;
-                  // the centre turret's head sweeps a disc above its ring; an EDGE-mounted tower, the
-                  // one that shares the rail's middle with it, stays out of that disc
-                  if (edgeMount && v.z > BB_DECK_Z + 0.55) turretWorst = Math.min(turretWorst, Math.hypot(v.x, v.y) - BB3_TURRET_R);
                 }
                 stowTop = Math.max(stowTop, top);
-                // ATTACHED: the pivot plates stand ON the deck, and the axle they carry runs through
-                // the base tube's own foot — the tower is bolted to the robot, not floating over it
+                // ATTACHED: the mast's foot is on the low deck, and the flange round it lies on the upper one
                 {
-                  const pivot = tube.node.getObjectByName('robot:9:tube:pivot') as THREE.Mesh;
+                  const flange = new THREE.Box3().setFromObject(tube.node.getObjectByName('robot:9:tube:base')!);
                   const s0 = tube.stages[0] as THREE.Mesh;
-                  const pb = new THREE.Box3().setFromBufferAttribute(pivot.geometry.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(pivot.matrixWorld);
                   s0.geometry.computeBoundingBox();
                   const sb = s0.geometry.boundingBox!.clone().applyMatrix4(s0.matrixWorld);
-                  if (Math.abs(pb.min.z - BB_DECK_Z) > 1e-6 || !(sb.min.z < BB_BOX_TUBE_Z && sb.max.z > BB_BOX_TUBE_Z) || sb.min.z <= BB_DECK_Z) {
-                    detached ||= `${mount}/${intakeMount}/${L}x${W}: plates from z ${pb.min.z.toFixed(3)}, base tube ${sb.min.z.toFixed(3)}…${sb.max.z.toFixed(3)}, axle ${BB_BOX_TUBE_Z}`;
+                  const deck = bbUpperDeckZ(spec);
+                  if (Math.abs(sb.min.z - BB_DECK_Z) > 1e-6 || flange.min.z > deck + 1e-6 || flange.min.z < deck - 0.05 || flange.max.z < deck + 0.5 || sb.max.z < flange.max.z) {
+                    detached ||= `${mount}/${intakeMount}/${L}x${W}: base tube ${sb.min.z.toFixed(3)}…${sb.max.z.toFixed(3)}, flange ${flange.min.z.toFixed(3)}…${flange.max.z.toFixed(3)}, deck ${deck}`;
                   }
                 }
                 const liftTop = Math.max(...bbMechEnvelopes(spec, 29).filter((e) => e.what === 'liftColumn').map((e) => e.top));
-                if (Math.abs(liftTop - top) > 1e-6 || top > BB3_HEIGHT_MIN) topBad ||= `${mount}/${intakeMount}/${L}x${W}: drawn ${top.toFixed(3)} collider ${liftTop.toFixed(3)}`;
+                if (Math.abs(liftTop - top) > 1e-6 || top > H) topBad ||= `${mount}/${intakeMount}/${L}x${W}: drawn ${top.toFixed(3)} collider ${liftTop.toFixed(3)}`;
                 disposeRobotGroup(tube.node);
               }
             }
           }
           check('box tube: the renderer’s placement point and the collider’s are one number on every build', placeBad === '' && builds > 100, placeBad || `${builds} builds`);
           check('box tube: STOWED, every part is inside the frame rail — R101’s starting cube', outFrame === '', outFrame);
-          check('box tube: nothing hangs below the deck (only the pivot belt, into its slot)', belowDeck === '', belowDeck);
-          check('box tube: the tower is ATTACHED — its pivot plates stand on the deck and their axle runs through the base tube’s foot', detached === '', detached);
+          check('box tube: nothing hangs below the low deck', belowDeck === '', belowDeck);
+          check('box tube: the mast is held at two heights: its foot on the low deck, and a flange and clamp on the upper one', detached === '', detached);
           check('box tube: every drawn vertex of the stowed tower is inside the chassis compound — no part of it is a ghost', outCollider === '', outCollider);
           check(
-            'box tube: the tower’s collider stops at its drawn top, and that top fits under the shortest legal robot',
+            'box tube: the tower’s collider stops at its drawn top, and that top is inside the robot’s own height',
             topBad === '',
-            topBad || `drawn top ≤ ${stowTop.toFixed(3)} in vs ${BB3_HEIGHT_MIN}`,
-          );
-          check(
-            'box tube: the stowed tower stays out of a centre turret’s swept disc — the old cradle ran 2.3 in into its ring',
-            turretWorst > 0,
-            `nearest ${turretWorst.toFixed(3)} in outside ${BB3_TURRET_R}`,
+            topBad || `drawn top ≤ ${stowTop.toFixed(3)} in`,
           );
         }
 
@@ -10495,7 +10479,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           const previewSrc = codeLines(join(BIOBUZZ_DIR, 'RobotPreview.tsx')).join('\n');
           check(
             'box tube 2D: the sprite and the builder draw the stowed tower from the shared boxes, and pose it with the shared solve',
-            /for \(const b of g\.boxes\)/.test(drawSrc) && /bbBoxTubePose\(/.test(drawSrc) && /g\.boxes/.test(previewSrc),
+            /of g\.boxes\)/.test(drawSrc) && /bbBoxTubePose\(/.test(drawSrc) && /g\.boxes/.test(previewSrc),
           );
           let worst = 0;
           for (const mount of mounts) {
@@ -10516,18 +10500,11 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           check('box tube 2D = 3D: the base tube the sprite fills is the base tube the scene builds', worst < 1e-6, `worst ${worst.toExponential(2)} in`);
         }
 
-        // ---- THE END BAR GIVES WAY for a tube on its rail, rather than burying the pivot
+        // ---- THE END BAR STAYS WHOLE: the tube stands in from the rail it used to be cut round
         {
           const spec = mkLift(15, 17, 'back', 'front');
           const m = bbFrontMarks(spec);
-          const g = bbBoxTubeGlyph(spec, 'back', bbPlacePointLocal(spec));
-          const base = g.boxes.filter((b) => b.what !== 'claw' && b.what !== 'mast').map((b) => bbTowerBoxRobot(g.frame, b));
-          const overlap = bbEndBarSegments(m.rear).some((q) => base.some((b) => b.x0 < m.rear.x1 - 1e-6 && b.y0 < q.y1 - 1e-6 && b.y1 > q.y0 + 1e-6 && b.z1 > bbMarkDeck(spec)[2] && b.z0 < bbMarkDeck(spec)[2] + 0.3));
-          check(
-            'box tube: a back-mounted tube splits the rear rail round its pivot, and no bar passes through it',
-            bbEndBarSegments(m.rear).length === 2 && !overlap && bbEndBarSegments(bbFrontMarks({ ...spec, bbMech: { ...spec.bbMech!, lift: null } }).rear).length === 1,
-            JSON.stringify(m.rear.pieces),
-          );
+          check('box tube: a back-mounted tube leaves the rear rail whole', bbLiftOf(spec)?.mount === 'back' && bbEndBarSegments(m.rear).length === 1, JSON.stringify(m.rear.pieces));
         }
 
         // ---- THE DEPLOY, against the FLOWER'S REAL SOLID ------------------------------------------
@@ -10639,9 +10616,9 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           );
           const topHalf = BB_BOX_TUBE_SECTIONS[BB_BOX_TUBE_SECTIONS.length - 1] / 2;
           check(
-            'box tube: the claw reaches far enough that the mast stands clear of the widest top plate',
-            BB_BOX_TUBE_CLAW_REACH >= BB_FLOWER_OUTER_MAX + topHalf + BB_BOX_TUBE_FLOWER_GAP,
-            `${BB_BOX_TUBE_CLAW_REACH} vs ${BB_FLOWER_OUTER_MAX} + ${topHalf} + ${BB_BOX_TUBE_FLOWER_GAP}`,
+            'box tube: a robot flush on a flower holds the mast clear of its widest top plate, inside the arm’s reach',
+            BB_TUBE_INSET + BB_PLACE_REACH >= BB_FLOWER_OUTER_MAX + topHalf + 0.1 && BB_TUBE_INSET + BB_PLACE_REACH >= BB_BOX_TUBE_CLAW_REACH,
+            `${(BB_TUBE_INSET + BB_PLACE_REACH).toFixed(3)} vs ${BB_FLOWER_OUTER_MAX} + ${topHalf}, and ${BB_BOX_TUBE_CLAW_REACH}`,
           );
         }
 
@@ -10683,8 +10660,6 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         let gapWhat = '';
         let nearCount = 0;
         let lowest = Infinity;
-        let leanLo = Infinity;
-        let leanHi = -Infinity;
         const EASES = 20;
         const TUBE_LINES = [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]] as const;
         const p = new THREE.Vector3();
@@ -10700,7 +10675,9 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
               holder.add(tube.node);
               const rig = tube.rig;
               const topHalf = BB_BOX_TUBE_SECTIONS[BB_BOX_TUBE_SECTIONS.length - 1] / 2;
-              const armLen = BB_BOX_TUBE_CLAW_REACH - BB_BOX_TUBE_WRIST_E - BB_BOX_TUBE_PALM_BACK;
+              const palm = BB_BOX_TUBE_CLAW_REACH - BB_BOX_TUBE_PALM_BACK;
+              // what stays of each of the arm's sections inside the last at full reach
+              if (palm - 0.56 - rig.stages.armTravel < BB_BOX_TUBE_ARM_OVERLAP) short++;
               const world = mkWorld('match', 11, spec);
               const r = world.robots[0];
               const fx = bbFootprint(spec);
@@ -10745,11 +10722,9 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
                         { x: dx * c + dy * s, y: -dx * s + dy * c },
                         { x: nrm.x * c + nrm.y * s, y: -nrm.x * s + nrm.y * c },
                       );
-                      leanLo = Math.min(leanLo, pose.lean);
-                      leanHi = Math.max(leanHi, pose.lean);
                       // the sizing covered it: no pose asks for more slide than the stages have
-                      const want = (Math.hypot(pose.s, BB_FLOWER_TOP_Z + BB_BOX_TUBE_TIP_CLEAR - BB_BOX_TUBE_Z) - rig.stages.retracted) / rig.stages.moving;
-                      if (want > rig.stages.travel + 1e-9) short++;
+                      const want = (BB_FLOWER_TOP_Z + BB_BOX_TUBE_TIP_CLEAR - BB_BOX_TUBE_Z - rig.stages.sectionLen) / rig.stages.moving;
+                      if (want > rig.stages.travel + 1e-9 || pose.arm > rig.stages.armTravel + 1e-9) short++;
                       let poseWorst = Infinity;
                       let poseWhat = '';
                       let curE = 0;
@@ -10778,7 +10753,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
                           const hw2 = BB_BOX_TUBE_SECTIONS[i] / 2;
                           for (const [ex, ey] of TUBE_LINES) {
                             for (let k = 0; k <= 12; k++) {
-                              p.set(ex * hw2, ey * hw2, -BB_BOX_TUBE_BASE_BELOW + (k / 12) * rig.stages.sectionLen).applyMatrix4(m);
+                              p.set(ex * hw2, ey * hw2, (k / 12) * rig.stages.sectionLen).applyMatrix4(m);
                               if (k === 0) lowest = Math.min(lowest, p.z);
                               test(`s${i}`, 0);
                             }
@@ -10796,15 +10771,14 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
                           }
                         };
                         const wh = BB_BOX_TUBE_WRIST_HALF;
-                        box3(rig.level.matrixWorld, -wh, wh, -wh * 0.8, wh * 0.8, 0, BB_BOX_TUBE_WRIST_TOP, 'wrist');
-                        box3(rig.yaw.matrixWorld, wh - 0.25, BB_BOX_TUBE_YOKE_OUT, -BB_BOX_TUBE_CLAW_HALF, BB_BOX_TUBE_CLAW_HALF, BB_BOX_TUBE_WRIST_H - 0.15, BB_BOX_TUBE_WRIST_TOP, 'yoke');
-                        for (let k = 0; k <= 8; k++) {
-                          p.set(0, 0, -(k / 8) * armLen).applyMatrix4(rig.swing.matrixWorld);
-                          test('arm', (Math.hypot(BB_BOX_TUBE_ARM_T, BB_BOX_TUBE_ARM_W)) / 2);
-                        }
+                        box3(rig.yaw.matrixWorld, -wh, wh, -wh * 0.8, wh * 0.8, 0, BB_BOX_TUBE_WRIST_TOP, 'wrist');
+                        rig.arms.forEach((m, i) => {
+                          const [w, h] = BB_BOX_TUBE_ARM[i];
+                          for (const x of [0, 0.35, 0.7, 1]) box3(m.matrixWorld, x * palm, x * palm, -w / 2, w / 2, -h / 2, h / 2, 'arm');
+                        });
                         for (const jw of rig.jaws) {
                           for (let k = 0; k <= 6; k++) {
-                            p.set(0, 0, -(k / 6) * BB_BOX_TUBE_JAW_L).applyMatrix4(jw.matrixWorld);
+                            p.set((k / 6) * BB_BOX_TUBE_JAW_L, 0, 0).applyMatrix4(jw.matrixWorld);
                             test('jaw', BB_BOX_TUBE_JAW_H / 2);
                           }
                         }
@@ -10854,13 +10828,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           `tightest ${worstGap === Infinity ? 'n/a' : worstGap.toFixed(3)} in (${gapWhat}); ${nearCount} of ${poses} poses under ${BB_BOX_TUBE_FLOWER_GAP}`,
         );
         check(
-          'box tube: the slide stands UP — it leans a few degrees, never lies down',
-          leanLo > (70 * Math.PI) / 180 && leanHi < (100 * Math.PI) / 180,
-          `${((leanLo * 180) / Math.PI).toFixed(1)}° … ${((leanHi * 180) / Math.PI).toFixed(1)}°`,
-        );
-        check(
-          'box tube: no tube dips into the deck at any ease (the old arm’s tails swung 1.6 in into it)',
-          lowest > BB_DECK_Z,
+          'box tube: no tube dips under the low deck at any ease',
+          lowest > BB_DECK_Z - 1e-6,
           `lowest tube corner z ${lowest.toFixed(3)} vs deck ${BB_DECK_Z}`,
         );
       }

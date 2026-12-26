@@ -1,23 +1,14 @@
 /**
- * WHAT ONLY A HIGH CHASSIS HAS: its plates' machined finish, their bearings and screws, and the Box Tube's string. In
+ * WHAT ONLY A HIGH CHASSIS HAS: its plates' machined finish, their bearings and screws, and the bolts of the Box Tube's flange. In
  * High's lazy chunk; `renderKit.ts`'s `dressRobot` calls it.
  */
 import * as THREE from 'three';
 import type { RobotSpec } from '../../../types';
-import {
-  BB_BOX_TUBE_DRUM_R,
-  BB_BOX_TUBE_DRUM_T,
-  BB_BOX_TUBE_PLATE_GAP,
-  BB_BOX_TUBE_PLATE_T,
-  BB_BOX_TUBE_SECTIONS,
-  BB_DECK_Z,
-} from '../config';
-import { BB_END_OUT, BB_POD_T, BB_RAKE_X, BB_SHOULDER, BB_SIDE_PLATE_Z, BB_UPPER_T, bbBodyLayout, bbEndPlates, type BbPlateCut, bodyKey, type BbPt, bbRakes, chamferBoxAt, chassisParts, filletPoly, framePart, plateFacets, plateSolid, sidePlates, tag } from './renderRobots';
-import { mixMat, paint, PRINT, rod, STEEL } from './renderKit';
+import { BB_BOX_TUBE_CLAMP_H, BB_BOX_TUBE_CLAMP_HALF, BB_BOX_TUBE_FLANGE_H, BB_DECK_Z } from '../config';
+import { BB_END_OUT, BB_POD_T, BB_RAKE_X, BB_SHOULDER, BB_SIDE_PLATE_Z, bbBodyLayout, bbEndPlates, type BbPlateCut, bodyKey, type BbPt, bbRakes, chassisParts, filletPoly, framePart, plateFacets, plateSolid, sidePlates, tag } from './renderRobots';
+import { mixMat, paint, STEEL } from './renderKit';
 import { metal, PLATE } from './renderKitShooter';
 import { turnedPart } from './renderKitShapes';
-
-const f = (v: number): string => v.toFixed(3);
 
 type Way = 'x' | 'y';
 /** a part that is turned about +x, stood on a face at `at`, out along `s`·axis */
@@ -89,11 +80,10 @@ function podScrews(spec: RobotSpec): [number, number][] {
   const row = Array.from({ length: n + 1 }, (_, i) => -w + (2 * w * i) / n).filter((x) => Math.abs(x) < hl - 0.4);
   return [...[1, -1].flatMap((s, i): [number, number][] => [[s * (hl - 0.21), z0], ...(raked[i] ? [] : [[s * (hl - 0.21), z1] as [number, number]])]), ...row.map((x): [number, number] => [x, z1])];
 }
-/** an upper plate's: its two top corners, but not where a Box Tube notches it */
-function upperScrews(spec: RobotSpec, s: 1 | -1, y: number): [number, number][] {
-  const { box: B, run: [f, r], tube } = bbBodyLayout(spec);
-  const t = tube && (s > 0 ? tube.y1 : -tube.y0) > y - BB_UPPER_T ? tube : null;
-  return [B!.x0 + r + 0.24, B!.x1 - f - 0.24].filter((x) => !t || x < t.x0 - 0.2 || x > t.x1 + 0.2).map((x) => [x, B!.z1 - BB_SHOULDER - 0.18]);
+/** an upper plate's: its two top corners */
+function upperScrews(spec: RobotSpec): [number, number][] {
+  const { box: B, run: [f, r] } = bbBodyLayout(spec);
+  return [B!.x0 + r + 0.24, B!.x1 - f - 0.24].map((x) => [x, B!.z1 - BB_SHOULDER - 0.18]);
 }
 
 /** WHAT THE PLATES ARE HELD WITH: a flanged bearing with the axle's hex end in it on each boss, and screws at the plates'
@@ -101,7 +91,7 @@ function upperScrews(spec: RobotSpec, s: 1 | -1, y: number): [number, number][] 
 function hardware(spec: RobotSpec): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   for (const { s, p } of sidePlates(spec, 'high')) {
-    for (const [u, v] of p.t === BB_POD_T ? podScrews(spec) : upperScrews(spec, s, p.y)) out.push(screw([u, s * p.y, v], 'y', s));
+    for (const [u, v] of p.t === BB_POD_T ? podScrews(spec) : upperScrews(spec)) out.push(screw([u, s * p.y, v], 'y', s));
     for (const [u, v] of p.bosses)
       for (const [seg, line] of [[10, [[0, 0.44], [0.05, 0.42], [0.05, 0.27]]], [6, [[0, 0.17], [0.055, 0.17], [0.055, 0]]]] as const) out.push(paint(stand(turnedPart(line, seg), [u, s * p.y, v], 'y', s), STEEL));
   }
@@ -122,37 +112,22 @@ export function dressChassis(group: THREE.Object3D, spec: RobotSpec): void {
 
 // ── the box tube ─────────────────────────────────────────────────────────────────────────────
 
-/** THE BOX TUBE'S STRING, end to end: off the spool, up the outside, over a pulley on the bearing
- *  block and down inside to the stage it pulls */
+/** WHAT HOLDS THE MAST: four bolts through the flange and the top panel, and the clamp's two pinch screws */
 export function dressTube(group: THREE.Object3D, id: number): void {
-  const m = group.getObjectByName(`robot:${id}:tube:s0`) as THREE.Mesh | undefined;
+  const m = group.getObjectByName(`robot:${id}:tube:base`) as THREE.Mesh | undefined;
   if (!m) return;
-  m.geometry.computeBoundingBox();
-  const { max } = m.geometry.boundingBox!;
-  const z1 = max.z;
-  const w = BB_BOX_TUBE_SECTIONS[0];
-  const g = framePart(`kit:string|${f(z1)}`, () => {
-    const v0 = w / 2 + BB_BOX_TUBE_PLATE_GAP + BB_BOX_TUBE_PLATE_T;
-    const yo = -(v0 + BB_BOX_TUBE_DRUM_T / 2); // the string, over the spool's middle
-    const x = BB_BOX_TUBE_DRUM_R * 0.6;
-    const r = 0.17;
-    const yc = yo + r;
-    const zc = z1 + 0.02;
+  const deck = m.position.z;
+  const g = framePart('kit:tubebolts', () => {
     const p: THREE.BufferGeometry[] = [];
-    const line = '#e8ebef';
-    p.push(paint(rod(0.035, zc, 'z', x, yo, zc / 2, 6), line));
-    const bend = new THREE.TorusGeometry(r, 0.035, 6, 10, Math.PI).rotateY(Math.PI / 2).translate(x, yc, zc);
-    p.push(paint(bend, line), paint(rod(0.035, 0.4, 'z', x, yc + r, zc - 0.2, 6), line));
-    // the pulley between two cheeks bolted to the bearing block
-    p.push(paint(rod(r - 0.03, 0.09, 'x', x, yc, zc, 18), '#aeb5bd'));
-    for (const s of [1, -1]) p.push(paint(chamferBoxAt(0.05, 0.42, 0.62, x + s * 0.085, yc + 0.02, zc - 0.1, 0.015), PRINT));
-    p.push(paint(rod(0.05, 0.26, 'x', x, yc, zc, 8), STEEL));
+    const at = BB_BOX_TUBE_CLAMP_HALF - 0.06;
+    const bolt = (): THREE.BufferGeometry => turnedPart([[0, 0.115], [0.09, 0.115], [0.09, 0]], 6);
+    for (const u of [at, -at]) for (const v of [at, -at]) p.push(paint(bolt().rotateY(-Math.PI / 2).translate(u, v, BB_BOX_TUBE_FLANGE_H), STEEL));
+    const z = (BB_BOX_TUBE_FLANGE_H + BB_BOX_TUBE_CLAMP_H) / 2;
+    for (const s of [1, -1] as const) p.push(screw([BB_BOX_TUBE_CLAMP_HALF * s, 0, z], 'x', s));
     return p;
   });
-  const k = tag(new THREE.Mesh(g, mixMat()), 'nylon');
+  const k = tag(new THREE.Mesh(g, mixMat()), 'alu');
   k.name = `robot:${id}:kit:tube`;
-  // beside the base tube, which stands still in the pivot's frame
-  k.position.copy(m.position);
-  k.quaternion.copy(m.quaternion);
+  k.position.z = deck;
   (m.parent ?? m).add(k);
 }

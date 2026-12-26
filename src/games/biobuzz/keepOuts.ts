@@ -1,10 +1,8 @@
 import type { RobotSpec } from '../../types';
-import { bbShooterEdgeOf, edgeGeom, turretLocal, turretRadius, type BbMountPos } from './mounts';
+import { bbDumperStand, turretLocal, turretRadius } from './deck';
+import { bbShooterEdgeOf, type BbMountPos } from './mounts';
 import { bbIsTurreted, bbLauncherOf, bbLiftOf } from './mechs';
 import {
-  BB3_DUMPER_PIVOT_BACK,
-  BB3_DUMPER_PIVOT_FRAC,
-  BB3_DUMPER_SPAN_FRAC,
   BB3_NECTAR_TURRET_R,
   BB3_NECTAR_TURRET_TOP_Z,
   BB3_TURRET_R,
@@ -32,8 +30,8 @@ import {
  * THE BOX TUBE AS SEEN FROM ABOVE — the stowed tower (`config.ts`'s "THE BOX TUBE" block), as the
  * boxes the 3D meshes and the collider are built from, plus its plan bounding rectangle.
  *
- * `outer` is the mast axis, `ux`/`uy` the tower's outward axis (aimed at `toward`, the placement
- * point), and `cx`/`cy`/`len`/`w` the rectangle that holds every stowed part, `len` along u —
+ * `outer` is the mast axis, `ux`/`uy` the tower's outward axis (square with the chassis; `toward` is the
+ * placement point, which sizes the arm), and `cx`/`cy`/`len`/`w` the rectangle that holds every stowed part, `len` along u —
  * which is what the held-element layout keeps its discs off. `center` is not a tube mount; it
  * reads as the front edge.
  */
@@ -53,7 +51,7 @@ export function bbBoxTubeGlyph(
   boxes: BbTowerBox[];
 } {
   const frame = bbBoxTubeFrame(spec, mount, toward ?? null);
-  const stages = bbBoxTubeStages(frame.placeDist);
+  const stages = bbBoxTubeStages(frame);
   const boxes = bbBoxTubeStowedBoxes(frame, stages);
   const u0 = Math.min(...boxes.map((b) => b.u0));
   const u1 = Math.max(...boxes.map((b) => b.u1));
@@ -146,9 +144,8 @@ export function bbChassisKeepOuts(spec: Pick<RobotSpec, 'length' | 'width'> & Pa
     // inside each end of the shaft). The bucket hangs off the shaft at `BB_LAUNCH_Z0 − 2.3` and its
     // lowest point is over 6 in up — above the caps, the arrow and the end bars.
     const edge = bbShooterEdgeOf({ shooterMount: launcher.mount });
-    const { dist, span } = edgeGeom(spec, edge);
-    const pivot = dist - Math.min(BB3_DUMPER_PIVOT_BACK, dist * BB3_DUMPER_PIVOT_FRAC);
-    const v = span * BB3_DUMPER_SPAN_FRAC - DUMPER_POST / 2;
+    const { pivot, half } = bbDumperStand(spec, edge);
+    const v = half - DUMPER_POST / 2;
     const d = EDGE_DIR[edge];
     for (const s of [1, -1] as const) {
       out.push({

@@ -18,13 +18,16 @@ import {
   BB_MASS_STEP,
   BB_STORAGE_MIN,
   bbDeployedHeightIn,
+  bbMountFits,
 } from './config';
+import { bbPickCell, type BbNoFit, type BbPart } from './deck';
 import {
   BB_MOUNT_POSITIONS,
   BB_SCORE_MODES,
   BB_SHOOTER_EDGES,
   BB_INTAKE_MOUNTS,
   type BbEdge,
+  type BbIntakeMount,
   type BbMountPos,
   type BbScoreMode,
   bbIntakeEdges,
@@ -102,7 +105,7 @@ import { bbDials } from './robotConfig';
  * Presentational and STATELESS: it renders `spec` and reports edits through `setSpec`. It does
  * NOT coerce — `coerceBiobuzzSpec` is the one chokepoint, and a component that clamped as well
  * would be a second opinion about what is legal. Where it greys a cell out, it asks the SAME
- * predicates the coercer resolves with (`bbCellsAdjacent`, `mountsClash`, `bbLauncherBlocker`),
+ * rules the coercer resolves with (`bbPickCell`, `bbMountFits`),
  * so the click and the coerced result agree before the round-trip.
  */
 export interface BiobuzzBuilderProps {
@@ -135,13 +138,23 @@ function hoodTravelDeg(spec: RobotSpec): { min: number; max: number } {
   return { min: Math.round((lo * 180) / Math.PI), max: Math.round((hi * 180) / Math.PI) };
 }
 
-/** hover text for a double turret's cell that cannot take `which` turret, or undefined. */
-function twinCellBlock(m: BbMountPos, at: BbMountPos, other: BbMountPos, otherName: string): string | undefined {
-  if (m === 'center') return 'A double turret can’t use the centre: it neighbours every cell';
-  if (m === other) return `The ${otherName} turret is here`;
-  if (m !== at && bbCellsAdjacent(m, other)) return `Too close to the ${otherName} turret`;
-  return undefined;
-}
+/** why a mechanism cannot be where a cell is, in a few words (`bbPickCell`) */
+const BB_NO_FIT: Record<BbNoFit | 'tube' | 'middle', string> = {
+  edge: 'A turret here would hang over the edge at this size.',
+  twin: 'Two turrets do not fit with one here at this size.',
+  middle: 'Two turrets leave no room for one in the middle.',
+  tube: 'This leaves no room for the box tube at this size.',
+  mouth: 'An intake is on this side.',
+  deck: 'There is no deck to bolt it to here at this size.',
+  launcher: 'The launcher is in the way here at this size.',
+};
+/** cells named in a sentence: 'Front left, front' */
+const cellWords = (at: readonly BbMountPos[]): string => {
+  const w = at.map((m) => m.replace(/(front|back)(?=.)/, '$1 ')).join(', ');
+  return w[0].toUpperCase() + w.slice(1);
+};
+/** ...and why a whole kind of part cannot go on, which no chassis size changes */
+const BB_NO_ROOM = 'Its launcher, box tube and intakes would not all fit on one robot.';
 
 /** what a chassis-map cell carries on top of its own name: the mechanism already bolted there. */
 type BbCellMark = 'turret' | 'nectar' | 'dumper' | 'fixed' | 'tube';
@@ -236,10 +249,16 @@ function BbChassisMap({
   at: BbMountPos;
   /** what the OTHER mechanisms occupy, so a placement is made against the whole robot. */
   marks: Partial<Record<BbMountPos, BbCellMark>>;
-  /** why this cell cannot take the mechanism (its hover text). An ENABLED cell gets none. */
+  /** why this cell cannot take the mechanism. An ENABLED cell gets none; the map says each reason under
+   * itself, because a disabled button cannot take focus and a phone has no hover. */
   blocked?: (m: BbMountPos) => string | undefined;
   onPick(m: BbMountPos): void;
 }) {
+  const why = new Map<string, BbMountPos[]>();
+  for (const m of BB_MOUNT_POSITIONS) {
+    const w = cells.includes(m) ? blocked?.(m) : undefined;
+    if (w) why.set(w, [...(why.get(w) ?? []), m]);
+  }
   return (
     <div className="ds-field">
       {/* the caption carries the SAME glyph the other map draws on this mechanism's cell, so two
@@ -280,15 +299,15 @@ function BbChassisMap({
                 </span>
               );
             }
-            const why = blocked?.(m);
+            const no = blocked?.(m);
             const on = at === m;
             return (
               <button
                 key={m}
                 type="button"
                 className={`bb-cell${on ? ' on' : ''}`}
-                disabled={why !== undefined}
-                title={why}
+                disabled={no !== undefined}
+                title={no}
                 aria-pressed={on}
                 aria-label={mark ? `${BB_MOUNT_POS_LABELS[m]}, ${BB_CELL_MARK_NAMES[mark]}` : BB_MOUNT_POS_LABELS[m]}
                 onClick={() => onPick(m)}
@@ -299,6 +318,11 @@ function BbChassisMap({
           })}
         </div>
       </div>
+      {[...why].map(([w, at]) => (
+        <p className="ds-hint" key={w}>
+          {cellWords(at)}: {w}
+        </p>
+      ))}
     </div>
   );
 }
@@ -373,29 +397,37 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
    * so its POLLEN turret folds off it here, and its NECTAR turret is placed at once, so the second
    * map below opens already agreeing with the coercer. */
   function pickLauncher(kind: BbScoreMode) {
-    if (kind === 'twinturret') {
-      const mount = bbFoldTwinMount(launcher.mount);
-      send({ kind, mount, mount2: bbResolveMount2(mount, launcher.mount2), hoodDeg: launcher.hoodDeg }, lift);
-    } else {
-      send({ kind, mount: launcher.mount, hoodDeg: launcher.hoodDeg }, lift);
+    send(newLauncher(kind), lift);
+  }
+
+  /** ONE CELL PICKED for one mechanism: the others give way as little as they have to (`bbPickCell`, the
+   * same rules the coercer resolves with), so no cell that is offered is undone on the way back. */
+  function pickCell(part: BbPart, m: BbMountPos) {
+    const got = spec.imported ? null : bbPickCell(spec, part, m);
+    if (got && 'mech' in got && got.mech) send(got.mech.launcher, got.mech.lift ?? null);
+    else if (part === 'lift') send(launcher, lift && { ...lift, mount: m });
+    else if (part === 'launcher2') send({ ...launcher, mount2: m }, lift);
+    else send(launcher.kind === 'twinturret' ? { ...launcher, mount: m, mount2: bbResolveMount2(m, launcher.mount2) } : { ...launcher, mount: m }, lift);
+  }
+  /** why `part` cannot be at cell `m`, or undefined where it can (`bbPickCell`). An import's parts are where
+   * they were placed on its CAD, so only a cell another one is on is taken there. */
+  function noCell(part: BbPart, m: BbMountPos): string | undefined {
+    if (part !== 'lift' && launcher.kind === 'twinturret' && m === 'center') return BB_NO_FIT.middle;
+    if (spec.imported) {
+      const taken = part === 'lift' ? m !== lift?.mount && blockers.some((b) => mountsClash({ pos: m, spansEdge: false }, b)) : launcher.kind === 'twinturret' && bbCellsAdjacent(m, part === 'launcher' ? mount2 : launcher.mount);
+      return taken ? (part === 'lift' ? BB_NO_FIT.launcher : BB_NO_FIT.twin) : undefined;
     }
+    const got = bbPickCell(spec, part, m);
+    return 'why' in got ? BB_NO_FIT[got.why] : undefined;
   }
-
-  /** the launcher's (POLLEN turret's) cell. A double turret's NECTAR cell is re-resolved against
-   * it, which is a no-op for any cell the map lets you click. */
-  function pickLauncherMount(m: BbMountPos) {
-    send(
-      launcher.kind === 'twinturret'
-        ? { ...launcher, mount: m, mount2: bbResolveMount2(m, launcher.mount2) }
-        : { ...launcher, mount: m },
-      lift,
-    );
-  }
-
-  /** a double turret's NECTAR-turret cell. */
-  function pickMount2(m: BbMountPos) {
-    send({ ...launcher, mount2: m }, lift);
-  }
+  /** can the robot be built with this change, on a chassis of any size? */
+  const holds = (next: { launcher?: BbLauncherSpec; lift?: BbLiftSpec | null; mount?: BbIntakeMount }): boolean => {
+    const intakeMount = next.mount ?? bbIntakeMountOf(spec);
+    return !!spec.imported || bbMountFits({ ...spec, intakeMount, bbMech: { ...spec.bbMech, launcher: next.launcher ?? launcher, lift: next.lift === undefined ? lift : next.lift } }, intakeMount);
+  };
+  const twinAt = bbFoldTwinMount(launcher.mount);
+  const newLauncher = (kind: BbScoreMode): BbLauncherSpec =>
+    kind === 'twinturret' ? { kind, mount: twinAt, mount2: bbResolveMount2(twinAt, launcher.mount2), hoodDeg: launcher.hoodDeg } : { kind, mount: launcher.mount, hoodDeg: launcher.hoodDeg };
 
   /** BOX TUBE pick: none, or a tube. A new tube starts at the back when that is free, else at
    * the first free perimeter cell — the same fallback `coerceBbMech` itself uses. Re-picking the
@@ -407,11 +439,6 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
     }
     const mount = bbResolveLiftMount('back', bbLauncherBlocker(launcher)) ?? 'back';
     send(launcher, lift ?? { kind, mount });
-  }
-
-  function pickLiftMount(m: BbMountPos) {
-    if (!lift) return;
-    send(launcher, { ...lift, mount: m });
   }
 
   const blockers = bbLauncherBlocker(launcher);
@@ -570,12 +597,18 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
             key={m}
             className={`ds-opt mini ${bbIntakeMountOf(spec) === m ? 'on' : ''}`}
             aria-pressed={bbIntakeMountOf(spec) === m}
+            disabled={!holds({ mount: m })}
             onClick={() => setSpec({ intakeMount: m })}
           >
             <span className="ot">{BB_INTAKE_MOUNT_LABELS[m]}</span>
           </button>
         ))}
       </div>
+      {BB_INTAKE_MOUNTS.some((m) => !holds({ mount: m })) && (
+        <p className="ds-hint">
+          {BB_INTAKE_MOUNTS.filter((m) => !holds({ mount: m })).map((m) => BB_INTAKE_MOUNT_LABELS[m]).join(', ')}: {BB_NO_ROOM}
+        </p>
+      )}
       {/* ONE FLOWER RAMP A ROBOT. Where it takes in at two ends, which end the ramp is on */}
       {intakeKind === 'ramp' && !spec.imported && bbIntakeEdges(bbIntakeMountOf(spec)).length > 1 && (
         <div className="ds-field">
@@ -605,35 +638,37 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
             key={m}
             className={`ds-opt ${launcher.kind === m ? 'on' : ''}`}
             aria-pressed={launcher.kind === m}
+            disabled={!holds({ launcher: newLauncher(m) })}
             onClick={() => pickLauncher(m)}
           >
             <span className="ot">{BB_MODE_LABELS[m]}</span>
-            <span className="od">{BB_MODE_BLURBS[m]}</span>
+            <span className="od">{holds({ launcher: newLauncher(m) }) ? BB_MODE_BLURBS[m] : BB_NO_ROOM}</span>
           </button>
         ))}
       </div>
       {/* The mount means a different thing per launcher, so it is a different picker.
           SINGLE TURRET: where the turret is BOLTED. It aims itself, so this is a position, not
           a facing. Nine positions laid out as a 3x3 map of the chassis (front row on top).
-          DOUBLE TURRET: two such maps, one per turret, each greying out where the other turret
-          already is.
+          DOUBLE TURRET: two such maps, one per turret. Picking a cell for one moves the other when
+          the two would not fit.
           DUMPER: which chassis EDGE it throws over — four sides, since the launch line spans a
           whole side.
 
-          NO CELL IS GATED against the sweeper: the launcher sits ABOVE the deck and the sweeper
-          on the floor, so a front sweeper feeding a front dumper is a legal build. */}
+          A CELL IS OFFERED WHERE THE PART IS HELD UP (`deck.ts`): its whole ring, or its feet, on
+          the deck of this size. The rest are greyed, with the reason under the map. */}
       {launcher.kind === 'turret' && (
         <BbChassisMap
           caption="Turret position"
           cells={BB_MOUNT_POSITIONS}
           at={launcher.mount}
           marks={tubeMarks}
-          onPick={pickLauncherMount}
+          blocked={(m) => noCell('launcher', m)}
+          onPick={(m) => pickCell('launcher', m)}
         />
       )}
       {launcher.kind === 'twinturret' && (
         // SIDE BY SIDE in a `.ds-fields` row, not stacked: the two turrets are picked against
-        // each other — each map greys out where the other one is — and stacked they were two
+        // each other, and stacked they were two
         // screens apart on a narrow build column.
         <div className="ds-fields">
           <BbChassisMap
@@ -642,8 +677,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
             cells={BB_MOUNT_POSITIONS}
             at={launcher.mount}
             marks={{ ...tubeMarks, [mount2]: 'nectar' }}
-            blocked={(m) => twinCellBlock(m, launcher.mount, mount2, 'NECTAR')}
-            onPick={pickLauncherMount}
+            blocked={(m) => noCell('launcher', m)}
+            onPick={(m) => pickCell('launcher', m)}
           />
           <BbChassisMap
             caption="NECTAR turret"
@@ -651,8 +686,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
             cells={BB_MOUNT_POSITIONS}
             at={mount2}
             marks={{ ...tubeMarks, [launcher.mount]: 'turret' }}
-            blocked={(m) => twinCellBlock(m, mount2, launcher.mount, 'POLLEN')}
-            onPick={pickMount2}
+            blocked={(m) => noCell('launcher2', m)}
+            onPick={(m) => pickCell('launcher2', m)}
           />
         </div>
       )}
@@ -665,7 +700,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
           cells={BB_SHOOTER_EDGES}
           at={launcher.mount}
           marks={tubeMarks}
-          onPick={pickLauncherMount}
+          blocked={(m) => noCell('launcher', m)}
+          onPick={(m) => pickCell('launcher', m)}
         />
       )}
       {/* A STANDARD ROBOT'S LAUNCHER HAS NOTHING TO TUNE: its hood and its speed follow the shot. A
@@ -705,7 +741,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
           cells={BB_SHOOTER_EDGES}
           at={launcher.mount}
           marks={tubeMarks}
-          onPick={pickLauncherMount}
+          blocked={(m) => noCell('launcher', m)}
+          onPick={(m) => pickCell('launcher', m)}
         />
       )}
       {/* NO ELEVATION DIAL FOR EITHER. A turret solves its own elevation per shot, and a dumper
@@ -731,11 +768,13 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
             key={k}
             className={`ds-opt mini ${lift?.kind === k ? 'on' : ''}`}
             aria-pressed={lift?.kind === k}
+            disabled={!holds({ lift: { kind: k, mount: 'back' } })}
             onClick={() => pickLift(k)}>
             <span className="ot">{bbLiftKindLabel(k)}</span>
           </button>
         ))}
       </div>
+      {!lift && !holds({ lift: { kind: BB_LIFT_KINDS[0], mount: 'back' } }) && <p className="ds-hint">{BB_NO_ROOM}</p>}
       {lift && (
         /* The same chassis map. A tube and a launcher both sit ABOVE the deck, so this one CAN
            clash with the launcher — both turrets of a double turret, or a dumper's whole edge
@@ -747,12 +786,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
           cells={BB_LIFT_POSITIONS}
           at={lift.mount}
           marks={launcherMarks}
-          blocked={(m) =>
-            lift.mount !== m && blockers.some((b) => mountsClash({ pos: m, spansEdge: false }, b))
-              ? 'The launcher is mounted here'
-              : undefined
-          }
-          onPick={pickLiftMount}
+          blocked={(m) => noCell('lift', m)}
+          onPick={(m) => pickCell('lift', m)}
         />
       )}
 
