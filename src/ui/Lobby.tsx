@@ -1,10 +1,12 @@
 import { lazy, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { GameSettings } from '../game';
-import type { Alliance, GameSettings as GS, RobotSpec } from '../types';
-import { START_POSES } from '../config';
+import type { Alliance, GameSettings as GS, RobotSpec, StartCat, StartPose } from '../types';
+import { MAX_PRELOAD, START_POSES } from '../config';
 import { CHAIN_START_POSES } from '../games/chain/config';
 import { StartPositionEditor } from './StartPositionEditor';
 import { savedStartCap } from './startPositions';
+import { categoryDefaultIndex, derivedRole } from '../net/startRoles';
+import { botLabel } from './SoloSetup';
 import { useAds } from '../ads/AdsProvider';
 import { ChainStartEditor } from './ChainStartEditor';
 import { moduleFor } from '../games';
@@ -23,7 +25,7 @@ import type { ResumedRoom } from './roomReturn';
 import { WebSocketTransport, type Transport } from '../net/transport';
 import { LobbyClient, type MatchStart } from '../net/lobbyClient';
 import { ServerSession } from '../net/serverSession';
-import { coerceRoomSettings, roomCapacity, CUSTOM_ROOM_WATCHERS, ROOMS3_CAP, type RoomSettings, type LobbyPlayer, type QueueMode, type RoomConfig, type ErrorCode, type RoomWatcher } from '../net/protocol';
+import { coerceRoomSettings, roomCapacity, CUSTOM_ROOM_WATCHERS, ROOMS3_CAP, type RoomSettings, type BotPatch, type LobbyPlayer, type QueueMode, type RoomConfig, type ErrorCode, type RoomWatcher } from '../net/protocol';
 import type { NetSession } from '../net/session';
 import { useServerNotice } from '../net/notice';
 import { generateRoomCode, normalizeRoomCode, isValidRoomCode, ROOM_CODE_LENGTH } from '../net/roomCode';
@@ -389,10 +391,13 @@ export function Lobby({
    */
   const botTiers = moduleFor(roomGame).bot?.tiers;
   const [serverBots, setServerBots] = useState(false);
+  const [serverBotSetup, setServerBotSetup] = useState(false);
   useEffect(() => {
     let alive = true;
     void serverCaps().then((c) => {
-      if (alive) setServerBots(c.includes('bots'));
+      if (!alive) return;
+      setServerBots(c.includes('bots'));
+      setServerBotSetup(c.includes('botSetup'));
     });
     return () => {
       alive = false;
@@ -645,6 +650,8 @@ export function Lobby({
    * reading "Player" are unattributable, and an editor nobody opened is not read.
    */
   const [setupOpen, setSetupOpen] = useState(idFirst);
+  /** ...or a BOT's (the host's, by roster id), in the same drawer */
+  const [setupBot, setSetupBot] = useState<string | null>(null);
 
   // The profile request may resolve after this screen mounts. Adopt the saved
   // DSIM display name while the player is still choosing a room, but never erase
@@ -1596,6 +1603,7 @@ export function Lobby({
           warn: slowConnect ? STILL_CONNECTING : null,
         }}
         drawer={null}
+        drawerTitle="Your setup"
         drawerOpen={false}
         onCloseDrawer={() => {}}
       />
@@ -1933,8 +1941,85 @@ export function Lobby({
           // a `'rooms3'` server seats it on the side it was pressed on; an older one on the emptier side
           onAdd: (a, tier) => lobbyRef.current?.addBot(tier ?? botTier, serverRooms3 ? a : undefined),
           onRemove: (id) => lobbyRef.current?.removeBot(id),
+          onSetup: serverBotSetup ? setSetupBot : undefined,
         }
       : null;
+
+  /** a seat's start-position editor: the player's, or a bot's. Saved poses are this player's own list */
+  const startEditorFor = (o: {
+    p: LobbyPlayer;
+    category: StartCat;
+    locked?: StartCat;
+    onSelect: (sel: { index: number; pose: StartPose | null }) => void;
+    onCategory: (c: StartCat) => void;
+  }): JSX.Element => {
+    // a game's OWN editor, through the module slot, else CR's or DECODE's
+    const StartEd = moduleFor(settings.game).startEditor ?? (settings.game === 'chain' ? ChainStartEditor : StartPositionEditor);
+    return (
+      <StartEd
+        maxSaved={maxSaved}
+        spec={o.p.spec}
+        alliance={o.p.alliance}
+        value={o.p.startPose}
+        startIndex={o.p.startIndex ?? 0}
+        category={o.category}
+        saved={settings.savedStartPoses}
+        lockedCategory={o.locked}
+        onChange={(pose) => pose && o.onSelect({ index: -1, pose })}
+        onPickPreset={(index) => o.onSelect({ index, pose: null })}
+        onCategory={o.onCategory}
+        onSave={(pose) => applyStart(saveStart({ ...settings, startCat: o.category }, pose))}
+        onDeleteSaved={(c, i) => applyStart(deleteSavedStart(settings, c, i))}
+      />
+    );
+  };
+
+  /** the bot whose setup is open; gone with the bot, the crown or the server's support */
+  const botOpen = bots?.onSetup ? shownPlayers.find((p) => p.bot && p.clientId === setupBot) : undefined;
+  const botDrawer = (p: LobbyPlayer): JSX.Element => {
+    const patch = (b: BotPatch): void => lobbyRef.current?.botSetup(p.clientId, b);
+    // no memory of its own: the index the room holds says which role's positions are showing
+    const role = derivedRole(shownPlayers, p);
+    const category = role ?? indexCategory(p.startIndex, settings.game);
+    const load = p.preload ?? MAX_PRELOAD;
+    return (
+      <>
+        <section className="ds-sec">
+          <h2>Difficulty</h2>
+          <div className="ds-segs" role="group" aria-label="Difficulty">
+            {(botTiers ?? []).map((t) => (
+              <button key={t} type="button" className={`ds-seg${p.bot === t ? ' on' : ''}`} aria-pressed={p.bot === t} onClick={() => patch({ tier: t })}>
+                {botLabel(t)}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="ds-sec">
+          <h2>Start position</h2>
+          <p className="ds-hint">The bot’s robot is picked when the match starts. Its spot is adjusted to fit that robot.</p>
+          {startEditorFor({
+            p,
+            category,
+            locked: role,
+            onSelect: (sel) =>
+              patch({ startIndex: sel.pose ? categoryDefaultIndex(category, settings.game) : sel.index, startPose: sel.pose }),
+            onCategory: (c) => patch({ startIndex: categoryDefaultIndex(c, settings.game), startPose: null }),
+          })}
+        </section>
+        <section className="ds-sec">
+          <h2>Preloaded POLLEN</h2>
+          <div className="ds-segs" role="group" aria-label="Preloaded POLLEN">
+            {Array.from({ length: MAX_PRELOAD + 1 }, (_, n) => (
+              <button key={n} type="button" className={`ds-seg${load === n ? ' on' : ''}`} aria-pressed={load === n} onClick={() => patch({ preload: n })}>
+                {n}
+              </button>
+            ))}
+          </div>
+          <p className="ds-hint">The rest start in its alliance’s LOADING ZONE.</p>
+        </section>
+      </>
+    );
+  };
 
   const hostPanel: RoomHostPanel | null = isHost
     ? {
@@ -2012,7 +2097,10 @@ export function Lobby({
         onWatch={() => watchRoom(code, true)}
         startLabel={startLabel}
         swap={swapControl}
-        onSetup={() => setSetupOpen(true)}
+        onSetup={() => {
+          setSetupBot(null);
+          setSetupOpen(true);
+        }}
         canMove={(p) => hostMoveOffered(p, roomSet, { isHost, record: isRecord })}
         onMove={(id, a) => lobbyRef.current?.moveMember(id, a)}
         bots={bots}
@@ -2038,8 +2126,9 @@ export function Lobby({
               ? { label: isRecord ? 'START RUN' : 'START MATCH', disabled: !canStart, onClick: () => lobbyRef.current?.start() }
               : undefined,
         }}
+        drawerTitle={botOpen?.bot ? `${botLabel(botOpen.bot)} bot setup` : 'Your setup'}
         drawer={
-          <>
+          botOpen ? botDrawer(botOpen) : <>
             {youSection}
         {me && (
           <section className="ds-sec">
@@ -2055,60 +2144,13 @@ export function Lobby({
                 alliance={me.alliance}
               />
             )}
-            {moduleFor(settings.game).startEditor ? (
-              // a game's OWN editor, through the module slot. The two inline
-              // branches below are DECODE's and CR's, unchanged.
-              (() => {
-                const StartEd = moduleFor(settings.game).startEditor!;
-                return (
-                  <StartEd
-                    maxSaved={maxSaved}
-                    spec={me.spec}
-                    alliance={me.alliance}
-                    value={me.startPose}
-                    startIndex={me.startIndex ?? 0}
-                    category={startRole ?? settings.startCat}
-                    saved={settings.savedStartPoses}
-                    lockedCategory={startRole}
-                    onChange={(startPose) => startPose && applyStart(selectStart(sCat, { index: -1, pose: startPose }))}
-                    onPickPreset={(i) => applyStart(selectStart(sCat, { index: i, pose: null }))}
-                    onCategory={(c) => applyStart(switchCategory(settings, c))}
-                    onSave={(pose) => applyStart(saveStart(sCat, pose))}
-                    onDeleteSaved={(c, i) => applyStart(deleteSavedStart(sCat, c, i))}
-                  />
-                );
-              })()
-            ) : settings.game === 'chain' ? (
-              <ChainStartEditor
-                spec={me.spec}
-                alliance={me.alliance}
-                value={me.startPose}
-                startIndex={me.startIndex ?? 0}
-                category={startRole ?? settings.startCat}
-                saved={settings.savedStartPoses}
-                lockedCategory={startRole}
-                onChange={(startPose) => applyStart(selectStart(sCat, { index: -1, pose: startPose }))}
-                onPickPreset={(i) => applyStart(selectStart(sCat, { index: i, pose: null }))}
-                onCategory={(c) => applyStart(switchCategory(settings, c))}
-                onSave={(pose) => applyStart(saveStart(sCat, pose))}
-                onDeleteSaved={(c, i) => applyStart(deleteSavedStart(sCat, c, i))}
-              />
-            ) : (
-              <StartPositionEditor
-                spec={me.spec}
-                alliance={me.alliance}
-                value={me.startPose}
-                startIndex={me.startIndex}
-                category={startRole ?? settings.startCat}
-                saved={settings.savedStartPoses}
-                lockedCategory={startRole}
-                onChange={(startPose) => startPose && applyStart(selectStart(sCat, { index: -1, pose: startPose }))}
-                onPickPreset={(i) => applyStart(selectStart(sCat, { index: i, pose: null }))}
-                onCategory={(c) => applyStart(switchCategory(settings, c))}
-                onSave={(pose) => applyStart(saveStart(sCat, pose))}
-                onDeleteSaved={(c, i) => applyStart(deleteSavedStart(sCat, c, i))}
-              />
-            )}
+            {startEditorFor({
+              p: me,
+              category: startRole ?? settings.startCat,
+              locked: startRole,
+              onSelect: (sel) => applyStart(selectStart(sCat, sel)),
+              onCategory: (c) => applyStart(switchCategory(settings, c)),
+            })}
           </section>
         )}
 
@@ -2201,8 +2243,11 @@ export function Lobby({
 
           </>
         }
-        drawerOpen={setupOpen && !!me && !spectating}
-        onCloseDrawer={() => setSetupOpen(false)}
+        drawerOpen={!!botOpen || (setupOpen && !!me && !spectating)}
+        onCloseDrawer={() => {
+          setSetupBot(null);
+          setSetupOpen(false);
+        }}
       />
       {/* THE FIRST TIME AN IMPORTED ROBOT GOES ONLINE ON THIS DEVICE, its owner is asked whether its look (the
           top picture and, in BIOBUZZ, a lighter 3D model: both made from their CAD) may be sent to the

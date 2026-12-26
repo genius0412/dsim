@@ -373,7 +373,7 @@ function makeBiobuzzRobot(setup: RobotSetup, nth: number, physics: Physics): Rob
 const POLLEN_COLOR = 'yellow' as const;
 
 /** how many POLLEN each ROBOT starts holding (§10.3.4, and G407 caps CONTROL at 4). */
-const PRELOAD_PER_ROBOT = 4;
+const PRELOAD_PER_ROBOT = C.MAX_PRELOAD;
 
 /** ROBOTS per alliance the staging budgets POLLEN for. The preload count has to be a
  * CONSTANT of the field rather than a function of who turned up: 40 POLLEN are on the field
@@ -496,20 +496,26 @@ function gardenLine(startId: number, a: Alliance): Artifact[] {
  * ZONE against the wall, in a line (§10.3.4). The field has 40 POLLEN in a 1v1 and in a 2v2,
  * which is what keeps conservation a constant rather than a function of the lineup.
  *
+ * A BOT GIVEN A SMALLER LOAD (`loads`, by robot id; absent = all four) leaves the rest in the same
+ * zone, by the same rule: next to a no-show's line where there is one, then row by row toward the
+ * field. Ids, order and the count of 40 do not change with it.
+ *
  * `capturePollen` reads `world.balls` only through the ball handed to it, but it is the REAL
  * entry point and may grow a lookup, so each preload is pushed onto `world.balls` before it
  * is captured and the array is handed back to the caller intact.
  */
-function preloads(world: World, startId: number): Artifact[] {
+function preloads(world: World, startId: number, loads: Readonly<Record<number, number>>): Artifact[] {
   const out: Artifact[] = [];
   let id = startId;
   for (const a of ['red', 'blue'] as const) {
     const mine = world.robots.filter((r) => r.alliance === a).sort((p, q) => p.id - q.id);
+    const spot = bbLoadingZoneSpot(a);
+    /** the next free place in the zone's rows of four; a no-show's line is the first row */
+    let left = mine.length < ROBOTS_PER_ALLIANCE ? PRELOAD_PER_ROBOT : 0;
     for (let n = 0; n < ROBOTS_PER_ALLIANCE; n++) {
       const r = mine[n];
       if (!r) {
         // no-show: its four go to the LOADING ZONE centre, spaced along the zone's long axis
-        const spot = bbLoadingZoneSpot(a);
         for (let k = 0; k < PRELOAD_PER_ROBOT; k++) {
           const y = spot.y + (k - (PRELOAD_PER_ROBOT - 1) / 2) * POLLEN_D;
           out.push(element(id++, POLLEN_COLOR, BB_POLLEN_R, { x: spot.x, y }, { kind: 'ground' }));
@@ -518,6 +524,15 @@ function preloads(world: World, startId: number): Artifact[] {
       }
       const e = bbFootprint(r.spec);
       for (let k = 0; k < PRELOAD_PER_ROBOT; k++) {
+        if (k >= (loads[r.id] ?? PRELOAD_PER_ROBOT)) {
+          const y = spot.y + ((left % PRELOAD_PER_ROBOT) - (PRELOAD_PER_ROBOT - 1) / 2) * POLLEN_D;
+          const x = spot.x - Math.sign(spot.x) * Math.floor(left / PRELOAD_PER_ROBOT) * POLLEN_D;
+          left++;
+          const loose = element(id++, POLLEN_COLOR, BB_POLLEN_R, { x, y }, { kind: 'ground' });
+          out.push(loose);
+          world.balls.push(loose);
+          continue;
+        }
         // born on the tiles at the robot's own centre, then captured — the same two steps a
         // POLLEN driven over goes through, so nothing here can produce a hopper the intake
         // could not have produced itself
@@ -644,7 +659,7 @@ function stockNectar(startId: number): Artifact[] {
  * ids are handed out in that sequence, so the id of any given staged element is stable across
  * builds and a hash captured today still means something tomorrow.
  */
-export function stageBiobuzz(world: World): void {
+export function stageBiobuzz(world: World, loads: Readonly<Record<number, number>> = {}): void {
   const bb = world.biobuzz;
   let id = bb ? bb.nextBallId : 1;
   const take = (batch: Artifact[]): Artifact[] => {
@@ -689,7 +704,7 @@ export function stageBiobuzz(world: World): void {
   staged.push(...take(flowerStack(id, scatter)));
   staged.push(...take(gardenLine(id, 'red')));
   staged.push(...take(gardenLine(id, 'blue')));
-  staged.push(...take(preloads(world, id)));
+  staged.push(...take(preloads(world, id, loads)));
   staged.push(...take(cellNectar(id, bb ? bb.hives : emptyBiobuzzState().hives)));
   staged.push(...take(stockNectar(id)));
 
@@ -779,8 +794,10 @@ export function createBiobuzzWorld(
   // is a hash divergence between two peers with the same seed.
   const robots: RobotState[] = [];
   const allianceCount: Record<Alliance, number> = { red: 0, blue: 0 };
+  const loads: Record<number, number> = {};
   for (const s of [...setups].sort((p, q) => p.id - q.id)) {
     const safe = coerceBiobuzzSetup(s);
+    if (safe.preload !== undefined) loads[safe.id] = safe.preload;
     const made = makeBiobuzzRobot(safe, allianceCount[safe.alliance]++, physics);
     // a FIXED launcher's setpoint wheel starts at its setpoint; nothing for any other build
     flySeed(made);
@@ -840,6 +857,6 @@ export function createBiobuzzWorld(
 
   // STAGED LAST, and onto the finished world: the preloads run through `capturePollen`, which
   // takes a `World` — so the field cannot be laid out until there is one to lay it out on.
-  stageBiobuzz(world);
+  stageBiobuzz(world, loads);
   return world;
 }

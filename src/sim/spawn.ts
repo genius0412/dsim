@@ -784,6 +784,14 @@ export function coerceStartPose(raw: unknown): StartPose | null {
   };
 }
 
+/** a BOT's preload pick off the wire or a replay: 0 to 3, or undefined for the full load, which is what
+ *  every setup without the field means */
+export function coercePreload(x: unknown): number | undefined {
+  if (typeof x !== 'number' || !Number.isFinite(x)) return undefined;
+  const n = clamp(Math.round(x), 0, C.MAX_PRELOAD);
+  return n === C.MAX_PRELOAD ? undefined : n;
+}
+
 export function coerceSetup(s: RobotSetup, game?: GameId): RobotSetup {
   // EVERY per-game answer this function needs comes off the module, not off `game ===`:
   // the anchor count, whether start legality exists, whether paths run at all. An
@@ -840,6 +848,7 @@ export function coerceSetup(s: RobotSetup, game?: GameId): RobotSetup {
     zenithAuto: mod.zenithAutos ? coerceZenithAuto(s.zenithAuto) : undefined,
     // a boolean or absent — a truthy object here used to switch the robot's actions off
     passive: typeof s.passive === 'boolean' ? s.passive : undefined,
+    preload: coercePreload(s.preload),
   };
 }
 
@@ -864,6 +873,9 @@ export interface RobotSetup {
   /** an inert obstacle (practice dummy): skips all per-tick action compute (see
    * `RobotState.passive`). */
   passive?: boolean;
+  /** how many elements a BOT starts holding, 0 to 3; ABSENT = the full load (`coercePreload`). Only the
+   * room writes it, from the host's pick for a bot seat. Read by BIOBUZZ's staging alone. */
+  preload?: number;
 }
 
 /** the off-field human-player box holds ONLY the alliance-area preload set(s) no

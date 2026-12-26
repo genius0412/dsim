@@ -125,6 +125,7 @@
 
 /* ONE CARD HEIGHT FOR EVERY STATE: three rows (who, the build, the actions), each one line */
 .rm-seat {
+  container-type: inline-size;
   --rm-side: var(--ds-line);
   position: relative;
   display: grid;
@@ -208,6 +209,26 @@
   font-size: var(--ds-t-sm);
   color: var(--ds-mut);
   white-space: nowrap;
+}
+.rm-seat-acts .ds-btn {
+  flex: none;
+  white-space: nowrap;
+}
+/* A BOT'S CARD HAS THREE BUTTONS. They need 240px in a row; a narrower card says "Blue" for "Move to
+   blue" and draws them tighter, which fits the narrowest two-column card (162px) */
+@container (max-width: 244px) {
+  .rm-move-long {
+    display: none;
+  }
+  .rm-move-side {
+    text-transform: capitalize;
+  }
+  .rm-seat-acts {
+    gap: var(--ds-s-1);
+  }
+  .rm-seat-acts .ds-btn {
+    padding-inline: var(--ds-s-2);
+  }
 }
 .rm-tier {
   width: auto;

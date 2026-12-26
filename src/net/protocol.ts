@@ -416,6 +416,15 @@ export function roomCapacity(config: RoomConfig): number {
   return ROOM_CAPACITY;
 }
 
+/** what a host may change about a seated bot; a key left out stays as it is. `startPose: null` goes back
+ *  to the named start position. */
+export interface BotPatch {
+  tier?: string;
+  startIndex?: number;
+  startPose?: StartPose | null;
+  preload?: number;
+}
+
 /** a driver in a room (server-authoritative — no presence/mesh bookkeeping) */
 export interface LobbyPlayer {
   clientId: string;
@@ -496,6 +505,9 @@ export interface LobbyPlayer {
    * an older server never sets it and an older client ignores it.
    */
   badges?: { id: string; n: number }[];
+  /** a BOT seat's preload when the host lowered it (`RobotSetup.preload`). Server-authored; absent = a
+   *  full load, and never set on a human's seat. */
+  preload?: number;
   /**
    * THIS SEAT IS A BOT, and the string is its TIER (plan §6).
    *
@@ -799,6 +811,9 @@ export const SERVER_CAPS: string[] = [
    * the same remedy: the control is not offered until the server says it can honour it.
    */
   'bots',
+  /** `'botSetup'`: THIS DEPLOY UNDERSTANDS `botSetup` (a bot's start, preload and tier, changed where it
+   *  sits). An older server ignores the message, so the bot card's Setup button is not offered there. */
+  'botSetup',
   /**
    * `'ready3d'` — THIS DEPLOY HOLDS A 3D ROOM'S START UNTIL THE SEATS HAVE LOADED.
    *
@@ -995,6 +1010,8 @@ export type ClientMsg =
   /** HOST ONLY: remove the bot seat with this roster `clientId` (the synthetic id the server
    *  minted for it and put in the roster). */
   | { t: 'removeBot'; seat: string }
+  /** HOST ONLY: change the bot seat with this roster `clientId` (`BotPatch`). Gated on `'botSetup'`. */
+  | { t: 'botSetup'; seat: string; patch: BotPatch }
   /** HOST ONLY: change the room's settings (a partial; the server clamps it, and refuses one that
    *  would seat fewer than are already there). Gated on `SERVER_CAPS` `'rooms2'`. */
   | { t: 'roomSettings'; patch: RoomSettingsPatch }

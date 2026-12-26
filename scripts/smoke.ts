@@ -19173,6 +19173,65 @@ const recordDrive: CommandSource = (tick) => {
   check('bot seats: the newest seat can be removed (it is not shadowed by an older twin)', botIds().length === 1, botIds().join(','));
 }
 
+/* A HOST SETS UP A BOT (`botSetup`): its tier, start and preload change in place, the wire is clamped,
+   a guest is ignored, and what the roster says is what the match's setups carry. */
+{
+  const { indexCategory } = await import('../src/net/startRoles');
+  const { bbActiveStartLegal } = await import('../src/games/biobuzz/start');
+  const seen: ServerMsg[] = [];
+  const mk = (id: string, alliance: 'red' | 'blue'): Client => ({
+    id,
+    send: (m) => seen.push(m),
+    player: { clientId: id, name: id, teamName: 'T', teamNumber: 1, alliance, startIndex: 0, ready: true, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+    connected: true,
+    disconnectAt: 0,
+  });
+  const room = new Room('smoke-botsetup', () => {}, { kind: 'versus', game: 'biobuzz' });
+  await initPhysics3d(); // a BIOBUZZ room is a 3D room
+  room.add(mk('host', 'red'));
+  room.add(mk('guest', 'blue'));
+  room.addBot('hard', 'red');
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 80));
+  const bot = async (): Promise<LobbyPlayer> => {
+    await settle();
+    const m = [...seen].reverse().find((x) => x.t === 'roster');
+    return (m?.t === 'roster' ? m.players : []).find((p) => p.bot && p.alliance === 'red')!;
+  };
+  const was = await bot();
+  const send = (from: string, patch: unknown): void => room.onMessage(from, { t: 'botSetup', seat: was.clientId, patch: patch as PROTO.BotPatch });
+
+  send('guest', { preload: 0, tier: 'easy' });
+  let b = await bot();
+  check('bot setup: a guest cannot change a bot', b.preload === undefined && b.bot === was.bot);
+  send('host', { preload: 1, startIndex: was.startIndex, startPose: { x: 20, y: 20, headingDeg: 30 } });
+  b = await bot();
+  check('bot setup: the host\'s start and preload are on the roster', b.preload === 1 && b.startPose?.x === 20);
+  send('host', { tier: 'easy' });
+  b = await bot();
+  check('⚠️ bot setup: a new difficulty keeps the seat and its setup', b.clientId === was.clientId && b.bot === 'easy' && b.preload === 1 && b.startPose?.x === 20);
+  send('host', { preload: 99, startIndex: 1e9, startPose: { x: 'far' }, tier: 'nonsense' });
+  b = await bot();
+  check('bot setup: a bad patch is clamped', b.preload === undefined && !b.startPose && b.startIndex < 2 && b.bot === simModuleFor('biobuzz').bot?.defaultTier, JSON.stringify([b.preload, b.startPose, b.startIndex, b.bot]));
+  const other = was.startIndex === 0 ? 1 : 0;
+  send('host', { startIndex: other, startPose: { x: 20, y: 20, headingDeg: 30 } });
+  b = await bot();
+  check('⚠️ bot setup: a start in its partner\'s role is refused, pose and all', indexCategory(b.startIndex, 'biobuzz') === indexCategory(was.startIndex, 'biobuzz') && !b.startPose);
+  for (const bad of [null, 7, 'x']) send('host', bad);
+  room.onMessage('guest', { t: 'update', patch: { preload: 0 } as never });
+
+  send('host', { preload: 2, startPose: { x: 20, y: 20, headingDeg: 30 } });
+  await settle();
+  room.onMessage('host', { t: 'start' });
+  const start = [...seen].reverse().find((x) => x.t === 'matchStart');
+  const setups = start?.t === 'matchStart' ? start.setups : [];
+  const s = setups.find((x) => x.preload !== undefined);
+  check('⚠️ bot setup: only the bot\'s match setup carries a preload', setups.length === 3 && setups.filter((x) => x.preload !== undefined).length === 1 && s?.preload === 2, JSON.stringify(setups.map((x) => x.preload)));
+  check('⚠️ bot setup: its pose is legal for the robot the seed gave it', !!s?.startPose && bbActiveStartLegal(s.spec, s.alliance, s.startPose), JSON.stringify(s?.startPose));
+  send('host', { preload: 0 });
+  check('bot setup: nothing changes once the match is on', !seen.some((x) => x.t === 'error') && (room as unknown as { bots: { preload?: number }[] }).bots[0].preload === 2);
+  room.stop();
+}
+
 /* A BOT ACCEPTS ITS PARTNER'S ROLE SWAP (`Room.settleRoles`). A bot has no client to raise its
    `swapReq`, so the room mirrors its partner's. The human's half is `useRoleSwap`'s effect,
    replayed here off the roster the room sends, so this is the room and a real client converging:
@@ -32122,7 +32181,7 @@ const dumperSetup = (): RobotSetup => {
     /const \[setupOpen, setSetupOpen\] = useState\(idFirst\);/.test(lobby),
     'an unprompted editor under four identical rows is not read');
   check('identity: one card, in the drawer, for every signed-out driver as well as the activity',
-    /drawer=\{\s*<>\s*\{youSection\}/.test(lobby) && /const youSection = discordActivity \|\| !signedIn \? \(/.test(lobby));
+    /drawer=\{\s*botOpen \? botDrawer\(botOpen\) : <>\s*\{youSection\}/.test(lobby) && /const youSection = discordActivity \|\| !signedIn \? \(/.test(lobby));
   check('identity: where it sits is decided ONCE, so it cannot move under a cursor mid-keystroke',
     /const \[idFirst\] = useState\(/.test(lobby));
 }
@@ -46746,8 +46805,8 @@ function fxImportFixed(): RobotSpec {
   check(
     'escape: in a room it is the builder’s Done while the builder is up, and the Setup drawer is a useDialog that closes itself',
     lobby.includes('useEscape(building ? () => setBuilding(false) : onCancel);') &&
-      roomScreen.includes('{props.drawerOpen && <SetupDrawer onClose={props.onCloseDrawer}>') &&
-      /function SetupDrawer\(\{ onClose, children \}[^\n]*\{\s*const ref = useDialog<HTMLElement>\(onClose\);/.test(roomScreen),
+      roomScreen.includes('{props.drawerOpen && <SetupDrawer title={props.drawerTitle} onClose={props.onCloseDrawer}>') &&
+      /function SetupDrawer\(\{ title, onClose, children \}[^\n]*\{\s*const ref = useDialog<HTMLElement>\(onClose\);/.test(roomScreen),
   );
   const app = text('src/ui/App.tsx');
   check(

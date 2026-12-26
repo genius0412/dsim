@@ -55,7 +55,8 @@ const ZERO_Q: QCommand = { dx: 0, dy: 0, rot: 0, buttons: 0 };
  *    `'future'` instead of playing the run on into a TELEOP that never happened.
  * 6: a SANDBOX robot (`RobotSpec.sandbox`), or a STANDARD one a build that reads only 5 would rewrite
  *    before re-simulating it (`olderBuildRewrites`: a BIOBUZZ fixed launcher with no set wheel, or a
- *    ramp at one end of two). Wins over 5, 4 and 3, whose facts are fields of their own. Every other
+ *    ramp at one end of two). A BOT WITH A SMALLER PRELOAD too (`RobotSetup.preload`,
+ *    which such a build drops). Wins over 5, 4 and 3, whose facts are fields of their own. Every other
  *    replay is stamped as it was. The number says "older builds cannot play this", not "unranked".
  */
 export const REPLAY_FORMAT = 6;
@@ -199,7 +200,7 @@ export class ReplayRecorder {
     return {
       // format 3 ONLY with an imported robot in the line-up, 6 only with a robot an older build would
       // rewrite; every other container is the format-2 container it was before imports (see REPLAY_FORMAT)
-      format: setupsHaveSandbox(this.setups) || olderBuildRewrites(this.game, this.setups) ? REPLAY_FORMAT_SANDBOX : this.runLength === 'auto' ? REPLAY_FORMAT_AUTO : setupsHaveTune(this.setups) ? REPLAY_FORMAT_TUNED : setupsHaveImported(this.setups) ? REPLAY_FORMAT_IMPORTED : REPLAY_FORMAT_BASE,
+      format: setupsHaveSandbox(this.setups) || olderBuildRewrites(this.game, this.setups) || this.setups.some((s) => s.preload !== undefined) ? REPLAY_FORMAT_SANDBOX : this.runLength === 'auto' ? REPLAY_FORMAT_AUTO : setupsHaveTune(this.setups) ? REPLAY_FORMAT_TUNED : setupsHaveImported(this.setups) ? REPLAY_FORMAT_IMPORTED : REPLAY_FORMAT_BASE,
       balanceVersion: C.BALANCE_VERSION,
       sim: C.SIM_VERSION,
       patch: C.SIM_PATCH,

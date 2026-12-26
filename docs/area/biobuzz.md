@@ -2839,7 +2839,11 @@ one) and EASY stood idle for 113 s of 150. Head to head now, 12 seeded 2v2s each
   is a pure function of `(seed, robotId)` (the tier does not pick the robot), so the bots of one
   match are always different robots. `game.ts` calls it with the practice seed; `Room.startMatch`
   draws the match seed BEFORE laying out the seats so it can do the same, and a rematch keeps the
-  robots it had (it reuses `matchSetups`).
+  robots it had (it reuses `matchSetups`). A host may place the bot and lower its preload in the lobby:
+  the pose was drawn for another chassis, and a custom BIOBUZZ pose is not snapped at spawn, so
+  `BotDriver.fitStart` makes it G304-legal at START. `RobotSetup.preload` (0 to 3, ABSENT = 4, bots only)
+  leaves the rest in the alliance's LOADING ZONE beside any no-show's, ids and the count of 40 unchanged;
+  a replay with one is stamped format 6, since an older build drops the field.
 - ⚠️ **`ai/` IS SIM CODE AND IT IS IN THE MAIN CHUNK.** No DOM, no clock, no `Math.random`, no
   `process`, no `import.meta`, and nothing from `sim3d/` but `tilt`. The AI lane greps for all of
   it. **It never reads `world.rngState`** (the lane's `Proxy`); its randomness is its own mulberry32

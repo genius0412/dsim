@@ -18,6 +18,7 @@ import {
   type LobbyPlayer,
   type MatchDriver,
   type PlayerIntro,
+  type BotPatch,
   type PlayerPatch,
   type QueueMode,
   type RoomConfig,
@@ -435,6 +436,11 @@ export class LobbyClient {
 
   removeBot(seat: string): void {
     this.transport.send(encodeMsg({ t: 'removeBot', seat }));
+  }
+
+  /** HOST ONLY: change a seated bot. The CALLER gates on `serverCaps()` containing `'botSetup'`. */
+  botSetup(seat: string, patch: BotPatch): void {
+    this.transport.send(encodeMsg({ t: 'botSetup', seat, patch }));
   }
 
   /** HOST ONLY. The CALLER gates on `serverCaps()` containing `'rooms2'` — an older server ignores it. */
