@@ -1,4 +1,4 @@
-<!-- governs: src/auto/**, scripts/zenith-sim.ts, scripts/zenith-e2e.mjs, scripts/vendor-zenith.mjs, scripts/fetch-zenith.mjs, scripts/zenith-fallback.mjs, scripts/smoke-biobuzz/zenith.ts -->
+<!-- governs: src/auto/**, scripts/zenith-sim.ts, scripts/zenith-e2e.mjs, scripts/vendor-zenith.mjs, scripts/fetch-zenith.mjs, scripts/zenith-fallback.mjs, scripts/smoke-biobuzz/zenith.ts, packages/biobuzz-physics/** -->
 # AUTOS: Zenith `*.auto.json` routines, driven by an auto seat
 
 A Zenith auto is the file a team's robot plays through Zenith's robot runtime, drawn and checked
@@ -452,6 +452,25 @@ push, or every build that fetches will refuse them (which is the point).
    the ZENITH lane, and make `ZENITH_AVAILABLE` a plain `true`.
 3. `rm -rf node_modules && npm ci`, then `npm run build`, `server:check`, `npm run test:bb -- --lane
    AUTO`, `npm test`, `bundleaudit`, `docaudit`. Then the branch builds anywhere.
+
+## The physics package (`packages/biobuzz-physics/`)
+
+BIOBUZZ's physics built as a package, so Zenith (or another app) can run an auto itself. Its README is
+the API. The app and the server never import it.
+
+- **NO SECOND COPY.** It bundles the live `src/` and steps `createHeadlessRun` (`headless.ts`), the loop
+  `runAutoHeadless` is. Fix physics in `src/`, never in the package.
+- **THE RECORDER ONLY READS.** `record.ts` and `contacts.ts` look at the world after each tick. A field
+  they need is read there or added to the sim for everyone.
+- `npm run physics:test` compares the packed tarball with a longhand DSIM run, every tick bit for bit, in
+  2D and 3D, on standard and imported robots. Run it after changing `src/auto/`, the BIOBUZZ sim's state
+  fields or the package. `npm run physics:check` typechecks it (`npm run build` does not).
+- ⚠️ **AN AUTO IS NOT BIT-IDENTICAL ACROSS JS ENGINES, HERE OR IN DSIM.** Zenith's follower calls bare
+  `Math.sin`/`atan2`/…, which Node 22 and Chromium 159 round differently, and the runs part at about
+  tick 25. The sim is not the cause: with those functions rounded alike the two agree to the bit
+  (`npm run physics:browser`). Replays are unaffected, because they record commands.
+- 3D contacts count within 0.1 in: pressed shapes rest up to 0.08 in apart by the solver's own distance,
+  and near misses start at about 0.16.
 
 ## Going to `main`
 

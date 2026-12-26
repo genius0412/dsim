@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>BIOBUZZ physics example</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <header>
+      <label>Physics <select id="physics"><option value="2d">2D</option><option value="3d">3D</option></select></label>
+      <label>Robot <select id="robot"></select></label>
+      <label>Robot file <input id="file" type="file" accept=".glb" /></label>
+      <button id="run">Run</button>
+      <span id="status" role="status"></span>
+    </header>
+    <main>
+      <canvas id="field" width="720" height="720" aria-label="The field, the planned path and the driven path"></canvas>
+      <section>
+        <label>Time <input id="time" type="range" min="0" max="1" value="0" /></label>
+        <canvas id="strip" width="420" height="120" aria-label="Ramp and hopper over time"></canvas>
+        <pre id="log"></pre>
+      </section>
+    </main>
+    <script type="module" src="page.js"></script>
+  </body>
+</html>
