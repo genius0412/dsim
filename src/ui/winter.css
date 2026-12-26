@@ -102,7 +102,8 @@
 }
 :root[data-winter] .ds-setup > .ds-setup-side > .ds-play-modes::before {
   left: auto;
-  right: -3px;
+  /* flush, not past the edge: the column scrolls, so anything outside it grows a scroll bar */
+  right: 0;
   transform: scaleX(-1);
 }
 @media (min-width: 721px) {
