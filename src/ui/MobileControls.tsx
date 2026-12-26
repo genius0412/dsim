@@ -86,6 +86,10 @@ function ActionButton({
 }) {
   const [pressed, setPressed] = useState(false);
   const dragging = useRef(false);
+  // A BUTTON THAT GOES AWAY UNDER A FINGER LETS GO: its touchend goes to an element no longer on the page
+  const letGo = useRef<(() => void) | null>(null);
+  letGo.current = pressed ? onUp : null;
+  useEffect(() => () => letGo.current?.(), []);
   // POSITION AND SIZE ONLY — the type scale is `.mobile-btn` / `.mobile-btn.shoot`
   // in the sheet, where the colours already live (`.mb-ico`/`.mb-lbl` size off it in em).
   const style: React.CSSProperties = { left, top, width: size, height: size };
@@ -167,6 +171,7 @@ export function MobileControls({
   spec,
   layout,
   editing = false,
+  covered = false,
   onLayoutChange,
 }: {
   inputManager: InputManager;
@@ -189,6 +194,8 @@ export function MobileControls({
   layout: MobileLayout;
   /** edit mode: drag controls to reposition instead of driving */
   editing?: boolean;
+  /** the turn screen is over the match */
+  covered?: boolean;
   /** called (on drag release) with the new layout to persist */
   onLayoutChange?: (l: MobileLayout) => void;
 }) {
@@ -210,6 +217,32 @@ export function MobileControls({
   const sticks = useRef<{ drive: StickRT; turn: StickRT }>({ drive: idleStick(), turn: idleStick() });
   const [, force] = useReducer((n: number) => n + 1, 0);
 
+  /** bumped when everything is let go, so a button drawn pressed is drawn again */
+  const [pad, setPad] = useState(0);
+  // EVERYTHING IS LET GO when the phone leaves the match: the app switched away, a call, the turn screen,
+  // or this pad unmounting. The browser does not promise a touchend for any of them, and without one the
+  // robot kept driving. A finger still down does nothing until it is lifted and put back.
+  useEffect(() => {
+    const letGo = (): void => {
+      inputManager.releaseVirtual();
+      sticks.current = { drive: idleStick(), turn: idleStick() };
+      setPad((n) => n + 1);
+    };
+    const hidden = (): void => {
+      if (document.hidden) letGo();
+    };
+    if (covered) letGo();
+    window.addEventListener('blur', letGo);
+    window.addEventListener('pagehide', letGo);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      inputManager.releaseVirtual();
+      window.removeEventListener('blur', letGo);
+      window.removeEventListener('pagehide', letGo);
+      document.removeEventListener('visibilitychange', hidden);
+    };
+  }, [inputManager, covered]);
+
   // WHICH BUTTONS, AND WHERE. Both are derived — the set from `ACTION_GAMES` through the game's
   // own table, the arrangement from the live viewport — so a season that adds an action cannot
   // silently leave it unreachable on touch, and neither answer depends on the orientation the
@@ -229,8 +262,19 @@ export function MobileControls({
   // laying the pad out is not driving it: every button that exists is drawn live there
   const live = hud && !editing ? touchLiveOf(hud) : null;
 
+  /** a stick's finger is up: centred, and off the command */
+  const freeStick = (which: Which): void => {
+    inputManager.setVirtualInput(which === 'drive' ? { driveX: 0, driveY: 0 } : { rotate: 0 });
+    sticks.current[which] = idleStick();
+  };
+
   const onTouchStart = (e: React.TouchEvent): void => {
     if (editing) return;
+    // a stick whose finger is no longer on the glass missed its end; it is free for this one
+    for (const which of ['drive', 'turn'] as Which[]) {
+      const id = sticks.current[which].touchId;
+      if (id !== null && !Array.from(e.touches).some((t) => t.identifier === id)) freeStick(which);
+    }
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
       if (t.clientY < vp.h * 0.3) continue; // leave the top strip for chips / menu
@@ -272,10 +316,7 @@ export function MobileControls({
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
       for (const which of ['drive', 'turn'] as Which[]) {
-        if (sticks.current[which].touchId !== t.identifier) continue;
-        if (which === 'drive') inputManager.setVirtualInput({ driveX: 0, driveY: 0 });
-        else inputManager.setVirtualInput({ rotate: 0 });
-        sticks.current[which] = idleStick();
+        if (sticks.current[which].touchId === t.identifier) freeStick(which);
       }
     }
     force();
@@ -342,7 +383,7 @@ export function MobileControls({
     const b = p.button;
     return (
       <ActionButton
-        key={b.action}
+        key={`${b.action}:${pad}`}
         label={b.label}
         aria={b.aria}
         idle={live !== null && !touchReady(b, live)}

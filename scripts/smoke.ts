@@ -59067,6 +59067,27 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       phoneFr.includes('!canChallenge(f) ? null : inRoom ? inviteKey(f.username!, true) : <Formats'));
   check('⚠️ phone Friends: accepting a challenge from a room asks before leaving it, from the list and from a toast',
     /const onJoinInvite = [\s\S]{0,420}querySelector\('\.ph-room'\) &&\s+!window\.confirm\([\s\S]{0,120}return;[\s\S]{0,900}dismissRoomInvite/.test(phoneApp));
+  // STICKS AND THE TURN SCREEN (owner, 2026-12-26)
+  {
+    const { InputManager } = await import('../src/input/input');
+    const { DEFAULT_BINDINGS } = await import('../src/input/bindings');
+    const im = new InputManager(DEFAULT_BINDINGS);
+    im.setVirtualInput({ driveX: 1, rotate: -1, fire: true });
+    im.pressVirtual('park');
+    im.releaseVirtual();
+    const st = im as unknown as { virtualState: Record<string, number | boolean>; virtualTaps: Record<string, boolean> };
+    check('⚠️ touch: letting everything go leaves no stick, button or waiting tap',
+      Object.values(st.virtualState).every((v) => !v) && Object.values(st.virtualTaps).every((v) => !v) && Object.keys(st.virtualState).length > 10);
+  }
+  const pads = text('src/ui/MobileControls.tsx');
+  const gv = text('src/ui/GameView.tsx');
+  check('⚠️ touch: leaving the app, the turn screen and the pad going away each let the sticks go',
+    ["addEventListener('blur', letGo)", "addEventListener('pagehide', letGo)", "addEventListener('visibilitychange', hidden)", 'if (covered) letGo();'].every((t) => pads.includes(t)) &&
+      /return \(\) => \{\n\s+inputManager\.releaseVirtual\(\);/.test(pads));
+  check('touch: a watcher gets no sticks', gv.includes('{coarsePointer && !session?.spectator && controllerRef.current && ('));
+  check('⚠️ turn screen: a solo match waits under it, an online one never does',
+    gv.includes('controller.setCovered(coveredRef.current);') &&
+      /if \(!this\.session\) \{[^}]*if \(!this\.covered\) this\.frameLogic\(dtMs\);\s+\} else \{/.test(text('src/game.ts')));
   check('phone pages: a list a control replaces comes back under the page’s own top row',
     text('src/ui/pageScroll.ts').includes(".ph-menu > .ph-bar"));
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',

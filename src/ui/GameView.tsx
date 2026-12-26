@@ -16,6 +16,7 @@ import type { PerfDisplay } from '../types';
 import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../input/bindings';
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls, useViewport } from './MobileControls';
+import { useTurn } from './PhoneScreens';
 import { touchStage, withDriveThumb } from './mobileActions';
 import { timerPanel } from './timerPanel';
 import { loadReveal } from './revealLoader';
@@ -372,6 +373,11 @@ export function GameView({
   // one subscription, not five MediaQueryList constructions per render at the 10 Hz HUD poll
   // — and, unlike reading the query during render, this actually updates when it changes
   const coarsePointer = useCoarsePointer();
+  /** THE TURN SCREEN IS UP: a solo match waits under it, and the sticks are let go in every match */
+  const covered = useTurn().shown;
+  const coveredRef = useRef(covered);
+  coveredRef.current = covered;
+  useEffect(() => controllerRef.current?.setCovered(covered), [covered]);
   /**
    * HOW MUCH OF THE PERFORMANCE READ-OUT TO DRAW — the setting, with `?perf` as an override.
    *
@@ -552,6 +558,7 @@ export function GameView({
         zenithAuto,
       });
       controllerRef.current = controller;
+      controller.setCovered(coveredRef.current);
       /* REGISTER THE TWO CALLBACKS HERE TOO, through refs. The effects below that keep them
          current run on mount — and when the 3D physics chunk is still loading, `boot` has not
          built a controller by then, so they found `controllerRef.current` null and registered
@@ -905,13 +912,15 @@ export function GameView({
         flat={!loadLines.view}
         steps={loadSteps}
       />
-      {coarsePointer && controllerRef.current && (
+      {/* a watcher drives nothing, so has nothing to touch */}
+      {coarsePointer && !session?.spectator && controllerRef.current && (
         <MobileControls
           inputManager={controllerRef.current.getInputManager()}
           hud={hud}
           spec={settings.spec}
           layout={settings.mobileLayout}
           editing={editingLayout}
+          covered={covered}
           onLayoutChange={(l) => onSettingsChange?.({ ...settings, mobileLayout: l })}
         />
       )}

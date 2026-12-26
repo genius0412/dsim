@@ -122,19 +122,26 @@ function TurnPicture({ to }: { to: Exclude<Turn, null> }) {
   );
 }
 
-/**
- * THE TURN SCREENS, over the app and never in place of it: a match keeps running underneath, and what
- * was asked for is there the moment the device is turned.
- */
-export function TurnScreen() {
-  const { screen, sub, results, found, foundWith } = useShellState();
+/** which way this page has to be held, and whether the turn screen is up because it is not */
+export function useTurn(): { turn: Turn; shown: boolean } {
+  const { screen, sub, results } = useShellState();
   const phone = useIsPhone();
   const upright = useHeldUpright();
   const turn = turnApplies() ? turnFor(screen, sub, results, phone) : null;
+  return { turn, shown: !!turn && (turn === 'upright') !== upright };
+}
+
+/**
+ * THE TURN SCREENS, over the app and never in place of it: what was asked for is there the moment the
+ * device is turned. An online match keeps running underneath; a solo one waits (`GameView`).
+ */
+export function TurnScreen() {
+  const { screen, found, foundWith } = useShellState();
+  const phone = useIsPhone();
+  const { turn, shown } = useTurn();
   useEffect(() => {
     if (turnApplies()) holdOrientation(turn);
   }, [turn]);
-  const shown = !!turn && (turn === 'upright') !== upright;
   /** a match was found while the phone was upright: the ready-up clock is running behind this */
   const ready = turn === 'sideways' && screen === 'matchmaking' && found !== null;
   const [, tick] = useState(0);

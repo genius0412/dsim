@@ -1449,6 +1449,11 @@ The decisions are pure functions checked in smoke.
   menus upright, results and rooms either way. A new screen works either way until it is listed. The
   saved Android app turns by itself (`holdOrientation`); iOS refuses, so it is asked. The manifest
   carries no `orientation`: one value would be wrong for half the screens.
+  - **A solo match waits under it** (`GameController.setCovered`, owner 2026-12-26) and goes on when the
+    device is turned back; an online one, a solo record run included, cannot. `useTurn` says whether it is up.
+- **THE STICKS LET GO** (`InputManager.releaseVirtual`) on the turn screen, on leaving the app and when the pad
+  or a pressed button goes away: no touchend is promised for any of them, and the robot kept driving. A finger
+  left on the glass does nothing until it is put down again. A watcher gets no sticks.
 - **No zoom on any page of a touch device**: the viewport tag, `touch-action` on the root, and the iOS
   gesture events (iOS ignores the tag). The owner's ruling, over WCAG 1.4.4.
 - **A PHONE'S PLAY is its own layout of the same parts** (`ModeSelect.tsx`, `if (phone)`): the robot

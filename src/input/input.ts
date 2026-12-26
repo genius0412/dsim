@@ -41,6 +41,28 @@ export interface VirtualInput {
 
 /** merges keyboard + gamepad into one driver command per frame, resolving
  * physical keys/buttons through the user's ControlBindings */
+/** a touch pad nobody is touching */
+const noTouch = (): VirtualInput => ({
+  driveX: 0,
+  driveY: 0,
+  rotate: 0,
+  leftDrive: 0,
+  rightDrive: 0,
+  intake: false,
+  fire: false,
+  catalyst: false,
+  fling: false,
+  bbPlaceNectar: false,
+  bbPlace: false,
+  bbNectar: false,
+  bbRamp: false,
+  bbPass: false,
+  bbReverse: false,
+  bbBar: false,
+  driveMode: false,
+  flyPreset: false,
+});
+
 export class InputManager {
   readonly keyboard = new Keyboard();
   private gamepad = new GamepadInput();
@@ -79,26 +101,7 @@ export class InputManager {
     for (const f of Object.values(this.followers)) f.reset();
   }
 
-  private virtualState: VirtualInput = {
-    driveX: 0,
-    driveY: 0,
-    rotate: 0,
-    leftDrive: 0,
-    rightDrive: 0,
-    intake: false,
-    fire: false,
-    catalyst: false,
-    fling: false,
-    bbPlaceNectar: false,
-    bbPlace: false,
-    bbNectar: false,
-    bbRamp: false,
-    bbPass: false,
-    bbReverse: false,
-    bbBar: false,
-    driveMode: false,
-    flyPreset: false,
-  };
+  private virtualState = noTouch();
 
   constructor(private bindings: ControlBindings) {
     this.applyPreventKeys();
@@ -125,6 +128,13 @@ export class InputManager {
 
   setVirtualInput(update: Partial<VirtualInput>): void {
     Object.assign(this.virtualState, update);
+  }
+
+  /** every touch control let go at once, and no tap left waiting: a finger whose end the page was never
+   *  told about (`MobileControls`) */
+  releaseVirtual(): void {
+    this.virtualState = noTouch();
+    for (const k of Object.keys(this.virtualTaps) as (keyof typeof this.virtualTaps)[]) this.virtualTaps[k] = false;
   }
 
   /** fire one edge action from a virtual control (the touch pad's tap buttons) */

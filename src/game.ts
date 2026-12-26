@@ -1192,6 +1192,14 @@ export class GameController {
     this.raf = requestAnimationFrame(this.loop);
   }
 
+  /** the turn screen is over the match (`GameView`) */
+  private covered = false;
+  /** SOLO WAITS under the turn screen: nothing is stepped, recorded or timed until it is gone. An online
+   *  match cannot wait, so there this changes nothing. */
+  setCovered(on: boolean): void {
+    this.covered = on;
+  }
+
   /** expose input manager for mobile controls */
   getInputManager() {
     return this.input;
@@ -2063,8 +2071,10 @@ export class GameController {
     if (this.disposed) return;
     const dtMs = this.lastT ? t - this.lastT : 16;
     this.lastT = t;
-    if (!this.session) this.frameLogic(dtMs);
-    else {
+    if (!this.session) {
+      // `lastT` still moves, so the wait is never caught up
+      if (!this.covered) this.frameLogic(dtMs);
+    } else {
       // online: step in the frame that draws it (`RAF_STALE_MS`). Guarded, because an exception
       // here would end the render loop, where the timer that used to own this simply fired again.
       this.lastRafAt = performance.now();
