@@ -1435,6 +1435,129 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   `auto-fit` grid, so the six drivetrain filters read as a deliberate 3 + 3 rather than a
   ragged 4 + 2. Not a scroller — a filter must not hide how many options there are.
 
+## PHONES AND TABLETS: saved, turned, never zoomed (owner, 2026-12-26)
+
+`src/ui/device.ts` decides, `src/ui/PhoneScreens.tsx` draws, `src/ui/phone.css` styles (`ph-` classes).
+The decisions are pure functions checked in smoke.
+
+- **THE SAVE SCREEN blocks the whole site** in a phone or tablet browser until DSIM is opened from the
+  home screen. `main.tsx` renders it in place of the app, before physics. ⚠️ A wrong yes locks somebody
+  out, so the exceptions are a list (`mustSave`): a plain-http LAN host (Android cannot save one), the
+  Discord activity, the desktop shell, a VR headset, crawlers, and `openWithoutSaving`: the legal pages
+  and every address a sign-in email or Google returns to. **A new sign-in return address goes there.**
+  Windows touch laptops are not touch devices here.
+- iOS has no install call, so it gets steps. Android gets a button on `beforeinstallprompt`, which fires
+  once and early (`initTouchDevice` keeps it); with no offer the button shows the steps instead.
+- **THE TURN SCREENS lie over the app**, so a match keeps running and what was asked for is there on
+  turning. `turnFor` is the table: matches sideways everywhere, Play sideways on a phone, a phone's
+  menus upright, results and rooms either way. A new screen works either way until it is listed. The
+  saved Android app turns by itself (`holdOrientation`); iOS refuses, so it is asked. The manifest
+  carries no `orientation`: one value would be wrong for half the screens.
+  - **A solo match waits under it** (`GameController.setCovered`, owner 2026-12-26) and goes on when the
+    device is turned back; an online one, a solo record run included, cannot. `useTurn` says whether it is up.
+- **A PHONE'S REPLAY, HELD UPRIGHT (2026-12-26)** is `ReplayView`'s `phone` branch: the score, the field at the
+  phone's width, playback, then the fouls (`PhoneFouls`), on a page that scrolls. ⚠️ Both pages draw AROUND one
+  `.ds-replay-stage`, which keeps its place in the tree, so turning the phone keeps the player, the canvases and a
+  save under way; anything new goes beside the stage, never around it. The stage's size never depends on what is
+  under it. The sheet's cameras are Match view's (`matchViews`) and set the device's own Camera; the video is saved
+  in the view on screen. The viewer is a lazy chunk (`App.tsx`). A seek goes from a saved point (`ReplayPlayer.seekTo`, netcode.md).
+  HELD SIDEWAYS (`wide`, `.ph-vid`) it is a video player: the field over the whole screen, the score always at the
+  left, and a tap for the controls, which go away `HIDE_AFTER_MS` after the last touch while it plays. `stay` lists
+  what keeps them up. Hidden controls are see-through, never removed, so a keyboard or a screen reader still reaches
+  them. The seek bar is the SAME element both ways up, or turning mid-drag would leave the player waiting for a
+  release that never comes. The drift note and the admin score editor are in the ⋯ sheet, there being no page below.
+- **THE STICKS LET GO** (`InputManager.releaseVirtual`) on the turn screen, on leaving the app and when the pad
+  or a pressed button goes away: no touchend is promised for any of them, and the robot kept driving. A finger
+  left on the glass does nothing until it is put down again. A watcher gets no sticks.
+- **A CONTROLLER ON A PHONE OR TABLET** (owner, 2026-12-26): while one is connected the sticks and buttons are
+  not drawn, and they are back the moment it drops (`usePad`; the layout editor keeps them). ⚠️ A browser lists a
+  controller only after its first button press. A phone sets it up on a page of its own, `/configure/controller`:
+  `ControlsSection` with `padOnly`, the controller's half of every panel, readable with none connected. Anywhere
+  else that address is Controls, where a tablet's binds fold opens while one is on.
+- **No zoom on any page of a touch device**: the viewport tag, `touch-action` on the root, and the iOS
+  gesture events (iOS ignores the tag). The owner's ruling, over WCAG 1.4.4.
+- **A PHONE'S PLAY is its own layout of the same parts** (`ModeSelect.tsx`, `if (phone)`): the robot
+  fills the screen behind one modes card, with Back and the game top left, the robot's name and Edit
+  bottom left. Every gap and every edge is 12px, and nothing scrolls down to 568x320. No bar, banner
+  strip or tutorial card, so Rejoin and Back live on the page. `useIsPhone` / `usePhoneSideways`
+  (`device.ts`) decide, never a width: a tablet or a small desktop window keeps the desktop page.
+  - The robot's name and the game are `PhonePick`: a real `<select>` over a button, so the phone opens
+    its own wheel.
+  - The camera frames the robot in `.ph-play-view` plus `PHONE_UNDER` (`insetsFor`), which keeps it large
+    with its intake clear of the card.
+  - ⚠️ iOS reports the notch's inset on BOTH sides. `data-notch` (`device.ts`) says which side it is on,
+    and `phone.css` turns that into `--ph-notch-l` / `--ph-notch-r`: use those, never `env()` itself. The
+    corners ignore the notch, which covers only the middle of its side.
+- **A PHONE'S HOME is its own layout too** (`HomeMenu.tsx`, `if (phone)`), held upright at Play's camera
+  (`stageView` is `'setup'`, so Play moves nothing). `phoneHome` in `App.tsx` decides: tablets, small
+  windows and the Discord activity keep the desktop Home.
+  - `StageRobot` is the drag surface and 2D robot, shared with Play. The camera frames the robot in
+    `.ph-home-view` and a third below it.
+  - The footer, socials and counts are in the menu sheet. Friends is the shell's own panel, restyled.
+  - `PhoneTabs` is the bottom bar for every upright page. The search bar sits on it, and Home makes room.
+  - A notice floats under the game buttons (`.ds-maint-wrap`); it used to lie behind both phone pages.
+- **A PHONE'S MENU PAGES** (`PhoneConfigure.tsx` is the first) take `tabs` on `AppShell`: no app bar,
+  footer, ad strip or friends column; the page brings `PhoneBar` (its name, Back, one control) and the
+  shell draws `PhoneTabs`. `phonePages` in `App.tsx` decides who gets them.
+  - Configure is a list at `/configure/menu` (any other device opens Robot there), and Controls is the
+    phone's own page. Audio, Graphics and Network are the desktop sections in the phone frame. The robot
+    builder is its own page, below.
+  - A pad's binds show on Controls only while a gamepad is connected.
+  - **Which thumb drives** is `MobileLayout.rightDrive`. Set it with `withDriveThumb`, never by hand: the
+    whole pad mirrors, SHOOT and any dragged button included. The picture on Controls is the match's packer.
+- **A PHONE'S ROBOT BUILDER** (`PhoneBuilder.tsx`) is held sideways, on Play's stage and camera, with six tabs.
+  `Menu` draws every row once, as a const, and both pages use it: a new builder row goes in a const AND in a
+  tab. A game's own blocks take `part` (`GameBuilderProps`). Team and Robot type are under Presets, the stats
+  and Measured numbers under Frame, tank sticks, park speed and Pass target under Drive, FLOWER scoring and
+  Catalyst under Shooter. Drive style, Auto intake and Auto fire are on Controls. An imported robot has three
+  tabs. Drive it starts Free drive; Back goes to the page it was opened from.
+- **A PHONE'S RECORDS (2026-12-26).** `Records.tsx`'s `phone` branch: `PhoneBar` (game, search), three
+  full-width tabs, then the desktop's own tab components, sized for a finger under `.ph-menu`. The game picker
+  works on every tab and stays on it. History lists (`MatchHistory`, `PracticeReplays`, `LanReplays`) take
+  `phone` and draw `PhoneRow`s: the player's own score first, and who played, the time and the rating change on a
+  tap. Your pinned row stops floating while the queue bar or the maintenance notice is up.
+- **A PHONE'S PROFILE (2026-12-26).** `phoneProfile` covers a player's page (`Profile.tsx`) and the bottom
+  bar's own Profile (`Appearance`, `Account`). The player's page has Back, the name and Share on top, the period
+  pickers with no heading, one card (`CareerPanel`'s `phone`), the friend buttons, then `MatchHistory` in rows.
+  Badges sit on the @name's line so a long name keeps its room. Back is `backInApp` (`pageScroll.ts`): the page it
+  was opened from, or Records when a link opened it. Use it for any phone page reached from many places.
+  Appearance and Account's sizes hang on `.ph-menu:has(> .ds-tabs)`: a bare `.ph-menu .ds-panel-body …` rule
+  also resizes the approved Configure and Records pages.
+- **A SIDEWAYS MATCH is `.ph-match` or `.tb-match` on `.game-root`** (`touchStage`, `mobileActions.ts`: by
+  the screen's shape and height, under 600 is a phone). The owner approved both from pictures and smoke
+  pins the two pads to the pixel at 844x390 and 1180x820.
+  - `packTouchControls` places the sticks and buttons, `phone.css` everything else, and each knows where
+    the other ends. Move the score, the hopper card or the notes and move `PHONE_SCORE` or the corner
+    numbers in `sidewaysCells` too. A position the player dragged still wins.
+  - A phone's one top button opens a menu holding Reset, so a thumb never restarts a run by accident.
+    `actions` in `GameView` is the one list both layouts draw.
+  - **No view button and no frame rate over the field.** Match view (whole field, or follow the robot) is
+    in Controls and is the Camera pick (`auto` / `chase`); the 2D games follow through `Camera.follow`,
+    which stops near the field's edge. The performance read-out is off on touch until it is turned on.
+- **A PHONE'S ROOM** (`PhoneRoom.tsx`) takes `RoomScreenProps` and works either way up; `Lobby` picks it.
+  A new room control needs a home in both. Ready and Start hold still and the seats scroll. A seat's
+  actions, the settings and React are sheets (`PhoneSheet`); `SetupDrawer` is the desktop's own.
+- **A PHONE'S RANKED is a panel on Play, not a popup**: `Matchmaking` draws the same body through another
+  `shell` (`rankedPanel`), and `ModeSelect` leaves the modes out (`ranked`). A search still running is one
+  line: Play draws its own `QueueBar` on its top row and `phone.css` hides the shell's there.
+  - ⚠️ A match can be found with the phone upright, under the turn screen. `Matchmaking` puts the ready-up
+    deadline in `shellState.found`, and the turn screen says "Match found", counts it down and drops Back.
+- **A PHONE'S FRIENDS LIST** (`PhoneFriends.tsx`, owner 2026-12-26) is the screen upright and a panel on the
+  right sideways; `FriendsPanel` opens it and keeps the state both share. One button a row (Watch, Invite in a
+  room, else Challenge; none for Do not disturb), and a tap on the person opens a sheet with the rest.
+  `TILES` and `useSendChallenge` (`ChallengePicker`) are the formats for both. The toasts are off while it is
+  open. `App.onJoinInvite` asks before it leaves a phone's room, so the list and a toast both do.
+  - Play's Friends button is `AppShell`'s, pinned beside Back: 112px wide, and `.ph-play-top` leaves that gap.
+- **PLAY'S POPUPS** take `.ph-pop` on a phone; upright they are the whole page.
+- **FIRST-TIME SETUP** (`PhoneSetup.tsx`) stands in Home's place on a phone that had nothing stored.
+  `phoneSetupStore.ts` writes `pending` on that first load, because settings are saved on the first render
+  and a reload would otherwise look like a returning player. A pick applies at once. The two view pictures
+  are `public/setup/<game>-<game|auto|driver|chase>.webp` (`driver` on BIOBUZZ only, `chase` on the 2D games, `matchView.ts`), all from real matches: retake them when a field or its cameras change.
+- **SIGN-IN ON A PHONE** is a page (`AuthPanel`, portalled to the body). Focus goes to the page, not the first
+  field, which would raise the keyboard. A field under 16px makes iOS zoom to it.
+- **RESULTS ON A PHONE** are the last blocks of the `.resx-*` rules: 12px edges, the notch's side moved in, and
+  sideways the board and the table take the height there is.
+
 ## Shared primitives, touch and phone layout (design review 2026-09-22)
 
 - **The phone app bar is two rows, always** (2026-12-25): the trail, the presence chip and the staff
@@ -1705,6 +1828,16 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   `--ds-wr-<name>` / `-ink` in `shell.css` `:root`, every pair and the 80% "dim" ink composite in
   `contrast.mjs`). The card slot is a size container, so heroes are `cqw`/`cqh`, and a number is sized
   from its digit width (`--wr-n`). Nothing on the page themes.
+- **ON A PHONE IT IS A STORY** (owner, 2026-12-26: "behave like instagram stories"; `story` in `Wrapped.tsx`,
+  `.story` in the sheet). The card is the screen and the chrome lies on it in the card's own ink
+  (`palette` on both rows). `--wr-top` and `--wr-foot` are what the chrome covers and `--u` shrinks to fit
+  between them, so a new card needs no phone rule: check it at 320x568. Tap right or left, hold to hide
+  everything but the card, swipe down to close, a pause button. A tap always moves on; the desktop's first
+  one lands a card's lead-in. Pause, the share sheet and the turn screen stop the clock through `setPaused`.
+  - **Share is on every card** (`drawCardImage`): a 4:5 picture whose words are read off the card, so they
+    cannot differ; charts are left out. A card with a new kind of text needs its class in that list. It is
+    drawn on pointerdown, because iOS refuses a share sheet that comes too long after the tap.
+  - **Home's ring** replaces `WrappedInvite` there, which covered Play. Lit until watched.
 - **The summary's Download, Share and Close are on the stage**, in the step row under the card (they
   replace the count and Next), so the card itself is the poster the share image copies.
 - **Layout.** The frame is sized from whichever runs out first: `min(avail w, avail h x 9/16)` after the

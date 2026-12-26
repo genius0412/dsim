@@ -27,6 +27,9 @@ import { useServerNotice } from '../net/notice';
 import { ConsoleHead } from './ConsoleHead';
 import { RankedStanding } from './RankedStanding';
 import { useEscape } from './useEscape';
+import { useIsPhone } from './device';
+import { inDiscordActivity } from '../net/discordActivity';
+import { setShellState } from './shellState';
 import { VerifyEmailInline } from './VerifyCodeForm';
 import { OptRow, ToggleRow } from './OptRow';
 import { formatLabel, type PendingChallenge } from './challenge';
@@ -83,6 +86,9 @@ const READY_WINDOW_NOTE = (
     leaving.
   </>
 );
+
+/** the same, in a phone's panel (owner, approved 2026-12-25) */
+const READY_WINDOW_SHORT = 'Load in and ready up in time, or the match is cancelled and your standing drops.';
 
 /** how long a cancelled room's socket stays open to hear its `dodgeVerdict` (`LobbyClient.retire`) */
 const VERDICT_WAIT_MS = 10_000;
@@ -159,6 +165,8 @@ export function Matchmaking({
   const notice = useServerNotice();
   const restartPending =
     !!notice && notice.kind === 'restart' && (notice.until === undefined || notice.until > Date.now());
+  /** a phone draws this as a panel on Play, in place of the modes (App, `rankedPanel`) */
+  const phone = useIsPhone() && !inDiscordActivity();
   const [searching, setSearching] = useState(false);
   const [queue, setQueue] = useState({ size: 0, need: 2 });
   /** manual EXPAND SEARCH presses this search — shown so the button visibly does
@@ -266,6 +274,14 @@ export function Matchmaking({
   // are running and leaving only parks the seat for the takeover to drag straight back, and
   // once MatchStrategy owns the screen its ← Leave forfeits. A stray Esc must not do either.
   useEscape(onCancel, !strategy && !found);
+  // a phone held upright shows the turn screen over this: it says a match was found, and counts it down
+  const until = strategy ? strategy.deadline : found ? 0 : null;
+  // the turn screen names the side and the partner, since the ready-up window is hidden behind it
+  const mine = strategy?.players.find((p) => p.clientId === strategy.myClientId);
+  const partner = mine && strategy?.players.find((p) => p !== mine && !p.hidden && p.alliance === mine.alliance);
+  const foundWith = mine ? `You’re on ${mine.alliance}${partner ? ` with ${partner.name}` : ''}.` : null;
+  useEffect(() => setShellState({ found: until, foundWith }), [until, foundWith]);
+  useEffect(() => () => setShellState({ found: null, foundWith: null }), []);
 
   /** the parked shape, built from what is true RIGHT NOW. Everything about a match already
    *  found travels with it — see `foundRef` for what the alternative cost. */
@@ -1077,7 +1093,14 @@ export function Matchmaking({
   /** the console scaffold every full-screen setup surface shares (Lobby, Record
    * Run, MatchStrategy) — back control + brand mark, then a titled panel. */
   const page = (title: string, sub: string, body: JSX.Element, locked = false): JSX.Element => (
-    shell(
+    phone ? shell(
+      <>
+        <h2>{title}</h2>
+        {sub && <p className="ds-hint">{sub}</p>}
+        {body}
+      </>,
+      locked,
+    ) : shell(
       <div className="ds-console-in narrow">
         {/* the sub's line is RESERVED: `sub` is '' on every state except searching, so
             pressing FIND MATCH used to add a line to the header block and push the panel
@@ -1152,7 +1175,7 @@ export function Matchmaking({
       'Match found',
       `${mode.toUpperCase()} · loading into the match`,
       <>
-        <p className="ds-hint">{READY_WINDOW_NOTE}</p>
+        <p className="ds-hint">{phone ? READY_WINDOW_SHORT : READY_WINDOW_NOTE}</p>
         {error && <p className="ds-form-err">⚠ {error}</p>}
         {dodgeNote()}
         {lockNote()}
@@ -1221,10 +1244,10 @@ export function Matchmaking({
   }
 
   return page(
-    'Ranked match',
+    phone ? 'Ranked' : 'Ranked match',
     '',
     <>
-      <RankedStanding myUserId={myUserId} game={settings.game} mode={mode} />
+      <RankedStanding myUserId={myUserId} game={settings.game} mode={mode} phone={phone} />
       {/* OptRow, so the pick carries aria-pressed and not only the `.on` fill */}
       <OptRow<QueueMode>
         cols="two"
@@ -1247,9 +1270,14 @@ export function Matchmaking({
             {/* ALL THREE numbers bold and inked, off `.ds-hint b` — one of three
                 parallel numbers in a sentence styled and the other two not read as
                 formatting that gave up halfway through. */}
-            <b>{depth[mode]}</b> waiting in {mode.toUpperCase()} ·{' '}
-            <b>{depth[mode === '1v1' ? '2v2' : '1v1']}</b> in{' '}
-            {(mode === '1v1' ? '2v2' : '1v1').toUpperCase()} · <b>{presence.online}</b> online
+            <b>{depth[mode]}</b> waiting in {phone ? mode : mode.toUpperCase()} ·{' '}
+            {!phone && (
+              <>
+                <b>{depth[mode === '1v1' ? '2v2' : '1v1']}</b> in{' '}
+                {(mode === '1v1' ? '2v2' : '1v1').toUpperCase()} ·{' '}
+              </>
+            )}
+            <b>{presence.online}</b> online
           </>
         ) : (
           'Checking who’s online…'
@@ -1264,8 +1292,9 @@ export function Matchmaking({
           queue on a server that has not been deployed with the 3D code; saying so here means the
           player reads it while they are deciding rather than after they have pressed the button.
           Null while the capability read is in flight, so neither sentence flickers. */}
-      {rankedPhysicsNote}
-      <p className="ds-hint">{READY_WINDOW_NOTE}</p>
+      {/* a phone's panel has room only for the one that stops you */}
+      {(!phone || ranked3d === false) && rankedPhysicsNote}
+      <p className="ds-hint">{phone ? READY_WINDOW_SHORT : READY_WINDOW_NOTE}</p>
       {/* the server's sentence points at the Profile page; the code form is right here */}
       {error && <p className="ds-form-err">⚠ {unverified ? 'Verify your email to play ranked.' : error}</p>}
       {error && unverified && (
@@ -1277,7 +1306,7 @@ export function Matchmaking({
           }}
         />
       )}
-      {verifiedHere && !error && <p className="ds-hint ok">Email verified. Press FIND MATCH.</p>}
+      {verifiedHere && !error && <p className="ds-hint ok">Email verified. Press {phone ? 'Find match' : 'FIND MATCH'}.</p>}
       {dodgeNote()}
       {lockNote()}
       {restartPending && (
@@ -1285,7 +1314,7 @@ export function Matchmaking({
       )}
       <div className="ds-actions">
         <button className="ds-cta" disabled={restartPending} onClick={() => void find()}>
-          FIND MATCH
+          {phone ? 'Find match' : 'FIND MATCH'}
         </button>
       </div>
     </>,

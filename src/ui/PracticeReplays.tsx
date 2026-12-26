@@ -14,6 +14,7 @@ import {
 import { VerifyEmailInline } from './VerifyCodeForm';
 import { SIM_DT } from '../config';
 import { fmtDay } from './fmtDate';
+import { PhoneRow, PhoneRows } from './PhoneRows';
 
 /**
  * SOLO PRACTICE REPLAYS — your own offline matches, on your own Career page.
@@ -103,6 +104,7 @@ export function PracticeReplays({
   onWatchId,
   onWatchLocal,
   head,
+  phone = false,
 }: {
   signedIn: boolean;
   game?: GameId;
@@ -113,6 +115,8 @@ export function PracticeReplays({
   onWatchLocal?: (replay: Replay) => void;
   /** the panel header's contents in place of "Practice replays" (My records' history picker) */
   head?: ReactNode;
+  /** a phone's own page: one-line rows (`PhoneRows.tsx`) in place of the table */
+  phone?: boolean;
 }) {
   const [remote, setRemote] = useState<PracticeRun[]>([]);
   const [local, setLocal] = useState<PracticeRunMeta[]>([]);
@@ -145,6 +149,23 @@ export function PracticeReplays({
   }, [signedIn, game]);
 
   const rows = mergeRuns(remote, local);
+  const canWatch = (r: Row): boolean => !!(r.localId && loadPracticeReplay(r.localId)) || !!r.replayId;
+  const watch = (r: Row): void => {
+    // prefer the LOCAL log: it needs no round trip, and it is the copy
+    // that exists whether or not the upload ever landed
+    const body = r.localId ? loadPracticeReplay(r.localId) : null;
+    if (body && onWatchLocal) onWatchLocal(body);
+    else if (r.replayId && onWatchId) onWatchId(r.replayId);
+  };
+  /* ONE CLICK USED TO DELETE, and the button's only name was "✕" (design
+     review 09-01). A local-only run never uploaded is gone for good, so the
+     confirm names the run it is about to remove. */
+  const remove = (r: Row): void => {
+    const what = `the ${fmtDay(r.at)} run (score ${r.score})`;
+    if (!window.confirm(`Remove ${what} from this device?`)) return;
+    deletePracticeRun(r.localId!);
+    reload();
+  };
 
   return (
     <div className="ds-panel">
@@ -161,6 +182,30 @@ export function PracticeReplays({
           {/* the one table scroller (`.ds-table-scroll`). `.ds-panel` is
               `overflow: hidden` for its rounded corners, so a table wider than the
               panel is CUT rather than scrolled. */}
+          {phone ? (
+            <PhoneRows>
+              {rows.map((r) => (
+                <PhoneRow
+                  key={r.key}
+                  title={fmtDay(r.at)}
+                  sub={[runLength(r.ticks), r.physics && `${r.physics.toUpperCase()} physics`, r.autoOnly && 'Auto only', r.withRobots && 'With robots'].filter(Boolean).join(' · ')}
+                  value={r.score}
+                  actions={
+                    <>
+                      <button className="ds-btn small ph-row-act" aria-label={`Watch the ${fmtDay(r.at)} run, score ${r.score}`} disabled={!canWatch(r)} onClick={() => watch(r)}>
+                        <span aria-hidden="true">▶</span>
+                      </button>
+                      {r.localId && (
+                        <button className="ds-btn small ghost ph-row-act" aria-label={`Remove the ${fmtDay(r.at)} run, score ${r.score}, from this device`} onClick={() => remove(r)}>
+                          <span aria-hidden="true">✕</span>
+                        </button>
+                      )}
+                    </>
+                  }
+                />
+              ))}
+            </PhoneRows>
+          ) : (
           <div className="ds-table-scroll">
             <table className="ds-table">
               <thead>
@@ -224,29 +269,15 @@ export function PracticeReplays({
                       <span className="pr-actions">
                         <button
                           className="ds-btn small"
-                          onClick={() => {
-                            // prefer the LOCAL log: it needs no round trip, and it is the copy
-                            // that exists whether or not the upload ever landed
-                            const body = r.localId ? loadPracticeReplay(r.localId) : null;
-                            if (body && onWatchLocal) onWatchLocal(body);
-                            else if (r.replayId && onWatchId) onWatchId(r.replayId);
-                          }}
-                          disabled={!(r.localId && loadPracticeReplay(r.localId)) && !r.replayId}
+                          onClick={() => watch(r)}
+                          disabled={!canWatch(r)}
                         >
                           <span aria-hidden="true">▶</span> Watch
                         </button>
-                        {/* ONE CLICK USED TO DELETE, and the button's only name was "✕" (design
-                            review 09-01). A local-only run never uploaded is gone for good, so the
-                            confirm names the run it is about to remove. */}
                         {r.localId && (
                           <button
                             className="ds-btn small ghost"
-                            onClick={() => {
-                              const what = `the ${fmtDay(r.at)} run (score ${r.score})`;
-                              if (!window.confirm(`Remove ${what} from this device?`)) return;
-                              deletePracticeRun(r.localId!);
-                              reload();
-                            }}
+                            onClick={() => remove(r)}
                             aria-label={`Remove the ${fmtDay(r.at)} run, score ${r.score}, from this device`}
                           >
                             <span aria-hidden="true">✕</span>
@@ -259,6 +290,7 @@ export function PracticeReplays({
               </tbody>
             </table>
           </div>
+          )}
           {/* a footer BAND, like `.mh-pager`: `.ds-hint` has `margin: 0` and
               `.ds-panel` has no padding, so this sentence sat flush in the panel's
               rounded bottom-left corner while the cell above it was inset 16. */}

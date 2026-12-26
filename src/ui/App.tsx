@@ -28,7 +28,9 @@ import type { RoomConfig, RoomKind } from '../net/protocol';
 import { useNewVersion } from '../net/version';
 import { useServerNotice } from '../net/notice';
 import { useSiteState } from '../net/siteStatus';
-import { setShellState } from './shellState';
+import { setGoHome, setShellState } from './shellState';
+import { PhoneSetup } from './PhoneSetup';
+import { setSetupPending, setupPending } from './phoneSetupStore';
 import { setToastNavigator, setToastPrefs, type ToastTarget } from '../eventToasts';
 import { reopenRewards } from './rewardsStore';
 /**
@@ -63,6 +65,8 @@ const Contributors = lazy(() => import('./Contributors').then((m) => ({ default:
  * `bundleaudit` routes the chunk to `wrapped`.
  */
 const Wrapped = lazy(() => import('./wrapped/Wrapped'));
+/** THE REPLAY VIEWER, with its phone pages and video export: lazy for the reason `Admin` is */
+const ReplayView = lazy(() => import('./ReplayView').then((m) => ({ default: m.ReplayView })));
 import { useQuiet, useWrappedEntry, wrappedStore } from './wrappedEntry';
 import { wrappedClosed } from '../wrapped';
 import { WrappedInvite } from './WrappedInvite';
@@ -91,6 +95,7 @@ import { DiscordLobbyList } from './DiscordLobbyList';
 import { ModeSelect } from './ModeSelect';
 import { PlayRehearsal } from './PlayRehearsal';
 import { SoloSetup, type SetupTab } from './SoloSetup';
+import { isPhone, useIsPhone } from './device';
 import { MenuStage, stageAtRest, usePhone, type StageView } from './MenuStage';
 import { afterBoot } from './screenFade';
 import { RoomBrowser } from './RoomBrowser';
@@ -101,7 +106,7 @@ import { recordsViewOf } from './recordsPages';
 import { DEFAULT_BOARD_QUERY, boardQueryString, canonicalBoardQuery, parseBoardQuery, type BoardKey, type BoardQuery } from './recordsQuery';
 import { rememberBoard, rememberedBoard } from './boardMemory';
 import { crumbsFor } from './crumbs';
-import { arrive, pushRoute, replaceRoute } from './pageScroll';
+import { arrive, backInApp, pushRoute, replaceRoute } from './pageScroll';
 import { RecordRun } from './RecordRun';
 import { Matchmaking } from './Matchmaking';
 import { QueueBar, useParkedQueue } from './QueueBar';
@@ -110,7 +115,6 @@ import { CompCallBar } from './CompCallBar';
 import { usePresence } from './usePresence';
 import { maintenanceLine } from './MaintenanceBanner';
 import { dropQueue, peekQueue } from './queueKeeper';
-import { ReplayView } from './ReplayView';
 import { ProfileMenu } from './ProfileMenu';
 import { Download } from './Download';
 import { Privacy, Terms } from './Legal';
@@ -319,7 +323,8 @@ function screenSuffix(screen: Screen, a: RouteArgs): string {
     case 'modes':
       return '/modes';
     case 'configure':
-      return `/configure/${isConfigureSection(a.sub) ? a.sub : 'robot'}`;
+      // `menu` is a phone's list of the sections; anywhere else it opens Robot
+      return `/configure/${isConfigureSection(a.sub) || a.sub === 'menu' ? a.sub : 'robot'}`;
     case 'robotimport':
       return `/configure/robot/import${a.sub ? `/${a.sub}` : ''}`;
     case 'records':
@@ -553,7 +558,7 @@ const POPUPS: Partial<Record<Screen, string>> = {
 };
 
 /** a popup's frame: the shell dialog's panel at the one popup width, and a close control */
-function PopupPanel({ label, onClose, children }: { label: string; onClose?: () => void; children: ReactNode }) {
+function PopupPanel({ label, onClose, phone, children }: { label: string; onClose?: () => void; phone: boolean; children: ReactNode }) {
   // no `onClose` is a popup that cannot be left right now (Ranked's "Match found"): no ×, and Escape does nothing
   const ref = useDialog(onClose);
   // a layout cleanup runs while the panel is still on screen: Ranked parking its search shrinks it into the bar
@@ -564,7 +569,7 @@ function PopupPanel({ label, onClose, children }: { label: string; onClose?: () 
     };
   }, [ref]);
   return (
-    <div ref={ref} className="overlay-panel ds-popup page" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
+    <div ref={ref} className={`overlay-panel ds-popup page${phone ? ' ph-pop' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
       {children}
       {/* LAST in the DOM, so `useDialog` focuses the popup's own first control rather than this */}
       {onClose && (
@@ -589,6 +594,9 @@ export function App() {
   // the URL is game-prefixed, so a deep load/refresh onto /chain/... must select
   // that game up front (switchGame swaps in its saved loadout) — do it in the
   // initializer so the very first render is already on the right game.
+  /** a phone that has never opened DSIM: first-time setup is in Home's place until it is done (`PhoneSetup.tsx`).
+      Read before the settings below are saved, which is what makes this a returning player's device */
+  const [setup, setSetup] = useState(() => setupPending(isPhone() && !inDiscordActivity() && !hasStoredSettings()));
   const [settings, setSettings] = useState<GameSettings>(() => {
     const stored = loadSettings();
     /**
@@ -611,6 +619,8 @@ export function App() {
      * STARTS as, so there is no second source of truth for the season.
      */
     const s = !hasStoredSettings() ? newPlayerSettings() : stored;
+    // first-time setup opens on the drive style that is easiest to learn (owner, approved 2026-12-25)
+    if (setup && !hasStoredSettings()) s.assists = { ...s.assists, fieldCentric: true };
     // a SAVED game hidden on this channel is dropped as well, not just a hidden
     // URL prefix: `coerceSettings` validates `game` as a `GameId` and knows
     // nothing about channels, so a stored `biobuzz` from an alpha build (the same
@@ -791,9 +801,10 @@ export function App() {
   // the site gate and the banner stack live beside this component (main.tsx): tell them
   // whether a match is on screen and which game the player is on
   useEffect(() => {
-    setShellState({ inMatch: screen === 'game', replay: screen === 'replay', game: settings.game });
-  }, [screen, settings.game]);
-  useEffect(() => () => setShellState({ inMatch: false, replay: false }), []);
+    setShellState({ inMatch: screen === 'game', replay: screen === 'replay', game: settings.game, screen, sub: route.sub });
+    setGoHome(() => navigate('home'));
+  });
+  useEffect(() => () => setShellState({ inMatch: false, replay: false, screen: '' }), []);
 
   /* Mirror the two pad-nav preferences into the module store the navigation layer reads. The
      layer is mounted beside `<App/>` (main.tsx) and cannot see this state; `setPadNavPrefs` is a
@@ -872,7 +883,12 @@ export function App() {
   /** the rail and the home menu. PROFILE lands on its Appearance page — the "profile" half of
    *  the destination (`ProfileTabs`); the rest map one to one. */
   const goNav = (n: ShellNav): void =>
-    n === 'profile' ? navigate('account', { sub: 'appearance' }) : navigate(screenForNav(n));
+    n === 'profile' ? navigate('account', { sub: 'appearance' }) : navigate(screenForNav(n), n === 'configure' && phonePages ? { sub: 'menu' } : {});
+  /** where a phone's builder goes Back to: the page it was opened from (Home, Play or Configure) */
+  const builderFrom = useRef<Screen>('configure');
+  useEffect(() => {
+    if (screen === 'home' || screen === 'modes' || (screen === 'configure' && route.sub !== 'robot')) builderFrom.current = screen;
+  }, [screen, route.sub]);
   const profileTab = (t: ProfileTab): void => navigate('account', t === 'appearance' ? { sub: 'appearance' } : {});
   /** open a replay. `matchId` is passed only from the admin panel, where the match behind the
    *  replay is known and a moderator may need to correct what it scored. */
@@ -940,6 +956,8 @@ export function App() {
    * code) read `discordGroupId`, and they degrade to "no party" rather than to "not embedded".
    */
   const inActivity = useMemo(() => inDiscordActivity(), []);
+  /** this device has the phone's own menu pages (`docs/area/ui.md`): never a tablet, a small window or Discord */
+  const phonePages = useIsPhone() && !inActivity;
   const discordMainCode = useMemo(
     () => (discordGroupId ? roomCodeForInstance(discordInstanceId()) : ''),
     [discordGroupId],
@@ -1168,6 +1186,13 @@ export function App() {
    * format means.
    */
   const onJoinInvite = (invite: RoomInvite): void => {
+    // A PHONE IN A ROOM IS ASKED FIRST (owner, 2026-12-26). Here, so the list and the toast both ask;
+    // `.ph-room` is on the page exactly while the phone is in a room (`PhoneRoom`)
+    if (
+      document.querySelector('.ph-room') &&
+      !window.confirm(`Leave this room to play with ${invite.from.handle ?? `@${invite.from.username}`}?`)
+    )
+      return;
     // Accepting CONSUMES the challenge. The server also clears it once we actually
     // join the room (or, for a rated format, once the matchmaker stages the match
     // this token produced) — that half covers every client, including one that
@@ -2361,23 +2386,61 @@ export function App() {
       onChange={(id) => update({ ...settings, preferredServerId: id })}
     />
   );
+  /** the game picked on Home, or on a phone's Play: its own loadout, and its address */
+  const pickGame = (g: GameId): void => {
+    update(switchGame(settings, g));
+    if (isWebHistory) {
+      const path = pathFor(screen, route, g);
+      if (window.location.pathname !== path) pushRoute(path);
+    }
+  };
+  const freeDrive = (): void =>
+    guardStart(() => {
+      update({ ...settings, mode: 'free' });
+      navigate('game');
+    });
   /** the popup this screen is over Play, if it is one (`POPUPS`): a competition's own page is not */
   const popup = (screen === 'competitions' && route.sub) || (screen === 'lan' && !lanOn) ? undefined : POPUPS[screen];
   /** the menu stage's view (`MenuStage.tsx`): Home's corner shot, Play's robot, or none */
   // a phone's Home is the pre-stage page, in the normal shell (owner, 2026-10-18)
   const phone = usePhone();
+  // ...unless it IS a phone: then Home is its own page over Play's camera (owner, 2026-12-25). Not in a
+  // Discord activity, which keeps the page its lobby button is on
+  const phoneHome = phonePages && screen === 'home';
+  /** a phone's Configure: the list, and every section but the builder, which is held sideways */
+  const phoneConfigure = phonePages && screen === 'configure' && route.sub !== 'robot';
+  const phoneRecords = phonePages && screen === 'records';
+  /** the bottom bar's Profile (Appearance, Account) and any player's public page */
+  const phoneProfile = phonePages && (screen === 'profile' || screen === 'account' || screen === 'accountreset' || screen === 'accountverify');
+  const phoneBuilder = phonePages && screen === 'configure' && route.sub === 'robot';
   const stageView: StageView | null =
-    screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup ? 'setup' : null;
+    phoneHome ? 'setup' : screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup || phoneBuilder ? 'setup' : null;
   /** the bar's trail, which is also where "up" goes (`crumbs.ts`). Under a popup it is Play's. */
   const crumbs = crumbsFor(popup ? 'modes' : screen, route.sub, route.username);
   /** close a popup: back to the Play list it opened from (a Discord activity's room goes to its lobby list) */
   const closePopup = (): void => navigate(screen === 'lobby' && inActivity && discordGroupId ? 'discordlobbies' : 'modes');
   /** the frame a popup screen draws its pre-connection states in, passed where `shell` used to be */
   const popupShell = (body: ReactNode, locked = false): JSX.Element => (
-    <PopupPanel label={popup ?? ''} onClose={locked ? undefined : closePopup}>
+    <PopupPanel label={popup ?? ''} onClose={locked ? undefined : closePopup} phone={phonePages}>
       {body}
     </PopupPanel>
   );
+  /** a phone's Ranked is not a popup: it is a panel in the modes card's place, with the rest of Play live */
+  const phoneRanked = phonePages && screen === 'matchmaking';
+  const rankedPanel = (body: ReactNode): JSX.Element => (
+    <section className="ds-panel ph-play-side ph-ranked" aria-label="Ranked">
+      {body}
+    </section>
+  );
+  const runSetup = (): void => {
+    setSetupPending(true);
+    setSetup(true);
+    navigate('home');
+  };
+  const finishSetup = (): void => {
+    setSetupPending(false);
+    setSetup(false);
+  };
 
   /**
    * Wrap a FULL-SCREEN surface so the "you are still queued" indicator survives it.
@@ -2395,6 +2458,24 @@ export function App() {
       {node}
     </>
   );
+
+  if (setup && phoneHome)
+    return (
+      <PhoneSetup
+        settings={shown}
+        onChange={update}
+        onGame={pickGame}
+        onTutorial={
+          moduleFor(settings.game).tutorial
+            ? () => {
+                finishSetup();
+                startTutorial();
+              }
+            : undefined
+        }
+        onDone={finishSetup}
+      />
+    );
 
   // full-screen surfaces (outside the shell)
   if (screen === 'game') {
@@ -2417,6 +2498,7 @@ export function App() {
         onExit={exitGame}
         onSettingsChange={update}
         editLayout={editMobileLayout}
+        onLayoutDone={phonePages && editMobileLayout ? () => navigate('configure', { sub: 'controls' }) : undefined}
         tutorial={tutorialRun}
         testDrive={testDrive?.spec}
         onRestartRun={sessionKind === 'record' && !sessionCoop ? restartRun : undefined}
@@ -2493,6 +2575,7 @@ export function App() {
   }
   if (screen === 'replay' && (route.replayId || replayObj)) {
     return fullScreen(
+      <LoadBoundary what="the replay" fallback={<p className="ds-loading">Loading replay…</p>}>
       <ReplayView
         replayId={route.replayId ?? undefined}
         preloadReplay={replayObj ?? undefined}
@@ -2511,6 +2594,7 @@ export function App() {
           update({ ...cur, pace: 'replay', paceReplays: { ...cur.paceReplays, [game]: ref } });
         }}
       />
+      </LoadBoundary>
     );
   }
 
@@ -2535,7 +2619,7 @@ export function App() {
     ? 'modes'
     : [
         screen,
-        screen === 'configure' ? configureSection : screen === 'records' ? recordsView : (route.sub ?? ''),
+        screen === 'configure' && !phoneConfigure ? configureSection : screen === 'records' ? recordsView : (route.sub ?? ''),
         route.username ?? '',
         route.replayId ?? '',
         route.dev ?? '',
@@ -2551,6 +2635,7 @@ export function App() {
       signedIn={signedIn}
       activity={screen === 'record' ? 'match' : popup && screen !== 'rooms' && screen !== 'competitions' ? 'lobby' : 'menu'}
       game={settings.game}
+      me={handle}
       sound={settings.audio.volume.master > 0}
       onHostRoom={hostForChallenge}
       onQueueChallenge={startChallenge}
@@ -2570,7 +2655,7 @@ export function App() {
         />
       )}
       {/* THE MENU STAGE behind Home and Play: ONE mount for both, so Play is a camera fly, not a page load */}
-      {stageView && <MenuStage game={settings.game} view={stageView} spec={shown.spec} alliance={shown.alliance} />}
+      {stageView && <MenuStage game={settings.game} view={stageView} spec={shown.spec} alliance={shown.alliance} home={phoneHome} />}
       {winter && (stageView || screen === 'home') && <winter.WinterScene menu ground={stageView ? 'stage' : 'shell'} />}
       <AppShell
         onNav={goNav}
@@ -2595,6 +2680,7 @@ export function App() {
         page={popup ? 'modes' : screen}
         scrollPage={scrollPage}
         popup={popup}
+        tabs={phoneConfigure ? 'configure' : phoneRecords ? 'records' : phoneProfile ? 'profile' : undefined}
         decor={winter && screen === 'home' ? <winter.WinterLights menu /> : null}
       >
       {authEnabled && <AccountSync onUser={onSyncUser} onLoad={onSyncLoad} seed={onSyncSeed} />}
@@ -2636,32 +2722,28 @@ export function App() {
         <HomeMenu
           settings={shown}
           stage={stageView === 'home'}
+          phone={phoneHome ? { onChange: update, onEditRobot: () => navigate('configure', { sub: 'robot' }) } : undefined}
           multiplayer={multiplayer}
           discord={inActivity ? { people: discordPeople, onJoin: joinDiscordLobby } : null}
           wrapped={
             wrappedUi.entry === 'signin'
               ? authEnabled
-                ? { entry: 'signin', onOpen: openWrapped }
+                ? { entry: 'signin', unseen: true, onOpen: openWrapped }
                 : undefined
               : wrappedUi.entry
-                ? { entry: wrappedUi.entry, onOpen: openWrapped }
+                ? { entry: wrappedUi.entry, unseen: wrappedUi.unseen, onOpen: openWrapped }
                 : undefined
           }
           onNav={goNav}
-          onGame={(g) => {
-            update(switchGame(settings, g));
-            if (isWebHistory) {
-              const path = pathFor(screen, route, g);
-              if (window.location.pathname !== path) pushRoute(path);
-            }
-          }}
+          onGame={pickGame}
         />
       )}
 
       {winter && screen === 'home' && winterQuiet && !modalsWait && <winter.WinterCard />}
 
-      {/* THE ONE-TIME INVITATION, after everything else has had its turn (`useQuiet`) and never over a popup */}
-      {screen === 'home' && inviteQuiet && !modalsWait && accountUserId && (
+      {/* THE ONE-TIME INVITATION, after everything else has had its turn (`useQuiet`) and never over a popup.
+          A phone's Home has the story's ring instead */}
+      {screen === 'home' && !phoneHome && inviteQuiet && !modalsWait && accountUserId && (
         <WrappedInvite
           onOpen={() => {
             wrappedStore.invited(accountUserId);
@@ -2675,7 +2757,7 @@ export function App() {
           scroll in Play's right column above the modes. A popup the width of every other one, opened from the Solo group's
           Setup button; it changes settings only, so closing it is the same as Done. */}
       {setupTab && screen === 'modes' && !popup && (
-        <OverlayDialog title="Setup" onClose={() => setSetupTab(null)} page>
+        <OverlayDialog title="Setup" onClose={() => setSetupTab(null)} page phone={phonePages}>
           <div className="ds-solosetup">
             <SoloSetup settings={shown} onChange={update} part={setupTab} onPart={setSetupTab} />
           </div>
@@ -2715,12 +2797,7 @@ export function App() {
           onImport={importerOn ? (id) => navigate('robotimport', { sub: id ?? null }) : undefined}
           multiplayer={multiplayer}
           signedIn={signedIn}
-          onFreeDrive={() =>
-            guardStart(() => {
-              update({ ...settings, mode: 'free' });
-              navigate('game');
-            })
-          }
+          onFreeDrive={freeDrive}
           onSoloMatch={() =>
             guardStart(() => {
               update({ ...settings, mode: 'match' });
@@ -2737,6 +2814,10 @@ export function App() {
             })
           }
           onSetup={() => setSetupTab('match')}
+          onBack={() => navigate(phoneRanked ? 'modes' : 'home')}
+          onGame={pickGame}
+          ranked={phoneRanked}
+          onQueue={openParkedQueue}
           onBrowse={() => navigate('rooms')}
           onLan={() => navigate('lan')}
           onCompetitions={() => navigate('competitions')}
@@ -2764,6 +2845,9 @@ export function App() {
             onRanked={noop}
             onCustomRoom={noop}
             onSetup={noop}
+            onBack={noop}
+            onGame={noop}
+            onQueue={noop}
             onBrowse={noop}
             onLan={noop}
             onCompetitions={noop}
@@ -2775,7 +2859,7 @@ export function App() {
           strategy window) does not call `popupShell`, and fills the host instead: the same component,
           so no socket is dropped on the way in, and `shell.css` hides the shell under it from Tab. */}
       {popup && (
-        <div className="overlay ds-popup-host">
+        <div className={phoneRanked ? 'ph-ranked-host' : 'overlay ds-popup-host'}>
           {screen === 'lobby' && (
             <Lobby
               settings={shown}
@@ -2848,7 +2932,7 @@ export function App() {
           )}
           {screen === 'matchmaking' && (
             <Matchmaking
-              shell={popupShell}
+              shell={phoneRanked ? rankedPanel : popupShell}
               settings={shown}
               signedIn={signedIn}
               myUserId={accountUserId}
@@ -3079,6 +3163,19 @@ export function App() {
           onImport={importerOn ? (id) => navigate('robotimport', { sub: id ?? null }) : undefined}
           onEditTouchControls={editTouchControls}
           onTutorial={moduleFor(settings.game).tutorial ? startTutorial : undefined}
+          phone={
+            phoneConfigure
+              ? { list: !isConfigureSection(route.sub) || (route.sub === 'graphics' && !moduleFor(settings.game).scene), onBack: () => navigate('configure', { sub: 'menu' }), onGame: pickGame, onSetup: runSetup }
+              : phoneBuilder
+                ? {
+                    list: false,
+                    onBack: noop,
+                    onGame: pickGame,
+                    onSetup: noop,
+                    builder: { onBack: () => navigate(builderFrom.current, builderFrom.current === 'configure' ? { sub: 'menu' } : {}), onDrive: freeDrive },
+                  }
+                : undefined
+          }
         />
       )}
 
@@ -3102,6 +3199,7 @@ export function App() {
 
       {screen === 'records' && (
         <Records
+          phone={phoneRecords}
           view={recordsView}
           onView={(v) => navigate('records', { sub: v })}
           myUserId={accountUserId}
@@ -3113,7 +3211,8 @@ export function App() {
             // another game's boards: the same board and filters, the live period (a period is per game)
             const q = { ...boardQuery, season: null, me: false };
             selectGame(g);
-            navigate('records', { sub: 'leaderboard', query: boardQueryString(q) });
+            // a phone's top row picks the game on every tab, and stays on it
+            navigate('records', recordsView === 'leaderboard' ? { sub: 'leaderboard', query: boardQueryString(q) } : { sub: recordsView });
           }}
           // Account at its standing and messages: an anchor (`data-anchor="standing"`), waited for while the
           // session and the standing load
@@ -3137,6 +3236,7 @@ export function App() {
           signedIn={signedIn}
           viewerUsername={viewerUsername}
           nav={{ game: settings.game, onWatch: watchReplay, onOpenProfile: openProfile, onOpenCompetition: (slug) => navigate('competitions', { sub: slug }) }}
+          onBack={phoneProfile ? () => void (backInApp() || navigate('records')) : undefined}
         />
       )}
             {screen === 'download' && <Download />}
@@ -3157,14 +3257,15 @@ export function App() {
           onHandleSaved={setHandle}
           onViewProfile={openProfile}
           onRobotBuilder={() => navigate('configure', { sub: 'robot' })}
+          phone={phoneProfile}
         />
       )}
       {screen === 'account' && route.sub !== 'appearance' && (
         // a reset is stored as given (`commit`): through `update` the gate would keep a hidden import
-        <Account settings={shown} onChange={update} onReset={commit} onDonate={() => navigate('donate')} onTab={profileTab} />
+        <Account settings={shown} onChange={update} onReset={commit} onDonate={() => navigate('donate')} onTab={profileTab} phone={phoneProfile} />
       )}
-      {screen === 'accountreset' && <AccountReset onAccount={() => navigate('account')} />}
-      {screen === 'accountverify' && <AccountVerify onAccount={() => navigate('account')} />}
+      {screen === 'accountreset' && <AccountReset onAccount={() => navigate('account')} phone={phoneProfile} />}
+      {screen === 'accountverify' && <AccountVerify onAccount={() => navigate('account')} phone={phoneProfile} />}
       {screen === 'competitions' && route.sub && (
         <LoadBoundary what="competitions" fallback={<p className="ds-loading">Loading competitions…</p>}>
           <Competitions

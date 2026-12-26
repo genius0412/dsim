@@ -2,6 +2,7 @@ import type { Alliance, GameId, GameMode, MatchPhase, Physics, RobotCommand, Rob
 import * as C from '../config';
 import { DEFAULT_ASSISTS, type RobotSetup } from './spawn';
 import { simModuleFor } from '../games/sim';
+import { keepPhysics3dFor, seatPhysics3dFor } from '../games/biobuzz/sim3d/engine';
 import { MATCH_SETTLE_MAX_S } from './settle';
 import {
   dequantizeCommand,
@@ -394,8 +395,25 @@ export interface ReplayLogEntry {
  * feeding the recorded (hold-last) commands. `world` is live for rendering; the
  * UI replay viewer drives this at 60 Hz, the verifier runs it to completion.
  */
+/**
+ * How far apart a player's saved points are (ticks). A 2D world is ~20 KB and copies in 0.3 ms, so one a
+ * second; a 3D one also carries Rapier's own world (~1.2 MB), so one every 4 s, ~50 MB over a match.
+ */
+const KEYFRAME_2D = 60;
+const KEYFRAME_3D = 240;
+
+interface Keyframe {
+  world: World;
+  engine: ReturnType<typeof keepPhysics3dFor>;
+  log: ReplayLogEntry[];
+  logged: number;
+  cursor: Record<number, number>;
+  current: [number, RobotCommand][];
+}
+
 export class ReplayPlayer {
-  readonly world: World;
+  /** ⚠️ REPLACED by `seekTo`: read it off the player each time, never hold it */
+  world: World;
   /**
    * Every line the sim emitted, with the TICK it landed on — fouls, cards, the phase
    * transitions, LEAVE credits, all of it. `world.events` is the same list, but it is only a
@@ -413,13 +431,18 @@ export class ReplayPlayer {
    * emptying an array the sim owns to keep a local index tidy is a side effect this class has
    * no business having.
    */
-  readonly log: ReplayLogEntry[] = [];
+  log: ReplayLogEntry[] = [];
   private logged = 0; // how much of world.events has been stamped
-  private readonly cursor: Record<number, number> = {}; // robotId -> next entry index
-  private readonly current = new Map<number, RobotCommand>();
+  private cursor: Record<number, number> = {}; // robotId -> next entry index
+  private current = new Map<number, RobotCommand>();
+  /** saved points by index, one every `every` ticks; empty unless asked for (`scrub`) */
+  private readonly keys: (Keyframe | undefined)[] = [];
+  private readonly every: number;
   private readonly mod; // CR vs DECODE re-sim module (createWorld/step)
 
-  constructor(private readonly replay: Replay) {
+  /** `scrub`: keep saved points while stepping, so `seekTo` need not start over. For a viewer; a check or an
+   *  export plays straight through and would only pay for them. */
+  constructor(private readonly replay: Replay, private readonly scrub = false) {
     this.mod = simModuleFor(replay.game);
     // THE CONTAINER'S physics, not this build's preference — re-simulating a `'3d'` log
     // against `step2d` reproduces a different match from the same inputs, which is the one
@@ -442,6 +465,41 @@ export class ReplayPlayer {
     // an auto-only run ends at the AUTO buzzer; the container says so (never the settings)
     if (replay.runLength === 'auto') this.world.runLength = 'auto';
     for (const s of this.replay.setups) this.current.set(s.id, { ...ZERO_CMD });
+    this.every = replay.physics === '3d' ? KEYFRAME_3D : KEYFRAME_2D;
+    this.keep();
+  }
+
+  private keep(): void {
+    const i = this.world.tick / this.every;
+    if (!this.scrub || !Number.isInteger(i) || this.keys[i]) return;
+    this.keys[i] = {
+      world: structuredClone(this.world),
+      engine: keepPhysics3dFor(this.world),
+      log: this.log.slice(),
+      logged: this.logged,
+      cursor: { ...this.cursor },
+      current: [...this.current],
+    };
+  }
+
+  /**
+   * GO TO A TICK, either way: from the newest saved point at or before it when that is nearer than here,
+   * then step the rest. The state is the one a run from the start reaches, bit for bit (smoke).
+   */
+  seekTo(target: number): void {
+    let i = Math.min(this.keys.length - 1, Math.floor(target / this.every));
+    while (i > 0 && !this.keys[i]) i--;
+    const k = this.keys[i];
+    if (k && (target < this.world.tick || k.world.tick > this.world.tick)) {
+      const world = structuredClone(k.world);
+      seatPhysics3dFor(this.world, world, k.engine);
+      this.world = world;
+      this.log = k.log.slice();
+      this.logged = k.logged;
+      this.cursor = { ...k.cursor };
+      this.current = new Map(k.current);
+    }
+    while (this.world.tick < target && this.stepOnce());
   }
 
   get done(): boolean {
@@ -488,6 +546,7 @@ export class ReplayPlayer {
         timeLeft: Math.max(0, Math.round(this.world.match.phaseTimeLeft)),
       });
     }
+    this.keep();
     return true;
   }
 }

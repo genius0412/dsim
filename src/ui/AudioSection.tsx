@@ -6,6 +6,7 @@ import { setWinter, subscribeWinter, winterOn, winterSeason } from '../winter';
 import { PERF_DISPLAY_LEVELS } from '../settings';
 import type { PerfDisplay } from '../types';
 import { OptRow, ToggleRow } from './OptRow';
+import { useCoarsePointer } from './useCoarsePointer';
 import { rangeFill } from './rangeFill';
 import { PaceSetting } from './pace/PaceSetting';
 
@@ -102,6 +103,7 @@ export function AudioSection({
   settings: GameSettings;
   onChange: (s: GameSettings) => void;
 }) {
+  const coarse = useCoarsePointer();
   const vol = settings.audio.volume;
   const setVolume = (patch: Partial<GameSettings['audio']['volume']>) =>
     onChange({ ...settings, audio: { ...settings.audio, volume: { ...vol, ...patch } } });
@@ -262,17 +264,26 @@ export function AudioSection({
             * Four tiles rather than a switch and a checkbox: the whole point of the change is
             * that ONE setting decides what is drawn, with nothing to click on the field.
             */}
-          <OptRow<PerfDisplay>
-            label="Performance read-out"
-            value={settings.perfDisplay}
-            cols="four"
-            onPick={(perfDisplay) => onChange({ ...settings, perfDisplay })}
-            options={PERF_DISPLAY_LEVELS.map((lv) => ({
-              v: lv,
-              t: PERF_DISPLAY_LABEL[lv],
-              d: PERF_DISPLAY_BLURB[lv],
-            }))}
-          />
+          {coarse ? (
+            // a touch screen draws one line at most and hides the default, so it is off or on
+            <ToggleRow
+              label="Performance read-out"
+              value={settings.perfDisplay === 'detailed' || settings.perfDisplay === 'graphs'}
+              onPick={(on) => onChange({ ...settings, perfDisplay: on ? 'detailed' : 'off' })}
+            />
+          ) : (
+            <OptRow<PerfDisplay>
+              label="Performance read-out"
+              value={settings.perfDisplay}
+              cols="four"
+              onPick={(perfDisplay) => onChange({ ...settings, perfDisplay })}
+              options={PERF_DISPLAY_LEVELS.map((lv) => ({
+                v: lv,
+                t: PERF_DISPLAY_LABEL[lv],
+                d: PERF_DISPLAY_BLURB[lv],
+              }))}
+            />
+          )}
           {/* the third in-match read-out: the +/- under your score (`src/ui/pace`) */}
           <PaceSetting settings={settings} onChange={onChange} />
         </div>

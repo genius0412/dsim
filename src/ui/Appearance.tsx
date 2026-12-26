@@ -11,6 +11,7 @@ import { inDiscordActivity } from '../net/discordActivity';
 import { SITE_HOST } from '../lib/authFlows';
 import { BadgeArt, BadgeMarks } from './BadgeMark';
 import { DisplayName, Username } from './ProfileName';
+import { PhoneBar } from './PhoneConfigure';
 import { ProfileTabs, type ProfileTab } from './ProfileTabs';
 import { DecalPreview } from './RewardDialog';
 import { ensureRewards, equipBadges, reopenRewards, useRewards } from './rewardsStore';
@@ -33,6 +34,7 @@ export function Appearance({
   onHandleSaved,
   onViewProfile,
   onRobotBuilder,
+  phone = false,
 }: {
   onTab?: (t: ProfileTab) => void;
   /** a saved display name, pushed back up to App so the header updates on save */
@@ -41,10 +43,12 @@ export function Appearance({
   onViewProfile?: (username: string) => void;
   /** open the robot builder, where a decal or colour is actually picked */
   onRobotBuilder?: () => void;
+  /** a phone's own page, over the bottom bar: its top row in place of the title */
+  phone?: boolean;
 }) {
   return (
     <>
-      <h1 className="ds-h1">Profile</h1>
+      {phone ? <PhoneBar title="Profile" /> : <h1 className="ds-h1">Profile</h1>}
       <ProfileTabs active="appearance" onPick={onTab} />
       {authEnabled ? (
         <SignedIn onHandleSaved={onHandleSaved} onViewProfile={onViewProfile} onRobotBuilder={onRobotBuilder} />

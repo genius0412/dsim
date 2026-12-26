@@ -152,7 +152,7 @@ export function hintText(h: Hint): string {
  * told. It opens a sentence, so it is capitalised in every form (design review 12-08).
  */
 export function driveHint(ctx: TutorialHintCtx): Hint {
-  if (!ctx.gamepad && ctx.touch) return ['Left stick to drive, right stick to turn'];
+  if (!ctx.gamepad && ctx.touch) return [ctx.touchRight ? 'Right stick to drive, left stick to turn' : 'Left stick to drive, right stick to turn'];
   if (ctx.gamepad) {
     const left = ctx.bindings.pad.driveStick === 'left';
     const turn = ctx.bindings.pad.turnWith === 'triggers' ? 'LT and RT' : left ? 'right stick' : 'left stick';

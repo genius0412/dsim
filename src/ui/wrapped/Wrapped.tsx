@@ -37,7 +37,9 @@ import {
   type Stage,
 } from './stage';
 import { saveBlob } from '../saveBlob';
-import { canShareFiles, drawShareImage, SHARE_FILENAME } from './shareImage';
+import { canShareFiles, drawCardImage, drawShareImage, SHARE_FILENAME } from './shareImage';
+import { inDiscordActivity } from '../../net/discordActivity';
+import { useHeldUpright, useIsPhone } from '../device';
 import { sampleWrapped } from './source';
 import { createSoundtrack, type Soundtrack } from './soundtrack';
 import { barMs, nextBar, scoreData, type Grid } from './tempo';
@@ -75,6 +77,10 @@ import './wrapped.css';
  * a hidden tab silences it, the switch beside Close turns it off (remembered). Where the browser
  * will not start sound without a gesture, the cold open waits for the first tap.
  *
+ * ON A PHONE IT IS AN INSTAGRAM STORY (owner, 2026-12-26; `story`, the `.story` rules in the sheet): the
+ * card fills the screen, no step buttons, a hold hides everything but the card, a swipe down closes, a
+ * pause button, and Share on every card (`StoryShare`). Tablets and desktops are unchanged.
+ *
  * What it reads is `src/wrapped.ts`, and which cards it shows is `wrappedCards` there. On a local
  * host `localStorage['dsim.dev.wrappedSample']` = `full` | `short` draws a sample year instead of
  * asking the server (`source.ts`), which is how the page is captured without a database.
@@ -88,6 +94,7 @@ type Load =
 
 export default function Wrapped({ onClose }: { onClose: () => void }) {
   const sample = useMemo(sampleWrapped, []);
+  const story = useIsPhone() && !inDiscordActivity();
   const session = authEnabled && !sample ? authClient!.useSession() : null;
   const userId = session?.data?.user.id ?? null;
   const pending = !!session?.isPending;
@@ -133,10 +140,10 @@ export default function Wrapped({ onClose }: { onClose: () => void }) {
   }, []);
 
   return (
-    <div ref={stageRef} className="wr-stage">
+    <div ref={stageRef} className={story ? 'wr-stage story' : 'wr-stage'}>
       <h1 className="ds-sr">DSIM Wrapped {WRAPPED_YEAR}</h1>
       {load.kind === 'ok' ? (
-        <Player data={load.data} onClose={onClose} />
+        <Player data={load.data} story={story} onClose={onClose} />
       ) : (
         <div className="wr-frame">
           <div className="wr-top">
@@ -375,7 +382,7 @@ function World({ worldRef }: { worldRef: RefObject<HTMLDivElement> }) {
   );
 }
 
-function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
+function Player({ data, story, onClose }: { data: WrappedData; story: boolean; onClose: () => void }) {
   const cards = useMemo(() => wrappedCards(data), [data]);
   const reduced = useReducedMotion();
   const last = cards.length - 1;
@@ -444,9 +451,10 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
         return;
       }
       const from = atRef.current;
-      // a first step on while the card's lead-in is moving lands the card; the next one moves on
+      // a first step on while the card's lead-in is moving lands the card; the next one moves on. A story's
+      // tap always moves on, as Instagram's does
       const e = entr.current.get(from);
-      if (to === from + 1 && e?.leading()) {
+      if (!story && to === from + 1 && e?.leading()) {
         flight.current?.finish();
         e.settle();
         return;
@@ -464,7 +472,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
       setAt(next);
       setTrans(t);
     },
-    [last, skipCold],
+    [last, skipCold, story],
   );
   const step = useCallback((d: number, point: { x: number; y: number } | null = null): void => go(atRef.current + d, point), [go]);
   const stepRef = useRef(step);
@@ -618,15 +626,21 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const [hold, setHold] = useState(false);
   const [hover, setHover] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
+  /** the pause button (a phone's), and its share sheet being up */
+  const [paused, setPausedBy] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [away, setHidden] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
+  // a phone turned sideways has the turn screen over the page: nothing runs or plays under it
+  const upright = useHeldUpright();
+  const hidden = away || (story && !upright);
   useEffect(() => {
     const on = (): void => setHidden(document.visibilityState === 'hidden');
     document.addEventListener('visibilitychange', on);
     return () => document.removeEventListener('visibilitychange', on);
   }, []);
   useEffect(() => {
-    track.current?.held(hold);
-  }, [hold]);
+    track.current?.held(hold || paused || sharing);
+  }, [hold, paused, sharing]);
   useEffect(() => {
     track.current?.hidden(hidden);
   }, [hidden]);
@@ -646,7 +660,18 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   const held = useRef(false);
   const holdTimer = useRef(0);
   const swallow = useRef(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
+    // a phone's card follows a finger pulling it down; let go far enough and the story closes
+    const pull = (y: number): void => {
+      if (frameRef.current) frameRef.current.style.transform = y > 0 ? `translateY(${y}px)` : '';
+    };
+    const down = (dx: number, dy: number): boolean => story && dy > 12 && dy > Math.abs(dx) * 1.4;
+    const move = (e: PointerEvent): void => {
+      const p = press.current;
+      if (p && story) pull(down(e.clientX - p.x, e.clientY - p.y) ? e.clientY - p.y : 0);
+    };
     const up = (e: PointerEvent): void => {
       const p = press.current;
       if (!p) return;
@@ -657,6 +682,11 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
       setHold(false);
       const dx = e.clientX - p.x;
       const dy = e.clientY - p.y;
+      if (e.type === 'pointerup' && down(dx, dy) && dy > 90) {
+        closeRef.current();
+        return;
+      }
+      pull(0);
       if (e.type === 'pointerup' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.4) {
         swallow.current = true;
         step(dx < 0 ? 1 : -1);
@@ -664,14 +694,16 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
         swallow.current = true;
       }
     };
+    window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
     return () => {
+      window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       window.clearTimeout(holdTimer.current);
     };
-  }, [step]);
+  }, [step, story]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -748,7 +780,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
   // one path for every pause: each render, over every animation on the page. Then the timer is
   // kept on the bars, and the music told where the next change will land (or that it will not)
   useLayoutEffect(() => {
-    if (frameRef.current) setPaused(frameRef.current, hold || hidden || (cold && gate !== 'go'), hover || focused ? prog.current : null);
+    if (frameRef.current) setPaused(frameRef.current, hold || paused || sharing || hidden || (cold && gate !== 'go'), hover || focused ? prog.current : null);
     const a = prog.current;
     const end = a && alignToBar(a, grid.current);
     if (end && at < last) {
@@ -830,7 +862,7 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
       onFocus={syncFocus}
       onBlur={() => window.setTimeout(syncFocus, 0)}
     >
-      <div className="wr-top">
+      <div className={story ? `wr-top wr-pal ${palette(id, data)}` : 'wr-top'}>
         <div className="wr-progress" role="group" aria-label="Cards" data-padnav-sections>
           {cards.map((c, i) => (
             <button
@@ -844,6 +876,18 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
             </button>
           ))}
         </div>
+        {story && (
+          <>
+            <span className="wr-story-name" aria-hidden="true">
+              Your {data.year}
+            </span>
+            <button className="wr-btn ghost wr-pause" onClick={() => setPausedBy((p) => !p)} aria-label={paused ? 'Play' : 'Pause'}>
+              <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
+                {paused ? <path d="M6 3.5v13l10.5-6.5z" /> : <path d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z" />}
+              </svg>
+            </button>
+          </>
+        )}
         <SoundButton on={sound} onToggle={toggleSound} />
         <CloseButton onClose={onClose} />
       </div>
@@ -902,7 +946,19 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
         {`${at + 1} of ${cards.length}. ${view.speech.replace(/ · /g, ', ')}`}
       </p>
 
-      {/* the step row; on the summary its middle and its Next are the summary's actions */}
+      {story ? (
+        <>
+          {/* no step buttons to see, but a screen reader's double tap is not a tap on the card's left third */}
+          <button className="ds-sr" onClick={() => step(-1)} disabled={at === 0}>
+            Previous card
+          </button>
+          <button className="ds-sr" onClick={() => step(1)} disabled={at === last}>
+            Next card
+          </button>
+          {!cold && <StoryShare key={id} id={id} data={data} card={() => els.current.get(atRef.current) ?? null} onSharing={setSharing} />}
+        </>
+      ) : (
+      /* the step row; on the summary its middle and its Next are the summary's actions */
       <div className="wr-nav">
         <button className="wr-btn wr-step" onClick={() => step(-1)} disabled={at === 0} aria-label="Previous card">
           <span aria-hidden="true">←</span>
@@ -920,6 +976,71 @@ function Player({ data, onClose }: { data: WrappedData; onClose: () => void }) {
           </>
         )}
       </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A phone's Share, on every card. The picture is drawn as the finger lands, so it is ready by the time the
+ * tap ends: iOS opens its share sheet only from a tap, and drops one that waited too long. If it does, the
+ * picture is kept and the next tap has nothing to wait for. A browser that cannot share a file saves it.
+ */
+function StoryShare({
+  id,
+  data,
+  card,
+  onSharing,
+}: {
+  id: WrappedCardId;
+  data: WrappedData;
+  card: () => HTMLElement | null;
+  onSharing: (on: boolean) => void;
+}) {
+  const [note, setNote] = useState<string | null>(null);
+  const [shareable] = useState(canShareFiles);
+  const logo = useRef<HTMLSpanElement>(null);
+  const picture = useRef<Promise<Blob> | null>(null);
+  const draw = (): Promise<Blob> => {
+    const svg = logo.current?.querySelector('svg') ?? null;
+    const el = card();
+    picture.current ??= id === 'summary' || !el ? drawShareImage(data, svg) : drawCardImage(el, id, data, svg);
+    return picture.current;
+  };
+  const share = async (): Promise<void> => {
+    setNote(null);
+    onSharing(true);
+    try {
+      const blob = await draw();
+      if (shareable) {
+        const file = new File([blob], SHARE_FILENAME, { type: 'image/png' });
+        await navigator.share({ files: [file], title: `My ${data.year} on DSIM` });
+      } else saveBlob(blob, SHARE_FILENAME);
+    } catch (e) {
+      const name = e instanceof DOMException ? e.name : '';
+      if (name === 'NotAllowedError') setNote('The picture is ready. Tap Share again.');
+      else if (name !== 'AbortError') {
+        console.warn('[wrapped] share', e);
+        picture.current = null;
+        setNote('Couldn’t share the picture. Try again.');
+      }
+    } finally {
+      onSharing(false);
+    }
+  };
+  return (
+    <div className={`wr-share wr-pal ${palette(id, data)}`}>
+      <span ref={logo} hidden>
+        <Logo size={40} radius={9} />
+      </span>
+      {note && (
+        <p className="wr-fail" role="alert">
+          {note}
+        </p>
+      )}
+      <button className="wr-btn primary" onPointerDown={() => void draw().catch(() => undefined)} onClick={() => void share()}>
+        {!shareable ? 'Save picture' : id === 'summary' ? 'Share or save' : 'Share this card'}
+      </button>
     </div>
   );
 }

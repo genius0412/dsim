@@ -109,6 +109,11 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   capacity follows through `lobby.capacity`. `MatchOutcome.config.settings` is the room as it ENDED
   and `matches.preset` (0061) stores it beside `mode`, whose check constraint cannot say 3v1.
   Smoke: "settings:" (shared), `test:workers` "unlocking a worker room", `dbtest` "preset:".
+- **A VIEWER'S SEEK STARTS FROM A SAVED POINT** (`ReplayPlayer.seekTo`, 2026-12-26), not from tick 0. `new
+  ReplayPlayer(r, true)` keeps a `structuredClone` of the world each second as it plays (each 4 s in 3D, with
+  Rapier's own world beside it, `keepEngine`), and going back loads the nearest and steps the rest. ⚠️ State the
+  sim keeps OUTSIDE the `World` breaks it: put that in the keyframe too. `replay seek` in both suites compares every
+  jump with a run from the start. `player.world` is replaced by a seek, so never hold it.
 - ⚠️ **A MISSING INPUT TICK KEEPS THE LAST APPLIED BUTTONS** (`frameCommands`, 2026-09-25).
   Inputs ride the unreliable lane, one tick per packet, and a tick with none of its own is filled
   from `latest`, the newest command BY TICK. A client runs ahead, so that is usually a FUTURE

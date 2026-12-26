@@ -47,6 +47,9 @@ import { Keyboard } from '../src/input/keyboard';
 import { createTokenCache, readAccountSettings, sendWithTokenRetry } from '../src/net/authFetch';
 import { startPollLoop } from '../src/ui/pollLoop';
 import { HOLD_MAX_MS } from '../src/ui/screenFade';
+import { matchViewOf, matchViews } from '../src/ui/matchView';
+import { setSetupPending, setupPending } from '../src/ui/phoneSetupStore';
+import { inAppBrowser, isCrawler, mustSave, openWithoutSaving, touchOs, turnFor } from '../src/ui/device';
 import { updatePenalties } from '../src/sim/penalties';
 import { aimSolution, robotInLaunchZone, updateRobot, wheelLocals } from '../src/sim/robot';
 import { autoFireOn, autoIntakeOn } from '../src/sim/assists';
@@ -304,11 +307,14 @@ import {
 import { ACTION_LABELS, ALL_GAMES_PANELS, allGamesPanels, modeColumns, seasonPanels } from '../src/ui/controlsLayout';
 import { HoldFollower, RELEASE_DEBOUNCE_MS, ToggleLatch, type SimToggleState } from '../src/input/pressModes';
 import { InputManager } from '../src/input/input';
+import { Camera } from '../src/render/camera';
 import {
   TOUCH_BTN_SECONDARY,
   TOUCH_OTHER_ACTIONS,
   allTouchButtons,
   packTouchControls,
+  touchStage,
+  withDriveThumb,
   touchButtonsFor,
   touchCoverageGaps,
   touchLiveOf,
@@ -19358,7 +19364,7 @@ const recordDrive: CommandSource = (tick) => {
   check('blank page: the whole app sits inside the full boundary', /<AppBoundary full>\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<AdsProvider>\s*<App \/>/.test(main));
   check(
     'blank page: every shell page renders through the page boundary, and stage pages are watched',
-    (shell.match(/\{content\}/g) ?? []).length === 3 && !/<main[^>]*>\{children\}<\/main>/.test(shell) && /useStageWatch\(!!stage, page,/.test(shell),
+    (shell.match(/\{content\}/g) ?? []).length === 4 && !/<main[^>]*>\{children\}<\/main>/.test(shell) && /useStageWatch\(!!stage, page,/.test(shell),
   );
 }
 
@@ -27738,6 +27744,27 @@ const dumperSetup = (): RobotSetup => {
     'replay log: a re-built player reproduces the same log, so seeking cannot duplicate it',
     JSON.stringify(p1.log) === JSON.stringify(p2.log),
   );
+
+  // `seekTo` LANDS ON THE STATE A RUN FROM THE START REACHES, and gets there from a saved point. The 3D
+  // half of this is in `smoke-biobuzz/bodyHeight.ts`, beside the other replay checks.
+  for (const game of ['decode', 'chain'] as const) {
+    const s = { ...setup, spec: coerceSpec({ ...DEFAULT_SPEC }, DEFAULT_SPEC, game) };
+    const r = runRecordMatch(0x9003, [s], drive, { stopTick: 900, game }).replay;
+    const state = (p: ReplayPlayer): string => JSON.stringify([p.world, p.log]);
+    const at = (t: number): string => {
+      const p = new ReplayPlayer(r);
+      while (p.world.tick < t) p.stepOnce();
+      return state(p);
+    };
+    const p = new ReplayPlayer(r, true);
+    p.seekTo(900);
+    const stepOnce = p.stepOnce.bind(p);
+    let steps = 0;
+    p.stepOnce = () => (steps++, stepOnce());
+    const off = [890, 590, 61, 900, 0, 590].filter((t) => (p.seekTo(t), p.world.tick !== t || state(p) !== at(t)));
+    check(`replay seek (${game}): every jump, back, ahead and twice to one tick, is the state a run from the start reaches`, off.length === 0, `off at ${off}`);
+    check(`replay seek (${game}): ...without starting over`, steps < 6 * 60, `${steps} ticks stepped for six jumps`);
+  }
 }
 
 /* ---- the replay viewer shows penalties to EVERYONE --------------------------
@@ -28700,6 +28727,15 @@ const dumperSetup = (): RobotSetup => {
       while (performance.now() < until) { /* past the 100-ms grace */ }
       const gone = gi.sample(DEFAULT_BINDINGS.pad);
       check('gamepad: ...and a pad gone past the grace reads unplugged', !gone.connected && gone.driveX === 0, `connected=${gone.connected}`);
+      // an iPhone stops updating a pad when the page loses focus, and leaves its last values standing
+      pads = [pad];
+      const held = gi.sample(DEFAULT_BINDINGS.pad);
+      gi.letGo();
+      const stale = gi.sample(DEFAULT_BINDINGS.pad);
+      pad.axes = [0.8, 0, 0, 0];
+      const moved = gi.sample(DEFAULT_BINDINGS.pad);
+      check('⚠️ gamepad: a stick held as the page loses focus is let go, and drives again once it moves',
+        held.driveX > 0.5 && stale.connected && stale.driveX === 0 && moved.driveX > 0.5, `${held.driveX} ${stale.driveX} ${moved.driveX}`);
     } finally {
       if (had) Object.defineProperty(nav, 'getGamepads', had);
       else delete nav.getGamepads;
@@ -30701,14 +30737,106 @@ const dumperSetup = (): RobotSetup => {
         // the top-left block is MENU / RESET / the sponsor mark, measured at 212×102; the
         // top-right is the status chip row. A button landing on either is a control the
         // driver cannot press, which is how the connection chip lost its clicks for months.
+        // A sideways PHONE has one 44px row there and the score stack under it instead (`phone.css`).
+        const phone = touchStage(vp) === 'phone';
         check(
           `touch: ${g} · ${vp.name} — no button lands on the top-left MENU stack`,
-          packed.buttons.every((c) => c.x - c.size / 2 > 218 || c.y - c.size / 2 > 108),
+          packed.buttons.every((c) =>
+            phone
+              ? c.y - c.size / 2 >= 60 && (c.x - c.size / 2 >= 132 || c.y - c.size / 2 >= 200)
+              : c.x - c.size / 2 > 218 || c.y - c.size / 2 > 108,
+          ),
         );
         check(
           `touch: ${g} · ${vp.name} — none lands on the top-right status chips`,
           packed.buttons.every((c) => c.x + c.size / 2 < vp.w - 218 || c.y - c.size / 2 > 64),
         );
+      }
+    }
+    // THE APPROVED PICTURES (owner, 2026-12-26), to the pixel: a phone and a tablet, both sideways
+    {
+      const bb = visibleTouchButtons('biobuzz', ctx(DEFAULT_SPEC as RobotSpec)).filter((b) =>
+        ['fire', 'bbPass', 'flipFront', 'park', 'bbNectar'].includes(b.action),
+      );
+      const at = (vp: { w: number; h: number; l?: number; r?: number }): string => {
+        const p = packTouchControls(bb, DEFAULT_MOBILE_LAYOUT, vp);
+        const box = (c: { x: number; y: number; size: number }): string =>
+          [c.x - c.size / 2, c.y - c.size / 2, c.size].map(Math.round).join(',');
+        return [
+          `drive ${box(p.drive)}`,
+          `turn ${box(p.turn)}`,
+          ...p.buttons.map((c) => `${c.button.action} ${box(c)}`).sort(),
+        ].join(' | ');
+      };
+      const phone = at({ w: 844, h: 390 });
+      check(
+        '⚠️ touch: a sideways phone is the approved picture',
+        phone ===
+          'drive 12,248,130 | turn 702,248,130 | bbNectar 154,318,60 | bbPass 668,180,60 | fire 740,148,92 | flipFront 154,174,60 | park 154,246,60',
+        phone,
+      );
+      const tab = at({ w: 1180, h: 820 });
+      check(
+        '⚠️ touch: a sideways tablet is the approved picture',
+        tab ===
+          'drive 12,516,160 | turn 1008,516,160 | bbNectar 12,432,72 | bbPass 980,432,72 | fire 1064,400,104 | flipFront 96,432,72 | park 12,348,72',
+        tab,
+      );
+      // WHICH THUMB DRIVES: the whole pad mirrors, at every size Controls offers, on phones and tablets
+      const right = withDriveThumb(DEFAULT_MOBILE_LAYOUT, true);
+      const mirrored = packTouchControls(bb, right, { w: 844, h: 390 });
+      const shoot = mirrored.buttons.find((b) => b.button.action === 'fire');
+      check('touch: driving with the right thumb puts its stick on the right, and SHOOT under the left one',
+        mirrored.drive.x > 422 && mirrored.turn.x < 422 && !!shoot && shoot.x < 422 && shoot.size === 92);
+      check('touch: what the player dragged is mirrored with it, and back again',
+        withDriveThumb({ ...DEFAULT_MOBILE_LAYOUT, shoot: { x: 0.75, y: 0.5 } }, true).shoot.x === 0.25 &&
+          JSON.stringify(withDriveThumb(right, false)) === JSON.stringify(DEFAULT_MOBILE_LAYOUT));
+      const kept = coerceSettings({ mobileLayout: { ...right, scale: 1.15 } }).mobileLayout;
+      check('touch: the driving thumb is saved, and a layout without one is the left thumb',
+        kept.rightDrive === true && kept.scale === 1.15 && coerceSettings({ mobileLayout: DEFAULT_MOBILE_LAYOUT }).mobileLayout.rightDrive === undefined);
+      const bad: string[] = [];
+      for (const [w, h] of [[844, 390], [932, 430], [667, 375], [740, 360], [568, 320], [1180, 820]] as const)
+        for (const scale of [0.85, 1, 1.15])
+          for (const base of [DEFAULT_MOBILE_LAYOUT, right])
+            for (const g of GAME_IDS) {
+              const p = packTouchControls(visibleTouchButtons(g, ctx(DEFAULT_SPEC as RobotSpec)), { ...base, scale }, { w, h });
+              const all = [p.drive, p.turn, ...p.buttons];
+              const off = all.some((c) => c.x - c.size / 2 < 0 || c.x + c.size / 2 > w || c.y - c.size / 2 < 0 || c.y + c.size / 2 > h);
+              const hit = all.some((a, i) => all.some((b, j) => j > i && Math.hypot(a.x - b.x, a.y - b.y) < (a.size + b.size) / 2));
+              if (off || hit) bad.push(`${g} ${w}x${h} ${scale}${base === right ? ' right' : ''}`);
+            }
+      check('⚠️ touch: every button size, with either thumb, stays on screen with nothing overlapping', bad.length === 0, bad.join(', '));
+      const notched = packTouchControls(bb, DEFAULT_MOBILE_LAYOUT, { w: 844, h: 390, l: 0, r: 59 });
+      check(
+        'touch: a notch moves the buttons in on its own side and leaves the corner sticks',
+        Math.round(notched.turn.x) === 767 &&
+          notched.buttons.every((c) => c.button.side !== 'right' || c.x + c.size / 2 <= 844 - 59 + 0.5),
+      );
+    }
+    // THE 2D FOLLOW VIEW: closer than the whole field, the robot always on screen, and null puts back
+    // exactly the fit it started from
+    {
+      const g = globalThis as { window?: unknown };
+      const had = g.window;
+      g.window = { devicePixelRatio: 1, matchMedia: () => ({ matches: true }) };
+      try {
+        const cam = new Camera();
+        cam.configure({ clientWidth: 844, clientHeight: 390 } as HTMLCanvasElement, 'blue');
+        const whole = [cam.scale, cam.cx, cam.cy].join();
+        const base = cam.scale;
+        let off = '';
+        for (const p of [{ x: 0, y: 0 }, { x: 62, y: 62 }, { x: -62, y: 62 }, { x: 62, y: -62 }, { x: -62, y: -62 }]) {
+          cam.follow(p);
+          const s = cam.worldToScreen(p);
+          // clear of the sticks' rings, which start 142px in from each side
+          if (cam.scale <= base || s.x < 142 || s.x > 702 || s.y < 12 || s.y > 378) off ||= `${p.x},${p.y} at ${s.x},${s.y}`;
+        }
+        cam.follow(null);
+        check('⚠️ touch: the 2D follow view keeps the robot on screen and clear of the sticks, corners included', off === '', off);
+        check('touch: and the whole field comes back exactly', [cam.scale, cam.cx, cam.cy].join() === whole);
+      } finally {
+        if (had === undefined) delete g.window;
+        else g.window = had;
       }
     }
     // a DRAGGED control keeps exactly where the player put it; an untouched one arranges itself
@@ -46423,7 +46551,7 @@ function fxImportFixed(): RobotSpec {
   check(
     'play: the tutorial offer and the rejoin banner are a sibling of the robot’s space (they head the rail; float elsewhere)',
     playSrc.indexOf('<div className="ds-setup-notice">') > 0 &&
-      playSrc.indexOf('<div className="ds-setup-notice">') < playSrc.indexOf('ref={viewRef}') &&
+      playSrc.indexOf('<div className="ds-setup-notice">') < playSrc.lastIndexOf('      {view}\n') &&
       rail.includes("'notice view side'"),
   );
   check(
@@ -47197,7 +47325,7 @@ function fxImportFixed(): RobotSpec {
     );
     check(
       'boot: the gate shows the failure card in place of the app, and the boot screen leaves for it',
-      /\) : bootFailed \? \(\s*<StartFailed \/>\s*\) : ready \? \(/.test(main) && /const showing = closed \? !asking : ready \|\| bootFailed;/.test(main),
+      /\) : bootFailed \? \(\s*<StartFailed \/>\s*\) : ready \? \(/.test(main) && /const showing = closed \? !asking : save \|\| ready \|\| bootFailed;/.test(main),
       'src/main.tsx Root',
     );
     let html = '';
@@ -58910,6 +59038,192 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   });
   check('import names by index: a record read cleans every row name: a live row\'s, the list as found, a removed row\'s and its label',
     co.motion?.[0].name === 'Live' && co.foundMotion?.motion[0].name === 'Found' && co.removedRows?.[0].row.name === 'Gone' && co.removedRows?.[0].label === 'Wheel', J({ m: co.motion, f: co.foundMotion, r: co.removedRows }));
+}
+/**
+ * PHONES AND TABLETS (`src/ui/device.ts`): who has to save DSIM to the home screen, and which way each
+ * screen is held. A wrong yes here locks somebody out of the whole site, so the exceptions are listed.
+ */
+{
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+  const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15';
+  const PIXEL = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+  const TAB = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  const QUEST = 'Mozilla/5.0 (Linux; Android 12; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/38.0 Chrome/136.0.0.0 VR Safari/537.36';
+  const GOOGLE = PIXEL + ' (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+  const os = (ua: string, coarse = true, touchPoints = 5) => touchOs({ ua, coarse, touchPoints });
+  check('phones: iPhone, iPad (which says Macintosh), an Android phone and a tablet asking for desktop sites are touch devices',
+    os(IPHONE) === 'ios' && os(IPAD) === 'ios' && os(PIXEL) === 'android' && os(TAB) === 'android');
+  check('⚠️ phones: a Mac, a Windows tablet, a Linux desktop, a VR headset and the desktop app are not',
+    os(IPAD, false, 0) === null && os(WIN) === null && os(TAB, false, 0) === null && os(QUEST) === null && os(TAB.replace('Safari', 'Electron/38.0 Safari')) === null);
+  const base = { os: 'android' as const, ua: PIXEL, saved: false, secure: true, embedded: false, open: false };
+  check('save screen: a phone browser gets it, the saved app does not', mustSave(base) && !mustSave({ ...base, saved: true }) && !mustSave({ ...base, os: null }));
+  check('⚠️ save screen: never on a LAN host (plain http), in Discord, or on an open page',
+    !mustSave({ ...base, secure: false }) && !mustSave({ ...base, embedded: true }) && !mustSave({ ...base, open: true }));
+  check('⚠️ save screen: search and ad crawlers read the site, and a CUBOT phone is a phone',
+    !mustSave({ ...base, ua: GOOGLE }) && isCrawler('Mediapartners-Google') && isCrawler('Mozilla/5.0 (compatible; AdsBot-Google-Mobile)') && !isCrawler(PIXEL.replace('K)', 'CUBOT X70)')));
+  check('⚠️ save screen: legal pages and sign-in returns stay open, with or without a game in front, and nothing else does',
+    ['/privacy', '/biobuzz/terms', '/account/reset', '/decode/account/verify'].every((p) => openWithoutSaving(p, '')) &&
+      openWithoutSaving('/', '?neon_auth_session_verifier=x') && openWithoutSaving('/', '?a=1&dsim_oauth=1') &&
+      !['/', '/biobuzz', '/account', '/records', '/privacy/x', '/replay/privacy'].some((p) => openWithoutSaving(p, '?x=dsim_oauth')));
+  check('save screen: a page inside another app is told to open the browser first',
+    inAppBrowser('ios', IPHONE.replace(' Safari/604.1', '')) && inAppBrowser('android', PIXEL.replace('K)', 'K; wv)')) && !inAppBrowser('ios', IPHONE) && !inAppBrowser('android', PIXEL));
+  check('turning: a match is sideways on a phone and a tablet, and its results work either way',
+    turnFor('game', null, false, true) === 'sideways' && turnFor('game', null, false, false) === 'sideways' && turnFor('game', null, true, true) === null);
+  check('turning: a phone holds Play sideways and menus upright; a tablet holds them either way',
+    turnFor('modes', null, false, true) === 'sideways' && ['home', 'records', 'profile', 'wrapped'].every((s) => turnFor(s, null, false, true) === 'upright' && turnFor(s, null, false, false) === null) && turnFor('modes', null, false, false) === null);
+  check('⚠️ turning: rooms and legal pages never ask for a turn', ['lobby', 'rooms', 'privacy', 'terms'].every((s) => turnFor(s, null, false, true) === null));
+  check('turning: ranked is a sideways page on a phone (its ready-up leads into a match), and the pages an email opens are upright',
+    turnFor('matchmaking', null, false, true) === 'sideways' && turnFor('matchmaking', null, false, false) === null && ['accountreset', 'accountverify'].every((s) => turnFor(s, null, false, true) === 'upright'));
+  {
+    const kept = new Map<string, string>();
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+    const returning = setupPending(false);
+    const first = setupPending(true);
+    const reload = setupPending(false);
+    setSetupPending(false);
+    const after = setupPending(true);
+    setSetupPending(true);
+    const again = setupPending(false);
+    if (had) Object.defineProperty(globalThis, 'localStorage', had);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+    check('⚠️ first-time setup: a new phone gets it until it is finished or skipped, a returning player never does, and Configure can ask for it again',
+      !returning && first && reload && !after && again);
+  }
+  check('match view: driver perspective is a pick in a 3D game, and a 2D game shows that pick as the whole field',
+    matchViews(true).some((o) => o.v === 'driver') && !matchViews(false).some((o) => o.v === 'driver') &&
+      matchViewOf('driver', true) === 'driver' && matchViewOf('driver', false) === 'auto' && matchViewOf('chase', false) === 'chase' && matchViewOf('orbit', true) === 'auto');
+  const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8')) as { orientation?: string; display?: string };
+  check('⚠️ turning: the saved app is not fixed one way round (menus are upright, matches sideways)', manifest.orientation === undefined && manifest.display === 'standalone');
+  check('zoom lock: the page head and the root style both refuse it on a touch device',
+    /maximum-scale=1, user-scalable=no/.test(readFileSync('index.html', 'utf8')) && /pointer: coarse\) \{\s*html \{\s*touch-action: pan-x pan-y;/.test(readFileSync('src/ui/phone.css', 'utf8')));
+  // A PHONE'S PLAY (owner, approved 2026-12-26)
+  const text = (p: string): string => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+  const play = text('src/ui/ModeSelect.tsx');
+  const phonePlay = play.slice(play.indexOf('  if (phone)\n'), play.indexOf('className="ds-setup-side"'));
+  check('phone Play: the same modes card and robot space as the desktop page, not a second copy',
+    play.split('{modes}').length === 3 && play.split('{view}').length === 3 && phonePlay.includes('{modes}') && phonePlay.includes('{view}'));
+  check('⚠️ phone Play: it has no bar, so it carries its own Back, the game picker and Rejoin',
+    /onClick=\{onBack\}/.test(phonePlay) && /onGame\(g as GameId\)/.test(phonePlay) && /activeGame && \(\s*<button[^>]*onClick=\{onRejoin\}/.test(phonePlay));
+  check('⚠️ phone Play: its card counts as the page being on screen, or the blank-page watch sends it Home',
+    text('src/ui/shellWatch.ts').includes("'.ph-play-side'") && phonePlay.includes('className="ph-play-side"'));
+  // A PHONE'S HOME (owner, approved 2026-12-25, built 2026-12-26)
+  const homeText = text('src/ui/HomeMenu.tsx');
+  const phoneHome = homeText.slice(homeText.indexOf('  if (phone)\n'), homeText.indexOf('<div className="ds-home">'));
+  const phoneApp = text('src/ui/App.tsx');
+  check('⚠️ phone Home: a phone only (never a width), and not in Discord, whose Home holds the lobby button',
+    phoneApp.includes("const phoneHome = phonePages && screen === 'home';"));
+  check('phone Home: it draws at Play\'s camera, so tapping Play moves nothing', phoneApp.includes("phoneHome ? 'setup' : screen === 'home'"));
+  check('⚠️ phone Home: it has no bar or footer, so it carries the games, the menu, the robot, Play and the bottom bar',
+    ['aria-label="Menu"', 'onGame(g.id)', '<StageRobot', '<SponsorPresents />', '<RobotStrip', "onNav('play')", '<PhoneTabs on="home"', '<MoreSheet', '{links}', 'className={`ph-story'].every((t) => phoneHome.includes(t)));
+  check('⚠️ phone Home: it counts as the page being on screen for the blank-page watch',
+    text('src/ui/shellWatch.ts').includes("'.ph-home'") && phoneHome.includes('className="ph-home"'));
+  // A PHONE'S CONFIGURE (owner, approved 2026-12-25, built 2026-12-26)
+  const phoneConf = text('src/ui/PhoneConfigure.tsx');
+  // A PHONE'S ROBOT BUILDER (owner, approved 2026-12-25, built 2026-12-26)
+  const builderText = text('src/ui/PhoneBuilder.tsx');
+  const menuText = text('src/ui/Menu.tsx');
+  const phoneMenu = menuText.slice(menuText.indexOf('  if (phone) {\n'), menuText.indexOf("the page heading is owned by the Configure host"));
+  check('⚠️ phone builder: held sideways on a phone, either way on a tablet, and the list under it upright',
+    turnFor('configure', 'robot', false, true) === 'sideways' && turnFor('configure', 'robot', false, false) === null && turnFor('configure', 'menu', false, true) === 'upright');
+  check('phone builder: the six approved tabs, in order',
+    [...phoneMenu.slice(phoneMenu.indexOf('\n              : [')).matchAll(/label: '(\w+)'/g)].map((m) => m[1]).join() === 'Presets,Drive,Frame,Intake,Shooter,Look');
+  check('⚠️ phone builder: every row of the desktop page is on it, and is the same row, not a copy',
+    ['savedRow', 'importRow', 'presetRow', 'importedPanel', 'teamFields', 'drivetrainRows', 'driveRows', 'parkRows', 'stats'].every((n) => {
+      const desktop = menuText.slice(menuText.indexOf('the page heading is owned by the Configure host'), menuText.indexOf('const keptEdits'));
+      return phoneMenu.includes(`{${n}}`) && (desktop.includes(`{${n}}`) || new RegExp(`\\n +${n}\\n`).test(desktop));
+    }) && ["mechRows('frame')", "mechRows('intake')", "mechRows('shooter')", '<RobotKindRow', '<SandboxTuneRows', '<CosmeticsRows'].every((t) => phoneMenu.includes(t)));
+  check('⚠️ phone builder: it has no bar, so it carries its own Back, and its card counts for the blank-page watch',
+    builderText.includes('onClick={onBack}') && builderText.includes('className="ph-play-side ds-panel"'));
+  check('⚠️ phone Configure: a phone only, and the builder is its own page beside it',
+    phoneApp.includes("const phonePages = useIsPhone() && !inActivity;") && phoneApp.includes("phonePages && screen === 'configure' && route.sub !== 'robot'"));
+  check('phone Configure: its pages carry their own Back and the bottom bar',
+    /<PhoneBar title=\{LABELS\[section\]\.label\} onBack=\{phone\.onBack\} \/>/.test(text('src/ui/Configure.tsx')) && text('src/ui/AppShell.tsx').includes('<PhoneTabs on={tabs} onNav={onNav} />'));
+  check('phone Controls: Auto fire is not offered where the game has none, and the picture is the match’s own packer',
+    phoneConf.includes('offersAutoFire !== false && (') && phoneConf.includes('packTouchControls(visibleTouchButtons('));
+  // A PHONE'S RECORDS (owner, approved 2026-12-25, built 2026-12-26)
+  const recordsText = text('src/ui/Records.tsx');
+  const phoneRecs = recordsText.slice(recordsText.indexOf('  if (props.phone) {\n'), recordsText.indexOf('className="rb-records"'));
+  check('⚠️ phone Records: a phone only, over the bottom bar, with every tab, the game and the search on it',
+    phoneApp.includes("const phoneRecords = phonePages && screen === 'records';") && phoneApp.includes("phoneRecords ? 'records' :") &&
+      ['<PhoneBar title="Records">', 'props.onGame(g as GameId)', '<UserSearchBar', 'RECORDS_PAGES.map', '<Page {...props} />'].every((t) => phoneRecs.includes(t)));
+  check('⚠️ phone Records: every history list draws one-line rows there, never a table to scroll sideways',
+    ['MatchHistory', 'PracticeReplays', 'LanReplays'].every((f) => text(`src/ui/${f}.tsx`).includes('{phone ? (')) &&
+      text('src/ui/MyRecords.tsx').split('phone={nav.phone}').length === text('src/ui/MyRecords.tsx').split(/<(?:MatchHistory|PracticeReplays|LanReplays)\b/).length);
+  // A PHONE'S PROFILE (owner, approved 2026-12-25, built 2026-12-26)
+  const phoneProf = text('src/ui/Profile.tsx');
+  check('⚠️ phone Profile: a phone only, over the bottom bar, for a player’s page and for Appearance and Account',
+    phoneApp.includes("const phoneProfile = phonePages && (screen === 'profile' || screen === 'account' || screen === 'accountreset' || screen === 'accountverify');") && phoneApp.includes("phoneProfile ? 'profile' : undefined") &&
+      ['Appearance', 'Account'].every((f) => text(`src/ui/${f}.tsx`).includes('{phone ? <PhoneBar title="Profile" /> :')));
+  check('⚠️ phone Profile: Back returns to the page it was opened from, and up to Records when a link opened it',
+    phoneApp.includes("backInApp() || navigate('records')") && /const next = \{ id: newId\(\), pushed: true \};/.test(text('src/ui/pageScroll.ts')) &&
+      /pushed: e\.pushed === true \|\| undefined/.test(text('src/ui/pageScroll.ts')));
+  check('phone Profile: its history and competitions are one-line rows, and the history knows whose it is',
+    phoneProf.includes('{phone ? (\n        <PhoneRows>') && /phone=\{phone\}\n\s+userId=\{stats\?\.userId\}/.test(text('src/ui/CareerView.tsx')));
+  // A PHONE'S WRAPPED STORY AND FRIENDS LIST (owner, approved 2026-12-26)
+  const wr = text('src/ui/wrapped/Wrapped.tsx');
+  check('⚠️ phone Wrapped: a story on phones only; pausing, sharing and the turn screen all stop its clock',
+    wr.includes('const story = useIsPhone() && !inDiscordActivity();') && wr.includes('const hidden = away || (story && !upright);') &&
+      wr.includes('hold || paused || sharing || hidden ||') && wr.includes('<StoryShare key={id}'));
+  check('phone Wrapped: Home has the ring, and the invitation stays off it (it covered Play)',
+    text('src/ui/HomeMenu.tsx').includes("wrapped.unseen || wrapped.entry === 'signin' ? ' unseen'") &&
+      phoneApp.includes("{screen === 'home' && !phoneHome && inviteQuiet"));
+  const phoneFr = text('src/ui/PhoneFriends.tsx');
+  check('⚠️ phone Friends: one button a row; Do not disturb gets none, and in a room a friend is invited to it, never challenged away',
+    text('src/ui/FriendsPanel.tsx').includes('if (phone)\n    return (') &&
+      /f\.watch\s+\? watchKey\(f\)\s+: !canChallenge\(f\)\s+\? null\s+: inRoom\s+\? inviteKey/.test(phoneFr) &&
+      phoneFr.includes('!canChallenge(f) ? null : inRoom ? inviteKey(f.username!, true) : <Formats'));
+  check('⚠️ phone Friends: accepting a challenge from a room asks before leaving it, from the list and from a toast',
+    /const onJoinInvite = [\s\S]{0,420}querySelector\('\.ph-room'\) &&\s+!window\.confirm\([\s\S]{0,120}return;[\s\S]{0,900}dismissRoomInvite/.test(phoneApp));
+  // A PHONE'S REPLAY, HELD UPRIGHT (owner, approved 2026-12-26)
+  const rep = text('src/ui/ReplayView.tsx');
+  check('⚠️ phone replay: never in Discord, and turning re-fits the one stage every page shares',
+    rep.includes('const phone = onPhone && !inDiscordActivity();') &&
+      rep.includes('}, [recording, status, railOpen, phone, wide]);') && rep.split('ref={sceneHostRef}').length === 2 && rep.split('ref={canvasRef}').length === 2);
+  check('phone replay: its options close themselves, and a camera picked there is the one the video is saved in',
+    rep.includes('if (!menuOpen || phone) return;') &&
+      /setCameraPref\(c\);\n\s+setExportCam\(resolveSceneCamera\(true, hostCameraPick\(\), c\)\);/.test(rep));
+  check('phone replay sideways: hidden controls take no taps but stay in reach of a keyboard, and paused, saving in real time or an open sheet keeps them up',
+    /\.ph-vid\.hid > :is\(\.ph-bar, \.ph-replay-keys\) \* \{\s+pointer-events: none;/.test(text('src/ui/phone.css')) &&
+      rep.includes('const stay = !playing || menuOpen || recording;') && rep.includes("dragging.current || root.querySelector(':focus-visible')"));
+  // STICKS AND THE TURN SCREEN (owner, 2026-12-26)
+  {
+    const { InputManager } = await import('../src/input/input');
+    const { DEFAULT_BINDINGS } = await import('../src/input/bindings');
+    const im = new InputManager(DEFAULT_BINDINGS);
+    im.setVirtualInput({ driveX: 1, rotate: -1, fire: true });
+    im.pressVirtual('park');
+    im.releaseVirtual();
+    const st = im as unknown as { virtualState: Record<string, number | boolean>; virtualTaps: Record<string, boolean> };
+    check('⚠️ touch: letting everything go leaves no stick, button or waiting tap',
+      Object.values(st.virtualState).every((v) => !v) && Object.values(st.virtualTaps).every((v) => !v) && Object.keys(st.virtualState).length > 10);
+  }
+  const pads = text('src/ui/MobileControls.tsx');
+  const gv = text('src/ui/GameView.tsx');
+  check('⚠️ touch: leaving the app, the turn screen and the pad going away each let the sticks go',
+    ["addEventListener('blur', letGo)", "addEventListener('pagehide', letGo)", "addEventListener('visibilitychange', hidden)", 'if (covered) letGo();'].every((t) => pads.includes(t)) &&
+      /return \(\) => \{\n\s+inputManager\.releaseVirtual\(\);/.test(pads));
+  check('touch: a watcher gets no sticks', gv.includes('{coarsePointer && (!pad || editingLayout) && !session?.spectator && controllerRef.current && ('));
+  check('controller: its events bring the touch pad back, and a missed frame of getGamepads cannot',
+    text('src/ui/usePad.ts').includes("'gamepaddisconnected', on)") && /return pad;\n\}/.test(text('src/ui/usePad.ts')) && gv.includes('const pad = usePad();'));
+  {
+    const cs = text('src/ui/ControlsSection.tsx');
+    check('⚠️ phone Controller page: the controller half alone, reached from the list, and Controls everywhere else',
+      cs.includes('{!padOnly && (\n            <div className="ds-bind-col">\n              <h3>Keyboard</h3>') && phoneConf.includes("onSection('controller')") &&
+        text('src/ui/Configure.tsx').includes("if (section === 'controller' && !phone) section = 'controls';"));
+  }
+  check('⚠️ clock: the last-ten blink fades the ink, never opacity (an iPhone left the old digits up)',
+    /@keyframes blink \{\n  50% \{\n    color: [^}]*\}/.test(text('src/ui/styles.css')));
+  check('save screen: the social links are Home’s own, not a copy',
+    text('src/ui/PhoneScreens.tsx').includes('<SocialLinks />') && text('src/ui/HomeMenu.tsx').includes('<SocialLinks />'));
+  check('⚠️ turn screen: a solo match waits under it, an online one never does',
+    gv.includes('controller.setCovered(coveredRef.current);') &&
+      /if \(!this\.session\) \{[^}]*if \(!this\.covered\) this\.frameLogic\(dtMs\);\s+\} else \{/.test(text('src/game.ts')));
+  check('phone pages: a list a control replaces comes back under the page’s own top row',
+    text('src/ui/pageScroll.ts').includes(".ph-menu > .ph-bar"));
+  check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
+    /function wants3d\(game: GameId\): boolean \{\n  if \(!moduleFor\(game\)\.scene\) return false;\n  return getViewPref\(\) === '3d';\n\}/.test(text('src/ui/MenuStage.tsx')));
 }
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

@@ -5,6 +5,8 @@ import { BannerStack } from './ui/BannerStack';
 import { EventToasts } from './ui/EventToasts';
 import { ClosedScreen } from './ui/ClosedScreen';
 import { useShellState } from './ui/shellState';
+import { initTouchDevice, saveNeeded, useSaveNeeded } from './ui/device';
+import { SaveScreen, TurnScreen } from './ui/PhoneScreens';
 import { BOOT_WAIT_MS, BUILD_CLOSED, getSiteState, isClosed, loadSiteStatus, useSiteState } from './net/siteStatus';
 import { NoticePoller } from './ui/NoticePoller';
 import { PadNavLayer } from './ui/PadNavLayer';
@@ -30,6 +32,8 @@ import './ui/shell.css';
 // the tutorial step card (roadmap item 6). Its own file, LAST: `styles.css`/`shell.css` are one
 // large, actively-edited cascade and these rules are additive.
 import './ui/tutorial.css';
+// phones and tablets, after the shell it adjusts
+import './ui/phone.css';
 
 // The inline script in index.html already stamped data-theme for the first paint.
 // This re-stamps from the same key and, when the pref is 'system', arms the
@@ -38,6 +42,8 @@ initTheme();
 stampWinter();
 // before the first render: the app bar pads itself by the scroll track a screen lacks (`scrollbar.ts`)
 initScrollbarWidth();
+// a phone or tablet: keep Android's install offer and stop pinch zoom, both before React
+initTouchDevice();
 
 // Consent BEFORE the auction. index.html hardcodes the adsbygoogle tag so the
 // AdSense crawler finds it on every route, which means the tag is already parsing
@@ -149,9 +155,12 @@ function Root() {
   useBootVersion();
   const ready = bootReady;
   const closed = isClosed(site) && !shell.inMatch;
+  // a phone or tablet browser: save DSIM to the home screen first. Read off the address, so leaving a
+  // legal page for the app shows it (`shell` re-renders this on every route)
+  const save = useSaveNeeded();
   // the first answer is not in yet, on a build that starts closed: stay on the boot screen
   const asking = closed && gateWait && !site.loaded;
-  const showing = closed ? !asking : ready || bootFailed;
+  const showing = closed ? !asking : save || ready || bootFailed;
   useEffect(() => {
     if (showing) dismissBoot();
   }, [showing]);
@@ -159,6 +168,8 @@ function Root() {
     <StrictMode>
       {closed ? (
         asking ? null : <ClosedScreen />
+      ) : save ? (
+        <SaveScreen />
       ) : bootFailed ? (
         <StartFailed />
       ) : ready ? (
@@ -180,6 +191,7 @@ function Root() {
               would each have to remember to mount this. It renders through a portal to `body`, so
               its position here costs it nothing, and it polls nothing until a pad connects. */}
           <PadNavLayer />
+          <TurnScreen />
         </>
       ) : null}
       {/* the site status poll runs on BOTH sides of the gate: it is what reopens a closed screen */}
@@ -198,7 +210,7 @@ const mount = (): void => {
   mounted = true;
   createRoot(document.getElementById('root')!).render(<Root />);
 };
-if (BUILD_CLOSED) mount();
+if (BUILD_CLOSED || saveNeeded()) mount();
 void statusRead.then(() => {
   if (isClosed(getSiteState())) mount();
 });

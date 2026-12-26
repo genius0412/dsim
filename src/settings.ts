@@ -254,6 +254,7 @@ function cloneMobileLayout(l: GameSettings['mobileLayout']): GameSettings['mobil
     fling: { ...l.fling },
     bbNectar: { ...l.bbNectar },
     scale: l.scale,
+    ...(l.rightDrive ? { rightDrive: true } : {}),
   };
 }
 
@@ -761,6 +762,7 @@ export function coerceSettings(raw: unknown): GameSettings {
         // not dropped, the same treatment `fling` got for the same reason
         bbNectar: pos(ml.bbNectar, DEFAULT_MOBILE_LAYOUT.bbNectar),
         scale: typeof ml.scale === 'number' ? clamp(ml.scale, 0.7, 1.5) : 1,
+        ...(ml.rightDrive === true ? { rightDrive: true } : {}),
       };
     }
     out.bindings = mergeBindings(s.bindings);

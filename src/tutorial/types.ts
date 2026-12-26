@@ -42,6 +42,8 @@ export interface TutorialHintCtx {
    * on-screen joysticks.
    */
   touch: boolean;
+  /** on touch, the right thumb drives (`MobileLayout.rightDrive`) */
+  touchRight?: boolean;
 }
 
 /**

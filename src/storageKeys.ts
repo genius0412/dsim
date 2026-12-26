@@ -93,6 +93,8 @@ export const CHUNK_RELOAD_KEY = 'decodesim.chunkReload';
 export const ANALYTICS_KEY = 'decodesim.analytics';
 /** which games’ tutorials this device has finished, exited or turned down (comma-separated ids; legacy `1` = all) */
 export const TUTORIAL_SEEN_KEY = 'decodesim.tutorial.v1';
+/** a phone's first-time setup: `pending` until it is finished or skipped, then `done` */
+export const PHONE_SETUP_KEY = 'decodesim.phoneSetup.v1';
 /** the Chain Reaction "unofficial game" disclaimer has been dismissed */
 export const CHAIN_DISCLAIMER_KEY = 'decodesim.chainDisclaimer.v2';
 /** which in-app announcements have been read (the last 200 ids) */
@@ -413,6 +415,13 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     category: 'preference',
     purpose:
       'Which unlocked badges a corner notice has already told you about, as a list of the last 50 reward ids, so a reload does not tell you again.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
+    key: PHONE_SETUP_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose: 'Whether you have finished or skipped the first-time setup on this phone, so it is not shown again.',
     retention: 'Until you clear your browser data.',
   },
   {

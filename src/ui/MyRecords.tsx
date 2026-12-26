@@ -35,6 +35,8 @@ export interface MyRecordsNav {
   onBoard: (board: BoardKey) => void;
   /** Account, at the standing and messages that used to sit on this page */
   onStanding: () => void;
+  /** a phone's own page (`Records.tsx`): one-line rows, and the standing button under the tiles */
+  phone?: boolean;
 }
 
 /**
@@ -62,8 +64,8 @@ export function MyRecords(nav: MyRecordsNav) {
             This build has no sign-in, so your rating, records and match history aren’t saved. Solo practice and free drive still work.
           </div>
         </div>
-        <PracticeReplays signedIn={false} game={nav.game} onWatchLocal={nav.onWatchLocal} />
-        <LanReplays signedIn={false} game={nav.game} onWatchLocal={nav.onWatchLocal} />
+        <PracticeReplays signedIn={false} phone={nav.phone} game={nav.game} onWatchLocal={nav.onWatchLocal} />
+        <LanReplays signedIn={false} phone={nav.phone} game={nav.game} onWatchLocal={nav.onWatchLocal} />
       </>
     );
   }
@@ -103,8 +105,8 @@ function MyRecordsSignedIn({ nav }: { nav: MyRecordsNav }) {
           </div>
           {authOpen && <AuthPanel onClose={() => setAuthOpen(false)} />}
         </div>
-        <PracticeReplays signedIn={false} game={nav.game} onWatchLocal={nav.onWatchLocal} />
-        <LanReplays signedIn={false} game={nav.game} onWatchLocal={nav.onWatchLocal} />
+        <PracticeReplays signedIn={false} phone={nav.phone} game={nav.game} onWatchLocal={nav.onWatchLocal} />
+        <LanReplays signedIn={false} phone={nav.phone} game={nav.game} onWatchLocal={nav.onWatchLocal} />
       </>
     );
   }
@@ -118,8 +120,8 @@ function MyRecordsSignedIn({ nav }: { nav: MyRecordsNav }) {
             This build isn’t connected to a game server. Solo practice and free drive still work.
           </div>
         </div>
-        <PracticeReplays signedIn={false} game={nav.game} onWatchLocal={nav.onWatchLocal} />
-        <LanReplays signedIn={false} game={nav.game} onWatchLocal={nav.onWatchLocal} />
+        <PracticeReplays signedIn={false} phone={nav.phone} game={nav.game} onWatchLocal={nav.onWatchLocal} />
+        <LanReplays signedIn={false} phone={nav.phone} game={nav.game} onWatchLocal={nav.onWatchLocal} />
       </>
     );
   }
@@ -226,6 +228,12 @@ function MyRecordsBody({ nav, userId }: { nav: MyRecordsNav; userId: string }) {
     </>
   );
 
+  const standing = (
+    <button className={nav.phone ? 'ds-btn ph-wide' : 'ds-btn small ghost'} onClick={nav.onStanding}>
+      Standing and messages
+    </button>
+  );
+
   return (
     <>
       <div className="ds-panel">
@@ -251,9 +259,7 @@ function MyRecordsBody({ nav, userId }: { nav: MyRecordsNav; userId: string }) {
               ))}
             </select>
           )}
-          <button className="ds-btn small ghost" onClick={nav.onStanding}>
-            Standing and messages
-          </button>
+          {!nav.phone && standing}
         </div>
         {status === 'error' ? (
           <div className="ds-empty">
@@ -275,12 +281,13 @@ function MyRecordsBody({ nav, userId }: { nav: MyRecordsNav; userId: string }) {
             </div>
           </div>
         )}
+        {nav.phone && standing}
       </div>
 
       {type === 'practice' ? (
-        <PracticeReplays signedIn game={game} onWatchId={nav.onWatch} onWatchLocal={nav.onWatchLocal} head={head} />
+        <PracticeReplays signedIn phone={nav.phone} game={game} onWatchId={nav.onWatch} onWatchLocal={nav.onWatchLocal} head={head} />
       ) : type === 'lan' ? (
-        <LanReplays signedIn game={game} onWatchId={nav.onWatch} onWatchLocal={nav.onWatchLocal} head={head} />
+        <LanReplays signedIn phone={nav.phone} game={game} onWatchId={nav.onWatch} onWatchLocal={nav.onWatchLocal} head={head} />
       ) : (
         <MatchHistory
           fetchPage={fetchPage}
@@ -291,6 +298,8 @@ function MyRecordsBody({ nav, userId }: { nav: MyRecordsNav; userId: string }) {
           head={head}
           type={type}
           slim
+          phone={nav.phone}
+          userId={userId}
         />
       )}
     </>
