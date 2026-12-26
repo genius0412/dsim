@@ -1,5 +1,5 @@
 /**
- * WHAT A FLAT, A TOPSPIN OR A DEFLECTOR HEAD ADDS (`spec.sandbox.shot`), on every tier. A lazy chunk: only the
+ * WHAT A FLAT, A TOPSPIN OR A DEFLECTOR HEAD ADDS (`spec.sandbox.shot`); High dresses it (`renderKitShooter.ts`). A lazy chunk: only the
  * sandbox has these. `renderHeads.ts` calls it through `shotHeads()` (`renderLate.ts`), which this registers at
  * the bottom.
  */

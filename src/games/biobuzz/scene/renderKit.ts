@@ -1,10 +1,10 @@
 /**
  * WHAT ONLY A HIGH ROBOT DRAWS, and what a robot holds. High, Ultra and Extreme; a lazy chunk with
- * `renderKitChassis.ts`, `renderKitIntake.ts` and `renderKitShapes.ts`, which `renderRobots.ts` fetches for the
+ * `renderKitChassis.ts`, `renderKitIntake.ts`, `renderKitShooter.ts` and `renderKitShapes.ts`, which `renderRobots.ts` fetches for the
  * first High robot (`bbLoadKit`), so Low and Medium neither download nor draw any of it.
  *
- * It works on a finished group: it swaps the geometry of the intake's named meshes and adds a few merged ones.
- * The body, its panels and the launchers are the same on every tier (`renderBody.ts`, `renderHeads.ts`).
+ * It works on a finished group: it swaps the geometry of the intake's named meshes, hangs its own launcher heads on
+ * the plain ones' nodes and adds a few merged meshes. The body and its panels are the same on every tier.
  */
 import * as THREE from 'three';
 import type { RobotSpec } from '../../../types';

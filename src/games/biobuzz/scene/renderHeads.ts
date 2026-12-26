@@ -1,5 +1,6 @@
 /**
- * THE HOODED FLYWHEEL SHOOTER, on every tier: turret, fixed, POLLEN and NECTAR.
+ * THE HOODED FLYWHEEL SHOOTER: turret, fixed, POLLEN and NECTAR. Low and Medium draw it as it is here; High hangs
+ * its pocketed plates on the same nodes (`renderKitShooter.ts`).
  *
  * Every length the sim also knows is `config.ts`'s (`BbHeadDims`), and `bbMuzzleLocal` (`robot.ts`) is the
  * one function that turns an elevation into a release. Nothing here re-derives either.

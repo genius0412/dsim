@@ -273,7 +273,7 @@ export function closedBodyChecks(check: Check): void {
     let smalls = 0;
     for (const drivetrain of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const)
       for (const kind of ['turret', 'twinturret', 'fixed', 'dumper'] as const)
-        for (const [length, width, heightIn] of [[8, 8, 12], [8, 18, 14], [18, 8, 18]] as const)
+        for (const [length, width, heightIn] of [[8, 8, 12], [8, 18, 14], [18, 8, 18], [10, 10, 12], [11, 18, 12]] as const)
           for (const wheelMm of [30, 104, 250]) {
             smalls++;
             const tag = `${drivetrain} ${kind} ${length}x${width}x${heightIn} ${wheelMm} mm`;
@@ -295,7 +295,19 @@ export function closedBodyChecks(check: Check): void {
               small.push(`${tag}: ${String(e).slice(0, 80)}`);
             }
           }
-    check(`robot/body: every small sandbox robot is drawn, inside its own plan, its wheels in an arch, no bigger than asked and clear of each other (${smalls} builds)`, small.length === 0 && smalls === 180, say(small));
+    // a launcher on a robot too short for an upper body still stands ON something
+    const afloat: string[] = [];
+    let short = 0;
+    for (const kind of ['turret', 'twinturret', 'fixed', 'dumper'] as const)
+      for (let heightIn = 12; heightIn < 14; heightIn += 0.25) {
+        const spec = mk({ length: 14, width: 15, heightIn, sandbox: {}, bbMech: { launcher: { kind, mount: kind === 'turret' ? 'center' : 'back', mount2: 'front', hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper' } } });
+        const box = new THREE.Box3();
+        for (const p of body(spec, 'low')) box.expandByObject(p);
+        short++;
+        if (Math.abs(box.max.z - bbUpperDeckZ(spec)) > 0.02) afloat.push(`${kind} ${heightIn}: the body stops at ${box.max.z.toFixed(2)}, the launcher stands at ${bbUpperDeckZ(spec).toFixed(2)}`);
+      }
+    check(`robot/body: a launcher stands on the body at every sandbox height, never over it (${short} builds)`, afloat.length === 0 && short === 32, say(afloat));
+    check(`robot/body: every small sandbox robot is drawn, inside its own plan, its wheels in an arch, no bigger than asked and clear of each other (${smalls} builds)`, small.length === 0 && smalls === 300, say(small));
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }

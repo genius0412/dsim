@@ -3522,7 +3522,7 @@ function robotDetailChecks(check: Check): void {
       return Math.round(t);
     };
     // High's caps: a robot's triangles, its body and wheels' share, and the meshes and casters over Low's
-    const HIGH = { robot: 40_000, body: 12_500, meshes: 11, casters: 11, twin: 47_500 };
+    const HIGH = { robot: 40_000, body: 12_500, meshes: 11, casters: 2, twin: 47_500 };
     const lowBad: string[] = [];
     const highBad: string[] = [];
     const outline: string[] = [];

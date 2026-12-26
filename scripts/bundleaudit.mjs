@@ -791,7 +791,9 @@ const BASELINE = {
   // 2026-12-26: `bay` (29.71) -> `kit` (7.00), MEASURED on the build that closed the robot's body: the motors, hubs,
   // battery, feed, gears and High-only shooters are gone. What is left is High's broken edges, its intake
   // (`renderKitIntake.ts`), the panels' screws and the Box Tube's string. Lazy: Low and Medium never fetch it.
-  kit: { gzip: 7 * 1000 },
+  // 7.00 -> 19.70 the same day, MEASURED: the owner asked for the pocketed aluminium heads and intake plates back
+  // (`renderKitShooter.ts`, `renderKitIntake.ts`). `bay` with those in it was 29.71.
+  kit: { gzip: 19.7 * 1000 },
   // 2026-12-25: NEW, all four MEASURED on the build that split them out of `scene`.
   imported: { gzip: 8.07 * 1000 },
   preview: { gzip: 4.52 * 1000 },

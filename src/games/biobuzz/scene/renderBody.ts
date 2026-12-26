@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import { INTAKE_RAIL_T } from '../../../config';
 import type { RobotSpec } from '../../../types';
-import { BB_DECK_Z, bbHead, BB_INTAKE_ARM_INSET, BB_TURRET_RING_H, bbUpperBody } from '../config';
+import { BB_DECK_Z, bbBodyLift, bbHead, BB_INTAKE_ARM_INSET, BB_TURRET_RING_H, bbUpperBody } from '../config';
 import { bbIsTurreted, bbLauncherOf } from '../mechs';
 import { turretRadius } from '../mounts';
 import { bbBodyRun, bbChassisKeepOuts, bbMarkDeck, bbShapeKey } from '../parts';
@@ -247,22 +247,23 @@ export function bbRakes(spec: RobotSpec): [boolean, boolean] {
   ) as [boolean, boolean];
 }
 
-/** the shortest body whose lower panel has room for a full plate and its wheels: only the sandbox goes under it */
-const SIGN_LONG = 9.95;
+/** a body too short for a full plate and its wheels, that only the sandbox builds: under 10 in, or under 12 with a height
+ *  or a wheel no match allows */
+const small = (spec: RobotSpec): boolean => spec.length < (spec.sandbox?.wheelMm || (spec.heightIn ?? 18) < 14 ? 11.95 : 9.95);
 /** WHERE THE ROBOT SIGN IS. `high`: clear of the wheels, on the upper body where both its sides are flat and big
- *  enough; else it is between the wheels. `k` is its size: a full one (R401) on every robot a match allows, smaller on a sandbox body too
- *  short to carry one without hiding its wheels. */
+ *  enough; else it is between the wheels. `k` is its size: a full one (R401) on every robot a match
+ *  allows, smaller on a sandbox body too short to carry one without hiding its wheels. */
 export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number; high: boolean; k: number } {
   const { box: B, run: [f, r], tube } = bbBodyLayout(spec);
   // (between the wheels: what leaves 1.4 in of each arch beside it)
-  const low = { x: 0, y: spec.width / 2, z: 2.35, high: false, k: spec.length < SIGN_LONG ? (spec.length / 2 - 2.2) / (BB_SIGN_W / 2) : 1 };
+  const low = { x: 0, y: spec.width / 2, z: 2.35, high: false, k: small(spec) ? Math.min(1, (spec.length / 2 - 2.2) / (BB_SIGN_W / 2)) : 1 };
   // (or, where a short one's wheels are small, over them)
   const over = 2 * driveWheelScale(spec) * BB_WHEEL_PARTS.mecanum.r + ARCH_GAP + 0.15;
   const k0 = Math.min(0.6, (BB_DECK_Z - 0.1 - over) / BB_SIGN_H);
-  if (spec.length < SIGN_LONG && k0 >= 0.24) Object.assign(low, { z: (BB_DECK_Z - 0.1 + over) / 2, high: true, k: k0 });
+  if (small(spec) && k0 >= 0.24) Object.assign(low, { z: (BB_DECK_Z - 0.1 + over) / 2, high: true, k: k0 });
   if (!B || bbMouths(spec).some((m) => m.edge === 'left' || m.edge === 'right')) return low;
   const [v0, v1] = [BB_DECK_Z + BB_SPLIT_H, B.z1 - BB_SHOULDER];
-  for (const k of spec.length < SIGN_LONG ? [1, 0.85, 0.7, 0.58, 0.46, 0.38, 0.3, 0.24] : [1]) {
+  for (const k of small(spec) ? [1, 0.85, 0.7, 0.58, 0.46, 0.38, 0.3, 0.24] : [1]) {
     const [w, h] = [k * BB_SIGN_W, k * BB_SIGN_H];
     if (v1 - v0 < h + 0.28 * k) continue;
     // as near the middle as it fits: a short robot's front facets leave it more room further down
@@ -520,11 +521,26 @@ export function bbSideThroat(spec: RobotSpec): [number, number] | null {
   return B && [Math.min((B.x1 - B.x0) / 2 - 0.7, 5.2), Math.min(8.4, B.z1 - BB_BODY_TOP_T - 0.35)];
 }
 
+/** what lifts a launcher off the low deck on a robot too short to have an upper body (only the sandbox's: under
+ *  0.75 in of it, `bbUpperBody`): a step under each ring and foot */
+function riserParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
+  const t = bbBodyLift(spec);
+  if (t < 0.02) return [];
+  const bores = bbTopPlate(spec, detail).bores;
+  return bbChassisKeepOuts(spec).filter((k) => k.z0 < BB_DECK_Z + t + 0.05 && k.what !== 'turretHead' && /turret|dumper/i.test(k.what)).map((k) => {
+    const n = detail === 'low' ? 16 : 40;
+    const [hx, hy] = [1.6, 0.35];
+    const outline: BbPt[] = k.r !== undefined
+      ? Array.from({ length: n }, (_, i): BbPt => [k.cx + k.r! * Math.cos((2 * Math.PI * i) / n), k.cy + k.r! * Math.sin((2 * Math.PI * i) / n)])
+      : [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(([x, y]): BbPt => [k.cx + x, k.cy + y]);
+    return topPlateGeo({ outline, bores: k.r === undefined ? [] : bores.filter((b) => Math.hypot(...[0, 1].map((a) => b.reduce((q, p) => q + p[a], 0) / b.length - (a ? k.cy : k.cx))) < 0.5), z: BB_DECK_Z + t, t: t + 0.02 }, 0).translate(0, 0, BB_DECK_Z - 0.02);
+  });
+}
 /** THE UPPER BODY's panels, but the top one and what `markParts` draws */
 function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
   const lay = bbBodyLayout(spec);
   const B = lay.box;
-  if (!B) return [];
+  if (!B) return riserParts(spec, detail);
   const [f, r] = lay.run;
   const zb = BB_DECK_Z + BB_SPLIT_H;
   const zt = B.z1 - BB_SHOULDER;
