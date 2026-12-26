@@ -13,6 +13,7 @@ import { aiPlayChecks } from './aiplay';
 import { sponsorChecks } from './sponsor';
 import { renderChecks, robotClearanceChecks, robotOverlapChecks } from './render';
 import { tutorialChecks } from './tutorial';
+import { winterChecks } from './winterDecor';
 import { net3dChecks } from './net3d';
 import { autoChecks } from './autos';
 import { autoUiChecks } from './autosUi';
@@ -109,6 +110,8 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   // RENDER's two heaviest parts, lanes of their own so they run on other cores (2026-12-26)
   { name: 'OVERLAP', fn: robotOverlapChecks },
   { name: 'CLEARANCE', fn: robotClearanceChecks },
+  // the winter decor round the field (2026-12-26): where it stands, what it costs, that it is off here
+  { name: 'WINTER', fn: winterChecks },
   // the SEAM between the 3D solve and everything that carries it: room physics, the cap gate,
   // the wire codec, and the replay container (Day 2 lane C). See net3d.ts's header for why it
   // is its own lane and not more checks in SERVER.

@@ -108,6 +108,9 @@
  *                (`renderElementsGlb-*.js`), the shot path (`renderReticle-*.js`), the GPU timer
  *                (`renderGpuTimer-*.js`), the corner minimap (`renderMinimap-*.js`) and the decals' painter
  *                (`renderDecal-*.js`). Low fetches none of them but the last. Matched by FILENAME.
+ *   winter     — THE WINTER DECOR (2026-12-26): what stands round the 3D field (`renderWinter-*.js`) and the
+ *                dressing on a 2D board's backdrop (`winterBackdrop-*.js`), each fetched only while the
+ *                decor shows: December and January, unless the player turned it off. By FILENAME.
  *   hdri       — three's HDRLoader (`HDRLoader-*.js`, 2026-12-25), reached only through
  *                `renderEnvMaps.ts`'s `import()` the first time the HDRI environment is picked.
  *                Matched by FILENAME.
@@ -274,6 +277,7 @@ function routeFor(file, buf) {
   // What only some settings or robots draw, and the sandbox's heads, by FILENAME for the same reason (route table)
   if (/^(renderEnvMaps|RoomEnvironment|renderElementsGlb|renderReticle|renderGpuTimer|renderMinimap|renderDecal)-[^/]*\.js$/.test(base)) return 'extras';
   if (/^renderShotHeads-[^/]*\.js$/.test(base)) return 'shotheads';
+  if (/^(renderWinter|winterBackdrop)-[^/]*\.js$/.test(base)) return 'winter';
   // An imported robot, with the two small files it shares with the importer, and the garage's turntable,
   // by FILENAME for the same reason (see the route table)
   if (/^(renderImportedRobot|turretFace|finish)-[^/]*\.js$/.test(base)) return 'imported';
@@ -815,6 +819,9 @@ const BASELINE = {
   preview: { gzip: 4.52 * 1000 },
   shotheads: { gzip: 3.97 * 1000 },
   extras: { gzip: 5.86 * 1000 },
+  // 2026-12-26: NEW, MEASURED: the trees, lights, garland and snow round the 3D field (9.61) and the 2D
+  // backdrop's dressing (1.72). Neither is fetched outside the season or with the decor off.
+  winter: { gzip: 11.4 * 1000 },
   // 2026-12-25: NEW, MEASURED on the build that split it out of `scene` (which went 249.19 -> 247.84).
   hdri: { gzip: 1.61 * 1000 },
   // 2026-11-02: NEW. `renderXR-*.js`, the WebXR driver station (PR #119), measured on the build that

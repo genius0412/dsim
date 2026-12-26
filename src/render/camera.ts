@@ -22,6 +22,8 @@ export class Camera {
   viewAngle = 0;
   cx = 0; // screen center the field is drawn about (CSS px)
   cy = 0;
+  /** the HUD sits in the side gutters here (touch, or a short screen), so nothing else may */
+  compact = false;
 
   configure(canvas: HTMLCanvasElement, alliance: Alliance, bounds: FieldBounds = DECODE_BOUNDS): void {
     this.dpr = window.devicePixelRatio || 1;
@@ -53,6 +55,7 @@ export class Camera {
     // band matching the compact scorebar. This hands the map its top/vertical space back.
     // Kept in sync with the CSS media condition in styles.css.
     const compact = coarse || this.h < 520;
+    this.compact = compact;
     // LANDSCAPE on a phone is height-starved and gutter-rich: the field is square,
     // so fitting it to the height leaves ~250px of dead space on each side. The HUD
     // moves into those gutters (see the landscape block in styles.css) and the field
