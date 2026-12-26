@@ -81,7 +81,7 @@ export function ModeSelect({
   onCompetitions?: () => void;
   /** host or join a game on this network (docs/lan-selfhost.md) */
   onLan: () => void;
-  /** open the Solo setup popup: Match setup and Practice setup (App renders it) */
+  /** open the Setup popup: Match setup, Practice setup, Autonomous (App renders it) */
   onSetup: () => void;
   /** a multiplayer game this browser is mid-way through (offer to rejoin it), or null */
   activeGame: { kind: 'ranked' | 'custom' | 'record' } | null;
@@ -266,7 +266,7 @@ export function ModeSelect({
             <div className="ds-play-head">
               <h2 className="ds-panel-title">Solo</h2>
               <button className="ds-btn small" onClick={onSetup}>
-                Match setup
+                Setup
               </button>
             </div>
             <div className="ds-play-tiles">

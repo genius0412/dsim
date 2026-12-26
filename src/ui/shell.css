@@ -11923,8 +11923,8 @@ input.admin-months {
   box-shadow: none;
   padding: 0;
 }
-/* SOLO SETUP (App's popup over Play, 2026-11-01): Match setup and Practice setup. The dialog is the
-   card, so theirs are flattened into it, the same rule as a console page's above */
+/* SETUP (App's popup over Play, 2026-11-01): its tabs' card. The dialog is the
+   card, so this one is flattened into it, the same rule as a console page's above */
 .ds-solosetup {
   display: flex;
   flex-direction: column;
@@ -11935,9 +11935,17 @@ input.admin-months {
   background: none;
   box-shadow: none;
 }
-.ds-solosetup > .ds-panel > .ds-panel-h,
 .ds-solosetup > .ds-panel > .ds-panel-body {
   padding-inline: 0;
+}
+/* three tabs on one row down to a 375px phone: they share the width instead of padding it */
+.ds-solosetup > .ds-panel > .ds-tabs {
+  margin-top: 0;
+  gap: 0;
+}
+.ds-solosetup > .ds-panel > .ds-tabs > .ds-tab {
+  flex: 1 1 auto;
+  padding-inline: var(--ds-s-1);
 }
 .ds-solosetup .ds-startpos-stage {
   margin-inline: auto;

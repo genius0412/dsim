@@ -20349,9 +20349,9 @@ const recordDrive: CommandSource = (tick) => {
   check('play: every mode is on Play at once, with no Solo / Multiplayer list that replaces the column',
     !ms.includes('setSide') && !ms.includes('← Back') && !ms.includes('<SoloSetup') &&
       ["'Solo practice'", "'Free drive'", "'Solo record'", 'Ranked', "'New room'", "'Browse rooms'"].every((l) => ms.includes(l)));
-  check('play: Match setup and Practice setup are the Solo setup popup, opened from the Solo group',
-    ms.includes('onClick={onSetup}') && appSrc.includes('onSetup={() => setSoloSetupOpen(true)}') &&
-      /<OverlayDialog title="Solo setup"[\s\S]{0,400}?part="match"[\s\S]{0,200}?part="practice"/.test(appSrc));
+  check('play: the Setup popup opens on Match setup from the Solo group',
+    ms.includes('onClick={onSetup}') && appSrc.includes("onSetup={() => setSetupTab('match')}") &&
+      /<OverlayDialog title="Setup"[\s\S]{0,300}?part=\{setupTab\} onPart=\{setSetupTab\}/.test(appSrc));
   // THE ROBOT (owner, 2026-11-01: "The robot configure menu feels like it should be in configure and i
   // should NOT have to scroll an extreme amount in thr play menu to get to 'new robot'")
   {
@@ -20363,8 +20363,8 @@ const recordDrive: CommandSource = (tick) => {
     check('play: the build on keeps its card when another is picked (a kept edit, a kept preset build: the row never shifts)',
       /const keptEdits = new Map<string, RobotSpec>\(\);/.test(menuSrc) && /const keptPresets = new Map<string, RobotSpec>\(\);/.test(menuSrc) &&
         row.includes('unsaved\n') && !row.includes('{current &&'));
-    check('play: the robot panel says Edit beside New robot and Import, and the Solo group’s button says Match setup',
-      /<button className="ds-btn small" onClick=\{onEditRobot\}>\s*Edit\s*<\/button>/.test(ms) && /onClick=\{onSetup\}>\s*Match setup\s*</.test(ms));
+    check('play: the robot panel says Edit beside New robot and Import, and the Solo group’s button says Setup',
+      /<button className="ds-btn small" onClick=\{onEditRobot\}>\s*Edit\s*<\/button>/.test(ms) && /onClick=\{onSetup\}>\s*Setup\s*</.test(ms));
     const cfgSrc = readFileSync('src/ui/Configure.tsx', 'utf8');
     check('configure: Robot is the first section, in the sub-nav, and what a bare /configure opens',
       cfgSrc.includes("export const CONFIGURE_SECTIONS = ['robot', ") && !cfgSrc.includes("if (section === 'robot') {") && cfgSrc.includes("section === 'robot' && <Menu") &&
@@ -50669,8 +50669,10 @@ function fxImportFixed(): RobotSpec {
   );
   const solo = readFileSync('src/ui/SoloSetup.tsx', 'utf8');
   check(
-    'T1: Match setup draws the Autonomous section (panel or sentence) only when autosMentioned()',
-    /moduleFor\(settings\.game\)\.zenithAutos &&\s*autosMentioned\(\) &&\s*\(ZENITH_AVAILABLE \?/.test(solo),
+    'T1: Setup offers the Autonomous tab (panel or sentence) only when autosMentioned()',
+    /const hasAuto = !!moduleFor\(settings\.game\)\.zenithAutos && autosMentioned\(\);/.test(solo) &&
+      /part === 'auto' && !hasAuto \? 'match' : part/.test(solo) && /\.\.\.\(hasAuto \? \(\['auto'\] as const\)/.test(solo) &&
+      /tab === 'auto' &&\s*\(ZENITH_AVAILABLE \?/.test(solo),
   );
   check(
     'T1: the room roster’s AUTO chip goes through autosMentioned()',

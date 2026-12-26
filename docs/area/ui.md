@@ -334,10 +334,12 @@ that season has none) — then the bind panels —
   the on-screen pad keeps the hold wording.
 - **MATCH SETUP AND PRACTICE SETUP (`SoloSetup.tsx`) ARE NOT CONFIGURE SECTIONS**
   (owner, 2026-10-12). Solo practice used to open one setup screen with a sticky start bar; it now
-  STARTS straight away (behind `guardStart`). Since 2026-11-01 the two cards are Play's **Solo setup
-  popup** (the Solo group's Match setup button; App's `soloSetupOpen`, an `OverlayDialog page` with Done and
-  Start solo practice), not its right column (see THE MENU STAGE below); `/match-setup`, `/practice-setup`, `/solo-setup` and
-  `/configure/match` all land on `/modes`. `part` picks the card. Match setup: alliance, start position, the Zenith autonomous routine (its order, library then buttons then preview, is what keeps it reachable in the scrolling column: `docs/area/autos.md`, "The Autonomous panel").
+  STARTS straight away (behind `guardStart`). They live in Play's **Setup
+  popup** (the Solo group's Setup button; App's `setupTab`,
+  an `OverlayDialog page` with Done and Start solo practice) as tabs, Match setup | Practice setup |
+  Autonomous (the last only where the game plays autos), one showing at a time, opening on Match setup;
+  not Play's right column (see THE MENU STAGE below); `/match-setup`, `/practice-setup`, `/solo-setup` and
+  `/configure/match` all land on `/modes`. Match setup: alliance and start position. Autonomous: the Zenith autos (`docs/area/autos.md`, "The Autonomous panel").
   Practice setup: Practice physics (only where the game offers 3D) and the three other robots —
   Partner / Opponent 1 / Opponent 2, each None · Dummy · AI (AI only where the game registers a
   `BotDriver`) with its own difficulty row, which is always rendered and DISABLED unless the seat is AI
@@ -650,13 +652,13 @@ rulings below are theirs, not defaults.
 - ⚠️ **PLAY'S RIGHT COLUMN IS EVERY MODE, ONE CLICK AWAY** (owner, 2026-11-01: "VERY, VERY awkward to
   navigate the tiny panel on the play page. The current main's navigation is 1000% easier"). ONE card
   (`.ds-play-modes`), two labelled groups the way main's "Pick a mode" page lays them out: **Solo**
-  (Solo practice, Free drive, Solo record, a Match setup button; the one-line summary under them, "Red
+  (Solo practice, Free drive, Solo record, a Setup button; the one-line summary under them, "Red
   alliance · 2 other robots", is GONE: owner, 2026-11-02, "I dont know why this is here") and
   **Multiplayer** (Ranked, Duo record, New room, Browse rooms, Competitions, LAN), two
   tiles across (`.ds-play-tiles`; an odd count gives the first tile the whole row). It used to be
   Match setup and Practice setup scrolling in a 420px column with Solo and Multiplayer pinned under
   them, each REPLACING the column with its list and a Back: two clicks and a scroll to any mode, in a
-  column that showed a card and a half at 1366x768. The setup cards are the Solo setup popup (above).
+  column that showed a card and a half at 1366x768. The setup cards are the Setup popup (above).
   One card, not one per group: the second head and padding scrolled the column at a 1366x768 laptop's
   657px viewport.
 - **The camera frames what the page leaves free**: `insetsFor` reads `.ds-setup-view` (Play) and the
@@ -711,7 +713,7 @@ rulings below are theirs, not defaults.
 - ⚠️ **EVERY WINDOW SHAPE IS COMPOSED, NOT ONLY FITTED** (owner, 2026-11-01: "Aesthetics matter. Do the
   placements MAKE SENSE AND LOOK GOOD? For ALL dimensions, even ultrawide or super thin?"). Swept
   offscreen at 24 shapes (5120x1440 and 3440x1440 down to a 280px folding phone, landscape phones,
-  portrait tablets) over Home, Play, Solo setup, Configure, Controls, Records and DECODE's 2D stage
+  portrait tablets) over Home, Play, Setup, Configure, Controls, Records and DECODE's 2D stage
   (`scratch/aesthetic/` in the alpha-ux worktree has the sweep). What it changed:
   - **A 2560px BAND** (`--ds-wide-max`): past it the bar's items, Play, the shell's body, the footer
     and Home's column (`--home-inset`) keep to a centred band, and the 3D field frames inside it
