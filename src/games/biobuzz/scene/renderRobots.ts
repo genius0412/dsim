@@ -1837,7 +1837,7 @@ export function buildIntake(
     }
 
     // ── SIDE ROLLERS: an upright compliant wheel at each end of the mouth, hung under a plate bolted to
-    // the arm, on the shaft of its own flat motor. Nothing is under it, beside it or in front of it
+    // the arm on a plain spindle. Nothing is under it, beside it or in front of it
     // (owner, 2026-09-21: "It cant be covered fully because it needs to actually touch the balls").
     // They ride on the stage, so they fold up with it
     if (L.side) {
@@ -1853,10 +1853,10 @@ export function buildIntake(
         s.closePath();
         return new THREE.ExtrudeGeometry(s, { depth: BB_SIDE_ROLLER_PLATE_T, bevelEnabled: false }).translate(-L.px, 0, zp - L.pz);
       }), alu, 'alu', stage).name = `robot:sideroller:mount:${m.edge}`;
-      add(`motors${at}`, () => [1, -1].flatMap((q, i) => [
-        roundBar(BB_SIDE_ROLLER_BOSS_R - 0.05, zp - z1 - BB_ROLLER_CLEAR, 10, wheelX, q * wheelV[i], (zp + z1 + BB_ROLLER_CLEAR) / 2, true),
+      add(`spindles${at}`, () => [1, -1].flatMap((q, i) => [
+        roundBar(BB_SIDE_ROLLER_BOSS_R - 0.25, zp - z1 - BB_ROLLER_CLEAR, 10, wheelX, q * wheelV[i], (zp + z1 + BB_ROLLER_CLEAR) / 2, true),
         roundBar(0.2, 0.3, 6, wheelX, q * wheelV[i], z1, true),
-      ].map((b) => b.translate(-L.px, 0, -L.pz))), solidMat(MOTOR, 0.55, 0.3), 'dark', stage).name = `robot:sideroller:motor:${m.edge}`;
+      ].map((b) => b.translate(-L.px, 0, -L.pz))), alu, 'alu', stage).name = `robot:sideroller:spindle:${m.edge}`;
       for (const q of [1, -1] as const) {
         const wheel = new THREE.Group();
         wheel.name = `robot:sideroller:${m.edge}:${q === 1 ? 'l' : 'r'}`;

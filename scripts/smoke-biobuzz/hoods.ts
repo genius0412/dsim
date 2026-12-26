@@ -28,7 +28,7 @@ const GUIDE: Record<SandboxShot, RegExp> = {
   backspin: /^bb-turret-(hood|guide|throat)$/,
   flat: /^bb-(turret-(guide|throat)|shot-roller)$/,
   topspin: /^bb-shot-guide$/,
-  deflector: /^bb-defl-(plate|rib)$/,
+  deflector: /^bb-defl-(plate|rib|chute)$/,
 };
 /** how far an element may be off the guide, or into it; the biggest change from one place to the next */
 const LIMIT = {
@@ -226,7 +226,7 @@ export function hoodChecks(check: Check): void {
                 most.box = [Math.max(most.box[0], open / all), Math.max(most.box[1], out / rim)];
                 for (const s of [1, -1]) {
                   const arm = round(/^bb-shot-arm$/, w.x, w.z, s, 0.5);
-                  const root = round(/^bb-shot-arm$/, 0, 0, s, 1);
+                  const root = round(/^bb-shot-arm$/, 0, 0, s, 0.6);
                   const side = round(/^bb-turret-side-plate$/, 0, 0, s, 1.05);
                   const [a, b] = [ends(/^bb-shot-hub$/, w.x, w.z, s), ends(/^bb-(shot-hub|turret-shaft)$/, 0, 0, s)];
                   if (arm.ways < 12 || a < arm.y1) bad.axle.push(`${label}: its axle reaches ${a.toFixed(2)}, the plate ${arm.y1.toFixed(2)}, ${arm.ways}/12 round it`);

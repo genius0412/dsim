@@ -194,7 +194,7 @@ function topspin(axle: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: Hea
   for (const s of [1, -1] as const) part(axle, 'bb-turret-side-plate', plateMat(), 'alu', () => [polyPlate(eased(bbTiltPlate(H, -3.9, BB_SIDE_PLATE_FRONT_X, true)), BB_SHOOTER_PLATE_T, c)]).position.y = s > 0 ? H.plateGap / 2 + BB_SHOOTER_PLATE_T : -H.plateGap / 2;
   part(axle, 'bb-turret-brace', plateMat(), 'alu', () => BB_TURRET_BRACES.slice(0, motors > 1 ? 1 : 3).map((s) => crossBar(BB_TURRET_BRACE_R, -H.tieSpan / 2, H.tieSpan / 2, Math.cos(s.th) * s.r, Math.sin(s.th) * s.r, n)), `${motors}`);
   part(axle, 'bb-turret-shaft', solidMat(ALU, 0.3, 0.7), 'steel', () => [crossBar(0.24, -H.tieSpan / 2, H.tieSpan / 2, 0, 0, n)]);
-  part(axle, 'bb-shot-guide', darkMat(), 'dark', () => [polyPlate([...bbNose(H, detail === 'low' ? 10 : 20)].reverse(), wide, 0).translate(0, wide / 2, 0)]);
+  part(axle, 'bb-shot-guide', darkMat(), 'dark', () => [polyPlate([...bbNose(H, detail === 'low' ? 16 : 20)].reverse(), wide, 0).translate(0, wide / 2, 0)]);
   part(axle, 'bb-turret-throat', darkMat(), 'dark', () => [
     polyPlate([...bbBackWall(H, null, 0)].reverse(), BB_BACK_WALL.in * H.elemR * 2, 0).translate(0, BB_BACK_WALL.in * H.elemR, 0),
     ...([1, -1] as const).map((s) => polyPlate([...bbBackWall(H, BB_BACK_WALL.horn, 5)].reverse(), horn, 0).translate(0, s > 0 ? wide / 2 : horn - wide / 2, 0)),

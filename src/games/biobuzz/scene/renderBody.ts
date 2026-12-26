@@ -182,8 +182,8 @@ const SPLIT_IN = 0.05;
 const ARCH_GAP = 0.2;
 const ARCH_LIP = 0.13;
 const ARCH_DEEP = 0.5;
-/** how deep a turret's bore is drawn */
-const WELL = 0.9;
+/** how deep a turret's bore is drawn (less on a low body, whose intake wheels turn just under it) */
+const WELL = 0.5;
 
 export const bodyKey = (spec: RobotSpec): string => (spec.imported ? bbSpecKey(spec) : bbShapeKey(spec));
 
@@ -597,9 +597,9 @@ function darkParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
       const dir: BbPt = m.edge === 'front' ? [1, 0] : m.edge === 'back' ? [-1, 0] : m.edge === 'left' ? [0, 1] : [0, -1];
       if (dir[0]) {
         const e = dir[0] > 0 ? B.x1 : -B.x0;
-        scoop(dir, [0, 0], curve(e - 0.5, pan + 0.03, B.z1 - 0.4, n), lay.wall);
+        scoop(dir, [0, 0], curve(e - 0.6, pan + 0.03, B.z1 - 0.4, n), lay.wall);
         // ...and what it hangs from, behind the body's front panel
-        scoop([-dir[0], 0], [0, 0], [[0.2 - e, BB_DECK_Z + 0.05], [0.2 - e, B.z1 - 0.3]], lay.wall);
+        scoop([-dir[0], 0], [0, 0], [[0.35 - e, BB_DECK_Z + 0.05], [0.35 - e, B.z1 - 0.3]], lay.wall);
       } else {
         const [half, top] = bbSideThroat(spec)!;
         const cx = (B.x0 + B.x1) / 2;
@@ -617,7 +617,7 @@ function darkParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
       }
     }
   if (B) for (const b of bbTopPlate(spec, detail).bores) {
-    const [z, d] = [B.z1 - 0.02, Math.min(WELL, B.z1 - BB_DECK_Z)];
+    const [z, d] = [B.z1 - 0.02, Math.max(0.1, Math.min(WELL, B.z1 - 7))];
     const tris: P3[] = [];
     const c: BbPt = [b.reduce((s, p) => s + p[0], 0) / b.length, b.reduce((s, p) => s + p[1], 0) / b.length];
     b.forEach((p, i) => {
