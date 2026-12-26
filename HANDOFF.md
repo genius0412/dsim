@@ -11,7 +11,7 @@
 
 # HANDOFF: 2026-12-26 (faster tests, robots, results screen, sandbox limits, Zenith)
 
-**State: on `alpha`, green. The alpha server runs `dsim-alpha:8bcc0e26` (`SIM_PATCH` 19); everything since is client only.** Nothing on `main`. The production release waits for the owner's go-ahead and start time.
+**State: on `alpha`, green. The alpha server runs `dsim-alpha:0445f342` (`SIM_PATCH` 20).** Nothing on `main`. The production release waits for the owner's go-ahead and start time.
 
 - **Alpha's site** did not build from 36aa16fb to 505a7614 because `ZENITH_VENDOR_TOKEN` had expired. The owner replaced it on 2026-12-26 and 505a7614 built. Not confirmed: that Vercel's Production scope has the new one too, which the release needs. `docs/deploy.md`.
 - **`npm run test:changed`** runs only smoke blocks and BIOBUZZ lanes whose inputs changed since they last passed. Inputs are observed (import graph plus every file read), not a path map: many blocks read `src/ui`, `server` and `fly.toml` as text, so skipping the sim suite after a UI change could miss real failures. Rules and the known limit are in the header of `scripts/testcache.mjs`. Store: `dsim-test-cache.json` in git's common directory; deleting it is safe.
