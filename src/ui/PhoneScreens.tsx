@@ -56,50 +56,57 @@ export function SaveScreen() {
   const os = deviceOs();
   const [steps, setSteps] = useState(false);
   const embedded = os !== null && inAppBrowser(os, navigator.userAgent);
-  const open = <Step>{os === 'android' && !steps && !embedded ? 'Then open DSIM from your home screen' : 'Open DSIM from your home screen'}</Step>;
+  const button = os === 'android' && !embedded && !steps;
   return (
     <main className="ph-save" aria-labelledby="ph-save-title">
-      <div className="ph-save-in">
-        <img className="ph-app" src={ICON} alt="" />
-        <h1 id="ph-save-title" className="ph-title">
-          Add DSIM to your home screen
-        </h1>
-        <p className="ph-sub">Matches need the full screen, so DSIM plays from your home screen.</p>
-        {os === 'android' && !embedded && (
-          <button className="ds-btn primary ph-btn" onClick={() => void askToInstall().then((asked) => setSteps(!asked))}>
-            Add to home screen
-          </button>
-        )}
-        <ol className="ds-panel ph-steps">
-          {embedded && (
-            <Step icon={BROWSER} note="Look for “Open in browser” in this app’s menu">
-              Open this page in {os === 'ios' ? 'Safari' : 'Chrome'}
-            </Step>
-          )}
-          {os === 'ios' && (
+      <div className="ph-page">
+        <div className="ph-head">
+          <img className="ph-app" src={ICON} alt="" />
+          <h1 id="ph-save-title" className="ph-title">
+            Add DSIM to your home screen
+          </h1>
+          <p className="ph-sub">Matches need the full screen, so DSIM plays from your home screen.</p>
+        </div>
+        <div className="ph-do">
+          {button ? (
             <>
-              <Step icon={SHARE} note="It may be under the ••• button">
-                Tap Share
-              </Step>
-              <Step icon={PLUS} note="Scroll down if you don’t see it">
-                Tap Add to Home Screen
-              </Step>
+              <button className="ds-btn primary ph-btn" onClick={() => void askToInstall().then((asked) => setSteps(!asked))}>
+                Add to home screen
+              </button>
+              <p className="ph-note">Then open DSIM from your home screen.</p>
             </>
+          ) : (
+            <ol className="ds-panel ph-steps">
+              {embedded && (
+                <Step icon={BROWSER} note="Look for “Open in browser” in this app’s menu">
+                  Open this page in {os === 'ios' ? 'Safari' : 'Chrome'}
+                </Step>
+              )}
+              {os === 'ios' ? (
+                <>
+                  <Step icon={SHARE} note="It may be under the ••• button">
+                    Tap Share
+                  </Step>
+                  <Step icon={PLUS} note="Scroll down if you don’t see it">
+                    Tap Add to Home Screen
+                  </Step>
+                </>
+              ) : (
+                <>
+                  <Step icon={MENU}>Open the browser’s menu</Step>
+                  <Step icon={PLUS} note="It may say Install app">
+                    Tap Add to home screen
+                  </Step>
+                </>
+              )}
+              <Step>Open DSIM from your home screen</Step>
+            </ol>
           )}
-          {os === 'android' && (steps || embedded) && (
-            <>
-              <Step icon={MENU}>Open the browser’s menu</Step>
-              <Step icon={PLUS} note="It may say Install app">
-                Tap Add to home screen
-              </Step>
-            </>
-          )}
-          {open}
-        </ol>
-        <p className="ph-legal">
-          <a href="/privacy">Privacy</a>
-          <a href="/terms">Terms</a>
-        </p>
+          <p className="ph-legal">
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+          </p>
+        </div>
       </div>
     </main>
   );
@@ -108,7 +115,7 @@ export function SaveScreen() {
 function TurnPicture({ to }: { to: Exclude<Turn, null> }) {
   const side = to === 'sideways';
   return (
-    <svg className="ph-turn-pic" viewBox="0 0 200 200" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className="ph-turn-pic" viewBox="14 30 172 136" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {side ? <rect className="from" x="72" y="42" width="56" height="112" rx="10" /> : <rect className="from" x="38" y="70" width="124" height="60" rx="10" />}
       {side ? <rect className="to" x="38" y="70" width="124" height="60" rx="10" /> : <rect className="to" x="69" y="38" width="62" height="124" rx="10" />}
       <path className="arrow" d="M150 34a82 82 0 0 1 30 40M181 56l-1 18-17-5" />
@@ -132,24 +139,30 @@ export function TurnScreen() {
   const thing = phone ? 'phone' : 'tablet';
   return (
     <div className="ph-turn" role="alertdialog" aria-modal="true" aria-labelledby="ph-turn-title" aria-describedby="ph-turn-sub">
-      <TurnPicture to={turn} />
-      <div className="ph-turn-text">
-        <h2 id="ph-turn-title" className="ph-title">
-          Turn your {thing} {turn}
-        </h2>
-        <p id="ph-turn-sub" className="ph-sub">
-          {turn === 'upright'
-            ? 'Menus are made for holding your phone upright.'
-            : screen === 'modes'
-              ? 'Play opens as soon as you turn it.'
-              : 'Matches are played sideways.'}
-        </p>
-        <p className="ph-sub ph-lock">Not turning? Switch off your {thing}’s rotation lock.</p>
-        {screen === 'modes' && (
-          <button className="ds-btn ph-btn" onClick={goHome}>
-            Back to Home
-          </button>
-        )}
+      <div className="ph-page">
+        <div className="ph-head">
+          <TurnPicture to={turn} />
+          <div className="ph-words">
+            <h2 id="ph-turn-title" className="ph-title">
+              Turn your {thing} {turn}
+            </h2>
+            <p id="ph-turn-sub" className="ph-sub">
+              {turn === 'upright'
+                ? 'Menus are made for holding your phone upright.'
+                : screen === 'modes'
+                  ? 'Play opens as soon as you turn it.'
+                  : 'Matches are played sideways.'}
+            </p>
+          </div>
+        </div>
+        <div className="ph-do">
+          <p className="ph-note">Not turning? Switch off your {thing}’s rotation lock.</p>
+          {screen === 'modes' && (
+            <button className="ds-btn ph-btn" onClick={goHome}>
+              Back to Home
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

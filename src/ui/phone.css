@@ -33,37 +33,55 @@
   justify-content: center;
 }
 
-/* the page does not scroll (`body` is overflow hidden), so this does: a phone held sideways is short */
-.ph-save {
+/* THE PAGE: what it says in the middle of the open space, what to press at the bottom by the thumbs.
+   `body` does not scroll, so the save screen does it itself on a very short phone. */
+.ph-save,
+.ph-turn {
   box-sizing: border-box;
-  height: 100vh;
-  height: 100dvh;
-  overflow-y: auto;
-  display: flex;
   padding: calc(var(--ds-s-3) + env(safe-area-inset-top)) calc(var(--ds-s-3) + env(safe-area-inset-right))
     calc(var(--ds-s-3) + env(safe-area-inset-bottom)) calc(var(--ds-s-3) + env(safe-area-inset-left));
   background: var(--ds-bg);
   color: var(--ds-ink);
   font-family: var(--ds-font-ui);
 }
-.ph-save-in {
-  width: min(440px, 100%);
-  margin: var(--ds-s-6) auto auto;
+.ph-save {
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+}
+.ph-page {
+  min-height: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-5);
+}
+.ph-head {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-s-4);
+}
+.ph-words {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-do {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--ds-s-3);
 }
-/* a tablet, either way up: centred. A phone held sideways: no room to spare on top */
-@media (min-width: 600px) and (min-height: 600px) {
-  .ph-save-in {
-    margin: auto;
-  }
-}
-@media (max-height: 500px) {
-  .ph-save-in {
-    margin-top: 0;
-  }
+.ph-note {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  line-height: var(--ds-lh-prose);
+  text-align: center;
 }
 .ph-app {
   width: 88px;
@@ -131,33 +149,56 @@
   position: fixed;
   inset: 0;
   z-index: 3000;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--ds-s-3);
-  padding: calc(var(--ds-s-3) + env(safe-area-inset-top)) calc(var(--ds-s-3) + env(safe-area-inset-right))
-    calc(var(--ds-s-3) + env(safe-area-inset-bottom)) calc(var(--ds-s-3) + env(safe-area-inset-left));
-  background: var(--ds-bg);
-  color: var(--ds-ink);
-  font-family: var(--ds-font-ui);
   touch-action: none;
 }
-.ph-turn-text {
-  width: min(440px, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-s-3);
-}
-.ph-lock {
-  font-size: var(--ds-t-md);
+/* `min-height: 100%` has no height to read inside a fixed box on older Safari */
+.ph-turn .ph-page {
+  height: 100%;
 }
 .ph-turn-pic {
   flex: none;
-  width: 200px;
-  max-height: 45vh;
+  width: 220px;
+  margin-bottom: var(--ds-s-4);
 }
+
+/* A TABLET: one group in the middle, since its bottom edge is a long way from the words */
+@media (min-width: 600px) and (min-height: 600px) {
+  .ph-page {
+    justify-content: center;
+    gap: var(--ds-s-6);
+  }
+  .ph-head {
+    flex: none;
+  }
+}
+
+/* A PHONE HELD SIDEWAYS: two columns, so nothing is below the fold */
+@media (orientation: landscape) and (max-height: 500px) {
+  .ph-page {
+    max-width: 760px;
+  }
+  .ph-save .ph-page {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--ds-s-6);
+  }
+  .ph-save .ph-head,
+  .ph-save .ph-do {
+    flex: 1 1 0;
+  }
+  .ph-turn .ph-head {
+    flex-direction: row;
+    gap: var(--ds-s-7);
+  }
+  .ph-turn .ph-title,
+  .ph-turn .ph-sub {
+    text-align: left;
+  }
+  .ph-turn-pic {
+    margin-bottom: 0;
+  }
+}
+
 .ph-turn-pic .from {
   stroke: var(--ds-mut);
   stroke-width: 3;
