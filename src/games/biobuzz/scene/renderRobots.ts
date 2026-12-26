@@ -31,7 +31,8 @@ import {
   STAGE2_R,
   stageFloat,
   hingeAt,
-  linkAt,
+  stagePose,
+  stowAt,
   LINK_HUB_R,
   Y_LINK,
   Y_ARM,
@@ -109,7 +110,7 @@ import {
   BB_FRONT_INK,
   bbMarkDeck,
   } from '../parts';
-import { bbIntakeStowed, bbFixedPitch, bbFlowerInReach, bbMouths, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
+import { bbIntakeStowed, bbFixedPitch, bbFlowerInReach, bbHoodTravel, bbMouths, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
 import { bbSideRollerOffsets } from '../importMech';
 import { bbSpecKey } from '../specKey';
 import { loadOptionalChunk } from '../../../optionalChunks';
@@ -371,6 +372,16 @@ export function plainRing(rIn: number, rOut: number, h: number, seg: number): TH
   shape.holes.push(bore);
   return new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: seg });
 }
+/** the same with no underside, for one that lies flat on a panel */
+export function lidRing(rIn: number, rOut: number, h: number, seg: number): THREE.BufferGeometry {
+  const g = plainRing(rIn, rOut, h, seg);
+  const [p, idx] = [g.getAttribute('position'), [] as number[]];
+  for (let i = 0; i < p.count; i += 3) if (Math.max(p.getZ(i), p.getZ(i + 1), p.getZ(i + 2)) > 1e-6) idx.push(i, i + 1, i + 2);
+  g.setIndex(idx);
+  const out = g.toNonIndexed();
+  g.dispose();
+  return out;
+}
 /** a bored ring with its top edges broken (`brokenRing`): High only */
 function chamferRing(rIn: number, rOut: number, h: number, c: number, seg: number): THREE.BufferGeometry {
   return KIT!.brokenRing(rIn, rOut, h, c, seg);
@@ -447,6 +458,8 @@ function framePart(key: string, build: () => THREE.BufferGeometry[]): THREE.Buff
   // its bare rim, a swerve pod as one fork plate. It has cost two rounds of owner feedback, both
   // times on a build whose whole point was the piece that vanished. Normalizing here makes the
   // mistake unmakeable instead of leaving each caller to remember.
+  // (a part a build has none of is an empty one: `mergeGeometries` throws at an empty list)
+  if (!built.length) built.push(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)).setAttribute('normal', new THREE.Float32BufferAttribute([], 3)));
   const parts = built.map((p) => (p.index ? p.toNonIndexed() : p));
   const merged = mergeGeometries(parts, false) ?? parts[0];
   for (const p of new Set([...built, ...parts])) if (p !== merged) p.dispose();
@@ -743,8 +756,30 @@ function axleXs(spec: RobotSpec): number[] {
   // mecanum: a tank's 96 mm Hogback is 0.157 in smaller in the radius and sits that much further
   // out, which is where a real six-wheel drop-centre puts it
   const end = spec.length / 2 - BB_WHEEL_PARTS[wheelKindOf(spec.drivetrain)].r - 0.7;
-  if (spec.drivetrain === 'tank') return [end, 0, -end];
+  // (a tank too short for three wheels a side has two)
+  if (spec.drivetrain === 'tank' && end > 1.5 * BB_TRACTION.r) return [end, 0, -end];
   return [end, -end];
+}
+
+/** HOW MUCH SMALLER THAN THE DRIVETRAIN'S REAL PART A WHEEL IS DRAWN: a sandbox robot's own size
+ *  (`sandbox.wheelMm`), and on a short chassis what leaves two on one side clear of each other. A bigger one is
+ *  drawn at the part's size, which is as big as fits under the low deck; a swerve's at half of it or more, for its
+ *  fork stands on the pod's own ring */
+export function driveWheelScale(spec: RobotSpec): number {
+  if (spec.imported) return 1;
+  const swerve = spec.drivetrain === 'swerve';
+  const r = swerve ? BB_POD_WHEEL_R : BB_WHEEL_PARTS[wheelKindOf(spec.drivetrain)].r;
+  const xs = axleXs(spec);
+  const room =
+    spec.drivetrain === 'swerve'
+      ? 1
+      : spec.drivetrain === 'xdrive'
+        ? (spec.length / 2 - BB_XDRIVE_INSET_X - 0.05) / BB_XDRIVE_REACH
+        : spec.drivetrain === 'butterfly'
+          ? (xs[0] - 0.06 - Math.min(0.9, 0.4 * xs[0])) / r // (its inboard wheel is between them)
+          : ((xs[0] - xs[1]) / 2 - 0.06) / r;
+  const mm = spec.sandbox?.wheelMm;
+  return Math.max(swerve ? 0.5 : 0.2, Math.min(1, room, mm === undefined ? 1 : mm / 50.8 / r));
 }
 
 /**
@@ -1068,6 +1103,12 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
   const dt = spec.drivetrain;
   const kind = wheelKindOf(dt);
   const part = BB_WHEEL_PARTS[kind];
+  // (a small wheel is narrower too, but not by as much)
+  const k = driveWheelScale(spec);
+  const sized = <T extends THREE.Object3D>(n: T): T => {
+    n.scale.set(k, Math.sqrt(k), k);
+    return n;
+  };
   if (dt === 'swerve') {
     // ── ORDER MATTERS. The pods are built in `WHEEL_CORNERS` order (FL, FR, BL, BR) — the order
     // `RobotState.moduleAngles` is in and every other renderer and the sim read it in. Two orders
@@ -1082,6 +1123,7 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
     for (const [sx, sy] of WHEEL_CORNERS) {
       const pod = buildSwervePod(accent, detail);
       pod.name = `robot:pod:${out.pods.length}`;
+      pod.scale.setScalar(k);
       pod.position.set(sx * (hl - BB_POD_INSET), sy * (hw - BB_POD_INSET), 0);
       out.nodes.push(pod);
       out.pods.push(pod);
@@ -1089,7 +1131,7 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
       if (podWheel) {
         out.spin.push({
           node: podWheel,
-          r: BB_POD_WHEEL_R,
+          r: BB_POD_WHEEL_R * k,
           mount: { x: pod.position.x, y: pod.position.y, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: out.pods.length - 1 },
         });
       }
@@ -1116,10 +1158,10 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
       // rotation to face outward, and `rotation.y` is its roll.
       const wheel = buildDriveWheel(kind, detail, accent, hand);
       wheel.name = `robot:wheel:${out.spin.length}`;
-      wheel.position.set(x, sy * wheelY, part.r);
+      sized(wheel).position.set(x, sy * wheelY, part.r * k);
       // the tread is forward, or an X-drive's cant (below), and a mecanum's roller leans by `hand`
       const mount: WheelMount = { x, y: sy * wheelY, tread: 0, hand: kind === 'mecanum' ? hand : 0, rollerAngle: part.rollerAngle, corner: -1 };
-      out.spin.push({ node: wheel, r: part.r, mount });
+      out.spin.push({ node: wheel, r: part.r * k, mount });
       if (dt === 'xdrive') {
         // at the CORNER, inset by the canted wheel's own reach — see `BB_XDRIVE_INSET_X`
         wheel.position.x = (Math.sign(x) || 1) * Math.max(0.5, hl - BB_XDRIVE_INSET_X);
@@ -1135,16 +1177,20 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
         // axle — narrower AND smaller in the radius, so the two read as two different parts rather
         // than as one fat wheel. `butterflyTank` decides which one is down — the sync does that, so
         // a preview shows the spawn default (mecanum down).
-        out.roller.push({ node: wheel, z: part.r });
+        out.roller.push({ node: wheel, z: part.r * k });
         const t = butterflyTraction(spec, x);
         if (t) {
           const tPart = BB_WHEEL_PARTS[t.kind];
           const tw = buildDriveWheel(t.kind, detail, accent);
           tw.name = `robot:wheel:tank:${out.traction.length}`;
-          tw.position.set(t.x, sy * wheelY, tPart.r + BB_BUTTERFLY_LIFT);
+          // (in what a short chassis leaves it between the mecanums, and no bigger than a sandbox asks for)
+          const mm = spec.sandbox?.wheelMm;
+          const q = Math.min(1, t.x ? 1 : (Math.abs(x) - part.r * k - 0.06) / tPart.r, mm === undefined ? 1 : mm / 50.8 / tPart.r);
+          tw.scale.set(q, Math.sqrt(q), q);
+          tw.position.set(t.x, sy * wheelY, tPart.r * q + BB_BUTTERFLY_LIFT);
           out.nodes.push(tw);
-          out.traction.push({ node: tw, z: tPart.r });
-          out.spin.push({ node: tw, r: tPart.r, mount: { x: t.x, y: sy * wheelY, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: -1 } });
+          out.traction.push({ node: tw, z: tPart.r * q });
+          out.spin.push({ node: tw, r: tPart.r * q, mount: { x: t.x, y: sy * wheelY, tread: 0, hand: 0, rollerAngle: Math.PI / 2, corner: -1 } });
         }
       }
     }
@@ -1532,12 +1578,15 @@ export interface BbIntakeStage {
   bar: { node: THREE.Group; pinion: THREE.Group; up: number; down: number } | null;
 }
 
-/** put a mouth's carriage `a` (rad) up: its links and with them the second stage's axle, and its tip about that */
-export function poseStage(s: Pick<BbIntakeStage, 'node' | 'link' | 'lay'>, a: number): void {
-  const [x, z] = hingeAt(s.lay, a);
+/** put a mouth's carriage `fold` (rad) folded and `lift` up (`stagePose`): its links and with them the second stage's
+ *  axle, and its tip about that */
+export function poseStage(s: Pick<BbIntakeStage, 'node' | 'link' | 'lay'>, fold: number, lift = 0): void {
+  const p = stagePose(s.lay, fold, lift);
+  const [x, z] = hingeAt(s.lay, p);
   s.node.position.set(x, 0, z);
-  s.node.rotation.y = -a;
-  if (s.link) s.link.rotation.y = -linkAt(s.lay, a);
+  s.node.rotation.y = -p.tip;
+  if (s.link) s.link.rotation.y = -p.link;
+  s.node.userData.pose = p;
 }
 
 /** ONE side-roller wheel (`siderollers`), turned about its own upright axis. `sign` is which way, so
@@ -1786,7 +1835,7 @@ export function buildIntake(
       const F = L.feed;
       const t = node('transfer', L.px, L.pz, stage);
       add('transfer', () => F.map((y) => roundBar(STAGE2_R, 0.63, 10, 0, y, 0)), rubber, 'rubber', t);
-      printed('feedhubs', () => F.map((y) => roundBar(0.42, 0.72, detail === 'low' ? 6 : 14, 0, y, 0)), t).castShadow = false;
+      printed('feedhubs', () => F.map((y) => roundBar(0.42, 0.72, detail === 'low' ? 5 : 14, 0, y, 0)), t).castShadow = false;
       rollers.push({ hub: t, phase: 0 });
     }
     if (L.guard) printed('guard', () => [extrudeY(guardSection(L, 5), 2 * (L.half - Y_ARM[1]), 0).translate(-L.px, 0, -L.pz)], stage);
@@ -1794,7 +1843,7 @@ export function buildIntake(
     add('roller', () => L.wheels.filter((w) => !w.vec).map((w) => roundBar(L.r, w.w, 12, 0, w.y, 0)), rubber, 'rubber', roll);
     // on Low a vector wheel is an eight-sided tan drum between two printed discs
     if (!L.mixed) add('vectors', () => L.wheels.filter((w) => w.vec).map((w) => roundBar(L.r, w.w - 0.2, 8, 0, w.y, 0)), solidMat(TUBING, 0.8, 0), 'rubber', roll);
-    printed('hubs', () => L.wheels.map((w) => (w.vec ? roundBar(L.r - 0.12, w.w, 8, 0, w.y, 0) : roundBar(L.mixed ? 0.75 : 0.5, w.w + 0.08, 8, 0, w.y, 0))), roll).castShadow = false;
+    printed('hubs', () => L.wheels.map((w) => (w.vec ? roundBar(L.r - 0.12, w.w, 8, 0, w.y, 0) : roundBar(L.mixed ? 0.75 : 0.5, w.w + 0.08, detail === 'low' ? 6 : 8, 0, w.y, 0))), roll).castShadow = false;
     rollers.push({ hub: roll, phase: 0 });
     if (L.mid) {
       const M = L.mid;
@@ -1982,6 +2031,15 @@ const DUMP_THROW_ANGLE = 1.05;
  * posts that carry it stay on the chassis. The per-frame sync rotates that one node by
  * `dumpThrowPhase`, and nothing else about the dumper moves.
  */
+/** a dumper's two plates a side, for High to pocket: the bucket's wall (arm frame) and the leg it swings on */
+export interface BbDumperPlates {
+  side: BbPt[];
+  yp: number;
+  leg: BbPt[];
+  half: number;
+  pivot: number;
+  base: number;
+}
 function buildDumper(
   spec: RobotSpec,
   launcher: BbLauncherSpec,
@@ -2016,10 +2074,9 @@ function buildDumper(
 
   // the FIXED half: the shaft, and a solid A-frame a side that stands it off the deck. What turns it is
   // under the top panel.
+  const leg = hull([[-1.5, 0], [1.5, 0], ...Array.from({ length: n }, (_, i): BbPt => [0.5 * Math.cos((2 * Math.PI * i) / n), shaftZ - base + 0.5 * Math.sin((2 * Math.PI * i) / n)])]);
   const legs = cast(new THREE.Mesh(framePart(`dump:legs|${key}`, () => {
-    const h = shaftZ - base;
-    const A = hull([[-1.5, 0], [1.5, 0], ...Array.from({ length: n }, (_, i): BbPt => [0.5 * Math.cos((2 * Math.PI * i) / n), h + 0.5 * Math.sin((2 * Math.PI * i) / n)])]);
-    return [crossBar(0.24, -half, half, pivot, shaftZ, n), ...[1, -1].map((s) => slab(A, 0.2, s * (half - 0.1)).translate(pivot, 0, base))];
+    return [crossBar(0.24, -half, half, pivot, shaftZ, n), ...[1, -1].map((s) => slab(leg, 0.2, s * (half - 0.1)).translate(pivot, 0, base))];
   }), mat), 'alu');
   legs.name = 'robot:dumper:legs';
   group.add(legs);
@@ -2056,6 +2113,8 @@ function buildDumper(
   arm.add(walls, sheet);
   // four seats across the floor, against the back wall (`renderKit.ts` draws what is in them)
   const pitch = Math.min(3.75, (yp * 2 - 0.4) / 4);
+  // ...and the outlines it cuts pockets in
+  group.userData.plates = { side, yp, leg, half, pivot, base } satisfies BbDumperPlates;
   arm.userData.seat = (i: number, r: number): [number, number, number] => [0.55 + r, (i - 1.5) * pitch, floor(0.55 + r) + 0.12 + r / Math.cos(0.22)];
   group.add(arm);
   group.userData.dumpArm = arm;
@@ -2188,12 +2247,14 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
     // that is flat and big enough, else on the chassis's between the wheels (`bbSignPlace`)
     sign.position.set(at.x, side * (at.y + 0.05), at.z);
     sign.quaternion.copy(bbRobotSignOrientation(side));
+    sign.scale.setScalar(at.k);
     group.add(tag(sign, 'vinyl'));
     if (plateGeo && plateMat) {
       const plate = new THREE.Mesh(plateGeo, plateMat);
       plate.name = `robot:${id}:plate:${where}`;
       plate.position.set(at.x, side * (at.y + 0.05 + 0.02), at.z);
       plate.quaternion.copy(bbRobotSignOrientation(side));
+      plate.scale.setScalar(at.k);
       group.add(tag(plate, cosm.plate === 'bold' ? 'fill' : 'alu'));
     }
   }
@@ -2233,7 +2294,9 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   // A BUILT ROBOT'S HOOD STARTS WHERE A SPAWNED ONE DOES — `BB_TURRET_PITCH_REST`, an elevation the
   // aim solve actually produces. The match's `sync` overwrites it on its first frame; the builder
   // preview and the saved-robot thumbnails never sync, so this is the pose they show.
-  for (const p of pitches) poseHood(p, BB_TURRET_PITCH_REST);
+  // (a sandbox hood's own travel can stop short of it)
+  const { lo, hi } = bbHoodTravel(spec);
+  for (const p of pitches) poseHood(p, Math.min(hi, Math.max(lo, BB_TURRET_PITCH_REST)));
   group.userData.turretHeads = heads;
   group.userData.turretPitches = pitches;
   group.userData.launcher = launcher;
@@ -2799,7 +2862,8 @@ export function buildBiobuzzRobots(): BbRobots {
           // it rides straight up over an element, and springs back
           const was = entry!.float[i] ?? 0;
           entry!.float[i] = jumped ? want : Math.max(want, was + (want - was) * (1 - Math.exp(-dt / 0.06)));
-          poseStage(s, Math.max(s.lay.fold * up, entry!.float[i]));
+          const [fold, lift] = stowAt(s.lay, up);
+          poseStage(s, fold, Math.max(s.lay.park && world.match.phase === 'pre' ? 0 : lift, entry!.float[i]));
           if (s.bar) {
             s.bar.node.rotation.y = s.bar.up + (s.bar.down - s.bar.up) * Math.max(down, up);
             s.bar.pinion.rotation.y = (-s.bar.node.rotation.y * BAR_GEAR) / BAR_PINION;

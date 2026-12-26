@@ -97,6 +97,10 @@ is unset. `VITE_ZENITH_URL` is baked in at build time like the others, and its O
 DSIM pins its `postMessage`s to. A Fly deploy from a checkout without the tarballs needs the three
 `ZENITH_VENDOR_*` in the shell (`scripts/fly-deploy.sh` runs the same fetch first).
 
+⚠️ **An alpha build that fails within about 10 seconds never reached the code.** A good one takes about a minute;
+the first thing it does is that download, so read the top of its Vercel log for the `fetch-zenith` line. Seen
+2026-12-26 on 7c22d642, whose clean checkout built.
+
 ### Deploying afterwards
 
 ```bash

@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import { INTAKE_RAIL_T } from '../../../config';
 import type { RobotSpec } from '../../../types';
-import { BB_DECK_Z, bbHead, BB_INTAKE_ARM_INSET, BB_TURRET_RING_H, bbUpperBody } from '../config';
+import { BB_DECK_Z, bbBodyLift, bbHead, BB_INTAKE_ARM_INSET, BB_TURRET_RING_H, bbUpperBody } from '../config';
 import { bbIsTurreted, bbLauncherOf } from '../mechs';
 import { turretRadius } from '../mounts';
 import { bbBodyRun, bbChassisKeepOuts, bbMarkDeck, bbShapeKey } from '../parts';
@@ -26,6 +26,8 @@ import { bbMouths } from '../robot';
 import { bbSpecKey } from '../specKey';
 import {
   axleXs,
+  butterflyTraction,
+  driveWheelScale,
   BB_PAN_T,
   BB_PAN_Z,
   BB_PLATE_GAP,
@@ -175,6 +177,8 @@ const GUARD_T = 0.2;
 /** the panels' thickness, the top panel's, and how high the front facets start over an intake (in) */
 export const BB_BODY_T = 0.16;
 export const BB_BODY_TOP_T = 0.2;
+/** the folded shoulder between the sides and the top panel, as high as it is deep: the edge that catches the light */
+export const BB_SHOULDER = 0.42;
 export const BB_BODY_TOE = 4.9;
 /** the printed line where the body meets the chassis: its height, and how far it stands in */
 export const BB_SPLIT_H = 0.2;
@@ -184,7 +188,7 @@ const ARCH_GAP = 0.2;
 const ARCH_LIP = 0.13;
 const ARCH_DEEP = 0.5;
 /** how deep a turret's bore is drawn (less on a low body, whose intake wheels turn just under it) */
-const WELL = 0.5;
+const WELL = 0.3;
 
 export const bodyKey = (spec: RobotSpec): string => (spec.imported ? bbSpecKey(spec) : bbShapeKey(spec));
 
@@ -243,24 +247,40 @@ export function bbRakes(spec: RobotSpec): [boolean, boolean] {
   ) as [boolean, boolean];
 }
 
-/** IS THE ROBOT SIGN ON THE UPPER BODY? Where both its sides are flat and big enough; else it is between
- *  the wheels. */
-export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number; high: boolean } {
+/** a body too short for a full plate and its wheels, that only the sandbox builds: under 10 in, or under 12 with a height
+ *  or a wheel no match allows */
+const small = (spec: RobotSpec): boolean => spec.length < (spec.sandbox?.wheelMm || (spec.heightIn ?? 18) < 14 ? 11.95 : 9.95);
+/** WHERE THE ROBOT SIGN IS. `high`: clear of the wheels, on the upper body where both its sides are flat and big
+ *  enough; else it is between the wheels. `k` is its size: a full one (R401) on every robot a match
+ *  allows, smaller on a sandbox body too short to carry one without hiding its wheels. */
+export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number; high: boolean; k: number } {
   const { box: B, run: [f, r], tube } = bbBodyLayout(spec);
-  const low = { x: 0, y: spec.width / 2, z: 2.35, high: false };
+  // (between the wheels: what leaves 1.4 in of each arch beside it)
+  const low = { x: 0, y: spec.width / 2, z: 2.35, high: false, k: small(spec) ? Math.min(1, (spec.length / 2 - 2.2) / (BB_SIGN_W / 2)) : 1 };
+  // (or, where a short one's wheels are small, over them)
+  const over = 2 * driveWheelScale(spec) * BB_WHEEL_PARTS.mecanum.r + ARCH_GAP + 0.15;
+  const k0 = Math.min(0.6, (BB_DECK_Z - 0.1 - over) / BB_SIGN_H);
+  if (small(spec) && k0 >= 0.24) Object.assign(low, { z: (BB_DECK_Z - 0.1 + over) / 2, high: true, k: k0 });
   if (!B || bbMouths(spec).some((m) => m.edge === 'left' || m.edge === 'right')) return low;
-  const [v0, v1] = [BB_DECK_Z + BB_SPLIT_H, B.z1 - BB_BODY_TOP_T];
-  const z = (v0 + v1) / 2;
-  if (v1 - v0 < BB_SIGN_H + 0.5) return low;
-  // between the facets at the sign's own top corners
-  const k = Math.max(0, (z + BB_SIGN_H / 2 + 0.2 - BB_BODY_TOE) / (v1 - BB_BODY_TOE));
-  let [x0, x1] = [B.x0 + r * k + 0.25, B.x1 - f * k - 0.25];
-  if (tube && (tube.y1 > B.y1 - 0.3 || tube.y0 < B.y0 + 0.3)) {
-    if (tube.x0 + tube.x1 < x0 + x1) x0 = Math.max(x0, tube.x1 + 0.25);
-    else x1 = Math.min(x1, tube.x0 - 0.25);
+  const [v0, v1] = [BB_DECK_Z + BB_SPLIT_H, B.z1 - BB_SHOULDER];
+  for (const k of small(spec) ? [1, 0.85, 0.7, 0.58, 0.46, 0.38, 0.3, 0.24] : [1]) {
+    const [w, h] = [k * BB_SIGN_W, k * BB_SIGN_H];
+    if (v1 - v0 < h + 0.28 * k) continue;
+    // as near the middle as it fits: a short robot's front facets leave it more room further down
+    const [z0, z9] = [v0 + h / 2 + 0.1, (v0 + v1) / 2];
+    for (let z = z9; z > z0 - 0.1; z = z > z0 ? Math.max(z0, z - 0.1) : -1) {
+      // between the facets at the sign's own top corners
+      const u = Math.max(0, (z + h / 2 + 0.05 - BB_BODY_TOE) / (v1 - BB_BODY_TOE));
+      let [x0, x1] = [B.x0 + r * u + 0.1, B.x1 - f * u - 0.1];
+      if (tube && (tube.y1 > B.y1 - 0.3 || tube.y0 < B.y0 + 0.3)) {
+        if (tube.x0 + tube.x1 < x0 + x1) x0 = Math.max(x0, tube.x1 + 0.25);
+        else x1 = Math.min(x1, tube.x0 - 0.25);
+      }
+      if (x1 - x0 < w) continue;
+      return { x: Math.max(x0 + w / 2, Math.min(x1 - w / 2, (B.x0 + B.x1) / 2)), y: Math.min(B.y1, -B.y0), z, high: true, k };
+    }
   }
-  if (x1 - x0 < BB_SIGN_W) return low;
-  return { x: Math.max(x0 + BB_SIGN_W / 2, Math.min(x1 - BB_SIGN_W / 2, (B.x0 + B.x1) / 2)), y: Math.min(B.y1, -B.y0), z, high: true };
+  return low;
 }
 
 /** how low an end's lip comes over the wheels: lower on a fender, and over a swerve's smaller wheels */
@@ -276,25 +296,49 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
   const hl = spec.length / 2;
   const [z0, z1] = BB_SIDE_PLATE_Z;
   const dt = spec.drivetrain;
-  const at: { x: number; z: number; r: number }[] =
-    dt === 'swerve' ? [1, -1].map((s) => ({ x: s * (hl - BB_POD_INSET), z: BB_POD_WHEEL_R, r: BB_POD_WHEEL_R + 0.1 }))
-    : dt === 'xdrive' ? [1, -1].map((s) => ({ x: s * (hl - BB_XDRIVE_INSET_X), z: BB_WHEEL_PARTS.omni.r, r: BB_WHEEL_PARTS.omni.r }))
-    : axleXs(spec).map((x) => ({ x, z: BB_WHEEL_PARTS[wheelKindOf(dt)].r, r: BB_WHEEL_PARTS[wheelKindOf(dt)].r }));
-  const low = !bbSignPlace(spec).high;
+  const k = driveWheelScale(spec);
+  const at: { x: number; r: number }[] =
+    dt === 'swerve' ? [1, -1].map((s) => ({ x: s * (hl - BB_POD_INSET), r: k * (BB_POD_WHEEL_R + 0.1) }))
+    : dt === 'xdrive' ? [1, -1].map((s) => ({ x: s * (hl - BB_XDRIVE_INSET_X), r: k * BB_WHEEL_PARTS.omni.r }))
+    : axleXs(spec).map((x) => ({ x, r: k * BB_WHEEL_PARTS[wheelKindOf(dt)].r }));
+  const sign = bbSignPlace(spec);
+  const low = !sign.high;
+  const land = sign.k * (BB_SIGN_W / 2) + BB_SIGN_LAND_HALF - BB_SIGN_W / 2;
+  // a butterfly's inboard set, which is drawn up off the tiles
+  if (dt === 'butterfly') for (const s of [1, -1]) {
+    const t = butterflyTraction(spec, s);
+    if (t) at.push({ x: t.x, r: BB_WHEEL_PARTS[t.kind].r });
+  }
   const rakes = bbRakes(spec);
-  return at.flatMap(({ x, z, r }) => {
-    // a middle wheel is behind the sign
-    if (Math.abs(x) < 1) return low ? [] : [{ x, z, r }];
-    return [{ x, z, r }];
-  }).flatMap(({ x, z, r }) => {
-    const R = r + ARCH_GAP;
-    const s = x < 0 ? -1 : 1;
-    let P: BbPt[] = [[x + R, z0 - 2], ...Array.from({ length: n + 1 }, (_, i): BbPt => [x + R * Math.cos((Math.PI * i) / n), z + R * Math.sin((Math.PI * i) / n)]), [x - R, z0 - 2]];
+  // from the front back; two that meet, or leave only a sliver of panel between them, are one opening
+  const groups: { x: number; r: number }[][] = [];
+  // (the sign's own panel covers what is inboard, and parts the front ones from the rear)
+  for (const w of at.filter((q, i) => !low || (Math.abs(q.x) >= 1 && i < 4 && (dt !== 'butterfly' || i < 2))).sort((p, q) => q.x - p.x)) {
+    const last = groups.at(-1)?.at(-1);
+    if (last && !(low && last.x * w.x < 0) && last.x - last.r - (w.x + w.r) < 2 * ARCH_GAP + 0.5) groups.at(-1)!.push(w);
+    else groups.push([w]);
+  }
+  return groups.flatMap((G) => {
+    let P: BbPt[] = G.flatMap((w, j): BbPt[] => {
+      const R = w.r + ARCH_GAP;
+      const [front, back] = [G[j - 1], G[j + 1]];
+      const inside = (p: BbPt, q: typeof w | undefined): boolean => !!q && Math.hypot(p[0] - q.x, p[1] - q.r) < q.r + ARCH_GAP;
+      const arc = Array.from({ length: n + 1 }, (_, i): BbPt => [w.x + R * Math.cos((Math.PI * i) / n), w.r + R * Math.sin((Math.PI * i) / n)]).filter((p) => !inside(p, front) && !inside(p, back));
+      // where it runs into the next one's
+      const d = back ? w.x - back.x : 0;
+      const R2 = back ? back.r + ARCH_GAP : 0;
+      const u = back ? Math.atan2(back.r - w.r, -d) : 0;
+      const c = back ? Math.hypot(d, back.r - w.r) : 0;
+      const cos = back ? (R * R + c * c - R2 * R2) / (2 * R * c) : 2;
+      const q = u - Math.acos(Math.min(1, cos));
+      return [...(front ? [] : [[w.x + R, z0 - 2] as BbPt]), ...arc, ...(cos < 1 ? [[w.x + R * Math.cos(q), w.r + R * Math.sin(q)] as BbPt] : []), ...(back ? [] : [[w.x - R, z0 - 2] as BbPt])];
+    });
     P = clipPoly(P, 0, 1, z0);
     P = clipPoly(P, 0, -1, -(z1 - 0.3));
-    if (Math.abs(x) > 1) {
+    const ends = ([1, -1] as const).filter((s) => G.some((w) => s * w.x > 1 && s * w.x > hl - 4.5));
+    for (const s of ends) {
       P = clipPoly(P, -s, 0, -(hl - 0.42));
-      if (low) P = clipPoly(P, s, 0, BB_SIGN_LAND_HALF);
+      if (low) P = clipPoly(P, s, 0, land);
       if (rakes[s > 0 ? 0 : 1]) {
         const a: BbPt = [s * (hl - BB_RAKE_X), z1];
         const b: BbPt = [s * hl, z1 - BB_RAKE_Z];
@@ -303,15 +347,16 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
     }
     if (P.length < 4 || Math.max(...P.map((p) => p[0])) - Math.min(...P.map((p) => p[0])) < 0.8) return [];
     // CCW from here on; start it at the foot on the front side
-    const i = P.reduce((b, p, k) => (p[1] < z0 + 1e-6 && (P[b][1] > z0 + 1e-6 || p[0] > P[b][0]) ? k : b), 0);
+    const i = P.reduce((b, p, j) => (p[1] < z0 + 1e-6 && (P[b][1] > z0 + 1e-6 || p[0] > P[b][0]) ? j : b), 0);
     const over = [...P.slice(i), ...P.slice(0, i)];
     // next to an end there is no post down to the floor in front of the wheel: the panel stops at the lip
-    const lip = bbEndLip(spec, rakes[s > 0 ? 0 : 1]);
-    if (Math.abs(x) > 1 && hl - Math.abs(over[s > 0 ? 0 : over.length - 1][0]) < 1) {
+    for (const s of ends) {
+      const lip = bbEndLip(spec, rakes[s > 0 ? 0 : 1]);
+      if (hl - Math.abs(over[s > 0 ? 0 : over.length - 1][0]) > 1) continue;
       if (s < 0) over.reverse();
-      const k = over.findIndex((p) => p[1] > lip + 0.05);
-      const [a, b] = [over[k - 1], over[k]];
-      if (k > 0) over.splice(0, k, [a[0] + ((b[0] - a[0]) * (lip - a[1])) / (b[1] - a[1]), lip]);
+      const j = over.findIndex((p) => p[1] > lip + 0.05);
+      const [a, b] = [over[j - 1], over[j]];
+      if (j > 0) over.splice(0, j, [a[0] + ((b[0] - a[0]) * (lip - a[1])) / (b[1] - a[1]), lip]);
       if (s < 0) over.reverse();
     }
     return [{ over }];
@@ -322,7 +367,7 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
 export function bbSidePanel(spec: RobotSpec, detail: BbWheelDetail): { outline: BbPt[]; arches: BbArch[] } {
   const hl = spec.length / 2;
   const [z0, z1] = BB_SIDE_PLATE_Z;
-  const arches = bbArches(spec, detail === 'low' ? 6 : 16);
+  const arches = bbArches(spec, detail === 'low' ? 5 : 14);
   const [f, r] = bbRakes(spec);
   const seg = detail === 'low' ? 1 : 4;
   const top: BbPt[] = [
@@ -345,6 +390,17 @@ export interface BbTopPlate {
   /** a turret's bore, and nothing else */
   bores: BbPt[][];
 }
+/** the upper body's plan `d` in from its faces, CCW from the rear right: its corners cut back by the facets */
+function bodyPlan({ box, run: [f, r] }: BbBodyLayout, d: number): BbPt[] {
+  const B = box!;
+  return ([[B.x0, B.y0, r], [B.x1, B.y0, f], [B.x1, B.y1, f], [B.x0, B.y1, r]] as const).flatMap(([x, y, c]): BbPt[] => {
+    const [sx, sy] = [x > 0 ? 1 : -1, y > 0 ? 1 : -1];
+    if (c < 0.01) return [[x - sx * d, y - sy * d]];
+    const k = c + d * (Math.SQRT2 - 1);
+    const [a, b]: BbPt[] = [[x - sx * d, y - sy * k], [x - sx * k, y - sy * d]];
+    return sx * sy > 0 ? [a, b] : [b, a];
+  });
+}
 const TOP_PLATES = new Map<string, BbTopPlate>();
 /**
  * THE TOP PANEL the launcher stands on: solid but for a turret's bore. Its corners are cut back to where the
@@ -361,15 +417,7 @@ export function bbTopPlate(spec: RobotSpec, detail: BbWheelDetail): BbTopPlate {
   const disc = (d: { x: number; y: number }, r: number): BbPt[] => Array.from({ length: q * 4 }, (_, i): BbPt => [d.x + r * Math.cos((i / q / 2) * Math.PI), d.y + r * Math.sin((i / q / 2) * Math.PI)]);
   let outline: BbPt[];
   if (B) {
-    const [f, r] = lay.run;
-    const R: BbPt[] = [];
-    for (const [x, y, c] of [[B.x0, B.y0, r], [B.x1, B.y0, f], [B.x1, B.y1, f], [B.x0, B.y1, r]] as const) {
-      const [sx, sy] = [x > 0 ? 1 : -1, y > 0 ? 1 : -1];
-      const a: BbPt = [x, y - sy * c];
-      const b: BbPt = [x - sx * c, y];
-      if (c < 0.01) R.push([x, y]);
-      else R.push(...(sx * sy > 0 ? [a, b] : [b, a]));
-    }
+    const R = bodyPlan(lay, BB_SHOULDER);
     outline = R;
     if (lay.discs.length) {
       const inR = (p: BbPt): boolean => R.every((a, i) => {
@@ -473,20 +521,33 @@ export function bbSideThroat(spec: RobotSpec): [number, number] | null {
   return B && [Math.min((B.x1 - B.x0) / 2 - 0.7, 5.2), Math.min(8.4, B.z1 - BB_BODY_TOP_T - 0.35)];
 }
 
-/** THE UPPER BODY's panels, the top one aside */
+/** what lifts a launcher off the low deck on a robot too short to have an upper body (only the sandbox's: under
+ *  0.75 in of it, `bbUpperBody`): a step under each ring and foot */
+function riserParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
+  const t = bbBodyLift(spec);
+  if (t < 0.02) return [];
+  const bores = bbTopPlate(spec, detail).bores;
+  return bbChassisKeepOuts(spec).filter((k) => k.z0 < BB_DECK_Z + t + 0.05 && k.what !== 'turretHead' && /turret|dumper/i.test(k.what)).map((k) => {
+    const n = detail === 'low' ? 16 : 40;
+    const [hx, hy] = [1.6, 0.35];
+    const outline: BbPt[] = k.r !== undefined
+      ? Array.from({ length: n }, (_, i): BbPt => [k.cx + k.r! * Math.cos((2 * Math.PI * i) / n), k.cy + k.r! * Math.sin((2 * Math.PI * i) / n)])
+      : [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(([x, y]): BbPt => [k.cx + x, k.cy + y]);
+    return topPlateGeo({ outline, bores: k.r === undefined ? [] : bores.filter((b) => Math.hypot(...[0, 1].map((a) => b.reduce((q, p) => q + p[a], 0) / b.length - (a ? k.cy : k.cx))) < 0.5), z: BB_DECK_Z + t, t: t + 0.02 }, 0).translate(0, 0, BB_DECK_Z - 0.02);
+  });
+}
+/** THE UPPER BODY's panels, but the top one and what `markParts` draws */
 function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
   const lay = bbBodyLayout(spec);
   const B = lay.box;
-  if (!B) return [];
+  if (!B) return riserParts(spec, detail);
   const [f, r] = lay.run;
   const zb = BB_DECK_Z + BB_SPLIT_H;
-  const zt = B.z1 - BB_BODY_TOP_T;
+  const zt = B.z1 - BB_SHOULDER;
   const c = edgeFor(detail, 0.03);
   const out: THREE.BufferGeometry[] = [];
   const t = lay.tube;
   const mouths = bbMouths(spec);
-  /** a face's outline with the Box Tube's slot cut down through it: one piece, or the two beside it */
-  const slot = (P: BbPt[], a: number, b: number, on: boolean): BbPt[][] => (on ? [clipPoly(P, -1, 0, -a), clipPoly(P, 1, 0, b)].filter((Q) => Q.length > 2 && Math.max(...Q.map((p) => p[0])) - Math.min(...Q.map((p) => p[0])) > 0.05) : [P]);
   for (const s of [1, -1] as const) {
     const y = s > 0 ? B.y1 : B.y0;
     const P: BbPt[] = [[B.x0, zb], [B.x1, zb], ...(f ? ([[B.x1, BB_BODY_TOE], [B.x1 - f, zt]] as BbPt[]) : ([[B.x1, zt]] as BbPt[])), ...(r ? ([[B.x0 + r, zt], [B.x0, BB_BODY_TOE]] as BbPt[]) : ([[B.x0, zt]] as BbPt[]))];
@@ -495,7 +556,7 @@ function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     // a flank mouth's throat is a doorway: the panel goes round it
     const door: BbPt[] = th ? [[B.x0, zb], [cx - th[0], zb], [cx - th[0], th[1]], [cx + th[0], th[1]], [cx + th[0], zb], ...P.slice(1)] : P;
     const cut = !!t && (s > 0 ? t.y1 > B.y1 - BB_BODY_T : t.y0 < B.y0 + BB_BODY_T);
-    for (const Q of th ? [door] : slot(P, t?.x0 ?? 0, t?.x1 ?? 0, cut)) out.push(panel(Q, 'y', s, y, BB_BODY_T, c));
+    for (const Q of th ? [door] : cut ? beside(P, t.x0, t.x1) : [P]) out.push(panel(Q, 'y', s, y, BB_BODY_T, c));
   }
   for (const s of [1, -1] as const) {
     const x = s > 0 ? B.x1 : B.x0;
@@ -504,19 +565,67 @@ function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     // (between the side panels, whose facet's edge it meets a panel's thickness up)
     const toe = BB_BODY_TOE + (k ? (e / k) * (zt - BB_BODY_TOE) : 0);
     const P: BbPt[] = k ? [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, toe], [B.y1 - k, zt], [B.y0 + k, zt], [B.y0 + e, toe]] : [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, zt], [B.y0 + e, zt]];
-    const cut = !!t && (s > 0 ? t.x1 > B.x1 - BB_BODY_T : t.x0 < B.x0 + BB_BODY_T);
-    for (const Q of slot(P, t?.y0 ?? 0, t?.y1 ?? 0, cut)) out.push(panel(Q, 'x', s, x, BB_BODY_T, c));
-    if (k)
-      for (const sy of [1, -1] as const) {
-        const yy = sy > 0 ? B.y1 : B.y0;
-        // (its top edge runs up behind the top panel's broken one)
-        const [K, Z] = [k * (1 + 0.06 / (zt - BB_BODY_TOE)), zt + 0.06];
-        const tri: P3[] = [[x, yy, BB_BODY_TOE], [x - s * K, yy, Z], [x, yy - sy * K, Z]];
-        out.push(facets(s * sy > 0 ? tri : [tri[0], tri[2], tri[1]]));
-      }
+    for (const Q of slot(lay, s, P)) out.push(panel(Q, 'x', s, x, BB_BODY_T, c));
   }
   return out;
 }
+
+/** the shoulder round the top panel, less the Box Tube's slot */
+function shoulderParts(spec: RobotSpec): THREE.BufferGeometry[] {
+  const lay = bbBodyLayout(spec);
+  if (!lay.box) return [];
+  const [P, Q] = [bodyPlan(lay, 0), bodyPlan(lay, BB_SHOULDER - 0.05)];
+  const [z0, z1] = [lay.box.z1 - BB_SHOULDER, lay.box.z1 - 0.03];
+  const t = lay.tube;
+  return P.flatMap((a, i): THREE.BufferGeometry[] => {
+    const j = (i + 1) % P.length;
+    const [b, c, d] = [P[j], Q[j], Q[i]];
+    // along x or y, or a cut corner
+    const cut = Math.abs(a[0] - b[0]) > 1e-6 && Math.abs(a[1] - b[1]) > 1e-6;
+    const k = Math.abs(a[1] - b[1]) < 1e-6 ? 0 : 1;
+    const strip = (u: number, v: number): THREE.BufferGeometry => {
+      const at = (p: BbPt, q: BbPt, w: number): BbPt => [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w];
+      const [A, B, C, D] = [at(a, b, u), at(a, b, v), at(d, c, v), at(d, c, u)];
+      return facets(quad([...A, z0], [...B, z0], [...C, z1], [...D, z1]));
+    };
+    const slot = !t || cut ? null : k ? [t.y0, t.y1, t.x0, t.x1] : [t.x0, t.x1, t.y0, t.y1];
+    if (!slot || slot[2] > Math.max(a[1 - k]!, d[1 - k]!) || slot[3] < Math.min(a[1 - k]!, d[1 - k]!)) return [strip(0, 1)];
+    const l = b[k] - a[k];
+    const [g0, g1] = [(slot[0] - a[k]) / l, (slot[1] - a[k]) / l].sort((p, q) => p - q);
+    return [...(g0 > 0.02 ? [strip(0, Math.min(1, g0))] : []), ...(g1 < 0.98 ? [strip(Math.max(0, g1), 1)] : [])];
+  });
+}
+
+/** THE BODY'S GRAPHIC, in the robot's accent (its alliance's colour when the player picked none): the shoulder all
+ *  round, and at each end one shape that breaks up its big flat face: an intake end's two cut corners, and a
+ *  raised panel that hangs from the shoulder at a plain one */
+function markParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
+  const lay = bbBodyLayout(spec);
+  const B = lay.box;
+  if (!B) return [];
+  const out = shoulderParts(spec);
+  const [zb, zt] = [BB_DECK_Z + BB_SPLIT_H + 0.3, B.z1 - BB_SHOULDER];
+  for (const s of [1, -1] as const) {
+    const x = s > 0 ? B.x1 : B.x0;
+    const k = lay.run[s > 0 ? 0 : 1];
+    if (k)
+      for (const sy of [1, -1] as const) {
+        const yy = sy > 0 ? B.y1 : B.y0;
+        const tri: P3[] = [[x, yy, BB_BODY_TOE], [x - s * k, yy, zt], [x, yy - sy * k, zt]];
+        out.push(facets(s * sy > 0 ? tri : [tri[0], tri[2], tri[1]]));
+      }
+    else if (zt - zb > 0.4) {
+      const m = (B.y0 + B.y1) / 2;
+      const [w0, w1] = [0.4, 0.8].map((q) => q * ((B.y1 - B.y0) / 2 - 0.8));
+      for (const Q of slot(lay, s, [[m - w0, zb], [m + w0, zb], [m + w1, zt], [m - w1, zt]])) out.push(panel(Q, 'x', s, x + s * 0.06, 0.055, edgeFor(detail, 0.02)));
+    }
+  }
+  return out;
+}
+/** a front or rear face's outline less the Box Tube's slot down through it: one piece, or the two beside it */
+const slot = ({ box, tube: t }: BbBodyLayout, s: 1 | -1, P: BbPt[]): BbPt[][] => (t && (s > 0 ? t.x1 > box!.x1 - BB_BODY_T : t.x0 < box!.x0 + BB_BODY_T) ? beside(P, t.y0, t.y1) : [P]);
+/** what is left of the outline `P` either side of `a` to `b` */
+const beside = (P: BbPt[], a: number, b: number): BbPt[][] => [clipPoly(P, -1, 0, -a), clipPoly(P, 1, 0, b)].filter((Q) => Q.length > 2 && Math.max(...Q.map((p) => p[0])) - Math.min(...Q.map((p) => p[0])) > 0.05);
 
 /** THE PRINTED TRIM: the line between the two halves, and a lip round each wheel arch */
 function trimParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
@@ -549,7 +658,8 @@ function trimParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     run([x1, y1], [x0, y1], 0, [...door('left'), ...(t && t.y1 > B.y1 - 0.2 ? [[t.x0, t.x1] as const] : [])]);
     run([x0, y1], [x0, y0], 1, t && t.x0 < B.x0 + 0.2 ? [[t.y0, t.y1]] : []);
   }
-  for (const a of bbSidePanel(spec, detail).arches) {
+  const { arches } = bbSidePanel(spec, detail);
+  for (const a of arches) {
     const P = a.over;
     // the same curve a lip's thickness in, met square at the feet
     const cx = (P[0][0] + P[P.length - 1][0]) / 2;
@@ -568,7 +678,8 @@ function trimParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
         const [p, q, u, v] = [P[i], P[i + 1], off[i], off[i + 1]];
         const face = quad([p[0], yo, p[1]], [q[0], yo, q[1]], [v[0], yo, v[1]], [u[0], yo, u[1]]);
         const under = quad([u[0], yo, u[1]], [v[0], yo, v[1]], [v[0], yi, v[1]], [u[0], yi, u[1]]);
-        for (const T of [face, under]) tris.push(...(s > 0 ? T : [T[0], T[2], T[1], T[3], T[5], T[4]]));
+        // (Low's four arches a side do without the underside, which no camera is low enough to see)
+        for (const T of detail === 'low' && arches.length > 2 ? [face] : [face, under]) tris.push(...(s > 0 ? T : [T[0], T[2], T[1], T[3], T[5], T[4]]));
       }
       out.push(facets(tris));
     }
@@ -665,6 +776,23 @@ export const BB_INSIDE = '#0b0d10';
 /** the lower chassis's panels: satin aluminium, a shade under the launcher's */
 export const BB_CHASSIS = '#7d8792';
 
+/** THE BODY'S FINISH for the player's colour: that colour, but a very dark one is a satin charcoal of it, so its
+ *  faces still read apart in a dark venue. Their pick itself is not touched */
+export function bbSkin(fill: string): string {
+  const c = [1, 3, 5].map((i) => parseInt(fill.slice(i, i + 2), 16));
+  const y = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  const up = Math.max(0, SKIN_FLOOR - y) * 0.85;
+  return `#${c.map((v) => Math.round(v + up).toString(16).padStart(2, '0')).join('')}`;
+}
+const SKIN_FLOOR = 62;
+/** the graphic's colour on that body: the accent, or a shade off it where the two are one colour */
+export function bbMark(fill: string, print: string): string {
+  const [a, b] = [fill, print].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+  if (Math.hypot(...a.map((v, i) => v - b[i])) > 60) return print;
+  const dark = 0.3 * b[0] + 0.59 * b[1] + 0.11 * b[2] < 100;
+  return `#${b.map((v) => Math.round(dark ? v + (255 - v) * 0.4 : v * 0.5).toString(16).padStart(2, '0')).join('')}`;
+}
+
 /** THE BODY's four meshes: `robot:frame:chassis`, the lower panels; `robot:frame:skin`, the upper body's in the
  *  player's colour; `robot:frame:trim`, the printed line and lips; `robot:frame:inside`, the dark behind the
  *  openings */
@@ -673,9 +801,9 @@ export function buildBody(spec: RobotSpec, detail: BbWheelDetail, fill: string, 
   const top = bbTopPlate(spec, detail);
   const chassis = new THREE.Mesh(framePart(`chassis|${key}`, () => chassisParts(spec, detail)), solidMat(BB_CHASSIS, 0.45, 0.4));
   chassis.name = 'robot:frame:chassis';
-  const skin = new THREE.Mesh(framePart(`panels|${key}`, () => [...bodyParts(spec, detail), topPlateGeo(top, edgeFor(detail, 0.04)).translate(0, 0, top.z - top.t)]), solidMat(fill, 0.5, 0.12));
+  const skin = new THREE.Mesh(framePart(`panels|${key}`, () => [...bodyParts(spec, detail), topPlateGeo(top, edgeFor(detail, 0.04)).translate(0, 0, top.z - top.t)]), solidMat(bbSkin(fill), 0.45, 0.1));
   skin.name = 'robot:frame:skin';
-  const trim = new THREE.Mesh(framePart(`trim|${key}`, () => trimParts(spec, detail)), solidMat(print, 0.6, 0));
+  const trim = new THREE.Mesh(framePart(`trim|${key}`, () => [...trimParts(spec, detail), ...markParts(spec, detail)]), solidMat(bbMark(fill, print), 0.6, 0));
   trim.name = 'robot:frame:trim';
   trim.userData.printed = true;
   const inside = new THREE.Mesh(framePart(`inside|${key}`, () => darkParts(spec, detail)), solidMat(BB_INSIDE, 0.95, 0));
@@ -688,10 +816,11 @@ export function buildBody(spec: RobotSpec, detail: BbWheelDetail, fill: string, 
 export function bbDeckMark(spec: RobotSpec): { apex: number; base: number; half: number; cy: number } | null {
   const [, x1, z] = bbMarkDeck(spec);
   const [len, half] = [0.8, 1.2];
-  const apex = x1 - 0.2;
-  const base = apex - len;
   const lay = bbBodyLayout(spec);
   const { box: B, run } = lay;
+  // (the upper body's top stands in from its faces by the shoulder)
+  const apex = x1 - 0.2 - (B ? BB_SHOULDER : 0);
+  const base = apex - len;
   const lim = (B ? Math.min(B.y1, -B.y0) - run[0] : spec.width / 2) - 0.2 - half;
   // (a turret's head turns over the panel out to its table's corners)
   const swept = Math.max(...[0, 1].slice(0, Math.max(1, lay.discs.length)).map((i) => Math.hypot(bbHead(i as 0 | 1).plateFrontX, bbHead(i as 0 | 1).plateHalfW)));

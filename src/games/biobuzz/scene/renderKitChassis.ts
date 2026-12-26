@@ -13,7 +13,7 @@ import {
   BB_DECK_Z,
 } from '../config';
 import { bbMouths } from '../robot';
-import { BB_BODY_TOE, BB_BODY_TOP_T, bbBodyLayout, bbSideThroat, BB_SPLIT_H, bodyKey, chamferBoxAt, framePart, solidMat, tag } from './renderRobots';
+import { BB_BODY_TOE, BB_SHOULDER, bbBodyLayout, bbSideThroat, BB_SPLIT_H, bodyKey, chamferBoxAt, framePart, solidMat, tag } from './renderRobots';
 import { mixMat, paint, PRINT, rod, STEEL } from './renderKit';
 
 const f = (v: number): string => v.toFixed(3);
@@ -22,10 +22,10 @@ const f = (v: number): string => v.toFixed(3);
 function screws(spec: RobotSpec): [number, number, number, 'x' | 'y', 1 | -1][] {
   const { box: B, run: [fr, rr], tube } = bbBodyLayout(spec);
   if (!B) return [];
-  const [z0, z1] = [BB_DECK_Z + BB_SPLIT_H + 0.4, B.z1 - BB_BODY_TOP_T - 0.35];
+  const [z0, z1] = [BB_DECK_Z + BB_SPLIT_H + 0.4, B.z1 - BB_SHOULDER - 0.35];
   const out: [number, number, number, 'x' | 'y', 1 | -1][] = [];
   const up = z1 - z0 > 0.9 ? [z0, z1] : [(z0 + z1) / 2];
-  const k = (z: number): number => Math.max(0, (z - BB_BODY_TOE) / (B.z1 - BB_BODY_TOP_T - BB_BODY_TOE));
+  const k = (z: number): number => Math.max(0, (z - BB_BODY_TOE) / (B.z1 - BB_SHOULDER - BB_BODY_TOE));
   const mouths = bbMouths(spec);
   const th = bbSideThroat(spec)!;
   for (const s of [1, -1] as const) {
