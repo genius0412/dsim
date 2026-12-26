@@ -1,5 +1,6 @@
-import { lazy, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
+import { OverlayDialog } from './OverlayDialog';
 import { useDialog } from './useDialog';
 import type { GameSettings } from '../game';
 import { hasStoredSettings, keepImportActive, loadSettings, newPlayerSettings, rememberStandardRobot, saveSettings, switchGame, syncAudioMirrors, withoutImport } from '../settings';
@@ -531,52 +532,6 @@ function screenForNav(n: ShellNav): Screen {
     case 'admin':
       return 'admin';
   }
-}
-
-/**
- * ONE SHELL DIALOG over the `.overlay` scrim (design review C07). Every start guard below is
- * one of these, so the dialog semantics live in one place: the PANEL is the dialog (not the
- * scrim), labelled by its visible title, and `useDialog` moves focus in, traps Tab and hands
- * focus back. `onClose` is the SAME handler as Escape and the corner X; omit it for one that
- * has to be answered, and there is no X and Escape does nothing. The X is LAST in the DOM
- * (placed by CSS) so `useDialog`'s first-control focus still lands on the dialog's own buttons.
- */
-function OverlayDialog({
-  title,
-  onClose,
-  page = false,
-  children,
-}: {
-  title: ReactNode;
-  onClose?: () => void;
-  /** a dialog that holds a page's cards (Solo setup): left-aligned, like the popups over Play */
-  page?: boolean;
-  children: ReactNode;
-}) {
-  const ref = useDialog(onClose);
-  const titleId = useId();
-  return (
-    <div className="overlay">
-      <div
-        ref={ref}
-        className={page ? 'overlay-panel ds-popup page' : 'overlay-panel ds-popup'}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-      >
-        <h2 className="ds-dialog-title" id={titleId}>
-          {title}
-        </h2>
-        {children}
-        {onClose && (
-          <button className="ds-btn ghost small ds-popup-x" onClick={onClose} aria-label="Close">
-            <CloseGlyph />
-          </button>
-        )}
-      </div>
-    </div>
-  );
 }
 
 /**
