@@ -59067,6 +59067,17 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       phoneFr.includes('!canChallenge(f) ? null : inRoom ? inviteKey(f.username!, true) : <Formats'));
   check('⚠️ phone Friends: accepting a challenge from a room asks before leaving it, from the list and from a toast',
     /const onJoinInvite = [\s\S]{0,420}querySelector\('\.ph-room'\) &&\s+!window\.confirm\([\s\S]{0,120}return;[\s\S]{0,900}dismissRoomInvite/.test(phoneApp));
+  // A PHONE'S REPLAY, HELD UPRIGHT (owner, approved 2026-12-26)
+  const rep = text('src/ui/ReplayView.tsx');
+  check('⚠️ phone replay: never in Discord, and turning re-fits the one stage every page shares',
+    rep.includes('const phone = onPhone && !inDiscordActivity();') &&
+      rep.includes('}, [recording, status, railOpen, phone, wide]);') && rep.split('ref={sceneHostRef}').length === 2 && rep.split('ref={canvasRef}').length === 2);
+  check('phone replay: its options close themselves, and a camera picked there is the one the video is saved in',
+    rep.includes('if (!menuOpen || phone) return;') &&
+      /setCameraPref\(c\);\n\s+setExportCam\(resolveSceneCamera\(true, hostCameraPick\(\), c\)\);/.test(rep));
+  check('phone replay sideways: hidden controls take no taps but stay in reach of a keyboard, and paused, saving in real time or an open sheet keeps them up',
+    /\.ph-vid\.hid > :is\(\.ph-bar, \.ph-replay-keys\) \* \{\s+pointer-events: none;/.test(text('src/ui/phone.css')) &&
+      rep.includes('const stay = !playing || menuOpen || recording;') && rep.includes("dragging.current || root.querySelector(':focus-visible')"));
   // STICKS AND THE TURN SCREEN (owner, 2026-12-26)
   {
     const { InputManager } = await import('../src/input/input');

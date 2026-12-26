@@ -1451,6 +1451,17 @@ The decisions are pure functions checked in smoke.
   carries no `orientation`: one value would be wrong for half the screens.
   - **A solo match waits under it** (`GameController.setCovered`, owner 2026-12-26) and goes on when the
     device is turned back; an online one, a solo record run included, cannot. `useTurn` says whether it is up.
+- **A PHONE'S REPLAY, HELD UPRIGHT (2026-12-26)** is `ReplayView`'s `phone` branch: the score, the field at the
+  phone's width, playback, then the fouls (`PhoneFouls`), on a page that scrolls. ⚠️ Both pages draw AROUND one
+  `.ds-replay-stage`, which keeps its place in the tree, so turning the phone keeps the player, the canvases and a
+  save under way; anything new goes beside the stage, never around it. The stage's size never depends on what is
+  under it. The sheet's cameras are Match view's (`matchViews`) and set the device's own Camera; the video is saved
+  in the view on screen. The viewer is a lazy chunk (`App.tsx`). Going back 5 s re-simulates from the start, like any backward seek.
+  HELD SIDEWAYS (`wide`, `.ph-vid`) it is a video player: the field over the whole screen, the score always at the
+  left, and a tap for the controls, which go away `HIDE_AFTER_MS` after the last touch while it plays. `stay` lists
+  what keeps them up. Hidden controls are see-through, never removed, so a keyboard or a screen reader still reaches
+  them. The seek bar is the SAME element both ways up, or turning mid-drag would leave the player waiting for a
+  release that never comes. The drift note and the admin score editor are in the ⋯ sheet, there being no page below.
 - **THE STICKS LET GO** (`InputManager.releaseVirtual`) on the turn screen, on leaving the app and when the pad
   or a pressed button goes away: no touchend is promised for any of them, and the robot kept driving. A finger
   left on the glass does nothing until it is put down again. A watcher gets no sticks.

@@ -67,6 +67,7 @@
  *                poster mat, so Rollup splits it out of both. Pure numbers, no three.js.
  *   reveal     — THE SCORE REVEAL (`ScoreReveal-*.js`, 2026-12-26): the full-time show over the results sheet,
  *                its motion, skip and sound. `revealLoader.ts` asks for it once a match is on the screen.
+ *   replay     — THE REPLAY VIEWER (`ReplayView-*.js`, 2026-12-26), its phone pages and its video export.
  *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
  *                a year. Lazy for the reason `admin` is, matched by FILENAME before the content scans.
  *   score      — THE CARD PAGE'S MUSIC (`score-*.js`, 2026-12-14): eleven synthesized cues, fetched by
@@ -247,6 +248,8 @@ function routeFor(file, buf) {
   if (/^Wrapped-[^/]*\.js$/.test(base)) return 'wrapped';
   // the full-time show over the results (`src/ui/ScoreReveal.tsx`), fetched while the match is played
   if (/^ScoreReveal-[^/]*\.js$/.test(base)) return 'reveal';
+  // the replay viewer (`src/ui/ReplayView.tsx`), by FILENAME like the console
+  if (/^ReplayView-[^/]*\.js$/.test(base)) return 'replay';
   // the card page's music, split from it (`src/ui/wrapped/score.ts`), by FILENAME
   if (/^score-[^/]*\.js$/.test(base)) return 'score';
   // The field mat's tile geometry, by FILENAME: `renderTiles.ts` is imported by the 3D floor and by
@@ -883,6 +886,8 @@ const BASELINE = {
   wrapped: { gzip: 20.9 * 1000 },
   // 2026-12-26: NEW, the score reveal (`ScoreReveal.tsx`)
   reveal: { gzip: 7.8 * 1000 },
+  // 2026-12-26: NEW, the replay viewer, split out of `main` when its phone pages were added
+  replay: { gzip: 17.4 * 1000 },
   // 2026-12-14: NEW, the card page's music (`score.ts`): a cue per card, the game's own sounds as
   // instruments, split out of `wrapped` and fetched when the page opens. MEASURED 10.24.
   score: { gzip: 10.5 * 1000 },

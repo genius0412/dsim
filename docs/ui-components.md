@@ -111,19 +111,19 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-replay` | src/ui/shell.css:3012 | 18 |
+| `.ds-replay` | src/ui/shell.css:3012 | 20 |
 | `.ds-replay-actions` | src/ui/shell.css:3971 | 1 |
-| `.ds-replay-canvas` | src/ui/shell.css:4053 | 1 |
+| `.ds-replay-canvas` | src/ui/phone.css:2794 | 1 |
 | `.ds-replay-controls` | src/ui/shell.css:4064 | 1 |
-| `.ds-replay-drift` | src/ui/shell.css:3941 | 1 |
+| `.ds-replay-drift` | src/ui/phone.css:2804 | 2 |
 | `.ds-replay-pen` | src/ui/shell.css:4271 | 1 |
 | `.ds-replay-play` | src/ui/shell.css:4098 | 1 |
 | `.ds-replay-rail` | src/ui/shell.css:4320 | 1 |
-| `.ds-replay-rec` | src/ui/shell.css:4692 | 1 |
+| `.ds-replay-rec` | src/ui/phone.css:2801 | 1 |
 | `.ds-replay-saving` | src/ui/shell.css:4745 | 1 |
 | `.ds-replay-score` | src/ui/shell.css:3999 | 2 |
-| `.ds-replay-seek` | src/ui/shell.css:4077 | 2 |
-| `.ds-replay-stage` | src/ui/shell.css:4314 | 1 |
+| `.ds-replay-seek` | src/ui/phone.css:2871 | 2 |
+| `.ds-replay-stage` | src/ui/phone.css:2797 | 1 |
 | `.ds-replay-time` | src/ui/shell.css:4086 | 1 |
 | `.ds-replay-top` | src/ui/shell.css:3957 | 1 |
 | `.ds-replay-viewport` | src/ui/shell.css:4055 | 1 |
@@ -244,10 +244,10 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-dl` | src/ui/shell.css:4070 | 16 |
+| `.ds-dl` | src/ui/shell.css:4070 | 17 |
 | `.ds-dl-get` | src/ui/shell.css:7514 | 1 |
 | `.ds-dl-hero` | src/ui/shell.css:7489 | 1 |
-| `.ds-dl-note` | src/ui/shell.css:4677 | 2 |
+| `.ds-dl-note` | src/ui/shell.css:4677 | 3 |
 | `.ds-dl-opt` | src/ui/shell.css:2352 | 2 |
 | `.ds-dl-plat` | src/ui/shell.css:7499 | 1 |
 | `.ds-dl-pop` | src/ui/shell.css:4592 | 3 |
@@ -841,7 +841,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:409 | 497 |
+| `.ds-btn` | src/ui/importer.css:409 | 505 |
 
 ## `ds-checkline` — 1
 
@@ -1015,7 +1015,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-num` | src/ui/shell.css:2579 | 31 |
+| `.ds-num` | src/ui/phone.css:2929 | 35 |
 
 ## `ds-opts` — 1
 
@@ -1171,7 +1171,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-sr` | src/ui/shell.css:5988 | 49 |
+| `.ds-sr` | src/ui/shell.css:5988 | 51 |
 
 ## `ds-stat` — 1
 

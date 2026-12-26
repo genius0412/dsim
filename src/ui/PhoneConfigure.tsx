@@ -20,12 +20,12 @@ import { withAssists } from './sandboxKept';
  */
 
 /** the top of a phone's menu page: Back when there is somewhere to go up to, the name, and one control */
-export function PhoneBar({ title, sub, onBack, children }: { title: string; sub?: ReactNode; onBack?: () => void; children?: ReactNode }) {
+export function PhoneBar({ title, sub, onBack, back = '←', children }: { title: string; sub?: ReactNode; onBack?: () => void; back?: ReactNode; children?: ReactNode }) {
   return (
     <div className="ph-bar">
       {onBack && (
         <button className="ds-btn ph-key" onClick={onBack} aria-label="Back">
-          ←
+          {back}
         </button>
       )}
       {sub ? (
@@ -130,7 +130,7 @@ export function PhoneConfigureList({
 }
 
 /** one setting: its name, and its choices beside it */
-function Pick<T extends string | number | boolean>({
+export function Pick<T extends string | number | boolean>({
   label,
   value,
   options,

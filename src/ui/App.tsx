@@ -62,6 +62,8 @@ const CompMatchPlay = lazy(() => import('./Competitions').then((m) => ({ default
  * `bundleaudit` routes the chunk to `wrapped`.
  */
 const Wrapped = lazy(() => import('./wrapped/Wrapped'));
+/** THE REPLAY VIEWER, with its phone pages and video export: lazy for the reason `Admin` is */
+const ReplayView = lazy(() => import('./ReplayView').then((m) => ({ default: m.ReplayView })));
 import { useQuiet, useWrappedEntry, wrappedStore } from './wrappedEntry';
 import { wrappedClosed } from '../wrapped';
 import { WrappedInvite } from './WrappedInvite';
@@ -109,7 +111,6 @@ import { CompCallBar } from './CompCallBar';
 import { usePresence } from './usePresence';
 import { maintenanceLine } from './MaintenanceBanner';
 import { dropQueue, peekQueue } from './queueKeeper';
-import { ReplayView } from './ReplayView';
 import { ProfileMenu } from './ProfileMenu';
 import { Download } from './Download';
 import { Contributors } from './Contributors';
@@ -2614,6 +2615,7 @@ export function App() {
   }
   if (screen === 'replay' && (route.replayId || replayObj)) {
     return fullScreen(
+      <LoadBoundary what="the replay" fallback={<p className="ds-loading">Loading replay…</p>}>
       <ReplayView
         replayId={route.replayId ?? undefined}
         preloadReplay={replayObj ?? undefined}
@@ -2632,6 +2634,7 @@ export function App() {
           update({ ...cur, pace: 'replay', paceReplays: { ...cur.paceReplays, [game]: ref } });
         }}
       />
+      </LoadBoundary>
     );
   }
 

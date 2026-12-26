@@ -18,7 +18,8 @@
 - **Red on this Windows PC, not from this branch:** `importer fold: parts deployed at both ends are two folds` in `npm test` (importer code is identical to alpha), and `bundleaudit` asks to lower `autos` only because Zenith is not installed.
 - **Wrapped as a story, and the phone friends list** (approved from mockups, same day): `story` in `Wrapped.tsx`, the ring on phone Home, `PhoneFriends.tsx`, and Friends beside Back on sideways Play. Tablets and desktop keep theirs. Tried at 390x844, 375x667, 320x568 and 844x390, and in a room on a local server with a pretend account. **Not checked:** a real phone's share sheet, sound, or a real friend.
 - **Match fixes (same day):** a watcher has no sticks; the sticks let go on the turn screen and on leaving the app; a solo match waits under the turn screen and goes on when turned back. Rules in `docs/area/ui.md`.
-- **Next:** the owner's word on these, then what a read of the rest found: replays are the desktop page, LAN and the importer need a ruling.
+- **Phone replays (same day):** upright, the score, field, playback and fouls on one page; sideways, a video player whose controls hide after 3 s (owner's pick A). One stage for both, so turning keeps the place. `ReplayView` is a lazy chunk now (main −16 KB gz). Known: going back 5 s re-runs the match from the start, nearly 4 s late in a DECODE 2v2.
+- **Next:** the owner's word on these; LAN and the importer on phones need a ruling.
 
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 
