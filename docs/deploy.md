@@ -98,8 +98,10 @@ DSIM pins its `postMessage`s to. A Fly deploy from a checkout without the tarbal
 `ZENITH_VENDOR_*` in the shell (`scripts/fly-deploy.sh` runs the same fetch first).
 
 ⚠️ **An alpha build that fails within about 10 seconds never reached the code.** A good one takes about a minute;
-the first thing it does is that download, so read the top of its Vercel log for the `fetch-zenith` line. Seen
-2026-12-26 on 7c22d642, whose clean checkout built.
+the first thing it does is that download, so read the top of its Vercel log for the `fetch-zenith` line. **The
+token expires.** It was entered 2026-09-27 and alpha builds began failing this way 90 days later, 2026-12-26, with
+the vendor branch intact and its hashes matching the lockfile. A new one goes in every scope that has the old one,
+and an environment edit alone does not rebuild: push, or press Redeploy.
 
 ### Deploying afterwards
 
