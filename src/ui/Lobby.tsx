@@ -31,6 +31,8 @@ import { useServerNotice } from '../net/notice';
 import { generateRoomCode, normalizeRoomCode, isValidRoomCode, ROOM_CODE_LENGTH } from '../net/roomCode';
 import { barStatus, canWatch, entryTitle, hostMoveOffered, retriesAsRecord, roomTitle, seatFree, watchesOnRefusal, type PendingSeat, type SeatTo } from './lobbyRules';
 import { RoomScreen, type RoomBots, type RoomHostPanel } from './RoomScreen';
+import { PhoneRoom } from './PhoneRoom';
+import { useIsPhone } from './device';
 import { ConsoleHead } from './ConsoleHead';
 import { useEscape } from './useEscape';
 import { DISCORD_REGION } from '../net/discordActivity';
@@ -276,6 +278,9 @@ export function Lobby({
   group = '',
   initialName,
 }: Props) {
+  // a phone's room is its own layout of the same room; the Discord activity keeps the desktop's
+  const phone = useIsPhone() && !discordActivity;
+  const Room = phone ? PhoneRoom : RoomScreen;
   const [phase, setPhase] = useState<Phase>('entry');
   const [code, setCode] = useState('');
   /**
@@ -1567,7 +1572,7 @@ export function Lobby({
   if (autoEntry && phase !== 'room' && phase !== 'error' && !group) {
     const set = create ? coerceRoomSettings('versus', undefined, { preset: 'casual-2v2' }) : undefined;
     return (
-      <RoomScreen
+      <Room
         title={create ? roomTitle(false, listed && signedIn) : 'Room'}
         code={code ? code.toUpperCase() : '······'}
         copied={false}
@@ -1835,7 +1840,7 @@ export function Lobby({
             <div className="ds-actions">
               {entryMode === 'create' ? (
                 <button className="ds-cta" disabled={phase === 'connecting'} onClick={createRoom}>
-                  {phase === 'connecting' ? 'CREATING…' : 'CREATE ROOM'}
+                  {phase === 'connecting' ? (phone ? 'Creating…' : 'CREATING…') : phone ? 'Create room' : 'CREATE ROOM'}
                 </button>
               ) : (
                 <button
@@ -2059,7 +2064,7 @@ export function Lobby({
       room={roomInviteTarget}
       openSignal={inviteSignal}
     >
-      <RoomScreen
+      <Room
         title={roomTitle(isRecord, !!roomSet?.listed)}
         code={code.toUpperCase()}
         region={regionLabel}
@@ -2097,6 +2102,7 @@ export function Lobby({
         onWatch={() => watchRoom(code, true)}
         startLabel={startLabel}
         swap={swapControl}
+        swapAsk={rs.canSwap && !rs.swapping && !!rs.incoming && !swapDismissed}
         onSetup={() => {
           setSetupBot(null);
           setSetupOpen(true);

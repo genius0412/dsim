@@ -325,7 +325,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-panel` | src/ui/competitions.css:31 | 547 |
+| `.ds-panel` | src/ui/competitions.css:31 | 551 |
 | `.ds-panel-acts` | src/ui/shell.css:3032 | 1 |
 | `.ds-panel-body` | src/ui/phone.css:773 | 135 |
 | `.ds-panel-foot` | src/ui/shell.css:2836 | 3 |
@@ -359,12 +359,12 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-form` | src/ui/shell.css:3179 | 55 |
-| `.ds-form-alt` | src/ui/shell.css:4863 | 2 |
+| `.ds-form` | src/ui/phone.css:2189 | 55 |
+| `.ds-form-alt` | src/ui/phone.css:2167 | 2 |
 | `.ds-form-aside` | src/ui/shell.css:4926 | 1 |
 | `.ds-form-err` | src/ui/shell.css:4848 | 18 |
 | `.ds-form-hint` | src/ui/shell.css:4852 | 14 |
-| `.ds-form-switch` | src/ui/shell.css:4904 | 3 |
+| `.ds-form-switch` | src/ui/phone.css:2225 | 3 |
 
 ## `ds-gauge` — 6
 
@@ -509,7 +509,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-roleswap` | src/ui/shell.css:7879 | 8 |
 | `.ds-roleswap-ctl` | src/ui/shell.css:7901 | 1 |
-| `.ds-roleswap-note` | src/ui/room.css:208 | 5 |
+| `.ds-roleswap-note` | src/ui/phone.css:1663 | 5 |
 | `.ds-roleswap-role` | src/ui/shell.css:7890 | 1 |
 
 ## `ds-subnav` — 4
@@ -557,8 +557,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-modal` | src/ui/shell.css:4780 | 34 |
-| `.ds-modal-backdrop` | src/ui/phone.css:526 | 18 |
+| `.ds-modal` | src/ui/shell.css:4780 | 35 |
+| `.ds-modal-backdrop` | src/ui/phone.css:526 | 19 |
 | `.ds-modal-h` | src/ui/shell.css:4798 | 7 |
 
 ## `ds-more` — 3
@@ -573,9 +573,9 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-popup` | src/ui/shell.css:2747 | 7 |
+| `.ds-popup` | src/ui/shell.css:2747 | 6 |
 | `.ds-popup-host` | src/ui/shell.css:11917 | 2 |
-| `.ds-popup-x` | src/ui/shell.css:11944 | 2 |
+| `.ds-popup-x` | src/ui/phone.css:2078 | 2 |
 
 ## `ds-presence` — 3
 
@@ -633,8 +633,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-console` | src/ui/shell.css:1197 | 15 |
-| `.ds-console-in` | src/ui/shell.css:5042 | 10 |
+| `.ds-console` | src/ui/phone.css:1868 | 15 |
+| `.ds-console-in` | src/ui/phone.css:1877 | 10 |
 
 ## `ds-dial` — 2
 
@@ -647,8 +647,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-dialog-actions` | src/ui/shell.css:7445 | 13 |
-| `.ds-dialog-title` | src/ui/room.css:456 | 15 |
+| `.ds-dialog-actions` | src/ui/phone.css:2111 | 13 |
+| `.ds-dialog-title` | src/ui/phone.css:2086 | 15 |
 
 ## `ds-field` — 2
 
@@ -675,14 +675,14 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-head` | src/ui/shell.css:5082 | 18 |
+| `.ds-head` | src/ui/phone.css:1884 | 18 |
 | `.ds-head-spacer` | src/ui/importer.css:724 | 14 |
 
 ## `ds-hint` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-hint` | src/ui/importer.css:357 | 256 |
+| `.ds-hint` | src/ui/importer.css:357 | 257 |
 | `.ds-hint-caption` | src/ui/shell.css:5051 | 1 |
 
 ## `ds-homestats` — 2
@@ -787,7 +787,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-actions` | src/ui/shell.css:7433 | 43 |
+| `.ds-actions` | src/ui/phone.css:1884 | 43 |
 
 ## `ds-app` — 1
 
@@ -841,7 +841,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:409 | 458 |
+| `.ds-btn` | src/ui/importer.css:409 | 478 |
 
 ## `ds-checkline` — 1
 
@@ -853,7 +853,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-chip` | src/ui/room.css:202 | 26 |
+| `.ds-chip` | src/ui/room.css:202 | 27 |
 
 ## `ds-clickable` — 1
 
@@ -883,7 +883,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-cta` | src/ui/shell.css:2349 | 30 |
+| `.ds-cta` | src/ui/phone.css:1906 | 30 |
 
 ## `ds-ctl` — 1
 
@@ -973,7 +973,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-linkbtn` | src/ui/shell.css:8453 | 6 |
+| `.ds-linkbtn` | src/ui/phone.css:2200 | 6 |
 
 ## `ds-loading` — 1
 
@@ -991,7 +991,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-lobby-row` | src/ui/shell.css:1829 | 2 |
+| `.ds-lobby-row` | src/ui/phone.css:2108 | 2 |
 
 ## `ds-mark` — 1
 
@@ -1063,7 +1063,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-queuebar` | src/ui/phone.css:417 | 6 |
+| `.ds-queuebar` | src/ui/phone.css:417 | 7 |
 
 ## `ds-queuechip` — 1
 
@@ -1081,7 +1081,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-rankedstanding` | src/ui/shell.css:10683 | 2 |
+| `.ds-rankedstanding` | src/ui/phone.css:1961 | 4 |
 
 ## `ds-rehearsal` — 1
 
@@ -1225,7 +1225,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-title` | src/ui/shell.css:5127 | 4 |
+| `.ds-title` | src/ui/phone.css:1884 | 4 |
 
 ## `ds-toasts` — 1
 
@@ -1243,7 +1243,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-verifycode` | src/ui/shell.css:4978 | 1 |
+| `.ds-verifycode` | src/ui/phone.css:2224 | 1 |
 
 ## `ds-verifyinline` — 1
 

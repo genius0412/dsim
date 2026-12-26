@@ -127,14 +127,24 @@ function TurnPicture({ to }: { to: Exclude<Turn, null> }) {
  * was asked for is there the moment the device is turned.
  */
 export function TurnScreen() {
-  const { screen, sub, results } = useShellState();
+  const { screen, sub, results, found } = useShellState();
   const phone = useIsPhone();
   const upright = useHeldUpright();
   const turn = turnApplies() ? turnFor(screen, sub, results, phone) : null;
   useEffect(() => {
     if (turnApplies()) holdOrientation(turn);
   }, [turn]);
-  if (!turn || (turn === 'upright') === upright) return null;
+  const shown = !!turn && (turn === 'upright') !== upright;
+  /** a match was found while the phone was upright: the ready-up clock is running behind this */
+  const ready = turn === 'sideways' && screen === 'matchmaking' && found !== null;
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!shown || !ready) return;
+    const iv = window.setInterval(() => tick((n) => n + 1), 500);
+    return () => window.clearInterval(iv);
+  }, [shown, ready]);
+  if (!turn || !shown) return null;
+  const left = found ? Math.max(0, Math.ceil((found - Date.now()) / 1000)) : null;
   const thing = phone ? 'phone' : 'tablet';
   return (
     <div className="ph-turn" role="alertdialog" aria-modal="true" aria-labelledby="ph-turn-title" aria-describedby="ph-turn-sub">
@@ -143,22 +153,25 @@ export function TurnScreen() {
           <TurnPicture to={turn} />
           <div className="ph-words">
             <h2 id="ph-turn-title" className="ph-title">
-              Turn your {thing} {turn}
+              {ready ? 'Match found' : `Turn your ${thing} ${turn}`}
             </h2>
             <p id="ph-turn-sub" className="ph-sub">
-              {turn === 'upright'
+              {ready
+                ? `Turn your ${thing} sideways to get ready.`
+                : turn === 'upright'
                 ? 'Menus are made for holding your phone upright.'
-                : screen === 'modes'
+                : screen === 'modes' || screen === 'matchmaking'
                   ? 'Play opens as soon as you turn it.'
                   : screen === 'configure'
                     ? 'Your robot opens as soon as you turn it.'
                     : 'Matches are played sideways.'}
             </p>
+            {ready && left !== null && <p className="ph-turn-clock">{left} s</p>}
           </div>
         </div>
         <div className="ph-do">
           <p className="ph-note">Not turning? Switch off your {thing}’s rotation lock.</p>
-          {(screen === 'modes' || screen === 'configure') && turn === 'sideways' && (
+          {(screen === 'modes' || screen === 'configure' || (screen === 'matchmaking' && !ready)) && turn === 'sideways' && (
             <button className="ds-btn ph-btn" onClick={goHome}>
               Back to Home
             </button>

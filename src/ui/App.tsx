@@ -28,6 +28,8 @@ import { useNewVersion } from '../net/version';
 import { useServerNotice } from '../net/notice';
 import { useSiteState } from '../net/siteStatus';
 import { setGoHome, setShellState } from './shellState';
+import { PhoneSetup } from './PhoneSetup';
+import { setSetupPending, setupPending } from './phoneSetupStore';
 import { setToastNavigator, setToastPrefs, type ToastTarget } from '../eventToasts';
 import { reopenRewards } from './rewardsStore';
 /**
@@ -87,7 +89,7 @@ import { DiscordLobbyList } from './DiscordLobbyList';
 import { ModeSelect } from './ModeSelect';
 import { PlayRehearsal } from './PlayRehearsal';
 import { SoloSetup, type SetupTab } from './SoloSetup';
-import { useIsPhone } from './device';
+import { isPhone, useIsPhone } from './device';
 import { MenuStage, stageAtRest, usePhone, type StageView } from './MenuStage';
 import { afterBoot } from './screenFade';
 import { RoomBrowser } from './RoomBrowser';
@@ -547,12 +549,15 @@ function OverlayDialog({
   title,
   onClose,
   page = false,
+  phone = false,
   children,
 }: {
   title: ReactNode;
   onClose?: () => void;
   /** a dialog that holds a page's cards (Setup): left-aligned, like the popups over Play */
   page?: boolean;
+  /** a phone's popup: the height of the screen, at a finger's size */
+  phone?: boolean;
   children: ReactNode;
 }) {
   const ref = useDialog(onClose);
@@ -561,7 +566,7 @@ function OverlayDialog({
     <div className="overlay">
       <div
         ref={ref}
-        className={page ? 'overlay-panel ds-popup page' : 'overlay-panel ds-popup'}
+        className={`overlay-panel ds-popup${page ? ' page' : ''}${phone ? ' ph-pop' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -598,7 +603,7 @@ const POPUPS: Partial<Record<Screen, string>> = {
 };
 
 /** a popup's frame: the shell dialog's panel at the one popup width, and a close control */
-function PopupPanel({ label, onClose, children }: { label: string; onClose?: () => void; children: ReactNode }) {
+function PopupPanel({ label, onClose, phone, children }: { label: string; onClose?: () => void; phone: boolean; children: ReactNode }) {
   // no `onClose` is a popup that cannot be left right now (Ranked's "Match found"): no ×, and Escape does nothing
   const ref = useDialog(onClose);
   // a layout cleanup runs while the panel is still on screen: Ranked parking its search shrinks it into the bar
@@ -609,7 +614,7 @@ function PopupPanel({ label, onClose, children }: { label: string; onClose?: () 
     };
   }, [ref]);
   return (
-    <div ref={ref} className="overlay-panel ds-popup page" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
+    <div ref={ref} className={`overlay-panel ds-popup page${phone ? ' ph-pop' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
       {children}
       {/* LAST in the DOM, so `useDialog` focuses the popup's own first control rather than this */}
       {onClose && (
@@ -634,6 +639,9 @@ export function App() {
   // the URL is game-prefixed, so a deep load/refresh onto /chain/... must select
   // that game up front (switchGame swaps in its saved loadout) — do it in the
   // initializer so the very first render is already on the right game.
+  /** a phone that has never opened DSIM: first-time setup is in Home's place until it is done (`PhoneSetup.tsx`).
+      Read before the settings below are saved, which is what makes this a returning player's device */
+  const [setup, setSetup] = useState(() => setupPending(isPhone() && !inDiscordActivity() && !hasStoredSettings()));
   const [settings, setSettings] = useState<GameSettings>(() => {
     const stored = loadSettings();
     /**
@@ -656,6 +664,8 @@ export function App() {
      * STARTS as, so there is no second source of truth for the season.
      */
     const s = !hasStoredSettings() ? newPlayerSettings() : stored;
+    // first-time setup opens on the drive style that is easiest to learn (owner, approved 2026-12-25)
+    if (setup && !hasStoredSettings()) s.assists = { ...s.assists, fieldCentric: true };
     // a SAVED game hidden on this channel is dropped as well, not just a hidden
     // URL prefix: `coerceSettings` validates `game` as a `GameId` and knows
     // nothing about channels, so a stored `biobuzz` from an alpha build (the same
@@ -2433,7 +2443,7 @@ export function App() {
   const phoneConfigure = phonePages && screen === 'configure' && route.sub !== 'robot';
   const phoneRecords = phonePages && screen === 'records';
   /** the bottom bar's Profile (Appearance, Account) and any player's public page */
-  const phoneProfile = phonePages && (screen === 'profile' || screen === 'account');
+  const phoneProfile = phonePages && (screen === 'profile' || screen === 'account' || screen === 'accountreset' || screen === 'accountverify');
   const phoneBuilder = phonePages && screen === 'configure' && route.sub === 'robot';
   const stageView: StageView | null =
     phoneHome ? 'setup' : screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup || phoneBuilder ? 'setup' : null;
@@ -2443,10 +2453,26 @@ export function App() {
   const closePopup = (): void => navigate(screen === 'lobby' && inActivity && discordGroupId ? 'discordlobbies' : 'modes');
   /** the frame a popup screen draws its pre-connection states in, passed where `shell` used to be */
   const popupShell = (body: ReactNode, locked = false): JSX.Element => (
-    <PopupPanel label={popup ?? ''} onClose={locked ? undefined : closePopup}>
+    <PopupPanel label={popup ?? ''} onClose={locked ? undefined : closePopup} phone={phonePages}>
       {body}
     </PopupPanel>
   );
+  /** a phone's Ranked is not a popup: it is a panel in the modes card's place, with the rest of Play live */
+  const phoneRanked = phonePages && screen === 'matchmaking';
+  const rankedPanel = (body: ReactNode): JSX.Element => (
+    <section className="ds-panel ph-play-side ph-ranked" aria-label="Ranked">
+      {body}
+    </section>
+  );
+  const runSetup = (): void => {
+    setSetupPending(true);
+    setSetup(true);
+    navigate('home');
+  };
+  const finishSetup = (): void => {
+    setSetupPending(false);
+    setSetup(false);
+  };
 
   /**
    * Wrap a FULL-SCREEN surface so the "you are still queued" indicator survives it.
@@ -2464,6 +2490,24 @@ export function App() {
       {node}
     </>
   );
+
+  if (setup && phoneHome)
+    return (
+      <PhoneSetup
+        settings={shown}
+        onChange={update}
+        onGame={pickGame}
+        onTutorial={
+          moduleFor(settings.game).tutorial
+            ? () => {
+                finishSetup();
+                startTutorial();
+              }
+            : undefined
+        }
+        onDone={finishSetup}
+      />
+    );
 
   // full-screen surfaces (outside the shell)
   if (screen === 'game') {
@@ -2737,7 +2781,7 @@ export function App() {
           scroll in Play's right column above the modes. A popup the width of every other one, opened from the Solo group's
           Setup button; it changes settings only, so closing it is the same as Done. */}
       {setupTab && screen === 'modes' && !popup && (
-        <OverlayDialog title="Setup" onClose={() => setSetupTab(null)} page>
+        <OverlayDialog title="Setup" onClose={() => setSetupTab(null)} page phone={phonePages}>
           <div className="ds-solosetup">
             <SoloSetup settings={shown} onChange={update} part={setupTab} onPart={setSetupTab} />
           </div>
@@ -2794,8 +2838,10 @@ export function App() {
             })
           }
           onSetup={() => setSetupTab('match')}
-          onBack={() => navigate('home')}
+          onBack={() => navigate(phoneRanked ? 'modes' : 'home')}
           onGame={pickGame}
+          ranked={phoneRanked}
+          onQueue={openParkedQueue}
           onBrowse={() => navigate('rooms')}
           onLan={() => navigate('lan')}
           onCompetitions={() => navigate('competitions')}
@@ -2825,6 +2871,7 @@ export function App() {
             onSetup={noop}
             onBack={noop}
             onGame={noop}
+            onQueue={noop}
             onBrowse={noop}
             onLan={noop}
             onCompetitions={noop}
@@ -2836,7 +2883,7 @@ export function App() {
           strategy window) does not call `popupShell`, and fills the host instead: the same component,
           so no socket is dropped on the way in, and `shell.css` hides the shell under it from Tab. */}
       {popup && (
-        <div className="overlay ds-popup-host">
+        <div className={phoneRanked ? 'ph-ranked-host' : 'overlay ds-popup-host'}>
           {screen === 'lobby' && (
             <Lobby
               settings={shown}
@@ -2909,7 +2956,7 @@ export function App() {
           )}
           {screen === 'matchmaking' && (
             <Matchmaking
-              shell={popupShell}
+              shell={phoneRanked ? rankedPanel : popupShell}
               settings={shown}
               signedIn={signedIn}
               myUserId={accountUserId}
@@ -3142,12 +3189,13 @@ export function App() {
           onTutorial={moduleFor(settings.game).tutorial ? startTutorial : undefined}
           phone={
             phoneConfigure
-              ? { list: !isConfigureSection(route.sub) || (route.sub === 'graphics' && !moduleFor(settings.game).scene), onBack: () => navigate('configure', { sub: 'menu' }), onGame: pickGame }
+              ? { list: !isConfigureSection(route.sub) || (route.sub === 'graphics' && !moduleFor(settings.game).scene), onBack: () => navigate('configure', { sub: 'menu' }), onGame: pickGame, onSetup: runSetup }
               : phoneBuilder
                 ? {
                     list: false,
                     onBack: noop,
                     onGame: pickGame,
+                    onSetup: noop,
                     builder: { onBack: () => navigate(builderFrom.current, builderFrom.current === 'configure' ? { sub: 'menu' } : {}), onDrive: freeDrive },
                   }
                 : undefined
@@ -3236,8 +3284,8 @@ export function App() {
         // a reset is stored as given (`commit`): through `update` the gate would keep a hidden import
         <Account settings={shown} onChange={update} onReset={commit} onDonate={() => navigate('donate')} onTab={profileTab} phone={phoneProfile} />
       )}
-      {screen === 'accountreset' && <AccountReset onAccount={() => navigate('account')} />}
-      {screen === 'accountverify' && <AccountVerify onAccount={() => navigate('account')} />}
+      {screen === 'accountreset' && <AccountReset onAccount={() => navigate('account')} phone={phoneProfile} />}
+      {screen === 'accountverify' && <AccountVerify onAccount={() => navigate('account')} phone={phoneProfile} />}
       {screen === 'competitions' && route.sub && (
         <LoadBoundary what="competitions" fallback={<p className="ds-loading">Loading competitions…</p>}>
           <Competitions

@@ -97,7 +97,7 @@ export function Configure({
   /** to Play with the robot on (the builder's way back, since the shell has no rail) */
   onPlay?: () => void;
   /** A PHONE'S OWN PAGES (`PhoneConfigure.tsx`): the list, or one section under a Back to it */
-  phone?: { list: boolean; onBack: () => void; onGame: (g: GameId) => void; builder?: { onBack: () => void; onDrive: () => void } };
+  phone?: { list: boolean; onBack: () => void; onGame: (g: GameId) => void; onSetup: () => void; builder?: { onBack: () => void; onDrive: () => void } };
 }) {
   // Graphics only exists for a game with a 3D view (the module's `scene` slot) — every row in it
   // is a 3D setting. The route key stays valid so a bookmarked /configure/graphics under a 2D
@@ -133,7 +133,7 @@ export function Configure({
       {section === 'network' && <NetworkSection />}
     </section>
   );
-  if (phone?.list) return <PhoneConfigureList settings={settings} onSection={onSection} onGame={phone.onGame} onTutorial={onTutorial} />;
+  if (phone?.list) return <PhoneConfigureList settings={settings} onSection={onSection} onGame={phone.onGame} onTutorial={onTutorial} onSetup={phone.onSetup} />;
   if (phone?.builder) return body;
   if (phone)
     return (

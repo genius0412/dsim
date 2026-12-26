@@ -2637,6 +2637,91 @@ button {
   }
 }
 
+/* A PHONE (owner, approved 2026-12-25): the sheet reaches 12px from the edges, and 12px between its parts */
+@media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 480px) {
+  .resx-sheet,
+  .resx-sheet.single {
+    /* `margin: auto`, with the notch's side moved in: a score must not sit under it */
+    width: calc(100% - max(var(--ds-s-3), var(--ph-notch-l, 0px)) - max(var(--ds-s-3), var(--ph-notch-r, 0px)));
+    margin-inline: max(var(--ds-s-3), var(--ph-notch-l, 0px)) auto;
+    padding: var(--ds-s-3) 0;
+    gap: var(--ds-s-3);
+  }
+  .resx-foot,
+  .resx-stage .overlay-buttons {
+    gap: var(--ds-s-3);
+  }
+}
+@media (pointer: coarse) and (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .resx-stage {
+    --resx-u: clamp(6.5px, 2vh, 8.5px);
+  }
+  /* the board and the table take the height there is, whatever number of rows the game has */
+  .resx-sheet,
+  .resx-sheet.single {
+    min-height: 100%;
+    grid-template-rows: auto 1fr auto;
+  }
+  .resx-breakdown {
+    height: 100%;
+  }
+  .resx-sheet .resx-total-num,
+  .resx-sheet.single .resx-total-num {
+    font-size: min(calc(10.6 * var(--resx-u)), 9.8vw);
+  }
+  /* three notes in a button's height */
+  .resx-notes {
+    line-height: calc(1.7 * var(--resx-u));
+  }
+}
+/* DECODE's eleven rows, and a phone with a home button */
+@media (max-height: 400px) and (min-aspect-ratio: 1/1) {
+  .resx-stage {
+    --resx-row: 2.5;
+  }
+}
+@media (pointer: coarse) and (max-height: 480px) and (max-width: 740px) and (min-aspect-ratio: 1/1) {
+  .resx-stage .overlay-buttons button {
+    padding-inline: var(--ds-s-2);
+    letter-spacing: normal;
+  }
+  .resx-breakdown .resx-section {
+    padding-right: var(--resx-u);
+  }
+  .resx-breakdown .resx-val {
+    width: calc(5.4 * var(--resx-u));
+  }
+}
+@media (max-height: 340px) and (min-aspect-ratio: 1/1) {
+  .resx-stage {
+    --resx-row: 2.3;
+  }
+  .resx-sheet,
+  .resx-sheet.single {
+    padding: var(--ds-s-2) 0;
+    gap: var(--ds-s-2);
+  }
+}
+/* the smallest phones, upright: every row at its tightest, so the buttons stay on the screen */
+@media (max-aspect-ratio: 1/1) and (max-height: 640px) {
+  .resx-stage {
+    --resx-row: 2.4;
+  }
+  .resx-sheet,
+  .resx-sheet.single {
+    padding: var(--ds-s-2) 0;
+    gap: var(--ds-s-2);
+  }
+  .resx-foot {
+    gap: var(--ds-s-2);
+  }
+  .resx-sheet .resx-total-num,
+  .resx-sheet.single .resx-total-num {
+    padding: 0;
+    font-size: calc(6 * var(--resx-u));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .resx-settling {
     animation: none;

@@ -10,6 +10,7 @@ import { visibleGames } from '../seasonVisibility';
 import type { GameId } from '../games/types';
 import { usePhoneSideways } from './device';
 import { PhonePick } from './PhonePick';
+import { QueueBar, useParkedQueue } from './QueueBar';
 import { StageRobot } from './StageRobot';
 import { markTutorialSeen, tutorialSeen } from '../tutorial/flag';
 
@@ -57,6 +58,8 @@ export function ModeSelect({
   onSetup,
   onBack,
   onGame,
+  ranked = false,
+  onQueue,
   compete = true,
 }: {
   settings: GameSettings;
@@ -88,6 +91,10 @@ export function ModeSelect({
   /** a phone's Play has no bar: its own way Home, and its own game picker */
   onBack: () => void;
   onGame: (g: GameId) => void;
+  /** a phone's ranked panel is up in the modes card's place (App draws it) */
+  ranked?: boolean;
+  /** open the search still running, from a phone's top row or its Ranked tile */
+  onQueue: () => void;
   /** a multiplayer game this browser is mid-way through (offer to rejoin it), or null */
   activeGame: { kind: 'ranked' | 'custom' | 'record' } | null;
   onRejoin: () => void;
@@ -104,6 +111,7 @@ export function ModeSelect({
   const [seen, setSeen] = useState(() => tutorialSeen(settings.game));
   useEffect(() => setSeen(tutorialSeen(settings.game)), [settings.game]);
   const phone = usePhoneSideways();
+  const searching = !!useParkedQueue() && phone;
   /** the phone's two tabs under the robot; ignored from 721px up, where both are on screen */
   const [tab, setTab] = useState<'modes' | 'robot'>('modes');
   /**
@@ -177,10 +185,11 @@ export function ModeSelect({
             entry(
               <>
                 Ranked
-                <QueueCounts className="tile" />
+                {searching ? <span className="ph-searching"> · searching</span> : <QueueCounts className="tile" />}
               </>,
-              onRanked,
+              searching ? onQueue : onRanked,
               {
+                primary: searching,
                 disabled: !multiplayer || !signedIn || unrankedActive,
                 // no sign-in note while an import is active: signing in would not enable the tile
                 note: !unrankedActive && multiplayer && !signedIn ? 'Sign in to play ranked' : null,
@@ -216,7 +225,7 @@ export function ModeSelect({
         <h1 className="ds-sr">Play</h1>
         {view}
         <div className="ph-play-top">
-          <button className="ds-btn ph-key" onClick={onBack} aria-label="Back to Home">
+          <button className="ds-btn ph-key" onClick={onBack} aria-label={ranked ? 'Back' : 'Back to Home'}>
             <span aria-hidden="true">←</span>
           </button>
           <PhonePick
@@ -225,6 +234,7 @@ export function ModeSelect({
             options={visibleGames().map((g) => ({ value: g.id, label: seasonFor(g.id).name }))}
             onChange={(g) => onGame(g as GameId)}
           />
+          <QueueBar onOpen={onQueue} />
         </div>
         <div className="ph-play-foot">
           {activeGame && (
@@ -239,7 +249,7 @@ export function ModeSelect({
             </button>
           </div>
         </div>
-        <div className="ph-play-side">{modes}</div>
+        {!ranked && <div className="ph-play-side">{modes}</div>}
       </div>
     );
   return (

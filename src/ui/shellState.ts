@@ -18,9 +18,11 @@ export interface ShellState {
   sub: string | null;
   /** the match on screen is over and its results are up */
   results: boolean;
+  /** a ranked match is found and this is when its ready-up ends (0: not known yet). The turn screen counts it down */
+  found: number | null;
 }
 
-let state: ShellState = { inMatch: false, replay: false, game: 'decode', screen: '', sub: null, results: false };
+let state: ShellState = { inMatch: false, replay: false, game: 'decode', screen: '', sub: null, results: false, found: null };
 const subs = new Set<() => void>();
 
 export function setShellState(patch: Partial<ShellState>): void {

@@ -1453,3 +1453,1001 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
   top: 116px;
   left: var(--ds-s-3);
 }
+
+/* ---- A PHONE'S ROOM, EITHER WAY UP (`PhoneRoom.tsx`) ------------------------------------------
+   Upright: one column, with Ready at the bottom. Sideways: red, blue, and the panel over Ready.
+   A room of many seats scrolls its seats; the buttons never leave the screen. */
+.ph-room {
+  position: relative;
+  box-sizing: border-box;
+  height: 100dvh;
+  padding: var(--ph-top) var(--ds-s-3) max(var(--ds-s-3), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  background: var(--ds-bg);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+}
+.ph-room-top {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.ph-room-top > h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+}
+.ph-room-code {
+  font-family: var(--ds-font-mono);
+  white-space: nowrap;
+}
+.ph-room-sides {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-room-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-room-side > h2 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+}
+.ph-room-side .n {
+  flex: none;
+  color: var(--ds-mut);
+}
+.ph-room-side .note {
+  color: var(--ds-warn);
+  font-size: var(--ds-t-sm);
+  line-height: var(--ds-lh-tight);
+}
+.ph-seat {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: var(--ds-s-2) var(--ds-s-3) var(--ds-s-2) var(--ds-s-4);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--ds-s-1);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round);
+  background: var(--ds-panel);
+  box-shadow: inset 4px 0 0 var(--ph-seat);
+  color: var(--ds-ink);
+  font: inherit;
+  text-align: left;
+}
+.ph-seat.red {
+  --ph-seat: var(--ds-red);
+}
+.ph-seat.blue {
+  --ph-seat: var(--ds-blue);
+}
+.ph-seat.mine {
+  border-color: var(--ds-accent);
+}
+.ph-seat.open {
+  border-style: dashed;
+  background: transparent;
+  color: var(--ds-mut);
+}
+.ph-seat.moving {
+  opacity: 0.7;
+}
+.ph-seat:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+.ph-seat-top,
+.ph-seat-sub {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+}
+.ph-seat-top > b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+}
+.ph-seat-top > :is(.host, .st) {
+  flex: none;
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+  color: var(--ds-mut);
+}
+.ph-seat-top > .st {
+  margin-left: auto;
+}
+.ph-seat-top > .st.on {
+  color: var(--ds-accent);
+}
+.ph-seat-sub {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-seat-sub > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-seat-sub > i {
+  font-size: var(--ds-t-xl);
+  font-style: normal;
+  line-height: var(--ds-lh-tight);
+}
+.ph-seat > .rm-bubble {
+  right: var(--ds-s-6);
+}
+.ph-room-do {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-room-panel {
+  margin: 0;
+  padding: var(--ds-s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-room-panel > p {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  line-height: var(--ds-lh-prose);
+}
+.ph-room-panel > p > b {
+  color: var(--ds-ink);
+}
+.ph-room-panel > .line {
+  color: var(--ds-ink);
+}
+.ph-room-panel > .line:empty {
+  display: none;
+}
+.ph-room-panel > .line.warn {
+  color: var(--ds-warn);
+}
+.ph-room-panel > .line.err {
+  color: var(--ds-danger);
+}
+.ph-room-acts {
+  display: flex;
+  gap: var(--ds-s-3);
+}
+.ph-room-acts:empty {
+  display: none;
+}
+.ph-room-acts > .ds-btn {
+  flex: 1 1 0;
+  padding-inline: var(--ds-s-2);
+}
+.ph-room-swap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-s-2);
+}
+.ph-room-swap > .ds-btn {
+  flex: 1;
+  min-height: 44px;
+  justify-content: center;
+}
+.ph-room-swap > .ds-roleswap-note {
+  flex-basis: 100%;
+}
+.ph-room-go.ds-btn,
+.ph-go.ds-btn {
+  width: 100%;
+  min-height: 54px;
+  justify-content: center;
+  font-size: var(--ds-t-lg);
+  font-weight: 800;
+}
+@media (orientation: portrait) {
+  .ph-room-top .long {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+@media (orientation: landscape) {
+  .ph-room {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 232px;
+    padding: var(--ds-s-3) var(--ph-room-r) var(--ds-s-3) var(--ph-room-l);
+    /* the corners clear the notch, so only the middle of the page has to move in */
+    --ph-room-l: max(var(--ds-s-3), var(--ph-notch-l));
+    --ph-room-r: max(var(--ds-s-3), var(--ph-notch-r));
+  }
+  .ph-room-top {
+    grid-column: 1 / -1;
+  }
+  .ph-room-top .short {
+    display: none;
+  }
+  .ph-room-sides {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ph-room-side > .ph-seat {
+    flex: 1;
+  }
+  .ph-room-do {
+    min-height: 0;
+  }
+  .ph-room-panel {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .ph-room-acts {
+    flex-wrap: wrap;
+    margin-top: auto;
+  }
+}
+/* a short or narrow phone: tighter rows before anything scrolls */
+@media (orientation: portrait) and (max-height: 700px) {
+  .ph-room,
+  .ph-room-sides,
+  .ph-room-side,
+  .ph-room-do {
+    gap: var(--ds-s-2);
+  }
+  .ph-seat {
+    min-height: 56px;
+    padding-block: var(--ds-s-1);
+  }
+  .ph-room-go.ds-btn {
+    min-height: 46px;
+  }
+}
+@media (max-width: 359px) {
+  .ph-room-top {
+    gap: var(--ds-s-2);
+  }
+  .ph-room-top > .ph-key {
+    padding-inline: var(--ds-s-2);
+  }
+  .ph-room-top > h1 {
+    font-size: var(--ds-t-xl);
+  }
+}
+/* the friends list opens from Invite; its strip has no room of its own here */
+:has(> .ph-room) > .ds-friends.collapsed {
+  display: none;
+}
+:has(> .ph-room) > .ds-friends-overlay {
+  padding-top: var(--ph-top);
+}
+/* a ranked search, and a friend's request, off the buttons */
+body:has(.ph-room) .ds-queuebar {
+  left: var(--ds-s-3);
+  right: var(--ds-s-3);
+  bottom: max(var(--ds-s-3), env(safe-area-inset-bottom));
+}
+body:has(.ds-queuebar) .ph-room {
+  padding-bottom: calc(max(var(--ds-s-3), env(safe-area-inset-bottom)) + var(--ds-s-3) + 46px);
+}
+body:has(.ph-room) .fr-toasts {
+  top: calc(var(--ph-top) + 56px);
+  bottom: auto;
+}
+/* the setup drawer is the page */
+.ph-room > .rm-drawer {
+  position: fixed;
+  width: 100%;
+  border: 0;
+}
+.ph-room > .rm-drawer > .rm-drawer-h {
+  padding: var(--ph-top) var(--ds-s-3) var(--ds-s-3);
+}
+.ph-room > .rm-drawer :is(.ds-btn, .ds-input, input:not([type='checkbox'], [type='range'])) {
+  min-height: 44px;
+}
+.ph-room > .rm-drawer > .rm-drawer-body {
+  padding: var(--ds-s-3) max(var(--ds-s-3), var(--ph-notch-r)) max(var(--ds-s-3), env(safe-area-inset-bottom))
+    max(var(--ds-s-3), var(--ph-notch-l));
+}
+
+/* A SHEET (`PhoneSheet`), up from the bottom edge */
+.ph-sheet-back.ds-modal-backdrop {
+  padding: 0;
+  place-items: end center;
+}
+.ph-sheet {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100dvh - var(--ds-s-3));
+  padding: var(--ds-s-3) var(--ds-s-3) max(var(--ds-s-3), env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border-radius: var(--ds-round-md) var(--ds-round-md) 0 0;
+  background: var(--ds-panel);
+}
+.ph-sheet-h {
+  margin-bottom: var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-s-3);
+}
+.ph-sheet-h > h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+}
+.ph-sheet-list {
+  display: grid;
+  gap: var(--ds-s-3);
+}
+.ph-sheet-list.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ph-sheet-names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ph-sheet-names > li {
+  padding: var(--ds-s-3) 0;
+  border-top: 1px solid var(--ds-line);
+  font-size: var(--ds-t-lg);
+}
+.ph-sheet > .rm-panel {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.ph-sheet .rm-panel-h {
+  display: none;
+}
+.ph-sheet .rm-set-row {
+  min-height: 44px;
+}
+.ph-sheet .rm-set-row :is(.ds-seg, .ds-btn) {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+}
+
+@media (orientation: landscape) {
+  .ph-sheet:has(> .rm-panel) {
+    max-width: 720px;
+  }
+  .ph-sheet > .rm-panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--ds-s-5);
+  }
+}
+
+/* ---- RANKED ON A PHONE: a panel on Play, in the modes card's place (`Matchmaking.tsx`) ---------- */
+.ph-ranked-host {
+  --ph-right: max(var(--ds-s-3), var(--ph-notch-r));
+  --ph-side: min(328px, 54vw);
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--ds-font-ui);
+}
+.ph-ranked-host > * {
+  pointer-events: auto;
+}
+/* THE READY-UP WINDOW is the whole screen: the robots and the start position scroll on the left, and Leave,
+   the clock and Ready hold still on the right, the way a room does it */
+.ph-ranked-host:has(> .ds-console) {
+  z-index: 20;
+}
+.ph-ranked-host > .ds-console {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-ranked-host > .ds-console > .ds-console-in {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: var(--ds-s-3) calc(var(--ph-right) + 232px + var(--ds-s-3)) var(--ds-s-3) max(var(--ds-s-3), var(--ph-notch-l));
+  gap: var(--ds-s-3);
+}
+.ph-ranked-host > .ds-console > .ds-console-in > :is(.ds-head, .ds-title, .ds-actions, .ds-hint:last-child) {
+  position: fixed;
+  z-index: 1;
+  right: var(--ph-right);
+  width: 232px;
+  margin: 0;
+}
+.ph-ranked-host .ds-console-in > .ds-head {
+  top: var(--ds-s-3);
+}
+.ph-ranked-host .ds-console-in > .ds-title {
+  top: calc(var(--ds-s-3) * 2 + 44px);
+}
+.ph-ranked-host .ds-title > h1 {
+  font-size: var(--ds-t-2xl);
+}
+.ph-ranked-host .ds-console-in > .ds-actions {
+  bottom: var(--ds-s-3);
+}
+.ph-ranked-host .ds-console-in > .ds-hint:last-child {
+  bottom: calc(var(--ds-s-3) * 2 + 60px);
+}
+.ph-ranked-host .ds-console-in > .ds-actions > .ds-cta {
+  flex: 1;
+  min-height: 60px;
+  padding: 0;
+  border-radius: var(--ds-round);
+  letter-spacing: normal;
+}
+.ph-ranked-host > .ds-console :is(.ds-back, .ds-btn, .ds-input, .ds-opt, input:not([type='checkbox'], [type='range'])) {
+  min-height: 44px;
+}
+.ph-ranked.ds-panel {
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--ds-s-3) var(--ds-s-3) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-ranked > * {
+  flex: none;
+  margin: 0;
+}
+.ph-ranked > h2 {
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+}
+/* the mode comes before the rating it picks */
+.ph-ranked > h2,
+.ph-ranked > .ds-opts {
+  order: -1;
+}
+.ph-ranked .ds-opts {
+  gap: var(--ds-s-3);
+}
+.ph-ranked .ds-opts > .ds-opt {
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+  text-align: center;
+}
+.ph-ranked .ds-opts > .ds-opt.on {
+  border-color: transparent;
+  background: var(--ds-accent);
+  box-shadow: none;
+  color: var(--ds-accent-ink);
+}
+.ph-ranked .ds-opts > .ds-opt:not(.on) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.ph-rank.ds-rankedstanding {
+  min-height: 62px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-s-3);
+  border: 0;
+  background: none;
+}
+.ph-rank > span {
+  box-sizing: border-box;
+  min-height: 62px;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round);
+}
+.ph-rank b,
+.ph-rank small {
+  display: block;
+  line-height: var(--ds-lh-heading);
+}
+.ph-rank b {
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+}
+.ph-rank small {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-ranked .ds-actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding-bottom: var(--ds-s-3);
+  background: var(--ds-panel);
+}
+:is(.ph-ranked, .ph-pop) .ds-actions > .ds-cta {
+  flex: 1;
+  min-height: 60px;
+  padding: 0;
+  border-radius: var(--ds-round);
+  letter-spacing: normal;
+}
+.ph-searching {
+  color: var(--ds-accent);
+}
+
+/* THE SEARCH STILL RUNNING, as one line: on Play's top row, and over the bottom bar on an upright page */
+.ph-queue.ds-queuebar {
+  box-sizing: border-box;
+  min-height: 46px;
+  padding: 0;
+  flex-wrap: nowrap;
+  gap: 0;
+  border-color: var(--ds-accent);
+  font-family: var(--ds-font-ui);
+}
+.ph-queue > button {
+  min-height: 44px;
+  padding: 0 var(--ds-s-3);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+}
+.ph-queue > .go {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  font-size: var(--ds-t-lg);
+  text-align: left;
+  white-space: nowrap;
+}
+.ph-queue > .go > b {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.ph-queue > .no {
+  border-left: 1px solid var(--ds-line);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-queue > button:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -4px;
+}
+.ph-play-top > .ds-queuebar {
+  position: static;
+  flex: 1 1 auto;
+  max-width: 300px;
+  box-shadow: none;
+}
+/* Play has its own, so the shell's one steps aside; a room over Play brings it back */
+body:has(.ph-play):not(:has(.ph-room)) .ds-queuebar:not(.ph-play-top > *) {
+  display: none;
+}
+.ph-turn-clock {
+  margin: 0;
+  color: var(--ds-accent);
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- PLAY'S POPUPS ON A PHONE (Setup, the room list, a new room): the height of the screen -------- */
+.ph-pop.overlay-panel {
+  box-sizing: border-box;
+  width: min(640px, 100%);
+  max-height: 100%;
+  padding: var(--ds-s-3);
+  gap: var(--ds-s-3);
+  scrollbar-width: none;
+}
+.ph-pop > .ds-popup-x {
+  z-index: 2;
+  min-width: 44px;
+  min-height: 44px;
+  top: var(--ds-s-2);
+  right: var(--ds-s-2);
+  justify-content: center;
+}
+.ph-pop > :is(.ds-h1, .ds-dialog-title) {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+.ph-pop > * {
+  flex: none;
+}
+.ph-pop .ds-panel-body.stack,
+.ph-pop .ds-console-in {
+  gap: var(--ds-s-3);
+}
+.ph-pop .ds-console-in {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.ph-pop > .ds-panel + .ds-panel,
+.ph-pop .ds-tabs {
+  margin: 0;
+}
+.ph-pop :is(.ds-btn, .ds-input, .ds-select, .ds-seg, .ds-tab, .ds-lobby-row, .ds-opt) {
+  min-height: 44px;
+}
+.ph-pop > .ds-dialog-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--ds-s-3));
+  margin: 0 calc(-1 * var(--ds-s-3)) calc(-1 * var(--ds-s-3));
+  padding: var(--ds-s-3);
+  background: var(--ds-panel);
+}
+
+/* ---- SIGN-IN ON A PHONE (`AuthPanel.tsx`): a page over whatever opened it ------------------------ */
+.ph-auth,
+.ph-setup {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  box-sizing: border-box;
+  padding: var(--ph-top) var(--ds-s-3) max(var(--ds-s-3), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+  background: var(--ds-bg);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+  outline: 0;
+}
+.ph-auth > * {
+  flex: none;
+}
+.ph-auth > .ph-key {
+  align-self: flex-start;
+}
+.ph-auth-head,
+.ph-setup-head {
+  padding-top: var(--ds-s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.ph-auth-head > h2,
+.ph-setup-head > h1 {
+  margin: 0;
+  outline: 0;
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+}
+.ph-auth-head > p,
+.ph-setup-head > p,
+.ph-setup-body > p {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-lg);
+  line-height: var(--ds-lh-prose);
+}
+.ph-auth > .ds-form-alt {
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-s-2);
+  font-size: var(--ds-t-lg);
+}
+.ph-auth-or {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-auth-or::before,
+.ph-auth-or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--ds-line);
+}
+.ph-auth .ds-form,
+.ph-menu .ds-form {
+  max-width: none;
+  width: 100%;
+}
+/* 16px: a smaller field makes iOS zoom the page to it */
+.ph-auth .ds-input,
+.ph-menu .ds-form .ds-input {
+  min-height: 48px;
+  font-size: 16px;
+}
+.ph-auth .ds-linkbtn {
+  min-height: 44px;
+  padding-inline: 0;
+  color: var(--ds-accent);
+  font-size: var(--ds-t-lg);
+}
+.ph-auth .ds-form > .ds-btn {
+  min-height: 60px;
+  justify-content: center;
+  font-size: var(--ds-t-lg);
+  font-weight: 800;
+}
+.ph-menu .ds-form > .ds-btn {
+  min-height: 48px;
+}
+.ph-auth .ds-form > label.ds-checkline {
+  min-height: 44px;
+  align-items: center;
+}
+.ph-auth .ds-form > label.ds-checkline > input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+.ph-auth .ds-verifycode .ds-btn,
+.ph-auth > .ds-form-switch > .ds-btn {
+  min-height: 48px;
+}
+.ph-auth > .ph-auth-other {
+  margin-top: auto;
+}
+
+/* ---- FIRST-TIME SETUP (`PhoneSetup.tsx`): one question a page, Next by the thumb ------------------ */
+.ph-setup {
+  overflow: hidden;
+}
+.ph-setup > * {
+  flex: none;
+}
+.ph-setup-top {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ph-setup-steps {
+  display: flex;
+  gap: var(--ds-s-2);
+}
+.ph-setup-steps > i {
+  width: 32px;
+  height: 5px;
+  border-radius: var(--ds-round-full);
+  background: var(--ds-line);
+}
+.ph-setup-steps > .on {
+  background: var(--ds-accent);
+}
+.ph-setup-skip {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ds-mut);
+  font: inherit;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  text-align: right;
+}
+.ph-setup-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-setup-body > * {
+  margin: 0;
+}
+.ph-setup-body > :not(.ph-choice) {
+  flex: none;
+}
+.ph-choice {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 148px;
+  max-height: 280px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 2px solid var(--ds-line);
+  border-radius: var(--ds-round-md);
+  background: var(--ds-panel);
+  color: var(--ds-ink);
+  font: inherit;
+  text-align: left;
+}
+.ph-choice[aria-pressed='true'] {
+  border-color: var(--ds-accent);
+}
+.ph-choice:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -4px;
+}
+.ph-choice > svg:first-child,
+.ph-choice > img {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  background: var(--ds-stage-bg);
+}
+.ph-choice > img {
+  object-fit: cover;
+}
+.ph-choice > span {
+  flex: none;
+  padding: var(--ds-s-2) var(--ds-s-3) var(--ds-s-3);
+}
+.ph-choice b,
+.ph-choice small {
+  display: block;
+}
+.ph-choice b {
+  font-size: var(--ds-t-lg);
+  font-weight: 800;
+}
+.ph-choice small {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  line-height: var(--ds-lh-heading);
+}
+.ph-choice > .tick {
+  position: absolute;
+  top: var(--ds-s-2);
+  right: var(--ds-s-2);
+  fill: none;
+}
+.ph-choice .tick circle {
+  fill: var(--ds-accent);
+}
+.ph-choice .tick path {
+  stroke: var(--ds-accent-ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ph-choice .red {
+  fill: color-mix(in srgb, var(--ds-red) 25%, transparent);
+  stroke: var(--ds-red);
+  stroke-width: 2.5;
+}
+.ph-choice .blue {
+  fill: color-mix(in srgb, var(--ds-blue) 25%, transparent);
+  stroke: var(--ds-blue);
+  stroke-width: 2.5;
+}
+.ph-choice .ring {
+  fill: none;
+  stroke: var(--ds-on-field-dim);
+  stroke-width: 2;
+}
+.ph-choice .knob {
+  fill: var(--ds-on-field-dim);
+}
+.ph-choice .bot {
+  fill: var(--ds-blue);
+}
+.ph-choice .nose {
+  fill: none;
+  stroke: var(--ds-on-field);
+  stroke-width: 4;
+}
+.ph-choice .way {
+  stroke: var(--ds-on-field-accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 0 8;
+}
+.ph-choice .end {
+  fill: var(--ds-on-field-accent);
+}
+.ph-choice .press {
+  fill: none;
+  stroke: var(--ds-on-field-accent);
+  stroke-width: 3;
+}
+.ph-choice text {
+  fill: var(--ds-on-field);
+  font-size: 13px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.ph-setup-body > dl > div {
+  min-height: 44px;
+  padding: 0 var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-s-3);
+  font-size: var(--ds-t-lg);
+}
+.ph-setup-body > dl > div + div {
+  border-top: 1px solid var(--ds-line);
+}
+.ph-setup-body dt {
+  color: var(--ds-mut);
+}
+.ph-setup-body dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+.ph-setup-body > section {
+  padding: var(--ds-s-3);
+}
+.ph-setup-body > section > h2 {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+}
+.ph-setup-body > section > p {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  line-height: var(--ds-lh-prose);
+}
+.ph-setup-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+/* upright, a room's form or list is the page: Play is a sideways page, so there is nothing of it behind */
+@media (orientation: portrait) {
+  .ph-pop.overlay-panel {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    padding: var(--ph-top) var(--ds-s-3) max(var(--ds-s-3), env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 0;
+    background: var(--ds-bg);
+    box-shadow: none;
+  }
+  .ph-pop > .ds-popup-x {
+    top: var(--ph-top);
+    right: var(--ds-s-3);
+  }
+}

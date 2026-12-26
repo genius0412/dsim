@@ -46,6 +46,7 @@ import { Keyboard } from '../src/input/keyboard';
 import { createTokenCache, readAccountSettings, sendWithTokenRetry } from '../src/net/authFetch';
 import { startPollLoop } from '../src/ui/pollLoop';
 import { HOLD_MAX_MS } from '../src/ui/screenFade';
+import { setSetupPending, setupPending } from '../src/ui/phoneSetupStore';
 import { inAppBrowser, isCrawler, mustSave, openWithoutSaving, touchOs, turnFor } from '../src/ui/device';
 import { updatePenalties } from '../src/sim/penalties';
 import { aimSolution, robotInLaunchZone, updateRobot, wheelLocals } from '../src/sim/robot';
@@ -58961,7 +58962,25 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     turnFor('game', null, false, true) === 'sideways' && turnFor('game', null, false, false) === 'sideways' && turnFor('game', null, true, true) === null);
   check('turning: a phone holds Play sideways and menus upright; a tablet holds them either way',
     turnFor('modes', null, false, true) === 'sideways' && ['home', 'records', 'profile', 'wrapped'].every((s) => turnFor(s, null, false, true) === 'upright' && turnFor(s, null, false, false) === null) && turnFor('modes', null, false, false) === null);
-  check('⚠️ turning: rooms and legal pages never ask for a turn', ['lobby', 'rooms', 'matchmaking', 'privacy', 'terms', 'accountreset'].every((s) => turnFor(s, null, false, true) === null));
+  check('⚠️ turning: rooms and legal pages never ask for a turn', ['lobby', 'rooms', 'privacy', 'terms'].every((s) => turnFor(s, null, false, true) === null));
+  check('turning: ranked is a sideways page on a phone (its ready-up leads into a match), and the pages an email opens are upright',
+    turnFor('matchmaking', null, false, true) === 'sideways' && turnFor('matchmaking', null, false, false) === null && ['accountreset', 'accountverify'].every((s) => turnFor(s, null, false, true) === 'upright'));
+  {
+    const kept = new Map<string, string>();
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+    const returning = setupPending(false);
+    const first = setupPending(true);
+    const reload = setupPending(false);
+    setSetupPending(false);
+    const after = setupPending(true);
+    setSetupPending(true);
+    const again = setupPending(false);
+    if (had) Object.defineProperty(globalThis, 'localStorage', had);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+    check('⚠️ first-time setup: a new phone gets it until it is finished or skipped, a returning player never does, and Configure can ask for it again',
+      !returning && first && reload && !after && again);
+  }
   const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8')) as { orientation?: string; display?: string };
   check('⚠️ turning: the saved app is not fixed one way round (menus are upright, matches sideways)', manifest.orientation === undefined && manifest.display === 'standalone');
   check('zoom lock: the page head and the root style both refuse it on a touch device',
@@ -59022,7 +59041,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   // A PHONE'S PROFILE (owner, approved 2026-12-25, built 2026-12-26)
   const phoneProf = text('src/ui/Profile.tsx');
   check('⚠️ phone Profile: a phone only, over the bottom bar, for a player’s page and for Appearance and Account',
-    phoneApp.includes("const phoneProfile = phonePages && (screen === 'profile' || screen === 'account');") && phoneApp.includes("phoneProfile ? 'profile' : undefined") &&
+    phoneApp.includes("const phoneProfile = phonePages && (screen === 'profile' || screen === 'account' || screen === 'accountreset' || screen === 'accountverify');") && phoneApp.includes("phoneProfile ? 'profile' : undefined") &&
       ['Appearance', 'Account'].every((f) => text(`src/ui/${f}.tsx`).includes('{phone ? <PhoneBar title="Profile" /> :')));
   check('⚠️ phone Profile: Back returns to the page it was opened from, and up to Records when a link opened it',
     phoneApp.includes("backInApp() || navigate('records')") && /const next = \{ id: newId\(\), pushed: true \};/.test(text('src/ui/pageScroll.ts')) &&

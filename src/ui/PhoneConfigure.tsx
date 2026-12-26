@@ -51,6 +51,7 @@ const ICONS = {
   graphics: <path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2zM3.5 7.2L12 12l8.5-4.8M12 12v9.5" />,
   network: <path d="M2.5 9a14 14 0 0 1 19 0M6 12.8a9 9 0 0 1 12 0M9.3 16.4a4.2 4.2 0 0 1 5.4 0M12 20h.01" />,
   tutorial: <path d="M6 4l13 8-13 8z" />,
+  setup: <path d="M4 7h16M4 12h16M4 17h10M17 15v4M15 17h4" />,
 };
 
 function Row({ icon, label, hint, onClick }: { icon: keyof typeof ICONS; label: string; hint: string; onClick: () => void }) {
@@ -73,11 +74,14 @@ export function PhoneConfigureList({
   onSection,
   onGame,
   onTutorial,
+  onSetup,
 }: {
   settings: GameSettings;
   onSection: (s: ConfigureSection) => void;
   onGame: (g: GameId) => void;
   onTutorial?: () => void;
+  /** run first-time setup again */
+  onSetup: () => void;
 }) {
   const games = visibleGames();
   const spec = settings.spec;
@@ -116,11 +120,10 @@ export function PhoneConfigureList({
           onClick={() => onSection('network')}
         />
       </nav>
-      {onTutorial && (
-        <div className="ds-panel">
-          <Row icon="tutorial" label="Play the tutorial" hint="Learn the controls in a few minutes" onClick={onTutorial} />
-        </div>
-      )}
+      <div className="ds-panel">
+        {onTutorial && <Row icon="tutorial" label="Play the tutorial" hint="Learn the controls in a few minutes" onClick={onTutorial} />}
+        <Row icon="setup" label="Run first-time setup again" hint="Game, driving help, view, thumbs" onClick={onSetup} />
+      </div>
     </>
   );
 }
@@ -156,13 +159,16 @@ const SIZES = [
   { v: 1, t: 'Medium' },
   { v: 1.15, t: 'Large' },
 ] as const;
+/** the size a stored scale is nearest to */
+const nearest = (scale: number): (typeof SIZES)[number] => SIZES.reduce((a, b) => (Math.abs(b.v - scale) < Math.abs(a.v - scale) ? b : a));
+export const sizeOf = (scale: number): string => nearest(scale).t;
 const ON_OFF = [
   { v: true, t: 'On' },
   { v: false, t: 'Off' },
 ] as const;
 
 /** the player's own pad, drawn by the match's own packer, so it moves with every choice under it */
-function PadPicture({ settings }: { settings: GameSettings }) {
+export function PadPicture({ settings }: { settings: GameSettings }) {
   const w = Math.max(screen.width, screen.height);
   const h = Math.min(screen.width, screen.height);
   const { assists, game, spec } = settings;
@@ -183,6 +189,30 @@ function PadPicture({ settings }: { settings: GameSettings }) {
         </g>
       ))}
     </svg>
+  );
+}
+
+/** which thumb drives, and how big the buttons are */
+export function ThumbPicks({ settings, onChange }: { settings: GameSettings; onChange: (s: GameSettings) => void }) {
+  const layout = settings.mobileLayout;
+  return (
+    <>
+      <Pick
+        label="Drive with"
+        value={!!layout.rightDrive}
+        options={[
+          { v: false, t: 'Left thumb' },
+          { v: true, t: 'Right thumb' },
+        ]}
+        onPick={(right) => onChange({ ...settings, mobileLayout: withDriveThumb(layout, right) })}
+      />
+      <Pick<number>
+        label="Button size"
+        value={nearest(layout.scale).v}
+        options={SIZES}
+        onPick={(scale) => onChange({ ...settings, mobileLayout: { ...layout, scale } })}
+      />
+    </>
   );
 }
 
@@ -212,8 +242,6 @@ export function PhoneControls({
       window.removeEventListener('gamepaddisconnected', on);
     };
   }, []);
-  const layout = settings.mobileLayout;
-  const size = SIZES.reduce((a, b) => (Math.abs(b.v - layout.scale) < Math.abs(a.v - layout.scale) ? b : a)).v;
   const { assists } = settings;
   return (
     <>
@@ -223,21 +251,7 @@ export function PhoneControls({
         </div>
         <div className="ds-panel-body stack">
           <PadPicture settings={settings} />
-          <Pick
-            label="Drive with"
-            value={!!layout.rightDrive}
-            options={[
-              { v: false, t: 'Left thumb' },
-              { v: true, t: 'Right thumb' },
-            ]}
-            onPick={(right) => onChange({ ...settings, mobileLayout: withDriveThumb(layout, right) })}
-          />
-          <Pick<number>
-            label="Button size"
-            value={size}
-            options={SIZES}
-            onPick={(scale) => onChange({ ...settings, mobileLayout: { ...layout, scale } })}
-          />
+          <ThumbPicks settings={settings} onChange={onChange} />
           <button className="ds-btn ph-btn" onClick={onMove}>
             Move the buttons
           </button>

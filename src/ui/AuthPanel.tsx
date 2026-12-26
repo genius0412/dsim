@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { authClient } from '../lib/authClient';
 import { describeAuthError, requestEmailVerification, requestPasswordReset } from '../lib/authFlows';
 import { isEmbeddedBrowser } from '../lib/browserEnv';
@@ -9,6 +10,8 @@ import { TermsAgreement } from './TermsGate';
 import { UsernameInput, useUsernameCheck, usernameHintClass } from './UsernameField';
 import { CloseGlyph } from './FriendsPanel';
 import { useDialog } from './useDialog';
+import { useIsPhone } from './device';
+import { inDiscordActivity } from '../net/discordActivity';
 import { VerifyCodeForm } from './VerifyCodeForm';
 
 /** which form the modal is showing. `verify` follows a sign-up: the code step. */
@@ -26,10 +29,27 @@ const TITLES: Record<AuthMode, string> = {
   verify: 'Verify your email',
 };
 
+/** the line under a phone page's title */
+const SUBS: Partial<Record<AuthMode, string>> = {
+  in: 'Save your scores, play ranked and add friends.',
+  up: 'It’s free. You can play solo without one.',
+};
+
+const GoogleMark = () => (
+  <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#ea4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.8-6.8C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z" />
+    <path fill="#4285f4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.2 5.5-4.8 7.2l7.7 6C44.4 38 47 31.8 47 24.6z" />
+    <path fill="#fbbc05" d="M10.5 28.6c-.5-1.5-.8-3-.8-4.6s.3-3.1.8-4.6l-7.9-6.2C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8z" />
+    <path fill="#34a853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.2C6.5 42.6 14.6 48 24 48z" />
+  </svg>
+);
+
 /** Sign-in / sign-up modal (email+password and Google), styled to Direction A.
  * Only rendered when auth is enabled, so `authClient` is non-null. */
 export function AuthPanel({ onClose }: { onClose: () => void }) {
   const client = authClient!;
+  /** a phone gets a page of its own (owner, approved 2026-12-25), over whatever opened it */
+  const phone = useIsPhone() && !inDiscordActivity();
   const [mode, setMode] = useState<AuthMode>('in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -58,8 +78,9 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
      itself (tabIndex -1) is the fallback for the reset-sent sentence, which has no field. */
   useEffect(() => {
     const el = dialogRef.current;
-    (el?.querySelector<HTMLElement>('input') ?? el)?.focus();
-  }, [mode, resetSent, dialogRef]);
+    // on a phone a focused field brings the keyboard up over the page before it has been read
+    ((phone ? null : el?.querySelector<HTMLElement>('input')) ?? el)?.focus();
+  }, [mode, resetSent, dialogRef, phone]);
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -231,6 +252,191 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const googleWay: ReactNode = embedded ? (
+    <div className="ds-form-hint">
+      Google sign-in doesn’t work in this app’s in-app browser. Open this page in
+      Safari or Chrome to continue with Google, or use email {phone ? 'below' : 'above'}.
+      <button
+        type="button"
+        className="ds-btn ds-form-alt"
+        onClick={copyLink}
+      >
+        {copied ? 'Link copied. Paste it in your browser' : 'Copy link'}
+      </button>
+    </div>
+  ) : (
+    <button className="ds-btn ds-form-alt" onClick={google}>{phone && <GoogleMark />}Continue with Google</button>
+  );
+  const switcher = (
+    <div className="ds-form-switch">
+      {mode === 'in' ? (
+        <>New here? <button className="ds-btn ghost" onClick={() => go('up')}>Create an account</button></>
+      ) : (
+        <>Have an account? <button className="ds-btn ghost" onClick={() => go('in')}>Sign in</button></>
+      )}
+    </div>
+  );
+  const body = (
+    <>
+      {mode === 'verify' ? (
+        <>
+          <p className="ds-hint">
+            We sent a code to {email.trim()}. Enter it here, or later from your Profile page.
+          </p>
+          <VerifyCodeForm email={email} onVerified={onClose} id="ds-auth-code" />
+          <div className="ds-form-switch">
+            <button className="ds-btn ghost" onClick={onClose}>Later</button>
+          </div>
+        </>
+      ) : mode === 'forgot' ? (
+        <>
+          {resetSent ? (
+            <p className="ds-hint">
+              If an account exists for {email.trim()}, a reset link is on its way. It works once
+              and expires an hour after it is sent.
+            </p>
+          ) : (
+            <form className="ds-form" onSubmit={sendReset}>
+              <label>
+                <span>Email</span>
+                <input
+                  className="ds-input"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+              {/* the reserved status line (ui-standard §1.4): a failed attempt does not grow the form */}
+              <div className={`ds-form-hint${error ? ' err' : ''}`} role="alert">{error}</div>
+              <button className="ds-btn primary" type="submit" disabled={busy}>
+                {busy ? 'Sending…' : 'Send reset link'}
+              </button>
+            </form>
+          )}
+          {/* a phone's page has Back at the top */}
+          {!phone && (
+            <div className="ds-form-switch">
+              <button className="ds-btn ghost" onClick={() => go('in')}>Back to sign in</button>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {phone && (
+            <>
+              {googleWay}
+              <p className="ph-auth-or">or use email</p>
+            </>
+          )}
+          <form className="ds-form" onSubmit={submit}>
+            {mode === 'up' && (
+              <>
+                {/* the hint sits OUTSIDE the label, as on the username gate: inside, its
+                    text would be read into the input's name as well as its description */}
+                <label>
+                  <span>Username</span>
+                  <UsernameInput
+                    value={username}
+                    onChange={setUsername}
+                    hintId={UNAME_HINT_ID}
+                    status={uname.status}
+                    placeholder={phone ? '4 to 20 letters or numbers' : undefined}
+                  />
+                </label>
+                <span
+                  className={`ds-form-hint ${usernameHintClass(uname.status)}`}
+                  id={UNAME_HINT_ID}
+                  aria-live="polite"
+                >
+                  {uname.message}
+                </span>
+              </>
+            )}
+            <label>
+              <span>Email</span>
+              <input className="ds-input" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
+            <label>
+              <span>Password</span>
+              <input
+                className="ds-input"
+                type="password"
+                required
+                autoComplete={mode === 'up' ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+            {/* Sign-in only. On the sign-up form there is no password to have
+                forgotten, and offering one there is how people end up resetting
+                an account they have not made yet. */}
+            {mode === 'in' && (
+              <div className="ds-form-aside">
+                <button type="button" className="ds-linkbtn" onClick={() => go('forgot')}>
+                  Forgot password?
+                </button>
+              </div>
+            )}
+            {/* REQUIRED. The same sentence the blocking gate shows, from the same
+                component, so the two places that ask cannot ask different things.
+                `aria-required` rather than `required`: the refusal is ours, above. */}
+            {mode === 'up' && (
+              <label className="ds-checkline">
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  aria-required="true"
+                  aria-invalid={!agreed && !!error}
+                  onChange={(e) => {
+                    setAgreed(e.target.checked);
+                    if (e.target.checked) setError('');
+                  }}
+                />
+                <span>
+                  <TermsAgreement />
+                </span>
+              </label>
+            )}
+            <div className={`ds-form-hint${error ? ' err' : ''}`} role="alert">{error}</div>
+            <button
+              className="ds-btn primary"
+              type="submit"
+              disabled={busy || (mode === 'up' && !uname.ok)}
+            >
+              {busy
+                ? mode === 'in' ? 'Signing in…' : 'Creating account…'
+                : mode === 'in' ? 'Sign in' : 'Create account'}
+            </button>
+          </form>
+          {!phone && googleWay}
+          {!phone && switcher}
+        </>
+      )}
+    </>
+  );
+
+  if (phone)
+    return createPortal(
+      <div ref={dialogRef} className="ph-auth" role="dialog" aria-modal="true" aria-labelledby={TITLE_ID} tabIndex={-1}>
+        <button className="ds-btn ph-key" onClick={mode === 'up' || mode === 'forgot' ? () => go('in') : onClose} aria-label="Back">
+          <span aria-hidden="true">←</span>
+        </button>
+        <div className="ph-auth-head">
+          <h2 id={TITLE_ID}>{mode === 'up' ? 'Create an account' : TITLES[mode]}</h2>
+          {SUBS[mode] && <p>{SUBS[mode]}</p>}
+        </div>
+        {body}
+        {(mode === 'in' || mode === 'up') && (
+          <button className="ds-btn ph-btn ph-auth-other" onClick={() => go(mode === 'in' ? 'up' : 'in')}>
+            {mode === 'in' ? 'Create an account' : 'I already have an account'}
+          </button>
+        )}
+      </div>,
+      document.body,
+    );
+
   return (
     <div className="ds-modal-backdrop">
       {/* the DIALOG is the panel, not the backdrop: the backdrop is the click-away scrim and
@@ -248,147 +454,7 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
           <h2 className="ds-dialog-title" id={TITLE_ID}>{TITLES[mode]}</h2>
           <button className="ds-btn ghost small" onClick={onClose} aria-label="Close"><CloseGlyph /></button>
         </div>
-        {mode === 'verify' ? (
-          <>
-            <p className="ds-hint">
-              We sent a code to {email.trim()}. Enter it here, or later from your Profile page.
-            </p>
-            <VerifyCodeForm email={email} onVerified={onClose} id="ds-auth-code" />
-            <div className="ds-form-switch">
-              <button className="ds-btn ghost" onClick={onClose}>Later</button>
-            </div>
-          </>
-        ) : mode === 'forgot' ? (
-          <>
-            {resetSent ? (
-              <p className="ds-hint">
-                If an account exists for {email.trim()}, a reset link is on its way. It works once
-                and expires an hour after it is sent.
-              </p>
-            ) : (
-              <form className="ds-form" onSubmit={sendReset}>
-                <label>
-                  <span>Email</span>
-                  <input
-                    className="ds-input"
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </label>
-                {/* the reserved status line (ui-standard §1.4): a failed attempt does not grow the form */}
-                <div className={`ds-form-hint${error ? ' err' : ''}`} role="alert">{error}</div>
-                <button className="ds-btn primary" type="submit" disabled={busy}>
-                  {busy ? 'Sending…' : 'Send reset link'}
-                </button>
-              </form>
-            )}
-            <div className="ds-form-switch">
-              <button className="ds-btn ghost" onClick={() => go('in')}>Back to sign in</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <form className="ds-form" onSubmit={submit}>
-              {mode === 'up' && (
-                <>
-                  {/* the hint sits OUTSIDE the label, as on the username gate: inside, its
-                      text would be read into the input's name as well as its description */}
-                  <label>
-                    <span>Username</span>
-                    <UsernameInput value={username} onChange={setUsername} hintId={UNAME_HINT_ID} status={uname.status} />
-                  </label>
-                  <span
-                    className={`ds-form-hint ${usernameHintClass(uname.status)}`}
-                    id={UNAME_HINT_ID}
-                    aria-live="polite"
-                  >
-                    {uname.message}
-                  </span>
-                </>
-              )}
-              <label>
-                <span>Email</span>
-                <input className="ds-input" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-              </label>
-              <label>
-                <span>Password</span>
-                <input
-                  className="ds-input"
-                  type="password"
-                  required
-                  autoComplete={mode === 'up' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-              {/* Sign-in only. On the sign-up form there is no password to have
-                  forgotten, and offering one there is how people end up resetting
-                  an account they have not made yet. */}
-              {mode === 'in' && (
-                <div className="ds-form-aside">
-                  <button type="button" className="ds-linkbtn" onClick={() => go('forgot')}>
-                    Forgot password?
-                  </button>
-                </div>
-              )}
-              {/* REQUIRED. The same sentence the blocking gate shows, from the same
-                  component, so the two places that ask cannot ask different things.
-                  `aria-required` rather than `required`: the refusal is ours, above. */}
-              {mode === 'up' && (
-                <label className="ds-checkline">
-                  <input
-                    type="checkbox"
-                    checked={agreed}
-                    aria-required="true"
-                    aria-invalid={!agreed && !!error}
-                    onChange={(e) => {
-                      setAgreed(e.target.checked);
-                      if (e.target.checked) setError('');
-                    }}
-                  />
-                  <span>
-                    <TermsAgreement />
-                  </span>
-                </label>
-              )}
-              <div className={`ds-form-hint${error ? ' err' : ''}`} role="alert">{error}</div>
-              <button
-                className="ds-btn primary"
-                type="submit"
-                disabled={busy || (mode === 'up' && !uname.ok)}
-              >
-                {busy
-                  ? mode === 'in' ? 'Signing in…' : 'Creating account…'
-                  : mode === 'in' ? 'Sign in' : 'Create account'}
-              </button>
-            </form>
-            {embedded ? (
-              <div className="ds-form-hint">
-                Google sign-in doesn’t work in this app’s in-app browser. Open this page in
-                Safari or Chrome to continue with Google, or use email above.
-                <button
-                  type="button"
-                  className="ds-btn ds-form-alt"
-                  onClick={copyLink}
-                >
-                  {copied ? 'Link copied. Paste it in your browser' : 'Copy link'}
-                </button>
-              </div>
-            ) : (
-              <button className="ds-btn ds-form-alt" onClick={google}>Continue with Google</button>
-            )}
-            <div className="ds-form-switch">
-              {mode === 'in' ? (
-                <>New here? <button className="ds-btn ghost" onClick={() => go('up')}>Create an account</button></>
-              ) : (
-                <>Have an account? <button className="ds-btn ghost" onClick={() => go('in')}>Sign in</button></>
-              )}
-            </div>
-          </>
-        )}
+        {body}
       </div>
     </div>
   );

@@ -98,6 +98,8 @@ export interface RoomScreenProps {
   startLabel: (p: LobbyPlayer) => string;
   /** this seat's role control (the Close/Far swap), drawn in your own card */
   swap?: ReactNode;
+  /** the partner is asking to swap: a phone shows `swap` on the page, not only in the seat's sheet */
+  swapAsk?: boolean;
   onSetup: () => void;
   /** may the host move this member? (`hostMoveOffered`) */
   canMove: (p: LobbyPlayer) => boolean;
@@ -467,7 +469,7 @@ export function RoomScreen(props: RoomScreenProps) {
  * Escape reached the room's own handler, which is Leave. Its own component because the hook
  * runs for as long as the element is mounted.
  */
-function SetupDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function SetupDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useDialog<HTMLElement>(onClose);
   return (
     <>
@@ -490,7 +492,7 @@ function SetupDrawer({ title, onClose, children }: { title: string; onClose: () 
  * change recolours a button and moves nothing. A full side cannot shrink (the server refuses it),
  * and says so on the button (`shrinkState`).
  */
-function HostPanel({
+export function HostPanel({
   host,
   players,
   capacity,

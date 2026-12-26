@@ -1509,6 +1509,23 @@ The decisions are pure functions checked in smoke.
   - **No view button and no frame rate over the field.** Match view (whole field, or follow the robot) is
     in Controls and is the Camera pick (`auto` / `chase`); the 2D games follow through `Camera.follow`,
     which stops near the field's edge. The performance read-out is off on touch until it is turned on.
+- **A PHONE'S ROOM** (`PhoneRoom.tsx`) takes `RoomScreenProps` and works either way up; `Lobby` picks it.
+  A new room control needs a home in both. Ready and Start hold still and the seats scroll. A seat's
+  actions, the settings and React are sheets (`PhoneSheet`); `SetupDrawer` is the desktop's own.
+- **A PHONE'S RANKED is a panel on Play, not a popup**: `Matchmaking` draws the same body through another
+  `shell` (`rankedPanel`), and `ModeSelect` leaves the modes out (`ranked`). A search still running is one
+  line: Play draws its own `QueueBar` on its top row and `phone.css` hides the shell's there.
+  - ⚠️ A match can be found with the phone upright, under the turn screen. `Matchmaking` puts the ready-up
+    deadline in `shellState.found`, and the turn screen says "Match found", counts it down and drops Back.
+- **PLAY'S POPUPS** take `.ph-pop` on a phone; upright they are the whole page.
+- **FIRST-TIME SETUP** (`PhoneSetup.tsx`) stands in Home's place on a phone that had nothing stored.
+  `phoneSetupStore.ts` writes `pending` on that first load, because settings are saved on the first render
+  and a reload would otherwise look like a returning player. A pick applies at once. The two view pictures
+  are `public/setup/<game>-<whole|follow>.webp`: retake them when a field or its cameras change.
+- **SIGN-IN ON A PHONE** is a page (`AuthPanel`, portalled to the body). Focus goes to the page, not the first
+  field, which would raise the keyboard. A field under 16px makes iOS zoom to it.
+- **RESULTS ON A PHONE** are the last blocks of the `.resx-*` rules: 12px edges, the notch's side moved in, and
+  sideways the board and the table take the height there is.
 
 ## Shared primitives, touch and phone layout (design review 2026-09-22)
 

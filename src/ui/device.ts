@@ -62,7 +62,7 @@ export const mustSave = (f: SaveFacts): boolean =>
 export type Turn = 'sideways' | 'upright' | null;
 
 /** pages that work either way: rooms, competitions, the watchers, legal text, and anything not here */
-const UPRIGHT = new Set(['home', 'records', 'profile', 'account', 'configure', 'contributors', 'download', 'donate', 'changelogs', 'wrapped']);
+const UPRIGHT = new Set(['home', 'records', 'profile', 'account', 'configure', 'accountreset', 'accountverify', 'contributors', 'download', 'donate', 'changelogs', 'wrapped']);
 
 /**
  * Which way a screen has to be held. Matches: sideways on every touch device. Play: sideways on a
@@ -72,7 +72,8 @@ const UPRIGHT = new Set(['home', 'records', 'profile', 'account', 'configure', '
 export function turnFor(screen: string, sub: string | null, results: boolean, phone: boolean): Turn {
   if (screen === 'game') return results ? null : 'sideways';
   if (!phone) return null;
-  if (screen === 'modes' || (screen === 'configure' && sub === 'robot')) return 'sideways';
+  // ranked is a panel on Play, and its ready-up leads straight into a match
+  if (screen === 'modes' || screen === 'matchmaking' || (screen === 'configure' && sub === 'robot')) return 'sideways';
   return UPRIGHT.has(screen) ? 'upright' : null;
 }
 
