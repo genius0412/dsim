@@ -19173,6 +19173,65 @@ const recordDrive: CommandSource = (tick) => {
   check('bot seats: the newest seat can be removed (it is not shadowed by an older twin)', botIds().length === 1, botIds().join(','));
 }
 
+/* A HOST SETS UP A BOT (`botSetup`): its tier, start and preload change in place, the wire is clamped,
+   a guest is ignored, and what the roster says is what the match's setups carry. */
+{
+  const { indexCategory } = await import('../src/net/startRoles');
+  const { bbActiveStartLegal } = await import('../src/games/biobuzz/start');
+  const seen: ServerMsg[] = [];
+  const mk = (id: string, alliance: 'red' | 'blue'): Client => ({
+    id,
+    send: (m) => seen.push(m),
+    player: { clientId: id, name: id, teamName: 'T', teamNumber: 1, alliance, startIndex: 0, ready: true, spec: { ...DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+    connected: true,
+    disconnectAt: 0,
+  });
+  const room = new Room('smoke-botsetup', () => {}, { kind: 'versus', game: 'biobuzz' });
+  await initPhysics3d(); // a BIOBUZZ room is a 3D room
+  room.add(mk('host', 'red'));
+  room.add(mk('guest', 'blue'));
+  room.addBot('hard', 'red');
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 80));
+  const bot = async (): Promise<LobbyPlayer> => {
+    await settle();
+    const m = [...seen].reverse().find((x) => x.t === 'roster');
+    return (m?.t === 'roster' ? m.players : []).find((p) => p.bot && p.alliance === 'red')!;
+  };
+  const was = await bot();
+  const send = (from: string, patch: unknown): void => room.onMessage(from, { t: 'botSetup', seat: was.clientId, patch: patch as PROTO.BotPatch });
+
+  send('guest', { preload: 0, tier: 'easy' });
+  let b = await bot();
+  check('bot setup: a guest cannot change a bot', b.preload === undefined && b.bot === was.bot);
+  send('host', { preload: 1, startIndex: was.startIndex, startPose: { x: 20, y: 20, headingDeg: 30 } });
+  b = await bot();
+  check('bot setup: the host\'s start and preload are on the roster', b.preload === 1 && b.startPose?.x === 20);
+  send('host', { tier: 'easy' });
+  b = await bot();
+  check('⚠️ bot setup: a new difficulty keeps the seat and its setup', b.clientId === was.clientId && b.bot === 'easy' && b.preload === 1 && b.startPose?.x === 20);
+  send('host', { preload: 99, startIndex: 1e9, startPose: { x: 'far' }, tier: 'nonsense' });
+  b = await bot();
+  check('bot setup: a bad patch is clamped', b.preload === undefined && !b.startPose && b.startIndex < 2 && b.bot === simModuleFor('biobuzz').bot?.defaultTier, JSON.stringify([b.preload, b.startPose, b.startIndex, b.bot]));
+  const other = was.startIndex === 0 ? 1 : 0;
+  send('host', { startIndex: other, startPose: { x: 20, y: 20, headingDeg: 30 } });
+  b = await bot();
+  check('⚠️ bot setup: a start in its partner\'s role is refused, pose and all', indexCategory(b.startIndex, 'biobuzz') === indexCategory(was.startIndex, 'biobuzz') && !b.startPose);
+  for (const bad of [null, 7, 'x']) send('host', bad);
+  room.onMessage('guest', { t: 'update', patch: { preload: 0 } as never });
+
+  send('host', { preload: 2, startPose: { x: 20, y: 20, headingDeg: 30 } });
+  await settle();
+  room.onMessage('host', { t: 'start' });
+  const start = [...seen].reverse().find((x) => x.t === 'matchStart');
+  const setups = start?.t === 'matchStart' ? start.setups : [];
+  const s = setups.find((x) => x.preload !== undefined);
+  check('⚠️ bot setup: only the bot\'s match setup carries a preload', setups.length === 3 && setups.filter((x) => x.preload !== undefined).length === 1 && s?.preload === 2, JSON.stringify(setups.map((x) => x.preload)));
+  check('⚠️ bot setup: its pose is legal for the robot the seed gave it', !!s?.startPose && bbActiveStartLegal(s.spec, s.alliance, s.startPose), JSON.stringify(s?.startPose));
+  send('host', { preload: 0 });
+  check('bot setup: nothing changes once the match is on', !seen.some((x) => x.t === 'error') && (room as unknown as { bots: { preload?: number }[] }).bots[0].preload === 2);
+  room.stop();
+}
+
 /* A BOT ACCEPTS ITS PARTNER'S ROLE SWAP (`Room.settleRoles`). A bot has no client to raise its
    `swapReq`, so the room mirrors its partner's. The human's half is `useRoleSwap`'s effect,
    replayed here off the roster the room sends, so this is the room and a real client converging:
@@ -19621,13 +19680,18 @@ const recordDrive: CommandSource = (tick) => {
     /code: busy \? \('in_progress' as const\) : \('room_full' as const\)/.test(refusal) &&
       /busy \?\s*'A match is already running in this room\. You can join when it finishes\.'\s*: 'This room is full\.'/.test(refusal) &&
       /const busy = state === 'match' \|\| state === 'strategy';/.test(refusal));
-  check('spectate: Watch is offered to everyone but the host, a record run, a LAN room and an activity',
-    rules.canWatch({ isHost: false, record: false, lan: false, activity: false }) &&
-      !rules.canWatch({ isHost: true, record: false, lan: false, activity: false }) &&
-      !rules.canWatch({ isHost: false, record: true, lan: false, activity: false }) &&
-      !rules.canWatch({ isHost: false, record: false, lan: true, activity: false }) &&
-      !rules.canWatch({ isHost: false, record: false, lan: false, activity: true }) &&
-      lobby.includes('canWatch={canWatch({ isHost, record: isRecord, lan: lanActive(), activity: !!group })}'));
+  check('spectate: Watch is offered everywhere but a record run, a LAN room and an activity',
+    rules.canWatch({ record: false, lan: false, activity: false }) &&
+      !rules.canWatch({ record: true, lan: false, activity: false }) &&
+      !rules.canWatch({ record: false, lan: true, activity: false }) &&
+      !rules.canWatch({ record: false, lan: false, activity: true }) &&
+      lobby.includes('canWatch={canWatch({ record: isRecord, lan: lanActive(), activity: !!group })}'));
+  const seat = (clientId: string, bot?: string) => ({ clientId, bot });
+  check('spectate: the host can watch only when another driver, not a bot, is there to take the room',
+    rules.watchBlocked([seat('h')], 'h', 'h') !== null &&
+      rules.watchBlocked([seat('h'), seat('b', 'medium')], 'h', 'h') !== null &&
+      rules.watchBlocked([seat('h'), seat('g')], 'h', 'h') === null &&
+      rules.watchBlocked([seat('h'), seat('g')], 'h', 'g') === null);
   check('⚠️ spectate: on a rooms3 server Watch and Take seat move the SAME socket; an older one reconnects as before',
     /function watchRoom\(roomCode: string, inRoom: boolean\)[\s\S]*?serverRooms3Ref\.current[\s\S]*?lobby\.seat\('watch'[\s\S]*?join\(roomCode, hostRegionRef\.current, \{ spectate: true, inRoom \}\);/.test(lobby) &&
       /function takeSeat\(alliance: Alliance\)[\s\S]*?lobby\.seat\(alliance[\s\S]*?join\(code, hostRegionRef\.current, \{ alliance, inRoom: true \}\);/.test(lobby));
@@ -20114,6 +20178,22 @@ const recordDrive: CommandSource = (tick) => {
     /aria-live="polite"/.test(host) && /onMouseEnter=\{\(\) => runner\.pause/.test(host) && /onFocus=\{\(\) => runner\.pause/.test(host));
   const dlg = readFileSync('src/ui/useDialog.ts', 'utf8');
   check('toasts: every useDialog counts as an open dialog, and uncounts on close', /bumpDialogs\(1\)/.test(dlg) && /bumpDialogs\(-1\)/.test(dlg));
+  check(
+    'dialogs: a scrim press closes only when it starts and ends on the scrim (useDialog, one place)',
+    /const both = down && up;/.test(dlg) && /both && e\.target === scrim && scrimRef\.current/.test(dlg) && /useDialog\(onClose, !touched\)/.test(readFileSync('src/ui/AuthPanel.tsx', 'utf8')),
+  );
+  check(
+    'queue shrink: the popup is copied as it unmounts, only the pinned bar plays it, and never under reduced motion',
+    /useLayoutEffect\(\(\) => \{[^}]*return \(\) => \{\s*if \(panel\) rememberPopup\(panel\);/.test(readFileSync('src/ui/App.tsx', 'utf8')) &&
+      /ref=\{overlay \? undefined : shrinkInto\}/.test(readFileSync('src/ui/QueueBar.tsx', 'utf8')) &&
+      /if \(reducedMotion\(\)/.test(readFileSync('src/ui/queueShrink.ts', 'utf8')),
+  );
+  check(
+    'queue shrink: FIND MATCH closes the popup on the first queued ack, never for a challenge or an assigned match',
+    /let closeOnAck = !challengeRef\.current;[\s\S]{0,300}if \(closeOnAck && !foundRef\.current && !assigningRef\.current\) \{\s*closeOnAck = false;\s*onCancel\(\);/.test(
+      readFileSync('src/ui/Matchmaking.tsx', 'utf8'),
+    ),
+  );
   const app = readFileSync('src/ui/App.tsx', 'utf8');
   check('toasts: the shell reports the replay viewer', /replay: screen === 'replay'/.test(app));
   check('toasts: the community switch reaches the store, absent reading ON', /community: settings\.communityToasts !== false/.test(app));
@@ -20344,9 +20424,10 @@ const recordDrive: CommandSource = (tick) => {
   check('play: every mode is on Play at once, with no Solo / Multiplayer list that replaces the column',
     !ms.includes('setSide') && !ms.includes('← Back') && !ms.includes('<SoloSetup') &&
       ["'Solo practice'", "'Free drive'", "'Solo record'", 'Ranked', "'New room'", "'Browse rooms'"].every((l) => ms.includes(l)));
-  check('play: Match setup and Practice setup are the Solo setup popup, opened from the Solo group',
-    ms.includes('onClick={onSetup}') && appSrc.includes('onSetup={() => setSoloSetupOpen(true)}') &&
-      /<OverlayDialog title="Solo setup"[\s\S]{0,400}?part="match"[\s\S]{0,200}?part="practice"/.test(appSrc));
+  check('play: the Setup popup opens on Match setup from the Solo group, and Fix start position opens it there too',
+    ms.includes('onClick={onSetup}') && appSrc.includes("onSetup={() => setSetupTab('match')}") &&
+      /<OverlayDialog title="Setup"[\s\S]{0,300}?part=\{setupTab\} onPart=\{setSetupTab\}/.test(appSrc) &&
+      /setBadStart\(false\);\s*setSetupTab\('match'\);\s*navigate\('modes'\)/.test(appSrc));
   // THE ROBOT (owner, 2026-11-01: "The robot configure menu feels like it should be in configure and i
   // should NOT have to scroll an extreme amount in thr play menu to get to 'new robot'")
   {
@@ -20358,8 +20439,8 @@ const recordDrive: CommandSource = (tick) => {
     check('play: the build on keeps its card when another is picked (a kept edit, a kept preset build: the row never shifts)',
       /const keptEdits = new Map<string, RobotSpec>\(\);/.test(menuSrc) && /const keptPresets = new Map<string, RobotSpec>\(\);/.test(menuSrc) &&
         row.includes('unsaved\n') && !row.includes('{current &&'));
-    check('play: the robot panel says Edit beside New robot and Import, and the Solo group’s button says Match setup',
-      /<button className="ds-btn small" onClick=\{onEditRobot\}>\s*Edit\s*<\/button>/.test(ms) && /onClick=\{onSetup\}>\s*Match setup\s*</.test(ms));
+    check('play: the robot panel says Edit beside New robot and Import, and the Solo group’s button says Setup',
+      /<button className="ds-btn small" onClick=\{onEditRobot\}>\s*Edit\s*<\/button>/.test(ms) && /onClick=\{onSetup\}>\s*Setup\s*</.test(ms));
     const cfgSrc = readFileSync('src/ui/Configure.tsx', 'utf8');
     check('configure: Robot is the first section, in the sub-nav, and what a bare /configure opens',
       cfgSrc.includes("export const CONFIGURE_SECTIONS = ['robot', ") && !cfgSrc.includes("if (section === 'robot') {") && cfgSrc.includes("section === 'robot' && <Menu") &&
@@ -32100,7 +32181,7 @@ const dumperSetup = (): RobotSetup => {
     /const \[setupOpen, setSetupOpen\] = useState\(idFirst\);/.test(lobby),
     'an unprompted editor under four identical rows is not read');
   check('identity: one card, in the drawer, for every signed-out driver as well as the activity',
-    /drawer=\{\s*<>\s*\{youSection\}/.test(lobby) && /const youSection = discordActivity \|\| !signedIn \? \(/.test(lobby));
+    /drawer=\{\s*botOpen \? botDrawer\(botOpen\) : <>\s*\{youSection\}/.test(lobby) && /const youSection = discordActivity \|\| !signedIn \? \(/.test(lobby));
   check('identity: where it sits is decided ONCE, so it cannot move under a cursor mid-keystroke',
     /const \[idFirst\] = useState\(/.test(lobby));
 }
@@ -46755,8 +46836,8 @@ function fxImportFixed(): RobotSpec {
   check(
     'escape: in a room it is the builder’s Done while the builder is up, and the Setup drawer is a useDialog that closes itself',
     lobby.includes('useEscape(building ? () => setBuilding(false) : onCancel);') &&
-      roomScreen.includes('{props.drawerOpen && <SetupDrawer onClose={props.onCloseDrawer}>') &&
-      /function SetupDrawer\(\{ onClose, children \}[^\n]*\{\s*const ref = useDialog<HTMLElement>\(onClose\);/.test(roomScreen),
+      roomScreen.includes('{props.drawerOpen && <SetupDrawer title={props.drawerTitle} onClose={props.onCloseDrawer}>') &&
+      /function SetupDrawer\(\{ title, onClose, children \}[^\n]*\{\s*const ref = useDialog<HTMLElement>\(onClose\);/.test(roomScreen),
   );
   const app = text('src/ui/App.tsx');
   check(
@@ -50491,7 +50572,7 @@ function fxImportFixed(): RobotSpec {
   {
     const dlg = srcL('src/ui/ShareLookDialog.tsx');
     check('L2.4: ⚠️ the consent dialog is a `useDialog` whose Escape, backdrop and pad B mean "Keep it private"',
-      /useDialog<HTMLDivElement>\(keepPrivate\)/.test(dlg) && /onClick=\{keepPrivate\}>\s*Keep it private/.test(dlg) && /data-padnav-back/.test(dlg) && /className="ds-modal-backdrop" role="presentation" onClick=\{keepPrivate\}/.test(dlg) && /setShareOwnLook\(false\)/.test(dlg.split('const share')[0]));
+      /useDialog<HTMLDivElement>\(keepPrivate\)/.test(dlg) && /onClick=\{keepPrivate\}>\s*Keep it private/.test(dlg) && /data-padnav-back/.test(dlg) && /className="ds-modal-backdrop" role="presentation">/.test(dlg) && /setShareOwnLook\(false\)/.test(dlg.split('const share')[0]));
     check('L2.4: ...Keep it private comes first (it takes the default focus) and neither button is `primary` (the pad’s Y presses the first one)',
       dlg.indexOf('Keep it private') < dlg.indexOf('Share it') && !/\bprimary\b/.test(dlg.replace(/\/\*[\s\S]*?\*\//g, '')) && (dlg.match(/className="ds-btn"/g) ?? []).length === 2);
     check('L2.4: the words are the agreed ones, with typographic apostrophes',
@@ -50695,8 +50776,10 @@ function fxImportFixed(): RobotSpec {
   );
   const solo = readFileSync('src/ui/SoloSetup.tsx', 'utf8');
   check(
-    'T1: Match setup draws the Autonomous section (panel or sentence) only when autosMentioned()',
-    /moduleFor\(settings\.game\)\.zenithAutos &&\s*autosMentioned\(\) &&\s*\(ZENITH_AVAILABLE \?/.test(solo),
+    'T1: Setup offers the Autonomous tab (panel or sentence) only when autosMentioned()',
+    /const hasAuto = !!moduleFor\(settings\.game\)\.zenithAutos && autosMentioned\(\);/.test(solo) &&
+      /part === 'auto' && !hasAuto \? 'match' : part/.test(solo) && /\.\.\.\(hasAuto \? \(\['auto'\] as const\)/.test(solo) &&
+      /tab === 'auto' &&\s*\(ZENITH_AVAILABLE \?/.test(solo),
   );
   check(
     'T1: the room roster’s AUTO chip goes through autosMentioned()',

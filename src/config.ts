@@ -1,5 +1,9 @@
 import type { DrivetrainType, RobotSpec } from './types';
 
+/** the scoring elements a robot may start holding at most (BIOBUZZ POLLEN, §10.3.4). Here because
+ *  `src/sim/spawn.ts` and BIOBUZZ's spawn import each other, and both read it as they load. */
+export const MAX_PRELOAD = 4;
+
 /**
  * Single source of truth for all field geometry, physics constants, and
  * scoring values. Units: inches, seconds, radians. Field frame: origin at

@@ -43,7 +43,7 @@ interface Run {
 }
 
 /**
- * THE AUTONOMOUS SECTION of Solo setup (docs/area/autos.md): the player's Zenith autos
+ * THE AUTONOMOUS TAB of Play's Setup popup (docs/area/autos.md): the player's Zenith autos
  * for this game, a preview of the selected one planned for their alliance and build, and the
  * switch that makes AUTO play it. Shown only for a game that plays Zenith autos
  * (`GameSimModule.zenithAutos`), which is BIOBUZZ.
@@ -357,7 +357,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
   return (
     <section className="ds-sec">
       <h2>
-        Autonomous{' '}
+        Autos{' '}
         <span className="ds-count">
           {lib.entries.length}/{AUTO_LIBRARY_MAX}
         </span>

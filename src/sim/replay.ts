@@ -60,6 +60,7 @@ const ZERO_Q: QCommand = { dx: 0, dy: 0, rot: 0, buttons: 0 };
  * 7: a SANDBOX robot since its ranges were opened (`src/sim/sandboxLimits.ts`), which a build that reads
  *    only 6 would clamp before re-simulating. Stamped on every sandbox robot, wide numbers or not; 6 is
  *    still what the standard robot above gets, and a sandbox replay already saved as 6 still plays.
+ *    A BOT WITH A SMALLER PRELOAD (`RobotSetup.preload`) too: a build that reads only 6 drops the field.
  */
 export const REPLAY_FORMAT = 7;
 
@@ -200,9 +201,10 @@ export class ReplayRecorder {
     const tracks: Record<number, CommandTrack> = {};
     for (const [id, t] of this.tracks) tracks[id] = t;
     return {
-      // format 3 ONLY with an imported robot in the line-up, 7 only with a sandbox one, 6 only with one an
+      // format 3 ONLY with an imported robot in the line-up, 7 only with a sandbox one or a
+      // bot's smaller preload, 6 only with one an
       // older build would rewrite; every other container is the format-2 container it was before imports (see REPLAY_FORMAT)
-      format: setupsHaveSandbox(this.setups) ? REPLAY_FORMAT_SANDBOX : olderBuildRewrites(this.game, this.setups) ? REPLAY_FORMAT_REWRITES : this.runLength === 'auto' ? REPLAY_FORMAT_AUTO : setupsHaveTune(this.setups) ? REPLAY_FORMAT_TUNED : setupsHaveImported(this.setups) ? REPLAY_FORMAT_IMPORTED : REPLAY_FORMAT_BASE,
+      format: setupsHaveSandbox(this.setups) || this.setups.some((s) => s.preload !== undefined) ? REPLAY_FORMAT_SANDBOX : olderBuildRewrites(this.game, this.setups) ? REPLAY_FORMAT_REWRITES : this.runLength === 'auto' ? REPLAY_FORMAT_AUTO : setupsHaveTune(this.setups) ? REPLAY_FORMAT_TUNED : setupsHaveImported(this.setups) ? REPLAY_FORMAT_IMPORTED : REPLAY_FORMAT_BASE,
       balanceVersion: C.BALANCE_VERSION,
       sim: C.SIM_VERSION,
       patch: C.SIM_PATCH,

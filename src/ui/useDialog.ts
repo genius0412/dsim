@@ -34,6 +34,8 @@ export function useOpenDialogs(): number {
  *   `tabIndex={-1}` so that fallback works),
  * - keeps Tab / Shift+Tab inside it,
  * - calls `onClose` on Escape (omit it for a dialog that must be answered, e.g. TermsGate),
+ * - and on a press on the scrim around it (`.overlay` / `.ds-modal-backdrop`, the dialog's parent),
+ *   unless `scrimCloses` is false. No scrim needs an `onClick` of its own,
  * - hands focus back to whatever had it when the dialog closes.
  *
  * The key listener is on `document` but only acts while focus is inside the dialog, or has
@@ -41,10 +43,12 @@ export function useOpenDialogs(): number {
  * top; stacked dialogs cannot both act because the first to handle a key preventDefaults it. The role/aria attributes stay in
  * the JSX, where a reader of the markup can see them.
  */
-export function useDialog<T extends HTMLElement = HTMLDivElement>(onClose?: () => void) {
+export function useDialog<T extends HTMLElement = HTMLDivElement>(onClose?: () => void, scrimCloses = true) {
   const ref = useRef<T>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const scrimRef = useRef(scrimCloses);
+  scrimRef.current = scrimCloses;
   // ⚠️ THE OPENER IS READ WHILE RENDERING, NOT IN THE EFFECT. A child with `autoFocus` (the rename
   // field) takes focus in the commit, before the effect runs, so the effect read that CHILD as the
   // opener; it left with the dialog and focus fell to <body> on close (importpad, 2026-10-02: B on
@@ -89,7 +93,34 @@ export function useDialog<T extends HTMLElement = HTMLDivElement>(onClose?: () =
       }
     };
     document.addEventListener('keydown', onKey);
+    // CLICK OFF TO CLOSE. The press must START and END on the scrim itself: a `click` alone also
+    // fires there for a drag out of the card (text selection, a slider) or into it. `target` is the
+    // scrim only for a press on bare scrim, so a toast, a panel or a stacked dialog above it never counts.
+    const scrim = el.parentElement?.matches('.overlay, .ds-modal-backdrop') ? el.parentElement : null;
+    let down = false;
+    let up = false;
+    // the primary button, on the scrim and not on its scrollbar
+    const onScrim = (e: PointerEvent): boolean =>
+      e.button === 0 && e.target === scrim && e.offsetX < scrim!.clientWidth && e.offsetY < scrim!.clientHeight;
+    const onDown = (e: PointerEvent): void => {
+      down = onScrim(e);
+      up = false;
+    };
+    const onUp = (e: PointerEvent): void => {
+      up = onScrim(e);
+    };
+    const onClick = (e: MouseEvent): void => {
+      const both = down && up;
+      down = up = false;
+      if (both && e.target === scrim && scrimRef.current) closeRef.current?.();
+    };
+    scrim?.addEventListener('pointerdown', onDown);
+    scrim?.addEventListener('pointerup', onUp);
+    scrim?.addEventListener('click', onClick);
     return () => {
+      scrim?.removeEventListener('pointerdown', onDown);
+      scrim?.removeEventListener('pointerup', onUp);
+      scrim?.removeEventListener('click', onClick);
       document.removeEventListener('keydown', onKey);
       stack.splice(stack.indexOf(el), 1);
       bumpDialogs(-1);

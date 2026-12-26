@@ -19,14 +19,15 @@ export function OverlayDialog({
 }: {
   title: ReactNode;
   onClose?: () => void;
-  /** a dialog that holds a page's cards (Solo setup): left-aligned, like the popups over Play */
+  /** a dialog that holds a page's cards (Setup): left-aligned, like the popups over Play */
   page?: boolean;
   /** a form over a fixed, full-screen surface (the results screen): above it, and on a phone a
    *  full-width sheet at the foot of the window */
   sheet?: boolean;
   children: ReactNode;
 }) {
-  const ref = useDialog(onClose);
+  // a form holds typed text, so a press beside it does not throw that away
+  const ref = useDialog(onClose, !sheet);
   const titleId = useId();
   return (
     <div className={sheet ? 'overlay over-stage' : 'overlay'}>

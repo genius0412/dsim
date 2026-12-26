@@ -1,4 +1,4 @@
-import { lazy, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { OverlayDialog } from './OverlayDialog';
 import { useDialog } from './useDialog';
@@ -89,7 +89,7 @@ import {
 import { DiscordLobbyList } from './DiscordLobbyList';
 import { ModeSelect } from './ModeSelect';
 import { PlayRehearsal } from './PlayRehearsal';
-import { SoloSetup } from './SoloSetup';
+import { SoloSetup, type SetupTab } from './SoloSetup';
 import { MenuStage, stageAtRest, usePhone, type StageView } from './MenuStage';
 import { afterBoot } from './screenFade';
 import { RoomBrowser } from './RoomBrowser';
@@ -104,6 +104,7 @@ import { arrive, pushRoute, replaceRoute } from './pageScroll';
 import { RecordRun } from './RecordRun';
 import { Matchmaking } from './Matchmaking';
 import { QueueBar, useParkedQueue } from './QueueBar';
+import { rememberPopup } from './queueShrink';
 import { CompCallBar } from './CompCallBar';
 import { usePresence } from './usePresence';
 import { maintenanceLine } from './MaintenanceBanner';
@@ -554,6 +555,13 @@ const POPUPS: Partial<Record<Screen, string>> = {
 function PopupPanel({ label, onClose, children }: { label: string; onClose?: () => void; children: ReactNode }) {
   // no `onClose` is a popup that cannot be left right now (Ranked's "Match found"): no ×, and Escape does nothing
   const ref = useDialog(onClose);
+  // a layout cleanup runs while the panel is still on screen: Ranked parking its search shrinks it into the bar
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    return () => {
+      if (panel) rememberPopup(panel);
+    };
+  }, [ref]);
   return (
     <div ref={ref} className="overlay-panel ds-popup page" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
       {children}
@@ -893,8 +901,8 @@ export function App() {
       alive = false;
     };
   }, []);
-  /** Play's Solo setup popup (Match setup + Practice setup) */
-  const [soloSetupOpen, setSoloSetupOpen] = useState(false);
+  /** Play's Setup popup: the tab it shows, or null while closed */
+  const [setupTab, setSetupTab] = useState<SetupTab | null>(null);
   const [pendingAutoJoin, setPendingAutoJoin] = useState<
     { room: string; config: RoomConfig; region?: string; typed?: boolean; /** join as a watcher */ watch?: boolean } | null
   >(null);
@@ -2652,24 +2660,23 @@ export function App() {
         />
       )}
 
-      {/* SOLO SETUP (2026-11-01): Match setup and Practice setup, which used to scroll in Play's right
-          column above the modes. A popup the width of every other one, opened from the Solo group's
+      {/* SETUP (2026-11-01): Match setup, Practice setup and Autonomous, one tab each; they used to
+          scroll in Play's right column above the modes. A popup the width of every other one, opened from the Solo group's
           Setup button; it changes settings only, so closing it is the same as Done. */}
-      {soloSetupOpen && screen === 'modes' && !popup && (
-        <OverlayDialog title="Solo setup" onClose={() => setSoloSetupOpen(false)} page>
+      {setupTab && screen === 'modes' && !popup && (
+        <OverlayDialog title="Setup" onClose={() => setSetupTab(null)} page>
           <div className="ds-solosetup">
-            <SoloSetup settings={shown} onChange={update} part="match" />
-            <SoloSetup settings={shown} onChange={update} part="practice" />
+            <SoloSetup settings={shown} onChange={update} part={setupTab} onPart={setSetupTab} />
           </div>
           <div className="overlay-buttons ds-dialog-actions">
-            <button className="ds-btn" onClick={() => setSoloSetupOpen(false)}>
+            <button className="ds-btn" onClick={() => setSetupTab(null)}>
               Done
             </button>
             <button
               className="ds-btn primary"
               onClick={() =>
                 guardStart(() => {
-                  setSoloSetupOpen(false);
+                  setSetupTab(null);
                   update({ ...settings, mode: 'match' });
                   navigate('game');
                 })
@@ -2718,7 +2725,7 @@ export function App() {
               navigate('lobby');
             })
           }
-          onSetup={() => setSoloSetupOpen(true)}
+          onSetup={() => setSetupTab('match')}
           onBrowse={() => navigate('rooms')}
           onLan={() => navigate('lan')}
           onCompetitions={() => navigate('competitions')}
@@ -3010,6 +3017,7 @@ export function App() {
               autoFocus
               onClick={() => {
                 setBadStart(false);
+                setSetupTab('match');
                 navigate('modes');
               }}
             >

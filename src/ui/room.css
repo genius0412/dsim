@@ -37,6 +37,10 @@
   gap: var(--ds-s-3);
   padding: var(--ds-s-4) var(--ds-s-5) 0;
 }
+/* `.ds-back` stands over a page's title elsewhere; here it shares the title's row */
+.rm-head .ds-back {
+  margin-bottom: 0;
+}
 .rm-title {
   /* "Private room" is the widest title; the code beside it does not move when the host switches */
   min-width: 6.25em;
@@ -77,13 +81,15 @@
 
 /* ---- body: RED | room | BLUE ------------------------------------------- */
 .rm-body {
+  --rm-side-h: 28px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(280px, 340px) minmax(0, 1fr);
   align-content: start;
   gap: var(--ds-s-4);
   min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--ds-s-5) var(--ds-s-4);
+  /* a side pads itself for the drop ring, so the body gives that back: the cards line up with the head and the bar */
+  padding: 0 calc(var(--ds-s-5) - var(--ds-s-2)) var(--ds-s-4);
 }
 .rm-side {
   display: flex;
@@ -99,6 +105,7 @@
   box-shadow: inset 0 0 0 1px var(--ds-accent);
 }
 .rm-side-h {
+  height: var(--rm-side-h);
   margin: 0;
   display: flex;
   align-items: center;
@@ -118,6 +125,7 @@
 
 /* ONE CARD HEIGHT FOR EVERY STATE: three rows (who, the build, the actions), each one line */
 .rm-seat {
+  container-type: inline-size;
   --rm-side: var(--ds-line);
   position: relative;
   display: grid;
@@ -202,6 +210,26 @@
   color: var(--ds-mut);
   white-space: nowrap;
 }
+.rm-seat-acts .ds-btn {
+  flex: none;
+  white-space: nowrap;
+}
+/* A BOT'S CARD HAS THREE BUTTONS. They need 240px in a row; a narrower card says "Blue" for "Move to
+   blue" and draws them tighter, which fits the narrowest two-column card (162px) */
+@container (max-width: 244px) {
+  .rm-move-long {
+    display: none;
+  }
+  .rm-move-side {
+    text-transform: capitalize;
+  }
+  .rm-seat-acts {
+    gap: var(--ds-s-1);
+  }
+  .rm-seat-acts .ds-btn {
+    padding-inline: var(--ds-s-2);
+  }
+}
 .rm-tier {
   width: auto;
   padding-block: 0;
@@ -244,7 +272,8 @@
   flex-direction: column;
   gap: var(--ds-s-3);
   min-width: 0;
-  padding-top: var(--ds-s-2);
+  /* a side's padding, its RED/BLUE line and the gap under it: the first panel starts level with the first card */
+  padding-top: calc(var(--rm-side-h) + 2 * var(--ds-s-2));
 }
 .rm-panel {
   display: flex;
@@ -452,7 +481,7 @@
   }
   .rm-mid {
     order: 3;
-    padding-inline: var(--ds-s-2);
+    padding: 0 var(--ds-s-2);
   }
   /* the line over the buttons, and the buttons sharing the width under it */
   .rm-bar {

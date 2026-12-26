@@ -509,6 +509,12 @@ export interface BotDriver {
    * the match's setups like a driver's, so a replay needs no bot to rebuild it.
    */
   build?(opts: { seed: number; robotId: number; tier: string; alliance: Alliance }): RobotSpec;
+  /**
+   * SEAT A HOST'S CUSTOM START POSE (canonical frame) LEGALLY FOR THE ROBOT `build` RETURNED. The
+   * host places the bot before the match seed picks its robot, so the pose was judged on another
+   * chassis. Absent = the pose is used as it is.
+   */
+  fitStart?(spec: RobotSpec, pose: StartPose): StartPose;
   /** @deprecated memoryless one-shot — see above. Prefer `create`. */
   drive?(world: World, robotId: number, tier: string): RobotCommand;
 }

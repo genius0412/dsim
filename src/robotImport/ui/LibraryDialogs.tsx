@@ -22,7 +22,7 @@ function Shell({
   const ref = useDialog(onClose);
   const id = useId();
   return (
-    <div className="ds-modal-backdrop" role="presentation" onClick={onClose}>
+    <div className="ds-modal-backdrop" role="presentation">
       <div
         ref={ref}
         className="ds-modal"

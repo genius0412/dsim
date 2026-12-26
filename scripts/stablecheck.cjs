@@ -70,15 +70,17 @@ app.whenReady().then(async () => {
     }
     if (sec === 'network') console.log('NOTE  network page text: ' + JSON.stringify(t.slice(0, 700)));
   }
-  // The Autonomous panel lives in BIOBUZZ's Solo setup popup (Play ▸ Solo ▸ Match setup) and nowhere else: DECODE has
+  // The Autonomous panel lives in BIOBUZZ's Setup popup (Play ▸ Solo ▸ Setup ▸ Autonomous tab) and nowhere else: DECODE has
   // no autos, and `/<game>/configure/match` is not a screen (it opens Play), so probing there found nothing on any
   // channel (the ALPHA run failed, the stable run passed for no reason).
   await go('/biobuzz/modes');
-  const opened = await js(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Match setup'); if (!b) return false; b.click(); return true; })()`);
+  const opened = await js(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Setup'); if (!b) return false; b.click(); return true; })()`);
+  await sleep(500);
+  const tab = await js(`(() => { const b = [...document.querySelectorAll('.ds-solosetup [role="tab"]')].find((x) => x.textContent.trim() === 'Autonomous'); if (!b) return false; b.click(); return true; })()`);
   await sleep(2500);
-  const auto = await js(`(() => { const d = document.querySelector('.ds-solosetup'); const t = d ? d.innerText : ''; const h = d ? [...d.querySelectorAll('h2')].map((x) => x.textContent.trim()).filter((x) => /^Autonomous/.test(x)) : []; return { popup: !!d, heading: h[0] ?? null, panel: /New in Zenith/.test(t), off: /isn’t included in this build/.test(t), mention: (/.{0,30}(autonomous|zenith).{0,30}/i.exec(t) || [''])[0] }; })()`);
-  check('BIOBUZZ Match setup opens (the probe is looking at the right screen)', opened && auto.popup, JSON.stringify(auto));
-  check(ALPHA ? 'ALPHA SANITY: BIOBUZZ Match setup has the Autonomous panel' : 'BIOBUZZ Match setup says nothing about Autonomous or Zenith (no heading, no panel, no "not included" sentence)', ALPHA ? !!auto.heading && auto.panel && !auto.off : !auto.heading && !auto.panel && !auto.off && !auto.mention, JSON.stringify(auto));
+  const auto = await js(`(() => { const d = document.querySelector('.ds-solosetup'); const t = d ? d.innerText : ''; return { popup: !!d, panel: /New in Zenith/.test(t), off: /isn’t included in this build/.test(t), mention: (/.{0,30}(autonomous|zenith).{0,30}/i.exec(t) || [''])[0] }; })()`);
+  check('BIOBUZZ Setup opens (the probe is looking at the right screen)', opened && auto.popup, JSON.stringify(auto));
+  check(ALPHA ? 'ALPHA SANITY: BIOBUZZ Setup has the Autonomous tab' : 'BIOBUZZ Setup says nothing about Autonomous or Zenith (no tab, no panel, no "not included" sentence)', ALPHA ? tab && auto.panel && !auto.off : !tab && !auto.panel && !auto.off && !auto.mention, JSON.stringify(auto));
   await go('/decode/modes');
   check(ALPHA ? 'ALPHA SANITY' : 'Play: no Autonomous mention', ALPHA || !/Autonomous/i.test(await body()));
   // the deployed gate: the lobby's setting and the imported card never exist; the presence-less client has no game server here

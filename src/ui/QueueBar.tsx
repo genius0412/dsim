@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   dropQueue, elapsedLabel, exposeForTesting, peekQueue, subscribeQueue, type ParkedQueue,
 } from './queueKeeper';
+import { shrinkInto } from './queueShrink';
 
 /** re-render on any change to the parked queue (null when nothing is parked). Lives
  *  here rather than in the keeper so that module stays React-free and its store can
@@ -66,7 +67,7 @@ export function QueueBar({ onOpen, overlay = false }: { onOpen: () => void; over
     // NOT a live region as a whole: the elapsed clock re-renders every second and would be
     // announced every second, for as long as someone is queued. Only the found / not-found
     // phrase is live, so "Match found" is the one thing that speaks up.
-    <div className={`ds-queuebar${found ? ' found' : ''}${overlay ? ' over' : ''}`}>
+    <div ref={overlay ? undefined : shrinkInto} className={`ds-queuebar${found ? ' found' : ''}${overlay ? ' over' : ''}`}>
       <span className="qb-dot" aria-hidden />
       <span className="qb-txt">
         <span role="status">

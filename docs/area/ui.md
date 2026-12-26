@@ -334,10 +334,12 @@ that season has none) — then the bind panels —
   the on-screen pad keeps the hold wording.
 - **MATCH SETUP AND PRACTICE SETUP (`SoloSetup.tsx`) ARE NOT CONFIGURE SECTIONS**
   (owner, 2026-10-12). Solo practice used to open one setup screen with a sticky start bar; it now
-  STARTS straight away (behind `guardStart`). Since 2026-11-01 the two cards are Play's **Solo setup
-  popup** (the Solo group's Match setup button; App's `soloSetupOpen`, an `OverlayDialog page` with Done and
-  Start solo practice), not its right column (see THE MENU STAGE below); `/match-setup`, `/practice-setup`, `/solo-setup` and
-  `/configure/match` all land on `/modes`. `part` picks the card. Match setup: alliance, start position, the Zenith autonomous routine (its order, library then buttons then preview, is what keeps it reachable in the scrolling column: `docs/area/autos.md`, "The Autonomous panel").
+  STARTS straight away (behind `guardStart`). They live in Play's **Setup
+  popup** (the Solo group's Setup button and the bad-start dialog's Fix start position; App's `setupTab`,
+  an `OverlayDialog page` with Done and Start solo practice) as tabs, Match setup | Practice setup |
+  Autonomous (the last only where the game plays autos), one showing at a time, opening on Match setup;
+  not Play's right column (see THE MENU STAGE below); `/match-setup`, `/practice-setup`, `/solo-setup` and
+  `/configure/match` all land on `/modes`. Match setup: alliance and start position. Autonomous: the Zenith autos (`docs/area/autos.md`, "The Autonomous panel").
   Practice setup: Practice physics (only where the game offers 3D) and the three other robots —
   Partner / Opponent 1 / Opponent 2, each None · Dummy · AI (AI only where the game registers a
   `BotDriver`) with its own difficulty row, which is always rendered and DISABLED unless the seat is AI
@@ -650,13 +652,13 @@ rulings below are theirs, not defaults.
 - ⚠️ **PLAY'S RIGHT COLUMN IS EVERY MODE, ONE CLICK AWAY** (owner, 2026-11-01: "VERY, VERY awkward to
   navigate the tiny panel on the play page. The current main's navigation is 1000% easier"). ONE card
   (`.ds-play-modes`), two labelled groups the way main's "Pick a mode" page lays them out: **Solo**
-  (Solo practice, Free drive, Solo record, a Match setup button; the one-line summary under them, "Red
+  (Solo practice, Free drive, Solo record, a Setup button; the one-line summary under them, "Red
   alliance · 2 other robots", is GONE: owner, 2026-11-02, "I dont know why this is here") and
   **Multiplayer** (Ranked, Duo record, New room, Browse rooms, Competitions, LAN), two
   tiles across (`.ds-play-tiles`; an odd count gives the first tile the whole row). It used to be
   Match setup and Practice setup scrolling in a 420px column with Solo and Multiplayer pinned under
   them, each REPLACING the column with its list and a Back: two clicks and a scroll to any mode, in a
-  column that showed a card and a half at 1366x768. The setup cards are the Solo setup popup (above).
+  column that showed a card and a half at 1366x768. The setup cards are the Setup popup (above).
   One card, not one per group: the second head and padding scrolled the column at a 1366x768 laptop's
   657px viewport.
 - **The camera frames what the page leaves free**: `insetsFor` reads `.ds-setup-view` (Play) and the
@@ -711,7 +713,7 @@ rulings below are theirs, not defaults.
 - ⚠️ **EVERY WINDOW SHAPE IS COMPOSED, NOT ONLY FITTED** (owner, 2026-11-01: "Aesthetics matter. Do the
   placements MAKE SENSE AND LOOK GOOD? For ALL dimensions, even ultrawide or super thin?"). Swept
   offscreen at 24 shapes (5120x1440 and 3440x1440 down to a 280px folding phone, landscape phones,
-  portrait tablets) over Home, Play, Solo setup, Configure, Controls, Records and DECODE's 2D stage
+  portrait tablets) over Home, Play, Setup, Configure, Controls, Records and DECODE's 2D stage
   (`scratch/aesthetic/` in the alpha-ux worktree has the sweep). What it changed:
   - **A 2560px BAND** (`--ds-wide-max`): past it the bar's items, Play, the shell's body, the footer
     and Home's column (`--home-inset`) keep to a centred band, and the 3D field frames inside it
@@ -1103,7 +1105,11 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   match"): friend toasts (`FriendToasts inMatch`, top-left, information only — no Accept on an invite,
   no profile link, because either would leave the match). The ranked search is a bottom-RIGHT
   pinned card (`QueueBar`, owner 2026-10-24; it was bottom-left), with the friend toasts stacked above it;
-  closing Ranked while it searches parks the search there, it is not a page.
+  closing Ranked while it searches parks the search there, it is not a page. Find match closes it
+  itself on the server's first `queued` ack (a refusal stays in the popup; a challenge stays open). The popup SHRINKS INTO
+  the card (`queueShrink.ts`, owner: obvious that you are in the queue): a copy of the panel travels to
+  the bar's box over `--ds-dur-shrink` as the bar fades in. Only a bar mounting right after a popup
+  unmounted plays it; not the overlay chip, not a reload, not under `prefers-reduced-motion`.
 - Visible MENU/RESET buttons on the game screen (don't rely on Esc/R knowledge); "MATCH
   BEGINS IN" text lead-in before the 3-2-1 digits.
 - END GAME at 20 s left (`ENDGAME_START` / `CHAIN_ENDGAME_S`): warning cue + HUD label/tint.
@@ -1375,11 +1381,17 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
 - **`useDialog` (`src/ui/useDialog.ts`) IS the dialog behaviour.** Attach its ref to the element
   carrying `role="dialog" aria-modal="true" aria-labelledby=…` — those stay in the JSX, where a
   reader of the markup sees them — and it moves focus in on open (first control, else the card:
-  give it `tabIndex={-1}`), traps Tab, calls `onClose` on Escape (omit it for a dialog that must
+  give it `tabIndex={-1}`), traps Tab, calls `onClose` on Escape and on a scrim press (below; omit it for a dialog that must
   be answered, like `TermsGate`), and hands focus back on close. Do not hand-roll a trap.
   With focus on `<body>` (a press on the scrim) only the dialog on TOP answers a key.
 - **`OverlayDialog` (`src/ui/OverlayDialog.tsx`) is the popup itself**: scrim, panel, title, the corner X. A form over
   the results takes `sheet` (above that screen, full width at the foot of a phone) and is portalled to `<body>`.
+- **CLICK OFF TO CLOSE** (owner) is `useDialog`'s too: a primary-button press that starts AND ends
+  on the `.overlay` / `.ds-modal-backdrop` that is the card's DOM parent runs the same `onClose` (not
+  one dragged out of or into the card, not its scrollbar, not anything floating above it, and only the
+  top of a stack). A scrim takes no `onClick` of its own: a bare one also fires on a drag out of the
+  card. `useDialog(onClose, false)` keeps the scrim inert (`AuthPanel` once something is typed, and the
+  report forms).
 - ⚠️ **ONE ESCAPE, ONE SURFACE** (`src/ui/useEscape.ts`, 2026-11-18). Every enabled `useEscape` is on
   one stack and a press runs the LAST one alone. Each call used to add its own `window` listener and
   all of them ran, so the Escape that closed the friends sheet also left the room, the ranked screen,
@@ -1574,7 +1586,7 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   **`?mock=1` on a DEV build** fills Latest records from `recordsFeedMock.ts`; the admin harness seeds a
   20-row DECODE solo board for layout work.
 - **BROWSE ROOMS: ONE CONTROL PER ROW, TWO BUTTONS TO HOST, ONE BOX FOR A CODE (2026-11-04, owner playtest; rebuilt the same day as the one-screen room, `docs/rooms-redesign.md`).** A row is a single button: **Join →** while a seat is free, **Spectate →** when the room is full or in its match (the row names which, and how many watch). There is no Watch button on entry. The header's **Private room** and **Public room** buttons (owner ruling: they stay, before a room is made) each CREATE the room and open it, one click, no dialog and no form (`Lobby.create`, created once the server's caps are known so it gets its settings); Play's **New room** does the same, Private. The name is the account's (or the last one used), the region the player's own, the shape a 2v2. **Join with a code** is the one code box (the old Watch-a-custom-room box is gone): a code into a full or playing room watches. A typed code names no kind, so it is joined as an ordinary room and, when the server answers "different game mode", goes again on the Duo record screen (`retriesAsRecord`, `onRecordCode`); that screen's own entry still has **New room | Have a code**, because a record partner has no browser to go to. A friend's custom room (`spectateRoom` with a bare code) is watched through the Lobby, so a lobby shows its room instead of nothing.
-- **THE ONE-SCREEN ROOM (`RoomScreen.tsx`, `room.css`; 2026-11-04).** Height binds, so it is a grid of four rows inside the window (head, a notice line, the seats, a pinned bar): RED seats | room panel | BLUE seats on a desktop, one column with the bar still pinned under 760 px. READY sits at y=702 at 1366×768 (it was 1089, below the fold) and 725 at 390×844 (1802). ⚠️ **NOTHING MOVES ON A ROOM EVENT**: a side draws every seat it has, open ones included (`seatMap`), so a join or a leave swaps a card's content in place; a seat card is one height in every state, its alliance stripe an inset shadow; the notice line, each side's note line and the bar's second line keep their height while empty; the bar keeps the height its buttons give it for a watcher who has none; START sits LEFT of READY, so a crown arriving never moves READY (on a phone the two share the width); the title reserves "Private room"'s width so the code beside it holds when the host switches. `DSIM_ROOM=only npm run shiftaudit` holds all of it (a watcher joining and leaving, READY, the Setup drawer, the crown). **Moves**: an open seat's **Take seat** (a watcher's, or a driver's where drivers pick a side), drawn at once (`PendingSeat`) and put back with a line on that side if the room does not make it; **Watch** in the Spectators box (not for the host, a record run, a LAN room or an activity: `canWatch`). On a `'rooms3'` server both are the `seat` message on the same socket; an older server gets the old reconnect. With **Drivers pick a side** the host moves bots only (`hostMoveOffered`, and `Room.moveMember` refuses a human); **Host places drivers** adds drag between the columns and a Move button. Bots are seated from an open seat's **+ Bot**, re-tiered and removed on their own card. The Close/Far swap is on your card. **The Setup drawer** holds the start position, the robot and (signed out, or in an activity) your name; it opens FIRST for a nameless activity player, where the "You" card above the roster used to be. **Spectators** are listed by name with a count of 8; a watcher's match HUD has no YOU, no "Click the field to drive", no robot card and no my-alliance highlight (`HudSnapshot.spectator`). After a match every member sees **BACK TO ROOM** and the countdown (`returnIn`); a watcher comes back as one (`lobby.spectator`, `LobbyClient.resumeWatching`, with the roster the match's session kept). Six fixed reactions show as a 3 s bubble on the sender's card. The decisions are `src/ui/lobbyRules.ts` ("rooms:", "spectate:", "move lock:", "shrink:", "rooms3:" in `scripts/smoke.ts`).
+- **THE ONE-SCREEN ROOM (`RoomScreen.tsx`, `room.css`; 2026-11-04).** Height binds, so it is a grid of four rows inside the window (head, a notice line, the seats, a pinned bar): RED seats | room panel | BLUE seats on a desktop, one column with the bar still pinned under 760 px. READY sits at y=702 at 1366×768 (it was 1089, below the fold) and 725 at 390×844 (1802). ⚠️ **NOTHING MOVES ON A ROOM EVENT**: a side draws every seat it has, open ones included (`seatMap`), so a join or a leave swaps a card's content in place; a seat card is one height in every state, its alliance stripe an inset shadow; the notice line, each side's note line and the bar's second line keep their height while empty; the bar keeps the height its buttons give it for a watcher who has none; START sits LEFT of READY, so a crown arriving never moves READY (on a phone the two share the width); the title reserves "Private room"'s width so the code beside it holds when the host switches. `DSIM_ROOM=only npm run shiftaudit` holds all of it (a watcher joining and leaving, READY, the Setup drawer, the crown). **Moves**: an open seat's **Take seat** (a watcher's, or a driver's where drivers pick a side), drawn at once (`PendingSeat`) and put back with a line on that side if the room does not make it; **Watch** in the Spectators box (not in a record run, a LAN room or an activity: `canWatch`; the host's is off until another driver is there to take the room over, `watchBlocked`). On a `'rooms3'` server both are the `seat` message on the same socket; an older server gets the old reconnect. With **Drivers pick a side** the host moves bots only (`hostMoveOffered`, and `Room.moveMember` refuses a human); **Host places drivers** adds drag between the columns and a Move button. Bots are seated from an open seat's **+ Bot** and moved or removed on their own card, whose **Setup** opens the same drawer for that bot: difficulty, the start editor (`startEditorFor`, the player's own) and preloaded POLLEN (`'botSetup'` servers; an older one re-tiers on the card). A card under about 270 px says "Blue" for "Move to blue", so three buttons fit it. The Close/Far swap is on your card. **The Setup drawer** holds the start position, the robot and (signed out, or in an activity) your name; it opens FIRST for a nameless activity player, where the "You" card above the roster used to be. **Spectators** are listed by name with a count of 8; a watcher's match HUD has no YOU, no "Click the field to drive", no robot card and no my-alliance highlight (`HudSnapshot.spectator`). After a match every member sees **BACK TO ROOM** and the countdown (`returnIn`); a watcher comes back as one (`lobby.spectator`, `LobbyClient.resumeWatching`, with the roster the match's session kept). Six fixed reactions show as a 3 s bubble on the sender's card. The decisions are `src/ui/lobbyRules.ts` ("rooms:", "spectate:", "move lock:", "shrink:", "rooms3:" in `scripts/smoke.ts`).
 - ⚠️ **IMPORTED ROBOTS IN A ROOM: THE THREE CONTROLS** (2026-11-26; the rules and the wire are
   `docs/area/robot-import.md` "Relayed to a room" and `netcode.md`; only the surfaces are here).
   (1) **`ShareLookDialog`** (`src/ui/ShareLookDialog.tsx`; its answer can be changed later in `ShareLookRow`, drawn in the lobby's Your robot section, Configure ▸ Network and the importer's Review step) is the consent dialog: a `useDialog` whose

@@ -9,7 +9,7 @@ import type { ZenithAutoSetup } from '../src/auto/types';
 import { AutoLoadError, autoAdapterFor, autoStartPose, createAutoSeat, loadZenithAuto, parseAutoText, verdictFromFindings, type AutoSeat, type LoadedAuto } from '../src/auto/zenithAutos';
 import * as C from '../src/config';
 import { newSettleClock, settleStep, type SettleClock } from '../src/sim/settle';
-import { coerceAutoPath, coerceSpec, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
+import { coerceAutoPath, coercePreload, coerceSpec, coerceStartPose, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
 import { simModuleFor } from '../src/games/sim';
 import { serverPhysics, type RankFactsAt } from '../src/games/types';
 import { scrubName } from './moderation';
@@ -67,7 +67,7 @@ import {
   type RecordKind,
   type ServerMsg,
 } from '../src/net/protocol';
-import { sanitizePlayerPatch } from '../src/net/sanitize';
+import { coerceStartIndex, sanitizePlayerPatch } from '../src/net/sanitize';
 import { allianceDuo, categoryDefaultIndex, derivedRole, indexCategory } from '../src/net/startRoles';
 import {
   IMPORT_OFF_REFUSED,
@@ -413,6 +413,19 @@ export interface Client {
    * crosses into a room. Absent (the LAN tab host, a test) ⇒ the client id is the source.
    */
   budgetKey?: number;
+}
+
+/** a seated bot: what the lobby's roster row and the match's setup are built from */
+interface BotRow {
+  id: string;
+  tier: string;
+  alliance: Alliance;
+  startIndex: number;
+  /** placed by the host (canonical frame), over `startIndex` */
+  startPose?: StartPose;
+  /** `RobotSetup.preload`: absent = a full load */
+  preload?: number;
+  swapReq?: boolean;
 }
 
 /** one driver's outcome in a finished match (for persistence) */
@@ -869,7 +882,7 @@ export class Room {
 
   /** one seated bot: a synthetic roster row plus the tier it plays at. `swapReq` is its answer to
    *  its partner's role swap, set by `settleRoles` and never by anything else. */
-  private readonly bots: { id: string; tier: string; alliance: Alliance; startIndex: number; swapReq?: boolean }[] = [];
+  private readonly bots: BotRow[] = [];
   /** MONOTONIC, never `bots.length`. A bot id is a roster `clientId`, and the roster is keyed by
    *  it — so numbering from the array length mints a DUPLICATE the moment anybody removes a seat
    *  and adds another (remove bot-1, add ⇒ a second `bot-1-CODE`). Two rows with one id is a
@@ -960,6 +973,23 @@ export class Room {
     if (i < 0) return;
     this.bots.splice(i, 1);
     this.broadcastRoster();
+  }
+
+  /**
+   * CHANGE A SEATED BOT (host only): its tier, where it starts, how much it starts holding. The same
+   * window as `addBot` / `removeBot`, and the same silence for a seat that is already gone. A start in
+   * the wrong ROLE is put right by `settleRoles`, which runs before every roster and before the match.
+   */
+  botSetup(seat: string, raw: unknown): void {
+    if (this.world !== null || this.phase !== 'connecting') return;
+    const b = this.bots.find((x) => x.id === seat);
+    if (!b || !raw || typeof raw !== 'object') return;
+    const patch = raw as Record<string, unknown>;
+    if (typeof patch.tier === 'string') b.tier = this.botDriver?.coerceTier(patch.tier) ?? b.tier;
+    if (typeof patch.startIndex === 'number') b.startIndex = coerceStartIndex(patch.startIndex, this.game);
+    if ('startPose' in patch) b.startPose = coerceStartPose(patch.startPose) ?? undefined;
+    if ('preload' in patch) b.preload = coercePreload(patch.preload);
+    this.rosterAfterUpdate(); // a pose being dragged is a stream of these
   }
 
   /**
@@ -1118,7 +1148,7 @@ export class Room {
   /** the roster row a bot seat is broadcast as — a `LobbyPlayer` like any other, with `bot`
    *  naming its tier. Rebuilt per broadcast rather than stored, so a spec/assist default
    *  changing under it is never stale. */
-  private botPlayer(b: { id: string; tier: string; alliance: Alliance; startIndex: number; swapReq?: boolean }): LobbyPlayer {
+  private botPlayer(b: BotRow): LobbyPlayer {
     return {
       clientId: b.id,
       // NAMED FOR WHAT IT IS, in the roster and in the match. `spec.name` is what the in-match
@@ -1133,6 +1163,8 @@ export class Room {
       spec: { ...DEFAULT_SPEC, name: `${b.tier} bot`, teamName: 'AI', teamNumber: 0 },
       assists: { ...DEFAULT_ASSISTS },
       bot: b.tier,
+      ...(b.startPose ? { startPose: b.startPose } : {}),
+      ...(b.preload !== undefined ? { preload: b.preload } : {}),
       ...(b.swapReq ? { swapReq: true } : {}),
     };
   }
@@ -1170,7 +1202,11 @@ export class Room {
       const partner = allianceDuo(rows, me)?.partner;
       b.swapReq = !!partner && !partner.bot && partner.swapReq === true;
       const role = derivedRole(rows, me);
-      if (role && indexCategory(b.startIndex, this.game) !== role) b.startIndex = categoryDefaultIndex(role, this.game);
+      if (role && indexCategory(b.startIndex, this.game) !== role) {
+        b.startIndex = categoryDefaultIndex(role, this.game);
+        // a custom pose is filed under its index's role (`selectStart`), so it was placed for the other one
+        b.startPose = undefined;
+      }
     });
   }
 
@@ -2685,6 +2721,10 @@ export class Room {
         if (err) c.send({ t: 'error', message: err });
         break;
       }
+      case 'botSetup':
+        if (id !== this.hostId) break;
+        if (typeof msg.seat === 'string') this.botSetup(msg.seat, msg.patch);
+        break;
       case 'removeBot':
         if (id !== this.hostId) break;
         if (typeof msg.seat === 'string') this.removeBot(msg.seat);
@@ -2968,6 +3008,8 @@ export class Room {
       const zc = za ? zenithAutoCheck(za, alliance, spec, this.game) : null;
       if (zc) this.autoLoaded.set(i, { loaded: zc.loaded, alliance, spec });
       const autoStart = zc && zc.ok ? zc.pose : null;
+      // a bot's own pose, seated for the robot the seed just gave it (the host placed another chassis)
+      const botStart = c.tier !== null && c.player.startPose ? drv?.fitStart?.(spec, c.player.startPose) : undefined;
       setups.push({
         id: i,
         alliance,
@@ -2976,8 +3018,10 @@ export class Room {
         startIndex: si,
         // a custom pose overrides the de-conflicted startIndex; createWorld snaps
         // it G304-legal. Old clients omit it → the preset is used.
-        startPose: autoStart ?? c.player.startPose ?? undefined,
+        startPose: autoStart ?? botStart ?? c.player.startPose ?? undefined,
         ...(za ? { zenithAuto: za } : {}),
+        // bots only: `preload` on a roster row is server-authored, and this is the one reader
+        ...(c.tier !== null && c.player.preload !== undefined ? { preload: c.player.preload } : {}),
       });
       // A BOT HAS NO SOCKET, so it takes no `robotOf` entry: that map is what `onInput` resolves
       // a client id through, and a bot must never be a thing an input can be addressed to.

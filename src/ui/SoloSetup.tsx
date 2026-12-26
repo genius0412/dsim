@@ -13,7 +13,8 @@ import { ChainStartEditor } from './ChainStartEditor';
 import { moduleFor } from '../games';
 import { OptRow } from './OptRow';
 import { practiceSeatsFor } from '../settings';
-import { lazy, useEffect, useState } from 'react';
+import { lazy, useEffect, useRef, useState } from 'react';
+import { usePageTop } from './pageScroll';
 import { activeZenithAuto, AUTO_LIBRARY_CHANGED } from '../auto/library';
 import { AUTOS_UNAVAILABLE, ZENITH_AVAILABLE, autosMentioned } from '../auto/available';
 import { ZENITH_AUTOS_KEY } from '../storageKeys';
@@ -61,12 +62,15 @@ function useActiveAutoName(game: GameSettings['game'], plays: boolean): string |
   return name;
 }
 
+/** the Setup popup's tabs; `auto` is offered only where the game plays autos */
+export type SetupTab = 'match' | 'practice' | 'auto';
+const TAB_LABELS: Record<SetupTab, string> = { match: 'Match setup', practice: 'Practice setup', auto: 'Autonomous' };
+
 /**
  * MATCH SETUP and PRACTICE SETUP — the two cards that used to be one "Solo practice" screen between
  * the Play tile and the field (owner, 2026-10-12: Solo practice now starts straight away, and these
- * two are buttons at the top of Play). `part` picks the card. Match setup holds alliance, start
- * position and the autonomous routine; Practice setup holds the practice physics and the three other
- * robots. Ranked and Custom rooms assign alliance + start in the lobby / strategy screen instead.
+ * two are Play's Setup popup). `part` is the tab showing: Match setup holds alliance and start
+ * position, Practice setup the practice physics and the three other robots, Autonomous the autos. Ranked and Custom rooms assign alliance + start in the lobby / strategy screen instead.
  *
  * It was the MATCH section of `Configure` until 2026-10-10 (`/configure/match`, which lands on Match
  * setup). Nothing in it is a setting of the robot.
@@ -82,11 +86,18 @@ export function SoloSetup({
   settings,
   onChange,
   part,
+  onPart,
 }: {
   settings: GameSettings;
   onChange: (s: GameSettings) => void;
-  part: 'match' | 'practice';
+  part: SetupTab;
+  onPart: (t: SetupTab) => void;
 }) {
+  const hasAuto = !!moduleFor(settings.game).zenithAutos && autosMentioned();
+  const tab: SetupTab = part === 'auto' && !hasAuto ? 'match' : part;
+  // a new tab starts at its top: the dialog is what scrolls, and it outlives the tab
+  const root = useRef<HTMLElement>(null);
+  usePageTop(tab, root, false);
   const set = (patch: Partial<GameSettings>) => onChange({ ...settings, ...patch });
   const setAlliance = (alliance: Alliance) => set({ alliance });
   // the start-position editor is built on DECODE's G304 legality + goal geometry —
@@ -115,14 +126,18 @@ export function SoloSetup({
   };
 
   return (
-    <>
-    {part === 'match' && (
-    <section className="ds-panel">
-      <div className="ds-panel-h">
-        <h2 className="ds-panel-title">Match setup</h2>
+    <section className="ds-panel" ref={root}>
+      <div className="ds-tabs" role="tablist" aria-label="Setup">
+        {(['match', 'practice', ...(hasAuto ? (['auto'] as const) : [])] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={`ds-tab${tab === t ? ' on' : ''}`} onClick={() => onPart(t)}>
+            {TAB_LABELS[t]}
+          </button>
+        ))}
       </div>
 
-      <div className="ds-panel-body stack">
+      <div className="ds-panel-body stack" role="tabpanel" aria-label={TAB_LABELS[tab]}>
+    {tab === 'match' && (
+      <>
         <section className="ds-sec">
           <h2>Alliance</h2>
           {/* ALL CAPS here is the deliberate one `docs/area/ui.md` records: an alliance reads
@@ -150,8 +165,8 @@ export function SoloSetup({
           <h2>Start position</h2>
           {autoName && (
             <p className="ds-hint">
-              {autoName} plays in AUTO, so the robot starts where that auto starts. Turn off Play it in AUTO below to start
-              from here.
+              {autoName} plays in AUTO, so the robot starts where that auto starts. Turn off Play it in AUTO on the Autonomous tab
+              to start from here.
             </p>
           )}
           {StartEd ? (
@@ -200,36 +215,29 @@ export function SoloSetup({
           )}
         </section>
 
-        {moduleFor(settings.game).zenithAutos &&
-          autosMentioned() &&
-          (ZENITH_AVAILABLE ? (
-            <LoadBoundary what="the autonomous settings" fallback={<div className="ds-loading">Loading autonomous settings…</div>}>
-              <AutonomousSetup settings={settings} />
-            </LoadBoundary>
-          ) : (
-            // AN ALPHA BUILD WITHOUT ZENITH (docs/area/autos.md): the section stays, so its developer
-            // is told rather than left wondering where it went, and nothing from the autos chunk
-            // loads. A build that does not mention autos at all (`autosMentioned`) never gets here.
-            <section className="ds-sec">
-              <h2>Autonomous</h2>
-              <p className="ds-hint">{AUTOS_UNAVAILABLE}</p>
-            </section>
-          ))}
-
-      </div>
-    </section>
+      </>
     )}
 
-    {/* PRACTICE: WHAT THE FIELD AROUND YOU IS — its own card (owner, 2026-09-23), because none
+    {tab === 'auto' &&
+      (ZENITH_AVAILABLE ? (
+        <LoadBoundary what="the autonomous settings" fallback={<div className="ds-loading">Loading autonomous settings…</div>}>
+          <AutonomousSetup settings={settings} />
+        </LoadBoundary>
+      ) : (
+        // AN ALPHA BUILD WITHOUT ZENITH (docs/area/autos.md): the tab stays, so its developer
+        // is told rather than left wondering where it went, and nothing from the autos chunk
+        // loads. A build that does not mention autos at all (`autosMentioned`) never gets here.
+        <section className="ds-sec">
+          <p className="ds-hint">{AUTOS_UNAVAILABLE}</p>
+        </section>
+      ))}
+
+    {/* PRACTICE: WHAT THE FIELD AROUND YOU IS — its own tab (owner, 2026-09-23), because none
         of it is the match you are setting up: it is the practice around it, and it applies to
         Free drive as much as to Solo practice. Ranked, record and Custom rooms decide all of it
         for themselves. */}
-    {part === 'practice' && (
-    <section className="ds-panel">
-      <div className="ds-panel-h">
-        <h2 className="ds-panel-title">Practice setup</h2>
-      </div>
-      <div className="ds-panel-body stack">
+    {tab === 'practice' && (
+      <>
         {/* BIOBUZZ 3D SEAM: which physics a SOLO practice steps on — absent reads '3d',
             the seam's default (`settings.ts`). Ranked/matchmade/record rooms always run
             3D; this picker only ever applies here.
@@ -284,9 +292,9 @@ export function SoloSetup({
             </div>
           ))}
         </section>
+      </>
+    )}
       </div>
     </section>
-    )}
-    </>
   );
 }

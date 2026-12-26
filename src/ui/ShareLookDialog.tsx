@@ -29,7 +29,7 @@ export function ShareLookDialog({ onAnswered }: { onAnswered?: () => void }) {
   };
   const ref = useDialog<HTMLDivElement>(keepPrivate);
   return (
-    <div className="ds-modal-backdrop" role="presentation" onClick={keepPrivate}>
+    <div className="ds-modal-backdrop" role="presentation">
       <div
         ref={ref}
         className="ds-modal"

@@ -1878,6 +1878,26 @@ export function fieldChecks(check: Check): void {
     agree(3);
   }
 
+  // -- A BOT'S SMALLER PRELOAD (`RobotSetup.preload`) -------------------------
+  {
+    const mk = (loads: (number | undefined)[], physics: '2d' | '3d' = '2d') =>
+      createBiobuzzWorld('match', 21, loads.map((preload, i) => ({ ...setup(i, i < 2 ? 'blue' : 'red', {}, i % 2), ...(preload === undefined ? {} : { preload }) })), undefined, physics);
+    const json = (w: World): string => JSON.stringify(w);
+    check('preload: absent and 4 stage the same world', json(mk([undefined, undefined, undefined])) === json(mk([4, 9, undefined])));
+    for (const physics of ['2d', '3d'] as const) {
+      // two bots on blue, one on red beside a no-show: every zone case at once
+      const w = mk([1, 0, 2], physics);
+      const base = mk([undefined, undefined, undefined], physics);
+      check(`preload ${physics}: each robot holds what it was given`, [1, 0, 2].every((n, i) => w.robots[i].hopper.length === n), w.robots.map((r) => r.hopper.length).join(','));
+      check(`preload ${physics}: ids, colours and the total do not change`, w.balls.map((b) => b.id + b.color).join() === base.balls.map((b) => b.id + b.color).join() && w.balls.length === BB_STAGED_TOTAL);
+      const loose = w.balls.filter((b) => b.state.kind === 'ground' && Math.abs(b.pos.x) > 59.1 && Math.abs(b.pos.y) > 23.9 && Math.abs(b.pos.y) < 46.6 && Math.sign(b.pos.x) !== Math.sign(b.pos.y));
+      check(`⚠️ preload ${physics}: the rest are in their alliance's LOADING ZONE, none overlapping`,
+        loose.filter((b) => b.pos.x > 0).length === 7 && loose.filter((b) => b.pos.x < 0).length === 6 &&
+          loose.every((a, i) => loose.every((b, j) => i >= j || Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y) >= 2 * BB_POLLEN_R - 1e-6)),
+        loose.map((b) => `${b.pos.x.toFixed(1)},${b.pos.y.toFixed(1)}`).join(' '));
+    }
+  }
+
   // ── CONSERVATION: 56 ELEMENTS, EVERY TICK, WITH TWO ROBOTS DRIVING ───────
   /**
    * THE INVARIANT THE WHOLE STAGING MODEL RESTS ON — and the reason it is its own check rather
