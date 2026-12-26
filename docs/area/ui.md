@@ -1377,6 +1377,9 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   reader of the markup sees them — and it moves focus in on open (first control, else the card:
   give it `tabIndex={-1}`), traps Tab, calls `onClose` on Escape (omit it for a dialog that must
   be answered, like `TermsGate`), and hands focus back on close. Do not hand-roll a trap.
+  With focus on `<body>` (a press on the scrim) only the dialog on TOP answers a key.
+- **`OverlayDialog` (`src/ui/OverlayDialog.tsx`) is the popup itself**: scrim, panel, title, the corner X. A form over
+  the results takes `sheet` (above that screen, full width at the foot of a phone) and is portalled to `<body>`.
 - ⚠️ **ONE ESCAPE, ONE SURFACE** (`src/ui/useEscape.ts`, 2026-11-18). Every enabled `useEscape` is on
   one stack and a press runs the LAST one alone. Each call used to add its own `window` listener and
   all of them ran, so the Escape that closed the friends sheet also left the room, the ranked screen,
@@ -1600,6 +1603,9 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
     fifteen, so one column fits every window and there is no two-column breakdown any more. One `<tbody>` per
     section still, because `key={label}` repeats across sections (BIOBUZZ has Park twice).
   - Every size is a multiple of `--resx-u`. Landscape puts the table beside the card, portrait under it.
+  - **Report a player and Report a misscore open in the app's popup** (`ReportPopup.tsx`), never in the stage: it is a
+    flex row, and a form inside it squeezed the sheet. `GameView`'s own Escape listener skips a press a dialog took,
+    or closing the form left the match. `resultsaudit`'s `report` check opens both on every ranked board.
 - ⚠️ **THE RESULTS SCREEN MUST NOT SCROLL (2026-10-10).** It fits every size `resultsaudit` lists, and 375x667;
   under that a DECODE 2v2 board scrolls. The results ad (`ResultsAd`, a 300x250) mounts only at
   `min-height: 1180px` and its 264px come out of the unit (`.resx-stage.with-ad`), held from the first frame.

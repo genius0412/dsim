@@ -471,9 +471,8 @@ function ResultsStage({
   useEffect(() => {
     if (scoreReported) scoreDone.current?.focus();
   }, [scoreReported]);
-  // the stage is modal (17-08). No onClose: the results are answered by a button, and
   const report = (form: 'player' | 'score'): void => {
-    setReporting(reporting === form ? null : form);
+    setReporting(form);
     setFormsFailed(false);
     if (!forms)
       void loadReveal().then(() => {
@@ -483,7 +482,8 @@ function ResultsStage({
         if (!m) setReporting(null);
       });
   };
-  // Escape stays free for the report forms nested inside.
+  // the stage is modal (17-08). No onClose: the results are answered by a button. The report forms are
+  // the app's popup over it (`ReportPopup.tsx`), with their own Escape
   const stageRef = useDialog();
   const red = hud.alliance === 'red' ? hud.score : hud.oppScore;
   const blue = hud.alliance === 'blue' ? hud.score : hud.oppScore;

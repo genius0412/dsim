@@ -561,7 +561,9 @@ export function GameView({
         // InputManager through the user's bindings
         // through the ref: this handler is registered once, and `onExit` closes over App's
         // session state, which a mount-time copy would read stale
-        if (e.key === 'Escape') exitRef.current();
+        // ...and not an Escape a dialog over the match has taken (a report form on the results), nor
+        // the auto-repeat of that same press
+        if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) exitRef.current();
       };
       window.addEventListener('keydown', onKey);
       // once a networked match is DECIDED (phase 'post') or its slot is gone (failed),

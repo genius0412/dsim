@@ -1,5 +1,6 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { REPORT_DETAIL_MAX } from '../report';
+import { ReportPopup } from './ReportPopup';
 
 /**
  * Report a MISSCORE — a claim that the match's final score was wrong.
@@ -29,23 +30,29 @@ export function ScoreReportDialog({
 }) {
   const [detail, setDetail] = useState('');
   const ready = detail.trim().length >= 12;
-  const id = useId();
 
   return (
-    // inline, like ReportDialog: focus goes into it on open (the textarea's autoFocus), Escape
-    // closes it, and the results screen hands focus back to the link that opened it (06-03)
-    <div
-      className="ds-report"
-      role="group"
-      aria-labelledby={`${id}-h`}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }}
+    <ReportPopup
+      title="Report a misscore"
+      onClose={onClose}
+      actions={
+        <>
+          <button className="ds-btn ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="ds-btn primary"
+            disabled={!ready}
+            onClick={() => {
+              if (!ready) return;
+              onSubmit(detail.trim());
+            }}
+          >
+            Submit report
+          </button>
+        </>
+      }
     >
-      <h3 className="ds-report-h" id={`${id}-h`}>Report a misscore</h3>
       <p className="ds-hint">
         Only for a score that changed the outcome. A moderator checks it against the replay.
       </p>
@@ -75,22 +82,6 @@ export function ScoreReportDialog({
       <p className="ds-hint">
         Filing a claim a moderator finds to be false costs account standing.
       </p>
-
-      <div className="ds-report-actions">
-        <button className="ds-btn ghost" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          className="ds-btn primary"
-          disabled={!ready}
-          onClick={() => {
-            if (!ready) return;
-            onSubmit(detail.trim());
-          }}
-        >
-          Submit
-        </button>
-      </div>
-    </div>
+    </ReportPopup>
   );
 }

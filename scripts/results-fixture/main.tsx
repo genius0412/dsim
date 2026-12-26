@@ -221,7 +221,7 @@ const show = (waiting: boolean): void =>
       signedIn={standing !== 'anon'}
       onSignIn={noop}
       onWatchReplay={noop}
-      reportable={ranked ? [{ robotId: 1, name: 'Blue Driver' }] : []}
+      reportable={ranked ? (two ? [{ robotId: 2, name: 'Blue Driver' }, { robotId: 3, name: 'Blue Partner' }] : [{ robotId: 1, name: 'Blue Driver' }]) : []}
       onReport={ranked ? noop : undefined}
       onReportScore={online ? noop : undefined}
       setups={setups as never}

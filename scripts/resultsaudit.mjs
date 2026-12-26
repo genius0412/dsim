@@ -13,6 +13,8 @@
  *   sections         a section does not head exactly its own rows
  *   columns          a value is out of its alliance's column, or a label runs into one
  *   arrangement      the table is not beside the card in landscape, or not under it in portrait
+ *   report           opening a report form moves the sheet, or the form is not a dialog over it (off the
+ *                    window, focus, Tab, Escape, the focus back on its link)
  *
  * and THE REVEAL (`src/ui/ScoreReveal.tsx`), played in real time at a laptop and a phone both ways up:
  *

@@ -8524,21 +8524,14 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   font: 600 var(--ds-t-sm)/var(--ds-lh-heading) var(--ds-font-ui);
   letter-spacing: 0.2px;
 }
+/* the two report forms (`ReportPopup.tsx`): the body of a `.ds-popup` over the results screen */
 .ds-report {
   display: flex;
   flex-direction: column;
   gap: var(--ds-s-3);
-  text-align: left;
-  padding: var(--ds-s-4);
-  margin-top: 8px;
-  border-radius: var(--ds-round);
-  border: 1px solid var(--ds-line);
-  background: var(--ds-tile);
 }
-.ds-report-h {
-  font: 800 var(--ds-t-lg)/var(--ds-lh-heading) var(--ds-font-ui);
+.ds-report > .ds-hint {
   margin: 0;
-  color: var(--ds-ink);
 }
 .ds-report-cap {
   font: 700 var(--ds-t-xs)/var(--ds-lh-tight) var(--ds-font-mono);
@@ -8550,13 +8543,6 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   resize: vertical;
   font: 500 var(--ds-t-md)/var(--ds-lh-prose) var(--ds-font-ui);
 }
-.ds-report-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-}
-
 /* ---- Moderation: the report queue ------------------------------------ */
 .adm-sep {
   border: none;
@@ -11943,6 +11929,24 @@ input.admin-months {
   position: absolute;
   top: var(--ds-s-3);
   right: var(--ds-s-3);
+}
+/* A POPUP OVER THE RESULTS SCREEN, which is `position: fixed` at 40 and a scroller: fixed itself, so
+   nothing under it moves, and on a phone a sheet across the foot of the window */
+.overlay.over-stage {
+  position: fixed;
+  z-index: 100;
+}
+@media (max-width: 640px) {
+  .overlay.over-stage {
+    align-items: flex-end;
+    padding: var(--ds-s-5) 0 0;
+  }
+  .over-stage > .overlay-panel.ds-popup {
+    width: 100%;
+    border-width: 1px 0 0;
+    border-radius: var(--ds-round-md) var(--ds-round-md) 0 0;
+    padding-bottom: calc(var(--ds-s-5) + env(safe-area-inset-bottom));
+  }
 }
 /* the X sits on the right end of the competition list's title row, over its New competition button */
 .ds-popup .ds-comp-head {

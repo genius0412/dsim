@@ -35,6 +35,8 @@ const REVEALS = [
   'chainVersus', 'bbVersus&own=none&ranked=1', 'bbSolo', 'bbSolo&own=blue', 'bbSolo&zero=1', 'bbSolo&beaten=1', 'decodeRecord&standing=wr&late=1200', 'bbRecord&standing=pending&two=1',
 ];
 const REVEAL_SIZES = [[1366, 768], [390, 844], [844, 390]];
+/** where each ranked board also has its two report forms opened */
+const REPORT_SIZES = ['1280x800', '390x844', '844x390'];
 /** ms into the reveal: the panels, the lines, the verdict, the travel */
 const SKIP_AT = { versus: [150, 1900, 4300, 6050], brisk: [150, 1300, 2500, 3500], single: [100, 700, 1700, 2500] };
 /** the longest a reveal may run, and a solo one, from the score landing to the live sheet */
@@ -183,6 +185,70 @@ app.whenReady().then(async () => {
     }
   };
 
+  const dbg = win.webContents.debugger;
+  if (!dbg.isAttached()) dbg.attach('1.3');
+  const mouse = async (x, y) => {
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await dbg.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  };
+  const key = (type, k, code, vk, autoRepeat = false) =>
+    dbg.sendCommand('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, autoRepeat, ...(k === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) });
+  const until = async (expr, ms) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      if (await js(`!!(${expr})`)) return true;
+      await sleep(30);
+    }
+    return false;
+  };
+  /**
+   * THE REPORT FORMS are a popup OVER the sheet: opened with a real press, a form moves nothing on the
+   * sheet, is whole inside the window (a sheet across the foot of it on a phone), holds Tab, and one
+   * Escape closes it alone and gives the focus back to its link.
+   */
+  const reports = async (w, h) => {
+    const fails = [];
+    const links = await js(`[...document.querySelectorAll('.resx-reports button')].map((e) => e.textContent.trim())`);
+    if (links.length < 2) return ['report: the two report links are not on a ranked board'];
+    for (const label of links) {
+      const link = `[...document.querySelectorAll('.resx-reports button')].find((e) => e.textContent.trim() === ${JSON.stringify(label)})`;
+      const fail = (detail) => fails.push(`report: "${label}" ${detail}`);
+      const before = await js(BOXES);
+      const [x, y] = await js(`(() => { const b = ${link}.getBoundingClientRect(); return [(b.left + b.right) / 2, (b.top + b.bottom) / 2]; })()`);
+      await mouse(x, y);
+      if (!(await until(`document.querySelector('.overlay .ds-report')`, 10000))) {
+        fail('did not open');
+        continue;
+      }
+      await sleep(250);
+      const open = await js(BOXES);
+      for (const k of Object.keys(before)) if (open[k] !== before[k]) fail(`moved ${k}, ${before[k]} to ${open[k]}`);
+      const b = await js(`(() => { const p = document.querySelector('.overlay .ds-popup'); const b = p.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, over: p.contains(document.elementFromPoint((b.left + b.right) / 2, b.top + 20)), wide: p.scrollWidth - p.clientWidth }; })()`);
+      if (b.l < 0 || b.t < 0 || b.r > w || b.b > h) fail(`runs off the window, ${JSON.stringify(b)}`);
+      if (b.wide > 0) fail(`is ${b.wide}px wider than its panel`);
+      if (!b.over) fail('is under something');
+      if (w <= 640 && (b.l !== 0 || b.r !== w || b.b !== h)) fail(`is not the full width of the phone, ${JSON.stringify(b)}`);
+      const inside = `!!document.activeElement.closest('.overlay .ds-popup')`;
+      if (!(await js(inside))) fail('does not take the focus');
+      for (let i = 0; i < 14; i++) {
+        await key('keyDown', 'Tab', 'Tab', 9);
+        await key('keyUp', 'Tab', 'Tab', 9);
+        if (await js(inside)) continue;
+        fail('let Tab out');
+        break;
+      }
+      if (SHOTS) fs.writeFileSync(path.join(SHOTS, `report-${label.split(' ').pop()}.${await js('document.documentElement.dataset.theme')}.${w}x${h}.png`), (await win.webContents.capturePage()).toPNG());
+      // the match under it leaves on an Escape nobody has taken (`GameView`'s window listener)
+      await js(`window.addEventListener('keydown', (e) => { window.__took = e.defaultPrevented; }, { once: true }); 1`);
+      await key('keyDown', 'Escape', 'Escape', 27);
+      await key('keyUp', 'Escape', 'Escape', 27);
+      if (!(await until(`!document.querySelector('.ds-report')`, 1500))) fail('did not close on Escape');
+      if (!(await js('window.__took === true'))) fail('let its Escape through to the match');
+      if (!(await js(`document.activeElement === ${link}`))) fail('did not give the focus back to its link');
+    }
+    return fails;
+  };
+
   let failures = 0;
   let checked = 0;
   for (const c of cases) {
@@ -222,8 +288,6 @@ app.whenReady().then(async () => {
         // A FINGER, not a mouse: every action in the row is tapped with touch events through the
         // debugger and must register a press (Safari on an iPad sends exactly this)
         if (ranked && !c.includes('&lost=1')) {
-          const dbg = win.webContents.debugger;
-          if (!dbg.isAttached()) dbg.attach('1.3');
           await dbg.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
           const pts = await js(`[...document.querySelectorAll('.resx-foot .overlay-buttons button')].map((e) => { const b = e.getBoundingClientRect(); return [(e.textContent || '').trim(), (b.left + b.right) / 2, (b.top + b.bottom) / 2]; })`);
           for (const [label, x, y] of pts) {
@@ -237,6 +301,7 @@ app.whenReady().then(async () => {
           }
           await dbg.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: false });
         }
+        if (ranked && !c.includes('&lost=1') && REPORT_SIZES.includes(`${w}x${h}`)) fails.push(...(await reports(w, h)));
         for (const f of fails) console.log(`FAIL ${c} ${theme} ${w}x${h}  ${f}`);
         failures += fails.length;
         if (SHOTS) fs.writeFileSync(path.join(SHOTS, `${c.replace(/[&=]/g, '_')}.${theme}.${w}x${h}.png`), (await win.webContents.capturePage()).toPNG());
@@ -245,22 +310,6 @@ app.whenReady().then(async () => {
   }
 
   // ================================================================ THE REVEAL
-  const dbg = win.webContents.debugger;
-  if (!dbg.isAttached()) dbg.attach('1.3');
-  const mouse = async (x, y) => {
-    for (const type of ['mousePressed', 'mouseReleased'])
-      await dbg.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-  };
-  const key = (type, k, code, vk, autoRepeat = false) =>
-    dbg.sendCommand('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, autoRepeat, ...(k === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) });
-  const until = async (expr, ms) => {
-    const t0 = Date.now();
-    while (Date.now() - t0 < ms) {
-      if (await js(`!!(${expr})`)) return true;
-      await sleep(30);
-    }
-    return false;
-  };
   /** a page waiting on the settling field, with a pad plugged in that nobody is touching */
   const settling = async (c, w, h) => {
     size(w, h);
