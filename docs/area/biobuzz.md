@@ -863,7 +863,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     (`renderKitIntake.ts`, `arm`, `strut`). Low draws the same outlines plain. Its motor and lift servo are in the body.
   - **THE STAGE FLOATS** (`stageFloat`): an element under a wheel lifts the stage until the wheel squeezes it
     by 0.05 to 0.15 in, 0.06 s to settle back. On a NECTAR that is 0.2 to 0.3 rad.
-  - **IT FOLDS** (`bbIntakeStowed`): up before the match and while the hopper is full, `BB_STAGE_SWING_S`
+  - **IT FOLDS BEFORE THE MATCH AND LIFTS WHOLE WHEN FULL** (`bbIntakePose`). ⚠️ A full hopper is the LIFT, never
+    the fold: folded, the front roller is up 6 in and the second stage 1.5, and the owner read that as "lifting
+    only one intake when full" twice (2026-12-26). `BB_STAGE_SWING_S`
     0.35 s each way, eased, from the world's own clock; a client that joins late or scrubs draws the pose at
     once. The 2D sprite always shows it down.
   - **What folds inside 18 in.** `L.out` is how far the folded stage stands past the frame. The robot fits if

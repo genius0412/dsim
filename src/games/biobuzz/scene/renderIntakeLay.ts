@@ -33,7 +33,8 @@ import { BB_RAKE_X, BB_RAKE_Z, bbBodyLayout, bbRakes } from './renderBody';
  * carriage about the axle, so both stages rise together (owner, 2026-12-26: "Only one intake stage is lifting
  * up. Both should be."). The drive comes in at the link's fixed end, so each belt keeps its length at every
  * angle; its motor and the servo that lifts it are in the body. It is
- *  · FOLDED up inside the starting cube before the match and while the hopper is full (`bbIntakeStowed`);
+ *  · FOLDED up inside the starting cube before the match;
+ *  · LIFTED whole, to its stop, while the hopper is full;
  *  · FLOATED up by an element under the roller (`stageFloat`), and dropped back down.
  *
  * Everything is in the mouth's frame (`bbMouthFrame`): x out of the robot, y along the edge, z up.

@@ -5,7 +5,7 @@ import { BB_NECTAR_R, BB_POLLEN_R, BB_RAMP_ANGLE, BB_SIDE_ROLLER_H, BB_SIDE_ROLL
 import { coerceBiobuzzSpec } from '../../src/games/biobuzz/coerce';
 import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import { bbMouthFrame } from '../../src/games/biobuzz/mounts';
-import { bbHopperIsFull, bbIntakeStowed, bbMouths } from '../../src/games/biobuzz/robot';
+import { bbHopperIsFull, bbIntakePose, bbMouths } from '../../src/games/biobuzz/robot';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { rot } from '../../src/math';
 import { bbIntakeLay, hingeAt, STAGE2_R, stageAt, stageFloat, stagePose, stowAt } from '../../src/games/biobuzz/scene/renderIntakeLay';
@@ -197,7 +197,7 @@ export function intakeClearanceChecks(check: Check): void {
                   const [mx, mz] = L.mid ? stageAt(L, L.mid.x, L.mid.z, node.userData.pose) : [99, 99];
                   return Math.hypot(v.x - mx, v.z - mz) < 0.3;
                 });
-              const poses: [string, number, number][] = [['down', 0, 0], ['floated', 0, 0.3], ['half folded', 0.5, 0], ['folded', 1, 0]];
+              const poses: [string, number, number][] = [['down', 0, 0], ['floated', 0, 0.3], ['lifted', 0, 9], ['half folded', 0.5, 0], ['folded', 1, 0]];
               for (const [name, k, lift] of poses) {
                 pose(k, lift);
                 for (const q of stages) {
@@ -368,7 +368,7 @@ export function intakeClearanceChecks(check: Check): void {
   }
 }
 
-/** THE STAGE'S POSES, off the world alone: folded before the match and while the hopper is full, down
+/** THE STAGE'S POSES, off the world alone: folded before the match, lifted whole while the hopper is full, down
  *  otherwise, and floated up by an element under it. And what it is inside of when it is folded */
 export function intakePoseChecks(check: Check): void {
   const g = globalThis as { document?: unknown };
@@ -388,7 +388,7 @@ export function intakePoseChecks(check: Check): void {
       };
       const lay = (): BbIntakeStage['lay'] => (rig.group.children[0].userData.intakeStages as BbIntakeStage[])[0].lay;
       const pre = at();
-      check(`intake/pose ${feed}: folded up before the match`, bbIntakeStowed(world, r) && pre > 1 && Math.abs(pre - lay().fold) < 1e-9, pre.toFixed(3));
+      check(`intake/pose ${feed}: folded up before the match`, bbIntakePose(world, r) === 'folded' && pre > 1 && Math.abs(pre - lay().fold) < 1e-9, pre.toFixed(3));
       world.match.phase = 'auto';
       // nothing on the tiles near it
       const parked = world.balls.map((b) => b.pos);
@@ -425,12 +425,16 @@ export function intakePoseChecks(check: Check): void {
         at();
       }
       const full = at();
+      const node = (rig.group.children[0].userData.intakeStages as BbIntakeStage[])[0].node;
+      const [front, second] = [stageAt(L, L.ax, L.az, node.userData.pose)[1] - L.az, hingeAt(L, node.userData.pose)[1] - L.pz];
       r.hopper.length = 1;
       for (let i = 0; i < 30; i++) {
         world.time += 1 / 60;
         at();
       }
-      check(`intake/pose ${feed}: a full hopper lifts it up and in, and room in it brings it down`, Math.abs(full - L.fold) < 1e-6 && at() < 0.01, `${full.toFixed(3)} / ${at().toFixed(3)}`);
+      check(`intake/pose ${feed}: room in the hopper brings it down again`, full > 0.05 && at() < 0.01, `${full.toFixed(3)} / ${at().toFixed(3)}`);
+      // (owner, 2026-12-26: "I still dont know why you're lifting only one intake when full")
+      check(`intake/pose ${feed}: ⚠️ a FULL hopper lifts BOTH stages together, 1.4 in or more and the front one no more than 1.5 times the second`, second >= 1.4 && front >= second && front < second * 1.5, `front ${front.toFixed(2)} in, second ${second.toFixed(2)} in`);
       // a rejoin or a scrub draws the pose the state names at once
       const fresh = buildBiobuzzRobots();
       updateBiobuzzRobots(fresh, world);

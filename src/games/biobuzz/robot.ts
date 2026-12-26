@@ -293,12 +293,12 @@ export function bbHopperIsFull(r: RobotState): boolean {
 }
 
 /**
- * IS THE INTAKE FOLDED UP INSIDE THE STARTING CUBE: before the match starts (`bbDeployed`), and while
- * the hopper is full, when it has nothing to pick up. For the DRAWING only: capture and collision
- * never read it, and the intake already takes nothing in either state.
+ * WHERE THE INTAKE IS, for the DRAWING only (capture and collision never read it, and it takes nothing in
+ * either of the first two): `folded` up inside the starting cube before the match starts (`bbDeployed`),
+ * `lifted` whole while the hopper is full, else `down`.
  */
-export function bbIntakeStowed(world: World, r: RobotState): boolean {
-  return !bbDeployed(world) || bbHopperIsFull(r);
+export function bbIntakePose(world: World, r: RobotState): 'folded' | 'lifted' | 'down' {
+  return !bbDeployed(world) ? 'folded' : bbHopperIsFull(r) ? 'lifted' : 'down';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
