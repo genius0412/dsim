@@ -65,9 +65,8 @@
  *   tiles      — THE FIELD MAT'S GEOMETRY (`renderTiles-*.js`, 2026-12-14): the BIOBUZZ soft tiles'
  *                measured outlines, tones and joint weights, shared by the 3D floor and the card page's
  *                poster mat, so Rollup splits it out of both. Pure numbers, no three.js.
- *   reveal     — THE SCORE REVEAL (`ScoreReveal-*.js`, 2026-12-26): the full-time show over the results sheet,
- *                its motion, skip and sound. `revealLoader.ts` asks for it once a match is on the screen.
- *                Also the results screen's two report forms, which few open.
+ *   reveal     — THE RESULTS SCREEN (`Results-*.js`, 2026-12-26) with the show it opens on: layout, motion, skip and
+ *                sound, and its two report forms. `resultsLoader.ts` asks for it once a match is on the screen.
  *   credits    — THE CONTRIBUTORS PAGE (`Contributors-*.js`, 2026-12-26) and the arena table it credits from
  *                (`environments-*.js`), which the 3D scene shares. Both were in `main`.
  *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
@@ -248,8 +247,8 @@ function routeFor(file, buf) {
   // `src/ui/wrapped/Wrapped.tsx` (the cards, the figures, the share-image drawer and the two sample
   // years), and Vite names the chunk after it. Main carries the route, `wrappedOpen` and two buttons.
   if (/^Wrapped-[^/]*\.js$/.test(base)) return 'wrapped';
-  // the full-time show over the results (`src/ui/ScoreReveal.tsx`), fetched while the match is played
-  if (/^ScoreReveal-[^/]*\.js$/.test(base)) return 'reveal';
+  // the results screen (`src/ui/Results.tsx`), fetched while the match is played
+  if (/^Results-[^/]*\.js$/.test(base)) return 'reveal';
   // the contributors page, and the arena table it shares with the 3D scene
   if (/^(Contributors|environments)-[^/]*\.js$/.test(base)) return 'credits';
   // the card page's music, split from it (`src/ui/wrapped/score.ts`), by FILENAME
@@ -592,7 +591,9 @@ const BASELINE = {
   // limits table and the settings merge for a build with the narrow ranges.
   // Later that day: 1120.62 -> 1112.9 (-7.7), MEASURED: the contributors page and the results screen's report
   // forms are fetched when they are wanted.
-  main: { gzip: 1112.9 * 1000 },
+  // 2026-12-26: 1112.9 -> 1111.3, MEASURED: the results screen left for its own chunk (`reveal`), and `main` keeps
+  // the settling line that opens it.
+  main: { gzip: 1111.3 * 1000 },
   // `@discord/embedded-app-sdk` behind `watchDiscordParticipants`'s dynamic import —
   // loaded only inside a real Discord Activity embed (`onDiscordHost()` gates the
   // import), so no ordinary player downloads it. MEASURED 2026-09-18.
@@ -888,8 +889,10 @@ const BASELINE = {
   // 2026-12-14: 24.1 -> 20.9, lowered: the score moved to its own lazy chunk (`score` below), the page
   // keeps the seam, the cue timings and the per-card grid. MEASURED 20.72.
   wrapped: { gzip: 20.9 * 1000 },
-  // 2026-12-26: NEW, the score reveal (`ScoreReveal.tsx`), with the results screen's report forms. MEASURED 10.75.
-  reveal: { gzip: 10.8 * 1000 },
+  // 2026-12-26: NEW, the score reveal, with the results screen's report forms. MEASURED 10.75.
+  // Later that day: 10.8 -> 11.6, raised on purpose: the whole results screen is in it now, out of `main`.
+  // MEASURED 11.56.
+  reveal: { gzip: 11.6 * 1000 },
   // 2026-12-26: NEW, the contributors page, out of `main`. MEASURED 7.48.
   credits: { gzip: 7.5 * 1000 },
   // 2026-12-14: NEW, the card page's music (`score.ts`): a cue per card, the game's own sounds as

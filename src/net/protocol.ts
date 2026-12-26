@@ -566,9 +566,9 @@ export interface MatchDriver {
    * optional: an older server sends neither and the roster row renders bare, which is
    * exactly what it drew before this existed.
    *
-   * NO `title` here, unlike `LobbyPlayer`. The results roster is a one-line broadcast row
+   * NO `title` here, unlike `LobbyPlayer`. The results screen's driver is a one-line broadcast row
    * whose name marquees rather than wraps, and a variable-width title chip takes its width
-   * from the name — see the note beside `.resx-roster-name` in styles.css. A field nothing
+   * from the name (`Seats` in Results.tsx). A field nothing
    * renders is a field that goes stale, so it is not on the wire.
    */
   supporter?: boolean;

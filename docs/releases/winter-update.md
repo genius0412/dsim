@@ -117,6 +117,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Full prediction is the default.** Your robot, the others and the elements all respond at once online. Auto is gone; Balanced, Light and Off are still in Settings › Network.
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
+- **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
 - **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
 - **Brake or Coast** at zero power.
@@ -168,6 +169,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **BIOBUZZ is now the first game** a new player sees. Yours stays on the game you last played.
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
+- **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
 - **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
 - **Friends are never matched against each other in ranked.** Rated 1v1 challenges between friends are gone.
@@ -201,6 +203,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **DSIM Wrapped 2026** is on the home screen until January 15. Sign in to see yours.
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
+- **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
 - **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
 - **Brake or Coast** at zero power, and hold or toggle for every button.

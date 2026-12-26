@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import './results.css';
 import type { HudSnapshot, EloResultRow } from '../game';
 import { appChannel, lanActive } from '../net/env';
 import { PTS_FOUL_MINOR, PTS_FOUL_MAJOR } from '../config';
@@ -12,38 +13,31 @@ import { moduleFor } from '../games';
 import { recordBanner } from './recordBanner';
 import { practiceBestBefore } from '../net/practiceRuns';
 import type { MatchAudio } from '../audio';
-import { loadReveal, revealModule, type RevealModule } from './revealLoader';
 import { DRIVETRAIN_LABELS } from './labelData';
-import type { ResultBanner } from './recordBanner';
 import { seasonFor } from '../seasons';
 import { SupporterBadge } from './SupporterBadge';
 import { Marquee } from './Marquee';
 import { useDialog } from './useDialog';
+import { ReportDialog } from './ReportDialog';
+import { ScoreReportDialog } from './ScoreReportDialog';
+import { runningTotals, sheetGroups, sheetHeight, type Section, type SheetGroup } from './revealPlan';
+import { playReveal, type RevealHandle } from './revealPlay';
 import type { Alliance, ScoreBreakdown } from '../types';
 
 /**
- * THE RESULTS SCREEN: a full-screen SCORE SHEET in the app's own language (redesigned 2026-12-25,
- * owner: "the ugly final result screen"). It was a fixed-dark broadcast board: two full-height
- * alliance slabs, mostly empty, with the breakdown between them and the actions under it.
+ * THE RESULTS SCREEN: one stage for the reveal and for everything after it (owner, 2026-12-26: "I'm not even
+ * sure if there is a need for this second screen with the white background").
  *
- * Reading order, and it is the same on every board (solo, record, versus, ranked, LAN):
- *   1. the outcome, as the page title ("Blue wins"), over the SCORE CARD: one half per alliance in
- *      its chip fill, the total as the largest thing on the screen, the drivers and their ratings;
- *   2. WHERE THE POINTS CAME FROM: one table, a group per section, zeros muted, a total at the foot;
- *   3. what happened to the run (saved, rating pending, forfeit, back to the room) on one quiet line;
- *   4. the actions, one primary, rightmost.
+ * TWO SLANTED PANELS IN THE ALLIANCES' COLOURS, AND THE SCORE BETWEEN THEM ON THE DARK ARENA. The type leans
+ * with the panels, so what stands beside an edge keeps one distance from it at every height. The winner has the wide panel and its light on; the other is in
+ * shade. A run alone is one panel and the arena.
  *
- * EVERYTHING THEMES except the alliance fills: ground `--ds-bg`, cards `--ds-panel`.
+ * ⚠️ WHAT IS RENDERED HERE IS THE RESTING SCREEN, whole and final from the first frame. The reveal
+ * (`revealPlay.ts`) only plays the same elements IN from where the count has them, so a skip, reduced
+ * motion, a resize and coming back to the results are all just this. Nothing at rest moves: what can land
+ * late (a rating, a placing) has its box already.
  *
- * BEFORE IT, THE REVEAL (`ScoreReveal.tsx`, 2026-12-26, owner: "Final score showing is not grand at all").
- * Three states, and each is whole:
- *   settling   the field coming to rest is what is on the screen; this is one line under it
- *   reveal     the sheet is laid out, final, unseen and inert, and the reveal plays over it onto it
- *   sheet      the resting state. Nothing on it moves after this: what lands late (a rank, a rating)
- *              has its box already
- * A match is revealed ONCE (`revealed`): coming back to its results opens on the sheet.
- *
- * `GameView` owns the call site.
+ * It lies on the arena, so it is dark in both themes. `ResultsHost.tsx` owns when it is mounted.
  */
 
 // the shared builder labels ("X-drive", 07-21), plus the duo board's mixed sentinel
@@ -123,171 +117,6 @@ function useEloPending(ranked: boolean, eloResults: EloResultRow[] | null): stri
   return timedOut ? 'No rating change this match.' : 'Updating rating…';
 }
 
-function RosterList({ roster, showElo, eloLanded }: { roster: readonly RosterEntry[]; showElo: boolean; eloLanded: boolean }) {
-  return (
-    <ul className="resx-roster">
-      {roster.map((p) => (
-        <li key={p.robotId} className="resx-roster-row">
-          <span className="resx-roster-name">
-            <Marquee text={p.name} />
-            {/* A SIBLING of the clip, never inside it: `Marquee` MEASURES its text against the clip.
-                Status disc ONLY here, no worn badges: see the note in styles.css beside
-                `.resx-roster-name`. */}
-            <SupporterBadge supporter={p.supporter} role={p.role} />
-            {p.isLocal && <span className="resx-you">YOU</span>}
-          </span>
-          {/* always a line, so the two halves' rows stay level when only one side has numbers */}
-          <span className="resx-roster-meta">
-            <span>{p.teamNumber || ''}</span>
-            {showElo && (
-              <span className={`resx-elo${eloLanded && p.elo ? ' in' : ''}`}>
-                {p.elo ? (
-                  <>
-                    {Math.round(p.elo.after)}{' '}
-                    <b>
-                      <span aria-hidden="true">{p.elo.after >= p.elo.before ? '▲' : '▼'}</span>
-                      <span className="ds-sr">{p.elo.after >= p.elo.before ? 'up' : 'down'} </span>
-                      {Math.abs(p.elo.after - p.elo.before)}
-                    </b>
-                  </>
-                ) : null}
-              </span>
-            )}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** one section of the breakdown: its rows are `[label, one value per column]` */
-type Section = readonly [string, readonly (readonly [string, readonly number[]])[]];
-
-/**
- * WHERE THE POINTS CAME FROM: one table for every board. The section is a ROW GROUP down the left,
- * not a heading row over its rows, so BIOBUZZ is nine lines and not fifteen and one column fits
- * every window this app supports. A value column per alliance, and one on a solo or record run.
- *
- * ⚠️ ONE `<tbody key={title}>` PER SECTION: it keeps `key={label}` unique (BIOBUZZ has Park twice)
- * and it draws the rule between sections.
- */
-function BreakdownTable({
-  sections,
-  columns,
-  totals,
-  totalLabel,
-  landed,
-}: {
-  sections: readonly Section[];
-  columns: readonly Alliance[];
-  totals: readonly number[];
-  totalLabel: string;
-  /** false when the final score never came: every value is a dash, which is not a 0 */
-  landed: boolean;
-}) {
-  return (
-    <section className="resx-detail" aria-label="Score breakdown">
-      <table className="resx-breakdown">
-        <thead>
-          <tr>
-            <th className="resx-detail-title" colSpan={2} scope="col">
-              Points
-            </th>
-            {columns.map((a) => (
-              <th key={a} className="resx-val" scope="col">
-                <span className={`resx-col ${a}`}>{ALLIANCE_NAME[a]}</span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        {sections.map(([title, rows]) => (
-          <tbody key={title}>
-            {rows.map(([label, values], r) => (
-              <tr key={label}>
-                {r === 0 && (
-                  <th className="resx-section" rowSpan={rows.length} scope="rowgroup">
-                    {title}
-                  </th>
-                )}
-                <td className="resx-cat">{label}</td>
-                {values.map((v, i) => (
-                  <td key={columns[i]} className={`resx-val${v === 0 || !landed ? ' zero' : ''}`}>
-                    {landed ? v : '–'}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        ))}
-        <tfoot>
-          <tr>
-            <th className="resx-sum" colSpan={2} scope="row">
-              {totalLabel}
-            </th>
-            {totals.map((v, i) => (
-              <td key={columns[i]} className="resx-val">
-                {landed ? v : '–'}
-              </td>
-            ))}
-          </tr>
-        </tfoot>
-      </table>
-    </section>
-  );
-}
-
-/** one side of a VERSUS board: the winner names itself, a tie names both, a carded alliance says
- *  FORFEIT, and the loser keeps the slot and prints nothing so the two halves stay on one line. */
-const versusBanner = (win: boolean, tie: boolean, voided: boolean): ResultBanner =>
-  voided ? { text: 'FORFEIT', tone: 'quiet' } : tie ? { text: 'TIE', tone: 'quiet' } : { text: win ? 'WINNER' : '' };
-
-const ALLIANCE_NAME: Record<Alliance, string> = { red: 'Red', blue: 'Blue' };
-
-/**
- * ONE HALF OF THE SCORE CARD, in its alliance's fill: what the number is, the number, who drove.
- * The tag beside the label holds its height whatever is in it (`recordBanner`: a rank can land
- * seconds after the score, or never).
- */
-function AllianceHalf({
-  alliance,
-  landed,
-  banner,
-  standing,
-  roster,
-  showElo,
-  total,
-  label,
-  lost,
-}: {
-  alliance: Alliance;
-  /** false when the final score never came */
-  landed: boolean;
-  banner: ResultBanner;
-  standing?: React.ReactNode;
-  roster: readonly RosterEntry[];
-  showElo: boolean;
-  total: number;
-  /** what the number IS. The alliance's name on a versus board; a RECORD run's is a NET score, its
-   *  own penalties already subtracted, and the word is what explains the negative penalties row. */
-  label: string;
-  /** a decided loss: the number steps down a weight so the winner's reads first */
-  lost: boolean;
-}) {
-  return (
-    <section className={`resx-half ${alliance}${!landed ? ' pending' : lost ? ' lost' : ''}`}>
-      <div className="resx-half-top">
-        <h3 className="resx-side">{label}</h3>
-        <span className={`resx-tag${banner.tone ? ` ${banner.tone}` : ''}${landed && banner.text ? ' on' : ''}`}>
-          {banner.text}
-        </span>
-      </div>
-      <strong className="resx-total-num">{landed ? total : '–'}</strong>
-      {standing}
-      <RosterList roster={roster} showElo={showElo} eloLanded={landed} />
-    </section>
-  );
-}
-
 /**
  * The rematch control, in EVERY multiplayer mode — ranked, custom and record alike.
  *
@@ -323,20 +152,6 @@ function RematchVote({
   );
 }
 
-/** focuses the row's `.primary` action the moment the sheet is live, so a
- * keyboard/switch user lands on it without hunting. It was the FIRST button, which was WATCH
- * REPLAY — not what the screen expects next. */
-function useFocusPrimaryAction(show: boolean): React.RefObject<HTMLDivElement> {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!show) return;
-    const row = ref.current;
-    const target = row?.querySelector<HTMLButtonElement>('button.primary') ?? row?.querySelector('button');
-    target?.focus({ preventScroll: true });
-  }, [show]);
-  return ref;
-}
-
 /** THE ONE PRIMARY in a results action row (design review 06-06): the next step this context
  * expects. Ranked → find new opponents; a custom host → back to the room; solo → play again;
  * otherwise the rematch vote. WATCH REPLAY and MENU are never it. */
@@ -346,7 +161,7 @@ function primaryAction(o: { queue: boolean; lobby: boolean; rematch: boolean; vo
 }
 const rank = (on: boolean): string => (on ? 'primary' : 'secondary');
 
-interface ResultsProps {
+export interface ResultsProps {
   hud: HudSnapshot;
   /** the score is FINALIZED (see `HudSnapshot.resultFinal`) — the reveal lands then, not on a timer */
   final: boolean;
@@ -415,19 +230,160 @@ interface ResultsProps {
   onCover?: (cover: { drawn: boolean; revealing: boolean }) => void;
 }
 
-/** the results of a finished match: nothing but a line while the field settles, then `ResultsStage` */
-export function Results(props: ResultsProps) {
-  if (props.final || props.lost) return <ResultsStage {...props} />;
-  // The field coming to rest IS the screen until the score is final (it can take `MATCH_SETTLE_MAX_S`),
-  // with the HUD and its MENU live over it. This only says what is being waited for.
+const ALLIANCE_NAME: Record<Alliance, string> = { red: 'Red', blue: 'Blue' };
+const minus = (n: number): string => (n < 0 ? `−${-n}` : String(n));
+const signed = (n: number): string => (n > 0 ? `+${n}` : minus(n));
+
+/**
+ * A line set to a WIDTH needs the width of its own ink: how wide it is and where it starts, in em. Read off a
+ * canvas, so nothing on the page is laid out to learn it, and again once the app's faces are in.
+ */
+let pen: CanvasRenderingContext2D | null = null;
+function useInk(): (text: string) => CSSProperties {
+  const [, again] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void document.fonts?.ready.then(() => live && again((n) => n + 1));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return (text) => {
+    pen ??= document.createElement('canvas').getContext('2d');
+    if (!pen) return {};
+    pen.font = `800 100px ${getComputedStyle(document.documentElement).getPropertyValue('--ds-font-ui') || 'sans-serif'}`;
+    const m = pen.measureText(text);
+    const track = 2.5 * (text.length - 1);
+    const from = -m.actualBoundingBoxLeft;
+    return { '--w-ink': (m.actualBoundingBoxRight - from - track) / 100, '--w0': from / 100 } as CSSProperties;
+  };
+}
+
+/** a screen held upright, or a phone: the notes are at the foot of the lines, where there is room for them */
+const NARROW = '(max-aspect-ratio: 1/1), (max-height: 480px)';
+const useNarrow = (): boolean =>
+  useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia(NARROW);
+      m.addEventListener('change', cb);
+      return () => m.removeEventListener('change', cb);
+    },
+    () => window.matchMedia(NARROW).matches,
+  );
+
+const RATE_MS = 900;
+/**
+ * A driver's rating: the new value and the signed change, there for good. The viewer's own counts from the
+ * old one, once, when the verdict is up (or whenever the server's answer lands after it).
+ */
+function Rating({ elo, you, show, still, note }: { elo: EloResultRow | null; you: boolean; show: boolean; still: boolean; note: string | null }) {
+  const from = Math.round(elo?.before ?? 0);
+  const to = Math.round(elo?.after ?? 0);
+  const value = useRef<HTMLElement>(null);
+  const up = show && !!elo;
+  useLayoutEffect(() => {
+    const text = value.current?.firstChild;
+    if (!up || !you || still || !text || from === to) return;
+    let raf = 0;
+    let t0 = 0;
+    const step = (t: number): void => {
+      t0 ||= t;
+      const p = Math.min(1, Math.max(0, (t - t0 - 600) / RATE_MS));
+      text.nodeValue = String(Math.round(from + (to - from) * (1 - (1 - p) ** 3)));
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    text.nodeValue = String(from);
+    raf = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(raf);
+      text.nodeValue = String(to);
+    };
+  }, [up, you, still, from, to]);
   return (
-    <p className="resx-settling" role="status">
-      Field settling
-    </p>
+    <span className="rv-rate">
+      {elo ? (
+        <>
+          <span className="ds-sr">Rating </span>
+          <b ref={value}>{String(to)}</b> <i>{signed(to - from)}</i>
+        </>
+      ) : (
+        you && note && <span className="rv-rate-note">{note}</span>
+      )}
+    </span>
   );
 }
 
-function ResultsStage({
+/** the names on a panel, with what each driver's rating did */
+function Seats({ roster, ranked, show, still, note }: { roster: readonly RosterEntry[]; ranked: boolean; show: boolean; still: boolean; note: string | null }) {
+  return (
+    <ul className="rv-who">
+      {roster.map((p) => (
+        <li key={p.robotId} className={`rv-seat${p.isLocal ? ' you' : ''}`} data-f>
+          <span className="rv-name">
+            <Marquee text={p.name} />
+            {/* a SIBLING of the clip: `Marquee` measures its text against it. The status disc only, no earned
+                badges: the name is what shrinks, and three of them cost a loser's panel the whole name. */}
+            <SupporterBadge supporter={p.supporter} role={p.role} />
+            {p.isLocal && <span className="rv-you">YOU</span>}
+          </span>
+          {p.teamNumber ? <span className="rv-team">{p.teamNumber}</span> : null}
+          {ranked && <Rating elo={p.elo} you={p.isLocal} show={show} still={still} note={note} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** the figure on a panel. A single digit is set at the size of three, so a low score is not a poster of itself. */
+const Total = ({ value }: { value: string }): JSX.Element => (
+  <div className="rv-num">
+    <strong data-f>{value}</strong>
+  </div>
+);
+const digits = (v: string): number => (v.length < 2 ? 3 : v.length);
+
+/** WHERE THE POINTS CAME FROM, between the panels: a line per section with its sum, and under it every row of it */
+function Sheet({ groups, columns }: { groups: readonly SheetGroup[]; columns: readonly Alliance[] }) {
+  const two = columns.length > 1;
+  const line = (label: string, values: readonly number[], cls: string): JSX.Element => {
+    const cell = (i: number): JSX.Element => {
+      const v = values[i];
+      const tone = v === 0 ? ' nil' : two && v < values[1 - i] ? ' less' : '';
+      return (
+        <span role="cell" className={`rv-v${tone}`}>
+          {minus(v)}
+        </span>
+      );
+    };
+    return (
+      <div role="row" className={`rv-line ${cls}`} key={label}>
+        {two && cell(0)}
+        <span role="rowheader" className="rv-l">
+          {label}
+        </span>
+        {cell(two ? 1 : 0)}
+      </div>
+    );
+  };
+  return (
+    <div role="table" aria-label="Score breakdown" className="rv-sheetrows">
+      <div role="row" className="ds-sr">
+        {two && <span role="columnheader">Red</span>}
+        <span role="columnheader">Points</span>
+        <span role="columnheader">{two ? 'Blue' : ALLIANCE_NAME[columns[0]]}</span>
+      </div>
+      {groups.map((g) => (
+        <div role="rowgroup" className="rv-group" key={g.label}>
+          {line(g.label, g.values, 'sum')}
+          {g.note && <div className="rv-line note">{g.note}</div>}
+          {g.lines.map((l) => line(l.label, l.values, 'part'))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Results({
   hud,
   final,
   ranked,
@@ -458,10 +414,7 @@ function ResultsStage({
   revealBus,
   onCover,
 }: ResultsProps) {
-  /** which report form is open. The forms are in the reveal's chunk, which this match has usually loaded */
   const [reporting, setReporting] = useState<'player' | 'score' | null>(null);
-  const [forms, setForms] = useState(revealModule);
-  const [formsFailed, setFormsFailed] = useState(false);
   const [scoreReported, setScoreReported] = useState(false);
   // THE REPORT LINKS STAY MOUNTED while their form is open (06-03): unmounting the element
   // that had focus dropped a keyboard user on <body>. Closing a form hands focus back here.
@@ -471,20 +424,12 @@ function ResultsStage({
   useEffect(() => {
     if (scoreReported) scoreDone.current?.focus();
   }, [scoreReported]);
-  const report = (form: 'player' | 'score'): void => {
-    setReporting(form);
-    setFormsFailed(false);
-    if (!forms)
-      void loadReveal().then(() => {
-        const m = revealModule();
-        setForms(m);
-        setFormsFailed(!m);
-        if (!m) setReporting(null);
-      });
-  };
   // the stage is modal (17-08). No onClose: the results are answered by a button. The report forms are
   // the app's popup over it (`ReportPopup.tsx`), with their own Escape
   const stageRef = useDialog();
+  const narrow = useNarrow();
+  const ink = useInk();
+
   const red = hud.alliance === 'red' ? hud.score : hud.oppScore;
   const blue = hud.alliance === 'blue' ? hud.score : hud.oppScore;
   /**
@@ -497,99 +442,51 @@ function ResultsStage({
   const saved = matchResult?.result ?? null;
   const redFinal = saved ? saved.score.red : red.total;
   const blueFinal = saved ? saved.score.blue : blue.total;
-  const winner: Alliance | 'tie' =
-    redFinal > blueFinal ? 'red' : blueFinal > redFinal ? 'blue' : 'tie';
+  const winner: Alliance | 'tie' = redFinal > blueFinal ? 'red' : blueFinal > redFinal ? 'blue' : 'tie';
 
-  // RECORD runs are opponent-free score attacks: no winner, and the player's own
-  // fouls (which are "awarded" to the empty opposing alliance) SUBTRACT from the
-  // net score shown + saved.
+  // RECORD runs are opponent-free score attacks: no winner, and the player's own fouls (which are
+  // "awarded" to the empty opposing alliance) SUBTRACT from the net score shown + saved.
   const isRecord = recordRun || matchResult?.kind === 'record';
-  const mine = hud.score; // the player's own breakdown
-  const penaltyPts = hud.oppScore.foulPoints; // points the player's fouls handed the empty opponent
-  const oppAlliance: Alliance = hud.alliance === 'red' ? 'blue' : 'red';
+  const own = hud.alliance;
+  const other: Alliance = own === 'red' ? 'blue' : 'red';
+  const penaltyPts = hud.oppScore.foulPoints; // points the player's fouls handed the other alliance
   const netScore = saved
-    ? Math.max(0, saved.score[hud.alliance] - saved.foulPoints[oppAlliance])
-    : Math.max(0, mine.total - penaltyPts);
+    ? Math.max(0, saved.score[own] - saved.foulPoints[other])
+    : Math.max(0, hud.score.total - penaltyPts);
 
+  // THE ROSTER: who actually played, pulled from the match's own recorded setups rather than a second
+  // roster the server would have to send separately.
   const run = matchResult ?? practiceRun;
-  const adRoom = useResultsAd() && !isRecord;
-  /** decided on the first frame and never again: a sheet that has been seen is not taken away */
-  const [reveal] = useState<RevealModule | null>(() =>
-    final && run && !revealed.has(run) && !(returnAt !== null && returnAt - Date.now() < REVEAL_ROOM_MS) ? revealModule() : null,
-  );
-  const [phase, setPhase] = useState<'reveal' | 'sheet'>(reveal ? 'reveal' : 'sheet');
-  /** the reveal is still fading off the live sheet */
-  const [overlay, setOverlay] = useState(!!reveal);
-  const [said, setSaid] = useState(false);
-  const live = phase === 'sheet';
-  useEffect(() => {
-    if (run && final) revealed.add(run);
-  }, [run, final]);
-  useEffect(() => {
-    if (live) setSaid(true);
-  }, [live]);
-  const cover = useRef(onCover);
-  cover.current = onCover;
-  useEffect(() => {
-    cover.current?.({ drawn: false, revealing: !live });
-  }, [live]);
-  useEffect(() => () => cover.current?.({ drawn: true, revealing: false }), []);
-  // the sheet is laid out behind the reveal, and is nobody's to press or read until it is live
-  const sheetRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    sheetRef.current?.toggleAttribute('inert', !live);
-  }, [live]);
+  const setups = run?.replay.setups ?? liveSetups ?? [];
+  const elo = ranked ? eloResults : null;
+  const rosters: Record<Alliance, RosterEntry[]> = {
+    red: rosterFor(setups, 'red', localRobotId, elo, drivers),
+    blue: rosterFor(setups, 'blue', localRobotId, elo, drivers),
+  };
   const eloNote = useEloPending(ranked, eloResults);
-  // the line it had is held once the ratings land: the sheet is centred on its own height
-  const eloLine = useRef(false);
-  if (eloNote) eloLine.current = true;
-  const actionsRef = useFocusPrimaryAction(live);
-  const primary = primaryAction({
-    queue: !isRecord && !!onQueueAgain,
-    lobby: !isRecord && !!onBackToLobby,
-    rematch: canRematch || (isRecord && !!onRunAgain),
-    vote: !!rematchVote,
-  });
 
-  // THE ROSTER, for both branches below: who actually played, pulled from the match's own
-  // recorded setups rather than a second roster the server would have to send separately.
-  // `Replay.setups` already has to exist for the run to be reproducible.
-  const replay = matchResult?.replay ?? practiceRun?.replay ?? null;
-  const setups = replay?.setups ?? liveSetups ?? [];
-  const redRoster = rosterFor(setups, 'red', localRobotId, ranked ? eloResults : null, drivers);
-  const blueRoster = rosterFor(setups, 'blue', localRobotId, ranked ? eloResults : null, drivers);
-
-  const cr = hud.game === 'chain';
-  const f = hud.fouls; // fouls COMMITTED by each alliance
-  const ownFouls = f[hud.alliance];
-
-  // SOLO means NOBODY TO SHOW AN OPPOSING HALF FOR, which is not the same as "no session": a practice
+  // SOLO means NOBODY TO SHOW AN OPPOSING PANEL FOR, which is not the same as "no session": a practice
   // with AI seats has a real opponent, a real score and a real winner. `rosterFor` drops `passive`
   // setups, so a practice dummy is absent from the roster and a bot is not.
-  const solo = !isRecord && canRematch && (redRoster.length === 0 || blueRoster.length === 0);
-  const single = solo || isRecord;
-  const columns: readonly Alliance[] = single ? [hud.alliance] : ['red', 'blue'];
+  const single = isRecord || (canRematch && (rosters.red.length === 0 || rosters.blue.length === 0));
+  const columns: readonly Alliance[] = single ? [own] : ['red', 'blue'];
+  const finals = isRecord ? [netScore] : columns.map((a) => (a === 'red' ? redFinal : blueFinal));
+  const shown = finals.map((v) => (final ? String(v) : '–'));
 
-  /** an alliance-relative pair, in column order */
-  const pair = (mine2: number, opp2: number): readonly number[] =>
-    single ? [mine2] : hud.alliance === 'red' ? [mine2, opp2] : [opp2, mine2];
+  // ---- THE BREAKDOWN: the game's own through the module slot (its rows are `[label, mine, opp]`), Chain
+  // Reaction's, or DECODE's
+  const pair = (mine: number, opp: number): readonly number[] =>
+    single ? [mine] : own === 'red' ? [mine, opp] : [opp, mine];
   const val = (label: string, get: (s: ScoreBreakdown) => number): readonly [string, readonly number[]] => [
     label,
     pair(get(hud.score), get(hud.oppScore)),
   ];
-
-  // THE BREAKDOWN: the game's own through the module slot (its rows are `[label, mine, opp]`), Chain
-  // Reaction's, or DECODE's. A record run's own fouls SUBTRACT, so it prints them as a negative row;
-  // on every other board they are points awarded to the other alliance.
-  const own = moduleFor(hud.game).resultsRows;
-  const recordFouls: Section = [
-    'PENALTIES',
-    [[`Fouls (${ownFouls.minor} minor, ${ownFouls.major} major)`, [penaltyPts > 0 ? -penaltyPts : 0]]],
-  ];
+  const f = hud.fouls; // fouls COMMITTED by each alliance
   const c = hud.chain;
-  const sections: readonly Section[] = own
-    ? (own(hud) ?? []).map(([title, rows]): Section => [title, rows.map(([label, m, o]) => [label, pair(m, o)] as const)])
-    : cr
+  const gameRows = moduleFor(hud.game).resultsRows;
+  let sections: Section[] = gameRows
+    ? (gameRows(hud) ?? []).map(([title, rows]): Section => [title, rows.map(([label, m, o]) => [label, pair(m, o)] as const)])
+    : hud.game === 'chain'
       ? c
         ? [
             ['SCORING', [['Particles ×mult', pair(c.particlePts, c.oppParticlePts)]]],
@@ -598,14 +495,11 @@ function ResultsStage({
               [
                 [
                   'Descend / Ascend / Park',
-                  pair(
-                    hud.score.total - c.particlePts - c.foulPts,
-                    hud.oppScore.total - c.oppParticlePts - c.oppFoulPts,
-                  ),
+                  pair(hud.score.total - c.particlePts - c.foulPts, hud.oppScore.total - c.oppParticlePts - c.oppFoulPts),
                 ],
               ],
             ],
-            isRecord ? recordFouls : ['PENALTIES', [['Fouls awarded', pair(c.foulPts, c.oppFoulPts)]]],
+            ['PENALTIES', [['Fouls awarded', pair(c.foulPts, c.oppFoulPts)]]],
           ]
         : []
       : [
@@ -627,267 +521,358 @@ function ResultsStage({
             ],
           ],
           ['END OF MATCH', [val('Depot', (s) => s.depot), val('Base return', (s) => s.base)]],
-          isRecord
-            ? recordFouls
-            : [
-                // penalty POINTS awarded to each alliance (from the OPPONENT's fouls), not counts, so
-                // the breakdown reconciles with each total
-                'PENALTIES',
-                [
-                  ['Minor', pair(f[oppAlliance].minor * PTS_FOUL_MINOR, ownFouls.minor * PTS_FOUL_MINOR)],
-                  ['Major', pair(f[oppAlliance].major * PTS_FOUL_MAJOR, ownFouls.major * PTS_FOUL_MAJOR)],
-                ],
-              ],
+          [
+            // penalty POINTS awarded to each alliance (from the OPPONENT's fouls), not counts, so
+            // the breakdown reconciles with each total
+            'PENALTIES',
+            [
+              ['Minor', pair(f[other].minor * PTS_FOUL_MINOR, f[own].minor * PTS_FOUL_MINOR)],
+              ['Major', pair(f[other].major * PTS_FOUL_MAJOR, f[own].major * PTS_FOUL_MAJOR)],
+            ],
+          ],
         ];
+  if (single) {
+    // NOBODY FOULS A RUN WITH NO OPPONENT, so the game's own line is always 0 here. What there is to say is
+    // the run's own fouls: taken off a record's net score, and the other alliance's points in practice.
+    const committed = f[own].minor + f[own].major ? `${f[own].minor} minor, ${f[own].major} major` : '';
+    const note = isRecord ? committed : `Points to ${ALLIANCE_NAME[other]}${committed && `: ${committed}`}`;
+    sections = sections.filter(([t]) => t !== 'PENALTIES');
+    sections.push(['PENALTIES', [[note || 'Penalties', [isRecord ? 0 - penaltyPts : penaltyPts]]]]);
+  }
+  const carded = columns.map((a) => !isRecord && !!(a === 'red' ? red : blue).voided);
+  if (carded.some(Boolean)) {
+    // A VOIDED total is 0 with a full breakdown beside it, which reads as a bug unless the line that
+    // takes it away is there
+    const had = columns.map((_, i) => sections.reduce((n, [, rows]) => n + rows.reduce((m, [, v]) => m + v[i], 0), 0));
+    sections.push(['RED CARD', [['Forfeits the match', carded.map((x, i) => (x ? 0 - had[i] : 0))]]]);
+  }
+  const groups = sheetGroups(sections);
+  const totals = runningTotals(groups, finals);
 
+  // ---- what it is called
   const season = seasonFor(hud.game).name;
-  const format = redRoster.length && blueRoster.length ? ` ${redRoster.length}V${blueRoster.length}` : '';
-  // the EYEBROW asks a different question from the layout: `canRematch` (no session) is what
-  // makes a run solo practice, bots or not. A practice run against a bot is still practice.
-  const runRoster = hud.alliance === 'red' ? redRoster : blueRoster;
+  const format = rosters.red.length && rosters.blue.length ? ` ${rosters.red.length}V${rosters.blue.length}` : '';
+  // `canRematch` (no session) is what makes a run solo practice, bots or not
   const modeLabel = isRecord
-    ? `${runRoster.length > 1 ? 'DUO' : 'SOLO'} RECORD RUN`
+    ? `${rosters[own].length > 1 ? 'DUO' : 'SOLO'} RECORD RUN`
     : canRematch
       ? 'SOLO PRACTICE'
       : `${ranked ? 'RANKED' : lanActive() ? 'LAN' : 'CUSTOM'}${format}`;
+  const lead: Alliance | 'tie' = single ? own : final ? winner : 'tie';
+  const wins = !single && lead !== 'tie';
+  const before = single && !isRecord && practiceRun ? practiceBestBefore(practiceRun.replay) : null;
+  /** the practice mark is kept in NET points, like a record; the total shown is not net */
+  const beaten = final && before !== null && netScore > before;
+  const banner = isRecord ? recordBanner(recordResult) : { text: beaten ? 'PERSONAL BEST' : '' };
+  /** the words a run earned, over FINAL SCORE. A plain placing is not one: it is on the line under the names */
+  const best = banner.tone === 'quiet' ? '' : banner.text;
+  const gold = banner.tone === 'gold';
+  const plain = !final ? 'NO FINAL SCORE' : finals[0] ? 'FINAL SCORE' : 'MATCH OVER';
 
-  const verdict = single
-    ? isRecord
-      ? 'Run complete'
-      : 'Match complete'
-    : winner === 'tie'
-      ? 'Tie'
-      : `${ALLIANCE_NAME[winner]} wins`;
-  const headline = final ? verdict : 'No final score';
-  const finals = isRecord ? [netScore] : columns.map((a) => (a === 'red' ? redFinal : blueFinal));
+  // ---- the reveal
+  const adRoom = useResultsAd() && !isRecord;
+  /** decided on the first frame and never again: results that have been seen are not taken away */
+  const [play] = useState(
+    () =>
+      final &&
+      !!run &&
+      !revealed.has(run) &&
+      !(returnAt !== null && returnAt - Date.now() < REVEAL_ROOM_MS) &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const [live, setLive] = useState(!play);
+  /** the verdict is up: what it is about may be said */
+  const [open, setOpen] = useState(!play);
+  const [said, setSaid] = useState(false);
+  useEffect(() => {
+    if (run && final) revealed.add(run);
+  }, [run, final]);
+  useEffect(() => {
+    if (open) setSaid(true);
+  }, [open]);
+  const facts = {
+    // the server is still ranking this run: worth a short wait before the reveal decides
+    pending: isRecord && !recordResult && signedIn && appChannel() !== 'alpha',
+    best: best ? (gold ? ('wr' as const) : ('pb' as const)) : null,
+  };
+  const now = useRef(facts);
+  now.current = facts;
+  const viewer = hud.spectator ? null : own;
+  const reveal = useRef<RevealHandle | null>(null);
+  // before paint, so the first frame already has everything in its opening place
+  useLayoutEffect(() => {
+    if (!play || !stageRef.current) return;
+    const h = playReveal(stageRef.current, {
+      totals,
+      finals,
+      winner: single ? null : winner,
+      lead: single ? own : winner === 'tie' ? 'red' : winner,
+      won: winner === 'tie' ? null : viewer === null || viewer === winner,
+      brisk: canRematch,
+      run: () => now.current,
+      bus: revealBus?.() ?? null,
+      onVerdict: () => setOpen(true),
+      onRest: () => {
+        setOpen(true);
+        setLive(true);
+      },
+    });
+    reveal.current = h;
+    return h.off;
+    // one per mount: what changes underneath it is read through `now`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const cover = useRef(onCover);
+  cover.current = onCover;
+  useEffect(() => cover.current?.({ drawn: false, revealing: !live }), [live]);
+  useEffect(() => () => cover.current?.({ drawn: true, revealing: false }), []);
+  // THE ACTIONS ARE NOBODY'S TO PRESS until they are up, and then focus is on the next step
+  const bar = useRef<HTMLElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const skip = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    stageRef.current?.querySelectorAll('.rv-bar, .rv-col, .rv-side').forEach((e) => e.toggleAttribute('inert', !live));
+  }, [live, stageRef]);
+  useEffect(() => {
+    if (!live) return skip.current?.focus({ preventScroll: true });
+    const row = actions.current;
+    const target = row?.querySelector<HTMLButtonElement>('button.primary') ?? row?.querySelector('button') ?? bar.current?.querySelector('button');
+    target?.focus({ preventScroll: true });
+    // the dialog's own first focus may have been a link at the foot of a phone's table
+    stageRef.current?.querySelector('.rv-mid')?.scrollTo(0, 0);
+  }, [live, stageRef]);
 
-  const viewer = hud.spectator ? null : hud.alliance;
-  const before = solo && practiceRun ? practiceBestBefore(practiceRun.replay) : null;
-  /** the practice mark is kept in NET points, like a record; the sheet's solo total is not net */
-  const beaten = before !== null && netScore > before;
+  const primary = primaryAction({
+    queue: !isRecord && !!onQueueAgain,
+    lobby: !isRecord && !!onBackToLobby,
+    rematch: canRematch || (isRecord && !!onRunAgain),
+    vote: !!rematchVote,
+  });
   const returnNote = returnAt !== null && !isRecord ? `Back to the room in ${Math.max(0, Math.ceil((returnAt - Date.now()) / 1000))} s` : '';
 
-  const half = (alliance: Alliance): JSX.Element => {
-    const s = alliance === 'red' ? red : blue;
-    return (
-      <AllianceHalf
-        key={alliance}
-        alliance={alliance}
-        landed={final}
-        banner={
-          isRecord
-            ? recordBanner(recordResult)
-            : single && final && beaten
-              ? { text: 'PERSONAL BEST' }
-              : versusBanner(!single && winner === alliance, !single && winner === 'tie', !!s.voided)
-        }
-        standing={isRecord ? <RecordStanding info={recordResult} signedIn={signedIn} onSignIn={onSignIn} /> : null}
-        roster={alliance === 'red' ? redRoster : blueRoster}
-        showElo={ranked}
-        total={isRecord ? netScore : alliance === 'red' ? redFinal : blueFinal}
-        label={isRecord ? (cr ? 'Total' : 'Net score') : single ? `${ALLIANCE_NAME[alliance]} alliance` : ALLIANCE_NAME[alliance]}
-        lost={!single && winner !== 'tie' && winner !== alliance}
-      />
-    );
-  };
+  /** what happened to the run, and the two quiet links */
+  const notes = (
+    <div className="rv-notes">
+      {!final && <p>Couldn’t get the final score from the server. Check Career for the result.</p>}
+      {matchResult && !isRecord && (
+        <p>
+          {/* A LAN MATCH WAS NOT RECORDED BY THE SERVER THAT RAN IT: a LAN box has no database.
+              What happened depends on which end of the room you are: the HOST keeps it (and
+              their account gets it once they are online), and a guest keeps nothing. */}
+          {lanActive()
+            ? lanHost
+              ? signedIn
+                ? 'Saved on this computer. It goes to your account next time you’re online.'
+                : 'Saved on this computer. Sign in to save it to your account.'
+              : 'Match over. The host keeps the replay.'
+            : 'Match recorded.'}
+        </p>
+      )}
+      {/* A practice run was not on a leaderboard and never will be, so the copy promises only
+          what happened: the run is kept, and it is yours to watch. */}
+      {practiceRun && !matchResult && (
+        <p>{signedIn ? 'Saved to your practice replays.' : 'Saved on this device. Sign in to keep it on your account.'}</p>
+      )}
+      {/* THE REPORTS are quiet links, not buttons in the row: rare, deliberate, and never under
+          a thumb aiming for the exit. They stay mounted while their form is open. */}
+      {!isRecord && (onReport || onReportScore) && (
+        <div className="rv-reports">
+          {onReport && reportable && reportable.length > 0 && (
+            <button ref={reportBtn} className="ds-linkbtn" aria-expanded={reporting === 'player'} onClick={() => setReporting('player')}>
+              Report a player
+            </button>
+          )}
+          {/* ...and the SCORE itself: the score is the server's arithmetic, so a wrong one is
+              nobody's misconduct and must not ask the reporter to name a culprit. Only on a
+              match that actually scored. */}
+          {onReportScore && matchResult && !scoreReported && (
+            <button ref={scoreBtn} className="ds-linkbtn" aria-expanded={reporting === 'score'} onClick={() => setReporting('score')}>
+              Report a misscore
+            </button>
+          )}
+          {/* the link is gone once the claim is filed (one per match), so the confirmation
+              takes the focus it would otherwise drop */}
+          {scoreReported && (
+            <p ref={scoreDone} tabIndex={-1} role="status">
+              Misscore reported. A moderator will check the replay.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  /** what is on one panel. `words` is the line over the number; a world record's gold carries its own. */
+  const lock = (a: Alliance, i: number, words: JSX.Element): JSX.Element => (
+    <div className="rv-lock">
+      <div className="rv-top">
+        <div className="rv-word">{words}</div>
+        <Total value={shown[i]} />
+      </div>
+      {carded[i] && <p className="rv-card">Red card</p>}
+      <Seats roster={rosters[a]} ranked={ranked} show={open} still={!play} note={eloNote} />
+      {isRecord && <RecordStanding info={recordResult} signedIn={signedIn} onSignIn={onSignIn} />}
+      {beaten && penaltyPts === 0 && (
+        <p className="rv-standing">
+          {signed(netScore - (before ?? 0))} over your best
+        </p>
+      )}
+    </div>
+  );
+  const role = (a: Alliance): string => (single || lead === a ? 'win' : lead === 'tie' ? 'even' : 'lose');
+  /** a nought, or no score at all, does not get the light */
+  const lit = final && !(single && finals[0] === 0) && lead !== 'tie' ? ' lit' : final && !single && lead === 'tie' ? ' lit tie' : '';
+  const place = { '--n-max': Math.max(...shown.map(digits), ...totals.flat().map((v) => String(v).length)) } as CSSProperties;
 
   return (
     <div
-      className={`resx-stage${live ? '' : ' revealing'}${adRoom ? ' with-ad' : ''}`}
-      data-phase={phase}
+      className={`rv lead-${lead}${play ? '' : ' still'}${single ? ' single' : ''}${lit}${open ? ' open' : ''}${best && open ? ' best' : ''}${adRoom ? ' with-ad' : ''}${rosters.red.length > 1 || rosters.blue.length > 1 ? ' duo' : ''}${ranked ? ' ranked' : ''}`}
+      data-phase={live ? 'rest' : 'reveal'}
+      data-at="rest"
       ref={stageRef}
       tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={isRecord ? 'Run results' : 'Match results'}
+      style={place}
     >
       {/* THE OUTCOME, said once (06-19). Mounted empty from the start: a live region has to
           exist before the text lands in it, or the text is not announced. */}
       <p className="ds-sr" aria-live="polite">
-        {said && final
-          ? isRecord
-            ? `${cr ? 'Total' : 'Net score'} ${netScore}`
+        {!said
+          ? ''
+          : !final
+            ? 'No final score'
             : single
-              ? `Final score ${hud.alliance === 'red' ? redFinal : blueFinal}`
+              ? `${best ? `${best[0]}${best.slice(1).toLowerCase()}. ` : ''}${isRecord ? 'Net score' : 'Final score'} ${finals[0]}`
               : winner === 'tie'
                 ? `Tie, ${redFinal} to ${blueFinal}`
-                : `${verdict} ${Math.max(redFinal, blueFinal)} to ${Math.min(redFinal, blueFinal)}`
-          : ''}
+                : `${ALLIANCE_NAME[winner]} wins ${Math.max(redFinal, blueFinal)} to ${Math.min(redFinal, blueFinal)}`}
       </p>
-      <div className="resx-ground" />
-      <div
-        ref={sheetRef}
-        className={`resx-sheet${single ? ' single' : Math.max(redFinal, blueFinal) > 999 ? ' long' : ''}`}
-      >
-        <header className="resx-head">
-          <p className="resx-eyebrow">
+      <div className="rv-scrim" />
+
+      <div className="rv-col">
+        <div className="rv-mid" style={{ '--rows': sheetHeight(groups), '--dg': Math.max(2, ...groups.flatMap((g) => g.values.map((v) => minus(v).length))) } as CSSProperties}>
+          <p className="rv-mode">
             <span>{modeLabel}</span>
             <span>{season}</span>
           </p>
-          <h2 className="resx-title">{headline}</h2>
-        </header>
-        <div className="resx-board">{columns.map(half)}</div>
-        <BreakdownTable
-          sections={sections}
-          columns={columns}
-          totals={finals}
-          totalLabel={isRecord && !cr ? 'Net score' : 'Total'}
-          landed={final}
-        />
-        <footer className="resx-foot">
-          {/* ⚠️ MENU IS ON EVERY SHEET, and alone on the left so nothing that lands later moves it: the final
-              score may never come (`lost`), and a tablet has no Escape. */}
-          <div className="overlay-buttons">
-            <button className="secondary" onClick={onExit}>
-              MENU
-            </button>
-          </div>
-          <div className="resx-notes">
-            {!final && (
-              <p className="resx-note">Couldn’t get the final score from the server. Check Career for the result.</p>
-            )}
-            {/* A VOIDED total is 0 with a full breakdown beside it, which reads as a bug unless
-                the reason is stated. */}
-            {!isRecord && (red.voided || blue.voided) && (
-              <p className="resx-void">
-                {red.voided && blue.voided
-                  ? 'Red cards. Both alliances forfeit the match.'
-                  : `Red card. The ${red.voided ? 'red' : 'blue'} alliance forfeits the match.`}{' '}
-                Points are shown but do not count.
-              </p>
-            )}
-            {matchResult && !isRecord && (
-              <p className="resx-note">
-                {/* A LAN MATCH WAS NOT RECORDED BY THE SERVER THAT RAN IT: a LAN box has no database.
-                    What happened depends on which end of the room you are: the HOST keeps it (and
-                    their account gets it once they are online), and a guest keeps nothing. */}
-                {lanActive()
-                  ? lanHost
-                    ? signedIn
-                      ? 'Saved on this computer. It goes to your account next time you’re online.'
-                      : 'Saved on this computer. Sign in to save it to your account.'
-                    : 'Match over. The host keeps the replay.'
-                  : 'Match recorded.'}
-              </p>
-            )}
-            {/* A practice run was not on a leaderboard and never will be, so the copy promises only
-                what happened: the run is kept, and it is yours to watch. */}
-            {practiceRun && !matchResult && (
-              <p className="resx-note">
-                {signedIn ? 'Saved to your practice replays.' : 'Saved on this device. Sign in to keep it on your account.'}
-              </p>
-            )}
-            {/* THE ROOM GOES BACK BY ITSELF (`'rooms3'`): everybody is told when, so nobody reads
-                MENU as the only way out. Re-read on every HUD render, so it counts down. */}
-            {returnNote && <p className="resx-note">{returnNote}</p>}
-            {(eloNote || eloLine.current) && <p className="resx-note">{eloNote || '\u00a0'}</p>}
-            {/* THE REPORTS are quiet links, not buttons in the row: rare, deliberate, and never under
-                a thumb aiming for the exit. They stay mounted while their form is open. */}
-            {!isRecord && (
-              <div className="resx-reports">
-                {onReport && reportable && reportable.length > 0 && (
-                  <button
-                    ref={reportBtn}
-                    className="ds-linkbtn results-report"
-                    aria-expanded={reporting === 'player'}
-                    onClick={() => report('player')}
-                  >
-                    Report a player
-                  </button>
-                )}
-                {/* ...and the SCORE itself: the score is the server's arithmetic, so a wrong one is
-                    nobody's misconduct and must not ask the reporter to name a culprit. Only on a
-                    match that actually scored. */}
-                {onReportScore && matchResult && !scoreReported && (
-                  <button
-                    ref={scoreBtn}
-                    className="ds-linkbtn results-report"
-                    aria-expanded={reporting === 'score'}
-                    onClick={() => report('score')}
-                  >
-                    Report a misscore
-                  </button>
-                )}
-                {formsFailed && (
-                  <p className="results-report-done" role="alert">
-                    The form did not load. Check your connection and try again.
-                  </p>
-                )}
-                {/* the link is gone once the claim is filed (one per match), so the confirmation
-                    takes the focus it would otherwise drop */}
-                {scoreReported && (
-                  <p className="results-report-done" ref={scoreDone} tabIndex={-1} role="status">
-                    Misscore reported. A moderator will check the replay.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-          {/* THE NEXT STEP, primary rightmost (ui-standard §6). Without a final score there is
-              nothing to go on to, and the row holds its place empty. */}
-          <div
-            className={`overlay-buttons resx-actions${final ? ' in' : ''}`} ref={actionsRef}>
-            {onWatchReplay && (run || !final) && (
-              <button className="secondary" onClick={() => run && onWatchReplay(run.replay)}>
-                WATCH REPLAY
-              </button>
-            )}
-            {rematchVote && (
-              <RematchVote vote={rematchVote} onToggle={onRematchVote} primary={primary === 'vote'} unrated={ranked} />
-            )}
-            {/* REMATCH plays these same people on these same sides. This re-opens the room, so the
-                next game is built from whoever is in it then. */}
-            {onBackToLobby && !isRecord && (
-              <button className={`${rank(primary === 'lobby')}`} onClick={onBackToLobby}>
-                BACK TO ROOM
-              </button>
-            )}
-            {(canRematch || (isRecord && onRunAgain)) && (
-              <button
-                className={`${rank(primary === 'rematch')}`}
-                onClick={isRecord ? (onRunAgain ?? onRematch) : onRematch}
-              >
-                {single ? 'RUN AGAIN' : 'REMATCH'}
-              </button>
-            )}
-            {/* finds NEW opponents without going out to the menu and back in through Play */}
-            {onQueueAgain && !isRecord && (
-              <button className={`${rank(primary === 'queue')}`} onClick={onQueueAgain}>
-                QUEUE AGAIN
-              </button>
-            )}
-          </div>
-        </footer>
-        {/* AFTER the actions in the tab order, and its box is held from the first frame */}
-        {adRoom && <div className="resx-ad">{live && <ResultsAd />}</div>}
+          {final && lead === 'tie' && (
+            <h2 className="rv-tie">
+              <span>TIE</span>
+            </h2>
+          )}
+          {final ? <Sheet groups={groups} columns={columns} /> : !single && <h2 className="rv-none">No final score</h2>}
+          {narrow && notes}
+          {/* AFTER the notes in the tab order, and its box is held from the first frame */}
+          {adRoom && <div className="rv-ad">{live && <ResultsAd />}</div>}
+        </div>
       </div>
-      {reveal && overlay && (
-        <reveal.ScoreReveal
-          facts={{
-            columns,
-            sections,
-            finals,
-            voided: columns.map((a) => !isRecord && !!(a === 'red' ? red : blue).voided),
-            rosters: { red: redRoster, blue: blueRoster },
-            winner: single ? null : winner,
-            viewer,
-            brisk: canRematch,
-            record: isRecord ? recordResult ?? null : undefined,
-            signedIn,
-            beatenBy: beaten ? netScore - before : 0,
-            clean: penaltyPts === 0,
-            elo: ranked ? eloResults?.find((r) => r.robotId === localRobotId) : undefined,
-            returnNote,
-            rematchVote,
-          }}
-          bus={() => revealBus?.() ?? null}
-          onVerdict={() => setSaid(true)}
-          onRest={() => setPhase('sheet')}
-          onGone={() => setOverlay(false)}
-        />
+
+      {columns.map((a, i) => (
+        <div key={a} className={`rv-half ${a} ${role(a)}`}>
+          <div className="rv-panel" aria-hidden="true">
+            <i className="rv-fill" />
+            <i className="rv-shade" />
+            <i className="rv-flash" />
+          </div>
+          <section
+            className="rv-side"
+            aria-label={`${ALLIANCE_NAME[a]} alliance`}
+            style={{ '--n-own': digits(shown[i]), ...ink(wins ? `${ALLIANCE_NAME[a].toUpperCase()} WINS` : best && !gold ? best : single ? 'PERSONAL BEST' : 'BLUE WINS') } as CSSProperties}
+          >
+            {lock(
+              a,
+              i,
+              single ? (
+                <h2 className="rv-swap" data-f>
+                  <span>{plain}</span>
+                  {best && !gold && <span>{best}</span>}
+                </h2>
+              ) : (
+                <h2 data-f>
+                  {ALLIANCE_NAME[a].toUpperCase()}
+                  {lead === a && (
+                    <span className="rv-mask">
+                      <span className="rv-wins">WINS</span>
+                    </span>
+                  )}
+                </h2>
+              ),
+            )}
+          </section>
+          {gold && (
+            <div className="rv-gold">
+              <div className="rv-gold-in">
+                <section className="rv-side" aria-label="World record" style={{ '--n-own': digits(shown[i]), ...ink(best) } as CSSProperties}>
+                  {lock(a, i, <h2>{best}</h2>)}
+                </section>
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+
+      {!live && (
+        <div className="rv-corner">
+          {/* what must not be hidden while this is up: the room going back by itself, a rematch vote */}
+          {returnNote && <span>{returnNote}</span>}
+          {rematchVote && rematchVote.votes > 0 && (
+            <span>
+              REMATCH {rematchVote.votes}/{rematchVote.need}
+            </span>
+          )}
+          <button type="button" ref={skip} onClick={() => reveal.current?.skip()}>
+            SKIP
+          </button>
+        </div>
       )}
-      {forms && reporting === 'score' && onReportScore && (
-        <forms.ScoreReportDialog
+
+      <footer className="rv-bar" ref={bar}>
+        {/* ⚠️ MENU IS ON EVERY BOARD, and alone on the left so nothing that lands later moves it: the final
+            score may never come (`lost`), and a tablet has no Escape. */}
+        <div className="overlay-buttons">
+          <button className="secondary" onClick={onExit}>
+            MENU
+          </button>
+        </div>
+        <div className="rv-info">
+          {/* THE ROOM GOES BACK BY ITSELF (`'rooms3'`): everybody is told when, so nobody reads
+              MENU as the only way out. Re-read on every HUD render, so it counts down. */}
+          {returnNote && <p className="rv-return">{returnNote}</p>}
+          {!narrow && notes}
+        </div>
+        {/* THE NEXT STEP, primary rightmost (ui-standard §6) */}
+        <div className="overlay-buttons rv-actions" ref={actions}>
+          {onWatchReplay && run && (
+            <button className="secondary" onClick={() => onWatchReplay(run.replay)}>
+              WATCH REPLAY
+            </button>
+          )}
+          {final && rematchVote && <RematchVote vote={rematchVote} onToggle={onRematchVote} primary={primary === 'vote'} unrated={ranked} />}
+          {/* REMATCH plays these same people on these same sides. This re-opens the room, so the
+              next game is built from whoever is in it then. */}
+          {final && onBackToLobby && !isRecord && (
+            <button className={rank(primary === 'lobby')} onClick={onBackToLobby}>
+              BACK TO ROOM
+            </button>
+          )}
+          {final && (canRematch || (isRecord && onRunAgain)) && (
+            <button className={rank(primary === 'rematch')} onClick={isRecord ? (onRunAgain ?? onRematch) : onRematch}>
+              {single ? 'RUN AGAIN' : 'REMATCH'}
+            </button>
+          )}
+          {/* finds NEW opponents without going out to the menu and back in through Play */}
+          {final && onQueueAgain && !isRecord && (
+            <button className={rank(primary === 'queue')} onClick={onQueueAgain}>
+              QUEUE AGAIN
+            </button>
+          )}
+        </div>
+      </footer>
+
+      {reporting === 'score' && onReportScore && (
+        <ScoreReportDialog
           onSubmit={(detail) => {
             onReportScore(detail);
             setScoreReported(true);
@@ -899,8 +884,8 @@ function ResultsStage({
           }}
         />
       )}
-      {forms && reporting === 'player' && onReport && reportable && (
-        <forms.ReportDialog
+      {reporting === 'player' && onReport && reportable && (
+        <ReportDialog
           // an import is read off the match's own setups (`isImportedSpec`): that is what the
           // "Offensive robot picture or model" reason is offered against
           drivers={reportable.map((d) => ({
@@ -919,16 +904,10 @@ function ResultsStage({
 }
 
 /**
- * The line UNDER the banner on a record run — the one that qualifies it.
- *
- * The banner (`recordBanner`) carries the headline; this carries what the headline does not
- * say, and NEVER the same fact twice. A world record and a personal best both need their
- * category and their placing spelled out; a plain placing has no headline at all, so its rank
- * IS the banner and only the category is left down here.
+ * The line under the names on a record run: the category and the placing, or why there is none yet.
  *
  * Null info ⇒ the run is still being scored, or the build does not persist, or it was
- * anonymous (anonymous runs are never persisted, so no rank will ever exist). The banner is
- * blank through all three and this line is what speaks.
+ * anonymous (anonymous runs are never persisted, so no rank will ever exist).
  */
 function RecordStanding({
   info,
@@ -941,36 +920,33 @@ function RecordStanding({
    *  just gets the sentence without the offer, rather than an arrow pointing at nothing. */
   onSignIn?: () => void;
 }) {
-  if (!info) {
-    // alpha builds are not persisted server-side (no recordResult ever arrives) —
-    // don't leave a signed-in player spinning on "Saving…"
-    if (appChannel() === 'alpha') {
-      return <p className="resx-standing">Not saved on this test build.</p>;
-    }
-    if (signedIn) return <p className="resx-standing">Saving your run…</p>;
-    // ⚠️ A BUTTON, not a sentence with an arrow stuck on the end. This was a `<p>` reading
-    // "… see your rank →", which promises an affordance the markup did not have: a signed-out
-    // player could read the offer and had no way at all to take it from this screen. The
-     return onSignIn ? (
-      <div className="resx-standing">
-        <button className="ds-linkbtn results-report" onClick={onSignIn}>
+  const offer = !info && !signedIn && onSignIn && appChannel() !== 'alpha';
+  return (
+    <div className="rv-standing">
+      {info ? (
+        <>
+          <span>
+            {info.mode === 'duo' ? 'Duo' : 'Solo'} {prettyDrivetrain(info.drivetrain)}
+          </span>
+          <span>
+            #{info.rank} of {info.total}
+          </span>
+        </>
+      ) : offer ? (
+        // ⚠️ A BUTTON, not a sentence with an arrow stuck on the end: a signed-out player could read
+        // the offer and had no way at all to take it from this screen
+        <button className="ds-linkbtn" onClick={onSignIn}>
           Sign in to save this run
         </button>
-      </div>
-    ) : (
-      <p className="resx-standing">Sign in next time to save a run to the leaderboard.</p>
-    );
-  }
-  return (
-    <p className="resx-standing">
-      <span>
-        {info.mode === 'duo' ? 'Duo' : 'Solo'} {prettyDrivetrain(info.drivetrain)}
-      </span>
-      {(info.isWR || info.isPB) && (
-        <span>
-          #{info.rank} of {info.total}
-        </span>
+      ) : appChannel() === 'alpha' ? (
+        // alpha builds are not persisted server-side (no recordResult ever arrives) —
+        // don't leave a signed-in player spinning on "Saving…"
+        'Not saved on this test build.'
+      ) : signedIn ? (
+        'Saving your run…'
+      ) : (
+        'Sign in next time to save a run to the leaderboard.'
       )}
-    </p>
+    </div>
   );
 }
