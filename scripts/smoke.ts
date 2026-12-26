@@ -20388,6 +20388,52 @@ const recordDrive: CommandSource = (tick) => {
     home.includes('Sign in to see your') && home.includes("wrapped.entry === 'preview'"));
 }
 
+/** THE WINTER DECOR (docs/area/ui.md, "WINTER DECOR"): the switch, the card, and that no rule applies without `data-winter`. */
+{
+  const html = readFileSync('index.html', 'utf8');
+  const at = html.indexOf('/* ── THE WINTER DECOR');
+  const boot = html.slice(at, html.indexOf('/* ── END WINTER ── */'));
+  const sheet = readFileSync('src/ui/winter.css', 'utf8');
+  const ui = readFileSync('src/ui/Winter.tsx', 'utf8');
+  const kit = readFileSync('src/ui/winterKit.ts', 'utf8');
+  const app = readFileSync('src/ui/App.tsx', 'utf8');
+  /** every rule's selector, without comments, artwork, @media wrappers and keyframe steps */
+  const selectors = (css: string): string[] =>
+    [...css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\([^)]*\)/g, 'url()').replace(/@keyframes [\w-]+ \{(?:[^{}]*\{[^{}]*\})*\s*\}/g, '')
+      .matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter((x) => !x.startsWith('@'));
+  const loose = [...selectors(boot), ...selectors(sheet)].filter((x) => !x.startsWith(':root[data-winter]'));
+  check('winter decor: every rule is under [data-winter] (but the one that hides it), and data-winter alone turns it on',
+    at > 0 && selectors(sheet).length > 10 && loose.length === 1 && /^\.wx,\s*\.wx-cap$/.test(loose[0]), loose.join(' | '));
+  const block = (css: string, sel: string): string => css.slice(css.indexOf(sel + ' {'), css.indexOf('}', css.indexOf(sel + ' {')));
+  check('winter decor: the scene and the lights take no pointer, and readers skip them',
+    block(boot, ':root[data-winter] .wx').includes('pointer-events: none') && block(boot, ':root[data-winter] .wx-wire').includes('pointer-events: none') &&
+      /<div class="wx" aria-hidden="true">/.test(html) && (ui.match(/aria-hidden="true"/g) ?? []).length === 2);
+  const still = boot.slice(boot.indexOf('prefers-reduced-motion'));
+  check('winter decor: with reduced motion nothing falls and nothing glows on and off',
+    /\.wx i,\s*:root\[data-winter\] \.wx-wire b \{\s*animation: none;/.test(still) && /reduced-motion: reduce\)[\s\S]*wx-card \{\s*animation: none;/.test(sheet));
+  check('winter decor: only transform, translate and opacity are animated',
+    [...boot.matchAll(/@keyframes [\w-]+ \{((?:[^{}]*\{[^{}]*\})*)/g)].every((m) => [...m[1].matchAll(/([\w-]+):/g)].every((d) => ['transform', 'translate', 'opacity'].includes(d[1]))));
+  const markup = (x: string): string => x.replace(/className=/g, 'class=').replace(/ aria-hidden="true"/g, '').replace(/<(i|b) \/>/g, '<$1></$1>').replace(/\s+/g, '').replace(/\{!\([^)]*\)&&/g, '');
+  check('winter decor: the boot screen and the app draw the same scene',
+    ['<i></i><i></i><divclass="wx-drift"', '<b></b><b></b><b></b>'].every((x) => markup(html).includes(x) && markup(ui).includes(x)));
+  // a tile narrower than the window shows the same group of flakes side by side; the first layer is dust
+  const tiles = [...block(boot, ':root[data-winter] .wx').matchAll(/<svg xmlns='[^']+' width='(\d+)' height='(\d+)'/g)].slice(0, 4).map((m) => [Number(m[1]), Number(m[2])]);
+  check('winter decor: the snow never repeats inside a 1920x1080 window (its dust aside), and no two layers share a tile size',
+    tiles.length === 4 && tiles.slice(1).every(([w, h]) => w > 1920 && h > 1080) && new Set(tiles.flat()).size === 8, tiles.join(' | '));
+  check('winter decor: over the menu stage there is no drift, and the lights are on Home alone (Play has caps on its panels)',
+    ui.includes("{!(menu && ground === 'stage') && <div className=\"wx-drift\" />}") && app.includes("decor={winter && screen === 'home' ?") && /\.ds-setup-picker, \.ds-play-modes[^{]*::before \{/.test(sheet));
+  check('winter decor: its chunk is lazy and optional, and nothing imports it statically',
+    kit.includes("loadOptionalChunk('Winter', () => import('./Winter'))") && !/^import (?!type).*'\.\/Winter'/m.test(app + kit + readFileSync('src/ui/GameView.tsx', 'utf8')));
+  check('winter decor: Configure has the switch, in season only, and it writes through setWinter',
+    /\{winterSeason\(\) && <ToggleRow label="Winter decorations" value=\{winter\} onPick=\{setWinter\} \/>\}/.test(readFileSync('src/ui/AudioSection.tsx', 'utf8')));
+  check('winter decor: the first-visit card has both answers, each written through setWinter, and Escape keeps the decor',
+    ui.includes('onClick={() => setWinter(false)}') && ui.includes('onClick={() => setWinter(true)}') && ui.includes('useEscape(() => setWinter(true))') && ui.includes('aria-modal="false"'));
+  check('winter decor: the card shows only while unanswered, and a visit that owes it holds the Wrapped invitation back',
+    kit.includes('winterSeason() && winterChoice() === null') && app.includes('wrappedUi.invite && !winterFirst') && app.includes("useQuiet(screen === 'home' && winterAsk"));
+  check('winter decor: the snow cap on the mark never reaches the Wrapped cards, which copy the mark into an image',
+    !/<Logo[^>]*\bcap\b/.test(readFileSync('src/ui/wrapped/Wrapped.tsx', 'utf8') + readFileSync('src/ui/wrapped/cards.tsx', 'utf8')));
+}
+
 /** THE BREADCRUMB TRAIL (`src/ui/crumbs.ts`): what the app bar shows is also where "up" goes. */
 {
   const { crumbsFor, parentOf } = await import('../src/ui/crumbs');

@@ -84,6 +84,7 @@ export function AppShell({
   page,
   scrollPage,
   popup,
+  decor,
 }: {
   onNav: (n: ShellNav) => void;
   right?: ReactNode;
@@ -140,6 +141,8 @@ export function AppShell({
   /** the Play popup that is up (`POPUPS` in App), if any: with `page` and `scrollPage` it is what
    *  clears a failed page, since a popup changes the content and neither of those */
   popup?: string;
+  /** the winter lights over Home (`Winter.tsx`): fixed, behind the bar and the page's content */
+  decor?: ReactNode;
 }) {
   const lanOn = useLanEnabled();
   const presence = usePresence();
@@ -209,9 +212,10 @@ export function AppShell({
       ref={appRef}
       className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${arrive ? ' ds-arrive' : ''}`}
     >
+      {decor}
       <header className="ds-bar">
         <button className="ds-mark" onClick={() => onNav('home')} aria-label={`${APP_NAME} home`}>
-          <Logo size={24} />
+          <Logo size={24} cap />
           {APP_NAME}
         </button>
         {/* WHICH SEASON IS LOADED, on every shell screen (owner, 2026-09-22: "the UI does not show

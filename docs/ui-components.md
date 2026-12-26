@@ -838,7 +838,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:409 | 431 |
+| `.ds-btn` | src/ui/importer.css:409 | 433 |
 
 ## `ds-checkline` — 1
 

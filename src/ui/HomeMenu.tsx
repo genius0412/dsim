@@ -238,7 +238,7 @@ export function HomeMenu({
         </button>
       )}
       <h1 className="ds-home-title">
-        {stage && <Logo size={52} />}
+        {stage && <Logo size={52} cap />}
         {APP_NAME}
       </h1>
 

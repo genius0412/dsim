@@ -409,7 +409,8 @@ for (const f of css) {
 // ── 6b. shell rules live in shell.css ────────────────────────────────────────
 // styles.css is the in-match sheet (tutorial.css owns its surface). A `.ds-*` rule
 // anywhere else is a shell rule in the wrong file, where a grep of shell.css never finds it.
-for (const f of css.filter((x) => !/shell\.css$/.test(x))) {
+// winter.css is not read here: it dresses shell elements for two months, lazily, all under `[data-winter]`.
+for (const f of css.filter((x) => !/(shell|winter)\.css$/.test(x))) {
   read(f).forEach((l, i) => {
     // `.ds-import*` is the robot importer's own sheet (importer.css), lazy with its editor, the way
     // tutorial.css owns `.ds-tut*` and competitions.css owns `.ds-comp*` (lazy with its pages)
