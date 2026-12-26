@@ -1249,7 +1249,11 @@ export function saveEngineState(world: World, keepFrom: number): void {
   let saved = SAVED.get(e);
   if (!saved) SAVED.set(e, (saved = new Map()));
   for (const t of saved.keys()) if (t < keepFrom) saved.delete(t);
-  saved.set(world.tick, {
+  saved.set(world.tick, captureEngine(e, world));
+}
+
+function captureEngine(e: Engine3d, world: World): SavedEngine {
+  return {
     bytes: e.world3d.takeSnapshot(),
     robots: [...e.robots].map(([id, b]) => [id, b.handle]),
     elements: [...e.elements].map(([id, b]) => [id, b.handle]),
@@ -1276,7 +1280,38 @@ export function saveEngineState(world: World, keepFrom: number): void {
           blue: { angle: world.biobuzz.hives.blue.angle, angVel: world.biobuzz.hives.blue.angVel },
         }
       : null,
-  });
+  };
+}
+
+/** everything `keepEngine` holds of an engine: the netcode's save and the two fields it leaves live */
+export interface KeptEngine {
+  saved: SavedEngine;
+  asleep: number[];
+  containmentFixes: number;
+}
+
+/**
+ * A REPLAY'S SAVED POINT (`ReplayPlayer`'s keyframes): `world`'s engine as it stands, to be seated any
+ * number of times with `seatEngine` under an EXACT copy of the same world. Unlike `rewindEngineTo` nothing
+ * is compared, because nothing was rounded on a wire. Null when the world has no engine yet (tick 0).
+ */
+export function keepEngine(world: World): KeptEngine | null {
+  const e = ENGINES.get(world);
+  return e ? { saved: captureEngine(e, world), asleep: [...e.asleepAtReadback], containmentFixes: e.containmentFixes } : null;
+}
+
+/** move `from`'s engine under `to`, as it was when `kept` was taken; with nothing kept, `to` builds its own */
+export function seatEngine(from: World, to: World, kept: KeptEngine | null): void {
+  if (!kept) return disposeEngineFor(from);
+  const e = engineFor(from);
+  ENGINES.delete(from);
+  ENGINES.set(to, e);
+  // a copy: the engine writes to these maps as it steps, and the same point can be seated again
+  const { bytes, ...rest } = kept.saved;
+  restoreSaved(e, { bytes, ...structuredClone(rest) });
+  e.asleepAtReadback = new Set(kept.asleep);
+  e.containmentFixes = kept.containmentFixes;
+  e.lastTick = to.tick;
 }
 
 /** within the wire's rounding; an absent field reads 0, as the sync reads it */

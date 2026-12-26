@@ -27695,6 +27695,27 @@ const dumperSetup = (): RobotSetup => {
     'replay log: a re-built player reproduces the same log, so seeking cannot duplicate it',
     JSON.stringify(p1.log) === JSON.stringify(p2.log),
   );
+
+  // `seekTo` LANDS ON THE STATE A RUN FROM THE START REACHES, and gets there from a saved point. The 3D
+  // half of this is in `smoke-biobuzz/bodyHeight.ts`, beside the other replay checks.
+  for (const game of ['decode', 'chain'] as const) {
+    const s = { ...setup, spec: coerceSpec({ ...DEFAULT_SPEC }, DEFAULT_SPEC, game) };
+    const r = runRecordMatch(0x9003, [s], drive, { stopTick: 900, game }).replay;
+    const state = (p: ReplayPlayer): string => JSON.stringify([p.world, p.log]);
+    const at = (t: number): string => {
+      const p = new ReplayPlayer(r);
+      while (p.world.tick < t) p.stepOnce();
+      return state(p);
+    };
+    const p = new ReplayPlayer(r, true);
+    p.seekTo(900);
+    const stepOnce = p.stepOnce.bind(p);
+    let steps = 0;
+    p.stepOnce = () => (steps++, stepOnce());
+    const off = [890, 590, 61, 900, 0, 590].filter((t) => (p.seekTo(t), p.world.tick !== t || state(p) !== at(t)));
+    check(`replay seek (${game}): every jump, back, ahead and twice to one tick, is the state a run from the start reaches`, off.length === 0, `off at ${off}`);
+    check(`replay seek (${game}): ...without starting over`, steps < 6 * 60, `${steps} ticks stepped for six jumps`);
+  }
 }
 
 /* ---- the replay viewer shows penalties to EVERYONE --------------------------

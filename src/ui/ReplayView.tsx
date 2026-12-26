@@ -383,7 +383,7 @@ export function ReplayView({
       ensurePhysics(r).then(
         () => {
           if (dead) return;
-          replacePlayer(new ReplayPlayer(r));
+          replacePlayer(new ReplayPlayer(r, true));
           renderer.current = new Renderer();
           setTotal(Math.max(1, r.ticks));
           setTick(0);
@@ -735,7 +735,7 @@ export function ReplayView({
       if (el?.tagName === 'INPUT' && !el.classList.contains('ds-replay-seek')) return;
       const p = player.current;
       if (!p) return;
-      // a held key auto-repeats: Space would flicker play/pause, and every ← re-steps from tick 0
+      // a held key auto-repeats: Space would flicker play/pause, and every ← re-steps a second or more
       if (e.repeat) return;
       if (e.key === ' ') {
         if (el?.closest('button, a')) return;
@@ -800,8 +800,7 @@ export function ReplayView({
    *
    * A `'3d'` replay's world is solved in a Rapier world that lives in wasm linear memory, and
    * only `disposePhysics3dFor` returns it — the `WeakMap` holding it cannot (see
-   * `disposeEngineFor`). Every backward scrub, "play again" and restart used to build a fresh
-   * player and drop the old one, leaking a whole 3D world each time for the life of the tab.
+   * `disposeEngineFor`). A seek or a restart keeps the player (`seekTo` moves its one engine along).
    * A no-op for a 2D replay, and before the 3D chunk has ever loaded.
    */
   const replacePlayer = (next: ReplayPlayer | null): void => {
@@ -823,10 +822,7 @@ export function ReplayView({
     penaltyCues.current.frame(fed, replayPins(p), performance.now());
   };
   const rebuild = (): void => {
-    if (!replay.current) return;
-    scrubTo.current = null;
-    replacePlayer(new ReplayPlayer(replay.current));
-    sync();
+    seek(0);
   };
   /** run it out to the recorded end — how a moderator gets the FINAL score the misscore claim
    *  is about, and what the seek bar's right edge does anyway */
@@ -838,14 +834,10 @@ export function ReplayView({
   };
   const seek = (target: number): void => {
     scrubTo.current = null;
-    const r = replay.current;
-    if (!r) return;
-    let p = player.current!;
-    if (target < p.world.tick) {
-      p = new ReplayPlayer(r);
-      replacePlayer(p);
-    }
-    while (p.world.tick < target && !p.done) p.stepOnce();
+    const p = player.current;
+    if (!p) return;
+    p.seekTo(target);
+    penaltyCues.current.reset();
     // a SEEK is silent: everything it stepped over is marked heard, and a pin it landed inside
     // is latched without a cue
     cueSeen.current = p.log.length;

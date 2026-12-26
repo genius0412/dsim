@@ -1456,7 +1456,7 @@ The decisions are pure functions checked in smoke.
   `.ds-replay-stage`, which keeps its place in the tree, so turning the phone keeps the player, the canvases and a
   save under way; anything new goes beside the stage, never around it. The stage's size never depends on what is
   under it. The sheet's cameras are Match view's (`matchViews`) and set the device's own Camera; the video is saved
-  in the view on screen. The viewer is a lazy chunk (`App.tsx`). Going back 5 s re-simulates from the start, like any backward seek.
+  in the view on screen. The viewer is a lazy chunk (`App.tsx`). A seek goes from a saved point (`ReplayPlayer.seekTo`, netcode.md).
   HELD SIDEWAYS (`wide`, `.ph-vid`) it is a video player: the field over the whole screen, the score always at the
   left, and a tap for the controls, which go away `HIDE_AFTER_MS` after the last touch while it plays. `stay` lists
   what keeps them up. Hidden controls are see-through, never removed, so a keyboard or a screen reader still reaches
