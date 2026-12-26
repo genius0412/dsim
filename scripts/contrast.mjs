@@ -367,6 +367,11 @@ const hudPairs = (t) => {
     ['.game-loading-bar track edge (1.4.11)', t('--ds-on-field-dim'), t('--ds-stage-bg'), NON_TEXT],
     // the WINNER tag: a fixed light fill with dark ink on the alliance fill
     ['Results .resx-tag ink', t('--ds-stage-bg'), t('--ds-on-field'), AA],
+    // the SCORE REVEAL (reveal.css): on-field ink straight on the two alliance panels, on the scrim over
+    // the dark arena (its stage colour stands in for it) and on its Skip cap
+    ['Score reveal on the red panel', t('--ds-on-field'), t('--ds-red-chip'), AA],
+    ['Score reveal on the blue panel', t('--ds-on-field'), t('--ds-blue-chip'), AA],
+    ['Score reveal lines on the arena', t('--ds-on-field'), t('--ds-stage-bg'), AA],
     // the season/act REVEAL (.ann-cinema) stands on the same stage; its keycap is the season's
     // own fill with that fill's ink, and it must read against the stage it sits on (1.4.11)
     ['.ann-cinema-btn (season) ink', t('--ds-gold-ink'), t('--ds-gold'), AA],
@@ -431,7 +436,7 @@ const serverPairs = (t) => {
     // on the results roster's alliance halves every badge wears an --ds-on-field ring
     ['Badge ring on the red roster half (1.4.11)', t('--ds-on-field'), t('--ds-red-chip'), NON_TEXT],
     ['Badge ring on the blue roster half (1.4.11)', t('--ds-on-field'), t('--ds-blue-chip'), NON_TEXT],
-    // .resx-tag.gold, the WORLD RECORD tag, is the podium gold
+    // .resx-tag.gold, the WORLD RECORD tag, is the podium gold, and so is the reveal's panel for one
     ['Results WORLD RECORD tag', t('--ds-podium-ink'), t('--ds-podium-gold'), AA],
     // The AWARD VIOLET (0045). Like gold it does NOT invert, so one pair covers both themes.
     // Its ink is the record ribbon's crown now (the hexagon's rank numeral went with titles,

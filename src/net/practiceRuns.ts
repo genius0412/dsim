@@ -23,7 +23,7 @@ import { replayStaysLocal } from './unranked';
  * index is small enough to rewrite on every change.
  */
 
-import { PRACTICE_RUNS_KEY as KEY } from '../storageKeys';
+import { PRACTICE_BEST_KEY, PRACTICE_RUNS_KEY as KEY } from '../storageKeys';
 const bodyKey = (id: string): string => `${KEY}.${id}`;
 
 /**
@@ -130,6 +130,34 @@ export function deletePracticeRun(id: string): void {
 }
 
 /**
+ * YOUR BEST SOLO PRACTICE SCORE of each kind: game, field physics, run length, and the sim and balance it was
+ * scored under (scores from two sims are not comparable, the rule `src/ui/pace/resolve.ts` picks a pace by).
+ * The list above keeps ten runs, so its best is not a personal best; this mark outlives it.
+ */
+const bestBefore = new WeakMap<Replay, number>();
+
+/** raise the mark to this run, remembering what it stood at; a run with other robots in it is no solo score */
+function markBest(replay: Replay, m: PracticeRunMeta): void {
+  if (m.others || m.imported) return;
+  const kind = (x: PracticeRunMeta): string => [x.game, x.physics, x.runLength, x.sim, x.balanceVersion].join();
+  const key = kind(m);
+  try {
+    const marks = (JSON.parse(localStorage.getItem(PRACTICE_BEST_KEY) ?? 'null') ?? {}) as Record<string, number>;
+    // the list seeds the mark, for the runs from before there was one
+    const seen = readIndex().filter((x) => kind(x) === key && !x.others && !x.imported).map((x) => x.score);
+    const before = Math.max(marks[key] ?? -1, ...seen);
+    if (before >= 0) bestBefore.set(replay, before);
+    marks[key] = Math.max(before, m.score);
+    localStorage.setItem(PRACTICE_BEST_KEY, JSON.stringify(marks));
+  } catch {
+    /* no storage or a broken mark: a best is not claimed */
+  }
+}
+
+/** the best before this run, once it has been saved; null when it was the first of its kind */
+export const practiceBestBefore = (replay: Replay): number | null => bestBefore.get(replay) ?? null;
+
+/**
  * Keep a finished run on this device, evicting the oldest past `MAX_LOCAL_RUNS`.
  *
  * Returns the metadata (so the caller can upload it) or null when nothing could be stored —
@@ -158,6 +186,9 @@ export function savePracticeRun(replay: Replay, result: ReplayResult): PracticeR
     others: Math.max(0, replay.setups.length - 1),
     ...(replayStaysLocal(replay) ? { imported: true as const } : {}),
   };
+
+  // before the list is cut: the oldest run may be the best one
+  markBest(replay, meta);
 
   const body = JSON.stringify(replay);
   let index = readIndex().sort((a, b) => b.at - a.at);

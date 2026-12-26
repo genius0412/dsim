@@ -22,13 +22,24 @@ const arg = (k, d) => {
 const PORT = arg('port', '');
 const SHOTS = arg('shots', '');
 const VERBOSE = process.argv.includes('--verbose');
-/** a case is the fixture's own query; `&wait=1` boards are checked waiting, then again once the score lands */
+/** a case is the fixture's own query. These open on the SHEET; the reveal has its own cases below. */
 const CASES = [
   'bbVersus', 'bbSolo', 'decodeVersus', 'decodeSolo', 'chainVersus',
   'bbVersus&ranked=1', 'decodeVersus&ranked=1', 'bbVersus&ranked=1&two=1&long=1', 'decodeVersus&ranked=1&two=1',
   'bbVersus&tie=1', 'decodeVersus&void=1', 'bbRecord&standing=wr', 'decodeRecord&standing=anon', 'chainRecord&standing=rank',
-  'decodeVersus&ranked=1&wait=1', 'bbRecord&wait=1',
+  'decodeVersus&ranked=1&lost=1',
 ];
+/** THE REVEAL, at a laptop and a phone both ways up. Each is played whole, then skipped from every phase. */
+const REVEALS = [
+  'bbVersus&ranked=1&own=blue&return=28&vote=1', 'bbVersus&ranked=1&close=1&two=1&long=1&late=1500', 'decodeVersus&tie=1', 'decodeVersus&void=1&ranked=1',
+  'chainVersus', 'bbVersus&own=none&ranked=1', 'bbSolo', 'bbSolo&beaten=1', 'decodeRecord&standing=wr&late=1200', 'bbRecord&standing=pending&two=1',
+];
+const REVEAL_SIZES = [[1366, 768], [390, 844], [844, 390]];
+/** ms into the reveal: the panels, the lines, the verdict, the travel */
+const SKIP_AT = { versus: [150, 1900, 4300, 6050], brisk: [150, 1300, 2500, 3500], single: [100, 700, 1700, 2500] };
+/** the longest a reveal may run, and a solo one, from the score landing to the live sheet */
+const REVEAL_MAX_MS = 7600;
+const SINGLE_MAX_MS = 5300;
 const THEMES = ['light', 'dark'];
 /** [width, height]. 1366x625 and 1280x600 are a laptop's browser, 390x844 and 844x390 a phone, and
  *  the 1180/820 ones an iPad as Safari gives it. */
@@ -39,6 +50,8 @@ const SIZES = [
 const pick = (all, list, key) => (list ? all.filter((x) => list.split(',').includes(key(x))) : all);
 const cases = pick(CASES, arg('cases', ''), (c) => c);
 const themes = pick(THEMES, arg('themes', ''), (t) => t);
+const reveals = pick(REVEALS, arg('cases', ''), (c) => c);
+const revealSizes = pick(REVEAL_SIZES, arg('sizes', ''), ([w, h]) => `${w}x${h}`);
 const sizes = pick(SIZES, arg('sizes', ''), ([w, h]) => `${w}x${h}`);
 
 app.disableHardwareAcceleration();
@@ -46,9 +59,9 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('mute-audio');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => {
-  console.log('resultsaudit: WATCHDOG — gave up after 10 minutes');
+  console.log('resultsaudit: WATCHDOG — gave up after 25 minutes');
   app.exit(2);
-}, 600000);
+}, 1500000);
 
 /** in the page: every check, against the board as it is laid out right now. Returns failures. */
 const CHECK = `(() => {
@@ -65,6 +78,7 @@ const CHECK = `(() => {
 
   // EVERY ACTION IS ON SCREEN AND TAPPABLE: inside the window, and the topmost thing at its centre
   const shown = [...document.querySelectorAll('.resx-foot button')].filter((e) => getComputedStyle(e).visibility === 'visible');
+  if (stage.dataset.phase !== 'sheet') fail('mount', 'the sheet is not live');
   if (!shown.some((e) => e.textContent.trim() === 'MENU')) fail('reachable', 'no MENU on the screen');
   for (const el of shown) {
     const b = box(el);
@@ -121,7 +135,7 @@ const CHECK = `(() => {
   return fails;
 })()`;
 
-/** where everything on the sheet is: the same before and after the score lands (`steady`) */
+/** where everything on the sheet is: the same behind the reveal and after it (`steady`) */
 const BOXES = `Object.fromEntries(['.resx-eyebrow', '.resx-board', '.resx-half', '.resx-total-num', '.resx-roster', '.resx-detail', '.resx-breakdown tfoot', '.resx-foot', '.resx-foot button'].map((s) => {
   const b = document.querySelector(s).getBoundingClientRect();
   return [s, [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 2) / 2).join(',')];
@@ -172,7 +186,6 @@ app.whenReady().then(async () => {
   let failures = 0;
   let checked = 0;
   for (const c of cases) {
-    const waiting = c.includes('&wait=1');
     const ranked = c.includes('&ranked=1');
     for (const theme of themes) {
       size(sizes[0][0], sizes[0][1]);
@@ -185,12 +198,11 @@ app.whenReady().then(async () => {
           await sleep(1500);
         }
       }
-      // skip the reveal (a stage click is the player's own skip), then let the entrances finish.
+      // no `&reveal=1`: the results open on the sheet, as they do in a match whose reveal never loaded.
       // The first load on a cold server transforms the whole module graph, so it gets a minute.
       const t0 = Date.now();
       while (Date.now() - t0 < 60000 && !(await js(`!!document.querySelector('.resx-stage')`))) await sleep(150);
-      await js(`document.querySelector('.resx-stage') && document.querySelector('.resx-stage').click()`);
-      const ready = waiting ? '.resx-stage' : '.resx-actions.in';
+      const ready = '.resx-stage[data-phase=sheet]';
       for (let i = 0; i < 80 && !(await js(`!!document.querySelector('${ready}')`)); i++) await sleep(100);
       if (!(await js(`!!document.querySelector('${ready}')`))) {
         console.log(`FAIL ${c} ${theme}  mount: the results screen did not reach its actions row in ${Math.round((Date.now() - t0) / 1000)}s`);
@@ -202,16 +214,14 @@ app.whenReady().then(async () => {
         Promise.all(document.getAnimations().filter((a) => a.effect && a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => 0))),
         new Promise((r) => setTimeout(r, 3000)),
       ]).then(() => document.fonts.ready).then(() => 1)`);
-      const before = new Map();
       for (const [w, h] of sizes) {
         size(w, h);
         await settle();
         const fails = await js(CHECK);
-        if (waiting) before.set(`${w}x${h}`, await js(BOXES));
         checked++;
         // A FINGER, not a mouse: every action in the row is tapped with touch events through the
         // debugger and must register a press (Safari on an iPad sends exactly this)
-        if (ranked && !waiting) {
+        if (ranked && !c.includes('&lost=1')) {
           const dbg = win.webContents.debugger;
           if (!dbg.isAttached()) dbg.attach('1.3');
           await dbg.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
@@ -231,29 +241,160 @@ app.whenReady().then(async () => {
         failures += fails.length;
         if (SHOTS) fs.writeFileSync(path.join(SHOTS, `${c.replace(/[&=]/g, '_')}.${theme}.${w}x${h}.png`), (await win.webContents.capturePage()).toPNG());
       }
-      // STEADY: the score lands on the screen that waited for it, and nothing on the sheet moves
-      if (waiting) {
-        await js(`window.__finish()`);
-        await sleep(100);
-        await js(`document.querySelector('.resx-stage').click()`);
-        for (const [w, h] of sizes) {
-          size(w, h);
-          await settle();
-          const then = before.get(`${w}x${h}`);
-          const now = await js(BOXES);
-          for (const k of Object.keys(now))
-            if (now[k] !== then[k]) {
-              console.log(`FAIL ${c} ${theme} ${w}x${h}  steady: ${k} moved when the score landed, ${then[k]} to ${now[k]}`);
-              failures++;
-            }
-        }
+    }
+  }
+
+  // ================================================================ THE REVEAL
+  const dbg = win.webContents.debugger;
+  if (!dbg.isAttached()) dbg.attach('1.3');
+  const mouse = async (x, y) => {
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await dbg.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  };
+  const key = (type, k, code, vk, autoRepeat = false) =>
+    dbg.sendCommand('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, autoRepeat, ...(k === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) });
+  const until = async (expr, ms) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      if (await js(`!!(${expr})`)) return true;
+      await sleep(30);
+    }
+    return false;
+  };
+  /** a page waiting on the settling field, with a pad plugged in that nobody is touching */
+  const settling = async (c, w, h) => {
+    size(w, h);
+    await win.loadURL(`http://localhost:${PORT}/scripts/results-fixture/index.html?case=${c}&reveal=1&wait=1`);
+    if (!(await until(`document.querySelector('.resx-settling')`, 60000))) return false;
+    // in a match the HUD has had both faces up for minutes
+    await js(`Promise.all([...document.fonts].map((f) => f.load())).then(() => {
+      window.__pad = { index: 0, id: 'pad', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+      navigator.getGamepads = () => [window.__pad];
+      return 1;
+    })`);
+    return true;
+  };
+  const SHEET = `document.querySelector('.resx-stage[data-phase=sheet]')`;
+  for (const c of reveals) {
+    const single = !/Versus/.test(c);
+    for (const [w, h] of revealSizes) {
+      const fails = [];
+      const fail = (check, detail) => fails.push(`${check}: ${detail}`);
+      if (!(await settling(c, w, h))) {
+        console.log(`FAIL reveal ${c} ${w}x${h}  mount: no settling line`);
+        failures++;
+        continue;
       }
+      checked++;
+      // the field settles IN VIEW, and nothing of the results is over it
+      if (await js(`!!document.querySelector('.resx-stage') || getComputedStyle(document.querySelector('.resx-settling')).pointerEvents !== 'none'`))
+        fail('settling', 'the results are over the field before the score is final');
+
+      // PLAYED WHOLE: it ends on the sheet, in time, with every panel and number on its own place
+      await js(`window.__finish()`);
+      if (!(await until(`document.querySelector('.rv')`, 1000))) fail('reveal', 'it did not play');
+      const behind = await js(BOXES);
+      if (!(await js(`document.querySelector('.resx-sheet').hasAttribute('inert')`))) fail('reveal', 'the sheet behind it can be pressed');
+      const out = new Set();
+      while (await js(`!${SHEET} && performance.now() - window.__shownAt < 12000`)) {
+        // nothing shown runs off the window, at any moment of it
+        for (const o of await js(`[...document.querySelectorAll('.rv-word, .rv-num, .rv-line, .rv-seat, .rv-final, .rv-rating, .rv-gain, .rv-corner')].filter((e) => {
+          const b = e.getBoundingClientRect();
+          return e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.textContent && (b.left < -2 || b.right > innerWidth + 2 || b.top < -2 || b.bottom > innerHeight + 2);
+        }).map((e) => e.className)`)) out.add(o);
+        await sleep(90);
+      }
+      for (const o of out) fail('fits', `.${o} ran off the window`);
+      const took = await js(`Math.round(window.__sheetAt - window.__shownAt)`);
+      const max = single ? SINGLE_MAX_MS : REVEAL_MAX_MS;
+      if (!(took <= max)) fail('length', `${took} ms, over ${max}`);
+      const off = await js(`window.__landing`);
+      if (!(off >= 0 && off <= 1.5)) fail('landing', `it came to rest ${off} px off the sheet`);
+      if (VERBOSE) console.log(`reveal ${c} ${w}x${h}: ${took} ms, ${off.toFixed(2)} px off`);
+      if (!(await until(`!document.querySelector('.rv')`, 1200))) fail('reveal', 'it is still on the page after the sheet went live');
+      await sleep(c.includes('late=') ? 300 : 0);
+      const after = await js(BOXES);
+      for (const k of Object.keys(after)) if (after[k] !== behind[k]) fail('steady', `${k} moved, ${behind[k]} to ${after[k]}`);
+      const focus = await js(`document.activeElement.textContent`);
+      if (!(await js(`document.activeElement.matches('.resx-actions button.primary, .resx-actions button')`))) fail('focus', `on "${focus}", not the next action`);
+      if (!(await js(`document.querySelector('.resx-stage > .ds-sr').textContent`))) fail('announce', 'the result was never said');
+      if ((await js(`window.__covers.join()`)) !== 'reveal,sheet') fail('field', await js(`window.__covers.join()`));
+
+      // ONCE: the same match's results opened again are the sheet
+      await js(`window.__reopen()`);
+      await sleep(200);
+      if (await js(`!!document.querySelector('.rv') || !${SHEET}`)) fail('once', 'it played again on coming back');
+
+      // SKIPPED, from each phase, each way there is: the press lands the sheet and does nothing else.
+      // The pointer aims where the primary action is about to be.
+      const ways = ['mouse', 'Enter', 'KeyR', 'pad'];
+      for (const [i, at] of SKIP_AT[single ? 'single' : /ranked|return/.test(c) ? 'versus' : 'brisk'].entries()) {
+        const way = ways[(i + reveals.indexOf(c)) % ways.length];
+        const say = `at ${at} ms by ${way}`;
+        if (!(await settling(c, w, h))) break;
+        await js(`window.__finish()`);
+        await until(`performance.now() - window.__shownAt > ${at}`, 9000);
+        if (!(await js(`!!document.querySelector('.rv') && !${SHEET}`))) {
+          fail('skip', `${say}: it was over already`);
+          continue;
+        }
+        const [x, y] = await js(`(() => { const b = (document.querySelector('.resx-actions .primary') || document.querySelector('.resx-actions button')).getBoundingClientRect(); return [(b.left + b.right) / 2, (b.top + b.bottom) / 2]; })()`);
+        if (way === 'mouse') await mouse(x, y);
+        else if (way === 'pad') await js(`window.__pad.buttons[9] = { pressed: true, value: 1 }; 1`);
+        else {
+          const [k, vk] = way === 'Enter' ? ['Enter', 13] : ['r', 82];
+          await key('keyDown', k, way, vk);
+          for (let r = 0; r < 3; r++) await key('keyDown', k, way, vk, true);
+          await until(SHEET, 400);
+          for (let r = 0; r < 3; r++) await key('keyDown', k, way, vk, true);
+          await key('keyUp', k, way, vk);
+        }
+        if (!(await until(SHEET, 400))) fail('skip', `${say}: the sheet is not live`);
+        await sleep(350);
+        const [taps, keys, up] = await js(`[window.__taps || 0, window.__keys, !!document.querySelector('.rv')]`);
+        if (taps) fail('skip', `${say}: the press also pressed something under it`);
+        if (keys) fail('skip', `${say}: the key also reached the game`);
+        if (up) fail('skip', `${say}: it is still on the page`);
+        // ...and the next press is an ordinary one
+        await mouse(x, y);
+        await sleep(60);
+        if (!(await js(`window.__taps || document.querySelector('.resx-actions .on')`)) && !c.includes('Record&standing=pending')) fail('skip', `${say}: the next press did nothing`);
+      }
+
+      // WHAT IS ON A CLOCK IS NOT HIDDEN: said over the reveal, and a room about to go back has no reveal
+      if (c.includes('return=')) {
+        await settling(c, w, h);
+        await js(`window.__finish()`);
+        await sleep(1300);
+        const corner = await js(`document.querySelector('.rv-corner') ? document.querySelector('.rv-corner').textContent : ''`);
+        if (!/Back to the room in \d+ s/.test(corner) || !/REMATCH 1\/\d/.test(corner)) fail('timed', `the reveal hides it: "${corner}"`);
+        await settling(c.replace(/return=\d+/, 'return=8'), w, h);
+        await js(`window.__finish()`);
+        await sleep(200);
+        if (!(await js(`!!${SHEET} && !document.querySelector('.rv')`))) fail('timed', 'a reveal played with the room 8 s from closing');
+      }
+
+      // REDUCED MOTION: the same facts on one still card, and nothing travels
+      await dbg.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await settling(c, w, h);
+      await js(`window.__finish()`);
+      await until(`document.querySelector('.rv')`, 1000);
+      const moving = await js(`document.getAnimations().filter((a) => a.effect && a.effect.target && a.effect.target.closest('.rv') && a.effect.getComputedTiming().duration > 1 && a.effect.getKeyframes().some((k) => k.transform && k.transform !== 'none')).length`);
+      if (moving) fail('reduced-motion', `${moving} things still travel`);
+      const facts = await js(`[...document.querySelectorAll('.rv-num')].map((e) => e.textContent).sort().join()`);
+      const want = await js(`[...document.querySelectorAll('.resx-total-num')].map((e) => e.textContent).sort().join()`);
+      if (facts !== want) fail('reduced-motion', `it shows ${facts}, not ${want}`);
+      if (!(await until(SHEET, 3200))) fail('reduced-motion', 'it did not end');
+      await dbg.sendCommand('Emulation.setEmulatedMedia', { features: [] });
+
+      for (const f of fails) console.log(`FAIL reveal ${c} ${w}x${h}  ${f}`);
+      failures += fails.length;
     }
   }
   console.log(
     failures
       ? `resultsaudit: ${failures} failure(s) across ${checked} boards`
-      : `resultsaudit: ${checked} boards (${cases.length} cases x ${themes.length} themes x ${sizes.length} sizes), all pass`,
+      : `resultsaudit: ${checked} boards (${cases.length} cases x ${themes.length} themes x ${sizes.length} sizes, ${reveals.length} reveals x ${revealSizes.length} sizes), all pass`,
   );
   win.destroy();
   app.exit(failures ? 1 : 0);

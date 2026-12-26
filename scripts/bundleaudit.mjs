@@ -65,6 +65,8 @@
  *   tiles      — THE FIELD MAT'S GEOMETRY (`renderTiles-*.js`, 2026-12-14): the BIOBUZZ soft tiles'
  *                measured outlines, tones and joint weights, shared by the 3D floor and the card page's
  *                poster mat, so Rollup splits it out of both. Pure numbers, no three.js.
+ *   reveal     — THE SCORE REVEAL (`ScoreReveal-*.js`, 2026-12-26): the full-time show over the results sheet,
+ *                its motion, skip and sound. `revealLoader.ts` asks for it once a match is on the screen.
  *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
  *                a year. Lazy for the reason `admin` is, matched by FILENAME before the content scans.
  *   score      — THE CARD PAGE'S MUSIC (`score-*.js`, 2026-12-14): eleven synthesized cues, fetched by
@@ -244,6 +246,8 @@ function routeFor(file, buf) {
   // `src/ui/wrapped/Wrapped.tsx` (the cards, the figures, the share-image drawer and the two sample
   // years), and Vite names the chunk after it. Main carries the route, `wrappedOpen` and two buttons.
   if (/^Wrapped-[^/]*\.js$/.test(base)) return 'wrapped';
+  // the full-time show over the results (`src/ui/ScoreReveal.tsx`), fetched while the match is played
+  if (/^ScoreReveal-[^/]*\.js$/.test(base)) return 'reveal';
   // the card page's music, split from it (`src/ui/wrapped/score.ts`), by FILENAME
   if (/^score-[^/]*\.js$/.test(base)) return 'score';
   // The field mat's tile geometry, by FILENAME: `renderTiles.ts` is imported by the 3D floor and by
@@ -879,6 +883,8 @@ const BASELINE = {
   // 2026-12-14: 24.1 -> 20.9, lowered: the score moved to its own lazy chunk (`score` below), the page
   // keeps the seam, the cue timings and the per-card grid. MEASURED 20.72.
   wrapped: { gzip: 20.9 * 1000 },
+  // 2026-12-26: NEW, the score reveal (`ScoreReveal.tsx`)
+  reveal: { gzip: 7.8 * 1000 },
   // 2026-12-14: NEW, the card page's music (`score.ts`): a cue per card, the game's own sounds as
   // instruments, split out of `wrapped` and fetched when the page opens. MEASURED 10.24.
   score: { gzip: 10.5 * 1000 },

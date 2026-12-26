@@ -1,5 +1,5 @@
 /**
- * RESULTS-SCREEN LAYOUT AUDIT — `npm run resultsaudit` (~3 min, no build, no game server).
+ * RESULTS-SCREEN LAYOUT AUDIT — `npm run resultsaudit` (~10 min, no build, no game server).
  *
  * Renders the real `<Results>` with the app's real stylesheets on fixture props
  * (`scripts/results-fixture/main.tsx`): BIOBUZZ, DECODE and Chain Reaction, versus, solo and record,
@@ -13,7 +13,17 @@
  *   sections         a section does not head exactly its own rows
  *   columns          a value is out of its alliance's column, or a label runs into one
  *   arrangement      the table is not beside the card in landscape, or not under it in portrait
- *   steady           something on the sheet moved when the score landed
+ *
+ * and THE REVEAL (`src/ui/ScoreReveal.tsx`), played in real time at a laptop and a phone both ways up:
+ *
+ *   settling         the results are over the field before the score is final
+ *   reveal, length   it does not play, does not end, or runs too long
+ *   landing, steady  it comes to rest off the sheet's own card, or the sheet moves under it
+ *   fits             something it shows runs off the window
+ *   skip             a mouse, key or pad press does not land the sheet at once, or also does something else
+ *   once             the same match plays it twice
+ *   timed            it hides the room's countdown or a rematch vote, or plays with the room about to close
+ *   focus, announce, field, reduced-motion
  *
  * WHY IT EXISTS (2026-11-04). The owner opened a BIOBUZZ results screen on an ordinary laptop browser
  * and read it as broken: a short-window layout nobody had pictured. Every review of this screen had
@@ -32,6 +42,7 @@
  * and muted. The first run pre-bundles the fixture's dependencies, which takes a while once.
  */
 import { spawn } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +59,8 @@ const server = await createServer({
   // the fixture is the only entry, so its whole dependency graph is found BEFORE the first page
   // asks for it: with no HMR client there is no reload to rescue a late discovery
   optimizeDeps: { entries: ['scripts/results-fixture/index.html'] },
-  server: { port: 5207, strictPort: false, hmr: false, open: false },
+  // a worktree's `node_modules` is a link out of it, and the app's fonts are served from there
+  server: { port: 5207, strictPort: false, hmr: false, open: false, fs: { allow: [ROOT, realpathSync(join(ROOT, 'node_modules'))] } },
 });
 let code = 2;
 try {

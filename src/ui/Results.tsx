@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HudSnapshot, EloResultRow } from '../game';
 import { appChannel, lanActive } from '../net/env';
 import { PTS_FOUL_MINOR, PTS_FOUL_MAJOR } from '../config';
@@ -12,6 +12,10 @@ import type { Replay, ReplayResult } from '../sim/replay';
 import type { RobotSetup } from '../sim/spawn';
 import { moduleFor } from '../games';
 import { recordBanner } from './recordBanner';
+import { practiceBestBefore } from '../net/practiceRuns';
+import type { MatchAudio } from '../audio';
+import type { RevealLive, RevealModel } from './revealPlan';
+import { revealModule, type RevealModule } from './revealLoader';
 import { DRIVETRAIN_LABELS } from './labelData';
 import type { ResultBanner } from './recordBanner';
 import { seasonFor } from '../seasons';
@@ -34,9 +38,13 @@ import type { Alliance, ScoreBreakdown } from '../types';
  *
  * EVERYTHING THEMES except the alliance fills: ground `--ds-bg`, cards `--ds-panel`.
  *
- * NOTHING MOVES WHEN THE SCORE LANDS. The sheet is laid out whole from the first frame, wait
- * included: the seats come from `setups` (the live match) until the finished replay's own arrive,
- * scores and values are dashes, and an action that is not there yet holds its place, invisible.
+ * BEFORE IT, THE REVEAL (`ScoreReveal.tsx`, 2026-12-26, owner: "Final score showing is not grand at all").
+ * Three states, and each is whole:
+ *   settling   the field coming to rest is what is on the screen; this is one line under it
+ *   reveal     the sheet is laid out, final, unseen and inert, and the reveal plays over it onto it
+ *   sheet      the resting state. Nothing on it moves after this: what lands late (a rank, a rating)
+ *              has its box already
+ * A match is revealed ONCE (`revealed`): coming back to its results opens on the sheet.
  *
  * `GameView` owns the call site.
  */
@@ -49,147 +57,10 @@ const DRIVETRAIN_LABEL: Record<string, string> = {
 };
 const prettyDrivetrain = (d: string): string => DRIVETRAIN_LABEL[d] ?? d;
 
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-}
-
-/** count an integer from `from` to `target` over `duration` ms once `active` flips true
- * (ease-out cubic). A reduced-motion viewer gets the target immediately rather than a
- * faster version of the same animation — capping duration alone would still be motion,
- * just shorter (see CLAUDE.md's gotcha). */
-function useCountUp(target: number, active: boolean, duration = 900, from = 0): number {
-  const [val, setVal] = useState(from);
-  useEffect(() => {
-    if (!active) {
-      setVal(from);
-      return;
-    }
-    if (prefersReducedMotion()) {
-      setVal(target);
-      return;
-    }
-    let raf = 0;
-    let t0 = 0;
-    const tick = (t: number): void => {
-      if (!t0) t0 = t;
-      const p = Math.min(1, (t - t0) / duration);
-      const eased = 1 - Math.pow(1 - p, 3);
-      setVal(Math.round(from + (target - from) * eased));
-      if (p < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [target, active, duration, from]);
-  return active ? val : from;
-}
-
-/** the count-up's own length for one breakdown value (`RowVal`). */
-const ROWVAL_MS = 350;
-
-/**
- * THE CASCADE BEAT: the stagger restarts at each SECTION, which is what makes a section read as one.
- * Worst case today is BIOBUZZ's PENALTIES at section 5: 5·110 + 55 = 605 ms, inside the `rows` phase.
- */
-const rowDelay = (section: number, row: number): number => section * 110 + (row + 1) * 55;
-
-/** a single breakdown VALUE, counting up on its own row's beat once `run` flips true. Before that it
- * is a dash, not a 0: an unscored row and an unrevealed one are different facts. */
-function RowVal({ value, run, delay }: { value: number; run: boolean; delay: number }) {
-  const [go, setGo] = useState(false);
-  useEffect(() => {
-    if (!run) {
-      setGo(false);
-      return;
-    }
-    // a reduced-motion viewer gets the value at once. The stagger is motion too, and waiting
-    // out half a second of zeros is the same animation played slower — the trap the
-    // `prefersReducedMotion` branch in `useCountUp` already documents.
-    if (prefersReducedMotion()) {
-      setGo(true);
-      return;
-    }
-    const start = window.setTimeout(() => setGo(true), delay);
-    return () => window.clearTimeout(start);
-  }, [run, delay]);
-  const shown = useCountUp(value, go, ROWVAL_MS);
-  return <>{go ? shown : '–'}</>;
-}
-
-/**
- * THE REVEAL, once `revealed` flips true (the instant the sim's own `match_result` whoosh plays, see
- * `GameController`'s settle clock, so the sound and the reveal stay one moment):
- *
- *   rows (900ms)   the breakdown counts up, section by section
- *   totals (800ms) the totals count up; the title and the winner's tag land
- *   done           ratings, notes and the other actions fade in; focus lands on the primary
- *
- * `skip()` (click, Enter or Space) jumps straight to `done`. Reduced motion goes there at once.
- */
-type Phase = 'wait' | 'rows' | 'totals' | 'done';
-const PHASE_MS: Record<'rows' | 'totals', number> = { rows: 900, totals: 800 };
-const PHASE_ORDER: readonly Phase[] = ['rows', 'totals', 'done'];
-/** a stage click only does something while the sequence is RUNNING (`skip` is a no-op at
- * `wait` and `done`), so only then does the stage wear `cursor: pointer` (design review 06-23). */
-const skippable = (p: Phase): boolean => p !== 'wait' && p !== 'done';
-
-function usePhase(revealed: boolean): { phase: Phase; skip: () => void } {
-  const [phase, setPhase] = useState<Phase>('wait');
-  const timers = useRef<number[]>([]);
-
-  const clearTimers = (): void => {
-    timers.current.forEach((id) => window.clearTimeout(id));
-    timers.current = [];
-  };
-
-  useEffect(() => {
-    clearTimers();
-    if (!revealed) {
-      setPhase('wait');
-      return clearTimers;
-    }
-    if (prefersReducedMotion()) {
-      setPhase('done');
-      return clearTimers;
-    }
-    setPhase('rows');
-    let t = 0;
-    for (let i = 1; i < PHASE_ORDER.length; i++) {
-      t += PHASE_MS[PHASE_ORDER[i - 1] as keyof typeof PHASE_MS];
-      const next = PHASE_ORDER[i];
-      timers.current.push(window.setTimeout(() => setPhase(next), t));
-    }
-    return clearTimers;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revealed]);
-
-  const skip = (): void => {
-    clearTimers();
-    setPhase((p) => (p === 'wait' ? p : 'done'));
-  };
-
-  // Enter / Space skip the sequence — Escape is left alone: it is already the app-wide
-  // menu/exit key (GameController's global handler), and overloading it here would fight
-  // that convention instead of extending it. A click anywhere on the stage also skips
-  // (wired on the root element itself, not here).
-  useEffect(() => {
-    if (phase === 'wait' || phase === 'done') return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
-        e.preventDefault();
-        skip();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
-
-  return { phase, skip };
-}
+/** the runs already shown: the reveal is one moment per match, however often its results are opened */
+const revealed = new WeakSet<object>();
+/** a room going back by itself sooner than this skips the reveal: the way out needs the time */
+const REVEAL_ROOM_MS = 12_000;
 
 /** one driver's roster row: name, "YOU" marker, drivetrain, and (ranked, once `done`) the
  * ELO delta. Built from the match's own recorded `RobotSetup`s (`Replay.setups`), not a
@@ -308,15 +179,14 @@ function BreakdownTable({
   columns,
   totals,
   totalLabel,
-  rowsActive,
-  totalsActive,
+  landed,
 }: {
   sections: readonly Section[];
   columns: readonly Alliance[];
   totals: readonly number[];
   totalLabel: string;
-  rowsActive: boolean;
-  totalsActive: boolean;
+  /** false when the final score never came: every value is a dash, which is not a 0 */
+  landed: boolean;
 }) {
   return (
     <section className="resx-detail" aria-label="Score breakdown">
@@ -333,7 +203,7 @@ function BreakdownTable({
             ))}
           </tr>
         </thead>
-        {sections.map(([title, rows], s) => (
+        {sections.map(([title, rows]) => (
           <tbody key={title}>
             {rows.map(([label, values], r) => (
               <tr key={label}>
@@ -344,8 +214,8 @@ function BreakdownTable({
                 )}
                 <td className="resx-cat">{label}</td>
                 {values.map((v, i) => (
-                  <td key={columns[i]} className={`resx-val${v === 0 || !rowsActive ? ' zero' : ''}`}>
-                    <RowVal value={v} run={rowsActive} delay={rowDelay(s, r)} />
+                  <td key={columns[i]} className={`resx-val${v === 0 || !landed ? ' zero' : ''}`}>
+                    {landed ? v : '–'}
                   </td>
                 ))}
               </tr>
@@ -359,7 +229,7 @@ function BreakdownTable({
             </th>
             {totals.map((v, i) => (
               <td key={columns[i]} className="resx-val">
-                {totalsActive ? v : '–'}
+                {landed ? v : '–'}
               </td>
             ))}
           </tr>
@@ -383,7 +253,7 @@ const ALLIANCE_NAME: Record<Alliance, string> = { red: 'Red', blue: 'Blue' };
  */
 function AllianceHalf({
   alliance,
-  phase,
+  landed,
   banner,
   standing,
   roster,
@@ -393,7 +263,8 @@ function AllianceHalf({
   lost,
 }: {
   alliance: Alliance;
-  phase: Phase;
+  /** false when the final score never came */
+  landed: boolean;
   banner: ResultBanner;
   standing?: React.ReactNode;
   roster: readonly RosterEntry[];
@@ -405,18 +276,17 @@ function AllianceHalf({
   /** a decided loss: the number steps down a weight so the winner's reads first */
   lost: boolean;
 }) {
-  const totalsActive = phase === 'totals' || phase === 'done';
   return (
-    <section className={`resx-half ${alliance}${!totalsActive ? ' pending' : lost ? ' lost' : ''}`}>
+    <section className={`resx-half ${alliance}${!landed ? ' pending' : lost ? ' lost' : ''}`}>
       <div className="resx-half-top">
         <h3 className="resx-side">{label}</h3>
-        <span className={`resx-tag${banner.tone ? ` ${banner.tone}` : ''}${totalsActive && banner.text ? ' on' : ''}`}>
+        <span className={`resx-tag${banner.tone ? ` ${banner.tone}` : ''}${landed && banner.text ? ' on' : ''}`}>
           {banner.text}
         </span>
       </div>
-      <strong className="resx-total-num">{totalsActive ? total : '–'}</strong>
+      <strong className="resx-total-num">{landed ? total : '–'}</strong>
       {standing}
-      <RosterList roster={roster} showElo={showElo} eloLanded={phase === 'done'} />
+      <RosterList roster={roster} showElo={showElo} eloLanded={landed} />
     </section>
   );
 }
@@ -456,7 +326,7 @@ function RematchVote({
   );
 }
 
-/** focuses the row's `.primary` action the moment it appears (phase `done`), so a
+/** focuses the row's `.primary` action the moment the sheet is live, so a
  * keyboard/switch user lands on it without hunting. It was the FIRST button, which was WATCH
  * REPLAY — not what the screen expects next. */
 function useFocusPrimaryAction(show: boolean): React.RefObject<HTMLDivElement> {
@@ -479,40 +349,7 @@ function primaryAction(o: { queue: boolean; lobby: boolean; rematch: boolean; vo
 }
 const rank = (on: boolean): string => (on ? 'primary' : 'secondary');
 
-/** final match results — a full-screen RED | BLUE broadcast board, like the FTC audience
- * display. Foul rows show the fouls each alliance COMMITTED (its own count) — the POINTS
- * for those go to the OPPONENT's total (see the footnote), so a foul always benefits the
- * fouled alliance. */
-export function Results({
-  hud,
-  final,
-  lost,
-  ranked,
-  eloResults,
-  canRematch,
-  onRematch,
-  onRunAgain,
-  rematchVote,
-  onRematchVote,
-  onQueueAgain,
-  onBackToLobby,
-  returnAt = null,
-  onExit,
-  matchResult,
-  practiceRun,
-  recordResult,
-  signedIn,
-  lanHost,
-  onWatchReplay,
-  reportable,
-  onReport,
-  onReportScore,
-  onSignIn,
-  localRobotId,
-  drivers,
-  setups: liveSetups,
-  recordRun = false,
-}: {
+interface ResultsProps {
   hud: HudSnapshot;
   /** the score is FINALIZED (see `HudSnapshot.resultFinal`) — the reveal lands then, not on a timer */
   final: boolean;
@@ -575,7 +412,55 @@ export function Results({
   setups?: readonly RobotSetup[] | null;
   /** a RECORD run, said before the result can say it, so the wait is already the right sheet */
   recordRun?: boolean;
-}) {
+  /** the sound the reveal plays through; absent or null is silence */
+  revealBus?: () => ReturnType<MatchAudio['revealBus']>;
+  /** what of the field is left to draw, and whether a press right now is only a skip */
+  onCover?: (cover: { drawn: boolean; revealing: boolean }) => void;
+}
+
+/** the results of a finished match: nothing but a line while the field settles, then `ResultsStage` */
+export function Results(props: ResultsProps) {
+  if (props.final || props.lost) return <ResultsStage {...props} />;
+  // The field coming to rest IS the screen until the score is final (it can take `MATCH_SETTLE_MAX_S`),
+  // with the HUD and its MENU live over it. This only says what is being waited for.
+  return (
+    <p className="resx-settling" role="status">
+      Field settling
+    </p>
+  );
+}
+
+function ResultsStage({
+  hud,
+  final,
+  ranked,
+  eloResults,
+  canRematch,
+  onRematch,
+  onRunAgain,
+  rematchVote,
+  onRematchVote,
+  onQueueAgain,
+  onBackToLobby,
+  returnAt = null,
+  onExit,
+  matchResult,
+  practiceRun,
+  recordResult,
+  signedIn,
+  lanHost,
+  onWatchReplay,
+  reportable,
+  onReport,
+  onReportScore,
+  onSignIn,
+  localRobotId,
+  drivers,
+  setups: liveSetups,
+  recordRun = false,
+  revealBus,
+  onCover,
+}: ResultsProps) {
   const [reporting, setReporting] = useState(false);
   const [scoreReporting, setScoreReporting] = useState(false);
   const [scoreReported, setScoreReported] = useState(false);
@@ -616,19 +501,39 @@ export function Results({
     ? Math.max(0, saved.score[hud.alliance] - saved.foulPoints[oppAlliance])
     : Math.max(0, mine.total - penaltyPts);
 
-  const revealed = final;
+  const run = matchResult ?? practiceRun;
   const adRoom = useResultsAd() && !isRecord;
-  const { phase, skip } = usePhase(revealed);
-  const rowsActive = phase !== 'wait';
-  const totalsActive = phase === 'totals' || phase === 'done';
-  const doneVisible = phase === 'done';
-  // the totals count up as part of the TOTALS BEAT, not the instant the score reveals —
-  // the suspense is the point (see the phase doc comment above).
-  const redTotal = useCountUp(redFinal, totalsActive, 700);
-  const blueTotal = useCountUp(blueFinal, totalsActive, 700);
-  const netCount = useCountUp(netScore, totalsActive, 700);
+  /** decided on the first frame and never again: a sheet that has been seen is not taken away */
+  const [reveal] = useState<RevealModule | null>(() =>
+    final && run && !revealed.has(run) && !(returnAt !== null && returnAt - Date.now() < REVEAL_ROOM_MS) ? revealModule() : null,
+  );
+  const [phase, setPhase] = useState<'reveal' | 'sheet'>(reveal ? 'reveal' : 'sheet');
+  /** the reveal is still fading off the live sheet */
+  const [overlay, setOverlay] = useState(!!reveal);
+  const [said, setSaid] = useState(false);
+  const live = phase === 'sheet';
+  useEffect(() => {
+    if (run && final) revealed.add(run);
+  }, [run, final]);
+  useEffect(() => {
+    if (live) setSaid(true);
+  }, [live]);
+  const cover = useRef(onCover);
+  cover.current = onCover;
+  useEffect(() => {
+    cover.current?.({ drawn: false, revealing: !live });
+  }, [live]);
+  useEffect(() => () => cover.current?.({ drawn: true, revealing: false }), []);
+  // the sheet is laid out behind the reveal, and is nobody's to press or read until it is live
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    sheetRef.current?.toggleAttribute('inert', !live);
+  }, [live]);
   const eloNote = useEloPending(ranked, eloResults);
-  const actionsRef = useFocusPrimaryAction(doneVisible);
+  // the line it had is held once the ratings land: the sheet is centred on its own height
+  const eloLine = useRef(false);
+  if (eloNote) eloLine.current = true;
+  const actionsRef = useFocusPrimaryAction(live);
   const primary = primaryAction({
     queue: !isRecord && !!onQueueAgain,
     lobby: !isRecord && !!onBackToLobby,
@@ -743,8 +648,34 @@ export function Results({
     : winner === 'tie'
       ? 'Tie'
       : `${ALLIANCE_NAME[winner]} wins`;
-  const headline = lost && !revealed ? 'No final score' : totalsActive ? verdict : revealed ? 'Final score' : 'Field settling…';
-  const run = matchResult ?? practiceRun;
+  const headline = final ? verdict : 'No final score';
+  const finals = isRecord ? [netScore] : columns.map((a) => (a === 'red' ? redFinal : blueFinal));
+
+  // ---- what the reveal shows, off the same sections and the same totals as the sheet
+  const viewer = hud.spectator ? null : hud.alliance;
+  const model = (shown: RevealModule): RevealModel => {
+    const seatsOf = (r: readonly RosterEntry[]) => r.map((p) => ({ name: p.name, you: !single && p.isLocal && viewer !== null }));
+    return {
+      columns,
+      steps: shown.revealSteps(sections, finals, columns.map((a) => !isRecord && !!(a === 'red' ? red : blue).voided)),
+      finals,
+      seats: { red: seatsOf(redRoster), blue: seatsOf(blueRoster) },
+      winner: single ? null : winner,
+      own: viewer,
+      brisk: canRematch,
+    };
+  };
+  const mineElo = ranked && viewer ? eloResults?.find((r) => r.robotId === localRobotId) : undefined;
+  const before = solo && practiceRun ? practiceBestBefore(practiceRun.replay) : null;
+  /** the practice mark is kept in NET points, like a record; the sheet's solo total is not net */
+  const beaten = before !== null && netScore > before;
+  const revealLive: RevealLive = {
+    best: isRecord ? (recordResult?.isWR ? 'wr' : recordResult?.isPB ? 'pb' : null) : beaten ? 'pb' : null,
+    gain: beaten && penaltyPts === 0 ? netScore - before : null,
+    bestPending: isRecord && !recordResult && signedIn && appChannel() !== 'alpha',
+    rating: mineElo ? { before: mineElo.before, after: mineElo.after } : null,
+  };
+  const returnNote = returnAt !== null && !isRecord ? `Back to the room in ${Math.max(0, Math.ceil((returnAt - Date.now()) / 1000))} s` : '';
 
   const half = (alliance: Alliance): JSX.Element => {
     const s = alliance === 'red' ? red : blue;
@@ -752,16 +683,18 @@ export function Results({
       <AllianceHalf
         key={alliance}
         alliance={alliance}
-        phase={phase}
+        landed={final}
         banner={
           isRecord
             ? recordBanner(recordResult)
-            : versusBanner(!single && winner === alliance, !single && winner === 'tie', !!s.voided)
+            : single && final && beaten
+              ? { text: 'PERSONAL BEST' }
+              : versusBanner(!single && winner === alliance, !single && winner === 'tie', !!s.voided)
         }
         standing={isRecord ? <RecordStanding info={recordResult} signedIn={signedIn} onSignIn={onSignIn} /> : null}
         roster={alliance === 'red' ? redRoster : blueRoster}
         showElo={ranked}
-        total={isRecord ? netCount : alliance === 'red' ? redTotal : blueTotal}
+        total={isRecord ? netScore : alliance === 'red' ? redFinal : blueFinal}
         label={isRecord ? (cr ? 'Total' : 'Net score') : single ? `${ALLIANCE_NAME[alliance]} alliance` : ALLIANCE_NAME[alliance]}
         lost={!single && winner !== 'tie' && winner !== alliance}
       />
@@ -770,8 +703,8 @@ export function Results({
 
   return (
     <div
-      className={`resx-stage${skippable(phase) ? ' skippable' : ''}${adRoom ? ' with-ad' : ''}`}
-      onClick={skip}
+      className={`resx-stage${live ? '' : ' revealing'}${adRoom ? ' with-ad' : ''}`}
+      data-phase={phase}
       ref={stageRef}
       tabIndex={-1}
       role="dialog"
@@ -781,7 +714,7 @@ export function Results({
       {/* THE OUTCOME, said once (06-19). Mounted empty from the start: a live region has to
           exist before the text lands in it, or the text is not announced. */}
       <p className="ds-sr" aria-live="polite">
-        {doneVisible
+        {said && final
           ? isRecord
             ? `${cr ? 'Total' : 'Net score'} ${netScore}`
             : single
@@ -791,37 +724,36 @@ export function Results({
                 : `${verdict} ${Math.max(redFinal, blueFinal)} to ${Math.min(redFinal, blueFinal)}`
           : ''}
       </p>
-      <div className={`resx-sheet${single ? ' single' : Math.max(redFinal, blueFinal) > 999 ? ' long' : ''}`}>
+      <div className="resx-ground" />
+      <div
+        ref={sheetRef}
+        className={`resx-sheet${single ? ' single' : Math.max(redFinal, blueFinal) > 999 ? ' long' : ''}`}
+      >
         <header className="resx-head">
           <p className="resx-eyebrow">
             <span>{modeLabel}</span>
             <span>{season}</span>
           </p>
-          {/* keyed on the words, so a new headline fades in where the old one stood */}
-          <h2 className="resx-title" key={headline}>
-            {headline}
-          </h2>
+          <h2 className="resx-title">{headline}</h2>
         </header>
         <div className="resx-board">{columns.map(half)}</div>
         <BreakdownTable
           sections={sections}
           columns={columns}
-          totals={isRecord ? [netScore] : columns.map((a) => (a === 'red' ? redFinal : blueFinal))}
+          totals={finals}
           totalLabel={isRecord && !cr ? 'Net score' : 'Total'}
-          rowsActive={rowsActive}
-          totalsActive={totalsActive}
+          landed={final}
         />
         <footer className="resx-foot">
-          {/* ⚠️ MENU IS LIVE FROM THE FIRST FRAME, and alone on the left so nothing that lands later moves
-              it: the final score can take `MATCH_SETTLE_MAX_S`, or never come (`lost`), and a tablet has
-              no Escape. */}
-          <div className="overlay-buttons" onClick={(e) => e.stopPropagation()}>
+          {/* ⚠️ MENU IS ON EVERY SHEET, and alone on the left so nothing that lands later moves it: the final
+              score may never come (`lost`), and a tablet has no Escape. */}
+          <div className="overlay-buttons">
             <button className="secondary" onClick={onExit}>
               MENU
             </button>
           </div>
-          <div className={`resx-notes${doneVisible || (lost && !revealed) ? ' in' : ''}`}>
-            {lost && !revealed && (
+          <div className="resx-notes">
+            {!final && (
               <p className="resx-note">Couldn’t get the final score from the server. Check Career for the result.</p>
             )}
             {/* A VOIDED total is 0 with a full breakdown beside it, which reads as a bug unless
@@ -834,7 +766,6 @@ export function Results({
                 Points are shown but do not count.
               </p>
             )}
-            {eloNote && <p className="resx-note">{eloNote}</p>}
             {matchResult && !isRecord && (
               <p className="resx-note">
                 {/* A LAN MATCH WAS NOT RECORDED BY THE SERVER THAT RAN IT: a LAN box has no database.
@@ -858,9 +789,8 @@ export function Results({
             )}
             {/* THE ROOM GOES BACK BY ITSELF (`'rooms3'`): everybody is told when, so nobody reads
                 MENU as the only way out. Re-read on every HUD render, so it counts down. */}
-            {returnAt !== null && !isRecord && (
-              <p className="resx-note">Back to the room in {Math.max(0, Math.ceil((returnAt - Date.now()) / 1000))} s</p>
-            )}
+            {returnNote && <p className="resx-note">{returnNote}</p>}
+            {(eloNote || eloLine.current) && <p className="resx-note">{eloNote || '\u00a0'}</p>}
             {/* THE REPORTS are quiet links, not buttons in the row: rare, deliberate, and never under
                 a thumb aiming for the exit. They stay mounted while their form is open. */}
             {!isRecord && (
@@ -870,10 +800,7 @@ export function Results({
                     ref={reportBtn}
                     className="ds-linkbtn results-report"
                     aria-expanded={reporting}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setReporting((v) => !v);
-                    }}
+                    onClick={() => setReporting((v) => !v)}
                   >
                     Report a player
                   </button>
@@ -886,10 +813,7 @@ export function Results({
                     ref={scoreBtn}
                     className="ds-linkbtn results-report"
                     aria-expanded={scoreReporting}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setScoreReporting((v) => !v);
-                    }}
+                    onClick={() => setScoreReporting((v) => !v)}
                   >
                     Report a misscore
                   </button>
@@ -904,13 +828,11 @@ export function Results({
               </div>
             )}
           </div>
-          {/* THE NEXT STEP, primary rightmost (ui-standard §6). Hidden in place until `done`. */}
+          {/* THE NEXT STEP, primary rightmost (ui-standard §6). Without a final score there is
+              nothing to go on to, and the row holds its place empty. */}
           <div
-            className={`overlay-buttons resx-actions${doneVisible ? ' in' : ''}`}
-            ref={actionsRef}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {onWatchReplay && (run || !revealed) && (
+            className={`overlay-buttons resx-actions${final ? ' in' : ''}`} ref={actionsRef}>
+            {onWatchReplay && (run || !final) && (
               <button className="secondary" onClick={() => run && onWatchReplay(run.replay)}>
                 WATCH REPLAY
               </button>
@@ -942,8 +864,28 @@ export function Results({
           </div>
         </footer>
         {/* AFTER the actions in the tab order, and its box is held from the first frame */}
-        {adRoom && <div className="resx-ad">{doneVisible && <ResultsAd />}</div>}
+        {adRoom && <div className="resx-ad">{live && <ResultsAd />}</div>}
       </div>
+      {reveal && overlay && (
+        <reveal.ScoreReveal
+          model={model(reveal)}
+          live={revealLive}
+          bus={() => revealBus?.() ?? null}
+          timed={
+            <>
+              {returnNote && <span>{returnNote}</span>}
+              {rematchVote && rematchVote.votes > 0 && (
+                <span>
+                  REMATCH {rematchVote.votes}/{rematchVote.need}
+                </span>
+              )}
+            </>
+          }
+          onVerdict={() => setSaid(true)}
+          onRest={() => setPhase('sheet')}
+          onGone={() => setOverlay(false)}
+        />
+      )}
       {scoreReporting && onReportScore && (
         <ScoreReportDialog
           onSubmit={(detail) => {
@@ -1009,18 +951,11 @@ function RecordStanding({
     // ⚠️ A BUTTON, not a sentence with an arrow stuck on the end. This was a `<p>` reading
     // "… see your rank →", which promises an affordance the markup did not have: a signed-out
     // player could read the offer and had no way at all to take it from this screen. The
-    // stage swallows clicks to skip the sequence, hence `stopPropagation`.
-    return onSignIn ? (
+     return onSignIn ? (
       <div className="resx-standing">
-      <button
-        className="ds-linkbtn results-report"
-        onClick={(e) => {
-          e.stopPropagation();
-          onSignIn();
-        }}
-      >
-        Sign in to save this run
-      </button>
+        <button className="ds-linkbtn results-report" onClick={onSignIn}>
+          Sign in to save this run
+        </button>
       </div>
     ) : (
       <p className="resx-standing">Sign in next time to save a run to the leaderboard.</p>

@@ -1,0 +1,371 @@
+/* THE SCORE REVEAL (`src/ui/ScoreReveal.tsx`), in its own chunk with it. It lies on the arena, so it is dark
+   in both themes: the on-field inks, the scrim, the alliance chips and the podium's gold, none of which
+   theme. Sizes come from the window through three variables the component sets: `--rv-u` (a unit, 1% of the
+   short side), `--rv-num` (the total at its largest) and `--rv-word`. Everything that moves is a transform or an
+   opacity, written by the component; what is here is where things rest. */
+.rv {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  contain: strict;
+  color: var(--ds-on-field);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.rv p {
+  margin: 0;
+}
+.rv [hidden] {
+  display: none;
+}
+.rv-scrim,
+.rv-paper,
+.rv-verdict {
+  position: absolute;
+  inset: 0;
+}
+.rv-scrim {
+  background: var(--ds-scrim-strong);
+}
+
+/* ---- the two panels. Longer than the screen, slid along it, so a moving edge is all that is ever seen */
+.rv-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  will-change: transform;
+}
+.rv-fill.red {
+  background: var(--ds-red-chip);
+}
+.rv-fill.blue {
+  background: var(--ds-blue-chip);
+}
+.rv-fill.gold {
+  background: var(--ds-podium-gold);
+}
+.rv-mat {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* one pass of the arena's lights over the winner */
+.rv-sheen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 35vw;
+  height: 100%;
+  transform: translateX(-40vw);
+  background: linear-gradient(90deg, transparent, var(--ds-on-field), transparent);
+  opacity: 0.22;
+}
+@media (max-aspect-ratio: 1/1) {
+  .rv-sheen {
+    width: 100%;
+    height: 35vh;
+    transform: translateY(-40vh);
+    background: linear-gradient(180deg, transparent, var(--ds-on-field), transparent);
+  }
+}
+
+/* ---- the totals */
+.rv-num {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--rv-num);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--ds-track-tight);
+  line-height: var(--ds-lh-tight);
+  text-align: center;
+  white-space: nowrap;
+  will-change: transform;
+}
+.rv-num.lost {
+  font-weight: 400;
+}
+
+/* ---- who: over its own number on each panel, and over the winner's name at the end */
+.rv-side {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(0.6 * var(--rv-u));
+  top: 13%;
+  width: 30%;
+}
+.rv-side.red {
+  left: 2%;
+}
+.rv-side.blue {
+  right: 2%;
+}
+.rv-side-name {
+  font-size: calc(5.4 * var(--rv-u));
+  font-weight: 900;
+  letter-spacing: var(--ds-track-tight);
+  line-height: var(--ds-lh-tight);
+}
+.rv-seat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  max-width: 100%;
+  font-size: calc(2.8 * var(--rv-u));
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+}
+.rv-seat-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-you {
+  flex: none;
+  padding: 0 0.4em;
+  border-radius: var(--ds-round-sm);
+  box-shadow: inset 0 0 0 1px currentColor;
+  font-family: var(--ds-font-mono);
+  font-size: 0.8em;
+  letter-spacing: var(--ds-track-caps);
+}
+
+/* ---- the lines of the score, between the panels */
+.rv-final {
+  font-family: var(--ds-font-mono);
+  font-size: calc(2.4 * var(--rv-u));
+  font-weight: 700;
+  letter-spacing: var(--ds-track-caps);
+  line-height: var(--ds-lh-tight);
+  text-align: center;
+}
+.rv-table {
+  position: absolute;
+  inset: 0 34%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(3 * var(--rv-u));
+}
+.rv-table > .rv-final {
+  color: var(--ds-on-field-dim);
+}
+.rv-table > .rv-line {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  gap: calc(1.6 * var(--rv-u));
+  padding: 0 7%;
+}
+.rv-line {
+  opacity: 0;
+  line-height: var(--ds-lh-tight);
+}
+.rv-line b {
+  font-family: var(--ds-font-mono);
+  font-size: calc(5.6 * var(--rv-u));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rv-line b:last-child {
+  text-align: right;
+}
+.rv-line span {
+  font-family: var(--ds-font-mono);
+  font-size: calc(1.9 * var(--rv-u));
+  font-weight: 700;
+  letter-spacing: var(--ds-track-caps);
+  white-space: nowrap;
+}
+
+/* ---- the verdict: words over the winning number, small print under it */
+.rv-word {
+  align-self: center;
+  display: flex;
+  align-items: flex-end;
+  font-size: var(--rv-word);
+  font-weight: 900;
+  letter-spacing: var(--ds-track-tight);
+  line-height: var(--ds-lh-tight);
+  white-space: nowrap;
+}
+.rv-head {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - var(--rv-top, 40%));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(1.4 * var(--rv-u));
+  padding-bottom: calc(2 * var(--rv-u));
+}
+.rv-who {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 calc(4 * var(--rv-u));
+  max-width: 70%;
+}
+.rv-who .rv-seat {
+  font-size: calc(3.4 * var(--rv-u));
+}
+.rv-under {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--rv-bottom, 84%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2.4 * var(--rv-u));
+  padding-top: calc(3 * var(--rv-u));
+}
+.rv-rating,
+.rv-gain {
+  font-family: var(--ds-font-mono);
+  font-size: calc(4 * var(--rv-u));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-lh-tight);
+}
+.rv-gain {
+  position: absolute;
+  font-family: inherit;
+  font-size: calc(3.4 * var(--rv-u));
+}
+.rv-rating span {
+  font-size: calc(2 * var(--rv-u));
+  letter-spacing: var(--ds-track-caps);
+}
+.rv-rating i {
+  font-style: normal;
+}
+/* a run alone: FINAL SCORE stands where the words of a best would, and gives way to them */
+.rv.single .rv-word {
+  min-height: var(--rv-word);
+}
+.rv.single .rv-head > .rv-final {
+  position: absolute;
+  bottom: calc(2 * var(--rv-u));
+  font-family: inherit;
+  font-size: min(var(--rv-word), 12vw);
+  font-weight: 900;
+  letter-spacing: var(--ds-track-tight);
+}
+/* a run alone: its lines in a row under the number */
+.rv-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(2 * var(--rv-u)) calc(5 * var(--rv-u));
+  max-width: 92%;
+}
+.rv-strip .rv-line {
+  display: flex;
+  align-items: baseline;
+  gap: calc(1.2 * var(--rv-u));
+}
+.rv-strip .rv-line b {
+  font-size: calc(3.6 * var(--rv-u));
+}
+
+/* ---- paper */
+.rv-bit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(1.1 * var(--rv-u));
+  height: calc(1.9 * var(--rv-u));
+  background: var(--ds-on-field);
+}
+.rv-bit.b {
+  background: var(--ds-podium-gold);
+}
+.lead-red .rv-bit.c {
+  background: color-mix(in srgb, var(--ds-red-chip) 45%, var(--ds-on-field));
+}
+.lead-blue .rv-bit.c {
+  background: color-mix(in srgb, var(--ds-blue-chip) 45%, var(--ds-on-field));
+}
+
+/* ---- the corner: what is on a clock, and the way out */
+.rv-corner {
+  position: absolute;
+  top: max(var(--ds-s-4), env(safe-area-inset-top));
+  right: max(var(--ds-s-4), env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-4);
+  font-size: max(13px, 1.8 * var(--rv-u));
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+}
+.rv-corner button {
+  padding: var(--ds-s-2) var(--ds-s-3);
+  border: 0;
+  border-radius: var(--ds-round-sm);
+  background: var(--ds-stage-bg);
+  color: var(--ds-on-field);
+  font: inherit;
+  letter-spacing: var(--ds-track-caps);
+  cursor: pointer;
+}
+
+/* ---- on a world record's gold the ink turns */
+.rv.on-gold :is(.rv-num, .rv-verdict) {
+  color: var(--ds-podium-ink);
+}
+
+/* PORTRAIT: the panels are the top and the bottom of the screen */
+@media (max-aspect-ratio: 1/1) {
+  .rv-side {
+    top: 5%;
+    left: 4%;
+    right: 4%;
+    width: auto;
+  }
+  .rv-side.blue {
+    top: auto;
+    bottom: 4%;
+    flex-direction: column-reverse;
+  }
+  .rv-side.red,
+  .rv-side.blue {
+    left: 4%;
+    right: 4%;
+  }
+  .rv-table {
+    inset: 34% 0;
+    gap: calc(2.2 * var(--rv-u));
+  }
+  .rv-table .rv-line b {
+    font-size: calc(4.4 * var(--rv-u));
+  }
+  .rv-who {
+    max-width: 92%;
+  }
+}
+
+/* ---- leaving: a skip fades the lot off the live sheet, a landing only the panels */
+.rv:is(.out, .landed) {
+  pointer-events: none;
+}
+.rv.out {
+  opacity: 0;
+  transition: opacity var(--ds-dur-fade) var(--ds-ease);
+}
+.rv.landed .rv-fill {
+  opacity: 0;
+  transition: opacity var(--ds-dur-screen) var(--ds-ease);
+}
