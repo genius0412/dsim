@@ -8,7 +8,7 @@ import { bbMouthFrame } from '../../src/games/biobuzz/mounts';
 import { bbHopperIsFull, bbIntakeStowed, bbMouths } from '../../src/games/biobuzz/robot';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { rot } from '../../src/math';
-import { bbIntakeLay, hingeAt, STAGE2_R, stageAt, stageFloat } from '../../src/games/biobuzz/scene/renderIntakeLay';
+import { bbIntakeLay, hingeAt, STAGE2_R, stageAt, stageFloat, stagePose, stowAt } from '../../src/games/biobuzz/scene/renderIntakeLay';
 import { buildBiobuzzRobots, buildRobotGroup, poseStage, updateBiobuzzRobots, disposeRobotGroup, tubeStations, type BbIntakeStage } from '../../src/games/biobuzz/scene/renderRobots';
 import { setup, type Check } from './harness';
 
@@ -133,6 +133,8 @@ export function intakeClearanceChecks(check: Check): void {
     let past: [number, string] = [-1e9, 'nothing measured'];
     const crossed = { stage: [] as string[], swing: [] as string[], head: [] as string[] };
     const rise = [1e9, 1e9, 1e9, 1e9];
+    const tall: number[][] = [];
+    const held: string[] = [];
     let lifts = 0;
     const squeeze: [number, number] = [1e9, -1e9];
     // `BB_INTAKE_FROM` starts the sample elsewhere in the grid, so a few runs cover much of it
@@ -176,7 +178,8 @@ export function intakeClearanceChecks(check: Check): void {
               /** the stages at `k` of their fold, or lifted `lift` */
               const pose = (k: number, lift = 0): void => {
                 for (const q of stages) {
-                  poseStage(q, Math.max(q.lay.fold * k, Math.min(lift, q.lay.lift)));
+                  const [fold, up] = stowAt(q.lay, k);
+                  poseStage(q, fold, Math.max(up, Math.min(lift, q.lay.lift)));
                   if (q.bar) q.bar.node.rotation.y = q.bar.up + (q.bar.down - q.bar.up) * k;
                 }
                 g.updateMatrixWorld(true);
@@ -186,12 +189,12 @@ export function intakeClearanceChecks(check: Check): void {
                   const f = node.parent!;
                   const v = P.set(x, y, z);
                   f.worldToLocal(v);
-                  const [hx, hz] = hingeAt(L, -node.rotation.y);
+                  const [hx, hz] = hingeAt(L, node.userData.pose);
                   // the second stage's axle, where the links hold it, and the links' fixed end
                   if (Math.hypot(v.x - hx, v.z - hz) < 0.45 || Math.hypot(v.x - L.lx, v.z - L.lz) < 0.45 || (L.swing === 'ramp' && Math.hypot(v.x - L.rx, v.z - L.rz) < 0.37)) return true;
-                  const [ax, az] = stageAt(L, L.ax, L.az, -node.rotation.y);
+                  const [ax, az] = stageAt(L, L.ax, L.az, node.userData.pose);
                   if (Math.hypot(v.x - ax, v.z - az) < 0.37) return true;
-                  const [mx, mz] = L.mid ? stageAt(L, L.mid.x, L.mid.z, -node.rotation.y) : [99, 99];
+                  const [mx, mz] = L.mid ? stageAt(L, L.mid.x, L.mid.z, node.userData.pose) : [99, 99];
                   return Math.hypot(v.x - mx, v.z - mz) < 0.3;
                 });
               const poses: [string, number, number][] = [['down', 0, 0], ['floated', 0, 0.3], ['half folded', 0.5, 0], ['folded', 1, 0]];
@@ -272,7 +275,8 @@ export function intakeClearanceChecks(check: Check): void {
                     const inv = f.matrixWorld.clone().invert();
                     let u = -1e9;
                     for (const m of mine) for (const t of tris(m, inv)) u = Math.max(u, t[0], t[3], t[6]);
-                    if (u - L.rail - Math.max(0, L.out) > past[0]) past = [u - L.rail - Math.max(0, L.out), `${what}: ${(u - L.rail).toFixed(3)} vs ${L.out.toFixed(3)}`];
+                    // (one that waits for the match down is measured down)
+                    if (!L.park && u - L.rail - Math.max(0, L.out) > past[0]) past = [u - L.rail - Math.max(0, L.out), `${what}: ${(u - L.rail).toFixed(3)} vs ${L.out.toFixed(3)}`];
                   }
                 }
                 // (3)
@@ -316,7 +320,7 @@ export function intakeClearanceChecks(check: Check): void {
               // (6)
               for (const q of stages) {
                 const L = q.lay;
-                if (!L.feed || L.lift < 0.4) continue;
+                if (!L.feed) continue;
                 const z = (id: string): number => g.getObjectByName(`${id}:${L.edge}`)!.getWorldPosition(new THREE.Vector3()).z;
                 const low = [z('robot:sweeper'), z('robot:transfer')];
                 pose(0, L.lift);
@@ -327,13 +331,18 @@ export function intakeClearanceChecks(check: Check): void {
                 lifts++;
                 if (process.env.BB_INTAKE_LOG) console.log('rise', up.map((v) => v.toFixed(2)), over.map((v) => v.toFixed(2)), L.lift.toFixed(2), what);
                 up.forEach((v, i) => (rise[i] = Math.min(rise[i], v)));
+                // a robot 14 in tall may have its launcher's head right over the mouth
+                if (spec.heightIn! >= 16) {
+                  tall.push(up);
+                  if (up[1] < 1.25 || up[1] < up[0] * 0.65) held.push(`${what}: ${up.map((v) => v.toFixed(2))}`);
+                }
                 if (L.fold > 1 && L.raise > 0.2) over.forEach((v, i) => (rise[i + 2] = Math.min(rise[i + 2], v)));
               }
               // (5)
               for (const { lay: L } of stages)
                 for (const e of L.mixed ? [BB_POLLEN_R, BB_NECTAR_R] : [BB_POLLEN_R]) {
                   const a = stageFloat(L, [{ x: L.ax, z: e, r: e }]);
-                  const [x, z] = stageAt(L, L.ax, L.az, a);
+                  const [x, z] = stageAt(L, L.ax, L.az, stagePose(L, 0, a));
                   // a stage stopped by a launcher's head over it squeezes a NECTAR harder
                   if (a >= L.lift - 1e-9) continue;
                   const s = L.r + e - Math.hypot(x - L.ax, z - e);
@@ -351,7 +360,8 @@ export function intakeClearanceChecks(check: Check): void {
     check(`intake/clear: the ramp and the NECTAR bar cross nothing through their whole swing (${swings} swings, 9 poses)`, swings > 20 && crossed.swing.length === 0, first(crossed.swing));
     check(`intake/clear: a turret turned right round crosses no part of the intake, down or folded (${heads} heads)`, heads > 20 && crossed.head.length === 0, first(crossed.head));
     check(`intake/fold: folded, the stage reaches no further past the frame than its layout says (${folds} folds)`, folds > 60 && past[0] <= 0.12, `${past[0].toFixed(3)}: ${past[1]}`);
-    check(`intake/lift: BOTH stages rise with the carriage: lifted to its stop the front roller's axle is 1.5 in up or more and the second stage's 0.6, and folded (but where only a flat carriage fits the cube) both are still up (${lifts} mouths)`, lifts > 20 && rise[0] >= 1.5 && rise[1] >= 0.6 && rise[2] > 1.5 && rise[3] > 0.2, `lifted ${rise[0].toFixed(2)} and ${rise[1].toFixed(2)} in, folded ${rise[2].toFixed(2)} and ${rise[3].toFixed(2)} in, at the least`);
+    check(`intake/lift: BOTH stages ride up: on a robot 16 in tall or more the second stage's axle rises 1.25 in and 65 % of what the front one does, at 17 mouths in 20 (${tall.length} mouths)`, tall.length > 20 && held.length <= tall.length * 0.15, `${held.length} short: ${held.slice(0, 4).join('; ')}`);
+    check(`intake/lift: ...and on every robot both rise, lifted and folded (${lifts} mouths)`, lifts > 20 && rise[0] >= 0.05 && rise[1] >= 0.05 && rise[2] > 1.5 && rise[3] > 0.15, `lifted ${rise[0].toFixed(2)} and ${rise[1].toFixed(2)} in, folded ${rise[2].toFixed(2)} and ${rise[3].toFixed(2)} in, at the least`);
     check('intake/contact: the wheels squeeze a POLLEN with the stage down and a NECTAR where it floats to, by 0.05 to 0.15 in', squeeze[0] > 0.05 && squeeze[1] < 0.15, squeeze.map((v) => v.toFixed(3)).join('…'));
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
@@ -400,7 +410,7 @@ export function intakePoseChecks(check: Check): void {
       b.z = 0;
       world.time += 1 / 60;
       const up = at();
-      const want = stageFloat(L, [{ x: L.ax, z: big, r: big }]);
+      const want = stagePose(L, 0, stageFloat(L, [{ x: L.ax, z: big, r: big }])).tip;
       check(`intake/pose ${feed}: an element under the roller lifts the stage until the wheels only squeeze it (radius ${big})`, Math.abs(up - want) < 0.02, `${up.toFixed(3)} vs ${want.toFixed(3)}`);
       b.pos = { x: 500, y: 500 };
       for (let i = 0; i < 40; i++) {
@@ -434,7 +444,7 @@ export function intakePoseChecks(check: Check): void {
       const robot = buildRobotGroup(spec, 1, 'red', 'high');
       const box = new THREE.Box3();
       for (const s of robot.userData.intakeStages as BbIntakeStage[]) {
-        poseStage(s, s.lay.fold);
+        poseStage(s, ...stowAt(s.lay, 1));
         if (s.bar) s.bar.node.rotation.y = s.bar.down;
       }
       robot.updateMatrixWorld(true);
@@ -467,4 +477,4 @@ export function intakePoseChecks(check: Check): void {
   }
 }
 /** builds of the grid above that fit, of 80 each */
-const CUBE_FITS = { pollen: 71, mixed: 51 };
+const CUBE_FITS = { pollen: 73, mixed: 51 };

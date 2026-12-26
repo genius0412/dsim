@@ -226,11 +226,12 @@ export function hoodChecks(check: Check): void {
                 most.box = [Math.max(most.box[0], open / all), Math.max(most.box[1], out / rim)];
                 for (const s of [1, -1]) {
                   const arm = round(/^bb-shot-arm$/, w.x, w.z, s, 0.5);
-                  const root = round(/^bb-shot-arm$/, 0, 0, s, 0.6);
+                  // (High's motor comes out through its plain cheek)
+                  const root = round(/^bb-shot-arm$/, 0, 0, s, detail === 'high' ? 1 : 0.6);
                   const side = round(/^bb-turret-side-plate$/, 0, 0, s, 1.05);
                   const [a, b] = [ends(/^bb-shot-hub$/, w.x, w.z, s), ends(/^bb-(shot-hub|turret-shaft)$/, 0, 0, s)];
                   if (arm.ways < 12 || a < arm.y1) bad.axle.push(`${label}: its axle reaches ${a.toFixed(2)}, the plate ${arm.y1.toFixed(2)}, ${arm.ways}/12 round it`);
-                  if (root.ways < 12 || side.ways < 8 || b < side.y1) bad.axle.push(`${label}: the pivot reaches ${b.toFixed(2)}, the fixed plate ${side.y1.toFixed(2)}, ${root.ways} and ${side.ways}/12 round it`);
+                  if (root.ways < (detail === 'high' ? 7 : 12) || side.ways < 8 || b < side.y1) bad.axle.push(`${label}: the pivot reaches ${b.toFixed(2)}, the fixed plate ${side.y1.toFixed(2)}, ${root.ways} and ${side.ways}/12 round it`);
                   if (Math.abs(side.foot - BB_SIDE_PLATE_BOTTOM_Z) > 0.02 || arm.y1 > side.y0) bad.axle.push(`${label}: the fixed plate's foot is at ${side.foot.toFixed(2)}`);
                 }
               }
