@@ -4,12 +4,12 @@ import type { GameId } from '../games/types';
 import { getCameraPref, setCameraPref, subscribeCameraPref } from '../games/biobuzz/graphics/store';
 import { matchViewOf, matchViews } from './matchView';
 import { moduleFor } from '../games';
-import { anyPadConnected } from '../input/padSelect';
 import { importerEnabled, visibleGames } from '../seasonVisibility';
 import { seasonFor } from '../seasons';
 import type { ConfigureSection } from './Configure';
 import { packTouchControls, visibleTouchButtons, withDriveThumb } from './mobileActions';
 import { PhonePick } from './PhonePick';
+import { usePad } from './usePad';
 import { buildParts } from './robotLabels';
 import { withAssists } from './sandboxKept';
 
@@ -43,6 +43,13 @@ export function PhoneBar({ title, sub, onBack, back = '←', children }: { title
 
 const ICONS = {
   controls: (
+    <>
+      <rect x="2" y="5" width="20" height="14" rx="3" />
+      <circle cx="7.5" cy="13" r="2" />
+      <circle cx="16.5" cy="13" r="2" />
+    </>
+  ),
+  controller: (
     <>
       <rect x="2" y="6" width="20" height="12" rx="5" />
       <path d="M6 12h4M8 10v4M15.5 13h.01M18 11h.01" />
@@ -109,6 +116,7 @@ export function PhoneConfigureList({
       </section>
       <nav className="ds-panel" aria-label="Configure sections">
         <Row icon="controls" label="Controls" hint="Thumbs, driving help, match view" onClick={() => onSection('controls')} />
+        <Row icon="controller" label="Controller" hint="Buttons, sticks, triggers" onClick={() => onSection('controller')} />
         <Row icon="audio" label="Audio and visual" hint="Sounds, voice, theme" onClick={() => onSection('audio')} />
         {/* only a game with a 3D view has anything to set there */}
         {moduleFor(settings.game).scene && (
@@ -217,32 +225,34 @@ export function ThumbPicks({ settings, onChange }: { settings: GameSettings; onC
   );
 }
 
-/** Controls: the touch pad, the match view and the driving help. A gamepad's binds only while one is on. */
+/** Controller: is one on, then its settings (`ControlsSection`, `padOnly`), which can be read with none connected */
+export function PhoneController({ binds }: { binds: ReactNode }) {
+  const pad = usePad();
+  return (
+    <>
+      <p className="ds-hint" role="status">
+        {pad
+          ? 'Controller connected. The touch controls are hidden in matches while it is.'
+          : 'No controller found. Connect one in your phone’s Bluetooth settings, then press any button on it.'}
+      </p>
+      {binds}
+    </>
+  );
+}
+
+/** Controls: the touch pad, the match view and the driving help */
 export function PhoneControls({
   settings,
   onChange,
   onMove,
-  binds,
 }: {
   settings: GameSettings;
   onChange: (s: GameSettings) => void;
   /** open the layout editor on the field */
   onMove: () => void;
-  binds: ReactNode;
 }) {
   const [camera, setCamera] = useState(getCameraPref);
   useEffect(() => subscribeCameraPref(setCamera), []);
-  // ponytail: a keyboard paired with a phone gives a page no sign, so its binds need a pad on too
-  const [pad, setPad] = useState(anyPadConnected);
-  useEffect(() => {
-    const on = (): void => setPad(anyPadConnected());
-    window.addEventListener('gamepadconnected', on);
-    window.addEventListener('gamepaddisconnected', on);
-    return () => {
-      window.removeEventListener('gamepadconnected', on);
-      window.removeEventListener('gamepaddisconnected', on);
-    };
-  }, []);
   const { assists } = settings;
   const has3d = !!moduleFor(settings.game).scene;
   return (
@@ -292,7 +302,6 @@ export function PhoneControls({
           )}
         </div>
       </section>
-      {pad && binds}
     </>
   );
 }

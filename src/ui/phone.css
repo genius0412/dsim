@@ -144,6 +144,19 @@
   font-size: var(--ds-t-md);
 }
 
+.ph-save .ds-home-links {
+  width: 100%;
+  margin: 0;
+  flex-wrap: nowrap;
+  gap: var(--ds-s-3);
+}
+.ph-save .ds-home-link {
+  flex: 1;
+  min-height: 44px;
+  padding-inline: var(--ds-s-2);
+  justify-content: center;
+}
+
 /* over everything, the banners (2000) included */
 .ph-turn {
   position: fixed;
@@ -3229,4 +3242,27 @@ body:has(.ph-play):not(:has(.ph-room)) .ds-queuebar:not(.ph-play-top > *) {
   .ph-vid > :is(.ph-bar, .ph-replay-keys) {
     transition: none;
   }
+}
+
+/* A PHONE'S CONTROLLER PAGE: the desktop's bind rows, with keycaps a thumb can hit */
+.ph-menu .ds-key {
+  min-width: 44px;
+  min-height: 44px;
+}
+.ph-menu :is(.ds-bind-row, .ds-bind-scope) .ds-seg,
+.ph-menu .ds-opt.mini {
+  min-height: 44px;
+}
+.ph-pad-reset .ds-btn {
+  width: 100%;
+  min-height: 48px;
+  justify-content: center;
+}
+/* what a controller's buttons do, over the bottom bar and not on it */
+body:has(.ph-tabs) .ds-padhint {
+  bottom: calc(var(--ph-tabs) + var(--ds-s-3));
+}
+/* Home has Play there */
+body:has(.ph-home) .ds-padhint {
+  display: none;
 }

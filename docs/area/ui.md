@@ -1465,6 +1465,11 @@ The decisions are pure functions checked in smoke.
 - **THE STICKS LET GO** (`InputManager.releaseVirtual`) on the turn screen, on leaving the app and when the pad
   or a pressed button goes away: no touchend is promised for any of them, and the robot kept driving. A finger
   left on the glass does nothing until it is put down again. A watcher gets no sticks.
+- **A CONTROLLER ON A PHONE OR TABLET** (owner, 2026-12-26): while one is connected the sticks and buttons are
+  not drawn, and they are back the moment it drops (`usePad`; the layout editor keeps them). ⚠️ A browser lists a
+  controller only after its first button press. A phone sets it up on a page of its own, `/configure/controller`:
+  `ControlsSection` with `padOnly`, the controller's half of every panel, readable with none connected. Anywhere
+  else that address is Controls, where a tablet's binds fold opens while one is on.
 - **No zoom on any page of a touch device**: the viewport tag, `touch-action` on the root, and the iOS
   gesture events (iOS ignores the tag). The owner's ruling, over WCAG 1.4.4.
 - **A PHONE'S PLAY is its own layout of the same parts** (`ModeSelect.tsx`, `if (phone)`): the robot

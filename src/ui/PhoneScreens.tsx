@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { askToInstall, deviceOs, holdOrientation, inAppBrowser, turnApplies, turnFor, useHeldUpright, useIsPhone, type Turn } from './device';
 import { goHome, useShellState } from './shellState';
+import { SocialLinks } from './SocialLinks';
 
 const ICON = `${import.meta.env.BASE_URL}icon-192.png`;
 
@@ -101,6 +102,7 @@ export function SaveScreen() {
               <Step>Open DSIM from your home screen</Step>
             </ol>
           )}
+          <SocialLinks />
           <p className="ph-legal">
             <a href="/privacy">Privacy</a>
             <a href="/terms">Terms</a>

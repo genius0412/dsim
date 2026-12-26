@@ -19,6 +19,7 @@
 - **Wrapped as a story, and the phone friends list** (approved from mockups, same day): `story` in `Wrapped.tsx`, the ring on phone Home, `PhoneFriends.tsx`, and Friends beside Back on sideways Play. Tablets and desktop keep theirs. Tried at 390x844, 375x667, 320x568 and 844x390, and in a room on a local server with a pretend account. **Not checked:** a real phone's share sheet, sound, or a real friend.
 - **Match fixes (same day):** a watcher has no sticks; the sticks let go on the turn screen and on leaving the app; a solo match waits under the turn screen and goes on when turned back. Rules in `docs/area/ui.md`.
 - **Phone replays (same day):** upright, the score, field, playback and fouls on one page; sideways, a video player whose controls hide after 3 s (owner's pick A). One stage for both, so turning keeps the place. `ReplayView` is a lazy chunk now (main −16 KB gz). Seeking goes from saved points now (`ReplayPlayer.seekTo`), desktop included: a rewind that took up to 4 s is a fraction of one.
+- **Controllers and the save screen (same day):** the touch controls go while a controller is connected; phones have a Controller page under Configure; the save screen has Home's Discord, Instagram and GitHub links (`SocialLinks.tsx`). **Not checked:** a real controller on a real phone. Open: menus still ask for upright with a clip-on controller.
 - **Next:** the owner's word on these; LAN and the importer on phones need a ruling.
 
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)

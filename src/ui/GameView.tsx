@@ -37,6 +37,7 @@ import { activeZenithAuto } from '../auto/library';
 import { ZENITH_AVAILABLE } from '../auto/available';
 import { seasonFor } from '../seasons';
 import { useCoarsePointer } from './useCoarsePointer';
+import { usePad } from './usePad';
 import { setShellState } from './shellState';
 import type { Alliance, DrivetrainType, RobotSpec } from '../types';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
@@ -780,6 +781,7 @@ export function GameView({
   /** the sideways touch layout, or null for a mouse (`touchStage`) */
   const vp = useViewport();
   const stage = coarsePointer ? touchStage(vp) : null;
+  const pad = usePad();
   const [menuOpen, setMenuOpen] = useState(false);
   /** THE MATCH'S BUTTONS, once: caps in the corner, or a list in a phone's menu. Leaving is first. */
   const actions: { label: string; glyph: string; title?: string; on?: boolean; run: () => void }[] = [
@@ -912,8 +914,8 @@ export function GameView({
         flat={!loadLines.view}
         steps={loadSteps}
       />
-      {/* a watcher drives nothing, so has nothing to touch */}
-      {coarsePointer && !session?.spectator && controllerRef.current && (
+      {/* a watcher drives nothing, so has nothing to touch, and a controller takes the touch pad's place */}
+      {coarsePointer && (!pad || editingLayout) && !session?.spectator && controllerRef.current && (
         <MobileControls
           inputManager={controllerRef.current.getInputManager()}
           hud={hud}
@@ -1088,9 +1090,9 @@ export function GameView({
           <div className="overlay-buttons pre-actions">
             <button className="primary" onClick={() => controllerRef.current?.startMatch()}>
               START MATCH
-              {!coarsePointer && (
+              {(!coarsePointer || pad) && (
                 <kbd>
-                  {navigator.getGamepads?.().some(Boolean)
+                  {pad
                     ? padBindLabel(livePadBinds(effBindings.pad, 'start')[0] ?? [9])
                     : keyLabel(effBindings.keys.start[0] ?? 'enter')}
                 </kbd>

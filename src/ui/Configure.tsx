@@ -4,7 +4,7 @@ import type { GameSettings } from '../game';
 import { Menu } from './Menu';
 import type { GameId } from '../games/types';
 import { ControlsSection } from './ControlsSection';
-import { PhoneBar, PhoneConfigureList, PhoneControls } from './PhoneConfigure';
+import { PhoneBar, PhoneConfigureList, PhoneController, PhoneControls } from './PhoneConfigure';
 import { AudioSection } from './AudioSection';
 import { NetworkSection } from './NetworkSection';
 import { moduleFor } from '../games';
@@ -33,8 +33,10 @@ const GraphicsSection = lazy(() => import('./GraphicsSection').then((m) => ({ de
  * ⚠️ THE ROUTE KEYS ARE UNTOUCHED. This array is the ORDER ON SCREEN; `/configure/<key>` is a
  * shipped, deep-linkable URL (`audio` is still the key for Audio and Visual), and reordering a
  * list must never break a link somebody has bookmarked.
+ *
+ * `controller` is a page of its own on a PHONE only; everywhere else it is part of Controls.
  */
-export const CONFIGURE_SECTIONS = ['robot', 'controls', 'audio', 'graphics', 'network'] as const;
+export const CONFIGURE_SECTIONS = ['robot', 'controls', 'controller', 'audio', 'graphics', 'network'] as const;
 export type ConfigureSection = (typeof CONFIGURE_SECTIONS)[number];
 
 export function isConfigureSection(s: string | null): s is ConfigureSection {
@@ -51,6 +53,7 @@ const LABELS: Record<ConfigureSection, { label: string; hint: string }> = {
   // where the importer is closed (production) the hint says nothing of importing: `hintOf`, below
   robot: { label: 'Robot', hint: 'Presets, build, intake' },
   controls: { label: 'Controls', hint: 'Keyboard & gamepad' },
+  controller: { label: 'Controller', hint: 'Buttons, sticks, triggers' },
   // route key stays 'audio' — /configure/audio is deep-linkable and already shipped
   audio: { label: 'Audio and visual', hint: 'Sounds, voice & theme' },
   graphics: { label: 'Graphics', hint: '3D view quality' },
@@ -105,7 +108,8 @@ export function Configure({
   const has3d = !!moduleFor(settings.game).scene;
   // ROBOT IS CONFIGURE'S FIRST SECTION AGAIN (owner, 2026-11-01: "The robot configure menu feels like
   // it should be in configure"). It was a Play page without the sub-nav from 2026-10-13.
-  const sections = CONFIGURE_SECTIONS.filter((s) => s !== 'graphics' || has3d);
+  const sections = CONFIGURE_SECTIONS.filter((s) => (s !== 'graphics' || has3d) && (s !== 'controller' || !!phone));
+  if (section === 'controller' && !phone) section = 'controls';
   if (!sections.includes(section)) section = 'robot';
   const controls = (
     <ControlsSection
@@ -114,7 +118,7 @@ export function Configure({
       onChange={(bindings) => onChange({ ...settings, bindings })}
       onEditTouchControls={onEditTouchControls}
       onTutorial={onTutorial}
-      bindsOnly={!!phone}
+      padOnly={!!phone}
     />
   );
   /* THE SECTION, named for a screen reader: a section change lands here at the top of the page
@@ -123,7 +127,8 @@ export function Configure({
     <section className="ds-subnav-body" aria-label={LABELS[section].label} data-page-focus tabIndex={-1}>
       {section === 'robot' && <Menu settings={settings} onChange={onChange} onImport={onImport} onPlay={onPlay} phone={phone?.builder} />}
       {section === 'controls' &&
-        (phone ? <PhoneControls settings={settings} onChange={onChange} onMove={onEditTouchControls} binds={controls} /> : controls)}
+        (phone ? <PhoneControls settings={settings} onChange={onChange} onMove={onEditTouchControls} /> : controls)}
+      {section === 'controller' && <PhoneController binds={controls} />}
       {section === 'audio' && <AudioSection settings={settings} onChange={onChange} />}
       {section === 'graphics' && (
         <LoadBoundary what="the graphics settings" fallback={<div className="ds-loading">Loading graphics settings…</div>}>

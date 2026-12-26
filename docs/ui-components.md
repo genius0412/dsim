@@ -113,17 +113,17 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-replay` | src/ui/shell.css:3012 | 20 |
 | `.ds-replay-actions` | src/ui/shell.css:3971 | 1 |
-| `.ds-replay-canvas` | src/ui/phone.css:2794 | 1 |
+| `.ds-replay-canvas` | src/ui/phone.css:2807 | 1 |
 | `.ds-replay-controls` | src/ui/shell.css:4064 | 1 |
-| `.ds-replay-drift` | src/ui/phone.css:2804 | 2 |
+| `.ds-replay-drift` | src/ui/phone.css:2817 | 2 |
 | `.ds-replay-pen` | src/ui/shell.css:4271 | 1 |
 | `.ds-replay-play` | src/ui/shell.css:4098 | 1 |
 | `.ds-replay-rail` | src/ui/shell.css:4320 | 1 |
-| `.ds-replay-rec` | src/ui/phone.css:2801 | 1 |
+| `.ds-replay-rec` | src/ui/phone.css:2814 | 1 |
 | `.ds-replay-saving` | src/ui/shell.css:4745 | 1 |
 | `.ds-replay-score` | src/ui/shell.css:3999 | 2 |
-| `.ds-replay-seek` | src/ui/phone.css:2871 | 2 |
-| `.ds-replay-stage` | src/ui/phone.css:2797 | 1 |
+| `.ds-replay-seek` | src/ui/phone.css:2884 | 2 |
+| `.ds-replay-stage` | src/ui/phone.css:2810 | 1 |
 | `.ds-replay-time` | src/ui/shell.css:4086 | 1 |
 | `.ds-replay-top` | src/ui/shell.css:3957 | 1 |
 | `.ds-replay-viewport` | src/ui/shell.css:4055 | 1 |
@@ -169,7 +169,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-profile-actions` | src/ui/shell.css:1070 | 1 |
-| `.ds-profile-friend-actions` | src/ui/phone.css:1269 | 3 |
+| `.ds-profile-friend-actions` | src/ui/phone.css:1282 | 3 |
 | `.ds-profile-guest` | src/ui/shell.css:3009 | 1 |
 | `.ds-profile-id` | src/ui/shell.css:1021 | 1 |
 | `.ds-profile-label` | src/ui/shell.css:1062 | 1 |
@@ -202,10 +202,10 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-home` | src/ui/shell.css:1728 | 16 |
 | `.ds-home-games` | src/ui/shell.css:1752 | 1 |
-| `.ds-home-link` | src/ui/phone.css:652 | 4 |
-| `.ds-home-links` | src/ui/phone.css:648 | 1 |
+| `.ds-home-link` | src/ui/phone.css:153 | 4 |
+| `.ds-home-links` | src/ui/phone.css:147 | 1 |
 | `.ds-home-more` | src/ui/shell.css:11791 | 1 |
-| `.ds-home-presents` | src/ui/phone.css:635 | 1 |
+| `.ds-home-presents` | src/ui/phone.css:648 | 1 |
 | `.ds-home-scrim` | src/ui/shell.css:10961 | 1 |
 | `.ds-home-title` | src/ui/shell.css:1738 | 1 |
 | `.ds-home-wrapped` | src/ui/shell.css:1950 | 3 |
@@ -272,9 +272,9 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-standing` | src/ui/phone.css:1318 | 17 |
+| `.ds-standing` | src/ui/phone.css:1331 | 17 |
 | `.ds-standing-cap` | src/ui/shell.css:8287 | 3 |
-| `.ds-standing-head` | src/ui/phone.css:1314 | 2 |
+| `.ds-standing-head` | src/ui/phone.css:1327 | 2 |
 | `.ds-standing-headtext` | src/ui/shell.css:8206 | 2 |
 | `.ds-standing-lock` | src/ui/shell.css:8165 | 1 |
 | `.ds-standing-log` | src/ui/shell.css:8292 | 1 |
@@ -327,9 +327,9 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-panel` | src/ui/competitions.css:31 | 551 |
 | `.ds-panel-acts` | src/ui/shell.css:3032 | 1 |
-| `.ds-panel-body` | src/ui/phone.css:817 | 135 |
+| `.ds-panel-body` | src/ui/phone.css:830 | 135 |
 | `.ds-panel-foot` | src/ui/shell.css:2836 | 3 |
-| `.ds-panel-h` | src/ui/phone.css:816 | 116 |
+| `.ds-panel-h` | src/ui/phone.css:829 | 116 |
 | `.ds-panel-open` | src/ui/shell.css:3019 | 2 |
 | `.ds-panel-title` | src/ui/shell.css:2953 | 126 |
 
@@ -359,12 +359,12 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-form` | src/ui/phone.css:2511 | 56 |
-| `.ds-form-alt` | src/ui/phone.css:2489 | 2 |
+| `.ds-form` | src/ui/phone.css:2524 | 56 |
+| `.ds-form-alt` | src/ui/phone.css:2502 | 2 |
 | `.ds-form-aside` | src/ui/shell.css:4926 | 1 |
 | `.ds-form-err` | src/ui/shell.css:4848 | 19 |
 | `.ds-form-hint` | src/ui/shell.css:4852 | 14 |
-| `.ds-form-switch` | src/ui/phone.css:2547 | 3 |
+| `.ds-form-switch` | src/ui/phone.css:2560 | 3 |
 
 ## `ds-gauge` — 6
 
@@ -403,12 +403,12 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-strat-card` | src/ui/phone.css:2194 | 1 |
-| `.ds-strat-cards` | src/ui/phone.css:2172 | 1 |
-| `.ds-strat-chips` | src/ui/phone.css:2226 | 1 |
+| `.ds-strat-card` | src/ui/phone.css:2207 | 1 |
+| `.ds-strat-cards` | src/ui/phone.css:2185 | 1 |
+| `.ds-strat-chips` | src/ui/phone.css:2239 | 1 |
 | `.ds-strat-id` | src/ui/shell.css:7407 | 1 |
-| `.ds-strat-meta` | src/ui/phone.css:2207 | 1 |
-| `.ds-strat-prev` | src/ui/phone.css:2202 | 1 |
+| `.ds-strat-meta` | src/ui/phone.css:2220 | 1 |
+| `.ds-strat-prev` | src/ui/phone.css:2215 | 1 |
 
 ## `ds-bind` — 5
 
@@ -417,15 +417,15 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | `.ds-bind-col` | src/ui/shell.css:7167 | 4 |
 | `.ds-bind-fold` | src/ui/shell.css:7109 | 1 |
 | `.ds-bind-label` | src/ui/shell.css:7197 | 6 |
-| `.ds-bind-row` | src/ui/shell.css:7187 | 6 |
-| `.ds-bind-scope` | src/ui/shell.css:7123 | 1 |
+| `.ds-bind-row` | src/ui/phone.css:3252 | 6 |
+| `.ds-bind-scope` | src/ui/phone.css:3252 | 1 |
 
 ## `ds-stage` — 5
 
 | class | declared | used |
 |---|---|---|
-| `.ds-stage` | src/ui/phone.css:240 | 9 |
-| `.ds-stage-2d` | src/ui/phone.css:245 | 2 |
+| `.ds-stage` | src/ui/phone.css:253 | 9 |
+| `.ds-stage-2d` | src/ui/phone.css:258 | 2 |
 | `.ds-stage-3d` | src/ui/shell.css:10818 | 1 |
 | `.ds-stage-veil` | src/ui/shell.css:10841 | 1 |
 | `.ds-stage-wait` | src/ui/shell.css:10855 | 1 |
@@ -446,7 +446,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-acct-email` | src/ui/shell.css:2939 | 1 |
 | `.ds-acct-id` | src/ui/shell.css:2956 | 1 |
-| `.ds-acct-row` | src/ui/phone.css:1308 | 2 |
+| `.ds-acct-row` | src/ui/phone.css:1321 | 2 |
 | `.ds-acct-uuid` | src/ui/shell.css:2961 | 1 |
 
 ## `ds-dlpage` — 4
@@ -462,7 +462,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-listbox-btn` | src/ui/phone.css:1331 | 2 |
+| `.ds-listbox-btn` | src/ui/phone.css:1344 | 2 |
 | `.ds-listbox-opt` | src/ui/shell.css:3251 | 3 |
 | `.ds-listbox-pop` | src/ui/importer.css:412 | 3 |
 | `.ds-listbox-root` | src/ui/shell.css:1358 | 1 |
@@ -480,10 +480,10 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-play-group` | src/ui/phone.css:357 | 2 |
-| `.ds-play-head` | src/ui/phone.css:360 | 2 |
+| `.ds-play-group` | src/ui/phone.css:370 | 2 |
+| `.ds-play-head` | src/ui/phone.css:373 | 2 |
 | `.ds-play-modes` | src/ui/shell.css:11340 | 1 |
-| `.ds-play-tiles` | src/ui/phone.css:357 | 2 |
+| `.ds-play-tiles` | src/ui/phone.css:370 | 2 |
 
 ## `ds-report` — 4
 
@@ -509,7 +509,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-roleswap` | src/ui/shell.css:7879 | 8 |
 | `.ds-roleswap-ctl` | src/ui/shell.css:7901 | 1 |
-| `.ds-roleswap-note` | src/ui/phone.css:1715 | 5 |
+| `.ds-roleswap-note` | src/ui/phone.css:1728 | 5 |
 | `.ds-roleswap-role` | src/ui/shell.css:7890 | 1 |
 
 ## `ds-subnav` — 4
@@ -517,7 +517,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-subnav` | src/ui/shell.css:2110 | 5 |
-| `.ds-subnav-body` | src/ui/phone.css:810 | 1 |
+| `.ds-subnav-body` | src/ui/phone.css:823 | 1 |
 | `.ds-subnav-btn` | src/ui/shell.css:1107 | 2 |
 | `.ds-subnav-layout` | src/ui/shell.css:2103 | 1 |
 
@@ -543,7 +543,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-linked` | src/ui/shell.css:2817 | 3 |
 | `.ds-linked-name` | src/ui/shell.css:2830 | 1 |
-| `.ds-linked-text` | src/ui/phone.css:1311 | 1 |
+| `.ds-linked-text` | src/ui/phone.css:1324 | 1 |
 
 ## `ds-main` — 3
 
@@ -558,7 +558,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-modal` | src/ui/shell.css:4780 | 35 |
-| `.ds-modal-backdrop` | src/ui/phone.css:526 | 19 |
+| `.ds-modal-backdrop` | src/ui/phone.css:539 | 19 |
 | `.ds-modal-h` | src/ui/shell.css:4798 | 7 |
 
 ## `ds-more` — 3
@@ -575,7 +575,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-popup` | src/ui/shell.css:2747 | 6 |
 | `.ds-popup-host` | src/ui/shell.css:11917 | 2 |
-| `.ds-popup-x` | src/ui/phone.css:2400 | 2 |
+| `.ds-popup-x` | src/ui/phone.css:2413 | 2 |
 
 ## `ds-presence` — 3
 
@@ -627,14 +627,14 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-claim-msg` | src/ui/shell.css:7953 | 2 |
-| `.ds-claim-row` | src/ui/phone.css:1327 | 2 |
+| `.ds-claim-row` | src/ui/phone.css:1340 | 2 |
 
 ## `ds-console` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-console` | src/ui/phone.css:2126 | 15 |
-| `.ds-console-in` | src/ui/phone.css:2135 | 10 |
+| `.ds-console` | src/ui/phone.css:2139 | 15 |
+| `.ds-console-in` | src/ui/phone.css:2148 | 10 |
 
 ## `ds-dial` — 2
 
@@ -647,49 +647,49 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-dialog-actions` | src/ui/phone.css:2433 | 13 |
-| `.ds-dialog-title` | src/ui/phone.css:2408 | 15 |
+| `.ds-dialog-actions` | src/ui/phone.css:2446 | 13 |
+| `.ds-dialog-title` | src/ui/phone.css:2421 | 15 |
 
 ## `ds-field` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-field` | src/ui/phone.css:1305 | 95 |
-| `.ds-field-row` | src/ui/phone.css:1296 | 12 |
+| `.ds-field` | src/ui/phone.css:1318 | 95 |
+| `.ds-field-row` | src/ui/phone.css:1309 | 12 |
 
 ## `ds-fold` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-fold` | src/ui/phone.css:1332 | 17 |
+| `.ds-fold` | src/ui/phone.css:1345 | 17 |
 | `.ds-fold-body` | src/ui/shell.css:2956 | 8 |
 
 ## `ds-friends` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-friends` | src/ui/phone.css:666 | 5 |
+| `.ds-friends` | src/ui/phone.css:679 | 5 |
 | `.ds-friends-overlay` | src/ui/shell.css:1298 | 4 |
 
 ## `ds-head` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-head` | src/ui/phone.css:2142 | 18 |
+| `.ds-head` | src/ui/phone.css:2155 | 18 |
 | `.ds-head-spacer` | src/ui/importer.css:724 | 14 |
 
 ## `ds-hint` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-hint` | src/ui/importer.css:357 | 257 |
+| `.ds-hint` | src/ui/importer.css:357 | 258 |
 | `.ds-hint-caption` | src/ui/shell.css:5051 | 1 |
 
 ## `ds-homestats` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-homestats` | src/ui/phone.css:655 | 3 |
+| `.ds-homestats` | src/ui/phone.css:668 | 3 |
 | `.ds-homestats-break` | src/ui/shell.css:2561 | 1 |
 
 ## `ds-legal` — 2
@@ -704,7 +704,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-maint` | src/ui/shell.css:9871 | 3 |
-| `.ds-maint-wrap` | src/ui/phone.css:493 | 2 |
+| `.ds-maint-wrap` | src/ui/phone.css:506 | 2 |
 
 ## `ds-marquee` — 2
 
@@ -731,7 +731,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-period` | src/ui/phone.css:1230 | 2 |
+| `.ds-period` | src/ui/phone.css:1243 | 2 |
 | `.ds-period-head` | src/ui/shell.css:3071 | 1 |
 
 ## `ds-rail` — 2
@@ -745,7 +745,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-seg` | src/ui/phone.css:1035 | 47 |
+| `.ds-seg` | src/ui/phone.css:1048 | 47 |
 | `.ds-seg-dot` | src/ui/shell.css:7130 | 1 |
 
 ## `ds-sub` — 2
@@ -773,21 +773,21 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-usersearch` | src/ui/phone.css:969 | 2 |
-| `.ds-usersearch-results` | src/ui/phone.css:978 | 1 |
+| `.ds-usersearch` | src/ui/phone.css:982 | 2 |
+| `.ds-usersearch-results` | src/ui/phone.css:991 | 1 |
 
 ## `ds-verifybar` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-verifybar` | src/ui/phone.css:1318 | 3 |
-| `.ds-verifybar-text` | src/ui/phone.css:1324 | 1 |
+| `.ds-verifybar` | src/ui/phone.css:1331 | 3 |
+| `.ds-verifybar-text` | src/ui/phone.css:1337 | 1 |
 
 ## `ds-actions` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-actions` | src/ui/phone.css:2142 | 43 |
+| `.ds-actions` | src/ui/phone.css:2155 | 43 |
 
 ## `ds-app` — 1
 
@@ -883,7 +883,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-cta` | src/ui/phone.css:2164 | 30 |
+| `.ds-cta` | src/ui/phone.css:2177 | 30 |
 
 ## `ds-ctl` — 1
 
@@ -895,7 +895,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-danger-head` | src/ui/phone.css:1318 | 1 |
+| `.ds-danger-head` | src/ui/phone.css:1331 | 1 |
 
 ## `ds-discord` — 1
 
@@ -919,7 +919,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-empty` | src/ui/phone.css:1279 | 66 |
+| `.ds-empty` | src/ui/phone.css:1292 | 66 |
 
 ## `ds-facts` — 1
 
@@ -961,7 +961,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-key` | src/ui/shell.css:2351 | 15 |
+| `.ds-key` | src/ui/phone.css:3248 | 15 |
 
 ## `ds-keys` — 1
 
@@ -973,7 +973,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-linkbtn` | src/ui/phone.css:2522 | 6 |
+| `.ds-linkbtn` | src/ui/phone.css:2535 | 6 |
 
 ## `ds-loading` — 1
 
@@ -991,7 +991,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-lobby-row` | src/ui/phone.css:2430 | 2 |
+| `.ds-lobby-row` | src/ui/phone.css:2443 | 2 |
 
 ## `ds-mark` — 1
 
@@ -1015,19 +1015,19 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-num` | src/ui/phone.css:2929 | 35 |
+| `.ds-num` | src/ui/phone.css:2942 | 35 |
 
 ## `ds-opts` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-opts` | src/ui/phone.css:428 | 53 |
+| `.ds-opts` | src/ui/phone.css:441 | 53 |
 
 ## `ds-padhint` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-padhint` | src/ui/shell.css:9294 | 1 |
+| `.ds-padhint` | src/ui/phone.css:3262 | 1 |
 
 ## `ds-page` — 1
 
@@ -1045,25 +1045,25 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-player` | src/ui/phone.css:2187 | 1 |
+| `.ds-player` | src/ui/phone.css:2200 | 1 |
 
 ## `ds-players` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-players` | src/ui/phone.css:2182 | 1 |
+| `.ds-players` | src/ui/phone.css:2195 | 1 |
 
 ## `ds-pwform` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-pwform` | src/ui/phone.css:1302 | 1 |
+| `.ds-pwform` | src/ui/phone.css:1315 | 1 |
 
 ## `ds-queuebar` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-queuebar` | src/ui/phone.css:417 | 7 |
+| `.ds-queuebar` | src/ui/phone.css:430 | 7 |
 
 ## `ds-queuechip` — 1
 
@@ -1081,7 +1081,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-rankedstanding` | src/ui/phone.css:2277 | 4 |
+| `.ds-rankedstanding` | src/ui/phone.css:2290 | 4 |
 
 ## `ds-rehearsal` — 1
 
@@ -1117,7 +1117,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-sec` | src/ui/phone.css:2172 | 25 |
+| `.ds-sec` | src/ui/phone.css:2185 | 25 |
 
 ## `ds-segs` — 1
 
@@ -1129,7 +1129,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-select` | src/ui/phone.css:1047 | 32 |
+| `.ds-select` | src/ui/phone.css:1060 | 32 |
 
 ## `ds-server` — 1
 
@@ -1141,7 +1141,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-share` | src/ui/phone.css:1225 | 3 |
+| `.ds-share` | src/ui/phone.css:1238 | 3 |
 
 ## `ds-shot` — 1
 
@@ -1159,13 +1159,13 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-spec` | src/ui/phone.css:2219 | 1 |
+| `.ds-spec` | src/ui/phone.css:2232 | 1 |
 
 ## `ds-specs` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-specs` | src/ui/phone.css:2215 | 1 |
+| `.ds-specs` | src/ui/phone.css:2228 | 1 |
 
 ## `ds-sr` — 1
 
@@ -1177,19 +1177,19 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-stat` | src/ui/phone.css:1247 | 20 |
+| `.ds-stat` | src/ui/phone.css:1260 | 20 |
 
 ## `ds-stats` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-stats` | src/ui/phone.css:1243 | 5 |
+| `.ds-stats` | src/ui/phone.css:1256 | 5 |
 
 ## `ds-subh` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-subh` | src/ui/phone.css:425 | 12 |
+| `.ds-subh` | src/ui/phone.css:438 | 12 |
 
 ## `ds-tab` — 1
 
@@ -1207,7 +1207,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-tile` | src/ui/phone.css:366 | 1 |
+| `.ds-tile` | src/ui/phone.css:379 | 1 |
 
 ## `ds-tiles` — 1
 
@@ -1225,7 +1225,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-title` | src/ui/phone.css:2142 | 4 |
+| `.ds-title` | src/ui/phone.css:2155 | 4 |
 
 ## `ds-toasts` — 1
 
@@ -1243,7 +1243,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-verifycode` | src/ui/phone.css:2546 | 1 |
+| `.ds-verifycode` | src/ui/phone.css:2559 | 1 |
 
 ## `ds-verifyinline` — 1
 

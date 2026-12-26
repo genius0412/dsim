@@ -59116,7 +59116,17 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('⚠️ touch: leaving the app, the turn screen and the pad going away each let the sticks go',
     ["addEventListener('blur', letGo)", "addEventListener('pagehide', letGo)", "addEventListener('visibilitychange', hidden)", 'if (covered) letGo();'].every((t) => pads.includes(t)) &&
       /return \(\) => \{\n\s+inputManager\.releaseVirtual\(\);/.test(pads));
-  check('touch: a watcher gets no sticks', gv.includes('{coarsePointer && !session?.spectator && controllerRef.current && ('));
+  check('touch: a watcher gets no sticks', gv.includes('{coarsePointer && (!pad || editingLayout) && !session?.spectator && controllerRef.current && ('));
+  check('controller: its events bring the touch pad back, and a missed frame of getGamepads cannot',
+    text('src/ui/usePad.ts').includes("'gamepaddisconnected', on)") && /return pad;\n\}/.test(text('src/ui/usePad.ts')) && gv.includes('const pad = usePad();'));
+  {
+    const cs = text('src/ui/ControlsSection.tsx');
+    check('⚠️ phone Controller page: the controller half alone, reached from the list, and Controls everywhere else',
+      cs.includes('{!padOnly && (\n            <div className="ds-bind-col">\n              <h3>Keyboard</h3>') && phoneConf.includes("onSection('controller')") &&
+        text('src/ui/Configure.tsx').includes("if (section === 'controller' && !phone) section = 'controls';"));
+  }
+  check('save screen: the social links are Home’s own, not a copy',
+    text('src/ui/PhoneScreens.tsx').includes('<SocialLinks />') && text('src/ui/HomeMenu.tsx').includes('<SocialLinks />'));
   check('⚠️ turn screen: a solo match waits under it, an online one never does',
     gv.includes('controller.setCovered(coveredRef.current);') &&
       /if \(!this\.session\) \{[^}]*if \(!this\.covered\) this\.frameLogic\(dtMs\);\s+\} else \{/.test(text('src/game.ts')));
