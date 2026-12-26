@@ -1,4 +1,4 @@
-import { lazy, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { useDialog } from './useDialog';
 import type { GameSettings } from '../game';
@@ -101,6 +101,7 @@ import { arrive, pushRoute, replaceRoute } from './pageScroll';
 import { RecordRun } from './RecordRun';
 import { Matchmaking } from './Matchmaking';
 import { QueueBar, useParkedQueue } from './QueueBar';
+import { rememberPopup } from './queueShrink';
 import { CompCallBar } from './CompCallBar';
 import { usePresence } from './usePresence';
 import { maintenanceLine } from './MaintenanceBanner';
@@ -598,6 +599,13 @@ const POPUPS: Partial<Record<Screen, string>> = {
 function PopupPanel({ label, onClose, children }: { label: string; onClose?: () => void; children: ReactNode }) {
   // no `onClose` is a popup that cannot be left right now (Ranked's "Match found"): no ×, and Escape does nothing
   const ref = useDialog(onClose);
+  // a layout cleanup runs while the panel is still on screen: Ranked parking its search shrinks it into the bar
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    return () => {
+      if (panel) rememberPopup(panel);
+    };
+  }, [ref]);
   return (
     <div ref={ref} className="overlay-panel ds-popup page" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
       {children}

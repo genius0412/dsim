@@ -958,7 +958,21 @@ export function Matchmaking({
     }
     const lobby = new LobbyClient(transport);
     lobbyRef.current = lobby;
-    lobby.on('queued', (_m, size, need) => setQueue({ size, need }));
+    // THE SEARCH IS A CORNER NOTIFICATION, NOT A PAGE (owner, 2026-10-12). The server's first ack closes
+    // the popup: leaving while searching PARKS the queue (`teardown`), `QueueBar` pins it in the corner
+    // (the popup shrinks into it), and the keeper's takeover brings this screen back when a match is
+    // found. On the ACK, so a refusal keeps its words here; never once a match is assigned, where
+    // `teardown` would dispose a seat not yet taken. A challenge stays open: it is a wait on a person.
+    // An adopted search does not come through here, so reopening from the bar stays open.
+    let closeOnAck = !challengeRef.current;
+    lobby.on('queued', (_m, size, need) => {
+      setQueue({ size, need });
+      queueRef.current = { size, need }; // `teardown` parks it, and no render comes first
+      if (closeOnAck && !foundRef.current && !assigningRef.current) {
+        closeOnAck = false;
+        onCancel();
+      }
+    });
     // dev / single-region / no-DB: the strategy window + match run on this same socket
     wireStrategy(lobby);
     lobby.on('matchStart', (m: MatchStart) => {
@@ -1011,11 +1025,6 @@ export function Matchmaking({
     // is thrown away at `matchAssigned` and `openAssignedRoom` makes it on the real one; the
     // latch is per `LobbyClient`, so saying it twice on two sockets is correct, not double.
     announcePhysicsReady(lobby, challengeRef.current?.game ?? settings.game);
-    // THE SEARCH IS A CORNER NOTIFICATION, NOT A PAGE (owner, 2026-10-12). Leaving while searching
-    // PARKS the queue (`teardown`), `QueueBar` pins it in the corner, and the keeper's takeover brings
-    // this screen back when a match is found. The search page below stays for the ways back into it
-    // (the bar's View button, a reload-resume). A challenge keeps it: it is a wait on a person.
-    if (!challengeRef.current) onCancel();
   };
 
   /** a ranked match was assigned: drop the matchmaker socket and open a fresh one to

@@ -126,6 +126,8 @@
   /* a SCREEN arriving: a route's content, a popup or dialog, the boot screen leaving, a match
      starting. Opacity only, entry only (`screenFade.ts` reads it too). */
   --ds-dur-screen: 200ms;
+  /* the Ranked popup shrinking into the queue bar (`queueShrink.ts`) */
+  --ds-dur-shrink: 400ms;
   /* the menu stage's camera fly, Home <-> Play (`FLY_MS` in MenuStage.tsx says it too) */
   --ds-dur-fly: 1000ms;
   --ds-ease: ease-out;

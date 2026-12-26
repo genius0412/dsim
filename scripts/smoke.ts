@@ -20123,6 +20123,18 @@ const recordDrive: CommandSource = (tick) => {
     'dialogs: a scrim press closes only when it starts and ends on the scrim (useDialog, one place)',
     /const both = down && up;/.test(dlg) && /both && e\.target === scrim && scrimRef\.current/.test(dlg) && /useDialog\(onClose, !touched\)/.test(readFileSync('src/ui/AuthPanel.tsx', 'utf8')),
   );
+  check(
+    'queue shrink: the popup is copied as it unmounts, only the pinned bar plays it, and never under reduced motion',
+    /useLayoutEffect\(\(\) => \{[^}]*return \(\) => \{\s*if \(panel\) rememberPopup\(panel\);/.test(readFileSync('src/ui/App.tsx', 'utf8')) &&
+      /ref=\{overlay \? undefined : shrinkInto\}/.test(readFileSync('src/ui/QueueBar.tsx', 'utf8')) &&
+      /if \(reducedMotion\(\)/.test(readFileSync('src/ui/queueShrink.ts', 'utf8')),
+  );
+  check(
+    'queue shrink: FIND MATCH closes the popup on the first queued ack, never for a challenge or an assigned match',
+    /let closeOnAck = !challengeRef\.current;[\s\S]{0,300}if \(closeOnAck && !foundRef\.current && !assigningRef\.current\) \{\s*closeOnAck = false;\s*onCancel\(\);/.test(
+      readFileSync('src/ui/Matchmaking.tsx', 'utf8'),
+    ),
+  );
   const app = readFileSync('src/ui/App.tsx', 'utf8');
   check('toasts: the shell reports the replay viewer', /replay: screen === 'replay'/.test(app));
   check('toasts: the community switch reaches the store, absent reading ON', /community: settings\.communityToasts !== false/.test(app));

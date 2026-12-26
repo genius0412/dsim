@@ -1102,7 +1102,11 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   match"): friend toasts (`FriendToasts inMatch`, top-left, information only — no Accept on an invite,
   no profile link, because either would leave the match). The ranked search is a bottom-RIGHT
   pinned card (`QueueBar`, owner 2026-10-24; it was bottom-left), with the friend toasts stacked above it;
-  closing Ranked while it searches parks the search there, it is not a page.
+  closing Ranked while it searches parks the search there, it is not a page. Find match closes it
+  itself on the server's first `queued` ack (a refusal stays in the popup; a challenge stays open). The popup SHRINKS INTO
+  the card (`queueShrink.ts`, owner: obvious that you are in the queue): a copy of the panel travels to
+  the bar's box over `--ds-dur-shrink` as the bar fades in. Only a bar mounting right after a popup
+  unmounted plays it; not the overlay chip, not a reload, not under `prefers-reduced-motion`.
 - Visible MENU/RESET buttons on the game screen (don't rely on Esc/R knowledge); "MATCH
   BEGINS IN" text lead-in before the 3-2-1 digits.
 - END GAME at 20 s left (`ENDGAME_START` / `CHAIN_ENDGAME_S`): warning cue + HUD label/tint.
