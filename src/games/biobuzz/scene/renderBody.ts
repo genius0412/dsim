@@ -24,7 +24,7 @@ import { turretRadius } from '../mounts';
 import { bbBodyRun, bbChassisKeepOuts, bbMarkDeck, bbShapeKey } from '../parts';
 import { bbMouths } from '../robot';
 import { bbSpecKey } from '../specKey';
-import { BB_END_OUT, BB_POD_OUT, BB_POD_T, BB_SIDE_PLATE_Z, BB_SIGN_BORDER, BB_SIGN_CUT, BB_SIGN_SUNK, hubDots, plateParts, signBacks } from './renderPlates';
+import { BB_END_OUT, BB_POD_OUT, BB_POD_T, BB_SIDE_PLATE_Z, BB_SIGN_BORDER, BB_SIGN_CUT, BB_SIGN_SUNK, type BbPlateCut, hubDots, plateParts, signBacks } from './renderPlates';
 import {
   ALU,
   axleXs,
@@ -256,15 +256,17 @@ export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number;
   const hides = !swung && axleXs(spec)[0] < BB_SIGN_W / 2 + 0.6;
   if (!B || !face || (!tiny && !hides && spec.drivetrain !== 'butterfly') || bbMouths(spec).some((m) => m.edge === 'left' || m.edge === 'right')) return low;
   const [v0, v1] = [BB_DECK_Z + 0.12, B.z1 - BB_SHOULDER - 0.2];
-  // (a 12 in butterfly has room for a full one with a thinner border)
-  for (const [k, border] of [[1, BB_SIGN_BORDER], [1, BB_SIGN_BORDER / 2], ...(tiny ? [0.85, 0.7, 0.58, 0.46].map((v) => [v, BB_SIGN_BORDER]) : [])]) {
+  // (R401 fixes the sign's size, so its border is what gives way to the ribs round it)
+  for (const [k, border] of [[1, BB_SIGN_BORDER / 2], ...(tiny ? [0.85, 0.7, 0.58, 0.46].map((v) => [v, BB_SIGN_BORDER]) : [])]) {
     const [w, h] = [k * BB_SIGN_W + 2 * border, k * BB_SIGN_H + 2 * border];
     if (v1 - v0 < h || k < low.k * 0.8) continue;
-    // as near the middle as it fits: a short robot's front slope leaves it more room further down
-    const z0 = v0 + h / 2;
-    // (a smaller one in the middle looks better than a bigger one at the bottom)
-    const least = tiny ? Math.max(z0, (v0 + v1) / 2 - 0.4) : z0;
-    for (let z = (v0 + v1) / 2; z >= least; z = z > least ? Math.max(least, z - 0.1) : -1) {
+    // in the middle, or as high as it goes where that leaves a row of ribs under it and the middle would leave none
+    const mid = (v0 + v1) / 2;
+    const spare = v1 - v0 - h;
+    const from = !tiny && spare > 1.3 && spare < 2.5 ? v1 - h / 2 - 0.16 : mid;
+    // (a short robot's front slope leaves it more room further down; a smaller one looks better near the middle)
+    const least = tiny ? Math.max(v0 + h / 2, mid - 0.4) : v0 + h / 2;
+    for (let z = from; z >= least; z = z > least ? Math.max(least, z - 0.1) : -1) {
       // between the slopes where the window's top corners are cut
       const u = Math.max(0, (z + h / 2 - BB_SIGN_CUT * k - BB_BODY_TOE) / (B.z1 - BB_SHOULDER - BB_BODY_TOE));
       let [x0, x1] = [B.x0 + r * u + 0.2, B.x1 - f * u - 0.2];
@@ -372,10 +374,10 @@ function capSpan(spec: RobotSpec): [number, number] {
 }
 
 /** THE LOWER CHASSIS: the plates, the low deck and the fenders */
-export function chassisParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
+export function chassisParts(spec: RobotSpec, detail: BbWheelDetail, cut?: BbPlateCut): THREE.BufferGeometry[] {
   const [hl, hw] = [spec.length / 2, spec.width / 2];
   const lay = bbBodyLayout(spec);
-  const out = plateParts(spec, detail);
+  const out = plateParts(spec, detail, cut);
   const rakes = bbRakes(spec);
   const mouths = bbMouths(spec);
   const y = hw - BB_POD_OUT - BB_POD_T;

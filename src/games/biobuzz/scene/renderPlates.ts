@@ -15,8 +15,8 @@ import * as THREE from 'three';
 import type { RobotSpec } from '../../../types';
 import { BB_DECK_Z } from '../config';
 import { bbMouths } from '../robot';
-import { BB_BODY_TOE, BB_RAKE_X, BB_RAKE_Z, BB_SHOULDER, bbBodyLayout, type BbPt, bbRakes, bbSideThroat, bbSignPlace, clipLine, filletPoly, notch, pocketSize } from './renderBody';
-import { axleXs, BB_SIGN_H, BB_SIGN_W, BB_WHEEL_PARTS, type BbWheelDetail, driveWheelScale, edgeFor, wheelKindOf } from './renderRobots';
+import { BB_BODY_TOE, BB_RAKE_X, BB_RAKE_Z, BB_SHOULDER, bbBodyLayout, type BbPt, bbRakes, bbSideThroat, bbSignPlace, clipLine, notch, pocketSize } from './renderBody';
+import { axleXs, BB_SIGN_H, BB_SIGN_W, BB_WHEEL_PARTS, type BbWheelDetail, driveWheelScale, wheelKindOf } from './renderRobots';
 
 /** the pod plates' heights: clear of the tile, up to the low deck (in) */
 export const BB_SIDE_PLATE_Z: readonly [number, number] = [0.5, BB_DECK_Z];
@@ -34,6 +34,10 @@ const BAND = 0.42;
 const BOSS_R = 0.62;
 /** ⚠️ NO POCKET SMALLER THAN THIS ACROSS: at the chase camera's 13 px/in it would shimmer (owner, 2026-09-28) */
 export const BB_PLATE_MIN_CUT = 0.4;
+/** the upper plate's rows of ribs: the least one is worth cutting, and the most before it is split in two (an 18 in robot's
+ *  one row had pockets three times a 14 in one's) */
+const ROW_LEAST = 0.7;
+const ROW_MOST = 4;
 /** the printed border the sign's window leaves round it, the cut across its top corners, and how deep the sign's backing
  *  is set in the plate */
 export const BB_SIGN_BORDER = 0.16;
@@ -131,16 +135,15 @@ export interface BbPlate {
   window: BbPt[] | null;
   /** where an axle's bearing is */
   bosses: BbPt[];
-  screws: BbPt[];
   /** the outer face, off the middle */
   y: number;
   t: number;
 }
-const round = (P: BbPt[], r: number, detail: BbWheelDetail): BbPt[] => (detail === 'low' ? P : filletPoly(P, r, 2));
-/** the sign's window, its two top corners cut */
-function signWindow(spec: RobotSpec): BbPt[] {
+/** the sign's window, its two top corners cut, or `more` than it all round */
+function signWindow(spec: RobotSpec, more = 0): BbPt[] {
   const s = bbSignPlace(spec);
-  const [w, h, c] = [s.k * (BB_SIGN_W / 2) + s.border, s.k * (BB_SIGN_H / 2) + s.border, BB_SIGN_CUT * s.k];
+  const m = s.border + more;
+  const [w, h, c] = [s.k * (BB_SIGN_W / 2) + m, s.k * (BB_SIGN_H / 2) + m, BB_SIGN_CUT * s.k];
   return ([[-w, -h], [w, -h], [w, h - c], [w - c, h], [c - w, h], [-w, h - c]] as BbPt[]).map(([u, v]) => [s.x + u, s.z + v]);
 }
 
@@ -162,7 +165,6 @@ export function bbPodPlate(spec: RobotSpec, detail: BbWheelDetail): BbPlate {
   const outline: BbPt[] = [];
   const pockets: BbPt[][] = [];
   const bosses: BbPt[] = [];
-  const screws: BbPt[] = [];
   const top: BbPt[][] = [];
   for (const s of [1, -1] as const) {
     const flip = (P: BbPt[]): BbPt[] => (s > 0 ? P : P.map(([u, v]): BbPt => [-u, v]).reverse());
@@ -176,29 +178,23 @@ export function bbPodPlate(spec: RobotSpec, detail: BbWheelDetail): BbPlate {
       if (u1 - inner > 0.5) pockets.push(...(boss ? hubCell(C, K, [a, h], detail === 'low' ? 2 : 3) : run(C, inner, u1, v0, v1, false, null)).map(flip));
     } else if (s > 0) pockets.push(...run(rakes[1] ? clipLine(trim(box(-u1, u1, v0, v1)), [-p[0], p[1]], [-q[0], q[1]], BAND) : trim(box(-u1, u1, v0, v1)), -u1, u1, v0, v1));
     if (boss) bosses.push([s * a, h]);
-    screws.push([s * (hl - 0.21), z0 + 0.21], ...(raked ? [] : [[s * (hl - 0.21), z1 - 0.21] as BbPt]));
   }
   // between two cells with no sign there
   const m = inner - WEB;
   if (!low && inner && m > 0.3) pockets.push(...run(box(-m, m, v0, v1), -m, m, v0, v1));
   outline.push(...top[0], ...top[1]);
-  // a row along the top edge, where the upper plate is bolted on behind it
-  const w = hl - Math.max(...[0, 1].map((i) => (rakes[i] ? BB_RAKE_X + 0.1 : 0.21)));
-  const n = Math.max(2, Math.round((2 * w) / 3));
-  for (let i = 0; i <= n; i++) if (Math.abs(-w + (2 * w * i) / n) < hl - 0.4) screws.push([-w + (2 * w * i) / n, z1 - 0.21]);
   return {
-    outline: round(outline, 0.35, detail),
-    pockets: pockets.map((P) => round(P, 0.22, detail)),
+    outline,
+    pockets,
     window: low ? signWindow(spec) : null,
     bosses,
-    screws,
     y: spec.width / 2 - BB_POD_OUT,
     t: BB_POD_T,
   };
 }
 
 /** THE UPPER PLATE on one side, in (x, z), or `null` on a robot with no upper body */
-export function bbUpperPlate(spec: RobotSpec, s: 1 | -1, detail: BbWheelDetail): BbPlate | null {
+export function bbUpperPlate(spec: RobotSpec, s: 1 | -1): BbPlate | null {
   const { box: B, run: [f, r], tube, face } = bbBodyLayout(spec);
   if (!B || !face) return null;
   const y = face[s > 0 ? 1 : 0];
@@ -214,99 +210,103 @@ export function bbUpperPlate(spec: RobotSpec, s: 1 | -1, detail: BbWheelDetail):
   const window = sign.high && !th && sign.z > BB_DECK_Z ? signWindow(spec) : null;
   const [v0, v1] = [BB_DECK_Z + 0.34, zt - 0.36];
   const inset = (P: BbPt[]): BbPt[] => hull.reduce((Q, a, i) => (Q.length > 2 ? clipLine(Q, a, hull[(i + 1) % hull.length], i ? BAND : 0) : Q), P);
-  const gaps: [number, number][] = [...(t ? [[t.x0, t.x1] as [number, number]] : []), ...(th ? [[cx - th[0], cx + th[0]] as [number, number]] : []), ...(window ? [[Math.min(...window.map((p) => p[0])) + 0.04, Math.max(...window.map((p) => p[0])) - 0.04] as [number, number]] : [])];
+  // what stands in the truss: the sign's window or a doorway, with a row of ribs over and under it where one fits
+  const cut = window ? { x0: Math.min(...window.map((p) => p[0])), x1: Math.max(...window.map((p) => p[0])), z0: window[0][1], z1: Math.max(...window.map((p) => p[1])) } : th && { x0: cx - th[0], x1: cx + th[0], z0: v0, z1: th[1] };
+  const rows: { z0: number; z1: number; cut?: boolean }[] = [];
+  if (cut) {
+    const [under, over] = [cut.z0 - WEB - v0 > ROW_LEAST, v1 - cut.z1 - WEB > ROW_LEAST];
+    if (under) rows.push({ z0: v0, z1: cut.z0 - WEB });
+    rows.push({ z0: under ? cut.z0 : v0, z1: over ? cut.z1 : v1, cut: true });
+    if (over) rows.push({ z0: cut.z1 + WEB, z1: v1 });
+  } else {
+    const n = v1 - v0 > ROW_MOST ? 2 : 1;
+    const h = (v1 - v0 - WEB * (n - 1)) / n;
+    for (let i = 0; i < n; i++) rows.push({ z0: v0 + i * (h + WEB), z1: v0 + i * (h + WEB) + h });
+  }
   const pockets: BbPt[][] = [];
-  const screws: BbPt[] = [];
-  let u = B.x0 + BAND;
-  const ends = [...gaps.sort((p, q) => p[0] - q[0]), [B.x1, B.x1] as [number, number]];
-  ends.forEach(([g0, g1], i) => {
-    const e = g0 - BAND;
-    // the ribs meet the top edge where its slope starts
-    const [a, b] = [i || !r ? u : Math.max(u, B.x0 + r), i < ends.length - 1 || !f ? e : Math.min(e, B.x1 - f)];
-    if (e - u > 0.6 && v1 - v0 > 0.45) pockets.push(...run(inset(box(u, e, v0, v1)), a, Math.max(a, b), v0, v1, a > u, b < e));
-    u = Math.max(u, g1 + BAND);
-  });
-  for (const x of [B.x0 + r + 0.24, B.x1 - f - 0.24]) if (!t || x < t.x0 - 0.2 || x > t.x1 + 0.2) screws.push([x, zt - 0.18]);
-  // (the foot's corners are inside the deck)
-  return { outline: detail === 'low' ? outline : filletPoly(outline, 0.2, 2, (p) => p[1] === foot), pockets: pockets.map((P) => round(P, 0.22, detail)), window, bosses: [], screws, y, t: BB_UPPER_T };
+  for (const { z0, z1, cut: beside } of rows) {
+    // the ribs meet a row's top edge where the slope passes it
+    const k = Math.max(0, Math.min(1, (z1 + 0.36 - BB_BODY_TOE) / (zt - BB_BODY_TOE)));
+    const gaps = [...(t ? [[t.x0, t.x1]] : []), ...(beside && cut ? [[cut.x0 + 0.02, cut.x1 - 0.02]] : [])].sort((p, q) => p[0] - q[0]);
+    const ends = [...gaps, [B.x1, B.x1]];
+    let u = B.x0 + BAND;
+    ends.forEach(([g0, g1], i) => {
+      const e = g0 - BAND;
+      const [a, b] = [i || !r ? u : Math.max(u, B.x0 + r * k), i < ends.length - 1 || !f ? e : Math.min(e, B.x1 - f * k)];
+      if (e - u > 0.6 && z1 - z0 > 0.45) pockets.push(...run(inset(box(u, e, z0, z1)), a, Math.max(a, b), z0, z1, a > u, b < e));
+      u = Math.max(u, g1 + BAND);
+    });
+  }
+  return { outline, pockets, window, bosses: [], y, t: BB_UPPER_T };
 }
 
-/** a plate's outline a chamfer's width in, corner by corner */
-function shrunk(P: readonly BbPt[], c: number): BbPt[] {
-  return P.map((p, i): BbPt => {
-    const [a, b] = [P[(i + P.length - 1) % P.length], P[(i + 1) % P.length]];
-    const [d1, d2] = [Math.atan2(p[1] - a[1], p[0] - a[0]), Math.atan2(b[1] - p[1], b[0] - p[0])];
-    const h = Math.atan2(Math.sin(d1) + Math.sin(d2), Math.cos(d1) + Math.cos(d2));
-    const l = c / Math.max(0.4, Math.cos(Math.atan2(Math.sin(d2 - d1), Math.cos(d2 - d1)) / 2));
-    return [p[0] - Math.sin(h) * l, p[1] + Math.cos(h) * l];
-  });
-}
-/**
- * A PLATE IN THE x-z PLANE, its outer face at `s * y`, `t` thick, its outline's edge broken by `c`. A pocket's walls lean
- * by as much over their whole depth, which shows the same bright rim for half the triangles. Its back is drawn only
- * where something can see it, with the plain pockets `back`, and its pockets' walls unless `flat`. Holes are CCW like the
- * outline.
- */
-export function plateSolid(outline: readonly BbPt[], holes: readonly (readonly BbPt[])[], s: 1 | -1, y: number, t: number, c: number, back: readonly (readonly BbPt[])[] | null, flat = false): THREE.BufferGeometry {
+/** what makes a plate: `flat`, or the kit's, which rounds the outline by `r` and is also handed the pockets its back shows */
+export type BbPlateCut = (outline: readonly BbPt[], pockets: Loops, window: BbPt[] | null, s: 1 | -1, y: number, t: number, r: number, back: Loops | null) => THREE.BufferGeometry[];
+type Loops = readonly (readonly BbPt[])[];
+type V3 = readonly number[];
+/** a flat-shaded surface, a triangle or a four-sided strip at a time */
+export function plateFacets(): { tri(a: V3, b: V3, d: V3, n: V3): void; strip(s: 1 | -1, A: BbPt, B: BbPt, ya: number, C: BbPt, D: BbPt, yb: number, n: V3): void; done(): THREE.BufferGeometry } {
   const pos: number[] = [];
   const nrm: number[] = [];
-  const tri = (a: readonly number[], b: readonly number[], d: readonly number[], n: readonly number[]): void => {
+  const tri = (a: V3, b: V3, d: V3, n: V3): void => {
     pos.push(...a, ...b, ...d);
     nrm.push(...n, ...n, ...n);
   };
-  const face = (loops: readonly (readonly BbPt[])[], at: number, way: 1 | -1): void => {
-    const v2 = loops.map((L) => L.map(([x, z]) => new THREE.Vector2(x, z)));
-    const all = loops.flat();
-    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(v2[0], v2.slice(1))) {
-      const [a, b, d] = [all[i], all[j], all[k]];
-      const ccw = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) > 0;
-      // (x, z) counterclockwise faces -y
-      const [q, w] = ccw === way < 0 ? [b, d] : [d, b];
-      tri([a[0], at, a[1]], [q[0], at, q[1]], [w[0], at, w[1]], [0, way, 0]);
-    }
+  return {
+    tri,
+    // A, B on the outer line, C, D behind them
+    strip(s, A, B, ya, C, D, yb, n) {
+      const [a, b, d, e] = [[A[0], ya, A[1]], [B[0], ya, B[1]], [D[0], yb, D[1]], [C[0], yb, C[1]]];
+      if (s > 0) (tri(a, b, d, n), tri(a, d, e, n));
+      else (tri(a, d, b, n), tri(a, e, d, n));
+    },
+    done() {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: (pos.length / 3) * 2 }, (_, i) => pos[(i >> 1) * 3 + (i % 2 ? 2 : 0)]), 2));
+      // which way it is thin: what the kit reads to leave its cut edges brighter than its face
+      g.userData.plate = 1;
+      return g;
+    },
   };
-  const loops = [outline, ...holes.map((h) => [...h].reverse())];
-  const front = c > 0 ? loops.map((L) => shrunk(L, c)) : loops;
-  face(front, s * y, s);
-  if (back) face([outline, ...back.map((h) => [...h].reverse())], s * (y - t), s > 0 ? -1 : 1);
-  if (t) loops.slice(0, flat ? 1 : undefined).forEach((L, k) =>
-    L.forEach((p, i) => {
-      const j = (i + 1) % L.length;
-      const q = L[j];
-      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (l < 1e-6) return;
-      const [nx, nz] = [(q[1] - p[1]) / l, (p[0] - q[0]) / l];
-      const strip = (A: BbPt, B: BbPt, ya: number, C: BbPt, D: BbPt, yb: number, n: number[]): void => {
-        // A, B on the outer line, C, D behind them
-        const [a, b, d, e] = [[A[0], ya, A[1]], [B[0], ya, B[1]], [D[0], yb, D[1]], [C[0], yb, C[1]]];
-        if (s > 0) (tri(a, b, d, n), tri(a, d, e, n));
-        else (tri(a, d, b, n), tri(a, e, d, n));
-      };
-      if (k) return strip(front[k][i], front[k][j], s * y, p, q, s * (y - t), [nx * 0.94, s * 0.34, nz * 0.94]);
-      if (c > 0) strip(front[k][i], front[k][j], s * y, p, q, s * (y - c), [nx * Math.SQRT1_2, s * Math.SQRT1_2, nz * Math.SQRT1_2]);
-      strip(p, q, s * (y - c), p, q, s * (y - t), [nx, 0, nz]);
-    }),
-  );
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: (pos.length / 3) * 2 }, (_, i) => pos[(i >> 1) * 3 + (i % 2 ? 2 : 0)]), 2));
-  // which way it is thin: what the kit reads to leave its cut edges brighter than its face
-  g.userData.plate = 1;
-  return g;
 }
-const solid = (p: BbPlate, s: 1 | -1, detail: BbWheelDetail, back: BbPlate | null): THREE.BufferGeometry => plateSolid(p.outline, p.window ? [...p.pockets, p.window] : p.pockets, s, p.y, p.t, edgeFor(detail, 0.035), back && (back.window ? [...back.pockets, back.window] : back.pockets), detail === 'low');
+/**
+ * A PLATE IN THE x-z PLANE, its outer face at `s * y` and its outline `t` deep: no walls in its pockets and no back, which
+ * is all Low shows. Holes are CCW like the outline. High's are cut in its own chunk (`renderKitChassis.ts`, `cutPlate`).
+ */
+export function plateSolid(outline: readonly BbPt[], holes: Loops, s: 1 | -1, y: number, t: number): THREE.BufferGeometry {
+  const { tri, strip, done } = plateFacets();
+  const loops = [outline, ...holes.map((h) => [...h].reverse())];
+  const v2 = loops.map((L) => L.map(([x, z]) => new THREE.Vector2(x, z)));
+  const all = loops.flat();
+  for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(v2[0], v2.slice(1))) {
+    const [a, b, d] = [all[i], all[j], all[k]];
+    const ccw = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) > 0;
+    // (x, z) counterclockwise faces -y
+    const [q, w] = ccw === s < 0 ? [b, d] : [d, b];
+    tri([a[0], s * y, a[1]], [q[0], s * y, q[1]], [w[0], s * y, w[1]], [0, s, 0]);
+  }
+  if (t) outline.forEach((p, i) => {
+    const q = outline[(i + 1) % outline.length];
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (l > 1e-6) strip(s, p, q, s * y, p, q, s * (y - t), [(q[1] - p[1]) / l, 0, (p[0] - q[0]) / l]);
+  });
+  return done();
+}
+const flat: BbPlateCut = (P, H, W, s, y, t) => [plateSolid(P, W ? [...H, W] : H, s, y, t)];
+const cuts = (p: BbPlate): BbPt[][] => (p.window ? [...p.pockets, p.window] : p.pockets);
 
 /** all of a robot's side plates */
 export function sidePlates(spec: RobotSpec, detail: BbWheelDetail): { s: 1 | -1; p: BbPlate }[] {
   const pod = bbPodPlate(spec, detail);
   return ([1, -1] as const).flatMap((s) => {
-    const up = bbUpperPlate(spec, s, detail);
+    const up = bbUpperPlate(spec, s);
     return [{ s, p: pod }, ...(up ? [{ s, p: up }] : [])];
   });
 }
 /** AN END: a closed one is a truss right across, an intake's is a frame in front of each wheel. In (y, z) */
-export function bbEndPlates(spec: RobotSpec, s: 1 | -1, detail: BbWheelDetail): { outline: BbPt[]; pockets: BbPt[][]; screws: boolean }[] {
+export function bbEndPlates(spec: RobotSpec, s: 1 | -1): { outline: BbPt[]; pockets: BbPt[][]; open: boolean }[] {
   const open = bbMouths(spec).some((m) => m.edge === (s > 0 ? 'front' : 'back'));
   const y = spec.width / 2 - BB_POD_OUT - BB_POD_T;
   const [z0, z1] = [BB_SIDE_PLATE_Z[0], BB_DECK_Z - (bbRakes(spec)[s > 0 ? 0 : 1] ? BB_RAKE_Z : 0)];
@@ -315,31 +315,31 @@ export function bbEndPlates(spec: RobotSpec, s: 1 | -1, detail: BbWheelDetail): 
     const e = open ? 0.34 : BAND;
     const C = box(a + e, b - e, z0 + e, z1 - e);
     const pockets = b - a > 1.1 ? run(C, a + e, b - e, z0 + e, z1 - e, false, open ? null : false) : [];
-    return { outline: box(a, b, z0, z1), pockets: pockets.map((P) => round(P, 0.25, detail)), screws: !open };
+    return { outline: box(a, b, z0, z1), pockets, open };
   });
 }
 /** THE CHASSIS' METAL PLATES: both sides and both ends */
-export function plateParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
-  const c = edgeFor(detail, 0.035);
-  const plain = detail === 'high' ? bbPodPlate(spec, 'low') : null;
-  const out = sidePlates(spec, detail).map(({ s, p }) => solid(p, s, detail, p.t === BB_POD_T ? plain : null));
+export function plateParts(spec: RobotSpec, detail: BbWheelDetail, cut = flat): THREE.BufferGeometry[] {
+  const out = sidePlates(spec, detail).flatMap(({ s, p }) => cut(p.outline, p.pockets, p.window, s, p.y, p.t, p.t === BB_POD_T ? 0.35 : 0.2, p.t === BB_POD_T ? cuts(bbPodPlate(spec, 'low')) : null));
   for (const s of [1, -1] as const)
-    bbEndPlates(spec, s, detail).forEach(({ outline, pockets }, i) => {
+    bbEndPlates(spec, s).forEach(({ outline, pockets }) => {
       // drawn facing y and turned a quarter: x goes to -y, y to x
       const turn = (P: readonly BbPt[]): BbPt[] => P.map(([v, z]): BbPt => [-v, z]).reverse();
-      const g = plateSolid(turn(outline), pockets.map(turn), s, spec.length / 2 - BB_END_OUT, BB_POD_T, c, plain && bbEndPlates(spec, s, 'low')[i].pockets.map(turn), detail === 'low').rotateZ(-Math.PI / 2);
-      g.userData.plate = 0;
-      out.push(g);
+      const H = pockets.map(turn);
+      for (const g of cut(turn(outline), H, null, s, spec.length / 2 - BB_END_OUT, BB_POD_T, 0, H)) {
+        g.rotateZ(-Math.PI / 2).userData.plate = 0;
+        out.push(g);
+      }
     });
   return out;
 }
 /** the printed backing in each sign window, a little wider than the cut */
 export function signBacks(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
-  return sidePlates(spec, detail).flatMap(({ s, p }) => (p.window ? [plateSolid(shrunk(p.window, -0.05), [], s, p.y - BB_SIGN_SUNK, 0, 0, null)] : []));
+  return sidePlates(spec, detail).flatMap(({ s, p }) => (p.window ? [plateSolid(signWindow(spec, 0.05), [], s, p.y - BB_SIGN_SUNK, 0)] : []));
 }
 /** the dark middle of each bearing: all of it on Low */
 export function hubDots(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
   const p = bbPodPlate(spec, 'low');
   const n = detail === 'low' ? 6 : 8;
-  return ([1, -1] as const).flatMap((s) => p.bosses.map(([u, v]) => plateSolid(Array.from({ length: n }, (_, i): BbPt => [u + 0.28 * Math.cos((i * 2 * Math.PI) / n), v + 0.28 * Math.sin((i * 2 * Math.PI) / n)]), [], s, p.y + 0.03, 0, 0, null)));
+  return ([1, -1] as const).flatMap((s) => p.bosses.map(([u, v]) => plateSolid(Array.from({ length: n }, (_, i): BbPt => [u + 0.28 * Math.cos((i * 2 * Math.PI) / n), v + 0.28 * Math.sin((i * 2 * Math.PI) / n)]), [], s, p.y + 0.03, 0)));
 }
