@@ -35,6 +35,7 @@ import { activeZenithAuto } from '../auto/library';
 import { ZENITH_AVAILABLE } from '../auto/available';
 import { seasonFor } from '../seasons';
 import { useCoarsePointer } from './useCoarsePointer';
+import { setShellState } from './shellState';
 import type { Alliance, DrivetrainType, RobotSpec } from '../types';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import { initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
@@ -761,6 +762,13 @@ export function GameView({
    * preference: a scene that failed to mount or fell back to 2D has no free camera to reset). */
   const [cameraPref, setCameraPrefState] = useState<CameraPref>(() => getCameraPref());
   useEffect(() => subscribeCameraPref(setCameraPrefState), []);
+
+  // the results work either way up, a match only sideways (`turnFor`, `device.ts`)
+  const resultsUp = hud?.phase === 'post';
+  useEffect(() => {
+    setShellState({ results: resultsUp });
+    return () => setShellState({ results: false });
+  }, [resultsUp]);
 
   // MOBILE zoom/select guard: iOS Safari ignores `user-scalable=no`, so a two-finger
   // pinch still zooms and a two-finger touch can pop the text-selection callout. Kill

@@ -325,7 +325,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-panel` | src/ui/competitions.css:31 | 529 |
+| `.ds-panel` | src/ui/competitions.css:31 | 530 |
 | `.ds-panel-acts` | src/ui/shell.css:3032 | 1 |
 | `.ds-panel-body` | src/ui/shell.css:2762 | 131 |
 | `.ds-panel-foot` | src/ui/shell.css:2836 | 3 |
@@ -840,7 +840,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:409 | 431 |
+| `.ds-btn` | src/ui/importer.css:409 | 433 |
 
 ## `ds-checkline` — 1
 

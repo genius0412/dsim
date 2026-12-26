@@ -27,7 +27,7 @@ import type { RoomConfig, RoomKind } from '../net/protocol';
 import { useNewVersion } from '../net/version';
 import { useServerNotice } from '../net/notice';
 import { useSiteState } from '../net/siteStatus';
-import { setShellState } from './shellState';
+import { setGoHome, setShellState } from './shellState';
 import { setToastNavigator, setToastPrefs, type ToastTarget } from '../eventToasts';
 import { reopenRewards } from './rewardsStore';
 /**
@@ -834,9 +834,10 @@ export function App() {
   // the site gate and the banner stack live beside this component (main.tsx): tell them
   // whether a match is on screen and which game the player is on
   useEffect(() => {
-    setShellState({ inMatch: screen === 'game', replay: screen === 'replay', game: settings.game });
-  }, [screen, settings.game]);
-  useEffect(() => () => setShellState({ inMatch: false, replay: false }), []);
+    setShellState({ inMatch: screen === 'game', replay: screen === 'replay', game: settings.game, screen, sub: route.sub });
+    setGoHome(() => navigate('home'));
+  });
+  useEffect(() => () => setShellState({ inMatch: false, replay: false, screen: '' }), []);
 
   /* Mirror the two pad-nav preferences into the module store the navigation layer reads. The
      layer is mounted beside `<App/>` (main.tsx) and cannot see this state; `setPadNavPrefs` is a

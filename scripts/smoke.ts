@@ -46,6 +46,7 @@ import { Keyboard } from '../src/input/keyboard';
 import { createTokenCache, readAccountSettings, sendWithTokenRetry } from '../src/net/authFetch';
 import { startPollLoop } from '../src/ui/pollLoop';
 import { HOLD_MAX_MS } from '../src/ui/screenFade';
+import { inAppBrowser, isCrawler, mustSave, openWithoutSaving, touchOs, turnFor } from '../src/ui/device';
 import { updatePenalties } from '../src/sim/penalties';
 import { aimSolution, robotInLaunchZone, updateRobot, wheelLocals } from '../src/sim/robot';
 import { autoFireOn, autoIntakeOn } from '../src/sim/assists';
@@ -47118,7 +47119,7 @@ function fxImportFixed(): RobotSpec {
     );
     check(
       'boot: the gate shows the failure card in place of the app, and the boot screen leaves for it',
-      /\) : bootFailed \? \(\s*<StartFailed \/>\s*\) : ready \? \(/.test(main) && /const showing = closed \? !asking : ready \|\| bootFailed;/.test(main),
+      /\) : bootFailed \? \(\s*<StartFailed \/>\s*\) : ready \? \(/.test(main) && /const showing = closed \? !asking : save \|\| ready \|\| bootFailed;/.test(main),
       'src/main.tsx Root',
     );
     let html = '';
@@ -58831,6 +58832,45 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   });
   check('import names by index: a record read cleans every row name: a live row\'s, the list as found, a removed row\'s and its label',
     co.motion?.[0].name === 'Live' && co.foundMotion?.motion[0].name === 'Found' && co.removedRows?.[0].row.name === 'Gone' && co.removedRows?.[0].label === 'Wheel', J({ m: co.motion, f: co.foundMotion, r: co.removedRows }));
+}
+/**
+ * PHONES AND TABLETS (`src/ui/device.ts`): who has to save DSIM to the home screen, and which way each
+ * screen is held. A wrong yes here locks somebody out of the whole site, so the exceptions are listed.
+ */
+{
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+  const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15';
+  const PIXEL = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+  const TAB = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  const QUEST = 'Mozilla/5.0 (Linux; Android 12; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/38.0 Chrome/136.0.0.0 VR Safari/537.36';
+  const GOOGLE = PIXEL + ' (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+  const os = (ua: string, coarse = true, touchPoints = 5) => touchOs({ ua, coarse, touchPoints });
+  check('phones: iPhone, iPad (which says Macintosh), an Android phone and a tablet asking for desktop sites are touch devices',
+    os(IPHONE) === 'ios' && os(IPAD) === 'ios' && os(PIXEL) === 'android' && os(TAB) === 'android');
+  check('⚠️ phones: a Mac, a Windows tablet, a Linux desktop, a VR headset and the desktop app are not',
+    os(IPAD, false, 0) === null && os(WIN) === null && os(TAB, false, 0) === null && os(QUEST) === null && os(TAB.replace('Safari', 'Electron/38.0 Safari')) === null);
+  const base = { os: 'android' as const, ua: PIXEL, saved: false, secure: true, embedded: false, open: false };
+  check('save screen: a phone browser gets it, the saved app does not', mustSave(base) && !mustSave({ ...base, saved: true }) && !mustSave({ ...base, os: null }));
+  check('⚠️ save screen: never on a LAN host (plain http), in Discord, or on an open page',
+    !mustSave({ ...base, secure: false }) && !mustSave({ ...base, embedded: true }) && !mustSave({ ...base, open: true }));
+  check('⚠️ save screen: search and ad crawlers read the site, and a CUBOT phone is a phone',
+    !mustSave({ ...base, ua: GOOGLE }) && isCrawler('Mediapartners-Google') && isCrawler('Mozilla/5.0 (compatible; AdsBot-Google-Mobile)') && !isCrawler(PIXEL.replace('K)', 'CUBOT X70)')));
+  check('⚠️ save screen: legal pages and sign-in returns stay open, with or without a game in front, and nothing else does',
+    ['/privacy', '/biobuzz/terms', '/account/reset', '/decode/account/verify'].every((p) => openWithoutSaving(p, '')) &&
+      openWithoutSaving('/', '?neon_auth_session_verifier=x') && openWithoutSaving('/', '?a=1&dsim_oauth=1') &&
+      !['/', '/biobuzz', '/account', '/records', '/privacy/x', '/replay/privacy'].some((p) => openWithoutSaving(p, '?x=dsim_oauth')));
+  check('save screen: a page inside another app is told to open the browser first',
+    inAppBrowser('ios', IPHONE.replace(' Safari/604.1', '')) && inAppBrowser('android', PIXEL.replace('K)', 'K; wv)')) && !inAppBrowser('ios', IPHONE) && !inAppBrowser('android', PIXEL));
+  check('turning: a match is sideways on a phone and a tablet, and its results work either way',
+    turnFor('game', null, false, true) === 'sideways' && turnFor('game', null, false, false) === 'sideways' && turnFor('game', null, true, true) === null);
+  check('turning: a phone holds Play sideways and menus upright; a tablet holds them either way',
+    turnFor('modes', null, false, true) === 'sideways' && ['home', 'records', 'profile', 'wrapped'].every((s) => turnFor(s, null, false, true) === 'upright' && turnFor(s, null, false, false) === null) && turnFor('modes', null, false, false) === null);
+  check('⚠️ turning: rooms and legal pages never ask for a turn', ['lobby', 'rooms', 'matchmaking', 'privacy', 'terms', 'accountreset'].every((s) => turnFor(s, null, false, true) === null));
+  const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8')) as { orientation?: string; display?: string };
+  check('⚠️ turning: the saved app is not fixed one way round (menus are upright, matches sideways)', manifest.orientation === undefined && manifest.display === 'standalone');
+  check('zoom lock: the page head and the root style both refuse it on a touch device',
+    /maximum-scale=1, user-scalable=no/.test(readFileSync('index.html', 'utf8')) && /pointer: coarse\) \{\s*html \{\s*touch-action: pan-x pan-y;/.test(readFileSync('src/ui/phone.css', 'utf8')));
 }
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

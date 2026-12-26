@@ -1,0 +1,174 @@
+/* PHONES AND TABLETS (`PhoneScreens.tsx`, `device.ts`). Classes here start `ph-`.
+   Geometry the owner approved from mockups: 12px to every edge, 48px buttons, 44px step icons. */
+
+/* no pinch and no double-tap zoom on any page; scrolling stays. The game surface is stricter
+   (`.game-root`, none at all). The owner's ruling, over WCAG 1.4.4. */
+@media (pointer: coarse) {
+  html {
+    touch-action: pan-x pan-y;
+  }
+}
+
+.ph-title {
+  margin: 0;
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+  text-align: center;
+  text-wrap: balance;
+}
+.ph-sub {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-lg);
+  line-height: var(--ds-lh-prose);
+  text-align: center;
+  text-wrap: balance;
+}
+.ph-btn {
+  width: 100%;
+  min-height: 48px;
+  justify-content: center;
+}
+
+/* the page does not scroll (`body` is overflow hidden), so this does: a phone held sideways is short */
+.ph-save {
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  display: flex;
+  padding: calc(var(--ds-s-3) + env(safe-area-inset-top)) calc(var(--ds-s-3) + env(safe-area-inset-right))
+    calc(var(--ds-s-3) + env(safe-area-inset-bottom)) calc(var(--ds-s-3) + env(safe-area-inset-left));
+  background: var(--ds-bg);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+}
+.ph-save-in {
+  width: min(440px, 100%);
+  margin: var(--ds-s-6) auto auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+/* a tablet, either way up: centred. A phone held sideways: no room to spare on top */
+@media (min-width: 600px) and (min-height: 600px) {
+  .ph-save-in {
+    margin: auto;
+  }
+}
+@media (max-height: 500px) {
+  .ph-save-in {
+    margin-top: 0;
+  }
+}
+.ph-app {
+  width: 88px;
+  height: 88px;
+  border-radius: var(--ds-round-lg);
+}
+.ph-steps {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: var(--ds-s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  list-style: none;
+}
+.ph-step {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+}
+.ph-step small {
+  display: block;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  font-weight: 400;
+  line-height: var(--ds-lh-prose);
+}
+.ph-ic {
+  box-sizing: border-box;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round-md);
+  background: var(--ds-tile);
+  color: var(--ds-accent);
+}
+.ph-ic img {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--ds-round-sm);
+}
+.ph-legal {
+  margin: 0;
+  display: flex;
+  gap: var(--ds-s-3);
+}
+.ph-legal a {
+  min-height: 44px;
+  padding: 0 var(--ds-s-2);
+  display: flex;
+  align-items: center;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+
+/* over everything, the banners (2000) included */
+.ph-turn {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-s-3);
+  padding: calc(var(--ds-s-3) + env(safe-area-inset-top)) calc(var(--ds-s-3) + env(safe-area-inset-right))
+    calc(var(--ds-s-3) + env(safe-area-inset-bottom)) calc(var(--ds-s-3) + env(safe-area-inset-left));
+  background: var(--ds-bg);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+  touch-action: none;
+}
+.ph-turn-text {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-lock {
+  font-size: var(--ds-t-md);
+}
+.ph-turn-pic {
+  flex: none;
+  width: 200px;
+  max-height: 45vh;
+}
+.ph-turn-pic .from {
+  stroke: var(--ds-mut);
+  stroke-width: 3;
+  stroke-dasharray: 6 7;
+}
+.ph-turn-pic .to {
+  fill: var(--ds-tile);
+  stroke: var(--ds-accent);
+  stroke-width: 4;
+}
+.ph-turn-pic .arrow {
+  stroke: var(--ds-accent);
+  stroke-width: 4;
+}

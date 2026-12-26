@@ -1431,6 +1431,27 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   `auto-fit` grid, so the six drivetrain filters read as a deliberate 3 + 3 rather than a
   ragged 4 + 2. Not a scroller — a filter must not hide how many options there are.
 
+## PHONES AND TABLETS: saved, turned, never zoomed (owner, 2026-12-26)
+
+`src/ui/device.ts` decides, `src/ui/PhoneScreens.tsx` draws, `src/ui/phone.css` styles (`ph-` classes).
+The decisions are pure functions checked in smoke.
+
+- **THE SAVE SCREEN blocks the whole site** in a phone or tablet browser until DSIM is opened from the
+  home screen. `main.tsx` renders it in place of the app, before physics. ⚠️ A wrong yes locks somebody
+  out, so the exceptions are a list (`mustSave`): a plain-http LAN host (Android cannot save one), the
+  Discord activity, the desktop shell, a VR headset, crawlers, and `openWithoutSaving`: the legal pages
+  and every address a sign-in email or Google returns to. **A new sign-in return address goes there.**
+  Windows touch laptops are not touch devices here.
+- iOS has no install call, so it gets steps. Android gets a button on `beforeinstallprompt`, which fires
+  once and early (`initTouchDevice` keeps it); with no offer the button shows the steps instead.
+- **THE TURN SCREENS lie over the app**, so a match keeps running and what was asked for is there on
+  turning. `turnFor` is the table: matches sideways everywhere, Play sideways on a phone, a phone's
+  menus upright, results and rooms either way. A new screen works either way until it is listed. The
+  saved Android app turns by itself (`holdOrientation`); iOS refuses, so it is asked. The manifest
+  carries no `orientation`: one value would be wrong for half the screens.
+- **No zoom on any page of a touch device**: the viewport tag, `touch-action` on the root, and the iOS
+  gesture events (iOS ignores the tag). The owner's ruling, over WCAG 1.4.4.
+
 ## Shared primitives, touch and phone layout (design review 2026-09-22)
 
 - **The phone app bar is two rows, always** (2026-12-25): the trail, the presence chip and the staff

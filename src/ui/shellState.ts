@@ -13,14 +13,19 @@ export interface ShellState {
   replay: boolean;
   /** the game the player is on */
   game: string;
+  /** the route, for the turn screens (`device.ts`) */
+  screen: string;
+  sub: string | null;
+  /** the match on screen is over and its results are up */
+  results: boolean;
 }
 
-let state: ShellState = { inMatch: false, replay: false, game: 'decode' };
+let state: ShellState = { inMatch: false, replay: false, game: 'decode', screen: '', sub: null, results: false };
 const subs = new Set<() => void>();
 
 export function setShellState(patch: Partial<ShellState>): void {
   const next = { ...state, ...patch };
-  if (next.inMatch === state.inMatch && next.replay === state.replay && next.game === state.game) return;
+  if ((Object.keys(next) as (keyof ShellState)[]).every((k) => next[k] === state[k])) return;
   state = next;
   subs.forEach((f) => f());
 }
@@ -35,3 +40,10 @@ export function useShellState(): ShellState {
     getShellState,
   );
 }
+
+/** `App`'s way Home, for the turn screen's button */
+let home = (): void => {};
+export const setGoHome = (f: () => void): void => {
+  home = f;
+};
+export const goHome = (): void => home();

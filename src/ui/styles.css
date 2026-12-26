@@ -180,7 +180,8 @@ button {
   height: 100%;
   /* MOBILE: the whole game surface is a control pad — no text selection, no
      long-press callout, no pinch/scroll-zoom, no rubber-band overscroll. Pairs with
-     the gesturestart guard in GameView. Page zoom stays ON outside the game (WCAG 1.4.4). */
+     the gesturestart guard in GameView. Outside the game a touch device cannot zoom either
+     (`phone.css`), but it scrolls. */
   touch-action: none;
   -webkit-touch-callout: none;
   -webkit-user-select: none;
