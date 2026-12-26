@@ -107,6 +107,13 @@
             : 'light';
         }
         document.documentElement.dataset.theme = p;
+        // the winter decor, mirroring src/winter.ts: December and January, unless turned off
+        var month = new Date().getMonth();
+        var w = null;
+        try {
+          w = localStorage.getItem('decodesim.winter');
+        } catch (e) {}
+        if ((month === 11 || month === 0) && w !== 'off') document.documentElement.setAttribute('data-winter', '');
       })();
     </script>
     <!--

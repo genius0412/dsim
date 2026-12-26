@@ -235,7 +235,9 @@ import {
   STORAGE_KEYS,
   storageKeysIn,
   THEME_KEY,
+  WINTER_KEY,
 } from '../src/storageKeys';
+import { winterSeason } from '../src/winter';
 import { analyticsAllowed, setAnalyticsAllowed } from '../src/analyticsPref';
 import { normalizePath, refHost, screenBucket, utmOf } from '../src/pageviews';
 import { gaAllowed, gaPathOf, gaReferrerOf, gaTitleOf, GA_DENY_REGIONS } from '../src/ga';
@@ -28277,6 +28279,15 @@ const dumperSetup = (): RobotSetup => {
       "⚠️ storage registry: index.html's first-paint theme stamp still reads THEME_KEY",
       !!m && m[1] === THEME_KEY,
       m ? m[1] + ' vs ' + THEME_KEY : 'no getItem in index.html',
+    );
+    // the winter decor is stamped there too (`src/winter.ts`): the same key, and December and January
+    const keys = [...html.matchAll(/localStorage\.getItem\('([^']+)'\)/g)].map((k) => k[1]);
+    check('storage registry: index.html stamps the winter decor from WINTER_KEY', keys.join() === [THEME_KEY, WINTER_KEY].join(), keys.join());
+    const months = Array.from({ length: 12 }, (_, i) => i).filter((i) => winterSeason(new Date(2027, i, 15)));
+    check(
+      'winter decor: shows in December and January, the same two months index.html stamps',
+      months.join() === '0,11' && /month === 11 \|\| month === 0/.test(html),
+      months.join(),
     );
   }
 

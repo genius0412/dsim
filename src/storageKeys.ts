@@ -69,6 +69,8 @@ export interface StorageKeyEntry {
 export const SETTINGS_KEY = 'decodesim.settings.v1';
 /** light / dark / follow-the-OS (`src/theme.ts`, and `index.html`'s first-paint stamp) */
 export const THEME_KEY = 'decodesim.theme';
+/** winter decor on/off (`src/winter.ts`, and `index.html`'s first-paint stamp). Absent means not asked yet, and on */
+export const WINTER_KEY = 'decodesim.winter';
 /** 3D quality preset — a property of THIS machine's GPU, so never an account setting */
 export const GRAPHICS_KEY = 'decodesim.graphics';
 /** 2D or 3D renderer, per device. `.v2` since the default moved to 3D (2026-09-23): a new key
@@ -396,6 +398,13 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     category: 'preference',
     purpose:
       'Light, dark, or follow your system. Read before the first paint, so the page does not flash the wrong theme.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
+    key: WINTER_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose: 'Whether you want the winter decorations, once you have picked.',
     retention: 'Until you clear your browser data.',
   },
   {
