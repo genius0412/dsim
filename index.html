@@ -466,7 +466,8 @@
       :root[data-winter] .wx-drift {
         position: absolute;
         inset: auto 0 0;
-        height: 200px;
+        /* one picture (1600 x 200) across any window: a second one beside it shows its seam */
+        height: max(200px, 12.5vw);
         background: var(--wx-drift) 50% 0 / auto 100% repeat-x;
       }
       :root[data-winter] .wx-wire {
@@ -513,7 +514,7 @@
       }
       @media (max-width: 720px), (max-height: 480px) {
         :root[data-winter] .wx-drift {
-          height: 120px;
+          height: max(120px, 12.5vw);
         }
         :root[data-winter] .wx-wire {
           height: 80px;

@@ -118,6 +118,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
 - **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
+- **Winter decorations**: snow and string lights through the end of January. Turn them off in Configure, under Audio and visual.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
 - **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
 - **Brake or Coast** at zero power.
@@ -170,6 +171,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
 - **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
+- **Winter decorations**: snow and string lights through the end of January. Turn them off in Configure, under Audio and visual.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
 - **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
 - **Friends are never matched against each other in ranked.** Rated 1v1 challenges between friends are gone.
@@ -204,6 +206,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
 - **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
+- **Winter decorations**: snow and string lights through the end of January. Turn them off in Configure, under Audio and visual.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
 - **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
 - **Brake or Coast** at zero power, and hold or toggle for every button.
