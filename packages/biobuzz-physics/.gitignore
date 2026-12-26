@@ -1,0 +1,6 @@
+# npm run physics:pack writes all of these
+dist/
+out/
+LICENSE
+NOTICE
+THIRD-PARTY-NOTICES.txt

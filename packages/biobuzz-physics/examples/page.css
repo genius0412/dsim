@@ -1,0 +1,7 @@
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #f4f5f6; color: #1c2024; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 16px; background: #fff; border-bottom: 1px solid #d8dce0; }
+main { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; }
+canvas { background: #fff; border: 1px solid #d8dce0; max-width: 100%; }
+section { width: 422px; }
+section label, section input { display: block; width: 100%; }
+pre { height: 480px; overflow: auto; margin: 8px 0 0; font-size: 12px; }

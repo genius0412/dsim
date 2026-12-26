@@ -120,19 +120,21 @@ const walk = (dir, out = []) => {
   }
   return out;
 };
+/** the parts of a package that are tracked: `dist/` and `out/` are built */
+const PACKAGES = ['src', 'test', 'scripts', 'examples'].map((d) => `packages/biobuzz-physics/${d}`);
 /** every file a `governs:` glob could name. NOT extension-filtered and NOT limited to
  *  src+server: guides legitimately govern `scripts/smoke-biobuzz/**`, `electron/**`, `api/**`
  *  (Vercel serverless routes) and the sponsor artwork, and an extension filter made those globs
  *  unmatchable — which the audit then reported as a stale path. */
-const universe = ['src', 'server', 'scripts', 'electron', 'api'].filter(existsSync).flatMap((d) => walk(d));
+const universe = ['src', 'server', 'scripts', 'electron', 'api', ...PACKAGES].filter(existsSync).flatMap((d) => walk(d));
 /** the subset that is CODE, which is what coverage is asked about */
-const sources = universe.filter((f) => /\.(ts|tsx)$/.test(f) && (f.startsWith('src/') || f.startsWith('server/')));
+const sources = universe.filter((f) => /\.(ts|tsx)$/.test(f) && (f.startsWith('src/') || f.startsWith('server/') || f.startsWith('packages/')));
 
 {
   const empty = [];
   for (const [g, globs] of governs) {
     for (const glob of globs) {
-      if (!glob.startsWith('src/') && !glob.startsWith('server/') && !glob.startsWith('scripts/') && !glob.startsWith('electron/') && !glob.startsWith('api/')) continue;
+      if (!glob.startsWith('src/') && !glob.startsWith('server/') && !glob.startsWith('scripts/') && !glob.startsWith('electron/') && !glob.startsWith('api/') && !glob.startsWith('packages/')) continue;
       const r = rx(glob);
       const hits = glob.includes('*') ? universe.some((f) => r.test(f)) : existsSync(glob);
       if (!hits) empty.push(`${g} → ${glob}`);
