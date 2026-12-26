@@ -302,7 +302,7 @@ export function closedBodyChecks(check: Check): void {
       for (let heightIn = 12; heightIn < 14; heightIn += 0.25) {
         const spec = mk({ length: 14, width: 15, heightIn, sandbox: {}, bbMech: { launcher: { kind, mount: kind === 'turret' ? 'center' : 'back', mount2: 'front', hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper' } } });
         const box = new THREE.Box3();
-        for (const p of body(spec, 'low')) box.expandByObject(p);
+        for (const p of body(spec, 'low')) if (p.name === 'robot:frame:skin') box.expandByObject(p);
         short++;
         if (Math.abs(box.max.z - bbUpperDeckZ(spec)) > 0.02) afloat.push(`${kind} ${heightIn}: the body stops at ${box.max.z.toFixed(2)}, the launcher stands at ${bbUpperDeckZ(spec).toFixed(2)}`);
       }
