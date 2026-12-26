@@ -6,10 +6,10 @@
  *      its top at `bbUpperDeckZ`;
  *  (2) IT IS SHUT: a level ray at any side, and one straight down, meets a panel or the dark behind an
  *      opening, never the far side of the robot;
- *  (3) THE WHEELS ARE IN SIGHT: from the side through the arches, and from behind and in front under the
- *      lips, with the arch and the fender clear of the wheel;
- *  (4) THE FINISH: the lower panels are bare metal whatever the chassis colour, and the number plate lies
- *      on one flat panel.
+ *  (3) THE PLATES (owner, the same day: "why are the wheels fully exposed? what happened to the old plates that
+ *      actually looked cool?"), `scene/renderPlates.ts`: metal stands outboard of every wheel and over a stated share of
+ *      it, the wheel is still glimpsed through the pockets, and no line of sight through a pocket gets inside the robot;
+ *  (4) THE FINISH: the plates are bare metal whatever the chassis colour, and the sign lies on one flat backing.
  */
 import * as THREE from 'three';
 import { bbMouths } from '../../src/games/biobuzz/robot';
@@ -25,13 +25,18 @@ import {
   BB_SIGN_W,
   type BbPt,
   bbBodyLayout,
+  bbEndPlates,
+  BB_PLATE_MIN_CUT,
+  bbPodPlate,
+  BB_POD_T,
   bbRakes,
-  bbSidePanel,
   bbSignPlace,
   buildBody,
   buildRobotGroup,
   buildWheels,
   disposeRobotGroup,
+  pocketSize,
+  sidePlates,
 } from '../../src/games/biobuzz/scene/renderRobots';
 import { bbMark, bbSkin } from '../../src/games/biobuzz/scene/renderBody';
 
@@ -42,11 +47,12 @@ const body = (spec: RobotSpec, detail: 'low' | 'high'): THREE.Mesh[] => {
   for (const p of parts) p.updateMatrixWorld(true);
   return parts;
 };
-const inside = (p: BbPt, P: readonly BbPt[]): boolean =>
-  P.reduce((on, a, i) => {
-    const b = P[(i + 1) % P.length];
-    return a[1] > p[1] !== b[1] > p[1] && p[0] < a[0] + ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) ? !on : on;
-  }, false);
+/** how far along a ray it goes into a box, or Infinity */
+const enters = (o: THREE.Vector3, d: THREE.Vector3, box: THREE.Box3): number => {
+  if (box.isEmpty()) return Infinity;
+  const at = new THREE.Ray(o, d).intersectBox(box, new THREE.Vector3());
+  return at ? at.distanceTo(o) : Infinity;
+};
 
 export function closedBodyChecks(check: Check): void {
   const hadDoc = 'document' in globalThis;
@@ -129,15 +135,16 @@ export function closedBodyChecks(check: Check): void {
                 if (!T || x < T.x0 || x > T.x1 || w < T.y0 || w > T.y1) cast(new THREE.Vector3(x, w, 40), new THREE.Vector3(0, 0, -1));
               }
           }
-    check(`robot/body: four meshes and no more: lower panels, body, printed trim and the dark behind an opening (${builds} builds)`, four.length === 0 && builds > 400, say(four));
+    check(`robot/body: four meshes and no more: plates, body, printed trim and the dark behind an opening (${builds} builds)`, four.length === 0 && builds > 400, say(four));
     check("robot/body: drawn inside the chassis' plan and the box the sim gives the upper body, to 0.1 in, and clear of the tile", outside.length === 0, say(outside));
     check('robot/body: ...its top panel at `bbUpperDeckZ`', top.length === 0, say(top));
     check(`robot/body: SHUT: no level or plumb ray gets through the upper body (${rays} rays)`, open.length === 0 && rays > 40_000, say(open));
 
     // ── (3) the wheels ───────────────────────────────────────────────────────────────────────────
-    const tight: string[] = [];
+    const proud: string[] = [];
+    const thin: string[] = [];
     const rake: string[] = [];
-    const share: Record<string, number[]> = { side: [], end: [] };
+    const share: Record<string, number[]> = { metal: [], seen: [] };
     let raked = 0;
     for (const drivetrain of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const)
       for (const intakeMount of ['front', 'frontback', 'side'] as const)
@@ -149,38 +156,27 @@ export function closedBodyChecks(check: Check): void {
           const parts = body(spec, 'high');
           const hl = spec.length / 2;
           const along = drivetrain !== 'swerve' && drivetrain !== 'xdrive';
-          const panel = bbSidePanel(spec, 'high').outline;
-          if (along)
-            for (const w of wh.spin) {
-              const [x, r] = [w.node.position.x, w.r];
-              // the arch: nothing of the side panel within 0.15 of an end wheel's rim (a middle one is behind the plate)
-              if (Math.abs(x) > 1)
-                for (let i = 0; i <= 24; i++) {
-                  const a = (Math.PI * i) / 24;
-                  const p: BbPt = [x + (r + 0.15) * Math.cos(a), r + (r + 0.15) * Math.sin(a)];
-                  // (under a fender or the sign's own panel the arch is cut back on purpose)
-                  if (p[1] < BB_DECK_Z - 2.4 && Math.abs(p[0]) > BB_SIGN_W / 2 + 0.3 && Math.abs(p[0]) < hl - 0.5 && inside(p, panel)) tight.push(`${tag}: ${p.map((c) => c.toFixed(2)).join()}`);
-                }
-            }
-          const seen = (from: THREE.Vector3, dir: THREE.Vector3): number => {
-            const hit = new THREE.Raycaster(from, dir).intersectObjects([...parts, ...wh.nodes], true)[0];
-            return hit && !parts.includes(hit.object as THREE.Mesh) ? 1 : 0;
-          };
+          const chassis = parts[0];
+          const pod = bbPodPlate(spec, 'high');
+          const z0 = BB_SIDE_PLATE_Z[0];
           for (const n of wh.nodes) {
             const b = new THREE.Box3().setFromObject(n);
-            const c = b.getCenter(v).clone();
-            // a middle wheel is behind the number plate
-            if (Math.abs(c.x) < 3) continue;
-            let [side, end, m] = [0, 0, 0];
-            for (let i = 0; i < 6; i++)
-              for (let j = 0; j < 5; j++) {
+            const c = b.getCenter(new THREE.Vector3());
+            const s = Math.sign(c.y);
+            if (Math.max(b.max.y, -b.min.y) > pod.y - pod.t) proud.push(`${tag}: a wheel out to ${Math.max(b.max.y, -b.min.y).toFixed(2)}, the plate's back at ${(pod.y - pod.t).toFixed(2)}`);
+            let [metal, wheel, m] = [0, 0, 0];
+            for (let i = 0; i < 12; i++)
+              for (let j = 0; j < 12; j++) {
+                const at = new THREE.Vector3(b.min.x + ((b.max.x - b.min.x) * (i + 0.5)) / 12, s * 30, z0 + ((Math.min(BB_DECK_Z, b.max.z) - z0) * (j + 0.5)) / 12);
                 m++;
-                const z = 0.35 + (j * 1.9) / 4;
-                side += seen(new THREE.Vector3(b.min.x + ((b.max.x - b.min.x) * (i + 0.5)) / 6, Math.sign(c.y) * 30, z), new THREE.Vector3(0, -Math.sign(c.y), 0));
-                end += seen(new THREE.Vector3(Math.sign(c.x) * 30, b.min.y + ((b.max.y - b.min.y) * (i + 0.5)) / 6, z), new THREE.Vector3(-Math.sign(c.x), 0, 0));
+                const hit = new THREE.Raycaster(at, new THREE.Vector3(0, -s, 0)).intersectObjects([...parts, ...wh.nodes], true)[0];
+                // (a tank's middle wheel is behind the sign set in the plate)
+                if (hit && (hit.object === chassis || (hit.object as THREE.Mesh).name === 'robot:frame:trim')) metal++;
+                else if (hit && !parts.includes(hit.object as THREE.Mesh)) wheel++;
               }
-            share.side.push(side / m);
-            share.end.push(end / m);
+            if (metal / m < 0.25) thin.push(`${tag}: ${((100 * metal) / m).toFixed(0)} % at ${c.toArray().map((q) => q.toFixed(1))}`);
+            share.metal.push(metal / m);
+            if (bbSignPlace(spec).high || Math.abs(c.x) > 3) share.seen.push(wheel / m);
           }
           const [f, r] = bbRakes(spec);
           if ((f || r) && (intakeMount === 'side' || !along)) rake.push(`${tag}: raked`);
@@ -196,11 +192,57 @@ export function closedBodyChecks(check: Check): void {
         }
     const low = (l: number[]): string => `least ${(Math.min(...l) * 100).toFixed(0)} %, mean ${((l.reduce((a, b) => a + b, 0) / l.length) * 100).toFixed(0)} %`;
     const mean = (l: number[]): number => l.reduce((a, b) => a + b, 0) / l.length;
-    check('robot/wheels: the side panel is arched clear of every end wheel', tight.length === 0, say(tight));
-    check(`robot/wheels: the end wheels are in sight from the side, through their arches (${low(share.side)})`, Math.min(...share.side) > 0.3 && mean(share.side) > 0.6);
-    check(`robot/wheels: ...and from behind and in front, under the lips (${low(share.end)})`, Math.min(...share.end) > 0.5 && mean(share.end) > 0.75);
+    check('robot/wheels: a plate stands outboard of every wheel', proud.length === 0, say(proud));
+    check(`robot/wheels: ...and its metal is over at least a quarter of each from the side (${low(share.metal)})`, thin.length === 0 && share.metal.length > 150, say(thin));
+    check(`robot/wheels: ...with the wheel glimpsed through its pockets (${low(share.seen)})`, Math.min(...share.seen) > 0.12 && mean(share.seen) > 0.25);
     check(`robot/wheels: a fender only at an intake end, clear of the wheel under it (${raked} builds)`, rake.length === 0 && raked > 8, say(rake));
-    check('robot/body: the lower panels stand off the tile and stop at the low deck', BB_SIDE_PLATE_Z[0] >= 0.4 && BB_SIDE_PLATE_Z[1] === BB_DECK_Z, BB_SIDE_PLATE_Z.join());
+    check('robot/body: the pod plates stand off the tile and stop at the low deck', BB_SIDE_PLATE_Z[0] >= 0.4 && BB_SIDE_PLATE_Z[1] === BB_DECK_Z, BB_SIDE_PLATE_Z.join());
+
+    // through every pocket, level and from above, below and both sides: nothing but a wheel, the closed body or the dark
+    // wall of a wheel's well, and never past them
+    const leak: string[] = [];
+    const cuts: string[] = [];
+    let looks = 0;
+    for (const drivetrain of ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const)
+      for (const [length, width, heightIn] of [[8, 8, 14], [11, 18, 16], [13.5, 14.5, 14], [15, 17, 17], [18, 18, 18]] as const)
+        for (const intakeMount of ['front', 'back', 'side', 'frontback'] as const)
+          for (const detail of ['low', 'high'] as const) {
+            const kind = ['sweeper', 'ramp', 'siderollers'][looks % 3];
+            const spec = mk({ drivetrain, length, width, heightIn, intakeMount, ...(length < 12 ? { sandbox: {} } : {}), bbMech: { ...BB_DEFAULT_SPEC.bbMech, intake: { kind }, lift: looks % 2 ? { kind: 'vslide', mount: 'left' } : null } });
+            const tag = `${detail} ${drivetrain} ${length}x${width}x${heightIn} ${kind} ${intakeMount}`;
+            const { box: B, wall, run, tube } = bbBodyLayout(spec);
+            const hl = spec.length / 2;
+            const wh = buildWheels(spec);
+            for (const n of wh.nodes) n.updateMatrixWorld(true);
+            const solid = [...body(spec, detail), ...wh.nodes];
+            const rooms = [new THREE.Box3(new THREE.Vector3(0.6 - hl, 0.1 - wall, 1.2), new THREE.Vector3(hl - 0.6, wall - 0.1, BB_DECK_Z - 0.4))];
+            if (B) rooms.push(new THREE.Box3(new THREE.Vector3(B.x0 + run[1] + 0.3, B.y0 + 0.4, BB_DECK_Z + 0.2), new THREE.Vector3(B.x1 - run[0] - 0.3, B.y1 - 0.4, B.z1 - 0.9)));
+            const look = (at: THREE.Vector3, n: THREE.Vector3): void => {
+              if (tube && Math.abs(at.y) > 1 && at.x > tube.x0 - 1 && at.x < tube.x1 + 1) return;
+              for (const [yaw, tilt] of [[0, 0], [0.7, 0], [-0.7, 0], [0, -0.6], [0, 0.35], [0.5, -0.4], [-0.5, -0.4]]) {
+                looks++;
+                const d = n.clone().negate().applyAxisAngle(new THREE.Vector3(0, 0, 1), yaw);
+                d.z = Math.tan(tilt);
+                d.normalize();
+                const from = at.clone().addScaledVector(d, -0.01);
+                const hit = new THREE.Raycaster(from, d).intersectObjects(solid, true)[0];
+                const into = Math.min(...rooms.map((r) => enters(from, d, r)));
+                if (into < (hit?.distance ?? Infinity)) leak.push(`${tag}: at ${at.toArray().map((c) => c.toFixed(1))} looking ${yaw}, ${tilt}`);
+              }
+            };
+            const mid = (P: readonly BbPt[]): BbPt => [P.reduce((q, p) => q + p[0], 0) / P.length, P.reduce((q, p) => q + p[1], 0) / P.length];
+            for (const { s, p } of sidePlates(spec, detail)) {
+              // (a sandbox robot's upper plate can be too small for one, and so can the two posts of a side ramp's doorway)
+              if (!p.pockets.length && !p.window && ((length > 12 && !(kind === 'ramp' && intakeMount === 'side')) || p.t === BB_POD_T)) cuts.push(`${tag}: a blank plate`);
+              for (const P of p.pockets) {
+                if (pocketSize(P) < BB_PLATE_MIN_CUT * 0.7) cuts.push(`${tag}: a pocket ${pocketSize(P).toFixed(2)} across`);
+                look(new THREE.Vector3(mid(P)[0], s * p.y, mid(P)[1]), new THREE.Vector3(0, s, 0));
+              }
+            }
+            for (const s of [1, -1] as const) for (const { pockets } of bbEndPlates(spec, s, detail)) for (const P of pockets) look(new THREE.Vector3(s * hl, mid(P)[0], mid(P)[1]), new THREE.Vector3(s, 0, 0));
+          }
+    check(`robot/plates: no line of sight through a pocket gets inside the robot (${looks} looks)`, leak.length === 0 && looks > 15_000, say(leak));
+    check('robot/plates: every plate is pocketed, and no pocket is too small to draw', cuts.length === 0, say(cuts));
 
     // ── (4) the finish and the number plate ──────────────────────────────────────────────────────
     const metal: string[] = [];
@@ -236,7 +278,7 @@ export function closedBodyChecks(check: Check): void {
             }
           }
     }
-    check('robot/body: the lower panels are bare aluminium and the inside is dark, whatever the chassis colour, on Low and High', metal.length === 0, say(metal));
+    check('robot/body: the plates are bare aluminium and the inside is dark, whatever the chassis colour, on Low and High', metal.length === 0, say(metal));
     check(`robot/body: the number plate lies on one flat panel, corner to corner (${signs} plates)`, sign.length === 0, say(sign));
 
     // ── (5) owner's second look, 2026-12-26: a butterfly's plate off its inboard wheels, a body that shows in a dark
@@ -258,7 +300,7 @@ export function closedBodyChecks(check: Check): void {
           const hit = new THREE.Raycaster(from, new THREE.Vector3(0, -Math.sign(c.y), 0)).intersectObjects([...parts, ...wh.nodes], true)[0];
           if (hit && !parts.includes(hit.object as THREE.Mesh)) on++;
         }
-        if (on < 10) inboard.push(`${length}x${width}: ${on} of 25`);
+        if (on < 8) inboard.push(`${length}x${width}: ${on} of 25`);
       }
     }
     check("robot/wheels: a butterfly's number plate is on the upper body and its inboard wheels are in sight", inboard.length === 0, say(inboard));
@@ -285,7 +327,7 @@ export function closedBodyChecks(check: Check): void {
               const box = new THREE.Box3();
               for (const p of body(spec, 'low')) box.expandByObject(p);
               if (![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite) || box.max.x > length / 2 + 0.1 || box.max.y > width / 2 + 0.1) small.push(`${tag}: body ${box.max.toArray().map((c) => c.toFixed(2))}`);
-              if (!bbSidePanel(spec, 'low').arches.length) small.push(`${tag}: no wheel arch`);
+              if (!bbPodPlate(spec, 'low').pockets.length) small.push(`${tag}: a blank pod plate`);
               disposeRobotGroup(g);
               const spin = buildWheels(spec).spin.map((w) => ({ p: w.node.getWorldPosition(new THREE.Vector3()), r: w.r }));
               if (wheelMm === 30 && spin.some((w) => w.r > 1.1)) small.push(`${tag}: a 30 mm wheel ${Math.max(...spin.map((w) => w.r)).toFixed(2)} in radius`);
@@ -307,7 +349,7 @@ export function closedBodyChecks(check: Check): void {
         if (Math.abs(box.max.z - bbUpperDeckZ(spec)) > 0.02) afloat.push(`${kind} ${heightIn}: the body stops at ${box.max.z.toFixed(2)}, the launcher stands at ${bbUpperDeckZ(spec).toFixed(2)}`);
       }
     check(`robot/body: a launcher stands on the body at every sandbox height, never over it (${short} builds)`, afloat.length === 0 && short === 32, say(afloat));
-    check(`robot/body: every small sandbox robot is drawn, inside its own plan, its wheels in an arch, no bigger than asked and clear of each other (${smalls} builds)`, small.length === 0 && smalls === 300, say(small));
+    check(`robot/body: every small sandbox robot is drawn, inside its own plan, behind pocketed plates, its wheels no bigger than asked and clear of each other (${smalls} builds)`, small.length === 0 && smalls === 300, say(small));
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }

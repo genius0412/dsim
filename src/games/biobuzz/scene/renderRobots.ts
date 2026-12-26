@@ -1200,6 +1200,7 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
 
 // THE BODY is a file of its own, which every tier draws the same (`renderBody.ts`).
 export * from './renderBody';
+export * from './renderPlates';
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // HIGH'S KIT — its own lazy chunk, `renderKit.ts`

@@ -1792,8 +1792,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     (a typed 0.6 under a 104 mm wheel puts the lifted crown at 4.694, through a lid at 4.34), and
     `endWheelSpanY`'s swerve half-extent is `BB_POD_INSET` rather than `BB_POD_W / 2` (the fork box
     stopped being the widest thing on a pod once it was built around the pod's own 72 mm wheel).
-  - **On a robot a wheel shows through its arch**, and from behind and in front under the end panels' lips (THE CLOSED
-    BODY below). `scripts/scene-preview/main.ts`'s `?wheelrig=1` stands the five real parts on bare tiles;
+  - **On a robot a wheel is glimpsed behind the ribs of a plate** (THE PLATES below). `scripts/scene-preview/main.ts`'s `?wheelrig=1` stands the five real parts on bare tiles;
     `?drivetrain=` and `?gfx=` are the other two params this pass added.
 - ⚠️ **THE CLOSED BODY: PANELS, AND NOTHING INSIDE THEM** (owner, 2026-12-26: "the game looks more like Ai-slop and
   looks very unprofessional to users if the internals are shown AND they look off ... I would figure out a way to hide
@@ -1801,19 +1800,35 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   motors, hubs and battery in it. ⚠️ **THE PANELS ARE FOR THE CHASSIS, NOT THE MECHANISMS.** Closing the shooter and intake
   plates too was a misreading the owner sent back ("Why did the shooter looks get reverted? They looked pretty good").
   - ⚠️ **NO MODELLED INTERNALS, ANYWHERE.** No drive motor, hub, battery, feed, wiring or bracket is drawn, hidden or
-    not. What a camera can see into (an intake's throat, a turret's bore, a wheel arch, a Box Tube's slot) ends in a
+    not. What a camera can see into (an intake's throat, a turret's bore, a wheel's well, a Box Tube's slot) ends in a
     plain dark wall, `robot:frame:inside`. Do not add a part here because the real robot has one: a part is drawn only
     if a player sees it do its job from outside.
-  - **Four meshes** (`buildBody`), and no more: `robot:frame:chassis`, the lower panels, always aluminium;
+  - **Four meshes** (`buildBody`), and no more: `robot:frame:chassis`, the plates, low deck and fenders, always aluminium;
     `robot:frame:skin`, the upper body and top panel, in the chassis colour; `robot:frame:trim`, printed: the
-    recessed line between the two halves, the lip round each arch and the graphic; `robot:frame:inside`.
+    recessed line between the two halves, the sign's backing and the graphic; `robot:frame:inside`.
   - **The layout is `bbBodyLayout(spec)`**: pure numbers, cached. The upper body fills the box `bbUpperBody(spec)` gives
-    the sim's collider to 0.1 in, its top at `bbUpperDeckZ`. Panels are 0.16 in, the top one 0.2.
-  - **Lower chassis**: a side panel at the frame line with an arch over each wheel (`bbArches`), from 0.5 in off the
-    tile to `BB_DECK_Z`. A closed end is one panel between the wheels with a lip over them. An intake end is open in the
-    middle, with a fender over each wheel (`BB_RAKE_X`, `BB_RAKE_Z`). ⚠️ The wheels are the owner's: from the side,
-    behind and in front at least half of each end wheel is in sight (`robot/body`). Wheel cores are light, so a
-    swerve or tank wheel reads in its arch.
+    the sim's collider to 0.1 in, its top at `bbUpperDeckZ`. Panels are 0.16 in, the top one 0.2. The plates have its sides, so the panels stand
+    `BB_PLATE_IN` in from there.
+  - ⚠️ **THE PLATES: POCKETED ALUMINIUM IS THE OUTSIDE OF A ROBOT** (owner, 2026-12-26, of the wheels in round arches
+    that came with the closed body: "Also why are the wheels fully exposed? what happened to the old plates that
+    actually looked cool?"; and before: "all of the pocketted aluminum plates that we had like the intake plate and
+    stuff were pretty nice"). `scene/renderPlates.ts`. ⚠️ Never cut a plate open round a wheel again, and never put a
+    plain box where a plate can go.
+    - **The pod plate** (`bbPodPlate`), a side, outboard of every wheel, from 0.5 in off the tile to `BB_DECK_Z`: a
+      bearing boss at each end axle with a rib to each corner of its cell, a plain truss on a swerve or X-drive (their
+      wheels are not on a side axle) and between a butterfly's cells. The wheel stands behind the ribs. Its face is
+      `BB_POD_OUT` in from the frame line, so bearings and screws stay inside the footprint; its back is clear of the
+      intake's arms, which stand 0.28 in.
+    - **The upper plate** (`bbUpperPlate`), a side, on the upper body's outline: a truss whose first rib meets the corner
+      where the slope starts, over the closed panel. A Box Tube notches it; a side intake's doorway (`bbSideThroat`)
+      turns it into two posts and a lintel.
+    - **The ends** (`bbEndPlates`): a closed end is a truss right across with a panel behind it between the wells, an
+      intake end a frame in front of each wheel, under a fender (`BB_RAKE_X`, `BB_RAKE_Z`).
+    - Ribs are one width (0.4 in) and stand at about 60 degrees. No pocket under `BB_PLATE_MIN_CUT`: it shimmers.
+    - **Every tier cuts the same pockets.** Low's have square corners, no depth, bearing or screw. ⚠️ High's cost is in the
+      pockets' walls: one leaning wall each shows the bright rim a bevel and a wall did, for half the triangles.
+    - ⚠️ A pocket shows a wheel, the closed panel or a dark wall, never the inside. `robot/plates` looks through every
+      one from seven directions; `robot/wheels` holds the metal over each wheel to at least a quarter of it.
   - **Upper body**: flat faces; over an intake its two corners are cut to one facet each (`bbBodyRun`), so the carriage
     and a turned head clear it. ⚠️ An end panel must meet the facet a panel's thickness up from its foot, or there is a slit
     beside it you can see through. The lane shoots 54,000 rays at every kind of build (`robot/body`: SHUT).
@@ -1824,9 +1839,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     Tube stands in a notch. ⚠️ Read `bbMarkDeck(spec)` for what stands on it, never `BB_DECK_Z`: an old replay's flat
     build has no upper body, and its top panel is the low deck. A sandbox robot under about 13.5 in has none
     either, and its launcher stands on a step (`riserParts`).
-  - **The signs sit in the panels** (`bbSignPlace`): centred on the upper body's side where it is flat and tall enough,
-    else on the lower panel between the wheels, whose arches stop short of it (`BB_SIGN_LAND_HALF`).
-    On a butterfly it is always up, so the inboard wheels show; a sandbox body too short for a full plate has a smaller one.
+  - **The signs are set in the plates** (`bbSignPlace`): in a window of the pod plate between the wheels, on a printed
+    backing 0.08 in deep. On a butterfly, and on a sandbox body whose axles it would cover, it goes up into the upper
+    plate; a body too short for a full one has a smaller one.
   - ⚠️ **NOTHING ELSE ON THE TOP PANEL**: one small white arrow on its front edge (`bbDeckMark`), or none where a
     mechanism stands there. The 2D sprite keeps its light bar and chevron (`bbFrontMarks`).
   - ⚠️ **`printTint` IS THE ONE COLOUR OF EVERY PRINTED PART**: the alliance's, until the player picks an accent or a
@@ -1841,12 +1856,13 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     mirrored the warm room as bronze), and `Finish.satin` scatters a stated share as diffuse (the twin's metalness is
     1 − satin) and keeps 15 % of the room's colour in its image-based light (`BB_SATIN`). The table still says
     metalness 0 or 1. Anodised aluminium and extrusion 0.6, steel 0.5; Extreme only, no draw call or texture.
-  - **Cost** (visible triangles). Low: Pollinator 6,002, Forager 5,957, Skimmer 5,219, Sniper 7,649.
-    High: Pollinator 30,081, Forager 25,397, Skimmer 24,423, Sniper 37,236. The pocketed heads and intake are 3,000 to
+  - **Cost** (visible triangles). Low: Pollinator 6,031, Forager 6,055, Skimmer 6,705, Sniper 7,623.
+    High: Pollinator 30,993, Forager 27,063, Skimmer 35,856, Sniper 37,310; the plates are about 2,000 of it, and Low's
+    cost what the wheel arches did. The pocketed heads and intake are 3,000 to
     8,000 of that; with the open bay as well it was 36,000 to 46,000. `robot/budget` holds a High robot to 40,000 and
-    its body to 12,500, 47,500 with two turrets; `robot/lod` pins Low.
+    its body to 13,200, 47,500 with two turrets; `robot/lod` pins Low.
 - ⚠️ **THE HIGH KIT: WHAT HIGH ADDS** (`scene/renderKit.ts`, a lazy chunk, THE KIT below). High, Ultra and Extreme are
-  Low's robot, dressed: broken edges and rounder curves (`ROBOT_LOD`), the panels' screws and the wheels' bearings
+  Low's robot, dressed: broken edges and rounder curves (`ROBOT_LOD`), the plates' machined finish, screws and bearings
   (`renderKitChassis.ts`), the Box Tube's string, the intake's wheels and pocketed plates (`renderKitIntake.ts`), the
   launchers' and the dumper's (`renderKitShooter.ts`), and what the robot HOLDS (`bb-kit:held`, off `r.hopper`). The
   panels are the same shape on every tier.
@@ -1975,8 +1991,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     production build with the kit's request cancelled: three tries, one request (Chromium keeps a
     failed module fetch for the page's life), no reload, and a blocked other chunk still reloads.
   - RENDER lane: `closedBodyChecks` (`scripts/smoke-biobuzz/closedBody.ts`, `robot/body`) builds every drivetrain,
-    launcher, intake, mount and size and measures the panels: inside `bbUpperBody`, shut to rays from outside, arches
-    and lips clear of the wheels, the wheels in sight, the sign on one flat panel.
+    launcher, intake, mount and size and measures the panels: inside `bbUpperBody`, shut to rays from outside, a
+    plate outboard of every wheel, over a stated share of it and no more, nothing inside in sight through a pocket, the
+    sign on one flat backing.
 - ⚠️ **ONLINE "FULL" IS NOW THE REAL `step3d` ON THE CLIENT** (2026-09-27, owner: "FULL should predict
   EVERYTHING"), on one engine REWOUND onto each snapshot (`rewindEngineTo`), replayed only when the
   snapshot disagrees with the prediction — `docs/area/netcode.md` has the rule and the numbers.

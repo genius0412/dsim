@@ -1,6 +1,6 @@
 /**
- * WHAT ONLY A HIGH CHASSIS HAS: the flush screws its panels are held with, and the Box Tube's string. In High's lazy
- * chunk; `renderKit.ts`'s `dressRobot` calls it.
+ * WHAT ONLY A HIGH CHASSIS HAS: its plates' machined finish, their bearings and screws, and the Box Tube's string. In
+ * High's lazy chunk; `renderKit.ts`'s `dressRobot` calls it.
  */
 import * as THREE from 'three';
 import type { RobotSpec } from '../../../types';
@@ -10,39 +10,57 @@ import {
   BB_BOX_TUBE_PLATE_GAP,
   BB_BOX_TUBE_PLATE_T,
   BB_BOX_TUBE_SECTIONS,
-  BB_DECK_Z,
 } from '../config';
-import { bbMouths } from '../robot';
-import { BB_BODY_TOE, BB_SHOULDER, bbBodyLayout, bbSideThroat, BB_SPLIT_H, bodyKey, chamferBoxAt, framePart, solidMat, tag } from './renderRobots';
+import { BB_END_OUT, bbEndPlates, bodyKey, chamferBoxAt, chassisParts, framePart, sidePlates, tag } from './renderRobots';
 import { mixMat, paint, PRINT, rod, STEEL } from './renderKit';
+import { metal, PLATE } from './renderKitShooter';
+import { turnedPart } from './renderKitShapes';
 
 const f = (v: number): string => v.toFixed(3);
 
-/** WHERE THE UPPER BODY'S PANELS ARE SCREWED ON: near the corners of each face, `[x, y, z, axis, way]` */
-function screws(spec: RobotSpec): [number, number, number, 'x' | 'y', 1 | -1][] {
-  const { box: B, run: [fr, rr], tube } = bbBodyLayout(spec);
-  if (!B) return [];
-  const [z0, z1] = [BB_DECK_Z + BB_SPLIT_H + 0.4, B.z1 - BB_SHOULDER - 0.35];
-  const out: [number, number, number, 'x' | 'y', 1 | -1][] = [];
-  const up = z1 - z0 > 0.9 ? [z0, z1] : [(z0 + z1) / 2];
-  const k = (z: number): number => Math.max(0, (z - BB_BODY_TOE) / (B.z1 - BB_SHOULDER - BB_BODY_TOE));
-  const mouths = bbMouths(spec);
-  const th = bbSideThroat(spec)!;
-  for (const s of [1, -1] as const) {
-    const y = s > 0 ? B.y1 : B.y0;
-    const door = mouths.some((m) => m.edge === (s > 0 ? 'left' : 'right'));
-    for (const z of up) for (const x of [B.x0 + 0.45 + rr * k(z), B.x1 - 0.45 - fr * k(z)]) if (!door || Math.abs(x - (B.x0 + B.x1) / 2) > th[0] + 0.3) out.push([x, y, z, 'y', s]);
-    const [x, r] = s > 0 ? [B.x1, fr] : [B.x0, rr];
-    for (const z of up) for (const v of [B.y0 + 0.45 + r * k(z), B.y1 - 0.45 - r * k(z)]) out.push([x, v, z, 'x', s]);
-  }
-  return out.filter(([x, y]) => !tube || x < tube.x0 - 0.3 || x > tube.x1 + 0.3 || y < tube.y0 - 0.3 || y > tube.y1 + 0.3);
+type Way = 'x' | 'y';
+/** a part that is turned about +x, stood on a face at `at`, out along `s`·axis */
+const stand = (g: THREE.BufferGeometry, at: readonly [number, number, number], ax: Way, s: 1 | -1): THREE.BufferGeometry =>
+  g.rotateZ(ax === 'x' ? (s > 0 ? 0 : Math.PI) : s * (Math.PI / 2)).translate(...at);
+/** a flat button-head screw */
+const screw = (at: readonly [number, number, number], ax: Way, s: 1 | -1): THREE.BufferGeometry => paint(stand(turnedPart([[0, 0.14], [0.05, 0.1], [0.05, 0]], 6), at, ax, s), DARK_STEEL);
+const DARK_STEEL = '#474e57';
+
+/** a plate's face satin, and what a cutter left bright: its edges and the walls of its pockets */
+const EDGE = '#dfe4ea';
+function machined(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const ax = g.userData.plate as 0 | 1 | undefined;
+  const n = g.getAttribute('normal');
+  const [face, edge] = [new THREE.Color(PLATE), new THREE.Color(EDGE)];
+  const c = new Float32Array(n.count * 3);
+  // (the decks and fenders are sheet: their broken edges alone are bright)
+  for (let i = 0; i < n.count; i++) ((ax === undefined ? Math.max(...[0, 1, 2].map((k) => Math.abs(n.getComponent(i, k)))) : Math.abs(n.getComponent(i, ax))) > 0.95 ? face : edge).toArray(c, i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
 }
+
+/** WHAT THE PLATES ARE HELD WITH: a flanged bearing with the axle's hex end in it on each boss, and screws at the plates'
+ *  corners and along the pod plate's top edge, where the upper plate is behind it. All of it stands inside the frame. */
+function hardware(spec: RobotSpec): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  for (const { s, p } of sidePlates(spec, 'high')) {
+    for (const [u, v] of p.screws) out.push(screw([u, s * p.y, v], 'y', s));
+    for (const [u, v] of p.bosses)
+      for (const [seg, line] of [[10, [[0, 0.44], [0.05, 0.42], [0.05, 0.27]]], [6, [[0, 0.17], [0.055, 0.17], [0.055, 0]]]] as const) out.push(paint(stand(turnedPart(line, seg), [u, s * p.y, v], 'y', s), STEEL));
+  }
+  for (const s of [1, -1] as const)
+    for (const { outline: P, screws } of bbEndPlates(spec, s, 'high')) for (const [v, z] of screws ? [P[0], P[1], P[2], P[3]].map(([v, z]) => [v - Math.sign(v) * 0.21, z + (z < 2 ? 0.21 : -0.21)]) : []) out.push(screw([s * (spec.length / 2 - BB_END_OUT), v, z], 'x', s));
+  return out;
+}
+
 export function dressChassis(group: THREE.Object3D, spec: RobotSpec): void {
-  const at = screws(spec);
-  if (!at.length) return;
-  const m = tag(new THREE.Mesh(framePart(`kit:screws|${bodyKey(spec)}`, () => at.map(([x, y, z, ax, s]) => rod(0.12, 0.06, ax, x + (ax === 'x' ? s * 0.005 : 0), y + (ax === 'y' ? s * 0.005 : 0), z, 10))), solidMat(STEEL, 0.4, 0.6)), 'steel');
-  m.name = 'bb-kit:screws';
-  group.add(m);
+  const m = group.getObjectByName('robot:frame:chassis') as THREE.Mesh | undefined;
+  if (!m) return;
+  m.geometry = framePart(`kit:chassis|${bodyKey(spec)}`, () => [
+    ...chassisParts(spec, 'high').map(machined),
+    ...hardware(spec),
+  ]);
+  m.material = metal();
 }
 
 // ── the box tube ─────────────────────────────────────────────────────────────────────────────
