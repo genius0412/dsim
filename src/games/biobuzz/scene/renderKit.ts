@@ -1,22 +1,20 @@
 /**
- * THE HIGH ROBOT'S BUILD KIT: what its three files share (`renderKitChassis.ts`, `renderKitShooter.ts`,
- * `renderKitIntake.ts`), and what a robot holds. Drawn on High, Ultra and Extreme only. Ships in the bay's lazy chunk
- * (`renderBay.ts` registers it), so Low and Medium neither download nor draw any of it.
+ * WHAT ONLY A HIGH ROBOT DRAWS, and what a robot holds. High, Ultra and Extreme; a lazy chunk with
+ * `renderKitChassis.ts`, `renderKitIntake.ts` and `renderKitShapes.ts`, which `renderRobots.ts` fetches for the
+ * first High robot (`bbLoadKit`), so Low and Medium neither download nor draw any of it.
  *
- * It works on a finished group: `deck` gives `buildFrame` the High deck, `dress` swaps the geometry
- * of named meshes and adds a few merged ones. Node names, pivots and the footprint are
- * `renderRobots.ts`'s and stay as they were. No part glows.
+ * It works on a finished group: it swaps the geometry of the intake's named meshes and adds a few merged ones.
+ * The body, its panels and the launchers are the same on every tier (`renderBody.ts`, `renderHeads.ts`).
  */
 import * as THREE from 'three';
-import type { Alliance, RobotSpec } from '../../../types';
+import type { RobotSpec } from '../../../types';
 import { BB_NECTAR_R, BB_POLLEN_R } from '../config';
 import { bbLauncherOf } from '../mechs';
 import { type BbElementGeometries, loadElementGeometries } from './renderElementsGlb';
-import { dressShooter, type ShotWheel } from './renderKitShooter';
-import { kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
-import { bbDeflectorBays } from './renderShotHeads';
+import { brokenBox, brokenRing, motorCan, wheelPlate } from './renderKitShapes';
+import { bbRegisterKit, kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
 import { dressIntake } from './renderKitIntake';
-import { dressChassis, dressDumper, dressTube } from './renderKitChassis';
+import { dressChassis, dressTube } from './renderKitChassis';
 
 // ── materials ────────────────────────────────────────────────────────────────────────────────
 
@@ -38,9 +36,9 @@ export function rod(r: number, len: number, axis: 'x' | 'y' | 'z', x: number, y:
 /** a flanged bearing on a plate, its boss toward `s` along y */
 export function bearing(x: number, z: number, y: number, s: 1 | -1, r = 0.42): THREE.BufferGeometry[] {
   return [
-    paint(rod(r, 0.09, 'y', x, y + s * 0.045, z, 18), STEEL),
-    paint(rod(r * 0.68, 0.05, 'y', x, y + s * 0.11, z, 16), '#3a4049'),
-    paint(rod(r * 0.42, 0.24, 'y', x, y + s * 0.12, z, 6), STEEL),
+  paint(rod(r, 0.09, 'y', x, y + s * 0.045, z, 18), STEEL),
+  paint(rod(r * 0.68, 0.05, 'y', x, y + s * 0.11, z, 16), '#3a4049'),
+  paint(rod(r * 0.42, 0.24, 'y', x, y + s * 0.12, z, 6), STEEL),
   ];
 }
 /** a socket-head screw on a plate along y */
@@ -83,6 +81,11 @@ export function heldSite(parent: THREE.Object3D, pick: HeldSite['pick'], n: numb
   };
   return { meshes: [one(), one()], pick, at };
 }
+/** a flywheel a loaded robot turns, and which way */
+export interface ShotWheel {
+  node: THREE.Object3D;
+  way: 1 | -1;
+}
 const M4 = new THREE.Matrix4();
 const HC = new THREE.Color();
 /** how fast a shooter's wheels are drawn turning, rad/s: slow enough that the hub's holes read the right
@@ -121,33 +124,24 @@ export function poseHeld(group: THREE.Object3D, hopper: readonly string[], dt: n
 }
 
 /** DRESS a finished High group. `renderRobots.ts` calls it last; imports never reach it. */
-export function dressRobot(group: THREE.Group, spec: RobotSpec, id: number, _alliance: Alliance, accent: string): void {
-  dressChassis(group, spec, id);
+export function dressRobot(group: THREE.Group, spec: RobotSpec, id: number): void {
+  dressChassis(group, spec);
   dressIntake(group);
   dressTube(group, id);
-
   const held: HeldSite[] = [];
   group.userData.kitHeld = held;
-  const wheels: ShotWheel[] = [];
-  group.userData.shotWheels = wheels;
   const launcher = bbLauncherOf(spec, 0);
-  let which: 0 | 1 = 0;
-  // a deflector's stands in the body, against its wheel
-  const bays = bbDeflectorBays(spec);
-  const wait = (t: THREE.Object3D, pick: HeldSite['pick']): HeldSite => {
-    const bay = bays[which];
-    return bay ? heldSite(t, pick, 1, () => [0, 0, bay.entry.z - t.position.z]) : heldSite(t.userData.head as THREE.Object3D, pick, 1, () => [0, 0, 1]);
-  };
-  for (const t of [...group.children]) {
-    if (t.name === 'bb-turret') {
-      wheels.push(...dressShooter(t, spec, which, accent));
-      const pick = launcher.kind === 'twinturret' ? (which ? 'nectar' : 'pollen') : 'next';
-      held.push(wait(t, pick));
-      which = 1;
-    } else if (t.name === 'bb-fixed-shooter') {
-      wheels.push(...dressShooter(t, spec, 0, accent));
-      held.push(wait(t, 'next'));
-    }
-  }
-  if (launcher.kind === 'dumper') dressDumper(group, spec, launcher.mount);
+  // a shooter shows the element next to leave, standing in its feed; a dumper its whole load
+  const heads = group.children.filter((o) => o.name === 'bb-turret' || o.name === 'bb-fixed-shooter');
+  heads.forEach((t, i) => held.push(heldSite(t.userData.head as THREE.Object3D, launcher.kind === 'twinturret' ? (i ? 'nectar' : 'pollen') : 'next', 1, () => [0, 0, 1])));
+  group.userData.shotWheels = heads.flatMap((t) => {
+    const w = t.getObjectByName('bb-turret-flywheel');
+    // over the element it turns the other way
+    return w ? [{ node: w, way: (spec.sandbox?.shot === 'topspin' ? -1 : 1) as 1 | -1 }] : [];
+  });
+  const arm = group.userData.dumpArm as THREE.Object3D | undefined;
+  if (arm) held.push(heldSite(arm, 'all', 4, arm.userData.seat as HeldSite['at']));
 }
+
+// ── registered with the scene chunk as this module loads (`bbLoadKit`) ─────────────────────────
+bbRegisterKit({ dress: dressRobot, held: poseHeld, brokenBox, brokenRing, wheelPlate, motorCan });
