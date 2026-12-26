@@ -5,6 +5,10 @@ import { AchievementsPage } from './AchievementsPage';
 import { Leaderboard } from './Leaderboard';
 import { MyRecords } from './MyRecords';
 import { UserSearchBar } from './UserSearchBar';
+import { PhoneBar } from './PhoneConfigure';
+import { PhonePick } from './PhonePick';
+import { visibleGameIds } from '../seasonVisibility';
+import { seasonFor } from '../seasons';
 import { RECORDS_PAGES, type RecordsPageKey } from './recordsPages';
 import type { BoardKey, BoardQuery } from './recordsQuery';
 
@@ -21,14 +25,16 @@ interface PageProps {
   onWatchLocal?: (replay: Replay) => void;
   onOpenProfile: (username: string) => void;
   onStanding: () => void;
+  /** A PHONE'S OWN PAGE (owner, approved 2026-12-25): its top row and full-width tabs, over the bottom bar */
+  phone?: boolean;
 }
 
-function LeaderboardTab({ myUserId, game, board, onBoard, onGame, onWatch, onOpenProfile }: PageProps) {
-  return <Leaderboard myUserId={myUserId} game={game} query={board} onQuery={onBoard} onGame={onGame} onWatch={onWatch} onOpenProfile={onOpenProfile} />;
+function LeaderboardTab({ myUserId, game, board, onBoard, onGame, onWatch, onOpenProfile, phone }: PageProps) {
+  return <Leaderboard phone={phone} myUserId={myUserId} game={game} query={board} onQuery={onBoard} onGame={onGame} onWatch={onWatch} onOpenProfile={onOpenProfile} />;
 }
 
-function MyRecordsTab({ game, onOpenBoard, onWatch, onWatchLocal, onOpenProfile, onStanding }: PageProps) {
-  return <MyRecords game={game} onBoard={onOpenBoard} onWatch={onWatch} onWatchLocal={onWatchLocal} onOpenProfile={onOpenProfile} onStanding={onStanding} />;
+function MyRecordsTab({ game, onOpenBoard, onWatch, onWatchLocal, onOpenProfile, onStanding, phone }: PageProps) {
+  return <MyRecords phone={phone} game={game} onBoard={onOpenBoard} onWatch={onWatch} onWatchLocal={onWatchLocal} onOpenProfile={onOpenProfile} onStanding={onStanding} />;
 }
 
 function AchievementsTab({ myUserId, game }: PageProps) {
@@ -66,6 +72,40 @@ export function Records({
   const [searchOpen, setSearchOpen] = useState(false);
   const Page = PAGES[view];
   const label = RECORDS_PAGES.find((p) => p.key === view)?.label ?? 'Records';
+  const icon = (
+    <svg className="rb-search-icon" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.5" />
+      <path d="M10.5 10.5 14 14" />
+    </svg>
+  );
+  if (props.phone) {
+    const games = visibleGameIds();
+    return (
+      <>
+        <PhoneBar title="Records">
+          {games.length > 1 && (
+            <PhonePick label="Game" value={props.game} options={games.map((g) => ({ value: g, label: seasonFor(g).name }))} onChange={(g) => props.onGame(g as GameId)} />
+          )}
+          <button className="ds-btn ph-key" aria-expanded={searchOpen} aria-label="Find a player" onClick={() => setSearchOpen((o) => !o)}>
+            {icon}
+          </button>
+          {searchOpen && (
+            <div className="ph-find">
+              <UserSearchBar onOpenProfile={props.onOpenProfile} autoFocus />
+            </div>
+          )}
+        </PhoneBar>
+        <nav className="ph-strip" aria-label="Records">
+          {RECORDS_PAGES.map((p) => (
+            <button key={p.key} aria-current={view === p.key ? 'page' : undefined} aria-label={p.label} onClick={() => onView(p.key)}>
+              {p.short}
+            </button>
+          ))}
+        </nav>
+        <Page {...props} />
+      </>
+    );
+  }
   return (
     <div className="rb-records">
       <h1 className="ds-sr">{label}</h1>
@@ -93,10 +133,7 @@ export function Records({
           aria-label="Find a player"
           onClick={() => setSearchOpen((o) => !o)}
         >
-          <svg className="rb-search-icon" viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.5" />
-            <path d="M10.5 10.5 14 14" />
-          </svg>
+          {icon}
         </button>
         <div id="rb-search" className="rb-search">
           <UserSearchBar onOpenProfile={props.onOpenProfile} />

@@ -2431,6 +2431,7 @@ export function App() {
   const phoneHome = phonePages && screen === 'home';
   /** a phone's Configure: the list, and every section but the builder, which is held sideways */
   const phoneConfigure = phonePages && screen === 'configure' && route.sub !== 'robot';
+  const phoneRecords = phonePages && screen === 'records';
   const phoneBuilder = phonePages && screen === 'configure' && route.sub === 'robot';
   const stageView: StageView | null =
     phoneHome ? 'setup' : screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup || phoneBuilder ? 'setup' : null;
@@ -2661,7 +2662,7 @@ export function App() {
         page={popup ? 'modes' : screen}
         scrollPage={scrollPage}
         popup={popup}
-        tabs={phoneConfigure ? 'configure' : undefined}
+        tabs={phoneConfigure ? 'configure' : phoneRecords ? 'records' : undefined}
       >
       {authEnabled && <AccountSync onUser={onSyncUser} onLoad={onSyncLoad} seed={onSyncSeed} />}
       {/* THE BLOCKING GATES, NESTED RATHER THAN STACKED. A brand-new account trips both
@@ -3172,6 +3173,7 @@ export function App() {
 
       {screen === 'records' && (
         <Records
+          phone={phoneRecords}
           view={recordsView}
           onView={(v) => navigate('records', { sub: v })}
           myUserId={accountUserId}
@@ -3183,7 +3185,8 @@ export function App() {
             // another game's boards: the same board and filters, the live period (a period is per game)
             const q = { ...boardQuery, season: null, me: false };
             selectGame(g);
-            navigate('records', { sub: 'leaderboard', query: boardQueryString(q) });
+            // a phone's top row picks the game on every tab, and stays on it
+            navigate('records', recordsView === 'leaderboard' ? { sub: 'leaderboard', query: boardQueryString(q) } : { sub: recordsView });
           }}
           // Account at its standing and messages: an anchor (`data-anchor="standing"`), waited for while the
           // session and the standing load

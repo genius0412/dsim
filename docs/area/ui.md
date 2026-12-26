@@ -1486,6 +1486,11 @@ The decisions are pure functions checked in smoke.
   and Measured numbers under Frame, tank sticks, park speed and Pass target under Drive, FLOWER scoring and
   Catalyst under Shooter. Drive style, Auto intake and Auto fire are on Controls. An imported robot has three
   tabs. Drive it starts Free drive; Back goes to the page it was opened from.
+- **A PHONE'S RECORDS (2026-12-26).** `Records.tsx`'s `phone` branch: `PhoneBar` (game, search), three
+  full-width tabs, then the desktop's own tab components, sized for a finger under `.ph-menu`. The game picker
+  works on every tab and stays on it. History lists (`MatchHistory`, `PracticeReplays`, `LanReplays`) take
+  `phone` and draw `PhoneRow`s: the player's own score first, and who played, the time and the rating change on a
+  tap. Your pinned row stops floating while the queue bar or the maintenance notice is up.
 - **A SIDEWAYS MATCH is `.ph-match` or `.tb-match` on `.game-root`** (`touchStage`, `mobileActions.ts`: by
   the screen's shape and height, under 600 is a phone). The owner approved both from pictures and smoke
   pins the two pads to the pixel at 844x390 and 1180x820.

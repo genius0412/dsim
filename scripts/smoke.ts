@@ -59010,6 +59010,17 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     /<PhoneBar title=\{LABELS\[section\]\.label\} onBack=\{phone\.onBack\} \/>/.test(text('src/ui/Configure.tsx')) && text('src/ui/AppShell.tsx').includes('<PhoneTabs on={tabs} onNav={onNav} />'));
   check('phone Controls: Auto fire is not offered where the game has none, and the picture is the match’s own packer',
     phoneConf.includes('offersAutoFire !== false && (') && phoneConf.includes('packTouchControls(visibleTouchButtons('));
+  // A PHONE'S RECORDS (owner, approved 2026-12-25, built 2026-12-26)
+  const recordsText = text('src/ui/Records.tsx');
+  const phoneRecs = recordsText.slice(recordsText.indexOf('  if (props.phone) {\n'), recordsText.indexOf('className="rb-records"'));
+  check('⚠️ phone Records: a phone only, over the bottom bar, with every tab, the game and the search on it',
+    phoneApp.includes("const phoneRecords = phonePages && screen === 'records';") && phoneApp.includes("phoneRecords ? 'records' : undefined") &&
+      ['<PhoneBar title="Records">', 'props.onGame(g as GameId)', '<UserSearchBar', 'RECORDS_PAGES.map', '<Page {...props} />'].every((t) => phoneRecs.includes(t)));
+  check('⚠️ phone Records: every history list draws one-line rows there, never a table to scroll sideways',
+    ['MatchHistory', 'PracticeReplays', 'LanReplays'].every((f) => text(`src/ui/${f}.tsx`).includes('{phone ? (')) &&
+      text('src/ui/MyRecords.tsx').split('phone={nav.phone}').length === text('src/ui/MyRecords.tsx').split(/<(?:MatchHistory|PracticeReplays|LanReplays)\b/).length);
+  check('phone pages: a list a control replaces comes back under the page’s own top row',
+    text('src/ui/pageScroll.ts').includes(".ph-menu > .ph-bar"));
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
     /function wants3d\(game: GameId\): boolean \{\n  if \(!moduleFor\(game\)\.scene\) return false;\n  return getViewPref\(\) === '3d';\n\}/.test(text('src/ui/MenuStage.tsx')));
 }

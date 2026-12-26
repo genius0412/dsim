@@ -745,7 +745,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-seg` | src/ui/shell.css:947 | 47 |
+| `.ds-seg` | src/ui/phone.css:977 | 47 |
 | `.ds-seg-dot` | src/ui/shell.css:7130 | 1 |
 
 ## `ds-sub` — 2
@@ -773,8 +773,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-usersearch` | src/ui/shell.css:2509 | 2 |
-| `.ds-usersearch-results` | src/ui/shell.css:2515 | 1 |
+| `.ds-usersearch` | src/ui/phone.css:917 | 2 |
+| `.ds-usersearch-results` | src/ui/phone.css:926 | 1 |
 
 ## `ds-verifybar` — 2
 
@@ -841,7 +841,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:409 | 449 |
+| `.ds-btn` | src/ui/importer.css:409 | 456 |
 
 ## `ds-checkline` — 1
 
@@ -1129,7 +1129,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-select` | src/ui/shell.css:3086 | 32 |
+| `.ds-select` | src/ui/phone.css:989 | 32 |
 
 ## `ds-server` — 1
 
