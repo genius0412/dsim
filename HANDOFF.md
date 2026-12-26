@@ -1,6 +1,6 @@
 # HANDOFF: 2026-12-26 (the 3D intake folds and lifts for real)
 
-**State: on `intake-real`, not merged, not deployed. A SERVER change (`SIM_PATCH` 20): it needs an alpha server deploy.** Rules in `docs/area/biobuzz.md`, "THE FOLD AND THE LIFT ARE SOLID IN 3D".
+**State: on `alpha`, live on the alpha server and site (`SIM_PATCH` 20).** Rules in `docs/area/biobuzz.md`, "THE FOLD AND THE LIFT ARE SOLID IN 3D".
 
 - **What changed:** in 3D a standard robot starts with its intake folded and solid only where it is, comes down when there is room, rises when the hopper has been full half a second, and collects nothing until it is down. 2D and imports are as they were.
 - **Not gated, by the owner's decision:** an older BIOBUZZ 3D replay plays under the new rule and differs, with no drift warning. The next patch is 21.
