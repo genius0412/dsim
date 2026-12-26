@@ -249,16 +249,20 @@ export function bbRakes(spec: RobotSpec): [boolean, boolean] {
 
 /** the shortest body whose lower panel has room for a full plate and its wheels: only the sandbox goes under it */
 const SIGN_LONG = 9.95;
-/** IS THE ROBOT SIGN ON THE UPPER BODY? Where both its sides are flat and big enough; else it is between
- *  the wheels. `k` is its size: a full one (R401) on every robot a match allows, smaller on a sandbox body too
+/** WHERE THE ROBOT SIGN IS. `high`: clear of the wheels, on the upper body where both its sides are flat and big
+ *  enough; else it is between the wheels. `k` is its size: a full one (R401) on every robot a match allows, smaller on a sandbox body too
  *  short to carry one without hiding its wheels. */
 export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number; high: boolean; k: number } {
   const { box: B, run: [f, r], tube } = bbBodyLayout(spec);
   // (between the wheels: what leaves 1.4 in of each arch beside it)
   const low = { x: 0, y: spec.width / 2, z: 2.35, high: false, k: spec.length < SIGN_LONG ? (spec.length / 2 - 2.2) / (BB_SIGN_W / 2) : 1 };
+  // (or, where a short one's wheels are small, over them)
+  const over = 2 * driveWheelScale(spec) * BB_WHEEL_PARTS.mecanum.r + ARCH_GAP + 0.15;
+  const k0 = Math.min(0.6, (BB_DECK_Z - 0.1 - over) / BB_SIGN_H);
+  if (spec.length < SIGN_LONG && k0 >= 0.24) Object.assign(low, { z: (BB_DECK_Z - 0.1 + over) / 2, high: true, k: k0 });
   if (!B || bbMouths(spec).some((m) => m.edge === 'left' || m.edge === 'right')) return low;
   const [v0, v1] = [BB_DECK_Z + BB_SPLIT_H, B.z1 - BB_SHOULDER];
-  for (const k of spec.length < SIGN_LONG ? [1, 0.85, 0.7, 0.58, 0.46] : [1]) {
+  for (const k of spec.length < SIGN_LONG ? [1, 0.85, 0.7, 0.58, 0.46, 0.38, 0.3, 0.24] : [1]) {
     const [w, h] = [k * BB_SIGN_W, k * BB_SIGN_H];
     if (v1 - v0 < h + 0.28 * k) continue;
     // as near the middle as it fits: a short robot's front facets leave it more room further down

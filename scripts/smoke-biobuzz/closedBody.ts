@@ -285,6 +285,7 @@ export function closedBodyChecks(check: Check): void {
               const box = new THREE.Box3();
               for (const p of body(spec, 'low')) box.expandByObject(p);
               if (![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite) || box.max.x > length / 2 + 0.1 || box.max.y > width / 2 + 0.1) small.push(`${tag}: body ${box.max.toArray().map((c) => c.toFixed(2))}`);
+              if (!bbSidePanel(spec, 'low').arches.length) small.push(`${tag}: no wheel arch`);
               disposeRobotGroup(g);
               const spin = buildWheels(spec).spin.map((w) => ({ p: w.node.getWorldPosition(new THREE.Vector3()), r: w.r }));
               if (wheelMm === 30 && spin.some((w) => w.r > 1.1)) small.push(`${tag}: a 30 mm wheel ${Math.max(...spin.map((w) => w.r)).toFixed(2)} in radius`);
@@ -294,7 +295,7 @@ export function closedBodyChecks(check: Check): void {
               small.push(`${tag}: ${String(e).slice(0, 80)}`);
             }
           }
-    check(`robot/body: every small sandbox robot is drawn, inside its own plan, its wheels no bigger than asked and clear of each other (${smalls} builds)`, small.length === 0 && smalls === 180, say(small));
+    check(`robot/body: every small sandbox robot is drawn, inside its own plan, its wheels in an arch, no bigger than asked and clear of each other (${smalls} builds)`, small.length === 0 && smalls === 180, say(small));
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }
