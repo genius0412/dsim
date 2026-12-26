@@ -12,6 +12,7 @@ import { FriendToasts } from './friendsContext';
 import { Logo } from './Logo';
 import type { Crumb, CrumbTarget } from './crumbs';
 import { BannerStrip } from './BannerStrip';
+import { usePhoneSideways } from './device';
 import { SponsorFooterMark } from './Sponsor';
 import { usePresence } from './usePresence';
 import { MaintenanceBanner } from './MaintenanceBanner';
@@ -172,6 +173,9 @@ export function AppShell({
   // on the stage it is always there and Home's stage rule fades it with the rest of the bar's left
   // side; off the stage (a phone's Home page) Home simply has none
   const barNav = !!stage || !home;
+  // A PHONE'S PLAY fills the screen: its own Back, no bar and no strip (`PhonePlay` in ModeSelect.tsx)
+  const sideways = usePhoneSideways();
+  const phonePlay = stage === 'setup' && sideways;
   // ...and the trail drops that root while the sections show it: "PLAY" twice in one bar said nothing
   // twice. Deeper crumbs stay ("RANKED", "LEADERBOARDS"); the section button is the way up.
   const trail = barNav && section ? crumbs.slice(1) : crumbs;
@@ -209,6 +213,7 @@ export function AppShell({
       ref={appRef}
       className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${arrive ? ' ds-arrive' : ''}`}
     >
+      {!phonePlay && (
       <header className="ds-bar">
         <button className="ds-mark" onClick={() => onNav('home')} aria-label={`${APP_NAME} home`}>
           <Logo size={24} />
@@ -291,6 +296,7 @@ export function AppShell({
           {!inActivity && right}
         </div>
       </header>
+      )}
       {/* the maintenance window, on every menu screen. Fed by the presence poll
           rather than the socket so it also reaches the screens that hold no
           connection — which is exactly where somebody stands when they are about to
@@ -307,7 +313,7 @@ export function AppShell({
       {stage === 'setup' ? (
         // THE PLAY PAGE OVER THE STAGE: the robot is the picture, so no page ad under it and no friends
         // panel beside it (owner, 2026-10-18); the banner strip below still runs
-        <main ref={mainRef} className="ds-main ds-main-stage">{content}</main>
+        <main ref={mainRef} className={phonePlay ? 'ph-main' : 'ds-main ds-main-stage'}>{content}</main>
       ) : !home ? (
         <div className="ds-body">
           <main ref={mainRef} className={wide ? 'ds-main wide' : 'ds-main'}>
@@ -342,7 +348,7 @@ export function AppShell({
           thing a visitor (and an AdSense reviewer) sees should read as a product, not as inventory,
           and nothing above the page's own content is an ad. `.ds-body` takes the spare height, so on a
           short page the strip still lands at the foot of the window. */}
-      {!home && <BannerStrip fitted={stage === 'setup'} />}
+      {!home && !phonePlay && <BannerStrip fitted={stage === 'setup'} />}
 
       {stage !== 'setup' && (
         <footer className="ds-foot">

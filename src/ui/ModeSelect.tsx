@@ -10,7 +10,11 @@ import { FootprintSvg } from './FootprintSvg';
 import { moduleFor } from '../games';
 import { stageOrbit, useStageMode } from './MenuStage';
 import { isUnrankedSpec } from '../net/unranked';
-import { APP_NAME } from '../seasons';
+import { APP_NAME, seasonFor } from '../seasons';
+import { visibleGames } from '../seasonVisibility';
+import type { GameId } from '../games/types';
+import { usePhoneSideways } from './device';
+import { PhonePick } from './PhonePick';
 import { markTutorialSeen, tutorialSeen } from '../tutorial/flag';
 
 /**
@@ -55,6 +59,8 @@ export function ModeSelect({
   onBrowse,
   onCompetitions,
   onSetup,
+  onBack,
+  onGame,
   compete = true,
 }: {
   settings: GameSettings;
@@ -83,6 +89,9 @@ export function ModeSelect({
   onLan: () => void;
   /** open the Setup popup: Match setup, Practice setup, Autonomous (App renders it) */
   onSetup: () => void;
+  /** a phone's Play has no bar: its own way Home, and its own game picker */
+  onBack: () => void;
+  onGame: (g: GameId) => void;
   /** a multiplayer game this browser is mid-way through (offer to rejoin it), or null */
   activeGame: { kind: 'ranked' | 'custom' | 'record' } | null;
   onRejoin: () => void;
@@ -99,6 +108,7 @@ export function ModeSelect({
   const [seen, setSeen] = useState(() => tutorialSeen(settings.game));
   useEffect(() => setSeen(tutorialSeen(settings.game)), [settings.game]);
   const stageMode = useStageMode();
+  const phone = usePhoneSideways();
   /** the phone's two tabs under the robot; ignored from 721px up, where both are on screen */
   const [tab, setTab] = useState<'modes' | 'robot'>('modes');
   /**
@@ -134,7 +144,7 @@ export function ModeSelect({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [phone]); // another layout is another element
   /** the robot on a 2D stage: an import's footprint, else the game's own 2D schematic */
   const robot2d = spec.imported ? (
     <FootprintSvg imported={spec.imported} drivetrain={spec.drivetrain} size={fit} />
@@ -162,6 +172,124 @@ export function ModeSelect({
   );
 
   const notice = !!activeGame || (!!onTutorial && !seen);
+  // where the drag last was: `movementX` is not reliable for a finger, so the change is measured
+  const at = useRef({ x: 0, y: 0 });
+  /* THE ROBOT'S SPACE: the drag surface for the 3D orbit, or the 2D robot on a 2D stage */
+  const view = (
+    <div
+      ref={viewRef}
+      className={phone ? 'ph-play-view' : notice ? 'ds-setup-view has-notice' : 'ds-setup-view'}
+      onPointerDown={(e) => {
+        // the first finger only: a second one would drag against its position
+        if (stageMode !== '3d' || !e.isPrimary) return;
+        at.current = { x: e.clientX, y: e.clientY };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        stageOrbit.drag(e.clientX - at.current.x, e.clientY - at.current.y);
+        at.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerUp={() => stageOrbit.release()}
+      onPointerCancel={() => stageOrbit.release()}
+    >
+      {stageMode === '2d' && <div className="ds-setup-robot2d">{robot2d}</div>}
+    </div>
+  );
+  /* ONE CARD, TWO LABELLED GROUPS (main's tile sets): a card per group cost a second head, body
+      padding and gap, and the column then scrolled at a 1366x768 laptop's 657px viewport */
+  const modes = (
+    <section className="ds-panel ds-play-modes" aria-label="Modes">
+      <div className="ds-play-group">
+        <div className="ds-play-head">
+          <h2 className="ds-panel-title">Solo</h2>
+          <button className="ds-btn small" onClick={onSetup}>
+            Setup
+          </button>
+        </div>
+        <div className="ds-play-tiles">
+          {entry('Solo practice', onSoloMatch, { primary: true })}
+          {entry('Free drive', onFreeDrive)}
+          {compete && entry('Solo record', onRecordRun, { disabled: !multiplayer || unrankedActive })}
+        </div>
+      </div>
+      <div className="ds-play-group">
+        <div className="ds-play-head">
+          <h2 className="ds-panel-title">Multiplayer</h2>
+        </div>
+        {/* ORDER (owner, 2026-10-24): Ranked, Duo record, New room, Browse rooms, Competitions, LAN.
+            The sign-in line is CONDITIONAL, never a reserved blank line: a reserved line made
+            every tile in the old grid a line taller for everybody */}
+        <div className="ds-play-tiles">
+          {compete &&
+            entry(
+              <>
+                Ranked
+                <QueueCounts className="tile" />
+              </>,
+              onRanked,
+              {
+                disabled: !multiplayer || !signedIn || unrankedActive,
+                // no sign-in note while an import is active: signing in would not enable the tile
+                note: !unrankedActive && multiplayer && !signedIn ? 'Sign in to play ranked' : null,
+              },
+            )}
+          {compete && entry('Duo record', onDuoRecord, { disabled: !multiplayer || unrankedActive })}
+          {entry('New room', onCustomRoom, { disabled: !multiplayer })}
+          {/* ⚠️ THE LIST CAN NEVER HOLD THIS ACTIVITY'S OWN MATCH: every activity room is a custom
+              room, reachable only by its code, so the code is printed where the player looks */}
+          {entry('Browse rooms', onBrowse, {
+            disabled: !multiplayer,
+            note: inActivity
+              ? activityCode
+                ? `This activity’s lobbies aren’t listed. The main one is code ${activityCode}.`
+                : 'This activity’s lobbies aren’t listed. You need a room code to watch one.'
+              : null,
+          })}
+          {compete && onCompetitions && entry('Competitions', onCompetitions, { disabled: !multiplayer })}
+          {/* LAN: never disabled on `multiplayer` (not needing our servers is the point); hidden where
+              the flag is off and in a Discord activity */}
+          {lanOn && !inActivity && entry('LAN', onLan)}
+        </div>
+      </div>
+    </section>
+  );
+
+  /* A PHONE HELD SIDEWAYS (owner, approved 2026-12-25): the robot fills the screen behind one modes card,
+     with Back and the game top left, the robot's name and Edit bottom left. Every gap and edge is 12px.
+     The pickers are the phone's own wheels: a real <select> over each button. No tutorial card here. */
+  if (phone)
+    return (
+      <div className="ph-play">
+        <h1 className="ds-sr">Play</h1>
+        {view}
+        <div className="ph-play-top">
+          <button className="ds-btn ph-key" onClick={onBack} aria-label="Back to Home">
+            <span aria-hidden="true">←</span>
+          </button>
+          <PhonePick
+            label="Game"
+            value={settings.game}
+            options={visibleGames().map((g) => ({ value: g.id, label: seasonFor(g.id).name }))}
+            onChange={(g) => onGame(g as GameId)}
+          />
+        </div>
+        <div className="ph-play-foot">
+          {activeGame && (
+            <button className="ds-btn primary ph-key" onClick={onRejoin}>
+              Rejoin match →
+            </button>
+          )}
+          <div className="ph-play-row">
+            <RobotStrip settings={settings} onChange={onChange} onEdit={onEditRobot} names />
+            <button className="ds-btn ph-key" onClick={onEditRobot}>
+              Edit
+            </button>
+          </div>
+        </div>
+        <div className="ph-play-side">{modes}</div>
+      </div>
+    );
   return (
     <div className={`ds-setup tab-${tab}${notice ? ' has-notice' : ''}`}>
       <h1 className="ds-sr">Play</h1>
@@ -200,21 +328,7 @@ export function ModeSelect({
           )}
         </div>
       )}
-      {/* THE ROBOT'S SPACE: the drag surface for the 3D orbit, or the 2D robot on a 2D stage */}
-      <div
-        ref={viewRef}
-        className={notice ? 'ds-setup-view has-notice' : 'ds-setup-view'}
-        onPointerDown={(e) => {
-          if (stageMode === '3d') e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) stageOrbit.drag(e.movementX, e.movementY);
-        }}
-        onPointerUp={() => stageOrbit.release()}
-        onPointerCancel={() => stageOrbit.release()}
-      >
-        {stageMode === '2d' && <div className="ds-setup-robot2d">{robot2d}</div>}
-      </div>
+      {view}
 
       {/* THE PHONE'S TABS. Toggle buttons, not a tablist (OptRow's ruling). Hidden from 721px up. */}
       <div className="ds-setup-tabs ds-segs" role="group" aria-label="Show">
@@ -259,62 +373,7 @@ export function ModeSelect({
             Online play is unavailable: this build has no game server.
           </p>
         )}
-        {/* ONE CARD, TWO LABELLED GROUPS (main's tile sets): a card per group cost a second head, body
-            padding and gap, and the column then scrolled at a 1366x768 laptop's 657px viewport */}
-        <section className="ds-panel ds-play-modes" aria-label="Modes">
-          <div className="ds-play-group">
-            <div className="ds-play-head">
-              <h2 className="ds-panel-title">Solo</h2>
-              <button className="ds-btn small" onClick={onSetup}>
-                Setup
-              </button>
-            </div>
-            <div className="ds-play-tiles">
-              {entry('Solo practice', onSoloMatch, { primary: true })}
-              {entry('Free drive', onFreeDrive)}
-              {compete && entry('Solo record', onRecordRun, { disabled: !multiplayer || unrankedActive })}
-            </div>
-          </div>
-          <div className="ds-play-group">
-            <div className="ds-play-head">
-              <h2 className="ds-panel-title">Multiplayer</h2>
-            </div>
-            {/* ORDER (owner, 2026-10-24): Ranked, Duo record, New room, Browse rooms, Competitions, LAN.
-                The sign-in line is CONDITIONAL, never a reserved blank line: a reserved line made
-                every tile in the old grid a line taller for everybody */}
-            <div className="ds-play-tiles">
-              {compete &&
-                entry(
-                  <>
-                    Ranked
-                    <QueueCounts className="tile" />
-                  </>,
-                  onRanked,
-                  {
-                    disabled: !multiplayer || !signedIn || unrankedActive,
-                    // no sign-in note while an import is active: signing in would not enable the tile
-                    note: !unrankedActive && multiplayer && !signedIn ? 'Sign in to play ranked' : null,
-                  },
-                )}
-              {compete && entry('Duo record', onDuoRecord, { disabled: !multiplayer || unrankedActive })}
-              {entry('New room', onCustomRoom, { disabled: !multiplayer })}
-              {/* ⚠️ THE LIST CAN NEVER HOLD THIS ACTIVITY'S OWN MATCH: every activity room is a custom
-                  room, reachable only by its code, so the code is printed where the player looks */}
-              {entry('Browse rooms', onBrowse, {
-                disabled: !multiplayer,
-                note: inActivity
-                  ? activityCode
-                    ? `This activity’s lobbies aren’t listed. The main one is code ${activityCode}.`
-                    : 'This activity’s lobbies aren’t listed. You need a room code to watch one.'
-                  : null,
-              })}
-              {compete && onCompetitions && entry('Competitions', onCompetitions, { disabled: !multiplayer })}
-              {/* LAN: never disabled on `multiplayer` (not needing our servers is the point); hidden where
-                  the flag is off and in a Discord activity */}
-              {lanOn && !inActivity && entry('LAN', onLan)}
-            </div>
-          </div>
-        </section>
+        {modes}
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { PhonePick } from './PhonePick';
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { GameSettings } from '../types';
 import type { DrivetrainType, RobotSpec } from '../types';
@@ -1162,11 +1163,14 @@ export function RobotStrip({
   settings,
   onChange,
   onEdit,
+  names,
 }: {
   settings: GameSettings;
   onChange: (s: GameSettings) => void;
   /** open the robot page on the active robot */
   onEdit: () => void;
+  /** a phone's Play: the same robots by NAME, in one picker (the 3D scene is the picture) */
+  names?: boolean;
 }) {
   const spec = settings.spec;
   const applySpec = (raw: RobotSpec) => {
@@ -1227,6 +1231,39 @@ export function RobotStrip({
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
+  const applyUnsaved = (): void => {
+    if (unsaved) applySpec({ ...unsaved });
+  };
+  const applyPreset = (): void => {
+    if (!preset) return;
+    editingSaved.delete(settings.game);
+    applySpec({ ...preset });
+  };
+  const applySaved = (i: number): void => {
+    editingSaved.set(settings.game, i);
+    applySpec({ ...settings.savedRobots[i] });
+  };
+  const applyImport = (i: number): void => {
+    editingSaved.delete(settings.game);
+    applySpec({ ...entries[i].spec });
+  };
+  if (names) {
+    const list = [
+      ...(unsaved ? [{ label: `${unsaved.name} (unsaved)`, on: unsavedOn, apply: applyUnsaved }] : []),
+      ...(preset ? [{ label: `${preset.name} (preset)`, on: presetBuildOn, apply: applyPreset }] : []),
+      ...settings.savedRobots.map((r, i) => ({ label: r.name, on: savedOn[i], apply: () => applySaved(i) })),
+      ...entries.map((e, i) => ({ label: `${e.spec.name} (imported)`, on: importOn[i], apply: () => applyImport(i) })),
+    ];
+    return (
+      <PhonePick
+        label="Robot"
+        shown={spec.name}
+        value={String(list.findIndex((r) => r.on))}
+        options={list.map((r, i) => ({ value: String(i), label: r.label }))}
+        onChange={(v) => list[Number(v)]?.apply()}
+      />
+    );
+  }
   return (
     <div ref={stripRef} className="ds-opts robots strip" role="group" aria-label="Robots" tabIndex={0}>
       {unsaved && (
@@ -1237,7 +1274,7 @@ export function RobotStrip({
           unsaved
           team={teamLine(unsaved)}
           thumb={thumbOf(unsaved)}
-          onPick={() => pick(unsavedOn, () => applySpec({ ...unsaved }))}
+          onPick={() => pick(unsavedOn, applyUnsaved)}
         />
       )}
       {/* the preset build last driven, unedited (the builder's Start from has every preset). It is
@@ -1253,10 +1290,7 @@ export function RobotStrip({
           team={teamLine(preset)}
           thumb={thumbOf(preset)}
           onPick={() =>
-            pick(presetBuildOn, () => {
-              editingSaved.delete(settings.game);
-              applySpec({ ...preset });
-            })
+            pick(presetBuildOn, applyPreset)
           }
         />
       )}
@@ -1269,10 +1303,7 @@ export function RobotStrip({
           team={teamLine(r)}
           thumb={thumbOf(r)}
           onPick={() =>
-            pick(savedOn[i], () => {
-              editingSaved.set(settings.game, i);
-              applySpec({ ...r });
-            })
+            pick(savedOn[i], () => applySaved(i))
           }
         />
       ))}
@@ -1294,10 +1325,7 @@ export function RobotStrip({
             </span>
           }
           onPick={() =>
-            pick(importOn[i], () => {
-              editingSaved.delete(settings.game);
-              applySpec({ ...e.spec });
-            })
+            pick(importOn[i], () => applyImport(i))
           }
         />
       ))}

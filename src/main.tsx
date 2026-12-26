@@ -31,6 +31,8 @@ import './ui/shell.css';
 // the tutorial step card (roadmap item 6). Its own file, LAST: `styles.css`/`shell.css` are one
 // large, actively-edited cascade and these rules are additive.
 import './ui/tutorial.css';
+// phones and tablets, after the shell it adjusts
+import './ui/phone.css';
 
 // The inline script in index.html already stamped data-theme for the first paint.
 // This re-stamps from the same key and, when the pref is 'system', arms the

@@ -123,6 +123,12 @@ const watch = (onChange: () => void): (() => void) => {
 export const useSaveNeeded = (): boolean => useSyncExternalStore(watch, saveNeeded, () => false);
 export const useHeldUpright = (): boolean => useSyncExternalStore(watch, () => media('(orientation: portrait)'), () => false);
 export const useIsPhone = (): boolean => useSyncExternalStore(watch, isPhone, () => false);
+/** a phone held sideways: the phone pages made for it (Play) */
+export const usePhoneSideways = (): boolean => {
+  const phone = useIsPhone();
+  const upright = useHeldUpright();
+  return phone && !upright;
+};
 
 /* ---- Android's own install box --------------------------------------- */
 
@@ -144,6 +150,14 @@ export function initTouchDevice(): void {
   });
   for (const e of ['gesturestart', 'gesturechange', 'gestureend'])
     document.addEventListener(e, (ev) => ev.preventDefault(), { passive: false });
+  // THE NOTCH IS ON ONE SIDE. iOS reports the same inset on both, which pushed everything 47-59px in from
+  // an edge with nothing on it; `phone.css` keeps a panel clear of the right edge unless it is on the left
+  const stamp = (): void => {
+    const angle = screen.orientation?.angle ?? (window as { orientation?: number }).orientation;
+    document.documentElement.toggleAttribute('data-notch-left', deviceOs() === 'ios' && angle === 90);
+  };
+  stamp();
+  watch(stamp);
 }
 
 /** opens Android's install box; false when the browser has not offered one, so the steps are shown */

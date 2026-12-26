@@ -1451,6 +1451,17 @@ The decisions are pure functions checked in smoke.
   carries no `orientation`: one value would be wrong for half the screens.
 - **No zoom on any page of a touch device**: the viewport tag, `touch-action` on the root, and the iOS
   gesture events (iOS ignores the tag). The owner's ruling, over WCAG 1.4.4.
+- **A PHONE'S PLAY is its own layout of the same parts** (`ModeSelect.tsx`, `if (phone)`): the robot
+  fills the screen behind one modes card, with Back and the game top left, the robot's name and Edit
+  bottom left. Every gap and every edge is 12px, and nothing scrolls down to 568x320. No bar, banner
+  strip or tutorial card, so Rejoin and Back live on the page. `useIsPhone` / `usePhoneSideways`
+  (`device.ts`) decide, never a width: a tablet or a small desktop window keeps the desktop page.
+  - The robot's name and the game are `PhonePick`: a real `<select>` over a button, so the phone opens
+    its own wheel.
+  - The camera frames the robot in `.ph-play-view` plus `PHONE_UNDER` (`insetsFor`), which keeps it large
+    with its intake clear of the card.
+  - ⚠️ iOS reports the notch's inset on BOTH sides. `data-notch-left` (`device.ts`) says when the right
+    edge is free. The left corners ignore the notch, which covers only the middle of its side.
 
 ## Shared primitives, touch and phone layout (design review 2026-09-22)
 

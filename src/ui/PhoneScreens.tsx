@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { askToInstall, deviceOs, holdOrientation, inAppBrowser, turnApplies, turnFor, useHeldUpright, useIsPhone, type Turn } from './device';
 import { goHome, useShellState } from './shellState';
-import './phone.css';
 
 const ICON = `${import.meta.env.BASE_URL}icon-192.png`;
 

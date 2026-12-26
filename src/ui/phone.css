@@ -213,3 +213,156 @@
   stroke: var(--ds-accent);
   stroke-width: 4;
 }
+
+/* ---- A PHONE'S PLAY, HELD SIDEWAYS (`ModeSelect.tsx`) ---------------------------------------
+   The robot fills the screen (`.ph-stage`) and everything else floats on it, 12px from every edge.
+   The left corners ignore the notch, which covers only the middle of its side; the card on the
+   right runs the full height, so it moves in when the notch is there. */
+.ph-stage.ds-stage {
+  inset: 0;
+  height: auto;
+}
+/* a 2D game's field, centred behind the robot in what the card leaves */
+.ph-stage > .ds-stage-2d {
+  --stage2d-size: calc(100dvh - 2 * var(--ds-s-3));
+  right: calc(var(--ph-right) + var(--ph-side));
+}
+.ph-stage > .ds-stage-2d.setup img {
+  flex: none;
+  transform: none;
+}
+.ph-main {
+  display: contents;
+}
+.ph-play,
+.ph-stage {
+  --ph-right: max(var(--ds-s-3), env(safe-area-inset-right));
+  --ph-side: min(328px, 54vw);
+}
+.ph-play {
+  position: fixed;
+  inset: 0;
+  font-family: var(--ds-font-ui);
+}
+:root[data-notch-left] :is(.ph-play, .ph-stage) {
+  --ph-right: var(--ds-s-3);
+}
+/* the drag surface for the orbit. Its padding clears the corner buttons for a 2D game's robot card */
+.ph-play-view {
+  position: absolute;
+  inset: 0 calc(var(--ph-right) + var(--ph-side)) 0 0;
+  box-sizing: border-box;
+  padding-block: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+.ph-key {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  justify-content: center;
+}
+.ph-play-top,
+.ph-play-foot {
+  position: absolute;
+  left: var(--ds-s-3);
+  max-width: calc(100% - var(--ph-right) - var(--ph-side) - 2 * var(--ds-s-3));
+}
+.ph-play-top {
+  top: var(--ds-s-3);
+}
+.ph-play-foot {
+  bottom: var(--ds-s-3);
+  flex-direction: column;
+  align-items: flex-start;
+}
+.ph-play-top,
+.ph-play-foot,
+.ph-play-row {
+  display: flex;
+  gap: var(--ds-s-3);
+}
+.ph-play-row {
+  max-width: 100%;
+}
+/* out-ranks `.ds-btn`'s own display */
+.ph-key.ph-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--ds-s-2);
+}
+.ph-play-row .ds-btn.ph-pick {
+  min-width: 150px;
+}
+.ph-pick > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-pick > svg {
+  flex: none;
+}
+.ph-pick > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.ph-pick:has(> select:focus-visible) {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+.ph-play-side {
+  position: absolute;
+  inset: var(--ds-s-3) var(--ph-right) var(--ds-s-3) auto;
+  width: var(--ph-side);
+}
+/* one grid for both groups, so the label rows and every tile row share one gap; the tile rows split
+   what is left of the height, and a phone too short for them scrolls the card */
+.ph-play-side > section {
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--ds-s-3);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Solo is always a label and two rows; Multiplayer is a label and as many as the build shows */
+  grid-template-rows: auto repeat(2, minmax(28px, 1fr)) auto;
+  grid-auto-rows: minmax(min-content, 1fr);
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-play-side > section :is(.ds-play-group, .ds-play-tiles) {
+  display: contents;
+}
+.ph-play-side > section .ds-play-head {
+  grid-column: 1 / -1;
+  align-self: center;
+  min-height: 0;
+  margin: 0;
+}
+.ph-play-side > section .ds-tile {
+  min-height: 0;
+  padding: 0 var(--ds-s-3);
+}
+/* a tile's note ("Sign in to play ranked") stands beside its name: under it, a short phone cut it off.
+   A note too long for that wraps below, and its row grows */
+.ph-play-side .ds-tile > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--ds-s-2);
+}
+.ph-play-side .ds-tile .t {
+  white-space: nowrap;
+}
+.ph-play-side .ds-tile .d {
+  margin: 0;
+}

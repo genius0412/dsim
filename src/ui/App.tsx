@@ -2399,6 +2399,14 @@ export function App() {
       onChange={(id) => update({ ...settings, preferredServerId: id })}
     />
   );
+  /** the game picked on Home, or on a phone's Play: its own loadout, and its address */
+  const pickGame = (g: GameId): void => {
+    update(switchGame(settings, g));
+    if (isWebHistory) {
+      const path = pathFor(screen, route, g);
+      if (window.location.pathname !== path) pushRoute(path);
+    }
+  };
   /** the popup this screen is over Play, if it is one (`POPUPS`): a competition's own page is not */
   const popup = (screen === 'competitions' && route.sub) || (screen === 'lan' && !lanOn) ? undefined : POPUPS[screen];
   /** the menu stage's view (`MenuStage.tsx`): Home's corner shot, Play's robot, or none */
@@ -2684,13 +2692,7 @@ export function App() {
                 : undefined
           }
           onNav={goNav}
-          onGame={(g) => {
-            update(switchGame(settings, g));
-            if (isWebHistory) {
-              const path = pathFor(screen, route, g);
-              if (window.location.pathname !== path) pushRoute(path);
-            }
-          }}
+          onGame={pickGame}
         />
       )}
 
@@ -2771,6 +2773,8 @@ export function App() {
             })
           }
           onSetup={() => setSetupTab('match')}
+          onBack={() => navigate('home')}
+          onGame={pickGame}
           onBrowse={() => navigate('rooms')}
           onLan={() => navigate('lan')}
           onCompetitions={() => navigate('competitions')}
@@ -2798,6 +2802,8 @@ export function App() {
             onRanked={noop}
             onCustomRoom={noop}
             onSetup={noop}
+            onBack={noop}
+            onGame={noop}
             onBrowse={noop}
             onLan={noop}
             onCompetitions={noop}

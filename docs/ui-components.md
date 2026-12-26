@@ -10,7 +10,7 @@ new class is what gets written when the grep is inconclusive.
 `used 0` means the CSS is dead, or the class is composed at runtime from string pieces
 this scan cannot see. Both are worth a look.
 
-486 classes · 151 families · 3 with no reference found.
+487 classes · 151 families · 3 with no reference found.
 
 Composition rules — page/panel/row/dialog/list skeletons — are `docs/ui-standard.md` §6.
 The look and the depth model are `DESIGN.md`. This file is only the inventory.
@@ -424,8 +424,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-stage` | src/ui/shell.css:10799 | 9 |
-| `.ds-stage-2d` | src/ui/shell.css:10885 | 2 |
+| `.ds-stage` | src/ui/phone.css:221 | 9 |
+| `.ds-stage-2d` | src/ui/phone.css:226 | 2 |
 | `.ds-stage-3d` | src/ui/shell.css:10818 | 1 |
 | `.ds-stage-veil` | src/ui/shell.css:10841 | 1 |
 | `.ds-stage-wait` | src/ui/shell.css:10855 | 1 |
@@ -475,6 +475,15 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | `.ds-opt-add` | src/ui/importer.css:11 | 5 |
 | `.ds-opt-del` | src/ui/shell.css:5456 | 2 |
 | `.ds-opt-slot` | src/ui/shell.css:5448 | 4 |
+
+## `ds-play` — 4
+
+| class | declared | used |
+|---|---|---|
+| `.ds-play-group` | src/ui/phone.css:341 | 2 |
+| `.ds-play-head` | src/ui/phone.css:344 | 2 |
+| `.ds-play-modes` | src/ui/shell.css:11340 | 1 |
+| `.ds-play-tiles` | src/ui/phone.css:341 | 2 |
 
 ## `ds-report` — 4
 
@@ -559,14 +568,6 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | `.ds-more-backdrop` | src/ui/shell.css:11797 | 1 |
 | `.ds-more-foot` | src/ui/shell.css:11808 | 1 |
 | `.ds-more-sheet` | src/ui/shell.css:11801 | 1 |
-
-## `ds-play` — 3
-
-| class | declared | used |
-|---|---|---|
-| `.ds-play-head` | src/ui/shell.css:11348 | 2 |
-| `.ds-play-modes` | src/ui/shell.css:11340 | 1 |
-| `.ds-play-tiles` | src/ui/shell.css:11359 | 2 |
 
 ## `ds-popup` — 3
 
@@ -840,7 +841,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-btn` | src/ui/importer.css:409 | 433 |
+| `.ds-btn` | src/ui/importer.css:409 | 437 |
 
 ## `ds-checkline` — 1
 
@@ -1170,7 +1171,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-sr` | src/ui/shell.css:5988 | 44 |
+| `.ds-sr` | src/ui/shell.css:5988 | 45 |
 
 ## `ds-stat` — 1
 
@@ -1206,7 +1207,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-tile` | src/ui/shell.css:2606 | 1 |
+| `.ds-tile` | src/ui/phone.css:350 | 1 |
 
 ## `ds-tiles` — 1
 

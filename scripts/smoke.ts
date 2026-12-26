@@ -46347,7 +46347,7 @@ function fxImportFixed(): RobotSpec {
   check(
     'play: the tutorial offer and the rejoin banner are a sibling of the robot’s space (they head the rail; float elsewhere)',
     playSrc.indexOf('<div className="ds-setup-notice">') > 0 &&
-      playSrc.indexOf('<div className="ds-setup-notice">') < playSrc.indexOf('ref={viewRef}') &&
+      playSrc.indexOf('<div className="ds-setup-notice">') < playSrc.lastIndexOf('      {view}\n') &&
       rail.includes("'notice view side'"),
   );
   check(
@@ -58871,6 +58871,18 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('⚠️ turning: the saved app is not fixed one way round (menus are upright, matches sideways)', manifest.orientation === undefined && manifest.display === 'standalone');
   check('zoom lock: the page head and the root style both refuse it on a touch device',
     /maximum-scale=1, user-scalable=no/.test(readFileSync('index.html', 'utf8')) && /pointer: coarse\) \{\s*html \{\s*touch-action: pan-x pan-y;/.test(readFileSync('src/ui/phone.css', 'utf8')));
+  // A PHONE'S PLAY (owner, approved 2026-12-26)
+  const text = (p: string): string => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+  const play = text('src/ui/ModeSelect.tsx');
+  const phonePlay = play.slice(play.indexOf('  if (phone)\n'), play.indexOf('className="ds-setup-side"'));
+  check('phone Play: the same modes card and robot space as the desktop page, not a second copy',
+    play.split('{modes}').length === 3 && play.split('{view}').length === 3 && phonePlay.includes('{modes}') && phonePlay.includes('{view}'));
+  check('⚠️ phone Play: it has no bar, so it carries its own Back, the game picker and Rejoin',
+    /onClick=\{onBack\}/.test(phonePlay) && /onGame\(g as GameId\)/.test(phonePlay) && /activeGame && \(\s*<button[^>]*onClick=\{onRejoin\}/.test(phonePlay));
+  check('⚠️ phone Play: its card counts as the page being on screen, or the blank-page watch sends it Home',
+    text('src/ui/shellWatch.ts').includes("'.ph-play-side'") && phonePlay.includes('className="ph-play-side"'));
+  check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
+    /function wants3d\(game: GameId\): boolean \{\n  if \(!moduleFor\(game\)\.scene\) return false;\n  return getViewPref\(\) === '3d';\n\}/.test(text('src/ui/MenuStage.tsx')));
 }
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);
