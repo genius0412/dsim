@@ -263,7 +263,7 @@ import {
 import { wheelRollSpeed } from '../../src/games/biobuzz/scene/renderWheelRoll';
 // ── the closed body (`renderBody.ts`). The High chunk registers itself with `renderRobots.ts` as it loads
 // (`bbRegisterKit`), so importing it here is what dresses every High robot this lane builds ──
-import { bbBodyLayout, bbFrameCacheStats, bbDrawnHood, bbHeadPlate, BB_HEAD_MOTOR_R, BB_HEAD_PLATE_T, BB_HOOD_SHEET, buildFixedShooter, bbShooterMotors, bbTopPlate, headLay, PULLEY_MOTOR } from '../../src/games/biobuzz/scene/renderRobots';
+import { bbBodyLayout, bbFrameCacheStats, bbDrawnHood, bbHeadPlate, BB_ARM_BOSS, BB_HEAD_MOTOR_R, BB_HEAD_PLATE_T, BB_HOOD_SHEET, buildFixedShooter, bbShooterMotors, bbTopPlate, headLay, PULLEY_MOTOR } from '../../src/games/biobuzz/scene/renderRobots';
 import '../../src/games/biobuzz/scene/renderKit';
 import { bbUpperDeckZ } from '../../src/games/biobuzz/config';
 import { applyRobotSurfaces, revertRobotSurfaces } from '../../src/games/biobuzz/scene/renderSurfaceRobots';
@@ -3461,20 +3461,20 @@ function robotDetailChecks(check: Check): void {
     // for the pocketed plates, which took the place of the wheel arches: at most 101 triangles more, 81 fewer, the same meshes.
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
-      Pollinator: [5955, 38, 34],
+      Pollinator: [5699, 37, 33],
       Forager: [6055, 40, 33],
-      Skimmer: [6533, 51, 47],
-      Sniper: [7625, 64, 57],
-      StarterBot: [4164, 43, 38],
+      Skimmer: [6021, 49, 45],
+      Sniper: [7369, 63, 56],
+      StarterBot: [3908, 42, 37],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), AT[s.name] ?? [0, 0, 0]]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4452, 47, 42]],
-      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6815, 50, 46]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4196, 46, 41]],
+      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6559, 49, 45]],
       ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5667, 41, 36]],
-      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [4195, 42, 38]],
-      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5410, 39, 34]],
-      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6646, 47, 42]],
+      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [3939, 41, 37]],
+      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5154, 38, 33]],
+      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6390, 46, 41]],
     ];
     check('robot/lod: the pinned table covers every preset and starter bot (else a new one went unmeasured)', PINNED.every((p) => p[2][0] > 0), PINNED.filter((p) => !p[2][0]).map((p) => p[0]).join(', '));
     // the body's meshes, by name
@@ -4388,7 +4388,7 @@ function hoodPlateChecks(check: Check): void {
   const DEG = Math.PI / 180;
   // the four the owner's report names, in the order the release table in `config.ts` lists them
   const PITCHES: readonly [string, number][] = [
-    ['the low end of the slot', bbDrawnHood(BB_DEFAULT_SPEC).lo],
+    ['the low end of its travel', bbDrawnHood(BB_DEFAULT_SPEC).lo],
     // the pose a built robot SHOWS before anything aims it (`BB_TURRET_PITCH_REST`) — was the level pose
     ['default', BB_TURRET_PITCH_REST],
     ['57.6°', 57.6 * DEG],
@@ -4459,7 +4459,7 @@ function hoodPlateChecks(check: Check): void {
     const inner = H.plateGap / 2; // a side plate's INNER face, both sides
     const want = inner - BB_HOOD_SIDE_CLEAR; // …and where the hood's widest part must stop
     const hoodMeshes = meshes.filter((m) => moving.has(m));
-    const lay = headLay(H, bbShooterMotors(BB_DEFAULT_SPEC), 'backspin', bbDrawnHood(BB_DEFAULT_SPEC), bbTurretRadiusForDetail(BB_DEFAULT_SPEC));
+    const lay = headLay(H, bbShooterMotors(BB_DEFAULT_SPEC), 'backspin', bbTurretRadiusForDetail(BB_DEFAULT_SPEC));
     const LOW = bbDrawnHood(BB_DEFAULT_SPEC).lo;
     for (const [tag, p] of PITCHES) {
       pose(p);
@@ -4509,7 +4509,8 @@ function hoodPlateChecks(check: Check): void {
           if (moving.has(f) || /^bb-turret-(plate|guide|hood-leaf)$/.test(f.name)) continue;
           const ft = triBoxes(f);
           for (const { m, t } of mv) {
-            if (m.name === 'bb-turret-hood-pin' && f.name === 'bb-turret-side-plate') continue;
+            // an arm's boss and the shaft it swings on share an axis
+            if (m.name === 'bb-turret-hood-cheek' && f.name === 'bb-turret-shaft') continue;
             for (const a of t) {
               for (const b of ft) {
                 if (!a.intersectsBox(b)) continue;
@@ -4582,16 +4583,15 @@ function hoodPlateChecks(check: Check): void {
         lap = Math.min(lap, l[1] - g[0], h[1] - l[0], h[0] <= Math.PI / 2 + p + 1e-3 ? Infinity : -1);
       }
       check(`hood-inside/${label}: ...and lap over each other at every one of them, so there is no gap from the turntable to the lip`, lap > 2.5 * DEG, `${(lap / DEG).toFixed(1)}° at the least`);
-      // THE PINS IN THEIR SLOTS
-      const off = lay.pins.flatMap((th) => [LOW, BB_TURRET_PITCH_MAX].map((p) => Math.min(th + p - lay.slot.a0, lay.slot.a1 - th - p)));
-      const pins = hoodMeshes.filter((m) => m.name === 'bb-turret-hood-pin').flatMap(at);
-      const round = Math.max(...pins.map((v) => Math.min(...lay.pins.map((th) => Math.hypot(v.x - lay.slot.r * Math.cos(th + BB_TURRET_PITCH_MAX), v.z - lay.slot.r * Math.sin(th + BB_TURRET_PITCH_MAX))))));
-      check(`hood-inside/${label}: ...and its two pins a side stay inside the slot in each plate, end to end`, Math.min(...off) >= 0 && round < lay.slot.w - 0.03 && Math.max(...pins.map((v) => v.y)) > H.plateGap / 2 + BB_HEAD_PLATE_T, `${(Math.min(...off) / DEG).toFixed(1)}° to an end, a pin ${round.toFixed(3)} in a slot ±${lay.slot.w}`);
+      // IT SWINGS ON THE WHEEL'S SHAFT: a boss right round it on both sides, inside the plates, and nothing of it past them
+      const arms = hoodMeshes.filter((m) => m.name === 'bb-turret-hood-cheek').flatMap(at);
+      const out = Math.max(...arms.map((v) => Math.abs(v.y)));
+      const boss = [1, -1].map((s) => new Set(arms.filter((v) => v.y * s > 0 && Math.abs(Math.hypot(v.x, v.z) - BB_ARM_BOSS) < 0.02).map((v) => Math.floor((Math.atan2(v.z, v.x) + Math.PI) / (Math.PI / 4)))).size);
+      check(`hood-inside/${label}: ...on two arms that swing on the wheel's shaft, inside the plates`, Math.min(...boss) >= 4 && out < H.plateGap / 2, `the boss met ${boss.join(' and ')} ways round, the arms to ±${out.toFixed(3)} in plates at ±${H.plateGap / 2}`);
     }
 
     // ── A SIDE PLATE IS ONE CONTINUOUS SOLID ────────────────────────────────────────────────
-    // One outline with ONE hole in it, the slot the hood's pins run in (2026-12-26): one component, no boundary
-    // edge, and χ = V − E + F = 0. A split makes it two components, and a second hole -2.
+    // One outline with NO hole in it (owner, 2026-09-21): one component, no boundary edge, and χ = V − E + F = 2.
     for (const plate of meshes.filter((m) => m.name === 'bb-turret-side-plate')) {
       const pos = plate.geometry.getAttribute('position') as THREE.BufferAttribute;
       const idx = plate.geometry.getIndex();
@@ -4641,9 +4641,9 @@ function hoodPlateChecks(check: Check): void {
       const boundary = [...edges.values()].filter((c) => c === 1).length;
       const chi = ids.size - edges.size + faces.length;
       check(
-        `hood-inside/${label}: the side plate is ONE piece, and the only hole in it is the hood's slot`,
-        comps === 1 && boundary === 0 && chi === 0,
-        `${comps} component(s), ${boundary} boundary edge(s), χ=${chi} → genus ${(2 - chi) / 2} (a second hole reads χ=-2, a split 2 components)`,
+        `hood-inside/${label}: the side plate is ONE piece with no slot and no hole for the hood`,
+        comps === 1 && boundary === 0 && chi === 2,
+        `${comps} component(s), ${boundary} boundary edge(s), χ=${chi} → genus ${(2 - chi) / 2} (a slot reads χ=0, a split reads 2 components)`,
       );
     }
 
@@ -4703,7 +4703,7 @@ function hoodPlateChecks(check: Check): void {
         let intruder = '';
         let nearest = Infinity;
         for (const m of meshes) {
-          if (/^bb-turret-(side-plate|hood-pin)$/.test(m.name)) continue;
+          if (/^bb-turret-side-plate$/.test(m.name)) continue;
           const ys = axleV(m).map((v) => v.y);
           const lo = Math.min(...ys);
           const hi = Math.max(...ys);
@@ -7765,8 +7765,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           const axleZ = BB_TURRET_AXLE_Z + bbBodyLift(BB_DEFAULT_SPEC);
           check('the CHEEK reaches the hood — the gap the owner saw is closed by the thing that moves', cBox.max.z >= hBox.max.z - 1e-3, `cheek top ${cBox.max.z.toFixed(3)}, hood top ${hBox.max.z.toFixed(3)}`);
           check(
-            '...and the FIXED plate rises only as far as its slot and its motors, not after the hood',
-            pBox.max.z - axleZ < hoodInner * 0.8 && pBox.max.z < hBox.max.z - 1,
+            '...and the FIXED plate stops short of the hood at rest, not after it',
+            pBox.max.z - axleZ < hoodInner * 0.8 && pBox.max.z < hBox.max.z - 0.5,
             `plate top ${(pBox.max.z - axleZ).toFixed(3)} above the axle, hoodR ${hoodInner.toFixed(3)}`,
           );
         }
@@ -8146,7 +8146,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         const PITCHES = 41;
         const LOW = bbDrawnHood(BB_DEFAULT_SPEC).lo;
         const pitchAt = (i: number): number => LOW + ((BB_TURRET_PITCH_MAX - LOW) * i) / (PITCHES - 1);
-        const lay = headLay(H, 2, 'backspin', bbDrawnHood(BB_DEFAULT_SPEC), bbTurretRadiusForDetail(BB_DEFAULT_SPEC));
+        const lay = headLay(H, 2, 'backspin', bbTurretRadiusForDetail(BB_DEFAULT_SPEC));
 
         pose(BB_TURRET_PITCH_MIN);
         /**
@@ -8166,7 +8166,6 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           'bb-turret-brace',
           'bb-turret-guide', // the feed's own surface, which the hood's sheet slides over
           'bb-turret-hood-leaf', // what a low hood draws out between the two
-          'bb-turret-hood-pin',
           'bb-turret-motor',
           'bb-turret-belt',
           'bb-turret-hood',
@@ -8194,7 +8193,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         // A part's fingerprint is its vertex extent in the ROBOT frame. Sampled over 41 pitches:
         // everything but the hood must not move by so much as a float, and the hood must.
         {
-          const MOVES = ['bb-turret-hood', 'bb-turret-hood-cheek', 'bb-turret-hood-pin', 'bb-turret-hood-leaf'];
+          const MOVES = ['bb-turret-hood', 'bb-turret-hood-cheek', 'bb-turret-hood-leaf'];
           const print = (m: THREE.Mesh): THREE.Box3 => new THREE.Box3().setFromPoints(robotVerts(m));
           pose(BB_TURRET_PITCH_MIN);
           const base = new Map<THREE.Mesh, THREE.Box3>(meshes.map((m) => [m, print(m)]));
@@ -8220,8 +8219,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
             `least-moved hood part travels ${leastMoved.toFixed(3)} in`,
           );
           check(
-            `${tag}: ...and the pitch node carries NOTHING ELSE (three meshes: the arc, its cheeks, their pins)`,
-            pitchNode.children.filter((c) => (c as THREE.Mesh).isMesh).length === 3,
+            `${tag}: ...and the pitch node carries NOTHING ELSE (two meshes: the arc and its pair of arms)`,
+            pitchNode.children.filter((c) => (c as THREE.Mesh).isMesh).length === 2,
             pitchNode.children.map((c) => c.name || c.type).join(', '),
           );
         }
@@ -8297,10 +8296,10 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         // ══ THE SIDE PLATE ══════════════════════════════════════════════════════════════════
         //
         // One piece from the motors to the wheel's shaft (owner, 2026-09-21), and it does not grow after the hood ("the arc
-        // does not need to be big", 2026-09-19): `bbHeadPlate`, round the bearing, the hood's slot and the two motors.
+        // does not need to be big", 2026-09-19): `bbHeadPlate`, round the bearing, the two motors and a corner beside the hood.
         const TH_EXIT = Math.PI / 2;
         const sites = lay.motors;
-        const outline = bbHeadPlate(lay, 96);
+        const outline = bbHeadPlate(H, lay, 96);
         /** how far inside the plate's edge a point is; negative outside */
         const inPlate = (x: number, z: number): number => {
           let [d, on] = [Infinity, false];
@@ -8320,16 +8319,16 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           check(`${tag}: the DRAWN side plate is \`bbHeadPlate\`'s outline`, stray > -0.03 && missed < 0.3, `strays ${(-stray).toFixed(3)}, nearest to a corner ${missed.toFixed(3)}`);
           const plateTop = Math.max(...robotVerts(named('bb-turret-side-plate')[0]).map((v) => v.z));
           const hoodTop = Math.max(...robotVerts(named('bb-turret-hood')[0]).map((v) => v.z));
-          check(`${tag}: ...and the resting hood stands well over it, the topmost part of the assembly`, plateTop < hoodTop - 1, `plate ${plateTop.toFixed(3)} vs hood ${hoodTop.toFixed(3)}`);
+          check(`${tag}: ...and the resting hood stands over it, the topmost part of the assembly`, plateTop < hoodTop - 0.5, `plate ${plateTop.toFixed(3)} vs hood ${hoodTop.toFixed(3)}`);
           const area = Math.abs(outline.reduce((a, [x, z], i) => a + x * outline[(i + 1) % outline.length][1] - outline[(i + 1) % outline.length][0] * z, 0)) / 2;
           // a RATCHET
           const AREA_MAX = which === 1 ? 28.3 : 25.9;
           check(`${tag}: ...and its silhouette stays under ${AREA_MAX} sq in`, area <= AREA_MAX, `${area.toFixed(2)} sq in`);
         }
 
-        // ══ THE HOOD AND ITS CHEEKS ARE ONE RIGID ASSEMBLY, AND IT SLIDES ══════════════════
+        // ══ THE HOOD AND ITS CHEEKS ARE ONE RIGID ASSEMBLY ON THE AXLE ═════════════════════
         //
-        // The hood elevates, so a CHEEK either side carries it on two pins in the plate's slot. No arm goes to the axle.
+        // The hood elevates, so an ARM either side carries it from the wheel's shaft, inside the plates.
         {
           pose(LOW);
           const cheeks = named('bb-turret-hood-cheek');
@@ -8337,9 +8336,9 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           const rs = cv.flat().map((v) => Math.hypot(v.x, v.z));
           const outer = H.hoodR + BB_HOOD_SHEET;
           check(
-            `${tag}: each cheek runs from round its pins out to the hood's own outer face`,
-            cheeks.length > 0 && Math.min(...rs) < lay.slot.r - 0.2 && Math.min(...rs) > lay.slot.r - 0.35 && Math.abs(Math.max(...rs) - Math.hypot(0.3, outer)) < 1e-3,
-            `r ${Math.min(...rs).toFixed(4)} … ${Math.max(...rs).toFixed(4)}, pins at ${lay.slot.r.toFixed(3)}, the hood's outer face ${outer.toFixed(4)}`,
+            `${tag}: each cheek runs from a boss round the axle out to the hood's own outer face`,
+            cheeks.length > 0 && Math.min(...rs) <= 0.75 + F32 && Math.abs(Math.max(...rs) - Math.hypot(0.3, outer)) < 1e-3,
+            `r ${Math.min(...rs).toFixed(4)} … ${Math.max(...rs).toFixed(4)}, the hood's outer face ${outer.toFixed(4)}`,
           );
           const ths = cv.flat().filter((v) => v.x < 0 && Math.hypot(v.x, v.z) > H.hoodR).map((v) => Math.atan2(v.z, v.x) - LOW - TH_EXIT);
           check(`${tag}: ...and is no wider than it has to be: "the arc does not need to be big"`, Math.max(...ths) < 34 * (Math.PI / 180), `${((Math.max(...ths) * 180) / Math.PI).toFixed(1)}° past the lip`);
@@ -8354,14 +8353,15 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
             `hood side face ±${hoodY.toFixed(4)}, cheek inner face ±${cheekInner.toFixed(4)}`,
           );
           // ⚠️ AND NOTHING FIXED IS IN THE VOLUME THE CHEEK SWEEPS, stated rather than sampled: the lateral band
-          // [elemR, plateGap/2 − clear], from inside its pins to the sheet's outer face, over the whole travel.
+          // [elemR, plateGap/2 − clear], from the axle to the sheet's outer face, over the whole travel. The SHAFT it swings
+          // on is the one exemption.
           const bandIn = H.elemR;
           const bandOut = H.plateGap / 2 - BB_HOOD_SIDE_CLEAR;
           const sweptTo = TH_EXIT + BB_TURRET_PITCH_MAX + 34 * (Math.PI / 180);
           let intruder = '';
           let nearest = Infinity;
           for (const m of meshes) {
-            if (/^bb-turret-(hood|hood-cheek|hood-pin)$/.test(m.name)) continue;
+            if (/^bb-turret-(hood|hood-cheek|shaft)$/.test(m.name)) continue;
             for (const v of axleVerts(m)) {
               const ay = Math.abs(v.y);
               if (ay < bandIn - F32 || ay > bandOut + F32) continue;
@@ -8370,11 +8370,11 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
               const thn = th < -1e-9 ? th + Math.PI * 2 : th;
               if (thn < TH_EXIT - F32 || thn > sweptTo + F32) continue;
               nearest = Math.min(nearest, Math.abs(r - outer));
-              if (r > lay.slot.r - 0.27 && r <= outer + 1e-3) intruder = `${m.name} at r=${r.toFixed(2)} θ=${((thn * 180) / Math.PI).toFixed(0)}° |y|=${ay.toFixed(2)}`;
+              if (r <= outer + 1e-3) intruder = `${m.name} at r=${r.toFixed(2)} θ=${((thn * 180) / Math.PI).toFixed(0)}° |y|=${ay.toFixed(2)}`;
             }
           }
           check(
-            `${tag}: ...and nothing fixed is inside the volume a cheek sweeps over its travel`,
+            `${tag}: ...and nothing fixed is inside the volume a cheek sweeps over its travel, bar the shaft it swings on`,
             intruder === '',
             intruder || `nearest fixed part in the cheeks' lane (±${bandIn.toFixed(2)}…${bandOut.toFixed(2)}) clears the sector by ${Number.isFinite(nearest) ? nearest.toFixed(3) : 'the whole band is empty'}`,
           );

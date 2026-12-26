@@ -136,7 +136,7 @@ export function shooterKitChecks(check: Check): void {
     let points = 0;
     for (const shot of ['backspin', 'topspin', 'flat'] as SandboxShot[])
       for (const detail of ['low', 'high'] as const) for (const [kind, hood] of [['twinturret'], ['fixed'], ...(shot === 'flat' ? [['turret', { min: 30, max: 80 }]] : [])] as [string, SandboxHood?][]) {
-        // (a counter-roller's plates are slotted for its own travel, and no further)
+        // (a counter-roller head is drawn for its own travel, and no further)
         const [lo, hi] = shot === 'flat' && !hood ? [SANDBOX_FLAT_HOOD.min, SANDBOX_FLAT_HOOD.max] : [30, 80];
         const g = buildRobotGroup(mk({ sandbox: { shot, ...(hood ? { hood } : {}) }, ...mech(kind, kind === 'fixed' ? 'back' : 'left') }), 1, 'red', detail);
         rootsOf(g).forEach((root, which) => {
@@ -241,7 +241,7 @@ export function shooterKitChecks(check: Check): void {
     check(`robot/motors: the only motors drawn drive a flywheel: two on a single shooter, turret or fixed, one a head on a twin, none on a deflector or a dumper (${builds} builds, ${motors} motors)`, wrong.length === 0 && builds === 60 && motors === 80, `${motors}; ${wrong.slice(0, 6).join('; ')}`);
     check('robot/motors: ...and each is within a belt of its wheel, with the belt drawn', loose.length === 0, loose.slice(0, 6).join('; '));
     check('robot/turret: nothing that turns the turret is drawn: over the top panel there is a plain ring, and what turns on it', drive.length === 0, [...new Set(drive)].slice(0, 6).join('; '));
-    check('robot/shooter: no head of any style, tier or launcher shows a servo, a gear or a linkage: a slot says its hood moves (owner, 2026-12-26)', tilt.length === 0, [...new Set(tilt)].slice(0, 6).join('; '));
+    check('robot/shooter: no head of any style, tier or launcher shows a servo, a gear or a linkage (owner, 2026-12-26)', tilt.length === 0, [...new Set(tilt)].slice(0, 6).join('; '));
     check('robot/internals: no robot carries a battery, hub, drive motor, servo, wire or feed in its drawing', inside.length === 0, [...new Set(inside)].slice(0, 6).join('; '));
 
     // (6)

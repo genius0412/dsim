@@ -29,7 +29,7 @@
 - **Zenith:** DSIM physics runs in the Zenith editor on `dohun/dsim-physics` of Horizon-36596/zenith-dev (b527965), no pull request yet. The owner approved the licence permission; he has been asked to read `vendor/dsim-physics/PERMISSION.md` and to say yes to the pull request. `robotFromZenith` now builds a sandbox robot, so it has the file's own acceleration, turn rate and launch pace (`shotIntervalS`).
 - **A robot spinning round flush against a HIVE leg wedges on it.** Every robot does, standard ones too; it is geometry.
 - **Not checked:** a live ranked, room or LAN match ending on the new results screen, its sound, a real phone, Safari, the feel on a real GPU (the cloud browser draws 1 fps), `test:ai`. `npm run test:workers` fails 28 checks in the cloud container on the base commit too.
-- **Shooter heads:** redrawn on every tier (`docs/area/biobuzz.md`, THE SHOOTER HEADS). The hood's servo is gone, so that question is closed: a hood slides on pins in a slot in each side plate. Drawing only.
+- **Shooter heads:** redrawn on every tier (`docs/area/biobuzz.md`, THE SHOOTER HEADS). The hood's servo is gone, so that question is closed: a hood swings on the wheel's shaft on two arms inside the side plates, which have no slot. Drawing only.
 
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 
