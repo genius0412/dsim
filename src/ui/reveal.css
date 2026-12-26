@@ -30,48 +30,138 @@
 .rv-scrim {
   background: var(--ds-scrim-strong);
 }
+/* a run alone keeps the arena in the picture, lit, with only its lines' half shaded */
+.rv.single .rv-scrim {
+  background: linear-gradient(180deg, transparent, var(--ds-scrim) 25%), color-mix(in srgb, var(--ds-stage-bg) 25%, transparent);
+}
+.rv.single.pale .rv-scrim {
+  background: linear-gradient(180deg, transparent, var(--ds-scrim) 25%), var(--ds-scrim);
+}
+@media (max-aspect-ratio: 1/1) {
+  .rv.single .rv-scrim {
+    background: var(--ds-scrim);
+  }
+}
 
-/* ---- the two panels. Longer than the screen, slid along it, so a moving edge is all that is ever seen */
+/* ---- the two panels. Longer than the screen, slid along it, so a moving edge is all that is ever seen. Each is
+   a LIT SHEET OF COLOUR standing over the arena: the chip fill lets a little of the arena through, falls into
+   shadow away from its leading edge and at top and bottom (shade only, so the ink on it only gains contrast),
+   has a bright lip and casts a shadow ahead of it. All of it is static paint. `--rv-far` points from the
+   leading edge back. */
 .rv-fill {
   position: absolute;
+  z-index: 1;
   top: 0;
   left: 0;
-  overflow: hidden;
   will-change: transform;
 }
 .rv-fill.red {
-  background: var(--ds-red-chip);
+  --rv-c: var(--ds-red-chip);
 }
 .rv-fill.blue {
-  background: var(--ds-blue-chip);
+  --rv-c: var(--ds-blue-chip);
 }
 .rv-fill.gold {
-  background: var(--ds-podium-gold);
+  --rv-c: var(--ds-podium-gold);
+  z-index: 3;
 }
-.rv-mat {
+.rv-fill.red,
+.lead-red > .rv-fill.gold {
+  --rv-far: to left;
+}
+.rv-fill.blue,
+.lead-blue > .rv-fill.gold {
+  --rv-far: to right;
+}
+/* the one that takes the screen passes over the other */
+.lead-red > .rv-fill.red,
+.lead-blue > .rv-fill.blue {
+  z-index: 2;
+}
+.rv-face {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  overflow: hidden;
+}
+.rv-face > i {
+  position: absolute;
+  inset: 0;
+}
+.rv-tone {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--ds-stage-bg) 46%, transparent),
+      transparent 42%,
+      transparent 60%,
+      color-mix(in srgb, var(--ds-stage-bg) 58%, transparent)
+    ),
+    linear-gradient(var(--rv-far), transparent 28%, color-mix(in srgb, var(--ds-stage-bg) 46%, transparent) 78%),
+    linear-gradient(var(--rv-far), color-mix(in srgb, var(--rv-c) 92%, transparent), color-mix(in srgb, var(--rv-c) 60%, transparent) 70%);
+}
+.gold > .rv-face > .rv-tone {
+  background:
+    linear-gradient(var(--rv-far), transparent 30%, color-mix(in srgb, var(--ds-podium-bronze) 60%, transparent) 78%),
+    var(--rv-c);
+}
+.rv-solid {
+  background: var(--rv-c);
+  opacity: 0;
+}
+.rv-wash {
+  background: color-mix(in srgb, var(--rv-c) 90%, var(--ds-on-field));
+  opacity: 0;
+}
+/* the lit edge, and the shadow it throws ahead of itself */
+.rv-face > .rv-lip {
+  background: linear-gradient(
+    var(--rv-far),
+    var(--ds-on-field) calc(0.35 * var(--rv-u)),
+    color-mix(in srgb, var(--ds-on-field) 34%, transparent) calc(0.36 * var(--rv-u)),
+    transparent calc(16 * var(--rv-u))
+  );
+  opacity: 0.3;
+}
+.rv-cast {
+  position: absolute;
+  inset: 0 calc(-9 * var(--rv-u));
+  background: linear-gradient(
+    var(--rv-far),
+    transparent,
+    color-mix(in srgb, var(--ds-stage-bg) 70%, transparent) calc(9 * var(--rv-u)),
+    transparent calc(9 * var(--rv-u) + 1px)
+  );
 }
 /* one pass of the arena's lights over the winner */
-.rv-sheen {
-  position: absolute;
-  top: 0;
-  left: 0;
+.rv-face > .rv-sheen {
+  inset: 0 auto 0 0;
   width: 35vw;
-  height: 100%;
   transform: translateX(-40vw);
   background: linear-gradient(90deg, transparent, var(--ds-on-field), transparent);
-  opacity: 0.22;
+  opacity: 0.16;
 }
 @media (max-aspect-ratio: 1/1) {
-  .rv-sheen {
-    width: 100%;
+  .rv-fill.red,
+  .lead-red > .rv-fill.gold {
+    --rv-far: to top;
+  }
+  .rv-fill.blue,
+  .lead-blue > .rv-fill.gold {
+    --rv-far: to bottom;
+  }
+  .rv-cast {
+    inset: calc(-9 * var(--rv-u)) 0;
+  }
+  .rv-face > .rv-sheen {
+    inset: 0 0 auto;
+    width: auto;
     height: 35vh;
     transform: translateY(-40vh);
     background: linear-gradient(180deg, transparent, var(--ds-on-field), transparent);
   }
+}
+.rv-paper {
+  z-index: 4;
 }
 
 /* ---- the totals */
@@ -91,6 +181,25 @@
 }
 .rv-num.lost {
   font-weight: 400;
+}
+/* the figures stand on a solid shade of themselves, set off the way the app's cards are */
+.rv-num::before {
+  content: attr(data-v);
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  transform: translate(0.022em, 0.026em);
+  color: var(--ds-stage-bg);
+  opacity: 0.42;
+}
+.rv.flat .rv-num::before {
+  opacity: 0;
+  transition: opacity var(--ds-dur-fade) var(--ds-ease);
+}
+.rv-num,
+.rv-side,
+.rv-verdict {
+  z-index: 5;
 }
 
 /* ---- who: over its own number on each panel, and over the winner's name at the end */
@@ -151,29 +260,26 @@
 }
 .rv-table {
   position: absolute;
-  inset: 0 34%;
+  z-index: 3; /* over the shadows the panels throw */
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: calc(3 * var(--rv-u));
+  gap: calc(2 * var(--rv-t));
 }
 .rv-table > .rv-final {
   color: var(--ds-on-field-dim);
 }
-.rv-table > .rv-line {
+.rv-line {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
-  align-items: baseline;
-  gap: calc(1.6 * var(--rv-u));
-  padding: 0 7%;
-}
-.rv-line {
+  align-items: center;
+  gap: calc(1.6 * var(--rv-t));
   opacity: 0;
   line-height: var(--ds-lh-tight);
 }
 .rv-line b {
   font-family: var(--ds-font-mono);
-  font-size: calc(5.6 * var(--rv-u));
+  font-size: calc(7 * var(--rv-t));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -182,10 +288,27 @@
 }
 .rv-line span {
   font-family: var(--ds-font-mono);
-  font-size: calc(1.9 * var(--rv-u));
+  font-size: max(10px, 2.3 * var(--rv-t));
   font-weight: 700;
   letter-spacing: var(--ds-track-caps);
   white-space: nowrap;
+}
+@media (max-aspect-ratio: 1/1) {
+  .rv-line span {
+    font-size: calc(2.9 * var(--rv-t));
+  }
+}
+/* a run alone: the lines are a board of their own beside its panel, on the arena */
+.rv.single .rv-line {
+  grid-template-columns: 1fr auto;
+  padding-bottom: calc(1.2 * var(--rv-t));
+  border-bottom: 2px solid color-mix(in srgb, var(--ds-on-field) 32%, transparent);
+}
+.rv.single .rv-line b {
+  font-size: calc(8.4 * var(--rv-t));
+}
+.rv.single .rv-line span {
+  font-size: max(10px, 2.9 * var(--rv-t));
 }
 
 /* ---- the verdict: words over the winning number, small print under it */
@@ -208,7 +331,7 @@
   flex-direction: column;
   align-items: center;
   gap: calc(1.4 * var(--rv-u));
-  padding-bottom: calc(2 * var(--rv-u));
+  padding-bottom: calc(2.6 * var(--rv-u));
 }
 .rv-who {
   display: flex;
@@ -253,33 +376,16 @@
 }
 /* a run alone: FINAL SCORE stands where the words of a best would, and gives way to them */
 .rv.single .rv-word {
-  min-height: var(--rv-word);
+  min-height: var(--rv-headline);
 }
 .rv.single .rv-head > .rv-final {
   position: absolute;
-  bottom: calc(2 * var(--rv-u));
+  bottom: calc(2.6 * var(--rv-u));
   font-family: inherit;
-  font-size: min(var(--rv-word), 12vw);
+  white-space: nowrap;
   font-weight: 900;
   letter-spacing: var(--ds-track-tight);
 }
-/* a run alone: its lines in a row under the number */
-.rv-strip {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: calc(2 * var(--rv-u)) calc(5 * var(--rv-u));
-  max-width: 92%;
-}
-.rv-strip .rv-line {
-  display: flex;
-  align-items: baseline;
-  gap: calc(1.2 * var(--rv-u));
-}
-.rv-strip .rv-line b {
-  font-size: calc(3.6 * var(--rv-u));
-}
-
 /* ---- paper */
 .rv-bit {
   position: absolute;
@@ -287,7 +393,7 @@
   left: 0;
   width: calc(1.1 * var(--rv-u));
   height: calc(1.9 * var(--rv-u));
-  background: var(--ds-on-field);
+  background: color-mix(in srgb, var(--ds-podium-gold) 60%, var(--ds-on-field));
 }
 .rv-bit.b {
   background: var(--ds-podium-gold);
@@ -299,9 +405,21 @@
   background: color-mix(in srgb, var(--ds-blue-chip) 45%, var(--ds-on-field));
 }
 
+/* on a world record's gold the paper is white and the alliance's */
+.rv-fill.gold:not([hidden]) ~ .rv-paper .rv-bit {
+  background: var(--ds-on-field);
+}
+.lead-red .rv-fill.gold:not([hidden]) ~ .rv-paper .rv-bit.c {
+  background: var(--ds-red-chip);
+}
+.lead-blue .rv-fill.gold:not([hidden]) ~ .rv-paper .rv-bit.c {
+  background: var(--ds-blue-chip);
+}
+
 /* ---- the corner: what is on a clock, and the way out */
 .rv-corner {
   position: absolute;
+  z-index: 6;
   top: max(var(--ds-s-4), env(safe-area-inset-top));
   right: max(var(--ds-s-4), env(safe-area-inset-right));
   display: flex;
@@ -344,13 +462,6 @@
   .rv-side.blue {
     left: 4%;
     right: 4%;
-  }
-  .rv-table {
-    inset: 34% 0;
-    gap: calc(2.2 * var(--rv-u));
-  }
-  .rv-table .rv-line b {
-    font-size: calc(4.4 * var(--rv-u));
   }
   .rv-who {
     max-width: 92%;

@@ -54,6 +54,8 @@ const ImportEditor = lazy(() => import('../robotImport/ui/ImportEditor'));
  */
 const Competitions = lazy(() => import('./Competitions'));
 const CompMatchPlay = lazy(() => import('./Competitions').then((m) => ({ default: m.CompMatchPlay })));
+/** CONTRIBUTORS, lazy for the reason `Admin` is: a page of names that nothing else needs (`bundleaudit`: `credits`). */
+const Contributors = lazy(() => import('./Contributors').then((m) => ({ default: m.Contributors })));
 /**
  * DSIM WRAPPED (`/<game>/wrapped`, `src/ui/wrapped/`), lazy for the reason `Admin` is: a page each
  * player opens once or twice a year, with its own sheet, cards and share-image drawer.
@@ -108,7 +110,6 @@ import { dropQueue, peekQueue } from './queueKeeper';
 import { ReplayView } from './ReplayView';
 import { ProfileMenu } from './ProfileMenu';
 import { Download } from './Download';
-import { Contributors } from './Contributors';
 import { Privacy, Terms } from './Legal';
 import { Donate } from './Donate';
 import { Changelog } from './Changelog';
@@ -3165,7 +3166,11 @@ export function App() {
         />
       )}
             {screen === 'download' && <Download />}
-      {screen === 'contributors' && <Contributors onOpenProfile={openProfile} />}
+      {screen === 'contributors' && (
+        <LoadBoundary what="the contributors" fallback={<p className="ds-loading">Loading…</p>}>
+          <Contributors onOpenProfile={openProfile} />
+        </LoadBoundary>
+      )}
       {/* legal pages are public and must stay reachable without an account —
           AdSense review fetches /privacy directly */}
       {screen === 'privacy' && <Privacy />}

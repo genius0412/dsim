@@ -1,3 +1,4 @@
+import { appChannel } from '../net/env';
 import type { Alliance } from '../types';
 
 /**
@@ -47,12 +48,56 @@ export interface RevealLive {
   rating: { before: number; after: number } | null;
 }
 
+/** what `Results.tsx` hands over: its own figures as they are, so the work of turning them into the show is here */
+export interface RevealFacts {
+  columns: readonly Alliance[];
+  sections: Parameters<typeof revealSteps>[0];
+  finals: readonly number[];
+  voided: readonly boolean[];
+  rosters: Readonly<Record<Alliance, readonly { name: string; isLocal: boolean }[]>>;
+  winner: Alliance | 'tie' | null;
+  /** the viewer's side; null for a watcher */
+  viewer: Alliance | null;
+  brisk: boolean;
+  /** a record run's placing, null until the server has it; undefined on anything else */
+  record: { isWR: boolean; isPB: boolean } | null | undefined;
+  signedIn: boolean;
+  /** points over the best solo practice before this run, 0 when it was not beaten */
+  beatenBy: number;
+  /** no penalties in the number, so the difference is the difference on the screen */
+  clean: boolean;
+  elo: { before: number; after: number } | undefined;
+  returnNote: string;
+  rematchVote: { votes: number; need: number } | null | undefined;
+}
+
+export function revealModel(f: RevealFacts): RevealModel {
+  const seats = (a: Alliance): RevealSeat[] =>
+    f.rosters[a].map((p) => ({ name: p.name, you: f.columns.length > 1 && p.isLocal && f.viewer !== null }));
+  return {
+    columns: f.columns,
+    steps: revealSteps(f.sections, f.finals, f.voided),
+    finals: f.finals,
+    seats: { red: seats('red'), blue: seats('blue') },
+    winner: f.winner,
+    own: f.viewer,
+    brisk: f.brisk,
+  };
+}
+
+export const revealLive = (f: RevealFacts): RevealLive => ({
+  best: f.record ? (f.record.isWR ? 'wr' : f.record.isPB ? 'pb' : null) : f.beatenBy ? 'pb' : null,
+  gain: f.beatenBy && f.clean ? f.beatenBy : null,
+  bestPending: f.record === null && f.signedIn && appChannel() !== 'alpha',
+  rating: f.elo && f.viewer ? { before: f.elo.before, after: f.elo.after } : null,
+});
+
 /** ms: the strike in the results sound */
 export const STRIKE_MS = 1350;
 /** the panels' travel */
 export const SWEEP_MS = 950;
 /** the winner's push, and the two panels of a tie closing */
-export const PUSH_MS = 900;
+export const PUSH_MS = 860;
 /** everything travels to its place on the sheet */
 export const LAND_MS = 720;
 /** under reduced motion: how long the finished card holds between its two fades */
@@ -106,9 +151,9 @@ export function revealTimes(m: RevealModel): RevealTimes {
   const n = m.steps.length;
   if (m.columns.length < 2) {
     // one count, landing on the strike; its lines come up inside it
-    const from = 520;
-    const steps = m.steps.map((_, i) => from + (i * (STRIKE_MS - 240 - from)) / Math.max(1, n - 1));
-    return { steps, countMs: 240, suspense: null, verdict: STRIKE_MS + 330, holdMs: 620 };
+    const from = 460;
+    const steps = m.steps.map((_, i) => from + (i * (STRIKE_MS - 260 - from)) / Math.max(1, n - 1));
+    return { steps, countMs: 240, suspense: null, verdict: STRIKE_MS + 380, holdMs: 600 };
   }
   const first = m.brisk ? 900 : STRIKE_MS;
   const every = m.brisk ? 230 : Math.min(560, Math.max(340, 2100 / Math.max(1, n)));

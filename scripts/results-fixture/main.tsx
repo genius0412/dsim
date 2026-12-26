@@ -12,7 +12,7 @@
  *   &reveal=1  the score reveal plays first (without it the results open on the sheet)
  *   &own=red | blue | none  whose match it was (default red)   &close=1  a two-point match
  *   &beaten=1  a solo run over the device's best   &return=N  the room goes back in N s
- *   &vote=1  the other driver has already asked for a rematch   &late=N  rank and rating land N ms late
+ *   &vote=1  the other driver has already asked for a rematch   &scene=1  a 3D scene is behind it   &late=N  rank and rating land N ms late
  *
  * The scores are chosen to be the WIDEST a board meets: three-digit values on one side and one
  * digit on the other, and BIOBUZZ's longest label ("Bottom NECTAR Bonus"), because those are what
@@ -109,6 +109,7 @@ if (qp.get('close') === '1' && name === 'bbVersus') {
   const red = bbAlliance({ leave: 6, parkAuto: 5, tipPts: 200, cellPts: 6, ownedPts: 20, bottomPts: 15, gardenPts: 1, parkTele: 30, total: 283 });
   hud = { ...hud, score: { ...hud.score, total: 283 }, gameHud: { field: { score: { red, blue: (hud as never as { gameHud: { field: { score: { blue: unknown } } } }).gameHud.field.score.blue } } } } as never;
 }
+if (qp.get('zero') === '1') hud = { ...hud, score: { ...hud.score, total: 0 }, gameHud: { field: { score: { red: bbAlliance({}), blue: bbAlliance({}) } } } } as never;
 // the viewer's side swapped with everything else as it was: the same match, seen as the other alliance's
 const viewer = qp.get('own') ?? 'red';
 if (viewer === 'blue') hud = { ...hud, alliance: 'blue', score: hud.oppScore, oppScore: hud.score };
@@ -199,7 +200,7 @@ const audio = new MatchAudio();
 const show = (waiting: boolean): void =>
   root.render(
     <div className="game-root">
-      <div className="game-viewport" />
+      <div className="game-viewport">{qp.get('scene') === '1' && [0, 1].map((k) => <canvas key={k} hidden />)}</div>
       <button className="fixture-under" onClick={noop} />
     <Results
       hud={hud}

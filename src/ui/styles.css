@@ -2137,6 +2137,7 @@ button {
    reveal fades this and the sheet in as it lands (`ScoreReveal.tsx`). It never moves on its own. */
 .resx-ground {
   position: fixed;
+  z-index: -1; /* a report form is in the flow of the stage and unpositioned */
   inset: 0;
   background: var(--ds-bg);
 }

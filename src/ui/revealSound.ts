@@ -79,16 +79,18 @@ export function soundSuspense(b: RevealBus, ms: number): void {
   src.stop(t + s + 0.05);
 }
 
-export type RevealHit = 'win' | 'loss' | 'tie' | 'pb' | 'wr';
+export type RevealHit = 'solo' | 'win' | 'loss' | 'tie' | 'pb' | 'wr';
 
-/** the verdict, on the frame the winner's colour starts to move */
+/** the verdict, on the frame the winner's panel lands; `solo` is a run's own number landing, under the recording */
 export function soundHit(b: RevealBus, hit: RevealHit): void {
   const boom = hit === 'loss' || hit === 'tie' ? 0.28 : 0.44;
   voices(b, [
     { kind: 'tone', f0: 120, f1: 42, dur: 0.7, vol: boom, at: 0 },
     { kind: 'noise', f0: 700, f1: 160, dur: 0.24, vol: boom * 0.7, at: 0, q: 0.7 },
   ]);
-  if (hit === 'win') {
+  if (hit === 'solo') {
+    chord(b, [C3, G3, C4], 1.1, 0.035, 2000);
+  } else if (hit === 'win') {
     chord(b, [C3, G3, C4, E4, G4], 2.2, 0.05, 3200);
     // the start-of-match figure, G G G C, answered: the lift lands under the wordmark
     note(b, 'triangle', G4, 0.16, 0.2, 0.1, 5000);
