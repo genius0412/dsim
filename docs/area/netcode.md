@@ -486,14 +486,18 @@ The old P2P lockstep/mesh/TURN/Supabase-lobby is DELETED. Full roadmap: `docs/ne
   line saying so. Solo practice, Free Drive, custom rooms and LAN; the ranked queue, staged rooms, record
   rooms and `submitRecord` refuse one. **`isUnrankedSpec` (`src/net/unranked.ts`) is the question "may this
   robot be ranked"**; `isImportedSpec` is only "is it from CAD". Differences from an import:
-  - **Not gated by the importer's channel**: it is open wherever its server says `'sandbox'` (`SANDBOX_CAP`).
+  - **Not gated by the importer's channel**: it is open wherever its server says `'sandbox2'` (`SANDBOX_CAP`).
+    ⚠️ **It was `'sandbox'` until the ranges opened** (2026-12-26): that build clamps a 1200 rpm robot to 600 and steps
+    every sandbox robot by older rules, so nobody advertises the old word now. Such a client is asked to refresh, and an
+    older server is offered the last standard robot.
   - One door, `importAdmission`, carries both: `ImportRoomState.sandbox` is the sandbox half. A room without
     it (an older worker) takes none.
   - The host's setting (`RoomSettings.importedRobots`, shown as "Robots: Any / Standard only") covers both, and a
     Public room starts with it off. The wire name stayed.
   - Its measured numbers (`sandbox.tune`) DO play in a room, where an import's tuning is stripped: they are part
     of the robot every seat is sent.
-  - A replay is format 6 and stays on the device (`replayStaysLocal`). ⚠️ **6 does not mean sandbox**: a
+  - A replay is format 7 (6 before the ranges opened) and stays on the device (`replayStaysLocal`). ⚠️ **6 does not mean
+    sandbox**: a
     STANDARD BIOBUZZ robot an older build would rewrite (`olderBuildRewrites`: a fixed launcher with no set
     wheel, a ramp at one end of two) is stamped 6 too, so that build refuses it instead of playing it wrong.
     Those are ranked, recorded and uploaded as ever, so ask the setups (`replayHasSandbox`), never the stamp.

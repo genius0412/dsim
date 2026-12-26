@@ -6,7 +6,7 @@ import { checkGoalEntry } from './goal';
 import { collideBallRect, collideBallStatic, driveIntent, stepFlightBall } from './physics';
 import { decodeImportLaunchZ, decodeImportTurret } from './importedMech';
 import { flyExitSpeed, flyPlannedSpeed } from './flywheel';
-import { shotPower, shotSpin, solveSpun, turretStopTurn } from './sandbox';
+import { sandboxHoodTravel, shotPower, shotSpin, solveSpun, turretStopTurn } from './sandbox';
 import { fixedAimTurn } from './aimTurn';
 
 /**
@@ -95,7 +95,7 @@ export function decodePlannedShot(r: RobotState, d: number): { speed: number; an
 
 /** `decodePlannedShot` with no spin, for a target `dh` above the muzzle */
 function plannedArc(r: RobotState, dd: number, dh: number, vmax: number): { speed: number; angle: number } {
-  const travel = r.spec.sandbox?.hood;
+  const travel = sandboxHoodTravel(r.spec);
   const hood = r.spec.hoodDeg ?? (travel && travel.min === travel.max ? travel.min : undefined);
   if (r.spec.flywheel) {
     const v = flyPlannedSpeed(r);

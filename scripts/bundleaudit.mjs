@@ -579,7 +579,10 @@ const BASELINE = {
   // none of the importer's measuring code is in `main` (its check sentences exist only in
   // `geometry-*.js`), and `src/net/visualCheck.ts` takes its two mesh-box constants from
   // `robotImport/types.ts`, a types-and-constants module (its only import is `import type`).
-  main: { gzip: 1097.36 * 1000 },
+  // 2026-12-26: 1097.36 -> 1120.62 (+23.26), MEASURED. 21.17 of it was already there (drift inside the
+  // tolerance, not attributed here); +2.09 is the wide sandbox ranges: the typed dial and its slider, the
+  // limits table and the settings merge for a build with the narrow ranges.
+  main: { gzip: 1120.62 * 1000 },
   // `@discord/embedded-app-sdk` behind `watchDiscordParticipants`'s dynamic import —
   // loaded only inside a real Discord Activity embed (`onDiscordHost()` gates the
   // import), so no ordinary player downloads it. MEASURED 2026-09-18.
@@ -601,7 +604,9 @@ const BASELINE = {
   // 2026-10-07: NEW, MEASURED. `paceWorker-*.js` (see the route table): the server-safe sim and
   // Rapier 2D, the replay player and the curve. The same weight as the LAN host's sim, and like it
   // fetched only by somebody who uses it: a player with a pace on whose curve is not yet stored.
-  paceWorker: { gzip: 725.11 * 1000 },
+  // 2026-12-26: 725.11 -> 739.65 (+14.54), MEASURED: 13.38 of drift already there, +1.16 the wide sandbox
+  // ranges in the sim it carries.
+  paceWorker: { gzip: 739.65 * 1000 },
   // 2026-10-04: 1125.06 -> 1147.60 (+22.54), MEASURED. 22.26 of it was already on alpha
   // (e5c3f6a8 builds 1147.32, 0.24 under the tolerance edge); the side-roller import fix
   // (`SIM_PATCH` 6: `bbImportClipReach`, the patch flag threaded through the 3D compound) is the

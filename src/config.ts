@@ -351,7 +351,15 @@ export const SIM_VERSION = 7;
  *      NECTAR mouth clears a NECTAR standing on the ramp (`mouthSlotZ`).
  *      An imported robot keeps its own reach. 2026-12-26, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 19).
+ *  19  A SANDBOX robot, in every game (`beforePatch19`, `src/sim/sandbox.ts`). A counter-roller whose player set
+ *      no hood travel has one of its own, 45 to 70 degrees (`SANDBOX_FLAT_HOOD`), where it had its game's
+ *      whole hood. Its chassis may turn past 12 rad/s and its setpoint wheel throw past 450 in/s. Its shove is
+ *      bounded (`SANDBOX_SHOVE`) and the 2D contact is stiffer when it outweighs what it pushes many times over
+ *      (`SANDBOX_CONTACT`), which an 8 against 42 lb match could already reach. The dials' wider ranges are
+ *      not gated: no older replay holds a value outside the old ones. A standard or imported robot steps
+ *      bit-identically. 2026-12-26, `alpha`.
+ *
+ *  LEDGER NOTES (comment only; the next patch is 20).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -367,7 +375,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 18;
+export const SIM_PATCH = 19;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */
@@ -2083,9 +2091,11 @@ export interface IntakeMouth {
   clumpInterval: number;
   dual: boolean;
 }
-export function intakeMouth(spec: { intake: keyof typeof INTAKE_PRESETS; width: number }): IntakeMouth {
+export function intakeMouth(spec: { intake: keyof typeof INTAKE_PRESETS; width: number; sandbox?: unknown }): IntakeMouth {
   const m = INTAKE_PRESETS[spec.intake].mouth;
-  return spec.intake === 'vector' ? { ...m, mouthHalf: spec.width / 2 } : m;
+  const half = spec.width / 2;
+  // a mouth is never wider than the frame it is on: only a sandbox robot can be narrower than its funnel
+  return spec.intake === 'vector' || (spec.sandbox && half < m.mouthHalf) ? { ...m, mouthHalf: half } : m;
 }
 
 /** forward speed above which a FLAT (vector) intake driven into a CLUMP scatters

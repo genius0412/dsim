@@ -12,14 +12,25 @@
  * Imports nothing, for the reason `imported.ts` does not.
  */
 
-/** client and server capability: this build plays sandbox robots. A HARD gate, like `'robotImport'`. */
-export const SANDBOX_CAP = 'sandbox';
+/**
+ * Client and server capability: this build plays sandbox robots. A HARD gate, like `'robotImport'`.
+ *
+ * ⚠️ `'sandbox2'` SINCE THE RANGES WERE OPENED (2026-12-26, `src/sim/sandboxLimits.ts`). `'sandbox'` is
+ * what the builds before said, and their coercer puts a 1200-rpm robot at 600 and steps every sandbox
+ * robot by older rules, so one in a room with this build predicts a different robot. The old word is
+ * advertised by nobody now: such a client is asked to refresh, and an older server is not offered one.
+ */
+export const SANDBOX_CAP = 'sandbox2';
 
 /** a replay container that holds a sandbox robot is stamped with this and no other, so a build that
- *  cannot play one refuses it as `'future'` rather than re-simulating the wrong robot. So is one that
- *  holds a STANDARD robot such a build would rewrite (`olderBuildRewrites`, `src/sim/standard.ts`), so
- *  the stamp alone does not say there is a sandbox robot in it: `replayHasSandbox` asks the setups. */
-export const REPLAY_FORMAT_SANDBOX = 6;
+ *  cannot play one refuses it as `'future'` rather than re-simulating the wrong robot. It was 6 before
+ *  the ranges were opened, and a build that reads only 6 would clamp this one's numbers. */
+export const REPLAY_FORMAT_SANDBOX = 7;
+
+/** ...and one that holds a STANDARD robot a build from before sandbox robots would rewrite
+ *  (`olderBuildRewrites`, `src/sim/standard.ts`). Sandbox replays recorded before 7 are 6 as well, so a
+ *  stamp never says there is a sandbox robot in it: `replayHasSandbox` asks the setups. */
+export const REPLAY_FORMAT_REWRITES = 6;
 
 /** does this spec (anything shaped like one, typically straight off the wire) carry sandbox settings? */
 export function isSandboxSpec(spec: unknown): boolean {
@@ -42,7 +53,7 @@ export function setupsHaveSandbox(setups: readonly { spec?: unknown }[] | null |
 }
 
 /** does this replay container (raw or sanitised) hold a sandbox robot? By its setups and never its stamp:
- *  a ranked, record or practice replay of a standard robot can be stamped `REPLAY_FORMAT_SANDBOX` too */
+ *  a ranked, record or practice replay of a standard robot shares a stamp with an older sandbox one */
 export function replayHasSandbox(replay: unknown): boolean {
   if (typeof replay !== 'object' || replay === null) return false;
   const { setups } = replay as { setups?: unknown };
