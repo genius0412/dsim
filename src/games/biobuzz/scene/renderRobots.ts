@@ -4,6 +4,7 @@ import type { Alliance, ImportedRobot, RobotSpec, RobotState, World } from '../.
 import { chassisFill, COLORS, INTAKE_RAIL_T, WHEEL_CORNERS } from '../../../config';
 import { type IntakeMemo, flowerPlacedCount, newIntakeMemo, readIntakeDir } from './renderIntakeDir';
 import { type WheelMount, wheelRollSpeed } from './renderWheelRoll';
+import { GRIPFORCE, HOGBACK, hogbackCore, hogbackTyre, mecanumMetal, mecanumRollers, OMNI96, omniBody, omniRollers, WHEEL_RUBBER } from './renderWheels';
 import { accentFill, clampCosmetics, type PlateFont } from '../../../cosmetics';
 import { PLATE_FONTS, loadPlateFont, plateFontOf, plateFontReady } from '../../../plateFonts';
 import { PLATE_FONT_METRICS, plateInkOf, plateTextLayout, type PlateInk } from '../../../plateLayout';
@@ -291,8 +292,7 @@ const BB_PLATE_H = BB_DECK_Z;
  * built group is exactly `spec.length × spec.width`. */
 const BB_PLATE_T = 0.22;
 /** ⚠️ THE WHEEL CHANNEL'S OWN DIMENSIONS (`BB_WHEEL_R`, `BB_WHEEL_W`, `BB_PLATE_GAP`) ARE NOT
- *  DECLARED HERE ANY MORE. They are the goBILDA 104 mm mecanum's radius and width, so they are
- *  declared with the part they come from — see `BB_WHEEL_PARTS` below. They used to be a typed
+ *  DECLARED HERE ANY MORE. They are declared with the wheels, see `BB_WHEEL_PARTS` below. They used to be a typed
  *  "4-in wheel, the FTC default", which was neither the wheel the owner asked for nor the 104 mm
  *  `C.WHEEL_DIAMETER_MM` the sim's own top speed is derived from. */
 /** square section of the cross members, the belly pan and the tower uprights. */
@@ -344,7 +344,7 @@ function boxAt(sx: number, sy: number, sz: number, x: number, y: number, z: numb
 /** a box with every edge broken by a 45° flat (`brokenBox`, High's), or with `c <= 0` (Low) the plain one */
 function chamferBox(sx: number, sy: number, sz: number, c: number): THREE.BufferGeometry {
   if (!(c > 0)) return new THREE.BoxGeometry(sx, sy, sz);
-  return BAY!.brokenBox(sx, sy, sz, c);
+  return KIT!.brokenBox(sx, sy, sz, c);
 }
 /** `chamferBox`, pre-placed — `boxAt`'s twin */
 function chamferBoxAt(sx: number, sy: number, sz: number, x: number, y: number, z: number, c: number): THREE.BufferGeometry {
@@ -388,7 +388,7 @@ export function plainRing(rIn: number, rOut: number, h: number, seg: number): TH
 }
 /** a bored ring with its top edges broken (`brokenRing`): High only */
 function chamferRing(rIn: number, rOut: number, h: number, c: number, seg: number): THREE.BufferGeometry {
-  return BAY!.brokenRing(rIn, rOut, h, c, seg);
+  return KIT!.brokenRing(rIn, rOut, h, c, seg);
 }
 
 /**
@@ -489,8 +489,8 @@ function framePart(key: string, build: () => THREE.BufferGeometry[]): THREE.Buff
  *
  * So every drive wheel is MODELLED from the manufacturer's published dimensions instead, and it
  * is modelled at BOTH detail levels: the SHAPE never changes with the graphics preset, only the
- * tessellation does (`BbWheelDetail`, `WHEEL_LOD`). Low still gets eleven real barrel rollers on
- * real 45° axles — just five-sided ones. A tier has never been a reason to lie about the machine.
+ * tessellation does (`BbWheelDetail`). Low still gets eleven real barrel rollers on
+ * real 45° axles, just six-sided ones. A tier has never been a reason to lie about the machine.
  *
  * ── WHAT EACH DRIVETRAIN CARRIES, AND WHY ──────────────────────────────────────────────────
  *   MECANUM / BUTTERFLY's corner set — goBILDA 104 mm GripForce Mecanum, handed per corner.
@@ -508,8 +508,8 @@ function framePart(key: string, build: () => THREE.BufferGeometry[]): THREE.Buff
 const MM = 1 / 25.4;
 
 /**
- * ONE WHEEL AS THE CATALOGUE SELLS IT. Every field is either PUBLISHED (cited at the constant
- * that fills it) or DERIVED from published ones; nothing is styled. `rollers: 0` is a plain
+ * ONE WHEEL AS THE CATALOGUE SELLS IT. Every field is MEASURED off goBILDA's STEP file for the part
+ * (`renderWheels.ts` holds the millimetres and draws them); nothing is styled. `rollers: 0` is a plain
  * traction tyre, which is the absence of the whole roller mechanism rather than a variant of it.
  */
 interface BbWheelPart {
@@ -525,116 +525,45 @@ interface BbWheelPart {
   /** the roller's radius at its waist, and its length along its own axis. */
   rollerR: number;
   rollerL: number;
-  /** side/core plate thickness and outer radius. */
-  plateT: number;
-  plateR: number;
 }
 
 // ── goBILDA 104 mm GripForce Mecanum Wheel, SKU 3625-0202-0104 ───────────────────────────────
-// PUBLISHED (gobilda.com product page): "Ø104mm"; "The 11 rollers deliver an incredibly smooth
-// ride while minimizing wheel width"; "40A Durometer Silicone Rubber Rollers"; "steel side
-// plates"; "236g Each"; sold as a four-wheel SET (two left-slant, two right-slant).
-// The 45° roller axis is not spelled out by goBILDA and does not need to be: it is the definition
-// of a mecanum wheel, and AndyMark states it for the equivalent part ("Angle: 45 degrees
-// (standard for mecanum design)").
-const BB_MEC_R = (104 * MM) / 2;
-/** rollers per wheel — PUBLISHED, the one roller count in this file that is not a choice. */
-const BB_MEC_ROLLERS = 11;
-/** steel, so THIN. APPROX: goBILDA publishes no plate thickness; 1.5 mm is ordinary sheet. */
-const BB_MEC_PLATE_T = 1.5 * MM;
-/**
- * the roller's waist radius. ⚠️ APPROX, but BOUNDED, not picked: eleven parallel 45° rollers on a
- * Ø104 rim sit `2ρ·sin(π/11)·cos45°` apart measured PERPENDICULAR to their own axes, so anything
- * at or past half of that makes the neighbours interpenetrate — the ceiling is 0.346 in and this
- * is 0.31, which leaves the 0.07-in daylight a real wheel has. `mecanumChecks` re-derives it.
- */
-const BB_MEC_ROLLER_R = 0.31;
-/**
- * ⚠️ **goBILDA PUBLISHES NO WIDTH FOR THIS WHEEL, AND 48 mm IS DERIVED RATHER THAN GUESSED.** A
- * mecanum's rollers have to OVERLAP in azimuth or the wheel drops into a gap between them once a
- * revolution; each roller covers `rollerL·sin45°` of circumference against a pitch of `2πρ/11`,
- * and the width is what sets `rollerL`. 48 mm puts that overlap at 1.68×, which is the ordinary
- * figure for a mecanum of this size — 37 mm would be the bare minimum (overlap exactly 1.0) and
- * is visibly too narrow. APPROX, and flagged as such wherever it is used.
- */
-const BB_MEC_W = 48 * MM;
 const BB_MECANUM: BbWheelPart = {
-  r: BB_MEC_R,
-  w: BB_MEC_W,
-  rollers: BB_MEC_ROLLERS,
+  r: GRIPFORCE.r * MM,
+  w: GRIPFORCE.w * MM,
+  rollers: GRIPFORCE.rollers,
   rows: 1,
   rollerAngle: Math.PI / 4,
-  rollerR: BB_MEC_ROLLER_R,
-  // the roller spans the clear width between the two plates, at 45°, so its AXIAL extent is
-  // exactly that clear width — which is what makes a mecanum's tread continuous across its face
-  rollerL: (BB_MEC_W - 2 * BB_MEC_PLATE_T - 0.1) * Math.SQRT2,
-  plateT: BB_MEC_PLATE_T,
-  // the plates carry the roller axles, so they reach a little past the roller centre-line and
-  // stop well inside the rolling radius — the rollers are what touches the mat, not the steel
-  plateR: BB_MEC_R - BB_MEC_ROLLER_R * 0.65,
+  rollerR: GRIPFORCE.rollerR * MM,
+  rollerL: GRIPFORCE.rollerL * MM,
 };
 
 // ── goBILDA 96 mm Omni Wheel, SKU 3624-0014-0096 ─────────────────────────────────────────────
-// PUBLISHED (gobilda.com product page): Ø96 mm; 50A rollers; "The core of the wheel is offset 8mm
-// on one side and 12mm on the other"; 14 mm centre thru-hole plus eight 16 mm-pattern and eight
-// 32 mm-pattern thru-holes; 119 g.
-// ⚠️ **96 mm IS THE LARGEST OMNI goBILDA SELLS** — the catalogue is 32 / 48 / 72 / 96 mm, and
-// there is no 104. So an X-drive does NOT ride on the mecanum's rolling radius and must not be
-// drawn as if it did: it is 0.157 in smaller in the radius, which is the real trade a team makes.
-// The 48 mm is goBILDA's own odometry-pod wheel and the 32 mm is smaller still; 72 mm would fit
-// but throws away rolling radius for nothing on a drivetrain this size.
-const BB_OMNI_R = (96 * MM) / 2;
-/** ⚠️ APPROX — goBILDA publishes no roller count. Nine per row is what the tiling asks for: an
- *  omni's rollers lie END TO END around the rim (their axes ARE the tangent), so the pitch
- *  `2ρ·sin(π/9)` = 1.16 in is the roller length, which at a 0.20-in waist is the stubby barrel
- *  the part actually has. Two rows staggered half a pitch is PUBLISHED, in the offset core. */
-const BB_OMNI_ROLLERS = 9;
-const BB_OMNI_ROLLER_R = 0.2;
-const BB_OMNI_PLATE_T = 0.09;
-/** DERIVED, not typed: the two rows sit either side of the core plate and an omni roller's extent
- *  along the AXLE is just its own diameter (its length runs tangentially), so the wheel is exactly
- *  `plate + 4·rollerR` wide — 22.5 mm, which is what a 96 mm omni measures. */
-const BB_OMNI_W = BB_OMNI_PLATE_T + 4 * BB_OMNI_ROLLER_R;
+// ⚠️ **96 mm IS THE LARGEST 50A OMNI goBILDA SELLS** (32 / 48 / 72 / 96), so an X-drive does NOT ride on the
+// mecanum's rolling radius and must not be drawn as if it did: it is 0.157 in smaller in the radius,
+// which is the real trade a team makes.
 const BB_OMNI: BbWheelPart = {
-  r: BB_OMNI_R,
-  w: BB_OMNI_W,
-  rollers: BB_OMNI_ROLLERS,
+  r: OMNI96.r * MM,
+  w: OMNI96.w * MM,
+  rollers: OMNI96.rollers,
   rows: 2,
   rollerAngle: Math.PI / 2,
-  rollerR: BB_OMNI_ROLLER_R,
-  rollerL: 2 * (BB_OMNI_R - BB_OMNI_ROLLER_R) * Math.sin(Math.PI / BB_OMNI_ROLLERS) * 0.92,
-  plateT: BB_OMNI_PLATE_T,
-  plateR: BB_OMNI_R - BB_OMNI_ROLLER_R + 0.1,
+  rollerR: OMNI96.rollerR * MM,
+  rollerL: OMNI96.rollerL * MM,
 };
 
 // ── goBILDA Hogback Traction Wheels, SKUs 3626-0014-0096 and 3626-0014-0072 ──────────────────
-// PUBLISHED (gobilda.com product pages): Ø96 mm / 82 g and Ø72 mm / 55 g, both 50A, both
-// "Plastic Core with Rubber Tread" with a bonded silicone tread and a "slight tread crown".
-// ⚠️ APPROX: no width is published for either. 32 mm and 28 mm are ordinary for the size, and the
-// CROWN is published, so the tyre is a lathe with a crowned profile rather than a cylinder.
-const BB_TRACTION_R = (96 * MM) / 2;
-const BB_TRACTION_W = 32 * MM;
-const BB_POD_TRACTION_R = (72 * MM) / 2;
-const BB_POD_TRACTION_W = 28 * MM;
-/** how far the crown stands proud of the tyre's own shoulders (in). PUBLISHED as "slight". */
-const BB_TREAD_CROWN = 0.05;
-function tractionPart(r: number, w: number): BbWheelPart {
-  return {
-    r,
-    w,
-    rollers: 0,
-    rows: 0,
-    rollerAngle: 0,
-    rollerR: 0,
-    rollerL: 0,
-    // the plastic CORE, which on a Hogback is most of the wheel and shows on both faces; the
-    // rubber is a bonded band round it
-    plateT: w,
-    plateR: r * 0.7,
-  };
-}
-const BB_TRACTION = tractionPart(BB_TRACTION_R, BB_TRACTION_W);
-const BB_POD_TRACTION = tractionPart(BB_POD_TRACTION_R, BB_POD_TRACTION_W);
+const hogback = (size: keyof typeof HOGBACK): BbWheelPart => ({
+  r: HOGBACK[size].r * MM,
+  w: HOGBACK[size].w * MM,
+  rollers: 0,
+  rows: 0,
+  rollerAngle: 0,
+  rollerR: 0,
+  rollerL: 0,
+});
+const BB_TRACTION = hogback(96);
+const BB_POD_TRACTION = hogback(72);
 
 export type BbWheelKind = 'mecanum' | 'omni' | 'traction' | 'podTraction';
 export const BB_WHEEL_PARTS: Record<BbWheelKind, BbWheelPart> = {
@@ -645,17 +574,17 @@ export const BB_WHEEL_PARTS: Record<BbWheelKind, BbWheelPart> = {
 };
 
 /**
- * THE WHEEL CHANNEL — sized by the WIDEST wheel any drivetrain puts in it, which is the mecanum.
+ * THE WHEEL CHANNEL, one pocket for every drivetrain's wheel: 48 mm and 0.4 in of clearance. The widest
+ * wheel in it, the mecanum, is 38 mm (it was drawn at 48 until 2026-12-26, and the frame was cut for that).
  *
  * ⚠️ **THERE IS NO `BB_WHEEL_R` ANY MORE, AND ITS ABSENCE IS THE POINT.** A single "the wheel
  * radius" was what let a tank, an X-drive and a swerve pod all be drawn at the mecanum's size;
  * every drivetrain reads its own part out of `BB_WHEEL_PARTS` now, through `wheelKindOf`. What
  * legitimately IS one number is the CHANNEL's width — `BB_PLATE_GAP`, `endWheelSpanY`, the corner
- * end plates — because that is one pocket cut for the biggest thing that goes in it, so a tank's
- * narrower 96 mm Hogback simply has room to spare. Sizing the pocket per drivetrain would make a
- * frame that changes shape when the picker moves, for no gain a camera can see.
+ * end plates — because that is one pocket, so a tank's 24 mm Hogback simply has
+ * room to spare. Sizing the pocket per drivetrain would make a frame that changes shape when the picker moves, for no gain a camera can see.
  */
-const BB_WHEEL_W = BB_MECANUM.w;
+const BB_WHEEL_W = 48 * MM;
 /** clear gap between the inner and outer plate: the wheel lives in it, protected. */
 const BB_PLATE_GAP = BB_WHEEL_W + 0.4;
 
@@ -666,7 +595,7 @@ const BB_PLATE_GAP = BB_WHEEL_W + 0.4;
  * detail listed at `ROBOT_LOD` below.
  *
  * Two levels, because the honest question a wheel asks the GPU is "how many sides does a barrel
- * get", and a third answer between five and eight buys nothing measurable. What a level may NOT
+ * get", and a third answer between six and seven buys nothing. What a level may NOT
  * change is the roller COUNT, the roller ANGLE or the handedness — those are the machine, and a
  * player on Low is looking at the same robot as a player on Ultra.
  */
@@ -702,21 +631,6 @@ export function bbWantsKit(settings: Pick<GraphicsSettings, 'meshDetail'>, tier:
   return ROBOT_LOD[bbWheelDetail(settings, tier)].kit;
 }
 
-const WHEEL_LOD: Record<BbWheelDetail, {
-  /** sides of a roller barrel, and profile samples along it. */
-  rollerSeg: number;
-  rollerPts: number;
-  /** sides of a plate / tyre lathe, and profile samples across a crowned tyre. */
-  plateSeg: number;
-  tyrePts: number;
-  /** lightening holes in a side plate (0 = a plain disc), and axial tread bars on a tyre. */
-  holes: number;
-  ribs: number;
-}> = {
-  low: { rollerSeg: 5, rollerPts: 3, plateSeg: 12, tyrePts: 2, holes: 0, ribs: 0 },
-  high: { rollerSeg: 7, rollerPts: 5, plateSeg: 20, tyrePts: 3, holes: 6, ribs: 16 },
-};
-
 /**
  * THE SAME LEVEL, READ BY THE CHASSIS AND THE MECHANISMS. `detail` is already in `sync`'s rebuild
  * key and the preview's; the lazy chunk landing (`|kit`, `onKitReady`) is keyed beside it, so a High
@@ -747,152 +661,14 @@ export function roundSeg(detail: BbWheelDetail, low: number, high: number): numb
 }
 
 /**
- * THE BARREL PROFILE OF ONE ROLLER — DERIVED, NOT STYLED.
- *
- * A mecanum or omni roller is neither a cylinder nor an ellipse: its surface has to lie ON the
- * WHEEL's own outer cylinder, or the wheel thumps once per roller. Put the roller's axis `ρ` from
- * the wheel axle and tilt it `α` off it; a point `s` along the roller then sits
- * `hypot(ρ, s·sin α)` from the axle, so the roller's radius there must be `R − hypot(ρ, s·sin α)`.
- * At the waist that is exactly `rollerR` by construction; at the ends it tapers, and by how much
- * is the wheel's arithmetic rather than a taste call. It is also why an omni roller (α = 90°) is
- * the stubbier, more sharply waisted barrel of the two — the taper runs at full rate.
- *
- * The two `0.02` end points are the flat caps: a `LatheGeometry` whose profile does not reach the
- * axis is an open tube, and an open tube's back faces show through the wheel from the far side.
- */
-function barrelProfile(part: BbWheelPart, pts: number): THREE.Vector2[] {
-  const rho = part.r - part.rollerR;
-  const sinA = Math.sin(part.rollerAngle);
-  const out: THREE.Vector2[] = [new THREE.Vector2(0.02, -part.rollerL / 2)];
-  for (let i = 0; i <= pts; i++) {
-    const s = -part.rollerL / 2 + (part.rollerL * i) / pts;
-    out.push(new THREE.Vector2(Math.max(0.03, part.r - Math.hypot(rho, s * sinA)), s));
-  }
-  out.push(new THREE.Vector2(0.02, part.rollerL / 2));
-  return out;
-}
-
-/**
- * EVERY ROLLER ON ONE WHEEL, placed in the wheel's own frame (axle = local +y, the convention
- * `CylinderGeometry` already uses here so a wheel needs no rotation to face outward).
- *
- * ⚠️ **`hand` IS THE WHOLE OF MECANUM HANDEDNESS, AND THE SIGN IS THE ONE THING TO GET RIGHT.**
- * A roller's axis is `cos α·ŷ − hand·sin α·t̂` — the axle direction, leaned into the circumference
- * one way or the other. The azimuths are phased so a roller sits exactly at TOP DEAD CENTRE,
- * which is both the only roller a top-down camera can see and what `mecanumChecks` measures: at
- * the top, `t̂ = −x̂`, so `hand = +1` points that roller along `(+1, +1)` in the chassis plane —
- * forward-and-left, i.e. a LEFT-slant wheel, which goes at the FRONT-LEFT and REAR-RIGHT corners
- * (AndyMark, on the equivalent part: "right wheels at the FRONT RIGHT and the REAR LEFT position,
- * while the 'left' wheel would be in the FRONT LEFT and REAR RIGHT"; REV: "Following diagonal
- * lines created from the angle of the rollers should form an 'X' … viewed from above").
- * `buildWheels` picks it with `x * sy >= 0 ? 1 : -1`, which is the SAME expression the 2D sprite
- * hatches its rollers by — so the two views cannot disagree about which wheel is which.
- */
-function rollerGeometries(part: BbWheelPart, detail: BbWheelDetail, hand: 1 | -1): THREE.BufferGeometry[] {
-  const lod = WHEEL_LOD[detail];
-  const rho = part.r - part.rollerR;
-  const cosA = Math.cos(part.rollerAngle);
-  const sinA = Math.sin(part.rollerAngle);
-  const profile = barrelProfile(part, lod.rollerPts);
-  const out: THREE.BufferGeometry[] = [];
-  // the rows sit either side of the core plate; ONE row sits on it
-  const rowYs = part.rows > 1 ? [-(part.plateT / 2 + part.rollerR), part.plateT / 2 + part.rollerR] : [0];
-  for (let row = 0; row < rowYs.length; row++) {
-    // ⚠️ THE SECOND ROW IS STAGGERED HALF A PITCH, which is the entire point of a two-row omni:
-    // one row's rollers cover the gaps the other leaves, so the wheel never rolls off the end of
-    // a roller onto nothing. Drawing both rows in phase is a wheel with a flat spot.
-    const phase = Math.PI / 2 + (row * Math.PI) / part.rollers;
-    for (let i = 0; i < part.rollers; i++) {
-      const theta = phase + (i * Math.PI * 2) / part.rollers;
-      const rx = Math.cos(theta);
-      const rz = Math.sin(theta);
-      // radial, and the tangent it leans into
-      const rad = new THREE.Vector3(rx, 0, rz);
-      const tan = new THREE.Vector3(-rz, 0, rx);
-      const axis = new THREE.Vector3(0, cosA, 0).addScaledVector(tan, -hand * sinA).normalize();
-      const third = new THREE.Vector3().crossVectors(rad, axis);
-      const g = new THREE.LatheGeometry(profile, lod.rollerSeg);
-      g.applyMatrix4(
-        new THREE.Matrix4()
-          .makeBasis(rad, axis, third)
-          .setPosition(rx * rho, rowYs[row], rz * rho),
-      );
-      out.push(g);
-    }
-  }
-  return out;
-}
-
-/**
- * THE SIDE (or CORE) PLATES — a disc with the hub pattern in it, lying in the wheel's x–z plane.
- *
- * The bore set is goBILDA's own, PUBLISHED for these wheels: a 14 mm centre thru-hole and eight
- * more on the 32 mm pattern. (The 16 mm pattern is published too and is NOT drawn: at 8 mm from
- * the axis its holes overlap the 14 mm bore itself, so at this scale it is a smudge rather than a
- * pattern.) At `low` the holes go and the plate is a plain disc — a hole you cannot resolve is
- * triangles spent on nothing.
- */
-function plateGeometries(part: BbWheelPart, detail: BbWheelDetail): THREE.BufferGeometry[] {
-  const lod = WHEEL_LOD[detail];
-  // ⚠️ `rows === 1` IS THE ONLY TWO-PLATE CASE. A mecanum's rollers hang BETWEEN two side plates;
-  // an omni's two rows sit either side of ONE core, and a traction wheel's core IS the wheel. The
-  // first cut keyed on `rows > 1` and gave traction two plates at the same y, one inside the other.
-  const ys = part.rows === 1 ? [-(part.w / 2 - part.plateT / 2), part.w / 2 - part.plateT / 2] : [0];
-  const out: THREE.BufferGeometry[] = [];
-  for (const y of ys) {
-    const g = lod.holes > 0 ? BAY!.wheelPlate(part.plateR, part.plateT, lod.holes) : new THREE.CylinderGeometry(part.plateR, part.plateR, part.plateT, lod.plateSeg);
-    g.translate(0, y, 0);
-    out.push(g);
-  }
-  return out;
-}
-
-/**
- * A TRACTION TYRE — a bonded rubber band on its plastic core, with the published CROWN.
- *
- * The band is a closed lathe section (inner face at the core's own radius, out to a crowned
- * outer face and back), not a cylinder: a cylinder's square shoulders are the reason the old
- * wheel read as a hockey puck. The tread is AXIAL bars — `ribs` of them, running across the roll
- * direction, which is what a traction tread does and the only pattern that may ever appear here.
- * ⚠️ NOTHING ON THIS WHEEL IS SLANTED, at any tier. A slant on a traction wheel is a picture of a
- * mecanum, which is the bug this whole block exists to end.
- */
-function tyreGeometries(part: BbWheelPart, detail: BbWheelDetail): THREE.BufferGeometry[] {
-  const lod = WHEEL_LOD[detail];
-  const hw = part.w / 2;
-  const ri = part.plateR;
-  const pts: THREE.Vector2[] = [new THREE.Vector2(ri, -hw)];
-  for (let i = 0; i <= lod.tyrePts; i++) {
-    const t = -1 + (2 * i) / lod.tyrePts;
-    pts.push(new THREE.Vector2(part.r - BB_TREAD_CROWN * t * t, t * hw));
-  }
-  pts.push(new THREE.Vector2(ri, hw), new THREE.Vector2(ri, -hw));
-  const out: THREE.BufferGeometry[] = [new THREE.LatheGeometry(pts, lod.plateSeg)];
-  for (let i = 0; i < lod.ribs; i++) {
-    const a = (i * Math.PI * 2) / lod.ribs;
-    const bar = new THREE.BoxGeometry(0.09, part.w * 0.84, 0.15);
-    // ⚠️ SET IN FAR ENOUGH THAT NO CORNER OF THE BAR CROSSES THE PUBLISHED DIAMETER. A bar centred
-    // at `r − 0.035` puts its outer face at `r + 0.010`: 0.011 in proud of the tyre, which the
-    // "stays inside its own published diameter" and "nothing is below the floor" checks both
-    // caught — the same 0.011 in, once as an oversized wheel and once as a wheel dug into the mat.
-    bar.translate(part.r - 0.06, 0, 0);
-    bar.rotateY(-a);
-    out.push(bar);
-  }
-  return out;
-}
-
-/**
  * ONE DRIVE WHEEL, as a `THREE.Group` so the whole assembly takes one `rotation.y` and the
  * rollers sweep WITH it — which is the other half of getting handedness right, and something a
  * painted texture could never do at all.
  *
- * Two meshes, because a steel plate and a silicone roller are two materials and the contrast
- * between them is most of what makes the part legible; both geometries come from `framePart`, so
- * every wheel of a kind on every robot on the field shares the same two buffers. `accent` tints
- * the RUBBER (the roller barrels, the tyre band) and leaves the metal alone — the same split the
- * 2D sprite makes, and `tint3d(TREAD, TREAD, x) === TREAD` keeps the default a byte-for-byte
- * no-op for callers that predate cosmetics.
+ * Two meshes, because the plates and the rubber are two materials; both geometries come
+ * from `renderWheels.ts` through `framePart`, so every wheel of a kind on every robot on the field shares the same two buffers. `accent` tints
+ * the RUBBER (the roller barrels, the tyre band) and leaves the rest alone, the same split the
+ * 2D sprite makes.
  */
 export function buildDriveWheel(
   kind: BbWheelKind,
@@ -900,7 +676,6 @@ export function buildDriveWheel(
   accent: string = TREAD,
   hand: 1 | -1 = 1,
 ): THREE.Group {
-  const part = BB_WHEEL_PARTS[kind];
   const g = new THREE.Group();
   /**
    * ⚠️ `ZYX`, AND AN X-DRIVE IS WHY. A `THREE.Euler` defaults to `XYZ`, i.e. `R = Rx·Ry·Rz`, so
@@ -911,36 +686,28 @@ export function buildDriveWheel(
    * (`bb-turret-head` / `bb-turret-pitch`), which this repo has already paid for once.
    */
   g.rotation.order = 'ZYX';
-  const rubber = solidMat(tint3d(TREAD, accent, 0.45), 0.95, 0);
-  // goBILDA's own word for this wheel's plates is "steel", so they are rougher and far more
-  // metallic than the extruded-aluminium tone the frame uses
-  const steel = solidMat(ALU, 0.35, 0.7);
-  if (part.rollers > 0) {
-    const rollers = framePart(`wheel:${kind}:rollers:${detail}:${hand}`, () => rollerGeometries(part, detail, hand));
-    const plates = framePart(`wheel:${kind}:plates:${detail}`, () => plateGeometries(part, detail));
-    const rm = cast(new THREE.Mesh(rollers, rubber), 'rubber');
-    rm.name = 'bb-wheel-rollers';
-    g.add(rm);
-    // the mecanum's plates are steel; an omni's are its plastic HUB (goBILDA: "plastic hub")
-    const pm = cast(new THREE.Mesh(plates, steel), kind === 'mecanum' ? 'steel' : 'nylon');
-    // ⚠️ NAMED, AND NOT FOR THIS FILE'S BENEFIT. `podChecks` (RENDER lane) picks the swerve fork
-    // out of a pod by "the first mesh with no name", which was true while the pod's only other
-    // meshes were the named tyre and hub. A wheel that adds an anonymous mesh of its own would
-    // silently become "the fork" and the whole silhouette measurement would move to it.
-    pm.name = 'bb-wheel-plates';
-    g.add(pm);
-  } else {
-    const tyre = framePart(`wheel:${kind}:tyre:${detail}`, () => tyreGeometries(part, detail));
-    const core = framePart(`wheel:${kind}:core:${detail}`, () => plateGeometries(part, detail));
-    const tm = cast(new THREE.Mesh(tyre, rubber), 'rubber');
-    tm.name = 'bb-wheel-tread';
-    g.add(tm);
-    // the Hogback's core is goBILDA's "Plastic Core", not steel: it shares the plates' standard
-    // material (a colour, which is all standard mode draws), and its FINISH says what it is
-    const cm = cast(new THREE.Mesh(core, steel), 'nylon');
-    cm.name = 'bb-wheel-core';
-    g.add(cm);
-  }
+  const hi = detail === 'high';
+  const roller = kind === 'mecanum' || kind === 'omni';
+  // with no accent the rubber is its own near-black
+  const rubber = solidMat(accent === TREAD ? WHEEL_RUBBER : tint3d(WHEEL_RUBBER, accent, 0.45), 0.85, 0);
+  // the GripForce has a hand, so it is built twice; the rest are the same wheel on every corner
+  const tread = framePart(`wheel:${kind}:tread:${detail}:${kind === 'mecanum' ? hand : 0}`, () => [
+    kind === 'mecanum' ? mecanumRollers(hi, hand) : kind === 'omni' ? omniRollers(hi) : hogbackTyre(kind === 'traction' ? 96 : 72, hi),
+  ]);
+  const body = framePart(`wheel:${kind}:body:${detail}:${kind === 'mecanum' ? hand : 0}`, () => [
+    kind === 'mecanum' ? mecanumMetal(hi, hand) : kind === 'omni' ? omniBody(hi) : hogbackCore(kind === 'traction' ? 96 : 72, hi),
+  ]);
+  const tm = cast(new THREE.Mesh(tread, rubber), 'rubber');
+  tm.name = roller ? 'bb-wheel-rollers' : 'bb-wheel-tread';
+  // yellow powder coat over the GripForce's steel, with its hub and pins painted into the same mesh;
+  // the other wheels' bodies are black plastic
+  const bm = cast(new THREE.Mesh(body, mixMat()), kind === 'mecanum' ? 'fill' : 'nylon');
+  // ⚠️ NAMED, AND NOT FOR THIS FILE'S BENEFIT. `podChecks` (RENDER lane) picks the swerve fork
+  // out of a pod by "the first mesh with no name", which was true while the pod's only other
+  // meshes were the named tyre and hub. A wheel that adds an anonymous mesh of its own would
+  // silently become "the fork" and the whole silhouette measurement would move to it.
+  bm.name = roller ? 'bb-wheel-plates' : 'bb-wheel-core';
+  g.add(tm, bm);
   return g;
 }
 
@@ -1282,8 +1049,8 @@ export interface BbSpinWheel {
  *  • TANK — six goBILDA 96 mm Hogback traction wheels, three a side, crowned rubber on a
  *    plastic core with AXIAL tread bars. Nothing on it is slanted.
  *  • MECANUM — four goBILDA 104 mm GripForce mecanums: eleven modelled barrel rollers on 45°
- *    axles between two steel side plates, HANDED per corner so the four form the X.
- *  • X-DRIVE — four goBILDA 96 mm omnis, two staggered rows of nine tangential barrels each,
+ *    axles between two folded yellow plates, HANDED per corner so the four form the X.
+ *  • X-DRIVE — four goBILDA 96 mm omnis, two staggered rows of eight tangential barrels each,
  *    canted ±45° ACROSS their corners.
  *  • SWERVE — four full modules on 72 mm Hogbacks: wheel in a twin-plate fork, kingpin, ring.
  *  • BUTTERFLY — BOTH sets on each side, mecanum at the corners and traction inboard, with the
@@ -1348,7 +1115,7 @@ export function buildWheels(spec: RobotSpec, accent: string = TREAD, detail: BbW
        * ⚠️ HANDEDNESS. `x * sy >= 0` is the MAIN diagonal — front-left and rear-right — and it is
        * the same expression the 2D sprite hatches its mecanum rollers by and the same one the
        * X-drive cant below uses, deliberately: three renderings of one machine, one predicate.
-       * `hand: 1` builds a LEFT-slant wheel (see `rollerGeometries`), which is the wheel that
+       * `hand: 1` builds a LEFT-slant wheel (`mecanumRollers`), which is the wheel that
        * belongs at those two corners, so the four top rollers lie along the two diagonals and
        * form the X. A wheel is `hand`-keyed in `framePart`, so the left pair and the right pair
        * share one buffer each rather than four.
@@ -1435,11 +1202,9 @@ export interface BbKitHooks {
   brokenBox: (sx: number, sy: number, sz: number, c: number) => THREE.BufferGeometry;
   brokenRing: (rIn: number, rOut: number, h: number, c: number, seg: number) => THREE.BufferGeometry;
   motorCan: (R: number, len: number) => THREE.BufferGeometry;
-  wheelPlate: (r: number, t: number, holes: number) => THREE.BufferGeometry;
 }
-// (its name is from when it held the hardware under the deck; the wheels read it too)
-let BAY: BbKitHooks | null = null;
-export const motorCan = (R: number, len: number): THREE.BufferGeometry => BAY!.motorCan(R, len);
+let KIT: BbKitHooks | null = null;
+export const motorCan = (R: number, len: number): THREE.BufferGeometry => KIT!.motorCan(R, len);
 // what the kit's chunk, the body and the launchers build with, from this one
 export {
   ALU,
@@ -1478,7 +1243,7 @@ const BB_KIT_TRIES = 3;
 const kitListeners = new Set<() => void>();
 /** called once, by `renderKit.ts` as it loads */
 export function bbRegisterKit(hooks: BbKitHooks): void {
-  BAY = hooks;
+  KIT = hooks;
   for (const f of [...kitListeners]) f();
 }
 /**
@@ -1503,7 +1268,7 @@ export function bbLoadKit(): Promise<void> {
 }
 /** has the kit's chunk landed? A High robot built before it is the plain one. */
 export function bbKitReady(): boolean {
-  return BAY !== null;
+  return KIT !== null;
 }
 /** be told when it lands (the builder preview rebuilds then); returns the unsubscribe */
 export function onKitReady(f: () => void): () => void {
@@ -2349,14 +2114,14 @@ export function buildRobotGroup(
   id: number,
   alliance: Alliance,
   /** ⚠️ THE TIER'S DETAIL LEVEL, AND THE ONLY THING A TIER MAY CHANGE ABOUT THIS ROBOT
-   *  (`WHEEL_LOD`, `ROBOT_LOD`). It defaults to `high`, which the RENDER lane builds; the live scene
+   *  (`renderWheels.ts`, `ROBOT_LOD`). It defaults to `high`, which the RENDER lane builds; the live scene
    *  and the builder preview pass their own (`bbWheelDetail`), and the match's `sync` rebuilds a
    *  group when it changes. */
   detail: BbWheelDetail = 'high',
 ): THREE.Group {
   // High's hardware and some of its shapes are a chunk of their own, fetched by the first High build:
   // until it lands the robot is the Low one, whole
-  if (ROBOT_LOD[detail].kit && !BAY) {
+  if (ROBOT_LOD[detail].kit && !KIT) {
     void bbLoadKit();
     detail = 'low';
   }
@@ -2511,7 +2276,7 @@ function buildRobotGroupParts(spec: RobotSpec, id: number, alliance: Alliance, d
   }
 
   if (heads.length) turretRest?.(group, heads, [...intake.nodes, ...group.children.filter((c) => c.name === 'bb-turret' || c.name.endsWith(':tube'))]);
-  if (ROBOT_LOD[detail].kit) BAY!.dress(group, spec, id);
+  if (ROBOT_LOD[detail].kit) KIT!.dress(group, spec, id);
   return group;
 }
 
@@ -2977,7 +2742,7 @@ export function buildBiobuzzRobots(): BbRobots {
       // An IMPORT adds its mesh state (`lateKey`: its chunk landing, then placeholder → mesh when the parse does),
       // per device for the same reason the tier is, so the group swaps on the first frame after.
       // ...and a High group whether the kit's chunk had landed (`bbLoadKit`): it is rebuilt once when it does
-      const key = `${bbSpecKey(r.spec)}|${wheelDetail}|${lateKey(r.spec)}${ROBOT_LOD[wheelDetail].kit && BAY ? '|kit' : ''}`;
+      const key = `${bbSpecKey(r.spec)}|${wheelDetail}|${lateKey(r.spec)}${ROBOT_LOD[wheelDetail].kit && KIT ? '|kit' : ''}`;
       let entry = entries.get(r.id);
       if (!entry || entry.key !== key) {
         if (entry) {
@@ -3200,7 +2965,7 @@ export function buildBiobuzzRobots(): BbRobots {
       const fixedPitch = entry.group.userData.fixedPitch as THREE.Object3D | undefined;
       if (fixedPitch) poseHood(fixedPitch, bbFixedPitch(r));
 
-      BAY?.held(entry.group, r.hopper, dt);
+      KIT?.held(entry.group, r.hopper, dt);
 
       // THE CATAPULT'S ARM — one node, one rotation, off sim state alone (`dumpThrowPhase`).
       const dumpArm = entry.group.userData.dumpArm as THREE.Group | undefined;

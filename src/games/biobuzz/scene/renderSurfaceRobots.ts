@@ -33,7 +33,7 @@ import {
  * and `tag`, where the argument is REQUIRED, so a new part cannot skip it), and
  * `ROBOT_FAMILY_FINISH` (`graphics/finishes.ts`) maps the family to its finish. The core pass matched
  * the base COLOUR instead, and colour is not identity here: `solidMat(ALU, 0.35, 0.7)` is both the
- * mecanum's steel side plates and the Hogback's plastic core, `ALU_DK` is a frame rail, a shaft
+ * turret's side plates and an axle, `ALU_DK` is a frame rail, a shaft
  * and a belt, and `SWEEPER` is a flywheel tyre and a pulley. A mesh with NO tag is left alone —
  * which is also what keeps the builder preview's height envelope (a helper in the same group) and
  * anything else that is not a robot part out of it.
@@ -44,7 +44,7 @@ import {
  *                           shooter's side plates, the dumper
  *   aluminiumExtrusion      metal, #c4c7ca, r 0.35, anisotropy 0.5 + die lines along the part —
  *                           the Box Tube's three square tubes, the one extruded part with a known axis
- *   steel                   metal, #c4c5c7, r 0.40 — the mecanum/omni side plates, the flywheel shaft
+ *   steel                   metal, #c4c5c7, r 0.40 — the flywheel shaft
  *   darkCoat                dielectric, KEEPS the scene's dark tone, r 0.45, clearcoat 0.2 — ALU_DK
  *                           plates, the rear bar, the turret ring, the hood, the motor can, dark axles
  *   powderCoatFill          dielectric, KEEPS `chassisFill` (the cosmetic), r 0.5, clearcoat 0.3

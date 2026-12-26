@@ -316,7 +316,7 @@ export const FINISHES = {
     source:
       'APPROX: the ALU_DK tone (#39414f) is not a real anodise colour; drawn as a light-clearcoated dark paint so the colour identity holds. A black ANODISE is a sealed oxide (a dielectric) over dyed metal, so a dark dielectric is the closer model than a dark metal either way',
   },
-  /** wheel side plates, shafts, the steel in a gearbox */
+  /** shafts, the steel in a gearbox */
   steel: {
     color: 0xc4c5c7,
     roughness: 0.4,
@@ -324,7 +324,7 @@ export const FINISHES = {
     satin: 0.5,
     detail: { kind: 'bead', scaleIn: 0.25, normal: 0.04, rough: 0.1 },
     source:
-      'Steel F0 ≈ (0.56, 0.57, 0.58) linear (standard PBR metal chart) ≈ sRGB #c4c5c7; roughness 0.35–0.45. NOTE the GripForce mecanum plates are YELLOW-COATED steel (photo #fad309, suggested #eec200, dielectric)',
+      'Steel F0 ≈ (0.56, 0.57, 0.58) linear (standard PBR metal chart) ≈ sRGB #c4c5c7; roughness 0.35–0.45. The GripForce mecanum plates are yellow-COATED steel, a dielectric: they take `powderCoatFill`',
   },
   /** GripForce 40A rollers, Gecko 30A, omni 50A — the tread colour stays the scene's.
    *
@@ -494,11 +494,12 @@ export const ROBOT_FAMILY_FINISH = {
   alu: 'aluminiumClearAnodised',
   /** an extruded aluminium part with a known axis — the Box Tube's tubes */
   extr: 'aluminiumExtrusion',
-  /** bare steel — the mecanum's side plates, the flywheel shaft, the top caps' button-head screws */
+  /** bare steel: the flywheel shaft, the top caps' button-head screws */
   steel: 'steel',
   /** the coated dark/grey structural tones (`ALU_DK`, `TURRET_RING`, `TURRET_BARREL`, `MOTOR`) */
   dark: 'darkCoat',
-  /** the cosmetic chassis fill: skin, deck, end plates, a `bold` sign frame */
+  /** a powder coat in the part's own colour: skin, deck, end plates, a `bold` sign frame, and the
+   *  GripForce mecanum's yellow plates */
   fill: 'powderCoatFill',
   /** silicone/rubber treads — wheel rollers and tyres, intake rollers and flaps, the flywheel */
   rubber: 'siliconeRubber',

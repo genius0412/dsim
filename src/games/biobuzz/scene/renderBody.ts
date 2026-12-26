@@ -6,8 +6,9 @@
  * So the drawing models no motor, hub, battery, wiring or feed. What a camera can see into (the intake's
  * throat, a turret's bore, a wheel arch) ends in a plain dark wall.
  *
- *  · LOWER CHASSIS: a side panel a side at the frame line with an arch over each wheel, a panel across an
- *    end with no intake, and a fender over the wheels at one that has it.
+ *  · LOWER CHASSIS: a side panel a side at the frame line with an arch over each wheel, a panel between the
+ *    wheels across an end with no intake, and a fender over them at one that has it. The wheels are in sight
+ *    from every side.
  *  · UPPER BODY: `bbUpperBody`'s box, its corners cut to flat facets over an intake (`bbBodyRun`), a top
  *    panel with the turret's bore in it, and a printed line where the two halves meet.
  *
@@ -261,6 +262,9 @@ export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number;
   return { x: Math.max(x0 + BB_SIGN_W / 2, Math.min(x1 - BB_SIGN_W / 2, (B.x0 + B.x1) / 2)), y: Math.min(B.y1, -B.y0), z, high: true };
 }
 
+/** how low an end's lip comes over the wheels, the fender's lower */
+export const bbEndLip = (rake: boolean): number => (rake ? BB_DECK_Z - BB_RAKE_Z - 0.75 : BB_DECK_Z - 1.3);
+
 export interface BbArch {
   /** the opening, clockwise from its foot nearest the rear: up, over and down again */
   over: BbPt[];
@@ -299,7 +303,17 @@ export function bbArches(spec: RobotSpec, n: number): BbArch[] {
     if (P.length < 4 || Math.max(...P.map((p) => p[0])) - Math.min(...P.map((p) => p[0])) < 0.8) return [];
     // CCW from here on; start it at the foot on the front side
     const i = P.reduce((b, p, k) => (p[1] < z0 + 1e-6 && (P[b][1] > z0 + 1e-6 || p[0] > P[b][0]) ? k : b), 0);
-    return [{ over: [...P.slice(i), ...P.slice(0, i)] }];
+    const over = [...P.slice(i), ...P.slice(0, i)];
+    // next to an end there is no post down to the floor in front of the wheel: the panel stops at the lip
+    const lip = bbEndLip(rakes[s > 0 ? 0 : 1]);
+    if (Math.abs(x) > 1 && hl - Math.abs(over[s > 0 ? 0 : over.length - 1][0]) < 1) {
+      if (s < 0) over.reverse();
+      const k = over.findIndex((p) => p[1] > lip + 0.05);
+      const [a, b] = [over[k - 1], over[k]];
+      if (k > 0) over.splice(0, k, [a[0] + ((b[0] - a[0]) * (lip - a[1])) / (b[1] - a[1]), lip]);
+      if (s < 0) over.reverse();
+    }
+    return [{ over }];
   }).sort((a, b) => a.over[0][0] - b.over[0][0]);
 }
 
@@ -314,10 +328,11 @@ export function bbSidePanel(spec: RobotSpec, detail: BbWheelDetail): { outline: 
     ...(f ? ([[hl, z1 - BB_RAKE_Z], [hl - BB_RAKE_X, z1]] as BbPt[]) : ([[hl, z1]] as BbPt[])),
     ...(r ? ([[BB_RAKE_X - hl, z1], [-hl, z1 - BB_RAKE_Z]] as BbPt[]) : ([[-hl, z1]] as BbPt[])),
   ];
-  const outline: BbPt[] = [[-hl, z0]];
+  const foot = (p: BbPt | undefined): number => (p && p[1] > z0 + 0.01 ? p[1] : z0);
+  const outline: BbPt[] = [[-hl, foot(arches[0]?.over.at(-1))]];
   // along the bottom, up over each arch and down again
   for (const a of arches) outline.push(...[...a.over].reverse());
-  outline.push([hl, z0]);
+  outline.push([hl, foot(arches.at(-1)?.over[0])]);
   const round = filletPoly([[-hl, z0], [hl, z0], ...top], 0.3, seg).filter((p) => p[1] > z0 + 0.31);
   return { outline: [...outline, ...round], arches };
 }
@@ -428,10 +443,13 @@ function chassisParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeome
     const end = s > 0 ? 'front' : 'back';
     const open = mouths.some((m) => m.edge === end);
     const top = rakes[s > 0 ? 0 : 1] ? z1 - BB_RAKE_Z : z1;
-    const box = (a: number, b: number): BbPt[] => [[a, z0], [b, z0], [b, top], [a, top]];
-    // an intake's end hides the wheels and leaves the middle open
-    const spans: [number, number][] = open ? [[-y, -lay.wall], [lay.wall, y]] : [[-y, y]];
-    for (const [a, b] of spans) if (b - a > 0.1) out.push(panel(box(a, b), 'x', s, s * hl, BB_PLATE_T, c));
+    // the wheels are in sight from behind and in front: a lip over each, and a closed end's middle between
+    const lip = bbEndLip(rakes[s > 0 ? 0 : 1]);
+    const w = lay.wall + 0.05;
+    const seg = detail === 'low' ? 1 : 5;
+    const P: BbPt[] = open ? [] : filletPoly([[-y, lip], [-w, lip], [-w, z0], [w, z0], [w, lip], [y, lip], [y, top], [-y, top]], 0.45, seg);
+    if (!open) out.push(panel(P, 'x', s, s * hl, BB_PLATE_T, c));
+    else if (y - lay.wall > 0.1) for (const sy of [1, -1]) out.push(panel(sy > 0 ? [[lay.wall, lip], [y, lip], [y, top], [lay.wall, top]] : [[-y, lip], [-lay.wall, lip], [-lay.wall, top], [-y, top]], 'x', s, s * hl, BB_PLATE_T, c));
     if (rakes[s > 0 ? 0 : 1])
       for (const sy of [1, -1] as const)
         out.push(hexa((x, v, z) => {

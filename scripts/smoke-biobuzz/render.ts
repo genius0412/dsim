@@ -556,7 +556,7 @@ import {
 import { wantsEnvMaps } from '../../src/games/biobuzz/scene/renderEnvironment';
 import { bbRegisterBay } from '../../src/games/biobuzz/scene/renderRobots';
 import { dressRobot, poseHeld } from '../../src/games/biobuzz/scene/renderKit';
-import { brokenBox, brokenRing, motorCan, wheelPlate } from '../../src/games/biobuzz/scene/renderKitShapes';
+import { brokenBox, brokenRing, motorCan } from '../../src/games/biobuzz/scene/renderKitShapes';
 import {
   IMPORTED_MESH_TEMPLATE_CAP,
   cloneImportedMesh,
@@ -703,7 +703,7 @@ const LOW_NO_BAY = ((): { builds: number; bad: string[] } => {
       }
     }
   } finally {
-    bbRegisterBay({ dress: dressRobot, held: poseHeld, brokenBox, brokenRing, wheelPlate, motorCan });
+    bbRegisterBay({ dress: dressRobot, held: poseHeld, brokenBox, brokenRing, motorCan });
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }
   return { builds, bad };
@@ -2323,7 +2323,7 @@ function lateBayChecks(check: Check): void {
   const hadDoc = 'document' in globalThis;
   const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
   if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
-  const bay = { dress: dressRobot, held: poseHeld, brokenBox, brokenRing, wheelPlate, motorCan };
+  const bay = { dress: dressRobot, held: poseHeld, brokenBox, brokenRing, motorCan };
   const sig = (g: THREE.Object3D): string => {
     const out: string[] = [];
     g.traverse((o) => void ((o as THREE.Mesh).isMesh && out.push(`${o.name} ${(o as THREE.Mesh).geometry.getAttribute('position').count}`)));
@@ -3521,24 +3521,25 @@ function robotDetailChecks(check: Check): void {
     // And again for the intake: every wheel on its shaft, the stage that swings and the second stage behind
     // it, for 608 to 840 triangles and two meshes a mouth over the one plain cylinder.
     // And for the feed's guide, a turret's or fixed shooter's: 48 triangles and a mesh a head (2026-12-25).
+    // And for the wheels drawn from goBILDA's STEP files: 4 fewer a traction wheel, 8 a mecanum, 412 an omni (2026-12-26).
     // What is inside (motors, hub, battery, feed) is two meshes of at most 700 triangles that cast nothing. The High column is
     // the be3dc944 measure the budget below is counted from.
     type Row = [string, RobotSpec, [number, number, number], [number, number, number]];
     const AT: Record<string, [[number, number, number], [number, number, number]]> = {
-      Pollinator: [[11638, 38, 34], [22416, 39, 37]],
-      Forager: [[6649, 37, 32], [20216, 39, 37]],
-      Skimmer: [[18538, 53, 49], [28080, 53, 51]],
-      Sniper: [[12465, 62, 57], [17284, 63, 61]],
-      StarterBot: [[9850, 42, 38], [18464, 43, 41]],
+      Pollinator: [[11606, 38, 34], [22416, 39, 37]],
+      Forager: [[6609, 37, 32], [20216, 39, 37]],
+      Skimmer: [[16902, 53, 49], [28080, 53, 51]],
+      Sniper: [[12449, 62, 57], [17284, 63, 61]],
+      StarterBot: [[9826, 42, 38], [18464, 43, 41]],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), ...(AT[s.name] ?? [[0, 0, 0], [0, 0, 0]])]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [10002, 46, 42], [19176, 55, 53]],
-      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [12474, 50, 46], [23236, 51, 49]],
-      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [6310, 39, 35], [17184, 44, 42]],
-      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [9892, 41, 38], [18800, 43, 41]],
-      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [12235, 38, 34], [21928, 39, 37]],
-      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [12411, 46, 42], [29792, 47, 45]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [9978, 46, 42], [19176, 55, 53]],
+      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [12442, 50, 46], [23236, 51, 49]],
+      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [6278, 39, 35], [17184, 44, 42]],
+      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [9868, 41, 38], [18800, 43, 41]],
+      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [10599, 38, 34], [21928, 39, 37]],
+      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [12363, 46, 42], [29792, 47, 45]],
     ];
     check('robot/lod: the pinned table covers every preset and starter bot (else a new one went unmeasured)', PINNED.every((p) => p[2][0] > 0), PINNED.filter((p) => !p[2][0]).map((p) => p[0]).join(', '));
     // the chassis meshes, by name: what the High chassis changes
@@ -4191,8 +4192,8 @@ function robotKitChecks(check: Check): void {
       for (const n of names) if (/kit:(rails|fit|panel|cover)/.test(n)) missing.push(`${label}: ${n} is back`);
       for (const m of meshesOf(gl)) {
         const mat = m.material as THREE.MeshStandardMaterial;
-        // (what is in the body, an end plate and the intake's two assemblies are each one mesh of several colours on both tiers)
-        if (/\bkit:/.test(m.name) || m.userData.bbFamily === 'poly' || (mat.userData.bbShared && !/:body:bay$|:endplate:|:intake:(fixed|stage):/.test(m.name)) || (m as THREE.InstancedMesh).isInstancedMesh) onLow.push(`${label}: ${m.name}`);
+        // (a wheel's body, what is in the robot's, an end plate and the intake's two assemblies are each one mesh of several colours on both tiers)
+        if (/\bkit:/.test(m.name) || m.userData.bbFamily === 'poly' || (mat.userData.bbShared && !/^bb-wheel-|:body:bay$|:endplate:|:intake:(fixed|stage):/.test(m.name)) || (m as THREE.InstancedMesh).isInstancedMesh) onLow.push(`${label}: ${m.name}`);
       }
       for (const [t, g] of [['low', gl], ['high', gh]] as const) {
         const p = meshesOf(g).filter((m) => m.userData.printed === true && m.name.startsWith('robot:1:'));
@@ -4639,7 +4640,7 @@ function robotMechanismDetailChecks(check: Check): void {
         ['dumper + tube, ramp', mk(mech({ kind: 'dumper', mount: 'back' }, { kind: 'vslide', mount: 'left' }, 'ramp'))],
         ['fixed + tube, swerve 18x18', mk({ drivetrain: 'swerve', length: 18, width: 18, ...mech({ kind: 'fixed', mount: 'front' }, { kind: 'vslide', mount: 'backright' }) })],
       ];
-      // a wheel's own tessellation is `WHEEL_LOD`'s business, and the screws and the bay exist on
+      // a wheel's own tessellation is `renderWheels.ts`' business, and the screws and the bay exist on
       // High only
       const skip = (o: THREE.Object3D): boolean => {
         for (let q: THREE.Object3D | null = o; q; q = q.parent) if (/^(bb-wheel|bb-pod-wheel|robot:wheel)/.test(q.name) || /:body:|\bkit:|robot:frame:(plates|rails)|:(feedhubs|sidehub):/.test(q.name)) return true;
@@ -10023,8 +10024,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           return Math.round(n);
         };
 
-        // ── (1) THE CATALOGUE. Each number here is PUBLISHED by the manufacturer and cited at
-        // the constant that carries it; this is the check that the model still IS that part.
+        // ── (1) THE CATALOGUE. Each number here is measured off goBILDA's STEP file; this is the
+        // check that the model still IS that part.
         {
           check(
             'mecanum: the drawn wheel is Ø104 mm — goBILDA’s GripForce mecanum, and C.WHEEL_DIAMETER_MM',
@@ -10053,18 +10054,15 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
               Math.abs(BB_WHEEL_PARTS.podTraction.r * 2 * 25.4 - 72) < 1e-9,
             `${(BB_WHEEL_PARTS.traction.r * 2 * 25.4).toFixed(1)} / ${(BB_WHEEL_PARTS.podTraction.r * 2 * 25.4).toFixed(1)} mm`,
           );
-          // ⚠️ THE DERIVED WIDTH, RE-DERIVED. goBILDA publishes no mecanum width, and 48 mm is the
-          // figure at which the eleven rollers' circumferential projections overlap by ~1.7×.
-          // Under 1.0 the wheel has a gap between rollers and drops into it once a revolution —
-          // which is the thing this constant exists to avoid, so the bound is checked, not the
-          // number.
+          // Under 1.0 the wheel has a gap between rollers and drops into it once a revolution. The
+          // real one is 1.14.
           {
             const p = BB_WHEEL_PARTS.mecanum;
             const rho = p.r - p.rollerR;
             const overlap = (p.rollerL * Math.sin(p.rollerAngle)) / ((2 * Math.PI * rho) / p.rollers);
             check(
               'mecanum: the rollers OVERLAP in azimuth (so the wheel never rolls into a gap)',
-              overlap > 1.2 && overlap < 2.4,
+              overlap > 1.05 && overlap < 1.25,
               `${overlap.toFixed(2)}× the pitch`,
             );
             // ...and they still do not interpenetrate: two parallel 45° rollers a chord apart sit
@@ -10075,6 +10073,67 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
               2 * p.rollerR < perp - 1e-9,
               `2R ${(2 * p.rollerR).toFixed(3)} vs ${perp.toFixed(3)} apart (gap ${(perp - 2 * p.rollerR).toFixed(3)})`,
             );
+          }
+        }
+
+        // ── (1b) THE GRIPFORCE ITSELF, against goBILDA's STEP (2026-12-26), measured in mm on the built
+        // wheel on both levels and both hands. It used to be 48 wide behind two grey discs.
+        for (const detail of ['low', 'high'] as const) {
+          for (const hand of [1, -1] as const) {
+            const tag = `gripforce/${detail}/${hand > 0 ? 'left' : 'right'}`;
+            const w = buildDriveWheel('mecanum', detail, undefined, hand);
+            const mm = (name: string): THREE.Vector3[] => worldVerts(w.getObjectByName(name)!).map((v) => v.multiplyScalar(25.4));
+            const rubber = mm('bb-wheel-rollers');
+            const metal = mm('bb-wheel-plates');
+            const rOf = (v: THREE.Vector3): number => Math.hypot(v.x, v.z);
+            const across = 2 * Math.max(...[...rubber, ...metal].map((v) => Math.abs(v.y)));
+            check(`${tag}: 38 mm across`, across > 36.5 && across < 38.6, across.toFixed(2));
+            const rMax = Math.max(...rubber.map(rOf));
+            check(`${tag}: the rubber reaches the Ø104 circle and never crosses it`, rMax <= 52 + 1e-4 && rMax > 51.6, rMax.toFixed(2));
+            check(`${tag}: ...and the metal stays inside it, off the tiles`, Math.max(...metal.map(rOf)) < 50.5, Math.max(...metal.map(rOf)).toFixed(2));
+            // the coat is the only strongly yellow thing in the painted mesh
+            const col = (w.getObjectByName('bb-wheel-plates') as THREE.Mesh).geometry.getAttribute('color') as THREE.BufferAttribute;
+            const coat = metal.filter((_, i) => col.getX(i) > 0.5 && col.getZ(i) < 0.2);
+            const tips = (side: 1 | -1): number => {
+              const az = coat.filter((v) => v.y * side > 12 && rOf(v) > 46).map((v) => Math.atan2(v.x, v.z)).sort((p, q) => p - q);
+              let n = 0;
+              // a gap of over 8° starts another ear
+              for (let i = 0; i < az.length; i++) if ((az[i] - az[(i + az.length - 1) % az.length] + 4 * Math.PI) % (2 * Math.PI) > 0.14) n++;
+              return n;
+            };
+            check(`${tag}: eleven yellow ears on each side`, tips(1) === 11 && tips(-1) === 11, `${tips(1)} / ${tips(-1)}`);
+            check(`${tag}: the coat stops short of the middle, which is a black hub`, Math.min(...coat.map(rOf)) > 27, Math.min(...coat.map(rOf)).toFixed(1));
+            // THE ROLLER ON THE FLOOR leans the other way from the one on top: an X above, an O below
+            const per = rubber.length / BB_WHEEL_PARTS.mecanum.rollers;
+            const lean = (sgn: 1 | -1): number => {
+              // turned so that a roller sits exactly there, the lean is the sign of its x·y
+              let best = 0;
+              let bz = -Infinity;
+              for (let i = 0; i < BB_WHEEL_PARTS.mecanum.rollers; i++) {
+                const run = rubber.slice(i * per, (i + 1) * per);
+                const z = (run.reduce((a, v) => a + v.z, 0) / per) * sgn;
+                if (z > bz) {
+                  bz = z;
+                  const mx = run.reduce((a, v) => a + v.x, 0) / per;
+                  best = run.reduce((a, v) => a + (v.x - mx) * v.y, 0);
+                }
+              }
+              return Math.sign(best);
+            };
+            check(`${tag}: its rollers lean ${hand > 0 ? 'left' : 'right'} on top and the other way on the floor`, lean(1) === hand && lean(-1) === -hand, `${lean(1)} / ${lean(-1)}`);
+            disposeRobotGroup(w);
+          }
+        }
+        // NONE OF THE OTHERS HAS A BRIGHT FACE: their bodies are black plastic
+        for (const kind of ['omni', 'traction', 'podTraction'] as const) {
+          for (const detail of ['low', 'high'] as const) {
+            const w = buildDriveWheel(kind, detail);
+            const body = (w.getObjectByName('bb-wheel-plates') ?? w.getObjectByName('bb-wheel-core')) as THREE.Mesh;
+            const col = body.geometry.getAttribute('color') as THREE.BufferAttribute;
+            const top = Math.max(...(col.array as Float32Array));
+            const wide = 2 * Math.max(...worldVerts(w).map((v) => Math.abs(v.y))) * 25.4;
+            check(`${kind}/${detail}: a black plastic body, 24 mm wide`, top < 0.1 && wide > 22.5 && wide < 24.5, `${top.toFixed(3)}, ${wide.toFixed(1)} mm`);
+            disposeRobotGroup(w);
           }
         }
 
@@ -10163,14 +10222,14 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
            * THE TOPMOST ROLLER'S AXIS of one built wheel, in the chassis plane, normalized.
            *
            * ⚠️ **ISOLATING ONE ROLLER CANNOT BE DONE BY AZIMUTH OR BY A SLAB OF z, AND BOTH WERE
-           * TRIED.** A mecanum roller is 2.36 in long at 45°, so it spans ±27.5° of azimuth while
-           * the pitch is only 32.7° — the rollers OVERLAP in azimuth, by design (that overlap is
+           * TRIED.** A mecanum roller at 45° spans more azimuth than the
+           * 32.7° pitch — the rollers OVERLAP in azimuth, by design (that overlap is
            * what keeps the wheel in contact). And a slab near the crown clips the barrel down to a
            * nearly circular cap whose principal axis is ill-conditioned, while still catching the
            * tops of both neighbours: measured, that read the front-left wheel's roller at
            * (0.439, 0.898) instead of (0.707, 0.707) and put the two hands 52° apart.
            *
-           * What DOES isolate them is the buffer: `rollerGeometries` merges N identical lathes in
+           * What DOES isolate them is the buffer: `mecanumRollers` emits N identical barrels in
            * order, so roller `i` is a contiguous, equal-length run of the merged position
            * attribute. Asserted rather than assumed — an uneven split means the wheel stopped
            * being N copies of one barrel and this measurement no longer means what it says.
@@ -10334,11 +10393,11 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         // does not change.
         {
           const budget: Record<string, [number, number]> = {
-            // kind: [low ceiling, high ceiling] triangles per wheel
-            mecanum: [700, 3600],
-            omni: [1000, 4200],
-            traction: [500, 2600],
-            podTraction: [500, 2600],
+            // kind: [low ceiling, high ceiling] triangles per wheel, the counts before the 2026-12-26 redraw
+            mecanum: [646, 1606],
+            omni: [948, 2028],
+            traction: [168, 696],
+            podTraction: [168, 696],
           };
           for (const kind of ['mecanum', 'omni', 'traction', 'podTraction'] as const) {
             const lo = buildDriveWheel(kind, 'low');

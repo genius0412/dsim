@@ -11,7 +11,7 @@ import type { RobotSpec } from '../../../types';
 import { BB_NECTAR_R, BB_POLLEN_R } from '../config';
 import { bbLauncherOf } from '../mechs';
 import { type BbElementGeometries, loadElementGeometries } from './renderElementsGlb';
-import { brokenBox, brokenRing, motorCan, wheelPlate } from './renderKitShapes';
+import { brokenBox, brokenRing, motorCan } from './renderKitShapes';
 import { bbRegisterKit, kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
 import { dressIntake } from './renderKitIntake';
 import { dressChassis, dressTube } from './renderKitChassis';
@@ -144,4 +144,4 @@ export function dressRobot(group: THREE.Group, spec: RobotSpec, id: number): voi
 }
 
 // ── registered with the scene chunk as this module loads (`bbLoadKit`) ─────────────────────────
-bbRegisterKit({ dress: dressRobot, held: poseHeld, brokenBox, brokenRing, wheelPlate, motorCan });
+bbRegisterKit({ dress: dressRobot, held: poseHeld, brokenBox, brokenRing, motorCan });

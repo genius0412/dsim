@@ -7,7 +7,7 @@
  * `p · t`. A roller wheel also lets the contact slide along the free direction its rollers leave: an
  * omni's is its axle (`cot 90° = 0`, so it turns at `p · t` too) and a mecanum's is the axle
  * leaned by the roller angle, which gives `p · t − hand · (p · s) · cot(α)` for `s` the left of `t`.
- * `hand` is `rollerGeometries`' own (+1 puts the roller at the top along (+1, +1) in the chassis
+ * `hand` is `mecanumRollers`' own (+1 puts the roller at the top along (+1, +1) in the chassis
  * plane, a left-slant wheel at the front-left corner).
  *
  * Positive is rolling toward `t`, which is `+rotation.y` on the wheel node (the top moves toward +x).
