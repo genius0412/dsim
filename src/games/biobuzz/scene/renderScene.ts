@@ -678,11 +678,11 @@ class BiobuzzScene implements GameScene {
     const model = def.model && bbModelDetail(s, this.tier) ? def.model : null;
     const key = `${def.id}:${detail}:${model ? 'model' : ''}`;
     if (key !== this.venueKey) {
-      this.swapVenue(buildBiobuzzVenue(def.venue, detail), def);
-      this.venueKey = key;
       this.modelPending = model !== null;
       // the decor stood against the old room's walls
       if (this.winterKey) this.putWinter(null, '');
+      this.swapVenue(buildBiobuzzVenue(def.venue, detail), def);
+      this.venueKey = key;
       if (model) this.loadModel(def, key);
     }
     this.syncWinter();
@@ -803,20 +803,15 @@ class BiobuzzScene implements GameScene {
         // the decor for this room goes in with it, in the same frame (and the same crossfade)
         const wanted = this.winterWanted(true);
         const decor = await this.compiledWinter(wanted, true);
-        this.lateSwap(
-          room,
-          def,
-          stale,
-          () => {
-            this.modelPending = false;
-            this.putWinter(decor, wanted);
-            // the setting may have changed while it waited
-            this.syncWinter();
-          },
-          () => {
-            if (decor) freeWinter(decor);
-          },
-        );
+        const settle = (): void => {
+          this.modelPending = false;
+          // no decor: none wanted, or the setting changed while it linked. `syncWinter` settles which
+          this.putWinter(decor, decor ? wanted : '');
+          this.syncWinter();
+        };
+        this.lateSwap(room, def, stale, settle, () => {
+          if (decor) freeWinter(decor);
+        });
       })
       .catch((err: unknown) => {
         if (stale()) return;
@@ -1861,10 +1856,10 @@ export const createBiobuzzScene: GameSceneFactory = async (host: HTMLElement, op
     !opts.quality && surfacesOn(quality) ? import('./renderSurfaces').catch(() => null) : null,
     quality.effects !== 'minimal' ? loadReticle() : null,
     quality.minimap ? loadMinimap() : null,
+    // the winter decor, so it is in the first frame instead of appearing after it
+    !opts.quality && winterShows() ? loadWinter() : null,
     // the light of the first frame, so its shaders are compiled with it
     wantsEnvMaps(quality) ? loadEnvMaps() : null,
-    // and the winter decor, so it is in the first frame instead of appearing after it
-    !opts.quality && winterShows() ? loadWinter() : null,
   ]);
   // only the live game view can go immersive: a non-interactive host (the menu stage, the replay
   // export) never asks, so it never pays for the probe

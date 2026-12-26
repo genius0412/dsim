@@ -15289,7 +15289,7 @@ function displayResolveChecks(check: Check): void {
   );
   check(
     'a late room goes in through the host’s gate (SceneOptions.onLateSwap), committed exactly once, freed when stale',
-    /private lateSwap\(room: THREE\.Group, def: EnvironmentDef, stale: \(\) => boolean, after\?: \(\) => void\): void \{\s*let done = false;/.test(stageSceneSrc) &&
+    /private lateSwap\(room: THREE\.Group, def: EnvironmentDef, stale: \(\) => boolean, after\?: \(\) => void, dropped\?: \(\) => void\): void \{\s*let done = false;/.test(stageSceneSrc) &&
       (stageSceneSrc.match(/this\.lateSwap\(room, def, stale/g) ?? []).length === 1,
   );
   check(

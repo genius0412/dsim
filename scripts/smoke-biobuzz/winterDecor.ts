@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { Check } from './harness';
 import { MODEL_FILES, SIGHT_POINTS, sweepMatchEyes } from './render';
 import { BB_ENVIRONMENTS, type EnvironmentDef } from '../../src/games/biobuzz/graphics/environments';
-import { WINTER_FLOOR_Z, WINTER_MODEL_IDS, WINTER_NEAR_EYE_R, winterLayout, type WinterLevel } from '../../src/games/biobuzz/graphics/winterLayout';
+import { behindHive, WINTER_FLOOR_Z, WINTER_MODEL_IDS, WINTER_NEAR_EYE_R, winterLayout, type WinterLevel } from '../../src/games/biobuzz/graphics/winterLayout';
 import { WINTER_CAPS, buildWinterDecor, syncWinterNear } from '../../src/games/biobuzz/scene/renderWinter';
 import { TREE_H, TREE_R } from '../../src/games/biobuzz/scene/renderWinterParts';
 import { disposeObject3D } from '../../src/games/biobuzz/scene/renderCore';
@@ -173,6 +173,11 @@ export function winterChecks(check: Check): void {
       }
     }
     check('winter: nothing is on the field, or between any in-match eye and it, in any room', bad.length === 0 && eyes > 1000, bad.slice(0, 3).join(' | ') || `${eyes} eyes`);
+  }
+
+  {
+    const bad = CASES.flatMap((c) => winterLayout(c.def, c.model, c.stands)!.trees.filter((t) => behindHive(t, (t.h / TREE_H) * TREE_R)).map((t) => `${c.name}: ${Math.round(t.x)},${Math.round(t.y)}`));
+    check('winter: no tree stands behind the HIVE as either driver sees it', bad.length === 0, bad.join(' | '));
   }
 
   // ── standing on something ──

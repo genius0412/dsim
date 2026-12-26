@@ -13,6 +13,7 @@
  * The RENDER lane sweeps every in-match eye against what this file places, and tests the modelled
  * rooms' own triangles, so a place that floats, sinks into a wall or crosses a sight line fails there.
  */
+import { dcos, dsin } from '../../../math';
 import type { EnvironmentDef, VenueSpec } from './environments';
 
 export type WinterLevel = 'low' | 'medium' | 'high';
@@ -73,6 +74,15 @@ export const WINTER_EYE_R = 620;
 /** an eye further than this from the field's middle does not draw a `near` piece, and no near piece
  * comes inside it. Past every match camera's default framing, short of the first of them */
 export const WINTER_NEAR_EYE_R = 344;
+/**
+ * BEHIND THE HIVE, as each driver sees it, stays as plain as the room is: no tree stands in this band
+ * either side of the line across the field, out to its widest bough. Not in the way there, but a snowy
+ * tree behind a clear CELL is a busier thing to read the CELL against.
+ */
+export function behindHive(t: { x: number; y: number }, radius: number): boolean {
+  const d = Math.abs(t.x) + 208;
+  return Math.abs(t.x) > 100 && Math.abs(t.y) - radius < d * 0.165;
+}
 /** the narrowest an enclosed venue is built (`VENUE_MIN_HALF`) */
 const MIN_HALF = 660;
 
@@ -150,8 +160,8 @@ function studio(): WinterLayout {
 /** outdoors: snow round a cleared pad, a snowed-in treeline, and a few lit trees past the cameras */
 function outdoor(id: string, spec: VenueSpec): WinterLayout {
   const z = WINTER_FLOOR_Z;
-  // a snowfield under each sky: bright enough to be snow, under what the mat's own white tape is
-  const color = id === 'night' ? 0x6c717a : id === 'sunset' ? 0x9d9ba6 : 0xb4bec8;
+  // a snowfield under each sky: bright enough to be snow, and dull enough that a clear CELL still stands out against it
+  const color = id === 'night' ? 0x6c717a : id === 'sunset' ? 0x9d9ba6 : 0x98a3ad;
   const trees: WinterTree[] = [];
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) trees.push({ x: sx * 664, y: sy * 312, z: z - 5, h: 158 });
   let n = 0;
@@ -159,7 +169,9 @@ function outdoor(id: string, spec: VenueSpec): WinterLayout {
     const a = ((i + winterRand(9000 + i) * 0.85) / 68) * Math.PI * 2;
     const r = 1010 + winterRand(9100 + i) * 560;
     n++;
-    trees.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: z - 6, h: 170 + winterRand(9200 + n) * 190, wild: true });
+    const h = 170 + winterRand(9200 + n) * 190;
+    if (behindHive({ x: dcos(a) * r, y: dsin(a) * r }, h * 0.35)) continue;
+    trees.push({ x: dcos(a) * r, y: dsin(a) * r, z: z - 6, h, wild: true });
   }
   return {
     tone: 1,
@@ -178,7 +190,7 @@ const MODELS: Record<string, () => WinterLayout> = {
   /**
    * Houston's hall: our stage deck is at the floor's plane and the hall floor a 24-in riser under it.
    * Free floor outside the camera box: the gap in the drape west of the scorers' tables, the one
-   * between the two pairs of tables, the walkway to the next stage, and our stage's far end. The
+   * between the two pairs of tables, and the open floor off the stage's near end. The
    * tables' cloth front is at y 153.8 with its top at 5.3; the drape's rail is at y 202, z 69; the
    * grandstand's front rail at y −473, z 12.
    */
@@ -191,9 +203,7 @@ const MODELS: Record<string, () => WinterLayout> = {
       trees: [
         { x: -250, y: 175, z: hallZ, h: 128, gifts: 4 },
         { x: 252, y: 165.5, z: hallZ, h: 98, gifts: 2 },
-        { x: -400, y: -86, z: hallZ, h: 128, gifts: 4 },
-        { x: -404, y: 112, z: hallZ, h: 128, gifts: 3 },
-        { x: 529, y: -96, z: WINTER_FLOOR_Z, h: 104, gifts: 3 },
+        { x: -396, y: -196, z: hallZ, h: 128, gifts: 4 },
       ],
       lights: [
         { at: supports([-186, 198.6, 69], [562, 198.6, 69], 11), sag: 11 },
@@ -211,8 +221,8 @@ const MODELS: Record<string, () => WinterLayout> = {
       trees: [
         { x: -330, y: 326, z, h: 150, gifts: 4 },
         { x: 512, y: 296, z, h: 150, gifts: 4 },
-        { x: 586, y: 165, z, h: 122, gifts: 3 },
-        { x: -586, y: 165, z, h: 122, gifts: 3 },
+        { x: 574, y: 176, z, h: 122, gifts: 3 },
+        { x: -574, y: 176, z, h: 122, gifts: 3 },
       ],
       lights: [
         { at: supports([-506, 386, 150], [-252, 386, 150], 3), sag: 20, arm: [0, 4] },

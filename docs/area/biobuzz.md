@@ -3576,6 +3576,8 @@ The switch is `src/winter.ts` (`winterOn()`: December and January, unless turned
   than that is marked `near` and an eye past `WINTER_NEAR_EYE_R` leaves it out (`syncWinterNear`: a shorter
   instance count and draw range, not another draw). The WINTER lane sweeps every in-match eye against the built
   triangles. Move a tree, run `--lane winter`.
+- **Nothing busy behind the HIVE either** (`behindHive`): seen from the blue station, two snowy trees stood right
+  behind the clear CELLS in the Houston hall. No tree, wild ones included, stands in that band from either side.
 - ⚠️ **A NEW MODELED ROOM NEEDS ITS OWN LAYOUT**, measured off its file (`MODELS` in `winterLayout.ts`): the lane
   fails for a row without one, and checks that each tree stands on that room's floor and each line hangs from it.
 - **Not lit, not in the shadows, not in the room probe.** The bulbs are emissive only: the field looks exactly as
