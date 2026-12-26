@@ -1,4 +1,5 @@
-import { tuneOf } from './sandbox';
+import { atReferenceWheel, beforePatch19, tuneOf, turnCap } from './sandbox';
+import { SANDBOX_LIMITS, SANDBOX_SHOVE, SANDBOX_TUNE } from './sandboxLimits';
 import type { DrivetrainType, IntakeStyle, RobotSpec } from '../types';
 import * as C from '../config';
 import { clamp, approach, hyp } from '../math';
@@ -40,10 +41,10 @@ export function activeDrive(
 ): { p: (typeof C.DRIVETRAIN_PRESETS)[DrivetrainType]; rpm: number } {
   if (spec.drivetrain === 'butterfly') {
     const half = tankMode ? C.BUTTERFLY_MODES.tank : C.BUTTERFLY_MODES.mecanum;
-    const rpm = tankMode ? butterflyTankRpm(spec) : spec.driveRpm;
+    const rpm = atReferenceWheel(spec, tankMode ? butterflyTankRpm(spec) : spec.driveRpm);
     return { p: half as (typeof C.DRIVETRAIN_PRESETS)[DrivetrainType], rpm };
   }
-  return { p: C.DRIVETRAIN_PRESETS[spec.drivetrain], rpm: spec.driveRpm };
+  return { p: C.DRIVETRAIN_PRESETS[spec.drivetrain], rpm: atReferenceWheel(spec, spec.driveRpm) };
 }
 
 /** "Normal" (arcade) tank control: each side from one forward and one turn axis. `GameController`
@@ -55,19 +56,24 @@ export function arcadeTank(driveY: number, rotate: number): { left: number; righ
 /** a butterfly's TANK-set rpm, clamped to the traction envelope. Defaults to the
  * mecanum slider's value (clamped) when a spec predates the second slider. */
 export function butterflyTankRpm(spec: RobotSpec): number {
-  const L = C.BUTTERFLY_TANK_RPM;
+  const L = butterflyTankRpmLimits(!!spec.sandbox);
   const raw = typeof spec.tankRpm === 'number' && Number.isFinite(spec.tankRpm) ? spec.tankRpm : spec.driveRpm;
   return clamp(raw, L.min, L.max);
 }
 
 export function driveParams(spec: RobotSpec, tankMode = false): DriveParams {
   const { p, rpm } = activeDrive(spec, tankMode);
-  const maxSpeed = C.SPEED_PER_RPM * rpm * p.speedMult;
-  const accel =
+  let maxSpeed = C.SPEED_PER_RPM * rpm * p.speedMult;
+  let accel =
     C.BASE_DRIVE_ACCEL *
     (C.REF_DRIVE_RPM / rpm) *
     (C.REF_MASS_LB / spec.massLb) *
     p.accelMult;
+  if (spec.sandbox) {
+    // its gearing and wheels go past what the solver steps (`SANDBOX_TUNE`), so what comes of them stops there
+    maxSpeed = Math.min(maxSpeed, SANDBOX_TUNE.topSpeed.max);
+    accel = clamp(accel, SANDBOX_TUNE.accel.min, SANDBOX_TUNE.accel.max);
+  }
   // rotation tops out at wheel speed / half track diagonal, like a real
   // chassis: faster wheels or a smaller footprint turn quicker. An IMPORTED robot turns about its
   // measured WHEELBASE (`importedHalfDiag`), not about its parametric box.
@@ -76,7 +82,7 @@ export function driveParams(spec: RobotSpec, tankMode = false): DriveParams {
     : Math.sqrt(spec.length * spec.length + spec.width * spec.width) / 2;
   const maxTurn = Math.min(
     REF_TURN * (maxSpeed / REF_SPEED) * (REF_HALF_DIAG / halfDiag) * p.turnMult,
-    C.TURN_MAX_SPEED,
+    turnCap(spec),
   );
   const tune = tuneOf(spec);
   if (tune) return tunedDrive(spec, tankMode, tune, { maxSpeed, strafeMult: p.strafeMult, maxTurn, accel, turnAccel: accel * C.TURN_ACCEL_PER_ACCEL, saturation: p.saturation });
@@ -110,7 +116,7 @@ function tunedDrive(spec: RobotSpec, tankMode: boolean, tune: NonNullable<NonNul
   const kAccel = tune.accel !== undefined ? tune.accel / base.accel : 1;
   const maxSpeed = d.maxSpeed * kSpeed;
   const accel = d.accel * kAccel;
-  const maxTurn = tune.turnRate !== undefined ? Math.min((tune.turnRate * Math.PI) / 180, C.TURN_MAX_SPEED) : Math.min(d.maxTurn * kSpeed, C.TURN_MAX_SPEED);
+  const maxTurn = tune.turnRate !== undefined ? Math.min((tune.turnRate * Math.PI) / 180, turnCap(spec)) : Math.min(d.maxTurn * kSpeed, turnCap(spec));
   return { ...d, maxSpeed, maxTurn, accel, turnAccel: accel * C.TURN_ACCEL_PER_ACCEL };
 }
 
@@ -164,7 +170,8 @@ export function pushForce(spec: RobotSpec, tankMode = false, powerDraw = 0): num
  */
 export function shoveMass(spec: RobotSpec, tankMode = false, powerDraw = 0): number {
   const accel = driveParams(spec, tankMode).accel * (1 - powerDraw);
-  return pushForce(spec, tankMode, powerDraw) / Math.max(accel, 1e-6);
+  const m = pushForce(spec, tankMode, powerDraw) / Math.max(accel, 1e-6);
+  return spec.sandbox && !beforePatch19(spec) ? clamp(m, SANDBOX_SHOVE.min, SANDBOX_SHOVE.max) : m;
 }
 
 /**
@@ -288,9 +295,9 @@ export function driveSummary(): { dt: string; fwd: number; strafe: number; accel
 
 /** chassis LENGTH range (in) — determined by the intake preset (its reach counts
  * toward the 18" cube, so each preset bakes in maxLength = 18 − reach). */
-export function lengthLimits(intake: IntakeStyle): { min: number; max: number } {
+export function lengthLimits(intake: IntakeStyle, sandbox = false): { min: number; max: number } {
   const p = C.INTAKE_PRESETS[intake];
-  return { min: p.minLength, max: p.maxLength };
+  return { min: sandbox ? SANDBOX_LIMITS.size.min : p.minLength, max: p.maxLength };
 }
 
 /** chassis WIDTH range (in). The ceiling is the 18" cube for every intake. The
@@ -302,13 +309,16 @@ export function lengthLimits(intake: IntakeStyle): { min: number; max: number } 
 export function widthLimits(
   intake: IntakeStyle,
   drivetrain: DrivetrainType,
+  sandbox = false,
 ): { min: number; max: number } {
+  if (sandbox) return { min: SANDBOX_LIMITS.size.min, max: C.ROBOT_MAX_SIZE };
   const dtFloor = drivetrain === 'swerve' ? C.SWERVE_MIN_WIDTH : C.ROBOT_MIN_WIDTH;
   const min = Math.max(dtFloor, C.INTAKE_PRESETS[intake].minWidth);
   return { min, max: C.ROBOT_MAX_SIZE };
 }
 
-export function rpmLimits(dt: DrivetrainType): { min: number; max: number } {
+export function rpmLimits(dt: DrivetrainType, sandbox = false): { min: number; max: number } {
+  if (sandbox) return { min: SANDBOX_LIMITS.driveRpm.min, max: SANDBOX_LIMITS.driveRpm.max };
   const L = C.DRIVETRAIN_LIMITS[dt];
   return { min: L.minRpm, max: L.maxRpm };
 }
@@ -316,7 +326,8 @@ export function rpmLimits(dt: DrivetrainType): { min: number; max: number } {
 /** BUTTERFLY's SECOND rpm range — the traction set. `rpmLimits` covers its mecanum
  * set; this is the torque-biased envelope the tank half runs in. Same single-source
  * contract: the builder's second slider and `coerceSpec` both read it. */
-export function butterflyTankRpmLimits(): { min: number; max: number } {
+export function butterflyTankRpmLimits(sandbox = false): { min: number; max: number } {
+  if (sandbox) return rpmLimits('butterfly', true);
   return { min: C.BUTTERFLY_TANK_RPM.min, max: C.BUTTERFLY_TANK_RPM.max };
 }
 

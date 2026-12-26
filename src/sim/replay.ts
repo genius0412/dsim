@@ -10,7 +10,7 @@ import {
   type QCommand,
 } from '../net/protocol';
 import { worldHash } from '../net/checksum';
-import { REPLAY_FORMAT_SANDBOX, setupsHaveSandbox } from '../net/sandbox';
+import { REPLAY_FORMAT_REWRITES, REPLAY_FORMAT_SANDBOX, setupsHaveSandbox } from '../net/sandbox';
 import { olderBuildRewrites } from './standard';
 import { REPLAY_FORMAT_IMPORTED, REPLAY_FORMAT_TUNED, setupsHaveImported, setupsHaveTune } from '../net/imported';
 
@@ -57,8 +57,11 @@ const ZERO_Q: QCommand = { dx: 0, dy: 0, rot: 0, buttons: 0 };
  *    before re-simulating it (`olderBuildRewrites`: a BIOBUZZ fixed launcher with no set wheel, or a
  *    ramp at one end of two). Wins over 5, 4 and 3, whose facts are fields of their own. Every other
  *    replay is stamped as it was. The number says "older builds cannot play this", not "unranked".
+ * 7: a SANDBOX robot since its ranges were opened (`src/sim/sandboxLimits.ts`), which a build that reads
+ *    only 6 would clamp before re-simulating. Stamped on every sandbox robot, wide numbers or not; 6 is
+ *    still what the standard robot above gets, and a sandbox replay already saved as 6 still plays.
  */
-export const REPLAY_FORMAT = 6;
+export const REPLAY_FORMAT = 7;
 
 /** what a container WITHOUT an imported robot is written as — the format before imports existed */
 export const REPLAY_FORMAT_BASE = 2;
@@ -197,9 +200,9 @@ export class ReplayRecorder {
     const tracks: Record<number, CommandTrack> = {};
     for (const [id, t] of this.tracks) tracks[id] = t;
     return {
-      // format 3 ONLY with an imported robot in the line-up, 6 only with a robot an older build would
-      // rewrite; every other container is the format-2 container it was before imports (see REPLAY_FORMAT)
-      format: setupsHaveSandbox(this.setups) || olderBuildRewrites(this.game, this.setups) ? REPLAY_FORMAT_SANDBOX : this.runLength === 'auto' ? REPLAY_FORMAT_AUTO : setupsHaveTune(this.setups) ? REPLAY_FORMAT_TUNED : setupsHaveImported(this.setups) ? REPLAY_FORMAT_IMPORTED : REPLAY_FORMAT_BASE,
+      // format 3 ONLY with an imported robot in the line-up, 7 only with a sandbox one, 6 only with one an
+      // older build would rewrite; every other container is the format-2 container it was before imports (see REPLAY_FORMAT)
+      format: setupsHaveSandbox(this.setups) ? REPLAY_FORMAT_SANDBOX : olderBuildRewrites(this.game, this.setups) ? REPLAY_FORMAT_REWRITES : this.runLength === 'auto' ? REPLAY_FORMAT_AUTO : setupsHaveTune(this.setups) ? REPLAY_FORMAT_TUNED : setupsHaveImported(this.setups) ? REPLAY_FORMAT_IMPORTED : REPLAY_FORMAT_BASE,
       balanceVersion: C.BALANCE_VERSION,
       sim: C.SIM_VERSION,
       patch: C.SIM_PATCH,
@@ -360,7 +363,8 @@ const tankSteered = (dt: RobotSpec['drivetrain']): boolean => dt === 'tank' || d
 /**
  * MAKE `world` RUN THE RULES OF `SIM_PATCH` `patch`, as a replay recorded under it does: the stamp every
  * gate reads (`simPatchAtLeast`), each robot as it was recorded (`GameSimModule.recordedSpec`), and
- * before patch 17 the `bbLowDeck` label on every robot of every game, for a rule that sees only a spec.
+ * the labels a rule that sees only a spec reads: `bbLowDeck` on every robot of every game before patch 17,
+ * and `SandboxSpec.pre19` on a sandbox robot before 19.
  * Call it on a world `createWorld` has just made, before the first step builds a collider from a spec.
  */
 export function stampReplayRules(world: World, setups: readonly Pick<RobotSetup, 'id' | 'spec'>[], patch: number): void {
@@ -370,6 +374,7 @@ export function stampReplayRules(world: World, setups: readonly Pick<RobotSetup,
     const recorded = setups.find((s) => s.id === r.id)?.spec ?? r.spec;
     r.spec = mod.recordedSpec?.(r.spec, recorded, patch) ?? r.spec;
     if (!C.simPatchAtLeast(world, 17)) r.spec = { ...r.spec, bbLowDeck: true };
+    if (r.spec.sandbox && !C.simPatchAtLeast(world, 19)) r.spec = { ...r.spec, sandbox: { ...r.spec.sandbox, pre19: true } };
   }
 }
 

@@ -25,6 +25,7 @@ import {
   BB_FIXED_HOOD_MIN_DEG,
 } from './config';
 import { coerceFlywheel } from '../../sim/flywheelSpec';
+import { onDial, SANDBOX_LIMITS } from '../../sim/sandboxLimits';
 import {
   BB_INTAKE_FEEDS,
   BB_LIFT_KINDS,
@@ -178,7 +179,7 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
    * (`coerceFlywheel`); it is re-shaped here so a direct call cannot smuggle a malformed one, and
    * re-shaping is idempotent.
    */
-  const fly = mech.launcher.kind === 'fixed' ? coerceFlywheel(raw.flywheel) : undefined;
+  const fly = mech.launcher.kind === 'fixed' ? coerceFlywheel(raw.flywheel, !!raw.sandbox) : undefined;
   if (fly) {
     // ONE SETPOINT in this game: both kit robots run one, and the pad has no button left to step a
     // preset with (D-DOWN is unbound on purpose), so a presets wheel keeps its first speed
@@ -223,9 +224,10 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
   // which an older coercer wrote and a save still carries — sailed through every later pass and
   // the builder printed it. Snapping heals the stored spec on load, and it happens HERE rather
   // than in the builder so that what is sent, saved, simulated and keyed is the snapped number.
-  out.length = bbSnapSize(clampFinite(out.length, lenLim.minLength, Math.max(lenLim.minLength, lenLim.maxLength), base.length));
+  const grid = out.sandbox ? SANDBOX_LIMITS.size.step : undefined;
+  out.length = bbSnapSize(clampFinite(out.length, lenLim.minLength, Math.max(lenLim.minLength, lenLim.maxLength), base.length), grid);
   const size = bbSizeLimits(out);
-  out.width = bbSnapSize(clampFinite(out.width, size.minWidth, Math.max(size.minWidth, size.maxWidth), base.width));
+  out.width = bbSnapSize(clampFinite(out.width, size.minWidth, Math.max(size.minWidth, size.maxWidth), base.width), grid);
 
   // 3) MASS, from the BUILD — a bare chassis per drivetrain plus every mechanism bolted to it
   // (`bbMassLimits`). R104 says there is NO ROBOT weight limit in BIOBUZZ, so this is the sim's
@@ -266,7 +268,7 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
   if (out.imported && Number.isFinite(out.imported.heightIn)) {
     out.heightIn = clamp(Math.ceil(out.imported.heightIn), BB3_HEIGHT_MIN_PRE17, BB3_HEIGHT_MAX);
   } else if (typeof raw.heightIn === 'number' && Number.isFinite(raw.heightIn)) {
-    out.heightIn = Math.round(clamp(raw.heightIn, BB3_HEIGHT_MIN, BB3_HEIGHT_MAX));
+    out.heightIn = out.sandbox ? onDial(raw.heightIn, SANDBOX_LIMITS.heightIn, BB3_HEIGHT_MAX) : Math.round(clamp(raw.heightIn, BB3_HEIGHT_MIN, BB3_HEIGHT_MAX));
   } else {
     delete out.heightIn;
   }
@@ -291,7 +293,7 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
     delete (out as { stowHeightIn?: number }).stowHeightIn;
   } else if (typeof stow === 'number' && Number.isFinite(stow)) {
     (out as { stowHeightIn?: number }).stowHeightIn = Math.round(
-      clamp(stow, BB3_HEIGHT_MIN, bbDeployedHeightIn(out)),
+      clamp(stow, out.sandbox ? SANDBOX_LIMITS.heightIn.min : BB3_HEIGHT_MIN, bbDeployedHeightIn(out)),
     );
   } else {
     delete (out as { stowHeightIn?: number }).stowHeightIn;
@@ -367,9 +369,11 @@ function coerceBbMech(raw: RobotSpec): BbMechSpec {
   // the FIXED launcher's hood is real and has its own travel (`BB_FIXED_HOOD_*`); every other
   // kind keeps the dumper-era clamp it has always had, so a stored dumper or turret is untouched
   const hoodDeg =
-    kind === 'fixed'
-      ? Math.round(clampFinite(src.hoodDeg, BB_FIXED_HOOD_MIN_DEG, BB_FIXED_HOOD_MAX_DEG, BB_FIXED_HOOD_DEFAULT_DEG))
-      : clampFinite(src.hoodDeg, BB_HOOD_MIN_DEG, BB_HOOD_MAX_DEG, BB_HOOD_DEFAULT_DEG);
+    kind !== 'fixed'
+      ? clampFinite(src.hoodDeg, BB_HOOD_MIN_DEG, BB_HOOD_MAX_DEG, BB_HOOD_DEFAULT_DEG)
+      : raw.sandbox
+        ? onDial(src.hoodDeg, SANDBOX_LIMITS.hood, BB_FIXED_HOOD_DEFAULT_DEG)
+        : Math.round(clampFinite(src.hoodDeg, BB_FIXED_HOOD_MIN_DEG, BB_FIXED_HOOD_MAX_DEG, BB_FIXED_HOOD_DEFAULT_DEG));
   // Built without a `mount2` key for every kind but the double turret, so a stale one is dropped.
   const launcher: BbLauncherSpec =
     kind === 'twinturret'

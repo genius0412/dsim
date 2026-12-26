@@ -15,7 +15,7 @@ import { IMPORTS2_CAP, ROBOT_IMPORT_CAP } from './imported';
 import { SANDBOX_CAP } from './sandbox';
 import { replayStaysLocal } from './unranked';
 import { IMPORT_VISUALS_CAP } from './importVisuals';
-import { SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX } from './settingsKeep';
+import { SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX, SETTINGS_KEEPS_SANDBOX_RANGES } from './settingsKeep';
 import { getAuthToken } from '../lib/authClient';
 import { readAccountSettings, sendWithTokenRetry } from './authFetch';
 import { DISCORD_REGION } from './discordActivity';
@@ -551,7 +551,7 @@ export const roomTakesSandboxRobots = (): Promise<boolean> => roomServerHas(SAND
 
 /**
  * MAY THE HOST'S "IMPORTED ROBOTS" SETTING BE OFFERED, AND SENT, TO THE SERVER THIS ROOM IS ON? The
- * server needs `'robotImport'` or `'sandbox'` (it plays a robot the setting is about) AND `'imports2'` (it knows `RoomSettings.importedRobots`
+ * server needs `'robotImport'` or `'sandbox2'` (it plays a robot the setting is about) AND `'imports2'` (it knows `RoomSettings.importedRobots`
  * and `visualDrop`): an older one ignores the patch, and a button that does nothing is worse than none.
  */
 export function roomTakesImportSettings(): Promise<boolean> {
@@ -754,7 +754,7 @@ export async function saveAccountSettings(settings: unknown): Promise<void> {
     headers: { 'content-type': 'application/json' },
     // `caps` says this build keeps imported robots in the blob, so the server stores it as sent; a
     // save WITHOUT it is an older build's, which the server merges (`src/net/settingsKeep.ts`)
-    body: JSON.stringify({ settings, caps: [SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX] }),
+    body: JSON.stringify({ settings, caps: [SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX, SETTINGS_KEEPS_SANDBOX_RANGES] }),
   }).catch(() => null);
   // best-effort by design (the next edit saves again), but not SILENT: a refused save is the
   // one way the account copy drifts from this device without anybody noticing

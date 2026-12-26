@@ -8563,9 +8563,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       // ── THE HEIGHT PAIR (R102 / R105.A) ──────────────────────────────────────────────────
       check(
         'the builder has a heightIn dial over BB3_HEIGHT_MIN..MAX (the coercer\u2019s own range)',
-        builderSrc.includes('heightIn: Number(e.target.value)') &&
-          builderSrc.includes('min={BB3_HEIGHT_MIN}') &&
-          builderSrc.includes('max={BB3_HEIGHT_MAX}'),
+        builderSrc.includes('onChange={(heightIn) => setSpec({ heightIn })}') &&
+          builderSrc.includes('range={typed ? SANDBOX_LIMITS.heightIn : { min: BB3_HEIGHT_MIN, max: BB3_HEIGHT_MAX, step: 1 }}'),
       );
       check(
         '...and no stow declaration: the dial stops at the 18-in cube, so nothing has to fold',

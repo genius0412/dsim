@@ -19,5 +19,6 @@ export const TUNE_COPY = {
     reload: { label: 'Reload', unit: 's' },
     turretSlew: { label: 'Turret speed', unit: '°/s' },
     rampDeployS: { label: 'Ramp swing', unit: 's' },
+    shotSpeed: { label: 'Top shot speed', unit: 'in/s' },
   },
 } as const;

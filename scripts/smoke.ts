@@ -8498,7 +8498,7 @@ function ramOffCentreSamples(
     J(noCaps.spec) === J(stored.spec) && (keepImportsFromOlderClient(stored, noBb) as Blob).loadouts?.biobuzz?.spec?.zeroPower === 'coast');
   check('zero power settings: this build says it keeps coast, and the server merges any save that does not',
     keepsZeroPower([SETTINGS_KEEPS_ZERO_POWER]) && !keepsZeroPower([SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE]) &&
-      /caps: \[SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX\]/.test(readFileSync('src/net/api.ts', 'utf8')) &&
+      /caps: \[SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX, SETTINGS_KEEPS_SANDBOX_RANGES\]/.test(readFileSync('src/net/api.ts', 'utf8')) &&
       /keepsImports\(caps\) && keepsTune\(caps\) && keepsZeroPower\(caps\) && keepsSandbox\(caps\)/.test(readFileSync('server/db/repo.ts', 'utf8')) &&
       /keepsZeroPower\(caps\) \? withTune : keepZeroPowerFromOlderClient\(stored, withTune\)/.test(readFileSync('server/db/repo.ts', 'utf8')));
 
@@ -33712,7 +33712,7 @@ const dumperSetup = (): RobotSetup => {
   check('settings keep: the blob this branch writes holds both imports and both standard robots (the premise)',
     isImportedSpec(st.spec) && (st.spec as { launcher?: string }).launcher === 'fixed' && !!st.lastStandardSpec && isImportedSpec(st.loadouts?.biobuzz?.spec) && !!st.loadouts?.biobuzz?.lastStandardSpec);
   check('settings keep: this build\'s settings save says it keeps imports (`caps` on the POST body)',
-    /body: JSON\.stringify\(\{ settings, caps: \[SETTINGS_KEEPS_IMPORTS(, SETTINGS_KEEPS_TUNE(, SETTINGS_KEEPS_ZERO_POWER(, SETTINGS_KEEPS_SANDBOX)?)?)?\] \}\)/.test(readFileSync('src/net/api.ts', 'utf8')));
+    /body: JSON\.stringify\(\{ settings, caps: \[SETTINGS_KEEPS_IMPORTS(, SETTINGS_KEEPS_TUNE(, SETTINGS_KEEPS_ZERO_POWER(, SETTINGS_KEEPS_SANDBOX(, SETTINGS_KEEPS_SANDBOX_RANGES)?)?)?)?\] \}\)/.test(readFileSync('src/net/api.ts', 'utf8')));
   check('settings keep: only a save whose caps name the import cap is taken as sent',
     keepsImports([SETTINGS_KEEPS_IMPORTS]) && keepsImports(['x', 'robotImport']) && !keepsImports(undefined) && !keepsImports([]) && !keepsImports('robotImport') && !keepsImports({ 0: 'robotImport' }));
 
@@ -33825,6 +33825,7 @@ const dumperSetup = (): RobotSetup => {
   const started = (s: Sink, id: string) => s[id].find((m) => m.t === 'matchStart') as Extract<ServerMsg, { t: 'matchStart' }> | undefined;
   const noCap = CLIENT_CAPS.filter((c) => c !== SANDBOX_CAP);
   check('sandbox: this build says it plays them', CLIENT_CAPS.includes(SANDBOX_CAP));
+  check('sandbox: a build from before the ranges opened says the older word, which admits it nowhere and is said by nobody now', SANDBOX_CAP === 'sandbox2' && !CLIENT_CAPS.includes('sandbox'));
   {
     const s: Sink = {};
     const room = new Room('smoke-sb', () => {}, { kind: 'versus', imports: false });
@@ -33934,6 +33935,25 @@ const dumperSetup = (): RobotSetup => {
       isDeepStrictEqual(kept.spec, stored.spec) && isDeepStrictEqual(kept.savedRobots, stored.savedRobots));
     check('settings keep: ...and one changed there stands as the older build sent it',
       keepSandboxFromOlderClient(stored, { ...sent, spec: { ...older(stored.spec), driveRpm: 211 }, savedRobots: [] }).spec !== stored.spec);
+  }
+  {
+    // A SAVE FROM THE ONE DAY'S BUILD THAT HAD SANDBOX ROBOTS AND THE OLD RANGES (rule 8): each number back
+    // inside them, the drive wheel and the top shot speed gone. What it sends was measured on that build
+    const { keepSandboxRangesFromOlderClient, keepsSandboxRanges } = await import('../src/net/settingsKeep');
+    const json = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+    const wide = coerceSpec({ ...DEFAULT_SPEC, name: 'Wide', driveRpm: 1200, massLb: 90, length: 9, width: 9, launcher: 'fixed', flywheel: { mode: 'fixed', rpm: [9000], wheelMm: 30, feedS: 0.02 }, sandbox: { shot: 'flat', wheelMm: 75, hood: { min: 5, max: 88 }, tune: { topSpeed: 200, accel: 333, shotSpeed: 400 } } }, undefined, 'decode');
+    const sentSpec = { ...json(wide), driveRpm: 600, massLb: 42, length: 13.5, width: 14.5, flywheel: { mode: 'fixed', rpm: [6000], wheelMm: 48, feedS: 0.05 }, sandbox: { shot: 'flat', hood: { min: 20, max: 85 }, tune: { topSpeed: 130, accel: 335 } } };
+    const blob = json({ ...coerceSettings({ game: 'decode' }), spec: wide, savedRobots: [wide] }) as unknown as Record<string, unknown>;
+    const sent = { ...json(blob), spec: sentSpec, savedRobots: [sentSpec] };
+    const back = keepSandboxRangesFromOlderClient(blob, sent);
+    check('settings keep: a save from a build with the old ranges keeps the wide numbers, active and saved', isDeepStrictEqual(back, blob), JSON.stringify(back.spec));
+    const edited = { ...sent, spec: { ...sentSpec, driveRpm: 550 } };
+    const half = keepSandboxRangesFromOlderClient(blob, edited);
+    check('settings keep: ...and a number the player set there is a change, and stands', half.spec === edited.spec && isDeepStrictEqual(half.savedRobots, blob.savedRobots));
+    check('settings keep: ...nothing to restore returns the save itself, and only the new cap is taken as sent',
+      keepSandboxRangesFromOlderClient(blob, blob) === blob && keepSandboxRangesFromOlderClient(null, sent) === sent && keepsSandboxRanges(['sandbox', 'sandbox2']) && !keepsSandboxRanges(['sandbox']) && !keepsSandboxRanges(undefined));
+    const older = { ...sent, spec: (({ sandbox: _s, ...rest }) => (void _s, { ...rest, massLb: 24 }))(sentSpec) };
+    check('settings keep: ...and one from a build with no sandbox robots at all keeps it too', isDeepStrictEqual(keepSandboxFromOlderClient(blob, older).spec, blob.spec));
   }
   {
     // SETTINGS SAVED BEFORE SANDBOX ROBOTS EXISTED, and the merge's edges (`settingsKeep.ts`, rule 7)
@@ -34132,6 +34152,17 @@ const dumperSetup = (): RobotSetup => {
   const a2 = edit(a1, { driveRpm: 300 });
   check('sandbox kept: Standard and back gives the robot its own numbers again, edits in between and a settings round trip included',
     a1.sandbox === undefined && sandboxKeptFor('decode', a2)?.massLb === 9 && sandboxKeptFor('decode', JSON.parse(JSON.stringify(a2)) as RobotSpec)?.sandbox?.shot === 'topspin');
+  {
+    const w = coerceSpec({ ...DEFAULT_SPEC, name: 'W', driveRpm: 1500, length: 9, width: 9, massLb: 90, sandbox: { shot: 'flat', wheelMm: 60 } });
+    keepSandbox('chain', w);
+    const w1 = coercePlayerSpec({ ...w, sandbox: undefined }, undefined, 'decode');
+    carrySandboxKept('chain', w, w1);
+    const w2 = { ...w1, massLb: 30 };
+    carrySandboxKept('chain', w1, w2);
+    const back = coercePlayerSpec({ ...w2, ...sandboxKeptFor('chain', w2) }, undefined, 'decode');
+    check('sandbox kept: every wide number is clamped by Standard and given back by Sandbox, and one changed in between keeps the change',
+      w1.driveRpm === 600 && w1.length > 9 && w1.massLb <= 42 && back.driveRpm === 1500 && back.length === 9 && back.width === 9 && back.sandbox?.wheelMm === 60 && back.massLb === 30, JSON.stringify([w1.driveRpm, w1.length, back.driveRpm, back.length, back.massLb]));
+  }
   const b = coercePlayerSpec({ ...ROBOT_PRESETS[2], name: a2.name }, undefined, 'decode');
   const b1 = edit(b, { driveRpm: 310 });
   check('sandbox kept: a robot loaded in between never gets them, whatever its name, nor does another game’s',
@@ -43869,7 +43900,7 @@ function fxImportFixed(): RobotSpec {
       (keepTuneFromOlderClient(stored, changed).spec as RobotSpec).imported?.tune === undefined &&
       keepsTune([SETTINGS_KEEPS_TUNE]) && !keepsTune(['robotImport']),
   );
-  check('tune: this build’s settings save says it keeps tuning (source pin)', /caps: \[SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE(, SETTINGS_KEEPS_ZERO_POWER(, SETTINGS_KEEPS_SANDBOX)?)?\]/.test(rd('src/net/api.ts')) && /keepsTune\(caps\) \? withImports : keepTuneFromOlderClient/.test(rd('server/db/repo.ts')));
+  check('tune: this build’s settings save says it keeps tuning (source pin)', /caps: \[SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE(, SETTINGS_KEEPS_ZERO_POWER(, SETTINGS_KEEPS_SANDBOX(, SETTINGS_KEEPS_SANDBOX_RANGES)?)?)?\]/.test(rd('src/net/api.ts')) && /keepsTune\(caps\) \? withImports : keepTuneFromOlderClient/.test(rd('server/db/repo.ts')));
 }
 
 /**

@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
-import type { GameId, ImportTuning, RobotSpec, SandboxHood, SandboxShot, SandboxSpec, SandboxTurret } from '../types';
-import { SANDBOX_HOOD, SANDBOX_SHOTS, SANDBOX_TURRET_SPAN } from '../sim/sandbox';
+import type { GameId, RobotSpec, SandboxHood, SandboxShot, SandboxSpec, SandboxTuning, SandboxTurret } from '../types';
+import { WHEEL_DIAMETER_MM } from '../config';
+import { SANDBOX_SHOTS, SANDBOX_TURRET_SPAN, sandboxHoodTravel } from '../sim/sandbox';
+import { SANDBOX_LIMITS } from '../sim/sandboxLimits';
 import { TunePanel } from '../robotImport/ui/TunePanel';
 import { driveTuneFields, mechTuneFields } from '../robotImport/ui/tuneFields';
 import { SANDBOX_SHOT_LABELS } from './labelData';
 import { OptRow } from './OptRow';
-import { rangeFill } from './rangeFill';
+import { DialField } from './DialField';
 import { keepSandbox, sandboxKeptFor } from './sandboxKept';
 
 /**
@@ -106,25 +108,25 @@ function ShotSketch({ shot }: { shot: SandboxShot }) {
   );
 }
 
-/** a caption, its value and a slider over a whole-degree range */
+/** a whole-degree number */
 function Degrees({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+  return <DialField label={label} value={value} range={{ min, max, step: 1 }} unit="°" spoken="degrees" typed onChange={onChange} />;
+}
+
+/** the drive wheel's own size: with the rpm, how fast and how hard the robot drives */
+export function SandboxWheelRow({ spec, setSpec }: { spec: RobotSpec; setSpec: SetSpec }) {
+  const sb = spec.sandbox;
+  if (!sb) return null;
   return (
-    <label className="ds-field">
-      <span className="cap">
-        {label} <span className="val">{value}°</span>
-      </span>
-      <input
-        className="ds-range"
-        type="range"
-        min={min}
-        max={max}
-        step={1}
-        value={value}
-        aria-valuetext={`${value} degrees`}
-        style={rangeFill(value, min, max)}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
-    </label>
+    <DialField
+      label="Drive wheel size"
+      value={sb.wheelMm ?? WHEEL_DIAMETER_MM}
+      range={SANDBOX_LIMITS.wheelMm}
+      unit="mm"
+      spoken="millimetres"
+      typed
+      onChange={(wheelMm) => setSpec({ sandbox: { ...sb, wheelMm } })}
+    />
   );
 }
 
@@ -200,13 +202,15 @@ export function SandboxTurretRows({ spec, setSpec }: { spec: RobotSpec; setSpec:
 
 /**
  * HOW THE LAUNCHER SPINS THE SHOT, AND ITS HOOD. `travel` is the hood the game gives this launcher when
- * the player has not set one, which is what the sliders show until they do.
+ * the player has not set one, which is what the dials show until they do. A counter-roller has its own
+ * (`SANDBOX_FLAT_HOOD`), whatever the game's is.
  */
 export function SandboxShotRows({ spec, setSpec, travel, oneAngle }: { spec: RobotSpec; setSpec: SetSpec; travel: SandboxHood; oneAngle: number }) {
   const sb = spec.sandbox;
   if (!sb) return null;
   const send = (patch: Partial<SandboxSpec>): void => setSpec({ sandbox: { ...sb, ...patch }, hoodDeg: undefined });
-  const hood = sb.hood ?? travel;
+  const HOOD = SANDBOX_LIMITS.hood;
+  const hood = sandboxHoodTravel(spec) ?? travel;
   const held = !!sb.hood && sb.hood.min === sb.hood.max;
   const plate = sb.shot === 'deflector';
   return (
@@ -235,22 +239,22 @@ export function SandboxShotRows({ spec, setSpec, travel, oneAngle }: { spec: Rob
       />
       <div className="ds-fields">
         {held ? (
-          <Degrees label="Launch angle" value={hood.min} min={SANDBOX_HOOD.min} max={SANDBOX_HOOD.max} onChange={(v) => send({ hood: { min: v, max: v } })} />
+          <Degrees label="Launch angle" value={hood.min} min={HOOD.min} max={HOOD.max} onChange={(v) => send({ hood: { min: v, max: v } })} />
         ) : (
           <>
             {/* one end pushes the other along, a degree apart: equal is "One angle", its own choice */}
             <Degrees
               label="Lowest launch angle"
               value={hood.min}
-              min={SANDBOX_HOOD.min}
-              max={SANDBOX_HOOD.max - 1}
+              min={HOOD.min}
+              max={HOOD.max - 1}
               onChange={(min) => send({ hood: { min, max: Math.max(hood.max, min + 1) } })}
             />
             <Degrees
               label="Highest launch angle"
               value={hood.max}
-              min={SANDBOX_HOOD.min + 1}
-              max={SANDBOX_HOOD.max}
+              min={HOOD.min + 1}
+              max={HOOD.max}
               onChange={(max) => send({ hood: { min: Math.min(hood.min, max - 1), max } })}
             />
           </>
@@ -271,7 +275,7 @@ export function SandboxTuneRows({ spec, game, setSpec }: { spec: RobotSpec; game
       hint="Type what you measured. Anything you leave alone is calculated from the build."
       fields={[...driveTuneFields(spec), ...mechTuneFields(game, spec)]}
       tune={sb.tune}
-      onTune={(tune: ImportTuning | undefined) => setSpec({ sandbox: { ...sb, tune } })}
+      onTune={(tune: SandboxTuning | undefined) => setSpec({ sandbox: { ...sb, tune } })}
     />
   );
 }

@@ -44,9 +44,10 @@ import {
   swingHomeFor,
 } from '../games/chain/mounts';
 import { lengthLimits, massLimits, widthLimits } from '../sim/drivetrain';
-import { SANDBOX_MASS } from '../sim/sandbox';
+import { SANDBOX_LIMITS } from '../sim/sandboxLimits';
 import { SandboxTurretRows } from './SandboxRows';
 import { ToggleRow } from './OptRow';
+import { DialField } from './DialField';
 import { rangeFill } from './rangeFill';
 import { DecodeLauncherRows } from './LauncherRows';
 
@@ -123,19 +124,23 @@ export function BuiltinMechRows({
   // SIZE envelopes, mirroring coerceSpec's game-aware clamp exactly (see Menu.tsx)
   const crSize = chainSizeLimits(spec);
   const { min: minLength, max: maxLength } = isDecode
-    ? lengthLimits(spec.intake)
+    ? lengthLimits(spec.intake, !!spec.sandbox)
     : { min: crSize.minLength, max: crSize.maxLength };
-  const dtWidth = widthLimits(spec.intake, spec.drivetrain);
+  const dtWidth = widthLimits(spec.intake, spec.drivetrain, !!spec.sandbox);
   const { min: minWidth, max: maxWidth } = isDecode
     ? dtWidth
     : { min: crSize.minWidth, max: crSize.maxWidth };
-  const { min: minMass, max: maxMass } = spec.sandbox ? SANDBOX_MASS : massLimits(
+  const { min: minMass, max: maxMass } = spec.sandbox ? SANDBOX_LIMITS.massLb : massLimits(
     spec.drivetrain,
     spec.flywheelInertia,
     // CR mechanisms that weigh something (today: the twin turret's second flywheel). Same
     // value coerceSpec uses, so the slider floor IS the enforced floor.
     isDecode ? 0 : chainMassFloorBump(spec),
   );
+  // a sandbox robot types its numbers, over its own ranges
+  const typed = !!spec.sandbox;
+  const S = SANDBOX_LIMITS;
+  const clearance = spec.groundClearance ?? CHAIN_CLEARANCE_DEFAULT;
   return (
     <>
       {/* ---- SCORING ---- */}
@@ -397,22 +402,16 @@ export function BuiltinMechRows({
           })()}
           {(spec.catalystType ?? CHAIN_DEFAULT_CATALYST) === 'launcher' && (
             <div className="ds-fields">
-              <label className="ds-field">
-                <span className="cap">
-                  Catapult range <span className="val">{chainCatapultRange(spec)}"</span>
-                </span>
-                <input
-                  className="ds-range"
-                  type="range"
-                  min={CHAIN_CATAPULT_RANGE_MIN}
-                  max={CHAIN_CATAPULT_RANGE_MAX}
-                  step={5}
-                  value={chainCatapultRange(spec)}
-                  aria-valuetext={`${chainCatapultRange(spec)} inches`}
-                  style={rangeFill(chainCatapultRange(spec), CHAIN_CATAPULT_RANGE_MIN, CHAIN_CATAPULT_RANGE_MAX)}
-                  onChange={(e) => setSpec({ catapultRange: Number(e.target.value) })}
-                />
-              </label>
+              <DialField
+                label="Catapult range"
+                value={chainCatapultRange(spec)}
+                range={typed ? S.catapultRange : { min: CHAIN_CATAPULT_RANGE_MIN, max: CHAIN_CATAPULT_RANGE_MAX, step: 5 }}
+                unit="in"
+                spoken="inches"
+                show={`${chainCatapultRange(spec)}"`}
+                typed={typed}
+                onChange={(catapultRange) => setSpec({ catapultRange })}
+              />
               {/* WHICH WAY IT THROWS. The catapult is bolted, not turreted — it fires
                   along the chassis plus this offset — so the direction is a build
                   decision, and picking it off a slider means doing trigonometry to
@@ -436,22 +435,16 @@ export function BuiltinMechRows({
                   </button>
                 ))}
               </div>
-              <label className="ds-field">
-                <span className="cap">
-                  Catapult yaw <span className="val">{spec.catapultYaw ?? 0}°</span>
-                </span>
-                <input
-                  className="ds-range"
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={CHAIN_CATAPULT_YAW_STEP}
-                  value={spec.catapultYaw ?? 0}
-                  aria-valuetext={`${spec.catapultYaw ?? 0} degrees`}
-                  style={rangeFill(spec.catapultYaw ?? 0, -180, 180)}
-                  onChange={(e) => setSpec({ catapultYaw: Number(e.target.value) })}
-                />
-              </label>
+              <DialField
+                label="Catapult yaw"
+                value={spec.catapultYaw ?? 0}
+                range={typed ? S.catapultYaw : { min: -180, max: 180, step: CHAIN_CATAPULT_YAW_STEP }}
+                unit="°"
+                spoken="degrees"
+                show={`${spec.catapultYaw ?? 0}°`}
+                typed={typed}
+                onChange={(catapultYaw) => setSpec({ catapultYaw })}
+              />
             </div>
           )}
         </>
@@ -464,78 +457,48 @@ export function BuiltinMechRows({
       <div className="ds-fields">
             {!hideFrame && (
               <>
-            <label className="ds-field">
-              <span className="cap">
-                Length <span className="val">{spec.length}"</span>
-              </span>
-              <input
-                className="ds-range"
-                type="range"
-                min={minLength}
-                max={maxLength}
-                step={0.5}
-                value={spec.length}
-                aria-valuetext={`${spec.length} inches`}
-                style={rangeFill(spec.length, minLength, maxLength)}
-                onChange={(e) => setSpec({ length: Number(e.target.value) })}
-              />
-            </label>
-            <label className="ds-field">
-              <span className="cap">
-                Width <span className="val">{spec.width}"</span>
-              </span>
-              <input
-                className="ds-range"
-                type="range"
-                min={minWidth}
-                max={maxWidth}
-                step={0.5}
-                value={spec.width}
-                aria-valuetext={`${spec.width} inches`}
-                style={rangeFill(spec.width, minWidth, maxWidth)}
-                onChange={(e) => setSpec({ width: Number(e.target.value) })}
-              />
-            </label>
-            <label className="ds-field">
-              <span className="cap">
-                Mass <span className="val">{spec.massLb} lb</span>
-              </span>
-              <input
-                className="ds-range"
-                type="range"
-                min={minMass}
-                max={maxMass}
-                step={1}
-                value={spec.massLb}
-                aria-valuetext={`${spec.massLb} pounds`}
-                style={rangeFill(spec.massLb, minMass, maxMass)}
-                onChange={(e) => setSpec({ massLb: Number(e.target.value) })}
-              />
-            </label>
+            <DialField
+              label="Length"
+              value={spec.length}
+              range={{ min: minLength, max: maxLength, step: typed ? S.size.step : 0.5 }}
+              unit="in"
+              spoken="inches"
+              show={`${spec.length}"`}
+              typed={typed}
+              onChange={(length) => setSpec({ length })}
+            />
+            <DialField
+              label="Width"
+              value={spec.width}
+              range={{ min: minWidth, max: maxWidth, step: typed ? S.size.step : 0.5 }}
+              unit="in"
+              spoken="inches"
+              show={`${spec.width}"`}
+              typed={typed}
+              onChange={(width) => setSpec({ width })}
+            />
+            <DialField
+              label="Mass"
+              value={spec.massLb}
+              range={{ min: minMass, max: maxMass, step: typed ? S.massLb.step : 1 }}
+              unit="lb"
+              spoken="pounds"
+              typed={typed}
+              onChange={(massLb) => setSpec({ massLb })}
+            />
               </>
             )}
         {!isDecode && (
-          <label className="ds-field">
-            <span className="cap">
-              Ground clearance{' '}
-              <span className="val">{(spec.groundClearance ?? CHAIN_CLEARANCE_DEFAULT).toFixed(1)}"</span>
-            </span>
-            <input
-              className="ds-range"
-              type="range"
-              min={CHAIN_CLEARANCE_MIN}
-              max={CHAIN_CLEARANCE_MAX}
-              step={0.1}
-              value={spec.groundClearance ?? CHAIN_CLEARANCE_DEFAULT}
-              aria-valuetext={`${(spec.groundClearance ?? CHAIN_CLEARANCE_DEFAULT).toFixed(1)} inches`}
-              style={rangeFill(
-                spec.groundClearance ?? CHAIN_CLEARANCE_DEFAULT,
-                CHAIN_CLEARANCE_MIN,
-                CHAIN_CLEARANCE_MAX,
-              )}
-              onChange={(e) => setSpec({ groundClearance: Number(e.target.value) })}
-            />
-          </label>
+          <DialField
+            label="Ground clearance"
+            value={typed ? clearance : Number(clearance.toFixed(1))}
+            range={typed ? S.clearance : { min: CHAIN_CLEARANCE_MIN, max: CHAIN_CLEARANCE_MAX, step: 0.1 }}
+            unit="in"
+            spoken="inches"
+            show={`${clearance.toFixed(1)}"`}
+            typed={typed}
+            onChange={(groundClearance) => setSpec({ groundClearance })}
+          />
         )}
         {/* BALL STORAGE sits with the FRAME, under the dimensions, because that is what
             sets it: the cap is footprint x archetype x intake mount (chainStorageMax),

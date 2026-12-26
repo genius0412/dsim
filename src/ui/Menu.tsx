@@ -43,10 +43,11 @@ import { FootprintSvg } from './FootprintSvg';
 import { polyBounds as importBox } from '../sim/imported';
 import { handOffFiles } from '../robotImport/ui/handoff';
 import { PAGE_COPY as IMPORT_COPY } from '../robotImport/ui/pageCopy';
+import { DialField } from './DialField';
 import { rangeFill } from './rangeFill';
 import { flywheelEq } from '../sim/flywheelSpec';
 import { sameSandbox } from '../sim/sandbox';
-import { RobotKindRow, SandboxTuneRows } from './SandboxRows';
+import { RobotKindRow, SandboxTuneRows, SandboxWheelRow } from './SandboxRows';
 import { carrySandboxKept } from './sandboxKept';
 import { isUnrankedSpec } from '../net/unranked';
 import { starPoints } from '../render/drawRobot';
@@ -539,11 +540,11 @@ export function Menu({ settings, onChange, onImport, onPlay, standardOnly = fals
   // in the same dependency order (intake → size, drivetrain → rpm, drivetrain ×
   // inertia → mass), so the UI and the validator can never disagree. The SIZE and MASS
   // envelopes moved with the frame sliders into `builderMechs.tsx`.
-  const { min: minRpm, max: maxRpm } = rpmLimits(spec.drivetrain);
+  const { min: minRpm, max: maxRpm } = rpmLimits(spec.drivetrain, !!spec.sandbox);
   // BUTTERFLY carries two independently geared wheel sets, so it gets a SECOND rpm slider.
   // The traction set runs the torque-biased tank envelope, which tops out lower.
   const isButterfly = spec.drivetrain === 'butterfly';
-  const { min: minTankRpm, max: maxTankRpm } = butterflyTankRpmLimits();
+  const { min: minTankRpm, max: maxTankRpm } = butterflyTankRpmLimits(!!spec.sandbox);
   const tankRpmValue = butterflyTankRpm(spec);
   const dp = driveParams(spec);
   // The builder shows DECODE robot presets or CR archetype presets per the active game —
@@ -942,40 +943,29 @@ export function Menu({ settings, onChange, onImport, onPlay, standardOnly = fals
                 ))}
               </div>
               <div className="ds-fields">
-                <label className="ds-field">
-                  <span className="cap">
-                    {isButterfly ? 'Mecanum RPM' : 'Drive RPM'} <span className="val">{spec.driveRpm}</span>
-                  </span>
-                  <input
-                    className="ds-range"
-                    type="range"
-                    min={minRpm}
-                    max={maxRpm}
-                    step={5}
-                    value={spec.driveRpm}
-                    aria-valuetext={`${spec.driveRpm} rpm`}
-                    style={rangeFill(spec.driveRpm, minRpm, maxRpm)}
-                    onChange={(e) => setSpec({ driveRpm: Number(e.target.value) })}
-                  />
-                </label>
+                <DialField
+                  label={isButterfly ? 'Mecanum RPM' : 'Drive RPM'}
+                  value={spec.driveRpm}
+                  range={{ min: minRpm, max: maxRpm, step: spec.sandbox ? 1 : 5 }}
+                  unit="rpm"
+                  spoken="rpm"
+                  show={spec.driveRpm}
+                  typed={!!spec.sandbox}
+                  onChange={(driveRpm) => setSpec({ driveRpm })}
+                />
                 {isButterfly && (
-                  <label className="ds-field">
-                    <span className="cap">
-                      Traction RPM <span className="val">{tankRpmValue}</span>
-                    </span>
-                    <input
-                      className="ds-range"
-                      type="range"
-                      min={minTankRpm}
-                      max={maxTankRpm}
-                      step={5}
-                      value={tankRpmValue}
-                      aria-valuetext={`${tankRpmValue} rpm`}
-                      style={rangeFill(tankRpmValue, minTankRpm, maxTankRpm)}
-                      onChange={(e) => setSpec({ tankRpm: Number(e.target.value) })}
-                    />
-                  </label>
+                  <DialField
+                    label="Traction RPM"
+                    value={tankRpmValue}
+                    range={{ min: minTankRpm, max: maxTankRpm, step: spec.sandbox ? 1 : 5 }}
+                    unit="rpm"
+                    spoken="rpm"
+                    show={tankRpmValue}
+                    typed={!!spec.sandbox}
+                    onChange={(tankRpm) => setSpec({ tankRpm })}
+                  />
                 )}
+                <SandboxWheelRow spec={spec} setSpec={setSpec} />
               </div>
               <OptRow<'brake' | 'coast'>
                 label={ZERO_POWER_LABEL}
