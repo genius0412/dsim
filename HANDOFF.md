@@ -1,3 +1,17 @@
+# HANDOFF: 2026-12-26 (READ FIRST: robots, results screen, sandbox limits, Zenith)
+
+**State: green, on `claude/laughing-maxwell-lo57zp` and `alpha`. The alpha server runs `dsim-alpha:8bcc0e26` (`SIM_PATCH` 19, bot setup, `sandbox2`); everything after it is client only.** Nothing on `main`. The production release (BIOBUZZ Act 3) needs the owner's go-ahead and a start time. Every finished build goes to alpha without asking. Instagram is ON HOLD until the owner likes how everything looks.
+
+- **Robots:** panels cover the CHASSIS only and nothing inside it is modelled. The shooters and intake are pocketed aluminium: the owner asked for that back after one round without it. High draws them in `scene/renderKitShooter.ts` and `renderKitIntake.ts`, Low and Medium in `renderHeads.ts` and `renderShotHeads.ts`, so a change to a head goes in both. Two flywheel motors on a single launcher, one per head on a double. Both intake stages lift. High caps are 40,000 triangles, 47,500 with two turrets.
+- **Wheels:** `scene/renderWheels.ts`, from goBILDA's 104 mm GripForce mecanum.
+- **Results:** the reveal and the results are ONE dark screen that stays until the player leaves. `ResultsHost.tsx` (main) mounts the lazy `Results.tsx`; `revealPlay.ts` animates into the layout in `results.css`; timings in `revealPlan.ts`. No overshoot anywhere. Penalties are always a line. Everything leans 7 degrees about one line, which keeps the figure-to-edge gap constant. `resultsaudit` takes 4 minutes and checks all of that.
+- **Report forms** are popups (`ReportPopup.tsx`) and do not close on a click beside them.
+- **Sandbox limits** are their own table, `src/sim/sandboxLimits.ts`. 42 lb is OUR balance cap for standard robots, not a rule: FTC has no weight limit (R104).
+- **Zenith:** DSIM physics runs in the Zenith editor on `dohun/dsim-physics` of Horizon-36596/zenith-dev (b527965), no pull request yet. The owner approved the licence permission; he has been asked to read `vendor/dsim-physics/PERMISSION.md` and to say yes to the pull request. `robotFromZenith` now builds a sandbox robot, so it has the file's own acceleration, turn rate and launch pace (`shotIntervalS`).
+- **A robot spinning round flush against a HIVE leg wedges on it.** Every robot does, standard ones too; it is geometry.
+- **Not checked:** a live ranked, room or LAN match ending on the new results screen, its sound, a real phone, Safari, the feel on a real GPU (the cloud browser draws 1 fps), `test:ai`. `npm run test:workers` fails 28 checks in the cloud container on the base commit too.
+- **Open with the owner:** the small hood servo on High's backspin and topspin heads.
+
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 
 **State: on `alpha`, committed, not pushed. Bot setup is a SERVER change (new `'botSetup'` cap, no migration, no `SIM_PATCH`); until the game server is deployed the bot card stays as it was.** The rest is client only. Rules in `docs/area/ui.md` and `docs/area/netcode.md`.

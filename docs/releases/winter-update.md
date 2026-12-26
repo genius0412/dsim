@@ -51,7 +51,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 - **Sandbox robots**: build the robot your team really has.
 - **Fixed shooters** that set their own hood and flywheel speed.
-- **Robots redrawn in 3D** with real motors, wheels and a Control Hub, and four new venues to drive in.
+- **Robots redrawn in 3D** with panelled bodies, pocketed aluminium shooters and intakes and true-to-life wheels, and four new venues to drive in.
 - **G408 and yellow cards**, as the Team Updates have them.
 - **DSIM Wrapped 2026**, until January 15.
 
@@ -95,7 +95,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 ## 3D
 
-- **Robots are redrawn** with pocketed aluminium sides, true-size motors and servos, a battery and a Control Hub. High and above show the most detail.
+- **Robots are redrawn** with panelled bodies, pocketed aluminium shooters and intakes, and mecanum wheels modelled on the real ones. High and above show the most detail.
 - **Intakes fold up** to start the match, drop when it begins, and lift again when the hopper is full.
 - **POLLEN intakes have vector wheels at the ends.** POLLEN + NECTAR intakes have large gecko wheels on a stage that rides up over each element.
 - **Each sandbox launcher has its own mechanism**, and elements in the air turn the way it spins them.
