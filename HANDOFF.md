@@ -1,3 +1,14 @@
+# HANDOFF: 2026-12-26 (phones and tablets: save screen, turn screens, zoom lock)
+
+**On `feat/mobile-landscape` (off alpha), NOT merged, not deployed. CLIENT ONLY.** Do not merge it to alpha until the phone pages below are built: a phone is now sent sideways to a Play page still laid out for a desktop. Rules in `docs/area/ui.md`, "PHONES AND TABLETS".
+
+- **Owner approved every main page from mockups** (Home, Play, Configure, Controls, builder, records, profile, room, results, matchmaking, match, first-time setup, sign-in). Only the first group is built.
+- **Built:** a phone or tablet browser must save DSIM to the home screen first; matches ask to be held sideways, a phone's menus upright; no pinch zoom on a touch device.
+- **Checked** in hidden windows imitating an iPhone and an iPad: both screens, turning mid-match and back, a finished match's results both ways up, leaving the privacy page. Desktop is unchanged.
+- **Not checked:** a real phone. Before release: Google sign-in from the saved iPhone app, and Android's install box and self-turning.
+- **Red on this Windows PC, not from this branch:** `importer fold: parts deployed at both ends are two folds` in `npm test` (importer code is identical to alpha), and `bundleaudit` asks to lower `autos` only because Zenith is not installed.
+- **Next:** the pages one at a time, shown to the owner each time. Play first, then the match. The robot builder joins `turnFor` as sideways when its page is built; "Match found" goes on the turn screen with matchmaking; new phone panels go in `STAGE_UI` (`shellWatch.ts`).
+
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 
 **State: on `alpha`, committed, not pushed. Bot setup is a SERVER change (new `'botSetup'` cap, no migration, no `SIM_PATCH`); until the game server is deployed the bot card stays as it was.** The rest is client only. Rules in `docs/area/ui.md` and `docs/area/netcode.md`.
