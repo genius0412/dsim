@@ -1,6 +1,6 @@
 # HANDOFF — 2026-12-25 (results screen, loading screen, start card)
 
-**State: CLIENT ONLY. On the branch `ui-screens`, from 5d07274b.** Rules in `docs/area/ui.md`: "THE RESULTS SCREEN IS A SCORE SHEET", "A match opens on the loading screen", "THE START CARD".
+**State: CLIENT ONLY. Merged into `claude/laughing-maxwell-lo57zp`, with the `hoods` branch; not on alpha yet.** Rules in `docs/area/ui.md`: "THE RESULTS SCREEN IS A SCORE SHEET", "A match opens on the loading screen", "THE START CARD".
 
 - **Owner:** the final result screen is ugly, the loading screen shifts, the start match card in solo practice is ugly.
 - **Results:** one themed sheet for every mode. Laid out whole while the field settles, so nothing moves when the score lands. `recordBanner` lost its `practice` argument; the BIOBUZZ row labels are sentence case.
@@ -26,6 +26,7 @@ On `claude/laughing-maxwell-lo57zp` and `alpha`. Alpha SITE and SERVER both run 
   - **Body:** two pocketed plates up to an upper deck, with true-size motors, a Control Hub, a battery and a feed inside (`bbBodyLayout`).
   - **Intakes** fold inside the cube before the match, drop, float over an element, and lift when full. Drawn from world state; capture did not change. POLLEN has vector wheels at the ends; POLLEN + NECTAR has large gecko wheels.
   - **Launchers:** wheel low in front is backspin, wheel high behind is topspin, counter rollers are no spin (after 20265). A **deflector** has no wheel, motor or servo above its deck, on the owner's word, and a check holds that. Elements in flight turn by launcher; they used to roll forwards whatever threw them.
+  - **Hoods and the topspin shooter redrawn** (branch `hoods`): every launcher has one surface from the turntable to the lip, and a topspin wheel is in a closed box between two fixed plates, and a deflector's plate meets the element at every angle. Drawing only. Measured by `scripts/smoke-biobuzz/hoods.ts`; a hood under about 45° still has a gap where its sheet leaves the fixed guide.
   - **`printTint`** colours every printed part: the alliance's, until the player picks a colour.
   - **Not enforced:** many builds 16 in and longer do not fold inside the 18 in cube (up to about 3 in out, 5 at worst). Making them fit needs a build rule. The five standard robots fit.
   - **Triangles on High:** cap 60,000 with two turrets, 52,000 for the rest; 144 of 1,080 two-turret builds go over (worst 65,863).

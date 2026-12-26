@@ -178,8 +178,8 @@ export function deflectorChecks(check: Check): void {
               T.a.set(S.p[o], S.p[o + 1], S.p[o + 2]);
               T.b.set(S.p[o + 3], S.p[o + 4], S.p[o + 5]);
               T.c.set(S.p[o + 6], S.p[o + 7], S.p[o + 8]);
-              // the wheel presses it by the compression, and the plate is off the exact line by up to a quarter of it
-              const give = S.names[i] === 'bb-turret-flywheel' ? 0.36 : /^bb-defl-plate/.test(S.names[i]) ? 0.24 * R : 0.06;
+              // the wheel presses it by the compression
+              const give = S.names[i] === 'bb-turret-flywheel' ? 0.36 : 0.06;
               for (const [x, z] of way) {
                 const d = near(x, 0, z, T);
                 if (d < R - give) {
