@@ -1821,11 +1821,15 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
       intake's arms, which stand 0.28 in.
     - **The upper plate** (`bbUpperPlate`), a side, on the upper body's outline: a truss whose first rib meets the corner
       where the slope starts, over the closed panel. A Box Tube notches it; a side intake's doorway (`bbSideThroat`)
-      turns it into two posts and a lintel.
+      turns it into two posts and a lintel. ⚠️ It is laid out in ROWS: past `ROW_MOST` a rib across splits it in two (an
+      18 in robot had a few pockets three times a 14 in one's), and a doorway or a butterfly's sign gets a row over and
+      under it where one of `ROW_LEAST` fits. The sign is never shrunk for that on a robot a match allows (R401, R403):
+      only its border is, so a 15 or 16 in butterfly has ribs beside the sign alone.
     - **The ends** (`bbEndPlates`): a closed end is a truss right across with a panel behind it between the wells, an
       intake end a frame in front of each wheel, under a fender (`BB_RAKE_X`, `BB_RAKE_Z`).
     - Ribs are one width (0.4 in) and stand at about 60 degrees. No pocket under `BB_PLATE_MIN_CUT`: it shimmers.
-    - **Every tier cuts the same pockets.** Low's have square corners, no depth, bearing or screw. ⚠️ High's cost is in the
+    - **Every tier cuts the same pockets.** Low's have square corners, no depth, bearing or screw;
+      what High adds is cut in its own chunk (`renderKitChassis.ts`, `cutPlate`). ⚠️ High's cost is in the
       pockets' walls: one leaning wall each shows the bright rim a bevel and a wall did, for half the triangles.
     - ⚠️ A pocket shows a wheel, the closed panel or a dark wall, never the inside. `robot/plates` looks through every
       one from seven directions; `robot/wheels` holds the metal over each wheel to at least a quarter of it.

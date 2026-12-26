@@ -239,8 +239,28 @@ export function closedBodyChecks(check: Check): void {
                 look(new THREE.Vector3(mid(P)[0], s * p.y, mid(P)[1]), new THREE.Vector3(0, s, 0));
               }
             }
-            for (const s of [1, -1] as const) for (const { pockets } of bbEndPlates(spec, s, detail)) for (const P of pockets) look(new THREE.Vector3(s * hl, mid(P)[0], mid(P)[1]), new THREE.Vector3(s, 0, 0));
+            for (const s of [1, -1] as const) for (const { pockets } of bbEndPlates(spec, s)) for (const P of pockets) look(new THREE.Vector3(s * hl, mid(P)[0], mid(P)[1]), new THREE.Vector3(s, 0, 0));
           }
+    // one spacing of ribs at every height, and a butterfly's sign in the middle of them, not of a blank
+    const even: string[] = [];
+    for (const drivetrain of ['mecanum', 'swerve', 'butterfly'] as const)
+      for (const [length, width] of [[13.5, 14.5], [15, 17], [18, 18]] as const)
+        for (const heightIn of [14, 15, 16, 17, 18]) {
+          const spec = mk({ drivetrain, length, width, heightIn });
+          const up = sidePlates(spec, 'low').find(({ p }) => p.t !== BB_POD_T)!.p;
+          const tag = `${drivetrain} ${length}x${width}x${heightIn}`;
+          for (const P of up.pockets) {
+            const h = Math.max(...P.map((q) => q[1])) - Math.min(...P.map((q) => q[1]));
+            if (h > 3.6) even.push(`${tag}: a pocket ${h.toFixed(1)} tall`);
+          }
+          const at = bbSignPlace(spec);
+          if (at.k !== 1) even.push(`${tag}: a sign under the legal size`);
+          if (drivetrain !== 'butterfly' || heightIn < 18) continue;
+          const over = up.pockets.filter((P) => P.every((q) => q[1] > at.z + BB_SIGN_H / 2));
+          const under = up.pockets.filter((P) => P.every((q) => q[1] < at.z - BB_SIGN_H / 2));
+          if (over.length < 3 || under.length < 3) even.push(`${tag}: ${over.length} pockets over the sign and ${under.length} under it`);
+        }
+    check('robot/plates: no pocket is over 3.6 in tall on any robot up to 18 in, and the ribs go round a butterfly\'s full-size sign too', even.length === 0, say(even));
     check(`robot/plates: no line of sight through a pocket gets inside the robot (${looks} looks)`, leak.length === 0 && looks > 15_000, say(leak));
     check('robot/plates: every plate is pocketed, and no pocket is too small to draw', cuts.length === 0, say(cuts));
 
