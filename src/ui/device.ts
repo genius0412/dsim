@@ -67,13 +67,12 @@ const UPRIGHT = new Set(['home', 'records', 'profile', 'account', 'configure', '
 /**
  * Which way a screen has to be held. Matches: sideways on every touch device. Play: sideways on a
  * phone. A phone's menus: upright. Match results and rooms work either way, so a rematch never needs
- * a turn. The robot builder will be sideways; until its phone page is built it works either way.
+ * a turn. The robot builder is Play's stage, so it is sideways too.
  */
 export function turnFor(screen: string, sub: string | null, results: boolean, phone: boolean): Turn {
   if (screen === 'game') return results ? null : 'sideways';
   if (!phone) return null;
-  if (screen === 'modes') return 'sideways';
-  if (screen === 'configure' && sub === 'robot') return null;
+  if (screen === 'modes' || (screen === 'configure' && sub === 'robot')) return 'sideways';
   return UPRIGHT.has(screen) ? 'upright' : null;
 }
 

@@ -1476,10 +1476,16 @@ The decisions are pure functions checked in smoke.
   shell draws `PhoneTabs`. `phonePages` in `App.tsx` decides who gets them.
   - Configure is a list at `/configure/menu` (any other device opens Robot there), and Controls is the
     phone's own page. Audio, Graphics and Network are the desktop sections in the phone frame. The robot
-    builder keeps the desktop page until its sideways one is built.
+    builder is its own page, below.
   - A pad's binds show on Controls only while a gamepad is connected.
   - **Which thumb drives** is `MobileLayout.rightDrive`. Set it with `withDriveThumb`, never by hand: the
     whole pad mirrors, SHOOT and any dragged button included. The picture on Controls is the match's packer.
+- **A PHONE'S ROBOT BUILDER** (`PhoneBuilder.tsx`) is held sideways, on Play's stage and camera, with six tabs.
+  `Menu` draws every row once, as a const, and both pages use it: a new builder row goes in a const AND in a
+  tab. A game's own blocks take `part` (`GameBuilderProps`). Team and Robot type are under Presets, the stats
+  and Measured numbers under Frame, tank sticks, park speed and Pass target under Drive, FLOWER scoring and
+  Catalyst under Shooter. Drive style, Auto intake and Auto fire are on Controls. An imported robot has three
+  tabs. Drive it starts Free drive; Back goes to the page it was opened from.
 - **A SIDEWAYS MATCH is `.ph-match` or `.tb-match` on `.game-root`** (`touchStage`, `mobileActions.ts`: by
   the screen's shape and height, under 600 is a phone). The owner approved both from pictures and smoke
   pins the two pads to the pixel at 844x390 and 1180x820.

@@ -97,7 +97,7 @@ export function Configure({
   /** to Play with the robot on (the builder's way back, since the shell has no rail) */
   onPlay?: () => void;
   /** A PHONE'S OWN PAGES (`PhoneConfigure.tsx`): the list, or one section under a Back to it */
-  phone?: { list: boolean; onBack: () => void; onGame: (g: GameId) => void };
+  phone?: { list: boolean; onBack: () => void; onGame: (g: GameId) => void; builder?: { onBack: () => void; onDrive: () => void } };
 }) {
   // Graphics only exists for a game with a 3D view (the module's `scene` slot) — every row in it
   // is a 3D setting. The route key stays valid so a bookmarked /configure/graphics under a 2D
@@ -121,7 +121,7 @@ export function Configure({
      and focus comes to it (`data-page-focus`, `pageScroll.ts`) */
   const body = (
     <section className="ds-subnav-body" aria-label={LABELS[section].label} data-page-focus tabIndex={-1}>
-      {section === 'robot' && <Menu settings={settings} onChange={onChange} onImport={onImport} onPlay={onPlay} />}
+      {section === 'robot' && <Menu settings={settings} onChange={onChange} onImport={onImport} onPlay={onPlay} phone={phone?.builder} />}
       {section === 'controls' &&
         (phone ? <PhoneControls settings={settings} onChange={onChange} onMove={onEditTouchControls} binds={controls} /> : controls)}
       {section === 'audio' && <AudioSection settings={settings} onChange={onChange} />}
@@ -134,6 +134,7 @@ export function Configure({
     </section>
   );
   if (phone?.list) return <PhoneConfigureList settings={settings} onSection={onSection} onGame={phone.onGame} onTutorial={onTutorial} />;
+  if (phone?.builder) return body;
   if (phone)
     return (
       <>

@@ -1,5 +1,6 @@
 import type { ChainScoreMode, IntakeStyle, RobotSpec } from '../types';
 import type { GameId } from '../games/types';
+import type { BuilderPart } from '../games/module';
 import {
   CHAIN_CLEARANCE_DEFAULT,
   CHAIN_CLEARANCE_MAX,
@@ -108,6 +109,7 @@ export function BuiltinMechRows({
   setSpec,
   game,
   hideFrame = false,
+  part,
 }: {
   spec: RobotSpec;
   /** apply a partial edit; the host re-coerces (Menu's `setSpec`) */
@@ -115,6 +117,8 @@ export function BuiltinMechRows({
   game: GameId;
   /** the importer: no length, width or mass sliders (they come from the CAD) */
   hideFrame?: boolean;
+  /** a phone's tab: this block alone (the catalyst goes with the shooter) */
+  part?: BuilderPart;
 }) {
   const isDecode = game === 'decode';
   function selectIntake(intake: IntakeStyle) {
@@ -143,6 +147,8 @@ export function BuiltinMechRows({
   const clearance = spec.groundClearance ?? CHAIN_CLEARANCE_DEFAULT;
   return (
     <>
+      {(!part || part === 'shooter') && (
+        <>
       {/* ---- SCORING ---- */}
       <h3 className="ds-subh">Scoring</h3>
       {isDecode ? (
@@ -229,7 +235,11 @@ export function BuiltinMechRows({
           {spec.sandbox && isTurreted(spec.scoreMode ?? CHAIN_DEFAULT_SCORE_MODE) && <SandboxTurretRows spec={spec} setSpec={setSpec} />}
         </>
       )}
+        </>
+      )}
 
+      {(!part || part === 'intake') && (
+        <>
       {/* ---- INTAKE ---- */}
       <h3 className="ds-subh">Intake</h3>
       {isDecode ? (
@@ -275,9 +285,11 @@ export function BuiltinMechRows({
           </div>
         </>
       )}
+        </>
+      )}
 
       {/* ---- CATALYST (CR only) ---- */}
-      {!isDecode && (
+      {!isDecode && (!part || part === 'shooter') && (
         <>
           <h3 className="ds-subh">Catalyst</h3>
           <div className="ds-opts card4">
@@ -451,7 +463,7 @@ export function BuiltinMechRows({
       )}
 
       {/* ---- FRAME: clamped by every block above, so it comes last ---- */}
-      {(!hideFrame || !isDecode) && (
+      {(!hideFrame || !isDecode) && (!part || part === 'frame') && (
         <>
       <h3 className="ds-subh">Frame</h3>
       <div className="ds-fields">

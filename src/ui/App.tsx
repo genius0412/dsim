@@ -919,6 +919,11 @@ export function App() {
    *  the destination (`ProfileTabs`); the rest map one to one. */
   const goNav = (n: ShellNav): void =>
     n === 'profile' ? navigate('account', { sub: 'appearance' }) : navigate(screenForNav(n), n === 'configure' && phonePages ? { sub: 'menu' } : {});
+  /** where a phone's builder goes Back to: the page it was opened from (Home, Play or Configure) */
+  const builderFrom = useRef<Screen>('configure');
+  useEffect(() => {
+    if (screen === 'home' || screen === 'modes' || (screen === 'configure' && route.sub !== 'robot')) builderFrom.current = screen;
+  }, [screen, route.sub]);
   const profileTab = (t: ProfileTab): void => navigate('account', t === 'appearance' ? { sub: 'appearance' } : {});
   /** open a replay. `matchId` is passed only from the admin panel, where the match behind the
    *  replay is known and a moderator may need to correct what it scored. */
@@ -2411,6 +2416,11 @@ export function App() {
       if (window.location.pathname !== path) pushRoute(path);
     }
   };
+  const freeDrive = (): void =>
+    guardStart(() => {
+      update({ ...settings, mode: 'free' });
+      navigate('game');
+    });
   /** the popup this screen is over Play, if it is one (`POPUPS`): a competition's own page is not */
   const popup = (screen === 'competitions' && route.sub) || (screen === 'lan' && !lanOn) ? undefined : POPUPS[screen];
   /** the menu stage's view (`MenuStage.tsx`): Home's corner shot, Play's robot, or none */
@@ -2421,8 +2431,9 @@ export function App() {
   const phoneHome = phonePages && screen === 'home';
   /** a phone's Configure: the list, and every section but the builder, which is held sideways */
   const phoneConfigure = phonePages && screen === 'configure' && route.sub !== 'robot';
+  const phoneBuilder = phonePages && screen === 'configure' && route.sub === 'robot';
   const stageView: StageView | null =
-    phoneHome ? 'setup' : screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup ? 'setup' : null;
+    phoneHome ? 'setup' : screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup || phoneBuilder ? 'setup' : null;
   /** the bar's trail, which is also where "up" goes (`crumbs.ts`). Under a popup it is Play's. */
   const crumbs = crumbsFor(popup ? 'modes' : screen, route.sub, route.username);
   /** close a popup: back to the Play list it opened from (a Discord activity's room goes to its lobby list) */
@@ -2763,12 +2774,7 @@ export function App() {
           onImport={importerOn ? (id) => navigate('robotimport', { sub: id ?? null }) : undefined}
           multiplayer={multiplayer}
           signedIn={signedIn}
-          onFreeDrive={() =>
-            guardStart(() => {
-              update({ ...settings, mode: 'free' });
-              navigate('game');
-            })
-          }
+          onFreeDrive={freeDrive}
           onSoloMatch={() =>
             guardStart(() => {
               update({ ...settings, mode: 'match' });
@@ -3134,7 +3140,14 @@ export function App() {
           phone={
             phoneConfigure
               ? { list: !isConfigureSection(route.sub) || (route.sub === 'graphics' && !moduleFor(settings.game).scene), onBack: () => navigate('configure', { sub: 'menu' }), onGame: pickGame }
-              : undefined
+              : phoneBuilder
+                ? {
+                    list: false,
+                    onBack: noop,
+                    onGame: pickGame,
+                    builder: { onBack: () => navigate(builderFrom.current, builderFrom.current === 'configure' ? { sub: 'menu' } : {}), onDrive: freeDrive },
+                  }
+                : undefined
           }
         />
       )}

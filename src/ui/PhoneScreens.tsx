@@ -150,13 +150,15 @@ export function TurnScreen() {
                 ? 'Menus are made for holding your phone upright.'
                 : screen === 'modes'
                   ? 'Play opens as soon as you turn it.'
-                  : 'Matches are played sideways.'}
+                  : screen === 'configure'
+                    ? 'Your robot opens as soon as you turn it.'
+                    : 'Matches are played sideways.'}
             </p>
           </div>
         </div>
         <div className="ph-do">
           <p className="ph-note">Not turning? Switch off your {thing}’s rotation lock.</p>
-          {screen === 'modes' && (
+          {(screen === 'modes' || screen === 'configure') && turn === 'sideways' && (
             <button className="ds-btn ph-btn" onClick={goHome}>
               Back to Home
             </button>

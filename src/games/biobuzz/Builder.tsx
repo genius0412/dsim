@@ -1,4 +1,5 @@
 import type { RobotSpec } from '../../types';
+import type { BuilderPart } from '../module';
 import { rangeFill } from '../../ui/rangeFill';
 import { bbHoodTravel } from './robot';
 import { FlywheelRows, HoodSlider } from '../../ui/LauncherRows';
@@ -113,6 +114,8 @@ export interface BiobuzzBuilderProps {
   /** the robot importer: no Length, Width, Mass or Height dials (they come from the CAD). The
    *  hopper stays: how many POLLEN the robot holds is not in a CAD file. */
   hideFrame?: boolean;
+  /** a phone's tab: this block alone (FLOWER scoring goes with the shooter) */
+  part?: BuilderPart;
 }
 
 /**
@@ -303,7 +306,7 @@ function BbChassisMap({
   );
 }
 
-export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuilderProps) {
+export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: BiobuzzBuilderProps) {
   // THE TWO SLOTS, READ THROUGH THE CANONICAL RESOLVERS — never off the raw `scoreMode`/
   // `shooterMount`/`bbMech` fields directly, for the same reason `robot.ts` and `elements.ts`
   // don't either: `bbLauncherOf`/`bbLiftOf` are the ONE place "what launcher, and is there a
@@ -430,6 +433,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
 
   return (
     <>
+      {(!part || part === 'frame') && (
+        <>
       {/* ---- FRAME: first, and re-clamped live by the mechanism blocks below it ---- */}
       <h3 className="ds-subh">Frame</h3>
       <div className="ds-fields">
@@ -508,7 +513,11 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
           />
         )}
       </div>
+        </>
+      )}
 
+      {(!part || part === 'intake') && (
+        <>
       {/* ---- INTAKE ---- */}
       <h3 className="ds-subh">Intake</h3>
       {/* THREE cards, same anatomy as the launcher picker below: every build carries an intake,
@@ -594,7 +603,11 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
           </div>
         </div>
       )}
+        </>
+      )}
 
+      {(!part || part === 'shooter') && (
+        <>
       {/* ---- LAUNCHER ---- */}
       <h3 className="ds-subh">Launcher</h3>
       {/* THREE cards: a launcher is mandatory, so there is no "none" to offer. `card4`, not
@@ -755,7 +768,8 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false }: BiobuzzBuil
           onPick={pickLiftMount}
         />
       )}
-
+        </>
+      )}
     </>
   );
 }

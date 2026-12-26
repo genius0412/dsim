@@ -58989,7 +58989,22 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     text('src/ui/shellWatch.ts').includes("'.ph-home'") && phoneHome.includes('className="ph-home"'));
   // A PHONE'S CONFIGURE (owner, approved 2026-12-25, built 2026-12-26)
   const phoneConf = text('src/ui/PhoneConfigure.tsx');
-  check('⚠️ phone Configure: a phone only, and the builder keeps its own page until its sideways one is built',
+  // A PHONE'S ROBOT BUILDER (owner, approved 2026-12-25, built 2026-12-26)
+  const builderText = text('src/ui/PhoneBuilder.tsx');
+  const menuText = text('src/ui/Menu.tsx');
+  const phoneMenu = menuText.slice(menuText.indexOf('  if (phone) {\n'), menuText.indexOf("the page heading is owned by the Configure host"));
+  check('⚠️ phone builder: held sideways on a phone, either way on a tablet, and the list under it upright',
+    turnFor('configure', 'robot', false, true) === 'sideways' && turnFor('configure', 'robot', false, false) === null && turnFor('configure', 'menu', false, true) === 'upright');
+  check('phone builder: the six approved tabs, in order',
+    [...phoneMenu.slice(phoneMenu.indexOf('\n              : [')).matchAll(/label: '(\w+)'/g)].map((m) => m[1]).join() === 'Presets,Drive,Frame,Intake,Shooter,Look');
+  check('⚠️ phone builder: every row of the desktop page is on it, and is the same row, not a copy',
+    ['savedRow', 'importRow', 'presetRow', 'importedPanel', 'teamFields', 'drivetrainRows', 'driveRows', 'parkRows', 'stats'].every((n) => {
+      const desktop = menuText.slice(menuText.indexOf('the page heading is owned by the Configure host'), menuText.indexOf('const keptEdits'));
+      return phoneMenu.includes(`{${n}}`) && (desktop.includes(`{${n}}`) || new RegExp(`\\n +${n}\\n`).test(desktop));
+    }) && ["mechRows('frame')", "mechRows('intake')", "mechRows('shooter')", '<RobotKindRow', '<SandboxTuneRows', '<CosmeticsRows'].every((t) => phoneMenu.includes(t)));
+  check('⚠️ phone builder: it has no bar, so it carries its own Back, and its card counts for the blank-page watch',
+    builderText.includes('onClick={onBack}') && builderText.includes('className="ph-play-side ds-panel"'));
+  check('⚠️ phone Configure: a phone only, and the builder is its own page beside it',
     phoneApp.includes("const phonePages = useIsPhone() && !inActivity;") && phoneApp.includes("phonePages && screen === 'configure' && route.sub !== 'robot'"));
   check('phone Configure: its pages carry their own Back and the bottom bar',
     /<PhoneBar title=\{LABELS\[section\]\.label\} onBack=\{phone\.onBack\} \/>/.test(text('src/ui/Configure.tsx')) && text('src/ui/AppShell.tsx').includes('<PhoneTabs on={tabs} onNav={onNav} />'));
