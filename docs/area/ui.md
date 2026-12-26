@@ -1592,11 +1592,10 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   One layout for solo, record, versus, ranked and LAN, and it THEMES: ground `--ds-bg`, cards `--ds-panel`,
   only the two alliance fills fixed. Reading order: the outcome as the title, the score card (label, tag,
   total, drivers and ratings), the breakdown table, one line of notes with the quiet report links, then the
-  actions with the one primary rightmost. MENU is alone at the left and live from the first frame.
-  - ⚠️ **NOTHING MOVES WHEN THE SCORE LANDS.** The sheet is laid out whole while the field settles: seats from
-    `GameController.getSetups()`, `recordRun` from GameView's `recordMode` (the result says it too late), a dash
-    for every value, the tag, the ratings, the notes and the other actions holding their boxes invisibly. A
-    fact that can land late needs a reserved box; `resultsaudit`'s `steady` check compares before and after.
+  actions with the one primary rightmost. MENU is alone at the left of every sheet.
+  - **While the field settles there is no sheet**: the arena and the HUD stay on the screen, MENU included,
+    under one line, "Field settling" (`.resx-settling`). `ResultsStage` mounts when the score is final or
+    `lost`, whole and at rest; a fact that can land late (a rank, a rating) has a reserved box on it.
   - **The section is a row group down the left**, not a heading row over its rows: BIOBUZZ is nine lines, not
     fifteen, so one column fits every window and there is no two-column breakdown any more. One `<tbody>` per
     section still, because `key={label}` repeats across sections (BIOBUZZ has Park twice).
@@ -1604,12 +1603,43 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
 - ⚠️ **THE RESULTS SCREEN MUST NOT SCROLL (2026-10-10).** It fits every size `resultsaudit` lists, and 375x667;
   under that a DECODE 2v2 board scrolls. The results ad (`ResultsAd`, a 300x250) mounts only at
   `min-height: 1180px` and its 264px come out of the unit (`.resx-stage.with-ad`), held from the first frame.
-- **`npm run resultsaudit` (~3 min, no build, no server)** renders the real `<Results>` and stylesheets on
-  fixture props (`scripts/results-fixture/`): the three games, versus, solo and record, ranked, tied,
-  forfeited and waiting, both themes, thirteen sizes. It fails on a scroll, an action off the window or
-  covered, a half off its chip colour, a number out of its panel, a value out of its column, the wrong
-  arrangement, or anything that moves when the score lands. Run it after any change to `Results.tsx` or a
-  `.resx-*` rule; `--shots=DIR` writes a PNG of every board. Not in `npm test`, for `contrast`'s reason.
+- **THE SCORE REVEAL (`ScoreReveal.tsx`, 2026-12-26; owner: "Final score showing is not grand at all. It
+  needs to be grand.").** The two alliances' panels sweep in over the dimmed arena, the lines of the score
+  come up between them while the totals count, the winner's panel takes the screen, and the same panels and
+  numbers shrink onto the sheet's card. The edge between the two colours is the one idea; a tie is the two
+  meeting, a run alone is one panel, a world record is the podium's gold driving across it.
+  - Files: `revealPlan.ts` (every timing and what is shown, no DOM), `revealSkip.ts` (one press, spent
+    whole), `revealSound.ts` (synthesized, through `MatchAudio.revealBus` at the field cues' level),
+    `reveal.css`. All one lazy chunk (`revealLoader.ts`), asked for when the match is on the screen; if it
+    never came the results open on the sheet.
+  - Lengths, score final to live sheet: versus 5.5 to 7 s (a close score is held a further 0.6 s before its
+    last line), practice against bots about 4 s, a run alone 3 s, a personal best 4.3 s, a world record
+    4.8 s. The first number of a match and the total of a run land on the strike in `match_result.wav` (1.35 s).
+  - ⚠️ **It says only what is true.** Confetti and the bright chord are the viewer's own win (or a watcher's).
+    A loss shows the winner's colour, shorter and quieter. PERSONAL BEST in practice is
+    `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim, against a
+    mark of its own, because the run list keeps ten. The first run of a kind beats nothing and says nothing.
+  - ⚠️ **It never hides anything on a clock.** The room's countdown and a rematch vote show in its corner, and
+    with the room under 12 s from closing (`REVEAL_ROOM_MS`) there is no reveal.
+  - ⚠️ **The press that skips it is only a skip.** Keys are taken in the capture phase with their repeats and
+    release, a pointer with its click, a pad button is masked until it is up, and
+    `GameController.setResultsCover` makes start, restart and the vote deaf meanwhile. Escape skips; a
+    second Escape leaves.
+  - **The field is not drawn behind it** (the same call): the 3D and 2D passes stop, the last frame leans in by
+    a CSS transform, and only transforms and opacities animate. Low graphics drops the paper, the light
+    sweep, the mat and the lean.
+  - It lies on the arena, so it is dark in both themes, on category 3 tokens and the alliance chips.
+  - A new line in it is a new SECTION from the game's `resultsRows`: nothing here knows a game.
+- **`npm run resultsaudit` (~15 min, no build, no server)** renders the real `<Results>` and stylesheets on
+  fixture props (`scripts/results-fixture/`). THE SHEET: the three games, versus, solo and record, ranked,
+  tied, forfeited and lost, both themes, thirteen sizes; it fails on a scroll, an action off the window or
+  covered, a half off its chip colour, a number out of its panel, a value out of its column or the wrong
+  arrangement. THE REVEAL, in real time at three sizes: it ends on the live sheet in time and exactly on its
+  card, nothing on the sheet moves, nothing it shows leaves the window, a mouse, key or pad press skips it
+  from every phase and does nothing else, it plays once, hides nothing on a clock, and is still under
+  reduced motion. Run it after any change to `Results.tsx`, a `.resx-*` rule or the reveal; `--cases=`,
+  `--sizes=` narrow it and `--shots=DIR` writes a PNG of every sheet. Not in `npm test`, for `contrast`'s
+  reason. As root it needs `ELECTRON_DISABLE_SANDBOX=1` and a display (`xvfb-run`).
 - ⚠️ **Breakpoints are literals, repeated across CSS and TS** (18-10: no shared module yet).
   `FriendsPanel.tsx`'s `SQUEEZE` query (`(max-width: 1099px) and (min-width: 901px)`) must
   match `shell.css` by hand — change one, grep for the other.

@@ -9,6 +9,10 @@
  *   &ranked=1  &two=1  &wait=1  &lost=1  &tie=1  &void=1  &long=1
  *   &standing=wr | pb | rank | pending | anon   (a record run)
  *   &theme=light | dark
+ *   &reveal=1  the score reveal plays first (without it the results open on the sheet)
+ *   &own=red | blue | none  whose match it was (default red)   &close=1  a two-point match
+ *   &beaten=1  a solo run over the device's best   &return=N  the room goes back in N s
+ *   &vote=1  the other driver has already asked for a rematch   &late=N  rank and rating land N ms late
  *
  * The scores are chosen to be the WIDEST a board meets: three-digit values on one side and one
  * digit on the other, and BIOBUZZ's longest label ("Bottom NECTAR Bonus"), because those are what
@@ -22,6 +26,9 @@ import '../../src/ui/shell.css';
 import '../../src/ui/tutorial.css';
 import { applyTheme } from '../../src/theme';
 import { Results } from '../../src/ui/Results';
+import { loadReveal } from '../../src/ui/revealLoader';
+import { savePracticeRun } from '../../src/net/practiceRuns';
+import { MatchAudio } from '../../src/audio';
 import type { HudSnapshot } from '../../src/game';
 import type { Replay, ReplayResult } from '../../src/sim/replay';
 import type { MatchResultInfo } from '../../src/net/session';
@@ -98,13 +105,30 @@ if (name.startsWith('bb')) {
   });
 }
 
+if (qp.get('close') === '1' && name === 'bbVersus') {
+  const red = bbAlliance({ leave: 6, parkAuto: 5, tipPts: 200, cellPts: 6, ownedPts: 20, bottomPts: 15, gardenPts: 1, parkTele: 30, total: 283 });
+  hud = { ...hud, score: { ...hud.score, total: 283 }, gameHud: { field: { score: { red, blue: (hud as never as { gameHud: { field: { score: { blue: unknown } } } }).gameHud.field.score.blue } } } } as never;
+}
+// the viewer's side swapped with everything else as it was: the same match, seen as the other alliance's
+const viewer = qp.get('own') ?? 'red';
+if (viewer === 'blue') hud = { ...hud, alliance: 'blue', score: hud.oppScore, oppScore: hud.score };
+if (viewer === 'none') hud = { ...hud, spectator: true };
 if (qp.get('tie') === '1') hud = { ...hud, oppScore: hud.score };
 if (qp.get('void') === '1') hud = { ...hud, oppScore: { ...hud.oppScore, voided: true, total: 0 } };
 
 const practiceRun = {
   replay: { setups } as unknown as Replay,
-  result: { score: { red: hud.score.total, blue: hud.oppScore.total }, foulPoints: { red: 0, blue: 0 } },
+  result: { score: viewer === 'blue' ? { red: hud.oppScore.total, blue: hud.score.total } : { red: hud.score.total, blue: hud.oppScore.total }, foulPoints: { red: 0, blue: 0 } },
 } as unknown as { replay: Replay; result: ReplayResult };
+if (qp.get('beaten') === '1') {
+  const kept = (score: number, replay: Replay): void => {
+    savePracticeRun(replay, { score: { red: score, blue: 0 }, foulPoints: { red: 0, blue: 0 } } as unknown as ReplayResult);
+  };
+  localStorage.clear();
+  Object.assign(practiceRun.replay, { game: hud.game, setups, sim: 1, balanceVersion: 1 });
+  kept(hud.score.total - 12, { ...practiceRun.replay });
+  kept(hud.score.total, practiceRun.replay);
+}
 // counts presses, so the audit can tap each action with a finger and see it land
 const noop = (): void => {
   (window as unknown as { __taps?: number }).__taps = ((window as unknown as { __taps?: number }).__taps ?? 0) + 1;
@@ -125,6 +149,8 @@ const eloResults = ranked
         : []),
     ]
   : null;
+// the winners go up
+if (practiceRun.result.score.blue > practiceRun.result.score.red) eloResults?.forEach((r) => ([r.before, r.after] = [r.after, r.before]));
 const matchResult = ranked
   ? ({ kind: 'versus', result: practiceRun.result, replay: practiceRun.replay } as unknown as MatchResultInfo)
   : record
@@ -141,24 +167,56 @@ const recordResult =
 const lost = qp.get('lost') === '1';
 const online = ranked || record;
 const root = createRoot(document.getElementById('root')!);
+const w = window as unknown as { __finish: () => void; __reopen: () => void; __covers: string[]; __sheetAt?: number; __shownAt?: number; __keys: number; __landing?: number };
+w.__covers = [];
+// a key that got past the reveal, to where the game listens for restart and Escape
+w.__keys = 0;
+window.addEventListener('keydown', () => void w.__keys++);
+/** at the instant the sheet goes live: how far, in px, a panel or a number is from the place it landed on */
+const landingError = (): number => {
+  let worst = 0;
+  for (const half of document.querySelectorAll('.resx-half')) {
+    const a = half.classList.contains('red') ? 'red' : 'blue';
+    const fill = document.querySelector(`.rv-fill.${a}`)?.getBoundingClientRect();
+    const num = document.querySelector(`.rv-num.${a}`);
+    if (!fill || !num) return -1;
+    const text = (e: Element): DOMRect => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return r.getBoundingClientRect();
+    };
+    const h = half.getBoundingClientRect();
+    const [n, t] = [text(num), text(half.querySelector('.resx-total-num')!)];
+    for (const [x, y] of [[fill.left, h.left], [fill.right, h.right], [fill.top, h.top], [fill.bottom, h.bottom], [n.left, t.left], [n.right, t.right], [n.top + n.height / 2, t.top + t.height / 2]])
+      worst = Math.max(worst, Math.abs(x - y));
+  }
+  return worst;
+};
+const returnAt = qp.get('return') ? Date.now() + 1000 * Number(qp.get('return')) : null;
+const lateMs = Number(qp.get('late') ?? 0);
+let late = lateMs > 0;
+const audio = new MatchAudio();
 const show = (waiting: boolean): void =>
   root.render(
+    <div className="game-root">
+      <div className="game-viewport" />
+      <button className="fixture-under" onClick={noop} />
     <Results
       hud={hud}
       final={!waiting && !lost}
       lost={lost}
       ranked={ranked}
-      eloResults={waiting ? null : (eloResults as never)}
+      eloResults={waiting || late ? null : (eloResults as never)}
       canRematch={!online}
       onRematch={noop}
       onRunAgain={record ? noop : undefined}
-      rematchVote={ranked || (record && two) ? { votes: 0, need: two ? 4 : 2, mine: false } : null}
+      rematchVote={ranked || (record && two) ? { votes: qp.get('vote') === '1' ? 1 : 0, need: two ? 4 : 2, mine: false } : null}
       onRematchVote={noop}
       onQueueAgain={ranked ? noop : undefined}
       onExit={noop}
       matchResult={waiting || lost ? null : matchResult}
       practiceRun={online || waiting || lost ? null : practiceRun}
-      recordResult={waiting ? null : (recordResult as never)}
+      recordResult={waiting || late ? null : (recordResult as never)}
       signedIn={standing !== 'anon'}
       onSignIn={noop}
       onWatchReplay={noop}
@@ -167,9 +225,37 @@ const show = (waiting: boolean): void =>
       onReportScore={online ? noop : undefined}
       setups={setups as never}
       recordRun={record}
-      localRobotId={0}
-    />,
+      localRobotId={viewer === 'blue' ? setups.find((x) => x.alliance === 'blue')?.id : viewer === 'none' ? undefined : 0}
+      returnAt={returnAt}
+      revealBus={() => audio.revealBus()}
+      onCover={(c) => {
+        const now = c.revealing ? 'reveal' : c.drawn ? 'gone' : 'sheet';
+        w.__covers.push(now);
+        if (now === 'sheet') {
+          w.__sheetAt = performance.now();
+          w.__landing = landingError();
+        }
+      }}
+    />
+    </div>,
   );
-show(qp.get('wait') === '1');
+const land = (): void => {
+  w.__shownAt = performance.now();
+  show(false);
+  if (late)
+    window.setTimeout(() => {
+      late = false;
+      show(false);
+    }, lateMs);
+};
+// the results are up from the first frame of a page with no reveal, as they were in a match without its chunk
+if (qp.get('reveal') === '1') void loadReveal().then(() => (qp.get('wait') === '1' ? show(true) : qp.get('hold') === '1' ? undefined : land()));
+else if (qp.get('wait') === '1') show(true);
+else land();
 /** `&wait=1`, then this: the score lands on the screen that was waiting for it */
-(window as unknown as { __finish: () => void }).__finish = () => show(false);
+w.__finish = land;
+/** the results closed and opened again: the reveal is one moment, and this is not it */
+w.__reopen = () => {
+  root.render(<div />);
+  window.setTimeout(() => show(false), 50);
+};
