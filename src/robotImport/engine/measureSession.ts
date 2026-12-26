@@ -35,15 +35,21 @@ export const GAME_BALL_DIAMETERS_IN: readonly number[] = [2 * BALL_RADIUS, 2 * C
 
 /**
  * HOW LONG THE WORKER MAY SPEND ON ONE SEARCH, ms, from when it starts it. Save waits for a search (`listBehind`), so one
- * that neither answers nor fails kept Save, Export and Test drive closed for good (2026-12-25). Past this it failed: its
- * worker is stopped, and whatever waited behind it is asked again of a new one. It is over ten times the slowest search on the
- * largest robot measured.
+ * that neither answers nor fails kept Save, Export and Test drive closed for good (2026-12-25). Past this it failed, and
+ * whatever waited behind it is asked again of a new worker. It is over ten times the slowest search on the largest robot
+ * measured. ⚠️ Only the WAIT ends: a computer that slept through a search answers after it, so its worker is kept for the
+ * answer (`SearchStuck.late`), one worker at most and for `LATE_CEILINGS` more of these, then stopped.
  */
 export const SEARCH_CEILING_MS = 60_000;
+export const LATE_CEILINGS = 10;
 
 /** a search ran past `SEARCH_CEILING_MS` (`own`), or waited behind one that did */
 export class SearchStuck extends Error {
-  constructor(readonly own: boolean) {
+  constructor(
+    readonly own: boolean,
+    /** the answer, should it still come; it stays open when it does not */
+    readonly late?: Promise<Found>,
+  ) {
     super('the moving-part search did not answer');
     this.name = 'SearchStuck';
   }
@@ -93,6 +99,8 @@ export class Measurer {
   private failed = new Map<string, Error>();
   private calls = new Map<number, { resolve: (m: MeasureResponse) => void; reject: (e: Error) => void; find: boolean }>();
   private watch: ReturnType<typeof setTimeout> | undefined;
+  /** ends the worker whose search is past the ceiling */
+  private endLate: (() => void) | undefined;
   private nextId = 1;
   /** the worker holds `model.full` (sent before the first search) */
   private fullSent = false;
@@ -266,6 +274,7 @@ export class Measurer {
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.watch);
+    this.endLate?.();
     this.worker?.terminate();
     this.worker = null;
     this.noWorker = true;
@@ -318,12 +327,37 @@ export class Measurer {
     if (!on?.find) return;
     this.watch = setTimeout(() => {
       const waited = [...this.calls.values()];
+      const w = this.worker;
       this.calls.clear();
-      this.worker?.terminate();
       this.worker = null;
       this.fullSent = false;
-      for (const c of waited) c.reject(new SearchStuck(c === on));
+      const late = w ? this.lateOf(w) : undefined;
+      for (const c of waited) c.reject(c === on ? new SearchStuck(true, late) : new SearchStuck(false));
     }, this.ceiling);
+  }
+
+  /** the next answer of `w`, the one it is late with; then it is stopped, as on an error, a second late one or the end */
+  private lateOf(w: Worker): Promise<Found> {
+    this.endLate?.();
+    return new Promise((resolve) => {
+      const end = (): void => {
+        clearTimeout(t);
+        w.onmessage = null;
+        w.onerror = null;
+        w.terminate();
+        if (this.endLate === end) this.endLate = undefined;
+      };
+      const t = setTimeout(end, this.ceiling * LATE_CEILINGS);
+      this.endLate = end;
+      w.onmessage = (e: MessageEvent<MeasureResponse>) => {
+        end();
+        if (e.data.kind === 'found') resolve(e.data.found);
+      };
+      w.onerror = (e) => {
+        e.preventDefault();
+        end();
+      };
+    });
   }
 
   private workerOrNull(): Worker | null {

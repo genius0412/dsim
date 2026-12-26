@@ -1785,6 +1785,19 @@ Logic in `ui/motionEdits.ts` (DOM-free); the panel draws it, the editor applies 
   finder may take. Records match found rows by the parts they were found with (`foundAs.bodies`), in record order
   (a global most-shared-first rule was tried; no scene in 200,000 long random sequences needed it, so it went); a record not matched whose parts a matched one holds (both turrets of a Double removed, then Single) loses
   them, and one left with none is folded into it.
+  ⚠️ **A launcher switch never rewrites what was removed under another launcher** (ROUND D, `RemovedRow.under`,
+  `forLauncher`). The two halves of a Double and the one turret of a Single are the same parts, so a removed half
+  takes the Single's row, and the way back chose the half with more parts in common: the other one. The record as
+  removed is kept with the number of turrets it was removed under (`FoundAsk.turrets`, `turretsOf`), nested once and
+  only while the list in use is for another number, and is the record again when a list for that number lands. Halves
+  folded into one row are both kept. `underAt` carries it to another Detail, `deleteBodies` takes a deleted part out,
+  and both share readers take it (the frozen one ignores it).
+  ⚠️ **One cleaning for a record and its copies** (ROUND F, `cleanRecords`: no link list without a part, no copy whose
+  row has none). It ran on the record only: a copy kept an empty link once a rider's part was deleted or not at the
+  other Detail, the export was refused as damaged and a saved robot reopened without its removed rows. Whatever takes
+  parts out of a record ends in it (`tidyEdits`, `deleteBodies`, `carrySetup`), and a link Restore gives to a record
+  goes to its copy too (`withCopy`). A new rule for records goes in there. A setup the editor can reach passes both
+  share readers: the smoke models ask that after every step, with ridden rows removed and linked parts deleted.
 - **The list as found** (`ImportSetup.foundMotion`: rows in `canonRow` order, and the BIOBUZZ intake): what a
   search with NO edits finds for the current build. Every search lands through `edits.land`, and the editor runs
   the same search a second time without `have` and `still` when there are edits (`searchFound`; with none it is one
@@ -2112,9 +2125,13 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     removes the player's rows and gives every found row its parts and links, as it does for an old robot; the tags of
     the list called both the emptied row and the one its parts went to found, and Clear left the emptied one. The hood
     a removed turret took with it does not come back, as for an old robot.
-    ⚠️ **The wait has a ceiling** (`SEARCH_CEILING_MS`, `Measurer`): a worker that spends longer on one search is
-    stopped, that search failed, and what waited behind it is asked again of a new worker. Only the request the worker
-    is on is timed, and only a search. A build choice that leaves the key alone stamps the list for the new build (`buildSeen`).
+    ⚠️ **The wait has a ceiling** (`SEARCH_CEILING_MS`, `Measurer`): a search that takes longer has failed, and what
+    waited behind it is asked again of a new worker and timed on its own. Only the request the worker is on is timed,
+    and only a search. **The ceiling ends the wait, not the search** (ROUND D): a PC that slept through one finds its
+    timer run out the moment it wakes, with the answer still to come. The worker is kept for that answer
+    (`SearchStuck.late`; one at most, `LATE_CEILINGS` more ceilings), and the answer lands if it is still the one the
+    robot waits for (`lateWanted`, by key: K1), else nowhere. Find asks a new worker (`askOnce`). The build read off a
+    new import lands late only if nothing was changed since (`buildAgain`). A build choice that leaves the key alone stamps the list for the new build (`buildSeen`).
   - ⚠️ **I3, A DETAIL YOU COME BACK TO IS AS YOU LEFT IT, PLUS WHAT YOU DID AWAY** (2026-12-25, `awayEdits.ts`).
     The setup of the Detail just left is kept (`detailHome`), rows numbered as the outbound carry paired them, and
     every edit made away is written down as it is made (`DetailNote.log`, by every function of `edits`) and made to
@@ -2133,8 +2150,10 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
       where they sit and not by their place in the list as found, and a link to a row with no part had no parts to
       name it (`byPlace`). Longer runs found work put back by a later Detail change: a part taken out before a list
       landed (`partsMoved`: once `mine` is written again nothing says the parts changed), a removed turret's turn, and
-      a removed row live again because a row since removed had held its part. Not covered: a turret removed under one
-      launcher count, switched twice; which of the two halves is the removed one can differ.
+      a removed row live again because a row since removed had held its part. Not covered (about 1
+      random sequence in 10,000, the same before ROUND E): a link that is not the found list's, to a row whose parts
+      went back since, goes by the part list written down with it (`CarryWas.back`) and can name the row next to it;
+      and a row that held another found row's parts and was then emptied itself.
     - The way home then writes a note of the Detail just left, so both are kept for any number of trips. A note
       never holds a note.
     - ⚠️ **A new edit on the step goes through `edits`.** The note holds a hash of the choices (`trustSeen`); one
@@ -2178,8 +2197,10 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
     not changed at the other Detail comes back as it was; A -> B -> A is I3. The editor has two levels. ⚠️ Across a
     third level (A -> B -> C) only this is promised: nothing is lost, every part is in one place, a row named at A
     is one row at C. The order of travel can change which of two look-alikes a row holds, an emptied row's place
-    and a tag. A found link to a row the player
-    emptied is, after a landing, to the row its parts are in.
+    and a tag. **A found link to a row the player emptied is to the row that is its found row now**, the one its parts
+    are in, after every edit and landing (ROUND E: `tagRows` on edited rows as on found ones, `on` in `carryRows`; it
+    held for found rows only, so a launcher switch kept the emptied row and a trip named the other). A row holding
+    another found row's parts and none of its own is that one (`swapped`): its changes are counted from it.
     ⚠️ Clear at a Detail whose list has no hood takes the hood out: a list with a search key looked for one.
   - **Device only.** `was`, the parked things and `detailHome` are editor state and draft; the share writer
     strips them and the share reader drops them (`withoutCarry`), so no share file, room send or stored mesh
@@ -2199,7 +2220,8 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
   - **Tags are worked out, never carried** (`tagRows`, in the one `tidyEdits` pass): a row is found only if
     it holds parts, carries no part of another Detail and equals a row of the current list as found, its
     links included (a found link to a row that is not live counts as none); else edited if it descends from
-    a found row (with exactly the found values Reset needs); else the player's. A part a live row holds is
+    a found row (with exactly the found values Reset needs); else the player's. The pass asks twice when a
+    carried row is edited: the found values it works out are part of what `settled` compares (ROUND F). A part a live row holds is
     never in the still list.
   - Nothing is asked; the line on Moving parts counts the parked parts in solids ("1,234 parts are not in
     this detail level.") and goes at 0. Undo history is folded at a Detail change (`foldAcrossRead`), as

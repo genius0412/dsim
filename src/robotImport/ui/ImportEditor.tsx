@@ -115,7 +115,7 @@ import { addMotionRow, carryAims, editMotion, flipAim, flipFixedYaw, exitCleared
 import { anyEdits, axlePatch, canonRows, chosenSpec, editHood, edits, hoodEdited, linePatch, pickHood, isolateHidden, resetHood, tidyEdits, trustOf, type Trust } from './motionEdits';
 import { partEntries, partState, type PartState } from './partsModel';
 import { cameHome, carryDetail, detailMap, foldHome, mapBodies, parkedParts, readHere, type DetailRead } from './detailCarry';
-import { basisIn, basisKey, buildKey, buildSeen, clearDoc, findKey, foundBasis, forItsBuild, foundBehind, foundOf, hashOf, keptReads, kindDoc, landFailed, landFound, listBehind, restoredDoc, seekFound, settleUndo, specDoc, tidied, tidyTrust, trustDoc, withTrust, type Ask, type MotionAnswer, type SeekIO } from './foundSearch';
+import { askOnce, basisIn, basisKey, buildAgain, buildKey, buildSeen, clearDoc, findKey, foundBasis, forItsBuild, foundBehind, foundOf, hashOf, keptReads, kindDoc, landFailed, landFound, lateWanted, listBehind, restoredDoc, seekFound, settleUndo, specDoc, tidied, tidyTrust, trustDoc, withTrust, type Ask, type MotionAnswer, type SeekIO } from './foundSearch';
 import { TunePanel } from './TunePanel';
 import { driveTuneFields, mechTuneFields } from './tuneFields';
 import { PreviewPane } from './PreviewPane';
@@ -1466,6 +1466,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       if (--running.current === 0) setFinding(false);
     };
   };
+  /** build searches answered late, by model and key */
+  const builds = useRef(new WeakMap<object, Map<string, Found>>());
   /**
    * SEARCH THE MODEL IN THE MEASURE WORKER (`findMoving.ts`; seconds on a big robot, which froze this
    * thread, 2026-11-09). `then` gets the answer, or null when the search failed, with a guard that says
@@ -1489,9 +1491,15 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       searching.current = null;
       then(found, current);
     };
-    e.findMoving(m0 as PreparedModel, setup, s).then(done, (err) => {
+    const kept = builds.current.get(m0)?.get(key);
+    (kept ? Promise.resolve(kept) : e.findMoving(m0 as PreparedModel, setup, s)).then(done, (err) => {
       console.warn('[import] the moving-part search failed', err);
       done(null);
+      // answered after it was given up on (`SearchStuck.late`): read again from that answer, unless the player went on
+      void (err as { late?: Promise<Found> } | null)?.late?.then((f) => {
+        builds.current.set(m0, new Map(builds.current.get(m0)).set(key, f));
+        if (!draftRef.current?.history?.past.length) update((d) => (current(d) ? buildAgain(d) : d), 'auto');
+      });
     });
   };
   /**
@@ -1537,9 +1545,11 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const answers = useRef(new WeakMap<PreparedModel, Map<string, Promise<MotionAnswer> | MotionAnswer>>());
   /**
    * A MOVING-PART SEARCH (`seekFound`): asked in the measure worker until the answer to the document's own search is in,
-   * then landed on the document as it is. `then` names what lands and what a failure leaves.
+   * then landed on the document as it is. `then` names what lands and what a failure leaves; `late`, the same for an
+   * answer that came after the search was given up on (`askOnce`), where a failure changed what it lands on.
    */
-  const seek = (then: Pick<SeekIO, 'have' | 'land'> & { failed?: SeekIO['failed']; off?: (d: EditorDoc) => boolean }): Promise<void> => {
+  type Seek = Pick<SeekIO, 'have' | 'land'> & { failed?: SeekIO['failed']; off?: (d: EditorDoc) => boolean };
+  const seek = (then: Seek & { late?: Seek }): Promise<void> => {
     const e = engRef.current;
     const mdl = draftRef.current?.model as PreparedModel | null | undefined;
     if (!e || !mdl) return Promise.resolve();
@@ -1548,34 +1558,23 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     const known = of;
     const over = busyFinding();
     setFindFailed(false);
+    const docOf = (off: Seek['off']) => (): EditorDoc | null => {
+      const cur = draftRef.current;
+      return cur && cur.model === mdl && !off?.(cur.doc) ? cur.doc : null;
+    };
     return seekFound({
       ...then,
-      doc: () => {
-        const cur = draftRef.current;
-        return cur && cur.model === mdl && !then.off?.(cur.doc) ? cur.doc : null;
-      },
+      doc: docOf(then.off),
       inputs: (d) => foundInputs(d, mdl),
       got: (key) => {
         const a = known.get(key);
         return a && 'kind' in a ? a : undefined;
       },
-      ask: (x) => {
-        const was = known.get(x.key);
-        if (was) return Promise.resolve(was);
-        const p = e.findMoving(mdl, x.setup, x.search).then(
-          (f) => {
-            if (f.kind !== 'motion') throw new Error('not a moving-part answer');
-            known.set(x.key, f);
-            return f;
-          },
-          (err) => {
-            known.delete(x.key);
-            throw err;
-          },
-        );
-        known.set(x.key, p);
-        return p;
-      },
+      ask: (x) =>
+        askOnce(known, x, () => e.findMoving(mdl, x.setup, x.search), (y) => {
+          const next = { ...then, ...then.late };
+          void lateWanted({ ...next, doc: docOf(next.off), inputs: (d) => foundInputs(d, mdl) }, y).then((yes) => yes && void seek(next));
+        }),
       failed: (d, err) => {
         console.warn('[import] the moving-part search failed', err instanceof Error ? err.name : '');
         setFindFailed(true);
@@ -1672,26 +1671,33 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     // in the same render, a new import's intake rollers and ramp were never looked for (2026-10-04)
     if (!built || !m || JSON.stringify(defaultMechFor(game, built.spec, m.origin, doc.mech ?? doc.cadMech ?? null)) !== JSON.stringify(doc.mech)) return;
     // the motors the model names (the drive motor is read from the ones on the wheels' axles): `foundInputs`
+    const first: SeekIO['land'] = (_d, f, x) => {
+      update((d) => {
+        // a drive motor the model names replaces the default one, never a motor the player picked; the gear
+        // reduction to the wheels the model shows, never a ratio the player set; and a drivetrain the wheels show
+        // (six in two lines: a tank), over the defaults only
+        const motor = f.driveMotor;
+        const { drive, named } = driveFromSearch(d.setup.drive, !!d.editId, { motor, ratio: f.externalRatio, drivetrain: f.drivetrain });
+        // in the one key order (`canonRow`), as every later search lands, so Clear gives these rows byte for byte.
+        // A search with no edits: its rows are the list as found
+        const motion = canonRows(f.motion);
+        const setup: ImportSetup = { ...d.setup, motion, motionFinder: MOTION_FINDER, hood: f.hood, drive, foundMotion: foundOf(motion, d, f.hood, x) };
+        const next: EditorDoc = { ...d, ...(named && motor ? { cadMotor: motorKey(motor) } : {}), setup };
+        // the drive read off the model is a build choice like any other: another key is another search
+        return basisKey(next) === basisKey(d) ? next : { ...next, carry: true };
+      }, 'auto');
+    };
     seekOnce({
       off: (d) => d.setup.motion !== undefined,
-      land: (_d, f, x) => {
-        update((d) => {
-          // a drive motor the model names replaces the default one, never a motor the player picked; the gear
-          // reduction to the wheels the model shows, never a ratio the player set; and a drivetrain the wheels show
-          // (six in two lines: a tank), over the defaults only
-          const motor = f.driveMotor;
-          const { drive, named } = driveFromSearch(d.setup.drive, !!d.editId, { motor, ratio: f.externalRatio, drivetrain: f.drivetrain });
-          // in the one key order (`canonRow`), as every later search lands, so Clear gives these rows byte for byte.
-          // A search with no edits: its rows are the list as found
-          const motion = canonRows(f.motion);
-          const setup: ImportSetup = { ...d.setup, motion, motionFinder: MOTION_FINDER, hood: f.hood, drive, foundMotion: foundOf(motion, d, f.hood, x) };
-          const next: EditorDoc = { ...d, ...(named && motor ? { cadMotor: motorKey(motor) } : {}), setup };
-          // the drive read off the model is a build choice like any other: another key is another search
-          return basisKey(next) === basisKey(d) ? next : { ...next, carry: true };
-        }, 'auto');
-      },
+      land: first,
       // a search that failed finds nothing: the player can add the rows, or Find moving parts again
       failed: () => update((d) => (d.setup.motion !== undefined ? d : { ...d, setup: { ...d.setup, motion: [], motionFinder: MOTION_FINDER, hood: undefined } }), 'auto'),
+      // nothing was done on the step since: as if it had come in time; else it lands under the rows as they are
+      late: {
+        off: (d) => d.setup.motion === undefined,
+        failed: undefined,
+        land: (d0, f, x, live) => (!d0.setup.motion?.length && !d0.setup.removedRows && !d0.setup.foundMotion ? first(d0, f, x, live) : update((d) => landFound(d, f, x, aimMemo.current), 'auto')),
+      },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.setup.motion, doc?.setup.motionFinder, normalised, measuring, baseWheels, doc?.mech, doc?.cadBuild, doc?.cadReread, doc?.carry, seekAgain]);

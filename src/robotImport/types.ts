@@ -367,6 +367,8 @@ export interface FoundMotion {
 export interface FoundAsk {
   key?: string;
   twin?: boolean;
+  /** how many turrets the build had (`RemovedUnder.turrets`; absent: by `twin`) */
+  turrets?: number;
   /** the build it was found for (`buildKey`, hashed): another one on the robot waits for its own search (`listBehind`) */
   build?: string;
   carried?: true;
@@ -449,6 +451,15 @@ export interface RemovedRow {
   /** the rows that were geared to it (`follows`, the ratio) or rode on it, by their parts; `found`: the link was in
    *  that row's `foundAs` */
   inbound?: { bodies: number[]; link: 'follows' | 'rideOn'; ratio?: number; found?: true }[];
+  /** what the player removed under another launcher choice, where this row is only what it is in this one's list: its
+   *  own first, then those that are the same row here (`forLauncher`). Absent: this row, under this choice */
+  under?: RemovedUnder[];
+}
+
+/** a removed row as it was when removed, and the launcher choice it was removed under: none, one or two turrets */
+export interface RemovedUnder {
+  turrets: number;
+  rec: Omit<RemovedRow, 'under'>;
 }
 
 // ---- moving parts ----------------------------------------------------------------------------

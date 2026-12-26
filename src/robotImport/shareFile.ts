@@ -242,6 +242,11 @@ export function isRemovedRows(v: unknown): boolean {
         (r.rideOn === undefined || bodies(r.rideOn)) &&
         (r.foundFollows === undefined || r.foundFollows === null || link(r.foundFollows)) &&
         (r.foundRideOn === undefined || r.foundRideOn === null || bodies(r.foundRideOn)) &&
+        (r.under === undefined ||
+          (Array.isArray(r.under) &&
+            r.under.length > 0 &&
+            r.under.length <= REMOVED_ROWS_MAX &&
+            r.under.every((u) => isObj(u) && (u.turrets === 0 || u.turrets === 1 || u.turrets === 2) && isObj(u.rec) && u.rec.under === undefined && isRemovedRows([u.rec])))) &&
         (r.inbound === undefined ||
           (Array.isArray(r.inbound) &&
             r.inbound.length <= 4 * REMOVED_ROWS_MAX &&
@@ -394,12 +399,14 @@ export function coerceImportSetup(raw: unknown): ImportSetup {
   if (isSolidList(s.solids)) out.solids = s.solids as number[][];
   // the names typed for rows are cleaned on every read (`cleanRowNames`): a live row's, a removed one's and its label,
   // the list as found
-  if (isRemovedRows(s.removedRows))
-    out.removedRows = (s.removedRows as RemovedRow[]).map((r) => {
+  if (isRemovedRows(s.removedRows)) {
+    const read = (r: RemovedRow): RemovedRow => {
       const row = rowsAsRead(cleanRowNames([r.row]))[0];
       const label = typeof r.label === 'string' ? withoutControls(r.label) : r.label;
-      return row === r.row && label === r.label ? r : { ...r, row, label };
-    });
+      return row === r.row && label === r.label && !r.under ? r : { ...r, row, label, ...(r.under ? { under: r.under.map((u) => ({ ...u, rec: read(u.rec) })) } : {}) };
+    };
+    out.removedRows = (s.removedRows as RemovedRow[]).map(read);
+  }
   if (isBodyList(s.notMoving)) out.notMoving = s.notMoving as number[];
   if (isFoundMotion(s.foundMotion)) {
     const fm = s.foundMotion as NonNullable<ImportSetup['foundMotion']>;
@@ -446,7 +453,8 @@ export function withoutCarry(s: ImportSetup): ImportSetup {
   const out: ImportSetup = { ...s };
   for (const k of ['stillWas', 'listWas', 'parkedRows', 'parkedHood', 'hoodOut', 'detailHome'] as const) delete out[k];
   if (Array.isArray(s.motion) && s.motion.some((g) => isObj(g) && 'was' in g)) out.motion = s.motion.map(row);
-  if (Array.isArray(s.removedRows) && s.removedRows.some((r) => isObj(r?.row) && 'was' in r.row)) out.removedRows = s.removedRows.map((r) => ({ ...r, row: row(r.row) }));
+  const bare = (r: RemovedRow): RemovedRow => ({ ...r, row: row(r.row), ...(Array.isArray(r.under) ? { under: r.under.map((u) => (isObj(u?.rec) ? { ...u, rec: bare(u.rec) } : u)) } : {}) });
+  if (Array.isArray(s.removedRows) && s.removedRows.some((r) => isObj(r?.row) && ('was' in r.row || r.under))) out.removedRows = s.removedRows.map(bare);
   if (isObj(s.hood) && 'was' in s.hood) out.hood = row(s.hood);
   if (isObj(s.foundMotion)) {
     const fm = s.foundMotion;
@@ -470,7 +478,8 @@ export function setupAsStored(s0: ImportSetup): ImportSetup {
   const s = withoutCarry(s0);
   const out: ImportSetup = { ...s };
   if (s.motion) out.motion = rowsAsStored(s.motion);
-  if (s.removedRows) out.removedRows = s.removedRows.map((r) => ({ ...r, row: rowsAsStored([r.row])[0] }));
+  const stored = (r: RemovedRow): RemovedRow => ({ ...r, row: rowsAsStored([r.row])[0], ...(r.under ? { under: r.under.map((u) => ({ ...u, rec: stored(u.rec) })) } : {}) });
+  if (s.removedRows) out.removedRows = s.removedRows.map(stored);
   return out;
 }
 
@@ -484,11 +493,13 @@ function setupNamesCleaned(s: Record<string, unknown>): Record<string, unknown> 
   if (Array.isArray(s.motion)) out.motion = cleanRowNames(s.motion as object[]);
   if (isObj(s.foundMotion) && Array.isArray(s.foundMotion.motion)) out.foundMotion = { ...s.foundMotion, motion: cleanRowNames(s.foundMotion.motion as object[]) };
   if (Array.isArray(s.removedRows)) {
-    out.removedRows = (s.removedRows as Record<string, unknown>[]).map((r) => ({
+    const clean = (r: Record<string, unknown>): Record<string, unknown> => ({
       ...r,
       row: cleanRowNames([r.row as object])[0],
       ...(typeof r.label === 'string' ? { label: withoutControls(r.label) } : {}),
-    }));
+      ...(Array.isArray(r.under) ? { under: (r.under as unknown[]).map((u) => (isObj(u) && isObj(u.rec) ? { ...u, rec: clean(u.rec) } : u)) } : {}),
+    });
+    out.removedRows = (s.removedRows as Record<string, unknown>[]).map(clean);
   }
   return out;
 }
