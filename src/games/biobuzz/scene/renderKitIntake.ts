@@ -182,7 +182,11 @@ function bentSheet(x: number, z: number, r0: number, r1: number, a0: number, a1:
 // ── aluminium ────────────────────────────────────────────────────────────────────────────────
 
 /** a convex outline moved in by `d` all round */
-export const shrink = (H: readonly Pt[], d: number): Pt[] => H.reduce<Pt[]>((P, a, i) => clipLine(P, a, H[(i + 1) % H.length], d), [...H]);
+export const shrink = (H: readonly Pt[], d: number): Pt[] => H.reduce<Pt[]>((P, a, i) => {
+  const b = H[(i + 1) % H.length];
+  // (a corner given twice has no side to move)
+  return Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6 ? P : clipLine(P, a, b, d);
+}, [...H]);
 const WEB = 0.17;
 export const holes = (P: Pt[][], min = 0.26): Pt[][] => P.filter((p) => p.length > 2 && pocketSize(p) > min).map((p) => filletPoly(p, 0.13, 2).reverse());
 const circle = (x: number, z: number, r: number, n: number): Pt[] => Array.from({ length: n }, (_, i): Pt => [x + r * Math.cos((2 * Math.PI * i) / n), z + r * Math.sin((2 * Math.PI * i) / n)]);
@@ -279,8 +283,7 @@ function belt(x0: number, z0: number, r0: number, x1: number, z1: number, r1: nu
   for (const [x, z, r] of [[x0, z0, r0], [x1, z1, r1]]) p.push(paint(rod(r - 0.05, w, 'y', x, y, z, n + 6), PULLEY));
   return p;
 }
-/** a flanged bearing flush in a plate, seen from the side `s` */
-/** (no prouder than the air between an arm and the pivot plate it folds past) */
+/** a flanged bearing flush in a plate (no prouder than the air between an arm and the pivot plate it folds past) */
 const seat = (x: number, z: number, y: number, r: number, n: number): THREE.BufferGeometry[] => [paint(rod(r, 0.056, 'y', x, y, z, n), STEEL), paint(rod(r * 0.6, 0.112, 'y', x, y, z, n - 4), '#3a4049')];
 
 export function dressIntake(group: THREE.Object3D): void {
