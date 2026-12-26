@@ -21,15 +21,18 @@ import type { Check } from './harness';
 const KINDS = ['turret', 'twinturret', 'fixed', 'dumper'] as const;
 const J = JSON.stringify;
 
-/** how far inside a convex outline a disc is: negative is over its edge */
+/** how far inside an outline a disc is: negative is over its edge */
 function inside(P: readonly BbPt[], x: number, y: number, r = 0): number {
   let d = Infinity;
+  let within = false;
   P.forEach((a, i) => {
     const b = P[(i + 1) % P.length];
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (l > 1e-9) d = Math.min(d, ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / l);
+    const [ux, uy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.min(1, Math.max(0, ((x - a[0]) * ux + (y - a[1]) * uy) / (ux * ux + uy * uy || 1)));
+    d = Math.min(d, Math.hypot(x - a[0] - ux * t, y - a[1] - uy * t));
+    if (a[1] > y !== b[1] > y && x < a[0] + ((y - a[1]) / uy) * ux) within = !within;
   });
-  return d - r;
+  return (within || d < 1e-9 ? d : -d) - r;
 }
 
 export function fitChecks(check: Check): void {
@@ -52,6 +55,10 @@ export function fitChecks(check: Check): void {
           for (const mount of BB_MOUNT_POSITIONS)
             for (const mount2 of kind === 'twinturret' ? BB_MOUNT_POSITIONS : [undefined])
               for (const lift of [null, ...BB_LIFT_POSITIONS]) {
+                // (a request with no room on its chassis searches for one that has it, up to 0.4 s, so a double's pairs
+                // are asked for whole at one size and thinned at the rest, and 8 by 8 is thinned throughout)
+                const at = BB_MOUNT_POSITIONS.indexOf(mount) + 2 * BB_MOUNT_POSITIONS.indexOf(mount2 ?? 'center') + 3 * BB_LIFT_POSITIONS.indexOf(lift ?? 'front');
+                if (lift && ((mount2 && L < 18 && at % 24) || (L < 10 && (ik === 'ramp' || at % 4)))) continue;
                 asked++;
                 const raw = ask(L, W, im, ik, mount2 ? { kind, mount, mount2 } : { kind, mount }, lift);
                 const s = bbCoerceSpec(raw);
@@ -92,6 +99,8 @@ export function fitChecks(check: Check): void {
                 const boxes = bbBoxTubeEnvelopes(s, 99);
                 for (const k of boxes) if (Math.abs(k.cx) + k.hx > hl + 1e-6 || Math.abs(k.cy) + k.hy > hw + 1e-6) bad.tube.push(`${n}: ${k.what}`);
                 for (const [i, p] of heads.entries()) for (const k of boxes) {
+                  // (the flange is 0.16 high, under any head's table, and its clamp is no wider than the mast's box)
+                  if (k.what === 'liftBase') continue;
                   const gap = Math.hypot(Math.max(0, Math.abs(p.x - k.cx) - k.hx), Math.max(0, Math.abs(p.y - k.cy) - k.hy)) - (i ? BB3_NECTAR_TURRET_R : BB3_TURRET_R);
                   if (gap < 0) bad.sweep.push(`${n}: ${k.what} ${gap.toFixed(3)}`);
                 }

@@ -15,7 +15,7 @@ import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { BB_FIXED_FLY_DEFAULT } from '../../src/games/biobuzz/config';
 import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import { judgeGolden, runGolden, scriptedCommand, type GoldenScene } from '../simGolden';
-import { setup, type Check } from './harness';
+import { intakeStaysDown, setup, type Check } from './harness';
 
 const GOLDEN: Record<number, Record<string, string[]>> = {
   4: {
@@ -48,14 +48,20 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // on the rows they had.
     // `SIM_PATCH` 18 (2026-12-26): the grip starts where the drawn wheels touch an element, half an inch
     // under the roller line. Stamped 17, the 2v2 scene lands on the row it had. The 3D solo did not move.
-    'biobuzz 2v2 (2d)': ['0942e742100313ae', '8124fbaf0f6f5ae3', 'd95c558460b3b9c0', '6ebfd24adbdd76e0', 'caea6b5d76ce6717', '8f8d6281443c5ae2'],
-    'biobuzz 2v2 (2d) @ patch 17': ['0942e742100313ae', '09c10307c2aa900d', 'c264bdc0fef9e4ad', '48e43b9e125d026e', '1d8775bd79ca091d', 'c9d6985e3bbd694c'],
-    'biobuzz 2v2 (2d) @ patch 16': ['420b263ef3a62a77', '05b25489e4fcefe0', '8db4fcdfbbe22e72', '4877809bbfa40c85', 'ec9640846acf9ae7', '6f5384fa4c3fd532'],
-    'biobuzz 2v2 (2d) @ patch 15': ['e25d6570d218c2d2', 'fa3c62480cf3d832', '7c62475cef000a8a', '56e80d4e303082b9', '00d3b09ef85f2782', 'cdcccbe6e149e398'],
-    'biobuzz 2v2 (2d) @ patch 12': ['e25d6570d218c2d2', 'fa3c62480cf3d832', 'fd2d0c6c61504af9', 'e86bb911f0f091c5', 'c981465a5b43a2b9', '5dac4ceb4eccbe59'],
-    'biobuzz 2v2 (2d) @ patch 9': ['e25d6570d218c2d2', '683a19150e00f499', '26119334de40d3f5', '58e510fc59739850', 'fc95c371776b52b8', '9862699b7f18a07c'],
-    'biobuzz solo (3d)': ['36df618132fa127f', '51d3d556c76c0272', '3120f8ff90cb49e5'],
-    'biobuzz solo (3d) @ patch 16': ['d519c92daeaeff1e', '12ef7941c78c6823', 'd46fe240f75c7ca5'],
+    // `SIM_PATCH` 21 (2026-12-26): every launcher stands whole on the deck, so launch points moved. The rule has no
+    // gate, so every row here was re-pinned. With only the old launch points put back, all six 2D rows returned.
+    'biobuzz 2v2 (2d)': ['21b5940655e48bcb', 'd9d3d759fad00d38', 'ec936dc861f42715', '9cb6e1cbbd56d9c6', 'dec2aa0eee0b3199', 'f565d5c03a572dad'],
+    'biobuzz 2v2 (2d) @ patch 17': ['21b5940655e48bcb', 'b8090ad4684f6020', '7bf8e75cc72a14e1', '64e50a88a4ab3b10', '40de5b94f9671138', '4b0d79aea6eb68fe'],
+    'biobuzz 2v2 (2d) @ patch 16': ['063ad628a4a3beb8', 'd831c7ff85b15c36', '3a93c5edbb2743fa', '02c917cef758cffc', '7e70cbb6551b1dc3', 'af99481fe024cd81'],
+    'biobuzz 2v2 (2d) @ patch 15': ['b30cb9ddb37d6c6d', 'a78173c97e736623', 'f86d82a653e077b4', '106d53cc4d42a046', 'de5fba562f6a8948', '43b011f90d3716f2'],
+    'biobuzz 2v2 (2d) @ patch 12': ['b30cb9ddb37d6c6d', 'a78173c97e736623', 'f86d82a653e077b4', '106d53cc4d42a046', 'de5fba562f6a8948', '43b011f90d3716f2'],
+    'biobuzz 2v2 (2d) @ patch 9': ['b30cb9ddb37d6c6d', '477fee355eaedfe6', 'ae8c0fcac7384bee', 'efedcfde9583f523', '4cf23715633af1ec', 'd9fcbefa6fb61d8d'],
+    // `SIM_PATCH` 20 (2026-12-26): the 3D robot starts with its intake folded, so with no intake out in front of
+    // it for the first ticks, and lifts it when its four preloaded POLLEN leave no room. The rule has no gate; with
+    // the intake held down the scene still lands on the row it had, which is '@ intake down'.
+    'biobuzz solo (3d)': ['19749747090d9912', 'bbfd24287e002a69', 'ae6c9fe89c8d9bec'],
+    'biobuzz solo (3d) @ intake down': ['b9b7495e3760888d', '1f6a66f227451287', '004c59d811ddd748'],
+    'biobuzz solo (3d) @ patch 16': ['028dc49dac6f3b53', '779e7f8791d59d15', '2bdf78ede5c3d07b'],
   },
 };
 
@@ -202,9 +208,19 @@ export function goldenChecks(check: Check): void {
       every: 300,
     },
     {
+      name: 'biobuzz solo (3d) @ intake down',
+      game: 'biobuzz',
+      build: () => armed(intakeStaysDown(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0), 0)], undefined, '3d'))),
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 900,
+      every: 300,
+    },
+    {
       name: 'biobuzz solo (3d) @ patch 16',
       game: 'biobuzz',
-      build: () => armed(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0, false), 0)], undefined, '3d')),
+      // (patch 20's fold and lift have no gate, so they are taken out: this row pins the rules it is stamped with)
+      build: () => armed(intakeStaysDown(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0, false), 0)], undefined, '3d'))),
       patch: 16,
       step: biobuzzStep,
       command: bbCommand,

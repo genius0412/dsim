@@ -28,7 +28,9 @@
 import * as THREE from 'three';
 import type { RobotSpec, SandboxShot } from '../../../types';
 import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_WRAP, BB_SHOOTER_PLATE_T, BB_SIDE_PLATE_BOTTOM_Z, BB_SIDE_PLATE_FRONT_X, BB_TURRET_AXLE_Z, BB_TURRET_PLATE_TOP_Z, BB_TURRET_RING_H, bbHead, type BbHeadDims } from '../config';
-import { turretRadius } from '../deck';
+import { BB_DECK_MARGIN, bbFixedPlinth, turretRadius } from '../deck';
+import { bbLauncherOf } from '../mechs';
+import { bbShooterEdgeOf } from '../mounts';
 import { bbHoodTravel } from '../robot';
 import { BB_GUIDE_GAP, BB_GUIDE_TOP, BB_HOOD_TAIL, BB_HOOD_SHEET, bbGuideFace, bbShooterMotors } from './renderHeads';
 import { ALU, type BbDumperPlates, cast, chamferBoxAt, chamferRing, extrudeY, filletPoly, framePart, kitMat, mixMat, paint, plateExtrude, solidMat, tag } from './renderRobots';
@@ -129,7 +131,8 @@ const tailAt = (r: number): number => Math.PI + Math.asin(Math.min(1, (-BB_SIDE_
 function layout(H: BbHeadDims, ring: number, shot: SandboxShot, n: 1 | 2, lo: number, hi: number): Lay {
   const yOut = H.plateGap / 2 + BB_SHOOTER_PLATE_T;
   const guide0 = H.hoodR + (shot === 'flat' ? 0.1 : BB_GUIDE_GAP);
-  const disc = ring - 0.3;
+  // (the head's feet need the room, so on a small bearing the table reaches as far as the deck it turns over)
+  const disc = Math.max(ring - 0.3, Math.min(3.3, ring + BB_DECK_MARGIN));
   // the foot stands on the round turntable, brackets included
   const chord = Math.sqrt(Math.max(1, disc * disc - (yOut + 0.42) ** 2));
   // clear of what the hood swings under it
@@ -431,7 +434,11 @@ export function dressShooter(group: THREE.Object3D, spec: RobotSpec, which: 0 | 
     return mesh;
   };
 
-  if (!turreted) add(group, 'bb-fixed-riser', `stand|${at}`, () => standParts(L), metal(), 'alu').rotation.z = head.rotation.z;
+  if (!turreted) {
+    // (the stand is no longer than the deck under it)
+    const { u0, u1 } = spec.imported ? { u0: -Infinity, u1: Infinity } : bbFixedPlinth(spec, bbShooterEdgeOf({ shooterMount: bbLauncherOf(spec, 0).mount }));
+    add(group, 'bb-fixed-riser', `stand|${at}|${f(u0)}|${f(u1)}`, () => standParts(L, u0, u1), metal(), 'alu').rotation.z = head.rotation.z;
+  }
   if (shot === 'deflector') {
     dressDeflector(head, bbHead(which), `defl|${which}`, add, printed);
     return [];
@@ -517,10 +524,10 @@ const bench = (L: Lay): [number, number] => [Math.min(L.foot0 + L.H.axleX - 0.25
 
 /** what a FIXED shooter stands on where a turret has its ring: two channels bolted to the deck, holed
  *  as the kit's channel is */
-function standParts(L: Lay): Geo[] {
-  const [b0, b1] = bench(L);
+function standParts(L: Lay, u0: number, u1: number): Geo[] {
+  const [b0, b1] = [Math.max(bench(L)[0] - 0.2, u0), Math.min(bench(L)[1] + 0.2, u1)];
   const cx = (b0 + b1) / 2;
-  const len = b1 - b0 + 0.4;
+  const len = b1 - b0;
   const h = BB_TURRET_RING_H;
   const p: Geo[] = [];
   const web = path(new THREE.Shape(), [[-len / 2, 0], [len / 2, 0], [len / 2, h], [-len / 2, h]], 0.02);
@@ -729,7 +736,7 @@ function dressWheelHead(axle: THREE.Object3D, pitch: THREE.Object3D, L: Lay, at:
     // a steel weight beside the wheel, on the plain side
     if (shot !== 'flat') p.push(weight(1.12, -w / 2 - 0.36, 0.2));
     // ties across the back, clear of everything that swings
-    if (shot === 'backspin') p.push(...standoff(...along(H.hoodR + 2.18, -0.35), -yIn, yIn), ...standoff(...(M2 ? [F0 - 0.36, z0 + 0.4] as const : [F0 - 0.28, -0.72] as const), -yIn, yIn));
+    if (shot === 'backspin') p.push(...standoff(...along(H.hoodR + 2.18, -0.35), -yIn, yIn), ...standoff(...(M2 ? [-H.hoodR - 0.72, z0 + 0.4] as const : [-H.hoodR - 0.64, -0.72] as const), -yIn, yIn));
     else p.push(...standoff(M[0] + 0.5, M[1] + 1.06, -yIn, yIn, 0.15), ...standoff(-H.hoodR - 0.7, z0 + 0.42, -yIn, yIn, 0.15));
     return p;
   }, metal(), 'steel');

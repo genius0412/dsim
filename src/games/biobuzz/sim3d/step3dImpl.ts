@@ -9,7 +9,7 @@ import { bbApplyScore, bbScoreWorld } from '../score';
 import { biobuzzStepMatch } from '../step';
 import { BB3_PARK_SPIN, BB3_PARK_V, BB_HALF_X, BB_HALF_Y } from '../config';
 import { intakeReachPre18 } from '../robot';
-import { engineFor, holdRobot, syncElements, syncRobots, applyHiveTilt, stepWorld3d, readback, containmentPass, groundRoll3d, robotBodyOf, setRobotSpin } from './engineImpl';
+import { engineFor, holdRobot, intakeStages3d, syncElements, syncRobots, applyHiveTilt, stepWorld3d, readback, containmentPass, groundRoll3d, robotBodyOf, setRobotSpin } from './engineImpl';
 import { round4 } from './math3';
 import { applyRobotWrench } from './robot3d';
 import { deriveTick } from './derive';
@@ -244,6 +244,8 @@ export function step3d(world: World, dt: number, commands: Map<number, RobotComm
 
   // 11. gameplay.
   if (world.biobuzz) {
+    // the intakes first: what they let in this tick is what is down this tick
+    intakeStages3d(world, engine);
     elements3dCapture(world, engine, actual, enabled);
     elements3dAimAndLaunch(world, dt, actual, enabled);
     elements3dPlaceAndRetrieve(world, actual, enabled);

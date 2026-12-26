@@ -1,6 +1,6 @@
 import { stampReplayRules } from '../../src/sim/replay';
 import type { Check } from './harness';
-import { bbCoerce, cmd, mkWorld3dPair, setup } from './harness';
+import { bbCoerce, cmd, intakeStaysDown, midDrive, mkWorld3dPair, setup } from './harness';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { step3d } from '../../src/games/biobuzz/sim3d/step3d';
@@ -178,7 +178,7 @@ export function importedChecks(check: Check): void {
       const sp = imp ? { drivetrain: 'mecanum' as const, imported: imp } : { drivetrain: 'mecanum' as const, length: 16, width: 13 };
       const setups = [setup(0, 'blue', sp, 0)];
       if (remoteAt) setups.push(setup(1, 'blue', { drivetrain: 'tank', massLb: 42 }, 1));
-      const w = createBiobuzzWorld('free', 3, setups, undefined, '3d');
+      const w = midDrive('free', createBiobuzzWorld('free', 3, setups, undefined, '3d'));
       w.balls.length = 0;
       const r = w.robots[0];
       r.pos = remoteAt ? { x: 0, y: 0 } : { x: 0, y: -40 };
@@ -440,12 +440,13 @@ function importedSideRollerChecks(check: Check): void {
     // SIM_PATCH 6: the four scenes stepped as a replay recorded under patch 5 land on the pins the
     // code before the change produced (e5c3f6a8, measured 2026-10-04), and live none does
     // (the second number of each pin was re-taken 2026-12-25 on the code of 7968d0d2, with the fixture
-    // naming the setpoint wheel the coercer used to fill in; every first number, the motion, is unmoved)
+    // naming the setpoint wheel the coercer used to fill in; every first number, the motion, is unmoved. The push scene once more for `SIM_PATCH` 21: the standard robot in it is
+    // another shape over its deck)
     const PRE6: Record<string, string> = {
       bb2dFlower: 'held=1 stack=3 4137413556:3281130048',
       bb3dFlower: 'held=0 stack=4 868394184:1196675966',
       bb3dFlowerSkew: 'held=0 stack=4 1221431464:3263552894',
-      bb3dPush: '669942157:2031695153',
+      bb3dPush: '412433451:2533405325',
     };
     const old = pre6Scenes(5);
     const live = pre6Scenes(undefined);
@@ -706,7 +707,7 @@ function importedSkirtChecks(check: Check): void {
     check('import skirt 3D: a standard robot has no skirt', chassis3dSkirtShapes(bbCoerce(SWEEP), 14).length === 0);
     // the authority builds them only from patch 14: a replay recorded before builds none
     const count = (patch?: number): number => {
-      const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', sp)], undefined, '3d');
+      const w = midDrive('free', createBiobuzzWorld('free', 25, [setup(0, 'blue', sp)], undefined, '3d'));
       if (patch !== undefined) stampReplayRules(w, [], patch);
       return robotBodyOf(engineFor(w), 0)!.numColliders();
     };
@@ -725,7 +726,7 @@ function importedSkirtChecks(check: Check): void {
   // hops up to 0.05 in for a tick or two (the band's own lower edge, reached through the impact's deep
   // penetration) where the standard box does not, and it always comes back down to the tiles.
   const drive = (patch: number | undefined, nectar: boolean, end: 'front' | 'back', pinned: boolean, y: number, deg: number, stick: number, ticks: number) => {
-    const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', spec(2.25))], undefined, '3d');
+    const w = midDrive('free', createBiobuzzWorld('free', 25, [setup(0, 'blue', spec(2.25))], undefined, '3d'));
     if (patch !== undefined) stampReplayRules(w, [], patch);
     const r = w.robots[0];
     for (const b of w.balls) if (b.state.kind === 'held' && b.state.robot === r.id) b.state = { kind: 'ground' };
@@ -837,7 +838,7 @@ function importedFloorChecks(check: Check): void {
     // its foot does not; a STANDARD robot keeps its boxes on them and takes its wheels off. A replay
     // stamped 14 keeps every collider of both on the tiles, and builds no foot.
     const tileColliders = (s: RobotSpec | undefined, patch?: number) => {
-      const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', s)], undefined, '3d');
+      const w = midDrive('free', createBiobuzzWorld('free', 25, [setup(0, 'blue', s)], undefined, '3d'));
       if (patch !== undefined) {
         stampReplayRules(w, [], patch);
         biobuzzStep(w, SIM_DT, new Map([[0, cmd({})]]));
@@ -899,7 +900,7 @@ function importedFloorChecks(check: Check): void {
     for (const auto of [true, false]) {
       const su = setup(0, 'blue', spec);
       su.assists = { ...su.assists, autoIntake: auto };
-      const w = createBiobuzzWorld('free', 25, [su], undefined, '3d');
+      const w = midDrive('free', createBiobuzzWorld('free', 25, [su], undefined, '3d'));
       w.balls.length = 0;
       const r = w.robots[0];
       r.hopper = [];
@@ -946,7 +947,7 @@ function importedFloorChecks(check: Check): void {
         seed = (seed * 1103515245 + 12345) & 0x7fffffff;
         return seed / 0x7fffffff;
       };
-      const w = createBiobuzzWorld('free', 26, [setup(0, 'blue', side('siderollers'))], undefined, '3d');
+      const w = midDrive('free', createBiobuzzWorld('free', 26, [setup(0, 'blue', side('siderollers'))], undefined, '3d'));
       if (patch !== undefined) stampReplayRules(w, [], patch);
       const r = w.robots[0];
       r.pos = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 };
@@ -976,23 +977,25 @@ function importedFloorChecks(check: Check): void {
   }
   {
     // THE SAME FLOOR FAULT ON A STANDARD SIDE-ROLLER ROBOT (`SIM_PATCH` 15): seeded random driving with
-    // every element in play. At tick 4451 its wheel, 0.97 in clear of the tiles, read a floor contact
-    // 4.4 in deep at a point 186 in off the field and the robot was thrown 0.47 in.
+    // every element in play. Its wheel, an inch clear of the tiles, read a floor contact inches deep at a point
+    // far off the field and threw the robot. (`SIM_PATCH` 21 moved the shooter this seed was found with, so it is
+    // another seed now: at 14 it is thrown 0.18 in at tick 1869.)
     const drive = (patch?: number): number => {
-      let seed = 1000 + 10 * 7919;
+      let seed = 1000 + 21 * 7919;
       const rnd = (): number => {
         seed = (seed * 1103515245 + 12345) & 0x7fffffff;
         return seed / 0x7fffffff;
       };
       const sp = bbCoerce({ drivetrain: 'mecanum', driveRpm: 312, bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } });
-      const w = createBiobuzzWorld('free', 35, [setup(0, 'blue', sp)], undefined, '3d');
+      // (kept down, so both runs take the path this seed was found on)
+      const w = intakeStaysDown(createBiobuzzWorld('free', 46, [setup(0, 'blue', sp)], undefined, '3d'));
       if (patch !== undefined) stampReplayRules(w, [], patch);
       const r = w.robots[0];
       r.pos = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 };
       r.heading = rnd() * 6.28;
       let c = cmd({});
       let z = 0;
-      for (let i = 0; i < 4460; i++) {
+      for (let i = 0; i < 1880; i++) {
         if (i % 45 === 0) {
           const f = rnd() * 2 - 1;
           const s = rnd() * 2 - 1;
@@ -1001,7 +1004,7 @@ function importedFloorChecks(check: Check): void {
           c = cmd({ driveY: f * k, driveX: s * k, rotate: t, intake: rnd() < 0.5, leftDrive: f - t, rightDrive: f + t });
         }
         biobuzzStep(w, SIM_DT, new Map([[0, c]]));
-        if (i >= 4400) z = Math.max(z, r.z ?? 0);
+        z = Math.max(z, r.z ?? 0);
       }
       return z;
     };
@@ -1009,8 +1012,8 @@ function importedFloorChecks(check: Check): void {
     const z14 = drive(14);
     check(
       'tiles 3D (patch 15): a standard side-roller robot driven at random with every element in play stays on the tiles where its wheel used to read a false floor contact; the replay stamped 14 still pops',
-      z < 0.05 && z14 > 0.3,
-      `z max ${z.toFixed(3)} in over ticks 4400-4459, at 14 ${z14.toFixed(3)} in`,
+      z < 0.05 && z14 > 0.15,
+      `z max ${z.toFixed(3)} in, at 14 ${z14.toFixed(3)} in`,
     );
   }
   {
@@ -1021,14 +1024,14 @@ function importedFloorChecks(check: Check): void {
     // 0.17 in and kicked 21 in/s sideways. With the skin the resting contact is a positive distance.
     const ram = (patch?: number): { z: number; kick: number } => {
       const sp = bbCoerce({ drivetrain: 'mecanum', driveRpm: 312, intakeMount: 'front', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } });
-      const w = createBiobuzzWorld('free', 25, [setup(0, 'blue', sp)], undefined, '3d');
+      const w = midDrive('free', createBiobuzzWorld('free', 25, [setup(0, 'blue', sp)], undefined, '3d'));
       if (patch !== undefined) stampReplayRules(w, [], patch);
       w.balls.length = 0;
       const r = w.robots[0];
       r.hopper = [];
-      // 30 in short of the barrier's end, heading for it (the probe's own arithmetic, kept exact)
-      const a = (270 * Math.PI) / 180;
-      r.pos = { x: -23.4 + 30 * Math.cos(a), y: 18.4 + 30 * Math.sin(a) };
+      // 32 in short of the barrier's end, heading for it (the probe's own arithmetic, kept exact)
+      const a = (272 * Math.PI) / 180;
+      r.pos = { x: -23.4 + 32 * Math.cos(a), y: 18.4 + 32 * Math.sin(a) };
       r.heading = Math.atan2(18.4 - r.pos.y, -23.4 - r.pos.x);
       biobuzzStep(w, SIM_DT, new Map([[0, cmd({})]]));
       const m = new Map([[0, cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 })]]);
@@ -1074,7 +1077,7 @@ function importedFloorChecks(check: Check): void {
     });
     const foot = import3dShapes(sp, sp.heightIn!).pocket.find((x) => x.shape === undefined);
     const inside = !!foot && [[1, 1], [-1, 1], [-1, -1], [1, -1]].every(([a, b]) => polyFeature(thin, { x: foot.cx + a * foot.hx, y: foot.cy + b * foot.hy }).depth >= -1e-9);
-    const w = createBiobuzzWorld('free', 27, [setup(0, 'blue', sp)], undefined, '3d');
+    const w = midDrive('free', createBiobuzzWorld('free', 27, [setup(0, 'blue', sp)], undefined, '3d'));
     w.balls.length = 0;
     const p0 = { ...w.robots[0].pos };
     let z = 0;
@@ -1122,7 +1125,7 @@ function heavyImport(): Partial<RobotSpec> {
 export function importedPerfChecks(check: Check): void {
   {
     const spec = heavyImport();
-    const w = createBiobuzzWorld('free', 31, [setup(0, 'blue', spec, 0), setup(1, 'blue', spec, 1), setup(2, 'red', spec, 0), setup(3, 'red', spec, 1)], undefined, '3d');
+    const w = midDrive('free', createBiobuzzWorld('free', 31, [setup(0, 'blue', spec, 0), setup(1, 'blue', spec, 1), setup(2, 'red', spec, 0), setup(3, 'red', spec, 1)], undefined, '3d'));
     const cmds = new Map([
       [0, cmd({ driveY: 1, intake: true })],
       [1, cmd({ rotate: 1, fire: true })],

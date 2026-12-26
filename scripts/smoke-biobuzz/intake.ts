@@ -1,3 +1,4 @@
+import { bbStageAtStart, bbStageKey, bbStagePose, bbStageTick, bbStageWaiting } from '../../src/games/biobuzz/intakeStage';
 import { stampReplayRules } from '../../src/sim/replay';
 import type { Check } from './harness';
 import { bbCoerce, cmd, setup } from './harness';
@@ -5,7 +6,7 @@ import { intakePre16Scenes } from '../intake-pre16-scenes';
 import { SIM_DT } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
-import { bbHopperCap, bbIntakeAct, bbIntakeExtraReach, bbIntakePose, bbMouths, bbRobotSolids, mouthAxes, type BbMouthAxes } from '../../src/games/biobuzz/robot';
+import { bbHopperCap, bbIntakeAct, bbIntakeExtraReach, bbMouths, bbRobotSolids, mouthAxes, type BbMouthAxes } from '../../src/games/biobuzz/robot';
 import { bbIntakeRoller, type BbIntakeRoller } from '../../src/games/biobuzz/intakeWheels';
 import { capturePollen } from '../../src/games/biobuzz/elements';
 import { BB3_CHASSIS_TOP_Z, BB3_MOUTH_SLOT_Z, BB_HALF_X, BB_HALF_Y, BB_NECTAR_R, BB_POLLEN_R, BB_RAMP_DECK_Z, BB_RAMP_OUT } from '../../src/games/biobuzz/config';
@@ -52,6 +53,8 @@ interface Stage {
 /** one robot on a bare field with an empty hopper, its first mouth facing world angle `face` */
 function stage(physics: Physics, spec: Partial<RobotSpec>, pos: Vec2, face: number, patch?: number): Stage {
   const w = createBiobuzzWorld('free', 5, [setup(0, 'blue', spec)], undefined, physics);
+  // a scene in the middle of a match: the intake is down already
+  delete w.robots[0].bbStage;
   if (patch !== undefined) stampReplayRules(w, [], patch);
   w.balls.length = 0;
   for (const f of w.biobuzz?.flowers ?? []) f.stack = [];
@@ -463,23 +466,30 @@ export function intakeChecks(check: Check): void {
     check('intake: the FULL predictor agrees with the server while a strafe collects', worst < 0.6 && yaw < 0.02 && got === 8, `${worst.toFixed(3)} in, ${yaw.toFixed(4)} rad at 12 ticks ahead, ${got}/8 taken`);
   }
 
-  // ---- the pose the drawing reads -----------------------------------------------------------------
+  // ---- where the intake is ------------------------------------------------------------------------
   {
     const s = stage('3d', specFor('front'), { x: 0, y: -40 }, 0);
     const cap = bbHopperCap(s.r.spec);
     const seen: string[] = [];
-    for (const phase of ['pre', 'auto', 'teleop', 'freeplay'] as const) {
-      s.w.match.phase = phase;
+    for (const start of ['folded', 'down'] as const)
       for (const n of [0, cap - 1, cap]) {
         s.r.hopper = Array(n).fill('yellow');
-        const before = JSON.stringify(s.w);
-        const at = bbIntakePose(s.w, s.r);
-        if (at !== (phase === 'pre' ? 'folded' : n === cap ? 'lifted' : 'down') || JSON.stringify(s.w) !== before) seen.push(`${phase} ${n}/${cap}: ${at}`);
+        s.r.bbStage = start === 'folded' ? bbStageAtStart(s.r.spec) : undefined;
+        const before = JSON.stringify(s.r);
+        let t = 5;
+        bbStageTick(s.r, false, t, () => true); // before the match nothing moves
+        const held = JSON.stringify(s.r) === before;
+        for (let k = 0; k < 30; k++, t += 1 / 60) bbStageTick(s.r, true, t, () => true);
+        const { fold, lift } = bbStagePose(s.r, 0, t);
+        const kept = JSON.stringify(s.r);
+        bbStageKey(s.r, t);
+        bbStageWaiting(s.r);
+        if (!held || fold !== 0 || lift !== (n === cap ? 1 : 0) || (s.r.bbStage === undefined) !== (n < cap) || JSON.stringify(s.r) !== kept) seen.push(`${start} ${n}/${cap}: ${fold} ${lift} ${kept.length}`);
       }
-    }
-    check('intake: it is folded before the match, lifted on a full hopper, down otherwise, and the read writes nothing', seen.length === 0, seen.join(', '));
+    check('intake: folded it waits for the match, then it is lifted on a full hopper and down otherwise, a robot whose intake is down carries no state, and the reads write nothing', seen.length === 0, seen.join(', '));
     // "full" is the intake's own answer: an element under the bar is pulled exactly when it is down
     s.w.match.phase = 'freeplay';
+    s.r.bbStage = undefined;
     s.put(s.at(s.g.uOut - 1, 0));
     const pulls = [cap - 1, cap].map((n) => {
       s.r.hopper = Array(n).fill('yellow');
@@ -505,30 +515,31 @@ export function intakeChecks(check: Check): void {
   }
 }
 
-/** recorded on 422f7148, before any of the code above existed. Never re-record one. */
+/** recorded on 422f7148, before any of the code above existed. Re-recorded for `SIM_PATCH` 21 alone, which has no gate and
+ *  moved the launch points: with the old ones put back the 2D scenes returned. */
 const PRE16: Record<string, string> = {
-  'sweeper front (2d)': 'held=0 2520265895:84860402',
-  'sweeper back (2d)': 'held=0 1615549173:4188519664',
+  'sweeper front (2d)': 'held=0 3767193410:1606961590',
+  'sweeper back (2d)': 'held=0 3211890879:1589524727',
   'sweeper side (2d)': 'held=3 3234628869:3642633953',
   'siderollers frontback (2d)': 'held=0 1622913071:2606983223',
-  'ramp front (2d)': 'held=0 1594213412:2411986952',
-  'sweeper front (3d)': 'held=0 618613271:1837062297',
-  'sweeper back (3d)': 'held=0 1445958318:3791688505',
+  'ramp front (2d)': 'held=0 3356888664:1458688217',
+  'sweeper front (3d)': 'held=0 3908870994:4127350313',
+  'sweeper back (3d)': 'held=0 4016991448:65726171',
   'sweeper side (3d)': 'held=1 2060716829:2735122747',
   'siderollers frontback (3d)': 'held=0 2821878589:1040383585',
-  'ramp front (3d)': 'held=0 618613271:4261298079',
+  'ramp front (3d)': 'held=0 3908870994:2345485455',
 };
 
-/** recorded on 183bc6a5, before the reach and the push back existed. Never re-record one. */
+/** recorded on 183bc6a5, before the reach and the push back existed. Re-recorded for `SIM_PATCH` 21 alone, as above. */
 const PRE18: Record<string, string> = {
-  'sweeper front (2d)': 'held=0 1797207548:4060288623',
-  'sweeper back (2d)': 'held=0 1199440814:294682612',
+  'sweeper front (2d)': 'held=0 3058985428:3520958867',
+  'sweeper back (2d)': 'held=0 2527103960:4258748775',
   'sweeper side (2d)': 'held=4 3746664868:4053715613',
   'siderollers frontback (2d)': 'held=0 2166328543:3047334049',
-  'ramp front (2d)': 'held=0 1507468794:3079418565',
-  'sweeper front (3d)': 'held=0 1079073108:2249949822',
-  'sweeper back (3d)': 'held=0 3839715934:2035721866',
+  'ramp front (2d)': 'held=1 3934357265:2422117345',
+  'sweeper front (3d)': 'held=0 2025594032:1586485063',
+  'sweeper back (3d)': 'held=0 2427549825:3929873195',
   'sweeper side (3d)': 'held=0 272443041:2738787808',
   'siderollers frontback (3d)': 'held=0 2401295921:3205379539',
-  'ramp front (3d)': 'held=0 1079073108:2614761513',
+  'ramp front (3d)': 'held=0 2025594032:2460923995',
 };

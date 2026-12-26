@@ -1,4 +1,4 @@
-import type { Alliance, GameMode, RobotCommand, RobotSpec, World } from '../../src/types';
+import type { Alliance, GameMode, RobotCommand, RobotSpec, Vec2, World } from '../../src/types';
 import { SIM_DT } from '../../src/config';
 import { DEFAULT_ASSISTS, type RobotSetup } from '../../src/sim/spawn';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -6,6 +6,12 @@ import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { coerceSpec } from '../../src/sim/spawn';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { step3d } from '../../src/games/biobuzz/sim3d/step3d';
+import { bbStageRules } from '../../src/games/biobuzz/intakeStage';
+import { bbIsTurreted, bbLauncherOf } from '../../src/games/biobuzz/mechs';
+import { BB_HOOD_DEFAULT_DEG } from '../../src/games/biobuzz/config';
+import { bbWallsTouched } from '../../src/games/biobuzz/score';
+import { clampTurretYaw } from '../../src/sim/sandbox';
+import { datan2, dcos, dsin } from '../../src/math';
 
 /**
  * The BIOBUZZ smoke harness — the `check` function and the fixtures both lane files share.
@@ -95,7 +101,35 @@ export function bbCoerce(raw: unknown): RobotSpec {
  * own fixture (Day 1 seam, `docs/biobuzz/plan-3d.md`). Same staging as `mkWorld`; only the
  * physics tag differs. */
 export function mkWorld3d(mode: GameMode, seed: number, spec: Partial<RobotSpec> = {}): World {
-  return createBiobuzzWorld(mode, seed, [setup(0, 'blue', spec)], undefined, '3d');
+  return midDrive(mode, createBiobuzzWorld(mode, seed, [setup(0, 'blue', spec)], undefined, '3d'));
+}
+
+/** an intake that stays down for the whole run, folded or full: what every 3D pin recorded before `SIM_PATCH` 20
+ *  ran on. Patch 20 has no gate of its own, so a run that is to land on such a pin loses the state it lives in */
+export function intakeStaysDown(w: World, seats: Record<number, Vec2> = {}): World {
+  for (const r of w.robots) {
+    // a robot seated with its back mouth at the wall stood off by the lowered intake, and aimed its turret from there
+    const back = bbStageRules(r.spec).find((q) => q.edge === 'back' && q.folds);
+    if (back && r.bbStage) {
+      const d = back.out - back.foldedOut;
+      // (`seats`: to the last bit, for a pin that hashes the raw pose)
+      const from = r.pos;
+      r.pos = seats[r.id] ?? { x: r.pos.x + d * dcos(r.heading), y: r.pos.y + d * dsin(r.heading) };
+      for (const b of w.balls) if (b.state.kind === 'held' && b.pos.x === from.x && b.pos.y === from.y) b.pos = { ...r.pos };
+      if (bbIsTurreted(bbLauncherOf(r.spec, BB_HOOD_DEFAULT_DEG))) r.turretHeading = clampTurretYaw(r.spec, r.heading, datan2(-r.pos.y, -r.pos.x));
+      if (r.bbTurret2Heading !== undefined) r.bbTurret2Heading = r.turretHeading;
+    }
+    Object.defineProperty(r, 'bbStage', { get: () => undefined, set: () => {}, enumerable: false, configurable: true });
+    if (w.biobuzz) w.biobuzz.startWalls[r.id] = bbWallsTouched(r);
+  }
+  return w;
+}
+
+/** a FREE DRIVE scene is a robot put down in the middle of a drive, so its intake is down already. A match, and
+ *  the lanes about the start itself (`intakeStage.ts`), keep the folded one a robot really spawns with */
+export function midDrive(mode: GameMode, w: World): World {
+  if (mode === 'free') for (const r of w.robots) delete r.bbStage;
+  return w;
 }
 
 /** a BIOBUZZ 3D world with TWO robots (one per alliance) -- the SIM3D lane's 2v2-shaped and
@@ -107,13 +141,13 @@ export function mkWorld3dPair(
   specA: Partial<RobotSpec> = {},
   specB: Partial<RobotSpec> = {},
 ): World {
-  return createBiobuzzWorld(
+  return midDrive(mode, createBiobuzzWorld(
     mode,
     seed,
     [setup(0, 'blue', specA, 0), setup(1, 'red', specB, 1)],
     undefined,
     '3d',
-  );
+  ));
 }
 
 /** step `seconds` of the real BIOBUZZ 3D pipeline with commands from `cmds` (keyed by robot id)

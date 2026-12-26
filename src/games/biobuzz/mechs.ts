@@ -403,11 +403,9 @@ export function bbIsFixed(launcher: BbLauncherSpec): boolean {
  * corner. Where a missing or illegal NECTAR-turret cell goes.
  *
  * ── WHY TWO TURRETS MAY NOT BE NEIGHBOURS ───────────────────────────────────
- * A turret ring's radius is `min(3.8, 0.24·min(L, W))` and an edge/corner turret is pulled
- * inboard by it (`turretLocal`), so two rings in NEIGHBOURING 3x3 cells overlap on every legal
- * chassis. The rule is therefore chassis-INDEPENDENT — cells at grid distance 2 only — which is
- * what keeps the coercer idempotent (a size change can never re-home a turret). `center`
- * neighbours every cell, so a double turret cannot use it at all (`bbFoldTwinMount`).
+ * Two heads in NEIGHBOURING 3x3 cells reach each other on every legal chassis, so a pair is two cells
+ * at grid distance 2. Whether such a pair FITS a given chassis is `deck.ts`'s answer. `center` neighbours
+ * every cell, so a double turret cannot use it at all (`bbFoldTwinMount`).
  */
 export const BB_TWIN_PARTNER: Readonly<Record<BbMountPos, BbMountPos>> = {
   front: 'back',

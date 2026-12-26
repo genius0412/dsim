@@ -363,7 +363,20 @@ export const SIM_VERSION = 7;
  *      not gated: no older replay holds a value outside the old ones. A standard or imported robot steps
  *      bit-identically. 2026-12-26, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 20).
+ *  20  BIOBUZZ 3D, a standard robot's intake folds and lifts for real (`biobuzz/intakeStage.ts`): it starts folded,
+ *      so its start position can be about 3 in nearer a wall, comes down when it has room, rises when the hopper
+ *      is full, and collects nothing until it is down. NOT GATED, by the owner's decision: an older BIOBUZZ 3D
+ *      replay plays under it and differs from its match, with no drift warning (`replayFidelity`). 2D and an
+ *      imported robot step bit-identically. 2026-12-26, `alpha`.
+ *
+ *  21  BIOBUZZ, every part of a standard robot stands on what it is bolted to (`biobuzz/deck.ts`). A turret, both of
+ *      a double's, a dumper and a fixed shooter move in until they are whole on the upper deck, so a launch point
+ *      moves by up to about 5 in on a corner or edge mount and the keep-outs and colliders with it. The Box Tube
+ *      stands upright inside the frame and places from there. A build with no room for a part is moved to the
+ *      nearest one that has it when it loads. NOT GATED, for the reason in 20. An imported robot steps
+ *      bit-identically. 2026-12-26, `alpha`.
+ *
+ *  LEDGER NOTES (comment only; the next patch is 22).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -379,7 +392,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 19;
+export const SIM_PATCH = 21;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */

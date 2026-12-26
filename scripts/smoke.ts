@@ -2,6 +2,7 @@
  * Headless smoke test of the sim core: drives, shoots (incl. on the move),
  * opens the gate, and checks scoring math. Run with: npx tsx scripts/smoke.ts
  */
+import { intakeStaysDown } from './smoke-biobuzz/harness';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as joinPath, resolve as pathResolve, sep as pathSep } from 'node:path';
@@ -34723,53 +34724,62 @@ function impWorld(g: GameId | 'bb3d', patches: Partial<RobotSpec>[], seed = 4242
  */
 // Re-pinned 2026-10-02 when alpha's swerve pod-order fix (`SIM_VERSION` 5) merged in: the 2D scenes
 // carry a swerve robot, so their digests moved with it; the bb3d pins (no traction loop in 3D) did not.
+// EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES BELOW WAS RE-RECORDED 2026-12-26 FOR `SIM_PATCH` 21: launchers and
+// the Box Tube stand whole on the deck (`src/games/biobuzz/deck.ts`), and that rule has no gate. DECODE's and Chain
+// Reaction's did not move.
 const IMP_STANDARD_PINS: Record<string, string> = {
   'decode auto': 'rr=2293 1318016677:716370217 122560760:3618211797 910756242:3042618166',
   'decode teleop': 'rr=2385 2830526011:2226150112 1035015855:1004815490 2338123926:2164772925',
   'chain auto': 'rr=1281 2431124453:1990244503 2262003531:670134973 4134157598:4089625147',
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
-  'biobuzz auto': 'rr=991 3902779487:3669862118 1844322405:2002786722 2769764508:2276508609',
-  'biobuzz teleop': 'rr=991 837308651:3365538044 2360797245:3823455545 663502340:1734730572',
-  'bb3d auto': 'rr=834 2008989983:1637261444 214601232:3628326304',
-  'bb3d teleop': 'rr=834 779493523:1509027868 3386615772:2973821161',
+  'biobuzz auto': 'rr=1006 4018700034:2390367601 2758524269:1584837329 2249907560:3057460245',
+  'biobuzz teleop': 'rr=1006 461430614:3957159483 3274999109:1368150432 684220976:778505732',
+  'bb3d auto': 'rr=696 2165667965:4101864629 1946528729:1971215325',
+  'bb3d teleop': 'rr=696 2903365841:2988809678 1331924377:1515402929',
+};
+// The bb3d rows re-pinned 2026-12-26 for `SIM_PATCH` 20: robots start with the intake folded and lift it on a full
+// hopper, so they meet each other 3 in later. It has no gate; with the intakes held down they land here.
+const IMP_STANDARD_PINS_PATCH19: Record<string, string> = {
+  'bb3d auto': 'rr=621 1835870698:325514639 1237141993:56758868',
+  'bb3d teleop': 'rr=621 737594198:779119176 1860160537:1253516249',
 };
 // The BIOBUZZ rows re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch an
 // element, and in 3D it pushes back on the robot. A world stepped under patch 17 lands here.
 const IMP_STANDARD_PINS_PATCH17: Record<string, string> = {
-  'biobuzz auto': 'rr=991 3902779487:3669862118 1844322405:2002786722 2060472141:836435038',
-  'biobuzz teleop': 'rr=991 837308651:3365538044 2360797245:3823455545 3265580101:3241912407',
-  'bb3d auto': 'rr=826 2008989983:1637261444 2254216870:3588776147',
-  'bb3d teleop': 'rr=826 779493523:1509027868 3819615698:4120670951',
+  'biobuzz auto': 'rr=1006 4018700034:2390367601 2758524269:1584837329 2249907560:3057460245',
+  'biobuzz teleop': 'rr=1006 461430614:3957159483 3274999109:1368150432 684220976:778505732',
+  'bb3d auto': 'rr=620 1835870698:325514639 1460470019:350231460',
+  'bb3d teleop': 'rr=620 737594198:779119176 2083488563:979281801',
 };
 // The BIOBUZZ rows re-pinned 2026-12-25 for `SIM_PATCH` 17: a launcher stands on the upper body, so it
 // releases higher and the robot is solid to its declared height. A world stepped under patch 16 lands here.
 const IMP_STANDARD_PINS_PATCH16: Record<string, string> = {
-  'biobuzz auto': 'rr=991 1763138784:4126684711 3340084846:720726312 658969368:4287120058',
-  'biobuzz teleop': 'rr=991 533642324:3401102545 3709077662:427303887 831127648:3341331031',
-  'bb3d auto': 'rr=737 2100843798:1929214920 3260984302:3885383707',
-  'bb3d teleop': 'rr=737 3199120298:2886931931 2695732462:3690907571',
+  'biobuzz auto': 'rr=1006 1532889991:89878822 1873906830:3794352675 3138543341:1131039677',
+  'biobuzz teleop': 'rr=1006 2762386451:62942374 2242899646:695597608 1589118821:1810097968',
+  'bb3d auto': 'rr=969 3646887974:3851273194 2039229947:2579294236',
+  'bb3d teleop': 'rr=969 2417391514:779786701 2260740739:1993028051',
 };
 // The BIOBUZZ rows re-pinned 2026-12-25 for `SIM_PATCH` 16: an element no longer meets a side plate at
 // the ends of an intake. These are the pins they had; a world stepped under patch 15 lands on them.
 const IMP_STANDARD_PINS_PATCH15: Record<string, string> = {
-  'biobuzz auto': 'rr=991 4255951604:2662367511 660269574:1959277593 4168578138:2355650975',
-  'biobuzz teleop': 'rr=991 1190480768:2589840997 1619190486:802938886 1865481434:3779862946',
-  'bb3d auto': 'rr=669 1607295770:1409803632 2200351981:4275673017',
-  'bb3d teleop': 'rr=669 2836792230:1383244223 880852445:3017784053',
+  'biobuzz auto': 'rr=1006 2384657618:2014747273 429698674:3717126394 3820989495:3237189244',
+  'biobuzz teleop': 'rr=1006 1155161158:1896489151 60705858:372836107 3452572191:3983162087',
+  'bb3d auto': 'rr=726 878189759:3370300381 691167063:2850128100',
+  'bb3d teleop': 'rr=726 3583081971:2021765129 4067864011:2810414843',
 };
 // Re-pinned 2026-10-04 for `SIM_PATCH` 7: a robot meets a FLOWER's middle and top plates over their
 // measured outline, not a box. These are the pins they had; a world stepped under patch 6 lands on them.
 const IMP_STANDARD_PINS_PATCH6: Record<string, string> = {
-  'bb3d auto': 'rr=693 3060472950:2940359141 1030663276:691242207',
-  'bb3d teleop': 'rr=693 3798170826:4183526500 3022533868:2001194370',
+  'bb3d auto': 'rr=628 2035513147:3129115831 2151981154:300724601',
+  'bb3d teleop': 'rr=628 314218103:1231386560 2774999698:4107091328',
 };
 // Re-pinned 2026-10-02 for `SIM_PATCH` 3: BIOBUZZ 3D takes the wall square-up inside its solve
 // (`sim3d/step3dImpl.ts` stage 6b), and these robots chase each other into the walls. The pins they
 // had before are kept below, and a world stepped under patch 2 must still land on them — which is
 // both the proof that the patch gate holds for old replays and that nothing else moved.
 const IMP_STANDARD_PINS_PATCH2: Record<string, string> = {
-  'bb3d auto': 'rr=536 3017453969:3234063733 3359223633:3518342206',
-  'bb3d teleop': 'rr=536 1542058217:1431457225 162820593:121201075',
+  'bb3d auto': 'rr=616 1041607946:3756791102 2935888316:1823622588',
+  'bb3d teleop': 'rr=616 303910070:1504032610 2148837928:973736267',
 };
 const IMP_STANDARD_SPECS: Partial<RobotSpec>[] = [
   { drivetrain: 'mecanum' },
@@ -34784,6 +34794,7 @@ function impStandardRun(g: GameId | 'bb3d', phase: 'auto' | 'teleop', patch?: nu
   const { w, step: st } = impWorld(g, specs);
   // a replay recorded under an older `SIM_PATCH` — hashed WITHOUT the field, so the pin is the world's
   if (patch !== undefined) stampReplayRules(w, [], patch);
+  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
   w.match.phase = phase;
   w.match.phaseTimeLeft = phase === 'auto' ? 30 : 25;
   const out: string[] = [];
@@ -34803,6 +34814,11 @@ function impStandardCheck(g: GameId | 'bb3d'): void {
     const key = `${g} ${phase}`;
     const got = impStandardRun(g, phase);
     check(`imported robots: STANDARD robots step byte-identically — ${key} (worldHash + whole-world JSON, ${g === 'bb3d' ? 600 : 900} ticks)`, got === IMP_STANDARD_PINS[key], got);
+    const before19 = IMP_STANDARD_PINS_PATCH19[key];
+    if (before19) {
+      const old = impStandardRun(g, phase, 19);
+      check(`imported robots: ...and with every intake held down the same scene steps to the pin it had before patch 20 — ${key}`, old === before19, old);
+    }
     const before17 = IMP_STANDARD_PINS_PATCH17[key];
     if (before17) {
       const old = impStandardRun(g, phase, 17);
@@ -38177,45 +38193,51 @@ function impPlayCheck(g: GameId): void {
  * mechanism branches existed; never re-record one to make an import change pass.
  */
 // `decode` re-pinned 2026-10-02 with the swerve pod-order fix (`SIM_VERSION` 5): its scene drives a swerve.
+// EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES BELOW WAS RE-RECORDED 2026-12-26 FOR `SIM_PATCH` 21: launchers and
+// the Box Tube stand whole on the deck (`src/games/biobuzz/deck.ts`), and that rule has no gate. DECODE's and Chain
+// Reaction's did not move.
 const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
-  biobuzz: 'held=1896 887203782:4137349730 2617221458:272804026 1167508707:325804915',
-  bb3d: 'held=953 3078568658:3861513644 2562052656:883451286',
+  biobuzz: 'held=2496 4191462519:4065836800 1944058726:1132199806 2659443285:1845706971',
+  bb3d: 'held=966 2787790600:2328131226 3299020882:1230639599',
 };
+// `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 20 (the intake folds and lifts, and a robot starts nearer the wall its
+// back mouth faces); with the intakes held down it lands on this, as before
+const L2_MECH_PIN_PATCH19_BB3D = 'held=635 4163820382:2958351422 205688248:3474275833';
 // `biobuzz` and `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch
 // an element. The patch-17 runs must still be the old pins.
 const L2_MECH_PINS_PATCH17 = {
-  biobuzz: 'held=1245 763378802:721279235 1446819687:42150639 24712779:3693727589',
-  bb3d: 'held=1021 233907438:3039140372 1498898227:1554118058',
+  biobuzz: 'held=2213 1895249379:3820465030 642948659:4183242732 3257852928:1916727651',
+  bb3d: 'held=1036 2633143140:3752783621 23999347:17949041',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 17: a launcher stands on the upper body. The
 // patch-16 runs must still be the old pins.
 const L2_MECH_PINS_PATCH16 = {
-  biobuzz: 'held=2287 2273078504:2915974703 4176593050:595957772 1690728495:1476317537',
-  bb3d: 'held=738 46584714:1292738147 1940271217:800545209',
+  biobuzz: 'held=3240 1897692728:3147883927 3645307359:3281329620 4239794162:2130889978',
+  bb3d: 'held=1149 2590910462:3821623401 1063569858:3222871157',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 16: an intake is open at its ends to an
 // element. The patch-15 runs must still be the old pins.
 const L2_MECH_PINS_PATCH15 = {
-  biobuzz: 'held=1093 3422097223:3040454596 993448729:2438157807 1743880239:3853964565',
-  bb3d: 'held=777 3049241681:3778369401 2685850193:3289783338',
+  biobuzz: 'held=986 3295761554:3424008591 3605737193:3008080263 893408808:3443167659',
+  bb3d: 'held=888 2430710121:818855130 893095361:3040344295',
 };
 // `bb3d` re-pinned 2026-12-16 for `SIM_PATCH` 15 (only boxes meet the tiles; a robot's cylinder has a
 // contact skin): its scene has side rollers and turrets. The patch-14 run must still be the old pin.
-const L2_MECH_PINS_PATCH14 = { bb3d: 'held=691 1360093382:466125504 2139451738:3926563368' };
+const L2_MECH_PINS_PATCH14 = { bb3d: 'held=409 747723696:3996926569 3740973632:100048491' };
 // `biobuzz` re-pinned 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): only penalty state moved —
 // the worldHash halves are the same. The patch-12 run must still be the old pin.
-const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=1093 3422097223:1254981451 993448729:176113124 1743880239:96600886' };
+const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=986 3295761554:2651083425 3605737193:516920997 893408808:3615434545' };
 // `biobuzz` re-pinned 2026-10-24 for `SIM_PATCH` 10: the double turret and the dumper are POLLEN +
 // NECTAR intakes and take the opponent's NECTAR now. The patch-9 run must still be the old pin.
-const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=1025 2762021873:2009800956 2776997930:279128570 4136908741:1973256459' };
+const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=986 3295761554:2651083425 3605737193:516920997 893408808:3615434545' };
 // `bb3d` re-pinned 2026-10-04 for `SIM_PATCH` 7 (the FLOWER plates over their measured outline); the
 // old pin is the patch-6 run's, checked beside it.
-const L2_MECH_PINS_PATCH6 = { bb3d: 'held=693 385226777:3749707125 2128002571:24819118' };
+const L2_MECH_PINS_PATCH6 = { bb3d: 'held=405 4113558918:1401548281 2968836329:3703671097' };
 // `bb3d` re-pinned 2026-10-02 for `SIM_PATCH` 3 (the 3D wall square-up inside the solve); the old
 // pin is the patch-2 run's, checked beside it — see `IMP_STANDARD_PINS_PATCH2`.
-const L2_MECH_PINS_PATCH2 = { bb3d: 'held=907 4176744764:1760924406 112866128:1298346330' };
+const L2_MECH_PINS_PATCH2 = { bb3d: 'held=836 1160259503:1222589875 1477663805:33566808' };
 const L2_MECH_SPECS: Record<'decode' | 'chain' | 'biobuzz', Partial<RobotSpec>[]> = {
   decode: [
     { intake: 'sloped', canSort: true },
@@ -38289,6 +38311,7 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
     g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
   );
   if (patch !== undefined) stampReplayRules(w, [], patch);
+  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -38328,6 +38351,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old19 = l2MechRun('bb3d', 600, 19);
+  check('imported mechanisms: ...and with every intake held down the 3D scene steps to the pin it had before patch 20', old19 === L2_MECH_PIN_PATCH19_BB3D, old19);
   const old17 = l2MechRun('bb3d', 600, 17);
   check('imported mechanisms: ...and under SIM_PATCH 17 (a grip that reached past the roller) the 3D scene steps to the pin it had before patch 18', old17 === L2_MECH_PINS_PATCH17.bb3d, old17);
   const old16 = l2MechRun('bb3d', 600, 16);
@@ -42161,12 +42186,13 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
  */
 {
   const { pre4Pins } = await import('./fixed-pre4-scenes');
+  // (the two BIOBUZZ rows re-recorded 2026-12-26 for `SIM_PATCH` 21, which has no gate: the launcher moved)
   const PRE4: Record<string, string> = {
     decodeKit: 'fired=19 2612680600:116260255',
     decodeKitPress: 'fired=13 3719071965:2201617972',
     decodeMecanum: 'fired=18 2015847934:1003124048',
-    bb2d: 'fired=13 971486037:2405579923',
-    bb3d: 'fired=13 3312699138:1540063362',
+    bb2d: 'fired=13 3241713255:1518777781',
+    bb3d: 'fired=13 2278836640:773967135',
   };
   const old = await pre4Pins(3);
   const live = await pre4Pins(undefined);
@@ -46948,9 +46974,11 @@ function fxImportFixed(): RobotSpec {
   walk('src');
   const newest = gates.reduce((a, g) => (g.n > a.n ? g : a), { n: 0, at: '' });
   check('sim patch: the gates were found (the next check is not vacuous)', gates.length >= 20, String(gates.length));
+  // patches with no gate, each by the owner's decision: their rule runs for every replay (the ledger says so)
+  const ungated = [20, 21]; // the BIOBUZZ 3D intake that folds and lifts; the BIOBUZZ build rules (`deck.ts`)
   check(
-    'sim patch: SIM_PATCH is the newest gate the code has (a lower value stamps every new replay below rules it was recorded with)',
-    newest.n === Cfg.SIM_PATCH,
+    'sim patch: SIM_PATCH is the newest gate the code has, or a patch named as having none (a lower value stamps every new replay below rules it was recorded with)',
+    Math.max(newest.n, ...ungated) === Cfg.SIM_PATCH && ungated.every((n) => !gates.some((g) => g.n === n) && readFileSync('src/config.ts', 'utf8').includes(` *  ${n}  BIOBUZZ`)),
     `SIM_PATCH ${Cfg.SIM_PATCH}, newest gate ${newest.n} in ${newest.at}`,
   );
 }

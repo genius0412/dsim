@@ -657,9 +657,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   and the two ELEMENT cases. Pictures: `scratch/shots/invisbox-{before,after}-{side,along}.png`.
   KNOWN RESIDUAL, stated rather than widened away: a dumper MID-THROW reaches ≈14.3 in for ~0.3 s
   — a drawn part outside the collider, the harmless direction, and it was outside the old prism
-  too. (The Box Tube's flat cradle, drawn to 6.55 with no tall shape, was the other residual; the
-  tube is a standing tower now and its stowed envelope is two collider boxes — see the Box Tube
-  bullet under the shot path.)
+  too.
 - ⚠️ **A CHASSIS PLACED INSIDE THE HIVE FRAME IS SET DOWN BESIDE IT, NOT ON IT** (2026-09-25).
   `scratch/rampstuck.ts` froze 8/400 random drives (14/400 on another seed, both builds) with the
   robot at z ≈ 2.1 on a foot bar or frame foot. Every one of them STARTED inside the frame; 0/1200
@@ -805,8 +803,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - Z-fighting: faces facing the same way within the depth buffer's resolution (0.023 in at the
     orbit camera's 620 in, near plane 1) flicker when their finishes differ. `BB_PROUD` (0.04,
     `renderRobots.ts`) is the offset: the Box Tube's slide blocks stand proud of their tubes and
-    clear the next stage's walls, the wrist sits under the yoke bar, the pivot axle stops inside its
-    pulley, the side-roller axle and the arm boss stand proud, the end plates stop under the lids,
+    clear the next stage's walls, the arm is thinner than its wrist, the side-roller axle and the arm boss stand proud, the end plates stop under the lids,
     the inner side plates stop inside the cross members. Measured by rendering each build's parts
     in flat ID colours at three near planes and counting pixels whose visible part AND shaded
     colour change: the tube went from ~11k flipping pixels to 11. The RENDER lane's
@@ -826,23 +823,37 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     one a side now, centred, in the largest Hogback that clears the mecanums (`butterflyTraction`).
   - A turret's REST yaw (what the builder preview and thumbnails show; the match aims it on its
     first frame) is measured, not fixed: `restTurretHeads` tries forward, square, back, diagonal
-    and keeps the first whose head stays out of the intakes, the Box Tube and the other turret —
-    both heads together first, then each alone. Facing forward, a head stood in one of them on 876
-    of 1,947 turreted builds; now 48, all a double turret at a corner beside a tube cell. In the
-    surface-crossing sweep, head × tube/intake went from 26 part pairs (worst 26.9 in of crossing
-    line) to 7 (worst 1.84 in: a double turret's plate grazing an intake arm or tube drive).
-  - STILL OPEN (build rules, not drawing): a Box Tube on a corner cell next to an intake mouth stands
-    in the intake arm (102–366 of 2,381 builds); a turret head's sweep reaches a tube on a
-    neighbouring cell (12–48), which is also where the 48 resting heads above are. Fixing these
-    means a coercer rule, which changes saved builds. Not measured: heads as the sim aims them
-    during a match.
+    and keeps the first whose head stays out of the intakes, the Box Tube and the other turret,
+    both heads together first, then each alone. The build rules below leave it nothing to do on most builds.
+- ⚠️ **EVERY PART STANDS ON WHAT IT IS BOLTED TO** (`SIM_PATCH` 21; owner, 2026-12-26: "make it so that every
+  component looks like they belong in that place and nothing is hanging over the edge (especially the turrets and the
+  boxtube)"). **`deck.ts` is the one place that says where a mechanism stands and which builds fit.** The sim, both
+  renderers, the 2D sprite, the builder's plan and its controls read it. Never place a part from a mount cell yourself.
+  - `bbDeck(spec)` is the FLAT of the upper deck: the body less its folded edges and cut corners. A turret's whole
+    bearing (`turretRadius`) is on it with `BB_DECK_MARGIN` 0.25 round it, and a single head turns inside the outline.
+    `turretLocal` gives the place: the end of that room its cell is at, the middle of it for a middle cell, then clear
+    of the Box Tube. So "center" is the middle of the DECK, about 1 in back of the robot's with a front intake. On a
+    robot too short for a bearing the panel runs out over the intake to carry it (`lip`).
+  - A double turret's bearings are 2.6 in and its heads clear each other facing the same way. Side by side that takes
+    15.5 in of width behind an end intake; front and back takes 18 in of length between side intakes.
+  - `bbDumperStand` is a dumper's four feet (its bucket is as wide as they allow, and `bbDumperLine` the line it
+    releases along), `bbFixedPlinth` a fixed shooter's stand, `bbTubeBase` the Box Tube's mast.
+  - `bbNoFit(spec)` is why a build does not fit; `bbFitBuild(spec)` is the nearest one that does: the launcher where it
+    is, then this size with parts moved, then the smallest bigger chassis. `bbCoerceSpec` ends in it, so a stored robot
+    loads as that. ⚠️ It never takes a mechanism off. `bbPickCell` is what the builder offers, with a reason for the rest,
+    and `bbSizeLimits` stops the size dials where the build still fits.
+  - Not possible at any size: a double turret and a Box Tube with side or front and back intakes, so those intakes are
+    greyed out. A Box Tube never stands at an edge an intake is on.
+  - Lane FIT asks for every launcher in every cell with every Box Tube and measures the answers against the DRAWN
+    panel. ⚠️ It costs a minute and a half: searching for a bigger chassis is up to 0.4 s, cold.
 - ⚠️ **THE INTAKE IS TWO MACHINES, AND EITHER ONE SWINGS** (owner, 2026-12-25: intakes "drop down at game
   start or lift when full"; a NECTAR and POLLEN intake needs "massive wheels" or a stage that lifts, and
   vector wheels do not work with it). Shaped after real 2026–27 robots. `bbIntakeLay`
   (`scene/renderIntakeLay.ts`) lays out one mouth and how it moves; Low's plain shapes
   (`renderRobots.ts`), High's (`renderKitIntake.ts`, in the kit's chunk) and the RENDER lane read it. The
-  wheels are in `intakeWheels.ts`, which the 2D sprite and the builder's plan draw from too. All of it is
-  DRAWN ONLY: capture, reach and the ramp's collider do not read any of it.
+  wheels are in `intakeWheels.ts`, which the 2D sprite and the builder's plan draw from too. None of the
+  LAYOUT reaches the sim: reach and the ramp's collider do not read it, and the fold and the lift are the
+  sim's own short rules (`intakeStage.ts`, below) that the drawing follows.
   - **POLLEN only** (`bbIntakeFeedOf`): 57 mm vector wheels at each end, handed so that at the roller's
     UNDERSIDE the outer end of a tube leads, small gecko wheels between them with the shaft showing, and a
     flat bar on the tip line that a POLLEN passes under. A `triangle` mouth has a middle shaft of flexible
@@ -863,17 +874,39 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     (`renderKitIntake.ts`, `arm`, `strut`). Low draws the same outlines plain. Its motor and lift servo are in the body.
   - **THE STAGE FLOATS** (`stageFloat`): an element under a wheel lifts the stage until the wheel squeezes it
     by 0.05 to 0.15 in, 0.06 s to settle back. On a NECTAR that is 0.2 to 0.3 rad.
-  - **IT FOLDS BEFORE THE MATCH AND LIFTS WHOLE WHEN FULL** (`bbIntakePose`). ⚠️ A full hopper is the LIFT, never
+  - **IT FOLDS BEFORE THE MATCH AND LIFTS WHOLE WHEN FULL.** ⚠️ A full hopper is the LIFT, never
     the fold: folded, the front roller is up 6 in and the second stage 1.5, and the owner read that as "lifting
     only one intake when full" twice (2026-12-26). It rises LEVEL (`stagePose`'s `full`), both stages by the
-    same 1.5 in; only the float over an element tips. `BB_STAGE_SWING_S`
-    0.35 s each way, eased, from the world's own clock; a client that joins late or scrubs draws the pose at
-    once. The 2D sprite always shows it down.
-  - ⚠️ **IT NEVER COMES DOWN ON ANYTHING, BECAUSE THE SOLID IS ALWAYS THE LOWERED INTAKE** (owner, 2026-12-26: "How
-    are you handling the fact that the intake may drop onto a wall or another robot?"). The poses are drawing
-    only: a robot stops with its frame `bbIntakeReach` off a wall or a robot, folded, lifted or down
-    (`intake/drop`). The price: a robot with its intake up cannot get 3 in closer, as a real one could. Drawn,
-    the lift goes 0.4 in past the solid at most; the swing down at match start goes 0.8 in past for 0.15 s.
+    same 1.5 in; only the float over an element tips. `BB_STAGE_SWING_S` 0.35 s each way, eased.
+  - ⚠️ **THE FOLD AND THE LIFT ARE SOLID IN 3D, AND THE INTAKE WAITS FOR ROOM** (`SIM_PATCH` 20; owner, 2026-12-26: "How
+    are you handling the fact that the intake may drop onto a wall or another robot?", "Why is it only in drawing?").
+    `intakeStage.ts` owns it: `bbStageRules` (what a build's mouth does), `bbStageTick` (when), `bbStageSolids` (what is
+    solid), `bbStagePose` (what the scene draws, waiting included). The FOLD lane checks all of it.
+    - **State**: `RobotState.bbStage`, two numbers a mouth (what, since which tick). Absent means every mouth is down, which
+      is most of a match. It changes at transitions only. A new `BB_STAGE_*` code must go in `worldDigest` too.
+    - **The rules are short on purpose**: the sim must not run `bbIntakeLay`'s search. They were fitted to it over 5,677
+      mouths: folded, the drawing stands at most 0.48 in past the solid (10 mouths over 0.25); lifted, the solid is at most
+      0.16 in above the drawing. Move the layout and `fold/rule` says so. A mouth that cannot fold usefully (Skimmer and
+      Forager in front, a launcher right over it) stays down before the match, and a ramp never moves.
+    - **Folded**, the mouth is one lintel as deep as the stage still stands out. **Lifted**, it is one flat box over the whole
+      mouth, up by the lift, at the full reach. ⚠️ Never two arms: a fork caught on the HIVE's foot bars and yawed the
+      robot. Below it the mouth is open to the frame, so a foot bar passes under and meets the frame's flat face.
+    - **Waiting** (`stageHasRoom`, `bodies.ts`): it comes down when the lowered solid holds nothing but elements, and no
+      element where a side roller goes. Slack 0.08 in. Of two robots within 48 in one is asked per tick, so
+      nose to nose the first comes down and the other waits. Each mouth decides alone.
+    - ⚠️ **IT LIFTS HALF A SECOND AFTER THE LAST PICKUP OR SHOT** (`LIFT_AFTER_S`), not on the tick the hopper fills. Lifting at
+      once cost up to 28 % of the pickups of a robot that fires and collects together. After a pause, the first
+      element already under the roller is taken 0.28 s later (POLLEN; 0.13 s NECTAR); one 14 in ahead, no later.
+    - ⚠️ **NEVER ADD OR REMOVE A COLLIDER FOR IT: RESHAPE THE ONE THERE** (`chassis3dSlots`, `reshapeSlots`). A part a stage
+      does not have stays, with collision groups 0. Taking colliders out and putting others in left every later step 15
+      to 20 % dearer for the rest of the match, from the second swap on, and a Balanced reconcile 30 %. So
+      skip groups 0 when reading a chassis's colliders. A ramp does add and remove its own, and both can move on one
+      tick: the ramp first.
+    - **The start** is seated on the FOLDED footprint (`bbStartFootprint`: spawn, `bbEvalStart`, `bbSnapStart`, the editor's
+      outline). A pose saved for the lowered footprint is still legal. LEAVE counts a wall that either footprint touches
+      (`bbWallsAtStart`), or a robot seated folded, or one seated lowered, had left by standing still. In 2D the
+      intake is always down.
+    - Bots, autos and Zenith's outline read the LOWERED footprint: that is what drives. An import has no stage.
   - **What folds inside 18 in.** `L.out` is how far the folded stage stands past the frame. The robot fits if
     its length (or width, for a flank) plus the `out` of both ends is 18 or less. Every starter robot fits
     (`intake/cube`). On a plain sweeper at 16 in tall, 73 of 80 POLLEN builds and 51 of 80 mixed ones do (a
@@ -1800,7 +1833,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   motors, hubs and battery in it. ⚠️ **THE PANELS ARE FOR THE CHASSIS, NOT THE MECHANISMS.** Closing the shooter and intake
   plates too was a misreading the owner sent back ("Why did the shooter looks get reverted? They looked pretty good").
   - ⚠️ **NO MODELLED INTERNALS, ANYWHERE.** No drive motor, hub, battery, feed, wiring or bracket is drawn, hidden or
-    not. What a camera can see into (an intake's throat, a turret's bore, a wheel's well, a Box Tube's slot) ends in a
+    not. What a camera can see into (an intake's throat, a turret's bore, a wheel's well) ends in a
     plain dark wall, `robot:frame:inside`. Do not add a part here because the real robot has one: a part is drawn only
     if a player sees it do its job from outside.
   - **Four meshes** (`buildBody`), and no more: `robot:frame:chassis`, the plates, low deck and fenders, always aluminium;
@@ -1820,7 +1853,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
       `BB_POD_OUT` in from the frame line, so bearings and screws stay inside the footprint; its back is clear of the
       intake's arms, which stand 0.28 in.
     - **The upper plate** (`bbUpperPlate`), a side, on the upper body's outline: a truss whose first rib meets the corner
-      where the slope starts, over the closed panel. A Box Tube notches it; a side intake's doorway (`bbSideThroat`)
+      where the slope starts, over the closed panel. A side intake's doorway (`bbSideThroat`)
       turns it into two posts and a lintel. ⚠️ It is laid out in ROWS: past `ROW_MOST` a rib across splits it in two (an
       18 in robot had a few pockets three times a 14 in one's), and a doorway or a butterfly's sign gets a row over and
       under it where one of `ROW_LEAST` fits. The sign is never shrunk for that on a robot a match allows (R401, R403):
@@ -1839,8 +1872,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - **THE GRAPHIC** (`markParts`): the folded shoulder round the top panel and one shape at each end, in the accent. It
     is what keeps a dark body from reading as one black box. A very dark chassis colour is drawn as a charcoal of
     itself (`bbSkin`), and the graphic is a shade off a body in its own colour (`bbMark`).
-  - **The top panel** (`bbTopPlate`) is closed but for a turret's bore. A ring at an edge carries a lobe of panel, a Box
-    Tube stands in a notch. ⚠️ Read `bbMarkDeck(spec)` for what stands on it, never `BB_DECK_Z`: an old replay's flat
+  - **The top panel** (`bbTopPlate`) is closed but for a turret's bore and the square hole a Box Tube's mast stands in. ⚠️ Read `bbMarkDeck(spec)` for what stands on it, never `BB_DECK_Z`: an old replay's flat
     build has no upper body, and its top panel is the low deck. A sandbox robot under about 13.5 in has none
     either, and its launcher stands on a step (`riserParts`).
   - **The signs are set in the plates** (`bbSignPlace`): in a window of the pod plate between the wheels, on a printed
@@ -2152,24 +2184,18 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
       five sections tapering 1.5 → 0.5 in read as an antenna with nothing at the tip; the stowed
       cradle ran 2.3 in into a centre turret's ring and base plate; its pivot sat inside the new
       end bar; nothing drove anything; and the parked tip stood BESIDE the flower.
-    **NOW**: three nested tubes (1.2 / 0.95 / 0.7 in — the OFFSET™ kit is a "2-stage" slide, three
-    tubes of near-equal length) standing at the rail on a pivot between two plates, a pulley (belt
-    to a motor under the deck) and a string spool outside them, a levelled wrist on top and a claw
-    that hangs folded beside the mast. The whole slide leans a few degrees (74°–92.5°) so the claw,
-    swung out level at `BB_BOX_TUBE_CLAW_REACH` from the mast, lands on the bore — **on every
-    in-reach pose, flush included, to 3e-8 in**, measured on the built marker. The deploy is one
-    linear 0.45-s ease run through `bbBoxTubePhases`: lean, turn the folded claw to the field side,
-    extend, swing up level, turn in over the bore. The ORDER is measured, not taste: swinging toward
-    the bore dips the arm through the top plate on every pose, and turning a hanging claw while it
-    passes the plate clips a corner. 0 of 5,176 poses touch the flower's GLB solid at any of 21
-    eases; the tightest is a corner tube reaching along the wall, whose yoke passes the end of the
-    wall-side backstop (z 22.0–22.65). The front/back end bar splits round the pivot. The 2D sprite
-    draws the same boxes (`bbBoxTubeStowedBoxes`) and snaps between the two end poses; the builder
-    schematic draws the folded tower and the ring.
-    ⚠️ **THE STOWED TOWER IS A COLLIDER** (`bbBoxTubeEnvelopes`, two boxes, like a dumper's): it
-    stands 7 in above the deck and every drawn vertex of it is inside the compound, top ≤ 11.90,
-    under the lowest robot (`BB3_HEIGHT_MIN`). The deployed part above the stowed top exists only while the robot is parked
-    on a flower and is drawn outside the collider, the dumper mid-throw's bargain.
+    **NOW** (2026-12-26): three nested tubes (1.2, 0.95 and 0.7 in, the OFFSET™ kit's "2-stage" slide) standing
+    UPRIGHT inside the frame, `BB_TUBE_INSET` 1.9 in from the edge. The mast's foot is on the low deck and it comes up
+    through a square hole in the top panel, inside a bolted flange with a clamp. On the last stage a servo turns a
+    three-section arm with a claw, folded along the rail. It used to lean about a pivot at the frame rail with the body
+    cut away round it and nothing holding its top. The deploy is one 0.45 s run through `bbBoxTubePhases`: the mast
+    goes up, the arm turns to the field side, then slides out over the bore. The claw lands on the bore on every
+    in-reach pose and nothing touches the flower's GLB solid at any of 21 eases (RENDER lane). The placement point is
+    still `BB_PLACE_REACH` out of the footprint, straight out from the mast. The sprite and the builder's plan draw the
+    same boxes (`bbBoxTubeStowedBoxes`).
+    ⚠️ **THE STOWED TOWER IS A COLLIDER** (`bbBoxTubeEnvelopes`: flange, mast, arm): every drawn vertex of it is inside
+    the compound. The deployed part exists only while the robot is parked on a flower and is drawn outside the
+    collider, the dumper mid-throw's bargain.
     Placement is still a proximity action; nothing here is written to the world.
   - **The hood's own feed mouth rotates away from the feed at elevation**, which is why the wrap is
     0.556 rad and not the 1.05 it was: a FIXED feed shoe at `BB_FEED_SHOE_R` spans 146°–202° and
@@ -2984,7 +3010,7 @@ turret's own head with no slew ring, bolted at an EDGE cell (`turretLocal`), fac
 import: `mech.shooterYawDeg`), at the build's `hoodDeg` (30–80, its own clamp; the dumper keeps
 70–85), at a setpoint (`RobotSpec.flywheel`, the shared wheel in `src/sim/flywheel.ts` — see
 `docs/area/decode.md`, "Fixed shooters"). It mirrors as `scoreMode: 'dumper'` (`bbScoreModeMirror`),
-spans no edge (a Box Tube may sit on the corner beside it), carries POLLEN only, weighs
+spans no edge (a Box Tube may sit at a corner of its robot, where there is room), carries POLLEN only, weighs
 `BB_MASS_FIXED` 3.5, and is enveloped by the turret's cylinder in 3D.
 - **One head, one axis** (`bbFixedAxisLocal`): the edge cell on a standard robot, and on an import
   the placed point walked FORWARD along the facing by the muzzle's setback, because the placed point

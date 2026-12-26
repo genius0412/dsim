@@ -147,7 +147,13 @@ export function bbDumperStand(spec: Sized, edge: BbEdge): { pivot: number; half:
   const far = { front: -D.x0, back: D.x1, left: -D.y0, right: D.y1 }[edge];
   const lat = end ? Math.min(D.y1, -D.y0) : Math.min(D.x1, -D.x0);
   const foot = Math.min(1.5, (near + far) / 2 - 0.1);
-  const pivot = Math.max(Math.min(dist - Math.min(8, dist * 0.8), near - foot - 0.1), foot + 0.1 - far);
+  let pivot = Math.max(Math.min(dist - Math.min(8, dist * 0.8), near - foot - 0.1), foot + 0.1 - far);
+  // (a Box Tube on a rail beside it stands behind it, so its shaft moves out by what the tube's flange needs)
+  const tube = bbLiftOf(spec as RobotSpec)?.mount;
+  if (tube && (end ? tube === 'left' || tube === 'right' : tube === 'front' || tube === 'back')) {
+    const cut = end ? D.cut[edge === 'front' ? 1 : 0] : 0;
+    pivot = Math.max(pivot, Math.min(foot + 2 * BB_TUBE_FLANGE + 0.12 - (far - cut), near - foot - 0.1));
+  }
   let half = Math.min(span * 0.855, lat - 0.1);
   // ...and inside the corners cut off over an intake
   const n = EDGE_DIR[edge];
@@ -217,6 +223,8 @@ export function turretRadius(spec: Sized): number {
 /** what a head reaches across, either side of its facing, and the air two of them keep (in) */
 const headSide = (which: 0 | 1): number => (which ? 3.96 : 3.56);
 const HEADS_AIR = 0.05;
+/** how far a head reaches behind its axis (in): its back plate, and the round ends of its side plates past it */
+const tailOf = (H: ReturnType<typeof bbHead>): number => 0.1 - H.plateBackX;
 /** air between a turning head and the Box Tube (in) */
 const TUBE_AIR = 0.1;
 const sweepOf = (which: 0 | 1): number => (which ? BB3_NECTAR_TURRET_R : BB3_TURRET_R);
@@ -229,7 +237,7 @@ function ringRoom(spec: Sized, D: BbDeck, which: 0 | 1, twin: boolean): BbPlan {
   const r = D.ring + BB_DECK_MARGIN;
   const [hl, hw, H] = [spec.length / 2, spec.width / 2, bbHead(which)];
   const S = sweepOf(which);
-  const [fore, aft, side] = twin ? [H.frontX + 0.02, 0.02 - H.plateBackX, headSide(which) + 0.02] : [S, S, S];
+  const [fore, aft, side] = twin ? [H.frontX + 0.02, tailOf(H), headSide(which) + 0.02] : [S, S, S];
   const axis = (d0: number, d1: number, a: number, b: number): [number, number] => {
     const [lo, hi] = [d0 + r, d1 - r];
     const mid = clampTo(0, lo, hi);
@@ -292,8 +300,10 @@ function ringAt(spec: Sized, l: BbLauncherSpec, pos: BbMountPos): Pt {
 /** what a fixed shooter's plinth and its head reach, out along its facing and behind (in): the same head */
 const fixedSpan = (): { foot0: number; foot1: number; nose: number; tail: number } => {
   const H = bbHead(0);
-  return { foot0: H.plateBackX + 0.5, foot1: H.plateFrontX - 0.35, nose: H.frontX + 0.02, tail: 0.02 - H.plateBackX };
+  return { foot0: H.plateBackX + 0.5, foot1: H.plateFrontX - 0.35, nose: H.frontX + 0.02, tail: tailOf(H) };
 };
+/** half a plinth's width, with the feet it is bolted down by (in) */
+const PLINTH_HALF = 2.3;
 /** the plinth itself, along the facing, no longer than the deck under it */
 export function bbFixedPlinth(spec: Sized, edge: BbEdge): { u0: number; u1: number } {
   const D = bbDeck(spec);
@@ -334,8 +344,20 @@ export function turretLocal(spec: Sized, pos: BbMountPos = bbShooterMountOf(spec
   if (spec.imported) return importTurretLocal(spec.imported, spec.bbMech, pos);
   const l = bbLauncherOf(spec as RobotSpec, 0);
   if (l.kind === 'fixed') return fixedAt(spec, bbShooterEdgeOf({ shooterMount: pos }));
-  return ringAt(spec, l, pos);
+  // (asked several times a tick for every robot: all it reads is in the key, so an edited spec is a new answer)
+  const intake = bbIntakeMountOf(spec as RobotSpec);
+  const tube = bbLiftOf(spec as RobotSpec)?.mount;
+  const kept = PLACED.get(spec) ?? [];
+  const twin = l.kind === 'twinturret' ? l.mount2 : undefined;
+  let k = kept.find((q) => q.pos === pos && q.length === spec.length && q.width === spec.width && q.intake === intake && q.tube === tube && q.kind === l.kind && q.mount2 === twin);
+  if (!k) {
+    k = { pos, length: spec.length, width: spec.width, intake, tube, kind: l.kind, mount2: twin, at: ringAt(spec, l, pos) };
+    PLACED.set(spec, [k, ...kept.slice(0, 1)]);
+  }
+  return { ...k.at };
 }
+/** `turretLocal`'s last two answers for a spec (a double turret has two heads) */
+const PLACED = new WeakMap<object, { pos: BbMountPos; length: number; width: number; intake: string; tube?: BbMountPos; kind: string; mount2?: BbMountPos; at: Pt }[]>();
 
 // ── WHAT FITS ────────────────────────────────────────────────────────────────────────────────
 /** the least a cell off the middle has to be off it to be a different place (in) */
@@ -364,7 +386,7 @@ export function bbNoFit(spec: Sized): BbNoFit | null {
       const [a, b] = heads;
       // the one in front has its tail to the other's nose
       const [fore, aft] = a.x > b.x ? [0, 1] as const : [1, 0] as const;
-      if (Math.abs(a.y - b.y) < headSide(0) + headSide(1) - 0.3 + HEADS_AIR && Math.abs(a.x - b.x) < bbHead(aft).frontX - bbHead(fore).plateBackX + HEADS_AIR) return 'twin';
+      if (Math.abs(a.y - b.y) < headSide(0) + headSide(1) - 0.3 + HEADS_AIR && Math.abs(a.x - b.x) < bbHead(aft).frontX + tailOf(bbHead(fore)) + HEADS_AIR) return 'twin';
       if (heads.some((h) => bbOnDeck(D, h, r) < -1e-6)) return 'twin';
     } else {
       const R = ringRoom(bare, D, 0, false);
@@ -373,6 +395,12 @@ export function bbNoFit(spec: Sized): BbNoFit | null {
       heads.push(turretLocal(spec, l.mount));
       if (bbOnDeck(D, heads[0], r) < -1e-6) return 'edge';
     }
+  }
+  if (l.kind === 'fixed') {
+    const e = bbShooterEdgeOf({ shooterMount: l.mount });
+    const [p, n, { u0, u1 }] = [fixedAt(spec, e), EDGE_DIR[e], bbFixedPlinth(spec, e)];
+    const [a, c] = n.x + n.y > 0 ? [u0, u1] : [-u1, -u0];
+    if (rectOnDeck(D, n.x ? { x0: p.x + a, x1: p.x + c, y0: p.y - PLINTH_HALF, y1: p.y + PLINTH_HALF } : { x0: p.x - PLINTH_HALF, x1: p.x + PLINTH_HALF, y0: p.y + a, y1: p.y + c }) < 0) return 'edge';
   }
   if (!lift) return null;
   const b = bbTubeBase(spec, lift.mount);
@@ -442,7 +470,7 @@ const FITS = new Map<string, Pick<RobotSpec, 'length' | 'width' | 'bbMech'> | nu
 const LEAST = 8;
 const MOST = 18;
 /**
- * THE NEAREST BUILD THAT FITS: this size with its launcher and Box Tube moved the least, or where no cell of
+ * THE NEAREST BUILD THAT FITS: this size, or less where R105 cuts it, with its launcher and Box Tube moved the least, or where no cell of
  * this size holds them, the smallest chassis over it that does. Null where none does with this intake. It
  * takes a build with its cells named (`coerceBbMech`), and what it returns it returns unchanged.
  */
@@ -454,7 +482,10 @@ export function bbFitBuild(spec: RobotSpec): RobotSpec | null {
   let hit = FITS.get(key);
   if (hit === undefined) {
     const list = placings(at);
-    const s = nearest(at, list) ?? nearest(at, list, true) ?? grown(at, list);
+    // (a launcher kept where it is, on a chassis cut a little for the Box Tube's reach, before one moved)
+    const l = bbLauncherOf(at, 0);
+    const kept = list.filter((c) => c.mount === l.mount && c.mount2 === l.mount2);
+    const s = nearest(at, kept) ?? nearest(at, kept, true) ?? nearest(at, list) ?? nearest(at, list, true) ?? grown(at, list);
     hit = s && { length: s.length, width: s.width, bbMech: s.bbMech };
     if (FITS.size > 2048) FITS.clear();
     FITS.set(key, hit);

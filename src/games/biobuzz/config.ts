@@ -1713,7 +1713,7 @@ export const BB_BOX_TUBE_COLLAR = 0.05;
  * `BB_TUBE_INSET` + `BB_PLACE_REACH`, 4.28: the frame round it stops at the flower's foot. */
 export const BB_BOX_TUBE_CLAW_REACH = 3.8;
 /** the arm's three sections, width by height, each sliding in the last, and what stays in at full reach (in) */
-export const BB_BOX_TUBE_ARM = [[0.5, 0.34], [0.36, 0.22], [0.24, 0.12]] as const;
+export const BB_BOX_TUBE_ARM = [[0.5, 0.28], [0.36, 0.22], [0.24, 0.12]] as const;
 export const BB_BOX_TUBE_ARM_OVERLAP = 0.3;
 /** where the palm sits short of the claw centre, and the two jaws (in, rad). The jaws open to ±1.39,
  * a POLLEN at its equator, so they stay inside the 2.086-in bore radius over the flower. */
@@ -1907,7 +1907,7 @@ export function bbBoxTubeStowedBoxes(frame: BbBoxTubeFrame, stages: { sectionLen
   return [
     { what: 'mast', u0: -h, u1: h, v0: -h, v1: h, z0: 0, z1: top },
     { what: 'flange', u0: -BB_TUBE_FLANGE, u1: BB_TUBE_FLANGE, v0: -BB_TUBE_FLANGE, v1: BB_TUBE_FLANGE, z0: deck, z1: deck + BB_BOX_TUBE_CLAMP_H },
-    { what: 'claw', u0, u1, v0, v1, z0: stages.sectionLen + BB_BOX_TUBE_WRIST_H - BB_BOX_TUBE_ARM[0][1] / 2, z1: top },
+    { what: 'claw', u0, u1, v0, v1, z0: stages.sectionLen + BB_BOX_TUBE_WRIST_H - Math.max(BB_BOX_TUBE_ARM[0][1], BB_BOX_TUBE_JAW_H) / 2, z1: top },
   ];
 }
 

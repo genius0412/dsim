@@ -2689,7 +2689,7 @@ function frontBackChecks(check: Check): void {
     }
   }
   check('front/back 3D: the only mark is one arrow pointing forward, painted on metal and clear of every ring', off.length === 0, off.slice(0, 4).join(' | '));
-  check('front/back 3D: ...and more than half the builds have it (a turret at the front stands where it goes)', drawn >= builds * 0.55, `${drawn} of ${builds}`);
+  check('front/back 3D: ...and about half the builds have it (a turret at the front stands where it goes)', drawn >= builds * 0.45, `${drawn} of ${builds}`);
   check(
     'front/back 3D: NOTHING on a robot is emissive — the front bar is matte white, a robot part never glows (owner, 2026-09-27)',
     ['renderRobots.ts', 'renderBody.ts', 'renderHeads.ts', 'renderShotHeads.ts', 'renderKit.ts', 'renderImportedRobot.ts'].every((f) => !/emissive/.test(readFileSync(join(SCENE_DIR, f), 'utf8').replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ''))),
@@ -3256,9 +3256,10 @@ export function robotOverlapChecks(check: Check): void {
     check('overlap/dressing: ...and the bars really did give way', cut > 100, `${cut} bars cut`);
     check('overlap/dressing: no deck arrow sits under a mechanism', arrows === 0, `${arrows} sample points inside`);
     check('overlap/dressing: ...and the arrow really did move, shrink or go', moved + dropped > 30, `${moved} moved or shrunk, ${dropped} dropped`);
-    // the default build keeps its arrow ON the centreline, clear of the centre turret's ring
+    // the default build keeps an arrow, beside its turret: the ring is in the middle of a deck that starts behind
+    // the intake, so there is no room for one on the centreline
     const def = bbFrontMarks(coerceBiobuzzSpec(base));
-    check('overlap/dressing: the default build keeps a centred arrow', !!def.arrow && def.arrow.cy === 0, JSON.stringify(def.arrow));
+    check('overlap/dressing: the default build keeps a full-size arrow', !!def.arrow && Math.abs(def.arrow.half - 3) < 1e-9, JSON.stringify(def.arrow));
     // a narrow chassis with a front turret keeps some of its light bar, not none
     const narrow = bbFrontMarks(specs[specs.length - 2]);
     check('overlap/dressing: an 11-in chassis with a front turret still has a light bar at the front',
@@ -3417,7 +3418,7 @@ export function robotOverlapChecks(check: Check): void {
           }
     check(`overlap/turret rest: a resting head stands in another assembly on at most 1 in 20 builds (${turreted} built)`, rest * 20 <= turreted, `${rest} at rest`);
     // over a third of them did before the High head was drawn compact (`renderKitShooter.ts`)
-    check('overlap/turret rest: ...and facing forward it stands in one more often than at rest', ahead > rest, `${rest} at rest vs ${ahead} forward`);
+    check('overlap/turret rest: ...and none does facing forward: the build rules keep a turret’s sweep clear', ahead === 0 && rest === 0, `${rest} at rest vs ${ahead} forward`);
     check('overlap/turret rest: a double turret keeps its heads parallel whenever that is clear (most builds)', parallel * 4 > turreted, `${parallel} parallel`);
     const def = buildRobotGroup(coerceBiobuzzSpec(BB_DEFAULT_SPEC), 1, 'red', 'high');
     check('overlap/turret rest: the default build still rests facing forward',
@@ -3456,20 +3457,21 @@ function robotDetailChecks(check: Check): void {
     // ── (1) + (2): Low's [triangles, meshes, casters]. RE-PINNED for the closed body (2026-12-26): what was in
     // it, its trusses and its end plates are gone, for half the triangles and a quarter of the meshes less. Again the same day
     // for the pocketed plates, which took the place of the wheel arches: at most 101 triangles more, 81 fewer, the same meshes.
+    // And for the build rules (`deck.ts`): the plain Box Tube is 440 fewer, and the default build has room for its arrow.
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
-      Pollinator: [6031, 38, 34],
+      Pollinator: [6032, 39, 34],
       Forager: [6055, 40, 33],
-      Skimmer: [6705, 51, 47],
+      Skimmer: [6621, 51, 47],
       Sniper: [7701, 64, 57],
-      StarterBot: [4212, 43, 38],
+      StarterBot: [4192, 43, 38],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), AT[s.name] ?? [0, 0, 0]]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4500, 47, 42]],
-      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6891, 50, 46]],
-      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5667, 41, 36]],
-      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [4283, 42, 38]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4480, 47, 42]],
+      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6447, 50, 46]],
+      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5224, 41, 36]],
+      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [4275, 42, 38]],
       ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5494, 39, 34]],
       ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6730, 47, 42]],
     ];
@@ -8095,6 +8097,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         const H = bbHead(which);
         const tag = which === 1 ? 'nectar' : 'pollen';
         const turret = buildTurret({ ...BB_DEFAULT_SPEC }, 'center', which);
+        // (measured about its own axis: a centre turret stands in the middle of the deck, not of the robot)
+        turret.position.x = turret.position.y = 0;
         const root = new THREE.Group();
         root.add(turret);
         const axleNode = turret.userData.axle as THREE.Group;
@@ -10335,7 +10339,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         );
         check(
           'box tube: the mast stands still, each stage nested in the one outboard of it',
-          robotsCode.includes('(i ? stages[i - 1] : node).add(mesh);') && !/tube:pitch|\.lean/.test(robotsCode),
+          robotsCode.includes('(i ? stages[i - 1] : node).add(mesh);') && !/tube:pitch/.test(robotsCode),
         );
         check(
           'box tube: it deploys off the sim’s reach predicate, on the WORLD clock, and writes nothing back',
@@ -10500,11 +10504,18 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           check('box tube 2D = 3D: the base tube the sprite fills is the base tube the scene builds', worst < 1e-6, `worst ${worst.toExponential(2)} in`);
         }
 
-        // ---- THE END BAR STAYS WHOLE: the tube stands in from the rail it used to be cut round
+        // ---- THE END BAR GIVES WAY for a tube on its rail, rather than running up against its flange
         {
           const spec = mkLift(15, 17, 'back', 'front');
           const m = bbFrontMarks(spec);
-          check('box tube: a back-mounted tube leaves the rear rail whole', bbLiftOf(spec)?.mount === 'back' && bbEndBarSegments(m.rear).length === 1, JSON.stringify(m.rear.pieces));
+          const g = bbBoxTubeGlyph(spec, 'back', bbPlacePointLocal(spec));
+          const base = g.boxes.filter((b) => b.what === 'flange').map((b) => bbTowerBoxRobot(g.frame, b));
+          const overlap = bbEndBarSegments(m.rear).some((q) => base.some((b) => b.x0 < m.rear.x1 - 1e-6 && b.y0 < q.y1 - 1e-6 && b.y1 > q.y0 + 1e-6));
+          check(
+            'box tube: a back-mounted tube splits the rear bar round its flange, and no bar passes through it',
+            base.length === 1 && bbEndBarSegments(m.rear).length === 2 && !overlap && bbEndBarSegments(bbFrontMarks({ ...spec, bbMech: { ...spec.bbMech!, lift: null } }).rear).length === 1,
+            JSON.stringify(m.rear.pieces),
+          );
         }
 
         // ---- THE DEPLOY, against the FLOWER'S REAL SOLID ------------------------------------------

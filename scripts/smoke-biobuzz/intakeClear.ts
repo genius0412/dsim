@@ -1,3 +1,4 @@
+import { bbStagePose, bbStageTick } from '../../src/games/biobuzz/intakeStage';
 import * as THREE from 'three';
 import type { RobotSpec } from '../../src/types';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
@@ -5,7 +6,7 @@ import { BB_HALF_X, BB_NECTAR_R, BB_POLLEN_R, BB_RAMP_ANGLE, bbIntakeReach, BB_S
 import { coerceBiobuzzSpec } from '../../src/games/biobuzz/coerce';
 import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import { bbMouthFrame } from '../../src/games/biobuzz/mounts';
-import { bbHopperCap, bbHopperIsFull, bbIntakePose, bbMouths } from '../../src/games/biobuzz/robot';
+import { bbHopperCap, bbHopperIsFull, bbMouths } from '../../src/games/biobuzz/robot';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { rot } from '../../src/math';
 import { bbIntakeLay, hingeAt, STAGE2_R, stageAt, stageFloat, stagePose, stowAt } from '../../src/games/biobuzz/scene/renderIntakeLay';
@@ -386,17 +387,22 @@ export function intakePoseChecks(check: Check): void {
         updateBiobuzzRobots(rig, world);
         return -((rig.group.children[0].userData.intakeStages as BbIntakeStage[])[0].node.rotation.y);
       };
+      // the sim's own tick for the intake, with nothing in its way
+      const tick = (): number => {
+        world.time += 1 / 60;
+        bbStageTick(r, world.match.phase !== 'pre', world.time, () => true);
+        return at();
+      };
       const lay = (): BbIntakeStage['lay'] => (rig.group.children[0].userData.intakeStages as BbIntakeStage[])[0].lay;
       const pre = at();
-      check(`intake/pose ${feed}: folded up before the match`, bbIntakePose(world, r) === 'folded' && pre > 1 && Math.abs(pre - lay().fold) < 1e-9, pre.toFixed(3));
+      check(`intake/pose ${feed}: folded up before the match`, bbStagePose(r, 0, world.time).fold === 1 && pre > 1 && Math.abs(pre - lay().fold) < 1e-9, pre.toFixed(3));
       world.match.phase = 'auto';
       // nothing on the tiles near it
       const parked = world.balls.map((b) => b.pos);
       for (const b of world.balls) b.pos = { x: 500, y: 500 };
       const path: number[] = [];
       for (let i = 0; i < 24; i++) {
-        world.time += 1 / 60;
-        path.push(at());
+        path.push(tick());
       }
       check(`intake/pose ${feed}: it swings down in about 0.35 s once the match runs, without a jump`, path[10] < pre && path[10] > 0.05 && path[23] < 1e-6 && path.every((a, i) => (i ? path[i - 1] : pre) - a > -1e-9 && (i ? path[i - 1] : pre) - a < 0.2), path.map((a) => a.toFixed(2)).join(' '));
       // a NECTAR under the roller lifts it, and it comes back down
@@ -414,22 +420,19 @@ export function intakePoseChecks(check: Check): void {
       check(`intake/pose ${feed}: an element under the roller lifts the stage until the wheels only squeeze it (radius ${big})`, Math.abs(up - want) < 0.02, `${up.toFixed(3)} vs ${want.toFixed(3)}`);
       b.pos = { x: 500, y: 500 };
       for (let i = 0; i < 40; i++) {
-        world.time += 1 / 60;
-        at();
+        tick();
       }
       check(`intake/pose ${feed}: ...and it springs back down`, at() < 0.01, at().toFixed(3));
       // full, up; room again, down
       while (!bbHopperIsFull(r)) r.hopper.push(r.hopper[0] ?? b.color);
       for (let i = 0; i < 30; i++) {
-        world.time += 1 / 60;
-        at();
+        tick();
       }
       const node = (rig.group.children[0].userData.intakeStages as BbIntakeStage[])[0].node;
       const [front, second] = [stageAt(L, L.ax, L.az, node.userData.pose)[1] - L.az, hingeAt(L, node.userData.pose)[1] - L.pz];
       r.hopper.length = 1;
       for (let i = 0; i < 30; i++) {
-        world.time += 1 / 60;
-        at();
+        tick();
       }
       check(`intake/pose ${feed}: room in the hopper brings it down again`, hingeAt(L, node.userData.pose)[1] - L.pz < 0.01 && at() < 0.01, at().toFixed(3));
       // (owner, 2026-12-26: "I still dont know why you're lifting only one intake when full")
@@ -456,8 +459,10 @@ export function intakePoseChecks(check: Check): void {
       const y = Math.max(box.max.y, spec.width / 2) - Math.min(box.min.y, -spec.width / 2);
       check(`intake/cube: ${p.name} folded is inside the 18 in cube`, x <= 18.02 && y <= 18.02 && box.max.z <= 18, `${x.toFixed(2)} x ${y.toFixed(2)} x ${box.max.z.toFixed(2)}`);
       // ⚠️ IT NEVER COMES DOWN ON ANYTHING (owner, 2026-12-26: "How are you handling the fact that the intake may
-      // drop onto a wall or another robot?"): the solid is the lowered intake at every pose, so whatever the
-      // robot is pressed against is already past it, full or empty. The drawing keeps to that within 0.4 in
+      // drop onto a wall or another robot?"). Lifted, the solid reaches as far out as lowered and the drawing keeps
+      // to it within 0.4 in, so a robot driven at a wall or another robot with its intake out stops with the room
+      // for it to come down, full or empty. What is under it otherwise (a foot bar, or anything a FOLDED intake was
+      // put against) makes it wait: the FOLD lane
       const reach = bbIntakeReach(spec);
       let past = 0;
       for (const s of robot.userData.intakeStages as BbIntakeStage[])

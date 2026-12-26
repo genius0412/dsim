@@ -140,7 +140,7 @@ function hoodTravelDeg(spec: RobotSpec): { min: number; max: number } {
 
 /** why a mechanism cannot be where a cell is, in a few words (`bbPickCell`) */
 const BB_NO_FIT: Record<BbNoFit | 'tube' | 'middle', string> = {
-  edge: 'A turret here would hang over the edge at this size.',
+  edge: 'The launcher would hang over the edge here at this size.',
   twin: 'Two turrets do not fit with one here at this size.',
   middle: 'Two turrets leave no room for one in the middle.',
   tube: 'This leaves no room for the box tube at this size.',
