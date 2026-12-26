@@ -87,7 +87,7 @@ export function ChallengePicker({
   };
 
   return (
-    <div className="ds-modal-backdrop" role="presentation" onClick={busy ? undefined : onClose}>
+    <div className="ds-modal-backdrop" role="presentation">
       {/* the dialog is the CARD, not the scrim, labelled by its visible title */}
       <div
         ref={ref}

@@ -1374,8 +1374,13 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
 - **`useDialog` (`src/ui/useDialog.ts`) IS the dialog behaviour.** Attach its ref to the element
   carrying `role="dialog" aria-modal="true" aria-labelledby=…` — those stay in the JSX, where a
   reader of the markup sees them — and it moves focus in on open (first control, else the card:
-  give it `tabIndex={-1}`), traps Tab, calls `onClose` on Escape (omit it for a dialog that must
+  give it `tabIndex={-1}`), traps Tab, calls `onClose` on Escape and on a scrim press (below; omit it for a dialog that must
   be answered, like `TermsGate`), and hands focus back on close. Do not hand-roll a trap.
+- **CLICK OFF TO CLOSE** (owner) is `useDialog`'s too: a primary-button press that starts AND ends
+  on the `.overlay` / `.ds-modal-backdrop` that is the card's DOM parent runs the same `onClose` (not
+  one dragged out of or into the card, not its scrollbar, not anything floating above it, and only the
+  top of a stack). A scrim takes no `onClick` of its own: a bare one also fires on a drag out of the
+  card. `useDialog(onClose, false)` keeps the scrim inert (`AuthPanel` once something is typed).
 - ⚠️ **ONE ESCAPE, ONE SURFACE** (`src/ui/useEscape.ts`, 2026-11-18). Every enabled `useEscape` is on
   one stack and a press runs the LAST one alone. Each call used to add its own `window` listener and
   all of them ran, so the Escape that closed the friends sheet also left the room, the ranked screen,

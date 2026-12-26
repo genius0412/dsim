@@ -48,7 +48,11 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
   // Esc closes, same as the ✕ — this modal is dismissible (unlike the blocking gates), so
   // the keyboard needs the exit the mouse already has. `useDialog` also traps Tab and hands
   // focus back to the "Sign in" button that opened it.
-  const dialogRef = useDialog(onClose);
+  /* A BACKDROP CLICK CLOSES ONLY AN UNTOUCHED FORM. On a phone the 380px card leaves a lot
+     of scrim, and a stray tap there used to throw away a half-typed sign-up. The ✕ and Esc
+     are deliberate, so they still close whatever is typed. */
+  const touched = !!(email || password || username || agreed);
+  const dialogRef = useDialog(onClose, !touched);
   /* THE FIRST FIELD TAKES FOCUS on open AND on every switch of form: the button that switched
      it has just unmounted, which would drop focus to <body>, outside the Tab trap. The panel
      itself (tabIndex -1) is the fallback for the reset-sent sentence, which has no field. */
@@ -56,11 +60,6 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
     const el = dialogRef.current;
     (el?.querySelector<HTMLElement>('input') ?? el)?.focus();
   }, [mode, resetSent, dialogRef]);
-  /* A BACKDROP CLICK CLOSES ONLY AN UNTOUCHED FORM. On a phone the 380px card leaves a lot
-     of scrim, and a stray tap there used to throw away a half-typed sign-up. The ✕ and Esc
-     are deliberate, so they still close whatever is typed. */
-  const touched = !!(email || password || username || agreed);
-
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -233,7 +232,7 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="ds-modal-backdrop" onClick={touched ? undefined : onClose}>
+    <div className="ds-modal-backdrop">
       {/* the DIALOG is the panel, not the backdrop: the backdrop is the click-away scrim and
           naming it the dialog would put everything behind it inside the modal boundary. */}
       <div

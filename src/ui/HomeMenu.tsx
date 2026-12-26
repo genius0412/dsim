@@ -357,7 +357,7 @@ function MoreSheet({ extra, onClose }: { extra: ReactNode; onClose: () => void }
   const ref = useDialog(onClose);
   const titleId = useId();
   return (
-    <div className="ds-modal-backdrop ds-more-backdrop" role="presentation" onClick={onClose}>
+    <div className="ds-modal-backdrop ds-more-backdrop" role="presentation">
       <div
         ref={ref}
         className="ds-modal ds-more-sheet"

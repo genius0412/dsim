@@ -20119,6 +20119,10 @@ const recordDrive: CommandSource = (tick) => {
     /aria-live="polite"/.test(host) && /onMouseEnter=\{\(\) => runner\.pause/.test(host) && /onFocus=\{\(\) => runner\.pause/.test(host));
   const dlg = readFileSync('src/ui/useDialog.ts', 'utf8');
   check('toasts: every useDialog counts as an open dialog, and uncounts on close', /bumpDialogs\(1\)/.test(dlg) && /bumpDialogs\(-1\)/.test(dlg));
+  check(
+    'dialogs: a scrim press closes only when it starts and ends on the scrim (useDialog, one place)',
+    /const both = down && up;/.test(dlg) && /both && e\.target === scrim && scrimRef\.current/.test(dlg) && /useDialog\(onClose, !touched\)/.test(readFileSync('src/ui/AuthPanel.tsx', 'utf8')),
+  );
   const app = readFileSync('src/ui/App.tsx', 'utf8');
   check('toasts: the shell reports the replay viewer', /replay: screen === 'replay'/.test(app));
   check('toasts: the community switch reaches the store, absent reading ON', /community: settings\.communityToasts !== false/.test(app));
@@ -50466,7 +50470,7 @@ function fxImportFixed(): RobotSpec {
   {
     const dlg = srcL('src/ui/ShareLookDialog.tsx');
     check('L2.4: ⚠️ the consent dialog is a `useDialog` whose Escape, backdrop and pad B mean "Keep it private"',
-      /useDialog<HTMLDivElement>\(keepPrivate\)/.test(dlg) && /onClick=\{keepPrivate\}>\s*Keep it private/.test(dlg) && /data-padnav-back/.test(dlg) && /className="ds-modal-backdrop" role="presentation" onClick=\{keepPrivate\}/.test(dlg) && /setShareOwnLook\(false\)/.test(dlg.split('const share')[0]));
+      /useDialog<HTMLDivElement>\(keepPrivate\)/.test(dlg) && /onClick=\{keepPrivate\}>\s*Keep it private/.test(dlg) && /data-padnav-back/.test(dlg) && /className="ds-modal-backdrop" role="presentation">/.test(dlg) && /setShareOwnLook\(false\)/.test(dlg.split('const share')[0]));
     check('L2.4: ...Keep it private comes first (it takes the default focus) and neither button is `primary` (the pad’s Y presses the first one)',
       dlg.indexOf('Keep it private') < dlg.indexOf('Share it') && !/\bprimary\b/.test(dlg.replace(/\/\*[\s\S]*?\*\//g, '')) && (dlg.match(/className="ds-btn"/g) ?? []).length === 2);
     check('L2.4: the words are the agreed ones, with typographic apostrophes',
