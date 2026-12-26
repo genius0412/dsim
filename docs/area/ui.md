@@ -1521,7 +1521,7 @@ The decisions are pure functions checked in smoke.
 - **FIRST-TIME SETUP** (`PhoneSetup.tsx`) stands in Home's place on a phone that had nothing stored.
   `phoneSetupStore.ts` writes `pending` on that first load, because settings are saved on the first render
   and a reload would otherwise look like a returning player. A pick applies at once. The two view pictures
-  are `public/setup/<game>-<whole|follow>.webp`: retake them when a field or its cameras change.
+  are `public/setup/<game>-<game|auto|driver|chase>.webp` (`driver` on BIOBUZZ only, `chase` on the 2D games, `matchView.ts`), all from real matches: retake them when a field or its cameras change.
 - **SIGN-IN ON A PHONE** is a page (`AuthPanel`, portalled to the body). Focus goes to the page, not the first
   field, which would raise the keyboard. A field under 16px makes iOS zoom to it.
 - **RESULTS ON A PHONE** are the last blocks of the `.resx-*` rules: 12px edges, the notch's side moved in, and

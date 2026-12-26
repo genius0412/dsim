@@ -20,9 +20,11 @@ export interface ShellState {
   results: boolean;
   /** a ranked match is found and this is when its ready-up ends (0: not known yet). The turn screen counts it down */
   found: number | null;
+  /** who is on the player's side of that match, for the same screen */
+  foundWith: string | null;
 }
 
-let state: ShellState = { inMatch: false, replay: false, game: 'decode', screen: '', sub: null, results: false, found: null };
+let state: ShellState = { inMatch: false, replay: false, game: 'decode', screen: '', sub: null, results: false, found: null, foundWith: null };
 const subs = new Set<() => void>();
 
 export function setShellState(patch: Partial<ShellState>): void {

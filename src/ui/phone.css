@@ -847,6 +847,14 @@ body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
   font-size: var(--ds-t-lg);
   font-weight: 700;
 }
+/* the panel's own title says it, and its three answers need the width */
+.ph-set[aria-label='Camera'] > span {
+  display: none;
+}
+.ph-set[aria-label='Camera'] .ph-seg {
+  flex-grow: 1;
+  flex-basis: auto;
+}
 .ph-set > div {
   flex: 1;
   display: flex;
@@ -1910,6 +1918,64 @@ body:has(.ph-room) .fr-toasts {
   border-radius: var(--ds-round);
   letter-spacing: normal;
 }
+/* your alliance first, one card a driver side by side, then the opponents: all of it above the fold */
+.ph-ranked-host .ds-sec:has(> .ds-strat-cards) {
+  order: -1;
+}
+.ph-side-chip {
+  display: none;
+}
+.ph-ranked-host .ph-side-chip {
+  display: inline-flex;
+  margin-left: var(--ds-s-2);
+}
+.ph-ranked-host .ds-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: var(--ds-s-3);
+}
+.ph-ranked-host .ds-player .pnm {
+  margin-right: auto;
+}
+.ph-ranked-host .ds-strat-cards {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--ds-s-3);
+}
+.ph-ranked-host .ds-strat-card {
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  align-content: start;
+  gap: var(--ds-s-2) var(--ds-s-3);
+  padding: var(--ds-s-3);
+}
+/* DECODE's picture is a canvas with its size written inline */
+.ph-ranked-host .ds-strat-prev :is(svg, canvas) {
+  width: 72px !important;
+  height: 72px !important;
+  object-fit: contain;
+}
+.ph-ranked-host .ds-strat-meta {
+  display: contents;
+}
+.ph-ranked-host .ds-strat-meta .ptm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-ranked-host .ds-strat-meta .ds-specs {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ph-ranked-host .ds-strat-meta .ds-spec:first-child dd {
+  grid-column: 1 / -1;
+}
+/* the labels go, and with them the sixth row: Chain Reaction's ground clearance says nothing without its own */
+.ph-ranked-host .ds-strat-meta .ds-spec:nth-child(n + 6) dd,
+.ph-ranked-host .ds-strat-meta .ds-specs dt,
+.ph-ranked-host .ds-player > .ptm,
+.ph-ranked-host :is(.ds-strat-chips, .ds-player) > :is(.red, .blue) {
+  display: none;
+}
 .ph-ranked-host > .ds-console :is(.ds-back, .ds-btn, .ds-input, .ds-opt, input:not([type='checkbox'], [type='range'])) {
   min-height: 44px;
 }
@@ -2056,6 +2122,12 @@ body:has(.ph-room) .fr-toasts {
 /* Play has its own, so the shell's one steps aside; a room over Play brings it back */
 body:has(.ph-play):not(:has(.ph-room)) .ds-queuebar:not(.ph-play-top > *) {
   display: none;
+}
+.ph-turn-with {
+  margin: 0;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  text-align: center;
 }
 .ph-turn-clock {
   margin: 0;
@@ -2346,16 +2418,6 @@ body:has(.ph-play):not(:has(.ph-room)) .ds-queuebar:not(.ph-play-top > *) {
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.ph-choice .red {
-  fill: color-mix(in srgb, var(--ds-red) 25%, transparent);
-  stroke: var(--ds-red);
-  stroke-width: 2.5;
-}
-.ph-choice .blue {
-  fill: color-mix(in srgb, var(--ds-blue) 25%, transparent);
-  stroke: var(--ds-blue);
-  stroke-width: 2.5;
 }
 .ph-choice .ring {
   fill: none;

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { GameSettings } from '../types';
 import type { GameId } from '../games/types';
 import { getCameraPref, setCameraPref, subscribeCameraPref } from '../games/biobuzz/graphics/store';
+import { matchViewOf, matchViews } from './matchView';
 import { moduleFor } from '../games';
 import { anyPadConnected } from '../input/padSelect';
 import { importerEnabled, visibleGames } from '../seasonVisibility';
@@ -243,6 +244,7 @@ export function PhoneControls({
     };
   }, []);
   const { assists } = settings;
+  const has3d = !!moduleFor(settings.game).scene;
   return (
     <>
       <section className="ds-panel">
@@ -264,11 +266,8 @@ export function PhoneControls({
         <div className="ds-panel-body stack">
           <Pick
             label="Camera"
-            value={camera === 'chase' ? 'chase' : 'auto'}
-            options={[
-              { v: 'auto' as const, t: 'Whole field' },
-              { v: 'chase' as const, t: 'Follow robot' },
-            ]}
+            value={matchViewOf(camera, has3d)}
+            options={matchViews(has3d)}
             onPick={setCameraPref}
           />
         </div>
@@ -282,8 +281,8 @@ export function PhoneControls({
             label="Drive style"
             value={assists.fieldCentric}
             options={[
-              { v: true, t: 'Field' },
-              { v: false, t: 'Robot' },
+              { v: true, t: 'Field-centric' },
+              { v: false, t: 'Robot-centric' },
             ]}
             onPick={(fieldCentric) => onChange(withAssists(settings, { fieldCentric }))}
           />

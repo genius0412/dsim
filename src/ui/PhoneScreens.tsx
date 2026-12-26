@@ -127,7 +127,7 @@ function TurnPicture({ to }: { to: Exclude<Turn, null> }) {
  * was asked for is there the moment the device is turned.
  */
 export function TurnScreen() {
-  const { screen, sub, results, found } = useShellState();
+  const { screen, sub, results, found, foundWith } = useShellState();
   const phone = useIsPhone();
   const upright = useHeldUpright();
   const turn = turnApplies() ? turnFor(screen, sub, results, phone) : null;
@@ -166,6 +166,7 @@ export function TurnScreen() {
                     ? 'Your robot opens as soon as you turn it.'
                     : 'Matches are played sideways.'}
             </p>
+            {ready && foundWith && <p className="ph-turn-with">{foundWith}</p>}
             {ready && left !== null && <p className="ph-turn-clock">{left} s</p>}
           </div>
         </div>

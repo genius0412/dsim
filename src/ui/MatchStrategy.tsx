@@ -266,6 +266,9 @@ export function MatchStrategy({
   // the build as labelled rows (`SpecList`), not a sentence of parts
   const buildRow = (spec: RobotSpec): JSX.Element => <SpecList spec={spec} game={settings.game} compact />;
 
+  /** a phone names the side once in the heading, where every card and row had its own chip (`phone.css`) */
+  const side = (a?: 'red' | 'blue'): JSX.Element | null => (a ? <span className={`ds-chip ph-side-chip ${a}`}>{a.toUpperCase()}</span> : null);
+
   return (
     <div className="ds-console">
       <div className="ds-console-in">
@@ -296,7 +299,10 @@ export function MatchStrategy({
         {/* opponents — minimal (server redacts their builds) */}
         {opponents.length > 0 && (
           <section className="ds-sec">
-            <h2>{opponents.length > 1 ? 'Opponents' : 'Opponent'}</h2>
+            <h2>
+              {opponents.length > 1 ? 'Opponents' : 'Opponent'}
+              {side(opponents[0].alliance)}
+            </h2>
             <div className="ds-players">
               {opponents.map((p) => (
                 <div key={p.clientId} className={`ds-player ${p.alliance}`}>
@@ -324,7 +330,10 @@ export function MatchStrategy({
 
         {/* your alliance — full build reveal */}
         <section className="ds-sec">
-          <h2>Your alliance</h2>
+          <h2>
+            Your alliance
+            {side(myAlliance)}
+          </h2>
           <div className="ds-strat-cards">
             {[me, ...mates].filter(Boolean).map((p) => {
               const pl = p as LobbyPlayer;

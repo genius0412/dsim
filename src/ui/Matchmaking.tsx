@@ -276,8 +276,12 @@ export function Matchmaking({
   useEscape(onCancel, !strategy && !found);
   // a phone held upright shows the turn screen over this: it says a match was found, and counts it down
   const until = strategy ? strategy.deadline : found ? 0 : null;
-  useEffect(() => setShellState({ found: until }), [until]);
-  useEffect(() => () => setShellState({ found: null }), []);
+  // the turn screen names the side and the partner, since the ready-up window is hidden behind it
+  const mine = strategy?.players.find((p) => p.clientId === strategy.myClientId);
+  const partner = mine && strategy?.players.find((p) => p !== mine && !p.hidden && p.alliance === mine.alliance);
+  const foundWith = mine ? `You’re on ${mine.alliance}${partner ? ` with ${partner.name}` : ''}.` : null;
+  useEffect(() => setShellState({ found: until, foundWith }), [until, foundWith]);
+  useEffect(() => () => setShellState({ found: null, foundWith: null }), []);
 
   /** the parked shape, built from what is true RIGHT NOW. Everything about a match already
    *  found travels with it — see `foundRef` for what the alternative cost. */

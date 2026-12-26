@@ -6,6 +6,7 @@ import { moduleFor } from '../games';
 import { visibleGames } from '../seasonVisibility';
 import { seasonFor } from '../seasons';
 import { PadPicture, ThumbPicks, sizeOf } from './PhoneConfigure';
+import { matchViewOf, matchViews, type MatchView } from './matchView';
 import { withAssists } from './sandboxKept';
 
 /**
@@ -20,37 +21,7 @@ const GAME_LINE: Record<GameId, string> = {
   chain: '2026 CAD competition game',
 };
 
-/* the pictures are drawn on the field's dark ground, 326x90 or 326x120 */
-/* the pieces' own colours, the ones the fields draw them in */
-const PIECE = { gold: '#f0d060', purple: '#a070e0', green: '#60c060', orange: '#e09a50' };
-const dots = (cls: keyof typeof PIECE, r: number, at: readonly (readonly [number, number])[]): ReactNode =>
-  at.map(([x, y]) => <circle key={`${x},${y}`} fill={PIECE[cls]} cx={x} cy={y} r={r} />);
-const HEX = 'M-22 0-11-19H11L22 0 11 19H-11Z';
-const GAME_ART: Record<GameId, ReactNode> = {
-  biobuzz: (
-    <>
-      <path className="red" d={HEX} transform="translate(140 26)" />
-      <path className="red" d={HEX} transform="translate(186 26)" />
-      <path className="blue" d={HEX} transform="translate(163 65)" />
-      <path className="blue" d={HEX} transform="translate(209 65)" />
-      {dots('gold', 6, [[56, 12], [68, 25], [54, 37], [262, 58], [274, 68], [260, 79]])}
-    </>
-  ),
-  decode: (
-    <>
-      <path className="blue" d="M28 6H84L38 94H28Z" />
-      <path className="red" d="M298 6H242L288 94H298Z" />
-      {dots('purple', 6, [[135, 33], [153, 33], [153, 64]])}
-      {dots('green', 6, [[171, 33], [135, 64], [171, 64]])}
-    </>
-  ),
-  chain: (
-    <>
-      <circle className="ring" cx="163" cy="46" r="38" />
-      {dots('orange', 4, [[32, 26], [39, 34], [64, 15], [70, 23], [96, 4], [75, 52], [81, 58], [48, 72], [55, 80], [106, 40], [112, 47], [123, 86], [129, 22], [138, 30], [175, 48], [181, 56], [149, 66], [155, 75], [208, 38], [233, 20], [239, 27], [258, 3], [264, 10], [275, 46], [282, 53], [249, 64], [217, 75], [224, 82], [292, 88]])}
-    </>
-  ),
-};
+/* the stick and driving help pictures are drawn on the field's dark ground, 326x120 */
 const Bot = ({ x, y }: { x: number; y: number }) => (
   <g transform={`translate(${x} ${y})`}>
     <rect className="bot" x="-17" y="-17" width="34" height="34" rx="4" />
@@ -63,15 +34,15 @@ const Stick = () => (
     <circle className="knob" cx="68" cy="50" r="14" />
   </>
 );
-const PIECES = dots('gold', 9, [[222, 60], [242, 60], [262, 60]]);
+const PIECES = [222, 242, 262].map((x) => <circle key={x} fill="#f0d060" cx={x} cy="60" r="9" />);
 
-function Choice({ on, title, line, art, tall, onPick }: { on: boolean; title: string; line: string; art: ReactNode; tall?: boolean; onPick: () => void }) {
+function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; line: string; art: ReactNode; onPick: () => void }) {
   return (
     <button type="button" className="ph-choice" aria-pressed={on} onClick={onPick}>
       {typeof art === 'string' ? (
         <img src={art} alt="" />
       ) : (
-        <svg viewBox={tall ? '0 0 326 120' : '0 0 326 90'} aria-hidden="true">
+        <svg viewBox="0 0 326 120" aria-hidden="true">
           {art}
         </svg>
       )}
@@ -88,6 +59,9 @@ function Choice({ on, title, line, art, tall, onPick }: { on: boolean; title: st
     </button>
   );
 }
+
+/** a real match, taken by hand: retake them when a field or its cameras change */
+const picture = (game: GameId, of: 'game' | MatchView): string => `${import.meta.env.BASE_URL}setup/${game}-${of}.webp`;
 
 const STEPS = 5;
 
@@ -116,21 +90,21 @@ export function PhoneSetup({
   }, [step]);
   const { assists, game, mobileLayout } = settings;
   const fires = moduleFor(game).offersAutoFire !== false;
-  const chase = camera === 'chase';
-  const pickCamera = (c: 'auto' | 'chase'): void => {
+  const has3d = !!moduleFor(game).scene;
+  const view = matchViewOf(camera, has3d);
+  const pickCamera = (c: MatchView): void => {
     setCameraPref(c);
     setCamera(c);
   };
   // auto intake and auto fire are one question here, and two switches in Configure
   const pickHelp = (on: boolean): void => onChange(withAssists(settings, { autoIntake: on, ...(fires ? { autoFire: on } : {}) }));
-  const view = (v: string): string => `${import.meta.env.BASE_URL}setup/${game}-${v}.webp`;
 
   const pages: { title: string; sub: string; body: ReactNode }[] = [
     {
       title: 'Pick a game',
       sub: 'You can switch any time.',
       body: visibleGames().map((g) => (
-        <Choice key={g.id} on={g.id === game} title={seasonFor(g.id).name} line={GAME_LINE[g.id]} art={GAME_ART[g.id]} onPick={() => g.id !== game && onGame(g.id)} />
+        <Choice key={g.id} on={g.id === game} title={seasonFor(g.id).name} line={GAME_LINE[g.id]} art={picture(g.id, 'game')} onPick={() => g.id !== game && onGame(g.id)} />
       )),
     },
     {
@@ -139,9 +113,8 @@ export function PhoneSetup({
       body: (
         <>
           <Choice
-            tall
             on={assists.fieldCentric}
-            title="Field"
+            title="Field-centric"
             line="Push up and the robot goes up the screen. Easiest to learn."
             art={
               <>
@@ -154,9 +127,8 @@ export function PhoneSetup({
             onPick={() => onChange(withAssists(settings, { fieldCentric: true }))}
           />
           <Choice
-            tall
             on={!assists.fieldCentric}
-            title="Robot"
+            title="Robot-centric"
             line="Push up and the robot goes the way it’s facing."
             art={
               <>
@@ -177,7 +149,6 @@ export function PhoneSetup({
       body: (
         <>
           <Choice
-            tall
             on={assists.autoIntake && (!fires || assists.autoFire)}
             title={fires ? 'Yes, do it for me' : 'Yes, pick up for me'}
             line={fires ? 'Your robot takes the pieces you drive into and shoots when it can score. Easiest to learn.' : 'Drive into pieces and your robot takes them. Easiest to learn.'}
@@ -192,7 +163,6 @@ export function PhoneSetup({
             onPick={() => pickHelp(true)}
           />
           <Choice
-            tall
             on={!assists.autoIntake && !(fires && assists.autoFire)}
             title="No, I’ll do it"
             line={fires ? 'You hold a button to pick up and another to shoot.' : 'You hold an Intake button to pick up.'}
@@ -218,8 +188,12 @@ export function PhoneSetup({
       sub: 'Your phone will be sideways when you play.',
       body: (
         <>
-          <Choice on={!chase} title="Whole field" line="See everything from above." art={view('whole')} onPick={() => pickCamera('auto')} />
-          <Choice on={chase} title="Follow robot" line={moduleFor(game).scene ? 'Drive from behind your robot.' : 'The view stays close to your robot.'} art={view('follow')} onPick={() => pickCamera('chase')} />
+          <Choice on={view === 'auto'} title="Whole field" line="See everything from above." art={picture(game, 'auto')} onPick={() => pickCamera('auto')} />
+          {has3d ? (
+            <Choice on={view === 'driver'} title="Driver perspective" line="Stand at the side of the field, like at a real match." art={picture(game, 'driver')} onPick={() => pickCamera('driver')} />
+          ) : (
+            <Choice on={view === 'chase'} title="Follow robot" line="The view stays close to your robot." art={picture(game, 'chase')} onPick={() => pickCamera('chase')} />
+          )}
         </>
       ),
     },
@@ -239,9 +213,9 @@ export function PhoneSetup({
   const help = [assists.autoIntake && 'intake', fires && assists.autoFire && 'fire'].filter(Boolean).join(' and ');
   const picked: [string, string][] = [
     ['Game', seasonFor(game).name],
-    ['Drive style', assists.fieldCentric ? 'Field' : 'Robot'],
+    ['Drive style', assists.fieldCentric ? 'Field-centric' : 'Robot-centric'],
     ['Driving help', help ? `Auto ${help} on` : 'Off'],
-    ['Match view', chase ? 'Follow robot' : 'Whole field'],
+    ['Match view', matchViews(has3d).find((o) => o.v === view)!.t],
     ['Thumbs', `Drive ${mobileLayout.rightDrive ? 'right' : 'left'}, ${sizeOf(mobileLayout.scale).toLowerCase()}`],
   ];
   return (

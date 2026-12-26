@@ -46,6 +46,7 @@ import { Keyboard } from '../src/input/keyboard';
 import { createTokenCache, readAccountSettings, sendWithTokenRetry } from '../src/net/authFetch';
 import { startPollLoop } from '../src/ui/pollLoop';
 import { HOLD_MAX_MS } from '../src/ui/screenFade';
+import { matchViewOf, matchViews } from '../src/ui/matchView';
 import { setSetupPending, setupPending } from '../src/ui/phoneSetupStore';
 import { inAppBrowser, isCrawler, mustSave, openWithoutSaving, touchOs, turnFor } from '../src/ui/device';
 import { updatePenalties } from '../src/sim/penalties';
@@ -58981,6 +58982,9 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     check('⚠️ first-time setup: a new phone gets it until it is finished or skipped, a returning player never does, and Configure can ask for it again',
       !returning && first && reload && !after && again);
   }
+  check('match view: driver perspective is a pick in a 3D game, and a 2D game shows that pick as the whole field',
+    matchViews(true).some((o) => o.v === 'driver') && !matchViews(false).some((o) => o.v === 'driver') &&
+      matchViewOf('driver', true) === 'driver' && matchViewOf('driver', false) === 'auto' && matchViewOf('chase', false) === 'chase' && matchViewOf('orbit', true) === 'auto');
   const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8')) as { orientation?: string; display?: string };
   check('⚠️ turning: the saved app is not fixed one way round (menus are upright, matches sideways)', manifest.orientation === undefined && manifest.display === 'standalone');
   check('zoom lock: the page head and the root style both refuse it on a touch device',

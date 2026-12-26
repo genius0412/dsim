@@ -57,6 +57,8 @@ import type { GameId } from '../games/types';
 import { seasonFor } from '../seasons';
 import { visibleSeasons } from '../seasonVisibility';
 import { getCameraPref, setCameraPref, subscribeCameraPref } from '../games/biobuzz/graphics/store';
+import { matchViewOf, matchViews } from './matchView';
+import { moduleFor } from '../games';
 import { OptRow, ToggleRow } from './OptRow';
 import { rangeFill } from './rangeFill';
 import { useCoarsePointer } from './useCoarsePointer';
@@ -265,6 +267,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
   /** for the capture effects, which depend on `capture` alone (see above) */
   const activeRef = useRef(activeGame);
   activeRef.current = activeGame;
+  const has3d = !!moduleFor(activeGame).scene;
 
   /**
    * ⚠️ PAD NAVIGATION STANDS DOWN WHILE A CAPTURE IS ARMED.
@@ -1030,18 +1033,15 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
           </button>
         </div>
         {/* MATCH VIEW (owner, 2026-12: both views, chosen in settings, never a button in the match). It is
-            the Camera pick under Graphics, in the two answers a touch screen needs, and it covers the
+            the Camera pick under Graphics, in the answers a touch screen needs, and it covers the
             2D games as well */}
         {coarse && (
           <OptRow
             label="Match view"
-            value={camera === 'chase' ? 'chase' : 'auto'}
-            cols="two"
+            value={matchViewOf(camera, has3d)}
+            cols={has3d ? 'three' : 'two'}
             onPick={setCameraPref}
-            options={[
-              { v: 'auto' as const, t: 'Whole field' },
-              { v: 'chase' as const, t: 'Follow robot' },
-            ]}
+            options={matchViews(has3d)}
           />
         )}
         {onTutorial && (
