@@ -1913,7 +1913,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     turntable on a thin bearing with its ring gear, and a servo standing on the upper deck to turn it. The
     motor is longer than a POLLEN head is wide, so its tail runs out through the plain plate.
   - **3D printed parts are their own meshes, marked `userData.printed`**: the ring gear, the feed guide or
-    collar, the hood's sector, the roller cores, the topspin scoop.
+    collar, the hood's sector, the roller cores, the topspin guide.
   - **The wheels turn while the robot holds an element** (`shotWheels`, `poseHeld`): a wheel under the
     element carries its top forward, one over it its bottom, counter rollers go against the wheel. A held
     element is the field's own, holes and all (`heldSite`).
@@ -1928,10 +1928,23 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - `scripts/smoke-biobuzz/shooterKit.ts` (`robot/shooter`, RENDER lane) measures it: nothing on the
     hood cuts a still part from 0° to 80°, both gear pairs stay in mesh, a POLLEN and a NECTAR travel
     the path touching only what grips them, a head turned right round clears its own drive.
-  - Cost per High head (triangles, turret / fixed): backspin 11,130 / 10,110, no spin 12,690 / 11,640,
-    topspin 12,780 / 11,900, deflector 13,220 / 8,390 (its wheel, motor and servos under the deck included); a NECTAR head 130 to 380 more. ⚠️ The caps are held
+  - ⚠️ **ONE SURFACE FROM THE TURNTABLE TO THE LIP, ON EVERY HEAD, LOW AND HIGH** (owner, 2026-12-25: "A lot
+    of the hoods look weird and does not provide a good surface for the ball to go through"). The surface is
+    `elemR` off the element's path all the way, so its gap to the wheel is an element less
+    `BB_HOOD_COMPRESSION` (2.5 in for POLLEN, 3.3 for NECTAR). `scripts/smoke-biobuzz/hoods.ts`
+    (`robot/hoods`, RENDER lane) runs an element along it on 96 heads: off the surface by at most 0.16 in from
+    45° up and 0.20 at 30°, no step over 0.06, no other part in the way, the last touch square to the shot.
+    `HOODS=1` prints the numbers.
+    - **Backspin** is two parts: a guide that stands still (`bbGuideFace`) and one thin bent sheet
+      (`BB_HOOD_SHEET`) that slides over it, 0.04 in clear. ⚠️ `BB_GUIDE_TOP` cannot go higher: over 158° the
+      guide stands in an 80° shot. So below about 45° there is a gap between the two; the element dips
+      0.19 in over it at 30°. The sheet's tail has its middle cut away (`BB_HOOD_TAIL`), because at 80° it
+      goes down past the element as that comes up. A whole tail stood 0.28 in into it.
+    - A tie rod, screw or stop on the inside of the sheet is in the element's way: they go behind it.
+  - Cost per High head (triangles, turret / fixed): backspin 11,100 / 10,080, no spin 13,140 / 12,090,
+    topspin 10,880 / 9,990, deflector 13,890 / 9,060 (its wheel, motor and servos under the deck included); a NECTAR head 130 to 380 more. ⚠️ The caps are held
     for the pinned builds only. Of 1,080 two-turret builds the median is 54,715 and 144 pass 60,000, all 18 × 18 with
-    a topspin head or two ramps; the worst is 65,863.
+    a topspin head or two ramps; the worst is 65,863 (counted before the hoods were redrawn the same day: a no spin or deflector head has about 500 to 700 more now, a topspin head 1,900 less).
 - ⚠️ **THE SANDBOX LAUNCHER HEADS** (`spec.sandbox.shot`, 2026-12-25). Three more machines on the
   standard head's frames: same turret plate, axle node and `bb-turret-exit`, so the exit is
   `bbMuzzleLocal`'s at every hood angle and nothing in the sim knows. `backspin` IS the standard head.
@@ -1947,16 +1960,34 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     plate; the ring and ribs are printed (`printTint`), on Low too. A second ring under the main one turns against it and pulls a link that tilts the plate; a fixed one has a
     mounting plate, and a pushrod up through a slot. The face stands at (90° + θ) / 2, so it turns half as fast as
     the hood: pose a head with `poseHood`, never `pitch.rotation.y`. The hinge is `bbDeflectorHinge`: the lines
-    the face must lie on have an envelope, and hinged on it the face is within 0.2 in of right from
-    30° to 80°, with no slide. Smoke: `robot/deflector` (`deflectorKit.ts`).
-  - **Topspin**: the wheel is high at the back, over the element, and a curved guide low in front under
-    it, both between two plates that tilt on a yoke. The motor is on the pivot so the belt keeps its length.
-    A fixed wheel could not do it: the sim's exit swings about the pivot (`bbMuzzleLocal`), and a wheel
-    that stayed put would miss it by up to 4 in over the hood's travel.
+    the face must lie on have an envelope, and hinged on it the face is within 0.18 in of right from
+    30° to 80°, and the plate's pins slide that far in slots in the ribs (`bbDeflectorSlide`), so an element touches
+    the face where it turns at every angle (0.01 in, `robot/hoods`). A collar and half a tube behind the element (`deflectorChute`) carry it up from
+    the ring to just under the plate, whose long edges are bent down either side of it. ⚠️ The plate stays FLAT:
+    the element meets it once, and a curve that suits one angle digs into it at another. Its hinge is a pin
+    each side; one across the head was in the element's way. Smoke: `robot/deflector` (`deflectorKit.ts`).
+  - **Topspin** (redrawn 2026-12-25; owner: "it does not typically have a floating flywheel"): the wheel is
+    high at the back, over the element, in a TILTING BOX: two broad cheeks over the sides of the element, the
+    guide and the wheel (`bbArmOutline`), whose rim alone stands out, with the entry sheet and a panel behind
+    the wheel across them. The cheeks turn inside two fixed plates (`bbTiltPlate`) that run from the turntable
+    round the back of the pivot, out to where the wheel's bearing passes, so no tilt shows a gap between head
+    and turret. Behind the feed, two uprights on a bar between the fixed plates (`bbBackWall`) stand either
+    side of the tyre and the entry sheet slides over them. The motor is on the pivot, inside the guide, so the
+    belt keeps its length. ⚠️ Two slim arms, however well joined, read as a boom: the lane measures how open
+    the head is from the side and how much of the wheel is outside its cheeks.
+    ⚠️ **THE WHEEL CANNOT STAND STILL.** The sim's exit swings about the pivot (`bbMuzzleLocal`), so the place
+    square over the shot is on a circle 5.03 in out: 4.3 in of travel from 30° to 80° (NECTAR 4.9). Left at the
+    best one place, the squeeze runs from 0.17 to 0.66 in. An S, under a still wheel and up again, needs about
+    1.6 in between the feed's axis and the release at 60° and 0.9 at 80°; the sim has 0.34 and 0.04.
+    ⚠️ **THE GUIDE IS ROUND ABOUT THE PIVOT, NOT THE WHEEL, AND DOES NOT MOVE** (`bbNose`, on the axle node): up
+    the front of the feed and over. The feed comes straight up and the exit is the sim's, so an arc about the
+    wheel would touch the element for 4° to 13° and be right at one tilt. This one keeps the pinch, and the
+    surface square to the shot, at every tilt.
   - **Flat, labelled "No spin"**: the backspin layout with a wide drum for a wheel and THREE COUNTER
     ROLLERS for a hood (`bbCounterRollers`). Their near faces lie on `hoodR`, where a plain hood's sheet is,
-    and they turn against the wheel, which takes the spin off. Two short rails carry the element up to them:
-    a longer pair would strike the turntable at 80°. ⚠️ It is not two side wheels; the owner has said so.
+    and they turn against the wheel, which takes the spin off. Two rails that stand still (`bbRailOutline`) carry
+    the element up to them from the turntable, and each roller is three sleeves on a shaft, so it passes between
+    and beside the rails (`bbSleeves`). ⚠️ It is not two side wheels; the owner has said so.
   - Structure on every tier, each no dearer than the standard head on Low; High redraws it in
     `renderKitShooter.ts` (`dressNoSpin`, `dressTopspin`, `dressDeflector`). ⚠️ Every `framePart` key in
     there names the shot.

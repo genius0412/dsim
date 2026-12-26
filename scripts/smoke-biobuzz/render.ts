@@ -308,6 +308,7 @@ import { BB_HOOD_COMPRESSION } from '../../src/games/biobuzz/config';
 import type { ShotWheel } from '../../src/games/biobuzz/scene/renderKitShooter';
 import { deflectorChecks } from './deflectorKit';
 import { shooterKitChecks } from './shooterKit';
+import { hoodChecks } from './hoods';
 import { poseHood } from '../../src/games/biobuzz/scene/renderRobots';
 import { bbCounterRollers } from '../../src/games/biobuzz/scene/renderShotHeads';
 import { bbRampEdgeOf } from '../../src/games/biobuzz/mechs';
@@ -2158,6 +2159,7 @@ export function renderChecks(check: Check): void {
   sandboxHeadChecks(check);
   deflectorChecks(check);
   shooterKitChecks(check);
+  hoodChecks(check);
   frontBackChecks(check);
   hoodPlateChecks(check);
   freeCamChecks(check);
@@ -3518,24 +3520,25 @@ function robotDetailChecks(check: Check): void {
     // three to six casters fewer (no end bars, and the arrow casts nothing).
     // And again for the intake: every wheel on its shaft, the stage that swings and the second stage behind
     // it, for 608 to 840 triangles and two meshes a mouth over the one plain cylinder.
+    // And for the feed's guide, a turret's or fixed shooter's: 48 triangles and a mesh a head (2026-12-25).
     // What is inside (motors, hub, battery, feed) is two meshes of at most 700 triangles that cast nothing. The High column is
     // the be3dc944 measure the budget below is counted from.
     type Row = [string, RobotSpec, [number, number, number], [number, number, number]];
     const AT: Record<string, [[number, number, number], [number, number, number]]> = {
-      Pollinator: [[11590, 37, 33], [22416, 39, 37]],
+      Pollinator: [[11638, 38, 34], [22416, 39, 37]],
       Forager: [[6649, 37, 32], [20216, 39, 37]],
-      Skimmer: [[18442, 51, 47], [28080, 53, 51]],
-      Sniper: [[12417, 61, 56], [17284, 63, 61]],
-      StarterBot: [[9802, 41, 37], [18464, 43, 41]],
+      Skimmer: [[18538, 53, 49], [28080, 53, 51]],
+      Sniper: [[12465, 62, 57], [17284, 63, 61]],
+      StarterBot: [[9850, 42, 38], [18464, 43, 41]],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), ...(AT[s.name] ?? [[0, 0, 0], [0, 0, 0]])]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [9954, 45, 41], [19176, 55, 53]],
-      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [12426, 49, 45], [23236, 51, 49]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [10002, 46, 42], [19176, 55, 53]],
+      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [12474, 50, 46], [23236, 51, 49]],
       ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [6310, 39, 35], [17184, 44, 42]],
-      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [9844, 40, 37], [18800, 43, 41]],
-      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [12187, 37, 33], [21928, 39, 37]],
-      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [12363, 45, 41], [29792, 47, 45]],
+      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [9892, 41, 38], [18800, 43, 41]],
+      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [12235, 38, 34], [21928, 39, 37]],
+      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [12411, 46, 42], [29792, 47, 45]],
     ];
     check('robot/lod: the pinned table covers every preset and starter bot (else a new one went unmeasured)', PINNED.every((p) => p[2][0] > 0), PINNED.filter((p) => !p[2][0]).map((p) => p[0]).join(', '));
     // the chassis meshes, by name: what the High chassis changes
@@ -4334,7 +4337,7 @@ function sandboxHeadChecks(check: Check): void {
                 const t = (-H.pathR + H.pathR * Math.sin(th)) / Math.cos(th);
                 const turn = new THREE.Vector3(-H.pathR, 0, H.pathR * Math.cos(th) + t * Math.sin(th));
                 const off = turn.sub(plate.position).dot(new THREE.Vector3(along.z, 0, -along.x)) + 0.08 - H.elemR;
-                if (deg >= 30 && Math.abs(off) > 0.2 * (H.elemR / 1.4)) plates.push(`${label}: the face is ${off.toFixed(2)} in off at ${deg}°`);
+                if (deg >= 30 && Math.abs(off) > 0.01) plates.push(`${label}: the face is ${off.toFixed(2)} in off at ${deg}°`);
               }
               if (deg >= 45) {
                 // the envelope the sim gives a head, with half an inch for the ears and wheels over it
@@ -4364,7 +4367,7 @@ function sandboxHeadChecks(check: Check): void {
               // its height over the element as that leaves, square to the shot
               const over = (tyres[0].x + H.pathR * Math.sin(th)) * -Math.sin(th) + (tyres[0].z - H.pathR * Math.cos(th)) * Math.cos(th);
               if (Math.abs(over - (shot === 'topspin' ? press : -press)) > 1e-6) wheels.push(`${label} at ${deg}°: the wheel is ${over.toFixed(2)} over the element`);
-              if (shot === 'topspin' && !pitch.getObjectByName('bb-shot-guide')) wheels.push(`${label}: no guide under the element`);
+              if (shot === 'topspin' && !axle.getObjectByName('bb-shot-guide')) wheels.push(`${label}: no guide under the element`);
               if (shot === 'flat') {
                 // three of them, touching the arc the element's back runs on, between the feed and the exit
                 const near = [Infinity, Infinity, Infinity];
@@ -5064,7 +5067,7 @@ function hoodPlateChecks(check: Check): void {
     }
 
     // ── ZERO INTERPENETRATION, MOVING × FIXED, OVER THE WHOLE ENVELOPE ──────────────────────
-    // Two exemptions, by NAME, and each is a pair a BOX test cannot adjudicate rather than one
+    // Three exemptions, by NAME, and each is a pair a BOX test cannot adjudicate rather than one
     // nobody looked at:
     //  · the SHAFT — the arms' pivot boss is journalled on it, and a boss and its shaft share an
     //    axis by definition;
@@ -5073,6 +5076,8 @@ function hoodPlateChecks(check: Check): void {
     //    triangles around it have boxes that reach into open air, and a box test reads that as
     //    contact (measured: 81 pairs, POLLEN 0). The vertex statement below is what replaces it,
     //    and it is stricter than a box: every moving vertex is above the plate or inside the slot.
+    //  · the GUIDE, which the hood's sheet slides over 0.04 in clear, both of them bent about the axle.
+    //    The statement under this one measures the two radii and the cheeks' clearance to its sides.
     {
       let hits = 0;
       let worst = '';
@@ -5085,7 +5090,7 @@ function hoodPlateChecks(check: Check): void {
         pose(p);
         const mv = hoodMeshes.map((m) => ({ m, t: triBoxes(m) }));
         for (const f of meshes) {
-          if (moving.has(f) || f.name === 'bb-turret-shaft' || f.name === 'bb-turret-plate') continue;
+          if (moving.has(f) || f.name === 'bb-turret-shaft' || f.name === 'bb-turret-plate' || f.name === 'bb-turret-guide') continue;
           const ft = triBoxes(f);
           for (const { m, t } of mv) {
             for (const a of t) {
@@ -5121,6 +5126,25 @@ function hoodPlateChecks(check: Check): void {
         throughPlate === 0,
         where || `slot x [${H.slotBackX.toFixed(2)}, ${H.slotFrontX.toFixed(2)}] ±${H.slotHalfW.toFixed(2)} (the NECTAR tail is the only part that ever goes below)`,
       );
+      // the sheet and the guide: how far out from the axle one reaches, and how near in the other comes
+      const guide = meshes.find((m) => m.name === 'bb-turret-guide')!;
+      const at = (m: THREE.Mesh): THREE.Vector3[] => {
+        const pos = m.geometry.getAttribute('position');
+        const all = Array.from({ length: pos.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(pos as THREE.BufferAttribute, k).applyMatrix4(m.matrixWorld).applyMatrix4(axleInv));
+        const idx = m.geometry.getIndex();
+        return idx ? Array.from(idx.array, (k) => all[k]) : all;
+      };
+      const gv = at(guide);
+      let inner = Infinity;
+      for (let k = 0; k < gv.length; k += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+        const [p, q] = [gv[k + a], gv[k + b]];
+        const l2 = (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
+        const t = l2 ? Math.min(1, Math.max(0, -(p.x * (q.x - p.x) + p.z * (q.z - p.z)) / l2)) : 0;
+        inner = Math.min(inner, Math.hypot(p.x + t * (q.x - p.x), p.z + t * (q.z - p.z)));
+      }
+      const sheet = Math.max(...hoodMeshes.filter((m) => m.name === 'bb-turret-hood').flatMap(at).map((v) => Math.hypot(v.x, v.z)));
+      const beside = Math.min(...hoodMeshes.filter((m) => m.name === 'bb-turret-hood-cheek').flatMap(at).map((v) => Math.abs(v.y))) - Math.max(...gv.map((v) => Math.abs(v.y)));
+      check(`hood-inside/${label}: ...and the sheet slides over the guide without touching it, and the cheeks pass beside it`, inner - sheet > 0.03 && beside > 0.02, `${(inner - sheet).toFixed(3)} behind the sheet, ${beside.toFixed(3)} beside it`);
     }
 
     // ── A SIDE PLATE IS ONE CONTINUOUS SOLID ────────────────────────────────────────────────
@@ -8731,6 +8755,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           'bb-turret-shaft',
           'bb-turret-brace',
           'bb-turret-throat',
+          'bb-turret-guide', // the feed's own surface, which the hood's sheet slides over
           'bb-turret-motor',
           'bb-turret-belt',
           'bb-turret-hood',
@@ -9478,6 +9503,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           const CHORD = 0.02;
           const EXCLUDE = ['bb-turret-hood', 'bb-turret-hood-cheek', 'bb-turret-flywheel', 'bb-turret-side-plate'];
           let worst = Infinity;
+          let tight = Infinity; // of everything but the guide, which is the surface it runs on
           let who = '';
           for (let i = 0; i < PITCHES; i++) {
             const p = pitchAt(i);
@@ -9501,6 +9527,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
                 const s = (v.x - ox) * dx + (v.z - oz) * dz;
                 if (s < 0 || s > 8) continue;
                 const perp = Math.abs((v.x - ox) * dz - (v.z - oz) * dx) - H.elemR - CHORD;
+                if (mesh.name !== 'bb-turret-guide') tight = Math.min(tight, perp);
                 if (perp < worst) {
                   worst = perp;
                   who = `${mesh.name || 'slew ring'} @${((p * 180) / Math.PI).toFixed(0)}°`;
@@ -9515,9 +9542,9 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           // line), so nothing fixed up there can do better. What must not happen is the margin
           // shrinking, and this is what says so.
           check(
-            `${tag}: ...with the margin the design measured, not less`,
-            worst >= 0.15,
-            `${worst.toFixed(3)} after the ${CHORD} chord pad — the binding part is the +20° brace at 0.164`,
+            `${tag}: ...with the margin the design measured, not less, for all but the guide the element runs up`,
+            tight >= 0.15,
+            `${tight.toFixed(3)} after the ${CHORD} chord pad — the binding part is the +20° brace at 0.164`,
           );
           check(
             `${tag}: ...and the plate’s flat top is the ceiling anything fixed can reach`,

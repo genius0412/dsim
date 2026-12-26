@@ -81,8 +81,8 @@ export function loadImports(load: () => Promise<unknown> = () => import('./rende
 export interface ShotHooks {
   counter(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail): { geo: THREE.BufferGeometry; cheekR: number };
   arm(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, shot: 'topspin' | 'deflector'): void;
-  rod(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail): THREE.Mesh;
-  yoke(c: number): THREE.BufferGeometry;
+  still(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, shot: 'topspin' | 'flat'): THREE.Mesh[];
+  yoke(c: number, H: BbHeadDims): THREE.BufferGeometry;
   deflector(group: THREE.Group, head: THREE.Group, spec: RobotSpec, which: 0 | 1, turreted: boolean, detail: BbWheelDetail, print: string): void;
   bays(spec: RobotSpec): (BbDeflectorBay | null)[];
   rodAt(spec: RobotSpec): { x: number; y: number } | null;

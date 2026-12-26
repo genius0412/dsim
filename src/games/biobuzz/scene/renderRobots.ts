@@ -72,6 +72,7 @@ import {
   bbBoxTubeStowedBoxes,
   type BbBoxTubeFrame,
   BB_DECK_Z,
+  BB_DEG,
   bbBodyLift,
   bbUpperBody,
   bbUpperDeckZ,
@@ -3717,16 +3718,38 @@ function sidePlateCorners(H: BbHeadDims): number[] {
  * something to hang from (2 of 4 parts survived, measured). Every list in this section is one
  * kind or the other; `toNonIndexed()` is the way across if one ever has to mix.
  */
-function arcBand(rIn: number, rOut: number, th0: number, th1: number, depth: number, y0: number, c = 0): THREE.ExtrudeGeometry {
+export function arcBand(rIn: number, rOut: number, th0: number, th1: number, depth: number, y0: number, c = 0, seg = 24): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   shape.absarc(0, 0, rOut, th0, th1, false);
   if (rIn > 0) shape.absarc(0, 0, rIn, th1, th0, true);
   shape.closePath();
   // `c` breaks every edge (`plateExtrude`, High); `0` is the plain extrusion it always was
-  const geo = plateExtrude(shape, depth, c, 24);
+  const geo = plateExtrude(shape, depth, c, seg);
   geo.rotateX(Math.PI / 2);
   geo.translate(0, y0 + depth / 2, 0);
   return geo;
+}
+
+/**
+ * THE SURFACE THE ELEMENT RUNS ON, from the turntable to the lip, is two parts: a fixed GUIDE behind the
+ * feed and the hood's sheet, which slides over it. The hood is one thin sheet at `hoodR`; the guide stands
+ * `BB_GUIDE_GAP` behind that face, just clear of the sheet, straight up from the turret plate and then bent
+ * about the axle as far as `BB_GUIDE_TOP`. Higher than that and it would stand in an 80° shot.
+ */
+export const BB_HOOD_SHEET = 0.1;
+export const BB_GUIDE_GAP = 0.14;
+export const BB_GUIDE_TOP = 158 * BB_DEG;
+/** The hood's tail goes under the axle at the top of its travel, where the element comes straight up past
+ *  it. From `at` (rad past the lip) its middle is cut away, `half` of an element each side, so there it
+ *  straddles the element and touches nothing. */
+export const BB_HOOD_TAIL = { at: 18 * BB_DEG, half: 0.62 } as const;
+/** the guide's face `gap` behind `hoodR`, bottom to top, `[x, z]` in the axle frame */
+export function bbGuideFace(H: BbHeadDims, gap: number, top: number, n: number): [number, number][] {
+  const r = H.hoodR + gap;
+  return [[-r, BB_SIDE_PLATE_BOTTOM_Z], ...Array.from({ length: n + 1 }, (_, i): [number, number] => {
+    const th = Math.PI - ((Math.PI - top) * i) / n;
+    return [r * Math.cos(th), r * Math.sin(th)];
+  })];
 }
 
 /**
@@ -3820,12 +3843,16 @@ function addHood(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWhee
   // the rollers stand further out than the arc, so their cheeks stop a little short of its tail
   const thFeed = TH_EXIT + BB_HOOD_WRAP - (rollers ? 0.05 : 0);
 
-  // THE ARC — one element diameter clear of the wheel, less the compression, and `BB_HOOD_T`
-  // thick, which is what stands it proud of the plates at every elevation.
+  // THE SHEET — one element diameter clear of the wheel, less the compression. Its cheeks reach
+  // `BB_HOOD_T`, past it, and the fixed guide slides between them.
   // High breaks its edges (0.025); the cheeks are 0.07 sheet and keep square ones
   const hoodC = edgeFor(detail, 0.025);
   const hoodGeo = roll?.geo ??
-    framePart(`hood:${which}${hoodC > 0 ? `|c${hoodC}` : ''}`, () => [arcBand(H.hoodR, H.hoodR + BB_HOOD_T, TH_EXIT, thFeed, halfW * 2, 0, hoodC)]);
+    framePart(`hood:${which}${hoodC > 0 ? `|c${hoodC}` : ''}`, () => {
+      const [r, out] = [H.hoodR, H.hoodR + BB_HOOD_SHEET];
+      const [cut, open] = [TH_EXIT + BB_HOOD_TAIL.at, BB_HOOD_TAIL.half * halfW];
+      return [arcBand(r, out, TH_EXIT, cut, halfW * 2, 0, hoodC, 9), ...([1, -1] as const).map((s) => arcBand(r, out, cut, thFeed, halfW - open, (s * (halfW + open)) / 2, hoodC, 7))];
+    });
   const hood = new THREE.Mesh(hoodGeo, rollers ? solidMat(SWEEPER, 0.45, 0.2) : solidMat(TURRET_BARREL, 0.35, 0.55));
   hood.name = rollers ? 'bb-shot-roller' : 'bb-turret-hood';
   pitch.add(cast(hood, rollers ? 'rubber' : 'dark'));
@@ -3916,7 +3943,7 @@ function addFixedShooter(head: THREE.Group, axle: THREE.Group, H: BbHeadDims, wh
   // The genus-0 ruling is also why there are no bolt HOLES in it: a hole is a hole to the check
   // that caught the hood-shaped one, and the pilot is where `bb-turret-shaft` crosses the plate.
   const sideGeo = framePart(`shooterSidePlate:${which}${ck(sideC)}${isHooded(shot) ? '' : `|${shot}`}`, () => {
-    if (!isHooded(shot)) return [shotHeads()!.yoke(sideC)];
+    if (!isHooded(shot)) return [shotHeads()!.yoke(sideC, H)];
     // ⚠️ HIGH DRAWS THE CORNERS AND NOTHING ELSE. Every constraint in `sidePlateR` is a straight
     // line, so the profile is the convex polygon through `sidePlateCorners` and the 480 samples Low
     // still takes all lie on its edges: about 1,900 triangles a plate for what is five corners.
@@ -3965,7 +3992,7 @@ function addFixedShooter(head: THREE.Group, axle: THREE.Group, H: BbHeadDims, wh
 
   if (shot === 'topspin') {
     // the wheel rides the tilting arm (`addShotArm`); here is what it pivots in, the motor on the pivot
-    axle.add(shooterBraces(H, which, detail), shotHeads()!.rod(H, which, detail), shooterMotor(H, which, detail, 0));
+    axle.add(shooterBraces(H, which, detail), ...shotHeads()!.still(H, which, detail, shot), shooterMotor(H, which, detail, 0));
     return;
   }
 
@@ -4027,12 +4054,24 @@ function addFixedShooter(head: THREE.Group, axle: THREE.Group, H: BbHeadDims, wh
   // fastened through them with screws, it does not pass through them.
   const wallX = -(H.wallR + BB_FEED_WALL_T / 2);
   const wallTop = BB_SIDE_PLATE_TOP_Z - 0.06;
-  const throatGeo = framePart(`feedThroat:${which}${ck(sideC)}`, () => [
-    chamferBoxAt(BB_FEED_WALL_T, H.plateGap, wallTop - BB_SIDE_PLATE_BOTTOM_Z, wallX, 0, (wallTop + BB_SIDE_PLATE_BOTTOM_Z) / 2, sideC),
-  ]);
-  const throat = new THREE.Mesh(throatGeo, solidMat(ALU, 0.4, 0.45));
-  throat.name = 'bb-turret-throat';
-  axle.add(cast(throat, 'alu'));
+  if (shot === 'flat') axle.add(...shotHeads()!.still(H, which, detail, shot));
+  else {
+    const throatGeo = framePart(`feedThroat:${which}${ck(sideC)}`, () => [
+      chamferBoxAt(BB_FEED_WALL_T, H.plateGap, wallTop - BB_SIDE_PLATE_BOTTOM_Z, wallX, 0, (wallTop + BB_SIDE_PLATE_BOTTOM_Z) / 2, sideC),
+    ]);
+    const throat = new THREE.Mesh(throatGeo, solidMat(ALU, 0.4, 0.45));
+    throat.name = 'bb-turret-throat';
+    axle.add(cast(throat, 'alu'));
+    // ...and the guide on its face, which the element runs up and the hood's sheet slides over
+    const guide = new THREE.Mesh(framePart(`feedGuide:${which}`, () => {
+      const [face, back] = [bbGuideFace(H, BB_GUIDE_GAP, BB_GUIDE_TOP, 5), bbGuideFace(H, BB_GUIDE_GAP + 0.14, BB_GUIDE_TOP, 5)];
+      const shape = new THREE.Shape();
+      [...face, ...back.slice(1).reverse(), [-H.wallR, 0], [-H.wallR, BB_SIDE_PLATE_BOTTOM_Z]].forEach(([x, z], i) => (i ? shape.lineTo(x, z) : shape.moveTo(x, z)));
+      return [new THREE.ExtrudeGeometry(shape, { depth: H.elemR * 2 - 0.06, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, H.elemR - 0.03, 0)];
+    }), solidMat(TURRET_BARREL, 0.35, 0.55));
+    guide.name = 'bb-turret-guide';
+    axle.add(cast(guide, 'dark'));
+  }
 
   const mx = -H.motorR;
   const motorFaceY = H.plateGap / 2; // the drive-side plate's inner face
@@ -4162,7 +4201,9 @@ const isHooded = (shot: SandboxShot): boolean => shot === 'backspin' || shot ===
 export function poseHood(pitch: THREE.Object3D, p: number): void {
   pitch.rotation.y = -p;
   const plate = pitch.userData.deflector as THREE.Object3D | undefined;
-  if (plate) plate.rotation.y = -(Math.PI / 4 + p / 2);
+  if (!plate) return;
+  plate.rotation.y = -(Math.PI / 4 + p / 2);
+  (plate.userData.at as (p: number) => void)(p);
 }
 
 /** a head's hood, on its axle node */
