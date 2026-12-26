@@ -15,6 +15,9 @@ import { HOME_STATS_KEY } from '../storageKeys';
 import { WRAPPED_YEAR } from '../wrapped';
 import { wrappedStore } from './wrappedEntry';
 import { AuthPanel } from './AuthPanel';
+import { PhoneTabs } from './PhoneTabs';
+import { StageRobot } from './StageRobot';
+import { RobotStrip } from './Menu';
 
 /** the counts this device last saw (`HOME_STATS_KEY`), or null; validated field by field */
 function readSeenStats(): GlobalStats | null {
@@ -63,6 +66,7 @@ export function HomeMenu({
   onNav,
   onGame,
   stage = false,
+  phone,
 }: {
   settings: GameSettings;
   /**
@@ -71,6 +75,8 @@ export function HomeMenu({
    * "restore that page, only that page, to the original one"): no logo, the pills above the keycaps.
    */
   stage?: boolean;
+  /** A PHONE'S OWN HOME (`App.tsx`, `phoneHome`): what its robot picker needs. Absent everywhere else */
+  phone?: { onChange: (s: GameSettings) => void; onEditRobot: () => void };
   /** the game server is configured — gates the live player counters */
   multiplayer: boolean;
   /** running as a Discord Activity: the shared-lobby join button (top-left) with
@@ -88,6 +94,7 @@ export function HomeMenu({
   // ≥2 to choose between.
   const games = visibleGames();
   const [authOpen, setAuthOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   // site-wide counters (players + games played), when the server is configured
   const [stats, setStats] = useState<GlobalStats | null>(null);
@@ -201,6 +208,102 @@ export function HomeMenu({
     </div>
   );
 
+  /* DSIM WRAPPED, in its window only: one line and Open, under the keycaps it does not compete with;
+     the title card's identity in small (its brand-green field, the tile seams, the bold year) */
+  const year = wrapped && (
+    <button
+      className="ds-menu-btn ds-home-wrapped"
+      onClick={() => {
+        if (wrapped.entry === 'signin') {
+          wrappedStore.markSignIn();
+          setAuthOpen(true);
+        } else wrapped.onOpen();
+      }}
+    >
+      <span className="ml">
+        {wrapped.entry === 'signin' ? (
+          <>
+            Sign in to see your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b>
+          </>
+        ) : (
+          <>
+            Your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b> on DSIM
+          </>
+        )}
+        {wrapped.entry === 'preview' && <span className="ds-wr-tag">Preview</span>}
+      </span>
+      <span className="mh">{wrapped.entry === 'signin' ? 'Sign in' : 'Open'}</span>
+    </button>
+  );
+
+  /* A PHONE'S HOME, HELD UPRIGHT (owner, approved 2026-12-25): the player's robot fills the screen at Play's
+     close camera, with the game above it and one big Play below. The rest is behind the menu button; the
+     Friends button beside that is the shell's own panel (`AppShell`). */
+  if (phone)
+    return (
+      <div className="ph-home">
+        <div className="ph-home-top">
+          <h1 className="ph-home-mark">
+            <Logo size={40} />
+            {APP_NAME}
+          </h1>
+          <button className="ds-btn ph-key" onClick={() => setMoreOpen(true)} aria-label="Menu" aria-haspopup="dialog">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+        </div>
+        {games.length > 1 && (
+          <div className="ph-home-games" role="group" aria-label="Game">
+            {games.map((g) => (
+              <button
+                key={g.id}
+                aria-pressed={settings.game === g.id}
+                className={`ds-btn ph-key${settings.game === g.id ? ' primary' : ''}`}
+                onClick={() => onGame(g.id)}
+              >
+                {seasonFor(g.id).name}
+              </button>
+            ))}
+          </div>
+        )}
+        <StageRobot settings={settings} className="ph-home-view" />
+        <div className="ph-home-foot">
+          <SponsorPresents />
+          <RobotStrip settings={settings} onChange={phone.onChange} onEdit={phone.onEditRobot} names />
+          <button className="ds-btn primary ph-home-play" onClick={() => onNav('play')}>
+            Play
+          </button>
+        </div>
+        <PhoneTabs on="home" onNav={onNav} />
+        {moreOpen && (
+          <MoreSheet
+            title="Menu"
+            extra={
+              <>
+                {year}
+                {links}
+                {multiplayer && (
+                  <div className="ds-homestats" aria-busy={!stats}>
+                    <div className="ds-stat">
+                      {count((s) => s.users, 'sv')}
+                      <span className="sl">Players</span>
+                    </div>
+                    <div className="ds-stat">
+                      {count((s) => s.games, 'sv')}
+                      <span className="sl">Games played</span>
+                    </div>
+                  </div>
+                )}
+              </>
+            }
+            onClose={() => setMoreOpen(false)}
+          />
+        )}
+        {authOpen && <AuthPanel onClose={() => setAuthOpen(false)} />}
+      </div>
+    );
+
   return (
     <div className="ds-home">
       {/* the scrim the column reads on: dark to clear, left to right, so the field stays clear */}
@@ -286,33 +389,7 @@ export function HomeMenu({
         ))}
       </nav>
 
-      {/* DSIM WRAPPED, in its window only: one line and Open, under the keycaps it does not compete with;
-          the title card's identity in small (its brand-green field, the tile seams, the bold year) */}
-      {wrapped && (
-        <button
-          className="ds-menu-btn ds-home-wrapped"
-          onClick={() => {
-            if (wrapped.entry === 'signin') {
-              wrappedStore.markSignIn();
-              setAuthOpen(true);
-            } else wrapped.onOpen();
-          }}
-        >
-          <span className="ml">
-            {wrapped.entry === 'signin' ? (
-              <>
-                Sign in to see your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b>
-              </>
-            ) : (
-              <>
-                Your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b> on DSIM
-              </>
-            )}
-            {wrapped.entry === 'preview' && <span className="ds-wr-tag">Preview</span>}
-          </span>
-          <span className="mh">{wrapped.entry === 'signin' ? 'Sign in' : 'Open'}</span>
-        </button>
-      )}
+      {year}
       {authOpen && <AuthPanel onClose={() => setAuthOpen(false)} />}
 
       {stage && links}
@@ -353,7 +430,7 @@ function HomeMore({ extra }: { extra: ReactNode }) {
   );
 }
 
-function MoreSheet({ extra, onClose }: { extra: ReactNode; onClose: () => void }) {
+function MoreSheet({ title = 'More', extra, onClose }: { title?: string; extra: ReactNode; onClose: () => void }) {
   const ref = useDialog(onClose);
   const titleId = useId();
   return (
@@ -369,7 +446,7 @@ function MoreSheet({ extra, onClose }: { extra: ReactNode; onClose: () => void }
       >
         <div className="ds-modal-h">
           <h2 className="ds-dialog-title" id={titleId}>
-            More
+            {title}
           </h2>
           <button className="ds-btn ghost" onClick={onClose} aria-label="Close">
             ✕

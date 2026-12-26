@@ -58951,6 +58951,17 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     /onClick=\{onBack\}/.test(phonePlay) && /onGame\(g as GameId\)/.test(phonePlay) && /activeGame && \(\s*<button[^>]*onClick=\{onRejoin\}/.test(phonePlay));
   check('⚠️ phone Play: its card counts as the page being on screen, or the blank-page watch sends it Home',
     text('src/ui/shellWatch.ts').includes("'.ph-play-side'") && phonePlay.includes('className="ph-play-side"'));
+  // A PHONE'S HOME (owner, approved 2026-12-25, built 2026-12-26)
+  const homeText = text('src/ui/HomeMenu.tsx');
+  const phoneHome = homeText.slice(homeText.indexOf('  if (phone)\n'), homeText.indexOf('<div className="ds-home">'));
+  const phoneApp = text('src/ui/App.tsx');
+  check('⚠️ phone Home: a phone only (never a width), and not in Discord, whose Home holds the lobby button',
+    phoneApp.includes("const phoneHome = useIsPhone() && !inActivity && screen === 'home';"));
+  check('phone Home: it draws at Play\'s camera, so tapping Play moves nothing', phoneApp.includes("phoneHome ? 'setup' : screen === 'home'"));
+  check('⚠️ phone Home: it has no bar or footer, so it carries the games, the menu, the robot, Play and the bottom bar',
+    ['aria-label="Menu"', 'onGame(g.id)', '<StageRobot', '<SponsorPresents />', '<RobotStrip', "onNav('play')", '<PhoneTabs on="home"', '<MoreSheet', '{links}', '{year}'].every((t) => phoneHome.includes(t)));
+  check('⚠️ phone Home: it counts as the page being on screen for the blank-page watch',
+    text('src/ui/shellWatch.ts').includes("'.ph-home'") && phoneHome.includes('className="ph-home"'));
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
     /function wants3d\(game: GameId\): boolean \{\n  if \(!moduleFor\(game\)\.scene\) return false;\n  return getViewPref\(\) === '3d';\n\}/.test(text('src/ui/MenuStage.tsx')));
 }

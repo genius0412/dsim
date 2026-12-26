@@ -377,6 +377,231 @@
   margin: 0;
 }
 
+/* a standing notice (maintenance, LAN): floating, since these pages have no room above them */
+:has(> .ph-main) > .ds-maint-wrap {
+  position: fixed;
+  z-index: 2;
+  top: 68px;
+  left: var(--ds-s-3);
+  right: max(calc(100% - 420px), var(--ds-s-3));
+  padding: 0;
+}
+
+/* ---- A PHONE'S HOME, HELD UPRIGHT (`HomeMenu.tsx`) -------------------------------------------
+   The robot fills the screen and the column floats on it, 12px from the edges and between everything.
+   What is drawn straight on the field keeps the on-field inks: the stage is dark in both themes. */
+.ph-home-app {
+  --ph-top: max(var(--ds-s-3), env(safe-area-inset-top));
+  /* the bar's own 56px, and the part of the home indicator's space it does not already leave */
+  --ph-tabs: calc(56px + max(var(--ds-s-2), env(safe-area-inset-bottom) - 14px));
+}
+.ph-home {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  padding: var(--ph-top) var(--ds-s-3) calc(var(--ph-tabs) + var(--ds-s-3));
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  font-family: var(--ds-font-ui);
+}
+/* the bottom of the field, dimmed under the sponsor and the robot's name */
+.ph-home::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 340px;
+  background: linear-gradient(transparent, var(--ds-scrim-strong) 60%);
+  pointer-events: none;
+  z-index: -1;
+}
+/* the menu and sign-in open over the shell's Friends button too */
+.ph-home:has(> .ds-modal-backdrop) {
+  z-index: 2;
+}
+/* the shell's notice sits under the game buttons, over the empty part of the field */
+.ph-home-app:has(> .ph-main) > .ds-maint-wrap {
+  top: calc(var(--ph-top) + 112px);
+}
+.ph-home-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ph-home-top > .ph-key {
+  width: 44px;
+  padding: 0;
+}
+.ph-home-mark {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  color: var(--ds-on-field);
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+}
+.ph-home-games {
+  display: flex;
+  gap: var(--ds-s-3);
+}
+.ph-home-games > .ph-key {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: var(--ds-s-2);
+  white-space: nowrap;
+}
+@media (max-width: 359px) {
+  .ph-home-games > .ph-key {
+    font-size: var(--ds-t-sm);
+  }
+}
+.ph-home-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* a 2D game's robot leaves its field showing round it */
+  padding-inline: var(--ds-s-7);
+  touch-action: none;
+}
+.ph-home-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.ph-home-foot > .ph-pick {
+  max-width: 100%;
+}
+.ph-home .ds-home-presents {
+  margin: 0;
+}
+.ph-home .ds-home-presents .sponsor-mark {
+  color: var(--ds-on-field-dim);
+}
+.ph-home .ds-home-presents .on-light {
+  display: none;
+}
+.ph-home .ds-home-presents .on-dark {
+  display: block;
+}
+/* the menu's three pills on one line */
+.ph-home .ds-home-links {
+  flex-wrap: nowrap;
+  gap: var(--ds-s-2);
+}
+.ph-home .ds-home-link {
+  padding-inline: var(--ds-s-2);
+}
+.ph-home .ds-homestats {
+  margin-bottom: var(--ds-s-4);
+}
+.ph-home-play.ds-btn {
+  width: 100%;
+  min-height: 78px;
+  justify-content: center;
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+}
+/* the shell's Friends button, beside the menu one, at the same size */
+.ph-home-app > .ds-friends.collapsed {
+  position: fixed;
+  z-index: 1;
+  top: var(--ph-top);
+  right: 68px;
+  width: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.ph-home-app > .ds-friends.collapsed .fr-toggle {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: 1px solid var(--ds-line);
+  background: var(--ds-panel);
+  box-shadow: 0 3px 0 var(--ds-line);
+  color: var(--ds-ink);
+}
+.ph-home-app .fr-toggle-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ph-home-app > .ds-friends-overlay {
+  top: 0;
+  padding-top: var(--ph-top);
+}
+/* the 2D field, behind the robot in the free space */
+.ph-stage-home > .ds-stage-2d {
+  --stage2d-size: calc(100vw - 2 * var(--ds-s-3));
+  right: 0;
+  bottom: 120px;
+}
+/* THE BOTTOM BAR (`PhoneTabs.tsx`) */
+.ph-tabs {
+  position: absolute;
+  inset: auto 0 0;
+  box-sizing: border-box;
+  height: var(--ph-tabs);
+  display: flex;
+  background: var(--ds-bar);
+  border-top: 1px solid var(--ds-line);
+}
+.ph-tab {
+  flex: 1;
+  height: 56px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-s-1);
+  border: 0;
+  background: none;
+  color: var(--ds-mut);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-sm);
+  font-weight: 700;
+}
+.ph-tab[aria-current] {
+  color: var(--ds-accent);
+}
+.ph-tab:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -4px;
+}
+/* a search still running: across the page, on the bar, and Home makes the room for it */
+body:has(.ph-home) .ds-queuebar {
+  --q: calc(56px + max(var(--ds-s-2), env(safe-area-inset-bottom) - 14px) + var(--ds-s-3));
+  left: var(--ds-s-3);
+  right: var(--ds-s-3);
+  bottom: var(--q);
+  box-sizing: border-box;
+  min-height: 46px;
+}
+body:has(.ph-home) .ds-queuebar .qb-txt {
+  flex: 1;
+}
+body:has(.ds-queuebar) .ph-home {
+  padding-bottom: calc(var(--ph-tabs) + 2 * var(--ds-s-3) + 46px);
+}
+/* a friend's request drops in under the game buttons, off Play and the bar */
+body:has(.ph-home) .fr-toasts {
+  top: calc(max(var(--ds-s-3), env(safe-area-inset-top)) + 112px);
+  bottom: auto;
+}
+
 /* ---- A PHONE'S MATCH, HELD SIDEWAYS (`GameView.tsx`, `touchStage`) ---------------------------
    Approved from pictures (owner, 2026-12-26). The field is as tall as the screen, and the HUD stands in
    the gutters: the menu and the sponsor top left over the score, the hopper card top right with the

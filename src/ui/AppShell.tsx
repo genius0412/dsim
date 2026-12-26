@@ -176,6 +176,9 @@ export function AppShell({
   // A PHONE'S PLAY fills the screen: its own Back, no bar and no strip (`PhonePlay` in ModeSelect.tsx)
   const sideways = usePhoneSideways();
   const phonePlay = stage === 'setup' && sideways;
+  // ...and so does its Home, over Play's camera: its own top row and bottom bar (`HomeMenu`)
+  const phoneHome = home && stage === 'setup';
+  const phonePage = phonePlay || phoneHome;
   // ...and the trail drops that root while the sections show it: "PLAY" twice in one bar said nothing
   // twice. Deeper crumbs stay ("RANKED", "LEADERBOARDS"); the section button is the way up.
   const trail = barNav && section ? crumbs.slice(1) : crumbs;
@@ -211,9 +214,9 @@ export function AppShell({
     {/* `is-home` is Home OFF the stage (a phone), where the footer is the "More" sheet instead */}
     <div
       ref={appRef}
-      className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${arrive ? ' ds-arrive' : ''}`}
+      className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${phoneHome ? ' ph-home-app' : ''}${arrive ? ' ds-arrive' : ''}`}
     >
-      {!phonePlay && (
+      {!phonePage && (
       <header className="ds-bar">
         <button className="ds-mark" onClick={() => onNav('home')} aria-label={`${APP_NAME} home`}>
           <Logo size={24} />
@@ -313,7 +316,7 @@ export function AppShell({
       {stage === 'setup' ? (
         // THE PLAY PAGE OVER THE STAGE: the robot is the picture, so no page ad under it and no friends
         // panel beside it (owner, 2026-10-18); the banner strip below still runs
-        <main ref={mainRef} className={phonePlay ? 'ph-main' : 'ds-main ds-main-stage'}>{content}</main>
+        <main ref={mainRef} className={phonePage ? 'ph-main' : 'ds-main ds-main-stage'}>{content}</main>
       ) : !home ? (
         <div className="ds-body">
           <main ref={mainRef} className={wide ? 'ds-main wide' : 'ds-main'}>
@@ -338,6 +341,16 @@ export function AppShell({
         // visitor sees and the page an AdSense reviewer lands on; it should read
         // as a product, not as inventory.
         <main ref={mainRef} className="ds-main ds-main-home">{content}</main>
+      )}
+
+      {phoneHome && (
+        <FriendsPanel
+          signedIn={signedIn}
+          onOpenProfile={onOpenProfile}
+          onJoinInvite={onJoinInvite}
+          onSpectate={onSpectate}
+          myUserId={myUserId}
+        />
       )}
 
       {/* floating friend-request / challenge notifications. A live match mounts its own

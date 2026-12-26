@@ -1,20 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { GameSettings } from '../types';
 import { QueueCounts } from './QueueCounts';
 import { useLanEnabled } from './useLanEnabled';
 import { discordInstanceId, inDiscordActivity, roomCodeForInstance } from '../net/discordActivity';
 import { RobotStrip, startNewRobot } from './Menu';
-import { RobotPreview } from './RobotPreview';
-import { ChainRobotPreview } from '../games/chain/RobotPreview';
-import { FootprintSvg } from './FootprintSvg';
-import { moduleFor } from '../games';
-import { stageOrbit, useStageMode } from './MenuStage';
 import { isUnrankedSpec } from '../net/unranked';
 import { APP_NAME, seasonFor } from '../seasons';
 import { visibleGames } from '../seasonVisibility';
 import type { GameId } from '../games/types';
 import { usePhoneSideways } from './device';
 import { PhonePick } from './PhonePick';
+import { StageRobot } from './StageRobot';
 import { markTutorialSeen, tutorialSeen } from '../tutorial/flag';
 
 /**
@@ -107,7 +103,6 @@ export function ModeSelect({
   // the tutorial itself, and the card must not vanish mid-interaction.
   const [seen, setSeen] = useState(() => tutorialSeen(settings.game));
   useEffect(() => setSeen(tutorialSeen(settings.game)), [settings.game]);
-  const stageMode = useStageMode();
   const phone = usePhoneSideways();
   /** the phone's two tabs under the robot; ignored from 721px up, where both are on screen */
   const [tab, setTab] = useState<'modes' | 'robot'>('modes');
@@ -129,33 +124,6 @@ export function ModeSelect({
     return id ? roomCodeForInstance(id) : '';
   }, []);
 
-  const spec = settings.spec;
-  const mod = moduleFor(settings.game);
-  const GamePreview = mod.Preview;
-  // THE 2D ROBOT FITS THE FREE AREA: a fixed 260 ran under the picker at 720 and was lost at 1080
-  const viewRef = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState(240);
-  useEffect(() => {
-    const el = viewRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([e]) => {
-      const { width, height } = e.contentRect;
-      setFit(Math.max(96, Math.min(400, Math.floor(Math.min(width, height) - 32))));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [phone]); // another layout is another element
-  /** the robot on a 2D stage: an import's footprint, else the game's own 2D schematic */
-  const robot2d = spec.imported ? (
-    <FootprintSvg imported={spec.imported} drivetrain={spec.drivetrain} size={fit} />
-  ) : GamePreview ? (
-    <GamePreview spec={spec} size={fit} alliance={settings.alliance} caption={false} />
-  ) : settings.game === 'decode' ? (
-    <RobotPreview spec={spec} size={fit} caption={false} />
-  ) : (
-    <ChainRobotPreview spec={spec} size={fit} caption={false} />
-  );
-
   /** one mode tile. A group with an ODD count gives its first tile the whole row (CSS), so the
    *  primary entry is the widest and no group ends on a half-empty row. */
   const entry = (
@@ -172,29 +140,13 @@ export function ModeSelect({
   );
 
   const notice = !!activeGame || (!!onTutorial && !seen);
-  // where the drag last was: `movementX` is not reliable for a finger, so the change is measured
-  const at = useRef({ x: 0, y: 0 });
   /* THE ROBOT'S SPACE: the drag surface for the 3D orbit, or the 2D robot on a 2D stage */
   const view = (
-    <div
-      ref={viewRef}
+    <StageRobot
+      key={phone ? 'phone' : 'page'}
+      settings={settings}
       className={phone ? 'ph-play-view' : notice ? 'ds-setup-view has-notice' : 'ds-setup-view'}
-      onPointerDown={(e) => {
-        // the first finger only: a second one would drag against its position
-        if (stageMode !== '3d' || !e.isPrimary) return;
-        at.current = { x: e.clientX, y: e.clientY };
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => {
-        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-        stageOrbit.drag(e.clientX - at.current.x, e.clientY - at.current.y);
-        at.current = { x: e.clientX, y: e.clientY };
-      }}
-      onPointerUp={() => stageOrbit.release()}
-      onPointerCancel={() => stageOrbit.release()}
-    >
-      {stageMode === '2d' && <div className="ds-setup-robot2d">{robot2d}</div>}
-    </div>
+    />
   );
   /* ONE CARD, TWO LABELLED GROUPS (main's tile sets): a card per group cost a second head, body
       padding and gap, and the column then scrolled at a 1366x768 laptop's 657px viewport */

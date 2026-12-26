@@ -1463,6 +1463,14 @@ The decisions are pure functions checked in smoke.
   - ⚠️ iOS reports the notch's inset on BOTH sides. `data-notch` (`device.ts`) says which side it is on,
     and `phone.css` turns that into `--ph-notch-l` / `--ph-notch-r`: use those, never `env()` itself. The
     corners ignore the notch, which covers only the middle of its side.
+- **A PHONE'S HOME is its own layout too** (`HomeMenu.tsx`, `if (phone)`), held upright at Play's camera
+  (`stageView` is `'setup'`, so Play moves nothing). `phoneHome` in `App.tsx` decides: tablets, small
+  windows and the Discord activity keep the desktop Home.
+  - `StageRobot` is the drag surface and 2D robot, shared with Play. The camera frames the robot in
+    `.ph-home-view` and a third below it.
+  - The footer, socials and counts are in the menu sheet. Friends is the shell's own panel, restyled.
+  - `PhoneTabs` is the bottom bar for every upright page. The search bar sits on it, and Home makes room.
+  - A notice floats under the game buttons (`.ds-maint-wrap`); it used to lie behind both phone pages.
 - **A SIDEWAYS MATCH is `.ph-match` or `.tb-match` on `.game-root`** (`touchStage`, `mobileActions.ts`: by
   the screen's shape and height, under 600 is a phone). The owner approved both from pictures and smoke
   pins the two pads to the pixel at 844x390 and 1180x820.

@@ -87,6 +87,7 @@ import { DiscordLobbyList } from './DiscordLobbyList';
 import { ModeSelect } from './ModeSelect';
 import { PlayRehearsal } from './PlayRehearsal';
 import { SoloSetup, type SetupTab } from './SoloSetup';
+import { useIsPhone } from './device';
 import { MenuStage, stageAtRest, usePhone, type StageView } from './MenuStage';
 import { afterBoot } from './screenFade';
 import { RoomBrowser } from './RoomBrowser';
@@ -2412,8 +2413,11 @@ export function App() {
   /** the menu stage's view (`MenuStage.tsx`): Home's corner shot, Play's robot, or none */
   // a phone's Home is the pre-stage page, in the normal shell (owner, 2026-10-18)
   const phone = usePhone();
+  // ...unless it IS a phone: then Home is its own page over Play's camera (owner, 2026-12-25). Not in a
+  // Discord activity, which keeps the page its lobby button is on
+  const phoneHome = useIsPhone() && !inActivity && screen === 'home';
   const stageView: StageView | null =
-    screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup ? 'setup' : null;
+    phoneHome ? 'setup' : screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup ? 'setup' : null;
   /** the bar's trail, which is also where "up" goes (`crumbs.ts`). Under a popup it is Play's. */
   const crumbs = crumbsFor(popup ? 'modes' : screen, route.sub, route.username);
   /** close a popup: back to the Play list it opened from (a Discord activity's room goes to its lobby list) */
@@ -2616,7 +2620,7 @@ export function App() {
         />
       )}
       {/* THE MENU STAGE behind Home and Play: ONE mount for both, so Play is a camera fly, not a page load */}
-      {stageView && <MenuStage game={settings.game} view={stageView} spec={shown.spec} alliance={shown.alliance} />}
+      {stageView && <MenuStage game={settings.game} view={stageView} spec={shown.spec} alliance={shown.alliance} home={phoneHome} />}
       <AppShell
         onNav={goNav}
         right={right}
@@ -2680,6 +2684,7 @@ export function App() {
         <HomeMenu
           settings={shown}
           stage={stageView === 'home'}
+          phone={phoneHome ? { onChange: update, onEditRobot: () => navigate('configure', { sub: 'robot' }) } : undefined}
           multiplayer={multiplayer}
           discord={inActivity ? { people: discordPeople, onJoin: joinDiscordLobby } : null}
           wrapped={
