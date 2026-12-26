@@ -33,6 +33,8 @@ interface EntryState {
   id: string;
   /** the offset the page had when it was left by a push or unloaded: a Back into a reloaded document */
   y?: number;
+  /** pushed from inside the app, so the entry before it is one of ours (`backInApp`) */
+  pushed?: boolean;
 }
 
 const hasWindow = typeof window !== 'undefined';
@@ -46,7 +48,7 @@ const saved = new Map<string, number>();
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 function entryOf(state: unknown): EntryState | null {
   const e = isObj(state) ? state[STATE_KEY] : null;
-  return isObj(e) && typeof e.id === 'string' ? { id: e.id, y: typeof e.y === 'number' ? e.y : undefined } : null;
+  return isObj(e) && typeof e.id === 'string' ? { id: e.id, y: typeof e.y === 'number' ? e.y : undefined, pushed: e.pushed === true || undefined } : null;
 }
 function writeEntry(e: EntryState): void {
   const st = window.history.state;
@@ -113,9 +115,17 @@ export function pushRoute(url: string): void {
     saved.set(cur.id, app.scrollTop);
     writeEntry({ ...cur, y: app.scrollTop });
   }
-  const next = { id: newId() };
+  const next = { id: newId(), pushed: true };
   window.history.pushState({ [STATE_KEY]: next }, '', url);
   shownId = next.id;
+}
+
+/** A PAGE'S OWN BACK: to the page it was opened from. False when it was opened straight from a link, so
+ *  there is nothing of ours before it and the caller goes up instead. */
+export function backInApp(): boolean {
+  if (!webHistory || !entryOf(window.history.state)?.pushed) return false;
+  window.history.back();
+  return true;
 }
 
 /** the same entry at another address (canonicalising, a filter, a hash): its key and offset are kept */

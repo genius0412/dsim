@@ -1,19 +1,20 @@
-# HANDOFF: 2026-12-26 (phones and tablets: save screen, turn screens, zoom lock, phone Home, Configure, Records, robot builder and Play, the sideways match)
+# HANDOFF: 2026-12-26 (phones and tablets: save screen, turn screens, zoom lock, phone Home, Configure, Records, Profile, robot builder and Play, the sideways match)
 
 **On `feat/mobile-landscape` (off alpha), NOT merged, not deployed. CLIENT ONLY.** Do not merge it to alpha until the phone pages below are built: the menus are still laid out for a desktop. Rules in `docs/area/ui.md`, "PHONES AND TABLETS".
 
-- **Owner approved every main page from mockups** (Home, Play, Configure, Controls, builder, records, profile, room, results, matchmaking, match, first-time setup, sign-in). Built so far: the save and turn screens, Home, Configure with Controls, the robot builder, Records, Play, and the match.
+- **Owner approved every main page from mockups** (Home, Play, Configure, Controls, builder, records, profile, room, results, matchmaking, match, first-time setup, sign-in). Built so far: the save and turn screens, Home, Configure with Controls, the robot builder, Records, Profile, Play, and the match.
 - **Built:** a phone or tablet browser must save DSIM to the home screen first; matches ask to be held sideways, a phone's menus upright; no pinch zoom on a touch device.
 - **Phone Play:** its own layout of the same parts (`if (phone)` in `ModeSelect.tsx`), 12px from everything, no scrolling from 568x320 up. BIOBUZZ is 3D on every phone now. New robot and Import are not on it; they belong to the phone builder. Popups over it are still the desktop ones.
-- **Phone Home:** the approved layout (`if (phone)` in `HomeMenu.tsx`), with the bottom bar (`PhoneTabs`) that every phone menu page uses; Profile still opens its desktop page. Tablets keep the desktop Home.
+- **Phone Home:** the approved layout (`if (phone)` in `HomeMenu.tsx`), with the bottom bar (`PhoneTabs`) that every phone menu page uses. Tablets keep the desktop Home.
 - **Phone Configure:** a list and a page per entry (`PhoneConfigure.tsx`). New setting, on phones only: which thumb drives (`mobileLayout.rightDrive`), which mirrors the whole pad. Button size had no control before. "Run first-time setup again" is left off the list until first-time setup is built.
 - **Phone robot builder:** `PhoneBuilder.tsx`, on Play's stage, six tabs. `Menu` draws each row once and both pages use it; the desktop page's markup is byte for byte what it was (12 builds compared). Drive it starts Free drive. Not checked: an imported robot on it, whose tabs are Presets, Robot, Look.
 - **Phone Records:** the `phone` branch of `Records.tsx` over the desktop's own tabs; histories are one-line rows (`PhoneRows.tsx`). Desktop and tablet markup compared with the commit before: identical. Not checked: LAN rows, a real account.
+- **Phone Profile:** a player's page as approved, plus Appearance and Account in the same style (no picture of those was approved, so the owner should look). The reset-password and verify-email pages an email link opens are still the desktop ones; do them with sign-in. Not checked: a real account.
 - **Sideways match, phone and tablet:** the approved layouts (`touchStage`, `packTouchControls`, `.ph-match` / `.tb-match`). A phone keeps Reset and Leave behind one menu button. Match view (whole field or follow the robot) is a setting under Controls, in all three games; the 2D/3D button is gone and the performance read-out is off on touch until turned on.
 - **Checked** in hidden windows imitating an iPhone and an iPad: both screens, turning mid-match and back, a finished match's results both ways up, leaving the privacy page. Desktop is unchanged.
 - **Not checked:** a real phone. Before release: Google sign-in from the saved iPhone app, and Android's install box and self-turning.
 - **Red on this Windows PC, not from this branch:** `importer fold: parts deployed at both ends are two folds` in `npm test` (importer code is identical to alpha), and `bundleaudit` asks to lower `autos` only because Zenith is not installed.
-- **Next:** the pages one at a time, shown to the owner each time. Profile is next (`PhoneRow`, `MatchHistory`'s `phone` and `userId` are ready for it). "Match found" goes on the turn screen with matchmaking; new phone panels go in `STAGE_UI` (`shellWatch.ts`).
+- **Next:** the pages one at a time, shown to the owner each time. The room, results and matchmaking are next. "Match found" goes on the turn screen with matchmaking; new phone panels go in `STAGE_UI` (`shellWatch.ts`).
 
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 

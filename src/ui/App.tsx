@@ -98,7 +98,7 @@ import { recordsViewOf } from './recordsPages';
 import { DEFAULT_BOARD_QUERY, boardQueryString, canonicalBoardQuery, parseBoardQuery, type BoardKey, type BoardQuery } from './recordsQuery';
 import { rememberBoard, rememberedBoard } from './boardMemory';
 import { crumbsFor } from './crumbs';
-import { arrive, pushRoute, replaceRoute } from './pageScroll';
+import { arrive, backInApp, pushRoute, replaceRoute } from './pageScroll';
 import { RecordRun } from './RecordRun';
 import { Matchmaking } from './Matchmaking';
 import { QueueBar, useParkedQueue } from './QueueBar';
@@ -2432,6 +2432,8 @@ export function App() {
   /** a phone's Configure: the list, and every section but the builder, which is held sideways */
   const phoneConfigure = phonePages && screen === 'configure' && route.sub !== 'robot';
   const phoneRecords = phonePages && screen === 'records';
+  /** the bottom bar's Profile (Appearance, Account) and any player's public page */
+  const phoneProfile = phonePages && (screen === 'profile' || screen === 'account');
   const phoneBuilder = phonePages && screen === 'configure' && route.sub === 'robot';
   const stageView: StageView | null =
     phoneHome ? 'setup' : screen === 'home' ? (phone ? null : 'home') : screen === 'modes' || popup || phoneBuilder ? 'setup' : null;
@@ -2662,7 +2664,7 @@ export function App() {
         page={popup ? 'modes' : screen}
         scrollPage={scrollPage}
         popup={popup}
-        tabs={phoneConfigure ? 'configure' : phoneRecords ? 'records' : undefined}
+        tabs={phoneConfigure ? 'configure' : phoneRecords ? 'records' : phoneProfile ? 'profile' : undefined}
       >
       {authEnabled && <AccountSync onUser={onSyncUser} onLoad={onSyncLoad} seed={onSyncSeed} />}
       {/* THE BLOCKING GATES, NESTED RATHER THAN STACKED. A brand-new account trips both
@@ -3210,6 +3212,7 @@ export function App() {
           signedIn={signedIn}
           viewerUsername={viewerUsername}
           nav={{ game: settings.game, onWatch: watchReplay, onOpenProfile: openProfile, onOpenCompetition: (slug) => navigate('competitions', { sub: slug }) }}
+          onBack={phoneProfile ? () => void (backInApp() || navigate('records')) : undefined}
         />
       )}
             {screen === 'download' && <Download />}
@@ -3226,11 +3229,12 @@ export function App() {
           onHandleSaved={setHandle}
           onViewProfile={openProfile}
           onRobotBuilder={() => navigate('configure', { sub: 'robot' })}
+          phone={phoneProfile}
         />
       )}
       {screen === 'account' && route.sub !== 'appearance' && (
         // a reset is stored as given (`commit`): through `update` the gate would keep a hidden import
-        <Account settings={shown} onChange={update} onReset={commit} onDonate={() => navigate('donate')} onTab={profileTab} />
+        <Account settings={shown} onChange={update} onReset={commit} onDonate={() => navigate('donate')} onTab={profileTab} phone={phoneProfile} />
       )}
       {screen === 'accountreset' && <AccountReset onAccount={() => navigate('account')} />}
       {screen === 'accountverify' && <AccountVerify onAccount={() => navigate('account')} />}

@@ -27,6 +27,7 @@ import { AuthPanel } from './AuthPanel';
 import { copyText } from './copyText';
 import { DesktopUpdate } from './DesktopUpdate';
 import { fmtDay } from './fmtDate';
+import { PhoneBar } from './PhoneConfigure';
 import { ProfileTabs, type ProfileTab } from './ProfileTabs';
 import { ServerMenu } from './ServerMenu';
 import { VerifyEmailBanner } from './VerifyEmailBanner';
@@ -52,6 +53,7 @@ export function Account({
   onReset = onChange,
   onDonate,
   onTab,
+  phone = false,
 }: {
   settings: GameSettings;
   onChange: (s: GameSettings) => void;
@@ -63,6 +65,8 @@ export function Account({
   onDonate?: () => void;
   /** the Appearance | Account strip */
   onTab?: (t: ProfileTab) => void;
+  /** a phone's own page, over the bottom bar: its top row in place of the title */
+  phone?: boolean;
 }) {
   /**
    * ⚠️ EVERY ACCOUNT CONTROL ON THIS PAGE IS OFF INSIDE A DISCORD ACTIVITY. The embed is a
@@ -80,7 +84,7 @@ export function Account({
   const showAuth = authEnabled && !inActivity;
   return (
     <>
-      <h1 className="ds-h1">Profile</h1>
+      {phone ? <PhoneBar title="Profile" /> : <h1 className="ds-h1">Profile</h1>}
       {/* the strip's other page is Appearance — name, title, badges: account-held, every one
           of them — so in the embed it is a second door onto the same dead end */}
       {!inActivity && <ProfileTabs active="account" onPick={onTab} />}

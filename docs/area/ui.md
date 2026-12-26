@@ -1491,6 +1491,13 @@ The decisions are pure functions checked in smoke.
   works on every tab and stays on it. History lists (`MatchHistory`, `PracticeReplays`, `LanReplays`) take
   `phone` and draw `PhoneRow`s: the player's own score first, and who played, the time and the rating change on a
   tap. Your pinned row stops floating while the queue bar or the maintenance notice is up.
+- **A PHONE'S PROFILE (2026-12-26).** `phoneProfile` covers a player's page (`Profile.tsx`) and the bottom
+  bar's own Profile (`Appearance`, `Account`). The player's page has Back, the name and Share on top, the period
+  pickers with no heading, one card (`CareerPanel`'s `phone`), the friend buttons, then `MatchHistory` in rows.
+  Badges sit on the @name's line so a long name keeps its room. Back is `backInApp` (`pageScroll.ts`): the page it
+  was opened from, or Records when a link opened it. Use it for any phone page reached from many places.
+  Appearance and Account's sizes hang on `.ph-menu:has(> .ds-tabs)`: a bare `.ph-menu .ds-panel-body …` rule
+  also resizes the approved Configure and Records pages.
 - **A SIDEWAYS MATCH is `.ph-match` or `.tb-match` on `.game-root`** (`touchStage`, `mobileActions.ts`: by
   the screen's shape and height, under 600 is a phone). The owner approved both from pictures and smoke
   pins the two pads to the pixel at 844x390 and 1180x820.

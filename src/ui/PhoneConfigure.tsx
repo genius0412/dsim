@@ -19,7 +19,7 @@ import { withAssists } from './sandboxKept';
  */
 
 /** the top of a phone's menu page: Back when there is somewhere to go up to, the name, and one control */
-export function PhoneBar({ title, onBack, children }: { title: string; onBack?: () => void; children?: ReactNode }) {
+export function PhoneBar({ title, sub, onBack, children }: { title: string; sub?: ReactNode; onBack?: () => void; children?: ReactNode }) {
   return (
     <div className="ph-bar">
       {onBack && (
@@ -27,7 +27,14 @@ export function PhoneBar({ title, onBack, children }: { title: string; onBack?: 
           ←
         </button>
       )}
-      <h1>{title}</h1>
+      {sub ? (
+        <div className="ph-bar-name">
+          <h1>{title}</h1>
+          <small>{sub}</small>
+        </div>
+      ) : (
+        <h1>{title}</h1>
+      )}
       {children}
     </div>
   );

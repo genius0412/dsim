@@ -59014,11 +59014,21 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const recordsText = text('src/ui/Records.tsx');
   const phoneRecs = recordsText.slice(recordsText.indexOf('  if (props.phone) {\n'), recordsText.indexOf('className="rb-records"'));
   check('⚠️ phone Records: a phone only, over the bottom bar, with every tab, the game and the search on it',
-    phoneApp.includes("const phoneRecords = phonePages && screen === 'records';") && phoneApp.includes("phoneRecords ? 'records' : undefined") &&
+    phoneApp.includes("const phoneRecords = phonePages && screen === 'records';") && phoneApp.includes("phoneRecords ? 'records' :") &&
       ['<PhoneBar title="Records">', 'props.onGame(g as GameId)', '<UserSearchBar', 'RECORDS_PAGES.map', '<Page {...props} />'].every((t) => phoneRecs.includes(t)));
   check('⚠️ phone Records: every history list draws one-line rows there, never a table to scroll sideways',
     ['MatchHistory', 'PracticeReplays', 'LanReplays'].every((f) => text(`src/ui/${f}.tsx`).includes('{phone ? (')) &&
       text('src/ui/MyRecords.tsx').split('phone={nav.phone}').length === text('src/ui/MyRecords.tsx').split(/<(?:MatchHistory|PracticeReplays|LanReplays)\b/).length);
+  // A PHONE'S PROFILE (owner, approved 2026-12-25, built 2026-12-26)
+  const phoneProf = text('src/ui/Profile.tsx');
+  check('⚠️ phone Profile: a phone only, over the bottom bar, for a player’s page and for Appearance and Account',
+    phoneApp.includes("const phoneProfile = phonePages && (screen === 'profile' || screen === 'account');") && phoneApp.includes("phoneProfile ? 'profile' : undefined") &&
+      ['Appearance', 'Account'].every((f) => text(`src/ui/${f}.tsx`).includes('{phone ? <PhoneBar title="Profile" /> :')));
+  check('⚠️ phone Profile: Back returns to the page it was opened from, and up to Records when a link opened it',
+    phoneApp.includes("backInApp() || navigate('records')") && /const next = \{ id: newId\(\), pushed: true \};/.test(text('src/ui/pageScroll.ts')) &&
+      /pushed: e\.pushed === true \|\| undefined/.test(text('src/ui/pageScroll.ts')));
+  check('phone Profile: its history and competitions are one-line rows, and the history knows whose it is',
+    phoneProf.includes('{phone ? (\n        <PhoneRows>') && /phone=\{phone\}\n\s+userId=\{stats\?\.userId\}/.test(text('src/ui/CareerView.tsx')));
   check('phone pages: a list a control replaces comes back under the page’s own top row',
     text('src/ui/pageScroll.ts').includes(".ph-menu > .ph-bar"));
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
