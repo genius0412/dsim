@@ -1,6 +1,6 @@
 # HANDOFF: 2026-12-26 (intake reach, parked robot spin, physics package for Zenith)
 
-**State: green, on `claude/laughing-maxwell-lo57zp` and `alpha`. A SERVER change (`SIM_PATCH` 18).** Nothing on `main`. The owner wants every finished build on alpha without being asked. Instagram posts and reels are ON HOLD until the owner likes how everything looks. The production release needs their explicit go and a start time.
+**State: green, on `claude/laughing-maxwell-lo57zp` and `alpha`. A SERVER change (`SIM_PATCH` 18); the alpha server runs ab24c524.** Nothing on `main`. The owner wants every finished build on alpha without being asked. Instagram posts and reels are ON HOLD until the owner likes how everything looks. The production release needs their explicit go and a start time.
 
 - **Intake reach** (`SIM_PATCH` 18): the grip starts where a drawn wheel, side roller or ramp lip touches the element (`bbRollerTouches`), not a radius ahead of it. Rules in `docs/area/biobuzz.md`, "THE GRIP STARTS WHERE A DRAWN WHEEL TOUCHES".
 - **Parked robot turning by itself** (3D only): a NECTAR on the ramp deck jammed under the mouth and the grip pushed on it without pushing back. `gripPush`, `mouthSlotZ` and a parked hold in `step3d`. 120 random drives that end parked: 23 drifted, now 0.
