@@ -335,7 +335,7 @@ that season has none) — then the bind panels —
 - **MATCH SETUP AND PRACTICE SETUP (`SoloSetup.tsx`) ARE NOT CONFIGURE SECTIONS**
   (owner, 2026-10-12). Solo practice used to open one setup screen with a sticky start bar; it now
   STARTS straight away (behind `guardStart`). They live in Play's **Setup
-  popup** (the Solo group's Setup button; App's `setupTab`,
+  popup** (the Solo group's Setup button and the bad-start dialog's Fix start position; App's `setupTab`,
   an `OverlayDialog page` with Done and Start solo practice) as tabs, Match setup | Practice setup |
   Autonomous (the last only where the game plays autos), one showing at a time, opening on Match setup;
   not Play's right column (see THE MENU STAGE below); `/match-setup`, `/practice-setup`, `/solo-setup` and

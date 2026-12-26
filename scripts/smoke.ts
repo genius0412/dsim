@@ -20349,9 +20349,10 @@ const recordDrive: CommandSource = (tick) => {
   check('play: every mode is on Play at once, with no Solo / Multiplayer list that replaces the column',
     !ms.includes('setSide') && !ms.includes('← Back') && !ms.includes('<SoloSetup') &&
       ["'Solo practice'", "'Free drive'", "'Solo record'", 'Ranked', "'New room'", "'Browse rooms'"].every((l) => ms.includes(l)));
-  check('play: the Setup popup opens on Match setup from the Solo group',
+  check('play: the Setup popup opens on Match setup from the Solo group, and Fix start position opens it there too',
     ms.includes('onClick={onSetup}') && appSrc.includes("onSetup={() => setSetupTab('match')}") &&
-      /<OverlayDialog title="Setup"[\s\S]{0,300}?part=\{setupTab\} onPart=\{setSetupTab\}/.test(appSrc));
+      /<OverlayDialog title="Setup"[\s\S]{0,300}?part=\{setupTab\} onPart=\{setSetupTab\}/.test(appSrc) &&
+      /setBadStart\(false\);\s*setSetupTab\('match'\);\s*navigate\('modes'\)/.test(appSrc));
   // THE ROBOT (owner, 2026-11-01: "The robot configure menu feels like it should be in configure and i
   // should NOT have to scroll an extreme amount in thr play menu to get to 'new robot'")
   {

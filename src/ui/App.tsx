@@ -3053,6 +3053,7 @@ export function App() {
               autoFocus
               onClick={() => {
                 setBadStart(false);
+                setSetupTab('match');
                 navigate('modes');
               }}
             >
