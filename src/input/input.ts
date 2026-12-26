@@ -180,13 +180,17 @@ export class InputManager {
    */
   private releaseViewKey: (() => void) | null = null;
 
+  private padLetGo = (): void => this.gamepad.letGo();
+
   attach(): void {
     this.keyboard.attach();
+    window.addEventListener('blur', this.padLetGo);
     this.releaseViewKey ??= installViewKey();
   }
 
   detach(): void {
     this.keyboard.detach();
+    window.removeEventListener('blur', this.padLetGo);
     this.releaseViewKey?.();
     this.releaseViewKey = null;
   }

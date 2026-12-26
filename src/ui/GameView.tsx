@@ -113,6 +113,13 @@ function MotifDots({ motif, className }: { motif: readonly string[]; className?:
   );
 }
 
+/** Give the field the focus when nothing has it. An iPhone sends controller updates only to a page that
+ *  holds focus, and a card or a menu button that leaves takes the focus with it (`GamepadInput.letGo`). */
+function focusField(): void {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  document.querySelector<HTMLElement>('.game-root')?.focus({ preventScroll: true });
+}
+
 /**
  * ONE IN-MATCH OVERLAY as a dialog (design review C07): the card is the dialog, labelled by
  * its title, and `useDialog` moves focus in and traps Tab. NO `onClose` for any of them —
@@ -131,6 +138,8 @@ function MatchOverlay({
   children: ReactNode;
 }) {
   const ref = useDialog();
+  // after `useDialog`'s own hand-back, whose opener is usually a button on the page before
+  useEffect(() => focusField, []);
   return (
     <div className={scrim}>
       <div ref={ref} className={card} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
@@ -351,6 +360,7 @@ export function GameView({
       resumePadNav('match');
     };
   }, []);
+  useEffect(focusField, []);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   // THE PACE (`src/ui/pace`): record runs (the App says which board) and solo practice — a
   // local match with no server, that is not the tutorial or an importer test drive
@@ -888,7 +898,7 @@ export function GameView({
       {/* `view-3d` is the HUD's fixed dark scrim (plan-3d.md §4.7) — see `scene3d` above for why
           it tracks a live scene rather than the view preference, and the `.game-root.view-3d`
           block in styles.css for what it actually changes. */}
-      <div className={`game-root${scene3d ? ' view-3d' : ''}${stage ? ` ${stage === 'phone' ? 'ph' : 'tb'}-match` : ''}`} ref={rootRef}>
+      <div className={`game-root${scene3d ? ' view-3d' : ''}${stage ? ` ${stage === 'phone' ? 'ph' : 'tb'}-match` : ''}`} ref={rootRef} tabIndex={-1}>
       {/* BIOBUZZ 3D SEAM: the box a live scene mounts its own canvas into, UNDER this one
           (`docs/biobuzz/plan-3d.md` §4.1/§4.7) — see `.game-viewport` in styles.css. Every
           game/session with no `scene` module renders exactly the plain `.game-canvas` this

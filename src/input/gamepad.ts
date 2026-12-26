@@ -96,6 +96,9 @@ export interface GamepadSample {
   restart: boolean;
 }
 
+/** every axis and button of a pad, as one comparable value */
+const reading = (p: Gamepad): string => `${p.index}|${p.axes.join()}|${p.buttons.map((b) => `${b.pressed ? 1 : 0}${b.value}`).join()}`;
+
 const EMPTY: GamepadSample = {
   connected: false,
   driveX: 0,
@@ -139,6 +142,8 @@ const EMPTY: GamepadSample = {
  */
 export class GamepadInput {
   private last: GamepadSample | null = null;
+  /** what the pad read when the page lost focus, until it reads anything else (`letGo`) */
+  private frozen: string | null = null;
   private lostAt = 0;
   private prevStart = false;
   private prevRestart = false;
@@ -149,6 +154,19 @@ export class GamepadInput {
    *  triggers turn, and this runs every frame */
   private liveFrom: PadBindings | null = null;
   private live: PadBindings | null = null;
+
+  /**
+   * THE PAGE LOST FOCUS: whatever the pad reads now counts as let go until it reads anything else.
+   * An iPhone sends pad updates only to the page that has focus (WebKit's
+   * `platformWebPageProxyForGamepadInput`) and never resets the values, so the release never came and
+   * the robot kept driving on the last stick (owner, 2026-12-26). Where updates do keep coming, the
+   * next movement of the stick takes over again.
+   */
+  letGo(): void {
+    const pad = activePad();
+    this.frozen = pad ? reading(pad) : null;
+    this.last = null;
+  }
 
   sample(bindings: PadBindings): GamepadSample {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -169,6 +187,14 @@ export class GamepadInput {
       this.chords.reset();
       clearPadMask();
       return { ...EMPTY };
+    }
+    if (this.frozen !== null) {
+      if (this.frozen === reading(pad)) {
+        this.last = null;
+        this.chords.reset();
+        return { ...EMPTY, connected: true };
+      }
+      this.frozen = null;
     }
     const raw: number[] = [];
     for (let i = 0; i < pad.buttons.length; i++) {

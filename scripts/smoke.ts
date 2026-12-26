@@ -28669,6 +28669,15 @@ const dumperSetup = (): RobotSetup => {
       while (performance.now() < until) { /* past the 100-ms grace */ }
       const gone = gi.sample(DEFAULT_BINDINGS.pad);
       check('gamepad: ...and a pad gone past the grace reads unplugged', !gone.connected && gone.driveX === 0, `connected=${gone.connected}`);
+      // an iPhone stops updating a pad when the page loses focus, and leaves its last values standing
+      pads = [pad];
+      const held = gi.sample(DEFAULT_BINDINGS.pad);
+      gi.letGo();
+      const stale = gi.sample(DEFAULT_BINDINGS.pad);
+      pad.axes = [0.8, 0, 0, 0];
+      const moved = gi.sample(DEFAULT_BINDINGS.pad);
+      check('⚠️ gamepad: a stick held as the page loses focus is let go, and drives again once it moves',
+        held.driveX > 0.5 && stale.connected && stale.driveX === 0 && moved.driveX > 0.5, `${held.driveX} ${stale.driveX} ${moved.driveX}`);
     } finally {
       if (had) Object.defineProperty(nav, 'getGamepads', had);
       else delete nav.getGamepads;
