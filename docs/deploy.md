@@ -121,6 +121,28 @@ the production config under whichever app name it was given.
 Cost is close to zero while nobody is testing: the machine stops when idle and Fly bills
 only the rootfs.
 
+### Every finished build goes to alpha (owner, 2026-12-26)
+
+When a change is merged and its tests pass, deploy it to alpha without asking: the server first
+(`--alpha`), then push the commit to the `alpha` branch for the site. Merge `origin/alpha` in first,
+since other sessions push there. This covers alpha only. Production still needs the owner's go.
+
+### Deploying alpha from a cloud session
+
+The cloud environment holds the Fly tokens as network secrets, so `fly` works with a dummy
+`FLY_API_TOKEN` and `docker login registry.fly.io -u x` with a dummy password. Fly's remote builder
+cannot be reached from there (it waits at "Connecting to the Depot worker" until it gives up), so
+build the image in the session and deploy it by name:
+
+1. Put the three Zenith tarballs in `vendor/zenith/`. The running alpha image has them in its
+   `COPY vendor` layer; `node scripts/fetch-zenith.mjs` checks them against the lockfile. The 0.1.1
+   packages on npm are a different build and do not match.
+2. Start `dockerd` (`--iptables=false --bridge=none`) and build with `--network host`,
+   `--build-arg HTTPS_PROXY` and the session's CA as a build secret on the two `npm ci` lines, from a
+   temporary copy of the Dockerfile. Neither may end up in the image.
+3. Run the image once and ask it for `/health`, then `docker push registry.fly.io/dsim-alpha:<sha>`.
+4. `./scripts/fly-deploy.sh --alpha --image registry.fly.io/dsim-alpha:<sha>`
+
 ### Syncing the alpha database from production (after every promotion)
 
 The alpha's profiles, records, ratings, saved robots and badges are its own copy. Bring
