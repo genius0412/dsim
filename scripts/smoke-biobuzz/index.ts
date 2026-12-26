@@ -20,6 +20,7 @@ import { autoUiChecks } from './autosUi';
 import { goldenChecks } from './golden';
 import { importedChecks, importedPerfChecks } from './imported';
 import { bodyHeightChecks } from './bodyHeight';
+import { foldChecks } from './fold';
 import { fixedChecks } from './fixed';
 import { sandboxChecks } from './sandbox';
 import { intakeChecks } from './intake';
@@ -147,6 +148,8 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   // the intake is open at its ends (2026-12-25, SIM_PATCH 16): a strafe or a turn collects, and walls,
   // robots and older replays meet what they always did
   { name: 'INTAKE', fn: intakeChecks },
+  // the intake folds and lifts for real in 3D (2026-12-26, SIM_PATCH 20): it waits for room to come down
+  { name: 'FOLD', fn: foldChecks },
   // a robot's declared height is built (2026-12-25, SIM_PATCH 17): the release, the solids, the limits,
   // and a replay from before it
   { name: 'HEIGHT', fn: bodyHeightChecks },

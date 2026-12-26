@@ -26,7 +26,7 @@ import { bbAimHeading, bbFixedRelease, bbFixedSolution, bbFixedSolved, bbFootpri
 import { BB_STARTER_BOTS, bbSpecMatches } from '../../src/games/biobuzz/presets';
 import { BIOBUZZ_BOT } from '../../src/games/biobuzz/ai';
 import { flyExitSpeed } from '../../src/sim/flywheel';
-import { type Check, bbCoerce, cmd, setup } from './harness';
+import { type Check, bbCoerce, cmd, intakeStaysDown, setup } from './harness';
 
 /**
  * THE FIXED LAUNCHER LANE (2026-10-02) — `bbMech.launcher.kind === 'fixed'`: the kit robot's
@@ -55,8 +55,11 @@ function fnv(s: string): number {
  */
 const PINS: Record<'2d' | '3d', string> = {
   '2d': 'fired=11 3525934781:3812545783 1988126172:1703690097 2975500586:1371265807',
-  '3d': 'fired=12 1099624915:3757282548 262056147:1825264160',
+  '3d': 'fired=12 2259282571:3296364658 3036636113:1951921581',
 };
+/** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
+ *  folded and lift them on a full hopper. With the intakes held down (`intakeStaysDown`) it is this, as before */
+const PIN_PATCH19_3D = 'fired=12 1099624915:3757282548 262056147:1825264160';
 /** both re-recorded 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch an
  *  element. These are the pins they had; a world stepped under patch 17 must reproduce them. */
 const PINS_PATCH17: Record<'2d' | '3d', string> = {
@@ -139,7 +142,10 @@ function pinRun(physics: '2d' | '3d', ticks: number, patch?: number): string {
     undefined,
     physics,
   );
-  if (patch !== undefined) stampReplayRules(w, [], patch);
+  if (patch !== undefined) {
+    stampReplayRules(w, [], patch);
+    intakeStaysDown(w, { 3: { x: -46.17400000000001, y: 58.77400000007168 } });
+  }
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -269,6 +275,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('3d', 600);
     check('fixed: …and in 3D (600 ticks)', got === PINS['3d'], got);
+    const old19 = pinRun('3d', 600, 19);
+    check('fixed: …and with every intake held down the 3D run lands on the pin it had before patch 20', old19 === PIN_PATCH19_3D, old19);
     const old17 = pinRun('3d', 600, 17);
     check('fixed: …and under SIM_PATCH 17 (a grip that reached past the roller) the 3D run lands on the pin it had before patch 18', old17 === PINS_PATCH17['3d'], old17);
     const old16 = pinRun('3d', 600, 16);

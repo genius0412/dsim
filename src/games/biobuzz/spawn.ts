@@ -41,7 +41,8 @@ import { bbFixedTilts, bbFootprint } from './robot';
 import { rotatedPolyBounds } from '../../sim/imported';
 import { bbIntakeMountOf } from './mounts';
 import { bbSnapStart } from './start';
-import { bbWallsTouched } from './score';
+import { bbFoldedFootprint, bbStageAtStart } from './intakeStage';
+import { bbWallsAtStart } from './score';
 import { biobuzzPhysics, emptyBiobuzzState, type BiobuzzState } from './state';
 import { flySeed } from '../../sim/flywheel';
 import { clampTurretYaw } from '../../sim/sandbox';
@@ -169,15 +170,16 @@ function bbFitPose(spec: RobotSpec, pose: Pose, footprint: { front: number; rear
 function bb3dStartFootprint(spec: RobotSpec): { front: number; rear: number; half: number } {
   const fe = bbFootprint(spec);
   const extra = bbArchetypeWallExtra(bbIntakeKindOf(spec));
-  if (extra <= 0) return fe;
+  if (extra <= 0) return bbFoldedFootprint(spec, fe);
   const mount = bbIntakeMountOf(spec);
   const ends = mount === 'front' || mount === 'frontback';
   const rearMounted = mount === 'back' || mount === 'frontback';
-  return {
+  // ...then the mouths that start folded are drawn in to what is there (`intakeStage.ts`)
+  return bbFoldedFootprint(spec, {
     front: fe.front + (ends ? extra : 0),
     rear: fe.rear + (rearMounted ? extra : 0),
     half: fe.half + (mount === 'side' ? extra : 0),
-  };
+  });
 }
 
 /**
@@ -237,6 +239,7 @@ function bbStartPose(
     spec,
     { x: actual.pos.x, y: actual.pos.y, headingDeg: (actual.heading * 180) / Math.PI },
     alliance,
+    footprint,
   );
   return bbFitPose(
     spec,
@@ -262,6 +265,11 @@ function inertGoal(alliance: Alliance): GoalState {
     classifiedCount: 0,
     overflowCount: 0,
   };
+}
+
+function stageField(spec: RobotSpec): { bbStage?: number[] } {
+  const bbStage = bbStageAtStart(spec);
+  return bbStage ? { bbStage } : {};
 }
 
 function makeBiobuzzRobot(setup: RobotSetup, nth: number, physics: Physics): RobotState {
@@ -315,6 +323,8 @@ function makeBiobuzzRobot(setup: RobotSetup, nth: number, physics: Physics): Rob
     // required by the SHARED type (Chain Reaction's alternating barrels); BIOBUZZ never reads
     // it — a double turret here is two turrets, not two barrels.
     twinBarrel: false,
+    // 3D only: the intake starts folded, and comes down on its own once the match runs (`intakeStage.ts`)
+    ...(physics === '3d' ? stageField(spec) : {}),
     hopper: [],
     fieldCentric: assists.fieldCentric,
     aimAssist: assists.aimAssist,
@@ -811,7 +821,7 @@ export function createBiobuzzWorld(
   // THE WALLS EACH ROBOT STARTS AGAINST — what LEAVE is measured against (`bbLeftNow`). Seeded
   // here as well as on every `pre` tick (`step.ts`) so a world that never runs one — a headless
   // run that calls `startMatch` straight off this function — still has the masks.
-  for (const r of robots) biobuzz.startWalls[r.id] = bbWallsTouched(r);
+  for (const r of robots) biobuzz.startWalls[r.id] = bbWallsAtStart(r);
 
   const world: World = {
     game: 'biobuzz',

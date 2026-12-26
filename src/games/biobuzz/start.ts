@@ -13,6 +13,7 @@ import {
   type BbRect,
 } from './config';
 import { bbFootprint } from './robot';
+import { bbFoldedFootprint } from './intakeStage';
 import { rotatedPolyBounds } from '../../sim/imported';
 
 /**
@@ -77,6 +78,15 @@ export interface BbStartLegality {
   reason: string | null;
 }
 
+export type BbFootprint = { front: number; rear: number; half: number };
+
+/**
+ * THE FOOTPRINT A MATCH STARTS ON: the intake folded, where the build folds it (`intakeStage.ts`), so a robot
+ * backed onto a wall by its mouth stands about 2.5 in closer than it drives. Every function here takes it as
+ * its default. 2D keeps the lowered one (`spawn.ts` passes it): its solid has no fold.
+ */
+export const bbStartFootprint = (spec: RobotSpec): BbFootprint => bbFoldedFootprint(spec, bbFootprint(spec));
+
 /** the axis-aligned box a rotated footprint occupies, plus the offset from the robot's origin
  * to that box's centre (non-zero whenever a one-ended sweeper makes the chassis asymmetric).
  *
@@ -86,8 +96,7 @@ export interface BbStartLegality {
  * that is arguably illegal and looks legal costs them the MATCH (G304's remedy is DISABLED).
  * It is also the same rectangle `spawn.ts` fits inside the perimeter, so the spawner and the
  * assessor cannot disagree about what the robot occupies. */
-function extents(spec: RobotSpec, headingDeg: number): { ax: number; ay: number; ox: number; oy: number } {
-  const e = bbFootprint(spec);
+function extents(spec: RobotSpec, headingDeg: number, e: BbFootprint): { ax: number; ay: number; ox: number; oy: number } {
   const h = (headingDeg * Math.PI) / 180;
   // `dcos`/`dsin`, not the engine's — this file is sim code (`elements.ts` `evalStart` calls it,
   // and the spawner seats a pose through it), so it is bound by the determinism rule the first
@@ -112,8 +121,8 @@ function extents(spec: RobotSpec, headingDeg: number): { ax: number; ay: number;
 }
 
 /** the footprint's AABB in field coordinates, for a pose. */
-function box(spec: RobotSpec, pose: StartPose): BbRect {
-  const { ax, ay, ox, oy } = extents(spec, pose.headingDeg);
+function box(spec: RobotSpec, pose: StartPose, fp: BbFootprint): BbRect {
+  const { ax, ay, ox, oy } = extents(spec, pose.headingDeg, fp);
   const cx = pose.x + ox;
   const cy = pose.y + oy;
   return { x0: cx - ax, x1: cx + ax, y0: cy - ay, y1: cy + ay };
@@ -165,13 +174,13 @@ export function bbOwnSide(a: Alliance): 1 | -1 {
  * in degrees, exactly as `StartPose` is everywhere else in the repo.
  *
  * Every clause is assessed on the FOOTPRINT — chassis plus whatever the sweeper sticks out
- * (`bbFootprint`) — and never on the chassis box or the centre. The sweeper is a physical part
+ * once folded (`bbStartFootprint`) — and never on the chassis box or the centre. The sweeper is a physical part
  * of the robot: it is what touches the wall, what sits in the LOADING ZONE, and what a FLOWER
  * foot stops. A centre-only test is how the pre-V1 anchors came to be "legal" while spawning a
  * robot with its whole sweeper through the perimeter.
  */
-export function bbEvalStart(spec: RobotSpec, pose: StartPose, a: Alliance): BbStartLegality {
-  const b = box(spec, pose);
+export function bbEvalStart(spec: RobotSpec, pose: StartPose, a: Alliance, fp: BbFootprint = bbStartFootprint(spec)): BbStartLegality {
+  const b = box(spec, pose, fp);
   const side = bbOwnSide(a);
 
   const contained = b.x0 >= -BB_HALF_X && b.x1 <= BB_HALF_X && b.y0 >= -BB_HALF_Y && b.y1 <= BB_HALF_Y;
@@ -183,8 +192,11 @@ export function bbEvalStart(spec: RobotSpec, pose: StartPose, a: Alliance): BbSt
   // wall contact with — one tolerance, so "touching" means the same thing to the assessor, to
   // `bbSnapStart`'s seat and to anything that later asks whether a robot is against the wall.
   const t = C.START_TOUCH_TOL;
-  const touching =
-    b.x0 <= -BB_HALF_X + t || b.x1 >= BB_HALF_X - t || b.y0 <= -BB_HALF_Y + t || b.y1 >= BB_HALF_Y - t;
+  // ⚠️ OR WITH THE INTAKE DOWN. A pose placed with the lowered intake at the wall is a start drivers have saved
+  // and autos are planned from. Folded it stands about 2.5 in off, and refusing it would gain nobody anything.
+  const atWall = (q: BbRect): boolean =>
+    q.x0 <= -BB_HALF_X + t || q.x1 >= BB_HALF_X - t || q.y0 <= -BB_HALF_Y + t || q.y1 >= BB_HALF_Y - t;
+  const touching = atWall(b) || atWall(box(spec, pose, bbFootprint(spec)));
 
   // G304.D — every FLOWER, not just the two on this alliance's half. A pose clear of its own
   // side cannot reach the far ones anyway, so testing all four costs nothing and means the
@@ -225,8 +237,8 @@ function bbWalls(a: Alliance): Wall[] {
 }
 
 /** the pose that seats `spec` against `wall` at along-wall coordinate `u`, keeping `heading`. */
-function seat(spec: RobotSpec, wall: Wall, u: number, headingDeg: number): StartPose {
-  const { ax, ay, ox, oy } = extents(spec, headingDeg);
+function seat(spec: RobotSpec, wall: Wall, u: number, headingDeg: number, fp: BbFootprint): StartPose {
+  const { ax, ay, ox, oy } = extents(spec, headingDeg, fp);
   // BB_WALL_SEAT is a hundredth of an inch — two orders of magnitude below anything
   // measurable and far under `START_TOUCH_TOL`, so the robot is still TOUCHING by every rule
   // that reads contact while being unambiguously INSIDE by every rule that reads containment.
@@ -278,8 +290,8 @@ const SNAP_STEP = 0.5;
  * the honest failure is a pose inside the field that a referee would move, not a pose outside
  * it that nothing can render.
  */
-export function bbSnapStart(spec: RobotSpec, pose: StartPose, a: Alliance): StartPose {
-  if (bbEvalStart(spec, pose, a).legal) return pose;
+export function bbSnapStart(spec: RobotSpec, pose: StartPose, a: Alliance, fp: BbFootprint = bbStartFootprint(spec)): StartPose {
+  if (bbEvalStart(spec, pose, a, fp).legal) return pose;
 
   let best: StartPose | null = null;
   let bestCost = Infinity;
@@ -287,8 +299,8 @@ export function bbSnapStart(spec: RobotSpec, pose: StartPose, a: Alliance): Star
   for (const wall of bbWalls(a)) {
     const lim = wall === 'left' || wall === 'right' ? BB_HALF_Y : BB_HALF_X;
     for (let u = -lim; u <= lim; u += SNAP_STEP) {
-      const cand = seat(spec, wall, u, pose.headingDeg);
-      if (!bbEvalStart(spec, cand, a).legal) continue;
+      const cand = seat(spec, wall, u, pose.headingDeg, fp);
+      if (!bbEvalStart(spec, cand, a, fp).legal) continue;
       const cost = (cand.x - pose.x) ** 2 + (cand.y - pose.y) ** 2;
       // TIES ARE BROKEN BY THE LOWER ALONG-WALL COORDINATE, not by which wall came first in
       // `bbWalls`. A pose in a corner is equidistant from two seats on two different walls,
@@ -305,7 +317,7 @@ export function bbSnapStart(spec: RobotSpec, pose: StartPose, a: Alliance): Star
   if (best) return best;
 
   // nothing legal anywhere on this alliance's frontage: keep the pose, inside the field.
-  const { ax, ay, ox, oy } = extents(spec, pose.headingDeg);
+  const { ax, ay, ox, oy } = extents(spec, pose.headingDeg, fp);
   const limX = Math.max(0, BB_HALF_X - ax);
   const limY = Math.max(0, BB_HALF_Y - ay);
   return {
@@ -318,7 +330,7 @@ export function bbSnapStart(spec: RobotSpec, pose: StartPose, a: Alliance): Star
 /** the footprint AABB of a pose — exported for the smoke lane and the gallery, so neither
  * re-derives the rectangle the rules above are written against. */
 export function bbStartBox(spec: RobotSpec, pose: StartPose): BbRect {
-  return box(spec, pose);
+  return box(spec, pose, bbStartFootprint(spec));
 }
 
 /**

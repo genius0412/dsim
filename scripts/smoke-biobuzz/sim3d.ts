@@ -1,3 +1,4 @@
+import { bbStageKey } from '../../src/games/biobuzz/intakeStage';
 import { stampReplayRules } from '../../src/sim/replay';
 import type { Check } from './harness';
 import { bbCoerce, cmd, mkWorld, mkWorld3d, mkWorld3dPair, run, run3d, setup } from './harness';
@@ -983,6 +984,7 @@ export function sim3dChecks(check: Check): void {
         w.match.phaseTimeLeft = 1000;
         w.balls.length = 0;
         const r = w.robots[0];
+        delete r.bbStage; // mid-match: the intake is down
         r.heading = Math.PI / 2 + (16 * Math.PI) / 180;
         r.pos.x = 0;
         r.pos.y = BB_HALF_Y - robotExtents(r).front - 3;
@@ -2948,6 +2950,7 @@ export function sim3dChecks(check: Check): void {
         for (const dt of ['mecanum', 'swerve'] as const) {
           const w = mkWorld3dPair('free', 7, { drivetrain: dt });
           w.balls.length = 0;
+          w.robots[0].hopper.length = 0; // the lowered intake is what presses the bar (lifted: the STAGE3D lane)
           w.robots[1].pos.x = -60 * bar;
           w.robots[1].pos.y = 60;
           const r = w.robots[0];
@@ -3000,6 +3003,7 @@ export function sim3dChecks(check: Check): void {
       for (const dt of ['mecanum', 'swerve'] as const) {
         const w = mkWorld3dPair('free', 81, { drivetrain: dt });
         w.balls.length = 0;
+        w.robots[0].hopper.length = 0;
         w.robots[1].pos.x = -60 * bar;
         w.robots[1].pos.y = 60;
         const r = w.robots[0];
@@ -4549,8 +4553,11 @@ export function sim3dChecks(check: Check): void {
           );
           const r0 = w.robots[0];
           const h = bbHeightNow(w, r0.spec);
-          const shapes = chassis3dReachShapes(r0.spec, h, false);
+          // everything it is built of where it stands: folded where the build folds, down where it does not
+          const stage = bbStageKey(r0, w.time);
+          const shapes = [...chassis3dShapes(r0.spec, h, false, false, false, false, false, false, stage), ...chassis3dPocketShapes(r0.spec, h, false, false, false, false, false, stage), ...chassis3dReachShapes(r0.spec, h, false, false, stage)];
           for (const s of shapes) {
+            if (s.shape === 'round' || s.shape === 'prism') continue; // the upper body stands inside the frame
             for (const sx of [-1, 1] as const) {
               for (const sy of [-1, 1] as const) {
                 const l = rot({ x: s.cx + sx * s.hx, y: s.cy + sy * s.hy }, r0.heading);
