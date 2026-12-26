@@ -46,6 +46,7 @@ import { PaceContext, PaceTag } from './pace/PaceTag';
 import { usePace, useRecordedRunCurve } from './pace/usePace';
 import type { PaceRun } from './pace/resolve';
 import type { PaceCurve } from './pace/curve';
+import { useWinter } from './winterKit';
 
 /**
  * ── WHERE THE CONNECTION CHIP AND THE PING GRAPH WENT ──────────────────────────────────────
@@ -161,9 +162,12 @@ function LoadingScreen({ busy, game, flat, steps }: { busy: boolean; game: strin
     const t = window.setTimeout(() => setGone(true), screenFadeMs() + 50);
     return () => window.clearTimeout(t);
   }, [busy]);
+  const winter = useWinter();
   if (gone && !busy) return null;
   return (
     <div className={`game-loading${flat ? ' flat' : ''}${busy ? '' : ' out'}`} role="status">
+      {/* the boot screen's snow and lights, behind the card */}
+      {winter && <winter.WinterScene lights ground={flat ? 'shell' : 'stage'} />}
       <div className="game-loading-card">
         <div className="game-loading-game">{game}</div>
         <div className="game-loading-title">Getting the field ready</div>

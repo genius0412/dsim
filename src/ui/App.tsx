@@ -66,6 +66,7 @@ const Wrapped = lazy(() => import('./wrapped/Wrapped'));
 import { useQuiet, useWrappedEntry, wrappedStore } from './wrappedEntry';
 import { wrappedClosed } from '../wrapped';
 import { WrappedInvite } from './WrappedInvite';
+import { useWinter, useWinterUnasked, winterUnasked } from './winterKit';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import type { RobotSpec } from '../types';
 import { Announcements } from './Announcements';
@@ -1268,7 +1269,13 @@ export function App() {
     if (accountUserId && screen === 'home' && wrappedStore.takeSignIn() && !wrappedClosed()) navigate('wrapped');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountUserId, screen]);
-  const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite);
+  // the winter decor, and the card that asks about it. ONE INVITATION A VISIT: a visit that opens with the
+  // winter card owed leaves the Wrapped one for the next. Not in an activity, whose storage may not last.
+  const winter = useWinter();
+  const winterAsk = useWinterUnasked() && !inActivity;
+  const [winterFirst] = useState(() => winterUnasked() && !inActivity);
+  const winterQuiet = useQuiet(screen === 'home' && winterAsk && !!winter);
+  const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite && !winterFirst);
 
   // load the account's display handle once per sign-in. Kept out of AccountSync's
   // effect on purpose: that one is guarded by a module-level `syncedUser` so settings
@@ -2564,6 +2571,7 @@ export function App() {
       )}
       {/* THE MENU STAGE behind Home and Play: ONE mount for both, so Play is a camera fly, not a page load */}
       {stageView && <MenuStage game={settings.game} view={stageView} spec={shown.spec} alliance={shown.alliance} />}
+      {winter && (stageView || screen === 'home') && <winter.WinterScene menu ground={stageView ? 'stage' : 'shell'} />}
       <AppShell
         onNav={goNav}
         right={right}
@@ -2587,6 +2595,7 @@ export function App() {
         page={popup ? 'modes' : screen}
         scrollPage={scrollPage}
         popup={popup}
+        decor={winter && (stageView || screen === 'home') ? <winter.WinterLights menu /> : null}
       >
       {authEnabled && <AccountSync onUser={onSyncUser} onLoad={onSyncLoad} seed={onSyncSeed} />}
       {/* THE BLOCKING GATES, NESTED RATHER THAN STACKED. A brand-new account trips both
@@ -2648,6 +2657,8 @@ export function App() {
           }}
         />
       )}
+
+      {winter && screen === 'home' && winterQuiet && !modalsWait && <winter.WinterCard />}
 
       {/* THE ONE-TIME INVITATION, after everything else has had its turn (`useQuiet`) and never over a popup */}
       {screen === 'home' && inviteQuiet && !modalsWait && accountUserId && (

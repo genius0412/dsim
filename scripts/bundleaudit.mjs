@@ -67,6 +67,8 @@
  *                poster mat, so Rollup splits it out of both. Pure numbers, no three.js.
  *   reveal     — THE RESULTS SCREEN (`Results-*.js`, 2026-12-26) with the show it opens on: layout, motion, skip and
  *                sound, and its two report forms. `resultsLoader.ts` asks for it once a match is on the screen.
+ *   winter     — THE WINTER DECOR (`Winter-*.js`, 2026-12-26): the scene's markup and the first-visit card.
+ *                `winterKit.ts` fetches it in December and January, unless the player turned the decor off.
  *   credits    — THE CONTRIBUTORS PAGE (`Contributors-*.js`, 2026-12-26) and the arena table it credits from
  *                (`environments-*.js`), which the 3D scene shares. Both were in `main`.
  *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
@@ -249,6 +251,8 @@ function routeFor(file, buf) {
   if (/^Wrapped-[^/]*\.js$/.test(base)) return 'wrapped';
   // the results screen (`src/ui/Results.tsx`), fetched while the match is played
   if (/^Results-[^/]*\.js$/.test(base)) return 'reveal';
+  // the winter decor (`src/ui/Winter.tsx`)
+  if (/^Winter-[^/]*\.js$/.test(base)) return 'winter';
   // the contributors page, and the arena table it shares with the 3D scene
   if (/^(Contributors|environments)-[^/]*\.js$/.test(base)) return 'credits';
   // the card page's music, split from it (`src/ui/wrapped/score.ts`), by FILENAME
@@ -594,6 +598,10 @@ const BASELINE = {
   // 2026-12-26: 1112.9 -> 1111.3, MEASURED: the results screen left for its own chunk (`reveal`), and `main` keeps
   // the settling line that opens it.
   main: { gzip: 1111.3 * 1000 },
+  // 2026-12-26: NEW, MEASURED: the winter decor's components. Its stylesheet is a lazy file beside it (2 KB), and the
+  // boot screen's half is in `index.html` (+3.5 KB). `main` grew 0.67 KB for the loader and the wiring, inside
+  // the tolerance, so its baseline stays.
+  winter: { gzip: 0.73 * 1000 },
   // `@discord/embedded-app-sdk` behind `watchDiscordParticipants`'s dynamic import —
   // loaded only inside a real Discord Activity embed (`onDiscordHost()` gates the
   // import), so no ordinary player downloads it. MEASURED 2026-09-18.

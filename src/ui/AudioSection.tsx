@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type { GameSettings } from '../game';
 import { MatchAudio } from '../audio';
 import { loadThemePref, setThemePref, type ThemePref } from '../theme';
+import { setWinter, subscribeWinter, winterOn, winterSeason } from '../winter';
 import { PERF_DISPLAY_LEVELS } from '../settings';
 import type { PerfDisplay } from '../types';
 import { OptRow, ToggleRow } from './OptRow';
@@ -124,6 +125,7 @@ export function AudioSection({
   const silent = vol.master <= 0;
 
   const [theme, setTheme] = useState<ThemePref>(() => loadThemePref());
+  const winter = useSyncExternalStore(subscribeWinter, winterOn);
   const pickTheme = (pref: ThemePref): void => {
     setThemePref(pref); // persists + stamps <html data-theme> immediately
     setTheme(pref);
@@ -230,6 +232,8 @@ export function AudioSection({
             onPick={pickTheme}
             options={THEMES.map((t) => ({ v: t.id, t: t.title }))}
           />
+          {/* per device, like the theme, and only while there is something to turn off (`src/winter.ts`) */}
+          {winterSeason() && <ToggleRow label="Winter decorations" value={winter} onPick={setWinter} />}
           {/* the stack of messages in the field's top-left corner during a match
               (scoring, gate, penalties). It is a read-out and never a control, so
               turning it off costs nothing but the reading. */}

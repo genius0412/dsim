@@ -1810,3 +1810,18 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   ink; the time card's split bar keeps `--ds-viz-1/2/3` on an ink slab, and the game card, the
   community bands and the summary strip use the game fields `--ds-wr-decode/chain/biobuzz`. The share
   image is 1080×1350 on the poster tokens, read at draw time, in the app's fonts.
+
+## WINTER DECOR (December and January, owner 2026-12-26)
+
+Snow, a string of lights, a snow drift with firs, and settled snow on a few things. On by default in season, off in one press. `src/winter.ts` is the switch; `<html data-winter>` is the only thing CSS reads.
+
+- **ONE SCENE, IN `index.html`.** `.wx` (four snow layers, the drift, the lights) is inline CSS and SVG because the boot screen shows before any file loads. The same rules then dress the match's loading screen, Home and Play, so nothing is drawn twice. The markup is in `index.html` and `src/ui/Winter.tsx`; a smoke check compares them. It costs `index.html` 3.4 KB gzipped, so keep the artwork small.
+- **The rest is lazy.** `src/ui/winterKit.ts` (`useWinter()`) fetches `Winter.tsx` and `winter.css` only while the decor shows, through `loadOptionalChunk`: a chunk that fails is a page without decor, never an error.
+- **Every rule starts `:root[data-winter]`** (checked). Turning the decor off is removing that attribute, so a rule outside it would stay up.
+- **Where the snow falls:** the boot screen, the loading screen, Home, Play and the popups over Play. Always behind the content. Not on reading pages, tables, forms or a live match. The results screen has none: its own rules allow no decoration.
+- **Ordinary pages** get a still string of lights under the bar. It is `.ds-app`'s own background, so it takes no space, has no stacking context and scrolls away.
+- **The snow layers move by `transform` and `translate`, the glow by `opacity`,** and nothing else. They pause under a dialog, whose scrim blurs what is behind it. Reduced motion stops them all.
+- **One snowfall across screens:** `useSharedClock` starts a new scene's animations where the boot screen's were, so flakes do not jump at the handover.
+- **The first-visit card** (`WinterCard`) is asked once per device, on Home, after everything else has had its turn (`useQuiet`). A visit that opens with it owed does not show the Wrapped invitation; that waits for the next visit. Not shown in a Discord activity, where storage may not last.
+- **The sponsor's marks are never covered or dressed.** The card sits above Home's footer for that reason.
+- **Audits run with it off** (`decodesim.winter` = `off` in `shiftaudit`, `shots`, `firstload` and the importer drivers), so a December run compares with a June one. `DSIM_WINTER=on` turns it on in `shiftaudit` and `firstload`.
