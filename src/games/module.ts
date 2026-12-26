@@ -47,6 +47,9 @@ export interface GameModule extends GameSimModule {
    * ⇒ no chime, which is DECODE and Chain Reaction.
    */
   teleopChimes?: readonly number[];
+  /** the playing surface's half-size where it is smaller than `bounds` (Chain Reaction's hold its
+   * accelerators too): what the winter backdrop is laid round. Absent is `bounds`. */
+  boardHalf?: { halfX: number; halfY: number };
   /** `screenUp` is world-space "up" for z-lift — CR raises the beams into extruded tubes. */
   drawField(ctx: CanvasRenderingContext2D, world: World, screenUp?: Vec2): void;
   /** extra overlays drawn after the field, before robots (DECODE: ramp strips) */

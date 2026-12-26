@@ -24,7 +24,7 @@ export interface PhysicsClient {
   cancel(): void;
   robotFromShareFile(bytes: ArrayBuffer | Uint8Array): Promise<Result<Robot>>;
   robotFromSpec(spec: unknown): Promise<Result<Robot>>;
-  robotFromZenith(robotJson: unknown): Promise<Result<Robot>>;
+  robotFromZenith(robotJson: unknown, options?: { shotIntervalS?: number }): Promise<Result<Robot>>;
   toZenithRobot(robot: Robot | Record<string, unknown>): Promise<Result<object>>;
   standardRobot(id: string, options?: { intake?: 'sweeper' | 'siderollers' | 'ramp' }): Promise<Result<Robot>>;
   standardRobots(): Promise<Result<{ id: string; name: string }[]>>;
@@ -125,7 +125,7 @@ export function createPhysicsClient(makeWorker: () => WorkerLike): PhysicsClient
     cancel,
     robotFromShareFile: (bytes) => call('robotFromShareFile', [bytes]),
     robotFromSpec: (spec) => call('robotFromSpec', [spec]),
-    robotFromZenith: (json) => call('robotFromZenith', [json]),
+    robotFromZenith: (json, options) => call('robotFromZenith', [json, options]),
     toZenithRobot: (robot) => call('toZenithRobot', [robot]),
     standardRobot: (id, options) => call('standardRobot', [id, options]),
     standardRobots: () => call('standardRobots', []),

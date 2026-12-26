@@ -1,5 +1,6 @@
-import { lazy, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
+import { OverlayDialog } from './OverlayDialog';
 import { useDialog } from './useDialog';
 import type { GameSettings } from '../game';
 import { hasStoredSettings, keepImportActive, loadSettings, newPlayerSettings, rememberStandardRobot, saveSettings, switchGame, syncAudioMirrors, withoutImport } from '../settings';
@@ -21,7 +22,7 @@ import { moduleFor } from '../games';
 import { preloadRoomPhysics } from '../net/roomPhysics';
 import { preloadRoomView } from '../net/roomView';
 import { FriendsProvider, FriendToasts } from './friendsContext';
-import { CloseGlyph } from './FriendsPanel';
+import { CloseGlyph } from './CloseGlyph';
 import { challengeOf, type PendingChallenge } from './challenge';
 import type { RoomConfig, RoomKind } from '../net/protocol';
 import { useNewVersion } from '../net/version';
@@ -56,6 +57,8 @@ const ImportEditor = lazy(() => import('../robotImport/ui/ImportEditor'));
  */
 const Competitions = lazy(() => import('./Competitions'));
 const CompMatchPlay = lazy(() => import('./Competitions').then((m) => ({ default: m.CompMatchPlay })));
+/** CONTRIBUTORS, lazy for the reason `Admin` is: a page of names that nothing else needs (`bundleaudit`: `credits`). */
+const Contributors = lazy(() => import('./Contributors').then((m) => ({ default: m.Contributors })));
 /**
  * DSIM WRAPPED (`/<game>/wrapped`, `src/ui/wrapped/`), lazy for the reason `Admin` is: a page each
  * player opens once or twice a year, with its own sheet, cards and share-image drawer.
@@ -67,6 +70,7 @@ const ReplayView = lazy(() => import('./ReplayView').then((m) => ({ default: m.R
 import { useQuiet, useWrappedEntry, wrappedStore } from './wrappedEntry';
 import { wrappedClosed } from '../wrapped';
 import { WrappedInvite } from './WrappedInvite';
+import { useWinter, useWinterUnasked, winterUnasked } from './winterKit';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import type { RobotSpec } from '../types';
 import { Announcements } from './Announcements';
@@ -113,7 +117,6 @@ import { maintenanceLine } from './MaintenanceBanner';
 import { dropQueue, peekQueue } from './queueKeeper';
 import { ProfileMenu } from './ProfileMenu';
 import { Download } from './Download';
-import { Contributors } from './Contributors';
 import { Privacy, Terms } from './Legal';
 import { Donate } from './Donate';
 import { Changelog } from './Changelog';
@@ -536,55 +539,6 @@ function screenForNav(n: ShellNav): Screen {
     case 'admin':
       return 'admin';
   }
-}
-
-/**
- * ONE SHELL DIALOG over the `.overlay` scrim (design review C07). Every start guard below is
- * one of these, so the dialog semantics live in one place: the PANEL is the dialog (not the
- * scrim), labelled by its visible title, and `useDialog` moves focus in, traps Tab and hands
- * focus back. `onClose` is the SAME handler as Escape and the corner X; omit it for one that
- * has to be answered, and there is no X and Escape does nothing. The X is LAST in the DOM
- * (placed by CSS) so `useDialog`'s first-control focus still lands on the dialog's own buttons.
- */
-function OverlayDialog({
-  title,
-  onClose,
-  page = false,
-  phone = false,
-  children,
-}: {
-  title: ReactNode;
-  onClose?: () => void;
-  /** a dialog that holds a page's cards (Setup): left-aligned, like the popups over Play */
-  page?: boolean;
-  /** a phone's popup: the height of the screen, at a finger's size */
-  phone?: boolean;
-  children: ReactNode;
-}) {
-  const ref = useDialog(onClose);
-  const titleId = useId();
-  return (
-    <div className="overlay">
-      <div
-        ref={ref}
-        className={`overlay-panel ds-popup${page ? ' page' : ''}${phone ? ' ph-pop' : ''}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-      >
-        <h2 className="ds-dialog-title" id={titleId}>
-          {title}
-        </h2>
-        {children}
-        {onClose && (
-          <button className="ds-btn ghost small ds-popup-x" onClick={onClose} aria-label="Close">
-            <CloseGlyph />
-          </button>
-        )}
-      </div>
-    </div>
-  );
 }
 
 /**
@@ -1340,7 +1294,13 @@ export function App() {
     if (accountUserId && screen === 'home' && wrappedStore.takeSignIn() && !wrappedClosed()) navigate('wrapped');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountUserId, screen]);
-  const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite);
+  // the winter decor, and the card that asks about it. ONE INVITATION A VISIT: a visit that opens with the
+  // winter card owed leaves the Wrapped one for the next. Not in an activity, whose storage may not last.
+  const winter = useWinter();
+  const winterAsk = useWinterUnasked() && !inActivity;
+  const [winterFirst] = useState(() => winterUnasked() && !inActivity);
+  const winterQuiet = useQuiet(screen === 'home' && winterAsk && !!winter);
+  const inviteQuiet = useQuiet(screen === 'home' && wrappedUi.invite && !winterFirst);
 
   // load the account's display handle once per sign-in. Kept out of AccountSync's
   // effect on purpose: that one is guarded by a module-level `syncedUser` so settings
@@ -2696,6 +2656,7 @@ export function App() {
       )}
       {/* THE MENU STAGE behind Home and Play: ONE mount for both, so Play is a camera fly, not a page load */}
       {stageView && <MenuStage game={settings.game} view={stageView} spec={shown.spec} alliance={shown.alliance} home={phoneHome} />}
+      {winter && (stageView || screen === 'home') && <winter.WinterScene menu ground={stageView ? 'stage' : 'shell'} />}
       <AppShell
         onNav={goNav}
         right={right}
@@ -2720,6 +2681,7 @@ export function App() {
         scrollPage={scrollPage}
         popup={popup}
         tabs={phoneConfigure ? 'configure' : phoneRecords ? 'records' : phoneProfile ? 'profile' : undefined}
+        decor={winter && screen === 'home' ? <winter.WinterLights menu /> : null}
       >
       {authEnabled && <AccountSync onUser={onSyncUser} onLoad={onSyncLoad} seed={onSyncSeed} />}
       {/* THE BLOCKING GATES, NESTED RATHER THAN STACKED. A brand-new account trips both
@@ -2776,6 +2738,8 @@ export function App() {
           onGame={pickGame}
         />
       )}
+
+      {winter && screen === 'home' && winterQuiet && !modalsWait && <winter.WinterCard />}
 
       {/* THE ONE-TIME INVITATION, after everything else has had its turn (`useQuiet`) and never over a popup.
           A phone's Home has the story's ring instead */}
@@ -3276,7 +3240,11 @@ export function App() {
         />
       )}
             {screen === 'download' && <Download />}
-      {screen === 'contributors' && <Contributors onOpenProfile={openProfile} />}
+      {screen === 'contributors' && (
+        <LoadBoundary what="the contributors" fallback={<p className="ds-loading">Loading…</p>}>
+          <Contributors onOpenProfile={openProfile} />
+        </LoadBoundary>
+      )}
       {/* legal pages are public and must stay reachable without an account —
           AdSense review fetches /privacy directly */}
       {screen === 'privacy' && <Privacy />}

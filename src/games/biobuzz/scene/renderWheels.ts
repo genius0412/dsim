@@ -58,6 +58,9 @@ export const GRIPFORCE_YELLOW = '#f8cc05';
 export const WHEEL_RUBBER = '#2d2d2f';
 const HUB = '#191b1e';
 const WEB = '#25272b';
+/** a black tyre's own wheel, a shade that reads inside it from across the field */
+const CORE = '#8d959e';
+const CORE_WEB = '#6c747d';
 const PIN = '#c9ced4';
 
 type V = readonly [number, number, number];
@@ -271,17 +274,17 @@ export function mecanumMetal(high: boolean, hand: 1 | -1): THREE.BufferGeometry 
 
 /** a plastic wheel's web from `y0` to `y1`: the bore, a solid middle out to `webR`, then eight spokes with
  *  windows between them, inside a wall at `windowR` that runs `half` each way along the axle */
-function spokes(S: Soup, boreR: number, webR: number, windowR: number, y0: number, y1: number, half: number): void {
+function spokes(S: Soup, boreR: number, webR: number, windowR: number, y0: number, y1: number, half: number, web = WEB, wall = HUB): void {
   const n = 16;
   const at = (r: number, k: number, y: number): V => polar(r, ((k + 0.5) * 2 * Math.PI) / n, y);
   for (let k = 0; k < n; k++) {
     const m = polar(-1, ((k + 1) * 2 * Math.PI) / n, 0);
-    S.color(WEB);
+    S.color(web);
     for (const [y, s] of [[y1, 1], [y0, -1]] as const) {
       S.quad(at(boreR, k, y), at(boreR, k + 1, y), at(webR, k + 1, y), at(webR, k, y), [0, s, 0]);
       if (k % 2) S.quad(at(webR, k, y), at(webR, k + 1, y), at(windowR, k + 1, y), at(windowR, k, y), [0, s, 0]);
     }
-    S.color(HUB);
+    S.color(wall);
     if (k % 2) S.quad(at(boreR, k - 1, y0), at(boreR, k + 1, y0), at(boreR, k + 1, y1), at(boreR, k - 1, y1), m);
     S.quad(at(windowR, k, -half), at(windowR, k + 1, -half), at(windowR, k + 1, half), at(windowR, k, half), m);
   }
@@ -342,18 +345,18 @@ export function omniBody(high: boolean): THREE.BufferGeometry {
   const S = new Soup(1);
   const seg = high ? 16 : 10;
   const face = high ? O.w / 2 : O.bodyY;
-  S.color(HUB);
+  S.color(CORE);
   band(S, seg, O.bodyR, -O.bodyY, O.bodyR, O.bodyY, [1, 0], true);
   band(S, seg, O.dishR, -face, O.dishR, face, [-1, 0], true);
   for (const s of [1, -1] as const) {
     if (high) {
-      S.color(WEB);
+      S.color(CORE_WEB);
       band(S, seg, O.dishR, s * face, O.lipR, s * face, [0, s]);
       band(S, seg, O.lipR, s * O.bodyY, O.lipR, s * face, [1, 0], true);
-      S.color(HUB);
+      S.color(CORE);
       band(S, seg, O.lipR, s * O.bodyY, O.bodyR, s * O.bodyY, [0, s]);
     } else band(S, seg, O.dishR, s * face, O.bodyR, s * face, [0, s]);
-    S.color(WEB);
+    S.color(CORE_WEB);
     band(S, seg, O.boreR, s > 0 ? 4 : 0, O.dishR, s > 0 ? 4 : 0, [0, s]);
   }
   if (high) band(S, seg, O.boreR, 0, O.boreR, 4, [-1, 0], true);
@@ -395,12 +398,12 @@ export function hogbackTyre(size: keyof typeof HOGBACK, high: boolean): THREE.Bu
 export function hogbackCore(size: keyof typeof HOGBACK, high: boolean): THREE.BufferGeometry {
   const H = HOGBACK[size];
   const S = new Soup(1);
-  if (high) spokes(S, H.boreR, H.webR, H.windowR, -4, 0, H.w / 2);
+  if (high) spokes(S, H.boreR, H.webR, H.windowR, -4, 0, H.w / 2, CORE_WEB, CORE);
   else {
     const seg = 12;
-    S.color(WEB);
+    S.color(CORE_WEB);
     for (const [y, s] of [[0, 1], [-4, -1]] as const) S.fan(Array.from({ length: seg }, (_, k) => polar(H.windowR, ((k - 0.5) * 2 * Math.PI) / seg, y)), [0, s, 0]);
-    S.color(HUB);
+    S.color(CORE);
     band(S, seg, H.windowR, -H.w / 2, H.windowR, H.w / 2, [-1, 0], true);
   }
   return S.build(true);

@@ -37,6 +37,7 @@
  *   node scripts/smokeshard.mjs --shards=8      # pick the width
  *   node scripts/smokeshard.mjs --verbose       # every PASS line, not just the summary
  *   node scripts/smokeshard.mjs --calibrate     # re-measure per-block cost for bin-packing
+ *   node scripts/smokeshard.mjs --changed       # skip blocks whose inputs have not changed (testcache.mjs)
  *   node scripts/smokeshard.mjs --file=scripts/smoke.ts --expect=1765
  *
  * Quiet by default: a green run prints a few lines, not 1,770. Failures always print in
@@ -51,6 +52,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import ts from 'typescript';
+import { openCache } from './testcache.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -65,6 +67,7 @@ const flag = (name) => argv.includes(`--${name}`);
 const TARGET = arg('file', 'scripts/smoke.ts');
 const VERBOSE = flag('verbose');
 const CALIBRATE = flag('calibrate');
+const CHANGED = flag('changed');
 const EXPECT = arg('expect', '');
 /**
  * Default width. Not `cpus().length`: each shard is a full `tsx` process that transpiles its own
@@ -208,15 +211,25 @@ if (arg('costs', '')) {
  * serial one would, and a cost table nobody waits four minutes for is a cost table that gets
  * refreshed. Pass `--shards=1` for the unskewed measurement.
  */
-const width = SHARDS;
+const cache = CALIBRATE ? null : await openCache(TARGET, (f) => f.statements.filter(isUnit).slice(0, units.length).map((node, id) => ({ id, node })));
+/** blocks an identical run already passed; empty unless `--changed` */
+const reused = new Map();
+if (CHANGED && cache)
+  for (const u of units) {
+    const checks = cache.reusable(u.index);
+    if (checks !== null) reused.set(u.index, checks);
+  }
+const reusedChecks = [...reused.values()].reduce((a, n) => a + n, 0);
+const toRun = units.filter((u) => !reused.has(u.index));
+const width = Math.min(SHARDS, toRun.length);
 const buckets = Array.from({ length: width }, () => ({ units: [], cost: 0 }));
 if (width === 1) {
-  buckets[0].units = units.slice();
+  buckets[0].units = toRun.slice();
 } else {
   // longest-processing-time-first: the classic greedy makespan heuristic. With a calibrated
   // cost table this lands every shard within a few percent of the mean; without one it
   // degenerates to round-robin, which is still correct, just lumpier.
-  for (const u of [...units].sort((a, b) => costOf(b) - costOf(a))) {
+  for (const u of [...toRun].sort((a, b) => costOf(b) - costOf(a))) {
     const b = buckets.reduce((lo, x) => (x.cost < lo.cost ? x : lo), buckets[0]);
     b.units.push(u);
     b.cost += costOf(u);
@@ -227,7 +240,7 @@ if (width === 1) {
 // STRUCTURAL GUARD: every unit assigned exactly once. Set equality against the parse, not a
 // count — a bug that dropped one unit and duplicated another would pass a count.
 {
-  const seen = new Set();
+  const seen = new Set(reused.keys());
   let dupes = 0;
   for (const b of buckets) for (const u of b.units) (seen.has(u.index) ? dupes++ : seen.add(u.index));
   const missing = units.filter((u) => !seen.has(u.index));
@@ -246,12 +259,15 @@ const banner = (i) =>
 
 const files = buckets.map((b, i) => {
   const body = [
+    cache ? 'declare const __dsimUnit: { begin(id: number): void; end(): void };\n' : '',
     preamble.join(''),
     banner(i),
     ...b.units.map((u) =>
       CALIBRATE
         ? `\n{ const __t = Date.now(); try {${u.text}\n} finally { console.error('##UNIT ${u.key} ' + (Date.now() - __t)); } }\n`
-        : u.text,
+        : cache
+          ? `\n__dsimUnit.begin(${u.index});${u.text}\n__dsimUnit.end();\n`
+          : u.text,
     ),
     `\nconsole.log(failures === 0 ? '\\nSHARD OK' : '\\n' + failures + ' FAILURES');\n`,
     `process.exit(failures === 0 ? 0 : 1);\n`,
@@ -278,7 +294,7 @@ const t0 = Date.now();
 
 const runShard = (file, i) =>
   new Promise((done) => {
-    const child = spawn(process.execPath, [tsxBin, file], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [tsxBin, ...(cache?.nodeArgs ?? []), file], { cwd: ROOT, env: cache?.env(i) ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] });
     const out = [];
     const marks = [];
     let tail = '';
@@ -305,6 +321,7 @@ const runShard = (file, i) =>
   });
 
 const results = await Promise.all(files.map(runShard));
+cache?.save();
 const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
 
 if (CALIBRATE) {
@@ -338,14 +355,16 @@ for (const r of crashed) {
   if (err) console.log(err.split(/\r?\n/).slice(-25).map((l) => `  ${l}`).join('\n'));
 }
 
-const spread = results.map((r) => r.pass + r.fail.length);
+const spread = results.length ? results.map((r) => r.pass + r.fail.length) : [0];
 console.log(
   `\n${total} checks across ${width} shard${width > 1 ? 's' : ''} in ${elapsed}s ` +
-    `(blocks ${units.length}, per-shard checks ${Math.min(...spread)}–${Math.max(...spread)})`,
+    `(blocks ${toRun.length}, per-shard checks ${Math.min(...spread)}–${Math.max(...spread)})`,
 );
 
+if (CHANGED) console.log(`REUSED ${reusedChecks} checks in ${reused.size} of ${units.length} blocks: they passed before with identical inputs`);
+
 let bad = failures.length > 0 || crashed.length > 0;
-if (EXPECT && total !== Number(EXPECT)) {
+if (EXPECT && total + reusedChecks !== Number(EXPECT)) {
   console.log(`EXPECTED ${EXPECT} checks, ran ${total} — a block may have been added, removed or dropped.`);
   bad = true;
 }

@@ -59,6 +59,7 @@ import {
   bbIntakeReach,
   bbMechEnvelopes,
 } from '../config';
+import { bbStageSolids } from '../intakeStage';
 import { bbMouths, mouthAxes } from '../robot';
 import { bbImportClipReach, bbImportMouths, bbSideRollerOffsets } from '../importMech';
 import { carveImportPlates, clipHalf } from '../../../sim/importedMech';
@@ -68,7 +69,7 @@ import { EDGE_ANGLE, type BbEdge } from '../mounts';
 import { cadCellBox, cadStatics, cadTrayHulls, cadTrayRiders } from './fieldColliders';
 import { buildFlowerTubes3d } from './flowerTube';
 import { GROUP_CHASSIS, GROUP_ELEMENT_BIT, GROUP_RING_BIT, GROUP_NECTAR_BIT, GROUP_RAMP, GROUP_SKIRT, GROUP_SKIRT_NECTAR, GROUP_TILES, offTiles } from './groups';
-import { pitchQuatY, quatMul, tiltQuatX, yawQuat, type Quat } from './math3';
+import { pitchQuatY, quatMul, tiltQuatX, yawQuat, type Quat, rotVec } from './math3';
 
 /**
  * TEST-ONLY OVERRIDE for `BB3_FIELD_COLLIDERS`, read by every CAD-vs-fallback branch in this
@@ -1128,6 +1129,8 @@ export interface Chassis3dShape {
   /** a deployed RAMP's blade or rail: built in `GROUP_RAMP`, so it meets everything EXCEPT a
    * FLOWER's ring plates (`groups.ts` — the speculative-contact hop). */
   ramp?: boolean;
+  /** the mouth (`bbMouths`' index) a part belongs to: `chassis3dSlots` pairs a stage's parts with the lowered ones by it */
+  mouth?: number;
   /** an import's SKIRT or NECTAR gate (`import3dShapes`): built in `GROUP_SKIRT` (`elements`) or
    * `GROUP_SKIRT_NECTAR` (`nectar`) by `skirtColliderDesc` */
   meets?: 'elements' | 'nectar';
@@ -1262,7 +1265,7 @@ export function mouthSlotZ(spec: RobotSpec, pre18 = false): number {
 
 /** `pre6`/`pre7`: a replay recorded before `SIM_PATCH` 6/7 (an import's side-roller strip and its
  *  band cuts, `import3dShapes`) */
-export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false, pre15 = false, pre16 = false, pre18 = false): Chassis3dShape[] {
+export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false, pre15 = false, pre16 = false, pre18 = false, stage = ''): Chassis3dShape[] {
   // an IMPORTED robot is its CAD height bands, its mouths carved below the slot (`import3dShapes`)
   if (spec.imported) return import3dShapes(spec, heightIn, pre6, pre7, pre14, pre15).chassis;
   const hl = spec.length / 2;
@@ -1325,19 +1328,29 @@ export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false,
   // a wall, a robot, the HIVE and a FLOWER all meet it at the arm tips' own distance) because
   // everything it has to stop is met by the LOW BODY at exactly the same plan extent.
   const slot = Math.min(mouthSlotZ(spec, pre18), bodyTop - 0.1);
-  const lintelHz = Math.max(1e-3, (bodyTop - slot) / 2);
-  const lintelCz = -half + slot + lintelHz;
+  const solids = bbStageSolids(spec, stage);
   for (const [i, m] of bbMouths(spec).entries()) {
-    out.push(...arms.slice(i * 2, i * 2 + 2));
-    if (m.edge === 'front' || m.edge === 'back') {
-      const cx = (m.edge === 'front' ? 1 : -1) * (hl + reach / 2);
-      out.push({ cx, cy: (m.y0 + m.y1) / 2, cz: lintelCz, hx: reach / 2, hy: (m.y1 - m.y0) / 2, hz: lintelHz });
-    } else {
-      const cy = (m.edge === 'left' ? 1 : -1) * (hw + reach / 2);
-      out.push({ cx: (m.x0 + m.x1) / 2, cy, cz: lintelCz, hx: (m.x1 - m.x0) / 2, hy: reach / 2, hz: lintelHz });
-    }
+    const up = solids?.[i];
+    if (!up) out.push(...arms.slice(i * 2, i * 2 + 2));
+    // a folded mouth's lintel is only as deep as the stage still stands out; a lifted one's is higher
+    const depth = up?.folded ? up.out : reach;
+    const lo = up && !up.folded ? Math.max(slot, Math.min(liftedFloor(up), bodyTop - 0.1)) : slot;
+    const lintelHz = Math.max(1e-3, (bodyTop - lo) / 2);
+    out.push(mouthBox(m, hl, hw, depth, -half + lo + lintelHz, lintelHz));
   }
   return out;
+}
+
+/** a box across mouth `m`, from the chassis's edge out `depth` */
+function mouthBox(m: ReturnType<typeof bbMouths>[number], hl: number, hw: number, depth: number, cz: number, hz: number): Chassis3dShape {
+  if (m.edge === 'front' || m.edge === 'back') return { cx: (m.edge === 'front' ? 1 : -1) * (hl + depth / 2), cy: (m.y0 + m.y1) / 2, cz, hx: depth / 2, hy: (m.y1 - m.y0) / 2, hz };
+  return { cx: (m.x0 + m.x1) / 2, cy: (m.edge === 'left' ? 1 : -1) * (hw + depth / 2), cz, hx: (m.x1 - m.x0) / 2, hy: depth / 2, hz };
+}
+
+/** the underside of what the arms carry over the middle of a lifted mouth: what an element meets (side
+ *  rollers hang lower, and are solid themselves) */
+function liftedFloor(up: { from: number; rollers: number }): number {
+  return up.rollers > 0 ? BB3_MOUTH_SLOT_Z + up.rollers : up.from;
 }
 
 /**
@@ -1354,7 +1367,7 @@ export function chassis3dShapes(spec: RobotSpec, heightIn: number, pre6 = false,
  *
  * Two per mouth, in `bbMouths` order. Nothing for an import (its plates are its own CAD).
  */
-export function chassis3dArmShapes(spec: RobotSpec, heightIn: number): Chassis3dShape[] {
+export function chassis3dArmShapes(spec: RobotSpec, heightIn: number, stage = ''): Chassis3dShape[] {
   const reach = bbIntakeReach(spec);
   if (spec.imported || reach <= 1e-6) return [];
   const hl = spec.length / 2;
@@ -1365,14 +1378,17 @@ export function chassis3dArmShapes(spec: RobotSpec, heightIn: number): Chassis3d
   // Rapier cannot build)
   const t = Math.max(1e-3, Math.min(INTAKE_RAIL_T, hw / 2, hl / 2));
   const out: Chassis3dShape[] = [];
-  for (const m of bbMouths(spec)) {
+  const solids = bbStageSolids(spec, stage);
+  for (const [i, m] of bbMouths(spec).entries()) {
+    // up, they are in the one box the mouth has then: an arm standing alone is the fork's tine again
+    if (solids?.[i]) continue;
     for (const s of [1, -1]) {
       if (m.edge === 'front' || m.edge === 'back') {
         const outer = s > 0 ? m.y1 : m.y0;
-        out.push({ cx: (m.edge === 'front' ? 1 : -1) * (hl + reach / 2), cy: outer - (s * t) / 2, cz, hx: reach / 2, hy: t / 2, hz });
+        out.push({ cx: (m.edge === 'front' ? 1 : -1) * (hl + reach / 2), cy: outer - (s * t) / 2, cz, hx: reach / 2, hy: t / 2, hz, mouth: i });
       } else {
         const outer = s > 0 ? m.x1 : m.x0;
-        out.push({ cx: outer - (s * t) / 2, cy: (m.edge === 'left' ? 1 : -1) * (hw + reach / 2), cz, hx: t / 2, hy: reach / 2, hz });
+        out.push({ cx: outer - (s * t) / 2, cy: (m.edge === 'left' ? 1 : -1) * (hw + reach / 2), cz, hx: t / 2, hy: reach / 2, hz, mouth: i });
       }
     }
   }
@@ -1418,7 +1434,7 @@ export function chassis3dArmShapes(spec: RobotSpec, heightIn: number): Chassis3d
  * room-tick A/B sees none of it: paired against a 2v2 Chain Reaction room, 1.445 before and
  * 1.434 after.
  */
-export function chassis3dPocketShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false, pre15 = false, pre18 = false): Chassis3dShape[] {
+export function chassis3dPocketShapes(spec: RobotSpec, heightIn: number, pre6 = false, pre7 = false, pre14 = false, pre15 = false, pre18 = false, stage = ''): Chassis3dShape[] {
   if (spec.imported) return import3dShapes(spec, heightIn, pre6, pre7, pre14, pre15).pocket;
   const reach = bbIntakeReach(spec);
   if (reach <= 1e-6) return [];
@@ -1428,17 +1444,18 @@ export function chassis3dPocketShapes(spec: RobotSpec, heightIn: number, pre6 = 
   const slot = Math.min(mouthSlotZ(spec, pre18), heightIn - 0.1);
   // the pocket floor is the chassis floor; its ceiling is the lintel's own underside, so the two
   // meet exactly and the prism has no seam an edge can be generated on.
-  const cz = -half + slot / 2;
-  const hz = slot / 2;
   const out: Chassis3dShape[] = [];
-  for (const m of bbMouths(spec)) {
-    if (m.edge === 'front' || m.edge === 'back') {
-      const cx = (m.edge === 'front' ? 1 : -1) * (hl + reach / 2);
-      out.push({ cx, cy: (m.y0 + m.y1) / 2, cz, hx: reach / 2, hy: (m.y1 - m.y0) / 2, hz });
-    } else {
-      const cy = (m.edge === 'left' ? 1 : -1) * (hw + reach / 2);
-      out.push({ cx: (m.x0 + m.x1) / 2, cy, cz, hx: (m.x1 - m.x0) / 2, hy: reach / 2, hz });
-    }
+  const solids = bbStageSolids(spec, stage);
+  for (const [i, m] of bbMouths(spec).entries()) {
+    const up = solids?.[i];
+    // ⚠️ **UP, THE MOUTH IS OPEN TO THE FRAME BELOW ONE FLAT BOX, NEVER A FORK.** What passes under it (a foot
+    // bar, an element) meets the frame's flat face, and what does not meets this box across the whole mouth.
+    // Folded, the lintel alone is that box.
+    if (up?.folded) continue;
+    const top = up ? Math.max(slot, Math.min(liftedFloor(up), Math.min(BB3_CHASSIS_TOP_Z, heightIn) - 0.1)) : slot;
+    const lo = up ? up.from : 0;
+    if (top - lo < 0.05) continue;
+    out.push({ ...mouthBox(m, hl, hw, reach, -half + (lo + top) / 2, (top - lo) / 2), mouth: i });
   }
   return out;
 }
@@ -1523,14 +1540,16 @@ function rampWedgeSegment(
   };
 }
 
-export function chassis3dReachShapes(spec: RobotSpec, heightIn: number, rampReady: boolean, pre6 = false): Chassis3dShape[] {
+export function chassis3dReachShapes(spec: RobotSpec, heightIn: number, rampReady: boolean, pre6 = false, stage = ''): Chassis3dShape[] {
   const kind = bbIntakeKindOf(spec);
   if (kind === 'sweeper') return [];
   const hl = spec.length / 2;
   const hw = spec.width / 2;
   const half = heightIn / 2;
   const out: Chassis3dShape[] = [];
-  for (const m of bbMouths(spec)) {
+  const solids = bbStageSolids(spec, stage);
+  for (const [i, m] of bbMouths(spec).entries()) {
+    const up = solids?.[i];
     const axes = mouthAxes(m, hl, hw);
     const { n, p, uOut } = axes;
     // `v + vc`: an IMPORTED mouth need not be centred on its edge (`vc` is 0 on a standard one)
@@ -1539,6 +1558,7 @@ export function chassis3dReachShapes(spec: RobotSpec, heightIn: number, rampRead
       cy: u * n.y + (v + axes.vc) * p.y,
     });
     if (kind === 'siderollers') {
+      if (up?.folded) continue; // they fold up with the arms
       // `±bbSideRollerY(half)`, and on an IMPORT inside its own hull's corners (`SIM_PATCH` 6)
       const wheelY = bbSideRollerOffsets(spec, axes, pre6);
       for (const s of [1, -1] as const) {
@@ -1546,12 +1566,13 @@ export function chassis3dReachShapes(spec: RobotSpec, heightIn: number, rampRead
         out.push({
           cx,
           cy,
-          cz: BB_SIDE_ROLLER_Z - half,
+          cz: BB_SIDE_ROLLER_Z + (up ? up.rollers : 0) - half,
           hx: BB_SIDE_ROLLER_R,
           hy: BB_SIDE_ROLLER_R,
           hz: BB_SIDE_ROLLER_H / 2,
           shape: 'cylinder',
           elementSolid: true,
+          mouth: i,
         });
       }
     } else if (kind === 'ramp' && rampReady && bbRampOnEdge(spec, m.edge)) {
@@ -1751,6 +1772,73 @@ export function rampSwingBlocked(
   return false;
 }
 
+/** the room a mouth needs is tested this much inside its real faces (in), so a robot leaning on it is not in it */
+const STAGE_ROOM_SLACK = 0.08;
+/** ...and this far off the tiles: below the lowest static a robot can reach (0.24 in) */
+const STAGE_ROOM_FLOOR = 0.15;
+
+/**
+ * IS THERE ROOM FOR MOUTH `i` AT `to`? Asked before an intake comes down, of what would become solid there.
+ *
+ * A wall, a HIVE or FLOWER part, a HIVE tray and another robot are all in the way of it, by `isOther`. An ELEMENT
+ * is in the way only of what is solid to one (the lintel and the side rollers): the mouth is open to those on
+ * the tiles inside it.
+ */
+export function stageHasRoom(
+  RAPIER: Rapier3d,
+  world3d: InstanceType<Rapier3d['World']>,
+  body: InstanceType<Rapier3d['RigidBody']>,
+  spec: RobotSpec,
+  heightIn: number,
+  i: number,
+  to: 'down' | 'lifted',
+  isElement: (handle: number) => boolean,
+): boolean {
+  const m = bbMouths(spec)[i];
+  const key = to === 'down' ? '' : bbMouths(spec).map((_, k) => (k === i ? 'u' : 'd')).join('');
+  const hl = spec.length / 2;
+  const hw = spec.width / 2;
+  const bodyTop = Math.min(BB3_CHASSIS_TOP_Z, heightIn);
+  const up = bbStageSolids(spec, key)?.[i];
+  const half = heightIn / 2;
+  // everything the mouth would hold, as one box, for what is not an element
+  const lo = up && !up.folded ? up.from : STAGE_ROOM_FLOOR;
+  const hull = mouthBox(m, hl, hw, bbIntakeReach(spec), -half + (lo + bodyTop) / 2, (bodyTop - lo) / 2);
+  const slot = up && !up.folded ? liftedFloor(up) : mouthSlotZ(spec);
+  const lintel = mouthBox(m, hl, hw, bbIntakeReach(spec), -half + (slot + bodyTop) / 2, (bodyTop - slot) / 2);
+  const rollers = bbIntakeKindOf(spec) === 'siderollers' ? chassis3dReachShapes(spec, heightIn, false, false, key).slice(2 * i, 2 * i + 2) : [];
+  const at = body.translation();
+  const q = body.rotation();
+  const self = body.handle;
+  const hits = (s: Chassis3dShape, elements: boolean | null): boolean => {
+    const o = rotVec(q, { x: s.cx, y: s.cy, z: s.cz });
+    const k = STAGE_ROOM_SLACK;
+    const shape = s.shape === 'cylinder' ? new RAPIER.Cylinder(s.hz - k, s.hx - k) : new RAPIER.Cuboid(s.hx - k, s.hy - k, Math.max(0.05, s.hz - k));
+    let hit = false;
+    world3d.intersectionsWithShape(
+      { x: at.x + o.x, y: at.y + o.y, z: at.z + o.z },
+      s.shape === 'cylinder' ? CYL_AXIS_Z : q,
+      shape,
+      () => {
+        hit = true;
+        return false;
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (c) => {
+        const p = c.parent();
+        // (groups 0: a part another robot's folded or lifted intake does not have there, `chassis3dSlots`)
+        if (!p || p.handle === self || c.isSensor() || c.collisionGroups() === 0) return false;
+        return elements === null || isElement(p.handle) === elements;
+      },
+    );
+    return hit;
+  };
+  return !hits(hull, false) && !hits(lintel, true) && !rollers.some((s) => hits(s, null));
+}
+
 /**
  * ⚠️ **THE ONE CHASSIS-COLLIDER BUILDER FOR THE AUTHORITY.** `engineImpl.ts`'s `syncRobot` calls
  * it twice — at body creation and again at the R102 deploy edge — and nothing else builds the
@@ -1788,16 +1876,59 @@ export function addChassis3dColliders(
   pre15 = false,
   pre16 = false,
   pre18 = false,
+  stage = '',
 ): void {
+  for (const { desc } of chassis3dSlots(RAPIER, spec, heightIn, rampReady, { pre6, pre7, pre14, pre15, pre16, pre18 }, stage)) world3d.createCollider(desc, body);
+}
+
+type Gates = { pre6: boolean; pre7: boolean; pre14: boolean; pre15: boolean; pre16: boolean; pre18: boolean };
+export type Slot = { desc: InstanceType<Rapier3d['ColliderDesc']>; at: Chassis3dShape };
+
+/** the lowered shapes `of('')`, each replaced by the stage's own for that mouth, or left there with false: solid to nothing */
+export function stageSlots(of: (stage: string) => Chassis3dShape[], stage: string): [Chassis3dShape, boolean][] {
+  const now = of(stage);
+  if (!stage) return now.map((s) => [s, true]);
+  return of('').map((d) => {
+    const k = now.findIndex((s) => s.mouth === d.mouth);
+    return k < 0 ? [d, false] : [now.splice(k, 1)[0], true];
+  });
+}
+
+/** `body`'s colliders from number `from` on, reshaped where they are into `slots` */
+export function reshapeSlots(body: InstanceType<Rapier3d['RigidBody']>, from: number, slots: Slot[]): void {
+  slots.forEach(({ desc, at }, i) => {
+    const c = body.collider(from + i);
+    if (c.collisionGroups() !== desc.collisionGroups) c.setCollisionGroups(desc.collisionGroups);
+    if (!desc.collisionGroups) return;
+    c.setShape(desc.shape);
+    c.setContactSkin(desc.contactSkin);
+    c.setTranslationWrtParent({ x: at.cx, y: at.cy, z: at.cz });
+  });
+}
+
+/**
+ * ⚠️ **EVERY COLLIDER A ROBOT HAS WITH ITS INTAKE DOWN, IN EVERY STAGE.** What a folded or lifted intake does not
+ * have there (an arm, a filler, a roller) is still built, solid to nothing (`collisionGroups` 0), so an intake
+ * that moves never adds or removes one. Taking them out and putting others in left every later step 15 to 20 %
+ * dearer for the rest of the match, from the second swap on (measured, bot builds, all intakes down again).
+ */
+function chassis3dSlots(RAPIER: Rapier3d, spec: RobotSpec, heightIn: number, rampReady: boolean, g: Gates, stage: string): Slot[] {
+  const { pre6, pre7, pre14, pre15, pre16, pre18 } = g;
+  const out: Slot[] = [];
+  const add = (desc: InstanceType<Rapier3d['ColliderDesc']>, at: Chassis3dShape, here = true): void => {
+    out.push({ desc: here ? desc : desc.setCollisionGroups(0), at });
+  };
+  const slots = (of: (st: string) => Chassis3dShape[]): [Chassis3dShape, boolean][] => stageSlots(of, stage);
   // from `SIM_PATCH` 15 every robot meets the tiles through boxes only (`tileGroups`)
-  for (const s of chassis3dShapes(spec, heightIn, pre6, pre7, pre14, pre15, pre16, pre18)) {
+  // (before 16 the arms are in this list)
+  for (const [s, here] of slots((st) => chassis3dShapes(spec, heightIn, pre6, pre7, pre14, pre15, pre16, pre18, st))) {
     // a MECHANISM shape may be a CYLINDER (a turret sweeps a disc — `bbMechEnvelopes`); every
     // other box keeps the edge break exactly as it was. Groups/friction/restitution unchanged,
     // so a mechanism is solid to the same set the prism it replaces was.
-    const desc = chassisMechDesc(RAPIER, s, pre15);
-    world3d.createCollider(
-      desc.setTranslation(s.cx, s.cy, s.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_CHASSIS, s, pre15)),
-      body,
+    add(
+      chassisMechDesc(RAPIER, s, pre15).setTranslation(s.cx, s.cy, s.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_CHASSIS, s, pre15)),
+      s,
+      here,
     );
   }
   /**
@@ -1810,27 +1941,34 @@ export function addChassis3dColliders(
    * (z -0.20..0.35, reaching 0.19 in further infield than the column above it) a knife corner,
    * and the column graze that the break had lifted to 0.4 in fell straight back to 0.2.
    */
-  const pocket = chassis3dPocketShapes(spec, heightIn, pre6, pre7, pre14, pre15, pre18);
-  if (!pre16) pocket.push(...chassis3dArmShapes(spec, heightIn));
-  for (const s of pocket) {
-    world3d.createCollider(
+  const pocket = slots((st) => chassis3dPocketShapes(spec, heightIn, pre6, pre7, pre14, pre15, pre18, st));
+  if (!pre16) pocket.push(...slots((st) => chassis3dArmShapes(spec, heightIn, st)));
+  for (const [s, here] of pocket) {
+    add(
       (s.shape === 'prism' ? chassisMechDesc(RAPIER, s, pre15) : chassisBoxDesc(RAPIER, s.hx, s.hy, s.hz))
         .setTranslation(s.cx, s.cy, s.cz)
         .setDensity(0)
         .setFriction(PHYS_FRICTION)
         .setRestitution(0)
         .setCollisionGroups(tileGroups(GROUP_POCKET, s, pre15)),
-      body,
+      s,
+      here,
     );
   }
   // ...and an import's SKIRT and NECTAR gate, solid to elements alone (`import3dShapes`)
-  if (!pre14) for (const s of chassis3dSkirtShapes(spec, heightIn, pre6, pre7)) world3d.createCollider(skirtColliderDesc(RAPIER, s), body);
+  if (!pre14) for (const s of chassis3dSkirtShapes(spec, heightIn, pre6, pre7)) add(skirtColliderDesc(RAPIER, s), s);
   // ...and the ARCHETYPE REACH HARDWARE (side rollers / a settled ramp) — solid now, and (owner
   // ruling 2026-09-20) an ELEMENT meets both: a POLLEN is pushed/deflected off a side roller's
   // cylinder or a ramp's bar, never tunnels through either.
-  for (const s of chassis3dReachShapes(spec, heightIn, rampReady, pre6)) {
-    world3d.createCollider(reachColliderDesc(RAPIER, s, pre15), body);
-  }
+  for (const [s, here] of slots((st) => chassis3dReachShapes(spec, heightIn, rampReady, pre6, st))) add(reachColliderDesc(RAPIER, s, pre15), s, here);
+  return out;
+}
+
+/** AN INTAKE FOLDED, LIFTED OR CAME DOWN: its colliders reshaped where they are (see `chassis3dSlots`). The frame
+ *  and the mechanisms, which come first, are left alone */
+export function setChassis3dStage(RAPIER: Rapier3d, body: InstanceType<Rapier3d['RigidBody']>, spec: RobotSpec, heightIn: number, rampReady: boolean, stage: string, g: Gates): void {
+  const from = 1 + chassis3dMechShapes(spec, heightIn).length;
+  reshapeSlots(body, from, chassis3dSlots(RAPIER, spec, heightIn, rampReady, g, stage).slice(from));
 }
 
 /** `groups` for one of a robot's shapes: from `SIM_PATCH` 15 a prism or cylinder, on any robot,

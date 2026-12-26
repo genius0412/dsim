@@ -42,7 +42,7 @@ export function ConsoleHead({
             {backLabel}
           </button>
           <span className="ds-mark">
-            <Logo size={24} />
+            <Logo size={24} cap />
             {APP_NAME}
           </span>
         </div>

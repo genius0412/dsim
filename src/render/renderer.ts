@@ -6,6 +6,7 @@ import { gameOf } from '../games';
 import { robotsEnabled } from '../sim/match';
 import type { GameModule, GameScene } from '../games/module';
 import { bbHeightNow } from '../games/biobuzz/config';
+import { loadOptionalChunk } from '../optionalChunks';
 
 /**
  * The letterbox around the field follows the app theme (the FIELD itself never does).
@@ -18,6 +19,26 @@ const backdropColor = (): string =>
   typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
     ? COLORS.backdropDark
     : COLORS.backdrop;
+
+/**
+ * THE WINTER DRESSING round the board (`winterBackdrop.ts`, its own chunk), or null: not showing, not
+ * loaded yet, or a canvas that is not on the page. A replay's video is drawn into one of those, and it
+ * must come out the same in any month. `data-winter` is the resolved switch (`src/winter.ts`), read
+ * off <html> for the reason the theme is.
+ */
+let winterDrawing: typeof import('./winterBackdrop') | null = null;
+let winterAsked = false;
+function winterBackdrop(canvas: HTMLCanvasElement): typeof import('./winterBackdrop') | null {
+  if (typeof document === 'undefined' || !canvas.isConnected || !document.documentElement.hasAttribute('data-winter')) return null;
+  if (!winterDrawing && !winterAsked) {
+    winterAsked = true;
+    loadOptionalChunk('winterBackdrop', () => import('./winterBackdrop')).then(
+      (m) => (winterDrawing = m),
+      () => undefined,
+    );
+  }
+  return winterDrawing;
+}
 
 /** the held list handed to a robot carrying nothing — shared, never written to */
 const NO_HELD: readonly Artifact[] = [];
@@ -148,8 +169,15 @@ export class Renderer {
     if (overlayOnly) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     } else {
-      ctx.fillStyle = backdropColor();
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const fill = backdropColor();
+      const winter = winterBackdrop(canvas);
+      if (winter) {
+        const mod = gameOf(world);
+        winter.drawWinterBackdrop(ctx, this.camera, mod.boardHalf ?? mod.bounds, !this.camera.compact, fill === COLORS.backdropDark, fill);
+      } else {
+        ctx.fillStyle = fill;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
     }
 
     this.camera.apply(ctx);

@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { FOCUSABLE } from './PadNavLayer';
+import { useId, useState } from 'react';
+import { ReportPopup } from './ReportPopup';
 import {
   REPORT_REASONS,
   REPORT_LABELS,
@@ -53,109 +53,100 @@ export function ReportDialog({
   const needsDetail = reason === 'other';
   const ready = robotId !== null && reason !== null && reasons.includes(reason) && (!needsDetail || detail.trim().length > 0);
   const id = useId();
-  // THE FORM OPENS INLINE, so focus has to be carried into it or a keyboard user is left
-  // where the link that opened it used to be (design review 06-03). Escape closes it, and
-  // the results screen hands focus back to that link.
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    root.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
-  }, []);
-  const onKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    onClose();
-  };
 
-  if (sent) {
-    return (
-      <div className="ds-report" role="group" aria-labelledby={`${id}-sent`} onKeyDown={onKeyDown}>
-        <h3 className="ds-report-h" id={`${id}-sent`}>Report submitted</h3>
-        <p className="ds-hint">
-          A moderator will check it against the match. 
-        </p>
-        <div className="ds-report-actions">
-          {/* SUBMIT unmounted under the focus; this takes it over */}
-          <button className="ds-btn" onClick={onClose} autoFocus>Close</button>
-        </div>
-      </div>
-    );
-  }
-
+  // ONE popup for both states, so the dialog (its focus trap, and the link it hands focus back to)
+  // stays the same one when the form gives way to the confirmation
   return (
-    <div className="ds-report" ref={root} role="group" aria-labelledby={`${id}-h`} onKeyDown={onKeyDown}>
-      <h3 className="ds-report-h" id={`${id}-h`}>Report a player</h3>
-
-      {drivers.length > 1 && (
+    <ReportPopup
+      title={sent ? 'Report submitted' : 'Report a player'}
+      onClose={onClose}
+      actions={
+        sent ? (
+          // SUBMIT unmounted under the focus; this takes it over
+          <button key="done" className="ds-btn primary" onClick={onClose} autoFocus>
+            Close
+          </button>
+        ) : (
+          <>
+            <button className="ds-btn ghost" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              className="ds-btn primary"
+              disabled={!ready}
+              onClick={() => {
+                if (!ready || robotId === null || reason === null) return;
+                onSubmit(robotId, reason, detail.trim());
+                setSent(true);
+              }}
+            >
+              Submit report
+            </button>
+          </>
+        )
+      }
+    >
+      {sent ? (
+        <p className="ds-hint">A moderator will check it against the match.</p>
+      ) : (
         <>
-          <span className="ds-report-cap" id={`${id}-who`}>Who</span>
-          {/* role=group + aria-pressed, the house spelling of a pick (the badge picker) — 06-02 */}
-          <div className="ds-opts" role="group" aria-labelledby={`${id}-who`}>
-            {drivers.map((d) => (
+          {drivers.length > 1 && (
+            <>
+              <span className="ds-report-cap" id={`${id}-who`}>Who</span>
+              {/* role=group + aria-pressed, the house spelling of a pick (the badge picker) — 06-02 */}
+              <div className="ds-opts" role="group" aria-labelledby={`${id}-who`}>
+                {drivers.map((d) => (
+                  <button
+                    key={d.robotId}
+                    type="button"
+                    className={`ds-opt mini ${robotId === d.robotId ? 'on' : ''}`}
+                    aria-pressed={robotId === d.robotId}
+                    onClick={() => pickDriver(d)}
+                  >
+                    <span className="ot">{d.name}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          <span className="ds-report-cap" id={`${id}-why`}>Why</span>
+          {/* MINI, and no blurb. Six full option cards each carrying a sentence turned a
+              dialog into a page — and every one of those sentences restated its own label
+              ("Not playing / AFK" / "Present but not driving, for most of the match"). The
+              "Who" grid above is already mini; these now match it. */}
+          <div className="ds-opts two" role="group" aria-labelledby={`${id}-why`}>
+            {reasons.map((r) => (
               <button
-                key={d.robotId}
+                key={r}
                 type="button"
-                className={`ds-opt mini ${robotId === d.robotId ? 'on' : ''}`}
-                aria-pressed={robotId === d.robotId}
-                onClick={() => pickDriver(d)}
+                className={`ds-opt mini ${reason === r ? 'on' : ''}`}
+                aria-pressed={reason === r}
+                onClick={() => setReason(r)}
               >
-                <span className="ot">{d.name}</span>
+                <span className="ot">{REPORT_LABELS[r]}</span>
               </button>
             ))}
           </div>
+
+          <label className="ds-field col">
+            <span className="cap">
+              What happened {needsDetail ? <b>(required)</b> : <span className="ds-muted">(optional)</span>}
+            </span>
+            <textarea
+              className="ds-input"
+              rows={3}
+              maxLength={REPORT_DETAIL_MAX}
+              value={detail}
+              onChange={(e) => setDetail(e.target.value)}
+              placeholder="Anything that helps a moderator find it in the replay"
+            />
+            <span className="ds-hint">
+              {detail.length}/{REPORT_DETAIL_MAX}
+            </span>
+          </label>
         </>
       )}
-
-      <span className="ds-report-cap" id={`${id}-why`}>Why</span>
-      {/* MINI, and no blurb. Six full option cards each carrying a sentence turned a
-          dialog into a page — and every one of those sentences restated its own label
-          ("Not playing / AFK" / "Present but not driving, for most of the match"). The
-          "Who" grid above is already mini; these now match it. */}
-      <div className="ds-opts two" role="group" aria-labelledby={`${id}-why`}>
-        {reasons.map((r) => (
-          <button
-            key={r}
-            type="button"
-            className={`ds-opt mini ${reason === r ? 'on' : ''}`}
-            aria-pressed={reason === r}
-            onClick={() => setReason(r)}
-          >
-            <span className="ot">{REPORT_LABELS[r]}</span>
-          </button>
-        ))}
-      </div>
-
-      <label className="ds-field col">
-        <span className="cap">
-          What happened {needsDetail ? <b>(required)</b> : <span className="ds-muted">(optional)</span>}
-        </span>
-        <textarea
-          className="ds-input"
-          rows={3}
-          maxLength={REPORT_DETAIL_MAX}
-          value={detail}
-          onChange={(e) => setDetail(e.target.value)}
-          placeholder="Anything that helps a moderator find it in the replay"
-        />
-        <span className="ds-hint">
-          {detail.length}/{REPORT_DETAIL_MAX}
-        </span>
-      </label>
-
-      <div className="ds-report-actions">
-        <button className="ds-btn ghost" onClick={onClose}>Cancel</button>
-        <button
-          className="ds-btn primary"
-          disabled={!ready}
-          onClick={() => {
-            if (!ready || robotId === null || reason === null) return;
-            onSubmit(robotId, reason, detail.trim());
-            setSent(true);
-          }}
-        >
-          Submit report
-        </button>
-      </div>
-    </div>
+    </ReportPopup>
   );
 }

@@ -34,7 +34,7 @@ merge, Vercel, then `./scripts/fly-deploy.sh` from a `main` worktree, then verif
   It cannot be undone, and it pays Act 2's podium and record badges at once. Check `/api/seasons?game=biobuzz`
   then says act 3, season 1 (production was on act 2, season 1 on 25 December). Keep maintenance up one more
   minute, so every machine sees the new act.
-- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 17 and `REPLAY_FORMAT` 2 → 6. Only
+- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 20 and `REPLAY_FORMAT` 2 → 6. Only
   the Act 3 roll resets anything, and only in BIOBUZZ.
 - After the roll, publish an `act` announcement first: title `BIOBUZZ · Act 3 · Season 1`, tagline
   `A NEW ACT BEGINS`, body “Record boards and ranked ratings start fresh. Act 2’s boards stay viewable.”
@@ -51,7 +51,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 - **Sandbox robots**: build the robot your team really has.
 - **Fixed shooters** that set their own hood and flywheel speed.
-- **Robots redrawn in 3D** with real motors, wheels and a Control Hub, and four new venues to drive in.
+- **Robots redrawn in 3D** with panelled bodies, pocketed aluminium side plates, shooters and intakes and true-to-life wheels, and four new venues to drive in.
 - **G408 and yellow cards**, as the Team Updates have them.
 - **DSIM Wrapped 2026**, until January 15.
 
@@ -82,6 +82,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Intakes choose what they collect**: POLLEN only, or POLLEN + NECTAR.
 - **Sorters** deal with the opponent’s NECTAR: Auto-reverse, Pass-through or a NECTAR bar.
 - **The intake collects from its sides.** Strafe into an element and the roller takes it in, on every mount. It has to touch the wheels.
+- **The intake really folds and lifts in 3D.** It starts folded, so you can line up closer to a wall. It comes down when it has room, and lifts half a second after your hopper fills.
 - **A parked robot stays parked.** An element jammed at the intake no longer turns it slowly by itself.
 - **Reverse intake** is on `;` or D-pad down. The NECTAR bar is on `'` or B.
 - **The StarterBot preset** is now a fixed shooter on 6WD tank.
@@ -95,7 +96,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 
 ## 3D
 
-- **Robots are redrawn** with pocketed aluminium sides, true-size motors and servos, a battery and a Control Hub. High and above show the most detail.
+- **Robots are redrawn** with panelled bodies, pocketed aluminium side plates, shooters and intakes, and mecanum wheels modelled on the real ones. High and above show the most detail.
 - **Intakes fold up** to start the match, drop when it begins, and lift again when the hopper is full.
 - **POLLEN intakes have vector wheels at the ends.** POLLEN + NECTAR intakes have large gecko wheels on a stage that rides up over each element.
 - **Each sandbox launcher has its own mechanism**, and elements in the air turn the way it spins them.
@@ -117,6 +118,8 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Full prediction is the default.** Your robot, the others and the elements all respond at once online. Auto is gone; Balanced, Light and Off are still in Settings › Network.
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
+- **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
+- **Winter decorations**: snow, string lights and trees on the site and round the field through the end of January. Turn them off in Configure, under Audio and visual.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
 - **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
 - **Brake or Coast** at zero power.
@@ -168,6 +171,8 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **BIOBUZZ is now the first game** a new player sees. Yours stays on the game you last played.
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
+- **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
+- **Winter decorations**: snow, string lights and trees on the site and round the field through the end of January. Turn them off in Configure, under Audio and visual.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
 - **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
 - **Friends are never matched against each other in ranked.** Rated 1v1 challenges between friends are gone.
@@ -201,6 +206,8 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **DSIM Wrapped 2026** is on the home screen until January 15. Sign in to see yours.
 - **Browse rooms**: make your room Public and anyone can find it.
 - **A new room screen**: pick seats and sides, add bots, and watch without reconnecting.
+- **A new results screen**: your score counts up, and the breakdown, the penalties and your rating change stay on it.
+- **Winter decorations**: snow, string lights and trees on the site and round the field through the end of January. Turn them off in Configure, under Audio and visual.
 - **Auto-only runs** in custom rooms, and Auto and TeleOp boards beside Total for records set from now on.
 - **Pace**: see how far ahead or behind you are of your best, the world record or a replay.
 - **Brake or Coast** at zero power, and hold or toggle for every button.

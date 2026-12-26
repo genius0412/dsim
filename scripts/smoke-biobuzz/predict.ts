@@ -557,6 +557,9 @@ export function predictChecks(check: Check): void {
     const clone = (w: World): World => JSON.parse(JSON.stringify(w)) as World;
     const cmdsAt = (t: number) => new Map([0, 1].map((id) => [id, cmd({ driveX: Math.sin(t / 40 + id) * 0.8, driveY: Math.cos(t / 55 + id) * 0.8, intake: true, fire: t % 90 < 20 })]));
     const W = mkWorld3dPair('match', 11);
+    // in mid-drive, the intakes already down: from a folded start the pair drives a robot into the corner by the
+    // FLOWER, where a rewind has always been 0.3 in out (the same from those states before `SIM_PATCH` 20)
+    for (const r of W.robots) delete r.bbStage;
     W.match.phase = 'teleop';
     W.match.phaseTimeLeft = 110;
     let t = 0;

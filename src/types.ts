@@ -835,6 +835,11 @@ export interface RobotState {
   /** `world.time` the bar button went up while `bbBarHeld` is still latched; absent otherwise. */
   bbBarUpAt?: number;
   /**
+   * BIOBUZZ in 3D: where each intake mouth is, two numbers a mouth in `bbMouths` order: a
+   * `BB_STAGE_*` code and the tick it was set (`intakeStage.ts`). Absent, every mouth is down.
+   */
+  bbStage?: number[];
+  /**
    * A SETPOINT FLYWHEEL's wheel speed right now, rpm (`src/sim/flywheel.ts`). Written ONLY for a
    * build with `spec.flywheel`, so no other robot carries it on the wire or in its JSON. It ramps
    * toward the setpoint, drops on every shot, and the feeder waits for it (`flyReady`).

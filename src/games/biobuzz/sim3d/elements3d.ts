@@ -1,5 +1,6 @@
 import type { Alliance, Artifact, RobotCommand, RobotState, World } from '../../../types';
-import { BB_HOOD_DEFAULT_DEG, BB_RAMP_BAR_E, BB_RAMP_EMBED_DEPTH, bbHeightNow } from '../config';
+import { BB_HOOD_DEFAULT_DEG, BB_RAMP_BAR_E, BB_POLLEN_R, BB_RAMP_EMBED_DEPTH, bbHeightNow } from '../config';
+import { bbStageTakes } from '../intakeStage';
 import { bbBarStep, bbOnCapture, bbSorterTakes, bbSorterTick } from '../nectarReject';
 import { capturePollen } from '../elements';
 import {
@@ -118,7 +119,8 @@ export function elements3dCapture(
     const act = bbIntakeAct(world, rob, {
       lowFlight: true,
       extraReach: bbIntakeExtraReach(rob, world.time),
-      takes: (b, edge) => bbSorterTakes(world, rob, b, edge),
+      // ...by a mouth that is down on it (`intakeStage.ts`)
+      takes: (b, edge) => bbStageTakes(rob, edge, b.z + 2 * (b.r ?? BB_POLLEN_R), world.time) && bbSorterTakes(world, rob, b, edge),
     });
     gripPush(world, engine, rob, act.pull);
     for (const p of act.pull) p.ball.vel = p.vel;

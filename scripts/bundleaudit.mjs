@@ -65,8 +65,12 @@
  *   tiles      — THE FIELD MAT'S GEOMETRY (`renderTiles-*.js`, 2026-12-14): the BIOBUZZ soft tiles'
  *                measured outlines, tones and joint weights, shared by the 3D floor and the card page's
  *                poster mat, so Rollup splits it out of both. Pure numbers, no three.js.
- *   reveal     — THE SCORE REVEAL (`ScoreReveal-*.js`, 2026-12-26): the full-time show over the results sheet,
- *                its motion, skip and sound. `revealLoader.ts` asks for it once a match is on the screen.
+ *   reveal     — THE RESULTS SCREEN (`Results-*.js`, 2026-12-26) with the show it opens on: layout, motion, skip and
+ *                sound, and its two report forms. `resultsLoader.ts` asks for it once a match is on the screen.
+ *   winterpage — THE WINTER DECOR ON THE SITE (`Winter-*.js`, 2026-12-26): the scene's markup and the first-visit card.
+ *                `winterKit.ts` fetches it in December and January, unless the player turned the decor off.
+ *   credits    — THE CONTRIBUTORS PAGE (`Contributors-*.js`, 2026-12-26) and the arena table it credits from
+ *                (`environments-*.js`), which the 3D scene shares. Both were in `main`.
  *   replay     — THE REPLAY VIEWER (`ReplayView-*.js`, 2026-12-26), its phone pages and its video export.
  *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
  *                a year. Lazy for the reason `admin` is, matched by FILENAME before the content scans.
@@ -105,6 +109,9 @@
  *                (`renderElementsGlb-*.js`), the shot path (`renderReticle-*.js`), the GPU timer
  *                (`renderGpuTimer-*.js`), the corner minimap (`renderMinimap-*.js`) and the decals' painter
  *                (`renderDecal-*.js`). Low fetches none of them but the last. Matched by FILENAME.
+ *   winter     — THE WINTER DECOR (2026-12-26): what stands round the 3D field (`renderWinter-*.js`) and the
+ *                dressing on a 2D board's backdrop (`winterBackdrop-*.js`), each fetched only while the
+ *                decor shows: December and January, unless the player turned it off. By FILENAME.
  *   hdri       — three's HDRLoader (`HDRLoader-*.js`, 2026-12-25), reached only through
  *                `renderEnvMaps.ts`'s `import()` the first time the HDRI environment is picked.
  *                Matched by FILENAME.
@@ -246,8 +253,12 @@ function routeFor(file, buf) {
   // `src/ui/wrapped/Wrapped.tsx` (the cards, the figures, the share-image drawer and the two sample
   // years), and Vite names the chunk after it. Main carries the route, `wrappedOpen` and two buttons.
   if (/^Wrapped-[^/]*\.js$/.test(base)) return 'wrapped';
-  // the full-time show over the results (`src/ui/ScoreReveal.tsx`), fetched while the match is played
-  if (/^ScoreReveal-[^/]*\.js$/.test(base)) return 'reveal';
+  // the results screen (`src/ui/Results.tsx`), fetched while the match is played
+  if (/^Results-[^/]*\.js$/.test(base)) return 'reveal';
+  // the winter decor (`src/ui/Winter.tsx`)
+  if (/^Winter-[^/]*\.js$/.test(base)) return 'winterpage';
+  // the contributors page, and the arena table it shares with the 3D scene
+  if (/^(Contributors|environments)-[^/]*\.js$/.test(base)) return 'credits';
   // the replay viewer (`src/ui/ReplayView.tsx`), by FILENAME like the console
   if (/^ReplayView-[^/]*\.js$/.test(base)) return 'replay';
   // the card page's music, split from it (`src/ui/wrapped/score.ts`), by FILENAME
@@ -269,6 +280,7 @@ function routeFor(file, buf) {
   // What only some settings or robots draw, and the sandbox's heads, by FILENAME for the same reason (route table)
   if (/^(renderEnvMaps|RoomEnvironment|renderElementsGlb|renderReticle|renderGpuTimer|renderMinimap|renderDecal)-[^/]*\.js$/.test(base)) return 'extras';
   if (/^renderShotHeads-[^/]*\.js$/.test(base)) return 'shotheads';
+  if (/^(renderWinter|winterBackdrop)-[^/]*\.js$/.test(base)) return 'winter';
   // An imported robot, with the two small files it shares with the importer, and the garage's turntable,
   // by FILENAME for the same reason (see the route table)
   if (/^(renderImportedRobot|turretFace|finish)-[^/]*\.js$/.test(base)) return 'imported';
@@ -588,7 +600,15 @@ const BASELINE = {
   // 2026-12-26: 1097.36 -> 1120.62 (+23.26), MEASURED. 21.17 of it was already there (drift inside the
   // tolerance, not attributed here); +2.09 is the wide sandbox ranges: the typed dial and its slider, the
   // limits table and the settings merge for a build with the narrow ranges.
-  main: { gzip: 1120.62 * 1000 },
+  // Later that day: 1120.62 -> 1112.9 (-7.7), MEASURED: the contributors page and the results screen's report
+  // forms are fetched when they are wanted.
+  // 2026-12-26: 1112.9 -> 1111.3, MEASURED: the results screen left for its own chunk (`reveal`), and `main` keeps
+  // the settling line that opens it.
+  main: { gzip: 1111.3 * 1000 },
+  // 2026-12-26: NEW, MEASURED: the winter decor's components. Its stylesheet is a lazy file beside it (2 KB), and the
+  // boot screen's half is in `index.html` (+4.3 KB). `main` grew 0.67 KB for the loader and the wiring, inside
+  // the tolerance, so its baseline stays.
+  winterpage: { gzip: 0.73 * 1000 },
   // `@discord/embedded-app-sdk` behind `watchDiscordParticipants`'s dynamic import —
   // loaded only inside a real Discord Activity embed (`onDiscordHost()` gates the
   // import), so no ordinary player downloads it. MEASURED 2026-09-18.
@@ -751,7 +771,11 @@ const BASELINE = {
   // 2026-12-25: 246.74 -> 246.67, MEASURED. The round-three robots took it to 263.67; `imported`, `preview`,
   // `shotheads` and `extras` below were split out of it, and High's shapes and motor went to `bay`.
   // 2026-12-26: 246.67 -> 244.19, MEASURED: the closed body and one set of launcher heads for every tier.
-  scene: { gzip: 244.19 * 1000, budgetCeiling: 250 * 1000 },
+  // The same day: 244.19 -> 249.28, MEASURED: the pocketed side and end plates (`renderPlates.ts`), which Low and Medium
+  // draw too, are 1.81 of it; the commit they started from was already 247.47. 0.7 KB of ceiling left.
+  // 249.28 -> 249.96, MEASURED: the winter decor's merge and the upper plates' rows of ribs. ⚠️ 0.04 KB of ceiling left:
+  // the next thing added here has to move something out first.
+  scene: { gzip: 249.96 * 1000, budgetCeiling: 250 * 1000 },
   // 2026-09-21, THE EIGHT PAINTED ENVIRONMENTS: 4.01 -> 5.56 (+1.55), well inside the 4 KB
   // tolerance, so the number below is deliberately NOT moved — recorded here for the same reason
   // the `scene` note above records its own under-tolerance creep. The growth is DATA:
@@ -794,12 +818,19 @@ const BASELINE = {
   // 2026-12-26: `bay` (29.71) -> `kit` (7.00), MEASURED on the build that closed the robot's body: the motors, hubs,
   // battery, feed, gears and High-only shooters are gone. What is left is High's broken edges, its intake
   // (`renderKitIntake.ts`), the panels' screws and the Box Tube's string. Lazy: Low and Medium never fetch it.
-  kit: { gzip: 7 * 1000 },
+  // 7.00 -> 19.70 the same day, MEASURED: the owner asked for the pocketed aluminium heads and intake plates back
+  // (`renderKitShooter.ts`, `renderKitIntake.ts`). `bay` with those in it was 29.71.
+  // 19.70 -> 20.48, MEASURED: the side plates' High-only half (rounded corners, broken edges, pocket walls, screws) came
+  // over from `scene`.
+  kit: { gzip: 20.48 * 1000 },
   // 2026-12-25: NEW, all four MEASURED on the build that split them out of `scene`.
   imported: { gzip: 8.07 * 1000 },
   preview: { gzip: 4.52 * 1000 },
   shotheads: { gzip: 3.97 * 1000 },
   extras: { gzip: 5.86 * 1000 },
+  // 2026-12-26: NEW, MEASURED: the trees, lights, garland and snow round the 3D field (9.61) and the 2D
+  // backdrop's dressing (1.72). Neither is fetched outside the season or with the decor off.
+  winter: { gzip: 11.4 * 1000 },
   // 2026-12-25: NEW, MEASURED on the build that split it out of `scene` (which went 249.19 -> 247.84).
   hdri: { gzip: 1.61 * 1000 },
   // 2026-11-02: NEW. `renderXR-*.js`, the WebXR driver station (PR #119), measured on the build that
@@ -884,8 +915,12 @@ const BASELINE = {
   // 2026-12-14: 24.1 -> 20.9, lowered: the score moved to its own lazy chunk (`score` below), the page
   // keeps the seam, the cue timings and the per-card grid. MEASURED 20.72.
   wrapped: { gzip: 20.9 * 1000 },
-  // 2026-12-26: NEW, the score reveal (`ScoreReveal.tsx`)
-  reveal: { gzip: 7.8 * 1000 },
+  // 2026-12-26: NEW, the score reveal, with the results screen's report forms. MEASURED 10.75.
+  // Later that day: 10.8 -> 11.6, raised on purpose: the whole results screen is in it now, out of `main`.
+  // MEASURED 11.56.
+  reveal: { gzip: 11.6 * 1000 },
+  // 2026-12-26: NEW, the contributors page, out of `main`. MEASURED 7.48.
+  credits: { gzip: 7.5 * 1000 },
   // 2026-12-26: NEW, the replay viewer, split out of `main` when its phone pages were added
   replay: { gzip: 17.4 * 1000 },
   // 2026-12-14: NEW, the card page's music (`score.ts`): a cue per card, the game's own sounds as

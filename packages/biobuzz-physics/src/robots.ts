@@ -2,11 +2,10 @@
 import { loadRobot } from '@horizon36596/zenith-core';
 import * as C from '../../../src/config';
 import { biobuzzZenithRobot } from '../../../src/games/biobuzz/auto';
-import { BB_HOOD_DEFAULT_DEG, bbMassLimits } from '../../../src/games/biobuzz/config';
+import { BB_HOOD_DEFAULT_DEG } from '../../../src/games/biobuzz/config';
 import { BB_INTAKE_KINDS, bbLauncherOf } from '../../../src/games/biobuzz/mechs';
 import { BB_PRESET_LIST } from '../../../src/games/biobuzz/presets';
 import { BB_DEFAULT_SPEC } from '../../../src/games/biobuzz/robotConfig';
-import { driveParams } from '../../../src/sim/drivetrain';
 import type { RobotSpec } from '../../../src/types';
 import { failure, jsonObject, ok, Refusal } from './result';
 import { robotOf, specOf } from './spec';
@@ -58,8 +57,9 @@ export function toZenithRobot(robot: Robot | Record<string, unknown>): Result<ob
  * A DSIM robot LIKE a Zenith `robot.json`. The file says how big and how fast a robot is and where
  * it takes elements in; it says nothing about the launcher, the mass or the drivetrain, so those are
  * DSIM's defaults and `notes` lists every one. A robot that matters should come in as its share file.
+ * `shotIntervalS` is the time between two launches, for a host that knows how long launching takes.
  */
-export function robotFromZenith(robotJson: unknown): Result<Robot> {
+export function robotFromZenith(robotJson: unknown, options: { shotIntervalS?: number } = {}): Result<Robot> {
   try {
     const raw = jsonObject(robotJson, 'robot file', ZENITH_ROBOT_MAX);
     let z: ReturnType<typeof loadRobot>;
@@ -101,15 +101,16 @@ export function robotFromZenith(robotJson: unknown): Result<Robot> {
       ballStorage: z.capacity?.max ?? BB_DEFAULT_SPEC.ballStorage,
       bbMech: { launcher: bbLauncherOf(BB_DEFAULT_SPEC, BB_HOOD_DEFAULT_DEG), lift: null, intake: { kind: ramp ? 'ramp' : 'sweeper' } },
     };
-    // the mass that gives the file's acceleration at this gearing, as far as DSIM allows one
-    const accel = k.accelInPerS2?.value;
-    const first = specOf(base);
-    if (accel !== undefined && accel > 0) {
-      const lim = bbMassLimits(first);
-      const mass = (first.massLb * driveParams(first, false).accel) / accel;
-      base.massLb = Math.min(lim.max, Math.max(lim.min, mass));
-      notes.push(`Mass: ${Math.round(base.massLb as number)} lb, picked to match the file’s acceleration.`);
-    } else notes.push(`Mass: ${Math.round(first.massLb)} lb, DSIM’s default.`);
+    // A SANDBOX ROBOT, so it can be as slow off the line as the file says: a standard one stops at a 42-lb
+    // cap, three times quicker than a measured FTC drivetrain, and every short leg beat its plan by half
+    const accel = k.accelInPerS2.value;
+    const turn = k.maxAngularVelRadPerS.value;
+    const every = options?.shotIntervalS;
+    base.sandbox = {
+      shot: 'backspin',
+      tune: { topSpeed: v, ...(accel > 0 ? { accel } : {}), ...(turn > 0 ? { turnRate: (turn * 180) / Math.PI } : {}), ...(typeof every === 'number' && every > 0 ? { shotInterval: every } : {}) },
+    };
+    notes.push(`Mass: ${Math.round(specOf(base).massLb)} lb, DSIM’s default. The file does not give one.`);
     const robot = robotOf(base, 'zenith', notes);
     const s = robot.summary;
     notes.push(`Launcher: ${s.launcher}, DSIM’s default. The file does not describe one.`);
@@ -117,6 +118,7 @@ export function robotFromZenith(robotJson: unknown): Result<Robot> {
     if (Math.abs(got.length - box.lengthIn) > 0.26 || Math.abs(got.width - box.widthIn) > 0.26) {
       notes.push(`Size: ${got.length.toFixed(1)} × ${got.width.toFixed(1)} in, the nearest DSIM builds to ${box.lengthIn.toFixed(1)} × ${box.widthIn.toFixed(1)}.`);
     }
+    if (accel > 0 && Math.abs(s.accelInPerS2 - accel) > 1) notes.push(`Acceleration: ${s.accelInPerS2.toFixed(0)} in/s², the nearest DSIM comes to ${accel.toFixed(0)}.`);
     if (Math.abs(s.topSpeedInPerS - v) > 0.5) notes.push(`Top speed: ${s.topSpeedInPerS.toFixed(0)} in/s, the nearest DSIM drives to ${v.toFixed(0)}.`);
     if (z.capacity && s.hopperCapacity !== z.capacity.max) notes.push(`Hopper: ${s.hopperCapacity}. The file says ${z.capacity.max}.`);
     if (Math.abs(z.footprint.centreOfRotationIn.yIn) > 0.1) notes.push('Turning point: on the centreline. The file puts it off to one side.');

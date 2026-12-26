@@ -19,13 +19,13 @@ import { MobileControls, useViewport } from './MobileControls';
 import { useTurn } from './PhoneScreens';
 import { touchStage, withDriveThumb } from './mobileActions';
 import { timerPanel } from './timerPanel';
-import { loadReveal } from './revealLoader';
+import { loadResults } from './resultsLoader';
 import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
 import { FoulChip } from './FoulChip';
 import { CardSignal } from './CardSignal';
 import { AdSlot, useAdUnitActive } from './AdSlot';
 import { SponsorGameChip } from './Sponsor';
-import { Results } from './Results';
+import { ResultsHost } from './ResultsHost';
 
 import { DEFAULT_MOBILE_LAYOUT } from '../settings';
 import type { NetSession } from '../net/session';
@@ -50,6 +50,7 @@ import { PaceContext, PaceTag } from './pace/PaceTag';
 import { usePace, useRecordedRunCurve } from './pace/usePace';
 import type { PaceRun } from './pace/resolve';
 import type { PaceCurve } from './pace/curve';
+import { useWinter } from './winterKit';
 
 /**
  * ── WHERE THE CONNECTION CHIP AND THE PING GRAPH WENT ──────────────────────────────────────
@@ -174,9 +175,12 @@ function LoadingScreen({ busy, game, flat, steps }: { busy: boolean; game: strin
     const t = window.setTimeout(() => setGone(true), screenFadeMs() + 50);
     return () => window.clearTimeout(t);
   }, [busy]);
+  const winter = useWinter();
   if (gone && !busy) return null;
   return (
     <div className={`game-loading${flat ? ' flat' : ''}${busy ? '' : ' out'}`} role="status">
+      {/* the boot screen's snow and lights, behind the card */}
+      {winter && <winter.WinterScene lights ground={flat ? 'shell' : 'stage'} />}
       <div className="game-loading-card">
         <div className="game-loading-game">{game}</div>
         <div className="game-loading-title">Getting the field ready</div>
@@ -580,14 +584,16 @@ export function GameView({
         ? (r, res, pace) => practiceRunRef.current?.(r, res, pace)
         : null;
       setIntro(controller.getIntro()); // ranked matches only; null otherwise
-      void loadReveal(); // the whole match to arrive in, and the end of it never waits
+      void loadResults(); // the whole match to arrive in, and the end of it never waits
       hudTimer = window.setInterval(() => setHud(controller.getHud()), 100);
       onKey = (e: KeyboardEvent) => {
         // Escape is reserved (never rebindable); restart is handled by the
         // InputManager through the user's bindings
         // through the ref: this handler is registered once, and `onExit` closes over App's
         // session state, which a mount-time copy would read stale
-        if (e.key === 'Escape') exitRef.current();
+        // ...and not an Escape a dialog over the match has taken (a report form on the results), nor
+        // the auto-repeat of that same press
+        if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) exitRef.current();
       };
       window.addEventListener('keydown', onKey);
       // once a networked match is DECIDED (phase 'post') or its slot is gone (failed),
@@ -1147,7 +1153,7 @@ export function GameView({
         </div>
       )}
       {hud?.phase === 'post' && (
-        <Results
+        <ResultsHost
           hud={hud}
           final={hud.resultFinal}
           lost={hud.resultLost}

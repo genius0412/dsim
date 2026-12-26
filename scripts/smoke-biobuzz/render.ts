@@ -832,6 +832,14 @@ function codeLines(path: string): string[] {
     .map((line) => line.replace(/\/\/.*$/, '').replace(/^\s*\*.*$/, ''));
 }
 
+/** The CLEARANCE lane: every robot's built geometry, measured. Split from RENDER, as OVERLAP is,
+ *  because a lane cannot be spread across cores and the three together took two minutes. */
+export function robotClearanceChecks(check: Check): void {
+  intakeClearanceChecks(check);
+  closedBodyChecks(check);
+  robotReviewFixChecks(check);
+}
+
 export function renderChecks(check: Check): void {
   const allFiles = walkTs(BIOBUZZ_DIR);
   const sceneFiles = allFiles.filter((p) => p.startsWith(SCENE_DIR + '\\') || p.startsWith(SCENE_DIR + '/'));
@@ -2111,13 +2119,9 @@ export function renderChecks(check: Check): void {
   environmentAndReadoutChecks(check);
   cosmeticsChecks(check);
   drawnHeightChecks(check);
-  robotOverlapChecks(check);
   robotDetailChecks(check);
-  intakeClearanceChecks(check);
   intakePoseChecks(check);
   robotMechanismDetailChecks(check);
-  closedBodyChecks(check);
-  robotReviewFixChecks(check);
   robotKitChecks(check);
   sandboxHeadChecks(check);
   deflectorChecks(check);
@@ -2242,7 +2246,7 @@ function shotChunkChecks(check: Check): void {
   check(`shot chunk: until it lands a robot with a sandbox head is not drawn; then it is its own, or after three failed tries the standard head, on ${SHOT_CHUNK.length} builds`, SHOT_CHUNK.length === 6 && bad.length === 0, JSON.stringify(bad));
   check('decal chunk: it lands and paints', DECAL_PAINTER);
   const LAZY = ['renderShotHeads', 'renderReticle', 'renderGpuTimer', 'renderEnvMaps', 'renderElementsGlb', 'renderMinimap', 'renderDecal', 'renderKitShapes', 'renderTurretRest'];
-  const OWN = [...LAZY, 'renderKit', 'renderKitIntake', 'renderKitChassis', 'renderPreview'];
+  const OWN = [...LAZY, 'renderKit', 'renderKitShooter', 'renderKitIntake', 'renderKitChassis', 'renderPreview'];
   const statics = readdirSync(SCENE_DIR)
     .filter((f) => f.endsWith('.ts') && !OWN.includes(f.slice(0, -3)))
     .filter((f) => codeLines(join(SCENE_DIR, f)).some((l) => new RegExp(`from\\s+'\\./(${LAZY.join('|')})'`).test(l) && !/import type/.test(l)));
@@ -3203,7 +3207,7 @@ function cosmeticsChecks(check: Check): void {
  * (3) A RESTING TURRET HEAD stays out of the intakes, the Box Tube and the other turret wherever a
  *     pose allows it (`restTurretHeads`), and a build with nothing in the way still faces forward.
  */
-function robotOverlapChecks(check: Check): void {
+export function robotOverlapChecks(check: Check): void {
   // ── (1) ────────────────────────────────────────────────────────────────────────────────────
   {
     const base = BB_DEFAULT_SPEC;
@@ -3453,23 +3457,24 @@ function robotDetailChecks(check: Check): void {
       return { tris: Math.round(tris), meshes, casters };
     };
     // ── (1) + (2): Low's [triangles, meshes, casters]. RE-PINNED for the closed body (2026-12-26): what was in
-    // it, its trusses and its end plates are gone, for half the triangles and a quarter of the meshes less.
+    // it, its trusses and its end plates are gone, for half the triangles and a quarter of the meshes less. Again the same day
+    // for the pocketed plates, which took the place of the wheel arches: at most 101 triangles more, 81 fewer, the same meshes.
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
-      Pollinator: [6046, 38, 34],
-      Forager: [6085, 40, 33],
-      Skimmer: [6730, 51, 47],
-      Sniper: [7757, 64, 57],
-      StarterBot: [4123, 43, 38],
+      Pollinator: [6031, 38, 34],
+      Forager: [6055, 40, 33],
+      Skimmer: [6705, 51, 47],
+      Sniper: [7701, 64, 57],
+      StarterBot: [4212, 43, 38],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), AT[s.name] ?? [0, 0, 0]]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4603, 47, 42]],
-      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6892, 50, 46]],
-      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5639, 41, 36]],
-      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [4474, 42, 38]],
-      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5591, 39, 34]],
-      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6719, 47, 42]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4500, 47, 42]],
+      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6891, 50, 46]],
+      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5667, 41, 36]],
+      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [4283, 42, 38]],
+      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5494, 39, 34]],
+      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6730, 47, 42]],
     ];
     check('robot/lod: the pinned table covers every preset and starter bot (else a new one went unmeasured)', PINNED.every((p) => p[2][0] > 0), PINNED.filter((p) => !p[2][0]).map((p) => p[0]).join(', '));
     // the body's meshes, by name
@@ -3522,7 +3527,8 @@ function robotDetailChecks(check: Check): void {
       return Math.round(t);
     };
     // High's caps: a robot's triangles, its body and wheels' share, and the meshes and casters over Low's
-    const HIGH = { robot: 32_000, body: 12_500, meshes: 5, casters: 2, twin: 35_000 };
+    // (the body's was 12,500 before the pocketed plates; a butterfly's eight wheels are what needs the rest)
+    const HIGH = { robot: 40_000, body: 13_200, meshes: 11, casters: 2, twin: 47_500 };
     const lowBad: string[] = [];
     const highBad: string[] = [];
     const outline: string[] = [];
@@ -3537,7 +3543,7 @@ function robotDetailChecks(check: Check): void {
       const cl = count(gl);
       const ch = count(gh);
       if (cl.tris !== lo[0] || cl.meshes !== lo[1] || cl.casters !== lo[2]) lowBad.push(`${name} ${cl.tris}/${cl.meshes}/${cl.casters} vs ${lo.join('/')}`);
-      const body = trisIn(gh, (n) => /^robot:frame:|:front:|:sign:|^bb-(wheel|pod|kit:screws)|^robot:pod/.test(n));
+      const body = trisIn(gh, (n) => /^robot:frame:|:front:|:sign:|^bb-(wheel|pod)|^robot:pod/.test(n));
       heaviest = Math.max(heaviest, ch.tris);
       if (ch.tris > HIGH.robot || body > HIGH.body || ch.meshes > cl.meshes + HIGH.meshes || ch.casters > cl.casters + HIGH.casters) highBad.push(`${name} ${ch.tris} (${body} body)/${ch.meshes}/${ch.casters}`);
       costs.push(`${name} ${ch.tris} (${body} body)/${ch.meshes - cl.meshes}/${ch.casters - cl.casters}`);
@@ -3547,7 +3553,7 @@ function robotDetailChecks(check: Check): void {
       const bh = boxes(gh);
       for (const [n, b] of bh) {
         const l = bl.get(n);
-        // (the arches and the bores have more points round on High, so a curve's extreme moves a hair)
+        // (the bores have more points round on High, so a curve's extreme moves a hair)
         const same = !!l && l.min.distanceTo(b.min) <= 0.1 && l.max.distanceTo(b.max) <= 0.1;
         if (!same) outline.push(`${name}: ${n} ${l ? [l.min.distanceTo(b.min), l.max.distanceTo(b.max)].map((d) => d.toFixed(3)) : 'missing'}`);
         const top = /arrow/.test(n) ? bbMarkDeck(spec)[2] + 0.05 : /inside/.test(n) ? bbUpperDeckZ(spec) + 0.6 : bbUpperDeckZ(spec);
@@ -3597,9 +3603,11 @@ function robotDetailChecks(check: Check): void {
         const [r, b, own, ownBlue] = [prints({}, 'red', detail), prints({}, 'blue', detail), prints({ chassisColor: 'lime' }, 'red', detail), prints({ chassisColor: 'lime' }, 'blue', detail)];
         const hue = (h: string): number => new THREE.Color(`#${h}`).getHSL({ h: 0, s: 0, l: 0 }).h * 360;
         const one = (v: string): boolean => v !== '' && !v.includes(',');
+        // (on a body in that same colour the graphic is a shade of it, or it would not show)
+        const shades = (v: string): boolean => v.split(',').length === 2 && v.split(',').every((c) => Math.abs(hue(c) - hue(v.split(',')[0])) < 4);
         check(
-          `robot/print: every printed part is one colour, the alliance's, or the player's own once they pick one (${detail})`,
-          one(r) && one(b) && one(own) && (hue(r) > 340 || hue(r) < 20) && hue(b) > 200 && hue(b) < 240 && own === ownBlue && own !== r,
+          `robot/print: every printed part is one colour, the alliance's, or the player's own (and a shade of it for the body's graphic) once they pick one (${detail})`,
+          one(r) && one(b) && shades(own) && (hue(r) > 340 || hue(r) < 20) && hue(b) > 200 && hue(b) < 240 && own === ownBlue && own !== r,
           [r, b, own, ownBlue].join(' | '),
         );
       }
@@ -3698,13 +3706,22 @@ function robotKitChecks(check: Check): void {
       bbMech: { launcher: { kind, mount, hoodDeg: 45, ...(kind === 'twinturret' ? { mount2: 'right' } : {}) }, lift: lift ? { kind: 'vslide', mount: lift } : null, intake: { kind: intake } },
     });
     const HELD = 'bb-kit:held';
+    // (in the chassis' own mesh, told by their colour)
+    const SCREWS = 'screws';
+    const screwed = (m: THREE.Mesh): boolean => {
+      const c = m.name === 'robot:frame:chassis' && m.geometry.getAttribute('color');
+      const steel = new THREE.Color('#474e57');
+      let n = 0;
+      if (c) for (let i = 0; i < c.count; i++) if (Math.abs(c.getX(i) - steel.r) + Math.abs(c.getZ(i) - steel.b) < 1e-3) n++;
+      return n > 500;
+    };
     const builds: [string, RobotSpec, string[]][] = [
-      ['turret', mk(mech('turret', 'center')), ['bb-kit:screws', HELD]],
-      ['twin turret', mk(mech('twinturret', 'left')), ['bb-kit:screws', HELD]],
-      ['fixed, tank, side rollers', mk({ drivetrain: 'tank', ...mech('fixed', 'back', 'siderollers') }), ['bb-kit:screws', HELD]],
-      ['dumper, butterfly, ramp', mk({ drivetrain: 'butterfly', ...mech('dumper', 'back', 'ramp') }), ['bb-kit:screws', HELD]],
-      ['turret + tube, swerve', mk({ drivetrain: 'swerve', ...mech('turret', 'center', 'sweeper', 'back') }), ['bb-kit:screws', 'robot:1:kit:tube', HELD]],
-      ['turret, X-drive, side intake', mk({ drivetrain: 'xdrive', intakeMount: 'side', ...mech('turret', 'center') }), ['bb-kit:screws', HELD]],
+      ['turret', mk(mech('turret', 'center')), [SCREWS, HELD]],
+      ['twin turret', mk(mech('twinturret', 'left')), [SCREWS, HELD]],
+      ['fixed, tank, side rollers', mk({ drivetrain: 'tank', ...mech('fixed', 'back', 'siderollers') }), [SCREWS, HELD]],
+      ['dumper, butterfly, ramp', mk({ drivetrain: 'butterfly', ...mech('dumper', 'back', 'ramp') }), [SCREWS, HELD]],
+      ['turret + tube, swerve', mk({ drivetrain: 'swerve', ...mech('turret', 'center', 'sweeper', 'back') }), [SCREWS, 'robot:1:kit:tube', HELD]],
+      ['turret, X-drive, side intake', mk({ drivetrain: 'xdrive', intakeMount: 'side', ...mech('turret', 'center') }), [SCREWS, HELD]],
     ];
     const missing: string[] = [];
     const onLow: string[] = [];
@@ -3726,6 +3743,8 @@ function robotKitChecks(check: Check): void {
       const gl = buildRobotGroup(spec, 1, 'red', 'low');
       const gh = buildRobotGroup(spec, 1, 'red', 'high');
       const names = new Set(meshesOf(gh).map((m) => m.name));
+      if (meshesOf(gh).some(screwed)) names.add(SCREWS);
+      if (meshesOf(gl).some(screwed)) onLow.push(`${label}: screws`);
       for (const n of want) if (!names.has(n)) missing.push(`${label}: ${n}`);
       // owner, 2026-12-25: no channel along the top, no loose wire, no camera or switch
       for (const n of names) if (/kit:(rails|fit|panel|cover)/.test(n)) missing.push(`${label}: ${n} is back`);
@@ -3774,7 +3793,7 @@ function robotKitChecks(check: Check): void {
     // ── (5) THE KIT IS ITS OWN LAZY CHUNK ───────────────────────────────────────────────────
     // one static import and Rollup folds it back into the scene chunk, under whose ceiling it must stay out
     {
-      const HIGH = ['renderKitShapes.ts', 'renderKit.ts', 'renderKitChassis.ts', 'renderKitIntake.ts'];
+      const HIGH = ['renderKitShapes.ts', 'renderKit.ts', 'renderKitShooter.ts', 'renderKitChassis.ts', 'renderKitIntake.ts'];
       const staticImporters = readdirSync(SCENE_DIR)
         .filter((f) => f.endsWith('.ts') && !HIGH.includes(f))
         .filter((f) => new RegExp(`from\\s+'\\./(${HIGH.map((h) => h.slice(0, -3)).join('|')})'`).test(readFileSync(join(SCENE_DIR, f), 'utf8')));
@@ -3952,7 +3971,7 @@ function sandboxHeadChecks(check: Check): void {
           }
           // turning: a wheel under the element carries its top forward, one over it its bottom
           for (const w of (g.userData.shotWheels ?? []) as ShotWheel[]) {
-            if (w.way !== (shot === 'topspin' ? -1 : 1)) wheels.push(`${label}: ${w.node.name} turns the wrong way`);
+            if (w.way !== (shot === 'topspin' || w.node.name === 'bb-shot-roller' ? -1 : 1)) wheels.push(`${label}: ${w.node.name} turns the wrong way`);
           }
           disposeRobotGroup(g);
         }
@@ -8279,7 +8298,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         // the hood, at every elevation.
         const TH_EXIT = Math.PI / 2;
         const sites = motorSites(H, 2, 'backspin');
-        const outline = bbHeadPlate(H, sites, 24);
+        const outline = bbHeadPlate(H, sites, 96);
         /** how far inside the plate's edge a point is; negative outside */
         const inPlate = (x: number, z: number): number => {
           let [d, on] = [Infinity, false];
@@ -9291,7 +9310,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
             disposeRobotGroup(w);
           }
         }
-        // NONE OF THE OTHERS HAS A BRIGHT FACE: their bodies are black plastic
+        // THE OTHERS HAVE A GREY CORE, so a wheel reads against its own black tyre in a dark arch: never a bright one
         for (const kind of ['omni', 'traction', 'podTraction'] as const) {
           for (const detail of ['low', 'high'] as const) {
             const w = buildDriveWheel(kind, detail);
@@ -9299,7 +9318,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
             const col = body.geometry.getAttribute('color') as THREE.BufferAttribute;
             const top = Math.max(...(col.array as Float32Array));
             const wide = 2 * Math.max(...worldVerts(w).map((v) => Math.abs(v.y))) * 25.4;
-            check(`${kind}/${detail}: a black plastic body, 24 mm wide`, top < 0.1 && wide > 22.5 && wide < 24.5, `${top.toFixed(3)}, ${wide.toFixed(1)} mm`);
+            check(`${kind}/${detail}: a mid grey core that shows against its tyre, 24 mm wide`, top > 0.2 && top < 0.45 && wide > 22.5 && wide < 24.5, `${top.toFixed(3)}, ${wide.toFixed(1)} mm`);
             disposeRobotGroup(w);
           }
         }
@@ -14208,7 +14227,7 @@ function tileSeamContrastChecks(check: Check): void {
 
 /** the points a camera must see in a match, field inches: the field's corners on the mat and at
  *  its wall tops, both hive tops, the centre, and both alliance areas' centres */
-const SIGHT_POINTS: readonly [number, number, number][] = (() => {
+export const SIGHT_POINTS: readonly [number, number, number][] = (() => {
   const pts: [number, number, number][] = [];
   for (const sx of [-1, 1]) {
     for (const sy of [-1, 1]) {
@@ -14232,7 +14251,7 @@ const SIGHT_POINTS: readonly [number, number, number][] = (() => {
  * middle and highest pitch, dollied in and out; the overhead; and the menu stage's eyes. `visit`
  * gets each camera as `update` returned it.
  */
-function sweepMatchEyes(room: CameraRoom | null, visit: (label: string, cam: THREE.Camera) => void): void {
+export function sweepMatchEyes(room: CameraRoom | null, visit: (label: string, cam: THREE.Camera) => void): void {
   const world = mkWorld('practice', 1);
   const robot = world.robots[0];
   const cams = createSweepCameras();
@@ -14863,7 +14882,7 @@ const MODEL_SCENES: Map<string, THREE.Group | null> = new Map(
   await Promise.all(BB_ENVIRONMENTS.filter((e) => e.model && isGeneratedModel(e.model)).map(async (e) => [e.id, await parseModelScene(e.model!.file)] as const)),
 );
 
-const MODEL_FILES: Map<string, VenueTris | null> = new Map(
+export const MODEL_FILES: Map<string, VenueTris | null> = new Map(
   await Promise.all(BB_ENVIRONMENTS.filter((e) => e.model).map(async (e) => [e.id, await parseModelTris(e.model!.file)] as const)),
 );
 
@@ -15283,7 +15302,7 @@ function displayResolveChecks(check: Check): void {
   );
   check(
     'a late room goes in through the host’s gate (SceneOptions.onLateSwap), committed exactly once, freed when stale',
-    /private lateSwap\(room: THREE\.Group, def: EnvironmentDef, stale: \(\) => boolean, after\?: \(\) => void\): void \{\s*let done = false;/.test(stageSceneSrc) &&
+    /private lateSwap\(room: THREE\.Group, def: EnvironmentDef, stale: \(\) => boolean, after\?: \(\) => void, dropped\?: \(\) => void\): void \{\s*let done = false;/.test(stageSceneSrc) &&
       (stageSceneSrc.match(/this\.lateSwap\(room, def, stale/g) ?? []).length === 1,
   );
   check(

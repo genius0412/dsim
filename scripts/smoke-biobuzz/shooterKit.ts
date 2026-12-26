@@ -10,7 +10,8 @@
  *  (6) a counter-roller hood is short: it covers no more than 75 degrees of the wheel, however wide its travel is set.
  */
 import * as THREE from 'three';
-import type { RobotSpec, SandboxShot } from '../../src/types';
+import { SANDBOX_FLAT_HOOD } from '../../src/sim/sandbox';
+import type { RobotSpec, SandboxHood, SandboxShot } from '../../src/types';
 import { coerceBiobuzzSpec } from '../../src/games/biobuzz/robotConfig';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
 import { bbHead, bbUpperDeckZ } from '../../src/games/biobuzz/config';
@@ -133,8 +134,10 @@ export function shooterKitChecks(check: Check): void {
     let poses = 0;
     let points = 0;
     for (const shot of ['backspin', 'topspin', 'flat'] as SandboxShot[])
-      for (const detail of ['low', 'high'] as const) for (const kind of ['twinturret', 'fixed']) {
-        const g = buildRobotGroup(mk({ sandbox: { shot }, ...mech(kind, kind === 'fixed' ? 'back' : 'left') }), 1, 'red', detail);
+      for (const detail of ['low', 'high'] as const) for (const [kind, hood] of [['twinturret'], ['fixed'], ...(shot === 'flat' ? [['turret', { min: 30, max: 80 }]] : [])] as [string, SandboxHood?][]) {
+        // (a counter-roller's plates are slotted for its own travel, and no further)
+        const [lo, hi] = shot === 'flat' && !hood ? [SANDBOX_FLAT_HOOD.min, SANDBOX_FLAT_HOOD.max] : [30, 80];
+        const g = buildRobotGroup(mk({ sandbox: { shot, ...(hood ? { hood } : {}) }, ...mech(kind, kind === 'fixed' ? 'back' : 'left') }), 1, 'red', detail);
         rootsOf(g).forEach((root, which) => {
           const label = `${shot} ${detail} ${kind === 'fixed' ? 'fixed' : which ? 'NECTAR' : 'POLLEN'}`;
           const H = bbHead(which as 0 | 1);
@@ -142,7 +145,7 @@ export function shooterKitChecks(check: Check): void {
           const axle = root.userData.axle as THREE.Object3D;
           const pitch = root.userData.pitch as THREE.Object3D;
           head.rotation.z = 0;
-          for (let deg = 30; deg <= 80; deg += 5) {
+          for (let deg = lo; deg <= hi; deg += 5) {
             poses++;
             poseHood(pitch, deg * DEG);
             g.updateMatrixWorld(true);
@@ -182,7 +185,7 @@ export function shooterKitChecks(check: Check): void {
         });
         disposeRobotGroup(g);
       }
-    check(`robot/shooter: nothing on the hood cuts anything that stands still, 30° to 80° (3 styles, both heads and fixed, Low and High, ${poses} poses)`, moving.length === 0 && poses === 198, `${poses}; ${[...new Set(moving)].slice(0, 8).join('; ')}`);
+    check(`robot/shooter: nothing on the hood cuts anything that stands still, over the hood's travel (3 styles, both heads and fixed, Low and High, ${poses} poses)`, moving.length === 0 && poses === 190, `${poses}; ${[...new Set(moving)].slice(0, 8).join('; ')}`);
     check(`robot/shooter: a POLLEN and a NECTAR travel their whole path at every hood angle through nothing but the wheels (${points} distances)`, path.length === 0 && points > 1e6, [...new Set(path)].slice(0, 8).join('; '));
 
     // (3) to (5), over every style, launcher, intake, tier and body height
@@ -219,7 +222,7 @@ export function shooterKitChecks(check: Check): void {
             const head = root.userData.head as THREE.Object3D | undefined;
             if (root.name !== 'bb-turret' || !head) return;
             root.traverse((o) => {
-              if (/servo|pinion|gear|kit:race/.test(o.name)) drive.push(`${label}: ${o.name}`);
+              if (/servo|gear|kit:(race|base|turret-pinion)/.test(o.name) && !/hood-pinion/.test(o.name)) drive.push(`${label}: ${o.name}`);
               if (!(o as THREE.Mesh).isMesh) return;
               for (let q: THREE.Object3D | null = o; q; q = q.parent) if (q === head) return;
               if (o.name === 'bb-turret-ring') return;

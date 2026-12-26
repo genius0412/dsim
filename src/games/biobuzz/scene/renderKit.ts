@@ -1,10 +1,10 @@
 /**
  * WHAT ONLY A HIGH ROBOT DRAWS, and what a robot holds. High, Ultra and Extreme; a lazy chunk with
- * `renderKitChassis.ts`, `renderKitIntake.ts` and `renderKitShapes.ts`, which `renderRobots.ts` fetches for the
+ * `renderKitChassis.ts`, `renderKitIntake.ts`, `renderKitShooter.ts` and `renderKitShapes.ts`, which `renderRobots.ts` fetches for the
  * first High robot (`bbLoadKit`), so Low and Medium neither download nor draw any of it.
  *
- * It works on a finished group: it swaps the geometry of the intake's named meshes and adds a few merged ones.
- * The body, its panels and the launchers are the same on every tier (`renderBody.ts`, `renderHeads.ts`).
+ * It works on a finished group: it swaps the geometry of the intake's named meshes, hangs its own launcher heads on
+ * the plain ones' nodes and adds a few merged meshes. The body and its panels are the same on every tier.
  */
 import * as THREE from 'three';
 import type { RobotSpec } from '../../../types';
@@ -14,6 +14,7 @@ import { type BbElementGeometries, loadElementGeometries } from './renderElement
 import { brokenBox, brokenRing, motorCan } from './renderKitShapes';
 import { bbRegisterKit, kitMat, mixMat, paint, SHARED_GEO } from './renderRobots';
 import { dressIntake } from './renderKitIntake';
+import { dressDumper, dressShooter } from './renderKitShooter';
 import { dressChassis, dressTube } from './renderKitChassis';
 
 // ── materials ────────────────────────────────────────────────────────────────────────────────
@@ -134,13 +135,11 @@ export function dressRobot(group: THREE.Group, spec: RobotSpec, id: number): voi
   // a shooter shows the element next to leave, standing in its feed; a dumper its whole load
   const heads = group.children.filter((o) => o.name === 'bb-turret' || o.name === 'bb-fixed-shooter');
   heads.forEach((t, i) => held.push(heldSite(t.userData.head as THREE.Object3D, launcher.kind === 'twinturret' ? (i ? 'nectar' : 'pollen') : 'next', 1, () => [0, 0, 1])));
-  group.userData.shotWheels = heads.flatMap((t) => {
-    const w = t.getObjectByName('bb-turret-flywheel');
-    // over the element it turns the other way
-    return w ? [{ node: w, way: (spec.sandbox?.shot === 'topspin' ? -1 : 1) as 1 | -1 }] : [];
-  });
+  group.userData.shotWheels = heads.flatMap((t, i) => dressShooter(t, spec, i as 0 | 1));
   const arm = group.userData.dumpArm as THREE.Object3D | undefined;
-  if (arm) held.push(heldSite(arm, 'all', 4, arm.userData.seat as HeldSite['at']));
+  if (!arm) return;
+  dressDumper(group.getObjectByName('robot:dumper')!);
+  held.push(heldSite(arm, 'all', 4, arm.userData.seat as HeldSite['at']));
 }
 
 // ── registered with the scene chunk as this module loads (`bbLoadKit`) ─────────────────────────

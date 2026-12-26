@@ -2,6 +2,7 @@
  * Headless smoke test of the sim core: drives, shoots (incl. on the move),
  * opens the gate, and checks scoring math. Run with: npx tsx scripts/smoke.ts
  */
+import { intakeStaysDown } from './smoke-biobuzz/harness';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as joinPath, resolve as pathResolve, sep as pathSep } from 'node:path';
@@ -238,7 +239,9 @@ import {
   STORAGE_KEYS,
   storageKeysIn,
   THEME_KEY,
+  WINTER_KEY,
 } from '../src/storageKeys';
+import { winterSeason } from '../src/winter';
 import { analyticsAllowed, setAnalyticsAllowed } from '../src/analyticsPref';
 import { normalizePath, refHost, screenBucket, utmOf } from '../src/pageviews';
 import { gaAllowed, gaPathOf, gaReferrerOf, gaTitleOf, GA_DENY_REGIONS } from '../src/ga';
@@ -20392,6 +20395,52 @@ const recordDrive: CommandSource = (tick) => {
     home.includes('Sign in to see your') && home.includes("wrapped.entry === 'preview'"));
 }
 
+/** THE WINTER DECOR (docs/area/ui.md, "WINTER DECOR"): the switch, the card, and that no rule applies without `data-winter`. */
+{
+  const html = readFileSync('index.html', 'utf8');
+  const at = html.indexOf('/* ── THE WINTER DECOR');
+  const boot = html.slice(at, html.indexOf('/* ── END WINTER ── */'));
+  const sheet = readFileSync('src/ui/winter.css', 'utf8');
+  const ui = readFileSync('src/ui/Winter.tsx', 'utf8');
+  const kit = readFileSync('src/ui/winterKit.ts', 'utf8');
+  const app = readFileSync('src/ui/App.tsx', 'utf8');
+  /** every rule's selector, without comments, artwork, @media wrappers and keyframe steps */
+  const selectors = (css: string): string[] =>
+    [...css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\([^)]*\)/g, 'url()').replace(/@keyframes [\w-]+ \{(?:[^{}]*\{[^{}]*\})*\s*\}/g, '')
+      .matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter((x) => !x.startsWith('@'));
+  const loose = [...selectors(boot), ...selectors(sheet)].filter((x) => !x.startsWith(':root[data-winter]'));
+  check('winter decor: every rule is under [data-winter] (but the one that hides it), and data-winter alone turns it on',
+    at > 0 && selectors(sheet).length > 10 && loose.length === 1 && /^\.wx,\s*\.wx-cap$/.test(loose[0]), loose.join(' | '));
+  const block = (css: string, sel: string): string => css.slice(css.indexOf(sel + ' {'), css.indexOf('}', css.indexOf(sel + ' {')));
+  check('winter decor: the scene and the lights take no pointer, and readers skip them',
+    block(boot, ':root[data-winter] .wx').includes('pointer-events: none') && block(boot, ':root[data-winter] .wx-wire').includes('pointer-events: none') &&
+      /<div class="wx" aria-hidden="true">/.test(html) && (ui.match(/aria-hidden="true"/g) ?? []).length === 2);
+  const still = boot.slice(boot.indexOf('prefers-reduced-motion'));
+  check('winter decor: with reduced motion nothing falls and nothing glows on and off',
+    /\.wx i,\s*:root\[data-winter\] \.wx-wire b \{\s*animation: none;/.test(still) && /reduced-motion: reduce\)[\s\S]*wx-card \{\s*animation: none;/.test(sheet));
+  check('winter decor: only transform, translate and opacity are animated',
+    [...boot.matchAll(/@keyframes [\w-]+ \{((?:[^{}]*\{[^{}]*\})*)/g)].every((m) => [...m[1].matchAll(/([\w-]+):/g)].every((d) => ['transform', 'translate', 'opacity'].includes(d[1]))));
+  const markup = (x: string): string => x.replace(/className=/g, 'class=').replace(/ aria-hidden="true"/g, '').replace(/<(i|b) \/>/g, '<$1></$1>').replace(/\s+/g, '').replace(/\{!\([^)]*\)&&/g, '');
+  check('winter decor: the boot screen and the app draw the same scene',
+    ['<i></i><i></i><divclass="wx-drift"', '<b></b><b></b><b></b>'].every((x) => markup(html).includes(x) && markup(ui).includes(x)));
+  // a tile narrower than the window shows the same group of flakes side by side; the first layer is dust
+  const tiles = [...block(boot, ':root[data-winter] .wx').matchAll(/<svg xmlns='[^']+' width='(\d+)' height='(\d+)'/g)].slice(0, 4).map((m) => [Number(m[1]), Number(m[2])]);
+  check('winter decor: the snow never repeats inside a 1920x1080 window (its dust aside), and no two layers share a tile size',
+    tiles.length === 4 && tiles.slice(1).every(([w, h]) => w > 1920 && h > 1080) && new Set(tiles.flat()).size === 8, tiles.join(' | '));
+  check('winter decor: over the menu stage there is no drift, and the lights are on Home alone (Play has caps on its panels)',
+    ui.includes("{!(menu && ground === 'stage') && <div className=\"wx-drift\" />}") && app.includes("decor={winter && screen === 'home' ?") && /\.ds-setup-picker, \.ds-play-modes[^{]*::before \{/.test(sheet));
+  check('winter decor: its chunk is lazy and optional, and nothing imports it statically',
+    kit.includes("loadOptionalChunk('Winter', () => import('./Winter'))") && !/^import (?!type).*'\.\/Winter'/m.test(app + kit + readFileSync('src/ui/GameView.tsx', 'utf8')));
+  check('winter decor: Configure has the switch, in season only, and it writes through setWinter',
+    /\{winterSeason\(\) && <ToggleRow label="Winter decorations" value=\{winter\} onPick=\{setWinter\} \/>\}/.test(readFileSync('src/ui/AudioSection.tsx', 'utf8')));
+  check('winter decor: the first-visit card has both answers, each written through setWinter, and Escape keeps the decor',
+    ui.includes('onClick={() => setWinter(false)}') && ui.includes('onClick={() => setWinter(true)}') && ui.includes('useEscape(() => setWinter(true))') && ui.includes('aria-modal="false"'));
+  check('winter decor: the card shows only while unanswered, and a visit that owes it holds the Wrapped invitation back',
+    kit.includes('winterSeason() && winterChoice() === null') && app.includes('wrappedUi.invite && !winterFirst') && app.includes("useQuiet(screen === 'home' && winterAsk"));
+  check('winter decor: the snow cap on the mark never reaches the Wrapped cards, which copy the mark into an image',
+    !/<Logo[^>]*\bcap\b/.test(readFileSync('src/ui/wrapped/Wrapped.tsx', 'utf8') + readFileSync('src/ui/wrapped/cards.tsx', 'utf8')));
+}
+
 /** THE BREADCRUMB TRAIL (`src/ui/crumbs.ts`): what the app bar shows is also where "up" goes. */
 {
   const { crumbsFor, parentOf } = await import('../src/ui/crumbs');
@@ -28305,6 +28354,15 @@ const dumperSetup = (): RobotSetup => {
       !!m && m[1] === THEME_KEY,
       m ? m[1] + ' vs ' + THEME_KEY : 'no getItem in index.html',
     );
+    // the winter decor is stamped there too (`src/winter.ts`): the same key, and December and January
+    const keys = [...html.matchAll(/localStorage\.getItem\('([^']+)'\)/g)].map((k) => k[1]);
+    check('storage registry: index.html stamps the winter decor from WINTER_KEY', keys.join() === [THEME_KEY, WINTER_KEY].join(), keys.join());
+    const months = Array.from({ length: 12 }, (_, i) => i).filter((i) => winterSeason(new Date(2027, i, 15)));
+    check(
+      'winter decor: shows in December and January, the same two months index.html stamps',
+      months.join() === '0,11' && /month === 11 \|\| month === 0/.test(html),
+      months.join(),
+    );
   }
 
   // 6. THE PRIVACY PAGE RENDERS THE INVENTORY, and the POLICY does not enumerate keys.
@@ -33127,7 +33185,8 @@ const dumperSetup = (): RobotSetup => {
   );
   check(
     'game view: Escape leaves through the live onExit, not the mount-time copy',
-    /if \(e\.key === 'Escape'\) exitRef\.current\(\);/.test(gv) && !/if \(e\.key === 'Escape'\) onExit\(\);/.test(gv),
+    /if \(e\.key === 'Escape' && !e\.defaultPrevented && !e\.repeat\) exitRef\.current\(\);/.test(gv) && !/e\.key === 'Escape'[^\n]*\bonExit\(\);/.test(gv),
+    'and never on a press a popup over the match has taken, or a held key',
   );
   for (const [file, gameExpr] of [
     ['src/ui/MyRecords.tsx', 'game'],
@@ -34800,6 +34859,12 @@ const IMP_STANDARD_PINS: Record<string, string> = {
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
   'biobuzz auto': 'rr=991 3902779487:3669862118 1844322405:2002786722 2769764508:2276508609',
   'biobuzz teleop': 'rr=991 837308651:3365538044 2360797245:3823455545 663502340:1734730572',
+  'bb3d auto': 'rr=626 2920187437:1929833165 1906845618:2360792116',
+  'bb3d teleop': 'rr=626 1690690977:1348519936 2513323534:2091393323',
+};
+// The bb3d rows re-pinned 2026-12-26 for `SIM_PATCH` 20: robots start with the intake folded and lift it on a full
+// hopper, so they meet each other 3 in later. It has no gate; with the intakes held down they land here.
+const IMP_STANDARD_PINS_PATCH19: Record<string, string> = {
   'bb3d auto': 'rr=834 2008989983:1637261444 214601232:3628326304',
   'bb3d teleop': 'rr=834 779493523:1509027868 3386615772:2973821161',
 };
@@ -34854,6 +34919,7 @@ function impStandardRun(g: GameId | 'bb3d', phase: 'auto' | 'teleop', patch?: nu
   const { w, step: st } = impWorld(g, specs);
   // a replay recorded under an older `SIM_PATCH` — hashed WITHOUT the field, so the pin is the world's
   if (patch !== undefined) stampReplayRules(w, [], patch);
+  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
   w.match.phase = phase;
   w.match.phaseTimeLeft = phase === 'auto' ? 30 : 25;
   const out: string[] = [];
@@ -34873,6 +34939,11 @@ function impStandardCheck(g: GameId | 'bb3d'): void {
     const key = `${g} ${phase}`;
     const got = impStandardRun(g, phase);
     check(`imported robots: STANDARD robots step byte-identically — ${key} (worldHash + whole-world JSON, ${g === 'bb3d' ? 600 : 900} ticks)`, got === IMP_STANDARD_PINS[key], got);
+    const before19 = IMP_STANDARD_PINS_PATCH19[key];
+    if (before19) {
+      const old = impStandardRun(g, phase, 19);
+      check(`imported robots: ...and with every intake held down the same scene steps to the pin it had before patch 20 — ${key}`, old === before19, old);
+    }
     const before17 = IMP_STANDARD_PINS_PATCH17[key];
     if (before17) {
       const old = impStandardRun(g, phase, 17);
@@ -38251,8 +38322,11 @@ const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   biobuzz: 'held=1896 887203782:4137349730 2617221458:272804026 1167508707:325804915',
-  bb3d: 'held=953 3078568658:3861513644 2562052656:883451286',
+  bb3d: 'held=514 2798353608:3740570462 1528305517:1670671211',
 };
+// `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 20 (the intake folds and lifts, and a robot starts nearer the wall its
+// back mouth faces); with the intakes held down it lands on this, as before
+const L2_MECH_PIN_PATCH19_BB3D = 'held=953 3078568658:3861513644 2562052656:883451286';
 // `biobuzz` and `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch
 // an element. The patch-17 runs must still be the old pins.
 const L2_MECH_PINS_PATCH17 = {
@@ -38359,6 +38433,7 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
     g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
   );
   if (patch !== undefined) stampReplayRules(w, [], patch);
+  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -38398,6 +38473,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old19 = l2MechRun('bb3d', 600, 19);
+  check('imported mechanisms: ...and with every intake held down the 3D scene steps to the pin it had before patch 20', old19 === L2_MECH_PIN_PATCH19_BB3D, old19);
   const old17 = l2MechRun('bb3d', 600, 17);
   check('imported mechanisms: ...and under SIM_PATCH 17 (a grip that reached past the roller) the 3D scene steps to the pin it had before patch 18', old17 === L2_MECH_PINS_PATCH17.bb3d, old17);
   const old16 = l2MechRun('bb3d', 600, 16);
@@ -47018,9 +47095,11 @@ function fxImportFixed(): RobotSpec {
   walk('src');
   const newest = gates.reduce((a, g) => (g.n > a.n ? g : a), { n: 0, at: '' });
   check('sim patch: the gates were found (the next check is not vacuous)', gates.length >= 20, String(gates.length));
+  // patches with no gate, each by the owner's decision: their rule runs for every replay (the ledger says so)
+  const ungated = [20]; // the BIOBUZZ 3D intake that folds and lifts
   check(
-    'sim patch: SIM_PATCH is the newest gate the code has (a lower value stamps every new replay below rules it was recorded with)',
-    newest.n === Cfg.SIM_PATCH,
+    'sim patch: SIM_PATCH is the newest gate the code has, or a patch named as having none (a lower value stamps every new replay below rules it was recorded with)',
+    Math.max(newest.n, ...ungated) === Cfg.SIM_PATCH && ungated.every((n) => !gates.some((g) => g.n === n) && readFileSync('src/config.ts', 'utf8').includes(` *  ${n}  BIOBUZZ 3D`)),
     `SIM_PATCH ${Cfg.SIM_PATCH}, newest gate ${newest.n} in ${newest.at}`,
   );
 }
@@ -53933,7 +54012,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     const one = motion.findDeployedGroup(parts, [{ edge: 'front' }], 'ramp', new Set());
     const two = one ? motion.findDeployedGroup(parts, [{ edge: 'front' }], 'ramp', new Set(one.bodies)) : null;
     const names = [one, two].map((g) => (g?.bodies ?? []).map((b) => prisms[b].name).join('+'));
-    const fmSrc = readFileSync('src/robotImport/findMoving.ts', 'utf8');
+    const fmSrc = readFileSync('src/robotImport/findMoving.ts', 'utf8').replace(/\r\n/g, '\n');
     check(
       'importer fold: parts deployed at both ends are two folds, the ramp first; the search looks again with the first taken',
       J(names) === J(['ramp', 'flap']) && one?.role === 'ramp' && /if \(dep\) \{\n\s*out\.push\(dep\);[\s\S]{0,400}const two = findDeployedGroup\(parts, intakes, s\.rampIntake \? 'ramp' : 'fold', taken\(\), 18, overOpts\);/.test(fmSrc),

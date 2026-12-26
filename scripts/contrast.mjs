@@ -228,10 +228,6 @@ const themedPairs = (t) => {
     // fills with fixed white ink — identical in both themes, asserted in both anyway
     ['alliance-red chip', '#ffffff', t('--ds-red-chip'), AA],
     ['alliance-blue chip', '#ffffff', t('--ds-blue-chip'), AA],
-    // the results screen's alliance PANEL (a solid fill, not a small chip) — its own
-    // token pair, not the literal above, so a future edit to either has to keep them in sync
-    ['Results .resx-half.red ink', t('--ds-red-chip-ink'), t('--ds-red-chip'), AA],
-    ['Results .resx-half.blue ink', t('--ds-blue-chip-ink'), t('--ds-blue-chip'), AA],
   ];
 };
 
@@ -305,9 +301,6 @@ const hudPairs = (t) => {
     ['HUD .ds-queuechip ink over the field', t('--ds-ink'), panel, AA],
     ['HUD .ds-queuechip live dot (1.4.11)', t('--ds-accent'), panel, NON_TEXT],
 
-    // the results screen's own alliance-half ink pair is asserted with the other
-    // fixed-ink chip pairs, further up in this file (Results .resx-half.{red,blue} ink)
-
     // ON-CANVAS text: fixed, and measured against the two dark grounds it ever meets
     ['canvas countdown on the field', t('--ds-on-field'), FIELD, AA],
     ['canvas .intro-vs on the scrim', t('--ds-on-field-dim'), INTRO_SCRIM, AA],
@@ -365,13 +358,15 @@ const hudPairs = (t) => {
     ['.game-loading step names / season eyebrow', t('--ds-on-field-dim'), t('--ds-stage-bg'), AA],
     ['.game-loading step "Ready"', t('--ds-on-field-accent'), t('--ds-stage-bg'), AA],
     ['.game-loading-bar track edge (1.4.11)', t('--ds-on-field-dim'), t('--ds-stage-bg'), NON_TEXT],
-    // the WINNER tag: a fixed light fill with dark ink on the alliance fill
-    ['Results .resx-tag ink', t('--ds-stage-bg'), t('--ds-on-field'), AA],
-    // the SCORE REVEAL (reveal.css): on-field ink straight on the two alliance panels, on the scrim over
-    // the dark arena (its stage colour stands in for it) and on its Skip cap
-    ['Score reveal on the red panel', t('--ds-on-field'), t('--ds-red-chip'), AA],
-    ['Score reveal on the blue panel', t('--ds-on-field'), t('--ds-blue-chip'), AA],
-    ['Score reveal lines on the arena', t('--ds-on-field'), t('--ds-stage-bg'), AA],
+    // the RESULTS SCREEN (results.css): on-field ink straight on the two alliance panels at their brightest (the
+    // falloff and the shade only darken them) and on the arena under its scrim, whose colour stands in for it.
+    // `npm run resultsaudit` measures the same on the page, the scrim over white included
+    ['Results on the red panel', t('--ds-on-field'), t('--ds-red-chip'), AA],
+    ['Results on the blue panel', t('--ds-on-field'), t('--ds-blue-chip'), AA],
+    ['Results lines on the arena', t('--ds-on-field'), t('--ds-stage-bg'), AA],
+    ['Results dim lines and notes', t('--ds-on-field-dim'), t('--ds-stage-bg'), AA],
+    ['Results YOU tag', t('--ds-stage-bg'), t('--ds-on-field'), AA],
+    ['Results primary action', t('--ds-on-field-accent-ink'), t('--ds-on-field-accent'), AA],
     // the season/act REVEAL (.ann-cinema) stands on the same stage; its keycap is the season's
     // own fill with that fill's ink, and it must read against the stage it sits on (1.4.11)
     ['.ann-cinema-btn (season) ink', t('--ds-gold-ink'), t('--ds-gold'), AA],
@@ -433,11 +428,11 @@ const serverPairs = (t) => {
     // outline is what separates the two, so the outline is checked against both
     ['Stargazer star outline on the award disc (1.4.11)', t('--ds-award-ink'), t('--ds-award'), NON_TEXT],
     ['Stargazer star on its outline (1.4.11)', t('--ds-star'), t('--ds-award-ink'), NON_TEXT],
-    // on the results roster's alliance halves every badge wears an --ds-on-field ring
-    ['Badge ring on the red roster half (1.4.11)', t('--ds-on-field'), t('--ds-red-chip'), NON_TEXT],
-    ['Badge ring on the blue roster half (1.4.11)', t('--ds-on-field'), t('--ds-blue-chip'), NON_TEXT],
-    // .resx-tag.gold, the WORLD RECORD tag, is the podium gold, and so is the reveal's panel for one
-    ['Results WORLD RECORD tag', t('--ds-podium-ink'), t('--ds-podium-gold'), AA],
+    // on the results screen's panels every badge wears an --ds-on-field ring
+    ['Badge ring on the red results panel (1.4.11)', t('--ds-on-field'), t('--ds-red-chip'), NON_TEXT],
+    ['Badge ring on the blue results panel (1.4.11)', t('--ds-on-field'), t('--ds-blue-chip'), NON_TEXT],
+    // the results screen's panel for a world record
+    ['Results WORLD RECORD panel', t('--ds-podium-ink'), t('--ds-podium-gold'), AA],
     // The AWARD VIOLET (0045). Like gold it does NOT invert, so one pair covers both themes.
     // Its ink is the record ribbon's crown now (the hexagon's rank numeral went with titles,
     // 0049), still held to text contrast so the pair can carry a numeral again.

@@ -1,3 +1,4 @@
+import { CloseGlyph } from './CloseGlyph';
 import { useEffect, useState, type ReactNode } from 'react';
 import { fetchUserStatsByUsername, type FriendRow, type PresenceStatus, type PublicProfile, type RoomInvite, type UserStats } from '../net/api';
 import { AuthPanel } from './AuthPanel';
@@ -7,7 +8,6 @@ import { confirmBlock, confirmUnfriend, useFriendsCtx } from './friendsContext';
 import {
   AddFriend,
   canChallenge,
-  CloseGlyph,
   FoldSection,
   offlineFor,
   PersonRow,

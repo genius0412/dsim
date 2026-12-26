@@ -841,8 +841,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   vector wheels do not work with it). Shaped after real 2026–27 robots. `bbIntakeLay`
   (`scene/renderIntakeLay.ts`) lays out one mouth and how it moves; Low's plain shapes
   (`renderRobots.ts`), High's (`renderKitIntake.ts`, in the kit's chunk) and the RENDER lane read it. The
-  wheels are in `intakeWheels.ts`, which the 2D sprite and the builder's plan draw from too. All of it is
-  DRAWN ONLY: capture, reach and the ramp's collider do not read any of it.
+  wheels are in `intakeWheels.ts`, which the 2D sprite and the builder's plan draw from too. None of the
+  LAYOUT reaches the sim: reach and the ramp's collider do not read it, and the fold and the lift are the
+  sim's own short rules (`intakeStage.ts`, below) that the drawing follows.
   - **POLLEN only** (`bbIntakeFeedOf`): 57 mm vector wheels at each end, handed so that at the roller's
     UNDERSIDE the outer end of a tube leads, small gecko wheels between them with the shaft showing, and a
     flat bar on the tip line that a POLLEN passes under. A `triangle` mouth has a middle shaft of flexible
@@ -852,20 +853,53 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     Tube on it), `frontback`, and side rollers.
   - ⚠️ **BOTH STAGES ARE ONE CARRIAGE, AND EVERY MOTION LIFTS BOTH** (owner, 2026-12-26: "Only one intake stage is
     lifting up. Both should be."). Two arms carry the front roller and the second stage. The second stage's axle hangs
-    on a short link a side from the body (`L.lx`, `L.lz`), behind and above it, and `linkAt` turns the link as it
-    tips the carriage. So one number still poses the lot: the float, the lift on a full hopper, the drop at match start
-    and the start pose. The belts run link to second stage to roller, so none changes length. Lifted to its stop the
-    front axle is 1.5 in up or more and the second 0.6 (`intake/lift` states the measured inches); folded, both are
-    still up, except where only a flat carriage fits the 18 in cube. The down pose is `bbIntakeAxle`'s and is physics.
-    A turret that stands right over a corner on a 14 in robot leaves the link no room: there the carriage only tips.
+    on a link a side from the body (`L.lx`, `L.lz`), behind and above it, and `linkAt` turns the link as it tips the
+    carriage. So one number still poses the lot: the float, the lift on a full hopper, the drop at match start and the
+    start pose. The belts run link to second stage to roller, so none changes length. ⚠️ A second stage that rises
+    0.6 in reads as one that stays put: on a robot 16 in tall or more it rises about 1.5 in and the front axle 2
+    (`intake/lift`: 1.25 in and 65 % of the front one, at 17 mouths in 20). Tight builds rise less: a launcher or a
+    dumper right over that mouth, most of all at 14 in. The down pose is `bbIntakeAxle`'s and is physics.
+  - ⚠️ **ITS PLATES ARE POCKETED ALUMINIUM ON HIGH** (owner, 2026-12-26: "all of the pocketted aluminum plates that we had
+    like the intake plate and stuff were pretty nice"): the pivot plates, links and side arms, and the holed bar
+    (`renderKitIntake.ts`, `arm`, `strut`). Low draws the same outlines plain. Its motor and lift servo are in the body.
   - **THE STAGE FLOATS** (`stageFloat`): an element under a wheel lifts the stage until the wheel squeezes it
     by 0.05 to 0.15 in, 0.06 s to settle back. On a NECTAR that is 0.2 to 0.3 rad.
-  - **IT FOLDS** (`bbIntakeStowed`): up before the match and while the hopper is full, `BB_STAGE_SWING_S`
-    0.35 s each way, eased, from the world's own clock; a client that joins late or scrubs draws the pose at
-    once. The 2D sprite always shows it down.
+  - **IT FOLDS BEFORE THE MATCH AND LIFTS WHOLE WHEN FULL.** ⚠️ A full hopper is the LIFT, never
+    the fold: folded, the front roller is up 6 in and the second stage 1.5, and the owner read that as "lifting
+    only one intake when full" twice (2026-12-26). It rises LEVEL (`stagePose`'s `full`), both stages by the
+    same 1.5 in; only the float over an element tips. `BB_STAGE_SWING_S` 0.35 s each way, eased.
+  - ⚠️ **THE FOLD AND THE LIFT ARE SOLID IN 3D, AND THE INTAKE WAITS FOR ROOM** (`SIM_PATCH` 20; owner, 2026-12-26: "How
+    are you handling the fact that the intake may drop onto a wall or another robot?", "Why is it only in drawing?").
+    `intakeStage.ts` owns it: `bbStageRules` (what a build's mouth does), `bbStageTick` (when), `bbStageSolids` (what is
+    solid), `bbStagePose` (what the scene draws, waiting included). The FOLD lane checks all of it.
+    - **State**: `RobotState.bbStage`, two numbers a mouth (what, since which tick). Absent means every mouth is down, which
+      is most of a match. It changes at transitions only. A new `BB_STAGE_*` code must go in `worldDigest` too.
+    - **The rules are short on purpose**: the sim must not run `bbIntakeLay`'s search. They were fitted to it over 5,677
+      mouths: folded, the drawing stands at most 0.48 in past the solid (10 mouths over 0.25); lifted, the solid is at most
+      0.16 in above the drawing. Move the layout and `fold/rule` says so. A mouth that cannot fold usefully (Skimmer and
+      Forager in front, a launcher right over it) stays down before the match, and a ramp never moves.
+    - **Folded**, the mouth is one lintel as deep as the stage still stands out. **Lifted**, it is one flat box over the whole
+      mouth, up by the lift, at the full reach. ⚠️ Never two arms: a fork caught on the HIVE's foot bars and yawed the
+      robot. Below it the mouth is open to the frame, so a foot bar passes under and meets the frame's flat face.
+    - **Waiting** (`stageHasRoom`, `bodies.ts`): it comes down when the lowered solid holds nothing but elements, and no
+      element where a side roller goes. Slack 0.08 in. Of two robots within 48 in one is asked per tick, so
+      nose to nose the first comes down and the other waits. Each mouth decides alone.
+    - ⚠️ **IT LIFTS HALF A SECOND AFTER THE LAST PICKUP OR SHOT** (`LIFT_AFTER_S`), not on the tick the hopper fills. Lifting at
+      once cost up to 28 % of the pickups of a robot that fires and collects together. After a pause, the first
+      element already under the roller is taken 0.28 s later (POLLEN; 0.13 s NECTAR); one 14 in ahead, no later.
+    - ⚠️ **NEVER ADD OR REMOVE A COLLIDER FOR IT: RESHAPE THE ONE THERE** (`chassis3dSlots`, `reshapeSlots`). A part a stage
+      does not have stays, with collision groups 0. Taking colliders out and putting others in left every later step 15
+      to 20 % dearer for the rest of the match, from the second swap on, and a Balanced reconcile 30 %. So
+      skip groups 0 when reading a chassis's colliders. A ramp does add and remove its own, and both can move on one
+      tick: the ramp first.
+    - **The start** is seated on the FOLDED footprint (`bbStartFootprint`: spawn, `bbEvalStart`, `bbSnapStart`, the editor's
+      outline). A pose saved for the lowered footprint is still legal. LEAVE counts a wall that either footprint touches
+      (`bbWallsAtStart`), or a robot seated folded, or one seated lowered, had left by standing still. In 2D the
+      intake is always down.
+    - Bots, autos and Zenith's outline read the LOWERED footprint: that is what drives. An import has no stage.
   - **What folds inside 18 in.** `L.out` is how far the folded stage stands past the frame. The robot fits if
     its length (or width, for a flank) plus the `out` of both ends is 18 or less. Every starter robot fits
-    (`intake/cube`). On a plain sweeper at 16 in tall, 71 of 80 POLLEN builds and 51 of 80 mixed ones do (a
+    (`intake/cube`). On a plain sweeper at 16 in tall, 73 of 80 POLLEN builds and 51 of 80 mixed ones do (a
     ratchet). What does not: a chassis within `out` of 18 in, which is most at 16 in long and all at 18; a
     launcher right over the mouth on a 14 in robot, where the stage has nowhere to go (3 to 5 in); a FLOWER
     ramp with side rollers; a flank mouth beside a twin turret. Making those fit is a build rule (a shorter
@@ -1781,35 +1815,60 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     (a typed 0.6 under a 104 mm wheel puts the lifted crown at 4.694, through a lid at 4.34), and
     `endWheelSpanY`'s swerve half-extent is `BB_POD_INSET` rather than `BB_POD_W / 2` (the fork box
     stopped being the widest thing on a pod once it was built around the pod's own 72 mm wheel).
-  - **On a robot a wheel shows through its arch**, and from behind and in front under the end panels' lips (THE CLOSED
-    BODY below). `scripts/scene-preview/main.ts`'s `?wheelrig=1` stands the five real parts on bare tiles;
+  - **On a robot a wheel is glimpsed behind the ribs of a plate** (THE PLATES below). `scripts/scene-preview/main.ts`'s `?wheelrig=1` stands the five real parts on bare tiles;
     `?drivetrain=` and `?gfx=` are the other two params this pass added.
 - ⚠️ **THE CLOSED BODY: PANELS, AND NOTHING INSIDE THEM** (owner, 2026-12-26: "the game looks more like Ai-slop and
   looks very unprofessional to users if the internals are shown AND they look off ... I would figure out a way to hide
-  the internals with panels"). `scene/renderBody.ts`, the same on every tier. It replaces the pocketed plates, the open
-  top plate and the bay of motors, hubs and battery behind them.
+  the internals with panels"). `scene/renderBody.ts`, the same on every tier. It replaces the open frame and the bay of
+  motors, hubs and battery in it. ⚠️ **THE PANELS ARE FOR THE CHASSIS, NOT THE MECHANISMS.** Closing the shooter and intake
+  plates too was a misreading the owner sent back ("Why did the shooter looks get reverted? They looked pretty good").
   - ⚠️ **NO MODELLED INTERNALS, ANYWHERE.** No drive motor, hub, battery, feed, wiring or bracket is drawn, hidden or
-    not. What a camera can see into (an intake's throat, a turret's bore, a wheel arch, a Box Tube's slot) ends in a
+    not. What a camera can see into (an intake's throat, a turret's bore, a wheel's well, a Box Tube's slot) ends in a
     plain dark wall, `robot:frame:inside`. Do not add a part here because the real robot has one: a part is drawn only
     if a player sees it do its job from outside.
-  - **Four meshes** (`buildBody`), and no more: `robot:frame:chassis`, the lower panels, always aluminium;
+  - **Four meshes** (`buildBody`), and no more: `robot:frame:chassis`, the plates, low deck and fenders, always aluminium;
     `robot:frame:skin`, the upper body and top panel, in the chassis colour; `robot:frame:trim`, printed: the
-    recessed line between the two halves and the lip round each arch; `robot:frame:inside`.
+    recessed line between the two halves, the sign's backing and the graphic; `robot:frame:inside`.
   - **The layout is `bbBodyLayout(spec)`**: pure numbers, cached. The upper body fills the box `bbUpperBody(spec)` gives
-    the sim's collider to 0.1 in, its top at `bbUpperDeckZ`. Panels are 0.16 in, the top one 0.2.
-  - **Lower chassis**: a side panel at the frame line with an arch over each wheel (`bbArches`), from 0.5 in off the
-    tile to `BB_DECK_Z`. A closed end is one panel between the wheels with a lip over them. An intake end is open in the
-    middle, with a fender over each wheel (`BB_RAKE_X`, `BB_RAKE_Z`). ⚠️ The wheels are the owner's: from the side,
-    behind and in front at least half of each end wheel is in sight (`robot/body`). A butterfly's inboard wheels are
-    behind the sign on a short chassis.
+    the sim's collider to 0.1 in, its top at `bbUpperDeckZ`. Panels are 0.16 in, the top one 0.2. The plates have its sides, so the panels stand
+    `BB_PLATE_IN` in from there.
+  - ⚠️ **THE PLATES: POCKETED ALUMINIUM IS THE OUTSIDE OF A ROBOT** (owner, 2026-12-26, of the wheels in round arches
+    that came with the closed body: "Also why are the wheels fully exposed? what happened to the old plates that
+    actually looked cool?"; and before: "all of the pocketted aluminum plates that we had like the intake plate and
+    stuff were pretty nice"). `scene/renderPlates.ts`. ⚠️ Never cut a plate open round a wheel again, and never put a
+    plain box where a plate can go.
+    - **The pod plate** (`bbPodPlate`), a side, outboard of every wheel, from 0.5 in off the tile to `BB_DECK_Z`: a
+      bearing boss at each end axle with a rib to each corner of its cell, a plain truss on a swerve or X-drive (their
+      wheels are not on a side axle) and between a butterfly's cells. The wheel stands behind the ribs. Its face is
+      `BB_POD_OUT` in from the frame line, so bearings and screws stay inside the footprint; its back is clear of the
+      intake's arms, which stand 0.28 in.
+    - **The upper plate** (`bbUpperPlate`), a side, on the upper body's outline: a truss whose first rib meets the corner
+      where the slope starts, over the closed panel. A Box Tube notches it; a side intake's doorway (`bbSideThroat`)
+      turns it into two posts and a lintel. ⚠️ It is laid out in ROWS: past `ROW_MOST` a rib across splits it in two (an
+      18 in robot had a few pockets three times a 14 in one's), and a doorway or a butterfly's sign gets a row over and
+      under it where one of `ROW_LEAST` fits. The sign is never shrunk for that on a robot a match allows (R401, R403):
+      only its border is, so a 15 or 16 in butterfly has ribs beside the sign alone.
+    - **The ends** (`bbEndPlates`): a closed end is a truss right across with a panel behind it between the wells, an
+      intake end a frame in front of each wheel, under a fender (`BB_RAKE_X`, `BB_RAKE_Z`).
+    - Ribs are one width (0.4 in) and stand at about 60 degrees. No pocket under `BB_PLATE_MIN_CUT`: it shimmers.
+    - **Every tier cuts the same pockets.** Low's have square corners, no depth, bearing or screw;
+      what High adds is cut in its own chunk (`renderKitChassis.ts`, `cutPlate`). ⚠️ High's cost is in the
+      pockets' walls: one leaning wall each shows the bright rim a bevel and a wall did, for half the triangles.
+    - ⚠️ A pocket shows a wheel, the closed panel or a dark wall, never the inside. `robot/plates` looks through every
+      one from seven directions; `robot/wheels` holds the metal over each wheel to at least a quarter of it.
   - **Upper body**: flat faces; over an intake its two corners are cut to one facet each (`bbBodyRun`), so the carriage
     and a turned head clear it. ⚠️ An end panel must meet the facet a panel's thickness up from its foot, or there is a slit
     beside it you can see through. The lane shoots 54,000 rays at every kind of build (`robot/body`: SHUT).
+  - **THE GRAPHIC** (`markParts`): the folded shoulder round the top panel and one shape at each end, in the accent. It
+    is what keeps a dark body from reading as one black box. A very dark chassis colour is drawn as a charcoal of
+    itself (`bbSkin`), and the graphic is a shade off a body in its own colour (`bbMark`).
   - **The top panel** (`bbTopPlate`) is closed but for a turret's bore. A ring at an edge carries a lobe of panel, a Box
     Tube stands in a notch. ⚠️ Read `bbMarkDeck(spec)` for what stands on it, never `BB_DECK_Z`: an old replay's flat
-    build has no upper body, and its top panel is the low deck.
-  - **The signs sit in the panels** (`bbSignPlace`): centred on the upper body's side where it is flat and tall enough,
-    else on the lower panel between the wheels, whose arches stop short of it (`BB_SIGN_LAND_HALF`).
+    build has no upper body, and its top panel is the low deck. A sandbox robot under about 13.5 in has none
+    either, and its launcher stands on a step (`riserParts`).
+  - **The signs are set in the plates** (`bbSignPlace`): in a window of the pod plate between the wheels, on a printed
+    backing 0.08 in deep. On a butterfly, and on a sandbox body whose axles it would cover, it goes up into the upper
+    plate; a body too short for a full one has a smaller one.
   - ⚠️ **NOTHING ELSE ON THE TOP PANEL**: one small white arrow on its front edge (`bbDeckMark`), or none where a
     mechanism stands there. The 2D sprite keeps its light bar and chevron (`bbFrontMarks`).
   - ⚠️ **`printTint` IS THE ONE COLOUR OF EVERY PRINTED PART**: the alliance's, until the player picks an accent or a
@@ -1824,13 +1883,16 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     mirrored the warm room as bronze), and `Finish.satin` scatters a stated share as diffuse (the twin's metalness is
     1 − satin) and keeps 15 % of the room's colour in its image-based light (`BB_SATIN`). The table still says
     metalness 0 or 1. Anodised aluminium and extrusion 0.6, steel 0.5; Extreme only, no draw call or texture.
-  - **Cost** (visible triangles, before → after 2026-12-26). High: Pollinator 40,297 → 22,426, Forager 40,225 → 22,029, Skimmer
-    36,107 → 18,087, Sniper 46,153 → 29,041. Low: 12,024 → 6,046, 7,125 → 6,085, 12,438 → 5,271, 13,011 → 7,757.
-    `robot/budget` holds a High robot to 32,000 and its body to 12,500, 35,000 with two turrets; `robot/lod` pins Low.
+  - **Cost** (visible triangles). Low: Pollinator 6,031, Forager 6,055, Skimmer 6,705, Sniper 7,623.
+    High: Pollinator 30,993, Forager 27,063, Skimmer 35,856, Sniper 37,310; the plates are about 2,000 of it, and Low's
+    cost what the wheel arches did. The pocketed heads and intake are 3,000 to
+    8,000 of that; with the open bay as well it was 36,000 to 46,000. `robot/budget` holds a High robot to 40,000 and
+    its body to 13,200, 47,500 with two turrets; `robot/lod` pins Low.
 - ⚠️ **THE HIGH KIT: WHAT HIGH ADDS** (`scene/renderKit.ts`, a lazy chunk, THE KIT below). High, Ultra and Extreme are
-  Low's robot, dressed: broken edges and rounder curves (`ROBOT_LOD`), the panels' screws and the wheels' bearings
-  (`renderKitChassis.ts`), the Box Tube's string, the full intake wheels (`renderKitIntake.ts`), and what the robot
-  HOLDS (`bb-kit:held`, off `r.hopper`). Every head and panel is the same shape on every tier.
+  Low's robot, dressed: broken edges and rounder curves (`ROBOT_LOD`), the plates' machined finish, screws and bearings
+  (`renderKitChassis.ts`), the Box Tube's string, the intake's wheels and pocketed plates (`renderKitIntake.ts`), the
+  launchers' and the dumper's (`renderKitShooter.ts`), and what the robot HOLDS (`bb-kit:held`, off `r.hopper`). The
+  panels are the same shape on every tier.
   - ⚠️ **EVERY PART HOLDS, TURNS, GUIDES OR DRIVES SOMETHING YOU CAN SEE** (owner, 2026-12-25: "The details are
     extremely forced, like the channel running at the top & the wire that does absolutely nothing"). `robotKitChecks`
     fails if a `kit:rails`, `kit:fit` or `kit:panel` returns.
@@ -1839,7 +1901,13 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     nothing. A merged part with several finishes paints each piece's vertex colour (`paint`) and wears `mixMat`, one
     draw call; its family is `nylon`, because a metal twin goes black in a dark vertex colour on Extreme.
   - **Nothing glows** (2026-09-27), and the alliance colour is on the sign plates and `printTint` only.
-- ⚠️ **THE SHOOTER HEADS** (`scene/renderHeads.ts`, every tier, one builder).
+- ⚠️ **THE SHOOTER HEADS**: plain on Low and Medium (`scene/renderHeads.ts`), pocketed aluminium on High
+  (`scene/renderKitShooter.ts`, in the kit). High's `dressShooter` takes the plain meshes off the same nodes and hangs its
+  own there, by the same names, so the poses and the lane read both.
+  - ⚠️ **HIGH'S ARE THE ONES THE OWNER ASKED TO KEEP** (2026-12-26): truss-pocketed side plates bolted to an aluminium
+    table, a wheel on a drilled hub, the hood's sheet on its own cheeks, bearings where a shaft turns. Do not close or
+    simplify them. A change to a head is made in both files: the plain one is Low's and is what High shows until the kit
+    lands.
   - ⚠️ **THE ONLY MOTORS ON A ROBOT ARE THE FLYWHEEL'S: TWO ON A SINGLE LAUNCHER, ONE ON EACH HEAD OF A DOUBLE TURRET**
     (owner, 2026-12-26: "all shooters have two motors unless it is double turret in which case it has to be one motor
     each", "YOu are using way too many motors"). `bbShooterMotors(spec)` and `motorSites`. They stand behind the feed,
@@ -1848,14 +1916,15 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - ⚠️ **NO TURRET DRIVE IS DRAWN** (owner: "Turret does not have the servo on top. Usually its below the top plate",
     "people usually run like 1:1 turret servo to turret rotation"). The servo and both gears, one size, are under the
     top panel. Above it: a thin bearing and the table on it. A gear that ever shows must be the turret gear's size.
-  - **No hood servo, sector or rack** is drawn either. The hood is a sheet between two cheeks that turn about the axle.
-  - **The side plate is one piece** (`bbHeadPlate`), motors to muzzle: flat at the corridor's cut in front, a rim round
+  - **The hood's servo** is on High's backspin and topspin heads only: a small one on the side plate, its pinion on the
+    hood's sector gear. It turns the hood in plain sight, so it may show. Not on Low, no spin or a deflector.
+  - **Low's side plate is one piece** (`bbHeadPlate`), motors to muzzle: flat at the corridor's cut in front, a rim round
     each motor. The hood's cheeks reach the hood, not this plate ("the arc does not need to be big").
   - **The wheels turn while the robot holds an element** (`shotWheels`, `poseHeld`): a wheel under the
     element carries its top forward, one over it its bottom, counter rollers go against the wheel. A held
     element is the field's own, holes and all (`heldSite`).
   - `scripts/smoke-biobuzz/shooterKit.ts` (`robot/shooter`, RENDER lane) measures it: nothing on the
-    hood cuts a still part from 0° to 80°, a POLLEN and a NECTAR travel the path touching only what grips them, a head
+    hood cuts a still part over its travel, a POLLEN and a NECTAR travel the path touching only what grips them, a head
     turned right round clears the robot.
   - ⚠️ **ONE SURFACE FROM THE TURNTABLE TO THE LIP, ON EVERY HEAD** (owner, 2026-12-25: "A lot
     of the hoods look weird and does not provide a good surface for the ball to go through"). The surface is
@@ -1872,10 +1941,11 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     - A tie rod, screw or stop on the inside of the sheet is in the element's way: they go behind it.
 - ⚠️ **THE SANDBOX LAUNCHER HEADS** (`spec.sandbox.shot`, `scene/renderShotHeads.ts`, a lazy chunk). Three more machines
   on the standard head's frames: same turntable, axle node and `bb-turret-exit`, so the exit is `bbMuzzleLocal`'s at
-  every hood angle and nothing in the sim knows. `backspin` IS the standard head. All are the same shape on every tier.
+  every hood angle and nothing in the sim knows. `backspin` IS the standard head. This file is Low's and Medium's
+  shape and the arithmetic; High draws each in pocketed plate over it (`renderKitShooter.ts`).
   - **Deflector**: ⚠️ **NOTHING POWERED IS DRAWN** (owner: "Deflector has no wheels above turret. There are NO actuators
     above turret"). Its wheel, motors and servos are under the top panel, out of sight. Above: the turntable, a chute
-    behind the element (`deflectorChute`), two solid printed cheeks up to the hinge (`bbDeflectorCheek`), one formed
+    behind the element (`deflectorChute`), two printed cheeks up to the hinge (`bbDeflectorCheek`; pocketed on High), one formed
     plate with its long edges turned down, its top edge turned back and two ribs up its back, and a pushrod through the
     table that tilts it. The face stands at (90° + θ) / 2, so it turns half as fast as the hood: pose a head with
     `poseHood`, never `pitch.rotation.y`. The hinge is `bbDeflectorHinge`: the lines the face must lie on have an
@@ -1907,7 +1977,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     and beside the rails (`bbSleeves`). ⚠️ It is not two side wheels; the owner has said so.
     ⚠️ **NO BIG QUADRANT** (owner, 2026-12-26: the counter-roller shooter "has a massive hood range for no reason"). The
     rollers ride in a short carriage: two narrow arms from the axle and a thin sheet a side round the rollers, nothing
-    past them. Its drawn width is the same whatever travel the robot has, 75° at the most from first edge to last
+    past them. The rollers are green sleeves on shafts whose ends and pulleys show, on a belt of their own; High's fixed
+    plates are black with a slot the shafts ride in, as long as that robot's own travel and no longer (`rollerSlot`). Its drawn width is the same whatever travel the robot has, 75° at the most from first edge to last
     (`robot/sandbox heads`), so a wide sandbox travel cannot bring a spoked quadrant back.
   - Each costs within 8 % of the standard head on Low. ⚠️ Every `framePart` key in there names the shot.
   - **Outside the sim's head cylinder**: a topspin wheel below a 45° hood (1.04 in over the top at 30°, 1.57 at 20°).
@@ -1919,7 +1990,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
 - ⚠️ **HIGH'S PARTS ARE A LAZY CHUNK, "THE KIT"** (what goes in it: THE HIGH KIT above).
   - `renderKit.ts` → `renderKit-*.js`, the `kit` route in `npm run bundleaudit`, fetched by the first High robot built
     (`bbLoadKit`). It registers itself with `renderRobots.ts` as it loads (`bbRegisterKit`). ⚠️ Some of High's own shapes
-    are in it (`renderKitShapes.ts`: the broken box and ring, a motor's can), so until it lands, or if it never does, a
+    are in it (`renderKitShapes.ts`: the broken box and ring, a motor's can; `renderKitShooter.ts`: its heads), so until it lands, or if it never does, a
     High robot is THE LOW ONE, WHOLE. `sync` keys a High group on whether it has landed and the builder preview
     subscribes (`onKitReady`), so each rebuilds once when it lands. A thumbnail (`ready`) and a replay export
     (`assetsSettled`) wait for it. Nothing outside `renderRobots.ts` may import it statically (RENDER lane, `robot/kit
@@ -1947,8 +2018,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     production build with the kit's request cancelled: three tries, one request (Chromium keeps a
     failed module fetch for the page's life), no reload, and a blocked other chunk still reloads.
   - RENDER lane: `closedBodyChecks` (`scripts/smoke-biobuzz/closedBody.ts`, `robot/body`) builds every drivetrain,
-    launcher, intake, mount and size and measures the panels: inside `bbUpperBody`, shut to rays from outside, arches
-    and lips clear of the wheels, the wheels in sight, the sign on one flat panel.
+    launcher, intake, mount and size and measures the panels: inside `bbUpperBody`, shut to rays from outside, a
+    plate outboard of every wheel, over a stated share of it and no more, nothing inside in sight through a pocket, the
+    sign on one flat backing.
 - ⚠️ **ONLINE "FULL" IS NOW THE REAL `step3d` ON THE CLIENT** (2026-09-27, owner: "FULL should predict
   EVERYTHING"), on one engine REWOUND onto each snapshot (`rewindEngineTo`), replayed only when the
   snapshot disagrees with the prediction — `docs/area/netcode.md` has the rule and the numbers.
@@ -3541,3 +3613,33 @@ rejection of a session already ending.
 - On Vision Pro the FLAT Safari window ran the 3D view at ~7 fps (CPU ~2.6 ms/frame, so a GPU
   or compositor limit; the contributor's report). Not investigated. The page's `antialias` was one
   suspect and is gone (above); whether it was the cause is not known.
+
+## WINTER DECOR — 2026-12-26
+
+Owner: "optional holiday/winter effects and decor all around that can be turned off in settings & onboarding".
+The switch is `src/winter.ts` (`winterOn()`: December and January, unless turned off). DRAWING ONLY.
+
+- **Files.** `graphics/winterLayout.ts` is the places, per venue, no three.js. `scene/renderWinterParts.ts` is
+  the shapes, `scene/renderWinter.ts` puts them together. One lazy chunk, fetched only while the decor shows.
+  `renderScene.ts` owns when (`syncWinter`). The 2D boards' dressing is `src/render/winterBackdrop.ts`, its own
+  chunk, all three games.
+- ⚠️ **NOTHING STANDS BETWEEN AN EYE AND THE FIELD.** In a modeled room the decor is outside the row's
+  `cameraRoom`; in a generated one it is past the 620-in orbit, or behind the stands' camera line. A piece nearer
+  than that is marked `near` and an eye past `WINTER_NEAR_EYE_R` leaves it out (`syncWinterNear`: a shorter
+  instance count and draw range, not another draw). The WINTER lane sweeps every in-match eye against the built
+  triangles. Move a tree, run `--lane winter`.
+- **Nothing busy behind the HIVE either** (`behindHive`): seen from the blue station, two snowy trees stood right
+  behind the clear CELLS in the Houston hall. No tree, wild ones included, stands in that band from either side.
+- ⚠️ **A NEW MODELED ROOM NEEDS ITS OWN LAYOUT**, measured off its file (`MODELS` in `winterLayout.ts`): the lane
+  fails for a row without one, and checks that each tree stands on that room's floor and each line hangs from it.
+- **Not lit, not in the shadows, not in the room probe.** The bulbs are emissive only: the field looks exactly as
+  it does without them. VSM draws casters AND receivers, so the decor is neither.
+- **Colours keep off the game's**: no red, blue, yellow or bright green. The lane reads the vertex colours.
+- **Cost** (`WINTER_CAPS`): Low one draw, Medium three (four outdoors), High three (five outdoors, with the
+  falling snow, which is one draw of points moved by the world's own clock). No other per-frame work.
+- **Off by construction** where the date must not matter: no page (the smoke lanes), a fixed-tier scene (a
+  replay's video, a gallery still), a 2D canvas that is not on the page (the 2D video). `shots.cjs`,
+  `firstload.cjs` and `cadfieldprobe.cjs` store it off.
+- **It arrives with the room, never after it**: in the first frame when its chunk is in (`createBiobuzzScene`
+  waits for it, `warmBiobuzz3d` warms it), and in the same swap as a modeled room. A later change goes through
+  `onLateSwap`, so the menu stage crossfades it.

@@ -1,0 +1,900 @@
+/* THE RESULTS SCREEN (`src/ui/Results.tsx`), in its own chunk with it. Two slanted panels in the alliance
+   chips over the dimmed arena, the score lines between them, one bar of actions at the foot. What is here is
+   the RESTING screen; `revealPlay.ts` plays the same boxes in from the `[data-at='count']` layout.
+
+   THE SLANT. Everything between the bar and the top of the screen leans 7 degrees, type included, about one
+   line (the middle of that region): the panels, the block on each (`.rv-lock`) and the score lines
+   (`.rv-mid`). So whatever stands beside an edge keeps one distance from it at every height, `--gap`, and
+   `npm run resultsaudit` measures it on every row. Held upright the panels are bands, their edge leans 3
+   degrees and the type stands straight.
+
+   It lies on the arena, so it is dark in both themes: on-field inks, stage ground, alliance chips. */
+.rv {
+  /* one way to arrive, `OUT` in revealPlay.ts: at speed, slowing to a stop, never past it */
+  --drive: 700ms cubic-bezier(0.16, 1, 0.3, 1);
+  --bar: calc(76px + env(safe-area-inset-bottom));
+  --gap: max(32px, 3.4vw);
+  --pad: max(28px, 2vw);
+  --h: calc(100dvh - var(--bar));
+  /* how far a row at the top or the foot has moved along the slant: half the region at tan 7 */
+  --lean: calc(var(--h) * 0.0614);
+  /* the column is as wide as its lines need, never the third of an ultrawide */
+  --col: min(33vw, 66vh);
+  --win: calc((100vw - var(--col)) * 0.69);
+  --lose: calc((100vw - var(--col)) * 0.31);
+  --even: calc((100vw - var(--col)) * 0.5);
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: clip; /* not `hidden`: that is still a scroller, and a focus could scroll it */
+  contain: strict;
+}
+.rv:focus {
+  outline: none;
+}
+/* the HUD gives the arena up to the results, and comes back with the next match */
+.game-root:has(> .rv) > :is(.hud, .game-buttons, .mobile-touch, .mobile-overlay) {
+  visibility: hidden;
+}
+/* seen before, or reduced motion: it is simply here, with one fade */
+.rv.still {
+  animation: ds-screen-in var(--ds-dur-screen) var(--ds-ease);
+}
+.rv > :not(.overlay) {
+  --ds-ink: var(--ds-on-field);
+  --ds-dim: var(--ds-on-field-dim);
+  --ds-mut: var(--ds-on-field-dim);
+  --ds-accent: var(--ds-on-field-accent);
+  --ds-accent-ink: var(--ds-on-field-accent-ink);
+  --ds-accent-edge: color-mix(in srgb, var(--ds-on-field-accent) 60%, var(--ds-stage-bg));
+  --ds-tile: color-mix(in srgb, var(--ds-on-field) 12%, var(--ds-stage-bg));
+  --ds-line: color-mix(in srgb, var(--ds-on-field) 30%, var(--ds-stage-bg));
+  color: var(--ds-on-field);
+}
+.rv :is(p, h2) {
+  margin: 0;
+}
+.rv-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--ds-stage-bg) 92%, transparent);
+}
+
+/* ---- the panels ---- */
+.rv-half {
+  /* a driver's line, as a share of the panel */
+  --k: 0.05;
+  position: absolute;
+  top: 0;
+  bottom: var(--bar);
+  width: var(--w);
+}
+.rv-half.red {
+  --c: var(--ds-red-chip);
+  left: 0;
+}
+.rv-half.blue {
+  --c: var(--ds-blue-chip);
+  right: 0;
+}
+.rv-half.win {
+  --w: var(--win);
+}
+.rv-half.lose {
+  --k: 0.08;
+  --w: var(--lose);
+}
+.rv-half.even,
+.rv:not(.single)[data-at='count'] .rv-half {
+  --w: var(--even);
+}
+.rv.single .rv-half {
+  --w: 60vw;
+}
+.rv-panel,
+.rv-side,
+.rv-gold {
+  position: absolute;
+  inset: 0;
+}
+/* past the screen on its own side and past the bar, about the region's middle */
+.rv-panel > i,
+.rv-gold {
+  inset: -20vh 0;
+  transform: skewX(-7deg);
+}
+.rv-panel > i {
+  position: absolute;
+}
+.red > .rv-panel > i {
+  left: -30vw;
+}
+.blue > .rv-panel > i {
+  right: -30vw;
+}
+/* the light is on the number's side of the slant and falls away from it: shade only, so the ink on it never
+   loses contrast */
+.rv-fill {
+  background: radial-gradient(ellipse 90% 95% at var(--from) 42%, var(--c) 35%, color-mix(in srgb, var(--c) 74%, var(--ds-stage-bg)));
+}
+.red .rv-fill {
+  --from: 78%;
+}
+.blue .rv-fill {
+  --from: 22%;
+}
+.rv-shade {
+  background: var(--ds-stage-bg);
+  opacity: 0.44;
+}
+.lit > .rv-half:is(.win, .even) .rv-shade {
+  opacity: 0;
+}
+.rv-half.lose .rv-shade {
+  opacity: 0.5;
+}
+.rv-flash {
+  background: color-mix(in srgb, var(--c) 52%, var(--ds-on-field));
+  opacity: 0;
+}
+
+/* ---- what is set on a panel: the words and the total standing on one line (`--line`, the same on both panels),
+   the drivers under it, one left edge down the slant ---- */
+.rv-side {
+  --n: var(--n-own);
+  --line: 0.62;
+  /* what is left between the slant and the screen's own edge once every row has leaned */
+  --inner: calc(var(--w) - var(--gap) - var(--pad) - var(--lean));
+  --num: min(calc(var(--inner) / (var(--n) * 0.6 - 0.07)), calc(var(--h) * (var(--line) - 0.13)));
+  /* the ink of it, side bearings off: the words are set to the same width */
+  --wide: calc(var(--num) * (var(--n) * 0.6 - 0.07));
+  --word: min(calc(var(--wide) / var(--w-ink)), calc(var(--h) * 0.2));
+}
+/* while it counts the two panels are the same, so neither gives the score away */
+.rv[data-at='count'] .rv-side {
+  --n: var(--n-max);
+}
+.duo .rv-side {
+  --line: 0.55;
+}
+.rv-lock {
+  position: absolute;
+  inset: 0;
+  transform: skewX(-7deg);
+}
+.red .rv-lock {
+  padding-left: calc(var(--pad) + var(--lean));
+}
+.blue .rv-lock {
+  padding-left: var(--gap);
+}
+.rv-top {
+  height: calc(var(--h) * var(--line));
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+.rv-word h2 {
+  margin-left: calc(var(--word) * var(--w0) * -1);
+  font-size: var(--word);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+  transform-origin: 0 0;
+}
+.rv-mask {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  margin-left: 0.24em;
+}
+.rv-wins {
+  display: inline-block;
+}
+.rv-num {
+  margin: calc(var(--num) * -0.09) 0 calc(var(--num) * -0.08) calc(var(--num) * -0.035);
+}
+.rv-num strong {
+  display: block;
+  font-family: var(--ds-font-ui);
+  font-size: var(--num);
+  font-weight: 800;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-lh-tight);
+  transform-origin: 0 0;
+}
+/* what a run earned slides in over what it was, in one line */
+.rv-swap {
+  display: grid;
+  align-items: end;
+  overflow: hidden;
+}
+.rv-swap > span {
+  grid-area: 1 / 1;
+  transition:
+    transform var(--drive),
+    opacity var(--ds-dur-screen) var(--ds-ease);
+}
+.rv-swap > span:first-child {
+  font-size: 0.5em;
+}
+.rv:not(.best) .rv-swap > span:nth-child(2) {
+  opacity: 0;
+  transform: translateY(105%);
+}
+.rv.best .rv-swap > span:first-child:not(:last-child) {
+  opacity: 0;
+  transform: translateY(-105%);
+}
+
+.rv-who {
+  --seat: clamp(15px, calc(var(--inner) * var(--k)), max(24px, 3.2vh));
+  list-style: none;
+  margin: calc(var(--seat) * 0.7) 0 0;
+  padding: 0;
+  display: grid;
+  gap: calc(var(--seat) * 0.8);
+  width: max(var(--wide), min(var(--inner), 200px));
+}
+.rv-seat {
+  transform-origin: 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 var(--ds-s-3);
+  font-size: var(--seat);
+}
+.rv-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  min-width: 0;
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+}
+.rv-you {
+  flex: none;
+  font-family: var(--ds-font-ui);
+  font-size: max(11px, 0.62em);
+  font-weight: 700;
+  letter-spacing: var(--ds-track-caps);
+  padding: 0 0.4em;
+  border-radius: var(--ds-round-sm);
+  background: var(--ds-on-field);
+  color: var(--ds-stage-bg);
+}
+/* a narrow panel gives the name the whole line */
+@media (min-aspect-ratio: 1/1) {
+  .lose .rv-seat {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.rv-team,
+.rv-rate {
+  font-family: var(--ds-font-ui);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-lh-heading);
+  white-space: nowrap;
+}
+.rv-team {
+  font-size: max(12px, 0.75em);
+  font-weight: 500;
+}
+.rv-rate {
+  grid-column: 1 / -1;
+  min-height: 1.2em;
+  opacity: 0;
+  transition: opacity var(--ds-dur-screen) var(--ds-ease);
+}
+.open .rv-rate {
+  opacity: 1;
+}
+.rv-rate b {
+  font-weight: 500;
+}
+.rv-rate i {
+  font-style: normal;
+  font-weight: 700;
+}
+.rv-seat.you .rv-rate {
+  font-size: min(calc(var(--inner) / 4.6), calc(var(--h) * 0.075));
+}
+.rv-seat.you .rv-rate-note {
+  font-family: var(--ds-font-ui);
+  font-size: var(--seat);
+}
+.rv-standing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--ds-s-4);
+  min-height: 1.45em;
+  margin-top: var(--ds-s-3);
+  font-size: clamp(14px, calc(var(--inner) * 0.04), 20px);
+  font-weight: 600;
+  line-height: var(--ds-lh-prose);
+}
+.rv-card {
+  margin-top: var(--ds-s-2);
+  font-size: clamp(16px, calc(var(--inner) * 0.09), 28px);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+}
+/* what gives the result away waits for it */
+:is(.rv-standing, .rv-card) {
+  opacity: 0;
+}
+.open :is(.rv-standing, .rv-card) {
+  opacity: 1;
+}
+.rv-standing .ds-linkbtn {
+  color: inherit;
+  font-size: inherit;
+}
+
+/* a world record: a gold panel that wipes across the first with the same block on it in the gold's ink. The edge
+   travels and what is printed stays where it is: the inner box goes the other way by the same amount. */
+.rv-gold {
+  overflow: hidden;
+}
+.red > .rv-gold {
+  left: -30vw;
+}
+.blue > .rv-gold {
+  right: -30vw;
+}
+.rv-gold-in {
+  position: absolute;
+  inset: 20vh 0;
+  background: var(--ds-podium-gold);
+  box-shadow: 0 0 0 30vh var(--ds-podium-gold);
+  color: var(--ds-podium-ink);
+}
+.red .rv-gold-in {
+  left: 30vw;
+}
+.blue .rv-gold-in {
+  right: 30vw;
+}
+.rv:not(.best) .red .rv-gold-in {
+  transform: translateX(92vw);
+}
+.rv:not(.best) .blue .rv-gold-in {
+  transform: translateX(-92vw);
+}
+.rv-gold .rv-lock {
+  transform: none;
+}
+.rv-gold,
+.rv-gold-in {
+  transition: transform var(--drive);
+}
+.rv:not(.best) .red > .rv-gold {
+  transform: skewX(-7deg) translateX(-92vw);
+}
+.rv:not(.best) .blue > .rv-gold {
+  transform: skewX(-7deg) translateX(92vw);
+}
+.rv-gold .rv-you {
+  background: var(--ds-podium-ink);
+  color: var(--ds-podium-gold);
+}
+
+/* ---- the score lines ---- */
+.rv-col {
+  position: absolute;
+  top: 0;
+  bottom: var(--bar);
+  width: var(--col);
+  left: var(--even);
+}
+.lead-red .rv-col {
+  left: var(--win);
+}
+.lead-blue .rv-col {
+  left: var(--lose);
+}
+.rv:not(.single)[data-at='count'] .rv-col {
+  left: var(--even);
+}
+.single.lead-red .rv-col {
+  left: 60vw;
+  width: 40vw;
+}
+.single.lead-blue .rv-col {
+  left: 0;
+  width: 40vw;
+}
+.rv-mid {
+  /* what is not the lines: the mode over them and the padding */
+  --head: 84px;
+  /* the width between the gaps, and how many units the widest line takes of it */
+  --cw: calc(var(--col) - 2 * var(--gap));
+  --across: 30;
+  /* the lines' own unit: all of them in the height there is and the longest in the width, never under what can
+     be read (then it scrolls) */
+  --ru: clamp(
+    8.4px,
+    min(calc((var(--h) - var(--head)) / (var(--rows) + 1.6)), calc(var(--cw) / var(--across))),
+    max(14px, 2.3vh)
+  );
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: var(--ds-s-5) var(--gap);
+  overflow: hidden auto;
+  scrollbar-width: none;
+  transform: skewX(-7deg);
+}
+.rv-mid > * {
+  flex: none;
+}
+.rv-mid > :first-child {
+  margin-top: auto;
+}
+.rv-mid > :last-child {
+  margin-bottom: auto;
+}
+.lead-tie .rv-mid {
+  --head: calc(84px + var(--col) * 0.25);
+}
+.single .rv-mid {
+  --cw: calc(40vw - var(--gap) - var(--pad) - var(--lean));
+  --across: 23;
+}
+.with-ad .rv-mid {
+  --head: calc(84px + 288px);
+}
+.rv-ad {
+  height: 264px;
+  margin-top: var(--ds-s-5);
+}
+.single.lead-red .rv-mid {
+  padding-right: calc(var(--pad) + var(--lean));
+}
+.single.lead-blue .rv-mid {
+  padding-left: calc(var(--pad) + var(--lean));
+}
+.rv-mode {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--ds-s-4);
+  padding-bottom: calc(var(--ru) * 1.6);
+  font-family: var(--ds-font-ui);
+  font-size: clamp(11px, calc(var(--ru) * 1.15), 22px);
+  font-weight: 700;
+  letter-spacing: var(--ds-track-caps);
+  line-height: var(--ds-lh-heading);
+  color: var(--ds-on-field-dim);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.rv-tie {
+  overflow: hidden;
+  margin-bottom: calc(var(--ru) * 1.6);
+  font-size: calc(var(--col) * 0.24);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  text-align: center;
+}
+.rv-none {
+  font-size: calc(var(--col) * 0.09);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  text-align: center;
+}
+.rv-group + .rv-group {
+  margin-top: calc(var(--ru) * 1.7);
+}
+.rv-line {
+  display: grid;
+  grid-template-columns: 1fr calc(var(--dg) * 0.62em);
+  align-items: center;
+  height: calc(var(--ru) * 2.8);
+  font-size: calc(var(--ru) * 1.75);
+  white-space: nowrap;
+}
+.rv:not(.single) .rv-line:not(.note) {
+  grid-template-columns: calc(var(--dg) * 0.62em) 1fr calc(var(--dg) * 0.62em);
+}
+.rv-line.sum {
+  height: calc(var(--ru) * 4);
+  font-size: calc(var(--ru) * 3.4);
+}
+.rv-v {
+  font-family: var(--ds-font-ui);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ds-lh-tight);
+}
+.rv-v:last-child {
+  text-align: right;
+}
+.rv-v:is(.nil, .less) {
+  font-weight: 400;
+  color: var(--ds-on-field-dim);
+}
+.rv-l {
+  font-size: calc(var(--ru) * 1.35);
+  line-height: var(--ds-lh-heading);
+  color: var(--ds-on-field-dim);
+}
+.sum > .rv-l {
+  font-weight: 700;
+  color: var(--ds-on-field);
+}
+.rv:not(.single) :is(.rv-l, .rv-line.note) {
+  text-align: center;
+}
+.rv-line.note {
+  display: block;
+  font-size: calc(var(--ru) * 1.35);
+  line-height: calc(var(--ru) * 2.2);
+  color: var(--ds-on-field-dim);
+}
+
+/* ON AN ALLIANCE FILL (the results roster) no badge hue is safe — the owner's green is
+   ~1.3:1 on the red half — so the disc takes a light ring, the way a HUD card is told
+   apart from the field by its edge. Fixed on-field ink: the alliance fills never theme. */
+.rv-half .sup-badge {
+  box-shadow: 0 0 0 1px var(--ds-on-field);
+}
+
+.rv-mid .rv-notes {
+  margin-top: var(--ds-s-5);
+}
+
+/* ---- the bar ---- */
+.rv-bar {
+  position: absolute;
+  inset: auto 0 0;
+  box-sizing: border-box;
+  height: var(--bar);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-5);
+  padding: 0 var(--ds-s-5) env(safe-area-inset-bottom);
+  background: var(--ds-stage-bg);
+}
+/* `revealPlay.ts` slides it up in the frame this lets go */
+.rv[data-phase='reveal'] .rv-bar {
+  visibility: hidden;
+}
+.rv-bar .overlay-buttons {
+  flex: none;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+.rv-info {
+  flex: 1;
+  min-width: 0;
+}
+.rv-notes,
+.rv-return {
+  font-size: 13px;
+  line-height: var(--ds-lh-prose);
+  color: var(--ds-on-field-dim);
+}
+.rv-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--ds-s-4);
+}
+.rv-return {
+  font-weight: 700;
+  color: var(--ds-on-field);
+}
+.rv-reports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--ds-s-2);
+  margin-left: calc(-1 * var(--ds-s-2));
+}
+.rv-reports .ds-linkbtn {
+  color: var(--ds-on-field-dim);
+  font-size: 13px;
+}
+.rv-bar button.on,
+.rv-bar button.on:hover {
+  background: var(--ds-on-field-accent);
+  color: var(--ds-on-field-accent-ink);
+}
+/* during the reveal, where the bar will be */
+.rv-corner {
+  position: absolute;
+  bottom: env(safe-area-inset-bottom);
+  right: max(var(--ds-s-4), env(safe-area-inset-right));
+  height: 58px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-4);
+  font-size: 13px;
+  font-weight: 700;
+}
+.rv-corner button {
+  padding: var(--ds-s-2) var(--ds-s-3);
+  border: 0;
+  border-radius: var(--ds-round-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: var(--ds-track-caps);
+}
+.rv-corner button:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 0;
+}
+.rv-corner button:active {
+  color: var(--ds-on-field-dim);
+}
+@media (hover: hover) and (pointer: fine) {
+  .rv-corner button:hover {
+    background: color-mix(in srgb, var(--ds-on-field) 14%, transparent);
+  }
+}
+@media (pointer: coarse) {
+  .rv-bar button,
+  .rv-corner button {
+    min-height: 44px;
+  }
+}
+
+/* four actions and the notes in one narrow bar */
+@media (max-width: 1100px) and (min-aspect-ratio: 1/1) {
+  .rv-bar {
+    gap: var(--ds-s-4);
+  }
+  .rv-bar .overlay-buttons {
+    gap: var(--ds-s-2);
+  }
+  .rv-bar .overlay-buttons button {
+    padding-inline: var(--ds-s-3);
+    letter-spacing: 0.02em;
+  }
+}
+/* a short laptop window: the lines get the margins */
+@media (max-height: 680px) and (min-aspect-ratio: 1/1) {
+  .rv-mid {
+    --head: 44px;
+    padding-block: var(--ds-s-3);
+  }
+}
+
+/* ================================================================ a phone on its side: everything closer in */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .rv {
+    --bar: calc(58px + env(safe-area-inset-bottom));
+    --gap: 20px;
+    --pad: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --col: max(34vw, 268px);
+  }
+  .rv-mid {
+    --head: 40px;
+    padding-block: var(--ds-s-3);
+  }
+  .rv-bar {
+    gap: var(--ds-s-3);
+    padding-inline: var(--pad);
+  }
+  .rv-bar .overlay-buttons button {
+    padding: var(--ds-s-2) var(--ds-s-3);
+    font-size: 13px;
+    letter-spacing: 0.02em;
+  }
+  /* the longest title beside two figures, in the narrowest of these */
+  .rv-line.sum {
+    font-size: calc(var(--ru) * 2.7);
+  }
+  .rv-seat.you .rv-rate {
+    font-size: min(calc(var(--inner) / 4.6), calc(var(--h) * 0.085));
+  }
+}
+
+/* ================================================================ held upright: the panels are bands, red over blue,
+   the lines scroll between them, and the actions are a pad of two columns at the foot */
+@media (max-aspect-ratio: 1/1) {
+  .rv {
+    --bar: calc(124px + env(safe-area-inset-bottom));
+    --gap: 16px;
+    --pad: 16px;
+    /* the edge's rise from the middle of the screen to its side, at tan 3 */
+    --lean: 2.62vw;
+    --win: calc(var(--h) * 0.29);
+    --lose: calc(var(--h) * 0.185);
+    --even: calc(var(--h) * 0.235);
+    --col: 100vw;
+  }
+  /* two drivers a side need the height more than their totals do */
+  .rv.duo {
+    --win: calc(var(--h) * 0.27);
+    --lose: calc(var(--h) * 0.22);
+  }
+  .rv:has(.rv-return) {
+    --bar: calc(152px + env(safe-area-inset-bottom));
+  }
+  .rv.single .rv-half {
+    --w: calc(var(--h) * 0.4);
+  }
+  .rv-half {
+    left: 0;
+    right: 0;
+    width: auto;
+    height: var(--w);
+  }
+  .rv-half.red,
+  .single .rv-half {
+    top: 0;
+    bottom: auto;
+  }
+  .rv:not(.single) .rv-half.blue {
+    top: auto;
+    bottom: var(--bar);
+  }
+  .rv-panel > i,
+  .red > .rv-panel > i,
+  .blue > .rv-panel > i {
+    inset: -20vh 0 0;
+    transform: skewY(-3deg);
+  }
+  .rv:not(.single) .blue > .rv-panel > i {
+    inset: 0 0 -20vh;
+  }
+  .rv-side {
+    --inner: calc(100vw - 2 * var(--pad));
+    --num: min(calc(var(--inner) * 0.48 / (var(--n) * 0.6 - 0.07)), calc(var(--w) * 0.62));
+    --word: min(calc(var(--wide) / var(--w-ink)), calc(var(--w) * 0.24));
+  }
+  .single .rv-side {
+    --num: min(calc(var(--inner) / (var(--n) * 0.6 - 0.07)), calc(var(--w) * 0.62));
+  }
+  .rv-half .rv-lock {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: center;
+    align-items: end;
+    gap: 0 var(--ds-s-4);
+    padding: 0 var(--pad);
+    transform: none;
+  }
+  .rv-half.red .rv-lock,
+  .single .rv-half .rv-lock {
+    padding-top: env(safe-area-inset-top);
+  }
+  .single .rv-half .rv-lock {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rv-top {
+    height: auto;
+  }
+  .rv-who {
+    --seat: clamp(15px, 2.2vw, 24px);
+    gap: var(--ds-s-2);
+    width: auto;
+    margin: 0;
+  }
+  .single .rv-who {
+    margin-top: var(--ds-s-2);
+  }
+  .rv:not(.single) .rv-name {
+    grid-column: 1 / -1;
+  }
+  .rv:not(.single).ranked .rv-rate {
+    grid-area: 2 / 1;
+  }
+  .rv:not(.single).ranked .rv-team {
+    grid-area: 2 / 2;
+  }
+  .rv-card {
+    grid-area: 2 / 2;
+    margin: 0;
+    font-size: 15px;
+  }
+  .rv:not(.single) .rv-who {
+    grid-area: 1 / 2;
+  }
+  .rv-standing {
+    grid-column: 1 / -1;
+    margin-top: var(--ds-s-1);
+    font-size: 14px;
+  }
+  .rv-seat.you .rv-rate {
+    font-size: 1.45em;
+  }
+  .rv-col,
+  .rv:not(.single)[data-at='count'] .rv-col {
+    left: 0;
+    width: auto;
+    right: 0;
+    top: calc(var(--even) - var(--lean));
+    bottom: calc(var(--bar) + var(--even) - var(--lean));
+  }
+  .lead-red .rv-col {
+    left: 0;
+    top: calc(var(--win) - var(--lean));
+    bottom: calc(var(--bar) + var(--lose) - var(--lean));
+  }
+  .lead-blue .rv-col {
+    left: 0;
+    top: calc(var(--lose) - var(--lean));
+    bottom: calc(var(--bar) + var(--win) - var(--lean));
+  }
+  .single:is(.lead-red, .lead-blue) .rv-col {
+    left: 0;
+    width: auto;
+    top: calc(var(--h) * 0.4 - var(--lean));
+    bottom: var(--bar);
+  }
+  .rv-mid,
+  .single:is(.lead-red, .lead-blue) .rv-mid {
+    --ru: clamp(9px, min(1.1vh, calc((100vw - 2 * var(--pad)) / 31)), 20px);
+    padding: calc(2 * var(--lean) + var(--ds-s-4)) var(--pad);
+    transform: none;
+  }
+  .rv-tie {
+    font-size: 56px;
+  }
+  .rv-none {
+    font-size: 24px;
+  }
+  .rv-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: center;
+    gap: var(--ds-s-2);
+    padding-inline: var(--pad);
+  }
+  .rv-info {
+    order: -1;
+    grid-column: 1 / -1;
+    text-align: center;
+  }
+  .rv-info:empty {
+    display: none;
+  }
+  .rv-bar .overlay-buttons {
+    display: contents;
+  }
+  .rv-bar .overlay-buttons button {
+    min-height: 44px;
+    padding: var(--ds-s-2) var(--ds-s-1);
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+  /* an odd count leaves the primary the last row to itself */
+  .rv-actions > button:last-child:nth-child(even) {
+    grid-column: 1 / -1;
+  }
+  .rv-gold,
+  .red > .rv-gold,
+  .blue > .rv-gold {
+    inset: -20vh 0 0;
+    transform: skewY(-3deg);
+  }
+  .rv-gold-in,
+  .red .rv-gold-in,
+  .blue .rv-gold-in {
+    inset: 20vh 0 0;
+    transform: skewY(3deg);
+  }
+  .rv:not(.best) .rv-half > .rv-gold {
+    transform: skewY(-3deg) translateX(-102vw);
+  }
+  .rv:not(.best) .rv-gold > .rv-gold-in {
+    transform: translateX(102vw) skewY(3deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-swap > span,
+  .rv-gold,
+  .rv-gold-in,
+  .rv-rate {
+    transition: none;
+  }
+}
