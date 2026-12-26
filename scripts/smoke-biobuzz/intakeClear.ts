@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import type { RobotSpec } from '../../src/types';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
-import { BB_NECTAR_R, BB_POLLEN_R, BB_RAMP_ANGLE, BB_SIDE_ROLLER_H, BB_SIDE_ROLLER_R } from '../../src/games/biobuzz/config';
+import { BB_HALF_X, BB_NECTAR_R, BB_POLLEN_R, BB_RAMP_ANGLE, bbIntakeReach, BB_SIDE_ROLLER_H, BB_SIDE_ROLLER_R } from '../../src/games/biobuzz/config';
 import { coerceBiobuzzSpec } from '../../src/games/biobuzz/coerce';
 import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import { bbMouthFrame } from '../../src/games/biobuzz/mounts';
-import { bbHopperIsFull, bbIntakePose, bbMouths } from '../../src/games/biobuzz/robot';
+import { bbHopperCap, bbHopperIsFull, bbIntakePose, bbMouths } from '../../src/games/biobuzz/robot';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { rot } from '../../src/math';
 import { bbIntakeLay, hingeAt, STAGE2_R, stageAt, stageFloat, stagePose, stowAt } from '../../src/games/biobuzz/scene/renderIntakeLay';
 import { buildBiobuzzRobots, buildRobotGroup, poseStage, updateBiobuzzRobots, disposeRobotGroup, tubeStations, type BbIntakeStage } from '../../src/games/biobuzz/scene/renderRobots';
-import { setup, type Check } from './harness';
+import { cmd, mkWorld3d, mkWorld3dPair, run3d, setup, type Check } from './harness';
 
 
 
@@ -175,11 +175,11 @@ export function intakeClearanceChecks(check: Check): void {
                 return zone.some((z) => z.intersectsBox(BOX.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld)));
               };
               const still = meshes.filter((m) => !inStage(m) && !inRamp(m) && !inHead(m) && close(m)).map(solid);
-              /** the stages at `k` of their fold, or lifted `lift` */
-              const pose = (k: number, lift = 0): void => {
+              /** the stages at `k` of their fold, floated `lift`, or lifted level to `full` of their stop */
+              const pose = (k: number, lift = 0, full = 0): void => {
                 for (const q of stages) {
                   const [fold, up] = stowAt(q.lay, k);
-                  poseStage(q, fold, Math.max(up, Math.min(lift, q.lay.lift)));
+                  poseStage(q, fold, Math.max(up, Math.min(lift, q.lay.lift)), q.lay.lift * full);
                   if (q.bar) q.bar.node.rotation.y = q.bar.up + (q.bar.down - q.bar.up) * k;
                 }
                 g.updateMatrixWorld(true);
@@ -197,9 +197,9 @@ export function intakeClearanceChecks(check: Check): void {
                   const [mx, mz] = L.mid ? stageAt(L, L.mid.x, L.mid.z, node.userData.pose) : [99, 99];
                   return Math.hypot(v.x - mx, v.z - mz) < 0.3;
                 });
-              const poses: [string, number, number][] = [['down', 0, 0], ['floated', 0, 0.3], ['lifted', 0, 9], ['half folded', 0.5, 0], ['folded', 1, 0]];
-              for (const [name, k, lift] of poses) {
-                pose(k, lift);
+              const poses: [string, number, number, number][] = [['down', 0, 0, 0], ['floated', 0, 0.3, 0], ['lifting', 0, 0, 0.5], ['lifted', 0, 0, 1], ['half folded', 0.5, 0, 0], ['folded', 1, 0, 0]];
+              for (const [name, k, lift, full] of poses) {
+                pose(k, lift, full);
                 for (const q of stages) {
                   const L = q.lay;
                   // (1) each wheel, in its own node's frame
@@ -424,7 +424,6 @@ export function intakePoseChecks(check: Check): void {
         world.time += 1 / 60;
         at();
       }
-      const full = at();
       const node = (rig.group.children[0].userData.intakeStages as BbIntakeStage[])[0].node;
       const [front, second] = [stageAt(L, L.ax, L.az, node.userData.pose)[1] - L.az, hingeAt(L, node.userData.pose)[1] - L.pz];
       r.hopper.length = 1;
@@ -432,9 +431,9 @@ export function intakePoseChecks(check: Check): void {
         world.time += 1 / 60;
         at();
       }
-      check(`intake/pose ${feed}: room in the hopper brings it down again`, full > 0.05 && at() < 0.01, `${full.toFixed(3)} / ${at().toFixed(3)}`);
+      check(`intake/pose ${feed}: room in the hopper brings it down again`, hingeAt(L, node.userData.pose)[1] - L.pz < 0.01 && at() < 0.01, at().toFixed(3));
       // (owner, 2026-12-26: "I still dont know why you're lifting only one intake when full")
-      check(`intake/pose ${feed}: ⚠️ a FULL hopper lifts BOTH stages together, 1.4 in or more and the front one no more than 1.5 times the second`, second >= 1.4 && front >= second && front < second * 1.5, `front ${front.toFixed(2)} in, second ${second.toFixed(2)} in`);
+      check(`intake/pose ${feed}: ⚠️ a FULL hopper lifts BOTH stages together, 1.4 in or more and by the same`, second >= 1.4 && Math.abs(front - second) < 0.01, `front ${front.toFixed(2)} in, second ${second.toFixed(2)} in`);
       // a rejoin or a scrub draws the pose the state names at once
       const fresh = buildBiobuzzRobots();
       updateBiobuzzRobots(fresh, world);
@@ -456,6 +455,35 @@ export function intakePoseChecks(check: Check): void {
       const x = Math.max(box.max.x, spec.length / 2) - Math.min(box.min.x, -spec.length / 2);
       const y = Math.max(box.max.y, spec.width / 2) - Math.min(box.min.y, -spec.width / 2);
       check(`intake/cube: ${p.name} folded is inside the 18 in cube`, x <= 18.02 && y <= 18.02 && box.max.z <= 18, `${x.toFixed(2)} x ${y.toFixed(2)} x ${box.max.z.toFixed(2)}`);
+      // ⚠️ IT NEVER COMES DOWN ON ANYTHING (owner, 2026-12-26: "How are you handling the fact that the intake may
+      // drop onto a wall or another robot?"): the solid is the lowered intake at every pose, so whatever the
+      // robot is pressed against is already past it, full or empty. The drawing keeps to that within 0.4 in
+      const reach = bbIntakeReach(spec);
+      let past = 0;
+      for (const s of robot.userData.intakeStages as BbIntakeStage[])
+        for (let i = 0; i <= 10; i++) {
+          poseStage(s, 0, 0, (s.lay.lift * i) / 10);
+          robot.updateMatrixWorld(true);
+          past = Math.max(past, new THREE.Box3().setFromObject(s.node, true).max.x - spec.length / 2 - reach);
+        }
+      check(`intake/drop: ${p.name} lifted stands no more than 0.4 in past its solid`, past <= 0.4, past.toFixed(2));
+      const gaps: number[] = [];
+      for (const other of [false, true])
+        for (const n of [bbHopperCap(spec), 0]) {
+          const w = other ? mkWorld3dPair('free', 3, spec, spec) : mkWorld3d('free', 3, spec);
+          w.balls.length = 0;
+          const [r, o] = w.robots;
+          r.hopper = Array.from({ length: n }, () => 'yellow' as const);
+          Object.assign(r, { pos: { x: BB_HALF_X - 30, y: 40 }, heading: 0 });
+          if (o) Object.assign(o, { pos: { x: BB_HALF_X - spec.width / 2 - 0.3, y: 40 }, heading: Math.PI / 2 });
+          const gap = (): number => (o ? o.pos.x - spec.width / 2 : BB_HALF_X) - r.pos.x - spec.length / 2;
+          run3d(w, new Map([[0, cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 })]]), 1.5);
+          gaps.push(gap());
+          r.hopper = [];
+          run3d(w, new Map(), 0.5);
+          gaps.push(gap());
+        }
+      check(`intake/drop: ${p.name} against a wall or a robot has the room for its intake to come down, full or empty`, gaps.every((q) => q > reach - 0.12 && q < reach + 0.5), gaps.map((q) => q.toFixed(2)).join(' '));
       disposeRobotGroup(robot);
     }
     // ...and how much of the builder's range is, by the layout's own number: a ratchet, the share only

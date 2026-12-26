@@ -1580,8 +1580,8 @@ export interface BbIntakeStage {
 
 /** put a mouth's carriage `fold` (rad) folded and `lift` up (`stagePose`): its links and with them the second stage's
  *  axle, and its tip about that */
-export function poseStage(s: Pick<BbIntakeStage, 'node' | 'link' | 'lay'>, fold: number, lift = 0): void {
-  const p = stagePose(s.lay, fold, lift);
+export function poseStage(s: Pick<BbIntakeStage, 'node' | 'link' | 'lay'>, fold: number, lift = 0, full = 0): void {
+  const p = stagePose(s.lay, fold, lift, full);
   const [x, z] = hingeAt(s.lay, p);
   s.node.position.set(x, 0, z);
   s.node.rotation.y = -p.tip;
@@ -2871,7 +2871,7 @@ export function buildBiobuzzRobots(): BbRobots {
           const was = entry!.float[i] ?? 0;
           entry!.float[i] = jumped ? want : Math.max(want, was + (want - was) * (1 - Math.exp(-dt / 0.06)));
           const [fold, lift] = stowAt(s.lay, up);
-          poseStage(s, fold, Math.max(s.lay.park ? 0 : lift, s.lay.lift * risen, entry!.float[i]));
+          poseStage(s, fold, Math.max(s.lay.park ? 0 : lift, entry!.float[i]), s.lay.lift * risen);
           if (s.bar) {
             s.bar.node.rotation.y = s.bar.up + (s.bar.down - s.bar.up) * Math.max(down, up);
             s.bar.pinion.rotation.y = (-s.bar.node.rotation.y * BAR_GEAR) / BAR_PINION;

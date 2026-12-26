@@ -865,9 +865,15 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     by 0.05 to 0.15 in, 0.06 s to settle back. On a NECTAR that is 0.2 to 0.3 rad.
   - **IT FOLDS BEFORE THE MATCH AND LIFTS WHOLE WHEN FULL** (`bbIntakePose`). ⚠️ A full hopper is the LIFT, never
     the fold: folded, the front roller is up 6 in and the second stage 1.5, and the owner read that as "lifting
-    only one intake when full" twice (2026-12-26). `BB_STAGE_SWING_S`
+    only one intake when full" twice (2026-12-26). It rises LEVEL (`stagePose`'s `full`), both stages by the
+    same 1.5 in; only the float over an element tips. `BB_STAGE_SWING_S`
     0.35 s each way, eased, from the world's own clock; a client that joins late or scrubs draws the pose at
     once. The 2D sprite always shows it down.
+  - ⚠️ **IT NEVER COMES DOWN ON ANYTHING, BECAUSE THE SOLID IS ALWAYS THE LOWERED INTAKE** (owner, 2026-12-26: "How
+    are you handling the fact that the intake may drop onto a wall or another robot?"). The poses are drawing
+    only: a robot stops with its frame `bbIntakeReach` off a wall or a robot, folded, lifted or down
+    (`intake/drop`). The price: a robot with its intake up cannot get 3 in closer, as a real one could. Drawn,
+    the lift goes 0.4 in past the solid at most; the swing down at match start goes 0.8 in past for 0.15 s.
   - **What folds inside 18 in.** `L.out` is how far the folded stage stands past the frame. The robot fits if
     its length (or width, for a flank) plus the `out` of both ends is 18 or less. Every starter robot fits
     (`intake/cube`). On a plain sweeper at 16 in tall, 73 of 80 POLLEN builds and 51 of 80 mixed ones do (a

@@ -34,7 +34,7 @@ import { BB_RAKE_X, BB_RAKE_Z, bbBodyLayout, bbRakes } from './renderBody';
  * up. Both should be."). The drive comes in at the link's fixed end, so each belt keeps its length at every
  * angle; its motor and the servo that lifts it are in the body. It is
  *  · FOLDED up inside the starting cube before the match;
- *  · LIFTED whole, to its stop, while the hopper is full;
+ *  · LIFTED whole and level while the hopper is full;
  *  · FLOATED up by an element under the roller (`stageFloat`), and dropped back down.
  *
  * Everything is in the mouth's frame (`bbMouthFrame`): x out of the robot, y along the edge, z up.
@@ -104,6 +104,8 @@ export interface BbIntakeLay extends BbIntakeRoller {
   raise: number;
   /** how far the carriage is tipped at the stop (rad) */
   tilt: number;
+  /** the share of that tip it needs to clear the frame when a full hopper lifts it: 0, level, where it can */
+  level: number;
   /** the roller's axle, down */
   ax: number;
   az: number;
@@ -145,11 +147,12 @@ export interface StagePose {
 /**
  * ITS TWO MOVES, and both at once. Ridden up over an element by `lift` (`MAX_FLOAT` is its stop) the links do
  * the work and the carriage stays nearly level, so BOTH STAGES RISE TOGETHER (owner, 2026-12-26: "Only one intake
- * stage is lifting up. Both should be."). Folded, by `fold` rad, it tips up on them as they rise.
+ * stage is lifting up. Both should be."). Folded, by `fold` rad, it tips up on them as they rise. Lifted by
+ * `full`, on the same scale as `lift`, it rises LEVEL (but for `level`): both stages by the same amount, and no further out past
+ * the solid's own front, for a robot stops with that against a wall or another robot.
  */
-export function stagePose(L: Pick<BbIntakeLay, 'raise' | 'float' | 'tilt'>, fold: number, lift = 0): StagePose {
-  const k = lift / MAX_FLOAT;
-  return { link: Math.max(L.raise * Math.min(1, fold / 0.7), L.float * k), tip: Math.max(fold, L.tilt * k) };
+export function stagePose(L: Pick<BbIntakeLay, 'raise' | 'float' | 'tilt' | 'level'>, fold: number, lift = 0, full = 0): StagePose {
+  return { link: Math.max(L.raise * Math.min(1, fold / 0.7), (L.float * Math.max(lift, full)) / MAX_FLOAT), tip: Math.max(fold, (L.tilt * Math.max(lift, full * L.level)) / MAX_FLOAT) };
 }
 /** `k` (0 to 1) of the way to stowed: folded, or where nothing over it lets it fold, ridden up to its stop */
 export const stowAt = (L: Pick<BbIntakeLay, 'fold' | 'lift'>, k: number): [fold: number, lift: number] => (L.fold > 0 ? [L.fold * k, 0] : [0, L.lift * k]);
@@ -343,7 +346,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
 
   const tubes = bbTubes(spec, m.edge);
   const L: BbIntakeLay = {
-    ...roll, edge: m.edge, rail, tip, half, end, bare, px, pz, ...(bare ? { lx: px, lz: pz } : linkBack(LINK_UP[0])), float: 0.5, raise: 0.5, tilt: LINK_TILT[0], ax, az: roll.z,
+    ...roll, edge: m.edge, rail, tip, half, end, bare, px, pz, ...(bare ? { lx: px, lz: pz } : linkBack(LINK_UP[0])), float: 0.5, raise: 0.5, tilt: LINK_TILT[0], level: 0, ax, az: roll.z,
     mid: mid ? { x: rail + tubes.x, z: 3.95, r: tubes.r } : null,
     bar: roll.mixed ? null : { x: tip, z0: side ? BB3_MOUTH_SLOT_Z + 0.02 : 2 * BB_POLLEN_R + 0.15, z1: side ? 4.4 : 3.95 },
     guard: roll.mixed ? [rad(28), rad(100)] : null,
@@ -469,6 +472,8 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   }
   const { score: _, ...at } = best;
   Object.assign(L, at);
+  const clears = (): boolean => [1, 2, 3, 4, 5, 6, 7, 8].every((i) => !blocked(stagePose(L, 0, 0, (L.lift * i) / 8)));
+  while (L.level < 1 && !clears()) L.level = Math.min(1, L.level + 0.25);
   const up = front(stagePose(L, ...stowAt(L, 1)));
   L.park = L.fold === 0 && up > room && L.out <= room;
   if (!L.park) L.out = Math.max(L.out, up);
