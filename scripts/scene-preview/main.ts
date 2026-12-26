@@ -423,7 +423,7 @@ async function main(): Promise<void> {
   // middle of its steel hub plate through a 2.4-in hole, with the rollers behind it. (That is
   // also the honest explanation of the owner's report: a `CylinderGeometry`'s flat CAP takes the
   // roller-stripe texture too, so what actually showed through that hole was a disc with
-  // DIAGONAL LINES PAINTED ON IT — a slant where a real wheel has a plain steel plate.)
+  // DIAGONAL LINES PAINTED ON IT — a slant no real wheel has there.)
   // So the rig stands the four real parts on bare tiles, at their true sizes, for the close-ups.
   if (wheelRig) {
     const { BB_WHEEL_PARTS, bbWheelDetail, buildDriveWheel } = await import(

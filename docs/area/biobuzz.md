@@ -1724,28 +1724,34 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   stretched over a bare `CylinderGeometry` and handed to MECANUM, to an X-drive's OMNIS and to a
   BUTTERFLY's corner set — and a `CylinderGeometry`'s flat CAP is UV-mapped too, so what a player
   actually saw through the side plate's lightening hole was **a disc with diagonal lines painted on
-  it**, where a real wheel has a plain steel hub plate. A 45° slant is hardware: it is the roller
+  it**. A 45° slant is hardware: it is the roller
   axis of a mecanum and of nothing else.
-  `BB_WHEEL_PARTS` (`scene/renderRobots.ts`) is the part table, every field either PUBLISHED and
-  cited at the constant or DERIVED from published ones — goBILDA **104 mm GripForce Mecanum**
-  (3625-0202-0104, **eleven** rollers, 40A silicone between steel side plates, 236 g) for mecanum
-  and a butterfly's corner set; **96 mm Omni** (3624-0014-0096, two rows staggered half a pitch —
-  that is what the published "core offset 8 mm one side and 12 mm on the other" means) for X-drive,
-  because 96 is the LARGEST omni goBILDA sells and an X-drive is therefore honestly 0.157 in
+  `BB_WHEEL_PARTS` (`scene/renderRobots.ts`) is the part table and `scene/renderWheels.ts` draws the
+  parts, every number MEASURED off goBILDA's own STEP files (2026-12-26): **104 mm GripForce Mecanum**
+  (3625-0202-0104) for mecanum and a butterfly's corner set; **96 mm Omni** (3624-0014-0096) for
+  X-drive, because 96 is the LARGEST omni goBILDA sells and an X-drive is therefore honestly 0.157 in
   smaller in the radius; **96 mm / 72 mm Hogback Traction** (3626-0014-0096/0072) for tank, a
   butterfly's inboard set and a swerve pod. `wheelKindOf` is the one place that mapping lives.
+  - **THE GRIPFORCE IS A YELLOW STAR, NOT A GREY DISC** (owner, 2026-12-26: "Mecanum wheels look really
+    weird still. Reference gobilda 104 mm gripforce"). Ø104 and 37.8 mm wide. Eleven near-black
+    barrels, 40 mm long, Ø17.2 at the waist and about Ø13 at the ends, 0.1 mm apart at the waist. Two
+    1.5 mm yellow plates, 15 mm apart: a flat ring, then one folded ear per roller, 60° up, square to
+    that roller's axle, its tip 3 mm inside the rubber, with a bright pin head on it. The middle is a
+    black hub with eight windows you see through. Until then it was drawn 48 mm wide with 60 mm rollers
+    that tapered to points, behind two flat grey discs that hid them. The plates are HANDED too.
+  - **The other two are all black.** The omni has two rows of EIGHT 20 mm barrels, half a pitch apart.
+    The Hogbacks are a thin rubber band, notched along both shoulders, on a wheel of eight spokes. All
+    three are 24 mm wide. None has a grey face.
+  - **Not drawn, on purpose:** the GripForce's pips and lettering, and every bolt hole but the
+    mecanum's four screws. They are a pixel or less from the chase camera and shimmer.
   - **104 mm IS `C.WHEEL_DIAMETER_MM`** — the number `C.SPEED_PER_RPM` derives the drivetrain's top
     speed from. The drawn wheel was a typed 4.00 in (101.6 mm) beside it; the picture and the drive
     model are the same wheel now, and `BB_WHEEL_R` is GONE (a single "the wheel radius" is what let
     four drivetrains be drawn at the mecanum's size). What legitimately stays one number is the
-    CHANNEL's width, cut for the widest thing that goes in it.
-  - **A barrel's profile is derived, not styled.** A roller's surface has to lie on the wheel's own
-    outer cylinder or the wheel thumps once a revolution, so its radius at `s` along its axis is
-    `R − hypot(ρ, s·sin α)` — exactly `rollerR` at the waist, tapering to ~0.10 at the ends, and
-    sharper for an omni (α = 90°) than a mecanum (45°). The two APPROX values are flagged: goBILDA
-    publishes no mecanum WIDTH (48 mm is the figure at which the eleven rollers overlap 1.68× in
-    azimuth — under 1.0 the wheel rolls into a gap) and no omni ROLLER COUNT (nine per row is what
-    end-to-end tiling asks for).
+    CHANNEL's width (`BB_WHEEL_W`, 48 mm + 0.4 in), which every wheel now fits with room to spare.
+  - **A barrel's outline is the wheel's own circle.** A roller's surface has to lie on the wheel's
+    outer cylinder or the wheel thumps once a revolution (`gripforceBarrel`; `R − hypot(ρ, s)` for an
+    omni). The mecanum's rollers overlap 1.14× in azimuth: under 1.0 the wheel rolls into a gap.
   - **THE TIER CHANGES DETAIL, NEVER THE MACHINE; ON A WHEEL, THE TESSELLATION** ("of course, its fidelity and
     simplification should depend on graphics settings"). `bbWheelDetail(settings, tier)` reads two
     settings that already exist — `meshDetail` set by hand, and otherwise the preset COLUMN, the
