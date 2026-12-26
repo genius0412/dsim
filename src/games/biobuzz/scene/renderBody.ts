@@ -454,7 +454,7 @@ function chassisParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeome
       for (const sy of [1, -1] as const)
         out.push(hexa((x, v, z) => {
           const low = s * x > 0;
-          return [s * (low ? hl : hl - BB_RAKE_X), sy * (sy * v > 0 ? g1 : g0), BB_DECK_Z - (low ? BB_RAKE_Z : 0) - (z > 0 ? 0 : GUARD_T)];
+          return [s * (low ? hl : hl - BB_RAKE_X), sy * (sy * v > 0 ? g1 : g0 + 0.04), BB_DECK_Z - (low ? BB_RAKE_Z : 0) - (z > 0 ? 0 : GUARD_T)];
         }));
     // the low deck across a closed end, in to under the upper body
     if (lay.box && !open) {
@@ -500,7 +500,9 @@ function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     const x = s > 0 ? B.x1 : B.x0;
     const k = s > 0 ? f : r;
     const e = BB_BODY_T;
-    const P: BbPt[] = k ? [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, BB_BODY_TOE], [B.y1 - k, zt], [B.y0 + k, zt], [B.y0 + e, BB_BODY_TOE]] : [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, zt], [B.y0 + e, zt]];
+    // (between the side panels, whose facet's edge it meets a panel's thickness up)
+    const toe = BB_BODY_TOE + (k ? (e / k) * (zt - BB_BODY_TOE) : 0);
+    const P: BbPt[] = k ? [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, toe], [B.y1 - k, zt], [B.y0 + k, zt], [B.y0 + e, toe]] : [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, zt], [B.y0 + e, zt]];
     const cut = !!t && (s > 0 ? t.x1 > B.x1 - BB_BODY_T : t.x0 < B.x0 + BB_BODY_T);
     for (const Q of slot(P, t?.y0 ?? 0, t?.y1 ?? 0, cut)) out.push(panel(Q, 'x', s, x, BB_BODY_T, c));
     if (k)
@@ -559,7 +561,7 @@ function trimParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
       return [p[0] - Math.sin(h) * l, p[1] + Math.cos(h) * l];
     });
     for (const s of [1, -1] as const) {
-      const [yo, yi] = [s * (hw - 0.02), s * (hw - ARCH_DEEP)];
+      const [yo, yi] = [s * (hw - 0.03), s * (hw - ARCH_DEEP)];
       const tris: P3[] = [];
       for (let i = 0; i + 1 < P.length; i++) {
         const [p, q, u, v] = [P[i], P[i + 1], off[i], off[i + 1]];
@@ -622,9 +624,12 @@ function darkParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     const c: BbPt = [b.reduce((s, p) => s + p[0], 0) / b.length, b.reduce((s, p) => s + p[1], 0) / b.length];
     b.forEach((p, i) => {
       const q = b[(i + 1) % b.length];
-      tris.push(...quad([q[0], q[1], z - d], [p[0], p[1], z - d], [p[0], p[1], z], [q[0], q[1], z]), [c[0], c[1], z - d], [p[0], p[1], z - d], [q[0], q[1], z - d]);
-      // ...and a liner up through the bearing
-      const [P, Q] = [p, q].map((v): BbPt => [c[0] + (v[0] - c[0]) * 0.985, c[1] + (v[1] - c[1]) * 0.985]);
+      const [well, liner] = [1.03, 0.985].map((k) => [p, q].map((v): BbPt => [c[0] + (v[0] - c[0]) * k, c[1] + (v[1] - c[1]) * k]));
+      // the well stands just outside the panel's own bore, under it
+      const [u, v] = well;
+      tris.push(...quad([v[0], v[1], z - d], [u[0], u[1], z - d], [u[0], u[1], z], [v[0], v[1], z]), [c[0], c[1], z - d], [u[0], u[1], z - d], [v[0], v[1], z - d]);
+      // ...and a liner goes up through the bearing
+      const [P, Q] = liner;
       const top = B.z1 + BB_TURRET_RING_H - 0.03;
       tris.push(...quad([Q[0], Q[1], z], [P[0], P[1], z], [P[0], P[1], top], [Q[0], Q[1], top]));
     });
@@ -632,15 +637,15 @@ function darkParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
   }
   const t = lay.tube;
   if (B && t) {
-    // the slot's walls, facing into it, down to the low deck
-    const [x0, x1, y0, y1] = [Math.max(t.x0, B.x0), Math.min(t.x1, B.x1), Math.max(t.y0, B.y0), Math.min(t.y1, B.y1)];
+    // the slot's walls, facing into it, down to the low deck; just outside the panels' own cut
+    const [x0, x1, y0, y1] = [Math.max(t.x0 - 0.04, B.x0), Math.min(t.x1 + 0.04, B.x1), Math.max(t.y0 - 0.04, B.y0), Math.min(t.y1 + 0.04, B.y1)];
     const wall = (a: BbPt, b: BbPt): void => void out.push(facets(quad([b[0], b[1], BB_DECK_Z], [a[0], a[1], BB_DECK_Z], [a[0], a[1], B.z1 - 0.03], [b[0], b[1], B.z1 - 0.03])));
     if (x1 > x0 && y1 > y0) {
       if (t.y0 > B.y0) wall([x0, y0], [x1, y0]);
       if (t.x1 < B.x1) wall([x1, y0], [x1, y1]);
       if (t.y1 < B.y1) wall([x1, y1], [x0, y1]);
       if (t.x0 > B.x0) wall([x0, y1], [x0, y0]);
-      out.push(facets(quad([x0, y0, BB_DECK_Z + 0.02], [x1, y0, BB_DECK_Z + 0.02], [x1, y1, BB_DECK_Z + 0.02], [x0, y1, BB_DECK_Z + 0.02])));
+      out.push(facets(quad([x0, y0, BB_DECK_Z + 0.04], [x1, y0, BB_DECK_Z + 0.04], [x1, y1, BB_DECK_Z + 0.04], [x0, y1, BB_DECK_Z + 0.04])));
     }
   }
   return out;

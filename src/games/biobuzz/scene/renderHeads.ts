@@ -168,7 +168,7 @@ export function bbGuideFace(H: BbHeadDims, gap: number, top: number, n: number):
  */
 export function bbHeadPlate(H: BbHeadDims, sites: readonly HeadPt[], n: number): HeadPt[] {
   const [f, b, t] = [BB_SIDE_PLATE_FRONT_X, BB_SIDE_PLATE_BOTTOM_Z, BB_SIDE_PLATE_TOP_Z];
-  return hull([[f - 0.2, b], [f, b + 0.2], [f, 0.1], [f - 0.12, 0.42], [f - 0.55, t], [-(H.wallR + BB_FEED_WALL_T), b], ...sites.flatMap(([x, z]) => ring(x, z, BB_TURRET_MOTOR_R + MOTOR_RIM, n))]);
+  return hull([[f - 0.2, b], [f, b + 0.2], [f, 0.6], [f - 0.08, 0.86], [f - 0.26, t], [-(H.wallR + BB_FEED_WALL_T), b], ...sites.flatMap(([x, z]) => ring(x, z, BB_TURRET_MOTOR_R + MOTOR_RIM, n))]);
 }
 
 /** THE TURNTABLE's outline in plan: a disc on the bearing, brought forward under the side plates */

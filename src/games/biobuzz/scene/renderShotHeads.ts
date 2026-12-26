@@ -280,13 +280,14 @@ export function deflectorChute(H: BbHeadDims, z0: number, t: number, seg: number
     s.absarc(0, 0, r + t, a, 2 * Math.PI - a, false);
     s.absarc(0, 0, r, 2 * Math.PI - a, a, true);
     s.closePath();
-    return plateExtrude(s, h, 0, seg).translate(0, 0, z0);
+    // (its foot is let into the table)
+    return plateExtrude(s, h + 0.03, 0, seg).translate(0, 0, z0 - 0.03);
   };
   return [arc(0.001, lip - z0), arc(Math.PI / 2 - 0.12, top - z0)];
 }
 
 /** the thickness of a deflector's cheek, and its inner face off the middle past the element */
-const CHEEK = { t: 0.2, off: 0.09 } as const;
+const CHEEK = { t: 0.2, off: 0.11 } as const;
 /** ONE OF ITS CHEEKS, head frame, CCW: a broad solid plate from the table up to a round boss at the hinge */
 export function bbDeflectorCheek(H: BbHeadDims, z0: number, n: number): HeadPt[] {
   const k = H.elemR / 1.4;

@@ -267,8 +267,11 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const run = end && body ? bbBodyRun(spec)[m.edge === 'front' ? 0 : 1] : 0;
   /** how far the body's face is behind its foot at height `z`, `v` in from the body's own side */
   const setback = (z: number, v: number): number => Math.max(0, (run * (z - 4.9)) / Math.max(0.5, body!.z1 - 0.2 - 4.9) - v);
-  /** the links' fixed end `up` over the axle: as far behind it as the body lets a link's hub stand */
-  const linkBack = (up: number): Pick<BbIntakeLay, 'lx' | 'lz'> => ({ lz: pz + up, lx: Math.max(px - LINK_BACK, rail - 2.8 + LINK_HUB_R + 0.06 - (body ? setback(pz + up - LINK_HUB_R, Y_LINK[1] - 0.3) : 0)) });
+  const mid = !roll.mixed && reach > BB_TUBES_REACH && !bare;
+  /** as far behind the axle as the body lets something `r` round stand, its inner end `v` in from the mouth's edge */
+  const behind = (z: number, r: number, v: number): number => rail - 2.8 + r + 0.06 - (body ? setback(z - r, v - 0.3) : 0);
+  /** the links' fixed end `up` over the axle: a link's hub, and beside it the drive belt's pulley */
+  const linkBack = (up: number): Pick<BbIntakeLay, 'lx' | 'lz'> => ({ lz: pz + up, lx: Math.max(px - LINK_BACK, behind(pz + up, LINK_HUB_R, Y_LINK[1]), behind(pz + up, 0.38, (mid ? Y_BELT : Y_BELT_IN)[1])) });
   const ax = tip - roll.back;
   const rad = (d: number): number => (d * Math.PI) / 180;
 
@@ -314,7 +317,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const tubes = bbTubes(spec, m.edge);
   const L: BbIntakeLay = {
     ...roll, edge: m.edge, rail, tip, half, end, bare, px, pz, ...(bare ? { lx: px, lz: pz } : linkBack(LINK_UP[0])), float: 0.5, raise: 0.5, ax, az: roll.z,
-    mid: !roll.mixed && reach > BB_TUBES_REACH && !bare ? { x: rail + tubes.x, z: 3.95, r: tubes.r } : null,
+    mid: mid ? { x: rail + tubes.x, z: 3.95, r: tubes.r } : null,
     bar: roll.mixed ? null : { x: tip, z0: side ? BB3_MOUTH_SLOT_Z + 0.02 : 2 * BB_POLLEN_R + 0.15, z1: side ? 4.4 : 3.95 },
     guard: roll.mixed ? [rad(28), rad(100)] : null,
     rod: roll.mixed ? [ax + (roll.r + 0.24) * Math.cos(rad(ROD)), roll.z + (roll.r + 0.24) * Math.sin(rad(ROD))] : null,

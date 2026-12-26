@@ -1759,7 +1759,7 @@ export function buildIntake(
 
     // ── WHAT IS BOLTED TO THE ROBOT: the two pivot plates, and the guides at the mouth's corners
     add('fixed', () => ([1, -1] as const).flatMap((q) => [
-      paint(extrudeY(bbLugOutline(L, detail === 'low' ? 6 : 14), wide(Y_LUG), q * (L.half - mid(Y_LUG)), edgeFor(detail, 0.02)), ALU),
+      paint(extrudeY(bbLugOutline(L, detail === 'low' ? 6 : 14), wide(Y_LUG) - 0.04, q * (L.half - mid(Y_LUG) - 0.02), edgeFor(detail, 0.02)), ALU),
       ...(L.swing === 'ramp' ? [paint(roundBar(0.16, 0.42, detail === 'low' ? 5 : 10, L.rx, q * (L.half - Y_LUG[0] + 0.1), L.rz), ALU_DK)] : []),
     ]), mixMat(), 'nylon');
     // THE PRINTED PARTS are meshes of their own in one material (`bbPrinted`): the guides, the guard sheet
@@ -1778,7 +1778,7 @@ export function buildIntake(
     const bn = detail === 'low' ? 5 : 12;
     type Pulley = readonly [x: number, z: number, r: number];
     const belted = (a: Pulley, b: Pulley, Y: readonly [number, number]): THREE.BufferGeometry[] => [
-      paint(extrudeY(beltLoop(...a, ...b, detail === 'low' ? 2 : 8), wide(Y) * 0.8, L.half - mid(Y)), SWEEPER),
+      paint(extrudeY(beltLoop(...a, ...b, detail === 'low' ? 2 : 8), wide(Y) * 0.65, L.half - mid(Y)), SWEEPER),
       ...[a, b].map(([x, z, r]) => paint(roundBar(r - 0.05, wide(Y), bn + 2, x, L.half - mid(Y), z), BB_SHAFT)),
     ];
     // THE LINKS its hinge hangs on, turning on a stub in each pivot plate, and the belt that brings the drive in
@@ -2030,7 +2030,7 @@ function buildDumper(
   group.rotation.z = EDGE_ANGLE[edge];
   // the line's centre across the edge, in the robot frame (0 on a standard robot)
   if (at) group.position.set(EDGE_PERP[edge].x * at.lateral, EDGE_PERP[edge].y * at.lateral, 0);
-  const half = span * 0.86;
+  const half = span * 0.855;
   // an IMPORT's tray reaches back no further than its hull does behind the placed lip
   const pivot = dist - (at?.room !== undefined ? Math.max(2, Math.min(8, at.room * 0.8)) : Math.min(8, dist * 0.8));
   const lip = dist - 0.7;
