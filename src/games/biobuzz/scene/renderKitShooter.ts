@@ -44,7 +44,7 @@ type Geo = THREE.BufferGeometry;
 
 const BLACK = '#15181d';
 /** the machined plates: bright, near neutral */
-const PLATE = '#b6bdc6';
+export const PLATE = '#b6bdc6';
 const DARK = '#2b3038';
 const STEEL = '#c3c9d1';
 const SILVER = '#a7b0bb';
@@ -55,7 +55,7 @@ const CARBON = '#343a43';
 const HALF = Math.PI / 2;
 
 /** bare metal of several shades in one mesh */
-const metal = (): THREE.MeshStandardMaterial => kitMat('metal', { vertexColors: true, roughness: 0.34, metalness: 0.5 });
+export const metal = (): THREE.MeshStandardMaterial => kitMat('metal', { vertexColors: true, roughness: 0.34, metalness: 0.5 });
 /** the hood's sheet: smoked polycarbonate */
 const smoke = (): THREE.MeshStandardMaterial => kitMat('smoke', { color: '#8c9dae', roughness: 0.16, metalness: 0, transparent: true, opacity: 0.74, depthWrite: false });
 

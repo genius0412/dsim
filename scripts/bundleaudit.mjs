@@ -756,7 +756,9 @@ const BASELINE = {
   // 2026-12-25: 246.74 -> 246.67, MEASURED. The round-three robots took it to 263.67; `imported`, `preview`,
   // `shotheads` and `extras` below were split out of it, and High's shapes and motor went to `bay`.
   // 2026-12-26: 246.67 -> 244.19, MEASURED: the closed body and one set of launcher heads for every tier.
-  scene: { gzip: 244.19 * 1000, budgetCeiling: 250 * 1000 },
+  // The same day: 244.19 -> 249.28, MEASURED: the pocketed side and end plates (`renderPlates.ts`), which Low and Medium
+  // draw too, are 1.81 of it; the commit they started from was already 247.47. 0.7 KB of ceiling left.
+  scene: { gzip: 249.28 * 1000, budgetCeiling: 250 * 1000 },
   // 2026-09-21, THE EIGHT PAINTED ENVIRONMENTS: 4.01 -> 5.56 (+1.55), well inside the 4 KB
   // tolerance, so the number below is deliberately NOT moved — recorded here for the same reason
   // the `scene` note above records its own under-tolerance creep. The growth is DATA:

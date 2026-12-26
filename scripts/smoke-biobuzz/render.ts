@@ -3457,23 +3457,24 @@ function robotDetailChecks(check: Check): void {
       return { tris: Math.round(tris), meshes, casters };
     };
     // ── (1) + (2): Low's [triangles, meshes, casters]. RE-PINNED for the closed body (2026-12-26): what was in
-    // it, its trusses and its end plates are gone, for half the triangles and a quarter of the meshes less.
+    // it, its trusses and its end plates are gone, for half the triangles and a quarter of the meshes less. Again the same day
+    // for the pocketed plates, which took the place of the wheel arches: at most 101 triangles more, 81 fewer, the same meshes.
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
-      Pollinator: [6002, 38, 34],
-      Forager: [5957, 40, 33],
-      Skimmer: [6690, 51, 47],
-      Sniper: [7649, 64, 57],
-      StarterBot: [4111, 43, 38],
+      Pollinator: [6031, 38, 34],
+      Forager: [6055, 40, 33],
+      Skimmer: [6705, 51, 47],
+      Sniper: [7623, 64, 57],
+      StarterBot: [4212, 43, 38],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), AT[s.name] ?? [0, 0, 0]]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4503, 47, 42]],
-      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6862, 50, 46]],
-      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5583, 41, 36]],
-      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [4326, 42, 38]],
-      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5531, 39, 34]],
-      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6811, 47, 42]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4500, 47, 42]],
+      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6891, 50, 46]],
+      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5667, 41, 36]],
+      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [4283, 42, 38]],
+      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5494, 39, 34]],
+      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6730, 47, 42]],
     ];
     check('robot/lod: the pinned table covers every preset and starter bot (else a new one went unmeasured)', PINNED.every((p) => p[2][0] > 0), PINNED.filter((p) => !p[2][0]).map((p) => p[0]).join(', '));
     // the body's meshes, by name
@@ -3526,7 +3527,8 @@ function robotDetailChecks(check: Check): void {
       return Math.round(t);
     };
     // High's caps: a robot's triangles, its body and wheels' share, and the meshes and casters over Low's
-    const HIGH = { robot: 40_000, body: 12_500, meshes: 11, casters: 2, twin: 47_500 };
+    // (the body's was 12,500 before the pocketed plates; a butterfly's eight wheels are what needs the rest)
+    const HIGH = { robot: 40_000, body: 13_200, meshes: 11, casters: 2, twin: 47_500 };
     const lowBad: string[] = [];
     const highBad: string[] = [];
     const outline: string[] = [];
@@ -3541,7 +3543,7 @@ function robotDetailChecks(check: Check): void {
       const cl = count(gl);
       const ch = count(gh);
       if (cl.tris !== lo[0] || cl.meshes !== lo[1] || cl.casters !== lo[2]) lowBad.push(`${name} ${cl.tris}/${cl.meshes}/${cl.casters} vs ${lo.join('/')}`);
-      const body = trisIn(gh, (n) => /^robot:frame:|:front:|:sign:|^bb-(wheel|pod|kit:screws)|^robot:pod/.test(n));
+      const body = trisIn(gh, (n) => /^robot:frame:|:front:|:sign:|^bb-(wheel|pod)|^robot:pod/.test(n));
       heaviest = Math.max(heaviest, ch.tris);
       if (ch.tris > HIGH.robot || body > HIGH.body || ch.meshes > cl.meshes + HIGH.meshes || ch.casters > cl.casters + HIGH.casters) highBad.push(`${name} ${ch.tris} (${body} body)/${ch.meshes}/${ch.casters}`);
       costs.push(`${name} ${ch.tris} (${body} body)/${ch.meshes - cl.meshes}/${ch.casters - cl.casters}`);
@@ -3551,7 +3553,7 @@ function robotDetailChecks(check: Check): void {
       const bh = boxes(gh);
       for (const [n, b] of bh) {
         const l = bl.get(n);
-        // (the arches and the bores have more points round on High, so a curve's extreme moves a hair)
+        // (the bores have more points round on High, so a curve's extreme moves a hair)
         const same = !!l && l.min.distanceTo(b.min) <= 0.1 && l.max.distanceTo(b.max) <= 0.1;
         if (!same) outline.push(`${name}: ${n} ${l ? [l.min.distanceTo(b.min), l.max.distanceTo(b.max)].map((d) => d.toFixed(3)) : 'missing'}`);
         const top = /arrow/.test(n) ? bbMarkDeck(spec)[2] + 0.05 : /inside/.test(n) ? bbUpperDeckZ(spec) + 0.6 : bbUpperDeckZ(spec);
@@ -3704,13 +3706,22 @@ function robotKitChecks(check: Check): void {
       bbMech: { launcher: { kind, mount, hoodDeg: 45, ...(kind === 'twinturret' ? { mount2: 'right' } : {}) }, lift: lift ? { kind: 'vslide', mount: lift } : null, intake: { kind: intake } },
     });
     const HELD = 'bb-kit:held';
+    // (in the chassis' own mesh, told by their colour)
+    const SCREWS = 'screws';
+    const screwed = (m: THREE.Mesh): boolean => {
+      const c = m.name === 'robot:frame:chassis' && m.geometry.getAttribute('color');
+      const steel = new THREE.Color('#474e57');
+      let n = 0;
+      if (c) for (let i = 0; i < c.count; i++) if (Math.abs(c.getX(i) - steel.r) + Math.abs(c.getZ(i) - steel.b) < 1e-3) n++;
+      return n > 500;
+    };
     const builds: [string, RobotSpec, string[]][] = [
-      ['turret', mk(mech('turret', 'center')), ['bb-kit:screws', HELD]],
-      ['twin turret', mk(mech('twinturret', 'left')), ['bb-kit:screws', HELD]],
-      ['fixed, tank, side rollers', mk({ drivetrain: 'tank', ...mech('fixed', 'back', 'siderollers') }), ['bb-kit:screws', HELD]],
-      ['dumper, butterfly, ramp', mk({ drivetrain: 'butterfly', ...mech('dumper', 'back', 'ramp') }), ['bb-kit:screws', HELD]],
-      ['turret + tube, swerve', mk({ drivetrain: 'swerve', ...mech('turret', 'center', 'sweeper', 'back') }), ['bb-kit:screws', 'robot:1:kit:tube', HELD]],
-      ['turret, X-drive, side intake', mk({ drivetrain: 'xdrive', intakeMount: 'side', ...mech('turret', 'center') }), ['bb-kit:screws', HELD]],
+      ['turret', mk(mech('turret', 'center')), [SCREWS, HELD]],
+      ['twin turret', mk(mech('twinturret', 'left')), [SCREWS, HELD]],
+      ['fixed, tank, side rollers', mk({ drivetrain: 'tank', ...mech('fixed', 'back', 'siderollers') }), [SCREWS, HELD]],
+      ['dumper, butterfly, ramp', mk({ drivetrain: 'butterfly', ...mech('dumper', 'back', 'ramp') }), [SCREWS, HELD]],
+      ['turret + tube, swerve', mk({ drivetrain: 'swerve', ...mech('turret', 'center', 'sweeper', 'back') }), [SCREWS, 'robot:1:kit:tube', HELD]],
+      ['turret, X-drive, side intake', mk({ drivetrain: 'xdrive', intakeMount: 'side', ...mech('turret', 'center') }), [SCREWS, HELD]],
     ];
     const missing: string[] = [];
     const onLow: string[] = [];
@@ -3732,6 +3743,8 @@ function robotKitChecks(check: Check): void {
       const gl = buildRobotGroup(spec, 1, 'red', 'low');
       const gh = buildRobotGroup(spec, 1, 'red', 'high');
       const names = new Set(meshesOf(gh).map((m) => m.name));
+      if (meshesOf(gh).some(screwed)) names.add(SCREWS);
+      if (meshesOf(gl).some(screwed)) onLow.push(`${label}: screws`);
       for (const n of want) if (!names.has(n)) missing.push(`${label}: ${n}`);
       // owner, 2026-12-25: no channel along the top, no loose wire, no camera or switch
       for (const n of names) if (/kit:(rails|fit|panel|cover)/.test(n)) missing.push(`${label}: ${n} is back`);
