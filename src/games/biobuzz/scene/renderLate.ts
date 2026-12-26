@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { Alliance, ImportedRobot, RobotSpec, RobotState, World } from '../../../types';
 import { loadOptionalChunk } from '../../../optionalChunks';
 import type { BbHeadDims } from '../config';
-import type { BbDeflectorBay } from './renderDeflector';
+import type { HeadPart } from './renderHeads';
 import type { BbWheelDetail } from './renderRobots';
 
 export interface ImportHooks {
@@ -79,13 +79,11 @@ export function loadImports(load: () => Promise<unknown> = () => import('./rende
 
 /** what a sandbox head is built with (`renderShotHeads.ts`) */
 export interface ShotHooks {
-  counter(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail): { geo: THREE.BufferGeometry; cheekR: number };
-  arm(pitch: THREE.Group, H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, shot: 'topspin' | 'deflector'): void;
-  still(H: BbHeadDims, which: 0 | 1, detail: BbWheelDetail, shot: 'topspin' | 'flat'): THREE.Mesh[];
-  yoke(c: number, H: BbHeadDims): THREE.BufferGeometry;
-  deflector(group: THREE.Group, head: THREE.Group, spec: RobotSpec, which: 0 | 1, turreted: boolean, detail: BbWheelDetail, print: string): void;
-  bays(spec: RobotSpec): (BbDeflectorBay | null)[];
-  rodAt(spec: RobotSpec): { x: number; y: number } | null;
+  /** no spin: the three counter rollers on the pitch node, and what stands behind the feed */
+  carriage(pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, print: string): void;
+  rails(axle: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail): void;
+  topspin(axle: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, motors: 1 | 2, print: string): void;
+  deflector(head: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, print: string): void;
 }
 let shots: ShotHooks | null = null;
 let shotsLoading: Promise<void> | null = null;
