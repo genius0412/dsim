@@ -33,12 +33,15 @@
  *   node scripts/bbshard.mjs                 # all lanes, sharded
  *   node scripts/bbshard.mjs --shards=4      # narrower
  *   node scripts/bbshard.mjs --quiet         # FAIL lines and summaries only
+ *   node scripts/bbshard.mjs --changed       # skip lanes whose inputs have not changed (testcache.mjs)
  *   node scripts/bbshard.mjs --gate          # hold the SOLO lanes until stdin closes
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import ts from 'typescript';
+import { openCache } from './testcache.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TSX = resolve(ROOT, 'node_modules/tsx/dist/cli.mjs');
@@ -51,17 +54,20 @@ const arg = (name, dflt) => {
 };
 const QUIET = arg('quiet', 'false') === 'true';
 const GATE = arg('gate', 'false') === 'true';
+const CHANGED = arg('changed', 'false') === 'true';
 
 /** lanes that run with the machine to themselves, after everything else — see the header */
 const SOLO = new Set(['perf']);
 
-/** measured lane seconds (2026-09-20, serial run). Only the ORDER matters to the packing, so a
- *  stale number costs a slightly worse pack and nothing else. Re-read them off the footer of
- *  `npm run test:bb` when a lane's weight changes a lot. */
+/** measured lane seconds (2026-12-26, inside a full `npm test` on 16 threads). Only the RATIOS matter
+ *  to the packing. ⚠️ A stale table is slow, not wrong, so nothing goes red: RENDER had grown from 0.9 s
+ *  to 118 s, was packed beside SIM3D, and that one shard held `npm test` at 3m55s. Re-read them off the
+ *  lane footers when a shard on the `[bbshard]` line runs far longer than the others. */
 const COST = {
-  sim3d: 13.8, net3d: 12.7, ai: 11.3, aiplay: 10.7, field: 8.1, hive3d: 6.1, server: 4.7, flower3d: 4.2,
-  tutorial: 2.9, golden: 9.5, robot: 2.6, rules: 1.5, render: 0.9, stage: 0.4, predict: 0.3, core: 0.1, sponsor: 0.1, zenith: 0.1,
-  perf: 2.5, // SOLO: never packed, so its cost only matters to the median above
+  sim3d: 87, ai: 55, net3d: 55, aiplay: 47, overlap: 80, import: 38, clearance: 72, sandbox: 30, render: 50, golden: 30,
+  hive3d: 29, field: 27, flower3d: 27, predict: 21, intake: 18, robot: 17, fixed: 16, server: 13, rules: 10, reject: 6,
+  tutorial: 3.5, height: 2, control: 1, zenith: 0.8, stage: 0.4, core: 0.2, sponsor: 0.1,
+  perf: 5, // SOLO: never packed, so its cost only matters to the median below
 };
 
 // ---- the lanes that exist, from the suite itself --------------------------------------------
@@ -75,6 +81,31 @@ if (lanes.length === 0) {
   console.error('[bbshard] the suite listed no lanes');
   process.exit(2);
 }
+// ---- lanes an identical run already passed (`--changed`) --------------------------------------
+/** the `{ name, fn }` rows of index.ts's LANES, so each lane's inputs start from its own function */
+const laneNodes = (sf) => {
+  const rows = [];
+  const visit = (n) => {
+    if (ts.isVariableDeclaration(n) && n.name.getText(sf) === 'LANES')
+      for (const e of n.initializer.elements) {
+        const name = e.properties.find((p) => p.name.getText(sf) === 'name').initializer.text;
+        rows.push({ id: name.toLowerCase(), node: e });
+      }
+    else ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return rows;
+};
+const cache = await openCache('scripts/smoke-biobuzz/index.ts', laneNodes);
+const reused = new Map();
+if (CHANGED && cache)
+  for (const l of lanes) {
+    const checks = cache.reusable(l);
+    if (checks !== null) reused.set(l, checks);
+  }
+const reusedChecks = [...reused.values()].reduce((a, n) => a + n, 0);
+const toRun = lanes.filter((l) => !reused.has(l));
+
 const knownCosts = lanes.map((l) => COST[l]).filter((v) => typeof v === 'number').sort((a, b) => a - b);
 const median = knownCosts.length ? knownCosts[Math.floor(knownCosts.length / 2)] : 1;
 const costOf = (l) => COST[l] ?? median;
@@ -82,17 +113,17 @@ const costOf = (l) => COST[l] ?? median;
 // ---- pack: longest first into the emptiest shard ---------------------------------------------
 // Six by default: past the three heavy lanes (each a shard of its own) more processes only buy
 // more tsx boots. Never more shards than lanes, never more than the box has cores to spare.
-const packed = lanes.filter((l) => !SOLO.has(l));
-const SHARDS = Math.max(1, Math.min(packed.length, Number(arg('shards', String(Math.min(6, Math.max(1, cpus().length - 1)))))));
+const packed = toRun.filter((l) => !SOLO.has(l));
+const SHARDS = Math.min(packed.length, Math.max(1, Number(arg('shards', String(Math.min(6, Math.max(1, cpus().length - 1)))))));
 const shards = Array.from({ length: SHARDS }, () => ({ lanes: [], cost: 0 }));
 for (const l of [...packed].sort((a, b) => costOf(b) - costOf(a))) {
   const s = shards.reduce((m, x) => (x.cost < m.cost ? x : m));
   s.lanes.push(l);
   s.cost += costOf(l);
 }
-const solo = lanes.filter((l) => SOLO.has(l)).map((l) => ({ lanes: [l], cost: costOf(l) }));
+const solo = toRun.filter((l) => SOLO.has(l)).map((l) => ({ lanes: [l], cost: costOf(l) }));
 const placed = [...shards, ...solo].flatMap((s) => s.lanes).sort();
-if (placed.length !== lanes.length || placed.some((l, i) => l !== [...lanes].sort()[i])) {
+if (placed.length !== toRun.length || placed.some((l, i) => l !== [...toRun].sort()[i])) {
   console.error('[bbshard] packing lost or duplicated a lane — refusing to run');
   process.exit(2);
 }
@@ -101,7 +132,7 @@ if (placed.length !== lanes.length || placed.some((l, i) => l !== [...lanes].sor
 const t0 = Date.now();
 const runShard = (s) =>
   new Promise((done) => {
-    const child = spawn(process.execPath, [TSX, INDEX, '--lane', s.lanes.join(',')], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [TSX, ...(cache?.nodeArgs ?? []), INDEX, '--lane', s.lanes.join(',')], { cwd: ROOT, env: cache?.env(s.lanes[0]) ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
@@ -117,6 +148,7 @@ if (solo.length > 0 && GATE) {
   });
 }
 for (const s of solo) results.push(await runShard(s));
+cache?.save();
 
 // ---- report -----------------------------------------------------------------------------------
 let ran = 0;
@@ -149,8 +181,9 @@ for (const r of results) {
   if (!all && !some) console.log(`FAIL  [bbshard] the shard running ${r.lanes.join(',')} ended (exit ${r.code}) without a summary line`);
 }
 const wall = ((Date.now() - t0) / 1000).toFixed(1);
-console.log(`\n[bbshard] ${lanes.length} lanes in ${results.length} shards · wall ${wall}s · ${results.map((r) => `${r.lanes.join('+')} ${(r.ms / 1000).toFixed(1)}s`).join('  ·  ')}`);
+console.log(`\n[bbshard] ${toRun.length} lanes in ${results.length} shards · wall ${wall}s · ${results.map((r) => `${r.lanes.join('+')} ${(r.ms / 1000).toFixed(1)}s`).join('  ·  ')}`);
 if (zenithSkips.length > 0) console.log(`${SKIP_PREFIX}${zenithSkips.join(', ')}`);
+if (CHANGED) console.log(`REUSED ${reusedChecks} checks in ${reused.size} of ${lanes.length} lanes: they passed before with identical inputs`);
 const bad = failures + broken;
 console.log(bad === 0 ? `\n${ran} CHECKS, ALL PASS` : `\n${bad} FAILURES of ${ran} checks`);
 process.exit(bad === 0 ? 0 : 1);

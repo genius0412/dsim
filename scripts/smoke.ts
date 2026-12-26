@@ -53806,7 +53806,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     const one = motion.findDeployedGroup(parts, [{ edge: 'front' }], 'ramp', new Set());
     const two = one ? motion.findDeployedGroup(parts, [{ edge: 'front' }], 'ramp', new Set(one.bodies)) : null;
     const names = [one, two].map((g) => (g?.bodies ?? []).map((b) => prisms[b].name).join('+'));
-    const fmSrc = readFileSync('src/robotImport/findMoving.ts', 'utf8');
+    const fmSrc = readFileSync('src/robotImport/findMoving.ts', 'utf8').replace(/\r\n/g, '\n');
     check(
       'importer fold: parts deployed at both ends are two folds, the ramp first; the search looks again with the first taken',
       J(names) === J(['ramp', 'flap']) && one?.role === 'ramp' && /if \(dep\) \{\n\s*out\.push\(dep\);[\s\S]{0,400}const two = findDeployedGroup\(parts, intakes, s\.rampIntake \? 'ramp' : 'fold', taken\(\), 18, overOpts\);/.test(fmSrc),

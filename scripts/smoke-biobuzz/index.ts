@@ -11,7 +11,7 @@ import { predictChecks, predictPerfChecks } from './predict';
 import { aiChecks, aiPerfChecks } from './ai';
 import { aiPlayChecks } from './aiplay';
 import { sponsorChecks } from './sponsor';
-import { renderChecks } from './render';
+import { renderChecks, robotClearanceChecks, robotOverlapChecks } from './render';
 import { tutorialChecks } from './tutorial';
 import { net3dChecks } from './net3d';
 import { autoChecks } from './autos';
@@ -106,6 +106,9 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   { name: 'SPONSOR', fn: sponsorChecks },
   // the 3D scene chunk's import-boundary rules (Day 1 lane B) — pure source checks, no DOM
   { name: 'RENDER', fn: renderChecks },
+  // RENDER's two heaviest parts, lanes of their own so they run on other cores (2026-12-26)
+  { name: 'OVERLAP', fn: robotOverlapChecks },
+  { name: 'CLEARANCE', fn: robotClearanceChecks },
   // the SEAM between the 3D solve and everything that carries it: room physics, the cap gate,
   // the wire codec, and the replay container (Day 2 lane C). See net3d.ts's header for why it
   // is its own lane and not more checks in SERVER.
@@ -255,11 +258,15 @@ const check: Check = (name, ok, detail = '') => {
 function lane(name: string, fn: (c: Check) => void): number {
   console.log(`\n── ${name} ${'─'.repeat(Math.max(0, 60 - name.length))}`);
   const t0 = Date.now();
+  // present only when `bbshard.mjs` preloads `testreads.mjs`: what this lane reads, for --changed
+  const unit = (globalThis as { __dsimUnit?: { begin(id: string): void; end(): void } }).__dsimUnit;
+  unit?.begin(name.toLowerCase());
   try {
     fn(check);
   } catch (e) {
     check(`${name}: the lane ran to completion`, false, e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e));
   }
+  unit?.end();
   return Date.now() - t0;
 }
 

@@ -89,27 +89,27 @@ future session read it.
 
 - `npm run dev` — dev server (localhost:5173)
 - `npm test` — **headless sim verification** (~5,300 checks in `scripts/smoke.ts` + ~6,300 in
-  `scripts/smoke-biobuzz/`, BOTH games, **~105s**). Run this after ANY change to `src/sim/`,
+  `scripts/smoke-biobuzz/`, BOTH games, **~3 min** on 16 threads). Run this after ANY change to `src/sim/`,
   `src/config.ts`, or `src/games/`. It catches almost everything. **Add a check per behavior
   change.**
-  It is fast because `scripts/smokeshard.mjs` SHARDS smoke.ts across cores, not because it is
-  small (serially it is minutes): it parses smoke.ts, keeps the
-  preamble verbatim in every shard, and bin-packs its ~580 top-level blocks
-  longest-first across 12 processes from a measured cost table. **smoke.ts itself is
-  untouched — write checks exactly as before**; a serial run produces the same check names
-  and outcomes as the sharded one.
+  `scripts/smokeshard.mjs` SHARDS smoke.ts across cores: every shard keeps the preamble verbatim and
+  takes some of the top-level blocks, packed from a measured cost table. **smoke.ts itself is
+  untouched — write checks exactly as before**.
   ⚠️ **The sharding rests on one property: no state crosses a block boundary.** A block is a
   closed scope and the only top-level mutable is `failures`, which every block writes and none
   reads. The runner ASSERTS that rather than assuming it — add a top-level `let`, or a
   top-level side effect other than `await initPhysics()`, and it refuses to run and tells you
   where. Keep new checks inside a `{ … }` block and this never comes up.
+  - `npm run test:changed` — **the one to use while iterating.** Reuses a block's or lane's PASS when
+    everything it loaded and read is byte-identical (`scripts/testcache.mjs`; shared by all worktrees).
+    Run plain `npm test` once before a merge or deploy.
   - `npm run test:serial` — the old single-process run. The escape hatch when the runner
     refuses, and the tie-breaker if you ever doubt a sharded result.
-  - `npm run test:calibrate` — re-measure per-block cost (~60s). Worth doing after adding or
+  - `npm run test:calibrate` — re-measure per-block cost. Do it after adding or
     deleting an expensive block; the table is keyed by block CONTENT, so ordinary edits
     invalidate one entry rather than all of them, and a stale table only packs worse.
   - **There is a FLOOR** at any width: the costliest block runs alone, a block cannot be split
-    across processes, and more shards than 12 buy nothing (`smokeshard.mjs` has the numbers).
+    across processes, and more than 12 shards buy nothing.
 - `npm run test:mm` / `test:comp` — the matchmaker (`scripts/mmsmoke.ts`) and the
   competition modules (`scripts/compsmoke.ts`). Run after changing one.
   Not in `npm test`, like `contrast`: red `npm test` must mean "physics broke".

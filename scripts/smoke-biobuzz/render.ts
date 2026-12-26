@@ -832,6 +832,14 @@ function codeLines(path: string): string[] {
     .map((line) => line.replace(/\/\/.*$/, '').replace(/^\s*\*.*$/, ''));
 }
 
+/** The CLEARANCE lane: every robot's built geometry, measured. Split from RENDER, as OVERLAP is,
+ *  because a lane cannot be spread across cores and the three together took two minutes. */
+export function robotClearanceChecks(check: Check): void {
+  intakeClearanceChecks(check);
+  closedBodyChecks(check);
+  robotReviewFixChecks(check);
+}
+
 export function renderChecks(check: Check): void {
   const allFiles = walkTs(BIOBUZZ_DIR);
   const sceneFiles = allFiles.filter((p) => p.startsWith(SCENE_DIR + '\\') || p.startsWith(SCENE_DIR + '/'));
@@ -2111,13 +2119,9 @@ export function renderChecks(check: Check): void {
   environmentAndReadoutChecks(check);
   cosmeticsChecks(check);
   drawnHeightChecks(check);
-  robotOverlapChecks(check);
   robotDetailChecks(check);
-  intakeClearanceChecks(check);
   intakePoseChecks(check);
   robotMechanismDetailChecks(check);
-  closedBodyChecks(check);
-  robotReviewFixChecks(check);
   robotKitChecks(check);
   sandboxHeadChecks(check);
   deflectorChecks(check);
@@ -2959,7 +2963,7 @@ function cosmeticsChecks(check: Check): void {
     const tyres = ['renderHeads.ts', 'renderShotHeads.ts'].flatMap((f) => src(f).split('\n').filter((l) => /wheelGeometry\(BB_FLYWHEEL_R/.test(l)));
     check('...and every wheel mesh is built on a FLAT SWEEPER, not a tint3d of it', tyres.length >= 1 && tyres.every((l) => /solidMat\(SWEEPER, /.test(l)), tyres.join(' | '));
     // the 2D sprites make the same promise, in both games: a wheel on the bare rubber tones
-    const sprite = (game: string): string => readFileSync(join(root, 'src', 'games', game, 'drawRobot.ts'), 'utf8');
+    const sprite = (game: string): string => readFileSync(join(root, 'src', 'games', game, 'drawRobot.ts'), 'utf8').replace(/\r\n/g, '\n');
     check(
       "chain's 2D turret draws its flywheel on RUBBER_HI, never the cosmetic accent",
       /drawRoller\(ctx, 0, gap \/ 2 - 0\.35, 1\.5, (live|loaded), RUBBER_HI, 1\.2\)/.test(sprite('chain')),
@@ -3203,7 +3207,7 @@ function cosmeticsChecks(check: Check): void {
  * (3) A RESTING TURRET HEAD stays out of the intakes, the Box Tube and the other turret wherever a
  *     pose allows it (`restTurretHeads`), and a build with nothing in the way still faces forward.
  */
-function robotOverlapChecks(check: Check): void {
+export function robotOverlapChecks(check: Check): void {
   // ── (1) ────────────────────────────────────────────────────────────────────────────────────
   {
     const base = BB_DEFAULT_SPEC;
