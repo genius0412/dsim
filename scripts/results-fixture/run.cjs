@@ -32,7 +32,7 @@ const CASES = [
 /** THE REVEAL, at a laptop and a phone both ways up. Each is played whole, then skipped from every phase. */
 const REVEALS = [
   'bbVersus&ranked=1&own=blue&return=28&vote=1', 'bbVersus&ranked=1&close=1&two=1&long=1&late=1500', 'decodeVersus&tie=1', 'decodeVersus&void=1&ranked=1',
-  'chainVersus', 'bbVersus&own=none&ranked=1', 'bbSolo', 'bbSolo&beaten=1', 'decodeRecord&standing=wr&late=1200', 'bbRecord&standing=pending&two=1',
+  'chainVersus', 'bbVersus&own=none&ranked=1', 'bbSolo', 'bbSolo&own=blue', 'bbSolo&zero=1', 'bbSolo&beaten=1', 'decodeRecord&standing=wr&late=1200', 'bbRecord&standing=pending&two=1',
 ];
 const REVEAL_SIZES = [[1366, 768], [390, 844], [844, 390]];
 /** ms into the reveal: the panels, the lines, the verdict, the travel */
@@ -59,9 +59,9 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('mute-audio');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => {
-  console.log('resultsaudit: WATCHDOG — gave up after 25 minutes');
+  console.log('resultsaudit: WATCHDOG — gave up after 35 minutes');
   app.exit(2);
-}, 1500000);
+}, 2100000);
 
 /** in the page: every check, against the board as it is laid out right now. Returns failures. */
 const CHECK = `(() => {
@@ -272,6 +272,8 @@ app.whenReady().then(async () => {
       navigator.getGamepads = () => [window.__pad];
       return 1;
     })`);
+    // Chromium throws away input in the first moments of a page: a key sent then never reached it
+    await sleep(600);
     return true;
   };
   const SHEET = `document.querySelector('.resx-stage[data-phase=sheet]')`;
@@ -296,15 +298,26 @@ app.whenReady().then(async () => {
       const behind = await js(BOXES);
       if (!(await js(`document.querySelector('.resx-sheet').hasAttribute('inert')`))) fail('reveal', 'the sheet behind it can be pressed');
       const out = new Set();
+      const covered = new Set();
       while (await js(`!${SHEET} && performance.now() - window.__shownAt < 12000`)) {
         // nothing shown runs off the window, at any moment of it
         for (const o of await js(`[...document.querySelectorAll('.rv-word, .rv-num, .rv-line, .rv-seat, .rv-final, .rv-rating, .rv-gain, .rv-corner')].filter((e) => {
-          const b = e.getBoundingClientRect();
-          return e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.textContent && (b.left < -2 || b.right > innerWidth + 2 || b.top < -2 || b.bottom > innerHeight + 2);
+          let { left, right, top, bottom } = e.getBoundingClientRect();
+          // a number's line box is taller than its figures (0.73 of it)
+          if (e.matches('.rv-num')) [top, bottom] = [top + (bottom - top) * 0.13, bottom - (bottom - top) * 0.13];
+          return e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.textContent && (left < -2 || right > innerWidth + 2 || top < -2 || bottom > innerHeight + 2);
         }).map((e) => e.className)`)) out.add(o);
+        for (const o of await js(`(() => {
+          const c = document.querySelector('.rv-corner button')?.getBoundingClientRect();
+          return !c ? [] : [...document.querySelectorAll('.rv-line > *, .rv-who, .rv-head > .rv-final')].filter((e) => {
+            const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect();
+            return e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && b.width && b.right > c.left && b.left < c.right && b.bottom > c.top + 1 && b.top < c.bottom - 1;
+          }).map((e) => e.textContent);
+        })()`)) covered.add(o);
         await sleep(90);
       }
       for (const o of out) fail('fits', `.${o} ran off the window`);
+      for (const o of covered) fail('covered', `"${o}" is under Skip`);
       const took = await js(`Math.round(window.__sheetAt - window.__shownAt)`);
       const max = single ? SINGLE_MAX_MS : REVEAL_MAX_MS;
       if (!(took <= max)) fail('length', `${took} ms, over ${max}`);

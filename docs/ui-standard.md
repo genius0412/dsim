@@ -202,7 +202,8 @@ share the same padding**, so the panel does not jump height when data lands.
   screen once, never its rows in turn.
 - **Named exception: the score reveal** (`ScoreReveal.tsx`, owner 2026-12-26: "It needs to be grand"). The
   one full-screen show in the app: 3 s for a run alone, 5 to 7 s for a match, once per match, ended by any
-  press. Its rules are in `docs/area/ui.md`. The sheet it lands on (`Results.tsx`) has no first-paint
+  press. The panel that carries the result lands with a small overshoot, the only one in the app. Its rules
+  are in `docs/area/ui.md`. The sheet it lands on (`Results.tsx`) has no first-paint
   motion at all, and under `prefers-reduced-motion` the reveal is one still card between two fades.
 
 ## 8. Copy

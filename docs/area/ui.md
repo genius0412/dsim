@@ -1607,11 +1607,23 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   needs to be grand.").** The two alliances' panels sweep in over the dimmed arena, the lines of the score
   come up between them while the totals count, the winner's panel takes the screen, and the same panels and
   numbers shrink onto the sheet's card. The edge between the two colours is the one idea; a tie is the two
-  meeting, a run alone is one panel, a world record is the podium's gold driving across it.
+  meeting, a world record is the podium's gold driving across.
+  - **A run alone is what is played most, and is a show of its own**: one panel to 70% of the screen, FINAL
+    SCORE set to the width of a number that nearly fills it, the arena still lit past the edge with the lines of
+    the score on it. A 0 says MATCH OVER, smaller, with no hit, light or sound.
+  - **One thing hits, and only the panel with the result overshoots** (`DRIVE`, 1.6%): the panel, the number, the light on
+    its edge, the paper and the sound are cued to the same frame.
+  - **The light is static paint** (`.rv-tone`: shade over the chip, darker only, so ink on it gains contrast;
+    the arena shows through a little). Low graphics has all of it. The paper flies behind every word and
+    number, and never in the ink's own colour, which reads as chips out of the figures.
+  - On a phone held upright the two land as ONE BLOCK: the loser's panel lies under the winner's, whose side and top
+    edges move inside the shrinking block, so the two never cross.
   - Files: `revealPlan.ts` (every timing and what is shown, no DOM), `revealSkip.ts` (one press, spent
     whole), `revealSound.ts` (synthesized, through `MatchAudio.revealBus` at the field cues' level),
     `reveal.css`. All one lazy chunk (`revealLoader.ts`), asked for when the match is on the screen; if it
-    never came the results open on the sheet.
+    never came the results open on the sheet. The two report forms are in it too: a press on their link with
+    no chunk asks for it again and says so if it does not come. `Results.tsx` passes `RevealFacts`, its own
+    figures; what is made of them is made in the chunk, because `main` is at its ceiling.
   - Lengths, score final to live sheet: versus 5.5 to 7 s (a close score is held a further 0.6 s before its
     last line), practice against bots about 4 s, a run alone 3 s, a personal best 4.3 s, a world record
     4.8 s. The first number of a match and the total of a run land on the strike in `match_result.wav` (1.35 s).
@@ -1627,15 +1639,15 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
     second Escape leaves.
   - **The field is not drawn behind it** (the same call): the 3D and 2D passes stop, the last frame leans in by
     a CSS transform, and only transforms and opacities animate. Low graphics drops the paper, the light
-    sweep, the mat and the lean.
+    sweep and the lean.
   - It lies on the arena, so it is dark in both themes, on category 3 tokens and the alliance chips.
   - A new line in it is a new SECTION from the game's `resultsRows`: nothing here knows a game.
-- **`npm run resultsaudit` (~15 min, no build, no server)** renders the real `<Results>` and stylesheets on
+- **`npm run resultsaudit` (~22 min, no build, no server)** renders the real `<Results>` and stylesheets on
   fixture props (`scripts/results-fixture/`). THE SHEET: the three games, versus, solo and record, ranked,
   tied, forfeited and lost, both themes, thirteen sizes; it fails on a scroll, an action off the window or
   covered, a half off its chip colour, a number out of its panel, a value out of its column or the wrong
   arrangement. THE REVEAL, in real time at three sizes: it ends on the live sheet in time and exactly on its
-  card, nothing on the sheet moves, nothing it shows leaves the window, a mouse, key or pad press skips it
+  card, nothing on the sheet moves, nothing it shows leaves the window or lies under Skip, a mouse, key or pad press skips it
   from every phase and does nothing else, it plays once, hides nothing on a clock, and is still under
   reduced motion. Run it after any change to `Results.tsx`, a `.resx-*` rule or the reveal; `--cases=`,
   `--sizes=` narrow it and `--shots=DIR` writes a PNG of every sheet. Not in `npm test`, for `contrast`'s

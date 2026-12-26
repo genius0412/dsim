@@ -3,8 +3,6 @@ import type { HudSnapshot, EloResultRow } from '../game';
 import { appChannel, lanActive } from '../net/env';
 import { PTS_FOUL_MINOR, PTS_FOUL_MAJOR } from '../config';
 import { ResultsAd, useResultsAd } from './AdSlot';
-import { ReportDialog } from './ReportDialog';
-import { ScoreReportDialog } from './ScoreReportDialog';
 import { isImportedSpec } from '../net/imported';
 import type { MatchResultInfo } from '../net/session';
 import type { MatchDriver, RecordRankInfo, StaffRole } from '../net/protocol';
@@ -14,8 +12,7 @@ import { moduleFor } from '../games';
 import { recordBanner } from './recordBanner';
 import { practiceBestBefore } from '../net/practiceRuns';
 import type { MatchAudio } from '../audio';
-import type { RevealLive, RevealModel } from './revealPlan';
-import { revealModule, type RevealModule } from './revealLoader';
+import { loadReveal, revealModule, type RevealModule } from './revealLoader';
 import { DRIVETRAIN_LABELS } from './labelData';
 import type { ResultBanner } from './recordBanner';
 import { seasonFor } from '../seasons';
@@ -461,8 +458,10 @@ function ResultsStage({
   revealBus,
   onCover,
 }: ResultsProps) {
-  const [reporting, setReporting] = useState(false);
-  const [scoreReporting, setScoreReporting] = useState(false);
+  /** which report form is open. The forms are in the reveal's chunk, which this match has usually loaded */
+  const [reporting, setReporting] = useState<'player' | 'score' | null>(null);
+  const [forms, setForms] = useState(revealModule);
+  const [formsFailed, setFormsFailed] = useState(false);
   const [scoreReported, setScoreReported] = useState(false);
   // THE REPORT LINKS STAY MOUNTED while their form is open (06-03): unmounting the element
   // that had focus dropped a keyboard user on <body>. Closing a form hands focus back here.
@@ -473,6 +472,17 @@ function ResultsStage({
     if (scoreReported) scoreDone.current?.focus();
   }, [scoreReported]);
   // the stage is modal (17-08). No onClose: the results are answered by a button, and
+  const report = (form: 'player' | 'score'): void => {
+    setReporting(reporting === form ? null : form);
+    setFormsFailed(false);
+    if (!forms)
+      void loadReveal().then(() => {
+        const m = revealModule();
+        setForms(m);
+        setFormsFailed(!m);
+        if (!m) setReporting(null);
+      });
+  };
   // Escape stays free for the report forms nested inside.
   const stageRef = useDialog();
   const red = hud.alliance === 'red' ? hud.score : hud.oppScore;
@@ -651,30 +661,10 @@ function ResultsStage({
   const headline = final ? verdict : 'No final score';
   const finals = isRecord ? [netScore] : columns.map((a) => (a === 'red' ? redFinal : blueFinal));
 
-  // ---- what the reveal shows, off the same sections and the same totals as the sheet
   const viewer = hud.spectator ? null : hud.alliance;
-  const model = (shown: RevealModule): RevealModel => {
-    const seatsOf = (r: readonly RosterEntry[]) => r.map((p) => ({ name: p.name, you: !single && p.isLocal && viewer !== null }));
-    return {
-      columns,
-      steps: shown.revealSteps(sections, finals, columns.map((a) => !isRecord && !!(a === 'red' ? red : blue).voided)),
-      finals,
-      seats: { red: seatsOf(redRoster), blue: seatsOf(blueRoster) },
-      winner: single ? null : winner,
-      own: viewer,
-      brisk: canRematch,
-    };
-  };
-  const mineElo = ranked && viewer ? eloResults?.find((r) => r.robotId === localRobotId) : undefined;
   const before = solo && practiceRun ? practiceBestBefore(practiceRun.replay) : null;
   /** the practice mark is kept in NET points, like a record; the sheet's solo total is not net */
   const beaten = before !== null && netScore > before;
-  const revealLive: RevealLive = {
-    best: isRecord ? (recordResult?.isWR ? 'wr' : recordResult?.isPB ? 'pb' : null) : beaten ? 'pb' : null,
-    gain: beaten && penaltyPts === 0 ? netScore - before : null,
-    bestPending: isRecord && !recordResult && signedIn && appChannel() !== 'alpha',
-    rating: mineElo ? { before: mineElo.before, after: mineElo.after } : null,
-  };
   const returnNote = returnAt !== null && !isRecord ? `Back to the room in ${Math.max(0, Math.ceil((returnAt - Date.now()) / 1000))} s` : '';
 
   const half = (alliance: Alliance): JSX.Element => {
@@ -799,8 +789,8 @@ function ResultsStage({
                   <button
                     ref={reportBtn}
                     className="ds-linkbtn results-report"
-                    aria-expanded={reporting}
-                    onClick={() => setReporting((v) => !v)}
+                    aria-expanded={reporting === 'player'}
+                    onClick={() => report('player')}
                   >
                     Report a player
                   </button>
@@ -812,11 +802,16 @@ function ResultsStage({
                   <button
                     ref={scoreBtn}
                     className="ds-linkbtn results-report"
-                    aria-expanded={scoreReporting}
-                    onClick={() => setScoreReporting((v) => !v)}
+                    aria-expanded={reporting === 'score'}
+                    onClick={() => report('score')}
                   >
                     Report a misscore
                   </button>
+                )}
+                {formsFailed && (
+                  <p className="results-report-done" role="alert">
+                    The form did not load. Check your connection and try again.
+                  </p>
                 )}
                 {/* the link is gone once the claim is filed (one per match), so the confirmation
                     takes the focus it would otherwise drop */}
@@ -868,39 +863,44 @@ function ResultsStage({
       </div>
       {reveal && overlay && (
         <reveal.ScoreReveal
-          model={model(reveal)}
-          live={revealLive}
+          facts={{
+            columns,
+            sections,
+            finals,
+            voided: columns.map((a) => !isRecord && !!(a === 'red' ? red : blue).voided),
+            rosters: { red: redRoster, blue: blueRoster },
+            winner: single ? null : winner,
+            viewer,
+            brisk: canRematch,
+            record: isRecord ? recordResult ?? null : undefined,
+            signedIn,
+            beatenBy: beaten ? netScore - before : 0,
+            clean: penaltyPts === 0,
+            elo: ranked ? eloResults?.find((r) => r.robotId === localRobotId) : undefined,
+            returnNote,
+            rematchVote,
+          }}
           bus={() => revealBus?.() ?? null}
-          timed={
-            <>
-              {returnNote && <span>{returnNote}</span>}
-              {rematchVote && rematchVote.votes > 0 && (
-                <span>
-                  REMATCH {rematchVote.votes}/{rematchVote.need}
-                </span>
-              )}
-            </>
-          }
           onVerdict={() => setSaid(true)}
           onRest={() => setPhase('sheet')}
           onGone={() => setOverlay(false)}
         />
       )}
-      {scoreReporting && onReportScore && (
-        <ScoreReportDialog
+      {forms && reporting === 'score' && onReportScore && (
+        <forms.ScoreReportDialog
           onSubmit={(detail) => {
             onReportScore(detail);
             setScoreReported(true);
-            setScoreReporting(false);
+            setReporting(null);
           }}
           onClose={() => {
-            setScoreReporting(false);
+            setReporting(null);
             scoreBtn.current?.focus();
           }}
         />
       )}
-      {reporting && onReport && reportable && (
-        <ReportDialog
+      {forms && reporting === 'player' && onReport && reportable && (
+        <forms.ReportDialog
           // an import is read off the match's own setups (`isImportedSpec`): that is what the
           // "Offensive robot picture or model" reason is offered against
           drivers={reportable.map((d) => ({
@@ -909,7 +909,7 @@ function ResultsStage({
           }))}
           onSubmit={(rid, reason, detail) => onReport(rid, reason, detail)}
           onClose={() => {
-            setReporting(false);
+            setReporting(null);
             reportBtn.current?.focus();
           }}
         />
