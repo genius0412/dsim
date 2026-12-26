@@ -58,6 +58,7 @@ import { environmentDefFor, type EnvironmentDef } from '../graphics/environments
 import { bbModelDetail, venueAssetUrl, venueBlocked } from '../graphics/venueFiles';
 import { createStats, type BbStats } from './renderStats';
 import { loadOptionalChunk } from '../../../optionalChunks';
+import { subscribeWinter, winterOn } from '../../../winter';
 /**
  * `renderXR.ts` is its own LAZY chunk (`xr` in `scripts/bundleaudit.mjs`), fetched by
  * `createBiobuzzScene` only on a browser that can open an immersive session: the scene chunk is
@@ -204,6 +205,20 @@ async function loadReticle(): Promise<void> {
   RETICLE ??= await loadOptionalChunk('renderReticle', () => import('./renderReticle')).catch(() => null);
 }
 
+/**
+ * THE WINTER DECOR (`renderWinter.ts`), a chunk of its own: fetched only while it shows (`winterOn`,
+ * December and January unless the player turned it off), so nobody else downloads or draws any of it.
+ * An optional chunk: without it the field simply has no decor.
+ */
+let WINTER: typeof import('./renderWinter') | null = null;
+async function loadWinter(): Promise<typeof import('./renderWinter') | null> {
+  WINTER ??= await loadOptionalChunk('renderWinter', () => import('./renderWinter')).catch(() => null);
+  return WINTER;
+}
+/** does a live scene draw it? Never where there is no page (the smoke lanes): a check must not
+ * depend on the date it runs on */
+const winterShows = (): boolean => typeof document !== 'undefined' && winterOn();
+
 class BiobuzzScene implements GameScene {
   /** A GETTER, not a field. The canvas is stable for the life of the scene today, but the
    * contract's `readonly element` is satisfied either way and the host (`game.ts`) reads it at
@@ -300,6 +315,8 @@ class BiobuzzScene implements GameScene {
   private readonly blitMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private frameInterval = 0;
   private lastDraw = 0;
+  /** has a frame been drawn yet? Until then a change of decor goes straight in (`syncWinter`) */
+  private drawn = false;
   /**
    * THE ROBOT GROUPS material tuning last saw, BY IDENTITY. Robots are built lazily per spec, so
    * anisotropy, reflections and the physical twins have to be re-applied when one appears or is
@@ -337,6 +354,14 @@ class BiobuzzScene implements GameScene {
   private modelLoading: Promise<void> = Promise.resolve();
   /** whether the live venue is the modeled one (its room box is then the probe's) */
   private modelLive = false;
+  /** a modeled venue wanted and neither in nor failed yet: the decor waits for it (`syncWinter`) */
+  private modelPending = false;
+
+  /** THE WINTER DECOR's group, and the decor last ASKED for ('' is none): see `syncWinter` */
+  private winter: THREE.Group | null = null;
+  private winterKey = '';
+  /** the decor's chunk and shaders in flight, for `assetsSettled` */
+  private winterLoading: Promise<void> = Promise.resolve();
 
   private cssW = 1;
   private cssH = 1;
@@ -655,8 +680,12 @@ class BiobuzzScene implements GameScene {
     if (key !== this.venueKey) {
       this.swapVenue(buildBiobuzzVenue(def.venue, detail), def);
       this.venueKey = key;
+      this.modelPending = model !== null;
+      // the decor stood against the old room's walls
+      if (this.winterKey) this.putWinter(null, '');
       if (model) this.loadModel(def, key);
     }
+    this.syncWinter();
     // the orbit and free cameras stay inside a modeled room from the moment it is picked (not when
     // it lands, which would jump a zoomed-out camera in), and stop in front of a procedural venue's
     // seating banks, where it has any
@@ -749,7 +778,10 @@ class BiobuzzScene implements GameScene {
     const stale = (): boolean => this.disposed || this.venueKey !== key;
     this.modelLoading = import('./renderModelVenue')
       .then(async (m) => {
-        if (venueBlocked(venueAssetUrl(model.file), Date.now())) return;
+        if (venueBlocked(venueAssetUrl(model.file), Date.now())) {
+          if (!stale()) this.keepBuiltRoom();
+          return;
+        }
         const room = await m.loadModelVenue(model, this.renderer, aniso);
         if (stale()) {
           disposeObject3D(room);
@@ -768,10 +800,27 @@ class BiobuzzScene implements GameScene {
           freeModelTextures(room);
           return;
         }
-        this.lateSwap(room, def, stale, () => this.tuneMaterials());
+        // the decor for this room goes in with it, in the same frame (and the same crossfade)
+        const wanted = this.winterWanted(true);
+        const decor = await this.compiledWinter(wanted, true);
+        this.lateSwap(
+          room,
+          def,
+          stale,
+          () => {
+            this.modelPending = false;
+            this.putWinter(decor, wanted);
+            // the setting may have changed while it waited
+            this.syncWinter();
+          },
+          () => {
+            if (decor) freeWinter(decor);
+          },
+        );
       })
       .catch((err: unknown) => {
         if (stale()) return;
+        this.keepBuiltRoom();
         console.warn(`BIOBUZZ 3D: the ${def.name} model failed to load; keeping the generated room.`, err);
         this.onQualityEvent?.(`Couldn’t load the ${def.name} model. Showing a generated room instead.`);
       });
@@ -783,7 +832,7 @@ class BiobuzzScene implements GameScene {
    * room that lands after it is shown) keeps the procedural one standing until it commits. Stale by
    * then (another venue picked, the scene disposed): the room is freed instead.
    */
-  private lateSwap(room: THREE.Group, def: EnvironmentDef, stale: () => boolean, after?: () => void): void {
+  private lateSwap(room: THREE.Group, def: EnvironmentDef, stale: () => boolean, after?: () => void, dropped?: () => void): void {
     let done = false;
     const commit = (): void => {
       if (done) return;
@@ -791,6 +840,7 @@ class BiobuzzScene implements GameScene {
       if (stale()) {
         disposeObject3D(room);
         freeModelTextures(room);
+        dropped?.();
         return;
       }
       this.swapVenue(room, def);
@@ -798,12 +848,105 @@ class BiobuzzScene implements GameScene {
       this.renderer.shadowMap.needsUpdate = true;
       if (room.userData.modelVenue === true && typeof performance !== 'undefined') performance.mark?.('dsim:venue-model');
     };
+    this.gate(commit);
+  }
+
+  /** the modeled room is not coming: the generated one stays, and takes the decor made for it */
+  private keepBuiltRoom(): void {
+    this.modelPending = false;
+    this.syncWinter();
+  }
+
+  /** run `commit` when the host says a late change of the room may show (`SceneOptions.onLateSwap`) */
+  private gate(commit: () => void): void {
     if (!this.onLateSwap) return commit();
     try {
       this.onLateSwap(commit);
     } catch {
       commit();
     }
+  }
+
+  /**
+   * WHAT DECOR SHOULD STAND NOW, as a key: '' for none. It is built for the venue that is live (a
+   * modeled room and its generated stand-in have different walls), at the tier's level. A FIXED-TIER
+   * scene draws none: a replay's video is the same file in March as in December, and a gallery still
+   * does not depend on the date.
+   */
+  private winterWanted(model: boolean): string {
+    if (this.fixedTier || !winterShows()) return '';
+    const level = this.settings.meshDetail === 'low' || this.tier === 'low' ? 'low' : this.tier === 'medium' ? 'medium' : 'high';
+    const motion = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return `${this.venueKey}|${level}|${model ? 'model' : 'built'}|${motion ? 'snowfall' : ''}`;
+  }
+
+  private buildWinter(key: string): THREE.Group | null {
+    if (!key || !WINTER) return null;
+    const [, level, room, motion] = key.split('|');
+    const def = environmentDefFor(this.settings.environment);
+    return WINTER.buildWinterDecor(def, {
+      level: level as 'low' | 'medium' | 'high',
+      model: room === 'model',
+      stands: bbVenueDetail(this.settings, this.tier) === 'high',
+      motion: motion !== '',
+    });
+  }
+
+  /** fetch, build and link the decor for `key`, so the frame it appears on does not hitch. Null for
+   * none, for a chunk that did not load, or when the answer has changed since */
+  private async compiledWinter(key: string, model: boolean): Promise<THREE.Group | null> {
+    if (!key || !(await loadWinter()) || this.disposed || this.winterWanted(model) !== key) return null;
+    try {
+      const group = this.buildWinter(key);
+      if (group) await this.compileAsDrawn(group, transparentDrawables(group));
+      return group;
+    } catch (err) {
+      console.warn('BIOBUZZ 3D: the winter decor failed to build; carrying on without it.', err);
+      return null;
+    }
+  }
+
+  /** put `next` in as the decor and free what stood there */
+  private putWinter(next: THREE.Group | null, key: string): void {
+    if (this.winter) {
+      this.scene.remove(this.winter);
+      freeWinter(this.winter);
+    }
+    this.winter = next;
+    this.winterKey = key;
+    if (next) this.scene.add(next);
+    this.tuneMaterials();
+  }
+
+  /**
+   * THE DECOR FOLLOWS THE SETTING, THE ROOM AND THE TIER, live. In the constructor its chunk has
+   * already ridden along with the field (`createBiobuzzScene`), so it is in the first frame. While a
+   * modeled room loads there is none: it goes in with the room (`loadModel`). Any later change is
+   * built and linked first, then handed to the host like a late room, so the menu stage crossfades it.
+   */
+  private syncWinter(): void {
+    if (this.modelPending) return;
+    const key = this.winterWanted(this.modelLive);
+    if (key === this.winterKey) return;
+    if (!this.drawn && (WINTER || !key)) return this.putWinter(this.buildWinter(key), key);
+    this.winterKey = key;
+    this.winterLoading = this.compiledWinter(key, this.modelLive).then((group) => {
+      this.gate(() => {
+        // the last thing asked for wins
+        if (!this.disposed && this.winterKey === key) this.putWinter(group, key);
+        else if (group) freeWinter(group);
+      });
+    });
+  }
+
+  /** the pieces that stand near the field drop out for an eye past them, as `syncVenueRigLayer` leaves
+   * out the rig; and the falling snow takes the world's clock and the size of a pixel */
+  private updateWinter(world: World, alpha: number, camera: THREE.Camera): void {
+    const w = this.winter;
+    if (!w) return;
+    WINTER?.syncWinterNear(w, camera.position);
+    const tick = w.userData.tick as ((t: number, px: number) => void) | undefined;
+    tick?.((world.tick + alpha) / 60, (camera.projectionMatrix.elements[5] * this.renderer.domElement.height) / 2);
   }
 
   private gpuTimerAsked = false;
@@ -1019,7 +1162,7 @@ class BiobuzzScene implements GameScene {
    * its floor), the robots, the elements and the reticle. See `renderSurfaceProbe.ts`. */
   private probeHidden(): THREE.Object3D[] {
     const out = this.field.group.children.filter((c) => c !== this.field.floor);
-    out.push(this.robots.group, this.elements.group, ...(this.reticle ? [this.reticle.group] : []));
+    out.push(this.robots.group, this.elements.group, ...(this.reticle ? [this.reticle.group] : []), ...(this.winter ? [this.winter] : []));
     return out;
   }
 
@@ -1162,6 +1305,7 @@ class BiobuzzScene implements GameScene {
     // a player who opened the Graphics section in another tab mid-encode must not change the
     // resolution of a video that is halfway written.
     if (this.fixedTier) return;
+    this.teardown.push(subscribeWinter(() => this.syncWinter()));
     this.teardown.push(
       subscribeGraphics((state) => {
         this.settings = state.settings;
@@ -1382,6 +1526,7 @@ class BiobuzzScene implements GameScene {
       // binds the headset's framebuffer at the start of each XR frame, and null would send the
       // frame to the hidden page canvas (a black headset — measured on Vision Pro 2026-10-11:
       // 761 frames drawn, nothing seen)
+      this.updateWinter(world, frame.alpha, xr.camera);
       this.renderer.render(this.scene, xr.camera);
       return;
     }
@@ -1393,6 +1538,8 @@ class BiobuzzScene implements GameScene {
     const camera = this.cameras.update(frame, world, this.lastCamera);
     // an eye above a procedural venue's overhead rig leaves it out, as the top-down shots do
     syncVenueRigLayer(camera, this.venue);
+    this.updateWinter(world, frame.alpha, camera);
+    this.drawn = true;
 
     // THE FRAME'S GPU WORK starts here: the probe, the scene pass, post, the blit and the minimap
     if (timeGpu) this.gpuTimer?.begin();
@@ -1529,7 +1676,7 @@ class BiobuzzScene implements GameScene {
    * the environment's light-gathering map, a modeled venue's file and (High up) the robots' build
    * kit, loaded or failed */
   assetsSettled(world: World): Promise<void> {
-    return Promise.all([lateSettled(world.robots.map((r) => r.spec)), this.envLoading, this.modelLoading, bbWantsKit(this.settings, this.tier) ? bbLoadKit() : undefined]).then(() => undefined);
+    return Promise.all([lateSettled(world.robots.map((r) => r.spec)), this.envLoading, this.modelLoading, this.winterLoading, bbWantsKit(this.settings, this.tier) ? bbLoadKit() : undefined]).then(() => undefined);
   }
 
   /**
@@ -1595,6 +1742,7 @@ class BiobuzzScene implements GameScene {
       }
     }
     if (this.venue) freeModelTextures(this.venue);
+    if (this.winter) freeWinter(this.winter);
     this.target?.dispose();
     this.blitMesh.geometry.dispose();
     this.blitMesh.material.dispose();
@@ -1715,6 +1863,8 @@ export const createBiobuzzScene: GameSceneFactory = async (host: HTMLElement, op
     quality.minimap ? loadMinimap() : null,
     // the light of the first frame, so its shaders are compiled with it
     wantsEnvMaps(quality) ? loadEnvMaps() : null,
+    // and the winter decor, so it is in the first frame instead of appearing after it
+    !opts.quality && winterShows() ? loadWinter() : null,
   ]);
   // only the live game view can go immersive: a non-interactive host (the menu stage, the replay
   // export) never asks, so it never pays for the probe
@@ -1766,6 +1916,7 @@ export function warmBiobuzz3d(settings: GraphicsSettings = getGraphics().setting
   if (bbWantsKit(settings, tier)) void bbLoadKit();
   if (wantsEnvMaps(settings)) void loadEnvMaps();
   if (settings.effects !== 'minimal') void loadReticle();
+  if (winterShows()) void loadWinter();
   warmFetch(resolveGlbUrl('models/biobuzz', settings.meshDetail));
   prefetchVenue(settings, tier);
 }
@@ -1799,6 +1950,14 @@ function transparentDrawables(root: THREE.Object3D): THREE.Object3D[] {
     if (list.some((m) => m.transparent)) out.push(d);
   });
   return out;
+}
+
+/** the winter decor's buffers: `disposeObject3D` leaves an instanced mesh's own matrices on the GPU */
+function freeWinter(group: THREE.Object3D): void {
+  disposeObject3D(group);
+  group.traverse((o) => {
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
+  });
 }
 
 /** a modeled venue's textures: `disposeObject3D` frees only `map`, and a glTF material fills up to
