@@ -15,7 +15,7 @@ import {
   BB_STORAGE_MIN,
   bbMassLimits,
   bbMountFits,
-  bbSizeLimits,
+  bbPrismLimits,
   bbSnapSize,
   bbStorageMax,
   BB_HALF_X,
@@ -59,6 +59,8 @@ import {
   bbShooterEdgeOf,
   isTurreted,
 } from './mounts';
+
+import { bbFitBuild } from './deck';
 
 /**
  * THE BIOBUZZ ARM OF `coerceSpec`, IN A LEAF MODULE.
@@ -114,7 +116,8 @@ export const BB_DEFAULT_SPEC: RobotSpec = { ...DEFAULT_SPEC, ...BB_PRESETS[0] };
  *                                 Tube — resolved from `raw` and written, flat mirrors included,
  *                                 BEFORE anything below reads it
  *   1. INTAKE MOUNT             → an enum, and it feeds the ranges below
- *   2. SIZE                     → per-mount envelope (`bbSizeLimits`)
+ *   2. SIZE                     → per-mount envelope (`bbPrismLimits`), and the cells the launcher
+ *                                 and the Box Tube fit in on it (`bbFitBuild`, `deck.ts`)
  *   3. MASS                     → drivetrain × the loadout's mechanism floor
  *   4. HOPPER                   → footprint × launcher × mount (`bbStorageMax`)
  *
@@ -213,9 +216,9 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
 
   // 2) SIZE, from the resolved intake mount (which is why step 1 runs first).
   // LENGTH FIRST, then the width range read off the clamped length: which R105.A rectangle can
-  // hold the build depends on it (`bbSizeLimits`).
-  const lenLim = bbSizeLimits(out);
-  // When a mount leaves nothing legal, `bbSizeLimits` reports max < min on purpose. Clamping
+  // hold the build depends on it (`bbPrismLimits`).
+  const lenLim = bbPrismLimits(out);
+  // When a mount leaves nothing legal, `bbPrismLimits` reports max < min on purpose. Clamping
   // to an inverted range would produce the MAX (i.e. a robot smaller than the floor), so
   // widen to the floor.
   //
@@ -226,8 +229,19 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
   // than in the builder so that what is sent, saved, simulated and keyed is the snapped number.
   const grid = out.sandbox ? SANDBOX_LIMITS.size.step : undefined;
   out.length = bbSnapSize(clampFinite(out.length, lenLim.minLength, Math.max(lenLim.minLength, lenLim.maxLength), base.length), grid);
-  const size = bbSizeLimits(out);
+  const size = bbPrismLimits(out);
   out.width = bbSnapSize(clampFinite(out.width, size.minWidth, Math.max(size.minWidth, size.maxWidth), base.width), grid);
+  // ...AND ITS LAUNCHER AND BOX TUBE ON IT: each moves to the nearest cell it has a place in at this
+  // size, and where there is none the chassis grows to the smallest that has one (`deck.ts`). Nothing
+  // is ever taken off
+  const fit = bbFitBuild(out);
+  if (fit) {
+    out.length = fit.length;
+    out.width = fit.width;
+    out.bbMech = fit.bbMech;
+    out.shooterMount = fit.bbMech!.launcher.mount;
+    out.shooterRear = out.shooterMount === 'back';
+  }
 
   // 3) MASS, from the BUILD — a bare chassis per drivetrain plus every mechanism bolted to it
   // (`bbMassLimits`). R104 says there is NO ROBOT weight limit in BIOBUZZ, so this is the sim's

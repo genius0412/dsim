@@ -9,6 +9,7 @@ import { sponsorActive } from '../../sponsor';
 import type { GameStatTile } from '../module';
 import { MOUNT_WORDS, mountPhrase, sandboxShotPart } from '../../ui/labelData';
 import { BB_HOOD_DEFAULT_DEG, bbHopperCap } from './config';
+import type { BbNoFit } from './deck';
 import {
   BB_DEFAULT_INTAKE_MOUNT,
   type BbIntakeMount,
@@ -296,4 +297,25 @@ export function bbStatTiles(spec: RobotSpec): readonly GameStatTile[] {
       absent: !lift,
     },
   ];
+}
+
+/** why a cell of the chassis map cannot take a mechanism: `bbPickCell`'s answer, or the middle of a double turret's map */
+export type BbCellWhy = BbNoFit | 'tube' | 'middle';
+/** the whole reason, on the cell itself */
+export const BB_NO_FIT: Record<BbCellWhy, string> = {
+  edge: 'The launcher would hang over the edge here at this size.',
+  twin: 'Two turrets do not fit with one here at this size.',
+  middle: 'Two turrets leave no room for one in the middle.',
+  tube: 'This leaves no room for the Box Tube at this size.',
+  mouth: 'An intake is on this side.',
+  deck: 'There is no deck to bolt it to here at this size.',
+  launcher: 'The launcher is in the way here at this size.',
+};
+/** WHAT IS SAID UNDER A MAP, at most two short lines: what the player can move, or else that it is the size */
+export function bbFitNotes(why: readonly (BbCellWhy | undefined)[]): string[] {
+  const has = (w: BbCellWhy): boolean => why.includes(w);
+  const act = [has('mouth') && 'It can’t go on a side with an intake.', has('launcher') && 'The launcher is in the way of some spots.', has('tube') && 'The Box Tube is in the way of some spots.'].filter((w): w is string => !!w);
+  if (has('edge') || has('twin') || has('deck')) act.push('Greyed out spots don’t fit at this size.');
+  else if (!act.length && has('middle')) act.push('Two turrets leave no room for one in the middle.');
+  return act.slice(0, 2);
 }

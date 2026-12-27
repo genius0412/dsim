@@ -775,7 +775,8 @@ const BASELINE = {
   // draw too, are 1.81 of it; the commit they started from was already 247.47. 0.7 KB of ceiling left.
   // 249.28 -> 249.96, MEASURED: the winter decor's merge and the upper plates' rows of ribs. ⚠️ 0.04 KB of ceiling left:
   // the next thing added here has to move something out first.
-  scene: { gzip: 249.96 * 1000, budgetCeiling: 250 * 1000 },
+  // 2026-12-26: -> 249.94, MEASURED: the redrawn shooter heads, High's bearing and motor can out of this chunk.
+  scene: { gzip: 249.94 * 1000, budgetCeiling: 250 * 1000 },
   // 2026-09-21, THE EIGHT PAINTED ENVIRONMENTS: 4.01 -> 5.56 (+1.55), well inside the 4 KB
   // tolerance, so the number below is deliberately NOT moved — recorded here for the same reason
   // the `scene` note above records its own under-tolerance creep. The growth is DATA:
@@ -822,7 +823,8 @@ const BASELINE = {
   // (`renderKitShooter.ts`, `renderKitIntake.ts`). `bay` with those in it was 29.71.
   // 19.70 -> 20.48, MEASURED: the side plates' High-only half (rounded corners, broken edges, pocket walls, screws) came
   // over from `scene`.
-  kit: { gzip: 20.48 * 1000 },
+  // 2026-12-26: 20.48 -> 16.50, MEASURED: no servo, gears, sector or weights on a head.
+  kit: { gzip: 16.5 * 1000 },
   // 2026-12-25: NEW, all four MEASURED on the build that split them out of `scene`.
   imported: { gzip: 8.07 * 1000 },
   preview: { gzip: 4.52 * 1000 },

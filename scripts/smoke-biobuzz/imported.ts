@@ -440,12 +440,13 @@ function importedSideRollerChecks(check: Check): void {
     // SIM_PATCH 6: the four scenes stepped as a replay recorded under patch 5 land on the pins the
     // code before the change produced (e5c3f6a8, measured 2026-10-04), and live none does
     // (the second number of each pin was re-taken 2026-12-25 on the code of 7968d0d2, with the fixture
-    // naming the setpoint wheel the coercer used to fill in; every first number, the motion, is unmoved)
+    // naming the setpoint wheel the coercer used to fill in; every first number, the motion, is unmoved. The push scene once more for `SIM_PATCH` 21: the standard robot in it is
+    // another shape over its deck)
     const PRE6: Record<string, string> = {
       bb2dFlower: 'held=1 stack=3 4137413556:3281130048',
       bb3dFlower: 'held=0 stack=4 868394184:1196675966',
       bb3dFlowerSkew: 'held=0 stack=4 1221431464:3263552894',
-      bb3dPush: '669942157:2031695153',
+      bb3dPush: '2095391007:2186491928',
     };
     const old = pre6Scenes(5);
     const live = pre6Scenes(undefined);
@@ -976,24 +977,25 @@ function importedFloorChecks(check: Check): void {
   }
   {
     // THE SAME FLOOR FAULT ON A STANDARD SIDE-ROLLER ROBOT (`SIM_PATCH` 15): seeded random driving with
-    // every element in play. At tick 4451 its wheel, 0.97 in clear of the tiles, read a floor contact
-    // 4.4 in deep at a point 186 in off the field and the robot was thrown 0.47 in.
+    // every element in play. Its wheel, an inch clear of the tiles, read a floor contact inches deep at a point
+    // far off the field and threw the robot. (`SIM_PATCH` 21 moved the shooter this seed was found with, so it is
+    // another seed now: at 14 it is thrown 0.19 in at tick 1481.)
     const drive = (patch?: number): number => {
-      let seed = 1000 + 10 * 7919;
+      let seed = 1000 + 28 * 7919;
       const rnd = (): number => {
         seed = (seed * 1103515245 + 12345) & 0x7fffffff;
         return seed / 0x7fffffff;
       };
       const sp = bbCoerce({ drivetrain: 'mecanum', driveRpm: 312, bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 68 }, lift: null, intake: { kind: 'siderollers' } } });
       // (kept down, so both runs take the path this seed was found on)
-      const w = intakeStaysDown(createBiobuzzWorld('free', 35, [setup(0, 'blue', sp)], undefined, '3d'));
+      const w = intakeStaysDown(createBiobuzzWorld('free', 46, [setup(0, 'blue', sp)], undefined, '3d'));
       if (patch !== undefined) stampReplayRules(w, [], patch);
       const r = w.robots[0];
       r.pos = { x: rnd() * 100 - 50, y: rnd() * 100 - 50 };
       r.heading = rnd() * 6.28;
       let c = cmd({});
       let z = 0;
-      for (let i = 0; i < 4460; i++) {
+      for (let i = 0; i < 1500; i++) {
         if (i % 45 === 0) {
           const f = rnd() * 2 - 1;
           const s = rnd() * 2 - 1;
@@ -1002,7 +1004,7 @@ function importedFloorChecks(check: Check): void {
           c = cmd({ driveY: f * k, driveX: s * k, rotate: t, intake: rnd() < 0.5, leftDrive: f - t, rightDrive: f + t });
         }
         biobuzzStep(w, SIM_DT, new Map([[0, c]]));
-        if (i >= 4400) z = Math.max(z, r.z ?? 0);
+        z = Math.max(z, r.z ?? 0);
       }
       return z;
     };
@@ -1010,8 +1012,8 @@ function importedFloorChecks(check: Check): void {
     const z14 = drive(14);
     check(
       'tiles 3D (patch 15): a standard side-roller robot driven at random with every element in play stays on the tiles where its wheel used to read a false floor contact; the replay stamped 14 still pops',
-      z < 0.05 && z14 > 0.3,
-      `z max ${z.toFixed(3)} in over ticks 4400-4459, at 14 ${z14.toFixed(3)} in`,
+      z < 0.05 && z14 > 0.15,
+      `z max ${z.toFixed(3)} in, at 14 ${z14.toFixed(3)} in`,
     );
   }
   {
@@ -1027,9 +1029,9 @@ function importedFloorChecks(check: Check): void {
       w.balls.length = 0;
       const r = w.robots[0];
       r.hopper = [];
-      // 30 in short of the barrier's end, heading for it (the probe's own arithmetic, kept exact)
-      const a = (270 * Math.PI) / 180;
-      r.pos = { x: -23.4 + 30 * Math.cos(a), y: 18.4 + 30 * Math.sin(a) };
+      // 32 in short of the barrier's end, heading for it (the probe's own arithmetic, kept exact)
+      const a = (272 * Math.PI) / 180;
+      r.pos = { x: -23.4 + 32 * Math.cos(a), y: 18.4 + 32 * Math.sin(a) };
       r.heading = Math.atan2(18.4 - r.pos.y, -23.4 - r.pos.x);
       biobuzzStep(w, SIM_DT, new Map([[0, cmd({})]]));
       const m = new Map([[0, cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 })]]);

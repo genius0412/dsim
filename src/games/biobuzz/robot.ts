@@ -86,8 +86,8 @@ import {
   bbShooterEdgeOf,
   edgeGeom,
   mountOrigin,
-  turretLocal,
 } from './mounts';
+import { bbDumperLine, bbTubeBase, turretLocal } from './deck';
 import { bbIntakeAxle, type BbIntakeAxle } from './intakeWheels';
 import { releasePollen } from './elements';
 import type { LocalRect, ScoreTarget, Vec3 } from './state';
@@ -1129,7 +1129,7 @@ function launchLine(r: RobotState, edge: BbEdge): { origin: Vec2; dir: Vec2; per
     origin: { x: r.pos.x + o.x, y: r.pos.y + o.y },
     dir: rot(EDGE_DIR[edge], r.heading),
     perp: rot(EDGE_PERP[edge], r.heading),
-    half: imp ? imp.half : g.span * BB_LAUNCH_LINE_FRAC,
+    half: imp ? imp.half : bbDumperLine(r.spec, edge),
   };
 }
 
@@ -1967,7 +1967,7 @@ export function bbSlewTurret(
  * footprint on that side (`bbFootprint`, so a sweeper on the same edge counts — the robot cannot
  * get its frame any closer to a FLOWER than its sweeper allows), plus `BB_PLACE_REACH` along
  * `MOUNT_DIR` (a corner mount reaches along the diagonal). An axis the mount does not touch keeps
- * the mount origin's coordinate (0 for an edge mid-point). `center` is never a tube mount.
+ * the mast's own coordinate (`bbTubeBase`). `center` is never a tube mount.
  */
 export function bbPlacePointLocal(spec: RobotSpec): Vec2 | null {
   // an IMPORT reaches out of its HULL from the placed base (`bbImportPlacePoint`)
@@ -1976,7 +1976,8 @@ export function bbPlacePointLocal(spec: RobotSpec): Vec2 | null {
   if (!lift) return null;
   const d = MOUNT_DIR[lift.mount];
   const f = bbFootprint(spec);
-  const o = mountOrigin(spec, lift.mount);
+  // (straight out from the mast, along an edge)
+  const o = bbTubeBase(spec, lift.mount);
   const x = d.x > 0 ? f.front : d.x < 0 ? -f.rear : o.x;
   const y = d.y > 0 ? f.half : d.y < 0 ? -f.half : o.y;
   return { x: x + d.x * BB_PLACE_REACH, y: y + d.y * BB_PLACE_REACH };

@@ -44,13 +44,12 @@ import {
 } from './renderIntakeLay';
 import {
   BB3_MOUTH_SLOT_Z,
-  BB_BOX_TUBE_ARM_T,
-  BB_BOX_TUBE_ARM_W,
+  BB_BOX_TUBE_ARM,
+  BB_BOX_TUBE_CLAMP_H,
+  BB_BOX_TUBE_CLAMP_HALF,
   BB_BOX_TUBE_COLLAR,
-  BB_BOX_TUBE_BASE_BELOW,
+  BB_BOX_TUBE_FLANGE_H,
   BB_BOX_TUBE_CLAW_REACH,
-  BB_BOX_TUBE_DRUM_R,
-  BB_BOX_TUBE_DRUM_T,
   BB_BOX_TUBE_EXTEND_S,
   BB_BOX_TUBE_EXT_SLEW,
   BB_BOX_TUBE_JAW_H,
@@ -58,23 +57,19 @@ import {
   BB_BOX_TUBE_JAW_ROOT,
   BB_BOX_TUBE_JAW_T,
   BB_BOX_TUBE_PALM_BACK,
-  BB_BOX_TUBE_PLATE_GAP,
-  BB_BOX_TUBE_PLATE_T,
   BB_BOX_TUBE_RETRACT_F,
   BB_BOX_TUBE_SECTIONS,
   BB_BOX_TUBE_SLEW,
   BB_BOX_TUBE_WALL,
-  BB_BOX_TUBE_WRIST_E,
   BB_BOX_TUBE_WRIST_H,
   BB_BOX_TUBE_WRIST_HALF,
   BB_BOX_TUBE_WRIST_TOP,
-  BB_BOX_TUBE_YOKE_OUT,
   BB_BOX_TUBE_Z,
   bbBoxTubeFrame,
   bbBoxTubeJoints,
   bbBoxTubePose,
   bbBoxTubeStages,
-  bbBoxTubeStowedBoxes,
+  type BbTubePose,
   type BbBoxTubeFrame,
   BB_DECK_Z,
   bbBodyLift,
@@ -114,6 +109,7 @@ import { bbFixedPitch, bbFlowerInReach, bbHoodTravel, bbMouths, bbPlacePointLoca
 import { bbSideRollerOffsets } from '../importMech';
 import { bbSpecKey } from '../specKey';
 import { loadOptionalChunk } from '../../../optionalChunks';
+import { BB_TUBE_FLANGE, bbDumperStand } from '../deck';
 import { bbTopPlate, bbDeckMark, bbSignPlace, buildBody, filletPoly, polyPath, type BbPt } from './renderBody';
 import { buildFixedShooter, buildTurret, crossBar, polyPlate, poseHood } from './renderHeads';
 import { importBlock, importHooks, importsGone, lateKey, LATE_WAIT, plainShot, withDecals } from './renderLate';
@@ -363,30 +359,6 @@ function plateExtrude(shape: THREE.Shape, t: number, c: number, curveSegments = 
   return g;
 }
 
-/** Low's bored ring: `2 * seg` steps round, square edges, and nothing of the kit's */
-export function plainRing(rIn: number, rOut: number, h: number, seg: number): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  shape.absarc(0, 0, rOut, 0, Math.PI * 2, false);
-  const bore = new THREE.Path();
-  bore.absarc(0, 0, rIn, 0, Math.PI * 2, true);
-  shape.holes.push(bore);
-  return new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: seg });
-}
-/** the same with no underside, for one that lies flat on a panel */
-export function lidRing(rIn: number, rOut: number, h: number, seg: number): THREE.BufferGeometry {
-  const g = plainRing(rIn, rOut, h, seg);
-  const [p, idx] = [g.getAttribute('position'), [] as number[]];
-  for (let i = 0; i < p.count; i += 3) if (Math.max(p.getZ(i), p.getZ(i + 1), p.getZ(i + 2)) > 1e-6) idx.push(i, i + 1, i + 2);
-  g.setIndex(idx);
-  const out = g.toNonIndexed();
-  g.dispose();
-  return out;
-}
-/** a bored ring with its top edges broken (`brokenRing`): High only */
-function chamferRing(rIn: number, rOut: number, h: number, c: number, seg: number): THREE.BufferGeometry {
-  return KIT!.brokenRing(rIn, rOut, h, c, seg);
-}
-
 /**
  * ONE MERGED, CACHED MESH per (key, material) — the draw-call budget, and the reason the new
  * drivetrain does not cost four times what the box did.
@@ -634,8 +606,8 @@ export function bbWantsKit(settings: Pick<GraphicsSettings, 'meshDetail'>, tier:
  * key and the preview's; the lazy chunk landing (`|kit`, `onKitReady`) is keyed beside it, so a High
  * robot built before it rebuilds once.
  *
- * It may change what the outline does not depend on: edge breaks (`chamferBox`, `plateExtrude`,
- * `chamferRing`), steps round a curve (`roundSeg`), and whether the parts bolted to the
+ * It may change what the outline does not depend on: edge breaks (`chamferBox`, `plateExtrude`),
+ * steps round a curve (`roundSeg`), and whether the parts bolted to the
  * panels and High's intake are drawn (`renderKitChassis.ts`, `renderKitIntake.ts`). Every tier has the same
  * panels, layout (`bbBodyLayout`), launchers and colours.
  *
@@ -1218,13 +1190,10 @@ export interface BbKitHooks {
   dress: (group: THREE.Group, spec: RobotSpec, id: number) => void;
   /** the elements it holds, drawn where they ride (`renderKit.ts`) */
   held: (group: THREE.Object3D, hopper: readonly string[], dt: number) => void;
-  /** shapes only High draws (`renderKitShapes.ts`) */
+  /** a shape only High draws (`renderKitShapes.ts`) */
   brokenBox: (sx: number, sy: number, sz: number, c: number) => THREE.BufferGeometry;
-  brokenRing: (rIn: number, rOut: number, h: number, c: number, seg: number) => THREE.BufferGeometry;
-  motorCan: (R: number, len: number) => THREE.BufferGeometry;
 }
 let KIT: BbKitHooks | null = null;
-export const motorCan = (R: number, len: number): THREE.BufferGeometry => KIT!.motorCan(R, len);
 // what the kit's chunk, the body and the launchers build with, from this one
 export {
   ALU,
@@ -1241,7 +1210,6 @@ export {
   chamferBox,
   cast,
   chamferBoxAt,
-  chamferRing,
   framePart,
   MM,
   MOTOR,
@@ -2060,9 +2028,11 @@ function buildDumper(
   group.rotation.z = EDGE_ANGLE[edge];
   // the line's centre across the edge, in the robot frame (0 on a standard robot)
   if (at) group.position.set(EDGE_PERP[edge].x * at.lateral, EDGE_PERP[edge].y * at.lateral, 0);
-  const half = span * 0.855;
+  const stand = at ? null : bbDumperStand(spec, edge);
+  const half = stand ? stand.half : span * 0.855;
   // an IMPORT's tray reaches back no further than its hull does behind the placed lip
-  const pivot = dist - (at?.room !== undefined ? Math.max(2, Math.min(8, at.room * 0.8)) : Math.min(8, dist * 0.8));
+  const pivot = stand ? stand.pivot : dist - (at?.room !== undefined ? Math.max(2, Math.min(8, at.room * 0.8)) : Math.min(8, dist * 0.8));
+  const foot = stand ? stand.foot : 1.5;
   const lip = dist - 0.7;
   const len = lip - pivot;
   const shaftZ = lipZ - 2.3;
@@ -2070,12 +2040,12 @@ function buildDumper(
   const mat = solidMat(ALU, 0.42, 0.45);
   const dc = edgeFor(detail, 0.03);
   const n = roundSeg(detail, 8, 20);
-  const key = `${[half, pivot, len, shaftZ, base].map((v) => v.toFixed(3)).join('|')}|${detail}`;
-  const slab = (pts: readonly BbPt[], t: number, y: number): THREE.BufferGeometry => polyPlate(pts, t, dc).translate(0, y + t / 2, 0);
+  const key = `${[half, pivot, foot, len, shaftZ, base].map((v) => v.toFixed(3)).join('|')}|${detail}`;
+  const slab = (pts: readonly BbPt[], t: number, y: number): THREE.BufferGeometry => polyPlate(pts, t, y + t / 2, [], dc);
 
   // the FIXED half: the shaft, and a solid A-frame a side that stands it off the deck. What turns it is
   // under the top panel.
-  const leg = hull([[-1.5, 0], [1.5, 0], ...Array.from({ length: n }, (_, i): BbPt => [0.5 * Math.cos((2 * Math.PI * i) / n), shaftZ - base + 0.5 * Math.sin((2 * Math.PI * i) / n)])]);
+  const leg = hull([[-foot, 0], [foot, 0], ...Array.from({ length: n }, (_, i): BbPt => [0.5 * Math.cos((2 * Math.PI * i) / n), shaftZ - base + 0.5 * Math.sin((2 * Math.PI * i) / n)])]);
   const legs = cast(new THREE.Mesh(framePart(`dump:legs|${key}`, () => {
     return [crossBar(0.24, -half, half, pivot, shaftZ, n), ...[1, -1].map((s) => slab(leg, 0.2, s * (half - 0.1)).translate(pivot, 0, base))];
   }), mat), 'alu');
@@ -2349,20 +2319,18 @@ export function buildFrontMarks(spec: RobotSpec, id: number): THREE.Object3D[] {
 }
 
 /**
- * THE BOX TUBE — a vertical two-stage box-tube slide on a pivot at the frame rail, with a wrist
- * and a claw on top. `config.ts`'s "THE BOX TUBE" block is the design and the list of what the
- * old telescoping arm got wrong; this builds its boxes (`bbBoxTubeStowedBoxes`) and nothing the
- * block does not name, so the 2D sprite, this mesh and the collider are one geometry.
+ * THE BOX TUBE: `config.ts`'s "THE BOX TUBE" block is the design. This builds its boxes
+ * (`bbBoxTubeStowedBoxes`) and nothing the block does not name, so the 2D sprite, this mesh and the collider
+ * are one geometry.
  *
- * NODES (all in the tower frame: x = u outward, y = v, z up, origin on the pivot axle):
- *   tube            the base, fixed: pivot plates, axle, pivot pulley + belt, string spool
- *   tube:pitch      the lean, about the axle (y); carries the three tubes
+ * NODES (all in the tower frame: x = u outward, y = v, z up, origin on the mast's axis at its foot):
+ *   tube            the frame
+ *   tube:base       the flange bolted to the top panel, and the clamp block on it
  *   tube:s0…s2      the tubes; s1 and s2 slide along z by one stage extension each
- *   tube:level      on top of s2, un-leans, so the wrist stays level whatever the lean
- *   tube:yaw        the claw's bearing about the mast axis
- *   tube:swing      the wrist hinge; the claw hangs down (0) or swings level (π/2)
- *   tube:jaw:l/r    the two jaws, opening about the palm
- *   tube:claw       an empty marker at the claw centre — what the RENDER lane measures
+ *   tube:yaw        the arm's bearing, on the servo on top of the last stage
+ *   tube:a0…a2      the arm's sections; a1 and a2 slide along x by one arm extension each
+ *   tube:jaw:l/r    the two jaws, opening about the palm on a2
+ *   tube:claw       an empty marker at the claw centre, what the RENDER lane measures
  */
 export function buildBoxTube(
   spec: RobotSpec,
@@ -2371,262 +2339,109 @@ export function buildBoxTube(
   /** the robot's detail level (`ROBOT_LOD`): High breaks the base plates' edges */
   detail: BbWheelDetail = 'high',
 ): { node: THREE.Group; stages: THREE.Object3D[]; rig: BbTubeRig } {
-  const place = bbPlacePointLocal(spec);
-  const frame = bbBoxTubeFrame(spec, mount, place);
-  const stageTable = bbBoxTubeStages(frame.placeDist);
-  const L = stageTable.sectionLen;
+  const frame = bbBoxTubeFrame(spec, mount, bbPlacePointLocal(spec));
+  const table = bbBoxTubeStages(frame);
+  const L = table.sectionLen;
   const node = new THREE.Group();
   node.name = `robot:${id}:tube`;
   node.position.set(frame.outer.x, frame.outer.y, BB_BOX_TUBE_Z);
-  node.rotation.z = Math.atan2(frame.uy, frame.ux);
-  const baseYaw = node.rotation.z;
-
-  // ── THE BASE: the boxes `bbBoxTubeStowedBoxes` names, plus the round parts inside them ──────
-  const boxes = bbBoxTubeStowedBoxes(frame, stageTable);
+  const baseYaw = (node.rotation.z = Math.atan2(frame.uy, frame.ux));
   const plateMat = solidMat(ALU_DK, 0.55, 0.35);
   const darkMat = solidMat(MOTOR, 0.6, 0.2);
-  // High breaks the base plates' edges; the tubes keep square ones, because each is four walls
-  // butted at the corners and a break on each wall would open a groove down every corner
-  const baseC = edgeFor(detail, 0.04);
-  const base = cast(
-    new THREE.Mesh(
-      framePart(`tube:base|${L.toFixed(3)}${baseC > 0 ? `|c${baseC}` : ''}`, () => {
-        const parts: THREE.BufferGeometry[] = [];
-        for (const b of boxes) {
-          if (b.what !== 'plate') continue;
-          parts.push(chamferBoxAt(b.u1 - b.u0, b.v1 - b.v0, b.z1 - b.z0, (b.u0 + b.u1) / 2, (b.v0 + b.v1) / 2, (b.z0 + b.z1) / 2, baseC));
-        }
-        // the axle, through both plates and the base tube's foot. It stops `BB_PROUD` INSIDE the
-        // pulley and the spool flange: ending exactly in their outer faces put its end caps in the
-        // same plane as a different material, which z-fights, and standing proud of them would put
-        // it outside the tower's collider boxes.
-        const vOut = BB_BOX_TUBE_SECTIONS[0] / 2 + BB_BOX_TUBE_PLATE_GAP + BB_BOX_TUBE_PLATE_T + BB_BOX_TUBE_DRUM_T - BB_PROUD;
-        const axle = new THREE.CylinderGeometry(0.16, 0.16, vOut * 2, 12);
-        parts.push(axle);
-        return parts;
-      }),
-      plateMat,
-    ),
-    'dark',
-  );
-  base.name = `robot:${id}:tube:pivot`;
-  node.add(base);
-  const drums = cast(
-    new THREE.Mesh(
-      framePart(`tube:drums`, () => {
-        const parts: THREE.BufferGeometry[] = [];
-        const v0 = BB_BOX_TUBE_SECTIONS[0] / 2 + BB_BOX_TUBE_PLATE_GAP + BB_BOX_TUBE_PLATE_T;
-        const t = BB_BOX_TUBE_DRUM_T;
-        const r = BB_BOX_TUBE_DRUM_R;
-        // +v: the PIVOT PULLEY, and its belt running down into the deck to the motor under it
-        const pulley = new THREE.CylinderGeometry(r, r, t, 20);
-        pulley.translate(0, v0 + t / 2, 0);
-        parts.push(pulley);
-        const deck = BB_DECK_Z - BB_BOX_TUBE_Z;
-        for (const su of [1, -1] as const) {
-          const len = -deck + 0.05;
-          parts.push(boxAt(0.06, t * 0.8, len, su * (r - 0.03), v0 + t / 2, deck + len / 2 - 0.05));
-        }
-        // −v: the STRING SPOOL — a drum between two flanges
-        const drum = new THREE.CylinderGeometry(r * 0.6, r * 0.6, t, 16);
-        drum.translate(0, -(v0 + t / 2), 0);
-        parts.push(drum);
-        for (const dv of [0.02, t - 0.02]) {
-          const flange = new THREE.CylinderGeometry(r, r, 0.04, 20);
-          flange.translate(0, -(v0 + dv), 0);
-          parts.push(flange);
-        }
-        return parts;
-      }),
-      darkMat,
-    ),
-    'nylon',
-  );
-  drums.name = `robot:${id}:tube:drive`;
-  node.add(drums);
-
-  // ── THE LEAN, AND THE THREE TUBES ON IT ──────────────────────────────────────────────────────
-  const pitch = new THREE.Group();
-  pitch.name = `robot:${id}:tube:pitch`;
-  node.add(pitch);
   const tubeMat = solidMat(ALU, 0.4, 0.45);
-  const collarMat = solidMat(MOTOR, 0.7, 0.05);
+  const part = (name: string, key: string, mat: THREE.Material, mark: 'dark' | 'nylon' | 'extr', geo: () => THREE.BufferGeometry[]): THREE.Mesh => {
+    const m = cast(new THREE.Mesh(framePart(`tube:${key}`, geo), mat), mark);
+    m.name = `robot:${id}:tube:${name}`;
+    return m;
+  };
+
+  // the clamp is a block with its corners cut back to leave the flange's four bolts
+  const c = edgeFor(detail, 0.03);
+  const base = part('base', `base|${c}`, plateMat, 'dark', () => {
+    const [h, k] = [BB_BOX_TUBE_CLAMP_HALF, 0.36];
+    const o: BbPt[] = [[h, k - h], [h, h - k], [h - k, h], [k - h, h], [-h, h - k], [-h, k - h], [k - h, -h], [h - k, -h]];
+    return [
+      chamferBoxAt(2 * BB_TUBE_FLANGE, 2 * BB_TUBE_FLANGE, BB_BOX_TUBE_FLANGE_H + 0.02, 0, 0, BB_BOX_TUBE_FLANGE_H / 2 - 0.01, c),
+      plateExtrude(polyPath(new THREE.Shape(), o, false), BB_BOX_TUBE_CLAMP_H - 0.1, c, 4).translate(0, 0, 0.1),
+    ];
+  });
+  base.position.z = frame.deckZ - BB_BOX_TUBE_Z;
+  node.add(base);
+
+  // ── THE THREE TUBES ─────────────────────────────────────────────────────────────────────────
   const stages: THREE.Object3D[] = [];
-  let top: THREE.Object3D = pitch;
-  for (let i = 0; i < BB_BOX_TUBE_SECTIONS.length; i++) {
-    const w = BB_BOX_TUBE_SECTIONS[i];
-    // each tube spans [−BASE_BELOW, L − BASE_BELOW] along its own z, so a stage offset by `d` has
-    // its top face at `L − BASE_BELOW + d`
-    const geo = framePart(`tube:${w}|${L.toFixed(3)}`, () => {
-      const wall = BB_BOX_TUBE_WALL;
-      const zc = L / 2 - BB_BOX_TUBE_BASE_BELOW;
-      const parts: THREE.BufferGeometry[] = [];
-      // HOLLOW, as four walls, so the mouth reads as a tube and the next stage visibly slides in it
-      for (const s of [1, -1] as const) {
-        parts.push(boxAt(w, wall, L, 0, (s * (w - wall)) / 2, zc));
-        parts.push(boxAt(wall, w - wall * 2, L, (s * (w - wall)) / 2, 0, zc));
-      }
-      return parts;
-    });
-    const mesh = cast(new THREE.Mesh(geo, tubeMat), 'extr');
-    mesh.name = `robot:${id}:tube:s${i}`;
+  BB_BOX_TUBE_SECTIONS.forEach((w, i) => {
+    // HOLLOW, as four walls, so the mouth reads as a tube and the next stage visibly slides in it
+    const mesh = part(`s${i}`, `${w}|${L.toFixed(3)}`, tubeMat, 'extr', () =>
+      ([1, -1] as const).flatMap((s) => [
+        boxAt(w, BB_BOX_TUBE_WALL, L, 0, (s * (w - BB_BOX_TUBE_WALL)) / 2, L / 2),
+        boxAt(BB_BOX_TUBE_WALL, w - BB_BOX_TUBE_WALL * 2, L, (s * (w - BB_BOX_TUBE_WALL)) / 2, 0, L / 2),
+      ]),
+    );
     // NESTED: each stage hangs off the one it slides in, so a stage's own `position.z` is its
     // extension out of its parent and the tip rides on the last one
-    (i === 0 ? pitch : stages[i - 1]).add(mesh);
+    (i ? stages[i - 1] : node).add(mesh);
     stages.push(mesh);
     // the BEARING BLOCK at the mouth of every tube that another slides in (not the last).
     // ⚠️ IT STANDS PROUD OF ITS TUBE'S TOP, AND EACH ONE HIGHER THAN THE LAST. Flush, its top face
     // shared a plane with the tube's wall tops (dark on aluminium: z-fighting), and stowed, every
     // stage's top is at the same height, so the next block down covers the same ring as this one.
-    if (i < BB_BOX_TUBE_SECTIONS.length - 1) {
-      const collar = cast(
-        new THREE.Mesh(
-          // keyed on the section length too: the block sits at the tube's TOP, and `L` varies with
-          // where the tube stands (a key without it handed a second robot the first one's blocks)
-          framePart(`tube:collar:${w}:${i}|${L.toFixed(3)}`, () => {
-            const h = 0.35;
-            const parts: THREE.BufferGeometry[] = [];
-            const o = w + 2 * BB_BOX_TUBE_COLLAR;
-            // the bore clears the next stage by `BB_PROUD` a side: cut to its exact width, the
-            // block's inner faces lay in the planes of this tube's own inner wall faces
-            const inner = BB_BOX_TUBE_SECTIONS[i + 1] + 2 * BB_PROUD;
-            const zc = L - BB_BOX_TUBE_BASE_BELOW - h / 2 + BB_PROUD * (i + 1);
-            for (const s of [1, -1] as const) {
-              parts.push(boxAt(o, (o - inner) / 2, h, 0, (s * (o + inner)) / 4, zc));
-              parts.push(boxAt((o - inner) / 2, inner, h, (s * (o + inner)) / 4, 0, zc));
-            }
-            return parts;
-          }),
-          collarMat,
-        ),
-        'nylon',
-      );
-      collar.name = `robot:${id}:tube:s${i}:block`;
-      mesh.add(collar);
-    }
-    top = mesh;
-  }
+    if (i < BB_BOX_TUBE_SECTIONS.length - 1)
+      mesh.add(part(`s${i}:block`, `collar:${w}:${i}|${L.toFixed(3)}`, solidMat(MOTOR, 0.7, 0.05), 'nylon', () => {
+        const h = 0.35;
+        const o = w + 2 * BB_BOX_TUBE_COLLAR;
+        // the bore clears the next stage by `BB_PROUD` a side: cut to its exact width, the
+        // block's inner faces lay in the planes of this tube's own inner wall faces
+        const inner = BB_BOX_TUBE_SECTIONS[i + 1] + 2 * BB_PROUD;
+        const z = L - h / 2 + BB_PROUD * (i + 1);
+        return ([1, -1] as const).flatMap((s) => [boxAt(o, (o - inner) / 2, h, 0, (s * (o + inner)) / 4, z), boxAt((o - inner) / 2, inner, h, (s * (o + inner)) / 4, 0, z)]);
+      }));
+  });
 
-  // ── THE WRIST AND THE CLAW, on top of the last stage ────────────────────────────────────────
-  const tip = new THREE.Group();
-  tip.name = `robot:${id}:tube:tip`;
-  tip.position.z = L - BB_BOX_TUBE_BASE_BELOW;
-  top.add(tip);
-  const level = new THREE.Group();
-  level.name = `robot:${id}:tube:level`;
-  tip.add(level);
-  const wrist = cast(
-    new THREE.Mesh(
-      framePart('tube:wrist', () => {
-        // a hair under `BB_BOX_TUBE_WRIST_TOP`, so the yoke's top bar lying across it is the top face
-        // there rather than a second one in the same plane
-        const w = BB_BOX_TUBE_WRIST_HALF * 2;
-        const h = BB_BOX_TUBE_WRIST_TOP - BB_PROUD;
-        return [boxAt(w, w * 0.8, h, 0, 0, h / 2)];
-      }),
-      darkMat,
-    ),
-    'nylon',
-  );
-  wrist.name = `robot:${id}:tube:wrist`;
-  level.add(wrist);
+  // ── THE ARM, on top of the last stage ───────────────────────────────────────────────────────
   const yaw = new THREE.Group();
   yaw.name = `robot:${id}:tube:yaw`;
-  level.add(yaw);
-  // the YOKE the wrist servo turns: a top bar out to the hinge and two cheeks either side of it
-  const yoke = cast(
-    new THREE.Mesh(
-      framePart('tube:yoke', () => {
-        const half = BB_BOX_TUBE_ARM_W / 2 + 0.06;
-        const x0 = BB_BOX_TUBE_WRIST_HALF - 0.25;
-        const x1 = BB_BOX_TUBE_YOKE_OUT;
-        const parts = [boxAt(x1 - x0, half * 2 + 0.12, 0.1, (x0 + x1) / 2, 0, BB_BOX_TUBE_WRIST_TOP - 0.05)];
-        // (the whole yoke stays inside `BB_BOX_TUBE_CLAW_HALF` across, which the collider reads)
-        for (const sg of [1, -1] as const) {
-          parts.push(boxAt(0.3, 0.06, BB_BOX_TUBE_WRIST_TOP - BB_BOX_TUBE_WRIST_H + 0.12, BB_BOX_TUBE_WRIST_E, sg * (half + 0.03), (BB_BOX_TUBE_WRIST_TOP + BB_BOX_TUBE_WRIST_H - 0.12) / 2));
-        }
-        return parts;
-      }),
-      plateMat,
-    ),
-    'dark',
-  );
-  yoke.name = `robot:${id}:tube:yoke`;
-  yaw.add(yoke);
-  const swing = new THREE.Group();
-  swing.name = `robot:${id}:tube:swing`;
-  swing.position.set(BB_BOX_TUBE_WRIST_E, 0, BB_BOX_TUBE_WRIST_H);
-  yaw.add(swing);
-  const ell = BB_BOX_TUBE_CLAW_REACH - BB_BOX_TUBE_WRIST_E;
-  const palmAt = ell - BB_BOX_TUBE_PALM_BACK;
-  const arm = cast(
-    new THREE.Mesh(
-      framePart('tube:arm', () => {
-        const t = BB_BOX_TUBE_ARM_T;
-        const w = BB_BOX_TUBE_ARM_W;
-        const parts: THREE.BufferGeometry[] = [];
-        // the arm, hanging along −z from the hinge; the hinge boss; the palm across its end
-        parts.push(boxAt(t, w, palmAt + t / 2, 0, 0, -(palmAt - t / 2) / 2));
-        // proud of the yoke cheeks it turns in (their outer faces are at ±(w/2 + 0.12))
-        const boss = new THREE.CylinderGeometry(0.1, 0.1, w + 0.24 + 2 * BB_PROUD, 12);
-        parts.push(boss);
-        parts.push(boxAt(t, (BB_BOX_TUBE_JAW_ROOT + BB_BOX_TUBE_JAW_T) * 2, BB_BOX_TUBE_JAW_T * 1.5, 0, 0, -palmAt));
-        return parts;
-      }),
-      plateMat,
-    ),
-    'dark',
-  );
-  arm.name = `robot:${id}:tube:arm`;
-  swing.add(arm);
-  const jaws: THREE.Group[] = [];
-  for (const [sg, tag] of [[1, 'l'], [-1, 'r']] as const) {
-    const g = new THREE.Group();
-    g.name = `robot:${id}:tube:jaw:${tag}`;
-    g.position.set(0, sg * BB_BOX_TUBE_JAW_ROOT, -palmAt);
-    const jaw = cast(
-      new THREE.Mesh(
-        framePart(`tube:jaw:${tag}`, () => {
-          // a finger with a short hook at its tip, turned INWARD on both jaws, so the pair reads as
-          // a claw (built per side rather than mirrored: a negative scale turns a mesh inside out)
-          const l = BB_BOX_TUBE_JAW_L;
-          return [
-            boxAt(BB_BOX_TUBE_JAW_H, BB_BOX_TUBE_JAW_T, l, 0, 0, -l / 2),
-            boxAt(BB_BOX_TUBE_JAW_H, 0.28, BB_BOX_TUBE_JAW_T, 0, -sg * 0.1, -l + BB_BOX_TUBE_JAW_T / 2),
-          ];
-        }),
-        darkMat,
-      ),
-      'nylon',
-    );
-    g.add(jaw);
-    swing.add(g);
-    jaws.push(g);
-  }
+  yaw.position.z = L;
+  stages[stages.length - 1].add(yaw);
+  // its servo: a square block, and the round hub it turns
+  yaw.add(part('wrist', 'wrist', darkMat, 'nylon', () => [
+    boxAt(2 * BB_BOX_TUBE_WRIST_HALF, 1.6 * BB_BOX_TUBE_WRIST_HALF, BB_BOX_TUBE_WRIST_TOP, 0, 0, BB_BOX_TUBE_WRIST_TOP / 2),
+  ]));
+  const palm = BB_BOX_TUBE_CLAW_REACH - BB_BOX_TUBE_PALM_BACK;
+  const arms: THREE.Object3D[] = [];
+  BB_BOX_TUBE_ARM.forEach(([w, h], i) => {
+    // (each one's end shows past the last one's, folded)
+    const [x0, x1] = [0.3 + 0.1 * i, palm - 0.16 * (BB_BOX_TUBE_ARM.length - 1 - i)];
+    const last = i === BB_BOX_TUBE_ARM.length - 1;
+    const m = part(`a${i}`, `arm:${i}`, i % 2 ? tubeMat : plateMat, i % 2 ? 'extr' : 'dark', () => [
+      boxAt(x1 - x0, w, h, (x0 + x1) / 2, 0, 0),
+      // the palm across the last one's end, where the jaws turn
+      ...(last ? [boxAt(0.24, 2 * (BB_BOX_TUBE_JAW_ROOT + BB_BOX_TUBE_JAW_T), 0.3, palm, 0, 0)] : []),
+    ]);
+    if (!i) m.position.z = BB_BOX_TUBE_WRIST_H;
+    (i ? arms[i - 1] : yaw).add(m);
+    arms.push(m);
+  });
+  const hand = arms[arms.length - 1];
+  const jaws = ([1, -1] as const).map((sg) => {
+    // a finger with a short hook at its tip, turned INWARD on both jaws, so the pair reads as
+    // a claw (built per side rather than mirrored: a negative scale turns a mesh inside out)
+    const side = sg > 0 ? 'l' : 'r';
+    const jaw = part(`jaw:${side}`, `jaw:${side}`, darkMat, 'nylon', () => [
+      boxAt(BB_BOX_TUBE_JAW_L, BB_BOX_TUBE_JAW_T, BB_BOX_TUBE_JAW_H, BB_BOX_TUBE_JAW_L / 2, 0, 0),
+      boxAt(BB_BOX_TUBE_JAW_T, 0.18, BB_BOX_TUBE_JAW_H, BB_BOX_TUBE_JAW_L - BB_BOX_TUBE_JAW_T / 2, -sg * 0.14, 0),
+    ]);
+    jaw.position.set(palm, sg * BB_BOX_TUBE_JAW_ROOT, 0);
+    hand.add(jaw);
+    return jaw;
+  });
   const claw = new THREE.Object3D();
   claw.name = `robot:${id}:tube:claw`;
-  claw.position.set(0, 0, -ell);
-  swing.add(claw);
-  // STOWED as built: the claw hangs along the frame's stow side, which is what the builder preview
-  // shows (it never syncs) and what the first sync frame starts from
-  const stowPsi = Math.atan2(frame.sy, frame.sx);
-  yaw.rotation.z = stowPsi - baseYaw;
-
-  return {
-    node,
-    stages,
-    rig: {
-      frame,
-      stages: stageTable,
-      baseYaw,
-      pitch,
-      level,
-      yaw,
-      swing,
-      jaws,
-      stowPsi,
-    },
-  };
+  claw.position.x = BB_BOX_TUBE_CLAW_REACH;
+  hand.add(claw);
+  // STOWED as built, which is what the builder preview shows (it never syncs)
+  yaw.rotation.z = Math.atan2(frame.sy, frame.sx) - baseYaw;
+  return { node, stages, rig: { frame, stages: table, baseYaw, yaw, arms, jaws } };
 }
 
 /** what `sync` needs to pose one Box Tube. */
@@ -2635,37 +2450,27 @@ export interface BbTubeRig {
   stages: ReturnType<typeof bbBoxTubeStages>;
   /** the tower frame's own yaw in the robot frame (the node's rotation) */
   baseYaw: number;
-  pitch: THREE.Group;
-  level: THREE.Group;
   yaw: THREE.Group;
-  swing: THREE.Group;
-  jaws: THREE.Group[];
-  /** the folded claw's bearing, robot frame */
-  stowPsi: number;
+  arms: THREE.Object3D[];
+  jaws: THREE.Object3D[];
 }
 
 /** pose one Box Tube at joint values `j` (`bbBoxTubeJoints`). Exported for the RENDER lane, which
  * measures the drawn claw against the flower through exactly this. */
-export function poseBoxTube(group: THREE.Group, j: { lean: number; ext: number; psi: number; swing: number; jaw: number }): void {
+export function poseBoxTube(group: THREE.Group, j: ReturnType<typeof bbBoxTubeJoints>): void {
   const rig = group.userData.tube as BbTubeRig | undefined;
   const stages = group.userData.tubeStages as THREE.Object3D[] | undefined;
   if (rig && stages) poseBoxTubeRig(rig, stages, j);
 }
 
 /** the same, for a tube built on its own (`buildBoxTube`) */
-export function poseBoxTubeRig(
-  rig: BbTubeRig,
-  stages: THREE.Object3D[],
-  j: { lean: number; ext: number; psi: number; swing: number; jaw: number },
-): void {
-  rig.pitch.rotation.y = Math.PI / 2 - j.lean;
-  rig.level.rotation.y = -(Math.PI / 2 - j.lean);
+export function poseBoxTubeRig(rig: BbTubeRig, stages: THREE.Object3D[], j: ReturnType<typeof bbBoxTubeJoints>): void {
   // nested stages: each one's own offset is one stage extension out of its parent
   for (let i = 1; i < stages.length; i++) stages[i].position.z = j.ext;
+  for (let i = 1; i < rig.arms.length; i++) rig.arms[i].position.x = j.arm;
   rig.yaw.rotation.z = j.psi - rig.baseYaw;
-  rig.swing.rotation.y = -j.swing;
-  rig.jaws[0].rotation.x = j.jaw;
-  rig.jaws[1].rotation.x = -j.jaw;
+  rig.jaws[0].rotation.z = j.jaw;
+  rig.jaws[1].rotation.z = -j.jaw;
 }
 
 /** THE VISUAL HEIGHT OF THE DRIVETRAIN — where the DECK is, for anything that has to reason
@@ -2690,10 +2495,7 @@ interface RobotEntry {
   /** the POSE the deploy runs toward (`bbBoxTubePose`), solved against the flower
    *  `bbFlowerInReach` names and HELD while it names none, so a retraction runs back down the
    *  path it came up. */
-  tubeLean: number;
-  tubeExt: number;
-  tubePsi: number;
-  tubeSwing: number;
+  tubePose: BbTubePose;
   /** what the last frame showed of the intake clock, to tell an eject from a capture (`renderIntakeDir.ts`) */
   intake: IntakeMemo;
   /** how far each stage is lifted by what is under it (rad) */
@@ -2782,7 +2584,7 @@ export function buildBiobuzzRobots(): BbRobots {
           disposeRobotGroup(entry.group);
         }
         const g = buildRobotGroup(r.spec, r.id, r.alliance, wheelDetail);
-        entry = { group: g, key, tubeEase: 0, tubeLean: Math.PI / 2, tubeExt: 0, tubePsi: 0, tubeSwing: 0, intake: newIntakeMemo(), float: [] };
+        entry = { group: g, key, tubeEase: 0, tubePose: { ext: 0, arm: 0, psi: 0, psiSwing: 0 }, intake: newIntakeMemo(), float: [] };
         entries.set(r.id, entry);
         group.add(g);
       }
@@ -2943,17 +2745,15 @@ export function buildBiobuzzRobots(): BbRobots {
           );
           // STOWED, the target is taken whole (nothing is drawn out of place yet); once the arm is
           // out it SLEWS, so a change of target flower sweeps instead of snapping
-          if (entry.tubeEase <= 0) {
-            entry.tubeLean = pose.lean;
-            entry.tubeExt = pose.ext;
-            entry.tubePsi = pose.psi;
-            entry.tubeSwing = pose.psiSwing;
-          } else {
+          const at = entry.tubePose;
+          if (entry.tubeEase <= 0) Object.assign(at, pose);
+          else {
             const slew = BB_BOX_TUBE_SLEW * dt;
-            entry.tubeLean += clampAbs(pose.lean - entry.tubeLean, slew);
-            entry.tubeExt += clampAbs(pose.ext - entry.tubeExt, BB_BOX_TUBE_EXT_SLEW * dt);
-            entry.tubePsi += clampAbs(wrapPi(pose.psi - entry.tubePsi), slew);
-            entry.tubeSwing += clampAbs(wrapPi(pose.psiSwing - entry.tubeSwing), slew);
+            const far = BB_BOX_TUBE_EXT_SLEW * dt;
+            at.ext += clampAbs(pose.ext - at.ext, far);
+            at.arm += clampAbs(pose.arm - at.arm, far);
+            at.psi += clampAbs(wrapPi(pose.psi - at.psi), slew);
+            at.psiSwing += clampAbs(wrapPi(pose.psiSwing - at.psiSwing), slew);
           }
         }
         const step = BB_BOX_TUBE_EXTEND_S > 0 ? dt / BB_BOX_TUBE_EXTEND_S : 1;
@@ -2961,14 +2761,7 @@ export function buildBiobuzzRobots(): BbRobots {
           want > entry.tubeEase
             ? Math.min(want, entry.tubeEase + step)
             : Math.max(want, entry.tubeEase - step / BB_BOX_TUBE_RETRACT_F);
-        poseBoxTube(
-          entry.group,
-          bbBoxTubeJoints(
-            rig.frame,
-            { lean: entry.tubeLean, ext: entry.tubeExt, psi: entry.tubePsi, psiSwing: entry.tubeSwing },
-            entry.tubeEase,
-          ),
-        );
+        poseBoxTube(entry.group, bbBoxTubeJoints(rig.frame, entry.tubePose, entry.tubeEase));
       }
 
       const heads = entry.group.userData.turretHeads as THREE.Group[] | undefined;

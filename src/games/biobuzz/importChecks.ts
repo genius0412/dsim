@@ -13,7 +13,8 @@ import {
   bbImportMouths,
   bbImportTurretAxleZ,
 } from './importMech';
-import { bbIntakeEdges, bbIntakeMountOf, bbShooterEdgeOf, EDGE_ANGLE, edgeGeom, MOUNT_DIR, turretLocal } from './mounts';
+import { bbIntakeEdges, bbIntakeMountOf, bbShooterEdgeOf, EDGE_ANGLE, edgeGeom, MOUNT_DIR } from './mounts';
+import { turretLocal } from './deck';
 import { bbLauncherOf, bbLiftOf } from './mechs';
 import { bbHead } from './config';
 

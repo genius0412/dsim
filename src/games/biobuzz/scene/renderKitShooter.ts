@@ -6,20 +6,20 @@
  * 2026-12-26). Panels are for the CHASSIS. A mechanism people look at shows how it is made.
  *
  * It is a picture and nothing else. The exit, the yaw, pitch and deflector nodes and every number in
- * `bbHead` are the sim's and stay where they are; what hangs on them is drawn here. Every bought part
- * is the size it is bought in: a 72 mm flywheel, a bare 5203, a full-size servo.
- *  · BACKSPIN: the wheel low in front, the element climbs behind it under a bent sheet hood.
- *    A fixed guide stands behind the feed and the hood's sheet slides over it, so the element runs on one
- *    surface from the turntable to the lip.
- *  · FLAT: the same, the wheel a wide taped drum and the hood three counter rollers on two arms, their shafts
- *    out through an arc slot in each side plate, as long as this build's hood travel and no longer.
+ * `bbHead` are the sim's and stay where they are; what hangs on them is drawn here. The outlines (`headLay`,
+ * `bbHeadPlate`, `bbHoodSheet`, `bbTiltPlate`, `bbUpright` ...) are Low's own; this file pockets them and adds the
+ * bearings, the screws, the belts' pulleys and the turntable's brackets.
+ *  · BACKSPIN: the wheel low in front on a shaft between two side plates. The element climbs behind it, up a guide that
+ *    stands still and on under the hood: one curved sheet between two arms that swing on the wheel's shaft
+ *    inside the plates.
+ *  · FLAT: the same plates and wheel, the hood three counter rollers between two arms of that kind.
  *  · TOPSPIN: the wheel high at the back, over the element, its axle in a bearing in each of two plates
  *    that tilt between two that stand on the turntable. The element bends forward over a fixed printed
  *    guide in front, round about the same pivot, so the pinch is the same at every angle.
- *  · DEFLECTOR: two printed ribs, a chute and a plate on a hinge. Everything powered is in the body.
+ *  · DEFLECTOR: two uprights and a plate on a hinge.
  *
- * The flywheel motors are `bbShooterMotors`' two, or one on a twin. What turns a turret is under the panel, so the
- * bearing `buildTurret` stands on it is kept as it is.
+ * ⚠️ NO SERVO, GEAR OR LINKAGE ON ANY HEAD (owner, 2026-12-26: "Your hood design with the servo is honestly ugly and
+ * incorrect"). The only motors are the flywheel's (`bbShooterMotors`).
  *
  * The axle frame: x forward, y left, z up, the origin on the hood's pivot, which is the flywheel's axle
  * on every head but topspin's. Angles are from +x toward +z, so a hood at elevation `p` stands `p`
@@ -27,15 +27,16 @@
  */
 import * as THREE from 'three';
 import type { RobotSpec, SandboxShot } from '../../../types';
-import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_WRAP, BB_SHOOTER_PLATE_T, BB_SIDE_PLATE_BOTTOM_Z, BB_SIDE_PLATE_FRONT_X, BB_TURRET_AXLE_Z, BB_TURRET_PLATE_TOP_Z, BB_TURRET_RING_H, bbHead, type BbHeadDims } from '../config';
-import { turretRadius } from '../mounts';
-import { bbHoodTravel } from '../robot';
-import { BB_GUIDE_GAP, BB_GUIDE_TOP, BB_HOOD_TAIL, BB_HOOD_SHEET, bbGuideFace, bbShooterMotors } from './renderHeads';
-import { ALU, type BbDumperPlates, cast, chamferBoxAt, chamferRing, extrudeY, filletPoly, framePart, kitMat, mixMat, paint, plateExtrude, solidMat, tag } from './renderRobots';
+import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_SIDE_CLEAR, BB_SIDE_PLATE_BOTTOM_Z, BB_TURRET_AXLE_Z, BB_TURRET_PLATE_TOP_Z, BB_TURRET_RING_H, bbHead, type BbHeadDims } from '../config';
+import { bbFixedPlinth, turretRadius } from '../deck';
+import { bbLauncherOf } from '../mechs';
+import { bbShooterEdgeOf } from '../mounts';
+import { bbBeltY, bbBore, bbDrawnHood, BB_GUIDE_GAP, bbGuide, bbHeadPlate, BB_HEAD_MOTOR_L, BB_HEAD_MOTOR_R, BB_HEAD_PLATE_T, BB_HOOD_SHEET, BB_ARM_BOSS, bbHoodArm, bbHoodSheet, bbLeaf, bbShooterMotors, bbTable, headLay, type HeadLay, PULLEY_MOTOR, PULLEY_WHEEL } from './renderHeads';
+import { ALU, type BbDumperPlates, cast, chamferBoxAt, extrudeY, filletPoly, framePart, kitMat, paint, plateExtrude, solidMat, tag } from './renderRobots';
 import { rod, type ShotWheel } from './renderKit';
 import { holes, shrink, strut } from './renderKitIntake';
-import { turnedPart } from './renderKitShapes';
-import { BB_BACK_WALL, BB_DEFL_FACE, BB_ROD_PIN, BB_TOP_MOTOR, bbArmBack, bbArmOutline, bbBackWall, bbCounterRollers, bbDeflectorHinge, bbEntry, bbEntryTail, bbNose, bbRailLanes, bbRailOutline, bbTiltPlate, bbTopWheel, deflectorChute } from './renderShotHeads';
+import { brokenRing, turnedPart } from './renderKitShapes';
+import { BB_BACK_WALL, BB_ENTRY_CUT, BB_UPRIGHT, bbArmBack, bbArmOutline, bbBackWall, bbDriveArm, bbRollerArm, bbDeflectorHinge, bbDeflectorRim, bbEntry, bbEntryTail, bbNose, bbRailLanes, bbRailOutline, bbTiltPlate, bbTiltTie, bbTopWheel, bbUpright, deflectorPlate } from './renderShotHeads';
 
 type P2 = [number, number];
 /** an outline's corner and the radius it is rounded to */
@@ -51,109 +52,43 @@ const SILVER = '#a7b0bb';
 const RUBBER = '#17191d';
 /** the yellow band every 5203 carries round its gearbox */
 const LABEL = '#f0cc14';
-const CARBON = '#343a43';
 const HALF = Math.PI / 2;
 
 /** bare metal of several shades in one mesh */
 export const metal = (): THREE.MeshStandardMaterial => kitMat('metal', { vertexColors: true, roughness: 0.34, metalness: 0.5 });
-/** the hood's sheet: smoked polycarbonate */
-const smoke = (): THREE.MeshStandardMaterial => kitMat('smoke', { color: '#8c9dae', roughness: 0.16, metalness: 0, transparent: true, opacity: 0.74, depthWrite: false });
-
 // ── the layout ───────────────────────────────────────────────────────────────────────────────
 
-/** the hood's sheet, and how far inside `hoodR + BB_HOOD_T` everything on the hood stays */
-const SHEET_T = BB_HOOD_SHEET;
-/** the hood runs on past the lip, straight along the shot */
-const LIP = 0.3;
-/** the two rods behind a hood's sheet that tie its arms: how far out, and where round it. They pass
- *  between the fixed guide's back and the motor. */
-const TIE_R = 0.41;
-const TIES = [(93 * Math.PI) / 180, (104 * Math.PI) / 180] as const;
-/** the hood drive: a sector of `SECTOR_N` pitches a turn and its pinion, module `HOOD_M` */
-const HOOD_M = 0.09;
-const SECTOR_N = 28;
-const HOOD_PIN_N = 10;
-const SECTOR_R = (SECTOR_N * HOOD_M) / 2;
-const HOOD_PIN_R = (HOOD_PIN_N * HOOD_M) / 2;
-const HOOD_CENTRE = SECTOR_R + HOOD_PIN_R;
-/** the arm from the axle to the motor */
-const ARM_TH = (157 * Math.PI) / 180;
-const ARM: P2 = [Math.cos(ARM_TH), Math.sin(ARM_TH)];
-/** `r` out along it, `side` toward its underside */
-const along = (r: number, side = 0): P2 => [ARM[0] * r - ARM[1] * side, ARM[1] * r + ARM[0] * side];
-/** a topspin arm's tilt servo lies low, behind its pivot */
-const TILT_TH = (188 * Math.PI) / 180;
+/** 3 mm plate, and a motor, as Low has them */
+const PLATE_T = BB_HEAD_PLATE_T;
+const MOTOR_R = BB_HEAD_MOTOR_R;
 
-const PITCH_MAX = (80 * Math.PI) / 180;
-/** how much further round a single launcher's second motor stands than the first */
-const MOTOR_STEP = (24.5 * Math.PI) / 180;
-/** 3 mm plate */
-const PLATE_T = 0.125;
-/** a bare 5203: 37 mm across and 105 long */
-const MOTOR_R = 0.73;
-const MOTOR_L = 4.13;
-/** a full-size servo: its case, how far its output stands over it, and its shaft's place along it */
-const SERVO = { l: 1.57, w: 0.79, d: 1.42, out: 0.18, cx: -0.385, tab: 2.14, tabZ: -0.6 } as const;
-
-interface Lay {
+interface Lay extends HeadLay {
   H: BbHeadDims;
-  /** the side plates' outer faces */
+  /** the side plates' inner and outer faces, and the outer face of what swings between them */
+  yIn: number;
   yOut: number;
-  /** the hood arms' band */
-  armY0: number;
-  armY1: number;
-  /** the feed guide's face behind the element, and its back */
+  yHood: number;
+  /** the feed guide's face behind the element */
   guide0: number;
-  guide1: number;
-  /** the flywheel motors' axes */
-  motors: P2[];
-  /** the hood's travel */
-  lo: number;
-  hi: number;
   beltY: number;
-  /** the turntable's radius, and the side plate's foot on it */
-  disc: number;
-  foot0: number;
-  foot1: number;
   z0: number;
   /** how far in front of the feed's axis its slot in the turntable reaches */
-  slot: number;
-  /** where the hood's tail ends at rest: its wrap, or short of the turntable at full elevation */
-  tail: number;
+  reach: number;
 }
 
-/** the furthest round, at rest, a thing on the hood `r` out can reach and still clear the turntable at
- *  full elevation */
-const tailAt = (r: number): number => Math.PI + Math.asin(Math.min(1, (-BB_SIDE_PLATE_BOTTOM_Z - 0.08) / r)) - PITCH_MAX;
-
-function layout(H: BbHeadDims, ring: number, shot: SandboxShot, n: 1 | 2, lo: number, hi: number): Lay {
-  const yOut = H.plateGap / 2 + BB_SHOOTER_PLATE_T;
-  const guide0 = H.hoodR + (shot === 'flat' ? 0.1 : BB_GUIDE_GAP);
-  const disc = ring - 0.3;
-  // the foot stands on the round turntable, brackets included
-  const chord = Math.sqrt(Math.max(1, disc * disc - (yOut + 0.42) ** 2));
-  // clear of what the hood swings under it
-  const roll = bbCounterRollers(H);
-  const m = shot === 'flat' ? roll.R + roll.r + 0.1 + MOTOR_R + 0.11 : H.hoodR + 1.29;
-  const top = shot === 'topspin';
+function layout(H: BbHeadDims, lay: HeadLay, shot: SandboxShot): Lay {
+  const yIn = H.plateGap / 2;
   return {
+    ...lay,
     H,
-    yOut,
-    armY0: H.elemR + 0.02,
-    armY1: H.plateGap / 2 + 0.015,
-    guide0,
-    guide1: guide0 + 0.12,
-    motors: Array.from({ length: n }, (_, i): P2 => polarOf(m, ARM_TH + i * MOTOR_STEP)),
-    lo,
-    hi,
-    beltY: yOut + 0.36,
-    disc,
-    foot0: Math.max(-H.axleX - chord, top ? -3.7 : -(H.hoodR + 0.36)),
-    foot1: top ? Math.min(0.95, -H.axleX + chord) : Math.min(-0.5, -H.axleX + chord),
+    yIn,
+    yOut: yIn + PLATE_T,
+    yHood: yIn - BB_HOOD_SIDE_CLEAR,
+    guide0: H.hoodR + (shot === 'flat' ? 0.1 : BB_GUIDE_GAP),
+    beltY: bbBeltY(H),
     z0: BB_SIDE_PLATE_BOTTOM_Z,
-    // topspin's guide stands right at the slot's edge
-    slot: H.elemR + (top ? 0.01 : 0.14),
-    tail: Math.min(HALF + BB_HOOD_WRAP, tailAt(H.hoodR + SHEET_T)),
+    // (topspin's guide stands right at the slot's edge)
+    reach: H.elemR + (shot === 'topspin' ? 0.01 : 0.14),
   };
 }
 
@@ -231,52 +166,11 @@ function path<T extends THREE.Path>(p: T, pts: readonly (P2 | P3)[], r = 0, cw =
   p.closePath();
   return p;
 }
-/** the pockets between spokes from the pivot: one between each two of `th`, from `r0` out to `r1` */
-function fan(r0: number, r1: number, th: readonly number[], web: number): P2[][] {
-  return th.slice(1).map((b, i) => {
-    const a = th[i];
-    const arc = (r: number, k: number): P2[] => {
-      const w = web / 2 / r;
-      return Array.from({ length: k + 1 }, (_, j): P2 => {
-        const t = a + w + ((b - a - 2 * w) * j) / k;
-        return [r * Math.cos(t), r * Math.sin(t)];
-      });
-    };
-    return [...arc(r1, 4), ...arc(r0, 2).reverse()];
-  });
-}
 /** a round hole of `n` sides, where the extrusion's own steps are too few */
 const ngon = (x: number, z: number, r: number, n: number): THREE.Path => path(new THREE.Path(), Array.from({ length: n }, (_, i): P2 => [x + r * Math.cos((i / n) * Math.PI * 2), z + r * Math.sin((i / n) * Math.PI * 2)]), 0, true);
 
 /** a plate of `shape` in the x-z plane, `t` thick about `y`, its edges broken by `c` */
 const slab = (shape: THREE.Shape, t: number, y: number, c = 0.02, seg = 3): Geo => plateExtrude(shape, t, c, seg).rotateX(HALF).translate(0, y + t / 2, 0);
-
-/** A SECTOR GEAR in the x-y plane, `[0, h]` tall, a tooth centred at angle 0: the teeth `i0..i1` of `n` to a full turn
- *  at pitch radius `rp`, on a web back to a hub of `hub`, or (no `arc`) the whole gear */
-function spur(rp: number, n: number, h: number, arc?: { i0: number; i1: number; hub: number }, seg = 6): Geo {
-  const m = (2 * rp) / n;
-  const [tip, root, step] = [rp + 0.9 * m, rp - 1.15 * m, (Math.PI * 2) / n];
-  const s = new THREE.Shape();
-  const [i0, i1] = [arc?.i0 ?? 0, arc?.i1 ?? n - 1];
-  for (let i = i0; i <= i1; i++) for (const [r, k] of [[root, -0.33], [tip, -0.12], [tip, 0.12], [root, 0.33]]) {
-    const q = polarOf(r, (i + k) * step);
-    if (i === i0 && k === -0.33) s.moveTo(...q);
-    else s.lineTo(...q);
-  }
-  if (arc) {
-    const [a0, a1] = [(i0 - 0.33) * step, (i1 + 0.33) * step];
-    s.absarc(0, 0, arc.hub, a1 + 0.7, a0 - 0.7 + Math.PI * 2, false);
-    // one curved window between the hub and the teeth
-    const w = new THREE.Path();
-    const [q0, q1] = [a0 + 0.24, a1 - 0.24];
-    w.absarc(0, 0, root - 0.17, q1, q0, true);
-    w.absarc(0, 0, arc.hub + 0.14, q0, q1, false);
-    w.closePath();
-    s.holes.push(w);
-  }
-  s.closePath();
-  return new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: seg });
-}
 
 /** a closed belt of thickness `t` round pulleys `[x, z, r]`, as an outline */
 function beltLoop(cs: readonly P3[], t: number): THREE.Shape {
@@ -326,80 +220,36 @@ const bearing = (x: number, z: number, y: number, s: 1 | -1, r: number, bore: nu
   paint(stub((r + bore) / 2 + 0.03, 0.05, 'y', x, y + s * 0.075, z, s, 14), '#5a626d'),
 ];
 /** a round standoff between the plates, and the screw through each into its end */
-const standoff = (x: number, z: number, y0: number, y1: number, r = 0.17, screws = true): Geo[] => [
-  paint(bar(r, y1 - y0, 'y', x, (y0 + y1) / 2, z, 10), STEEL),
-  ...(screws ? [screw(x, z, y1 + PLATE_T, 1), screw(x, z, y0 - PLATE_T, -1)] : []),
-];
+const standoff = ([x, z]: P2, y: number, r = 0.1): Geo[] => [paint(bar(r, y * 2, 'y', x, 0, z, 12), STEEL), screw(x, z, y + PLATE_T, 1), screw(x, z, -y - PLATE_T, -1)];
 
-/** a servo, its output at the origin pointing along +z and its case behind it toward -x. The two
- *  bright lines are where the case is split. */
-function servo(): Geo[] {
-  const { l, w, d, out, cx, tab, tabZ } = SERVO;
-  return [
-    paint(rod(0.13, out + 0.02, 'z', 0, 0, -out / 2, 10), STEEL),
-    paint(chamferBoxAt(l, w, 0.34, cx, 0, -out - 0.17, 0.03), BLACK),
-    paint(chamferBoxAt(l, w, d - 0.62, cx, 0, -out - 0.34 - (d - 0.62) / 2, 0.02), '#343a43'),
-    ...([-0.17, -0.62] as const).map((z) => paint(chamferBoxAt(l + 0.02, w + 0.02, 0.03, cx, 0, z - out, 0.005), '#9aa3ae')),
-    paint(chamferBoxAt(l, w, 0.28, cx, 0, -out - d + 0.14, 0.03), BLACK),
-    paint(chamferBoxAt(tab, w - 0.06, 0.1, cx, 0, tabZ, 0.02), BLACK),
-  ];
-}
-/** put local (x, y, z) onto the axes `ex`, `ez` at `o`; the third axis follows */
-function place(parts: Geo[], o: readonly [number, number, number], ex: readonly [number, number, number], ez: readonly [number, number, number]): Geo[] {
-  const X = new THREE.Vector3(...ex).normalize();
-  const Z = new THREE.Vector3(...ez).normalize();
-  const Y = new THREE.Vector3().crossVectors(Z, X);
-  const m = new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(...o);
-  for (const g of parts) g.applyMatrix4(m);
-  return parts;
-}
-
-/** THE FLYWHEEL MOTOR, face at `y`, its body toward -y: a bare 5203, its yellow label, can and
- *  encoder cap */
-function motorBody(x: number, z: number, y: number, L = MOTOR_L): Geo[] {
+/** THE FLYWHEEL MOTOR, `L` long, its face at `y` and its body toward the middle: its yellow label, can and encoder cap */
+function motorBody(x: number, z: number, y: number, L = Math.min(BB_HEAD_MOTOR_L, Math.abs(y) * 2 - 0.1)): Geo[] {
   const seg = 20;
   const R = MOTOR_R;
-  const turn = (pts: P2[], hex: string): Geo => paint(turnedPart(pts, seg).rotateZ(-HALF).translate(x, y, z), hex);
+  // (one of two end to end is a short one: a narrower label and cap)
+  const [b, e] = L > 2 ? [0.95, 0.75] : [0.6, 0.35];
+  const turn = (pts: P2[], hex: string): Geo => paint(turnedPart(pts, seg).rotateZ(y > 0 ? -HALF : HALF).translate(x, y, z), hex);
   return [
     turn([[0, 0], [0, R - 0.04], [0.04, R], [0.2, R]], STEEL),
-    turn([[0.2, R], [0.2, R + 0.01], [0.95, R + 0.01], [0.95, R - 0.03]], LABEL),
-    turn([[0.95, R - 0.03], [L - 0.75, R - 0.03]], '#2f353d'),
-    turn([[L - 0.75, R - 0.03], [L - 0.75, R], [L - 0.62, R], [L - 0.62, R - 0.08]], SILVER),
-    turn([[L - 0.62, R - 0.08], [L - 0.05, R - 0.08], [L, R - 0.14], [L, 0]], BLACK),
+    turn([[0.2, R], [0.2, R + 0.01], [b, R + 0.01], [b, R - 0.03]], LABEL),
+    turn([[b, R - 0.03], [L - e, R - 0.03]], '#2f353d'),
+    turn([[L - e, R - 0.03], [L - e, R], [L - e + 0.13, R], [L - e + 0.13, R - 0.08]], SILVER),
+    turn([[L - e + 0.13, R - 0.08], [L - 0.05, R - 0.08], [L, R - 0.14], [L, 0]], BLACK),
   ];
 }
-/** a flanged pulley on a shaft: the belt's seat, two flanges, and a hub with its set screw */
+/** a flanged pulley on a shaft: the belt's seat, two flanges and a hub */
 function pulley(x: number, z: number, y: number, r: number): Geo[] {
   return [
-    ...([-1, 1] as const).map((s) => paint(rod(r + 0.15, 0.05, 'y', x, y + s * 0.18, z, 18), SILVER)),
-    paint(stub(0.27, 0.2, 'y', x, y + 0.3, z, 1, 12), SILVER),
-    paint(stub(0.06, 0.08, 'z', x, y + 0.31, z + 0.27, 1, 5), DARK),
+    ...([-1, 1] as const).map((s) => paint(rod(r + 0.1, 0.04, 'y', x, y + s * 0.14, z, 20), SILVER)),
+    paint(stub(0.24, 0.06, 'y', x, y + 0.19, z, 1, 14), STEEL),
   ];
-}
-
-// ── gears that turn with what they drive ─────────────────────────────────────────────────────
-
-/** THE PINION'S ANGLE that keeps `n` teeth in mesh with a gear of `N` at angle `a`, the pinion
- *  standing at `phi` from the gear's centre. Both have a tooth centred on their own angle 0. */
-const meshAngle = (a: number, phi: number, N: number, n: number): number => phi + Math.PI + (Math.PI - (a - phi) * N) / n;
-
-/** a node that turns itself from another node's pose whenever its matrix is composed, so nothing in
- *  `sync` has to know it exists */
-function geared(name: string, pose: (n: THREE.Object3D) => void): THREE.Group {
-  const g = new THREE.Group();
-  g.name = name;
-  g.updateMatrix = function (this: THREE.Group) {
-    pose(this);
-    THREE.Object3D.prototype.updateMatrix.call(this);
-  };
-  return g;
 }
 
 // ── the head ─────────────────────────────────────────────────────────────────────────────────
 
 const f = (v: number): string => v.toFixed(3);
 /** what `renderRobots.ts` built that this replaces. The nodes and `bb-turret-exit` stay. */
-const PLAIN = /^bb-(defl-(rib|plate|chute)|turret-(plate|side-plate|flywheel|flywheel-hub|brace|throat|motor|shaft|belt|hood|hood-cheek|guide)|shot-(arm|guide|hub|link)|fixed-riser)$/;
+const PLAIN = /^bb-(defl-(rib|plate|pin)|turret-(ring|plate|side-plate|flywheel|brace|throat|motor|shaft|belt|hood|hood-cheek|hood-leaf|guide)|shot-(arm|guide|hub)|fixed-riser)$/;
 
 /** DRESS ONE SHOOTER: `group` is a `bb-turret` or a `bb-fixed-shooter`. Returns the wheels that turn. */
 export function dressShooter(group: THREE.Object3D, spec: RobotSpec, which: 0 | 1): ShotWheel[] {
@@ -417,11 +267,10 @@ export function dressShooter(group: THREE.Object3D, spec: RobotSpec, which: 0 | 
   });
   for (const o of old) o.removeFromParent();
 
-  const ring = turretRadius(spec);
-  const { lo, hi } = bbHoodTravel(spec);
+  const travel = bbDrawnHood(spec);
   const motors = bbShooterMotors(spec);
-  const L = layout(bbHead(which), ring, shot, motors, lo, hi);
-  const at = `${which}|${f(ring)}|${shot}|${motors}${shot === 'flat' ? `|${f(lo)}|${f(hi)}` : ''}`;
+  const L = layout(bbHead(which), headLay(bbHead(which), motors, shot, turretRadius(spec)), shot);
+  const at = `${which}|${f(L.disc)}|${shot}|${motors}|${f(travel.lo)}|${f(travel.hi)}`;
   const add: Add = (to, name, key, parts, mat, family, shadow = true) => {
     const mesh = new THREE.Mesh(framePart(`shooter:${key}`, parts), mat);
     mesh.name = name;
@@ -431,13 +280,21 @@ export function dressShooter(group: THREE.Object3D, spec: RobotSpec, which: 0 | 
     return mesh;
   };
 
-  if (!turreted) add(group, 'bb-fixed-riser', `stand|${at}`, () => standParts(L), metal(), 'alu').rotation.z = head.rotation.z;
+  if (!turreted) {
+    // (the stand is no longer than the deck under it)
+    const { u0, u1 } = spec.imported ? { u0: -Infinity, u1: Infinity } : bbFixedPlinth(spec, bbShooterEdgeOf({ shooterMount: bbLauncherOf(spec, 0).mount }));
+    add(group, 'bb-fixed-riser', `stand|${at}|${f(u0)}|${f(u1)}`, () => standParts(L, u0, u1), metal(), 'alu').rotation.z = head.rotation.z;
+  } else {
+    // the bearing's outer race, bolted to the deck, and the table's own standing a groove in from its edge
+    const ring = [bbBore(which, turretRadius(spec)), turretRadius(spec)];
+    add(group, 'bb-turret-ring', `ring|${ring.map(f).join()}`, () => [brokenRing(ring[0], ring[1], BB_TURRET_RING_H * 0.55, 0.04, 60), brokenRing(ring[0], ring[1] - 0.16, BB_TURRET_RING_H, 0.001, 60)], solidMat('#c3c9d0', 0.35, 0.65), 'alu');
+  }
   if (shot === 'deflector') {
-    dressDeflector(head, bbHead(which), `defl|${which}`, add, printed);
+    dressDeflector(head, bbHead(which), `defl|${which}`, add);
     return [];
   }
   add(head, 'bb-turret-plate', `plate|${turreted ? 'turn' : 'fixed'}|${at}`, () => tableParts(L, turreted), metal(), 'alu');
-  L.motors.forEach(([x, z], i) => shot !== 'topspin' && add(axle, 'bb-turret-motor', `motor|${i}|${at}`, () => motorBody(x, z, L.yOut - PLATE_T), metal(), 'dark'));
+  L.motors.forEach(([x, z], i) => shot !== 'topspin' && add(axle, 'bb-turret-motor', `motor|${i}|${at}`, () => motorBody(x, z, L.yIn), metal(), 'dark'));
 
   const wheels: ShotWheel[] = [];
   if (shot === 'topspin') dressTopspin(axle, pitch, L, at, add, printed, wheels);
@@ -467,12 +324,13 @@ function mirrorY(g: Geo): void {
   }
 }
 
-/** THE TURNTABLE (round, bolted to the ring gear) or the fixed shooter's bench, and the four angle
+/** THE TURNTABLE (`bbTable`, bolted to the bearing) or the fixed shooter's bench, and the four angle
  *  brackets the side plates stand in. Head frame. */
 function tableParts(L: Lay, round: boolean): Geo[] {
   const { H } = L;
   const x0 = -(L.guide0 - H.axleX);
-  const x1 = Math.min(L.slot, L.disc - 0.8);
+  // (as far forward as the element reaches; a small table keeps half an inch of rim)
+  const x1 = Math.min(L.reach, L.disc - 0.5);
   const hw = H.elemR + 0.12;
   const s = new THREE.Shape();
   const bolts: P2[] = [];
@@ -481,8 +339,8 @@ function tableParts(L: Lay, round: boolean): Geo[] {
   const bx = (b1 - b0) / 2;
   const by = L.yOut + 0.55;
   if (round) {
-    s.absarc(0, 0, L.disc, 0, Math.PI * 2, false);
-    for (let i = 0; i < 12; i++) if (i % 3) bolts.push([(L.disc - 0.2) * Math.cos((i * Math.PI) / 6), (L.disc - 0.2) * Math.sin((i * Math.PI) / 6)]);
+    path(s, bbTable(H, L, 56), 0);
+    for (let i = 0; i < 12; i++) if (i % 3) bolts.push([(L.disc - 0.16) * Math.cos((i * Math.PI) / 6), (L.disc - 0.16) * Math.sin((i * Math.PI) / 6)]);
     // the front, under the flywheel, is windowed between the bolts
     const [xw, r1] = [x1 + 0.24, L.disc - 0.4];
     if (r1 - xw > 0.4) for (const k of [1, -1]) {
@@ -495,32 +353,34 @@ function tableParts(L: Lay, round: boolean): Geo[] {
     for (const x of [cx - bx + 0.25, cx + bx - 0.25]) for (const y of [-1, 1]) bolts.push([x, y * (by - 0.2)]);
   }
   s.holes.push(path(new THREE.Path(), [[x0, -hw], [x1, -hw], [x1, hw], [x0, hw]], round ? 0.75 : 0.3, true, 4));
+  // (a bracket's flange stands on the round of the table: narrower on a small one, and none where it has no room)
+  const fl = round ? Math.min(0.42, Math.sqrt(L.disc ** 2 - 0.72) - L.yOut) : 0.42;
+  const rim = round ? Math.sqrt(L.disc ** 2 - (L.yOut + fl) ** 2) : 99;
   const zb = BB_TURRET_RING_H;
   const zt = BB_TURRET_PLATE_TOP_Z - BB_DECK_Z;
-  const p = [paint(noFloor(plateExtrude(s, zt - zb, 0.03, round ? 14 : 4)).translate(0, 0, zb), '#8b949f')];
+  const p = [paint(noFloor(plateExtrude(s, zt - zb, 0.03, round ? 44 : 4)).translate(0, 0, zb), '#8b949f')];
   for (const [x, y] of bolts) p.push(paint(stub(0.11, 0.08, 'z', x, y, zt + 0.04, 1, 6), DARK));
-  for (const sy of [1, -1] as const)
-    for (const x of L.foot1 - L.foot0 > 1.8 ? [L.foot0 + 0.46, L.foot1 - 0.46] : [(L.foot0 + L.foot1) / 2]) {
-      const X = x + H.axleX;
-      const l = path(new THREE.Shape(), [[0, 0], [0.42, 0], [0.42, 0.09], [0.09, 0.09], [0.09, 0.36], [0, 0.36]], 0);
+  if (fl > 0.2) for (const sy of [1, -1] as const)
+    for (const X of [Math.max(L.foot[1] + 0.5 + H.axleX, 0.45 - rim), Math.min(L.foot[0] - 0.55 + H.axleX, rim - 0.45)]) {
+      const l = path(new THREE.Shape(), [[0, 0], [fl, 0], [fl, 0.09], [0.09, 0.09], [0.09, 0.36], [0, 0.36]], 0);
       // its section in (y, z), run along x
       const g = new THREE.ExtrudeGeometry(l, { depth: 0.8, bevelEnabled: false }).applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0))).translate(X - 0.4, L.yOut, zt);
       if (sy < 0) mirrorY(g);
       p.push(paint(g, SILVER));
-      for (const dx of [-0.22, 0.22]) p.push(paint(stub(0.09, 0.07, 'z', X + dx, sy * (L.yOut + 0.27), zt + 0.125, 1, 6), DARK));
+      for (const dx of [-0.22, 0.22]) p.push(paint(stub(0.09, 0.07, 'z', X + dx, sy * (L.yOut + fl * 0.64), zt + 0.125, 1, 6), DARK));
     }
   return p;
 }
 
 /** a fixed shooter's bench, fore and aft: under the side plates' feet and the feed guide's */
-const bench = (L: Lay): [number, number] => [Math.min(L.foot0 + L.H.axleX - 0.25, L.H.axleX - L.guide0 - 0.7), L.foot1 + L.H.axleX + 0.25];
+const bench = (L: Lay): [number, number] => [L.foot[1] + L.H.axleX - 0.25, L.foot[0] + L.H.axleX + 0.25];
 
 /** what a FIXED shooter stands on where a turret has its ring: two channels bolted to the deck, holed
  *  as the kit's channel is */
-function standParts(L: Lay): Geo[] {
-  const [b0, b1] = bench(L);
+function standParts(L: Lay, u0: number, u1: number): Geo[] {
+  const [b0, b1] = [Math.max(bench(L)[0] - 0.2, u0), Math.min(bench(L)[1] + 0.2, u1)];
   const cx = (b0 + b1) / 2;
-  const len = b1 - b0 + 0.4;
+  const len = b1 - b0;
   const h = BB_TURRET_RING_H;
   const p: Geo[] = [];
   const web = path(new THREE.Shape(), [[-len / 2, 0], [len / 2, 0], [len / 2, h], [-len / 2, h]], 0.02);
@@ -533,48 +393,6 @@ function standParts(L: Lay): Geo[] {
     for (const x of [-1, 1]) p.push(paint(rod(0.12, 0.09, 'z', cx + x * (len / 2 - 0.3), y + s * 0.32, 0.135, 8), DARK));
   }
   return p;
-}
-
-/** a servo outside the plain plate, its output toward the plate at `c`, lying along `dir`, on a
- *  pocketed bracket that stands off the plate on three posts */
-function sideServo(L: Lay, c: P2, dir: P2): Geo[] {
-  const y = -(L.yOut + 0.17);
-  const p = place(servo(), [c[0], y, c[1]], [-dir[0], 0, -dir[1]], [0, 1, 0]);
-  const k = dir[0] > 0 ? 1 : -1;
-  const up: P2 = [-dir[1] * k, dir[0] * k];
-  const q = (a: number, b: number): P2 => [c[0] + dir[0] * a + up[0] * b, c[1] + dir[1] * a + up[1] * b];
-  // the case drops through the bracket and its tabs screw down on it
-  const y1 = y + SERVO.tabZ + 0.1;
-  const s = path(new THREE.Shape(), hull([[...q(1.56, 0.24), 0.17], [...q(1.56, -0.24), 0.17], [...q(0.02, 0.73), 0.17], [...q(-0.62, 0.2), 0.16], [...q(-0.62, -0.2), 0.16], [...q(0.1, -0.42), 0.1]], 12));
-  s.holes.push(path(new THREE.Path(), [q(1.17, -0.39), q(1.17, 0.39), q(-0.4, 0.39), q(-0.4, -0.39)].sort((a, b) => Math.atan2(a[1] - q(0.4, 0)[1], a[0] - q(0.4, 0)[0]) - Math.atan2(b[1] - q(0.4, 0)[1], b[0] - q(0.4, 0)[0])), 0.03, true));
-  p.push(paint(slab(s, 0.1, y1 - 0.05, 0.015, 3), SILVER));
-  for (const [a, b] of [[1.56, 0.24], [1.56, -0.24], [0.02, 0.77]]) {
-    const [x, z] = q(a, b);
-    p.push(paint(bar(0.1, -y1 - L.yOut, 'y', x, (y1 - L.yOut) / 2, z, 8), SILVER));
-    p.push(screw(x, z, y1 - 0.1, -1, 0.09));
-  }
-  for (const a of [1.36, -0.6]) p.push(screw(...q(a, 0), y1 - 0.11, -1, 0.08));
-  return p;
-}
-
-/** a pinion outside the plain plate, in mesh with a gear of `N` teeth about `o` whose angle is `angle()` */
-function sidePinion(parent: THREE.Object3D, L: Lay, c: P2, phi: number, N: number, n: number, r: number, angle: () => number, add: Add): void {
-  const node = geared('bb-kit:hood-pinion', (g) => {
-    g.rotation.y = -meshAngle(angle(), phi, N, n);
-  });
-  node.position.set(c[0], 0, c[1]);
-  const y = -(L.yOut + 0.16);
-  add(node, 'bb-kit:hood-pinion-gear', `hoodPinion|${n}|${f(y)}`, () => [
-    paint(spur(r, n, 0.18).translate(0, 0, -0.09).rotateX(HALF).translate(0, y, 0), STEEL),
-    paint(rod(0.13, 0.1, 'y', 0, y - 0.1, 0, 10), DARK),
-  ], metal(), 'steel', false);
-  parent.add(node);
-}
-
-/** the sector gear whose teeth reach every angle its pinion meets, `lo..hi` in its own frame */
-function sectorParts(y: number, lo: number, hi: number, t = 0.14): Geo[] {
-  const step = (Math.PI * 2) / SECTOR_N;
-  return [spur(SECTOR_R, SECTOR_N, t, { i0: Math.floor(lo / step) - 1, i1: Math.ceil(hi / step) + 1, hub: 0.62 }).translate(0, 0, -t / 2).rotateX(HALF).translate(0, y, 0)];
 }
 
 /** THE FLYWHEEL'S TYRE: smooth, crowned, open where its hubs are */
@@ -598,14 +416,7 @@ function hub(r: number, y: number, s: 1 | -1): Geo[] {
   for (let i = 0; i < 6; i++) p.push(paint(stub(0.075, 0.05, 'y', Math.cos(((i + 0.5) * Math.PI) / 3) * r * 0.78, y + s * 0.075, Math.sin(((i + 0.5) * Math.PI) / 3) * r * 0.78, s, 5), DARK));
   return p;
 }
-/** a steel flywheel weight: a holed ring `t` thick, bolted to the hub */
-function weight(r: number, y: number, t: number): Geo {
-  const d = path(new THREE.Shape(), hull([[0, 0, r]], 26));
-  for (let i = 0; i < 6; i++) d.holes.push(ngon(Math.cos(((i + 0.5) * Math.PI) / 3) * r * 0.72, Math.sin(((i + 0.5) * Math.PI) / 3) * r * 0.72, r * 0.14, 6));
-  return paint(slab(d, t, y, 0), '#8a939e');
-}
-
-/** THE FLYWHEEL, on its own node so it can turn: rubber, or a wide taped drum between steel flanges */
+/** THE FLYWHEEL, on its own node so it can turn: rubber, or a wide taped drum between two flanges */
 function flywheel(parent: THREE.Object3D, at: P2, w: number, drum: boolean, way: 1 | -1, add: Add, wheels: ShotWheel[], R = BB_FLYWHEEL_R): void {
   const node = new THREE.Group();
   node.name = 'bb-kit:wheel';
@@ -615,19 +426,9 @@ function flywheel(parent: THREE.Object3D, at: P2, w: number, drum: boolean, way:
   const key = `${f(R)}|${f(w)}|${drum}`;
   add(node, 'bb-turret-flywheel', `tyre|${key}`, () => [drum ? knurl(R, w, 48, 0.035) : tyre(R, w)], solidMat(RUBBER, drum ? 0.85 : 0.7, 0), 'rubber');
   add(node, 'bb-turret-flywheel-hub', `hub|${key}`, () => {
-    if (drum) return [weight(R - 0.03, w / 2 + 0.1, 0.2), weight(R - 0.03, -w / 2 - 0.1, 0.2), ...([1, -1] as const).map((s) => paint(stub(0.36, 0.16, 'y', 0, s * (w / 2 + 0.28), 0, s, 14), STEEL))];
+    if (drum) return ([1, -1] as const).flatMap((s) => hub(R - 0.05, s * (w / 2 + 0.05), s));
     return [...hub(R * 0.72, w / 2 - 0.02, 1), ...hub(R * 0.72, -w / 2 + 0.02, -1)];
   }, metal(), 'steel');
-}
-
-/** a sheet painted by which way it faces: its two flat sides, and its cut edges */
-function edged(g: Geo, face: string, edge: string): Geo {
-  paint(g, face);
-  const lit = new THREE.Color(edge);
-  const n = g.getAttribute('normal');
-  const c = g.getAttribute('color') as THREE.BufferAttribute;
-  for (let i = 0; i < n.count; i++) if (Math.abs(n.getY(i)) < 0.95) c.setXYZ(i, lit.r, lit.g, lit.b);
-  return g;
 }
 
 /** a side plate: an outline, its pockets and its round holes */
@@ -640,185 +441,101 @@ function plateShape(out: readonly (P2 | P3)[], pockets: readonly P2[][], round: 
 const polarOf = (r: number, th: number): P2 => [r * Math.cos(th), r * Math.sin(th)];
 const area = (P: readonly P2[]): number => Math.abs(P.reduce((s, a, i) => s + a[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * a[1], 0)) / 2;
 
+/** an outline inset by `web`, and clear of the round bosses: what of a pocket is left inside it */
+function inside(p: readonly P2[], out: readonly P2[], web: number, bosses: readonly P3[]): P2[] {
+  let q: P2[] = [...p];
+  out.forEach((a, i) => {
+    const b = out[(i + 1) % out.length];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 1e-6) return;
+    const n: P2 = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    q = cut(q, n[0], n[1], n[0] * a[0] + n[1] * a[1] + web);
+  });
+  return q.length > 2 ? pocket(q, q.map(() => 0), bosses) : [];
+}
+
+/** how far out from the shaft an outline is at `th` */
+function reachOf(out: readonly P2[], th: number): number {
+  const [c, s] = [Math.cos(th), Math.sin(th)];
+  let far = 0;
+  out.forEach((a, i) => {
+    const b = out[(i + 1) % out.length];
+    const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+    const d = c * dz - s * dx;
+    if (Math.abs(d) < 1e-9) return;
+    const t = (a[0] * dz - a[1] * dx) / d;
+    const u = (a[0] * s - a[1] * c) / d;
+    if (u >= 0 && u <= 1 && t > far) far = t;
+  });
+  return far;
+}
+/** THE ONE RIB LANGUAGE OF EVERY PLATE ON A HEAD: straight ribs from the shaft to the rim at `deg`, tied half way out by a
+ *  zigzag, so every pocket is a triangle. ⚠️ No pocket may follow the hood's arc: it reads as a slot the hood runs in,
+ *  and there is none (owner, 2026-09-21). */
+function truss(out: readonly P2[], deg: readonly number[], bosses: readonly P3[], mid = 0.55, rib = 0.2, rim = 0.2): P2[][] {
+  const P = deg.map((d): P2 => polarOf(reachOf(out, (d * Math.PI) / 180), (d * Math.PI) / 180));
+  const M = P.map(([x, z]): P2 => [x * mid, z * mid]);
+  const w = [rib / 2, rib / 2, rib / 2];
+  return P.slice(1).flatMap((b, i) => [
+    [[0, 0], M[i], M[i + 1]] as P2[],
+    // (the zigzag turns about at every rib)
+    ...(i % 2 ? [[M[i], P[i], b], [M[i], b, M[i + 1]]] as P2[][] : [[M[i], P[i], M[i + 1]], [P[i], b, M[i + 1]]] as P2[][]),
+  ]).map((t) => inside(pocket(t, w, []), out, rim, bosses));
+}
+
+/** THE SIDE PLATE OF A HEAD WHOSE WHEEL IS LOW IN FRONT: Low's outline in one piece, its weight taken out as a truss */
+function wheelPlate(L: Lay, plain: boolean): THREE.Shape {
+  const { motors } = L;
+  const out = bbHeadPlate(L.H, L, 24);
+  const back = (Math.atan2(motors[motors.length - 1][1], motors[motors.length - 1][0]) * 180) / Math.PI;
+  const top = (back + 360) % 360;
+  return plateShape(out, truss(out, [84, 116, (116 + top) / 2, top, 208, 252], [[0, 0, 0.74], ...motors.map((q): P3 => [q[0], q[1], MOTOR_R + 0.12])]), [
+    // the plain plate is open behind each motor, which shows its cap
+    ...(plain ? motors.map((q) => ngon(q[0], q[1], 0.5, 18)) : []),
+  ], 0.12);
+}
+
 /** THE HEADS WHOSE WHEEL IS LOW IN FRONT: backspin (the standard one) and no spin */
 function dressWheelHead(axle: THREE.Object3D, pitch: THREE.Object3D, L: Lay, at: string, shot: 'backspin' | 'flat', add: Add, printed: THREE.Material, wheels: ShotWheel[]): void {
-  const { H, motors, z0, foot0: F0, foot1: F1 } = L;
-  const [M, M2] = motors;
-  const yIn = L.yOut - PLATE_T;
-  const yMid = L.yOut - PLATE_T / 2;
-  // a motor runs out through the plain plate where the head is narrower than it is long
-  const eye = yIn * 2 < MOTOR_L ? motors.map((q) => ngon(q[0], q[1], MOTOR_R + 0.07, 18)) : [];
-  const boss: P3 = [0, 0, 0.72];
-  const mbs = motors.map((q): P3 => [q[0], q[1], MOTOR_R + 0.2]);
-  const g: P2 = [(F0 + F1) / 2 + 0.15, z0 - 0.02];
-  const front: P3[] = [[F1, z0, 0.04], [F1 + 0.5, z0 + 0.55, 0.9], [0.92, -0.5, 0.7], [0.82, 0.72, 0.8]];
-  // the second motor's lobe, down the back of either plate
-  const lobe: P3[] = M2 ? [[M2[0] - 0.94, M2[1] + 0.4, 0.8], [M2[0] - 0.84, M2[1] - 0.92, 0.8]] : [];
-  const plate = (side: 1 | -1): Geo[] => {
-    const through = side < 0 ? eye : [];
-    if (shot === 'flat') {
-      // an arch over the element from the wheel back to the motors, on spokes, slotted for the rollers' shafts over
-      // the hood's own travel
-      const { R, t0, t1 } = rollerSlot(L);
-      const w = 0.215;
-      const slot = new THREE.Path();
-      slot.absarc(0, 0, R + w, t1, t0, true);
-      slot.absarc(R * Math.cos(t0), R * Math.sin(t0), w, t0, t0 - Math.PI, true);
-      slot.absarc(0, 0, R - w, t0, t1, false);
-      slot.absarc(R * Math.cos(t1), R * Math.sin(t1), w, t1 + Math.PI, t1, true);
-      slot.closePath();
-      const tip = Math.min(t0, 2.4);
-      const a = (th: number, r: number, k: number): P3 => [...polarOf(r, th), k];
-      const n = Math.max(2, Math.round((3.42 - tip) / 0.4));
-      return [edged(slab(plateShape(
-        [
-          ...front, [0.05, 1.4, 1.2], a(tip - 0.17, R - 0.9, 1.2), a(tip - 0.1, R + 0.47, 0.5), a(tip + 0.06, R + 0.5, 1),
-          [M[0] + 0.85, M[1] + 1.35, 0.8], [M[0] - 0.6, M[1] + 1.2, 1], ...(M2 ? [[M[0] - 1.02, M[1] - 0.5, 2] as const, ...lobe] : [[M[0] - 0.98, M[1] - 0.75, 1], [-H.hoodR - 0.95, 0.1, 1.2]] as const),
-          [-H.hoodR - 1.05, z0 + 0.7, 0.5], [-H.hoodR - 0.85, z0 + 0.1, 0.4], [F0, z0, 0.04],
-        ],
-        [
-          ...fan(0.86, R - 0.42, Array.from({ length: n + 1 }, (_, i) => tip + ((3.42 - tip) * i) / n), 0.17),
-          pocket([[0, 0], [-R + 0.35, z0], [F1 + 0.2, z0]], [0.17, 0.32, 0.2], [boss]),
-        ],
-        [slot, ...through],
-        0.14,
-      ), PLATE_T, 0, 0, 10), CARBON, '#8a94a1')];
-    }
-    const m = Math.hypot(M[0], M[1]);
-    const c = along(m * 0.63, 0.15);
-    const heel: P2 = [F0 - 0.35, -0.55];
-    const window = (p: number, q: number): P2[] => [along(p, -0.4), along(q, -0.4), along(q, 0.1), along(p, 0.1)];
-    const far = m - 1.1;
-    return [slab(plateShape(
-      [
-        ...front, [-1.0, 1.05, 1.8], [...along(m * 0.62, -0.82), 2], [...along(m - 0.35, -1.2), 0.9], [...along(m + 1.0, -0.75), 0.9],
-        ...(M2 ? [[...along(m + 0.82, 0.75), 2] as const, ...lobe, [F0 - 0.72, z0 + 0.35, 0.5] as const] : [[...along(m + 0.75, 0.95), 1.2], [F0 - 0.72, 0.35, 1.8], [F0 - 0.62, z0 + 0.65, 0.9]] as const), [F0, z0, 0.04],
-      ],
-      [
-        pocket([[0, 0], c, [-1.75, -0.62]], [0.42, 0.09, 0.09], [boss]),
-        pocket([[0, 0], [-1.75, -0.62], g, [F1 + 0.2, z0]], [0.09, 0.1, 0.42, 0.2], [boss]),
-        pocket([c, heel, g, [-1.75, -0.62]], [0.09, 0.2, 0.12, 0.09], mbs.slice(1)),
-        pocket([c, [M[0] + 0.45, M[1] - 0.3], heel], [0.42, 0.14, 0.09], mbs),
-        ...(M2 ? [] : [pocket([g, heel, [F0, z0]], [0.1, 0.24, 0.42], [])]),
-        ...(side > 0 ? [window(0.92, (0.9 + far) / 2 - 0.09), window((0.9 + far) / 2 + 0.09, far)] : []),
-      ],
-      through,
-    ), PLATE_T, 0)];
-  };
-  const skin = shot === 'flat' ? kitMat('carbon', { vertexColors: true, roughness: 0.38, metalness: 0.3 }) : solidMat(PLATE, 0.32, 0.5);
-  for (const s of [1, -1] as const) add(axle, 'bb-turret-side-plate', `side|${s}|${at}`, () => plate(s), skin, shot === 'flat' ? 'poly' : 'alu').position.y = s * yMid;
+  const { H, motors, yIn, yOut } = L;
+  for (const s of [1, -1] as const) add(axle, 'bb-turret-side-plate', `side|${s}|${at}`, () => [slab(wheelPlate(L, s < 0), PLATE_T, 0)], solidMat(PLATE, 0.32, 0.5), 'alu').position.y = s * (yIn + PLATE_T / 2);
 
-  const w = shot === 'flat' ? L.armY0 * 2 - 0.5 : H.elemR;
-  flywheel(axle, [0, 0], w, shot === 'flat', 1, add, wheels);
-  const ra = 0.6;
-  const rb = 0.48;
+  flywheel(axle, [0, 0], shot === 'flat' ? H.elemR * 1.4 : H.elemR, shot === 'flat', 1, add, wheels);
   add(axle, 'bb-turret-shaft', `metal|${at}`, () => {
     const yb = L.beltY;
-    const tube = -(L.yOut + 0.32);
-    const p: Geo[] = [
-      paint(rod(0.16, yb + 0.52 - tube, 'y', 0, (yb + 0.52 + tube) / 2, 0, 12), STEEL),
-      ...bearing(0, 0, L.yOut, 1, 0.46, 0.2),
-      ...bearing(0, 0, -L.yOut, -1, shot === 'backspin' ? 0.74 : 0.46, shot === 'backspin' ? 0.5 : 0.2),
-      ...pulley(0, 0, yb, ra),
-      ...standoff(Math.max(F1 - 0.16, H.elemR - H.axleX + 0.24), z0 + 0.26, -yIn, yIn, 0.16),
+    return [
+      paint(rod(0.16, yb + yOut + 0.42, 'y', 0, (yb - yOut + 0.12) / 2, 0, 12), STEEL),
+      ...bearing(0, 0, yOut, 1, 0.42, 0.2),
+      ...bearing(0, 0, -yOut, -1, 0.42, 0.2),
+      ...pulley(0, 0, yb, PULLEY_WHEEL),
+      ...L.ties.flatMap((q) => standoff(q, yIn)),
+      ...motors.flatMap(([x, z]) => [
+        ...pulley(x, z, yb, PULLEY_MOTOR),
+        ...Array.from({ length: 4 }, (_, i) => screw(x + Math.cos((i + 0.5) * HALF) * 0.6, z + Math.sin((i + 0.5) * HALF) * 0.6, yOut, 1, 0.08)),
+      ]),
     ];
-    for (const q of motors) {
-      p.push(...pulley(q[0], q[1], yb, rb), paint(stub(0.12, yb + 0.42 - yIn, 'y', q[0], (yb + 0.42 + yIn) / 2, q[1], 1, 8), STEEL));
-      for (let i = 0; i < 4; i++) p.push(screw(q[0] + Math.cos((i + 0.5) * HALF) * 0.63, q[1] + Math.sin((i + 0.5) * HALF) * 0.63, L.yOut, 1, 0.08));
-    }
-    // a steel weight beside the wheel, on the plain side
-    if (shot !== 'flat') p.push(weight(1.12, -w / 2 - 0.36, 0.2));
-    // ties across the back, clear of everything that swings
-    if (shot === 'backspin') p.push(...standoff(...along(H.hoodR + 2.18, -0.35), -yIn, yIn), ...standoff(...(M2 ? [F0 - 0.36, z0 + 0.4] as const : [F0 - 0.28, -0.72] as const), -yIn, yIn));
-    else p.push(...standoff(M[0] + 0.5, M[1] + 1.06, -yIn, yIn, 0.15), ...standoff(-H.hoodR - 0.7, z0 + 0.42, -yIn, yIn, 0.15));
-    return p;
   }, metal(), 'steel');
-  add(axle, 'bb-turret-belt', `belt|${at}`, () => [slab(beltLoop([[0, 0, ra], ...motors.map((q): P3 => [q[0], q[1], rb])], 0.09), 0.28, L.beltY, 0, 1)], solidMat('#1c1f24', 0.7, 0), 'belt');
+  add(axle, 'bb-turret-belt', `belt|${at}`, () => [slab(beltLoop([[0, 0, PULLEY_WHEEL], ...motors.map((q): P3 => [q[0], q[1], PULLEY_MOTOR])], 0.09), 0.24, L.beltY, 0, 1)], solidMat('#1c1f24', 0.7, 0), 'belt');
 
   if (shot === 'flat') {
     dressNoSpin(axle, pitch, L, at, add, printed, wheels);
     return;
   }
-  // the feed guide: a smooth printed wall the element slides up behind the wheel
-  add(axle, 'bb-turret-throat', `guide|${at}`, () => guideParts(L), printed, 'nylon');
-  const ys = -(L.yOut + 0.16);
-  const pin: P2 = [ARM[0] * HOOD_CENTRE, ARM[1] * HOOD_CENTRE];
-  add(axle, 'bb-kit:head', `head|${at}`, () => sideServo(L, pin, ARM), mixMat(), 'nylon');
-  // THE HOOD: one bent sheet between two arms, held to them by the rods behind it
-  add(pitch, 'bb-turret-hood', `hood|${at}`, () => [sheet(H, HALF, HALF + BB_HOOD_TAIL.at, L.tail, L.armY1 - 0.03, 6, LIP)], smoke(), 'poly', false);
-  add(pitch, 'bb-turret-hood-cheek', `hoodArm|${at}`, () => {
-    const p: Geo[] = [];
-    for (const s of [1, -1] as const) p.push(paint(slab(hoodArm(H.hoodR, L.tail), L.armY1 - L.armY0, (s * (L.armY0 + L.armY1)) / 2, 0), SILVER));
-    for (const th of TIES) {
-      const [x, z] = polarOf(H.hoodR + TIE_R, th);
-      p.push(paint(bar(0.075, L.armY0 * 2, 'y', x, 0, z, 10), STEEL));
-      for (const s of [1, -1] as const) p.push(paint(stub(0.09, 0.04, 'y', x, s * (L.armY1 + 0.015), z, s, 6), DARK));
-    }
-    // the tube the arms turn on, out through the plain plate to the sector gear
-    p.push(paint(stub(0.46, L.yOut + 0.3 - L.armY0, 'y', 0, -(L.yOut + 0.3 + L.armY0) / 2, 0, -1, 20), STEEL));
-    p.push(paint(rod(0.44, 0.16, 'y', 0, L.armY0 - 0.08, 0, 20), STEEL));
-    for (let i = 0; i < 4; i++) p.push(paint(stub(0.07, 0.05, 'y', Math.cos((i + 0.5) * HALF) * 0.54, ys - 0.095, Math.sin((i + 0.5) * HALF) * 0.54, -1, 6), DARK));
-    return p;
-  }, metal(), 'alu');
-  add(pitch, 'bb-kit:hood-sector', `sector|${at}`, () => sectorParts(ys, ARM_TH - PITCH_MAX, ARM_TH), printed, 'nylon', false);
-  sidePinion(axle, L, pin, ARM_TH, SECTOR_N, HOOD_PIN_N, HOOD_PIN_R, () => -pitch.rotation.y, add);
+  add(axle, 'bb-turret-guide', `guide|${at}`, () => [
+    across(bbGuide(H, 14), H.elemR * 2 - 0.04),
+    // the screws in its foot
+    ...[-0.6, 0.6].map((y) => stub(0.08, 0.05, 'z', -L.guide0 - 0.27, y * H.elemR, L.z0 + 0.145, 1, 6)),
+  ], printed, 'nylon');
+  // THE HOOD: the sheet, and an arm either side of the element that swings on the wheel's shaft
+  add(pitch, 'bb-turret-hood', `hood|${at}`, () => [across(bbHoodSheet(H, 14), H.elemR * 2)], printed, 'nylon');
+  add(pitch, 'bb-turret-hood-cheek', `cheek|${at}`, () => ([1, -1] as const).map((s) => slab(armShape(bbHoodArm(H, 8)), L.yHood - H.elemR, (s * (L.yHood + H.elemR)) / 2, 0)), printed, 'nylon');
+  if (pitch.userData.leaf) add(pitch.userData.leaf, 'bb-turret-hood-leaf', `leaf|${at}`, () => [across(bbLeaf(H, 14), L.yHood * 2)], printed, 'nylon');
 }
 
-/** a hood arm: a boss on the pivot tube, two spokes and a rim that the sheet and its tie rods are screwed to */
-function hoodArm(hoodR: number, tail: number): THREE.Shape {
-  const half = (tail - HALF) / 2;
-  const mid = HALF + half;
-  const out = hoodR + SHEET_T;
-  const rim = Array.from({ length: 9 }, (_, i): [number, number, number] => [...polarOf(out, HALF + (i / 8) * 2 * half), 0]);
-  const s = path(new THREE.Shape(), hull([[0, 0, 0.62], ...rim, [LIP, out, 0], ...TIES.map((th): [number, number, number] => [...polarOf(hoodR + TIE_R, th), 0.12])]), 0);
-  // two pockets, a cross web between them
-  const u: P2 = [Math.cos(mid), Math.sin(mid)];
-  const at = (a: number, b: number): P2 => [u[0] * a - u[1] * b, u[1] * a + u[0] * b];
-  const wide = (a: number): number => 0.62 + (hoodR * Math.sin(half) - 0.62) * (a / hoodR) - 0.24;
-  for (const [a, b] of [[0.95, 2.1], [2.32, hoodR * Math.cos(half) - 0.14]]) s.holes.push(path(new THREE.Path(), [at(a, wide(a)), at(a, -wide(a)), at(b, -wide(b)), at(b, wide(b))], 0.2, true));
-  return s;
-}
-/** A BENT SHEET whose face is on `hoodR`, from `a0` (straight on past it for `lip`) round to `a1`, `w` wide
- *  each side. From `open` on its middle is cut away in a U (`BB_HOOD_TAIL`), and there it straddles
- *  the element. */
-function sheet(H: BbHeadDims, a0: number, open: number, a1: number, w: number, n: number, lip = 0): Geo {
-  const cutTo = BB_HOOD_TAIL.half * H.elemR;
-  // each station: a point of the face, the way out of it, and half the cut's width
-  const st: { p: P2; u: P2; h: number }[] = [];
-  const add = (a: number, h: number): unknown => st.push({ p: polarOf(H.hoodR, a), u: polarOf(1, a), h });
-  if (lip) st.push({ p: [Math.cos(a0) * H.hoodR + Math.sin(a0) * lip, Math.sin(a0) * H.hoodR - Math.cos(a0) * lip], u: polarOf(1, a0), h: 0 });
-  for (let i = 0; i <= n; i++) add(a0 + ((open - a0) * i) / n, 0);
-  // the U: a quarter circle either side, then straight to the tail
-  const deep = Math.min(cutTo, (a1 - open) * H.hoodR * 0.8);
-  for (let i = 1; i <= 6; i++) add(open + (deep * (1 - Math.cos((i / 6) * HALF))) / H.hoodR, cutTo * Math.sin((i / 6) * HALF));
-  add(a1, cutTo);
-  const pos: number[] = [];
-  const nor: number[] = [];
-  const quad = (q: readonly { s: (typeof st)[number]; y: number; t: number }[], face: 1 | -1 | 0): void => {
-    const V3 = q.map(({ s, y, t }) => new THREE.Vector3(s.p[0] + s.u[0] * t, y, s.p[1] + s.u[1] * t));
-    const flat = V3[1].clone().sub(V3[0]).cross(V3[2].clone().sub(V3[0])).normalize();
-    for (const i of [0, 1, 2, 0, 2, 3]) {
-      pos.push(V3[i].x, V3[i].y, V3[i].z);
-      if (face) nor.push(q[i].s.u[0] * face, 0, q[i].s.u[1] * face);
-      else nor.push(flat.x, flat.y, flat.z);
-    }
-  };
-  for (let i = 0; i + 1 < st.length; i++) for (const s of [1, -1] as const) {
-    const [A, B] = s > 0 ? [st[i], st[i + 1]] : [st[i + 1], st[i]];
-    const [a, b] = [A.h * s, B.h * s];
-    quad([{ s: A, y: a, t: SHEET_T }, { s: A, y: w * s, t: SHEET_T }, { s: B, y: w * s, t: SHEET_T }, { s: B, y: b, t: SHEET_T }], 1);
-    quad([{ s: B, y: b, t: 0 }, { s: B, y: w * s, t: 0 }, { s: A, y: w * s, t: 0 }, { s: A, y: a, t: 0 }], -1);
-    quad([{ s: A, y: w * s, t: SHEET_T }, { s: A, y: w * s, t: 0 }, { s: B, y: w * s, t: 0 }, { s: B, y: w * s, t: SHEET_T }], 0);
-    if (st[i + 1].h) quad([{ s: B, y: b, t: SHEET_T }, { s: B, y: b, t: 0 }, { s: A, y: a, t: 0 }, { s: A, y: a, t: SHEET_T }], 0);
-  }
-  const [F, Z] = [st[0], st[st.length - 1]];
-  quad([{ s: F, y: -w, t: 0 }, { s: F, y: w, t: 0 }, { s: F, y: w, t: SHEET_T }, { s: F, y: -w, t: SHEET_T }], 0);
-  for (const [a, b] of [[Z.h, w], [-w, -Z.h]]) quad([{ s: Z, y: b, t: 0 }, { s: Z, y: a, t: 0 }, { s: Z, y: a, t: SHEET_T }, { s: Z, y: b, t: SHEET_T }], 0);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
-  return g;
+/** an arm on the wheel's shaft, CCW, bored for it and cut out between its ribs */
+function armShape(o: readonly P2[]): THREE.Shape {
+  const deg = o.map((q) => (Math.atan2(q[1], q[0]) * 180) / Math.PI).filter((_, i) => Math.hypot(...o[i]) > 1);
+  return plateShape(o, truss(o, [Math.min(...deg), Math.max(...deg)], [[0, 0, BB_ARM_BOSS]], 0.5, 0.16, 0.15), [ngon(0, 0, 0.18, 14)], 0.1);
 }
 
 /** a printed part of one outline, `w` wide about the middle, its curves shaded smooth */
@@ -841,154 +558,75 @@ function across(o: readonly P2[], w: number): Geo {
   }
   return g;
 }
-/** THE FEED GUIDE: one printed wall straight up behind the feed, then bent on round just behind the hood's
- *  sheet, with a foot on the turntable and two gussets. Everything over the foot is clear of the hood. */
-function guideParts(L: Lay, top = BB_GUIDE_TOP): Geo[] {
-  const { H, guide0: g0 } = L;
-  const face = bbGuideFace(H, g0 - H.hoodR, top, 10);
-  const back = bbGuideFace(H, g0 - H.hoodR + 0.12, top, 10);
-  return [across([...face, ...back.reverse()], H.elemR * 2 - 0.04), ...guideFoot(L, g0 + 0.1)];
-}
-/** a printed wall's foot behind it, from `x` back: a flange, two gussets, and the screws' places */
-function guideFoot({ H, z0 }: Lay, x: number): Geo[] {
-  return [
-    across([[-x, z0], [-x, z0 + 0.12], [-x - 0.5, z0 + 0.12], [-x - 0.5, z0]], H.elemR * 2 - 0.04),
-    ...[-0.6, 0.6].map((y) => slab(path(new THREE.Shape(), [[-x, z0 + 0.1], [-x, z0 + 0.8], [-x - 0.06, z0 + 0.8], [-x - 0.42, z0 + 0.1]]), 0.12, y * H.elemR, 0)),
-    ...[-0.25, 0.25].map((y) => stub(0.09, 0.06, 'z', -x - 0.28, y * H.elemR, z0 + 0.15, 1, 6)),
-  ];
-}
-
-/** a deflector's rib, corners in the head frame: from the table at `z0` up to the plate's hinge */
-function deflectorRib(H: BbHeadDims, z0: number, [x, z]: P2): P3[] {
-  const k = H.elemR / 1.4;
-  return [[-1.45 * k, z0, 0.05], [0.55 * k, z0, 0.05], [0.5 * k, z0 + 0.5, 0.3], [x + 0.32, z + 0.05, 0.3], [x + 0.18, z + 0.3, 0.17], [x - 0.18, z + 0.3, 0.17], [x - 0.32, z + 0.05, 0.3], [-1.45 * k, z0 + 1, 0.4]];
-}
 /**
- * THE DEFLECTOR: a holed table on the bearing, two printed ribs and a chute, and the plate hinged between them,
- * stiffened down its back. The rod that tilts it (`renderShotHeads.ts`) comes up through the table and stays.
- * ⚠️ NOTHING ON IT IS POWERED: the wheel, its motors and the servos are in the body (owner, 2026-12-25).
+ * THE DEFLECTOR: Low's table, rim, uprights and plate, the table holed and the uprights pocketed, a bearing on each
+ * hinge pin. ⚠️ NOTHING ON IT IS POWERED (owner, 2026-12-25) and nothing is on the plate's back.
  */
-function dressDeflector(head: THREE.Object3D, H: BbHeadDims, at: string, add: Add, printed: THREE.Material): void {
+function dressDeflector(head: THREE.Object3D, H: BbHeadDims, at: string, add: Add): void {
   const R = H.elemR;
-  const k = R / 1.4;
   const z0 = BB_TURRET_PLATE_TOP_Z - BB_DECK_Z;
   const h = bbDeflectorHinge(H);
-  const hinge: P2 = [h.x + H.axleX, h.z + BB_TURRET_AXLE_Z - BB_DECK_Z];
-  // the ribs' inner faces and their thickness
-  const yr = R + 0.07;
-  const RIB = 0.18;
+  const [x, z]: P2 = [h.x + H.axleX, h.z + BB_TURRET_AXLE_Z - BB_DECK_Z];
+  const y = R + BB_UPRIGHT.off;
   add(head, 'bb-turret-plate', `table|${at}`, () => {
     const r = R + 1.55;
     const s = new THREE.Shape();
     s.absarc(0, 0, r, 0, Math.PI * 2, false);
-    s.holes.push(ngon(0, 0, R + 0.07, 32));
+    s.holes.push(ngon(0, 0, bbDeflectorRim(H).r, 32));
     const p: Geo[] = [];
     for (let i = 0; i < 8; i++) {
-      const [x, y] = polarOf(r - 0.42, ((i + 0.5) * Math.PI) / 4);
-      // (the ribs' feet and the rod's bush stand between them)
-      if (Math.abs(y) < R + 0.6 && Math.abs(x) > R) s.holes.push(ngon(x, y, 0.24, 12));
+      const q = polarOf(r - 0.42, ((i + 0.5) * Math.PI) / 4);
+      // (the uprights stand between them)
+      if (Math.abs(q[1]) < R + 0.6 && Math.abs(q[0]) > R) s.holes.push(ngon(q[0], q[1], 0.24, 12));
       p.push(paint(stub(0.1, 0.07, 'z', ...polarOf(r - 0.2, (i * Math.PI) / 4), z0 + 0.035, 1, 6), DARK));
     }
     return [paint(plateExtrude(s, 0.25, 0.03, 12).translate(0, 0, z0 - 0.25), '#8b949f'), ...p];
   }, metal(), 'alu');
   add(head, 'bb-defl-rib', `rib|${at}`, () => {
-    const o = deflectorRib(H, z0, hinge);
-    const rib = plateShape(o, [
-      pocket([[o[7][0], o[7][1]], [o[1][0], o[1][1]], [hinge[0] + 0.1, hinge[1] - 0.1]], [0.42, 0.17, 0.17], [[hinge[0], hinge[1], 0.4]]),
+    const o = bbUpright(H, z0, 24);
+    const k = R / 1.4;
+    const legs = inside([[-2.05 * k, z0 + 0.1], [0.35 * k, z0 + 0.1], [x + 0.1, z], [x - 0.1, z]], o, 0.24, [[x, z, 0.5]]);
+    // a web across it, so it is a truss and not a frame
+    const w = z0 + (z - z0) * 0.42;
+    const rib = plateShape(o, [cut(legs, 0, -1, -(w - 0.08)), cut(legs, 0, 1, w + 0.08)],
       // the slot the plate's pin slides in, square to the plate
-    ], [path(new THREE.Path(), hull([-0.1, 0.12].map((d) => [hinge[0] - d * 0.95, hinge[1] + d * 0.3, 0.105] as const), 16), 0, true)], 0.18);
-    return [
-      ...([1, -1] as const).flatMap((s) => [
-        slab(rib, RIB, s * (yr + RIB / 2), 0.015, 2),
-        chamferBoxAt(1.4 * k, 0.24, 0.1, -0.3 * k, s * (yr + RIB + 0.1), z0 + 0.05, 0.02),
-      ]),
-      ...deflectorChute(H, z0, 0.14, 24).map(noFloor),
-    ];
-  }, printed, 'nylon');
-
+      [path(new THREE.Path(), hull([-0.1, 0.12].map((d) => [x - d * 0.95, z + d * 0.3, 0.135] as const), 16), 0, true)], 0.14);
+    return ([1, -1] as const).flatMap((s) => [
+      paint(slab(rib, BB_UPRIGHT.t, s * (y + BB_UPRIGHT.t / 2), 0.015, 2), PLATE),
+      paint(chamferBoxAt(1.7 * k, 0.34, 0.1, -0.85 * k, s * (y + BB_UPRIGHT.t + 0.17), z0 + 0.05, 0.02), SILVER),
+      ...[-1.45, -0.25].map((q) => paint(stub(0.09, 0.07, 'z', q * k, s * (y + BB_UPRIGHT.t + 0.18), z0 + 0.135, 1, 6), DARK)),
+    ]);
+  }, metal(), 'alu');
   const node = head.getObjectByName('bb-deflector')!;
-  add(node, 'bb-defl-plate', `plate|${at}`, () => {
-    const w = R - 0.02;
-    const [a, b] = BB_DEFL_FACE.map((v) => v * k);
-    const s = path(new THREE.Shape(), [[a, -w, 0.02], [b, -w, 0.02], [b, w, 0.02], [a, w, 0.02]]);
-    // its two edges are bent down either side of the element, which is what holds it on the plate
-    const side = path(new THREE.Shape(), [[a, 0.2, 0], [a, 0.02, 0], [a + 0.3, -0.26, 0.2], [b - 0.3, -0.26, 0.2], [b, 0.02, 0], [b, 0.2, 0]]);
-    return [plateExtrude(s, 0.12, 0.015, 2).translate(0, 0, 0.08), ...[1, -1].map((q) => slab(side, 0.08, q * (w - 0.04), 0))];
-  }, solidMat(PLATE, 0.32, 0.5), 'alu');
-  add(node, 'bb-defl-pin', `pins|${at}`, () => [
-    ...([1, -1] as const).flatMap((s) => [paint(rod(0.1, RIB + 0.3, 'y', 0, s * (yr + RIB / 2 - 0.05), 0, 12), STEEL), ...bearing(0, 0, s * (yr + RIB), s, 0.24, 0.1)]),
-  ], metal(), 'steel');
-  add(node, 'bb-defl-stiff', `stiff|${at}`, () => {
-    const p: Geo[] = [];
-    const y = R * 0.62;
-    for (const s of [1, -1] as const) {
-      p.push(slab(path(new THREE.Shape(), [[-2.05 * k, 0.19], [0.85 * k, 0.19], [0.65 * k, 0.4], [-1.8 * k, 0.4]], 0.06), 0.14, s * y, 0));
-      // the ears the hinge pins go into, at the plate's edges behind it
-      p.push(chamferBoxAt(0.5, 0.16, 0.42, 0, s * (R - 0.07), 0.12, 0.05));
-      // the lugs the rod's pin goes through
-      p.push(slab(path(new THREE.Shape(), hull([[BB_ROD_PIN[0] * k, BB_ROD_PIN[1], 0.2], [BB_ROD_PIN[0] * k - 0.4, 0.2, 0], [BB_ROD_PIN[0] * k + 0.4, 0.2, 0]], 12)), 0.12, s * 0.26, 0));
-    }
-    p.push(chamferBoxAt(0.16, y * 2, 0.18, -0.3 * k, 0, 0.28, 0.02));
-    return p;
-  }, printed, 'nylon');
+  add(node, 'bb-defl-plate', `plate|${at}`, () => deflectorPlate(H, 0.02), solidMat(PLATE, 0.32, 0.5), 'alu');
+  add(node, 'bb-defl-pin', `pins|${at}`, () => ([1, -1] as const).flatMap((s) => [
+    paint(rod(0.12, BB_UPRIGHT.t + 0.23, 'y', 0, s * (y + BB_UPRIGHT.t / 2 - 0.055), 0, 14), STEEL),
+    ...bearing(0, 0, s * (y + BB_UPRIGHT.t), s, 0.26, 0.1),
+  ]), metal(), 'steel');
 }
 
-/** the arc a no spin hood's three shafts run in, over its own travel: `R` from the wheel's axle, `t0` to `t1`, stopped
- *  short of the plate's foot */
-function rollerSlot({ H, lo, hi, z0 }: Lay): { R: number; t0: number; t1: number } {
-  const { R, at } = bbCounterRollers(H);
-  return { R, t0: at[0] + lo - 0.07, t1: Math.min(at[at.length - 1] + hi + 0.07, Math.PI + Math.asin((-z0 - 0.36) / R)) };
-}
 /**
  * THE NO SPIN HOOD: the plain head's three counter rollers, their shafts and their belts (`renderShotHeads.ts`),
- * which stay, on two pocketed arms from the wheel's axle, each shaft in a bearing in either side plate's slot. Behind
- * them two rails stand on the turntable and carry the element from the feed round to the rollers, which pass them.
+ * which stay, on two pocketed arms that swing on the wheel's shaft inside the plates. Behind them two rails stand on the
+ * turntable and carry the element from the feed round to the rollers, which pass them.
  */
 function dressNoSpin(axle: THREE.Object3D, pitch: THREE.Object3D, L: Lay, at: string, add: Add, printed: THREE.Material, wheels: ShotWheel[]): void {
   const { H, z0 } = L;
-  const roll = bbCounterRollers(H);
   for (const node of pitch.children) if (node.name === 'bb-shot-roller') wheels.push({ node, way: -1 });
   const lane = bbRailLanes(H);
   add(axle, 'bb-turret-guide', `rail|${at}`, () => {
-    const o = bbRailOutline(H, 5);
-    const x = o[0][0];
+    const o = bbRailOutline(H, 8);
+    const x = o[0][0] - 0.12;
     return [
       ...([1, -1] as const).flatMap((s) => [
         across(o, lane.out - lane.in).translate(0, (s * (lane.in + lane.out)) / 2, 0),
-        // a web up its back, under the hood's sweep
-        slab(path(new THREE.Shape(), [[x - 0.1, z0], [x - 0.1, z0 + 0.5], [x - 0.16, z0 + 0.5], [x - 0.5, z0]]), lane.out - lane.in, (s * (lane.in + lane.out)) / 2, 0),
-        stub(0.09, 0.07, 'z', x - 0.34, s * (lane.out + 0.25), z0 + 0.15, 1, 6),
+        stub(0.08, 0.05, 'z', x - 0.16, s * lane.in, z0 + 0.145, 1, 6),
       ]),
-      // the foot across both
-      chamferBoxAt(0.5, H.elemR * 1.7, 0.12, x - 0.3, 0, z0 + 0.06, 0.02),
-      ...collar(L, z0),
+      chamferBoxAt(0.3, lane.out * 2, 0.12, x - 0.15, 0, z0 + 0.06, 0.02),
     ];
   }, printed, 'nylon');
-  add(pitch, 'bb-turret-hood-cheek', `cheek|${at}`, () => {
-    const ends = roll.at.map((th) => polarOf(roll.R, th));
-    const s = path(new THREE.Shape(), hull([[0, 0, 0.62], ...ends.map(([x, z]): P3 => [x, z, roll.r + 0.1])]), 0);
-    // two pockets, a cross web between them
-    const mid = (roll.at[0] + roll.at[2]) / 2;
-    const u = polarOf(1, mid);
-    const q = (a: number, b: number): P2 => [u[0] * a - u[1] * b, u[1] * a + u[0] * b];
-    const far = roll.R - roll.r - 0.34;
-    const wide = (a: number): number => 0.4 + (roll.R * Math.sin((roll.at[2] - roll.at[0]) / 2) - 0.24) * (a / roll.R);
-    for (const [a, b] of [[0.86, far * 0.55], [far * 0.55 + 0.2, far]]) s.holes.push(path(new THREE.Path(), [q(a, wide(a)), q(a, -wide(a)), q(b, -wide(b)), q(b, wide(b))], 0.2, true));
-    return ([1, -1] as const).flatMap((k) => [
-      paint(slab(s, L.armY1 - L.armY0, (k * (L.armY0 + L.armY1)) / 2, 0), SILVER),
-      // a bearing on each shaft, in the slot
-      ...ends.map(([x, z]) => paint(rod(0.2, PLATE_T + 0.07, 'y', x, k * (L.yOut - PLATE_T / 2), z, 14), '#dfe3e7')),
-    ]);
-  }, metal(), 'alu');
-}
-
-/** the printed collar round the feed's slot */
-function collar(L: Lay, z0: number): Geo[] {
-  const { H } = L;
-  const hw = H.elemR + 0.12;
-  const s = path(new THREE.Shape(), [[-H.axleX - hw - 0.1, -hw - 0.1], [-H.axleX + hw + 0.1, -hw - 0.1], [-H.axleX + hw + 0.1, hw + 0.1], [-H.axleX - hw - 0.1, hw + 0.1]], 0.6);
-  s.holes.push(path(new THREE.Path(), [[-H.axleX - hw, -hw], [-H.axleX + hw, -hw], [-H.axleX + hw, hw], [-H.axleX - hw, hw]], 0.55, true));
-  return [noFloor(plateExtrude(s, 0.07, 0.015, 6).translate(0, 0, z0 - 0.02))];
+  // (the far one is thinner: the drive belt runs beside it)
+  add(pitch, 'bb-turret-hood-cheek', `cheek|${at}`, () => [[H.elemR, L.yHood], [-bbDriveArm(H), -H.elemR]].map(([a, b]) => slab(armShape(bbRollerArm(H, 14)), b - a, (a + b) / 2, 0)), solidMat(SILVER, 0.34, 0.5), 'alu');
 }
 
 /** TOPSPIN: two plates standing on the turntable, and between them a printed guide the element climbs and
@@ -996,34 +634,21 @@ function collar(L: Lay, z0: number): Geo[] {
  *  its axle in a bearing in each, so the element is pinched between the wheel and the guide at every
  *  angle. The motor is on the pivot, inside the guide, so its belt keeps its length. */
 function dressTopspin(axle: THREE.Object3D, pitch: THREE.Object3D, L: Lay, at: string, add: Add, printed: THREE.Material, wheels: ShotWheel[]): void {
-  const { H, z0, foot0: F0, foot1: F1 } = L;
+  const { H, z0, yIn, yOut, yHood } = L;
   const w = bbTopWheel(H);
-  const yMid = L.yOut - PLATE_T / 2;
-  const yIn = L.yOut - PLATE_T;
-  const dir: P2 = [Math.cos(TILT_TH), Math.sin(TILT_TH)];
-  const pin: P2 = [dir[0] * HOOD_CENTRE, dir[1] * HOOD_CENTRE];
   const two = L.motors.length > 1;
-  // with a second motor the fixed plates run on in front, round it
-  const tie: P2 = two ? [1.92, 0.22] : [Math.max(F1 - 0.2, H.elemR - H.axleX + 0.22), z0 + 0.2];
-  const through = yIn + L.armY0 < MOTOR_L;
-  const eye = MOTOR_R + 0.05;
-  const out = two ? bbTiltPlate(H, F0, BB_SIDE_PLATE_FRONT_X + 0.06, true) : bbTiltPlate(H, F0, F1);
-  const tall = Math.hypot(w.x, w.z) - 0.56;
-  for (const s of [1, -1] as const) {
-    add(axle, 'bb-turret-side-plate', `side|${s}|${at}`, () => [slab(plateShape(out, [
-      pocket([[-0.5, 1.25], polarOf(tall, (134 * Math.PI) / 180), polarOf(tall, (171 * Math.PI) / 180), [-1.4, 0.75]], [0.62, 0.6, 0.35, 0.3], [[0, 0, 1.9]]),
-    ], s < 0 && through ? [ngon(0, 0, 0.97, 24)] : [], 0.24), PLATE_T, 0)], solidMat(PLATE, 0.32, 0.5), 'alu').position.y = s * yMid;
-  }
+  const edge = path(new THREE.Shape(), bbTiltPlate(H, L.foot), 0, false, 5).getPoints(1).slice(0, -1).map((q): P2 => [q.x, q.y]);
+  const holes = truss(edge, [70, 117, 140, 163, 186, 208, 262], [[0, 0, 0.9]], 0.58);
+  for (const s of [1, -1] as const) add(axle, 'bb-turret-side-plate', `side|${s}|${at}`, () => [slab(plateShape(edge, holes), PLATE_T, 0)], solidMat(PLATE, 0.32, 0.5), 'alu').position.y = s * (yIn + PLATE_T / 2);
   // THE TILTING BOX: a cheek either side of the element from the guide to the wheel, the sheet that turns it
   // in under the wheel, and a panel across behind the wheel
   const back = bbArmBack(H);
-  const cheek = (s: 1 | -1): THREE.Shape => plateShape(bbArmOutline(H), [
-    pocket([[0.62, 1.55], [0.42, w.z - 1.55], [-0.36, w.z - 1.55], [-0.5, 1.55]], [0, 0, 0, 0], []),
-    pocket([[-0.8, 1.6], [-0.68, w.z - 1.55], [-1.6, w.z - 1.1], [-1.6, 1.9]], [0, 0, 0, 0], []),
-  ], s < 0 && through ? [ngon(0, 0, eye, 22)] : [], 0.26);
+  const side = path(new THREE.Shape(), bbArmOutline(H), 0, false, 5).getPoints(1).slice(0, -1).map((q): P2 => [q.x, q.y]);
+  // (the ribs run from the pivot to the wheel, which keeps a broad land round its bearing)
+  const cheek = (): THREE.Shape => plateShape(side, truss(side, [62, 90, 118, 142], [[0, 0, 0.9], [w.x, w.z, 0.85]], 0.62));
   add(pitch, 'bb-shot-arm', `arm|${at}`, () => [
-    ...([1, -1] as const).map((s) => paint(slab(cheek(s), L.armY1 - L.armY0, (s * (L.armY0 + L.armY1)) / 2, 0), SILVER)),
-    paint(chamferBoxAt(0.1, L.armY0 * 2 + 0.02, back.z1 - back.z0, back.x - 0.05, 0, (back.z0 + back.z1) / 2, 0.02), SILVER),
+    ...([1, -1] as const).map((s) => paint(slab(cheek(), yHood - H.elemR, (s * (yHood + H.elemR)) / 2, 0), SILVER)),
+    paint(chamferBoxAt(0.1, H.elemR * 2, back.z1 - back.z0, back.x - 0.05, 0, (back.z0 + back.z1) / 2, 0.02), SILVER),
   ], metal(), 'alu');
   add(axle, 'bb-shot-guide', `nose|${at}`, () => [across(bbNose(H, 20), H.elemR * 2 - 0.02)], printed, 'nylon');
   // behind the feed: a wall under the wheel's sweep with an upright either side of the tyre, on a bar that
@@ -1033,73 +658,39 @@ function dressTopspin(axle: THREE.Object3D, pitch: THREE.Object3D, L: Lay, at: s
     return [
       across(bbBackWall(H, null, 0), a * 2),
       ...[1, -1].map((s) => across(bbBackWall(H, BB_BACK_WALL.horn, 12), b - a).translate(0, (s * (a + b)) / 2, 0)),
-      noFloor(chamferBoxAt(0.5, yIn * 2, 0.13, -L.guide0 - 0.3, 0, z0 + 0.065, 0.02)),
+      noFloor(chamferBoxAt(0.4, yIn * 2, 0.13, -L.guide0 - 0.3, 0, z0 + 0.065, 0.02)),
     ];
   }, printed, 'nylon');
-  const { a0, cut } = bbEntry(H);
-  add(pitch, 'bb-turret-hood', `entry|${at}`, () => [sheet(H, a0, cut, bbEntryTail(H), L.armY1 - 0.03, 2)], solidMat(SILVER, 0.34, 0.5), 'alu');
+  const { a0, cut: open } = bbEntry(H);
+  const strip = (from: number, to: number, y0: number, y1: number): Geo => {
+    const at = (r: number): P2[] => Array.from({ length: 9 }, (_, i): P2 => polarOf(r, from + ((to - from) * i) / 8));
+    return across([...at(H.hoodR + BB_HOOD_SHEET), ...at(H.hoodR).reverse()], y1 - y0).translate(0, (y0 + y1) / 2, 0);
+  };
+  const half = BB_ENTRY_CUT * H.elemR;
+  add(pitch, 'bb-turret-hood', `entry|${at}`, () => [strip(a0, open, -H.elemR, H.elemR), strip(open, bbEntryTail(H), half, H.elemR), strip(open, bbEntryTail(H), -H.elemR, -half)], solidMat(SILVER, 0.34, 0.5), 'alu');
   flywheel(pitch, [w.x, w.z], H.elemR, false, -1, add, wheels);
 
-  const ys = -(L.yOut + 0.16);
-  add(pitch, 'bb-turret-motor', `pivot|${at}`, () => motorBody(0, 0, L.armY0), metal(), 'dark');
-  if (two) {
-    // the second, in front of the pivot under every shot, on a short belt of its own to the first one's shaft
-    const [x, z] = BB_TOP_MOTOR;
-    const y2 = L.beltY + 0.32;
-    add(axle, 'bb-turret-motor', `front|${at}`, () => motorBody(x, z, yIn, yIn * 2 - 0.04), metal(), 'dark');
-    add(axle, 'bb-shot-link', `link|${at}`, () => [
-      paint(slab(beltLoop([[0, 0, 0.36], [x, z, 0.36]], 0.07), 0.16, y2, 0, 1), '#1c1f24'),
-      ...[[0, 0], [x, z]].flatMap(([a, b]) => ([-1, 1] as const).map((s) => paint(rod(0.47, 0.03, 'y', a, y2 + s * 0.1, b, 18), SILVER))),
-      paint(stub(0.12, y2 + 0.2 - yIn, 'y', x, (y2 + 0.2 + yIn) / 2, z, 1, 10), STEEL),
-      ...[0, 1, 2, 3].map((i) => screw(x + Math.cos((i + 0.5) * HALF) * 0.55, z + Math.sin((i + 0.5) * HALF) * 0.55, L.yOut, 1, 0.08)),
-    ], metal(), 'belt');
-  }
+  // on the pivot, end to end where there are two, one from either plate
+  if (two) for (const s of [1, -1]) add(axle, 'bb-turret-motor', `pivot|${s}|${at}`, () => motorBody(0, 0, s * yIn, yIn - 0.02), metal(), 'dark');
+  else add(pitch, 'bb-turret-motor', `pivot|${at}`, () => motorBody(0, 0, H.elemR), metal(), 'dark');
   add(pitch, 'bb-shot-hub', `shotMetal|${at}`, () => {
     const yb = L.beltY;
     const p: Geo[] = [
-      // small enough to pass the uprights behind the feed
-      weight(0.72, 0, 0.2).translate(w.x, -H.elemR / 2 - 0.36, w.z),
-      paint(rod(0.16, yb + 0.5 + L.armY1 + 0.1, 'y', w.x, (yb + 0.5 - L.armY1 - 0.1) / 2, w.z, 12), STEEL),
-      ...bearing(w.x, w.z, L.armY1, 1, 0.4, 0.2),
-      ...bearing(w.x, w.z, -L.armY1, -1, 0.4, 0.2),
-      ...pulley(0, 0, yb, 0.48),
-      ...pulley(w.x, w.z, yb, 0.6),
-      paint(rod(0.12, yb + 0.42 - L.armY0, 'y', 0, (yb + 0.42 + L.armY0) / 2, 0, 10), STEEL),
-      paint(rod(0.4, L.yOut + 0.14 - L.armY1, 'y', 0, (L.yOut + 0.14 + L.armY1) / 2, 0, 20), STEEL),
+      paint(rod(0.16, yb + 0.3 + yHood + 0.1, 'y', w.x, (yb + 0.3 - yHood - 0.1) / 2, w.z, 12), STEEL),
+      ...bearing(w.x, w.z, yHood, 1, 0.4, 0.2),
+      ...bearing(w.x, w.z, -yHood, -1, 0.4, 0.2),
+      ...pulley(0, 0, yb, 0.45),
+      ...pulley(w.x, w.z, yb, PULLEY_WHEEL),
+      // the pivot: a trunnion on each cheek, out through the fixed plate's bearing
+      ...([1, -1] as const).map((s) => paint(rod(0.4, yOut + 0.13 - yHood, 'y', 0, (s * (yOut + 0.13 + yHood)) / 2, 0, 20), STEEL)),
     ];
-    // the hollow trunnion on the plain side, round the motor, that carries the sector gear
-    const tube = chamferRing(through ? eye : 0.3, 0.88, L.yOut + 0.3 - L.armY1, 0.02, 28).rotateX(HALF).translate(0, -L.armY1, 0);
-    p.push(paint(tube, STEEL));
     // the screws into the panel's and the entry sheet's edges
-    for (const s of [1, -1] as const) for (const [x, z] of [[back.x - 0.05, back.z0 + 0.3], [back.x - 0.05, back.z1 - 0.3], polarOf(H.hoodR + 0.05, a0 + 0.06), polarOf(H.hoodR + 0.05, bbEntryTail(H) - 0.06)]) p.push(paint(stub(0.1, 0.05, 'y', x, s * (L.armY1 + 0.015), z, s, 8), DARK));
+    for (const s of [1, -1] as const) for (const [x, z] of [[back.x - 0.05, back.z0 + 0.3], [back.x - 0.05, back.z1 - 0.3], polarOf(H.hoodR + 0.05, a0 + 0.06), polarOf(H.hoodR + 0.05, bbEntryTail(H) - 0.06)]) p.push(paint(stub(0.1, 0.04, 'y', x, s * (yHood + 0.02), z, s, 8), DARK));
     return p;
   }, metal(), 'steel');
-  add(pitch, 'bb-turret-belt', `belt|${at}`, () => [slab(beltLoop([[0, 0, 0.48], [w.x, w.z, 0.6]], 0.09), 0.28, L.beltY, 0, 1)], solidMat('#1c1f24', 0.7, 0), 'belt');
-  add(pitch, 'bb-kit:hood-sector', `sector|${at}`, () => {
-    const step = (Math.PI * 2) / SECTOR_N;
-    const m = HOOD_M;
-    const s = new THREE.Shape();
-    // teeth where the pinion meets them, a plain rim round the rest
-    const [i0, i1] = [Math.floor((TILT_TH - PITCH_MAX) / step) - 1, Math.ceil(TILT_TH / step) + 1];
-    for (let i = i0; i <= i1; i++) for (const [r, k] of [[SECTOR_R - 1.15 * m, -0.33], [SECTOR_R + 0.9 * m, -0.12], [SECTOR_R + 0.9 * m, 0.12], [SECTOR_R - 1.15 * m, 0.33]]) {
-      const a = (i + k) * step;
-      if (i === i0 && k === -0.33) s.moveTo(r * Math.cos(a), r * Math.sin(a));
-      else s.lineTo(r * Math.cos(a), r * Math.sin(a));
-    }
-    s.absarc(0, 0, SECTOR_R - 0.14, (i1 + 0.33) * step, (i0 - 0.33) * step + Math.PI * 2, false);
-    s.closePath();
-    s.holes.push(ngon(0, 0, 0.9, 28));
-    return [slab(s, 0.14, ys, 0, 10)];
-  }, printed, 'nylon', false);
-
-  // what stays with the yoke: the pivot's bearings, the tie between the plates and the tilt servo
-  add(axle, 'bb-kit:head', `head|${at}`, () => [
-    ...bearing(0, 0, L.yOut, 1, 0.74, 0.5),
-    paint(chamferRing(0.98, 1.14, 0.06, 0.015, 28).rotateX(HALF).translate(0, -L.yOut, 0), STEEL),
-    ...standoff(...tie, -yIn, yIn, 0.13),
-    ...sideServo(L, pin, dir),
-  ], mixMat(), 'alu');
-  sidePinion(axle, L, pin, TILT_TH, SECTOR_N, HOOD_PIN_N, HOOD_PIN_R, () => -pitch.rotation.y, add);
+  add(pitch, 'bb-turret-belt', `belt|${at}`, () => [slab(beltLoop([[0, 0, 0.45], [w.x, w.z, PULLEY_WHEEL]], 0.09), 0.24, L.beltY, 0, 1)], solidMat('#1c1f24', 0.7, 0), 'belt');
+  // the pivot's bearings, and the rod between the fixed plates
+  add(axle, 'bb-turret-shaft', `yoke|${at}`, () => [...bearing(0, 0, yOut, 1, 0.68, 0.4), ...bearing(0, 0, -yOut, -1, 0.68, 0.4), ...standoff(bbTiltTie(L.foot[0]), yIn)], metal(), 'steel');
 }
 
 /** THE DUMPER: its two legs and the bucket's two walls in pocketed aluminium, a bearing where the shaft turns and a
@@ -1109,9 +700,10 @@ export function dressDumper(root: THREE.Object3D): void {
   const key = JSON.stringify([side, leg, yp, half, pivot, base].flat(2).map((v) => +v.toFixed(3)));
   const mesh = (name: string): THREE.Mesh => root.getObjectByName(`robot:dumper:${name}`) as THREE.Mesh;
   const h = Math.max(...leg.map((q) => q[1])) - 0.5;
+  const w = Math.max(...leg.map((q) => q[0]));
   const legs = mesh('legs');
   legs.geometry = framePart(`kit:dumplegs|${key}`, () => {
-    const P = pocket([[-1.5, 0], [1.5, 0], [0.5, h], [-0.5, h]], [0.34, 0.34, 0, 0.34], [[0, h, 0.62]]);
+    const P = pocket([[-w, 0], [w, 0], [0.5, h], [-0.5, h]], [0.34, 0.34, 0, 0.34], [[0, h, 0.62]]);
     return [
       bar(0.24, half * 2, 'y', pivot, 0, h + base, 16),
       ...[1, -1].flatMap((s) => [

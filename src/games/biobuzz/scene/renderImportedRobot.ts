@@ -15,7 +15,8 @@ import { robotsEnabled } from '../../../sim/match';
 import { BB_TURRET_AXLE_Z, BB_TURRET_PITCH_REST, bbHead, bbHopperCap } from '../config';
 import { bbDumperFrame, bbDumpZ, bbImportTurretAxleZ } from '../importMech';
 import { bbHasHead, bbIsTurreted, bbLauncherOf, bbLiftOf } from '../mechs';
-import { bbShooterEdgeOf, turretLocal, turretRadius } from '../mounts';
+import { bbShooterEdgeOf } from '../mounts';
+import { turretLocal, turretRadius } from '../deck';
 import { BB_FRONT_ARROW_T, BB_FRONT_INK } from '../parts';
 import { bbFixedLocal, bbFlowerInReach, bbRampPose } from '../robot';
 import {

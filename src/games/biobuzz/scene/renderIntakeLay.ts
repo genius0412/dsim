@@ -1,6 +1,5 @@
 import type { RobotSpec } from '../../../types';
 import {
-  BB3_DUMPER_SHAFT_R,
   BB3_MOUTH_SLOT_Z,
   BB_DECK_Z,
   BB_HOOD_DEFAULT_DEG,
@@ -19,6 +18,8 @@ import {
 import { BB_ARM_IN, BB_ARM_T, BB_TUBES_REACH, bbIntakeRoller, bbTubes, type BbIntakeRoller } from '../intakeWheels';
 import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbNectarRejectOf, bbRampOnEdge } from '../mechs';
 import { bbMouthFrame, type BbEdge } from '../mounts';
+import { bbDumperStand } from '../deck';
+import { bbShooterEdgeOf } from '../mounts';
 import { bbBodyRun, bbChassisKeepOuts } from '../parts';
 import { bbMouths } from '../robot';
 import { BB_RAKE_X, BB_RAKE_Z, bbBodyLayout, bbRakes } from './renderBody';
@@ -321,10 +322,9 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
       // ...a dumper's bucket, which hangs under its shaft, and the two posts that hold the shaft
       over.push(box(k, 6.9 + lift, k.top + lift));
       const [x, y] = [Math.sign(k.cx), Math.sign(k.cy)];
-      const span = 0.86 * (x ? spec.width : spec.length) / 2 - 0.1;
-      const back = Math.abs(x ? k.cx : k.cy) - (x ? k.hx! : k.hy!) + BB3_DUMPER_SHAFT_R;
-      // (each stands on the top panel, on a foot 3 in long)
-      for (const v of [span, -span]) for (const [l, z0, z1] of [[1.55, BB_DECK_Z - 0.1, BB_DECK_Z + 0.9], [1.15, BB_DECK_Z + 0.9, 7]]) over.push(box({ cx: x ? x * back : v, cy: x ? v : y * back, hx: x ? l : 0.15, hy: x ? 0.15 : l }, z0 + lift, z1 + lift));
+      const { pivot: back, half: span, foot } = bbDumperStand(spec, bbShooterEdgeOf({ shooterMount: launcher.mount }));
+      // (each stands on the top panel, on its foot)
+      for (const v of [span, -span]) for (const [l, z0, z1] of [[foot + 0.05, BB_DECK_Z - 0.1, BB_DECK_Z + 0.9], [foot * 0.77, BB_DECK_Z + 0.9, 7]]) over.push(box({ cx: x ? x * back : v, cy: x ? v : y * back, hx: x ? l : 0.15, hy: x ? 0.15 : l }, z0 + lift, z1 + lift));
     }
   const hits = (u0: number, u1: number, v0: number, v1: number, z0: number, z1: number, air = 0.08): boolean =>
     over.some((k) => {

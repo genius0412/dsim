@@ -44,15 +44,13 @@ import {
   BB_TURRET_PITCH_MAX,
   BB_TURRET_PITCH_MIN,
   bbHopperCap,
-  BB_BOX_TUBE_ARM_W,
+  BB_BOX_TUBE_ARM,
   BB_BOX_TUBE_CLAW_REACH,
   BB_BOX_TUBE_JAW_L,
   BB_BOX_TUBE_JAW_OPEN,
   BB_BOX_TUBE_JAW_ROOT,
   BB_BOX_TUBE_PALM_BACK,
   BB_BOX_TUBE_SECTIONS,
-  BB_BOX_TUBE_WALL,
-  BB_BOX_TUBE_WRIST_E,
   BB_BOX_TUBE_WRIST_HALF,
   BB_FLOWERS,
   FLOWER_MOUTH,
@@ -67,9 +65,8 @@ import {
   type BbMountPos,
   bbMouthFrame,
   bbShooterEdgeOf,
-  turretLocal,
-  turretRadius,
 } from './mounts';
+import { bbDumperStand, turretLocal, turretRadius } from './deck';
 import { bbFixedAxisLocal, bbFixedFacing, bbFixedLocal, bbFixedPitch, bbFlowerInReach, bbFootprint, bbMouths, bbPlacePointLocal, bbRampPlanReach, bbRampPose, mouthAxes } from './robot';
 import { BB_ALLIANCE_BLUE, ELEMENT_FILL, ELEMENT_LINE } from './draw';
 
@@ -236,7 +233,8 @@ export function drawBiobuzzRobot(
     ctx.save();
     ctx.rotate(EDGE_ANGLE[edge]);
     ctx.translate(0, g.lateral);
-    drawDumper(ctx, g.dist, g.span, loaded, g.room);
+    // (the shaft it swings about: on an IMPORT, no deeper than the hull behind its placed lip)
+    drawDumper(ctx, g.dist, g.span * BB_LAUNCH_LINE_FRAC, loaded, g.room === undefined ? bbDumperStand(r.spec, edge).pivot : g.dist - Math.max(2, Math.min(7.4, g.room - 0.5)));
     ctx.restore();
   }
 
@@ -583,17 +581,13 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
  * between them, and a heavy release lip. Drawn as one filled trapezoid it read as a paper
  * wedge stuck to the front of the robot, which is how CR's used to look.
  *
- * Drawn in the MOUNT's frame (the caller rotates): `dist` = distance out to that edge, `span`
- * = its half-length, so a flank mount spans the chassis LENGTH instead of its width.
+ * Drawn in the MOUNT's frame (the caller rotates): `dist` = distance out to that edge, `half` = half
+ * its bucket, `pivot` = its shaft, so a flank mount spans the chassis LENGTH instead of its width.
  */
 /** where the dumper is drawn — the sim's release line in its edge's frame (`bbDumperFrame`) */
 export const dumperFrame = bbDumperFrame;
 
-function drawDumper(ctx: CanvasRenderingContext2D, dist: number, span: number, loaded: boolean, room?: number): void {
-  const half = span * BB_LAUNCH_LINE_FRAC;
-  // the shaft it swings about, well inside the frame — on an IMPORT, no deeper than the hull behind
-  // its placed lip (`bbDumperFrame`'s `room`)
-  const pivot = dist - (room === undefined ? 7.4 : Math.max(2, Math.min(7.4, room - 0.5)));
+function drawDumper(ctx: CanvasRenderingContext2D, dist: number, half: number, loaded: boolean, pivot: number): void {
   const lip = dist - 0.9; // release lip at the launcher edge
 
   // TRAY floor — translucent, so it reads as something the load sits IN
@@ -829,40 +823,26 @@ function towerRect(ctx: CanvasRenderingContext2D, f: BbBoxTubeFrame, u0: number,
   ctx.restore();
 }
 
-/** the Box Tube's drive parts — the pivot pulley, the string spool, the wrist servo */
+/** the servo that turns the Box Tube's arm */
 const TUBE_DRIVE = '#2b313a';
 
-/**
- * The BOX TUBE's BASE, from above: the two pivot plates and the pulley and spool outside them —
- * the same boxes (`bbBoxTubeStowedBoxes`, `config.ts`) the 3D base and its collider are built
- * from.
- */
+/** The BOX TUBE's flange on the deck, from above: the box (`bbBoxTubeStowedBoxes`) the 3D one is built to. */
 function drawBoxTubeBase(ctx: CanvasRenderingContext2D, spec: RobotSpec, lift: BbLiftSpec): void {
   const g = bbBoxTubeGlyph(spec, lift.mount, bbPlacePointLocal(spec));
-  for (const b of g.boxes) {
-    if (b.what !== 'plate' && b.what !== 'drum') continue;
-    ctx.fillStyle = b.what === 'plate' ? ALU_DK : TUBE_DRIVE;
-    towerRect(ctx, g.frame, b.u0, b.u1, b.v0, b.v1);
-  }
+  ctx.fillStyle = ALU_DK;
+  for (const b of g.boxes) if (b.what === 'flange') towerRect(ctx, g.frame, b.u0, b.u1, b.v0, b.v1);
 }
 
 /**
- * The BOX TUBE's TOWER, from above. FOLDED it is the mast (a hollow square: a box tube from above
- * is its walls), the wrist servo on top and the end of the folded claw beside it. DEPLOYED —
- * while `bbFlowerInReach` names a FLOWER, the predicate the 3D tower and the marker read — it is
- * the pose `bbBoxTubePose` solves: the mast drawn out to its leaning tip, and the claw arm from
- * the tip to that FLOWER's bore with the jaws open over it. 2D has no ease, so it shows the two
- * end poses the 3D tower runs between.
+ * The BOX TUBE's TOWER, from above: the mast (a hollow square: a box tube from above is its walls), and the arm
+ * on top of it. FOLDED, the arm lies over the rail with its jaws shut. DEPLOYED, while `bbFlowerInReach` names a
+ * FLOWER (the predicate the 3D tower and the marker read), it reaches to that FLOWER's bore with the jaws open
+ * over it (`bbBoxTubePose`). 2D has no ease, so it shows the two end poses the 3D tower runs between.
  */
 function drawBoxTubeTower(ctx: CanvasRenderingContext2D, r: RobotState, lift: BbLiftSpec, flower: number | null): void {
-  const spec = r.spec;
-  const g = bbBoxTubeGlyph(spec, lift.mount, bbPlacePointLocal(spec));
-  const f = g.frame;
-  const w0 = BB_BOX_TUBE_SECTIONS[0];
-  const wTop = BB_BOX_TUBE_SECTIONS[BB_BOX_TUBE_SECTIONS.length - 1];
-  let s = 0;
+  const f = bbBoxTubeGlyph(r.spec, lift.mount, bbPlacePointLocal(r.spec)).frame;
   let psi = Math.atan2(f.sy, f.sx);
-  let deployed = false;
+  let out = 0;
   if (flower !== null) {
     const fl = BB_FLOWERS[flower];
     const n = FLOWER_MOUTH[fl.wall];
@@ -870,68 +850,46 @@ function drawBoxTubeTower(ctx: CanvasRenderingContext2D, r: RobotState, lift: Bb
     const sn = Math.sin(-r.heading);
     const dx = fl.x - r.pos.x;
     const dy = fl.y - r.pos.y;
-    const pose = bbBoxTubePose(
-      f,
-      bbBoxTubeStages(f.placeDist),
-      { x: dx * c - dy * sn, y: dx * sn + dy * c },
-      { x: n.x * c - n.y * sn, y: n.x * sn + n.y * c },
-      r.z ?? 0,
-    );
-    s = pose.s;
+    const pose = bbBoxTubePose(f, bbBoxTubeStages(f), { x: dx * c - dy * sn, y: dx * sn + dy * c }, { x: n.x * c - n.y * sn, y: n.x * sn + n.y * c }, r.z ?? 0);
     psi = pose.psi;
-    deployed = true;
+    out = pose.arm;
   }
-  // the mast: the base tube's section, drawn out to the tip when it leans
-  const m0 = Math.min(0, s) - w0 / 2;
-  const m1 = Math.max(0, s) + w0 / 2;
+  const w0 = BB_BOX_TUBE_SECTIONS[0] / 2;
   ctx.fillStyle = 'rgba(6,9,13,0.55)';
-  towerRect(ctx, f, m0 - 0.12, m1 + 0.12, -w0 / 2 - 0.12, w0 / 2 + 0.12);
+  towerRect(ctx, f, -w0 - 0.12, w0 + 0.12, -w0 - 0.12, w0 + 0.12);
   ctx.fillStyle = ALU_MID;
-  towerRect(ctx, f, m0, m1, -w0 / 2, w0 / 2, true);
-  // the top stage's mouth, at the tip
-  ctx.fillStyle = ALU;
-  towerRect(ctx, f, s - wTop / 2, s + wTop / 2, -wTop / 2, wTop / 2);
-  ctx.fillStyle = ALU_DK;
-  const bore = wTop / 2 - BB_BOX_TUBE_WALL;
-  towerRect(ctx, f, s - bore, s + bore, -bore, bore);
-  // the wrist and the claw it carries, turned to the claw's bearing at the tip
-  const tx = f.outer.x + s * f.ux;
-  const ty = f.outer.y + s * f.uy;
-  const halfW = BB_BOX_TUBE_ARM_W / 2;
+  towerRect(ctx, f, -w0, w0, -w0, w0, true);
   ctx.save();
-  ctx.translate(tx, ty);
+  ctx.translate(f.outer.x, f.outer.y);
   ctx.rotate(psi);
+  // the arm's sections, each drawn out of the last
+  const palm = BB_BOX_TUBE_CLAW_REACH - BB_BOX_TUBE_PALM_BACK;
+  const [aw] = BB_BOX_TUBE_ARM[0];
+  ctx.fillStyle = 'rgba(6,9,13,0.75)';
+  ctx.fillRect(0, -aw / 2 - 0.13, palm + 2 * out + 0.13, aw + 0.26);
+  BB_BOX_TUBE_ARM.forEach(([w], i) => {
+    ctx.fillStyle = i % 2 ? ALU : ALU_DK;
+    ctx.fillRect(i ? palm + (i - 1) * out - 0.3 : 0, -w / 2, i ? out + 0.3 : palm, w);
+  });
+  // the jaws: shut on the way, open round the bore
+  const [x, open] = [palm + 2 * out, flower === null ? 0 : BB_BOX_TUBE_JAW_OPEN];
+  ctx.lineCap = 'round';
+  for (const [style, width] of [['rgba(6,9,13,0.75)', 0.34], ['rgba(210,224,240,0.85)', 0.16]] as const) {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    for (const sg of [1, -1] as const) {
+      ctx.beginPath();
+      ctx.moveTo(x, sg * BB_BOX_TUBE_JAW_ROOT);
+      ctx.lineTo(x + BB_BOX_TUBE_JAW_L * Math.cos(open), sg * (BB_BOX_TUBE_JAW_ROOT + BB_BOX_TUBE_JAW_L * Math.sin(open)));
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'butt';
   ctx.fillStyle = TUBE_DRIVE;
   ctx.fillRect(-BB_BOX_TUBE_WRIST_HALF, -BB_BOX_TUBE_WRIST_HALF * 0.8, BB_BOX_TUBE_WRIST_HALF * 2, BB_BOX_TUBE_WRIST_HALF * 1.6);
   ctx.strokeStyle = 'rgba(210,224,240,0.45)';
   ctx.lineWidth = 0.12;
   ctx.strokeRect(-BB_BOX_TUBE_WRIST_HALF, -BB_BOX_TUBE_WRIST_HALF * 0.8, BB_BOX_TUBE_WRIST_HALF * 2, BB_BOX_TUBE_WRIST_HALF * 1.6);
-  if (!deployed) {
-    // folded: the claw hangs beside the mast, so from above it is the yoke's end
-    ctx.fillStyle = ALU_DK;
-    ctx.fillRect(BB_BOX_TUBE_WRIST_HALF - 0.25, -halfW - 0.06, BB_BOX_TUBE_WRIST_E + 0.4 - BB_BOX_TUBE_WRIST_HALF, halfW * 2 + 0.12);
-  } else {
-    // deployed: the arm out to the palm, and the two jaws open round the bore
-    const palm = BB_BOX_TUBE_CLAW_REACH - BB_BOX_TUBE_PALM_BACK;
-    ctx.fillStyle = 'rgba(6,9,13,0.75)';
-    ctx.fillRect(BB_BOX_TUBE_WRIST_HALF - 0.4, -halfW - 0.15, palm - BB_BOX_TUBE_WRIST_HALF + 0.55, halfW * 2 + 0.3);
-    ctx.fillStyle = ALU_DK;
-    ctx.fillRect(BB_BOX_TUBE_WRIST_HALF - 0.25, -halfW, palm - BB_BOX_TUBE_WRIST_HALF + 0.25, halfW * 2);
-    const tipU = palm + BB_BOX_TUBE_JAW_L * Math.cos(BB_BOX_TUBE_JAW_OPEN);
-    const tipV = BB_BOX_TUBE_JAW_ROOT + BB_BOX_TUBE_JAW_L * Math.sin(BB_BOX_TUBE_JAW_OPEN);
-    ctx.lineCap = 'round';
-    for (const [style, width] of [['rgba(6,9,13,0.75)', 0.34], ['rgba(210,224,240,0.85)', 0.16]] as const) {
-      ctx.strokeStyle = style;
-      ctx.lineWidth = width;
-      for (const sg of [1, -1] as const) {
-        ctx.beginPath();
-        ctx.moveTo(palm, sg * BB_BOX_TUBE_JAW_ROOT);
-        ctx.lineTo(tipU, sg * tipV);
-        ctx.stroke();
-      }
-    }
-    ctx.lineCap = 'butt';
-  }
   ctx.restore();
 }
 

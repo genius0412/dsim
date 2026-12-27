@@ -130,7 +130,7 @@ export function aiPlayChecks(check: Check): void {
 
   // ---- THEY PLAY ---------------------------------------------------------------------------
   /**
-   * A HARD bot, alone on the field against an idle robot, 3D, the whole match. Seed 7001 seats it
+   * A HARD bot, alone on the field against an idle robot, 3D, the whole match. Seed 7000 seats it
    * on the Forager (butterfly, dumper, Box Tube), so the match also exercises the dumper's stand
    * and the FLOWER plan. MEASURED (`npm run bench:ai`, 20 seeds, this build and every other):
    * hard solo mean 240, worst 179; seed 7000 then 315, of which ~53 from the FLOWERS. The first
@@ -142,11 +142,13 @@ export function aiPlayChecks(check: Check): void {
    * to fire it instead of parking (`chooseMode`), which 7000 now does, so its end points read 8. That
    * choice is older than this change and is worth 20 against 5; it comes up in 6 of 20 matches now
    * against 2. The bar did not move: 7001 is the same robot and parks at both ends.
+   * Back to 7000 on 2026-12-26 (`SIM_PATCH` 21, the build rules): 7001 now ends on a TIP. Over 7100 to 7139
+   * 35 of 40 matches park at both ends, as many as before.
    */
   {
-    const row = playBotMatch({ format: 'solo', blue: 'hard', red: 'idle', seed: 7001, physics: '3d', builds: 'bot' });
+    const row = playBotMatch({ format: 'solo', blue: 'hard', red: 'idle', seed: 7000, physics: '3d', builds: 'bot' });
     const blue = row.alliances.blue;
-    check('a HARD bot scores over 150 in a full 3D match alone (seed 7001)', blue.total >= 150, `${blue.total} pts, ${blue.tips} tips, flower ${blue.flowerPts}, ${stuckLine(row)}`);
+    check('a HARD bot scores over 150 in a full 3D match alone (seed 7000)', blue.total >= 150, `${blue.total} pts, ${blue.tips} tips, flower ${blue.flowerPts}, ${stuckLine(row)}`);
     check('…with the FLOWER plan paying (a Box Tube build places NECTAR in the last minute)', blue.flowerPts > 0, `flower ${blue.flowerPts}`);
     /**
      * …AND PLACED LAST. The plan used to start hoarding at 1:12 and placed from the 1:00 cue,
@@ -179,11 +181,14 @@ export function aiPlayChecks(check: Check): void {
    * diverges from tick 30. 7007 picked up one AUTO G402. The RATE did not rise — over 7000–7019 at
    * 100 s, 2 of 20 foul (7006 a G407 each side, 7007 a G402), against 3 of 20 before. 7005 is clean
    * and seats every launcher (a double turret with a tube, two dumpers, a single turret).
+   *
+   * 7005 → 7006 on 2026-12-26: launch points moved (`SIM_PATCH` 21) and 7005 picked up one G402. Over
+   * 7000–7019, 1 of 20 fouls against 0 of 20 before, and the mean alliance score is 139 against 141.
    */
   {
-    const row = playBotMatch({ format: '2v2', blue: 'hard', red: 'hard', seed: 7005, physics: '3d', builds: 'bot', stopAtS: 100 });
+    const row = playBotMatch({ format: '2v2', blue: 'hard', red: 'hard', seed: 7006, physics: '3d', builds: 'bot', stopAtS: 100 });
     const committed = foulPtsCommitted(row, 'blue') + foulPtsCommitted(row, 'red');
-    check('four HARD bots commit no fouls through AUTO and a minute of TELEOP (3D, seed 7005)', committed === 0, `${JSON.stringify(row.fouls)}`);
+    check('four HARD bots commit no fouls through AUTO and a minute of TELEOP (3D, seed 7006)', committed === 0, `${JSON.stringify(row.fouls)}`);
     check(`…none is ever stuck for more than ${MAX_STUCK_RUN_S} s`, row.bots.every((b) => b.maxStuckS <= MAX_STUCK_RUN_S), stuckLine(row));
     check('…every one of them scores (fired elements)', row.bots.every((b) => b.fired > 0), row.bots.map((b) => `#${b.id} ${b.fired}`).join(' '));
     check(

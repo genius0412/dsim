@@ -20,7 +20,7 @@ import { INTAKE_RAIL_T } from '../../../config';
 import type { RobotSpec } from '../../../types';
 import { BB_DECK_Z, bbBodyLift, bbHead, BB_INTAKE_ARM_INSET, BB_TURRET_RING_H, bbUpperBody } from '../config';
 import { bbIsTurreted, bbLauncherOf } from '../mechs';
-import { turretRadius } from '../mounts';
+import { BB_PLATE_IN, BB_SHOULDER, bbDeck, turretRadius } from '../deck';
 import { bbBodyRun, bbChassisKeepOuts, bbMarkDeck, bbShapeKey } from '../parts';
 import { bbMouths } from '../robot';
 import { bbSpecKey } from '../specKey';
@@ -92,44 +92,6 @@ export function polyPath<T extends THREE.Path>(p: T, pts: readonly BbPt[], cw: b
   p.closePath();
   return p;
 }
-/** polygon `P` (CCW) less the box `b` where the box crosses its edge once; `P` itself when it does
- *  not reach it */
-export function notch(P: BbPt[], b: { x0: number; x1: number; y0: number; y1: number }): BbPt[] {
-  let enter: { i: number; p: BbPt } | null = null;
-  let leave: { i: number; p: BbPt } | null = null;
-  P.forEach((p, i) => {
-    const q = P[(i + 1) % P.length];
-    let [t0, t1] = [0, 1];
-    for (const [k, lo, hi] of [[0, b.x0, b.x1], [1, b.y0, b.y1]] as const) {
-      const d = q[k] - p[k];
-      if (Math.abs(d) < 1e-9) {
-        if (p[k] <= lo || p[k] >= hi) t1 = -1;
-        continue;
-      }
-      const [a, c] = [(lo - p[k]) / d, (hi - p[k]) / d];
-      t0 = Math.max(t0, Math.min(a, c));
-      t1 = Math.min(t1, Math.max(a, c));
-    }
-    if (t1 <= t0 + 1e-9) return;
-    const at = (t: number): BbPt => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-    if (t0 > 1e-9) enter = { i, p: at(t0) };
-    if (t1 < 1 - 1e-9) leave = { i, p: at(t1) };
-  });
-  if (!enter || !leave) return P;
-  const [E, L] = [enter as { i: number; p: BbPt }, leave as { i: number; p: BbPt }];
-  const [w, h] = [b.x1 - b.x0, b.y1 - b.y0];
-  const per = ([x, y]: BbPt): number => (Math.abs(y - b.y0) < 1e-6 ? (x - b.x0) / w : Math.abs(x - b.x1) < 1e-6 ? 1 + (y - b.y0) / h : Math.abs(y - b.y1) < 1e-6 ? 2 + (b.x1 - x) / w : 3 + (b.y1 - y) / h);
-  const corner: BbPt[] = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
-  const [e, l] = [per(E.p), per(L.p)];
-  const out: BbPt[] = [];
-  for (let k = L.i + 1; k <= E.i + (E.i <= L.i ? P.length : 0); k++) out.push(P[k % P.length]);
-  out.push(E.p);
-  const to = l < e ? l : l - 4;
-  for (let k = Math.ceil(e - 1e-6) - 1; k > to; k--) out.push(corner[((k % 4) + 4) % 4]);
-  out.push(L.p);
-  return out;
-}
-
 // ── solids ───────────────────────────────────────────────────────────────────────────────────
 /** a box with its eight corners placed by `at` (each sign ±1): a leaning or tapered slab */
 export function hexa(at: (sx: number, sy: number, sz: number) => [number, number, number]): THREE.BufferGeometry {
@@ -170,15 +132,11 @@ const GUARD_T = 0.2;
 /** the panels' thickness, the top panel's, and how high the front facets start over an intake (in) */
 export const BB_BODY_T = 0.16;
 export const BB_BODY_TOP_T = 0.2;
-/** the folded shoulder between the sides and the top panel, as high as it is deep: the edge that catches the light */
-export const BB_SHOULDER = 0.42;
+export { BB_SHOULDER } from '../deck';
 export const BB_BODY_TOE = 4.9;
 /** the printed line where the body meets the chassis: its height, and how far it stands in */
 export const BB_SPLIT_H = 0.2;
 const SPLIT_IN = 0.05;
-/** how far the closed body's sides stand in from the upper plates' faces: a plate, and air behind it, clear of the
- *  intake's cheeks */
-export const BB_PLATE_IN = 0.24;
 /** how deep a turret's bore is drawn (less on a low body, whose intake wheels turn just under it) */
 const WELL = 0.3;
 
@@ -193,6 +151,7 @@ export interface BbBodyLayout {
   run: [number, number];
   /** the wheel wells' inner walls, off the middle */
   wall: number;
+  /** the square hole in the top panel a Box Tube comes up through */
   tube: { x0: number; x1: number; y0: number; y1: number } | null;
   /** a launcher's ring: its middle, its radius and its bore */
   discs: { x: number; y: number; r: number; bore: number }[];
@@ -206,21 +165,17 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
   const hw = spec.width / 2;
   const U = spec.imported ? null : bbUpperBody(spec);
   const keep = spec.imported ? [] : bbChassisKeepOuts(spec);
-  const zTop = U ? U.z1 : BB_DECK_Z;
   const dt = spec.drivetrain;
   const wall = Math.max(0.6, dt === 'swerve' ? hw - 2 * BB_POD_INSET - 0.1 : dt === 'xdrive' ? hw - BB_XDRIVE_INSET_Y - BB_XDRIVE_REACH - 0.1 : hw - BB_PLATE_T * 2 - BB_PLATE_GAP);
-  // the Box Tube's tower, all its boxes that pass through the body as one
-  const tb = keep.filter((k) => k.what === 'tube' && k.z0 < zTop);
-  const tube = tb.length
-    ? { x0: Math.min(...tb.map((k) => k.cx - k.hx!)) - 0.12, x1: Math.max(...tb.map((k) => k.cx + k.hx!)) + 0.12, y0: Math.min(...tb.map((k) => k.cy - k.hy!)) - 0.12, y1: Math.max(...tb.map((k) => k.cy + k.hy!)) + 0.12 }
-    : null;
+  const mast = U && keep.find((k) => k.what === 'tube');
+  const [mx, my] = mast ? [mast.hx! - 0.02, mast.hy! - 0.02] : [0, 0];
   const ring = turretRadius(spec);
   const lay: BbBodyLayout = {
     face: U && [-U.y0, U.y1],
     box: U && { x0: U.x0, x1: U.x1, y0: U.y0 + BB_PLATE_IN, y1: U.y1 - BB_PLATE_IN, z1: U.z1 },
     run: U ? bbBodyRun(spec) : [0, 0],
     wall,
-    tube: U && tube,
+    tube: mast ? { x0: mast.cx - mx, x1: mast.cx + mx, y0: mast.cy - my, y1: mast.cy + my } : null,
     discs: keep.filter((k) => k.what === 'turretRing').map((k, i) => ({ x: k.cx, y: k.cy, r: k.r!, bore: Math.min(bbHead(i > 0 ? 1 : 0).elemR + 0.25, Math.max(0.2, ring - 0.45)) })),
   };
   if (LAYOUTS.size > 96) LAYOUTS.clear();
@@ -249,7 +204,7 @@ const small = (spec: RobotSpec): boolean => spec.length < (spec.sandbox?.wheelMm
  *  wheel: a butterfly's inboard ones, and a short chassis' own axles. `y` is its backing's face, off the middle. `k` is its
  *  size: a full one (R401) on every robot a match allows, smaller on a sandbox body too short to carry one. */
 export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number; high: boolean; k: number; border: number } {
-  const { box: B, run: [f, r], tube, face } = bbBodyLayout(spec);
+  const { box: B, run: [f, r], face } = bbBodyLayout(spec);
   const tiny = small(spec);
   const low = { x: 0, y: spec.width / 2 - BB_POD_OUT - BB_SIGN_SUNK, z: 2.42, high: false, k: tiny ? Math.min(1, (spec.length / 2 - 2.2) / (BB_SIGN_W / 2)) : 1, border: BB_SIGN_BORDER };
   const swung = spec.drivetrain === 'swerve' || spec.drivetrain === 'xdrive';
@@ -269,11 +224,7 @@ export function bbSignPlace(spec: RobotSpec): { x: number; y: number; z: number;
     for (let z = from; z >= least; z = z > least ? Math.max(least, z - 0.1) : -1) {
       // between the slopes where the window's top corners are cut
       const u = Math.max(0, (z + h / 2 - BB_SIGN_CUT * k - BB_BODY_TOE) / (B.z1 - BB_SHOULDER - BB_BODY_TOE));
-      let [x0, x1] = [B.x0 + r * u + 0.2, B.x1 - f * u - 0.2];
-      if (tube && (tube.y1 > B.y1 - 0.3 || tube.y0 < B.y0 + 0.3)) {
-        if (tube.x0 + tube.x1 < x0 + x1) x0 = Math.max(x0, tube.x1 + 0.3);
-        else x1 = Math.min(x1, tube.x0 - 0.3);
-      }
+      const [x0, x1] = [B.x0 + r * u + 0.2, B.x1 - f * u - 0.2];
       if (x1 - x0 < w) continue;
       return { x: Math.max(x0 + w / 2, Math.min(x1 - w / 2, (B.x0 + B.x1) / 2)), y: Math.min(...face) - BB_SIGN_SUNK, z, high: true, k, border };
     }
@@ -285,7 +236,7 @@ export interface BbTopPlate {
   z: number;
   t: number;
   outline: BbPt[];
-  /** a turret's bore, and nothing else */
+  /** a turret's bore, or the Box Tube's square hole */
   bores: BbPt[][];
 }
 /** the upper body's plan `d` in from its faces, CCW from the rear right: its corners cut back by the facets */
@@ -301,9 +252,9 @@ function bodyPlan({ box, run: [f, r] }: BbBodyLayout, d: number): BbPt[] {
 }
 const TOP_PLATES = new Map<string, BbTopPlate>();
 /**
- * THE TOP PANEL the launcher stands on: solid but for a turret's bore. Its corners are cut back to where the
- * body's facets end, a ring at an edge carries its own lobe of it, and a Box Tube stands in a notch. On a
- * replay's flat robot it is the low deck. EXPORTED for the RENDER lane.
+ * THE TOP PANEL the launcher stands on (`bbDeck`): solid but for a turret's bore and the Box Tube's hole. Its
+ * corners are cut back to where the body's facets end, and a short robot's runs out over its intake far enough
+ * to carry a turret's whole ring. On a robot with no upper body it is the low deck. EXPORTED for the RENDER lane.
  */
 export function bbTopPlate(spec: RobotSpec, detail: BbWheelDetail): BbTopPlate {
   const key = `${detail}|${bodyKey(spec)}`;
@@ -315,36 +266,16 @@ export function bbTopPlate(spec: RobotSpec, detail: BbWheelDetail): BbTopPlate {
   const disc = (d: { x: number; y: number }, r: number): BbPt[] => Array.from({ length: q * 4 }, (_, i): BbPt => [d.x + r * Math.cos((i / q / 2) * Math.PI), d.y + r * Math.sin((i / q / 2) * Math.PI)]);
   let outline: BbPt[];
   if (B) {
-    const R = bodyPlan(lay, BB_SHOULDER);
-    outline = R;
-    if (lay.discs.length) {
-      const inR = (p: BbPt): boolean => R.every((a, i) => {
-        const b = R[(i + 1) % R.length];
-        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= -1e-6;
-      });
-      // the points are put in order round a middle that is inside both: a turret on a short edge has its
-      // own centre outside the plate, and the plate drawn round that crossed itself
-      const c: BbPt = [0, 1].map((k) => {
-        const [lo, hi] = k ? [B.y0, B.y1] : [B.x0, B.x1];
-        return Math.max(lo + BB_SHOULDER + 0.2, Math.min(hi - BB_SHOULDER - 0.2, lay.discs.reduce((s, d) => s + (k ? d.y : d.x), 0) / lay.discs.length));
-      }) as BbPt;
-      const lobes = lay.discs.flatMap((d) => disc(d, d.r)).filter((p) => !inR(p));
-      if (lobes.length) {
-        const cross: BbPt[] = lay.discs.flatMap((d) =>
-          R.flatMap((a, i) => {
-            const b = R[(i + 1) % R.length];
-            const [ux, uy] = [b[0] - a[0], b[1] - a[1]];
-            const [fx, fy] = [a[0] - d.x, a[1] - d.y];
-            const [qa, qb, qc] = [ux * ux + uy * uy, fx * ux + fy * uy, fx * fx + fy * fy - d.r * d.r];
-            const D = qb * qb - qa * qc;
-            return D <= 0 ? [] : [-1, 1].map((s) => (-qb + s * Math.sqrt(D)) / qa).filter((t) => t > 0 && t < 1).map((t): BbPt => [a[0] + ux * t, a[1] + uy * t]);
-          }),
-        );
-        outline = [...R.filter((p) => lay.discs.every((d) => Math.hypot(p[0] - d.x, p[1] - d.y) > d.r + 1e-6)), ...lobes, ...cross]
-          .filter((p) => lay.discs.every((d) => Math.hypot(p[0] - d.x, p[1] - d.y) > d.r - 1e-6))
-          .sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
-      }
-    }
+    outline = bodyPlan(lay, BB_SHOULDER);
+    const { lip } = bbDeck(spec);
+    // (each a tongue out of the straight part of its edge)
+    outline = outline.flatMap((a, i) => {
+      const b = outline[(i + 1) % outline.length];
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const l = Math.abs(dy) < 1e-6 ? (dx > 0 ? lip.right : lip.left) : Math.abs(dx) < 1e-6 ? (dy > 0 ? lip.front : lip.back) : 0;
+      const [nx, ny] = [Math.sign(dy) * l, -Math.sign(dx) * l];
+      return l > 0.001 ? [a, [a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny]] : [a];
+    });
   } else {
     const hw = spec.width / 2;
     const [y, hl] = [guardBand(spec)[0], spec.length / 2];
@@ -354,9 +285,10 @@ export function bbTopPlate(spec: RobotSpec, detail: BbWheelDetail): BbTopPlate {
       ...(x0 > -hl ? ([[x0, hw], [x0, y], [-hl, y], [-hl, -y], [x0, -y], [x0, -hw]] as BbPt[]) : ([[-hl, hw], [-hl, -hw]] as BbPt[])),
     ];
   }
-  if (lay.tube) outline = notch(outline, lay.tube);
   // a fixed shooter stands on a closed plinth
   const bores = bbIsTurreted(bbLauncherOf(spec, 0)) ? lay.discs.map((d) => disc(d, d.bore)) : [];
+  const t = lay.tube;
+  if (t) bores.push([[t.x0, t.y0], [t.x1, t.y0], [t.x1, t.y1], [t.x0, t.y1]]);
   const plate: BbTopPlate = { z: B ? B.z1 : BB_DECK_Z, t: BB_BODY_TOP_T, outline, bores };
   if (TOP_PLATES.size > 96) TOP_PLATES.clear();
   TOP_PLATES.set(key, plate);
@@ -440,7 +372,6 @@ function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
   const zt = B.z1 - BB_SHOULDER;
   const c = edgeFor(detail, 0.03);
   const out = sheets;
-  const t = lay.tube;
   const mouths = bbMouths(spec);
   for (const s of [1, -1] as const) {
     const y = s > 0 ? B.y1 : B.y0;
@@ -449,8 +380,7 @@ function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     const cx = (B.x0 + B.x1) / 2;
     // a flank mouth's throat is a doorway: the panel goes round it
     const door: BbPt[] = th ? [[B.x0, zb], [cx - th[0], zb], [cx - th[0], th[1]], [cx + th[0], th[1]], [cx + th[0], zb], ...P.slice(1)] : P;
-    const cut = !!t && (s > 0 ? t.y1 > B.y1 - BB_BODY_T : t.y0 < B.y0 + BB_BODY_T);
-    for (const Q of th ? [door] : cut ? beside(P, t.x0, t.x1) : [P]) out.push(panel(Q, 'y', s, y, BB_BODY_T, c));
+    out.push(panel(door, 'y', s, y, BB_BODY_T, c));
   }
   for (const s of [1, -1] as const) {
     const x = s > 0 ? B.x1 : B.x0;
@@ -459,34 +389,20 @@ function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     // (between the side panels, whose facet's edge it meets a panel's thickness up)
     const toe = BB_BODY_TOE + (k ? (e / k) * (zt - BB_BODY_TOE) : 0);
     const P: BbPt[] = k ? [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, toe], [B.y1 - k, zt], [B.y0 + k, zt], [B.y0 + e, toe]] : [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, zt], [B.y0 + e, zt]];
-    for (const Q of slot(lay, s, P)) out.push(panel(Q, 'x', s, x, BB_BODY_T, c));
+    out.push(panel(P, 'x', s, x, BB_BODY_T, c));
   }
   return out;
 }
 
-/** the shoulder round the top panel, less the Box Tube's slot */
+/** the shoulder round the top panel */
 function shoulderParts(spec: RobotSpec): THREE.BufferGeometry[] {
   const lay = bbBodyLayout(spec);
   if (!lay.box) return [];
   const [P, Q] = [bodyPlan(lay, 0), bodyPlan(lay, BB_SHOULDER - 0.05)];
   const [z0, z1] = [lay.box.z1 - BB_SHOULDER, lay.box.z1 - 0.03];
-  const t = lay.tube;
-  return P.flatMap((a, i): THREE.BufferGeometry[] => {
+  return P.map((a, i) => {
     const j = (i + 1) % P.length;
-    const [b, c, d] = [P[j], Q[j], Q[i]];
-    // along x or y, or a cut corner
-    const cut = Math.abs(a[0] - b[0]) > 1e-6 && Math.abs(a[1] - b[1]) > 1e-6;
-    const k = Math.abs(a[1] - b[1]) < 1e-6 ? 0 : 1;
-    const strip = (u: number, v: number): THREE.BufferGeometry => {
-      const at = (p: BbPt, q: BbPt, w: number): BbPt => [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w];
-      const [A, B, C, D] = [at(a, b, u), at(a, b, v), at(d, c, v), at(d, c, u)];
-      return facets(quad([...A, z0], [...B, z0], [...C, z1], [...D, z1]));
-    };
-    const slot = !t || cut ? null : k ? [t.y0, t.y1, t.x0, t.x1] : [t.x0, t.x1, t.y0, t.y1];
-    if (!slot || slot[2] > Math.max(a[1 - k]!, d[1 - k]!) || slot[3] < Math.min(a[1 - k]!, d[1 - k]!)) return [strip(0, 1)];
-    const l = b[k] - a[k];
-    const [g0, g1] = [(slot[0] - a[k]) / l, (slot[1] - a[k]) / l].sort((p, q) => p - q);
-    return [...(g0 > 0.02 ? [strip(0, Math.min(1, g0))] : []), ...(g1 < 0.98 ? [strip(Math.max(0, g1), 1)] : [])];
+    return facets(quad([...a, z0], [...P[j], z0], [...Q[j], z1], [...Q[i], z1]));
   });
 }
 
@@ -511,16 +427,11 @@ function markParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     else if (zt - zb > 0.4) {
       const m = (B.y0 + B.y1) / 2;
       const [w0, w1] = [0.4, 0.8].map((q) => q * ((B.y1 - B.y0) / 2 - 0.8));
-      for (const Q of slot(lay, s, [[m - w0, zb], [m + w0, zb], [m + w1, zt], [m - w1, zt]])) out.push(panel(Q, 'x', s, x + s * 0.06, 0.055, edgeFor(detail, 0.02)));
+      out.push(panel([[m - w0, zb], [m + w0, zb], [m + w1, zt], [m - w1, zt]], 'x', s, x + s * 0.06, 0.055, edgeFor(detail, 0.02)));
     }
   }
   return out;
 }
-/** a front or rear face's outline less the Box Tube's slot down through it: one piece, or the two beside it */
-const slot = ({ box, tube: t }: BbBodyLayout, s: 1 | -1, P: BbPt[]): BbPt[][] => (t && (s > 0 ? t.x1 > box!.x1 - BB_BODY_T : t.x0 < box!.x0 + BB_BODY_T) ? beside(P, t.y0, t.y1) : [P]);
-/** what is left of the outline `P` either side of `a` to `b` */
-const beside = (P: BbPt[], a: number, b: number): BbPt[][] => [clipPoly(P, -1, 0, -a), clipPoly(P, 1, 0, b)].filter((Q) => Q.length > 2 && Math.max(...Q.map((p) => p[0])) - Math.min(...Q.map((p) => p[0])) > 0.05);
-
 /** THE PRINTED TRIM: the line between the two halves, and what the signs are set on */
 function trimParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
   const lay = bbBodyLayout(spec);
@@ -529,36 +440,25 @@ function trimParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
   if (B) {
     const [x0, x1, y0, y1] = [B.x0 + SPLIT_IN, B.x1 - SPLIT_IN, B.y0 + SPLIT_IN, B.y1 - SPLIT_IN];
     const [z0, z1] = [BB_DECK_Z, BB_DECK_Z + BB_SPLIT_H];
-    const t = lay.tube;
     const wall = (a: BbPt, b: BbPt): void => void out.push(facets(quad([a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1])));
-    /** along one side, less the tube's slot and a throat's */
-    const run = (a: BbPt, b: BbPt, k: 0 | 1, gaps: readonly (readonly [number, number])[]): void => {
-      const s = Math.sign(b[k] - a[k]);
-      let at = a[k];
-      const pt = (v: number): BbPt => (k ? [a[0], v] : [v, a[1]]);
-      for (const [g0, g1] of [...gaps].sort((p, q) => s * (p[0] - q[0]))) {
-        const [n, m] = s > 0 ? [g0, g1] : [g1, g0];
-        if (s * (b[k] - n) < 0) break;
-        if (s * (n - at) > 0.05) wall(pt(at), pt(n));
-        at = s * (m - at) > 0 ? m : at;
-      }
-      if (s * (b[k] - at) > 0.05) wall(pt(at), pt(b[k]));
-    };
     const cx = (B.x0 + B.x1) / 2;
     const th = bbSideThroat(spec)!;
-    const door = (e: 'left' | 'right'): [number, number][] => (bbMouths(spec).some((m) => m.edge === e) ? [[cx - th[0], cx + th[0]]] : []);
     // (beside a wheel's deck an upper plate stands in front of it)
     const deep = spec.width / 2 - 1;
-    if (-B.y0 < deep) run([x0, y0], [x1, y0], 0, [...door('right'), ...(t && t.y0 < B.y0 + 0.2 ? [[t.x0, t.x1] as const] : [])]);
-    run([x1, y0], [x1, y1], 1, t && t.x1 > B.x1 - 0.2 ? [[t.y0, t.y1]] : []);
-    if (B.y1 < deep) run([x1, y1], [x0, y1], 0, [...door('left'), ...(t && t.y1 > B.y1 - 0.2 ? [[t.x0, t.x1] as const] : [])]);
-    run([x0, y1], [x0, y0], 1, t && t.x0 < B.x0 + 0.2 ? [[t.y0, t.y1]] : []);
+    for (const [e, y, s] of [['right', y0, 1], ['left', y1, -1]] as const) {
+      if (s * -y >= deep) continue;
+      const [a, b] = s > 0 ? [x0, x1] : [x1, x0];
+      if (bbMouths(spec).some((m) => m.edge === e)) (wall([a, y], [cx - s * th[0], y]), wall([cx + s * th[0], y], [b, y]));
+      else wall([a, y], [b, y]);
+    }
+    wall([x1, y0], [x1, y1]);
+    wall([x0, y1], [x0, y0]);
   }
   return out;
 }
 
 /** WHAT A CAMERA CAN SEE INTO, as plain dark walls: the wheel wells, the throat behind an intake, a
- *  turret's bore and the slot a Box Tube stands in */
+ *  turret's bore */
 function darkParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry[] {
   const hl = spec.length / 2;
   const lay = bbBodyLayout(spec);
@@ -604,7 +504,7 @@ function darkParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
         })));
       }
     }
-  if (B) for (const b of bbTopPlate(spec, detail).bores) {
+  if (B) for (const b of bbTopPlate(spec, detail).bores.slice(0, bbIsTurreted(bbLauncherOf(spec, 0)) ? lay.discs.length : 0)) {
     const [z, d] = [B.z1 - 0.02, Math.max(0.1, Math.min(WELL, B.z1 - 7))];
     const tris: P3[] = [];
     const c: BbPt = [b.reduce((s, p) => s + p[0], 0) / b.length, b.reduce((s, p) => s + p[1], 0) / b.length];
@@ -620,19 +520,6 @@ function darkParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
       tris.push(...quad([Q[0], Q[1], z], [P[0], P[1], z], [P[0], P[1], top], [Q[0], Q[1], top]));
     });
     out.push(facets(tris));
-  }
-  const t = lay.tube;
-  if (B && t) {
-    // the slot's walls, facing into it, down to the low deck; just outside the panels' own cut
-    const [x0, x1, y0, y1] = [Math.max(t.x0 - 0.04, B.x0), Math.min(t.x1 + 0.04, B.x1), Math.max(t.y0 - 0.04, B.y0), Math.min(t.y1 + 0.04, B.y1)];
-    const wall = (a: BbPt, b: BbPt): void => void out.push(facets(quad([b[0], b[1], BB_DECK_Z], [a[0], a[1], BB_DECK_Z], [a[0], a[1], B.z1 - 0.03], [b[0], b[1], B.z1 - 0.03])));
-    if (x1 > x0 && y1 > y0) {
-      if (t.y0 > B.y0) wall([x0, y0], [x1, y0]);
-      if (t.x1 < B.x1) wall([x1, y0], [x1, y1]);
-      if (t.y1 < B.y1) wall([x1, y1], [x0, y1]);
-      if (t.x0 > B.x0) wall([x0, y1], [x0, y0]);
-      out.push(facets(quad([x0, y0, BB_DECK_Z + 0.04], [x1, y0, BB_DECK_Z + 0.04], [x1, y1, BB_DECK_Z + 0.04], [x0, y1, BB_DECK_Z + 0.04])));
-    }
   }
   return out;
 }

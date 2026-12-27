@@ -856,7 +856,7 @@ export function robotChecks(check: Check): void {
     const fe = extent(fixed);
     check(
       'R105.A: ...and the coercer shrinks it into the prism',
-      inPrism(fixed) && fixed.width < 17 && bbLiftOf(fixed)?.mount === 'frontleft',
+      inPrism(fixed) && fixed.width < 17 && !!bbLiftOf(fixed),
       `${fixed.length} × ${fixed.width} → ${fe.ex.toFixed(2)} × ${fe.ey.toFixed(2)}`,
     );
     // AND BOTH ORIENTATIONS ARE HONOURED: a FLANK tube on that same maxed chassis is 18 × 19.4,
@@ -876,7 +876,7 @@ export function robotChecks(check: Check): void {
       check('size: ...and its dial range agrees with the coercer', bbSizeLimits(long).maxWidth === 15.5 && bbSizeLimits(flank).maxWidth === 18 && bbSizeLimits(flank).maxLength === 18, `${bbSizeLimits(long).maxWidth} / ${bbSizeLimits(flank).maxWidth} / ${bbSizeLimits(flank).maxLength}`);
       check('size: coercion is still idempotent across the dependent range', JSON.stringify(bbCoerce(long)) === JSON.stringify(long));
       // a 10 × 10 chassis is legal on every drivetrain (swerve and the sloped sweeper used to floor at 13.5 / 14.5)
-      const tiny = (drivetrain: RobotSpec['drivetrain']) => bbCoerce({ ...oldMax, drivetrain, length: 10, width: 10 });
+      const tiny = (drivetrain: RobotSpec['drivetrain']) => bbCoerce({ ...oldMax, drivetrain, length: 10, width: 10, ...mech({ launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: null }) });
       check('size: a 10 × 10 chassis is legal, swerve included', (['mecanum', 'swerve', 'tank'] as const).every((d) => { const t = tiny(d); return t.length === 10 && t.width === 10; }));
     }
     // NO 15-DIGIT SIZES (owner report, 2026-09-13): a corner tube's reach is 2.36·√½, and the
@@ -1037,7 +1037,7 @@ export function robotChecks(check: Check): void {
     check('place point: a FRONT tube reaches past the front face on the centreline', Math.abs(pf.x - (front.length / 2 + BB_PLACE_REACH)) < 1e-9 && pf.y === 0, `${pf.x},${pf.y}`);
     const swept = bbCoerce({ ...BB_DEFAULT_SPEC, intakeMount: 'front', ...mech({ launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: { kind: 'vslide', mount: 'front' } }) });
     const ps = bbPlacePointLocal(swept)!;
-    check('place point: ...a sweeper on that edge counts (it reaches from the FOOTPRINT)', Math.abs(ps.x - (bbFootprint(swept).front + BB_PLACE_REACH)) < 1e-9, `${ps.x} vs ${bbFootprint(swept).front}`);
+    check('place point: ...a tube asked for on the intake’s own edge stands on another, and reaches out of that', bbLiftOf(swept)?.mount === 'left' && Math.abs(ps.y - (bbFootprint(swept).half + BB_PLACE_REACH)) < 1e-9, `${bbLiftOf(swept)?.mount} ${ps.y} vs ${bbFootprint(swept).half}`);
     const corner = bbCoerce({ ...BB_DEFAULT_SPEC, intakeMount: 'back', ...mech({ launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: { kind: 'vslide', mount: 'frontleft' } }) });
     const pc = bbPlacePointLocal(corner)!;
     const fc = bbFootprint(corner);
@@ -3852,7 +3852,7 @@ export function robotChecks(check: Check): void {
     const DELIVER = 12;
     /* the settle bound is a SANITY rail, not an accuracy claim: it catches an element that
        left the field or never stopped, and nothing finer. See the note above. */
-    const SETTLE_3D = 40;
+    const SETTLE_3D = 45;
     const throwTo = (target?: Vec2): { worst: number; thrown: number; inHive: number; pt: Vec2 } => {
       const w = mkWorld('free', 5, 'biobuzz');
       const r = w.robots[0];

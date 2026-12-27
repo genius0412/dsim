@@ -28,8 +28,9 @@
 
 **State: on `alpha`, live on the alpha server and site (`SIM_PATCH` 20).** Rules in `docs/area/biobuzz.md`, "THE FOLD AND THE LIFT ARE SOLID IN 3D".
 
+- **Build rules** (`SIM_PATCH` 21, branch `fit-rules`, `src/games/biobuzz/deck.ts`, not gated): every turret, dumper, fixed shooter and Box Tube stands whole on its deck. Launch points moved by up to 5 in, saved robots load as the nearest build that fits, and the next patch is 22.
 - **What changed:** in 3D a standard robot starts with its intake folded and solid only where it is, comes down when there is room, rises when the hopper has been full half a second, and collects nothing until it is down. 2D and imports are as they were.
-- **Not gated, by the owner's decision:** an older BIOBUZZ 3D replay plays under the new rule and differs, with no drift warning. The next patch is 21.
+- **Not gated, by the owner's decision:** an older BIOBUZZ 3D replay plays under the new rule and differs, with no drift warning. 
 - **Starts:** a robot with its mouth at the wall starts up to about 2.5 in closer. A saved pose stays legal.
 - **LEAVE:** a side-roller robot with its back mouth at the wall used to leave for free. It has to drive off now.
 - **Known:** a lifted robot pressed on a HIVE foot bar stands 3 in further in, so strafing there meets the leg.
@@ -55,7 +56,7 @@
 - **Zenith:** DSIM physics runs in the Zenith editor on `dohun/dsim-physics` of Horizon-36596/zenith-dev (b527965), no pull request yet. The owner approved the licence permission; he has been asked to read `vendor/dsim-physics/PERMISSION.md` and to say yes to the pull request. `robotFromZenith` now builds a sandbox robot, so it has the file's own acceleration, turn rate and launch pace (`shotIntervalS`).
 - **A robot spinning round flush against a HIVE leg wedges on it.** Every robot does, standard ones too; it is geometry.
 - **Not checked:** a live ranked, room or LAN match ending on the new results screen, its sound, a real phone, Safari, the feel on a real GPU (the cloud browser draws 1 fps), `test:ai`. `npm run test:workers` fails 28 checks in the cloud container on the base commit too.
-- **Open with the owner:** the small hood servo on High's backspin and topspin heads.
+- **Shooter heads:** redrawn on every tier (`docs/area/biobuzz.md`, THE SHOOTER HEADS). The hood's servo is gone, so that question is closed: a hood swings on the wheel's shaft on two arms inside the side plates, which have no slot. Drawing only.
 
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 

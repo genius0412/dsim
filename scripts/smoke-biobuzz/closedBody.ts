@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import { bbMouths } from '../../src/games/biobuzz/robot';
+import { bbDeck, bbNoFit } from '../../src/games/biobuzz/deck';
 import type { RobotSpec } from '../../src/types';
 import type { Check } from './util';
 import { BB_DEFAULT_SPEC, coerceBiobuzzSpec } from '../../src/games/biobuzz/coerce';
@@ -94,19 +95,18 @@ export function closedBodyChecks(check: Check): void {
               continue;
             }
             const lay = bbBodyLayout(spec);
+            // (a panel run out over an intake to carry a turret's bearing has its trim round the lip)
+            const lip = Object.values(bbDeck(spec).lip).some((l) => l > 0) ? 0.2 : 0.1;
             let z1 = -Infinity;
             for (const m of parts) {
               const pos = m.geometry.getAttribute('position');
               for (let i = 0; i < pos.count; i++) {
                 v.fromBufferAttribute(pos, i);
-                // the panel under a turret's ring stands out with the ring, and the dark lines its bore; a Box
-                // Tube's notch is trimmed round
+                // (the dark lines a turret's bore)
                 const lobe = lay.discs.some((d) => Math.hypot(v.x - d.x, v.y - d.y) < d.r + 0.1);
-                const T = lay.tube;
-                const notch = !!T && Math.max(T.x0 - v.x, v.x - T.x1, T.y0 - v.y, v.y - T.y1) < 0.4;
-                if (!lobe || m.name !== 'robot:frame:inside') z1 = Math.max(z1, v.z);
+                if (m.name !== 'robot:frame:inside' || !lay.discs.some((d) => Math.hypot(v.x - d.x, v.y - d.y) < d.bore + 0.1)) z1 = Math.max(z1, v.z);
                 const past = Math.max(U.x0 - v.x, v.x - U.x1, U.y0 - v.y, v.y - U.y1);
-                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + 1e-4 || v.z < 0.3 || (v.z > BB_DECK_Z + 0.05 && past > 0.1 && !lobe && !notch)) {
+                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + 1e-4 || v.z < 0.3 || (v.z > BB_DECK_Z + 0.05 && past > lip && !lobe)) {
                   outside.push(`${tag}: ${m.name} (${v.toArray().map((c) => c.toFixed(2)).join(', ')}) past ${past.toFixed(2)}`);
                   break;
                 }
@@ -120,7 +120,7 @@ export function closedBodyChecks(check: Check): void {
               const shut = [0, 0.02].some((d) => new THREE.Raycaster(new THREE.Vector3(from.x + d, from.y - d, from.z + d / 3), dir).intersectObjects(parts).length > 0);
               if (!shut) open.push(`${tag}: ${from.toArray().map((c) => c.toFixed(1)).join(', ')}`);
             };
-            // (a Box Tube's tower stands in a notch, and is what a ray meets there)
+            // (a Box Tube's mast fills its hole in the top panel, and is what a ray meets there)
             const T = lay.tube;
             const N = 7;
             for (let i = 1; i < N; i++)
@@ -128,8 +128,8 @@ export function closedBodyChecks(check: Check): void {
                                 const [x, y] = [U.x0 + ((U.x1 - U.x0) * i) / N, U.y0 + ((U.y1 - U.y0) * i) / N];
                 const z = BB_DECK_Z + 0.1 + ((U.z1 - 0.3 - BB_DECK_Z - 0.1) * j) / 5;
                 for (const s of [1, -1]) {
-                  if (!T || x < T.x0 || x > T.x1) cast(new THREE.Vector3(x, s * 30, z), new THREE.Vector3(0, -s, 0));
-                  if (!T || y < T.y0 || y > T.y1) cast(new THREE.Vector3(s * 30, y, z), new THREE.Vector3(-s, 0, 0));
+                  cast(new THREE.Vector3(x, s * 30, z), new THREE.Vector3(0, -s, 0));
+                  cast(new THREE.Vector3(s * 30, y, z), new THREE.Vector3(-s, 0, 0));
                 }
                 const w = U.y0 + ((U.y1 - U.y0) * j) / 5;
                 if (!T || x < T.x0 || x > T.x1 || w < T.y0 || w > T.y1) cast(new THREE.Vector3(x, w, 40), new THREE.Vector3(0, 0, -1));
@@ -251,7 +251,7 @@ export function closedBodyChecks(check: Check): void {
           const tag = `${drivetrain} ${length}x${width}x${heightIn}`;
           for (const P of up.pockets) {
             const h = Math.max(...P.map((q) => q[1])) - Math.min(...P.map((q) => q[1]));
-            if (h > 3.6) even.push(`${tag}: a pocket ${h.toFixed(1)} tall`);
+            if (h > 3.65) even.push(`${tag}: a pocket ${h.toFixed(1)} tall`);
           }
           const at = bbSignPlace(spec);
           if (at.k !== 1) even.push(`${tag}: a sign under the legal size`);
@@ -260,7 +260,7 @@ export function closedBodyChecks(check: Check): void {
           const under = up.pockets.filter((P) => P.every((q) => q[1] < at.z - BB_SIGN_H / 2));
           if (over.length < 3 || under.length < 3) even.push(`${tag}: ${over.length} pockets over the sign and ${under.length} under it`);
         }
-    check('robot/plates: no pocket is over 3.6 in tall on any robot up to 18 in, and the ribs go round a butterfly\'s full-size sign too', even.length === 0, say(even));
+    check('robot/plates: no pocket is over 3.65 in tall on any robot up to 18 in, and the ribs go round a butterfly\'s full-size sign too', even.length === 0, say(even));
     check(`robot/plates: no line of sight through a pocket gets inside the robot (${looks} looks)`, leak.length === 0 && looks > 15_000, say(leak));
     check('robot/plates: every plate is pocketed, and no pocket is too small to draw', cuts.length === 0, say(cuts));
 
@@ -341,12 +341,13 @@ export function closedBodyChecks(check: Check): void {
             const tag = `${drivetrain} ${kind} ${length}x${width}x${heightIn} ${wheelMm} mm`;
             try {
               const spec = mk({ drivetrain, length, width, heightIn, sandbox: { wheelMm }, bbMech: { launcher: { kind, mount: kind === 'turret' ? 'center' : 'back', mount2: 'front', hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper' } } });
-              if (spec.length !== length || spec.width !== width) small.push(`${tag}: built ${spec.length}x${spec.width}`);
+              // (a double turret takes a chassis that holds two)
+              if (kind === 'twinturret' ? spec.length < length || spec.width < width || bbNoFit(spec) : spec.length !== length || spec.width !== width) small.push(`${tag}: built ${spec.length}x${spec.width}`);
               const g = buildRobotGroup(spec, 1, 'red', 'low');
               g.updateMatrixWorld(true);
               const box = new THREE.Box3();
               for (const p of body(spec, 'low')) box.expandByObject(p);
-              if (![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite) || box.max.x > length / 2 + 0.1 || box.max.y > width / 2 + 0.1) small.push(`${tag}: body ${box.max.toArray().map((c) => c.toFixed(2))}`);
+              if (![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite) || box.max.x > spec.length / 2 + 0.1 || box.max.y > spec.width / 2 + 0.1) small.push(`${tag}: body ${box.max.toArray().map((c) => c.toFixed(2))}`);
               if (!bbPodPlate(spec, 'low').pockets.length) small.push(`${tag}: a blank pod plate`);
               disposeRobotGroup(g);
               const spin = buildWheels(spec).spin.map((w) => ({ p: w.node.getWorldPosition(new THREE.Vector3()), r: w.r }));

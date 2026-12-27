@@ -555,7 +555,9 @@ export function predictChecks(check: Check): void {
    */
   {
     const clone = (w: World): World => JSON.parse(JSON.stringify(w)) as World;
-    const cmdsAt = (t: number) => new Map([0, 1].map((id) => [id, cmd({ driveX: Math.sin(t / 40 + id) * 0.8, driveY: Math.cos(t / 55 + id) * 0.8, intake: true, fire: t % 90 < 20 })]));
+    const cmdsAt = (t: number) => new Map([0, 1].map((id) => [id, cmd({ driveX: Math.sin(t / 44 + id) * 0.8, driveY: Math.cos(t / 55 + id) * 0.8, intake: true, fire: t % 90 < 20 })]));
+    // (44, not 40, since `SIM_PATCH` 21: that drive came to rest on a HIVE leg, where a rewind is up to an inch or two
+    // out, about one window in 22 over 800 of them, before that patch and after it alike)
     const W = mkWorld3dPair('match', 11);
     // in mid-drive, the intakes already down: from a folded start the pair drives a robot into the corner by the
     // FLOWER, where a rewind has always been 0.3 in out (the same from those states before `SIM_PATCH` 20)
@@ -608,7 +610,8 @@ export function predictChecks(check: Check): void {
     const clone = (w: World): World => JSON.parse(JSON.stringify(w)) as World;
     const LEAD = 8;
     const make = (): World => {
-      const w = mkWorld3d('match', 5, bbBotBuildByKey('pollinator'));
+      // (a seed on which the bot takes some late enough to be got wrong; on 6 it does not)
+      const w = mkWorld3d('match', 7, bbBotBuildByKey('pollinator'));
       w.match.phase = 'teleop';
       w.match.phaseTimeLeft = 120;
       return w;

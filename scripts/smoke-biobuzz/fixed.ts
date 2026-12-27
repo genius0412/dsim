@@ -48,51 +48,54 @@ function fnv(s: string): number {
 }
 
 /**
+ * EVERY PIN BELOW WAS RE-RECORDED 2026-12-26 FOR `SIM_PATCH` 21, whose rule has no gate: the build rules moved the
+ * launch points and the 3D bodies. With only the old launch points put back, all five 2D pins returned.
+ *
  * THE BYTE-IDENTITY PINS, recorded on feat/robot-import 3d9a4120 BEFORE any fixed-shooter code
  * existed (`docs/area/biobuzz.md`, "THE FIXED LAUNCHER"): four robots — the old StarterBot DUMPER
  * build as a literal, a centre turret with a Box Tube, a double turret, a butterfly dumper — all
  * assists on, the fire button on a cadence. Never re-record one to make a fixed-shooter change pass.
  */
 const PINS: Record<'2d' | '3d', string> = {
-  '2d': 'fired=11 3525934781:3812545783 1988126172:1703690097 2975500586:1371265807',
-  '3d': 'fired=12 2259282571:3296364658 3036636113:1951921581',
+  '2d': 'fired=15 1738219178:381042503 3654147012:378684628 50275896:4242172050',
+  '3d': 'fired=16 4161061520:1404906566 4269682645:3773345100',
 };
 /** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
  *  folded and lift them on a full hopper. With the intakes held down (`intakeStaysDown`) it is this, as before */
-const PIN_PATCH19_3D = 'fired=12 1099624915:3757282548 262056147:1825264160';
+const PIN_PATCH19_3D = 'fired=13 801402806:1689959409 1983820729:3218721162';
 /** both re-recorded 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch an
  *  element. These are the pins they had; a world stepped under patch 17 must reproduce them. */
 const PINS_PATCH17: Record<'2d' | '3d', string> = {
-  '2d': 'fired=18 258234744:946965573 1278779379:3566133574 3603985451:3780884625',
-  '3d': 'fired=14 295656296:616646712 2437008896:3257676741',
+  '2d': 'fired=16 2287359990:3000712325 4152557521:4204935425 2846198306:2821364926',
+  '3d': 'fired=17 1393537052:1369631881 3720031406:320050491',
 };
 /** both re-recorded 2026-12-25 for `SIM_PATCH` 17: the launcher stands on the upper body. These are the
  *  pins they had; a world stepped under patch 16 must reproduce them. */
 const PINS_PATCH16: Record<'2d' | '3d', string> = {
-  '2d': 'fired=22 3945199010:3589168027 1075991884:561557850 548983707:254628579',
-  '3d': 'fired=14 95987191:2575571547 764275925:1802025828',
+  '2d': 'fired=21 259919270:1963431163 597978230:4078379328 1168284419:2331587296',
+  '3d': 'fired=14 1986261648:380101292 107629468:1452795115',
 };
 /** both re-recorded 2026-12-25 for `SIM_PATCH` 16: the intake is open at its ends, so these robots
  *  collect more. These are the pins they had; a world stepped under patch 15 must reproduce them. */
 const PINS_PATCH15: Record<'2d' | '3d', string> = {
-  '2d': 'fired=17 2126857166:3273781951 3482816271:29907275 1881524541:3492805298',
-  '3d': 'fired=11 900199740:224077844 2331922158:2144693302',
+  '2d': 'fired=17 1714706767:2020001497 835531751:3760665382 4147833800:283298629',
+  '3d': 'fired=12 2419699651:76657036 3935445204:3029272043',
 };
 /** `'3d'` re-recorded 2026-12-16 for `SIM_PATCH` 15: only boxes meet the tiles, and a turret's cylinder
  *  has a contact skin. This is the pin it had; a world stepped under patch 14 must still reproduce it. */
-const PIN_3D_PATCH14 = 'fired=11 3143138018:968569403 2080766:4176946555';
+const PIN_3D_PATCH14 = 'fired=12 1078622564:2779572650 1972757496:667078706';
 /** `'2d'` re-recorded 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): the worldHash halves — the
  *  physics — are unchanged, and only the penalty state in the whole-world JSON moved. This is the
  *  pin it had, and a world stepped under patch 12 must still reproduce it. */
-const PIN_2D_PATCH12 = 'fired=17 2126857166:3339463799 3482816271:2456356880 1881524541:1265804104';
+const PIN_2D_PATCH12 = 'fired=17 1714706767:2020001497 835531751:3760665382 4147833800:1758093561';
 /** `'3d'` re-recorded 2026-10-04 for `SIM_PATCH` 7: a robot meets a FLOWER's middle and top plates
  *  over their measured outline, not a box. This is the pin it had; a world stepped under patch 6
  *  must still reproduce it. */
-const PIN_3D_PATCH6 = 'fired=11 2256851025:431673127 2013511614:1719602821';
+const PIN_3D_PATCH6 = 'fired=12 2136863818:60406104 912549900:3253078839';
 /** `'3d'` was re-recorded 2026-10-02 for `SIM_PATCH` 3 — the 3D wall square-up moved into the solve,
  * not a fixed-shooter change. This is the pin it had, and a world stepped under patch 2 (a replay
  * recorded before) must still reproduce it exactly. */
-const PIN_3D_PATCH2 = 'fired=14 792568759:3921678035 1757396625:728582646';
+const PIN_3D_PATCH2 = 'fired=11 859078887:916151894 3307287855:1965646986';
 const PIN_SPECS: Partial<RobotSpec>[] = [
   { drivetrain: 'tank', driveRpm: 286, length: 15, width: 16, intakeMount: 'front', scoreMode: 'dumper', shooterMount: 'front', ballStorage: 4, bbMech: { launcher: { kind: 'dumper', mount: 'front', hoodDeg: 75 }, lift: null } },
   { scoreMode: 'turret', intakeMount: 'front', bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } },
@@ -317,8 +320,8 @@ export function fixedChecks(check: Check): void {
     check('fixed: …and the clamped one is a fixed point', J(bbCoerce(hostile)) === J(hostile));
     check('fixed: a fixed launcher’s intake takes no NECTAR unless it is built POLLEN + NECTAR', !bbCarriesNectar(kit));
     check('fixed: it is ONE head on its edge, not a line across the side', !bbSpansEdge('fixed') && bbSpansEdge('dumper'));
-    const tubeAtCorner = bbCoerce({ ...KIT, bbMech: { launcher: KIT.bbMech!.launcher, lift: { kind: 'vslide', mount: 'frontleft' } } });
-    check('fixed: …so a Box Tube may sit on the corner beside it', tubeAtCorner.bbMech?.lift?.mount === 'frontleft', J(tubeAtCorner.bbMech?.lift));
+    const tubeAtCorner = bbCoerce({ ...KIT, bbMech: { launcher: KIT.bbMech!.launcher, lift: { kind: 'vslide', mount: 'backleft' } } });
+    check('fixed: …so a Box Tube may sit on a corner of its robot', tubeAtCorner.bbMech?.lift?.mount === 'backleft', J(tubeAtCorner.bbMech?.lift));
     check('fixed: the mass floor prices it (tank 13 + sweeper 1.5 + fixed 3.5 = 18)', bbMassLimits(kit).min === 18, String(bbMassLimits(kit).min));
   }
 
