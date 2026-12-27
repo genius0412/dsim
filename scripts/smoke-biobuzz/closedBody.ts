@@ -96,7 +96,10 @@ export function closedBodyChecks(check: Check): void {
             }
             const lay = bbBodyLayout(spec);
             // (a panel run out over an intake to carry a turret's bearing has its trim round the lip)
-            const lip = Object.values(bbDeck(spec).lip).some((l) => l > 0) ? 0.2 : 0.1;
+            const D = bbDeck(spec);
+            const lip = Object.values(D.lip).some((l) => l > 0) ? 0.2 : 0.1;
+            /** the panel's own tongue, and the two ribs and the folded edge that hold it up: nothing hangs lower */
+            const tongue = (q: THREE.Vector3): boolean => q.z > U.z1 - 0.85 && q.x > D.x0 - 0.02 && q.x < D.x1 + 0.02 && q.y > D.y0 - 0.02 && q.y < D.y1 + 0.02;
             let z1 = -Infinity;
             for (const m of parts) {
               const pos = m.geometry.getAttribute('position');
@@ -106,7 +109,7 @@ export function closedBodyChecks(check: Check): void {
                 const lobe = lay.discs.some((d) => Math.hypot(v.x - d.x, v.y - d.y) < d.r + 0.1);
                 if (m.name !== 'robot:frame:inside' || !lay.discs.some((d) => Math.hypot(v.x - d.x, v.y - d.y) < d.bore + 0.1)) z1 = Math.max(z1, v.z);
                 const past = Math.max(U.x0 - v.x, v.x - U.x1, U.y0 - v.y, v.y - U.y1);
-                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + 1e-4 || v.z < 0.3 || (v.z > BB_DECK_Z + 0.05 && past > lip && !lobe)) {
+                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + 1e-4 || v.z < 0.3 || (v.z > BB_DECK_Z + 0.05 && past > lip && !lobe && !tongue(v))) {
                   outside.push(`${tag}: ${m.name} (${v.toArray().map((c) => c.toFixed(2)).join(', ')}) past ${past.toFixed(2)}`);
                   break;
                 }

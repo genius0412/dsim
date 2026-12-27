@@ -6587,8 +6587,7 @@ button.bb-cell:where(:not(:disabled)):active {
 /* TAKEN and FRAME read the same way, because they are the same fact: something else owns this
    piece of chassis. A dashed edge and muted ink, NOT an opacity fade: a faded cell dims the
    mechanism glyph it carries, and a fade reads as "not working" rather than "someone else's".
-   The reason is a `.ds-hint` line under the map (a disabled button cannot take focus, so its
-   `title` alone reaches neither a keyboard nor a phone). `.chassis-sw` locks the same way. */
+   Nothing is written under the map: a greyed cell speaks for itself. `.chassis-sw` locks the same way. */
 .bb-cell:disabled,
 .bb-cell.dead {
   cursor: default;

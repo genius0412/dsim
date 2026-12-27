@@ -16,7 +16,7 @@ import { chassisInertia } from '../../../sim/robot';
 import { shoveMass } from '../../../sim/drivetrain';
 import { BALL_REST_SPEED, PHYS_WALL_FRICTION, GRAVITY, PHYS_SOLVER_ITERS, PHYS_ALLOWED_ERROR, simPatchAtLeast } from '../../../config';
 import { BB3_CCD_SPEED, BB3_CONTACT_FREQ, BB3_FIT_DEPTH, BB3_FIT_MAX, BB3_FIT_STEP, BB3_LAUNCH_CLEAR_MAX, BB3_LAUNCH_CLEAR_SLOP, BB3_LAUNCH_CLEAR_STEP, BB3_REST_SPEED, BB3_REST_TICKS, BB3_ROLL_DECEL, BB3_ROLL_FLOOR_Z, BB3_WALL_H, BB3_HIVE_SHED_AFTER, BB3_HIVE_SHED_MAX, BB3_HIVE_SHED_MIN_Z, BB3_HIVE_SHED_REGION_X, BB3_HIVE_SHED_REGION_Y, BB3_HIVE_SHED_SPEED, BB3_HIVE_SHED_VZ, BB_POLLEN_R, bbDeployed, bbHeightNow, bbUpperBody } from '../config';
-import { bbStageKey, bbStageTick } from '../intakeStage';
+import { bbStageKey, bbStageRules, bbStageTick } from '../intakeStage';
 import { bbRampSettled, intakeArmsPre16, intakeReachPre18 } from '../robot';
 import { boxesOnTilesPre15, importBandCutsPre7, importSideRollersPre6, importSkirtsPre14 } from '../importMech';
 import {
@@ -735,7 +735,7 @@ export function intakeStages3d(world: World, engine: Engine3d): void {
       if (near) return false;
       elements ??= new Set([...engine.elements.values()].map((b) => b.handle));
       const ids = elements;
-      if (!stageHasRoom(RAPIER, engine.world3d, body, r.spec, builtHeight(engine, r), i, to, (h) => ids.has(h))) return false;
+      if (!stageHasRoom(RAPIER, engine.world3d, body, r.spec, builtHeight(engine, r), i, bbStageRules(r.spec)[i].ramp ? 'down' : to, (h) => ids.has(h))) return false;
       return (went = true);
     });
     if (went) moved.push(r);

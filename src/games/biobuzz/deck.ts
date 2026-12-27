@@ -5,6 +5,7 @@ import {
   BB_LIFT_POSITIONS,
   type BbLauncherSpec,
   bbCellsAdjacent,
+  bbHeadSize,
   bbIsTurreted,
   bbLauncherBlocker,
   bbLauncherOf,
@@ -36,8 +37,9 @@ import {
  *
  *  · A TURRET's whole bearing stands on the flat of the deck, `BB_DECK_MARGIN` in from its edge, and its
  *    head turns inside the chassis outline.
- *  · A DOUBLE TURRET is two such bearings (smaller ones), with two heads facing the same way clear of
- *    each other. Only one facing forward has to be inside the outline: two 5-in sweeps never are.
+ *  · A DOUBLE TURRET is two such bearings (smaller ones), with two heads clear of each other. Only one facing
+ *    forward has to be inside the outline, for two 5-in sweeps never are, and over an intake not even that:
+ *    there the panel runs out to the chassis's edge to carry it, over the intake it covers.
  *  · A FIXED SHOOTER's plinth and a DUMPER's feet stand on the flat of the deck.
  *  · THE BOX TUBE comes up through the deck, `BB_TUBE_INSET` in from both edges it is near, in a flange
  *    bolted to it. Not on a side with an intake, which folds into that space.
@@ -95,6 +97,9 @@ export interface BbDeck extends BbPlan {
   /** how far the panel runs out over each intake edge to carry a bearing (0 but on a short robot). It is
    *  in `x0`…`y1` already */
   lip: Record<BbEdge, number>;
+  /** half the width of a lip that carries one of a double's bearings, about the middle of its edge. A single
+   *  turret's is as wide as the straight edge it runs out of */
+  tongue?: number;
   /** a turret's bearing: its radius */
   ring: number;
 }
@@ -102,6 +107,8 @@ export interface BbDeck extends BbPlan {
 /** a double turret's bearings, and the smallest one a head stands on (in) */
 const TWIN_RING = 2.6;
 const RING_MIN = 2.1;
+/** the panel either side of a double's bearing where it runs out over an intake (in) */
+const TONGUE_SIDE = 0.9;
 
 /** THE FLAT OF THE UPPER DECK, and the bearing it carries */
 export function bbDeck(spec: Sized): BbDeck {
@@ -109,11 +116,20 @@ export function bbDeck(spec: Sized): BbDeck {
   const D = { x0: U.x0 + BB_SHOULDER, x1: U.x1 - BB_SHOULDER, y0: U.y0 + BB_PLATE_IN + BB_SHOULDER, y1: U.y1 - BB_PLATE_IN - BB_SHOULDER };
   const [f, r] = bbPlanRun(spec).map((c) => (c ? c - (2 - Math.SQRT2) * BB_SHOULDER : 0));
   const lip: Record<BbEdge, number> = { front: 0, back: 0, left: 0, right: 0 };
-  const depth = Math.min(D.x1 - D.x0, D.y1 - D.y0);
   const most = Math.min(3.8, 0.24 * Math.min(spec.length, spec.width));
-  const kind = bbLauncherOf(spec as RobotSpec, 0).kind;
-  const ring = kind === 'twinturret' ? Math.min(TWIN_RING, most) : Math.min(most, Math.max(RING_MIN, depth / 2 - BB_DECK_MARGIN));
-  if (kind === 'turret') {
+  const l = bbLauncherOf(spec as RobotSpec, 0);
+  const flat = { ...D, cut: [f, r] as [number, number], lip };
+  if (l.kind === 'twinturret') {
+    const { ring, over } = twinReach(spec, { ...flat, ring: Math.min(TWIN_RING, most) }, l);
+    for (const e of Object.keys(over) as BbEdge[]) lip[e] = over[e]!;
+    return { x0: D.x0 - lip.back, x1: D.x1 + lip.front, y0: D.y0 - lip.right, y1: D.y1 + lip.left, cut: [f, r], lip, ring, tongue: ring + BB_DECK_MARGIN + TONGUE_SIDE };
+  }
+  const depth = Math.min(D.x1 - D.x0, D.y1 - D.y0);
+  let ring = Math.min(most, Math.max(RING_MIN, depth / 2 - BB_DECK_MARGIN));
+  if (l.kind === 'turret') {
+    // (off the middle, no bigger than leaves its cell a different place from the middle one)
+    const d = MOUNT_DIR[l.mount];
+    for (const span of [d.x ? D.x1 - D.x0 : Infinity, d.y ? D.y1 - D.y0 : Infinity]) ring = Math.min(ring, Math.max(RING_MIN, span / 2 - CELL_MIN - BB_DECK_MARGIN));
     const mouths = mouthsOf(spec);
     const need = 2 * (ring + BB_DECK_MARGIN);
     for (const [ends, gap] of [[['front', 'back'], need - (D.x1 - D.x0)], [['left', 'right'], need - (D.y1 - D.y0)]] as const) {
@@ -124,12 +140,72 @@ export function bbDeck(spec: Sized): BbDeck {
   return { x0: D.x0 - lip.back, x1: D.x1 + lip.front, y0: D.y0 - lip.right, y1: D.y1 + lip.left, cut: [f, r], lip, ring };
 }
 
+/**
+ * A DOUBLE TURRET'S DECK. Its two heads stand a sweep and a sweep apart, and where the flat of the deck is too short
+ * for that the panel runs out over an intake edge, as a real robot's top plate does, no further than the chassis's own
+ * edge and only as far as it has to (owner, 2026-12-27: "There are existing robots that are single intake double turret
+ * front and back but ours can't fit?"). The bearings shrink before the build is refused.
+ */
+function twinReach(spec: Sized, D: BbDeck, l: BbLauncherSpec): { ring: number; over: Partial<Record<BbEdge, number>> } {
+  const mouths = mouthsOf(spec);
+  const [a, b] = [MOUNT_DIR[l.mount], MOUNT_DIR[l.mount2 ?? l.mount]];
+  const need = sweepOf(spec, 0) + sweepOf(spec, 1);
+  const axes = [
+    { ends: ['back', 'front'] as const, at: [Math.sign(a.x), Math.sign(b.x)], room: ['x0', 'x1'] as const, h: spec.length / 2, corner: !!(a.y || b.y) },
+    { ends: ['right', 'left'] as const, at: [Math.sign(a.y), Math.sign(b.y)], room: ['y0', 'y1'] as const, h: spec.width / 2, corner: !!(a.x || b.x) },
+  ];
+  const at = (R: BbPlan, [lo, hi]: readonly ['x0' | 'y0', 'x1' | 'y1'], s: number): number => (s > 0 ? R[hi] : s < 0 ? R[lo] : (R[lo] + R[hi]) / 2);
+  const tryRing = (ring: number): Partial<Record<BbEdge, number>> | null => {
+    const e = ring + BB_DECK_MARGIN;
+    const Q = { ...D, ring };
+    const R = [ringRoom(spec, Q, 0, true), ringRoom(spec, Q, 1, true)];
+    const off = axes.map((k) => at(R[0], k.room, k.at[0]) - at(R[1], k.room, k.at[1]));
+    const over: Partial<Record<BbEdge, number>> = {};
+    let ok = hyp(off[0], off[1]) >= need - 1e-9;
+    axes.forEach((k, i) => {
+      const ends = k.ends.filter((q) => mouths.includes(q));
+      const far = [k.at[0], k.at[1]].filter((q) => q !== 0);
+      const [d0, d1] = [D[k.room[0]], D[k.room[1]]];
+      if (!ends.length || k.corner) return;
+      if (k.at[0] === k.at[1]) {
+        // side by side on this axis: a deck too short for a bearing carries it over the intake, as a single's is
+        const gap = 2 * e - (d1 - d0);
+        if (gap > 0 && !far.length) for (const q of ends) over[q] = gap / ends.length;
+      } else if (!ok && far.length === 2) {
+        const gap = Math.sqrt(Math.max(0, need * need - off[1 - i] * off[1 - i])) - Math.abs(off[i]);
+        const out = ends.map((q) => {
+          const s = q === k.ends[1] ? 1 : -1;
+          const head = R[k.at[0] === s ? 0 : 1];
+          return { q, now: s * at(head, k.room, s), flat: s * (s > 0 ? d1 : d0) };
+        });
+        // (shared by two intakes, all of it over one)
+        if (out.every((o) => o.now + gap / ends.length + e <= k.h + 1e-9)) {
+          for (const o of out) over[o.q] = Math.max(0, o.now + gap / ends.length + e - o.flat);
+          ok = true;
+        }
+      }
+    });
+    return ok ? over : null;
+  };
+  // (the smallest first: most of what does not fit does not fit at any size)
+  const least = tryRing(Math.min(D.ring, RING_MIN));
+  if (!least) return { ring: D.ring, over: {} };
+  for (let ring = D.ring; ring > RING_MIN; ring -= 0.05) {
+    const over = tryRing(ring);
+    if (over) return { ring, over };
+  }
+  return { ring: Math.min(D.ring, RING_MIN), over: least };
+}
+
 /** how far inside the flat of the deck a disc of radius `r` (0 for a point) stands: negative is over its edge */
 export function bbOnDeck(D: BbDeck, p: Pt, r = 0): number {
   const side = Math.max(p.y - D.y1, D.y0 - p.y);
-  // (a lip is as wide as the straight edge it runs out of)
+  // (a lip is as wide as the straight edge it runs out of, or as its tongue)
   const corner = (c: number, x: number): number => (c <= 0 ? Infinity : x > 0 ? -c - side : (-c - x - side) / Math.SQRT2);
-  return Math.min(-side, D.x1 - p.x, p.x - D.x0, corner(D.cut[0], p.x - D.x1 + D.lip.front), corner(D.cut[1], D.x0 + D.lip.back - p.x)) - r;
+  const on = Math.min(-side, D.x1 - p.x, p.x - D.x0, corner(D.cut[0], p.x - D.x1 + D.lip.front), corner(D.cut[1], D.x0 + D.lip.back - p.x));
+  if (D.tongue === undefined) return on - r;
+  const past = (lip: number, out: number, along: number): number => (lip > 0 && out + r > -lip + 1e-9 ? D.tongue! - Math.abs(along) : Infinity);
+  return Math.min(on, past(D.lip.front, p.x - D.x1, p.y), past(D.lip.back, D.x0 - p.x, p.y), past(D.lip.left, p.y - D.y1, p.x), past(D.lip.right, D.y0 - p.y, p.x)) - r;
 }
 const rectOnDeck = (D: BbDeck, q: BbPlan): number => Math.min(...[q.x0, q.x1].flatMap((x) => [q.y0, q.y1].map((y) => bbOnDeck(D, { x, y }))));
 
@@ -222,10 +298,12 @@ export function turretRadius(spec: Sized): number {
 }
 /** WHAT A HEAD REACHES FROM ITS AXIS (in), POLLEN's and NECTAR's: ahead of it, behind it and either side, over every
  *  shot style, tier and hood angle. Measured off the drawn heads; the FIT lane measures them again */
-export const BB_HEAD_REACH = [{ nose: 3.96, tail: 3.97, side: 2.97 }, { nose: 4.36, tail: 4.34, side: 3.37 }] as const;
+export const BB_HEAD_REACH = [{ nose: 3.96, tail: 3.64, side: 2.97 }, { nose: 4.36, tail: 4.16, side: 3.37 }] as const;
 /** air between a turning head and the Box Tube (in) */
 const TUBE_AIR = 0.1;
-const sweepOf = (which: 0 | 1): number => (which ? BB3_NECTAR_TURRET_R : BB3_TURRET_R);
+/** (one head for both elements is the NECTAR one, `bbHeadSize`) */
+const sizeOf = (spec: Sized, which: 0 | 1): 0 | 1 => bbHeadSize(spec as RobotSpec, which);
+const sweepOf = (spec: Sized, which: 0 | 1): number => (sizeOf(spec, which) ? BB3_NECTAR_TURRET_R : BB3_TURRET_R);
 const clampTo = (v: number, lo: number, hi: number): number => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)));
 const off = (p: Pt, Q: BbPlan): [number, number] => [p.x < Q.x0 ? p.x - Q.x0 : p.x > Q.x1 ? p.x - Q.x1 : 0, p.y < Q.y0 ? p.y - Q.y0 : p.y > Q.y1 ? p.y - Q.y1 : 0];
 
@@ -233,8 +311,8 @@ const off = (p: Pt, Q: BbPlan): [number, number] => [p.x < Q.x0 ? p.x - Q.x0 : p
  *  double turret, to face forward) inside the outline, as far as there is room for both */
 function ringRoom(spec: Sized, D: BbDeck, which: 0 | 1, twin: boolean): BbPlan {
   const r = D.ring + BB_DECK_MARGIN;
-  const [hl, hw, H] = [spec.length / 2, spec.width / 2, BB_HEAD_REACH[which]];
-  const S = sweepOf(which);
+  const [hl, hw, H] = [spec.length / 2, spec.width / 2, BB_HEAD_REACH[sizeOf(spec, which)]];
+  const S = sweepOf(spec, which);
   const [fore, aft, side] = twin ? [H.nose, H.tail, H.side] : [S, S, S];
   const axis = (d0: number, d1: number, a: number, b: number): [number, number] => {
     const [lo, hi] = [d0 + r, d1 - r];
@@ -243,7 +321,9 @@ function ringRoom(spec: Sized, D: BbDeck, which: 0 | 1, twin: boolean): BbPlan {
   };
   const [x0, x1] = axis(D.x0, D.x1, aft - hl, hl - fore);
   const [y0, y1] = axis(D.y0, D.y1, side - hw, hw - side);
-  return { x0, x1, y0, y1 };
+  if (!twin) return { x0, x1, y0, y1 };
+  // (a double's panel runs out over an intake exactly as far as its bearing goes, and its head stands over the intake)
+  return { x0: D.lip.back ? D.x0 + r : x0, x1: D.lip.front ? D.x1 - r : x1, y0: D.lip.right ? D.y0 + r : y0, y1: D.lip.left ? D.y1 - r : y1 };
 }
 
 /** where a turret's bearing goes for its cell: the near end of its room each way, the middle of it for a
@@ -268,7 +348,7 @@ function ringAt(spec: Sized, l: BbLauncherSpec, pos: BbMountPos): Pt {
   const lift = bbLiftOf(spec as RobotSpec);
   if (!lift) return p;
   const Q = tubePlan(spec, lift.mount);
-  const S = sweepOf(which) + TUBE_AIR;
+  const S = sweepOf(spec, which) + TUBE_AIR;
   const [ox, oy] = off(p, Q);
   if (hyp(ox, oy) >= S) return p;
   // the shortest way out of its reach that stays on the deck
@@ -296,7 +376,7 @@ function ringAt(spec: Sized, l: BbLauncherSpec, pos: BbMountPos): Pt {
 }
 
 /** what a fixed shooter's plinth and its head reach, out along its facing and behind (in): the same head */
-const fixedSpan = (): { foot0: number; foot1: number; nose: number; tail: number } => ({ foot0: -3.5, foot1: 3.72, nose: BB_HEAD_REACH[0].nose, tail: BB_HEAD_REACH[0].tail });
+const fixedSpan = (spec: Sized): { foot0: number; foot1: number; nose: number; tail: number; side: number } => ({ foot0: -3.5, foot1: 3.72, ...BB_HEAD_REACH[sizeOf(spec, 0)] });
 /** half a plinth's width, with the feet it is bolted down by (in) */
 const PLINTH_HALF = 2.3;
 /** the plinth itself, along the facing, no longer than the deck under it */
@@ -307,7 +387,7 @@ export function bbFixedPlinth(spec: Sized, edge: BbEdge): { u0: number; u1: numb
   const at = p.x * n.x + p.y * n.y;
   const near = { front: D.x1, back: -D.x0, left: D.y1, right: -D.y0 }[edge];
   const far = { front: -D.x0, back: D.x1, left: -D.y0, right: D.y1 }[edge];
-  const { foot0, foot1 } = fixedSpan();
+  const { foot0, foot1 } = fixedSpan(spec);
   return { u0: Math.max(foot0, 0.05 - far - at), u1: Math.min(foot1, near - 0.05 - at) };
 }
 function fixedAt(spec: Sized, edge: BbEdge): Pt {
@@ -315,7 +395,7 @@ function fixedAt(spec: Sized, edge: BbEdge): Pt {
   const n = EDGE_DIR[edge];
   const h = n.x ? spec.length / 2 : spec.width / 2;
   const near = { front: D.x1, back: -D.x0, left: D.y1, right: -D.y0 }[edge];
-  const { foot1, nose, tail } = fixedSpan();
+  const { foot1, nose, tail } = fixedSpan(spec);
   // out to where its plinth ends on the deck and its nose inside the outline, and no further back than its tail is
   const u = Math.max(Math.min(near - 0.1 - foot1, h - nose), tail - h);
   return { x: n.x ? n.x * u : clampTo(0, D.x0 + D.cut[1] + 2.4, D.x1 - D.cut[0] - 2.4), y: n.y * u };
@@ -324,8 +404,7 @@ function fixedAt(spec: Sized, edge: BbEdge): Pt {
 function fixedPlan(spec: Sized, edge: BbEdge): BbPlan {
   const p = fixedAt(spec, edge);
   const n = EDGE_DIR[edge];
-  const { nose, tail } = fixedSpan();
-  const s = BB_HEAD_REACH[0].side;
+  const { nose, tail, side: s } = fixedSpan(spec);
   const [a, b] = [Math.min(nose * (n.x + n.y), -tail * (n.x + n.y)), Math.max(nose * (n.x + n.y), -tail * (n.x + n.y))];
   return n.x ? { x0: p.x + a, x1: p.x + b, y0: p.y - s, y1: p.y + s } : { x0: p.x - s, x1: p.x + s, y0: p.y + a, y1: p.y + b };
 }
@@ -344,9 +423,10 @@ export function turretLocal(spec: Sized, pos: BbMountPos = bbShooterMountOf(spec
   const tube = bbLiftOf(spec as RobotSpec)?.mount;
   const kept = PLACED.get(spec) ?? [];
   const twin = l.kind === 'twinturret' ? l.mount2 : undefined;
-  let k = kept.find((q) => q.pos === pos && q.length === spec.length && q.width === spec.width && q.intake === intake && q.tube === tube && q.kind === l.kind && q.mount2 === twin);
+  const kind = l.kind + sizeOf(spec, 0);
+  let k = kept.find((q) => q.pos === pos && q.length === spec.length && q.width === spec.width && q.intake === intake && q.tube === tube && q.kind === kind && q.mount2 === twin);
   if (!k) {
-    k = { pos, length: spec.length, width: spec.width, intake, tube, kind: l.kind, mount2: twin, at: ringAt(spec, l, pos) };
+    k = { pos, length: spec.length, width: spec.width, intake, tube, kind, mount2: twin, at: ringAt(spec, l, pos) };
     PLACED.set(spec, [k, ...kept.slice(0, 1)]);
   }
   return { ...k.at };
@@ -380,7 +460,7 @@ export function bbNoFit(spec: Sized): BbNoFit | null {
       heads.push(turretLocal(spec, l.mount), turretLocal(spec, m2));
       const [a, b] = heads;
       // (each may face any way, whatever the other does)
-      if (hyp(a.x - b.x, a.y - b.y) < sweepOf(0) + sweepOf(1) - 1e-6) return 'twin';
+      if (hyp(a.x - b.x, a.y - b.y) < sweepOf(spec, 0) + sweepOf(spec, 1) - 1e-6) return 'twin';
       if (heads.some((h) => bbOnDeck(D, h, r) < -1e-6)) return 'twin';
     } else {
       const R = ringRoom(bare, D, 0, false);
@@ -403,7 +483,7 @@ export function bbNoFit(spec: Sized): BbNoFit | null {
   if (Math.max(-Q.x0, Q.x1) > spec.length / 2 || Math.max(-Q.y0, Q.y1) > spec.width / 2) return 'deck';
   const meets = (P: BbPlan): boolean => P.x0 < Q.x1 + TUBE_AIR && P.x1 > Q.x0 - TUBE_AIR && P.y0 < Q.y1 + TUBE_AIR && P.y1 > Q.y0 - TUBE_AIR;
   const edge = bbShooterEdgeOf({ shooterMount: l.mount });
-  if (l.kind === 'dumper' ? meets(dumperPlan(spec, edge)) : l.kind === 'fixed' ? meets(fixedPlan(spec, edge)) : heads.some((h, i) => hyp(...off(h, Q)) < sweepOf(i as 0 | 1) + TUBE_AIR - 1e-6)) return 'launcher';
+  if (l.kind === 'dumper' ? meets(dumperPlan(spec, edge)) : l.kind === 'fixed' ? meets(fixedPlan(spec, edge)) : heads.some((h, i) => hyp(...off(h, Q)) < sweepOf(spec, i as 0 | 1) + TUBE_AIR - 1e-6)) return 'launcher';
   return null;
 }
 

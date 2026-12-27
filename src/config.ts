@@ -376,7 +376,13 @@ export const SIM_VERSION = 7;
  *      nearest one that has it when it loads. NOT GATED, for the reason in 20. An imported robot steps
  *      bit-identically. 2026-12-26, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 22).
+ *  22  BIOBUZZ, a double turret's deck runs out over an intake edge, so both turrets fit a chassis about 2 in shorter
+ *      and their launch points move. The one head of a turret or fixed shooter that takes both elements is the
+ *      NECTAR one and weighs 3 lb more. In 3D a FLOWER ramp folds up with its intake for the start, so its start
+ *      can be about 3 in nearer a wall, and it lowers once the intake is down. NOT GATED, for the reason in 20.
+ *      An imported robot steps bit-identically. 2026-12-27, `alpha`.
+ *
+ *  LEDGER NOTES (comment only; the next patch is 23).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -392,7 +398,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 21;
+export const SIM_PATCH = 22;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */

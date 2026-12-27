@@ -25,8 +25,8 @@ export function RobotKindRow({ spec, game, setSpec }: { spec: RobotSpec; game: G
       value={spec.sandbox ? 'sandbox' : 'standard'}
       cols="two"
       options={[
-        { v: 'standard', t: 'Standard', d: 'Plays every mode, ranked included' },
-        { v: 'sandbox', t: 'Sandbox', d: 'More settings, to match your real robot. Practice and custom rooms' },
+        { v: 'standard', t: 'Standard', d: 'Every mode' },
+        { v: 'sandbox', t: 'Sandbox', d: 'Practice and custom rooms' },
       ]}
       onPick={(k) => {
         if (k === 'sandbox' && !spec.sandbox) setSpec(sandboxKeptFor(game, spec) ?? { sandbox: { shot: 'backspin' } });
@@ -40,10 +40,10 @@ export function RobotKindRow({ spec, game, setSpec }: { spec: RobotSpec; game: G
 }
 
 const SHOT_BLURBS: Record<SandboxShot, string> = {
-  backspin: 'Wheel under the ball, hood over it. The shot floats',
-  flat: 'Backspin wheel, with rollers in the hood that take the spin off',
-  topspin: 'Wheel over the ball, guide under it. The shot dips',
-  deflector: 'The wheel sits in the robot and throws straight up. A plate on top aims it',
+  backspin: 'Floats',
+  flat: 'No spin',
+  topspin: 'Dips',
+  deflector: 'Straight up, aimed by a plate',
 };
 
 /** each launcher from the side, shooting right: its wheel, what holds the ball on it, and which way the
@@ -177,9 +177,10 @@ export function SandboxTurretRows({ spec, setSpec }: { spec: RobotSpec; setSpec:
         label="Turret travel"
         value={t ? 'stops' : 'free'}
         cols="two"
+        mini
         options={[
-          { v: 'free', t: 'Continuous', d: 'Turns past 360°' },
-          { v: 'stops', t: 'Limited', d: 'Stops at each end' },
+          { v: 'free', t: 'Continuous' },
+          { v: 'stops', t: 'Limited' },
         ]}
         onPick={(k) => send(k === 'stops' ? (t ?? { face: 0, left: 90, right: 90 }) : undefined)}
       />
@@ -231,9 +232,10 @@ export function SandboxShotRows({ spec, setSpec, travel, oneAngle }: { spec: Rob
         label={plate ? 'Deflector plate' : 'Hood'}
         value={held ? 'held' : 'moves'}
         cols="two"
+        mini
         options={[
-          { v: 'moves', t: 'Adjustable', d: 'Sets its angle for the range' },
-          { v: 'held', t: 'One angle', d: 'Built at one launch angle' },
+          { v: 'moves', t: 'Adjustable' },
+          { v: 'held', t: 'One angle' },
         ]}
         onPick={(k) => send({ hood: k === 'held' ? { min: oneAngle, max: oneAngle } : undefined })}
       />
@@ -272,7 +274,7 @@ export function SandboxTuneRows({ spec, game, setSpec }: { spec: RobotSpec; game
     <TunePanel
       id="ds-sandbox-tune"
       title="Measured numbers"
-      hint="Type what you measured. Anything you leave alone is calculated from the build."
+      hint=""
       fields={[...driveTuneFields(spec), ...mechTuneFields(game, spec)]}
       tune={sb.tune}
       onTune={(tune: SandboxTuning | undefined) => setSpec({ sandbox: { ...sb, tune } })}

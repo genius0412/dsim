@@ -259,6 +259,15 @@ export function bbIntakeFeedOf(spec: RobotSpec): BbIntakeFeed {
   return (BB_INTAKE_FEEDS as readonly string[]).includes(f as string) ? (f as BbIntakeFeed) : bbDefaultFeed(launcher);
 }
 
+/** WHICH HEAD STANDS THERE: 0 the POLLEN one, 1 the bigger one that shoots NECTAR too. A double's second turret, and
+ * the one head of a `turret` or `fixed` robot that takes both elements. An import's heads are its CAD's. */
+export function bbHeadSize(spec: RobotSpec, which: 0 | 1): 0 | 1 {
+  if (spec.imported) return which;
+  const { kind } = bbLauncherOf(spec, 0);
+  if (kind === 'twinturret') return which;
+  return (kind === 'turret' || kind === 'fixed') && bbIntakeFeedOf(spec) === 'mixed' ? 1 : 0;
+}
+
 /** WHAT THIS BUILD DOES WITH AN OPPONENT NECTAR. Always `none` on a `pollen` feed, which never
  * takes one. */
 export function bbNectarRejectOf(spec: RobotSpec): BbNectarReject {
@@ -359,14 +368,6 @@ export function bbIntakeWants(spec: RobotSpec, alliance: Alliance, color: string
  * out of turret 0; every other build has one exit (0). */
 export function bbTurretFor(launcher: BbLauncherSpec, nectar: boolean): 0 | 1 {
   return launcher.kind === 'twinturret' && nectar ? 1 : 0;
-}
-
-/** WHICH HEAD launcher `which` is built as, 0 the POLLEN size and 1 the NECTAR size: a double's second turret, and the
- *  one launcher of a build that shoots both sizes, which has to be as big as a NECTAR. An import keeps the head it had. */
-export function bbHeadSize(spec: RobotSpec, which: 0 | 1): 0 | 1 {
-  if (which === 1 || spec.imported) return which;
-  const { kind } = bbLauncherOf(spec, 0);
-  return (kind === 'turret' || kind === 'fixed') && bbIntakeFeedOf(spec) === 'mixed' ? 1 : 0;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

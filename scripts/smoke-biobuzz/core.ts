@@ -125,8 +125,8 @@ export function coreChecks(check: Check): void {
         const actualY = alliance === 'blue' ? p.pos.y : -p.pos.y;
         const label = bb.startRoleLabel?.(indexCategory(i, 'biobuzz'), alliance) ?? '';
         const name = bb.startAnchorName?.(i, alliance) ?? '';
-        const wall = p.wall === 'side' ? 'SIDE' : (actualY >= 0) ? 'REAR' : 'AUDIENCE';
-        if ((actualY >= 0) !== (label === 'TOP') || name !== `${label} · ${wall} WALL`) {
+        const wall = p.wall === 'side' ? 'side' : (actualY >= 0) ? 'rear' : 'audience';
+        if ((actualY >= 0) !== (label === 'TOP') || name !== `${label}, ${wall} wall`) {
           if (!bad) bad = `anchor ${i}: y=${actualY} label=${label} name=${name}`;
         }
       }
@@ -248,7 +248,7 @@ export function coreChecks(check: Check): void {
       tiles: ['Single turret / launcher / center', 'No box tube / flower scoring'],
       sheet: [
         'Launcher: Single turret (Center)',
-        'Intake: Ground intake (Front · POLLEN only)',
+        'Intake: Ground intake (Front, POLLEN only)',
         'Flower scoring: No box tube [none]',
         'Hopper: 4 pollen',
       ],
@@ -262,7 +262,7 @@ export function coreChecks(check: Check): void {
       tiles: ['Single turret / launcher / center', `${TUBE} / flower scoring / back`],
       sheet: [
         'Launcher: Single turret (Center)',
-        'Intake: Ground intake (Front · POLLEN only)',
+        'Intake: Ground intake (Front, POLLEN only)',
         `Flower scoring: ${TUBE} (Back)`,
         'Hopper: 4 pollen',
       ],
@@ -276,8 +276,8 @@ export function coreChecks(check: Check): void {
       tiles: ['Double turret / launcher / right + left', 'No box tube / flower scoring'],
       // a double turret takes NECTAR for its NECTAR turret, so it has a sorter to answer for
       sheet: [
-        'Launcher: Double turret (POLLEN right · NECTAR left)',
-        'Intake: Ground intake (Front · POLLEN + NECTAR)',
+        'Launcher: Double turret (POLLEN right, NECTAR left)',
+        'Intake: Ground intake (Front, POLLEN + NECTAR)',
         'Sorter: No sorter [none]',
         'Flower scoring: No box tube [none]',
         'Hopper: 4 pollen',
@@ -292,7 +292,7 @@ export function coreChecks(check: Check): void {
       tiles: ['Dumper / launcher / front', `${TUBE} / flower scoring / back`],
       sheet: [
         'Launcher: Dumper (Front)',
-        'Intake: Ground intake (Front · POLLEN + NECTAR)',
+        'Intake: Ground intake (Front, POLLEN + NECTAR)',
         'Sorter: No sorter [none]',
         `Flower scoring: ${TUBE} (Back)`,
         'Hopper: 4 pollen',

@@ -58,7 +58,7 @@ import {
 import { BB_TUBE_FLANGE, BB_TUBE_INSET, bbBodyPlan, bbDumperStand, bbFitBuild, bbFitFloor, bbTubeBase, turretLocal } from './deck';
 // `mechs.ts` is a LEAF over `types` + `mounts`, so this import adds no cycle — the same reason
 // `mounts.ts` itself is safe to import here.
-import { type BbIntakeKind, bbLauncherOf, bbLiftOf, bbResolveMount2 } from './mechs';
+import { type BbIntakeKind, bbHeadSize, bbLauncherOf, bbLiftOf, bbResolveMount2 } from './mechs';
 // THE FIELD'S DIMENSIONS ARE GENERATED FROM THE CAD, NOT TYPED HERE (owner ruling, 2026-09-18:
 // "the CAD is authoritative for dimensions"). `fieldDims.gen.ts` is written by `npm run
 // field-cad` out of `public/models/biobuzz/field-measurements.json`, and its header states the
@@ -2971,6 +2971,19 @@ export const BB_MASS_DUMPER = 3.5;
 /** a FIXED launcher (lb): a turret's flywheel, hood, motor and plates with no slew ring and no yaw
  * motor, plus its feeder. APPROX. */
 export const BB_MASS_FIXED = 3.5;
+/**
+ * ONE HEAD FOR BOTH ELEMENTS (lb): what a `turret` or a `fixed` launcher weighs on top of itself on a robot that
+ * takes POLLEN and NECTAR (owner, 2026-12-27: "Nectar+pollen single turret usually reuqires a lot more complex
+ * shooter that can handle both so there needs to be a weight penalty"). A 3.8 in throat that still grips a
+ * 2.75 in ball needs a wider wheel stack, a hood that follows it and a second, softer set of rollers.
+ *
+ * WHY 3. A double turret on the same feed only gains time: it empties a mixed hopper of four in 2 beats where
+ * one head takes 4, 0.15 s, and nothing on four of one kind. It pays for it in deck. At 0 the single was better
+ * at everything; at `BB_MASS_TURRET2` the double would weigh the same and be faster. At 3 the single is half a
+ * pound lighter and fits a smaller chassis, and the double shoots a mixed load sooner. A dumper throws its whole
+ * bucket whatever is in it, so it pays nothing. APPROX.
+ */
+export const BB_MASS_TWO_SIZE = 3;
 /** a BOX TUBE (lb): the three nested tubes (`BB_BOX_TUBE_SECTIONS`), the pivot plates, the
  * spool, the wrist servo and the claw. Offset lists its 2-stage Box Tube Slide Kit at about
  * 475 g (1.05 lb, 275 g of it moving); the wrist and claw take it to 1.5 (owner, 2026-09-24:
@@ -2997,6 +3010,11 @@ export const BB_MASS_BOX_TUBE = 1.5;
  * own floor, so a 19.5-lb floor put 23 off the grid and a 23.5-lb seed sat under a thumb at 24. */
 export const BB_MASS_STEP = 0.5;
 
+/** what this build's one head weighs extra for shooting both elements (`BB_MASS_TWO_SIZE`), 0 where it does not */
+export function bbTwoSizeMass(spec: RobotSpec): number {
+  return !spec.sandbox && bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).kind !== 'twinturret' && bbHeadSize(spec, 0) ? BB_MASS_TWO_SIZE : 0;
+}
+
 export function bbMassLimits(spec: RobotSpec): { min: number; max: number } {
   // a SANDBOX robot is weighed, not priced
   if (spec.sandbox) return { min: SANDBOX_LIMITS.massLb.min, max: SANDBOX_LIMITS.massLb.max };
@@ -3008,6 +3026,7 @@ export function bbMassLimits(spec: RobotSpec): { min: number; max: number } {
     edges * BB_MASS_SWEEPER_EDGE +
     (launcher.kind === 'dumper' ? BB_MASS_DUMPER : launcher.kind === 'fixed' ? BB_MASS_FIXED : BB_MASS_TURRET) +
     (launcher.kind === 'twinturret' ? BB_MASS_TURRET2 : 0) +
+    bbTwoSizeMass(spec) +
     (bbLiftOf(spec) ? BB_MASS_BOX_TUBE : 0);
   const max = DRIVETRAIN_LIMITS[spec.drivetrain]?.maxMass ?? DRIVETRAIN_LIMITS.mecanum.maxMass;
   return { min: Math.min(Math.round(raw * 100) / 100, max), max };
@@ -3131,7 +3150,7 @@ export function bbAnchorName(index: number, alliance: Alliance = 'blue'): string
   if (!p) return '-';
   const wall =
     alliance === 'blue' || p.wall === 'side' ? p.wall : p.wall === 'rear' ? 'audience' : 'rear';
-  return `${bbRoleLabel(bbAnchorCat(index), alliance)} · ${wall.toUpperCase()} WALL`;
+  return `${bbRoleLabel(bbAnchorCat(index), alliance)}, ${wall} wall`;
 }
 
 /** a field point, optionally with a heading (radians). What `bbMirror` maps. */
@@ -3834,9 +3853,10 @@ export function bbMechEnvelopes(spec: RobotSpec, heightIn: number): BbMechEnvelo
     return out;
   }
   const t0 = turretLocal(spec, launcher.mount);
+  const big = bbHeadSize(spec, 0) === 1;
   // a FIXED launcher is the turret's head without its ring, at its edge cell (`turretLocal`), so
   // the turret's own cylinder bounds it at any hood angle
-  out.push({ what: launcher.kind === 'fixed' ? 'fixedShooter' : 'turret', cx: t0.x, cy: t0.y, r: BB3_TURRET_R, top: cap(BB3_TURRET_TOP_Z), bottom });
+  out.push({ what: launcher.kind === 'fixed' ? 'fixedShooter' : 'turret', cx: t0.x, cy: t0.y, r: big ? BB3_NECTAR_TURRET_R : BB3_TURRET_R, top: cap(big ? BB3_NECTAR_TURRET_TOP_Z : BB3_TURRET_TOP_Z), bottom });
   if (launcher.kind === 'twinturret') {
     const m2 = launcher.mount2 ?? bbResolveMount2(launcher.mount, undefined);
     const t1 = turretLocal(spec, m2);
@@ -4293,7 +4313,7 @@ export const PREDICT_MAX_TICKS = 40;
 export function bbBodyLift(spec: RobotSpec): number {
   if (spec.imported || spec.bbLowDeck) return 0;
   const kind = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).kind;
-  const top = kind === 'dumper' ? BB3_DUMPER_TOP_Z : kind === 'twinturret' ? BB3_NECTAR_TURRET_TOP_Z : BB3_TURRET_TOP_Z;
+  const top = kind === 'dumper' ? BB3_DUMPER_TOP_Z : bbHeadSize(spec, 1) ? BB3_NECTAR_TURRET_TOP_Z : BB3_TURRET_TOP_Z;
   return Math.max(0, bbDeployedHeightIn(spec) - top);
 }
 

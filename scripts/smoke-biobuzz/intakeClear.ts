@@ -2,7 +2,7 @@ import { bbStagePose, bbStageTick } from '../../src/games/biobuzz/intakeStage';
 import * as THREE from 'three';
 import type { RobotSpec } from '../../src/types';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
-import { BB_HALF_X, BB_NECTAR_R, BB_POLLEN_R, BB_RAMP_ANGLE, bbIntakeReach, BB_SIDE_ROLLER_H, BB_SIDE_ROLLER_R } from '../../src/games/biobuzz/config';
+import { BB_HALF_X, BB_NECTAR_R, BB_POLLEN_R, bbIntakeReach, BB_SIDE_ROLLER_H, BB_SIDE_ROLLER_R } from '../../src/games/biobuzz/config';
 import { coerceBiobuzzSpec } from '../../src/games/biobuzz/coerce';
 import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import { bbMouthFrame } from '../../src/games/biobuzz/mounts';
@@ -10,7 +10,7 @@ import { bbHopperCap, bbHopperIsFull, bbMouths } from '../../src/games/biobuzz/r
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { rot } from '../../src/math';
 import { bbIntakeLay, hingeAt, STAGE2_R, stageAt, stageFloat, stagePose, stowAt } from '../../src/games/biobuzz/scene/renderIntakeLay';
-import { buildBiobuzzRobots, buildRobotGroup, poseStage, updateBiobuzzRobots, disposeRobotGroup, tubeStations, type BbIntakeStage } from '../../src/games/biobuzz/scene/renderRobots';
+import { buildBiobuzzRobots, buildRobotGroup, poseRamp, poseStage, rampHinge, updateBiobuzzRobots, disposeRobotGroup, tubeStations, type BbIntakeStage } from '../../src/games/biobuzz/scene/renderRobots';
 import { cmd, mkWorld3d, mkWorld3dPair, run3d, setup, type Check } from './harness';
 
 
@@ -167,7 +167,7 @@ export function intakeClearanceChecks(check: Check): void {
               const ramps = (g.userData.rampPivots as THREE.Object3D[]) ?? [];
               const headNodes = (g.userData.turretHeads as THREE.Object3D[] | undefined) ?? [];
               const inHead = (m: THREE.Object3D): boolean => headNodes.some((h) => under(m, h));
-              const inRamp = (m: THREE.Object3D): boolean => ramps.some((h) => under(m, h));
+              const inRamp = (m: THREE.Object3D): boolean => ramps.some((h) => under(m, h) || (!!h.userData.arm && under(m, h.userData.arm as THREE.Object3D)));
               const inStage = (m: THREE.Object3D): boolean => stages.some((q) => under(m, q.node) || (!!q.link && under(m, q.link)));
               // only what comes near a stage's own sweep, a triangle at a time
               const zone = stages.map((q) => new THREE.Box3().setFromCenterAndSize(q.node.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(16, 16, 16).add(new THREE.Vector3(q.lay.end ? 0 : 2 * q.lay.half, q.lay.end ? 2 * q.lay.half : 0, 0))));
@@ -181,10 +181,13 @@ export function intakeClearanceChecks(check: Check): void {
                 for (const q of stages) {
                   const [fold, up] = stowAt(q.lay, k);
                   poseStage(q, fold, Math.max(up, Math.min(lift, q.lay.lift)), q.lay.lift * full);
-                  if (q.bar) q.bar.node.rotation.y = q.bar.up + (q.bar.down - q.bar.up) * k;
+                  if (q.bar) q.bar.node.rotation.y = q.bar.up + (q.bar.stow - q.bar.up) * k;
                 }
+                for (const p of ramps) poseRamp(p, k);
                 g.updateMatrixWorld(true);
               };
+              // the shaft a FLOWER ramp swings on, and the hinge of the arms that carry it up for the start
+              const rampPins = (L: BbIntakeStage['lay']): [number, number][] => ramps.filter((p) => p.userData.lay === L).flatMap((p) => [[p.position.x, p.position.z], rampHinge(L)!]);
               const joint: Joint = (x, y, z) =>
                 stages.some(({ node, lay: L }) => {
                   const f = node.parent!;
@@ -192,13 +195,13 @@ export function intakeClearanceChecks(check: Check): void {
                   f.worldToLocal(v);
                   const [hx, hz] = hingeAt(L, node.userData.pose);
                   // the second stage's axle, where the links hold it, and the links' fixed end
-                  if (Math.hypot(v.x - hx, v.z - hz) < 0.45 || Math.hypot(v.x - L.lx, v.z - L.lz) < 0.45 || (L.swing === 'ramp' && Math.hypot(v.x - L.rx, v.z - L.rz) < 0.37)) return true;
+                  if (Math.hypot(v.x - hx, v.z - hz) < 0.45 || Math.hypot(v.x - L.lx, v.z - L.lz) < 0.45 || rampPins(L).some(([rx, rz]) => Math.hypot(v.x - rx, v.z - rz) < 0.37)) return true;
                   const [ax, az] = stageAt(L, L.ax, L.az, node.userData.pose);
                   if (Math.hypot(v.x - ax, v.z - az) < 0.37) return true;
                   const [mx, mz] = L.mid ? stageAt(L, L.mid.x, L.mid.z, node.userData.pose) : [99, 99];
                   return Math.hypot(v.x - mx, v.z - mz) < 0.3;
                 });
-              const poses: [string, number, number, number][] = [['down', 0, 0, 0], ['floated', 0, 0.3, 0], ['lifting', 0, 0, 0.5], ['lifted', 0, 0, 1], ['half folded', 0.5, 0, 0], ['folded', 1, 0, 0]];
+              const poses: [string, number, number, number][] = [['down', 0, 0, 0], ['floated', 0, 0.3, 0], ['lifting', 0, 0, 0.5], ['lifted', 0, 0, 1], ['half folded', 0.5, 0, 0], ...(ramps.length ? ([['a quarter folded', 0.25, 0, 0], ['three quarters folded', 0.75, 0, 0]] as [string, number, number, number][]) : []), ['folded', 1, 0, 0]];
               for (const [name, k, lift, full] of poses) {
                 pose(k, lift, full);
                 for (const q of stages) {
@@ -261,13 +264,14 @@ export function intakeClearanceChecks(check: Check): void {
                   }
                   // (2) the stage against everything it does not carry, the ramp folded and out
                   const mine = meshes.filter((m) => under(m, q.node) || (!!q.link && under(m, q.link)));
-                  for (const e of ramps.length ? [0, 1, 0.5] : [0]) {
-                    for (const p of ramps) p.rotation.y = Math.max(p.userData.lean, e * (Math.PI / 2 + BB_RAMP_ANGLE));
+                  // (it lowers from an intake that is down: folded they go up and come down together)
+                  for (const e of ramps.length && !k ? [0, 1, 0.5] : [0]) {
+                    for (const p of ramps) poseRamp(p, k, e);
                     g.updateMatrixWorld(true);
                     const hit = crossing(mine, e ? meshes.filter(inRamp).map(solid) : [...still, ...meshes.filter(inRamp).map(solid)], joint);
                     if (hit) crossed.stage.push(`${hit}, ${name}${e ? ` ramp ${e}` : ''}, ${what}`);
                   }
-                  for (const p of ramps) p.rotation.y = p.userData.lean;
+                  for (const p of ramps) poseRamp(p, k);
                   g.updateMatrixWorld(true);
                   // (4)
                   if (name === 'folded') {
@@ -275,7 +279,7 @@ export function intakeClearanceChecks(check: Check): void {
                     const f = g.getObjectByName(`robot:intake:${L.edge}`)!;
                     const inv = f.matrixWorld.clone().invert();
                     let u = -1e9;
-                    for (const m of mine) for (const t of tris(m, inv)) u = Math.max(u, t[0], t[3], t[6]);
+                    for (const m of [...mine, ...meshes.filter((m) => !!L.visor && inRamp(m) && under(m, f))]) for (const t of tris(m, inv)) u = Math.max(u, t[0], t[3], t[6]);
                     // (one that waits for the match down is measured down)
                     if (!L.park && u - L.rail - Math.max(0, L.out) > past[0]) past = [u - L.rail - Math.max(0, L.out), `${what}: ${(u - L.rail).toFixed(3)} vs ${L.out.toFixed(3)}`];
                   }
@@ -304,18 +308,18 @@ export function intakeClearanceChecks(check: Check): void {
               }
               // (2) the ramp and the NECTAR bar through their whole swing, the stage down
               pose(0);
-              const pivots = [...ramps.map((node) => ({ node, a0: node.userData.lean as number, a1: Math.PI / 2 + BB_RAMP_ANGLE })), ...stages.flatMap((q) => (q.bar ? [{ node: q.bar.node as THREE.Object3D, a0: q.bar.up, a1: q.bar.down }] : []))];
+              const pivots: { node: THREE.Object3D; to: (t: number) => void }[] = [...ramps.map((node) => ({ node, to: (t: number) => poseRamp(node, 0, t) })), ...stages.flatMap(({ bar }) => (bar ? [{ node: bar.node as THREE.Object3D, to: (t: number) => void (bar.node.rotation.y = bar.up + (bar.down - bar.up) * t) }] : []))];
               for (const p of pivots) {
                 const rest = meshes.filter((m) => !under(m, p.node) && !inHead(m)).map(solid);
                 const mine = meshes.filter((m) => under(m, p.node));
                 for (let i = 0; i <= 8; i++) {
-                  p.node.rotation.y = p.a0 + ((p.a1 - p.a0) * i) / 8;
+                  p.to(i / 8);
                   p.node.updateMatrixWorld(true);
                   const hit = crossing(mine, rest.filter((q) => !/kit:pinion/.test(q.name)), joint);
                   if (hit) crossed.swing.push(`${hit} at ${i}/8, ${what}`);
                 }
                 swings++;
-                p.node.rotation.y = p.a0;
+                p.to(0);
                 p.node.updateMatrixWorld(true);
               }
               // (6)
@@ -357,10 +361,10 @@ export function intakeClearanceChecks(check: Check): void {
     const first = (c: string[]): string => `${c.length}: ${c.slice(0, 6).join(' | ')}`;
     check(`intake/clear: every wheel's swept cylinder is 0.07 in or more from every part that does not turn with it, down, floated and folding (${builds} builds)`, near[0] >= 0.07, `${near[0].toFixed(3)}: ${near[1]}`);
     check('intake/clear: ...and no rubber stands outside those cylinders', loose < 0.02, loose.toFixed(4));
-    check('intake/clear: the stage crosses nothing on the robot at any of those poses, the FLOWER ramp folded or out', crossed.stage.length === 0, first(crossed.stage));
+    check('intake/clear: the stage crosses nothing on the robot at any of those poses, the FLOWER ramp up with it, folded or out', crossed.stage.length === 0, first(crossed.stage));
     check(`intake/clear: the ramp and the NECTAR bar cross nothing through their whole swing (${swings} swings, 9 poses)`, swings > 20 && crossed.swing.length === 0, first(crossed.swing));
     check(`intake/clear: a turret turned right round crosses no part of the intake, down or folded (${heads} heads)`, heads > 20 && crossed.head.length === 0, first(crossed.head));
-    check(`intake/fold: folded, the stage reaches no further past the frame than its layout says (${folds} folds)`, folds > 60 && past[0] <= 0.12, `${past[0].toFixed(3)}: ${past[1]}`);
+    check(`intake/fold: folded, the stage and the FLOWER ramp with it reach no further past the frame than its layout says (${folds} folds)`, folds > 60 && past[0] <= 0.12, `${past[0].toFixed(3)}: ${past[1]}`);
     check(`intake/lift: BOTH stages ride up: on a robot 16 in tall or more the second stage's axle rises 1.25 in and 65 % of what the front one does, at 17 mouths in 20 (${tall.length} mouths)`, tall.length > 20 && held.length <= tall.length * 0.15, `${held.length} short: ${held.slice(0, 4).join('; ')}`);
     check(`intake/lift: ...and on every robot both rise, lifted and folded (${lifts} mouths)`, lifts > 20 && rise[0] >= 0.05 && rise[1] >= 0.05 && rise[2] > 1.5 && rise[3] > 0.15, `lifted ${rise[0].toFixed(2)} and ${rise[1].toFixed(2)} in, folded ${rise[2].toFixed(2)} and ${rise[3].toFixed(2)} in, at the least`);
     check('intake/contact: the wheels squeeze a POLLEN with the stage down and a NECTAR where it floats to, by 0.05 to 0.15 in', squeeze[0] > 0.05 && squeeze[1] < 0.15, squeeze.map((v) => v.toFixed(3)).join('…'));
@@ -451,7 +455,7 @@ export function intakePoseChecks(check: Check): void {
       const box = new THREE.Box3();
       for (const s of robot.userData.intakeStages as BbIntakeStage[]) {
         poseStage(s, ...stowAt(s.lay, 1));
-        if (s.bar) s.bar.node.rotation.y = s.bar.down;
+        if (s.bar) s.bar.node.rotation.y = s.bar.stow;
       }
       robot.updateMatrixWorld(true);
       for (const s of robot.userData.intakeStages as BbIntakeStage[]) box.expandByObject(s.node.parent!, true);
