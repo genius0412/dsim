@@ -146,7 +146,8 @@ export function bodyHeightChecks(check: Check): void {
         rb.heading = 0;
         biobuzzStep(w, SIM_DT, new Map());
         w.balls.push({ id: 900, color, r, state: { kind: 'flight', target: 'red' }, pos: { x, y: -48 + y }, vel: { x: 0, y: 0 }, z: 24, vz: 0 } as Artifact);
-        for (let t = 0; t < 300; t++) biobuzzStep(w, SIM_DT, new Map([[0, cmd({})]]));
+        // (ten seconds: at five some are still on their way off)
+        for (let t = 0; t < 600; t++) biobuzzStep(w, SIM_DT, new Map([[0, cmd({})]]));
         if (w.balls[0].z > 3) on++;
       }
       return on;

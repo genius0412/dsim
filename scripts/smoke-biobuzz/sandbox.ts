@@ -369,7 +369,7 @@ export function sandboxChecks(check: Check): void {
       { ...FIXED, flywheel: { mode: 'fixed', rpm: [1500], wheelMm: 96, feedS: 0.3 }, sandbox: { shot: 'flat' } },
     ] as Partial<RobotSpec>[];
     const was = builds.map((b) => run(b, true));
-    check('no spin: a replay from before patch 17 flies its old shots exactly, turret and fixed', J(was) === J(['7ed6bc15', 'b47997ef']), J(was));
+    check('no spin: a replay from before patch 17 flies its old shots exactly, turret and fixed', J(was) === J(['779f5387', 'aae416f3']), J(was));
     check('no spin: ...and a match of today does not', builds.every((b, i) => run(b, false) !== was[i]));
   }
   {
@@ -419,7 +419,7 @@ export function sandboxChecks(check: Check): void {
     };
     const flats = [TURRET, FIXED].map((b) => ({ ...b, sandbox: { shot: 'flat' as const } }));
     const was = [...flats.map((b) => fires(b, 18)), shove(18)];
-    check('sandbox: a replay from patch 18 steps exactly as it did, its shots and a heavy robot pushing a light one', J(was) === J(['6354ba88', 'fd5905bc', '5294b4ed']), J(was));
+    check('sandbox: a replay from patch 18 steps exactly as it did, its shots and a heavy robot pushing a light one', J(was) === J(['c2996549', '49ac34a9', '5294b4ed']), J(was));
     const old = scene([setup(0, 'blue', flats[0])], 18).robots[0].spec;
     const now = scene([setup(0, 'blue', flats[0])], undefined).robots[0].spec;
     check('sandbox: ...with the hood it had then, and a match of today has the narrow one and pushes differently', bbHoodTravel(old).lo < 0.4 && Math.abs(bbHoodTravel(now).lo - 45 * DEG) < 1e-9 && shove() !== was[2]);

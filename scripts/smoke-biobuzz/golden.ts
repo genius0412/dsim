@@ -50,18 +50,18 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // under the roller line. Stamped 17, the 2v2 scene lands on the row it had. The 3D solo did not move.
     // `SIM_PATCH` 21 (2026-12-26): every launcher stands whole on the deck, so launch points moved. The rule has no
     // gate, so every row here was re-pinned. With only the old launch points put back, all six 2D rows returned.
-    'biobuzz 2v2 (2d)': ['21b5940655e48bcb', 'd9d3d759fad00d38', 'ec936dc861f42715', '9cb6e1cbbd56d9c6', 'dec2aa0eee0b3199', 'f565d5c03a572dad'],
-    'biobuzz 2v2 (2d) @ patch 17': ['21b5940655e48bcb', 'b8090ad4684f6020', '7bf8e75cc72a14e1', '64e50a88a4ab3b10', '40de5b94f9671138', '4b0d79aea6eb68fe'],
-    'biobuzz 2v2 (2d) @ patch 16': ['063ad628a4a3beb8', 'd831c7ff85b15c36', '3a93c5edbb2743fa', '02c917cef758cffc', '7e70cbb6551b1dc3', 'af99481fe024cd81'],
-    'biobuzz 2v2 (2d) @ patch 15': ['b30cb9ddb37d6c6d', 'a78173c97e736623', 'f86d82a653e077b4', '106d53cc4d42a046', 'de5fba562f6a8948', '43b011f90d3716f2'],
-    'biobuzz 2v2 (2d) @ patch 12': ['b30cb9ddb37d6c6d', 'a78173c97e736623', 'f86d82a653e077b4', '106d53cc4d42a046', 'de5fba562f6a8948', '43b011f90d3716f2'],
-    'biobuzz 2v2 (2d) @ patch 9': ['b30cb9ddb37d6c6d', '477fee355eaedfe6', 'ae8c0fcac7384bee', 'efedcfde9583f523', '4cf23715633af1ec', 'd9fcbefa6fb61d8d'],
+    'biobuzz 2v2 (2d)': ['b6de866d418a04c1', '377c41aa087be576', '95ab134e6456a841', '8b4d45c657ff943a', 'cc8924d7d99086d2', '9fd93432e363ecd1'],
+    'biobuzz 2v2 (2d) @ patch 17': ['b6de866d418a04c1', 'a7ec9a1a9153ddab', '86044352433e5d69', 'd5a63a84c6ee8623', '836c154688c129a1', '29bd692a94c9a78a'],
+    'biobuzz 2v2 (2d) @ patch 16': ['23608f2f3842829d', '6351f0b44ce433f8', '47ebda2519ada4e4', '17dabf519a4ceb76', '2baf49a550b6170f', '6a477908efc95046'],
+    'biobuzz 2v2 (2d) @ patch 15': ['5a66267682c32b9d', 'fbddc20db9715262', 'bf4a3e2405c13086', '3c9f300d76d11b26', '21093ec22a31fa12', '61c760e1a28ad32b'],
+    'biobuzz 2v2 (2d) @ patch 12': ['5a66267682c32b9d', 'fbddc20db9715262', 'bf4a3e2405c13086', '3c9f300d76d11b26', '21093ec22a31fa12', '61c760e1a28ad32b'],
+    'biobuzz 2v2 (2d) @ patch 9': ['5a66267682c32b9d', 'cf83df3099ac1ec8', '6063ff23ef6457e6', '0095a6a6ca3daa8b', '4a09a611673520d7', '80c3052c07add69d'],
     // `SIM_PATCH` 20 (2026-12-26): the 3D robot starts with its intake folded, so with no intake out in front of
     // it for the first ticks, and lifts it when its four preloaded POLLEN leave no room. The rule has no gate; with
     // the intake held down the scene still lands on the row it had, which is '@ intake down'.
-    'biobuzz solo (3d)': ['19749747090d9912', 'bbfd24287e002a69', 'ae6c9fe89c8d9bec'],
-    'biobuzz solo (3d) @ intake down': ['b9b7495e3760888d', '1f6a66f227451287', '004c59d811ddd748'],
-    'biobuzz solo (3d) @ patch 16': ['028dc49dac6f3b53', '779e7f8791d59d15', '2bdf78ede5c3d07b'],
+    'biobuzz solo (3d)': ['a239d1bccdc2451a', '44e235b7a46814d7', '3a856df47903264a'],
+    'biobuzz solo (3d) @ intake down': ['27a3b3c27b32c55c', 'e12f9c74a7155f49', '10d4acf24b9d3603'],
+    'biobuzz solo (3d) @ patch 16': ['d860a0b0ad95d853', '8e848e3749205423', '372d3bfa9ffebddd'],
   },
 };
 

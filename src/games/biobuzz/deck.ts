@@ -1,6 +1,6 @@
 import type { RobotSpec } from '../../types';
 import { hyp } from '../../math';
-import { BB_BOX_TUBE_CLAW_OUT, BB_LAUNCH_LINE_FRAC, BB3_NECTAR_TURRET_R, BB3_TURRET_R, bbHead, bbPrismLimits, bbSizeGrid } from './config';
+import { BB_BOX_TUBE_CLAW_OUT, BB_LAUNCH_LINE_FRAC, BB3_NECTAR_TURRET_R, BB3_TURRET_R, bbPrismLimits, bbSizeGrid } from './config';
 import {
   BB_LIFT_POSITIONS,
   type BbLauncherSpec,
@@ -220,11 +220,9 @@ function tubePlan(spec: Sized, mount: BbMountPos): BbPlan {
 export function turretRadius(spec: Sized): number {
   return spec.imported ? importRingRadius(spec.imported) : bbDeck(spec).ring;
 }
-/** what a head reaches across, either side of its facing, and the air two of them keep (in) */
-const headSide = (which: 0 | 1): number => (which ? 3.96 : 3.56);
-const HEADS_AIR = 0.05;
-/** how far a head reaches behind its axis (in): its back plate, and the round ends of its side plates past it */
-const tailOf = (H: ReturnType<typeof bbHead>): number => 0.1 - H.plateBackX;
+/** WHAT A HEAD REACHES FROM ITS AXIS (in), POLLEN's and NECTAR's: ahead of it, behind it and either side, over every
+ *  shot style, tier and hood angle. Measured off the drawn heads; the FIT lane measures them again */
+export const BB_HEAD_REACH = [{ nose: 3.96, tail: 3.97, side: 2.97 }, { nose: 4.36, tail: 4.34, side: 3.37 }] as const;
 /** air between a turning head and the Box Tube (in) */
 const TUBE_AIR = 0.1;
 const sweepOf = (which: 0 | 1): number => (which ? BB3_NECTAR_TURRET_R : BB3_TURRET_R);
@@ -235,9 +233,9 @@ const off = (p: Pt, Q: BbPlan): [number, number] => [p.x < Q.x0 ? p.x - Q.x0 : p
  *  double turret, to face forward) inside the outline, as far as there is room for both */
 function ringRoom(spec: Sized, D: BbDeck, which: 0 | 1, twin: boolean): BbPlan {
   const r = D.ring + BB_DECK_MARGIN;
-  const [hl, hw, H] = [spec.length / 2, spec.width / 2, bbHead(which)];
+  const [hl, hw, H] = [spec.length / 2, spec.width / 2, BB_HEAD_REACH[which]];
   const S = sweepOf(which);
-  const [fore, aft, side] = twin ? [H.frontX + 0.02, tailOf(H), headSide(which) + 0.02] : [S, S, S];
+  const [fore, aft, side] = twin ? [H.nose, H.tail, H.side] : [S, S, S];
   const axis = (d0: number, d1: number, a: number, b: number): [number, number] => {
     const [lo, hi] = [d0 + r, d1 - r];
     const mid = clampTo(0, lo, hi);
@@ -298,10 +296,7 @@ function ringAt(spec: Sized, l: BbLauncherSpec, pos: BbMountPos): Pt {
 }
 
 /** what a fixed shooter's plinth and its head reach, out along its facing and behind (in): the same head */
-const fixedSpan = (): { foot0: number; foot1: number; nose: number; tail: number } => {
-  const H = bbHead(0);
-  return { foot0: H.plateBackX + 0.5, foot1: H.plateFrontX - 0.35, nose: H.frontX + 0.02, tail: tailOf(H) };
-};
+const fixedSpan = (): { foot0: number; foot1: number; nose: number; tail: number } => ({ foot0: -3.5, foot1: 3.72, nose: BB_HEAD_REACH[0].nose, tail: BB_HEAD_REACH[0].tail });
 /** half a plinth's width, with the feet it is bolted down by (in) */
 const PLINTH_HALF = 2.3;
 /** the plinth itself, along the facing, no longer than the deck under it */
@@ -330,7 +325,7 @@ function fixedPlan(spec: Sized, edge: BbEdge): BbPlan {
   const p = fixedAt(spec, edge);
   const n = EDGE_DIR[edge];
   const { nose, tail } = fixedSpan();
-  const s = headSide(0);
+  const s = BB_HEAD_REACH[0].side;
   const [a, b] = [Math.min(nose * (n.x + n.y), -tail * (n.x + n.y)), Math.max(nose * (n.x + n.y), -tail * (n.x + n.y))];
   return n.x ? { x0: p.x + a, x1: p.x + b, y0: p.y - s, y1: p.y + s } : { x0: p.x - s, x1: p.x + s, y0: p.y + a, y1: p.y + b };
 }
@@ -384,9 +379,8 @@ export function bbNoFit(spec: Sized): BbNoFit | null {
       if (bbCellsAdjacent(l.mount, m2)) return 'twin';
       heads.push(turretLocal(spec, l.mount), turretLocal(spec, m2));
       const [a, b] = heads;
-      // the one in front has its tail to the other's nose
-      const [fore, aft] = a.x > b.x ? [0, 1] as const : [1, 0] as const;
-      if (Math.abs(a.y - b.y) < headSide(0) + headSide(1) - 0.3 + HEADS_AIR && Math.abs(a.x - b.x) < bbHead(aft).frontX + tailOf(bbHead(fore)) + HEADS_AIR) return 'twin';
+      // (each may face any way, whatever the other does)
+      if (hyp(a.x - b.x, a.y - b.y) < sweepOf(0) + sweepOf(1) - 1e-6) return 'twin';
       if (heads.some((h) => bbOnDeck(D, h, r) < -1e-6)) return 'twin';
     } else {
       const R = ringRoom(bare, D, 0, false);

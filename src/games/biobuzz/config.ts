@@ -3256,8 +3256,9 @@ const BB_PRESET_BUILDS: readonly RobotSpec[] = [
     // (grid distance 2), which is what a double turret requires.
     //   mass: two whole flywheel assemblies, and it shows.
     //   height: 15, low for the fastest card.
+    //   width: 16.5, the least two turrets side by side need to turn clear of each other (`deck.ts`).
     name: 'Skimmer', teamName: 'Double turret · both elements on the strafe', teamNumber: 0,
-    length: 15, width: 16, heightIn: 15, intake: 'sloped', massLb: 27.5, drivetrain: 'xdrive',
+    length: 15, width: 16.5, heightIn: 15, intake: 'sloped', massLb: 27.5, drivetrain: 'xdrive',
     driveRpm: 520, flywheelInertia: 0, canSort: false,
     scoreMode: 'twinturret',
     intakeMount: 'front', shooterMount: 'right',
@@ -3688,14 +3689,15 @@ export const BB3_IMPORT_FOOT_H = 0.5;
 export const BB3_CHASSIS_TOP_Z = 5.3;
 
 /** the drawn top of a POLLEN turret head, and the radius it sweeps about its own ring centre.
- * MEASURED 11.315 / 5.038 over all nine mounts and the whole chassis-size envelope — the head is
- * built from `BB_FLYWHEEL_R` and the hood constants, so neither figure scales with the chassis. */
-export const BB3_TURRET_TOP_Z = 11.35;
-export const BB3_TURRET_R = 5.05;
+ * MEASURED 11.175 / 4.154 over every shot style, tier and hood angle — the head is
+ * built from `BB_FLYWHEEL_R` and the hood constants, so neither figure scales with the chassis. (A sandbox
+ * topspin wheel stands higher: `docs/area/biobuzz.md`, "Outside the sim's head cylinder".) */
+export const BB3_TURRET_TOP_Z = 11.2;
+export const BB3_TURRET_R = 4.17;
 /** the same pair for a DOUBLE turret's second head, which is built to the NECTAR dimension set
- * (`bbTurretFor`) and is therefore taller and wider. MEASURED 12.115 / 5.558. */
-export const BB3_NECTAR_TURRET_TOP_Z = 12.15;
-export const BB3_NECTAR_TURRET_R = 5.6;
+ * (`bbTurretFor`) and is therefore taller and wider. MEASURED 12.037 / 4.640. */
+export const BB3_NECTAR_TURRET_TOP_Z = 12.05;
+export const BB3_NECTAR_TURRET_R = 4.7;
 
 /**
  * THE DUMPER'S DRAWN ENVELOPE, in its own edge frame (`u` outward, `v` lateral). Every number is

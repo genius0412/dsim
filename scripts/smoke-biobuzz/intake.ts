@@ -518,28 +518,28 @@ export function intakeChecks(check: Check): void {
 /** recorded on 422f7148, before any of the code above existed. Re-recorded for `SIM_PATCH` 21 alone, which has no gate and
  *  moved the launch points: with the old ones put back the 2D scenes returned. */
 const PRE16: Record<string, string> = {
-  'sweeper front (2d)': 'held=0 3767193410:1606961590',
-  'sweeper back (2d)': 'held=0 3211890879:1589524727',
+  'sweeper front (2d)': 'held=0 2564289871:2645940604',
+  'sweeper back (2d)': 'held=0 1465103215:340936914',
   'sweeper side (2d)': 'held=3 3234628869:3642633953',
   'siderollers frontback (2d)': 'held=0 1622913071:2606983223',
-  'ramp front (2d)': 'held=0 3356888664:1458688217',
-  'sweeper front (3d)': 'held=0 3908870994:4127350313',
-  'sweeper back (3d)': 'held=0 4016991448:65726171',
-  'sweeper side (3d)': 'held=1 2060716829:2735122747',
-  'siderollers frontback (3d)': 'held=0 2821878589:1040383585',
-  'ramp front (3d)': 'held=0 3908870994:2345485455',
+  'ramp front (2d)': 'held=0 1603065741:534385131',
+  'sweeper front (3d)': 'held=0 3208108071:319808514',
+  'sweeper back (3d)': 'held=0 400152750:1414090810',
+  'sweeper side (3d)': 'held=1 2874784432:3644869582',
+  'siderollers frontback (3d)': 'held=0 749252625:2808554009',
+  'ramp front (3d)': 'held=0 3208108071:2574916338',
 };
 
 /** recorded on 183bc6a5, before the reach and the push back existed. Re-recorded for `SIM_PATCH` 21 alone, as above. */
 const PRE18: Record<string, string> = {
-  'sweeper front (2d)': 'held=0 3058985428:3520958867',
-  'sweeper back (2d)': 'held=0 2527103960:4258748775',
-  'sweeper side (2d)': 'held=4 3746664868:4053715613',
-  'siderollers frontback (2d)': 'held=0 2166328543:3047334049',
-  'ramp front (2d)': 'held=1 3934357265:2422117345',
-  'sweeper front (3d)': 'held=0 2025594032:1586485063',
-  'sweeper back (3d)': 'held=0 2427549825:3929873195',
-  'sweeper side (3d)': 'held=0 272443041:2738787808',
-  'siderollers frontback (3d)': 'held=0 2401295921:3205379539',
-  'ramp front (3d)': 'held=0 2025594032:2460923995',
+  'sweeper front (2d)': 'held=0 1369545009:2825341630',
+  'sweeper back (2d)': 'held=0 907177224:794214001',
+  'sweeper side (2d)': 'held=4 3746664868:1879221329',
+  'siderollers frontback (2d)': 'held=0 3561870128:2749592900',
+  'ramp front (2d)': 'held=1 3642956154:7468703',
+  'sweeper front (3d)': 'held=0 3283729036:2346713808',
+  'sweeper back (3d)': 'held=0 2360828457:1918349603',
+  'sweeper side (3d)': 'held=0 613893259:2046543925',
+  'siderollers frontback (3d)': 'held=0 1475335228:2320768199',
+  'ramp front (3d)': 'held=0 3283729036:466009298',
 };

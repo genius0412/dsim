@@ -610,8 +610,8 @@ export function predictChecks(check: Check): void {
     const clone = (w: World): World => JSON.parse(JSON.stringify(w)) as World;
     const LEAD = 8;
     const make = (): World => {
-      // (seed 6 since `SIM_PATCH` 21: on 5 the bot now takes nothing late enough to be got wrong)
-      const w = mkWorld3d('match', 6, bbBotBuildByKey('pollinator'));
+      // (a seed on which the bot takes some late enough to be got wrong; on 6 it does not)
+      const w = mkWorld3d('match', 7, bbBotBuildByKey('pollinator'));
       w.match.phase = 'teleop';
       w.match.phaseTimeLeft = 120;
       return w;

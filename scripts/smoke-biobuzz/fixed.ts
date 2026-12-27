@@ -57,45 +57,45 @@ function fnv(s: string): number {
  * assists on, the fire button on a cadence. Never re-record one to make a fixed-shooter change pass.
  */
 const PINS: Record<'2d' | '3d', string> = {
-  '2d': 'fired=16 588022077:4069629964 657638596:2590499878 1952746311:2255412490',
-  '3d': 'fired=16 3097746933:1191906974 596267956:1241889340',
+  '2d': 'fired=15 1738219178:381042503 3654147012:378684628 50275896:4242172050',
+  '3d': 'fired=16 4161061520:1404906566 4269682645:3773345100',
 };
 /** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
  *  folded and lift them on a full hopper. With the intakes held down (`intakeStaysDown`) it is this, as before */
-const PIN_PATCH19_3D = 'fired=15 3683248159:1726828491 3096471042:2376850773';
+const PIN_PATCH19_3D = 'fired=13 801402806:1689959409 1983820729:3218721162';
 /** both re-recorded 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch an
  *  element. These are the pins they had; a world stepped under patch 17 must reproduce them. */
 const PINS_PATCH17: Record<'2d' | '3d', string> = {
-  '2d': 'fired=22 3300135432:3852786405 2396678648:796429471 1763938844:2537935402',
-  '3d': 'fired=16 1453986491:3765388437 2164261680:1553083203',
+  '2d': 'fired=16 2287359990:3000712325 4152557521:4204935425 2846198306:2821364926',
+  '3d': 'fired=17 1393537052:1369631881 3720031406:320050491',
 };
 /** both re-recorded 2026-12-25 for `SIM_PATCH` 17: the launcher stands on the upper body. These are the
  *  pins they had; a world stepped under patch 16 must reproduce them. */
 const PINS_PATCH16: Record<'2d' | '3d', string> = {
-  '2d': 'fired=20 2249745966:3527805689 2277911943:3665923799 2466582751:1057890039',
-  '3d': 'fired=14 3490321963:4217815220 2918595993:2652697891',
+  '2d': 'fired=21 259919270:1963431163 597978230:4078379328 1168284419:2331587296',
+  '3d': 'fired=14 1986261648:380101292 107629468:1452795115',
 };
 /** both re-recorded 2026-12-25 for `SIM_PATCH` 16: the intake is open at its ends, so these robots
  *  collect more. These are the pins they had; a world stepped under patch 15 must reproduce them. */
 const PINS_PATCH15: Record<'2d' | '3d', string> = {
-  '2d': 'fired=17 485089554:2401731619 737154177:3110525896 2368445289:592614308',
-  '3d': 'fired=13 3799383249:214933330 3795502939:3083457602',
+  '2d': 'fired=17 1714706767:2020001497 835531751:3760665382 4147833800:283298629',
+  '3d': 'fired=12 2419699651:76657036 3935445204:3029272043',
 };
 /** `'3d'` re-recorded 2026-12-16 for `SIM_PATCH` 15: only boxes meet the tiles, and a turret's cylinder
  *  has a contact skin. This is the pin it had; a world stepped under patch 14 must still reproduce it. */
-const PIN_3D_PATCH14 = 'fired=12 904553146:3216181914 3625104795:1226557733';
+const PIN_3D_PATCH14 = 'fired=12 1078622564:2779572650 1972757496:667078706';
 /** `'2d'` re-recorded 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): the worldHash halves — the
  *  physics — are unchanged, and only the penalty state in the whole-world JSON moved. This is the
  *  pin it had, and a world stepped under patch 12 must still reproduce it. */
-const PIN_2D_PATCH12 = 'fired=17 485089554:1945013717 737154177:570091622 2368445289:2544407809';
+const PIN_2D_PATCH12 = 'fired=17 1714706767:2020001497 835531751:3760665382 4147833800:1758093561';
 /** `'3d'` re-recorded 2026-10-04 for `SIM_PATCH` 7: a robot meets a FLOWER's middle and top plates
  *  over their measured outline, not a box. This is the pin it had; a world stepped under patch 6
  *  must still reproduce it. */
-const PIN_3D_PATCH6 = 'fired=12 3603807998:1346402176 1873667617:2372729634';
+const PIN_3D_PATCH6 = 'fired=12 2136863818:60406104 912549900:3253078839';
 /** `'3d'` was re-recorded 2026-10-02 for `SIM_PATCH` 3 — the 3D wall square-up moved into the solve,
  * not a fixed-shooter change. This is the pin it had, and a world stepped under patch 2 (a replay
  * recorded before) must still reproduce it exactly. */
-const PIN_3D_PATCH2 = 'fired=13 3762536012:907280466 2325682918:1955474306';
+const PIN_3D_PATCH2 = 'fired=11 859078887:916151894 3307287855:1965646986';
 const PIN_SPECS: Partial<RobotSpec>[] = [
   { drivetrain: 'tank', driveRpm: 286, length: 15, width: 16, intakeMount: 'front', scoreMode: 'dumper', shooterMount: 'front', ballStorage: 4, bbMech: { launcher: { kind: 'dumper', mount: 'front', hoodDeg: 75 }, lift: null } },
   { scoreMode: 'turret', intakeMount: 'front', bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } },

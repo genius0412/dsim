@@ -34,7 +34,7 @@ merge, Vercel, then `./scripts/fly-deploy.sh` from a `main` worktree, then verif
   It cannot be undone, and it pays Act 2's podium and record badges at once. Check `/api/seasons?game=biobuzz`
   then says act 3, season 1 (production was on act 2, season 1 on 25 December). Keep maintenance up one more
   minute, so every machine sees the new act.
-- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 20 and `REPLAY_FORMAT` 2 → 6. Only
+- `BALANCE_VERSION` stays 4, `SIM_VERSION` goes 4 → 7, `SIM_PATCH` 8 → 21 and `REPLAY_FORMAT` 2 → 6. Only
   the Act 3 roll resets anything, and only in BIOBUZZ.
 - After the roll, publish an `act` announcement first: title `BIOBUZZ · Act 3 · Season 1`, tagline
   `A NEW ACT BEGINS`, body “Record boards and ranked ratings start fresh. Act 2’s boards stay viewable.”
@@ -52,6 +52,7 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Sandbox robots**: build the robot your team really has.
 - **Fixed shooters** that set their own hood and flywheel speed.
 - **Robots redrawn in 3D** with panelled bodies, pocketed aluminium side plates, shooters and intakes and true-to-life wheels, and four new venues to drive in.
+- **Every part sits on the robot**: turrets, dumpers and Box Tubes stand whole on the deck, so some layouts need a bigger chassis. Your saved robots move to the nearest one that fits.
 - **G408 and yellow cards**, as the Team Updates have them.
 - **DSIM Wrapped 2026**, until January 15.
 

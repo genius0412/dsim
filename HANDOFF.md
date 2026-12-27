@@ -1,6 +1,6 @@
 # HANDOFF: 2026-12-26 (the 3D intake folds and lifts for real)
 
-**State: on `intake-real`, not merged, not deployed. A SERVER change (`SIM_PATCH` 20): it needs an alpha server deploy.** Rules in `docs/area/biobuzz.md`, "THE FOLD AND THE LIFT ARE SOLID IN 3D".
+**State: on `alpha`, live on the alpha server and site (`SIM_PATCH` 20).** Rules in `docs/area/biobuzz.md`, "THE FOLD AND THE LIFT ARE SOLID IN 3D".
 
 - **Build rules** (`SIM_PATCH` 21, branch `fit-rules`, `src/games/biobuzz/deck.ts`, not gated): every turret, dumper, fixed shooter and Box Tube stands whole on its deck. Launch points moved by up to 5 in, saved robots load as the nearest build that fits, and the next patch is 22.
 - **What changed:** in 3D a standard robot starts with its intake folded and solid only where it is, comes down when there is room, rises when the hopper has been full half a second, and collects nothing until it is down. 2D and imports are as they were.
@@ -12,7 +12,7 @@
 
 # HANDOFF: 2026-12-26 (faster tests, robots, results screen, sandbox limits, Zenith)
 
-**State: on `alpha`, green. The alpha server runs `dsim-alpha:8bcc0e26` (`SIM_PATCH` 19); everything since is client only.** Nothing on `main`. The production release waits for the owner's go-ahead and start time.
+**State: on `alpha`, green. The alpha server runs `dsim-alpha:0445f342` (`SIM_PATCH` 20).** Nothing on `main`. The production release waits for the owner's go-ahead and start time.
 
 - **Alpha's site** did not build from 36aa16fb to 505a7614 because `ZENITH_VENDOR_TOKEN` had expired. The owner replaced it on 2026-12-26 and 505a7614 built. Not confirmed: that Vercel's Production scope has the new one too, which the release needs. `docs/deploy.md`.
 - **`npm run test:changed`** runs only smoke blocks and BIOBUZZ lanes whose inputs changed since they last passed. Inputs are observed (import graph plus every file read), not a path map: many blocks read `src/ui`, `server` and `fly.toml` as text, so skipping the sim suite after a UI change could miss real failures. Rules and the known limit are in the header of `scripts/testcache.mjs`. Store: `dsim-test-cache.json` in git's common directory; deleting it is safe.
@@ -30,7 +30,7 @@
 - **Zenith:** DSIM physics runs in the Zenith editor on `dohun/dsim-physics` of Horizon-36596/zenith-dev (b527965), no pull request yet. The owner approved the licence permission; he has been asked to read `vendor/dsim-physics/PERMISSION.md` and to say yes to the pull request. `robotFromZenith` now builds a sandbox robot, so it has the file's own acceleration, turn rate and launch pace (`shotIntervalS`).
 - **A robot spinning round flush against a HIVE leg wedges on it.** Every robot does, standard ones too; it is geometry.
 - **Not checked:** a live ranked, room or LAN match ending on the new results screen, its sound, a real phone, Safari, the feel on a real GPU (the cloud browser draws 1 fps), `test:ai`. `npm run test:workers` fails 28 checks in the cloud container on the base commit too.
-- **Open with the owner:** the small hood servo on High's backspin and topspin heads.
+- **Shooter heads:** redrawn on every tier (`docs/area/biobuzz.md`, THE SHOOTER HEADS). The hood's servo is gone, so that question is closed: a hood swings on the wheel's shaft on two arms inside the side plates, which have no slot. Drawing only.
 
 # HANDOFF: 2026-12-25 (rooms and Play: bot setup, Setup tabs, click-off, queue shrink)
 

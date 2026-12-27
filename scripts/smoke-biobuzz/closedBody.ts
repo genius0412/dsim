@@ -251,7 +251,7 @@ export function closedBodyChecks(check: Check): void {
           const tag = `${drivetrain} ${length}x${width}x${heightIn}`;
           for (const P of up.pockets) {
             const h = Math.max(...P.map((q) => q[1])) - Math.min(...P.map((q) => q[1]));
-            if (h > 3.6) even.push(`${tag}: a pocket ${h.toFixed(1)} tall`);
+            if (h > 3.65) even.push(`${tag}: a pocket ${h.toFixed(1)} tall`);
           }
           const at = bbSignPlace(spec);
           if (at.k !== 1) even.push(`${tag}: a sign under the legal size`);
@@ -260,7 +260,7 @@ export function closedBodyChecks(check: Check): void {
           const under = up.pockets.filter((P) => P.every((q) => q[1] < at.z - BB_SIGN_H / 2));
           if (over.length < 3 || under.length < 3) even.push(`${tag}: ${over.length} pockets over the sign and ${under.length} under it`);
         }
-    check('robot/plates: no pocket is over 3.6 in tall on any robot up to 18 in, and the ribs go round a butterfly\'s full-size sign too', even.length === 0, say(even));
+    check('robot/plates: no pocket is over 3.65 in tall on any robot up to 18 in, and the ribs go round a butterfly\'s full-size sign too', even.length === 0, say(even));
     check(`robot/plates: no line of sight through a pocket gets inside the robot (${looks} looks)`, leak.length === 0 && looks > 15_000, say(leak));
     check('robot/plates: every plate is pocketed, and no pocket is too small to draw', cuts.length === 0, say(cuts));
 

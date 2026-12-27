@@ -359,30 +359,6 @@ function plateExtrude(shape: THREE.Shape, t: number, c: number, curveSegments = 
   return g;
 }
 
-/** Low's bored ring: `2 * seg` steps round, square edges, and nothing of the kit's */
-export function plainRing(rIn: number, rOut: number, h: number, seg: number): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  shape.absarc(0, 0, rOut, 0, Math.PI * 2, false);
-  const bore = new THREE.Path();
-  bore.absarc(0, 0, rIn, 0, Math.PI * 2, true);
-  shape.holes.push(bore);
-  return new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: seg });
-}
-/** the same with no underside, for one that lies flat on a panel */
-export function lidRing(rIn: number, rOut: number, h: number, seg: number): THREE.BufferGeometry {
-  const g = plainRing(rIn, rOut, h, seg);
-  const [p, idx] = [g.getAttribute('position'), [] as number[]];
-  for (let i = 0; i < p.count; i += 3) if (Math.max(p.getZ(i), p.getZ(i + 1), p.getZ(i + 2)) > 1e-6) idx.push(i, i + 1, i + 2);
-  g.setIndex(idx);
-  const out = g.toNonIndexed();
-  g.dispose();
-  return out;
-}
-/** a bored ring with its top edges broken (`brokenRing`): High only */
-function chamferRing(rIn: number, rOut: number, h: number, c: number, seg: number): THREE.BufferGeometry {
-  return KIT!.brokenRing(rIn, rOut, h, c, seg);
-}
-
 /**
  * ONE MERGED, CACHED MESH per (key, material) — the draw-call budget, and the reason the new
  * drivetrain does not cost four times what the box did.
@@ -630,8 +606,8 @@ export function bbWantsKit(settings: Pick<GraphicsSettings, 'meshDetail'>, tier:
  * key and the preview's; the lazy chunk landing (`|kit`, `onKitReady`) is keyed beside it, so a High
  * robot built before it rebuilds once.
  *
- * It may change what the outline does not depend on: edge breaks (`chamferBox`, `plateExtrude`,
- * `chamferRing`), steps round a curve (`roundSeg`), and whether the parts bolted to the
+ * It may change what the outline does not depend on: edge breaks (`chamferBox`, `plateExtrude`),
+ * steps round a curve (`roundSeg`), and whether the parts bolted to the
  * panels and High's intake are drawn (`renderKitChassis.ts`, `renderKitIntake.ts`). Every tier has the same
  * panels, layout (`bbBodyLayout`), launchers and colours.
  *
@@ -1214,13 +1190,10 @@ export interface BbKitHooks {
   dress: (group: THREE.Group, spec: RobotSpec, id: number) => void;
   /** the elements it holds, drawn where they ride (`renderKit.ts`) */
   held: (group: THREE.Object3D, hopper: readonly string[], dt: number) => void;
-  /** shapes only High draws (`renderKitShapes.ts`) */
+  /** a shape only High draws (`renderKitShapes.ts`) */
   brokenBox: (sx: number, sy: number, sz: number, c: number) => THREE.BufferGeometry;
-  brokenRing: (rIn: number, rOut: number, h: number, c: number, seg: number) => THREE.BufferGeometry;
-  motorCan: (R: number, len: number) => THREE.BufferGeometry;
 }
 let KIT: BbKitHooks | null = null;
-export const motorCan = (R: number, len: number): THREE.BufferGeometry => KIT!.motorCan(R, len);
 // what the kit's chunk, the body and the launchers build with, from this one
 export {
   ALU,
@@ -1237,7 +1210,6 @@ export {
   chamferBox,
   cast,
   chamferBoxAt,
-  chamferRing,
   framePart,
   MM,
   MOTOR,
@@ -2069,7 +2041,7 @@ function buildDumper(
   const dc = edgeFor(detail, 0.03);
   const n = roundSeg(detail, 8, 20);
   const key = `${[half, pivot, foot, len, shaftZ, base].map((v) => v.toFixed(3)).join('|')}|${detail}`;
-  const slab = (pts: readonly BbPt[], t: number, y: number): THREE.BufferGeometry => polyPlate(pts, t, dc).translate(0, y + t / 2, 0);
+  const slab = (pts: readonly BbPt[], t: number, y: number): THREE.BufferGeometry => polyPlate(pts, t, y + t / 2, [], dc);
 
   // the FIXED half: the shaft, and a solid A-frame a side that stands it off the deck. What turns it is
   // under the top panel.

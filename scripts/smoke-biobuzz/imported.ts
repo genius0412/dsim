@@ -446,7 +446,7 @@ function importedSideRollerChecks(check: Check): void {
       bb2dFlower: 'held=1 stack=3 4137413556:3281130048',
       bb3dFlower: 'held=0 stack=4 868394184:1196675966',
       bb3dFlowerSkew: 'held=0 stack=4 1221431464:3263552894',
-      bb3dPush: '412433451:2533405325',
+      bb3dPush: '2095391007:2186491928',
     };
     const old = pre6Scenes(5);
     const live = pre6Scenes(undefined);
@@ -979,9 +979,9 @@ function importedFloorChecks(check: Check): void {
     // THE SAME FLOOR FAULT ON A STANDARD SIDE-ROLLER ROBOT (`SIM_PATCH` 15): seeded random driving with
     // every element in play. Its wheel, an inch clear of the tiles, read a floor contact inches deep at a point
     // far off the field and threw the robot. (`SIM_PATCH` 21 moved the shooter this seed was found with, so it is
-    // another seed now: at 14 it is thrown 0.18 in at tick 1869.)
+    // another seed now: at 14 it is thrown 0.19 in at tick 1481.)
     const drive = (patch?: number): number => {
-      let seed = 1000 + 21 * 7919;
+      let seed = 1000 + 28 * 7919;
       const rnd = (): number => {
         seed = (seed * 1103515245 + 12345) & 0x7fffffff;
         return seed / 0x7fffffff;
@@ -995,7 +995,7 @@ function importedFloorChecks(check: Check): void {
       r.heading = rnd() * 6.28;
       let c = cmd({});
       let z = 0;
-      for (let i = 0; i < 1880; i++) {
+      for (let i = 0; i < 1500; i++) {
         if (i % 45 === 0) {
           const f = rnd() * 2 - 1;
           const s = rnd() * 2 - 1;

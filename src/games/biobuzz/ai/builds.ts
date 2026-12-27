@@ -93,7 +93,7 @@ const ROSTER: readonly Entry[] = [
     label: 'Twin Pollinator',
     over: 2,
     spec: {
-      length: 15, width: 16, intake: 'sloped', drivetrain: 'xdrive', driveRpm: 520,
+      length: 15, width: 16.5, intake: 'sloped', drivetrain: 'xdrive', driveRpm: 520,
       flywheelInertia: 0, canSort: false, heightIn: 17,
       scoreMode: 'twinturret', intakeMount: 'front', shooterMount: 'right',
       bbMech: {
