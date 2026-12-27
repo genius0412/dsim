@@ -44,8 +44,7 @@ const MY_STATUS: Record<PresenceStatus | 'auto', string> = {
 };
 
 /**
- * THE FRIENDS LIST ON A PHONE (owner, approved 2026-12-26): the whole screen upright, a panel on the right
- * sideways. What waits for you is first, then who is online. A row has one button, the likeliest thing to
+ * THE FRIENDS LIST ON A PHONE (owner, approved 2026-12-26): a panel on the right. What waits for you is first, then who is online. A row has one button, the likeliest thing to
  * do with that person, and a tap on the person opens a sheet with the rest. `FriendsPanel` opens it and
  * owns the state both share.
  */

@@ -1,56 +1,64 @@
-/* ---- A PHONE'S REPLAY, HELD UPRIGHT (`ReplayView.tsx`) ----------------------------------------
-   Approved from pictures (owner, 2026-12-26): the score, the field at the phone's full width, playback
-   under it, the fouls below. The page scrolls; the stage keeps its size, so nothing ever re-fits the field. */
+/* ---- A PHONE'S REPLAY (`ReplayView.tsx`) ------------------------------------------------------
+   A video player (owner, approved 2026-12-26): the field over the whole screen, the score always at the
+   left, and a tap for the controls. They lie on the field, so nothing there themes. Loading and errors
+   keep the page's own colours under the same top row. */
 .ph-replay {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-bottom: env(safe-area-inset-bottom);
   font-family: var(--ds-font-ui);
-}
-.ph-replay > * {
-  flex: none;
-}
-.ph-replay > .ph-bar {
-  z-index: 2;
-  margin: 0;
-}
-.ph-replay .ph-bar-name > h1 {
-  font-size: var(--ds-t-xl);
-}
-.ph-replay .rec-track,
-.ph-replay .rec-fill {
-  display: block;
-}
-.ph-bar > .ph-replay-cancel {
-  width: auto;
-  padding: 0 var(--ds-s-3);
 }
 .ph-replay .ds-replay-canvas {
   object-fit: contain;
 }
-.ph-replay > .ds-replay-stage {
-  flex-direction: row;
-  height: min(100vw, 62dvh); /* square, and short enough on a squat phone to leave the buttons on screen */
-}
 .ph-replay .ds-replay-rec .ds-btn {
   min-height: 44px;
 }
-.ph-replay > .ds-replay-drift {
-  margin: 0 var(--ds-s-3) var(--ds-s-3);
+.ph-vtop {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  padding: max(var(--ds-s-3), env(safe-area-inset-top)) max(var(--ds-s-3), var(--ph-notch-r)) 0 max(var(--ds-s-3), var(--ph-notch-l));
+}
+.ph-vtop > button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.ph-vname {
+  flex: 1;
+  min-width: 0;
+}
+.ph-vname > h1 {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+}
+.ph-vname > small {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-control);
+  line-height: var(--ds-lh-heading);
+}
+.ph-vname .rec-track,
+.ph-vname .rec-fill {
+  display: block;
+}
+.ph-vtop > .ph-replay-cancel {
+  width: auto;
+  padding: 0 var(--ds-s-3);
 }
 .ph-rs {
-  height: 52px; /* the score bar's own height in the approved picture */
   display: flex;
   font-family: var(--ds-font-mono);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
 .ph-rs-side {
-  flex: 1 1 0;
-  padding: 0 var(--ds-s-3);
   display: flex;
   align-items: center;
   gap: var(--ds-s-3);
+  padding: 0 var(--ds-s-3);
   background: var(--ds-red-chip);
   color: var(--ds-red-chip-ink);
   font-size: var(--ds-t-md);
@@ -65,11 +73,9 @@
   flex-direction: row-reverse;
 }
 .ph-rs-side > b {
-  font-size: 26px; /* the live score, off the chrome scale like the desktop's */
   letter-spacing: normal;
 }
 .ph-rs > .rs-mid {
-  min-width: 136px; /* DRIVER-CONTROLLED, so the scores never move */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -86,20 +92,11 @@
 .ph-rs.final .rs-phase {
   color: var(--ds-on-field-accent);
 }
-.ph-replay-keys {
-  padding: 0 var(--ds-s-3) var(--ds-s-3);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
-  align-items: center;
-  gap: 0 var(--ds-s-3);
-  border-bottom: 1px solid var(--ds-line);
-}
 .ph-replay-keys > div {
-  grid-column: 1 / -1;
-  height: 48px;
   display: flex;
   align-items: center;
   gap: var(--ds-s-3);
+  height: 48px;
   font-size: var(--ds-t-control);
 }
 .ph-replay-keys .ds-replay-seek {
@@ -107,26 +104,6 @@
   height: 44px;
   margin: 0;
   touch-action: none;
-}
-.ph-replay-keys > .ph-key {
-  justify-self: start;
-  min-width: 52px;
-  padding: 0;
-  font-size: var(--ds-t-control);
-}
-.ph-replay-keys > .ph-key:last-child:not(.big) {
-  justify-self: end;
-}
-.ph-replay-keys > .ph-key.big {
-  width: 56px;
-  height: 56px;
-  font-size: var(--ds-t-lg);
-}
-.ph-replay-keys > .ph-key.big.primary {
-  width: 64px;
-}
-.ph-fouls {
-  padding: var(--ds-s-3);
 }
 .ph-fouls > h2 {
   margin: 0;
@@ -195,7 +172,7 @@
   text-transform: uppercase;
 }
 .ph-replay-admin {
-  padding: var(--ds-s-3);
+  padding-top: var(--ds-s-3);
   border-top: 1px solid var(--ds-line);
 }
 .ph-replay-admin :is(.ds-btn, .ds-input) {
@@ -224,30 +201,7 @@
   flex: none;
   font-size: var(--ds-t-control);
 }
-@media (max-width: 359px) {
-  .ph-rs-side {
-    padding: 0 var(--ds-s-2);
-    gap: var(--ds-s-2);
-  }
-  .ph-rs-side > b {
-    font-size: var(--ds-t-xl);
-  }
-  .ph-replay-keys {
-    column-gap: var(--ds-s-2);
-  }
-  .ph-replay-keys > .ph-key.big {
-    width: 48px;
-    min-width: 48px;
-  }
-  .ph-replay-keys > .ph-key.big.primary {
-    width: 56px;
-  }
-}
-
-/* ---- A PHONE'S REPLAY, HELD SIDEWAYS ----------------------------------------------------------
-   A video player (owner, approved 2026-12-26): the field over the whole screen, the score always at the
-   left, and a tap for the controls. They lie on the field, so nothing here themes. Hidden controls are
-   see-through, not gone: a finger goes past them to the field, a keyboard or a screen reader finds them. */
+/* ---- the player, once there is a match to show ----------------------------------------------- */
 .ph-replay.ph-vid {
   --vid-l: max(var(--ds-s-2), env(safe-area-inset-left));
   --vid-r: max(var(--ds-s-2), env(safe-area-inset-right));
@@ -260,32 +214,34 @@
   --vid-more: 80px;
 }
 .ph-vid > .ds-replay-stage {
+  flex-direction: row;
   position: absolute;
   inset: 0;
   height: auto;
 }
-.ph-vid > :is(.ph-bar, .ph-replay-keys) {
+.ph-vid > :is(.ph-vtop, .ph-replay-keys) {
   position: absolute;
   color: var(--ds-on-field);
   transition: opacity var(--ds-dur-fade);
 }
-.ph-vid.hid > :is(.ph-bar, .ph-replay-keys) {
+.ph-vid.hid > :is(.ph-vtop, .ph-replay-keys) {
   opacity: 0;
 }
-.ph-vid > .ph-bar {
+.ph-vid > .ph-vtop {
+  z-index: 2; /* over the field and the dim layer */
   inset: 0 0 auto;
   padding: var(--vid-t) var(--vid-r) 0 var(--vid-l);
   gap: var(--ds-s-1);
   background: none;
   pointer-events: none;
 }
-.ph-vid > .ph-bar > button {
+.ph-vid > .ph-vtop > button {
   pointer-events: auto;
 }
-.ph-vid > .ph-bar > :is(h1, .ph-bar-name) {
+.ph-vid > .ph-vtop > .ph-vname {
   padding-right: 104px; /* the speed and 2D/3D, which stand between the title and the last button */
 }
-.ph-vid > .ph-bar > h1 {
+.ph-vid .ph-vname > h1 {
   font-size: var(--ds-t-lg);
 }
 .ph-vid > .ph-replay-keys {
@@ -301,7 +257,7 @@
 :root[data-theme='light'] .ph-vid.flat > .ph-replay-keys {
   background: var(--ds-scrim-strong);
 }
-.ph-vid > :is(.ph-bar, .ph-replay-keys) > .ph-key {
+.ph-vid > :is(.ph-vtop, .ph-replay-keys) > .ph-key {
   min-width: 48px;
   height: 48px;
   padding: 0;
@@ -315,13 +271,13 @@
   font-size: var(--ds-t-lg);
   font-weight: 700;
 }
-.ph-vid > :is(.ph-bar, .ph-replay-keys) :focus-visible {
+.ph-vid > :is(.ph-vtop, .ph-replay-keys) :focus-visible {
   outline-color: var(--ds-on-field-accent);
 }
-.ph-vid > .ph-bar .ph-bar-name .rec-eta {
+.ph-vid > .ph-vtop .rec-eta {
   color: var(--ds-on-field);
 }
-.ph-vid > .ph-bar > .ph-replay-cancel {
+.ph-vid > .ph-vtop > .ph-replay-cancel {
   width: 80px;
   font-family: var(--ds-font-ui);
 }
@@ -412,8 +368,8 @@
   background: var(--ds-on-field-accent);
 }
 /* after every rule above that lets a control take a press */
-.ph-vid.hid > :is(.ph-bar, .ph-replay-keys),
-.ph-vid.hid > :is(.ph-bar, .ph-replay-keys) * {
+.ph-vid.hid > :is(.ph-vtop, .ph-replay-keys),
+.ph-vid.hid > :is(.ph-vtop, .ph-replay-keys) * {
   pointer-events: none;
 }
 /* the score: the same place whether or not the controls are up */
@@ -451,7 +407,7 @@
   padding-left: calc(var(--vid-l) + var(--ds-s-3));
 }
 /* filming in real time: no dim layer, so the top row brings its own, and the bar stands clear of the score */
-.ph-vid:has(> .ds-replay-rec) > .ph-bar {
+.ph-vid:has(> .ds-replay-rec) > .ph-vtop {
   background: var(--ds-scrim-strong);
 }
 @media (max-height: 374px) {
@@ -460,7 +416,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ph-vid > :is(.ph-bar, .ph-replay-keys) {
+  .ph-vid > :is(.ph-vtop, .ph-replay-keys) {
     transition: none;
   }
 }
@@ -479,11 +435,7 @@
   min-height: 48px;
   justify-content: center;
 }
-/* what a controller's buttons do, over the bottom bar and not on it */
-body:has(.ph-tabs) .ds-padhint {
-  bottom: calc(var(--ph-tabs) + var(--ds-s-3));
-}
 /* Home has Play there */
-body:has(.ph-home) .ds-padhint {
+body:has(.ph-lobby) .ds-padhint {
   display: none;
 }

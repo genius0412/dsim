@@ -58,13 +58,17 @@ export interface SaveFacts {
 export const mustSave = (f: SaveFacts): boolean =>
   f.os !== null && !f.saved && f.secure && !f.embedded && !f.open && !isCrawler(f.ua);
 
-export type Turn = 'sideways' | null;
+export type Turn = 'sideways' | 'upright' | null;
 
 /** pages that work either way, because they open in a browser: legal text, and where a sign-in email lands */
 const EITHER = new Set(['privacy', 'terms', 'accountreset', 'accountverify']);
 
-/** EVERYTHING ELSE IS SIDEWAYS, on phones and tablets (owner, 2026-12-26: "No more vertical") */
-export const turnFor = (screen: string): Turn => (EITHER.has(screen) ? null : 'sideways');
+/**
+ * EVERYTHING ELSE IS SIDEWAYS, on phones and tablets (owner, 2026-12-26: "No more vertical"), but a phone's
+ * Wrapped: its story cards are upright (owner, same day: "force wrapped to be vertical and that's it").
+ */
+export const turnFor = (screen: string, phone: boolean): Turn =>
+  EITHER.has(screen) ? null : screen === 'wrapped' && phone ? 'upright' : 'sideways';
 
 /* ---- the live answers ------------------------------------------------ */
 
@@ -163,7 +167,7 @@ export async function askToInstall(): Promise<boolean> {
 export function holdOrientation(turn: Turn): void {
   const o = screen.orientation as (ScreenOrientation & { lock?: (t: string) => Promise<void> }) | undefined;
   try {
-    if (turn) void o?.lock?.('landscape').catch(() => {});
+    if (turn) void o?.lock?.(turn === 'sideways' ? 'landscape' : 'portrait').catch(() => {});
     else o?.unlock?.();
   } catch {
     // not supported here

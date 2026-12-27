@@ -116,9 +116,10 @@ export function SaveScreen() {
 /** which way this page has to be held, and whether the turn screen is up because it is not */
 export function useTurn(): { turn: Turn; shown: boolean } {
   const { screen } = useShellState();
+  const phone = useIsPhone();
   const upright = useHeldUpright();
-  const turn = turnApplies() ? turnFor(screen) : null;
-  return { turn, shown: !!turn && upright };
+  const turn = turnApplies() ? turnFor(screen, phone) : null;
+  return { turn, shown: !!turn && (turn === 'upright') !== upright };
 }
 
 /**
@@ -141,24 +142,25 @@ export function TurnScreen() {
     const iv = window.setInterval(() => tick((n) => n + 1), 500);
     return () => window.clearInterval(iv);
   }, [shown, ready]);
-  if (!shown) return null;
+  if (!turn || !shown) return null;
   const left = found ? Math.max(0, Math.ceil((found - Date.now()) / 1000)) : null;
   const thing = phone ? 'phone' : 'tablet';
   return (
     <div className="ph-turn" role="alertdialog" aria-modal="true" aria-labelledby="ph-turn-title" aria-describedby="ph-turn-sub">
+      <div className="ph-topfill" aria-hidden="true" />
       <div className="ph-page">
         <div className="ph-head">
           <svg className="ph-turn-pic" viewBox="14 30 172 136" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect className="from" x="72" y="42" width="56" height="112" rx="10" />
-            <rect className="to" x="38" y="70" width="124" height="60" rx="10" />
+            <rect className={turn === 'sideways' ? 'from' : 'to'} x="72" y="42" width="56" height="112" rx="10" />
+            <rect className={turn === 'sideways' ? 'to' : 'from'} x="38" y="70" width="124" height="60" rx="10" />
             <path className="arrow" d="M150 34a82 82 0 0 1 30 40M181 56l-1 18-17-5" />
           </svg>
           <div className="ph-words">
             <h2 id="ph-turn-title" className="ph-title">
-              {ready ? 'Match found' : `Turn your ${thing} sideways`}
+              {ready ? 'Match found' : `Turn your ${thing} ${turn}`}
             </h2>
             <p id="ph-turn-sub" className="ph-sub">
-              {ready ? `Turn your ${thing} sideways to get ready.` : 'All of DSIM is played this way.'}
+              {ready ? `Turn your ${thing} sideways to get ready.` : turn === 'upright' ? 'Your year is told upright.' : 'All of DSIM is played this way.'}
             </p>
             {ready && foundWith && <p className="ph-turn-with">{foundWith}</p>}
             {ready && left !== null && <p className="ph-turn-clock">{left} s</p>}

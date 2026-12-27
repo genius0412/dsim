@@ -199,7 +199,6 @@ function Root() {
               its position here costs it nothing, and it polls nothing until a pad connects. */}
           <PadNavLayer />
           <TurnScreen />
-          <div className="ph-topfill" aria-hidden="true" />
         </>
       ) : null}
       {/* the site status poll runs on BOTH sides of the gate: it is what reopens a closed screen */}

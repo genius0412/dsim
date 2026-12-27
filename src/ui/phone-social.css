@@ -1,19 +1,23 @@
-/* ---- A PHONE'S ROOM, EITHER WAY UP (`PhoneRoom.tsx`) ------------------------------------------
-   Upright: one column, with Ready at the bottom. Sideways: red, blue, and the panel over Ready.
-   A room of many seats scrolls its seats; the buttons never leave the screen. */
+/* ---- A PHONE'S ROOM (`PhoneRoom.tsx`) --------------------------------------------------------
+   Red, blue, and the panel over Ready. A room of many seats scrolls its seats; the buttons never
+   leave the screen. */
 .ph-room {
   position: relative;
   box-sizing: border-box;
   height: 100dvh;
-  padding: var(--ph-top) var(--ds-s-3) max(var(--ds-s-3), env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 232px;
+  /* the corners clear the notch, so only the middle of the page has to move in */
+  --ph-room-l: max(var(--ds-s-3), var(--ph-notch-l));
+  --ph-room-r: max(var(--ds-s-3), var(--ph-notch-r));
+  padding: var(--ds-s-3) var(--ph-room-r) var(--ds-s-3) var(--ph-room-l);
   gap: var(--ds-s-3);
   background: var(--ds-bg);
   color: var(--ds-ink);
   font-family: var(--ds-font-ui);
 }
 .ph-room-top {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: var(--ds-s-3);
@@ -34,8 +38,8 @@
 .ph-room-sides {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ds-s-3);
   overflow-y: auto;
   scrollbar-width: none;
@@ -62,6 +66,9 @@
   color: var(--ds-warn);
   font-size: var(--ds-t-sm);
   line-height: var(--ds-lh-tight);
+}
+.ph-room-side > .ph-seat {
+  flex: 1;
 }
 .ph-seat {
   position: relative;
@@ -150,16 +157,21 @@
 }
 .ph-room-do {
   flex: none;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--ds-s-3);
 }
 .ph-room-panel {
+  flex: 1;
+  min-height: 0;
   margin: 0;
   padding: var(--ds-s-3);
   display: flex;
   flex-direction: column;
   gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .ph-room-panel > p {
   margin: 0;
@@ -184,7 +196,9 @@
 }
 .ph-room-acts {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--ds-s-3);
+  margin-top: auto;
 }
 .ph-room-acts:empty {
   display: none;
@@ -214,75 +228,6 @@
   justify-content: center;
   font-size: var(--ds-t-lg);
   font-weight: 800;
-}
-@media (orientation: portrait) {
-  .ph-room-top .long {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-}
-@media (orientation: landscape) {
-  .ph-room {
-    display: grid;
-    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 232px;
-    padding: var(--ds-s-3) var(--ph-room-r) var(--ds-s-3) var(--ph-room-l);
-    /* the corners clear the notch, so only the middle of the page has to move in */
-    --ph-room-l: max(var(--ds-s-3), var(--ph-notch-l));
-    --ph-room-r: max(var(--ds-s-3), var(--ph-notch-r));
-  }
-  .ph-room-top {
-    grid-column: 1 / -1;
-  }
-  .ph-room-top .short {
-    display: none;
-  }
-  .ph-room-sides {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ph-room-side > .ph-seat {
-    flex: 1;
-  }
-  .ph-room-do {
-    min-height: 0;
-  }
-  .ph-room-panel {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: none;
-  }
-  .ph-room-acts {
-    flex-wrap: wrap;
-    margin-top: auto;
-  }
-}
-/* a short or narrow phone: tighter rows before anything scrolls */
-@media (orientation: portrait) and (max-height: 700px) {
-  .ph-room,
-  .ph-room-sides,
-  .ph-room-side,
-  .ph-room-do {
-    gap: var(--ds-s-2);
-  }
-  .ph-seat {
-    min-height: 56px;
-    padding-block: var(--ds-s-1);
-  }
-  .ph-room-go.ds-btn {
-    min-height: 46px;
-  }
-}
-@media (max-width: 359px) {
-  .ph-room-top {
-    gap: var(--ds-s-2);
-  }
-  .ph-room-top > .ph-key {
-    padding-inline: var(--ds-s-2);
-  }
-  .ph-room-top > h1 {
-    font-size: var(--ds-t-xl);
-  }
 }
 /* the friends list opens from Invite; its strip has no room of its own here */
 :has(> .ph-room) > .ds-friends.collapsed {
@@ -318,13 +263,15 @@ body:has(.ph-room) .fr-toasts {
     max(var(--ds-s-3), var(--ph-notch-l));
 }
 
-/* THE FRIENDS LIST (`PhoneFriends`): the screen upright, a panel on the right sideways */
+/* THE FRIENDS LIST (`PhoneFriends`): a panel on the right */
 .ph-friends {
   box-sizing: border-box;
   position: fixed;
   z-index: 60;
-  inset: 0;
-  padding: var(--ph-top) var(--ds-s-3) max(var(--ds-s-3), env(safe-area-inset-bottom));
+  inset: 0 0 0 auto;
+  width: calc(320px + max(var(--ds-s-3), var(--ph-notch-r)));
+  padding: var(--ds-s-3) max(var(--ds-s-3), var(--ph-notch-r)) max(var(--ds-s-3), env(safe-area-inset-bottom)) var(--ds-s-3);
+  border-left: 1px solid var(--ds-line);
   display: flex;
   flex-direction: column;
   gap: var(--ds-s-4);
@@ -334,14 +281,6 @@ body:has(.ph-room) .fr-toasts {
 }
 .ph-friends:focus {
   outline: 0;
-}
-@media (orientation: landscape) {
-  .ph-friends {
-    left: auto;
-    width: calc(320px + max(var(--ds-s-3), var(--ph-notch-r)));
-    padding: var(--ds-s-3) max(var(--ds-s-3), var(--ph-notch-r)) max(var(--ds-s-3), env(safe-area-inset-bottom)) var(--ds-s-3);
-    border-left: 1px solid var(--ds-line);
-  }
 }
 /* nothing pops up over the list: it already shows what waits */
 body:has(.ph-friends) .fr-toasts {
@@ -484,49 +423,6 @@ body:has(.ph-friends) .fr-toasts {
   margin-top: var(--ds-s-3);
   color: var(--ds-danger);
 }
-/* ...and its button on Play, beside Back: the game picker keeps its place free */
-.ph-play-app > .ds-friends.collapsed {
-  position: fixed;
-  z-index: 1;
-  top: var(--ds-s-3);
-  left: calc(var(--ds-s-3) + 44px + var(--ds-s-3));
-  width: 112px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-.ph-play-app > .ds-friends.collapsed .fr-toggle {
-  position: relative;
-  box-sizing: border-box;
-  width: 100%;
-  height: 44px;
-  padding: 0;
-  gap: 0;
-  flex-direction: row;
-  justify-content: center;
-  border: 1px solid var(--ds-line);
-  background: var(--ds-panel);
-  box-shadow: 0 3px 0 var(--ds-line);
-  color: var(--ds-ink);
-}
-.ph-play-app > .ds-friends.collapsed .fr-toggle-icon {
-  position: static;
-  width: 0;
-  margin: 0;
-}
-.ph-play-app > .ds-friends.collapsed .fr-toggle-icon > svg {
-  display: none;
-}
-.ph-play-app > .ds-friends.collapsed .fr-toggle-label {
-  font-size: var(--ds-t-md);
-  font-weight: 700;
-}
-.ph-play-app .ph-play-top > .ph-key:first-child {
-  margin-right: calc(112px + var(--ds-s-3));
-}
-
 /* A SHEET (`PhoneSheet`), up from the bottom edge */
 .ph-sheet-back.ds-modal-backdrop {
   padding: 0;
@@ -577,6 +473,9 @@ body:has(.ph-friends) .fr-toasts {
   padding: 0;
   border: 0;
   background: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--ds-s-5);
 }
 .ph-sheet .rm-panel-h {
   display: none;
@@ -590,13 +489,17 @@ body:has(.ph-friends) .fr-toasts {
   justify-content: center;
 }
 
-@media (orientation: landscape) {
-  .ph-sheet:has(> .rm-panel) {
-    max-width: 720px;
-  }
-  .ph-sheet > .rm-panel {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--ds-s-5);
-  }
+.ph-sheet:has(> .rm-panel) {
+  max-width: 720px;
+}
+/* A FOCUSED FIELD has only the top of the screen above the keyboard: the friend search loses its
+   heading, and a room code comes first in its form. 16px, or iOS zooms to the field */
+.ph-friends .ds-input {
+  font-size: 16px;
+}
+.ph-friends .fr-section:has(> .ds-input) > .fr-sec-h {
+  display: none;
+}
+.ph-pop .ds-field.ph-code {
+  order: -1;
 }
