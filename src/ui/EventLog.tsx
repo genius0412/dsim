@@ -21,9 +21,18 @@ export function EventLog({ hud, show, Pinned }: { hud: HudSnapshot; show: boolea
       {hud.phase === 'pre' && hud.countdown !== null && (
         <div className="ds-sr">{hud.countdown > 3 ? 'Match begins in' : hud.countdown}</div>
       )}
+      {/* a counted-up foul restarts its fade by swapping keyframes: remounting it would announce
+          it again */}
       {hud.toasts.map((t) => (
-        <div key={t.id} className={show ? 'eventlog-line' : 'ds-sr'}>
-          {t.text}
+        <div key={t.id} className={!show ? 'ds-sr' : `eventlog-line${t.foul ? ' eventlog-foul' : ''}${t.foul && t.foul.count % 2 === 0 ? ' again' : ''}`}>
+          {t.foul ? (
+            <>
+              <span aria-hidden="true">{t.text}</span>
+              <span className="ds-sr">{t.foul.said}</span>
+            </>
+          ) : (
+            t.text
+          )}
         </div>
       ))}
     </div>

@@ -91,6 +91,7 @@ import { actionMode, effectiveBindings, type ControlBindings } from './input/bin
 import { Renderer } from './render/renderer';
 import { MatchAudio } from './audio';
 import { CardLedger, PenaltyCuePlayer, pinViews, type FedEvent, type PinView } from './penaltyFeed';
+import { ToastFeed, type Toast } from './toastFeed';
 import { cardSubject } from './sim/penaltyLog';
 import type { MatchResultInfo, NetSession, NetStatus, Snapshot } from './net/session';
 import { fromSeat, localizeCommand } from './net/protocol';
@@ -208,12 +209,6 @@ const actionTick = (t: number): number => Math.round(t / C.SIM_DT);
 /** shortest-arc angle lerp */
 const lerpAngle = (a: number, b: number, t: number): number =>
   a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
-
-export interface Toast {
-  id: number;
-  text: string;
-  at: number; // performance.now() ms
-}
 
 /** one driver's overall-ELO change on the results screen (ranked matches only) */
 export interface EloResultRow {
@@ -466,6 +461,8 @@ export interface HudSnapshot {
   /** can park mode be TURNED ON right now (endgame or free drive)? drives the
    * HUD hint so the driver knows why the button isn't doing anything yet */
   canPark: boolean;
+  /** another robot on this alliance, so there is somebody to pass to */
+  partner: boolean;
   gateOpen: boolean;
   /** true when the OPPONENT is the one holding this gate open (`penalties.gateCulprit`) —
    * drives the gate icon's red "forced" state vs. green "own alliance opened it". */
@@ -536,8 +533,8 @@ export class GameController {
   private lastT = 0;
   private acc = 0;
   private lastCmd: RobotCommand | null = null;
-  private toasts: Toast[] = [];
-  private toastId = 0;
+  /** the event log's lines: grouped and capped in `src/toastFeed.ts` */
+  private readonly toasts = new ToastFeed();
   private disposed = false;
   private prevPhase: MatchPhase;
   private warningPlayed = false;
@@ -1192,9 +1189,9 @@ export class GameController {
     this.raf = requestAnimationFrame(this.loop);
   }
 
-  /** the turn screen is over the match (`GameView`) */
+  /** the turn screen, a touch screen's menu or the button editor is over the match (`GameView`) */
   private covered = false;
-  /** SOLO WAITS under the turn screen: nothing is stepped, recorded or timed until it is gone. An online
+  /** SOLO WAITS under them: nothing is stepped, recorded or timed until it is gone. An online
    *  match cannot wait, so there this changes nothing. */
   setCovered(on: boolean): void {
     this.covered = on;
@@ -2058,10 +2055,7 @@ export class GameController {
     // SOLO drains world.events directly; MULTIPLAYER drains netEvents (the de-duped
     // authoritative tail collected at reconcile), ignoring prediction/replay events.
     const drain = this.session ? this.netEvents : this.world.events;
-    for (const e of drain) {
-      this.toasts.push({ id: ++this.toastId, text: e, at: performance.now() });
-    }
-    this.toasts = this.toasts.filter((x) => performance.now() - x.at < 2500).slice(-5);
+    for (const e of drain) this.toasts.push(e, this.penaltyViewer(), performance.now());
     drain.length = 0;
   }
 
@@ -2450,7 +2444,7 @@ export class GameController {
     this.parked = false;
     this.input.resetModes();
     this.seedActionAudio();
-    this.toasts = [];
+    this.toasts.clear();
   }
 
   /**
@@ -3636,7 +3630,7 @@ export class GameController {
     this.disposePredictor();
     this.predictionMode = this.predictionPref;
     this.seedActionAudio();
-    this.toasts = [];
+    this.toasts.clear();
   }
 
   /**
@@ -3772,7 +3766,7 @@ export class GameController {
     this.parked = false;
     this.input.resetModes();
     this.seedActionAudio();
-    this.toasts = [];
+    this.toasts.clear();
   }
 
   /** REMATCH: SOLO only — rebuild locally with a fresh seed/motif. Multiplayer has
@@ -3925,6 +3919,7 @@ export class GameController {
         : null,
       parked: this.parkedNow(),
       canPark: this.canPark(),
+      partner: w.robots.some((r) => r.alliance === a && r.id !== this.localRobotId),
       gateOpen: goal.gateOpen,
       gateForced: w.penalties.gateCulprit[a] !== null,
       rampCount: w.balls.filter(
@@ -3941,7 +3936,7 @@ export class GameController {
         (this.session.status().failed ||
           (this.matchOverAt !== null &&
             performance.now() - this.matchOverAt > RESULT_LOST_AFTER_S * 1000)),
-      toasts: [...this.toasts],
+      toasts: this.toasts.shown(performance.now()),
       net: this.session ? this.session.status() : null,
       spectators: this.session?.spectatorCount?.() ?? 0,
       rematch: this.rematchTally(),
