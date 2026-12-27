@@ -32,7 +32,7 @@ import { hiveWillTip } from '../../src/games/biobuzz/hive';
 import { footSpan, packTouchControls, visibleTouchButtons, withDriveThumb } from '../../src/ui/mobileActions';
 import { MobileControls, tightLabel } from '../../src/ui/MobileControls';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
-import { BB3_HIVE_PIVOT_Z, BB_FLOWERS, BB_FRAME_BAR_IN, BB_FRAME_BAR_OUT, BB_FRAME_Y, BB_GARDEN, BB_HIVE_CELL_DY, BB_HIVE_OPEN_Z, BB_HIVE_X,BB_PRESETS, BB_PTS } from '../../src/games/biobuzz/config';
+import { BB3_HIVE_PIVOT_Z, BB_FLOWERS, BB_FRAME_BAR_IN, BB_FRAME_BAR_OUT, BB_FRAME_Y, BB_GARDEN, BB_HALF_X, BB_HIVE_CELL_DY, BB_HIVE_OPEN_Z, BB_HIVE_X, BB_LZ, BB_PRESETS, BB_PTS } from '../../src/games/biobuzz/config';
 import { bbCarriesNectar, bbIntakeKindOf, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import { Camera, PHONE_FOOT_BAR } from '../../src/render/camera';
 import { boxGap, drawTutorialMarker, flatProject, markerMemo, robotBox, sizeMarkerView, zonePad, type MarkerBox, type MarkerRobot, type MarkerView } from '../../src/render/tutorialMarker';
@@ -4058,7 +4058,12 @@ export function tutorialChecks(check: Check): void {
       );
       check(`touch cue: SHOOT does not pulse on an empty hopper, and does on a full one (${alliance})`, shoot.cueIdle?.(w2, 0) === true && shoot.cueIdle?.(tutorialWorld(alliance, BB_DEFAULT_SPEC, '2d'), 0) === false);
       // every one of them down and swallowed or not, nothing has tipped: take the cell's pollen away
-      for (const b of w2.balls) if (b.state.kind === 'flight') b.state = { kind: 'ground' };
+      // (down means on the floor: one at rest up on the hive frame is not marked, `FLOOR_Z`)
+      for (const b of w2.balls)
+        if (b.state.kind === 'flight') {
+          b.state = { kind: 'ground' };
+          b.z = 0;
+        }
       const dry = shoot.target?.(w2, 0) ?? null;
       check(
         `target: the shoot marker is the shooting spot while POLLEN is held, and the nearest loose POLLEN once the hopper is dry (${alliance})`,
@@ -7531,7 +7536,8 @@ export function tutorialChecks(check: Check): void {
         const only = on();
         check(`shoot (${alliance}, ${physics}): the Pollen marker takes one by the player’s own wall before one at the far end, the far one when it is the last, and stays on one rolling near the centre line`, first === 'mine' && only === 'far' && moves === 0, JSON.stringify({ first, only, moves }));
 
-        // "Turn the green side": and there is one
+        // "Turn the green side": and there is one. In sight: the last one under the card has a line of its own
+        far!.pos = { x: -10 * side, y: 30 * side };
         r.heading = alliance === 'blue' ? 0 : Math.PI;
         const turned = { line: said(run.view(touch, w, 0).coach), lit: run.target(w, 0)?.edges?.length ?? 0 };
         r.heading += Math.PI;
@@ -7642,6 +7648,288 @@ export function tutorialChecks(check: Check): void {
     } finally {
       if (had === undefined) delete g.document;
       else g.document = had;
+    }
+  }
+  {
+    // ── NOTHING THE POLLEN MARKER POINTS AT IS UNDER THE CARD (2026-12-27) ──
+    // The card covers the field's far end from wall to wall in every flat view: measured in the real app, its
+    // lower edge is at x = -24.7 (the player's own frame) on a 568x320 phone, -32 at 667x375, -34 at 844x390 and
+    // -35 on a 1280x720 desktop in the 2D view. `tidyField` laid the opposing alliance's eight preloads in a row
+    // along that far wall, and a player who had tipped the hive early (the next cell needs 8) was led to it once
+    // the loading zone's wall row was gone: robot and marker both where nothing can be seen.
+    const CARD_X = -24.7;
+    const RING = 5;
+    const inside = (p: { x: number; y: number }, z: { x0: number; y0: number; x1: number; y1: number }): boolean => p.x >= z.x0 && p.x <= z.x1 && p.y >= z.y0 && p.y <= z.y1;
+    const openAt = (w: World, id: string): TutorialRunner => {
+      const run = new TutorialRunner(BIOBUZZ_TUTORIAL, BB_DEFAULT_SPEC);
+      while (run.step && run.step.id !== id) run.advance(true);
+      run.stage(w, 0);
+      return run;
+    };
+    const said = (h: Hint | null | undefined): string => (h ? hintText(h) : '');
+    const pollenOnFloor = (w: World) => w.balls.filter((b) => b.state.kind === 'ground' && bbKindOf(b) === 'pollen');
+    /** the hopper emptied and what it held taken off the field: a robot that has shot everything */
+    const emptied = (w: World): void => {
+      w.robots[0]!.hopper.length = 0;
+      w.balls = w.balls.filter((b) => b.state.kind !== 'held');
+    };
+    for (const alliance of ['blue', 'red'] as const) {
+      const side = alliance === 'blue' ? 1 : -1;
+      const other = alliance === 'blue' ? 'red' : 'blue';
+      const mine = (p: { x: number; y: number }): { x: number; y: number } => ({ x: p.x * side, y: p.y * side });
+      for (const physics of ['2d', '3d'] as const) {
+        // WHERE THE TIDY PUTS THEM: in sight on the smallest phone, a fair pick-up, in no step's way
+        {
+          const w = tutorialWorld(alliance, BB_DEFAULT_SPEC, physics);
+          const was = new Map(pollenOnFloor(w).map((b) => [b.id, { ...b.pos }]));
+          BIOBUZZ_TUTORIAL.seedWorld?.(w, 0);
+          const floor = pollenOnFloor(w);
+          const moved = floor.filter((b) => hyp(b.pos.x - was.get(b.id)!.x, b.pos.y - was.get(b.id)!.y) > 0.01);
+          const bad: string[] = [];
+          for (const b of moved) {
+            const q = mine(b.pos);
+            const at = `${q.x.toFixed(1)},${q.y.toFixed(1)}`;
+            if (q.x - RING <= CARD_X + 2) bad.push(`${at} is under the card`);
+            if (Math.max(Math.abs(q.x), Math.abs(q.y)) > BB_HALF_X - 8) bad.push(`${at} is on a wall`);
+            if (BB_FLOWERS.some((f) => hyp(f.x - b.pos.x, f.y - b.pos.y) < 20)) bad.push(`${at} is at a flower`);
+            if (Math.abs(q.y - 42) < 14) bad.push(`${at} is in the lane or its run-on`);
+            if ([BB_LZ.blue, BB_LZ.red, BB_GARDEN.blue, BB_GARDEN.red].some((z) => inside(b.pos, z))) bad.push(`${at} is in a zone`);
+            // a robot stopped anywhere in either shooting ring (11 in at the widest) does not stand on one
+            if ([1, -1].some((k) => hyp(q.x - (BB_HIVE_X + 6), q.y - k * (BB_HIVE_CELL_DY + 38)) < 11 + 9)) bad.push(`${at} is at a shooting spot`);
+            if (floor.some((o) => o !== b && hyp(o.pos.x - b.pos.x, o.pos.y - b.pos.y) < 8)) bad.push(`${at} is in a pile`);
+          }
+          const hidden = floor.filter((b) => mine(b.pos).x < CARD_X + RING && !inside(b.pos, BB_GARDEN[other]));
+          check(
+            `tidy (${physics}, ${alliance}): the opposing preloads are laid in sight of every screen, off the walls, apart, and out of every step’s way; only the far garden’s own pollen is under the card`,
+            moved.length === 8 && bad.length === 0 && hidden.length === 0,
+            `${moved.length} moved; ${bad.slice(0, 4).join('; ')}; ${hidden.length} under the card: ${hidden.slice(0, 3).map((b) => `${mine(b.pos).x.toFixed(0)},${mine(b.pos).y.toFixed(0)}`).join(' ')}`,
+          );
+        }
+
+        // TIPPED EARLY, THE LOADING ZONE'S ROW ALREADY TAKEN: the next eight the marker asks for can all be seen
+        {
+          const w = tutorialWorld(alliance, BB_DEFAULT_SPEC, physics);
+          const run = openAt(w, 'shoot');
+          const r = w.robots[0]!;
+          emptied(w);
+          w.biobuzz!.hives[alliance].contents = [];
+          w.balls = w.balls.filter((b) => !(b.state.kind === 'ground' && bbKindOf(b) === 'pollen' && inside(b.pos, BB_LZ[alliance])));
+          r.pos = { x: 60 * side, y: -35 * side };
+          const asked: string[] = [];
+          const unseen: string[] = [];
+          for (let k = 0; k < 8; k++) {
+            const t = run.target(w, 0);
+            if (!t || t.label !== 'Pollen') break;
+            const c = centreOf(t);
+            const q = mine(c);
+            asked.push(`${q.x.toFixed(0)},${q.y.toFixed(0)}`);
+            if (q.x < CARD_X + RING || inside(c, { x0: BB_GARDEN[alliance].x0 - 8, y0: BB_GARDEN[alliance].y0 - 8, x1: BB_GARDEN[alliance].x1 + 8, y1: BB_GARDEN[alliance].y1 + 8 })) unseen.push(asked[k]!);
+            // taken and shot: it is off the floor, and the robot is where it was
+            w.balls = w.balls.filter((b) => hyp(b.pos.x - c.x, b.pos.y - c.y) > 0.01 || b.state.kind !== 'ground');
+            r.pos = { ...c };
+          }
+          check(
+            `shoot (${alliance}, ${physics}): after an early tip, with the loading zone’s row gone, the next 8 pollen the marker asks for are in sight and none is in the garden`,
+            asked.length === 8 && unseen.length === 0,
+            `${asked.length} asked: ${asked.join(' ')}; not in sight or in the garden: ${unseen.join(' ')}`,
+          );
+        }
+
+        // ONE UNDER THE CARD IS THE LAST THE MARKER TAKES, in the shoot step and in the collect step, with two limits
+        {
+          const w = tutorialWorld(alliance, BB_DEFAULT_SPEC, physics);
+          const run = openAt(w, 'shoot');
+          const r = w.robots[0]!;
+          emptied(w);
+          const [corner, under] = pollenOnFloor(w);
+          w.balls = w.balls.filter((b) => !(b.state.kind === 'ground' && bbKindOf(b) === 'pollen') || b === corner || b === under);
+          // one in the player's own garden, the hardest pick-up in sight, and one in the open under the card, far nearer
+          corner!.pos = { x: 65 * side, y: 69.3 * side };
+          under!.pos = { x: -40 * side, y: 30 * side };
+          r.pos = { x: -10 * side, y: 30 * side };
+          const on = (): string => {
+            const c = centreOf(run.target(w, 0)!);
+            return hyp(c.x - under!.pos.x, c.y - under!.pos.y) < 0.01 ? 'under' : hyp(c.x - corner!.pos.x, c.y - corner!.pos.y) < 0.01 ? 'corner' : '?';
+          };
+          const first = on();
+          // it rolls up the field: the marker stays on it to the card's edge, leaves it there, and does not come
+          // back for one rolling to and fro just short of the edge
+          const seen: string[] = [];
+          const note = (x: number): void => {
+            under!.pos = { x: x * side, y: 30 * side };
+            const now = `${on()}@${x.toFixed(1)}`;
+            if (seen[seen.length - 1]?.split('@')[0] !== now.split('@')[0]) seen.push(now);
+          };
+          for (let x = 0; x >= -23; x -= 0.5) note(x);
+          for (let k = 0; k < 120; k++) note(-21.5 + 2 * Math.sin(k * 0.3));
+          const held = seen.join(' ');
+          for (let x = -23; x >= -30; x -= 0.5) note(x);
+          for (let k = 0; k < 120; k++) note(-21.5 + 2 * Math.sin(k * 0.3));
+          const left = seen.join(' ');
+          for (let x = -23; x <= -10; x += 0.5) note(x);
+          const back = seen.join(' ');
+          under!.pos = { x: -40 * side, y: 30 * side };
+          w.balls = w.balls.filter((b) => b !== corner);
+          const last = on();
+          check(
+            `shoot (${alliance}, ${physics}): a pollen under the card is marked after every one in sight, its own garden’s too, and only when it is the last; one rolling at the card’s edge is kept to x = -24 and taken back at -19`,
+            first === 'corner' && held === 'under@0.0' && left === 'under@0.0 corner@-24.5' && back === 'under@0.0 corner@-24.5 under@-19.0' && last === 'under',
+            JSON.stringify({ first, held, left, back, last }),
+          );
+        }
+        // ...AND THEN THE CARD SAYS WHERE IT IS, and how to get the step's own pollen back
+        {
+          const w = tutorialWorld(alliance, BB_DEFAULT_SPEC, physics);
+          const run = openAt(w, 'shoot');
+          const r = w.robots[0]!;
+          emptied(w);
+          const [near, under] = pollenOnFloor(w);
+          w.balls = w.balls.filter((b) => !(b.state.kind === 'ground' && bbKindOf(b) === 'pollen') || b === near || b === under);
+          under!.pos = { x: -50 * side, y: 20 * side };
+          near!.pos = { x: 30 * side, y: -20 * side };
+          // the robot beside the hive with its intake turned away from both
+          r.pos = { x: 0, y: -40 * side };
+          r.heading = (-Math.PI / 2) * side;
+          const shoot = bbStep('shoot');
+          const read = (c: TutorialHintCtx): { line: string; lit: number } => ({ line: said(shoot.coach!(w, 0, c)), lit: shoot.target!(w, 0)?.edges?.length ?? 0 });
+          /** the world's clock run on, the card read every tick: every line and edge count seen, in order */
+          const watch = (ticks: number, each?: (k: number) => void): string[] => {
+            const seen: string[] = [];
+            for (let k = 0; k < ticks; k++) {
+              w.tick++;
+              each?.(k);
+              const q = read(kb);
+              const now = `${/far end/.test(q.line) ? 'far' : /green side/.test(q.line) ? 'turn' : 'other'}${q.lit}`;
+              if (seen[seen.length - 1] !== now) seen.push(now);
+            }
+            return seen;
+          };
+          const inSight = read(kb);
+          w.balls = w.balls.filter((b) => b !== near);
+          // half a second after the last one in sight has gone, and not before
+          const comes = watch(40).join();
+          const gone = [read(kb), read(touch), read(pad)];
+          // rolling at the card's edge, the line does not come and go
+          const flips = watch(160, (k) => (under!.pos = { x: (-21.5 + 2 * Math.sin(k * 0.3)) * side, y: 20 * side })).join();
+          // one that lands in sight for a few ticks and is gone again does not take the line away
+          under!.pos = { x: -50 * side, y: 20 * side };
+          const blip = watch(40, (k) => (under!.pos = { x: (k >= 10 && k < 14 ? 30 : -50) * side, y: 20 * side })).join();
+          under!.pos = { x: -10 * side, y: 20 * side };
+          const goes = watch(40).join();
+          const back = read(kb);
+          check(
+            `shoot (${alliance}, ${physics}): with only a pollen under the card left the card says it is at the far end and names Reset, with no green edge; not while one is in sight, and not flickering at the card’s edge or for one that lands in sight for a few ticks`,
+            /^Out of pollen\. Turn the green side to more with /.test(inSight.line) && inSight.lit === 1 &&
+              /^The last pollen is at the far end\. Drive there, or press \S+ to reset\.$/.test(gone[0]!.line) && gone[1]!.line === 'The last pollen is at the far end. Drive there, or use Reset step.' && /^The last pollen is at the far end\. Drive there, or press \S+ to reset\.$/.test(gone[2]!.line) &&
+              gone.every((g) => g.lit === 0 && words(g.line) <= 16 && g.line.length <= 80) && comes === 'turn1,far0' && flips === 'far0' && blip === 'far0' && goes === 'far0,turn1' && /^Out of pollen\. Turn the green side/.test(back.line) && back.lit === 1,
+            JSON.stringify({ inSight, gone, comes, flips, blip, goes, back }),
+          );
+        }
+        {
+          const w = tutorialWorld(alliance, BB_DEFAULT_SPEC, physics);
+          const run = openAt(w, 'capture');
+          const r = w.robots[0]!;
+          const capture = bbStep('capture');
+          const kept = pollenOnFloor(w).filter((b) => Math.abs(b.pos.y * side - 42) < 1 && b.pos.x * side > 0 && b.pos.x * side < 50)[0]!;
+          w.balls = w.balls.filter((b) => !(b.state.kind === 'ground' && bbKindOf(b) === 'pollen') || b === kept);
+          // the one pollen left on the floor, shoved to the far wall, and the robot turned away from it
+          kept.pos = { x: -60 * side, y: 42 * side };
+          r.pos = { x: -10 * side, y: 42 * side };
+          r.heading = alliance === 'blue' ? 0 : Math.PI;
+          // it has been there for a second
+          for (let k = 0; k < 60; k++) {
+            w.tick++;
+            capture.coach!(w, 0, kb);
+          }
+          const t = run.target(w, 0);
+          const line = [kb, touch].map((c) => said(capture.coach!(w, 0, c)));
+          check(
+            `collect (${alliance}, ${physics}): with only a pollen under the card left the card says so in place of the turn line, with no green edge`,
+            t?.label === 'Pollen' && !t.edges && /^The last pollen is at the far end\. Drive there, or press \S+ to reset\.$/.test(line[0]!) && line[1] === 'The last pollen is at the far end. Drive there, or use Reset step.',
+            JSON.stringify({ label: t?.label, lit: t?.edges?.length ?? 0, line }),
+          );
+        }
+        // ...AND THAT ANSWER DOES NOT OPEN THE SHOOT STEP. The collect step's world runs on through the garden, where
+        // nothing asks: a player who took that last pollen from under the card had "The last pollen is at the far end"
+        // on the shoot step's card for its first half second, over a marker on a pollen in plain sight
+        {
+          const w = tutorialWorld(alliance, BB_DEFAULT_SPEC, physics);
+          openAt(w, 'capture');
+          const r = w.robots[0]!;
+          const capture = bbStep('capture');
+          const shoot = bbStep('shoot');
+          const kept = pollenOnFloor(w).filter((b) => Math.abs(b.pos.y * side - 42) < 1 && b.pos.x * side > 0 && b.pos.x * side < 50)[0]!;
+          w.balls = w.balls.filter((b) => !(b.state.kind === 'ground' && bbKindOf(b) === 'pollen') || b === kept);
+          kept.pos = { x: -60 * side, y: 42 * side };
+          r.pos = { x: -10 * side, y: 42 * side };
+          r.heading = alliance === 'blue' ? 0 : Math.PI;
+          for (let k = 0; k < 60; k++) {
+            w.tick++;
+            capture.coach!(w, 0, kb);
+          }
+          const was = said(capture.coach!(w, 0, kb));
+          // the garden step, five seconds of it, and the next pollen is in sight, behind the robot
+          w.tick += 300;
+          kept.pos = { x: 30 * side, y: 42 * side };
+          r.heading = alliance === 'blue' ? Math.PI : 0;
+          const seen: string[] = [];
+          for (let k = 0; k < 40; k++) {
+            const line = said(shoot.coach!(w, 0, kb));
+            const now = `${/far end/.test(line) ? 'far' : /green side/.test(line) ? 'turn' : 'other'}${shoot.target!(w, 0)?.edges?.length ?? 0}`;
+            if (seen[seen.length - 1] !== now) seen.push(now);
+            w.tick++;
+          }
+          check(
+            `shoot (${alliance}, ${physics}): the collect step’s far-end line does not open the shoot step; with a pollen in sight its card says to turn to it from the first tick`,
+            /far end/.test(was) && seen.join() === 'turn1',
+            JSON.stringify({ was, seen }),
+          );
+        }
+        {
+          const w = tutorialWorld(alliance, BB_DEFAULT_SPEC, physics);
+          const run = openAt(w, 'capture');
+          const r = w.robots[0]!;
+          const before = new Set(pollenOnFloor(w).map((b) => b.id));
+          // three of the row taken, and the fourth shoved up the lane to the far wall with the robot behind it
+          const row = pollenOnFloor(w).filter((b) => Math.abs(b.pos.y * side - 42) < 1 && b.pos.x * side > 0 && b.pos.x * side < 50);
+          for (const b of row.slice(1)) capturePollen(w, r, b);
+          row[0]!.pos = { x: -45 * side, y: 42 * side };
+          r.pos = { x: -28 * side, y: 42 * side };
+          const t = run.target(w, 0);
+          const c = t ? mine(centreOf(t)) : { x: NaN, y: NaN };
+          check(
+            `collect (${alliance}, ${physics}): a pollen shoved up the lane under the card is left for one in sight`,
+            row.length === 4 && before.size > 4 && t?.label === 'Pollen' && c.x - RING > CARD_X,
+            `row ${row.length}; marker ${t?.label} at ${c.x.toFixed(0)},${c.y.toFixed(0)}`,
+          );
+        }
+        // ONE AT REST ON TOP OF THE HIVE FRAME IS NOT ON THE FLOOR: under 3D physics a shot leaves it there,
+        // 'ground' and 51 in up, and the marker stood on it between the hives with the robot under it
+        for (const id of ['capture', 'shoot'] as const) {
+          const w = tutorialWorld(alliance, BB_DEFAULT_SPEC, physics);
+          const run = openAt(w, id);
+          const r = w.robots[0]!;
+          emptied(w);
+          const floor = pollenOnFloor(w);
+          const top = floor[0]!;
+          const low = floor[1]!;
+          w.balls = w.balls.filter((b) => b === top || b === low || bbKindOf(b) !== 'pollen');
+          top.pos = { x: 0.01, y: 7.8 * side };
+          top.z = 51;
+          low.pos = { x: 10 * side, y: -40 * side };
+          r.pos = { x: 2 * side, y: 6 * side };
+          const up = run.target(w, 0);
+          const at = up ? mine(centreOf(up)) : { x: NaN, y: NaN };
+          top.z = 0;
+          const down = run.target(w, 0);
+          const on = down ? mine(centreOf(down)) : { x: NaN, y: NaN };
+          check(
+            `${id === 'capture' ? 'collect' : 'shoot'} (${alliance}, ${physics}): a pollen at rest on top of the hive frame is not marked, the one on the floor is; the same pollen on the floor is`,
+            up?.label === 'Pollen' && hyp(at.x - 10, at.y + 40) < 0.1 && down?.label === 'Pollen' && hyp(on.x - 0.01 * side, on.y - 7.8) < 0.1,
+            `up ${up?.label} at ${at.x.toFixed(1)},${at.y.toFixed(1)}; down ${down?.label} at ${on.x.toFixed(1)},${on.y.toFixed(1)}`,
+          );
+        }
+      }
     }
   }
 }

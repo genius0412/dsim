@@ -55,7 +55,8 @@ import { zonePad } from '../../render/tutorialMarker';
  * described places in words, and a step was cut on the tick it succeeded.
  *
  * EVERY WORLD IS TIDIED FIRST (`tidyField`, the spec's `seedWorld`): the loose pollen a one-robot
- * field leaves piled at the far end of the lesson's lane, and under its poses, is re-laid.
+ * field leaves piled at the far end of the lesson's lane, and under its poses, is re-laid where the
+ * player can see it and no step drives (`SPARE_SPOTS`).
  *
  * Read `src/tutorial/types.ts` before changing anything here. The rule that shapes every
  * `stage` below is that a step's situation goes into a world AT CONSTRUCTION, at tick 0,
@@ -445,12 +446,37 @@ const nectarGone = (world: World, r: RobotState): boolean =>
 /** how much farther a POLLEN against a wall counts as being, and one in a corner a robot cannot turn in */
 const WALL_IN = 60;
 const CORNER_IN = 200;
-/** and, in the SHOOT step, one at the opponent's end: past the wall row in the robot's own loading zone, before any
- *  corner. A sideways phone's bar covers the robot and the marker both out there (x < -33). Ramped, so a ball
- *  rolling that way does not send the marker off in one frame. Not in the collect step: the wall row is the harder
- *  pick-up, and with this a player who shoots what they collect ran past 90 s there twice as often (2D) */
+/** and, in the SHOOT step, one on the way to the opponent's end: past the wall row in the robot's own loading
+ *  zone. Ramped, so a ball rolling that way does not send the marker off in one frame. Not in the collect step:
+ *  the wall row is the harder pick-up, and with this a player who shoots what they collect ran past 90 s there
+ *  twice as often (2D) */
 const FAR_IN = 100;
 const farCost = (r: RobotState, p: Vec2): number => FAR_IN * Math.max(0, Math.min(1, (-own(r, p.x, p.y).x - 15) / 15));
+
+/**
+ * WHERE THE TUTORIAL CARD ENDS, canonical (BLUE frame): a pollen farther up the field than this is UNDER it, and
+ * is marked only when the floor has no other, in the collect step and the shoot step (`UNDER_IN`).
+ *
+ * Measured in the real app, step card up, the field's whole width in each: the card's lower edge is at x = -24.7
+ * on a 568x320 phone, -32 at 667x375, -34 at 844x390 and -35 on a 1280x720 desktop in the 2D view (no flat view
+ * takes an inset for the card; the desktop 3D camera does). ONE line for every screen, the smallest phone's: a
+ * lesson's content does not know the screen it is on.
+ *
+ * `FAR_IN` did not do it. It put the far end after the loading zone's wall row and before a corner, so with that
+ * row collected the marker went to the far wall, and a ball 35 in away in the far half beat the row at 100.
+ * Scripted players who tip the hive early or fire all the time (528 lessons, 2D and 3D): the marker was under
+ * the card for 13,600 and 22,400 ticks of the shoot step (41 and 52 lessons) and 55,300 and 98,500 of the collect
+ * step (147 and 160), the robot with it. With this and `SPARE_SPOTS`: 0 and 1,400 (3 lessons, nothing else on the
+ * floor), and 0 and 1,200 (4).
+ *
+ * TWO LIMITS (`BAR_BACK_X`): the marker leaves a pollen that rolls past the first, and takes one up only this
+ * side of the second.
+ */
+const BAR_X = -24;
+const BAR_BACK_X = -19;
+/** more than any pollen in sight can cost: the field's diagonal and a corner */
+const UNDER_IN = 1000;
+const underCard = (r: RobotState, p: Vec2, kept: boolean): boolean => own(r, p.x, p.y).x < (kept ? BAR_X : BAR_BACK_X);
 
 /**
  * The loose POLLEN nearest the robot, as a marker; null when the floor has none. One in the open comes
@@ -471,17 +497,21 @@ const kept = new WeakMap<World, number>();
 /**
  * is this a POLLEN on the floor for a player to drive at? Under 3D physics one that is bumped, or on its way
  * up the intake, is 'flight' for a few ticks: the marker left for one across the field and came back, and as
- * the last of the row went in it flashed up at the far wall.
+ * the last of the row went in it flashed up at the far wall. And one a shot leaves at rest on top of the hive
+ * frame is 'ground' 51 in up: the marker stood on it, between the hives, with the robot under it and nothing
+ * to pick up (3D, 6 of 1,056 lessons once the spare pollen was laid by the hives). So `FLOOR_Z` binds both.
  */
+const FLOOR_Z = 10;
 const loose = (b: Artifact): boolean =>
-  bbKindOf(b) === 'pollen' && (b.state.kind === 'ground' || (b.state.kind === 'flight' && b.state.by === undefined && b.z < 10));
+  bbKindOf(b) === 'pollen' && b.z < FLOOR_Z && (b.state.kind === 'ground' || (b.state.kind === 'flight' && b.state.by === undefined));
 
 const ring = (b: Artifact): TutorialTarget => ({ kind: 'spot', x: b.pos.x, y: b.pos.y, r: 5, label: 'Pollen' });
 
 /** how much nearer another pollen has to be before a marker leaves the one it is on, in */
 const KEEP_IN = 8;
 
-/** the ball `nearestPollen` marks. `keep` is the id of the one marked now (`KEEP_IN`), `home` puts the far end later (`FAR_IN`) */
+/** the ball `nearestPollen` marks. `keep` is the id of the one marked now (`KEEP_IN`), `home` puts the far end
+ *  later (`FAR_IN`). What the card covers is last of all, in both steps (`BAR_X`) */
 function nearestLoose(world: World, r: RobotState, keep?: number, home = false): Artifact | null {
   let best: Artifact | null = null;
   let bestD = Infinity;
@@ -495,6 +525,7 @@ function nearestLoose(world: World, r: RobotState, keep?: number, home = false):
       hyp(b.pos.x - r.pos.x, b.pos.y - r.pos.y) -
       (b.id === keep ? KEEP_IN : 0) +
       (home ? farCost(r, b.pos) : 0) +
+      (underCard(r, b.pos, b.id === keep) ? UNDER_IN : 0) +
       (nooks.some((n) => inRect(b.pos, n)) || Math.min(ax, ay) > BB_HALF_X - 12 || BB_FLOWERS.some((f) => hyp(f.x - b.pos.x, f.y - b.pos.y) < 12) ? CORNER_IN : Math.max(ax, ay) > BB_HALF_X - 6 ? WALL_IN : 0);
     if (d < bestD) {
       bestD = d;
@@ -686,7 +717,7 @@ function collectX(r: RobotState | null): number {
  *
  * AT THE DRIVER'S END OF THE FIELD, all of it on the driver's side of the centre line. A phone held
  * sideways has no room to frame the field clear of the tutorial bar, which floats over its far
- * quarter (past about x = -33). The row used to run from the first marker out to x = -36, so the
+ * quarter (past about x = -33 at 667 wide, and -25 at 568: `BAR_X`). The row used to run from the first marker out to x = -36, so the
  * last pollen, and the robot that had just collected it, were under the bar (real app, 844x390).
  */
 const POLLEN_SPOTS: readonly Vec2[] = [
@@ -733,15 +764,15 @@ function inRect(p: Vec2, z: { x0: number; y0: number; x1: number; y1: number }):
  *    lesson's lane. Eight pollen burst apart there at tick 0 of every world (up to 17 in, still
  *    moving a second later), and a robot with Auto-intake that held forward past the first
  *    marker reached them and left the DRIVING step with a loaded hopper, the one thing that
- *    step's `stowPollen` is there to prevent. They go in one row along the far wall, clear of
- *    the lane, of that zone and of each other.
+ *    step's `stowPollen` is there to prevent. They go on open floor beside the hive (`SPARE_SPOTS`),
+ *    clear of the lane, of that zone and of each other.
  *  · THIS ROBOT'S PRELOADS THAT DID NOT FIT. A hopper smaller than four leaves the rest loose at
  *    its start anchor, which is under the garden step's pose: staged there, the robot opened on
  *    top of two pollen and shoved one aside. They go on the garden row with the stowed ones.
  *
  * The second is told from the field's own pollen by where it lies: everything the field stages
- * loose is in a garden or a loading zone. The far-wall row this lays is left alone too, so tidying
- * a world twice changes nothing.
+ * loose is in a garden or a loading zone. What this lays on `SPARE_SPOTS` is left alone too, so
+ * tidying a world twice changes nothing.
  */
 function tidyField(w: World, id: number): void {
   const r = me(w, id);
@@ -754,7 +785,12 @@ function tidyField(w: World, id: number): void {
     if (ball.state.kind !== 'ground' || bbKindOf(ball) !== 'pollen') continue;
     // in the BLUE frame, where the far wall is x = -BB_HALF_X
     const q = own(r, ball.pos.x, ball.pos.y);
-    if (inRect(ball.pos, theirs)) ball.pos = own(r, FAR_ROW_X, 2 + 2.9 * far++);
+    if (inRect(ball.pos, theirs)) {
+      // a field with more than the eight keeps the rest at the far wall, out of the way
+      const p = SPARE_SPOTS[far] ?? { x: FAR_ROW_X, y: 2 + 2.9 * (far - SPARE_SPOTS.length) };
+      far++;
+      ball.pos = own(r, p.x, p.y);
+    } else if (SPARE_SPOTS.some((p) => hyp(p.x - q.x, p.y - q.y) < 0.5)) continue;
     else if (q.x > FAR_ROW_X + 3 && !staged.some((z) => inRect(ball.pos, z))) {
       const p = stowSpot(spare++);
       ball.pos = own(r, p.x, p.y);
@@ -766,6 +802,35 @@ function tidyField(w: World, id: number): void {
 /** the far wall's row (`tidyField`), canonical BLUE frame: a pollen's radius off the wall, as the
  *  field's own loading-zone column is */
 const FAR_ROW_X = -69.3;
+
+/**
+ * WHERE THE OPPOSING ALLIANCE'S EIGHT PRELOADS GO (`tidyField`), canonical (BLUE frame): two columns of
+ * four on the open floor past the south end of the hives, beside the spot a hive that has tipped is shot
+ * from.
+ *
+ * They were a row along the FAR WALL, and that is under the tutorial card: on every sideways phone and in
+ * the desktop's 2D view the card covers the field's far end from wall to wall (`BAR_X`). A player who tips
+ * the hive before the shoot step needs 8 more pollen. The floor in sight had the three the hive spills and
+ * the four on the loading zone's wall, so the marker took them up the field to that row, robot and all,
+ * where nothing can be seen (real app, 844x390 and desktop 2D).
+ *
+ * Here because every other stretch of the driver's half is in a step's way: the lane and its run-on
+ * (y = 42), both shooting spots (x = 18.75, y = 51 and -51), the turn marker, the loading zone and the
+ * poses at the flower. Every spot is
+ *  · IN SIGHT on the smallest phone, ring and all (x >= -15; the card ends at -24.7 on 568x320);
+ *  · A FAIR PICK-UP: 9 in or more from a wall (`WALL_IN`) and 29 from the flower on that wall;
+ *  · NOT A PILE: 8.5 in and 10 in apart, so a robot takes them one or two at a time. A full robot that
+ *    herds more is fouled (G407), and the far-wall row was 2.9 in apart;
+ *  · CLEAR OF THE SHOOTING SPOT: 12 in and more from the widest ring's edge, more than half a robot.
+ *
+ * The same scripted lessons with these and `BAR_X` (2D twice and 3D twice, 528 each): the marker under the
+ * card in the shoot step for 0, 0, 1,400 and 0 ticks (13,600, 9,400, 22,400 and 13,800 before), and lessons
+ * past 90 s in that step 3, 3, 3 and 4 (26, 18, 11 and 12). Fouls 0, 4, 0 and 1 (0, 0, 5 and 0): two of the
+ * four are one side-intake tank that took its fourth through these at speed, so do not lay them closer.
+ * Without this row and with `BAR_X` alone the next pollen in sight is in the garden's corner, and the first
+ * 2D count went from 26 to 27.
+ */
+const SPARE_SPOTS: readonly Vec2[] = [-36, -44.5, -53, -61.5].flatMap((y) => [-5, -15].map((x) => ({ x, y })));
 
 /** how far to either side of the lane's line a pollen still counts as lying in it */
 const LANE_HALF = 5;
@@ -977,6 +1042,41 @@ function shootNow(world: World, r: RobotState): boolean {
 function wantedPollen(w: World, r: RobotState): Vec2 | null {
   const t = shortBy(w, r) > 0 ? nearestPollen(w, r, true) : null;
   return t?.kind === 'spot' ? t : null;
+}
+
+/**
+ * IS THE POLLEN THE MARKER IS ON UNDER THE CARD? The marker takes one there only when the floor has none in
+ * sight (`UNDER_IN`), so the card then says where it is and how to get the step back (`FAR_LINE`), in place of
+ * every line about turning to a pollen nobody can see, and the intake's edges stay unlit with it. Reached by a
+ * scripted player who fires all the time, under 3D physics, in 2 to 7 lessons of 528.
+ *
+ * From `BAR_X`, and then until the marked one is back this side of `BAR_BACK_X`: with one limit the line came
+ * and went as a pollen rolled at the card's edge. And only once either answer has stood for `UNSEEN_S`: a shot
+ * that lands in sight takes the marker for a few ticks before it is picked up, and the line flashed (two of
+ * those lessons). By world, so a Reset starts clean.
+ *
+ * AND BY STEP (`step`): the collect step's world runs on through the garden to the shoot step, and nothing asks
+ * in between. A player who took that last pollen from under the card left the answer standing at yes, and the
+ * shoot step opened on "The last pollen is at the far end" for its first half second, over a marker in sight.
+ */
+const UNSEEN_S = 0.5;
+const unseen = new WeakMap<World, { step: string; on: boolean; now: boolean; since: number }>();
+function outOfSight(world: World, r: RobotState, p: Vec2 | null, step: string): boolean {
+  let m = unseen.get(world);
+  if (!m || m.step !== step) unseen.set(world, (m = { step, on: false, now: false, since: world.tick }));
+  const x = p ? own(r, p.x, p.y).x : Infinity;
+  const now = x < BAR_X || (x < BAR_BACK_X && m.now);
+  if (now !== m.now) {
+    m.now = now;
+    m.since = world.tick;
+  }
+  if (m.on !== m.now && (world.tick - m.since) * SIM_DT >= UNSEEN_S) m.on = m.now;
+  return m.on;
+}
+/** "the last": the marker is on it because no other is in sight. Reset step lays the step's own pollen again */
+function farLine(c: TutorialHintCtx): Hint {
+  const reset = keyOrNull(c, 'restart');
+  return reset ? say`The last pollen is at the far end. Drive there, or press ${reset} to reset.` : ['The last pollen is at the far end. Drive there, or use Reset step.'];
 }
 
 /** for a tank with its intakes on its sides (`sideOnlyTank`): it cannot take a pollen it drives at, nor one
@@ -1321,7 +1421,7 @@ const steps: TutorialStep[] = [
       const t = r ? pollenLane(w, r) : null;
       if (!r || !t) return null;
       const p = markedPollen(w, r);
-      return lead(r, p && (turn ?? mustTurn(r, p)) ? { ...t, edges: intakeEdges(r) } : t);
+      return lead(r, p && !outOfSight(w, r, p, 'capture') && (turn ?? mustTurn(r, p)) ? { ...t, edges: intakeEdges(r) } : t);
     },
     // HELD POLLEN, counted from an empty hopper (`layPollenRow`), so the tally is what the player
     // picked up. "Hopper full" read 2 / 3 after three pickups for anyone who had fired one first.
@@ -1346,8 +1446,9 @@ const steps: TutorialStep[] = [
     coachS: 1.5,
     coach: (w, id, c, turn) => {
       const r = me(w, id);
-      if (r && sideOnlyTank(r.spec)) return r.hopper.length < bbHopperCap(r.spec) && pollenLane(w, r)?.kind === 'spot' ? PASS_LINE : null;
       const p = r ? markedPollen(w, r) : null;
+      if (r && outOfSight(w, r, p, 'capture')) return farLine(c);
+      if (r && sideOnlyTank(r.spec)) return r.hopper.length < bbHopperCap(r.spec) && pollenLane(w, r)?.kind === 'spot' ? PASS_LINE : null;
       if (!r || !p) return null;
       if (turn ?? mustTurn(r, p)) return say`Only the green side picks up. Turn it to the pollen with ${turnHint(c)}.`;
       return betweenRollers(r, p) ? ROLLER_LINE : null;
@@ -1413,7 +1514,7 @@ const steps: TutorialStep[] = [
       if (shortBy(w, r) > 0) {
         const more = nearestPollen(w, r, true);
         // the intake is lit for as long as the card says to turn it (`coach`)
-        if (more?.kind === 'spot') return lead(r, !sideOnlyTank(r.spec) && (turn ?? offIntake(r, more)) ? { ...more, edges: intakeEdges(r) } : more);
+        if (more?.kind === 'spot') return lead(r, !sideOnlyTank(r.spec) && !outOfSight(w, r, more, 'shoot') && (turn ?? offIntake(r, more)) ? { ...more, edges: intakeEdges(r) } : more);
         if (r.hopper.length === 0) return null;
       }
       const p = standSpot(w, r);
@@ -1447,6 +1548,7 @@ const steps: TutorialStep[] = [
       if (cellNeeds(w, r.alliance).tipping) return ['Wait for it. The hive is tipping.'];
       const short = shortBy(w, r);
       const near = wantedPollen(w, r);
+      if (outOfSight(w, r, near, 'shoot')) return farLine(c);
       if (near) {
         const dry = r.hopper.length === 0;
         if (sideOnlyTank(r.spec)) return dry ? ['Out of pollen. Drive close past more: your intakes are on your sides.'] : PASS_LINE;

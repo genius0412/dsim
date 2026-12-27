@@ -1415,12 +1415,40 @@ on the tick its predicate went true, and a key still held from one step complete
   your intake to it" is wrong for it, since a tank that has turned its side to a ball cannot reach it.
 - **THE 3D CAMERA CUTS ON A WORLD SWAP** (`renderCameras.ts`, `world.tick` going backwards): the
   chase camera used to ease across the field from the old robot to the new one.
-- ⚠️ **A SIDEWAYS PHONE'S BAR COVERS THE FAR QUARTER OF THE FIELD** (844x390: past about x = -33 in
-  BIOBUZZ's blue frame), and the phone's camera takes no inset for it. So nothing a lesson points at
-  may be out there: BIOBUZZ's pollen row is on the driver's half (`POLLEN_SPOTS`, `COLLECT_X`), and a
-  `lane` target's label stands BESIDE the lane in 2D and 3D, not over its far end. The shoot step's Pollen marker
-  takes the wall row in the player's own loading zone before one out there (`FAR_IN`). The event toasts
-  drop under the bar (`.ph-match:has(> .ds-tut) .eventlog`).
+- ⚠️ **THE CARD COVERS THE FAR END OF THE FIELD, WALL TO WALL, IN EVERY FLAT VIEW. NOTHING A LESSON POINTS AT
+  MAY BE UNDER IT.** Lower edge, in the player's own frame (BIOBUZZ): about x = -25 at 568x320, -32 to -33 at
+  667x375, -34 to -36 at 844x390 and -35 on a 1280x720 desktop in 2D. Only the desktop 3D camera takes an inset
+  for the card. So BIOBUZZ's pollen row is on the driver's half (`POLLEN_SPOTS`, `COLLECT_X`), and a `lane`
+  target's label stands BESIDE the lane in 2D and 3D, not over its far end. The event toasts drop under the bar
+  (`.ph-match:has(> .ds-tut) .eventlog`).
+  - BIOBUZZ's tidy laid the opposing preloads along that far wall, and a player who tipped the hive early (the
+    next cell needs 8) was led there, robot and marker both out of sight: 9,400 to 22,400 ticks of the shoot
+    step in 34 to 52 of 528 scripted lessons, and 40,800 to 98,500 in 117 to 160 of the collect step.
+  - `tidyField` lays them on **`SPARE_SPOTS`**: two columns of four past the south end of the hives (x = -5
+    and -15, y = -36 to -61.5). In sight on the smallest phone, 9 in off the wall, 29 from the flower, 8.5 and
+    10 in apart, 12 in clear of the widest shooting ring, 33 in from the nearest staged pose of any build.
+  - A pollen under the card is the LAST one `nearestLoose` takes, in the collect and the shoot step
+    (`UNDER_IN`), behind a garden and a corner. **Two limits**: the marker leaves one that rolls past `BAR_X`
+    (-24) and takes one up only this side of `BAR_BACK_X` (-19). ONE line for every screen, the smallest
+    phone's: lesson content does not know the screen.
+  - `FAR_IN` alone did not do it (a stray 35 in away beat the loading zone's row). Order alone, without the
+    re-lay, sent players to the garden corner: lessons past 90 s in the shoot step went 26 to 27. Both: 26 to 3.
+  - When the marked pollen IS under the card (nothing else on the floor), the card says so and names the way
+    back: "The last pollen is at the far end. Drive there, or press R to reset." (touch: "or use Reset step."),
+    in place of every turn line, intake edges unlit (`outOfSight`, `farLine`). The same two limits, and either
+    answer must stand for `UNSEEN_S` (0.5 s): a shot landing in sight for a few ticks made the line flash.
+  - **THAT MEMORY IS KEYED ON THE WORLD AND THE STEP.** The collect step's world runs on through the garden to
+    the shoot step and nothing asks in between: by world alone, a player who took the last pollen from under
+    the card opened the shoot step on the far-end line for half a second.
+  - A pollen at rest above `FLOOR_Z` (10 in) is not on the floor. Under 3D physics a shot can stop on top of
+    the hive frame, `ground` and 51 in up, and the marker stood on it with the robot underneath.
+  - After (five runs of 528, three 2D and two 3D): shoot-step ticks under the card 0, 0, 0, 1,400, 0; lessons
+    past 90 s in all steps 43/37/37/34/30 to 13/15/22/27/26.
+  - ⚠️ **NOT FREE.** G407 fouls over those runs: 5 before, 9 after, and every one of the 9 is a robot in or
+    just out of the block, six of them a side-intake build pushing one of its pollen across the field. Tank
+    builds run past 90 s in the garden step more often (21 to 29): the collect step can now end across the hive
+    from the garden. Re-measure on five seed sets or more before moving the block; two do not show a difference
+    this size.
 - ⚠️ **A NEW DRIVER DOES NOT TURN, AND AN INTAKE HAS A FACE.** Drive a robot sideways at a loose
   element and it shoves it along the floor for as long as the stick is held (BIOBUZZ measured: from 50
   degrees off the mouth; DECODE in the real app: 0 / 3 after 22 s). Both collect steps have a `coach`
