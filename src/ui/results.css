@@ -428,6 +428,21 @@
   overflow: hidden auto;
   scrollbar-width: none;
   transform: skewX(-7deg);
+  /* the foot fades while there is more under it, and only then: a timeline with nothing to scroll plays nothing */
+  animation: rv-more linear both;
+  animation-timeline: scroll(self);
+}
+@keyframes rv-more {
+  from,
+  to {
+    mask-image: linear-gradient(black calc(100% - 24px), transparent);
+  }
+  from {
+    mask-size: 100% 100%;
+  }
+  to {
+    mask-size: 100% calc(100% + 24px);
+  }
 }
 .rv-mid > * {
   flex: none;
@@ -687,9 +702,22 @@
     font-size: 13px;
     letter-spacing: 0.02em;
   }
-  /* the longest title beside two figures, in the narrowest of these */
+  /* fifteen lines in this height: they stand closer, at the size they are read at */
+  .rv-mode {
+    padding-bottom: calc(var(--ru) * 0.8);
+  }
+  .rv-group + .rv-group {
+    margin-top: calc(var(--ru) * 0.7);
+  }
+  .rv-line {
+    height: calc(var(--ru) * 1.9);
+  }
+  .rv-line.note {
+    line-height: calc(var(--ru) * 1.9);
+  }
   .rv-line.sum {
-    font-size: calc(var(--ru) * 2.7);
+    height: calc(var(--ru) * 2.4);
+    font-size: calc(var(--ru) * 2.3);
   }
   .rv-seat.you .rv-rate {
     font-size: min(calc(var(--inner) / 4.6), calc(var(--h) * 0.085));
@@ -834,6 +862,8 @@
   .single:is(.lead-red, .lead-blue) .rv-mid {
     --ru: clamp(9px, min(1.1vh, calc((100vw - 2 * var(--pad)) / 31)), 20px);
     padding: calc(2 * var(--lean) + var(--ds-s-4)) var(--pad);
+    /* a link reached by Tab or a controller stops clear of the slanted edge */
+    scroll-padding-block: calc(2 * var(--lean) + var(--ds-s-4));
     transform: none;
   }
   .rv-tie {

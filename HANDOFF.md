@@ -1,6 +1,6 @@
 # HANDOFF: 2026-12-26 (phones and tablets: every main phone page is built)
 
-**On `feat/mobile-landscape` (off alpha), NOT merged, not deployed. CLIENT ONLY.** The owner has seen every page up to Profile; the last five were built together and wait for their word. Rules in `docs/area/ui.md`, "PHONES AND TABLETS".
+**Merged into alpha (PR 134), not released to the main site. CLIENT ONLY.** The owner has seen every page up to Profile; the last five were built together and wait for their word. Rules in `docs/area/ui.md`, "PHONES AND TABLETS".
 
 - **Owner approved every main page from mockups** (Home, Play, Configure, Controls, builder, records, profile, room, results, matchmaking, match, first-time setup, sign-in). All are built.
 - **Built:** a phone or tablet browser must save DSIM to the home screen first; matches ask to be held sideways, a phone's menus upright; no pinch zoom on a touch device.
@@ -22,6 +22,7 @@
 - **Controllers and the save screen (same day):** the touch controls go while a controller is connected; phones have a Controller page under Configure; the save screen has Home's Discord, Instagram and GitHub links (`SocialLinks.tsx`). **Not checked:** a real controller on a real phone. Phone menus stay upright with a clip-on controller too (owner, 2026-12-26).
 - **From the owner's own iPhone (same day):** the last-ten clock blinks by colour, not opacity (old digits stayed on screen; confirmed fixed). An 8BitDo pad works. It once kept driving for the first seconds of a DECODE match: Safari sends pad updates only to a page with focus, so the field takes focus when a match card closes (`focusField`) and a held stick lets go on blur (`GamepadInput.letGo`). It stuck once more right after that went in, then never over several fresh starts; the cause was never caught on a recording, so look here first if it returns.
 - **Alpha merged in (2026-12-26):** the results screen on phones is alpha's new one (`results.css`); the phone sheet approved here styled the screen it replaced and is gone. The winter string of lights is off on phone menu pages.
+- **Results on a sideways phone (2026-12-26, after the merge):** the last score lines sat under the foot and nothing said so. They stand closer now, so all show at once from 667x375 up; what is still under the foot fades there (`rv-more`), on every screen. `resultsaudit` fails if a sideways phone hides a score line. The audit runs share one Vite cache: never run two at once. Not checked on a real phone.
 - **Next:** the owner's word on these; LAN and the importer on phones need a ruling.
 
 # HANDOFF: 2026-12-26 (the 3D intake folds and lifts for real)

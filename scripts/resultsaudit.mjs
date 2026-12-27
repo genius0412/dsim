@@ -7,7 +7,8 @@
  *
  *   gap              a figure is nearer than 3% of the window (32 px, 16 on a phone) to the slanted edge beside it,
  *                    on any row of the lines or of a panel
- *   fits, scroll     something runs off the window, or the lines scroll where there is room for them
+ *   fits, scroll     something runs off the window, or the lines scroll where there is room for them, or a phone
+ *                    held sideways does not show every score line
  *   reachable, tap   an action is off the window, covered, or does not take a finger
  *   columns          a label runs into its figure
  *   penalties        no penalties line for every alliance
