@@ -5,14 +5,52 @@ import { useLanEnabled } from './useLanEnabled';
 import { discordInstanceId, inDiscordActivity, roomCodeForInstance } from '../net/discordActivity';
 import { RobotStrip, startNewRobot } from './Menu';
 import { isUnrankedSpec } from '../net/unranked';
-import { APP_NAME, seasonFor } from '../seasons';
-import { visibleGames } from '../seasonVisibility';
+import { APP_NAME } from '../seasons';
 import type { GameId } from '../games/types';
-import { usePhoneSideways } from './device';
-import { PhonePick } from './PhonePick';
-import { QueueBar, useParkedQueue } from './QueueBar';
 import { StageRobot } from './StageRobot';
 import { markTutorialSeen, tutorialSeen } from '../tutorial/flag';
+
+/** what every Play page needs: the desktop's (`ModeSelect`), and a phone's lobby and modes page */
+export interface PlayProps {
+  settings: GameSettings;
+  onChange: (s: GameSettings) => void;
+  /** open the builder (Configure ▸ Robot) on the active robot */
+  onEditRobot: () => void;
+  /** open the robot importer: a new import, or `id` to edit a library robot. ABSENT where the
+   * importer is closed (`importerEnabled`): the Import button is then not drawn. */
+  onImport?: (id?: string) => void;
+  multiplayer: boolean;
+  signedIn: boolean;
+  /** show ranked, records and competitions. Off inside a Discord Activity, which has no account
+   * (auth is CSP-blocked in the embed) and is meant as a drop-in casual lobby. */
+  compete?: boolean;
+  onFreeDrive: () => void;
+  onSoloMatch: () => void;
+  onRecordRun: () => void;
+  onDuoRecord: () => void;
+  onRanked: () => void;
+  onCustomRoom: () => void;
+  /** the Public rooms list */
+  onBrowse: () => void;
+  /** the competitions list (0059). Absent: no entry (an older caller). */
+  onCompetitions?: () => void;
+  /** host or join a game on this network (docs/lan-selfhost.md) */
+  onLan: () => void;
+  /** open the Setup popup: Match setup, Practice setup, Autonomous (App renders it) */
+  onSetup: () => void;
+  /** open the search still running */
+  onQueue: () => void;
+  onGame: (g: GameId) => void;
+  /** a multiplayer game this browser is mid-way through (offer to rejoin it), or null */
+  activeGame: { kind: 'ranked' | 'custom' | 'record' } | null;
+  onRejoin: () => void;
+  /**
+   * START THE TUTORIAL — absent when the game has no tutorial. Offered only to a device that has
+   * not been through it for THIS game (`tutorialSeen`, per game, fail-open); once played, an offer
+   * to be taught is clutter, and Controls keeps an entry that runs it again.
+   */
+  onTutorial?: () => void;
+}
 
 /**
  * THE PLAY PAGE (owner, 2026-10-18, after another simulator's robot select; the right column rebuilt 2026-11-01).
@@ -56,62 +94,13 @@ export function ModeSelect({
   onBrowse,
   onCompetitions,
   onSetup,
-  onBack,
-  onGame,
-  ranked = false,
-  onQueue,
   compete = true,
-}: {
-  settings: GameSettings;
-  onChange: (s: GameSettings) => void;
-  /** open the builder (Configure ▸ Robot) on the active robot */
-  onEditRobot: () => void;
-  /** open the robot importer: a new import, or `id` to edit a library robot. ABSENT where the
-   * importer is closed (`importerEnabled`): the Import button is then not drawn. */
-  onImport?: (id?: string) => void;
-  multiplayer: boolean;
-  signedIn: boolean;
-  /** show ranked, records and competitions. Off inside a Discord Activity, which has no account
-   * (auth is CSP-blocked in the embed) and is meant as a drop-in casual lobby. */
-  compete?: boolean;
-  onFreeDrive: () => void;
-  onSoloMatch: () => void;
-  onRecordRun: () => void;
-  onDuoRecord: () => void;
-  onRanked: () => void;
-  onCustomRoom: () => void;
-  /** the Public rooms list */
-  onBrowse: () => void;
-  /** the competitions list (0059). Absent: no entry (an older caller). */
-  onCompetitions?: () => void;
-  /** host or join a game on this network (docs/lan-selfhost.md) */
-  onLan: () => void;
-  /** open the Setup popup: Match setup, Practice setup, Autonomous (App renders it) */
-  onSetup: () => void;
-  /** a phone's Play has no bar: its own way Home, and its own game picker */
-  onBack: () => void;
-  onGame: (g: GameId) => void;
-  /** a phone's ranked panel is up in the modes card's place (App draws it) */
-  ranked?: boolean;
-  /** open the search still running, from a phone's top row or its Ranked tile */
-  onQueue: () => void;
-  /** a multiplayer game this browser is mid-way through (offer to rejoin it), or null */
-  activeGame: { kind: 'ranked' | 'custom' | 'record' } | null;
-  onRejoin: () => void;
-  /**
-   * START THE TUTORIAL — absent when the game has no tutorial. Offered only to a device that has
-   * not been through it for THIS game (`tutorialSeen`, per game, fail-open); once played, an offer
-   * to be taught is clutter, and Controls keeps an entry that runs it again.
-   */
-  onTutorial?: () => void;
-}) {
+}: PlayProps) {
   const lanOn = useLanEnabled();
   // READ PER GAME, and again when the game changes. Not re-read on every render: the flag is set by
   // the tutorial itself, and the card must not vanish mid-interaction.
   const [seen, setSeen] = useState(() => tutorialSeen(settings.game));
   useEffect(() => setSeen(tutorialSeen(settings.game)), [settings.game]);
-  const phone = usePhoneSideways();
-  const searching = !!useParkedQueue() && phone;
   /** the phone's two tabs under the robot; ignored from 721px up, where both are on screen */
   const [tab, setTab] = useState<'modes' | 'robot'>('modes');
   /**
@@ -151,9 +140,8 @@ export function ModeSelect({
   /* THE ROBOT'S SPACE: the drag surface for the 3D orbit, or the 2D robot on a 2D stage */
   const view = (
     <StageRobot
-      key={phone ? 'phone' : 'page'}
       settings={settings}
-      className={phone ? 'ph-play-view' : notice ? 'ds-setup-view has-notice' : 'ds-setup-view'}
+      className={notice ? 'ds-setup-view has-notice' : 'ds-setup-view'}
     />
   );
   /* ONE CARD, TWO LABELLED GROUPS (main's tile sets): a card per group cost a second head, body
@@ -185,11 +173,10 @@ export function ModeSelect({
             entry(
               <>
                 Ranked
-                {searching ? <span className="ph-searching"> · searching</span> : <QueueCounts className="tile" />}
+                <QueueCounts className="tile" />
               </>,
-              searching ? onQueue : onRanked,
+              onRanked,
               {
-                primary: searching,
                 disabled: !multiplayer || !signedIn || unrankedActive,
                 // no sign-in note while an import is active: signing in would not enable the tile
                 note: !unrankedActive && multiplayer && !signedIn ? 'Sign in to play ranked' : null,
@@ -216,42 +203,6 @@ export function ModeSelect({
     </section>
   );
 
-  /* A PHONE HELD SIDEWAYS (owner, approved 2026-12-25): the robot fills the screen behind one modes card,
-     with Back and the game top left, the robot's name and Edit bottom left. Every gap and edge is 12px.
-     The pickers are the phone's own wheels: a real <select> over each button. No tutorial card here. */
-  if (phone)
-    return (
-      <div className="ph-play">
-        <h1 className="ds-sr">Play</h1>
-        {view}
-        <div className="ph-play-top">
-          <button className="ds-btn ph-key" onClick={onBack} aria-label={ranked ? 'Back' : 'Back to Home'}>
-            <span aria-hidden="true">←</span>
-          </button>
-          <PhonePick
-            label="Game"
-            value={settings.game}
-            options={visibleGames().map((g) => ({ value: g.id, label: seasonFor(g.id).name }))}
-            onChange={(g) => onGame(g as GameId)}
-          />
-          <QueueBar onOpen={onQueue} />
-        </div>
-        <div className="ph-play-foot">
-          {activeGame && (
-            <button className="ds-btn primary ph-key" onClick={onRejoin}>
-              Rejoin match →
-            </button>
-          )}
-          <div className="ph-play-row">
-            <RobotStrip settings={settings} onChange={onChange} onEdit={onEditRobot} names />
-            <button className="ds-btn ph-key" onClick={onEditRobot}>
-              Edit
-            </button>
-          </div>
-        </div>
-        {!ranked && <div className="ph-play-side">{modes}</div>}
-      </div>
-    );
   return (
     <div className={`ds-setup tab-${tab}${notice ? ' has-notice' : ''}`}>
       <h1 className="ds-sr">Play</h1>

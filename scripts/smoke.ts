@@ -59077,13 +59077,9 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       !['/', '/biobuzz', '/account', '/records', '/privacy/x', '/replay/privacy'].some((p) => openWithoutSaving(p, '?x=dsim_oauth')));
   check('save screen: a page inside another app is told to open the browser first',
     inAppBrowser('ios', IPHONE.replace(' Safari/604.1', '')) && inAppBrowser('android', PIXEL.replace('K)', 'K; wv)')) && !inAppBrowser('ios', IPHONE) && !inAppBrowser('android', PIXEL));
-  check('turning: a match is sideways on a phone and a tablet, and its results work either way',
-    turnFor('game', null, false, true) === 'sideways' && turnFor('game', null, false, false) === 'sideways' && turnFor('game', null, true, true) === null);
-  check('turning: a phone holds Play sideways and menus upright; a tablet holds them either way',
-    turnFor('modes', null, false, true) === 'sideways' && ['home', 'records', 'profile', 'wrapped'].every((s) => turnFor(s, null, false, true) === 'upright' && turnFor(s, null, false, false) === null) && turnFor('modes', null, false, false) === null);
-  check('⚠️ turning: rooms and legal pages never ask for a turn', ['lobby', 'rooms', 'privacy', 'terms'].every((s) => turnFor(s, null, false, true) === null));
-  check('turning: ranked is a sideways page on a phone (its ready-up leads into a match), and the pages an email opens are upright',
-    turnFor('matchmaking', null, false, true) === 'sideways' && turnFor('matchmaking', null, false, false) === null && ['accountreset', 'accountverify'].every((s) => turnFor(s, null, false, true) === 'upright'));
+  check('turning: every page is held sideways (owner, 2026-12-26: "No more vertical")',
+    ['home', 'modes', 'matchmaking', 'configure', 'records', 'profile', 'account', 'lobby', 'rooms', 'game', 'replay', 'wrapped', 'competitions', 'donate', ''].every((x) => turnFor(x) === 'sideways'));
+  check('⚠️ turning: the pages that open in a browser work either way', ['privacy', 'terms', 'accountreset', 'accountverify'].every((x) => turnFor(x) === null));
   {
     const kept = new Map<string, string>();
     const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -59104,7 +59100,7 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     matchViews(true).some((o) => o.v === 'driver') && !matchViews(false).some((o) => o.v === 'driver') &&
       matchViewOf('driver', true) === 'driver' && matchViewOf('driver', false) === 'auto' && matchViewOf('chase', false) === 'chase' && matchViewOf('orbit', true) === 'auto');
   const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8')) as { orientation?: string; display?: string };
-  check('⚠️ turning: the saved app is not fixed one way round (menus are upright, matches sideways)', manifest.orientation === undefined && manifest.display === 'standalone');
+  check('turning: the saved Android app opens sideways', manifest.orientation === 'landscape' && manifest.display === 'standalone');
   check('zoom lock: the page head and the root style both refuse it on a touch device',
     /maximum-scale=1, user-scalable=no/.test(readFileSync('index.html', 'utf8')) && /pointer: coarse\) \{\s*html \{\s*touch-action: pan-x pan-y;/.test(readFileSync('src/ui/phone.css', 'utf8')));
   // A PHONE'S PLAY (owner, approved 2026-12-26)
@@ -59134,8 +59130,6 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   const builderText = text('src/ui/PhoneBuilder.tsx');
   const menuText = text('src/ui/Menu.tsx');
   const phoneMenu = menuText.slice(menuText.indexOf('  if (phone) {\n'), menuText.indexOf("the page heading is owned by the Configure host"));
-  check('⚠️ phone builder: held sideways on a phone, either way on a tablet, and the list under it upright',
-    turnFor('configure', 'robot', false, true) === 'sideways' && turnFor('configure', 'robot', false, false) === null && turnFor('configure', 'menu', false, true) === 'upright');
   check('phone builder: the six approved tabs, in order',
     [...phoneMenu.slice(phoneMenu.indexOf('\n              : [')).matchAll(/label: '(\w+)'/g)].map((m) => m[1]).join() === 'Presets,Drive,Frame,Intake,Shooter,Look');
   check('⚠️ phone builder: every row of the desktop page is on it, and is the same row, not a copy',

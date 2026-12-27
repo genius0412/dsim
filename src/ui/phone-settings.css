@@ -1,0 +1,317 @@
+/* ---- A PHONE'S ROBOT BUILDER (`PhoneBuilder.tsx`): Play's page, with the rows in tabs on the right ---- */
+.ph-build,
+body:has(.ph-build) .ph-stage {
+  --ph-side: min(384px, 54vw);
+}
+.ph-build > .ph-play-side {
+  box-sizing: border-box;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ph-build-tabs {
+  flex: none;
+  padding: var(--ds-s-3) var(--ds-s-3) 0;
+  display: flex;
+}
+.ph-build-tabs > .ph-seg {
+  flex-grow: 1;
+  flex-basis: auto;
+}
+.ph-build-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--ds-s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+/* a search still running lies over the foot of the card: the last row scrolls clear of it */
+body:has(.ds-queuebar) .ph-build-body {
+  padding-bottom: 72px;
+}
+.ph-build-body > * {
+  flex: none;
+  margin: 0;
+}
+/* the tab says it */
+.ph-build-body > .ds-subh:first-child {
+  display: none;
+}
+.ph-build-body .ds-opts.five {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ph-key.ph-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  min-width: 0;
+}
+.ph-name.still {
+  pointer-events: none;
+}
+.ph-name > .grow {
+  display: grid;
+  min-width: 0;
+}
+.ph-name > .grow > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  white-space: pre;
+  overflow: hidden;
+}
+.ph-name > .grow > span {
+  visibility: hidden;
+}
+.ph-name > .grow > input {
+  width: 0;
+  min-width: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.ph-name > svg {
+  flex: none;
+}
+.ph-name:has(input:focus-visible) {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+.ph-build-why {
+  margin: 0;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round);
+  background: var(--ds-panel);
+  color: var(--ds-ink);
+  font-size: var(--ds-t-sm);
+}
+.ph-build .ph-play-row {
+  flex-wrap: wrap;
+}
+.ph-build .ph-play-row > .ds-btn {
+  white-space: nowrap;
+}
+/* solid over the 3D field, where a faded button is see-through */
+.ph-build .ph-play-row > .ds-btn:disabled {
+  opacity: 1;
+  color: var(--ds-mut);
+}
+
+/* a standing notice (maintenance, LAN): floating, since these pages have no room above them */
+:has(> .ph-main) > .ds-maint-wrap {
+  position: fixed;
+  z-index: 2;
+  top: 68px;
+  left: var(--ds-s-3);
+  right: max(calc(100% - 420px), var(--ds-s-3));
+  padding: 0;
+}
+
+/* ---- A PHONE'S MENU PAGES (`PhoneConfigure.tsx`), HELD UPRIGHT -------------------------------
+   A top row that stays, cards 12px apart and from the edges, and the bottom bar. */
+.ph-menu {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 var(--ds-s-3) calc(var(--ph-tabs) + var(--ds-s-3));
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-menu-app {
+  scrollbar-width: none;
+}
+/* no room for a notice over the top row, so it floats on the bottom bar, above a search */
+.ph-menu-app > .ds-maint-wrap {
+  position: fixed;
+  z-index: 2;
+  left: var(--ds-s-3);
+  right: var(--ds-s-3);
+  bottom: calc(var(--ph-tabs) + var(--ds-s-3));
+  padding: 0;
+}
+body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
+  bottom: calc(var(--ph-tabs) + 2 * var(--ds-s-3) + 46px);
+}
+.ph-menu-app:has(> .ds-maint-wrap) > .ph-menu {
+  padding-bottom: calc(var(--ph-tabs) + 3 * var(--ds-s-3) + 92px);
+}
+.ph-bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0 calc(-1 * var(--ds-s-3)) calc(-1 * var(--ds-s-3));
+  padding: var(--ph-top) var(--ds-s-3) var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  background: var(--ds-bg);
+}
+.ph-bar > h1 {
+  margin: 0;
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+}
+.ph-bar > button {
+  width: 44px;
+  padding: 0;
+}
+.ph-menu .ds-subnav-body {
+  gap: var(--ds-s-3);
+}
+.ph-menu > .ds-panel {
+  margin: 0;
+}
+.ph-menu .ds-panel-h,
+.ph-menu .ds-panel-body {
+  padding: var(--ds-s-3);
+}
+.ph-robot {
+  padding: var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.ph-robot > div {
+  flex: 1;
+  min-width: 0;
+}
+.ph-robot b,
+.ph-item b {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+}
+.ph-robot small,
+.ph-item small {
+  display: block;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  line-height: var(--ds-lh-heading);
+}
+.ph-robot b {
+  font-size: var(--ds-t-xl);
+}
+.ph-item {
+  width: 100%;
+  min-height: 62px;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-5);
+  border: 0;
+  background: none;
+  color: var(--ds-ink);
+  font: inherit;
+  text-align: left;
+}
+.ph-item + .ph-item {
+  border-top: 1px solid var(--ds-line);
+}
+.ph-item > svg {
+  flex: none;
+  color: var(--ds-accent);
+}
+.ph-item > span {
+  flex: 1;
+  min-width: 0;
+}
+.ph-item > i {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-xl);
+  font-style: normal;
+}
+.ph-item:active {
+  background: var(--ds-tile);
+}
+.ph-item:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -4px;
+}
+.ph-set {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.ph-set > span {
+  flex: 0 0 104px;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+}
+/* the panel's own title says it, and its three answers need the width */
+.ph-set[aria-label='Camera'] > span {
+  display: none;
+}
+.ph-set[aria-label='Camera'] .ph-seg {
+  flex-grow: 1;
+  flex-basis: auto;
+}
+.ph-set > div {
+  flex: 1;
+  display: flex;
+}
+.ph-seg {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--ds-s-1);
+  border: 0;
+  border-radius: var(--ds-round);
+  background: none;
+  color: var(--ds-mut);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+}
+@media (max-width: 359px) {
+  .ph-set > span {
+    flex-basis: 92px;
+  }
+  .ph-seg {
+    flex-basis: auto;
+    font-size: var(--ds-t-sm);
+  }
+}
+.ph-seg[aria-pressed='true'] {
+  background: var(--ds-accent);
+  color: var(--ds-accent-ink);
+}
+.ph-seg:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+/* the pad on the field: the field is dark in both themes */
+.ph-pad {
+  width: 100%;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round);
+  background: var(--ds-stage-bg);
+}
+.ph-pad circle,
+.ph-pad .field {
+  fill: none;
+  stroke: var(--ds-on-field-dim);
+  stroke-width: 5;
+}
+.ph-pad .main {
+  stroke: var(--ds-on-field-accent);
+}
+.ph-pad text {
+  fill: var(--ds-on-field);
+  font-family: var(--ds-font-ui);
+  font-weight: 700;
+}

@@ -5,7 +5,7 @@ import { AchievementsPage } from './AchievementsPage';
 import { Leaderboard } from './Leaderboard';
 import { MyRecords } from './MyRecords';
 import { UserSearchBar } from './UserSearchBar';
-import { PhoneBar } from './PhoneConfigure';
+import { PhonePage } from './PhonePage';
 import { PhonePick } from './PhonePick';
 import { visibleGameIds } from '../seasonVisibility';
 import { seasonFor } from '../seasons';
@@ -64,8 +64,11 @@ const PAGES: Record<RecordsPageKey, ComponentType<PageProps>> = {
 export function Records({
   view,
   onView,
+  phone,
   ...props
-}: PageProps & {
+}: Omit<PageProps, 'phone'> & {
+  /** a phone's own page */
+  phone?: { onBack: () => void };
   view: RecordsPageKey;
   onView: (v: RecordsPageKey) => void;
 }) {
@@ -78,32 +81,31 @@ export function Records({
       <path d="M10.5 10.5 14 14" />
     </svg>
   );
-  if (props.phone) {
+  if (phone) {
     const games = visibleGameIds();
     return (
-      <>
-        <PhoneBar title="Records">
-          {games.length > 1 && (
-            <PhonePick label="Game" value={props.game} options={games.map((g) => ({ value: g, label: seasonFor(g).name }))} onChange={(g) => props.onGame(g as GameId)} />
-          )}
-          <button className="ds-btn ph-key" aria-expanded={searchOpen} aria-label="Find a player" onClick={() => setSearchOpen((o) => !o)}>
-            {icon}
+      <PhonePage
+        title="Records"
+        onBack={phone.onBack}
+        tabs={RECORDS_PAGES.map((p) => ({ id: p.key, label: p.short }))}
+        on={view}
+        onTab={onView}
+        foot={
+          <button className="ds-btn ph-key" aria-expanded={searchOpen} onClick={() => setSearchOpen((o) => !o)}>
+            Find a player
           </button>
-          {searchOpen && (
-            <div className="ph-find">
-              <UserSearchBar onOpenProfile={props.onOpenProfile} autoFocus />
-            </div>
-          )}
-        </PhoneBar>
-        <nav className="ph-strip" aria-label="Records">
-          {RECORDS_PAGES.map((p) => (
-            <button key={p.key} aria-current={view === p.key ? 'page' : undefined} aria-label={p.label} onClick={() => onView(p.key)}>
-              {p.short}
-            </button>
-          ))}
-        </nav>
-        <Page {...props} />
-      </>
+        }
+      >
+        {searchOpen && (
+          <div className="ph-find">
+            <UserSearchBar onOpenProfile={props.onOpenProfile} autoFocus />
+          </div>
+        )}
+        {games.length > 1 && (
+          <PhonePick label="Game" value={props.game} options={games.map((g) => ({ value: g, label: seasonFor(g).name }))} onChange={(g) => props.onGame(g as GameId)} />
+        )}
+        <Page {...props} phone />
+      </PhonePage>
     );
   }
   return (

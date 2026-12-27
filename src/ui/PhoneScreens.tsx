@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { askToInstall, deviceOs, holdOrientation, inAppBrowser, turnApplies, turnFor, useHeldUpright, useIsPhone, type Turn } from './device';
-import { goHome, useShellState } from './shellState';
+import { useShellState } from './shellState';
 import { SocialLinks } from './SocialLinks';
 
 const ICON = `${import.meta.env.BASE_URL}icon-192.png`;
@@ -113,29 +113,18 @@ export function SaveScreen() {
   );
 }
 
-function TurnPicture({ to }: { to: Exclude<Turn, null> }) {
-  const side = to === 'sideways';
-  return (
-    <svg className="ph-turn-pic" viewBox="14 30 172 136" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {side ? <rect className="from" x="72" y="42" width="56" height="112" rx="10" /> : <rect className="from" x="38" y="70" width="124" height="60" rx="10" />}
-      {side ? <rect className="to" x="38" y="70" width="124" height="60" rx="10" /> : <rect className="to" x="69" y="38" width="62" height="124" rx="10" />}
-      <path className="arrow" d="M150 34a82 82 0 0 1 30 40M181 56l-1 18-17-5" />
-    </svg>
-  );
-}
-
 /** which way this page has to be held, and whether the turn screen is up because it is not */
 export function useTurn(): { turn: Turn; shown: boolean } {
-  const { screen, sub, results } = useShellState();
-  const phone = useIsPhone();
+  const { screen } = useShellState();
   const upright = useHeldUpright();
-  const turn = turnApplies() ? turnFor(screen, sub, results, phone) : null;
-  return { turn, shown: !!turn && (turn === 'upright') !== upright };
+  const turn = turnApplies() ? turnFor(screen) : null;
+  return { turn, shown: !!turn && upright };
 }
 
 /**
- * THE TURN SCREENS, over the app and never in place of it: what was asked for is there the moment the
- * device is turned. An online match keeps running underneath; a solo one waits (`GameView`).
+ * THE TURN SCREEN, over the app and never in place of it: what was asked for is there the moment the
+ * device is turned. An online match keeps running underneath; a solo one waits (`GameView`). Android's saved
+ * app is locked sideways (the manifest, `holdOrientation`), so mostly an iPhone opened upright sees it.
  */
 export function TurnScreen() {
   const { screen, found, foundWith } = useShellState();
@@ -145,47 +134,44 @@ export function TurnScreen() {
     if (turnApplies()) holdOrientation(turn);
   }, [turn]);
   /** a match was found while the phone was upright: the ready-up clock is running behind this */
-  const ready = turn === 'sideways' && screen === 'matchmaking' && found !== null;
+  const ready = screen === 'matchmaking' && found !== null;
   const [, tick] = useState(0);
   useEffect(() => {
     if (!shown || !ready) return;
     const iv = window.setInterval(() => tick((n) => n + 1), 500);
     return () => window.clearInterval(iv);
   }, [shown, ready]);
-  if (!turn || !shown) return null;
+  if (!shown) return null;
   const left = found ? Math.max(0, Math.ceil((found - Date.now()) / 1000)) : null;
   const thing = phone ? 'phone' : 'tablet';
   return (
     <div className="ph-turn" role="alertdialog" aria-modal="true" aria-labelledby="ph-turn-title" aria-describedby="ph-turn-sub">
       <div className="ph-page">
         <div className="ph-head">
-          <TurnPicture to={turn} />
+          <svg className="ph-turn-pic" viewBox="14 30 172 136" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect className="from" x="72" y="42" width="56" height="112" rx="10" />
+            <rect className="to" x="38" y="70" width="124" height="60" rx="10" />
+            <path className="arrow" d="M150 34a82 82 0 0 1 30 40M181 56l-1 18-17-5" />
+          </svg>
           <div className="ph-words">
             <h2 id="ph-turn-title" className="ph-title">
-              {ready ? 'Match found' : `Turn your ${thing} ${turn}`}
+              {ready ? 'Match found' : `Turn your ${thing} sideways`}
             </h2>
             <p id="ph-turn-sub" className="ph-sub">
-              {ready
-                ? `Turn your ${thing} sideways to get ready.`
-                : turn === 'upright'
-                ? 'Menus are made for holding your phone upright.'
-                : screen === 'modes' || screen === 'matchmaking'
-                  ? 'Play opens as soon as you turn it.'
-                  : screen === 'configure'
-                    ? 'Your robot opens as soon as you turn it.'
-                    : 'Matches are played sideways.'}
+              {ready ? `Turn your ${thing} sideways to get ready.` : 'All of DSIM is played this way.'}
             </p>
             {ready && foundWith && <p className="ph-turn-with">{foundWith}</p>}
             {ready && left !== null && <p className="ph-turn-clock">{left} s</p>}
           </div>
         </div>
-        <div className="ph-do">
-          <p className="ph-note">Not turning? Switch off your {thing}’s rotation lock.</p>
-          {(screen === 'modes' || screen === 'configure' || (screen === 'matchmaking' && !ready)) && turn === 'sideways' && (
-            <button className="ds-btn ph-btn" onClick={goHome}>
-              Back to Home
-            </button>
-          )}
+        <div className="ds-panel ph-turn-why">
+          <b>Not turning?</b>
+          <p>
+            Rotation lock is on.{' '}
+            {deviceOs() === 'ios'
+              ? 'Swipe down from the top right corner of the screen and tap the lock with the arrow around it.'
+              : 'Swipe down from the top of the screen and turn on Auto-rotate.'}
+          </p>
         </div>
       </div>
     </div>

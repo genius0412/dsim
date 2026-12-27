@@ -1,0 +1,377 @@
+/* ---- A PHONE'S RECORDS, HELD UPRIGHT (`Records.tsx`, `PhoneRows.tsx`) ------------------------
+   The top row, three tabs, then the desktop's own boards and lists at a finger's size. */
+.ph-bar:has(> .ph-find) {
+  flex-wrap: wrap;
+}
+.ph-bar > .ph-pick {
+  flex: none;
+}
+.ph-find {
+  flex-basis: 100%;
+}
+.ph-find .ds-usersearch {
+  position: relative;
+  margin: 0;
+}
+.ph-find .ds-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+}
+.ph-find .ds-usersearch-results {
+  position: absolute;
+  inset: 100% 0 auto;
+  box-shadow: var(--ds-block);
+}
+.ph-strip,
+.ph-menu .ds-tabs {
+  margin: 0;
+  gap: 0;
+  display: flex;
+  border-bottom: 1px solid var(--ds-line);
+}
+.ph-strip > button,
+.ph-menu .ds-tab {
+  flex: 1;
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--ds-mut);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+}
+.ph-strip > button[aria-current],
+.ph-menu .ds-tab[aria-current] {
+  border-bottom-color: var(--ds-accent);
+  color: var(--ds-accent);
+}
+.ph-strip > button:focus-visible,
+.ph-menu .ds-tab:focus-visible,
+.ph-row-main:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -2px;
+}
+.ph-bar .rb-search-icon {
+  width: 20px;
+  height: 20px;
+}
+.ph-menu .rb-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ph-menu .rb-layout > .ds-panel {
+  margin: 0;
+}
+.ph-menu .rb-controls {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-3);
+}
+.ph-menu .rb-boards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ph-menu .rb-boards > .ds-seg {
+  min-height: 44px;
+}
+.ph-menu .rb-filter-toggle {
+  flex: none;
+  min-height: 44px;
+}
+.ph-menu .rb-filters.open {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-s-3);
+}
+.ph-menu .rb-filters > .ds-select:nth-of-type(odd):last-of-type {
+  grid-column: 1 / -1;
+}
+.ph-menu .ds-select {
+  min-width: 0;
+  min-height: 44px;
+}
+.ph-menu .rb-table tbody tr:not(.lb-detail),
+.ph-menu .rb-table tfoot tr {
+  height: 48px;
+}
+.ph-menu .rb-table .lb-name {
+  min-height: 48px;
+}
+.ph-menu .mh-pager > .ds-btn,
+.ph-menu .ds-panel-body.row > .ds-btn {
+  min-height: 44px;
+}
+.ph-menu .rb-watch,
+.ph-row-act.ds-btn {
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+}
+/* the button is drawn at 36 and answers a finger 48 tall */
+.ph-menu .rb-watch::after,
+.ph-row-act::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--ds-s-2)) calc(-1 * var(--ds-s-1));
+}
+.ph-menu .rb-foot td {
+  bottom: var(--ph-tabs);
+}
+.ph-menu .rb-foot .rb-who {
+  white-space: normal;
+}
+/* the queue bar and the maintenance notice take the place your pinned row floats in */
+body:has(.ds-queuebar) .ph-menu .rb-foot td,
+.ph-menu-app:has(> .ds-maint-wrap) .rb-foot td {
+  position: static;
+}
+.ph-menu .rb-latest-row .rf-name {
+  min-height: 36px;
+}
+.ph-wide.ds-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% - 2 * var(--ds-s-3));
+  min-height: 44px;
+  margin: 0 var(--ds-s-3) var(--ds-s-3);
+}
+.ph-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ph-rows[aria-busy='true'] {
+  opacity: 0.5;
+}
+.ph-rows > li + li {
+  border-top: 1px solid var(--ds-line-soft);
+}
+.ph-row {
+  display: flex;
+  align-items: center;
+  padding-right: var(--ds-s-3);
+}
+.ph-row-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 60px;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  border: 0;
+  background: none;
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-md);
+  text-align: left;
+}
+.ph-row-word {
+  flex: none;
+  width: 40px;
+  color: var(--ds-mut);
+  font-weight: 700;
+}
+.ph-row-word.win {
+  color: var(--ds-ok-ink);
+}
+.ph-row-word.loss {
+  color: var(--ds-red-ink);
+}
+.ph-row-what {
+  flex: 1;
+  min-width: 0;
+}
+.ph-row-what > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-row-what > small {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+}
+.ph-row-value {
+  flex: none;
+  font-family: var(--ds-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+/* one replay button's room is kept on a row without one, so the scores line up */
+.ph-row-acts {
+  flex: none;
+  min-width: 36px;
+  display: flex;
+  gap: var(--ds-s-2);
+}
+.ph-row-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+  padding: 0 var(--ds-s-3) var(--ds-s-3);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+}
+.ph-row-more .mh-players {
+  max-width: 100%;
+  font-size: var(--ds-t-md);
+}
+.ph-row-more .mh-player.link {
+  min-height: 36px;
+}
+/* ---- A PHONE'S PROFILE, HELD UPRIGHT (`Profile.tsx`, `Appearance.tsx`, `Account.tsx`) ---------
+   A player's page: Back, the name and Share; the two period pickers; one card; the match history. The
+   bottom bar's own Profile is Appearance and Account, the desktop's panels at a finger's size. */
+.ph-bar-name {
+  flex: 1;
+  min-width: 0;
+}
+.ph-bar-name > h1 {
+  margin: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+}
+.ph-bar-name > small {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-control);
+  line-height: var(--ds-lh-heading);
+}
+.ph-bar-name > small > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-bar-name > small > :not(:first-child) {
+  flex: none;
+  margin: 0;
+}
+.ph-bar > .ds-share {
+  width: auto;
+  padding: 0 var(--ds-s-4);
+  align-items: center;
+}
+.ph-menu .ds-period {
+  margin: 0;
+  gap: var(--ds-s-3);
+}
+.ph-menu .ds-period > .ds-select,
+.ph-menu .mh-filters > .ds-select {
+  flex: 1 1 0;
+}
+.ph-menu .mh-filters {
+  flex-wrap: nowrap;
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-3);
+}
+.ph-menu .ds-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-s-3);
+}
+.ph-menu .ds-stat .sv {
+  font-size: var(--ds-t-xl);
+}
+.ph-totals {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-control);
+}
+.ph-totals b {
+  color: var(--ds-ink);
+}
+.ph-totals > span {
+  white-space: nowrap;
+}
+.ph-totals > span + span::before {
+  content: ' · ';
+  white-space: normal;
+}
+.ph-acts:empty {
+  display: none;
+}
+.ph-acts,
+.ph-acts > .ds-profile-friend-actions {
+  display: flex;
+  flex: 1;
+  gap: var(--ds-s-3);
+}
+.ph-acts .ds-btn {
+  flex: 1;
+  min-height: 44px;
+}
+/* Appearance and Account, the two pages under a strip: never the other phone pages, whose sizes are approved */
+.ph-menu:has(> .ds-tabs) .ds-empty + .ds-panel-body.row {
+  padding-top: 0;
+}
+.ph-menu:has(> .ds-tabs) .ds-empty + .ds-panel-body.row > .ds-head-spacer {
+  display: none;
+}
+.ph-menu:has(> .ds-tabs) .ds-empty + .ds-panel-body.row > .ds-btn {
+  flex: 1;
+}
+.ph-menu:has(> .ds-tabs) .ds-panel .ds-panel {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.ph-menu:has(> .ds-tabs) .ds-panel .ds-panel > .ds-hint:empty {
+  display: none;
+}
+.ph-menu:has(> .ds-tabs) .ds-field-row {
+  flex-wrap: nowrap;
+}
+.ph-menu:has(> .ds-tabs) .ds-field-row > .grow {
+  flex-basis: 0;
+}
+.ph-menu:has(> .ds-tabs) .ds-pwform .ds-field-row {
+  flex-wrap: wrap;
+}
+.ph-menu:has(> .ds-tabs) .ds-panel-body.stack > .ds-field {
+  align-self: stretch;
+}
+.ph-menu:has(> .ds-tabs) .ds-acct-row {
+  grid-template-columns: 60px minmax(0, 1fr) auto;
+}
+.ph-menu:has(> .ds-tabs) .ds-linked-text {
+  flex-basis: 160px;
+}
+.ph-menu:has(> .ds-tabs) .ds-standing-head {
+  flex-direction: row;
+  align-items: center;
+}
+.ph-menu:has(> .ds-tabs) > :is(.ds-verifybar, .ds-danger-head, .ds-standing) {
+  margin: 0;
+}
+.ph-menu:has(> .ds-tabs) > .ds-verifybar {
+  flex-wrap: wrap;
+}
+.ph-menu:has(> .ds-tabs) > .ds-verifybar > .ds-verifybar-text {
+  flex-basis: 100%;
+}
+.ph-menu:has(> .ds-tabs) :is(.ds-panel-body, .ds-panel-h, .ds-verifybar, .ds-claim-row) .ds-btn,
+.ph-menu:has(> .ds-tabs) :is(.ds-panel-body, .ds-claim-row) .ds-input,
+.ph-menu:has(> .ds-tabs) .ds-panel-body .ds-opt,
+.ph-menu:has(> .ds-tabs) .ds-panel-body .ds-seg,
+.ph-menu:has(> .ds-tabs) .ds-panel-body .ds-listbox-btn,
+.ph-menu:has(> .ds-tabs) .ds-fold > summary {
+  min-height: 44px;
+}

@@ -4,7 +4,11 @@ import type { GameSettings } from '../game';
 import { Menu } from './Menu';
 import type { GameId } from '../games/types';
 import { ControlsSection } from './ControlsSection';
-import { PhoneBar, PhoneConfigureList, PhoneController, PhoneControls } from './PhoneConfigure';
+import type { ComponentProps } from 'react';
+import type { ShellNav } from './AppShell';
+import type { HomeMenu } from './HomeMenu';
+import { PhonePage } from './PhonePage';
+import { PhoneController, PhoneControls } from './PhoneConfigure';
 import { AudioSection } from './AudioSection';
 import { NetworkSection } from './NetworkSection';
 import { moduleFor } from '../games';
@@ -99,8 +103,16 @@ export function Configure({
   onImport?: (id?: string) => void;
   /** to Play with the robot on (the builder's way back, since the shell has no rail) */
   onPlay?: () => void;
-  /** A PHONE'S OWN PAGES (`PhoneConfigure.tsx`): the list, or one section under a Back to it */
-  phone?: { list: boolean; onBack: () => void; onGame: (g: GameId) => void; onSetup: () => void; builder?: { onBack: () => void; onDrive: () => void } };
+  /** A PHONE'S SETTINGS (`PhoneConfigure.tsx`), or its robot builder */
+  phone?: {
+    onBack: () => void;
+    onGame: (g: GameId) => void;
+    /** run first-time setup again */
+    onSetup: () => void;
+    onNav: (n: ShellNav) => void;
+    wrapped?: ComponentProps<typeof HomeMenu>['wrapped'];
+    builder?: { onBack: () => void; onDrive: () => void };
+  };
 }) {
   // Graphics only exists for a game with a 3D view (the module's `scene` slot) — every row in it
   // is a 3D setting. The route key stays valid so a bookmarked /configure/graphics under a 2D
@@ -138,14 +150,12 @@ export function Configure({
       {section === 'network' && <NetworkSection />}
     </section>
   );
-  if (phone?.list) return <PhoneConfigureList settings={settings} onSection={onSection} onGame={phone.onGame} onTutorial={onTutorial} onSetup={phone.onSetup} />;
   if (phone?.builder) return body;
   if (phone)
     return (
-      <>
-        <PhoneBar title={LABELS[section].label} onBack={phone.onBack} />
+      <PhonePage title="Settings" onBack={phone.onBack} tabs={sections.filter((s) => s !== 'robot').map((s) => ({ id: s, label: LABELS[s].label }))} on={section} onTab={onSection}>
         {body}
-      </>
+      </PhonePage>
     );
   return (
     <>

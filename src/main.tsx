@@ -34,6 +34,13 @@ import './ui/shell.css';
 import './ui/tutorial.css';
 // phones and tablets, after the shell it adjusts
 import './ui/phone.css';
+import './ui/phone-lobby.css';
+import './ui/phone-settings.css';
+import './ui/phone-records.css';
+import './ui/phone-match.css';
+import './ui/phone-social.css';
+import './ui/phone-start.css';
+import './ui/phone-replay.css';
 
 // The inline script in index.html already stamped data-theme for the first paint.
 // This re-stamps from the same key and, when the pref is 'system', arms the
@@ -192,6 +199,7 @@ function Root() {
               its position here costs it nothing, and it polls nothing until a pad connects. */}
           <PadNavLayer />
           <TurnScreen />
+          <div className="ph-topfill" aria-hidden="true" />
         </>
       ) : null}
       {/* the site status poll runs on BOTH sides of the gate: it is what reopens a closed screen */}

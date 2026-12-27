@@ -2,8 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { inDiscordActivity } from '../net/discordActivity';
 
 /**
- * PHONES AND TABLETS (owner, 2026-12): DSIM is played from the home screen, matches are held sideways
- * and a phone's menus upright. This file decides who that applies to; `PhoneScreens.tsx` draws it.
+ * PHONES AND TABLETS (owner, 2026-12): DSIM is played from the home screen and held sideways. This file decides who that applies to; `PhoneScreens.tsx` draws it.
  * The decisions are pure functions, checked in smoke. Rules: `docs/area/ui.md`, "PHONES AND TABLETS".
  */
 
@@ -59,23 +58,13 @@ export interface SaveFacts {
 export const mustSave = (f: SaveFacts): boolean =>
   f.os !== null && !f.saved && f.secure && !f.embedded && !f.open && !isCrawler(f.ua);
 
-export type Turn = 'sideways' | 'upright' | null;
+export type Turn = 'sideways' | null;
 
-/** pages that work either way: rooms, competitions, the watchers, legal text, and anything not here */
-const UPRIGHT = new Set(['home', 'records', 'profile', 'account', 'configure', 'accountreset', 'accountverify', 'contributors', 'download', 'donate', 'changelogs', 'wrapped']);
+/** pages that work either way, because they open in a browser: legal text, and where a sign-in email lands */
+const EITHER = new Set(['privacy', 'terms', 'accountreset', 'accountverify']);
 
-/**
- * Which way a screen has to be held. Matches: sideways on every touch device. Play: sideways on a
- * phone. A phone's menus: upright. Match results and rooms work either way, so a rematch never needs
- * a turn. The robot builder is Play's stage, so it is sideways too.
- */
-export function turnFor(screen: string, sub: string | null, results: boolean, phone: boolean): Turn {
-  if (screen === 'game') return results ? null : 'sideways';
-  if (!phone) return null;
-  // ranked is a panel on Play, and its ready-up leads straight into a match
-  if (screen === 'modes' || screen === 'matchmaking' || (screen === 'configure' && sub === 'robot')) return 'sideways';
-  return UPRIGHT.has(screen) ? 'upright' : null;
-}
+/** EVERYTHING ELSE IS SIDEWAYS, on phones and tablets (owner, 2026-12-26: "No more vertical") */
+export const turnFor = (screen: string): Turn => (EITHER.has(screen) ? null : 'sideways');
 
 /* ---- the live answers ------------------------------------------------ */
 
@@ -123,12 +112,9 @@ const watch = (onChange: () => void): (() => void) => {
 export const useSaveNeeded = (): boolean => useSyncExternalStore(watch, saveNeeded, () => false);
 export const useHeldUpright = (): boolean => useSyncExternalStore(watch, () => media('(orientation: portrait)'), () => false);
 export const useIsPhone = (): boolean => useSyncExternalStore(watch, isPhone, () => false);
-/** a phone held sideways: the phone pages made for it (Play) */
-export const usePhoneSideways = (): boolean => {
-  const phone = useIsPhone();
-  const upright = useHeldUpright();
-  return phone && !upright;
-};
+/** this device gets the phone's own pages: never a tablet, a small window, or Discord. How it is HELD never
+ *  decides: held upright the turn screen lies over the same sideways page */
+export const usePhonePages = (): boolean => useIsPhone() && !inDiscordActivity();
 
 /* ---- Android's own install box --------------------------------------- */
 
@@ -177,7 +163,7 @@ export async function askToInstall(): Promise<boolean> {
 export function holdOrientation(turn: Turn): void {
   const o = screen.orientation as (ScreenOrientation & { lock?: (t: string) => Promise<void> }) | undefined;
   try {
-    if (turn) void o?.lock?.(turn === 'sideways' ? 'landscape' : 'portrait').catch(() => {});
+    if (turn) void o?.lock?.('landscape').catch(() => {});
     else o?.unlock?.();
   } catch {
     // not supported here
