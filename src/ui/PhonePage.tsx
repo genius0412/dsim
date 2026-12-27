@@ -6,6 +6,18 @@ export interface PhoneTab<T extends string = string> {
   label: string;
 }
 
+/** A PHONE'S PAGE OPENED FROM AN EMAIL, held either way: Back, then one column (no rail fits upright) */
+export function PhoneSimple({ onBack, children }: { onBack: () => void; children: ReactNode }) {
+  return (
+    <div className="ph-simple ph-menu">
+      <button className="ds-btn ph-key" onClick={onBack} aria-label="Back">
+        <span aria-hidden="true">←</span>
+      </button>
+      {children}
+    </div>
+  );
+}
+
 /**
  * A PHONE'S PAGE (owner, approved 2026-12-26: "No more vertical"): held sideways, with Back, the name and the
  * page's sections in a column at the left and the content beside it. The column stays put and the SHELL

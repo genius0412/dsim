@@ -25,7 +25,7 @@ interface PageProps {
   onWatchLocal?: (replay: Replay) => void;
   onOpenProfile: (username: string) => void;
   onStanding: () => void;
-  /** A PHONE'S OWN PAGE (owner, approved 2026-12-25): its top row and full-width tabs, over the bottom bar */
+  /** A PHONE'S PAGE (`PhonePage`, owner 2026-12-26) */
   phone?: boolean;
 }
 
@@ -67,7 +67,7 @@ export function Records({
   phone,
   ...props
 }: Omit<PageProps, 'phone'> & {
-  /** a phone's own page */
+  /** a phone's own page: side tabs and Back (`PhonePage`) */
   phone?: { onBack: () => void };
   view: RecordsPageKey;
   onView: (v: RecordsPageKey) => void;
@@ -89,22 +89,30 @@ export function Records({
         onBack={phone.onBack}
         tabs={RECORDS_PAGES.map((p) => ({ id: p.key, label: p.short }))}
         on={view}
-        onTab={onView}
+        onTab={(v) => {
+          setSearchOpen(false);
+          onView(v);
+        }}
         foot={
           <button className="ds-btn ph-key" aria-expanded={searchOpen} onClick={() => setSearchOpen((o) => !o)}>
             Find a player
           </button>
         }
       >
-        {searchOpen && (
+        {/* in the page's place, field first, so the keyboard covers nothing that is wanted */}
+        {searchOpen ? (
           <div className="ph-find">
             <UserSearchBar onOpenProfile={props.onOpenProfile} autoFocus />
           </div>
+        ) : (
+          <div className="ph-recs">
+            {/* Boards picks the game on its own control line */}
+            {view !== 'leaderboard' && games.length > 1 && (
+              <PhonePick label="Game" value={props.game} options={games.map((g) => ({ value: g, label: seasonFor(g).name }))} onChange={(g) => props.onGame(g as GameId)} />
+            )}
+            <Page {...props} phone />
+          </div>
         )}
-        {games.length > 1 && (
-          <PhonePick label="Game" value={props.game} options={games.map((g) => ({ value: g, label: seasonFor(g).name }))} onChange={(g) => props.onGame(g as GameId)} />
-        )}
-        <Page {...props} phone />
       </PhonePage>
     );
   }

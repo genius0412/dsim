@@ -233,11 +233,9 @@
   --ph-notch-l: env(safe-area-inset-left, 0px);
   --ph-notch-r: env(safe-area-inset-right, 0px);
 }
-/* a phone's upright pages: the status bar's room, and the bottom bar (its own 56px, and the part of the home
-   indicator's space it does not already leave) */
+/* the status bar's room */
 :root {
   --ph-top: max(var(--ds-s-3), env(safe-area-inset-top));
-  --ph-tabs: 0px; /* REMOVE with its last use */
 }
 :root[data-notch='left'] {
   --ph-notch-r: 0px;
@@ -273,8 +271,8 @@
 .ph-rail-head h1 {
   margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--ds-t-lg);
+  overflow-wrap: break-word;
+  font-size: var(--ds-t-control);
   font-weight: 750;
   line-height: var(--ds-lh-tight);
 }
@@ -298,7 +296,7 @@
   color: var(--ds-mut);
   font: inherit;
   font-size: var(--ds-t-control);
-  font-weight: 650;
+  font-weight: 700;
   text-align: left;
 }
 .ph-rail-tabs > button[aria-current] {
@@ -344,5 +342,71 @@
     height: calc(env(safe-area-inset-top) + var(--ds-s-3));
     background-color: var(--ds-bg);
     pointer-events: none;
+  }
+}
+
+/* every shell page a phone puts in the frame (competitions, legal, changelogs, admin...): its title is in the
+   column already, its controls are a finger's size, and its prose keeps a reading width */
+.ph-frame-body > .ds-h1:first-child,
+.ph-frame-body > :first-child:not(.ph-cols) > .ds-h1:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ph-frame-body .ds-btn,
+.ph-frame-body .ds-tab,
+.ph-frame-body .ds-seg,
+.ph-frame-body .ds-listbox-btn,
+.ph-frame-body summary,
+.ph-frame-body a[aria-label$='GitHub'],
+.ph-simple .ds-btn {
+  min-height: 44px;
+}
+/* the contributor cards' icon links */
+.ph-frame-body a[aria-label$='GitHub'] {
+  box-sizing: border-box;
+  min-width: 44px;
+}
+/* a smaller field makes iOS zoom the page to it */
+.ph-frame-body :is(input, select, textarea),
+.ph-simple :is(input, select, textarea) {
+  font-size: max(16px, var(--ds-t-lg));
+}
+.ph-frame-body :is(.ds-input, .ds-select),
+.ph-simple .ds-input {
+  min-height: 44px;
+}
+/* A PAGE OPENED FROM AN EMAIL (`PhoneSimple`): one column, either way up */
+.ph-simple {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(var(--ds-s-3), env(safe-area-inset-top)) max(var(--ds-s-3), var(--ph-notch-r))
+    max(var(--ds-s-3), env(safe-area-inset-bottom)) max(var(--ds-s-3), var(--ph-notch-l));
+  font-family: var(--ds-font-ui);
+}
+.ph-simple > * {
+  margin: 0;
+}
+.ph-simple .ds-form {
+  max-width: none;
+}
+.ph-simple > .ph-key {
+  align-self: flex-start;
+}
+/* privacy and terms open upright in a browser too: the column lies along the top */
+@media (orientation: portrait) {
+  .ph-rail {
+    position: static;
+    width: auto;
+    padding: max(var(--ds-s-3), env(safe-area-inset-top)) var(--ds-s-3) var(--ds-s-3);
+  }
+  .ph-frame > .ph-frame-body {
+    margin-left: 0;
+    padding-left: var(--ds-s-3);
   }
 }

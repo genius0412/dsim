@@ -7,7 +7,7 @@ import {
   type AuthFlowResult,
 } from '../lib/authFlows';
 import { AuthDisabled } from './AuthDisabled';
-import { PhoneBar } from './PhoneConfigure';
+import { PhoneSimple } from './PhonePage';
 import { AuthPanel } from './AuthPanel';
 import { ENTRY_TOKEN } from './entryToken';
 
@@ -36,9 +36,9 @@ import { ENTRY_TOKEN } from './entryToken';
  * rather than a trip back through the menu.
  */
 export function AccountReset({ onAccount, phone = false }: { onAccount: () => void; phone?: boolean }) {
-  return (
+  const body = (
     <>
-      {phone ? <PhoneBar title="Reset your password" onBack={onAccount} /> : <h1 className="ds-h1">Reset your password</h1>}
+      <h1 className="ds-h1">Reset your password</h1>
       {!authEnabled ? (
         <AuthDisabled />
       ) : ENTRY_TOKEN ? (
@@ -48,6 +48,8 @@ export function AccountReset({ onAccount, phone = false }: { onAccount: () => vo
       )}
     </>
   );
+  // a phone opens this from an email, held either way: one plain column, with its own way back
+  return phone ? <PhoneSimple onBack={onAccount}>{body}</PhoneSimple> : body;
 }
 
 /** no token on the URL ⇒ offer to send one. Same neutral answer as the modal. */
