@@ -114,15 +114,10 @@ export function Donate({ signedIn }: { signedIn: boolean }) {
     return (
       <>
         <h1 className="ds-h1">Support DSIM</h1>
-        {/* The `.ds-sub` here read "Not open yet." — the same sentence as the
-            panel's "There is nothing to pay for yet", 30px apart. The panel keeps
-            it because it also says the part worth knowing. */}
         <section className="ds-panel">
-          <div className="ds-panel-body">
-            <p className="ds-hint">
-              DSIM is free and stays free. There is nothing to pay for yet. A way to chip in
-              for the servers is coming.
-            </p>
+          <div className="ds-empty">
+            <div className="big">Nothing to pay for yet</div>
+            DSIM is free and stays free.
           </div>
         </section>
       </>
@@ -133,8 +128,7 @@ export function Donate({ signedIn }: { signedIn: boolean }) {
     <>
       <h1 className="ds-h1">Support DSIM</h1>
       <p className="ds-sub">
-        DSIM is free and stays free. Servers and a database are not. This is what keeps them
-        running.
+        DSIM is free and stays free. Support pays for the servers.
       </p>
 
       {/* The desktop build carries NO ads — AdSense does not permit serving inside
@@ -149,8 +143,7 @@ export function Donate({ signedIn }: { signedIn: boolean }) {
         // paragraph-to-panel gap, so the desktop build had a different rhythm
         // above the first panel than the web build.
         <p className="ds-hint ds-page-note">
-          You’re on the desktop app, which never shows ads. Supporting is the only way it
-          pays for itself.
+          The desktop app shows no ads, so support is what pays for it.
         </p>
       )}
 

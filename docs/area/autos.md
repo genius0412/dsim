@@ -1,4 +1,4 @@
-<!-- governs: src/auto/**, scripts/zenith-sim.ts, scripts/zenith-e2e.mjs, scripts/vendor-zenith.mjs, scripts/fetch-zenith.mjs, scripts/zenith-fallback.mjs, scripts/smoke-biobuzz/zenith.ts -->
+<!-- governs: src/auto/**, scripts/zenith-sim.ts, scripts/zenith-e2e.mjs, scripts/vendor-zenith.mjs, scripts/fetch-zenith.mjs, scripts/zenith-fallback.mjs, scripts/smoke-biobuzz/zenith.ts, packages/biobuzz-physics/** -->
 # AUTOS: Zenith `*.auto.json` routines, driven by an auto seat
 
 A Zenith auto is the file a team's robot plays through Zenith's robot runtime, drawn and checked
@@ -116,12 +116,77 @@ contract. BIOBUZZ only: Zenith has no DECODE or Chain Reaction field, and DECODE
   (`server/api.ts`) and one auto can be most of that, so it is `ZENITH_AUTOS_KEY` in
   `localStorage`, device-local, registered in `storageKeys.ts`.
 - **`setup.zenithAuto` IS BOUNDED BYTES** (`coerceZenithAuto`: 40 KiB auto, 8 KiB waypoints, so one `zenithAuto` message fits the server's 64 KiB frame cap) and
-  dropped by `coerceSetup` for a game without `GameSimModule.zenithAutos`. The one validator is
+  dropped by `coerceSetup` for a game without `GameSimModule.zenithAutos`.
+  ⚠️ **THE REAL LIMIT IS THE FRAME, MEASURED AS THE WIRE SEES IT** (merge audit, 2026-11-26). The server
+  reads no frame over 64 KiB, and one `{ t: 'zenithAuto' }` message carries the auto AND its waypoints,
+  each as a JSON string (every `"` costs two bytes, a non-Latin character two or three).
+  `ZENITH_AUTO_WIRE_MAX_BYTES` (63 KiB, `src/auto/coerce.ts`) is the budget for
+  `zenithAutoWireBytes(auto, waypoints)`, the UTF-8 bytes of each as a JSON string, leaving the
+  envelope (under 1 KiB). `ZENITH_AUTO_MAX_BYTES` (40 KiB of UTF-16 UNITS) is unchanged, so nothing
+  accepted before the wire measure is refused for its text alone: a compact auto is 25 to 30% quotes,
+  about 50 KiB on the wire at the text cap, and only a file that cannot fit a frame (40,000 quotes are
+  80 KB) is refused. Waypoints that would push the pair over the budget are DROPPED by
+  `coerceZenithAuto` (silently, by design: the auto still plays); **`autoTooLarge(text, waypoints?)`
+  (library) applies the same two tests and must be GIVEN the waypoints at every call site that stores
+  or imports an auto**, or it checks the auto alone and a pair that cannot fit a frame saves and then
+  loses its waypoints at the door. The sites: the Autonomous panel's import (the waypoints file
+  imported beside the autos, and a waypoints-only import against the selected auto) and Zenith's Save
+  (`planHostSave`'s entry waypoints, in `zenithLaunch.ts`). Keep `autoTooLarge` and `coerceZenithAuto`
+  in step: its sentence is the one the player reads. The one validator is
   Zenith's schema, in the seat: a bad file makes the seat report an error and drive nothing.
   Every load error is one sentence (`sentence()` folds the detail's own full stop). A file above
   the vendored schema's `FORMAT_VERSIONS` gets DSIM's own line ("saved by a newer Zenith (file
   format N), and this DSIM reads up to format M. Reload DSIM; …"), never Zenith's "this build of
   Zenith".
+- ⚠️ **AND BOUNDED PATH: 10,000 in** (`AUTO_PATH_MAX_IN`, `refuseLongPaths` in `load.ts`, 2026-11-18).
+  Zenith's schema takes any number for a coordinate and its planner samples every 2 in with no cap,
+  so a 70-byte file with a pose 100,000 in away planned for 0.8 s, two million inches for 23 s, and
+  `1e999` (Infinity once JSON reads it) never returned: on the room's thread at match start, for
+  every room sharing it. The sum of every leg's control polygon (never shorter than the curve) is
+  read off `resolve`'s tree BEFORE `planAuto`: in `parseAutoText` for the poses in the file, so the
+  lobby refuses it, and again in `loadZenithAuto` with the waypoints inlined. 10,000 in plans in
+  0.1 s. A wait's length costs nothing to plan. AUTO lane: "an auto with a pose 100,000 in away",
+  "a waypoint far off the field".
+- ⚠️ **THE DRIVER TAKES THE ROBOT BACK WHEN THE ROUTINE ENDS** (2026-11-28). `createAutoSeat(..., handover)`: with
+  it on, the tick Zenith's run reports `finished` the seat calls `host.release()` (an intake the routine left on lets
+  go) and returns the driver's command from then to the buzzer, the `seat` bit clear; `status().handover` says so and
+  the HUD line reads `AUTO DONE · YOU DRIVE` (`autoHudLine`; `AUTO DONE` where the seat holds). `done` stays the
+  state, the trace stays final, and the buzzer still `stop()`s it. Free Drive's trial hands over the same way.
+  The DEFAULT IS FALSE (the seat holds the end pose, which the AUTO lane's older checks read, and which
+  `runAutoHeadless` wants). Solo and Free Drive pass true. A ROOM passes it per seat from the cap
+  **`'autoHandover'`** (`CLIENT_CAPS` and `SERVER_CAPS`): the server hands over only for a client that advertised it
+  (`c.caps`, read in `Room.beginMatch`) and the client predicts the hand-over only when the server advertises it
+  (`roomServerHas`, `GameController.loadSessionAuto`), so an older client or server on either side keeps the hold
+  and prediction agrees. No sim change, so no `SIM_VERSION` / `BALANCE_VERSION` / `SIM_PATCH`: the seat is a command
+  producer, a replay holds its commands (the held pose before, the driver's after) and needs no seat. Boards are
+  unaffected: ranked, matchmade and record rooms never play an auto (`playsZenithAutos`), and solo practice is
+  device-local. If autos ever reach a record room, a hand-over makes the Auto board's `auto_score` and
+  `run_length` dishonest (a driver's points inside AUTO): keep them out.
+- **A ROOM'S PICKER** (`RoomAutoPicker.tsx`, lazy, billed `autos`): the Setup drawer's Autonomous section lists `Manual`
+  then the player's library autos (`.ds-opts.list`), where the server has `'zenithAuto'`, in a custom room of a game
+  with autos, on a build that mentions autos. ROOM-LOCAL: it starts from the Solo choice (`activeZenithAutoId`) and
+  never writes the library; the pick (`autoPickRef` in `Lobby.tsx`) outlives a reconnect and goes through the
+  existing `{ t: 'zenithAuto' }` (null is Manual), so no new message. It is locked while READY, and the server
+  clears READY when the auto sent differs from the one held (the same file again, a reconnect's re-send, does not).
+  `disabledReason` (`verdict.ts`) is the one seam that marks a row disabled with its reason.
+- ⚠️ **AN AUTO WITH ERRORS CANNOT PLAY** (owner, 2026-11-28; `src/auto/verdict.ts`). One verdict, `AutoVerdict`:
+  not ok when the load throws or Zenith has ANY finding of severity `error` for the auto on THIS robot build and
+  alliance (a path through a wall, into a flower's foot, an illegal start); warnings, and names DSIM does not run
+  (listed apart), still play. Never stored: whoever asks computes it (`autoVerdictOf`, lazy chunk;
+  `verdictFromFindings`, main). `reason` is the label, the first error in a few words ("Leaves the field (south
+  wall)", "Hits flower 1 · 5 more"; `Can’t load`), `full` is Zenith's sentence for a tooltip. It blocks PLAYING
+  only: "Drive it here", Simulate in DSIM and Edit in Zenith keep working on a broken auto, because that is how it
+  is fixed. Where: the panel's `Play it in AUTO` row is disabled with the reason (and switched off, with a line, when
+  an auto that is on turns bad for a new build or side); `createAutoSeat(..., { refuseErrors: true })` (solo, Free
+  Drive, a room's local copy, the server) reports `error` like a file that will not load, so the driver keeps the
+  robot, `GameController.zenithAutoStart` does not move it to the auto's start, and the pre-match card's AUTO row reads `Off`
+  with the reason as its small text; the room picker lists such an auto disabled; the lobby sends Manual
+  for one; and the SERVER decides at match start (`Room.startMatch` loads each seated auto ONCE for the start pose,
+  the verdict and the seat, `autoLoaded`): no seat, the normal start, and `Auto off: <reason>` to that
+  player. It never refuses READY. No new message or cap: it is the autos' own path, which a production client never
+  uses. The starters under `scripts/smoke-biobuzz/fixtures/zenith/starter/` carry such errors on several builds
+  (they are Zenith's public examples, copied as TEST fixtures and offered to no player): the AUTO lane drives them
+  through the seat that does not refuse, and its play checks use DSIM's own `verdict-leg` / `short-leg` autos.
 - **SOLO AND CUSTOM ROOMS; NEVER RANKED OR RECORD** (owner, 2026-09-25). Solo: `GameView` loads
   the chunk for Solo practice and Free Drive (the tutorial never gets a seat). Custom rooms: the
   lobby sends the active auto once in `{ t: 'zenithAuto' }` (never on the roster, which carries
@@ -191,7 +256,7 @@ its `minBuild`, and DSIM re-vendors and raises `HOST_BUILD` in one commit.
 
 ## The Autonomous panel (`src/ui/AutonomousSetup.tsx`)
 
-The third block of Play ▸ Match setup, in the right column that scrolls inside itself (`docs/area/ui.md`,
+The Autonomous tab of Play ▸ Setup (`docs/area/ui.md`). The notes on a ~450px column are from when it sat in Play's right column (`docs/area/ui.md`,
 THE MENU STAGE). Everything it decides is DOM-free (`src/auto/library.ts`, `src/ui/autoHud.ts`), and the
 `AUTOUI` lane (`scripts/smoke-biobuzz/autosUi.ts`) holds it. From the Zenith UX sweep, 2026-10-20.
 
@@ -225,21 +290,48 @@ THE MENU STAGE). Everything it decides is DOM-free (`src/auto/library.ts`, `src/
   "It ends" / "These end" (`countOf`, `planVerdict`, `warningsFact`).
 - **THE COMMAND LIST IS OPEN FOR AN EMPTY LIBRARY** (DSIM-8) and sits under the Play switch otherwise,
   not below everything, so it is found. Deleting the last auto opens it again.
-- **THE PRE-MATCH LINE SAYS WHAT WILL NOT RUN** (W4-D13): `GameAutoStatus` carries `unsupported`
+- **THE PRE-MATCH CARD SHOWS THE AUTO AS A ROW, AND SAYS WHAT WILL NOT RUN** (W4-D13): an `Auto`
+  label and the routine's name, `Manual` when none is seated, or `Off` when the seat refused it (`autoPreValue`); no row at all where a
+  build or mode cannot seat one. `GameAutoStatus` carries `unsupported`
   (commands DSIM does not run), `unsupportedConditions` and `notOnRobot`, told apart in
   `GameController.seatAuto` because `LoadedAuto.unsupported` joins commands and conditions and they
   fail differently: a command "ends at once", a condition "never reads true" (a wait on it runs to
-  its timeout). "garden-cycle plays in AUTO. intakeOn is not in DSIM and ends at once." The line is a
-  warning when anything is named, and a clean auto, an error and a flagged auto read exactly as
-  before. The panel's facts split the same way ("Not in DSIM", "Conditions not in DSIM").
+  its timeout). Under the row `autoPreNotice` adds a note only when there is one: "intakeOn is not in
+  DSIM and ends at once." as a warning, Zenith's findings, or an error. A clean auto adds none. The
+  panel's facts split the same way ("Not in DSIM", "Conditions not in DSIM").
 - **START POSITION SAYS WHEN AN AUTO DECIDES IT**: an auto seats the robot at the file's start, so
   while one plays the Start position section reads "<auto> plays in AUTO, so the robot starts where
   that auto starts…" (`SoloSetup.tsx`, `useActiveAutoName`). A picked start used to be ignored with
   nothing said. `saveAutoLibrary` fires `AUTO_LIBRARY_CHANGED` on `window` so that note follows the
   panel's switch; another tab's write arrives as `storage`.
-- **THE BUTTON IS RESET** (W4-D14): the HUD button, the pre-match hint ("R · reset") and this panel's
+- **THE BUTTON IS RESET** (W4-D14): the HUD button, the start card's button and this panel's
   help line all say RESET. RESTART was tried and is 14px wider, which pushed the sponsor chip off a
   360px phone's HUD row. Controls still names the action Restart (`controlsLayout.ts`).
+
+## Pedro Pathing files
+
+DSIM plays Zenith autos and converts nothing. A Pedro Pathing Visualizer project (`.pp`, JSON with a
+`startPoint` and `lines`) is imported in **Zenith**: New in Zenith (or Edit in Zenith), Ctrl K there,
+"Import from another planner", pick the file, Save to DSIM. The command is in Zenith's palette only
+(host mode hides no import, but shows no button for it). It replaces the open auto, keeps DSIM's
+robot and field, and writes the field's own alliance (RED); the notice's "Import for BLUE" redoes it
+for the other one. Poses are the file's inches minus 70.75, so a path drawn on the BIOBUZZ field
+lands where it was drawn; another season's file gets a warning only. Proved live against the public
+Zenith with `node scripts/zenith-e2e.mjs <zenith-checkout> --pedro` (headless): import, save, the
+library entry, a headless run ending within 2 in of the file's last point, and a solo AUTO.
+- ⚠️ **A Pedro file carries no commands**, so the robot drives the path and does not shoot or intake
+  until the player adds `shootAll` and `setIntake` steps in Zenith. Its `waitAfterMs` and
+  `waitBeforeMs` are dropped by Zenith with a warning; only `wait` items in `sequence` are kept.
+- ⚠️ **THE 63 KiB LIMIT CAN BE REACHED BY CURVES.** Zenith writes at most three Bézier control
+  points to a segment, so a path with four or more is split into cubics (about 5 for four, 8 for
+  five or more), each point carrying its own provenance string. Measured: twelve paths of up to three
+  control points are 11 to 13 KB; twelve with four are 40 KB; twelve with five or more are 69 KB and
+  `autoTooLarge` refuses the save with "Split it into shorter routines", which Zenith shows. Fewer
+  control points or fewer paths per auto are the fixes.
+- **A RAW `.pp` DROPPED INTO "Import .auto.json"** (the picker takes `.pp`) is recognised by its
+  `startPoint` and `lines` (`isPedroFile`, `src/auto/library.ts`, main chunk, no Zenith import) and
+  answered with `PEDRO_FILE_SENTENCE` instead of the schema's "needs an integer formatVersion". Nothing
+  is converted or stored. The AUTOUI lane holds it.
 
 ## Traces
 
@@ -284,13 +376,22 @@ autonomous simply off (2026-11-04, after a contributor could not build).
   changing what `src/auto` reads off Zenith. `biobuzz.field.json` is an empty 144 in field:
   `src/games/biobuzz/auto` reads it at import time.
 - **ONE FLAG: `ZENITH_AVAILABLE` (`src/auto/available.ts`, main chunk, imports nothing).** In the
-  client it is `__DSIM_ZENITH__`, baked in by `vite.config.ts`; under Node it reads where
+  client it is `__DSIM_ZENITH__`, baked in by `vite.config.ts` (true only when the packages resolve
+  AND the build's channel is `alpha`: "Going to `main`"); under Node it reads where
   `@horizon36596/zenith-core` resolves, and fails OPEN (anything it cannot check reads true), so the
-  production server can never turn autos off by mistake. False means: Solo setup shows the
-  Autonomous heading over `AUTOS_UNAVAILABLE` ("Autonomous isn’t included in this build.") and never
-  loads the panel; `GameView` seats no auto; the lobby sends none; `parseAutoText` and
+  production server can never turn autos off by mistake. False means: on an ALPHA build Solo setup
+  keeps the Autonomous tab over `AUTOS_UNAVAILABLE` ("Autonomous isn’t included in this build.")
+  and never loads the panel; `GameView` seats no auto; the lobby sends none; `parseAutoText` and
   `loadZenithAuto` throw `AutoLoadError` with that sentence, which is what a server without Zenith
   answers a `zenithAuto` with.
+- ⚠️ **A BUILD THAT IS NOT ALPHA NEVER MENTIONS AUTONOMOUS, AND ONE HELPER DECIDES.** The sentence above is
+  for an alpha developer whose packages are missing. Production, where the feature is not released,
+  must show nothing: no heading, no sentence, no gap. `autosMentioned()` (`available.ts`: `ZENITH_AVAILABLE`
+  or channel `alpha`) is asked by every screen that names autos: the Setup popup (the tab), the room
+  roster's AUTO chip, and the privacy inventory's auto-library row (`YourData.tsx`, count included). A new
+  screen that names autos asks it too; the day autos ship to production only that line changes.
+  `stablecheck.cjs` holds it in a real window. Known and left to the owner: `contributors.ts` credits a
+  contributor for "Autonomous in multiplayer".
 - ⚠️ **A DEPLOY NEVER SHIPS THE STAND-INS.** `zenithRequired()` is true under Vercel or
   `ZENITH_REQUIRED=1` (`ZENITH_REQUIRED=0` overrides; plain `CI` does not count, so a contributor's
   own CI builds), and `vite.config.ts` then throws before building if a package does not resolve.
@@ -352,18 +453,49 @@ push, or every build that fetches will refuse them (which is the point).
 3. `rm -rf node_modules && npm ci`, then `npm run build`, `server:check`, `npm run test:bb -- --lane
    AUTO`, `npm test`, `bundleaudit`, `docaudit`. Then the branch builds anywhere.
 
+## The physics package (`packages/biobuzz-physics/`)
+
+BIOBUZZ's physics built as a package, so Zenith (or another app) can run an auto itself. Its README is
+the API. The app and the server never import it.
+
+- **NO SECOND COPY.** It bundles the live `src/` and steps `createHeadlessRun` (`headless.ts`), the loop
+  `runAutoHeadless` is. Fix physics in `src/`, never in the package.
+- **THE RECORDER ONLY READS.** `record.ts` and `contacts.ts` look at the world after each tick. A field
+  they need is read there or added to the sim for everyone.
+- `npm run physics:test` compares the packed tarball with a longhand DSIM run, every tick bit for bit, in
+  2D and 3D, on standard and imported robots. Run it after changing `src/auto/`, the BIOBUZZ sim's state
+  fields or the package. `npm run physics:check` typechecks it (`npm run build` does not).
+- ⚠️ **AN AUTO IS NOT BIT-IDENTICAL ACROSS JS ENGINES, HERE OR IN DSIM.** Zenith's follower calls bare
+  `Math.sin`/`atan2`/…, which Node 22 and Chromium 159 round differently, and the runs part at about
+  tick 25. The sim is not the cause: with those functions rounded alike the two agree to the bit
+  (`npm run physics:browser`). Replays are unaffected, because they record commands.
+- 3D contacts count within 0.1 in: pressed shapes rest up to 0.08 in apart by the solver's own distance,
+  and near misses start at about 0.16.
+
 ## Going to `main`
 
-Autos are on `alpha` only. They go live on `main` the day Zenith publishes the release that carries
-host mode and `createLiveRun` (Zenith's own rule: its CLAUDE.md, "Releases"; the release notes' step
-12), and not before, because production DSIM opens the PUBLIC Zenith (`ZENITH_URL`'s default,
-`libraries.horizon36596.org/zenith/app/`), which has no host mode until then. On that day:
+Autos are on `alpha` only, **and the build enforces it** (`vite.config.ts`): `__DSIM_ZENITH__` is
+`ZENITH_MISSING.length === 0 && channel === 'alpha'`, the channel read from `VITE_APP_CHANNEL` exactly
+as `appChannel()` reads it (`zenithBuildChannel`, default `stable`; `loadEnv`, so a real process
+variable such as Vercel's beats a `.env` file). A production build therefore has the Zenith packages
+installed (the Vercel and Fly builds still require them, so Production needs the vendor variables
+until step 1 below) but `ZENITH_AVAILABLE` is false: no Autonomous panel, no auto seated, none sent
+in a lobby. A dev server or local build that wants autos sets `VITE_APP_CHANNEL=alpha` (also for
+`scripts/zenith-e2e.mjs`'s dev server). The server keeps `zenithAutos: true` and fails open
+(`available.ts`), which is harmless: a production client never sends `zenithAuto`. The reason is that
+production DSIM opens the PUBLIC Zenith (`ZENITH_URL`'s default,
+`libraries.horizon36596.org/zenith/app/`), which has no host mode until a release carries it. Do NOT
+move the gate into `available.ts`: the ZENITH lane asserts `ZENITH_AVAILABLE` equals "the packages
+resolve" on the stable channel. ⚠️ **The day a Zenith release carries host mode and `createLiveRun`**
+(Zenith's own rule: its CLAUDE.md, "Releases"; the release notes' step 12), take the channel gate
+out of `vite.config.ts` together with the npm switch below, and not before. On that day:
 
 1. Do "THE DAY A RELEASE CARRIES THEM" above on `alpha` (npm versions instead of vendored files), so
    neither Vercel production nor the production Fly image needs the vendor token.
 2. `HOST_BUILD` must be at least the released Zenith's DSIM `minBuild`.
 3. Production Vercel must NOT set `VITE_ZENITH_URL` (the default is the public app); alpha's Preview
-   keeps pointing at the gated beta.
+   keeps pointing at the gated beta. It must not set `VITE_APP_CHANNEL` either (that is what keeps
+   the importer closed too).
 4. It is a SERVER change (custom rooms run the seat), so production needs `./scripts/fly-deploy.sh`
    from a `main` worktree, on the owner's word.
 5. Check on production: New in Zenith opens the public Zenith with "Editing for DSIM", Save to DSIM

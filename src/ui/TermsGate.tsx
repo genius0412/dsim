@@ -152,8 +152,8 @@ export function TermsGate({
       </div>
       <p className="ds-hint">
         {updated
-          ? `The Terms of Use and Privacy Policy were updated on ${LEGAL_UPDATED}. Accept the new version to carry on using your account.`
-          : 'Accepting these is part of having an account.'}
+          ? `The Terms of Use and Privacy Policy changed on ${LEGAL_UPDATED}. Accept the new version to keep using your account.`
+          : 'You need to accept these to use an account.'}
       </p>
       <p className="ds-hint">
         <TermsAgreement />

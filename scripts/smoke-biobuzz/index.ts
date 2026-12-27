@@ -11,14 +11,20 @@ import { predictChecks, predictPerfChecks } from './predict';
 import { aiChecks, aiPerfChecks } from './ai';
 import { aiPlayChecks } from './aiplay';
 import { sponsorChecks } from './sponsor';
-import { renderChecks } from './render';
+import { renderChecks, robotClearanceChecks, robotOverlapChecks } from './render';
 import { tutorialChecks } from './tutorial';
+import { winterChecks } from './winterDecor';
 import { net3dChecks } from './net3d';
 import { autoChecks } from './autos';
 import { autoUiChecks } from './autosUi';
 import { goldenChecks } from './golden';
 import { importedChecks, importedPerfChecks } from './imported';
+import { bodyHeightChecks } from './bodyHeight';
+import { fitChecks } from './fit';
+import { foldChecks } from './fold';
 import { fixedChecks } from './fixed';
+import { sandboxChecks } from './sandbox';
+import { intakeChecks } from './intake';
 import { rejectChecks } from './reject';
 import { controlChecks } from './control';
 import { menuStageChecks } from './menuStage';
@@ -103,6 +109,11 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   { name: 'SPONSOR', fn: sponsorChecks },
   // the 3D scene chunk's import-boundary rules (Day 1 lane B) — pure source checks, no DOM
   { name: 'RENDER', fn: renderChecks },
+  // RENDER's two heaviest parts, lanes of their own so they run on other cores (2026-12-26)
+  { name: 'OVERLAP', fn: robotOverlapChecks },
+  { name: 'CLEARANCE', fn: robotClearanceChecks },
+  // the winter decor round the field (2026-12-26): where it stands, what it costs, that it is off here
+  { name: 'WINTER', fn: winterChecks },
   // the SEAM between the 3D solve and everything that carries it: room physics, the cap gate,
   // the wire codec, and the replay container (Day 2 lane C). See net3d.ts's header for why it
   // is its own lane and not more checks in SERVER.
@@ -126,12 +137,25 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   // the FIXED launcher (2026-10-02): the kit robot's one-wheel launcher at a setpoint — the pins
   // that prove every other launcher is untouched, where it scores from, and that the ROBOT aims
   { name: 'FIXED', fn: fixedChecks },
+  // SANDBOX robots (2026-12-25): spin on the shot, a hood and a turret with their own travel, and
+  // measured numbers over the derived ones (`src/sim/sandbox.ts`)
+  { name: 'SANDBOX', fn: sandboxChecks },
   // the opponent's NECTAR (2026-10-24, SIM_PATCH 10): a POLLEN + NECTAR intake takes it, G408 warns
   // and cards, and REVERSE / auto-reverse / pass-through / the NECTAR bar get rid of it (`nectarReject.ts`)
   { name: 'REJECT', fn: rejectChecks },
   // G407 / G408 per manual TU07 and the Q&A (2026-11-01, SIM_PATCH 13): incidental contact is not
   // called and strategic control is — herding, MOMENTARY, the third five, G204, on top of the robot
   { name: 'CONTROL', fn: controlChecks },
+  // the intake is open at its ends (2026-12-25, SIM_PATCH 16): a strafe or a turn collects, and walls,
+  // robots and older replays meet what they always did
+  { name: 'INTAKE', fn: intakeChecks },
+  // the intake folds and lifts for real in 3D (2026-12-26, SIM_PATCH 20): it waits for room to come down
+  { name: 'FOLD', fn: foldChecks },
+  // a robot's declared height is built (2026-12-25, SIM_PATCH 17): the release, the solids, the limits,
+  // and a replay from before it
+  { name: 'HEIGHT', fn: bodyHeightChecks },
+  // every part on its deck and inside the outline, over every build the builder can make (2026-12-26)
+  { name: 'FIT', fn: fitChecks },
   { name: 'STAGE', fn: menuStageChecks },
   // EVERY ABSOLUTE WALL-CLOCK BUDGET ("this costs <= N ms"), and nothing else. A budget is a claim
   // about what the work costs on an idle machine, so `bbshard.mjs` never packs this lane beside
@@ -243,11 +267,15 @@ const check: Check = (name, ok, detail = '') => {
 function lane(name: string, fn: (c: Check) => void): number {
   console.log(`\n── ${name} ${'─'.repeat(Math.max(0, 60 - name.length))}`);
   const t0 = Date.now();
+  // present only when `bbshard.mjs` preloads `testreads.mjs`: what this lane reads, for --changed
+  const unit = (globalThis as { __dsimUnit?: { begin(id: string): void; end(): void } }).__dsimUnit;
+  unit?.begin(name.toLowerCase());
   try {
     fn(check);
   } catch (e) {
     check(`${name}: the lane ran to completion`, false, e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e));
   }
+  unit?.end();
   return Date.now() - t0;
 }
 

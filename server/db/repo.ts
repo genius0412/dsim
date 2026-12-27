@@ -28,9 +28,10 @@ import {
   type BannerKind,
   type LockdownScope,
 } from '../../src/net/protocol';
-import { scrubSpecNames } from '../moderation';
+import { cleanStoredSpec, firstHandle, scrubSpecNames } from '../moderation';
 import { isImportedSpec } from '../../src/net/imported';
-import { keepImportsFromOlderClient, keepTuneFromOlderClient, keepZeroPowerFromOlderClient, keepsImports, keepsTune, keepsZeroPower } from '../../src/net/settingsKeep';
+import { isSandboxSpec } from '../../src/net/sandbox';
+import { keepImportsFromOlderClient, keepTuneFromOlderClient, keepSandboxFromOlderClient, keepSandboxRangesFromOlderClient, keepZeroPowerFromOlderClient, keepsImports, keepsSandbox, keepsSandboxRanges, keepsTune, keepsZeroPower } from '../../src/net/settingsKeep';
 
 /** every board/period is keyed by game; old callers/rows default to DECODE. */
 type Game = GameId;
@@ -269,7 +270,15 @@ export async function startNewSeason(
   name?: string,
   bumpAct = false,
   game?: Game,
-): Promise<{ season: number; act: number; seasonNo: number }> {
+): Promise<{
+  season: number;
+  act: number;
+  seasonNo: number;
+  /** what the award job paid straight after the roll; absent when it failed */
+  rewards?: { periods: number; grants: number };
+  /** the award job's failure, so the console says nobody was paid yet (the next boot retries it) */
+  rewardsError?: string;
+}> {
   const closing = await currentSeasonNumber(fallback, game);
   const next = closing + 1;
   const cur = await q<{ act: number | null }>(
@@ -299,6 +308,10 @@ export async function startNewSeason(
     return Number(cnt[0]?.n ?? 1);
   });
   clearSeasonsCache();
+  // the act the matchmaker reads ratings under is memoised for 60 s per process (`actFor`): drop
+  // it with the seasons list. THIS machine only; the others expire on their own (the runbook
+  // keeps maintenance up for a minute after a roll).
+  clearActCache();
 
   /**
    * THE CLOSED PERIODS ARE PAID OUT NOW, BY THE SAME JOB THE BOOT BACKFILL RUNS
@@ -317,10 +330,12 @@ export async function startNewSeason(
   try {
     const paid = await runRewardJob({ games: [g(game)], fallback });
     if (paid.grants) console.log(`[rewards] roll paid ${paid.grants} grant(s) over ${paid.periods} period(s)`);
+    return { season: next, act, seasonNo, rewards: { periods: paid.periods, grants: paid.grants } };
   } catch (e) {
     console.error('[rewards] the award job after a season roll failed; the next boot retries it:', e);
+    // reported to the console, which used to say "started" whatever happened here
+    return { season: next, act, seasonNo, rewardsError: e instanceof Error ? e.message : String(e) };
   }
-  return { season: next, act, seasonNo };
 }
 
 /** Delete all replays stamped with a given (archived) game×season. The record/match
@@ -453,12 +468,17 @@ const PROFILE_MEMO_MS = 10 * 60_000;
 export async function ensureProfile(userId: string, handle: string, fresh = false): Promise<void> {
   const at = profileEnsured.get(userId);
   if (!fresh && at !== undefined && Date.now() - at < PROFILE_MEMO_MS) return;
-  const made = await q<{ user_id: string }>(
-    `insert into profiles (user_id, handle) values ($1, $2)
-     on conflict (user_id) do nothing
-     returning user_id`,
-    [userId, handle],
-  );
+  // READ FIRST, because the name is only worth a hosted check when it is about to be stored: the
+  // token's name is whatever was typed at sign-up (`firstHandle`)
+  const there = await q<{ user_id: string }>(`select user_id from profiles where user_id = $1`, [userId]);
+  const made = there.length
+    ? []
+    : await q<{ user_id: string }>(
+        `insert into profiles (user_id, handle) values ($1, $2)
+         on conflict (user_id) do nothing
+         returning user_id`,
+        [userId, await firstHandle(handle)],
+      );
   // a row that did not exist a moment ago may be a DELETED account coming back (0054)
   if (made.length) await restoreTombstone(userId);
   profileEnsured.set(userId, Date.now());
@@ -744,6 +764,29 @@ export async function setUsername(userId: string, username: string): Promise<voi
 }
 
 /**
+ * The alpha's adoption of a production username (`server/usernameAdopt.ts`): ONE statement that
+ * sets `username` only where it is still null for this user id, so it can never overwrite a name
+ * the person chose here. 'taken' = the unique index refused it; the profile stays null and the
+ * person picks one at the gate as before.
+ */
+export async function adoptUsernameIfNull(
+  userId: string,
+  username: string,
+): Promise<'adopted' | 'unchanged' | 'taken'> {
+  try {
+    const rows = await q<{ user_id: string }>(
+      `update profiles set username = $2, updated_at = now()
+        where user_id = $1 and username is null returning user_id`,
+      [userId, username],
+    );
+    return rows.length ? 'adopted' : 'unchanged';
+  } catch (e) {
+    if (e && typeof e === 'object' && (e as { code?: string }).code === '23505') return 'taken';
+    throw e;
+  }
+}
+
+/**
  * TAKE AN ABUSIVE @USERNAME AWAY. Returns the one that was cleared, or null if there was none.
  *
  * ⚠️ CLEARED, NOT REPLACED, and that is the whole design. `user.rename` forces a clean DISPLAY
@@ -804,7 +847,7 @@ export async function saveUserSettings(userId: string, settings: unknown): Promi
  * cannot interleave between them. Returns what was stored. The profile row is ensured by the caller.
  */
 export async function saveSettingsFromClient(userId: string, settings: Record<string, unknown>, caps: unknown): Promise<Record<string, unknown>> {
-  if (keepsImports(caps) && keepsTune(caps) && keepsZeroPower(caps)) {
+  if (keepsImports(caps) && keepsTune(caps) && keepsZeroPower(caps) && keepsSandbox(caps) && keepsSandboxRanges(caps)) {
     await saveUserSettings(userId, settings);
     return settings;
   }
@@ -815,7 +858,11 @@ export async function saveSettingsFromClient(userId: string, settings: Record<st
     // one without coast, every robot's `zeroPower`
     const withImports = keepsImports(caps) ? settings : keepImportsFromOlderClient(stored, settings);
     const withTune = keepsTune(caps) ? withImports : keepTuneFromOlderClient(stored, withImports);
-    const kept = keepsZeroPower(caps) ? withTune : keepZeroPowerFromOlderClient(stored, withTune);
+    const withCoast = keepsZeroPower(caps) ? withTune : keepZeroPowerFromOlderClient(stored, withTune);
+    // ...and one without sandbox robots, the sandbox
+    const withSandbox = keepsSandbox(caps) ? withCoast : keepSandboxFromOlderClient(stored, withCoast);
+    // ...and one with them but not their wide ranges, the numbers it clamped
+    const kept = keepsSandboxRanges(caps) ? withSandbox : keepSandboxRangesFromOlderClient(stored, withSandbox);
     await query(`update profiles set settings = $2, updated_at = now() where user_id = $1`, [userId, JSON.stringify(kept)]);
     return kept;
   });
@@ -2293,7 +2340,7 @@ export async function getReplay(id: string): Promise<Replay | null> {
     mode: 'match',
     seed: Number(r.seed),
     ticks: r.ticks,
-    setups: r.setups,
+    setups: r.setups.map((s) => ({ ...s, spec: cleanStoredSpec(s.spec) })),
     tracks: r.tracks,
   };
 }
@@ -2911,6 +2958,9 @@ export async function submitRecord(r: RecordSubmit): Promise<string> {
   if (isImportedSpec(r.config?.spec) || isImportedSpec(r.config?.partnerSpec)) {
     throw new Error('record refused: an imported robot cannot set a record');
   }
+  if (isSandboxSpec(r.config?.spec) || isSandboxSpec(r.config?.partnerSpec)) {
+    throw new Error('record refused: a sandbox robot cannot set a record');
+  }
   const rows = await q<{ id: string }>(
     `insert into records (user_id, partner_id, mode, drivetrain, score, balance_version, replay_id, config, game, physics,
                           auto_score, teleop_score, run_length)
@@ -3083,7 +3133,19 @@ export async function recordLeaderboard(opts: {
 const FEED_ROWS_MAX = 200_000;
 /** how long a feed answer is reused: a busy hub costs one read per window, not one per visitor */
 const FEED_TTL_MS = 30_000;
-const feedCache = new Map<string, { at: number; val: RecentRecord[] }>();
+/** how many rows one feed answer holds; a request's `limit` is a slice of it */
+const FEED_LIMIT_MAX = 50;
+/** a ceiling on the cache's keys, past which the oldest goes */
+const FEED_KEYS_MAX = 64;
+/**
+ * ONE ANSWER PER BOARD AND WINDOW, SHARED WHILE IT IS BEING READ. The key used to carry the
+ * request's `limit`, so `?limit=1..50` was fifty full replays of one board, each up to 200k rows
+ * sorted on the socket thread; the map was never pruned, and concurrent misses each read the
+ * table. Now the key is game x season x window start, the answer is computed at
+ * `FEED_LIMIT_MAX` and sliced per request, the PROMISE is cached so a miss in flight is joined
+ * rather than repeated, and a failed read is dropped so the next request retries.
+ */
+const feedCache = new Map<string, { at: number; val: Promise<RecentRecord[]> }>();
 
 /**
  * The Records feed: new No.1s and top-3 scores of one game's current season, solo and duo, since
@@ -3102,11 +3164,26 @@ export async function recentRecords(opts: {
   limit?: number;
 }): Promise<RecentRecord[]> {
   const game = g(opts.game);
-  const limit = Math.min(50, Math.max(1, opts.limit ?? 30));
-  const key = `${game}:${opts.balanceVersion}:${opts.since ?? ''}:${limit}`;
+  const limit = Math.min(FEED_LIMIT_MAX, Math.max(1, opts.limit ?? 30));
+  const key = `${game}:${opts.balanceVersion}:${opts.since ?? ''}`;
+  const now = Date.now();
   const hit = feedCache.get(key);
-  if (hit && Date.now() - hit.at < FEED_TTL_MS) return hit.val;
+  if (hit && now - hit.at < FEED_TTL_MS) return (await hit.val).slice(0, limit);
 
+  for (const [k, v] of feedCache) if (now - v.at >= FEED_TTL_MS) feedCache.delete(k);
+  while (feedCache.size >= FEED_KEYS_MAX) feedCache.delete(feedCache.keys().next().value as string);
+  const val = readRecentRecords(game, opts.balanceVersion, opts.since);
+  feedCache.set(key, { at: now, val });
+  val.catch(() => {
+    if (feedCache.get(key)?.val === val) feedCache.delete(key);
+  });
+  return (await val).slice(0, limit);
+}
+
+/** one feed answer, `FEED_LIMIT_MAX` rows; `recentRecords` caches it */
+async function readRecentRecords(game: Game, balanceVersion: number, since: string | null): Promise<RecentRecord[]> {
+  const limit = FEED_LIMIT_MAX;
+  const opts = { balanceVersion, since };
   const phys = await boardPhysics(game, opts.balanceVersion);
   const entries: ((ReturnType<typeof feedFromRows>)[number] & { mode: 'solo' | 'duo' })[] = [];
   for (const mode of ['solo', 'duo'] as const) {
@@ -3116,11 +3193,15 @@ export async function recentRecords(opts: {
       params.push(phys);
       physFilter = `and r.physics = $${params.length}`;
     }
+    // FULL RUNS ONLY, like the board and `isNewWorldRecord`: an auto-only run stores its AUTO
+    // points in `score`, so a 30-point auto run read here as a quiet board's new No.1 while the
+    // board a visitor lands on did not list it and the world-record check did not announce it
     const rows = await q<{ id: string; userId: string; partnerId: string | null; score: number; createdAt: string | Date; replayId: string | null }>(
       `select r.id, r.user_id as "userId", r.partner_id as "partnerId", r.score,
               r.created_at as "createdAt", r.replay_id as "replayId"
          from records r
-        where r.balance_version = $1 and r.mode = $2 and r.game = $3 and r.score is not null ${physFilter}
+        where r.balance_version = $1 and r.mode = $2 and r.game = $3 and r.score is not null
+          and r.run_length = 'full' ${physFilter}
         order by r.created_at asc, r.id asc
         limit ${FEED_ROWS_MAX}`,
       params,
@@ -3164,13 +3245,17 @@ export async function recentRecords(opts: {
       replayId: e.replayId,
     });
   }
-  feedCache.set(key, { at: Date.now(), val: out });
   return out;
 }
 
 /** test seam: forget cached feed answers so the next call reads the table */
 export function resetRecentRecordsCacheForTests(): void {
   feedCache.clear();
+}
+
+/** test seam: how many feed answers are held */
+export function recentRecordsCacheSizeForTests(): number {
+  return feedCache.size;
 }
 
 export async function personalBest(
@@ -3403,10 +3488,17 @@ export interface AdminRecordRow {
   drivetrain: string;
   replayId: string | null;
   createdAt: string;
+  /** a duo run's other driver (null for a solo run or a guest partner); the board entry is the PAIR */
+  partnerId: string | null;
+  partnerHandle: string | null;
 }
 
 /** admin: the moderation view of a leaderboard bucket — same best-per-entry
- * ranking the public board shows, but carrying the record id for deletion. */
+ * ranking the public board shows, but carrying the record id for deletion.
+ * ⚠️ IT MUST READ THE SAME ROWS THE BOARD AND THE AWARDS READ: only full-length runs, and only the
+ * board's physics era, both INSIDE `best` (filtering after it would pick a player's 2D or auto-only
+ * best, drop it, and hide the best that actually ranks). A moderator clears this view before a
+ * season roll pays the same rows out as permanent badges. */
 export async function adminListRecords(opts: {
   mode: 'solo' | 'duo';
   drivetrain?: string;
@@ -3421,18 +3513,27 @@ export async function adminListRecords(opts: {
     params.push(opts.drivetrain);
     dtFilter = `and r.drivetrain = $${params.length}`;
   }
+  let physFilter = '';
+  const phys = await boardPhysics(g(opts.game), opts.balanceVersion);
+  if (phys) {
+    params.push(phys);
+    physFilter = `and r.physics = $${params.length}`;
+  }
   params.push(opts.limit ?? 100);
   return q<AdminRecordRow>(
     `with best as (
        select distinct on (${lo}, ${hi})
-         r.id, r.user_id, r.score, r.drivetrain, r.replay_id, r.created_at
+         r.id, r.user_id, r.partner_id, r.score, r.drivetrain, r.replay_id, r.created_at
        from records r
-       where r.balance_version = $1 and r.mode = $2 and r.game = $3 ${dtFilter}
+       where r.balance_version = $1 and r.mode = $2 and r.game = $3 and r.run_length = 'full' ${dtFilter} ${physFilter}
        order by ${lo}, ${hi}, r.score desc, r.created_at asc
      )
      select b.id as "recordId", b.user_id as "userId", p.handle, b.score,
-            b.drivetrain, b.replay_id as "replayId", b.created_at as "createdAt"
-     from best b join profiles p on p.user_id = b.user_id
+            b.drivetrain, b.replay_id as "replayId", b.created_at as "createdAt",
+            b.partner_id as "partnerId", pp.handle as "partnerHandle"
+     from best b
+       join profiles p on p.user_id = b.user_id
+       left join profiles pp on pp.user_id = b.partner_id
      order by b.score desc, b.created_at asc
      limit $${params.length}`,
     params,
@@ -3613,6 +3714,18 @@ export async function deleteAccount(userId: string): Promise<boolean> {
     /* COMPETITION ENTRIES KEEP THEIR ROW, NOT THEIR NAME (0059). An entry's `user_id` is SET NULL
        by the cascade so a played schedule keeps both sides of every match, but the name is the
        person's own handle or team name, and the account is gone. The private note goes too. */
+    /* A MATCH'S `call_note` NAMES WHO DID NOT CONNECT ("@x did not connect", 0059) and is shown to
+       the referee. Cleared on every match the account was in, as captain OR partner, while the
+       entries still point at it: after the delete below the cascade has nulled that link. */
+    await query(
+      `update competition_matches set call_note = null
+        where call_note is not null
+          and id in (select s.match_id
+                       from competition_match_slots s
+                       join competition_entries e on e.id = s.entry_id
+                      where e.user_id = $1 or e.partner_id = $1)`,
+      [userId],
+    );
     await query(
       `update competition_entries set name = 'Deleted account', note = null where user_id = $1`,
       [userId],
@@ -5168,7 +5281,7 @@ export async function listScoreCorrections(matchId: string): Promise<MatchScoreC
     red_after: number; blue_after: number; note: string | null; at: string;
   }>(
     `select id::text as id, admin_id, red_before, blue_before, red_after, blue_after, note, at
-       from match_score_corrections where match_id = $1::uuid order by at desc`,
+       from match_score_corrections where match_id = $1::uuid order by at desc, id desc`,
     [matchId],
   );
   return rows.map((r) => ({
@@ -7727,6 +7840,16 @@ export async function blockUser(callerId: string, targetId: string): Promise<boo
     );
     return true;
   });
+}
+
+/** is there a block between these two accounts, in either direction? */
+export async function blockedEitherWay(a: string, b: string): Promise<boolean> {
+  const rows = await q(
+    `select 1 from friend_blocks
+      where (blocker_id = $1 and blocked_id = $2) or (blocker_id = $2 and blocked_id = $1) limit 1`,
+    [a, b],
+  );
+  return rows.length > 0;
 }
 
 export async function unblockUser(callerId: string, targetId: string): Promise<boolean> {

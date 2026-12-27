@@ -15,9 +15,12 @@ import { APP_NAME } from '../seasons';
 export function ShareButton({
   username,
   label = 'Share',
+  phone = false,
 }: {
   username: string | null | undefined;
   label?: string;
+  /** the button at the end of a phone page's top row */
+  phone?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -51,12 +54,13 @@ export function ShareButton({
   };
 
   return (
-    <button className="ds-btn ghost ds-share" onClick={onClick}>
+    <button className={phone ? 'ds-btn ph-key ds-share' : 'ds-btn ghost small ds-share'} onClick={onClick}>
       <span className={copied ? 'off' : undefined} aria-hidden={copied}>
-        {label} <span aria-hidden="true">↗</span>
+        {label}
+        {!phone && <> <span aria-hidden="true">↗</span></>}
       </span>
       <span className={copied ? undefined : 'off'} aria-hidden="true">
-        Link copied ✓
+        {phone ? 'Copied' : 'Link copied ✓'}
       </span>
       <span className="ds-sr" aria-live="polite">
         {copied ? 'Link copied' : ''}

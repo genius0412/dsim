@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import type { ImportedRobot, Vec2 } from '../../types';
 import { transformParts, triangleCount, type MeshPart } from '../geometry';
-import { MAX_MESH_BYTES, ROBOT_TO_STORED_MESH, STORED_MESH_TO_ROBOT, readStoredMotion, type MotionPart, type StoredMotion } from '../types';
+import { MAX_MESH_BYTES, ROBOT_TO_STORED_MESH, STORED_MESH_TO_ROBOT, readStoredHood, readStoredMotion, type MeasuredHood, type MotionPart, type StoredHood, type StoredMotion } from '../types';
 import { storedSceneOf, toRobotLocal } from './bakeScene';
 import { creaseParts } from './meshGroup';
 import { partsFromObject } from './parse';
@@ -26,7 +26,9 @@ type V3 = [number, number, number];
 export interface StoredScene {
   rest: MeshPart[];
   moving: {
-    info: StoredMotion;
+    /** what it does; null for a hood (`hood`), which carries `StoredHood` instead */
+    info: StoredMotion | null;
+    hood?: StoredHood;
     /** a point on the axis, stored frame (metres) */
     pivot: V3;
     /** the moving part this one rides on, by index into `moving`, or -1 */
@@ -42,10 +44,13 @@ export interface StoredScene {
  */
 export function readStoredScene(root: THREE.Object3D): StoredScene {
   root.updateMatrixWorld(true);
-  const nodes: { o: THREE.Object3D; info: StoredMotion }[] = [];
+  const nodes: { o: THREE.Object3D; info: StoredMotion | null; hood?: StoredHood }[] = [];
   root.traverse((o) => {
-    const info = readStoredMotion((o.userData as { dsim?: unknown } | undefined)?.dsim);
+    const data = o.userData as { dsim?: unknown; dsimHood?: unknown } | undefined;
+    const info = readStoredMotion(data?.dsim);
+    const hood = info ? null : readStoredHood(data?.dsimHood);
     if (info) nodes.push({ o, info });
+    else if (hood) nodes.push({ o, info: null, hood });
   });
   const at = new Map(nodes.map((n, i) => [n.o, i]));
   const owner = (o: THREE.Object3D): number => {
@@ -60,7 +65,7 @@ export function readStoredScene(root: THREE.Object3D): StoredScene {
     rest: [],
     moving: nodes.map((n) => {
       n.o.getWorldPosition(v);
-      return { info: n.info, pivot: [v.x, v.y, v.z] as V3, parent: owner(n.o), parts: [] as MeshPart[] };
+      return { info: n.info, ...(n.hood ? { hood: n.hood } : {}), pivot: [v.x, v.y, v.z] as V3, parent: owner(n.o), parts: [] as MeshPart[] };
     }),
   };
   root.traverse((o) => {
@@ -110,6 +115,8 @@ export interface BakeModelInput {
   descriptor: ImportedRobot;
   /** the moving parts as measured (MODEL frame, starting pose) */
   motion: MotionPart[];
+  /** the hood that tilts with the shot, as measured */
+  hood?: MeasuredHood;
 }
 
 /**
@@ -119,7 +126,7 @@ export interface BakeModelInput {
  */
 export async function bakeModelHere(input: BakeModelInput): Promise<{ glb: ArrayBuffer; pictures: MeshPart[]; refits: number }> {
   const creased = creaseParts(toRobotLocal(input.modelParts, input.origin));
-  const { glb, scene, refits } = await bakeSceneHere(storedSceneOf(creased, input.motion, input.origin, input.descriptor));
+  const { glb, scene, refits } = await bakeSceneHere(storedSceneOf(creased, input.motion, input.origin, input.descriptor, input.hood));
   return { glb, pictures: transformParts(sceneParts(scene), STORED_MESH_TO_ROBOT), refits };
 }
 

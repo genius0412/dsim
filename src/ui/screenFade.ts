@@ -6,7 +6,7 @@
  * `index.html`.
  */
 
-const reduced = (): boolean =>
+export const reducedMotion = (): boolean =>
   typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** `--ds-dur-screen` in ms, off the stylesheet, so the token is the one place it is set */
@@ -19,7 +19,7 @@ export function screenFadeMs(): number {
 
 /** fade a screen's content in (a new route inside the same `<main>`) */
 export function fadeIn(el: HTMLElement | null): void {
-  if (!el || reduced() || typeof el.animate !== 'function') return;
+  if (!el || reducedMotion() || typeof el.animate !== 'function') return;
   el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: screenFadeMs(), easing: 'ease-out' });
 }
 
@@ -107,7 +107,7 @@ export function dismissBoot(): void {
     leaveWaiters.splice(0).forEach((f) => f());
     // the page under it takes the pointer at once: it is mounted, and two frames from painted
     el.style.pointerEvents = 'none';
-    const ms = reduced() ? 0 : screenFadeMs();
+    const ms = reducedMotion() ? 0 : screenFadeMs();
     // two frames: the first one commits the new screen, the second has painted it
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {

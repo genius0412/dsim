@@ -23,13 +23,15 @@ export function Marquee({ text }: { text: string }) {
     const c = clip.current;
     const t = copy.current;
     if (!c || !t) return;
-    // ⚠️ `getBoundingClientRect`, NOT `scrollWidth`. `.ds-marquee-text` is an INLINE element
+    // ⚠️ `offsetWidth`, NOT `scrollWidth`. `.ds-marquee-text` is an INLINE element
     // (it has to stay inline for the `text-overflow: ellipsis` fallback to apply to it), and
     // `scrollWidth` on a non-replaced inline box is 0 — so the comparison was false for every
-    // name, however long, and the marquee never once fired. The rect is the text's real
-    // layout width; the parent's `overflow: hidden` clips at PAINT and does not shrink it.
+    // name, however long, and the marquee never once fired. `offsetWidth` is the text's real
+    // layout width; the parent's `overflow: hidden` clips at PAINT and does not shrink it. Not
+    // the bounding rect either: on the results screen the line leans, and the box around a
+    // leaning line is wider than the line.
     // 1px of slack: sub-pixel metrics otherwise scroll a name that visually fits.
-    const measure = () => setOver(t.getBoundingClientRect().width > c.clientWidth + 1);
+    const measure = () => setOver(t.offsetWidth > c.clientWidth + 1);
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(c);

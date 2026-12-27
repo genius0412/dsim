@@ -56,6 +56,7 @@ import type { Alliance, RobotSpec, StartPose } from '../types';
 import { datan2, dcos } from '../math';
 import type { GameAutoAdapter, ZenithAutoSetup } from './types';
 import { AUTOS_UNAVAILABLE, ZENITH_AVAILABLE } from './available';
+import { verdictFromFindings, verdictFromLoadError, type AutoVerdict } from './verdict';
 
 /** An auto that could not be loaded, with a sentence a player can act on. */
 export class AutoLoadError extends Error {}
@@ -87,6 +88,56 @@ export interface LoadedAuto {
 
 /** a leg shorter than this is a turn in place or a nudge: it keeps the heading it was written with */
 const TANK_MIN_LEG_IN = 2;
+
+/**
+ * THE MOST PATH ONE AUTO MAY ASK THE PLANNER FOR, in inches: about seventy field lengths, several
+ * times what a robot can drive in AUTO, and 0.1 s to plan.
+ *
+ * Zenith's schema takes any number for a coordinate and its planner samples every 2 in of path
+ * with no cap of its own. A 70-byte file with one pose 100,000 in away planned for 0.8 s, two
+ * million inches for 23 s, and `1e999` (which JSON reads as Infinity) never returns. The plan runs
+ * on whichever thread loads the file: a player's tab, or the room's thread on the server, which
+ * loads it at match start for every room sharing that thread (`Room.startMatch`).
+ */
+export const AUTO_PATH_MAX_IN = 10_000;
+
+/** an auto that names waypoints, loaded with no waypoints file */
+const WAYPOINTS_MISSING = 'Needs its waypoints.json. Pick both files.';
+
+/** the part of Zenith's resolved step tree this reads: each path leg's control polygon */
+interface ResolvedLegs {
+  segments?: readonly { pointsIn: readonly { xIn: number; yIn: number }[] }[];
+  children?: readonly ResolvedLegs[];
+}
+
+/**
+ * Refuse a routine whose paths are longer than `AUTO_PATH_MAX_IN`, BEFORE it is planned. Measured
+ * on the control polygon (start, control points, end), which is never shorter than the curve, off
+ * `resolve`'s tree, where every `"current"` and waypoint is already a pose. A coordinate that is
+ * not finite makes the sum not finite, and is refused by the same comparison.
+ */
+function refuseLongPaths(steps: readonly ResolvedLegs[]): void {
+  let total = 0;
+  const walk = (list: readonly ResolvedLegs[]): void => {
+    for (const s of list) {
+      for (const seg of s.segments ?? []) {
+        for (let i = 1; i < seg.pointsIn.length; i++) {
+          const a = seg.pointsIn[i - 1];
+          const b = seg.pointsIn[i];
+          total += Math.sqrt((b.xIn - a.xIn) ** 2 + (b.yIn - a.yIn) ** 2);
+        }
+      }
+      if (s.children) walk(s.children);
+    }
+  };
+  walk(steps);
+  if (total <= AUTO_PATH_MAX_IN) return;
+  throw new AutoLoadError(
+    Number.isFinite(total)
+      ? `Paths total ${Math.round(total).toLocaleString('en-US')} in. The limit is ${AUTO_PATH_MAX_IN.toLocaleString('en-US')} in.`
+      : 'A pose is far off the field.',
+  );
+}
 
 /**
  * THE RUNNING ROUTINE FOR A ROBOT THAT CANNOT STRAFE: every path leg long enough to have a
@@ -166,10 +217,8 @@ function refuseNewer(json: unknown, kind: 'auto' | 'waypoints'): void {
   const v = (json as { formatVersion?: unknown }).formatVersion;
   const max = FORMAT_VERSIONS[kind];
   if (typeof v !== 'number' || !Number.isInteger(v) || v <= max) return;
-  const what = kind === 'auto' ? 'This auto was' : 'This waypoints file was';
-  throw new AutoLoadError(
-    `${what} saved by a newer Zenith (file format ${v}), and this DSIM reads up to format ${max}. Reload DSIM; if it still says this, DSIM needs an update.`,
-  );
+  const what = kind === 'auto' ? 'Auto' : 'Waypoints file';
+  throw new AutoLoadError(`${what} saved by a newer Zenith (format ${v}). DSIM reads up to format ${max}.`);
 }
 
 /** Every `{ref}` replaced by its waypoint, in the file's own alliance frame. */
@@ -178,7 +227,7 @@ function inlineRefs(auto: Auto, waypoints: Waypoints | null, field: Field): Auto
   const flip = auto.alliance !== field.frame.canonicalAlliance && mode !== 'none';
   const lookup = (ref: string): Pose => {
     const w = waypoints?.waypoints[ref];
-    if (!w) throw new AutoLoadError(`The auto names the waypoint "${ref}", and no waypoints file defines it.`);
+    if (!w) throw new AutoLoadError(waypoints ? `Waypoint "${ref}" isn’t in waypoints.json.` : WAYPOINTS_MISSING);
     const pose: Pose = { xIn: w.xIn, yIn: w.yIn, headingRad: w.headingRad };
     return flip ? mirrorPose(pose, mode) : pose;
   };
@@ -237,7 +286,10 @@ export function parseAutoText(text: string): Auto {
   try {
     const json = parseJson(text, 'auto file');
     refuseNewer(json, 'auto');
-    return loadAuto(json);
+    const auto = loadAuto(json);
+    // the poses written in the file itself; `loadZenithAuto` asks again with the waypoints in
+    refuseLongPaths(resolve(auto).steps);
+    return auto;
   } catch (e) {
     if (e instanceof AutoLoadError) throw e;
     throw new AutoLoadError(sentence('This is not a Zenith auto file: ', describe(e)));
@@ -292,6 +344,8 @@ export function loadZenithAuto(
   // after did.
   let inFile = written;
   let fileResolved = resolve(inFile);
+  // with every waypoint inlined; the mirror and a tank's re-heading keep each leg's length
+  refuseLongPaths(fileResolved.steps);
   let filePlan = planAuto(fileResolved, robot, field);
   let reheaded: string[] = [];
   if (adapter.holonomic?.(spec) === false) {
@@ -323,4 +377,17 @@ export function loadZenithAuto(
   const cannot = adapter.notOnRobot?.(spec) ?? {};
   const notOnRobot = used.commands.filter((n) => Object.hasOwn(cannot, n)).map((name) => ({ name, why: cannot[name] }));
   return { written, running, mirrored, robot, field, plan: thePlan, estimate: est, findings, unsupported, reheaded, notOnRobot };
+}
+
+/**
+ * CAN THIS AUTO PLAY for a robot built as `spec` on `alliance`? (`verdict.ts`.) Loads the auto, so it
+ * is the lazy chunk's: the panel and the picker read it through the facade. A load that throws is a
+ * verdict, not an exception.
+ */
+export function autoVerdictOf(setup: ZenithAutoSetup, alliance: Alliance, spec: RobotSpec, adapter: GameAutoAdapter): AutoVerdict {
+  try {
+    return verdictFromFindings(loadZenithAuto(setup, alliance, spec, adapter).findings);
+  } catch (e) {
+    return verdictFromLoadError(e instanceof AutoLoadError ? e.message : String(e));
+  }
 }

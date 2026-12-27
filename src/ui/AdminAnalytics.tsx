@@ -1,8 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { gameServerHttpUrl } from '../net/env';
 import { getAuthToken } from '../lib/authClient';
-import { GAME_IDS } from '../games/types';
-import { SEASONS } from '../seasons';
+import { SEASONS, SEASON_ORDER } from '../seasons';
 import { SPONSOR, SPONSOR_PLACEMENTS } from '../sponsor';
 import { adminFail } from './adminCopy';
 // The console's own CSV writer, with the BOM and the quoting every other export here uses.
@@ -618,7 +617,7 @@ function Toolbar(props: {
         <span className="ds-sr">Game</span>
         <select className="ds-select" value={props.game} onChange={(e) => props.setGame(e.target.value)}>
           <option value="*">All games</option>
-          {GAME_IDS.map((g) => (
+          {SEASON_ORDER.map((g) => (
             <option key={g} value={g}>
               {SEASONS.find((s) => s.key === g)?.name ?? g}
             </option>

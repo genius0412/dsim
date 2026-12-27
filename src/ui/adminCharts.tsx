@@ -348,7 +348,7 @@ export function BarList({
             <span className="an-bar-num">{fmt(r.views)}</span>
           </>
         );
-        const title = `${text} — ${fmtExact(r.views)} views, ${fmtExact(r.visitors)} visitors${total ? ` (${fmtPct(share)})` : ''}`;
+        const title = `${text}: ${fmtExact(r.views)} views, ${fmtExact(r.visitors)} visitors${total ? ` (${fmtPct(share)})` : ''}`;
         return (
           <li key={r.val} className={`an-bar${active === r.val ? ' on' : ''}`}>
             {onPick ? (

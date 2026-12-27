@@ -60,6 +60,30 @@ entered; capacity, the qualification settings and the ranking-point scheme (`set
 `qualification`; a custom scheme's points and tiebreakers at `selection`; the playoff settings at
 `playoffs`. The editor merges `rp` one level deep, so a partial edit keeps the stored scheme.
 
+⚠️ **A SCHEDULE THE COMPETITION CANNOT HOLD IS REFUSED, NOT CUT** (2026-11-18). Every read of a
+competition's matches is capped (`MATCH_READ_MAX`, 2,000), and it used to stop there without
+saying so: a round robin of 64 entries is 2,016 matches, so its last matches were never played, and
+past that the playoff matches fell off the read (qualifications sort first) and each series' next
+match was inserted again on every pass. A draw is refused over `QUAL_MATCHES_MAX` (1,600,
+`src/competition/schedule.ts`) with both numbers in the sentence: `drawQuals` counts a round robin
+before drawing it (`roundRobinMatches`), and `drawSwiss` counts the rounds so far. Balanced and
+Swiss never reach it (256 entries, 12 matches each is 1,536); a round robin fits 57 entries over one
+cycle, 40 over two, 33 over three. The read now fails loudly past its cap instead of returning part.
+⚠️ **THE ENTRY READ IS CAPPED TOO, WITH WITHDRAWN ROWS LAST** (`listEntries`, `ENTRY_READ_MAX` 1,000).
+Ordered by registration alone, what fell off past the cap was the people registering now, and the
+capacity and "already entered" checks stopped seeing them. Entries that count are bounded (the
+capacity, and the waitlist at the capacity again); withdrawn rows are not, one per account that ever
+entered. A returning captain's old row is asked for directly (`withdrawnEntryOf`).
+
+⚠️ **ENTERING IS NOT A LOOP** (`registerRoute`, 2026-11-18). A captain's withdraw of a pending duo
+deletes the entry, so register and withdraw in a loop sent the named partner a new invitation, a
+pop-up, every time, without limit. One account enters one competition at most 3 times in 10 minutes
+(`REGISTER_MAX`, counted off the log's own `entry.register` lines, so it holds across machines), and
+the same partner is TOLD once in that window (`invitedRecently`, read off their inbox): a later
+register still makes the entry, which their first invitation opens. A partner with a block on the
+captain in either direction (`friend_blocks`) cannot be named, in the sentence a suspension gets, as
+a friend request does not say which it was.
+
 **Starting qualifications needs a schedule drawn for exactly the entries that will play**
 (registered, and checked in when check-in is required); an entry list that changed after the draw
 is refused with "draw it again". Entries left out at the start become `withdrawn`.
@@ -76,6 +100,14 @@ is refused with "draw it again". Entries left out at the start become `withdrawn
   shape too, so a gone call is REFUSED (`match_gone`) rather than opened as an empty custom room.
   A failure AFTER the claim gives it back (`unclaimRoom`): the join path retries a read that
   throws, and a retry that found its own claim would refuse the match as over.
+- ⚠️ **ONLY THE ROSTER TAKES A SEAT** (`joinRoom`, `server/index.ts`, 2026-11-18). The code is on the
+  public competition page and nothing asked who was joining. The room starts only when the sockets
+  connected equal the roster, so one stranger's seat cancelled the match at the deadline, and
+  `competitionCallFailed` then forfeited an alliance or wrote a no-show against a driver kept out
+  of a full room. A join that is signed out, or signed in and not one of the match's drivers, is
+  refused once the token is read. A stranger's join can still be the one that claims the call; the
+  room is not abandonable, so it stays for its drivers. Watching is unchanged.
+  `scripts/compe2e.ts` sends both strangers in first and leaves them connected.
 - ⚠️ **THE ROOM HOLDS ITS SEATS WHILE IT WAITS** (`Room.detach`, phase `connecting`), clean close or
   not. A staged room used to drop a seat that closed before the strategy window, and with the last
   seat the ROOM — so a driver who reloaded the join screen, or went back to the competition page,
@@ -123,6 +155,11 @@ only, and only while a competition is running**: one read at boot, then any API 
 touches a running competition wakes it, and the first pass that finds nothing running sends it back
 to sleep. This is the IDLE MEANS SILENT rule (`server/index.ts`): Neon bills the hours it is
 awake. Every call and result write is conditional, so a second runner could only waste queries.
+It relies on HTTP reaching the matchmaker region through the primary router
+(`router/primaryRouter.mjs` answers every request with a `fly-replay` to that region): a request that
+touches a running competition is what wakes the runner. If the router is ever removed, add a
+`fly-replay` to the matchmaker's region for `/api/competitions*`, or a satellite would take those
+requests and the runner would stay asleep (merge audit, 2026-11-26).
 
 Auto-calling calls the earliest scheduled matches whose drivers are free and rested, up to
 `maxConcurrent`, looking a little past the head of the queue (`2 × maxConcurrent`) so one busy
@@ -187,8 +224,22 @@ changed. Refresh."; a reset and a void each start a new attempt, so a ruling fro
 lands on a result entered after it), writes a log line, and tells the drivers whose ranking points changed
 (`competition.rp`) or who were carded (`competition.card`). **A finished or cancelled
 competition's results are final** (`matchRoute` refuses everything but a note): its placements
-were written once from them. The waitlist is capped at the capacity, and nobody comes off it once
+were written once from them. ⚠️ **THE STAFF ENTRY ACTIONS FOLLOW STATE TOO** (`entryActionRefusal`,
+`server/competitions.ts`, merge audit 2026-11-26): a `completed` or `cancelled` competition takes no
+`disqualify`, `remove` or `reinstate` (409, "its entries are final": a removal there would also notify
+a player about an event that is over), and `reinstate` works only on a `disqualified` or `withdrawn`
+entry (on a registered one it only wrote a log line, and on a waitlisted or pending one it let an entry
+past the capacity, or a duo past its partner's acceptance, with no check). Note, seed, rename, check-in,
+`promote` and `demote` are corrections a referee may need at any time and are not restricted here
+(`promote` and `demote` check their own state). A qualification draw's seed (the competition's plus
+`Date.now()`) is NOT stored, so a re-draw differs and a draw cannot be reproduced: the matches rows are
+the record (a Swiss round uses the seed plus the round, and can be). The waitlist is capped at the capacity, and nobody comes off it once
 qualifications start (they would hold a place and have no matches).
+
+⚠️ **A NOTE WRITES THE NOTE ALONE** (`setMatchNote`, 2026-11-18). It went through a status write
+handed the status this request read before its other queries, so a result landing in between was
+put back to `called`, and a reset back to `done` with no result. A write that changes one column
+names that column and no other. `npm run dbtest` stages the race at the pool.
 
 **A moderator's misscore correction does not reach a competition match.** `/api/admin/match`
 refuses it with "<label> of <name> is corrected by its referees, from the match desk." and the
@@ -216,7 +267,8 @@ replay rail says the same: the archived row and the competition's result would d
   (a rename's `from`/`to`), and by position against their ids a forfeit's `dq` (`dqEntries`), a
   failed call's `who` (`whoEntries`), the champions (`championEntries`) and a reset's `cards`. A
   failed call's public match note names the alliance only ("Blue did not connect."); its staff-only
-  `call_note` names the drivers until the next call, a reset or a void. Lines written before these ids existed keep
+  `call_note` names the drivers until the next call, a reset, a void or the deletion of an account in the match (`deleteAccount` nulls `call_note` on every match the account was in, as captain or partner, before the
+  entry rename). Lines written before these ids existed keep
   their names. `users` never leaves the server (`detailOf` drops it).
 - A CALLED match is not a notice (it is time-critical): the call bar says it for exactly as long as
   it is true.
@@ -236,6 +288,11 @@ replay rail says the same: the archived row and the competition's result would d
   the tables. The rankings table (`.ds-comp-rank`) has a width floor and folds the bonus columns
   into a sub-line on phones. The match desk's ranking form sends only what changed, keyed on the
   match's attempt.
+- ⚠️ **A COUNTDOWN'S SERVER CLOCK SKEW IS MEASURED ONCE PER FETCHED PAYLOAD** (`CompDetail`,
+  `CompMatchPlay`: `skew` is a `useMemo` on the data, merge audit 2026-11-26). Re-deriving
+  `data.now - Date.now()` on every render cancels the page's own 1 s clock (`now + skew` becomes the
+  payload's `now` again) and freezes the countdown between polls; the `useMemo` keeps the offset
+  from the payload and lets the clock run.
 - The call bar polls `/api/competitions/me` only while there is something to ask about: once on
   sign-in, every 2 min during registration, every 10 s while a competition is running, every 5 s
   while a match is called; never while hidden or idle.

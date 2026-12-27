@@ -26,6 +26,17 @@
   margin: 0;
 }
 
+/* ...and the page's gap is the ONLY gap between blocks: the shell's own margins (stacked panels, the
+   title, the Back keycap) added to it, 40-56px where every other page has 24 */
+.ds-comp > .ds-panel + .ds-panel,
+.ds-comp > .ds-h1 + * {
+  margin-top: 0;
+}
+.ds-comp > .ds-h1,
+.ds-comp > .ds-back {
+  margin-bottom: 0;
+}
+
 /* the title row: name and status, then the actions, wrapping on a phone */
 .ds-comp-head {
   display: flex;

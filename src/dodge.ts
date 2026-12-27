@@ -14,8 +14,9 @@
  * ACCOUNT STANDING (`src/standing.ts`) and not to the Glicko rating. Taking rating for it
  * says the dodger is a worse driver, which is not what happened, and it corrupts the one
  * number whose entire job is measuring skill. A dodge does not reduce rating at all until a
- * player has ignored a warning and two queue cooldowns — at which point standing itself
- * escalates into rating, which is the last rung of the ladder rather than the first.
+ * player has ignored a warning and three queue cooldowns — the fifth dodge in the window,
+ * the last rung of the ladder rather than the first. Softened 2026-12-06 (owner: ranked
+ * players are scarce): the rating charge moved from the fourth rung to the fifth.
  *
  * WHY THE COST IS CAUSE-BLIND. The obvious design punishes a deliberate leave harder than a
  * genuine disconnect. It cannot be built honestly: from the server, a pulled network cable,

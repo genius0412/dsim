@@ -1,16 +1,18 @@
 import type { Check } from './harness';
-import { cmd, mkWorld, mkWorld3d, mkWorld3dPair, run, run3d, setup } from './harness';
+import { cmd, midDrive, mkWorld, mkWorld3d, mkWorld3dPair, run, run3d, setup } from './harness';
 import { step3d } from '../../src/games/biobuzz/sim3d/step3d';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { engineFor, disposeEngineFor } from '../../src/games/biobuzz/sim3d/engineImpl';
 import { cadFlowerRings, cadStatics } from '../../src/games/biobuzz/sim3d/fieldColliders';
 import { ringTrimesh, flowerTubeOf, flowerAtRetrieval, flowerCageBand, cageVertexR, FLOWER_CAGE_R } from '../../src/games/biobuzz/sim3d/flowerTube';
 import { flowerPlace3d, flowerRetrieve3d } from '../../src/games/biobuzz/sim3d/flower3d';
+import { type IntakeView, flowerPlacedCount, newIntakeMemo, readIntakeDir } from '../../src/games/biobuzz/scene/renderIntakeDir';
+import { capturePollen } from '../../src/games/biobuzz/elements';
 import { bbFootprint, bbMouths, bbPlacePointLocal, bbRampSettled, mouthAxes } from '../../src/games/biobuzz/robot';
-import { retrieveFromFlower, bbFlowerAtIntakeMouth } from '../../src/games/biobuzz/play';
+import { retrieveFromFlower, bbFlowerAtIntakeMouth, placeInFlower } from '../../src/games/biobuzz/play';
 import { BB_INTAKE_KINDS, type BbIntakeKind } from '../../src/games/biobuzz/mechs';
 import { PHYS_ALLOWED_ERROR, PHYS_LENGTH_UNIT, SIM_PATCH } from '../../src/config';
-import { ReplayPlayer, ReplayRecorder } from '../../src/sim/replay';
+import { stampReplayRules, ReplayPlayer, ReplayRecorder } from '../../src/sim/replay';
 import {
   BB3_FLOWER_NECTAR_SORT_D,
   BB3_FLOWER_CAGE_SEGMENTS,
@@ -234,7 +236,7 @@ export function flower3dChecks(check: Check): void {
   {
     const w = mkWorld3d('free', 904);
     w.balls.length = 0;
-    w.simPatch = 0; // what `ReplayPlayer` writes for an unstamped replay
+    stampReplayRules(w, [], 0); // what `ReplayPlayer` writes for an unstamped replay
     const f = BB_FLOWERS[F];
     w.balls.push({
       id: 1, color: 'red', state: { kind: 'ground' }, pos: { x: f.x, y: f.y }, vel: { x: 0, y: 0 },
@@ -400,6 +402,7 @@ export function flower3dChecks(check: Check): void {
     // actually testing passed. The colours and the balls are two mirrors of one multiset
     // (`elements.ts`), so a fixture that clears one has to clear the other.
     rob.hopper.length = 0;
+    delete rob.bbStage; // (and it was up while it was full)
     rob.lastIntakeAt = -99;
     // park the robot's chassis FRAME FACE flush on the foot: `BB_PLACE_REACH` out from the ring
     // centre, the same "chassis face flush" convention `bbFlowerAtIntake`'s own reach numbers are
@@ -428,6 +431,7 @@ export function flower3dChecks(check: Check): void {
     for (let t = 0; t < 300; t++) step3d(w, 1 / 60, new Map());
     const rob = w.robots[0];
     rob.hopper.length = 0;
+    delete rob.bbStage; // (and it was up while it was full)
     rob.lastIntakeAt = -99;
     const f = BB_FLOWERS[F];
     const wantX = f.x + BB_PLACE_REACH + bbFootprint(rob.spec).front;
@@ -492,6 +496,7 @@ export function flower3dChecks(check: Check): void {
     for (let t = 0; t < 300; t++) step3d(w2, 1 / 60, new Map());
     const rob2 = w2.robots[0];
     rob2.hopper.length = 0;
+    delete rob2.bbStage;
     rob2.lastIntakeAt = -99;
     rob2.pos.x = wantX + 20;
     rob2.pos.y = wantY;
@@ -518,6 +523,7 @@ export function flower3dChecks(check: Check): void {
     // actually testing passed. The colours and the balls are two mirrors of one multiset
     // (`elements.ts`), so a fixture that clears one has to clear the other.
     rob.hopper.length = 0;
+    delete rob.bbStage; // (and it was up while it was full)
     rob.lastIntakeAt = -99;
     const f = BB_FLOWERS[F];
     rob.pos.x = f.x + BB_PLACE_REACH + bbFootprint(rob.spec).front;
@@ -540,6 +546,7 @@ export function flower3dChecks(check: Check): void {
     for (let t = 0; t < 300; t++) step3d(w, 1 / 60, new Map());
     const rob = w.robots[0];
     rob.hopper.length = 0;
+    delete rob.bbStage; // (and it was up while it was full)
     rob.lastIntakeAt = -99;
     const f = BB_FLOWERS[F];
     rob.pos.x = f.x + BB_PLACE_REACH + bbFootprint(rob.spec).front;
@@ -571,6 +578,7 @@ export function flower3dChecks(check: Check): void {
     for (let t = 0; t < 300; t++) step3d(w, 1 / 60, new Map());
     const rob = w.robots[0];
     rob.hopper.length = 0;
+    delete rob.bbStage; // (and it was up while it was full)
     rob.lastIntakeAt = -99;
     const f = BB_FLOWERS[F];
     rob.pos = { x: f.x + bbFootprint(rob.spec).front + 20, y: f.y };
@@ -655,6 +663,7 @@ export function flower3dChecks(check: Check): void {
         const r3 = w3.robots[0];
         r3.autoIntake = false;
         r3.hopper.length = 0;
+        delete r3.bbStage;
         r3.lastIntakeAt = -99;
         if (kind === 'ramp') {
           r3.bbRampOut = true;
@@ -730,6 +739,49 @@ export function flower3dChecks(check: Check): void {
       w.biobuzz!.flowers[F].stack.length === 1,
       `stack ${JSON.stringify(w.biobuzz!.flowers[F].stack)}`,
     );
+  }
+
+  // ---- a placement in the same span as a capture is never drawn as an eject (`scene/renderIntakeDir.ts`) ----
+  // The placement stamps nothing, so with another stamp in the span (a capture, a flower release) the hopper
+  // shrinking reads as an eject unless the rule sees the tube count rise. Driven by the real placement of each backend.
+  for (const d3 of [false, true]) {
+    const w = d3 ? mkWorld3d('free', 951) : mkWorld('free', 951);
+    w.balls.length = 0;
+    const rob = w.robots[0];
+    rob.spec = { ...rob.spec, bbMech: { ...rob.spec.bbMech!, lift: { kind: 'boxtube', mount: 'front' } } };
+    const f = BB_FLOWERS[F];
+    const local = bbPlacePointLocal(rob.spec)!;
+    rob.heading = Math.PI;
+    rob.pos.x = f.x + local.x;
+    rob.pos.y = f.y - local.y;
+    rob.hopper = [];
+    delete rob.bbStage;
+    let id = 1;
+    const hold = (): void => {
+      const b = { id: id++, color: 'yellow', state: { kind: 'held', robot: rob.id, slot: rob.hopper.length }, pos: { x: rob.pos.x, y: rob.pos.y }, vel: { x: 0, y: 0 }, z: 0, vz: 0, r: BB_POLLEN_R } as Artifact;
+      w.balls.push(b);
+      rob.hopper.push('yellow');
+    };
+    hold();
+    hold();
+    const view = (): IntakeView => ({ time: w.time, intakeAt: rob.lastIntakeAt, fireAt: rob.lastFireAt, hopper: rob.hopper.length, placed: flowerPlacedCount(w.balls), sorterBusy: false, sorting: false });
+    const m = newIntakeMemo();
+    readIntakeDir(m, view());
+    w.time += 0.05;
+    // a flower release stamps `lastIntakeAt` with no hopper change; a placement in the same span lowers the hopper
+    rob.lastIntakeAt = w.time;
+    const placed = d3 ? flowerPlace3d(w, w.biobuzz!, rob, false, kindOfIn(w)) : placeInFlower(w, w.biobuzz!, rob, false, kindOfIn(w));
+    check(
+      `reverse draw (${d3 ? '3D' : '2D'}): a Box Tube placement in the span of an intake stamp reads as intake, not an eject`,
+      placed && rob.hopper.length === 1 && flowerPlacedCount(w.balls) === 1 && readIntakeDir(m, view()) === 1,
+      `placed=${placed} hopper=${rob.hopper.length}`,
+    );
+    // and the same shrink with no placement behind it is the eject the rule still catches
+    const m2 = newIntakeMemo();
+    readIntakeDir(m2, { ...view(), hopper: 3 });
+    w.time += 0.05;
+    rob.lastIntakeAt = w.time;
+    check(`reverse draw (${d3 ? '3D' : '2D'}): ...while the same stamp and shrink with no tube change is still an eject`, readIntakeDir(m2, view()) === -1);
   }
 
   // ---- placement: the Box Tube drops at the top ring, and nothing else changes -----------------
@@ -1210,7 +1262,7 @@ function flowerChassisChecks(check: Check): void {
  * height rather than only at the top ring. It is the same `bbFlowerDropSlack` either way.
  */
 function flowerStagedScatterChecks(check: Check): void {
-  const staged = (seed: number): World => createBiobuzzWorld('free', seed, [setup(0, 'blue', REACHING)], undefined, '3d');
+  const staged = (seed: number): World => midDrive('free', createBiobuzzWorld('free', seed, [setup(0, 'blue', REACHING)], undefined, '3d'));
   const cols = (w: World, i: number) => {
     const f = BB_FLOWERS[i];
     return w.balls
@@ -1285,6 +1337,7 @@ function flowerStagedScatterChecks(check: Check): void {
     for (let p = 0; p < 6; p++) {
       park();
       rob.hopper.length = 0;
+      delete rob.bbStage;
       rob.lastIntakeAt = -99;
       const byId = new Map(w.balls.map((b) => [b.id, b] as const));
       const took = flowerRetrieve3d(w, w.biobuzz!, rob, cmd({ intake: true }), true, byId, kindOfIn(w));
@@ -1451,6 +1504,7 @@ function placeRig(seed: number, n: number, nectarFirst: boolean): World {
   rob.pos.x = f.x + local.x;
   rob.pos.y = f.y - local.y;
   rob.hopper = [];
+  delete rob.bbStage;
   for (let k = 0; k < n; k++) {
     const nect = nectarFirst && k === 0;
     rob.hopper.push(nect ? 'blue' : 'yellow');
@@ -1534,6 +1588,7 @@ function placeDrain(w: World, n: number): number {
   for (let p = 0; p < n + 3; p++) {
     park();
     rob.hopper.length = 0;
+    delete rob.bbStage; // (and it was up while it was full)
     rob.lastIntakeAt = -99;
     const byId = new Map(w.balls.map((b) => [b.id, b] as const));
     const took = flowerRetrieve3d(w, w.biobuzz!, rob, cmd({ intake: true }), true, byId, kindOfIn(w));
@@ -1723,6 +1778,7 @@ function flowerScatterChecks(check: Check): void {
       for (let t = 0; t < 200; t++) step3d(w, 1 / 60, new Map());
       const r = w.robots[0];
       r.hopper.length = 0;
+      delete r.bbStage;
       r.lastIntakeAt = -99;
       const f = BB_FLOWERS[i];
       const n = FLOWER_MOUTH[f.wall];
@@ -1810,6 +1866,7 @@ function flowerScatterChecks(check: Check): void {
         for (let t = 0; t < 200; t++) step3d(w, 1 / 60, new Map());
         const r = w.robots[0];
         r.hopper.length = 0;
+        delete r.bbStage;
         r.lastIntakeAt = -99;
         const n = FLOWER_MOUTH[f.wall];
         const foot = bbFootprint(r.spec).front;

@@ -1,18 +1,21 @@
 import type { Replay } from '../sim/replay';
 import type { AwardRow } from '../awards';
 import type { EquippedBadge } from '../badges';
+import { WRAPPED_YEAR, type WrappedData } from '../wrapped';
 import type { RewardGrant } from '../rewards';
 import type { AccessGroup, BannerKind, ListedRoom, LiveRoom, RecentRecord, LockdownScope, SiteBanner, StaffRole } from './protocol';
 import type { ReportedUser, ReportRow } from '../report';
 import type { FiledReport, Notice } from '../notices';
 import type { AssistConfig, GameId, RobotSpec } from '../types';
-import { gameServerHttpUrl, lanActive, lanServerHttpUrl, setLanFromServer } from './env';
+import { appBuild, gameServerHttpUrl, lanActive, lanServerHttpUrl, setLanFromServer } from './env';
 import { tabHosting } from '../lan/hosting';
 // (not in the smoke import graph: this file reads `./env` at load already)
 import { importerEnabled } from '../seasonVisibility';
-import { ROBOT_IMPORT_CAP, replayHasImported } from './imported';
+import { IMPORTS2_CAP, ROBOT_IMPORT_CAP } from './imported';
+import { SANDBOX_CAP } from './sandbox';
+import { replayStaysLocal } from './unranked';
 import { IMPORT_VISUALS_CAP } from './importVisuals';
-import { SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER } from './settingsKeep';
+import { SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX, SETTINGS_KEEPS_SANDBOX_RANGES } from './settingsKeep';
 import { getAuthToken } from '../lib/authClient';
 import { readAccountSettings, sendWithTokenRetry } from './authFetch';
 import { DISCORD_REGION } from './discordActivity';
@@ -532,6 +535,39 @@ export function roomTakesImportVisuals(): Promise<boolean> {
 }
 
 /**
+ * DOES THE SERVER THIS ROOM IS ON ADVERTISE `cap`? The same three answers as
+ * `roomTakesImportedRobots` (a LAN address answers for itself, the cloud's `serverCaps()` otherwise),
+ * and the same safe direction: a failed read is no. A room THIS TAB hosts runs this build's own `Room`,
+ * which has every capability this build knows, so for it the answer is yes (whether the IMPORTER is
+ * open is `roomTakesImportedRobots`'s question, not this one's).
+ */
+export function roomServerHas(cap: string): Promise<boolean> {
+  return tabHosting() ? Promise.resolve(true) : roomServerCaps().then((c) => c.includes(cap));
+}
+
+/** does the server this room is on play SANDBOX robots? An older one would drop the settings and step a
+ *  different robot from the one this client predicts. */
+export const roomTakesSandboxRobots = (): Promise<boolean> => roomServerHas(SANDBOX_CAP);
+
+/**
+ * MAY THE HOST'S "IMPORTED ROBOTS" SETTING BE OFFERED, AND SENT, TO THE SERVER THIS ROOM IS ON? The
+ * server needs `'robotImport'` or `'sandbox2'` (it plays a robot the setting is about) AND `'imports2'` (it knows `RoomSettings.importedRobots`
+ * and `visualDrop`): an older one ignores the patch, and a button that does nothing is worse than none.
+ */
+export function roomTakesImportSettings(): Promise<boolean> {
+  return Promise.all([roomTakesImportedRobots(), roomTakesSandboxRobots(), roomServerHas(IMPORTS2_CAP)]).then(([a, s, b]) => (a || s) && b);
+}
+
+/**
+ * THE DESKTOP APP'S BUNDLED COPY NAMES ITS BUILD (`bundle=`), and only it. The server answers a
+ * bundled copy that does NOT, which can only be one from before the self-updating shell (the July
+ * 2026 v0.1.3 installer), with a notice to reinstall: that copy cannot be changed, and the
+ * presence poll is the one thing it still reads (see `desktopBundleNotice` in server/index.ts).
+ */
+const BUNDLE_QUERY =
+  typeof location !== 'undefined' && location.protocol === 'file:' ? `bundle=${encodeURIComponent(appBuild())}` : '';
+
+/**
  * Live presence: who's online + how deep each ranked queue is, so a player can
  * see it BEFORE queueing. Cheap JSON off the same host; poll it (usePresence).
  *
@@ -542,7 +578,8 @@ export function roomTakesImportVisuals(): Promise<boolean> {
  * one - ranked queue depth - and leave it off for the ambient chip.
  */
 export function fetchPresence(full = false): Promise<Presence> {
-  return getJson<Presence>(`/api/presence${full ? '?full=1' : ''}`).then((p) => {
+  const query = [full ? 'full=1' : '', BUNDLE_QUERY].filter(Boolean).join('&');
+  return getJson<Presence>(`/api/presence${query ? `?${query}` : ''}`).then((p) => {
     /* THE LAN ENTRY POINTS ARE LIT FROM HERE, not from the build (src/net/env.ts
        `setLanFromServer`). It goes in `fetchPresence` rather than in `serverCaps` because
        this is the single funnel every presence read passes through - `usePresence` polls it
@@ -717,7 +754,7 @@ export async function saveAccountSettings(settings: unknown): Promise<void> {
     headers: { 'content-type': 'application/json' },
     // `caps` says this build keeps imported robots in the blob, so the server stores it as sent; a
     // save WITHOUT it is an older build's, which the server merges (`src/net/settingsKeep.ts`)
-    body: JSON.stringify({ settings, caps: [SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER] }),
+    body: JSON.stringify({ settings, caps: [SETTINGS_KEEPS_IMPORTS, SETTINGS_KEEPS_TUNE, SETTINGS_KEEPS_ZERO_POWER, SETTINGS_KEEPS_SANDBOX, SETTINGS_KEEPS_SANDBOX_RANGES] }),
   }).catch(() => null);
   // best-effort by design (the next edit saves again), but not SILENT: a refused save is the
   // one way the account copy drifts from this device without anybody noticing
@@ -803,6 +840,48 @@ export function fetchRewards(): Promise<RewardStateDto> {
   return authedJson('/api/user/rewards');
 }
 
+/**
+ * DSIM WRAPPED (`src/wrapped.ts`): one signed-in player's year. The hour and day figures are
+ * bucketed in this browser's own IANA zone, so it is sent along.
+ *
+ * Answers a kind rather than throwing, because the page draws all three: `signedout` for no
+ * token or a 401 (the sign-in panel), `unavailable` for an older server without the route (404),
+ * no game server, a failure or a malformed answer (one line and Retry). Goes through
+ * `fetchAuthed` rather than `authedJson` only because the page needs the 401 told apart from the
+ * other failures, which `authedJson` folds into one message.
+ */
+export type WrappedFetch = { kind: 'ok'; data: WrappedData } | { kind: 'signedout' } | { kind: 'unavailable' };
+
+export async function fetchWrapped(year: number = WRAPPED_YEAR): Promise<WrappedFetch> {
+  const base = gameServerHttpUrl();
+  if (!base) return { kind: 'unavailable' };
+  let tz = 'UTC';
+  try {
+    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    /* an engine without the zone database: the server buckets in UTC and says so in `tz` */
+  }
+  try {
+    const token = await getAuthToken();
+    if (!token) return { kind: 'signedout' };
+    const res = await fetchAuthed(token, `${base}/api/user/wrapped?tz=${encodeURIComponent(tz)}&year=${year}`);
+    if (res.status === 401) return { kind: 'signedout' };
+    if (!res.ok) {
+      console.warn(`[wrapped] server returned ${res.status}`);
+      return { kind: 'unavailable' };
+    }
+    const data = (await res.json()) as WrappedData;
+    if (!data || typeof data !== 'object' || !data.totals || !data.rhythm || !data.ranked || !Array.isArray(data.best)) {
+      console.warn('[wrapped] malformed answer');
+      return { kind: 'unavailable' };
+    }
+    return { kind: 'ok', data };
+  } catch (e) {
+    console.warn('[wrapped]', e);
+    return { kind: 'unavailable' };
+  }
+}
+
 /** CLAIM one grant, and with `equip` wear it. Answers the account's whole reward state after. */
 export function claimReward(id: string, equip: boolean): Promise<RewardStateDto> {
   return authedJson('/api/user/rewards/claim', {
@@ -865,7 +944,7 @@ export async function uploadPracticeRun(
 ): Promise<PracticeRun | null> {
   // A RUN WITH AN IMPORTED ROBOT NEVER LEAVES THE DEVICE. The caller keeps it out of its backlog
   // (`pendingPracticeUploads`), the server refuses it, and this is the last line: no request at all.
-  if (replayHasImported(replay)) return null;
+  if (replayStaysLocal(replay)) return null;
   const base = gameServerHttpUrl();
   const token = await getAuthToken();
   if (!base || !token) return null;
@@ -973,7 +1052,7 @@ export async function uploadLanRun(
 ): Promise<LanRun | 'refused' | null> {
   // as `uploadPracticeRun`: an imported robot's match stays on the host's device ('refused' retires
   // it from the backlog rather than leaving it at the head of the queue)
-  if (replayHasImported(replay)) return 'refused';
+  if (replayStaysLocal(replay)) return 'refused';
   const base = gameServerHttpUrl();
   const token = await getAuthToken();
   if (!base || !token) return null;
@@ -1765,34 +1844,53 @@ export async function adminCancelNotice(): Promise<boolean> {
   return res.ok;
 }
 
-/** archive the live boards and open a fresh period; `newAct` opens a new ACT
- * (else a new season in the current act). Returns the new balance_version. */
+/** what a roll answered: the new period, and what the award job paid straight after it. */
+export interface SeasonRollResult {
+  season: number;
+  act?: number;
+  seasonNo?: number;
+  /** badge grants written (and the closed periods they came from); absent from an older server */
+  rewards?: { periods: number; grants: number };
+  /** the award job failed: the roll happened and nobody has been paid yet (the next server boot retries) */
+  rewardsError?: string;
+}
+
+/** archive ONE GAME's live boards and open a fresh period; `newAct` opens a new ACT
+ * (else a new season in the current act). Returns the new balance_version and what was paid.
+ *
+ * ⚠️ `game` IS REQUIRED AND ALWAYS SENT, DECODE included. Periods are per game, and the server
+ * reads an absent `game` as DECODE: the console sent none, so a roll meant for BIOBUZZ archived
+ * DECODE's boards. Unlike the read URLs (`needsGameParam`), nothing here is implicit. */
 export async function adminStartSeason(
+  game: GameId,
   name?: string,
   opts?: { newAct?: boolean },
-): Promise<number | null> {
+): Promise<SeasonRollResult | null> {
   const base = gameServerHttpUrl();
   const token = await getAuthToken();
   if (!base || !token) return null;
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ game });
   if (name && name.trim()) params.set('name', name.trim());
   if (opts?.newAct) params.set('act', 'new');
-  const qs = params.toString() ? `?${params.toString()}` : '';
+  const qs = `?${params.toString()}`;
   const res = await fetchAuthed(token, base + '/api/admin/season/start' + qs, {
     method: 'POST',
     });
   if (!res.ok) return null;
-  const data = (await res.json().catch(() => ({}))) as { season?: number };
-  return data.season ?? null;
+  const data = (await res.json().catch(() => ({}))) as Partial<SeasonRollResult>;
+  return data.season == null ? null : { ...data, season: data.season };
 }
 
-/** delete the replays of an archived season (omit `season` to purge every one
- * before the live season). Boards stay; those runs just stop being watchable. */
-export async function adminPurgeReplays(season?: number): Promise<number | null> {
+/** delete the replays of ONE GAME's archived season (omit `season` to purge every one
+ * before the live season). Boards stay; those runs just stop being watchable. `game` is always
+ * sent, for the reason `adminStartSeason` gives. */
+export async function adminPurgeReplays(game: GameId, season?: number): Promise<number | null> {
   const base = gameServerHttpUrl();
   const token = await getAuthToken();
   if (!base || !token) return null;
-  const q = season != null ? '?season=' + season : '';
+  const params = new URLSearchParams({ game });
+  if (season != null) params.set('season', String(season));
+  const q = `?${params.toString()}`;
   const res = await fetchAuthed(token, base + '/api/admin/season/purge-replays' + q, {
     method: 'POST',
     });
@@ -1812,6 +1910,9 @@ export interface AdminRecordRow {
   drivetrain: string;
   replayId: string | null;
   createdAt: string;
+  /** a duo entry is the PAIR: the other driver (null for a solo run, a guest, or an older server) */
+  partnerId?: string | null;
+  partnerHandle?: string | null;
 }
 
 /** fetch the moderation view of a record-board bucket (live season) */

@@ -7,6 +7,7 @@ import { shoveMass } from '../../../sim/drivetrain';
 import { robotExtents, robotHullWorld, squareUpTurnsWalls } from '../../../sim/physics';
 import { polySatGap, rotatedPolyBounds } from '../../../sim/imported';
 import { dcos, dsin } from '../../../math';
+import { spinStep } from '../../../sim/sandbox';
 import {
   BB3_CCD_SPEED,
   BB3_CHASSIS_TOP_Z,
@@ -19,6 +20,7 @@ import {
   PREDICT_MAX_TICKS,
   bbHeightNow,
 } from '../config';
+import { bbStageKey } from '../intakeStage';
 import { bbRampSettled } from '../robot';
 import { rapier3d, type Rapier3d } from './engine';
 import {
@@ -35,8 +37,12 @@ import {
   clearChassis3dColliders,
   skirtColliderDesc,
   swapChassis3dReachColliders,
+  reshapeSlots,
+  stageSlots,
+  type Slot,
   elementMass,
   reachColliderDesc,
+  tileGroups,
   ELEMENT_FRICTION,
   ELEMENT_RESTITUTION,
   ELEMENT_ROLL_DAMP,
@@ -111,7 +117,7 @@ export interface PredictedElement {
 }
 
 export interface Predictor {
-  /** `'light'` or `'full'` — what the Prediction setting and the Auto probe name it by. */
+  /** `'light'` or `'full'` — what the Prediction setting names it by. */
   readonly kind: 'light' | 'full';
   /** the server tick this predictor was last reset to. */
   readonly tick: number;
@@ -511,13 +517,16 @@ export function createFullPredictor(world: World, localRobotId: number): Predict
    * "the server has a crossbar there and I don't". */
   let localRampReady = false;
   const otherRampReady = new Map<number, boolean>();
+  /** where each robot's intake mouths were when it was last fitted (`bbStageKey`), local and others. A mouth is
+   *  never let down here: only the authority knows whether there is room */
+  const stages = new Map<number, string>();
   const others = new Map<number, InstanceType<Rapier3d['RigidBody']>>();
   /** each remote robot's own copy, stepped by the drive model exactly like `local` */
   const remotes = new Map<number, RobotState>();
   /** the near elements, plus the RADIUS each body was built with — the readback subtracts it to
    *  get back to `Artifact.z` (the sphere's BOTTOM), the same way the chassis readback subtracts
    *  the half-height it added. */
-  const elements = new Map<number, { body: InstanceType<Rapier3d['RigidBody']>; r: number }>();
+  const elements = new Map<number, { body: InstanceType<Rapier3d['RigidBody']>; r: number; spin: number }>();
   let tick = 0;
   let disposed = false;
 
@@ -570,15 +579,17 @@ export function createFullPredictor(world: World, localRobotId: number): Predict
       if (local) {
         const h = bbHeightNow(w, local.spec);
         const ramp = bbRampSettled(local, w.time);
+        const stage = bbStageKey(local, w.time);
         if (!localBody) {
-          localBody = makeRobotBody(RAPIER, world3d, local, true, h, ramp);
+          localBody = makeRobotBody(RAPIER, world3d, local, true, h, ramp, stage);
           localHeight = h;
           localRampReady = ramp;
         } else {
-          const fit = refitRobotBody(RAPIER, world3d, localBody, local, localHeight, h, localRampReady, ramp);
+          const fit = refitRobotBody(RAPIER, world3d, localBody, local, localHeight, h, localRampReady, ramp, stages.get(local.id) ?? '', stage);
           localHeight = fit.height;
           localRampReady = fit.ramp;
         }
+        stages.set(local.id, stage);
         seatRobot(localBody, local, localHeight);
       }
       // the others: DYNAMIC (see the header), created on first sight, re-fitted and re-seated
@@ -586,16 +597,18 @@ export function createFullPredictor(world: World, localRobotId: number): Predict
       for (const r of remotes.values()) {
         const h = bbHeightNow(w, r.spec);
         const ramp = bbRampSettled(r, w.time);
+        const stage = bbStageKey(r, w.time);
         let body = others.get(r.id);
         if (!body) {
-          body = makeRobotBody(RAPIER, world3d, r, true, h, ramp);
+          body = makeRobotBody(RAPIER, world3d, r, true, h, ramp, stage);
           others.set(r.id, body);
           otherRampReady.set(r.id, ramp);
         } else {
-          const fit = refitRobotBody(RAPIER, world3d, body, r, otherHeights.get(r.id) ?? h, h, otherRampReady.get(r.id) ?? false, ramp);
+          const fit = refitRobotBody(RAPIER, world3d, body, r, otherHeights.get(r.id) ?? h, h, otherRampReady.get(r.id) ?? false, ramp, stages.get(r.id) ?? '', stage);
           otherRampReady.set(r.id, fit.ramp);
         }
         otherHeights.set(r.id, h);
+        stages.set(r.id, stage);
         seatRobot(body, r, h);
       }
 
@@ -645,7 +658,7 @@ export function createFullPredictor(world: World, localRobotId: number): Predict
            * the authority last had it, because this client has no business predicting it.
            */
           const seated = b.state.kind === 'element';
-          elements.set(b.id, { body: makeElementBody(RAPIER, world3d, b, seated), r: b.r ?? BB_POLLEN_R });
+          elements.set(b.id, { body: makeElementBody(RAPIER, world3d, b, seated), r: b.r ?? BB_POLLEN_R, spin: b.state.kind === 'flight' ? (b.state.spin ?? 0) : 0 });
         }
       }
     },
@@ -692,6 +705,14 @@ export function createFullPredictor(world: World, localRobotId: number): Predict
         const rate = t.dHeading / SIM_DT;
         body.setAngvel({ x: 0, y: 0, z: body.angvel().z + t.dAngVel + rate }, true);
         if (rate !== 0) squareRate.set(id, rate);
+      }
+      // a sandbox robot's shot curves here as it does on the authority (`step3d` stage 4b)
+      for (const e of elements.values()) {
+        if (!e.spin) continue;
+        const ev = e.body.linvel();
+        const flat = { x: ev.x, y: ev.y };
+        const vz = spinStep(flat, ev.z, e.spin, SIM_DT);
+        e.body.setLinvel({ x: flat.x, y: flat.y, z: vz }, true);
       }
       world3d.step();
       const t = localBody.translation();
@@ -777,8 +798,8 @@ function buildKinematicTray(
  * from 3–6 ms to 9–11 ms with the compound on the LOCAL robot alone, and to 16–17 ms on all four
  * (dev box, best of five, alternated A/B against the tree without it). `PREDICT_FULL_BUDGET_MS`
  * is 8, Auto reads that probe, and it would have picked LIGHT on nearly every machine — the
- * fidelity fix would have switched Full prediction OFF. The mismatch is real, small (the arm
- * tips end exactly where `robotExtents` ends, so walls, robots and the hive meet the same
+ * fidelity fix would have switched Full prediction OFF. The mismatch is real, small (the
+ * compound ends exactly where `robotExtents` ends, so walls, robots and the hive meet the same
  * surfaces; only the pocket differs) and cheaper to reconcile than to predict. If the budget or
  * the compound ever gets cheaper, `fitChassis` is the one place to change.
  *
@@ -804,12 +825,13 @@ function makeRobotBody(
   dynamic: boolean,
   heightIn: number,
   rampReady: boolean,
+  stage: string,
 ): InstanceType<Rapier3d['RigidBody']> {
   const desc = dynamic
     ? RAPIER.RigidBodyDesc.dynamic().enabledRotations(false, false, true)
     : RAPIER.RigidBodyDesc.kinematicPositionBased();
   const body = world3d.createRigidBody(desc);
-  fitChassis(RAPIER, world3d, body, r, heightIn, rampReady);
+  fitChassis(RAPIER, world3d, body, r, heightIn, rampReady, stage);
   return body;
 }
 
@@ -839,6 +861,7 @@ function fitChassis(
   r: RobotState,
   heightIn: number,
   rampReady: boolean,
+  stage: string,
 ): void {
   /**
    * ⚠️ **AN IMPORTED ROBOT IS ITS BANDS** (`import3dShapes`, `bodies.ts`). The LOCAL robot gets the
@@ -852,14 +875,15 @@ function fitChassis(
     const local = body.isDynamic();
     for (const sh of local ? shapes.chassis : shapes.remote) {
       world3d.createCollider(
-        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(GROUP_CHASSIS),
+        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_CHASSIS, sh)),
         body,
       );
     }
     if (local) {
+      // the pocket fillers and the box foot, on the tiles by the authority's rule (`tileGroups`)
       for (const pk of shapes.pocket) {
         world3d.createCollider(
-          chassisMechDesc(RAPIER, pk).setTranslation(pk.cx, pk.cy, pk.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(GROUP_POCKET),
+          chassisMechDesc(RAPIER, pk).setTranslation(pk.cx, pk.cy, pk.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_POCKET, pk)),
           body,
         );
       }
@@ -897,11 +921,13 @@ function fitChassis(
    *
    * So the LOCAL chassis, when it has a mouth, is the authority's compound (`chassis3dShapes`,
    * `chassis3dPocketShapes`, `chassis3dReachShapes`) with one change: each lintel is folded into
-   * its pocket filler, which is taken up to the chassis top (`predictChassisShapes`). A filler alone,
-   * without the ARMS, was tried first and was worse on a wall row: the arms pin the row's END
-   * elements and stop the authority's chassis, and without them the prediction drove 1.1 in deeper
-   * every window. Over the seven bot builds at a 6-tick lead: no lift at all, p95 error 0.25 → 0.06
-   * in, worst 2.88 → 2.48. A remote robot keeps the cuboid (`usesCompound`).
+   * its pocket filler, which is taken up to the chassis top (`predictChassisShapes`). Over the seven
+   * bot builds at a 6-tick lead: no lift at all, p95 error 0.25 → 0.06 in, worst 2.88 → 2.48. A
+   * remote robot keeps the cuboid (`usesCompound`).
+   *
+   * THE AUTHORITY'S SIDE ARMS (`chassis3dArmShapes`) ARE LEFT OUT. While they were solid to an
+   * element (before `SIM_PATCH` 16) the predictor had to carry them: they pinned a wall row's END
+   * elements. An element passes them now, and to a wall or a robot they are inside the filler.
    *
    * ⚠️ **THE COST THAT REFUSED THE COMPOUND ON 2026-09-19 IS NOT WHAT IT COSTS NOW.** That note
    * (above `makeRobotBody`) measured 9–11 ms per forty-tick reconcile against an 8 ms budget. The
@@ -910,26 +936,16 @@ function fitChassis(
    * past `PREDICT_FULL_BUDGET_MS`, and Light predicts no elements at all.
    */
   if (usesCompound(body, r, heightIn)) {
-    // the frame, the mechanisms and each mouth's two arms, exactly as the authority builds them
+    // the frame and the mechanisms, exactly as the authority builds them
+    // (a prism or cylinder off the tiles, `tileGroups`, as the authority builds it from patch 15)
     for (const sh of predictChassisShapes(r.spec, heightIn)) {
       world3d.createCollider(
-        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(GROUP_CHASSIS),
+        chassisMechDesc(RAPIER, sh).setTranslation(sh.cx, sh.cy, sh.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(tileGroups(GROUP_CHASSIS, sh)),
         body,
       );
     }
-    // ...and each pocket filler taken up to the chassis top, which is the lintel folded in
-    for (const pk of chassis3dPocketShapes(r.spec, heightIn)) {
-      world3d.createCollider(
-        chassisBoxDesc(RAPIER, pk.hx, pk.hy, bodyTop / 2)
-          .setTranslation(pk.cx, pk.cy, bodyCz)
-          .setDensity(0)
-          .setFriction(PHYS_FRICTION)
-          .setRestitution(0)
-          .setCollisionGroups(GROUP_POCKET),
-        body,
-      );
-    }
-    for (const sh of chassis3dReachShapes(r.spec, heightIn, rampReady)) world3d.createCollider(reachColliderDesc(RAPIER, sh), body);
+    // ...and what stands in front of the mouths
+    for (const { desc } of predictMouthSlots(RAPIER, r.spec, heightIn, rampReady, stage)) world3d.createCollider(desc, body);
     return;
   }
   world3d.createCollider(
@@ -948,7 +964,7 @@ function fitChassis(
         .setDensity(0)
         .setFriction(PHYS_FRICTION)
         .setRestitution(0)
-        .setCollisionGroups(GROUP_CHASSIS),
+        .setCollisionGroups(tileGroups(GROUP_CHASSIS, s)),
       body,
     );
   }
@@ -981,15 +997,38 @@ function predictBaseColliderCount(body: InstanceType<Rapier3d['RigidBody']>, r: 
  */
 /**
  * The authority's `chassis3dShapes` WITHOUT the lintels: the frame, then one shape per standing
- * mechanism, then per mouth two arms and a lintel, in that order (`bodies.ts`). The predictor
+ * mechanism, then a lintel per mouth, in that order (`bodies.ts`). The predictor
  * folds each lintel into its pocket filler instead (`fitChassis`). Measured against the full
  * compound over the seven bot builds: the same accuracy (p95 0.06 in) at 4 ms against 5 in the
  * PREDICT lane's push scene, best of five, where the old cuboid was 3.
  */
 function predictChassisShapes(spec: RobotState['spec'], heightIn: number) {
-  const all = chassis3dShapes(spec, heightIn);
-  const mech = chassis3dMechShapes(spec, heightIn).length;
-  return all.filter((_, k) => k <= mech || (k - mech - 1) % 3 !== 2);
+  return chassis3dShapes(spec, heightIn).slice(0, 1 + chassis3dMechShapes(spec, heightIn).length);
+}
+
+/**
+ * What stands in front of the mouths: the authority's lintel and pocket filler as ONE box a mouth, not solid to an
+ * element, then the reach hardware. An intake that moves RESHAPES these (`chassis3dSlots`, `bodies.ts`, has why):
+ * replacing them left a 40-tick reconcile 30 % dearer for the rest of the match (8.7 to 11.8 ms, measured).
+ */
+function predictMouthSlots(RAPIER: Rapier3d, spec: RobotState['spec'], heightIn: number, rampReady: boolean, stage: string): Slot[] {
+  const top = Math.min(BB3_CHASSIS_TOP_Z, heightIn);
+  const pockets = chassis3dPocketShapes(spec, heightIn, false, false, false, false, false, stage);
+  const lintels = chassis3dShapes(spec, heightIn, false, false, false, false, false, false, stage).slice(1 + chassis3dMechShapes(spec, heightIn).length);
+  const out = lintels.map((lintel, i): Slot => {
+    const pocket = pockets.find((p) => p.mouth === i);
+    const from = stage ? Math.min(lintel.cz - lintel.hz, pocket ? pocket.cz - pocket.hz : Infinity) + heightIn / 2 : 0;
+    const at = { ...lintel, cz: -heightIn / 2 + from + (top - from) / 2, hz: (top - from) / 2 };
+    return {
+      desc: chassisBoxDesc(RAPIER, at.hx, at.hy, at.hz).setTranslation(at.cx, at.cy, at.cz).setDensity(0).setFriction(PHYS_FRICTION).setRestitution(0).setCollisionGroups(GROUP_POCKET),
+      at,
+    };
+  });
+  for (const [at, here] of stageSlots((st) => chassis3dReachShapes(spec, heightIn, rampReady, false, st), stage)) {
+    const desc = reachColliderDesc(RAPIER, at);
+    out.push({ desc: here ? desc : desc.setCollisionGroups(0), at });
+  }
+  return out;
 }
 
 function usesCompound(body: InstanceType<Rapier3d['RigidBody']>, r: RobotState, heightIn: number): boolean {
@@ -1013,16 +1052,20 @@ function refitRobotBody(
   heightIn: number,
   builtRamp: boolean,
   rampReady: boolean,
+  builtStage: string,
+  stage: string,
 ): { height: number; ramp: boolean } {
-  if (Math.abs(builtHeight - heightIn) <= 1e-9 && builtRamp === rampReady) return { height: builtHeight, ramp: builtRamp };
+  if (Math.abs(builtHeight - heightIn) <= 1e-9 && builtRamp === rampReady && builtStage === stage) return { height: builtHeight, ramp: builtRamp };
   if (Math.abs(builtHeight - heightIn) <= 1e-9) {
-    // a RAMP edge alone: keep the one chassis cuboid (and its floor contact) and swap only the
+    // a RAMP edge: keep the one chassis cuboid (and its floor contact) and swap only the
     // reach hardware, exactly as the authority does — a full clear sinks the robot 0.28 in.
-    swapChassis3dReachColliders(RAPIER, world3d, body, predictBaseColliderCount(body, r, heightIn), r.spec, heightIn, rampReady);
+    if (builtRamp !== rampReady) swapChassis3dReachColliders(RAPIER, world3d, body, predictBaseColliderCount(body, r, heightIn), r.spec, heightIn, rampReady);
+    // an INTAKE edge: only what stands in front of the mouths, which every robot with one has as a compound
+    if (builtStage !== stage || stage) reshapeSlots(body, 1 + chassis3dMechShapes(r.spec, heightIn).length, predictMouthSlots(RAPIER, r.spec, heightIn, rampReady, stage));
     return { height: heightIn, ramp: rampReady };
   }
   clearChassis3dColliders(world3d, body);
-  fitChassis(RAPIER, world3d, body, r, heightIn, rampReady);
+  fitChassis(RAPIER, world3d, body, r, heightIn, rampReady, stage);
   return { height: heightIn, ramp: rampReady };
 }
 
@@ -1070,12 +1113,10 @@ function makeElementBody(
  * THE AUTO PROBE (plan §5): how long ONE full reconcile of `PREDICT_MAX_TICKS` costs, in ms, on
  * THIS machine, measured against THIS world.
  *
- * Auto runs it during the pre-match countdown and picks Full when the answer is under
- * `PREDICT_FULL_BUDGET_MS`. It is a measurement and not a benchmark: it builds a real predictor,
+ * The PERF lanes hold it under `PREDICT_FULL_BUDGET_MS`. It is a measurement and not a benchmark: it builds a real predictor,
  * resets it to the real world and re-steps a real forty-tick window with a straight-ahead
  * command, then disposes it. The build cost is EXCLUDED from the timing on purpose — it is paid
- * once when the predictor is created, not once per reconcile, and including it would make Auto
- * choose Light on a machine that could comfortably run Full.
+ * once when the predictor is created, not once per reconcile.
  *
  * ⚠️ **`now` IS REQUIRED, AND HAS NO DEFAULT, BECAUSE THIS MODULE MAY NOT READ A CLOCK.**
  * `scripts/smoke.ts`'s source guard scans `sim3d/` for `Date`/`performance` — "replays must be

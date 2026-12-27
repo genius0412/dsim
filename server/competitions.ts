@@ -22,6 +22,7 @@ import { dbEnabled, type Tx } from './db/pool';
 import * as db from './db/competitions';
 import {
   addNotices,
+  blockedEitherWay,
   ensureProfile,
   getProfile,
   getSuspension,
@@ -31,7 +32,7 @@ import {
 } from './db/repo';
 import { emailGateRefusal, verifyAuthToken, type AuthedUser } from './auth';
 import { ADMIN_IDS } from './staff';
-import { moderateName } from './moderation';
+import { moderateName, NAME_CHECK_BUSY } from './moderation';
 import { MATCHMAKER_REGION } from './regions';
 import { SERVER_CHANNEL } from './channel';
 import type { CompetitionTag, PendingMatch, PendingRosterEntry } from './matchTypes';
@@ -55,7 +56,7 @@ import { computeRankings, effectiveDq, matchRp, seedOrder } from '../src/competi
 import { cmTable, coerceFacts, effectiveRanking, unreachableBonus } from '../src/competition/manual';
 import { applySelection, selectionState, serpentineAlliances, type Selection } from '../src/competition/selection';
 import { bracketState, buildBracket, type BracketState } from '../src/competition/bracket';
-import { drawBalanced, drawRoundRobin, drawSwissRound } from '../src/competition/schedule';
+import { QUAL_MATCHES_MAX, drawBalanced, drawRoundRobin, drawSwissRound, roundRobinMatches } from '../src/competition/schedule';
 import { matchLabel } from '../src/competition/wire';
 import { CALL_FAILED, type CallFailure } from '../src/competition/copy';
 import type {
@@ -1156,6 +1157,7 @@ async function drawSwiss(
     for (const e of pool) if (!inRound.has(e.id)) byes.push(e.id);
   }
   const { matches: drawn, bye } = drawSwissRound(round, ranking, played, colors, comp.rngSeed + round, byes);
+  refuseLongSchedule(quals.length + drawn.length, 'This competition has played its rounds.');
   if (bye !== null && query) {
     const e = entries.find((x) => x.id === bye);
     await db.addLog(comp.id, 'system', 'schedule.bye', { round, entry: bye, name: e ? nameOfEntry(e) : null, users: e ? usersOf(e) : [] }, true, query);
@@ -1264,7 +1266,11 @@ const intIn = (v: unknown, min: number, max: number): number | null => {
 
 /** may this text be shown publicly (the same moderation every other public name goes through) */
 async function cleanPublic(v: string, what: string): Promise<string> {
-  if (v && !(await moderateName(v)).allowed) refuse(400, `That ${what} isn’t allowed. Please choose another.`);
+  if (!v) return v;
+  const r = await moderateName(v);
+  if (!r.allowed) refuse(400, `That ${what} isn’t allowed. Choose another.`);
+  // unchecked only because the hosted budget is spent: this text is public and stays, so refuse it
+  if (r.budget) refuse(400, NAME_CHECK_BUSY);
   return v;
 }
 
@@ -1757,9 +1763,23 @@ async function writeSelection(comp: db.CompRow, actions: SelectionAction[]): Pro
 
 // ---------------------------------------------------------------------- registration
 
+/**
+ * ENTERING IS NOT A LOOP. A captain's withdraw of a pending duo deletes the entry, so the next
+ * register made a new one and sent the named partner a new invitation: register and withdraw in a
+ * loop was an unlimited stream of pop-ups at any account, and of log lines. So one account enters
+ * one competition at most `REGISTER_MAX` times in `REGISTER_WINDOW_MIN` minutes (a typo and a
+ * change of partner fit), and the same partner is TOLD once in that window: a later register still
+ * makes the entry, which their first invitation opens.
+ */
+const REGISTER_MAX = 3;
+const REGISTER_WINDOW_MIN = 10;
+
 async function registerRoute(comp: db.CompRow, user: AuthedUser, b: Record<string, unknown>): Promise<Record<string, unknown>> {
   const closed = registrationOpen(comp);
   if (closed) refuse(409, closed);
+  if ((await db.recentLogCount(comp.id, user.userId, 'entry.register', REGISTER_WINDOW_MIN)) >= REGISTER_MAX) {
+    refuse(429, 'You’ve entered this competition a few times in a row. Try again in a few minutes.');
+  }
   const gate = emailGateRefusal(user);
   if (gate) refuse(403, gate);
   const susp = await getSuspension(user.userId);
@@ -1778,6 +1798,9 @@ async function registerRoute(comp: db.CompRow, user: AuthedUser, b: Record<strin
     if (found.ok) {
       if (found.userId === user.userId) refuse(400, 'Your partner has to be somebody else.');
       if ((await getSuspension(found.userId)).until) refuse(409, 'That player can’t play online right now.');
+      // a block in either direction, in the sentence a suspension gets: saying which it is would
+      // tell the captain they were blocked (`sendFriendRequest` keeps the same silence)
+      if (await blockedEitherWay(user.userId, found.userId)) refuse(409, 'That player can’t play online right now.');
       partnerId = found.userId;
       partnerName = found.username ? `@${found.username}` : found.handle;
     }
@@ -1788,12 +1811,14 @@ async function registerRoute(comp: db.CompRow, user: AuthedUser, b: Record<strin
     const entries = await db.listEntries(comp.id, query);
     const taken = (uid: string): db.EntryRow | undefined =>
       entries.find((e) => e.status !== 'withdrawn' && (e.userId === uid || e.partnerId === uid));
-    const old = entries.find((e) => e.userId === user.userId && e.status === 'withdrawn');
+    // asked directly: the list is capped with withdrawn rows last, so it may not hold this one
+    const oldId = await db.withdrawnEntryOf(comp.id, user.userId, query);
+    const old = oldId === null ? undefined : { id: oldId };
     if (taken(user.userId)) refuse(409, 'You’re already entered.');
     if (partnerId && taken(partnerId)) refuse(409, `${partnerName} is already entered.`);
     const full = entries.filter((e) => e.status === 'registered').length >= locked!.capacity;
-    // THE WAITLIST IS CAPPED AT THE CAPACITY: past that nobody realistic gets in, and the entry
-    // list (`listEntries`, hard-capped at 600 rows) must stay whole for these very checks
+    // THE WAITLIST IS CAPPED AT THE CAPACITY: past that nobody realistic gets in, and it keeps the
+    // entries that count inside what `listEntries` returns (`ENTRY_READ_MAX`, withdrawn rows last)
     if (full && entries.filter((e) => e.status === 'waitlist' || e.status === 'pending').length >= locked!.capacity) {
       refuse(409, 'The competition and its waitlist are full.');
     }
@@ -1815,7 +1840,11 @@ async function registerRoute(comp: db.CompRow, user: AuthedUser, b: Record<strin
   // the entry id rides along so `deleteAccount` can find this line's name to scrub
   await db.addLog(comp.id, user.userId, 'entry.register', { entry, status, name: teamName || me!.handle, users: [user.userId] }, false);
   if (partnerId) {
-    await notify([{ userId: partnerId, kind: 'competition.invite', game: comp.game, data: noticeData(comp, { from: `@${me!.username}` }) }]);
+    const from = `@${me!.username}`;
+    if (await db.invitedRecently(partnerId, comp.slug, from, REGISTER_WINDOW_MIN)) {
+      return { status, note: `${partnerName} already has your invitation. You’re entered once they accept.` };
+    }
+    await notify([{ userId: partnerId, kind: 'competition.invite', game: comp.game, data: noticeData(comp, { from }) }]);
     return { status, note: `Invitation sent to ${partnerName}. You’re entered once they accept.` };
   }
   return {
@@ -2073,6 +2102,29 @@ async function statusRoute(
 
 // ---------------------------------------------------------------------- entries (organizer)
 
+/**
+ * WHICH STAFF ACTIONS A STATE ALLOWS (COMPS-06). Only the three that CHANGE who is in:
+ *  - a `completed` or `cancelled` competition takes no disqualify, remove or reinstate: its
+ *    results are the record, and a removal there would also notify a player about a competition
+ *    that is over;
+ *  - `reinstate` undoes a disqualification or a withdrawal and nothing else. On a registered
+ *    entry it only wrote a log line, and on a waitlisted or pending one it let an entry past the
+ *    capacity (or a duo past its partner's acceptance) with no check.
+ * The rest (note, seed, rename, check-in, promote, demote) are corrections a referee may need at
+ * any time, and `promote` and `demote` already check their own state. Returns the sentence the
+ * organizer reads, or null.
+ */
+export function entryActionRefusal(act: string, entryStatus: string, compStatus: string): string | null {
+  if (act !== 'disqualify' && act !== 'remove' && act !== 'reinstate') return null;
+  if (compStatus === 'completed' || compStatus === 'cancelled') {
+    return `Couldn’t ${act} that entry. This competition is ${compStatus}, so its entries are final.`;
+  }
+  if (act === 'reinstate' && entryStatus !== 'disqualified' && entryStatus !== 'withdrawn') {
+    return 'Couldn’t reinstate that entry. Only a disqualified or withdrawn entry can be reinstated.';
+  }
+  return null;
+}
+
 async function entriesRoute(
   comp: db.CompRow,
   user: AuthedUser,
@@ -2116,6 +2168,8 @@ async function entriesRoute(
   const entry = e!;
   const name = nameOfEntry(entry);
   const before = comp.status === 'draft' || comp.status === 'published';
+  const stateRefusal = entryActionRefusal(act, entry.status, comp.status);
+  if (stateRefusal) refuse(409, stateRefusal);
   switch (act) {
     case 'remove':
       if (before) await db.deleteEntry(entry.id);
@@ -2179,16 +2233,30 @@ async function entriesRoute(
 
 // ---------------------------------------------------------------------- schedule
 
+/**
+ * A SCHEDULE LONGER THAN THE COMPETITION CAN HOLD IS REFUSED, NOT CUT (`QUAL_MATCHES_MAX`). Every
+ * read of a competition's matches is capped (`MATCH_READ_MAX`), and a draw past the cap used to be
+ * stored whole and read in part.
+ */
+function refuseLongSchedule(matches: number, instead: string): void {
+  if (matches <= QUAL_MATCHES_MAX) return;
+  refuse(409, `That schedule is ${matches.toLocaleString('en-US')} qualification matches, and a competition holds up to ${QUAL_MATCHES_MAX.toLocaleString('en-US')}. ${instead}`);
+}
+
 async function drawQuals(comp: db.CompRow, st: CompState, eligible: db.EntryRow[]): Promise<number> {
   const ids = eligible.map((e) => e.id).sort((a, b) => a - b);
   const per = entriesPerAlliance(comp.format, comp.teamMode);
   const s = st.settings.quals;
-  // a fresh seed per draw, from the competition's: re-drawing gives a different schedule
+  // a fresh seed per draw: the competition's plus the clock, so re-drawing gives a different
+  // schedule. The seed is NOT stored, so a draw cannot be reproduced; the matches rows are the record.
   const seed = (comp.rngSeed + Date.now()) % 2147483647;
+  // a round robin is counted BEFORE it is drawn: 256 entries over three cycles is 97,920 matches
+  if (s.kind === 'roundRobin') refuseLongSchedule(roundRobinMatches(ids.length, s.matchesPerEntry), 'Use fewer cycles, or Balanced or Swiss qualifications.');
   const drawn =
     s.kind === 'roundRobin'
       ? drawRoundRobin(ids, s.matchesPerEntry, seed)
       : drawBalanced(ids, per, s.matchesPerEntry, s.minGap, seed);
+  refuseLongSchedule(drawn.length, 'Lower the matches per entry.');
   await db.tx(async (query) => {
     await query(`delete from competition_matches where competition_id = $1 and stage = 'qual'`, [comp.id]);
     await db.insertMatches(comp.id, 'qual', drawn.map((d, i) => ({ round: d.round, number: i + 1, series: null, red: d.red, blue: d.blue })), query);
@@ -2509,7 +2577,8 @@ async function matchRoute(
       return { note: colour ? `${label}: ${name} is shown a ${colour} card.` : `${label}: ${name}’s card is withdrawn.` };
     }
     case 'note': {
-      await db.setMatchStatus(match.id, match.status, note);
+      // the note alone: never a status, which this request read before its other queries
+      await db.setMatchNote(match.id, note);
       // the note is shown publicly beside the result, so who wrote what is in the public trail
       await db.addLog(comp.id, user.userId, 'match.note', { match: match.id, label, note });
       return {};

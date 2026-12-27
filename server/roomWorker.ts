@@ -165,7 +165,13 @@ function pushFacts(rid: number): void {
     spectators: r.spectatorCount(),
     hostCap: r.countsTowardHostCap(),
     plainLobby: r.isPlainLobby(),
-    imports: { hasImport: imp.hasImport, capless: imp.capless, ids: [...(imp.ids ?? [])] },
+    imports: {
+      hasImport: imp.hasImport,
+      capless: imp.capless,
+      ids: [...(imp.ids ?? [])],
+      // without it the socket thread's door reads "no sandbox robot here" the moment a seat is acked
+      ...(imp.sandbox ? { sandbox: { has: imp.sandbox.has, capless: imp.sandbox.capless } } : {}),
+    },
   };
   const s = JSON.stringify(f);
   if (s === e.last) return;
@@ -314,6 +320,9 @@ function handle(op: Op): void {
       break;
     case 'hide':
       r.hideSpectator(op.id);
+      break;
+    case 'rekey':
+      r.rekeyWatcher(op.id, op.key);
       break;
     case 'reattach': {
       e.ack = op.seq;

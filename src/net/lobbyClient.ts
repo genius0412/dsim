@@ -18,6 +18,7 @@ import {
   type LobbyPlayer,
   type MatchDriver,
   type PlayerIntro,
+  type BotPatch,
   type PlayerPatch,
   type QueueMode,
   type RoomConfig,
@@ -437,6 +438,11 @@ export class LobbyClient {
     this.transport.send(encodeMsg({ t: 'removeBot', seat }));
   }
 
+  /** HOST ONLY: change a seated bot. The CALLER gates on `serverCaps()` containing `'botSetup'`. */
+  botSetup(seat: string, patch: BotPatch): void {
+    this.transport.send(encodeMsg({ t: 'botSetup', seat, patch }));
+  }
+
   /** HOST ONLY. The CALLER gates on `serverCaps()` containing `'rooms2'` — an older server ignores it. */
   roomSettings(patch: RoomSettingsPatch): void {
     this.transport.send(encodeMsg({ t: 'roomSettings', patch }));
@@ -536,7 +542,7 @@ export class LobbyClient {
     } else if (m.t === 'roster') {
       this.players = m.players;
       this.hostId = m.hostId;
-      importVisuals.noteRoster(this.clientId, m.players);
+      importVisuals.noteRoster(this.clientId, m.players, m.settings);
       this.handlers.roster?.(m.players, m.hostId, m.settings, m.watchers);
     } else if (m.t === 'react') {
       this.handlers.react?.(m.from, m.k);

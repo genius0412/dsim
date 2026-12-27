@@ -1,3 +1,4 @@
+import { stampReplayRules } from '../../src/sim/replay';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,7 @@ import { coerceZenithAuto, ZENITH_AUTO_MAX_BYTES } from '../../src/auto/coerce';
 import type { ZenithAutoSetup } from '../../src/auto/types';
 import { cmd, setup, type Check } from './harness';
 import { Room, type Client } from '../../server/room';
-import { CLIENT_CAPS, type ServerMsg } from '../../src/net/protocol';
+import { CLIENT_CAPS, SERVER_CAPS, type ServerMsg } from '../../src/net/protocol';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { DEFAULT_ASSISTS } from '../../src/sim/spawn';
 import { defaultSettings, practiceSetups, switchGame } from '../../src/settings';
@@ -36,11 +37,12 @@ import {
   type HostSaveState,
 } from '../../src/auto/hostLibrary';
 import { HOST_BUILD, openMessage } from '../../src/ui/zenithOpen';
-import { autoHudLine, autoPreNotice } from '../../src/ui/autoHud';
+import { autoHudLine, autoPreNotice, autoPreValue } from '../../src/ui/autoHud';
+import type { AutoVerdict } from '../../src/auto/verdict';
 import type { GameAutoStatus } from '../../src/game';
 import { BB_PRESET_LIST, BB_STARTER_BOTS } from '../../src/games/biobuzz/presets';
 import { nonHolonomic } from '../../src/auto/drive';
-import { AutoLoadError, loadZenithAuto, parseAutoText } from '../../src/auto/load';
+import { AutoLoadError, autoVerdictOf, loadZenithAuto, parseAutoText } from '../../src/auto/load';
 import { runAutoHeadless } from '../../src/auto/headless';
 import { bbAimWindowS, bbShotPatienceS } from '../../src/games/biobuzz/auto';
 import { dequantizeCommand, quantizeCommand, sanitizeQCommand, SEAT_ONLY_BUTTONS } from '../../src/net/protocol';
@@ -781,6 +783,26 @@ export function autoChecks(check: Check): void {
     });
     room.onMessage('au-b', { t: 'zenithAuto', auto: { auto: '{"formatVersion":3}' } });
     check('AUTO room: a malformed auto is refused in the lobby', bad.some((m) => m.t === 'error'));
+    // A POSE FAR OFF THE FIELD IS REFUSED IN THE LOBBY TOO. Zenith's planner samples every 2 in of
+    // path and its schema takes any number, so 100,000 in was 0.8 s of the room's thread at match
+    // start and 1e999 (Infinity once JSON has read it) never came back.
+    const farAuto = (x: string): string =>
+      JSON.stringify({
+        ...probeAuto('BLUE'),
+        steps: [{ id: 'far', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: 12345.5, yIn: 45 } }], heading: { mode: 'tangent' } }],
+      }).replace('12345.5', x);
+    const refusalOf = (auto: string): string => {
+      const from = bad.length;
+      room.onMessage('au-b', { t: 'zenithAuto', auto: { auto } });
+      const err = bad.slice(from).find((m) => m.t === 'error');
+      return err?.t === 'error' ? err.message : '(accepted)';
+    };
+    const farSaid = refusalOf(farAuto('100000'));
+    check('AUTO room: an auto with a pose 100,000 in away is refused in the lobby, with the length it asked for',
+      /Paths total 99,938 in. The limit is 10,000 in/.test(farSaid), farSaid);
+    const infSaid = refusalOf(farAuto('1e999'));
+    check('AUTO room: ...and one whose coordinate JSON reads as Infinity is refused, not planned forever', /pose is far off the field/.test(infSaid), infSaid);
+    check('AUTO room: ...and the routine the lane drives is still accepted', refusalOf(JSON.stringify(probeAuto('BLUE'))) === '(accepted)');
   }
 
   // ── the robot file DSIM hands Zenith is DSIM's own: no number is carried over from a team ─
@@ -866,7 +888,16 @@ export function autoChecks(check: Check): void {
     const pre = autoPreNotice({ auto: off });
     check('AUTO hud: a file the seat cannot load reads AUTO OFF before and during AUTO', autoHudLine({ auto: off, phase: 'pre' }) === 'AUTO OFF' && autoHudLine({ auto: off, phase: 'auto' }) === 'AUTO OFF');
     check('AUTO hud: ...and not once the driver has the robot', autoHudLine({ auto: off, phase: 'teleop' }) === null);
-    check('AUTO hud: the pre-match panel says why the auto is off', pre?.tone === 'err' && pre.text.startsWith('Auto off: ') && pre.text.includes(off.error ?? '(no error)'), pre?.text);
+    check('AUTO hud: the pre-match panel says why the auto is off', pre?.tone === 'err' && autoPreValue({ auto: off }) === 'Off' && pre.text.includes((off.error ?? '(no error)').replace(/\.$/, '')), pre?.text);
+    // a far pose can also arrive through the waypoints file, which only the full load reads
+    const byRef = JSON.stringify({
+      ...probeAuto('BLUE'),
+      steps: [{ id: 'far', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { ref: 'away' } }], heading: { mode: 'tangent' } }],
+    });
+    const awayAt = JSON.stringify({ formatVersion: 1, waypoints: { away: { xIn: 61.6, yIn: 500_000, headingRad: 0 } } });
+    const farSeat = createAutoSeat(BIOBUZZ_SIM.createWorld('match', 3, [setup(0, 'blue', {}, 2)], undefined, '2d'), 0, { auto: byRef, waypoints: awayAt }, adapter);
+    check('AUTO: a waypoint far off the field stops the load before the plan, and the seat says why',
+      farSeat.loaded === null && /Paths total [\d,]+ in. The limit is 10,000 in/.test(farSeat.status().error ?? ''), farSeat.status().error ?? '(loaded)');
     // a RED file whose start is BLUE's anchor, played by BLUE: mirrored into RED's half
     const wrong = stage(
       zen({
@@ -889,7 +920,11 @@ export function autoChecks(check: Check): void {
     // garden-cycle plans with no Zenith errors (checked above)
     const clean = stage({ auto: readFileSync(join(here, 'fixtures', 'zenith', 'garden-cycle.auto.json'), 'utf8') }, 'blue', '2d');
     const ok = autoPreNotice({ auto: status(clean.seat, 'garden-cycle') });
-    check('AUTO hud: a clean auto is named as the one AUTO plays', ok?.tone === 'ok' && ok.text === 'garden-cycle plays in AUTO.', ok?.text);
+    check(
+      'AUTO hud: a clean auto is the AUTO row’s value and adds no note under it',
+      ok === null && autoPreValue({ auto: status(clean.seat, 'garden-cycle') }) === 'garden-cycle',
+      ok?.text,
+    );
   }
   {
     // THE LIBRARY'S BYTE CAP IS SAID, NOT APPLIED IN SILENCE: `saveAutoLibrary` drops an entry
@@ -957,7 +992,7 @@ export function autoChecks(check: Check): void {
     );
     check(
       'AUTO host: ...and one sentence says which auto, which waypoint, against which auto, and how to edit it',
-      !sentence.includes('. ') && sentence.includes('c-auto') && sentence.includes('"start"') && sentence.includes('a-auto') && sentence.includes('Edit in Zenith'),
+      !sentence.includes('. ') && sentence.includes('c-auto') && sentence.includes('"start"') && sentence.includes('a-auto') && sentence.includes('Autonomous panel'),
       sentence,
     );
     const fromC = hostLibraryView(library(c, b, a), c);
@@ -1208,7 +1243,8 @@ export function autoChecks(check: Check): void {
 
   // ── W4-D3: a shootAll from a pose the robot cannot score from FIRES, like the robot ─────────
   // Aim Assist is on for every robot, so a held FIRE leaves only when the shot would land. StarterBot
-  // (a tank with a fixed launcher at the back) scores from 41 to 46 in off the cell; from 28 in its
+  // (a tank with a fixed launcher at the back) scores from 22 in off the cell and out (41 in before
+  // `SIM_PATCH` 17 raised its launcher); from 18 in its
   // shootAll held FIRE for the rest of AUTO (29.5 s). The team's robot runs its own shootAll and
   // fires anyway, so once aim assist has had the build's aim window and the aim has settled, the
   // host presses `bbFireUnaimed` (`SIM_PATCH` 9): all four leave, and miss.
@@ -1220,9 +1256,9 @@ export function autoChecks(check: Check): void {
       alliance: 'RED',
       start: { pose: { xIn: -13, yIn: -63, headingRad: Math.PI / 2 } },
       steps: [
-        { id: 'driveOut', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: -13, yIn: -42 } }], heading: { mode: 'constant', headingRad: Math.PI / 2 } },
+        { id: 'driveOut', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: -13, yIn: -32 } }], heading: { mode: 'constant', headingRad: Math.PI / 2 } },
         { id: 'shoot', kind: 'command', name: 'shootAll', args: { count: 4 } },
-        { id: 'slide', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: -36, yIn: -42 } }], heading: { mode: 'constant', headingRad: Math.PI / 2 } },
+        { id: 'slide', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: -36, yIn: -32 } }], heading: { mode: 'constant', headingRad: Math.PI / 2 } },
       ],
     });
     const window = bbAimWindowS(starter);
@@ -1259,7 +1295,7 @@ export function autoChecks(check: Check): void {
           if (st.cantShoot !== undefined) cant = true;
         }
         check(
-          `AUTO shoot ${physics} ${alliance}: StarterBot from 28 in fires all four once aiming has had its window, and the routine finishes inside AUTO`,
+          `AUTO shoot ${physics} ${alliance}: StarterBot from 18 in fires all four once aiming has had its window, and the routine finishes inside AUTO`,
           seat.status().state === 'done' && ticks * SIM_DT < 30 && held === 4 && r.hopper.length === 0 && firstLaunch - shootStart >= window - 1e-6,
           `${seat.status().state} at ${(ticks * SIM_DT).toFixed(2)} s, hopper ${held} -> ${r.hopper.length}, first shot ${(firstLaunch - shootStart).toFixed(2)} s into the step (window ${window.toFixed(2)})`,
         );
@@ -1285,7 +1321,7 @@ export function autoChecks(check: Check): void {
           );
           // ...and a replay stamped before SIM_PATCH 9 ignores the bit: its shots stay in, as they did
           const old = BIOBUZZ_SIM.createWorld('match', 7, [s], undefined, '2d');
-          old.simPatch = 7;
+          stampReplayRules(old, [], 7);
           startMatch(old);
           for (const c of recorded) {
             map.set(0, c);
@@ -1472,7 +1508,7 @@ export function autoChecks(check: Check): void {
     const newer = msg(JSON.stringify({ ...probeAuto(), formatVersion: max + 1 }));
     check(
       'AUTO load: a file from a newer Zenith says which format it is, which DSIM reads, and what to do (not "this build of Zenith")',
-      newer === `This auto was saved by a newer Zenith (file format ${max + 1}), and this DSIM reads up to format ${max}. Reload DSIM; if it still says this, DSIM needs an update.`,
+      newer === `Auto saved by a newer Zenith (format ${max + 1}). DSIM reads up to format ${max}.`,
       newer,
     );
     const wpNewer = (() => {
@@ -1483,7 +1519,7 @@ export function autoChecks(check: Check): void {
         return e instanceof AutoLoadError ? e.message : String(e);
       }
     })();
-    check('AUTO load: ...and so does a waypoints file from a newer Zenith', wpNewer.startsWith('This waypoints file was saved by a newer Zenith (file format ') && !/build of Zenith/.test(wpNewer), wpNewer);
+    check('AUTO load: ...and so does a waypoints file from a newer Zenith', wpNewer.startsWith('Waypoints file saved by a newer Zenith (format ') && !/build of Zenith/.test(wpNewer), wpNewer);
     const cases: [string, string][] = [
       ['not an object', '[]'],
       ['no integer formatVersion', JSON.stringify({ ...probeAuto(), formatVersion: 3.5 })],
@@ -1542,4 +1578,161 @@ export function autoChecks(check: Check): void {
       }
     }
   }
+  // ── HAND-OVER: the routine ends, the driver has the robot for the rest of AUTO ────────────────
+  {
+    // a short routine: one 20 in leg, then it is done a few seconds in, long before the 30 s AUTO ends
+    const short = zen({
+      formatVersion: 3,
+      name: 'short-leg',
+      alliance: 'BLUE',
+      start: { pose: { xIn: 63.17, yIn: 45, headingRad: Math.PI } },
+      steps: [{ id: 'leg', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: 47, yIn: 45 } }], heading: { mode: 'constant', headingRad: Math.PI } }],
+    });
+    const stick = cmd({ driveY: 0.6, intake: true });
+    const run = (handover: boolean): { seat: AutoSeat; world: World; after: RobotCommand; before: RobotCommand } => {
+      const { world, setup: st } = stage(short, 'blue', '2d');
+      const seat = createAutoSeat(world, 0, short, adapter, { handover });
+      startMatch(world);
+      void st;
+      const log = drive(world, seat, 20, cmd({}));
+      const before = log.commands[log.commands.length - 1];
+      const after = seat.step(world, stick);
+      return { seat, world, after, before };
+    };
+    const held = run(false);
+    check('AUTO hand-over: the routine finishes well inside AUTO', held.seat.status().state === 'done' && held.world.match.phase === 'auto' && held.world.match.phaseTimeLeft > 15, `${held.seat.status().state} ${held.world.match.phase} ${held.world.match.phaseTimeLeft.toFixed(1)}`);
+    check('AUTO hand-over: by default the seat still holds the end pose and ignores the driver (the older behaviour)', held.after.seat === true && held.after.driveY !== stick.driveY && !held.after.intake && held.seat.status().handover === undefined);
+    const given = run(true);
+    check('AUTO hand-over: with hand-over on, the tick the routine ends the driver has the robot back', given.seat.status().state === 'done' && given.before.seat !== true && given.before.driveY === 0, JSON.stringify(given.before));
+    check('AUTO hand-over: ...and every later tick of AUTO is the driver\'s own command, sticks and buttons', given.after.driveY === stick.driveY && given.after.intake === true && given.after.seat !== true && given.seat.status().handover === true);
+    // the HUD cue
+    const gs = (h: typeof given): GameAutoStatus => ({ ...h.seat.status(), name: 'short-leg', problems: [], unsupported: [], unsupportedConditions: [], notOnRobot: [] });
+    const hudOf = (h: typeof given): string | null => autoHudLine({ auto: gs(h), phase: 'auto' });
+    check('AUTO hand-over: the HUD says AUTO DONE · YOU DRIVE when the driver has the robot back, and AUTO DONE when the seat holds', hudOf(given) === 'AUTO DONE · YOU DRIVE' && hudOf(held) === 'AUTO DONE', `${hudOf(given)} / ${hudOf(held)}`);
+    // the robot really moves on the driver's stick afterwards
+    {
+      const { world } = given;
+      const seat = given.seat;
+      const p0 = { ...world.robots[0].pos };
+      const cm = new Map<number, RobotCommand>();
+      for (let i = 0; i < 30; i++) {
+        cm.set(0, localizeCommand(seat.step(world, cmd({ driveY: 1 }))));
+        BIOBUZZ_SIM.step(world, SIM_DT, cm);
+      }
+      check('AUTO hand-over: the driver drives the robot after the routine ended', Math.hypot(world.robots[0].pos.x - p0.x, world.robots[0].pos.y - p0.y) > 2 && seat.status().state === 'done');
+      seat.end();
+      check('AUTO hand-over: the buzzer still ends the seat (stopped)', seat.status().state === 'stopped');
+    }
+    // the cap: the server hands over only for a client that advertises it, per seat
+    const roomSeat = (caps: string[]): { handover: boolean | undefined } => {
+      const seen: ServerMsg[] = [];
+      const room = new Room('auto-ho', () => {}, { kind: 'versus', game: 'biobuzz', physics: '2d' });
+      room.add({
+        id: 'ho-a',
+        send: (m) => seen.push(m),
+        player: { clientId: 'ho-a', name: 'h', teamName: 'S', teamNumber: 1, alliance: 'blue', startIndex: 0, ready: true, spec: { ...BB_DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+        connected: true,
+        disconnectAt: 0,
+        caps,
+      });
+      room.onMessage('ho-a', { t: 'zenithAuto', auto: short });
+      room.onMessage('ho-a', { t: 'physicsReady' });
+      room.onMessage('ho-a', { t: 'start' });
+      const seats = (room as unknown as { autoSeats: Map<number, AutoSeat> }).autoSeats;
+      return { handover: seats.get(0)?.status().handover };
+    };
+    check('AUTO hand-over: a client that advertises autoHandover gets a handing seat in a custom room', roomSeat(CLIENT_CAPS).handover === true);
+    check('AUTO hand-over: a client that does not (an older build) still gets the holding seat', roomSeat(CLIENT_CAPS.filter((c) => c !== 'autoHandover')).handover === undefined);
+    check('AUTO hand-over: both ends advertise the cap', CLIENT_CAPS.includes('autoHandover') && SERVER_CAPS.includes('autoHandover'));
+  }
+
+  // ── THE ROOM'S PICK CHANGES: ready is cleared by a different auto, not by the same one ────────
+  {
+    const seen: ServerMsg[] = [];
+    const room = new Room('auto-pick', () => {}, { kind: 'versus', game: 'biobuzz', physics: '2d' });
+    room.add({
+      id: 'pk-a',
+      send: (m) => seen.push(JSON.parse(JSON.stringify(m)) as ServerMsg),
+      player: { clientId: 'pk-a', name: 'p', teamName: 'S', teamNumber: 1, alliance: 'blue', startIndex: 0, ready: false, spec: { ...BB_DEFAULT_SPEC }, assists: { ...DEFAULT_ASSISTS } },
+      connected: true,
+      disconnectAt: 0,
+      caps: CLIENT_CAPS,
+    });
+    const a = { auto: JSON.stringify(probeAuto('BLUE')) };
+    const b = { auto: JSON.stringify({ ...probeAuto('BLUE'), name: 'other-probe' }) };
+    const lastRoster = (): Extract<ServerMsg, { t: 'roster' }>['players'][number] | undefined =>
+      (([...seen].reverse().find((m) => m.t === 'roster') as Extract<ServerMsg, { t: 'roster' }> | undefined)?.players ?? [])[0];
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: a });
+    check('AUTO pick: the roster names the picked auto', lastRoster()?.autoName === 'lane-probe');
+    room.onMessage('pk-a', { t: 'update', patch: { ready: true } });
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: a });
+    check('AUTO pick: the same auto again (a reconnect) leaves ready on', lastRoster()?.ready === true);
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: b });
+    check('AUTO pick: a different auto clears ready and the roster names the new one', lastRoster()?.ready === false && lastRoster()?.autoName === 'other-probe');
+    room.onMessage('pk-a', { t: 'update', patch: { ready: true } });
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: null });
+    check('AUTO pick: Manual (null) clears ready and the roster names no auto', lastRoster()?.ready === false && lastRoster()?.autoName === undefined);
+    room.onMessage('pk-a', { t: 'update', patch: { ready: true } });
+    room.onMessage('pk-a', { t: 'zenithAuto', auto: null });
+    check('AUTO pick: Manual again changes nothing, ready stays on', lastRoster()?.ready === true);
+  }
+
+  // ── AN AUTO WITH ERRORS CANNOT PLAY (verdict.ts); a warning still plays; Drive it here keeps working ─
+  {
+    // DSIM's own small auto, clean on the default build (63.17 in is the TOP SIDE WALL anchor); the Forager, the
+    // widest build, runs its chassis through the wall from that anchor, so it is an error there and clean on the default
+    const own = zen({
+      formatVersion: 3,
+      name: 'verdict-leg',
+      alliance: 'BLUE',
+      start: { pose: { xIn: 63.17, yIn: 45, headingRad: Math.PI } },
+      steps: [{ id: 'leg', kind: 'path', segments: [{ kind: 'line', from: 'current', to: { xIn: 47, yIn: 45 } }], heading: { mode: 'constant', headingRad: Math.PI } }],
+    });
+    const forager = BB_PRESET_LIST.find((p) => p.name === 'Forager') as RobotSpec;
+    const starter = { ...BB_DEFAULT_SPEC } as RobotSpec;
+    const v = (spec: RobotSpec, al: Alliance): AutoVerdict => autoVerdictOf(own, al, spec, adapter);
+    check('AUTO verdict: clean on the default build, an error on the Forager, clean again back on the default', v(starter, 'blue').ok && !v(forager, 'blue').ok && v(starter, 'red').ok);
+    const bad = v(forager, 'blue');
+    check('AUTO verdict: the reason names the first error in a few words (the wall it leaves the field at)', /^Leaves the field \((north|south|east|west) wall\)/.test(bad.reason) && bad.full.length > bad.label.length && !bad.reason.includes('—'), bad.reason);
+    check('AUTO verdict: a file that will not load is a verdict, not a throw', autoVerdictOf({ auto: '{"formatVersion":3}' }, 'blue', starter, adapter).ok === false);
+    // a name DSIM does not run is listed, not an error: it still plays
+    const withUnknown = zen({ ...JSON.parse(own.auto), name: 'verdict-unknown', steps: [...JSON.parse(own.auto).steps, { id: 'x', kind: 'command', name: 'someFutureCommand', args: {} }] });
+    check('AUTO verdict: a file that uses a command DSIM does not run still plays (it is listed, not an error)', autoVerdictOf(withUnknown, 'blue', starter, adapter).ok);
+    check('AUTO verdict: garden-cycle (RED file) is clean for the default build on both sides', (['red', 'blue'] as Alliance[]).every((al) => autoVerdictOf({ auto: readFileSync(join(here, 'fixtures', 'zenith', 'garden-cycle.auto.json'), 'utf8') }, al, starter, adapter).ok));
+    // the seat: refused when asked to refuse, as with a file that will not load; played otherwise
+    const seatFor = (spec: RobotSpec, refuse: boolean): AutoSeat => {
+      const world = BIOBUZZ_SIM.createWorld('match', 7, [{ ...setup(0, 'blue', {}, 2), spec, zenithAuto: own }], undefined, '2d');
+      return createAutoSeat(world, 0, own, adapter, { refuseErrors: refuse });
+    };
+    const refused = seatFor(forager, true);
+    check('AUTO verdict: a seat for an auto with errors is refused (error, nothing loaded), so the driver keeps the robot', refused.status().state === 'error' && refused.loaded === null && /^Leaves the field/.test(refused.status().error ?? ''), refused.status().error);
+    check('AUTO verdict: ...the same auto plays when the seat is not asked to refuse (Drive it here, Simulate), and plays on a clean build', seatFor(forager, false).loaded !== null && seatFor(starter, true).loaded !== null && seatFor(starter, true).status().state !== 'error');
+    // the pre-match note says why and that the driver drives
+    const st: GameAutoStatus = { ...refused.status(), name: 'verdict-leg', problems: [], unsupported: [], unsupportedConditions: [], notOnRobot: [] };
+    check('AUTO verdict: the pre-match card says Off and why the auto is off', autoPreValue({ auto: st }) === 'Off' && /^Leaves the field[^.]*$/.test(autoPreNotice({ auto: st })?.text ?? ''));
+    // THE SERVER: that player drives, from the normal start, and is told why; a clean one plays
+    const roomFor = (spec: RobotSpec): { seats: Map<number, AutoSeat>; seen: ServerMsg[]; world: World } => {
+      const seen: ServerMsg[] = [];
+      const room = new Room('auto-verdict', () => {}, { kind: 'versus', game: 'biobuzz', physics: '2d' });
+      room.add({
+        id: 'vd-a',
+        send: (m) => seen.push(JSON.parse(JSON.stringify(m)) as ServerMsg),
+        player: { clientId: 'vd-a', name: 'v', teamName: 'S', teamNumber: 1, alliance: 'blue', startIndex: 0, ready: true, spec: { ...spec }, assists: { ...DEFAULT_ASSISTS } },
+        connected: true,
+        disconnectAt: 0,
+        caps: CLIENT_CAPS,
+      });
+      room.onMessage('vd-a', { t: 'zenithAuto', auto: own });
+      room.onMessage('vd-a', { t: 'physicsReady' });
+      room.onMessage('vd-a', { t: 'start' });
+      return { seats: (room as unknown as { autoSeats: Map<number, AutoSeat> }).autoSeats, seen, world: (room as unknown as { world: World }).world };
+    };
+    const bad2 = roomFor(forager);
+    const told = bad2.seen.find((m) => m.t === 'error') as Extract<ServerMsg, { t: 'error' }> | undefined;
+    check('AUTO verdict (server): an auto with errors gets no seat, and its player is told why', bad2.seats.size === 0 && /^Auto off: Leaves the field/.test(told?.message ?? ''), told?.message);
+    check('AUTO verdict (server): ...and the match still starts, the robot at its normal start and not the auto\'s', !!bad2.world && Math.hypot(bad2.world.robots[0].pos.x - 63.17, bad2.world.robots[0].pos.y - 45) > 1);
+    const ok2 = roomFor(starter);
+    check('AUTO verdict (server): a clean auto still gets its seat, with no notice', ok2.seats.size === 1 && !ok2.seen.some((m) => m.t === 'error'));
+  }
+
 }

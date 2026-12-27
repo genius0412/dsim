@@ -69,6 +69,8 @@ export interface StorageKeyEntry {
 export const SETTINGS_KEY = 'decodesim.settings.v1';
 /** light / dark / follow-the-OS (`src/theme.ts`, and `index.html`'s first-paint stamp) */
 export const THEME_KEY = 'decodesim.theme';
+/** winter decor on/off (`src/winter.ts`, and `index.html`'s first-paint stamp). Absent means not asked yet, and on */
+export const WINTER_KEY = 'decodesim.winter';
 /** 3D quality preset — a property of THIS machine's GPU, so never an account setting */
 export const GRAPHICS_KEY = 'decodesim.graphics';
 /** 2D or 3D renderer, per device. `.v2` since the default moved to 3D (2026-09-23): a new key
@@ -91,6 +93,8 @@ export const CHUNK_RELOAD_KEY = 'decodesim.chunkReload';
 export const ANALYTICS_KEY = 'decodesim.analytics';
 /** which games’ tutorials this device has finished, exited or turned down (comma-separated ids; legacy `1` = all) */
 export const TUTORIAL_SEEN_KEY = 'decodesim.tutorial.v1';
+/** a phone's first-time setup: `pending` until it is finished or skipped, then `done` */
+export const PHONE_SETUP_KEY = 'decodesim.phoneSetup.v1';
 /** the Chain Reaction "unofficial game" disclaimer has been dismissed */
 export const CHAIN_DISCLAIMER_KEY = 'decodesim.chainDisclaimer.v2';
 /** which in-app announcements have been read (the last 200 ids) */
@@ -103,6 +107,8 @@ export const ACTIVE_GAME_KEY = 'decodesim.activeGame.v1';
 export const STAGED_MATCH_KEY = 'decodesim.stagedMatch.v1';
 /** index of your solo practice runs. Each run's log sits at `PRACTICE_RUNS_KEY.<id>` */
 export const PRACTICE_RUNS_KEY = 'decodesim.practice.v1';
+/** your best solo practice score per game, which outlives the ten runs kept above */
+export const PRACTICE_BEST_KEY = 'decodesim.practiceBest.v1';
 /** pace curves: what a reference run had scored at each point on the clock (`src/ui/pace`) */
 export const PACE_CURVES_KEY = 'decodesim.paceCurves.v1';
 /** index of self-hosted matches awaiting upload. Bodies at `LAN_RUNS_KEY.<id>` */
@@ -123,12 +129,27 @@ export const ZENITH_AUTOS_KEY = 'decodesim.zenithAutos.v1';
 export const ROBOT_LIBRARY_DB = 'decodesim.robots';
 /** show other players’ imported robots as their real picture/model (default on), or as an outline — per device */
 export const IMPORT_VISUALS_KEY = 'decodesim.importVisuals';
+/** may this device send your imported robot’s picture and 3D model to the rooms you play it in? Absent = not asked yet, and nothing is sent */
+export const IMPORT_SHARE_KEY = 'decodesim.shareImportLook';
 /** Home's player and game counts as last fetched, shown until the fresh ones land (`HomeMenu.tsx`) */
 export const HOME_STATS_KEY = 'decodesim.homeStats.v1';
 /** the reward grants a toast has already announced on this device, so a reload does not repeat one (`src/eventToasts.ts`) */
 export const TOASTS_SEEN_KEY = 'decodesim.toastsSeen.v1';
 /** the board Leaderboards last showed, per game, so a bare `/records` opens on it (`src/ui/boardMemory.ts`) */
 export const RECORDS_BOARD_KEY = 'decodesim.recordsBoard.v1';
+/** per account, the year the year-in-review page was opened and the year its invitation was settled (`src/wrapped.ts`) */
+export const WRAPPED_STATE_KEY = 'decodesim.wrapped.v1';
+/** when a signed-out player pressed "Sign in" on the year-in-review card, so the page opens once they are in (`src/wrapped.ts`) */
+export const WRAPPED_SIGNIN_KEY = 'decodesim.wrappedSignIn.v1';
+/** the year-in-review page's sound switch, `off` once turned off (`src/ui/wrapped/Wrapped.tsx`) */
+export const WRAPPED_SOUND_KEY = 'decodesim.wrappedSound.v1';
+/**
+ * A DEVELOPER SWITCH, NOT A STORED VALUE: `full` or `short` makes `/<game>/wrapped` draw a
+ * sample year instead of asking the server (`src/ui/wrapped/source.ts`). The app only READS it,
+ * and only on `localhost`/`127.0.0.1`; nothing writes it, so it is not in the inventory below
+ * and the privacy table does not list it.
+ */
+export const WRAPPED_SAMPLE_KEY = 'dsim.dev.wrappedSample';
 
 /**
  * THE INVENTORY, in the order the privacy page prints it: `necessary` first (the ones you
@@ -173,11 +194,18 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
       'The last 10 are kept; the oldest goes first past that. Deleting a run removes it at once.',
   },
   {
+    key: PRACTICE_BEST_KEY,
+    storage: 'local',
+    category: 'necessary',
+    purpose: 'Your best solo practice score in each game, for the results screen.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
     key: ROBOT_LIBRARY_DB,
     storage: 'indexeddb',
     category: 'necessary',
     purpose:
-      'Robots you imported from CAD: a simplified 3D model of each, its pictures, and the setup that makes it drive like the real one. An import you have not saved yet is kept here too, so a reload does not lose it. The models stay on this device; only a robot’s measurements travel with your settings. When you play an imported robot in a custom or LAN room, its top picture (and, in BIOBUZZ, a lighter copy of its model) is also sent to the other people in that room, kept in memory only for as long as the room lasts.',
+      'Robots you imported from CAD: a simplified 3D model of each, its pictures, and the setup that makes it drive like the real one. An import you have not saved yet is kept here too, so a reload does not lose it. The models stay on this device. A robot’s measurements (its outline, heights, wheel and mechanism positions) travel with your settings, go to everyone in a room you play it in, and are kept in that room’s saved replay. Its top picture and, in BIOBUZZ, a lighter copy of its model go to the room only if you share them (Configure, Network), and the room keeps them in memory only while it lasts.',
     retention:
       'Until you delete a robot from your imported robots or clear your browser data. An unsaved import goes when you save or discard it, or after 30 days.',
   },
@@ -207,6 +235,28 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     retention: 'Removed when you enter the match, or shortly after it expires.',
   },
   {
+    key: WRAPPED_STATE_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose:
+      'Which of your accounts has opened your year on DSIM this year, and whether its one-time invitation was answered, so the invitation and the unread dot do not come back.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
+    key: WRAPPED_SOUND_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose: 'Whether the music on your year on DSIM is switched off.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
+    key: WRAPPED_SIGNIN_KEY,
+    storage: 'session',
+    category: 'necessary',
+    purpose: 'That you pressed Sign in on your year on DSIM, so the page opens once you are signed in.',
+    retention: 'Ends with this browser tab.',
+  },
+  {
     key: VERIFY_BANNER_KEY,
     storage: 'session',
     category: 'necessary',
@@ -226,7 +276,7 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     storage: 'local',
     category: 'preference',
     purpose:
-      'Whether anonymous usage analytics are on. Absent means on, because the measurement is cookieless and carries no identifiers; the switch is below.',
+      'Whether anonymous usage analytics are on. Absent means on, because DSIM’s own measurement is cookieless and carries no identifiers. On the public website the same switch also controls Google Analytics. The switch is below.',
     retention: 'Until you clear your browser data.',
   },
   {
@@ -281,6 +331,14 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     purpose:
       'The site-wide player and game counts the home page last showed, so they are on screen while the current ones load. Public totals; nothing about you.',
     retention: 'Until you clear your browser data. Replaced each time the home page loads the counts.',
+  },
+  {
+    key: IMPORT_SHARE_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose:
+      'Whether your imported robot’s picture and 3D model are sent to the rooms you play it in. Absent means you have not chosen yet, and nothing is sent until you do.',
+    retention: 'Until you clear your browser data.',
   },
   {
     key: IMPORT_VISUALS_KEY,
@@ -345,11 +403,25 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     retention: 'Until you clear your browser data.',
   },
   {
+    key: WINTER_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose: 'Whether you want the winter decorations, once you have picked.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
     key: TOASTS_SEEN_KEY,
     storage: 'local',
     category: 'preference',
     purpose:
       'Which unlocked badges a corner notice has already told you about, as a list of the last 50 reward ids, so a reload does not tell you again.',
+    retention: 'Until you clear your browser data.',
+  },
+  {
+    key: PHONE_SETUP_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose: 'Whether you have finished or skipped the first-time setup on this phone, so it is not shown again.',
     retention: 'Until you clear your browser data.',
   },
   {

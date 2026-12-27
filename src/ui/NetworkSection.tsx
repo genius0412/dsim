@@ -10,6 +10,7 @@ import {
 } from '../net/predictionPref';
 import { getShowOthersImported, setShowOthersImported, subscribeShowOthersImported } from '../net/importVisualsPref';
 import { OptRow, ToggleRow } from './OptRow';
+import { ShareLookRow } from './ShareLookRow';
 import { importerEnabled } from '../seasonVisibility';
 
 /**
@@ -41,6 +42,12 @@ import { importerEnabled } from '../seasonVisibility';
  * concerns every game: a DECODE player's 2D picture is a download too. Graphics only exists for a
  * game with a 3D view, so a DECODE player would never have found it there. Not drawn where the
  * importer is closed (`importerEnabled`); the stored preference is left as it is.
+ *
+ * The same panel holds the OTHER direction: "Share my imported robot’s look in rooms"
+ * (`getShareOwnLook`), whether this device sends its own imported robot’s picture and model to the
+ * rooms it plays in. Unanswered reads as Off here, and nothing is sent until it is On: the lobby
+ * asks once (`ShareLookDialog`). Turning it Off in a room withdraws the look from it. The row is `ShareLookRow`,
+ * also drawn in the lobby's Your robot section and the importer's Review step.
  */
 export function NetworkSection() {
   const [prediction, setPrediction] = useState<PredictionPref>(() => getPredictionPref());
@@ -57,11 +64,10 @@ export function NetworkSection() {
           <OptRow<PredictionPref>
             value={prediction}
             cols="two"
-            lead
             onPick={setPredictionPref}
             options={PREDICTION_PREFS.map((p) => ({ v: p, t: PREDICTION_LABELS[p], d: PREDICTION_BLURBS[p] }))}
           />
-          <p className="ds-hint">Used only in 3D-physics rooms.</p>
+          <p className="ds-hint">Applies online, in 3D physics rooms.</p>
         </div>
       </section>
 
@@ -79,6 +85,7 @@ export function NetworkSection() {
               onDesc="Downloads each robot’s picture, and its model in the BIOBUZZ 3D view"
               offDesc="You see an outline instead. Nothing is downloaded"
             />
+            <ShareLookRow />
           </div>
         </section>
       )}

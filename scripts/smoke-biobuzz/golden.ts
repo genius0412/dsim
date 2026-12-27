@@ -12,9 +12,10 @@ import type { RobotCommand, World } from '../../src/types';
 import { SIM_DT, SIM_VERSION } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
+import { BB_FIXED_FLY_DEFAULT } from '../../src/games/biobuzz/config';
 import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import { judgeGolden, runGolden, scriptedCommand, type GoldenScene } from '../simGolden';
-import { setup, type Check } from './harness';
+import { intakeStaysDown, setup, type Check } from './harness';
 
 const GOLDEN: Record<number, Record<string, string[]>> = {
   4: {
@@ -39,10 +40,28 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // `SIM_PATCH` 13 (2026-11-01): G407/G408 per TU07. Only penalty state moves (the G407 re-arm
     // window counts fewer instances in this scene); physics is identical, measured position by
     // position. Stamped 12, the scene still lands on the row it had.
-    'biobuzz 2v2 (2d)': ['e25d6570d218c2d2', 'fa3c62480cf3d832', '7c62475cef000a8a', '56e80d4e303082b9', '00d3b09ef85f2782', 'cdcccbe6e149e398'],
-    'biobuzz 2v2 (2d) @ patch 12': ['e25d6570d218c2d2', 'fa3c62480cf3d832', 'fd2d0c6c61504af9', 'e86bb911f0f091c5', 'c981465a5b43a2b9', '5dac4ceb4eccbe59'],
-    'biobuzz 2v2 (2d) @ patch 9': ['e25d6570d218c2d2', '683a19150e00f499', '26119334de40d3f5', '58e510fc59739850', 'fc95c371776b52b8', '9862699b7f18a07c'],
-    'biobuzz solo (3d)': ['d519c92daeaeff1e', '12ef7941c78c6823', 'd46fe240f75c7ca5'],
+    // `SIM_PATCH` 16 (2026-12-25): the intake is open at its ends, so a robot takes elements it used to
+    // push along. Stamped 15, the scene still lands on the row it had. The 3D solo scene meets none
+    // at its side, and did not move: to everything but an element the robot is the same body.
+    // `SIM_PATCH` 17 (2026-12-25): the launcher stands on the upper body, so it releases higher, the 3D
+    // chassis is solid up to it, and the cards name their heights. Stamped 16, both scenes still land
+    // on the rows they had.
+    // `SIM_PATCH` 18 (2026-12-26): the grip starts where the drawn wheels touch an element, half an inch
+    // under the roller line. Stamped 17, the 2v2 scene lands on the row it had. The 3D solo did not move.
+    // `SIM_PATCH` 21 (2026-12-26): every launcher stands whole on the deck, so launch points moved. The rule has no
+    // gate, so every row here was re-pinned. With only the old launch points put back, all six 2D rows returned.
+    'biobuzz 2v2 (2d)': ['b6de866d418a04c1', '377c41aa087be576', '95ab134e6456a841', '8b4d45c657ff943a', 'cc8924d7d99086d2', '9fd93432e363ecd1'],
+    'biobuzz 2v2 (2d) @ patch 17': ['b6de866d418a04c1', 'a7ec9a1a9153ddab', '86044352433e5d69', 'd5a63a84c6ee8623', '836c154688c129a1', '29bd692a94c9a78a'],
+    'biobuzz 2v2 (2d) @ patch 16': ['23608f2f3842829d', '6351f0b44ce433f8', '47ebda2519ada4e4', '17dabf519a4ceb76', '2baf49a550b6170f', '6a477908efc95046'],
+    'biobuzz 2v2 (2d) @ patch 15': ['5a66267682c32b9d', 'fbddc20db9715262', 'bf4a3e2405c13086', '3c9f300d76d11b26', '21093ec22a31fa12', '61c760e1a28ad32b'],
+    'biobuzz 2v2 (2d) @ patch 12': ['5a66267682c32b9d', 'fbddc20db9715262', 'bf4a3e2405c13086', '3c9f300d76d11b26', '21093ec22a31fa12', '61c760e1a28ad32b'],
+    'biobuzz 2v2 (2d) @ patch 9': ['5a66267682c32b9d', 'cf83df3099ac1ec8', '6063ff23ef6457e6', '0095a6a6ca3daa8b', '4a09a611673520d7', '80c3052c07add69d'],
+    // `SIM_PATCH` 20 (2026-12-26): the 3D robot starts with its intake folded, so with no intake out in front of
+    // it for the first ticks, and lifts it when its four preloaded POLLEN leave no room. The rule has no gate; with
+    // the intake held down the scene still lands on the row it had, which is '@ intake down'.
+    'biobuzz solo (3d)': ['a239d1bccdc2451a', '44e235b7a46814d7', '3a856df47903264a'],
+    'biobuzz solo (3d) @ intake down': ['27a3b3c27b32c55c', 'e12f9c74a7155f49', '10d4acf24b9d3603'],
+    'biobuzz solo (3d) @ patch 16': ['d860a0b0ad95d853', '8e848e3749205423', '372d3bfa9ffebddd'],
   },
 };
 
@@ -61,7 +80,14 @@ const armed = (w: World): World => {
   return w;
 };
 
-const preset = (i: number) => BB_PRESET_LIST[i % BB_PRESET_LIST.length];
+/** the robots these scenes were pinned with. The StarterBot card ran the kit's setpoint wheel until
+ *  2026-12-25 and a standard robot no longer has one, so the scene names it. */
+const preset = (i: number, heights = true) => {
+  const { heightIn, ...rest } = BB_PRESET_LIST[i % BB_PRESET_LIST.length];
+  // the cards named no height until `SIM_PATCH` 17, so a stamped scene has none
+  const p = heights ? { ...rest, heightIn } : rest;
+  return p.name === 'StarterBot' ? { ...p, flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] } } : p;
+};
 
 export function goldenChecks(check: Check): void {
   const scenes: GoldenScene[] = [
@@ -83,7 +109,7 @@ export function goldenChecks(check: Check): void {
       every: 400,
     },
     {
-      name: 'biobuzz 2v2 (2d) @ patch 9',
+      name: 'biobuzz 2v2 (2d) @ patch 17',
       game: 'biobuzz',
       build: () =>
         armed(
@@ -92,6 +118,60 @@ export function goldenChecks(check: Check): void {
             setup(1, 'red', preset(1), 0),
             setup(2, 'blue', preset(2), 1),
             setup(3, 'red', preset(3), 1),
+          ]),
+        ),
+      patch: 17,
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 2400,
+      every: 400,
+    },
+    {
+      name: 'biobuzz 2v2 (2d) @ patch 16',
+      game: 'biobuzz',
+      build: () =>
+        armed(
+          createBiobuzzWorld('match', 31, [
+            setup(0, 'blue', preset(0, false), 0),
+            setup(1, 'red', preset(1, false), 0),
+            setup(2, 'blue', preset(2, false), 1),
+            setup(3, 'red', preset(3, false), 1),
+          ]),
+        ),
+      patch: 16,
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 2400,
+      every: 400,
+    },
+    {
+      name: 'biobuzz 2v2 (2d) @ patch 15',
+      game: 'biobuzz',
+      build: () =>
+        armed(
+          createBiobuzzWorld('match', 31, [
+            setup(0, 'blue', preset(0, false), 0),
+            setup(1, 'red', preset(1, false), 0),
+            setup(2, 'blue', preset(2, false), 1),
+            setup(3, 'red', preset(3, false), 1),
+          ]),
+        ),
+      patch: 15,
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 2400,
+      every: 400,
+    },
+    {
+      name: 'biobuzz 2v2 (2d) @ patch 9',
+      game: 'biobuzz',
+      build: () =>
+        armed(
+          createBiobuzzWorld('match', 31, [
+            setup(0, 'blue', preset(0, false), 0),
+            setup(1, 'red', preset(1, false), 0),
+            setup(2, 'blue', preset(2, false), 1),
+            setup(3, 'red', preset(3, false), 1),
           ]),
         ),
       patch: 9,
@@ -106,10 +186,10 @@ export function goldenChecks(check: Check): void {
       build: () =>
         armed(
           createBiobuzzWorld('match', 31, [
-            setup(0, 'blue', preset(0), 0),
-            setup(1, 'red', preset(1), 0),
-            setup(2, 'blue', preset(2), 1),
-            setup(3, 'red', preset(3), 1),
+            setup(0, 'blue', preset(0, false), 0),
+            setup(1, 'red', preset(1, false), 0),
+            setup(2, 'blue', preset(2, false), 1),
+            setup(3, 'red', preset(3, false), 1),
           ]),
         ),
       patch: 12,
@@ -122,6 +202,26 @@ export function goldenChecks(check: Check): void {
       name: 'biobuzz solo (3d)',
       game: 'biobuzz',
       build: () => armed(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0), 0)], undefined, '3d')),
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 900,
+      every: 300,
+    },
+    {
+      name: 'biobuzz solo (3d) @ intake down',
+      game: 'biobuzz',
+      build: () => armed(intakeStaysDown(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0), 0)], undefined, '3d'))),
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 900,
+      every: 300,
+    },
+    {
+      name: 'biobuzz solo (3d) @ patch 16',
+      game: 'biobuzz',
+      // (patch 20's fold and lift have no gate, so they are taken out: this row pins the rules it is stamped with)
+      build: () => armed(intakeStaysDown(createBiobuzzWorld('match', 32, [setup(0, 'blue', preset(0, false), 0)], undefined, '3d'))),
+      patch: 16,
       step: biobuzzStep,
       command: bbCommand,
       ticks: 900,

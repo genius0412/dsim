@@ -9,14 +9,14 @@ import {
   BB_HIVE_OPEN_Z,
   BB_HIVE_UP_STAGED,
   BB_HIVE_X,
-  BB_LAUNCH_Z0,
   BB_POLLEN_R,
   FLOWER_MOUTH,
   bbHopperCap,
 } from './config';
 import { otherSide } from './hive';
-import { bbIntakeAccepts } from './mechs';
-import { bbImportDumpZ } from './importMech';
+import { bbIntakeAccepts, bbLauncherOf } from './mechs';
+import { shotSpin } from '../../sim/sandbox';
+import { bbDumpZ } from './importMech';
 import { rectContains, type BbCellSide, type LocalRect, type ScoreTarget, type Vec3 } from './state';
 import { bbEvalStart } from './start';
 
@@ -93,9 +93,12 @@ export function pollenIn(world: World, r: RobotState, mouth: LocalRect): Artifac
  * decline. Before 10 the opponent's was refused here for every build, and a replay recorded then
  * still is. All of it is the one pure predicate `bbIntakeAccepts`. A refused element is simply not
  * taken: it stays on the floor for the solve to push, exactly like one meeting a full hopper.
+ *
+ * `lowFlight` takes one tagged `flight` too: in 3D, an element hopping in the mouth
+ * (`sim3d/elements3d.ts`, `SIM_PATCH` 16).
  */
-export function capturePollen(world: World, r: RobotState, ball: Artifact): boolean {
-  if (ball.state.kind !== 'ground') return false;
+export function capturePollen(world: World, r: RobotState, ball: Artifact, lowFlight = false): boolean {
+  if (ball.state.kind !== 'ground' && !(lowFlight && ball.state.kind === 'flight')) return false;
   if (!bbIntakeAccepts(r.spec, r.alliance, ball.color, simPatchAtLeast(world, 10))) return false;
   if (r.hopper.length >= bbHopperCap(r.spec)) return false;
   ball.state = { kind: 'held', robot: r.id, slot: r.hopper.length, lx: 0, ly: 0, side: 0 };
@@ -167,7 +170,7 @@ export function takeHeld(world: World, r: RobotState, color: Artifact['color']):
  * that `origin` is, for the same reason: a TURRET's muzzle is the hood lip, which swings about
  * the flywheel axle, so its release drops as the barrel elevates (`bbMuzzleLocal`, `robot.ts` —
  * the one function the sim and the 3D scene both read). A caller that omits it releases at
- * `BB_LAUNCH_Z0`, which is what a DUMPER does: a tipping tray has no hood and its lip does not
+ * `bbDumpZ`, which is what a DUMPER does: a tipping tray has no hood and its lip does not
  * move. ⚠️ Whatever a caller passes here MUST be what it solved its arc against, or every shot
  * arrives off by the difference — that bug shipped once already, at 2 in.
  */
@@ -189,10 +192,13 @@ export function releasePollen(
   // 2026-09-12). It is stamped HERE, at the one place a POLLEN becomes a flight, so no launcher
   // archetype can forget it.
   held.state = { kind: 'flight', target: r.alliance, by: r.alliance };
+  // a sandbox launcher's SPIN rides the flight (`spinStep`); a dumper throws none
+  const spin = shotSpin(r.spec);
+  if (spin && bbLauncherOf(r.spec, 0).kind !== 'dumper') held.state.spin = spin;
   held.pos = { x: o.x, y: o.y };
   held.vel = { x: v.x, y: v.y };
-  // a dumper's tray lip: `BB_LAUNCH_Z0`, or an IMPORT's placed lip (`bbImportDumpZ`)
-  held.z = z ?? (r.spec.imported ? bbImportDumpZ(r.spec) : BB_LAUNCH_Z0);
+  // a dumper's tray lip (`bbDumpZ`: a standard robot's, or an IMPORT's placed one)
+  held.z = z ?? bbDumpZ(r.spec);
   held.vz = v.z;
 }
 

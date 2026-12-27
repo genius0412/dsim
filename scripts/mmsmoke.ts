@@ -592,6 +592,50 @@ const friendsOf = (table: Record<string, string[]>) => async (u: string): Promis
   const capDedicated = Number(/^SATELLITE_MAX_ROOMS_DEDICATED=(\d+)/m.exec(sh)?.[1] ?? NaN);
   check('fleet: dedicated-core satellites declare a MAX_ROOMS between the shared cap and 24',
     capDedicated >= cap && capDedicated < 24, `${capDedicated} vs shared ${cap}`);
+
+  // ---- PRODUCTION IS BUILT FROM A CLEAN COMMIT ON main (2026-11-18) ---------------------------
+  // With no flag the script deploys production from whatever tree it runs in, and the usual
+  // checkout is alpha. `bash scripts/deploy-guard-test.sh` runs the rule's twelve cases in
+  // throwaway repositories; these hold that it is still asked, first, and of the right thing.
+  const lf = sh.replace(/\r\n/g, '\n');
+  const asked = lf.indexOf('require_main_tree || exit 1');
+  check('deploy guard: production asks the tree before the router deploy, the Zenith fetch and every fly deploy',
+    asked > 0 && asked < lf.indexOf('if [ "$ROUTER" -eq 1 ]') && asked < lf.indexOf('node scripts/fetch-zenith.mjs') && asked < lf.indexOf('fly deploy --remote-only'));
+  check('deploy guard: it asks the COMMIT (an ancestor of origin/main) and the tracked files, and only without --alpha',
+    /git merge-base --is-ancestor "\$head" origin\/main/.test(lf) && /git status --porcelain --untracked-files=no/.test(lf) &&
+      /if \[ "\$ALPHA" -eq 0 \]; then\n\s+require_main_tree \|\| exit 1/.test(lf));
+  check('deploy guard: --check stops before anything is deployed', /if \[ "\$CHECK" -eq 1 \]; then\n[^\n]*\n\s+exit 0\nfi/.test(lf) && lf.indexOf('if [ "$CHECK" -eq 1 ]') < lf.indexOf('if [ "$ROUTER" -eq 1 ]'));
+  // the listing after the deploy is a pipeline in a command substitution: unguarded, a flake there
+  // ended the script silently with every satellite left on fly.toml's size
+  check('deploy: the machine listing is tried twice, and a second failure is said and fails the script',
+    /if ! ids=\$\(satellite_ids\); then\n[^\n]*trying once more[^\n]*\n\s+sleep[^\n]*\n\s+if ! ids=\$\(satellite_ids\); then\n\s+list_rc=1/.test(lf) &&
+      /if \[ "\$list_rc" -ne 0 \]; then\n\s+exit 1\nfi/.test(lf) && lf.includes('COULD NOT BE LISTED'));
+  const announce = readFileSync(new URL('./announce-deploy.sh', import.meta.url), 'utf8');
+  check('deploy guard: announce-deploy.sh asks before it tells anyone a restart is coming',
+    announce.indexOf('fly-deploy.sh" --check') > 0 && announce.indexOf('fly-deploy.sh" --check') < announce.indexOf('/api/admin/announce'));
+
+  // ---- THE DESKTOP RELEASE'S BUILD JOBS HOLD NO WRITE TOKEN (2026-11-18) -----------------------
+  // The builds are unsigned, so who can write a release is all that stands between it and every
+  // installed app. Read as text: the suite has no YAML parser, and the shape is what matters.
+  const rel = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const job = (name: string): string => {
+    const from = rel.indexOf(`\n  ${name}:\n`);
+    if (from < 0) return '';
+    const rest = rel.slice(from + 1);
+    const next = rest.slice(1).search(/\n  [a-z]+:\n/);
+    return next < 0 ? rest : rest.slice(0, next + 1);
+  };
+  check('release: the workflow is read-only, and only draft and publish may write',
+    /\npermissions:\n  contents: read\n/.test(rel) && ['draft', 'publish'].every((j) => /\n    permissions:\n      contents: write\n/.test(job(j))) &&
+      ['build', 'collect'].every((j) => job(j).length > 0 && !/permissions:/.test(job(j))));
+  check('release: the build job checks out without credentials, never publishes and is handed no token',
+    /persist-credentials: false/.test(job('build')) && /electron-builder --publish never/.test(job('build')) &&
+      !/--publish always/.test(rel) && !/GITHUB_TOKEN|GH_TOKEN/.test(job('build')) && !/GITHUB_TOKEN|GH_TOKEN/.test(job('collect')));
+  check('release: the jobs that may write run no code from the repository (no checkout, no npm, no node)',
+    ['draft', 'publish'].every((j) => !/actions\/checkout|\bnpm\b|\bnpx\b|\bnode\b/.test(job(j))));
+  check('release: every asset is checked before the publish job, on a dry run too',
+    /needs: collect/.test(job('publish')) && !/\n    if:/.test(job('collect')) &&
+      ['DSIM-Setup.exe', 'DSIM-Portable.exe', 'DSIM-mac.dmg', 'DSIM-linux.AppImage', 'latest.yml', 'latest-linux.yml'].every((f) => job('collect').includes(f)));
   // TWO checks, not one, because DECLARING the variable and PASSING it are separate
   // failures and only the first is visible in a diff: a `SATELLITE_MAX_ROOMS=6` that no
   // command line reads looks exactly like a working cap and silently leaves every
@@ -1152,6 +1196,138 @@ const friendsOf = (table: Record<string, string[]>) => async (u: string): Promis
     { homeRegion: 'iad', accessMs: 20 },
   ]);
   check('host pick: a non-number accessMs reads 0, never string arithmetic', typeof junk.cost === 'number' && Number.isFinite(junk.cost));
+}
+
+{
+  // I1 (merge audit DB-03 / SECURITY-05). THE HOSTED MODERATION BUDGET HAS TWO POOLS. A public,
+  // unauthenticated probe (`GET /api/username-available`) may spend only 60 of the 300 calls a
+  // minute, so it can never exhaust what a real name claim draws from; and a claim that meets a
+  // spent pool is REFUSED (`budget: true`), not passed unchecked. A provider failure stays plain
+  // fail-open. A stub provider stands in for the network. `server/moderation.ts` reads its env at
+  // load, and `matchmaking` has already loaded one copy without a key, so each scenario imports a
+  // fresh copy by query string.
+  type Mod = typeof import('../server/moderation');
+  const BAD = new Set(['flaggedclaim', 'flaggedprobe']);
+  let calls = 0;
+  let broken = false;
+  const realFetch = globalThis.fetch;
+  const realWarn = console.warn;
+  const realNow = Date.now;
+  let clock = 1_000_000_000_000;
+  (globalThis as { fetch: unknown }).fetch = async (_u: unknown, init: { body: string }) => {
+    calls++;
+    if (broken) throw new Error('provider down');
+    const input = (JSON.parse(init.body) as { input: string }).input;
+    return { ok: true, json: async () => ({ results: [{ flagged: BAD.has(input), category_scores: { hate: /^hate/.test(input) ? 0.33 : 0.1, sexual: 0.9 } }] }) };
+  };
+  console.warn = () => {};
+  Date.now = () => clock;
+  const prevKey = process.env.MODERATION_API_KEY;
+  const prevMax = process.env.MODERATION_MAX_PER_MINUTE;
+  process.env.MODERATION_API_KEY = 'test-key';
+  delete process.env.MODERATION_MAX_PER_MINUTE;
+  const fresh = (tag: string): Promise<Mod> => import(`../server/moderation.ts?${tag}` as string) as Promise<Mod>;
+  try {
+    const m = await fresh('i1-flood');
+    check('I1: the stub moderation is on, 300 a minute, probes capped at 60', m.moderationEnabled && m.MODERATION_BUDGET_PER_MIN === 300 && m.MODERATION_PROBE_PER_MIN === 60);
+
+    // 301 distinct probe names (what a curl loop does): the provider sees 60, the rest pass unchecked
+    let probeOver = 0;
+    for (let i = 0; i < 301; i++) {
+      const r = await m.moderateName(`probename${i}`, { probe: true });
+      if (r.allowed !== true) probeOver++;
+      if (i >= 60 && (r.checked !== false || r.allowed !== true)) probeOver++;
+    }
+    check('I1: 301 probes cost the provider 60 calls and never refuse a name', calls === 60 && probeOver === 0, `calls=${calls}`);
+
+    // the claim pool is untouched: a flagged name is still REFUSED, with the flood in progress
+    const flagged = await m.moderateName('flaggedclaim');
+    check('I1: after the flood a flagged name is still refused by a claim', flagged.allowed === false && flagged.checked === true && flagged.budget === undefined);
+    // 240 more claims fit in the minute (60 probes + 1 flagged above + 239 = 300)
+    let claimed = 0;
+    for (let i = 0; i < 239; i++) if ((await m.moderateName(`claimname${i}`)).checked === true) claimed++;
+    check('I1: at least 240 of the 300 were left for claims (the whole rest of the pool)', claimed === 239 && calls === 300, `claimed=${claimed} calls=${calls}`);
+
+    // pool spent: a claim is told so, and a flagged name is NOT silently allowed as a plain pass
+    const spent = await m.moderateName('flaggedclaim2');
+    check('I1: a claim on a spent pool reports budget:true (allowed, unchecked) so the route can refuse', spent.allowed === true && spent.checked === false && spent.budget === true);
+    check('I1: ...and made no provider call', calls === 300);
+    const probeSpent = await m.moderateName('probeafter', { probe: true });
+    check('I1: a probe on a spent pool is answered unchecked, no call', probeSpent.checked === false && calls === 300);
+    check('I1: a CACHED name needs no budget, spent or not', (await m.moderateName('claimname0')).checked === true);
+
+    // the minute rolls: the pool refills and the same flagged name is refused again
+    clock += 61_000;
+    BAD.add('flaggedclaim2');
+    const back = await m.moderateName('flaggedclaim2');
+    check('I1: the next minute checks claims again and refuses the flagged name', back.allowed === false && back.checked === true && back.budget === undefined);
+
+    // match-end writes stay fail-open: scrubName on a spent pool returns the name unchanged
+    const m2 = await fresh('i1-scrub');
+    clock += 61_000;
+    for (let i = 0; i < 300; i++) await m2.moderateName(`spend${i}`);
+    check('I1: scrubName on a spent pool keeps the name (match-end writes stay fail-open)', (await m2.scrubName('flaggedprobe', 'Player')) === 'flaggedprobe');
+
+    // a provider FAILURE is plain fail-open, never `budget`
+    const m3 = await fresh('i1-down');
+    broken = true;
+    const down = await m3.moderateName('provider down name');
+    check('I1: a provider failure is allowed and unchecked, NOT flagged as budget', down.allowed === true && down.checked === false && down.budget === undefined);
+    broken = false;
+
+    // the provider's own flag misses a one-word name: a hate score of 0.25 refuses, no other category does
+    const hate = await m3.moderateName('hateful one');
+    const other = await m3.moderateName('ordinary one');
+    check('names: an unflagged name with a high hate score is refused, a high score elsewhere is not', !hate.allowed && hate.checked && other.allowed && other.checked);
+
+    // probe on a pool someone else already spent leaves the probe counter alone (no throw, no call)
+    const m4 = await fresh('i1-take');
+    clock += 61_000;
+    let took = 0;
+    for (let i = 0; i < 70; i++) if (m4.takeProviderBudget(clock, true)) took++;
+    check('I1: takeProviderBudget gives a probe 60 and the shared pool keeps 240', took === 60 && m4.takeProviderBudget(clock) === true);
+    let rest = 1;
+    for (let i = 0; i < 300; i++) if (m4.takeProviderBudget(clock)) rest++;
+    check('I1: ...exactly 240 non-probe takes in all', rest === 240, String(rest));
+    check('I1: ...and it refills after a minute, probes included', m4.takeProviderBudget(clock + 60_000, true));
+  } finally {
+    (globalThis as { fetch: unknown }).fetch = realFetch;
+    console.warn = realWarn;
+    Date.now = realNow;
+    if (prevKey === undefined) delete process.env.MODERATION_API_KEY;
+    else process.env.MODERATION_API_KEY = prevKey;
+    if (prevMax !== undefined) process.env.MODERATION_MAX_PER_MINUTE = prevMax;
+  }
+
+  // the doors, pinned in source: the public probe is a probe, every persistent claim refuses on `budget`
+  const api = readFileSync('server/api.ts', 'utf8').replace(/\r\n/g, '\n');
+  const comps = readFileSync('server/competitions.ts', 'utf8').replace(/\r\n/g, '\n');
+  check('I1: /api/username-available is the ONLY probe', /moderateName\(username, \{ probe: true \}\)/.test(api) && (api.match(/probe: true/g) ?? []).length === 1);
+  check(
+    'I1: the handle and username claims answer 400 with NAME_CHECK_BUSY on budget',
+    (api.match(/if \(nameCheck\.budget\) return json\(400, \{ error: NAME_CHECK_BUSY \}\), true;/g) ?? []).length === 2,
+  );
+  check('I1: competition public text refuses on budget too', /if \(r\.budget\) refuse\(400, NAME_CHECK_BUSY\);/.test(comps));
+  check('I1: the refusal is a sentence with a next step', m_busy() === 'Couldn’t check that name right now. Try again in a minute.');
+  function m_busy(): string {
+    return (readFileSync('server/moderation.ts', 'utf8').replace(/\r\n/g, '\n').match(/NAME_CHECK_BUSY = '([^']*)'/) ?? [])[1] ?? '';
+  }
+}
+
+{
+  // I2, I3, I4, I6, I8 (merge audit server hardening), pinned in source: each is a door or a sentence
+  // that cannot be driven without a database and a token.
+  const rd = (f: string): string => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  const api = rd('server/api.ts');
+  check('I2: the account-link callback (a GET the closed-site door skips) is refused on a closed site, before the provider is asked',
+    /const who = readState\(state\);\n\s*if \(!who \|\| who\.provider !== provider\) return back\('error'\);\n[\s\S]{0,300}?if \(await lockdownRefusal\(who\.userId, 'site'\)\) return back\('closed'\);\n\s*const providerUserId = await exchangeForId/.test(api));
+  check('I2: the account page words link=closed', /p === 'closed'/.test(rd('src/ui/LinkedAccounts.tsx')));
+  check('I3: ?season= is refused outside int4 (400), not passed to Postgres (500)',
+    /sn < 0 \|\| sn > 2147483647\) return json\(400, \{ error: 'bad season' \}\)/.test(api));
+  check('I4: the Ko-fi token is compared as sha256 digests with timingSafeEqual, and never with !==',
+    /timingSafeEqual\(sha\(payload\.verification_token\), sha\(secret\)\)/.test(api) && !/verification_token !== secret/.test(api) && /import \{ createHash, timingSafeEqual \} from 'node:crypto'/.test(api));
+  check('I6: no comment claims a stored seed reproduces a draw', !/stored seed reproduces/.test(rd('src/competition/schedule.ts')) && /SEED is\n \* not stored/.test(rd('src/competition/schedule.ts')));
+  check('I8: the auth log line does not name the alpha branch', !/alpha branch/.test(rd('server/auth.ts')));
 }
 
 // ---- report ----------------------------------------------------------------

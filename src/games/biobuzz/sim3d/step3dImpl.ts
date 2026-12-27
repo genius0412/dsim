@@ -1,3 +1,4 @@
+import { spinStep } from '../../../sim/sandbox';
 import type { RobotCommand, Vec2, World } from '../../../types';
 import { updateRobot, type DriveWrench } from '../../../sim/robot';
 import { robotsEnabled } from '../../../sim/match';
@@ -6,8 +7,9 @@ import { bbAimAssist } from '../play';
 import { updateBiobuzzPenalties } from '../penalties';
 import { bbApplyScore, bbScoreWorld } from '../score';
 import { biobuzzStepMatch } from '../step';
-import { BB_HALF_X, BB_HALF_Y } from '../config';
-import { engineFor, syncElements, syncRobots, applyHiveTilt, stepWorld3d, readback, containmentPass, groundRoll3d, robotBodyOf, setRobotSpin } from './engineImpl';
+import { BB3_PARK_SPIN, BB3_PARK_V, BB_HALF_X, BB_HALF_Y } from '../config';
+import { intakeReachPre18 } from '../robot';
+import { engineFor, holdRobot, intakeStages3d, syncElements, syncRobots, applyHiveTilt, stepWorld3d, readback, containmentPass, groundRoll3d, robotBodyOf, setRobotSpin } from './engineImpl';
 import { round4 } from './math3';
 import { applyRobotWrench } from './robot3d';
 import { deriveTick } from './derive';
@@ -81,6 +83,11 @@ const ZERO_CMD: RobotCommand = {
   fire: false,
 };
 
+/** is this command asking the drivetrain for nothing at all? */
+function atRest(c: RobotCommand | undefined): boolean {
+  return !c || (c.driveX === 0 && c.driveY === 0 && c.rotate === 0 && !c.leftDrive && !c.rightDrive);
+}
+
 export function step3d(world: World, dt: number, commands: Map<number, RobotCommand>): void {
   world.time += dt;
   world.tick++;
@@ -109,10 +116,24 @@ export function step3d(world: World, dt: number, commands: Map<number, RobotComm
   // header. Nothing between here and readback (8) writes r.vel's JSON.
   const preVels3d = new Map<number, Vec2>(world.robots.map((r) => [r.id, { x: r.vel.x, y: r.vel.y }]));
 
+  // 4b. SPIN on a sandbox robot's shot (`spinStep`): a change of velocity on the JSON, which the sync
+  // below hands to the body like any other edit. Nothing else in the air carries one.
+  for (const b of world.balls) {
+    if (b.state.kind === 'flight' && b.state.spin) b.vz = spinStep(b.vel, b.vz, b.state.spin, dt);
+  }
+
   // 5. sync the persistent 3D world to this tick's JSON.
   const engine = engineFor(world);
   syncRobots(world, engine);
   syncElements(world, engine);
+
+  // a robot being asked for nothing, and where it stands (8a'), after the sync's own fit has moved it
+  const parked = new Map<number, { x: number; y: number; heading: number }>();
+  if (!intakeReachPre18(world)) {
+    for (const r of world.robots) {
+      if (atRest(actual.get(r.id)) && r.spec.zeroPower !== 'coast') parked.set(r.id, { x: r.pos.x, y: r.pos.y, heading: r.heading });
+    }
+  }
 
   // 6. wrenches + the kinematic tray.
   for (const r of world.robots) {
@@ -178,6 +199,27 @@ export function step3d(world: World, dt: number, commands: Map<number, RobotComm
     setRobotSpin(engine, r);
   }
 
+  /**
+   * 8a'. A PARKED ROBOT STANDS STILL (`SIM_PATCH` 18). The motor brake is a force that answers a speed,
+   * so under any steady push, however small, the solve settles at a slow creep: an element wedged under
+   * a deployed ramp's rail walked a robot nobody was driving at 0.13 in/s and turned it. Its tyres hold
+   * it against that. A push that cannot get it past `BB3_PARK_V` or `BB3_PARK_SPIN` in one tick (a
+   * sixteenth of its weight) is such a push, and it stays where it stood. A shove is far over both.
+   */
+  for (const r of world.robots) {
+    const at = parked.get(r.id);
+    if (!at || squareRate.has(r.id)) continue;
+    const v = Math.abs(r.vel.x) + Math.abs(r.vel.y);
+    if ((v === 0 && r.angVel === 0) || v > BB3_PARK_V || Math.abs(r.angVel) > BB3_PARK_SPIN) continue;
+    r.pos.x = at.x;
+    r.pos.y = at.y;
+    r.heading = at.heading;
+    r.vel.x = 0;
+    r.vel.y = 0;
+    r.angVel = 0;
+    holdRobot(engine, r);
+  }
+
   // 8b. wall square-up + rrContacts -- see the header.
   if (spinSquare) recordRobotContacts(world, preVels3d);
   else squareUpRobotsWalls(world, preVels3d, BB_HALF_X, BB_HALF_Y);
@@ -202,6 +244,8 @@ export function step3d(world: World, dt: number, commands: Map<number, RobotComm
 
   // 11. gameplay.
   if (world.biobuzz) {
+    // the intakes first: what they let in this tick is what is down this tick
+    intakeStages3d(world, engine);
     elements3dCapture(world, engine, actual, enabled);
     elements3dAimAndLaunch(world, dt, actual, enabled);
     elements3dPlaceAndRetrieve(world, actual, enabled);

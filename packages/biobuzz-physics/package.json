@@ -1,0 +1,19 @@
+{
+  "name": "@dsim/biobuzz-physics",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSIM's BIOBUZZ physics for another app: run a Zenith auto and get what the robot did.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "sideEffects": ["./dist/worker.js"],
+  "files": ["dist", "examples", "README.md", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./client": { "types": "./dist/client.d.ts", "default": "./dist/client.js" },
+    "./worker": { "types": "./dist/worker.d.ts", "default": "./dist/worker.js" },
+    "./package.json": "./package.json"
+  }
+}

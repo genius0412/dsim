@@ -16,6 +16,7 @@
  *           and nothing was fired: standing still to no effect, including waiting on a shot.
  * `maxStuckS` is the longest RUN of stuck windows.
  */
+import { stampReplayRules } from '../../src/sim/replay';
 import type { Physics } from '../../src/games/types';
 import type { Alliance, RobotCommand, RobotSpec, World } from '../../src/types';
 import { SIM_DT } from '../../src/config';
@@ -142,7 +143,7 @@ export function playBotMatch(job: BotJob): MatchRow {
     startIndex: s.startIndex,
   }));
   const world: World = BIOBUZZ_SIM.createWorld('match', job.seed, setups, undefined, job.physics);
-  if (job.patch !== undefined) world.simPatch = job.patch;
+  if (job.patch !== undefined) stampReplayRules(world, [], job.patch);
   startMatch(world);
   // seeded `(matchSeed, seat)` with the same mix `game.ts` and `Room` use
   const bots = seats.map((s) =>

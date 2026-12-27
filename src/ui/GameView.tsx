@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { screenFadeMs } from './screenFade';
 import { useDialog } from './useDialog';
 import {
   GameController,
@@ -14,14 +15,17 @@ import { PERF_DISPLAY_LEVELS } from '../settings';
 import type { PerfDisplay } from '../types';
 import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../input/bindings';
 import { POWER_DRAW_MAX } from '../config';
-import { MobileControls } from './MobileControls';
+import { MobileControls, useViewport } from './MobileControls';
+import { useTurn } from './PhoneScreens';
+import { touchStage, withDriveThumb } from './mobileActions';
 import { timerPanel } from './timerPanel';
-import { autoHudLine, autoPreNotice } from './autoHud';
+import { loadResults } from './resultsLoader';
+import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
 import { FoulChip } from './FoulChip';
 import { CardSignal } from './CardSignal';
 import { AdSlot, useAdUnitActive } from './AdSlot';
 import { SponsorGameChip } from './Sponsor';
-import { Results } from './Results';
+import { ResultsHost } from './ResultsHost';
 
 import { DEFAULT_MOBILE_LAYOUT } from '../settings';
 import type { NetSession } from '../net/session';
@@ -33,6 +37,8 @@ import { activeZenithAuto } from '../auto/library';
 import { ZENITH_AVAILABLE } from '../auto/available';
 import { seasonFor } from '../seasons';
 import { useCoarsePointer } from './useCoarsePointer';
+import { usePad } from './usePad';
+import { setShellState } from './shellState';
 import type { Alliance, DrivetrainType, RobotSpec } from '../types';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
 import { initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
@@ -44,6 +50,7 @@ import { PaceContext, PaceTag } from './pace/PaceTag';
 import { usePace, useRecordedRunCurve } from './pace/usePace';
 import type { PaceRun } from './pace/resolve';
 import type { PaceCurve } from './pace/curve';
+import { useWinter } from './winterKit';
 
 /**
  * ── WHERE THE CONNECTION CHIP AND THE PING GRAPH WENT ──────────────────────────────────────
@@ -107,6 +114,13 @@ function MotifDots({ motif, className }: { motif: readonly string[]; className?:
   );
 }
 
+/** Give the field the focus when nothing has it. An iPhone sends controller updates only to a page that
+ *  holds focus, and a card or a menu button that leaves takes the focus with it (`GamepadInput.letGo`). */
+function focusField(): void {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  document.querySelector<HTMLElement>('.game-root')?.focus({ preventScroll: true });
+}
+
 /**
  * ONE IN-MATCH OVERLAY as a dialog (design review C07): the card is the dialog, labelled by
  * its title, and `useDialog` moves focus in and traps Tab. NO `onClose` for any of them —
@@ -125,6 +139,8 @@ function MatchOverlay({
   children: ReactNode;
 }) {
   const ref = useDialog();
+  // after `useDialog`'s own hand-back, whose opener is usually a button on the page before
+  useEffect(() => focusField, []);
   return (
     <div className={scrim}>
       <div ref={ref} className={card} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
@@ -134,38 +150,37 @@ function MatchOverlay({
   );
 }
 
+/** one line of the loading screen */
+type LoadStep = { k: string; status: string; done: boolean };
+
 /**
- * THE 3D LOADING SCREEN — the physics chunk and the 3D view, each with its own line.
+ * THE LOADING SCREEN: everything between the match opening and the match being whole.
  *
- * Opaque, over the HUD, on the fixed dark stage (`--ds-stage-bg`, the results screen's ground),
- * because what it replaces is a frame of the 2D field and a HUD with nothing under it. Not a
- * dialog: there is nothing to answer, and Esc still leaves the match. `role="status"` so a step
- * finishing is announced.
+ * ⚠️ ONE BOX FROM ITS FIRST FRAME TO ITS LAST. `steps` is every line this match can wait on, worked
+ * out at mount, and each only changes its status word; the box, the title and the bar never move.
+ * (A line used to be added when its wait began, which re-centred the card.) It covers the field AND
+ * the HUD until the first HUD is laid out and the field has been framed around it, then fades off a
+ * finished picture. `flat` is the 2D view, whose ground themes, so the page behind does not flash.
+ *
+ * The card waits 250 ms before it shows, so a match that opens at once shows a ground and no words.
+ * Not a dialog: there is nothing to answer, and Esc still leaves. `role="status"` announces a step.
  */
-function LoadingScreen({
-  game,
-  physics,
-  view,
-  hold,
-}: {
-  game: string;
-  physics: boolean;
-  view: boolean;
-  /** the room is holding the match for other drivers (`NetStatus.hold`) */
-  hold?: { secs: number; waiting: number } | null;
-}) {
-  // a step is listed once it has been waited on, and stays listed (as Ready) after. A 2D-physics
-  // practice on the 3D view never waits on physics, and a room on the 2D view never waits on a
-  // view, so neither gets a line claiming something it did not do.
-  const seen = useRef({ physics, view });
-  seen.current.physics ||= physics;
-  seen.current.view ||= view;
-  const steps: { k: string; busy: boolean }[] = [];
-  if (seen.current.physics) steps.push({ k: '3D physics', busy: physics });
-  if (seen.current.view) steps.push({ k: '3D view', busy: view });
-  const waiting = hold && hold.waiting > 0 ? hold : null;
+function LoadingScreen({ busy, game, flat, steps }: { busy: boolean; game: string; flat: boolean; steps: LoadStep[] }) {
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (busy) {
+      setGone(false);
+      return;
+    }
+    const t = window.setTimeout(() => setGone(true), screenFadeMs() + 50);
+    return () => window.clearTimeout(t);
+  }, [busy]);
+  const winter = useWinter();
+  if (gone && !busy) return null;
   return (
-    <div className="game-loading" role="status">
+    <div className={`game-loading${flat ? ' flat' : ''}${busy ? '' : ' out'}`} role="status">
+      {/* the boot screen's snow and lights, behind the card */}
+      {winter && <winter.WinterScene lights ground={flat ? 'shell' : 'stage'} />}
       <div className="game-loading-card">
         <div className="game-loading-game">{game}</div>
         <div className="game-loading-title">Getting the field ready</div>
@@ -174,17 +189,11 @@ function LoadingScreen({
         </div>
         <ul className="game-loading-steps">
           {steps.map((st) => (
-            <li key={st.k} className={st.busy ? 'busy' : 'done'}>
+            <li key={st.k} className={st.done ? 'done' : 'busy'}>
               <span>{st.k}</span>
-              <span>{st.busy ? 'Loading…' : 'Ready'}</span>
+              <span>{st.status}</span>
             </li>
           ))}
-          {waiting && (
-            <li className="busy">
-              <span>{waiting.waiting === 1 ? 'Another driver' : `${waiting.waiting} drivers`}</span>
-              <span>{`Loading… starts in ${waiting.secs}s`}</span>
-            </li>
-          )}
         </ul>
       </div>
     </div>
@@ -235,6 +244,8 @@ interface Props {
   onSettingsChange?: (s: GameSettings) => void;
   /** start in mobile-control-layout EDIT mode (launched from the Controls menu) */
   editLayout?: boolean;
+  /** Done in that editor leaves for the page it was opened from (a phone's Controls) */
+  onLayoutDone?: () => void;
   /** solo RECORD runs only: abandon this run and start a fresh one. Tears the
    * session down and re-enters the record flow rather than rebuilding the world
    * in place — an in-place reset desyncs against a server that is still running
@@ -297,6 +308,7 @@ export function GameView({
   signedIn = false,
   onSettingsChange,
   editLayout = false,
+  onLayoutDone,
   onRestartRun,
   onQueueAgain,
   onBackToLobby,
@@ -335,6 +347,8 @@ export function GameView({
    */
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
+  /** the score reveal is up: a pad press is only its skip (`Results`' `onCover`) */
+  const revealing = useRef(false);
   /** the latest restart / practice-run callbacks, for `boot` — see where it registers them */
   const restartRunRef = useRef(onRestartRun);
   restartRunRef.current = onRestartRun;
@@ -342,12 +356,15 @@ export function GameView({
   practiceRunRef.current = onPracticeRun;
   useEffect(() => {
     suspendPadNav('match');
-    setPadMenuHandler(() => exitRef.current());
+    setPadMenuHandler(() => {
+      if (!revealing.current) exitRef.current();
+    });
     return () => {
       setPadMenuHandler(null);
       resumePadNav('match');
     };
   }, []);
+  useEffect(focusField, []);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   // THE PACE (`src/ui/pace`): record runs (the App says which board) and solo practice — a
   // local match with no server, that is not the tutorial or an importer test drive
@@ -371,6 +388,11 @@ export function GameView({
   // one subscription, not five MediaQueryList constructions per render at the 10 Hz HUD poll
   // — and, unlike reading the query during render, this actually updates when it changes
   const coarsePointer = useCoarsePointer();
+  /** THE TURN SCREEN IS UP: a solo match waits under it, and the sticks are let go in every match */
+  const covered = useTurn().shown;
+  const coveredRef = useRef(covered);
+  coveredRef.current = covered;
+  useEffect(() => controllerRef.current?.setCovered(covered), [covered]);
   /**
    * HOW MUCH OF THE PERFORMANCE READ-OUT TO DRAW — the setting, with `?perf` as an override.
    *
@@ -386,7 +408,10 @@ export function GameView({
     if (q === null) return null;
     return PERF_DISPLAY_LEVELS.includes(q as PerfDisplay) ? (q as PerfDisplay) : 'detailed';
   });
-  const perfLevel = perfOverride ?? settings.perfDisplay;
+  // ON A TOUCH SCREEN IT IS OFF UNTIL ASKED FOR (owner, 2026-12): `simple` is every account's default, so
+  // it is no choice, and the setting is a plain Off or On there (`AudioSection.tsx`)
+  const perfLevel =
+    perfOverride ?? (coarsePointer && settings.perfDisplay === 'simple' ? 'off' : settings.perfDisplay);
   const [perfStats, setPerfStats] = useState<PerfSnapshot | null>(null);
   /**
    * BIOBUZZ 3D SEAM: does STARTING this practice need the 3D physics chunk loaded first?
@@ -548,6 +573,7 @@ export function GameView({
         zenithAuto,
       });
       controllerRef.current = controller;
+      controller.setCovered(coveredRef.current);
       /* REGISTER THE TWO CALLBACKS HERE TOO, through refs. The effects below that keep them
          current run on mount — and when the 3D physics chunk is still loading, `boot` has not
          built a controller by then, so they found `controllerRef.current` null and registered
@@ -558,13 +584,16 @@ export function GameView({
         ? (r, res, pace) => practiceRunRef.current?.(r, res, pace)
         : null;
       setIntro(controller.getIntro()); // ranked matches only; null otherwise
+      void loadResults(); // the whole match to arrive in, and the end of it never waits
       hudTimer = window.setInterval(() => setHud(controller.getHud()), 100);
       onKey = (e: KeyboardEvent) => {
         // Escape is reserved (never rebindable); restart is handled by the
         // InputManager through the user's bindings
         // through the ref: this handler is registered once, and `onExit` closes over App's
         // session state, which a mount-time copy would read stale
-        if (e.key === 'Escape') exitRef.current();
+        // ...and not an Escape a dialog over the match has taken (a report form on the results), nor
+        // the auto-repeat of that same press
+        if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat) exitRef.current();
       };
       window.addEventListener('keydown', onKey);
       // once a networked match is DECIDED (phase 'post') or its slot is gone (failed),
@@ -649,7 +678,7 @@ export function GameView({
       trace: c.autoTrace() ?? undefined,
       onLeftOut: (sentence) => sentence && c.logEvent(sentence),
     });
-    c.logEvent(error ?? 'Zenith is open in another window with this run over the plan.');
+    c.logEvent(error ?? 'Zenith is open with this run.');
   };
 
   // A REMATCH IS A NEW MATCH IN THE SAME GameView. The intro used to be read once at mount,
@@ -703,6 +732,47 @@ export function GameView({
     [settings.bindings, settings.game, hud?.game],
   );
   const preAuto = hud ? autoPreNotice(hud) : null;
+  const preAutoName = hud ? autoPreValue(hud) : 'Manual';
+  // the AUTO row's own condition: where the controller is handed a routine (the effect above that
+  // builds it asks the same), so a build or mode that can never seat one shows no row at all
+  const autoSeatable =
+    ZENITH_AVAILABLE && !session && !runTutorial && !driveSpec && !!moduleFor(hud?.game ?? settings.game).zenithAutos;
+  /** which lines the loading screen has: fixed at mount, so its box never changes size */
+  const [loadLines] = useState(() => {
+    const mod = moduleFor(settings.game);
+    return {
+      physics: !!mod.physicsOptions?.includes('3d') && (!!session || (settings.practicePhysics ?? '3d') === '3d'),
+      view: !!mod.scene && getViewPref() === '3d',
+      drivers: !!session && session.setups.filter((s) => !s.passive).length > 1,
+    };
+  });
+  const hold = hud?.net?.hold ?? null;
+  const physicsBusy = physicsLoading || roomPhysicsLoading;
+  const loading = !hud || physicsBusy || sceneLoading || !!hold;
+  // the HUD is mounted and nothing is loading: two frames for the field to be framed around it
+  const [framed, setFramed] = useState(false);
+  useEffect(() => {
+    if (loading || framed) return;
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => setFramed(true));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [loading, framed]);
+  const loadSteps: LoadStep[] = [];
+  const step = (k: string, busy: boolean): void => {
+    loadSteps.push({ k, status: busy ? 'Loading…' : 'Ready', done: !busy });
+  };
+  if (loadLines.physics) step('3D physics', physicsBusy);
+  // the view is not asked for until there is a controller, so before the first HUD it is not ready
+  if (loadLines.view) step('3D view', sceneLoading || !hud);
+  if (loadLines.drivers) {
+    const others = hold?.waiting ?? 0;
+    loadSteps.push({
+      k: 'Other drivers',
+      status: !hud || !others ? (hud ? 'Ready' : 'Loading…') : `${others} loading, ${hold?.secs ?? 0} s`,
+      done: !!hud && !others,
+    });
+  }
   const [scene3d, setScene3d] = useState(false);
   useEffect(() => {
     const host = viewportRef.current;
@@ -723,6 +793,59 @@ export function GameView({
    * preference: a scene that failed to mount or fell back to 2D has no free camera to reset). */
   const [cameraPref, setCameraPrefState] = useState<CameraPref>(() => getCameraPref());
   useEffect(() => subscribeCameraPref(setCameraPrefState), []);
+
+  /** the sideways touch layout, or null for a mouse (`touchStage`) */
+  const vp = useViewport();
+  const stage = coarsePointer ? touchStage(vp) : null;
+  const pad = usePad();
+  const [menuOpen, setMenuOpen] = useState(false);
+  /** THE MATCH'S BUTTONS, once: caps in the corner, or a list in a phone's menu. Leaving is first. */
+  const actions: { label: string; glyph: string; title?: string; on?: boolean; run: () => void }[] = [
+    // a TEST DRIVE goes back to the importer, and the button says so
+    driveSpec
+      ? { label: 'EDITOR', glyph: '◄', title: 'Back to the importer (Esc)', run: onExit }
+      : { label: 'MENU', glyph: '◄', title: 'Menu (Esc)', run: onExit },
+  ];
+  /* RESET is a LOCAL rebuild, meaningless (and desyncing) in lockstep, so solo only. In multiplayer use
+     REMATCH on the results screen (host).
+     ⚠️ THE BUTTON IS RESET, AND EVERY LINE THAT NAMES IT SAYS RESET (the pre-match hint, the Autonomous
+     panel; the touch pad's list already says "RESET button"). RESTART was tried for W4-D14 and is 14px
+     wider, which pushed the sponsor chip off a 360px phone's portrait HUD row. */
+  if (!session)
+    actions.push({ label: 'RESET', glyph: '⟲', title: 'Start this run over', run: () => controllerRef.current?.restart() });
+  // THE AUTO'S RUN, SENT TO ZENITH: once the auto has driven, its recorded path opens in Zenith laid
+  // over the plan (`zenithLaunch.ts`). Solo only, like the auto itself.
+  if (!session && hud?.auto && (hud.auto.state === 'done' || hud.auto.state === 'stopped'))
+    actions.push({ label: 'RUN IN ZENITH', glyph: '↗', title: 'Open the run in Zenith', run: openRunInZenith });
+  // CO-OP (duo record): restarting is a VOTE. The run belongs to both drivers, so neither can pull it
+  // out from under the other. Available MID-MATCH as well as on the results screen, and the R binding
+  // does exactly this.
+  if (session && hud?.rematch && hud.rematch.need > 1)
+    actions.push({
+      label: `REMATCH ${hud.rematch.votes}/${hud.rematch.need}`,
+      glyph: '⟲',
+      on: hud.rematch.mine,
+      title: hud.rematch.mine
+        ? 'You want a rematch. Press again to take it back'
+        : 'Vote to restart. Everyone still connected has to agree',
+      run: () => controllerRef.current?.toggleRematch(),
+    });
+  // a SOLO record run is server-hosted, so RESET's local rebuild is unsafe here; this starts a whole
+  // fresh run instead (new room, new seed).
+  if (session && onRestartRun && !hud?.rematch?.need) actions.push({ label: 'NEW RUN', glyph: '⟲', run: onRestartRun });
+  // FREE CAM's own on-field affordance (owner, 2026-09-21): the camera has no keyboard binding
+  // (mouse-only, see `renderScene.ts`'s pointer handling), so double-click is the only other way back to
+  // the default framing. Gated on `scene3d`, not the bare preference: a scene that failed to mount or
+  // fell back to 2D has nothing to reset.
+  if (scene3d && cameraPref === 'free')
+    actions.push({ label: 'RESET VIEW', glyph: '⟲', title: 'Double-click the field to do the same', run: requestFreeCamReset });
+
+  // the results work either way up, a match only sideways (`turnFor`, `device.ts`)
+  const resultsUp = hud?.phase === 'post';
+  useEffect(() => {
+    setShellState({ results: resultsUp });
+    return () => setShellState({ results: false });
+  }, [resultsUp]);
 
   // MOBILE zoom/select guard: iOS Safari ignores `user-scalable=no`, so a two-finger
   // pinch still zooms and a two-finger touch can pop the text-selection callout. Kill
@@ -781,7 +904,7 @@ export function GameView({
       {/* `view-3d` is the HUD's fixed dark scrim (plan-3d.md §4.7) — see `scene3d` above for why
           it tracks a live scene rather than the view preference, and the `.game-root.view-3d`
           block in styles.css for what it actually changes. */}
-      <div className={scene3d ? 'game-root view-3d' : 'game-root'} ref={rootRef}>
+      <div className={`game-root${scene3d ? ' view-3d' : ''}${stage ? ` ${stage === 'phone' ? 'ph' : 'tb'}-match` : ''}`} ref={rootRef} tabIndex={-1}>
       {/* BIOBUZZ 3D SEAM: the box a live scene mounts its own canvas into, UNDER this one
           (`docs/biobuzz/plan-3d.md` §4.1/§4.7) — see `.game-viewport` in styles.css. Every
           game/session with no `scene` module renders exactly the plain `.game-canvas` this
@@ -801,21 +924,21 @@ export function GameView({
           exists, a room's answer comes back from the controller (`roomPhysicsLoading`). The
           view is always the controller's. It covers the field and the HUD, so a 3D match no
           longer opens on a flash of the 2D render. */}
-      {(physicsLoading || roomPhysicsLoading || sceneLoading || !!hud?.net?.hold) && (
-        <LoadingScreen
-          game={seasonFor(hud?.game ?? settings.game).name}
-          physics={physicsLoading || roomPhysicsLoading}
-          view={sceneLoading}
-          hold={hud?.net?.hold}
-        />
-      )}
-      {coarsePointer && controllerRef.current && (
+      <LoadingScreen
+        busy={loading || !framed}
+        game={seasonFor(hud?.game ?? settings.game).name}
+        flat={!loadLines.view}
+        steps={loadSteps}
+      />
+      {/* a watcher drives nothing, so has nothing to touch, and a controller takes the touch pad's place */}
+      {coarsePointer && (!pad || editingLayout) && !session?.spectator && controllerRef.current && (
         <MobileControls
           inputManager={controllerRef.current.getInputManager()}
           hud={hud}
           spec={settings.spec}
           layout={settings.mobileLayout}
           editing={editingLayout}
+          covered={covered}
           onLayoutChange={(l) => onSettingsChange?.({ ...settings, mobileLayout: l })}
         />
       )}
@@ -824,11 +947,11 @@ export function GameView({
           <span className="meb-hint">Drag the sticks and buttons to reposition</span>
           <button
             className="game-btn"
-            onClick={() => onSettingsChange?.({ ...settings, mobileLayout: DEFAULT_MOBILE_LAYOUT })}
+            onClick={() => onSettingsChange?.({ ...settings, mobileLayout: withDriveThumb({ ...DEFAULT_MOBILE_LAYOUT, scale: settings.mobileLayout.scale }, !!settings.mobileLayout.rightDrive) })}
           >
             RESET
           </button>
-          <button className="game-btn primary" onClick={() => setEditingLayout(false)}>
+          <button className="game-btn primary" onClick={() => (onLayoutDone ? onLayoutDone() : setEditingLayout(false))}>
             DONE
           </button>
         </div>
@@ -881,65 +1004,24 @@ export function GameView({
           field out from under every one of them (`SceneInsets`, `games/module.ts`); nothing
           visual reads it. See `GameController.refreshHudInsets` for what is NOT marked and why. */}
       <div className="game-buttons" data-hud-band>
-        {/* a TEST DRIVE goes back to the importer, and the button says so */}
-        <button className="game-btn" onClick={onExit} title={driveSpec ? 'Back to the importer (Esc)' : 'Menu (Esc)'}>
-          <span aria-hidden="true">◄</span> {driveSpec ? 'EDITOR' : 'MENU'}
-        </button>
-        {/* RESET is a LOCAL rebuild — meaningless (and desyncing) in lockstep, so
-            solo only. In multiplayer use REMATCH on the results screen (host).
-            ⚠️ THE BUTTON IS RESET, AND EVERY LINE THAT NAMES IT SAYS RESET (the pre-match hint, the
-            Autonomous panel; the touch pad's list already says "RESET button"). RESTART was tried
-            for W4-D14 and is 14px wider, which pushed the sponsor chip off a 360px phone's
-            portrait HUD row (the row is MENU, this, the chip). */}
-        {!session && (
-          <button
-            className="game-btn"
-            onClick={() => controllerRef.current?.restart()}
-            title="Start this run over"
-          >
-            <span aria-hidden="true">⟲</span> RESET
+        {stage === 'phone' ? (
+          <button className="game-btn ph-menu" onClick={() => setMenuOpen(true)} aria-label="Menu" aria-haspopup="dialog">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
           </button>
-        )}
-        {/* THE AUTO'S RUN, SENT TO ZENITH: once the auto has driven, its recorded path opens in
-            Zenith laid over the plan (`zenithLaunch.ts`). Solo only, like the auto itself. */}
-        {!session && hud?.auto && (hud.auto.state === 'done' || hud.auto.state === 'stopped') && (
-          <button className="game-btn" onClick={openRunInZenith} title="Open this auto in Zenith with the path the robot drove">
-            <span aria-hidden="true">↗</span> RUN IN ZENITH
-          </button>
-        )}
-        {/* CO-OP (duo record): restarting is a VOTE — the run belongs to both
-            drivers, so neither can pull it out from under the other. Available
-            MID-MATCH as well as on the results screen, and the R binding does
-            exactly this. */}
-        {session && hud?.rematch && hud.rematch.need > 1 && (
-          <button
-            className={`game-btn${hud.rematch.mine ? ' on' : ''}`}
-            aria-pressed={hud.rematch.mine}
-            onClick={() => controllerRef.current?.toggleRematch()}
-            title={
-              hud.rematch.mine
-                ? 'You want a rematch. Press again to take it back'
-                : 'Vote to restart. Everyone still connected has to agree'
-            }
-          >
-            <span aria-hidden="true">⟲</span> REMATCH {hud.rematch.votes}/{hud.rematch.need}
-          </button>
-        )}
-        {/* a SOLO record run is server-hosted, so RESET's local rebuild is unsafe
-            here; this starts a whole fresh run instead (new room, new seed). */}
-        {session && onRestartRun && !hud?.rematch?.need && (
-          <button className="game-btn" onClick={onRestartRun}>
-            <span aria-hidden="true">⟲</span> NEW RUN
-          </button>
-        )}
-        {/* FREE CAM's own on-field affordance (owner, 2026-09-21): the camera has no keyboard
-            binding (mouse-only, see `renderScene.ts`'s pointer handling), so double-click is the
-            only other way back to the default framing. Gated on `scene3d`, not the bare
-            preference — a scene that failed to mount or fell back to 2D has nothing to reset. */}
-        {scene3d && cameraPref === 'free' && (
-          <button className="game-btn" onClick={requestFreeCamReset} title="Double-click the field to do the same">
-            <span aria-hidden="true">⟲</span> RESET VIEW
-          </button>
+        ) : (
+          actions.map((a) => (
+            <button
+              key={a.label}
+              className={`game-btn${a.on ? ' on' : ''}`}
+              aria-pressed={a.on}
+              onClick={a.run}
+              title={a.title}
+            >
+              <span aria-hidden="true">{a.glyph}</span> {a.label}
+            </button>
+          ))
         )}
         {/* THE IN-GAMEPLAY PLACEMENT, LAST on this line — after RESET, and after
             REMATCH / NEW RUN in a multiplayer or record run. The controls are what
@@ -953,52 +1035,94 @@ export function GameView({
             three of which the ad path deliberately skips. */}
         <SponsorGameChip />
       </div>
+      {/* A PHONE'S MENU: everything the other screens keep in the corner, behind one button, so a thumb
+          reaching for it never restarts the run (owner, approved 2026-12-26). The match goes on under it. */}
+      {menuOpen && stage === 'phone' && hud?.phase !== 'post' && (
+        <MatchOverlay titleId="gv-menu-title" scrim="overlay ph-menu-scrim">
+          <h2 className="ds-dialog-title" id="gv-menu-title">Menu</h2>
+          <div className="overlay-buttons ph-menu-list">
+            <button className="primary" onClick={() => setMenuOpen(false)}>
+              RESUME
+            </button>
+            {[...actions.slice(1), actions[0]].map((a) => (
+              <button
+                key={a.label}
+                className="secondary"
+                aria-pressed={a.on}
+                onClick={() => {
+                  setMenuOpen(false);
+                  a.run();
+                }}
+              >
+                {a.label === 'MENU' ? 'LEAVE' : a.label}
+              </button>
+            ))}
+          </div>
+        </MatchOverlay>
+      )}
       {hud?.phase === 'pre' && hud.countdown === null && !session && (
-        <MatchOverlay titleId="gv-pre-title">
+        <MatchOverlay titleId="gv-pre-title" scrim="overlay pre-overlay" card="overlay-panel pre-card">
           {/* FILLED, not ink (design review 05-12): which side you are on is the one fact this
-              panel exists for, and DESIGN reserves the alliance chip fill for exactly it. */}
-          <h2 id="gv-pre-title">
-            <span className={`chip alliance-${hud.alliance}`}>{hud.alliance.toUpperCase()} ALLIANCE</span>
-          </h2>
-          {hud.game === 'decode' && (
-            <p>
-              {/* the dots' own label says "Motif", so the visible word is not read twice */}
-              <span aria-hidden="true">MOTIF</span> <MotifDots motif={hud.motif} />
-            </p>
-          )}
-          {/* THE AUTO, BEFORE THE DRIVER COMMITS: which one AUTO plays, why it will not, or what
-              Zenith flags in it (`autoHud.ts`). A file the seat refuses used to leave the robot
-              sitting through AUTO with this panel saying nothing. */}
-          {preAuto && (
-            <p className={`ds-hint${preAuto.tone === 'ok' ? '' : ` ${preAuto.tone}`}`} role="status">
+              card exists for, and DESIGN reserves the alliance chip fill for exactly it. */}
+          <header className={`pre-head ${hud.alliance}`}>
+            <span className="pre-kind">Solo practice</span>
+            <h2 id="gv-pre-title">{hud.alliance === 'red' ? 'Red' : 'Blue'} alliance</h2>
+          </header>
+          <dl className="pre-rows">
+            <div>
+              <dt>Robot</dt>
+              <dd title={settings.spec.name}>{settings.spec.name}</dd>
+            </div>
+            {/* THE AUTO, BEFORE THE DRIVER COMMITS: the routine's name or Manual, on a build and a
+                mode that can seat one at all (the controller's own test, above). Under the rows,
+                only when there is something to say, why the routine will not play or what Zenith
+                flags in it (`autoHud.ts`): a file the seat refuses used to leave the robot sitting
+                through AUTO with this card saying nothing. */}
+            {autoSeatable && (
+              <div>
+                <dt>Auto</dt>
+                <dd title={preAutoName}>{preAutoName}</dd>
+              </div>
+            )}
+            {hud.game === 'decode' && (
+              <div>
+                {/* the dots' own label says "Motif", so the visible word is not read twice */}
+                <dt aria-hidden="true">Motif</dt>
+                <dd>
+                  <MotifDots motif={hud.motif} />
+                </dd>
+              </div>
+            )}
+          </dl>
+          {autoSeatable && preAuto && (
+            <p className={`ds-hint ${preAuto.tone}`} role="status">
               {preAuto.text}
             </p>
           )}
-          {!coarsePointer && (
-            <p className="big">
-              Press {keyLabel(effBindings.keys.start[0] ?? 'enter')} or{' '}
-              {padBindLabel(livePadBinds(effBindings.pad, 'start')[0] ?? [9])} to start
-            </p>
-          )}
-          {/* `.overlay-buttons`, not `.ds-cta`: every other button in every
-              `.overlay-panel` — including the net overlay's REFRESH/MENU a few
-              lines up — is that one, and `.ds-cta.secondary` grounds on `--ds-line`,
-              which is the wrong edge for a card floating on a dark scrim. */}
-          {coarsePointer && (
-            <div className="overlay-buttons stack">
-              <button onClick={() => controllerRef.current?.startMatch()}>START MATCH</button>
-              <button className="secondary" onClick={onExit}>
-                BACK TO MENU
-              </button>
-            </div>
-          )}
-          {/* KEYBOARD ONLY. A phone has just been handed START MATCH and BACK TO
-              MENU precisely because it has no keys to press. */}
-          {!coarsePointer && (
-            <p className="ds-hint">
-              Esc · menu &nbsp;·&nbsp; {keyLabel(effBindings.keys.restart[0] ?? '?')} · reset
-            </p>
-          )}
+          {/* `.overlay-buttons`, not `.ds-cta`: every other button in every `.overlay-panel` is that
+              one. Each carries the key that does the same (the pad's, with a pad connected), and a
+              phone, which has neither, gets the bare words. `startMatch` ignores a second start, so
+              Enter on the focused button is one start. */}
+          <div className="overlay-buttons pre-actions">
+            <button className="primary" onClick={() => controllerRef.current?.startMatch()}>
+              START MATCH
+              {(!coarsePointer || pad) && (
+                <kbd>
+                  {pad
+                    ? padBindLabel(livePadBinds(effBindings.pad, 'start')[0] ?? [9])
+                    : keyLabel(effBindings.keys.start[0] ?? 'enter')}
+                </kbd>
+              )}
+            </button>
+            <button className="secondary" onClick={onExit}>
+              MENU
+              {!coarsePointer && <kbd>Esc</kbd>}
+            </button>
+            <button className="secondary" onClick={() => controllerRef.current?.restart()}>
+              RESET
+              {!coarsePointer && <kbd>{keyLabel(effBindings.keys.restart[0] ?? '?')}</kbd>}
+            </button>
+          </div>
         </MatchOverlay>
       )}
       {intro && hud?.phase === 'pre' && (
@@ -1029,7 +1153,7 @@ export function GameView({
         </div>
       )}
       {hud?.phase === 'post' && (
-        <Results
+        <ResultsHost
           hud={hud}
           final={hud.resultFinal}
           lost={hud.resultLost}
@@ -1078,6 +1202,13 @@ export function GameView({
           /* who was in each seat — the roster's badge/title source. Empty in solo and
              against a server older than the fields, where a row simply renders bare. */
           drivers={session?.drivers}
+          setups={controllerRef.current?.getSetups() ?? null}
+          recordRun={!!recordMode}
+          revealBus={() => controllerRef.current?.revealBus() ?? null}
+          onCover={(cover) => {
+            revealing.current = cover.revealing;
+            controllerRef.current?.setResultsCover(cover);
+          }}
         />
       )}
       </div>

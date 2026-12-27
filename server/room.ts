@@ -6,10 +6,10 @@ const randomUUID = (): string => crypto.randomUUID();
 import { envVar } from './runtimeEnv';
 import { coerceZenithAuto } from '../src/auto/coerce';
 import type { ZenithAutoSetup } from '../src/auto/types';
-import { AutoLoadError, autoAdapterFor, autoStartPose, createAutoSeat, loadZenithAuto, parseAutoText, type AutoSeat } from '../src/auto/zenithAutos';
+import { AutoLoadError, autoAdapterFor, autoStartPose, createAutoSeat, loadZenithAuto, parseAutoText, verdictFromFindings, type AutoSeat, type LoadedAuto } from '../src/auto/zenithAutos';
 import * as C from '../src/config';
 import { newSettleClock, settleStep, type SettleClock } from '../src/sim/settle';
-import { coerceAutoPath, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
+import { coerceAutoPath, coercePreload, coerceSpec, coerceStartPose, DEFAULT_SPEC, DEFAULT_ASSISTS, type RobotSetup } from '../src/sim/spawn';
 import { simModuleFor } from '../src/games/sim';
 import { serverPhysics, type RankFactsAt } from '../src/games/types';
 import { scrubName } from './moderation';
@@ -38,6 +38,8 @@ import {
   slimWorld,
   roomCapacity,
   mergeRoomSettings,
+  runLengthAllowed,
+  BB3D_REFUSAL,
   type RoomSettings,
   type RoomWatcher,
   DEFAULT_ROOM_CONFIG,
@@ -65,12 +67,14 @@ import {
   type RecordKind,
   type ServerMsg,
 } from '../src/net/protocol';
-import { sanitizePlayerPatch } from '../src/net/sanitize';
+import { coerceStartIndex, sanitizePlayerPatch } from '../src/net/sanitize';
 import { allianceDuo, categoryDefaultIndex, derivedRole, indexCategory } from '../src/net/startRoles';
 import {
+  IMPORT_OFF_REFUSED,
   IMPORT_START_REFUSED,
   hasImportCap,
   importAdmission,
+  importErrorFrame,
   importIdOf,
   isImportedSpec,
   setupsHaveImported,
@@ -78,6 +82,9 @@ import {
   stripTune,
   type ImportRoomState,
 } from '../src/net/imported';
+import { hasSandboxCap, isSandboxSpec, SANDBOX_START_REFUSED, setupsHaveSandbox, stripSandbox } from '../src/net/sandbox';
+import { isUnrankedSpec, ROBOT_REFUSED_CODE } from '../src/net/unranked';
+import { standardizeSpec } from '../src/sim/standard';
 import { VisualRelay } from './importVisuals';
 import { stripUnentitledCosmetics } from '../src/cosmetics';
 import type { DodgeKind, DodgeVerdict } from '../src/dodge';
@@ -408,6 +415,19 @@ export interface Client {
   budgetKey?: number;
 }
 
+/** a seated bot: what the lobby's roster row and the match's setup are built from */
+interface BotRow {
+  id: string;
+  tier: string;
+  alliance: Alliance;
+  startIndex: number;
+  /** placed by the host (canonical frame), over `startIndex` */
+  startPose?: StartPose;
+  /** `RobotSetup.preload`: absent = a full load */
+  preload?: number;
+  swapReq?: boolean;
+}
+
 /** one driver's outcome in a finished match (for persistence) */
 export interface MatchParticipant {
   clientId: string;
@@ -432,6 +452,8 @@ export interface MatchParticipant {
 /** everything the persistence layer needs when a match reaches phase 'post' */
 /** the host may move the same member at most this often */
 const MOVE_COOLDOWN_MS = 300;
+/** `moveAt` is swept of spent cooldowns from this many entries; a room seats far fewer members */
+const MOVE_AT_MAX = 32;
 /** one reaction a second per socket (`react`): a held key is not a stream */
 const REACT_EVERY_MS = 1000;
 /** how long a finished custom room shows its results before it returns to its lobby by itself
@@ -523,6 +545,11 @@ export class Room {
     importId: (id) => this.clients.get(id)?.player.spec.imported?.id,
     recipients: () => [...this.clients.values(), ...this.spectators.values()],
     live: () => this.world !== null && this.phase === 'match' && !this.finalized,
+    // the Public-room rules (`'imports2'`): read live, so a room that changes Public/Private is
+    // under the new rule at once (`changeSettings` then reconciles what the relay holds)
+    listed: () => this.settings?.listed === true,
+    isWatcher: (id) => this.spectators.has(id) && !this.clients.has(id),
+    signedIn: (id) => !!(this.clients.get(id) ?? this.spectators.get(id))?.userId,
   });
   /** the room has no one left: the registry may drop it, and the relay gives its bytes back */
   private emptied(): void {
@@ -855,7 +882,7 @@ export class Room {
 
   /** one seated bot: a synthetic roster row plus the tier it plays at. `swapReq` is its answer to
    *  its partner's role swap, set by `settleRoles` and never by anything else. */
-  private readonly bots: { id: string; tier: string; alliance: Alliance; startIndex: number; swapReq?: boolean }[] = [];
+  private readonly bots: BotRow[] = [];
   /** MONOTONIC, never `bots.length`. A bot id is a roster `clientId`, and the roster is keyed by
    *  it — so numbering from the array length mints a DUPLICATE the moment anybody removes a seat
    *  and adds another (remove bot-1, add ⇒ a second `bot-1-CODE`). Two rows with one id is a
@@ -867,6 +894,8 @@ export class Room {
   private readonly botDrivers = new Map<number, { step(w: World): RobotCommand; dispose?(): void }>();
   /** the Zenith auto seats of the match being played, by robot id (`beginMatch`) */
   private readonly autoSeats = new Map<number, AutoSeat>();
+  /** the auto `startMatch` loaded for a robot id (alliance and build it was loaded for), used once by `beginMatch` */
+  private readonly autoLoaded = new Map<number, { loaded: LoadedAuto; alliance: Alliance; spec: RobotSpec }>();
   /** the tier each bot ROBOT plays at, resolved at `startMatch` when seats become robot ids. */
   private readonly botTiers = new Map<number, string>();
   /** a bot has been seated here at some point — latched, so removing one before START does not
@@ -947,6 +976,23 @@ export class Room {
   }
 
   /**
+   * CHANGE A SEATED BOT (host only): its tier, where it starts, how much it starts holding. The same
+   * window as `addBot` / `removeBot`, and the same silence for a seat that is already gone. A start in
+   * the wrong ROLE is put right by `settleRoles`, which runs before every roster and before the match.
+   */
+  botSetup(seat: string, raw: unknown): void {
+    if (this.world !== null || this.phase !== 'connecting') return;
+    const b = this.bots.find((x) => x.id === seat);
+    if (!b || !raw || typeof raw !== 'object') return;
+    const patch = raw as Record<string, unknown>;
+    if (typeof patch.tier === 'string') b.tier = this.botDriver?.coerceTier(patch.tier) ?? b.tier;
+    if (typeof patch.startIndex === 'number') b.startIndex = coerceStartIndex(patch.startIndex, this.game);
+    if ('startPose' in patch) b.startPose = coerceStartPose(patch.startPose) ?? undefined;
+    if ('preload' in patch) b.preload = coercePreload(patch.preload);
+    this.rosterAfterUpdate(); // a pose being dragged is a stream of these
+  }
+
+  /**
    * The host controls only an ordinary open lobby: never a staged ranked / competition room
    * (a host there could demote an opponent and have them charged a no-show), and never once the
    * match is being set up or running.
@@ -999,6 +1045,14 @@ export class Room {
       if (all.some((m) => !m.caps?.includes('autoOnly'))) return 'Someone here is on an older version of DSIM that can’t play auto-only runs.';
     }
     const next = mergeRoomSettings(this.settings, patch);
+    /*
+     * "IMPORTED ROBOTS: NOT ALLOWED" (`'imports2'`) is refused while any seat holds one, held seats
+     * included, exactly as a seat shrink is: the server never demotes anyone, and swapping a seat's
+     * robot here would desync that player's own prediction. Nothing changes.
+     */
+    if (next.importedRobots === 'off' && this.settings.importedRobots !== 'off') {
+      if ([...this.clients.values()].some((m) => isUnrankedSpec(m.player.spec))) return IMPORT_OFF_REFUSED;
+    }
     for (const a of ['red', 'blue'] as const) {
       const over = this.sideCount(a) - next.perAlliance[a];
       if (over > 0) return `Move ${over} ${over === 1 ? 'player' : 'players'} off ${a} first.`;
@@ -1006,6 +1060,9 @@ export class Room {
     this.settings = next;
     this.config.settings = next; // admission (`runLengthAllowed`) reads the config, here and on a worker room's mirror
     for (const c of this.clients.values()) c.player.ready = false;
+    // the relay answers to the room's rules: a room turned Public frees a signed-out owner's look
+    // (only a signed-in owner's is relayed there), and its watchers' mesh streams end in the pump
+    this.visuals.reconcile();
     this.broadcastRoster();
     return null;
   }
@@ -1017,12 +1074,19 @@ export class Room {
     const refusal = this.hostControlRefusal();
     if (refusal || !this.settings) return refusal;
     if (alliance !== 'red' && alliance !== 'blue') return null;
+    if (typeof memberId !== 'string') return null;
+    const human = this.clients.get(memberId);
+    const bot = this.bots.find((b) => b.id === memberId);
+    // ⚠️ THE ROSTER IS ASKED BEFORE `moveAt` IS WRITTEN. The id is the client's own string: stored
+    // first, every frame with a new id kept up to 64 KiB for the life of the room (2,000 frames,
+    // 8 s at the message rate limit, held 120 MB), and a lobby that keeps talking is never idle.
+    if (!human && !bot) return null;
     // a double-click or a macro is not two moves: repeated actions on one member are spaced out
     const now = Date.now();
-    if (typeof memberId === 'string' && now - (this.moveAt.get(memberId) ?? 0) < MOVE_COOLDOWN_MS) return null;
-    if (typeof memberId === 'string') this.moveAt.set(memberId, now);
-    const human = typeof memberId === 'string' ? this.clients.get(memberId) : undefined;
-    const bot = typeof memberId === 'string' ? this.bots.find((b) => b.id === memberId) : undefined;
+    if (now - (this.moveAt.get(memberId) ?? 0) < MOVE_COOLDOWN_MS) return null;
+    // members come and go, so the entries a cooldown no longer reads are dropped as the map grows
+    if (this.moveAt.size >= MOVE_AT_MAX) for (const [id, at] of this.moveAt) if (now - at >= MOVE_COOLDOWN_MS) this.moveAt.delete(id);
+    this.moveAt.set(memberId, now);
     const was = human?.player.alliance ?? bot?.alliance;
     if (!was || was === alliance) return null;
     // "Drivers pick a side" means exactly that: the host cannot put a human on the other alliance.
@@ -1084,7 +1148,7 @@ export class Room {
   /** the roster row a bot seat is broadcast as — a `LobbyPlayer` like any other, with `bot`
    *  naming its tier. Rebuilt per broadcast rather than stored, so a spec/assist default
    *  changing under it is never stale. */
-  private botPlayer(b: { id: string; tier: string; alliance: Alliance; startIndex: number; swapReq?: boolean }): LobbyPlayer {
+  private botPlayer(b: BotRow): LobbyPlayer {
     return {
       clientId: b.id,
       // NAMED FOR WHAT IT IS, in the roster and in the match. `spec.name` is what the in-match
@@ -1099,6 +1163,8 @@ export class Room {
       spec: { ...DEFAULT_SPEC, name: `${b.tier} bot`, teamName: 'AI', teamNumber: 0 },
       assists: { ...DEFAULT_ASSISTS },
       bot: b.tier,
+      ...(b.startPose ? { startPose: b.startPose } : {}),
+      ...(b.preload !== undefined ? { preload: b.preload } : {}),
       ...(b.swapReq ? { swapReq: true } : {}),
     };
   }
@@ -1136,7 +1202,11 @@ export class Room {
       const partner = allianceDuo(rows, me)?.partner;
       b.swapReq = !!partner && !partner.bot && partner.swapReq === true;
       const role = derivedRole(rows, me);
-      if (role && indexCategory(b.startIndex, this.game) !== role) b.startIndex = categoryDefaultIndex(role, this.game);
+      if (role && indexCategory(b.startIndex, this.game) !== role) {
+        b.startIndex = categoryDefaultIndex(role, this.game);
+        // a custom pose is filed under its index's role (`selectStart`), so it was placed for the other one
+        b.startPose = undefined;
+      }
     });
   }
 
@@ -1222,6 +1292,18 @@ export class Room {
   /** away ticks inside the OPENING window only (`EARLY_ABSENT_TICKS`) — a partner missing for
    *  all of it voids a ranked 2v2 for the rest of the roster (`absenceOf`) */
   private readonly earlyAwayTicks = new Map<number, number>();
+  /**
+   * THE RANKED CLOCK HAS ENDED, and nothing after it is anybody's offence.
+   *
+   * Set on the first tick a RANKED world is in `post` and never cleared: once the buzzer has gone,
+   * nothing a player of this room does (a reload, MENU, Back, a closed tab, a locked iPad) can be
+   * written to their standing as a leave, an AFK or a dodge. The counters already stop at the buzzer;
+   * this states it as a rule, so a later path cannot quietly start counting again. `reportBehaviour`
+   * still judges the match that was played, from the counters up to the buzzer, exactly once.
+   */
+  private rankedClockEnded = false;
+  /** the behaviour report for this room's ranked match has gone out: there is only ever one */
+  private behaviourReported = false;
 
   /** authed users whose match is currently live in THIS room (holds their single-
    * game lock). Registered at match begin — and, for a ranked pairing, from the
@@ -1501,11 +1583,22 @@ export class Room {
      */
     const refusal = importAdmission(this.importState(client.id), {
       imported: isImportedSpec(client.player.spec),
+      sandbox: isSandboxSpec(client.player.spec),
       caps: client.caps,
       id: importIdOf(client.player.spec),
     });
     if (refusal) {
-      client.send({ t: 'error', message: refusal });
+      client.send(importErrorFrame(refusal)); // the host's "Not allowed" carries its code
+      return;
+    }
+    /**
+     * THE RUN-LENGTH CHECK, repeated for the same reason. The door asks `runLengthAllowed` before
+     * the join's awaits (token, lockdown, suspension, profile); a host who makes the room auto-only
+     * during them passes `changeSettings`, which counts only who is already inside, and a build
+     * without `'autoOnly'` was then seated predicting a full match the room never runs.
+     */
+    if (!runLengthAllowed(this.settings, client.caps)) {
+      client.send({ t: 'error', message: BB3D_REFUSAL });
       return;
     }
     // the first client to land defines the room's release channel (custom/record
@@ -1621,7 +1714,12 @@ export class Room {
     // holds an imported robot (see `importState`). The door asks the same question first.
     const refusal = importAdmission(this.importState(), { imported: false, caps: client.caps });
     if (refusal) {
-      client.send({ t: 'error', message: refusal });
+      client.send(importErrorFrame(refusal));
+      return;
+    }
+    // `changeSettings` counts watchers too, so the run-length check `add` repeats is repeated here
+    if (!runLengthAllowed(this.settings, client.caps)) {
+      client.send({ t: 'error', message: BB3D_REFUSAL });
       return;
     }
     client.player.name = this.uniqueName(client.player.name, client.id);
@@ -1833,6 +1931,20 @@ export class Room {
     if (this.watchersShown()) this.broadcastRoster();
   }
 
+  /**
+   * A SIGNED-IN WATCHER PAYS BY ACCOUNT (`'imports2'`, M-IMP-TRUST-02). A watcher is attached before
+   * its token is verified, keyed by its address (`Client.budgetKey`); once the socket thread has
+   * verified the token it moves the key here, so a team on one school network watching a private
+   * room does not share one address's serve window. Only the SERVE window moves (`get` reads the
+   * key per request); a watcher reserves nothing, so nothing is re-charged. Called ONLY from the
+   * server's own token verification; no client message reaches it.
+   */
+  rekeyWatcher(id: string, key: number): void {
+    const s = this.spectators.get(id);
+    if (!s || typeof key !== 'number' || !Number.isFinite(key)) return;
+    s.budgetKey = key >>> 0;
+  }
+
   /** watchers as PLAYERS are told about them: hidden admin observers excluded.
    *  One definition, used by the Watch Live card and the in-match readout, so the
    *  two can never disagree about whether somebody is being counted. */
@@ -1975,7 +2087,7 @@ export class Room {
           // here a closed tab and a pulled cable are the same event, and pretending otherwise
           // would just advertise which one is cheaper (see src/dodge.ts).
           this.cancelPending(
-            'Match cancelled - a player disconnected.',
+            'Match cancelled. A player disconnected.',
             c.userId ? [{ userId: c.userId, kind: 'bail' as DodgeKind }] : [],
           );
           return;
@@ -2098,6 +2210,10 @@ export class Room {
        * before that the host is a driver who may be coming straight back mid-match.
        */
       if (this.finalized) this.passCrown(id);
+      // A VOTE BELONGS TO A DRIVER WHO IS HERE. Kept across a drop, it completed the moment its
+      // owner's socket came back (an iPad returning to Safari reconnects on its own), starting a
+      // match they had walked away from.
+      this.rematchVotes.delete(id);
       this.broadcastRoster();
       /**
        * A partner who drops must not leave the run un-restartable: their vote is no longer
@@ -2183,7 +2299,12 @@ export class Room {
     if (caps !== undefined) {
       const refusal = importAdmission(this.importState(), { imported: false, caps });
       if (refusal) {
-        send({ t: 'error', message: refusal });
+        send(importErrorFrame(refusal));
+        return null;
+      }
+      // the rejoin door asks this of a mirror that can be a message behind; the room asks it of itself
+      if (!runLengthAllowed(this.settings, caps)) {
+        send({ t: 'error', message: BB3D_REFUSAL });
         return null;
       }
       c.caps = caps;
@@ -2202,7 +2323,7 @@ export class Room {
     if (c.connected) {
       c.send({
         t: 'error',
-        message: 'This match was opened in another tab - that tab has it now.',
+        message: 'This match is open in another tab now.',
       });
     }
     c.send = send;
@@ -2382,6 +2503,14 @@ export class Room {
       if (!this.cancelled) this.visuals.onMessage(id, msg);
       return;
     }
+    // `'imports2'`: the owner withdrew its look (sharing turned off). Only the socket that holds the
+    // seat speaks for it: a tab a reconnect has replaced must not withdraw the new tab's upload.
+    if (msg.t === 'visualDrop') {
+      const seat = this.clients.get(id);
+      if (seat && conn !== undefined && seat.conn !== undefined && conn !== seat.conn) return;
+      if (!this.cancelled) this.visuals.onMessage(id, msg);
+      return;
+    }
     // a reaction may come from a watcher too, so it is answered before the seat lookup; a seat's
     // replaced socket no longer speaks for it (the rule below)
     if (msg.t === 'react') {
@@ -2501,7 +2630,10 @@ export class Room {
        * refused here, in the lobby, rather than standing a robot still through AUTO.
        */
       case 'zenithAuto': {
+        // A CHANGED CHOICE UN-READIES, as a pose that stops being legal does: the room readied on the auto
+        // it was shown. The same file again (a reconnect re-sends its latch) changes nothing.
         if (msg.auto === null) {
+          if (c.zenithAuto && c.player.ready) c.player.ready = false;
           delete c.zenithAuto;
         } else {
           if (!this.playsZenithAutos()) {
@@ -2516,9 +2648,10 @@ export class Room {
           try {
             parseAutoText(z.auto);
           } catch (e) {
-            c.send({ t: 'error', message: e instanceof AutoLoadError ? e.message : 'That is not a Zenith auto file.' });
+            c.send({ t: 'error', message: e instanceof AutoLoadError ? e.message : 'Not a Zenith auto file.' });
             break;
           }
+          if (c.player.ready && JSON.stringify(c.zenithAuto ?? null) !== JSON.stringify(z)) c.player.ready = false;
           c.zenithAuto = z;
         }
         this.broadcastRoster();
@@ -2559,7 +2692,7 @@ export class Room {
             break;
           }
           if (this.physicsReadyForRoom()) this.startMatch();
-          else c.send({ t: 'error', message: 'Server is starting up - try again in a moment.' });
+          else c.send({ t: 'error', message: 'The server is starting up. Try again in a moment.' });
         }
         break;
       case 'addBot': {
@@ -2588,6 +2721,10 @@ export class Room {
         if (err) c.send({ t: 'error', message: err });
         break;
       }
+      case 'botSetup':
+        if (id !== this.hostId) break;
+        if (typeof msg.seat === 'string') this.botSetup(msg.seat, msg.patch);
+        break;
       case 'removeBot':
         if (id !== this.hostId) break;
         if (typeof msg.seat === 'string') this.removeBot(msg.seat);
@@ -2603,7 +2740,13 @@ export class Room {
         // `'rooms3'`: ANY member may, once the result is saved (`returnToLobby` refuses before). The
         // room was about to go back by itself anyway (`armReturn`), so a press only brings that
         // moment forward; an older client never offers it to anyone but the host.
-        if ((id === this.hostId || c.caps?.includes(ROOMS3_CAP)) && !this.pendingMatch?.competition) this.returnToLobby();
+        // ...and only where EVERY member advertised `'rooms3'`, exactly as `armReturn` requires: in a
+        // mixed room an older member would be moved off its results screen by somebody who is not
+        // the host, with nothing having said so. The host's own press is unchanged.
+        if (
+          (id === this.hostId || (c.caps?.includes(ROOMS3_CAP) && [...this.clients.values()].every((m) => m.caps?.includes(ROOMS3_CAP)))) &&
+          !this.pendingMatch?.competition
+        ) this.returnToLobby();
         break;
       case 'restart':
         // Rematch/restart is DISABLED for multiplayer: re-authoring a live match for
@@ -2639,10 +2782,12 @@ export class Room {
   private vetImportedPatch(c: Client, rawPatch: unknown): unknown {
     if (typeof rawPatch !== 'object' || rawPatch === null || !('spec' in rawPatch)) return rawPatch;
     const sent = (rawPatch as { spec?: unknown }).spec;
-    if (!isImportedSpec(sent)) return rawPatch;
-    const refusal = importAdmission(this.importState(c.id), { imported: true, caps: c.caps, id: importIdOf(sent) });
+    if (!isUnrankedSpec(sent)) return rawPatch;
+    const refusal = importAdmission(this.importState(c.id), { imported: isImportedSpec(sent), sandbox: isSandboxSpec(sent), caps: c.caps, id: importIdOf(sent) });
     if (!refusal) return rawPatch;
-    c.send({ t: 'error', message: refusal });
+    // the host's "Not allowed" carries its code; any other refusal of a patch says it is only that, so a
+    // strategy window does not read it as its match being cancelled (`isRobotRefusal`)
+    c.send({ code: ROBOT_REFUSED_CODE, ...importErrorFrame(refusal) });
     // the team fields ride the spec when one is sent, so they go with it
     const rest = { ...(rawPatch as Record<string, unknown>) };
     delete rest.spec;
@@ -2759,6 +2904,11 @@ export class Room {
         this.broadcast({ t: 'error', message: IMPORT_START_REFUSED });
         return;
       }
+      // ...and a SANDBOX robot the same, under its own capability
+      if (st.sandbox?.allows && st.sandbox.has && st.sandbox.capless) {
+        this.broadcast({ t: 'error', message: SANDBOX_START_REFUSED });
+        return;
+      }
     }
     // Refuse to start if any driver's start pose is illegal for their chassis — we
     // block-and-warn rather than let createWorld silently relocate the robot. The
@@ -2772,7 +2922,7 @@ export class Room {
         if (!this.startPoseLegal(c.player.spec, a, c.player.startPose)) {
           this.broadcast({
             t: 'error',
-            message: 'A driver’s start position is invalid for their chassis - fix it to start.',
+            message: 'A driver’s start position is illegal for their chassis. Fix it to start.',
           });
           return;
         }
@@ -2824,6 +2974,7 @@ export class Room {
     const setups: RobotSetup[] = [];
     this.robotOf.clear();
     this.botTiers.clear();
+    this.autoLoaded.clear();
     // THE SEED IS DRAWN BEFORE THE SEATS ARE LAID OUT, because a bot's ROBOT is a function of it
     // (`BotDriver.build`, deterministic in the match seed and the seat) — the same inputs the
     // client's solo practice seats its bots from, so a room and a practice run of one seed field
@@ -2852,7 +3003,13 @@ export class Room {
       const spec = (c.tier !== null ? drv?.build?.({ seed, robotId: i, tier: c.tier, alliance }) : undefined) ?? c.player.spec;
       // A ZENITH AUTO (custom rooms): the robot starts where the auto does, as it would at a field
       const za = c.tier === null && this.playsZenithAutos() ? this.clients.get(c.key)?.zenithAuto : undefined;
-      const autoStart = za ? zenithStartPose(za, alliance, spec, this.game) : null;
+      // A ZENITH AUTO WITH ERRORS DOES NOT PLAY (`verdict.ts`): this seat's player drives, from the normal start,
+      // and `beginMatch` tells them why. One load serves the start pose, the verdict and the seat.
+      const zc = za ? zenithAutoCheck(za, alliance, spec, this.game) : null;
+      if (zc) this.autoLoaded.set(i, { loaded: zc.loaded, alliance, spec });
+      const autoStart = zc && zc.ok ? zc.pose : null;
+      // a bot's own pose, seated for the robot the seed just gave it (the host placed another chassis)
+      const botStart = c.tier !== null && c.player.startPose ? drv?.fitStart?.(spec, c.player.startPose) : undefined;
       setups.push({
         id: i,
         alliance,
@@ -2861,8 +3018,10 @@ export class Room {
         startIndex: si,
         // a custom pose overrides the de-conflicted startIndex; createWorld snaps
         // it G304-legal. Old clients omit it → the preset is used.
-        startPose: autoStart ?? c.player.startPose ?? undefined,
+        startPose: autoStart ?? botStart ?? c.player.startPose ?? undefined,
         ...(za ? { zenithAuto: za } : {}),
+        // bots only: `preload` on a roster row is server-authored, and this is the one reader
+        ...(c.tier !== null && c.player.preload !== undefined ? { preload: c.player.preload } : {}),
       });
       // A BOT HAS NO SOCKET, so it takes no `robotOf` entry: that map is what `onInput` resolves
       // a client id through, and a bot must never be a thing an input can be addressed to.
@@ -2934,6 +3093,11 @@ export class Room {
       setups = setups.map((s) => (isImportedSpec(s.spec) ? { ...s, spec: stripImported(s.spec) } : s));
       this.visuals.reconcile();
     }
+    // ...and a SANDBOX robot the same (`allowsSandboxRobots`), coerced back inside a standard robot's
+    // ranges: the numbers its settings allowed are still on the spec
+    if (!this.allowsSandboxRobots()) {
+      setups = setups.map((s) => (isSandboxSpec(s.spec) ? { ...s, spec: standardizeSpec(coerceSpec(stripSandbox(s.spec), undefined, this.game), this.game) } : s));
+    }
     // ...and an import's PRACTICE TUNING never plays in a room, any room (`stripTune`)
     setups = setups.map((s) => {
       const spec = s.spec ? stripTune(s.spec) : s.spec;
@@ -2942,6 +3106,12 @@ export class Room {
     this.phase = 'match';
     this.matchGen++; // any input stamped with an older generation is now stale
     this.rematchVotes.clear();
+    // PARTICIPATION IS PER MATCH. A rematch used to inherit the last match's counters, so a
+    // driver's presence in one was judged over both.
+    this.liveTicks = 0;
+    this.driveTicks.clear();
+    this.awayTicks.clear();
+    this.earlyAwayTicks.clear();
     this.matchSeed = seed; // remembered so a spectator joining mid-match gets matchStart
     this.matchSetups = setups;
     /**
@@ -3006,19 +3176,29 @@ export class Room {
      */
     for (const seat of this.autoSeats.values()) seat.dispose();
     this.autoSeats.clear();
+    // `startMatch`'s loads are spent by the seats below (a rematch loads again)
+    const spent = this.autoLoaded;
     for (const s of setups) {
       if (!s.zenithAuto) continue;
       const adapter = autoAdapterFor(this.game);
       if (!adapter) continue;
-      const seat = createAutoSeat(world, s.id, s.zenithAuto, adapter);
+      // gives the robot back when the routine ends, for a driver whose client says it predicts that too
+      let handover = false;
+      for (const c of this.clients.values()) if (this.robotOf.get(c.id) === s.id && c.caps?.includes('autoHandover')) handover = true;
+      // one load per seat: the one startMatch made for the start pose and the verdict, when it is this robot's
+      const pre = spent.get(s.id);
+      const wr = world.robots.find((x) => x.id === s.id);
+      const loaded = pre && wr && pre.alliance === wr.alliance && JSON.stringify(pre.spec) === JSON.stringify(wr.spec) ? pre.loaded : undefined;
+      const seat = createAutoSeat(world, s.id, s.zenithAuto, adapter, { handover, refuseErrors: true, loaded });
       if (seat.status().state === 'error') {
         for (const c of this.clients.values()) {
-          if (this.robotOf.get(c.id) === s.id) c.send({ t: 'error', message: `Your auto is off: ${seat.status().error ?? 'it could not be loaded'}` });
+          if (this.robotOf.get(c.id) === s.id) c.send({ t: 'error', message: `Auto off: ${(seat.status().error ?? 'Couldn’t load').replace(/\.$/, '')}` });
         }
         continue;
       }
       this.autoSeats.set(s.id, seat);
     }
+    spent.clear();
     this.finalized = false;
     this.settle = newSettleClock();
     this.rankAt = {};
@@ -3157,7 +3337,7 @@ export class Room {
         this.cancelPending(
           p.competition
             ? 'The match didn’t start: not every driver connected in time. The referee will call it again.'
-            : 'Match cancelled - an opponent did not connect.',
+            : 'Match cancelled. An opponent didn’t connect.',
           this.absentRoster().map((userId) => ({ userId, kind: 'noshow' as DodgeKind })),
         ),
       // a competition's call carries its own wait, what is left of it when the room was built
@@ -3443,7 +3623,7 @@ export class Room {
       // NEVER READIED: the players who sat out the window. Anyone who readied is innocent —
       // they did everything asked of them and still lost the match.
       this.cancelPending(
-        'Match cancelled - not everyone readied up in time.',
+        'Match cancelled. Not everyone readied up in time.',
         [
           ...[...this.clients.values()]
             .filter((c) => c.connected && c.userId && !c.player.ready)
@@ -3477,7 +3657,7 @@ export class Room {
     for (const c of this.clients.values()) if (c.connected && c.userId) byUser.set(c.userId, c);
     if (!p.roster.every((r) => r.userId && byUser.has(r.userId))) {
       this.cancelPending(
-        'Match cancelled - an opponent disconnected.',
+        'Match cancelled. An opponent disconnected.',
         this.absentRoster().map((userId) => ({ userId, kind: 'bail' as DodgeKind })),
       );
       return;
@@ -3511,7 +3691,7 @@ export class Room {
   /** a staged ranked match no player (or not everyone) showed up for: tell whoever
    * did connect and tear the room down (no rated match runs). */
   private cancelPending(
-    message = 'Match cancelled - an opponent did not connect.',
+    message = 'Match cancelled. An opponent didn’t connect.',
     culprits: { userId: string; kind: DodgeKind }[] = [],
   ): void {
     if (this.world !== null) return; // already started
@@ -3532,6 +3712,9 @@ export class Room {
     }
     this.clearReady3d();
     const p = this.pendingMatch;
+    // A ROOM THAT HAS PLAYED ITS MATCH CANNOT DODGE IT. `world !== null` above already says so for
+    // the match in progress; this holds it for anything after, whatever the world is by then.
+    if (this.matchGen > 0 || this.rankedClockEnded) culprits = [];
     /**
      * BILL THE DODGE before tearing the room down.
      *
@@ -3718,6 +3901,8 @@ export class Room {
    */
   private countParticipation(w: World): void {
     const phase = w.match.phase;
+    if (phase === 'post' && this.ranked) this.rankedClockEnded = true;
+    if (this.rankedClockEnded) return;
     if (phase !== 'auto' && phase !== 'teleop' && phase !== 'transition') return;
     this.liveTicks++;
     for (const r of w.robots) {
@@ -4064,6 +4249,10 @@ export class Room {
    */
   private reportBehaviour(participants: MatchParticipant[]): void {
     if (!this.onBehaviour || !this.ranked || this.unpersisted) return;
+    // ONE REPORT PER RANKED ROOM: the match the matchmaker staged. A rematch is unrated (see
+    // `maybeRematch`), and this latch keeps it that way if a later path ever forgets.
+    if (this.behaviourReported) return;
+    this.behaviourReported = true;
     const mode: '1v1' | '2v2' = participants.length > 2 ? '2v2' : '1v1';
     const offenders: { userId: string; kind: 'afk' | 'leave' }[] = [];
     const cleanUserIds: string[] = [];
@@ -4153,14 +4342,8 @@ export class Room {
    * player nothing — they simply do not press it. Rooms that want a rematch were
    * otherwise made to leave and re-queue for each other.
    *
-   * ⚠️ RANKED CONSEQUENCE, deliberately not decided here. `beginMatch` clears
-   * `finalized`, and `this.ranked` is a ROOM flag, so a rematch in a matchmade room
-   * produces a SECOND rated match without going back through the matchmaker. Rated
-   * friend games are already farmable by a colluding pair and deliberately
-   * unmitigated (see CLAUDE.md), but a button makes it cheaper than a re-queue. If
-   * that becomes a problem the one-line fix is to clear `this.ranked` in
-   * `maybeRematch`, which keeps the feature everywhere and makes the rematch
-   * unrated.
+   * In a matchmade room the rematch is UNRATED (`maybeRematch` clears `this.ranked`): it was a
+   * second rated match that skipped the matchmaker, and its standing was judged like the first.
    */
   private voteRematch(id: string, on: boolean): void {
     if (!this.clients.has(id)) return; // spectators do not get a vote
@@ -4247,6 +4430,15 @@ export class Room {
     // through exactly the path a first start takes, so there is no second, subtly
     // different restart routine to keep in step with it.
     const seed = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0;
+    /**
+     * ⚠️ A REMATCH IN A RANKED ROOM IS UNRATED. It was a second rated match that never went
+     * through the matchmaker, voted from the results screen, and its standing was judged like the
+     * real one: a 2v2 player who left it was charged a LEAVE for a match that started after the
+     * one they queued for had ended (reported from an iPad as "charged for leaving the score
+     * screen"). A ranked pairing is one match; anything played after its buzzer is casual.
+     * `matchStart` carries `ranked: false`, so the client shows no rating for it.
+     */
+    if (this.ranked) this.ranked = false;
     this.beginMatch(this.matchSetups, seed);
   }
 
@@ -4840,9 +5032,27 @@ export class Room {
    *
    * And only where the importer ships (`importsHere`, from `RoomConfig.imports`): every door, the
    * start refusal, `beginMatch`'s strip and the visuals relay ask this one method.
+   *
+   * And only where the HOST allows them (`settings.importedRobots !== 'off'`, `'imports2'`): the one
+   * term that changes in a live room, so `changeSettings` refuses 'off' while any seat holds one.
    */
   allowsImportedRobots(): boolean {
-    return this.importsHere && !this.ranked && !this.pendingMatch && this.config.kind === 'versus';
+    return this.importsEligible() && this.settings?.importedRobots !== 'off';
+  }
+
+  /** may a SANDBOX robot play here? The same rooms and the same host setting, without the importer's
+   *  own gate (`importsHere`): nothing about one waits for the importer to ship */
+  allowsSandboxRobots(): boolean {
+    return this.customRoom() && this.settings?.importedRobots !== 'off';
+  }
+
+  private customRoom(): boolean {
+    return !this.ranked && !this.pendingMatch && this.config.kind === 'versus';
+  }
+
+  /** every term of `allowsImportedRobots` but the host's setting */
+  private importsEligible(): boolean {
+    return this.importsHere && this.customRoom();
   }
 
   /**
@@ -4860,15 +5070,31 @@ export class Room {
   importState(except?: string): ImportRoomState {
     let hasImport = this.phase === 'match' && setupsHaveImported(this.matchSetups);
     let capless = false;
+    const sandbox = { allows: this.allowsSandboxRobots(), has: this.phase === 'match' && setupsHaveSandbox(this.matchSetups), capless: false };
     const ids: string[] = [];
     for (const c of this.clients.values()) {
       if (isImportedSpec(c.player.spec)) hasImport = true;
+      if (isSandboxSpec(c.player.spec)) sandbox.has = true;
       if (!hasImportCap(c.caps)) capless = true;
+      if (!hasSandboxCap(c.caps)) sandbox.capless = true;
       const id = c.id === except ? undefined : importIdOf(c.player.spec);
       if (id !== undefined) ids.push(id);
     }
-    for (const s of this.spectators.values()) if (!hasImportCap(s.caps)) capless = true;
-    return { allows: this.allowsImportedRobots(), hasImport, capless, ids };
+    for (const s of this.spectators.values()) {
+      if (!hasImportCap(s.caps)) capless = true;
+      if (!hasSandboxCap(s.caps)) sandbox.capless = true;
+    }
+    // `hostOff` only when the host's setting is the ONE reason, so the refusal can name it
+    const off = this.settings?.importedRobots === 'off';
+    const hostOff = this.importsEligible() && off;
+    return {
+      allows: this.allowsImportedRobots(),
+      hasImport,
+      capless,
+      ids,
+      sandbox: { ...sandbox, ...(this.customRoom() && off ? { hostOff: true } : {}) },
+      ...(hostOff ? { hostOff: true } : {}),
+    };
   }
 
   private broadcastRoster(): void {
@@ -4950,15 +5176,26 @@ export class Room {
    * with an error: none of them is something the reporting player can fix, and a failure
    * message would only tell a prober what does and does not exist.
    */
-  resolveReport(reporterClientId: string, robotId: number): { reporterId: string; reportedId: string } | null {
+  resolveReport(
+    reporterClientId: string,
+    robotId: number,
+  ): { reporterId: string; reportedId: string; robot?: { id: string; name: string } } | null {
     const reporter = this.clients.get(reporterClientId);
     if (!reporter?.userId) return null; // must be signed in to report
-    let reportedId: string | undefined;
+    let reported: Client | undefined;
     for (const c of this.clients.values()) {
-      if (this.robotOf.get(c.id) === robotId) reportedId = c.userId;
+      if (this.robotOf.get(c.id) === robotId) reported = c;
     }
-    if (!reportedId || reportedId === reporter.userId) return null;
-    return { reporterId: reporter.userId, reportedId };
+    const reportedId = reported?.userId;
+    if (!reported || !reportedId || reportedId === reporter.userId) return null;
+    /*
+     * AN IMPORTED ROBOT, NAMED (`'imports2'`, the `look` reason): a look is never stored, so the
+     * row says which robot it was. The match's own setup first (what the reporter saw), else the
+     * seat's current robot. Server-authored: the robot comes from this room, never from the report.
+     */
+    const spec = this.matchSetups.find((s) => s.id === robotId)?.spec ?? reported.player.spec;
+    const iid = importIdOf(spec);
+    return { reporterId: reporter.userId, reportedId, ...(iid ? { robot: { id: iid, name: String(spec.name ?? '') } } : {}) };
   }
 
   /**
@@ -5168,7 +5405,7 @@ export class Room {
    *  otherwise only reachable by waiting out RANKED_JOIN_GRACE_MS. */
   forceJoinGraceForTest(): void {
     this.cancelPending(
-      'Match cancelled - an opponent did not connect.',
+      'Match cancelled. An opponent didn’t connect.',
       this.absentRoster().map((userId) => ({ userId, kind: 'noshow' as DodgeKind })),
     );
   }
@@ -5183,12 +5420,16 @@ function autoNameOf(z: ZenithAutoSetup): string | undefined {
   }
 }
 
-/** The canonical start pose that seats a robot where its auto starts, or null when it cannot load. */
-function zenithStartPose(z: ZenithAutoSetup, alliance: Alliance, spec: RobotSpec, game: GameId): StartPose | null {
+/**
+ * Load a seated auto once for a robot of `alliance` built as `spec`: where it starts, whether it may play
+ * (`ok`: no error finding), and the load itself for `beginMatch`'s seat. Null when it cannot load.
+ */
+function zenithAutoCheck(z: ZenithAutoSetup, alliance: Alliance, spec: RobotSpec, game: GameId): { loaded: LoadedAuto; pose: StartPose; ok: boolean } | null {
   const adapter = autoAdapterFor(game);
   if (!adapter) return null;
   try {
-    return autoStartPose(loadZenithAuto(z, alliance, spec, adapter), alliance, adapter);
+    const loaded = loadZenithAuto(z, alliance, spec, adapter);
+    return { loaded, pose: autoStartPose(loaded, alliance, adapter), ok: verdictFromFindings(loaded.findings).ok };
   } catch {
     return null;
   }

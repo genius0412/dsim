@@ -144,7 +144,7 @@ function WhatsNew({ items, onClose }: { items: Announcement[]; onClose: () => vo
   }, [onClose]);
 
   return (
-    <div className="overlay ann-overlay" onClick={onClose}>
+    <div className="overlay ann-overlay">
       <div
         ref={ref}
         className="ann-panel"

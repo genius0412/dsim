@@ -5,12 +5,15 @@ import { BIOBUZZ_SIM } from '../../src/games/biobuzz/sim';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import type { RobotSpec } from '../../src/types';
 import { autoAdapterFor, createAutoSeat } from '../../src/auto/zenithAutos';
+import { disabledReason } from '../../src/auto/verdict';
 import { loadZenithAuto, namesUsed } from '../../src/auto/load';
 import { autoView } from '../../src/auto/view';
 import {
   AUTO_LIBRARY_MAX,
   LIBRARY_FULL,
+  PEDRO_FILE_SENTENCE,
   importAutos,
+  isPedroFile,
   libraryFullFor,
   libraryHasRoom,
   removeAuto,
@@ -19,7 +22,7 @@ import {
   type AutoLibraryEntry,
   type GameAutoLibrary,
 } from '../../src/auto/library';
-import { autoHudLine, autoPreNotice, countOf, endsAtOnce, neverReadsTrue, planVerdict, warningsFact } from '../../src/ui/autoHud';
+import { autoHudLine, autoPreNotice, autoPreValue, countOf, endsAtOnce, neverReadsTrue, planVerdict, warningsFact } from '../../src/ui/autoHud';
 import { HOST_BUILD, openMessage } from '../../src/ui/zenithOpen';
 import { hostLabelFor, playerStartPose } from '../../src/ui/zenithProject';
 import { defaultSettings, switchGame } from '../../src/settings';
@@ -245,41 +248,43 @@ export function autoUiChecks(check: Check): void {
     const st = (patch: Partial<GameAutoStatus> = {}): GameAutoStatus => ({ ...seatStatus, name: 'garden-cycle', problems: [], ...patch });
     check(
       'AUTOUI pre-match: a clean auto, a file the seat cannot load and a flagged auto read exactly as before the clause existed',
-      autoPreNotice({ auto: st() })?.text === 'garden-cycle plays in AUTO.' &&
-        autoPreNotice({ auto: st() })?.tone === 'ok' &&
-        autoPreNotice({ auto: st({ state: 'error', error: 'bad file' }) })?.text === 'Auto off: bad file You drive in AUTO.' &&
-        autoPreNotice({ auto: st({ problems: ['The start is in the other half.'] }) })?.text === 'garden-cycle plays in AUTO, but Zenith flags a problem. The start is in the other half.' &&
-        autoPreNotice({ auto: st({ unsupported: [], notOnRobot: [] }) })?.text === 'garden-cycle plays in AUTO.',
+      autoPreNotice({ auto: st() }) === null &&
+        autoPreValue({ auto: st() }) === 'garden-cycle' &&
+        autoPreValue({ auto: null }) === 'Manual' &&
+        autoPreValue({ auto: st({ state: 'error', error: 'bad file' }) }) === 'Off' &&
+        autoPreNotice({ auto: st({ state: 'error', error: 'bad file.' }) })?.text === 'bad file' &&
+        autoPreNotice({ auto: st({ problems: ['The start is in the other half.'] }) })?.text === 'Zenith flags a problem. The start is in the other half.' &&
+        autoPreNotice({ auto: st({ unsupported: [], notOnRobot: [] }) }) === null,
     );
     const one = autoPreNotice({ auto: st({ unsupported: ['intakeOn'] }) });
     check(
       'AUTOUI pre-match: a command DSIM does not run is named, and the line is a warning',
-      one?.tone === 'warn' && one.text === 'garden-cycle plays in AUTO. intakeOn is not in DSIM and ends at once.',
+      one?.tone === 'warn' && one.text === 'intakeOn is not in DSIM and ends at once.',
       one?.text,
     );
     check(
       'AUTOUI pre-match: two are "are ... end", three are listed with an "and", and a name used twice is said once',
-      autoPreNotice({ auto: st({ unsupported: ['a', 'b'] }) })?.text === 'garden-cycle plays in AUTO. a and b are not in DSIM and end at once.' &&
-        autoPreNotice({ auto: st({ unsupported: ['a', 'b', 'c'] }) })?.text === 'garden-cycle plays in AUTO. a, b and c are not in DSIM and end at once.' &&
-        autoPreNotice({ auto: st({ unsupported: ['a', 'a'] }) })?.text === 'garden-cycle plays in AUTO. a is not in DSIM and ends at once.',
+      autoPreNotice({ auto: st({ unsupported: ['a', 'b'] }) })?.text === 'a and b are not in DSIM and end at once.' &&
+        autoPreNotice({ auto: st({ unsupported: ['a', 'b', 'c'] }) })?.text === 'a, b and c are not in DSIM and end at once.' &&
+        autoPreNotice({ auto: st({ unsupported: ['a', 'a'] }) })?.text === 'a is not in DSIM and ends at once.',
     );
     check(
       'AUTOUI pre-match: a command this build cannot run is "not on this robot", and both causes are said, DSIM first',
-      autoPreNotice({ auto: st({ notOnRobot: ['setRamp'] }) })?.text === 'garden-cycle plays in AUTO. setRamp is not on this robot and ends at once.' &&
+      autoPreNotice({ auto: st({ notOnRobot: ['setRamp'] }) })?.text === 'setRamp is not on this robot and ends at once.' &&
         autoPreNotice({ auto: st({ unsupported: ['intakeOn'], notOnRobot: ['setRamp'] }) })?.text ===
-          'garden-cycle plays in AUTO. intakeOn is not in DSIM and ends at once. setRamp is not on this robot and ends at once.',
+          'intakeOn is not in DSIM and ends at once. setRamp is not on this robot and ends at once.',
     );
     check(
       'AUTOUI pre-match: a CONDITION DSIM cannot read "never reads true" (a wait on it runs to its timeout), not "ends at once"',
-      autoPreNotice({ auto: st({ unsupportedConditions: ['holdingPiece'] }) })?.text === 'garden-cycle plays in AUTO. holdingPiece is not in DSIM and never reads true.' &&
-        autoPreNotice({ auto: st({ unsupportedConditions: ['a', 'b'] }) })?.text === 'garden-cycle plays in AUTO. a and b are not in DSIM and never read true.' &&
+      autoPreNotice({ auto: st({ unsupportedConditions: ['holdingPiece'] }) })?.text === 'holdingPiece is not in DSIM and never reads true.' &&
+        autoPreNotice({ auto: st({ unsupportedConditions: ['a', 'b'] }) })?.text === 'a and b are not in DSIM and never read true.' &&
         autoPreNotice({ auto: st({ unsupported: ['intakeOn'], unsupportedConditions: ['holdingPiece'] }) })?.text ===
-          'garden-cycle plays in AUTO. intakeOn is not in DSIM and ends at once. holdingPiece is not in DSIM and never reads true.',
+          'intakeOn is not in DSIM and ends at once. holdingPiece is not in DSIM and never reads true.',
     );
     check(
       'AUTOUI pre-match: a flagged auto keeps its problem first and adds the clause after it',
       autoPreNotice({ auto: st({ problems: ['Over 30 s.'], unsupported: ['intakeOn'] }) })?.text ===
-        'garden-cycle plays in AUTO, but Zenith flags a problem. Over 30 s. intakeOn is not in DSIM and ends at once.',
+        'Zenith flags a problem. Over 30 s. intakeOn is not in DSIM and ends at once.',
     );
     check(
       'AUTOUI pre-match: an auto that cannot load names no skipped command (it plays nothing at all)',
@@ -308,7 +313,7 @@ export function autoUiChecks(check: Check): void {
       const line = autoPreNotice({ auto: statusOf(seat, 'skippy') });
       check(
         'AUTOUI pre-match: a real file with an unknown command and a ramp command on a ramp-less build says both',
-        line?.text === 'skippy plays in AUTO. intakeOn is not in DSIM and ends at once. setRamp is not on this robot and ends at once.',
+        line?.text === 'intakeOn is not in DSIM and ends at once. setRamp is not on this robot and ends at once.',
         line?.text,
       );
       const withCondition = JSON.parse(text) as { steps: { endCondition?: { condition: string } }[] };
@@ -321,6 +326,44 @@ export function autoUiChecks(check: Check): void {
         line2?.text,
       );
     }
+  }
+
+  // ---- A PEDRO PATHING FILE IN THE AUTO IMPORT IS NAMED AND POINTED AT ZENITH ----
+  {
+    const pedro = readFileSync(join(here, 'fixtures', 'zenith', 'pedro', 'south-wall-run.pp'), 'utf8');
+    const starter = readFileSync(join(here, 'fixtures', 'zenith', 'starter', 'first-auto.auto.json'), 'utf8');
+    const waypoints = readFileSync(join(here, 'fixtures', 'zenith', 'waypoints.json'), 'utf8');
+    check(
+      'AUTOUI pedro: a Pedro project is recognised by its startPoint and lines, under any name, and by its .pp name under any content',
+      isPedroFile('south-wall-run.pp', pedro) && isPedroFile('route.json', pedro) && isPedroFile('x.PP', 'not json') && isPedroFile('x.pp', '{}'),
+    );
+    check(
+      'AUTOUI pedro: an auto file, a waypoints file, and text that is not JSON are not taken for one',
+      !isPedroFile('first-auto.auto.json', starter) &&
+        !isPedroFile('waypoints.json', waypoints) &&
+        !isPedroFile('a.json', '{ nope') &&
+        !isPedroFile('a.json', '[]') &&
+        !isPedroFile('a.json', '{"startPoint":{},"lines":[],"steps":[]}') &&
+        !isPedroFile('a.json', '{"startPoint":{},"lines":[],"formatVersion":4}'),
+    );
+    check(
+      'AUTOUI pedro: the sentence says what the file is and where to import it, in two sentences with no dash',
+      PEDRO_FILE_SENTENCE.startsWith('Pedro Pathing file.') &&
+        /New in Zenith/.test(PEDRO_FILE_SENTENCE) &&
+        /Ctrl K/.test(PEDRO_FILE_SENTENCE) &&
+        /Import from another planner/.test(PEDRO_FILE_SENTENCE) &&
+        !/[\u2013\u2014]/.test(PEDRO_FILE_SENTENCE) &&
+        PEDRO_FILE_SENTENCE.split('. ').length === 2,
+      PEDRO_FILE_SENTENCE,
+    );
+    const panel = read('src/ui/AutonomousSetup.tsx');
+    check(
+      'AUTOUI pedro: the picker takes .pp, and a Pedro file is answered before the schema reads it',
+      /accept="\.json,\.pp,application\/json"/.test(panel) &&
+        panel.indexOf('isPedroFile(t.file, t.text)') > 0 &&
+        panel.indexOf('isPedroFile(t.file, t.text)') < panel.indexOf('JSON.parse(t.text)') &&
+        panel.indexOf('PEDRO_FILE_SENTENCE') > 0,
+    );
   }
 
   // ---- THE MARKUP AND CSS RULES THAT CANNOT RUN HERE: HELD BY THEIR DECLARATION ----
@@ -340,8 +383,8 @@ export function autoUiChecks(check: Check): void {
     );
     const game = read('src/ui/GameView.tsx');
     check(
-      'AUTOUI copy: the match button reads RESET, the pre-match hint and the Autonomous panel say RESET too (W4-D14)',
-      /⟲<\/span> RESET\s*<\/button>/.test(game) && /· reset\s*<\/p>/.test(game) && /and RESET plays it again/.test(panel) && !/Restart plays/.test(panel),
+      'AUTOUI copy: the match button reads RESET, the start card’s button says RESET, and the panel carries no Free drive paragraph (W4-D14)',
+      /label: 'RESET', glyph: '⟲'/.test(game) && /\{a\.glyph\}<\/span> \{a\.label\}\s*<\/button>/.test(game) && /restart\(\)}>\s*RESET\s/.test(game) && !/RESET plays it again/.test(panel) && !/Restart plays/.test(panel),
     );
     const css = read('src/ui/shell.css');
     const on = /\.ds-app\.stage-home \.ds-home-games \.ds-seg\.on \{([^}]*)\}/.exec(css)?.[1] ?? '';
@@ -418,4 +461,35 @@ export function autoUiChecks(check: Check): void {
       String(autoHudLine({ phase: 'auto', auto: { ...base, state: 'running', stepId: 'park', cantShoot: 'shoot' } })),
     );
   }
+  // ── THE ROOM'S PICKER (RoomAutoPicker): Manual or one of your own, room-local ──────────────────
+  {
+    const pick = read('src/ui/RoomAutoPicker.tsx');
+    const lobby = read('src/ui/Lobby.tsx');
+    check('AUTOUI room: the picker lists Manual first, then the library, and is lazy in the lobby', /name: 'Manual'[\s\S]*lib\.entries\.map/.test(pick) && /lazy\(\(\) => import\('\.\/RoomAutoPicker'\)/.test(lobby));
+    check('AUTOUI room: there is one seam for a verdict, `disabledReason`, which disables a row and gives its reason', /export const disabledReason/.test(read('src/auto/verdict.ts')) && /disabled=\{r\.why !== null/.test(pick) && /r\.why \?\? r\.detail/.test(pick));
+    check('AUTOUI room: the choice is room-local (no library write from the picker or the lobby handler)', !/saveAutoLibrary|commit\(/.test(pick) && !/saveAutoLibrary/.test(lobby));
+    check('AUTOUI room: its first value is the Solo choice and a reconnect keeps the room pick', /useState<string \| null>\(\(\) => activeZenithAutoId\(roomGame\)\)/.test(lobby) && /autoPickRef\.current/.test(lobby));
+    check('AUTOUI room: a ready player cannot change it (locked while ready)', /locked && !on/.test(pick) && /locked=\{!!me\.ready\}/.test(lobby));
+    check('AUTOUI room: shown only where autos are mentioned, available, in a game with them, and never a record room', /ZENITH_AVAILABLE && autosMentioned\(\) && !isRecord && moduleFor\(roomGame\)\.zenithAutos/.test(lobby));
+  }
+
+  // ── AN AUTO WITH ERRORS CANNOT PLAY, on every screen that plays one (verdict.ts) ──────────────
+  {
+    const pick = read('src/ui/RoomAutoPicker.tsx');
+    const panel = read('src/ui/AutonomousSetup.tsx');
+    const lobby = read('src/ui/Lobby.tsx');
+    const game = read('src/game.ts');
+    const entry = { id: 'a', name: 'bad', auto: '', source: 'file', savedAt: 1 } as const;
+    const bad = { ok: false, label: 'Leaves the field (south wall)', reason: 'Error: Leaves the field (south wall)', full: 'x' };
+    check(
+      'AUTOUI verdict: the picker entry is disabled with its reason (the one seam), and an entry with no verdict or a clean one is not',
+      disabledReason(entry, { a: bad }) === 'Error: Leaves the field (south wall)' && disabledReason(entry, {}) === null && disabledReason(entry, { a: { ok: true, label: '', reason: '', full: '' } }) === null,
+    );
+    check('AUTOUI verdict: the picker plans each auto on its own turn, again when the build or side changes, and a pick that went bad goes back to Manual', /setTimeout\(r, 0\)/.test(pick) && /\[ask, game, alliance, specKey, entriesKey\]/.test(pick) && /pickedBad[\s\S]*onPick\(null\)/.test(pick));
+    check('AUTOUI verdict: the Play it in AUTO switch is disabled with the reason, and switched off when the auto turns bad', /disabled=\{illegal\}/.test(panel) && /hint=\{illegal \? verdict\?\.reason/.test(panel) && /running && illegal/.test(panel));
+    check('AUTOUI verdict: "Drive it here" is not gated on the verdict', /disabled=\{!v\} onClick=\{tryHere\}/.test(panel));
+    check('AUTOUI verdict: the lobby sends null (Manual) when the choice has errors', /autoVerdictOf\(setup, settings\.alliance, settings\.spec, adapter\)\.ok/.test(lobby) && /lobby\.setZenithAuto\(ok \? setup : null\)/.test(lobby));
+    check('AUTOUI verdict: solo and Free Drive seat the auto refusing errors, and the start is not moved for one', /refuseErrors: true/.test(game) && /verdictFromFindings\(loaded\.findings\)\.ok\) return null/.test(game));
+  }
+
 }

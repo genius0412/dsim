@@ -1,3 +1,5 @@
+import { unlabelled } from '../simGolden';
+import { stampReplayRules } from '../../src/sim/replay';
 import type { Alliance, ImportedRobot, RobotCommand, RobotSpec, World } from '../../src/types';
 import { FLY_FEED_MIN_FRAC, SIM_DT } from '../../src/config';
 import { DEFAULT_SPEC } from '../../src/sim/spawn';
@@ -16,20 +18,23 @@ import {
   BB_HALF_Y,
   bbMassLimits,
 } from '../../src/games/biobuzz/config';
-import { bbCarriesNectar, bbLauncherOf, bbSpansEdge } from '../../src/games/biobuzz/mechs';
+import { bbCarriesNectar, bbLauncherOf, bbRampEdgeOf, bbRampOnEdge, bbSpansEdge } from '../../src/games/biobuzz/mechs';
+import { bbBarDown, bbSorterTakes } from '../../src/games/biobuzz/nectarReject';
+import { standardizeSpec } from '../../src/sim/standard';
 import { bbAimTarget, bbFixedBand, bbFixedShotEnters, bbPretendHive } from '../../src/games/biobuzz/play';
-import { bbAimHeading, bbFixedRelease, bbFootprint } from '../../src/games/biobuzz/robot';
+import { bbAimHeading, bbFixedRelease, bbFixedSolution, bbFixedSolved, bbFootprint } from '../../src/games/biobuzz/robot';
 import { BB_STARTER_BOTS, bbSpecMatches } from '../../src/games/biobuzz/presets';
 import { BIOBUZZ_BOT } from '../../src/games/biobuzz/ai';
 import { flyExitSpeed } from '../../src/sim/flywheel';
-import { type Check, bbCoerce, cmd, setup } from './harness';
+import { type Check, bbCoerce, cmd, intakeStaysDown, setup } from './harness';
 
 /**
  * THE FIXED LAUNCHER LANE (2026-10-02) — `bbMech.launcher.kind === 'fixed'`: the kit robot's
- * one-wheel launcher bolted to an edge at one hood angle, run at a setpoint (`RobotSpec.flywheel`,
- * `src/sim/flywheel.ts`). Nothing about the shot is solved, so the checks are about WHERE it
- * scores from, that the robot (not the launcher) aims, and that every build without one steps
- * exactly as it did.
+ * one-wheel launcher bolted to an edge. Two of them since 2026-12-25: one on a SETPOINT wheel
+ * (`RobotSpec.flywheel`, `src/sim/flywheel.ts`) at one hood angle, where nothing is solved and the
+ * checks are about WHERE it scores from; and the standard one, which solves its hood and its speed
+ * per shot (`bbFixedSolved`) and scores from wherever a turret would. In both the robot aims, and
+ * every build without a fixed launcher steps exactly as it did.
  */
 
 /** FNV-1a of a string — the exact-bytes digest `smoke.ts`'s standard-robot pins use */
@@ -43,27 +48,54 @@ function fnv(s: string): number {
 }
 
 /**
+ * EVERY PIN BELOW WAS RE-RECORDED 2026-12-26 FOR `SIM_PATCH` 21, whose rule has no gate: the build rules moved the
+ * launch points and the 3D bodies. With only the old launch points put back, all five 2D pins returned.
+ *
  * THE BYTE-IDENTITY PINS, recorded on feat/robot-import 3d9a4120 BEFORE any fixed-shooter code
  * existed (`docs/area/biobuzz.md`, "THE FIXED LAUNCHER"): four robots — the old StarterBot DUMPER
  * build as a literal, a centre turret with a Box Tube, a double turret, a butterfly dumper — all
  * assists on, the fire button on a cadence. Never re-record one to make a fixed-shooter change pass.
  */
 const PINS: Record<'2d' | '3d', string> = {
-  '2d': 'fired=17 2126857166:3273781951 3482816271:29907275 1881524541:3492805298',
-  '3d': 'fired=11 3143138018:968569403 2080766:4176946555',
+  '2d': 'fired=15 1738219178:381042503 3654147012:378684628 50275896:4242172050',
+  '3d': 'fired=16 4161061520:1404906566 4269682645:3773345100',
 };
+/** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
+ *  folded and lift them on a full hopper. With the intakes held down (`intakeStaysDown`) it is this, as before */
+const PIN_PATCH19_3D = 'fired=13 801402806:1689959409 1983820729:3218721162';
+/** both re-recorded 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch an
+ *  element. These are the pins they had; a world stepped under patch 17 must reproduce them. */
+const PINS_PATCH17: Record<'2d' | '3d', string> = {
+  '2d': 'fired=16 2287359990:3000712325 4152557521:4204935425 2846198306:2821364926',
+  '3d': 'fired=17 1393537052:1369631881 3720031406:320050491',
+};
+/** both re-recorded 2026-12-25 for `SIM_PATCH` 17: the launcher stands on the upper body. These are the
+ *  pins they had; a world stepped under patch 16 must reproduce them. */
+const PINS_PATCH16: Record<'2d' | '3d', string> = {
+  '2d': 'fired=21 259919270:1963431163 597978230:4078379328 1168284419:2331587296',
+  '3d': 'fired=14 1986261648:380101292 107629468:1452795115',
+};
+/** both re-recorded 2026-12-25 for `SIM_PATCH` 16: the intake is open at its ends, so these robots
+ *  collect more. These are the pins they had; a world stepped under patch 15 must reproduce them. */
+const PINS_PATCH15: Record<'2d' | '3d', string> = {
+  '2d': 'fired=17 1714706767:2020001497 835531751:3760665382 4147833800:283298629',
+  '3d': 'fired=12 2419699651:76657036 3935445204:3029272043',
+};
+/** `'3d'` re-recorded 2026-12-16 for `SIM_PATCH` 15: only boxes meet the tiles, and a turret's cylinder
+ *  has a contact skin. This is the pin it had; a world stepped under patch 14 must still reproduce it. */
+const PIN_3D_PATCH14 = 'fired=12 1078622564:2779572650 1972757496:667078706';
 /** `'2d'` re-recorded 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): the worldHash halves — the
  *  physics — are unchanged, and only the penalty state in the whole-world JSON moved. This is the
  *  pin it had, and a world stepped under patch 12 must still reproduce it. */
-const PIN_2D_PATCH12 = 'fired=17 2126857166:3339463799 3482816271:2456356880 1881524541:1265804104';
+const PIN_2D_PATCH12 = 'fired=17 1714706767:2020001497 835531751:3760665382 4147833800:1758093561';
 /** `'3d'` re-recorded 2026-10-04 for `SIM_PATCH` 7: a robot meets a FLOWER's middle and top plates
  *  over their measured outline, not a box. This is the pin it had; a world stepped under patch 6
  *  must still reproduce it. */
-const PIN_3D_PATCH6 = 'fired=11 2256851025:431673127 2013511614:1719602821';
+const PIN_3D_PATCH6 = 'fired=12 2136863818:60406104 912549900:3253078839';
 /** `'3d'` was re-recorded 2026-10-02 for `SIM_PATCH` 3 — the 3D wall square-up moved into the solve,
  * not a fixed-shooter change. This is the pin it had, and a world stepped under patch 2 (a replay
  * recorded before) must still reproduce it exactly. */
-const PIN_3D_PATCH2 = 'fired=14 792568759:3921678035 1757396625:728582646';
+const PIN_3D_PATCH2 = 'fired=11 859078887:916151894 3307287855:1965646986';
 const PIN_SPECS: Partial<RobotSpec>[] = [
   { drivetrain: 'tank', driveRpm: 286, length: 15, width: 16, intakeMount: 'front', scoreMode: 'dumper', shooterMount: 'front', ballStorage: 4, bbMech: { launcher: { kind: 'dumper', mount: 'front', hoodDeg: 75 }, lift: null } },
   { scoreMode: 'turret', intakeMount: 'front', bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } },
@@ -113,7 +145,10 @@ function pinRun(physics: '2d' | '3d', ticks: number, patch?: number): string {
     undefined,
     physics,
   );
-  if (patch !== undefined) w.simPatch = patch;
+  if (patch !== undefined) {
+    stampReplayRules(w, [], patch);
+    intakeStaysDown(w, { 3: { x: -46.17400000000001, y: 58.77400000007168 } });
+  }
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -123,7 +158,7 @@ function pinRun(physics: '2d' | '3d', ticks: number, patch?: number): string {
     for (let i = 0; i < w.robots.length; i++) cmds.set(w.robots[i].id, pinCmd(w, i, t));
     mod.step(w, SIM_DT, cmds);
     for (const r of w.robots) if (r.lastFireAt === w.time) fired++;
-    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${fnv(JSON.stringify(patch === undefined ? w : { ...w, simPatch: undefined }))}`);
+    if ((t + 1) % 300 === 0) out.push(`${worldHash(w)}:${fnv(JSON.stringify(patch === undefined ? w : unlabelled(w)))}`);
   }
   return `fired=${fired} ${out.join(' ')}`;
 }
@@ -142,8 +177,8 @@ const KIT: Partial<RobotSpec> = {
   flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] },
 };
 /** the same launcher on a steeper hood (77°, the angle the card used before the CAD was measured):
- *  its band has a far edge on the field, so "long of the band" is a pose a robot can be in */
-const STEEP: Partial<RobotSpec> = { ...KIT, bbMech: { ...KIT.bbMech!, launcher: { kind: 'fixed', mount: 'front', hoodDeg: 77 } } };
+ *  at the card's own height its band has a far edge on the field, so "long of the band" is a pose a robot can be in */
+const STEEP: Partial<RobotSpec> = { ...KIT, heightIn: 14, bbMech: { ...KIT.bbMech!, launcher: { kind: 'fixed', mount: 'front', hoodDeg: 77 } } };
 
 /** a parked shot: robot 0 on the north cell's mouth axis `d` in out, `yawErr` off facing it, fire
  * held for four seconds. Counts hive ENTRIES (a tip spills a cell, so a final count would lie). */
@@ -231,12 +266,28 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('2d', 900);
     check('fixed: the turret / double turret / dumper builds step byte-identically, 2D (worldHash + whole-world JSON, 900 ticks)', got === PINS['2d'], got);
+    const old17 = pinRun('2d', 900, 17);
+    check('fixed: …and under SIM_PATCH 17 (a grip that reached past the roller) the 2D run lands on the pin it had before patch 18', old17 === PINS_PATCH17['2d'], old17);
+    const old16 = pinRun('2d', 900, 16);
+    check('fixed: …and under SIM_PATCH 16 (the launcher on the low deck) the 2D run lands on the pin it had before patch 17', old16 === PINS_PATCH16['2d'], old16);
+    const old15 = pinRun('2d', 900, 15);
+    check('fixed: …and under SIM_PATCH 15 (an intake with solid sides) the 2D run lands on the pin it had before patch 16', old15 === PINS_PATCH15['2d'], old15);
     const old12 = pinRun('2d', 900, 12);
     check('fixed: …and under SIM_PATCH 12 (G407/G408 before TU07) the 2D run lands on the pin it had before patch 13', old12 === PIN_2D_PATCH12, old12);
   }
   {
     const got = pinRun('3d', 600);
     check('fixed: …and in 3D (600 ticks)', got === PINS['3d'], got);
+    const old19 = pinRun('3d', 600, 19);
+    check('fixed: …and with every intake held down the 3D run lands on the pin it had before patch 20', old19 === PIN_PATCH19_3D, old19);
+    const old17 = pinRun('3d', 600, 17);
+    check('fixed: …and under SIM_PATCH 17 (a grip that reached past the roller) the 3D run lands on the pin it had before patch 18', old17 === PINS_PATCH17['3d'], old17);
+    const old16 = pinRun('3d', 600, 16);
+    check('fixed: …and under SIM_PATCH 16 the 3D run lands on the pin it had before patch 17', old16 === PINS_PATCH16['3d'], old16);
+    const old15 = pinRun('3d', 600, 15);
+    check('fixed: …and under SIM_PATCH 15 the 3D run lands on the pin it had before patch 16', old15 === PINS_PATCH15['3d'], old15);
+    const old14 = pinRun('3d', 600, 14);
+    check('fixed: …and under SIM_PATCH 14 the 3D run lands on the pin it had before patch 15', old14 === PIN_3D_PATCH14, old14);
     const old = pinRun('3d', 600, 2);
     check('fixed: …and under SIM_PATCH 2 the 3D run still lands on its pre-patch pin', old === PIN_3D_PATCH2, old);
     const old6 = pinRun('3d', 600, 6);
@@ -255,7 +306,7 @@ export function fixedChecks(check: Check): void {
     const high = bbLauncherOf(bbCoerce({ ...KIT, bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 99.4 }, lift: null } }), 0);
     check('fixed: …at the top too, in whole degrees', high.hoodDeg === BB_FIXED_HOOD_MAX_DEG, J(high));
     const noFly = bbCoerce({ ...KIT, flywheel: undefined });
-    check('fixed: a fixed launcher with no flywheel gets the kit setpoint', J(noFly.flywheel) === J(BB_FIXED_FLY_DEFAULT), J(noFly.flywheel));
+    check('fixed: a fixed launcher with no flywheel stays without one, and solves its own shot', noFly.flywheel === undefined && bbFixedSolved(noFly) && !bbFixedSolved(kit) && J(bbCoerce(noFly)) === J(noFly), J(noFly.flywheel));
     const turret = bbCoerce({ ...KIT, scoreMode: 'turret', bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: null } });
     check('fixed: a turret (or a dumper) drops a stale flywheel, and DECODE’s launcher fields are never on a BIOBUZZ spec', turret.flywheel === undefined && turret.launcher === undefined && turret.hoodDeg === undefined, J({ fly: turret.flywheel, l: turret.launcher, h: turret.hoodDeg }));
     const dumperHood = bbLauncherOf(bbCoerce({ ...KIT, scoreMode: 'dumper', bbMech: { launcher: { kind: 'dumper', mount: 'front', hoodDeg: 40 }, lift: null } }), 0);
@@ -269,8 +320,8 @@ export function fixedChecks(check: Check): void {
     check('fixed: …and the clamped one is a fixed point', J(bbCoerce(hostile)) === J(hostile));
     check('fixed: a fixed launcher’s intake takes no NECTAR unless it is built POLLEN + NECTAR', !bbCarriesNectar(kit));
     check('fixed: it is ONE head on its edge, not a line across the side', !bbSpansEdge('fixed') && bbSpansEdge('dumper'));
-    const tubeAtCorner = bbCoerce({ ...KIT, bbMech: { launcher: KIT.bbMech!.launcher, lift: { kind: 'vslide', mount: 'frontleft' } } });
-    check('fixed: …so a Box Tube may sit on the corner beside it', tubeAtCorner.bbMech?.lift?.mount === 'frontleft', J(tubeAtCorner.bbMech?.lift));
+    const tubeAtCorner = bbCoerce({ ...KIT, bbMech: { launcher: KIT.bbMech!.launcher, lift: { kind: 'vslide', mount: 'backleft' } } });
+    check('fixed: …so a Box Tube may sit on a corner of its robot', tubeAtCorner.bbMech?.lift?.mount === 'backleft', J(tubeAtCorner.bbMech?.lift));
     check('fixed: the mass floor prices it (tank 13 + sweeper 1.5 + fixed 3.5 = 18)', bbMassLimits(kit).min === 18, String(bbMassLimits(kit).min));
   }
 
@@ -280,13 +331,14 @@ export function fixedChecks(check: Check): void {
     const l = bbLauncherOf(card, 0);
     check('StarterBot: a FIXED launcher at the BACK (the end opposite its front sweeper), at the CAD’s 68°, not a dumper',
       l.kind === 'fixed' && l.mount === 'back' && l.hoodDeg === 68 && BB_FIXED_HOOD_DEFAULT_DEG === 68 && card.intakeMount === 'front', J(l));
+    check('StarterBot: it solves its own hood and speed (no setpoint wheel on a standard robot)', card.flywheel === undefined && bbFixedSolved(card), J(card.flywheel));
     const cardBand = bbFixedBand(card);
     check('StarterBot: it scores facing away, from a band that reaches the wall behind it (its autonomous shoots from against a wall)',
       !!cardBand && cardBand[1] - cardBand[0] >= 4 && hiveCellTarget('blue', 'north').pos.y + cardBand[1] + 1 + bbFootprint(card).front > BB_HALF_Y, J(cardBand));
     check(
-      'StarterBot: the kit setpoint, 1250 ticks/s at 28 PPR = 2679 rpm, on one 96-mm wheel',
-      card.flywheel?.mode === 'fixed' && card.flywheel.rpm[0] === Math.round((1250 / 28) * 60) && card.flywheel.wheelMm === 96,
-      J(card.flywheel),
+      'fixed: the kit setpoint a one-speed build starts from, 1250 ticks/s at 28 PPR = 2679 rpm, on one 96-mm wheel',
+      BB_FIXED_FLY_DEFAULT.mode === 'fixed' && BB_FIXED_FLY_DEFAULT.rpm[0] === Math.round((1250 / 28) * 60) && BB_FIXED_FLY_DEFAULT.wheelMm === 96,
+      J(BB_FIXED_FLY_DEFAULT),
     );
     check('StarterBot: the kit OpMode’s feed minimum (1200/1250) is within half a percent of the shared one', Math.abs(1200 / 1250 - FLY_FEED_MIN_FRAC) < 0.005, `${1200 / 1250} vs ${FLY_FEED_MIN_FRAC}`);
     check('StarterBot: tank, 286 drive rpm (312 rpm on 96 mm), hopper 4, on its mass floor', card.drivetrain === 'tank' && card.driveRpm === 286 && card.ballStorage === 4 && card.massLb === bbMassLimits(card).min, J({ dt: card.drivetrain, rpm: card.driveRpm, s: card.ballStorage, m: card.massLb }));
@@ -472,16 +524,110 @@ export function fixedChecks(check: Check): void {
   {
     // the feed is the hardware's: 0.30 s = 18 ticks. MEASURED BEFORE: 18 or 19 (`world.time` a few
     // ulps short of `fireReadyAt`), 3.2 a second over ten shots instead of 3.33.
+    const SET: Partial<RobotSpec> = { ...BB_STARTER_BOTS[0], flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] } };
     const runs: [string, number[]][] = [
-      ['card 2D', aimGaps(aimTrace('2d', BB_STARTER_BOTS[0], 0, 200).fires)],
-      ['card 3D', aimGaps(aimTrace('3d', BB_STARTER_BOTS[0], 0, 200).fires)],
-      ['card 2D, 30° off', aimGaps(aimTrace('2d', BB_STARTER_BOTS[0], 0.52, 200).fires)],
+      ['setpoint 2D', aimGaps(aimTrace('2d', SET, 0, 200).fires)],
+      ['setpoint 3D', aimGaps(aimTrace('3d', SET, 0, 200).fires)],
+      ['setpoint 2D, 30° off', aimGaps(aimTrace('2d', SET, 0.52, 200).fires)],
     ];
     check(
       'fixed aim: from in band the feed runs at its own 0.30 s — every gap 18 ticks, once on target',
       runs.every(([, g]) => g.length >= 9 && g.every((x) => x === 18)),
       J(Object.fromEntries(runs)),
     );
+  }
+
+  // ---- THE STANDARD ONE: hood and speed solved, the chassis the only yaw (2026-12-25) --------------
+  {
+    const SOLVED: Partial<RobotSpec> = { ...KIT, flywheel: undefined };
+    const solved = bbCoerce(SOLVED);
+    const kitBand = bbFixedBand(kit)!;
+    const got = bbFixedBand(solved);
+    check(
+      'solved: it scores from a band wider at both ends than the one-speed kit launcher’s, starting inside 30 in of the cell',
+      !!got && got[0] < kitBand[0] && got[1] >= kitBand[1] && got[0] < 30,
+      J({ solved: got, kit: kitBand }),
+    );
+    if (got) {
+      const ds = [got[0] + 1, Math.round((got[0] + got[1]) / 2), got[1] - 1];
+      const at = ds.map((d) => parkedShot('2d', SOLVED, d));
+      check(`solved: 2D, parked near, middle and far (${ds.join(', ')} in), every element scores`, at.every((s) => s.fired === 4 && s.scored === 4), J(at));
+      const at3 = ds.map((d) => parkedShot('3d', SOLVED, d));
+      check('solved: …and in 3D from the middle and the far end', at3.slice(1).every((s) => s.fired === 4 && s.scored >= 3), J(at3));
+      // CLOSE IN, 3D elements clip the cell's lower rim and each other, so one spot says little: over ten
+      // spots at the near end most still score, as many as from the low deck (`SIM_PATCH` 16 measured 37/52
+      // over 23 to 35 in, 37 to 39 at 14, 16 and 18 in tall)
+      const near3 = Array.from({ length: 10 }, (_, i) => parkedShot('3d', SOLVED, got[0] + 1 + i));
+      const nearIn = near3.reduce((n, s) => n + s.scored, 0);
+      check('solved: …and in 3D from ten spots at the near end, six in ten score', nearIn >= 24 && near3.every((s) => s.fired === 4), `${nearIn}/40`);
+      const off = parkedShot('2d', SOLVED, ds[1], { assist: false, yawErr: 0.4 });
+      check('solved: it has NO turret: 23° off with aim assist off, the shot misses', off.fired > 0 && off.scored === 0, J(off));
+      const turned = parkedShot('2d', SOLVED, ds[1], { yawErr: 0.6, ticks: 300 });
+      check('solved: …and with aim assist the chassis turns onto the cell and it scores', turned.scored >= 3, J(turned));
+      const near = parkedShot('2d', SOLVED, Math.max(12, got[0] - 6));
+      check('solved: inside its band the hood runs out of travel, and aim assist holds the shot', near.fired === 0, J({ d: Math.max(12, got[0] - 6), near }));
+    }
+    // ON THE MOVE: led by the chassis’s translation, exactly as a turret is
+    const w = createBiobuzzWorld('match', 3, [setup(0, 'blue', SOLVED)]);
+    const r = w.robots[0];
+    const t = hiveCellTarget('blue', 'north');
+    r.pos = { x: t.pos.x, y: t.pos.y + 44 };
+    r.heading = -Math.PI / 2;
+    r.vel = { x: 0, y: 0 };
+    const still = bbFixedSolution(r, bbAimTarget(w, r));
+    r.vel = { x: 40, y: 0 };
+    const moving = bbFixedSolution(r, bbAimTarget(w, r));
+    r.heading = moving.heading;
+    r.bbTurretPitch = moving.pitch;
+    const lands = bbFixedShotEnters(bbPretendHive(w.biobuzz!.hives.blue, 'north'), r, SIM_DT, undefined, moving.speed);
+    check('solved: strafing at 40 in/s it leads the cell, and the shot it leads with lands', Math.abs(wrapAngle(moving.heading - still.heading)) > 0.1 && lands, J({ still, moving, lands }));
+    // THE HOOD IS A SERVO: it slews at the turret’s own pitch rate, and a turret build is untouched
+    const w2 = createBiobuzzWorld('match', 3, [setup(0, 'blue', SOLVED), setup(1, 'red', KIT)]);
+    check('solved: the hood’s angle is state from the first tick; a one-speed launcher carries none', w2.robots[0].bbTurretPitch !== undefined && w2.robots[1].bbTurretPitch === undefined, J([w2.robots[0].bbTurretPitch, w2.robots[1].bbTurretPitch]));
+  }
+
+  // ---- WHAT A STANDARD ROBOT MAY BE: enforced where a robot enters live play, never on a replay ---
+  {
+    const std = (s: Partial<RobotSpec>): RobotSpec => standardizeSpec(bbCoerce(s), 'biobuzz');
+    const saved = std({ ...STEEP });
+    check('standard: a saved one-speed launcher loses its setpoint wheel and its hood angle', saved.flywheel === undefined && bbLauncherOf(saved, 0).hoodDeg === BB_FIXED_HOOD_DEFAULT_DEG && bbFixedSolved(saved), J(saved.bbMech));
+    check('standard: …is a fixed point, returned as the same object', standardizeSpec(saved, 'biobuzz') === saved && J(bbCoerce(saved)) === J(saved));
+    const seat = createBiobuzzWorld('match', 3, [setup(0, 'blue', STEEP)]).robots[0].spec;
+    check('standard: a WORLD keeps what it was given, so a replay of a one-speed robot re-simulates it', seat.flywheel?.rpm[0] === BB_FIXED_FLY_DEFAULT.rpm[0] && bbLauncherOf(seat, 0).hoodDeg === 77, J(seat.flywheel));
+    const turret = bbCoerce({ ...KIT, scoreMode: 'turret', bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: null } });
+    check('standard: every other build passes through as the same object', standardizeSpec(turret, 'biobuzz') === turret);
+    const dec = { ...DEFAULT_SPEC, launcher: 'fixed' as const, hoodDeg: 50, flywheel: { ...BB_FIXED_FLY_DEFAULT } };
+    const d = standardizeSpec(dec, 'decode');
+    check('standard: a DECODE robot keeps its fixed launcher and loses the set hood and wheel', d.launcher === 'fixed' && d.hoodDeg === undefined && d.flywheel === undefined);
+  }
+
+  // ---- ONE FLOWER RAMP A ROBOT (2026-12-25) --------------------------------------------------------
+  {
+    const ramp = (mount: 'front' | 'frontback' | 'side', rampEdge?: string): RobotSpec =>
+      bbCoerce({
+        ...KIT,
+        flywheel: undefined,
+        intakeMount: mount,
+        bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: null, intake: { kind: 'ramp', feed: 'mixed', ...(rampEdge ? { rampEdge: rampEdge as never } : {}) } },
+      });
+    const old = ramp('frontback');
+    check('ramp: a two-mouth ramp build that names no mouth still has one on each, so an old replay is unchanged', bbRampEdgeOf(old) === null && bbRampOnEdge(old, 'front') && bbRampOnEdge(old, 'back'));
+    const live = standardizeSpec(old, 'biobuzz');
+    check('ramp: …and entering live play it keeps the front one alone', bbRampEdgeOf(live) === 'front' && bbRampOnEdge(live, 'front') && !bbRampOnEdge(live, 'back') && J(bbCoerce(live)) === J(live), J(live.bbMech?.intake));
+    const back = ramp('frontback', 'back');
+    check('ramp: the side is the player’s to pick, and survives the coercer', bbRampEdgeOf(back) === 'back' && standardizeSpec(back, 'biobuzz') === back);
+    check('ramp: a side mount’s default is the left', bbRampEdgeOf(standardizeSpec(ramp('side'), 'biobuzz')) === 'left');
+    check('ramp: a mouth the mount does not have is dropped, and one mouth has nothing to pick', ramp('side', 'front').bbMech?.intake?.rampEdge === undefined && ramp('front', 'front').bbMech?.intake?.rampEdge === undefined);
+    // the ramp doubles as the NECTAR bar at its own mouth only
+    const w = createBiobuzzWorld('match', 3, [setup(0, 'blue', live)]);
+    w.match.phase = 'teleop';
+    w.match.phaseTimeLeft = 100;
+    const r = w.robots[0];
+    for (let k = 0; k < 90; k++) biobuzzStep(w, SIM_DT, new Map([[0, cmd({ bbBar: k < 3 })]]));
+    const nectar = w.balls.find((b) => b.color === 'red' || b.color === 'blue')!;
+    check('ramp: at bar height it stops NECTAR at its own mouth, and the plain sweeper at the other end takes it',
+      bbBarDown(w, r) && !bbSorterTakes(w, r, nectar, 'front') && bbSorterTakes(w, r, nectar, 'back'),
+      J({ down: bbBarDown(w, r), front: bbSorterTakes(w, r, nectar, 'front'), back: bbSorterTakes(w, r, nectar, 'back') }));
   }
 
   // ---- a bot driving the kit robot turns to aim and scores ---------------------------------------

@@ -97,6 +97,12 @@ is unset. `VITE_ZENITH_URL` is baked in at build time like the others, and its O
 DSIM pins its `postMessage`s to. A Fly deploy from a checkout without the tarballs needs the three
 `ZENITH_VENDOR_*` in the shell (`scripts/fly-deploy.sh` runs the same fetch first).
 
+⚠️ **An alpha build that fails within about 10 seconds never reached the code.** A good one takes about a minute;
+the first thing it does is that download, so read the top of its Vercel log for the `fetch-zenith` line. **The
+token expires.** It was entered 2026-09-27 and alpha builds began failing this way 90 days later, 2026-12-26, with
+the vendor branch intact and its hashes matching the lockfile. A new one goes in every scope that has the old one,
+and an environment edit alone does not rebuild: push, or press Redeploy.
+
 ### Deploying afterwards
 
 ```bash
@@ -110,9 +116,9 @@ the production config under whichever app name it was given.
 
 | | production | alpha preview |
 | --- | --- | --- |
-| regions | iad + sjc/lhr/syd/nrt | iad only |
-| always-warm machine | yes (the matchmaker) | no — idles to zero, wakes on connect |
-| VM | shared-cpu-4x (iad) | shared-cpu-2x |
+| regions | eight, one machine each: iad (primary, the matchmaker), ord, sjc, lhr, gru, jnb, syd, nrt (`FLEET_REGIONS`, `scripts/fly-deploy.sh`) | ord only (`SINGLE_REGION`, `MATCHMAKER_REGION=ord`) |
+| always-warm machine | yes (iad, the matchmaker) | no — idles to zero, wakes on connect |
+| VM | iad `performance-2x`/4096 (`fly.toml`'s one `[[vm]]`); satellites per `SATELLITE_SIZES` (ord, jnb, syd, nrt `shared-cpu-4x`/1024; sjc, lhr, gru `shared-cpu-8x`/2048) | `fly.alpha.toml`'s `[[vm]]` (`shared-cpu-2x`/1024 as written; see the note in that file about the live size) |
 | database | production Neon | the `alpha` Neon branch |
 | accounts | the one Neon Auth project | same sign-in; its own profiles and records, copied from production by `npm run sync:alpha` |
 | alpha results persist | never | yes |
@@ -120,6 +126,28 @@ the production config under whichever app name it was given.
 
 Cost is close to zero while nobody is testing: the machine stops when idle and Fly bills
 only the rootfs.
+
+### Every finished build goes to alpha (owner, 2026-12-26)
+
+When a change is merged and its tests pass, deploy it to alpha without asking: the server first
+(`--alpha`), then push the commit to the `alpha` branch for the site. Merge `origin/alpha` in first,
+since other sessions push there. This covers alpha only. Production still needs the owner's go.
+
+### Deploying alpha from a cloud session
+
+The cloud environment holds the Fly tokens as network secrets, so `fly` works with a dummy
+`FLY_API_TOKEN` and `docker login registry.fly.io -u x` with a dummy password. Fly's remote builder
+cannot be reached from there (it waits at "Connecting to the Depot worker" until it gives up), so
+build the image in the session and deploy it by name:
+
+1. Put the three Zenith tarballs in `vendor/zenith/`. The running alpha image has them in its
+   `COPY vendor` layer; `node scripts/fetch-zenith.mjs` checks them against the lockfile. The 0.1.1
+   packages on npm are a different build and do not match.
+2. Start `dockerd` (`--iptables=false --bridge=none`) and build with `--network host`,
+   `--build-arg HTTPS_PROXY` and the session's CA as a build secret on the two `npm ci` lines, from a
+   temporary copy of the Dockerfile. Neither may end up in the image.
+3. Run the image once and ask it for `/health`, then `docker push registry.fly.io/dsim-alpha:<sha>`.
+4. `./scripts/fly-deploy.sh --alpha --image registry.fly.io/dsim-alpha:<sha>`
 
 ### Syncing the alpha database from production (after every promotion)
 
@@ -291,12 +319,27 @@ works the same way.
 
 ---
 
-## Deploy ORDER when the wire protocol moved — client first, then server
+## Deploy ORDER when the wire protocol moved — decide by what the server refuses
 
 Normally the two deploys are independent and the order does not matter: the server accepts
 every client build it has ever shipped, and a client that is one server behind still plays.
 **The 2026-09-19 publish of `alpha` to `main` is not that case**, and the same shape will
 recur whenever a server starts REFUSING clients that lack a capability.
+
+⚠️ **THE RULE BELOW (CLIENT FIRST) IS FOR A SERVER THAT REFUSES OLD CLIENTS, AND NOT EVERY MERGE IS
+ONE** (2026-11-26). Ask what the NEW server does with the clients already out there:
+- **It refuses some of them** (the `bb3d` case below): site first, then the server, so no player is
+  locked out of a room they could play a minute earlier.
+- **It tolerates every client it ever shipped and the NEW client needs new server routes or fields**
+  (the 2026-11-26 merge of alpha: Records, Browse rooms, Competitions, the importer's `imports2`, the
+  BIOBUZZ 3D prediction): **server first.** The version gate steers every active player onto the new
+  client at their next start, so site-first parks everyone on a new client against an old server for
+  the whole Fly roll (error states on those pages, rubber-banding in BIOBUZZ 3D), while the new
+  server costs an old client nothing. The cost of server-first is the guard: the merge commit is not
+  yet an ancestor of `origin/main`, so `require_main_tree` refuses it. Use
+  `DEPLOY_ANY_TREE=1` for exactly that commit (it prints that it is on), then fast-forward `main` to
+  the same SHA, which restores the invariant. Never the override for any other commit.
+Either way the server must stay backward-compatible with every client build (CLAUDE.md, "Deploying").
 
 The new server runs every BIOBUZZ room in 3D physics (`serverPhysics`, owner ruling
 2026-09-18) and refuses a client that does not advertise `bb3d` in its `caps`
@@ -360,11 +403,12 @@ fly launch --no-deploy        # pick a unique app name + region near your player
   machine is serving `/health` in well under a second.
 - Your server URL is `wss://<app-name>.fly.dev`.
 - Scale/CPU: the room loop runs a CONTINUOUS 60 Hz Rapier physics step. That is a
-  sustained CPU workload, so the primary `iad` machine runs on `shared-cpu-4x` (4 shared
-  vCPUs — enough parallel headroom that the 60 Hz loop never exhausts burst credits in
-  practice; a smaller `shared-cpu-1x` throttles to a tiny baseline within a minute of play,
-  stalling the event loop until even `/health` times out and the machine flaps "unhealthy").
-  See fly.toml's COST-PASS note for the measured tradeoff vs. a dedicated `performance-1x`.
+  sustained CPU workload, so the primary `iad` machine runs on `performance-2x`/4096 (two
+  dedicated vCPUs, since the 2026-09-13 launch sizing; it was `shared-cpu-4x` before) and a
+  satellite on a shared size is held to `SATELLITE_SIZES` (a smaller `shared-cpu-1x` throttles
+  to a tiny baseline within a minute of play, stalling the event loop until even `/health`
+  times out and the machine flaps "unhealthy").
+  See fly.toml's COST-PASS and LAUNCH SIZING notes for the measured tradeoffs.
   `auto_stop_machines = 'stop'` +
   `min_machines_running = 1` keep ONE machine warm (the primary region = the
   designated `MATCHMAKER_REGION`, which ranked queueing routes to), while other regions
@@ -393,6 +437,19 @@ also accepts a signed-in admin's JWT (the Admin panel's "Announce restart" butto
 the same thing manually). Check `GET /api/presence` first — if `online` is 0, you can
 skip the wait. Keep `ADMIN_SECRET` out of git (it's only ever passed via env / the Fly
 secret; never commit it).
+
+### After a deploy: did the boot finish? (2026-11-26)
+
+Migrations apply at game-server boot, one transaction per file, each with a 5 s `lock_timeout` where
+a long reader could block an `ALTER` (0059, 0061, 0062, 0065). A file that cannot get its lock fails
+and the boot RETRIES the scan (`migrateWithRetry`: 3 more tries, 20 s apart). Read the iad log:
+`[db] applied migration <file>` for each new one, then `[server] database ready`, `staff synced`
+and `[rewards] boot award job`. **`[server] MIGRATIONS INCOMPLETE` means the retries gave up**: later
+files were not applied, and this machine serves WITHOUT persisting records and runs none of its
+startup jobs until it restarts (`fly machine restart <id>`, then wait for `database ready`). A
+migration that has run on production is never edited (`migrate()` keeps no checksum); a fix is a new
+file. For a roll of a season or act, keep maintenance up for a minute afterwards: the other machines'
+act cache expires in 60 s (`docs/area/accounts.md`).
 
 ### The primary router (`router/`)
 
@@ -459,18 +516,19 @@ fly secrets set MATCHMAKER_REGION=iad -a dohun-sim-decode   # holds the global r
 - **`fly-replay` routing can only be verified on the deployed app** (the Fly proxy isn't in
   the loop on localhost) — after deploy, confirm a `?region=lhr` connection from the US lands
   on the `lhr` machine (`/api/presence` shows its region).
-- **Per-region VM sizes + the deploy reset (IMPORTANT).** `iad` runs `shared-cpu-4x`
-  /1024MB (the always-warm matchmaker; 4 shared vCPUs give the 60 Hz loop ample headroom
-  without a dedicated vCPU's cost — see fly.toml's COST-PASS note); EVERY other region —
-  `ord`/`sjc` plus the far satellites `lhr`/`gru`/`jnb`/`syd`/`nrt` — runs the much cheaper
-  `shared-cpu-1x`/512MB. fly.toml has only ONE `[[vm]]`, and **`fly deploy` re-applies it
-  (`shared-cpu-4x`) to every machine — silently UPSIZING the satellites off their cheap
-  size.** A region added with `fly scale count` inherits that same `[[vm]]`, so a NEW
-  satellite is born at `shared-cpu-4x` too and is only shrunk once it is listed in the
-  script's `SATELLITES`. So always deploy with **`scripts/fly-deploy.sh`** (deploy +
-  re-shrink the satellites) rather than a bare `fly deploy`. Verify after: `fly machine
-  list -a dohun-sim-decode` should show `iad` at `shared-cpu-4x:1024MB` and every other
-  region at `shared-cpu-1x:512MB`.
+- **Per-region VM sizes + the deploy reset (IMPORTANT).** `iad` runs `performance-2x`
+  /4096MB (the always-warm matchmaker: two dedicated vCPUs, one SIM worker, the size `fly.toml`'s
+  one `[[vm]]` states); every other region takes its own entry in the script's `SATELLITE_SIZES`
+  (`region:size:memoryMB`, the source of truth, changed by the capacity checkup): `ord`, `jnb`,
+  `syd` and `nrt` on `shared-cpu-4x`/1024, `sjc`, `lhr` and `gru` on `shared-cpu-8x`/2048, each with
+  a `MAX_ROOMS` for its size. fly.toml has only ONE `[[vm]]`, and **`fly deploy` re-applies it
+  (`performance-2x`/4096) to every machine — silently UPSIZING the satellites off their size and
+  billing a dedicated vCPU pair each.** A region added with `fly scale count` inherits that same
+  `[[vm]]`, so a NEW satellite is born at `performance-2x` too and is only put right once it is
+  listed in the script's `SATELLITE_SIZES`. So always deploy with **`scripts/fly-deploy.sh`**
+  (deploy + re-apply each satellite's size) rather than a bare `fly deploy`. Verify after: `fly
+  machine list -a dohun-sim-decode` should show `iad` at `performance-2x:4096MB` and every other
+  region at the size its `SATELLITE_SIZES` entry names, one machine per region (eight).
 - **There is NO Middle East region on Fly** (`fly platform regions` is the authority, and
   Africa has only `jnb`). The nearest machine for those players is `lhr`; `fra` would be
   marginally closer and is the one to add if it ever matters.
@@ -619,6 +677,18 @@ Absent ⇒ the MULTIPLAYER menu is hidden and the solo game is unaffected (mirro
 old `supabaseConfigured()` gating). For the Electron build, set the same var in the
 shell before `npm run dist`.
 
+⚠️ **PRODUCTION'S ENVIRONMENT MUST HAVE NO `VITE_APP_CHANNEL`, `VITE_ROBOT_IMPORT`, `VITE_ZENITH_URL` OR
+`VITE_SITE_LOCKDOWN`** (2026-11-26; `vercel env ls production`). `VITE_APP_CHANNEL=alpha` is what makes
+a build alpha: it opens the robot importer (`docs/area/robot-import.md`), switches Zenith autonomous on
+(`vite.config.ts` bakes `__DSIM_ZENITH__` true only for the `alpha` channel, `docs/area/autos.md`),
+puts every player of that build in alpha's matchmaking pool and stops their results persisting. Alpha
+gets all of it only from its own branch-scoped `VITE_APP_CHANNEL=alpha`. A production build still
+RUNS `fetch-zenith` at install and refuses stand-ins (a deploy never ships them), so
+`ZENITH_VENDOR_REPO` and `ZENITH_VENDOR_TOKEN` must exist in the Production scope even while
+autonomous is off, and `ZENITH_VENDOR_REF` should be pinned to the vendor commit that matches the
+lockfile, or the next vendor push breaks every later main build. If they are missing the build fails
+and the previous production deployment stays live (a safe failure: the merge simply does not ship).
+
 ### Security headers, and why framing is an ALLOWLIST rather than `'none'`
 
 `vercel.json` sends `Referrer-Policy`, `X-Content-Type-Options` and a `Content-Security-Policy`
@@ -652,6 +722,65 @@ allowlist — `ALLOW-FROM` is dead in every current browser, so `DENY` is the on
 say, and anything that honours it over the CSP blocks the activity. Every browser that supports
 `X-Frame-Options` but NOT `frame-ancestors` is too old to run this app at all — the physics is
 WebAssembly and the bundle is ESM — so nothing real loses cover.
+
+## 2a. Production is deployed from a clean commit on `main`, and the script checks (2026-11-18)
+
+`./scripts/fly-deploy.sh` with no flag deploys production from the files in the directory it runs
+in. It now refuses unless HEAD is `origin/main` or one of its ancestors and no tracked file has
+uncommitted changes (`require_main_tree`). It asks the COMMIT, not the branch name: a release
+worktree detached at `origin/main` passes, and so does an older commit of main (a rollback). Push
+before deploying. `--alpha` is not asked. `--check` runs the question and stops, and
+`announce-deploy.sh` runs it before it tells players a restart is coming.
+
+- `DEPLOY_ANY_TREE=1 ./scripts/fly-deploy.sh` overrides it and says so in the output.
+- `FLY_APP=dsim-alpha` without `--alpha`, and `FLY_ALPHA_APP=dohun-sim-decode` with it, are
+  refused: each would put one environment's config on the other's app.
+- **The re-shrink survives a listing flake** (2026-11-18). After the deploy the script lists the
+  machines to put each satellite back on its own size. That listing was unguarded under
+  `set -euo pipefail`, so an API flake there ended the script with nothing printed and every
+  satellite on `fly.toml`'s size and `MAX_ROOMS` 24. It is tried twice now; a second failure prints
+  "THE MACHINES COULD NOT BE LISTED" and the script exits non-zero. Re-run it.
+- ⚠️ **`--check` ALSO NEEDS THE ZENITH TARBALLS** (2026-11-26). It runs `scripts/fetch-zenith.mjs`
+  BEFORE it exits, because `announce-deploy.sh` asks `--check` before it tells every player a restart
+  is coming: with the fetch after it, a fresh worktree with no tarballs said "ok to deploy", the
+  countdown ran, and the deploy then died with nothing deployed. So a fresh `main` worktree needs
+  `ZENITH_VENDOR_REPO` and `ZENITH_VENDOR_TOKEN` in the shell (or the three tarballs already in
+  `vendor/zenith/`) even for `announce-deploy.sh`; without them `--check` fails before any banner. It
+  has no deploy side effect and is idempotent; it is skipped for `--router`.
+- `bash scripts/deploy-guard-test.sh` runs the guard's cases, the listing's three and the vendor
+  check's three in throwaway repositories with a stub `fly` (18 in all). Run it after changing the
+  script.
+
+## 2b. Desktop app — releases itself (2026-11-16)
+
+⚠️ **A PUSH TO `main` PUBLISHES A DESKTOP RELEASE** unless it only touches what the app does not
+ship (`paths-ignore` in `.github/workflows/release.yml`: docs, markdown, Fly/router/Vercel files).
+CI builds Windows, macOS and Linux as `v0.2.<run number>`, publishes, and keeps the newest 15.
+Installed apps (0.2 and later) download it in the background and install it when the player closes
+the app. Nobody tags or uploads anything, and there is no version to bump.
+
+- **Dry run:** Actions > Release desktop build > Run workflow on any branch other than `main`
+  builds all three, checks every asset is there (`collect`) and publishes nothing.
+- ⚠️ **The build jobs hold no write token** (2026-11-18). The builds are unsigned, so who can write a
+  release is the whole of an update's integrity. The workflow is `contents: read`; `build` checks
+  out with `persist-credentials: false`, packages with `--publish never` and uploads its files as
+  artifacts; only `draft` and `publish` (which run `gh` and no repository code) have
+  `contents: write`. Keep it that way: a step that runs `npm` or a script from the tree does not
+  belong in those two jobs. Signing the Windows build is what would let the updater check the
+  publisher itself.
+- **What updates itself:** the Windows installer and the Linux AppImage. macOS is unsigned, so a
+  Mac player is told and sent to the download page; so is the portable exe. Silent Mac updates
+  need an Apple Developer ID (`mac.identity`).
+- **Zenith:** with the repository secrets `ZENITH_VENDOR_REPO` + `ZENITH_VENDOR_TOKEN` the bundled
+  offline copy has autonomous; without them it builds with the stand-ins.
+- **Shells before 0.2 cannot update themselves.** v0.1.3 (July 2026) is told by its own launch check
+  once a newer release exists. A v0.1.3 that fell back to its bundled copy (a proxied network) is
+  told by the server instead: `server/desktopNotice.ts` answers its presence poll with a reinstall
+  banner. That needs the production server deployed.
+- The shell's updater is electron-updater, bundled by `npm run desktop:bundle` into
+  `dist-electron/updater.cjs` (the package ships no node_modules). Verified 2026-11-16 with a
+  test-identity NSIS install: 0.2.0 found 0.2.1 on a local feed, downloaded it, and installed it
+  silently on quit.
 
 ## 3. Local dev
 

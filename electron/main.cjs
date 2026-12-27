@@ -1,11 +1,30 @@
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain, nativeTheme, net, session } = require('electron');
 const path = require('path');
-const https = require('https');
 const fs = require('fs');
 const lanHost = require('./lanHost.cjs');
+const trust = require('./trust.cjs');
+const { permissionAllowed, AD_URL_PATTERNS, isMailtoNavigation } = require('./permissions.cjs');
+const { shouldNotify } = require('./updateNotify.cjs');
 
-const SITE = 'https://www.playdsim.com';
+// one definition of the live site's address, shared with the trust rules (electron/trust.cjs)
+const SITE = trust.SITE_ORIGIN;
 const LATEST_API = 'https://api.github.com/repos/genius0412/dsim/releases/latest';
+
+/**
+ * A LINK FROM A PAGE GOES TO THE OS ONLY AS https: OR mailto:.
+ *
+ * `shell.openExternal` hands its argument to ShellExecute, which runs whatever is registered for
+ * the scheme: `file:` (a UNC path included) opens or launches the target, and `ms-*:`,
+ * `search-ms:` and the rest start their handlers. The URL comes from `window.open` in a window
+ * that loads the live site, so any frame or third-party script in it can supply one. Every link
+ * the app itself opens is https, or mailto on the legal pages.
+ */
+function openLink(url) {
+  // the PARSED href is what is opened: the URL parser drops tabs, newlines and leading blanks,
+  // so the string that passed the scheme check is not necessarily the one a handler would see
+  const href = trust.safeExternalUrl(url);
+  if (href) shell.openExternal(href);
+}
 
 /**
  * THE SPLASH. See electron/splash.html for what it says and why.
@@ -84,8 +103,26 @@ function createWindow() {
   // sign-in as a full-page redirect, and blocking it would break auth there. A
   // current one asks for a pop-up instead (`dsim:oauth` below).
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openLink(url);
     return { action: 'deny' };
+  });
+
+  // The one same-window navigation we do take: a `mailto:` link (the Privacy and Terms contact
+  // addresses). Chromium would ask the `openExternal` permission, which is refused, so the link
+  // would do nothing; stop it and hand it to the OS through `openLink` (https and mailto only).
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isMailtoNavigation(url)) return;
+    event.preventDefault();
+    openLink(url);
+  });
+
+  // A RELOAD (or any later load) OF THE LIVE SITE THAT FAILS PUTS THE BUNDLED COPY UP. `loadApp`
+  // covers only the first load; a window that was online at launch and went offline (Ctrl+R, the
+  // site address followed from the bundle) was left blank. Only the main frame of a load of the
+  // site: a failed provider page or sub-frame must not replace the app, and ERR_ABORTED is a
+  // navigation replaced by another (see `shouldFallBackToBundle`).
+  win.webContents.on('did-fail-load', (_e, errorCode, _description, validatedURL, isMainFrame) => {
+    if (trust.shouldFallBackToBundle(isMainFrame, errorCode, validatedURL, SITE)) loadLocal(win);
   });
 
   /**
@@ -121,8 +158,17 @@ function createWindow() {
 // game-server + auth config in for ELECTRON=1), so multiplayer works from it too if
 // a network is present — the fallback only really means "solo/offline" when there's
 // genuinely no connection.
+const lastLocalLoad = new WeakMap();
 function loadLocal(win) {
-  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  if (win.isDestroyed()) return;
+  // `loadApp`'s catch and the `did-fail-load` handler can both answer the same failed load; the
+  // second would only restart the navigation the first just began
+  const now = Date.now();
+  if (now - (lastLocalLoad.get(win) || 0) < 2000) return;
+  lastLocalLoad.set(win, now);
+  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html')).catch(() => {
+    /* a navigation replaced by another is ERR_ABORTED; nothing else to fall back to */
+  });
 }
 
 async function loadApp(win) {
@@ -137,30 +183,46 @@ async function loadApp(win) {
   }
 }
 
-// A short HEAD probe so a truly-offline launch falls back to the bundle FAST
-// instead of waiting out a TCP timeout. Resolves true only on an actual HTTP
-// response from the site (any < 500 status = reachable).
-function siteReachable() {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v) => {
-      if (!done) {
-        done = true;
-        resolve(v);
-      }
-    };
-    const req = https.request(
+/**
+ * IS THE LIVE SITE REACHABLE? A HEAD probe, so a truly-offline launch falls back to the
+ * bundle fast. Any status < 500 counts as reachable.
+ *
+ * ⚠️ IT GOES THROUGH CHROMIUM'S NETWORK STACK (`net.fetch`), THE ONE `loadURL` USES. It used
+ * to be Node's `https`, which ignores the system proxy (and its PAC script) and the Windows
+ * certificate store. On a school or office network with a proxy or TLS inspection, the probe
+ * failed while the site opened fine in a browser, and the app fell back to the copy bundled
+ * in the installer: v0.1.3 shipped a July 2026 build with no BIOBUZZ, and players reported the
+ * app "not having BIOBUZZ 3D". Asking the stack that will load the page means the two agree.
+ *
+ * `PROBE_MS` bounds only a network that connects and then stalls: with no network at all
+ * `net.isOnline()` answers at once. It was 2.5 s; the splash covers the wait now, and a slow
+ * first TLS handshake is not a reason to show a months-old build.
+ */
+const PROBE_MS = 5000;
+
+/** `net.fetch` with a deadline. Rejects on timeout like any other network failure. */
+async function fetchWithin(url, init, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await net.fetch(url, { ...init, signal: ctl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function siteReachable() {
+  if (!net.isOnline()) return false;
+  try {
+    const res = await fetchWithin(
       `${SITE}/version.json`,
-      { method: 'HEAD', timeout: 2500, headers: { 'User-Agent': 'DSIM-desktop' } },
-      (res) => {
-        res.resume();
-        finish(res.statusCode > 0 && res.statusCode < 500);
-      },
+      { method: 'HEAD', headers: { 'User-Agent': 'DSIM-desktop' } },
+      PROBE_MS,
     );
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => finish(false));
-    req.end();
-  });
+    return res.status > 0 && res.status < 500;
+  } catch {
+    return false;
+  }
 }
 
 // ---- persisted preferences (userData) -----------------------------------
@@ -224,11 +286,59 @@ if (UNLIMITED_FPS_ACTIVE) {
   app.commandLine.appendSwitch('disable-gpu-vsync');
 }
 
-// ---- update check -------------------------------------------------------
-// We compare this app's version to the latest GitHub release tag. Actual install
-// is a one-click trip to the download page — we deliberately do NOT auto-INSTALL:
-// Squirrel.Mac auto-update needs a code-signed app and this build is unsigned, so
-// check-and-notify behaves identically on Windows, macOS, and Linux.
+// ---- updates ------------------------------------------------------------
+/**
+ * THE APP UPDATES ITSELF (owner, 2026-11-16: "make sure that we never have to release a new
+ * version again. No matter what we do"). `.github/workflows/release.yml` publishes a release
+ * on every push to main that changes what ships in the app; this downloads it in the
+ * background and installs it when the player closes the app. The next launch is the new shell
+ * AND a new bundled offline copy. Nobody tags, uploads or reinstalls anything.
+ *
+ * WHERE IT CANNOT INSTALL, `updater` stays null and the app keeps the old behaviour: a notice
+ * and the download page.
+ *  - macOS: Squirrel.Mac refuses an update to an unsigned app, and this build is unsigned
+ *    (`mac.identity: null`). Fixing that needs an Apple Developer ID.
+ *  - the portable exe: nothing is installed, so there is nothing to install over.
+ *  - an unpackaged run (`npm run electron`): there is no release to compare it to.
+ *
+ * It is electron-updater, bundled into `dist-electron/updater.cjs` by `npm run desktop:bundle`
+ * because the package ships no node_modules. Its requests go through Electron's `net`, so the
+ * system proxy applies (see `siteReachable`), and it checks the release's sha512 before
+ * installing. The NSIS uninstaller skips `deleteAppDataOnUninstall` when it runs as part of an
+ * update, so settings and the sign-in survive one.
+ */
+const UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
+let updater = null;
+/** the version downloaded and waiting for the app to close, or null */
+let readyVersion = null;
+
+function loadUpdater() {
+  if (!app.isPackaged || process.platform === 'darwin' || process.env.PORTABLE_EXECUTABLE_DIR) return null;
+  if (process.platform === 'linux' && !process.env.APPIMAGE) return null;
+  try {
+    const { autoUpdater } = require(path.join(__dirname, '..', 'dist-electron', 'updater.cjs'));
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.logger = null;
+    autoUpdater.on('update-downloaded', (info) => {
+      readyVersion = info.version;
+    });
+    // a failed check or download is simply tried again at the next check
+    autoUpdater.on('error', () => {});
+    return autoUpdater;
+  } catch {
+    return null; // a package built without the bundle still has the notice-and-download path
+  }
+}
+
+/** quit now and install the downloaded update, then relaunch. False when nothing is ready. */
+function installUpdate() {
+  if (!updater || !readyVersion) return false;
+  // after this reply reaches the renderer: quitAndInstall closes every window, its own included
+  setImmediate(() => updater.quitAndInstall(true, true));
+  return true;
+}
+
 function cmpSemver(a, b) {
   const pa = String(a).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = String(b).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -236,41 +346,52 @@ function cmpSemver(a, b) {
   return 0;
 }
 
-function fetchLatestTag() {
-  return new Promise((resolve, reject) => {
-    const req = https.get(
-      LATEST_API,
-      { headers: { 'User-Agent': 'DSIM-desktop', Accept: 'application/vnd.github+json' }, timeout: 8000 },
-      (res) => {
-        if (res.statusCode !== 200) {
-          res.resume();
-          reject(new Error(`GitHub ${res.statusCode}`));
-          return;
-        }
-        let body = '';
-        res.on('data', (c) => (body += c));
-        res.on('end', () => {
-          try {
-            resolve(JSON.parse(body).tag_name || '');
-          } catch (e) {
-            reject(e);
-          }
-        });
-      },
-    );
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
-  });
+/** the latest release's tag. Through `net.fetch` for the reason `siteReachable` is: on a
+ * network that needs the system proxy, Node's `https` never reached GitHub, so the players
+ * most in need of a new build were the ones never told about it. */
+async function fetchLatestTag() {
+  const res = await fetchWithin(
+    LATEST_API,
+    { headers: { 'User-Agent': 'DSIM-desktop', Accept: 'application/vnd.github+json' } },
+    8000,
+  );
+  if (res.status !== 200) throw new Error(`GitHub ${res.status}`);
+  return (await res.json()).tag_name || '';
 }
 
-/** { current, latest, updateAvailable } — or throws on network failure. */
+/**
+ * `{ current, latest, updateAvailable, mode, ready }`, or throws on a network failure.
+ * `mode` is `'auto'` where this app installs updates itself and `'manual'` where it can only
+ * point at the download page. `ready`: an update is downloaded and installs when the app closes.
+ * In `'auto'` mode the check also STARTS the download.
+ */
 async function checkLatest() {
   const current = app.getVersion();
+  if (updater) {
+    const r = await updater.checkForUpdates();
+    // the download runs on after this returns; a failure there is the 'error' event's business
+    r?.downloadPromise?.catch(() => {});
+    const latest = r?.updateInfo?.version || null;
+    return {
+      current,
+      latest,
+      updateAvailable: !!latest && cmpSemver(latest, current) > 0,
+      mode: 'auto',
+      ready: !!readyVersion && cmpSemver(readyVersion, current) > 0,
+    };
+  }
   const latest = (await fetchLatestTag()).replace(/^v/, '');
-  return { current, latest: latest || null, updateAvailable: !!latest && cmpSemver(latest, current) > 0 };
+  return {
+    current,
+    latest: latest || null,
+    updateAvailable: !!latest && cmpSemver(latest, current) > 0,
+    mode: 'manual',
+    ready: false,
+  };
 }
 
-/** interactive (menu/launch) path: native dialog + optional open-download. */
+/** the menu item (`interactive`) and the background checks. The background path never opens a
+ * dialog in `'auto'` mode: the update installs when the app closes. */
 async function promptUpdate(interactive) {
   let r;
   try {
@@ -279,14 +400,51 @@ async function promptUpdate(interactive) {
     if (interactive) {
       dialog.showMessageBox({
         type: 'warning',
-        message: 'Could not check for updates',
-        detail: 'Please try again later, or visit playdsim.com.',
+        message: 'Couldn’t check for updates.',
+        detail: 'Check your connection and try again, or get the latest version at playdsim.com/download.',
+        buttons: ['OK'],
+      });
+    }
+    return;
+  }
+  if (r.mode === 'auto') {
+    if (!interactive) return;
+    if (r.ready) {
+      const { response } = await dialog.showMessageBox({
+        type: 'info',
+        message: `DSIM ${readyVersion} is ready to install.`,
+        detail: 'Restart now, or it installs the next time you close DSIM.',
+        buttons: ['Restart now', 'Later'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 0) installUpdate();
+    } else if (r.updateAvailable) {
+      dialog.showMessageBox({
+        type: 'info',
+        message: `Downloading DSIM ${r.latest}.`,
+        detail: 'It installs the next time you close DSIM.',
+        buttons: ['OK'],
+      });
+    } else {
+      dialog.showMessageBox({
+        type: 'info',
+        message: 'You’re up to date.',
+        detail: `DSIM ${r.current} is the latest version.`,
         buttons: ['OK'],
       });
     }
     return;
   }
   if (r.updateAvailable) {
+    // The BACKGROUND check tells a player about a version once, and at most weekly (every push to
+    // main releases, so a player here is behind nearly always). The menu's own check is never
+    // asked: somebody who pressed the button is always answered.
+    if (!interactive) {
+      const now = Date.now();
+      if (!shouldNotify(readPrefs(), r.latest, now)) return;
+      writePrefs({ notifiedVersion: r.latest, notifiedAt: now });
+    }
     const { response } = await dialog.showMessageBox({
       type: 'info',
       message: `A new version of DSIM is available (${r.latest}).`,
@@ -307,14 +465,28 @@ async function promptUpdate(interactive) {
 }
 
 // ---- renderer bridge (see electron/preload.cjs) -------------------------
-ipcMain.handle('dsim:version', () => app.getVersion());
-ipcMain.handle('dsim:check', () => checkLatest()); // in-app UI: returns the result, no dialog
-ipcMain.handle('dsim:getAuto', () => getAutoCheck());
-ipcMain.handle('dsim:setAuto', (_e, v) => {
-  setAutoCheck(v);
-  return getAutoCheck();
-});
-ipcMain.handle('dsim:openDownload', () => shell.openExternal(`${SITE}/download`));
+/**
+ * EVERY HANDLER BELOW IS WRAPPED IN `guarded(…)`: it answers `{ error: 'forbidden' }` unless the
+ * sender is the TOP frame of the live site or of the bundled `file:` page (`electron/trust.cjs`).
+ * The preload already exposes `window.dsim` to those pages only; this is the second layer, for a
+ * frame that reaches the channel some other way. The main window leaves the site by design (the
+ * account-link flow navigates it to GitHub and Discord), and those pages must not be able to
+ * start a LAN server, relaunch the app or install an update. A new `ipcMain.handle` that is not
+ * wrapped is a bug (`scripts/smoke.ts` counts them).
+ */
+const guarded = trust.guarded;
+ipcMain.handle('dsim:version', guarded(() => app.getVersion()));
+ipcMain.handle('dsim:check', guarded(() => checkLatest())); // in-app UI: returns the result, no dialog
+ipcMain.handle('dsim:installUpdate', guarded(() => installUpdate()));
+ipcMain.handle('dsim:getAuto', guarded(() => getAutoCheck()));
+ipcMain.handle(
+  'dsim:setAuto',
+  guarded((_e, v) => {
+    setAutoCheck(v);
+    return getAutoCheck();
+  }),
+);
+ipcMain.handle('dsim:openDownload', guarded(() => shell.openExternal(`${SITE}/download`)));
 
 /**
  * GOOGLE SIGN-IN IN A POP-UP (owner, 2026-09-24: on the desktop app "clicking on the log in with
@@ -333,7 +505,7 @@ ipcMain.handle('dsim:openDownload', () => shell.openExternal(`${SITE}/download`)
  * it recognises as an embedded browser. Only this window's; the site reads "Electron" in the main
  * window's to know it is the desktop app.
  */
-ipcMain.handle('dsim:oauth', (e, opts) => {
+ipcMain.handle('dsim:oauth', guarded((e, opts) => {
   const url = opts && typeof opts.url === 'string' ? opts.url : '';
   const callback = opts && typeof opts.callback === 'string' ? opts.callback : '';
   if (!/^https:\/\//.test(url) || !/^https:\/\//.test(callback)) return Promise.resolve({ error: 'bad-request' });
@@ -379,7 +551,7 @@ ipcMain.handle('dsim:oauth', (e, opts) => {
     pop.webContents.on('did-navigate', (_ev, target) => atCallback(null, target));
     // a link inside the provider's page ("Help", "Privacy") goes to the real browser
     pop.webContents.setWindowOpenHandler(({ url: u }) => {
-      shell.openExternal(u);
+      openLink(u);
       return { action: 'deny' };
     });
     pop.on('closed', () => finish({ cancelled: true }));
@@ -387,7 +559,7 @@ ipcMain.handle('dsim:oauth', (e, opts) => {
       /* an aborted load is the callback being intercepted, not a failure */
     });
   });
-});
+}));
 
 /**
  * THE FRAME-RATE SWITCHES. Two facts, not one, because they can legitimately disagree:
@@ -396,21 +568,27 @@ ipcMain.handle('dsim:oauth', (e, opts) => {
  * it to know, and guessing would make the restart prompt appear when nothing had changed.
  */
 const perfState = () => ({ unlimitedFps: getUnlimitedFps(), active: UNLIMITED_FPS_ACTIVE });
-ipcMain.handle('dsim:getPerf', () => perfState());
-ipcMain.handle('dsim:setPerf', (_e, v) => {
-  setUnlimitedFps(v);
-  return perfState();
-});
+ipcMain.handle('dsim:getPerf', guarded(() => perfState()));
+ipcMain.handle(
+  'dsim:setPerf',
+  guarded((_e, v) => {
+    setUnlimitedFps(v);
+    return perfState();
+  }),
+);
 /**
  * RESTART, ONLY EVER BECAUSE SOMEBODY PRESSED A BUTTON. The Graphics screen is its own
  * top-level screen (`screen === 'configure'` in `App.tsx`), mutually exclusive with the one a
  * match runs on, so there is no match to interrupt from there — but the rule stands anyway:
  * nothing in the main process may decide on its own that now is a good moment to quit.
  */
-ipcMain.handle('dsim:relaunch', () => {
-  app.relaunch();
-  app.quit();
-});
+ipcMain.handle(
+  'dsim:relaunch',
+  guarded(() => {
+    app.relaunch();
+    app.quit();
+  }),
+);
 
 /**
  * HOSTING A LAN GAME. See `electron/lanHost.cjs`.
@@ -420,9 +598,9 @@ ipcMain.handle('dsim:relaunch', () => {
  * in the main process, because none of it is the renderer's business and some of it
  * (blanking `DATABASE_URL`) is a rule rather than a detail.
  */
-ipcMain.handle('dsim:lanStart', (_e, opts) => lanHost.start(app, opts || {}));
-ipcMain.handle('dsim:lanStop', () => lanHost.stop());
-ipcMain.handle('dsim:lanStatus', () => lanHost.status());
+ipcMain.handle('dsim:lanStart', guarded((_e, opts) => lanHost.start(app, opts || {})));
+ipcMain.handle('dsim:lanStop', guarded(() => lanHost.stop()));
+ipcMain.handle('dsim:lanStatus', guarded(() => lanHost.status()));
 
 function buildMenu() {
   const isMac = process.platform === 'darwin';
@@ -446,16 +624,47 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+/**
+ * WHAT A PAGE MAY ASK THE SYSTEM FOR, AND WHAT IT MAY FETCH. Both are installed on the default
+ * session, which the main window and the sign-in pop-up share, BEFORE `createWindow()`.
+ *
+ * Electron grants every permission with no prompt unless these handlers exist, so any frame the
+ * window shows could use the camera, microphone or location. Both handlers are needed: a web API
+ * usually runs the check and then, if that is denied, the request (`electron/permissions.cjs`
+ * holds the allow list). The ad hosts are cancelled because AdSense does not permit serving in an
+ * app wrapper and the live site carries the publisher tag; the page still loads (the tag is
+ * async and `AdsProvider` treats a missing `adsbygoogle` as no ads).
+ */
+function lockDownSession() {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(permissionAllowed(permission));
+  });
+  ses.setPermissionCheckHandler((_webContents, permission) => permissionAllowed(permission));
+  ses.webRequest.onBeforeRequest({ urls: [...AD_URL_PATTERNS] }, (_details, callback) => {
+    callback({ cancel: true });
+  });
+}
+
 app.whenReady().then(() => {
+  lockDownSession();
   buildMenu();
   // splash FIRST, so there is something on screen while `createWindow` starts its
   // reachability probe and the site load behind it
   showSplash();
   createWindow();
+  updater = loadUpdater();
   // quiet check shortly after launch, only if auto-check is enabled
   setTimeout(() => {
     if (getAutoCheck()) promptUpdate(false);
   }, 3000);
+  // and again while a long session stays open. Only where the app installs updates itself:
+  // the manual path's check is a dialog, and one every four hours is nagging.
+  if (updater) {
+    setInterval(() => {
+      if (getAutoCheck()) promptUpdate(false);
+    }, UPDATE_EVERY_MS);
+  }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

@@ -33,12 +33,13 @@ export function LinkedAccounts() {
   };
   useEffect(load, []);
 
-  // the callback bounces back to /account?link=ok|taken|error — say what happened, once.
+  // the callback bounces back to /account?link=ok|taken|error|closed — say what happened, once.
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get('link');
     if (!p) return;
     if (p === 'taken') setError('That account is already linked to another DSIM profile.');
     else if (p === 'error') setError('Couldn’t finish linking. Try again.');
+    else if (p === 'closed') setError('Couldn’t link that account. DSIM is closed right now, so try again when it reopens.');
     // strip it so a reload does not repeat the message (the same history entry: its scroll key stays)
     replaceRoute(window.location.pathname + window.location.hash);
   }, []);
@@ -79,7 +80,7 @@ export function LinkedAccounts() {
       </div>
       <div className="ds-panel-body stack">
         <p className="ds-hint">
-          Linking stores the account’s id. No email, no password, no access token.
+          Linking stores the account’s id and nothing else.
         </p>
         {/* ONE ROW PER PROVIDER (ui-standard §6 Row): name and hint left, then the state
             as a chip — "Connected" used to be implied only by the button reading Disconnect —

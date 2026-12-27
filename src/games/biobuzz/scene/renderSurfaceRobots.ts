@@ -33,7 +33,7 @@ import {
  * and `tag`, where the argument is REQUIRED, so a new part cannot skip it), and
  * `ROBOT_FAMILY_FINISH` (`graphics/finishes.ts`) maps the family to its finish. The core pass matched
  * the base COLOUR instead, and colour is not identity here: `solidMat(ALU, 0.35, 0.7)` is both the
- * mecanum's steel side plates and the Hogback's plastic core, `ALU_DK` is a frame rail, a shaft
+ * turret's side plates and an axle, `ALU_DK` is a frame rail, a shaft
  * and a belt, and `SWEEPER` is a flywheel tyre and a pulley. A mesh with NO tag is left alone —
  * which is also what keeps the builder preview's height envelope (a helper in the same group) and
  * anything else that is not a robot part out of it.
@@ -44,7 +44,7 @@ import {
  *                           shooter's side plates, the dumper
  *   aluminiumExtrusion      metal, #c4c7ca, r 0.35, anisotropy 0.5 + die lines along the part —
  *                           the Box Tube's three square tubes, the one extruded part with a known axis
- *   steel                   metal, #c4c5c7, r 0.40 — the mecanum/omni side plates, the flywheel shaft
+ *   steel                   metal, #c4c5c7, r 0.40 — the flywheel shaft
  *   darkCoat                dielectric, KEEPS the scene's dark tone, r 0.45, clearcoat 0.2 — ALU_DK
  *                           plates, the rear bar, the turret ring, the hood, the motor can, dark axles
  *   powderCoatFill          dielectric, KEEPS `chassisFill` (the cosmetic), r 0.5, clearcoat 0.3
@@ -53,7 +53,7 @@ import {
  *   mouldedNylon            dielectric, keeps colour, r 0.55 — the Hogback core, bearing blocks,
  *                           the claw's jaws and servo, the Box Tube's pulley and spool
  *   rubberBelt              dielectric, keeps colour, r 0.7 — belts (and the pulleys merged into them)
- *   markingPaint            dielectric, keeps BB_FRONT_INK, r 0.6 — the front bar and deck arrow.
+ *   markingPaint            dielectric, keeps BB_FRONT_INK, r 0.6 — the front arrow.
  *                           NEVER emissive (owner, 2026-09-27), and neither is any twin: the kit adds none
  *   signVinyl               dielectric, r 0.7 — the ROBOT SIGNS and the deck decal
  *
@@ -153,30 +153,6 @@ function ensureAxisTangent(geo: THREE.BufferGeometry, axis: DetailAxis): boolean
   return true;
 }
 
-/**
- * ⚠️ **A PART UNDER THE DECK SEES THE DECK, NOT THE ROOM** (2026-10-11, the bay: `renderBay.ts`'s
- * `buildBay`, and the frame's aluminium inner plates and cross members, `buildFrame`). The room
- * probe and the dome are the whole sky to every twin, so a bare-metal 5203
- * gearbox in the bay mirrored the school hall's warm floor and lamps and read as brass on the
- * Extreme close-ups — a part that, on a real robot, sits between a closed deck, a belly pan and two
- * plates and sees the room only through the open end. A mesh tagged `userData.bbEnclosed` gets an
- * ambient-occlusion term instead: a shared 1×1 black `aoMap` at `ENCLOSED_AO`, which three applies
- * to the indirect diffuse and, through `computeSpecularOcclusion`, to the indirect specular — the
- * reflections — and never to direct light (which the deck's own shadow handles on `shadows: max`).
- * 0.8 leaves a fifth of the environment: about what an end mouth 2.4 in tall opens of the
- * hemisphere a part in the bay looks out on. Its own twin, so the cap screws that share the
- * gearbox's base material keep theirs.
- */
-const ENCLOSED_AO = 0.8;
-let enclosedAoMap: THREE.DataTexture | null = null;
-function enclosedAo(): THREE.DataTexture {
-  if (!enclosedAoMap) {
-    enclosedAoMap = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
-    enclosedAoMap.needsUpdate = true;
-  }
-  return enclosedAoMap;
-}
-
 /** the recipe for one tagged mesh, or null for an untagged one (left standard) */
 function recipeFor(mesh: THREE.Mesh): TwinRecipe | null {
   const family = mesh.userData.bbFamily as RobotFamily | undefined;
@@ -193,15 +169,7 @@ function recipeFor(mesh: THREE.Mesh): TwinRecipe | null {
     // a robot part moves: its detail is sampled in its OWN axes, so the texture rides with it
     recipe = { id, finish, space: 'object' };
   }
-  if (!mesh.userData.bbEnclosed) return recipe;
-  return {
-    ...recipe,
-    id: `${recipe.id}|enclosed`,
-    tweak: (t) => {
-      t.aoMap = enclosedAo();
-      t.aoMapIntensity = ENCLOSED_AO;
-    },
-  };
+  return recipe;
 }
 
 /** the twin of a PER-ROBOT base (one with a map) — see the header */
@@ -229,7 +197,7 @@ function ownTwin(base: THREE.Material, recipe: TwinRecipe): THREE.MeshPhysicalMa
 const pick = (m: THREE.Material, mesh: THREE.Mesh): THREE.Material | null => {
   const recipe = recipeFor(mesh);
   if (!recipe) return null;
-  return (m as THREE.MeshStandardMaterial).map ? ownTwin(m, recipe) : ROBOT_TWINS.get(m, recipe);
+  return (m as THREE.MeshStandardMaterial).map && !m.userData.bbShared ? ownTwin(m, recipe) : ROBOT_TWINS.get(m, recipe);
 };
 
 /** swap every robot mesh under `root` onto its twin. Idempotent: a mesh already swapped is left,

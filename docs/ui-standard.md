@@ -82,6 +82,9 @@ uses most and drops the near-duplicates around it.
 - **One owner per gap.** The space between stacked children belongs to the PARENT's `gap`,
   not to a margin on each child, and never to both. Adjacent-sibling margins
   (`.x + .x { margin-top }`) are allowed only where the parent cannot own the gap.
+- **The blocks of a page sit 24px apart (`--ds-s-5`), on every page and in a popup.** `.ds-main`
+  and `.ds-popup.page` own that gap; a page that is its own flex column sets the same gap and no
+  margins (the competition pages added the two and read 40 to 56px, Profile read 16).
 - **Panel body padding is `--ds-s-4`, always**, applied by a class. It is currently inlined
   as `style={{ padding: 16 }}` in several files; those are bugs, not style.
 
@@ -197,12 +200,11 @@ share the same padding**, so the panel does not jump height when data lands.
   Capping only the duration makes an infinite animation loop faster, not stop.
 - No animation on first paint of a list or panel. A screen fade is not one: it fades the whole
   screen once, never its rows in turn.
-- **Named exception: the results reveal** (`Results.tsx`, the `.resx-*` keyframes in
-  `styles.css`; design review 06-14). Its sections and rows land in sequence on first paint
-  because the order carries information: the breakdown before the totals, the totals before
-  the verdict. The allowance is the stagger, not the style. It settles on ease-out and never
-  scales past 1 (the old overshoot and `brightness()` punches are gone), and under
-  `prefers-reduced-motion` every element is one short cross-fade with the sting removed.
+- **Named exception: the results screen's show** (`revealPlay.ts`, owner 2026-12-26: "It needs to be grand"). The
+  one full-screen show in the app: 3 s for a run alone, about 6 s for a match, once per match, ended by any press.
+  Things arrive at speed and slow to a stop; nothing overshoots or bounces, here or anywhere else. It plays into the
+  results screen itself, which then stands still. Its rules are in `docs/area/ui.md`. Under
+  `prefers-reduced-motion` the screen is there at rest, with one fade.
 
 ## 8. Copy
 

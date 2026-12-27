@@ -3,7 +3,7 @@ import { ToggleRow } from './OptRow';
 import { LinkedAccounts } from './LinkedAccounts';
 import { StarReward } from './StarReward';
 import type { GameSettings } from '../game';
-import { defaultSettings } from '../settings';
+import { newPlayerSettings } from '../settings';
 import { authEnabled, authClient } from '../lib/authClient';
 import {
   CODE_MAX,
@@ -27,6 +27,7 @@ import { AuthPanel } from './AuthPanel';
 import { copyText } from './copyText';
 import { DesktopUpdate } from './DesktopUpdate';
 import { fmtDay } from './fmtDate';
+import { PhoneBar } from './PhoneConfigure';
 import { ProfileTabs, type ProfileTab } from './ProfileTabs';
 import { ServerMenu } from './ServerMenu';
 import { VerifyEmailBanner } from './VerifyEmailBanner';
@@ -52,6 +53,7 @@ export function Account({
   onReset = onChange,
   onDonate,
   onTab,
+  phone = false,
 }: {
   settings: GameSettings;
   onChange: (s: GameSettings) => void;
@@ -63,6 +65,8 @@ export function Account({
   onDonate?: () => void;
   /** the Appearance | Account strip */
   onTab?: (t: ProfileTab) => void;
+  /** a phone's own page, over the bottom bar: its top row in place of the title */
+  phone?: boolean;
 }) {
   /**
    * ⚠️ EVERY ACCOUNT CONTROL ON THIS PAGE IS OFF INSIDE A DISCORD ACTIVITY. The embed is a
@@ -80,7 +84,7 @@ export function Account({
   const showAuth = authEnabled && !inActivity;
   return (
     <>
-      <h1 className="ds-h1">Profile</h1>
+      {phone ? <PhoneBar title="Profile" /> : <h1 className="ds-h1">Profile</h1>}
       {/* the strip's other page is Appearance — name, title, badges: account-held, every one
           of them — so in the embed it is a second door onto the same dead end */}
       {!inActivity && <ProfileTabs active="account" onPick={onTab} />}
@@ -147,7 +151,7 @@ export function Account({
                     'saved start positions, key bindings, audio and mobile layout. It cannot be undone.',
                 )
               ) {
-                onReset(defaultSettings());
+                onReset(newPlayerSettings());
               }
             }}
           >
@@ -265,9 +269,8 @@ function ReplayPrivacy() {
               on="Anyone can watch"
             />
             <p className="ds-hint">
-              A replay shows both alliances, so a match only becomes public when everyone who
-              played in it has turned this on. Turning it off again hides every match of yours
-              that was shared this way.
+              A match is public only when everyone who played in it has this on. Turning it off
+              hides every match of yours again.
             </p>
           </>
         )}
@@ -418,7 +421,7 @@ export function DeleteAccount() {
           account standing, and every friendship, block, and invite.
         </p>
         <p className="ds-hint">
-          Matches you played stay on other players' history without your name, and payment records
+          Matches you played stay on other players’ history without your name, and payment records
           are kept (without your email) because they are financial records. Your sign-in identity
           itself lives with our authentication provider. Delete it there too if you want it gone.
         </p>

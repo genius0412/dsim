@@ -1,3 +1,4 @@
+import { stampReplayRules } from '../../src/sim/replay';
 import type { Alliance, Artifact, ArtifactColor, RobotCommand, RobotSpec, World } from '../../src/types';
 import { SIM_DT } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -48,7 +49,7 @@ function field(physics: Physics, robots: { id: number; alliance: Alliance; spec?
   );
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 110;
-  if (patch !== undefined) w.simPatch = patch;
+  if (patch !== undefined) stampReplayRules(w, [], patch);
   w.balls.length = 0;
   for (const a of ['red', 'blue'] as const) w.humanPlayers[a].box = [];
   const bb = w.biobuzz;

@@ -19,6 +19,8 @@ import {
   len,
   clamp,
 } from '../math';
+import { driveParams } from './drivetrain';
+import { beforePatch19 } from './sandbox';
 import * as C from '../config'; // Import all from config
 
 const ZERO_CMD: RobotCommand = {
@@ -332,7 +334,11 @@ export function updatePathTraversal(
   // --- Advance robot's progress along the segment (t) ---
   // Calculate PATH_TRAVERSAL_SPEED based on robot's drivetrain
   const drivePreset = C.DRIVETRAIN_PRESETS[robot.spec.drivetrain];
-  const PATH_TRAVERSAL_SPEED = C.SPEED_PER_RPM * robot.spec.driveRpm * drivePreset.speedMult;
+  // a sandbox robot's own wheel, top speed and cap are in `driveParams`
+  const PATH_TRAVERSAL_SPEED =
+    robot.spec.sandbox && !beforePatch19(robot.spec)
+      ? driveParams(robot.spec).maxSpeed
+      : C.SPEED_PER_RPM * robot.spec.driveRpm * drivePreset.speedMult;
 
   const segmentLength = getSegmentLength(segmentStartPoint, currentPathLine);
   let delta_t = 0;

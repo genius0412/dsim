@@ -4,8 +4,10 @@ import { moduleFor } from '../games';
 import {
   AUTO_LIBRARY_MAX,
   LIBRARY_FULL,
+  PEDRO_FILE_SENTENCE,
   autoTooLarge,
   importAutos,
+  isPedroFile,
   libraryFullFor,
   loadAutoLibrary,
   removeAuto,
@@ -16,13 +18,14 @@ import {
   type GameAutoLibrary,
   type RemovedAuto,
 } from '../auto/library';
+import { verdictFromFindings, verdictFromLoadError } from '../auto/verdict';
 import { countOf, endsAtOnce, neverReadsTrue, planVerdict, warningsFact } from './autoHud';
 import { ToggleRow } from './OptRow';
 
 type AutoModule = typeof import('./zenithEditor');
 
 /** the notice while Zenith's window is open; its `onClosed` clears exactly this line */
-const ZENITH_OPEN_NOTICE = 'Zenith is open in another window. Save there to bring the auto back here.';
+const ZENITH_OPEN_NOTICE = 'Zenith is open in another window. Save there to bring the auto back.';
 
 /** the line under the library: what happened, and the one thing that can be taken back */
 interface Notice {
@@ -40,7 +43,7 @@ interface Run {
 }
 
 /**
- * THE AUTONOMOUS SECTION of Solo setup (docs/area/autos.md): the player's Zenith autos
+ * THE AUTONOMOUS TAB of Play's Setup popup (docs/area/autos.md): the player's Zenith autos
  * for this game, a preview of the selected one planned for their alliance and build, and the
  * switch that makes AUTO play it. Shown only for a game that plays Zenith autos
  * (`GameSimModule.zenithAutos`), which is BIOBUZZ.
@@ -122,7 +125,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
     setLib(next);
     libRef.current = next;
     if (saveAutoLibrary(game, next)) return true;
-    setNotice({ bad: true, text: 'Couldn’t save the auto library on this device. Free some browser storage and try again.' });
+    setNotice({ bad: true, text: 'Couldn’t save autos on this device.' });
     return false;
   };
 
@@ -165,8 +168,22 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
     }
   }, [mod, adapter, selected, settings.alliance, settings.spec]);
 
+  // CAN IT PLAY? An auto with errors (or one that will not load) for THIS build and alliance cannot be
+  // switched on, and one that is on when that becomes true is switched off (`verdict.ts`)
+  const verdict = useMemo(
+    () => (!selected || !view ? null : view.ok ? verdictFromFindings(view.v.errors) : verdictFromLoadError(view.error)),
+    [selected, view],
+  );
+  const illegal = verdict !== null && !verdict.ok;
   const full = lib.entries.length >= AUTO_LIBRARY_MAX;
   const running = lib.enabled && !!selected && lib.activeId === selected.id;
+  useEffect(() => {
+    if (running && illegal && selected) {
+      commit({ ...libRef.current, enabled: false });
+      setNotice({ bad: true, text: `Auto off: ${selected.name} has errors` });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, illegal]);
 
   // THE COMMANDS AN AUTO CAN USE on this build: read off the same robot file Zenith is handed, so
   // the list here and Zenith's insert menu can never disagree
@@ -187,7 +204,13 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
     // a waypoints.json among them rides with every auto imported beside it
     let waypoints: string | undefined;
     const autos: { file: string; text: string }[] = [];
+    const failed: string[] = [];
     for (const t of texts) {
+      // a Pedro Pathing file is imported in Zenith, not here: say so before the schema's own refusal
+      if (isPedroFile(t.file, t.text)) {
+        failed.push(`Couldn’t import ${t.file}. ${PEDRO_FILE_SENTENCE}`);
+        continue;
+      }
       try {
         const j = JSON.parse(t.text) as Record<string, unknown>;
         if (j && typeof j === 'object' && 'waypoints' in j && !('steps' in j)) waypoints = t.text;
@@ -199,11 +222,10 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
     // parse every file first: a NEW name into a full library is refused below (`importAutos`),
     // not dropped by `upsertAuto`'s cap in silence, which could take the auto AUTO plays
     const parsed: { file: string; name: string; auto: string; waypoints?: string }[] = [];
-    const failed: string[] = [];
     for (const a of autos) {
       try {
         const auto = mod.parseAutoText(a.text);
-        const tooLarge = autoTooLarge(a.text);
+        const tooLarge = autoTooLarge(a.text, waypoints); // the waypoints file rides with it on the wire
         if (tooLarge) throw new Error(tooLarge);
         parsed.push({ file: a.file, name: auto.name, auto: a.text, ...(waypoints ? { waypoints } : {}) });
       } catch (err) {
@@ -213,7 +235,12 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
     // the library as it is NOW: the reads above awaited, and a Save may have landed meanwhile
     const { lib: next, added, refused } = importAutos(libRef.current, parsed);
     if (autos.length === 0 && waypoints && selected) {
-      // a waypoints file on its own: give it to the selected auto
+      // a waypoints file on its own: give it to the selected auto, unless the pair is over the frame
+      const tooLargeWith = autoTooLarge(selected.auto, waypoints);
+      if (tooLargeWith) {
+        setNotice({ bad: true, text: `Couldn’t add the waypoints to ${selected.name}. ${tooLargeWith}` });
+        return;
+      }
       if (commit(upsertAuto(libRef.current, { ...selected, waypoints, savedAt: Date.now() }))) {
         setNotice({ bad: false, text: `Added the waypoints to ${selected.name}.` });
       }
@@ -314,8 +341,8 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
         points: r.trace.poses.map(([, x, y]) => ({ x, y })),
         text:
           r.state === 'done'
-            ? `Driven in ${r.trace.simTimeS.toFixed(1)} s. The dashed line is where the robot went.`
-            : 'The auto was still running when AUTO ended. The dashed line is how far it got.',
+            ? `Driven in ${r.trace.simTimeS.toFixed(1)} s`
+            : 'Still running when AUTO ended',
       });
     } catch (err) {
       setRun({ id: selected.id, bad: true, text: `Couldn’t run it. ${err instanceof Error ? err.message : String(err)}` });
@@ -330,12 +357,12 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
   return (
     <section className="ds-sec">
       <h2>
-        Autonomous{' '}
+        Autos{' '}
         <span className="ds-count">
           {lib.entries.length}/{AUTO_LIBRARY_MAX}
         </span>
       </h2>
-      {loadFailed && <p className="ds-form-err">Couldn’t load the autonomous tools. Reload the page to try again.</p>}
+      {loadFailed && <p className="ds-form-err">Couldn’t load autonomous. Reload the page.</p>}
       {lib.entries.length > 0 && (
         <div className="ds-opts list" role="group" aria-label="Autos" ref={listRef}>
           {lib.entries.map((e) => {
@@ -373,7 +400,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
             every time, so it is the one that goes off (disabled, not gone, with the reason below). */}
         <label className="ds-opt mini ds-opt-add">
           <span className="ot">Import .auto.json</span>
-          <input type="file" accept=".json,application/json" multiple disabled={!mod} onChange={importFiles} hidden />
+          <input type="file" accept=".json,.pp,application/json" multiple disabled={!mod} onChange={importFiles} hidden />
         </label>
         <button
           className="ds-opt mini ds-opt-add"
@@ -412,7 +439,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
               Drive it here
             </button>
           </div>
-          <ToggleRow label="Play it in AUTO" value={running} onPick={setRunning} />
+          <ToggleRow label="Play it in AUTO" value={running && !illegal} disabled={illegal} hint={illegal ? verdict?.reason : undefined} onPick={setRunning} />
           {thisRun && (
             <p className={thisRun.bad ? 'ds-form-err' : 'ds-hint'} role="status">
               {thisRun.text}
@@ -440,7 +467,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
                 <dt>
                   <code>{c.name}</code>
                 </dt>
-                <dd>{c.summary} For waits, branches and ending a path early.</dd>
+                <dd>{c.summary}</dd>
               </div>
             ))}
           </dl>
@@ -464,8 +491,16 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
           </div>
           {v && (
             <dl className="ds-facts">
-              <dt>Written for</dt>
-              <dd>{v.fileAlliance}{v.mirrored ? `, mirrored for ${settings.alliance.toUpperCase()}` : ''}</dd>
+              <dt>Alliance</dt>
+              <dd>
+                <span className={`chip alliance-${v.fileAlliance.toLowerCase()}`}>{v.fileAlliance}</span>
+                {v.mirrored && (
+                  <>
+                    {' → '}
+                    <span className={`chip alliance-${settings.alliance}`}>{settings.alliance.toUpperCase()}</span>
+                  </>
+                )}
+              </dd>
               {warnings && (
                 <>
                   <dt>{warnings.label}</dt>
@@ -495,11 +530,7 @@ export function AutonomousSetup({ settings }: { settings: GameSettings }) {
         </div>
       )}
 
-      <p className="ds-hint">
-        In a match, solo or in a custom room, the robot starts where the auto does and drives it through AUTO. Ranked
-        matches never run one. In Free drive the auto plays once, and RESET plays it again. An auto that names
-        waypoints imports with its waypoints.json: pick both files together.
-      </p>
+      <p className="ds-hint">Plays in AUTO in solo and custom rooms. Not in ranked.</p>
     </section>
   );
 }

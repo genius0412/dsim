@@ -1,0 +1,21 @@
+{
+  "formatVersion": 3,
+  "name": "ramp-flower",
+  "title": "Preload, ramp into a FLOWER, score again",
+  "alliance": "BLUE",
+  "start": { "pose": { "xIn": 34, "yIn": 63.17, "headingRad": -1.5708 }, "holds": { "pollen": 4 } },
+  "steps": [
+    { "id": "toShoot", "kind": "path", "segments": [{ "kind": "line", "from": "current", "to": { "xIn": 14, "yIn": 40 } }], "heading": { "mode": "linear", "fromRad": -1.5708, "toRad": 0 } },
+    { "id": "preload", "kind": "command", "name": "shootAll", "args": { "count": 4 }, "timeoutS": 4 },
+    { "id": "toFlower", "kind": "path", "segments": [{ "kind": "line", "from": "current", "to": { "xIn": 43, "yIn": 24.4 } }], "heading": { "mode": "constant", "headingRad": 0 } },
+    { "id": "rampOut", "kind": "command", "name": "setRamp", "args": { "state": "DEPLOY" } },
+    { "id": "intakeOn", "kind": "command", "name": "setIntake", "args": { "side": "BOTH", "state": "FORWARD" } },
+    { "id": "intoFlower", "kind": "path", "timeoutS": 2.5, "speedFraction": 0.6, "segments": [{ "kind": "line", "from": "current", "to": { "xIn": 58.8, "yIn": 24.4 } }], "heading": { "mode": "constant", "headingRad": 0 }, "endCondition": { "condition": "hopperFull" } },
+    { "id": "intakeOff", "kind": "command", "name": "setIntake", "args": { "side": "BOTH", "state": "STOP" } },
+    { "id": "backOff", "kind": "path", "segments": [{ "kind": "line", "from": "current", "to": { "xIn": 43, "yIn": 24.4 } }], "heading": { "mode": "constant", "headingRad": 0 } },
+    { "id": "rampIn", "kind": "command", "name": "setRamp", "args": { "state": "STOW" } },
+    { "id": "back", "kind": "path", "segments": [{ "kind": "line", "from": "current", "to": { "xIn": 14, "yIn": 40 } }], "heading": { "mode": "constant", "headingRad": 0 } },
+    { "id": "again", "kind": "command", "name": "shootAll", "args": { "count": 4 }, "timeoutS": 4 },
+    { "id": "park", "kind": "path", "segments": [{ "kind": "line", "from": "current", "to": { "xIn": 56, "yIn": 48 } }], "heading": { "mode": "constant", "headingRad": 0 } }
+  ]
+}

@@ -89,9 +89,8 @@ export function MenuAd() {
 }
 
 /**
- * The results ad costs ~264px of a stage that is already `100dvh`, and a stage taller than the
- * window scrolls (`.resx-stage` is the screen the redesign made a no-scroll rule for). Measured with
- * a real match: the 1080p results screen has ~200px to spare, so a 300x250 unit scrolls it. The ad
+ * The results ad costs ~264px of a stage that is already `100dvh`, and the lines
+ * it sits under must not scroll there (`docs/area/ui.md`). At 1080p a 300x250 unit would scroll them. The ad
  * is therefore mounted only where it fits by construction, rather than hidden by CSS after it has
  * loaded (a hidden ad is a policy problem and an unviewable impression). The owner's call whether
  * to trade that inventory for a different placement.
@@ -113,10 +112,13 @@ function useMinHeight(px: number): boolean {
 }
 
 /** the post-match results ad. Same reasoning as `MenuAd`; separate unit id so
- *  the two can be enabled, priced, and reported on independently. */
-export function ResultsAd() {
+ *  the two can be enabled, priced, and reported on independently. The screen asks
+ *  `useResultsAd` first and holds the box from its first frame, so the unit moves nothing. */
+export function useResultsAd(): boolean {
   const tall = useMinHeight(RESULTS_AD_MIN_HEIGHT_PX);
-  if (!useAdUnitActive('results') || !tall) return null;
+  return useAdUnitActive('results') && tall;
+}
+export function ResultsAd() {
   return (
     <div className="menu-ad">
       <AdSlot unit="results" />

@@ -285,6 +285,21 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * A BUS FOR THE SCORE REVEAL (`src/ui/revealSound.ts` writes the notes), at the field cues' level: it
+   * sounds over their own results recording. One per reveal, so a skip can fade the lot. Null when muted.
+   */
+  revealBus(): { ctx: AudioContext; out: GainNode; noise: AudioBuffer } | null {
+    const level = this.gain(this.gameVolume);
+    if (level <= 0) return null;
+    const ctx = this.ensureCtx();
+    if (!ctx) return null;
+    const out = ctx.createGain();
+    out.gain.value = level;
+    out.connect(ctx.destination);
+    return { ctx, out, noise: this.noiseBuffer(ctx) };
+  }
+
   /** filtered noise burst: the percussive part of the mechanical effects */
   private noiseBurst(
     freq0: number,

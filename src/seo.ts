@@ -103,7 +103,7 @@ const ROUTE_META: Record<string, RouteMeta> = {
   competitions: {
     title: 'Competitions',
     description:
-      'DSIM competitions: register, play qualification matches, climb the rankings and fight through the playoff bracket.',
+      'Register for a DSIM competition, play qualification matches, and follow the rankings and playoff bracket.',
   },
 };
 

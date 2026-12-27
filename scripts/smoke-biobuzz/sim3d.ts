@@ -1,3 +1,5 @@
+import { bbStageKey } from '../../src/games/biobuzz/intakeStage';
+import { stampReplayRules } from '../../src/sim/replay';
 import type { Check } from './harness';
 import { bbCoerce, cmd, mkWorld, mkWorld3d, mkWorld3dPair, run, run3d, setup } from './harness';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -15,9 +17,10 @@ import { worldHash } from '../../src/net/checksum';
 import { bbScoreWorld } from '../../src/games/biobuzz/score';
 import { bbFootprint, bbMouths, bbSolveShot, mouthAxes } from '../../src/games/biobuzz/robot';
 import { robotExtents } from '../../src/sim/physics';
-import { chassis3dShapes, chassis3dPocketShapes, chassis3dReachShapes, chassis3dPlanEnvelope, __setLegacyPrismForTests, GROUP_POCKET } from '../../src/games/biobuzz/sim3d/bodies';
+import { chassis3dArmShapes, chassis3dShapes, chassis3dPocketShapes, chassis3dReachShapes, chassis3dPlanEnvelope, __setLegacyPrismForTests, GROUP_POCKET } from '../../src/games/biobuzz/sim3d/bodies';
 import { solveShotPath } from '../../src/games/biobuzz/shotPath';
 import {
+  BB3_HEIGHT_DEFAULT,
   BB3_CHASSIS_TOP_Z,
   BB3_HEIGHT_MAX,
   BB3_ROUND,
@@ -564,7 +567,8 @@ export function sim3dChecks(check: Check): void {
       // nearest an element can physically get. It used to be dropped at `hl + 1`, i.e. 2 in
       // INSIDE that collider, which the old instant-capture rule swallowed before the
       // penetration recovery could fire; the roller model draws it in from where it can
-      // actually be instead (`bbIntakeAct`).
+      // actually be instead (`bbIntakeAct`). From `SIM_PATCH` 18 the wheels have to touch it, and they
+      // do that once it is half an inch under the roller line, so the robot is DRIVEN onto it.
       r.heading = 0;
       r.pos.x = target.pos.x - (bbFootprint(r.spec).front + BB_POLLEN_R + 0.2);
       r.pos.y = target.pos.y;
@@ -584,9 +588,9 @@ export function sim3dChecks(check: Check): void {
       // `BB_INTAKE_PERIOD_MIN`..`_MAX` (`bbIntakeAct`), so the budget is the slow end of that
       // plus a few ticks of transit rather than a fixed dwell, which no longer exists as a
       // capture rule.
-      const maxTicks = Math.ceil(BB_INTAKE_PERIOD_MAX * 60) + 6;
+      const maxTicks = Math.ceil(BB_INTAKE_PERIOD_MAX * 60) + 21;
       for (let t = 0; t < maxTicks; t++) {
-        step3d(w, 1 / 60, new Map([[0, cmd({ intake: true })]]));
+        step3d(w, 1 / 60, new Map([[0, cmd({ driveY: 0.5, intake: true })]]));
         const now = w.balls.find((b) => b.id === target.id)!;
         if (now.state.kind === 'held') {
           capturedAtTick = t;
@@ -615,27 +619,22 @@ export function sim3dChecks(check: Check): void {
     }
   }
 
-  // ---- the SIDE of the intake is an obstacle, not a mouth (owner item 7, 2026-09-19) --------
+  // ---- a grip at the END of the bar never turns the robot (owner item 7, 2026-09-19) ---------
   /**
    * "If the side of the intake comes in contact with a pollen very gently, then a very weird
    * behavior happens where the pollen and the robot are stuck together and the robot turns by
    * itself."
    *
-   * ⚠️ THIS IS THE LANE THE BUG LIVED IN. `bbIntakeAct`'s lateral window was `half + er`, so an
-   * element whose CENTRE sat up to one radius OUTBOARD of the roller's end — on the far side of
-   * the side plate `bbRobotSolids` makes solid — was gripped and commanded `DRAW_IN ·
-   * CENTRE_FRAC` (50.4 in/s) straight INTO that plate, every tick. In 2D a ground element cannot
-   * push a robot, so it merely sat there; here it is a real dynamic body against a real collider,
-   * and that injected momentum was delivered to the chassis at an OFF-CENTRE point. MEASURED,
-   * robot parked, no command but the intake: heading drifted **0.335 rad (19.2°) in 6.7 s** at a
-   * steady −0.035 rad/s, the chassis walked 1.6 in, and the element was dragged 5.1 in along with
-   * it. The same scene with the intake OFF drifted 0.001 rad, which is what this check pins to.
-   *
-   * The sweep covers the whole band an element can rest in against the plate, because the failure
-   * was at every offset in it. It also BACKS AWAY at the end: a gripped element followed the robot.
+   * ⚠️ THIS IS THE LANE THE BUG LIVED IN. The grip reached past the bar's end into a side plate that
+   * was solid to an element, and commanded it 50.4 in/s into that plate every tick. Here that is a
+   * real body against a real collider, so the momentum went to the chassis at an OFF-CENTRE point:
+   * parked, no command but the intake, the heading drifted 0.335 rad in 6.7 s. The first fix stopped
+   * gripping there. From `SIM_PATCH` 16 the plate is open to an element, and from 18 the grip is as
+   * long as the run of wheels: one they rest on is TAKEN, one past their end is left where it lies, and
+   * neither turns the robot (0.001 rad with the intake off).
    */
   {
-    for (const frac of [0.3, 0.6, 0.9] as const) {
+    for (const frac of [-0.4, 0.3, 0.6, 0.9] as const) {
       const w = mkWorld3d('free', 26);
       const r = w.robots[0];
       for (const b of w.balls) {
@@ -648,6 +647,7 @@ export function sim3dChecks(check: Check): void {
       r.angVel = 0;
       const m = bbMouths(r.spec).find((x) => x.edge === 'front') ?? bbMouths(r.spec)[0];
       const reach = bbFootprint(r.spec).front - r.spec.length / 2;
+      const takes = frac < 0;
       const ball: Artifact = {
         id: 9100 + Math.round(frac * 10),
         color: 'yellow',
@@ -664,13 +664,10 @@ export function sim3dChecks(check: Check): void {
         step3d(w, 1 / 60, new Map([[0, cmd({ intake: true })]]));
         worstDrift = Math.max(worstDrift, Math.abs(wrapAngle(r.heading - h0)));
       }
-      const stuck = ball.state.kind !== 'ground';
-      for (let t = 0; t < 90; t++) step3d(w, 1 / 60, new Map([[0, cmd({ driveY: -0.5 })]]));
-      const sep = Math.hypot(ball.pos.x - r.pos.x, ball.pos.y - r.pos.y);
       check(
-        `intake side: a POLLEN against the side plate (+${frac}r outboard) is pushed, not gripped — no free yaw`,
-        !stuck && worstDrift < 0.01 && sep > 40,
-        `state=${ball.state.kind} worst drift ${worstDrift.toFixed(5)} rad (was 0.335 before the fix) · separation ${sep.toFixed(1)}in`,
+        `intake side: a POLLEN at the end of the bar (${frac}r outboard) is ${takes ? 'taken' : 'left alone'} with no free yaw`,
+        (ball.state.kind === 'held') === takes && worstDrift < 0.01,
+        `state=${ball.state.kind} worst drift ${worstDrift.toFixed(5)} rad (was 0.335 before the first fix)`,
       );
     }
   }
@@ -717,7 +714,7 @@ export function sim3dChecks(check: Check): void {
     // rule does not read the geometry, so the old tray is still a fair place to test it.
     {
       const w = mkWorld3d('free', 31);
-      w.simPatch = 1;
+      stampReplayRules(w, [], 1);
       w.balls.length = 0;
       w.robots[0].hopper.length = 0;
       w.robots[0].pos = { x: 0, y: -60 };
@@ -798,7 +795,7 @@ export function sim3dChecks(check: Check): void {
     };
 
     // THE COMPOUND'S OUTER PLAN ENVELOPE IS STILL `robotExtents`. This is the whole safety
-    // argument for opening the mouth: the arm tips and the lintel end exactly where the single
+    // argument for opening the mouth: the lintel, the filler and the arms end exactly where the single
     // cuboid ended, so wall contact, the wall-flush start pose and start legality cannot have
     // moved — and since 2026-09-21 it is also the bound a MECHANISM shape is clamped into
     // (`chassis3dMechShapes`), so a drawn turret head that overhangs its own rail is drawn
@@ -868,7 +865,8 @@ export function sim3dChecks(check: Check): void {
       const body = robotBodyOf(engineFor(w), 0)!;
       const h = bbHeightNow(w, w.robots[0].spec);
       const shapes = chassis3dShapes(w.robots[0].spec, h);
-      const pockets = chassis3dPocketShapes(w.robots[0].spec, h);
+      // the element-transparent half: the filler of each mouth, then its two side arms
+      const pockets = [...chassis3dPocketShapes(w.robots[0].spec, h), ...chassis3dArmShapes(w.robots[0].spec, h)];
       const all = [...shapes, ...pockets];
       let bad = '';
       for (let i = 0; i < body.numColliders(); i++) {
@@ -876,15 +874,23 @@ export function sim3dChecks(check: Check): void {
         const s = all[i];
         const isPocket = i >= shapes.length;
         const r = col.contactSkin();
-        // a MECHANISM shape is a CYLINDER (a turret sweeps a disc) — it has no edges to break and
-        // no `halfExtents`, so it is checked for its own radius/half-height instead.
+        // a MECHANISM shape is a CYLINDER (a turret sweeps a disc) — it has no `halfExtents`, so it is
+        // checked for its own radius/half-height; from `SIM_PATCH` 15 it carries a contact skin too
+        // (`cylinderDesc`), so the core plus the skin is the stated outer surface.
         if (s.shape === 'cylinder') {
           const cyl = col.shape as unknown as { radius: number; halfHeight: number };
           if (col.shapeType() !== RAPIER.ShapeType.Cylinder) bad = `#${i} mech shapeType ${col.shapeType()}`;
-          else if (Math.abs(cyl.radius - s.hx) > 1e-9 || Math.abs(cyl.halfHeight - s.hz) > 1e-9) bad = `#${i} cylinder ${cyl.radius}/${cyl.halfHeight} vs ${s.hx}/${s.hz}`;
+          else if (r <= 0 || Math.abs(cyl.radius + r - s.hx) > 1e-9 || Math.abs(cyl.halfHeight + r - s.hz) > 1e-9) bad = `#${i} cylinder ${cyl.radius}+${r}/${cyl.halfHeight}+${r} vs ${s.hx}/${s.hz}`;
           continue;
         }
         const half = (col.shape as unknown as { halfExtents: { x: number; y: number; z: number } }).halfExtents;
+        // the UPPER BODY is a rounded box: its own radius breaks its edges, so it carries no skin
+        if (s.shape === 'round') {
+          const rr = (col.shape as unknown as { borderRadius: number }).borderRadius;
+          if (col.shapeType() !== RAPIER.ShapeType.RoundCuboid || rr <= 0 || Math.max(Math.abs(half.x + rr - s.hx), Math.abs(half.y + rr - s.hy), Math.abs(half.z + rr - s.hz)) > 1e-6)
+            bad = `#${i} round ${col.shapeType()} ${half.x}+${rr} vs ${s.hx}`;
+          continue;
+        }
         const outer = [half.x + r - s.hx, half.y + r - s.hy, half.z + r - s.hz];
         if (col.shapeType() !== RAPIER.ShapeType.Cuboid) bad = `#${i} shapeType ${col.shapeType()}`;
         else if (isPocket && col.collisionGroups() !== GROUP_POCKET) bad = `#${i} pocket groups ${col.collisionGroups().toString(16)}`;
@@ -893,7 +899,7 @@ export function sim3dChecks(check: Check): void {
       }
       check(
         'corner 3d: every chassis box is a cuboid at its stated outer surface, edge-broken, and the pocket fillers carry the element filter',
-        body.numColliders() === all.length && pockets.length === bbMouths(w.robots[0].spec).length && bad === '',
+        body.numColliders() === all.length && pockets.length === 3 * bbMouths(w.robots[0].spec).length && bad === '',
         `colliders=${body.numColliders()} shapes=${shapes.length}+${pockets.length} mouths=${bbMouths(w.robots[0].spec).length} ${bad}`,
       );
       disposeEngineFor(w);
@@ -973,11 +979,12 @@ export function sim3dChecks(check: Check): void {
     {
       const square = (patch?: number): { zig: number; flushAt: number } => {
         const w = createBiobuzzWorld('match', 3, [setup(0, 'blue')], undefined, '3d');
-        if (patch !== undefined) w.simPatch = patch;
+        if (patch !== undefined) stampReplayRules(w, [], patch);
         w.match.phase = 'teleop';
         w.match.phaseTimeLeft = 1000;
         w.balls.length = 0;
         const r = w.robots[0];
+        delete r.bbStage; // mid-match: the intake is down
         r.heading = Math.PI / 2 + (16 * Math.PI) / 180;
         r.pos.x = 0;
         r.pos.y = BB_HALF_Y - robotExtents(r).front - 3;
@@ -1106,17 +1113,18 @@ export function sim3dChecks(check: Check): void {
       const { w, r } = stage(63, -40, -30);
       const cap = r.hopper.length;
       void cap;
-      const b0 = pollen(w, -40 + bbFootprint(r.spec).front + BB_POLLEN_R + 0.2, -30);
+      const ahead = (): Artifact => pollen(w, r.pos.x + bbFootprint(r.spec).front + BB_POLLEN_R + 0.2, -30);
+      const b0 = ahead();
       // fill the hopper to its cap through the real capture path, then meet one more
-      run3d(w, new Map([[0, cmd({ intake: true })]]), 0.5);
+      const onto = new Map([[0, cmd({ driveY: 0.3, intake: true })]]);
+      run3d(w, onto, 0.5);
       const filler: Artifact[] = [];
       while (r.hopper.length < 4) {
-        const f = pollen(w, -40 + bbFootprint(r.spec).front + BB_POLLEN_R + 0.2, -30);
-        filler.push(f);
-        run3d(w, new Map([[0, cmd({ intake: true })]]), 0.5);
+        filler.push(ahead());
+        run3d(w, onto, 0.5);
         if (filler.length > 6) break;
       }
-      const extra = pollen(w, -40 + bbFootprint(r.spec).front + BB_POLLEN_R + 0.2, -30);
+      const extra = ahead();
       const x0 = extra.pos.x;
       run3d(w, new Map([[0, cmd({ driveY: 0.6, intake: true })]]), 0.8);
       // NOT `=== 'ground'`: `derive.ts` tags a bouncing element `flight`, and a bulldozed one
@@ -1496,6 +1504,9 @@ export function sim3dChecks(check: Check): void {
      * **22: 2→4** · 24…: 4→4). A turret is untouched: 62/75 → 62/75 over three builds and 25
      * stands, no stand changed (`scratch/shotsweep.ts`). So the edge is now asserted as 22 scores
      * nothing and 24 scores the whole bucket.
+     *
+     * FROM THE UPPER BODY (`SIM_PATCH` 17) the release is higher and the edge comes in an inch: 16 in tall,
+     * scored of 4, 20: 0 · 21: 0 · 22: 2 · 23: 4 · 24…30: 4 (the low deck: 22: 0 · 23: 2 · 24: 4).
      */
     {
       // ⚠️ THE INTAKE MOUNT IS PINNED TO WHAT THE RANGE TABLE WAS MEASURED ON. The dumper fires
@@ -1504,8 +1515,9 @@ export function sim3dChecks(check: Check): void {
       // MEASURED on the new default's front-only sweeper, same seed and stand: 4 of 4 clear at
       // 24 in, i.e. the close limit is a build fact and this fixture states its build rather than
       // inheriting one. (Nothing else moves it: swerve/mecanum and width 16.5/17 all score 4.)
-      const volley = (dist: number): { load: number; best: number } => {
+      const volley = (dist: number, patch?: number): { load: number; best: number } => {
         const w = createBiobuzzWorld('free', 44, [setup(0, 'blue', { ...DUMPER, intakeMount: 'frontback' })], undefined, '3d');
+        if (patch !== undefined) stampReplayRules(w, [], patch);
         const r = w.robots[0];
         r.pos = { x: BB_HIVE_X, y: BB_HIVE_CELL_DY + dist };
         r.heading = Math.PI / 2;
@@ -1523,12 +1535,14 @@ export function sim3dChecks(check: Check): void {
         }
         return { load, best };
       };
-      const near = volley(22);
-      const edge = volley(24);
+      const near = volley(21);
+      const edge = volley(23);
+      const low = [volley(22, 16), volley(24, 16)];
+      check('dump 3d: ...and from the low deck, under SIM_PATCH 16, the limit is the one it had: nothing at 22 in, the bucket at 24', low[0].best === 0 && low[1].best === low[1].load, JSON.stringify(low));
       check(
-        'dump 3d: at 22 in nothing scores and at 24 in the whole bucket does — the documented close limit',
+        'dump 3d: at 21 in nothing scores and at 23 in the whole bucket does — the documented close limit',
         near.load === 4 && near.best === 0 && edge.load === 4 && edge.best === edge.load,
-        `22 in: load=${near.load} scored=${near.best} · 24 in: load=${edge.load} scored=${edge.best}`,
+        `21 in: load=${near.load} scored=${near.best} · 23 in: load=${edge.load} scored=${edge.best}`,
       );
     }
 
@@ -2936,6 +2950,7 @@ export function sim3dChecks(check: Check): void {
         for (const dt of ['mecanum', 'swerve'] as const) {
           const w = mkWorld3dPair('free', 7, { drivetrain: dt });
           w.balls.length = 0;
+          w.robots[0].hopper.length = 0; // the lowered intake is what presses the bar (lifted: the STAGE3D lane)
           w.robots[1].pos.x = -60 * bar;
           w.robots[1].pos.y = 60;
           const r = w.robots[0];
@@ -2988,6 +3003,7 @@ export function sim3dChecks(check: Check): void {
       for (const dt of ['mecanum', 'swerve'] as const) {
         const w = mkWorld3dPair('free', 81, { drivetrain: dt });
         w.balls.length = 0;
+        w.robots[0].hopper.length = 0;
         w.robots[1].pos.x = -60 * bar;
         w.robots[1].pos.y = 60;
         const r = w.robots[0];
@@ -3350,6 +3366,8 @@ export function sim3dChecks(check: Check): void {
      * envelope keeps that out of a number it has nothing to do with; `PLAN_GUARD` below still
      * bounds it so a genuine lateral blow-up cannot hide here.
      */
+    /** a contact on a mechanism's SIDE sits this far outside its drawn plan (its own contact skin) */
+    const MECH_SKIN = 0.1;
     const airAbove = (spec: RobotSpec, h: number, x: number, y: number, z: number): number => {
       const ex = chassis3dPlanEnvelope(spec);
       const cx = clamp1(x, -ex.back, ex.front);
@@ -3358,8 +3376,8 @@ export function sim3dChecks(check: Check): void {
       for (const e of bbMechEnvelopes(spec, h)) {
         const inside =
           e.r !== undefined
-            ? Math.hypot(cx - e.cx, cy - e.cy) <= e.r
-            : Math.abs(cx - e.cx) <= (e.hx ?? 0) && Math.abs(cy - e.cy) <= (e.hy ?? 0);
+            ? Math.hypot(cx - e.cx, cy - e.cy) <= e.r + MECH_SKIN
+            : Math.abs(cx - e.cx) <= (e.hx ?? 0) + MECH_SKIN && Math.abs(cy - e.cy) <= (e.hy ?? 0) + MECH_SKIN;
         if (inside) top = Math.max(top, e.top);
       }
       return z - top;
@@ -3513,7 +3531,7 @@ export function sim3dChecks(check: Check): void {
 
     /**
      * ── THE ELEMENT: A POLLEN CAN LAND ON THE REAL DECK NOW ───────────────────────────────
-     * With the prism it landed on an invisible roof at `heightIn`. On the drawn deck it RESTS
+     * With the prism it landed on an invisible roof at `heightIn`. On a whole low deck it RESTS
      * (a deck is genuinely broad and flat — `groundRoll3d` keeps a `Cuboid` contact BROAD), it is
      * never tagged and never captured (its bottom sits at `BB3_CHASSIS_TOP_Z` 5.3, above
      * `BB3_INTAKE_Z` 5, and it is inside the frame rather than in a mouth rect), it is conserved,
@@ -3522,8 +3540,9 @@ export function sim3dChecks(check: Check): void {
      * now, so it vibrates off the way it does off any other round part.
      */
     {
-      const drop = (dx: number, dy: number, drive: boolean): { z: number; kind: string; n: number; captured: boolean } => {
+      const drop = (dx: number, dy: number, drive: boolean, patch?: number, z0 = BB3_CHASSIS_TOP_Z + 2): { z: number; kind: string; n: number; captured: boolean } => {
         const w = mkWorld3d('free', 94, { intakeMount: 'front' });
+        if (patch !== undefined) stampReplayRules(w, [], patch);
         w.balls.length = 0;
         const r = w.robots[0];
         r.fieldCentric = false;
@@ -3536,7 +3555,7 @@ export function sim3dChecks(check: Check): void {
           id,
           pos: { x: r.pos.x + dx, y: r.pos.y + dy },
           vel: { x: 0, y: 0 },
-          z: BB3_CHASSIS_TOP_Z + 2,
+          z: z0,
           vz: 0,
           r: BB_POLLEN_R,
           color: 'yellow',
@@ -3546,7 +3565,7 @@ export function sim3dChecks(check: Check): void {
         const fwd = new Map([[0, cmd({ driveY: 1, leftDrive: 1, rightDrive: 1, intake: true })]]);
         let captured = false;
         for (let t = 0; t < 420; t++) {
-          step3d(w, C.SIM_DT, t < 90 || !drive ? still : fwd);
+          step3d(w, C.SIM_DT, t < 90 || t > 115 || !drive ? still : fwd);
           if (r.hopper.includes(id)) captured = true;
         }
         const b = w.balls.find((x) => x.id === id)!;
@@ -3554,11 +3573,15 @@ export function sim3dChecks(check: Check): void {
         disposeEngineFor(w);
         return out;
       };
-      const deck = drop(6.2, 6.8, false);
-      const deckAway = drop(6.2, 6.8, true);
-      const turret = drop(-1.5, 1.2, false);
+      const deck = drop(6.2, 6.8, false, 16);
+      const deckAway = drop(6.2, 6.8, true, 16);
+      const turret = drop(-1.5, 1.2, false, undefined, BB3_HEIGHT_DEFAULT + 2);
+      // ON THE LEDGE LEFT IN FRONT OF THE UPPER BODY it is shaken off a parked robot, and thrown off by
+      // one that drives and stops (`lowDeckIsLedge`)
+      const ledge = [drop(6.2, 6.8, false), drop(6.2, 0, false), drop(6.2, 6.8, true), drop(6.2, 0, true)];
+      check('invisible robot: a POLLEN on the ledge in front of the upper body comes off, parked or driven, untagged and uncaptured', ledge.every((d) => d.z < 0.1 && d.n === 1 && !d.captured), JSON.stringify(ledge));
       check(
-        'invisible robot: a POLLEN set down on the drawn DECK rests on it, is never captured or tagged, is conserved, and falls when the robot drives away',
+        'invisible robot: a POLLEN set down on the DECK of a robot with no upper body (a SIM_PATCH 16 replay) rests on it, is never captured or tagged, is conserved, and falls when the robot drives away',
         Math.abs(deck.z - BB3_CHASSIS_TOP_Z) < 0.1 &&
           deck.kind === 'ground' &&
           !deck.captured &&
@@ -4530,8 +4553,11 @@ export function sim3dChecks(check: Check): void {
           );
           const r0 = w.robots[0];
           const h = bbHeightNow(w, r0.spec);
-          const shapes = chassis3dReachShapes(r0.spec, h, false);
+          // everything it is built of where it stands: folded where the build folds, down where it does not
+          const stage = bbStageKey(r0, w.time);
+          const shapes = [...chassis3dShapes(r0.spec, h, false, false, false, false, false, false, stage), ...chassis3dPocketShapes(r0.spec, h, false, false, false, false, false, stage), ...chassis3dReachShapes(r0.spec, h, false, false, stage)];
           for (const s of shapes) {
+            if (s.shape === 'round' || s.shape === 'prism') continue; // the upper body stands inside the frame
             for (const sx of [-1, 1] as const) {
               for (const sy of [-1, 1] as const) {
                 const l = rot({ x: s.cx + sx * s.hx, y: s.cy + sy * s.hy }, r0.heading);

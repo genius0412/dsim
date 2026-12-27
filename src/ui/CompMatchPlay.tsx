@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameSettings } from '../game';
 import type { GameId } from '../games/types';
 import { gameServerUrlWith } from '../net/env';
@@ -13,6 +13,7 @@ import { fetchCompetition } from '../net/competitions';
 import type { CompetitionDetail, CompMatchView } from '../competition/wire';
 import { countdown } from '../competition/copy';
 import { standardRobotFor } from '../settings';
+import { isRobotRefusal } from '../net/unranked';
 import { seasonFor } from '../seasons';
 import { MatchAudio } from '../audio';
 import { MatchStrategy } from './MatchStrategy';
@@ -64,6 +65,8 @@ export function CompMatchPlay({
   const [players, setPlayers] = useState<LobbyPlayer[]>([]);
   const [myId, setMyId] = useState('');
   const [strategy, setStrategy] = useState<Strategy | null>(null);
+  /** the last robot the room turned down; a new object each time, so each one shows */
+  const [robotRefused, setRobotRefused] = useState<{ msg: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const lobbyRef = useRef<LobbyClient | null>(null);
   const startedRef = useRef(false);
@@ -98,7 +101,9 @@ export function CompMatchPlay({
   const called: CompMatchView | null =
     detail?.matches.find((m) => m.status === 'called' && m.roomCode && inMatch(m, entryId)) ?? null;
   const wrongGame = !!comp && comp.game !== settings.game;
-  const skew = detail ? detail.now - Date.now() : 0;
+  // measured ONCE per fetched `detail`: a fresh Date.now() every render cancels the 1 s clock
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const skew = useMemo(() => (detail ? detail.now - Date.now() : 0), [detail]);
 
   // the chunks a 3D room needs, fetched while the player reads this screen
   useEffect(() => {
@@ -128,7 +133,10 @@ export function CompMatchPlay({
       setPlayers(ps);
       setMyId(lobby.clientId);
     });
+    let windowOpen = false;
     lobby.on('strategyStart', (deadline, _robot, mode, intros) => {
+      windowOpen = true;
+      setRobotRefused(null);
       chime();
       setStrategy({ deadline, mode, intros, label });
       setPlayers(lobby.players);
@@ -138,7 +146,9 @@ export function CompMatchPlay({
       startedRef.current = true;
       onStart(new ServerSession(lobby.transport, lobby.isHost(), m, lobby.clientId, room, false, lobby.seatToken));
     });
-    lobby.on('error', (msg) => {
+    lobby.on('error', (msg, code) => {
+      // the room turned down a robot this seat asked for: the seat and the match stand
+      if (windowOpen && isRobotRefusal(msg, code)) return setRobotRefused({ msg });
       setStrategy(null);
       setErr(msg);
       lobby.retire(10_000);
@@ -198,6 +208,7 @@ export function CompMatchPlay({
         intros={strategy.intros}
         settings={settings}
         onSettingsChange={onSettingsChange}
+        robotRefused={robotRefused}
         competition={{ name: comp.name, label: strategy.label }}
         onLeave={() => {
           if (!window.confirm('Leave this match?\n\nIf you don’t come back before it starts, your alliance may forfeit it.')) return;

@@ -1,0 +1,1828 @@
+/* =====================================================================
+   DSIM WRAPPED (`src/ui/wrapped/`) — a lazy chunk's own sheet: it ships with the page, never in
+   the main bundle. `wr-` classes, not `ds-`, for that reason (`uiaudit`'s ds-outside-shell rule).
+
+   THE LOOK IS A MATCH-DAY POSTER. Flat colour, huge type, hard edges, one graphic idea per card.
+   No glow, shadows, confetti or particles. Depth is two things only, and both belong to THE WORLD
+   (`.wr-world`), one layer under every card that outlives them all: two to four soft radial shapes
+   (`BLOBS`), and one static grain tile drawn once on a canvas (`grain.ts`, `--wr-grain`). A card is
+   only its content; its colour field is the world's too. The vocabulary is the game's: the FTC tile
+   grid, bars, the rating line, the dot grid, the game colours.
+
+   COLOUR, two categories and nothing themed:
+   - THE STAGE is dark in BOTH themes, like the field canvas (category 3): `--ds-stage-bg` under
+     `--ds-on-field*`. The progress bar and the step buttons are drawn for it (`.wr-btn`).
+   - EACH CARD is a poster with its own full-bleed fill and fixed ink (category 2): the
+     `--ds-wr-*` pairs in `shell.css` `:root`, every one in `scripts/contrast.mjs`. A card sets
+     `--wr-fill` / `--wr-ink`; everything inside draws from those and from three mixes of them,
+     `--wr-dim` (80% ink: secondary text, checked as that composite), `--wr-mid` (a second bar)
+     and `--wr-faint` (tracks, seams, the unfilled). A half of the people card is a poster of its
+     own and re-derives all three.
+
+   THE FRAME: ONE SIZE RULE. The card is always 9:16 and always whole. The stage is a size
+   container (its padding already takes the safe areas out), the chrome rows are exactly `--wr-row`
+   tall, and the card is `min(what the width allows, what the height allows)`: `--wr-h` is the
+   container's height less the two rows and their gaps, capped at 16/9 of its width and at 1000px.
+   On a short, wide window the step row leaves the column and its two arrows go to the card's sides,
+   which gives the height back to the card.
+
+   THE CARD'S UNIT. The slot is a size container, so everything on a card is a multiple of `--u`,
+   one 36th of the card's width (10px on a 360px card). Type, gaps, bars and figures all scale with
+   the card and nothing is a viewport unit, so a card is the same picture at every size. Text has
+   a floor (`max(11px, ...)`) so it never goes below the type scale's smallest step. A hero figure
+   is sized from its own width in digits (`--wr-n`, set by `cards.tsx`) so `4` and `184,230` each
+   fill the measure and none can run off the card.
+
+   MOTION is `stage.ts` (Web Animations), not this sheet: a change moves the world and pans the
+   content along the story's direction; each card's entrance is one gesture. This sheet holds the
+   four curves (`--wr-ease-*`, the same four as `motion.ts`) and the one loop, the shapes' slow drift,
+   which stops on the summary so the card on screen is the image it exports. Nothing under reduced
+   motion. Only `transform`, `translate`, `scale`, `opacity` and the rating line's
+   `stroke-dashoffset` move, and nothing ever grows past its own size.
+   ===================================================================== */
+.wr-stage {
+  --wr-pad: var(--ds-s-4);
+  --wr-row: 40px;
+  --wr-gap: var(--ds-s-3);
+  --wr-chrome: calc(2 * var(--wr-row) + 2 * var(--wr-gap));
+  --wr-h: min(100cqh - var(--wr-chrome), 100cqw * 16 / 9, 1000px);
+  --wr-w: calc(var(--wr-h) * 9 / 16);
+  /* the page's four curves, the same as `motion.ts`; none passes 1 on y, so nothing overshoots */
+  --wr-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --wr-ease-io: cubic-bezier(0.65, 0, 0.35, 1);
+  --wr-ease-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --wr-ease-exit: cubic-bezier(0.55, 0, 1, 0.45);
+  /* the grain tile, as a url(), set from `grain.ts` when the page mounts */
+  --wr-grain: none;
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  padding: max(var(--wr-pad), env(safe-area-inset-top, 0px)) max(var(--wr-pad), env(safe-area-inset-right, 0px))
+    max(var(--wr-pad), env(safe-area-inset-bottom, 0px)) max(var(--wr-pad), env(safe-area-inset-left, 0px));
+  container-type: size;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: var(--ds-stage-bg);
+  color: var(--ds-on-field);
+  font-family: var(--ds-font-ui);
+  overflow: hidden;
+}
+/* the column: progress, the card, the step row; exactly as wide as the card */
+.wr-frame {
+  position: relative;
+  flex: none;
+  width: var(--wr-w);
+  height: calc(var(--wr-h) + var(--wr-chrome));
+  display: flex;
+  flex-direction: column;
+  gap: var(--wr-gap);
+}
+
+/* ---- the stage chrome: progress, close, steps ---- */
+.wr-top {
+  flex: none;
+  height: var(--wr-row);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  transition: opacity var(--ds-dur-fade) var(--ds-ease);
+}
+/* a held press pauses the page; the chrome steps back so the card is all there is */
+.wr-frame.held .wr-top,
+.wr-frame.held .wr-nav {
+  opacity: 0.2;
+}
+.wr-progress {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: var(--ds-s-1);
+}
+/* a segment is a 24px-tall button with a 4px bar drawn in its middle, so the target is not 4px */
+.wr-seg {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ds-round-sm);
+  background: none;
+  cursor: pointer;
+}
+.wr-seg::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  height: 4px;
+  background: color-mix(in srgb, var(--ds-on-field) 24%, var(--ds-stage-bg));
+}
+.wr-seg.done::before {
+  background: var(--ds-on-field);
+}
+/* the current segment is a plain step marker when nothing times it (the summary, reduced motion) */
+.wr-seg.on.still::before {
+  background: var(--ds-on-field-accent);
+}
+.wr-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  height: 4px;
+  background: var(--ds-on-field-accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+.wr-seg:focus-visible {
+  outline: 2px solid var(--ds-on-field-accent);
+  outline-offset: 2px;
+}
+.wr-seg.idle {
+  cursor: default;
+}
+
+/* a button on the dark stage: an outline on the stage, the on-field accent for the primary */
+.wr-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--wr-row);
+  padding: 0 var(--ds-s-4);
+  border: 1px solid color-mix(in srgb, var(--ds-on-field) 36%, var(--ds-stage-bg));
+  border-radius: var(--ds-round-sm);
+  background: transparent;
+  color: var(--ds-on-field);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-control);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform var(--ds-dur-press) var(--ds-ease),
+    background var(--ds-dur-fade),
+    border-color var(--ds-dur-fade);
+}
+@media (hover: hover) {
+  .wr-btn:where(:not(:disabled)):hover {
+    background: color-mix(in srgb, var(--ds-on-field) 10%, var(--ds-stage-bg));
+    border-color: var(--ds-on-field-dim);
+  }
+  .wr-btn.primary:where(:not(:disabled)):hover {
+    background: color-mix(in srgb, var(--ds-on-field-accent) 86%, var(--ds-on-field));
+  }
+}
+.wr-btn:where(:not(:disabled)):active {
+  transform: translateY(1px);
+}
+.wr-btn:focus-visible {
+  outline: 2px solid var(--ds-on-field-accent);
+  outline-offset: 2px;
+}
+.wr-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.wr-btn.busy {
+  cursor: progress;
+}
+.wr-btn.primary {
+  border-color: transparent;
+  background: var(--ds-on-field-accent);
+  color: var(--ds-on-field-accent-ink);
+}
+.wr-btn.ghost {
+  border-color: transparent;
+}
+.wr-close,
+.wr-sound {
+  width: var(--wr-row);
+  padding: 0;
+}
+/* off: the glyph steps back, so on and off read apart without a second shape to learn */
+.wr-sound[aria-pressed='false'] {
+  color: var(--ds-on-field-dim);
+}
+.wr-step {
+  width: 56px;
+  padding: 0;
+  font-size: var(--ds-t-lg);
+}
+
+.wr-nav {
+  position: relative;
+  flex: none;
+  height: var(--wr-row);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-s-2);
+  transition: opacity var(--ds-dur-fade) var(--ds-ease);
+}
+.wr-count {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+  letter-spacing: var(--ds-track-caps);
+  color: var(--ds-on-field-dim);
+}
+/* the summary's actions take the middle and the right of the step row */
+.wr-actions {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ds-s-2);
+}
+/* over the card's foot, so a failure does not push the row */
+.wr-fail {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--ds-s-2));
+  margin: 0;
+  padding: var(--ds-s-1) var(--ds-s-2);
+  border-radius: var(--ds-round-sm);
+  background: var(--ds-stage-bg);
+  color: var(--ds-on-field);
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+}
+
+/* ---- the card slot: the 9:16 container every poster is drawn in ---- */
+.wr-card-slot {
+  position: relative;
+  flex: none;
+  width: var(--wr-w);
+  height: var(--wr-h);
+  container-type: size;
+  overflow: hidden;
+  border-radius: var(--ds-round-sm);
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.wr-card-slot:focus {
+  outline: none;
+}
+/* ---- a card: a poster that fills the slot ---- */
+/* a palette: a card, and the world's fields and shapes drawn in a card's colours (`.wr-pal`) */
+.wr-card,
+.wr-pal {
+  --wr-fill: var(--ds-wr-pitch);
+  --wr-ink: var(--ds-wr-pitch-ink);
+  --wr-hi: var(--wr-ink);
+  --wr-blob: color-mix(in srgb, var(--wr-hi) 20%, transparent);
+}
+.wr-card {
+  --wr-dim: color-mix(in srgb, var(--wr-ink) 80%, var(--wr-fill));
+  --wr-mid: color-mix(in srgb, var(--wr-ink) 50%, var(--wr-fill));
+  --wr-faint: color-mix(in srgb, var(--wr-ink) 18%, var(--wr-fill));
+  /* the card's unit and its type steps, all from its own width */
+  --u: calc(100cqw / 36);
+  --wr-px: calc(var(--u) * 3);
+  --wr-meas: calc(var(--u) * 30);
+  --wr-fs-xs: max(11px, calc(var(--u) * 1.2));
+  --wr-fs-sm: max(12px, calc(var(--u) * 1.4));
+  --wr-fs-md: max(13px, calc(var(--u) * 1.6));
+  --wr-fs-lg: max(15px, calc(var(--u) * 1.9));
+  --wr-g: calc(var(--u) * 1.4);
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wr-g);
+  padding: var(--wr-px);
+  box-sizing: border-box;
+  background: var(--wr-fill);
+  color: var(--wr-ink);
+  overflow: hidden;
+  z-index: 1;
+}
+/* the card arriving sits over the one leaving */
+.wr-card.over {
+  z-index: 3;
+}
+/* the next card, built and laid out ahead of time, hidden until it goes on stage */
+.wr-card.pre {
+  z-index: 0;
+  visibility: hidden;
+}
+
+/* ---- THE WORLD: one layer under every card, never rebuilt. `stage.ts` lays each card's colour field
+   over the last (`.wr-bg`, a soft `.wr-sweep` leading it) and moves the shapes (`.wr-blob`, placed by
+   `transform`) to the next card's places; their colour is a `.wr-tint` per palette, cross-faded ---- */
+.wr-world {
+  --u: calc(100cqw / 36);
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wr-fills,
+.wr-bg,
+.wr-drift,
+.wr-tint,
+.wr-grain {
+  position: absolute;
+  inset: 0;
+}
+.wr-bg {
+  background: var(--wr-fill);
+}
+/* the next colour arriving as one soft shape; at full size its solid core covers the card */
+.wr-sweep {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 200cqh;
+  height: 200cqh;
+  margin: -100cqh 0 0 -100cqh;
+  background: radial-gradient(closest-side, var(--wr-fill) 56%, transparent);
+}
+.wr-blob {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--u) * 40);
+  aspect-ratio: 1;
+}
+.wr-drift {
+  --wr-dx: 1;
+  --wr-dy: -1;
+}
+.wr-blob:nth-of-type(2n) .wr-drift {
+  --wr-dx: -1;
+  --wr-dy: 1;
+}
+.wr-tint {
+  background: radial-gradient(closest-side, var(--wr-blob), transparent);
+}
+.wr-grain {
+  background-image: var(--wr-grain);
+  background-size: 128px;
+}
+/* a card on the stage is its content alone: the world draws its field */
+.wr-card.wr-layer {
+  background: none;
+}
+
+/* ---- depth: soft shapes and the grain, under everything on the card ---- */
+.wr-depth {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wr-depth > i {
+  position: absolute;
+  left: calc(var(--wr-bx) * 1%);
+  top: calc(var(--wr-by) * 1%);
+  width: calc(var(--wr-bs) * var(--u));
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, var(--wr-blob), transparent);
+  transform: translate(-50%, -50%);
+}
+.wr-depth > b {
+  position: absolute;
+  inset: 0;
+  background-image: var(--wr-grain);
+  background-size: 128px;
+}
+/* on a light field the shapes are a shade of the ink instead */
+.wr-card-time,
+.wr-card-standing,
+.wr-card-game {
+  --wr-blob: color-mix(in srgb, var(--wr-ink) 9%, transparent);
+}
+/* the dark posters are within ~1.1:1 of the stage, so an edge says where the card is (on the
+   world's field, which is the poster's colour) */
+.wr-bg.wr-card-best,
+.wr-bg.wr-card-badges,
+.wr-bg.wr-card-community,
+.wr-bg.wr-card-rhythm,
+.wr-bg.wr-card-title,
+.wr-bg.wr-card-summary,
+.wr-message,
+.wr-skeleton {
+  outline: 1px solid color-mix(in srgb, var(--ds-on-field-dim) 40%, var(--ds-stage-bg));
+  outline-offset: -1px;
+}
+
+/* the fields */
+.wr-card-time {
+  --wr-fill: var(--ds-wr-field);
+  --wr-ink: var(--ds-wr-field-ink);
+}
+.wr-card-best {
+  --wr-fill: var(--ds-wr-night);
+  --wr-ink: var(--ds-wr-night-ink);
+  --wr-hi: var(--ds-gold);
+}
+.wr-card-ranked {
+  --wr-fill: var(--ds-wr-blue);
+  --wr-ink: var(--ds-wr-blue-ink);
+}
+.wr-card-rhythm {
+  --wr-fill: var(--ds-wr-indigo);
+  --wr-ink: var(--ds-wr-indigo-ink);
+  --wr-bar: var(--ds-wr-indigo-bar);
+  --wr-peak: var(--ds-wr-indigo-peak);
+}
+.wr-card-badges {
+  --wr-fill: var(--ds-wr-charcoal);
+  --wr-ink: var(--ds-wr-charcoal-ink);
+}
+.wr-card-standing {
+  --wr-fill: var(--ds-wr-bright);
+  --wr-ink: var(--ds-wr-bright-ink);
+}
+.wr-card-community {
+  --wr-fill: var(--ds-wr-black);
+  --wr-ink: var(--ds-wr-black-ink);
+}
+.wr-card-title,
+.wr-card-summary,
+.wr-message,
+.wr-skeleton {
+  --wr-hi: var(--ds-wr-pitch-hi);
+}
+/* a game's own field: the game card, the community bands, the summary strip */
+.wr-on-decode {
+  --wr-gf: var(--ds-wr-decode);
+  --wr-gi: var(--ds-wr-decode-ink);
+}
+.wr-on-chain {
+  --wr-gf: var(--ds-wr-chain);
+  --wr-gi: var(--ds-wr-chain-ink);
+}
+.wr-on-biobuzz {
+  --wr-gf: var(--ds-wr-biobuzz);
+  --wr-gi: var(--ds-wr-biobuzz-ink);
+}
+.wr-card-game {
+  --wr-fill: var(--wr-gf);
+  --wr-ink: var(--wr-gi);
+}
+/* a game's chart colour, on the time card's ink slab */
+.wr-g-decode {
+  --wr-c: var(--ds-viz-1);
+}
+.wr-g-chain {
+  --wr-c: var(--ds-viz-2);
+}
+.wr-g-biobuzz {
+  --wr-c: var(--ds-viz-3);
+}
+
+/* the field mat (`fieldMat.ts`): the FTC soft tiles, drawn on a canvas behind the title and the
+   summary as darkening only, so it takes the card's colour */
+.wr-mat {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
+/* a card's lead-in (`leads.ts`): alone and large on the new colour, then up into the label, where
+   the label takes over (`stage.ts`). At rest it is not there: only its animation shows it */
+.wr-lead {
+  position: absolute;
+  left: var(--wr-px);
+  right: var(--wr-px);
+  top: 38%;
+  z-index: 2;
+  margin: 0;
+  font-size: calc(var(--u) * 5.6);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+  text-wrap: balance;
+  color: var(--wr-ink);
+  opacity: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+/* the title's band of game words, two faint rows on a slant behind the year */
+.wr-wordband {
+  position: absolute;
+  left: -30%;
+  right: -30%;
+  top: 40%;
+  z-index: -1;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 0.8);
+  transform: rotate(-14deg);
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 3.2);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  color: var(--wr-ink);
+  opacity: 0.1;
+  pointer-events: none;
+}
+.wr-wordband > span {
+  display: block;
+}
+.wr-wordband > span + span {
+  translate: -12% 0;
+}
+
+/* ---- type ---- */
+.wr-eyebrow {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: var(--ds-lh-tight);
+  text-transform: uppercase;
+  color: var(--wr-ink);
+}
+.wr-idx {
+  color: var(--wr-dim);
+}
+.wr-sep {
+  white-space: pre;
+}
+.wr-hero {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: min(var(--wr-cap, calc(var(--u) * 18)), calc(var(--wr-meas) / (var(--wr-n) * 0.6)));
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--wr-hi);
+}
+.wr-hero > .ds-num {
+  display: inline-block;
+  vertical-align: top;
+}
+/* a figure that counts up: each number holds the width of its final value (`-res`, hidden) and the
+   counting copy sits right-aligned over it, so nothing beside it moves while it counts */
+.wr-cnt {
+  white-space: nowrap;
+}
+.wr-tok {
+  position: relative;
+  display: inline-block;
+}
+.wr-tok-res {
+  visibility: hidden;
+}
+.wr-tok-live {
+  position: absolute;
+  top: 0;
+  right: 0;
+  white-space: pre;
+}
+/* a time stacks, `41h` over `12m`, so each line is a two- or three-digit figure set huge */
+.wr-hero.stack {
+  --wr-cap: calc(var(--u) * 12);
+}
+.wr-hero.stack.one {
+  --wr-cap: calc(var(--u) * 22);
+}
+.wr-hero.stack .wr-hl {
+  display: flex;
+  align-items: flex-end;
+}
+/* `h`, `m`: the units of a time, set small beside its digits */
+.wr-u {
+  margin: 0 0.24em 0.12em 0.08em;
+  font-family: var(--ds-font-ui);
+  font-size: 0.4em;
+  font-weight: 700;
+  letter-spacing: normal;
+  line-height: var(--ds-lh-tight);
+  color: var(--wr-dim);
+}
+/* the unit of a count (`active days`, `games`) on its own line under the figure */
+.wr-hero-unit {
+  display: block;
+  margin-top: var(--wr-g);
+  font-family: var(--ds-font-ui);
+  font-size: var(--wr-fs-lg);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+  color: var(--wr-dim);
+}
+/* a word set as the hero (the game's name): it wraps, and it is the poster */
+.wr-hero.word {
+  --wr-cap: calc(var(--u) * 12);
+  font-family: var(--ds-font-ui);
+  font-size: min(var(--wr-cap), calc(var(--wr-meas) / (var(--wr-n) * 0.74)));
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wr-hero.word.wr-handle {
+  --wr-cap: calc(var(--u) * 7);
+  font-family: var(--ds-font-mono);
+  font-size: min(var(--wr-cap), calc(var(--wr-meas) / (var(--wr-n) * 0.66)));
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.wr-line {
+  margin: 0;
+  font-size: var(--wr-fs-lg);
+  font-weight: 600;
+  line-height: var(--ds-lh-heading);
+  color: var(--wr-dim);
+}
+
+/* ---- the figure: anchored to the poster's foot; `grow` takes the spare height ---- */
+.wr-fig {
+  margin-top: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wr-g);
+}
+.wr-fig.grow {
+  flex: 1 1 auto;
+  margin-top: 0;
+}
+.wr-fig-label {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: var(--ds-lh-tight);
+  text-transform: uppercase;
+  color: var(--wr-dim);
+}
+
+/* ---- label / value rows ---- */
+.wr-values {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.wr-values > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--ds-s-3);
+  padding-top: var(--ds-s-2);
+  border-top: 1px solid var(--wr-faint);
+}
+.wr-values dt {
+  flex: none;
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--wr-dim);
+}
+.wr-values dd {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--wr-fs-md);
+  font-weight: 700;
+  text-align: right;
+  /* wraps rather than cutting a name off: the upset row names up to two opponents */
+  overflow-wrap: anywhere;
+}
+
+/* ---- the time card: one thick bar split by game, on a slab of ink ---- */
+.wr-split {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wr-g);
+}
+.wr-split-bar {
+  display: flex;
+  height: calc(var(--u) * 5);
+  padding: var(--ds-s-1);
+  box-sizing: border-box;
+  background: var(--wr-ink);
+}
+.wr-split-grow {
+  flex: 1 1 auto;
+  display: flex;
+  gap: var(--ds-s-1);
+}
+.wr-split-seg {
+  flex: var(--wr-v) 0 0;
+  min-width: 4px;
+  background: var(--wr-c);
+  transform-origin: left center;
+}
+.wr-legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.wr-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  padding: var(--ds-s-2) 0;
+  border-top: 1px solid var(--wr-faint);
+  font-size: var(--wr-fs-md);
+  font-weight: 700;
+}
+.wr-swatch {
+  flex: none;
+  width: var(--wr-fs-md);
+  height: var(--wr-fs-md);
+  box-sizing: border-box;
+  border: 2px solid var(--wr-ink);
+  background: var(--wr-c);
+}
+.wr-legend-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wr-legend-val {
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-md);
+}
+
+/* ---- the game card: rings of the game's colour grow from the corner; the drivetrain chip in reverse ---- */
+.wr-rings {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  transform-origin: 85% 90%;
+}
+.wr-rings > i {
+  position: absolute;
+  right: calc(var(--u) * -24);
+  bottom: calc(var(--u) * -24);
+  border-radius: var(--ds-round-full);
+  background: color-mix(in srgb, var(--wr-ink) 7%, transparent);
+}
+.wr-rings > i:nth-child(1) {
+  width: calc(var(--u) * 84);
+  height: calc(var(--u) * 84);
+}
+.wr-rings > i:nth-child(2) {
+  width: calc(var(--u) * 60);
+  height: calc(var(--u) * 60);
+  right: calc(var(--u) * -12);
+  bottom: calc(var(--u) * -12);
+}
+.wr-rings > i:nth-child(3) {
+  width: calc(var(--u) * 36);
+  height: calc(var(--u) * 36);
+  right: 0;
+  bottom: 0;
+}
+.wr-chip {
+  align-self: flex-start;
+  margin: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--ds-s-2);
+  padding: var(--ds-s-2) var(--ds-s-3);
+  background: var(--wr-ink);
+  color: var(--wr-fill);
+  font-size: var(--wr-fs-md);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+}
+.wr-chip-k {
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-xs);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* ---- labelled horizontal bars in ink ---- */
+.wr-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wr-g);
+}
+.wr-rows li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: var(--ds-s-1) var(--ds-s-3);
+}
+.wr-row-label {
+  min-width: 0;
+  font-size: var(--wr-fs-sm);
+  font-weight: 600;
+  color: var(--wr-dim);
+}
+.wr-rows .on .wr-row-label {
+  font-weight: 800;
+  color: var(--wr-ink);
+}
+.wr-row-val {
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-md);
+  font-weight: 700;
+}
+.wr-row-track {
+  grid-column: 1 / -1;
+  height: calc(var(--u) * 1.2);
+  background: var(--wr-faint);
+}
+.wr-row-fill {
+  display: block;
+  width: calc(var(--wr-v) * 100%);
+  height: 100%;
+  background: var(--wr-mid);
+  transform-origin: left center;
+}
+.wr-rows .on .wr-row-fill {
+  background: var(--wr-ink);
+}
+
+/* ---- the best run ---- */
+.wr-place {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-lg);
+  font-weight: 600;
+  line-height: var(--ds-lh-tight);
+  color: var(--wr-dim);
+}
+.wr-place-no {
+  font-size: calc(var(--u) * 3.4);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--wr-ink);
+}
+/* first and best, rising side by side from one baseline; the room over the bars is their values' */
+.wr-rise {
+  --wr-room: calc(var(--u) * 4.4);
+  flex: 1 1 auto;
+  min-height: calc(var(--u) * 10);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-4);
+}
+.wr-rise-col {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.wr-rise-plot {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-bottom: 2px solid var(--wr-ink);
+}
+.wr-rise-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--wr-v) * (100% - var(--wr-room)));
+  background: var(--wr-mid);
+  transform-origin: center bottom;
+}
+.wr-rise-col.on .wr-rise-bar {
+  background: var(--wr-hi);
+}
+.wr-rise-val {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--wr-v) * (100% - var(--wr-room)) + var(--ds-s-2));
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 3.4);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: -0.04em;
+  color: var(--wr-dim);
+}
+.wr-rise-col.on .wr-rise-val {
+  color: var(--wr-hi);
+}
+.wr-rise-label {
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: var(--ds-lh-tight);
+  text-transform: uppercase;
+  color: var(--wr-dim);
+}
+
+/* ---- the rating line: a thick ink line over a solid area ---- */
+.wr-spark {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+  padding-top: calc(var(--u) * 3);
+}
+.wr-spark-plot {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: calc(var(--u) * 8);
+}
+.wr-spark-plot svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.wr-spark-area {
+  fill: var(--wr-faint);
+}
+.wr-spark-line {
+  /* one dash the length of the line (`pathLength` 1): at rest the whole line; the entrance draws it */
+  stroke-dasharray: 1;
+  fill: none;
+  stroke: var(--wr-ink);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.wr-spark-dot {
+  position: absolute;
+  width: calc(var(--u) * 1.6);
+  height: calc(var(--u) * 1.6);
+  box-sizing: border-box;
+  border: 4px solid var(--wr-fill);
+  border-radius: var(--ds-round-full);
+  background: var(--wr-ink);
+  left: calc(var(--wr-x) * 100%);
+  top: calc(var(--wr-y) * 100%);
+  transform: translate(-50%, -50%);
+}
+.wr-spark-peak {
+  position: absolute;
+  left: clamp(24px, calc(var(--wr-x) * 100%), calc(100% - 24px));
+  top: calc(var(--wr-y) * 100%);
+  transform: translate(-50%, calc(-100% - 12px));
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 2.2);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+}
+.wr-spark-ends {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-sm);
+  font-weight: 600;
+  color: var(--wr-dim);
+}
+
+/* ---- the people card: red over blue, or one of them whole ---- */
+.wr-card-people {
+  padding: 0;
+  gap: 0;
+  --wr-fill: var(--ds-wr-red);
+  --wr-ink: var(--ds-wr-red-ink);
+}
+.wr-card-people.wr-only-partner {
+  --wr-fill: var(--ds-wr-blue);
+  --wr-ink: var(--ds-wr-blue-ink);
+}
+.wr-half {
+  --wr-dim: color-mix(in srgb, var(--wr-ink) 80%, var(--wr-fill));
+  --wr-mid: color-mix(in srgb, var(--wr-ink) 50%, var(--wr-fill));
+  --wr-faint: color-mix(in srgb, var(--wr-ink) 18%, var(--wr-fill));
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wr-g);
+  padding: var(--wr-px);
+  color: var(--wr-ink);
+}
+.wr-half-red {
+  --wr-fill: var(--ds-wr-red);
+  --wr-ink: var(--ds-wr-red-ink);
+  --wr-hi: var(--wr-ink);
+}
+.wr-half-blue {
+  --wr-fill: var(--ds-wr-blue);
+  --wr-ink: var(--ds-wr-blue-ink);
+  --wr-hi: var(--wr-ink);
+}
+/* the first half is drawn on the world's own field (the card's colour); a second is a band of its
+   own colour over it */
+.wr-half + .wr-half {
+  background: var(--wr-fill);
+}
+/* rival over partner: the seam between them is a slant, so the two read as bands that met */
+.wr-split-people {
+  --wr-cut: calc(var(--u) * 3);
+}
+.wr-split-people .wr-half-red {
+  padding-bottom: calc(var(--wr-px) + var(--wr-cut));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--wr-cut)), 0 100%);
+}
+.wr-split-people .wr-half-blue {
+  margin-top: calc(-1 * var(--wr-cut));
+  padding-top: calc(var(--wr-px) + var(--wr-cut));
+  clip-path: polygon(0 var(--wr-cut), 100% 0, 100% 100%, 0 100%);
+}
+.wr-h2h {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.wr-h2h-bar {
+  display: flex;
+  gap: var(--ds-s-1);
+  height: calc(var(--u) * 2.2);
+  transform-origin: left center;
+}
+.wr-h2h-w {
+  flex: var(--wr-v) 0 0;
+  background: var(--wr-ink);
+}
+.wr-h2h-l {
+  flex: var(--wr-v) 0 0;
+  background: var(--wr-faint);
+}
+.wr-h2h-ends {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.wr-together {
+  margin: auto 0 0;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ds-s-3);
+}
+.wr-together-n {
+  flex: none;
+  white-space: nowrap;
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 9);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: -0.04em;
+}
+.wr-together-k {
+  min-width: 0;
+  margin-bottom: 0.4em;
+  font-size: var(--wr-fs-lg);
+  font-weight: 700;
+  color: var(--wr-dim);
+}
+
+/* ---- the rhythm card: months as tall bars, the busiest in the peak colour; hours as a strip ---- */
+.wr-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--ds-s-1);
+}
+.wr-cols.months {
+  flex: 1 1 auto;
+  min-height: calc(var(--u) * 8);
+}
+.wr-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-1);
+}
+/* the room over the tallest bar is where its value is printed */
+.wr-col-plot {
+  --wr-room: calc(var(--u) * 2.6);
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-bottom: 1px solid var(--wr-faint);
+}
+.wr-cols.hours .wr-col-plot {
+  --wr-room: 0px;
+  flex: none;
+  height: calc(var(--u) * 5);
+}
+.wr-col-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--wr-v) * (100% - var(--wr-room)));
+  background: var(--wr-bar);
+  transform-origin: center bottom;
+}
+.wr-col.on .wr-col-bar {
+  background: var(--wr-peak);
+}
+.wr-col-val {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--wr-v) * (100% - var(--wr-room)) + var(--ds-s-1));
+  transform: translateX(-50%);
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-sm);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  white-space: nowrap;
+  color: var(--wr-peak);
+}
+.wr-cols.hours .wr-col-val {
+  display: none;
+}
+.wr-col-label {
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-xs);
+  font-weight: 600;
+  line-height: var(--ds-lh-tight);
+  text-align: center;
+  white-space: nowrap;
+  color: var(--wr-dim);
+}
+
+/* ---- badges, drawn large ---- */
+.wr-badges {
+  --wr-badge: calc(var(--u) * 11);
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: center;
+  gap: var(--ds-s-5) var(--ds-s-4);
+}
+.wr-badges.one {
+  --wr-badge: calc(var(--u) * 17);
+  grid-template-columns: 1fr;
+}
+.wr-badges.many {
+  --wr-badge: calc(var(--u) * 7);
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.wr-badges li {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ds-s-3);
+  text-align: center;
+}
+.wr-badges .badge-mark {
+  margin-left: 0;
+  font-size: var(--wr-fs-lg);
+}
+.wr-badges .badge-mark .badge-glyph {
+  width: var(--wr-badge);
+  height: var(--wr-badge);
+}
+.wr-badge-name {
+  font-size: var(--wr-fs-md);
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+}
+
+/* ---- the standing card: `Top` over the percentage, a hundred drivers as dots ---- */
+.wr-tophero {
+  --wr-cap: calc(var(--u) * 17);
+  display: flex;
+  flex-direction: column;
+}
+.wr-tophero-pre {
+  font-family: var(--ds-font-ui);
+  font-size: calc(var(--u) * 5);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.wr-tophero-n {
+  display: block;
+  transform-origin: left center;
+}
+.wr-dots {
+  width: min(100%, calc(var(--u) * 30), 38cqh);
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: calc(var(--u) * 0.5);
+}
+.wr-dots > span {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: var(--ds-round-full);
+  background: var(--wr-faint);
+}
+.wr-dots i {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--ds-round-full);
+  background: var(--wr-ink);
+}
+/* this player's dot: ringed, and the last to fill */
+.wr-dots > .me {
+  outline: 2px solid var(--wr-ink);
+  outline-offset: 2px;
+}
+
+/* ---- the community card: DSIM's numbers, the three games as bands off the poster's foot ---- */
+.wr-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-4);
+}
+.wr-stats > div {
+  min-width: 0;
+  padding-top: var(--ds-s-2);
+  border-top: 2px solid var(--wr-ink);
+}
+.wr-stats dt {
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--wr-dim);
+}
+.wr-stats dd {
+  margin: var(--ds-s-2) 0 0;
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 5);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: -0.04em;
+}
+/* the bands take what is left under the figures, edge to edge, to the poster's foot */
+.wr-bands {
+  flex: 1 1 auto;
+  min-height: calc(var(--u) * 10);
+  margin: 0 calc(-1 * var(--wr-px)) calc(-1 * var(--wr-px));
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.wr-band > span {
+  display: inline-block;
+}
+.wr-band {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--wr-px);
+  background: var(--wr-gf);
+  color: var(--wr-gi);
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* ---- the title card ---- */
+.wr-title {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: calc(var(--u) * 2);
+}
+.wr-mark {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.wr-logo {
+  display: inline-flex;
+}
+.wr-wordmark {
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  letter-spacing: var(--ds-track-tight);
+  line-height: var(--ds-lh-tight);
+}
+.wr-title-mid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--wr-g);
+}
+/* the year, as two lines (`20` over `26`) so it can be this large and still sit inside the card */
+.wr-year {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 24);
+  font-weight: 700;
+  line-height: calc(var(--ds-lh-tight) * 0.86);
+  letter-spacing: -0.06em;
+  color: var(--wr-hi);
+}
+.wr-yl {
+  display: block;
+}
+.wr-who {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.wr-name {
+  margin: 0;
+  font-size: calc(var(--u) * 3.6);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+  overflow-wrap: anywhere;
+}
+.wr-user {
+  margin: 0;
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-md);
+  font-weight: 600;
+  color: var(--wr-dim);
+  overflow-wrap: anywhere;
+}
+
+/* ---- the summary: the share image, as a poster ---- */
+.wr-summary {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.wr-card-summary {
+  cursor: default;
+}
+.wr-summary-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-1);
+}
+.wr-year.sum {
+  font-size: calc(var(--u) * 12.6);
+  letter-spacing: -0.05em;
+}
+.wr-summary.roomy .wr-year.sum {
+  font-size: calc(var(--u) * 13.5);
+  letter-spacing: -0.06em;
+}
+.wr-summary-head .wr-name {
+  margin-top: var(--ds-s-2);
+  font-size: calc(var(--u) * 3);
+}
+.wr-grid {
+  margin: auto 0 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-2) var(--ds-s-4);
+}
+.wr-grid > div {
+  min-width: 0;
+  padding-top: var(--ds-s-2);
+  border-top: 2px solid var(--wr-ink);
+}
+.wr-grid dt {
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: var(--ds-lh-tight);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--wr-dim);
+}
+.wr-grid dd {
+  margin: var(--ds-s-1) 0 0;
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 2.4);
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+  overflow-wrap: anywhere;
+}
+.wr-summary-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.wr-strip {
+  display: flex;
+  height: calc(var(--u) * 1.2);
+}
+.wr-strip-seg {
+  flex: var(--wr-v) 0 0;
+  min-width: 4px;
+  background: var(--wr-gf);
+  transform-origin: left center;
+}
+.wr-url {
+  font-family: var(--ds-font-mono);
+  font-size: var(--wr-fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--wr-dim);
+}
+
+/* ---- signed out, unavailable, loading: the title's field ---- */
+.wr-message {
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-s-4);
+  text-align: center;
+}
+.wr-message-text {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+}
+.wr-skeleton {
+  gap: var(--ds-s-4);
+}
+.wr-skel {
+  display: block;
+  background: var(--wr-faint);
+}
+.wr-skel.eyebrow {
+  width: 36%;
+  height: 12px;
+}
+.wr-skel.hero {
+  width: 72%;
+  height: calc(var(--u) * 9);
+}
+.wr-skel.line {
+  width: 52%;
+  height: 16px;
+}
+
+/* ---- the cold open: the mark and the word rise on the dark stage; the title blooms out of the mark ---- */
+.wr-cold-top {
+  --u: calc(100cqw / 36);
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 2);
+  color: var(--ds-on-field);
+  pointer-events: none;
+}
+.wr-cold-mark {
+  position: relative;
+  width: calc(var(--u) * 13);
+  height: calc(var(--u) * 13);
+}
+.wr-cold-logo {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+.wr-cold-logo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 50%;
+}
+.wr-cold-line {
+  display: block;
+}
+.wr-cold-word {
+  font-size: calc(var(--u) * 7);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+}
+.wr-cold-year {
+  font-family: var(--ds-font-mono);
+  font-size: calc(var(--u) * 2.4);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: 0.3em;
+  color: var(--ds-on-field-dim);
+}
+
+/* ---- a small card (a 320px phone, a short window): the same poster with less of it ---- */
+@container (max-width: 340px) {
+  .wr-summary-head .wr-user {
+    display: none;
+  }
+  .wr-year.sum {
+    font-size: calc(var(--u) * 11.5);
+  }
+  .wr-summary.roomy .wr-year.sum {
+    font-size: calc(var(--u) * 12);
+  }
+  .wr-grid {
+    gap: var(--ds-s-2) var(--ds-s-3);
+  }
+  .wr-cols.months {
+    min-height: calc(var(--u) * 4);
+  }
+  .wr-summary .wr-wordmark {
+    display: none;
+  }
+  .wr-summary .wr-mark {
+    display: none;
+  }
+  .wr-title .wr-year {
+    font-size: calc(var(--u) * 20);
+  }
+  .wr-title .wr-name {
+    font-size: calc(var(--u) * 2.8);
+  }
+}
+
+/* ---- the short, wide window: the step row's arrows go beside the card, and the card gets the height ---- */
+@media (max-height: 640px) and (min-width: 720px) {
+  .wr-stage {
+    --wr-pad: var(--ds-s-2);
+    --wr-row: 32px;
+    --wr-gap: var(--ds-s-1);
+    --wr-chrome: calc(var(--wr-row) + var(--wr-gap));
+  }
+  .wr-nav {
+    position: absolute;
+    top: calc(var(--wr-row) + var(--wr-gap));
+    bottom: 0;
+    left: calc(-1 * (56px + var(--ds-s-3)));
+    right: calc(-1 * (56px + var(--ds-s-3)));
+    height: auto;
+    pointer-events: none;
+  }
+  .wr-nav > * {
+    pointer-events: auto;
+  }
+  .wr-count {
+    display: none;
+  }
+  /* the summary's buttons stand in a column where Next would be */
+  .wr-actions {
+    flex: none;
+    flex-direction: column;
+    align-self: center;
+    width: 168px;
+  }
+  .wr-actions .wr-btn {
+    width: 100%;
+  }
+  .wr-nav > .wr-step {
+    position: absolute;
+    top: 50%;
+    margin-top: calc(-0.5 * var(--wr-row));
+  }
+  .wr-nav > .wr-step:first-child {
+    left: 0;
+  }
+  .wr-nav > .wr-step:last-child {
+    right: 0;
+  }
+  .wr-nav > .wr-actions {
+    position: absolute;
+    top: 50%;
+    right: calc(-1 * (168px - 56px));
+    transform: translateY(-50%);
+  }
+}
+/* a phone: the chrome is tighter and the step row sits flush with the card */
+@media (max-width: 520px) {
+  .wr-stage {
+    --wr-pad: var(--ds-s-2);
+    --wr-gap: var(--ds-s-2);
+  }
+  .wr-card-slot {
+    border-radius: 0;
+  }
+  .wr-step {
+    width: 48px;
+  }
+  /* Download image, Share and Close beside Previous fit a 320px row */
+  .wr-actions {
+    gap: var(--ds-s-1);
+  }
+  .wr-actions .wr-btn {
+    padding: 0 var(--ds-s-2);
+  }
+}
+
+/* ---- A PHONE'S STORY (`story` in `Wrapped.tsx`): the card is the whole screen, the chrome lies on it.
+   `--wr-top` and `--wr-foot` are what the chrome covers, and a card's unit shrinks on a short phone so the
+   same poster fits between them (58u is a 9:16 card's height less its two paddings). ---- */
+.wr-stage.story {
+  --wr-row: 44px;
+  --wr-top: calc(env(safe-area-inset-top, 0px) + 24px + var(--wr-row) + var(--ds-s-2));
+  --wr-foot: calc(max(var(--ds-s-3), env(safe-area-inset-bottom, 0px)) + 48px + var(--ds-s-3));
+  padding: 0;
+}
+.story .wr-frame {
+  width: 100%;
+  height: 100%;
+  gap: 0;
+}
+.story .wr-card-slot {
+  width: 100%;
+  height: 100%;
+}
+.story .wr-card {
+  --u: min(calc(100cqw / 36), calc((100cqh - var(--wr-top) - var(--wr-foot)) / 58));
+  --wr-px: calc(100cqw / 12);
+  padding: var(--wr-top) var(--wr-px) var(--wr-foot);
+}
+.story .wr-bg {
+  outline: 0;
+}
+.story .wr-mat {
+  object-fit: cover;
+}
+.story .wr-card-people {
+  padding: 0;
+}
+.story .wr-half {
+  flex-basis: auto;
+}
+.story .wr-half:first-of-type {
+  padding-top: var(--wr-top);
+}
+.story .wr-half:last-of-type {
+  padding-bottom: var(--wr-foot);
+}
+.story .wr-dots {
+  width: min(100%, calc(var(--u) * 24));
+}
+.story .wr-year.sum {
+  font-size: calc(var(--u) * 11.5);
+}
+/* the summary's address: the shared picture carries it */
+.story .wr-url {
+  display: none;
+}
+.story .wr-bands {
+  margin-bottom: 0;
+}
+.wr-stage.story .wr-top,
+.wr-stage.story .wr-share {
+  --wr-chrome-ink: var(--wr-ink, var(--ds-on-field));
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  padding: 0 var(--ds-s-3);
+}
+.story .wr-top {
+  color: var(--wr-chrome-ink);
+  top: env(safe-area-inset-top, 0px);
+  height: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, var(--wr-row));
+  gap: 0;
+  pointer-events: none;
+}
+.story .wr-top > .wr-btn {
+  color: inherit;
+  pointer-events: auto;
+}
+.story .wr-progress {
+  grid-column: 1 / -1;
+}
+.story .wr-seg::before,
+.story .wr-fill {
+  height: 3px;
+  border-radius: var(--ds-round-full);
+}
+/* the chrome lies on the card, so it wears the card's own ink (`palette` on the row) */
+.story .wr-seg::before {
+  background: color-mix(in srgb, var(--wr-chrome-ink) 34%, transparent);
+}
+.story .wr-seg.done::before,
+.story .wr-seg.on.still::before,
+.story .wr-fill {
+  background: var(--wr-chrome-ink);
+}
+.wr-story-name {
+  align-self: center;
+  font-size: var(--ds-t-control);
+  font-weight: 700;
+}
+.wr-pause {
+  width: var(--wr-row);
+  padding: 0;
+}
+.story .wr-close {
+  grid-column: 4;
+  /* the glyph, not its 44px target, stands 12px from the edge */
+  transform: translateX(var(--ds-s-3));
+}
+.wr-share {
+  bottom: max(var(--ds-s-3), env(safe-area-inset-bottom, 0px));
+  transition: opacity var(--ds-dur-fade) var(--ds-ease);
+}
+.wr-share .wr-btn {
+  width: 100%;
+  height: 48px;
+  background: var(--wr-ink);
+  color: var(--wr-fill);
+}
+.wr-share .wr-fail {
+  right: var(--ds-s-3);
+  color: var(--ds-on-field);
+}
+.story .wr-frame.held .wr-top,
+.wr-frame.held .wr-share {
+  opacity: 0;
+}
+.story .wr-gate {
+  bottom: var(--wr-foot);
+}
+
+/* ---- MOTION ----
+   The only CSS motion on the page. Every entrance and change is `stage.ts`; this is the world's
+   shapes drifting (each on its own long period, all from rest, so a restart never jumps) and the
+   summary's actions arriving. On the summary the drift is eased back to rest and switched off
+   (`.still`, `stillShapes`), so the poster on screen is the image it exports. */
+@media (prefers-reduced-motion: no-preference) {
+  .wr-drift {
+    animation: wr-drift calc(19s + var(--wr-i) * 5s) var(--wr-ease-io) infinite alternate;
+  }
+  .wr-world.still .wr-drift {
+    animation: none;
+  }
+  /* the summary's actions come with its build, after its lead-in (`buildAt('summary')` in motion.ts, 3.91 s) */
+  .wr-actions {
+    animation: wr-fade 800ms var(--wr-ease-io) 3960ms both;
+  }
+}
+@keyframes wr-drift {
+  to {
+    transform: translate(calc(var(--wr-dx) * var(--u) * 6), calc(var(--wr-dy) * var(--u) * 4)) scale(0.94);
+  }
+}
+/* where the browser will not play sound before a tap, the cold open waits on this line */
+.wr-gate {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--ds-s-7);
+  z-index: 6;
+  margin: 0;
+  text-align: center;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+  letter-spacing: var(--ds-track-caps);
+  text-transform: uppercase;
+  color: var(--ds-on-field-dim);
+  pointer-events: none;
+  animation: wr-fade 600ms var(--wr-ease-io) 300ms both;
+}
+@keyframes wr-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* REDUCED MOTION: every card is finished the moment it is drawn, and nothing loops. This rule is the
+   backstop: the animations above are not even declared under this query, and if one ever is, it
+   runs once, instantly, to its end state. */
+@media (prefers-reduced-motion: reduce) {
+  .wr-stage *,
+  .wr-stage *::before,
+  .wr-stage *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+}

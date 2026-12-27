@@ -1,4 +1,4 @@
-<!-- governs: src/ui/**, src/input/**, src/render/**, src/tutorial/**, src/settings.ts, src/theme.ts, src/audio.ts, src/penaltyFeed.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
+<!-- governs: src/ui/**, src/input/**, src/render/**, src/tutorial/**, src/settings.ts, src/theme.ts, src/winter.ts, src/audio.ts, src/penaltyFeed.ts, src/main.tsx, src/optionalChunks.ts, src/seo.ts, src/download.ts, src/contributors.ts, src/desktop.ts, src/perfStats.ts -->
 # UI — controls, settings, audio, HUD, and the copy rules
 
 Rebindable controls, assists, persisted settings, HUD product rules, and the UI COPY house rules — which were settled by a measured audit, so read them before writing any user-visible string. `docs/ui-standard.md` is the CSS half.
@@ -82,6 +82,80 @@ and then the code. **`uiaudit`** is what actually enforces both, as ratchets.
   pad press cancels. The screen
   used to let you REPLACE a slot and never ADD one, which with sixteen buttons and twelve pad
   actions meant every rebind cascaded into an UNBOUND somewhere else.
+- ⚠️ **A KEY HELD UNDER SHIFT IS ALSO THE KEY IT WAS PRINTED ON** (`keysOfStroke`, `keyboard.ts`).
+  Binds are the unshifted character and `e.key` is not: Shift is the default Intake, so a driver
+  holding it pressed `;` (Reverse) or `'` (the NECTAR bar) and the browser said `:` and `"`, which no
+  bind names, so neither did anything until Shift was let go. A keydown whose `key` is the US shifted
+  character of its `code` (`:` on `Semicolon`, `!` on `Digit1`, ...) is held and pressed as BOTH, so a
+  bind stored as `:` keeps working. `codeKey` keeps the LIST per physical key, and the release lets go
+  of all of it whichever way the keyup arrives (`:` after Shift went down over a held `;`, `;` after
+  Shift was let go first): nothing sticks. Any other layout is left as it comes, since there `code`
+  names a different character and a `;` would be a phantom.
+  ⚠️ **A NON-LATIN LAYOUT TYPES THE WRONG LETTER, SO EVERY LETTER BIND WAS DEAD** (merge audit,
+  2026-11-26). On a Russian, Greek, Hebrew, Arabic or Korean layout the W key reports `ц`, `ω`, ...
+  and binds are the US legend. `latinOf(key, code)` (`keyboard.ts`) gives the Latin letter or digit of
+  a `KeyX` / `DigitN` code when `key` is ONE non-ASCII character that is not Latin script; `keysOfStroke`
+  then returns the native key AND the Latin one, so a bind already stored as `ц` still works. **An ASCII
+  `key` and any Latin-script character is never rewritten** (Dvorak, AZERTY, Colemak, Turkish `ı`,
+  Czech `ě` on a digit key): the physical key is the wrong guide there, and rewriting would move binds
+  for players whose layout was already right. A rebind is stored through `canonicalKey(e.key, e.code)`,
+  so a bind made on a Russian layout is `w` on every layout. Release stays symmetric through `codeKey`,
+  whichever key the keyup arrives as.
+- ⚠️ **THE PAD THAT IS READ IS THE ONE BEING USED, NOT THE FIRST SLOT** (`activePad`,
+  `src/input/padSelect.ts`; player reports 2026-11-25: a pad that a gamepad tester page showed
+  working did nothing here). All seven readers took the first connected entry of
+  `navigator.getGamepads()`. A browser lists every device the OS calls a game controller (a virtual
+  joystick driver, a wheel or pedals, a throttle, some keyboards and tablets), and Chrome shows a page
+  all of them from the first press on any one, so with such a device in a lower slot the player's pad
+  was never read, in a match, in the menus or in the bind capture. One `PadPicker` for the page now:
+  the pad read is the one that last gave an INPUT EVENT (a button changing, an axis moving 0.5), and
+  events are changes, never levels, so a device resting with a button on or an axis at an end stop
+  gives none. It stays while it is listed; another pad takes over on an event of its own unless the
+  current one is busy (a button it was seen to press is still down, an axis of it is `PAD_WAKE_AXIS`
+  (0.5) or more from the value that axis had when the pad was FIRST SEEN (`Slot.rest`), or an event
+  inside 400 ms); a
+  current pad that drops out reads as NO pad for the 100 ms dropout grace, so `GamepadInput` holds
+  its last sample and does not fall onto the other device. With no event yet: a pad with a button
+  down when first seen, then the standard mapping, then the lowest slot. One pad connected behaves
+  as before. `listed()` swallows a throwing `getGamepads()` (a `SecurityError` in a cross-origin
+  embed whose host withholds the gamepad feature) and reads no pads, because it runs every frame
+  and an exception there stops the game loop. A busy pad is not safe for ever: a device latched
+  with a button down (a throttle's toggle) would lock the real pad out, so a pad that gives
+  3 events inside 1.5 s takes over from a current pad that has itself been silent for 1.5 s, and
+  that escape applies to a held stick as it does to a held button. ⚠️ **A HELD STICK IS BUSY** (merge
+  audit, 2026-11-26): a stick held out is a LEVEL and gives no event after 400 ms, so one twitch on a
+  second device took the pad over and the robot stopped mid-drive. The distance is taken from
+  `Slot.rest`, never from zero, so a throttle resting at -1 never counts as held. **Never call `navigator.getGamepads()` from a reader**; `npm test` pins the four files.
+  `PadNavLayer` drops its button history and re-reads the glyph family when the pad changes;
+  `scripts/padpick.cjs` (offscreen Electron, a generic device in slot 0 and an Xbox pad in slot 1)
+  holds that the layer follows the pad that is pressed.
+- **STICK AXES** (`PadBindings.sticks`, `src/input/padAxes.ts`; same reports as the pad above).
+  `Gamepad.mapping === ''` is a pad the browser does not know (generic USB pads, PlayStation and
+  Switch pads in Firefox, most pads on Linux): its axes come in the device's own order, often the
+  right stick on 3 and 4 with a trigger on 2 that RESTS AT -1. Read on axes 0 to 3, that trigger was
+  the turn stick, so the robot spun for as long as the pad was connected, or never turned. Buttons
+  were always rebindable by index; the sticks were not. `sticks` is `{ axes: [lx, ly, rx, ry], flip }`,
+  and it is applied ONLY to a pad whose mapping is not `'standard'` (`sticksOf`), so a map on the
+  account cannot break the Xbox pad the same player uses elsewhere. The Driving card's **Stick axes**
+  row (`STANDARD` / `CUSTOM`, a `×` to reset) runs `StickCapture`: four pushes (left stick right and
+  down, right stick right and down), each taking the ONE axis that moved 0.6 from where it rested
+  when the capture began, which is why a trigger sitting at -1 is never a push. A diagonal push (a
+  second axis past 0.6 of the first) and an axis already taken are not taken, the next push is not
+  read until the taken axis is back near rest, and a push that reads negative sets that role's flip.
+  Four pushes in the standard order leave no map (`coerceStickMap` returns `undefined` for it, so a
+  blob that never used the field round-trips without the key). The capture reads the pad it STARTED
+  on (`padInSlot`), not whichever is active, because its resting values are taken once; it starts
+  from `nonStandardPad`, since it is begun with a mouse before the pad has given an event. A button
+  held for `PAD_HOLD_REMOVE_MS` or Esc cancels it, and a standard pad is told its sticks are already
+  in order. Read by `GamepadInput`, `PadNavLayer` (menus) and `useHandleGrab` (the importer's grab),
+  all through `sticksOf`; the last two get it through `PadNavPrefs.sticks`, mirrored by App.
+  A NEW OPTIONAL SIBLING FIELD, so an older client ignores it, and `settingsKeep` rule 6 carries it
+  from the stored row when a save with no caps omits it. `npm test` "pad sticks:" holds the coercer,
+  the reader, the capture, rule 6 and the prefs store; `scripts/padsticks.cjs` (offscreen Electron,
+  one non-standard pad with a trigger on axis 2) holds the screen, and `scripts/padpick.cjs` the
+  layer. ⚠️ **NOT COVERED:** a trigger a pad reports as an AXIS (not as a button) cannot be bound
+  to Shoot or Intake; a D-pad reported as a hat axis is not read as buttons; and one map serves
+  every non-standard pad on the account.
 - **GAMEPAD COMBOS** (`PadBindings.combos`, `src/input/padChords.ts`): two or three buttons
   held together fire one action (`RT + D-UP` for a lift), the way real drive-team code reads
   `gamepad.dpad_up && gamepad.right_trigger > 0.5`. Capture commits on the first RELEASE, so a
@@ -213,7 +287,11 @@ that season has none) — then the bind panels —
 - **TURN WITH TRIGGERS** (`PadBindings.turnWith`, owner 2026-10-10; Controls ▸ Driving ▸ gamepad
   "Turn with": the other stick, or Triggers). LT turns left and RT right, analog, through the
   stick deadzone and the turn curve (`GamepadInput.sample`); the other stick then turns nothing. A new
-  sibling field, so an older client ignores it and turns with the stick.
+  sibling field, so an older client ignores it and turns with the stick. ⚠️ **The Menu button's capture
+  refuses LT and RT while `turnWith` is `triggers`** (INPUT-05, merge audit 2026-11-26): they are held
+  all the time the robot turns, so a Menu bound there would open the menu mid-turn. The capture stays
+  ARMED and says so on the live line ("The triggers turn the robot, so Menu can’t be LT or RT. Press
+  another button.").
 - **DRIVE CURVE AND TURN CURVE ARE TWO SLIDERS** (owner 2026-10-11). `PadBindings.curve` shapes the
   drive stick (strafe and forward, radially) and the two tank sticks; `PadBindings.turnCurve` shapes
   turning, on the stick or the triggers. `turnCurve` is a new sibling field: an older client ignores
@@ -231,12 +309,15 @@ that season has none) — then the bind panels —
   request 2026-11-03: "hold down shift for flower intake instead of it toggling"). Ten actions
   have a Hold | Toggle choice on a "Hold or toggle" card after the mechanism cards: Intake, Shoot,
   Place NECTAR, Pass and Reverse intake (native Hold); Deploy ramp, NECTAR bar, Swap wheel set,
-  Flip front and Park mode (native Toggle). Single presses (Place POLLEN, Next flywheel speed,
-  Start…) have none. One mode per action, for keyboard and pad alike and the same in every
+  Flip front and Park mode (native Toggle). Single presses (Catalyst, Catapult throw, Place
+  POLLEN, Human player, Next flywheel speed, the view keys, Start…) have none: audited
+  against every `RobotCommand` bit, a press there acts once and is not a state to hold or latch. One mode per action, for keyboard and pad alike and the same in every
   season; touch is unchanged. A new sibling field that stores only non-native entries, so an
-  older client ignores it and a blob that never used it round-trips byte for byte. All Games
-  lists the active season's own rows; a season scope lists only its season-only ones, because
-  Intake's mode there would read as that season's alone. Reset of a season resets its own.
+  older client ignores it and a blob that never used it round-trips byte for byte. Every scope
+  lists every mode action its game uses (`modeColumns`): All games the shared ones and the
+  active season's own, a season its own and the shared ones, so Shoot has its Hold | Toggle
+  under DECODE too. The value is one per action wherever it is listed. Reset of a season resets
+  only the modes it owns; the shared ones stay.
   ⚠️ **IT IS ALL IN THE INPUT LAYER, NEVER THE SIM.** A held action on Toggle is a client latch
   (`ToggleLatch`) whose level the command carries. A SIM toggle on Hold (ramp, bar, wheel set)
   cannot be a level on the wire, because the sim flips on press edges (`debouncedPress`), so
@@ -253,10 +334,12 @@ that season has none) — then the bind panels —
   the on-screen pad keeps the hold wording.
 - **MATCH SETUP AND PRACTICE SETUP (`SoloSetup.tsx`) ARE NOT CONFIGURE SECTIONS**
   (owner, 2026-10-12). Solo practice used to open one setup screen with a sticky start bar; it now
-  STARTS straight away (behind `guardStart`). Since 2026-11-01 the two cards are Play's **Solo setup
-  popup** (the Solo group's Match setup button; App's `soloSetupOpen`, an `OverlayDialog page` with Done and
-  Start solo practice), not its right column (see THE MENU STAGE below); `/match-setup`, `/practice-setup`, `/solo-setup` and
-  `/configure/match` all land on `/modes`. `part` picks the card. Match setup: alliance, start position, the Zenith autonomous routine (its order, library then buttons then preview, is what keeps it reachable in the scrolling column: `docs/area/autos.md`, "The Autonomous panel").
+  STARTS straight away (behind `guardStart`). They live in Play's **Setup
+  popup** (the Solo group's Setup button and the bad-start dialog's Fix start position; App's `setupTab`,
+  an `OverlayDialog page` with Done and Start solo practice) as tabs, Match setup | Practice setup |
+  Autonomous (the last only where the game plays autos), one showing at a time, opening on Match setup;
+  not Play's right column (see THE MENU STAGE below); `/match-setup`, `/practice-setup`, `/solo-setup` and
+  `/configure/match` all land on `/modes`. Match setup: alliance and start position. Autonomous: the Zenith autos (`docs/area/autos.md`, "The Autonomous panel").
   Practice setup: Practice physics (only where the game offers 3D) and the three other robots —
   Partner / Opponent 1 / Opponent 2, each None · Dummy · AI (AI only where the game registers a
   `BotDriver`) with its own difficulty row, which is always rendered and DISABLED unless the seat is AI
@@ -429,9 +512,9 @@ Controls screen stands the layer down the same way while a rebind is armed
   tab does nothing at all. `scripts/importpad.cjs` stubs `navigator.getGamepads` in an
   OFFSCREEN Electron window, which keeps painting; copy it for a new screen.
 
-## THE MENU STAGE — Home and Play over the field (owner, 2026-10-18, after MoSim's home)
+## THE MENU STAGE — Home and Play over the field (owner, 2026-10-18, after another sim's home page)
 
-The owner asked for DSIM's front door to look like MoSim's, and answered every layout question; the
+The owner asked for DSIM's front door to look like that home page, and answered every layout question; the
 rulings below are theirs, not defaults.
 
 - **ONE stage behind both screens** (`src/ui/MenuStage.tsx`, mounted by `App` while `screen` is `home`
@@ -484,6 +567,18 @@ rulings below are theirs, not defaults.
   `RobotCard`s — the kept unsaved edit, the kept preset build, saved robots, imports. Picking the card
   that is ALREADY on opens the builder (an import's opens the importer). Header: **New robot, Edit,
   Import**. Every gate the old tiles had is kept.
+  ⚠️ **THE IMPORT BUTTON IS GATED LIKE EVERY OTHER WAY INTO THE IMPORTER** (merge audit, 2026-11-26).
+  `ModeSelect`'s `onImport` is optional and the button is drawn only when it is set; `App` passes it
+  only when `importerEnabled()` is true, at BOTH `<ModeSelect` call sites (the live page and the
+  `PlayRehearsal` copy, which must lay out the same). It was passed unconditionally and, where the
+  importer is closed, just navigated to the robot page, so every production player saw an Import button
+  for a feature that is not shipped. A new entry to the importer anywhere in `src/ui` takes the same
+  gate (`importerEnabled`, from `seasonVisibility`) or is not drawn. Smoke: "A1:".
+  ⚠️ **A DISABLED TILE SAYS WHY ON SCREEN.** A disabled button takes no focus, so a title is never met by
+  a keyboard or pad player. Any tile disabled for a reason the player can fix takes a `note`, not only a
+  `title`. EXCEPTION (owner, 2026-11-28: "an eyesore, players will know"): Solo record, Ranked and Duo
+  record are disabled for an active import and say NOTHING about it; Ranked's "Sign in to play ranked"
+  is also suppressed then, since signing in would not enable it. Smoke: "A2:".
 - ⚠️ **THE GARAGE RAIL: FROM 1000PX WIDE, IN A LANDSCAPE WINDOW, THE ROBOTS ARE A COLUMN ON THE LEFT**
   (owner, 2026-11-02, on an ultrawide: "the robot selectors are massive and the robot in the
   background is tiny"; picked from three layouts). Measured first: the camera's FOV is VERTICAL, so the
@@ -557,13 +652,13 @@ rulings below are theirs, not defaults.
 - ⚠️ **PLAY'S RIGHT COLUMN IS EVERY MODE, ONE CLICK AWAY** (owner, 2026-11-01: "VERY, VERY awkward to
   navigate the tiny panel on the play page. The current main's navigation is 1000% easier"). ONE card
   (`.ds-play-modes`), two labelled groups the way main's "Pick a mode" page lays them out: **Solo**
-  (Solo practice, Free drive, Solo record, a Match setup button; the one-line summary under them, "Red
+  (Solo practice, Free drive, Solo record, a Setup button; the one-line summary under them, "Red
   alliance · 2 other robots", is GONE: owner, 2026-11-02, "I dont know why this is here") and
   **Multiplayer** (Ranked, Duo record, New room, Browse rooms, Competitions, LAN), two
   tiles across (`.ds-play-tiles`; an odd count gives the first tile the whole row). It used to be
   Match setup and Practice setup scrolling in a 420px column with Solo and Multiplayer pinned under
   them, each REPLACING the column with its list and a Back: two clicks and a scroll to any mode, in a
-  column that showed a card and a half at 1366x768. The setup cards are the Solo setup popup (above).
+  column that showed a card and a half at 1366x768. The setup cards are the Setup popup (above).
   One card, not one per group: the second head and padding scrolled the column at a 1366x768 laptop's
   657px viewport.
 - **The camera frames what the page leaves free**: `insetsFor` reads `.ds-setup-view` (Play) and the
@@ -618,7 +713,7 @@ rulings below are theirs, not defaults.
 - ⚠️ **EVERY WINDOW SHAPE IS COMPOSED, NOT ONLY FITTED** (owner, 2026-11-01: "Aesthetics matter. Do the
   placements MAKE SENSE AND LOOK GOOD? For ALL dimensions, even ultrawide or super thin?"). Swept
   offscreen at 24 shapes (5120x1440 and 3440x1440 down to a 280px folding phone, landscape phones,
-  portrait tablets) over Home, Play, Solo setup, Configure, Controls, Records and DECODE's 2D stage
+  portrait tablets) over Home, Play, Setup, Configure, Controls, Records and DECODE's 2D stage
   (`scratch/aesthetic/` in the alpha-ux worktree has the sweep). What it changed:
   - **A 2560px BAND** (`--ds-wide-max`): past it the bar's items, Play, the shell's body, the footer
     and Home's column (`--home-inset`) keep to a centred band, and the 3D field frames inside it
@@ -720,8 +815,10 @@ rulings below are theirs, not defaults.
   (`display: none`, `visibility: hidden`): a 3D scene that drew and was then hidden came back blank.
 - **Every picker card carries its robot's picture**, presets included (owner: "I can't see the
   robot"). The 2D robot on Play is sized to the free area (`ResizeObserver`, 96..400px).
-- **A first visit (nothing stored) opens on BIOBUZZ**, web and activity alike; `defaultSettings()`
-  stays DECODE.
+- **BIOBUZZ is the default, Chain Reaction is last** (owner, 2026-12-25). `SEASONS` is the order every
+  picker lists; a list a player reads uses it (or `SEASON_ORDER`), never `GAME_IDS`, whose first entry
+  is the unknown-game fallback and stays DECODE. A first visit and Account's reset start on
+  `newPlayerSettings()`; `defaultSettings()` stays DECODE for the coercers.
 
 ## The first load and screen changes (2026-11-02)
 
@@ -742,6 +839,9 @@ worktree that did it; frame sheets in HANDOFF's 2026-11-02 section).
   appears once, whole. The menu, game
   links and footer are hidden in that look, not removed: they are still what a crawler and a no-JS
   client get, and the sponsor line is a contracted placement.
+  ⚠️ **It names system fonts only**: with the app's families in its list the words jumped 7px when their files
+  landed. And it waits for those two files (`main.tsx`, at most `FONT_HOLD_MS`, 3 s), so Home is never laid
+  out twice.
 - **A baked-closed build (the alpha) waits on the boot screen for its first access answer**
   (`main.tsx`, `GATE_WAIT_MS` 10 s), so a tester no longer sees "Alpha is closed · Checking your
   account…" on every cold load. An idle `dsim-alpha-primary` took 7.8 s to answer `/api/status`.
@@ -761,6 +861,11 @@ worktree that did it; frame sheets in HANDOFF's 2026-11-02 section).
   screen (faded out, hidden, off screen, or under the stage) for 3 s it finishes the shell's
   fades, removes a boot screen that never left and resets the scroll; 2 s later, still blank, it
   goes Home, once per page. Both log a warning (`[app]`, `[shell]`). Smoke: "blank page:".
+  **A physics engine that does not load is a card too** (`StartFailed`, `AppBoundary.tsx`): nothing
+  mounts until `initPhysics()` answers, so a rejection (a browser or mode that refuses WebAssembly) left
+  the boot screen up for good, with no message and nothing to press. `main.tsx` handles the rejection:
+  `bootFailed` mounts the card (named cause, one Reload button) and the boot screen fades off it like
+  off any first screen; a site closed in the meantime still gets the closed screen first. Smoke: "boot:".
 - ⚠️ **THE FIRST PLAY CLICK** (owner, same day: "Extreme lag when clicking play for the first time").
   Profiled: every card on Play carries a BIOBUZZ 3D picture, made on first sight, and with no builder
   turntable to borrow the batch made a scene of its own at the PLAYER's tier. On Ultra that scene built
@@ -827,7 +932,14 @@ clamping (`DSIM_SCROLL_PAD=0` turns it off). A full `npm run shiftaudit` include
 
 ## Configure — the sections, and the three rules that hold them together
 
-`src/ui/Configure.tsx` routes five keys at `/configure/<key>`. ⚠️ **ROBOT IS CONFIGURE'S FIRST SECTION** (owner, 2026-11-01: "The robot configure menu feels like it should be in configure"; it was a Play page without the sub-nav from 2026-10-13). It is in the sub-nav ("Build, save & import"), a bare `/configure` opens it, its trail is Configure's, and the importer's up is Configure. Home's Configure keycap reads "Robot, controls & settings". The builder also carries a way back in its hero, **Play with this robot** (`onPlay`), beside the bar's sections. **Save changes** updates the saved robot being edited (`editingSaved`, the slot last on, forgotten on another kind of pick), with **Save as new** beside it: Save used to add a copy every time, so with three saved an edit could not be saved at all. Leaving a match lands on **Play**, not Home (`exitGame`; a test drive and a competition match keep their own returns). Play still picks the robot (the strip) and opens the builder (Edit, New robot). **The ARRAY is the order on
+`src/ui/Configure.tsx` routes five keys at `/configure/<key>`. ⚠️ **ROBOT IS CONFIGURE'S FIRST SECTION** (owner, 2026-11-01: "The robot configure menu feels like it should be in configure"; it was a Play page without the sub-nav from 2026-10-13). It is in the sub-nav (hint "Build, save & import" where the importer is open, "Presets, build, intake" where it is closed: `hintOf`; the Network entry follows the same rule), a bare `/configure` opens it, its trail is Configure's, and the importer's up is Configure. Home's Configure keycap reads "Robot, controls & settings". The builder also carries a way back in its hero, **Play with this robot** (`onPlay`), beside the bar's sections. **Save changes** updates the saved robot being edited (`editingSaved`, the slot last on, forgotten on another kind of pick), with **Save as new** beside it: Save used to add a copy every time, so with three saved an edit could not be saved at all. Leaving a match lands on **Play**, not Home (`exitGame`; a test drive and a competition match keep their own returns). Play still picks the robot (the strip) and opens the builder (Edit, New robot). **Robot type** (Standard / Sandbox, `RobotKindRow`) is the first row of the
+Build panel; Sandbox adds rows to the blocks already there (`src/ui/SandboxRows.tsx`) and a Measured numbers
+block at the end, never a page of its own, and Standard and back restores what was set
+for that robot and no other (`src/ui/sandboxKept.ts`), every number Standard clamped included, less one the
+player changed in between. **A builder number is a `DialField`**: on a sandbox robot a typed field with its unit
+over a slider that runs in ratio and round numbers when its range is 10 to 1 or wider (`dialScale.ts`), on a
+standard robot the readout and even slider it always was. A new sandbox control
+goes in the block of the mechanism it belongs to, and a standard robot never shows it. **The ARRAY is the order on
 screen; the KEYS are shipped URLs** (`audio` is Audio and Visual), so reordering must never
 rename one. Order is task order — Robot, Controls, Audio and Visual, Graphics, Network:
 build it, learn to drive it, set up the session, the two output sections, then the connection.
@@ -901,7 +1013,7 @@ where the settings are stored, which nobody picks a section by, and went as clut
 - **THE IDLE WARM COVERS MORE THAN THE CHUNK (BIOBUZZ 3D, 2026-10-24).** `preloadRoomView` also
   starts the 3D physics solve (solo practice has no lobby to do it) and calls the game's
   `warmScene` (`warmBiobuzz3d`, same `./scene/renderScene` specifier as `scene`): the post /
-  surfaces / bay chunks its settings want, plus a low-priority fetch of the field glb (`/models`
+  surfaces / kit chunks its settings want, plus a low-priority fetch of the field glb (`/models`
   carries a day's `max-age` in `vercel.json`, so it fills the cache). The first draw's hitch now
   runs BEFORE it: `createBiobuzzScene` awaits `compileAsync` (capped 1 s) before resolving. Field glb / HDR module caches were NOT added (unmeasured).
 
@@ -993,7 +1105,11 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   match"): friend toasts (`FriendToasts inMatch`, top-left, information only — no Accept on an invite,
   no profile link, because either would leave the match). The ranked search is a bottom-RIGHT
   pinned card (`QueueBar`, owner 2026-10-24; it was bottom-left), with the friend toasts stacked above it;
-  closing Ranked while it searches parks the search there, it is not a page.
+  closing Ranked while it searches parks the search there, it is not a page. Find match closes it
+  itself on the server's first `queued` ack (a refusal stays in the popup; a challenge stays open). The popup SHRINKS INTO
+  the card (`queueShrink.ts`, owner: obvious that you are in the queue): a copy of the panel travels to
+  the bar's box over `--ds-dur-shrink` as the bar fades in. Only a bar mounting right after a popup
+  unmounted plays it; not the overlay chip, not a reload, not under `prefers-reduced-motion`.
 - Visible MENU/RESET buttons on the game screen (don't rely on Esc/R knowledge); "MATCH
   BEGINS IN" text lead-in before the 3-2-1 digits.
 - END GAME at 20 s left (`ENDGAME_START` / `CHAIN_ENDGAME_S`): warning cue + HUD label/tint.
@@ -1086,10 +1202,19 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   camera reframes the field around it, so a diagnostic carrying one would change the shot it
   was turned on to measure. Its three ancestors each drew their own corner box and two of them
   landed on something — `?perf=1` over MENU/RESET, the 3D overlay over the event log.
-- **A 3D match opens on the loading screen, never on the 2D field.** `GameController.sceneLoading`
+- **A match opens on the loading screen, never on half a match.** `GameController.sceneLoading`
   is true until the first scene mounts; the 2D pass draws nothing meanwhile and `LoadingScreen`
   (GameView) covers the field and HUD. First load only: a mid-match 2D → 3D switch keeps the 2D
   view until the scene lands.
+  ⚠️ **ONE BOX FROM ITS FIRST FRAME TO ITS LAST (2026-12-25).** Its lines are worked out at mount
+  (`loadLines`: physics, view, other drivers) and only change their status word, in a fixed-width column; a
+  line added when its wait began moved the card 10px. It stays, in both views, until the HUD is mounted and
+  the field has been framed around it (`framed`, two frames), then fades. It used to leave ~240 ms before the
+  first HUD, and over the 2D view it flashed from dark to the light page: `.flat` is that view's themed ground.
+- **THE START CARD** (solo practice, before the countdown; `.pre-card`): the side as a filled band, robot,
+  auto and motif as label and value rows, then START MATCH, MENU and RESET as buttons that carry their key.
+  The mouse can start a match now. The field behind it is not blurred. Free Drive has no card: it is drivable
+  from tick 0.
 - **`data-hud-band` goes on the thing that covers the field, not on its wrapper.** It is on
   `.status-row` (the chips), not on `.status-wrap`, so a panel stacked under the chips cannot
   grow the reserved inset mid-match.
@@ -1121,8 +1246,18 @@ same arguments are not had again:
   deliberate: `.overlay-buttons button` (13/13), the HUD chips (the FTC scoring display is
   uppercase), `ds-cta` (14/14), the admin console (29/34), and `.ds-panel-title` — mono,
   uppercased BY CSS, often an `<h2>`, so its source text stays sentence case.
+- **A feature's text is labels, values and at most one hint** (owner, 2026-11-28: "extremely AI-like").
+  State is a label and a value (`AUTO` + the name), never a sentence. One short hint per panel, and
+  only where a player would otherwise be stuck. Help for one situation shows in that situation (an
+  error, an empty state), not on the panel. A disabled reason is two to five words with no coaching;
+  ids are shown as words ("flower 1"), counts as counts ("5 more").
 - **One name per thing.** The rating is "rating", never "ELO", in anything a player reads (the
   system is Glicko-2). A player-made room is a **"room"** everywhere it is named (the setup option that starts from scratch is "Custom").
+- **A rank is written `#3`** in a table, a tile or a feed line, never `No.3` or `No. 3` (the
+  Wrapped posters keep their own setting).
+- **A button names where it is now.** Copy that tells a player to press something is checked
+  against the screen: a rename or a removed setting leaves the sentence behind it wrong, and the
+  guides in `site/pages` are the first to go stale.
 - **A CTA carries no trailing ▶**, and **no label is a dingbat alone**: a ✕ or ▶ is
   `aria-hidden` beside words or under an `aria-label` that names the target.
 - **Errors are plain language.** The raw text ("Failed to fetch", "HTTP 502", a server
@@ -1246,8 +1381,46 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
 - **`useDialog` (`src/ui/useDialog.ts`) IS the dialog behaviour.** Attach its ref to the element
   carrying `role="dialog" aria-modal="true" aria-labelledby=…` — those stay in the JSX, where a
   reader of the markup sees them — and it moves focus in on open (first control, else the card:
-  give it `tabIndex={-1}`), traps Tab, calls `onClose` on Escape (omit it for a dialog that must
+  give it `tabIndex={-1}`), traps Tab, calls `onClose` on Escape and on a scrim press (below; omit it for a dialog that must
   be answered, like `TermsGate`), and hands focus back on close. Do not hand-roll a trap.
+  With focus on `<body>` (a press on the scrim) only the dialog on TOP answers a key.
+- **`OverlayDialog` (`src/ui/OverlayDialog.tsx`) is the popup itself**: scrim, panel, title, the corner X. A form over
+  the results takes `sheet` (above that screen, full width at the foot of a phone) and is portalled to `<body>`.
+- **CLICK OFF TO CLOSE** (owner) is `useDialog`'s too: a primary-button press that starts AND ends
+  on the `.overlay` / `.ds-modal-backdrop` that is the card's DOM parent runs the same `onClose` (not
+  one dragged out of or into the card, not its scrollbar, not anything floating above it, and only the
+  top of a stack). A scrim takes no `onClick` of its own: a bare one also fires on a drag out of the
+  card. `useDialog(onClose, false)` keeps the scrim inert (`AuthPanel` once something is typed, and the
+  report forms).
+- ⚠️ **ONE ESCAPE, ONE SURFACE** (`src/ui/useEscape.ts`, 2026-11-18). Every enabled `useEscape` is on
+  one stack and a press runs the LAST one alone. Each call used to add its own `window` listener and
+  all of them ran, so the Escape that closed the friends sheet also left the room, the ranked screen,
+  the record run or the LAN panel under it, and a host who leaves gives the room up. A handler that
+  is a new arrow every render keeps its place (the stack holds a ref); only `enabled` moves it. A
+  `useDialog` still goes first, because it listens on `document` and consumes the key. In a room:
+  the Setup drawer is a `useDialog` (`SetupDrawer`, `RoomScreen.tsx`; it claimed `aria-modal` with no
+  focus handling and no Escape), and with the builder up Escape is its "← Done". Smoke: "escape:".
+  ⚠️ **A HELD ESCAPE IS ONE PRESS** (merge audit, 2026-11-26): `onKey` ignores `e.repeat`. The first
+  keydown closes the top surface and its holder leaves the stack, so the auto-repeat keydown would land
+  on the one under it (the friends sheet closes, then the room is left). Smoke: "A7:".
+- ⚠️ **LEAVING THE MATCH SCREEN WITHOUT MENU CLEARS WHAT THE START STAGED** (`App.tsx`, same day).
+  Browser Back, the phone's back gesture and Forward are a `popstate`, which only swaps `screen` and
+  never ran `exitGame`: `tutorialRun`, `testDrive`, `editMobileLayout` and `compReturnRef` stayed set,
+  and the next Solo practice mounted `GameView` as the tutorial, the importer's test drive or the
+  touch-layout editor. One effect keyed on `screen` clears the four whenever the screen leaves
+  `game`; `exitGame` clears the same ones, so after MENU it does nothing.
+  **The session is left by a second effect on the same transition** (merge audit, 2026-11-26; its own
+  ref, so the first effect's smoke pin stays exact): Back during an online match used to leave the
+  socket, the 300 ms ping and the seat alive with nothing rendering them, and Rejoin then built a
+  second `ServerSession` over the first. It calls `leaveSession()` when `sessionRef.current` is set.
+  `backToRoomLobby` nulls the session in the same batch as its `navigate`, so a released socket is never
+  disposed; `exitGame` leaves first. Smoke: "A3:".
+- **A FAILED PAGE CLEARS WHEN ANYTHING THAT REPLACES THE CONTENT CHANGES** (merge audit, 2026-11-26).
+  `AppShell`'s boundary keys on `page`, `scrollPage` (screen plus section or tab) and the Play `popup`,
+  so a Configure section, a Records tab or a Ranked-to-Room popup that follows a throw is not stuck
+  behind the failure card. **`/admin` for an account that is not an admin renders `AdminRefused`**
+  ("Admin sign-in required"), not an empty page, and only after the session and the admin status have
+  both answered, so an admin never sees it flash. Smoke: "A4:", "A6:".
 - **`.ds-title h1` is `.ds-h1`'s type.** It was 26→40 against 26→38 — the same heading on two
   page shells, two clamps, visible only by navigating between them.
 - **A NAME CLAMPS; IT DOES NOT BREAK ITS ROW.** `.lb-name-h` / `.lb-at` are nowrap ellipses
@@ -1262,8 +1435,143 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   `auto-fit` grid, so the six drivetrain filters read as a deliberate 3 + 3 rather than a
   ragged 4 + 2. Not a scroller — a filter must not hide how many options there are.
 
+## PHONES AND TABLETS: saved, turned, never zoomed (owner, 2026-12-26)
+
+`src/ui/device.ts` decides, `src/ui/PhoneScreens.tsx` draws, `src/ui/phone.css` styles (`ph-` classes).
+The decisions are pure functions checked in smoke.
+
+- **THE SAVE SCREEN blocks the whole site** in a phone or tablet browser until DSIM is opened from the
+  home screen. `main.tsx` renders it in place of the app, before physics. ⚠️ A wrong yes locks somebody
+  out, so the exceptions are a list (`mustSave`): a plain-http LAN host (Android cannot save one), the
+  Discord activity, the desktop shell, a VR headset, crawlers, and `openWithoutSaving`: the legal pages
+  and every address a sign-in email or Google returns to. **A new sign-in return address goes there.**
+  Windows touch laptops are not touch devices here.
+- iOS has no install call, so it gets steps. Android gets a button on `beforeinstallprompt`, which fires
+  once and early (`initTouchDevice` keeps it); with no offer the button shows the steps instead.
+- **THE TURN SCREENS lie over the app**, so a match keeps running and what was asked for is there on
+  turning. `turnFor` is the table: matches sideways everywhere, Play sideways on a phone, a phone's
+  menus upright, results and rooms either way. A new screen works either way until it is listed. The
+  saved Android app turns by itself (`holdOrientation`); iOS refuses, so it is asked. The manifest
+  carries no `orientation`: one value would be wrong for half the screens.
+  - **A solo match waits under it** (`GameController.setCovered`, owner 2026-12-26) and goes on when the
+    device is turned back; an online one, a solo record run included, cannot. `useTurn` says whether it is up.
+- **A PHONE'S REPLAY, HELD UPRIGHT (2026-12-26)** is `ReplayView`'s `phone` branch: the score, the field at the
+  phone's width, playback, then the fouls (`PhoneFouls`), on a page that scrolls. ⚠️ Both pages draw AROUND one
+  `.ds-replay-stage`, which keeps its place in the tree, so turning the phone keeps the player, the canvases and a
+  save under way; anything new goes beside the stage, never around it. The stage's size never depends on what is
+  under it. The sheet's cameras are Match view's (`matchViews`) and set the device's own Camera; the video is saved
+  in the view on screen. The viewer is a lazy chunk (`App.tsx`). A seek goes from a saved point (`ReplayPlayer.seekTo`, netcode.md).
+  HELD SIDEWAYS (`wide`, `.ph-vid`) it is a video player: the field over the whole screen, the score always at the
+  left, and a tap for the controls, which go away `HIDE_AFTER_MS` after the last touch while it plays. `stay` lists
+  what keeps them up. Hidden controls are see-through, never removed, so a keyboard or a screen reader still reaches
+  them. The seek bar is the SAME element both ways up, or turning mid-drag would leave the player waiting for a
+  release that never comes. The drift note and the admin score editor are in the ⋯ sheet, there being no page below.
+- **THE STICKS LET GO** (`InputManager.releaseVirtual`) on the turn screen, on leaving the app and when the pad
+  or a pressed button goes away: no touchend is promised for any of them, and the robot kept driving. A finger
+  left on the glass does nothing until it is put down again. A watcher gets no sticks.
+- **A CONTROLLER ON A PHONE OR TABLET** (owner, 2026-12-26): while one is connected the sticks and buttons are
+  not drawn, and they are back the moment it drops (`usePad`; the layout editor keeps them). ⚠️ A browser lists a
+  controller only after its first button press. A phone sets it up on a page of its own, `/configure/controller`:
+  `ControlsSection` with `padOnly`, the controller's half of every panel, readable with none connected. Anywhere
+  else that address is Controls, where a tablet's binds fold opens while one is on.
+- **No zoom on any page of a touch device**: the viewport tag, `touch-action` on the root, and the iOS
+  gesture events (iOS ignores the tag). The owner's ruling, over WCAG 1.4.4.
+- **A PHONE'S PLAY is its own layout of the same parts** (`ModeSelect.tsx`, `if (phone)`): the robot
+  fills the screen behind one modes card, with Back and the game top left, the robot's name and Edit
+  bottom left. Every gap and every edge is 12px, and nothing scrolls down to 568x320. No bar, banner
+  strip or tutorial card, so Rejoin and Back live on the page. `useIsPhone` / `usePhoneSideways`
+  (`device.ts`) decide, never a width: a tablet or a small desktop window keeps the desktop page.
+  - The robot's name and the game are `PhonePick`: a real `<select>` over a button, so the phone opens
+    its own wheel.
+  - The camera frames the robot in `.ph-play-view` plus `PHONE_UNDER` (`insetsFor`), which keeps it large
+    with its intake clear of the card.
+  - ⚠️ iOS reports the notch's inset on BOTH sides. `data-notch` (`device.ts`) says which side it is on,
+    and `phone.css` turns that into `--ph-notch-l` / `--ph-notch-r`: use those, never `env()` itself. The
+    corners ignore the notch, which covers only the middle of its side.
+- **A PHONE'S HOME is its own layout too** (`HomeMenu.tsx`, `if (phone)`), held upright at Play's camera
+  (`stageView` is `'setup'`, so Play moves nothing). `phoneHome` in `App.tsx` decides: tablets, small
+  windows and the Discord activity keep the desktop Home.
+  - `StageRobot` is the drag surface and 2D robot, shared with Play. The camera frames the robot in
+    `.ph-home-view` and a third below it.
+  - The footer, socials and counts are in the menu sheet. Friends is the shell's own panel, restyled.
+  - `PhoneTabs` is the bottom bar for every upright page. The search bar sits on it, and Home makes room.
+  - A notice floats under the game buttons (`.ds-maint-wrap`); it used to lie behind both phone pages.
+- **A PHONE'S MENU PAGES** (`PhoneConfigure.tsx` is the first) take `tabs` on `AppShell`: no app bar,
+  footer, ad strip or friends column; the page brings `PhoneBar` (its name, Back, one control) and the
+  shell draws `PhoneTabs`. `phonePages` in `App.tsx` decides who gets them.
+  - Configure is a list at `/configure/menu` (any other device opens Robot there), and Controls is the
+    phone's own page. Audio, Graphics and Network are the desktop sections in the phone frame. The robot
+    builder is its own page, below.
+  - A pad's binds show on Controls only while a gamepad is connected.
+  - **Which thumb drives** is `MobileLayout.rightDrive`. Set it with `withDriveThumb`, never by hand: the
+    whole pad mirrors, SHOOT and any dragged button included. The picture on Controls is the match's packer.
+- **A PHONE'S ROBOT BUILDER** (`PhoneBuilder.tsx`) is held sideways, on Play's stage and camera, with six tabs.
+  `Menu` draws every row once, as a const, and both pages use it: a new builder row goes in a const AND in a
+  tab. A game's own blocks take `part` (`GameBuilderProps`). Team and Robot type are under Presets, the stats
+  and Measured numbers under Frame, tank sticks, park speed and Pass target under Drive, FLOWER scoring and
+  Catalyst under Shooter. Drive style, Auto intake and Auto fire are on Controls. An imported robot has three
+  tabs. Drive it starts Free drive; Back goes to the page it was opened from.
+- **A PHONE'S RECORDS (2026-12-26).** `Records.tsx`'s `phone` branch: `PhoneBar` (game, search), three
+  full-width tabs, then the desktop's own tab components, sized for a finger under `.ph-menu`. The game picker
+  works on every tab and stays on it. History lists (`MatchHistory`, `PracticeReplays`, `LanReplays`) take
+  `phone` and draw `PhoneRow`s: the player's own score first, and who played, the time and the rating change on a
+  tap. Your pinned row stops floating while the queue bar or the maintenance notice is up.
+- **A PHONE'S PROFILE (2026-12-26).** `phoneProfile` covers a player's page (`Profile.tsx`) and the bottom
+  bar's own Profile (`Appearance`, `Account`). The player's page has Back, the name and Share on top, the period
+  pickers with no heading, one card (`CareerPanel`'s `phone`), the friend buttons, then `MatchHistory` in rows.
+  Badges sit on the @name's line so a long name keeps its room. Back is `backInApp` (`pageScroll.ts`): the page it
+  was opened from, or Records when a link opened it. Use it for any phone page reached from many places.
+  Appearance and Account's sizes hang on `.ph-menu:has(> .ds-tabs)`: a bare `.ph-menu .ds-panel-body …` rule
+  also resizes the approved Configure and Records pages.
+- **A SIDEWAYS MATCH is `.ph-match` or `.tb-match` on `.game-root`** (`touchStage`, `mobileActions.ts`: by
+  the screen's shape and height, under 600 is a phone). The owner approved both from pictures and smoke
+  pins the two pads to the pixel at 844x390 and 1180x820.
+  - `packTouchControls` places the sticks and buttons, `phone.css` everything else, and each knows where
+    the other ends. Move the score, the hopper card or the notes and move `PHONE_SCORE` or the corner
+    numbers in `sidewaysCells` too. A position the player dragged still wins.
+  - A phone's one top button opens a menu holding Reset, so a thumb never restarts a run by accident.
+    `actions` in `GameView` is the one list both layouts draw.
+  - **No view button and no frame rate over the field.** Match view (whole field, or follow the robot) is
+    in Controls and is the Camera pick (`auto` / `chase`); the 2D games follow through `Camera.follow`,
+    which stops near the field's edge. The performance read-out is off on touch until it is turned on.
+- **A PHONE'S ROOM** (`PhoneRoom.tsx`) takes `RoomScreenProps` and works either way up; `Lobby` picks it.
+  A new room control needs a home in both. Ready and Start hold still and the seats scroll. A seat's
+  actions, the settings and React are sheets (`PhoneSheet`); `SetupDrawer` is the desktop's own.
+- **A PHONE'S RANKED is a panel on Play, not a popup**: `Matchmaking` draws the same body through another
+  `shell` (`rankedPanel`), and `ModeSelect` leaves the modes out (`ranked`). A search still running is one
+  line: Play draws its own `QueueBar` on its top row and `phone.css` hides the shell's there.
+  - ⚠️ A match can be found with the phone upright, under the turn screen. `Matchmaking` puts the ready-up
+    deadline in `shellState.found`, and the turn screen says "Match found", counts it down and drops Back.
+- **A PHONE'S FRIENDS LIST** (`PhoneFriends.tsx`, owner 2026-12-26) is the screen upright and a panel on the
+  right sideways; `FriendsPanel` opens it and keeps the state both share. One button a row (Watch, Invite in a
+  room, else Challenge; none for Do not disturb), and a tap on the person opens a sheet with the rest.
+  `TILES` and `useSendChallenge` (`ChallengePicker`) are the formats for both. The toasts are off while it is
+  open. `App.onJoinInvite` asks before it leaves a phone's room, so the list and a toast both do.
+  - Play's Friends button is `AppShell`'s, pinned beside Back: 112px wide, and `.ph-play-top` leaves that gap.
+- **PLAY'S POPUPS** take `.ph-pop` on a phone; upright they are the whole page.
+- **FIRST-TIME SETUP** (`PhoneSetup.tsx`) stands in Home's place on a phone that had nothing stored.
+  `phoneSetupStore.ts` writes `pending` on that first load, because settings are saved on the first render
+  and a reload would otherwise look like a returning player. A pick applies at once. The two view pictures
+  are `public/setup/<game>-<game|auto|driver|chase>.webp` (`driver` on BIOBUZZ only, `chase` on the 2D games, `matchView.ts`), all from real matches: retake them when a field or its cameras change.
+- **SIGN-IN ON A PHONE** is a page (`AuthPanel`, portalled to the body). Focus goes to the page, not the first
+  field, which would raise the keyboard. A field under 16px makes iOS zoom to it.
+- **RESULTS ON A PHONE** are the last blocks of the `.resx-*` rules: 12px edges, the notch's side moved in, and
+  sideways the board and the table take the height there is.
+
 ## Shared primitives, touch and phone layout (design review 2026-09-22)
 
+- **The phone app bar is two rows, always** (2026-12-25): the trail, the presence chip and the staff
+  Admin button share the first and may not wrap, or the section buttons land on a third row that
+  hangs below the bar's fixed 103px. The trail shrinks to an ellipsis (`.ds-crumbs{flex:1 1 0}`),
+  and at 480px and under the chip steps aside for it on any page that has a trail.
+
+- ⚠️ **A LINK IN RENDERED MARKDOWN IS ONE OF THREE SHAPES** (`safeHref`, `src/ui/markdown.tsx`, exported;
+  merge audit 2026-11-26). It admits `http(s)://`, `mailto:` and a single-slash path (`/x`), and returns
+  `#` for everything else. `//host`, `/\host` and `\\host` are NOT paths: the browser resolves a
+  protocol-relative URL against the page's own scheme and treats a backslash as a slash in a
+  special-scheme URL, so a bare `/` prefix test followed a competition's or announcement's text off-site.
+  A bare relative path (`rel/x`) is dropped too. Every link the renderer makes goes through it, so any
+  new link rule belongs there and not at a call site.
 - **`.ds-sr` is the ONE visually-hidden utility** (`shell.css`). Use it for a spoken name
   beside a glyph or a keycap, a live region's text, a table caption. Do not write another
   clip-rect rule for a single component.
@@ -1314,7 +1622,7 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   surfaces that used to be skipped: the 3D view's scrim (its tokens are parsed from
   `.game-root.view-3d .eventlog` in `styles.css`, so retuning the scrim retunes the check), the
   prediction panel, the server notice, the touch pad's idle labels, the score-bar
-  tips and the replay-video labels, plus the results stage on `--ds-stage-bg`. A new in-match
+  tips and the replay-video labels, and both grounds of the loading screen. A new in-match
   surface gets its pairs there.
   **A pair must be the one that RENDERS.** The Home primary keycap's sub-line was `color-mix(accent-ink 74%,
   transparent)` (4.40:1 in light) while `contrast.mjs` held solid `--ds-accent-ink` for it, so the audit
@@ -1401,40 +1709,81 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   **`?mock=1` on a DEV build** fills Latest records from `recordsFeedMock.ts`; the admin harness seeds a
   20-row DECODE solo board for layout work.
 - **BROWSE ROOMS: ONE CONTROL PER ROW, TWO BUTTONS TO HOST, ONE BOX FOR A CODE (2026-11-04, owner playtest; rebuilt the same day as the one-screen room, `docs/rooms-redesign.md`).** A row is a single button: **Join →** while a seat is free, **Spectate →** when the room is full or in its match (the row names which, and how many watch). There is no Watch button on entry. The header's **Private room** and **Public room** buttons (owner ruling: they stay, before a room is made) each CREATE the room and open it, one click, no dialog and no form (`Lobby.create`, created once the server's caps are known so it gets its settings); Play's **New room** does the same, Private. The name is the account's (or the last one used), the region the player's own, the shape a 2v2. **Join with a code** is the one code box (the old Watch-a-custom-room box is gone): a code into a full or playing room watches. A typed code names no kind, so it is joined as an ordinary room and, when the server answers "different game mode", goes again on the Duo record screen (`retriesAsRecord`, `onRecordCode`); that screen's own entry still has **New room | Have a code**, because a record partner has no browser to go to. A friend's custom room (`spectateRoom` with a bare code) is watched through the Lobby, so a lobby shows its room instead of nothing.
-- **THE ONE-SCREEN ROOM (`RoomScreen.tsx`, `room.css`; 2026-11-04).** Height binds, so it is a grid of four rows inside the window (head, a notice line, the seats, a pinned bar): RED seats | room panel | BLUE seats on a desktop, one column with the bar still pinned under 760 px. READY sits at y=702 at 1366×768 (it was 1089, below the fold) and 725 at 390×844 (1802). ⚠️ **NOTHING MOVES ON A ROOM EVENT**: a side draws every seat it has, open ones included (`seatMap`), so a join or a leave swaps a card's content in place; a seat card is one height in every state, its alliance stripe an inset shadow; the notice line, each side's note line and the bar's second line keep their height while empty; the bar keeps the height its buttons give it for a watcher who has none; START sits LEFT of READY, so a crown arriving never moves READY (on a phone the two share the width); the title reserves "Private room"'s width so the code beside it holds when the host switches. `DSIM_ROOM=only npm run shiftaudit` holds all of it (a watcher joining and leaving, READY, the Setup drawer, the crown). **Moves**: an open seat's **Take seat** (a watcher's, or a driver's where drivers pick a side), drawn at once (`PendingSeat`) and put back with a line on that side if the room does not make it; **Watch** in the Spectators box (not for the host, a record run, a LAN room or an activity: `canWatch`). On a `'rooms3'` server both are the `seat` message on the same socket; an older server gets the old reconnect. With **Drivers pick a side** the host moves bots only (`hostMoveOffered`, and `Room.moveMember` refuses a human); **Host places drivers** adds drag between the columns and a Move button. Bots are seated from an open seat's **+ Bot**, re-tiered and removed on their own card. The Close/Far swap is on your card. **The Setup drawer** holds the start position, the robot and (signed out, or in an activity) your name; it opens FIRST for a nameless activity player, where the "You" card above the roster used to be. **Spectators** are listed by name with a count of 8; a watcher's match HUD has no YOU, no "Click the field to drive", no robot card and no my-alliance highlight (`HudSnapshot.spectator`). After a match every member sees **BACK TO ROOM** and the countdown (`returnIn`); a watcher comes back as one (`lobby.spectator`, `LobbyClient.resumeWatching`, with the roster the match's session kept). Six fixed reactions show as a 3 s bubble on the sender's card. The decisions are `src/ui/lobbyRules.ts` ("rooms:", "spectate:", "move lock:", "shrink:", "rooms3:" in `scripts/smoke.ts`).
+- **THE ONE-SCREEN ROOM (`RoomScreen.tsx`, `room.css`; 2026-11-04).** Height binds, so it is a grid of four rows inside the window (head, a notice line, the seats, a pinned bar): RED seats | room panel | BLUE seats on a desktop, one column with the bar still pinned under 760 px. READY sits at y=702 at 1366×768 (it was 1089, below the fold) and 725 at 390×844 (1802). ⚠️ **NOTHING MOVES ON A ROOM EVENT**: a side draws every seat it has, open ones included (`seatMap`), so a join or a leave swaps a card's content in place; a seat card is one height in every state, its alliance stripe an inset shadow; the notice line, each side's note line and the bar's second line keep their height while empty; the bar keeps the height its buttons give it for a watcher who has none; START sits LEFT of READY, so a crown arriving never moves READY (on a phone the two share the width); the title reserves "Private room"'s width so the code beside it holds when the host switches. `DSIM_ROOM=only npm run shiftaudit` holds all of it (a watcher joining and leaving, READY, the Setup drawer, the crown). **Moves**: an open seat's **Take seat** (a watcher's, or a driver's where drivers pick a side), drawn at once (`PendingSeat`) and put back with a line on that side if the room does not make it; **Watch** in the Spectators box (not in a record run, a LAN room or an activity: `canWatch`; the host's is off until another driver is there to take the room over, `watchBlocked`). On a `'rooms3'` server both are the `seat` message on the same socket; an older server gets the old reconnect. With **Drivers pick a side** the host moves bots only (`hostMoveOffered`, and `Room.moveMember` refuses a human); **Host places drivers** adds drag between the columns and a Move button. Bots are seated from an open seat's **+ Bot** and moved or removed on their own card, whose **Setup** opens the same drawer for that bot: difficulty, the start editor (`startEditorFor`, the player's own) and preloaded POLLEN (`'botSetup'` servers; an older one re-tiers on the card). A card under about 270 px says "Blue" for "Move to blue", so three buttons fit it. The Close/Far swap is on your card. **The Setup drawer** holds the start position, the robot and (signed out, or in an activity) your name; it opens FIRST for a nameless activity player, where the "You" card above the roster used to be. **Spectators** are listed by name with a count of 8; a watcher's match HUD has no YOU, no "Click the field to drive", no robot card and no my-alliance highlight (`HudSnapshot.spectator`). After a match every member sees **BACK TO ROOM** and the countdown (`returnIn`); a watcher comes back as one (`lobby.spectator`, `LobbyClient.resumeWatching`, with the roster the match's session kept). Six fixed reactions show as a 3 s bubble on the sender's card. The decisions are `src/ui/lobbyRules.ts` ("rooms:", "spectate:", "move lock:", "shrink:", "rooms3:" in `scripts/smoke.ts`).
+- ⚠️ **IMPORTED ROBOTS IN A ROOM: THE THREE CONTROLS** (2026-11-26; the rules and the wire are
+  `docs/area/robot-import.md` "Relayed to a room" and `netcode.md`; only the surfaces are here).
+  (1) **`ShareLookDialog`** (`src/ui/ShareLookDialog.tsx`; its answer can be changed later in `ShareLookRow`, drawn in the lobby's Your robot section, Configure ▸ Network and the importer's Review step) is the consent dialog: a `useDialog` whose
+  Escape, backdrop click and the pad's B (`data-padnav-back`) all answer "Keep it private" (the safe
+  answer is the easy one), neither button is `.primary` (the pad's Y presses the first primary on the
+  page, so nothing may be a default yes). `Lobby` shows it only when this client is seated (not
+  watching), an import is on the wire, the room relays and no answer is stored. (2) **The room card's
+  Outline button** for ANOTHER player's imported robot is a `.ds-seg` in a `.ds-segs` (`on` AND
+  `aria-pressed` when it is hidden, so the pressed state is drawn and announced, and the card's height
+  does not change), shown to seats and watchers. (3) **The host's "Imported robots" row** (Allowed / Not
+  allowed) is drawn only on a server that advertises `robotImport` and `imports2` (`RoomHostPanel.imports`,
+  from `roomTakesImportSettings()`), never for a record or LAN room. "Not allowed" is a DISABLED `.ds-seg`
+  with a `title` while any player holds an import; a disabled button takes no focus, so a keyboard or pad
+  player does not meet the reason there, and the server's own refusal sentence still reaches the bar if
+  the press comes another way.
 - **THE RANKED SCREEN OPENS ON YOUR STANDING** (`RankedStanding`, above the 1v1/2v2 pick): the rating for the picked format, its rank, the games it is over and the overall W–L, from the one `fetchUserStats` read, in a box that is RESERVED while the read is in flight and stays empty on failure.
-- ⚠️ **THE RESULTS SCREEN MUST NOT SCROLL (2026-10-10).** `.resx-stage` is `100dvh` and was measured with a real
-  solo match at six sizes: 1920x1080, 1366x768, 1280x720 fit, and 1024x600, 844x390, 390x844 scrolled by 63,
-  320 and 244px. A short or narrow window (`max-height: 640px`, `max-width: 720px`) now lays the SOLO breakdown
-  out in two columns, shrinks the edge inset, and a stacked half is a `22vh` floor, not a `40vh` share; the
-  first five now fit; the short-window rule also drops the eyebrow and sets the breakdown at 2.2u (it needs `.resx-body` in front of `.resx-breakdown`, whose base block sits LATER in the file), which brought **844x390 to fit** (435px to 390). The **VERSUS board is measured too**, with a BIOBUZZ solo match and an AI opponent (the one way to get both alliances onto it without a second driver): it scrolled by 241px at 844x390 and 141px at 390x844, and now fits all six sizes by splitting its value | label | value table into two columns, narrowing the halves to 24% on a short window and letting stacked halves size to their content (a `min-height` floor let the big total spill over the table). 
-  The results ad
-  (`ResultsAd`, a 300x250 in the one column) cost ~264px and scrolled even a 1080p stage, so it mounts only
-  at `min-height: 1180px`; that is inventory traded for the no-scroll rule, and moving it into the alliance
-  panel's empty middle is the way to win it back. To re-measure: **`npm run resultsaudit`** (below).
-- ⚠️ **THE BREAKDOWN SPLITS INTO TWO COLUMNS ONLY WHERE ONE CANNOT FIT (2026-11-04).** The split above
-  started at 640px tall, which is an ordinary laptop browser (1366x768 less the browser's chrome, 1920x1080
-  at 150%). The owner met it there on alpha and read it as a broken screen: two loose columns, headings
-  flush left, FLOWER's second row heading the next column, values nowhere near their alliance panel.
-  Nothing had changed that day; it was the 2026-10-10 layout (`49b4b59c`), never pictured below 768px tall.
-  Now: at 541-640px tall the board stays ONE column at 2.2u (it fits down to ~521px, measured), and the
-  split is `(max-height: 540px), (max-width: 720px), (max-width: 1000px) and (max-height: 600px)` (the
-  last because under ~450px of centre column the actions wrap to two rows). In the split, a section is
-  its own `<tbody>` (`Results.tsx`) with `break-inside: avoid`, so it never breaks across columns; its
-  heading is a block, so it centres over its own rows (as a lone table cell it shrink-wrapped to the left
-  edge); and the line a whole section costs (9 | 6 where loose rows went 8 | 7) is bought back with 2u
-  type, 0.06em rows and 0.5u headings, so 844x390 and 390x844 still fit.
-- **`npm run resultsaudit` (~30s, no build, no server)** renders the real `<Results>` and stylesheets on
-  fixture props (`scripts/results-fixture/`): BIOBUZZ, DECODE and Chain Reaction, versus and one-panel,
-  both themes, at 1920x1080, 1366x768, 1366x625, 1280x600, 1024x600, 844x390 and 390x844, and fails on
-  a scrolling stage, a half off its chip colour, a section broken across columns, a heading off the centre
-  of its rows, two columns where one fits, or a value away from its alliance's edge. It fails 362 ways on
-  `49b4b59c`'s layout. Run it after any change to `Results.tsx` or a `.resx-*` rule; `--shots=DIR`
-  writes a PNG of every board. Not in `npm test`, for `contrast`'s reason.
-- **`.resx-body .resx-breakdown-solo .resx-cat`**, not `.resx-breakdown-solo .resx-cat`, in the split: the
-  base rule of that name (centred, 4em gutters) sits LATER in `styles.css` and won the tie, so the split's
-  solo labels were centred and wrapped to three lines. Any `.resx-*` override in a media block above its
-  base rule needs one more class than the base, for the same reason as the 2.2u rule.
+- **THE RESULTS SCREEN IS THE SCORE REVEAL, AT REST (`Results.tsx`, 2026-12-26; owner: "I'm not even sure if there
+  is a need for this second screen with the white background. Just style the actual cool stuff better").** One screen
+  for solo, record, versus, ranked and LAN: the alliances' panels over the dimmed arena, the verdict and the totals
+  on them, every line of the score between them, the actions in a bar along the foot. The show plays into that
+  layout and it stays until the player leaves. There is no second sheet and nothing turns light.
+  - **Rest is the layout, and it is plain CSS** (`results.css`). The show (`revealPlay.ts`) only animates the live
+    DOM INTO it, from where `[data-at='count']` lays the same elements out, so a skip, reduced motion, a reopened
+    screen and a late fact are all "at rest" and nothing has to be landed or measured twice.
+  - **Everything leans 7 degrees about one line** (`--lean`): the edge, the type, the rows. That is what holds the gap
+    from every figure to the edge beside it constant: `--gap` is at least 3% of the width and 32 px, 16 px on a phone
+    (owner: "the scores in the middle are very close to the slanted lines"). A new row gets it by being in the lean;
+    `resultsaudit`'s `gap` check measures every one. Upright the edge is 3 degrees across and the type stands.
+  - **The panels carry who and what**: the word, the total (`--n-own` digits wide, so it never shifts as it counts),
+    each driver with team number and rating. The player's own rating change is the large one, counts from the old
+    value once, and stays. The winner's panel is lit and wide, the other in shade; a tie is two halves alike.
+  - **PENALTIES is a line like any other, 0 included, for every alliance**, under the game's own rows. A run with no
+    opponent shows what its own fouls gave away (taken off a record's net). A red card adds a RED CARD line that
+    takes the points away, so the lines still reach the 0.
+  - One row of numbers comes from the game's `resultsRows` per SECTION with its rows under it; a section of one row
+    names it without repeating the figure. Nothing here knows a game.
+  - **It does not scroll** at a laptop's height or more. In a short window or held upright only the lines do
+    (`.rv-mid`), with the totals and the actions always on screen; there the notes and report links are at their foot.
+    The results ad (`ResultsAd`, a 300x250) sits under the lines from `min-height: 1180px`.
+  - It lies on the arena, so it is dark in both themes, on category 3 tokens and the alliance chips. Low graphics
+    has all of it.
+  - **While the field settles** the arena and the HUD stay, under one line, "Field settling" (`ResultsHost.tsx`, in
+    `main`). It mounts the lazy chunk (`resultsLoader.ts`, asked for once a match is on the screen); if that never
+    comes, a dialog gives the score, MENU and TRY AGAIN.
+  - **Report a player and Report a misscore open in the app's popup** (`ReportPopup.tsx`), never in the stage.
+    `GameView`'s own Escape listener skips a press a dialog took, or closing the form left the match.
+- **THE SHOW (`revealPlay.ts`, `revealPlan.ts`; owner: "It needs to be grand", and of its first cut "the little bounce
+  animation for solo is very ai-like and sloppy").** The panels sweep in, the lines come up while the totals count, the
+  winner's panel lights and takes the screen, the rest of the facts and the bar arrive.
+  - ⚠️ **NOTHING BOUNCES.** No overshoot, spring, scale pop, wind-up or wobble. One curve (`OUT`, `--drive` in the CSS):
+    at speed, slowing to a stop on its mark. The weight is in the light, the contrast, the timing and the sound,
+    cued to one frame. No confetti, no light sweep, no shadow under a figure. `resultsaudit` records every frame and
+    fails on a panel or a number that turns back.
+  - Lengths, score final to live actions: a match 5.5 to 6.2 s (a close one is held 0.6 s before its last line),
+    practice against bots 2.7 s, a run alone 2.6 s, a best 3.2 s. The first number of a match and the total of a run
+    land on the strike in `match_result.wav` (1.35 s).
+  - ⚠️ **It says only what is true.** The bright chord is the viewer's own win (or a watcher's). PERSONAL BEST in
+    practice is `practiceBestBefore` (`net/practiceRuns.ts`): net points, same game, physics, run length and sim. The
+    first run of a kind beats nothing and says nothing. A 0 says MATCH OVER, with no hit, light or sound.
+  - ⚠️ **It never hides anything on a clock.** The room's countdown and a rematch vote show in its corner, and
+    with the room under 12 s from closing (`REVEAL_ROOM_MS`) the screen opens at rest.
+  - ⚠️ **The press that skips it is only a skip** (`revealSkip.ts`). Keys are taken in the capture phase with their
+    repeats and release, a pointer with its click, a pad button is masked until it is up, and
+    `GameController.setResultsCover` makes start, restart and the vote deaf meanwhile. Escape skips; a second leaves.
+  - **The field is not drawn behind the screen** (the same call): the last frame stands under a scrim. Only
+    transforms and opacities animate. Reduced motion is the screen at rest with one fade.
+- **`npm run resultsaudit` (~4 min, no build, no server)** renders the real screen and stylesheets on fixture props
+  (`scripts/results-fixture/`). AT REST: a dozen boards that are laid out differently, thirteen sizes: figure-to-edge
+  gaps on every row, contrast on both colours, anything off the window, actions reachable by mouse and finger, the
+  report popups. THE SHOW, in real time with every frame recorded: no bounce, no jitter, rest exactly on the layout,
+  skips by mouse, key and pad that do nothing else, once per match, nothing on a clock hidden, reduced motion. Run
+  it after any change to `Results.tsx`, `results.css` or the reveal; `--cases=`, `--sizes=` narrow it and
+  `--shots=DIR` writes a PNG of every board. Not in `npm test`, for `contrast`'s reason. As root it needs
+  `ELECTRON_DISABLE_SANDBOX=1` and a display (`xvfb-run`).
 - ⚠️ **Breakpoints are literals, repeated across CSS and TS** (18-10: no shared module yet).
   `FriendsPanel.tsx`'s `SQUEEZE` query (`(max-width: 1099px) and (min-width: 901px)`) must
   match `shell.css` by hand — change one, grep for the other.
@@ -1455,3 +1804,160 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
     scrim's own React `onPointerDown`, so the scrim cannot reset the swallow (it is a timestamp);
     and `autoFocus` loses to the previous row's card when switching rows (its `useDialog` cleanup
     runs after the new card mounts), so View profile is focused from an effect declared after `useDialog`.
+
+## Wrapped (`/<game>/wrapped`, December 2026)
+
+- **Where.** The contract is `src/wrapped.ts` (which cards, in what order: `wrappedCards`); the page is
+  `src/ui/wrapped/` (`Wrapped.tsx` the player, `stage.ts` the motion, `motion.ts` its timings, `grain.ts`,
+  `cards.tsx`, `charts.tsx`, `shareImage.ts`, `wrapped.css`).
+  Full screen outside the shell, like a replay; `App.tsx` mounts it as an early return. Close goes back
+  to the screen it was opened from (`history.back()`), Home from a cold link.
+- **A lazy chunk with its own sheet.** `Wrapped-*.js` + `Wrapped-*.css`, `bundleaudit` route `wrapped`.
+  Classes are `wr-*`, not `ds-*`, because the sheet is not `shell.css`; `uiaudit` scans `src/ui/wrapped/`.
+- **Sample data, no database.** On `localhost`/`127.0.0.1` only, `localStorage['dsim.dev.wrappedSample']`
+  = `full` (every card) or `short` (3 matches) draws `src/ui/wrapped/sample.ts` instead of fetching. Works
+  on `vite preview`. The key is `WRAPPED_SAMPLE_KEY`, read and never written, so it is not in the
+  privacy inventory.
+- **The window.** Home's card and the profile menu's row show only inside `wrappedOpen()` (Dec 15 to
+  Jan 15 08:00 UTC, midnight Pacific) and signed in. At the close everything goes (`wrappedClosed()`):
+  `/wrapped` opens Home and the API route is a 404.
+- **The look: match-day posters on a dark stage** (2026-12-13, after the owner called the first cut
+  "EXTREMELY bland"). The stage is dark in BOTH themes (category 3: `--ds-stage-bg`,
+  `--ds-on-field*`), and so are its controls: the progress bar and `.wr-btn`, not `.ds-btn`. Each card
+  is a 9:16 poster, height-bound, with a full-bleed fill and fixed ink of its own (category 2:
+  `--ds-wr-<name>` / `-ink` in `shell.css` `:root`, every pair and the 80% "dim" ink composite in
+  `contrast.mjs`). The card slot is a size container, so heroes are `cqw`/`cqh`, and a number is sized
+  from its digit width (`--wr-n`). Nothing on the page themes.
+- **ON A PHONE IT IS A STORY** (owner, 2026-12-26: "behave like instagram stories"; `story` in `Wrapped.tsx`,
+  `.story` in the sheet). The card is the screen and the chrome lies on it in the card's own ink
+  (`palette` on both rows). `--wr-top` and `--wr-foot` are what the chrome covers and `--u` shrinks to fit
+  between them, so a new card needs no phone rule: check it at 320x568. Tap right or left, hold to hide
+  everything but the card, swipe down to close, a pause button. A tap always moves on; the desktop's first
+  one lands a card's lead-in. Pause, the share sheet and the turn screen stop the clock through `setPaused`.
+  - **Share is on every card** (`drawCardImage`): a 4:5 picture whose words are read off the card, so they
+    cannot differ; charts are left out. A card with a new kind of text needs its class in that list. It is
+    drawn on pointerdown, because iOS refuses a share sheet that comes too long after the tap.
+  - **Home's ring** replaces `WrappedInvite` there, which covered Play. Lit until watched.
+- **The summary's Download, Share and Close are on the stage**, in the step row under the card (they
+  replace the count and Next), so the card itself is the poster the share image copies.
+- **Layout.** The frame is sized from whichever runs out first: `min(avail w, avail h x 9/16)` after the
+  nav row (`--wr-h`/`--wr-w`, stage `cqh`/`cqw`, safe areas already out). The slot is a size container and
+  every type size and gap is a multiple of `--u` (card width / 36), so the poster scales as a unit; a
+  number is capped by its digit count (`--wr-n`). Short wide windows (<=640 px tall) move the arrows
+  beside the card and the summary actions into a column. Nothing is ever clipped; check any change at 320x568
+  and 1600x500 with long names and 5-digit values.
+- **Story player.** Segmented progress, one segment per card; the current one fills over `dwellMs` (6.5
+  to 8.5 s, none on the summary) as a WAAPI animation, so every pause is one call. A press held past
+  `HOLD_MS` (180 ms) pauses EVERY animation on the page and dims the chrome; the pointer over the page
+  (fine pointer) or focus inside holds the progress only; a hidden tab holds everything (`setPaused`).
+  Left third back, the rest forward; swipe, keys and gamepad as before.
+- **Motion rules (2026-12-14, after the owner called the first motion "AI-like and blocky").** No easing
+  with y > 1 and no scale above 1 once anything is visible; no flash, shake or stamp; nothing in a card
+  loops. Four curves only, in `motion.ts` and as `--wr-ease-*`: out, in-out, quint out, exit.
+- **One stage behind every card.** `.wr-world` is rendered once and driven by `stage.ts`: a fill layer
+  and four soft shapes (pre-blurred radial gradients, `BLOBS`, sized and placed in `cqw`/`cqh`). Each
+  change grows the next fill as a soft disc from the side you travel toward (the tap's height), then
+  moves, rescales and recolours the shapes from wherever they are. The cards themselves are transparent.
+  Slow drift on the shapes is the only ambient motion; it stops on the summary so the screen is the PNG.
+  The grain is one tile drawn once on a canvas (`grain.ts`). No animated blur or filter.
+- **A change of card is `runChange`, one path.** The old card fades out while its layers keep moving
+  the way you are going (additive `translate`, `DEPTH`); the next card's entrance starts 240 ms in and
+  continues that direction. Back mirrors forward. A tap mid-change ends the exit at once.
+- **Pattern: the field mat only (owner 2026-12-14: no generic grid, "make it match the field tiles").**
+  `fieldMat.ts` IMPORTS the 3D mat (`renderTiles.ts`: `tileOutline`, `tileTone`, `TILE_JOINT*`,
+  `TILE_VOID`, `TILE_MAT`) and repeats `buildFloorTexture`'s painter step for step, so the poster is a
+  crop of that texture: the whole field depth fills the height, centred across, +y up. Then it tints:
+  each pixel darkens the card's colour by `1 - grey / TILE_MAT`. A first pass that copied the numbers
+  and redrew the seam was wrong (no fillets, its own hash and weights); do not re-derive the tile.
+  `renderTiles.ts` is pure numbers, so Rollup gives it its own ~1.3 KB chunk (`tiles` in bundleaudit),
+  shared with the 3D floor. The 0.07-in hairline is thickened only where it falls under 1 canvas pixel
+  (`lineScale`, 1.6x at ~9 px/in). Compared top-down against the Extreme 3D field at the same px/in:
+  same seam, teeth, X junctions, mid-run flips and tone order; the 3D adds lighting, so its tile-to-tile
+  spread is larger (7 % against 3 %). On the title, the summary and the share image only.
+- **Each card is paced (owner 2026-12-14: "proper lead ins and longer animations").** Lead-in: the
+  card's line (`leads.ts`, one table the owner edits) travels in alone and large on the new colour,
+  holds, then moves into the card's label as one move of the same words, shrinking only, and the label
+  fades in under it (`leadIn`). The label at rest IS the line, so a reader hears it once. Then the hero
+  travels in and counts (`revealAt`, landing on its cue's downbeat 3.4 to 4.8 s into the card), the
+  details build (`buildAt`, 1.2 s later), and the card holds. `dwellMs` is whole bars of the card's OWN
+  cue (9 to 14 s; ~2 min for the full story; smoke checks hold both). A first tap or key while the
+  lead-in moves lands the card at rest (`Entrance.settle`); the next one moves on. The title has no
+  lead-in (the cold open is its opening). The summary's actions fade in with its build.
+- **Music (owner 2026-12-14: "a very professional tune"; then "too generic ... their music changes for
+  each slide").** An ORIGINAL score synthesized in Web Audio, no audio files: ELEVEN CUES, one per card,
+  each its own short piece (`score.ts` `PIECES`; tempo, metre, landing bar and length in `tempo.ts`
+  `CUES`). One spine holds them together: one key family (C major / A minor, hopping to E minor, F,
+  D minor, A major), one motif (the match countdown: three beeps on G, the start on C, the lift to E on
+  the summary) in a different guise per card, and a low drone that changes note only at a change.
+  title 80 BPM bells and half-time drums | time 120 motorik, a drivetrain motor hum, gate-knock ticks |
+  game 108, by the top game: DECODE plucks and intake blips, Chain Reaction struck metal and a chain
+  rattle, BIOBUZZ mallets and an FM bee | best 150, an accelerating run into an A major chord | ranked
+  140 half time, D minor (a winning record lands major) | people 104, call and response, crossing into
+  thirds when the partner arrives | rhythm 126 swung 2-step, hats from the hour chart, bass from the
+  month chart | badges 6/8, one field chime per badge as it lands | standing 112, no drums, strings
+  rising higher the nearer the top | community 124, choir and the motif in octaves | summary 60, EP,
+  the motif resolved, a quiet loop.
+  **THE SIM'S SOUNDS ARE INSTRUMENTS**: the recipes in `src/audio.ts` (countdown beep, intake, launcher,
+  classifier gate, beam knock, field chime, lobby triangles, the role-swap crossing glides) are reused
+  tuned and on the grid (`beep`, `slurp`, `thwump`, `clack`, `thunk`, `chime`, `tri`, `cross`).
+  **Transitions are designed per destination** (`enter`, and the leaving cue's `exit`): motor spin-up,
+  launcher shot, chain rattle, filter opening, single impact, tape stop, reversed swell, chime
+  glissando, drop to silence, choir swell, low-pass down. A timer change leads INTO the downbeat (it is
+  cued ahead); a tap's starts on it; changes under 0.6 s apart play none, the newest cue wins.
+  **One reveal grammar** (`impact`): low hit, the field chime on the cue's note, a short tail, the cue
+  dipping 4 dB, on the downbeat the hero lands on. The player's figures shape the cues (`scoreData`).
+  **THE SEAM is `soundtrack.ts`**: the page only calls `Soundtrack` (`card`, `cue`, `held`, `hidden`,
+  `enabled`, `close`); a licensed recording would be a second `Score` (a buffer per card started on its
+  downbeat). The score is its OWN LAZY CHUNK (`score-*.js`, bundleaudit route `score`), fetched when
+  the page opens; the audio context is made at once so the opening gesture can unlock it, and calls made
+  before it arrives are replayed (a card under way is joined where it is).
+  **EACH CARD'S GRID** (`tempo.ts` `Grid`, `performance.now()` ms): a card's change is its cue's first
+  downbeat (the cold open's is the title arriving), the progress bar is slowed onto the card's next bar
+  line (`alignToBar`: slowed, or nudged by at most 150 ms, ending a frame early), and the hero lands on
+  the cue's `land` downbeat (`revealAt` derives from it). The score maps times onto the audio clock with
+  `getOutputTimestamp` and schedules 250 ms ahead. The timer's coming change is CUED at its bar line
+  (so its lead-in can start early) and withdrawn by any pause. A held press muffles and ducks it, a
+  hidden tab mutes it, leaving closes the context. Where the browser needs a gesture, the cold open
+  waits under "Tap to start", and that press is not also a step. The switch beside Close is
+  `WRAPPED_SOUND_KEY`; the app's master volume scales it. Reduced motion does not change the sound.
+  `performance.mark('dsim-cue')` records each cue's start (the capture harness reads it).
+- **Entrances are `scripts(R, B)`** in `stage.ts`, built per card from its `revealAt`/`buildAt` (travels 1.3 to 1.7 s, items 90 to 250 ms apart; the badges an eighth of their cue apart).
+  ⚠️ Each animation is ONE keyframe with `offset: 0` and `fill: 'backwards'`: the end is the element's
+  own resting style, so nothing snaps when it ends. A lone keyframe WITHOUT `offset: 0` is read as the
+  END keyframe and the animation runs backwards; that shipped for one build.
+- **Numbers count while they travel** (`count`, the travelling ancestor's clock, so a hold freezes
+  them) and land as the travel ends. Each number reserves its final width (`.wr-tok-res`, hidden) with
+  the live text right-aligned over it, so nothing beside it moves while it counts.
+- **Match cuts:** standing's own dot blooms into the community card's colour; the cold open's mark flies
+  to the title's mark. Nothing else.
+- **Cold open** (~1.8 s, once, a tap skips): the mark, the name and the year rise; the shapes gather on
+  the mark and spread as the title's colour blooms from it; the mark lands in the title's logo box.
+- **Reduced motion:** a 180 ms cross-fade, final values, no loops, no cold open, no auto-advance (the
+  segments are a step indicator); the colour still changes.
+- **Measured** (2026-12-14, offscreen Electron, 4x CPU throttle, 390x844): p95 frame 16.8 ms through every change and entrance; the worst single frame 67 ms, once, on standing to community. Layout at
+  rest: every element of every card, read when its entrance ends, 600 ms and 3 s later, forward, back,
+  after a lead-in skip tap and across a hold, at 390x844 and 1366x768: 0 px.
+- **Rules it keeps.** Only `transform`, `translate`, `scale` and `opacity` animate (and the rating line's dash). Bars start at 0; the rating line is the one figure on its own
+  range, with its ends and peak printed, and it is drawn in measured pixels (a stretched viewBox needs
+  `non-scaling-stroke`, which breaks the dash draw into dashes). Figures are drawn in the poster's own
+  ink; the time card's split bar keeps `--ds-viz-1/2/3` on an ink slab, and the game card, the
+  community bands and the summary strip use the game fields `--ds-wr-decode/chain/biobuzz`. The share
+  image is 1080×1350 on the poster tokens, read at draw time, in the app's fonts.
+
+## WINTER DECOR (December and January, owner 2026-12-26)
+
+Snow, a string of lights, a snow drift with firs, and settled snow on a few things. On by default in season, off in one press. `src/winter.ts` is the switch; `<html data-winter>` is the only thing CSS reads.
+
+- **ONE SCENE, IN `index.html`.** `.wx` (four snow layers, the drift, the lights) is inline CSS and SVG because the boot screen shows before any file loads. The same rules then dress the match's loading screen, Home and Play, so nothing is written twice. The markup is in `index.html` and `src/ui/Winter.tsx`; a smoke check compares them. It costs `index.html` 4.3 KB gzipped, so keep the artwork small.
+- **The rest is lazy.** `src/ui/winterKit.ts` (`useWinter()`) fetches `Winter.tsx` and `winter.css` only while the decor shows, through `loadOptionalChunk`: a chunk that fails is a page without decor, never an error.
+- **Every rule starts `:root[data-winter]`** (checked). Turning the decor off is removing that attribute, so a rule outside it would stay up.
+- **Where the snow falls:** the boot screen, the loading screen, Home, Play and the popups over Play. Always behind the content. Not on reading pages, tables, forms or a live match. The results screen has none: its own rules allow no decoration.
+- **The drift and firs only where there is no stage:** the two loading screens and a phone's Home. Over the 3D hall they read as a sticker, and over the 2D field they grew out of it. The 3D scene has its own trees.
+- **NOTHING IS DRAWN HALF BEHIND A PANEL.** Play has no string of lights, because its panels cut it into pieces; its robot and modes panels carry a corner of settled snow instead. That snow sits outside the panel's box, so `winter.css` lifts those two panels' `overflow: hidden`.
+- **Ordinary pages** get a small still string of lights under the bar. It is `.ds-app`'s own background, so it takes no space, has no stacking context and scrolls away. `--wx-end` is where its last peg is: clear of the friends panel, open or collapsed. It is 34px tall, which keeps the bulbs off the page title and the search box.
+- **No flake group is seen twice.** The snow tiles of the three larger sizes are wider than 1920 and taller than 1080, and no two layers share a size. A smaller tile saves bytes and shows as a pattern.
+- **The snow layers move by `transform` and `translate`, the glow by `opacity`,** and nothing else. They pause under a dialog, whose scrim blurs what is behind it. Reduced motion stops them all.
+- **One snowfall across screens:** `useSharedClock` starts a new scene's animations where the boot screen's were, so flakes do not jump at the handover.
+- **The first-visit card** (`WinterCard`) is asked once per device, on Home, after everything else has had its turn (`useQuiet`). A visit that opens with it owed does not show the Wrapped invitation; that waits for the next visit. Not shown in a Discord activity, where storage may not last.
+- **The sponsor's marks are never covered or dressed.** The card sits above Home's footer for that reason.
+- **Audits run with it off** (`decodesim.winter` = `off` in `shiftaudit`, `shots`, `firstload` and the importer drivers), so a December run compares with a June one. `DSIM_WINTER=on` turns it on in `shiftaudit` and `firstload`.

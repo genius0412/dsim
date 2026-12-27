@@ -1,3 +1,4 @@
+import { stampReplayRules } from '../../src/sim/replay';
 import { readFileSync } from 'node:fs';
 import type { Check } from './harness';
 import { mkWorld3d } from './harness';
@@ -1617,7 +1618,7 @@ function settleChecks(check: Check): void {
     const STALL_DIST = 1;
     const onBeam = (al: Alliance, up: 'north' | 'south', x: number, v: number, patch?: number) => {
       const w = mkWorld3d('free', 1);
-      if (patch !== undefined) w.simPatch = patch;
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       w.balls.length = 0;
       const hive = w.biobuzz!.hives[al];
       hive.up = up;
@@ -1712,7 +1713,7 @@ function settleChecks(check: Check): void {
     // are measured off one of those matches (blue, up north), mirrored for the other pose.
     const pair = (al: Alliance, up: 'north' | 'south', patch?: number) => {
       const w = mkWorld3d('free', 1);
-      if (patch !== undefined) w.simPatch = patch;
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       w.balls.length = 0;
       const hive = w.biobuzz!.hives[al];
       hive.up = up;
@@ -1763,7 +1764,7 @@ function settleChecks(check: Check): void {
   {
     const dropNectar = (x: number, y: number, patch?: number): { onTiles: number | null; z: number } => {
       const w = mkWorld3d('free', 1);
-      if (patch !== undefined) w.simPatch = patch;
+      if (patch !== undefined) stampReplayRules(w, [], patch);
       w.balls.length = 0;
       w.balls.push({
         id: 1,

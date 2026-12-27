@@ -3,6 +3,7 @@ import type { BotDriver, BotSeat } from '../../types';
 import { createBiobuzzBot } from './policy';
 import { BB_AI_DEFAULT_TIER, BB_AI_TIERS, bbCoerceTier } from './tiers';
 import { bbBotBuild } from './builds';
+import { bbSnapStart } from '../start';
 
 /**
  * BIOBUZZ AI — the `GameSimModule.bot` registration (Day 3, `docs/biobuzz/plan-3d.md` §6).
@@ -44,6 +45,8 @@ export const BIOBUZZ_BOT: BotDriver = {
   build(opts: { seed: number; robotId: number; tier: string; alliance: Alliance }): RobotSpec {
     return bbBotBuild({ ...opts, tier: bbCoerceTier(opts.tier) });
   },
+  // canonical IS the blue frame, so the blue snap answers in the frame it was asked in
+  fitStart: (spec, pose) => bbSnapStart(spec, pose, 'blue'),
   // `drive` is DELIBERATELY ABSENT — see `BotDriver`'s header. A policy with hysteresis cannot
   // answer a memoryless one-shot with the same behaviour `create` produces, and a server calling
   // one while a client predicted with the other would disagree about what the bot did.

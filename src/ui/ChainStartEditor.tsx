@@ -414,7 +414,7 @@ export function ChainStartEditor({
           {/* CR snaps LIVE, every move (see `onMove`) — G04 plus the corner assembly
               leave a band too narrow to free-drag. DECODE's twin snaps on RELEASE, so
               the two tooltips must not be the same sentence. */}
-          <label className="ds-startpos-toggle" title="On: the robot follows your cursor along the legal band as you drag. Off: free placement, and an illegal pose isn’t saved.">
+          <label className="ds-startpos-toggle" title="On: a drag stays inside the legal band. Off: place it anywhere; an illegal pose isn’t saved.">
             <input type="checkbox" checked={snapOn} onChange={(e) => setSnapOn(e.target.checked)} />
             <span>Snap to legal</span>
           </label>

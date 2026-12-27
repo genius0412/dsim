@@ -5,13 +5,15 @@
  * holds them, stepped as a replay recorded under patch 5, to the pins the code before patch 6
  * produced. `npx tsx scripts/sideroller-pre6-scenes.ts 5` (or `live`) prints them.
  */
+import { unlabelled } from './simGolden';
+import { stampReplayRules } from '../src/sim/replay';
 import type { RobotSpec, World } from '../src/types';
 import { SIM_DT } from '../src/config';
 import { worldHash } from '../src/net/checksum';
 import { createBiobuzzWorld } from '../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../src/games/biobuzz/step';
 import { BB_FLOWERS, FLOWER_MOUTH } from '../src/games/biobuzz/config';
-import { cmd, setup } from './smoke-biobuzz/harness';
+import { cmd, intakeStaysDown, midDrive, setup } from './smoke-biobuzz/harness';
 import { SIDE_ROLLER_IMPORT_BUILD, SIDE_ROLLER_IMPORT_CAD_WHEEL } from './smoke-biobuzz/fixtures/sideRollerImport';
 import { initPhysics } from '../src/sim/physicsEngine';
 import { initPhysics3d } from '../src/games/biobuzz/sim3d/engine';
@@ -21,7 +23,7 @@ const fnv = (s: string): number => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
   return h;
 };
-const hashOf = (w: World): string => `${worldHash(w)}:${fnv(JSON.stringify({ ...w, simPatch: undefined }))}`;
+const hashOf = (w: World): string => `${worldHash(w)}:${fnv(JSON.stringify(unlabelled(w)))}`;
 
 /**
  * A DRIVER'S APPROACH: the robot faces FLOWER `fi`'s foot, `yawDeg` off square, with the point
@@ -41,7 +43,9 @@ export function stageFlowerDriveIn(
   delta = 0,
 ): { w: World; column: number[] } {
   const w = createBiobuzzWorld('free', 4100 + fi, [setup(0, 'blue', spec)], undefined, physics);
-  if (patch !== undefined) w.simPatch = patch;
+  // (patch 20's fold and lift have no gate: a pin from before it is run with the intake kept down)
+  if (patch !== undefined) stampReplayRules(intakeStaysDown(w), [], patch);
+  else midDrive('free', w);
   const r = w.robots[0];
   w.balls = w.balls.filter((b) => b.state.kind !== 'ground' && b.state.kind !== 'held');
   r.hopper = [];
@@ -89,7 +93,9 @@ export function flowerDriveInTakes(w: World, column: readonly number[]): number 
 function pushScene(patch: number | undefined): string {
   const std: Partial<RobotSpec> = { intakeMount: 'front', bbMech: { launcher: null, lift: null, intake: { kind: 'siderollers' } } as unknown as RobotSpec['bbMech'] };
   const w = createBiobuzzWorld('free', 4200, [setup(0, 'blue', SIDE_ROLLER_IMPORT_BUILD), setup(1, 'red', std, 1)], undefined, '3d');
-  if (patch !== undefined) w.simPatch = patch;
+  // (patch 20's fold and lift have no gate: a pin from before it is run with the intake kept down)
+  if (patch !== undefined) stampReplayRules(intakeStaysDown(w), [], patch);
+  else midDrive('free', w);
   w.balls = w.balls.filter((b) => b.state.kind !== 'ground' && b.state.kind !== 'held');
   const [a, b] = w.robots;
   a.hopper = [];

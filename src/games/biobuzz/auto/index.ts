@@ -25,6 +25,7 @@
  *
  * Time is `world.time`, the sim's own clock — never a wall clock.
  */
+import { tuneOf } from '../../../sim/sandbox';
 import { loadSeason } from '@horizon36596/zenith-season-biobuzz';
 import biobuzzField from '@horizon36596/zenith-season-biobuzz/field/biobuzz.field.json' with { type: 'json' };
 import type { AutoButtons, AutoCommand, AutoHost, GameAutoAdapter } from '../../../auto/types';
@@ -39,7 +40,6 @@ import {
   BB_AIM_TOL,
   BB_DUMP_RELOAD_S,
   BB_FIRE_INTERVAL,
-  BB_FIXED_FLY_DEFAULT,
   BB_HALF_X,
   BB_HALF_Y,
   BB_HOOD_DEFAULT_DEG,
@@ -91,8 +91,9 @@ const AIM_SETTLE_CAP_S = 3;
 export function bbAimSettled(world: World, r: RobotState): boolean {
   if (Math.abs(r.angVel) > AIM_SETTLED_RATE) return false;
   const want = bbAimHeading(r, bbAimTarget(world, r), !simPatchAtLeast(world, 4));
-  if (want !== null) return Math.abs(wrapAngle(want - r.heading)) < BB_AIM_TOL;
   const still = (v: number | undefined): boolean => Math.abs(v ?? 0) <= AIM_SETTLED_RATE;
+  // (a fixed launcher's own hood too, when it has one to move)
+  if (want !== null) return Math.abs(wrapAngle(want - r.heading)) < BB_AIM_TOL && still(r.bbTurretPitchVel);
   return still(r.bbTurretYawVel) && still(r.bbTurretPitchVel) && still(r.bbTurret2YawVel) && still(r.bbTurret2PitchVel);
 }
 
@@ -104,7 +105,7 @@ export function bbAimSettled(world: World, r: RobotState): boolean {
  */
 export function bbShotPatienceS(spec: RobotSpec): number {
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
-  const tune = spec.imported?.tune;
+  const tune = tuneOf(spec);
   let aimS: number;
   if (bbIsTurreted(launcher)) {
     const slew = tune?.turretSlew !== undefined ? (tune.turretSlew * Math.PI) / 180 : BB_TURRET_SLEW;
@@ -115,11 +116,11 @@ export function bbShotPatienceS(spec: RobotSpec): number {
     aimS = rate > 0 ? (2 * Math.PI) / rate : 0;
   }
   let beatS: number;
-  if (launcher.kind === 'fixed') {
-    const f = spec.flywheel;
-    const feed = tune?.shotInterval ?? f?.feedS ?? BB_FIXED_FLY_DEFAULT.feedS;
+  const f = spec.flywheel;
+  if (launcher.kind === 'fixed' && f) {
+    const feed = tune?.shotInterval ?? f.feedS;
     const rate = tune?.spinUp ?? FLY_RAMP_RPM_S * (1 - FLY_RAMP_INERTIA_SLOW * clamp(spec.flywheelInertia ?? 0, 0, 1));
-    const rpm = Math.max(0, ...(f?.rpm ?? BB_FIXED_FLY_DEFAULT.rpm));
+    const rpm = Math.max(0, ...f.rpm);
     // a launch takes FLY_SHOT_DROP of the wheel's speed, and the feeder waits for FLY_FEED_MIN_FRAC
     beatS = feed + (rate > 0 ? Math.max(0, rpm * (FLY_SHOT_DROP - (1 - FLY_FEED_MIN_FRAC))) / rate : 0);
   } else if (launcher.kind === 'dumper') {

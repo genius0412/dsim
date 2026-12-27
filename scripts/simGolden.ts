@@ -28,6 +28,7 @@
  * genuinely is not a behaviour change (a new world field that is always its default, say) and
  * you can say why in the commit.
  */
+import { stampReplayRules } from '../src/sim/replay';
 import { createHash } from 'node:crypto';
 import type { GameId, RobotCommand, World } from '../src/types';
 
@@ -104,18 +105,27 @@ export interface GoldenScene {
   patch?: number;
 }
 
+/**
+ * A world without its REPLAY LABELS (`stampReplayRules`): the patch it is stamped with and the
+ * `bbLowDeck` on each robot. They are not state the sim wrote, so a stamped scene hashes to the row the
+ * code of that patch produced.
+ */
+export function unlabelled(w: World): World {
+  return { ...w, simPatch: undefined, robots: w.robots.map((r) => ({ ...r, spec: { ...r.spec, bbLowDeck: undefined } })) };
+}
+
 /** run a scene: its checkpoint hashes (the last is the tick-`ticks` world) and the final world,
  *  which the caller should test for having actually DONE something — a scene of idle robots
  *  pins nothing */
 export function runGolden(scene: GoldenScene, dt: number): { hashes: string[]; world: World } {
   const w = scene.build();
-  if (scene.patch !== undefined) w.simPatch = scene.patch;
+  if (scene.patch !== undefined) stampReplayRules(w, [], scene.patch);
   const out: string[] = [];
   for (let t = 1; t <= scene.ticks; t++) {
     const cmds = new Map<number, RobotCommand>();
     for (const r of w.robots) cmds.set(r.id, (scene.command ?? scriptedCommand)(r.id, t));
     scene.step(w, dt, cmds);
-    if (t % scene.every === 0) out.push(goldenHash(scene.patch === undefined ? w : { ...w, simPatch: undefined }));
+    if (t % scene.every === 0) out.push(goldenHash(scene.patch === undefined ? w : unlabelled(w)));
   }
   return { hashes: out, world: w };
 }

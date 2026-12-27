@@ -47,6 +47,9 @@ export interface GameModule extends GameSimModule {
    * ⇒ no chime, which is DECODE and Chain Reaction.
    */
   teleopChimes?: readonly number[];
+  /** the playing surface's half-size where it is smaller than `bounds` (Chain Reaction's hold its
+   * accelerators too): what the winter backdrop is laid round. Absent is `bounds`. */
+  boardHalf?: { halfX: number; halfY: number };
   /** `screenUp` is world-space "up" for z-lift — CR raises the beams into extruded tubes. */
   drawField(ctx: CanvasRenderingContext2D, world: World, screenUp?: Vec2): void;
   /** extra overlays drawn after the field, before robots (DECODE: ramp strips) */
@@ -301,6 +304,9 @@ export interface GameModule extends GameSimModule {
   tutorial?: TutorialSpec;
 }
 
+/** one tab's worth of a builder (a phone's, `PhoneBuilder.tsx`) */
+export type BuilderPart = 'frame' | 'intake' | 'shooter';
+
 /** props for `GameModule.Builder` and `GameModule.DrivingRows` */
 export interface GameBuilderProps {
   spec: RobotSpec;
@@ -330,6 +336,8 @@ export interface GameBuilderProps {
    * placement editor says WHERE along it). Absent ⇒ the full builder, as before.
    */
   hideFrame?: boolean;
+  /** draw this block alone. Absent ⇒ every block */
+  part?: BuilderPart;
 }
 
 /** props for `GameModule.Preview` — matches `RobotPreview` / `ChainRobotPreview` */
@@ -762,8 +770,9 @@ export interface RobotPreviewScene {
   /** ONE frame at `size`x`size` CSS pixels, synchronously, as a PNG data URL — of `spec` when
    * given, with the build on show put back before the task ends. */
   capture(size: number, spec?: RobotSpec, alliance?: Alliance): string;
-  /** resolves once the first build's shaders are compiled off the main thread */
-  ready(): Promise<void>;
+  /** resolves once `spec` (else the build on show) can be drawn as it will stay, an import's code and mesh
+   * included, and the first build's shaders are compiled off the main thread */
+  ready(spec?: RobotSpec): Promise<void>;
   dispose(): void;
 }
 

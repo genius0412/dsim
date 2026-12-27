@@ -1,3 +1,4 @@
+import { tuneOf, wheelExitCap, wheelGain } from './sandbox';
 import type { FlywheelSpec, RobotCommand, RobotSpec, RobotState } from '../types';
 import * as C from '../config';
 import { approach, clamp } from '../math';
@@ -66,18 +67,25 @@ export function flyFeedDue(r: RobotState, world: { time: number; simPatch?: numb
   return world.time + eps >= r.fireReadyAt;
 }
 
+/** the exit speed `spec`'s launcher gives off a wheel of `wheelMm` at `rpm`, in/s: its shot style's gain
+ *  and its own cap (`src/sim/sandbox.ts`). For every other robot it is `flyExitSpeedAt` exactly. */
+export function flyExitAt(spec: RobotSpec, wheelMm: number, rpm: number): number {
+  const cap = wheelExitCap(spec);
+  return Math.min(flyExitSpeedAt(wheelMm, rpm, cap) * wheelGain(spec), cap);
+}
+
 /** the exit speed this robot's wheel gives an artifact fed NOW, in/s */
 export function flyExitSpeed(r: RobotState): number {
   const f = r.spec.flywheel;
   if (!f) return 0;
-  return flyExitSpeedAt(f.wheelMm, r.flyRpm ?? 0);
+  return flyExitAt(r.spec, f.wheelMm, r.flyRpm ?? 0);
 }
 
 /** the exit speed at the selected SETPOINT — what aim and the shot preview plan around */
 export function flyPlannedSpeed(r: RobotState): number {
   const f = r.spec.flywheel;
   if (!f) return 0;
-  return flyExitSpeedAt(f.wheelMm, flySetpoint(r));
+  return flyExitAt(r.spec, f.wheelMm, flySetpoint(r));
 }
 
 /** spawn: the wheel is already at its first setpoint (DECODE's rule — no spin-up before the
@@ -104,7 +112,7 @@ export function flyStep(r: RobotState, cmd: RobotCommand | undefined, enabled: b
     else r.flyPresetUpAt = p.upAt;
     if (p.press) r.flyPreset = (flyPresetIndex(r) + 1) % f.rpm.length;
   }
-  const spinUp = r.spec.imported?.tune?.spinUp;
+  const spinUp = tuneOf(r.spec)?.spinUp;
   const rate = spinUp !== undefined ? spinUp : C.FLY_RAMP_RPM_S * (1 - C.FLY_RAMP_INERTIA_SLOW * clamp(r.spec.flywheelInertia, 0, 1));
   r.flyRpm = Math.round(approach(r.flyRpm ?? 0, flySetpoint(r), rate * dt));
 }

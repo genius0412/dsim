@@ -163,7 +163,7 @@ Mostly quiet, warm-neutral surfaces; color is spent deliberately, not decorative
 
 ### Canvas-only (`on-field` family)
 
-- **On-Field** (#f9faf7) / **On-Field Dim** / **On-Field Accent** (#5fb597): the ONLY colors allowed on the game canvas itself. The field mat is hardcoded dark in both app themes, so canvas text/lines never invert with the UI theme — they're a closed, separate set. Never reach for `ink`/`mut`/`accent` when drawing on the canvas. `stage-bg` (the results screen) and `scrim`/`scrim-strong` (the veils over the field or behind a dialog) are in the same non-inverting zone.
+- **On-Field** (#f9faf7) / **On-Field Dim** / **On-Field Accent** (#5fb597): the ONLY colors allowed on the game canvas itself. The field mat is hardcoded dark in both app themes, so canvas text/lines never invert with the UI theme — they're a closed, separate set. Never reach for `ink`/`mut`/`accent` when drawing on the canvas. `stage-bg` (the loading screen, the menu stage) and `scrim`/`scrim-strong` (the veils over the field or behind a dialog) are in the same non-inverting zone.
 
 ### Neutral
 

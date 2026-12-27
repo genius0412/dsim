@@ -32,6 +32,7 @@
 // TYPE-ONLY, so it costs the chunk nothing — the light-seam rule above is about VALUE imports.
 import type { World } from '../../../types';
 import { biobuzzPhysics } from '../state';
+type KeptEngine = NonNullable<ReturnType<Physics3dImpl['keepEngine']>>;
 
 /** the resolved module's shape — `typeof import(...)`, so every caller gets the package's own
  * types without a second, hand-maintained copy of them. */
@@ -121,6 +122,14 @@ export function physics3dImpl(): Physics3dImpl {
 export function disposePhysics3dFor(world: World): void {
   if (!impl) return;
   impl.disposeEngineFor(world);
+}
+
+/** a replay's saved point, both ways (`keepEngine` / `seatEngine`); no-ops for a 2D world, like the above */
+export function keepPhysics3dFor(world: World): KeptEngine | null {
+  return impl ? impl.keepEngine(world) : null;
+}
+export function seatPhysics3dFor(from: World, to: World, kept: KeptEngine | null): void {
+  impl?.seatEngine(from, to, kept);
 }
 
 /**

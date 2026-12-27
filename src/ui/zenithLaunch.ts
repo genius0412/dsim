@@ -45,7 +45,7 @@ export interface LaunchOptions {
 }
 
 /** What DSIM says when the browser blocked the popup (sweep DSIM-6: opening Zenith by hand cannot connect to DSIM). */
-export const POPUP_BLOCKED = 'The browser blocked Zenith’s window. Allow pop-ups for this site, then try again.';
+export const POPUP_BLOCKED = 'Pop-ups are blocked. Allow them for this site.';
 
 /** Returns null when Zenith opened, or the sentence to show when it could not. */
 export function launchZenith(o: LaunchOptions): string | null {
@@ -101,10 +101,12 @@ export function launchZenith(o: LaunchOptions): string | null {
       } catch (err) {
         return err instanceof Error ? err.message : String(err);
       }
-      const tooLarge = autoTooLarge(text);
-      if (tooLarge) return tooLarge;
       const current = loadAutoLibrary(game);
       const plan = planHostSave(current, state, name, text);
+      // measured as it travels: the text plus the waypoints this save will store beside it, so a routine whose
+      // waypoints push it over the frame is refused here, not stored and then stripped of them on the wire
+      const tooLarge = autoTooLarge(text, plan.ok ? plan.entry.waypoints : undefined);
+      if (tooLarge) return tooLarge;
       if (!plan.ok) return plan.error;
       const next = upsertAuto(current, { ...plan.entry, source: 'zenith', savedAt: Date.now() });
       if (!saveAutoLibrary(game, next)) return 'DSIM couldn’t store it on this device: browser storage is full.';

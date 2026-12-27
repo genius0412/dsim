@@ -143,6 +143,7 @@ export function MechanismsStep({
               min={-180}
               max={180}
               step={15}
+              snap={1}
               onCommit={(deg) => onMech({ ...mech, shooterYawDeg: wrapDeg(deg) })}
             />
           )}

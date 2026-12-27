@@ -9,7 +9,7 @@
  * it busy for minutes: `signal` TERMINATES the worker, which takes its occt workers with it.
  */
 import { ImportError, abortError } from './importError';
-import type { StepPart, StepRequest, StepResponse, StepStage } from './stepConvert';
+import type { StepMotorNames, StepPart, StepRequest, StepResponse, StepStage } from './stepConvert';
 import type { ZipEntry } from './zip';
 
 export type StepProgress = (stage: StepStage, frac?: number) => void;
@@ -21,7 +21,7 @@ export function readStep(
   onProgress?: StepProgress,
   signal?: AbortSignal,
   keepSmall = false,
-): Promise<{ parts: StepPart[]; trisIn: number; notes: string[] }> {
+): Promise<{ parts: StepPart[]; trisIn: number; notes: string[]; solids?: Uint32Array; motors?: StepMotorNames; partNames?: StepMotorNames }> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(abortError());
@@ -52,16 +52,18 @@ export function readStep(
         return;
       }
       end();
-      if (m.kind === 'done') resolve({ parts: m.parts, trisIn: m.trisIn, notes: m.notes });
+      if (m.kind === 'done') resolve({ parts: m.parts, trisIn: m.trisIn, notes: m.notes, ...(m.solids ? { solids: m.solids } : {}), ...(m.motors?.length ? { motors: m.motors } : {}), ...(m.partNames?.length ? { partNames: m.partNames } : {}) });
       else reject(new ImportError(m.code ?? 'step-failed', m.message));
     };
     worker.onerror = (e) => {
       e.preventDefault();
       end();
-      // silent and then an error: the script did not load. Part-way: it ran out of something.
+      // silent and then an error: the script did not load. Part-way: it ran out of something. Light
+      // detail (only offered at Full) leaves the smallest parts out; a GLB or STL is not offered, as
+      // the editor refuses both (`occtDied` in `stepSplit.ts` says the same for an occt worker)
       reject(
         heard
-          ? new ImportError('step-failed', `Couldn’t finish reading ${name} (${e.message || 'the STEP reader stopped'}). The browser may have run out of memory: close other tabs and try again, or export a GLB or STL.`)
+          ? new ImportError('step-failed', `Couldn’t finish reading ${name} (${e.message || 'the STEP reader stopped'}). The browser may have run out of memory: close other tabs and try again${keepSmall ? ', or choose Light detail' : ''}.`)
           : new ImportError('step-reader', `Couldn’t load the STEP reader (${e.message || 'its script did not load'}). Check your connection and try again.`),
       );
     };

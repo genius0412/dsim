@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { ImportedRobot, Vec2 } from '../../types';
 import { topImageFrame, triangleCount, type MeshPart } from '../geometry';
-import { THUMB_PX, TOP_IMAGE_PX, type MotionPart } from '../types';
+import { THUMB_PX, TOP_IMAGE_PX, type MeasuredHood, type MotionPart } from '../types';
 import { bakeModelOff } from './importSession';
 import { buildMeshGroup, disposeTree } from './meshGroup';
 
@@ -22,6 +22,8 @@ export interface BakeInput {
   descriptor: ImportedRobot;
   /** the moving parts as measured (MODEL frame, starting pose); each becomes a node of its own */
   motion?: MotionPart[];
+  /** the hood that tilts with the shot, as measured: a node of its own under its turret */
+  hood?: MeasuredHood;
   onProgress?: (stage: 'mesh' | 'top' | 'thumb') => void;
 }
 
@@ -129,6 +131,7 @@ export async function bake(input: BakeInput): Promise<BakeResult> {
     origin: input.origin,
     descriptor: input.descriptor,
     motion: input.motion ?? [],
+    ...(input.hood ? { hood: input.hood } : {}),
   });
   input.onProgress?.('top');
   const top = await renderTop(robotParts, input.descriptor.hull);

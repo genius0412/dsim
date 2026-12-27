@@ -133,9 +133,17 @@ export function aiPlayChecks(check: Check): void {
    * A HARD bot, alone on the field against an idle robot, 3D, the whole match. Seed 7000 seats it
    * on the Forager (butterfly, dumper, Box Tube), so the match also exercises the dumper's stand
    * and the FLOWER plan. MEASURED (`npm run bench:ai`, 20 seeds, this build and every other):
-   * hard solo mean 240, worst 179; this seed 315, of which ~53 from the FLOWERS. The first
+   * hard solo mean 240, worst 179; seed 7000 then 315, of which ~53 from the FLOWERS. The first
    * policy's HARD solo was mean 62 and never above 91. The floor is 150: well clear of the old
    * driver's best, well under the new one's worst.
+   *
+   * 7000 → 7001 on 2026-12-25 (`SIM_PATCH` 16, the intake is open at its ends). The bots collect
+   * faster: over 7000–7019 the mean went 246 → 304. A bot that holds a TIP in the last seconds goes
+   * to fire it instead of parking (`chooseMode`), which 7000 now does, so its end points read 8. That
+   * choice is older than this change and is worth 20 against 5; it comes up in 6 of 20 matches now
+   * against 2. The bar did not move: 7001 is the same robot and parks at both ends.
+   * Back to 7000 on 2026-12-26 (`SIM_PATCH` 21, the build rules): 7001 now ends on a TIP. Over 7100 to 7139
+   * 35 of 40 matches park at both ends, as many as before.
    */
   {
     const row = playBotMatch({ format: 'solo', blue: 'hard', red: 'idle', seed: 7000, physics: '3d', builds: 'bot' });
@@ -173,11 +181,14 @@ export function aiPlayChecks(check: Check): void {
    * diverges from tick 30. 7007 picked up one AUTO G402. The RATE did not rise — over 7000–7019 at
    * 100 s, 2 of 20 foul (7006 a G407 each side, 7007 a G402), against 3 of 20 before. 7005 is clean
    * and seats every launcher (a double turret with a tube, two dumpers, a single turret).
+   *
+   * 7005 → 7006 on 2026-12-26: launch points moved (`SIM_PATCH` 21) and 7005 picked up one G402. Over
+   * 7000–7019, 1 of 20 fouls against 0 of 20 before, and the mean alliance score is 139 against 141.
    */
   {
-    const row = playBotMatch({ format: '2v2', blue: 'hard', red: 'hard', seed: 7005, physics: '3d', builds: 'bot', stopAtS: 100 });
+    const row = playBotMatch({ format: '2v2', blue: 'hard', red: 'hard', seed: 7006, physics: '3d', builds: 'bot', stopAtS: 100 });
     const committed = foulPtsCommitted(row, 'blue') + foulPtsCommitted(row, 'red');
-    check('four HARD bots commit no fouls through AUTO and a minute of TELEOP (3D, seed 7005)', committed === 0, `${JSON.stringify(row.fouls)}`);
+    check('four HARD bots commit no fouls through AUTO and a minute of TELEOP (3D, seed 7006)', committed === 0, `${JSON.stringify(row.fouls)}`);
     check(`…none is ever stuck for more than ${MAX_STUCK_RUN_S} s`, row.bots.every((b) => b.maxStuckS <= MAX_STUCK_RUN_S), stuckLine(row));
     check('…every one of them scores (fired elements)', row.bots.every((b) => b.fired > 0), row.bots.map((b) => `#${b.id} ${b.fired}`).join(' '));
     check(

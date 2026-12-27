@@ -56,7 +56,7 @@ import { ConsoleHead } from './ConsoleHead';
  */
 const HOST_STEPS = [
   { what: 'Clone the code', cmd: `git clone ${LINKS.repo}` },
-  { what: 'Open the code root', cmd: 'cd dsim' },
+  { what: 'Open its folder', cmd: 'cd dsim' },
   { what: 'Install once', cmd: 'npm ci' },
   { what: 'Host', cmd: 'npm run lan' },
 ] as const;
@@ -472,8 +472,8 @@ export function LanPanel({
                 {!tabHost && (
                   <>
                     <p className="ds-hint">
-                      Needs internet for a moment at the start so players can find each other. After
-                      that the match stays on your network.
+                      Needs internet at the start so players can find each other. The match itself stays
+                      on your network.
                     </p>
                     {!signedIn && !anonHostOk && (
                       <p className="ds-hint warn">Sign in to host. Matches are saved to your account.</p>
@@ -613,8 +613,8 @@ export function LanPanel({
               <div className="ds-panel ds-panel-body stack">
                 <p className="ds-lan-state">Host without browser</p>
                 <p className="ds-hint">
-                  Runs the game server from a terminal, so it works with no internet at all. Players
-                  join by address instead of a code. Needs Node.js and Git, on macOS, Windows or Linux.
+                  Runs the game server from a terminal, with no internet. Players join by address
+                  instead of a code. Needs Node.js and Git on macOS, Windows or Linux.
                 </p>
                 <ol className="ds-lan-steps">
                   {HOST_STEPS.map((step) => (
@@ -628,8 +628,8 @@ export function LanPanel({
                   ))}
                 </ol>
                 <p className="ds-hint">
-                  It prints the addresses to share and hosts until you press Ctrl-C. The first run takes
-                  a minute to build. Players don’t install anything.
+                  It prints the addresses to share and runs until you press Ctrl-C. The first run takes
+                  about a minute to build. Players only need a browser.
                 </p>
               </div>
 

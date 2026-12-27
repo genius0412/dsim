@@ -1,4 +1,4 @@
-<!-- governs: src/ads/**, server/kofi.ts, src/legalText.ts, src/analytics.ts, src/analyticsPref.ts, src/pageviews.ts, src/pathScrub.ts, src/storageKeys.ts, server/analytics.ts, server/analyticsImport.ts -->
+<!-- governs: src/ads/**, server/kofi.ts, src/legalText.ts, src/analytics.ts, src/analyticsPref.ts, src/pageviews.ts, src/pathScrub.ts, src/ga.ts, src/storageKeys.ts, server/analytics.ts, server/analyticsImport.ts, site/**, scripts/sitegen.mjs, scripts/siteroutes.mjs, scripts/sitePlugin.mjs, scripts/siteroutecheck.mjs, scripts/siteaudit.mjs, vercel.json, public/robots.txt -->
 # Monetization — ads and the supporter tier
 
 Perks are cosmetic or convenience ONLY — never anything affecting how a robot drives or scores.
@@ -15,7 +15,12 @@ Not yet deployed. `HANDOFF.md` has the full write-up; the load-bearing rules:
 
 - **`src/ads/adsense.ts` is the single gate.** Ads are OFF unless `VITE_ADSENSE_CLIENT`
   is set, and are suppressed unconditionally in the Electron build (AdSense forbids app
-  wrappers), on touch, and for supporters. `AdsProvider` FAILS CLOSED — ads stay off
+  wrappers), on touch, and for supporters. ⚠️ **The desktop shell enforces it too, not only the
+  gate** (2026-11-26): the shell loads the live site, which carries the publisher tag in
+  `index.html` for the web crawler, so `lockDownSession` (`electron/main.cjs`, hosts in
+  `electron/permissions.cjs`) cancels the AdSense, DoubleClick, ad-services and ad-quality requests
+  with `webRequest.onBeforeRequest` before any script runs. Add a new ad host there as well as to
+  the gate (`docs/area/sponsor.md`, "Desktop shell: what a page may do"). `AdsProvider` FAILS CLOSED — ads stay off
   until the entitlement check settles, so a supporter never sees a flash of them.
 - **Ads are NON-PERSONALIZED by default and tagged TFUAC.** DSIM simulates FTC
   (grades 7–12) and the sim is fully playable SIGNED OUT, so most impressions carry no
@@ -205,7 +210,19 @@ Not yet deployed. `HANDOFF.md` has the full write-up; the load-bearing rules:
     - Imported days are whole UTC days: range ends round to the nearest midnight, and an hourly
       range that reaches them is returned by day (`grain`). The chart marks the boundary.
     - `imported` stays in the response as `null` so a pre-change admin page does not break.
-  - **`LEGAL_UPDATED` moved to October 10, 2026** (owner) for Public rooms: a signed-in host's in-room name, the game, the seats and the room code are listed in Browse rooms while the room is still a lobby. Earlier: **September 25, 2026** (owner) for first-party analytics, the host's
+  - **`LEGAL_UPDATED` moved to November 26, 2026** (merge audit; `LEGAL_VERSION` is now `2026-11-26`)
+    for imported robots in rooms: the privacy section "Imported robots in rooms" (everyone in the room
+    and any watcher sees the robot's outline and measurements; its top picture and, in BIOBUZZ, a lighter
+    copy of its model go only if its owner turns sharing on, are held in the game server's memory while
+    the room lasts and are never written to a database or a replay; a Public room's watchers get the
+    picture only and only signed-in players' looks are shown; turning sharing off stops it, though
+    someone who already received it keeps it until they leave), the Replays bullet (a replay of a room
+    match with an imported robot holds its measurements, never its model or pictures), the storage
+    registry's `ROBOT_LIBRARY_DB` row (measurements travel with the settings and reach the room and its
+    saved replay) and the new `IMPORT_SHARE_KEY` row, and the terms' "Imported robots." paragraph. **EVERY
+    signed-in account accepts the terms once more**, and it is a CLIENT and a SERVER change (the accept
+    route records the server's own constant), so both deploy. It ships with the merge and not with the
+    importer's opening, so production accounts accept once and not twice. Earlier: **October 10, 2026** (owner) for Public rooms: a signed-in host's in-room name, the game, the seats and the room code are listed in Browse rooms while the room is still a lobby. Earlier: **September 25, 2026** (owner) for first-party analytics, the host's
     count removed and browser DNT/GPC no longer gating it: every signed-in account accepts once.
 - Analytics events (`src/analytics.ts`, `VITE_ANALYTICS=1`, cookieless, one sink: our own).
   **Rule: no identifiers in any event payload** — counts and enums only.
@@ -259,3 +276,116 @@ Built on branch `feat/privacy-cookies` for roadmap item 8.
 
 ---
 
+---
+
+## Static content pages (`site/pages`), real 404s, the route rewrites
+
+AdSense refused the site as "low value content" because every URL answered the same menu page. The
+fix is real HTML: guides, an FAQ, About and a patch-note archive, generated at build time. No
+framework, no client bundle (`npm run bundleaudit` must not move).
+
+- **Source**: one file per page, `site/pages/<path>.html` (`/guides/driving` is
+  `site/pages/guides/driving.html`): a front-matter comment (`title` max 55, `description` 120 to
+  155, `nav` max 28, `order`, `schema` article|faq|about, `updated`) and a body from a closed element
+  list (h1 first and once, `p`, `p.lede`, `h2[id]`, `h3`, lists, `dl`, `table`, `a`, `strong`, `em`, `kbd`,
+  `code`, `aside.note`). `scripts/sitegen.mjs` `buildSite()` is pure and **throws on a violation**
+  (missing key, length, a disallowed element or attribute, a second h1, an internal link that resolves
+  to nothing). `/guides` (the hub), `/patch-notes`, `404.html` and `sitemap.xml` are generated, not
+  written. Voice and truth rules for the writers are in `scratch/site/BRIEF-common.md`.
+- **Look**: the app's own. `TOKENS` in `sitegen.mjs` copies `shell.css`'s values and the page CSS
+  restates the app's bar, buttons, panels and table; both fonts are served from `/fonts/`.
+  `siteaudit` fails when a token drifts from `shell.css` or a font is not emitted.
+- **Plugin**: `scripts/sitePlugin.mjs`, in `vite.config.ts`. Build emits `<path>/index.html` per page and
+  fails ONLY for a page validation error or a route disagreement, never for announcements data (rows of
+  the wrong shape are dropped, any error building `/patch-notes` gives the failed-fetch page). `vite
+  dev` answers only /guides, /faq, /about, /patch-notes and /sitemap.xml (every other request is passed
+  on untouched), builds once and rebuilds when a file under `site/pages` changes, and fetches
+  announcements only when /patch-notes is first requested. `vite preview` mirrors vercel.json over `dist`.
+  `ELECTRON=1` emits nothing (the shell loads the live site; page links cannot resolve under `file://`).
+  `public/sitemap.xml` is GONE: the sitemap is generated, the app's own 12 URLs live in
+  `scripts/siteroutes.mjs` `APP_SITEMAP`. Styles are inline in each page (tokens copied from
+  `src/ui/shell.css`; the audit checks their contrast), so there is no fingerprinted asset to chase.
+- ⚠️ **`/patch-notes` is built from the same rows the app's Changes screen reads**
+  (`GET /api/announcements`, which are DATABASE rows, not files), fetched AT BUILD TIME with an
+  8 s timeout from the host the app itself polls (`gameServerHttpUrl()`: the first of
+  `VITE_GAME_SERVERS`/`VITE_GAME_SERVER_URL` through its primary router, `PRIMARY_HOSTS` in
+  `src/net/primaryHost.ts`, so no satellite is woken; stable builds with neither fall back to the
+  production host). So it is as fresh as the last deploy; publish a note, then deploy (or redeploy) to
+  list it. A failed fetch does not fail the build: the page is built empty, `noindex`, and left out of the
+  sitemap, so an outage cannot publish an empty page to search.
+- ⚠️ **THE CATCH-ALL REWRITE IS GONE, so the rewrite list in `vercel.json` is load-bearing.** Vercel
+  resolves the filesystem (files, functions) first, then rewrites, then serves `404.html` with a 404
+  for anything left (and never serves it while a rewrite matches every request). `vercel.json` keeps
+  `/download/:asset` and adds two rewrites to `/index.html`: `/<game>` plus everything under it (one
+  alternation built from `GAME_IDS`) and the legacy unprefixed first segments `parseScreen` still
+  resolves (`LEGACY_SEGMENTS` in `scripts/siteroutes.mjs`; the password-reset and verify emails are
+  among them, and `play`, which the router emitted before game prefixes existed). Each rule takes the
+  segment or the segment plus `/...`, never characters glued on: `/landing`, `/admin.php` and
+  `/downloads` are 404s, and a future page whose slug starts with a legacy word is not swallowed (a
+  word the router accepts as its own, like `records`, is its own entry). Unknown top-level paths 404. **A new game id, or a new unprefixed route in
+  `parseScreen`, must be added here or its links 404 in production**; there is no preview deployment
+  of a branch (`ignoreCommand` builds only main and alpha), so the route checks are the safety
+  net, and they run IN EVERY WEB BUILD: `scripts/siteroutecheck.mjs` (also `npm run siteaudit`) reads
+  `GAME_IDS`, `parseScreen` and `screenSuffix` from source and `sitePlugin.mjs` fails `npm run build`,
+  naming the route, if a path the app emits is not caught, a content page is, a junk path is, or
+  `vercel.json` differs from `computeRewrites()`. The reader understands `startsWith('/x')`, double
+  quotes, template strings, `=== '/x'` and `^/x` regexes, and FAILS (never passes silently) on
+  `split`, `includes`, `new RegExp` and the like or when `parseScreen` cannot be found: write route
+  tests in the understood forms, or teach the reader. Do not turn on `cleanUrls` or `trailingSlash` (the audit refuses it).
+  Ship to alpha first and run the curl list in `scratch/site/notes-E.md` before main.
+- **Alpha**: every non-stable build (`VITE_APP_CHANNEL`) stamps `noindex, nofollow` on `index.html`
+  and every page; canonicals stay on `https://www.playdsim.com`. `robots.txt` stays crawlable on
+  purpose: a `Disallow: /` would stop a crawler ever reading the noindex.
+- **Links in**: the app footer (`SitePageLink` in `AppShell.tsx`) and `#seo-home` link Guides, FAQ and
+  About as plain anchors with `target="_blank"`. Not router links: a same-window navigation would
+  drop a live match, leave the Discord Activity frame, and in the desktop shell load a chrome-less page
+  with no way back (`electron/main.cjs` hands only new-window requests to the browser, and filters
+  `will-navigate` for `mailto:` alone).
+- **Titles**: `<title>`, `og:title` and `twitter:title` are the page's own title plus ` · DSIM`, the suffix
+  added only when the title does not already say DSIM. The 404 page has no canonical and no `og:url`.
+- **The FIRST sentence** in every page footer (`FIRST_DISCLAIMER_HTML`) is the wording of FIRST's
+  trademark policy (rev. 2025-04-19, "What disclaimers do I have to use"). The audit pins it. No ads
+  code. These pages carry no analytics of their own except the Google Analytics snippet below, which exists
+  only in a stable build that sets `VITE_GA_ID`.
+
+## Google Analytics (production website only)
+
+An advertising partner accepts visit counts only from Google Analytics, so GA4 is on the PRODUCTION
+WEBSITE and nowhere else. It counts visits; it is never used for advertising, and most visitors are
+teenagers.
+
+- **The gate** is `gaAllowed` in `src/ga.ts`; the app and the static pages both apply it. GA loads only
+  when ALL hold: the build has `VITE_GA_ID` matching `^G-[A-Z0-9]{6,12}$`; the build's first-party flag
+  `VITE_ANALYTICS=1` is on (the flag the Your data switch reads, so the switch is never greyed out while
+  GA runs); the host is `www.playdsim.com` or `playdsim.com` (from `SITE_URL`); not the desktop app or
+  `file:`; the Your data switch (`analyticsAllowed`) is on; `navigator.globalPrivacyControl` is not true.
+  Otherwise nothing of Google's is requested and nothing is defined on `window`. The desktop shell also
+  cancels the Google hosts (`electron/permissions.cjs`).
+- **Env**: `VITE_GA_ID`, set ONLY in Vercel's Production environment, next to `VITE_ANALYTICS=1`. Alpha and
+  every other build leave it unset and the generated HTML is byte-identical to before. A non-stable channel
+  never gets the snippet, and neither does a build without `VITE_ANALYTICS=1`.
+- **What this code sends**: `page_view` is the only event THIS CODE sends, no user id, no custom events
+  (GA4's own Enhanced measurement events, see the dashboard setting below, are separate).
+  Consent Mode: ad storage, ad user data and ad personalisation are denied everywhere; analytics storage is
+  denied in the EEA, GB, CH and the EU outermost regions (`GA_DENY_REGIONS`, no banner) and granted elsewhere.
+  Google signals and ad personalisation signals are off. `page_location` is the origin plus `gaPathOf`
+  (`normalizePath`, then only fixed router words survive, so a typed competition slug is `:slug` and an
+  unknown word is `:x`); `page_title` is `DSIM` plus that path; `page_referrer` is always set (an origin,
+  this site's root, or empty).
+- **The switch**: turning measurement off sets `ga-disable-<id>` at once and deletes the `_ga` and `_ga_*`
+  cookies (`gaSync`).
+- **Static pages** (`/about`, `/faq`, `/guides/*`, `/guides`, `/patch-notes`; not `404.html`) get an inline
+  snippet from `gaSnippet` in `scripts/sitegen.mjs`, with the same gate read at run time (hostname, desktop
+  shell, `file:`, `globalPrivacyControl`, the `decodesim.analytics` key). `siteaudit` runs it against stubs.
+- **Owner dashboard setting**: in the GA4 web stream, Enhanced measurement may be ON, with two sub-options
+  OFF: "Page changes based on browser history events" and "Form interactions". Measured 2026-11-28: with
+  history events on, GA4 itself sent a `page_view` on every history change carrying the RAW address (a
+  profile name, a reset token) and the raw previous address as referrer. Scroll, outbound-click and
+  download events are sent by GA4 itself and carry the scrubbed `page_location`. Before any release that
+  turns GA on, run `scratch/site/verify/ga-drive2.cjs` on a stable build with the real id; its scenario A
+  must show no address containing a name or a token.
+- **Privacy text** (`src/legalText.ts`) says this by place, with no build flag. Changing `LEGAL_UPDATED`
+  moves `LEGAL_VERSION`, which the game server records on acceptance. DEPLOY ORDER for any change of the
+  legal date: game server first, then the website; a tab opened before the deploy needs a reload. The client
+  accepts a recorded version at or after its own (`termsGateState`), so an older client does not loop.
+  Every signed-in account is asked to accept the terms once.

@@ -21,7 +21,7 @@ import {
 } from '../net/api';
 import { KindBadge } from './Announcements';
 import { Markdown } from './markdown';
-import { SEASONS } from '../seasons';
+import { CURRENT_SEASON, SEASONS } from '../seasons';
 import type { GameId } from '../types';
 import { AdminLive } from './AdminLive';
 import { AdminReports, type WatchReplay } from './AdminReports';
@@ -180,9 +180,13 @@ export function Admin({
   const [seasonName, setSeasonName] = useState('');
   const [seasonStatus, setSeasonStatus] = useState<string | null>(null);
   const [seasonBusy, setSeasonBusy] = useState(false);
+  // NO DEFAULT GAME. These three archive or delete one game's boards and replays, and the server
+  // reads a missing game as DECODE, which is what every roll from here used to hit.
+  const [seasonGame, setSeasonGame] = useState<GameId | ''>('');
+  const seasonGameName = SEASONS.find((s) => s.key === seasonGame)?.name ?? '';
 
   // moderation — leaderboard records
-  const [recGame, setRecGame] = useState<GameId>('decode');
+  const [recGame, setRecGame] = useState<GameId>(CURRENT_SEASON.key);
   const [recMode, setRecMode] = useState<RecMode>('solo');
   const [recDt, setRecDt] = useState<string>('overall');
   const [records, setRecords] = useState<AdminRecordRow[]>([]);
@@ -208,20 +212,29 @@ export function Admin({
   const [userStatus, setUserStatus] = useState<string | null>(null);
   const [userBusy, setUserBusy] = useState(false);
 
+  // WHICH BOARD THE LISTED ROWS CAME FROM. The three selects can be changed after LOAD without
+  // reloading, so a confirm that read them would name a board the row is not on.
+  const [recLoaded, setRecLoaded] = useState<{ gameName: string; mode: RecMode } | null>(null);
+
   const loadRecords = async (): Promise<void> => {
     setRecBusy(true);
     const rows = await adminFetchRecords(recMode, recDt, recGame);
     setRecBusy(false);
     setRecords(rows);
     const gameName = SEASONS.find((s) => s.key === recGame)?.name ?? recGame;
+    setRecLoaded({ gameName, mode: recMode });
     setRecStatus(rows.length ? `${rows.length} entr${rows.length === 1 ? 'y' : 'ies'} · ${gameName}.` : 'No records in this bucket. If you expected some, check that you are still signed in as an admin.');
   };
+
+  /** "the driver, or the pair" — a duo board entry is two people and a delete removes the pair's run */
+  const entryOf = (row: AdminRecordRow): string =>
+    row.partnerId ? `${row.handle} and ${row.partnerHandle ?? 'a partner'}` : row.handle;
 
   const deleteRecord = async (row: AdminRecordRow): Promise<void> => {
     if (
       !confirmed(
         'Delete the',
-        `${row.score}-pt ${row.drivetrain} run by ${row.handle}`,
+        `${row.score}-pt ${row.drivetrain} ${recLoaded?.gameName ?? ''} ${recLoaded?.mode ?? ''} run by ${entryOf(row)}`.replace(/\s+/g, ' '),
         'The run and its replay go. This cannot be undone.',
       )
     )
@@ -238,7 +251,7 @@ export function Admin({
       !confirmed(
         'Delete every record run by',
         row.handle,
-        'Every mode and drivetrain, plus their replays. For a confirmed cheater. This cannot be undone.',
+        'Every game, every season, every mode and every drivetrain, archived seasons included, plus their replays. Not just this board. For a confirmed cheater. This cannot be undone.',
       )
     )
       return;
@@ -282,12 +295,13 @@ export function Admin({
   };
 
   const startSeason = async (newAct: boolean): Promise<void> => {
+    if (!seasonGame) return;
     const what = newAct ? 'ACT' : 'season';
     // NAME THE PERIOD THIS CREATES, so the moderator is not confirming blind: the next
     // Act/Season number off the live one, plus the custom title if one was typed. If the
     // season list will not load, the sentence still carries the title and the kind.
     const title = seasonName.trim();
-    const list = await fetchSeasons().catch(() => null);
+    const list = await fetchSeasons(seasonGame).catch(() => null);
     const live = list?.seasons.find((s) => s.season === list.current);
     const target = live
       ? `Act ${newAct ? live.act + 1 : live.act} · Season ${newAct ? 1 : live.seasonNo + 1}` +
@@ -296,37 +310,49 @@ export function Admin({
     if (
       !confirmed(
         'Start',
-        target,
-        'The live leaderboards are archived; old boards stay viewable.' +
+        `${seasonGameName}: ${target}`,
+        // THE ROLL PAYS REAL BADGES, NOW, OFF THE BOARDS AS THEY STAND (SOCIAL-01): it does not
+        // look at suspensions or cheats, and there is no route that takes a grant back
+        `This pays permanent ${newAct ? 'record holder and ranked podium' : 'record holder'} badges to ${seasonGameName} players right now, from the boards as they stand. ` +
+          'It cannot be undone, so clear cheated runs first. ' +
+          `The live ${seasonGameName} leaderboards are archived; old boards stay viewable.` +
           (newAct ? ' A new act resets the season count to 1.' : ''),
       )
     )
       return;
     setSeasonBusy(true);
-    const season = await adminStartSeason(seasonName, { newAct });
+    const rolled = await adminStartSeason(seasonGame, seasonName, { newAct });
     setSeasonBusy(false);
+    // WHAT WAS PAID, OR THAT NOTHING WAS: the route used to answer ok whatever the award job did,
+    // so a failed payout read as a clean roll and nobody was told it was still owed.
+    const paid = rolled?.rewardsError
+      ? ` The award job failed, so nobody has been paid yet: ${rolled.rewardsError}. The next server restart retries it.`
+      : rolled?.rewards
+        ? ` Awarded ${rolled.rewards.grants} badge grant${rolled.rewards.grants === 1 ? '' : 's'} over ${rolled.rewards.periods} closed period${rolled.rewards.periods === 1 ? '' : 's'}; players claim them in the app.`
+        : '';
     setSeasonStatus(
-      season != null
-        ? `Started a new ${what}. New runs now score onto it; older periods are archived but still viewable.`
+      rolled != null
+        ? `Started a new ${seasonGameName} ${what}. New runs now score onto it; older periods are archived but still viewable.${paid}`
         : adminFail(`start the new ${what.toLowerCase()}`),
     );
   };
 
   const purgeReplays = async (): Promise<void> => {
+    if (!seasonGame) return;
     if (
       !confirmed(
         'Delete the replays of',
-        'every ARCHIVED season',
+        `every ARCHIVED ${seasonGameName} season`,
         'Boards stay; those runs stop being watchable. This frees storage and cannot be undone.',
       )
     )
       return;
     setSeasonBusy(true);
-    const freed = await adminPurgeReplays();
+    const freed = await adminPurgeReplays(seasonGame);
     setSeasonBusy(false);
     setSeasonStatus(
       freed != null
-        ? `Purged ${freed} archived-season replay${freed === 1 ? '' : 's'}.`
+        ? `Purged ${freed} archived ${seasonGameName} replay${freed === 1 ? '' : 's'}.`
         : adminFail('purge the replays'),
     );
   };
@@ -401,7 +427,7 @@ export function Admin({
       {tab === 'users' && (
         <>
           {openUser ? (
-            <AdminUser userId={openUser} onClose={() => setOpenUser(null)} onWatchReplay={onWatchReplay} />
+            <AdminUser key={openUser} userId={openUser} onClose={() => setOpenUser(null)} onWatchReplay={onWatchReplay} />
           ) : (
             <>
               <h2 className="ds-h2">Find an account</h2>
@@ -668,6 +694,15 @@ export function Admin({
           period each one creates (design review 10-15) */}
       <h2 className="ds-h2 adm-sec">Acts and seasons</h2>
       <div className="admin-card">
+        <div className="admin-field">
+          <span>Game</span>
+          <select className="ds-select" aria-label="Game to roll" value={seasonGame} onChange={(e) => setSeasonGame(e.target.value as GameId | '')}>
+            <option value="">Choose a game</option>
+            {SEASONS.map((g) => (
+              <option key={g.key} value={g.key}>{g.name}</option>
+            ))}
+          </select>
+        </div>
         <label className="admin-field col">
           <span>Custom title (optional)</span>
           <input
@@ -682,7 +717,7 @@ export function Admin({
         <div className="admin-buttons">
           <button
             className="ds-btn"
-            disabled={seasonBusy}
+            disabled={seasonBusy || !seasonGame}
             title="Resets the boards within the current act. Past periods stay viewable in the leaderboard’s picker."
             onClick={() => startSeason(false)}
           >
@@ -690,7 +725,7 @@ export function Admin({
           </button>
           <button
             className="ds-btn"
-            disabled={seasonBusy}
+            disabled={seasonBusy || !seasonGame}
             title="Rolls the act, restarts the season count at 1 and plays the “A NEW ACT” cinematic."
             onClick={() => startSeason(true)}
           >
@@ -698,7 +733,7 @@ export function Admin({
           </button>
           {/* irreversible, unlike the two beside it: a new period archives the old one, a
               purge deletes its replays for good */}
-          <button className="ds-btn danger" disabled={seasonBusy} onClick={purgeReplays}>
+          <button className="ds-btn danger" disabled={seasonBusy || !seasonGame} onClick={purgeReplays}>
             PURGE ARCHIVED REPLAYS
           </button>
         </div>
@@ -717,8 +752,10 @@ export function Admin({
       <h2 className="ds-h2">Moderation · records</h2>
       <p className="ds-sub adm-sub">
         Inspect a leaderboard bucket (live season) and remove cheated or invalid runs. Deleting a
-        run also deletes its replay. “Clear all” wipes every run by that player, for confirmed
-        cheaters. Both are written to the audit log.
+        run also deletes its replay. “Clear all” wipes every run by that player in every game and
+        every season, for confirmed cheaters. Both are written to the audit log. The list shows
+        the same runs the public board and the season awards read: full-length runs of the live
+        physics, one best per driver, or per pair in duo.
       </p>
       <div className="admin-card">
         <div className="admin-field">
@@ -746,9 +783,9 @@ export function Admin({
               onClick={() =>
                 downloadCsv(
                   `records-${recGame}-${recMode}-${recDt}.csv`,
-                  ['rank', 'userId', 'handle', 'score', 'drivetrain', 'recordId', 'replayId', 'createdAt'],
+                  ['rank', 'userId', 'handle', 'partnerId', 'partnerHandle', 'score', 'drivetrain', 'recordId', 'replayId', 'createdAt'],
                   records.map((r, i) => [
-                    i + 1, r.userId, r.handle, r.score, r.drivetrain, r.recordId, r.replayId ?? '', r.createdAt,
+                    i + 1, r.userId, r.handle, r.partnerId ?? '', r.partnerHandle ?? '', r.score, r.drivetrain, r.recordId, r.replayId ?? '', r.createdAt,
                   ]),
                 )
               }
@@ -764,6 +801,12 @@ export function Admin({
                 <span className="admin-rank">{i + 1}</span>
                 <span className="admin-grow">
                   <AccountName userId={r.userId} handle={r.handle} known onOpen={openAccount} />
+                  {r.partnerId && (
+                    <>
+                      <span className="ds-hint"> with </span>
+                      <AccountName userId={r.partnerId} handle={r.partnerHandle} known={!!r.partnerHandle} onOpen={openAccount} />
+                    </>
+                  )}
                   <span className="ds-hint">
                     {' '}
                     · {r.score} pts · {r.drivetrain} · <When at={r.createdAt} />

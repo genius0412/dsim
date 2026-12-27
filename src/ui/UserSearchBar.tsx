@@ -7,7 +7,7 @@ import { PersonRow, useUserSearch } from './FriendsPanel';
  * (debounce, stale-drop, a pending state), but this one just opens a profile — no
  * friend-request affordance.
  */
-export function UserSearchBar({ onOpenProfile }: { onOpenProfile: (username: string) => void }) {
+export function UserSearchBar({ onOpenProfile, autoFocus }: { onOpenProfile: (username: string) => void; autoFocus?: boolean }) {
   const [query, setQuery] = useState('');
   const { results, searching } = useUserSearch(query);
 
@@ -22,6 +22,7 @@ export function UserSearchBar({ onOpenProfile }: { onOpenProfile: (username: str
       <input
         className="ds-input"
         value={query}
+        autoFocus={autoFocus}
         placeholder="Search name or @username"
         aria-label="Search for a player by display name or username"
         onChange={(e) => setQuery(e.target.value)}

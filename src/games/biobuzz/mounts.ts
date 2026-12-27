@@ -346,56 +346,22 @@ export const MOUNT_DIR: Record<BbMountPos, { x: number; y: number }> = {
   center: { x: 1, y: 0 },
 };
 
-/** The turret ring's radius, scaled to the chassis. Shared by the sim's inboard pull
- * (`turretLocal`) and BOTH renderers, which is the point: they used to derive it separately in
- * CR and disagreed by an inch, so the sprite's ring sat where the ball did not leave from. */
-export function turretRadius(spec: SizeSpec): number {
-  if (spec.imported) {
-    const b = hullBox(spec.imported);
-    return Math.min(3.8, Math.min(b.maxX - b.minX, b.maxY - b.minY) * 0.24);
-  }
-  return Math.min(3.8, Math.min(spec.length, spec.width) * 0.24);
+/** an IMPORT's turret ring, scaled to its hull. (A standard robot's is `deck.ts`'s `turretRadius`.) */
+export function importRingRadius(imp: ImportedRobot): number {
+  const b = hullBox(imp);
+  return Math.min(3.8, Math.min(b.maxX - b.minX, b.maxY - b.minY) * 0.24);
 }
-
-/**
- * The turret's CENTRE OF ROTATION in the robot frame — the ONE point the sim launches from and
- * both renderers draw at, so the sprite can never sit somewhere POLLEN does not actually leave
- * from.
- *
- * An EDGE or CORNER mount is pulled INBOARD by the ring radius: a turret bolted "at the back"
- * has its ring a few inches inside the rear rail, not hanging off it. `center` is dead centre.
- *
- * `pos` is the cell the turret is bolted at. A DOUBLE turret has two (`BbLauncherSpec.mount` and
- * `.mount2`), so the caller names which; omitted, it falls back to the flat `shooterMount`.
- */
-export function turretLocal(
-  spec: SizeSpec & Partial<Pick<RobotSpec, 'shooterMount' | 'shooterRear' | 'bbMech'>>,
-  pos: BbMountPos = bbShooterMountOf(spec),
-): {
-  x: number;
-  y: number;
-} {
-  if (spec.imported) {
-    // an IMPORT's turret is where it was PLACED on the CAD — `mech.shooter`, or `mech.shooter2` for
-    // a double turret's second head — else the cell on its hull box, pulled inboard as below
-    const l = spec.bbMech?.launcher;
-    const second = l?.kind === 'twinturret' && pos === l.mount2 && pos !== l.mount;
-    const placed = second ? spec.imported.mech?.shooter2 : spec.imported.mech?.shooter;
-    if (placed) return { x: placed.x, y: placed.y };
-    const o = mountOrigin(spec, pos);
-    if (pos === 'center') return o;
-    const d = MOUNT_DIR[pos];
-    const r = turretRadius(spec);
-    return { x: o.x - Math.sign(d.x) * r, y: o.y - Math.sign(d.y) * r };
-  }
-  if (pos === 'center') return { x: 0, y: 0 };
-  const o = mountOrigin(spec, pos);
+/** an IMPORT's turret is where it was PLACED on the CAD: `mech.shooter`, or `mech.shooter2` for a double
+ *  turret's second head. Else its cell on the hull box, a ring's radius inboard */
+export function importTurretLocal(imp: ImportedRobot, mech: RobotSpec['bbMech'], pos: BbMountPos): { x: number; y: number } {
+  const l = mech?.launcher;
+  const second = l?.kind === 'twinturret' && pos === l.mount2 && pos !== l.mount;
+  const placed = second ? imp.mech?.shooter2 : imp.mech?.shooter;
+  if (placed) return { x: placed.x, y: placed.y };
+  const o = mountOrigin({ length: 0, width: 0, imported: imp }, pos);
+  if (pos === 'center') return o;
   const d = MOUNT_DIR[pos];
-  const r = turretRadius(spec);
-  // Pull inboard by the ring radius on EACH AXIS the mount touches, NOT by r along the mount
-  // direction. At a CORNER the direction is diagonal, so moving r along it clears each rail by
-  // only r/sqrt2 and leaves the ring hanging ~0.29r past both — visibly off the chassis.
-  // `sign` makes an edge mount degenerate to the same single-axis pull it always had.
+  const r = importRingRadius(imp);
   return { x: o.x - Math.sign(d.x) * r, y: o.y - Math.sign(d.y) * r };
 }
 

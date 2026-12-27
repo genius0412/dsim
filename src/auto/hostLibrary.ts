@@ -114,9 +114,8 @@ function viewFrom(lib: GameAutoLibrary, opened: AutoLibraryEntry | null): HostLi
 /** The one sentence naming the autos left out, why, and how to edit one; null when none was. */
 export function leftOutSentence(leftOut: readonly LeftOutAuto[]): string | null {
   if (leftOut.length === 0) return null;
-  const why = leftOut.map((l) => `${l.name} because its waypoint "${l.waypoint}" has a different pose in ${l.against}`).join(', or ');
-  const which = leftOut.length === 1 ? leftOut[0].name : 'one of them';
-  return `Zenith doesn’t list ${why}; to edit ${which}, select it in the Autonomous panel and use Edit in Zenith.`;
+  const why = leftOut.map((l) => `${l.name} (waypoint "${l.waypoint}" differs in ${l.against})`).join(', ');
+  return `Left out of Zenith: ${why}; edit from the Autonomous panel.`;
 }
 
 /** Every waypoint name an auto file refers to (`{ "ref": name }` anywhere in it). */
@@ -178,7 +177,7 @@ export type HostSavePlan =
   | { ok: true; target: string; entry: Omit<AutoLibraryEntry, 'id' | 'savedAt' | 'source'> & { id?: string } };
 
 /** The sentence refusing a new auto into a full library (Zenith's Save). */
-export const LIBRARY_FULL_SAVE = `DSIM’s auto library is full (${AUTO_LIBRARY_MAX}). Delete an auto in DSIM’s Autonomous panel, then save again.`;
+export const LIBRARY_FULL_SAVE = `DSIM’s library is full (${AUTO_LIBRARY_MAX}). Delete an auto there, then save again.`;
 
 /**
  * Where a save of `name` from Zenith goes. A save under a library name this session never sent or

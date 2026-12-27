@@ -354,6 +354,12 @@ export interface GameSimModule {
   ): World;
   step(world: World, dt: number, commands: Map<number, RobotCommand>): void;
   /**
+   * A REPLAY'S ROBOT AS IT WAS RECORDED, where a later build's coercer would rewrite it: `spec` has
+   * been through today's `coerceSpec`, `recorded` is the container's, `patch` the `SIM_PATCH` it ran.
+   * Read by the replay player and by the upload door (`sanitizeReplay`). Absent: the coerced spec.
+   */
+  recordedSpec?(spec: RobotSpec, recorded: RobotSpec, patch: number): RobotSpec;
+  /**
    * This game's own HUD slice, read once per HUD poll and carried on
    * `HudSnapshot.gameHud`.
    *
@@ -415,8 +421,10 @@ export interface GameSimModule {
    *
    * ONE GEOMETRY AUTHORITY still holds: whatever a game returns here is what its artifact
    * solve collides on, what its pin test would measure against, and what its sprite must draw.
+   *
+   * `world` lets a game keep an old replay's shapes (`SIM_PATCH`); absent reads as a live world.
    */
-  artifactSolids?(r: RobotState, heldBalls: readonly Artifact[], radius: number): RobotSolids;
+  artifactSolids?(r: RobotState, heldBalls: readonly Artifact[], radius: number, world?: World): RobotSolids;
   /**
    * WHICH PHYSICS BACKENDS THIS GAME'S UI MAY OFFER, for a room or practice setup — absent ⇒
    * only `'2d'`, which is every game before BIOBUZZ's Day 1 seam. BIOBUZZ fills
@@ -501,6 +509,12 @@ export interface BotDriver {
    * the match's setups like a driver's, so a replay needs no bot to rebuild it.
    */
   build?(opts: { seed: number; robotId: number; tier: string; alliance: Alliance }): RobotSpec;
+  /**
+   * SEAT A HOST'S CUSTOM START POSE (canonical frame) LEGALLY FOR THE ROBOT `build` RETURNED. The
+   * host places the bot before the match seed picks its robot, so the pose was judged on another
+   * chassis. Absent = the pose is used as it is.
+   */
+  fitStart?(spec: RobotSpec, pose: StartPose): StartPose;
   /** @deprecated memoryless one-shot — see above. Prefer `create`. */
   drive?(world: World, robotId: number, tier: string): RobotCommand;
 }

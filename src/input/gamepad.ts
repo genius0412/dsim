@@ -1,6 +1,8 @@
 import { PAD_TRIGGERS, livePad, type PadBindings } from './bindings';
 import { PadChordResolver } from './padChords';
 import { applyPadMask, clearPadMask } from './padNav';
+import { PAD_DROPOUT_GRACE_MS, activePad } from './padSelect';
+import { sticksOf } from './padAxes';
 
 /** deadzone + sensitivity curve for ONE axis: below `deadzone` reads as dead center; past
  * it, the remaining travel is rescaled to 0-1 and raised to `curve` (1 =
@@ -94,6 +96,9 @@ export interface GamepadSample {
   restart: boolean;
 }
 
+/** every axis and button of a pad, as one comparable value */
+const reading = (p: Gamepad): string => `${p.index}|${p.axes.join()}|${p.buttons.map((b) => `${b.pressed ? 1 : 0}${b.value}`).join()}`;
+
 const EMPTY: GamepadSample = {
   connected: false,
   driveX: 0,
@@ -128,16 +133,17 @@ const EMPTY: GamepadSample = {
  * Which BUTTONS mean which ACTION — singles and combos alike — is the chord
  * resolver's answer (`padChords.ts`); this class only reads the hardware. */
 /**
- * HOW LONG A PAD MAY VANISH BEFORE IT COUNTS AS UNPLUGGED (ms). `getGamepads()` can report no
- * connected pad for a single frame (seen on Bluetooth pads), and returning the empty sample
- * then released every held button at once: replay 1dc6eb8f has one all-zero input frame in the
- * middle of a held press, and the ramp toggled twice on it. Within the grace the last sample is
- * held, with its one-shot actions cleared so they cannot fire again.
+ * A PAD MAY VANISH FOR `PAD_DROPOUT_GRACE_MS` BEFORE IT COUNTS AS UNPLUGGED. `getGamepads()` can
+ * report no connected pad for a single frame (seen on Bluetooth pads), and returning the empty
+ * sample then released every held button at once: replay 1dc6eb8f has one all-zero input frame in
+ * the middle of a held press, and the ramp toggled twice on it. Within the grace the last sample
+ * is held, with its one-shot actions cleared so they cannot fire again.
+ * WHICH pad is read is `activePad` (`padSelect.ts`): the one the player is using, not the first slot.
  */
-const PAD_DROPOUT_GRACE_MS = 100;
-
 export class GamepadInput {
   private last: GamepadSample | null = null;
+  /** what the pad read when the page lost focus, until it reads anything else (`letGo`) */
+  private frozen: string | null = null;
   private lostAt = 0;
   private prevStart = false;
   private prevRestart = false;
@@ -149,10 +155,22 @@ export class GamepadInput {
   private liveFrom: PadBindings | null = null;
   private live: PadBindings | null = null;
 
+  /**
+   * THE PAGE LOST FOCUS: whatever the pad reads now counts as let go until it reads anything else.
+   * An iPhone sends pad updates only to the page that has focus (WebKit's
+   * `platformWebPageProxyForGamepadInput`) and never resets the values, so the release never came and
+   * the robot kept driving on the last stick (owner, 2026-12-26). Where updates do keep coming, the
+   * next movement of the stick takes over again.
+   */
+  letGo(): void {
+    const pad = activePad();
+    this.frozen = pad ? reading(pad) : null;
+    this.last = null;
+  }
+
   sample(bindings: PadBindings): GamepadSample {
-    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
-    const pad = Array.from(pads).find((p) => p && p.connected) ?? null;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const pad = activePad(now);
     if (!pad) {
       if (this.last) {
         if (this.lostAt === 0) this.lostAt = now;
@@ -170,6 +188,14 @@ export class GamepadInput {
       clearPadMask();
       return { ...EMPTY };
     }
+    if (this.frozen !== null) {
+      if (this.frozen === reading(pad)) {
+        this.last = null;
+        this.chords.reset();
+        return { ...EMPTY, connected: true };
+      }
+      this.frozen = null;
+    }
     const raw: number[] = [];
     for (let i = 0; i < pad.buttons.length; i++) {
       if (padButtonDown(pad.buttons[i], i, bindings.triggerThreshold)) raw.push(i);
@@ -185,26 +211,27 @@ export class GamepadInput {
       this.live = livePad(bindings);
     }
     const on = this.chords.resolve(held, this.live ?? bindings, now);
-    const ax = (i: number, curve = bindings.curve): number => shape(pad.axes[i] ?? 0, bindings.deadzone, curve);
-    // left stick = axes 0/1, right stick = axes 2/3
-    const drive = bindings.driveStick === 'left' ? [0, 1] : [2, 3];
-    const rotAxis = bindings.driveStick === 'left' ? 2 : 0;
+    // left stick = axes 0/1, right stick = axes 2/3 on a standard pad; on any other, where the
+    // player's stick map says they are (`padAxes.ts`)
+    const [lx, ly, rx, ry] = sticksOf(pad, bindings.sticks);
+    const one = (v: number, curve = bindings.curve): number => shape(v, bindings.deadzone, curve);
+    const left = bindings.driveStick === 'left';
     // the TRANSLATION stick is shaped as one 2D vector (radial deadzone); the turn axis and the
     // tank sticks are single axes and keep the 1D shape
-    const [dx, dy] = shapeStick(pad.axes[drive[0]] ?? 0, pad.axes[drive[1]] ?? 0, bindings.deadzone, bindings.curve);
+    const [dx, dy] = shapeStick(left ? lx : rx, left ? ly : ry, bindings.deadzone, bindings.curve);
     // TURN WITH TRIGGERS: LT turns left (+, counter-clockwise, as `rotateCCW`), RT right. The
     // other stick then turns nothing, so a thumb resting on it cannot fight the triggers.
     // Turning, either way, is shaped by `turnCurve`; the drive stick and tank sticks by `curve`.
     const trig = (i: number): number => shape(triggerTravel(pad.buttons[i]), bindings.deadzone, bindings.turnCurve);
     const rotate =
-      bindings.turnWith === 'triggers' ? trig(PAD_TRIGGERS[0]) - trig(PAD_TRIGGERS[1]) : -ax(rotAxis, bindings.turnCurve);
+      bindings.turnWith === 'triggers' ? trig(PAD_TRIGGERS[0]) - trig(PAD_TRIGGERS[1]) : -one(left ? rx : lx, bindings.turnCurve);
     const sampleOut: GamepadSample = {
       connected: true,
       driveX: dx,
       driveY: -dy,
       rotate,
-      leftY: -ax(1),
-      rightY: -ax(3),
+      leftY: -one(ly),
+      rightY: -one(ry),
       fire: on.fire,
       intake: on.intake,
       catalyst: on.catalyst,

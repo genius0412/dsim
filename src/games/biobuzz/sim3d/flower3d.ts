@@ -18,9 +18,12 @@ import { capturePollen, takeHeld } from '../elements';
 import { bbIntakeKindOf, bbLiftOf } from '../mechs';
 import { bbFlowerAtIntake, bbFlowerAtIntakeMouth } from '../play';
 import { bbFlowerInReach, bbRampSettled } from '../robot';
+import { bbStageTakes } from '../intakeStage';
 import { importSideRollersPre6 } from '../importMech';
 import type { BbMouthAxes } from '../robot';
 import { flowerAtRetrieval } from './flowerTube';
+import { engineFor } from './engineImpl';
+import { gripPush } from './grip3d';
 
 /**
  * BIOBUZZ 3D PHYSICS — FLOWERS (Day 2, `docs/biobuzz/plan-3d.md` §3.7).
@@ -284,7 +287,7 @@ function releaseFromFlowerGround(
  * driver holds the intake (the roller is on the same motor), only on the candidate the retrieval
  * gates have already agreed on, and it stops the tick the release fires.
  */
-function rampRollerDrive(rob: RobotState, ax: BbMouthAxes, ball: Artifact): void {
+function rampRollerDrive(world: World, rob: RobotState, ax: BbMouthAxes, ball: Artifact): void {
   /**
    * ⚠️ **ALONG THE DECK, AND FLAT — WHICH IS THE OPPOSITE OF THE FIRST THREE DRAFTS.** A roller on
    * a TILTED lip drives up the slope, and the first three drafts of this did, because the ramp was
@@ -303,10 +306,15 @@ function rampRollerDrive(rob: RobotState, ax: BbMouthAxes, ball: Artifact): void
   const dir = rot({ x: -ax.n.x, y: -ax.n.y }, rob.heading);
   const along = ball.vel.x * dir.x + ball.vel.y * dir.y;
   if (along < BB_RAMP_ROLLER_V) {
-    ball.vel.x += (BB_RAMP_ROLLER_V - along) * dir.x;
-    ball.vel.y += (BB_RAMP_ROLLER_V - along) * dir.y;
+    const vel = { x: ball.vel.x + (BB_RAMP_ROLLER_V - along) * dir.x, y: ball.vel.y + (BB_RAMP_ROLLER_V - along) * dir.y };
+    gripPush(world, engineFor(world), rob, [{ ball, vel }]);
+    ball.vel.x = vel.x;
+    ball.vel.y = vel.y;
   }
 }
+
+/** the chassis edge an outward unit normal names, in the robot's frame */
+const edgeOf = (n: { x: number; y: number }): string => (n.x > 0.5 ? 'front' : n.x < -0.5 ? 'back' : n.y > 0 ? 'left' : 'right');
 
 export function flowerRetrieve3d(
   world: World,
@@ -339,6 +347,8 @@ export function flowerRetrieve3d(
   const r = ball.r ?? bbElementRadius('pollen');
   const zc = ball.z + r; // ball.z is the BOTTOM; the bite tests want the CENTRE
   const zEligible = flowerAtRetrieval(zc) && bbBites(reach.z[0], reach.z[1], zc, r);
+  // ...and a mouth that is folded or lifted has nothing down there to take it with
+  if (!bbStageTakes(rob, edgeOf(ax.n), ball.z + 2 * r, world.time)) return false;
   const paced = world.time - rob.lastIntakeAt >= BB_FLOWER_RETRIEVE_S;
 
   /**
@@ -368,7 +378,7 @@ export function flowerRetrieve3d(
       bb.flowers[i].stack = stack.slice(1);
       return true;
     }
-    rampRollerDrive(rob, ax, ball);
+    rampRollerDrive(world, rob, ax, ball);
     return false;
   }
 

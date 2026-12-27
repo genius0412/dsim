@@ -16,11 +16,12 @@ export const STAGE_SEED = 1;
 /** HOME IS A HIGH SHOT (150 in up). It stands because every venue is real geometry: the photographed
  * venues (2026-10-10 to 2026-11-04) smeared from up here, which is one reason they were retired. */
 export const POSES: Record<StageView, ScenePose> = {
-  // high over the audience-LEFT corner, looking diagonally across the field (MoSim's shot)
+  // high over the audience-LEFT corner, looking diagonally across the field (another simulator's shot)
   home: { eye: [-175, -205, 150], target: [10, 20, 0], fovDeg: 38 },
-  // low in front of the robot, the rear wall and the stands behind it
+  // in front of the robot and to its plate side, raised so the side number plate faces the camera
+  // (was [SHOW.x + 14, SHOW.y - 46, 22]: the plate was edge-on)
   setup: {
-    eye: [SHOW.x + 14, SHOW.y - 46, 22],
+    eye: [SHOW.x - 30, SHOW.y - 36, 34],
     target: [SHOW.x, SHOW.y, 7],
     fovDeg: 34,
   },

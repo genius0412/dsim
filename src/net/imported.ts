@@ -8,7 +8,7 @@
  * predicates, the refusal sentences, and the one function that decides whether a seat may enter
  * a room that has (or would gain) an imported robot.
  *
- * It imports nothing at runtime, because `server/room.ts` is bundled for the browser (the LAN
+ * It imports nothing at runtime but its sandbox twin (`sandbox.ts`, a leaf too), because `server/room.ts` is bundled for the browser (the LAN
  * host runs a `Room` in a tab) and the replay container reads it too.
  *
  * ⚠️ THE CAPABILITY IS A HARD GATE, LIKE `'bb3d'`, NOT A FEATURE FLAG. A client that predates
@@ -18,6 +18,8 @@
  * advertise `ROBOT_IMPORT_CAP`, and an imported robot is never added to a room that holds one
  * that does not.
  */
+
+import { SANDBOX_HOST_OFF, sandboxAdmission, type SandboxRoomState } from './sandbox';
 
 /**
  * WHERE THE IMPORTER SHIPS, by release channel (owner, 2026-10-10: "We will not deploy the robot
@@ -134,6 +136,41 @@ export const IMPORT_ID_TAKEN =
 /** the client's own one-liner when it falls back to a standard robot */
 export const IMPORT_FELL_BACK = 'This server can’t play imported robots yet, so you are using your last standard robot.';
 
+/**
+ * THE HOST TURNED IMPORTED ROBOTS OFF (`RoomSettings.importedRobots: 'off'`, server capability
+ * `'imports2'`). Every `error` frame carrying this sentence also carries `code: IMPORT_HOST_OFF_CODE`
+ * (`importErrorFrame`), so a joiner can reconnect with its last standard robot instead of reading
+ * the sentence back. An older client reads the sentence alone.
+ */
+export const IMPORT_HOST_OFF =
+  'Couldn’t use an imported robot here. The host turned imported robots off for this room, so pick one of your saved robots and try again.';
+export const IMPORT_HOST_OFF_CODE = 'imports_off' as const;
+
+/** the host asked for "Not allowed" while a seat (a held one included) holds an imported robot:
+ *  refused and nothing changes, as a seat shrink is. The server never demotes anyone, and a
+ *  server-side swap would desync that player's own prediction. */
+export const IMPORT_OFF_REFUSED =
+  'Couldn’t limit this room to standard robots. A driver here is using another kind, so ask them to pick a standard robot first.';
+
+/**
+ * SERVER capability (`SERVER_CAPS`, `/api/presence`): this server understands
+ * `RoomSettings.importedRobots`, `visualDrop`, the Public-room relay rules (only a signed-in owner's
+ * look is relayed; watchers of a Public room never get the mesh) and the `look` report reason.
+ * Advertised whether imports are open or closed here (`advertisedCaps` keeps it). No CLIENT cap
+ * pairs it: every field the server adds is ignored by an older client, and a client sends
+ * `visualDrop` or `importedRobots` only to a server that says this.
+ */
+export const IMPORTS2_CAP = 'imports2';
+
+/**
+ * The `error` frame for an import refusal: the sentence, and the machine-readable code when the
+ * refusal is the host's setting. ONE builder for every door (the join door, `Room.add`,
+ * `vetImportedPatch`, `reattach`, `addSpectator`), so no door can forget the code.
+ */
+export function importErrorFrame(message: string): { t: 'error'; message: string; code?: typeof IMPORT_HOST_OFF_CODE } {
+  return message === IMPORT_HOST_OFF || message === SANDBOX_HOST_OFF ? { t: 'error', message, code: IMPORT_HOST_OFF_CODE } : { t: 'error', message };
+}
+
 /** the robot id (`ImportedRobot.id`) a spec carries, read off the RAW value, or undefined. The id
  *  rule is `coerceImported`'s (16 lowercase hex), so a raw id that passes here survives coercion. */
 export function importIdOf(spec: unknown): string | undefined {
@@ -164,6 +201,16 @@ export interface ImportRoomState {
    * Absent on a mirror that predates it (then the room's own `add` decides).
    */
   ids?: readonly string[];
+  /**
+   * The room would allow an imported robot but for its HOST's setting (`importedRobots: 'off'`).
+   * Only ever true when `allows` is false for that reason alone, so a refusal can say so
+   * (`IMPORT_HOST_OFF`) rather than read as "this room uses a standard robot". Absent on a mirror
+   * that predates it.
+   */
+  hostOff?: boolean;
+  /** the same questions about SANDBOX robots (`src/net/sandbox.ts`); absent on a mirror that predates
+   *  them, which then takes none */
+  sandbox?: SandboxRoomState;
 }
 
 /**
@@ -178,11 +225,13 @@ export interface ImportRoomState {
  */
 export function importAdmission(
   state: ImportRoomState,
-  who: { imported: boolean; caps: readonly string[] | undefined; id?: string },
+  who: { imported: boolean; sandbox?: boolean; caps: readonly string[] | undefined; id?: string },
 ): string | null {
+  const sandbox = sandboxAdmission(state.sandbox, { sandbox: who.sandbox ?? false, caps: who.caps });
+  if (sandbox) return sandbox;
   const cap = hasImportCap(who.caps);
   if (who.imported) {
-    if (!state.allows) return IMPORT_REFUSED_HERE;
+    if (!state.allows) return state.hostOff ? IMPORT_HOST_OFF : IMPORT_REFUSED_HERE;
     if (!cap) return IMPORT_ROOM_NEEDS_UPDATE;
     // `capless` is read over every seat and spectator; this client has the cap, so it adds nothing
     if (state.capless) return IMPORT_MEMBER_NEEDS_UPDATE;

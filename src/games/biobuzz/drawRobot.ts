@@ -35,26 +35,22 @@ import {
   BB_LAUNCH_PLATE_OVERHANG,
   BB_POLLEN_R,
   BB_RAMP_BAR_E,
+  BB_INTAKE_ARM_INSET,
   BB_RAMP_PIVOT_BACK,
-  BB_SIDE_ROLLER_BOSS_R,
   BB_SIDE_ROLLER_HUB_R,
   BB_SIDE_ROLLER_OUT,
   BB_SIDE_ROLLER_R,
-  BB_SIDE_ROLLER_YOKE_BACK,
-  BB_SIDE_ROLLER_YOKE_W,
-  bbSideRollerYokeY,
+  bbSideRollerMount,
   BB_TURRET_PITCH_MAX,
   BB_TURRET_PITCH_MIN,
   bbHopperCap,
-  BB_BOX_TUBE_ARM_W,
+  BB_BOX_TUBE_ARM,
   BB_BOX_TUBE_CLAW_REACH,
   BB_BOX_TUBE_JAW_L,
   BB_BOX_TUBE_JAW_OPEN,
   BB_BOX_TUBE_JAW_ROOT,
   BB_BOX_TUBE_PALM_BACK,
   BB_BOX_TUBE_SECTIONS,
-  BB_BOX_TUBE_WALL,
-  BB_BOX_TUBE_WRIST_E,
   BB_BOX_TUBE_WRIST_HALF,
   BB_FLOWERS,
   FLOWER_MOUTH,
@@ -62,16 +58,16 @@ import {
   bbBoxTubeStages,
   type BbBoxTubeFrame,
 } from './config';
+import { type BbPlanRect, bbIntakePlan, bbIntakeRoller, bbVectorLines } from './intakeWheels';
 import { type BbLauncherSpec, type BbLiftSpec, bbHasHead, bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbRampOnEdge } from './mechs';
 import {
   EDGE_ANGLE,
   type BbMountPos,
   bbMouthFrame,
   bbShooterEdgeOf,
-  turretLocal,
-  turretRadius,
 } from './mounts';
-import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbFlowerInReach, bbFootprint, bbMouths, bbPlacePointLocal, bbRampPlanReach, bbRampPose, mouthAxes } from './robot';
+import { bbDumperStand, turretLocal, turretRadius } from './deck';
+import { bbFixedAxisLocal, bbFixedFacing, bbFixedLocal, bbFixedPitch, bbFlowerInReach, bbFootprint, bbMouths, bbPlacePointLocal, bbRampPlanReach, bbRampPose, mouthAxes } from './robot';
 import { BB_ALLIANCE_BLUE, ELEMENT_FILL, ELEMENT_LINE } from './draw';
 
 /**
@@ -122,52 +118,38 @@ const TAU = Math.PI * 2;
 const liveLine = (on: boolean, alpha = 0.9): string =>
   on ? `rgba(34,197,94,${alpha})` : `rgba(190,205,220,${alpha * 0.55})`;
 
+const TUBE = '#b48a52'; // a vector wheel's rubber tube, as in the 3D scene
+
 /**
- * A ROLLER seen from above: a cylinder lying along the local y axis, centred at local x `cx`.
- *
- * Drawn with a cross-axis GRADIENT (dark lip → lit crown → dark lip), because that shading is
- * the one cue that separates a cylinder from a rectangle in a top-down view, plus the
- * compliant FLAPS along its length and a bearing at each end. `spanHalf` is the barrel's
- * half-length, `dia` its diameter.
+ * ONE WHEEL seen from above, a short cylinder with its shaft along local y. Drawn with a cross-axis
+ * GRADIENT (dark lip, lit crown, dark lip), because that shading is the one cue that separates a
+ * cylinder from a rectangle in a top-down view. A vector wheel is slanted tan tubes round a dark drum.
  */
-function drawRoller(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  spanHalf: number,
-  dia: number,
-  on: boolean,
-  accent: string,
-  flapEvery = 2.3,
-): void {
-  const rh = dia / 2;
-  const g = ctx.createLinearGradient(cx - rh, 0, cx + rh, 0);
+function drawWheel(ctx: CanvasRenderingContext2D, p: BbPlanRect, on: boolean): void {
+  const g = ctx.createLinearGradient(p.x, 0, p.x + p.w, 0);
   g.addColorStop(0, RUBBER_LO);
-  // the lit crown carries the cosmetic accent — see `games/chain/drawRobot.ts`'s twin
-  g.addColorStop(0.42, tintColor(RUBBER_HI, accent, 0.5));
+  g.addColorStop(0.42, RUBBER_HI);
   g.addColorStop(0.75, '#2a3240');
   g.addColorStop(1, RUBBER_LO);
   ctx.fillStyle = g;
-  roundRect(ctx, cx - rh, -spanHalf, dia, spanHalf * 2, rh * 0.85);
+  roundRect(ctx, p.x, p.y, p.w, p.h, 0.16);
   ctx.fill();
-  // compliant flaps — the angled lugs that actually drag a POLLEN in. Deliberately FAINT: at
-  // 8 px/inch a bold hatch across a full-width roller turns into a barber pole and swallows
-  // the shape it is meant to describe.
-  ctx.strokeStyle = on ? 'rgba(34,197,94,0.34)' : 'rgba(190,205,220,0.22)';
-  ctx.lineWidth = Math.min(0.18, rh * 0.22);
-  const n = Math.max(3, Math.round((spanHalf * 2) / flapEvery));
-  for (let i = 0; i < n; i++) {
-    const y = -spanHalf + 0.45 + ((i + 0.5) * (spanHalf * 2 - 0.9)) / n;
+  if (p.what === 'vector') {
+    ctx.strokeStyle = TUBE;
+    ctx.lineWidth = 0.3;
     ctx.beginPath();
-    ctx.moveTo(cx - rh * 0.6, y - 0.3);
-    ctx.lineTo(cx + rh * 0.6, y + 0.3);
+    for (const [x0, y0, x1, y1] of bbVectorLines(p)) {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    }
     ctx.stroke();
-  }
-  // bearings at both ends of the shaft — a roller has to be held up by something
-  ctx.fillStyle = ALU;
-  for (const s of [1, -1] as const) {
+  } else if (on) {
+    ctx.strokeStyle = 'rgba(34,197,94,0.34)';
+    ctx.lineWidth = 0.14;
     ctx.beginPath();
-    ctx.arc(cx, s * (spanHalf - 0.1), Math.min(0.36, rh * 0.45), 0, TAU);
-    ctx.fill();
+    ctx.moveTo(p.x + 0.2, p.y + p.h / 2);
+    ctx.lineTo(p.x + p.w - 0.2, p.y + p.h / 2);
+    ctx.stroke();
   }
 }
 
@@ -251,7 +233,8 @@ export function drawBiobuzzRobot(
     ctx.save();
     ctx.rotate(EDGE_ANGLE[edge]);
     ctx.translate(0, g.lateral);
-    drawDumper(ctx, g.dist, g.span, loaded, g.room);
+    // (the shaft it swings about: on an IMPORT, no deeper than the hull behind its placed lip)
+    drawDumper(ctx, g.dist, g.span * BB_LAUNCH_LINE_FRAC, loaded, g.room === undefined ? bbDumperStand(r.spec, edge).pivot : g.dist - Math.max(2, Math.min(7.4, g.room - 0.5)));
     ctx.restore();
   }
 
@@ -322,15 +305,15 @@ export function drawBiobuzzRobot(
     }
   } else if (launcher.kind === 'fixed' && pictured) {
     // over a picture: where the FIXED shooter is aimed, from its release
-    const loc = bbFixedLocal(r.spec);
+    const loc = bbFixedLocal(r.spec, bbFixedPitch(r));
     const x = r.pos.x + Math.cos(r.heading) * loc.x - Math.sin(r.heading) * loc.y;
     const y = r.pos.y + Math.sin(r.heading) * loc.x + Math.cos(r.heading) * loc.y;
     drawAimMark(ctx, x, y, r.heading + bbFixedFacing(r.spec), turretRadius(r.spec), loaded);
   } else if (launcher.kind === 'fixed') {
-    // THE FIXED SHOOTER: the turret's own head, with no ring under it, square to its edge and held
-    // at the build's hood angle — the sim's release (`bbFixedLocal`) is this head's lip, an
+    // THE FIXED SHOOTER: the turret's own head, with no ring under it, square to its edge with its
+    // hood where it is now — the sim's release (`bbFixedLocal`) is this head's lip, an
     // import's placed lip included (`bbFixedAxisLocal`, the 3D head's own axis)
-    drawTurret(ctx, r, launcher.mount, r.heading + bbFixedFacing(r.spec), bbFixedHood(r.spec), loaded, null, true, bbFixedAxisLocal(r.spec));
+    drawTurret(ctx, r, launcher.mount, r.heading + bbFixedFacing(r.spec), bbFixedPitch(r), loaded, null, true, bbFixedAxisLocal(r.spec));
   } else if (bbIsTurreted(launcher)) {
     // A DOUBLE turret is TWO INDIVIDUAL turrets, each at its own cell with its own yaw and pitch:
     // turret 0 (`mount`) launches POLLEN, turret 1 (`mount2`) launches NECTAR and wears the
@@ -400,11 +383,9 @@ function drawFrontBack(ctx: CanvasRenderingContext2D, spec: RobotSpec): void {
  * ends). THE DRAWN MECHANISM IS THE GRAB AREA: it fills exactly one `bbMouths` rect, the same
  * rect the capture test uses.
  *
- * Built like the real thing rather than filled in like a paddle: two SIDE PLATES bolted to the
- * frame, an outer ROLLER on a shaft at the tip, an inner (transfer) roller at the frame line
- * when the mouth is deep enough, and the BELTS linking them along the plates. The throat
- * between the plates stays OPEN — you can see the mat through it, which is what an intake
- * looks like from above and what makes it read as a mouth rather than a wall.
+ * Built like the real thing rather than filled in like a paddle, from the 3D scene's own numbers
+ * (`bbIntakePlan`): two thin arms, one shaft of separate wheels with the mat in sight between them, and
+ * the flat bar (POLLEN only) or the guard sheet (POLLEN + NECTAR) over the front. Always drawn down.
  */
 function drawBiobuzzIntake(ctx: CanvasRenderingContext2D, r: RobotState, on: boolean, accent: string): void {
   for (const m of bbMouths(r.spec)) {
@@ -422,44 +403,25 @@ function drawBiobuzzIntake(ctx: CanvasRenderingContext2D, r: RobotState, on: boo
     ctx.fillStyle = on ? 'rgba(34,197,94,0.11)' : 'rgba(160,175,195,0.06)';
     ctx.fillRect(f.rail, -h, d - f.rail, h * 2);
 
-    // SIDE PLATES: the two rails everything else is bolted between. They start at the frame
-    // and run out to the tip, so the intake reads as bolted ON rather than floating.
-    ctx.fillStyle = ALU_MID;
-    ctx.strokeStyle = 'rgba(210,224,240,0.35)';
-    ctx.lineWidth = 0.16;
-    for (const s of [1, -1] as const) {
-      const y = s > 0 ? h - 0.55 : -h;
-      roundRect(ctx, f.rail - 0.6, y, d - f.rail + 0.6, 0.55, 0.2);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // THE FRONT BRACE, tying the two plates at the tip (owner, 2026-09-19: "add a bracing across
-    // the two intake plates in the front"). The same part the 3D scene draws
-    // (`robot:intake:brace:*`) and the same thing the collider's lintel + pocket filler are, so
-    // the map, the 3D view and the solve all show one closed rectangular front instead of a fork.
-    // From above it is simply a bar: the height it clears an element at is the side view's story.
-    roundRect(ctx, d - 0.55, -h, 0.55, h * 2, 0.18);
-    ctx.fill();
-    ctx.stroke();
-
-    const outer = d - 0.95; // roller axis, a shade inside the tip
-    const inner = f.rail - 0.2; // transfer roller, right at the frame line
-    const deep = d - f.rail > 2.2; // a shallow mouth gets ONE roller, not two crammed together
-
-    if (deep) {
-      // BELTS between the two rollers, run along the inside of each plate
-      ctx.strokeStyle = 'rgba(190,205,220,0.22)';
-      ctx.lineWidth = 0.18;
-      for (const s of [1, -1] as const) {
-        ctx.beginPath();
-        ctx.moveTo(inner, s * (h - 0.78));
-        ctx.lineTo(outer, s * (h - 0.78));
-        ctx.stroke();
+    ctx.lineWidth = 0.12;
+    for (const p of bbIntakePlan(r.spec, m.edge, f.rail, d, h)) {
+      if (p.what === 'gecko' || p.what === 'vector') {
+        drawWheel(ctx, p, on);
+        continue;
       }
-      drawRoller(ctx, inner, h - 1.35, 0.8, on, accent, 3.2);
+      ctx.fillStyle = p.what === 'tube' ? TUBE : p.what === 'guard' ? tintColor(ALU_MID, accent, 0.5) : p.what === 'arm' ? ALU_MID : ALU;
+      ctx.strokeStyle = 'rgba(210,224,240,0.35)';
+      if (p.what === 'guard') roundRect(ctx, p.x, p.y, p.w, p.h, 0.3);
+      else {
+        ctx.beginPath();
+        ctx.rect(p.x, p.y, p.w, p.h);
+      }
+      // the wheels show through the guard sheet: from above it would hide what the intake is
+      ctx.globalAlpha = p.what === 'guard' ? 0.5 : 1;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      if (p.what !== 'tube' && p.what !== 'shaft') ctx.stroke();
     }
-    drawRoller(ctx, outer, h - 0.75, 1.5, on, accent);
     ctx.restore();
   }
 }
@@ -479,7 +441,7 @@ function bbRampEaseFrac(r: RobotState, world: World | undefined): number {
 /**
  * THE NECTAR BAR (`nectarReject.ts`) — a plain aluminium bar across each mouth on two short pivot arms,
  * the 2D twin of the 3D scene's. Raised, it sits back over the roller; down, it stands just past
- * the roller line, where it stops a NECTAR and lets a POLLEN under. Eased over `BB_BAR_DEPLOY_S`
+ * the tip line, where it stops a NECTAR and lets a POLLEN under. Eased over `BB_BAR_DEPLOY_S`
  * off `bbBarAt`, the ramp's way (`bbRampEaseFrac`). Plain hardware colours: no marking says it is
  * a gate (owner, 2026-09-22: FTC-looking parts only).
  */
@@ -489,8 +451,10 @@ function drawNectarBar(ctx: CanvasRenderingContext2D, r: RobotState, world: Worl
   const e = r.bbBarOut ? ease : 1 - ease;
   for (const m of bbMouths(r.spec)) {
     const f = bbMouthFrame(m, r.spec.length / 2, r.spec.width / 2);
-    const pivot = f.depth - 1.4;
-    const x = pivot + e * 2.1;
+    // it turns on the roller's shaft, and down it is 0.4 in past the tip line
+    const { back } = bbIntakeRoller(r.spec, f.half, m.edge);
+    const pivot = f.depth - back;
+    const x = pivot + 1.2 + e * (back - 0.8);
     ctx.save();
     ctx.translate(f.ox, f.oy);
     ctx.rotate(f.rot);
@@ -542,39 +506,20 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
         // AT THE EDGE (owner, 2026-09-20), not the centreline; an IMPORT's inside its own hull
         const y = s * wheelV[s === 1 ? 0 : 1];
         const x = tip + BB_SIDE_ROLLER_OUT;
-        // ⚠️ **A REAR YOKE, AND IT MAY NOT COVER THE WHEEL** (owner, 2026-09-21, rejecting the
-        // housed draft this replaces: "The side rollers are rendered as being covered and still
-        // sticking out a ton. It cant be covered fully because it needs to actually touch the
-        // balls"). That draft capped the wheel with a plate on the WHEEL'S OWN RADIUS, which in
-        // plan is the whole wheel. The yoke is the same one `scene/renderRobots.ts` builds: a
-        // narrow strap from the side arm's rail to the AXLE, ending in a bearing boss, with
-        // nothing drawn forward of the axle line except that boss.
-        const backX = x - BB_SIDE_ROLLER_YOKE_BACK;
-        const armY = s * bbSideRollerYokeY(f.half);
-        // the DIAGONAL strap, rail to axle, then the bearing BOSS — the same two parts, at the
-        // same places, `scene/renderRobots.ts` builds. Drawn as a plain quad rather than a
-        // rounded rect because it is not axis-aligned: the rail sits further outboard than the
-        // axle, and a bar parallel to the rail would never reach it.
-        const nx = (y - armY) / Math.hypot(x - backX, y - armY);
-        const ny = -(x - backX) / Math.hypot(x - backX, y - armY);
-        const hwid = BB_SIDE_ROLLER_YOKE_W / 2;
+        // the MOUNT, the same plate the 3D scene bolts under the brace: past the tip line it is within
+        // `BB_SIDE_ROLLER_BOSS_R` of the axis, and it is drawn UNDER the wheel here, so the tread
+        // is never covered (owner, 2026-09-21: "It cant be covered fully because it needs to
+        // actually touch the balls")
         ctx.fillStyle = 'rgba(152,163,178,0.32)';
         ctx.strokeStyle = ALU;
         ctx.lineWidth = 0.14;
         ctx.beginPath();
-        ctx.moveTo(backX + nx * hwid, armY + ny * hwid);
-        ctx.lineTo(x + nx * hwid, y + ny * hwid);
-        ctx.lineTo(x - nx * hwid, y - ny * hwid);
-        ctx.lineTo(backX - nx * hwid, armY - ny * hwid);
+        bbSideRollerMount(tip, x, y, s * (f.half - BB_INTAKE_ARM_INSET)).forEach(([a, b], i) => void (i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)));
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(x, y, BB_SIDE_ROLLER_BOSS_R, 0, TAU);
-        ctx.fill();
-        ctx.stroke();
         // the wheel itself — hub and lugged tread, the same two parts the 3D wheel is built from
-        // and the same rubber shading the sweeper's own roller wears. Drawn AFTER the yoke, so
+        // and the same rubber shading the sweeper's own roller wears. Drawn AFTER the mount, so
         // the tread is never under it.
         ctx.fillStyle = on ? RUBBER_HI : RUBBER_LO;
         ctx.beginPath();
@@ -583,8 +528,8 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
         ctx.strokeStyle = 'rgba(210,224,240,0.35)';
         ctx.lineWidth = 0.12;
         ctx.stroke();
-        // the LUGS: twelve radial ticks from the hub out to the tread, the plan-view of the same
-        // 12 facets the 3D tread is lugged into (`sideRollerTreadGeometry`).
+        // the LUGS: twelve radial ticks from the hub out to the tread, the plan view of the 3D
+        // tread's grooves.
         ctx.strokeStyle = on ? 'rgba(34,197,94,0.38)' : 'rgba(190,205,220,0.26)';
         ctx.lineWidth = 0.1;
         ctx.beginPath();
@@ -605,7 +550,7 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
       // ON the pivot line: the "folded bar across the mouth, over the roller" IS this outline's
       // own resting state, not a second drawing.
       const frac = bbRampEaseFrac(r, world);
-      const railY = f.half - 0.7; // just inside the side plates (`h − 0.55` is their inner face)
+      const railY = f.half - 0.93; // the sim's rail
       const pivotX = tip - BB_RAMP_PIVOT_BACK;
       // the crossbar is drawn where the rails' tips stand in PLAN at this pose (`bbRampPlanReach`):
       // on the pivot line folded, at exactly `tip + BB_RAMP_OUT` deployed (where the 3D scene and
@@ -636,17 +581,13 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
  * between them, and a heavy release lip. Drawn as one filled trapezoid it read as a paper
  * wedge stuck to the front of the robot, which is how CR's used to look.
  *
- * Drawn in the MOUNT's frame (the caller rotates): `dist` = distance out to that edge, `span`
- * = its half-length, so a flank mount spans the chassis LENGTH instead of its width.
+ * Drawn in the MOUNT's frame (the caller rotates): `dist` = distance out to that edge, `half` = half
+ * its bucket, `pivot` = its shaft, so a flank mount spans the chassis LENGTH instead of its width.
  */
 /** where the dumper is drawn — the sim's release line in its edge's frame (`bbDumperFrame`) */
 export const dumperFrame = bbDumperFrame;
 
-function drawDumper(ctx: CanvasRenderingContext2D, dist: number, span: number, loaded: boolean, room?: number): void {
-  const half = span * BB_LAUNCH_LINE_FRAC;
-  // the shaft it swings about, well inside the frame — on an IMPORT, no deeper than the hull behind
-  // its placed lip (`bbDumperFrame`'s `room`)
-  const pivot = dist - (room === undefined ? 7.4 : Math.max(2, Math.min(7.4, room - 0.5)));
+function drawDumper(ctx: CanvasRenderingContext2D, dist: number, half: number, loaded: boolean, pivot: number): void {
   const lip = dist - 0.9; // release lip at the launcher edge
 
   // TRAY floor — translucent, so it reads as something the load sits IN
@@ -849,13 +790,11 @@ function drawTurret(
   // THE FLYWHEEL, spanning the channel on its axle: the element is pinched between it and the
   // opposite plate, so it sits ON the centreline.
   //
-  // ⚠️ `RUBBER_HI`, NOT THE ACCENT — `tintColor(RUBBER_HI, RUBBER_HI, …)` is RUBBER_HI, so this is
-  // the bare crown every build had before cosmetics. The flywheel is BLACK whatever the accent
-  // (owner, 2026-09-21); the intake rollers above still take it.
+  // The flywheel is BLACK whatever the accent (owner, 2026-09-21).
   ctx.save();
   ctx.translate(wheelX, 0);
-  ctx.rotate(Math.PI / 2); // drawRoller lays its barrel along local y; the axle runs across
-  drawRoller(ctx, 0, gap / 2 - 0.35, 1.5, live, RUBBER_HI, 1.2);
+  ctx.rotate(Math.PI / 2); // `drawWheel` lays its shaft along local y; the axle runs across
+  drawWheel(ctx, { what: 'gecko', x: -0.75, y: 0.35 - gap / 2, w: 1.5, h: gap - 0.7 }, live);
   ctx.restore();
 
   // the exit, and the running accent: a short bar across the channel at the muzzle line
@@ -884,40 +823,26 @@ function towerRect(ctx: CanvasRenderingContext2D, f: BbBoxTubeFrame, u0: number,
   ctx.restore();
 }
 
-/** the Box Tube's drive parts — the pivot pulley, the string spool, the wrist servo */
+/** the servo that turns the Box Tube's arm */
 const TUBE_DRIVE = '#2b313a';
 
-/**
- * The BOX TUBE's BASE, from above: the two pivot plates and the pulley and spool outside them —
- * the same boxes (`bbBoxTubeStowedBoxes`, `config.ts`) the 3D base and its collider are built
- * from.
- */
+/** The BOX TUBE's flange on the deck, from above: the box (`bbBoxTubeStowedBoxes`) the 3D one is built to. */
 function drawBoxTubeBase(ctx: CanvasRenderingContext2D, spec: RobotSpec, lift: BbLiftSpec): void {
   const g = bbBoxTubeGlyph(spec, lift.mount, bbPlacePointLocal(spec));
-  for (const b of g.boxes) {
-    if (b.what !== 'plate' && b.what !== 'drum') continue;
-    ctx.fillStyle = b.what === 'plate' ? ALU_DK : TUBE_DRIVE;
-    towerRect(ctx, g.frame, b.u0, b.u1, b.v0, b.v1);
-  }
+  ctx.fillStyle = ALU_DK;
+  for (const b of g.boxes) if (b.what === 'flange') towerRect(ctx, g.frame, b.u0, b.u1, b.v0, b.v1);
 }
 
 /**
- * The BOX TUBE's TOWER, from above. FOLDED it is the mast (a hollow square: a box tube from above
- * is its walls), the wrist servo on top and the end of the folded claw beside it. DEPLOYED —
- * while `bbFlowerInReach` names a FLOWER, the predicate the 3D tower and the marker read — it is
- * the pose `bbBoxTubePose` solves: the mast drawn out to its leaning tip, and the claw arm from
- * the tip to that FLOWER's bore with the jaws open over it. 2D has no ease, so it shows the two
- * end poses the 3D tower runs between.
+ * The BOX TUBE's TOWER, from above: the mast (a hollow square: a box tube from above is its walls), and the arm
+ * on top of it. FOLDED, the arm lies over the rail with its jaws shut. DEPLOYED, while `bbFlowerInReach` names a
+ * FLOWER (the predicate the 3D tower and the marker read), it reaches to that FLOWER's bore with the jaws open
+ * over it (`bbBoxTubePose`). 2D has no ease, so it shows the two end poses the 3D tower runs between.
  */
 function drawBoxTubeTower(ctx: CanvasRenderingContext2D, r: RobotState, lift: BbLiftSpec, flower: number | null): void {
-  const spec = r.spec;
-  const g = bbBoxTubeGlyph(spec, lift.mount, bbPlacePointLocal(spec));
-  const f = g.frame;
-  const w0 = BB_BOX_TUBE_SECTIONS[0];
-  const wTop = BB_BOX_TUBE_SECTIONS[BB_BOX_TUBE_SECTIONS.length - 1];
-  let s = 0;
+  const f = bbBoxTubeGlyph(r.spec, lift.mount, bbPlacePointLocal(r.spec)).frame;
   let psi = Math.atan2(f.sy, f.sx);
-  let deployed = false;
+  let out = 0;
   if (flower !== null) {
     const fl = BB_FLOWERS[flower];
     const n = FLOWER_MOUTH[fl.wall];
@@ -925,68 +850,46 @@ function drawBoxTubeTower(ctx: CanvasRenderingContext2D, r: RobotState, lift: Bb
     const sn = Math.sin(-r.heading);
     const dx = fl.x - r.pos.x;
     const dy = fl.y - r.pos.y;
-    const pose = bbBoxTubePose(
-      f,
-      bbBoxTubeStages(f.placeDist),
-      { x: dx * c - dy * sn, y: dx * sn + dy * c },
-      { x: n.x * c - n.y * sn, y: n.x * sn + n.y * c },
-      r.z ?? 0,
-    );
-    s = pose.s;
+    const pose = bbBoxTubePose(f, bbBoxTubeStages(f), { x: dx * c - dy * sn, y: dx * sn + dy * c }, { x: n.x * c - n.y * sn, y: n.x * sn + n.y * c }, r.z ?? 0);
     psi = pose.psi;
-    deployed = true;
+    out = pose.arm;
   }
-  // the mast: the base tube's section, drawn out to the tip when it leans
-  const m0 = Math.min(0, s) - w0 / 2;
-  const m1 = Math.max(0, s) + w0 / 2;
+  const w0 = BB_BOX_TUBE_SECTIONS[0] / 2;
   ctx.fillStyle = 'rgba(6,9,13,0.55)';
-  towerRect(ctx, f, m0 - 0.12, m1 + 0.12, -w0 / 2 - 0.12, w0 / 2 + 0.12);
+  towerRect(ctx, f, -w0 - 0.12, w0 + 0.12, -w0 - 0.12, w0 + 0.12);
   ctx.fillStyle = ALU_MID;
-  towerRect(ctx, f, m0, m1, -w0 / 2, w0 / 2, true);
-  // the top stage's mouth, at the tip
-  ctx.fillStyle = ALU;
-  towerRect(ctx, f, s - wTop / 2, s + wTop / 2, -wTop / 2, wTop / 2);
-  ctx.fillStyle = ALU_DK;
-  const bore = wTop / 2 - BB_BOX_TUBE_WALL;
-  towerRect(ctx, f, s - bore, s + bore, -bore, bore);
-  // the wrist and the claw it carries, turned to the claw's bearing at the tip
-  const tx = f.outer.x + s * f.ux;
-  const ty = f.outer.y + s * f.uy;
-  const halfW = BB_BOX_TUBE_ARM_W / 2;
+  towerRect(ctx, f, -w0, w0, -w0, w0, true);
   ctx.save();
-  ctx.translate(tx, ty);
+  ctx.translate(f.outer.x, f.outer.y);
   ctx.rotate(psi);
+  // the arm's sections, each drawn out of the last
+  const palm = BB_BOX_TUBE_CLAW_REACH - BB_BOX_TUBE_PALM_BACK;
+  const [aw] = BB_BOX_TUBE_ARM[0];
+  ctx.fillStyle = 'rgba(6,9,13,0.75)';
+  ctx.fillRect(0, -aw / 2 - 0.13, palm + 2 * out + 0.13, aw + 0.26);
+  BB_BOX_TUBE_ARM.forEach(([w], i) => {
+    ctx.fillStyle = i % 2 ? ALU : ALU_DK;
+    ctx.fillRect(i ? palm + (i - 1) * out - 0.3 : 0, -w / 2, i ? out + 0.3 : palm, w);
+  });
+  // the jaws: shut on the way, open round the bore
+  const [x, open] = [palm + 2 * out, flower === null ? 0 : BB_BOX_TUBE_JAW_OPEN];
+  ctx.lineCap = 'round';
+  for (const [style, width] of [['rgba(6,9,13,0.75)', 0.34], ['rgba(210,224,240,0.85)', 0.16]] as const) {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    for (const sg of [1, -1] as const) {
+      ctx.beginPath();
+      ctx.moveTo(x, sg * BB_BOX_TUBE_JAW_ROOT);
+      ctx.lineTo(x + BB_BOX_TUBE_JAW_L * Math.cos(open), sg * (BB_BOX_TUBE_JAW_ROOT + BB_BOX_TUBE_JAW_L * Math.sin(open)));
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'butt';
   ctx.fillStyle = TUBE_DRIVE;
   ctx.fillRect(-BB_BOX_TUBE_WRIST_HALF, -BB_BOX_TUBE_WRIST_HALF * 0.8, BB_BOX_TUBE_WRIST_HALF * 2, BB_BOX_TUBE_WRIST_HALF * 1.6);
   ctx.strokeStyle = 'rgba(210,224,240,0.45)';
   ctx.lineWidth = 0.12;
   ctx.strokeRect(-BB_BOX_TUBE_WRIST_HALF, -BB_BOX_TUBE_WRIST_HALF * 0.8, BB_BOX_TUBE_WRIST_HALF * 2, BB_BOX_TUBE_WRIST_HALF * 1.6);
-  if (!deployed) {
-    // folded: the claw hangs beside the mast, so from above it is the yoke's end
-    ctx.fillStyle = ALU_DK;
-    ctx.fillRect(BB_BOX_TUBE_WRIST_HALF - 0.25, -halfW - 0.06, BB_BOX_TUBE_WRIST_E + 0.4 - BB_BOX_TUBE_WRIST_HALF, halfW * 2 + 0.12);
-  } else {
-    // deployed: the arm out to the palm, and the two jaws open round the bore
-    const palm = BB_BOX_TUBE_CLAW_REACH - BB_BOX_TUBE_PALM_BACK;
-    ctx.fillStyle = 'rgba(6,9,13,0.75)';
-    ctx.fillRect(BB_BOX_TUBE_WRIST_HALF - 0.4, -halfW - 0.15, palm - BB_BOX_TUBE_WRIST_HALF + 0.55, halfW * 2 + 0.3);
-    ctx.fillStyle = ALU_DK;
-    ctx.fillRect(BB_BOX_TUBE_WRIST_HALF - 0.25, -halfW, palm - BB_BOX_TUBE_WRIST_HALF + 0.25, halfW * 2);
-    const tipU = palm + BB_BOX_TUBE_JAW_L * Math.cos(BB_BOX_TUBE_JAW_OPEN);
-    const tipV = BB_BOX_TUBE_JAW_ROOT + BB_BOX_TUBE_JAW_L * Math.sin(BB_BOX_TUBE_JAW_OPEN);
-    ctx.lineCap = 'round';
-    for (const [style, width] of [['rgba(6,9,13,0.75)', 0.34], ['rgba(210,224,240,0.85)', 0.16]] as const) {
-      ctx.strokeStyle = style;
-      ctx.lineWidth = width;
-      for (const sg of [1, -1] as const) {
-        ctx.beginPath();
-        ctx.moveTo(palm, sg * BB_BOX_TUBE_JAW_ROOT);
-        ctx.lineTo(tipU, sg * tipV);
-        ctx.stroke();
-      }
-    }
-    ctx.lineCap = 'butt';
-  }
   ctx.restore();
 }
 

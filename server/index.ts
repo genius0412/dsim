@@ -15,8 +15,11 @@ import {
   workerPerf,
   type RoomHandle,
 } from './roomHost';
-import { IMPORT_REFUSED_RANKED, importAdmission, importIdOf, isImportedSpec, stripImported } from '../src/net/imported';
-import { visualSourceKey } from './importVisuals';
+import { IMPORT_REFUSED_RANKED, importAdmission, importErrorFrame, importIdOf, isImportedSpec } from '../src/net/imported';
+import { isSandboxSpec, SANDBOX_REFUSED_RANKED } from '../src/net/sandbox';
+import { stripUnranked } from '../src/net/unranked';
+import { VisualGetGate, visualSourceKey } from './importVisuals';
+import { VISUAL_GETS_PER_SOURCE_MIN, VISUAL_ID_RX, VISUAL_REFUSAL_COPY, isVisualKind } from '../src/net/importVisuals';
 import { clientIp } from './analytics';
 import { coerceCaps, coerceRoomSettings, decodeClientMsg, encodeMsg, BB3D_REFUSAL, CUSTOM_ROOM_WATCHERS, DEFAULT_ROOM_CONFIG, physicsAllowed, runLengthAllowed, RATED_FORMATS, SERVER_CAPS, type ClientMsg, type LiveRoom, type LobbyPlayer, type RoomConfig, type ServerMsg, type SiteStatus } from '../src/net/protocol';
 import { coerceName, sanitizePlayer } from '../src/net/sanitize';
@@ -29,6 +32,10 @@ import { migrate } from './db/migrate';
 import { persistMatch, persistDodges, persistBehaviour } from './persist';
 import { routeTarget } from './routing';
 import { IMPORTS_OPEN_HERE, SERVER_CHANNEL, advertisedCaps, isAlphaServer } from './channel';
+import { makeAdopter, prodApiBase } from './usernameAdopt';
+import { moderateName } from './moderation';
+import { sweepNames } from './db/nameSweep';
+import { handleWatch } from './watch';
 import { LAN_MODE, enforceLanPolicy } from './lanMode';
 import { LAN_SIGNALLING, LAN_UPLOADS } from './lanUploads';
 import { LanSignalling } from './lanSignal';
@@ -36,7 +43,7 @@ import { chargeStanding, rankedLock } from './standing';
 import { lockRemaining, tierOf,
   STANDING_MAX,
 } from '../src/standing';
-import { isReportReason, REPORT_DETAIL_MAX } from '../src/report';
+import { isReportReason, lookReportDetail, REPORT_DETAIL_MAX } from '../src/report';
 import { cleanMessage, ratingRefund } from '../src/notices';
 import { noticeCorrection, noticeMisscore, noticeReportTriage, noticeStandingEdit, costOf } from './notices';
 import { recalcAct } from './ratingRecalc';
@@ -71,6 +78,7 @@ import { simModuleFor } from '../src/games/sim';
 import { runStarSweep, warnNoToken, STAR_SWEEP_MS } from './stargazers';
 import { runBoostSweep, BOOST_SWEEP_MS } from './boosts';
 import { WakeTally } from './wakeLog';
+import { desktopBundleNotice } from './desktopNotice';
 import { dbEnabled } from './db/pool';
 import { isStagedRoomCode, type PendingMatch } from './matchTypes';
 import { claimCompetitionRoom, competitionOfArchived, isCompetitionRoomCode, setCompetitionLive } from './competitions';
@@ -130,6 +138,7 @@ import {
   listAccessMembers,
   resolvePlayerTag,
   ensureProfile,
+  adoptUsernameIfNull,
   type AccessGroup,
   type BannerInput,
   type PresencePlayer,
@@ -187,7 +196,28 @@ import {
 enforceLanPolicy();
 
 const PORT = Number(process.env.PORT ?? 8787);
+/** the alpha adopts the username the same account holds on production (`usernameAdopt.ts`);
+ *  inert on every other channel */
+const adoptProdUsername = makeAdopter({
+  channel: SERVER_CHANNEL,
+  base: prodApiBase(),
+  fetchFn: (...a) => fetch(...a),
+  now: Date.now,
+  ownUsername: async (id) => (await profileNames([id])).get(id)?.username,
+  allowed: async (name) => {
+    const r = await moderateName(name);
+    return r.allowed && !r.budget;
+  },
+  adopt: adoptUsernameIfNull,
+});
 const rooms = new Map<string, RoomHandle>();
+/**
+ * A STAGED CODE WHOSE ROSTER IS STILL BEING READ, by the join that created its room. A second
+ * join for the same code skips the claim (the room exists) and can reach the roster check in
+ * `joinRoom` first; it waits on this, so a driver is never judged against a roster that has not
+ * arrived. Settled and removed whether the claim found a match, found none or threw.
+ */
+const stagedClaims = new Map<string, Promise<void>>();
 /**
  * LAN rendezvous, kept deliberately apart from `rooms`.
  *
@@ -271,11 +301,11 @@ const LAN_REFUSALS: Record<
   'badcode' | 'taken' | 'busy' | 'auth' | 'nohost' | 'full' | 'toobig' | 'nopeer' | 'closed',
   string
 > = {
-  closed: 'Hosting in a browser tab is not switched on for this server yet.',
-  badcode: "That isn't a valid room code.",
-  taken: 'That code is already in use — try another.',
-  busy: 'This server is holding as many LAN rooms as it can right now. Try again shortly.',
-  auth: 'Sign in to host a LAN game — the match is saved to your account afterwards.',
+  closed: 'This server doesn’t offer browser hosting yet.',
+  badcode: "That isn’t a valid room code.",
+  taken: 'That code is already in use. Try another.',
+  busy: 'This server has no room for another LAN game right now. Try again shortly.',
+  auth: 'Sign in to host a LAN game. Matches are saved to your account.',
   nohost: "Nobody is hosting that code. Check it with the host and try again.",
   full: 'That LAN room is full.',
   toobig: 'That connection request was too large.',
@@ -828,6 +858,19 @@ const MSG_RATE_LIMIT = 240;
 const MSG_RATE_KILL = 2000;
 
 /**
+ * THE MACHINE-WIDE GET GATE (`'imports2'`, `VisualGetGate` in `server/importVisuals.ts`): one per
+ * process, on the socket thread, so it bounds a source across every room on the machine.
+ * `VISUAL_GETS_PER_MIN_TEST` exists for the window harness's "busy, then recovered" flow and can
+ * only TIGHTEN it (clamped to 1..`VISUAL_GETS_PER_SOURCE_MIN`); production sets nothing.
+ */
+const visualGetGate = new VisualGetGate(
+  (() => {
+    const n = Math.floor(Number(process.env.VISUAL_GETS_PER_MIN_TEST));
+    return Number.isFinite(n) && n >= 1 ? Math.min(n, VISUAL_GETS_PER_SOURCE_MIN) : VISUAL_GETS_PER_SOURCE_MIN;
+  })(),
+);
+
+/**
  * GET /api/presence aggregates presence across ALL regions' machines (each machine
  * only knows its own sockets). This is the most-called endpoint on the site — every
  * open tab polls it every 8s for the online chip and every 20s for the admin-notice
@@ -1164,6 +1207,11 @@ const httpServer = createServer((req, res) => {
     // read it, so the build stamp is a HEADER: adding a word here would be a protocol
     // change dressed as a diagnostic.
     res.end('ok');
+    return;
+  }
+  // the cloud moderation job's own narrow door (server/watch.ts)
+  if (req.url?.startsWith('/api/watch/')) {
+    void handleWatch(req, res);
     return;
   }
   // ADMIN API — gated by ADMIN_USER_IDS (your account's UUID, via the signed-in
@@ -1849,6 +1897,36 @@ const httpServer = createServer((req, res) => {
         }
         return;
       }
+      /**
+       * POST /api/admin/name-sweep[?apply=1] — the names ALREADY STORED, against today's word list
+       * (`server/db/nameSweep.ts`). The filter runs when a name is written, so a word added to the
+       * list never reached a name from before it. Without `apply` it writes nothing and lists what
+       * it would change: read that list, add a `-word` exception for a false hit, then apply.
+       */
+      if (req.method === 'POST' && u.pathname === '/api/admin/name-sweep') {
+        const secretOk =
+          !!process.env.ADMIN_SECRET && u.searchParams.get('secret') === process.env.ADMIN_SECRET;
+        if (!isAdmin && !secretOk) {
+          res.writeHead(403, cors);
+          res.end('forbidden');
+          return;
+        }
+        if (!dbEnabled) {
+          res.writeHead(503, cors);
+          res.end('database disabled');
+          return;
+        }
+        try {
+          const r = await sweepNames({ apply: u.searchParams.get('apply') === '1', adminId: actor });
+          res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+          res.end(JSON.stringify(r));
+        } catch (e) {
+          console.error('[name-sweep] failed:', e);
+          res.writeHead(500, { ...cors, 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: String((e as Error)?.message ?? e) }));
+        }
+        return;
+      }
       if (u.pathname === '/api/admin/maintenance') {
         // ADMIN_SECRET is accepted here, like the restart notice, the season roll and the
         // announcement routes. A deploy is scripted end to end (scripts/announce-deploy.sh),
@@ -2125,15 +2203,23 @@ const httpServer = createServer((req, res) => {
           res.end(JSON.stringify({ ok: false, error: 'DB disabled' }));
           return;
         }
-        // which game's period to advance — DECODE and Chain Reaction run independent
-        // Act → Season progressions (default DECODE).
-        const adminGame = coerceGameId(u.searchParams.get('game'));
+        // which game's period to advance — every game runs its own Act → Season progression, and
+        // the roll pays permanent badges and cannot be undone, so the game is REQUIRED: an absent or
+        // unknown one (a typo, a console tab loaded before a deploy) used to read as DECODE and roll
+        // DECODE's boards instead. Case-sensitive on purpose: `BIOBUZZ` is refused, not guessed.
+        const gameParam = u.searchParams.get('game');
+        if (!isGameId(gameParam)) {
+          res.writeHead(400, { ...cors, 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'game required: decode, chain or biobuzz' }));
+          return;
+        }
+        const adminGame = gameParam;
         if (u.pathname === '/api/admin/season/start') {
           const name = u.searchParams.get('name') ?? undefined;
           // `act=new` opens a fresh ACT (act++, season resets to 1); otherwise a
           // new season in the current act.
           const bumpAct = u.searchParams.get('act') === 'new';
-          const { season, act, seasonNo } = await startNewSeason(BALANCE_VERSION, name, bumpAct, adminGame);
+          const { season, act, seasonNo, rewards, rewardsError } = await startNewSeason(BALANCE_VERSION, name, bumpAct, adminGame);
           const label = periodLabel({ name, act, seasonNo });
           console.log(
             `[admin] started new ${bumpAct ? 'act' : 'season'}: bv=${season} (${label})`,
@@ -2141,7 +2227,7 @@ const httpServer = createServer((req, res) => {
           await writeAudit({
             adminId: actor,
             action: bumpAct ? 'season.newAct' : 'season.start',
-            detail: { game: adminGame, season, act, seasonNo, label },
+            detail: { game: adminGame, season, act, seasonNo, label, rewards, rewardsError },
           });
           // auto-publish a cinematic announcement (editable/retire-able from the
           // admin console). `announce=0` opts out for a silent roll.
@@ -2150,11 +2236,17 @@ const httpServer = createServer((req, res) => {
               kind: bumpAct ? 'act' : 'season',
               title: label,
               tagline: bumpAct ? 'A NEW ACT BEGINS' : 'A NEW SEASON BEGINS',
-              body: 'Fresh leaderboards and ranked ratings are live. Set a new record and climb from the top.',
+              // the announcement goes to every game's players, so it says whose boards rolled.
+              // Ratings are keyed by ACT: only an act roll starts them over, a season roll keeps them.
+              body: bumpAct
+                ? `Fresh ${seasonFor(adminGame).name} leaderboards and ranked ratings are live.`
+                : `Fresh ${seasonFor(adminGame).name} record boards are live. Ranked ratings carry over.`,
             }).catch((e) => console.error('[admin] announcement failed:', e));
           }
           res.writeHead(200, { ...cors, 'content-type': 'application/json' });
-          res.end(JSON.stringify({ ok: true, season, act, seasonNo }));
+          // `rewards` / `rewardsError`: what the award job paid straight after the roll (or why it
+          // did not), so the console never says "started" about a roll that paid nobody
+          res.end(JSON.stringify({ ok: true, season, act, seasonNo, rewards, rewardsError }));
           return;
         }
         // purge-replays: default to every season BEFORE the live one when unspecified
@@ -2930,7 +3022,10 @@ const httpServer = createServer((req, res) => {
       if (token) {
         const user = await verifyAuthToken(token).catch(() => null);
         if (user) {
-          if (dbEnabled) await ensureProfile(user.userId, user.handle).catch(() => {});
+          if (dbEnabled) {
+            await ensureProfile(user.userId, user.handle).catch(() => {});
+            void adoptProdUsername(user.userId); // alpha only, never awaited, never throws
+          }
           body.access = await siteAccess(user.userId);
           // the tag a refused account sends to be let in; one read, and only for those
           if (!body.access.passes && dbEnabled) {
@@ -2961,7 +3056,9 @@ const httpServer = createServer((req, res) => {
     // (and block starting new games) on EVERY page — even disconnected ones
     // like Home/solo where no WebSocket delivers `serverNotice`.
     const live = legacyNotice();
-    const notice = live ? { kind: live.kind, message: live.message, until: live.until } : null;
+    const notice = live
+      ? { kind: live.kind, message: live.message, until: live.until }
+      : desktopBundleNotice(req.headers, new URL(req.url ?? '/', 'http://x').searchParams);
     const respond = (
       online: number,
       signedIn: number,
@@ -3357,6 +3454,9 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
   // the authed user this socket belongs to (set once its JWT verifies), so the
   // signed-in tally can be decremented cleanly on close
   let authedUserId: string | null = null;
+  /** a WATCHER's verified account (`attachSpectator`), which is not counted as a signed-in socket
+   *  but does key its `visualGet`s by account (`visualGetGate`) */
+  let watcherUserId: string | null = null;
   const markAuthed = (userId: string): void => {
     if (authedUserId) return; // count each connection's user exactly once
     authedUserId = userId;
@@ -3678,17 +3778,33 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         isCompetitionRoomCode(code) ? claimCompetitionRoom(code) : takePendingMatch(code);
       let pending: PendingMatch | null = null;
       let unread = false;
-      try {
-        pending = await take().catch(() => take());
-      } catch (e) {
-        unread = true;
-        console.error(`[admit] couldn't read the staged match for ${code}:`, e);
+      // registered before the first await, so a join racing this one finds it (`stagedClaims`)
+      let rosterIn: () => void = () => {};
+      if (isStagedRoomCode(code)) {
+        const claiming = new Promise<void>((resolve) => {
+          rosterIn = resolve;
+        });
+        stagedClaims.set(code, claiming);
+        void claiming.then(() => {
+          if (stagedClaims.get(code) === claiming) stagedClaims.delete(code);
+        });
       }
-      if (pending) {
-        // a room on a worker answers once the roster is in, so every read below sees it
-        const applied = r.applyPending(pending);
-        if (applied instanceof Promise) await applied;
-      } else if (isStagedRoomCode(code)) {
+      try {
+        try {
+          pending = await take().catch(() => take());
+        } catch (e) {
+          unread = true;
+          console.error(`[admit] couldn't read the staged match for ${code}:`, e);
+        }
+        if (pending) {
+          // a room on a worker answers once the roster is in, so every read below sees it
+          const applied = r.applyPending(pending);
+          if (applied instanceof Promise) await applied;
+        }
+      } finally {
+        rosterIn();
+      }
+      if (!pending && isStagedRoomCode(code)) {
         /**
          * A MATCHMAKER CODE WITH NO ROOM AND NO ROW IS A MATCH THAT IS OVER. Its room was
          * cancelled (the join grace or the strategy window ran out) or its machine restarted,
@@ -3765,12 +3881,13 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     {
       const refusal = importAdmission(r.importState(), {
         imported: isImportedSpec(msg.player?.spec),
+        sandbox: isSandboxSpec(msg.player?.spec),
         caps: coerceCaps(msg.caps),
         // two seats may not hold one robot id (its look is relayed and drawn by that id)
         id: importIdOf(msg.player?.spec),
       });
       if (refusal) {
-        send({ t: 'error', message: refusal });
+        send(importErrorFrame(refusal)); // the host's "Not allowed" carries `code: 'imports_off'`
         abandon();
         return;
       }
@@ -3782,6 +3899,56 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     if (closed || room) {
       abandon();
       return;
+    }
+    /**
+     * A STAGED ROOM SEATS ITS ROSTER AND NOBODY ELSE (a competition call or a ranked pairing).
+     *
+     * Nothing asked. A called match's code is on the public competition page, so anyone, signed
+     * out included, could take a seat in it. A staged room starts only when the sockets connected
+     * equal the roster (`maybeBeginRanked`, `onStrategyDeadline`), so one extra seat cancelled the
+     * match at the deadline, and `competitionCallFailed` then forfeited an alliance or wrote a
+     * no-show against a driver who was kept out of a full room. In a ranked room a second,
+     * signed-out socket from one of the two players cancelled the pairing with nobody charged.
+     *
+     * After the token is read (the roster is keyed by verified user id) and after the claim has
+     * settled, whichever join made it. `handleSeat` comes through here, so a watcher cannot step
+     * into a seat either; watching and `rejoin` are other doors and are unchanged. A stranger whose
+     * join created the room is refused the same way: a room that has claimed its match is not
+     * abandonable, so it stays and waits out its own grace for the real drivers.
+     * `dbEnabled` because without a database nothing is ever staged and such a code is a plain room.
+     */
+    if (dbEnabled && isStagedRoomCode(code)) {
+      const claiming = stagedClaims.get(code);
+      if (claiming) {
+        await claiming;
+        if (closed || room) {
+          abandon();
+          return;
+        }
+      }
+      if (!r.stagedFor(user?.userId ?? '')) {
+        const comp = isCompetitionRoomCode(code);
+        if (rooms.get(code) !== theRoom) {
+          // the join that made this room found no match behind the code and gave the room back;
+          // it was told `match_gone`, and so is everyone who was waiting on its read
+          send({
+            t: 'error',
+            code: 'match_gone',
+            message: comp ? 'That call is over. Check the competition page for your next match.' : 'That match was cancelled before it started.',
+          });
+          return;
+        }
+        console.warn(`[admit] refused room ${code}: ${user ? 'not on the staged roster' : 'signed out at a staged room'}`);
+        send({
+          t: 'error',
+          message:
+            !user ? 'Sign in to join this match.'
+            : comp ? 'This match is for the drivers it was called for. You can watch it from the competition page.'
+            : 'This match is between other players.',
+        });
+        abandon();
+        return;
+      }
     }
     // MAINTENANCE: refuse new games while the window is biting. Enforced HERE, not
     // only in the client's start guard — the lockdown exists to protect a migration
@@ -3908,7 +4075,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
       if (live && remoteLiveConflict(live.get(user.userId), code, (c) => rooms.has(c), true)) {
         send({
           t: 'error',
-          message: 'You already have a game in progress - rejoin or leave it first.',
+          message: 'You already have a game in progress. Rejoin or leave it first.',
           code: 'active_game',
         });
         abandon();
@@ -4004,7 +4171,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         // sentence stays self-sufficient for every build that predates the code.
         send({
           t: 'error',
-          message: 'You already have a game in progress - rejoin or leave it first.',
+          message: 'You already have a game in progress. Rejoin or leave it first.',
           code: 'active_game',
         });
         abandon();
@@ -4141,7 +4308,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     {
       const refusal = importAdmission(r.importState(), { imported: false, caps: coerceCaps(msg.caps) });
       if (refusal) {
-        send({ t: 'error', message: refusal });
+        send(importErrorFrame(refusal));
         return;
       }
     }
@@ -4166,9 +4333,15 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     // immediately either way so a slow/failed verify never costs the admin the
     // start of the match; the count is corrected the moment it resolves.
     if (typeof msg.authToken === 'string' && msg.authToken) {
+      const watcherId = id;
       void verifyAuthToken(msg.authToken)
         .then((u) => {
-          if (u && ADMIN_IDS.has(u.userId)) r.hideSpectator(id);
+          if (!u) return;
+          // A SIGNED-IN WATCHER PAYS BY ACCOUNT (`'imports2'`): its look-serve window moves off the
+          // address it attached with, and so does the get gate below. Only from a VERIFIED token.
+          r.rekeyWatcher(watcherId, visualSourceKey(`u:${u.userId}`));
+          if (room === r && id === watcherId) watcherUserId = u.userId;
+          if (ADMIN_IDS.has(u.userId)) r.hideSpectator(watcherId);
         })
         .catch(() => {});
     }
@@ -4432,11 +4605,14 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
           // one row per (reporter, target, reason) per room reaches the database — the key the
           // table's unique index would have dropped the repeat on anyway (`Room.claimReportSlot`)
           if (!room!.claimReportSlot(`player|${r.reporterId}|${r.reportedId}|${m.reason}`)) return;
+          const said = typeof m.detail === 'string' ? m.detail.slice(0, REPORT_DETAIL_MAX) : null;
           void submitReport({
             reportedId: r.reportedId,
             reporterId: r.reporterId,
             reason: m.reason,
-            detail: typeof m.detail === 'string' ? m.detail.slice(0, REPORT_DETAIL_MAX) : null,
+            // a LOOK is never stored, so its report names the robot (`'imports2'`): the room says which
+            // one (`resolveReport`), never the client, and the note leads with it
+            detail: m.reason === 'look' && r.robot ? lookReportDetail(r.robot, said ?? '') : said,
             roomCode: room!.code,
             game: room!.gameId,
           })
@@ -4507,6 +4683,10 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
           send({ t: 'error', message: IMPORT_REFUSED_RANKED });
           return;
         }
+        if (isSandboxSpec(msg.player?.spec)) {
+          send({ t: 'error', message: SANDBOX_REFUSED_RANKED });
+          return;
+        }
         const gen = ++queueGen;
         /** has this queue attempt been overtaken — cancelled, closed, re-issued, or already
          *  seated in a room — while one of its awaits was outstanding? */
@@ -4572,12 +4752,12 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
            * for this user, and that is checked directly.
            */
           if (stagedElsewhere(u.userId)) {
-            send({ t: 'error', message: 'You are already in a ranked match - go back and load into it.' });
+            send({ t: 'error', message: 'You’re already in a ranked match. Go back and load into it.' });
             return;
           }
           // one live game per user: can't queue ranked while another game is live
           if (activeElsewhere(u.userId, '')) {
-            send({ t: 'error', message: 'You already have a game in progress - rejoin or leave it first.' });
+            send({ t: 'error', message: 'You already have a game in progress. Rejoin or leave it first.' });
             return;
           }
           // ...and in a live match on ANOTHER machine: the matchmaker lives on one region and
@@ -4587,7 +4767,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             const live = await liveRoomsByUser().catch(() => null);
             if (stale()) return;
             if (live && remoteLiveConflict(live.get(u.userId), '', (c) => rooms.has(c), false)) {
-              send({ t: 'error', message: 'You already have a game in progress - rejoin or leave it first.' });
+              send({ t: 'error', message: 'You already have a game in progress. Rejoin or leave it first.' });
               return;
             }
           }
@@ -4600,7 +4780,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
               // Never silently fall back to the OPEN queue here. The player asked
               // to play one specific person; quietly matching them against a
               // stranger for rating is worse than saying it didn't work.
-              send({ t: 'error', message: 'That challenge expired - send a new one.' });
+              send({ t: 'error', message: 'That challenge expired. Send a new one.' });
               return;
             }
             // Same rule as the join path above: the roster name is `profiles.handle`,
@@ -4633,8 +4813,8 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             // have corrected it. `prof` (fetched above) carries supporter + earned in one
             // query, same as the join path.
             const queuedPlayer = sanitizePlayer(msg.player, coerceGameId(msg.game));
-            // an import never reaches the pool: refused above, and dropped here as the backstop
-            queuedPlayer.spec = stripImported(stripUnentitledCosmetics(
+            // neither kind reaches the pool: refused above, and dropped here as the backstop
+            queuedPlayer.spec = stripUnranked(stripUnentitledCosmetics(
               queuedPlayer.spec,
               !!prof?.supporter,
               prof?.cosmetics ?? [],
@@ -4724,6 +4904,29 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
             else if (room === r0) r0.onMessage(id, m, conn || undefined);
           });
           return;
+        }
+        /*
+         * THE MACHINE-WIDE GET GATE (`'imports2'`, `VisualGetGate`): a `visualGet` is counted per
+         * SOURCE (this socket's account once verified, else its address) before it reaches any room,
+         * and over `VISUAL_GETS_PER_SOURCE_MIN` a minute it is answered `busy` here and not forwarded.
+         * The rooms' own serve caps are per room; this is what bounds one source across all of them.
+         */
+        // (a malformed one is not counted: the room ignores it unanswered and it costs no egress)
+        if (msg.t === 'visualGet' && isVisualKind(msg.kind)) {
+          const uid = authedUserId ?? watcherUserId;
+          if (!visualGetGate.take(uid ? `u:${uid}` : `ip:${clientIp(req)}`, now)) {
+            const g = msg as unknown as Record<string, unknown>;
+            send({
+              t: 'visualRefused',
+              op: 'get',
+              owner: typeof g.owner === 'string' && g.owner.length <= 64 ? g.owner : '',
+              id: typeof g.id === 'string' && VISUAL_ID_RX.test(g.id) ? g.id : '',
+              kind: msg.kind,
+              reason: 'busy',
+              message: VISUAL_REFUSAL_COPY.busy,
+            });
+            return;
+          }
         }
         // `conn` so a socket a reconnect has REPLACED no longer drives the seat (Room.onMessage).
         // 0 is "never stamped" (the dev matchmaker's local fallback seats a socket without one),
@@ -4866,9 +5069,39 @@ if (LOBBY_IDLE_MS > 0) {
   }, LOBBY_REAP_EVERY_MS).unref?.();
 }
 
+/**
+ * `migrate()` with a second chance. One failed file stops the whole scan, and with it the post-
+ * migrate chain below (lockdown refresh, staff sync, reward job, competition runner), on this
+ * machine until its next boot; every record insert fails meanwhile if the file was a column the
+ * insert writes. The usual cause is transient: 0059, 0061, 0062 and 0065 carry a 5 s
+ * `lock_timeout`, so a long reader holding `profiles`, `matches` or `records` fails the file
+ * instead of queueing every query behind it, and the next attempt finds the table free. Each file
+ * is its own transaction, so a retry resumes at the file that failed.
+ */
+const MIGRATE_RETRIES = 3;
+const MIGRATE_RETRY_MS = 20_000;
+async function migrateWithRetry(): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await migrate();
+      return;
+    } catch (e) {
+      if (attempt >= MIGRATE_RETRIES) {
+        console.error(
+          `[server] MIGRATIONS INCOMPLETE after ${attempt + 1} attempts: later migrations were not applied and this machine will not persist records or run its startup jobs until it restarts. Last error:`,
+          e,
+        );
+        throw e;
+      }
+      console.error(`[server] migration attempt ${attempt + 1} failed; retrying in ${MIGRATE_RETRY_MS / 1000} s:`, e);
+      await new Promise<void>((resolve) => setTimeout(resolve, MIGRATE_RETRY_MS));
+    }
+  }
+}
+
 // apply DB migrations at boot (off the hot path; no-ops without DATABASE_URL). A
 // DB failure must NOT take the game server down — records just won't persist.
-migrate()
+migrateWithRetry()
   .then(async () => {
     console.log('[server] database ready');
     // Project ADMIN_USER_IDS / OWNER_USER_ID onto profiles.role. The env stays the

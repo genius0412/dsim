@@ -672,7 +672,7 @@ export function createQualityGovernor(
     // An Auto device lowered OFF Extreme has failed Extreme on this GPU, and says so in the blob,
     // or the next match would start there again.
     setGraphicsTier(next, auto, auto && cur.tier === GFX_AUTO_MAX_TIER ? verdict(false, cur) : undefined);
-    onEvent?.(`Graphics lowered to ${GFX_PRESET_LABEL[next]} — ${why}`);
+    onEvent?.(`Graphics lowered to ${GFX_PRESET_LABEL[next]}: ${why}`);
   };
 
   /** two seconds of Ultra next, then (with headroom) the trial. */

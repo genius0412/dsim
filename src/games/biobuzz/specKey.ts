@@ -1,7 +1,7 @@
 import type { RobotSpec } from '../../types';
 import { COSMETIC_DEFAULTS, clampCosmetics } from '../../cosmetics';
 import { bbDeployedHeightIn } from './config';
-import { bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbNectarRejectOf } from './mechs';
+import { bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbRampEdgeOf } from './mechs';
 
 /**
  * A BUILD'S GEOMETRY IDENTITY — the fields that change what a BIOBUZZ robot LOOKS like in 3D,
@@ -26,7 +26,7 @@ import { bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbNectarRejectOf } from './mech
  * drag of a slider that cannot change a single vertex.
  *
  * `heightIn` goes in RESOLVED (`bbDeployedHeightIn`), not raw, so an absent height and an
- * explicit 18 are one key rather than two. The STOWED preview is expressed as a spec whose
+ * explicit 16 are one key rather than two. The STOWED preview is expressed as a spec whose
  * `heightIn` IS the stow height, which is why the stow toggle rebuilds correctly for free.
  *
  * ⚠️ **`teamNumber` IS IN IT, EVEN THOUGH IT MOVES NO VERTEX.** It became geometry the day the
@@ -68,11 +68,19 @@ export function bbSpecKey(spec: RobotSpec): string {
   // a NECTAR BAR is hardware on the mouth (`buildIntake`); appended only when there is one, so
   // every other build's key is the bytes it always was
   const bar = bbIntakeKindOf(spec) !== 'ramp' && bbNectarRejectOf(spec) === 'bar' ? '|bar' : '';
+  // the RAMP'S MOUTH, where a two-mouth build names one: it is on one end of the group or the other
+  const rampAt = bbRampEdgeOf(spec);
+  const ramp = rampAt ? `|ramp:${rampAt}` : '';
   // the PLATE FONT is painted into the sign texture at build time, so it is in the key for the
   // `teamNumber` reason above; appended only when it is not the default, so every build that never
   // picked one keeps the key it had
+  // a sandbox robot's launcher, hood travel and turret stops are drawn; its tuning is not
+  const sb = spec.sandbox;
+  const sandbox = sb ? `|sb:${sb.shot}:${sb.hood ? `${sb.hood.min}-${sb.hood.max}` : ''}:${sb.turret ? `${sb.turret.face}/${sb.turret.left}/${sb.turret.right}` : ''}` : '';
   const font = cosm.plateFont !== COSMETIC_DEFAULTS.plateFont ? `|font:${cosm.plateFont}` : '';
-  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${font}`;
+  // a replay's robot from before the upper body is drawn on the low deck
+  const low = spec.bbLowDeck ? '|low' : '';
+  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${ramp}${sandbox}${font}${low}`;
 }
 
 /**

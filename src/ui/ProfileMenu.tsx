@@ -3,6 +3,7 @@ import { authClient } from '../lib/authClient';
 import { multiServer } from '../net/env';
 import { AuthPanel } from './AuthPanel';
 import { ServerMenu } from './ServerMenu';
+import { WRAPPED_YEAR } from '../wrapped';
 
 /** first two characters of a display name, uppercased — the avatar glyph when
  * there's nothing better (a real photo) to show. */
@@ -33,6 +34,7 @@ export function ProfileMenu({
   onChangeServer,
   onAccount,
   onAppearance,
+  wrapped,
 }: {
   handle?: string | null;
   preferredServerId: string;
@@ -41,6 +43,9 @@ export function ProfileMenu({
   onAccount: () => void;
   /** navigate to the Appearance page (name, title, badges, rewards) — the identity row */
   onAppearance?: () => void;
+  /** the year card's row: inside its window, or `preview` for an admin before it; `unseen` lights the
+   *  dot here and on the avatar. Shown only signed in. */
+  wrapped?: { entry: 'open' | 'preview'; unseen: boolean; onOpen: () => void };
 }) {
   const client = authClient!;
   const session = client.useSession();
@@ -77,6 +82,7 @@ export function ProfileMenu({
   // auth name (see AccountButton's original note on this exact bug).
   const label = user ? (handle === undefined ? undefined : handle ?? user.name ?? user.email ?? 'Player') : null;
   const initials = label ? initialsOf(label) : null;
+  const showDot = !!user && !!wrapped?.unseen;
 
   return (
     <div className="ds-profile-root" ref={rootRef}>
@@ -86,10 +92,11 @@ export function ProfileMenu({
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls={open ? popId : undefined}
-        aria-label={user ? `Account: ${label ?? '…'}` : 'Sign in'}
+        aria-label={user ? `Account: ${label ?? '…'}${showDot ? `, your ${WRAPPED_YEAR} is ready` : ''}` : 'Sign in'}
         title={user ? label ?? 'Account' : 'Sign in'}
       >
         <span className="ds-avatar">{initials ?? '?'}</span>
+        {showDot && <span className="ds-wr-dot corner" aria-hidden="true" />}
       </button>
       {open && (
         <div className="ds-profile-pop" id={popId} ref={popRef}>
@@ -118,6 +125,21 @@ export function ProfileMenu({
               <span className="ds-profile-label">Server &amp; ping</span>
               <ServerMenu value={preferredServerId} onChange={onChangeServer} />
             </div>
+          )}
+
+          {/* DSIM WRAPPED, in its window: a row of its own, the actions row already holds two */}
+          {user && wrapped && (
+            <button
+              className="ds-btn ghost ds-wr-item"
+              onClick={() => {
+                setOpen(false);
+                wrapped.onOpen();
+              }}
+            >
+              Your {WRAPPED_YEAR} on DSIM
+              {wrapped.entry === 'preview' && <span className="ds-wr-tag">Preview</span>}
+              {wrapped.unseen && <span className="ds-wr-dot" role="img" aria-label="New" />}
+            </button>
           )}
 
           <div className="ds-profile-actions">

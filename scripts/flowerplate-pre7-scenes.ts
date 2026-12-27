@@ -4,9 +4,11 @@
  * them, stepped as a replay recorded under patch 6, to the pins the code before patch 7 produced
  * (square plate corners). `npx tsx scripts/flowerplate-pre7-scenes.ts 6` (or `live`) prints them.
  */
+import { unlabelled } from './simGolden';
 import type { RobotSpec, World } from '../src/types';
 import { SIM_DT } from '../src/config';
 import { worldHash } from '../src/net/checksum';
+import { BB_FIXED_FLY_DEFAULT } from '../src/games/biobuzz/config';
 import { biobuzzStep } from '../src/games/biobuzz/step';
 import { cmd } from './smoke-biobuzz/harness';
 import { SIDE_ROLLER_IMPORT_BUILD } from './smoke-biobuzz/fixtures/sideRollerImport';
@@ -19,12 +21,14 @@ const fnv = (s: string): number => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
   return h;
 };
-const hashOf = (w: World): string => `${worldHash(w)}:${fnv(JSON.stringify({ ...w, simPatch: undefined }))}`;
+const hashOf = (w: World): string => `${worldHash(w)}:${fnv(JSON.stringify(unlabelled(w)))}`;
 
 /** a STANDARD side-roller robot: the first preset's chassis with side rollers on the front */
 export const STANDARD_SIDE_ROLLERS: Partial<RobotSpec> = {
   intakeMount: 'front',
   bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } as RobotSpec['bbMech'],
+  // the kit's setpoint wheel, which every fixed launcher had when these scenes were pinned
+  flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] },
 };
 
 /** `spec` driven at FLOWER `fi`, `yawDeg` off square, the robot-local point `at` lined up 2.4 in out of

@@ -164,10 +164,10 @@ export interface RobotSpec {
   length: number;
   width: number;
   intake: IntakeStyle;
-  /** mass in lb (20–42): heavier shoves harder, accelerates slower */
+  /** mass in lb (`massLimits`; a sandbox robot's, `SANDBOX_LIMITS`): heavier shoves harder, accelerates slower */
   massLb: number;
   drivetrain: DrivetrainType;
-  /** wheel RPM abstraction (200–600): top speed up, acceleration down.
+  /** wheel RPM after the gearbox (`rpmLimits`, 200–600; a sandbox robot's, `SANDBOX_LIMITS`): top speed up, acceleration down.
    * For BUTTERFLY this is the MECANUM-mode gearing; `tankRpm` is the other set. */
   driveRpm: number;
   /** BUTTERFLY only: the TANK-mode wheel RPM. A butterfly carries two independently
@@ -330,7 +330,7 @@ export interface RobotSpec {
   bbPassPreset?: string;
   /**
    * BIOBUZZ 3D PHYSICS ONLY (Day 1 seam, `docs/biobuzz/plan-3d.md` §2.4/§3.3): the robot's
-   * height in inches (12..18, absent 14) — see `BB3_HEIGHT_MIN`/`_DEFAULT`/`_MAX` in
+   * height in inches (14..18, absent 16) — see `BB3_HEIGHT_MIN`/`_DEFAULT`/`_MAX` in
    * `src/games/biobuzz/config.ts`, R105.A's vertical dimension of the expansion prism. The 2D
    * pipeline ignores it entirely; `sim3d/robot3d.ts` extrudes the chassis collider to it.
    * Clamped (and dropped when not a finite number) in `coerceBiobuzzSpec`.
@@ -344,6 +344,12 @@ export interface RobotSpec {
    */
   stowHeightIn?: number;
   /**
+   * REPLAYS ONLY: recorded before `SIM_PATCH` 17. Set by the replay player on every robot, in every
+   * game (`stampReplayRules`), never by a coercer and never sent. In BIOBUZZ the launcher then stands
+   * on the low deck, as every robot's did before the upper body (`bbBodyLift`).
+   */
+  bbLowDeck?: boolean;
+  /**
    * IMPORTED ROBOT (`docs/robot-import-plan.md` §3.1): the measured geometry of a robot the
    * player imported from CAD. Absent on every standard robot, and every sim branch that reads it
    * runs only when it is present, so standard robots step byte-identically. An imported spec
@@ -352,6 +358,8 @@ export interface RobotSpec {
    * imports sees a legal rectangle robot. Sanitised by `coerceImported` (`src/sim/imported.ts`).
    */
   imported?: ImportedRobot;
+  /** a SANDBOX robot's opened-up settings (`SandboxSpec`); never beside `imported` */
+  sandbox?: SandboxSpec;
   /**
    * DECODE: how the launcher is AIMED. Absent (or `'turret'`) is the turret every DECODE robot has
    * always had; `'fixed'` is bolted to the chassis, firing along the chassis heading (an import:
@@ -426,6 +434,51 @@ export interface ImportTuning {
   turretSlew?: number;
   /** BIOBUZZ: the ramp's swing time, s */
   rampDeployS?: number;
+}
+
+/** how a sandbox robot's launcher puts the element in the air (`SANDBOX_SHOT_PHYSICS`) */
+export type SandboxShot = 'backspin' | 'flat' | 'topspin' | 'deflector';
+
+/** a sandbox robot's own numbers: the importer's, and one an import takes from its game. Ranges:
+ *  `SANDBOX_TUNE` (`src/sim/sandboxLimits.ts`) */
+export interface SandboxTuning extends ImportTuning {
+  /** the fastest its launcher throws, in/s */
+  shotSpeed?: number;
+}
+
+/** a hood's travel, whole degrees above level; `min === max` is a fixed hood */
+export interface SandboxHood {
+  min: number;
+  max: number;
+}
+
+/** a turret with stops: the way it faces at zero (degrees counter-clockwise from chassis forward), and
+ *  how far it turns to each side of that, whole degrees */
+export interface SandboxTurret {
+  face: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * WHAT MAKES A ROBOT A SANDBOX ROBOT (`src/sim/sandbox.ts`): present on one, absent on every standard
+ * and imported robot. Practice and custom rooms only, like an import.
+ */
+export interface SandboxSpec {
+  shot: SandboxShot;
+  /** absent: the launcher's own hood travel (`sandboxHoodTravel`) */
+  hood?: SandboxHood;
+  /** absent: a turret that turns without a stop */
+  turret?: SandboxTurret;
+  /** drive wheel diameter, mm; absent: the 104-mm wheel `driveRpm` is calibrated on */
+  wheelMm?: number;
+  /** numbers measured on the real robot, over the ones the sim derives */
+  tune?: SandboxTuning;
+  /**
+   * REPLAYS ONLY: recorded before `SIM_PATCH` 19 (`stampReplayRules`), like `RobotSpec.bbLowDeck`. The
+   * coercer drops it. `beforePatch19` in `src/sim/sandbox.ts` reads it.
+   */
+  pre19?: boolean;
 }
 
 export interface ImportedBand {
@@ -574,7 +627,7 @@ export type BallState =
    * rather than a TIP for blue. Optional because DECODE and Chain Reaction never ask — an older
    * snapshot, and every non-BIOBUZZ flight, carries nothing here and is accepted by whatever it
    * reaches, which is the pre-ruling behaviour. Plain JSON, so it survives `slimWorld`. */
-  | { kind: 'flight'; target: Alliance; by?: Alliance; scored?: boolean; funnelT?: number; staged?: boolean }
+  | { kind: 'flight'; target: Alliance; by?: Alliance; scored?: boolean; funnelT?: number; staged?: boolean; /** a sandbox launcher's spin (`spinStep`), absent for every other shot */ spin?: number }
   /** jumbling inside the goal's triangular basin, funnelling toward the
    * classifier entrance under gravity */
   | { kind: 'basin'; goal: Alliance }
@@ -781,6 +834,11 @@ export interface RobotState {
   bbBarHeld?: boolean;
   /** `world.time` the bar button went up while `bbBarHeld` is still latched; absent otherwise. */
   bbBarUpAt?: number;
+  /**
+   * BIOBUZZ in 3D: where each intake mouth is, two numbers a mouth in `bbMouths` order: a
+   * `BB_STAGE_*` code and the tick it was set (`intakeStage.ts`). Absent, every mouth is down.
+   */
+  bbStage?: number[];
   /**
    * A SETPOINT FLYWHEEL's wheel speed right now, rpm (`src/sim/flywheel.ts`). Written ONLY for a
    * build with `spec.flywheel`, so no other robot carries it on the wire or in its JSON. It ramps
@@ -1311,6 +1369,8 @@ export interface MobileLayout {
   bbNectar: MobilePos;
   /** overall control size multiplier (0.7..1.5). */
   scale: number;
+  /** the RIGHT thumb drives: the whole pad is mirrored. Absent is the left thumb */
+  rightDrive?: boolean;
 }
 
 export interface World {

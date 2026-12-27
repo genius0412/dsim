@@ -47,6 +47,7 @@ export function LatestRecords({
     }
     let alive = true;
     setRows(null);
+    setError(false);
     const load = (): void => {
       if (userIdle()) return;
       fetchRecentRecords('season', game)
@@ -89,7 +90,7 @@ export function LatestRecords({
     <ul className="rb-latest-list">
       {rows.slice(0, LATEST_ROWS).map((r) => (
         <li key={`${r.userId}:${r.mode}:${r.createdAt}`} className="rb-latest-row">
-          <span className={`rf-rank r${r.rank}`}>No.{r.rank}</span>
+          <span className={`rf-rank r${r.rank}`}>#{r.rank}</span>
           <span className="rb-latest-what">
             {r.mode === 'duo' ? 'Duo' : 'Solo'} · <b>{r.score}</b>
           </span>

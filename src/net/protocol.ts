@@ -18,7 +18,8 @@ import type { RobotSetup } from '../sim/spawn';
 import type { Replay, ReplayResult } from '../sim/replay';
 import { clamp } from '../math';
 import { flywheelSpinTarget } from '../sim/field';
-import { ROBOT_IMPORT_CAP } from './imported';
+import { IMPORTS2_CAP, ROBOT_IMPORT_CAP } from './imported';
+import { SANDBOX_CAP } from './sandbox';
 import { IMPORT_VISUALS_CAP, type VisualKind, type VisualRefusal } from './importVisuals';
 
 /**
@@ -270,6 +271,14 @@ export interface RoomSettings {
    *  Chosen at creation. Gated on the `'autoOnly'` cap: an older predictor would run the
    *  transition (`runLengthAllowed`). */
   runLength?: 'auto';
+  /**
+   * `'off'` = the host's "Imported robots: Not allowed" (`'imports2'`). ABSENT = allowed, so every
+   * room an older server or client knows reads as it always did. A versus room created Public starts
+   * `'off'` (strangers in a listed room have not agreed to each other's uploads); a Private one and
+   * every record room start without it. The server enforces it (`Room.allowsImportedRobots`); an
+   * older client ignores the field and is refused at the door with the sentence.
+   */
+  importedRobots?: 'off';
 }
 
 const PRESET_SHAPE: Record<Exclude<RoomPreset, 'custom'>, { red: number; blue: number; record?: RecordKind }> = {
@@ -307,19 +316,26 @@ export function coerceRoomSettings(
   // a record preset on a versus room is just a custom room
   const preset = asked === 'solo-record' || asked === 'duo-record' ? 'custom' : asked;
   const shape = preset === 'custom' ? { red: 2, blue: 2 } : PRESET_SHAPE[preset];
-  // creation takes the preset and Public/Private only; everything else is the host's, in the room
+  // creation takes the preset and Public/Private only; everything else is the host's, in the room.
+  // A PUBLIC room starts with imported robots off (`'imports2'`); the request cannot ask otherwise.
+  const listed = r.listed === true;
   return {
     preset,
     perAlliance: { red: shape.red, blue: shape.blue },
     teamSwitch: true,
-    listed: r.listed === true,
+    listed,
     ...(r.runLength === 'auto' ? { runLength: 'auto' as const } : {}),
+    ...(listed ? { importedRobots: 'off' as const } : {}),
   };
 }
 
 /** apply a (possibly hostile) partial over settings, clamping every field */
-/** what a host may send to change the room: `runLength: 'full'` clears an auto-only run */
-export type RoomSettingsPatch = Partial<Omit<RoomSettings, 'runLength'>> & { runLength?: 'auto' | 'full' };
+/** what a host may send to change the room: `runLength: 'full'` clears an auto-only run, and
+ *  `importedRobots: 'on'` clears "Not allowed" (`'imports2'`) */
+export type RoomSettingsPatch = Partial<Omit<RoomSettings, 'runLength' | 'importedRobots'>> & {
+  runLength?: 'auto' | 'full';
+  importedRobots?: 'off' | 'on';
+};
 
 export function mergeRoomSettings(base: RoomSettings, patch: Record<string, unknown>): RoomSettings {
   const side = (v: unknown, was: number): number =>
@@ -341,6 +357,9 @@ export function mergeRoomSettings(base: RoomSettings, patch: Record<string, unkn
     // `'rooms3'`: a lobby may change it (`'full'` clears it). `Room` refuses the patch first when a
     // member or a watcher could not play an auto-only run, so what lands here was checked.
     ...(patch.runLength === 'auto' ? { runLength: 'auto' as const } : patch.runLength === 'full' ? {} : base.runLength ? { runLength: base.runLength } : {}),
+    // `'imports2'`: 'off' sets "Not allowed", 'on' clears it, anything else keeps it. Changing `listed`
+    // never touches it. `Room.changeSettings` refuses 'off' while a seat holds an import.
+    ...(patch.importedRobots === 'off' ? { importedRobots: 'off' as const } : patch.importedRobots === 'on' ? {} : base.importedRobots === 'off' ? { importedRobots: 'off' as const } : {}),
   };
 }
 
@@ -395,6 +414,15 @@ export function roomCapacity(config: RoomConfig): number {
   if (config.settings) return config.settings.perAlliance.red + config.settings.perAlliance.blue;
   if (config.kind === 'record') return config.record === 'duo' ? 2 : 1;
   return ROOM_CAPACITY;
+}
+
+/** what a host may change about a seated bot; a key left out stays as it is. `startPose: null` goes back
+ *  to the named start position. */
+export interface BotPatch {
+  tier?: string;
+  startIndex?: number;
+  startPose?: StartPose | null;
+  preload?: number;
 }
 
 /** a driver in a room (server-authoritative — no presence/mesh bookkeeping) */
@@ -477,6 +505,9 @@ export interface LobbyPlayer {
    * an older server never sets it and an older client ignores it.
    */
   badges?: { id: string; n: number }[];
+  /** a BOT seat's preload when the host lowered it (`RobotSetup.preload`). Server-authored; absent = a
+   *  full load, and never set on a human's seat. */
+  preload?: number;
   /**
    * THIS SEAT IS A BOT, and the string is its TIER (plan §6).
    *
@@ -535,9 +566,9 @@ export interface MatchDriver {
    * optional: an older server sends neither and the roster row renders bare, which is
    * exactly what it drew before this existed.
    *
-   * NO `title` here, unlike `LobbyPlayer`. The results roster is a one-line broadcast row
+   * NO `title` here, unlike `LobbyPlayer`. The results screen's driver is a one-line broadcast row
    * whose name marquees rather than wraps, and a variable-width title chip takes its width
-   * from the name — see the note beside `.resx-roster-name` in styles.css. A field nothing
+   * from the name (`Seats` in Results.tsx). A field nothing
    * renders is a field that goes stale, so it is not on the wire.
    */
   supporter?: boolean;
@@ -583,7 +614,7 @@ export const ROOMS3_CAP = 'rooms3';
  * client is never stranded waiting for a `strategyStart` it can't render. Absent/old
  * clients send nothing ⇒ treated as no caps. Add new capability strings here as the
  * protocol grows. */
-export const CLIENT_CAPS: string[] = ['strategy', 'autoOnly', 'startpose', 'game', 'standing', 'recycle', 'bb3d', 'ready3d', 'viewready', 'seat', ROBOT_IMPORT_CAP, IMPORT_VISUALS_CAP, ROOMS3_CAP];
+export const CLIENT_CAPS: string[] = ['strategy', 'autoOnly', 'startpose', 'game', 'standing', 'recycle', 'bb3d', 'ready3d', 'viewready', 'seat', ROBOT_IMPORT_CAP, IMPORT_VISUALS_CAP, ROOMS3_CAP, 'autoHandover', SANDBOX_CAP];
 
 /**
  * THE ONE CAPABILITY THAT IS A HARD GATE RATHER THAN A FEATURE FLAG.
@@ -780,6 +811,9 @@ export const SERVER_CAPS: string[] = [
    * the same remedy: the control is not offered until the server says it can honour it.
    */
   'bots',
+  /** `'botSetup'`: THIS DEPLOY UNDERSTANDS `botSetup` (a bot's start, preload and tier, changed where it
+   *  sits). An older server ignores the message, so the bot card's Setup button is not offered there. */
+  'botSetup',
   /**
    * `'ready3d'` — THIS DEPLOY HOLDS A 3D ROOM'S START UNTIL THE SEATS HAVE LOADED.
    *
@@ -797,6 +831,13 @@ export const SERVER_CAPS: string[] = [
    * would silently drop the file and the driver would stand still through AUTO wondering why.
    */
   'zenithAuto',
+  /**
+   * `'autoHandover'`: THIS DEPLOY GIVES A SEATED AUTO'S ROBOT BACK TO ITS DRIVER WHEN THE ROUTINE ENDS
+   * (inside AUTO), for a client that advertises the same cap. A client predicts the hand-over only
+   * when the server says this; the server hands over only for a client that says it, so an older
+   * client or server on either side keeps the hold-the-end-pose behaviour and prediction agrees.
+   */
+  'autoHandover',
   /**
    * `'robotImport'` — THIS DEPLOY ADMITS AN IMPORTED ROBOT TO A CUSTOM ROOM, and refuses it
    * everywhere else (`src/net/imported.ts`).
@@ -824,6 +865,17 @@ export const SERVER_CAPS: string[] = [
    * offers each of those only when the server says this; an older server ignores every one of them.
    */
   ROOMS3_CAP,
+  /**
+   * `'imports2'` — IMPORTED ROBOTS GO PUBLIC (`IMPORTS2_CAP`, `src/net/imported.ts`): the host's
+   * `RoomSettings.importedRobots`, `visualDrop`, the Public-room relay rules and the `look` report
+   * reason. Advertised whether this server's importer is open or closed (`advertisedCaps` keeps it),
+   * so `/api/presence` says which machines run this code. A client sends `importedRobots` or
+   * `visualDrop` only to a server that says this; an older server ignores both.
+   */
+  IMPORTS2_CAP,
+  /** `'sandbox2'` — THIS DEPLOY ADMITS A SANDBOX ROBOT TO A CUSTOM ROOM (`src/net/sandbox.ts`). An older
+   *  server's `coerceSpec` drops `spec.sandbox`, so a client sends one only to a server that says this. */
+  SANDBOX_CAP,
 ];
 
 /** the formats a "play a friend" challenge can be issued in.Shared so the API's
@@ -958,6 +1010,8 @@ export type ClientMsg =
   /** HOST ONLY: remove the bot seat with this roster `clientId` (the synthetic id the server
    *  minted for it and put in the roster). */
   | { t: 'removeBot'; seat: string }
+  /** HOST ONLY: change the bot seat with this roster `clientId` (`BotPatch`). Gated on `'botSetup'`. */
+  | { t: 'botSetup'; seat: string; patch: BotPatch }
   /** HOST ONLY: change the room's settings (a partial; the server clamps it, and refuses one that
    *  would seat fewer than are already there). Gated on `SERVER_CAPS` `'rooms2'`. */
   | { t: 'roomSettings'; patch: RoomSettingsPatch }
@@ -1001,6 +1055,13 @@ export type ClientMsg =
   /** ASK FOR another seat's asset: `owner` is its roster `clientId`, `id` the robot id the roster
    *  names. The room answers with a `visualChunk` stream, or a `visualRefused`. */
   | { t: 'visualGet'; owner: string; id: string; kind: VisualKind }
+  /**
+   * WITHDRAW MY LOOK (`'imports2'`): the owner turned sharing off. The room frees this seat's
+   * uploaded picture and mesh; a viewer mid-download loses the stream, and anyone who already has
+   * them keeps them until they leave. No reply. Ignored without `'importVisuals'` and by an older
+   * server, so the client sends it only to one that advertises `'imports2'`.
+   */
+  | { t: 'visualDrop' }
   /**
    * THIS SEAT CAN PLAY THE CURRENT MATCH (`VIEWREADY_CAP`): physics and view are both up.
    * `gen` is the match generation it is ready for, so a report for a match that has since been
@@ -1260,7 +1321,19 @@ export type ErrorCode =
    */
   | 'match_gone'
   /** a custom room already has as many watchers as it carries (`CUSTOM_ROOM_WATCHERS`) */
-  | 'spectators_full';
+  | 'spectators_full'
+  /**
+   * The host turned imported robots off in this room (`IMPORT_HOST_OFF_CODE`, `'imports2'`). The
+   * client can act on it: reconnect on a NEW socket with its last standard robot. Never re-send
+   * `join` on the refused socket. Older servers send no code (their sentence differs too).
+   */
+  | 'imports_off'
+  /**
+   * An `update` patch asked for a robot this room does not take (`ROBOT_REFUSED_CODE`). The seat is
+   * untouched and keeps the robot it had; nothing about the room or its match ended. Older servers
+   * send the sentence alone, so a client asks `isRobotRefusal`, never the code by itself.
+   */
+  | 'robot_refused';
 
 export type ServerMsg =
   /**

@@ -10,6 +10,8 @@ import {
   actionIsSeasonOnly,
   actionIsShared,
   actionMode,
+  actionUsedBy,
+  MODE_ACTIONS,
   assignKey,
   assignKeyInGame,
   assignPadBind,
@@ -45,15 +47,22 @@ import {
   type PadBindings,
   type PressMode,
 } from '../input/bindings';
-import { PadCapture } from '../input/padChords';
+import { PAD_HOLD_REMOVE_MS, PadCapture } from '../input/padChords';
 import { padButtonDown } from '../input/gamepad';
 import { resumePadNav, suspendPadNav } from '../input/padNav';
+import { activePad, anyPadConnected, nonStandardPad, padInSlot } from '../input/padSelect';
+import { canonicalKey } from '../input/keyboard';
+import { StickCapture, type PadStickMap } from '../input/padAxes';
 import type { GameId } from '../games/types';
 import { seasonFor } from '../seasons';
 import { visibleSeasons } from '../seasonVisibility';
+import { getCameraPref, setCameraPref, subscribeCameraPref } from '../games/biobuzz/graphics/store';
+import { matchViewOf, matchViews } from './matchView';
+import { moduleFor } from '../games';
 import { OptRow, ToggleRow } from './OptRow';
 import { rangeFill } from './rangeFill';
 import { useCoarsePointer } from './useCoarsePointer';
+import { usePad } from './usePad';
 import { ACTION_LABELS, allGamesPanels, modeColumns, seasonPanels, type BindPanel } from './controlsLayout';
 
 /**
@@ -93,6 +102,8 @@ interface Props {
   /** the season the player has picked. All games lists its own mechanisms, and the tutorial row
    *  runs its tutorial and names it (design review 12-20). */
   activeGame: GameId;
+  /** a phone's Controller page (`PhoneConfigure`): the controller's half of every panel, and nothing else */
+  padOnly?: boolean;
 }
 
 /**
@@ -140,6 +151,14 @@ interface Notice {
 /** how long a confirmation holds a card title before the title comes back. A PROMPT (a slot is
  *  armed) is not a notice and holds for as long as the slot does. */
 const NOTICE_MS = 4000;
+
+/** what the stick capture asks for at each of its four steps (`STICK_ROLES` order) */
+const STICK_PROMPTS = [
+  'Push the left stick right. Hold a button to cancel, or Esc.',
+  'Push the left stick down. Hold a button to cancel, or Esc.',
+  'Push the right stick right. Hold a button to cancel, or Esc.',
+  'Push the right stick down. Hold a button to cancel, or Esc.',
+] as const;
 
 /** the cards of a scope: a season's own, or All games with `active`'s mechanisms in it */
 const panelsOf = (game: GameId | null, active: GameId): BindPanel[] =>
@@ -197,9 +216,12 @@ function PadSlider({
   );
 }
 
-export function ControlsSection({ bindings, onChange, onEditTouchControls, onTutorial, activeGame }: Props) {
+export function ControlsSection({ bindings, onChange, onEditTouchControls, onTutorial, activeGame, padOnly }: Props) {
   const [scope, setScope] = useState<Scope>('all');
   const coarse = useCoarsePointer();
+  const padOn = usePad();
+  const [camera, setCamera] = useState(getCameraPref);
+  useEffect(() => subscribeCameraPref(setCamera), []);
   const [capture, setCapture] = useState<Capture | null>(null);
   /** a confirmation, a refused bind, or what a main edit took from a row this scope does not
    *  show — shown IN PLACE OF the title of the card the edit was made in, so it costs no line of
@@ -247,6 +269,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
   /** for the capture effects, which depend on `capture` alone (see above) */
   const activeRef = useRef(activeGame);
   activeRef.current = activeGame;
+  const has3d = !!moduleFor(activeGame).scene;
 
   /**
    * ⚠️ PAD NAVIGATION STANDS DOWN WHILE A CAPTURE IS ARMED.
@@ -269,16 +292,18 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
    * there is no combo to wait for; Escape cancels.
    */
   const [menuCapture, setMenuCapture] = useState(false);
+  /** a trigger was pressed for the Menu button while the triggers turn the robot: refused (INPUT-05) */
+  const [menuRefused, setMenuRefused] = useState(false);
   useEffect(() => {
     if (!menuCapture) return;
+    setMenuRefused(false);
     suspendPadNav('capture');
     let raf = 0;
     const alreadyDown = new Set<number>();
     let first = true;
     const poll = (): void => {
       raf = requestAnimationFrame(poll);
-      const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
-      const pad = pads.find((p) => p && p.connected);
+      const pad = activePad();
       if (!pad) return;
       const thr = bindingsRef.current.pad.triggerThreshold;
       for (let i = 0; i < pad.buttons.length; i++) {
@@ -290,6 +315,12 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
         }
         if (!down || alreadyDown.has(i)) {
           if (!down) alreadyDown.delete(i);
+          continue;
+        }
+        // REFUSED, AND STILL ARMED: while the triggers turn the robot, LT and RT are held all the time
+        // it drives, so as the Menu button they would open it mid-turn
+        if (bindingsRef.current.pad.turnWith === 'triggers' && PAD_TRIGGERS.includes(i)) {
+          setMenuRefused(true);
           continue;
         }
         const b0 = cloneBindings(bindingsRef.current);
@@ -311,6 +342,94 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
       resumePadNav('capture');
     };
   }, [menuCapture]);
+
+  /**
+   * THE STICK AXES' own capture (`padAxes.ts`), for a pad the browser gives no standard mapping:
+   * four pushes, read from the pad it STARTED on (`stickSlot`), not from whichever pad is active,
+   * because its resting values are taken once at the start. Keyed on `stickCapture` alone, like
+   * the captures above. Esc cancels, and so does one button held `PAD_HOLD_REMOVE_MS`, the way
+   * out for a player with no keyboard.
+   */
+  const [stickCapture, setStickCapture] = useState(false);
+  const [stickRole, setStickRole] = useState(0);
+  const stickSlot = useRef(-1);
+  const setSticks = (sticks: PadStickMap | undefined): void => {
+    const b0 = cloneBindings(bindingsRef.current);
+    const next = { ...b0.pad };
+    if (sticks) next.sticks = sticks;
+    else delete next.sticks;
+    onChangeRef.current({ ...b0, pad: next });
+    setNotice({ text: `Stick axes: ${sticks ? 'custom' : 'standard'}`, panel: 'driving' });
+    setStickCapture(false);
+  };
+  useEffect(() => {
+    if (!stickCapture) return;
+    suspendPadNav('capture');
+    setStickRole(0);
+    const cap = new StickCapture();
+    let raf = 0;
+    let first = true;
+    const alreadyDown = new Set<number>();
+    let heldSince = 0;
+    const poll = (): void => {
+      raf = requestAnimationFrame(poll);
+      const pad = padInSlot(stickSlot.current);
+      if (!pad) return;
+      const now = performance.now();
+      let pressed = false;
+      for (let i = 0; i < pad.buttons.length; i++) {
+        const b = pad.buttons[i];
+        const down = !!b && (b.pressed || b.value > 0.5);
+        if (first && down) alreadyDown.add(i);
+        if (!down) alreadyDown.delete(i);
+        else if (!alreadyDown.has(i)) pressed = true;
+      }
+      first = false;
+      if (!pressed) heldSince = 0;
+      else if (heldSince === 0) heldSince = now;
+      else if (now - heldSince >= PAD_HOLD_REMOVE_MS) {
+        cancelAnimationFrame(raf);
+        setStickCapture(false);
+        return;
+      }
+      const s = cap.step(pad.axes);
+      if (s.t === 'push') setStickRole(s.role);
+      else {
+        // done: stop reading before the re-render's cleanup runs, or one more frame could step
+        // a finished capture
+        cancelAnimationFrame(raf);
+        setSticks(s.map);
+      }
+    };
+    raf = requestAnimationFrame(poll);
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setStickCapture(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKey);
+      resumePadNav('capture');
+    };
+  }, [stickCapture]);
+  const beginSticks = (): void => {
+    setCapture(null);
+    setConflict(null);
+    setMenuCapture(false);
+    const target = nonStandardPad();
+    if (!target) {
+      setNotice({
+        text: anyPadConnected()
+          ? 'This controller’s sticks are already in the standard order.'
+          : 'No controller found. Press a button on it first.',
+        panel: 'driving',
+      });
+      return;
+    }
+    stickSlot.current = target.index;
+    setNotice(null);
+    setStickCapture(true);
+  };
 
   /** REMOVE the armed slot — the only way to shrink a list that `+` can grow. Reached by Backspace
    *  or Delete during a capture (below) and by the `×` cap that stands in for `+` while a bound
@@ -350,7 +469,8 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
         return;
       }
       if (capture.kind !== 'key') return;
-      const k = e.key.toLowerCase();
+      // stored layout-independently: the W key on a Russian layout binds as `w`, not `ц` (`canonicalKey`)
+      const k = canonicalKey(e.key, e.code);
       // REFUSED, AND STILL ARMED: the next key the player tries lands on the same slot
       const taken = keyConflict(b, g, capture.action, k);
       if (taken) {
@@ -411,8 +531,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
       return true;
     };
     const poll = () => {
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      const pad = Array.from(pads).find((p) => p && p.connected);
+      const pad = activePad();
       if (pad) {
         // the same press test the game uses, so a trigger that counts as held in play (past the
         // player's own threshold) is the same trigger the capture sees
@@ -447,6 +566,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
   const begin = (c: Capture): void => {
     setNotice(null);
     setConflict(null);
+    setStickCapture(false);
     setCapture(c);
   };
 
@@ -586,8 +706,12 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
               : `Press a button or combo for ${ACTION_LABELS[capture.action]}. Hold one to ${armedFilled ? 'remove' : 'cancel'}, or Esc.`,
       }
     : menuCapture
-      ? { panel: 'match', text: 'Press a gamepad button for Menu. Esc cancels.' }
-      : notice;
+      ? menuRefused
+        ? { panel: 'match', text: 'The triggers turn the robot, so Menu can’t be LT or RT. Press another button.', error: true }
+        : { panel: 'match', text: 'Press a gamepad button for Menu. Esc cancels.' }
+      : stickCapture
+        ? { panel: 'driving', text: STICK_PROMPTS[stickRole] }
+        : notice;
 
   const pad = bindings.pad;
   const setPad =(patch: Partial<PadBindings>): void => {
@@ -600,6 +724,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
     setNotice(null);
     // a capture belongs to the row it started on, and that row may not exist in the new scope
     setCapture(null);
+    setStickCapture(false);
   };
 
   const listsHolder = (c: Conflict, here: Scope): boolean => holderListed(c, here, activeGame);
@@ -681,7 +806,9 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
   /** a bind panel: the keyboard and the gamepad side by side, one column each (stacked on a
    *  phone, where `.ds-binds` drops to one track) */
   const bindPanel = (p: BindPanel) => {
-    const msg = live?.panel === p.id ? live.text : null;
+    const said = live?.panel === p.id ? live.text : null;
+    // a phone has no Esc key to offer
+    const msg = (padOnly && said?.replace(/, or Esc(?=\.)| Esc cancels\./, '')) || said;
     return (
     <section className="ds-panel" key={`${p.id}-${game ?? 'all'}`}>
       <div className="ds-panel-h">
@@ -695,22 +822,24 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
       </div>
       <div className="ds-panel-body">
         <div className="ds-binds">
-          <div className="ds-bind-col">
-            <h3>Keyboard</h3>
-            {p.keys.map(keyRow)}
-            {p.id === 'match' && (
-              <div className="ds-bind-row">
-                <span className="ds-bind-label">Menu</span>
-                <span className="ds-keys">
-                  <span className="ds-key fixed">ESC</span>
-                </span>
-              </div>
-            )}
-          </div>
+          {!padOnly && (
+            <div className="ds-bind-col">
+              <h3>Keyboard</h3>
+              {p.keys.map(keyRow)}
+              {p.id === 'match' && (
+                <div className="ds-bind-row">
+                  <span className="ds-bind-label">Menu</span>
+                  <span className="ds-keys">
+                    <span className="ds-key fixed">ESC</span>
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
           {/* the 3D view card is keyboard-only: a camera key has no pad action (`VIEW_ACTIONS`) */}
           {p.id !== 'view' && (
             <div className="ds-bind-col">
-              <h3>Gamepad</h3>
+              {!padOnly && <h3>Gamepad</h3>}
               {/* HOW A PAD DRIVES, at the head of its column, level with the drive keys: the stick
                   role and the two settings that shape it are the pad's half of this panel, and they
                   left the right-hand column two-thirds empty while they lived a panel further down. */}
@@ -777,6 +906,34 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
                     step={0.1}
                     onChange={(turnCurve) => setPad({ turnCurve })}
                   />
+                  {/* STICK AXES (`padAxes.ts`): for a pad the browser gives no standard mapping.
+                      Standard until the player pushes each stick; × puts it back. */}
+                  <div className="ds-bind-row">
+                    <span className="ds-bind-label">Stick axes</span>
+                    <span className="ds-keys">
+                      <button
+                        className={`ds-key${stickCapture ? ' capturing' : ''}`}
+                        aria-label={
+                          stickCapture
+                            ? undefined
+                            : `Stick axes, ${pad.sticks ? 'custom' : 'standard'}. Press to set them by pushing the sticks`
+                        }
+                        onClick={beginSticks}
+                      >
+                        {pad.sticks ? 'CUSTOM' : 'STANDARD'}
+                      </button>
+                      {pad.sticks && (
+                        <button
+                          className="ds-key remove"
+                          aria-label="Reset stick axes to standard"
+                          title="Reset stick axes to standard"
+                          onClick={() => setSticks(undefined)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  </div>
                 </>
               )}
               {p.pads.map(padRow)}
@@ -789,6 +946,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
                       aria-label={`Menu button, ${padButtonLabel(bindings.pad.menuButton)}. Press to rebind`}
                       onClick={() => {
                         setNotice(null);
+                        setStickCapture(false);
                         setMenuCapture(true);
                       }}
                     >
@@ -831,6 +989,9 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
      not a switch on each bind row: the mode is one setting for the keyboard and the pad, and a
      row in each column would be two controls for one value. */
   const modes = modeColumns(game, activeGame);
+  /* does the season own a mode action? Only those are reset with it (`resetGame`): the rest are
+     one setting for every season */
+  const ownModes = game !== null && MODE_ACTIONS.some((a) => actionIsSeasonOnly(a) && actionUsedBy(a, game));
   const modePanel = modes.mech.length + modes.drive.length > 0 && (
     <section className="ds-panel" key={`modes-${game ?? 'all'}`}>
       <div className="ds-panel-h">
@@ -858,7 +1019,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
   /** a scope's bind panels with the Hold or toggle card after the last mechanism card */
   const bindPanels = (list: BindPanel[]) => {
     const at = list.reduce((i, p, j) => (p.id === 'mechanisms' || p.id === 'season' ? j + 1 : i), list.length);
-    const nodes = list.map(bindPanel);
+    const nodes = list.map((p) => (padOnly && p.id !== 'driving' && p.pads.length === 0 ? null : bindPanel(p)));
     return [...nodes.slice(0, at), modePanel, ...nodes.slice(at)];
   };
 
@@ -870,13 +1031,25 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
      only way back in for a player who skipped the Modes page's first-run card. */
   const startPanel = (
     <section className="ds-panel">
-      <div className="ds-panel-body">
+      <div className={`ds-panel-body${coarse ? ' stack' : ''}`}>
         <div className="ds-ctl-row">
           <h2 className="ds-panel-title">Touch controls</h2>
           <button className="ds-btn small" onClick={onEditTouchControls}>
             Customize
           </button>
         </div>
+        {/* MATCH VIEW (owner, 2026-12: both views, chosen in settings, never a button in the match). It is
+            the Camera pick under Graphics, in the answers a touch screen needs, and it covers the
+            2D games as well */}
+        {coarse && (
+          <OptRow
+            label="Match view"
+            value={matchViewOf(camera, has3d)}
+            cols={has3d ? 'three' : 'two'}
+            onPick={setCameraPref}
+            options={matchViews(has3d)}
+          />
+        )}
         {onTutorial && (
           <div className="ds-ctl-row">
             <h2 className="ds-panel-title">{`${seasonFor(activeGame).name} tutorial`}</h2>
@@ -933,7 +1106,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
             these were the only sliders in Configure drawn a different way. */}
         <section className="ds-panel">
           <div className="ds-panel-h">
-            <h2 className="ds-panel-title">Gamepad</h2>
+            <h2 className="ds-panel-title">{padOnly ? 'Triggers and combos' : 'Gamepad'}</h2>
           </div>
           <div className="ds-panel-body stack">
             <PadSlider
@@ -961,8 +1134,7 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
             {/* the one rule a player cannot work out from the keycaps: how to make a combo, and
                 that it beats its own buttons at a price */}
             <p className="ds-hint">
-              Hold two or three buttons together while binding to make a combo. It wins over the
-              buttons it is made of, which then fire on their own only after the combo wait.
+              Hold two or three buttons while binding to make a combo. Each of them then waits for the combo wait before it fires on its own.
             </p>
             <ToggleRow
               label="Controller menu navigation"
@@ -981,11 +1153,11 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
       {/* A PHONE LEADS WITH TOUCH (design review 18-15). The scope switch and the whole
           keyboard/gamepad grid are unusable without a keyboard or a pad, and they filled the
           page under the one panel a touch device can use — so on a coarse pointer they fold,
-          closed, behind one disclosure. A tablet with a pad paired opens it. */}
-      {coarse ? (
+          closed, behind one disclosure. A tablet with a pad paired has it open. */}
+      {coarse && !padOnly ? (
         <>
           {startPanel}
-          <details className="ds-fold ds-bind-fold">
+          <details className="ds-fold ds-bind-fold" open={padOn || undefined}>
             <summary>Keyboard &amp; gamepad bindings</summary>
             <div className="ds-fold-body">
               {scopeSwitch}
@@ -996,12 +1168,12 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
       ) : (
         <>
           {scopeSwitch}
-          {game === null && startPanel}
+          {game === null && !padOnly && startPanel}
           {panels}
         </>
       )}
 
-      <div className="ds-actions">
+      <div className={`ds-actions${padOnly ? ' ph-pad-reset' : ''}`}>
         {game === null ? (
           <button
             className="ds-btn"
@@ -1021,12 +1193,12 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
         ) : (
           <button
             className="ds-btn"
-            title={`${seasonFor(game).name}’s own binds and hold or toggle choices back to their defaults, and Intake and Shoot back on All games`}
+            title={`${seasonFor(game).name}’s own binds${ownModes ? ' and hold or toggle choices' : ''} back to their defaults, and Intake and Shoot binds back on All games`}
             onClick={() => {
               const name = seasonFor(game).name;
               if (
                 !window.confirm(
-                  `Reset ${name} controls? Its own binds and hold or toggle choices go back to their defaults, and Intake and Shoot back to All games.`,
+                  `Reset ${name} controls? Its own binds${ownModes ? ' and hold or toggle choices' : ''} go back to their defaults, and Intake and Shoot binds back to All games.`,
                 )
               )
                 return;

@@ -16,9 +16,9 @@ export function feedAgo(iso: string, now: number): string {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-/** what the entry says, after the player's name: "took No.1 in Solo with 412" (a duo adds the partner) */
+/** what the entry says, after the player's name: "took #1 in Solo with 412" (a duo adds the partner) */
 export function feedVerb(r: Pick<RecentRecord, 'rank' | 'mode' | 'score' | 'partnerHandle'>): string {
   const board = r.mode === 'duo' ? 'Duo' : 'Solo';
-  const place = r.rank === 1 ? 'took No.1' : `reached No.${r.rank}`;
+  const place = r.rank === 1 ? 'took #1' : `reached #${r.rank}`;
   return `${place} in ${board} with ${r.score}`;
 }

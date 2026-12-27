@@ -21,7 +21,7 @@ import type { GameId } from './games/types';
 import { registeredGames } from './games';
 import { appChannel } from './net/env';
 import { importerOpenOn } from './net/imported';
-import { gameVisibleOn, visibleGameIdsOn, visibleSeasonsOn, type Season } from './seasons';
+import { SEASON_ORDER, gameVisibleOn, visibleGameIdsOn, visibleSeasonsOn, type Season } from './seasons';
 
 /** the seasons this build may show, in registry order */
 export const visibleSeasons = (): readonly Season[] => visibleSeasonsOn(appChannel());
@@ -39,7 +39,9 @@ export const gameVisible = (game: GameId): boolean => gameVisibleOn(game, appCha
  * is still hidden from the players on this channel.
  */
 export const visibleGames = (): GameModule[] =>
-  registeredGames().filter((m) => gameVisible(m.id));
+  registeredGames()
+    .filter((m) => gameVisible(m.id))
+    .sort((a, b) => SEASON_ORDER.indexOf(a.id) - SEASON_ORDER.indexOf(b.id));
 
 /**
  * May this build mount a game's `devRoutes`? ALPHA only.

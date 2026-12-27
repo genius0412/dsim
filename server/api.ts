@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { GameId } from '../src/types';
 import { coerceGameId, isGameId, serverPhysics } from '../src/games/types';
 import { simModuleFor } from '../src/games/sim';
@@ -10,11 +10,14 @@ import { monthsFor, policyFromEnv, whyNoMonths } from './kofi';
 import { coerceWindow, windowBounds } from './boardWindow';
 import { CHALLENGE_FORMATS, RETIRED_FORMATS, type AccessGroup } from '../src/net/protocol';
 import { sanitizeReplay } from '../src/net/sanitize';
-import { replayHasImported } from '../src/net/imported';
-import { moderateName, scrubName } from './moderation';
+import { replayStaysLocal } from '../src/net/unranked';
+import { moderateName, scrubName, NAME_CHECK_BUSY } from './moderation';
 import { LAN_UPLOADS } from './lanUploads';
+import { normalizeUsername } from './usernameRules';
 import { handleCompetitionApi, placementsOf } from './competitions';
 import { dbEnabled } from './db/pool';
+import { coerceWrappedTz, getWrapped } from './db/wrapped';
+import { WRAPPED_YEAR, wrappedClosed } from '../src/wrapped';
 import { RATE_SWEEP_EVERY_MS, sweepGate } from './sweepGate';
 import {
   acceptFriendRequest,
@@ -156,6 +159,7 @@ const SITE_WRITE_EXEMPT = new Set(['/api/kofi/webhook', '/api/user/delete', '/ap
  *   GET  /api/username-available?u=<name>    — is a username free + valid-format?
  *   GET  /api/profile/<username>             — public profile by username (handle+id)
  *   GET  /api/profile/<username>/stats?season=<n> — one user's stats, by username
+ *   GET  /api/user/wrapped?tz=<IANA>&year=2026 — your year in review (Bearer JWT)
  *   GET  /api/user/settings                  — your synced settings (Bearer JWT)
  *   POST /api/user/settings {settings, caps?} — save your settings (Bearer JWT); without
  *                                              `caps: ['robotImport']` an older build's save is
@@ -209,12 +213,7 @@ const SITE_WRITE_EXEMPT = new Set(['/api/kofi/webhook', '/api/user/delete', '/ap
  *  routes. Constant, and never read by this build — see the `/api/user/rewards` note. */
 const RETIRED_TITLE_FIELDS = { title: null, earnedTitles: [] as string[] };
 
-const USERNAME_RE = /^[a-z0-9]{4,20}$/;
-function normalizeUsername(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const u = raw.trim().toLowerCase();
-  return USERNAME_RE.test(u) ? u : null;
-}
+// `normalizeUsername` / `USERNAME_RE` live in ./usernameRules, shared with the alpha's adoption.
 
 /** Normalize a username used as a LOOKUP KEY (naming someone else).
  *
@@ -447,7 +446,7 @@ async function saveLanUpload(
      and nothing else, so an upload that holds one is refused outright (400 is a verdict, which
      `uploadLanRun` retires locally) rather than stored as a match nobody can re-simulate. The
      client never sends one (`pendingLanUploads`); this is the door behind it. */
-  if (replayHasImported(body.replay)) {
+  if (replayStaysLocal(body.replay)) {
     return json(400, { error: 'a match with an imported robot stays on the device', code: 'imported' }), true;
   }
   const replay = sanitizeReplay(body.replay, game);
@@ -748,9 +747,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       // authoritative content moderation via the hosted service (the client shows a
       // hint from the same check, but any client value is spoofable — the server is
       // the authority). Fails open on an outage; the admin console is the backstop.
-      if (!(await moderateName(clean)).allowed) {
-        return json(400, { error: 'That name isn’t allowed. Please choose another.' }), true;
+      const nameCheck = await moderateName(clean);
+      if (!nameCheck.allowed) {
+        return json(400, { error: 'That name isn’t allowed. Choose another.' }), true;
       }
+      // a claim that went unchecked ONLY because the hosted budget is spent is refused, not passed
+      if (nameCheck.budget) return json(400, { error: NAME_CHECK_BUSY }), true;
       if (dbEnabled) {
         await ensureProfile(user.userId, clean);
         await setHandle(user.userId, clean);
@@ -775,9 +777,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
         return json(400, { error: '4–20 characters, lowercase letters and numbers only' }), true;
       }
       // authoritative content moderation (fails open on an outage; admin is backstop)
-      if (!(await moderateName(username)).allowed) {
-        return json(400, { error: 'That username isn’t allowed. Please choose another.' }), true;
+      const nameCheck = await moderateName(username);
+      if (!nameCheck.allowed) {
+        return json(400, { error: 'That username isn’t allowed. Choose another.' }), true;
       }
+      if (nameCheck.budget) return json(400, { error: NAME_CHECK_BUSY }), true;
       if (dbEnabled) {
         await ensureProfile(user.userId, user.handle);
         try {
@@ -798,7 +802,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (!username) return json(200, { valid: false, available: false }), true;
       // a blocked name is never claimable — surface it as invalid with a reason so
       // the client can show the "not allowed" hint (vs. a plain format error)
-      if (!(await moderateName(username)).allowed) {
+      // `probe`: this route is public and unthrottled, so it draws from its own small slice of the
+      // hosted budget and can never starve the claims above (see `takeProviderBudget`)
+      if (!(await moderateName(username, { probe: true })).allowed) {
         return json(200, { valid: false, available: false, reason: 'inappropriate' }), true;
       }
       const available = dbEnabled ? await usernameAvailable(username) : true;
@@ -860,6 +866,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       return json(200, { title: null }), true;
     }
 
+    /** DSIM Wrapped: one signed-in account's 2026. New route, so an older client never calls it. */
+    if (url.pathname === '/api/user/wrapped' && req.method === 'GET') {
+      const user = await verifyAuthToken(bearer(req));
+      if (!user) return json(401, { error: 'sign in required' }), true;
+      const year = url.searchParams.get('year');
+      if (wrappedClosed()) return json(404, { error: `Wrapped ${WRAPPED_YEAR} has closed.` }), true;
+      if (year !== null && year !== String(WRAPPED_YEAR)) return json(404, { error: 'No Wrapped for that year.' }), true;
+      if (!dbEnabled) return json(503, { error: 'Wrapped needs the database.' }), true;
+      await ensureProfile(user.userId, user.handle);
+      return json(200, await getWrapped(user.userId, coerceWrappedTz(url.searchParams.get('tz')))), true;
+    }
     /**
      * THE REWARD LEDGER (0048). GET is everything the claim dialog and the appearance page
      * read at once — pending grants, badge counts, what is worn, the trophy case. POST claim
@@ -904,7 +921,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
     if (url.pathname === '/api/user/badges' && req.method === 'POST') {
       const user = await verifyAuthToken(bearer(req));
       if (!user) return json(401, { error: 'sign in required' }), true;
-      if (!dbEnabled) return json(503, { error: 'Badges need the database.' }), true;
+      if (!dbEnabled) return json(503, { error: 'Badges are unavailable right now.' }), true;
       let body: Record<string, unknown>;
       try {
         body = JSON.parse(await readBody(req)) as Record<string, unknown>;
@@ -1052,6 +1069,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (!code || !state) return back('error');
       const who = readState(state);
       if (!who || who.provider !== provider) return back('error');
+      // THE CLOSED-SITE DOOR ABOVE ONLY SEES NON-GET REQUESTS, and this callback is a GET that
+      // writes (the link, and the reward sweep behind it). It is the one write the door skipped.
+      if (await lockdownRefusal(who.userId, 'site')) return back('closed');
       const providerUserId = await exchangeForId(provider, code, origin);
       if (!providerUserId) return back('error');
       if (!dbEnabled) return back('error');
@@ -1293,7 +1313,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       }
       // A RUN WITH AN IMPORTED ROBOT STAYS ON THE DEVICE (docs/area/netcode.md, IMPORTED ROBOTS).
       // The client keeps it out of its backlog; this is the door behind that one.
-      if (replayHasImported(body.replay)) {
+      if (replayStaysLocal(body.replay)) {
         return json(400, { error: 'a run with an imported robot stays on the device', code: 'imported' }), true;
       }
       const replay = sanitizeReplay(body.replay, game);
@@ -1435,7 +1455,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (r.outcome === 'not-found') {
         return (
           json(404, {
-            error: "We can't find that transaction. Ko-fi payments can take a minute to arrive - try again shortly.",
+            error: "We can’t find that transaction. Ko-fi payments can take a minute to arrive. Try again shortly.",
           }),
           true
         );
@@ -1460,7 +1480,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
                   },
                   policyFromEnv(),
                 )
-              : "That payment doesn't meet the membership tier.",
+              : "That payment doesn’t meet the membership tier.",
           }),
           true
         );
@@ -1469,7 +1489,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
         return (
           json(409, {
             error:
-              'That payment came from a Ko-fi account already linked to a different DSIM account. One membership covers one account - email us if this is wrong.',
+              'That payment came from a Ko-fi account already linked to a different DSIM account. One membership covers one account. Email us if this is wrong.',
           }),
           true
         );
@@ -1510,7 +1530,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (!exportRateOk(user.userId)) {
         return (
           json(429, {
-            error: 'One export a minute. Try again shortly — the file you already asked for is the same one.',
+            error: 'You can export once a minute. Try again shortly.',
           }),
           true
         );
@@ -1580,12 +1600,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
         return json(400, { error: 'bad request' }), true;
       }
 
-      // Constant-time-ish compare is overkill for a webhook token, but bail on a
-      // mismatch before touching the DB either way.
+      // Compared as two sha256 digests with `timingSafeEqual`, so the check takes the same time
+      // however much of the token a guess has right (a `!==` on the strings stops at the first
+      // differing character), and a non-string token cannot reach it.
       // Token check comes BEFORE the dbEnabled guard on purpose: an
       // unauthenticated caller should not be able to probe whether the database
       // is up, and it keeps the auth decision independent of deploy state.
-      if (payload.verification_token !== secret) {
+      const sha = (s: string): Buffer => createHash('sha256').update(s).digest();
+      const tokenOk = typeof payload?.verification_token === 'string' && timingSafeEqual(sha(payload.verification_token), sha(secret));
+      if (!tokenOk) {
         return json(401, { error: 'bad token' }), true;
       }
       if (!payload.message_id) return json(400, { error: 'missing message_id' }), true;
@@ -1763,7 +1786,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
           // 'blocked' deliberately reports the same generic failure as any other
           // refusal: a distinct message would let someone confirm they've been
           // blocked, which is exactly what the block exists to withhold.
-          if (outcome === 'blocked') return json(409, { error: "Couldn't send that request." }), true;
+          if (outcome === 'blocked') return json(409, { error: "Couldn’t send that request." }), true;
           if (outcome === 'already-friends') return json(409, { error: 'Already friends.' }), true;
           if (outcome === 'duplicate') return json(409, { error: 'Request already sent.' }), true;
           return json(200, { outcome }), true;
@@ -1857,8 +1880,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
     // A season is an INTEGER key. `Number('abc')` is NaN and `Number('1.5')` is not a key, and
     // both went straight into a bound parameter, where Postgres refused them as a 500. Refused
     // here instead, as what they are.
-    if (seasonParam !== null && !Number.isSafeInteger(Number(seasonParam))) {
-      return json(400, { error: 'bad season' }), true;
+    // The column is int4, so an integer past 2147483647 (or below 0) is refused here too: it is a
+    // safe integer in JS and a 500 in Postgres ("out of range for type integer").
+    if (seasonParam !== null) {
+      const sn = Number(seasonParam);
+      if (!Number.isSafeInteger(sn) || sn < 0 || sn > 2147483647) return json(400, { error: 'bad season' }), true;
     }
     const season =
       seasonParam !== null
@@ -2010,12 +2036,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
     // THE RECORDS FEED: new No.1s and top-3 scores over a time frame (`server/recentRecords.ts`).
     // Public like the leaderboard it is drawn from; `window` is the board's own vocabulary
     // (season / day / week / month; `all` is the whole season here, a feed has no lifetime view).
+    // ALWAYS THE CURRENT SEASON: no client sends `?season=`, and honouring it let an anonymous
+    // caller mint a cached full-board replay per integer it tried (the feed's cache is keyed on it).
     if (url.pathname === '/api/records/recent') {
       const window = coerceWindow(url.searchParams.get('window'));
       const { start } = windowBounds(window, new Date());
       const n = Math.floor(Number(url.searchParams.get('limit') ?? 30) || 30);
-      const rows = dbEnabled ? await recentRecords({ game, balanceVersion: season, since: start, limit: n }) : [];
-      return json(200, { season, game, window, windowStart: start, rows }), true;
+      const current =
+        seasonParam === null ? season : dbEnabled ? await currentSeasonNumber(BALANCE_VERSION, game) : BALANCE_VERSION;
+      const rows = dbEnabled ? await recentRecords({ game, balanceVersion: current, since: start, limit: n }) : [];
+      return json(200, { season: current, game, window, windowStart: start, rows }), true;
     }
 
     if (url.pathname === '/api/elo') {

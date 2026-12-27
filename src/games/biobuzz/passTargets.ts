@@ -130,8 +130,8 @@ export const BB_PASS_PRESET_LABEL: Record<BbPassPreset, string> = {
 
 /** one line of help per preset, for the picker. Same rule as the labels. */
 export const BB_PASS_PRESET_HINT: Record<BbPassPreset, string> = {
-  pastGoal: 'Just past your hive, on the far side from wherever you are.',
-  farEnd: 'Deep at the other end of the field, where your partner starts.',
+  pastGoal: 'Past your hive, on the side away from you.',
+  farEnd: 'The other end of the field, where your partner starts.',
   loadingZone: 'Your own loading zone, against the side wall.',
-  centre: 'The middle of your half, clear of both hives.',
+  centre: 'The middle of your half.',
 };

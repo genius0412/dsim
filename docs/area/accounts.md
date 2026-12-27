@@ -1,4 +1,4 @@
-<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, server/communityEvents.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
+<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, server/watch.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, src/wrapped.ts, server/communityEvents.ts, server/usernameAdopt.ts, server/usernameRules.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
 # Accounts, ranked, leaderboards, records, staff roles
 
 Glicko-2, per-game boards and periods, the badge rules, challenges and the party token, and the background ranked queue.
@@ -63,7 +63,7 @@ the instant THAT game counts AUTO at (Chain `autoEnd`; BIOBUZZ and DECODE by `te
 they book the transition as AUTO), the fouls handed over at the same instant come off AUTO, and
 TELEOP is the rest; a run whose net total is 0 (a void) is 0 in both. A row from before 0062 has
 null splits and stays off the Auto/TeleOp boards, and `personalBest`/`recordRank`/the awards stay
-Total/Season. **`run_length` (0063)**: an auto-only run (`replays.run_length`, `records.run_length`, default `'full'`) is read ONLY by the Auto board (`category=auto` reads every row); every other reader — Total, TeleOp, `personalBest`, `recordRank`, `getUserStats` — filters `run_length = 'full'`, inside `best`. `persistMatch` reads it off the REPLAY, stores `auto_score = score`, and returns no PB/rank reveal for it. History/recent feeds still list auto-only rows unlabelled. The category column is a closed map (`CATEGORY_COLUMN`), never request text.
+Total/Season. **`run_length` (0063)**: an auto-only run (`replays.run_length`, `records.run_length`, default `'full'`) is read ONLY by the Auto board (`category=auto` reads every row); every other reader — Total, TeleOp, `personalBest`, `recordRank`, `getUserStats` — filters `run_length = 'full'`, inside `best`. `persistMatch` reads it off the REPLAY, stores `auto_score = score`, and returns no PB/rank reveal for it. The records feed (`recentRecords`) reads full runs only, like the board and `isNewWorldRecord` (2026-11-18: a 30-point auto run was a quiet board's "new No.1" there). Match history still lists auto-only rows unlabelled. The category column is a closed map (`CATEGORY_COLUMN`), never request text.
 Windows roll over at **08:00 UTC** (day; Monday week; the 1st for month, `server/boardWindow.ts`),
 computed by the SERVER; they sit inside the current season, so one era. `all` (lifetime) drops the
 season filter but keeps ONE physics inside `best` (the live era, or `era=2d|3d` for a game with
@@ -163,10 +163,84 @@ canonicalizes `pathname + search` on mount, so anything put there is stripped.
   unique and two people called "Player" otherwise page one row twice. Both `ilike` searches
   ESCAPE `% _ \` — a bare `%` used to enumerate every account on the service, and those rows
   carry the membership and the staff role.
+- ⚠️ **THE MODERATOR'S RECORD LIST READS EXACTLY THE ROWS THE BOARD AND THE AWARDS READ**
+  (`adminListRecords`, merge audit 2026-11-26): `run_length = 'full'` and the board's `boardPhysics`
+  INSIDE `best` (a filter after it would pick a player's 2D or auto-only best, drop it, and hide the best
+  that actually ranks), one entry per driver (solo) or per pair (duo, with `partnerId`/`partnerHandle`).
+  It is the ONLY tool for cleaning a board before a roll pays it out as permanent badges, so a view that
+  differs from the board is a cheater who keeps a podium. The delete confirms name the game and mode of
+  the LOADED board, and "clear all" deletes every game and season and its text says so.
+- **A DETAIL PANEL ANSWERS FOR ITS OWN ACCOUNT ONLY** (`AdminUser`, `AdminStanding`, F6). Both are keyed
+  on the account id and drop a response that arrives after an unmount or an id change (a `latest`
+  counter). The destructive buttons act on `userId`; what the panel prints must be that account's, or a
+  moderator deletes one account while reading another's name.
 - **POLLING PAUSES WHILE THE TAB IS HIDDEN** (`usePolled`). The console polled presence and
   maintenance at 5s and matches at 30s on bare intervals, forever: an admin tab left open
   behind an editor was by itself enough to keep the game server — which auto-stops when idle —
   permanently awake.
+
+### Names, reports, the boot and account deletion (merge audit, 2026-11-26)
+
+- ⚠️ **THE HOSTED MODERATION BUDGET HAS TWO POOLS AND TWO BEHAVIOURS** (`server/moderation.ts`). The
+  provider key's rate limit is one counter of 300 calls a minute. A PUBLIC probe
+  (`moderateName(raw, { probe: true })`, used only by the unauthenticated `GET /api/username-available`)
+  may spend 60 of them, counted inside the shared pool; past its own 60 it is answered unchecked WITHOUT
+  touching the shared counter, so a flood of probes can never starve real claims (the claim re-checks,
+  so the hint is all a probe can lose). A PERSISTENT claim (`/api/user/handle`, `/api/user/username`,
+  competition public text through `cleanPublic`) that meets a spent pool gets
+  `ModerationResult.budget: true` and is REFUSED with `NAME_CHECK_BUSY` (400); a provider failure stays
+  fail-open and never sets `budget`. Match-end writes (`scrubName`, `scrubSpecNames`) stay fail-open on
+  purpose: nobody is there to tell. **Any new public, unthrottled route that moderates a name must pass
+  `probe: true`; any new route that stores a name must refuse on `r.budget`.**
+- ⚠️ **EVERY NAME IS CHECKED WHEN IT IS WRITTEN, INCLUDING THE FIRST ONE** (2026-12-24). `ensureProfile`
+  stored the sign-up token's name (or the EMAIL when it had none) with no check, so a slur typed as the
+  account name went public. It goes through `firstHandle` now, which fails CLOSED to "Player": an address,
+  a refused name, or one nobody could check. The hosted model's own `flagged` also misses one-word
+  spellings, so a hate score of 0.25 refuses too (`HATE_REFUSE`, measured over every live name).
+- **THE LIST REACHES OLD NAMES ONLY THROUGH THE SWEEP** (`server/db/nameSweep.ts`,
+  `POST /api/admin/name-sweep`, admin or `ADMIN_SECRET`): a dry run lists the stored display names,
+  usernames and record robot / team names the list refuses; `apply=1` renames, clears and rewrites them,
+  audited. Local list only, and never automatic: a person reads the dry run first. Run it after every
+  change to `MODERATION_BLOCKLIST`. Stored replays are cleaned as they are read (`cleanStoredSpec`).
+- ⚠️ **A `-word` ENTRY IS AN EXCEPTION** (a given name containing a starred word). A server older than
+  2026-12-24 reads it as a word to BLOCK: deploy the code first, then set the list.
+- **THE CLOUD WATCH** (`server/watch.ts`, `/api/watch/*`, 2026-12-24). An unattended hourly cloud job reads
+  new names, misscore claims and player reports and rules on them through `scripts/watch.ts`. It reads text
+  players typed, so ITS LIMITS ARE SERVER CODE, never prompt text: its own key (`WATCH_TOKEN`; unset = the
+  routes 404, the off switch), a closed set of actions taking ids and numbers only (no route accepts free
+  text, so nothing a player wrote can reach another player), a cap per action per 24 h counted from
+  `admin_audit` under a lock with the row written BEFORE the action, never staff, no smite, no rating refund,
+  a total moved by at most 60 and once per match, and an uphold only on two reporters with accounts older
+  than a week. Everything it does is audited as `watch`; what it leaves for a person is a `watch.flag` row.
+  `WATCH_SUMMARY_TOKEN` opens `/api/watch/summary` alone, which holds ids, closed codes and numbers and NO
+  player-written text, because its reader can send email. **Never add a name or a claim to that answer.**
+  `npm run dbtest` ("watch:") drives it as a job that believed a hostile claim.
+- **The Ko-fi webhook token is compared as two sha256 digests with `timingSafeEqual`**
+  (`server/api.ts`), so the compare takes the same time wherever the strings differ; a non-string token
+  is a 401.
+- ⚠️ **A REPORT CAN NAME A ROBOT'S LOOK** (`REPORT_REASONS` gained `look`, "Offensive robot picture or
+  model", APPENDED so the others keep their order; `src/report.ts`). A look is never stored, so the
+  SERVER names the robot: `Room.resolveReport` returns `robot: { id, name }` for an imported robot (the
+  match's own setup for that robot id, else the seat's current spec; never anything the client sent) and
+  `fileReport` stores `lookReportDetail(robot, detail)` (`[<name> <id>] <detail>`, cut to
+  `REPORT_DETAIL_MAX`) so a moderator knows which robot. The room code and the reported account are on
+  every row already. No migration: `player_reports.reason` has no check constraint. The moderation panel
+  prints the label through `REPORT_LABELS`, with the raw key as the fallback for an older label table.
+  An older server drops the reason like any unknown one. The wire half is `docs/area/netcode.md`.
+- ⚠️ **A MIGRATION FILE IS ONE TRANSACTION, AND A BOOT THAT CANNOT FINISH SAYS SO** (F7). `migrate()` runs
+  each file in one transaction, so `set local lock_timeout = '5s'` as the FIRST statement bounds every
+  statement of the file: a long reader on `profiles`, `matches` or `records` fails the file instead of
+  queueing every query behind its `ALTER`. 0059, 0061, 0062 and 0065 carry it, edited in place because
+  none had run on production and `migrate()` keeps no checksum. **A migration that HAS run on production
+  must never be edited.** Boot calls `migrateWithRetry` (3 retries, 20 s apart) and logs
+  `[server] MIGRATIONS INCOMPLETE` when it gives up; the post-migrate chain (lockdown refresh, staff
+  sync, the award job, the competition runner) starts only after a successful run, so a machine that gave
+  up serves WITHOUT persisting records until it restarts. Watch for that log line after a deploy
+  (`docs/deploy.md`: restart the machine and wait for `database ready`).
+- **`deleteAccount` clears `competition_matches.call_note` on every match the account was in**, as
+  captain OR partner (found through the slots while the entries still point at the account), before the
+  entry rename: the note names who did not connect ("@x did not connect"), and after the delete the
+  cascade has already nulled the link that finds it.
 
 ### The alpha's own database: only the sign-in is shared (2026-11-04)
 
@@ -205,6 +279,16 @@ badges and rewards on the alpha were the 2026-08-10 copy, plus whatever was done
   - **Deletions do not propagate.** A record cleared or an account deleted on production stays on
     the alpha; the dry run counts the alpha-only rows. A username production gives another account
     is cleared on the alpha holder, who picks a new one at the prompt.
+- **Usernames also sync one profile at a time, between full syncs** (`server/usernameAdopt.ts`).
+  On the alpha server only (`SERVER_CHANNEL=alpha`; inert on every other channel, no request and
+  no write), `/api/status` for a signed-in caller whose alpha profile has no username asks
+  production's public `GET /api/user/<id>` for the one that same id holds there, 2 s timeout, at
+  most one attempt per id per 10 minutes per process, fire-and-forget. A value that passes
+  `normalizeUsername` (`server/usernameRules.ts`, the claim route's validator) and the name
+  moderation is written by `repo.adoptUsernameIfNull`, one statement that only fills a null; a
+  unique violation leaves it null and the person picks one at the gate. Nothing else is copied.
+  This is not an admin route: it carries the person's own choice, made by the same account.
+  `PROD_API_BASE` overrides production's origin (default is the production game server).
 
 ### Lockdown and access groups (0023, 0051)
 
@@ -226,6 +310,10 @@ rule; `lockdownPasses` in repo.ts is the pure form smoke and dbtest pin.
   webhook, `/api/user/delete`, and a sign-up's own two writes, `/api/user/username` and
   `/api/user/accept-terms`). `rejoin` and `abandon` stay open: a match already running finishes
   and persists. Reads stay open.
+  ⚠️ **THE `handleApi` DOOR SEES ONLY NON-GET REQUESTS, AND ONE GET WRITES** (merge audit, 2026-11-26).
+  The account-link callback is a GET that stores a link, so it asks `lockdownRefusal(who.userId,
+  'site')` itself and bounces to `/account?link=closed` (the client's one sentence for it ships with the
+  site). Any future GET that writes needs the same line, because the blanket door will not catch it.
   ⚠️ **THE CLOSED ALPHA IS WHERE TESTERS MAKE THEIR ACCOUNTS** (2026-11-02). With the sign-up's two
   writes refused, every account made there arrived without the @username it chose or its terms
   acceptance, and the closed screen said only "This account doesn’t have access", which testers
@@ -317,8 +405,8 @@ only bare. `getProfile` projects `equipped_badges` (the profile row the room joi
 reads), so `LobbyPlayer.badges` is server-authored beside `supporter`/`role` — a badge is a claim
 to have won something. `sanitizePlayer` is an allowlist and `PlayerPatch` is a `Pick`, neither of
 which names it, so a client cannot put it on the wire. `MatchDriver` carries `supporter`/`role`
-for the results roster but deliberately **not** the badges: that row is one line with a
-marqueeing name — see the note beside `.resx-roster-name` in `src/ui/styles.css`.
+for the results screen but deliberately **not** the badges: a driver there is one line with a
+marqueeing name (`Seats` in `src/ui/Results.tsx`).
 Two surfaces print no badge because they print no person: `DiscordLobbyList` (room codes and
 seat counts) and `ChallengePicker` (a `@username` in its own dialog title, reached from a
 friends row that already carries both).
@@ -368,6 +456,27 @@ reward and its period (`ranked:<game>:act<N>:<mode>`, `record:<game>:bv<N>`, `st
   keeps only their best place there (owner, 2026-11-01: A+B #1 and A+C #2 ⇒ A is #1, C is #2).
   **Act 0 is never paid**, ranked or records. Duo awards start with the first season to close
   after 2026-11-01; earlier closed seasons were paid solo-only and stay claimed.
+- ⚠️ **A ROLL NAMES ITS GAME** (2026-11-18). Periods are per game, and `/api/admin/season/start` and
+  `/season/purge-replays` read a missing `game` as DECODE. The console sent none, so START NEW
+  SEASON, START NEW ACT and the replay purge always acted on DECODE, with a confirm that named no
+  game. `adminStartSeason(game, …)` and `adminPurgeReplays(game, …)` take it first and always send
+  it (DECODE included, unlike the read URLs); the Acts and seasons card has a game select with NO
+  default, its three buttons wait for a pick, and both confirm sentences name the game. The
+  announcement a roll publishes goes to every game's players, so its body says whose boards rolled.
+  ⚠️ **THE SERVER REFUSES A ROLL WITH NO GAME** (merge audit, 2026-11-26). Both routes now answer 400
+  `{ ok: false, error: 'game required: decode, chain or biobuzz' }` for an absent or unknown `game`, and
+  the match is case-sensitive (`BIOBUZZ` is refused, not guessed). **Neither route may fall back to
+  DECODE again**: a roll is irreversible, so a typo or a console tab loaded before a deploy must fail
+  instead of rolling the wrong game. A curl runbook always sends `game=`.
+  ⚠️ **THE ANNOUNCEMENT DEPENDS ON `act=new`, AND SO DOES WHAT RESETS.** Ratings are keyed by ACT, so an
+  act roll says the leaderboards and ranked ratings are fresh and a season roll says only the record
+  boards are fresh and ratings carry over. `startNewSeason` returns `rewards: { periods, grants }` or
+  `rewardsError`; the route passes them through (and into the `season.start` / `season.newAct` audit
+  detail) and the console prints them after "Started". A roll whose award job failed is still a roll:
+  the console says nobody was paid and the next boot retries (`reward_periods` pays once). Its confirm
+  names that the roll pays permanent badges now and cannot be undone. `startNewSeason` also calls
+  `clearActCache()` after the commit, on THIS machine only; the others' memo expires in 60 s, so keep
+  maintenance up a minute after a roll.
 - **ONE JOB FOR THE BACKFILL AND THE ROLLOVER.** `runRewardJob` pays every CLOSED period not yet in
   `reward_periods` (a season is closed once `currentSeasonNumber` is past it; an act once a seasons
   row exists in a later act). It runs at every boot on every machine and after every
@@ -482,6 +591,13 @@ username is dropped (still counted for the ranks behind it); a moderator clearin
 them from it; handles, usernames and replay ids are already public on every board. If it is ever measured
 too slow, the escape hatch is a `rank_at_time` column written in `submitRecord`, a migration and a separate
 decision. **A server change: needs a deploy.**
+⚠️ **THE FEED'S CACHE IS ONE ANSWER PER BOARD AND WINDOW** (2026-11-18). The route is public and a
+miss replays up to 200k rows per mode on the socket thread (measured 2.4 s at 200k). The key carried
+`limit` and the route honoured `?season=`, so a caller looping `limit=1..50` or counting up seasons
+minted a full replay per value, the map was never pruned, and concurrent misses each read the
+table. Now the key is game × season × window start, the answer is computed at 50 and sliced per
+request, the in-flight PROMISE is what is cached (a failed read is dropped), the map holds at most
+64 keys, and the route always reads the current season. `npm run dbtest` "feed/db:".
 
 **THE HOMEPAGE COUNTS GAMES AT THE SOURCE, NOT FROM `records`/`matches`** (owner, 2026-09-25:
 count custom, practice, LAN and Discord games too). `play_counts` (migration 0050) is a counter
@@ -522,6 +638,34 @@ build without it keeps the stored `imported.tune` when the robot is otherwise th
 gets the stored `zeroPower` back on the active robot, the last standard robot and each saved
 robot (paired by position) that came back as the stored one minus the field
 (`keepZeroPowerFromOlderClient`); `carriesNew` lists it too, so a build with no caps at all keeps it.
+A fourth, `sandbox` (2026-12-25), keeps a sandbox robot the same way (`keepSandboxFromOlderClient`),
+compared without its mass, which an older build puts back inside the standard floor. The same rule undoes
+the two other things that build does to a robot: it drops an intake's `rampEdge`, and it bolts the kit's
+wheel (`BB_FIXED_FLY_DEFAULT`) onto a BIOBUZZ fixed launcher that has none.
+A fifth, `sandbox2` (2026-12-26), is for the build that had sandbox robots and the narrow ranges
+(`keepSandboxRangesFromOlderClient`): it saves each wide number back inside its own, so a robot that came back as the
+stored one put through those old ranges (`sameButClamped`) is the stored one, and any other number is the player's change.
+⚠️ **PRODUCTION'S BUILD SAVES TO THE SAME ROW** (2026-11-18). Production's `main` sends no caps, and
+its `coerceSettings` drops everything newer than it: `runLength`, `communityToasts`, `pace`,
+`paceReplays`, `audio.volume.penalty`, `bindings.modes`, `pad.turnCurve`, `pad.sticks`, the binds of
+`flyPreset`, `bbReverse` and `bbBar`, a robot's `plateFont` and a BIOBUZZ intake's `feed` / `reject` (measured by
+running origin/main's coercer over an alpha blob). A save with no caps now carries each back from the
+stored blob when it arrives without it (`keepNewerFieldsFromOlderClient`, rule 6, inside
+`keepImportsFromOlderClient`), since that build cannot have cleared a field it does not know: a bind
+production gave to another action of the same game stands, and a turn curve the player never split
+follows production's curve. The robot fields are `carriesNew`, so rule 1 restores the robot whole.
+A new client-only setting is lost the same way until it is added to
+that list or given a cap. `npm run dbtest` "settings: a save from production's build"; smoke
+"settings keep 6:".
+**Rule 1 covers SAVED robots too (rule 1b, `keepImportsFromOlderClient`; merge audit, 2026-11-26).**
+Per game, each saved robot is paired BY POSITION with the stored one (an older build keeps the list's
+order) and restored whole when the stored one carries what an older build cannot read (`carriesNew`) and
+the sent one is the stored one minus those fields (`sameButDropped`). Production's build rewrote every
+saved robot's plate font, fixed shooter and intake feed away, which used to stand. It lives in the
+no-`robotImport`-cap path on purpose: only that build is known not to write those fields, so only there
+is a missing field "not read" and not "cleared"; a build that sends the cap is stored as sent.
+`keepZeroPowerFromOlderClient` keeps its own coast-only test for builds that keep imports. The limit is
+the pairing: a list edit that moves robots (a delete, a reorder) leaves the moved ones as sent.
 ⚠️ **THE FLAG COULD NOT LIVE IN `profiles.settings`.** That blob is client-shaped,
 client-validated and opaque to the server — nothing in SQL reads it — so a privacy bit stored
 there would be enforced only by asking the client, which is not enforcement. It is a real column,
@@ -848,3 +992,10 @@ to decide on.
 
 ---
 
+
+## DSIM Wrapped (2026-12)
+
+`GET /api/user/wrapped?tz=<IANA>&year=2026` (Bearer JWT; any other year, or any call after `WRAPPED_CLOSES`, is a 404). Shape and rules: `src/wrapped.ts`; reads: `server/db/wrapped.ts`. **No migration, no new tracking.** A UTC calendar year on `created_at`. Matches are `records` rows on either side of a duo (full AND auto-only) plus `match_participants`; `best` is `run_length = 'full'` only, and its rank comes from `recordRank` only when the run sits in the live season and the board's era (`boardPhysics`). An account without a `username` is never named as rival, partner or opponent.
+- **Caches**: the population read (match-count distribution for "top X%", `play_counts`, `user_activity` hours) is one in-flight promise for 1 h, dropped on failure; each account's answer is 10 min per user and zone, at most 2000 entries.
+- `tz` goes through `coerceWrappedTz` (shape + `Intl`), else 'UTC', and reaches SQL only as a bound parameter.
+- Caveat: playtime is `user_activity`, a lifetime counter that began 2026-08-09 (`PLAYTIME_SINCE`); offline practice runs were first kept 2026-09-05. Covered in `npm run dbtest` ("wrapped:").

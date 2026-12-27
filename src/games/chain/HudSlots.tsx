@@ -26,7 +26,7 @@ export function ChainHudChips({ hud }: GameHudProps) {
   // throw it — and that is not "in reach": it keeps the carrying pip and says so.
   const inReach = chain.ringAction === 'pickup' || chain.ringAction === 'place';
   const holdSaid = inReach
-    ? 'Catalyst in reach — pick up or place available.'
+    ? 'Catalyst in reach. Pick up or place available.'
     : chain.carrying
       ? chain.ringAction === 'fling'
         ? 'Carrying a catalyst, out of range to place. Throw available.'

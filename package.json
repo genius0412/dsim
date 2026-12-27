@@ -1,7 +1,7 @@
 {
   "name": "2ddecodesim",
   "private": true,
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "DSIM: an online 2D driving simulator for FIRST Tech Challenge.",
   "author": "genius0412",
   "type": "module",
@@ -20,6 +20,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "node scripts/test-all.mjs",
+    "test:changed": "node scripts/test-all.mjs --changed",
     "test:serial": "tsx scripts/smoke.ts && tsx scripts/smoke-biobuzz/index.ts",
     "test:calibrate": "node scripts/smokeshard.mjs --calibrate",
     "test:bb": "tsx scripts/smoke-biobuzz/index.ts",
@@ -45,7 +46,8 @@
     "server:check": "tsc -p tsconfig.server.json",
     "typecheck:nozenith": "tsc -p tsconfig.nozenith.json",
     "electron": "electron .",
-    "dist": "set ELECTRON=1&& npm run build && npm run server:bundle && electron-builder --win",
+    "desktop:bundle": "esbuild electron/updater-entry.cjs --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/updater.cjs --log-level=warning",
+    "dist": "set ELECTRON=1&& npm run build && npm run server:bundle && npm run desktop:bundle && electron-builder --win",
     "dbtest": "tsx scripts/dbtest.ts",
     "sync:alpha": "tsx scripts/sync-alpha-db.ts",
     "adminharness": "tsx scripts/adminharness.ts",
@@ -53,6 +55,7 @@
     "uiaudit": "node scripts/uiaudit.mjs",
     "uiindex": "node scripts/uiindex.mjs",
     "docaudit": "node scripts/docaudit.mjs",
+    "siteaudit": "node scripts/siteaudit.mjs",
     "costprobe": "tsx scripts/costprobe.ts",
     "aaprobe": "node scripts/aa-probe/record.mjs",
     "bundleaudit": "node scripts/bundleaudit.mjs",
@@ -61,7 +64,11 @@
     "field-cad": "node scripts/field-cad.mjs",
     "element-cad": "node scripts/field-cad/elements.mjs",
     "hive-calibrate": "tsx scripts/hive-calibrate.ts",
-    "zenith:sim": "tsx scripts/zenith-sim.ts"
+    "zenith:sim": "tsx scripts/zenith-sim.ts",
+    "physics:pack": "node packages/biobuzz-physics/scripts/pack.mjs",
+    "physics:check": "tsc -p packages/biobuzz-physics/tsconfig.json",
+    "physics:test": "npm run physics:pack && tsx packages/biobuzz-physics/test/index.ts",
+    "physics:browser": "node packages/biobuzz-physics/test/browser.cjs"
   },
   "build": {
     "appId": "com.decodesim.app",
@@ -69,7 +76,9 @@
     "files": [
       "dist/**/*",
       "dist-server/lan.mjs",
+      "dist-electron/updater.cjs",
       "electron/**/*",
+      "!electron/updater-entry.cjs",
       "!node_modules/**/*"
     ],
     "directories": {
@@ -141,6 +150,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^43.0.0",
     "electron-builder": "^26.15.3",
+    "electron-updater": "6.8.11",
     "esbuild": "^0.25.12",
     "meshoptimizer": "1.1.1",
     "occt-import-js": "0.0.23",

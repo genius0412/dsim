@@ -72,7 +72,8 @@ export interface FieldGroups {
 }
 
 let sharedLoader: GLTFLoader | null = null;
-function loader(): GLTFLoader {
+/** the scene chunk's one GLTFLoader, meshopt attached: the field, the elements, an imported robot */
+export function loader(): GLTFLoader {
   if (!sharedLoader) {
     sharedLoader = new GLTFLoader();
     sharedLoader.setMeshoptDecoder(MeshoptDecoder);

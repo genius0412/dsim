@@ -6,7 +6,7 @@ import { appChannel } from '../net/env';
 import { BANNERS_DISMISSED_KEY } from '../storageKeys';
 import { useShellState } from './shellState';
 import { MarkdownInline } from './markdown';
-import { CloseGlyph } from './FriendsPanel';
+import { CloseGlyph } from './CloseGlyph';
 
 /**
  * THE SITE BANNERS — the strip at the top where the restart countdown has always appeared,

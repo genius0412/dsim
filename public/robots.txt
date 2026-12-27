@@ -1,9 +1,13 @@
 # DSIM — https://www.playdsim.com
 #
-# NOTE: this file has to EXIST for /robots.txt to work at all. vercel.json
-# rewrites every unmatched path to /index.html, and Vercel only skips that
-# rewrite for paths that resolve on the filesystem — so before this file was
-# added, /robots.txt and /sitemap.xml both answered 200 with the SPA's HTML.
+# NOTE: this file has to EXIST so /robots.txt answers with text: Vercel serves a
+# real file before any rewrite. There is no catch-all rewrite any more
+# (vercel.json), so an unknown URL is a real 404 (404.html), and the sitemap is
+# generated (scripts/sitegen.mjs) rather than a file here.
+#
+# The alpha site is built from this same file and stays crawlable ON PURPOSE: its
+# pages carry `noindex` (scripts/sitePlugin.mjs), and a `Disallow: /` would stop a
+# crawler ever reading that.
 
 User-agent: *
 Allow: /
@@ -21,6 +25,7 @@ Disallow: /decode/watch
 Disallow: /decode/replay/
 Disallow: /decode/account
 Disallow: /decode/admin
+Disallow: /decode/wrapped
 Disallow: /chain/play
 Disallow: /chain/lobby
 Disallow: /chain/record$
@@ -30,6 +35,7 @@ Disallow: /chain/watch
 Disallow: /chain/replay/
 Disallow: /chain/account
 Disallow: /chain/admin
+Disallow: /chain/wrapped
 Disallow: /biobuzz/play
 Disallow: /biobuzz/lobby
 Disallow: /biobuzz/record$
@@ -39,6 +45,7 @@ Disallow: /biobuzz/watch
 Disallow: /biobuzz/replay/
 Disallow: /biobuzz/account
 Disallow: /biobuzz/admin
+Disallow: /biobuzz/wrapped
 Disallow: /biobuzz/gallery
 Disallow: /admin
 

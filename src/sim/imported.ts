@@ -914,14 +914,19 @@ export const IMPORT_TUNE: Readonly<Record<keyof ImportTuning, { min: number; max
 /** `raw` as practice tuning: each known field clamped and put on its step (so coercing twice is
  *  coercing once), unknown ones dropped; undefined when nothing is left */
 export function coerceTune(raw: unknown): ImportTuning | undefined {
+  return tuneInside(raw, IMPORT_TUNE);
+}
+
+/** `coerceTune` over any table of ranges: a sandbox robot's is `SANDBOX_TUNE` */
+export function tuneInside<K extends string>(raw: unknown, ranges: Readonly<Record<K, { min: number; max: number; step: number }>>): Partial<Record<K, number>> | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
-  const out: ImportTuning = {};
+  const out: Partial<Record<K, number>> = {};
   let any = false;
-  for (const k of Object.keys(IMPORT_TUNE) as (keyof ImportTuning)[]) {
+  for (const k of Object.keys(ranges) as K[]) {
     const v = num(r[k]);
     if (v === null) continue;
-    const L = IMPORT_TUNE[k];
+    const L = ranges[k];
     out[k] = Number(clamp(Math.round(clamp(v, L.min, L.max) / L.step) * L.step, L.min, L.max).toFixed(4));
     any = true;
   }

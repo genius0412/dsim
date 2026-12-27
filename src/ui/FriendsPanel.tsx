@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CloseGlyph } from './CloseGlyph';
 import { useEscape } from './useEscape';
 import {
   fetchUserMatches,
@@ -16,6 +17,8 @@ import { Select, type SelectOption } from './Select';
 import { SupporterBadge } from './SupporterBadge';
 import { BadgeMarks } from './BadgeMark';
 import { FriendPreview, type PreviewPresence } from './FriendPreview';
+import { PhoneFriends } from './PhoneFriends';
+import { useIsPhone } from './device';
 import type { GameId } from '../games/types';
 import { SITE_HOST } from '../lib/authFlows';
 import { inDiscordActivity } from '../net/discordActivity';
@@ -30,7 +33,7 @@ function gameShort(game: GameId | null): string {
 
 /** the chess.com-style activity line for an ONLINE friend: what they're doing,
  * not just "Online". DND wins (they asked not to be shown as available). */
-function presenceLine(f: FriendRow): string {
+export function presenceLine(f: FriendRow): string {
   if (f.status === 'dnd') return 'Do not disturb';
   const g = gameShort(f.game);
   if (f.activity === 'match') return g ? `In a match · ${g}` : 'In a match';
@@ -40,12 +43,12 @@ function presenceLine(f: FriendRow): string {
 
 /** may this online friend be challenged right now? Not while DND (asked not to be
  * disturbed) or mid-match (busy — the invite would just pile up unseen). */
-function canChallenge(f: FriendRow): boolean {
+export function canChallenge(f: FriendRow): boolean {
   return f.online && f.status !== 'dnd' && f.activity !== 'match' && !!f.username;
 }
 
 /** the dot an ONLINE friend carries: red for DND, amber while in a lobby or match, green otherwise */
-function presenceDot(f: FriendRow): 'dnd' | 'busy' | 'online' {
+export function presenceDot(f: FriendRow): 'dnd' | 'busy' | 'online' {
   return f.status === 'dnd' ? 'dnd' : f.activity === 'match' || f.activity === 'lobby' ? 'busy' : 'online';
 }
 
@@ -72,7 +75,7 @@ export interface RoomInviteTarget {
 
 /** "just now" / "5m" / "3h" / "2d" — the server already rounds to these buckets,
  * so this only has to pick a unit. */
-function offlineFor(seconds: number | null): string {
+export function offlineFor(seconds: number | null): string {
   if (seconds === null) return 'Offline';
   if (seconds < 60) return 'Offline · just now';
   if (seconds < 3600) return `Offline for ${Math.round(seconds / 60)}m`;
@@ -120,10 +123,12 @@ export function FriendsPanel({
   // screen on load, which is the opposite of what an overlay is for.
   const [open, setOpen] = useState(false);
   const expanded = open;
+  // a phone has a list of its own (`PhoneFriends`), with its own Escape
+  const phone = useIsPhone() && !inDiscordActivity();
   useEffect(() => {
     if (openSignal) setOpen(true);
   }, [openSignal]);
-  useEscape(() => setOpen(false), open);
+  useEscape(() => setOpen(false), open && !phone);
   // THE PROFILE PREVIEW a press on a row opens. Its own Escape is consumed before the sheet's sees it, and
   // it goes with the sheet: a preview left in state would reopen over the next visit.
   const [preview, setPreview] = useState<{ person: PublicProfile | FriendRow; anchor: HTMLElement } | null>(null);
@@ -177,6 +182,20 @@ export function FriendsPanel({
   // rejoined room starts with fresh Invite buttons.
   useEffect(() => setInvited({}), [room?.code]);
 
+  const inviteToRoom = (username: string): void => {
+    if (!room) return;
+    setInvited((current) => ({ ...current, [username]: 'sending' }));
+    void friends
+      .inviteToRoom(username, room.code, room.game, room.kind, room.record, undefined, room.region)
+      .then(() => setInvited((current) => ({ ...current, [username]: 'sent' })))
+      .catch(() =>
+        setInvited((current) => {
+          const { [username]: _, ...rest } = current;
+          return rest;
+        }),
+      );
+  };
+
   const openProfile = allowProfileNavigation ? onOpenProfile : undefined;
 
   /** a row's press: its preview opens, a second press on the same row closes it. Focus is set by hand
@@ -205,12 +224,29 @@ export function FriendsPanel({
               </span>
             )}
           </span>
-          <span className="fr-toggle-label">Friends</span>
+          <span className="fr-toggle-label">{phone && online.length > 0 ? `Friends, ${online.length}` : 'Friends'}</span>
         </button>
       </aside>
   );
 
   if (!expanded) return toggleCard;
+  if (phone)
+    return (
+      <>
+        {toggleCard}
+        <PhoneFriends
+          signedIn={signedIn}
+          myUserId={myUserId}
+          inRoom={!!room}
+          invited={invited}
+          onInvite={inviteToRoom}
+          onOpenProfile={openProfile}
+          onJoinInvite={onJoinInvite}
+          onSpectate={onSpectate}
+          onClose={toggle}
+        />
+      </>
+    );
 
   return (
     <>
@@ -355,21 +391,7 @@ export function FriendsPanel({
                       username={f.username}
                       room={room}
                       status={invited[f.username]}
-                      onInvite={() => {
-                        const username = f.username!;
-                        setInvited((current) => ({ ...current, [username]: 'sending' }));
-                        void friends
-                          .inviteToRoom(
-                            username, room.code, room.game, room.kind, room.record, undefined, room.region,
-                          )
-                          .then(() => setInvited((current) => ({ ...current, [username]: 'sent' })))
-                          .catch(() =>
-                            setInvited((current) => {
-                              const { [username]: _, ...rest } = current;
-                              return rest;
-                            }),
-                          );
-                      }}
+                      onInvite={() => inviteToRoom(f.username!)}
                     />
                   ) : f.watch ? (
                     <button
@@ -508,12 +530,14 @@ function recentPeople(rows: MatchHistoryEntry[], myUserId: string): PublicProfil
  * nothing until there's at least one addable person (a new/solo player sees no
  * empty section).
  */
-function RecentlyPlayed({
+export function RecentlyPlayed({
   myUserId,
   known,
   onAdd,
   previewOf,
+  lead,
 }: {
+  lead?: (person: PublicProfile) => React.ReactNode;
   myUserId?: string | null;
   known: { friends: FriendRow[]; incoming: PublicProfile[]; outgoing: PublicProfile[]; blocked: PublicProfile[] };
   onAdd: (username: string) => Promise<'sent' | 'accepted'>;
@@ -558,7 +582,7 @@ function RecentlyPlayed({
   return (
     <Section title="Recently played">
       {suggestions.map((p) => (
-        <PersonRow key={p.userId} p={p} onPreview={previewOf(p)}>
+        <PersonRow key={p.userId} p={p} lead={lead?.(p)} onPreview={previewOf(p)}>
           <button
             className="ds-btn small"
             disabled={!!(p.username && added[p.username])}
@@ -616,7 +640,7 @@ export function Section({
  * otherwise entirely about people you want to see — while still leaving them
  * reachable, which an unblock flow buried in a settings page would not.
  */
-function FoldSection({
+export function FoldSection({
   title,
   count,
   children,
@@ -778,7 +802,7 @@ function RowMenu({
 }
 
 type StatusChoice = 'auto' | PresenceStatus;
-const STATUS_OPTIONS: SelectOption<StatusChoice>[] = [
+export const STATUS_OPTIONS: SelectOption<StatusChoice>[] = [
   { value: 'auto', label: 'Automatic' },
   { value: 'dnd', label: 'Do not disturb' },
   { value: 'invisible', label: 'Invisible' },
@@ -844,10 +868,12 @@ export function useUserSearch(query: string): { results: PublicProfile[]; search
 }
 
 /** Username search + send request, over `useUserSearch`. */
-function AddFriend({
+export function AddFriend({
   onAdd,
   known,
+  lead,
 }: {
+  lead?: (person: PublicProfile) => React.ReactNode;
   onAdd: (username: string) => Promise<'sent' | 'accepted'>;
   known: { friends: FriendRow[]; outgoing: PublicProfile[] };
 }) {
@@ -872,7 +898,7 @@ function AddFriend({
       />
       {note && <p className="fr-note">{note}</p>}
       {results.map((p) => (
-        <PersonRow key={p.userId} p={p}>
+        <PersonRow key={p.userId} p={p} lead={lead?.(p)}>
           <button
             className="ds-btn small"
             disabled={already(p.username)}
@@ -900,16 +926,6 @@ function AddFriend({
         <p className="fr-empty">{searching ? 'Searching…' : 'No players found.'}</p>
       )}
     </Section>
-  );
-}
-
-/** THE ONE DISMISS GLYPH, `currentColor`. A `✕` character renders in whatever the UI font
- * makes of it, at a different optical size on every OS (design review 08-22). */
-export function CloseGlyph({ size = 14 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true" style={{ verticalAlign: 'middle' }}>
-      <path d="M6 6l12 12M18 6L6 18" />
-    </svg>
   );
 }
 

@@ -348,6 +348,91 @@ Contract: `docs/robot-import-plan.md` §3.1 and §4.
   release line `launchLine` uses, in its edge's frame). A renderer that needs a position the sim
   does not expose gets an accessor here, gated on `spec.imported`, rather than its own arithmetic.
 
+## Standard robots and sandbox robots (`src/sim/standard.ts`, `src/sim/sandbox.ts`, 2026-12-25)
+
+Owner: "ranked robots should not really have that many complicated options", and "a sandbox where there
+are less limits to robot configuration ... so that teams can configure a robot that is as close to their
+real robot as possible". So there are two kinds the builder makes:
+
+- **STANDARD** (no `RobotSpec.sandbox`): a handful of picks, plays everything. `standardizeSpec` takes off
+  what it may not have (`hoodDeg`, `flywheel`, a second FLOWER ramp). It runs where a PLAYER's robot is
+  read (`coercePlayerSpec` in settings, `sanitizePlayer` on the wire), **never in `coerceSpec`**: a replay
+  or a fixture that names a kit wheel must still fly it.
+- **SANDBOX** (`RobotSpec.sandbox`): `shot` (backspin, `flat` = "No spin", topspin, deflector), `hood` {min,max} (equal =
+  one angle), `turret` {face,left,right} (absent = continuous, both stops ≤ 350° together), `wheelMm` (the drive
+  wheel, absent = 104), `tune` (the importer's numbers and `shotSpeed`), and its own range on every shared
+  dial ("Sandbox limits", below). Never beside `imported`. Read from the RAW input only, so leaving it out is
+  how a robot goes back to standard.
+
+Rules that bind:
+- **Read a robot's own numbers through `tuneOf(spec)`**, never `spec.imported?.tune`: an import and a sandbox
+  robot both carry one. `withoutTune` is the calculated robot.
+- **Spin is one function, `spinStep`, straight after gravity**, in every flight stage (2D, 3D stage 4b,
+  DECODE's `stepFlightBall`) and in every run-forward that predicts one. Add a flight path and it calls it,
+  or the fire gate promises shots that miss. The launcher solves for it with `solveSpun`, which is the
+  spinless solve exactly at spin 0. The rates are APPROX and marked so.
+- **A turret with stops is slewed unwrapped from the middle of its travel** (`turretRange`): between the stops
+  it goes back through the middle, never across the gap.
+- **Backspin lifts, topspin dips** (`spinStep`): a wheel under the element throws backspin, one over it topspin.
+- **`flat` is one flywheel and rollers that turn against it** (APPROX), so spin 0.02 and `wheel` 1.3. A hood
+  that only rubs lets an element leave at half the wheel's surface speed; rollers that take the spin off let
+  it leave at what one wheel's energy gives without the rolling share, √(1 + 2/3) = 1.29 times that for a
+  thin shell. It is not the 1.9 of two driven wheels. A replay from before `SIM_PATCH` 17 keeps the old pair
+  (`FLAT_BEFORE_17`, on `RobotSpec.bbLowDeck`); the SANDBOX lane pins two of its shots.
+- Otherwise the sandbox needed no `SIM_PATCH`: it is on the spec and absent on every robot from before.
+- **A turret with stops gets the chassis's help** (`turretStopTurn`, each game's aim assist): held fire on a
+  goal past a stop turns the robot until the turret reaches it. Without it a DECODE robot at its default
+  start, facing away from its goal with ±90° of turret, held its shot for ever and nothing said why. In
+  BIOBUZZ it turns to what the turret is on (`bbTurretStopAssist`): a held pass before fire, the turret's own
+  led solution rather than the chassis centre's bearing (standing still they score the same; driving past, the
+  centre's lost about one shot in eight), and for a double turret one answer, never two in turn.
+- **A Balanced client predicts the shot itself** (`createFullPredictor`), so it calls `spinStep` too: without it
+  a spun shot was drawn 1.7 in off after 20 ticks.
+- Where one may play, its capability and its replay format: netcode.md, SANDBOX ROBOTS.
+- **`flat` has its own hood travel, 45 to 70°** (`SANDBOX_FLAT_HOOD`, `sandboxHoodTravel`), until the player sets
+  one. Measured, it scores all from 24 to 100 in in DECODE and from 30 to 72 in in BIOBUZZ; closer it does not fire.
+
+### Sandbox limits (`src/sim/sandboxLimits.ts`, 2026-12-26, `SIM_PATCH` 19)
+
+Owner: "The limits need to be even more lenient for sandbox. Like rpm and stuff are still the same. It shouldnt
+be." A sandbox dial stops where the SIMULATION stops holding, or at an FTC rule about the robot itself: the
+18-in starting cube (R102) and four elements at a time (G407). ⚠️ **There is no weight rule (R104)**: a standard
+robot's 42 lb is our balance, so mass is a measured cap too.
+
+| dial | standard | sandbox | what sets the end |
+|---|---|---|---|
+| drive rpm (any drivetrain) | 200–600 by type | 20–2000 | bare motor on a wheel; the top speed cap is what binds |
+| drive wheel | 104 mm | 30–250 mm | fits under a robot |
+| top speed | from the drivetrain | 5–250 in/s | at 300 the 3D chassis pops 6 in up a wall and overlaps 4 in |
+| mass | build floor to 42 lb | 5–150 lb | the pin measurement below |
+| length, width | 10–18 in by intake | from 8 in to the same top | the 18-in cube with the intake's reach in it |
+| BIOBUZZ height | 14–18 in | 12–18 in | a launcher needs the room |
+| flywheel rpm, wheel | 500–6000, 48–140 mm | 50–15000, 20–250 mm | the shot speed cap binds |
+| shot speed | 260 (BIOBUZZ), 320 (DECODE) | 40–600 in/s | 1500 stepped clean; past 600 it leaves the picture |
+| hood | the head's own | 0–90° | flat to straight up |
+| turn rate, acceleration | from the drivetrain | 10–1200°/s, 20–3000 in/s² | under the solver's 1432°/s guard |
+
+- ⚠️ **NOTHING OUTSIDE THE SANDBOX READS THAT FILE.** The limit functions take `sandbox` as an argument, the coercer
+  passes the robot's own, and a standard robot claiming a sandbox number is clamped (SANDBOX lane, every dial).
+- **The shove is bounded** (`SANDBOX_SHOVE` 2–320, `shoveMass`). It goes with mass SQUARED over the motor's pull,
+  so 5 lb against 150 is 1700 to 1 and the 2D solver drove the heavy robot clean through the light one (14.5 in of
+  overlap). So a robot past about 85 lb pushes no harder, and it still weighs and accelerates as it says.
+- **...and the contact is stiffer when it has to be** (`SANDBOX_CONTACT`, `robotContactFreq`): on a tick where the
+  hardest push over the lightest shove passes 500 in/s² and a sandbox robot is on the field, 45 Hz instead of 12.
+  At 12 Hz a contact gives 2.6 in at 40 to 1 and 9 in at 80 to 1; at 45 Hz 0.4 in at 160 to 1. More solver
+  iterations changed nothing.
+- **Measured with both in place**, 150 on 5 lb pinned on a wall, head on and in a corner, three games, both steps:
+  overlap ≤ 0.15 in. Random ramming at 250 in/s: no NaN, nothing through a wall, robot overlap ≤ 4 in for a few
+  ticks (a standard robot reaches 1.9). Straight into the HIVE, a beam and a wall at 250 in/s it stops where a standard
+  robot does. The 12-tick 3D prediction error: p95 0.45 in at 250 in/s against 0.04 standard.
+- **Nothing on the wire quantises a speed**: commands are stick axes and snapshots are JSON, so no cap comes from it.
+- **`RobotSpec.sandbox.pre19`** (`beforePatch19`) marks a robot of an older replay: old hood, shove and stiffness.
+  `stampReplayRules` sets it AFTER `createWorld`, since the coercer drops it. 32 old scenes step identically;
+  the lane pins three.
+- Not opened: turret travel past 350° with stops (the angle is stored wrapped; Continuous is the pick past that),
+  hopper size, a height under 12 in, turret acceleration, swerve steering speed. Chain Reaction models no hood or
+  shot speed.
+
 ## Robot spec, builder, and drive feel
 
 - ⚠️ **TOGGLE BUTTONS ARE DEBOUNCED** (`debouncedPress`, `src/sim/robot.ts`; `TOGGLE_DEBOUNCE_S`
@@ -358,7 +443,7 @@ Contract: `docs/robot-import-plan.md` §3.1 and §4.
 `RobotSpec` is shared by both games; some fields are game-specific and optional.
 
 Shared: `name`/`teamName`/`teamNumber`, `length`, `width`, `intake` (`IntakeStyle`), `massLb`
-(20–42), `drivetrain`, `driveRpm` (200–600), `flywheelInertia` (0–1), `canSort`.
+(20–42), `drivetrain`, `driveRpm` (200–600; a sandbox robot's ranges are above), `flywheelInertia` (0–1), `canSort`.
 Chain-only (optional, defaulted in `coerceSpec`): `ballStorage`, `groundClearance`,
 `scoreMode`, `chainIntake`, `intakeMount`, `shooterMount` (+ two deprecated mirrors).
 
@@ -469,8 +554,16 @@ step, all three games, allowed in ranked.
   sends no field). `updateRobot` never reaches the coast code without it, so saved robots, DB
   rows, replays and older clients step bit for bit as before. Smoke pins 15 brake scenes (stop
   from top speed, head-on and side-on shoves, every drivetrain) at the hashes and distances they
-  had before the setting existed, plus `IMP_STANDARD_PINS`. No `SIM_VERSION`/`SIM_PATCH`: nothing
-  an old replay contains can reach the new branch. It is spec, not per-tick state, so no snapshot
+  had before the setting existed, plus `IMP_STANDARD_PINS`. The FIRST shipment took no
+  `SIM_VERSION`/`SIM_PATCH`, because nothing an old replay contains can reach the coast branch.
+  ⚠️ **THAT STOPPED BEING TRUE THE DAY IT SHIPPED** (merge audit, 2026-11-26): coast was changed three
+  times on 2026-11-04 (977a65ae, 6ddaaf41, 00a8e481) with `SIM_PATCH` still 13, so a coast robot
+  recorded earlier that day (alpha, about 08:47Z to 19:40Z) replays under the later model and reads as
+  exact. Contained: `zeroPower` exists only on alpha's database (`src/config.ts`, ledger notes).
+  **From here, any change to `zeroPower.ts`, the coast branch of `updateRobot`, `DISABLED_CMD` /
+  `ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (the next is `simPatchAtLeast(…, 15)`),
+  never a version bump**: a replay already holds coast robots, so a silent change re-plays them as
+  something they never did. It is spec, not per-tick state, so no snapshot
   bytes. A server without the field drops it in `coerceSpec`, so on an old deploy a coast robot
   drives as brake online (its client predicts from the roster spec, which is the server's).
 - **ZERO POWER IS EXACT**: a wheel is off when its command is under one count of the hub's 16-bit

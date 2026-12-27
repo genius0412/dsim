@@ -2,18 +2,18 @@
 # Deploy the DECODE game server to Fly, then RE-APPLY the per-region VM sizes.
 #
 # Why this wrapper exists: `fly deploy` re-applies fly.toml's single `[[vm]]`
-# (shared-cpu-4x) to EVERY machine, which resets the cheaper satellite regions.
-# fly.toml has no way to express per-region VM sizes, so we shrink the satellites
-# back here. ALWAYS deploy via this script, not a bare `fly deploy`.
+# (performance-2x, 4096 MB: the primary's size) to EVERY machine, which resets the cheaper
+# satellite regions. fly.toml has no way to express per-region VM sizes, so we re-apply
+# each satellite's own size back here. ALWAYS deploy via this script, not a bare `fly deploy`.
 #
-# Sizing policy: iad (matchmaker + always-warm primary) runs shared-cpu-4x (from
-# fly.toml — 4 shared vCPUs, ample headroom for the 60Hz loop without a dedicated
-# vCPU's cost). [SUPERSEDED 2026-09-13: see LAUNCH SIZING below — iad is performance-2x and
-# each satellite has its own size in SATELLITE_SIZES.] EVERY other region, INCLUDING sjc, runs shared-cpu-1x — much cheaper,
-# but SHARED: a sustained match there can burn burst
-# credits and throttle the 60Hz loop (the flap risk fly.toml warns about). They rarely
-# host a match and auto-stop when idle, so the cost win outweighs it; bump back to a
-# performance-* size if a far region starts flapping under real matches. Tune below.
+# Sizing policy: iad (matchmaker + always-warm primary) takes fly.toml's [[vm]] as it is.
+# EVERY other region is a satellite with its OWN size and its own MAX_ROOMS, listed in
+# SATELLITE_SIZES below (shared-cpu-4x or 8x, from the capacity checkup; see LAUNCH SIZING).
+# A region missing from that list is NOT left alone, it is upsized to the primary's size.
+# A shared size can burn burst credits and throttle the 60Hz loop (the flap risk fly.toml
+# warns about), but the satellites rarely host a match and auto-stop when idle, so the cost
+# win outweighs it; bump a far region to a performance-* size if it starts flapping under
+# real matches. Tune below.
 #
 # ALPHA: `./scripts/fly-deploy.sh --alpha` deploys the PREVIEW app from fly.alpha.toml
 # instead — one region, its own database, and no satellites to re-shrink. The two are kept
@@ -23,15 +23,94 @@ set -euo pipefail
 
 ALPHA=0
 ROUTER=0
+CHECK=0
 ARGS=()
 for arg in "$@"; do
   case "$arg" in
     --alpha) ALPHA=1 ;;
     --router) ROUTER=1 ;;
+    --check) CHECK=1 ;;
     *) ARGS+=("$arg") ;;
   esac
 done
 set -- ${ARGS+"${ARGS[@]}"}
+
+# PRODUCTION IS BUILT FROM A COMMIT ON main, WITH NOTHING UNCOMMITTED, OR NOT AT ALL.
+#
+# `fly deploy` builds the files in this directory, whatever branch they are. With no flag this
+# script deploys production, and the usual checkout is alpha: on 2026-09-13 a hotfix deploy ran
+# there and shipped eight unreviewed commits, and alpha's migrations apply to the production
+# database when the server boots. Only prose said "deploy from a main worktree".
+#
+# Asked of the COMMIT, not the branch name: a release worktree is often detached at origin/main,
+# and an older commit of main is a rollback. So HEAD must be origin/main or one of its ancestors
+# (push before deploying), and tracked files must match it, because the image is built from the
+# files. `--alpha` is not asked: the preview is deployed from feature branches on purpose.
+# DEPLOY_ANY_TREE=1 overrides, and says so. `--check` runs this and stops (announce-deploy.sh
+# asks before it tells every player a restart is coming).
+require_main_tree() {
+  if [ "${DEPLOY_ANY_TREE:-0}" = "1" ]; then
+    echo "!! DEPLOY_ANY_TREE=1: PRODUCTION from $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?') @ $(git rev-parse --short HEAD 2>/dev/null || echo '?'), not checked against main"
+    return 0
+  fi
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    echo "!! refused: this is not a git checkout, so there is no telling what it would deploy to PRODUCTION."
+    return 1
+  fi
+  git fetch -q origin main 2>/dev/null || true
+  if ! git rev-parse -q --verify origin/main >/dev/null; then
+    echo "!! refused: there is no origin/main here to check this tree against."
+    return 1
+  fi
+  local head branch dirty
+  head=$(git rev-parse HEAD)
+  branch=$(git rev-parse --abbrev-ref HEAD)
+  if ! git merge-base --is-ancestor "$head" origin/main; then
+    echo "!! refused: this tree is $branch @ ${head:0:8}, which is not a commit on origin/main."
+    echo "   Production is main. Deploy from a main worktree, after pushing; --alpha deploys the preview."
+    echo "   DEPLOY_ANY_TREE=1 overrides this."
+    return 1
+  fi
+  dirty=$(git status --porcelain --untracked-files=no)
+  if [ -n "$dirty" ]; then
+    echo "!! refused: tracked files here have uncommitted changes, and the image is built from the files:"
+    echo "$dirty" | head -10
+    echo "   Commit them or drop them. DEPLOY_ANY_TREE=1 overrides this."
+    return 1
+  fi
+  return 0
+}
+if [ "$ALPHA" -eq 0 ]; then
+  require_main_tree || exit 1
+  # each environment's app name can be overridden, but not with the OTHER environment's
+  if [ "${FLY_APP:-}" = "dsim-alpha" ]; then
+    echo "!! refused: FLY_APP names the alpha app, and without --alpha this deploys fly.toml (production's config) onto it."
+    exit 1
+  fi
+elif [ "${FLY_ALPHA_APP:-}" = "dohun-sim-decode" ]; then
+  echo "!! refused: FLY_ALPHA_APP names the PRODUCTION app, and --alpha deploys fly.alpha.toml (SERVER_CHANNEL=alpha) onto it."
+  exit 1
+fi
+# The image `npm ci`s the vendored Zenith tarballs (`COPY vendor`), which are never committed.
+# A no-op when they are present (or when Zenith comes from npm); otherwise it fetches them with
+# ZENITH_VENDOR_* from the environment and checks them against the lockfile, or stops here with
+# a message rather than letting the remote build fail on a missing file. The packages are OPTIONAL
+# dependencies (a contributor's clone builds without them), so the Dockerfile checks after each
+# `npm ci` that all three installed and fails the image by name if not: a server never ships without.
+# ⚠️ IT RUNS BEFORE THE `--check` EXIT, because `--check` is what announce-deploy.sh asks before it
+# tells every player a restart is coming: with the fetch after it, a fresh worktree with no tarballs
+# and no ZENITH_VENDOR_* said "ok to deploy", the countdown ran, and the deploy then died here with
+# nothing deployed. It has no deploy side effect and is idempotent. Skipped for `--router` (the
+# router app has no Zenith) and when this checkout has no fetch script (the day Zenith comes from
+# npm, docs/area/autos.md; the guard test's throwaway repositories).
+if [ "$ROUTER" -eq 0 ] && [ -f scripts/fetch-zenith.mjs ]; then
+  node scripts/fetch-zenith.mjs
+fi
+
+if [ "$CHECK" -eq 1 ]; then
+  echo "==> ok to deploy $([ "$ALPHA" -eq 1 ] && echo 'the alpha preview' || echo 'PRODUCTION') from $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?') @ $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
+  exit 0
+fi
 
 # THE PRIMARY ROUTER (router/, src/net/primaryHost.ts): a separate tiny app, pinned to the game
 # app's primary region (iad; ord for alpha), that fly-replays every request to the game app's
@@ -54,14 +133,6 @@ if [ "$ROUTER" -eq 1 ]; then
   echo "    machines:     fly machine list -a $RAPP  (one, $RREGION)"
   exit 0
 fi
-
-# The image `npm ci`s the vendored Zenith tarballs (`COPY vendor`), which are never committed.
-# A no-op when they are present (or when Zenith comes from npm); otherwise it fetches them with
-# ZENITH_VENDOR_* from the environment and checks them against the lockfile, or stops here with
-# a message rather than letting the remote build fail on a missing file. The packages are OPTIONAL
-# dependencies (a contributor's clone builds without them), so the Dockerfile checks after each
-# `npm ci` that all three installed and fails the image by name if not: a server never ships without.
-node scripts/fetch-zenith.mjs
 
 if [ "$ALPHA" -eq 1 ]; then
   APP="${FLY_ALPHA_APP:-dsim-alpha}"
@@ -136,11 +207,11 @@ FLEET_REGIONS=(iad ord sjc lhr syd nrt gru jnb)
 # `fly machine update` is undone by the next deploy.
 SATELLITE_SIZES=(
   ord:shared-cpu-4x:1024
-  sjc:performance-1x:2048
-  lhr:shared-cpu-8x:2048
+  sjc:shared-cpu-8x:2048
+  lhr:performance-1x:2048
   gru:shared-cpu-8x:2048
-  jnb:shared-cpu-4x:1024
-  syd:shared-cpu-8x:2048
+  jnb:shared-cpu-8x:2048
+  syd:shared-cpu-4x:1024
   nrt:shared-cpu-4x:1024
 )
 # 2026-09-30: these are the sizes the capacity checkup has been running since 09-28 under the
@@ -168,8 +239,8 @@ for entry in "${SATELLITE_SIZES[@]}"; do SATELLITES+=("${entry%%:*}"); done
 # bites again while `/api/perf` shows headroom, raise the dedicated figure toward 13, not 24.
 # ⚠️ IT MUST BE APPLIED HERE, NOT IN fly.toml. `fly deploy` regenerates machine config
 # from fly.toml, so a hand-run `fly machine update --env` reverts on the next deploy,
-# silently. A fly.toml `[env]` block is the wrong fix in the other direction: it would
-# cap iad at 6 too.
+# silently. Putting MAX_ROOMS in fly.toml's `[env]` (which does exist: SIM_WORKERS and
+# LAN_*) is the wrong fix in the other direction: it would cap iad at 6 too.
 # ⚠️ THE COST OF A CAP THAT BITES, stated because the matchmaker cannot see it. A staged
 # RANKED match is created through the same `join` path this cap gates (server/index.ts), and
 # the matchmaker is NOT load-aware — so a satellite already at its cap refuses the room with
@@ -202,7 +273,14 @@ fly deploy --remote-only --ha=false -a "$APP" "$@" || deploy_rc=$?
 [ "$deploy_rc" -ne 0 ] && echo "!! fly deploy exited $deploy_rc — re-applying VM sizes anyway, then failing"
 
 echo "==> re-applying per-region VM sizes (satellites: ${SATELLITE_SIZES[*]}, MAX_ROOMS=$SATELLITE_MAX_ROOMS_DEDICATED dedicated / $SATELLITE_MAX_ROOMS shared)"
-ids=$(fly machine list -a "$APP" --json | node -e '
+# ⚠️ THE LISTING IS GUARDED LIKE THE DEPLOY ABOVE AND THE UPDATES BELOW, AND TRIED TWICE. It is a
+# pipeline in a command substitution, so under `set -euo pipefail` a non-zero `fly machine list`
+# (the same API flake the deploy line is guarded against) ended the script right here with nothing
+# printed, after every machine had been rolled to fly.toml's size and MAX_ROOMS 24: the failure
+# this wrapper exists to prevent, with the exit code as its only sign.
+list_rc=0
+satellite_ids() {
+  fly machine list -a "$APP" --json | node -e '
   const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
   const want = new Set(process.argv.slice(1));
   // Fly keeps destroyed rows in this JSON after a replace. Drop them BEFORE both uses
@@ -220,7 +298,16 @@ ids=$(fly machine list -a "$APP" --json | node -e '
   for (const [r, n] of byRegion)
     if (n > 1) console.error(`!! ${r} has ${n} machines — ONE PER REGION is load-bearing: two players sharing a room code can land in different rooms, silently. Destroy the extra (docs/deploy.md).`);
   for (const m of live) if (want.has(m.region)) console.log(`${m.region} ${m.id}`);
-' "${SATELLITES[@]}")
+' "${SATELLITES[@]}"
+}
+if ! ids=$(satellite_ids); then
+  echo "!! could not list the machines; trying once more in ${FLY_LIST_RETRY_S:-15}s"
+  sleep "${FLY_LIST_RETRY_S:-15}"
+  if ! ids=$(satellite_ids); then
+    list_rc=1
+    ids=""
+  fi
+fi
 
 while read -r region id; do
   [ -z "$id" ] && continue
@@ -241,9 +328,9 @@ while read -r region id; do
     performance-*) max_rooms="$SATELLITE_MAX_ROOMS_DEDICATED" ;;
     *) max_rooms="$SATELLITE_MAX_ROOMS" ;;
   esac
-  # --env is safe to pass alongside the size flags only because fly.toml has NO `[env]`
-  # block, so there is nothing else in machine env for it to clobber (Fly SECRETS are a
-  # separate mechanism and are untouched). Re-check that if an `[env]` block is ever added.
+  # `--env` MERGES into the machine's env (flyctl `maps.Copy` over the machine's existing
+  # config): the keys fly.toml's `[env]` set, `SIM_WORKERS` and `LAN_*`, survive, and so do Fly
+  # SECRETS (a separate mechanism). Only MAX_ROOMS is added here.
   # ⚠️ TOLERATE A FAILURE HERE, for the same reason the `fly deploy` line above is guarded.
   # `set -euo pipefail` is on (line 21), so an unguarded non-zero exit on the FIRST satellite
   # aborts the script and leaves EVERY remaining satellite on fly.toml's size with MAX_ROOMS 24
@@ -263,11 +350,18 @@ if [ "$update_rc" -ne 0 ]; then
   echo "!! AT LEAST ONE SATELLITE WAS NOT RE-SHRUNK (see above). A machine left on fly.toml's"
   echo "   [[vm]] is running shared-cpu-4x AND MAX_ROOMS 24 — costly, and oversubscribed."
 fi
+if [ "$list_rc" -ne 0 ]; then
+  echo "!! THE MACHINES COULD NOT BE LISTED, SO NO SATELLITE WAS RE-SHRUNK. Each one is on fly.toml's"
+  echo "   [[vm]] with MAX_ROOMS 24 until this script runs again. Check: fly machine list -a $APP"
+fi
 if [ "$deploy_rc" -ne 0 ]; then
   echo "!! VM sizes re-applied, but 'fly deploy' had exited $deploy_rc — CHECK THE DEPLOY."
   echo "   Often a transient API flake with the rollout actually complete; confirm every"
   echo "   machine shares one IMAGE and is 1/1: fly machine list -a $APP"
   exit "$deploy_rc"
+fi
+if [ "$list_rc" -ne 0 ]; then
+  exit 1
 fi
 
 echo "==> done. verify: fly machine list -a $APP"

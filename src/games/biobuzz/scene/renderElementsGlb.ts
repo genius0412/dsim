@@ -29,10 +29,8 @@
  * for its own attribute copies.
  */
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { BB_NECTAR_R, BB_POLLEN_R } from '../config';
-import { CREASE_ANGLE_DEG, computeCreasedNormals } from './renderFieldGlb';
+import { CREASE_ANGLE_DEG, computeCreasedNormals, loader } from './renderFieldGlb';
 
 /** the file's own mesh names — `elements.mjs` writes exactly these two. */
 const MESH_NAMES = { pollen: 'pollen', nectar: 'nectar' } as const;
@@ -59,17 +57,6 @@ export interface BbElementGeometries {
  * figure stays REPORTED in `public/models/biobuzz/elements-measurements.json`.
  */
 export const ELEMENT_RADIUS_TOL_IN = 0.02;
-
-let sharedLoader: GLTFLoader | null = null;
-/** the scene chunk's ONE GLTFLoader (meshopt decoder attached) — the elements here, an imported
- * robot's mesh in `renderImported.ts` */
-export function loader(): GLTFLoader {
-  if (!sharedLoader) {
-    sharedLoader = new GLTFLoader();
-    sharedLoader.setMeshoptDecoder(MeshoptDecoder);
-  }
-  return sharedLoader;
-}
 
 /**
  * `models/biobuzz` → the `elements.glb` URL, through Vite's `import.meta.env.BASE_URL`. Written

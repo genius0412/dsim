@@ -13,13 +13,15 @@ import {
   BB_SIDE_ROLLER_R,
   bbSideRollerY,
 } from './config';
-import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf } from './mechs';
+import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbRampOnEdge } from './mechs';
 import { FootprintSvg, importedFootprintLabel } from '../../ui/FootprintSvg';
 import { useImportedTopUrl } from '../../ui/useImportedAssets';
 import { BB_INTAKE_LABELS, BB_MODE_LABELS } from './labels';
 import { BB_PLACE_MARK_R, bbBoxTubeGlyph } from './parts';
-import { EDGE_ANGLE, EDGE_DIR, EDGE_PERP, type BbMountPos, bbMouthFrame, bbShooterEdgeOf, edgeGeom, turretLocal, turretRadius } from './mounts';
+import { EDGE_ANGLE, EDGE_DIR, EDGE_PERP, type BbMountPos, bbMouthFrame, bbShooterEdgeOf, edgeGeom } from './mounts';
+import { bbDumperLine, bbDumperStand, turretLocal, turretRadius } from './deck';
 import { dumperFrame } from './drawRobot';
+import { bbIntakePlan, bbVectorLines } from './intakeWheels';
 import { bbFixedFacing, bbFixedLocal } from './robot';
 import { bbFootprint, bbMouths, bbPlacePointLocal } from './robot';
 
@@ -140,68 +142,39 @@ export function BiobuzzRobotPreview({
   const deg = (rad: number): number => (rad * 180) / Math.PI;
 
   /**
-   * INTAKE — the same sweeper the match renderer draws (`drawBiobuzzIntake`), in SVG: two side
-   * plates bolted at the frame line, a roller across the tip, and a transfer roller at the
-   * frame when the mouth is deep enough. Authored through `bbMouthFrame`, so the preview and
-   * the sprite are one mechanism drawn twice.
+   * INTAKE — the same parts the match renderer draws (`drawBiobuzzIntake`), in SVG, from the same
+   * `bbIntakePlan`, so the preview and the sprite are one mechanism drawn twice.
    */
-  const roller = (cx: number, spanHalf: number, dia: number, key: string) => {
-    const flaps = Math.max(3, Math.round((spanHalf * 2) / 2.3));
-    return (
-      <g key={key}>
-        <rect
-          x={cx - dia / 2}
-          y={-spanHalf}
-          width={dia}
-          height={spanHalf * 2}
-          rx={dia * 0.42}
-          fill={COLORS.mat}
-          stroke={stroke}
-          strokeWidth={0.22}
-        />
-        {Array.from({ length: flaps }, (_, i) => {
-          const y = -spanHalf + 0.45 + ((i + 0.5) * (spanHalf * 2 - 0.9)) / flaps;
-          return (
-            <line
-              key={i}
-              x1={cx - dia * 0.3}
-              y1={y - 0.3}
-              x2={cx + dia * 0.3}
-              y2={y + 0.3}
-              stroke={stroke}
-              strokeWidth={0.18}
-              opacity={0.9}
-            />
-          );
-        })}
-      </g>
-    );
-  };
   const intakeEl = mouths.length ? (
     <g transform={ROBOT_FRAME}>
       {mouths.map((m) => {
         const f = bbMouthFrame(m, len / 2, w / 2);
-        const outer = f.depth - 0.95;
-        const inner = f.rail - 0.2;
-        const deep = f.depth - f.rail > 2.2;
         return (
           <g key={m.edge} transform={`translate(${f.ox},${f.oy}) rotate(${deg(f.rot)})`}>
             {/* the open throat, neutral: the builder has no run/idle state to colour */}
             <rect x={f.rail} y={-f.half} width={f.depth - f.rail} height={f.half * 2} fill={stroke} opacity={0.14} />
-            {[1, -1].map((sg) => (
-              <rect
-                key={sg}
-                x={f.rail - 0.6}
-                y={sg > 0 ? f.half - 0.55 : -f.half}
-                width={f.depth - f.rail + 0.6}
-                height={0.55}
-                rx={0.2}
-                fill={stroke}
-                opacity={0.75}
-              />
-            ))}
-            {deep ? roller(inner, f.half - 1.35, 0.8, 'in') : null}
-            {roller(outer, f.half - 0.75, 1.5, 'out')}
+            {bbIntakePlan(spec, m.edge, f.rail, f.depth, f.half).map((p, i) => {
+              const wheel = p.what === 'gecko' || p.what === 'vector';
+              return (
+                <g key={i}>
+                  <rect
+                    x={p.x}
+                    y={p.y}
+                    width={p.w}
+                    height={p.h}
+                    rx={wheel || p.what === 'guard' ? 0.2 : 0}
+                    fill={wheel || p.what === 'guard' ? COLORS.mat : stroke}
+                    stroke={wheel || p.what === 'guard' ? stroke : 'none'}
+                    strokeWidth={0.18}
+                    fillOpacity={p.what === 'guard' ? 0.45 : 1}
+                    opacity={wheel || p.what === 'guard' ? 1 : 0.75}
+                  />
+                  {p.what === 'vector'
+                    ? bbVectorLines(p).map(([x1, y1, x2, y2], k) => <line key={k} x1={x1} y1={y1} x2={x2} y2={y2} stroke={stroke} strokeWidth={0.2} />)
+                    : null}
+                </g>
+              );
+            })}
             {/* ARCHETYPE EXTRAS — same numbers as `drawBiobuzzIntakeReach` in `drawRobot.ts`,
                 the sweeper's rest state only: this preview has no `RobotState` to ease a ramp
                 toggle against, so a `ramp` build always shows FOLDED. */}
@@ -228,7 +201,7 @@ export function BiobuzzRobotPreview({
                   </g>
                 ))
               : null}
-            {intakeKind === 'ramp' ? (
+            {bbRampOnEdge(spec, m.edge) ? (
               <rect
                 x={f.depth - BB_RAMP_PIVOT_BACK - 0.15}
                 y={-(f.half - 0.7)}
@@ -250,8 +223,8 @@ export function BiobuzzRobotPreview({
   // off the launcher's OWN resolved mount rather than `spec.shooterMount` read cold.
   const sEdge = bbShooterEdgeOf({ shooterMount: launcher.mount }); // a dumper fires over a SIDE
   const sGeom = edgeGeom(spec, sEdge);
-  const lineHalf = sGeom.span * BB_LAUNCH_LINE_FRAC; // dumper tray width
-  const dumpPivot = sGeom.dist - 7.4;
+  const lineHalf = bbDumperLine(spec, sEdge); // dumper tray width
+  const dumpPivot = bbDumperStand(spec, sEdge).pivot;
   const dumpLip = sGeom.dist - 0.9;
   const tR = turretRadius(spec); // the sim's ring size, for every turret
   const teeth = Math.max(14, Math.round(tR * 6)); // slew-ring teeth, as in the sprite
@@ -382,8 +355,7 @@ export function BiobuzzRobotPreview({
 
   /**
    * THE BOX TUBE — the stowed tower from above, the same boxes the sprite and the 3D tower are
-   * built from (`bbBoxTubeGlyph`): pivot plates, pulley and spool, the hollow mast and the folded
-   * claw's end — and a plain ring at `bbPlacePointLocal`. The ring is always hollow here: "in reach
+   * built from (`bbBoxTubeGlyph`): the flange, the hollow mast and the arm folded over the rail — and a plain ring at `bbPlacePointLocal`. The ring is always hollow here: "in reach
    * of a FLOWER" is a state of a match, and this preview has none, so nothing reaches out to it.
    */
   const liftEl = (() => {

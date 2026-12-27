@@ -1,5 +1,5 @@
 /**
- * CLIENT PREDICTION MODE — Off / Light / Full / Auto, PER DEVICE
+ * CLIENT PREDICTION MODE — Off / Light / Balanced / Full, PER DEVICE
  * (`docs/biobuzz/plan-3d.md` §5, Day 3 lane C).
  *
  * How much work this machine does to render its OWN robot ahead of the authoritative snapshot
@@ -12,15 +12,19 @@
  * ── WHAT EACH MODE COSTS, AND WHO SHOULD PICK IT ──────────────────────────────────────────
  *  · `off`   — no prediction at all. The local robot is rendered from interpolated snapshots
  *              exactly like a remote one, so it answers the stick about `INTERP_DELAY_TICKS`
- *              (~83 ms) plus half the round trip later. Costs nothing and is never chosen by
- *              Auto; it exists for a machine that cannot afford even Light, and for anyone who
+ *              (~83 ms) plus half the round trip later. Costs nothing;
+ *              it exists for a machine that cannot afford even Light, and for anyone who
  *              would rather see the truth late than see a guess corrected.
  *  · `light` — the shared drive model plus the walls (`createLightPredictor`). Under 1 ms per
  *              reconcile and exact on open floor.
- *  · `full`  — a small Rapier 3D prediction world (`createFullPredictor`). Right through a
- *              push; ~2 ms measured, budget `PREDICT_FULL_BUDGET_MS` (8).
- *  · `auto`  — the DEFAULT and the shipped answer: probe Full once during the pre-match
- *              countdown and take it if this machine is inside the budget, else Light.
+ *  · `balanced` — a small Rapier 3D prediction world (`createFullPredictor`): this robot, the
+ *              ones near it and the moving balls.
+ *  · `full`  — the DEFAULT: the real game step, every robot and every ball.
+ *
+ * There is no Auto (owner: "Anything that is not FULL prediction is honestly unplayable. Make that
+ * default. Get rid of AUTO as an option."). A stored `'auto'` from an older build reads as Full, and
+ * an explicit pick is kept. A slow machine is told once a match, never switched
+ * (`GameController.notePredictionCost`).
  *
  * ⚠️ **THE SETTING IS A 3D-ROOM SETTING AND NOTHING ELSE.** A 2D-physics room (every DECODE
  * room, every Chain Reaction room, every BIOBUZZ room an older server hosts) keeps replaying
@@ -30,22 +34,22 @@
 
 import { PREDICTION_KEY as PREDICT_KEY, PREDICTION_OFF_NOTICE_KEY as OFF_NOTICE_KEY } from '../storageKeys';
 
-/** the stored preference — what the player asked for, which is not necessarily what is
- *  running (see `PredictionMode` for that). */
-export type PredictionPref = 'auto' | 'off' | 'light' | 'balanced' | 'full';
+/** the stored preference */
+export type PredictionPref = 'off' | 'light' | 'balanced' | 'full';
 
-/** what is ACTUALLY running this match: `auto` has been resolved to one of the other three
- *  by the time a tick is stepped, so this is the narrower type the controller and the HUD use. */
-export type PredictionMode = 'off' | 'light' | 'balanced' | 'full';
+/** what is running this match. The same four; apart from `PredictionPref` only where Balanced
+ *  failed to build and the controller fell back to Light. */
+export type PredictionMode = PredictionPref;
 
-/** the cycle order the in-match control walks. `auto` leads because it is the default and the
- *  answer a player who has never opened this should be able to get back to. */
-export const PREDICTION_PREFS: readonly PredictionPref[] = ['auto', 'off', 'light', 'balanced', 'full'];
+/** what a device that never picked gets */
+export const PREDICTION_DEFAULT: PredictionPref = 'full';
+
+/** the order the control lists them, the default first */
+export const PREDICTION_PREFS: readonly PredictionPref[] = ['full', 'balanced', 'light', 'off'];
 
 /** the words the two controls print, in one place so Controls and the in-match panel cannot
  *  drift. Sentence case per `docs/area/ui.md`. */
 export const PREDICTION_LABELS: Record<PredictionPref, string> = {
-  auto: 'Auto',
   off: 'Off',
   light: 'Light',
   balanced: 'Balanced',
@@ -54,24 +58,23 @@ export const PREDICTION_LABELS: Record<PredictionPref, string> = {
 
 /** one line under each option — what it costs and what it feels like. */
 export const PREDICTION_BLURBS: Record<PredictionPref, string> = {
-  auto: 'Measures this machine before the match and picks Full, Balanced or Light.',
-  off: 'Your robot is drawn from the server’s updates. No guessing, about 80 ms of lag.',
-  light: 'Predicts driving and walls. Instant on open floor; a nudge when you push.',
-  balanced: 'Predicts your robot, the robots near it and the moving balls. Lighter than Full.',
-  full: 'Predicts the whole field: every robot, every ball, your shots. Needs the most CPU.',
+  full: 'Predicts every robot, every ball and your shots. Needs the most CPU.',
+  balanced: 'Predicts your robot, the robots near it and the moving balls.',
+  light: 'Predicts driving and walls. Pushing another robot jumps.',
+  off: 'Draws your robot from the server, about 80 ms behind your stick.',
 };
 
-const isPref = (v: unknown): v is PredictionPref =>
+export const isPredictionPref = (v: unknown): v is PredictionPref =>
   typeof v === 'string' && (PREDICTION_PREFS as readonly string[]).includes(v);
 
-/** the stored preference, or `'auto'` when absent, corrupt, or storage is unavailable (private
+/** the stored preference, or Full when absent, corrupt, or storage is unavailable (private
  * browsing, a locked-down profile). Never throws. */
 export function getPredictionPref(): PredictionPref {
   try {
     const v = localStorage.getItem(PREDICT_KEY);
-    return isPref(v) ? v : 'auto';
+    return isPredictionPref(v) ? v : PREDICTION_DEFAULT;
   } catch {
-    return 'auto';
+    return PREDICTION_DEFAULT;
   }
 }
 

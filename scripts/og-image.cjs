@@ -143,7 +143,7 @@ const HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
        Same sentence the homepage and the meta description use — keep them identical. -->
   <p class="lead">
     An online driving simulator for FIRST Tech Challenge.<br>
-    <b>DECODE</b> &middot; <b>Chain Reaction</b> &middot; <b>BIOBUZZ</b>
+    <b>BIOBUZZ</b> &middot; <b>DECODE</b> &middot; <b>Chain Reaction</b>
   </p>
   <p class="foot">playdsim.com</p>
   ${SPONSOR_HTML}

@@ -1,0 +1,165 @@
+/* WINTER DECOR, everything but the scene itself (docs/area/ui.md, "WINTER DECOR"). The snow, the drift and
+   the big string of lights are the boot screen's own rules in `index.html`, which stay on the page.
+   This sheet ships with `Winter.tsx`, so it is fetched only while the decor shows. Every rule is under
+   `[data-winter]`: turning the decor off is taking that attribute away. */
+:root[data-winter] {
+  --wx-lights: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='720' height='44' fill='none'><filter id='b' filterUnits='userSpaceOnUse' x='0' y='0' width='720' height='44'><feGaussianBlur stdDeviation='5'/></filter><g stroke='%23ffa343' stroke-width='15' stroke-linecap='round' filter='url(%23b)'><path opacity='.5' d='M14.3 13.3h0M71.7 19.3h0M100.3 19.3h0M129 17.3h0M187.4 12.7h0M218.2 15.5h0M279.8 15.5h0M310.6 12.7h0M341.4 13.7h0M434 22.5h0M464.9 21.5h0M495.7 18.6h0M556.8 12.9h0M586.5 16.5h0M645.8 18.3h0M675.5 16.5h0M705.2 12.9h0'/><path opacity='.2' d='M43 17.3h0M157.7 13.3h0M249 16.5h0M372.3 18.6h0M403.1 21.5h0M526.6 13.7h0M616.2 18.3h0'/></g><path d='M0 1.5Q86 19.5 172 1.5Q249 13.5 326 1.5Q434 25.5 542 1.5Q631 17.5 720 1.5' stroke='%2333564a' stroke-width='1.5'/><path d='M14.3 4.3m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM71.7 10.2m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM100.3 10.3m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM129 8.3m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM187.4 3.7m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM218.2 6.5m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM279.8 6.5m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM310.6 3.7m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM341.4 4.7m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM434 13.5m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM464.9 12.5m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM495.7 9.6m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM556.8 3.9m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM586.5 7.5m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM645.8 9.3m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM675.5 7.5m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM705.2 3.9m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5z' fill='%23ffb757'/><path d='M14.3 4.3m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM71.7 10.2m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM100.3 10.3m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM129 8.3m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM187.4 3.7m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM218.2 6.5m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM279.8 6.5m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM310.6 3.7m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM341.4 4.7m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM434 13.5m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM464.9 12.5m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM495.7 9.6m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM556.8 3.9m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM586.5 7.5m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM645.8 9.3m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM675.5 7.5m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM705.2 3.9m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5z' fill='%23fff4d9'/><path d='M43 8.3m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM157.7 4.3m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM249 7.5m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM372.3 9.6m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM403.1 12.5m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM526.6 4.7m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5zM616.2 9.3m-2 4c-2.6 2.6-2 6.5 2 9.5c4-3 4.6-6.9 2-9.5z' fill='%23d98c3c'/><path d='M43 8.3m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM157.7 4.3m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM249 7.5m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM372.3 9.6m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM403.1 12.5m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM526.6 4.7m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5zM616.2 9.3m-.6 5c-1.2 2-1 4.2.6 6.5c1.6-2.3 1.8-4.5.6-6.5z' fill='%23f3bb69'/><path d='M14.3 4.3m-2-.5h4l-.6 5h-2.8zM43 8.3m-2-.5h4l-.6 5h-2.8zM71.7 10.2m-2-.5h4l-.6 5h-2.8zM100.3 10.3m-2-.5h4l-.6 5h-2.8zM129 8.3m-2-.5h4l-.6 5h-2.8zM157.7 4.3m-2-.5h4l-.6 5h-2.8zM187.4 3.7m-2-.5h4l-.6 5h-2.8zM218.2 6.5m-2-.5h4l-.6 5h-2.8zM249 7.5m-2-.5h4l-.6 5h-2.8zM279.8 6.5m-2-.5h4l-.6 5h-2.8zM310.6 3.7m-2-.5h4l-.6 5h-2.8zM341.4 4.7m-2-.5h4l-.6 5h-2.8zM372.3 9.6m-2-.5h4l-.6 5h-2.8zM403.1 12.5m-2-.5h4l-.6 5h-2.8zM434 13.5m-2-.5h4l-.6 5h-2.8zM464.9 12.5m-2-.5h4l-.6 5h-2.8zM495.7 9.6m-2-.5h4l-.6 5h-2.8zM526.6 4.7m-2-.5h4l-.6 5h-2.8zM556.8 3.9m-2-.5h4l-.6 5h-2.8zM586.5 7.5m-2-.5h4l-.6 5h-2.8zM616.2 9.3m-2-.5h4l-.6 5h-2.8zM645.8 9.3m-2-.5h4l-.6 5h-2.8zM675.5 7.5m-2-.5h4l-.6 5h-2.8zM705.2 3.9m-2-.5h4l-.6 5h-2.8z' fill='%2333564a'/></svg>");
+  --wx-cap: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='14' preserveAspectRatio='none'><linearGradient id='g' x2='0' y2='1'><stop offset='.3' stop-color='%23ffffff'/><stop offset='1' stop-color='%23bccad2'/></linearGradient><path fill='url(%23g)' d='M0 10.4C5 7.4 11 7.6 18 6.8 25 6 30 3.2 39 2.6 49 1.9 56 3.4 66 2.7 78 1.8 85 .7 97 1.1 110 1.6 114 4.1 125 5 137 6 151 6.2 160 10.4 153 11.4 148 10.5 142 10.9 137 11.2 135 12.8 129 12.7 123 12.6 122 10.9 116 10.9 105 10.9 101 12.3 92 12.1 83 12 81 10.8 72 11 64 11.2 62 13.2 55 13.2 48 13.2 47 11.1 40 11.1 30 11.1 11 11.8 0 10.4z'/></svg>");
+  --wx-corner: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='24'><linearGradient id='g' x2='0' y2='1'><stop offset='.2' stop-color='%23ffffff'/><stop offset='1' stop-color='%23b4c3cb'/></linearGradient><path fill='url(%23g)' d='M1.5 19C-1 11 3 5 12 4.2 23 1.5 35 3.2 49 2.5 66 .8 82 2.3 98 3.7 111 4.6 126 5.2 138 7.2 128 9 117 8.1 108 8.5 99 8.9 95 12 86 11.8 77 11.6 74 8.9 62 9 50 9.2 46 14 37 13.8 29 13.6 28 10.2 21 10.8 12.5 11.5 11.5 20 7 21.8 4 23 2.3 21.5 1.5 19z'/></svg>");
+}
+/* white on a white panel: the snow takes an outline */
+:root[data-winter][data-theme='light'] {
+  --wx-corner: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='24'><linearGradient id='g' x2='0' y2='1'><stop offset='.2' stop-color='%23ffffff'/><stop offset='1' stop-color='%23cddae0'/></linearGradient><path fill='url(%23g)' stroke='%23a9bac3' stroke-width='.8' d='M1.5 19C-1 11 3 5 12 4.2 23 1.5 35 3.2 49 2.5 66 .8 82 2.3 98 3.7 111 4.6 126 5.2 138 7.2 128 9 117 8.1 108 8.5 99 8.9 95 12 86 11.8 77 11.6 74 8.9 62 9 50 9.2 46 14 37 13.8 29 13.6 28 10.2 21 10.8 12.5 11.5 11.5 20 7 21.8 4 23 2.3 21.5 1.5 19z'/></svg>");
+}
+
+/* ---- Home and Play: the scene stands behind the shell, on top of the stage ---- */
+:root[data-winter] .wx.menu {
+  position: fixed;
+  z-index: 0;
+}
+/* a phone's Home has no stage, so the scene is its ground and the shell goes clear over it, stacked the
+   way `.ds-app.on-stage` is */
+:root[data-winter] .wx.menu.shell {
+  background: var(--ds-bg);
+}
+:root[data-winter] .wx.menu.shell ~ .ds-app.is-home {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+/* THE LIGHTS ARE IN THE SHELL (`AppShell`'s `decor`), under the bar and the page's own content: from the
+   window's top edge over the column's scrim, and on a phone from the bar. Home only: on Play the panels
+   cut the string into pieces. */
+:root[data-winter] .wx-wire.menu {
+  position: fixed;
+  z-index: -1;
+  transform: translateY(var(--ds-bar-h));
+}
+:root[data-winter] .stage-home > .wx-wire.menu {
+  z-index: 0;
+  transform: none;
+}
+/* a popup or a dialog over them: its scrim blurs what is behind it, and a blur over moving snow is redone
+   every frame */
+:root[data-winter]:has(.overlay, .ds-modal-backdrop) :is(.wx i, .wx-wire b) {
+  animation-play-state: paused;
+}
+
+/* ---- every other shell page: a small string under the bar. It is the page's own background, so it is
+   behind the text, takes no space and scrolls away with the page. Its last peg is `--wx-end` from the right
+   edge, clear of the friends panel, and the first layer covers the tiles after that peg. Not on a phone's
+   menu pages: they have no bar, and the string showed in pieces between their cards ---- */
+:root[data-winter] .ds-app:not(.on-stage, .is-home, .ph-menu-app) {
+  --wx-end: 0px;
+  --wx-top: var(--ds-bar-h);
+  background-image: linear-gradient(var(--ds-bg), var(--ds-bg)), var(--wx-lights);
+  background-repeat: no-repeat, repeat-x;
+  background-size: var(--wx-end) 34px, auto 34px;
+  background-position: right top var(--wx-top), right var(--wx-end) top var(--wx-top);
+  background-attachment: local;
+}
+@media (min-width: 901px) {
+  :root[data-winter] .ds-app:not(.on-stage, .is-home):has(> .ds-body .ds-friends) {
+    --wx-end: 268px;
+  }
+  :root[data-winter] .ds-app:not(.on-stage, .is-home):has(> .ds-body .ds-friends.collapsed) {
+    --wx-end: calc(64px + 2 * var(--ds-s-4));
+  }
+}
+@media (max-width: 900px) {
+  /* here the friends panel is a strip across the page, the first thing under the bar */
+  :root[data-winter] .ds-app:not(.on-stage, .is-home):has(> .ds-body .ds-friends) {
+    --wx-top: calc(var(--ds-bar-h) + 53px);
+  }
+}
+
+/* ---- settled snow, on Home's Play button, Play's two panels and the download card ---- */
+:root[data-winter] :is(.ds-home .ds-menu-btn:first-child, .ds-setup-picker, .ds-play-modes, .ds-dl-hero) {
+  position: relative;
+}
+:root[data-winter] :is(.ds-home .ds-menu-btn:first-child, .ds-setup-picker, .ds-play-modes, .ds-dl-hero)::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: -6px;
+  left: -3px;
+  width: 140px;
+  height: 24px;
+  background: var(--wx-corner) no-repeat;
+  pointer-events: none;
+}
+:root[data-winter] .ds-home .ds-menu-btn:first-child::before {
+  top: -9px;
+  left: 13%;
+  width: 160px;
+  height: 14px;
+  background-image: var(--wx-cap);
+}
+/* the snow sits outside the panel's box: neither panel needs its clip (what scrolls in them clips itself),
+   and the column that scrolls the modes gets 8px of room above them. `min-height` is what the clip implied */
+:root[data-winter] :is(.ds-setup-picker, .ds-play-modes) {
+  overflow: visible;
+  min-height: 0;
+}
+:root[data-winter] .ds-setup > .ds-setup-side > .ds-play-modes::before {
+  left: auto;
+  /* flush, not past the edge: the column scrolls, so anything outside it grows a scroll bar */
+  right: 0;
+  transform: scaleX(-1);
+}
+@media (min-width: 721px) {
+  :root[data-winter] .ds-setup-side {
+    margin-top: calc(-1 * var(--ds-s-2));
+    padding-top: var(--ds-s-2);
+  }
+}
+
+/* ---- the first-visit card (`WinterCard`): over Home's foot, clear of the footer and its sponsor mark ---- */
+:root[data-winter] .wx-card {
+  position: fixed;
+  left: 50%;
+  bottom: max(var(--ds-s-4), env(safe-area-inset-bottom));
+  z-index: 90;
+  width: min(360px, calc(100vw - var(--ds-s-5)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-6) var(--ds-s-4) var(--ds-s-4);
+  border: 1px solid var(--ds-hud-line);
+  border-radius: var(--ds-round-md);
+  background: var(--wx-lights) 50% 0 / auto 44px repeat-x var(--ds-panel);
+  color: var(--ds-ink);
+  box-shadow: var(--ds-block-sm);
+  transform: translateX(-50%);
+  animation: ds-screen-in var(--ds-dur-screen) var(--ds-ease);
+}
+:root[data-winter] .wx-card p {
+  margin: 0;
+  font-size: var(--ds-t-md);
+  line-height: var(--ds-lh-prose);
+  color: var(--ds-mut);
+}
+:root[data-winter] .wx-card h2 {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+  letter-spacing: var(--ds-track-tight);
+}
+:root[data-winter] .wx-card-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-2);
+}
+@media (min-width: 721px) {
+  /* in the free area right of Home's column, above the footer */
+  :root[data-winter] .stage-home .wx-card {
+    left: calc((100vw + var(--home-inset) + 444px) / 2);
+    bottom: calc(var(--ds-s-7) + var(--ds-s-5));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-winter] .wx-card {
+    animation: none;
+  }
+}

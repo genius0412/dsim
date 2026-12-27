@@ -10,7 +10,7 @@ type AutoHud = Pick<HudSnapshot, 'auto' | 'phase'>;
 
 /**
  * The line on the second HUD card: the step running (or STUCK on it), a shot the auto gave up on or
- * fired out of range, AUTO DONE, or AUTO OFF when it cannot run. STUCK wins over the shot: the robot is held now, and
+ * fired out of range, AUTO DONE (AUTO DONE · YOU DRIVE once the driver has the robot back), or AUTO OFF when it cannot run. STUCK wins over the shot: the robot is held now, and
  * the shot is a step already behind it (`AutoSeatStatus.cantShoot` stays up for 3 s of match time).
  */
 export function autoHudLine({ auto, phase }: AutoHud): string | null {
@@ -25,7 +25,7 @@ export function autoHudLine({ auto, phase }: AutoHud): string | null {
   }
   if (auto.state === 'running') return `AUTO · ${(auto.stepId ?? auto.name).toUpperCase()}`;
   const early = phase === 'pre' || phase === 'auto' || phase === 'freeplay';
-  if (auto.state === 'done' && (phase === 'auto' || phase === 'freeplay')) return 'AUTO DONE';
+  if (auto.state === 'done' && (phase === 'auto' || phase === 'freeplay')) return auto.handover ? 'AUTO DONE · YOU DRIVE' : 'AUTO DONE';
   if (auto.state === 'error' && early) return 'AUTO OFF';
   return null;
 }
@@ -63,24 +63,33 @@ function skippedClause({
 }
 
 /**
- * The pre-match panel's line: which auto AUTO plays, why it will not, or what Zenith flags in it,
- * and what in the file will not run. `tone` picks the `.ds-hint` modifier.
+ * The pre-match card's AUTO row: the routine's name, or `Manual` when none plays (no routine
+ * seated, or one the seat refused, which the note under the row explains).
  */
-export function autoPreNotice({ auto }: Pick<HudSnapshot, 'auto'>): { tone: 'ok' | 'warn' | 'err'; text: string } | null {
+export function autoPreValue({ auto }: Pick<HudSnapshot, 'auto'>): string {
+  return !auto ? 'Manual' : auto.state === 'error' ? 'Off' : auto.name;
+}
+
+/**
+ * The note under the pre-match card's AUTO row, or null when the routine is clean: why it will not
+ * play, or what Zenith flags in it and what in the file will not run. `tone` picks the `.ds-hint`
+ * modifier. The name is the row's, so none of these repeat it.
+ */
+export function autoPreNotice({ auto }: Pick<HudSnapshot, 'auto'>): { tone: 'warn' | 'err'; text: string } | null {
   if (!auto) return null;
   if (auto.state === 'error') {
-    return { tone: 'err', text: `Auto off: ${auto.error ?? 'the auto could not be loaded.'} You drive in AUTO.` };
+    return { tone: 'err', text: (auto.error ?? 'Couldn’t load').replace(/\.$/, '') };
   }
   const skipped = skippedClause(auto);
   const n = auto.problems.length;
   if (n > 0) {
     return {
       tone: 'warn',
-      text: `${auto.name} plays in AUTO, but Zenith flags ${n === 1 ? 'a problem' : `${n} problems`}. ${auto.problems[0]}${skipped ? ` ${skipped}` : ''}`,
+      text: `Zenith flags ${n === 1 ? 'a problem' : `${n} problems`}. ${auto.problems[0]}${skipped ? ` ${skipped}` : ''}`,
     };
   }
-  if (skipped) return { tone: 'warn', text: `${auto.name} plays in AUTO. ${skipped}` };
-  return { tone: 'ok', text: `${auto.name} plays in AUTO.` };
+  if (skipped) return { tone: 'warn', text: skipped };
+  return null;
 }
 
 /** "1 step", "3 steps" */

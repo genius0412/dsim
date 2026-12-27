@@ -2,7 +2,7 @@
  * App branding + the SEASON registry.
  *
  * The product is **DSIM** — a 2D/3D FTC driver-practice simulator. Each FTC-style
- * game is a "season"; three are playable today (DECODE, Chain Reaction, BIOBUZZ).
+ * game is a "season"; three are playable today (BIOBUZZ, DECODE, Chain Reaction).
  * `src/sim/` is the SHARED deterministic core used by every season — DECODE's own
  * geometry/scoring rules also live there, predating the game seam, and were never
  * relocated. A season's own rules live in `src/games/<id>/`. This module is the
@@ -74,7 +74,23 @@ export interface Season {
   channels?: readonly ReleaseChannel[];
 }
 
+/**
+ * THE ORDER IS THE ORDER EVERY PICKER LISTS THEM IN (owner, 2026-12-25: "Make BIOBUZZ the default.
+ * Chain Reaction last."). It is not the fallback: an absent or unknown game still reads as DECODE
+ * (`GAME_IDS`, `seasonFor`), because that is what the old worlds, replays and rows were.
+ */
 export const SEASONS: readonly Season[] = [
+  {
+    // PUBLIC since 2026-09-13 (the promotion to production). It was alpha-only while it was
+    // built before kickoff; `channels` is still the switch if a future season needs the same.
+    key: 'biobuzz',
+    name: 'BIOBUZZ',
+    presenter: 'RTX',
+    program: 'FIRST Tech Challenge',
+    years: '2026–27',
+    blurb: 'Tip the hive, fill the flowers and park, with a turret, a double turret or a dumper.',
+    playable: true,
+  },
   {
     key: 'decode',
     name: 'DECODE',
@@ -91,17 +107,6 @@ export const SEASONS: readonly Season[] = [
     program: 'Unofficial FTC · CAD Competition',
     years: '2026',
     blurb: 'Shoot particles through the accelerator, hook catalysts for a multiplier, then ascend the ring stand or park in the Lab.',
-    playable: true,
-  },
-  {
-    // PUBLIC since 2026-09-13 (the promotion to production). It was alpha-only while it was
-    // built before kickoff; `channels` is still the switch if a future season needs the same.
-    key: 'biobuzz',
-    name: 'BIOBUZZ',
-    presenter: 'RTX',
-    program: 'FIRST Tech Challenge',
-    years: '2026–27',
-    blurb: 'Tip the hive, fill the flowers and park, with a turret, a double turret or a dumper.',
     playable: true,
   },
 ] as const;
@@ -153,13 +158,17 @@ export function fullNameOf(s: Season): string {
   return s.presenter ? `${s.name} presented by ${s.presenter}` : s.name;
 }
 
-/** the season the sim is currently built for (the first playable game) */
+/** the season a new player starts on: the first playable one */
 export const CURRENT_SEASON: Season =
   SEASONS.find((s) => s.playable) ?? SEASONS[0];
 
-/** the season record for a game id (defaults to the first entry, DECODE). */
+/** every registered game id in display order. `GAME_IDS` is the registry order (DECODE first, the
+ *  fallback); a list a player READS uses this one. */
+export const SEASON_ORDER: readonly GameId[] = SEASONS.map((s) => s.key);
+
+/** the season record for a game id. An unregistered id reads as DECODE, like every other resolver. */
 export function seasonFor(game: GameId): Season {
-  return SEASONS.find((s) => s.key === game) ?? SEASONS[0];
+  return SEASONS.find((s) => s.key === game) ?? SEASONS.find((s) => s.key === 'decode') ?? SEASONS[0];
 }
 
 /**

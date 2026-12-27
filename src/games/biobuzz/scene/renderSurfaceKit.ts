@@ -319,6 +319,8 @@ export interface SurfacePatch {
   /** apply the probe's EXPOSURE (`bbProbeGainUp`/`Down`). False only for a surface whose
    * reflection strength is itself a tuned legibility figure — see `TwinRecipe.probeExposure`. */
   exposure: boolean;
+  /** mute the reflection's colour (`Finish.satin`) */
+  satin: boolean;
 }
 
 /**
@@ -383,8 +385,14 @@ const PATCHED_ENVMAP: string | null = (() => {
       '#endif',
     ].join('\n'),
   );
+  // a SATIN metal (`Finish.satin`) keeps 15 % of the room's colour, in both halves of its light: it
+  // is judged as "silver", and the room's warmth on it was read as bronze. Every other twin's
+  // irradiance is three's own line.
+  const mute = '#ifdef BB_SATIN\n\t\t\tenvMapColor.rgb = mix( vec3( dot( envMapColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), envMapColor.rgb, 0.15 );\n#endif\n\t\t\t';
+  const irr = 'return PI * envMapColor.rgb * envMapIntensity;';
+  body = body.replace(ret, mute + ret);
   body = body.replace(ret, 'return envMapColor.rgb * envMapIntensity * bbSpecIbl;');
-  return src.slice(0, start) + body + src.slice(end);
+  return src.slice(0, start).replace(irr, mute + irr) + body + src.slice(end);
 })();
 
 let warnedPatch = false;
@@ -541,13 +549,14 @@ export function installSurfacePatch(twin: THREE.MeshPhysicalMaterial, base: THRE
       }
     : null;
   const raw = probe && !patch.exposure;
-  const shape = `bbs1|${d ? `d${d.space === 'world' ? 'w' : 'o'}${d.axis}` : 'n'}|${probe ? (raw ? 'pr' : 'p') : 'n'}`;
+  const shape = `bbs1|${d ? `d${d.space === 'world' ? 'w' : 'o'}${d.axis}` : 'n'}|${probe ? (raw ? 'pr' : 'p') : 'n'}${patch.satin ? '|s' : ''}`;
   twin.customProgramCacheKey = (): string => `${baseKey}|${shape}`;
   twin.onBeforeCompile = (shader, renderer): void => {
     baseHook?.call(base, shader, renderer);
     const defs: string[] = [];
     if (probe) defs.push('#define BB_PROBE');
     if (raw) defs.push('#define BB_PROBE_RAW');
+    if (patch.satin) defs.push('#define BB_SATIN');
     if (detailUniforms && d) {
       const [xa, xb, ya, yb, za, zb] = PLANE_AXES[d.axis];
       defs.push(
@@ -661,7 +670,7 @@ export function makeTwin(base: THREE.Material, recipe: TwinRecipe): THREE.MeshPh
   const f = recipe.finish;
   if (f.color !== undefined && !recipe.keepColor) twin.color.setHex(f.color);
   twin.roughness = f.roughness;
-  twin.metalness = f.metalness;
+  twin.metalness = f.metalness * (1 - (f.satin ?? 0));
   twin.ior = f.ior ?? 1.5;
   twin.clearcoat = f.clearcoat ?? 0;
   twin.clearcoatRoughness = f.clearcoatRoughness ?? 0;
@@ -677,6 +686,7 @@ export function makeTwin(base: THREE.Material, recipe: TwinRecipe): THREE.MeshPh
     detail: f.detail ? { ...f.detail, space: recipe.space ?? 'object', axis: recipe.axis ?? 0 } : null,
     probe: recipe.probe !== false,
     exposure: recipe.probeExposure !== false && f.metalness === 1,
+    satin: !!f.satin,
   });
   // see the header: only the kit frees a twin
   twin.dispose = (): void => {};

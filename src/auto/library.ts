@@ -11,7 +11,7 @@
  */
 import type { GameId } from '../games/types';
 import { ZENITH_AUTOS_KEY } from '../storageKeys';
-import { coerceZenithAuto, ZENITH_AUTO_MAX_BYTES } from './coerce';
+import { coerceZenithAuto, zenithAutoWireBytes, ZENITH_AUTO_MAX_BYTES, ZENITH_AUTO_WIRE_MAX_BYTES } from './coerce';
 import type { ZenithAutoSetup } from './types';
 
 /** one auto in the library */
@@ -40,7 +40,7 @@ export interface GameAutoLibrary {
 export const AUTO_LIBRARY_MAX = 12;
 
 /** Why Import and New in Zenith are off: the panel's words for the refusal Zenith's Save gets. */
-export const LIBRARY_FULL = `The library is full (${AUTO_LIBRARY_MAX}). Delete an auto to add another.`;
+export const LIBRARY_FULL = `Library full (${AUTO_LIBRARY_MAX}). Delete an auto to add another.`;
 
 const EMPTY: GameAutoLibrary = { entries: [], activeId: null, enabled: false };
 
@@ -111,15 +111,59 @@ export function activeZenithAuto(game: GameId): (ZenithAutoSetup & { name: strin
   return e ? { name: e.name, auto: e.auto, ...(e.waypoints ? { waypoints: e.waypoints } : {}) } : null;
 }
 
+/** The auto in `game`'s library with this id, as a setup (what a room is sent), or null. */
+export function zenithAutoById(game: GameId, id: string): (ZenithAutoSetup & { name: string }) | null {
+  const e = loadAutoLibrary(game).entries.find((x) => x.id === id);
+  return e ? { name: e.name, auto: e.auto, ...(e.waypoints ? { waypoints: e.waypoints } : {}) } : null;
+}
+
+/** The id of the auto AUTO plays in Solo (switched on), or null: a room's first pick. */
+export function activeZenithAutoId(game: GameId): string | null {
+  const lib = loadAutoLibrary(game);
+  return lib.enabled ? lib.activeId : null;
+}
+
 /**
  * The sentence refusing an auto file too big to keep, or null. `saveAutoLibrary` coerces every
  * entry through `coerceZenithAuto`, which DROPS one over the byte cap without a word, so a caller
  * that stores an auto (Zenith's Save, an import) asks this first and says so instead: otherwise
  * the save reports success, the auto is not in the library, and AUTO plays nothing.
  */
-export function autoTooLarge(text: string): string | null {
-  if (text.length <= ZENITH_AUTO_MAX_BYTES) return null;
-  return `This auto is ${Math.ceil(text.length / 1024)} KB and DSIM keeps autos up to ${ZENITH_AUTO_MAX_BYTES / 1024} KB. Split it into shorter routines.`;
+export function autoTooLarge(text: string, waypoints?: string): string | null {
+  // the SAME tests `coerceZenithAuto` applies, so the library can never accept a file the wire drops:
+  // the character cap, then the JSON-encoded UTF-8 size of the frame's contents (`zenithAutoWireBytes`)
+  const wire = zenithAutoWireBytes(text, waypoints);
+  if (text.length <= ZENITH_AUTO_MAX_BYTES && wire <= ZENITH_AUTO_WIRE_MAX_BYTES) return null;
+  const kb = Math.ceil(wire / 1024);
+  const limit = Math.floor(ZENITH_AUTO_WIRE_MAX_BYTES / 1024);
+  return `Too large: ${kb} KB. The limit is ${limit} KB.`;
+}
+
+/**
+ * WHAT A PLAYER IS TOLD WHEN A PEDRO PATHING FILE LANDS IN THE AUTO IMPORT. DSIM plays Zenith's
+ * `*.auto.json` and converts nothing: Zenith reads a Pedro Pathing Visualizer project (`.pp`), so
+ * the file is imported there and saved back to DSIM. Read BEFORE the schema runs, so the player
+ * gets the way forward instead of "An auto file needs an integer formatVersion."
+ */
+export const PEDRO_FILE_SENTENCE =
+  'Pedro Pathing file. Import it in Zenith: New in Zenith, Ctrl K, “Import from another planner”.';
+
+/**
+ * Is this a Pedro Pathing Visualizer project? Its `startPoint` object and `lines` list, with none
+ * of an auto file's own `steps` or `formatVersion`; or a file named `*.pp`, whatever is in it.
+ */
+export function isPedroFile(fileName: string, text: string): boolean {
+  if (/\.pp$/i.test(fileName)) return true;
+  try {
+    const j: unknown = JSON.parse(text);
+    if (typeof j !== 'object' || j === null || Array.isArray(j)) return false;
+    const o = j as Record<string, unknown>;
+    return (
+      typeof o.startPoint === 'object' && o.startPoint !== null && Array.isArray(o.lines) && !('steps' in o) && !('formatVersion' in o)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** A fresh entry id: time plus a counter, unique within one device's library. */

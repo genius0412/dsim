@@ -1,19 +1,19 @@
 /**
- * ROBOT IMPORT â€” real drivetrain hardware â†’ the sim's numbers. DOM-free, main-chunk safe.
+ * ROBOT IMPORT — real drivetrain hardware → the sim's numbers. DOM-free, main-chunk safe.
  *
  * The sim models a drivetrain as a WHEEL RPM AT A 104 MM WHEEL (`SPEED_PER_RPM`, `src/config.ts`),
  * so a real build maps onto it by surface speed:
  *
- *   equivalent rpm = motor free rpm Ã· external ratio Ã— (wheel mm Ã· 104)
+ *   equivalent rpm = motor free rpm ÷ external ratio × (wheel mm ÷ 104)
  *
- * which keeps both the top speed (âˆ rpm Ã— diameter) and the torque at the tread (âˆ 1 Ã· that)
+ * which keeps both the top speed (∝ rpm × diameter) and the torque at the tread (∝ 1 ÷ that)
  * right. Everything the UI shows beside it comes from `driveParams` / `pushForce` of the spec
  * that will actually be driven, clamped exactly as `coerceSpec` clamps it, so what is displayed
  * is what is driven.
  *
  * CATALOGUE SOURCES (read 2026-10-01, manufacturer pages):
  *  - goBILDA 5203/5204 Yellow Jacket: https://www.gobilda.com/yellow-jacket-planetary-gear-motors
- *    (per-ratio pages, e.g. â€¦-19-2-1-ratio-â€¦-312-rpm-3-3-5v-encoder/). Exact ratios are goBILDA's
+ *    (per-ratio pages, e.g. …-19-2-1-ratio-…-312-rpm-3-3-5v-encoder/). Exact ratios are goBILDA's
  *    own formulas, a = 1 + 46/17, b = 1 + 46/11. The 5204 lists the same ratios and speeds.
  *  - REV HD Hex (REV-41-1291), 6000 rpm: https://www.revrobotics.com/rev-41-1291/
  *  - UltraPlanetary actual ratios 84:29, 76:21, 68:13:
@@ -32,7 +32,7 @@ import type { DriveSetup, ImportCheck, MotorChoice, WheelChoice } from './types'
 
 /** the sim's reference wheel (`C.WHEEL_DIAMETER_MM`) */
 export const SIM_WHEEL_MM = C.WHEEL_DIAMETER_MM;
-/** gravity in in/sÂ², to turn `pushForce` (lbÂ·in/sÂ²) into pounds-force */
+/** gravity in in/s², to turn `pushForce` (lb·in/s²) into pounds-force */
 const G_IN_S2 = 386.0886;
 
 // ---- motors ------------------------------------------------------------------------------
@@ -56,7 +56,7 @@ export const GOBILDA_RATIOS: Readonly<Record<string, { ratio: number; freeRpm: n
 };
 
 export const REV_HD_HEX_FREE_RPM = 6000;
-/** UltraPlanetary cartridges: nominal â†’ ACTUAL ratio (84:29, 76:21, 68:13) */
+/** UltraPlanetary cartridges: nominal → ACTUAL ratio (84:29, 76:21, 68:13) */
 export const ULTRAPLANETARY: Readonly<Record<3 | 4 | 5, number>> = { 3: 84 / 29, 4: 76 / 21, 5: 68 / 13 };
 /** REV documents gear charts for up to three stages */
 export const ULTRAPLANETARY_MAX_STAGES = 3;
@@ -86,13 +86,13 @@ export function motorFreeRpm(m: MotorChoice): number {
   }
 }
 
-/** a short label for a motor choice, e.g. "goBILDA 19.2:1" or "REV HD Hex 4:1 Ã— 5:1" */
+/** a short label for a motor choice, e.g. "goBILDA 19.2:1" or "REV HD Hex 4:1 × 5:1" */
 export function motorLabel(m: MotorChoice): string {
   switch (m.kind) {
     case 'gobilda':
       return `goBILDA Yellow Jacket ${m.ratio}:1`;
     case 'revHdHex':
-      return m.cartridges.length ? `REV HD Hex ${m.cartridges.map((c) => `${c}:1`).join(' Ã— ')}` : 'REV HD Hex (no gearbox)';
+      return m.cartridges.length ? `REV HD Hex ${m.cartridges.map((c) => `${c}:1`).join(' × ')}` : 'REV HD Hex (no gearbox)';
     case 'revCoreHex':
       return 'REV Core Hex';
     case 'neverest':
@@ -146,7 +146,7 @@ export const wheelFromInches = (inches: number): WheelChoice => ({ kind: 'custom
 /**
  * THE MAPPING. The sim's `driveRpm` is a wheel rpm at a 104 mm wheel, so a real wheel turning at
  * `freeRpm / externalRatio` with diameter `wheelMm` has the same surface speed as a 104 mm wheel
- * at that Ã— `wheelMm / 104`. goBILDA 19.2:1, direct, 104 mm â†’ 312.
+ * at that × `wheelMm / 104`. goBILDA 19.2:1, direct, 104 mm → 312.
  */
 export function equivalentDriveRpm(motorRpm: number, externalRatio: number, wheelMm: number): number {
   if (!(motorRpm > 0) || !(externalRatio > 0) || !(wheelMm > 0)) return 0;
@@ -212,26 +212,26 @@ export function driveReadout(
     checks.push({
       code: 'rpm-low',
       level: 'warn',
-      message: `This gearing works out to ${Math.round(wantRpm)} rpm at a 104 mm wheel; the simâ€™s slowest ${dt} is ${rpmRange.min}, so it drives at ${rpmRange.min}.`,
+      message: `This gearing works out to ${Math.round(wantRpm)} rpm at a 104 mm wheel; the sim’s slowest ${dt} is ${rpmRange.min}, so it drives at ${rpmRange.min}.`,
     });
   } else if (wantRpm > rpmRange.max) {
     checks.push({
       code: 'rpm-high',
       level: 'warn',
-      message: `This gearing works out to ${Math.round(wantRpm)} rpm at a 104 mm wheel; the simâ€™s fastest ${dt} is ${rpmRange.max}, so it drives at ${rpmRange.max}.`,
+      message: `This gearing works out to ${Math.round(wantRpm)} rpm at a 104 mm wheel; the sim’s fastest ${dt} is ${rpmRange.max}, so it drives at ${rpmRange.max}.`,
     });
   }
   if (wantMass < massRange.min) {
     checks.push({
       code: 'mass-low',
       level: 'warn',
-      message: `${r1(wantMass)} lb is under the simâ€™s ${massRange.min} lb floor for this build, so it drives as ${massRange.min} lb.`,
+      message: `${r1(wantMass)} lb is under the sim’s ${massRange.min} lb floor for this build, so it drives as ${massRange.min} lb.`,
     });
   } else if (wantMass > massRange.max) {
     checks.push({
       code: 'mass-high',
       level: 'warn',
-      message: `${r1(wantMass)} lb is over the simâ€™s ${massRange.max} lb limit for this build, so it drives as ${massRange.max} lb.`,
+      message: `${r1(wantMass)} lb is over the sim’s ${massRange.max} lb limit for this build, so it drives as ${massRange.max} lb.`,
     });
   }
   let tankRpm: number | undefined;
@@ -243,7 +243,7 @@ export function driveReadout(
       checks.push({
         code: 'tank-rpm-clamped',
         level: 'warn',
-        message: `The traction set works out to ${Math.round(tankEquivalentRpm)} rpm; the sim drives it at ${Math.round(tankRpm)} (range ${L.min}â€“${L.max}).`,
+        message: `The traction set works out to ${Math.round(tankEquivalentRpm)} rpm; the sim drives it at ${Math.round(tankRpm)} (range ${L.min}–${L.max}).`,
       });
     }
   }
@@ -273,7 +273,7 @@ export function driveReadout(
 }
 
 /**
- * The parametric half of an imported spec (plan Â§3.1): drivetrain, the clamped equivalent rpm,
+ * The parametric half of an imported spec (plan §3.1): drivetrain, the clamped equivalent rpm,
  * the clamped weight, and `length`/`width` from the hull's bounding box (clamped to the cube) so
  * a reader that knows nothing about imports still sees a legal rectangle. The caller adds
  * `imported` and the game's mechanism fields; `coerceSpec` has the last word on both.

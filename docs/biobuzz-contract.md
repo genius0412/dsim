@@ -152,7 +152,7 @@ export function capturePollen(world: World, r: RobotState, ball: Artifact): bool
  * placement use it). */
 export function takeHeld(world: World, r: RobotState, color: Artifact['color']): Artifact | null;
 /** launch ONE element with a world-frame velocity (+z), born at `origin` (default: chassis
- * centre) at height BB_LAUNCH_Z0. `color` names which to release (default: the hopper's LIFO
+ * centre) at its `bbMuzzleZ`. `color` names which to release (default: the hopper's LIFO
  * top), via `takeHeld`. `target` is unused — the caller has already solved the arc. */
 export function releasePollen(
   world: World, r: RobotState, v: Vec3, target?: ScoreTarget, origin?: Vec2, color?: Artifact['color'],
@@ -180,7 +180,7 @@ export function bbMouths(spec: RobotSpec): LocalRect[];          // capture area
 export function bbFootprint(spec: RobotSpec): { front: number; rear: number; half: number };
 export function bbAimHeading(r: RobotState, target: ScoreTarget): number | null; // dumper aim; null for a turret
 export function bbLaunch(world: World, r: RobotState, cmd: RobotCommand, enabled: boolean, shot?: BbShot): void;
-export function bbRobotSolids(r: RobotState, held: readonly Artifact[], radius?: number): RobotSolids;
+export function bbRobotSolids(r: RobotState, held: readonly Artifact[], radius?: number, world?: { simPatch?: number }): RobotSolids;
 // the ROLLER: what the intake pulls and what it has drawn to the throat this tick. PURE — the
 // caller applies both halves. `play.ts` (2D) and `sim3d/elements3d.ts` (3D) are its only readers,
 // which is what keeps one intake model across two physics backends.
@@ -191,7 +191,7 @@ export function bbTurretSolution(r: RobotState, target: ScoreTarget, which?: 0 |
   { yaw: number; pitch: number; speed: number; reachable: boolean } | null;
 export function bbSlewTurret(r: RobotState, wantYaw: number | null, wantPitch: number | null, dt: number, which?: 0 | 1): void;
 export function bbDumpSolution(r: RobotState, target: ScoreTarget, n: number): BbThrow[] | null;
-export function bbMuzzleZ(spec: RobotSpec): number;              // === BB_LAUNCH_Z0, the release height
+export function bbMuzzleZ(spec: RobotSpec, pitch?: number, which?: 0 | 1): number; // the release height, up on the upper body
 // Box Tube placement (stage 5c reads these; the sprite + preview draw the marker at the point)
 export function bbPlacePointLocal(spec: RobotSpec): Vec2 | null; // null without a Box Tube
 export function bbPlacePoint(r: RobotState): Vec2 | null;
@@ -211,9 +211,9 @@ by **stage 5c of `updateBiobuzz`**, edge-triggered through a namespaced latch in
 
 `bbRobotSolids` is what a ground POLLEN actually collides with, wired to the sim module through
 the `GameSimModule.artifactSolids` slot and read by `play.ts` stage 4. It is GEOMETRY, not
-physics: the chassis box, the sweeper's side plates on the mounted edge(s) (derived from
-`bbMouths`, so the drawn mouth and the solid cannot drift), and the held POLLEN as circles at
-the pollen radius. Without it the game ran on the shared `robotSolids`, which is DECODE's front
+physics: the chassis box and the held POLLEN as circles at the pollen radius. A mouth has no solid
+ends. (`world` is for a replay recorded before `SIM_PATCH` 16, which had a side plate at each end of
+the mounted edge(s).) Without it the game ran on the shared `robotSolids`, which is DECODE's front
 funnel — wedges a BIOBUZZ robot does not have, on an edge its roller is not on. The prohibition
 in §1 is unaffected: no ground-pollen physics CONSTANT lives here, and the solve is still the
 shared one.

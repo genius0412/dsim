@@ -27,11 +27,15 @@ import { useServerNotice } from '../net/notice';
 import { ConsoleHead } from './ConsoleHead';
 import { RankedStanding } from './RankedStanding';
 import { useEscape } from './useEscape';
+import { useIsPhone } from './device';
+import { inDiscordActivity } from '../net/discordActivity';
+import { setShellState } from './shellState';
 import { VerifyEmailInline } from './VerifyCodeForm';
 import { OptRow, ToggleRow } from './OptRow';
 import { formatLabel, type PendingChallenge } from './challenge';
 import { clearStagedMatch, loadStagedMatch, saveStagedMatch } from '../net/stagedMatch';
 import { standardRobotFor } from '../settings';
+import { isRobotRefusal } from '../net/unranked';
 import { authClient, authEnabled } from '../lib/authClient';
 
 /**
@@ -82,6 +86,9 @@ const READY_WINDOW_NOTE = (
     leaving.
   </>
 );
+
+/** the same, in a phone's panel (owner, approved 2026-12-25) */
+const READY_WINDOW_SHORT = 'Load in and ready up in time, or the match is cancelled and your standing drops.';
 
 /** how long a cancelled room's socket stays open to hear its `dodgeVerdict` (`LobbyClient.retire`) */
 const VERDICT_WAIT_MS = 10_000;
@@ -158,6 +165,8 @@ export function Matchmaking({
   const notice = useServerNotice();
   const restartPending =
     !!notice && notice.kind === 'restart' && (notice.until === undefined || notice.until > Date.now());
+  /** a phone draws this as a panel on Play, in place of the modes (App, `rankedPanel`) */
+  const phone = useIsPhone() && !inDiscordActivity();
   const [searching, setSearching] = useState(false);
   const [queue, setQueue] = useState({ size: 0, need: 2 });
   /** manual EXPAND SEARCH presses this search — shown so the button visibly does
@@ -249,6 +258,8 @@ export function Matchmaking({
   const foundRef = useRef(false);
   const assignedRoomRef = useRef<string | null>(null);
   const strategyRef = useRef<ParkedStrategy | null>(null);
+  /** the last robot the room turned down (`roomError`); a new object each time, so each one shows */
+  const [robotRefused, setRobotRefused] = useState<{ msg: string } | null>(null);
   /** `lobbyRef` holds the MATCH ROOM's socket (our seat), not the matchmaker's */
   const joinedRef = useRef(false);
   /** the CURRENT player info, for the sockets that outlive this render. A parked socket joins
@@ -263,6 +274,14 @@ export function Matchmaking({
   // are running and leaving only parks the seat for the takeover to drag straight back, and
   // once MatchStrategy owns the screen its ← Leave forfeits. A stray Esc must not do either.
   useEscape(onCancel, !strategy && !found);
+  // a phone held upright shows the turn screen over this: it says a match was found, and counts it down
+  const until = strategy ? strategy.deadline : found ? 0 : null;
+  // the turn screen names the side and the partner, since the ready-up window is hidden behind it
+  const mine = strategy?.players.find((p) => p.clientId === strategy.myClientId);
+  const partner = mine && strategy?.players.find((p) => p !== mine && !p.hidden && p.alliance === mine.alliance);
+  const foundWith = mine ? `You’re on ${mine.alliance}${partner ? ` with ${partner.name}` : ''}.` : null;
+  useEffect(() => setShellState({ found: until, foundWith }), [until, foundWith]);
+  useEffect(() => () => setShellState({ found: null, foundWith: null }), []);
 
   /** the parked shape, built from what is true RIGHT NOW. Everything about a match already
    *  found travels with it — see `foundRef` for what the alternative cost. */
@@ -345,7 +364,9 @@ export function Matchmaking({
           found: true,
         });
       });
-      lobby.on('error', (msg) => updateQueue({ error: msg }));
+      lobby.on('error', (msg, code) => {
+        if (!onlyMyRobot(msg, code)) updateQueue({ error: msg });
+      });
       lobby.on('closed', () => updateQueue({ error: 'Lost connection to the game server.' }));
       parkQueue(parkedState(lobby, false));
       return;
@@ -477,7 +498,7 @@ export function Matchmaking({
       });
       lobby.on('dodgeVerdict', (yours, others) => setDodge({ yours, others }));
       lobby.on('standingLock', (until, score) => { setLock({ until, score }); setSearching(false); });
-      lobby.on('error', (msg) => strategyCancelled(msg));
+      lobby.on('error', roomError);
       lobby.on('closed', () => {
         if (!startedRef.current && !assigningRef.current)
           setError('Lost connection to the game server.');
@@ -639,6 +660,7 @@ export function Matchmaking({
       // is a match the player cannot ready up for and is then billed for missing.
       foundRef.current = true;
       setFound(true);
+      setRobotRefused(null);
       strategyRef.current = {
         deadline, yourRobotId, mode: m, intros, players: lobby.players, myClientId: lobby.clientId,
       };
@@ -672,7 +694,7 @@ export function Matchmaking({
       });
       lobby.on('dodgeVerdict', (yours, others) => setDodge({ yours, others }));
       lobby.on('standingLock', (until, score) => { setLock({ until, score }); setSearching(false); });
-      lobby.on('error', (msg) => strategyCancelled(msg));
+      lobby.on('error', roomError);
       lobby.on('closed', () => {
         if (!startedRef.current) strategyCancelled('Lost connection to the match server.');
       });
@@ -700,14 +722,16 @@ export function Matchmaking({
       matchFound();
       updateQueue({ start: m, found: true });
     });
-    // every error a staged room sends ends the match, so the way back and the socket go with it
+    // every error a staged room sends ends the match (but a refused robot: `onlyMyRobot`), so the way back and the socket go with it
     // (`strategyCancelled` is the live twin); the adopting screen shows the error
     const parkedEnd = (msg: string): void => {
       clearStagedMatch();
       lobby.dispose();
       updateQueue({ error: msg });
     };
-    lobby.on('error', parkedEnd);
+    lobby.on('error', (msg, code) => {
+      if (!onlyMyRobot(msg, code)) parkedEnd(msg);
+    });
     lobby.on('closed', () => parkedEnd('Lost connection to the match server.'));
   };
 
@@ -761,6 +785,17 @@ export function Matchmaking({
       return;
     }
     updateQueue({ lobby, assignedRoom: room, joined: true, found: true });
+  };
+
+  /** the room turned down a robot this seat asked for in its open strategy window, and nothing else
+   *  happened: the seat, its robot and the match stand (`isRobotRefusal`) */
+  const onlyMyRobot = (msg: string, code?: string): boolean => !!strategyRef.current && isRobotRefusal(msg, code);
+
+  /** an `error` on a socket this screen is watching: shown in the window when it is only about the robot,
+   *  else the end of the match */
+  const roomError = (msg: string, code?: string): void => {
+    if (onlyMyRobot(msg, code)) setRobotRefused({ msg });
+    else strategyCancelled(msg);
   };
 
   /** a cancel/close arrived (deadline lapsed, opponent left): drop the strategy
@@ -817,7 +852,7 @@ export function Matchmaking({
         <div className="ds-dodge charged">
           {/* STANDING, not rating — and the number is the headline because it is the thing
               that actually changed. A dodge only ever reaches the rating after a warning and
-              two cooldowns have been ignored, and when it does, it is said plainly. */}
+              three cooldowns have been ignored, and when it does, it is said plainly. */}
           <b>
             {st ? `−${st.points} standing · ${st.scoreBefore} → ${st.scoreAfter}` : 'Match cancelled'}
             {st && st.ratingCharge > 0 && ` · −${st.ratingCharge} rating`}
@@ -845,10 +880,10 @@ export function Matchmaking({
     const who = dodge.others.filter((o) => o.kind).length;
     return (
       <div className="ds-dodge clear">
-        <b>Nothing was charged to you</b>
+        <b>Your standing is unchanged</b>
         <span>
           {who > 0
-            ? `${who === 1 ? 'A player' : `${who} players`} didn’t make it to the match. You were ready, so this one is on them.`
+            ? `${who === 1 ? 'A player' : `${who} players`} didn’t make it to the match.`
             : 'The match was cancelled before it started.'}
         </span>
       </div>
@@ -939,7 +974,21 @@ export function Matchmaking({
     }
     const lobby = new LobbyClient(transport);
     lobbyRef.current = lobby;
-    lobby.on('queued', (_m, size, need) => setQueue({ size, need }));
+    // THE SEARCH IS A CORNER NOTIFICATION, NOT A PAGE (owner, 2026-10-12). The server's first ack closes
+    // the popup: leaving while searching PARKS the queue (`teardown`), `QueueBar` pins it in the corner
+    // (the popup shrinks into it), and the keeper's takeover brings this screen back when a match is
+    // found. On the ACK, so a refusal keeps its words here; never once a match is assigned, where
+    // `teardown` would dispose a seat not yet taken. A challenge stays open: it is a wait on a person.
+    // An adopted search does not come through here, so reopening from the bar stays open.
+    let closeOnAck = !challengeRef.current;
+    lobby.on('queued', (_m, size, need) => {
+      setQueue({ size, need });
+      queueRef.current = { size, need }; // `teardown` parks it, and no render comes first
+      if (closeOnAck && !foundRef.current && !assigningRef.current) {
+        closeOnAck = false;
+        onCancel();
+      }
+    });
     // dev / single-region / no-DB: the strategy window + match run on this same socket
     wireStrategy(lobby);
     lobby.on('matchStart', (m: MatchStart) => {
@@ -956,7 +1005,7 @@ export function Matchmaking({
     lobby.on('dodgeVerdict', (yours, others) => setDodge({ yours, others }));
     lobby.on('standingLock', (until, score) => { setLock({ until, score }); setSearching(false); });
     lobby.on('error', (msg, code) => {
-      strategyCancelled(msg);
+      roomError(msg, code);
       if (code === 'email_unverified' || /verify your email/i.test(msg)) setUnverified(true);
     });
     lobby.on('closed', () => {
@@ -992,11 +1041,6 @@ export function Matchmaking({
     // is thrown away at `matchAssigned` and `openAssignedRoom` makes it on the real one; the
     // latch is per `LobbyClient`, so saying it twice on two sockets is correct, not double.
     announcePhysicsReady(lobby, challengeRef.current?.game ?? settings.game);
-    // THE SEARCH IS A CORNER NOTIFICATION, NOT A PAGE (owner, 2026-10-12). Leaving while searching
-    // PARKS the queue (`teardown`), `QueueBar` pins it in the corner, and the keeper's takeover brings
-    // this screen back when a match is found. The search page below stays for the ways back into it
-    // (the bar's View button, a reload-resume). A challenge keeps it: it is a wait on a person.
-    if (!challengeRef.current) onCancel();
   };
 
   /** a ranked match was assigned: drop the matchmaker socket and open a fresh one to
@@ -1049,7 +1093,14 @@ export function Matchmaking({
   /** the console scaffold every full-screen setup surface shares (Lobby, Record
    * Run, MatchStrategy) — back control + brand mark, then a titled panel. */
   const page = (title: string, sub: string, body: JSX.Element, locked = false): JSX.Element => (
-    shell(
+    phone ? shell(
+      <>
+        <h2>{title}</h2>
+        {sub && <p className="ds-hint">{sub}</p>}
+        {body}
+      </>,
+      locked,
+    ) : shell(
       <div className="ds-console-in narrow">
         {/* the sub's line is RESERVED: `sub` is '' on every state except searching, so
             pressing FIND MATCH used to add a line to the header block and push the panel
@@ -1093,6 +1144,7 @@ export function Matchmaking({
         intros={strategy.intros}
         settings={settings}
         onSettingsChange={onSettingsChange}
+        robotRefused={robotRefused}
         onLeave={() => {
           // LEAVING IS LEAVING. Forget the match FIRST: otherwise `teardown` parks the seat
           // (it is a live room socket now) and the takeover drags the player straight back
@@ -1123,7 +1175,7 @@ export function Matchmaking({
       'Match found',
       `${mode.toUpperCase()} · loading into the match`,
       <>
-        <p className="ds-hint">{READY_WINDOW_NOTE}</p>
+        <p className="ds-hint">{phone ? READY_WINDOW_SHORT : READY_WINDOW_NOTE}</p>
         {error && <p className="ds-form-err">⚠ {error}</p>}
         {dodgeNote()}
         {lockNote()}
@@ -1192,10 +1244,10 @@ export function Matchmaking({
   }
 
   return page(
-    'Ranked match',
+    phone ? 'Ranked' : 'Ranked match',
     '',
     <>
-      <RankedStanding myUserId={myUserId} game={settings.game} mode={mode} />
+      <RankedStanding myUserId={myUserId} game={settings.game} mode={mode} phone={phone} />
       {/* OptRow, so the pick carries aria-pressed and not only the `.on` fill */}
       <OptRow<QueueMode>
         cols="two"
@@ -1218,9 +1270,14 @@ export function Matchmaking({
             {/* ALL THREE numbers bold and inked, off `.ds-hint b` — one of three
                 parallel numbers in a sentence styled and the other two not read as
                 formatting that gave up halfway through. */}
-            <b>{depth[mode]}</b> waiting in {mode.toUpperCase()} ·{' '}
-            <b>{depth[mode === '1v1' ? '2v2' : '1v1']}</b> in{' '}
-            {(mode === '1v1' ? '2v2' : '1v1').toUpperCase()} · <b>{presence.online}</b> online
+            <b>{depth[mode]}</b> waiting in {phone ? mode : mode.toUpperCase()} ·{' '}
+            {!phone && (
+              <>
+                <b>{depth[mode === '1v1' ? '2v2' : '1v1']}</b> in{' '}
+                {(mode === '1v1' ? '2v2' : '1v1').toUpperCase()} ·{' '}
+              </>
+            )}
+            <b>{presence.online}</b> online
           </>
         ) : (
           'Checking who’s online…'
@@ -1235,8 +1292,9 @@ export function Matchmaking({
           queue on a server that has not been deployed with the 3D code; saying so here means the
           player reads it while they are deciding rather than after they have pressed the button.
           Null while the capability read is in flight, so neither sentence flickers. */}
-      {rankedPhysicsNote}
-      <p className="ds-hint">{READY_WINDOW_NOTE}</p>
+      {/* a phone's panel has room only for the one that stops you */}
+      {(!phone || ranked3d === false) && rankedPhysicsNote}
+      <p className="ds-hint">{phone ? READY_WINDOW_SHORT : READY_WINDOW_NOTE}</p>
       {/* the server's sentence points at the Profile page; the code form is right here */}
       {error && <p className="ds-form-err">⚠ {unverified ? 'Verify your email to play ranked.' : error}</p>}
       {error && unverified && (
@@ -1248,7 +1306,7 @@ export function Matchmaking({
           }}
         />
       )}
-      {verifiedHere && !error && <p className="ds-hint ok">Email verified. Press FIND MATCH.</p>}
+      {verifiedHere && !error && <p className="ds-hint ok">Email verified. Press {phone ? 'Find match' : 'FIND MATCH'}.</p>}
       {dodgeNote()}
       {lockNote()}
       {restartPending && (
@@ -1256,7 +1314,7 @@ export function Matchmaking({
       )}
       <div className="ds-actions">
         <button className="ds-cta" disabled={restartPending} onClick={() => void find()}>
-          FIND MATCH
+          {phone ? 'Find match' : 'FIND MATCH'}
         </button>
       </div>
     </>,

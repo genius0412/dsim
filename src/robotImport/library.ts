@@ -14,7 +14,7 @@ import { ROBOT_LIBRARY_DB } from '../storageKeys';
 import type { GameId, ImportedRobot } from '../types';
 import type { LibraryEntry, LibraryRobot } from './types';
 import { libraryEntryFor } from './libraryIds';
-import { cleanIdentity, type RobotIdentity } from './identity';
+import { cleanIdentity, ROBOT_NAME_MAX, type RobotIdentity } from './identity';
 
 /** 2 added the two DRAFT stores (lane 4, the editor): `drafts` holds an unfinished import's editor
  *  state (keyPath `key`, index `game`), `draftModels` its simplified source-frame model, written
@@ -27,8 +27,11 @@ const DRAFT_MODELS = 'draftModels';
 const KINDS = ['mesh', 'top', 'thumb'] as const;
 /** the lighter mesh the room relay sends when the stored one is over its cap (`meshLite`); optional, never required */
 const LITE = 'meshLite' as const;
+/** the part names read from the robot's file (`LibraryRobot.partNames`): THIS DEVICE ONLY, beside the record and
+ *  never in it, so nothing that reads records (a list, an export, the room sender) meets them; optional */
+const NAMES = 'partNames' as const;
 type FileKind = (typeof KINDS)[number];
-const fileKey = (id: string, kind: FileKind | typeof LITE): string => `${id}:${kind}`;
+const fileKey = (id: string, kind: FileKind | typeof LITE | typeof NAMES): string => `${id}:${kind}`;
 
 export type LibraryError = 'unavailable' | 'quota' | 'not-found' | 'failed';
 export type LibraryResult<T> = { ok: true; value: T } | { ok: false; error: LibraryError; message: string };
@@ -203,6 +206,52 @@ async function dbIfThere(): Promise<IDBDatabase | null> {
   return openDb();
 }
 
+/**
+ * ASK THE BROWSER NOT TO EVICT THIS (`navigator.storage.persist()`, MIMPUI-07). The stored mesh is the
+ * ONLY copy of an imported robot (the account syncs the spec, never the model), and a browser under
+ * storage pressure may clear an origin's IndexedDB (Safari after about a week of disuse): the robot
+ * then drives as its footprint and its whole setup has to be redone from the CAD.
+ *
+ * ⚠️ ASKED ONLY FROM THE PLAYER'S SAVE CLICK (merge audit, M7), by the editor's `save`, never by the
+ * library on its own. Chrome, Edge and Safari decide silently, but Firefox shows a permission prompt, and
+ * it used to appear from a timer 800 ms after the first draft was written, with nothing on screen to say
+ * why. Saving a robot is the moment it is worth keeping, and a click is a user gesture. Once per DEVICE:
+ * the first ask is written down (`PERSIST_MARK`, in the library's own database, so it needs no storage key
+ * of its own) before the browser is asked, so a prompt closed or a tab shut on it is not shown again.
+ * Never on a read, never blocking the save (the caller does not wait for it), and best effort: a browser
+ * without the API, one that refuses, or one that throws changes nothing here.
+ */
+let persistAsked = false;
+/** the FILES-store key that remembers this device was asked (a robot's files are `<id>:<kind>`, never this) */
+const PERSIST_MARK = 'meta:persist-asked';
+export function askPersistentStorage(): void {
+  if (persistAsked) return;
+  try {
+    const storage = (globalThis as { navigator?: { storage?: { persisted?: () => Promise<boolean>; persist?: () => Promise<boolean> } } }).navigator?.storage;
+    if (!storage) return; // no such API here: nothing to ask, so nothing is used up
+    persistAsked = true;
+    void Promise.resolve(storage.persisted?.())
+      .then(async (already) => {
+        if (already) return;
+        // a device that was asked on an earlier visit is not asked again; one whose database cannot be
+        // read or written has nothing worth keeping
+        const was = await withDb(async (db) => ok(!!(await request(db.transaction(FILES, 'readonly').objectStore(FILES).get(PERSIST_MARK)))), () => ok(false));
+        if (!was.ok || was.value) return;
+        const marked = await withDb(async (db) => {
+          const tx = db.transaction(FILES, 'readwrite');
+          tx.objectStore(FILES).put(true, PERSIST_MARK);
+          const e = await done(tx);
+          return e ? err<void>(e) : ok(undefined);
+        });
+        if (!marked.ok) return;
+        await storage.persist?.();
+      })
+      .catch(() => undefined);
+  } catch {
+    /* a throwing stub or a locked-down browser: nothing to do */
+  }
+}
+
 const entryOf = (r: LibraryRobot | LibraryEntry): LibraryEntry => ({
   id: r.id,
   game: r.game,
@@ -233,9 +282,68 @@ export function getRobot(id: string): Promise<LibraryResult<LibraryRobot>> {
     if (!entry) return err('not-found');
     const files = tx.objectStore(FILES);
     const [mesh, top, thumb, meshLite] = (await Promise.all([...KINDS, LITE].map((k) => request(files.get(fileKey(id, k)))))) as (Blob | undefined)[];
+    const names = (await request(files.get(fileKey(id, NAMES)))) as unknown;
     if (!mesh || !top || !thumb) return err('not-found');
-    return ok({ ...entryOf(entry), mesh, top, thumb, ...(meshLite ? { meshLite } : {}) });
+    const read = await namelessFile(id, 'mesh', mesh, entry.updated, names !== undefined);
+    const lite = meshLite ? (await namelessFile(id, LITE, meshLite, entry.updated, true)).blob : undefined;
+    const partNames = cleanPartNames(names) ?? read.names;
+    return ok({ ...entryOf(entry), mesh: read.blob, top, thumb, ...(lite ? { meshLite: lite } : {}), ...(partNames ? { partNames } : {}) });
   }, () => err('not-found'));
+}
+
+/** the local part names as stored, or undefined when there are none or they are not that shape */
+function cleanPartNames(v: unknown): LibraryRobot['partNames'] {
+  if (!Array.isArray(v) || !v.length) return undefined;
+  const good = v.every((n) => !!n && typeof n === 'object' && typeof n.name === 'string' && Array.isArray(n.bodies) && n.bodies.every((b: unknown) => Number.isInteger(b) && (b as number) >= 0));
+  return good ? (v as NonNullable<LibraryRobot['partNames']>).map((n) => ({ name: n.name, bodies: [...n.bodies] })) : undefined;
+}
+
+/**
+ * A STORED MESH WITH NO NAME FROM THE FILE (`glbNames.ts`). One saved before 2026-12-21 named its nodes after the
+ * file's parts: it is rewritten the first time it is read, and the rewrite stored over it. Its part names, read
+ * first (`oldPartNames.ts`), go under the record's local names key when it has none (`hasNames`), so its parts
+ * list keeps them; they stay on this device.
+ *
+ * ⚠️ A SAVE MADE MEANWHILE WINS. The rewrite is written in a transaction of its own after the read, and a Save can
+ * land between the two (a new mesh, a lighter copy dropped). So the write re-reads, IN ITS OWN TRANSACTION, the
+ * record's `updated` and the file it replaces, and puts only when both are what was read (`updated` the stamp read
+ * with the blob, the file a blob of the same size); otherwise it puts nothing and the next read tries again. A
+ * failed write is harmless the same way.
+ */
+async function namelessFile(id: string, kind: 'mesh' | typeof LITE, blob: Blob, updated: number, hasNames: boolean): Promise<{ blob: Blob; names?: NonNullable<LibraryRobot['partNames']> }> {
+  let clean: Blob | null = null;
+  try {
+    // loaded here, on a read of a stored mesh, so the library's shared chunk does not carry it
+    clean = await (await import('./glbNames')).anonymiseGlbBlob(blob);
+  } catch {
+    clean = null;
+  }
+  if (!clean) return { blob };
+  let names: NonNullable<LibraryRobot['partNames']> | undefined;
+  if (kind === 'mesh' && !hasNames) {
+    try {
+      names = (await (await import('./oldPartNames')).oldPartNames(blob)) ?? undefined;
+    } catch {
+      names = undefined;
+    }
+  }
+  const db = await dbIfThere();
+  if (db) {
+    try {
+      const tx = db.transaction([ROBOTS, FILES], 'readwrite');
+      const files = tx.objectStore(FILES);
+      const entry = (await request(tx.objectStore(ROBOTS).get(id))) as LibraryEntry | undefined;
+      const now = (await request(files.get(fileKey(id, kind)))) as Blob | undefined;
+      if (entry && entry.updated === updated && now instanceof Blob && now.size === blob.size) {
+        files.put(clean, fileKey(id, kind));
+        if (names && (await request(files.get(fileKey(id, NAMES)))) === undefined) files.put(names, fileKey(id, NAMES));
+      }
+      await done(tx);
+    } catch {
+      /* stored again on the next read */
+    }
+  }
+  return { blob: clean, ...(names ? { names } : {}) };
 }
 
 /** add or replace a robot (and its three blobs) in one transaction */
@@ -252,6 +360,9 @@ export function putRobot(robot: LibraryRobot): Promise<LibraryResult<LibraryEntr
     // a replaced mesh makes any cached lighter copy stale: it goes unless this save carries one
     if (robot.meshLite) files.put(robot.meshLite, fileKey(robot.id, LITE));
     else files.delete(fileKey(robot.id, LITE));
+    // the file's part names stay on this device, beside the record (`NAMES`); a save without them drops them
+    if (robot.partNames?.length) files.put(robot.partNames.map((n) => ({ name: n.name, bodies: [...n.bodies] })), fileKey(robot.id, NAMES));
+    else files.delete(fileKey(robot.id, NAMES));
     const e = await done(tx);
     if (e) return err(e);
     topCache.clear(); // any id may answer through this robot (`answeringId`), not only its own
@@ -263,17 +374,29 @@ export function putRobot(robot: LibraryRobot): Promise<LibraryResult<LibraryEntr
  * change who a robot is: its name, team name and team number (`spec.name`, `teamName`,
  * `teamNumber`), whichever `patch` carries. Cleaned like every other door into a spec
  * (`cleanIdentity`); a patch that cannot be stored (an empty name) is refused, not half-applied.
+ *
+ * ⚠️ AN UNSAVED EDIT OF THE SAME ROBOT FOLLOWS (MIMPUI-15). The editor keeps an edit's unsaved changes as a
+ * draft (`<game>:<id>`, `draftKey`) whose document holds a whole copy of the spec, and restores it over the
+ * saved robot. A rename made on the robot page meanwhile was therefore put back to the old name by the
+ * next Save of that edit. The draft's name, team name and team number are rewritten in the SAME
+ * transaction when one exists, so a rename and its draft land together or not at all; the rest of the draft
+ * (the setup, the placements, `updated`) is left exactly as it was.
  */
 export function updateIdentity(id: string, patch: Partial<RobotIdentity>): Promise<LibraryResult<LibraryEntry>> {
   const clean = cleanIdentity(patch);
   if (!clean) return Promise.resolve(err('failed'));
   return withDb(async (db) => {
-    const tx = db.transaction(ROBOTS, 'readwrite');
+    const tx = db.transaction([ROBOTS, DRAFTS], 'readwrite');
     const store = tx.objectStore(ROBOTS);
     const entry = (await request(store.get(id))) as LibraryEntry | undefined;
     if (!entry) return err('not-found');
     const next: LibraryEntry = { ...entry, spec: { ...entry.spec, ...clean }, updated: Date.now() };
     store.put(next);
+    // the key is `draftKey(game, id)` in `ui/editorModel.ts`, which this main-safe module may not import
+    const drafts = tx.objectStore(DRAFTS);
+    const draft = (await request(drafts.get(`${entry.game}:${id}`))) as DraftRecord | undefined;
+    const held = draft?.spec;
+    if (draft && held && typeof held === 'object') drafts.put({ ...draft, spec: { ...(held as Record<string, unknown>), ...clean } });
     const e = await done(tx);
     return e ? err(e) : ok(next);
   }, () => err('not-found'));
@@ -293,7 +416,9 @@ export async function duplicateRobot(id: string): Promise<LibraryResult<LibraryE
   const now = Date.now();
   const spec = {
     ...src.spec,
-    name: `${src.spec.name} copy`.slice(0, 64),
+    // a robot's name is 24 characters (`ROBOT_NAME_MAX`) wherever it is read, so the copy's is made to fit
+    // rather than cut by the next door: "Offset Robotics Concept copy" (28) came back as the original's name
+    name: `${src.spec.name.slice(0, ROBOT_NAME_MAX - ' copy'.length).trimEnd()} copy`,
     ...(src.spec.imported ? { imported: { ...src.spec.imported, id: nid } } : {}),
   };
   // a copy is a robot of its own: it does not answer for the share file the original came from
@@ -309,7 +434,7 @@ export function deleteRobot(id: string): Promise<LibraryResult<void>> {
     const tx = db.transaction([ROBOTS, FILES], 'readwrite');
     tx.objectStore(ROBOTS).delete(id);
     const files = tx.objectStore(FILES);
-    for (const k of [...KINDS, LITE]) files.delete(fileKey(id, k));
+    for (const k of [...KINDS, LITE, NAMES]) files.delete(fileKey(id, k));
     const e = await done(tx);
     if (e) return err(e);
     topCache.clear();
@@ -336,9 +461,15 @@ async function fileFor(id: string, kind: FileKind | typeof LITE): Promise<Blob |
   if (!db) return null;
   try {
     const rid = await answeringId(db, id);
-    const tx = db.transaction(FILES, 'readonly');
-    const blob = (await request(tx.objectStore(FILES).get(fileKey(rid, kind)))) as Blob | undefined;
-    return blob ?? null;
+    const tx = db.transaction([ROBOTS, FILES], 'readonly');
+    const entry = (await request(tx.objectStore(ROBOTS).get(rid))) as LibraryEntry | undefined;
+    const files = tx.objectStore(FILES);
+    const blob = (await request(files.get(fileKey(rid, kind)))) as Blob | undefined;
+    if (!blob) return null;
+    if (kind !== 'mesh' && kind !== LITE) return blob;
+    const hasNames = (await request(files.get(fileKey(rid, NAMES)))) !== undefined;
+    // a mesh saved before 2026-12-21 loses its file's names here, for the renderer and the room sender alike
+    return (await namelessFile(rid, kind, blob, entry?.updated ?? Number.NaN, hasNames)).blob;
   } catch {
     return null;
   }
@@ -414,7 +545,8 @@ export function putDraft(state: DraftRecord, model?: unknown): Promise<LibraryRe
     tx.objectStore(DRAFTS).put(state);
     if (model !== undefined) tx.objectStore(DRAFT_MODELS).put(model, state.key);
     const e = await done(tx);
-    return e ? err(e) : ok(undefined);
+    if (e) return err(e);
+    return ok(undefined);
   });
 }
 

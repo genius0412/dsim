@@ -1,20 +1,39 @@
 import { useRef, useState } from 'react';
 import type { Vec2 } from '../../types';
 import { OptRow } from '../../ui/OptRow';
-import { FULL_DETAIL, isFullDetail, isRectangle, LIGHT_TRI_BUDGET, WHEEL_SQUARE_TOL_IN } from '../geometry';
-import type { ImportMeasurement, ImportSetup, LengthUnit, QuarterTurns, UpAxis, WheelLayout } from '../types';
+import { FULL_DETAIL, isFullDetail, isRectangle, LIGHT_TRI_BUDGET, overMax, overTol, WHEEL_SQUARE_TOL_IN } from '../geometry';
+import type { FloatingGroup, ImportMeasurement, ImportSetup, LengthUnit, QuarterTurns, UpAxis, WheelLayout } from '../types';
 import { LENGTH_UNITS, UP_AXES } from '../types';
 import { COPY, FORMAT_LABEL, UNIT_LABEL, sizeLabel, upLabel } from './copy';
 import { DropZone, type DropError, type Phase } from './DropZone';
 import { ACCEPT } from './fileSelection';
-import { rectNumbers, snapWheel, WHEEL_MIN_SPAN_IN, wheelHomes, type EditorDoc, type RectNumber } from './editorModel';
+import { floatingOffer, rectNumbers, snapWheel, WHEEL_MIN_SPAN_IN, wheelHomes, type EditorDoc, type RectNumber } from './editorModel';
 import { NumberField } from './NumberField';
 import { TopDownMap, type MapHandle } from './TopDownMap';
 
 const fmt = (v: number): string => (Math.round(v * 10) / 10).toFixed(1);
-const ROBOT_MAX = 18;
 /** the wheel number fields' step, inches: every value on it is typed exactly */
 const WHEEL_STEP = 1 / 16;
+
+/**
+ * The offer's sentence: what floats apart (`facts`, as the editor counts it), what HANGS below the
+ * floor the robot stands on (`hangingParts`, `hangIn`) and what looks like a game ball
+ * (`findGamePieces`, `pieceIn`), each said as what it is. `offered` is the measurement's offer
+ * (`floatingOffer`). Only floating parts: the sentence as it always was.
+ */
+function offerSentence(facts: { count: number | null; near: number; far: number }, offered: readonly FloatingGroup[], countOf: (bodies: readonly number[]) => number | null): string {
+  const hang = offered.filter((g) => g.hangIn !== undefined);
+  const balls = offered.filter((g) => g.pieceIn !== undefined);
+  if (!hang.length && !balls.length) return COPY.floating(facts.count, facts.near, facts.far);
+  const floats = offered.filter((g) => g.hangIn === undefined && g.pieceIn === undefined);
+  const count = (gs: readonly FloatingGroup[]): number | null => countOf(gs.flatMap((g) => g.bodies));
+  const depth = hang.map((g) => g.hangIn ?? 0);
+  return COPY.offer({
+    floats: floats.length ? { n: count(floats), near: floats[0].gapIn, far: floats[floats.length - 1].gapIn } : undefined,
+    hangs: hang.length ? { n: count(hang), lo: Math.min(...depth), hi: Math.max(...depth) } : undefined,
+    balls: balls.length ? { n: count(balls), d: balls.map((g) => g.pieceIn ?? 0) } : undefined,
+  });
+}
 
 /**
  * DELETING PARTS (`docs/area/robot-import.md`, "Deleting parts"): the mode in which a click in the
@@ -28,8 +47,12 @@ export interface PartsControls {
   /** bodies selected while `deleting` */
   selected: number;
   deleting: boolean;
-  /** what floats apart from the robot and has not been kept: bodies, and the nearest and farthest gap */
-  floating: { count: number; near: number; far: number } | null;
+  /** the three above as a person counts them: CAD solids (`SolidIndex.count`), null when not known */
+  shown: { deleted: number | null; apart: number | null; selected: number | null };
+  /** how many CAD solids `bodies` are (null: not known) */
+  countOf: (bodies: readonly number[]) => number | null;
+  /** what floats apart from the robot and has not been kept: its solids, and the nearest and farthest gap */
+  floating: { count: number | null; near: number; far: number } | null;
   onDeleting: (on: boolean) => void;
   onDelete: () => void;
   onLeaveOut: () => void;
@@ -60,11 +83,18 @@ export function ModelStep({
   onStartPending,
   onKeepPending,
   checkFiles,
+  onDismissError,
   parts,
 }: {
   doc: EditorDoc;
   m: ImportMeasurement | null;
   phase: Phase | null;
+  /**
+   * What the last read or drop said. With no model it is the drop box's own state (Choose another
+   * file). With a model loaded it is a BANNER over the step, which stays usable: a failed Replace or
+   * Detail re-read, a refused file and a wrong-game share file used to replace the whole step, and
+   * nothing cleared them, so Units, Up axis, Front, Wheels, Parts and Detail were unreachable.
+   */
   error: DropError | null;
   /** FL FR BL BR, MODEL frame, with any drag in flight applied */
   wheels: Vec2[] | null;
@@ -92,6 +122,8 @@ export function ModelStep({
   onKeepPending: () => void;
   /** may these files be imported (`checkImportFiles`)? null, or the sentence that refuses them */
   checkFiles: (files: File[]) => Promise<string | null>;
+  /** put the banner away (absent: an error that is not the player's to dismiss, shown until it is resolved) */
+  onDismissError?: () => void;
   /** deleting parts (`PartsControls`) */
   parts: PartsControls;
 }) {
@@ -122,12 +154,34 @@ export function ModelStep({
     setStagedDetail(null);
     if (pendingFiles) onKeepPending();
   };
-  if (!m || phase || error || stagedFiles) {
+  // THE ERROR OF A MODEL THAT IS STILL LOADED is a banner, never a replacement for the step (MIMPUI-02).
+  // Its way out is on it: Dismiss, and the action the error offers (Try again, Set it up for …); the
+  // Replace button is under it. No model, no step to show: the drop box carries the error itself.
+  const banner =
+    m && error && !phase ? (
+      <div className="ds-field" role="alert">
+        <p className="ds-hint err">{error.text}</p>
+        <div className="ds-import-turns">
+          {error.extra ? (
+            <button type="button" className="ds-btn small" onClick={error.extra.run}>
+              {error.extra.label}
+            </button>
+          ) : null}
+          {onDismissError ? (
+            <button type="button" className="ds-btn ghost small" id="ri-dismiss" onClick={onDismissError}>
+              {COPY.dismiss}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    ) : null;
+  if (!m || phase || stagedFiles) {
     return (
       <>
+        {banner}
         <DropZone
           phase={phase}
-          error={error}
+          error={m ? null : error}
           onFiles={readFiles}
           onCancel={onCancel}
           detail={detail}
@@ -142,7 +196,10 @@ export function ModelStep({
     );
   }
   const s = doc.source;
-  const over = Math.max(m.size.length, m.size.width, m.size.height) > ROBOT_MAX + 1 / 64;
+  const side = Math.max(m.size.length, m.size.width, m.size.height);
+  // over the tolerance: over; within it: drives as 18 in (`ROBOT_TOL_IN`)
+  const over = overTol(side);
+  const tolerated = !over && overMax(side);
   const hint = (v: string): string => (doc.savedModel ? COPY.savedModel : COPY.detected(v));
   const handles: MapHandle[] = (wheels ?? []).map((w, i) => ({
     key: `w${i}`,
@@ -190,6 +247,7 @@ export function ModelStep({
   const turn = (by: 1 | 3): void => onSetup({ yaw: (((doc.setup.yaw + by) % 4) as QuarterTurns), wheels: null });
   return (
     <>
+      {banner}
       <div className="ds-field">
         <span className="cap">{COPY.fileCap}</span>
         <div className="ds-import-filerow">
@@ -228,7 +286,7 @@ export function ModelStep({
         <dt>{COPY.size}</dt>
         <dd>
           {fmt(m.size.length)} × {fmt(m.size.width)} × {fmt(m.size.height)} in{' '}
-          <span className={`ds-badge ${over ? 'danger' : 'ok'}`}>{over ? COPY.over : COPY.fits}</span>
+          <span className={`ds-badge ${over ? 'danger' : tolerated ? 'warn' : 'ok'}`}>{over ? COPY.over : tolerated ? COPY.drivesAs : COPY.fits}</span>
         </dd>
         <dt>{COPY.triangles}</dt>
         <dd>
@@ -242,13 +300,13 @@ export function ModelStep({
         <span className="cap">
           {COPY.parts}
           {parts.selected || parts.deleted || parts.apart ? (
-            <span>{COPY.partsState(parts.deleting ? parts.selected : 0, parts.deleted, parts.apart)}</span>
+            <span>{COPY.partsState(parts.deleting && parts.selected ? parts.shown.selected : 0, parts.deleted ? parts.shown.deleted : 0, parts.apart ? parts.shown.apart : 0)}</span>
           ) : null}
         </span>
         {parts.floating ? (
           <>
             <p className="ds-hint" role="status">
-              {COPY.floating(parts.floating.count, parts.floating.near, parts.floating.far)}
+              {offerSentence(parts.floating, floatingOffer(m, doc?.setup ?? {}), parts.countOf)}
             </p>
             <div className="ds-import-turns">
               <button type="button" className="ds-btn ghost small" onClick={parts.onKeepFloating}>
