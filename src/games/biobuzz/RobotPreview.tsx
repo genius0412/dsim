@@ -112,7 +112,7 @@ export function BiobuzzRobotPreview({
   // centred and can be WIDER than a narrow chassis, so it has to be measured in too — an <svg>
   // clips to its viewport, and a 14.5"-wide robot would otherwise lop the ends off
   // `17" wide · 15" long`.
-  const dimLabel = `${w}" wide · ${len}" long`;
+  const dimLabel = `${w}" wide, ${len}" long`;
   const labelHalf = caption ? (dimLabel.length * DIM_FONT * 0.56) / 2 : 0; // ~0.56em avg advance
   const halfSpan = Math.max(w / 2, half, labelHalf, place ? Math.abs(markSX) + markR : 0) + 2.5;
   const top = Math.min(tipY, place ? markSY - markR : tipY) - 2;
