@@ -1,3 +1,13 @@
+# HANDOFF: 2026-12-27 (DSIM physics in Zenith: plan only, ON HOLD)
+
+**State: nothing built, nothing merged. The owner is still changing DSIM and said to plan only; start on their word.** The licence stays PolyForm Noncommercial. CLA Assistant is being connected by the owner (`CLA.md`, `.github/cla-metadata.json`); once it is, point `CONTRIBUTING.md` at https://cla-assistant.io/genius0412/dsim.
+
+- **The rule (owner):** DSIM physics shows in Zenith only when DSIM opened it. Normal Zenith has none of it. So Zenith branch `dohun/dsim-physics` must NOT merge as it is: it bundles the package and offers it to everyone except DSIM's window.
+- **The plan:** DSIM runs the physics and Zenith shows the result. DSIM starts `packages/biobuzz-physics/src/worker.ts` in its own worker and passes the package's worker messages (`messages.ts`) over `zenith-host/1`, as a new optional message pair offered by a `capabilities` flag. `HOST_BUILD` goes to 3; Zenith's `minBuild` stays 2, so either side can deploy first and falls back to today's Simulate in DSIM.
+- **DSIM side:** accept only `runAuto` and cancel, size-check the text, and always drive the player's live build (`liveSettings`), never a robot Zenith names.
+- **Zenith side:** keep the field layers, timeline, report and live re-run; drop the vendored package, its licence files, the robot picker and the desktop changes; turn `dsimOffered` round to need DSIM's window with the flag.
+- **Checks:** a host-mode browser test with a stand-in DSIM, `scripts/zenith-e2e.mjs` with both real apps, and a test that a normal Zenith build has no DSIM physics files or controls.
+
 # HANDOFF: 2026-12-26 (phones: the whole app is sideways)
 
 **State: on `feat/phone-sideways`, PR into alpha. CLIENT ONLY, no server deploy.** The owner approved the mockups ("Build everything until done"). Rules in `docs/area/ui.md`, "PHONES AND TABLETS". It replaces the upright menus of the section below.
