@@ -3384,6 +3384,23 @@ export function robotOverlapChecks(check: Check): void {
     // THE TURRETS' REST POSE: every head vertex, against the mesh boxes of the intakes, the Box
     // Tube and the other turret — measured here off the vertices, not the grid `restTurretHeads`
     // samples. Built facing forward, a head was inside one of them on 876 of 1,947 turreted builds.
+    /** an intake mesh in up to three boxes, one each end of the mouth and one between: its plates, links and arms are a pair
+     *  in one mesh, and one box round both would fill the air between them, which is where a bearing over the mouth is */
+    const thirds = (m: THREE.Mesh, mouth: THREE.Object3D): THREE.Box3[] => {
+      const out = [new THREE.Box3(), new THREE.Box3(), new THREE.Box3()];
+      const to = mouth.matrixWorld.clone().invert().multiply(m.matrixWorld);
+      const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const ix = m.geometry.index;
+      const p = new THREE.Vector3();
+      const half = (mouth.userData.lay as { half: number }).half;
+      for (let i = 0; i < (ix?.count ?? pos.count); i += 3) {
+        const v = [0, 1, 2].map((k) => (ix ? ix.getX(i + k) : i + k));
+        const y = v.reduce((q, k) => q + p.fromBufferAttribute(pos, k).applyMatrix4(to).y / 3, 0);
+        const box = out[y > half - 1.5 ? 0 : y < 1.5 - half ? 1 : 2];
+        for (const k of v) box.expandByPoint(p.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld));
+      }
+      return out.filter((b) => !b.isEmpty());
+    };
     const headIn = (g: THREE.Group): number => {
       g.updateMatrixWorld(true);
       let n = 0;
@@ -3392,7 +3409,7 @@ export function robotOverlapChecks(check: Check): void {
         const boxes: THREE.Box3[] = [];
         for (const c of g.children) {
           if (c === h.parent || !(c.name === 'bb-turret' || c.name.endsWith(':tube') || c.name.startsWith('robot:intake:'))) continue;
-          c.traverse((o) => { if ((o as THREE.Mesh).isMesh) boxes.push(new THREE.Box3().setFromObject(o).expandByScalar(-0.02)); });
+          c.traverse((o) => { if ((o as THREE.Mesh).isMesh) boxes.push(...(c.name.startsWith('robot:intake:') ? thirds(o as THREE.Mesh, c) : [new THREE.Box3().setFromObject(o)]).map((b) => b.expandByScalar(-0.02))); });
         }
         h.traverse((o) => {
           const m = o as THREE.Mesh;
@@ -3462,16 +3479,16 @@ function robotDetailChecks(check: Check): void {
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
       Pollinator: [5704, 38, 33],
-      Forager: [6055, 40, 33],
+      Forager: [5835, 38, 32],
       Skimmer: [5900, 50, 45],
-      Sniper: [7369, 63, 56],
+      Sniper: [7345, 63, 56],
       StarterBot: [3888, 42, 37],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), AT[s.name] ?? [0, 0, 0]]),
       ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4180, 46, 41]],
       ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6111, 49, 45]],
-      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5224, 41, 36]],
+      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5272, 42, 37]],
       ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [3931, 41, 37]],
       ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5154, 38, 33]],
       ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6390, 46, 41]],
@@ -10097,7 +10114,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         // `world.time` — the curve the swing guard tests — rather than easing its own copy.
         check(
           'the sync code poses the ramp off the sim\'s own `bbRampPose(r, world.time)`',
-          robotsCode.includes('BB_RAMP_DEPLOYED_ROT * bbRampPose(r, world.time)') &&
+          robotsCode.includes('const deployed = bbRampPose(r, world.time)') &&
             codeLines(join(SCENE_DIR, 'renderImportedRobot.ts')).join('\n').includes('const rampOut = bbRampPose(r, world.time)'), // an import's ramp joint too
         );
         check(

@@ -47,6 +47,10 @@ const BUILDS: [string, Partial<RobotSpec>][] = [
   ['side rollers', { intakeMount: 'front', length: 15, width: 16, ...mech('siderollers', BACK) }],
   ['side mount', { intakeMount: 'side', drivetrain: 'mecanum', length: 15, width: 15, ...mech('sweeper', BACK) }],
   ['both ends', { intakeMount: 'frontback', drivetrain: 'swerve', length: 14, width: 16, ...mech('sweeper', MID) }],
+  ['ramp', { intakeMount: 'front', length: 15, width: 16, ...mech('ramp', MID) }],
+  ['mixed ramp', { intakeMount: 'front', length: 15, width: 16, ...mech('ramp', BACK, 'mixed') }],
+  ['double, one intake', { intakeMount: 'front', length: 15.5, width: 16, ...mech('sweeper', { kind: 'twinturret', mount: 'front', mount2: 'back', hoodDeg: 70 }, 'mixed') }],
+  ['double, two ramps', { intakeMount: 'frontback', length: 15, width: 16, ...mech('ramp', { kind: 'twinturret', mount: 'front', mount2: 'back', hoodDeg: 70 }, 'mixed') }],
   ['dumper', { intakeMount: 'front', length: 14, width: 16, ...mech('sweeper', { kind: 'dumper', mount: 'back', hoodDeg: 75 }) }],
 ];
 
@@ -139,15 +143,65 @@ function ruleChecks(check: Check): void {
       for (const intakeMount of ['front', 'side', 'frontback'] as const)
         for (const kind of ['sweeper', 'siderollers', 'ramp'])
           for (const feed of ['pollen', 'mixed'])
-            for (const [lk, mount] of [['turret', 'center'], ['turret', 'back'], ['turret', 'left'], ['twinturret', 'left'], ['dumper', 'back'], ['fixed', 'back']]) {
+            for (const [lk, mount, mount2] of [['turret', 'center'], ['turret', 'back'], ['turret', 'left'], ['twinturret', 'left'], ['twinturret', 'front', 'back'], ['twinturret', 'left', 'right'], ['dumper', 'back'], ['fixed', 'back']]) {
               if (c++ % 7) continue;
               const lift = c % 3 ? null : { kind: 'boxtube', mount: ['front-right', 'left', 'back'][c % 9 === 0 ? 0 : c % 9 === 3 ? 1 : 2] };
-              const spec = bbCoerce({ drivetrain, length, width, heightIn, intake, intakeMount, bbMech: { launcher: { kind: lk, mount, hoodDeg: 60 }, lift, intake: { kind, feed } } } as unknown as Partial<RobotSpec>);
+              const spec = bbCoerce({ drivetrain, length, width, heightIn, intake, intakeMount, bbMech: { launcher: { kind: lk, mount, ...(mount2 ? { mount2 } : {}), hoodDeg: 60 }, lift, intake: { kind, feed } } } as unknown as Partial<RobotSpec>);
               const key = JSON.stringify([spec.length, spec.width, spec.heightIn, spec.intake, spec.intakeMount, spec.bbMech]);
               if (seen.has(key)) continue;
               seen.add(key);
               one(spec);
             }
+  // ---- WHAT A START MEASURES: the chassis, near enough, whatever the intake (owner, 2026-12-27: "it is for smaller
+  // footprint when beginning the game. but right now your flower ramp design makes it so that is the footprint")
+  {
+    const far: string[] = [];
+    const starts: string[] = [];
+    for (const [kind, feed, most] of [['sweeper', 'pollen', 0.25], ['sweeper', 'mixed', 1.25], ['ramp', 'pollen', 0.7], ['ramp', 'mixed', 1.25], ['siderollers', 'pollen', 1.35], ['siderollers', 'mixed', 3]] as const)
+      for (const intakeMount of ['front', 'frontback', 'side'] as const) {
+        const spec = bbCoerce({ intakeMount, length: 15, width: 15, ...mech(kind, intakeMount === 'front' ? BACK : MID, feed) });
+        const f = bbFoldedFootprint(spec, bbFootprint(spec));
+        const p = Math.max(f.front - spec.length / 2, f.rear - spec.length / 2, f.half - spec.width / 2);
+        starts.push(`${kind} ${feed} ${intakeMount} ${p.toFixed(2)}`);
+        const least = Math.min(...bbMouths(spec).map((_, i) => bbStageRules(spec)[i].out));
+        if (p > most + 1e-9 || p > least) far.push(starts[starts.length - 1]);
+      }
+    for (const [length, width, intakeMount, mount, mount2] of [[16, 16, 'front', 'front', 'back'], [15, 16, 'frontback', 'front', 'back'], [16, 16, 'front', 'left', 'right'], [14, 15, 'side', 'left', 'right']] as const)
+      for (const kind of ['sweeper', 'ramp'] as const) {
+        const spec = bbCoerce({ intakeMount, length, width, ...mech(kind, { kind: 'twinturret', mount, mount2, hoodDeg: 70 }, 'mixed') });
+        const f = bbFoldedFootprint(spec, bbFootprint(spec));
+        const p = Math.max(f.front - spec.length / 2, f.half - spec.width / 2);
+        starts.push(`double ${kind} ${intakeMount} ${mount} ${p.toFixed(2)}`);
+        if (p > 2.5) far.push(starts[starts.length - 1]);
+      }
+    // ...and the smallest: 10 in square, its launcher's head right over the mouth
+    for (const kind of ['sweeper', 'ramp'] as const) for (const feed of ['pollen', 'mixed']) for (const intakeMount of ['front', 'side', 'frontback'] as const) {
+      const spec = bbCoerce({ intakeMount, length: 10, width: 10, heightIn: 16, intake: 'vector', ...mech(kind, MID, feed) });
+      const f = bbFoldedFootprint(spec, bbFootprint(spec));
+      const p = Math.max(f.front - spec.length / 2, f.half - spec.width / 2);
+      starts.push(`${spec.length} x ${spec.width} ${kind} ${feed} ${intakeMount} ${p.toFixed(2)}`);
+      if (spec.length > 11 || spec.width > 11 || p > 2.5) far.push(starts[starts.length - 1]);
+    }
+    check('fold/footprint: before the match a robot 15 in square is its chassis and 0.25 in with a sweeper, 0.7 in with a FLOWER ramp, 1.25 in with either for NECTAR; a double or a robot 10 in square 2.5 in at most', far.length === 0, (far.length ? far : starts).join('; '));
+  }
+  // a FLOWER ramp is up with its intake, and lowers only once that is down
+  {
+    const w = scene([{ intakeMount: 'front', length: 15, width: 16, ...mech('ramp', MID) }]);
+    const r = w.robots[0];
+    put(r, 'front', 0, -45, 0);
+    let early = 0;
+    let out = -1;
+    let down = -1;
+    for (let t = 0; t < 90; t++) {
+      step3d(w, SIM_DT, new Map([[0, cmd({ bbRamp: true })]]));
+      const up = bbStagePose(r, 0, w.time).fold > 0;
+      if (up && r.bbRampOut) early++;
+      if (!up && down < 0) down = t;
+      if (r.bbRampOut && out < 0) out = t;
+    }
+    check('fold/ramp: a FLOWER ramp asked for at the start waits for its intake to come down, then lowers', early === 0 && down > 0 && out >= down, `down at ${down}, ramp out at ${out}, ${early} ticks early`);
+    disposeEngineFor(w);
+  }
   const top = (a: [number, string][]): [number, string] => a.reduce((p, q) => (q[0] > p[0] ? q : p), [-9, '']);
   const [a, b] = [top(past), top(over)];
   check(`fold/rule: a folded stage is drawn no more than 0.5 in past what is solid (${folds} of ${mouths} mouths fold)`, folds > 60 && a[0] <= 0.5, `${a[0].toFixed(2)}: ${a[1]}`);

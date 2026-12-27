@@ -48,6 +48,9 @@ import {
   beltLoop,
   bbRampArm,
   bbRampLocal,
+  rampHinge,
+  TUCK_STUB,
+  Y_RAMP_ARM,
   bbRampSheetHalf,
   chamferBoxAt,
   clipLine,
@@ -288,7 +291,8 @@ const seat = (x: number, z: number, y: number, r: number, n: number): THREE.Buff
 
 export function dressIntake(group: THREE.Object3D): void {
   const mounts: THREE.Object3D[] = [];
-  group.traverse((o) => void (o.userData.lay && mounts.push(o)));
+  // (a FLOWER ramp's pivot carries the layout as well, and is dressed with its mouth)
+  group.traverse((o) => void (o.userData.lay && o.name.startsWith('robot:intake:') && mounts.push(o)));
   for (const g of mounts) dressMouth(g, g.name.slice('robot:intake:'.length));
 }
 
@@ -332,7 +336,7 @@ function dressMouth(g: THREE.Object3D, edge: string): void {
     const out = L.half - Y_LUG[0] - 0.04;
     return [
       ...(L.bare ? [] : seat(L.lx, L.lz, q * out, 0.3, N)),
-      ...(L.swing === 'ramp' ? [paint(rod(0.16, 0.42, 'y', L.rx, q * (out + 0.14), L.rz, 10), STEEL)] : []),
+      ...(rampHinge(L) ? [paint(rod(0.16, 0.42, 'y', rampHinge(L)![0], q * (out + 0.14), rampHinge(L)![1], 10), STEEL)] : []),
       // the bolts through its foot into the body's side
       ...(L.bare ? [] : [L.rail - 3.3, L.rail - 2.6].map((x) => paint(rod(0.12, 0.06, 'y', x, q * (out + 0.03), L.end ? 5 : 5.25, 6), DARK))),
     ];
@@ -371,7 +375,8 @@ function dressMouth(g: THREE.Object3D, edge: string): void {
   kit('stage', 'stage', () => {
     const p: THREE.BufferGeometry[] = [];
     const shafts: Pt[] = [[L.ax, L.az], ...(L.mid ? [[L.mid.x, L.mid.z] as Pt] : []), ...(L.bare ? [] : [[L.px, L.pz] as Pt])];
-    for (const [x, z] of shafts) p.push(paint(rod(0.157, 2 * armOut, 'y', x, 0, z, 10), STEEL));
+    for (const [x, z] of L.tuck ? shafts.slice(0, -1) : shafts) p.push(paint(rod(0.157, 2 * armOut, 'y', x, 0, z, 10), STEEL));
+    if (L.tuck) p.push(...sides.map((q) => paint(rod(0.157, TUCK_STUB, 'y', L.px, q * (armOut - TUCK_STUB / 2), L.pz, 10), STEEL)));
     // (the hinge's bearing would stand in the pivot plate's way)
     for (const [x, z] of L.bare ? shafts : shafts.slice(0, -1)) p.push(...sides.flatMap((q) => seat(x, z, q * armOut, 0.3, N)));
     if (L.rod) p.push(paint(rod(0.118, 2 * (L.half - Y_ARM[1]), 'y', L.rod[0], 0, L.rod[1], 10), STEEL), ...sides.map((q) => paint(rod(0.12, 0.05, 'y', L.rod![0], q * (armOut + 0.004), L.rod![1], 6), DARK)));
@@ -425,6 +430,11 @@ function dressMouth(g: THREE.Object3D, edge: string): void {
   put('ramp:arms', () => {
     const c = holes(strut(shrink(hull([[0.42, 0.9], [1, 0.6], [0.98, 5.5], [0.42, 5.4]]), 0.09), [0.72, 0.8], [0.72, 5.3], 0.1, 4.4), 0.18);
     return sides.flatMap((q) => [...bbRampArm(L.half, q, 0.02, c), rod(0.36, BB_SWING_ARM_T, 'y', 0, q * (L.half - BB_SWING_ARM_Y), 0, 20)]);
+  });
+  put('ramp:carrier', () => {
+    const { r } = L.visor!;
+    const slot = r > 1.6 ? [hull([...circle(0.62, 0, 0.17, 10), ...circle(r - 0.56, 0, 0.15, 10)]).reverse()] : [];
+    return sides.flatMap((q) => [extrudeY(beltLoop(0, 0, 0.36, r, 0, 0.32, 10), wide(Y_RAMP_ARM), q * (L.half - mid(Y_RAMP_ARM)), 0.015, slot)]);
   });
   kit('ramp', 'ramp', () => sides.flatMap((q) => {
     const y = q * (L.half - BB_SWING_ARM_Y + BB_SWING_ARM_T / 2);
