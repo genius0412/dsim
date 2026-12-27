@@ -27,9 +27,10 @@
 
 # HANDOFF: 2026-12-26 (the 3D intake folds and lifts for real)
 
-**State: on `alpha`, live on the alpha server and site (`SIM_PATCH` 20).** Rules in `docs/area/biobuzz.md`, "THE FOLD AND THE LIFT ARE SOLID IN 3D".
+**State: on `alpha`, live on the alpha server and site.** Rules in `docs/area/biobuzz.md`, "THE FOLD AND THE LIFT ARE SOLID IN 3D".
 
-- **Build rules** (`SIM_PATCH` 21, branch `fit-rules`, `src/games/biobuzz/deck.ts`, not gated): every turret, dumper, fixed shooter and Box Tube stands whole on its deck. Launch points moved by up to 5 in, saved robots load as the nearest build that fits, and the next patch is 22.
+- **Build rules** (`SIM_PATCH` 21, `src/games/biobuzz/deck.ts`, not gated): every turret, dumper, fixed shooter and Box Tube stands whole on its deck. Launch points moved by up to 5 in, saved robots load as the nearest build that fits, and the next patch is 22.
+- **Speed limits on a slow machine:** the PERF lane's bot-driven 2v2 step (1.5 ms) reads 1.55 to 1.7 ms on the current cloud machine, on this build and the one before alike. Compare against the base there before treating it as a regression.
 - **What changed:** in 3D a standard robot starts with its intake folded and solid only where it is, comes down when there is room, rises when the hopper has been full half a second, and collects nothing until it is down. 2D and imports are as they were.
 - **Not gated, by the owner's decision:** an older BIOBUZZ 3D replay plays under the new rule and differs, with no drift warning. 
 - **Starts:** a robot with its mouth at the wall starts up to about 2.5 in closer. A saved pose stays legal.
@@ -39,7 +40,7 @@
 
 # HANDOFF: 2026-12-26 (faster tests, robots, results screen, sandbox limits, Zenith)
 
-**State: on `alpha`, green. The alpha server runs `dsim-alpha:0445f342` (`SIM_PATCH` 20).** Nothing on `main`. The production release waits for the owner's go-ahead and start time.
+**State: on `alpha`, green. The alpha server runs `dsim-alpha:3bdce344` (`SIM_PATCH` 21).** Nothing on `main`. The production release waits for the owner's go-ahead and start time.
 
 - **Alpha's site** did not build from 36aa16fb to 505a7614 because `ZENITH_VENDOR_TOKEN` had expired. The owner replaced it on 2026-12-26 and 505a7614 built. Not confirmed: that Vercel's Production scope has the new one too, which the release needs. `docs/deploy.md`.
 - **`npm run test:changed`** runs only smoke blocks and BIOBUZZ lanes whose inputs changed since they last passed. Inputs are observed (import graph plus every file read), not a path map: many blocks read `src/ui`, `server` and `fly.toml` as text, so skipping the sim suite after a UI change could miss real failures. Rules and the known limit are in the header of `scripts/testcache.mjs`. Store: `dsim-test-cache.json` in git's common directory; deleting it is safe.
