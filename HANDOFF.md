@@ -9,6 +9,7 @@
 - **Fouls take one line** in the event log on every device, and repeats count up (`src/toastFeed.ts`).
 - **The alpha access banner** is on Home only.
 - **Every page has a sideways layout:** settings, builder, records, profile, sign-in (one field at a time), setup (three steps), rooms, friends, replays. `PhonePage.tsx` is the frame.
+- **Only Safari on iPhone and iPad** (owner): any other browser gets "Open DSIM in Safari", and Safari's steps name ••• and View More. A tester had played inside the Google app's browser: the closed alpha showed its sign-in before the save screen, and the sign-in's exception lasted the whole visit. Both fixed. **Not checked on a real iPhone:** the Open in Safari link in the Google app and Chrome (Apple does not document it; Copy link is the way round) and the wording of Safari's own menus.
 - **Checked** in an emulated iPhone at 932x430, 844x390, 667x375 and 568x320, with a stand-in game server for the queue and a stand-in API for signed-in pages. Desktop, tablet and a small desktop window looked at too.
 - **Not checked:** a real phone or tablet, the iOS keyboard, autofill and Google sign-in, a real online match, 3D on a real phone.
 - **The blurred top of the screen** (a player's iPhone screenshot) is most likely iOS's own blur under the clock in saved apps, which Apple says 27.3 tones down. Sideways has no clock. `.ph-topfill` covers it on the turn screen, unconfirmed.

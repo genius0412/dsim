@@ -1446,6 +1446,10 @@ The decisions are pure functions checked in smoke.
   Discord activity, the desktop shell, a VR headset, crawlers, and `openWithoutSaving`: the legal pages
   and every address a sign-in email or Google returns to. **A new sign-in return address goes there.**
   Windows touch laptops are not touch devices here.
+- **ON iPHONE AND iPAD ONLY SAFARI WILL DO** (owner, 2026-12-26: "make everyone use safari"). `wrongBrowser` sends
+  every other one to `OpenInSafari`, and `savedApp` never believes a browser that names itself. ⚠️ A sign-in's
+  exception ends when its query is used, and the closed alpha shows the save screen BEFORE its sign-in: a tester
+  signed in on the closed screen in the Google app and played on in there.
 - iOS has no install call, so it gets steps. Android gets a button on `beforeinstallprompt`, which fires
   once and early (`initTouchDevice` keeps it); with no offer the button shows the steps instead.
 - **EVERYTHING IS SIDEWAYS, on phones and tablets** (owner, 2026-12-26: "No more vertical"). `turnFor` is the

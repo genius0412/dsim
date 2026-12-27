@@ -167,16 +167,18 @@ function Root() {
   const save = useSaveNeeded();
   // the first answer is not in yet, on a build that starts closed: stay on the boot screen
   const asking = closed && gateWait && !site.loaded;
-  const showing = closed ? !asking : save || ready || bootFailed;
+  const showing = (save && BUILD_CLOSED) || (closed ? !asking : save || ready || bootFailed);
   useEffect(() => {
     if (showing) dismissBoot();
   }, [showing]);
   return (
     <StrictMode>
-      {closed ? (
-        asking ? null : <ClosedScreen />
-      ) : save ? (
+      {/* on a build that is always closed (the alpha) saving comes first: a sign-in made in the browser does not
+          reach the saved app, and it let the browser play on */}
+      {save && (BUILD_CLOSED || !closed) ? (
         <SaveScreen />
+      ) : closed ? (
+        asking ? null : <ClosedScreen />
       ) : bootFailed ? (
         <StartFailed />
       ) : ready ? (

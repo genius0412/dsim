@@ -32,9 +32,20 @@ export function touchOs({ ua, coarse, touchPoints }: DeviceFacts): TouchOs | nul
 export const isCrawler = (ua: string): boolean =>
   /bot\b|crawl|spider|slurp|mediapartners|google-|lighthouse|facebookexternalhit/i.test(ua.replace(/cubot/gi, ''));
 
-/** a page inside another app (Instagram, Discord, a mail app), which has no Add to Home Screen */
-export const inAppBrowser = (os: TouchOs, ua: string): boolean =>
-  os === 'ios' ? !/Safari\//.test(ua) || /Instagram|FBAN|FBAV/.test(ua) : /; wv\)|Instagram|FBAN|FBAV/.test(ua);
+/** iOS browsers and apps that name themselves: Chrome, Firefox, Edge, Opera, the Google app, DuckDuckGo, Instagram, Facebook */
+const NOT_SAFARI = /CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|OPX\/|GSA\/|DuckDuckGo|YaBrowser|Instagram|FBAN|FBAV/;
+
+/**
+ * NOT THE BROWSER TO SAVE FROM. On iOS that is anything but Safari (owner, 2026-12-26: "make everyone use safari"):
+ * only Safari's steps are written down here, and the Google app ran DSIM in a page it cannot save. Only Safari
+ * itself says both `Version/` and `Safari/` and no other name. On Android, a page inside another app.
+ */
+export const wrongBrowser = (os: TouchOs, ua: string): boolean =>
+  os === 'ios' ? !/Version\/.*Safari\//.test(ua) || NOT_SAFARI.test(ua) : /; wv\)|Instagram|FBAN|FBAV/.test(ua);
+
+/** opened from the home screen. ⚠️ A named browser on iOS never is, whatever it answers: a saved app runs in none of them */
+export const savedApp = (f: { ua: string; standalone: boolean; displayMode: boolean }): boolean =>
+  !NOT_SAFARI.test(f.ua) && (f.standalone || f.displayMode);
 
 /** the pages a browser may open without saving: legal text, and where a sign-in email or Google lands */
 export function openWithoutSaving(path: string, search: string): boolean {
@@ -82,11 +93,11 @@ export const deviceOs = (): TouchOs | null =>
 export const isPhone = (): boolean => deviceOs() !== null && Math.min(screen.width, screen.height) < 600;
 
 const isSaved = (): boolean =>
-  (navigator as { standalone?: boolean }).standalone === true ||
-  ['standalone', 'fullscreen', 'minimal-ui'].some((m) => media(`(display-mode: ${m})`));
-
-/** the address this page load arrived on: the app strips a sign-in's query once it has read it */
-const arrivedSearch = browser ? window.location.search : '';
+  savedApp({
+    ua: navigator.userAgent,
+    standalone: (navigator as { standalone?: boolean }).standalone === true,
+    displayMode: ['standalone', 'fullscreen', 'minimal-ui'].some((m) => media(`(display-mode: ${m})`)),
+  });
 
 export const saveNeeded = (): boolean =>
   browser &&
@@ -96,7 +107,9 @@ export const saveNeeded = (): boolean =>
     saved: isSaved(),
     secure: window.isSecureContext,
     embedded: inDiscordActivity(),
-    open: openWithoutSaving(window.location.pathname, arrivedSearch),
+    // the address as it is NOW: a sign-in's query goes once it is used, and the exception with it. It used to
+    // last the whole visit, so signing in with Google on the closed alpha let a browser play on
+    open: openWithoutSaving(window.location.pathname, window.location.search),
   });
 
 /** Discord holds its own activities, so nothing is asked to turn there */

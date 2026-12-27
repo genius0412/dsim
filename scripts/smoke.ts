@@ -49,7 +49,7 @@ import { startPollLoop } from '../src/ui/pollLoop';
 import { HOLD_MAX_MS } from '../src/ui/screenFade';
 import { matchViewOf, matchViews } from '../src/ui/matchView';
 import { setSetupPending, setupPending } from '../src/ui/phoneSetupStore';
-import { inAppBrowser, isCrawler, mustSave, openWithoutSaving, touchOs, turnFor } from '../src/ui/device';
+import { isCrawler, mustSave, openWithoutSaving, savedApp, touchOs, turnFor, wrongBrowser } from '../src/ui/device';
 import { updatePenalties } from '../src/sim/penalties';
 import { aimSolution, robotInLaunchZone, updateRobot, wheelLocals } from '../src/sim/robot';
 import { autoFireOn, autoIntakeOn } from '../src/sim/assists';
@@ -47380,7 +47380,7 @@ function fxImportFixed(): RobotSpec {
     );
     check(
       'boot: the gate shows the failure card in place of the app, and the boot screen leaves for it',
-      /\) : bootFailed \? \(\s*<StartFailed \/>\s*\) : ready \? \(/.test(main) && /const showing = closed \? !asking : save \|\| ready \|\| bootFailed;/.test(main),
+      /\) : bootFailed \? \(\s*<StartFailed \/>\s*\) : ready \? \(/.test(main) && /const showing = \(save && BUILD_CLOSED\) \|\| \(closed \? !asking : save \|\| ready \|\| bootFailed\);/.test(main),
       'src/main.tsx Root',
     );
     let html = '';
@@ -59122,7 +59122,14 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       openWithoutSaving('/', '?neon_auth_session_verifier=x') && openWithoutSaving('/', '?a=1&dsim_oauth=1') &&
       !['/', '/biobuzz', '/account', '/records', '/privacy/x', '/replay/privacy'].some((p) => openWithoutSaving(p, '?x=dsim_oauth')));
   check('save screen: a page inside another app is told to open the browser first',
-    inAppBrowser('ios', IPHONE.replace(' Safari/604.1', '')) && inAppBrowser('android', PIXEL.replace('K)', 'K; wv)')) && !inAppBrowser('ios', IPHONE) && !inAppBrowser('android', PIXEL));
+    wrongBrowser('ios', IPHONE.replace(' Safari/604.1', '')) && wrongBrowser('android', PIXEL.replace('K)', 'K; wv)')) && !wrongBrowser('ios', IPHONE) && !wrongBrowser('ios', IPAD) && !wrongBrowser('android', PIXEL));
+  const others = ['CriOS/140.0.0.0', 'FxiOS/143.0', 'GSA/390.0.0', 'Version/18.0 EdgiOS/140.0', 'Version/18.5 DuckDuckGo/7'].map((b) => IPHONE.replace('Version/18.5', b));
+  check('⚠️ save screen: on an iPhone only Safari will do (owner), and no other browser passes for the saved app',
+    others.every((ua) => wrongBrowser('ios', ua) && !savedApp({ ua, standalone: true, displayMode: true })) &&
+      savedApp({ ua: IPHONE.replace(' Version/18.5', '').replace(' Safari/604.1', ''), standalone: true, displayMode: false }) && !savedApp({ ua: IPHONE, standalone: false, displayMode: false }));
+  check('⚠️ save screen: a sign-in opens the browser only until it is used, and the closed alpha asks to save first',
+    readFileSync('src/ui/device.ts', 'utf8').includes('openWithoutSaving(window.location.pathname, window.location.search)') &&
+      readFileSync('src/main.tsx', 'utf8').includes('save && (BUILD_CLOSED || !closed) ?'));
   check('turning: every page is held sideways (owner, 2026-12-26: "No more vertical")',
     ['home', 'modes', 'matchmaking', 'configure', 'records', 'profile', 'account', 'lobby', 'rooms', 'game', 'replay', 'competitions', 'donate', ''].every((x) => turnFor(x, true) === 'sideways' && turnFor(x, false) === 'sideways'));
   check('⚠️ turning: a phone holds Wrapped upright, its story cards being tall; a tablet has the desktop page, sideways', turnFor('wrapped', true) === 'upright' && turnFor('wrapped', false) === 'sideways');

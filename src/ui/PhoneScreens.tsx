@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { askToInstall, deviceOs, holdOrientation, inAppBrowser, turnApplies, turnFor, useHeldUpright, useIsPhone, type Turn } from './device';
+import { askToInstall, deviceOs, holdOrientation, turnApplies, turnFor, useHeldUpright, useIsPhone, wrongBrowser, type Turn } from './device';
 import { useShellState } from './shellState';
 import { SocialLinks } from './SocialLinks';
 
@@ -22,6 +22,8 @@ const PLUS = (
   </>
 );
 const MENU = <path strokeWidth="4" d="M12 5v.01M12 12v.01M12 19v.01" />;
+const DOTS = <path strokeWidth="4" d="M5 12v.01M12 12v.01M19 12v.01" />;
+const MORE = <path d="M6 9l6 6 6-6" />;
 const BROWSER = (
   <>
     <circle cx="12" cy="12" r="9" />
@@ -47,6 +49,25 @@ function Step({ icon, note, children }: { icon?: ReactNode; note?: string; child
   );
 }
 
+/** an iPhone or iPad in any browser but Safari: hand the page over to it */
+function OpenInSafari() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      {/* Safari's own link scheme, which Apple does not document: some apps ignore it, so there is the link too */}
+      <a className="ds-btn primary ph-btn" href={`x-safari-${window.location.href}`}>
+        Open in Safari
+      </a>
+      <button className="ds-btn ph-btn" onClick={() => void navigator.clipboard?.writeText(window.location.href).then(() => setCopied(true), () => {})}>
+        {copied ? 'Link copied' : 'Copy link'}
+      </button>
+      <p className="ph-note" role="status">
+        If Safari doesn’t open, open it yourself and paste the link, or type <b>{window.location.host}</b>.
+      </p>
+    </>
+  );
+}
+
 /**
  * THE SAVE SCREEN: in place of the whole app in a phone or tablet browser (`saveNeeded`). A browser
  * cannot be asked whether DSIM is already saved, so the last step doubles as the way in for someone
@@ -55,7 +76,8 @@ function Step({ icon, note, children }: { icon?: ReactNode; note?: string; child
 export function SaveScreen() {
   const os = deviceOs();
   const [steps, setSteps] = useState(false);
-  const embedded = os !== null && inAppBrowser(os, navigator.userAgent);
+  const embedded = os !== null && wrongBrowser(os, navigator.userAgent);
+  const safari = os === 'ios' && embedded;
   const button = os === 'android' && !embedded && !steps;
   return (
     <main className="ph-save" aria-labelledby="ph-save-title">
@@ -63,12 +85,18 @@ export function SaveScreen() {
         <div className="ph-head">
           <img className="ph-app" src={ICON} alt="" />
           <h1 id="ph-save-title" className="ph-title">
-            Add DSIM to your home screen
+            {safari ? 'Open DSIM in Safari' : 'Add DSIM to your home screen'}
           </h1>
-          <p className="ph-sub">Matches need the full screen, so DSIM plays from your home screen.</p>
+          <p className="ph-sub">
+            {safari
+              ? 'On iPhone and iPad, DSIM is added to your home screen from Safari.'
+              : 'Matches need the full screen, so DSIM plays from your home screen.'}
+          </p>
         </div>
         <div className="ph-do">
-          {button ? (
+          {safari ? (
+            <OpenInSafari />
+          ) : button ? (
             <>
               <button className="ds-btn primary ph-btn" onClick={() => void askToInstall().then((asked) => setSteps(!asked))}>
                 Add to home screen
@@ -79,15 +107,19 @@ export function SaveScreen() {
             <ol className="ds-panel ph-steps">
               {embedded && (
                 <Step icon={BROWSER} note="Look for “Open in browser” in this app’s menu">
-                  Open this page in {os === 'ios' ? 'Safari' : 'Chrome'}
+                  Open this page in Chrome
                 </Step>
               )}
               {os === 'ios' ? (
                 <>
-                  <Step icon={SHARE} note="It may be under the ••• button">
-                    Tap Share
+                  <Step icon={DOTS} note="Skip this if you can already see Share">
+                    Tap ••• beside the address
                   </Step>
-                  <Step icon={PLUS} note="Scroll down if you don’t see it">
+                  <Step icon={SHARE}>Tap Share</Step>
+                  <Step icon={MORE} note="If it isn’t there, scroll down">
+                    Tap View More
+                  </Step>
+                  <Step icon={PLUS} note="Then tap Add at the top. Leave Open as Web App on">
                     Tap Add to Home Screen
                   </Step>
                 </>

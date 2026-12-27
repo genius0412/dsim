@@ -28,8 +28,11 @@
   text-wrap: balance;
 }
 .ph-btn {
+  box-sizing: border-box;
   width: 100%;
   min-height: 48px;
+  display: flex;
+  align-items: center;
   justify-content: center;
 }
 
@@ -84,8 +87,8 @@
   text-align: center;
 }
 .ph-app {
-  width: 88px;
-  height: 88px;
+  width: 64px;
+  height: 64px;
   border-radius: var(--ds-round-lg);
 }
 .ph-steps {
@@ -192,7 +195,7 @@
   }
   .ph-save .ph-page {
     flex-direction: row;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--ds-s-6);
   }
   .ph-save .ph-head,
