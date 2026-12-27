@@ -50,6 +50,8 @@ function fnv(s: string): number {
 /**
  * EVERY PIN BELOW WAS RE-RECORDED 2026-12-26 FOR `SIM_PATCH` 21, whose rule has no gate: the build rules moved the
  * launch points and the 3D bodies. With only the old launch points put back, all five 2D pins returned.
+ * And again 2026-12-27 for `SIM_PATCH` 22, which has no gate either: the turret for both elements has the NECTAR head on a
+ * lower deck, and the doubles have a lip and stand where they were asked to.
  *
  * THE BYTE-IDENTITY PINS, recorded on feat/robot-import 3d9a4120 BEFORE any fixed-shooter code
  * existed (`docs/area/biobuzz.md`, "THE FIXED LAUNCHER"): four robots — the old StarterBot DUMPER
@@ -57,45 +59,45 @@ function fnv(s: string): number {
  * assists on, the fire button on a cadence. Never re-record one to make a fixed-shooter change pass.
  */
 const PINS: Record<'2d' | '3d', string> = {
-  '2d': 'fired=15 1738219178:381042503 3654147012:378684628 50275896:4242172050',
-  '3d': 'fired=16 4161061520:1404906566 4269682645:3773345100',
+  '2d': 'fired=15 3609320608:1054130255 740789708:2963145991 3978447150:2116447093',
+  '3d': 'fired=14 3793651823:2177791772 426371831:2978112452',
 };
 /** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
  *  folded and lift them on a full hopper. With the intakes held down (`intakeStaysDown`) it is this, as before */
-const PIN_PATCH19_3D = 'fired=13 801402806:1689959409 1983820729:3218721162';
+const PIN_PATCH19_3D = 'fired=11 2636021137:158078598 1059256285:2039950093';
 /** both re-recorded 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch an
  *  element. These are the pins they had; a world stepped under patch 17 must reproduce them. */
 const PINS_PATCH17: Record<'2d' | '3d', string> = {
-  '2d': 'fired=16 2287359990:3000712325 4152557521:4204935425 2846198306:2821364926',
-  '3d': 'fired=17 1393537052:1369631881 3720031406:320050491',
+  '2d': 'fired=22 3495070526:986346473 4026054734:2962092636 3345658298:3142007764',
+  '3d': 'fired=14 2575297781:2825121225 462470771:654898385',
 };
 /** both re-recorded 2026-12-25 for `SIM_PATCH` 17: the launcher stands on the upper body. These are the
  *  pins they had; a world stepped under patch 16 must reproduce them. */
 const PINS_PATCH16: Record<'2d' | '3d', string> = {
-  '2d': 'fired=21 259919270:1963431163 597978230:4078379328 1168284419:2331587296',
-  '3d': 'fired=14 1986261648:380101292 107629468:1452795115',
+  '2d': 'fired=19 2789236159:2842640921 2973990263:3713490269 2311705215:1435495660',
+  '3d': 'fired=18 3208817803:1039452830 666666895:993507458',
 };
 /** both re-recorded 2026-12-25 for `SIM_PATCH` 16: the intake is open at its ends, so these robots
  *  collect more. These are the pins they had; a world stepped under patch 15 must reproduce them. */
 const PINS_PATCH15: Record<'2d' | '3d', string> = {
-  '2d': 'fired=17 1714706767:2020001497 835531751:3760665382 4147833800:283298629',
-  '3d': 'fired=12 2419699651:76657036 3935445204:3029272043',
+  '2d': 'fired=13 64498412:3724925275 4681162:615249647 1853545616:678912678',
+  '3d': 'fired=13 2018138841:1842352984 2616265467:1491953147',
 };
 /** `'3d'` re-recorded 2026-12-16 for `SIM_PATCH` 15: only boxes meet the tiles, and a turret's cylinder
  *  has a contact skin. This is the pin it had; a world stepped under patch 14 must still reproduce it. */
-const PIN_3D_PATCH14 = 'fired=12 1078622564:2779572650 1972757496:667078706';
+const PIN_3D_PATCH14 = 'fired=17 817107896:454369102 877596446:292787826';
 /** `'2d'` re-recorded 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): the worldHash halves — the
  *  physics — are unchanged, and only the penalty state in the whole-world JSON moved. This is the
  *  pin it had, and a world stepped under patch 12 must still reproduce it. */
-const PIN_2D_PATCH12 = 'fired=17 1714706767:2020001497 835531751:3760665382 4147833800:1758093561';
+const PIN_2D_PATCH12 = 'fired=13 64498412:216080253 4681162:490036748 1853545616:2634542118';
 /** `'3d'` re-recorded 2026-10-04 for `SIM_PATCH` 7: a robot meets a FLOWER's middle and top plates
  *  over their measured outline, not a box. This is the pin it had; a world stepped under patch 6
  *  must still reproduce it. */
-const PIN_3D_PATCH6 = 'fired=12 2136863818:60406104 912549900:3253078839';
+const PIN_3D_PATCH6 = 'fired=13 3975229412:3020051200 1445995063:2630089850';
 /** `'3d'` was re-recorded 2026-10-02 for `SIM_PATCH` 3 — the 3D wall square-up moved into the solve,
  * not a fixed-shooter change. This is the pin it had, and a world stepped under patch 2 (a replay
  * recorded before) must still reproduce it exactly. */
-const PIN_3D_PATCH2 = 'fired=11 859078887:916151894 3307287855:1965646986';
+const PIN_3D_PATCH2 = 'fired=13 2536307789:3022588711 4071063628:3770539560';
 const PIN_SPECS: Partial<RobotSpec>[] = [
   { drivetrain: 'tank', driveRpm: 286, length: 15, width: 16, intakeMount: 'front', scoreMode: 'dumper', shooterMount: 'front', ballStorage: 4, bbMech: { launcher: { kind: 'dumper', mount: 'front', hoodDeg: 75 }, lift: null } },
   { scoreMode: 'turret', intakeMount: 'front', bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } },
