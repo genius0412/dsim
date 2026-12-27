@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { screenFadeMs } from './screenFade';
 import { useDialog } from './useDialog';
 import {
@@ -18,6 +18,7 @@ import { POWER_DRAW_MAX } from '../config';
 import { MobileControls, useViewport } from './MobileControls';
 import { useTurn } from './PhoneScreens';
 import { footSpan, packTouchControls, touchButtonsOf, touchStage, withDriveThumb } from './mobileActions';
+import { EVENT_LINE_FADE_MS } from './eventLine';
 import { timerPanel } from './timerPanel';
 import { loadResults } from './resultsLoader';
 import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
@@ -1632,7 +1633,8 @@ function Hud({
           <div className="ds-sr">{hud.countdown > 3 ? 'Match begins in' : hud.countdown}</div>
         )}
         {hud.toasts.map((t) => (
-          <div key={t.id} className={showEventLog ? 'eventlog-line' : 'ds-sr'}>
+          // `--log-read`: how long this line stands before it fades, by its length and its turn (`eventLine.ts`)
+          <div key={t.id} className={showEventLog ? 'eventlog-line' : 'ds-sr'} style={{ '--log-read': `${Math.round(t.until - t.at - EVENT_LINE_FADE_MS)}ms` } as CSSProperties}>
             {t.text}
           </div>
         ))}

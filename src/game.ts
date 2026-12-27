@@ -80,6 +80,7 @@ import { beamRide } from './games/chain/beams';
 import { robotsEnabled } from './sim/match';
 import { ReplayRecorder, worldResult, type Replay, type ReplayResult } from './sim/replay';
 import { netScore, PaceCurveRecorder, type PaceCurve } from './ui/pace/curve';
+import { eventLineUntil } from './ui/eventLine';
 import { MATCH_SETTLE_MAX_S, newSettleClock, settleStep } from './sim/settle';
 import { practiceSaveDecision } from './replaySavePolicy';
 import { readRenderStats } from './perfStats';
@@ -212,6 +213,8 @@ export interface Toast {
   id: number;
   text: string;
   at: number; // performance.now() ms
+  /** when it is taken away, the fade included (`eventLineUntil`) */
+  until: number;
 }
 
 /** one driver's overall-ELO change on the results screen (ranked matches only) */
@@ -2072,10 +2075,15 @@ export class GameController {
     // SOLO drains world.events directly; MULTIPLAYER drains netEvents (the de-duped
     // authoritative tail collected at reconcile), ignoring prediction/replay events.
     const drain = this.session ? this.netEvents : this.world.events;
+    // each for as long as it takes to read, and in turn (`eventLine.ts`): a foul line is the one place its
+    // reason is given
     for (const e of drain) {
-      this.toasts.push({ id: ++this.toastId, text: e, at: performance.now() });
+      const at = performance.now();
+      this.toasts.push({ id: ++this.toastId, text: e, at, until: eventLineUntil(e, at, this.toasts[this.toasts.length - 1]?.until) });
     }
-    this.toasts = this.toasts.filter((x) => performance.now() - x.at < 2500).slice(-5);
+    // AT MOST FIVE: a sixth written while five are up takes the oldest off at once, before its time. Left so:
+    // dropping from the other end would lose a foul nobody had seen.
+    this.toasts = this.toasts.filter((x) => performance.now() < x.until).slice(-5);
     drain.length = 0;
   }
 

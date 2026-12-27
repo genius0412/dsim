@@ -1890,6 +1890,21 @@ The decisions are pure functions checked in smoke.
   - **No view button and no frame rate over the field.** Match view (whole field, or follow the robot) is
     in Controls and is the Camera pick (`auto` / `chase`); the 2D games follow through `Camera.follow`,
     which stops near the field's edge. The performance read-out is off on touch until it is turned on.
+  - ⚠️ **EVENT LINES (`.eventlog-line`): UP FOR THEIR READING TIME, IN TURN, IN THE ORDER WRITTEN**
+    (2026-12-27). A line stays three words a second, 2 s at least, then the half-second fade
+    (`src/ui/eventLine.ts`; it was a flat 2.5 s, and BIOBUZZ's longest foul line is 15 words). One written
+    while another is up gets a turn of its own after it (`eventLineUntil`: its words, a second at least, six
+    seconds' wait at most for a whole turn). It is never taken away before the line ahead of it has been gone a
+    second and its fade, until it is `EVENT_LINE_LAST_MS` (12 s) old: a phone shows a line with no room only
+    when the ones ahead of it have gone, and with the wait alone four lines in a second lost the fourth unseen
+    on a 568 phone. One limit for every length, or the order breaks at the limit. EVERY SCREEN gets the times:
+    on tablets and desktop the lines are where they were and stay longer.
+    - AT MOST FIVE LINES ARE KEPT (`GameController`, `.slice(-5)`, as before). A sixth written while five are
+      up takes the oldest off at once, with no fade and before its time: six fouls half a second apart cut the
+      first 1.3 s early. Left as it was: the other end would drop a foul nobody had seen.
+    - `GameController` drops a toast at its `until`; `GameView` gives the sheet the same number as
+      `--log-read`. Never a second number in CSS: the fade would start after the line was removed.
+    - Checks: TUTORIAL lane, `match log: a line is up for as long as it takes to read` and the five after it.
 - **A PHONE'S ROOM** (`PhoneRoom.tsx`) takes `RoomScreenProps` and works either way up; `Lobby` picks it.
   A new room control needs a home in both. Ready and Start hold still and the seats scroll. A seat's
   actions, the settings and React are sheets (`PhoneSheet`); `SetupDrawer` is the desktop's own.

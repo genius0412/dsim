@@ -30,6 +30,9 @@ import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { biobuzzColliders } from '../../src/games/biobuzz/colliders';
 import { hiveWillTip } from '../../src/games/biobuzz/hive';
 import { footSpan, packTouchControls, visibleTouchButtons, withDriveThumb } from '../../src/ui/mobileActions';
+import * as eventLineLib from '../../src/ui/eventLine';
+import { EVENT_LINE_FADE_MS, EVENT_LINE_MIN_MS, READ_WORDS_PER_S, eventLineLifeMs, eventLineReadMs, eventLineWords } from '../../src/ui/eventLine';
+import { foulEventText, warningEventText } from '../../src/sim/penaltyLog';
 import { MobileControls, tightLabel } from '../../src/ui/MobileControls';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { BB3_HIVE_PIVOT_Z, BB_FLOWERS, BB_FRAME_BAR_IN, BB_FRAME_BAR_OUT, BB_FRAME_Y, BB_GARDEN, BB_HALF_X, BB_HIVE_CELL_DY, BB_HIVE_OPEN_Z, BB_HIVE_X, BB_LZ, BB_PRESETS, BB_PTS } from '../../src/games/biobuzz/config';
@@ -8366,5 +8369,94 @@ export function tutorialChecks(check: Check): void {
         }
       }
     }
+  }
+  {
+    // ── A REAL MATCH ON A SIDEWAYS PHONE: the event lines at the foot and up for long enough to read, DECODE's
+    //    notes off its goal. Read from the sheets, the pad's own packer and the real 2D camera. ──
+    const at = (f: string): string => codeOf(readFileSync(join(root, f), 'utf8'));
+    const phone = at('src/ui/phone.css');
+    const styles = at('src/ui/styles.css');
+    const view = at('src/ui/GameView.tsx');
+    const game = at('src/game.ts');
+    const body = (css: string, sel: string): string => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === sel).map((m) => m[2]).join(' ');
+    const decl = (css: string, prop: string): string => new RegExp(`(?:^|[\\s;])${prop}:\\s*([^;]+);`).exec(css)?.[1]?.trim() ?? '';
+
+    // ── HOW LONG A LINE IS UP: three words a second, and never less than the 2 s every line had ──
+    const g402 = foulEventText('major', 'red', 20, 'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO');
+    const g425 = foulEventText('minor', 'red', 5, 'G425 contact in the secret tunnel');
+    const real = [g402, g425, foulEventText('major', 'red', 15, 'G417 opponent gate'), foulEventText('minor', 'blue', 5, 'G422 pinning'), warningEventText('blue', 'G407 CONTROL of 5+ elements'), 'AUTO', 'GATE OPEN', 'BLUE HIVE SPILLS 12', 'AUTO PATTERN +2'];
+    const slow = real.filter((t) => eventLineReadMs(t) < Math.max(EVENT_LINE_MIN_MS, (eventLineWords(t) * 1000) / READ_WORDS_PER_S) || eventLineLifeMs(t) !== eventLineReadMs(t) + EVENT_LINE_FADE_MS);
+    const el = eventLineLib as unknown as { eventLineUntil?: (text: string, at: number, before?: number) => number; EVENT_LINE_TURN_MS?: number; EVENT_LINE_WAIT_MS?: number };
+    const until = (text: string, at: number, before?: number): number => el.eventLineUntil?.(text, at, before) ?? NaN;
+    const drop = /this\.toasts = this\.toasts\.filter\(\(x\) => ([^;]+?)\)\.slice\(-5\);/.exec(game)?.[1] ?? '';
+    const given = /this\.toasts\.push\(\{ id: \+\+this\.toastId, text: e, at, until: ([^}]+?) \}\);/.exec(game)?.[1] ?? '';
+    check(
+      'match log: a line is up for as long as it takes to read (three words a second, 2 s at least), and the controller drops it then and not at a flat 2.5 s',
+      slow.length === 0 && eventLineWords(g402) === 15 && eventLineReadMs(g402) === 5000 && eventLineReadMs(g425) === 3334 && eventLineReadMs('AUTO') === 2000 && eventLineReadMs('BLUE HIVE SPILLS 12') === 2000 && until(g402, 1000) === 6500 && until('AUTO', 1000) === 3500 && drop === 'performance.now() < x.until' && given === 'eventLineUntil(e, at, this.toasts[this.toasts.length - 1]?.until)',
+      `dropped at "${drop}", given "${given}", too short: ${slow.join(' | ')}`,
+    );
+    const anim = /^log-out ([\d.]+)s ease-in var\(--log-read, ([\d.]+)s\) forwards$/.exec(decl(body(styles, '.eventlog-line'), 'animation'));
+    check(
+      'match log: ...and it fades when its own time is over: the sheet waits for `--log-read`, which the HUD gives each line from the same number the controller drops it at, with the old 2 s and the half-second fade as the two fixed numbers',
+      !!anim && Number(anim[1]) * 1000 === EVENT_LINE_FADE_MS && Number(anim[2]) * 1000 === EVENT_LINE_MIN_MS && /className=\{showEventLog \? 'eventlog-line' : 'ds-sr'\} style=\{\{ '--log-read': `\$\{Math\.round\(t\.until - t\.at - EVENT_LINE_FADE_MS\)\}ms` \}/.test(view),
+      decl(body(styles, '.eventlog-line'), 'animation'),
+    );
+    {
+      // LINES TAKE TURNS: one written while another is up has its own reading time after that one is gone
+      const warn = warningEventText('blue', 'G407 CONTROL of 5+ elements');
+      const first = until(g402, 0);
+      const second = until(warn, 400, first);
+      const words = (t: string): number => Math.max(el.EVENT_LINE_TURN_MS ?? NaN, Math.ceil((eventLineWords(t) * 1000) / READ_WORDS_PER_S));
+      // the three of a phase change, written in one tick
+      const burst = ['AUTO COMPLETE', 'AUTO PATTERN +2', 'DRIVER-CONTROLLED'].reduce<number[]>((got, t) => [...got, until(t, 0, got[got.length - 1])], []);
+      check(
+        'match log: lines take turns. A warning written 0.4 s after the longest foul line is up for its own reading time after that line is gone (on a phone that is when it is first seen), and a line written when nothing is up is not held',
+        first === 5500 && second === first + words(warn) + EVENT_LINE_FADE_MS && second - first - EVENT_LINE_FADE_MS >= (eventLineWords(warn) * 1000) / READ_WORDS_PER_S && until(warn, 9000, first) === 9000 + eventLineLifeMs(warn) && until(warn, 400, 0) === 400 + eventLineLifeMs(warn) && el.EVENT_LINE_TURN_MS === 1000,
+        `${first} then ${second}`,
+      );
+      check('match log: ...and the three lines of a phase change go one after another, a second apart, not all at 2.5 s and not 2.5 s each', burst.join() === '2500,4000,5500', burst.join());
+      // a rough 2v2 writes a line a second for a minute: the turns must not run away from the match
+      let last = 0;
+      let worst = 0;
+      for (let t = 0; t < 60_000; t += 1000) {
+        last = until(g425, t, last);
+        worst = Math.max(worst, last - t);
+      }
+      check('match log: ...and with a foul a second for a minute no line waits more than six seconds for a whole turn or is up more than twelve after it was written, so the last is gone twelve seconds after the match goes quiet', el.EVENT_LINE_WAIT_MS === 6000 && worst === 12_000 && last - 59_000 <= 12_000, `${worst} ms`);
+      // IN THE ORDER THEY WERE WRITTEN. A phone shows a line with no room only when the ones ahead of it have
+      // gone, so a line taken away before the one ahead of it can go unseen. Four in a second on a 568 phone
+      // (measured in the app, BIOBUZZ) lost the fourth; a lesson's 140px lane lost the third and the fourth.
+      const elLast = eventLineLib as unknown as { EVENT_LINE_LAST_MS?: number };
+      const least = (el.EVENT_LINE_TURN_MS ?? 1000) + EVENT_LINE_FADE_MS;
+      const oldest = elLast.EVENT_LINE_LAST_MS ?? 12_000;
+      const four: (readonly [string, number])[] = [[g402, 140], [foulEventText('major', 'blue', 20, 'G402 crossing into the opponent’s half in AUTO'), 470], [warn, 810], ['RED HIVE SPILLS 12', 1230]];
+      const leave = (lines: readonly (readonly [string, number])[]): number[] => lines.reduce<number[]>((got, [t, at]) => [...got, until(t, at, got[got.length - 1])], []);
+      /** the first line that leaves before the one ahead of it has been gone a second and its fade, without being `oldest` old */
+      const jumps = (lines: readonly (readonly [string, number])[]): string => {
+        const u = leave(lines);
+        const i = u.findIndex((x, k) => k > 0 && (x < u[k - 1]! || (x < u[k - 1]! + least && x < lines[k]![1] + oldest)));
+        return i < 0 ? '' : `"${lines[i]![0].slice(0, 28)}" written at ${lines[i]![1]} leaves at ${u[i]}, the line ahead of it at ${u[i - 1]}`;
+      };
+      // every burst of the real lines, three to eight of them, each 0.1 to 1.5 s after the one before
+      let rnd = 20261227;
+      const next = (n: number): number => {
+        rnd = (Math.imul(rnd, 1664525) + 1013904223) >>> 0;
+        return rnd % n;
+      };
+      let bad = jumps(four);
+      let longest = 0;
+      for (let k = 0; k < 500 && bad === ''; k++) {
+        let at = 0;
+        const lines = Array.from({ length: 3 + next(6) }, () => [real[next(real.length)]!, (at += 100 + next(1400))] as const);
+        bad = jumps(lines);
+        leave(lines).forEach((x, i) => (longest = Math.max(longest, x - lines[i]![1])));
+      }
+      check(
+        'match log: ...and they leave in the order they were written: no line is taken away before the one ahead of it has been gone a second and its fade (so one that waited unseen on a phone is shown), unless it is twelve seconds old; four in a second lose none',
+        bad === '' && elLast.EVENT_LINE_LAST_MS === 12_000 && longest <= 12_000,
+        bad || `longest ${longest} ms, limit ${elLast.EVENT_LINE_LAST_MS}`,
+      );
+    }
+
   }
 }

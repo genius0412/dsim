@@ -1704,7 +1704,10 @@ button {
   font-weight: 700;
   letter-spacing: 1px;
   color: var(--ds-ink-dim);
-  animation: log-out 0.5s ease-in 2s forwards;
+  /* `--log-read` is this line's own time before the fade (`eventLine.ts`, set by `GameView`): 2 s for a
+     short one, as it always was, three words a second for a foul line that takes longer to read, and its
+     turn after the line before it */
+  animation: log-out 0.5s ease-in var(--log-read, 2s) forwards;
 }
 
 /* the BIOBUZZ PIN countdown — a live value, not a fact that happened, so unlike an ordinary

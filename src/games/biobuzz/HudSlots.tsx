@@ -324,7 +324,7 @@ export function BiobuzzHudChips({ hud }: GameHudProps) {
  * countdown and G407's CONTROL 5+.
  *
  * `BbPinHud.nextIn` ticks continuously, which is exactly the shape the toast log cannot hold —
- * a toast decays after 2.5 s and would have to re-fire every frame to stay lit, which is not a
+ * a toast decays after its reading time (2 s or more, `eventLine.ts`) and would have to re-fire every frame to stay lit, which is not a
  * toast, it is a second HUD. CONTROL 5+ isn't continuous the same way, but it is still a call
  * to action rather than a fact ("do something differently right now"), which is what belongs
  * in the driver's eyeline rather than parked as furniture in the HUD card — so it moved here
