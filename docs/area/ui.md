@@ -1096,7 +1096,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   took 70 s to 9 min here, and for all of it a new best could not be raced; smoke asserts the live
   curve equals the re-simulated one. While a NEW run's curve is still being made the tag reads `—`,
   never the previous run's curve under the new run's name (`usePace`'s `shownRun`).
-- **No popup toasts over the field** — events go to the muted left-edge log; zone status lives
+- **No popup toasts over the field** — events go to the muted left-edge log (in a sideways phone's match, to
+  the foot between the thumbs, where they do stand on the field's low end: PHONES AND TABLETS); zone status lives
   in the top-right chips. The EVENT TOASTS (`EventToasts.tsx`, rules in `docs/area/accounts.md`)
   keep this by WAITING: the queue is held while the match screen is up, results included, while a
   replay plays, and while any `useDialog` is open, and a toast on screen when a hold starts goes
@@ -1905,6 +1906,21 @@ The decisions are pure functions checked in smoke.
     - `GameController` drops a toast at its `until`; `GameView` gives the sheet the same number as
       `--log-read`. Never a second number in CSS: the fade would start after the line was removed.
     - Checks: TUTORIAL lane, `match log: a line is up for as long as it takes to read` and the five after it.
+  - ⚠️ **IN A SIDEWAYS PHONE'S MATCH THE EVENT LINES ARE AT THE FOOT, BETWEEN THE THUMBS** (2026-12-27), in
+    every game, in the span `logSpan` measures from the pad (`--log-left`, `--log-width`), no higher than
+    `LOG_STRIP` (104). Top centre, a foul line began behind the sponsor chip and ended on the goal. NOT OFF THE
+    FIELD: in DECODE at 568 wide one line covers 9px of its low edge and two cover 33 (34 before), at 667 two
+    cover 14; BIOBUZZ's and Chain Reaction's fields reach the foot, so two or three stacked lines stand on the
+    low end and, at 568 wide, on a robot still at its start (24 to 27px). "No popup toasts over the field" is
+    bent here, knowingly.
+    - The span is the pad AT REST. A stick's base floats to the thumb and is drawn over the HUD, so a thumb put
+      down inward of its ring stands the base on the lines' end.
+    - PINNED LINES SHARE THE STRIP (`GamePinnedNotice`, WAITING; about 24px each): with all three of BIOBUZZ's
+      up (CONTROL 5+, G408, a PIN count) no foul line of two rows fits, and it waits unseen in the hidden column.
+    - A LESSON keeps its lane (left gutter, top 172) and stops at the stick under it (`logFloor`,
+      `--log-floor`), but the box is never shorter than the tallest line there is, or that line is never shown.
+    - Checks: TUTORIAL lane, `match log (WxH, game)`, `match log: with a button of the player's own` and
+      `lesson log:`.
 - **A PHONE'S ROOM** (`PhoneRoom.tsx`) takes `RoomScreenProps` and works either way up; `Lobby` picks it.
   A new room control needs a home in both. Ready and Start hold still and the seats scroll. A seat's
   actions, the settings and React are sheets (`PhoneSheet`); `SetupDrawer` is the desktop's own.

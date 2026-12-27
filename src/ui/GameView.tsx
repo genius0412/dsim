@@ -17,7 +17,7 @@ import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../inpu
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls, useViewport } from './MobileControls';
 import { useTurn } from './PhoneScreens';
-import { footSpan, packTouchControls, touchButtonsOf, touchStage, withDriveThumb } from './mobileActions';
+import { footSpan, logFloor, logSpan, packTouchControls, touchButtonsOf, touchStage, withDriveThumb } from './mobileActions';
 import { EVENT_LINE_FADE_MS } from './eventLine';
 import { timerPanel } from './timerPanel';
 import { loadResults } from './resultsLoader';
@@ -816,7 +816,16 @@ export function GameView({
   const pad = usePad();
   /** the thumb pad is on screen: a watcher drives nothing, and a controller takes its place */
   const touchPad = coarsePointer && (!pad || editingLayout) && !session?.spectator;
-  const placed = touchPad && stage && hud?.tutorial ? packTouchControls(touchButtonsOf(hud, settings.spec), settings.mobileLayout, vp) : null;
+  const placed = touchPad && stage && hud ? packTouchControls(touchButtonsOf(hud, settings.spec), settings.mobileLayout, vp) : null;
+  /** WHERE A PHONE'S EVENT LINES GO, from where the pad really is: at the foot between the thumbs in a match
+   *  (`logSpan`), and no further down than the stick under them in a lesson (`logFloor`). `phone.css` reads these. */
+  const logAt = logSpan(placed ? [placed.drive, placed.turn, ...placed.buttons] : [], vp);
+  const logRoom =
+    stage !== 'phone'
+      ? undefined
+      : hud?.tutorial
+        ? placed && ({ '--log-floor': `${Math.round(logFloor([placed.drive, placed.turn], vp))}px` } as CSSProperties)
+        : logAt && ({ '--log-left': `${Math.round(logAt.left)}px`, '--log-width': `${Math.round(logAt.width)}px` } as CSSProperties);
   /** the tutorial card at the foot of the screen (`cardAtFoot`), and where between the thumb controls.
    *  Not on a touch screen held upright: the card is clear of the field there, and the pad has the foot */
   const cardLow = useRef(false);
@@ -935,7 +944,7 @@ export function GameView({
       {/* `view-3d` is the HUD's fixed dark scrim (plan-3d.md §4.7) — see `scene3d` above for why
           it tracks a live scene rather than the view preference, and the `.game-root.view-3d`
           block in styles.css for what it actually changes. */}
-      <div className={`game-root${scene3d ? ' view-3d' : ''}${stage ? ` ${stage === 'phone' ? 'ph' : 'tb'}-match` : ''}`} ref={rootRef} tabIndex={-1}>
+      <div className={`game-root${scene3d ? ' view-3d' : ''}${stage ? ` ${stage === 'phone' ? 'ph' : 'tb'}-match` : ''}`} style={logRoom || undefined} ref={rootRef} tabIndex={-1}>
       {/* BIOBUZZ 3D SEAM: the box a live scene mounts its own canvas into, UNDER this one
           (`docs/biobuzz/plan-3d.md` §4.1/§4.7) — see `.game-viewport` in styles.css. Every
           game/session with no `scene` module renders exactly the plain `.game-canvas` this

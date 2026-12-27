@@ -30,6 +30,7 @@ import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { biobuzzColliders } from '../../src/games/biobuzz/colliders';
 import { hiveWillTip } from '../../src/games/biobuzz/hive';
 import { footSpan, packTouchControls, visibleTouchButtons, withDriveThumb } from '../../src/ui/mobileActions';
+import * as touchPadLib from '../../src/ui/mobileActions';
 import * as eventLineLib from '../../src/ui/eventLine';
 import { EVENT_LINE_FADE_MS, EVENT_LINE_MIN_MS, READ_WORDS_PER_S, eventLineLifeMs, eventLineReadMs, eventLineWords } from '../../src/ui/eventLine';
 import { foulEventText, warningEventText } from '../../src/sim/penaltyLog';
@@ -8376,10 +8377,29 @@ export function tutorialChecks(check: Check): void {
     const at = (f: string): string => codeOf(readFileSync(join(root, f), 'utf8'));
     const phone = at('src/ui/phone.css');
     const styles = at('src/ui/styles.css');
+    const shell = at('src/ui/shell.css');
     const view = at('src/ui/GameView.tsx');
     const game = at('src/game.ts');
+    const inner = (query: string): string => [...phone.matchAll(/(@media [^{]+)\{((?:[^{}]+\{[^{}]*\})*)\s*\}/g)].filter((m) => m[1].trim() === `@media ${query}`).map((m) => m[2]).join('');
+    const base = phone.replace(/@media [^{]+\{(?:[^{}]+\{[^{}]*\})*\s*\}/g, '');
     const body = (css: string, sel: string): string => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === sel).map((m) => m[2]).join(' ');
     const decl = (css: string, prop: string): string => new RegExp(`(?:^|[\\s;])${prop}:\\s*([^;]+);`).exec(css)?.[1]?.trim() ?? '';
+    /** a length made of px and spacing tokens, added up */
+    const len = (css: string, prop: string): number => {
+      const t = decl(css, prop);
+      return t === '' ? NaN : [...t.replace(/var\(--ph-[lr]\)/g, '12px').matchAll(/([-+])?\s*(?:var\((--ds-s-\d)\)|(\d+)px)/g)].reduce((n, m) => n + (m[1] === '-' ? -1 : 1) * Number(m[3] ?? new RegExp(`${m[2]}:\\s*(\\d+)px`).exec(shell)?.[1] ?? NaN), 0);
+    };
+    const hits = (a: MarkerBox, b: MarkerBox): boolean => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+    const pad = touchPadLib as unknown as {
+      LOG_STRIP?: number;
+      LESSON_LOG?: { top: number; lane: number };
+      logSpan?: (c: readonly { x: number; y: number; size: number }[], vp: { w: number; h: number; l?: number; r?: number }) => { left: number; width: number } | null;
+      logFloor?: (c: readonly { x: number; y: number; size: number }[], vp: { w: number; h: number; l?: number; r?: number }) => number;
+    };
+    const boxOf = (c: { x: number; y: number; size: number }): MarkerBox => ({ x: c.x - c.size / 2, y: c.y - c.size / 2, w: c.size, h: c.size });
+    const PHONES = [[568, 320], [640, 360], [667, 375], [740, 360], [844, 390]] as const;
+    const LOG = '.ph-match .eventlog';
+    const LESSON = '.ph-match:has(> .ds-tut) .eventlog';
 
     // ── HOW LONG A LINE IS UP: three words a second, and never less than the 2 s every line had ──
     const g402 = foulEventText('major', 'red', 20, 'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO');
@@ -8458,5 +8478,125 @@ export function tutorialChecks(check: Check): void {
       );
     }
 
+    // ── WHERE THEY STAND IN A MATCH: at the foot between the thumbs, under nothing and on no control ──
+    const log = body(base, LOG);
+    const strip = pad.LOG_STRIP ?? NaN;
+    const atFoot = /(?:^|[\s;])bottom:/.test(log) && !/top: var\(--ds-s-3\)/.test(log);
+    check(
+      'match log (css): a phone’s lines stand at the foot in the span the pad leaves, no higher than the strip the span is measured for, and a line with no room is outside the box and not on a control',
+      atFoot && len(log, 'bottom') === 4 && /^var\(--log-left, /.test(decl(log, 'left')) && /^var\(--log-width, /.test(decl(log, 'width')) && len(log, 'max-height') === strip - 4 && decl(log, 'flex-wrap') === 'wrap' && decl(log, 'overflow') === 'hidden' && decl(body(base, `${LOG}::before`), 'width') === '100%' && decl(log, 'gap') === 'var(--ds-s-1)' && decl(body(base, `${LOG}::before`), 'margin-bottom') === 'calc(-1 * var(--ds-s-1))' && !/transform/.test(log),
+      `${log.replace(/\s+/g, ' ').trim()} | strip ${strip}`,
+    );
+    check(
+      'match log: ...and `GameView` gives that span from the pad on screen (`logSpan`), which it lays out for a match as well as a lesson, in a match only: a lesson keeps its own place and gets the floor under it',
+      // the pad was laid out for a lesson alone (`hud?.tutorial`): asked for a match the span came back empty and the lines went to the sheet's fallback
+      /const placed = touchPad && stage && hud \? packTouchControls\(touchButtonsOf\(hud, settings\.spec\), settings\.mobileLayout, vp\) : null;/.test(view) &&
+        /: logAt && \(\{ '--log-left': `\$\{Math\.round\(logAt\.left\)\}px`, '--log-width': `\$\{Math\.round\(logAt\.width\)\}px`/.test(view) && /logSpan\(placed \? \[placed\.drive, placed\.turn, \.\.\.placed\.buttons\] : \[\], vp\)/.test(view) && /hud\?\.tutorial\s*\? placed && \(\{ '--log-floor':/.test(view) && /style=\{logRoom \|\| undefined\}/.test(view),
+    );
+    /** where the sheet puts a phone's lines in a match: the strip at the foot, or (as it was) two rows top centre */
+    const logBox = (w: number, h: number, span: { left: number; width: number } | null | undefined): MarkerBox =>
+      atFoot && span ? { x: span.left, y: h - strip, w: span.width, h: strip - 4 } : { x: w / 4, y: len(log, 'top'), w: w / 2, h: 34 };
+    const sponsor: MarkerBox = { x: 68, y: 12, w: 174, h: 44 };
+    const score: MarkerBox = { x: 12, y: 68, w: 118, h: 140 };
+    {
+      // a pad of the player's own: a button dragged into the middle of the foot leaves a sliver on its left
+      const p = packTouchControls(visibleTouchButtons('decode', { spec: DEFAULT_SPEC, autoIntake: true, autoFire: true, fieldCentric: true, aimAssist: true }), DEFAULT_MOBILE_LAYOUT, { w: 568, h: 320 });
+      const all = [p.drive, p.turn, ...p.buttons];
+      const whole = pad.logSpan?.(all, { w: 568, h: 320 });
+      const span = (x: number): { left: number; width: number } | null | undefined => pad.logSpan?.([...all, { x, y: 290, size: 44 }], { w: 568, h: 320 });
+      check(
+        'match log: with a button of the player’s own in the middle of the foot the lines take the middle half (the sheet’s fallback), not a sliver the longest line could never stand in; one further along just shortens the span',
+        !!whole && span(300) === null && /^var\(--log-left, 25%\)$/.test(decl(log, 'left')) && /^var\(--log-width, 50%\)$/.test(decl(log, 'width')) && span(420)?.left === whole.left && Math.abs((span(420)?.width ?? 0) - (420 - 22 - 8 - whole.left)) < 0.01,
+        `${JSON.stringify(whole)} / ${JSON.stringify(span(300))} / ${JSON.stringify(span(420))}`,
+      );
+    }
+    for (const [w, h] of PHONES) {
+      const onPad: string[] = [];
+      let narrowest = Infinity;
+      for (const gameId of ['decode', 'biobuzz'] as const) {
+        const spec = gameId === 'biobuzz' ? BB_DEFAULT_SPEC : DEFAULT_SPEC;
+        // a new player's pad (everything automatic) and the fullest one, with either thumb driving
+        for (const auto of [true, false])
+          for (const right of [false, true]) {
+            const set = visibleTouchButtons(gameId, { spec, autoIntake: auto, autoFire: auto, fieldCentric: auto, aimAssist: true });
+            const p = packTouchControls(set, withDriveThumb(DEFAULT_MOBILE_LAYOUT, right), { w, h });
+            const all = [p.drive, p.turn, ...p.buttons];
+            const span = pad.logSpan?.(all, { w, h });
+            const box = logBox(w, h, span);
+            narrowest = Math.min(narrowest, box.w);
+            const under = all.filter((c) => hits(box, boxOf(c))).length;
+            const card: MarkerBox = { x: w - 12 - (gameId === 'decode' ? 85 : 52), y: 12, w: gameId === 'decode' ? 85 : 52, h: 126 };
+            const met = Object.entries({ sponsor, score, card }).filter(([, b]) => hits(box, b)).map(([k]) => k);
+            if (under > 0 || met.length > 0) onPad.push(`${gameId} ${auto ? 'auto' : 'full'} ${right ? 'right' : 'left'}: ${under} controls, ${met.join(' ')}`);
+          }
+      }
+      check(`match log (${w}x${h}): the lines’ strip is clear of every thumb control, the sponsor, the score and the hopper card, in both games, on a new player’s pad and the fullest, whichever thumb drives`, onPad.length === 0, onPad.slice(0, 3).join('; '));
+      // the longest line there is (BIOBUZZ's G402, 86 letters at 5.7px in a row of the width less 18): its rows, one over for words that break early
+      const rows = Math.ceil((86 * 5.7) / (narrowest - 18)) + 1;
+      check(`match log (${w}x${h}): ...and it is wide enough that the longest foul line there is, and a short one after it, stand whole in the strip`, narrowest >= 190 && rows * 14 + 6 + 4 + 20 <= strip - 4, `${narrowest.toFixed(0)}px, ${rows} rows`);
+      for (const alliance of ['blue', 'red'] as const) {
+        const { cam } = flatMarkerView(w, h, alliance, true, null);
+        const world = createDecodeWorld('match', 20260918, [tutorialSetup(alliance, { ...DEFAULT_SPEC })]);
+        const p = cam.worldToScreen(world.robots[0]!.pos);
+        const reach = 9 * cam.scale;
+        const robot: MarkerBox = { x: p.x - reach, y: p.y - reach, w: 2 * reach, h: 2 * reach };
+        const gc = cam.worldToScreen(goalCenter(alliance));
+        const corners = [cam.worldToScreen({ x: -72, y: -72 }), cam.worldToScreen({ x: 72, y: 72 })];
+        const field = { top: Math.min(corners[0]!.y, corners[1]!.y), bottom: Math.max(corners[0]!.y, corners[1]!.y), left: Math.min(corners[0]!.x, corners[1]!.x), right: Math.max(corners[0]!.x, corners[1]!.x) };
+        // the goal's mouth: two feet about its centre, as much of that as is inside the field's outline (a pixel)
+        const gy = Math.max(field.top + 1, gc.y - 12 * cam.scale);
+        const goal: MarkerBox = { x: gc.x - 12 * cam.scale, y: gy, w: 24 * cam.scale, h: gc.y + 12 * cam.scale - gy };
+        const set = visibleTouchButtons('decode', { spec: DEFAULT_SPEC, autoIntake: true, autoFire: true, fieldCentric: true, aimAssist: true });
+        const p0 = packTouchControls(set, DEFAULT_MOBILE_LAYOUT, { w, h });
+        const box = logBox(w, h, pad.logSpan?.([p0.drive, p0.turn, ...p0.buttons], { w, h }));
+        // one row of a line is 20px (11px type, its padding and edge)
+        const oneRow = atFoot ? h - 4 - 20 >= field.bottom - 1 : len(log, 'top') + 20 <= field.top + 1;
+        check(
+          `match log (${w}x${h}, decode ${alliance}): the lines are off the robot where it starts and off its goal, and one row of them is off the field altogether`,
+          !hits(box, robot) && !hits(box, goal) && oneRow,
+          `lines ${JSON.stringify(box)}, robot ${JSON.stringify(robot)}, goal ${JSON.stringify(goal)}, field ${field.top.toFixed(0)} to ${field.bottom.toFixed(0)}`,
+        );
+
+      }
+    }
+
+    // ── A LESSON'S LINES KEEP THEIR PLACE, AND STOP AT THE STICK ──
+    const lesson = body(base, LESSON);
+    const small = body(inner('(max-width: 660px), (max-height: 340px)'), LESSON);
+    const top = len(lesson, 'top');
+    const offStick: string[] = [];
+    const past: string[] = [];
+    // the box is never shorter than the tallest line there is (BIOBUZZ's G402): five rows in the 140 lane, three in the 208 one
+    const least = (css: string): number => Number(/^max\((\d+)px, calc\(var\(--log-floor\) - 172px \+ var\(--ds-s-2\)\)\)$/.exec(decl(css, 'max-height'))?.[1] ?? NaN);
+    for (const [w, h] of [...PHONES, [800, 360]] as const)
+      for (const gameId of ['decode', 'biobuzz'] as const)
+        for (const right of [false, true]) {
+          const set = visibleTouchButtons(gameId, { spec: gameId === 'biobuzz' ? BB_DEFAULT_SPEC : DEFAULT_SPEC, autoIntake: false, autoFire: false, fieldCentric: false, aimAssist: true });
+          const p = packTouchControls(set, withDriveThumb(DEFAULT_MOBILE_LAYOUT, right), { w, h });
+          const left = right ? p.turn : p.drive;
+          const floor = Math.round(pad.logFloor?.([p.drive, p.turn], { w, h }) ?? NaN);
+          const tallest = w <= 660 || h <= 340 ? least(small) : least(lesson);
+          // what the sheet allows: to the floor and the ring's 8px rim, or the tallest line
+          const room = Math.max(tallest, floor - top + 8);
+          // two short lines (20 each, 4 between) are the pictures; a wrapped line (34) and another are what stood on the stick
+          const twoShort = 44;
+          const ok = floor === Math.round(left.y - left.size / 2) && room >= twoShort && room >= tallest;
+          if (!ok) offStick.push(`${w}x${h} ${gameId} ${right ? 'right' : 'left'}: floor ${floor}, stick from ${(left.y - left.size / 2).toFixed(0)}, room ${room}`);
+          if (top + room > floor + 8 && !past.includes(`${w}x${h} by ${top + room - floor - 8}`)) past.push(`${w}x${h} by ${top + room - floor - 8}`);
+        }
+    check(
+      'lesson log: on a sideways phone the lines stop at the stick under them (8px of its rim, where two short lines have always reached) and the next line waits its turn, so a foul line and another are no longer on DRIVE and its label; the box still holds the tallest line there is',
+      offStick.length === 0 && least(lesson) === 5 * 14 + 6 && least(small) === 3 * 14 + 6 && top === pad.LESSON_LOG?.top && len(small, 'max-width') === pad.LESSON_LOG?.lane && len(lesson, 'width') === len(lesson, 'max-width') && len(small, 'width') === len(small, 'max-width') && len(lesson, 'max-width') === 140 && decl(lesson, 'bottom') === 'auto' && /left: var\(--ph-l\)/.test(lesson),
+      offStick.slice(0, 3).join('; ') || lesson.replace(/\s+/g, ' ').trim(),
+    );
+    check(
+      'lesson log: ...which only on the 360-tall phones over 660 wide is taller than the room to the rim: that one line still ends 6 to 12px past it there, as it always did, and nothing does on a 568, 640, 667 or 844 phone',
+      past.join() === '740x360 by 6,800x360 by 12',
+      past.join(),
+    );
+    check(
+      'match log: nothing else moves (css): a tablet’s lines and a desktop’s are where they were, the foot and its filler are a phone’s alone, and the lines of a lesson are still named by this sheet only',
+      /^\s*top: 116px;\s*left: var\(--ds-s-3\);\s*$/.test(body(base, '.tb-match .eventlog')) && /left: 14px;\s*top: 52px;/.test(body(styles, '.eventlog')) && !/::before/.test(body(styles, '.eventlog::before')) && [...phone.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => m[1].trim()).filter((sel) => /\.eventlog/.test(sel)).every((sel) => /^(@media[^{]*\{\s*)?\.(ph|tb)-match/.test(sel)) && !/\.ds-tut[^{}]*\.eventlog/.test(shell) && atFoot,
+    );
   }
 }
