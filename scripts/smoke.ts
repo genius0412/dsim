@@ -44070,10 +44070,11 @@ function fxImportFixed(): RobotSpec {
     load.stage?.(w, r.id);
     const staged = r.hopper.length;
     const doneAtStage = load.done(w, r.id);
-    run(w, cmd({ driveY: 0.6 }), 0.6);
+    // staged facing up the driver's screen, like every step of the lesson, so the zone is behind it
+    run(w, cmd({ driveY: -0.6 }), 0.6);
     run(w, cmd({}), 2);
     check(
-      'no intake: the tutorial’s load step starts one short, and driving into the zone and waiting completes it',
+      'no intake: the tutorial’s load step starts one short, and backing into the zone and waiting completes it',
       staged === HOPPER_CAPACITY - 1 && !doneAtStage && load.done(w, r.id),
       JSON.stringify({ staged, doneAtStage, hopper: r.hopper.length, pos: r.pos, inZone: robotIntersectsRect(r, zone) }),
     );
@@ -59213,7 +59214,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('⚠️ touch: leaving the app, the turn screen and the pad going away each let the sticks go',
     ["addEventListener('blur', letGo)", "addEventListener('pagehide', letGo)", "addEventListener('visibilitychange', hidden)", 'if (covered) letGo();'].every((t) => pads.includes(t)) &&
       /return \(\) => \{\n\s+inputManager\.releaseVirtual\(\);/.test(pads));
-  check('touch: a watcher gets no sticks', gv.includes('{coarsePointer && (!pad || editingLayout) && !session?.spectator && controllerRef.current && ('));
+  check('touch: a watcher gets no sticks', gv.includes('const touchPad = coarsePointer && (!pad || editingLayout) && !session?.spectator;') &&
+    /\{touchPad && controllerRef\.current && \(\s*<MobileControls/.test(gv) && gv.split('<MobileControls').length === 2);
   check('controller: its events bring the touch pad back, and a missed frame of getGamepads cannot',
     text('src/ui/usePad.ts').includes("'gamepaddisconnected', on)") && /return pad;\n\}/.test(text('src/ui/usePad.ts')) && gv.includes('const pad = usePad();'));
   {

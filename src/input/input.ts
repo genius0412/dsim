@@ -1,5 +1,6 @@
 import type { RobotCommand, RobotState } from '../types';
 import { clamp } from '../math';
+import { arcadeTank } from '../sim/drivetrain';
 import { Keyboard } from './keyboard';
 import { GamepadInput } from './gamepad';
 import { KEY_ACTIONS, actionMode, type ControlBindings } from './bindings';
@@ -63,12 +64,42 @@ const noTouch = (): VirtualInput => ({
   flyPreset: false,
 });
 
+/**
+ * How far off centre a touch stick counts as HELD, for the mute below. The pad's own rule
+ * (`muteStick`, gamepad.ts) for the same failure: at a bare 0.05, about 3px of thumb, a thumb only
+ * resting on a stick was muted by a rebuild, and pushing it did nothing until it was lifted.
+ */
+const TOUCH_HELD = 0.25;
+
+/** is this touch control being held? A stick is asked as a whole (`stickHeld`) */
+const isLive = (v: number | boolean): boolean => (typeof v === 'number' ? Math.abs(v) > TOUCH_HELD : v === true);
+const stickHeld = (v: VirtualInput): boolean => Math.hypot(v.driveX, v.driveY) > TOUCH_HELD;
+
+/**
+ * THE TWO SIDE COMMANDS OF A TANK, which are all the sim's tank branch reads. Applied by
+ * `GameController.frameLogic` after Flip front and Park mode, which only touch driveY and rotate.
+ *
+ * 'normal' mixes them from drive and turn. 'traditional' ("One side each") keeps the raw ones from
+ * the keys and the pad's two sticks, EXCEPT while the touch pad is driving: it has a DRIVE and a TURN
+ * stick and nothing that writes a side, so a tank on that setting did not move at all on a phone.
+ * A side command that IS being given wins: on a tablet with a keyboard, a palm on the glass turned a
+ * spin (one side forward, one back) into driving straight.
+ */
+export function resolveTankSides(cmd: RobotCommand, mode: 'normal' | 'traditional', touchDriving: boolean): void {
+  if (mode !== 'normal' && (!touchDriving || cmd.leftDrive !== 0 || cmd.rightDrive !== 0)) return;
+  const { left, right } = arcadeTank(cmd.driveY, cmd.rotate);
+  cmd.leftDrive = left;
+  cmd.rightDrive = right;
+}
+
 export class InputManager {
   readonly keyboard = new Keyboard();
   private gamepad = new GamepadInput();
   gamepadConnected = false;
   /** edge-triggered "start match / confirm" from either device */
   startPressed = false;
+  /** the level under `startPressed`: a tutorial step is skipped by holding it (`TutorialRunner.start`) */
+  startHeld = false;
   /** edge-triggered restart from either device */
   restartPressed = false;
   /** edge-triggered "flip robot front" from either device */
@@ -79,6 +110,11 @@ export class InputManager {
    *  is played as Hold (`GameController.frameLogic`) */
   flipHeld = false;
   parkHeld = false;
+  /** fire is down only by a hold from before a switch of window, on the keyboard or the pad: it shoots, but
+   *  it is no new press (`AutoFireReturn`) */
+  fireHeldOver = false;
+  /** a thumb is on the touch pad's DRIVE or TURN stick this frame, and not muted (`resolveTankSides`) */
+  touchDriving = false;
 
   /** HOLD OR TOGGLE (`pressModes.ts`): one of each, used only while its action is off its
    *  native mode */
@@ -111,44 +147,43 @@ export class InputManager {
    * the shoot step fired the tipping shot of the next with no new input. `resetModes` clears
    * latches only; the keyboard's down set, the pad and the touch pad are all still live.
    *
-   * TWO LAYERS. The KEYBOARD is muted by key (`Keyboard.muteHeld`): a per-axis mask let a tap of
-   * the opposite key cancel the axis to zero, read that as a release, and hand a still-held W back.
-   * The PAD and the TOUCH pad are masked per command field: an axis still deflected stays zero
-   * until it centres, a button still down stays up until it is released.
+   * EACH DEVICE IS MUTED AT ITS OWN SOURCE, by the thing the player is physically holding: the
+   * keyboard by key (`Keyboard.muteHeld`), the pad by button and by stick (`GamepadInput.muteHeld`),
+   * the touch pad by control (`touchMuted`, below). It was one mask over the MERGED command, and
+   * that failed three ways: a tap of the opposite key cancelled a held pad stick's axis to zero,
+   * which read as a release and handed the stick back; an opposite key pressed in the frame after
+   * the call was swallowed with it; and a pad button on a sim toggle played as Hold (ramp, bar,
+   * drive mode) or on Flip front / Park mode played as Hold is not a live command field at all, so
+   * it was never masked and the new world got the press.
    *
-   * A control pressed AFTER the call is live at once. The field mask is therefore limited to what
-   * was already live at the last poll BEFORE the call (`lastLive`): armed at the next poll alone,
-   * it also swallowed a key pressed in the few milliseconds between the two.
+   * A control pressed AFTER the call is live at once, on every device.
    */
-  private maskArm: Set<string> | null = null;
-  private mask: Set<string> | null = null;
-  /** the command fields that were live at the last poll, before any mask */
-  private lastLive = new Set<string>();
+  private touchMuted = new Set<keyof VirtualInput>();
 
   suppressHeld(): void {
     this.keyboard.muteHeld();
-    this.maskArm = new Set(this.lastLive);
+    this.gamepad.muteHeld();
+    const v = this.virtualState;
+    for (const k of Object.keys(v) as (keyof VirtualInput)[]) if (isLive(v[k])) this.touchMuted.add(k);
+    // the drive stick is one control: muted whole, like a pad stick
+    if (stickHeld(v)) {
+      this.touchMuted.add('driveX');
+      this.touchMuted.add('driveY');
+    }
   }
 
-  private applyHeldMask(cmd: RobotCommand): void {
-    const c = cmd as unknown as Record<string, number | boolean | undefined>;
-    const live = (v: number | boolean | undefined): boolean => (typeof v === 'number' ? Math.abs(v) > 0.05 : v === true);
-    const armed = this.maskArm;
-    this.maskArm = null;
-    // what is live now, read before the mask zeroes it: the next `suppressHeld` starts from this
-    this.lastLive.clear();
-    for (const k of Object.keys(c)) if (live(c[k])) this.lastLive.add(k);
-    if (armed) {
-      const m = new Set([...armed].filter((k) => this.lastLive.has(k)));
-      for (const k of this.mask ?? []) m.add(k);
-      this.mask = m;
+  /** the touch pad as the command reads it: a muted control is at rest until it is let go */
+  private touch(): VirtualInput {
+    const v = this.virtualState;
+    if (this.touchMuted.size === 0) return v;
+    const stick = stickHeld(v);
+    const out = { ...v } as unknown as Record<string, number | boolean>;
+    for (const k of [...this.touchMuted]) {
+      const held = k === 'driveX' || k === 'driveY' ? stick : isLive(v[k]);
+      if (!held) this.touchMuted.delete(k);
+      else out[k] = typeof v[k] === 'number' ? 0 : false;
     }
-    if (!this.mask) return;
-    for (const k of [...this.mask]) {
-      if (!live(c[k])) this.mask.delete(k);
-      else c[k] = typeof c[k] === 'number' ? 0 : false;
-    }
-    if (this.mask.size === 0) this.mask = null;
+    return out as unknown as VirtualInput;
   }
 
   constructor(private bindings: ControlBindings) {
@@ -261,8 +296,11 @@ export class InputManager {
       list.reduce((hit, key) => k.justPressed(key) || hit, false);
     // HOLD OR TOGGLE (`pressModes.ts`). Keyboard and pad only: the touch pad's own buttons are
     // OR'd in after, unchanged.
+    // A LATCH IS FLIPPED BY A PRESS ONLY. A hold from before a switch of window comes back as the keyboard's
+    // auto-repeat, or as the pad's next reading: it flipped the latch once more, with nothing pressed
+    const pressedNow = (a: LatchAction): boolean => keys[a].some((key) => k.held(key) && !k.heldOver(key)) || (g[a] && !this.gamepad.heldOver(a));
     const held = (a: LatchAction, raw: boolean): boolean =>
-      actionMode(b, a) === 'toggle' ? this.latches[a].step(raw, t) : raw;
+      actionMode(b, a) === 'toggle' ? this.latches[a].step(pressedNow(a), t) : raw;
     const sim = (a: FollowAction, raw: boolean): boolean =>
       actionMode(b, a) === 'hold' ? this.followers[a].step(raw, robot ? simToggleOf(robot, a) : null, t) : raw;
 
@@ -283,6 +321,7 @@ export class InputManager {
     const vFlip = this.takeTap('flipFront');
     const vPark = this.takeTap('park');
     this.startPressed = pressedAny(keys.start) || g.start || vStart;
+    this.startHeld = heldAny(keys.start) || g.startHeld;
     this.restartPressed = pressedAny(keys.restart) || g.restart || vRestart;
     // Flip front and Park mode played as Hold: the controller reads the level, and the edge is
     // the touch pad's tap alone
@@ -293,33 +332,36 @@ export class InputManager {
     this.flipPressed = (actionMode(b, 'flipFront') === 'toggle' && flipEdge) || vFlip;
     this.parkPressed = (actionMode(b, 'park') === 'toggle' && parkEdge) || vPark;
 
+    const v = this.touch();
+    this.fireHeldOver = (heldAny(keys.fire) || g.fire) && !pressedNow('fire') && !v.fire;
+    this.touchDriving = v.driveX !== 0 || v.driveY !== 0 || v.rotate !== 0;
     const cmd: RobotCommand = {
-      driveX: clamp(kx + g.driveX + this.virtualState.driveX, -1, 1),
-      driveY: clamp(ky + g.driveY + this.virtualState.driveY, -1, 1),
-      rotate: clamp(krot + g.rotate + this.virtualState.rotate, -1, 1),
-      leftDrive: clamp(kLeft + g.leftY + this.virtualState.leftDrive, -1, 1),
-      rightDrive: clamp(kRight + g.rightY + this.virtualState.rightDrive, -1, 1),
-      intake: held('intake', heldAny(keys.intake) || g.intake) || this.virtualState.intake,
-      fire: held('fire', heldAny(keys.fire) || g.fire) || this.virtualState.fire,
+      driveX: clamp(kx + g.driveX + v.driveX, -1, 1),
+      driveY: clamp(ky + g.driveY + v.driveY, -1, 1),
+      rotate: clamp(krot + g.rotate + v.rotate, -1, 1),
+      leftDrive: clamp(kLeft + g.leftY + v.leftDrive, -1, 1),
+      rightDrive: clamp(kRight + g.rightY + v.rightDrive, -1, 1),
+      intake: held('intake', heldAny(keys.intake) || g.intake) || v.intake,
+      fire: held('fire', heldAny(keys.fire) || g.fire) || v.fire,
       // Chain Reaction ring pick-up/place — held; the sim edge-triggers it
-      catalyst: heldAny(keys.catalyst) || g.catalyst || this.virtualState.catalyst,
+      catalyst: heldAny(keys.catalyst) || g.catalyst || v.catalyst,
       // CATAPULT throw — held; the sim edge-triggers it (same contract as `catalyst`)
-      fling: heldAny(keys.fling) || g.fling || this.virtualState.fling,
+      fling: heldAny(keys.fling) || g.fling || v.fling,
       // BIOBUZZ vertical slide — genuinely held: the carriage rises while the button is down
       // and drives back to stowed when it is released.
       bbPlaceNectar:
-        held('bbPlaceNectar', heldAny(keys.bbPlaceNectar) || g.bbPlaceNectar) || this.virtualState.bbPlaceNectar,
+        held('bbPlaceNectar', heldAny(keys.bbPlaceNectar) || g.bbPlaceNectar) || v.bbPlaceNectar,
       // BIOBUZZ place-into-a-FLOWER — held here even though the sim acts once per press, the
       // same contract as `catalyst` and `fling` (see `driveMode` below for why).
-      bbPlace: heldAny(keys.bbPlace) || g.bbPlace || this.virtualState.bbPlace,
+      bbPlace: heldAny(keys.bbPlace) || g.bbPlace || v.bbPlace,
       // BIOBUZZ HUMAN PLAYER — held here, edge-detected in the sim, same contract as the three
       // above. Sim-side is the only place the edge can live: this is an ALLIANCE action that
       // either robot may trigger, so the press has to be reconciled and replayed like any
       // other command bit rather than latched on one client.
-      bbNectar: heldAny(keys.bbNectar) || g.bbNectar || this.virtualState.bbNectar,
+      bbNectar: heldAny(keys.bbNectar) || g.bbNectar || v.bbNectar,
       // BIOBUZZ `ramp` intake — held here, edge-triggered in the sim off `bbRampHeld`, same
       // contract as `driveMode` below (a replayed input can't double-toggle a client-side edge).
-      bbRamp: sim('bbRamp', heldAny(keys.bbRamp) || g.bbRamp) || this.virtualState.bbRamp,
+      bbRamp: sim('bbRamp', heldAny(keys.bbRamp) || g.bbRamp) || v.bbRamp,
       /* BIOBUZZ pass — held, and UNLIKE the ramp above it is NOT edge-triggered. This comment
          used to claim it was, "off `bbPassHeld`, exactly as the ramp above is: a held button
          passes once, not once per tick" — and `bbPassHeld` does not exist anywhere
@@ -329,20 +371,19 @@ export class InputManager {
          stops a burst, and a driver emptying a hopper to a partner should not have to tap —
          but a comment describing the opposite would send whoever reads it next looking for a
          latch that was never written. */
-      bbPass: held('bbPass', heldAny(keys.bbPass) || g.bbPass) || this.virtualState.bbPass,
+      bbPass: held('bbPass', heldAny(keys.bbPass) || g.bbPass) || v.bbPass,
       // BIOBUZZ: the intake runs BACKWARDS while this is held — genuinely held, like `intake`
-      bbReverse: held('bbReverse', heldAny(keys.bbReverse) || g.bbReverse) || this.virtualState.bbReverse,
+      bbReverse: held('bbReverse', heldAny(keys.bbReverse) || g.bbReverse) || v.bbReverse,
       // BIOBUZZ NECTAR bar — held here, edge-triggered in the sim off `bbBarHeld`, the ramp's contract
-      bbBar: sim('bbBar', heldAny(keys.bbBar) || g.bbBar) || this.virtualState.bbBar,
+      bbBar: sim('bbBar', heldAny(keys.bbBar) || g.bbBar) || v.bbBar,
       // BUTTERFLY wheel-set swap — also passed HELD, edge-triggered in the sim. Doing the
       // edge sim-side (not here) keeps it deterministic under prediction + reconcile:
       // a replayed input can't double-toggle the way a client-side edge flag would.
-      driveMode: sim('driveMode', heldAny(keys.driveMode) || g.driveMode) || this.virtualState.driveMode,
+      driveMode: sim('driveMode', heldAny(keys.driveMode) || g.driveMode) || v.driveMode,
       // a SETPOINT FLYWHEEL's preset step — held here, edge-triggered (debounced) in the sim, the
       // `driveMode` contract
-      flyPreset: heldAny(keys.flyPreset) || g.flyPreset || this.virtualState.flyPreset,
+      flyPreset: heldAny(keys.flyPreset) || g.flyPreset || v.flyPreset,
     };
-    this.applyHeldMask(cmd);
     k.endFrame();
     return cmd;
   }

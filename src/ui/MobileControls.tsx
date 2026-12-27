@@ -6,7 +6,7 @@ import {
   packTouchControls,
   touchLiveOf,
   touchReady,
-  visibleTouchButtons,
+  touchButtonsOf,
   type PlacedTouchButton,
   type TouchSlot,
   type TouchButton,
@@ -48,6 +48,17 @@ export function useViewport(): Viewport {
   return vp;
 }
 
+/**
+ * THE LABEL DOES NOT FIT ITS CIRCLE at the 11px floor: HUMAN crossed both sides of its ring on every phone
+ * under about 800 wide (44 to 53px buttons), and WHEELS on an 844 one (60px). Measured in the app's own
+ * face: half a capital is 3.9px, an M adds 2.6 and a W 0.7 to that, and the letters' foot is 15.5px under the
+ * centre. Its lower corners have to be inside the 2px ring, give or take a third of a pixel.
+ */
+export const tightLabel = (label: string, size: number): boolean => {
+  const half = label.length * 3.9 + (label.split('M').length - 1) * 2.6 + (label.split('W').length - 1) * 0.7;
+  return Math.hypot(half, 15.5) > size / 2 - 1.6;
+};
+
 /** one action button. Hold-style in play; draggable in edit if it has a stored slot.
  *
  * `idle` (a press would do nothing right now) rides the ARIA label and the `.idle` ghosting,
@@ -57,6 +68,7 @@ function ActionButton({
   label,
   aria,
   idle,
+  on,
   glyph,
   cls,
   size,
@@ -72,6 +84,8 @@ function ActionButton({
   label: string;
   aria: string;
   idle?: boolean;
+  /** a button that SWITCHES something: is it on? Absent on every other one */
+  on?: boolean;
   glyph: string;
   cls: string;
   size: number;
@@ -93,6 +107,7 @@ function ActionButton({
   // POSITION AND SIZE ONLY — the type scale is `.mobile-btn` / `.mobile-btn.shoot`
   // in the sheet, where the colours already live (`.mb-ico`/`.mb-lbl` size off it in em).
   const style: React.CSSProperties = { left, top, width: size, height: size };
+  if (tightLabel(label, size)) cls += ' tight';
   const full = idle ? `${aria} (not available now)` : aria;
   if (editing) {
     // A button with no `mobileLayout` key of its own arranges itself, so it is drawn but not
@@ -149,12 +164,13 @@ function ActionButton({
   return (
     <button
       type="button"
-      className={`mobile-btn ${cls}${idle ? ' idle' : ''}${pressed ? ' pressed' : ''}`}
+      className={`mobile-btn ${cls}${on ? ' on' : ''}${idle ? ' idle' : ''}${pressed ? ' pressed' : ''}`}
       style={style}
       onTouchStart={down}
       onTouchEnd={up}
       onTouchCancel={up}
       aria-label={full}
+      aria-pressed={on}
       aria-disabled={idle || undefined}
     >
       <span className="mb-ico" aria-hidden>
@@ -204,7 +220,6 @@ export function MobileControls({
   // keyboard and works immediately on one that does (a tablet with a case, a Chromebook in
   // tablet mode) without waiting on a mount somewhere else
   useEffect(() => installViewKey(), []);
-  const game = hud?.game ?? 'decode';
 
   // live-editable working copy while in edit mode (persist on release)
   const [edit, setEdit] = useState<MobileLayout>(layout);
@@ -247,15 +262,7 @@ export function MobileControls({
   // own table, the arrangement from the live viewport — so a season that adds an action cannot
   // silently leave it unreachable on touch, and neither answer depends on the orientation the
   // player's stored layout happened to be tuned in.
-  const buttons = hud
-    ? visibleTouchButtons(game, {
-        spec,
-        autoIntake: hud.autoIntake,
-        autoFire: hud.autoFire,
-        fieldCentric: hud.fieldCentric,
-        aimAssist: hud.aimAssist,
-      })
-    : [];
+  const buttons = hud ? touchButtonsOf(hud, spec) : [];
   const packed = packTouchControls(buttons, L, vp);
   /** how far a finger pushes a stick for full power: just inside its ring */
   const maxR = packed.drive.size * 0.45;
@@ -362,6 +369,7 @@ export function MobileControls({
     return (
       <div
         key={which}
+        data-stick={which}
         className={`mobile-joystick-base${st.active ? ' active' : ''}${editing ? ' editing' : ''}`}
         style={{ left: cx, top: cy, width: r * 2, height: r * 2 }}
         {...dragHandlers}
@@ -387,6 +395,8 @@ export function MobileControls({
         label={b.label}
         aria={b.aria}
         idle={live !== null && !touchReady(b, live)}
+        // it stays on after the finger lifts, and the robot then crawls: the button says why
+        on={b.action === 'park' ? !!live?.parked : undefined}
         glyph={b.glyph}
         cls={b.cls}
         size={p.size}

@@ -25,7 +25,8 @@
 /*
  * TOP CENTRE, a fixed box.
  *
- * The top of the screen is the opponent's wall in both views, which no step sends the player to.
+ * In BIOBUZZ the top of the screen is the opponent's wall in both views, which no step sends the player
+ * to. In DECODE it is the player's own goal and ramp, so the score step's card is at the foot (`.foot`).
  * Bottom centre, where this used to be, is the player's own half in the 2D view: measured, the
  * card covered the loading zone, the garden and the nearest flower. The WIDTH is fixed and every
  * line that comes and goes has a reserved slot, because this is a `data-hud-band` and a band that
@@ -53,6 +54,16 @@
   text-align: left;
 }
 
+/*
+ * AT THE FOOT, for DECODE's "Score in your goal" (`cardAtFoot`): over the field's bottom edge, above the
+ * free drive tab (41px). DECODE has no 3D view, so a band that moves re-fits no camera. A touch screen
+ * held sideways has its own place for it, between the thumb controls (phone.css).
+ */
+.ds-tut.foot {
+  top: auto;
+  bottom: calc(var(--ds-s-7) + var(--ds-s-1));
+}
+
 /* a step that is done: the edge takes the accent, so the change is seen at the edge of vision */
 .ds-tut.ok {
   border-color: var(--ds-accent);
@@ -74,6 +85,8 @@
   font-weight: 700;
   letter-spacing: 1px;
   text-transform: uppercase;
+  /* one line at every width: on a 568-wide phone it broke before the count. The pips give way */
+  white-space: nowrap;
   color: var(--ds-accent);
 }
 
@@ -84,11 +97,16 @@
  */
 .ds-tut-pips {
   display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
   gap: var(--ds-s-1);
 }
 
 .ds-tut-pips > span {
+  /* a width, not a flex-basis: empty segments gave the row no size of its own, and it stayed at the floor */
+  flex: 0 1 auto;
   width: var(--ds-s-3);
+  min-width: var(--ds-s-1);
   height: var(--ds-s-1);
   border: 1px solid var(--ds-mut);
   border-radius: var(--ds-round-full);
@@ -167,12 +185,15 @@
   color: var(--ds-accent);
 }
 
-/* "2 / 3": a skill asked for more than once */
+/* "2 / 3": a skill asked for more than once. The tight line-height is so the tally never sets
+   the row's height: the mono face's own made a tally row 1.5px taller than a plain one, and this
+   card's box must not change (`data-hud-band`) */
 .ds-tut-tally {
   flex: 0 0 auto;
   font-family: var(--ds-font-mono);
   font-size: var(--ds-t-lg);
   font-weight: 700;
+  line-height: var(--ds-lh-tight);
   color: var(--ds-accent);
 }
 
@@ -207,6 +228,8 @@
  */
 .ds-tut .ds-key.fixed {
   display: inline;
+  /* a cap at the end of a line broke, its right border alone on the next */
+  white-space: nowrap;
   min-width: 0;
   padding: 0 var(--ds-s-1);
   border-color: var(--ds-hud-line);
@@ -214,6 +237,12 @@
   box-shadow: none;
   font-size: var(--ds-t-md);
   color: var(--ds-ink);
+}
+
+/* A LIST'S KEYCAP IS A BLOCK IN ITS LINE, so it makes the line as tall as itself: inline, its border and
+   padding hung outside, two caps in lines 4px apart touched, and the last one was cut off by 2px */
+.ds-tut-lists .ds-key.fixed {
+  display: inline-block;
 }
 
 .ds-tut .ds-key.fixed + .ds-key.fixed {
@@ -227,6 +256,14 @@
   gap: var(--ds-s-2);
 }
 
+/* a cap ON a button takes the button's own ink: on the filled one the card's soft fill and ink made a
+   dark smudge on the accent */
+.ds-tut .game-btn .ds-key.fixed {
+  border-color: currentColor;
+  background: none;
+  color: inherit;
+}
+
 /* the slot is always laid out, so the nudge appearing cannot resize the band */
 .ds-tut-nudge {
   min-height: 16px;
@@ -238,24 +275,84 @@
   color: var(--ds-mut);
 }
 
-/* the finished card's recap: what scores, one line each */
-.ds-tut-recap {
-  margin: var(--ds-s-1) 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--ds-s-1) var(--ds-s-4);
+/* its keycaps are the line's own size, so the 16px slot holds them */
+.ds-tut-nudge .ds-key.fixed {
+  font-size: var(--ds-t-xs);
+  line-height: var(--ds-lh-tight);
+}
+
+/*
+ * THE FINISHED CARD. It may be tall, so it stops above the bottom edge and only its lists scroll: the
+ * two buttons are the point of the card and are never scrolled to.
+ */
+.ds-tut.done {
+  gap: var(--ds-s-2);
+  max-height: calc(100% - var(--ds-s-7) - var(--ds-s-5) - var(--ds-s-3));
+  /* SOLID, unlike the step card's two lines: this is a list to read, and balls and tape showed behind it */
+  background: var(--ds-panel);
+}
+/* over the 3D view its inks are the scrim's, fixed light (styles.css), so its ground is fixed dark */
+.game-root.view-3d .ds-tut.done {
+  background: var(--ds-stage-bg);
+}
+
+.ds-tut-lists {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* the stage is `touch-action: none` (a drag is a stick); this one box is read by dragging it */
+  touch-action: pan-y;
   font-family: var(--ds-font-ui);
   font-size: var(--ds-t-md);
   line-height: var(--ds-lh-prose);
   color: var(--ds-ink);
 }
 
+/* what scores, one line each */
+.ds-tut-recap {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-1) var(--ds-s-4);
+}
+
+.ds-tut-sub {
+  margin: 0 0 var(--ds-s-1);
+  font-size: var(--ds-t-sm);
+  font-weight: 700;
+  color: var(--ds-mut);
+}
+
+/* the controls the lesson never asked for. One column: a line with a keycap in it is read along, and
+   half of this card (216px) broke most of them in two */
+.ds-tut-extras > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--ds-s-1);
+}
+
 .ds-tut-foot {
   display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--ds-s-2);
+}
+
+/* without the HUD caps' 1.5px tracking, so the pair is one row: with it they came to 449px with their
+   keys in this card's 446, and 347 with none in the smallest phone's 324 */
+.ds-tut-foot > .game-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  letter-spacing: 0;
 }
 
 /* the buttons are the HUD's own `.game-btn` keycap (styles.css). Only the ring differs: these
@@ -270,20 +367,21 @@
 
 /*
  * THE FADE THAT COVERS A NEW WORLD (`TutorialRunner`'s `leaving`). A step that needs a different
- * situation is built under this, after the player pressed Next, so the robot is never seen to
- * jump. It covers the FIELD only: the HUD and the card stay above it. Not a popup: it carries no
- * content and takes no input.
+ * situation is built under this (after Next into a new world, a Skip, a Reset step, or the game's
+ * own RESET), so the robot is never seen to jump. It covers the FIELD only: the HUD and the card
+ * stay above it. Not a popup: it carries no content and takes no input.
  */
 .ds-tut-veil {
   position: absolute;
   inset: 0;
   z-index: 2;
-  /* opaque and fixed dark, like the canvas under it: the themed card fill was 94% WHITE in the
-     light theme and let the robot's jump show through in both. Two layers of the fixed dark
-     scrim (0.72 each, 92% together), so no colour literal is needed */
-  background:
-    linear-gradient(var(--ds-scrim-strong) 0 0),
-    var(--ds-scrim-strong);
+  /* OPAQUE and fixed dark, like the canvas under it: the stage's own ground, the cover a match
+     already opens from (shell.css, `.game-shell::before`). A scrim of any strength let the
+     robot's jump show through: the themed card fill was 94% white in the light theme, two layers
+     of the dark scrim (92%) showed the field's outline through a Skip, and three (98%) still left
+     a lit wall faintly visible while the camera cut underneath. It carries no ink, so it needs
+     no contrast pair */
+  background: var(--ds-stage-bg);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--ds-dur-screen) ease;
@@ -405,6 +503,13 @@
     background: var(--ds-hud);
   }
 
+  /* under a card at the foot there is no screen left: its menu opens upward */
+  .ds-tut.foot .ds-tut-quiet.open {
+    top: auto;
+    bottom: 100%;
+    margin: 0 0 var(--ds-s-1);
+  }
+
   /* the row stops short of the ⋯ button, which is taller than the head line above it */
   .ds-tut-row {
     padding-right: var(--ds-s-7);
@@ -430,6 +535,11 @@
 
   .ds-tut-recap {
     grid-template-columns: 1fr;
+  }
+
+  /* the finished card has no ⋯ button to stop short of */
+  .ds-tut.done > :is(.ds-tut-head, .ds-tut-row) {
+    padding-right: 0;
   }
 }
 
@@ -461,6 +571,12 @@
  * phone every button is on screen from the first step, so the one the instruction means is ringed
  * where it is. A ring by `box-shadow`, so nothing moves (`shiftaudit`). The ground is the field,
  * so the ink is the on-field accent.
+ *
+ * ON A LAYER OF ITS OWN (`::after`), not on the control. A `box-shadow` animation REPLACES the
+ * element's own shadow for as long as it runs, so the button the step was about was the one
+ * button on screen that had lost the drop shadow lifting it off the field. The layer sits on the
+ * control's border box (the 2px ring is outside the padding box an inset is measured from), is
+ * out of the flow, and takes no touches.
  */
 @keyframes ds-tut-cue {
   from {
@@ -471,19 +587,26 @@
   }
 }
 
-.game-root:has(.ds-tut[data-cue='sticks']) .mobile-joystick-base,
-.game-root:has(.ds-tut[data-cue='shoot']) .mobile-btn.shoot,
-.game-root:has(.ds-tut[data-cue='intake']) .mobile-btn.intake,
-.game-root:has(.ds-tut[data-cue='nectar']) .mobile-btn.bbplacenectar {
+.game-root:has(.ds-tut[data-cue='sticks']) .mobile-joystick-base::after,
+.game-root:has(.ds-tut[data-cue='turn']) .mobile-joystick-base[data-stick='turn']::after,
+.game-root:has(.ds-tut[data-cue='shoot']) .mobile-btn.shoot::after,
+.game-root:has(.ds-tut[data-cue='intake']) .mobile-btn.intake::after,
+.game-root:has(.ds-tut[data-cue='nectar']) .mobile-btn.bbplacenectar::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--ds-s-0));
+  border-radius: var(--ds-round-full);
+  pointer-events: none;
   animation: ds-tut-cue 1.2s ease-out infinite;
 }
 
 /* reduced motion: a steady ring, not a faster loop */
 @media (prefers-reduced-motion: reduce) {
-  .game-root:has(.ds-tut[data-cue='sticks']) .mobile-joystick-base,
-  .game-root:has(.ds-tut[data-cue='shoot']) .mobile-btn.shoot,
-  .game-root:has(.ds-tut[data-cue='intake']) .mobile-btn.intake,
-  .game-root:has(.ds-tut[data-cue='nectar']) .mobile-btn.bbplacenectar {
+  .game-root:has(.ds-tut[data-cue='sticks']) .mobile-joystick-base::after,
+  .game-root:has(.ds-tut[data-cue='turn']) .mobile-joystick-base[data-stick='turn']::after,
+  .game-root:has(.ds-tut[data-cue='shoot']) .mobile-btn.shoot::after,
+  .game-root:has(.ds-tut[data-cue='intake']) .mobile-btn.intake::after,
+  .game-root:has(.ds-tut[data-cue='nectar']) .mobile-btn.bbplacenectar::after {
     animation: none;
     box-shadow: 0 0 0 3px var(--ds-on-field-accent);
   }

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { askToInstall, deviceOs, holdOrientation, inAppBrowser, turnApplies, turnFor, useHeldUpright, useIsPhone, type Turn } from './device';
 import { goHome, useShellState } from './shellState';
 import { SocialLinks } from './SocialLinks';
+import { turnHasHome } from './soloRun';
 
 const ICON = `${import.meta.env.BASE_URL}icon-192.png`;
 
@@ -138,7 +139,7 @@ export function useTurn(): { turn: Turn; shown: boolean } {
  * device is turned. An online match keeps running underneath; a solo one waits (`GameView`).
  */
 export function TurnScreen() {
-  const { screen, found, foundWith } = useShellState();
+  const { screen, sub, found, foundWith } = useShellState();
   const phone = useIsPhone();
   const { turn, shown } = useTurn();
   useEffect(() => {
@@ -181,7 +182,7 @@ export function TurnScreen() {
         </div>
         <div className="ph-do">
           <p className="ph-note">Not turning? Switch off your {thing}’s rotation lock.</p>
-          {(screen === 'modes' || screen === 'configure' || (screen === 'matchmaking' && !ready)) && turn === 'sideways' && (
+          {turnHasHome(screen, sub, ready, turn) && (
             <button className="ds-btn ph-btn" onClick={goHome}>
               Back to Home
             </button>

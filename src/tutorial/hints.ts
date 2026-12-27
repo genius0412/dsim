@@ -24,8 +24,7 @@ import type { Hint, HintKey, HintPart, TutorialHintCtx } from './types';
  * ── WHY A PAD WINS WHEN ONE IS CONNECTED ──────────────────────────────────────
  * Somebody holding a controller is not looking at the keyboard, and the in-match overlay
  * already prints both (`GameView`'s "Press ENTER or START to start"). A step card has one
- * line, so it names the device in their hands and says the other one only for the drive
- * step, where both are worth knowing.
+ * line, so it names the device in their hands and only that one, in every step.
  */
 
 /**
@@ -33,14 +32,14 @@ import type { Hint, HintKey, HintPart, TutorialHintCtx } from './types';
  *
  * ⚠️ IT DUPLICATES `GameMobileButton.label` AND IT HAS TO. This module is the shared engine and
  * the TUTORIAL lane asserts that `src/tutorial/` imports no game module — content hangs off the
- * slot, the engine does not reach back through it — so the four labels a tutorial hint can name
- * are written here instead of read off `MobileControls`'s list. They are four short strings that
- * have not changed since the touch pad shipped; a fifth one going out of step shows up as a hint
- * naming a button that is not on screen, which is visible the moment anybody looks at a phone.
+ * slot, the engine does not reach back through it — so the labels a tutorial hint can name
+ * are written here instead of read off `MobileControls`'s list. One going out of step shows up as a
+ * hint naming a button that is not on screen, which is visible the moment anybody looks at a phone.
  *
- * An action with NO on-screen button (drive-mode, flip-front, park, start, restart) is absent
- * here, and `control` then falls back to the key — the hint that names it is expected to leave
- * that clause out on touch, which is something only the step's own copy can decide.
+ * An action absent here falls back to the KEY in `control`, so a hint that names one leaves that
+ * clause out on touch, or passes the label itself. Start and Restart have no button on the pad.
+ * Drive-mode (WHEELS) and the flywheel preset have one and are not in this list: no step names them,
+ * and the games' `extras` pass their labels.
  */
 const TOUCH_LABELS: Partial<Record<KeyAction, string>> = {
   intake: 'INTAKE',
@@ -87,6 +86,22 @@ export function control(ctx: TutorialHintCtx, key: KeyAction, pad?: PadAction): 
   // on-screen pad is what they stopped using.
   if (ctx.touch && TOUCH_LABELS[key]) return { key: TOUCH_LABELS[key]! };
   return keyFor(ctx, key);
+}
+
+/**
+ * THE CARD'S OWN KEYCAPS: the control for one of the card's buttons, or null where there is nothing
+ * to print (touch presses the button itself; an unbound action gets no empty cap).
+ */
+export function keyOrNull(ctx: TutorialHintCtx, action: 'start' | 'restart'): HintKey | null {
+  if (ctx.touch && !ctx.gamepad) return null;
+  const k = control(ctx, action, action);
+  return k.missing === undefined ? k : null;
+}
+
+/** the way back out of a surface: Escape (never rebindable), or the pad's menu button */
+export function menuKey(ctx: TutorialHintCtx): HintKey | null {
+  if (ctx.gamepad) return { key: padBindLabel([ctx.bindings.pad.menuButton]) };
+  return ctx.touch ? null : { key: 'ESC', name: 'Escape' };
 }
 
 /**
@@ -154,15 +169,34 @@ export function hintText(h: Hint): string {
  * names the stick the player picked for driving (`pad.driveStick`) and what turns: the other
  * stick, or LT and RT (`pad.turnWith`), which is the only thing about a pad a driver has to be
  * told. It opens a sentence, so it is capitalised in every form (design review 12-08).
+ *
+ * A TANK (`ctx.tank`) has no strafe, so its keyboard line leaves the two strafe keys out. Set to one
+ * side each, forward and back run the LEFT side and the tank pair the right, and on a pad the left
+ * stick is the left side whatever the player picked for driving (`InputManager.poll`).
  */
 export function driveHint(ctx: TutorialHintCtx): Hint {
   // the touch pad's two sticks carry their names on screen, whichever thumb drives
   if (!ctx.gamepad && ctx.touch) return [{ key: 'DRIVE' }, ' stick to move, ', { key: 'TURN' }, ' stick to turn'];
+  if (ctx.gamepad && ctx.tank === 'sides') return ['Left stick drives the left side, right stick the right'];
   if (ctx.gamepad) {
     const left = ctx.bindings.pad.driveStick === 'left';
     const turn = ctx.bindings.pad.turnWith === 'triggers' ? 'LT and RT' : left ? 'right stick' : 'left stick';
     return [`${left ? 'Left' : 'Right'} stick to drive, ${turn} to turn`];
   }
   const k = (a: KeyAction): HintKey => keyFor(ctx, a);
+  if (ctx.tank === 'sides') return say`${k('driveUp')} and ${k('driveDown')} drive the left side, ${k('tankRightUp')} and ${k('tankRightDown')} the right`;
+  if (ctx.tank) return say`${k('driveUp')} and ${k('driveDown')} to drive, ${k('rotateCCW')} and ${k('rotateCW')} to turn`;
   return say`${k('driveUp')}${k('driveLeft')}${k('driveDown')}${k('driveRight')} to drive, ${k('rotateCCW')} and ${k('rotateCW')} to turn`;
+}
+
+/** the control that TURNS the robot, in this player's words: the touch pad's stick by the name
+ *  printed on it, a pad's other stick or its triggers, or the two bound keys (`driveHint`'s rule). A tank on
+ *  one side each turns by running its sides opposite ways: the first pair is right, the second left. */
+export function turnHint(c: TutorialHintCtx): Hint {
+  if (c.tank === 'sides' && c.gamepad) return ['both sticks, pushed opposite ways'];
+  if (c.tank === 'sides' && !c.touch)
+    return say`${keyFor(c, 'driveUp')} and ${keyFor(c, 'tankRightDown')}, or ${keyFor(c, 'driveDown')} and ${keyFor(c, 'tankRightUp')}`;
+  if (c.gamepad) return [c.bindings.pad.turnWith === 'triggers' ? 'LT and RT' : c.bindings.pad.driveStick === 'left' ? 'the right stick' : 'the left stick'];
+  if (c.touch) return ['the ', { key: 'TURN' }, ' stick'];
+  return say`${keyFor(c, 'rotateCCW')} and ${keyFor(c, 'rotateCW')}`;
 }

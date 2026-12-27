@@ -317,6 +317,24 @@
 .ph-play-row {
   max-width: 100%;
 }
+/* THE TUTORIAL'S OFFER, over the robot's row until it is answered: one row in the 226px a 568-wide phone
+   leaves beside the card (it wraps rather than run under the card) */
+.ph-tut-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-s-2);
+  max-width: 100%;
+}
+@media (max-width: 620px) {
+  .ph-tut-offer > .ph-key {
+    padding-inline: var(--ds-s-2);
+    font-size: var(--ds-t-md);
+  }
+}
+/* ...and a 2D game's robot card moves up by that row: 12, 44, 12, 44, 12 */
+.ph-play:has(.ph-tut-offer) .ph-play-view {
+  padding-bottom: 124px;
+}
 /* out-ranks `.ds-btn`'s own display */
 .ph-key.ph-pick {
   position: relative;
@@ -1447,6 +1465,17 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
   transform: none;
   max-width: none;
 }
+/* THE TUTORIAL BAR IS SIZED BY ITS TWO EDGES, capped at 360. Its own sheet gives it a stated
+   width (tutorial.css), and with left, width and right all set the browser drops `right`: the bar
+   was 254..614 on every phone, over the hopper card at 667 wide and off the screen at 568, with
+   the ⋯ button (Reset step, Skip, Exit) out of reach. Here and not in tutorial.css: this sheet is
+   imported after it, and the rule above would beat a same-weight rule there. */
+.ph-match .ds-tut {
+  left: calc(var(--ph-l) + 118px + var(--ds-s-3));
+  width: auto;
+  max-width: 360px;
+  margin-inline: auto;
+}
 .ph-match .meb-hint {
   flex: 1;
   max-width: none;
@@ -1457,6 +1486,128 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
   left: 50%;
   transform: translateX(-50%);
   align-items: center;
+}
+/* IN A LESSON THE SPONSOR STANDS UNDER THE FREE DRIVE TAB, its two words over the mark, in the 118px the pad
+   keeps clear down to 198 (`PHONE_SCORE`). In the menu's row it covered red's goal, in the field's top left
+   corner, from 844 wide down and more beside a notch; and at 568 it left the card 205px, whose three hint
+   lines stood on the robot. Every step of it, so nothing moves between steps; a match has no `.ds-tut` and
+   keeps its row. */
+.ph-match:has(> .ds-tut) .sponsor-chip {
+  position: absolute;
+  top: 108px;
+  left: calc(var(--ph-l) - var(--ds-s-3));
+  width: 118px;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--ds-s-0);
+}
+/* ...AND THE LINES UNDER IT: the card has the top, or on DECODE's score step the foot, and under the one or
+   over the other they hid the robot. One place for the whole lesson, so a line does not jump when the card
+   moves. 140px is the gutter beside the field. No tracking: "BLUE HIVE SPILLS 12" then ends short of FLIP */
+.ph-match:has(> .ds-tut) .eventlog {
+  top: 172px;
+  left: var(--ph-l);
+  max-width: 140px;
+  transform: none;
+  align-items: flex-start;
+  gap: var(--ds-s-1);
+}
+.ph-match:has(> .ds-tut) .eventlog-line {
+  letter-spacing: 0;
+}
+/* DECODE'S SCORE STEP AT THE FOOT, between the thumb controls: `footSpan` gives its left and width */
+:is(.ph-match, .tb-match) .ds-tut.foot {
+  top: auto;
+  right: auto;
+  bottom: var(--ds-s-3);
+  transform: none;
+  max-width: none;
+}
+/* THE FINISHED CARD IS WIDE, between the score stack and the hopper card and under the menu row: as the
+   bar's own 360px (238 on a 568-wide phone) its two lists ran one under the other, past the bottom of
+   the screen. It starts in the row the sponsor left. The recap and the controls stand side by side; the eyebrow says what the title says, so it is the line given up. */
+.ph-match .ds-tut.done {
+  top: var(--ds-s-3);
+  max-width: 520px;
+  max-height: calc(100% - 2 * var(--ds-s-3));
+}
+.ph-match .ds-tut.done > .ds-tut-head {
+  display: none;
+}
+.ph-match .ds-tut-lists {
+  font-size: var(--ds-t-sm);
+  line-height: var(--ds-lh-heading);
+}
+.ph-match .ds-tut-lists .ds-key.fixed {
+  font-size: var(--ds-t-sm);
+  line-height: var(--ds-lh-heading);
+}
+.ph-match .ds-tut-lists.two {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+}
+/* its rows at their own height: a grid stretches the shorter list to the taller one's */
+.ph-match .ds-tut-recap {
+  align-content: start;
+}
+/* one row of buttons at every width: with a pad's keycaps on them they came to about 364px where a
+   568-wide phone has 291 (DECODE's hopper card is the wide one), so a label breaks in two inside its
+   44px button instead. "Keep driving" gives way first */
+.ph-match .ds-tut-foot {
+  flex-wrap: nowrap;
+}
+.ph-match .ds-tut-foot > .game-btn {
+  line-height: var(--ds-lh-heading);
+}
+.ph-match .ds-tut-foot > .game-btn:not(.primary) {
+  flex-shrink: 3;
+}
+@media (max-width: 660px), (max-height: 340px) {
+  /* the pad comes up higher here, so a long line goes over the field's edge and not down to the DRIVE stick;
+     at 208px it ends short of the robot on the smallest phone, either alliance */
+  .ph-match:has(> .ds-tut) .eventlog {
+    max-width: 208px;
+  }
+  /* DECODE's score step: its result is no taller than its instruction, three lines in the 44px Next already
+     has, or the card grew over a robot parked low in the launch zone */
+  .ph-match .ds-tut.foot.ok .ds-tut-hint {
+    font-size: var(--ds-t-sm);
+    line-height: var(--ds-lh-heading);
+  }
+}
+@media (max-height: 340px) {
+  .ph-match .ds-tut.done {
+    gap: var(--ds-s-1);
+  }
+  /* the field's low end is under a card at the foot, so there it stands lower */
+  .ph-match .ds-tut.foot {
+    bottom: var(--ds-s-1);
+  }
+  .ph-match .ds-tut-foot > .game-btn {
+    gap: var(--ds-s-1);
+    padding-inline: var(--ds-s-2);
+  }
+}
+/* the thumb controls stand under the card (they are drawn above it), so they wait until it is
+   answered. Not `display`: a button that goes away under a finger would drop a held press */
+.ph-match:has(> .ds-tut.done) .mobile-overlay {
+  opacity: 0;
+}
+.ph-match:has(> .ds-tut.done) .mobile-overlay .mobile-btn {
+  pointer-events: none;
+}
+/* a Discord activity plays upright, with no turn screen and no .ph-match */
+@media (orientation: portrait) {
+  .game-root:has(> .ds-tut.done) .mobile-overlay {
+    opacity: 0;
+  }
+  .game-root:has(> .ds-tut.done) .mobile-overlay .mobile-btn {
+    pointer-events: none;
+  }
+}
+/* the finish card is taller than that, and the one line it could cover is its own "TUTORIAL COMPLETE" */
+.ph-match:has(> .ds-tut.done) .eventlog {
+  display: none;
 }
 /* the phone's menu: one column of full-width buttons */
 .ph-menu-list {
@@ -1485,6 +1636,21 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
   flex-direction: row;
   width: min(548px, 46vw);
   height: 85px;
+}
+/* FREE DRIVE HAS NO SCORE: a tab the height of the buttons beside it, not an 85px bar holding two words */
+.tb-match .hud .scorebar:not(:has(.score-panel)) {
+  width: auto;
+  height: 44px;
+}
+/* the tutorial bar goes UNDER that tab (a lesson is always free drive): both are top centre on a tablet.
+   The 44 is the tab's height, from the rule above; 476 is twice the menu row's 226 and a gap, which the
+   card now stands beside. */
+.tb-match .ds-tut {
+  top: calc(var(--ds-s-3) + 44px + var(--ds-s-2));
+  max-width: calc(100% - 476px);
+}
+.tb-match .ds-tut.done {
+  max-height: calc(100% - 44px - var(--ds-s-2) - 2 * var(--ds-s-3));
 }
 .tb-match .scorebar :is(.score-panel, .timer-panel) {
   box-sizing: border-box;
@@ -2046,6 +2212,32 @@ body:has(.ph-friends) .fr-toasts {
 }
 .ph-play-app .ph-play-top > .ph-key:first-child {
   margin-right: calc(112px + var(--ds-s-3));
+}
+/* A NARROW PHONE'S TOP ROW HAS NO ROOM FOR BOTH NAMES, and the game's is the one to keep: it was an arrow
+   alone. Friends is its glyph there, as on Home, with its word still read out */
+@media (max-width: 660px) {
+  .ph-play-app > .ds-friends.collapsed {
+    width: 44px;
+  }
+  .ph-play-app > .ds-friends.collapsed .fr-toggle-icon {
+    width: auto;
+  }
+  .ph-play-app > .ds-friends.collapsed .fr-toggle-icon > svg {
+    display: block;
+  }
+  .ph-play-app > .ds-friends.collapsed .fr-toggle-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ph-play-app .ph-play-top > .ph-key:first-child {
+    margin-right: calc(44px + var(--ds-s-3));
+  }
+  .ph-play-app .ph-play-top > .ph-pick {
+    padding-inline: var(--ds-s-2);
+  }
 }
 
 /* A SHEET (`PhoneSheet`), up from the bottom edge */

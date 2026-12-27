@@ -1,4 +1,63 @@
-# HANDOFF: 2026-12-26 (the tutorial, rebuilt: self-paced, marked on the field, a phone bar)
+# HANDOFF: 2026-12-27d (tutorial rework finished: two rounds of playtests, final review)
+
+**READ FIRST. UNCOMMITTED on `alpha` (fork). Nothing pushed, no PR. CLIENT ONLY: `src/sim` has no changes.** Rules in `docs/area/ui.md`, "The TUTORIAL".
+
+- **When committing:** include the untracked `src/ui/soloRun.ts`. Leave out `package-lock.json` (dirty before this work). Leave the GitHub Desktop stash `importer-part-colors` alone.
+- **State:** full `npm test` passes, both halves (BIOBUZZ 7136 checks, of which the TUTORIAL lane is 1286). `tsc`, `server:check`, `uiaudit`, `docaudit`, `contrast` (603), a plain web build and an `ELECTRON=1` build pass on the final code. **`bundleaudit` exits 1 on this Mac only because `autos` SHRANK** (16.3 of 64.2 KB): Zenith is not installed here, so its chunk is nearly empty. No route grew past its limit. Do NOT lower the `autos` baseline; rerun it where Zenith is installed. The suite's AUTO and AUTOUI lanes and one IMPORT check skip here for the same reason. `dist/` is OLDER than the source: rebuild it. The final builds are `scratch/fin/dist-web9` and `dist-r9`.
+- **How it was checked:** two rounds of six simulated new players (not people), 12 of 12 finished; a four-lens code review, nothing serious; scripted rough drivers over many builds; real-app walks with touches and keys at 568x320, 844x390 and 1440x900, both games, both colours. **Not checked: a real person, a real phone, a real pad.**
+- **What changed since `31a051fb`, in short:**
+  - Every pose faces up the driver's screen. Forward is explained for robot-centric and tanks. The goal and hive are named by colour.
+  - Both games coach the TURN to the intake and light its edge green for as long as the line is up.
+  - Markers pick a loose element a robot can really collect (walls, corners, the opponent's gate). They bend round what would be a foul and do not flicker.
+  - DECODE: fire held while collecting gets a "Let go of SHOOT" line. An artifact beside the opponent's gate is never marked, and an emptied robot in the score step is told to turn (scripted fouls 103 to 0).
+  - BIOBUZZ: the card says the next 8 go in from the hive's OTHER side, and the marker takes the near loading zone before the far wall. A full hopper finishes the collect step.
+  - Phones: tutorial offer on the Play page, small-phone layout down to 568x320, PARK stays lit while on (SLOW chip on desktop), sponsor chip under the FREE DRIVE tab in lessons. DECODE's score card sits at the foot.
+  - Auto-fire is off in a lesson and comes back as the player had it.
+- **Bundle:** `main` baseline raised 1111.3 to 1145.0 KB: 16.1 KB is this work, 17.6 KB had already drifted in.
+- **Owner decisions left open, both in REAL MATCHES on a phone, not in the tutorial:**
+  - Foul messages start behind the sponsor chip and are gone in about 2 s.
+  - DECODE's CLASSIFIED / OVERFLOW / PATTERN chips cover the blue goal and the starting robot on small phones. That layout was approved from pictures, so show before and after at 568, 667 and 844.
+- **Known, small:** at 568x320 a robot low in DECODE's launch zone is partly behind the foot card. A BIOBUZZ tank with side intakes only can take over 90 s on collect in 3D in rough runs. With its loading zone empty, BIOBUZZ's pollen marker still goes to the far wall, under a phone's card. HUMAN's line does not say it works only after a tip.
+- **Machine:** this Mac runs up to 3 offscreen Electrons at once; a 4th collapses all of them.
+- **Tools (gitignored):** `scratch/fin/look7.cjs` (run through `scratch/fin/r7.sh <name> --size 844x390 --touch 1 [--game decode] [--alliance red]`, build in `D=`) walks a lesson and shoots it. `scratch/tut/start.sh` and `pt.sh` drive one by hand (`TUT_DIST`, `TUT_PORT`). `scratch/wf12/fuzz4.ts` runs the scripted drivers (`DR=early,earlyn,fire`, `PREV=1` for the lesson before the gate rule). The walkers need an `ELECTRON=1` build; `bundleaudit` needs a plain one (`BUNDLE_DIST=`).
+
+---
+
+# Earlier: 2026-12-27b (tutorial rework continued) — STOPPED EARLY; every open item is closed or listed above
+
+**UNCOMMITTED on `alpha` (fork). Nothing pushed, no PR. `package-lock.json` is dirty and must stay out of any commit. The GitHub Desktop stash `importer-part-colors` is untouched.**
+
+**(Fixed since, see above.)** On a sideways phone (844x390) the tutorial bar floats over the far quarter of the field (blue frame x < about -33; a phone takes no camera inset, `refreshHudInsets`). The collect row is 6, -8, -22, -36 (`POLLEN_SPOTS`, 4 since `COLLECT_N = 4`), so the last pollen, and the robot that drives on to collect it, end up under the bar. Seen in `scratch/tut/P1/014-collect-after.png` and `016-garden-open.png`. Plan that was about to be applied: stage the collect world's robot back at the driver's wall (x about 58, clear for any intake-first rotation) and lay the row at about 40, 26, 12, -2 (same 14 in spacing, first 18 in ahead), so the last capture is near x = 8 and an overshoot stays visible; update the lane checks that read `FIRST_SPOT` for the collect pose. Second half of the same fix: in `drawTutorialMarker3D` a `lane` target's label should stand BESIDE the lane (as `markerLabel2D` does in 2D), because above the lane it lands under the phone bar (`scratch/tut/P1/012-collect-open.png`).
+
+**Also seen and not fixed:** on the phone the event toasts ("BLUE HIVE TIP", foul warnings) are drawn under the tutorial bar and poke out round it (`scratch/tut/P1/022-shoot-after.png`). Reviewer's fix (UI-07): `.ph-match:has(> .ds-tut) .eventlog { top: calc(var(--ds-s-3) + 100px + var(--ds-s-2)); }` in `phone.css`. What the WARNING lines in that shot say was not read.
+
+- **State of the checks.** `npx tsx scripts/smoke-biobuzz/index.ts --lane tutorial`: **768 checks, all pass** (last run after every source edit below). `npx tsc --noEmit -p tsconfig.json`: clean. `ELECTRON=1 npm run build`: built. **NOT run this session:** `npm run test:changed`, a plain `npm run build` (dist is an ELECTRON=1 build), `npm run uiindex` then `npm run uiaudit` (CSS and TSX changed, `docs/ui-components.md` is stale), `npm run docaudit`. `npm run contrast` passed (537) before the last CSS edits, which changed no colour.
+- **Fixed this session, each with lane checks.**
+  - DECODE: Auto-fire fired the three preloads by itself on step 1 and ticked the Score step for a player who never pressed fire (every DECODE robot ships with Auto-fire on; free drive fires from anywhere). A tutorial run now uses `tutorialAssists(settings.assists)` (`src/tutorial/runner.ts`, wired in `GameView.tsx`): the player's assists with Auto-fire off. Not yet seen in the real app.
+  - Runner: `TUTORIAL_MIN_SHOW_S` (a step reached by flow cannot latch in its first 2 s). Controller: the HUD RESET and the Restart key take the Reset-step fade in a running tutorial.
+  - Input: pad and keyboard mutes end only on a seen release or a fresh press, never on blur, the Meta sweep, a dropout or an unplug; `muteHeld` is a union.
+  - BIOBUZZ content: collect asks for a full hopper (4) and is titled 'Pick up pollen'; shoot ring per launcher kind (`shootRing`); `tidyField` as the spec's `seedWorld`; `openX` seats rear-heavy builds off the wall; intake-first collect pose; 'Your robot aims for you.'
+  - UI: finished card is not a HUD band (no field jump at the finish); opaque veil; tally hidden once done; phone bar sized by its edges; tablet bar under the score bar (never rendered); `.ds-tut` in the 3D scrim list; 2D lane label beside the lane (`markerLabel2D`, `TutorialTarget.lane`); DECODE load title is now 'Reload at your loading zone' (the old one wrapped the phone bar) with a 28-character pin.
+  - Lane hardening from the lane review: source rules read as code (`codeOf`), the card rendered through `renderToStaticMarkup`, veil opacity and timing, forward-drives-up-the-screen in both drive frames, BIOBUZZ and DECODE lessons on a new player's assists, more mute cases.
+- **Seen in the real app on the new build (one offscreen Electron at a time):** desktop 3D blue end to end (`scratch/tut/shots/f1-*`), 2D view (`f2-*`, lane label beside the lane), red with a Skip and 'Play a practice match' (`f3-*`), phone sideways through shoot (`scratch/tut/P1/`). **Not seen:** park and the finish card on the phone on this build, a narrow phone (667x375), a tablet, 1280x720 2D, the DECODE tutorial at all.
+- **NOT DONE from the owner's list:** the three new-player playtests (parent on desktop, teen on a phone upright, mobile gamer sideways) were never run. `docs/area/ui.md` "The TUTORIAL" is not updated for any of the above.
+- **Owner decisions left open:** DECODE poses (a design study proposes re-staging every pose to face up the screen, with foul exposure near the opponent's gate; patch in `scratch/wf1/D2/`, not applied). Start/Enter does nothing on the finished card and Skip has no pad or key path (UI-06, a small feature). The garden step's 1 point has no recap line.
+- **Review workflow:** stopped before its last three agents reported (pollen-layout study, and the verifiers of the BIOBUZZ-content and lane reviews). Those two reviews' findings were applied unverified by a second agent; the lane checks cover them. Scratch under `scratch/wf1/`.
+- **Tools:** `scratch/tut/start.sh <desktop|portrait|landscape> <outdir>` then `scratch/tut/pt.sh "<action>"`; quit with `curl -s http://127.0.0.1:47811/quit`. `scratch/tut/walk.cjs --name x [--alliance red] [--view 2d] [--skipAt shoot] [--practice 1]`. No session is running.
+
+---
+
+# Earlier: 2026-12-27 (tutorial: looked at in the real app, pad mute, Skip fades) — STOPPED EARLY, usage limit
+
+**UNCOMMITTED on `alpha` (fork). Nothing pushed, no PR. `dist/` is one edit behind the source: rebuild.**
+
+- **Done and checked:** pad mute across a rebuild (`GamepadInput.muteHeld`: by button, by stick, turning triggers); the touch mask moved to its source and the merged-command mask removed (`InputManager.suppressHeld`), which closes both open pad items; Skip and Reset now fade first (`TutorialRunner.skip()` / `reset()`, `tick` answers `'skip'` / `'replay'`, `TutorialView.completed`); veil is three scrim layers (98%); every first-world pose faces away from the driver (`AWAY`), opening at (60,42) with the marker 27 in straight ahead. TUTORIAL lane 636/636 before the last edit; the eight new pad/mask checks were shown to FAIL on the old input code.
+- **Seen in the real app (offscreen, one at a time):** desktop 3D blue end to end on the old route (finish card, practice match) and on the new route with a Skip (fade is up, mask holds W); 2D view by software fallback, old route, steps 1, 2, 4; phone 844x390 as a real iPhone (setup, turn screens, bar, menu, Skip fade); 390x844 bar on a touch screen that is not asked to turn.
+- **NOT done:** `npm run test:changed`, a final `npm run build`, and the lane after the last edit (pollen back to a straight row). Red alliance walk failed on a spread-pollen layout that has since been reverted; red was never seen passing. 2D on the new route. The three playtests were not started. ui.md not updated.
+- **Open:** the pollen row is swept in ~0.5 s by one push; spreading it traps a strafing robot (pushes pollen to the wall). Phone Play has no tutorial offer (only first-time setup and Configure). A real phone in portrait only ever sees the turn screen. The recap lists nectar for builds that never get the flower step. DECODE poses still face along the wall.
+- **Tools:** `scratch/tut/` (gitignored): `walk.cjs` scripted walk, `session.cjs` + `start.sh` an HTTP-driven session (keys, touch, turn) for playtests. Attach the debugger only after a first page load or it hangs; do not disable the GPU or the 3D view falls back to 2D.
+
+# (older) HANDOFF: 2026-12-26 (the tutorial, rebuilt: self-paced, marked on the field, a phone bar)
 
 **On `alpha`, pushed to the owner's fork (`origin`), not to the main repo and no PR. On top of a merge of `upstream/alpha` (`be341284`). CLIENT ONLY.** Owner: "so fast, so glitchy, the ui is terrible, people dont end up knowing a thing", then "make sure the mobile one is as good if not better". Rules in `docs/area/ui.md`, "The TUTORIAL".
 

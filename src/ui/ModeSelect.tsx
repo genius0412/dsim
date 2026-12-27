@@ -147,6 +147,11 @@ export function ModeSelect({
     </button>
   );
 
+  /** NOT NOW: the flag that finishing or exiting a run sets (design review 12-13) */
+  const notNow = (): void => {
+    markTutorialSeen(settings.game);
+    setSeen(true);
+  };
   const notice = !!activeGame || (!!onTutorial && !seen);
   /* THE ROBOT'S SPACE: the drag surface for the 3D orbit, or the 2D robot on a 2D stage */
   const view = (
@@ -218,7 +223,8 @@ export function ModeSelect({
 
   /* A PHONE HELD SIDEWAYS (owner, approved 2026-12-25): the robot fills the screen behind one modes card,
      with Back and the game top left, the robot's name and Edit bottom left. Every gap and edge is 12px.
-     The pickers are the phone's own wheels: a real <select> over each button. No tutorial card here. */
+     The pickers are the phone's own wheels: a real <select> over each button. The tutorial's offer is two
+     buttons over the robot's: a player who said no to setup had no other sight of it. */
   if (phone)
     return (
       <div className="ph-play">
@@ -241,6 +247,16 @@ export function ModeSelect({
             <button className="ds-btn primary ph-key" onClick={onRejoin}>
               Rejoin match →
             </button>
+          )}
+          {!activeGame && !ranked && onTutorial && !seen && (
+            <div className="ph-tut-offer">
+              <button className="ds-btn primary ph-key" onClick={onTutorial}>
+                Start the tutorial
+              </button>
+              <button className="ds-btn ph-key" onClick={notNow}>
+                Not now
+              </button>
+            </div>
           )}
           <div className="ph-play-row">
             <RobotStrip settings={settings} onChange={onChange} onEdit={onEditRobot} names />
@@ -271,15 +287,8 @@ export function ModeSelect({
           {onTutorial && !seen && (
             <div className="ds-tut-offer">
               <b>New here? Learn to drive and score in 2 minutes.</b>
-              {/* NOT NOW sets the flag that finishing or exiting a run sets (design review 12-13) */}
               <span className="ds-tut-offer-acts">
-                <button
-                  className="ds-btn ghost small"
-                  onClick={() => {
-                    markTutorialSeen(settings.game);
-                    setSeen(true);
-                  }}
-                >
+                <button className="ds-btn ghost small" onClick={notNow}>
                   Not now
                 </button>
                 <button className="ds-btn primary small" onClick={onTutorial}>

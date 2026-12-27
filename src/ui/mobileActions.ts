@@ -316,6 +316,16 @@ export function visibleTouchButtons(game: GameId, build: TouchBuild): TouchButto
   return touchButtonsFor(game).filter((b) => !b.present || b.present(ctx));
 }
 
+/** ...for the match on screen: the player's own build and the assists the HUD reports */
+export const touchButtonsOf = (hud: HudSnapshot, spec: RobotSpec): TouchButton[] =>
+  visibleTouchButtons(hud.game ?? 'decode', {
+    spec,
+    autoIntake: hud.autoIntake,
+    autoFire: hud.autoFire,
+    fieldCentric: hud.fieldCentric,
+    aimAssist: hud.aimAssist,
+  });
+
 /** would a press on `b` act right now? A HELD button needs the robots enabled as well as its
  *  own condition; a TAP is handled by the controller, which decides for itself (PARK says). */
 export function touchReady(b: TouchButton, live: TouchLive): boolean {
@@ -538,6 +548,27 @@ export interface PackedTouchControls {
 const px = (p: MobilePos, vp: Viewport): { x: number; y: number } => ({ x: p.x * vp.w, y: p.y * vp.h });
 
 const otherSide = (s: 'left' | 'right'): 'left' | 'right' => (s === 'left' ? 'right' : 'left');
+
+/** the room a card at the foot of a sideways screen may need: its 12px edge and its tallest text */
+const FOOT_STRIP = 176;
+
+/**
+ * WHERE A CARD AT THE FOOT OF A SIDEWAYS SCREEN STANDS (the tutorial's, on DECODE's score step): between
+ * the controls low enough to meet it, up to 360px wide and as near the middle as they leave it. Null when
+ * they leave no room to read one (a big pad on a small phone), and the card then keeps its place at the top.
+ */
+export function footSpan(controls: readonly PlacedControl[], vp: Viewport): { left: number; width: number } | null {
+  let from = Math.max(TOUCH_EDGE, vp.l ?? 0);
+  let to = vp.w - Math.max(TOUCH_EDGE, vp.r ?? 0);
+  for (const c of controls) {
+    if (c.y + c.size / 2 < vp.h - FOOT_STRIP) continue;
+    if (c.x < vp.w / 2) from = Math.max(from, c.x + c.size / 2 + TOUCH_GAP);
+    else to = Math.min(to, c.x - c.size / 2 - TOUCH_GAP);
+  }
+  const width = Math.min(360, to - from);
+  if (width < 190) return null;
+  return { left: Math.max(from, Math.min(to - width, (vp.w - width) / 2)), width };
+}
 
 /** has the player moved this control off the shipped default? That, and nothing else, is what
  *  turns a stored fraction back on — see the file header. */

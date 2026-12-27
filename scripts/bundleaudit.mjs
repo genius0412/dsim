@@ -604,7 +604,10 @@ const BASELINE = {
   // forms are fetched when they are wanted.
   // 2026-12-26: 1112.9 -> 1111.3, MEASURED: the results screen left for its own chunk (`reveal`), and `main` keeps
   // the settling line that opens it.
-  main: { gzip: 1111.3 * 1000 },
+  // 2026-12-27: 1111.3 -> 1145.0 (+33.7), MEASURED. +16.1 is the tutorial: both games' lessons, the marker drawn
+  // on the field and the card, against a build of 31a051fb, which itself measured 1128.9, so +17.6 is drift that
+  // was already in under the tolerance.
+  main: { gzip: 1145.0 * 1000 },
   // 2026-12-26: NEW, MEASURED: the winter decor's components. Its stylesheet is a lazy file beside it (2 KB), and the
   // boot screen's half is in `index.html` (+4.3 KB). `main` grew 0.67 KB for the loader and the wiring, inside
   // the tolerance, so its baseline stays.

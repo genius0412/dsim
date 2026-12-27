@@ -89,7 +89,10 @@ export interface GameModule extends GameSimModule {
    * on `World` — and this is the only per-frame hook that is drawn after the robots AND carries
    * `screenUp`, which a path with a height has to have. Absent for a spectator or a replay of
    * somebody else's match. */
-  drawBalls(ctx: CanvasRenderingContext2D, world: World, screenUp: Vec2, localRobotId?: number): void;
+  /* `hideShotPath` leaves that instrument out: the tutorial's lead is a dotted line too, in nearly the
+   * same green, and while a shot is not the thing to do (`TutorialRunner.hidesShot`) the path read as a
+   * second way to go. */
+  drawBalls(ctx: CanvasRenderingContext2D, world: World, screenUp: Vec2, localRobotId?: number, hideShotPath?: boolean): void;
   ui: GameUiSpec;
   /**
    * THE LAZY 3D SCENE (Day 1 seam, `docs/biobuzz/plan-3d.md` §2.3/§2.5) — absent ⇒ this game
@@ -646,6 +649,9 @@ export interface GameScene {
    * that is missing, and every scene before this existed drew none of them.
    */
   readonly camera?: SceneCamera;
+  /** `drawBalls`' `hideShotPath`, for the scene. Written every frame by the 2D renderer during a
+   *  tutorial, back to false after it. OPTIONAL: a scene with no shot path ignores it. */
+  hideShotPath?: boolean;
   /**
    * RESOLVES ONCE every asset this scene would draw for `world` has SETTLED: an imported robot's
    * mesh parsed, or known not to be on this device. It never rejects.

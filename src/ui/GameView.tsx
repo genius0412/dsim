@@ -17,7 +17,7 @@ import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../inpu
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls, useViewport } from './MobileControls';
 import { useTurn } from './PhoneScreens';
-import { touchStage, withDriveThumb } from './mobileActions';
+import { footSpan, packTouchControls, touchButtonsOf, touchStage, withDriveThumb } from './mobileActions';
 import { timerPanel } from './timerPanel';
 import { loadResults } from './resultsLoader';
 import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
@@ -30,7 +30,7 @@ import { ResultsHost } from './ResultsHost';
 import { DEFAULT_MOBILE_LAYOUT } from '../settings';
 import type { NetSession } from '../net/session';
 import { clearActiveGame } from '../net/activeGame';
-import { TutorialCard } from './TutorialCard';
+import { TutorialCard, cardAtFoot } from './TutorialCard';
 import type { Replay, ReplayResult } from '../sim/replay';
 import { moduleFor } from '../games';
 import { activeZenithAuto } from '../auto/library';
@@ -41,6 +41,7 @@ import { usePad } from './usePad';
 import { setShellState } from './shellState';
 import type { Alliance, DrivetrainType, RobotSpec } from '../types';
 import { coerceAssists, PLAYER_ASSISTS } from '../sim/spawn';
+import { soloRunSettings } from './soloRun';
 import { initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
 import { getCameraPref, getViewPref, subscribeCameraPref, subscribeViewPref, type CameraPref } from '../games/biobuzz/graphics/store';
 import { requestFreeCamReset } from '../games/biobuzz/graphics/freeCam';
@@ -357,10 +358,16 @@ export function GameView({
   restartRunRef.current = onRestartRun;
   const practiceRunRef = useRef(onPracticeRun);
   practiceRunRef.current = onPracticeRun;
+  const practiceMatchRef = useRef(onPracticeMatch);
+  practiceMatchRef.current = onPracticeMatch;
   useEffect(() => {
     suspendPadNav('match');
     setPadMenuHandler(() => {
-      if (!revealing.current) exitRef.current();
+      if (revealing.current) return;
+      // on the tutorial's finished card the menu button is "Keep driving", as Escape is there
+      const c = controllerRef.current;
+      if (c?.getTutorial()?.finished) c.tutorialExit();
+      else exitRef.current();
     });
     return () => {
       setPadMenuHandler(null);
@@ -489,29 +496,33 @@ export function GameView({
       // immediately (`physicsLoading` never went true above), so this never re-shows the
       // loading panel or re-fetches the chunk.
       /**
-       * THE TUTORIAL'S RUN SETTINGS, applied to this run only and never persisted.
+       * THE TUTORIAL'S RUN SETTINGS (`soloRunSettings`), applied to this run only and never persisted.
        *
        * FREE DRIVE, no dummies, no bots — three separate things, each of them needed:
        *  · free drive is drivable from tick 0 (no countdown, no AUTO to sit through six times),
-       *    bills no fouls (so the NECTAR step cannot hand out a G410 MAJOR for doing as it says),
+       *    leaves G410 inert (so the NECTAR step cannot hand out a MAJOR for doing as it says),
        *    and is never recorded — which is what keeps a STAGED world out of the replay store;
        *  · a step that says "drive to your garden" must not have three strangers in the way.
        *
        * `settings` on disk is untouched, so the player's own Practice setup is exactly as they
        * left it when the tutorial finishes.
+       *
+       * AUTO-FIRE IS OFF FOR THE LESSON (`tutorialAssists`): in free drive it fires from anywhere,
+       * and it played the shooting half of the DECODE lesson before the player touched anything. It
+       * comes back when the lesson ends on this screen (`GameController.tutorialExit`).
        */
-      let effectiveSettings = runTutorial
-        ? { ...settings, mode: 'free' as const, practiceSeats: {} }
-        : driveSpec
-          ? {
-              ...settings,
-              mode: 'free' as const,
-              spec: driveSpec,
-              assists: coerceAssists(driveSpec.assists, PLAYER_ASSISTS),
-              startPose: null,
-              practiceSeats: {},
-            }
-          : settings;
+      /** the importer's test drive: free drive on its own robot, from the named anchor */
+      const drive = driveSpec
+        ? {
+            mode: 'free' as const,
+            spec: driveSpec,
+            assists: coerceAssists(driveSpec.assists, PLAYER_ASSISTS),
+            startPose: null,
+            practiceSeats: {},
+          }
+        : undefined;
+      /** the 3D physics did not load: the same run, on 2D */
+      let flat = false;
       let physicsFallbackNotice: string | undefined;
       if (need3d && !physics3dReady()) {
         try {
@@ -526,7 +537,7 @@ export function GameView({
           // instead of degrading, because the board is one solve.
           // eslint-disable-next-line no-console
           console.warn('BIOBUZZ 3D physics failed to load; playing this practice on 2D physics.', err);
-          effectiveSettings = { ...settings, practicePhysics: '2d' };
+          flat = true;
           physicsFallbackNotice = 'Couldn’t load 3D physics. Playing this practice on 2D physics.';
         }
       }
@@ -557,7 +568,7 @@ export function GameView({
       // the controller reports the view from here on; a 2D fallback or a 2D view has none
       setSceneLoading(false);
 
-      const controller = new GameController(canvas, effectiveSettings, session, {
+      const controller = new GameController(canvas, soloRunSettings(settings, { tutorial: runTutorial, drive, flat }), session, {
         sceneHost,
         hudHost,
         physicsFallbackNotice,
@@ -570,9 +581,9 @@ export function GameView({
           if (!cancelled) setSceneLoading(loading);
         },
         // THE TUTORIAL, when this screen was opened to run one and the game HAS one. A game with
-        // no `tutorial` slot gets `undefined` and plays an ordinary free drive, which is the
-        // right outcome for DECODE and Chain Reaction today.
+        // no `tutorial` slot (Chain Reaction) gets `undefined` and plays an ordinary free drive.
         tutorial: runTutorial ? moduleFor(settings.game).tutorial : undefined,
+        assistsAfterTutorial: runTutorial ? settings.assists : undefined,
         zenithAuto,
       });
       controllerRef.current = controller;
@@ -586,6 +597,7 @@ export function GameView({
       controller.onPracticeRun = practiceRunRef.current
         ? (r, res, pace) => practiceRunRef.current?.(r, res, pace)
         : null;
+      controller.onTutorialPractice = practiceMatchRef.current ? () => practiceMatchRef.current?.() : null;
       setIntro(controller.getIntro()); // ranked matches only; null otherwise
       void loadResults(); // the whole match to arrive in, and the end of it never waits
       hudTimer = window.setInterval(() => setHud(controller.getHud()), 100);
@@ -801,6 +813,19 @@ export function GameView({
   const vp = useViewport();
   const stage = coarsePointer ? touchStage(vp) : null;
   const pad = usePad();
+  /** the thumb pad is on screen: a watcher drives nothing, and a controller takes its place */
+  const touchPad = coarsePointer && (!pad || editingLayout) && !session?.spectator;
+  const placed = touchPad && stage && hud?.tutorial ? packTouchControls(touchButtonsOf(hud, settings.spec), settings.mobileLayout, vp) : null;
+  /** the tutorial card at the foot of the screen (`cardAtFoot`), and where between the thumb controls.
+   *  Not on a touch screen held upright: the card is clear of the field there, and the pad has the foot */
+  const cardLow = useRef(false);
+  cardLow.current = !!hud?.tutorial && cardAtFoot(hud.game, hud.tutorial, hud.hopper.length, cardLow.current);
+  const foot =
+    !cardLow.current || (coarsePointer && !stage)
+      ? null
+      : stage
+        ? footSpan(placed ? [placed.drive, placed.turn, ...placed.buttons] : [], vp)
+        : 'middle';
   const [menuOpen, setMenuOpen] = useState(false);
   /** THE MATCH'S BUTTONS, once: caps in the corner, or a list in a phone's menu. Leaving is first. */
   const actions: { label: string; glyph: string; title?: string; on?: boolean; run: () => void }[] = [
@@ -814,8 +839,10 @@ export function GameView({
      ⚠️ THE BUTTON IS RESET, AND EVERY LINE THAT NAMES IT SAYS RESET (the pre-match hint, the Autonomous
      panel; the touch pad's list already says "RESET button"). RESTART was tried for W4-D14 and is 14px
      wider, which pushed the sponsor chip off a 360px phone's portrait HUD row. */
-  if (!session)
-    actions.push({ label: 'RESET', glyph: '⟲', title: 'Start this run over', run: () => controllerRef.current?.restart() });
+  // in a running tutorial it is the step's own Reset, behind the same fade (`GameController.restart`),
+  // and the tooltip says what it will do
+  const resetTitle = hud?.tutorial && !hud.tutorial.finished ? 'Put this step back the way it started' : 'Start this run over';
+  if (!session) actions.push({ label: 'RESET', glyph: '⟲', title: resetTitle, run: () => controllerRef.current?.restart() });
   // THE AUTO'S RUN, SENT TO ZENITH: once the auto has driven, its recorded path opens in Zenith laid
   // over the plan (`zenithLaunch.ts`). Solo only, like the auto itself.
   if (!session && hud?.auto && (hud.auto.state === 'done' || hud.auto.state === 'stopped'))
@@ -933,8 +960,7 @@ export function GameView({
         flat={!loadLines.view}
         steps={loadSteps}
       />
-      {/* a watcher drives nothing, so has nothing to touch, and a controller takes the touch pad's place */}
-      {coarsePointer && (!pad || editingLayout) && !session?.spectator && controllerRef.current && (
+      {touchPad && controllerRef.current && (
         <MobileControls
           inputManager={controllerRef.current.getInputManager()}
           hud={hud}
@@ -988,6 +1014,7 @@ export function GameView({
             showEventLog={settings.showEventLog}
             perfLevel={perfLevel}
             perfStats={perfStats}
+            touchPad={touchPad}
           />
         </PaceContext.Provider>
       )}
@@ -998,6 +1025,7 @@ export function GameView({
       {hud?.tutorial && (
         <TutorialCard
           view={hud.tutorial}
+          foot={foot}
           onNext={() => controllerRef.current?.tutorialNext()}
           onSkip={(id) => controllerRef.current?.tutorialSkip(id)}
           onReplay={(id) => controllerRef.current?.tutorialReplay(id)}
@@ -1245,11 +1273,14 @@ function Hud({
   showEventLog,
   perfLevel,
   perfStats,
+  touchPad,
 }: {
   hud: HudSnapshot;
   showEventLog: boolean;
   perfLevel: PerfDisplay;
   perfStats: PerfSnapshot | null;
+  /** the thumb pad is on screen, and its PARK button shows park mode by itself */
+  touchPad: boolean;
 }) {
   const coarsePointer = useCoarsePointer();
   // MODULE UI SLOTS. Neither current game fills either, so both branches below are
@@ -1276,6 +1307,8 @@ function Hud({
    * on `decode` (true) and on `chain` (false).
    */
   const dec = hud.game === 'decode';
+  /** park mode is on, and no PARK button on screen says so. A watcher has no robot of its own */
+  const slow = hud.parked && !touchPad && !hud.spectator;
 
   return (
     <div className="hud">
@@ -1446,13 +1479,21 @@ function Hud({
               a new driver could not learn what two amber rings meant. The word is `aria-hidden`
               because the glyph's own `aria-label` already says it in full. This card is NOT in
               `[data-hud-band]`, so a word here never re-frames the 3D field. */}
-          {(hud.frontFlipped || hud.butterflyMode || hud.flywheel || autoLine) && (
+          {(slow || hud.frontFlipped || hud.butterflyMode || hud.flywheel || autoLine) && (
             <div className="sub-hud">
               {/* THE ZENITH AUTO driving this robot, and the step it is on: a standing fact while
                   AUTO runs, so it lives on this card (HUD-RELOCATION.md), in words */}
               {autoLine && (
                 <span className="sub-hud-item" role="status">
                   <span className="sub-hud-lbl">{autoLine}</span>
+                </span>
+              )}
+              {/* PARK MODE, by what it does: one press leaves it on, and the robot felt broken */}
+              {slow && (
+                <span className="sub-hud-item" role="img" aria-label="Park mode is on: driving slowly.">
+                  <span className="sub-hud-lbl keep" aria-hidden="true">
+                    SLOW
+                  </span>
                 </span>
               )}
               {hud.frontFlipped && (

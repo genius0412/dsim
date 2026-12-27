@@ -181,7 +181,8 @@ export function buildBiobuzzReticle(): BbReticle {
  * BOTH HIDDEN when: `effects` is `minimal`, there is no local robot (a spectator, a replay of
  * somebody else's match), or the robot is a passive practice dummy.
  *
- * The SHOT PATH is additionally hidden when the shot would not be made; the REACH COLLAR is
+ * The SHOT PATH is additionally hidden when the shot would not be made, or by `hidePath` (a tutorial
+ * step that is not about shooting, `GameScene.hideShotPath`); the REACH COLLAR is
  * additionally hidden when `bbFlowerInReach` finds no flower within reach. These are two
  * independent predicates, so one instrument showing says nothing about the other.
  */
@@ -190,6 +191,7 @@ export function updateBiobuzzReticle(
   world: World,
   localRobotId: number | undefined,
   enabled = true,
+  hidePath = false,
 ): void {
   const group = ret.group;
   if (!enabled || localRobotId === undefined) {
@@ -225,7 +227,7 @@ export function updateBiobuzzReticle(
   }
 
   const line = group.userData.path as THREE.Line;
-  if (!solveShotPath(world, robot) || SHOT.points < 2) {
+  if (hidePath || !solveShotPath(world, robot) || SHOT.points < 2) {
     line.visible = false;
     return;
   }

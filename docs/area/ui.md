@@ -1307,32 +1307,198 @@ on the tick its predicate went true, and a key still held from one step complete
 - **SUCCESS IS HELD.** The tick a predicate goes true (after `settleS`, so a drive-through does not
   count) the runner latches `success`, the chime plays, and the SAME world keeps stepping. The card
   shows the tick, `why` (what the action scores, one line) and Next. Nothing else changes.
-- **NEXT** is the Start control (Enter / pad START) or the card's button, ignored for
-  `TUTORIAL_MIN_HOLD_S`. Into a `continues` step it advances at once, and such a step also flows by
-  itself after `TUTORIAL_FLOW_S`. Into any other step the card goes to `leaving`, the field fades
-  behind `.ds-tut-veil` for `TUTORIAL_LEAVE_S`, and the rebuild happens under the fade. The last
-  step never rebuilds: the finished card sits over the world the player just drove.
-- **A REBUILD ARMS THE HELD-INPUT MASK** (`Input.suppressHeld`): every command field that is live
-  at that moment reads as released until it is physically released. Without it a held W or Space
-  drove the new world from tick 0 and finished its step unseen.
-- **EVERY STEP HAS A MARKER ON THE FIELD** (`TutorialStep.target`, drawn by
-  `render/tutorialMarker.ts` in the 2D view and through the 3D projection): a ring or a zone, a
-  label, and a dotted lead from the robot. Canvas ink, so it does not theme. A counted step shows
-  its tally (`progress`), and `coach(world)` may replace the hint with what is wrong right now
-  ("Your hopper is empty. Pick up pollen first.").
+- **THE START CONTROL IS THE CARD'S** (`TutorialRunner.start`; a tutorial never calls `startMatch`). On
+  a done step it is NEXT, as the button is, ignored for `TUTORIAL_MIN_HOLD_S` so the press that finished
+  the step cannot dismiss it. On an active step it SKIPS when held `TUTORIAL_SKIP_HOLD_S`: a hold,
+  because a tap a moment too early must cost nothing, and only a press made on that step counts.
+- **WHERE NEXT GOES.** Into a `continues` step it advances at once, and such a step also flows by
+  itself after `TUTORIAL_FLOW_S`, or the step's own `flowS` where its reason line is long
+  (BIOBUZZ's shoot step). Into any other step the card goes to `leaving`, the field fades
+  behind `.ds-tut-veil` for `TUTORIAL_LEAVE_S`, and the rebuild happens under the fade. The veil is
+  OPAQUE: every scrim tried let the robot's jump show through. The last step never rebuilds: the
+  finished card sits over the world the player just drove.
+- **A REBUILD ARMS THE HELD-INPUT MASK** (`Input.suppressHeld`): whatever is held at that moment
+  reads as released until it is physically released. Without it a held W or Space drove the new
+  world from tick 0 and finished its step unseen. The mute is AT THE SOURCE (`Keyboard.muteHeld` by
+  key, `GamepadInput.muteHeld` by button and stick, the touch pad by control), never on the merged
+  command, and it ends only on a release that was seen or a fresh press: not on blur, a pad dropout or
+  an unplug. A pad START or Restart already down on an input's FIRST read is not a press either: it was
+  made on the screen before.
+  ⚠️ A stick counts as held only past `muteStick` (deadzone + 0.1, at least 0.25), never the bare
+  deadzone: a worn stick resting at 0.14 against 0.12 was muted at rest and never came back. The touch
+  sticks take the same 0.25 (`TOUCH_HELD`): at 0.05 a resting thumb was muted.
+- **SKIP, RESET, THE HUD'S RESET AND THE RESTART KEY ALL FADE FIRST** (`TutorialRunner.skip()` /
+  `reset()`); nothing rebuilds the world in view.
+- **A STEP REACHED BY FLOW CANNOT LATCH IN ITS FIRST `TUTORIAL_MIN_SHOW_S`**, so its card is read.
+- **A LESSON RUNS WITH AUTO-FIRE OFF** (`tutorialAssists`, `GameView.tsx`), whatever the player's own
+  setting: DECODE's robots ship with it on and it fired the preload and ticked the Score step for a
+  player who had pressed nothing. Their other assists are theirs. When the lesson is left the SETTINGS get
+  Auto-fire back at once (`assistsAfterTutorial`, `tutorialExit`), so RESET uses it, but the robot on the
+  field gets it on the player's next new press of fire (`AutoFireReturn`): on "Keep driving" itself a
+  DECODE robot emptied its hopper from outside a launch zone.
+  ⚠️ A key held through a window switch comes back as AUTO-REPEAT. It drives, but it is not a press:
+  anything that waits for a NEW press of fire asks `InputManager.fireHeldOver` (`Keyboard.heldOver(key)` and
+  `GamepadInput.heldOver(action)`: a pad button comes back the same way). A Toggle is flipped by a real press only.
+- **EVERY STEP HAS A MARKER ON THE FIELD** (`TutorialStep.target`, `render/tutorialMarker.ts`): a ring
+  or a zone, a label, and a dotted lead from the robot. Canvas ink, so it does not theme. A counted
+  step shows its tally (`progress`), and `coach(world)` may replace the hint with what is wrong right
+  now ("Out of pollen. Drive over more ...").
+  - ONE DRAWING FOR BOTH VIEWS, in CSS PIXELS, through one projection (`drawTutorialMarker`). Never
+    size its text in field inches: 4.6 in is about 11 px on a sideways phone.
+  - A LABEL HAS EIGHT PLACES (four sides, four corners) AND A MEMORY: it leaves a side that the card, an
+    edge, the robot, a touch control, a HUD chip or the other label takes at once, returns only with 16 px
+    to spare and after the side has been free for 1 s (`RETURN_MS`: a stick's base floats to the thumb, and
+    the label moved with every tap), and changes by fading, never by sliding over the robot. One the card
+    has pushed down past its shape has lost its place too. With no place free it fades out under a control,
+    never stands behind it (`soften`). Anything new that can cover a label belongs in `room()`.
+  - THE BOXES IT KEEPS OFF ARE READ FROM THE DOM (`MARKER_KEEP_OFF` in `renderer.ts`; add any new HUD element
+    drawn over the canvas): at once when the canvas changes size, every 50 ms for 0.4 s, then twice a
+    second. Never per frame.
+    The `aim` label also keeps off the main target's own shape (`mark`), but stays on it rather than fade out.
+  - THE CARD MAY BE AT EITHER END OF THE SCREEN (`cardLow`, `offCard`): a shape it covers gets its name on the
+    open side with the arrow pointing back. The renderer re-reads the card's box at once only when the target's
+    LABEL changes, so a card that changes ends in the middle of a step does it together with a new label.
+  - A ZONE IS OUTLINED AT THE SIZE THAT COUNTS (`zonePad`): players stopped on a padded outline and nothing
+    happened. Only a strip under 8 in wide is grown (3 in), and its step's `done` tests the grown one (garden).
+  - A `lane`'S LABEL IN 3D goes on the outer side, then over the far end, then the inner side; 2D has the two
+    sides only.
+  - THE LEAD'S DOTS ARE SPACED FROM THE TARGET. From the robot, every dot shifts with each inch driven.
+  - `via` BENDS THE LEAD round what the robot would hit, so put corners where it really passes. A
+    corner is dropped within 3 in of the leg after it (14 cut through the hive frame). In BIOBUZZ's
+    `lead()` the clearance test and the corner stand-off are ONE number: with two, a bend appears off
+    the straight line and flickers.
+  - `aim` is something to look at, never a place to drive to ("Your hive", "Your goal": the two are
+    alike and one is theirs). Its label gives way to the main one, and fades with the last of its ring at
+    the canvas edge. `aim.z` is how high the 3D view draws the ring, facing the camera (BIOBUZZ's `UP_CELL_Z`:
+    on the floor it read as a second place to drive to); 2D ignores it.
+  - THE SHOT PATH IS HIDDEN FOR THE WHOLE LESSON, Done and fades too, except while the step's `shot(world, id)`
+    is true (`TutorialRunner.hidesShot`, passed to `Renderer.setTutorialTarget`, which tells a scene that loads
+    late). A new shooting step must give one, and its `cueIdle` asks the same question.
+  - `edges` LIGHTS THE ROBOT'S INTAKE EDGES in both views in one fixed green, and copy calls that "the green side": a line that
+    says it needs the edges on the same condition. BIOBUZZ's turn step always; both collect steps and BIOBUZZ's
+    shoot step while `turn` says so. They go out with the marker on Done, so a reason line says "was green".
+- ⚠️ **TURN ADVICE GOES THROUGH `TutorialStep.turn(world, id, on, ctx)`**, never a bare angle test in `coach`:
+  at the limit that blinked several times a second. The runner asks every sim tick, holds a change for
+  `TUTORIAL_STEADY_S` (0.5 s) and hands the held answer to `coach`, `target` and `cueIdle` as their last
+  argument, so line and edges change together, and `target` gets false until `coachS`. `on` is the answer in
+  force: let go at a looser limit (60 degrees on, 50 off). Every OTHER line is a live read ("Out of
+  pollen", "Your nectar is gone"), so test it independently of `turn`.
+  - The steadying does NOT wait for a cause to last: one tick of it shows the line for 0.5 s. A test that reads
+    speed needs its own delay (`PAUSE_S`, or a strafing player who lets go for a moment is told to turn).
+  - BIOBUZZ's garden and park steps tell a robot-view driver to turn along the dots (`offLead`): by the lead's
+    first leg, and quiet while the robot is going that way however it faces.
+  - DECODE's pick-up step gives none while ANY loose artifact is just ahead of the intake (`oneAhead`): the marker
+    may be on another. A check scene for its turn line must clear the spike rows first.
+  - A coach line takes the hint's place, so `coachS` leaves time to read the hint (three words a second) wherever
+    the line can be true from the start and does not say the same thing.
+- ⚠️ **A LINE OR MARKER WITH A LIMIT NEEDS TWO OF THEM.** One distance for on and off flickers in a rough
+  player's hands: "Drive to the marker first" comes at 26 in and goes at the spot (`farFromSpot`), and a
+  marker leaves the ball it is on only for one enough nearer (`KEEP_IN`: 8 in in BIOBUZZ, 3 in DECODE,
+  measured, and more of DECODE's worst lessons ran long at 8). Such a memory is keyed on the WORLD (a Reset
+  starts clean) and `done` never reads it.
+- **UNDER 3D PHYSICS A BALL THAT IS BUMPED OR RIDING UP AN INTAKE IS `flight`** for a few ticks, with no `by`.
+  A marker that asked for `ground` flashed up across the field and came back (`loose`).
+- **DECODE: FIRE STILL HELD IN THE PICK-UP STEP SHOOTS EACH ARTIFACT STRAIGHT OUT**, and the tally sat at 0 / 3 with
+  no reason given. A shot since the step opened brings "Let go of SPACE" for `SHOT_S` (`shootsAway`), ahead of the
+  turn line and its edge. A toggle's line has to stay true after the press that ends it. The hand-loading step
+  has it too, and says when the human player has none left.
+- **AN EMPTY HOPPER WITH SHOTS IN THE AIR IS NOT OUT OF ANYTHING.** The shoot steps keep their marker
+  and do not say "out" until the last shot lands; the old one sent players off for more while the
+  tipping shot was still flying. BIOBUZZ far from the marker keeps "Drive to the marker first" for that time: the
+  hint under it flashed "Hold SPACE" at an empty robot. Once dry, the touch cue stops pulsing SHOOT (`cueIdle`).
+- **EVERY BUILD NEEDS A WAY OUT OF A STEP.** A DECODE robot with no intake that has missed with
+  everything is sent to its loading zone, not to an artifact it can only shove. A BIOBUZZ tank with
+  its intakes on its sides is staged ALONGSIDE the pollen row and collects in passing, with no turn
+  coach (`sideOnlyTank`, `SIDE_REACH`; the band that works is about an inch wide, so re-measure it if
+  the side intake moves), and is not offered the retrieve step, which it could never finish. Once it has
+  missed one the card says to drive close PAST the pollen (`PASS_LINE`), in the collect and shoot steps: "turn
+  your intake to it" is wrong for it, since a tank that has turned its side to a ball cannot reach it.
 - **THE 3D CAMERA CUTS ON A WORLD SWAP** (`renderCameras.ts`, `world.tick` going backwards): the
   chase camera used to ease across the field from the old robot to the new one.
+- ⚠️ **A SIDEWAYS PHONE'S BAR COVERS THE FAR QUARTER OF THE FIELD** (844x390: past about x = -33 in
+  BIOBUZZ's blue frame), and the phone's camera takes no inset for it. So nothing a lesson points at
+  may be out there: BIOBUZZ's pollen row is on the driver's half (`POLLEN_SPOTS`, `COLLECT_X`), and a
+  `lane` target's label stands BESIDE the lane in 2D and 3D, not over its far end. The shoot step's Pollen marker
+  takes the wall row in the player's own loading zone before one out there (`FAR_IN`). The event toasts
+  drop under the bar (`.ph-match:has(> .ds-tut) .eventlog`).
+- ⚠️ **A NEW DRIVER DOES NOT TURN, AND AN INTAKE HAS A FACE.** Drive a robot sideways at a loose
+  element and it shoves it along the floor for as long as the stick is held (BIOBUZZ measured: from 50
+  degrees off the mouth; DECODE in the real app: 0 / 3 after 22 s). Both collect steps have a `coach`
+  that says to turn once the marked element is more than 60 degrees off, with the player's own turning
+  control (`turnHint`). BIOBUZZ's row is spaced so a stick 5 degrees off straight takes it all; at 10,
+  8 of 64 runs shoved one away.
+- **BIOBUZZ'S COLLECT MARKER IS THE LANE ONLY WHILE ITS MIDDLE CAN BE DRIVEN AT** (`pollenLane`): no gap over
+  `ROW_GAP` and the robot still at the near end. After that it is one pollen until the step ends (`strayed`):
+  a rough driver circled the bare middle for good with a pollen at each end.
+- **BIOBUZZ'S TURN STEP IS DONE BY AN INTAKE FACING THE MARKER**, not the nose, because an intake may be
+  on any edge: test it on front, back, side and front-and-back mounts. A robot already facing it on
+  arrival is asked to drive to the marker instead (`baseline`). Facing counts only when the robot has
+  nearly stopped turning, or a slow turner is told it is done as it swings past.
+- **A STEP THAT CAN OPEN ALREADY MET NEEDS A `baseline`.** DECODE's return step can open with a wheel in
+  base, because the intake step ends beside it, and then asks for more wheels: `wheelsToPass(opened)` is the
+  one count its `coach` line and `done` both use (1; one more than 1 to 3; 1 again when all 4 are in). The
+  line does not read the live count, so it cannot flicker, and the full-robot warning holds `WARN_S` after its
+  cause.
+- **"YOU DRIVE THE WAY YOUR ROBOT FACES" NEEDS A KNOWN DRIVE STYLE** (one sentence in both games; "Forward is
+  where..." left out left and right): said when `fieldCentric` is exactly
+  false, never when it is undefined, and for a tank on either setting, which always drives by its nose.
+  With Flip front on it is the back (`flipped`), except on a tank with one stick a side. BIOBUZZ's coach line
+  then names the button that switches it back, not where Flip is a hold, unbound or off the screen (`wayLine`).
+- **SAY WHAT THE MATCH DOES WHERE THE LESSON DIFFERS.** Free drive fires from anywhere, the lesson's hive tips at 3
+  and the next one needs 8, Auto-fire is off here: six new players each learned one of those wrongly.
+- **PARK MODE SHOWS ITSELF**, and a line that hands PARK over where it is a toggle (always on touch) says "until you
+  press it again": three of six thought the crawling robot was broken. BIOBUZZ's park step says only that PARK is not
+  needed: the longer line read as an order to press it. The touch button is FILLED while
+  `hud.parked` (`.mobile-btn.park.on`); a keyboard or pad player gets a SLOW chip, never both.
+- **EVERY STAGED POSE FACES UP THE DRIVER'S SCREEN** (`AWAY`), so the first push up goes up the screen in
+  both drive styles. Judge a pose over a small patch of positions, not one point: which wrong pushes
+  reach DECODE's gate changes within an inch.
+- ⚠️ **DECODE: THE OPPONENT'S GATE IS ON THE PLAYER'S OWN WALL**, with a spike row 11 to 13 in either side
+  of it. A marker on the NEAREST artifact made half of all rough runs draw a foul, mostly the G417
+  MAJOR. So the marker prefers the row beside base, rows by the gate come after it, and the other half
+  only when the robot's own has none left (`nearestArtifact`, `lead`). Scored artifacts come out over
+  there, and a clumsy player was left at 2 / 3 with no marker. The gate cost ramps (y = -31 to -28,
+  `gateCost`), because a hard line made the marker jump to artifacts pushed over it, and within 36 in one
+  off the intake's axis costs more (`offAxis`). Re-measure before moving either.
+  An artifact beside that gate is NEVER marked, not even the last one (`atTheirGate`): the robot cannot take
+  it with its bumper off the arm, and a player who shoots everything away was sent there. The score step gives
+  an emptied robot the same turn line and lit edge as the intake step. In 48 scripted lessons whose player
+  fires early and turns only when told, the two took fouls from 103 to 0; firing all the time, 91 to 16.
+- **A MARKER ON A LOOSE ELEMENT IS NOT THE NEAREST ONE.** One against a wall or in a corner counts as
+  farther, because a robot has no room to turn there. BIOBUZZ's shoot step marks pollen until the robot
+  holds what the cell still needs or is full (`shortBy`): sent back after each one, a player who had
+  tipped the hive early made five trips.
+- **A LESSON DOES NOT WARN A PLAYER FOR DOING WHAT IT SAYS** (`TutorialSpec.hushes`): BIOBUZZ's shoot
+  marker is under its own hive's spill, so the G409 warning is neither shown nor sounded while the
+  tutorial runs. Presentation only; the rule still runs in the world. `TutorialRunner.hushes` also drops
+  the lines Auto graphics writes about itself, which land in a new player's first step. Such a line
+  starts `Graphics: ` and contains `(auto`; a fallback notice must not, or nobody sees it.
 - **NO LENT HARDWARE.** A step the player's build cannot do does not `applies`; the old one fitted
   a mechanism for one step and taught a robot the player does not own.
 
-- **It runs as FREE DRIVE**, and all three consequences are wanted. Drivable from tick 0 (no
-  countdown and no 30-second AUTO, six times over); BIOBUZZ bills **no fouls outside the played
-  periods**, so the step that asks for a NECTAR in a FLOWER cannot hand out a G410 MAJOR for doing
-  as it says; and free drive is **never recorded** (`startMatch` returns on a phase that is not
-  `pre`), which is the honest answer to "could a replay reproduce a staged world" — it could not,
-  so none is kept. ⚠️ **DECODE's penalty engine DOES run in `freeplay`** (`src/sim/penalties.ts`
-  says so), so a DECODE step staged near the gate can bill the player; the TUTORIAL lane asserts
-  every scripted run ends with zero fouls.
+- **It runs as FREE DRIVE**, and both consequences are wanted. Drivable from tick 0 (no countdown and no
+  30-second AUTO, six times over), and **never recorded** (`startMatch` is never reached), which is the
+  honest answer to "could a replay reproduce a staged world": it could not, so none is kept.
+  ⚠️ **BOTH GAMES' PENALTY ENGINES RUN IN `freeplay`.** In BIOBUZZ only G410 and G402 are inert there,
+  which is why the nectar step cannot draw a G410 MAJOR; a pile the robot herds can still bill G407.
+  In DECODE a step near the gate can bill the player. The TUTORIAL lane asserts every scripted run ends
+  with zero fouls.
+- **THE RUN'S SETTINGS COME FROM `soloRunSettings`** (`src/ui/soloRun.ts`), never from a spread at the
+  call site: free drive, no practice robots, Auto-fire off, no saved start position. The 2D fallback is
+  laid over THOSE. Spread over the player's own, a lesson whose 3D chunk failed to load opened as a
+  real match that nothing could start.
+- **WHAT STOPS A START STOPS THE TUTORIAL (`startBlock`), EXCEPT A START POSITION THAT DOES NOT FIT**: each
+  step places the robot, so the saved position is never used. `startTutorial` answers whether it
+  started, and phone setup is marked done only on a yes: its button is the one prompt a phone gets, and
+  "Refresh and update" used to spend it.
+- **THE TURN SCREEN HAS "BACK TO HOME" OVER A SOLO RUN** (`turnHasHome`). The tutorial starts from pages
+  held upright, and with rotation lock on there was no way back. Never over an online match, which keeps
+  running underneath.
+- **THE RANKED QUEUE CHIP GOES UNDER THE CARD** (one at the foot leaves it in its ordinary place; shell.css, `body:has(.ds-tut) .ds-queuechip`): on top of
+  it, a tap meant for the card opened the queue and ended the lesson. On a sideways phone it and the event
+  log, and on a tablet the chip, are placed from `--tut-bottom`, which `TutorialCard` writes on the root
+  element; the px in the CSS are only fallbacks. On a tablet free drive's bar is a 44 px tab and the card is
+  under it at y 64.
 - **It is not a `GameSettings` field.** A run is not a preference: settings persist to
   localStorage and sync to Postgres per account, so a "in the tutorial right now" bit would follow
   the account to another machine and survive a reload onto a screen with no idea what was staged.
@@ -1355,26 +1521,55 @@ on the tick its predicate went true, and a key still held from one step complete
   rebindable, and a tutorial that names a key the player has moved is worse than one with no hints:
   they press what it says, nothing happens, and the step they are stuck on is the one that was
   meant to teach them the control. A connected pad names the BUTTON instead.
+  **They also follow how the robot DRIVES** (`TutorialHintCtx.tank`, `flipped`, `fieldCentric`): a tank
+  has no strafe keys, and on "One side each" the keys and sticks each run one side, so WASD names dead
+  controls. The touch pad is always DRIVE and TURN, on that setting too (`resolveTankSides`): nothing on
+  it writes a side, so such a tank did not move at all on a phone. A side the keys or a pad DO give wins,
+  or a palm on a tablet's glass turned a spin into driving straight.
   **Compose them with the `say` template tag** (`src/tutorial/hints.ts`):
-  `` say`Hold ${control(c, 'fire', 'fire')}. The turret aims for you.` ``. A hint is a list of
+  `` say`Hold ${control(c, 'fire', 'fire')}. Your robot aims for you.` ``. A hint is a list of
   parts: prose, and controls that `TutorialCard` renders as `.ds-key.fixed` keycaps with the
   key's spoken name in a `.ds-sr` span (an `aria-label` on a `<kbd>` may be ignored). **An
   unbound control collapses the WHOLE hint** to "Shoot has no key. Bind one in Controls." via
   `resolveHint`, applied ONCE at the top (`runner.view`, `hintText`), never inside `say`, or a
-  nested `driveHint` would collapse mid-sentence. The TUTORIAL lane holds the prose: **≤ 25
-  words** on every device, opens with a capital, **game nouns lowercase** in hint prose (the
+  nested `driveHint` would collapse mid-sentence. So a control the step does not NEED (Park) is left out
+  of the sentence when it is unbound, or the instruction goes with it. The TUTORIAL lane holds the prose: **≤ 16
+  words** on every device (25 for a tank), about 80 characters on a phone (two lines of the bar), titles
+  28 characters or fewer, opens with a capital, **game nouns lowercase** in hint prose (the
   caps belong to the HUD chips; a keycap part keeps its own), and aim assist worded once, the
-  same in both games: "The turret aims for you."
-- **The finished card** reads eyebrow "Tutorial complete", title "You can play a match now", the
-  game's `recap` lines (what scores, with points), and two buttons: "Keep driving" and "Play a
+  same in both games: "Your robot aims for you." (some builds have no turret)
+- **The finished card** reads eyebrow "Tutorial complete", title "You can play a match now", the `recap`
+  lines (what scores, with points and WHEN: base, parking and pollen in the hive pay only at the end of
+  the match), "More controls" (`TutorialSpec.extras`), and two buttons: "Keep driving" and "Play a
   practice match", which remounts `GameView` (`gameEpoch` in `App.tsx`) as a Solo practice match.
-  A next action on the card, not directions to a menu.
+  A next action on the card, not directions to a menu. It is SOLID, because it is a list to read.
+  - Its keys: Start is the practice match, after `TUTORIAL_MIN_HOLD_S` (`finishSeen`). Escape and the
+    pad's menu button are "Keep driving", and the next one leaves: one Escape, one surface.
+  - A line for a step not every build gets is that step's own `recap`, or a robot that cannot place a
+    nectar is told what one scores. `extras` names only what this robot and device have: a touch button
+    only when it is on the pad (`BB_TOUCH`), no unbound control, no Flip on Field-centric. HUMAN and PASS say they
+    are for a teammate (blue balls "for teammates only", to a robot that takes pollen). DECODE's Auto fire line is the one with no keycap, and only for a player who has it on
+    (`autoFireAfter`): their match has no SHOOT button on a phone.
+  - Only `.ds-tut-lists` scrolls, never the buttons. On a sideways phone the card stands between the
+    score stack and the hopper card, and the pad (z 12, above it) is hidden by OPACITY until it is
+    answered, so a held stick is not dropped. The lists have about 144px at 568x320: four short extras,
+    each a CONTROL (keycap first, then what it does, no colon) on one line of 280 px. A keycap in the lists is
+    `inline-block`, so it sets its line's height.
+  - Its heading stays the second child with `role="status"`, like the step card's: React then keeps the
+    element, so the change of text is announced.
+- **`data-own-keys` GIVES A CONTAINER'S FOCUSED BUTTONS THEIR OWN Enter AND Space** (`input/keyboard.ts`):
+  Enter on a tabbed-to Skip acted as Next. Opt-in, because a HUD button clicked with the mouse keeps
+  focus, and Space after RESET has to shoot.
 - **A step may not apply to a build.** `TutorialStep.applies(spec)` is resolved once, when the
   runner is constructed, so the card numbers the steps that are actually going to be asked for.
-  BIOBUZZ's two FLOWER steps are exactly complementary (place a NECTAR needs a Box Tube *and* a
-  launcher that carries NECTAR; retrieve a POLLEN needs neither), and the lane asserts every build
-  is offered exactly one of them.
-- ⚠️ **THE CARD IS TOP CENTRE, AND ITS BOX DOES NOT CHANGE DURING A RUN.** Bottom centre it covered
+  BIOBUZZ's two FLOWER steps never both apply (place a NECTAR needs a Box Tube *and* an intake that
+  carries NECTAR; retrieve a POLLEN needs side rollers), and the lane asserts every build is offered
+  AT MOST one of them, the default build none.
+- ⚠️ **THE CARD IS TOP CENTRE, AND ITS BOX DOES NOT CHANGE DURING A RUN**, except on DECODE's score step (id
+  `score`), where it is at the FOOT (`cardAtFoot`, `.ds-tut.foot`): the top of that screen is the player's own goal.
+  Not in BIOBUZZ, whose 3D camera re-fits to it. It goes up when the robot is empty and has a coach line, and comes
+  down only with something held AND no coach line, so a new general line there keeps it over the goal. On a sideways
+  phone `footSpan` puts it between the thumb controls, or leaves it at the top under 190px. Bottom centre it covered
   the player's own loading zone, garden and nearest flower in the 2D view and sat under the touch
   buttons. Fixed width, reserved lines for the hint and the nudge: a band that resizes moves the 3D
   field under the driver.
@@ -1382,18 +1577,32 @@ on the tick its predicate went true, and a key still held from one step complete
   the mobile one is as good if not better"). Counter, instruction, one hint line; Reset, Skip and
   Exit fold behind a 44px ⋯ button; upright it sits under the top row and stops short of the hopper
   column. Touch hints name the labels printed on the pad (`TOUCH_LABELS` in `hints.ts`: DRIVE, TURN,
-  SHOOT, INTAKE, NECTAR…), and `TutorialStep.touchCue` PULSES that control by `box-shadow` while the
-  step is active (a steady ring under reduced motion). Check both orientations (844x390, 390x844).
+  SHOOT, INTAKE, NECTAR…), and `TutorialStep.touchCue` PULSES that control while the
+  step is active, on an `::after` layer so the button keeps its shadow (a steady ring under reduced motion). During a step FLIP, WHEELS and the flywheel preset
+  are ghosted like `.mobile-btn.idle`, because the field runs under the pad and FLIP sat on a loading
+  zone. If a step ever names one of them, take it off that selector in `styles.css`. On a phone's BIOBUZZ
+  park step FLIP is hidden outright, keyed on `data-step='park'`: renaming that step breaks the rule. DECODE's
+  titles are 23 characters or fewer, because its bar at 667x375 is narrower than BIOBUZZ's. Check
+  both orientations (844x390, 390x844).
+- **THE TOUCH PAD STANDS ON THE LETTERBOX, WHICH THEMES, AS WELL AS ON THE FIELD** (in every game and real
+  matches), so its controls carry their own dark ground (`--pad-fill`, `--pad-press`, `--pad-plate` on
+  `.mobile-overlay`): on-field ink on a thin fill cannot be read over the light one. `--pad-plate` at 0.8 is
+  4.58:1 behind the upright phone's DRIVE/TURN label, which stands above its ring (inside it when sideways),
+  so it cannot get lighter. `tightLabel` picks the 9 px size from widths measured in Plus Jakarta Sans at
+  11 px: re-measure if the pad's font, label size or glyph size changes.
 - **The card is a `data-hud-band` element, never an overlay** — no popups over the field, per the
   HUD rules above, and a step card is up for the whole of a step. `data-hud-band` is load-bearing:
   `GameController.refreshHudInsets` measures it so the 3D camera reframes the field above it, and
   `.game-root.view-3d [data-hud-band]` is what gives it the fixed dark scrim a lit 3D background
-  needs. Its CSS is `src/ui/tutorial.css`, imported last from `main.tsx`
-  as its own file so its additive rules merge without conflicts.
+  needs. The FINISHED card is not a band: it is taller, and its arrival re-framed the field. The CSS is
+  `src/ui/tutorial.css`, imported after `shell.css` and before `phone.css`, which holds the phone and
+  tablet overrides.
 - **Surfaces**: the first-run card on the Modes page (hidden once THIS game's flag is set), and a
   permanent "{Season} tutorial" row with a Start button in Controls ▸ All games (`activeGame`), running the
   ACTIVE season's tutorial — which is where somebody who skipped it, or who has just rebound half
-  their keys, gets it back. A game with no `tutorial` (Chain Reaction) shows neither.
+  their keys, gets it back. A phone's Play page offers it over the robot's row (`.ph-tut-offer`: Start, Not now)
+  until the flag is set, never beside Rejoin or in Ranked; its other two are the last page of first-time setup and
+  a row in Configure. A game with no `tutorial` (Chain Reaction) shows neither.
 - **Verification**: the `TUTORIAL` lane in `scripts/smoke-biobuzz/` (`npm run test:bb`, also
   inside `npm test`). It drives every step of both games to completion with scripted commands
   under both physics and both alliances, and asserts non-vacuity, ball conservation, the

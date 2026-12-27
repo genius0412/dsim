@@ -161,6 +161,7 @@ import { gaPageview } from '../ga';
 import type { GameId } from '../games/types';
 import { chainDisclaimerSeen, markChainDisclaimerSeen } from '../chainDisclaimer';
 import { startSelectionLegal } from './startPositions';
+import { SOLO_GAME_SUB, startBlock } from './soloRun';
 import { setPadNavPrefs } from '../input/padNav';
 import { LoadBoundary } from './LoadBoundary';
 import { setViewBindings } from '../games/biobuzz/graphics/viewKey';
@@ -801,7 +802,7 @@ export function App() {
   // the site gate and the banner stack live beside this component (main.tsx): tell them
   // whether a match is on screen and which game the player is on
   useEffect(() => {
-    setShellState({ inMatch: screen === 'game', replay: screen === 'replay', game: settings.game, screen, sub: route.sub });
+    setShellState({ inMatch: screen === 'game', replay: screen === 'replay', game: settings.game, screen, sub: screen === 'game' && !session ? SOLO_GAME_SUB : route.sub });
     setGoHome(() => navigate('home'));
   });
   useEffect(() => () => setShellState({ inMatch: false, replay: false, screen: '' }), []);
@@ -1729,13 +1730,14 @@ export function App() {
    * onto a screen that has no idea which step was staged.
    *
    * GUARDED like every other way into a run (`guardStart`): a stale build or a scheduled restart
-   * blocks a tutorial the same as it blocks a ranked match.
+   * blocks a tutorial the same as it blocks a ranked match. All but the start position: every step
+   * places the robot itself, so a saved one that no longer fits is never used. Answers whether it started.
    */
-  const startTutorial = (): void =>
-    void guardStart(() => {
+  const startTutorial = (): boolean =>
+    guardStart(() => {
       setTutorialRun(true);
       navigate('game');
-    });
+    }, true);
 
   /**
    * A SOLO PRACTICE run finished — keep it.
@@ -2212,8 +2214,10 @@ export function App() {
   // spawn, the player configured it for a DIFFERENT chassis, so we refuse to start
   // anywhere and send them to fix it rather than relocating their robot silently.
   /** Answers whether `go` ran NOW. False means a dialog was raised instead (drawn on the menu
-   *  screens only), so a caller on the game screen has to leave it for the dialog to be seen. */
-  const guardStart = (go: () => void): boolean => {
+   *  screens only), so a caller on the game screen has to leave it for the dialog to be seen.
+   *  `placesRobot`: the run never uses the saved start position, so one that no longer fits is no reason
+   *  to refuse it. */
+  const guardStart = (go: () => void, placesRobot = false): boolean => {
     /**
      * start-pose legality, per game: DECODE's G304 setup rules / CR's G04 Lab Area.
      *
@@ -2227,16 +2231,19 @@ export function App() {
     // (`shownOf`: the robot the run will field, which is what the pose must be legal for)
     const cur = shownOf(settingsRef.current);
     const startOk = startSelectionLegal(cur.game, cur.spec, cur.alliance, cur.startPose);
-    if (loadActiveGame()) setBlockedByActive(true);
-    else if (lockedOut) setStartBlocked(true);
-    else if (restartPending) setStartBlocked(true);
-    else if (!startOk) setBadStart(true);
-    else if (newVersion) setPendingStart(() => go);
-    else {
-      go();
-      return true;
-    }
-    return false;
+    const block = startBlock({
+      active: !!loadActiveGame(),
+      closed: lockedOut || restartPending,
+      poseOk: startOk,
+      stale: !!newVersion,
+      placesRobot,
+    });
+    if (block === 'active') setBlockedByActive(true);
+    else if (block === 'closed') setStartBlocked(true);
+    else if (block === 'pose') setBadStart(true);
+    else if (block === 'update') setPendingStart(() => go);
+    else go();
+    return block === null;
   };
 
   /**
@@ -2246,16 +2253,11 @@ export function App() {
    * (`GameView` clears `startPose` for it), so a custom pose tuned for another chassis is not in
    * play and must not block it.
    */
-  const startTestDrive = (spec: RobotSpec, back: string | null): void => {
-    const go = (): void => {
+  const startTestDrive = (spec: RobotSpec, back: string | null): void =>
+    void guardStart(() => {
       setTestDrive({ spec, back });
       navigate('game');
-    };
-    if (loadActiveGame()) setBlockedByActive(true);
-    else if (lockedOut || restartPending) setStartBlocked(true);
-    else if (newVersion) setPendingStart(() => go);
-    else go();
-  };
+    }, true);
 
   /**
    * ABANDON THE IN-PROGRESS GAME — and say so to the server, which is the half that
@@ -2477,8 +2479,10 @@ export function App() {
         onTutorial={
           moduleFor(settings.game).tutorial
             ? () => {
-                finishSetup();
-                startTutorial();
+                // setup is DONE only once the lesson starts. Blocked, it steps aside for the dialog and
+                // comes back on the next load: this button is the one prompt a phone gets
+                if (startTutorial()) setSetupPending(false);
+                setSetup(false);
               }
             : undefined
         }

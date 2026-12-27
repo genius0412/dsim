@@ -572,6 +572,44 @@ const REPLAY_PLATE = ['#12151a', 0.94];
 const REPLAY_DIM_INK = ['#e5e7eb', 0.62];
 /* the touch pad's ghosted fill for a button that cannot act yet, `.mobile-btn.idle` in styles.css */
 const PAD_IDLE_FILL = ['#1c2027', 0.3];
+/* ...and a resting stick's, `.mobile-joystick-base` */
+const PAD_STICK_FILL = ['#1c2027', 0.28];
+/* THE PAD'S OWN GROUNDS, read from `.mobile-overlay` in styles.css, the light theme's over them */
+const PAD_VARS = (() => {
+  const block = (sel) => {
+    const at = stylesCss.indexOf(`\n${sel} {`);
+    if (at < 0) throw new Error(`could not find ${sel} in styles.css`);
+    const body = stylesCss.slice(at, stylesCss.indexOf('\n}', at));
+    return Object.fromEntries([...body.matchAll(/(--pad-[a-z]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+  };
+  const dark = block('.mobile-overlay');
+  return { dark, light: { ...dark, ...block(":root[data-theme='light'] .mobile-overlay") } };
+})();
+/** COLORS.backdropDark, the dark theme's letterbox */
+const BACKDROP_DARK = '#20262c';
+/** the venue floor behind BIOBUZZ's 3D field, at its lightest under the pad (measured off a 1180x820 shot) */
+const VENUE_FLOOR = '#59616c';
+/** the pad's labels and rings over EVERY ground a sideways phone or a tablet stands them on */
+const padPairs = (t, themeName) => {
+  const v = PAD_VARS[themeName];
+  const on = (token, ground) => composite(...rgba(v[token]), ground);
+  const grounds = {
+    letterbox: themeName === 'light' ? BACKDROP : BACKDROP_DARK,
+    '2D mat': MAT,
+    '3D mat': TILE3D,
+    '3D venue floor': VENUE_FLOOR,
+  };
+  return Object.entries(grounds).flatMap(([name, g]) => [
+    [`.mobile-joystick-label on its plate, over the ${name}`, t('--ds-on-field-dim'), on('--pad-plate', composite(...PAD_STICK_FILL, g)), AA],
+    // held upright the label stands ABOVE its ring, on the bare ground: the stick's fill does not help it
+    [`.mobile-joystick-label above its ring, over the ${name}`, t('--ds-on-field-dim'), on('--pad-plate', g), AA],
+    [`.mobile-btn.idle label on its plate, over the ${name}`, t('--ds-on-field-dim'), on('--pad-plate', composite(...PAD_IDLE_FILL, g)), AA],
+    [`.mobile-btn.shoot label, over the ${name}`, t('--ds-on-field-accent'), on('--pad-fill', g), AA],
+    [`.mobile-btn.shoot label pressed, over the ${name}`, t('--ds-on-field-accent'), on('--pad-press', g), AA],
+    [`.mobile-btn second-rank label (PARK, FLIP), over the ${name}`, t('--ds-on-field-dim'), on('--pad-fill', g), AA],
+    [`.mobile-btn label, over the ${name}`, t('--ds-on-field'), on('--pad-fill', g), AA],
+  ]);
+};
 
 const reviewW3HudPairs = (t) => {
   const s = scrimGetter(t);
@@ -587,7 +625,6 @@ const reviewW3HudPairs = (t) => {
   const well = composite(tc, ta, card);
   const themedCard = hudCard(t, '--ds-hud');
   const plate = composite(REPLAY_PLATE[0], REPLAY_PLATE[1], BACKDROP);
-  const padIdle = composite(PAD_IDLE_FILL[0], PAD_IDLE_FILL[1], TILE3D);
   return [
     // 3D scrim over the 3D mat — every themed ink a banded card uses
     ['3D scrim .timer-time / .chip ink', s('--ds-ink'), card, AA],
@@ -611,9 +648,19 @@ const reviewW3HudPairs = (t) => {
     ['3D scrim .hopper-pip ring (1.4.11)', s('--ds-mut'), card, NON_TEXT],
     ['3D scrim .hopper-pip.next marker (1.4.11)', s('--ds-ink'), card, NON_TEXT],
     ['3D scrim .ds-tut-step counter', s('--ds-accent'), card, AA],
-    ['3D scrim .ds-tut-nudge', s('--ds-warn'), card, AA],
+    ['3D scrim .ds-tut-quiet armed Exit', s('--ds-warn'), card, AA],
+    ['3D scrim .ds-tut-nudge', s('--ds-mut'), card, AA],
     ['3D scrim tutorial focus ring (1.4.11)', s('--ds-accent'), card, NON_TEXT],
     ['3D scrim .game-btn.primary (tutorial card, layout editor)', s('--ds-accent-ink'), s('--ds-accent'), AA],
+    // the finished tutorial card is SOLID: the fixed dark stage under the scrim's inks, the panel in 2D
+    ['3D finished tutorial card text', s('--ds-ink'), s('--ds-stage-bg'), AA],
+    ['3D finished tutorial card muted', s('--ds-mut'), s('--ds-stage-bg'), AA],
+    ['3D finished tutorial card eyebrow', s('--ds-accent'), s('--ds-stage-bg'), AA],
+    ['3D finished tutorial card keycap', s('--ds-ink'), over('--ds-hud-soft', s('--ds-stage-bg')), AA],
+    ['finished tutorial card eyebrow', t('--ds-accent'), t('--ds-panel'), AA],
+    ['finished tutorial card muted', t('--ds-mut'), t('--ds-panel'), AA],
+    // PARK while park mode is on: a filled button
+    ['.mobile-btn.park.on label on its fill', t('--ds-on-field-accent-ink'), t('--ds-on-field-accent'), AA],
     ['3D scrim over a light backdrop: accent', s('--ds-accent'), cardLit, AA],
     ['3D scrim over a light backdrop: warn', s('--ds-warn'), cardLit, AA],
     ['3D scrim over a light backdrop: ok-ink', s('--ds-ok-ink'), cardLit, AA],
@@ -632,11 +679,8 @@ const reviewW3HudPairs = (t) => {
     // the closed screen: a panel card on the page ground
     ['.ds-closed-note on the panel', t('--ds-mut'), t('--ds-panel'), AA],
 
-    // the touch pad: the joystick label is FULL opacity now, on both field grounds
-    ['.mobile-joystick-label on the 3D mat', t('--ds-on-field-dim'), TILE3D, AA],
-    // idle: every button's label drops to the dim ink, whatever its own colour. The idle ring
-    // and glyph are not held to 1.4.11 — an inactive control is exempt, and receding is the point
-    ['.mobile-btn.idle label (ghosted fill over the 3D mat)', t('--ds-on-field-dim'), padIdle, AA],
+    // the touch pad's labels are `padPairs`. The idle ring and glyph are not held to 1.4.11: an
+    // inactive control is exempt, and receding is the point
     ['.mobile-btn ring on the 3D mat (1.4.11)', t('--ds-on-field-dim'), TILE3D, NON_TEXT],
     // DONE is a .game-btn.primary on the themed HUD card (it was a fixed mint pill once)
     ['.mobile-edit-bar primary (.game-btn.primary)', t('--ds-accent-ink'), t('--ds-accent'), AA],
@@ -693,8 +737,8 @@ const checkCardIdentifiable = (themeName, t, card) => {
 for (const [themeName, table] of [['light', LIGHT], ['dark', DARK]]) {
   const t = getter(table, themeName);
   if (listOnly) console.log(`\n--- ${themeName.toUpperCase()} ---`);
-  for (const group of [themedPairs, hudPairs, serverPairs, reviewW3Pairs, reviewW3HudPairs]) {
-    for (const [label, ink, ground, floor] of group(t)) {
+  for (const group of [themedPairs, hudPairs, serverPairs, reviewW3Pairs, reviewW3HudPairs, padPairs]) {
+    for (const [label, ink, ground, floor] of group(t, themeName)) {
       check(`[${themeName}] ${label}`, ink, ground, floor);
     }
   }

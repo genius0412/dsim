@@ -1,4 +1,4 @@
-import type { RobotSpec, World } from '../types';
+import type { Alliance, RobotSpec, Vec2, World } from '../types';
 import type { GameId } from '../games/types';
 import type { ControlBindings } from '../input/bindings';
 
@@ -19,8 +19,9 @@ import type { ControlBindings } from '../input/bindings';
  *
  * So a step never touches a world that is already running. `stage` is applied to a world that
  * has just been built, at tick 0, before the robot may move and before any recorder could
- * open — the same moment `stageBiobuzz` lays out the field. Moving to the next step REBUILDS
- * the world with a fresh seed and stages that one, exactly as `GameController.restart()` does.
+ * open — the same moment `stageBiobuzz` lays out the field. Moving to a step that does not
+ * `continues` the one before REBUILDS the world and stages that one, behind a fade
+ * (`GameController.rebuildForTutorial`).
  * And the tutorial deliberately runs as FREE DRIVE, which is never recorded at all (see
  * `GameController.startMatch`) — a staged world is not reconstructible from `{seed, setups}`,
  * so recording one would file a replay that plays back a different situation.
@@ -46,6 +47,19 @@ export interface TutorialHintCtx {
   touchRight?: boolean;
   /** the Auto-intake assist is on: the intake runs by itself, so a hint must not ask for a hold */
   autoIntake?: boolean;
+  /** Auto-fire is on in the player's own assists: off for the lesson, back in a match (`tutorialAssists`) */
+  autoFireAfter?: boolean;
+  /** the robot drives FIELD-centric: the stick's up is up the screen whichever way the robot faces.
+   *  False means "forward" is the robot's own nose, which a new driver has to be told */
+  fieldCentric?: boolean;
+  /** the robot is driving as a TANK (a butterfly on its tank wheels too), and how its controls are
+   *  laid out: 'arcade' is drive and turn, 'sides' is one stick or key pair per side. Absent when
+   *  it strafes. The touch pad is always drive and turn, so 'sides' never comes with it */
+  tank?: 'arcade' | 'sides';
+  /** Flip front is on: "forward" is the robot's back */
+  flipped?: boolean;
+  /** the player's colour, so a hint can say which of two like things is theirs */
+  alliance?: Alliance;
 }
 
 /**
@@ -56,10 +70,32 @@ export interface TutorialHintCtx {
  * ("the taped strip in the far corner", "the open side of the up cell") and nothing on the field
  * marked it. A marker on the thing itself needs no vocabulary, so every step that names a place
  * gives one, and the label is the plain noun for it.
+ *
+ * A zone may be a `lane`: a strip running AWAY from the driver, up the field. Its far end is under
+ * the tutorial card in the 2D view, which is where a label above it would go, so the 2D label
+ * stands beside it instead (`render/tutorialMarker.ts`, `placeLabel`).
  */
-export type TutorialTarget =
-  | { kind: 'zone'; x0: number; y0: number; x1: number; y1: number; label: string }
-  | { kind: 'spot'; x: number; y: number; r: number; label: string };
+export type TutorialTarget = (
+  | { kind: 'zone'; x0: number; y0: number; x1: number; y1: number; label: string; lane?: boolean }
+  | { kind: 'spot'; x: number; y: number; r: number; label: string }
+) & {
+  /** corners the dotted lead bends round, robot first, when the straight line crosses something solid */
+  via?: readonly Vec2[];
+  /** a SECOND thing worth seeing that is not where to drive (the hive a shot goes into): a quieter
+   *  ring and label, with no lead and no pointer */
+  aim?: {
+    x: number;
+    y: number;
+    r: number;
+    label: string;
+    /** height above the tiles, in: the 3D view draws the ring there (a hive cell is near the top
+     *  of its frame, and a ring on the floor under it read as a second place to drive to) */
+    z?: number;
+  };
+  /** the edges of the ROBOT to light up, field frame: its intakes, on a step that says "intake" to
+   *  somebody who has not met the word */
+  edges?: readonly (readonly [Vec2, Vec2])[];
+};
 
 /** a repeated skill's tally: "2 / 3" on the card. */
 export interface TutorialProgress {
@@ -133,11 +169,27 @@ export interface TutorialStep {
   continues?: boolean;
   /** where to go, marked on the field. Read every frame, so it may follow the world (the nearest
    * loose element once the hopper is empty). A pure read. */
-  target?(world: World, robotId: number): TutorialTarget | null;
+  target?(world: World, robotId: number, turn?: boolean): TutorialTarget | null;
+  /**
+   * DOES THE ROBOT HAVE TO TURN right now? Asked every sim tick, and steadied by the runner
+   * (`TUTORIAL_STEADY_S`): `coach`, `target` and `cueIdle` are handed the steadied answer as `turn`, so
+   * the line and the lit edges change together and neither blinks. `on` is the answer in force: ask for
+   * a little more than the limit before letting go of a yes. `ctx` is the card's last one, absent
+   * until it has been drawn. A step called without `turn` (a check) answers for the world as it is.
+   */
+  turn?(world: World, robotId: number, on: boolean, ctx?: TutorialHintCtx): boolean;
   /** the tally of a skill asked for more than once. A pure read. */
   progress?(world: World, robotId: number, base?: number): TutorialProgress;
   /** ONE LINE shown when the step is done: what the action is for, with its points. */
   why?: string;
+  /**
+   * THIS STEP'S LINE ON THE FINISHED CARD, after the spec's own (`TutorialSpec.recap`). On the step
+   * and not in that list when the step does not `applies` to every build: the card then lists it
+   * only for a robot that was offered the step. BIOBUZZ's recap told every player that a nectar
+   * in a flower scores 5, including the ones whose robot cannot place one and who were never shown
+   * a flower.
+   */
+  recap?: string;
   /**
    * A NUMBER READ ON THE STEP'S FIRST TICK and handed back to `done` and `progress` as `base`.
    * For a predicate over a counter the world keeps for the whole run: steps that flow share one
@@ -148,13 +200,25 @@ export interface TutorialStep {
    *  done (a tipping hive empties its cell a second before the tip is counted) */
   progressKeeps?: boolean;
   /** the touch pad control this step is about, which pulses while the step is active
-   *  (tutorial.css): on a phone the button on screen is the instruction, not a keycap in prose */
-  touchCue?: 'sticks' | 'shoot' | 'intake' | 'nectar';
+   *  (tutorial.css; 'sticks' is both, 'turn' the TURN stick alone): on a phone the button on screen is the instruction, not a keycap in prose */
+  touchCue?: 'sticks' | 'turn' | 'shoot' | 'intake' | 'nectar';
+  /** true while that control would do nothing (Shoot with an empty hopper): the pulse stops. A pulsing
+   *  button says "press me", and a playtester held a dead one for as long as it pulsed. */
+  cueIdle?(world: World, robotId: number, turn?: boolean): boolean;
+  /**
+   * IS A SHOT THE THING TO DO RIGHT NOW? The game's shot path is drawn in a lesson only while this is true
+   * (`TutorialRunner.hidesShot`): anywhere else it is a second dotted line, to somewhere the card is not
+   * sending the player. Absent: never. Asked every frame.
+   */
+  shot?(world: World, robotId: number): boolean;
+  /** seconds a held success stays up before a step that `continues` follows (default
+   *  `TUTORIAL_FLOW_S`), for a `why` that takes longer to read than most. */
+  flowS?: number;
   /**
    * SPECIFIC HELP for what the player is doing wrong right now (out of elements, wrong side of
    * the goal), or null when nothing is wrong. Shown once the step is `coachS` old.
    */
-  coach?(world: World, robotId: number, ctx: TutorialHintCtx): Hint | null;
+  coach?(world: World, robotId: number, ctx: TutorialHintCtx, turn?: boolean): Hint | null;
   /** seconds before `coach` may speak (default 8): a player doing fine is left alone. */
   coachS?: number;
   /** `done` has to hold this many seconds before the step completes, so an arrival is felt
@@ -184,12 +248,25 @@ export interface TutorialSpec {
   steps: readonly TutorialStep[];
   /**
    * Applied to every step's world BEFORE that step's own `stage` — the common set-up a whole
-   * tutorial wants (BIOBUZZ clears the opponent's half so nothing the player is not being
-   * asked about is in the way). Same determinism contract as `stage`.
+   * tutorial wants (BIOBUZZ re-lays the loose pollen a one-robot field leaves in the lesson's
+   * way: `tidyField`). Same determinism contract as `stage`.
    */
   seedWorld?(world: World, robotId: number): void;
-  /** the finished card's recap: one line per thing learned, with what it scores. */
+  /**
+   * An event line the lesson brings on by itself: a player who does what the card says must not be
+   * warned for it. A line this answers true for is neither shown nor sounded while the tutorial
+   * runs. Presentation only: the rule still runs in the world.
+   */
+  hushes?(line: string): boolean;
+  /** the finished card's recap: one line per thing learned, with what it scores. The lines every
+   *  build is taught; a step that not every build gets carries its own (`TutorialStep.recap`). */
   recap?: readonly string[];
+  /**
+   * The finished card's second list: controls the lesson never asked for, one short line each,
+   * composed like a hint so each names the player's own key, button or on-screen label. Only
+   * controls this robot and this device really have.
+   */
+  extras?(c: TutorialHintCtx, spec: RobotSpec): readonly Hint[];
 }
 
 /**
@@ -197,8 +274,8 @@ export interface TutorialSpec {
  *  · `active`   the player is working on it;
  *  · `success`  it is done, and the SAME world keeps running so the result is seen. The card
  *                shows the tick, `why`, and Next;
- *  · `leaving`  Next was pressed and the next step needs a new world: the screen fades, and the
- *                rebuild happens under the fade;
+ *  · `leaving`  a new world is coming (Next into a step that needs one, Skip, or Reset): the
+ *                screen fades, and the rebuild happens under the fade;
  *  · `finished` every step is done.
  */
 export type TutorialPhase = 'active' | 'success' | 'leaving' | 'finished';
@@ -218,17 +295,31 @@ export interface TutorialView {
   /** every step is done — the card shows the sign-off */
   finished: boolean;
   phase: TutorialPhase;
-  /** the done step's reason line, in `success` and `leaving` */
+  /** the done step's reason line, shown while `completed` */
   why: string;
-  /** Next will be taken now (the success has been on screen long enough to be seen) */
+  /** the step was DONE (not skipped or reset): the card shows the tick. `leaving` alone does not
+   *  say so, because a Skip and a Reset fade too */
+  completed: boolean;
+  /** Next will be taken now (the success has been on screen long enough to be seen). On the finished
+   *  card the same for its primary button */
   canContinue: boolean;
-  /** the control that means Next on this device: Enter, START, or nothing on touch (a button) */
+  /** the Start control on this device: Enter, START, or nothing on touch (a button). It is Next on a
+   *  done step, a HOLD to skip on an active one, and the practice match on the finished card */
   nextKey: HintKey | null;
+  /** the Restart control, which puts the step back; null on touch or unbound, like `nextKey` */
+  resetKey: HintKey | null;
+  /** the finished card's "Keep driving": Escape, or the pad's menu button; null on touch */
+  stayKey: HintKey | null;
+  /** the Start control is being held and the step will be skipped if it stays down */
+  skipping: boolean;
   progress: TutorialProgress | null;
   /** specific help, when the step has some to give right now */
   coach: Hint | null;
-  /** the finished card's recap lines */
+  /** the finished card's recap lines: the spec's, then one for each step this robot was offered
+   *  that has its own */
   recap: readonly string[];
+  /** `TutorialSpec.extras`, resolved; only ever non-empty on the finished card */
+  extras: readonly Hint[];
   /** the touch control to pulse, while the step is active */
   touchCue: string | null;
 }
