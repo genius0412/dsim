@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { askToInstall, deviceOs, holdOrientation, inAppBrowser, turnApplies, turnFor, useHeldUpright, useIsPhone, type Turn } from './device';
-import { goHome, useShellState } from './shellState';
+import { askToInstall, deviceOs, holdOrientation, turnApplies, turnFor, useHeldUpright, useIsPhone, wrongBrowser, type Turn } from './device';
+import { useShellState } from './shellState';
 import { SocialLinks } from './SocialLinks';
 
 const ICON = `${import.meta.env.BASE_URL}icon-192.png`;
@@ -22,6 +22,8 @@ const PLUS = (
   </>
 );
 const MENU = <path strokeWidth="4" d="M12 5v.01M12 12v.01M12 19v.01" />;
+const DOTS = <path strokeWidth="4" d="M5 12v.01M12 12v.01M19 12v.01" />;
+const MORE = <path d="M6 9l6 6 6-6" />;
 const BROWSER = (
   <>
     <circle cx="12" cy="12" r="9" />
@@ -47,6 +49,25 @@ function Step({ icon, note, children }: { icon?: ReactNode; note?: string; child
   );
 }
 
+/** an iPhone or iPad in any browser but Safari: hand the page over to it */
+function OpenInSafari() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      {/* Safari's own link scheme, which Apple does not document: some apps ignore it, so there is the link too */}
+      <a className="ds-btn primary ph-btn" href={`x-safari-${window.location.href}`}>
+        Open in Safari
+      </a>
+      <button className="ds-btn ph-btn" onClick={() => void navigator.clipboard?.writeText(window.location.href).then(() => setCopied(true), () => {})}>
+        {copied ? 'Link copied' : 'Copy link'}
+      </button>
+      <p className="ph-note" role="status">
+        If Safari doesn’t open, open it yourself and paste the link, or type <b>{window.location.host}</b>.
+      </p>
+    </>
+  );
+}
+
 /**
  * THE SAVE SCREEN: in place of the whole app in a phone or tablet browser (`saveNeeded`). A browser
  * cannot be asked whether DSIM is already saved, so the last step doubles as the way in for someone
@@ -55,7 +76,8 @@ function Step({ icon, note, children }: { icon?: ReactNode; note?: string; child
 export function SaveScreen() {
   const os = deviceOs();
   const [steps, setSteps] = useState(false);
-  const embedded = os !== null && inAppBrowser(os, navigator.userAgent);
+  const embedded = os !== null && wrongBrowser(os, navigator.userAgent);
+  const safari = os === 'ios' && embedded;
   const button = os === 'android' && !embedded && !steps;
   return (
     <main className="ph-save" aria-labelledby="ph-save-title">
@@ -63,12 +85,18 @@ export function SaveScreen() {
         <div className="ph-head">
           <img className="ph-app" src={ICON} alt="" />
           <h1 id="ph-save-title" className="ph-title">
-            Add DSIM to your home screen
+            {safari ? 'Open DSIM in Safari' : 'Add DSIM to your home screen'}
           </h1>
-          <p className="ph-sub">Matches need the full screen, so DSIM plays from your home screen.</p>
+          <p className="ph-sub">
+            {safari
+              ? 'On iPhone and iPad, DSIM is added to your home screen from Safari.'
+              : 'Matches need the full screen, so DSIM plays from your home screen.'}
+          </p>
         </div>
         <div className="ph-do">
-          {button ? (
+          {safari ? (
+            <OpenInSafari />
+          ) : button ? (
             <>
               <button className="ds-btn primary ph-btn" onClick={() => void askToInstall().then((asked) => setSteps(!asked))}>
                 Add to home screen
@@ -79,15 +107,19 @@ export function SaveScreen() {
             <ol className="ds-panel ph-steps">
               {embedded && (
                 <Step icon={BROWSER} note="Look for “Open in browser” in this app’s menu">
-                  Open this page in {os === 'ios' ? 'Safari' : 'Chrome'}
+                  Open this page in Chrome
                 </Step>
               )}
               {os === 'ios' ? (
                 <>
-                  <Step icon={SHARE} note="It may be under the ••• button">
-                    Tap Share
+                  <Step icon={DOTS} note="Skip this if you can already see Share">
+                    Tap ••• beside the address
                   </Step>
-                  <Step icon={PLUS} note="Scroll down if you don’t see it">
+                  <Step icon={SHARE}>Tap Share</Step>
+                  <Step icon={MORE} note="If it isn’t there, scroll down">
+                    Tap View More
+                  </Step>
+                  <Step icon={PLUS} note="Then tap Add at the top. Leave Open as Web App on">
                     Tap Add to Home Screen
                   </Step>
                 </>
@@ -113,29 +145,19 @@ export function SaveScreen() {
   );
 }
 
-function TurnPicture({ to }: { to: Exclude<Turn, null> }) {
-  const side = to === 'sideways';
-  return (
-    <svg className="ph-turn-pic" viewBox="14 30 172 136" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {side ? <rect className="from" x="72" y="42" width="56" height="112" rx="10" /> : <rect className="from" x="38" y="70" width="124" height="60" rx="10" />}
-      {side ? <rect className="to" x="38" y="70" width="124" height="60" rx="10" /> : <rect className="to" x="69" y="38" width="62" height="124" rx="10" />}
-      <path className="arrow" d="M150 34a82 82 0 0 1 30 40M181 56l-1 18-17-5" />
-    </svg>
-  );
-}
-
 /** which way this page has to be held, and whether the turn screen is up because it is not */
 export function useTurn(): { turn: Turn; shown: boolean } {
-  const { screen, sub, results } = useShellState();
+  const { screen } = useShellState();
   const phone = useIsPhone();
   const upright = useHeldUpright();
-  const turn = turnApplies() ? turnFor(screen, sub, results, phone) : null;
+  const turn = turnApplies() ? turnFor(screen, phone) : null;
   return { turn, shown: !!turn && (turn === 'upright') !== upright };
 }
 
 /**
- * THE TURN SCREENS, over the app and never in place of it: what was asked for is there the moment the
- * device is turned. An online match keeps running underneath; a solo one waits (`GameView`).
+ * THE TURN SCREEN, over the app and never in place of it: what was asked for is there the moment the
+ * device is turned. An online match keeps running underneath; a solo one waits (`GameView`). Android's saved
+ * app is locked sideways (the manifest, `holdOrientation`), so mostly an iPhone opened upright sees it.
  */
 export function TurnScreen() {
   const { screen, found, foundWith } = useShellState();
@@ -145,7 +167,7 @@ export function TurnScreen() {
     if (turnApplies()) holdOrientation(turn);
   }, [turn]);
   /** a match was found while the phone was upright: the ready-up clock is running behind this */
-  const ready = turn === 'sideways' && screen === 'matchmaking' && found !== null;
+  const ready = screen === 'matchmaking' && found !== null;
   const [, tick] = useState(0);
   useEffect(() => {
     if (!shown || !ready) return;
@@ -157,35 +179,33 @@ export function TurnScreen() {
   const thing = phone ? 'phone' : 'tablet';
   return (
     <div className="ph-turn" role="alertdialog" aria-modal="true" aria-labelledby="ph-turn-title" aria-describedby="ph-turn-sub">
+      <div className="ph-topfill" aria-hidden="true" />
       <div className="ph-page">
         <div className="ph-head">
-          <TurnPicture to={turn} />
+          <svg className="ph-turn-pic" viewBox="14 30 172 136" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect className={turn === 'sideways' ? 'from' : 'to'} x="72" y="42" width="56" height="112" rx="10" />
+            <rect className={turn === 'sideways' ? 'to' : 'from'} x="38" y="70" width="124" height="60" rx="10" />
+            <path className="arrow" d="M150 34a82 82 0 0 1 30 40M181 56l-1 18-17-5" />
+          </svg>
           <div className="ph-words">
             <h2 id="ph-turn-title" className="ph-title">
               {ready ? 'Match found' : `Turn your ${thing} ${turn}`}
             </h2>
             <p id="ph-turn-sub" className="ph-sub">
-              {ready
-                ? `Turn your ${thing} sideways to get ready.`
-                : turn === 'upright'
-                ? 'Menus are made for holding your phone upright.'
-                : screen === 'modes' || screen === 'matchmaking'
-                  ? 'Play opens as soon as you turn it.'
-                  : screen === 'configure'
-                    ? 'Your robot opens as soon as you turn it.'
-                    : 'Matches are played sideways.'}
+              {ready ? `Turn your ${thing} sideways to get ready.` : turn === 'upright' ? 'Your year is told upright.' : 'All of DSIM is played this way.'}
             </p>
             {ready && foundWith && <p className="ph-turn-with">{foundWith}</p>}
             {ready && left !== null && <p className="ph-turn-clock">{left} s</p>}
           </div>
         </div>
-        <div className="ph-do">
-          <p className="ph-note">Not turning? Switch off your {thing}’s rotation lock.</p>
-          {(screen === 'modes' || screen === 'configure' || (screen === 'matchmaking' && !ready)) && turn === 'sideways' && (
-            <button className="ds-btn ph-btn" onClick={goHome}>
-              Back to Home
-            </button>
-          )}
+        <div className="ds-panel ph-turn-why">
+          <b>Not turning?</b>
+          <p>
+            Rotation lock is on.{' '}
+            {deviceOs() === 'ios'
+              ? 'Swipe down from the top right corner of the screen and tap the lock with the arrow around it.'
+              : 'Swipe down from the top of the screen and turn on Auto-rotate.'}
+          </p>
         </div>
       </div>
     </div>

@@ -1,0 +1,816 @@
+/* ---- THE ROBOT'S PAGE ON A PHONE: the lobby (`PhoneLobby.tsx`) and the builder (`PhoneBuilder.tsx`) ----
+   The robot fills the screen (`.ph-stage`) and everything else floats on it, 12px from every edge.
+   The left corners ignore the notch, which covers only the middle of its side; what is on the
+   right moves in when the notch is there. */
+.ph-stage.ds-stage {
+  inset: 0;
+  height: auto;
+}
+/* a 2D game's field, centred behind the robot in what the card leaves */
+.ph-stage > .ds-stage-2d {
+  --stage2d-size: calc(100dvh - 2 * var(--ds-s-3));
+  right: calc(var(--ph-right) + var(--ph-side));
+}
+.ph-stage > .ds-stage-2d.setup img {
+  flex: none;
+  transform: none;
+}
+.ph-main {
+  display: contents;
+}
+.ph-play,
+.ph-stage {
+  --ph-right: max(var(--ds-s-3), var(--ph-notch-r));
+  --ph-side: min(328px, 54vw);
+}
+.ph-play {
+  position: fixed;
+  inset: 0;
+  font-family: var(--ds-font-ui);
+}
+/* the drag surface for the orbit. Its padding clears the corner buttons for a 2D game's robot card */
+.ph-play-view {
+  position: absolute;
+  inset: 0 calc(var(--ph-right) + var(--ph-side)) 0 0;
+  box-sizing: border-box;
+  padding-block: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+.ph-key {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  justify-content: center;
+}
+.ph-play-top,
+.ph-play-foot {
+  position: absolute;
+  left: var(--ds-s-3);
+  max-width: calc(100% - var(--ph-right) - var(--ph-side) - 2 * var(--ds-s-3));
+}
+.ph-play-top {
+  top: var(--ds-s-3);
+}
+.ph-play-foot {
+  bottom: var(--ds-s-3);
+  flex-direction: column;
+  align-items: flex-start;
+}
+.ph-play-top,
+.ph-play-foot,
+.ph-play-row {
+  display: flex;
+  gap: var(--ds-s-3);
+}
+.ph-play-row {
+  max-width: 100%;
+}
+/* out-ranks `.ds-btn`'s own display */
+.ph-key.ph-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--ds-s-2);
+}
+.ph-play-row .ds-btn.ph-pick {
+  min-width: 150px;
+}
+.ph-pick > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-pick > svg {
+  flex: none;
+}
+.ph-pick > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.ph-pick:has(> select:focus-visible) {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+.ph-play-side {
+  position: absolute;
+  inset: var(--ds-s-3) var(--ph-right) var(--ds-s-3) auto;
+  width: var(--ph-side);
+}
+/* ---- THE LOBBY (`PhoneLobby.tsx`) ------------------------------------------------------------------- */
+.ph-lobby,
+body:has(.ph-lobby) .ph-stage {
+  --ph-side: 248px;
+}
+.ph-lobby > .ph-play-top {
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: none;
+}
+.ph-chip.ds-btn {
+  display: flex;
+  align-items: center;
+  /* clear of the three buttons across from it: 352px, two gaps between them, and one before them */
+  max-width: calc(100vw - var(--ph-right) - 4 * var(--ds-s-3) - 352px);
+  padding: 0 var(--ds-s-3) 0 var(--ds-s-2);
+  gap: var(--ds-s-2);
+}
+.ph-chip > .ds-avatar {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ds-round);
+}
+.ph-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: var(--ds-lh-prose);
+  text-align: left;
+}
+.ph-chip-name > small {
+  display: block;
+  color: var(--ds-mut);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-xs);
+  font-weight: 400;
+  line-height: var(--ds-lh-heading);
+}
+/* the mark on a plate of its own: the field behind it is dark in both themes */
+.ph-lobby .ds-home-presents {
+  margin: 0;
+}
+.ph-lobby .sponsor-mark {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 var(--ds-s-2);
+  border: 1px solid var(--ds-hud-line);
+  border-radius: var(--ds-round);
+  background: var(--ds-panel);
+}
+.ph-lobby .sponsor-pre {
+  letter-spacing: normal;
+}
+.ph-lobby .sponsor-logo {
+  width: auto;
+  height: 16px;
+}
+.ph-lobby-nav {
+  position: absolute;
+  top: var(--ds-s-3);
+  right: var(--ph-right);
+  display: flex;
+  gap: var(--ds-s-3);
+}
+.ph-lobby-nav > .ph-key,
+.ph-play-app > .ds-friends.collapsed .fr-toggle {
+  position: relative;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-s-2);
+}
+.ph-lobby-nav > .ph-key {
+  width: 118px;
+}
+.ph-lobby-nav > .ph-key:last-child {
+  width: 112px;
+}
+.ph-lobby-nav > .ph-key > svg {
+  flex: none;
+}
+/* THE SHELL'S FRIENDS BUTTON, in the room left for it between the two */
+.ph-play-app:has(> .ds-friends) .ph-lobby-nav > .ph-key:last-child {
+  margin-left: calc(122px + var(--ds-s-3));
+}
+.ph-play-app > .ds-friends.collapsed {
+  position: fixed;
+  z-index: 1;
+  top: var(--ds-s-3);
+  right: calc(max(var(--ds-s-3), var(--ph-notch-r)) + 112px + var(--ds-s-3));
+  width: 122px;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.ph-play-app > .ds-friends.collapsed .fr-toggle {
+  width: 100%;
+  border: 1px solid var(--ds-line);
+  background: var(--ds-panel);
+  box-shadow: 0 3px 0 var(--ds-line);
+  color: var(--ds-ink);
+}
+.ph-play-app > .ds-friends.collapsed .fr-toggle-icon {
+  position: static;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.ph-play-app > .ds-friends.collapsed .fr-toggle-label {
+  flex: none;
+  padding: 0;
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+}
+.ph-lobby > .ph-play-side {
+  top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-mode,
+.ph-line {
+  box-sizing: border-box;
+  padding: var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round-md);
+  background: var(--ds-panel);
+  box-shadow: var(--ds-block);
+  color: var(--ds-ink);
+}
+.ph-mode {
+  min-height: 80px;
+}
+.ph-line {
+  min-height: 56px;
+  padding-block: var(--ds-s-1);
+  padding-right: var(--ds-s-1);
+}
+.ph-mode > span,
+.ph-line > b {
+  flex: 1;
+  min-width: 0;
+}
+.ph-mode :is(b, small),
+.ph-modes-foot :is(b, small) {
+  display: block;
+  line-height: var(--ds-lh-heading);
+}
+.ph-mode b,
+.ph-modes-foot b {
+  font-size: var(--ds-t-lg);
+  font-weight: 800;
+}
+.ph-mode small,
+.ph-modes-foot small {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+}
+.ph-playkey.ds-btn {
+  box-sizing: border-box;
+  flex: none;
+  width: 248px;
+  min-height: 72px;
+  margin: 0;
+  justify-content: center;
+  border-radius: var(--ds-round-md);
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+}
+/* what the shell and the site have to say: under the top row, over the empty part of the field */
+:is(.ph-play-app:has(.ph-lobby) > .ds-maint-wrap, body:has(.ph-lobby) .ds-banners, body:has(.ph-lobby, .ph-modes) .ds-queuebar.found) {
+  top: 68px;
+  bottom: auto;
+  left: 191px;
+  right: calc(max(var(--ds-s-3), var(--ph-notch-r)) + 248px + var(--ds-s-3));
+  width: auto;
+  transform: none;
+}
+body:has(.ph-lobby):has(.ds-banners) .ds-maint-wrap {
+  top: 124px;
+}
+body:has(.ph-lobby, .ph-modes) .ds-queuebar.found {
+  flex-wrap: nowrap;
+  max-width: none;
+}
+body:has(.ph-lobby, .ph-modes) .ds-queuebar.found > .qb-txt {
+  min-width: 0;
+  white-space: normal;
+}
+body:has(.ph-lobby) .ds-banner-x,
+body:has(.ph-lobby, .ph-modes) .ds-queuebar.found > .ds-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+@media (max-width: 799px) {
+  /* a 2D game's robot, clear of the sponsor */
+  .ph-lobby > .ph-play-view {
+    padding-left: 179px;
+  }
+  body:has(.ph-ranked) .ph-lobby > .ph-play-view {
+    padding-right: calc(min(328px, 50vw) - var(--ph-side));
+  }
+  :is(.ph-play-app:has(.ph-lobby) > .ds-maint-wrap, body:has(.ph-lobby) .ds-banners, body:has(.ph-lobby, .ph-modes) .ds-queuebar.found) {
+    top: auto;
+    bottom: 68px;
+    left: var(--ds-s-3);
+  }
+  body:has(.ph-lobby):has(.ds-banners) .ds-maint-wrap {
+    top: auto;
+    bottom: 124px;
+  }
+}
+@media (max-height: 339px) {
+  .ph-mode {
+    min-height: 64px;
+    padding-block: var(--ds-s-2);
+  }
+  .ph-playkey.ds-btn {
+    min-height: 64px;
+  }
+}
+
+/* ---- THE MODES (`PhoneModes.tsx`): one screen, Play where the lobby has it ---------------------------- */
+/* a page to read, so a plain ground over the stage, which stays up for the way back */
+.ph-modes::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: var(--ds-bg);
+}
+.ph-modes > .ph-frame-body {
+  position: relative;
+  height: 100dvh;
+  min-height: 0;
+}
+.ph-modes-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-modes-list > section {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.ph-modes-list h2 {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+  font-weight: 700;
+  line-height: var(--ds-lh-tight);
+}
+.ph-modes-list > section > div {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: var(--ds-s-3);
+}
+.ph-modes-list .ds-tile {
+  min-height: 44px;
+  padding: var(--ds-s-3);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--ds-s-1);
+  text-align: left;
+}
+.ph-modes-list .ds-tile :is(.d, .ds-qcount) {
+  margin: 0;
+}
+.ph-modes-list .ds-tile[aria-pressed='true'] {
+  border-color: var(--ds-accent);
+  background: var(--ds-accent-soft);
+}
+.ph-modes-foot {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ds-s-3);
+}
+.ph-modes-foot > p,
+.ph-modes-foot > .ph-queue {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.ph-modes-foot > p > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 719px) {
+  .ph-modes-list .ds-tile {
+    padding: var(--ds-s-2);
+  }
+  .ph-modes-list .ds-tile .t {
+    font-size: var(--ds-t-md);
+  }
+}
+/* the smallest phones: names only, three across */
+@media (max-width: 639px) {
+  .ph-modes-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: minmax(44px, 1fr);
+  }
+  .ph-modes-list > section,
+  .ph-modes-list > section > div {
+    display: contents;
+  }
+  .ph-modes-list :is(h2, .d, .ds-qcount),
+  .ph-modes .ph-queue .go > span[role] {
+    display: none;
+  }
+  .ph-modes-list .ds-tile {
+    justify-content: center;
+  }
+  .ph-modes .ph-queue > button {
+    padding-inline: var(--ds-s-2);
+    gap: var(--ds-s-2);
+  }
+}
+
+/* ---- RANKED ON A PHONE: a panel on Play, in the modes card's place (`Matchmaking.tsx`) ---------- */
+.ph-ranked-host {
+  --ph-right: max(var(--ds-s-3), var(--ph-notch-r));
+  --ph-side: min(328px, 50vw);
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--ds-font-ui);
+}
+.ph-ranked-host > * {
+  pointer-events: auto;
+}
+/* THE READY-UP WINDOW is the whole screen: the robots and the start position scroll on the left, and Leave,
+   the clock and Ready hold still on the right, the way a room does it */
+.ph-ranked-host:has(> .ds-console) {
+  z-index: 20;
+}
+.ph-ranked-host > .ds-console {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-ranked-host > .ds-console > .ds-console-in {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: var(--ds-s-3) calc(var(--ph-right) + 232px + var(--ds-s-3)) var(--ds-s-3) max(var(--ds-s-3), var(--ph-notch-l));
+  gap: var(--ds-s-3);
+}
+.ph-ranked-host > .ds-console > .ds-console-in > :is(.ds-head, .ds-title, .ds-actions, .ds-hint:last-child) {
+  position: fixed;
+  z-index: 1;
+  right: var(--ph-right);
+  width: 232px;
+  margin: 0;
+}
+.ph-ranked-host .ds-console-in > .ds-head {
+  top: var(--ds-s-3);
+}
+.ph-ranked-host .ds-console-in > .ds-title {
+  top: calc(var(--ds-s-3) * 2 + 44px);
+}
+.ph-ranked-host .ds-title > h1 {
+  font-size: var(--ds-t-2xl);
+}
+.ph-ranked-host .ds-console-in > .ds-actions {
+  bottom: var(--ds-s-3);
+}
+.ph-ranked-host .ds-console-in > .ds-hint:last-child {
+  bottom: calc(var(--ds-s-3) * 2 + 60px);
+}
+.ph-ranked-host .ds-console-in > .ds-actions > .ds-cta {
+  flex: 1;
+  min-height: 60px;
+  padding: 0;
+  border-radius: var(--ds-round);
+  letter-spacing: normal;
+}
+/* your alliance first, one card a driver side by side, then the opponents: all of it above the fold */
+.ph-ranked-host .ds-sec:has(> .ds-strat-cards) {
+  order: -1;
+}
+.ph-side-chip {
+  display: none;
+}
+.ph-ranked-host .ph-side-chip {
+  display: inline-flex;
+  margin-left: var(--ds-s-2);
+}
+.ph-ranked-host .ds-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: var(--ds-s-3);
+}
+.ph-ranked-host .ds-player .pnm {
+  margin-right: auto;
+}
+.ph-ranked-host .ds-strat-cards {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--ds-s-3);
+}
+.ph-ranked-host .ds-strat-card {
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  align-content: start;
+  gap: var(--ds-s-2) var(--ds-s-3);
+  padding: var(--ds-s-3);
+}
+/* DECODE's picture is a canvas with its size written inline */
+.ph-ranked-host .ds-strat-prev :is(svg, canvas) {
+  width: 72px !important;
+  height: 72px !important;
+  object-fit: contain;
+}
+.ph-ranked-host .ds-strat-meta {
+  display: contents;
+}
+.ph-ranked-host .ds-strat-meta .ptm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-ranked-host .ds-strat-meta .ds-specs {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ph-ranked-host .ds-strat-meta .ds-spec:first-child dd {
+  grid-column: 1 / -1;
+}
+/* the labels go, and with them the sixth row: Chain Reaction's ground clearance says nothing without its own */
+.ph-ranked-host .ds-strat-meta .ds-spec:nth-child(n + 6) dd,
+.ph-ranked-host .ds-strat-meta .ds-specs dt,
+.ph-ranked-host .ds-player > .ptm,
+.ph-ranked-host :is(.ds-strat-chips, .ds-player) > :is(.red, .blue) {
+  display: none;
+}
+.ph-ranked-host > .ds-console :is(.ds-back, .ds-btn, .ds-input, .ds-opt, input:not([type='checkbox'], [type='range'])) {
+  min-height: 44px;
+}
+.ph-ranked.ds-panel {
+  /* as tall as it needs, under the top row's buttons, which stay in use */
+  top: auto;
+  max-height: calc(100dvh - 68px - var(--ds-s-3));
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--ds-s-3) var(--ds-s-3) 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-auto-rows: max-content;
+  align-items: center;
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-ranked:not(:has(> .ds-actions)) {
+  padding-bottom: var(--ds-s-3);
+}
+.ph-ranked > * {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+/* the name, the format and Close share the first line */
+.ph-ranked-head {
+  display: contents;
+}
+.ph-ranked-head > h2 {
+  grid-row: 1;
+  grid-column: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--ds-t-lg);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+}
+.ph-ranked > .ds-opts {
+  grid-row: 1;
+  grid-column: 2;
+}
+.ph-ranked-head > .ph-key {
+  grid-row: 1;
+  grid-column: 3;
+}
+.ph-ranked .ds-opts {
+  gap: var(--ds-s-3);
+}
+.ph-ranked .ds-opts > .ds-opt {
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+  text-align: center;
+}
+.ph-ranked .ds-opts > .ds-opt.on {
+  border-color: transparent;
+  background: var(--ds-accent);
+  box-shadow: none;
+  color: var(--ds-accent-ink);
+}
+.ph-ranked .ds-opts > .ds-opt:not(.on) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.ph-rank.ds-rankedstanding {
+  min-height: 62px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-s-3);
+  border: 0;
+  background: none;
+}
+.ph-rank > span {
+  box-sizing: border-box;
+  min-height: 62px;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round);
+}
+.ph-rank b,
+.ph-rank small {
+  display: block;
+  line-height: var(--ds-lh-heading);
+}
+.ph-rank b {
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+}
+.ph-rank small {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-ranked .ds-actions {
+  position: sticky;
+  bottom: 0;
+  padding-bottom: var(--ds-s-3);
+  background: var(--ds-panel);
+}
+:is(.ph-ranked, .ph-pop) .ds-actions > .ds-cta {
+  flex: 1;
+  min-height: 60px;
+  padding: 0;
+  border-radius: var(--ds-round);
+  letter-spacing: normal;
+}
+.ph-searching {
+  color: var(--ds-accent);
+}
+
+/* THE SEARCH STILL RUNNING, as one line: over the mode in the lobby, beside Play on Modes, in the corner of
+   every other page */
+.ph-queue.ds-queuebar {
+  box-sizing: border-box;
+  min-height: 46px;
+  right: max(var(--ds-s-3), var(--ph-notch-r));
+  bottom: max(var(--ds-s-3), env(safe-area-inset-bottom));
+  background: var(--ds-accent-soft);
+  padding: 0;
+  flex-wrap: nowrap;
+  gap: 0;
+  border-color: var(--ds-accent);
+  font-family: var(--ds-font-ui);
+}
+.ph-queue > button {
+  min-height: 44px;
+  padding: 0 var(--ds-s-3);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+}
+.ph-queue > .go {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  font-size: var(--ds-t-lg);
+  text-align: left;
+  white-space: nowrap;
+}
+.ph-queue > .go > b {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.ph-queue > .no {
+  border-left: 1px solid var(--ds-line);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-queue > button:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -4px;
+}
+:is(.ph-lobby, .ph-modes) .ph-queue {
+  position: static;
+  min-height: 56px;
+  box-shadow: var(--ds-block);
+}
+/* the lobby and Modes have their own, so the shell's one steps aside; a room over the lobby brings it back */
+body:has(.ph-lobby, .ph-modes):not(:has(.ph-room)) .ph-queue:not(.ph-lobby *, .ph-modes *) {
+  display: none;
+}
+/* the builder's corner is its settings card: under Back */
+body:has(.ph-build) .ph-queue {
+  top: 68px;
+  right: auto;
+  bottom: auto;
+  left: var(--ds-s-3);
+}
+body:has(.ph-build):has(.ph-queue) .ds-maint-wrap {
+  top: 126px;
+}
+/* a page's last line scrolls clear of it */
+body:has(.ph-queue) .ph-frame:not(.ph-modes) > .ph-frame-body {
+  padding-bottom: calc(2 * var(--ds-s-3) + 46px);
+}
+/* IN A MATCH: beside the score, under the sponsor. The top centre is the event log's, and the thumbs start lower */
+body:has(.ph-match) .ds-queuechip {
+  top: 68px;
+  left: calc(max(var(--ds-s-3), var(--ph-notch-l)) + 118px + var(--ds-s-3));
+  min-height: 44px;
+  transform: none;
+}
+.ph-turn-with {
+  margin: 0;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  text-align: center;
+}
+.ph-turn-clock {
+  margin: 0;
+  color: var(--ds-accent);
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- PLAY'S POPUPS ON A PHONE (Setup, the room list, a new room): the height of the screen -------- */
+.ph-pop.overlay-panel {
+  box-sizing: border-box;
+  width: min(640px, 100%);
+  max-height: 100%;
+  padding: var(--ds-s-3);
+  gap: var(--ds-s-3);
+  scrollbar-width: none;
+}
+.ph-pop > .ds-popup-x {
+  z-index: 2;
+  min-width: 44px;
+  min-height: 44px;
+  top: var(--ds-s-2);
+  right: var(--ds-s-2);
+  justify-content: center;
+}
+.ph-pop > :is(.ds-h1, .ds-dialog-title) {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+.ph-pop > * {
+  flex: none;
+}
+.ph-pop .ds-panel-body.stack,
+.ph-pop .ds-console-in {
+  gap: var(--ds-s-3);
+}
+.ph-pop .ds-console-in {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.ph-pop > .ds-panel + .ds-panel,
+.ph-pop .ds-tabs {
+  margin: 0;
+}
+.ph-pop :is(.ds-btn, .ds-input, .ds-select, .ds-seg, .ds-tab, .ds-lobby-row, .ds-opt) {
+  min-height: 44px;
+}
+.ph-pop > .ds-dialog-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--ds-s-3));
+  margin: 0 calc(-1 * var(--ds-s-3)) calc(-1 * var(--ds-s-3));
+  padding: var(--ds-s-3);
+  background: var(--ds-panel);
+}

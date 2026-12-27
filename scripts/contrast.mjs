@@ -638,8 +638,8 @@ const reviewW3HudPairs = (t) => {
     // and glyph are not held to 1.4.11 — an inactive control is exempt, and receding is the point
     ['.mobile-btn.idle label (ghosted fill over the 3D mat)', t('--ds-on-field-dim'), padIdle, AA],
     ['.mobile-btn ring on the 3D mat (1.4.11)', t('--ds-on-field-dim'), TILE3D, NON_TEXT],
-    // DONE is a .game-btn.primary on the themed HUD card (it was a fixed mint pill once)
-    ['.mobile-edit-bar primary (.game-btn.primary)', t('--ds-accent-ink'), t('--ds-accent'), AA],
+    // the button editor's panel (MobileLayoutEditor.tsx)
+    ['.ph-edit-note on the panel', t('--ds-mut'), t('--ds-panel'), AA],
 
     // the live score bar: flat chip fills, children inherit the chip ink at full strength
     ['.score-panel.red .bb-tip / .you-tag', t('--ds-red-chip-ink'), t('--ds-red-chip'), AA],

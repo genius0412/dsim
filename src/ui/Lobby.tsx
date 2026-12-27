@@ -1790,7 +1790,7 @@ export function Lobby({
               </div>
             )}
             {entryMode === 'join' && (
-              <label className="ds-field">
+              <label className="ds-field ph-code">
                 <span className="cap">Room code</span>
                 <input
                   className="ds-input"
@@ -1798,6 +1798,7 @@ export function Lobby({
                   onChange={(e) => setCode(normalizeRoomCode(e.target.value))}
                   onKeyDown={(e) => e.key === 'Enter' && joinWithCode()}
                   placeholder={`${ROOM_CODE_LENGTH} characters`}
+                  enterKeyHint="go"
                   maxLength={ROOM_CODE_LENGTH}
                   autoFocus
                 />

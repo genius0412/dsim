@@ -2,8 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { inDiscordActivity } from '../net/discordActivity';
 
 /**
- * PHONES AND TABLETS (owner, 2026-12): DSIM is played from the home screen, matches are held sideways
- * and a phone's menus upright. This file decides who that applies to; `PhoneScreens.tsx` draws it.
+ * PHONES AND TABLETS (owner, 2026-12): DSIM is played from the home screen and held sideways. This file decides who that applies to; `PhoneScreens.tsx` draws it.
  * The decisions are pure functions, checked in smoke. Rules: `docs/area/ui.md`, "PHONES AND TABLETS".
  */
 
@@ -33,9 +32,20 @@ export function touchOs({ ua, coarse, touchPoints }: DeviceFacts): TouchOs | nul
 export const isCrawler = (ua: string): boolean =>
   /bot\b|crawl|spider|slurp|mediapartners|google-|lighthouse|facebookexternalhit/i.test(ua.replace(/cubot/gi, ''));
 
-/** a page inside another app (Instagram, Discord, a mail app), which has no Add to Home Screen */
-export const inAppBrowser = (os: TouchOs, ua: string): boolean =>
-  os === 'ios' ? !/Safari\//.test(ua) || /Instagram|FBAN|FBAV/.test(ua) : /; wv\)|Instagram|FBAN|FBAV/.test(ua);
+/** iOS browsers and apps that name themselves: Chrome, Firefox, Edge, Opera, the Google app, DuckDuckGo, Instagram, Facebook */
+const NOT_SAFARI = /CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|OPX\/|GSA\/|DuckDuckGo|YaBrowser|Instagram|FBAN|FBAV/;
+
+/**
+ * NOT THE BROWSER TO SAVE FROM. On iOS that is anything but Safari (owner, 2026-12-26: "make everyone use safari"):
+ * only Safari's steps are written down here, and the Google app ran DSIM in a page it cannot save. Only Safari
+ * itself says both `Version/` and `Safari/` and no other name. On Android, a page inside another app.
+ */
+export const wrongBrowser = (os: TouchOs, ua: string): boolean =>
+  os === 'ios' ? !/Version\/.*Safari\//.test(ua) || NOT_SAFARI.test(ua) : /; wv\)|Instagram|FBAN|FBAV/.test(ua);
+
+/** opened from the home screen. ⚠️ A named browser on iOS never is, whatever it answers: a saved app runs in none of them */
+export const savedApp = (f: { ua: string; standalone: boolean; displayMode: boolean }): boolean =>
+  !NOT_SAFARI.test(f.ua) && (f.standalone || f.displayMode);
 
 /** the pages a browser may open without saving: legal text, and where a sign-in email or Google lands */
 export function openWithoutSaving(path: string, search: string): boolean {
@@ -61,21 +71,15 @@ export const mustSave = (f: SaveFacts): boolean =>
 
 export type Turn = 'sideways' | 'upright' | null;
 
-/** pages that work either way: rooms, competitions, the watchers, legal text, and anything not here */
-const UPRIGHT = new Set(['home', 'records', 'profile', 'account', 'configure', 'accountreset', 'accountverify', 'contributors', 'download', 'donate', 'changelogs', 'wrapped']);
+/** pages that work either way, because they open in a browser: legal text, and where a sign-in email lands */
+const EITHER = new Set(['privacy', 'terms', 'accountreset', 'accountverify']);
 
 /**
- * Which way a screen has to be held. Matches: sideways on every touch device. Play: sideways on a
- * phone. A phone's menus: upright. Match results and rooms work either way, so a rematch never needs
- * a turn. The robot builder is Play's stage, so it is sideways too.
+ * EVERYTHING ELSE IS SIDEWAYS, on phones and tablets (owner, 2026-12-26: "No more vertical"), but a phone's
+ * Wrapped: its story cards are upright (owner, same day: "force wrapped to be vertical and that's it").
  */
-export function turnFor(screen: string, sub: string | null, results: boolean, phone: boolean): Turn {
-  if (screen === 'game') return results ? null : 'sideways';
-  if (!phone) return null;
-  // ranked is a panel on Play, and its ready-up leads straight into a match
-  if (screen === 'modes' || screen === 'matchmaking' || (screen === 'configure' && sub === 'robot')) return 'sideways';
-  return UPRIGHT.has(screen) ? 'upright' : null;
-}
+export const turnFor = (screen: string, phone: boolean): Turn =>
+  EITHER.has(screen) ? null : screen === 'wrapped' && phone ? 'upright' : 'sideways';
 
 /* ---- the live answers ------------------------------------------------ */
 
@@ -89,11 +93,11 @@ export const deviceOs = (): TouchOs | null =>
 export const isPhone = (): boolean => deviceOs() !== null && Math.min(screen.width, screen.height) < 600;
 
 const isSaved = (): boolean =>
-  (navigator as { standalone?: boolean }).standalone === true ||
-  ['standalone', 'fullscreen', 'minimal-ui'].some((m) => media(`(display-mode: ${m})`));
-
-/** the address this page load arrived on: the app strips a sign-in's query once it has read it */
-const arrivedSearch = browser ? window.location.search : '';
+  savedApp({
+    ua: navigator.userAgent,
+    standalone: (navigator as { standalone?: boolean }).standalone === true,
+    displayMode: ['standalone', 'fullscreen', 'minimal-ui'].some((m) => media(`(display-mode: ${m})`)),
+  });
 
 export const saveNeeded = (): boolean =>
   browser &&
@@ -103,7 +107,9 @@ export const saveNeeded = (): boolean =>
     saved: isSaved(),
     secure: window.isSecureContext,
     embedded: inDiscordActivity(),
-    open: openWithoutSaving(window.location.pathname, arrivedSearch),
+    // the address as it is NOW: a sign-in's query goes once it is used, and the exception with it. It used to
+    // last the whole visit, so signing in with Google on the closed alpha let a browser play on
+    open: openWithoutSaving(window.location.pathname, window.location.search),
   });
 
 /** Discord holds its own activities, so nothing is asked to turn there */
@@ -123,12 +129,9 @@ const watch = (onChange: () => void): (() => void) => {
 export const useSaveNeeded = (): boolean => useSyncExternalStore(watch, saveNeeded, () => false);
 export const useHeldUpright = (): boolean => useSyncExternalStore(watch, () => media('(orientation: portrait)'), () => false);
 export const useIsPhone = (): boolean => useSyncExternalStore(watch, isPhone, () => false);
-/** a phone held sideways: the phone pages made for it (Play) */
-export const usePhoneSideways = (): boolean => {
-  const phone = useIsPhone();
-  const upright = useHeldUpright();
-  return phone && !upright;
-};
+/** this device gets the phone's own pages: never a tablet, a small window, or Discord. How it is HELD never
+ *  decides: held upright the turn screen lies over the same sideways page */
+export const usePhonePages = (): boolean => useIsPhone() && !inDiscordActivity();
 
 /* ---- Android's own install box --------------------------------------- */
 

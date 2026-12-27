@@ -1371,6 +1371,23 @@ export interface MobileLayout {
   scale: number;
   /** the RIGHT thumb drives: the whole pad is mirrored. Absent is the left thumb */
   rightDrive?: boolean;
+  /** the buttons the player took off the pad, by `KeyAction`. Absent is none. The match menu still
+   *  has each one (`hiddenTouchButtons`, `mobileActions.ts`) */
+  hidden?: string[];
+  /** Simple hid PASS, which comes back in a match with a partner. Gone once the player picks for PASS */
+  passWithPartner?: boolean;
+  /** what the player set on one control: by `KeyAction`, or `drive` / `turn` for a stick */
+  tweaks?: Record<string, MobileTweak>;
+}
+
+/** one touch control's own size and see-through, and the place of a button with no key above. */
+export interface MobileTweak {
+  /** the centre, for a button that has no `MobilePos` of its own */
+  pos?: MobilePos;
+  /** times its usual size (0.7..1.5) */
+  size?: number;
+  /** how see-through (0..0.6): never under 40% there, or a thumb cannot find it */
+  fade?: number;
 }
 
 export interface World {

@@ -142,7 +142,7 @@ export function PenaltyLog({
   );
 }
 
-/** THE SAME LOG ON A PHONE HELD UPRIGHT: one row a call under the playback buttons, a finger's size */
+/** THE SAME LOG ON A PHONE: one row a call in the options sheet, a finger's size */
 export function PhoneFouls({ entries, done, solo, onSeek }: Parameters<typeof PenaltyLog>[0]) {
   return (
     <section className="ph-fouls">
@@ -161,10 +161,7 @@ export function PhoneFouls({ entries, done, solo, onSeek }: Parameters<typeof Pe
             return (
               <li key={`${e.tick}-${i}`}>
                 <button
-                  onClick={(ev) => {
-                    ev.currentTarget.closest('.ph-replay')?.scrollTo(0, 0); // to the field it is about
-                    onSeek(e.tick);
-                  }}
+                  onClick={() => onSeek(e.tick)}
                 >
                   <span className={`ph-foul-side ${side}`}>{side === 'red' ? 'RED' : 'BLUE'}</span>
                   <span className="ph-foul-what">

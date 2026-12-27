@@ -58,6 +58,8 @@ const BB_TOUCH_BUTTONS: readonly TouchButton[] = [
     glyph: '▶',
     cls: 'bbpass',
     side: 'right',
+    simple: 'alone',
+    menuMs: 1500, // long enough to aim, and then it empties the hopper
     present: (c) => bbIsTurreted(bbLauncherOf(c.spec, BB_HOOD_DEFAULT_DEG)),
     ready: (l) => l.held.length > 0,
   },
@@ -100,6 +102,7 @@ const BB_TOUCH_BUTTONS: readonly TouchButton[] = [
     glyph: '◁',
     cls: 'bbreverse',
     side: 'right',
+    menuMs: 1500,
     present: (c) => bbCarriesNectar(c.spec) && !bbAutoSorts(c.spec) && !bbHasNectarBar(c.spec),
     ready: (l) => l.held.length > 0,
   },

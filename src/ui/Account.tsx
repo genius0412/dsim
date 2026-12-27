@@ -27,8 +27,7 @@ import { AuthPanel } from './AuthPanel';
 import { copyText } from './copyText';
 import { DesktopUpdate } from './DesktopUpdate';
 import { fmtDay } from './fmtDate';
-import { PhoneBar } from './PhoneConfigure';
-import { ProfileTabs, type ProfileTab } from './ProfileTabs';
+import { PhoneProfile, ProfileTabs, type PhoneProfileNav, type ProfileTab } from './ProfileTabs';
 import { ServerMenu } from './ServerMenu';
 import { VerifyEmailBanner } from './VerifyEmailBanner';
 import { StandingCard } from './StandingCard';
@@ -53,7 +52,7 @@ export function Account({
   onReset = onChange,
   onDonate,
   onTab,
-  phone = false,
+  phone,
 }: {
   settings: GameSettings;
   onChange: (s: GameSettings) => void;
@@ -65,8 +64,8 @@ export function Account({
   onDonate?: () => void;
   /** the Appearance | Account strip */
   onTab?: (t: ProfileTab) => void;
-  /** a phone's own page, over the bottom bar: its top row in place of the title */
-  phone?: boolean;
+  /** a phone's own page (`PhoneProfile`): the sections are its side tabs */
+  phone?: PhoneProfileNav;
 }) {
   /**
    * ⚠️ EVERY ACCOUNT CONTROL ON THIS PAGE IS OFF INSIDE A DISCORD ACTIVITY. The embed is a
@@ -82,12 +81,8 @@ export function Account({
    */
   const inActivity = inDiscordActivity();
   const showAuth = authEnabled && !inActivity;
-  return (
+  const body = (
     <>
-      {phone ? <PhoneBar title="Profile" /> : <h1 className="ds-h1">Profile</h1>}
-      {/* the strip's other page is Appearance — name, title, badges: account-held, every one
-          of them — so in the embed it is a second door onto the same dead end */}
-      {!inActivity && <ProfileTabs active="account" onPick={onTab} />}
 
       {/* ABOVE the identity panel, because it is about the address that panel shows,
           and because this is the page the ranked refusal sends people to. */}
@@ -161,6 +156,21 @@ export function Account({
       </div>
 
       {showAuth && <DeleteAccount />}
+    </>
+  );
+  if (phone)
+    return (
+      <PhoneProfile on="account" {...phone}>
+        <div className="ph-cols">{body}</div>
+      </PhoneProfile>
+    );
+  return (
+    <>
+      <h1 className="ds-h1">Profile</h1>
+      {/* the strip's other page is Appearance — name, title, badges: account-held, every one
+          of them — so in the embed it is a second door onto the same dead end */}
+      {!inActivity && <ProfileTabs active="account" onPick={onTab} />}
+      {body}
     </>
   );
 }

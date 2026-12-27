@@ -4,7 +4,11 @@ import type { GameSettings } from '../game';
 import { Menu } from './Menu';
 import type { GameId } from '../games/types';
 import { ControlsSection } from './ControlsSection';
-import { PhoneBar, PhoneConfigureList, PhoneController, PhoneControls } from './PhoneConfigure';
+import type { ComponentProps } from 'react';
+import type { ShellNav } from './AppShell';
+import type { HomeMenu } from './HomeMenu';
+import { PhonePage } from './PhonePage';
+import { PhoneAbout, PhoneController, PhoneControls } from './PhoneConfigure';
 import { AudioSection } from './AudioSection';
 import { NetworkSection } from './NetworkSection';
 import { moduleFor } from '../games';
@@ -34,9 +38,10 @@ const GraphicsSection = lazy(() => import('./GraphicsSection').then((m) => ({ de
  * shipped, deep-linkable URL (`audio` is still the key for Audio and Visual), and reordering a
  * list must never break a link somebody has bookmarked.
  *
- * `controller` is a page of its own on a PHONE only; everywhere else it is part of Controls.
+ * `controller` and `about` are pages of their own on a PHONE only; everywhere else one is part of
+ * Controls and the other is the footer.
  */
-export const CONFIGURE_SECTIONS = ['robot', 'controls', 'controller', 'audio', 'graphics', 'network'] as const;
+export const CONFIGURE_SECTIONS = ['robot', 'controls', 'controller', 'audio', 'graphics', 'network', 'about'] as const;
 export type ConfigureSection = (typeof CONFIGURE_SECTIONS)[number];
 
 export function isConfigureSection(s: string | null): s is ConfigureSection {
@@ -58,7 +63,10 @@ const LABELS: Record<ConfigureSection, { label: string; hint: string }> = {
   audio: { label: 'Audio and visual', hint: 'Sounds, voice & theme' },
   graphics: { label: 'Graphics', hint: '3D view quality' },
   network: { label: 'Network', hint: 'Online prediction' },
+  about: { label: 'About', hint: 'Tutorial, links' },
 };
+/** a phone's tabs, where the words are the approved picture's */
+const PHONE_LABELS: Partial<Record<ConfigureSection, string>> = { audio: 'Sound' };
 
 /** what the Robot and Network entries say where the importer is open (`importerEnabled`, the gate the
  *  rest of Configure reads); production's closed build keeps the words in `LABELS`, which name no importing */
@@ -99,8 +107,16 @@ export function Configure({
   onImport?: (id?: string) => void;
   /** to Play with the robot on (the builder's way back, since the shell has no rail) */
   onPlay?: () => void;
-  /** A PHONE'S OWN PAGES (`PhoneConfigure.tsx`): the list, or one section under a Back to it */
-  phone?: { list: boolean; onBack: () => void; onGame: (g: GameId) => void; onSetup: () => void; builder?: { onBack: () => void; onDrive: () => void } };
+  /** A PHONE'S SETTINGS (`PhoneConfigure.tsx`), or its robot builder */
+  phone?: {
+    onBack: () => void;
+    onGame: (g: GameId) => void;
+    /** run first-time setup again */
+    onSetup: () => void;
+    onNav: (n: ShellNav) => void;
+    wrapped?: ComponentProps<typeof HomeMenu>['wrapped'];
+    builder?: { onBack: () => void; onDrive: () => void };
+  };
 }) {
   // Graphics only exists for a game with a 3D view (the module's `scene` slot) — every row in it
   // is a 3D setting. The route key stays valid so a bookmarked /configure/graphics under a 2D
@@ -108,9 +124,11 @@ export function Configure({
   const has3d = !!moduleFor(settings.game).scene;
   // ROBOT IS CONFIGURE'S FIRST SECTION AGAIN (owner, 2026-11-01: "The robot configure menu feels like
   // it should be in configure"). It was a Play page without the sub-nav from 2026-10-13.
-  const sections = CONFIGURE_SECTIONS.filter((s) => (s !== 'graphics' || has3d) && (s !== 'controller' || !!phone));
-  if (section === 'controller' && !phone) section = 'controls';
+  const sections = CONFIGURE_SECTIONS.filter((s) => (s !== 'graphics' || has3d) && ((s !== 'controller' && s !== 'about') || !!phone));
+  if ((section === 'controller' || section === 'about') && !phone) section = 'controls';
   if (!sections.includes(section)) section = 'robot';
+  // a phone's Settings has no Robot tab (the builder is a page of its own): `/configure/menu` opens Controls
+  if (phone && !phone.builder && section === 'robot') section = 'controls';
   const controls = (
     <ControlsSection
       activeGame={settings.game}
@@ -124,7 +142,7 @@ export function Configure({
   /* THE SECTION, named for a screen reader: a section change lands here at the top of the page
      and focus comes to it (`data-page-focus`, `pageScroll.ts`) */
   const body = (
-    <section className="ds-subnav-body" aria-label={LABELS[section].label} data-page-focus tabIndex={-1}>
+    <section className="ds-subnav-body" aria-label={LABELS[section].label} data-section={section} data-page-focus tabIndex={-1}>
       {section === 'robot' && <Menu settings={settings} onChange={onChange} onImport={onImport} onPlay={onPlay} phone={phone?.builder} />}
       {section === 'controls' &&
         (phone ? <PhoneControls settings={settings} onChange={onChange} onMove={onEditTouchControls} /> : controls)}
@@ -136,16 +154,22 @@ export function Configure({
         </LoadBoundary>
       )}
       {section === 'network' && <NetworkSection />}
+      {section === 'about' && phone && <PhoneAbout wrapped={phone.wrapped} onTutorial={onTutorial} onSetup={phone.onSetup} />}
     </section>
   );
-  if (phone?.list) return <PhoneConfigureList settings={settings} onSection={onSection} onGame={phone.onGame} onTutorial={onTutorial} onSetup={phone.onSetup} />;
   if (phone?.builder) return body;
   if (phone)
     return (
-      <>
-        <PhoneBar title={LABELS[section].label} onBack={phone.onBack} />
+      <PhonePage
+        title="Settings"
+        className="ph-settings"
+        onBack={phone.onBack}
+        tabs={sections.filter((s) => s !== 'robot').map((s) => ({ id: s, label: PHONE_LABELS[s] ?? LABELS[s].label }))}
+        on={section}
+        onTab={onSection}
+      >
         {body}
-      </>
+      </PhonePage>
     );
   return (
     <>
