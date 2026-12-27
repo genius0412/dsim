@@ -1098,8 +1098,7 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   took 70 s to 9 min here, and for all of it a new best could not be raced; smoke asserts the live
   curve equals the re-simulated one. While a NEW run's curve is still being made the tag reads `—`,
   never the previous run's curve under the new run's name (`usePace`'s `shownRun`).
-- **No popup toasts over the field** — events go to the muted left-edge log (in a sideways phone's match, to
-  the foot between the thumbs, where they do stand on the field's low end: PHONES AND TABLETS); zone status lives
+- **No popup toasts over the field** — events go to the muted left-edge log; zone status lives
   in the top-right chips. The EVENT TOASTS (`EventToasts.tsx`, rules in `docs/area/accounts.md`)
   keep this by WAITING: the queue is held while the match screen is up, results included, while a
   replay plays, and while any `useDialog` is open, and a toast on screen when a hold starts goes
@@ -1893,36 +1892,6 @@ The decisions are pure functions checked in smoke.
   - **No view button and no frame rate over the field.** Match view (whole field, or follow the robot) is
     in Controls and is the Camera pick (`auto` / `chase`); the 2D games follow through `Camera.follow`,
     which stops near the field's edge. The performance read-out is off on touch until it is turned on.
-  - ⚠️ **EVENT LINES (`.eventlog-line`): UP FOR THEIR READING TIME, IN TURN, IN THE ORDER WRITTEN**
-    (2026-12-27). A line stays three words a second, 2 s at least, then the half-second fade
-    (`src/ui/eventLine.ts`; it was a flat 2.5 s, and BIOBUZZ's longest foul line is 15 words). One written
-    while another is up gets a turn of its own after it (`eventLineUntil`: its words, a second at least, six
-    seconds' wait at most for a whole turn). It is never taken away before the line ahead of it has been gone a
-    second and its fade, until it is `EVENT_LINE_LAST_MS` (12 s) old: a phone shows a line with no room only
-    when the ones ahead of it have gone, and with the wait alone four lines in a second lost the fourth unseen
-    on a 568 phone. One limit for every length, or the order breaks at the limit. EVERY SCREEN gets the times:
-    on tablets and desktop the lines are where they were and stay longer.
-    - AT MOST FIVE LINES ARE KEPT (`GameController`, `.slice(-5)`, as before). A sixth written while five are
-      up takes the oldest off at once, with no fade and before its time: six fouls half a second apart cut the
-      first 1.3 s early. Left as it was: the other end would drop a foul nobody had seen.
-    - `GameController` drops a toast at its `until`; `GameView` gives the sheet the same number as
-      `--log-read`. Never a second number in CSS: the fade would start after the line was removed.
-    - Checks: TUTORIAL lane, `match log: a line is up for as long as it takes to read` and the five after it.
-  - ⚠️ **IN A SIDEWAYS PHONE'S MATCH THE EVENT LINES ARE AT THE FOOT, BETWEEN THE THUMBS** (2026-12-27), in
-    every game, in the span `logSpan` measures from the pad (`--log-left`, `--log-width`), no higher than
-    `LOG_STRIP` (104). Top centre, a foul line began behind the sponsor chip and ended on the goal. NOT OFF THE
-    FIELD: in DECODE at 568 wide one line covers 9px of its low edge and two cover 33 (34 before), at 667 two
-    cover 14; BIOBUZZ's and Chain Reaction's fields reach the foot, so two or three stacked lines stand on the
-    low end and, at 568 wide, on a robot still at its start (24 to 27px). "No popup toasts over the field" is
-    bent here, knowingly.
-    - The span is the pad AT REST. A stick's base floats to the thumb and is drawn over the HUD, so a thumb put
-      down inward of its ring stands the base on the lines' end.
-    - PINNED LINES SHARE THE STRIP (`GamePinnedNotice`, WAITING; about 24px each): with all three of BIOBUZZ's
-      up (CONTROL 5+, G408, a PIN count) no foul line of two rows fits, and it waits unseen in the hidden column.
-    - A LESSON keeps its lane (left gutter, top 172) and stops at the stick under it (`logFloor`,
-      `--log-floor`), but the box is never shorter than the tallest line there is, or that line is never shown.
-    - Checks: TUTORIAL lane, `match log (WxH, game)`, `match log: with a button of the player's own` and
-      `lesson log:`.
   - ⚠️ **DECODE'S NOTES UNDER 740 WIDE ARE ONE ROW OVER THE FIELD** (2026-12-27): RAMP at the card, then the
     pace, then the fouls; CLASSIFIED / OVERFLOW / PATTERN (`.tally`) are not shown there. The gutter beside the
     85px hopper card holds the column only from 740 up; at 568 it lay on blue's goal and starting robot. One

@@ -560,65 +560,16 @@ const FOOT_STRIP = 176;
  * they leave no room to read one (a big pad on a small phone), and the card then keeps its place at the top.
  */
 export function footSpan(controls: readonly PlacedControl[], vp: Viewport): { left: number; width: number } | null {
-  const { from, to } = between(controls, vp, FOOT_STRIP);
-  const width = Math.min(360, to - from);
-  if (width < 190) return null;
-  return { left: Math.max(from, Math.min(to - width, (vp.w - width) / 2)), width };
-}
-
-/** the screen between the controls that stand in its lowest `strip` px, a gap clear of each */
-function between(controls: readonly PlacedControl[], vp: Viewport, strip: number): { from: number; to: number } {
   let from = Math.max(TOUCH_EDGE, vp.l ?? 0);
   let to = vp.w - Math.max(TOUCH_EDGE, vp.r ?? 0);
   for (const c of controls) {
-    if (c.y + c.size / 2 < vp.h - strip) continue;
+    if (c.y + c.size / 2 < vp.h - FOOT_STRIP) continue;
     if (c.x < vp.w / 2) from = Math.max(from, c.x + c.size / 2 + TOUCH_GAP);
     else to = Math.min(to, c.x - c.size / 2 - TOUCH_GAP);
   }
-  return { from, to };
-}
-
-/**
- * THE EVENT LINES OF A PHONE'S MATCH STAND AT THE FOOT, BETWEEN THE THUMBS (`.ph-match .eventlog`, phone.css).
- * They were top centre, in the menu's row: a foul line began behind the sponsor and ended behind the notes,
- * and its second row lay on the goal and the robot beside it. The foot is the one strip of a sideways phone
- * with nothing in it. DECODE's field ends 29px and more above it, so a line of one row covers nothing.
- *
- * `LOG_STRIP` is how high they may stand, the edge included: two lines of three rows. The stylesheet holds
- * the column to it (a line with no room waits its turn, unseen), so only a control that reaches into the
- * strip is in their way, and they never stand behind one.
- */
-export const LOG_STRIP = 104;
-
-/**
- * Where those lines go: from the last control low on the left to the first low on the right. Null when that
- * is under 140px, which no pad as it comes leaves on any phone (199 at the least, on a 568). A player who
- * has dragged a button into the middle of the foot gets the middle half of it (the stylesheet's fallback)
- * and not a sliver: the longest line there is would be taller than the strip in one, and never shown.
- */
-export function logSpan(controls: readonly PlacedControl[], vp: Viewport): { left: number; width: number } | null {
-  const { from, to } = between(controls, vp, LOG_STRIP);
-  return to - from < 140 ? null : { left: from, width: to - from };
-}
-
-/** where a lesson's event lines start on a sideways phone, and how wide their lane may be (phone.css) */
-export const LESSON_LOG = { top: 172, lane: 208 } as const;
-
-/**
- * HOW FAR DOWN A LESSON'S EVENT LINES MAY GO on a sideways phone: to the top of the stick under their lane.
- * A lesson keeps them in the left gutter, under the sponsor (the card has the top or the foot), and the
- * DRIVE stick starts 40 to 90px below. A foul line and another after it stood on the stick and its label.
- * Sticks only. From 667 wide up every button is past the lane's end. On a 568 phone PARK starts 5px above
- * its stick inside the lane, and the sheet's own floor (the tallest line there is) is under both.
- */
-export function logFloor(sticks: readonly PlacedControl[], vp: Viewport): number {
-  const left = Math.max(TOUCH_EDGE, vp.l ?? 0);
-  let floor = vp.h;
-  for (const c of sticks) {
-    const top = c.y - c.size / 2;
-    if (c.x - c.size / 2 < left + LESSON_LOG.lane && c.x + c.size / 2 > left && c.y + c.size / 2 > LESSON_LOG.top) floor = Math.min(floor, top);
-  }
-  return floor;
+  const width = Math.min(360, to - from);
+  if (width < 190) return null;
+  return { left: Math.max(from, Math.min(to - width, (vp.w - width) / 2)), width };
 }
 
 /** has the player moved this control off the shipped default? That, and nothing else, is what

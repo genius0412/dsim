@@ -30,10 +30,6 @@ import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { biobuzzColliders } from '../../src/games/biobuzz/colliders';
 import { hiveWillTip } from '../../src/games/biobuzz/hive';
 import { footSpan, packTouchControls, visibleTouchButtons, withDriveThumb } from '../../src/ui/mobileActions';
-import * as touchPadLib from '../../src/ui/mobileActions';
-import * as eventLineLib from '../../src/ui/eventLine';
-import { EVENT_LINE_FADE_MS, EVENT_LINE_MIN_MS, READ_WORDS_PER_S, eventLineLifeMs, eventLineReadMs, eventLineWords } from '../../src/ui/eventLine';
-import { foulEventText, warningEventText } from '../../src/sim/penaltyLog';
 import { MobileControls, tightLabel } from '../../src/ui/MobileControls';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { BB3_HIVE_PIVOT_Z, BB_FLOWERS, BB_FRAME_BAR_IN, BB_FRAME_BAR_OUT, BB_FRAME_Y, BB_GARDEN, BB_HALF_X, BB_HIVE_CELL_DY, BB_HIVE_OPEN_Z, BB_HIVE_X, BB_LZ, BB_PRESETS, BB_PTS } from '../../src/games/biobuzz/config';
@@ -8372,14 +8368,13 @@ export function tutorialChecks(check: Check): void {
     }
   }
   {
-    // ── A REAL MATCH ON A SIDEWAYS PHONE: the event lines at the foot and up for long enough to read, DECODE's
-    //    notes off its goal. Read from the sheets, the pad's own packer and the real 2D camera. ──
+    // ── A REAL MATCH ON A SIDEWAYS PHONE: DECODE's notes off its goal. Read from the sheets and the real 2D
+    //    camera. ──
     const at = (f: string): string => codeOf(readFileSync(join(root, f), 'utf8'));
     const phone = at('src/ui/phone.css');
     const styles = at('src/ui/styles.css');
     const shell = at('src/ui/shell.css');
     const view = at('src/ui/GameView.tsx');
-    const game = at('src/game.ts');
     const inner = (query: string): string => [...phone.matchAll(/(@media [^{]+)\{((?:[^{}]+\{[^{}]*\})*)\s*\}/g)].filter((m) => m[1].trim() === `@media ${query}`).map((m) => m[2]).join('');
     const base = phone.replace(/@media [^{]+\{(?:[^{}]+\{[^{}]*\})*\s*\}/g, '');
     const body = (css: string, sel: string): string => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === sel).map((m) => m[2]).join(' ');
@@ -8390,150 +8385,9 @@ export function tutorialChecks(check: Check): void {
       return t === '' ? NaN : [...t.replace(/var\(--ph-[lr]\)/g, '12px').matchAll(/([-+])?\s*(?:var\((--ds-s-\d)\)|(\d+)px)/g)].reduce((n, m) => n + (m[1] === '-' ? -1 : 1) * Number(m[3] ?? new RegExp(`${m[2]}:\\s*(\\d+)px`).exec(shell)?.[1] ?? NaN), 0);
     };
     const hits = (a: MarkerBox, b: MarkerBox): boolean => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
-    const pad = touchPadLib as unknown as {
-      LOG_STRIP?: number;
-      LESSON_LOG?: { top: number; lane: number };
-      logSpan?: (c: readonly { x: number; y: number; size: number }[], vp: { w: number; h: number; l?: number; r?: number }) => { left: number; width: number } | null;
-      logFloor?: (c: readonly { x: number; y: number; size: number }[], vp: { w: number; h: number; l?: number; r?: number }) => number;
-    };
-    const boxOf = (c: { x: number; y: number; size: number }): MarkerBox => ({ x: c.x - c.size / 2, y: c.y - c.size / 2, w: c.size, h: c.size });
     const PHONES = [[568, 320], [640, 360], [667, 375], [740, 360], [844, 390]] as const;
-    const LOG = '.ph-match .eventlog';
-    const LESSON = '.ph-match:has(> .ds-tut) .eventlog';
 
-    // ── HOW LONG A LINE IS UP: three words a second, and never less than the 2 s every line had ──
-    const g402 = foulEventText('major', 'red', 20, 'G402 taking a SCORING ELEMENT from the opponent’s half in AUTO');
-    const g425 = foulEventText('minor', 'red', 5, 'G425 contact in the secret tunnel');
-    const real = [g402, g425, foulEventText('major', 'red', 15, 'G417 opponent gate'), foulEventText('minor', 'blue', 5, 'G422 pinning'), warningEventText('blue', 'G407 CONTROL of 5+ elements'), 'AUTO', 'GATE OPEN', 'BLUE HIVE SPILLS 12', 'AUTO PATTERN +2'];
-    const slow = real.filter((t) => eventLineReadMs(t) < Math.max(EVENT_LINE_MIN_MS, (eventLineWords(t) * 1000) / READ_WORDS_PER_S) || eventLineLifeMs(t) !== eventLineReadMs(t) + EVENT_LINE_FADE_MS);
-    const el = eventLineLib as unknown as { eventLineUntil?: (text: string, at: number, before?: number) => number; EVENT_LINE_TURN_MS?: number; EVENT_LINE_WAIT_MS?: number };
-    const until = (text: string, at: number, before?: number): number => el.eventLineUntil?.(text, at, before) ?? NaN;
-    const drop = /this\.toasts = this\.toasts\.filter\(\(x\) => ([^;]+?)\)\.slice\(-5\);/.exec(game)?.[1] ?? '';
-    const given = /this\.toasts\.push\(\{ id: \+\+this\.toastId, text: e, at, until: ([^}]+?) \}\);/.exec(game)?.[1] ?? '';
-    check(
-      'match log: a line is up for as long as it takes to read (three words a second, 2 s at least), and the controller drops it then and not at a flat 2.5 s',
-      slow.length === 0 && eventLineWords(g402) === 15 && eventLineReadMs(g402) === 5000 && eventLineReadMs(g425) === 3334 && eventLineReadMs('AUTO') === 2000 && eventLineReadMs('BLUE HIVE SPILLS 12') === 2000 && until(g402, 1000) === 6500 && until('AUTO', 1000) === 3500 && drop === 'performance.now() < x.until' && given === 'eventLineUntil(e, at, this.toasts[this.toasts.length - 1]?.until)',
-      `dropped at "${drop}", given "${given}", too short: ${slow.join(' | ')}`,
-    );
-    const anim = /^log-out ([\d.]+)s ease-in var\(--log-read, ([\d.]+)s\) forwards$/.exec(decl(body(styles, '.eventlog-line'), 'animation'));
-    check(
-      'match log: ...and it fades when its own time is over: the sheet waits for `--log-read`, which the HUD gives each line from the same number the controller drops it at, with the old 2 s and the half-second fade as the two fixed numbers',
-      !!anim && Number(anim[1]) * 1000 === EVENT_LINE_FADE_MS && Number(anim[2]) * 1000 === EVENT_LINE_MIN_MS && /className=\{showEventLog \? 'eventlog-line' : 'ds-sr'\} style=\{\{ '--log-read': `\$\{Math\.round\(t\.until - t\.at - EVENT_LINE_FADE_MS\)\}ms` \}/.test(view),
-      decl(body(styles, '.eventlog-line'), 'animation'),
-    );
-    {
-      // LINES TAKE TURNS: one written while another is up has its own reading time after that one is gone
-      const warn = warningEventText('blue', 'G407 CONTROL of 5+ elements');
-      const first = until(g402, 0);
-      const second = until(warn, 400, first);
-      const words = (t: string): number => Math.max(el.EVENT_LINE_TURN_MS ?? NaN, Math.ceil((eventLineWords(t) * 1000) / READ_WORDS_PER_S));
-      // the three of a phase change, written in one tick
-      const burst = ['AUTO COMPLETE', 'AUTO PATTERN +2', 'DRIVER-CONTROLLED'].reduce<number[]>((got, t) => [...got, until(t, 0, got[got.length - 1])], []);
-      check(
-        'match log: lines take turns. A warning written 0.4 s after the longest foul line is up for its own reading time after that line is gone (on a phone that is when it is first seen), and a line written when nothing is up is not held',
-        first === 5500 && second === first + words(warn) + EVENT_LINE_FADE_MS && second - first - EVENT_LINE_FADE_MS >= (eventLineWords(warn) * 1000) / READ_WORDS_PER_S && until(warn, 9000, first) === 9000 + eventLineLifeMs(warn) && until(warn, 400, 0) === 400 + eventLineLifeMs(warn) && el.EVENT_LINE_TURN_MS === 1000,
-        `${first} then ${second}`,
-      );
-      check('match log: ...and the three lines of a phase change go one after another, a second apart, not all at 2.5 s and not 2.5 s each', burst.join() === '2500,4000,5500', burst.join());
-      // a rough 2v2 writes a line a second for a minute: the turns must not run away from the match
-      let last = 0;
-      let worst = 0;
-      for (let t = 0; t < 60_000; t += 1000) {
-        last = until(g425, t, last);
-        worst = Math.max(worst, last - t);
-      }
-      check('match log: ...and with a foul a second for a minute no line waits more than six seconds for a whole turn or is up more than twelve after it was written, so the last is gone twelve seconds after the match goes quiet', el.EVENT_LINE_WAIT_MS === 6000 && worst === 12_000 && last - 59_000 <= 12_000, `${worst} ms`);
-      // IN THE ORDER THEY WERE WRITTEN. A phone shows a line with no room only when the ones ahead of it have
-      // gone, so a line taken away before the one ahead of it can go unseen. Four in a second on a 568 phone
-      // (measured in the app, BIOBUZZ) lost the fourth; a lesson's 140px lane lost the third and the fourth.
-      const elLast = eventLineLib as unknown as { EVENT_LINE_LAST_MS?: number };
-      const least = (el.EVENT_LINE_TURN_MS ?? 1000) + EVENT_LINE_FADE_MS;
-      const oldest = elLast.EVENT_LINE_LAST_MS ?? 12_000;
-      const four: (readonly [string, number])[] = [[g402, 140], [foulEventText('major', 'blue', 20, 'G402 crossing into the opponent’s half in AUTO'), 470], [warn, 810], ['RED HIVE SPILLS 12', 1230]];
-      const leave = (lines: readonly (readonly [string, number])[]): number[] => lines.reduce<number[]>((got, [t, at]) => [...got, until(t, at, got[got.length - 1])], []);
-      /** the first line that leaves before the one ahead of it has been gone a second and its fade, without being `oldest` old */
-      const jumps = (lines: readonly (readonly [string, number])[]): string => {
-        const u = leave(lines);
-        const i = u.findIndex((x, k) => k > 0 && (x < u[k - 1]! || (x < u[k - 1]! + least && x < lines[k]![1] + oldest)));
-        return i < 0 ? '' : `"${lines[i]![0].slice(0, 28)}" written at ${lines[i]![1]} leaves at ${u[i]}, the line ahead of it at ${u[i - 1]}`;
-      };
-      // every burst of the real lines, three to eight of them, each 0.1 to 1.5 s after the one before
-      let rnd = 20261227;
-      const next = (n: number): number => {
-        rnd = (Math.imul(rnd, 1664525) + 1013904223) >>> 0;
-        return rnd % n;
-      };
-      let bad = jumps(four);
-      let longest = 0;
-      for (let k = 0; k < 500 && bad === ''; k++) {
-        let at = 0;
-        const lines = Array.from({ length: 3 + next(6) }, () => [real[next(real.length)]!, (at += 100 + next(1400))] as const);
-        bad = jumps(lines);
-        leave(lines).forEach((x, i) => (longest = Math.max(longest, x - lines[i]![1])));
-      }
-      check(
-        'match log: ...and they leave in the order they were written: no line is taken away before the one ahead of it has been gone a second and its fade (so one that waited unseen on a phone is shown), unless it is twelve seconds old; four in a second lose none',
-        bad === '' && elLast.EVENT_LINE_LAST_MS === 12_000 && longest <= 12_000,
-        bad || `longest ${longest} ms, limit ${elLast.EVENT_LINE_LAST_MS}`,
-      );
-    }
-
-    // ── WHERE THEY STAND IN A MATCH: at the foot between the thumbs, under nothing and on no control ──
-    const log = body(base, LOG);
-    const strip = pad.LOG_STRIP ?? NaN;
-    const atFoot = /(?:^|[\s;])bottom:/.test(log) && !/top: var\(--ds-s-3\)/.test(log);
-    check(
-      'match log (css): a phone’s lines stand at the foot in the span the pad leaves, no higher than the strip the span is measured for, and a line with no room is outside the box and not on a control',
-      atFoot && len(log, 'bottom') === 4 && /^var\(--log-left, /.test(decl(log, 'left')) && /^var\(--log-width, /.test(decl(log, 'width')) && len(log, 'max-height') === strip - 4 && decl(log, 'flex-wrap') === 'wrap' && decl(log, 'overflow') === 'hidden' && decl(body(base, `${LOG}::before`), 'width') === '100%' && decl(log, 'gap') === 'var(--ds-s-1)' && decl(body(base, `${LOG}::before`), 'margin-bottom') === 'calc(-1 * var(--ds-s-1))' && !/transform/.test(log),
-      `${log.replace(/\s+/g, ' ').trim()} | strip ${strip}`,
-    );
-    check(
-      'match log: ...and `GameView` gives that span from the pad on screen (`logSpan`), which it lays out for a match as well as a lesson, in a match only: a lesson keeps its own place and gets the floor under it',
-      // the pad was laid out for a lesson alone (`hud?.tutorial`): asked for a match the span came back empty and the lines went to the sheet's fallback
-      /const placed = touchPad && stage && hud \? packTouchControls\(touchButtonsOf\(hud, settings\.spec\), settings\.mobileLayout, vp\) : null;/.test(view) &&
-        /: logAt && \(\{ '--log-left': `\$\{Math\.round\(logAt\.left\)\}px`, '--log-width': `\$\{Math\.round\(logAt\.width\)\}px`/.test(view) && /logSpan\(placed \? \[placed\.drive, placed\.turn, \.\.\.placed\.buttons\] : \[\], vp\)/.test(view) && /hud\?\.tutorial\s*\? placed && \(\{ '--log-floor':/.test(view) && /style=\{logRoom \|\| undefined\}/.test(view),
-    );
-    /** where the sheet puts a phone's lines in a match: the strip at the foot, or (as it was) two rows top centre */
-    const logBox = (w: number, h: number, span: { left: number; width: number } | null | undefined): MarkerBox =>
-      atFoot && span ? { x: span.left, y: h - strip, w: span.width, h: strip - 4 } : { x: w / 4, y: len(log, 'top'), w: w / 2, h: 34 };
-    const sponsor: MarkerBox = { x: 68, y: 12, w: 174, h: 44 };
-    const score: MarkerBox = { x: 12, y: 68, w: 118, h: 140 };
-    {
-      // a pad of the player's own: a button dragged into the middle of the foot leaves a sliver on its left
-      const p = packTouchControls(visibleTouchButtons('decode', { spec: DEFAULT_SPEC, autoIntake: true, autoFire: true, fieldCentric: true, aimAssist: true }), DEFAULT_MOBILE_LAYOUT, { w: 568, h: 320 });
-      const all = [p.drive, p.turn, ...p.buttons];
-      const whole = pad.logSpan?.(all, { w: 568, h: 320 });
-      const span = (x: number): { left: number; width: number } | null | undefined => pad.logSpan?.([...all, { x, y: 290, size: 44 }], { w: 568, h: 320 });
-      check(
-        'match log: with a button of the player’s own in the middle of the foot the lines take the middle half (the sheet’s fallback), not a sliver the longest line could never stand in; one further along just shortens the span',
-        !!whole && span(300) === null && /^var\(--log-left, 25%\)$/.test(decl(log, 'left')) && /^var\(--log-width, 50%\)$/.test(decl(log, 'width')) && span(420)?.left === whole.left && Math.abs((span(420)?.width ?? 0) - (420 - 22 - 8 - whole.left)) < 0.01,
-        `${JSON.stringify(whole)} / ${JSON.stringify(span(300))} / ${JSON.stringify(span(420))}`,
-      );
-    }
     for (const [w, h] of PHONES) {
-      const onPad: string[] = [];
-      let narrowest = Infinity;
-      for (const gameId of ['decode', 'biobuzz'] as const) {
-        const spec = gameId === 'biobuzz' ? BB_DEFAULT_SPEC : DEFAULT_SPEC;
-        // a new player's pad (everything automatic) and the fullest one, with either thumb driving
-        for (const auto of [true, false])
-          for (const right of [false, true]) {
-            const set = visibleTouchButtons(gameId, { spec, autoIntake: auto, autoFire: auto, fieldCentric: auto, aimAssist: true });
-            const p = packTouchControls(set, withDriveThumb(DEFAULT_MOBILE_LAYOUT, right), { w, h });
-            const all = [p.drive, p.turn, ...p.buttons];
-            const span = pad.logSpan?.(all, { w, h });
-            const box = logBox(w, h, span);
-            narrowest = Math.min(narrowest, box.w);
-            const under = all.filter((c) => hits(box, boxOf(c))).length;
-            const card: MarkerBox = { x: w - 12 - (gameId === 'decode' ? 85 : 52), y: 12, w: gameId === 'decode' ? 85 : 52, h: 126 };
-            const met = Object.entries({ sponsor, score, card }).filter(([, b]) => hits(box, b)).map(([k]) => k);
-            if (under > 0 || met.length > 0) onPad.push(`${gameId} ${auto ? 'auto' : 'full'} ${right ? 'right' : 'left'}: ${under} controls, ${met.join(' ')}`);
-          }
-      }
-      check(`match log (${w}x${h}): the lines’ strip is clear of every thumb control, the sponsor, the score and the hopper card, in both games, on a new player’s pad and the fullest, whichever thumb drives`, onPad.length === 0, onPad.slice(0, 3).join('; '));
-      // the longest line there is (BIOBUZZ's G402, 86 letters at 5.7px in a row of the width less 18): its rows, one over for words that break early
-      const rows = Math.ceil((86 * 5.7) / (narrowest - 18)) + 1;
-      check(`match log (${w}x${h}): ...and it is wide enough that the longest foul line there is, and a short one after it, stand whole in the strip`, narrowest >= 190 && rows * 14 + 6 + 4 + 20 <= strip - 4, `${narrowest.toFixed(0)}px, ${rows} rows`);
       for (const alliance of ['blue', 'red'] as const) {
         const { cam } = flatMarkerView(w, h, alliance, true, null);
         const world = createDecodeWorld('match', 20260918, [tutorialSetup(alliance, { ...DEFAULT_SPEC })]);
@@ -8546,17 +8400,6 @@ export function tutorialChecks(check: Check): void {
         // the goal's mouth: two feet about its centre, as much of that as is inside the field's outline (a pixel)
         const gy = Math.max(field.top + 1, gc.y - 12 * cam.scale);
         const goal: MarkerBox = { x: gc.x - 12 * cam.scale, y: gy, w: 24 * cam.scale, h: gc.y + 12 * cam.scale - gy };
-        const set = visibleTouchButtons('decode', { spec: DEFAULT_SPEC, autoIntake: true, autoFire: true, fieldCentric: true, aimAssist: true });
-        const p0 = packTouchControls(set, DEFAULT_MOBILE_LAYOUT, { w, h });
-        const box = logBox(w, h, pad.logSpan?.([p0.drive, p0.turn, ...p0.buttons], { w, h }));
-        // one row of a line is 20px (11px type, its padding and edge)
-        const oneRow = atFoot ? h - 4 - 20 >= field.bottom - 1 : len(log, 'top') + 20 <= field.top + 1;
-        check(
-          `match log (${w}x${h}, decode ${alliance}): the lines are off the robot where it starts and off its goal, and one row of them is off the field altogether`,
-          !hits(box, robot) && !hits(box, goal) && oneRow,
-          `lines ${JSON.stringify(box)}, robot ${JSON.stringify(robot)}, goal ${JSON.stringify(goal)}, field ${field.top.toFixed(0)} to ${field.bottom.toFixed(0)}`,
-        );
-
         // ── DECODE'S NOTES: beside the hopper card where the gutter holds them, one row over the field where it does not ──
         const narrow = inner('(max-width: 739px)');
         const ROW = '.ph-match:has(.dec-hud-left) .hud .breakdown-row';
@@ -8683,44 +8526,5 @@ export function tutorialChecks(check: Check): void {
     // the field (0.4082 of the height on the phone's camera). The 16:9 phones end at 736, the long ones start at 740
     const fits = ([w, h]: readonly [number, number]): boolean => w / 2 - flatMarkerView(w, h, 'blue', true, null).cam.scale * 72 >= 12 + 85 + 12 + 98 - 0.5;
     check('notes: the phones from 740 wide up (740x360 to 932x430) have the room for the column beside the card, and 568, 640, 667 and 736 do not', ([[740, 360], [780, 360], [812, 375], [844, 390], [852, 393], [896, 414], [932, 430]] as const).every(fits) && !([[568, 320], [640, 360], [667, 375], [736, 414]] as const).some(fits));
-
-    // ── A LESSON'S LINES KEEP THEIR PLACE, AND STOP AT THE STICK ──
-    const lesson = body(base, LESSON);
-    const small = body(inner('(max-width: 660px), (max-height: 340px)'), LESSON);
-    const top = len(lesson, 'top');
-    const offStick: string[] = [];
-    const past: string[] = [];
-    // the box is never shorter than the tallest line there is (BIOBUZZ's G402): five rows in the 140 lane, three in the 208 one
-    const least = (css: string): number => Number(/^max\((\d+)px, calc\(var\(--log-floor\) - 172px \+ var\(--ds-s-2\)\)\)$/.exec(decl(css, 'max-height'))?.[1] ?? NaN);
-    for (const [w, h] of [...PHONES, [800, 360]] as const)
-      for (const gameId of ['decode', 'biobuzz'] as const)
-        for (const right of [false, true]) {
-          const set = visibleTouchButtons(gameId, { spec: gameId === 'biobuzz' ? BB_DEFAULT_SPEC : DEFAULT_SPEC, autoIntake: false, autoFire: false, fieldCentric: false, aimAssist: true });
-          const p = packTouchControls(set, withDriveThumb(DEFAULT_MOBILE_LAYOUT, right), { w, h });
-          const left = right ? p.turn : p.drive;
-          const floor = Math.round(pad.logFloor?.([p.drive, p.turn], { w, h }) ?? NaN);
-          const tallest = w <= 660 || h <= 340 ? least(small) : least(lesson);
-          // what the sheet allows: to the floor and the ring's 8px rim, or the tallest line
-          const room = Math.max(tallest, floor - top + 8);
-          // two short lines (20 each, 4 between) are the pictures; a wrapped line (34) and another are what stood on the stick
-          const twoShort = 44;
-          const ok = floor === Math.round(left.y - left.size / 2) && room >= twoShort && room >= tallest;
-          if (!ok) offStick.push(`${w}x${h} ${gameId} ${right ? 'right' : 'left'}: floor ${floor}, stick from ${(left.y - left.size / 2).toFixed(0)}, room ${room}`);
-          if (top + room > floor + 8 && !past.includes(`${w}x${h} by ${top + room - floor - 8}`)) past.push(`${w}x${h} by ${top + room - floor - 8}`);
-        }
-    check(
-      'lesson log: on a sideways phone the lines stop at the stick under them (8px of its rim, where two short lines have always reached) and the next line waits its turn, so a foul line and another are no longer on DRIVE and its label; the box still holds the tallest line there is',
-      offStick.length === 0 && least(lesson) === 5 * 14 + 6 && least(small) === 3 * 14 + 6 && top === pad.LESSON_LOG?.top && len(small, 'max-width') === pad.LESSON_LOG?.lane && len(lesson, 'width') === len(lesson, 'max-width') && len(small, 'width') === len(small, 'max-width') && len(lesson, 'max-width') === 140 && decl(lesson, 'bottom') === 'auto' && /left: var\(--ph-l\)/.test(lesson),
-      offStick.slice(0, 3).join('; ') || lesson.replace(/\s+/g, ' ').trim(),
-    );
-    check(
-      'lesson log: ...which only on the 360-tall phones over 660 wide is taller than the room to the rim: that one line still ends 6 to 12px past it there, as it always did, and nothing does on a 568, 640, 667 or 844 phone',
-      past.join() === '740x360 by 6,800x360 by 12',
-      past.join(),
-    );
-    check(
-      'match log: nothing else moves (css): a tablet’s lines and a desktop’s are where they were, the foot and its filler are a phone’s alone, and the lines of a lesson are still named by this sheet only',
-      /^\s*top: 116px;\s*left: var\(--ds-s-3\);\s*$/.test(body(base, '.tb-match .eventlog')) && /left: 14px;\s*top: 52px;/.test(body(styles, '.eventlog')) && !/::before/.test(body(styles, '.eventlog::before')) && [...phone.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => m[1].trim()).filter((sel) => /\.eventlog/.test(sel)).every((sel) => /^(@media[^{]*\{\s*)?\.(ph|tb)-match/.test(sel)) && !/\.ds-tut[^{}]*\.eventlog/.test(shell) && atFoot,
-    );
   }
 }

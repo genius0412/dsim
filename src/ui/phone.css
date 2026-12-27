@@ -1480,36 +1480,12 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
   flex: 1;
   max-width: none;
 }
-/* WHAT JUST HAPPENED, AT THE FOOT BETWEEN THE THUMBS, where nothing else is. It was top centre, in the menu's
-   row: a foul line began behind the sponsor and ended behind the notes, and its second row lay on the goal
-   and the robot beside it. `GameView` gives the span from where the pad really is (`logSpan`,
-   mobileActions.ts); the two fallbacks are for a frame without it. DECODE's field ends 29px and more above
-   the foot, so a line of one row covers nothing. No tracking, as in a lesson: a row holds a sixth more.
-   NO HIGHER THAN `LOG_STRIP` (104, less the edge: two lines of three rows). The span is clear of every
-   control that low AT REST, so a line never stands behind one there (a stick's base floats to the thumb, and
-   one put down inward of its ring is drawn over the lines' end). A line with no room starts a second column, which
-   is outside the box, and shows when the ones before it have gone: what is being read is not pushed away.
-   The `::before` is as wide as the box, so the first column is too (a short line would leave the second
-   one in view), and takes back the gap after it. */
+/* what just happened, top centre, where neither thumb is */
 .ph-match .eventlog {
-  top: auto;
-  bottom: var(--ds-s-1);
-  left: var(--log-left, 25%);
-  width: var(--log-width, 50%);
-  max-height: 100px;
-  flex-wrap: wrap;
-  align-content: flex-start;
+  top: var(--ds-s-3);
+  left: 50%;
+  transform: translateX(-50%);
   align-items: center;
-  gap: var(--ds-s-1);
-  overflow: hidden;
-}
-.ph-match .eventlog::before {
-  content: '';
-  width: 100%;
-  margin-bottom: calc(-1 * var(--ds-s-1));
-}
-.ph-match .eventlog-line {
-  letter-spacing: 0;
 }
 /* UNDER 740 WIDE DECODE'S NOTES ARE ONE ROW OVER THE FIELD, AND RAMP IS THE ONE COUNT KEPT. Beside the
    hopper card the gutter has room for the column only from there up (the card's 85, the widest note's 98,
@@ -1527,7 +1503,7 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
      100 (`foul-both`, `foul-wide`, FoulChip.tsx). The word is dropped before the chip is.
    - UNDER 100 OF ROOM THERE IS NO FOULS CHIP, WHATEVER THE TALLY (the widest short form). One that
      showed `2 MIN` and went when a major came, or at the tenth foul, would read as fouls being taken
-     back. Each foul is still a line at the foot.
+     back. Each foul is still a line in the event log.
    - Under 620 wide a paced row is the pace and RAMP: the room there is either side of 100 as the pace's
      digits change (`0 PB` is 38, `+123 REPLAY` 83), so a chip would come and go with the score. From 620
      up every pace VALUE leaves 100; every refusal does from 667 (at 640, one of 104 or less).
@@ -1611,21 +1587,14 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
    moves. 140px is the gutter beside the field. No tracking: "BLUE HIVE SPILLS 12" then ends short of FLIP */
 .ph-match:has(> .ds-tut) .eventlog {
   top: 172px;
-  bottom: auto;
   left: var(--ph-l);
-  width: 140px;
   max-width: 140px;
-  /* ...AND NOT DOWN ONTO THE STICK: `--log-floor` is the top of the one under them (`logFloor`, from
-     `GameView`), 40 to 90px below. A foul line and another after it stood on DRIVE and its label; now the
-     second waits for the first to go, and has its turn then (`eventLineUntil`). The 8px is the ring's rim
-     above the label, which two short lines have always reached. NEVER LESS THAN THE TALLEST LINE THERE IS
-     (BIOBUZZ's G402: five rows in this lane, three in the wider one below; a row more than a lesson needs,
-     whose own longest is four, because G402 is an AUTO foul and a lesson has no AUTO): a line taller than the box
-     would never be shown at all, so on a 360-tall phone over 660 wide that one line still ends 6 to 12px
-     past the rim, as it did.
-     With no pad on screen there is no floor, the `calc()` is void and there is no limit. */
-  max-height: max(76px, calc(var(--log-floor) - 172px + var(--ds-s-2)));
+  transform: none;
   align-items: flex-start;
+  gap: var(--ds-s-1);
+}
+.ph-match:has(> .ds-tut) .eventlog-line {
+  letter-spacing: 0;
 }
 /* DECODE'S SCORE STEP AT THE FOOT, between the thumb controls: `footSpan` gives its left and width */
 :is(.ph-match, .tb-match) .ds-tut.foot {
@@ -1742,9 +1711,7 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
   /* the pad comes up higher here, so a long line goes over the field's edge and not down to the DRIVE stick;
      at 208px it ends short of the robot on the smallest phone, either alliance */
   .ph-match:has(> .ds-tut) .eventlog {
-    width: 208px;
     max-width: 208px;
-    max-height: max(48px, calc(var(--log-floor) - 172px + var(--ds-s-2)));
   }
 }
 @media (max-height: 340px) {
