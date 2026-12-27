@@ -1,6 +1,8 @@
 import type { Artifact, RobotCommand, World, PathPoint, RobotState } from '../types';
 import { COLORS } from '../config';
 import { Camera } from './camera';
+import { drawTutorialMarker2D, drawTutorialMarker3D } from './tutorialMarker';
+import type { TutorialTarget } from '../tutorial/types';
 import { drawRobot } from './drawRobot';
 import { gameOf } from '../games';
 import { robotsEnabled } from '../sim/match';
@@ -138,6 +140,22 @@ export class Renderer {
     this.zenithAlliance = alliance;
   }
 
+  /**
+   * WHERE THE TUTORIAL'S CURRENT STEP WANTS THE PLAYER (`./tutorialMarker.ts`), set by the
+   * controller every frame and null for every run that is not a tutorial. Like the Zenith path it
+   * is not sim state: it belongs to this client's lesson, not to the world.
+   */
+  private tutorialTarget: TutorialTarget | null = null;
+
+  setTutorialTarget(target: TutorialTarget | null): void {
+    this.tutorialTarget = target;
+  }
+
+  /** the local robot's position for the marker's lead line, or null (a spectator, a lost robot) */
+  private markerRobot(world: World, localRobotId: number): { x: number; y: number } | null {
+    return world.robots.find((r) => r.id === localRobotId)?.pos ?? null;
+  }
+
   render(
     ctx: CanvasRenderingContext2D,
     world: World,
@@ -221,6 +239,10 @@ export class Renderer {
         (mod.drawRobot ?? drawRobot)(ctx, r, intakeOn, held, screenUp, world);
       }
       mod.drawBalls(ctx, world, screenUp, localRobotId);
+      // the tutorial's marker, over everything on the field so a robot parked on it cannot hide it
+      if (this.tutorialTarget) {
+        drawTutorialMarker2D(ctx, this.tutorialTarget, this.markerRobot(world, localRobotId), this.camera.viewAngle, performance.now());
+      }
     }
 
     // THE OVERLAY, THROUGH THE SCENE'S OWN CAMERA (`docs/biobuzz/plan-3d.md` §4.7). A live 3D
@@ -314,6 +336,17 @@ export class Renderer {
       });
       ctx.restore();
       ctx.setTransform(this.camera.dpr, 0, 0, this.camera.dpr, 0, 0);
+    }
+
+    if (this.tutorialTarget) {
+      drawTutorialMarker3D(
+        ctx,
+        this.tutorialTarget,
+        this.markerRobot(world, localRobotId),
+        (x, y, z, o) => project.call(scene, x, y, z, o),
+        out,
+        performance.now(),
+      );
     }
 
     // AUTO PATHS first, so a label is never drawn under one.

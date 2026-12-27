@@ -1,138 +1,176 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import type { Hint, TutorialView } from '../tutorial/types';
 
-/** how long the counter holds "Step N done" after a step completes — real time, UI only, so the
- *  sim (which has already rebuilt the field for the next step) is untouched. */
-const ACK_MS = 800;
+/** how long Exit stays armed after the first press, waiting for the second */
+const EXIT_ARM_MS = 4000;
 
 /**
- * THE TUTORIAL STEP CARD — the one surface a tutorial adds to the game screen.
+ * THE TUTORIAL STEP CARD — the one surface a tutorial adds to the game screen. The on-field
+ * marker is the other half of a step and is drawn by the renderer (`render/tutorialMarker.ts`).
  *
- * ── WHERE IT SITS, AND WHY IT IS NOT AN OVERLAY ───────────────────────────────
- * `docs/area/ui.md` rules out popups over the field, and this is the reason the rule exists: a
- * step card is up for the whole of a step, so anything drawn on top of the field would hide the
- * exact thing the step is asking the player to look at. It is a HUD BAND instead — bottom
- * centre, above the score bar, in the same band family as the chip rows.
+ * ── WHERE IT SITS ─────────────────────────────────────────────────────────────
+ * TOP CENTRE. It used to be bottom centre, and measured there it covered the player's own
+ * loading zone, garden and nearest flower in the 2D view (their half is drawn at the bottom) and
+ * sat under the touch buttons on a phone. The top of the screen is the opponent's wall, which no
+ * step sends the player to.
  *
- * `data-hud-band` is load-bearing and not decorative. `GameController.refreshHudInsets`
- * measures every `[data-hud-band]` element and hands the rectangle to the 3D scene as
- * `SceneInsets`, so in the 3D view the camera reframes the field ABOVE this card instead of
- * putting the far wall underneath it. It is also what gives the card the fixed dark scrim a 3D
- * background needs (`.game-root.view-3d [data-hud-band]` in styles.css). A card without the
- * attribute would look right in 2D and be unreadable over a lit wall in 3D.
+ * `data-hud-band` is load-bearing: `GameController.refreshHudInsets` measures every band and
+ * the 3D camera frames the field clear of it, and it is what gives the card its fixed dark scrim
+ * over a lit 3D background. The card's BOX DOES NOT CHANGE during a run (fixed width, reserved
+ * lines), because a band that resizes moves the field under the driver.
  *
- * ── THE COPY ──────────────────────────────────────────────────────────────────
- * Sentence case, typographic punctuation, no padding words (`docs/area/ui.md`). The hint is
- * composed by the step itself against the player's LIVE bindings, so nothing here spells a key;
- * the controls in it arrive as parts and are drawn as the app's keycap (design review 12-10).
+ * ── WHAT IT SAYS ──────────────────────────────────────────────────────────────
+ * One instruction, in the largest type on it, with the player's own controls as keycaps. When the
+ * step is done the same card shows the tick, what the action scores, and Next; nothing else
+ * changes until the player has seen it (`TutorialRunner`). Reset, Skip and Exit are quiet text,
+ * and Exit asks twice: it ends the lesson for good.
  */
 export function TutorialCard({
   view,
+  onNext,
   onSkip,
   onReplay,
   onExit,
+  onPractice,
 }: {
   view: TutorialView;
-  onSkip: () => void;
-  onReplay: () => void;
+  onNext: () => void;
+  /** the id of the step the card was SHOWING, so a late click cannot skip the one after it */
+  onSkip: (stepId: string) => void;
+  /** the same guard as `onSkip`: Reset must put back the step the card was showing */
+  onReplay: (stepId: string) => void;
   onExit: () => void;
+  /** start a full solo practice match; absent ⇒ the finished card offers free drive only */
+  onPractice?: () => void;
 }) {
-  /**
-   * THE STEP ACKNOWLEDGEMENT (design review 12-06). A completed step rebuilds the field on the
-   * same tick, and with only the counter's text changing a new driver reads the jump as a reset.
-   * So the counter holds "Step N done" for a beat and the pip row fills. A SKIP is not a success,
-   * so it is marked here — the runner deliberately does not tell the two apart.
-   */
-  const [ack, setAck] = useState<number | null>(null);
-  const prev = useRef(view.index);
-  const skipped = useRef(false);
+  const [exitArmed, setExitArmed] = useState(false);
+  /** on a phone Reset, Skip and Exit fold behind one button (tutorial.css): three thumb-size
+   *  targets beside the instruction cost the field a third of its height */
+  const [more, setMore] = useState(false);
   useEffect(() => {
-    const was = prev.current;
-    prev.current = view.index;
-    const byHand = skipped.current;
-    skipped.current = false;
-    if (view.index <= was || byHand) {
-      setAck(null);
-      return;
-    }
-    setAck(was);
-    const t = setTimeout(() => setAck(null), ACK_MS);
+    if (!exitArmed) return;
+    const t = setTimeout(() => setExitArmed(false), EXIT_ARM_MS);
     return () => clearTimeout(t);
-  }, [view.index]);
+  }, [exitArmed]);
+
+  // a new step starts with the menu folded and Exit disarmed: left open, the popover sat over
+  // the field through the steps that followed
+  useEffect(() => {
+    setMore(false);
+    setExitArmed(false);
+  }, [view.id]);
+
+  /** a clicked button keeps focus, and Space and Enter are driving keys: let go of it at once */
+  const act = (fn: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    fn();
+  };
 
   if (view.finished) {
     return (
-      <div className="ds-tut" data-hud-band role="status">
-        <div className="ds-tut-body">
-          <p className="ds-tut-step">Tutorial complete</p>
-          <p className="ds-tut-title">{view.title}</p>
-          <HintLine hint={view.hint} />
-        </div>
-        <div className="ds-tut-acts">
-          <button className="game-btn primary" onClick={onExit}>
+      <div className="ds-tut done" data-hud-band role="status">
+        <p className="ds-tut-step">Tutorial complete</p>
+        <p className="ds-tut-title">You can play a match now</p>
+        {view.recap.length > 0 && (
+          <ul className="ds-tut-recap">
+            {view.recap.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        )}
+        <div className="ds-tut-foot">
+          <button className="game-btn" onClick={act(onExit)}>
             Keep driving
           </button>
+          {onPractice && (
+            <button className="game-btn primary" onClick={act(onPractice)}>
+              Play a practice match
+            </button>
+          )}
         </div>
       </div>
     );
   }
+
+  const success = view.phase !== 'active';
   return (
-    <div className="ds-tut" data-hud-band>
-      <div className="ds-tut-body">
-        {/* ONE ATOMIC LIVE REGION: the counter AND the title, which change together once per
-            step — about six times a tutorial, the cadence a live region is for — so a screen
-            reader hears what to do next, not just that a step changed. The
-            hint and nudge stay OUT: the hint is rebuilt when a pad connects, and the whole card
-            on every 10 Hz poll would flood. Wears `ds-tut-body` itself so the column's gap
-            between its lines is unchanged. */}
-        <div className="ds-tut-body" role="status" aria-atomic="true">
-          <div className="ds-tut-head">
-            <p className="ds-tut-step">
-              {ack !== null ? `✓ Step ${ack + 1} done` : `Step ${view.index + 1} of ${view.count}`}
-            </p>
-            {/* the counter already says it in words, so the pips are for the eye only */}
-            <span className="ds-tut-pips" aria-hidden="true">
-              {Array.from({ length: view.count }, (_, i) => (
-                <span key={i} className={i < view.index ? 'on' : i === view.index ? 'cur' : undefined} />
-              ))}
+    <div className={success ? 'ds-tut ok' : 'ds-tut'} data-hud-band data-cue={view.touchCue ?? undefined}>
+      <div className="ds-tut-head">
+        <p className="ds-tut-step">
+          Step {view.index + 1} of {view.count}
+        </p>
+        {/* the counter already says it in words, so the pips are for the eye only */}
+        <span className="ds-tut-pips" aria-hidden="true">
+          {Array.from({ length: view.count }, (_, i) => (
+            <span key={i} className={i < view.index || (success && i === view.index) ? 'on' : i === view.index ? 'cur' : undefined} />
+          ))}
+        </span>
+        <button
+          className="ds-tut-more"
+          aria-label="More: reset this step, skip it, or exit"
+          aria-expanded={more}
+          onClick={act(() => setMore((m) => !m))}
+        >
+          ⋯
+        </button>
+        <span className={more ? 'ds-tut-quiet open' : 'ds-tut-quiet'}>
+          <button onClick={act(() => { setMore(false); onReplay(view.id); })} title="Put this step back the way it started">
+            Reset step
+          </button>
+          <button onClick={act(() => { setMore(false); onSkip(view.id); })} title="Move on to the next step">
+            Skip
+          </button>
+          <button
+            className={exitArmed ? 'armed' : undefined}
+            onClick={act(() => (exitArmed ? onExit() : setExitArmed(true)))}
+            title="Leave the tutorial"
+          >
+            {exitArmed ? 'Exit for good?' : 'Exit'}
+          </button>
+        </span>
+      </div>
+      {/* ONE ATOMIC LIVE REGION: the title and the tally, which change a handful of times a run,
+          the cadence a live region is for. The hint stays out: it is rebuilt when a pad connects. */}
+      <div className="ds-tut-row" role="status" aria-atomic="true">
+        <p className="ds-tut-title">
+          {success && (
+            <span className="ds-tut-tick" aria-hidden="true">
+              ✓
             </span>
-          </div>
-          <p className="ds-tut-title">{view.title}</p>
-        </div>
-        <HintLine hint={view.hint} />
-        {/* THE NUDGE, after the step's own `nudgeS`. It appears rather than replacing anything,
-            and it never skips on its own — a tutorial that moved on while somebody was still
-            trying would be a tutorial that decided they had failed. */}
-        {view.stuck && (
-          <p className="ds-tut-nudge">Stuck? Replay puts the field back, Skip moves on.</p>
+          )}
+          {success ? `Done: ${view.title.charAt(0).toLowerCase()}${view.title.slice(1)}` : view.title}
+        </p>
+        {view.progress && (
+          <span className="ds-tut-tally">
+            {Math.min(view.progress.have, view.progress.need)} / {view.progress.need}
+          </span>
         )}
       </div>
-      <div className="ds-tut-acts">
-        <button className="game-btn" onClick={onReplay} title="Put this step back the way it started">
-          Replay
-        </button>
-        <button
-          className="game-btn"
-          onClick={() => {
-            skipped.current = true;
-            onSkip();
-          }}
-          title="Move on to the next step"
-        >
-          Skip
-        </button>
-        <button className="game-btn" onClick={onExit} title="Leave the tutorial and keep driving">
-          Exit
-        </button>
+      <div className="ds-tut-body">
+        {success ? (
+          <p className="ds-tut-hint">{view.why}</p>
+        ) : view.coach ? (
+          <HintLine hint={view.coach} coach />
+        ) : (
+          <HintLine hint={view.hint} />
+        )}
+        {success && (
+          <button className="game-btn primary ds-tut-next" disabled={!view.canContinue} onClick={act(onNext)}>
+            Next
+            {view.nextKey && <kbd className="ds-key fixed">{view.nextKey.key}</kbd>}
+          </button>
+        )}
       </div>
+      {/* the slot is always there, so the line appearing cannot resize the band */}
+      <p className="ds-tut-nudge">{!success && view.stuck ? 'Stuck? Reset step puts the field back. Skip moves on.' : ''}</p>
     </div>
   );
 }
 
 /** the hint line: prose as text, each control as a non-interactive keycap (`.ds-key.fixed`). */
-function HintLine({ hint }: { hint: Hint }) {
+function HintLine({ hint, coach = false }: { hint: Hint; coach?: boolean }) {
   return (
-    <p className="ds-tut-hint">
+    <p className={coach ? 'ds-tut-hint coach' : 'ds-tut-hint'}>
       {hint.map((p, i) =>
         typeof p === 'string' ? (
           p

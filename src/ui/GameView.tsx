@@ -284,6 +284,8 @@ interface Props {
    * `GameModule.tutorial` ignores the flag entirely and plays an ordinary practice.
    */
   tutorial?: boolean;
+  /** the tutorial's finished card starts a full solo practice match through this */
+  onPracticeMatch?: () => void;
   /**
    * THE ROBOT IMPORTER'S TEST DRIVE: free drive with THIS robot, which is not the active one (an
    * import that may never be saved). Frozen at mount like `tutorial`, applied to the run only and
@@ -314,6 +316,7 @@ export function GameView({
   onBackToLobby,
   anyReturn = false,
   tutorial = false,
+  onPracticeMatch,
   testDrive,
   recordMode,
   userId = null,
@@ -995,11 +998,15 @@ export function GameView({
       {hud?.tutorial && (
         <TutorialCard
           view={hud.tutorial}
-          onSkip={() => controllerRef.current?.tutorialSkip()}
-          onReplay={() => controllerRef.current?.tutorialReplay()}
+          onNext={() => controllerRef.current?.tutorialNext()}
+          onSkip={(id) => controllerRef.current?.tutorialSkip(id)}
+          onReplay={(id) => controllerRef.current?.tutorialReplay(id)}
           onExit={() => controllerRef.current?.tutorialExit()}
+          onPractice={onPracticeMatch}
         />
       )}
+      {/* the fade a new tutorial world is built under (tutorial.css, `.ds-tut-veil`) */}
+      {hud?.tutorial && <div className={hud.tutorial.phase === 'leaving' ? 'ds-tut-veil on' : 'ds-tut-veil'} aria-hidden="true" />}
       {/* `data-hud-band` — a HUD cluster that covers part of the field. The 3D camera keeps the
           field out from under every one of them (`SceneInsets`, `games/module.ts`); nothing
           visual reads it. See `GameController.refreshHudInsets` for what is NOT marked and why. */}

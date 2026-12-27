@@ -44060,7 +44060,7 @@ function fxImportFixed(): RobotSpec {
     const ids = (spec: RobotSpec): string => DECODE_TUTORIAL.steps.filter((s) => s.applies?.(spec) ?? true).map((s) => s.id).join();
     check(
       'no intake: the DECODE tutorial teaches loading at the loading zone in the intake step’s place',
-      ids(d) === 'drive,load,score,return' && ids(DEFAULT_SPEC) === 'drive,intake,score,return',
+      ids(d) === 'drive,score,load,return' && ids(DEFAULT_SPEC) === 'drive,score,intake,return',
       `${ids(d)} / ${ids(DEFAULT_SPEC)}`,
     );
     const load = DECODE_TUTORIAL.steps.find((s) => s.id === 'load')!;

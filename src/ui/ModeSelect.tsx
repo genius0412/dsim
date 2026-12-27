@@ -5,7 +5,7 @@ import { useLanEnabled } from './useLanEnabled';
 import { discordInstanceId, inDiscordActivity, roomCodeForInstance } from '../net/discordActivity';
 import { RobotStrip, startNewRobot } from './Menu';
 import { isUnrankedSpec } from '../net/unranked';
-import { APP_NAME, seasonFor } from '../seasons';
+import { seasonFor } from '../seasons';
 import { visibleGames } from '../seasonVisibility';
 import type { GameId } from '../games/types';
 import { usePhoneSideways } from './device';
@@ -270,7 +270,7 @@ export function ModeSelect({
           )}
           {onTutorial && !seen && (
             <div className="ds-tut-offer">
-              <b>New to {APP_NAME}?</b>
+              <b>New here? Learn to drive and score in 2 minutes.</b>
               {/* NOT NOW sets the flag that finishing or exiting a run sets (design review 12-13) */}
               <span className="ds-tut-offer-acts">
                 <button

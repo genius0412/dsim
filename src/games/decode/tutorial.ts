@@ -1,15 +1,28 @@
-import type { Alliance, RobotState, World } from '../../types';
-import type { TutorialSpec, TutorialStep } from '../../tutorial/types';
+import type { Alliance, RobotState, Vec2, World } from '../../types';
+import type { Hint, TutorialHintCtx, TutorialSpec, TutorialStep, TutorialTarget } from '../../tutorial/types';
 import { control, driveHint, holdControl, say, withHeld } from '../../tutorial/hints';
-import { baseZone, driverSide, footprintExtents, loadZone } from '../../sim/field';
+import { baseZone, driverSide, footprintExtents, goalCenter, loadZone } from '../../sim/field';
+import { hyp } from '../../math';
 import { decodeImportMouth } from '../../sim/importedMech';
 import { BALL_RADIUS } from '../../config';
 import { robotInLaunchZone } from '../../sim/robot';
 import { wheelContacts } from '../../sim/physics';
 
 /**
- * THE DECODE TUTORIAL — four steps: drive, intake, score, return. A robot with NO intake gets a
+ * THE DECODE TUTORIAL — four steps: drive, score, intake, return. A robot with NO intake gets a
  * LOAD step (drive into the loading zone, the human player loads it) in the intake step's place.
+ *
+ * ── ONE RUN, NOT FOUR POSES ───────────────────────────────────────────────────
+ * The four steps are ONE staged world driven end to end, in the order of a real cycle: drive into
+ * a launch zone with the preload, launch it, collect three more, go home. Each step after the
+ * first `continues` the one before, so the player is never moved; a step's own `stage` is used
+ * only when it is reached by Skip or Reset. SCORE comes before INTAKE for that reason: a robot
+ * starts a match full, so the first thing its hopper can teach is emptying, and an empty hopper is
+ * what makes "pick up 3" a real request instead of a top-up of one.
+ *
+ * Every step marks its target ON THE FIELD (`target`) and says what the action scores when it is
+ * done (`why`), with the values `src/config.ts` scores by (`PTS_CLASSIFIED` 3, `PTS_OVERFLOW` 1,
+ * `PTS_BASE_PARTIAL` 5, `PTS_BASE_FULL` 10).
  *
  * The short equivalent of BIOBUZZ's (`src/games/biobuzz/tutorial.ts`), and that file's header is
  * the one to read first: the rule that shapes every `stage` here is that a step's situation goes
@@ -57,6 +70,70 @@ function place(world: World, robotId: number, x: number, y: number, heading: num
   r.heading = d === 1 ? heading : Math.PI - heading;
   r.vel = { x: 0, y: 0 };
   r.angVel = 0;
+}
+
+/** the point `(driverSide · x, y)`: a pose written once for blue, reflected in x for red. */
+function own(r: RobotState, x: number, y: number): Vec2 {
+  return { x: driverSide(r.alliance) * x, y };
+}
+
+/**
+ * WHERE THE DRIVE STEP SENDS THE PLAYER: a spot well inside the big launch triangle (`y ≥ |x|`) on
+ * the robot's own side. The step completes when any part of the robot is in a launch zone, which
+ * happens on the way to it; the marker is the place to aim for, not a line to cross.
+ */
+const LAUNCH_SPOT = { x: 26, y: 36 };
+
+/**
+ * The loose ARTIFACT nearest the robot, as a marker; null when the tiles have none in reach.
+ *
+ * ONLY ONES ON THE ROBOT'S OWN HALF AND OUTSIDE BOTH LOADING ZONES. The penalty engine runs in
+ * free drive (`src/sim/penalties.ts`), so a marker must never point across the field at the
+ * opponent's gate or loading zone; and an artifact on a loading zone's floor is the human
+ * player's, who clears it into the box before a robot gets there (`humanPlayer.ts`).
+ */
+function nearestArtifact(world: World, r: RobotState): TutorialTarget | null {
+  const d = driverSide(r.alliance);
+  const zones = [loadZone('red'), loadZone('blue')];
+  let best: Vec2 | null = null;
+  let bestD = Infinity;
+  for (const b of world.balls) {
+    if (b.state.kind !== 'ground' || b.pos.x * d < 0) continue;
+    if (zones.some((z) => b.pos.x > z.x0 && b.pos.x < z.x1 && b.pos.y > z.y0 && b.pos.y < z.y1)) continue;
+    const dist = hyp(b.pos.x - r.pos.x, b.pos.y - r.pos.y);
+    if (dist < bestD) {
+      bestD = dist;
+      best = b.pos;
+    }
+  }
+  return best ? { kind: 'spot', x: best.x, y: best.y, r: 5, label: 'Artifact' } : null;
+}
+
+/** the robot's own goal, as a marker. */
+function goalTarget(r: RobotState): TutorialTarget {
+  const g = goalCenter(r.alliance as Alliance);
+  return { kind: 'spot', x: g.x, y: g.y, r: 9, label: 'Your goal' };
+}
+
+/** is a launched artifact still on its way to being classified (in the air, in a basin, or on a
+ *  rail and not yet up against the stack)? */
+function inbound(world: World): boolean {
+  return world.balls.some((b) => b.state.kind === 'flight' || b.state.kind === 'basin' || (b.state.kind === 'rail' && b.state.pending === true));
+}
+
+const zoneTarget = (z: { x0: number; x1: number; y0: number; y1: number }, label: string): TutorialTarget => ({
+  kind: 'zone',
+  x0: z.x0,
+  y0: z.y0,
+  x1: z.x1,
+  y1: z.y1,
+  label,
+});
+
+/** the intake line: a hold, or nothing to hold when Auto-intake runs it. */
+function intakeHint(c: TutorialHintCtx, lead: string, tail = ''): Hint {
+  if (c.autoIntake) return [`${lead}. Your intake runs by itself.`];
+  return say`${lead} ${withHeld(c, 'intake', 'intake')}.${tail ? ` ${tail}` : ''}`;
 }
 
 /**
@@ -110,81 +187,144 @@ function dropInLoadingZone(world: World, r: RobotState): void {
 /** how many artifacts this robot's hopper holds when the field is staged (G304.G's preload). */
 const PRELOAD = 3;
 
+/** centre-to-centre spacing of the artifacts the intake step lays out: a diameter and an inch,
+ *  so none rests against the next and the solve has nothing to push apart at tick 0. */
+const DROP_PITCH = BALL_RADIUS * 2 + 1;
+
 const steps: TutorialStep[] = [
   // ── 1. DRIVE ────────────────────────────────────────────────────────────────
   // Staged on the audience half, below both diagonals, so the robot is NOT in a launch zone —
   // which the spawn anchors all are (they sit in the goal corner by design, and a step staged
-  // there would already be complete).
+  // there would already be complete), and clear of the spike marks at x ≥ 40: at x = 34 a corner of
+  // the chassis sat on one and the solve shoved it a third of an inch on tick 1. The preload stays
+  // in the hopper for the step after.
   {
     id: 'drive',
-    title: 'Drive into your launch zone',
-    hint: (c) => say`${driveHint(c)}. You can only shoot from inside a launch zone.`,
-    stage: (w, id) => place(w, id, 34, -22, Math.PI / 2),
+    title: 'Drive into a launch zone',
+    touchCue: 'sticks',
+    hint: (c) => say`${driveHint(c)}. Shoot only from a launch zone.`,
+    why: 'Launching is only legal from inside a launch zone.',
+    stage: (w, id) => place(w, id, 28, -20, Math.PI / 2),
+    target: (w, id) => {
+      const r = me(w, id);
+      if (!r) return null;
+      const p = own(r, LAUNCH_SPOT.x, LAUNCH_SPOT.y);
+      return { kind: 'spot', x: p.x, y: p.y, r: 10, label: 'Launch zone' };
+    },
     done: (w, id) => {
       const r = me(w, id);
       return !!r && robotInLaunchZone(r);
     },
+    settleS: 0.25,
+    nudgeS: 40,
   },
 
-  // ── 2. INTAKE ───────────────────────────────────────────────────────────────
-  // One preload is put on the tiles a short drive ahead and its hopper slot freed, so the step is
-  // "fill the hopper back up" — a full hopper is the state the driver has to recognise anyway,
-  // because the intake stops taking at three.
+  // ── 2. SCORE ────────────────────────────────────────────────────────────────
+  // Well inside the big launch triangle (the old pose at y = 12 had only a corner of an 18 in chassis
+  // in it, and a smaller robot none), facing the far wall, with the preload intact. The turret tracks
+  // on its own (Aim Assist is always on, `docs/area/ui.md`), so what is being taught is the RANGE
+  // and the zone, not the aim. The marker is the goal itself while there is something to launch
+  // from a legal place, and otherwise whatever is missing: the zone, or an artifact.
+  {
+    id: 'score',
+    title: 'Score in your goal',
+    touchCue: 'shoot',
+    continues: true,
+    hint: (c) => say`${holdControl(c, 'fire', 'fire', true)}. The turret aims for you.`,
+    why: 'A classified artifact scores 3. One that overflows scores 1.',
+    stage: (w, id) => place(w, id, 28, 30, Math.PI / 2),
+    target: (w, id) => {
+      const r = me(w, id);
+      if (!r) return null;
+      // an empty hopper sends the player for more, but not while a shot is still on its way in:
+      // three launches leave in a second and the first is classified a second after that
+      if (r.hopper.length === 0) return inbound(w) ? goalTarget(r) : nearestArtifact(w, r);
+      if (!robotInLaunchZone(r)) {
+        const p = own(r, LAUNCH_SPOT.x, LAUNCH_SPOT.y);
+        return { kind: 'spot', x: p.x, y: p.y, r: 10, label: 'Launch zone' };
+      }
+      return goalTarget(r);
+    },
+    coach: (w, id, c) => {
+      const r = me(w, id);
+      if (!r) return null;
+      if (r.hopper.length === 0) return inbound(w) ? null : intakeHint(c, 'Out of artifacts. Drive over more');
+      if (!robotInLaunchZone(r)) return ['Drive back into the launch zone, then shoot.'];
+      return null;
+    },
+    // classified SINCE this step opened: the drive step holds the same world for a few seconds
+    // with fire live, and a preload classified in that time finished this step before it was shown
+    baseline: (w, id) => {
+      const r = me(w, id);
+      return r ? w.goals[r.alliance].classifiedCount : 0;
+    },
+    done: (w, id, base = 0) => {
+      const r = me(w, id);
+      return !!r && w.goals[r.alliance].classifiedCount > base;
+    },
+    nudgeS: 60,
+  },
+
+  // ── 3. INTAKE ───────────────────────────────────────────────────────────────
+  // "Fill the hopper": a full hopper is the state the driver has to recognise anyway, because
+  // the intake stops taking at three. Arriving from the score step the hopper is whatever the
+  // player left in it; on its own stage all three preloads are laid out in a line ahead.
   {
     id: 'intake',
     // a robot with NO intake is loaded by hand instead (the step below)
     applies: (spec) => spec.intake !== 'none',
-    title: 'Pick up an artifact',
-    hint: (c) =>
-      say`Drive onto the artifact ${withHeld(c, 'intake', 'intake')}. The hopper holds three.`,
+    title: 'Pick up 3 artifacts',
+    touchCue: 'intake',
+    continues: true,
+    hint: (c) => intakeHint(c, 'Drive over the artifacts', 'The hopper holds 3.'),
+    why: 'Your robot is full. It may hold 3 artifacts, never more.',
     stage: (w, id) => {
-      place(w, id, 34, -22, Math.PI / 2);
+      place(w, id, 28, -20, Math.PI / 2);
       const r = me(w, id);
+      if (!r) return;
       // 14 in clears every standard chassis; an IMPORT's front is its hull's, up to 18 in long and
-      // off-centre, so it is dropped a radius and 2 in past that, in line with its mouth
-      if (r) dropOneAhead(w, r, r.spec.imported ? footprintExtents(r.spec).front + BALL_RADIUS + 2 : 14, r.spec.imported ? decodeImportMouth(r.spec).yc : 0);
+      // off-centre, so the first is dropped a radius and 2 in past that, in line with its mouth
+      const first = r.spec.imported ? footprintExtents(r.spec).front + BALL_RADIUS + 2 : 14;
+      const lateral = r.spec.imported ? decodeImportMouth(r.spec).yc : 0;
+      for (let k = 0; k < PRELOAD; k++) dropOneAhead(w, r, first + k * DROP_PITCH, lateral);
     },
+    target: (w, id) => {
+      const r = me(w, id);
+      return r ? nearestArtifact(w, r) : null;
+    },
+    progress: (w, id) => ({ have: Math.min(PRELOAD, me(w, id)?.hopper.length ?? 0), need: PRELOAD }),
     done: (w, id) => {
       const r = me(w, id);
       return !!r && r.hopper.length >= PRELOAD;
     },
   },
 
-  // ── 2. LOAD (a robot with NO intake) ────────────────────────────────────────
+  // ── 3. LOAD (a robot with NO intake) ────────────────────────────────────────
   // The kit robot has no intake: the human player drops artifacts into it while any part of it is
-  // in its LOADING ZONE (G432). One preload goes onto the zone's floor, and the robot is staged a
-  // short drive out along the audience wall, facing the zone and clear of the spike marks and the
-  // base, so the step is "drive in and wait for the human".
+  // in its LOADING ZONE (G432). On its own stage one preload goes onto the zone's floor, and the
+  // robot is staged a short drive out along the audience wall, facing the zone and clear of the
+  // spike marks and the base, so the step is "drive in and wait for the human".
   {
     id: 'load',
     applies: (spec) => spec.intake === 'none',
     title: 'Get loaded by your human player',
-    hint: () => say`Stop in the loading zone in your corner. Your human player loads you there. The hopper holds three.`,
+    continues: true,
+    hint: () => ['Stop in your loading zone. Your human player loads you there.'],
+    why: 'Your robot is full. It may hold 3 artifacts, never more.',
     stage: (w, id) => {
       place(w, id, 34, -60, 0);
       const r = me(w, id);
       if (r) dropInLoadingZone(w, r);
     },
+    target: (w, id) => {
+      const r = me(w, id);
+      return r ? zoneTarget(loadZone(r.alliance as Alliance), 'Loading zone') : null;
+    },
+    progress: (w, id) => ({ have: Math.min(PRELOAD, me(w, id)?.hopper.length ?? 0), need: PRELOAD }),
     done: (w, id) => {
       const r = me(w, id);
       return !!r && r.hopper.length >= PRELOAD;
     },
-  },
-
-  // ── 3. SCORE ────────────────────────────────────────────────────────────────
-  // Inside the big launch triangle, facing the goal, with the preload intact. The turret tracks
-  // on its own (Aim Assist is always on, `docs/area/ui.md`), so what is being taught is the RANGE
-  // and the zone, not the aim.
-  {
-    id: 'score',
-    title: 'Score in your goal',
-    hint: (c) => say`${holdControl(c, 'fire', 'fire', true)}. The turret aims for you.`,
-    stage: (w, id) => place(w, id, 30, 12, Math.PI / 2),
-    done: (w, id) => {
-      const r = me(w, id);
-      return !!r && w.goals[r.alliance].classifiedCount > 0;
-    },
-    nudgeS: 60,
   },
 
   // ── 4. RETURN ───────────────────────────────────────────────────────────────
@@ -195,18 +335,24 @@ const steps: TutorialStep[] = [
   {
     id: 'return',
     title: 'Return to your base',
-    hint: (c) =>
-      // same as BIOBUZZ's park step: no on-screen PARK button, so the clause goes on touch.
-      say`${driveHint(c)}. Get a wheel inside the base square. All four is worth more.${c.touch ? '' : say` ${control(c, 'park', 'park')} caps your speed.`}`,
+    continues: true,
+    hint: (c) => say`Get a wheel inside the marked square. ${control(c, 'park', 'park')} caps your speed.`,
+    why: 'One wheel in base scores 5. All of them in scores 10.',
     stage: (w, id) => place(w, id, 22, 6, -Math.PI / 2),
+    target: (w, id) => {
+      const r = me(w, id);
+      return r ? zoneTarget(baseZone(r.alliance as Alliance), 'Base') : null;
+    },
     done: (w, id) => {
       const r = me(w, id);
       return !!r && wheelsIn(r, baseZone(r.alliance as Alliance)) > 0;
     },
+    settleS: 0.4,
   },
 ];
 
 export const DECODE_TUTORIAL: TutorialSpec = {
   game: 'decode',
   steps,
+  recap: ['Classified artifact: 3 each', 'Overflow artifact: 1 each', 'One wheel in base: 5', 'Fully in base: 10'],
 };

@@ -44,6 +44,27 @@ export interface TutorialHintCtx {
   touch: boolean;
   /** on touch, the right thumb drives (`MobileLayout.rightDrive`) */
   touchRight?: boolean;
+  /** the Auto-intake assist is on: the intake runs by itself, so a hint must not ask for a hold */
+  autoIntake?: boolean;
+}
+
+/**
+ * WHERE THE CURRENT STEP WANTS THE PLAYER, drawn ON THE FIELD by the shared renderer in both
+ * views (`Renderer.setTutorialTarget`). Field inches, already in the player's own alliance frame.
+ *
+ * Every playtest of the first tutorial failed at the same place: the card DESCRIBED a location
+ * ("the taped strip in the far corner", "the open side of the up cell") and nothing on the field
+ * marked it. A marker on the thing itself needs no vocabulary, so every step that names a place
+ * gives one, and the label is the plain noun for it.
+ */
+export type TutorialTarget =
+  | { kind: 'zone'; x0: number; y0: number; x1: number; y1: number; label: string }
+  | { kind: 'spot'; x: number; y: number; r: number; label: string };
+
+/** a repeated skill's tally: "2 / 3" on the card. */
+export interface TutorialProgress {
+  have: number;
+  need: number;
 }
 
 /**
@@ -100,11 +121,49 @@ export interface TutorialStep {
    * flashes past. The TUTORIAL lane asserts the staged world for every step (`none is true at
    * step start`), which is the only place that can.
    */
-  done(world: World, robotId: number): boolean;
+  done(world: World, robotId: number, base?: number): boolean;
   /**
-   * Seconds after which the card offers a nudge ("stuck? Skip this step"). It never SKIPS on
-   * its own: a tutorial that moves on while somebody is still trying is a tutorial that
-   * decided they had failed.
+   * ARRIVING BY FINISHING THE STEP BEFORE THIS ONE KEEPS THE WORLD. The player drives on from
+   * where they are, and `stage` is used only when this step is reached by Skip or Reset.
+   *
+   * Still inside the staging rule: nothing is written into a running world. A lesson is one
+   * staged world with several goals in it, which is what lets drive, collect, score and park be
+   * the route of a real match rather than five unrelated poses.
+   */
+  continues?: boolean;
+  /** where to go, marked on the field. Read every frame, so it may follow the world (the nearest
+   * loose element once the hopper is empty). A pure read. */
+  target?(world: World, robotId: number): TutorialTarget | null;
+  /** the tally of a skill asked for more than once. A pure read. */
+  progress?(world: World, robotId: number, base?: number): TutorialProgress;
+  /** ONE LINE shown when the step is done: what the action is for, with its points. */
+  why?: string;
+  /**
+   * A NUMBER READ ON THE STEP'S FIRST TICK and handed back to `done` and `progress` as `base`.
+   * For a predicate over a counter the world keeps for the whole run: steps that flow share one
+   * world, so "the hive has tipped" was already true for a player who tipped it a step early.
+   */
+  baseline?(world: World, robotId: number): number;
+  /** the tally keeps its best value: for a count the game itself takes back before the step is
+   *  done (a tipping hive empties its cell a second before the tip is counted) */
+  progressKeeps?: boolean;
+  /** the touch pad control this step is about, which pulses while the step is active
+   *  (tutorial.css): on a phone the button on screen is the instruction, not a keycap in prose */
+  touchCue?: 'sticks' | 'shoot' | 'intake' | 'nectar';
+  /**
+   * SPECIFIC HELP for what the player is doing wrong right now (out of elements, wrong side of
+   * the goal), or null when nothing is wrong. Shown once the step is `coachS` old.
+   */
+  coach?(world: World, robotId: number, ctx: TutorialHintCtx): Hint | null;
+  /** seconds before `coach` may speak (default 8): a player doing fine is left alone. */
+  coachS?: number;
+  /** `done` has to hold this many seconds before the step completes, so an arrival is felt
+   * rather than clipped by a corner at speed. Default 0. */
+  settleS?: number;
+  /**
+   * Seconds after which the card offers Reset and Skip as help. It never SKIPS on its own: a
+   * tutorial that moves on while somebody is still trying is a tutorial that decided they had
+   * failed.
    */
   nudgeS?: number;
   /**
@@ -129,7 +188,20 @@ export interface TutorialSpec {
    * asked about is in the way). Same determinism contract as `stage`.
    */
   seedWorld?(world: World, robotId: number): void;
+  /** the finished card's recap: one line per thing learned, with what it scores. */
+  recap?: readonly string[];
 }
+
+/**
+ * WHERE A STEP IS IN ITS LIFE.
+ *  · `active`   the player is working on it;
+ *  · `success`  it is done, and the SAME world keeps running so the result is seen. The card
+ *                shows the tick, `why`, and Next;
+ *  · `leaving`  Next was pressed and the next step needs a new world: the screen fades, and the
+ *                rebuild happens under the fade;
+ *  · `finished` every step is done.
+ */
+export type TutorialPhase = 'active' | 'success' | 'leaving' | 'finished';
 
 /** what the HUD card renders — a projection, read at the 10 Hz HUD poll. */
 export interface TutorialView {
@@ -145,4 +217,18 @@ export interface TutorialView {
   stuck: boolean;
   /** every step is done — the card shows the sign-off */
   finished: boolean;
+  phase: TutorialPhase;
+  /** the done step's reason line, in `success` and `leaving` */
+  why: string;
+  /** Next will be taken now (the success has been on screen long enough to be seen) */
+  canContinue: boolean;
+  /** the control that means Next on this device: Enter, START, or nothing on touch (a button) */
+  nextKey: HintKey | null;
+  progress: TutorialProgress | null;
+  /** specific help, when the step has some to give right now */
+  coach: Hint | null;
+  /** the finished card's recap lines */
+  recap: readonly string[];
+  /** the touch control to pulse, while the step is active */
+  touchCue: string | null;
 }

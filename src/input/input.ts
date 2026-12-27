@@ -103,6 +103,54 @@ export class InputManager {
 
   private virtualState = noTouch();
 
+  /**
+   * EVERYTHING HELD RIGHT NOW IS IGNORED UNTIL IT IS LET GO (`suppressHeld`).
+   *
+   * A tutorial step change builds a new world under the player's hands. Measured on the first
+   * tutorial: W held from step 1 finished step 2 a quarter of a second later, and Space held from
+   * the shoot step fired the tipping shot of the next with no new input. `resetModes` clears
+   * latches only; the keyboard's down set, the pad and the touch pad are all still live.
+   *
+   * TWO LAYERS. The KEYBOARD is muted by key (`Keyboard.muteHeld`): a per-axis mask let a tap of
+   * the opposite key cancel the axis to zero, read that as a release, and hand a still-held W back.
+   * The PAD and the TOUCH pad are masked per command field: an axis still deflected stays zero
+   * until it centres, a button still down stays up until it is released.
+   *
+   * A control pressed AFTER the call is live at once. The field mask is therefore limited to what
+   * was already live at the last poll BEFORE the call (`lastLive`): armed at the next poll alone,
+   * it also swallowed a key pressed in the few milliseconds between the two.
+   */
+  private maskArm: Set<string> | null = null;
+  private mask: Set<string> | null = null;
+  /** the command fields that were live at the last poll, before any mask */
+  private lastLive = new Set<string>();
+
+  suppressHeld(): void {
+    this.keyboard.muteHeld();
+    this.maskArm = new Set(this.lastLive);
+  }
+
+  private applyHeldMask(cmd: RobotCommand): void {
+    const c = cmd as unknown as Record<string, number | boolean | undefined>;
+    const live = (v: number | boolean | undefined): boolean => (typeof v === 'number' ? Math.abs(v) > 0.05 : v === true);
+    const armed = this.maskArm;
+    this.maskArm = null;
+    // what is live now, read before the mask zeroes it: the next `suppressHeld` starts from this
+    this.lastLive.clear();
+    for (const k of Object.keys(c)) if (live(c[k])) this.lastLive.add(k);
+    if (armed) {
+      const m = new Set([...armed].filter((k) => this.lastLive.has(k)));
+      for (const k of this.mask ?? []) m.add(k);
+      this.mask = m;
+    }
+    if (!this.mask) return;
+    for (const k of [...this.mask]) {
+      if (!live(c[k])) this.mask.delete(k);
+      else c[k] = typeof c[k] === 'number' ? 0 : false;
+    }
+    if (this.mask.size === 0) this.mask = null;
+  }
+
   constructor(private bindings: ControlBindings) {
     this.applyPreventKeys();
   }
@@ -294,6 +342,7 @@ export class InputManager {
       // `driveMode` contract
       flyPreset: heldAny(keys.flyPreset) || g.flyPreset || this.virtualState.flyPreset,
     };
+    this.applyHeldMask(cmd);
     k.endFrame();
     return cmd;
   }

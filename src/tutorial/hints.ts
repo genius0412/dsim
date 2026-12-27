@@ -47,7 +47,11 @@ const TOUCH_LABELS: Partial<Record<KeyAction, string>> = {
   fire: 'SHOOT',
   catalyst: 'CATALYST',
   fling: 'THROW',
-  bbNectar: 'NECTAR',
+  bbNectar: 'HUMAN',
+  bbPlaceNectar: 'NECTAR',
+  bbPlace: 'POLLEN',
+  park: 'PARK',
+  flipFront: 'FLIP',
 };
 
 /** the name an unbound action is called by in the sentence that says so: the Controls row's own
@@ -152,7 +156,8 @@ export function hintText(h: Hint): string {
  * told. It opens a sentence, so it is capitalised in every form (design review 12-08).
  */
 export function driveHint(ctx: TutorialHintCtx): Hint {
-  if (!ctx.gamepad && ctx.touch) return [ctx.touchRight ? 'Right stick to drive, left stick to turn' : 'Left stick to drive, right stick to turn'];
+  // the touch pad's two sticks carry their names on screen, whichever thumb drives
+  if (!ctx.gamepad && ctx.touch) return [{ key: 'DRIVE' }, ' stick to move, ', { key: 'TURN' }, ' stick to turn'];
   if (ctx.gamepad) {
     const left = ctx.bindings.pad.driveStick === 'left';
     const turn = ctx.bindings.pad.turnWith === 'triggers' ? 'LT and RT' : left ? 'right stick' : 'left stick';

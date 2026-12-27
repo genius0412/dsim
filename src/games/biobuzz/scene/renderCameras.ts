@@ -460,6 +460,9 @@ export function createCameras(): BbCameras {
   const chaseEye = new THREE.Vector3();
   const chaseAim = new THREE.Vector3();
   let chaseHave = false;
+  /** the last world tick drawn: a tick that goes BACKWARDS is a new world (a restart, a tutorial
+   *  step), and the eased cameras cut to it instead of gliding across the jump */
+  let lastWorldTick = -1;
   let orbitYaw = -Math.PI / 2; // start behind the audience-near wall, looking up-field
   let orbitElev = ORBIT_ELEV_DEFAULT;
   let orbitRadius = ORBIT_RADIUS_DEFAULT;
@@ -774,6 +777,11 @@ export function createCameras(): BbCameras {
     active: driver,
     update(frame: SceneFrame, world: World, camera: SceneCamera): THREE.Camera {
       const dt = frameDt();
+      if (world.tick < lastWorldTick) {
+        chaseHave = false;
+        winHave = false;
+      }
+      lastWorldTick = world.tick;
       // THE DRIVER AND OVERHEAD CAMERAS ARE UPDATED EVERY FRAME whichever is active — they are
       // two cheap closed-form solves, and both are the fallback for a camera that cannot be
       // satisfied this frame (no local robot). Chase, orbit and free only run when asked: each

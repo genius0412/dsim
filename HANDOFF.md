@@ -1,4 +1,24 @@
-# HANDOFF: 2026-12-26 (phones and tablets: every main phone page is built)
+# HANDOFF: 2026-12-26 (the tutorial, rebuilt: self-paced, marked on the field, a phone bar)
+
+**On `alpha`, pushed to the owner's fork (`origin`), not to the main repo and no PR. On top of a merge of `upstream/alpha` (`be341284`). CLIENT ONLY.** Owner: "so fast, so glitchy, the ui is terrible, people dont end up knowing a thing", then "make sure the mobile one is as good if not better". Rules in `docs/area/ui.md`, "The TUTORIAL".
+
+- **State:** `npm run build` green. TUTORIAL lane 609/609. `npm run test:changed`: shared PASS, BIOBUZZ PASS. `uiaudit`, `contrast`, `server:check` pass. `docaudit` fails on CLAUDE.md being 2 bytes over budget, which came in with the merge. `/verify` (Electron) was NOT run before the commit: the owner asked for no Electron.
+- **What changed:** success is HELD until Next (Enter / START / the button); steps that `continues` flow in one world; a rebuild only happens behind a fade, on Skip, or on Reset; every step has a marker on the field (2D and 3D); tallies; a `why` line with points; coach lines; a held-input mask on rebuild; the 3D camera cuts on a world swap; finish card with a recap and "Play a practice match".
+- **BIOBUZZ order:** drive, collect 3, garden, shoot until the hive tips, park (one world), then the flower step for builds that can do one. DECODE: drive, score, intake or load, return.
+- **Phone:** a slim top bar, Reset / Skip / Exit behind a 44px ⋯ button, hints name the pad's printed labels, the step's control pulses (`touchCue`). Seen at 844x390 and 390x844.
+- **Seen in the real app (offscreen):** desktop 3D through the finish card and into a practice match; both phone orientations through success, the menu, the fade and the finish card. **NOT seen after the last round of fixes:** the new step order, the pollen line, the opaque fade, the flower steps, the 2D desktop view, red alliance. The lane drives all of them headlessly; nobody has looked at them.
+- **Playtests:** five persona walkthroughs of the OLD tutorial shaped the design. The playtests of the NEW one were cut short (five parallel Electrons overloaded the owner's machine; then one at a time, stopped for time). Two code reviews did finish and their findings are fixed, except the ones below.
+- **Fixed after the first report (headless only):** the keyboard is muted BY KEY on a rebuild (`Keyboard.muteHeld`), so the opposite key no longer hands a held one back, and a key pressed between the call and the next poll is live; a step can read a `baseline` on its first tick (BIOBUZZ shoot: a tip since it opened; DECODE score: classified since it opened); the shoot tally reads the live tip table (an early tip leaves an empty cell that needs 8, not 3); "Play a practice match" leaves for the menu when `guardStart` refuses, where the dialog is drawn.
+- **Open:**
+  - PAD across a rebuild: a pad button on a sim toggle played as Hold (ramp, bar, drive mode) and pad Flip / Park played as Hold are not suppressed (they are not live command fields at the call). Needs a per-button mute in the gamepad sampler, like the keyboard's.
+  - The pad / touch field mask is taken off the merged command: a pad stick held across a rebuild is released by a tap of the opposite KEY, and on a keyboard an opposite key pressed in the one frame after the call is swallowed.
+  - A muted key may come back after a blur and refocus with the key still held (auto-repeat re-adds it). Not reproduced.
+  - The ⋯ menu has no outside-tap or Escape dismissal (it closes on a step change and after Reset / Skip).
+  - The cue pulse replaces the touch button's own drop shadow while it runs.
+  - `package-lock.json` is modified locally by the `npm install` after the merge and was left out of the commit.
+- **Gotchas:** run ONE offscreen Electron at a time on this machine. The owner's GitHub Desktop stash (`importer-part-colors`) is untouched; leave it.
+
+# (older) HANDOFF: 2026-12-26 (phones and tablets: every main phone page is built)
 
 **Merged into alpha (PR 134), not released to the main site. CLIENT ONLY.** The owner has seen every page up to Profile; the last five were built together and wait for their word. Rules in `docs/area/ui.md`, "PHONES AND TABLETS".
 

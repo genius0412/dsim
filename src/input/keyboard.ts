@@ -104,6 +104,12 @@ export function keysOfStroke(key: string, code: string | undefined): string[] {
 export class Keyboard {
   private down = new Set<string>();
   private pressed = new Set<string>();
+  /**
+   * keys that were down when `muteHeld` was called: they read as released until they really are.
+   * By KEY, not by what the key drives: with W muted as an axis, a tap of S cancelled the axis to
+   * zero, the mask took that for a release, and W came back live without ever being let go.
+   */
+  private muted = new Set<string>();
   /** keys whose browser default (scroll etc.) is suppressed — kept in sync
    * with the active bindings so any bound key works cleanly */
   private preventKeys = new Set<string>([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
@@ -157,6 +163,8 @@ export class Keyboard {
       if (!e.repeat) this.pressed.add(k);
     }
     for (const k of keys) this.down.add(k);
+    // a fresh press (not the auto-repeat of a key still held) is the player's own, and is live
+    if (!e.repeat) for (const k of keys) this.muted.delete(k);
     if (e.code) this.codeKey.set(e.code, all);
     for (const k of keys) if (e.metaKey && k !== 'meta') this.underMeta.add(k);
     if (keys.some((k) => this.preventKeys.has(k))) {
@@ -251,7 +259,12 @@ export class Keyboard {
   }
 
   held(key: string): boolean {
-    return this.down.has(key);
+    return this.down.has(key) && !this.muted.has(key);
+  }
+
+  /** every key down right now reads as released until it is let go (`InputManager.suppressHeld`) */
+  muteHeld(): void {
+    this.muted = new Set(this.down);
   }
 
   /** true once per physical key press; consumed on read */
@@ -266,5 +279,8 @@ export class Keyboard {
   /** drop un-consumed presses at the end of the frame */
   endFrame(): void {
     this.pressed.clear();
+    // a muted key that is no longer down has been let go, whichever path cleared it (keyup, blur,
+    // the ⌘ sweep): the next press of it is live
+    for (const k of this.muted) if (!this.down.has(k)) this.muted.delete(k);
   }
 }

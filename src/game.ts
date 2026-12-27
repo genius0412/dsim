@@ -2168,6 +2168,8 @@ export class GameController {
       this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     } else {
       this.syncZenithPath(world);
+      // the tutorial's on-field marker follows the live world (the nearest loose element moves)
+      this.renderer.setTutorialTarget(this.tutorial ? this.tutorial.target(this.world, this.localRobotId) : null);
       this.renderer.render(this.ctx, world, this.lastCmd, this.localRobotId, !!this.scene, this.driverName);
     }
     this.renderTimes.push(performance.now() - drawT0);
@@ -2337,7 +2339,11 @@ export class GameController {
       return;
     }
     if (!this.revealing) {
-      if (this.input.startPressed) this.startMatch();
+      // in a tutorial the Start control is Next (`TutorialRunner.next`); free drive has no match to start
+      if (this.input.startPressed) {
+        if (this.tutorial && !this.tutorial.isFinished) this.tutorialNext();
+        else this.startMatch();
+      }
       if (this.input.restartPressed) this.restart();
     }
 
@@ -2391,9 +2397,12 @@ export class GameController {
        * Advancing REPLACES the world, so the loop has to stop here — `advanceTutorial` zeroes the
        * accumulator, and the next frame steps the newly staged world from its own tick 0.
        */
-      if (this.tutorial && this.tutorial.tick(this.world, this.localRobotId)) {
-        this.advanceTutorial(true);
-        return;
+      if (this.tutorial) {
+        const ev = this.tutorial.tick(this.world, this.localRobotId);
+        // A SUCCESS IS HELD: the same world keeps stepping so the result is seen
+        // (`TutorialRunner`), and only the cue plays here.
+        if (ev === 'success') this.audio.sfxChime();
+        else if (ev === 'advance' && this.advanceTutorial(false)) return;
       }
     }
     this.stepCounts.push(steps);
@@ -2412,20 +2421,19 @@ export class GameController {
    * `world.events` → toast path (`docs/area/ui.md`: the muted left-edge log, never a popup over
    * the field).
    */
-  private advanceTutorial(completed: boolean): void {
+  private advanceTutorial(skipped: boolean): boolean {
     const t = this.tutorial;
-    if (!t) return;
-    const was = t.step?.title ?? '';
-    const more = t.advance();
-    this.rebuildForTutorial();
-    if (completed && was) this.world.events.push(`STEP DONE: ${was.toUpperCase()}`);
+    if (!t) return false;
+    const { more, rebuild } = t.advance(skipped);
+    if (rebuild) this.rebuildForTutorial();
     if (!more) {
       // FINISHED: the device flag is set here rather than on the way out of the screen, because
-      // this is the moment it becomes true, and a player who closes the tab on the sign-off card
-      // has still been through it.
+      // this is the moment it becomes true. The world is NOT rebuilt: the player stays parked
+      // where they finished, under the recap, instead of being thrown back to a start pose.
       markTutorialSeen(gameOf(this.world).id);
       this.world.events.push('TUTORIAL COMPLETE');
     }
+    return rebuild;
   }
 
   /**
@@ -2449,6 +2457,8 @@ export class GameController {
     this.frontFlipped = false;
     this.parked = false;
     this.input.resetModes();
+    // whatever is held across the change is dead until it is let go (`InputManager.suppressHeld`)
+    this.input.suppressHeld();
     this.seedActionAudio();
     this.toasts = [];
   }
@@ -2468,22 +2478,35 @@ export class GameController {
       gamepad: this.input.gamepadConnected,
       touch: this.mqCoarse?.matches ?? false,
       touchRight: this.settings.mobileLayout.rightDrive,
+      autoIntake: this.localRobot()?.autoIntake ?? false,
     };
   }
 
   /** the tutorial's current card, or null when this run is not a tutorial. */
   getTutorial(): TutorialView | null {
-    return this.tutorial ? this.tutorial.view(this.hintCtx()) : null;
+    return this.tutorial ? this.tutorial.view(this.hintCtx(), this.world, this.localRobotId) : null;
+  }
+
+  /** NEXT, from the card's button or the Start control: moves on once the success has been seen. */
+  tutorialNext(): void {
+    if (this.tutorial?.next()) this.advanceTutorial(false);
   }
 
   /** SKIP this step — the next one is staged on a fresh world, exactly as a completed one is. */
-  tutorialSkip(): void {
-    if (this.tutorial && !this.tutorial.isFinished) this.advanceTutorial(false);
+  tutorialSkip(stepId?: string): void {
+    const t = this.tutorial;
+    if (!t || t.isFinished) return;
+    // the card is up to one HUD poll behind the sim: a Skip aimed at a step that has since moved
+    // on would skip the one after it, which the player never saw
+    if (stepId !== undefined && t.step?.id !== stepId) return;
+    this.advanceTutorial(true);
   }
 
   /** REPLAY this step — rebuild and re-stage it, with the nudge clock back at zero. */
-  tutorialReplay(): void {
+  tutorialReplay(stepId?: string): void {
     if (!this.tutorial) return;
+    // the same stale-card guard as Skip: a flowing step can move on between the poll and the click
+    if (stepId !== undefined && this.tutorial.step?.id !== stepId) return;
     this.tutorial.replay();
     this.rebuildForTutorial();
   }
@@ -2501,7 +2524,7 @@ export class GameController {
     this.tutorial.abandon();
     this.tutorial = null;
     markTutorialSeen(gameOf(this.world).id);
-    this.rebuildForTutorial();
+    // no rebuild: the player keeps driving the field they are on, with the card gone
   }
 
   /** server-authoritative stepping (predict + reconcile): every tick we apply

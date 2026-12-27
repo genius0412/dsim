@@ -10,7 +10,7 @@ new class is what gets written when the grep is inconclusive.
 `used 0` means the CSS is dead, or the class is composed at runtime from string pieces
 this scan cannot see. Both are worth a look.
 
-485 classes · 151 families · 3 with no reference found.
+493 classes · 151 families · 3 with no reference found.
 
 Composition rules — page/panel/row/dialog/list skeletons — are `docs/ui-standard.md` §6.
 The look and the depth model are `DESIGN.md`. This file is only the inventory.
@@ -107,6 +107,30 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | `.ds-comp-textarea` | src/ui/competitions.css:438 | 3 |
 | `.ds-comp-title` | src/ui/competitions.css:48 | 2 |
 
+## `ds-tut` — 19
+
+| class | declared | used |
+|---|---|---|
+| `.ds-tut` | src/ui/competitions.css:4 | 28 |
+| `.ds-tut-body` | src/ui/tutorial.css:180 | 1 |
+| `.ds-tut-foot` | src/ui/tutorial.css:255 | 1 |
+| `.ds-tut-head` | src/ui/tutorial.css:62 | 1 |
+| `.ds-tut-hint` | src/ui/tutorial.css:188 | 3 |
+| `.ds-tut-more` | src/ui/tutorial.css:346 | 1 |
+| `.ds-tut-next` | src/ui/tutorial.css:223 | 1 |
+| `.ds-tut-nudge` | src/ui/tutorial.css:231 | 1 |
+| `.ds-tut-offer` | src/ui/shell.css:11218 | 2 |
+| `.ds-tut-offer-acts` | src/ui/tutorial.css:339 | 1 |
+| `.ds-tut-pips` | src/ui/tutorial.css:85 | 1 |
+| `.ds-tut-quiet` | src/ui/tutorial.css:112 | 2 |
+| `.ds-tut-recap` | src/ui/tutorial.css:242 | 1 |
+| `.ds-tut-row` | src/ui/tutorial.css:148 | 1 |
+| `.ds-tut-step` | src/ui/tutorial.css:70 | 2 |
+| `.ds-tut-tally` | src/ui/tutorial.css:171 | 1 |
+| `.ds-tut-tick` | src/ui/tutorial.css:165 | 1 |
+| `.ds-tut-title` | src/ui/tutorial.css:155 | 2 |
+| `.ds-tut-veil` | src/ui/tutorial.css:277 | 3 |
+
 ## `ds-replay` — 16
 
 | class | declared | used |
@@ -179,22 +203,6 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | `.ds-profile-section` | src/ui/shell.css:1055 | 1 |
 | `.ds-profile-sub` | src/ui/shell.css:1051 | 1 |
 | `.ds-profile-who` | src/ui/shell.css:1038 | 1 |
-
-## `ds-tut` — 11
-
-| class | declared | used |
-|---|---|---|
-| `.ds-tut` | src/ui/competitions.css:4 | 18 |
-| `.ds-tut-acts` | src/ui/tutorial.css:165 | 2 |
-| `.ds-tut-body` | src/ui/tutorial.css:55 | 4 |
-| `.ds-tut-head` | src/ui/tutorial.css:92 | 1 |
-| `.ds-tut-hint` | src/ui/tutorial.css:83 | 1 |
-| `.ds-tut-nudge` | src/ui/tutorial.css:157 | 1 |
-| `.ds-tut-offer` | src/ui/shell.css:11218 | 2 |
-| `.ds-tut-offer-acts` | src/ui/tutorial.css:219 | 1 |
-| `.ds-tut-pips` | src/ui/tutorial.css:105 | 1 |
-| `.ds-tut-step` | src/ui/tutorial.css:64 | 2 |
-| `.ds-tut-title` | src/ui/tutorial.css:74 | 2 |
 
 ## `ds-home` — 10
 
@@ -959,7 +967,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-key` | src/ui/phone.css:3248 | 15 |
+| `.ds-key` | src/ui/phone.css:3248 | 16 |
 
 ## `ds-keys` — 1
 

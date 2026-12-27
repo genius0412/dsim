@@ -23,28 +23,29 @@
  */
 
 /*
- * BOTTOM CENTRE, above the score bar.
+ * TOP CENTRE, a fixed box.
  *
- * `bottom` is the score bar's top edge plus one grid step, read from `--hud-bottom` rather than
- * stated as an offset (design review 12-18) — and the tutorial runs in FREE DRIVE, where BIOBUZZ's
- * bar is the single FREE DRIVE panel and the breakdown row is not rendered at all, so the two
- * never contend for the line.
- *
- * `--hud-bottom` is declared on `.game-root` (styles.css), which `.breakdown-row` reads too.
+ * The top of the screen is the opponent's wall in both views, which no step sends the player to.
+ * Bottom centre, where this used to be, is the player's own half in the 2D view: measured, the
+ * card covered the loading zone, the garden and the nearest flower. The WIDTH is fixed and every
+ * line that comes and goes has a reserved slot, because this is a `data-hud-band` and a band that
+ * resizes re-fits the 3D camera under the driver (`GameController.refreshHudInsets`).
  *
  * `pointer-events: auto` because `.hud` above it is `none`: the buttons have to be clickable.
  */
 .ds-tut {
   position: absolute;
-  bottom: calc(var(--hud-bottom) + var(--ds-s-2));
+  /* under the top row: MENU, RESET and the focus notice live there */
+  top: calc(var(--ds-s-7) + var(--ds-s-5));
   left: 50%;
   transform: translateX(-50%);
   z-index: 11;
   display: flex;
-  align-items: center;
-  gap: var(--ds-s-3);
-  max-width: min(560px, calc(100% - var(--ds-s-6)));
-  padding: var(--ds-s-2) var(--ds-s-3);
+  flex-direction: column;
+  gap: var(--ds-s-1);
+  box-sizing: border-box;
+  width: min(480px, calc(100% - var(--ds-s-6)));
+  padding: var(--ds-s-3) var(--ds-s-4);
   border: 1px solid var(--ds-hud-line);
   border-radius: var(--ds-round-md);
   background: var(--ds-hud);
@@ -52,15 +53,20 @@
   text-align: left;
 }
 
-.ds-tut-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-s-0);
-  min-width: 0;
+/* a step that is done: the edge takes the accent, so the change is seen at the edge of vision */
+.ds-tut.ok {
+  border-color: var(--ds-accent);
 }
 
-/* the step counter: mono + tracked, the same treatment the HUD chips and the event log give a
-   label, so it reads as instrument chrome rather than as prose */
+/* the counter, the pips, and the three quiet actions pushed to the far end */
+.ds-tut-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  min-height: 24px;
+}
+
+/* the step counter: mono + tracked, the HUD chips' own label treatment */
 .ds-tut-step {
   margin: 0;
   font-family: var(--ds-font-mono);
@@ -71,36 +77,10 @@
   color: var(--ds-accent);
 }
 
-.ds-tut-title {
-  margin: 0;
-  font-family: var(--ds-font-ui);
-  font-size: var(--ds-t-lg);
-  font-weight: 700;
-  line-height: var(--ds-lh-heading);
-  color: var(--ds-ink);
-}
-
-.ds-tut-hint {
-  margin: 0;
-  font-family: var(--ds-font-ui);
-  font-size: var(--ds-t-sm);
-  line-height: var(--ds-lh-prose);
-  color: var(--ds-mut);
-}
-
-/* the counter and the step pips, on one line */
-.ds-tut-head {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-s-2);
-}
-
 /*
- * THE STEP PIPS (design review 12-06): one segment per step, filled as steps are done, so a
- * completed step is visible progress rather than only a counter's text changing under a field
- * that has just been rebuilt. Empty segments are `--ds-mut` rings, not `--ds-hud-line`, for the
- * `.hopper-pip` reason: a ring that has to read on the translucent HUD card needs the token whose
- * job is reading against the surface. The current step is ringed in the accent.
+ * THE STEP PIPS: one segment per step, filled as steps are done. Empty segments are `--ds-mut`
+ * rings, not `--ds-hud-line`, for the `.hopper-pip` reason: a ring that has to read on the
+ * translucent HUD card needs the token whose job is reading against the surface.
  */
 .ds-tut-pips {
   display: flex;
@@ -124,62 +104,200 @@
   background: var(--ds-accent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ds-tut-pips > span {
-    transition: none;
+/*
+ * RESET, SKIP, EXIT: quiet text, not three keycaps. As equal buttons beside the instruction they
+ * were the most reachable way to make progress, and Exit (which ends the lesson for good) sat 4px
+ * from Skip. They are text here, and Exit arms on the first press and leaves on the second.
+ */
+.ds-tut-quiet {
+  display: flex;
+  gap: var(--ds-s-1);
+  margin-left: auto;
+}
+
+.ds-tut-quiet > button {
+  min-height: 24px;
+  padding: 0 var(--ds-s-2);
+  border: 0;
+  border-radius: var(--ds-round-sm);
+  background: none;
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-sm);
+  font-weight: 600;
+  color: var(--ds-mut);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .ds-tut-quiet > button:hover {
+    background: var(--ds-hud-soft);
+    color: var(--ds-ink);
   }
 }
 
+.ds-tut-quiet > button:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 1px;
+}
+
+.ds-tut-quiet > button.armed {
+  color: var(--ds-warn);
+}
+
+/* the title and the tally on one line */
+.ds-tut-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ds-s-3);
+}
+
+/* THE INSTRUCTION. The largest type on the card: it is what the player has to read. */
+.ds-tut-title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-xl);
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+  color: var(--ds-ink);
+}
+
+.ds-tut-tick {
+  margin-right: var(--ds-s-2);
+  color: var(--ds-accent);
+}
+
+/* "2 / 3": a skill asked for more than once */
+.ds-tut-tally {
+  flex: 0 0 auto;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  color: var(--ds-accent);
+}
+
+/* the hint, and Next beside it once the step is done. Two lines of hint are reserved. */
+.ds-tut-body {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  min-height: 44px;
+}
+
+/* full ink, not muted: this line carries the control to press */
+.ds-tut-hint {
+  flex: 1 1 auto;
+  margin: 0;
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-lg);
+  line-height: var(--ds-lh-prose);
+  color: var(--ds-ink);
+}
+
+/* specific help reads as help, in the accent, never as a warning */
+.ds-tut-hint.coach {
+  color: var(--ds-accent);
+  font-weight: 600;
+}
+
 /*
- * THE CONTROLS IN A HINT, as the app's keycap (design review 12-10) — `.ds-key.fixed`, sized down
- * the way `.ds-padhint` sizes it for a legend (`--ds-s-0` is allowed inside a chip, §2), and on
- * the HUD pair rather than `--ds-panel`/`--ds-line`: the 3D scrim redefines `--ds-mut` to the
- * light on-field ink, which on a light `--ds-panel` cap would vanish. `--ds-hud-soft` is
- * redefined with it. Adjacent caps (the drive keys) sit a hair apart instead of running together.
+ * THE CONTROLS IN A HINT, as the app's keycap, on the HUD pair rather than `--ds-panel`/
+ * `--ds-line`: the 3D scrim redefines `--ds-mut` to the light on-field ink, which on a light
+ * `--ds-panel` cap would vanish. Adjacent caps (the drive keys) sit a hair apart.
  */
-.ds-tut-hint .ds-key.fixed {
+.ds-tut .ds-key.fixed {
   display: inline;
   min-width: 0;
   padding: 0 var(--ds-s-1);
   border-color: var(--ds-hud-line);
   background: var(--ds-hud-soft);
   box-shadow: none;
-  font-size: var(--ds-t-xs);
+  font-size: var(--ds-t-md);
   color: var(--ds-ink);
 }
 
-.ds-tut-hint .ds-key.fixed + .ds-key.fixed {
+.ds-tut .ds-key.fixed + .ds-key.fixed {
   margin-left: var(--ds-s-0);
 }
 
-/* the nudge APPEARS, so it must not move the card: the card is bottom-anchored and grows upward,
-   which keeps the buttons and the score bar exactly where they were. */
+.ds-tut-next {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+}
+
+/* the slot is always laid out, so the nudge appearing cannot resize the band */
 .ds-tut-nudge {
+  min-height: 16px;
   margin: 0;
   font-family: var(--ds-font-ui);
   font-size: var(--ds-t-xs);
   font-weight: 600;
-  color: var(--ds-warn);
+  line-height: var(--ds-lh-prose);
+  color: var(--ds-mut);
 }
 
-.ds-tut-acts {
+/* the finished card's recap: what scores, one line each */
+.ds-tut-recap {
+  margin: var(--ds-s-1) 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ds-s-1) var(--ds-s-4);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-md);
+  line-height: var(--ds-lh-prose);
+  color: var(--ds-ink);
+}
+
+.ds-tut-foot {
   display: flex;
-  flex-direction: column;
-  gap: var(--ds-s-1);
-  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: var(--ds-s-2);
 }
 
-/* the buttons are the HUD's own `.game-btn` keycap (styles.css), which the button a few hundred
-   px away on this screen already wears — a second tutorial-only cap drifted from it twice
-   (design review 12-04, 16-05). Only the ring differs: `.game-btn` rings in the ON-FIELD mint
-   because it sits on the field; these sit on this themed card, where the themed accent reads. */
+/* the buttons are the HUD's own `.game-btn` keycap (styles.css). Only the ring differs: these
+   sit on this themed card, where the themed accent reads. A 32px floor; 44 on a coarse pointer. */
 .ds-tut .game-btn:focus-visible {
   outline-color: var(--ds-accent);
 }
-/* A 32px FLOOR (design review 12-02). The HUD cap is ~27px on its own, and these three sit 4px
-   apart with Exit — which drops the run — next to Skip. The coarse block below takes it to 44. */
+
 .ds-tut .game-btn {
   min-height: 32px;
+}
+
+/*
+ * THE FADE THAT COVERS A NEW WORLD (`TutorialRunner`'s `leaving`). A step that needs a different
+ * situation is built under this, after the player pressed Next, so the robot is never seen to
+ * jump. It covers the FIELD only: the HUD and the card stay above it. Not a popup: it carries no
+ * content and takes no input.
+ */
+.ds-tut-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  /* opaque and fixed dark, like the canvas under it: the themed card fill was 94% WHITE in the
+     light theme and let the robot's jump show through in both. Two layers of the fixed dark
+     scrim (0.72 each, 92% together), so no colour literal is needed */
+  background:
+    linear-gradient(var(--ds-scrim-strong) 0 0),
+    var(--ds-scrim-strong);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ds-dur-screen) ease;
+}
+
+.ds-tut-veil.on {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-tut-pips > span,
+  .ds-tut-veil {
+    transition: none;
+  }
 }
 
 /*
@@ -212,8 +330,10 @@
   background: var(--ds-panel);
 }
 
+/* the line wraps on a phone: at `0 0 auto` it ran off the card's right edge */
 .ds-tut-offer > b {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .ds-tut-offer-acts {
@@ -222,31 +342,149 @@
   gap: var(--ds-s-2);
 }
 
+/* the phone's fold button: absent wherever the three actions fit beside the counter */
+.ds-tut-more {
+  display: none;
+}
+
 /*
- * PHONE / TOUCH. The joysticks live at 74% down the screen by default and the action cluster is
- * on the right, so the card stays bottom-CENTRE and narrows instead of moving: it is between the
- * two sticks rather than under either of them. The buttons go to a ROW under the text, because a
- * column of three beside a narrow card leaves the text two words wide.
+ * TOUCH AND NARROW: A SLIM BAR, NOT THE DESKTOP CARD SHRUNK.
+ *
+ * A phone's field is a few hundred pixels tall, so every line here is paid for in field. The
+ * counter, the instruction and one line of hint are all that show; Reset, Skip and Exit fold
+ * behind the ⋯ button (hung in the corner, out of the flow, with a full thumb target), and the
+ * nudge slot is dropped because the coach line already says what is wrong.
  */
 @media (pointer: coarse), (max-width: 620px) {
   .ds-tut {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--ds-s-1);
-    max-width: min(420px, calc(100% - var(--ds-s-4)));
-    padding: var(--ds-s-1) var(--ds-s-2);
+    top: var(--ds-s-2);
+    width: min(360px, calc(100% - var(--ds-s-4)));
+    gap: var(--ds-s-0);
+    padding: var(--ds-s-2) var(--ds-s-3);
   }
 
-  .ds-tut-acts {
-    flex-direction: row;
-    justify-content: flex-end;
-    gap: var(--ds-s-2);
+  .ds-tut-head {
+    min-height: 16px;
+    padding-right: var(--ds-s-7);
+  }
+
+  .ds-tut-more {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: block;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: none;
+    font-family: var(--ds-font-ui);
+    font-size: var(--ds-t-xl);
+    font-weight: 700;
+    line-height: var(--ds-lh-tight);
+    color: var(--ds-mut);
+  }
+
+  .ds-tut-more:focus-visible {
+    outline: 2px solid var(--ds-accent);
+    outline-offset: -2px;
+  }
+
+  .ds-tut-quiet {
+    display: none;
+  }
+
+  .ds-tut-quiet.open {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    display: flex;
+    margin-top: var(--ds-s-1);
+    padding: var(--ds-s-1);
+    border: 1px solid var(--ds-hud-line);
+    border-radius: var(--ds-round-md);
+    background: var(--ds-hud);
+  }
+
+  /* the row stops short of the ⋯ button, which is taller than the head line above it */
+  .ds-tut-row {
+    padding-right: var(--ds-s-7);
+  }
+
+  .ds-tut-title {
+    font-size: var(--ds-t-lg);
+  }
+
+  .ds-tut-hint {
+    font-size: var(--ds-t-md);
+  }
+
+  /* the height of Next, reserved from the start: a tablet's 3D camera frames the field clear of
+     this band, so a bar that grew on success moved the field under the driver */
+  .ds-tut-body {
+    min-height: 32px;
+  }
+
+  .ds-tut-nudge {
+    display: none;
+  }
+
+  .ds-tut-recap {
+    grid-template-columns: 1fr;
   }
 }
 
 /* a thumb's target, keyed on the POINTER alone: a narrow mouse window keeps the 32px floor */
 @media (pointer: coarse) {
-  .ds-tut .game-btn {
+  .ds-tut .game-btn,
+  .ds-tut-quiet > button {
     min-height: 44px;
+  }
+
+  .ds-tut-body {
+    min-height: 44px;
+  }
+}
+
+/* a phone held upright: the top row (menu, reset, sponsor) is one line and the hopper column
+   hangs under its right end, so the bar goes under the row and stops short of the column */
+@media (pointer: coarse) and (orientation: portrait), (max-width: 620px) and (orientation: portrait) {
+  .ds-tut {
+    top: calc(var(--ds-s-7) + var(--ds-s-4));
+    left: var(--ds-s-2);
+    transform: none;
+    width: calc(100% - var(--ds-s-7) - var(--ds-s-6));
+  }
+}
+
+/*
+ * THE STEP'S OWN TOUCH CONTROL PULSES while the step is active (`TutorialStep.touchCue`). On a
+ * phone every button is on screen from the first step, so the one the instruction means is ringed
+ * where it is. A ring by `box-shadow`, so nothing moves (`shiftaudit`). The ground is the field,
+ * so the ink is the on-field accent.
+ */
+@keyframes ds-tut-cue {
+  from {
+    box-shadow: 0 0 0 0 var(--ds-on-field-accent);
+  }
+  to {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+
+.game-root:has(.ds-tut[data-cue='sticks']) .mobile-joystick-base,
+.game-root:has(.ds-tut[data-cue='shoot']) .mobile-btn.shoot,
+.game-root:has(.ds-tut[data-cue='intake']) .mobile-btn.intake,
+.game-root:has(.ds-tut[data-cue='nectar']) .mobile-btn.bbplacenectar {
+  animation: ds-tut-cue 1.2s ease-out infinite;
+}
+
+/* reduced motion: a steady ring, not a faster loop */
+@media (prefers-reduced-motion: reduce) {
+  .game-root:has(.ds-tut[data-cue='sticks']) .mobile-joystick-base,
+  .game-root:has(.ds-tut[data-cue='shoot']) .mobile-btn.shoot,
+  .game-root:has(.ds-tut[data-cue='intake']) .mobile-btn.intake,
+  .game-root:has(.ds-tut[data-cue='nectar']) .mobile-btn.bbplacenectar {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--ds-on-field-accent);
   }
 }

@@ -1294,9 +1294,36 @@ ENGINE is shared and DOM-free; the CONTENT is per game, on `GameModule.tutorial`
 ⚠️ **STAGING IS WORLD CONSTRUCTION, NEVER A MID-RUN TELEPORT.** `docs/area/netcode.md` states the
 invariant solo practice depends on: a run is fully SIM-DRIVEN so `{seed, setups, commands}` alone
 reproduce it. So a step's `stage(world)` is applied to a world that has just been built, at tick 0,
-before the robot may move — the same moment `stageBiobuzz` lays the field out — and moving to the
-next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`restart` do
-(`GameController.rebuildForTutorial`). Everything else follows from that:
+before the robot may move — the same moment `stageBiobuzz` lays the field out. A step that does
+not `continues` from the one before it, a Skip and a Reset **REBUILD** the world and stage that
+step, exactly as `startMatch`/`restart` do (`GameController.rebuildForTutorial`). A step marked
+`continues` gets NO stage call when the player reaches it by playing: the same world keeps
+stepping, which is not a teleport because nothing is written. Everything else follows from that:
+
+⚠️ **THE PLAYER SETS THE PACE (rebuilt 2026-12-26; owner: "so fast, so glitchy, people dont end up
+knowing a thing").** Measured on the old one: six steps took 7-8 s of input, each rebuilt the world
+on the tick its predicate went true, and a key still held from one step completed the next. Now:
+
+- **SUCCESS IS HELD.** The tick a predicate goes true (after `settleS`, so a drive-through does not
+  count) the runner latches `success`, the chime plays, and the SAME world keeps stepping. The card
+  shows the tick, `why` (what the action scores, one line) and Next. Nothing else changes.
+- **NEXT** is the Start control (Enter / pad START) or the card's button, ignored for
+  `TUTORIAL_MIN_HOLD_S`. Into a `continues` step it advances at once, and such a step also flows by
+  itself after `TUTORIAL_FLOW_S`. Into any other step the card goes to `leaving`, the field fades
+  behind `.ds-tut-veil` for `TUTORIAL_LEAVE_S`, and the rebuild happens under the fade. The last
+  step never rebuilds: the finished card sits over the world the player just drove.
+- **A REBUILD ARMS THE HELD-INPUT MASK** (`Input.suppressHeld`): every command field that is live
+  at that moment reads as released until it is physically released. Without it a held W or Space
+  drove the new world from tick 0 and finished its step unseen.
+- **EVERY STEP HAS A MARKER ON THE FIELD** (`TutorialStep.target`, drawn by
+  `render/tutorialMarker.ts` in the 2D view and through the 3D projection): a ring or a zone, a
+  label, and a dotted lead from the robot. Canvas ink, so it does not theme. A counted step shows
+  its tally (`progress`), and `coach(world)` may replace the hint with what is wrong right now
+  ("Your hopper is empty. Pick up pollen first.").
+- **THE 3D CAMERA CUTS ON A WORLD SWAP** (`renderCameras.ts`, `world.tick` going backwards): the
+  chase camera used to ease across the field from the old robot to the new one.
+- **NO LENT HARDWARE.** A step the player's build cannot do does not `applies`; the old one fitted
+  a mechanism for one step and taught a robot the player does not own.
 
 - **It runs as FREE DRIVE**, and all three consequences are wanted. Drivable from tick 0 (no
   countdown and no 30-second AUTO, six times over); BIOBUZZ bills **no fouls outside the played
@@ -1338,14 +1365,25 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
   words** on every device, opens with a capital, **game nouns lowercase** in hint prose (the
   caps belong to the HUD chips; a keycap part keeps its own), and aim assist worded once, the
   same in both games: "The turret aims for you."
-- **The finished card** reads eyebrow "Tutorial complete", title "Try a Solo practice match",
-  hint "Open MENU and pick Solo practice for a full scored match." (sentence case, matching the
-  mode tile) — a next action, not a sign-off.
+- **The finished card** reads eyebrow "Tutorial complete", title "You can play a match now", the
+  game's `recap` lines (what scores, with points), and two buttons: "Keep driving" and "Play a
+  practice match", which remounts `GameView` (`gameEpoch` in `App.tsx`) as a Solo practice match.
+  A next action on the card, not directions to a menu.
 - **A step may not apply to a build.** `TutorialStep.applies(spec)` is resolved once, when the
   runner is constructed, so the card numbers the steps that are actually going to be asked for.
   BIOBUZZ's two FLOWER steps are exactly complementary (place a NECTAR needs a Box Tube *and* a
   launcher that carries NECTAR; retrieve a POLLEN needs neither), and the lane asserts every build
   is offered exactly one of them.
+- ⚠️ **THE CARD IS TOP CENTRE, AND ITS BOX DOES NOT CHANGE DURING A RUN.** Bottom centre it covered
+  the player's own loading zone, garden and nearest flower in the 2D view and sat under the touch
+  buttons. Fixed width, reserved lines for the hint and the nudge: a band that resizes moves the 3D
+  field under the driver.
+- ⚠️ **ON TOUCH AND NARROW IT IS A SLIM BAR, NOT THE CARD SHRUNK** (owner, 2026-12-26: "make sure
+  the mobile one is as good if not better"). Counter, instruction, one hint line; Reset, Skip and
+  Exit fold behind a 44px ⋯ button; upright it sits under the top row and stops short of the hopper
+  column. Touch hints name the labels printed on the pad (`TOUCH_LABELS` in `hints.ts`: DRIVE, TURN,
+  SHOOT, INTAKE, NECTAR…), and `TutorialStep.touchCue` PULSES that control by `box-shadow` while the
+  step is active (a steady ring under reduced motion). Check both orientations (844x390, 390x844).
 - **The card is a `data-hud-band` element, never an overlay** — no popups over the field, per the
   HUD rules above, and a step card is up for the whole of a step. `data-hud-band` is load-bearing:
   `GameController.refreshHudInsets` measures it so the 3D camera reframes the field above it, and

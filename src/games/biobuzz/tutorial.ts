@@ -1,15 +1,16 @@
 import type { Alliance, Artifact, RobotSpec, RobotState, Vec2, World } from '../../types';
-import type { TutorialSpec, TutorialStep } from '../../tutorial/types';
+import type { TutorialSpec, TutorialStep, TutorialTarget } from '../../tutorial/types';
 import { control, driveHint, holdControl, say, withHeld } from '../../tutorial/hints';
+import type { TutorialHintCtx, Hint } from '../../tutorial/types';
 import { robotIntersectsRect } from '../../sim/physics';
-import { datan2, hyp } from '../../math';
+import { datan2, dcos, dsin, hyp } from '../../math';
 import {
   BB_FLOWERS,
   BB_GARDEN,
   BB_HIVE_CELL_DY,
-  BB_HIVE_OPEN_Z,
   BB_HIVE_X,
-  BB_NECTAR_R,
+  BB_LZ,
+  BB_TIP_POLLEN,
   bbMirror,
   bbSideRollerY,
 } from './config';
@@ -20,10 +21,21 @@ import { bbIndexElements } from './spawn';
 import { capturePollen } from './elements';
 import { bbParkedNow } from './score';
 import { bbKindOf } from './play';
+import { hiveLoad, hiveWillTip } from './hive';
 
 /**
- * THE BIOBUZZ TUTORIAL — six steps of scripted solo practice, hung on
- * `GameModule.tutorial` (`src/games/biobuzz/index.ts`).
+ * THE BIOBUZZ TUTORIAL, hung on `GameModule.tutorial` (`src/games/biobuzz/index.ts`).
+ *
+ * ── ONE RUN, NOT SIX POSES ────────────────────────────────────────────────────
+ * The first five steps are ONE staged world driven end to end: drive, collect, reach the garden,
+ * score until the hive tips, park. That is the route of a real match, and each step after the
+ * first `continues` the one before, so the player is never moved. A step's own `stage` is used
+ * only when it is reached by Skip or Reset. The flower step is a second world, entered through
+ * the fade.
+ *
+ * Every step marks its target ON THE FIELD (`target`) and says what the action scores when it
+ * is done (`why`). The measured failure of the first version was that it did neither: the card
+ * described places in words, and a step was cut on the tick it succeeded.
  *
  * Read `src/tutorial/types.ts` before changing anything here. The rule that shapes every
  * `stage` below is that a step's situation goes into a world AT CONSTRUCTION, at tick 0,
@@ -51,9 +63,6 @@ import { bbKindOf } from './play';
  * second set of numbers for red is how one alliance's tutorial silently ends up staged on the
  * other alliance's half.
  */
-
-/** the z a staged CELL element rests at — the middle of the opening, same as `cellNectar`. */
-const CELL_Z = (BB_HIVE_OPEN_Z[0] + BB_HIVE_OPEN_Z[1]) / 2;
 
 /**
  * Point the robot at a canonical (BLUE-frame) pose, mirrored onto red.
@@ -87,7 +96,7 @@ function me(world: World, robotId: number): RobotState | null {
  * this game is checked against (`scripts/smoke-biobuzz/field.ts`), and a tutorial that made
  * four POLLEN vanish would be the only thing in the repo that does.
  */
-function freeHopper(world: World, r: RobotState, want: number): void {
+function freeHopper(world: World, r: RobotState, want: number, dropAt?: (k: number) => Vec2): void {
   const g = BB_GARDEN[r.alliance];
   let k = 0;
   while (bbHopperCap(r.spec) - r.hopper.length < want) {
@@ -96,7 +105,8 @@ function freeHopper(world: World, r: RobotState, want: number): void {
       .find((b) => b.state.kind === 'held' && b.state.robot === r.id);
     if (!ball) break;
     ball.state = { kind: 'ground' };
-    ball.pos = { x: g.x0 + 4 + k * 4, y: (g.y0 + g.y1) / 2 };
+    // counted from the garden's own inboard end, so red's row is the point-mirror of blue's
+    ball.pos = dropAt?.(k) ?? { x: r.alliance === 'blue' ? g.x0 + 4 + k * 4 : g.x1 - 4 - k * 4, y: (g.y0 + g.y1) / 2 };
     ball.z = 0;
     ball.vel = { x: 0, y: 0 };
     ball.vz = 0;
@@ -153,46 +163,6 @@ function canPlaceNectar(spec: RobotSpec): boolean {
   return !!bbLiftOf(spec) && bbCarriesNectar(spec);
 }
 
-/** move `n` GROUND POLLEN into the alliance's up CELL, on top of whatever is staged there. */
-function loadCell(world: World, a: Alliance, n: number): void {
-  const bb = world.biobuzz;
-  if (!bb) return;
-  const side = bb.hives[a].up;
-  const x0 = a === 'red' ? -BB_HIVE_X : BB_HIVE_X;
-  const y = side === 'north' ? BB_HIVE_CELL_DY : -BB_HIVE_CELL_DY;
-  let slot = bb.hives[a].contents.length;
-  let left = n;
-  for (const b of world.balls) {
-    if (left <= 0) break;
-    if (b.state.kind !== 'ground' || bbKindOf(b) !== 'pollen') continue;
-    b.state = { kind: 'element', el: `hive:${a}`, slot };
-    b.pos = { x: x0 + (slot - 2) * BB_NECTAR_R * 2, y };
-    b.z = CELL_Z;
-    b.vel = { x: 0, y: 0 };
-    b.vz = 0;
-    slot++;
-    left--;
-  }
-  bbIndexElements(world);
-}
-
-/**
- * How many POLLEN are in the alliance's up CELL.
- *
- * ⚠️ POLLEN, not `contents.length`, and that is the difference between a step and a
- * formality: the field STAGES three NECTAR in every up CELL (§10.3.1), so
- * `contents.length > 0` is already true on the world the shoot step is staged on and the
- * card would flash past before the player touched a control. It was written that way first,
- * and the TUTORIAL lane's non-vacuity check is what said so.
- */
-function cellPollen(world: World, a: Alliance): number {
-  const bb = world.biobuzz;
-  if (!bb) return 0;
-  const kind = new Map<number, string>();
-  for (const b of world.balls) kind.set(b.id, bbKindOf(b));
-  return bb.hives[a].contents.filter((id) => kind.get(id) === 'pollen').length;
-}
-
 /** does any FLOWER hold a NECTAR of this alliance? The staged FLOWERS hold POLLEN only, so a
  *  nectar in a stack can only be one the player put there — which is what makes this
  *  predicate self-contained rather than a comparison against a remembered baseline. */
@@ -246,12 +216,26 @@ const FLOWER = BB_FLOWERS[2];
  * COLLISION footprint: a robot pressed against the FLOWER's foot has its mechanism exactly on the
  * ring, whichever edge that mechanism is on.
  */
-function stageAtFlower(world: World, robotId: number, local: Vec2, standoff: number): void {
-  const reach = hyp(local.x, local.y);
-  // where the mechanism points in the robot's own frame; the chassis turns by the negative of it
-  // so that direction becomes the blue frame's +x (the right wall's outward normal).
-  const ang = datan2(local.y, local.x);
-  place(world, robotId, FLOWER.x - reach - standoff, FLOWER.y, -ang);
+function stageAtFlower(world: World, robotId: number, local: Vec2, standoff: number, normal: Vec2 = local): void {
+  // the direction that must face the wall, in the robot's own frame; the chassis turns by the
+  // negative of it so that direction becomes the blue frame's +x (the right wall's outward normal).
+  //
+  // ⚠️ `normal` IS THE MECHANISM'S FACING, NOT THE LINE TO IT. A side roller sits off the centreline,
+  // so turning the chassis until the roller itself pointed at the flower left the mouth 33° askew,
+  // and driving forward slid past the opening (measured by the TUTORIAL lane: never completed).
+  // With the edge's normal the mouth is square to the wall and the robot is shifted sideways.
+  const ang = datan2(normal.y, normal.x);
+  const c = dcos(-ang);
+  const s = dsin(-ang);
+  place(world, robotId, FLOWER.x - (local.x * c - local.y * s) - standoff, FLOWER.y - (local.x * s + local.y * c), -ang);
+}
+
+/** which way a build's FIRST intake mouth faces, in the robot frame. */
+function mouthNormal(spec: RobotSpec): Vec2 {
+  const m = bbMouths(spec)[0];
+  if (spec.imported && m) return mouthAxes(m, 0, 0).n;
+  const edge = m?.edge ?? 'front';
+  return edge === 'front' ? { x: 1, y: 0 } : edge === 'back' ? { x: -1, y: 0 } : { x: 0, y: edge === 'left' ? 1 : -1 };
 }
 
 /** where a build's FIRST intake mouth reaches, in the robot frame — the `local` `stageAtFlower`
@@ -279,102 +263,301 @@ function mouthPoint(spec: RobotSpec): Vec2 {
   return { x: lateral, y: edge === 'left' ? f.half : -f.half };
 }
 
+/** the staged `seedWorld`-level set-up every step of the first world shares: three hopper slots
+ *  opened, their pollen dropped in the garden where the collect step finds them. */
+const COLLECT_N = 3;
+
+/** how many POLLEN the tip needs: the field stages 3 NECTAR in the up CELL, and the measured tip
+ *  table (`docs/biobuzz-reference.md` §4.1) tips that cell at 3 POLLEN. */
+const TIP_POLLEN = 3;
+
+/** a canonical (BLUE-frame) point in the robot's own alliance frame. */
+function own(r: RobotState, x: number, y: number): Vec2 {
+  return r.alliance === 'blue' ? { x, y } : bbMirror({ x, y });
+}
+
+/** the first marker: straight ahead of the opening pose, on open tiles. */
+const FIRST_SPOT = { x: 40, y: 14 };
+
+/**
+ * WHERE TO STAND TO SHOOT: on the OUTBOARD side of the up CELL, the side it is open on.
+ *
+ * Read off the live `up` side rather than typed, so it is right for both alliances and stays
+ * right if the hive has already tipped (a Skip into this step, or a tip mid-step).
+ */
+function standSpot(world: World, r: RobotState): Vec2 {
+  const up = world.biobuzz?.hives[r.alliance].up ?? (r.alliance === 'blue' ? 'north' : 'south');
+  const sy = up === 'north' ? 1 : -1;
+  const sx = r.alliance === 'blue' ? 1 : -1;
+  return { x: sx * (BB_HIVE_X + 6), y: sy * (BB_HIVE_CELL_DY + 38) };
+}
+
+/**
+ * WHAT THE UP CELL HOLDS AND WHAT IT STILL NEEDS, off the game's own tip table.
+ *
+ * POLLEN is counted, not `contents.length`: the field STAGES three NECTAR in every up CELL (§10.3.1),
+ * so a bare length was already true on the staged world and the card flashed past.
+ *
+ * Not a constant: the staged cell holds 3 NECTAR and tips at 3 POLLEN, but a player who tipped the
+ * hive before the shoot step opened is shooting into the OTHER cell, which is empty and needs 8.
+ * A tally and a coach line that still said 3 told that player the hive was tipping when it was not.
+ */
+function cellNeeds(world: World, a: Alliance): { pollen: number; need: number; tipping: boolean } {
+  const hive = world.biobuzz?.hives[a];
+  if (!hive) return { pollen: 0, need: TIP_POLLEN, tipping: false };
+  const kind = new Map<number, ReturnType<typeof bbKindOf>>();
+  for (const b of world.balls) kind.set(b.id, bbKindOf(b));
+  const load = hiveLoad(hive.contents, (id) => kind.get(id) ?? 'pollen');
+  return {
+    pollen: load.pollen,
+    need: BB_TIP_POLLEN[Math.min(load.nectar, BB_TIP_POLLEN.length - 1)],
+    tipping: hive.tipping > 0 || hiveWillTip(load),
+  };
+}
+
+/** how many POLLEN this robot is carrying. */
+function heldPollen(world: World, r: RobotState): number {
+  let n = 0;
+  for (const b of world.balls) if (b.state.kind === 'held' && b.state.robot === r.id && bbKindOf(b) === 'pollen') n++;
+  return n;
+}
+
+/** the loose POLLEN nearest the robot, as a marker; null when the floor has none. */
+function nearestPollen(world: World, r: RobotState): TutorialTarget | null {
+  let best: Artifact | null = null;
+  let bestD = Infinity;
+  for (const b of world.balls) {
+    if (b.state.kind !== 'ground' || bbKindOf(b) !== 'pollen') continue;
+    const d = hyp(b.pos.x - r.pos.x, b.pos.y - r.pos.y);
+    if (d < bestD) {
+      bestD = d;
+      best = b;
+    }
+  }
+  return best ? { kind: 'spot', x: best.pos.x, y: best.pos.y, r: 5, label: 'Pollen' } : null;
+}
+
+const zone = (rect: { x0: number; y0: number; x1: number; y1: number }, label: string): TutorialTarget => ({
+  kind: 'zone',
+  x0: rect.x0,
+  y0: rect.y0,
+  x1: rect.x1,
+  y1: rect.y1,
+  label,
+});
+
+/** the intake line: a hold, or nothing to hold when Auto-intake runs it. */
+function intakeHint(c: TutorialHintCtx, lead: string): Hint {
+  return c.autoIntake ? [`${lead}. Your intake runs by itself.`] : say`${lead} ${withHeld(c, 'intake', 'intake')}.`;
+}
+
+/**
+ * EMPTY the hopper on a staged world (so the collect step counts from zero), and lay the pollen in a row on
+ * open tiles straight ahead of the first marker, not in the garden.
+ *
+ * In the garden they sat where the garden step parks the robot, so with Auto-intake on the
+ * collect step was done on its first tick (measured by the TUTORIAL lane).
+ */
+function openHopper(w: World, id: number): void {
+  const r = me(w, id);
+  if (r) freeHopper(w, r, bbHopperCap(r.spec), (k) => own(r, POLLEN_ROW.x, POLLEN_ROW.y + k * POLLEN_ROW.dy));
+}
+
+/**
+ * The collect step's pollen, canonical (BLUE frame): a line straight on from the first marker.
+ *
+ * ALONG the approach, not across it: a mecanum robot strafing into a row laid sideways pushed the
+ * pollen along the floor instead of collecting it (TUTORIAL lane, 2D: 2 of 3, then a 118 s chase).
+ */
+const POLLEN_ROW = { x: 40, y: 30, dy: 6 };
+
+/** CAN THIS BUILD TAKE A POLLEN OUT OF A FLOWER WITH ITS OWN INTAKE? Side rollers reach the
+ *  opening as built (`bbFlowerReachOf`). A ramp reaches it only once deployed, which is a second
+ *  control, and a ground intake never does, so neither is asked. Nothing is lent: the first
+ *  version gave a ground-intake build side rollers for the lesson, and players left believing
+ *  their own robot could do it. */
+function canRetrieve(spec: RobotSpec): boolean {
+  return !canPlaceNectar(spec) && bbIntakeKindOf(spec) === 'siderollers';
+}
+
 const steps: TutorialStep[] = [
   // ── 1. DRIVE ────────────────────────────────────────────────────────────────
-  // Staged in the middle of the alliance's own half, facing its GARDEN, which is ~55 in away
-  // across open tiles — far enough to be a drive, short enough that nobody is bored, and clear
-  // of the HIVE frame's base bars (x = ±24 … ±25, y = ±19.4) so the first thing a new driver
-  // meets is not a collision.
+  // Staged in the middle of the alliance's own half, facing its GARDEN. The first goal is a
+  // marker two tiles straight ahead, so the first thing learned is which control is forward.
   {
     id: 'drive',
-    title: 'Drive to your garden',
-    hint: (c) => say`${driveHint(c)}. Your garden is the taped strip in the far corner.`,
-    stage: (w, id) => place(w, id, 40, -10, Math.PI / 2),
+    title: 'Drive to the marker',
+    touchCue: 'sticks',
+    hint: (c) => say`${driveHint(c)}.`,
+    why: 'That is driving. Next, pick up pollen.',
+    stage: (w, id) => {
+      place(w, id, 40, -10, Math.PI / 2);
+      openHopper(w, id);
+    },
+    target: (w, id) => {
+      const r = me(w, id);
+      if (!r) return null;
+      const p = own(r, FIRST_SPOT.x, FIRST_SPOT.y);
+      return { kind: 'spot', x: p.x, y: p.y, r: 9, label: 'Drive here' };
+    },
+    done: (w, id) => {
+      const r = me(w, id);
+      if (!r) return false;
+      const p = own(r, FIRST_SPOT.x, FIRST_SPOT.y);
+      return hyp(r.pos.x - p.x, r.pos.y - p.y) < 9;
+    },
+    nudgeS: 40,
+  },
+
+  // ── 2. COLLECT ──────────────────────────────────────────────────────────────
+  // Three, with a tally: the first version asked for one, staged eight inches away, and it was
+  // over in a third of a second.
+  {
+    id: 'capture',
+    title: 'Pick up 3 pollen',
+    touchCue: 'intake',
+    continues: true,
+    hint: (c) => intakeHint(c, 'Drive over the yellow balls'),
+    why: 'Pollen is what you score with.',
+    stage: (w, id) => {
+      place(w, id, FIRST_SPOT.x, FIRST_SPOT.y, Math.PI / 2);
+      openHopper(w, id);
+    },
+    target: (w, id) => {
+      const r = me(w, id);
+      return r ? nearestPollen(w, r) : null;
+    },
+    // HELD POLLEN, counted from an empty hopper (`openHopper`), so the tally is what the player
+    // picked up. "Hopper full" read 2 / 3 after three pickups for anyone who had fired one first.
+    progress: (w, id) => {
+      const r = me(w, id);
+      const need = r ? Math.min(COLLECT_N, bbHopperCap(r.spec)) : COLLECT_N;
+      return { have: r ? Math.min(need, heldPollen(w, r)) : 0, need };
+    },
+    done: (w, id) => {
+      const r = me(w, id);
+      return !!r && heldPollen(w, r) >= Math.min(COLLECT_N, bbHopperCap(r.spec));
+    },
+  },
+
+  // ── 3. THE GARDEN ───────────────────────────────────────────────────────────
+  // After the pollen, not before it: the field stages four pollen IN the garden, and a robot with
+  // Auto-intake that reached them first had finished the collect step before it was shown.
+  {
+    id: 'garden',
+    title: 'Drive into your garden',
+    continues: true,
+    hint: () => ['Follow the marker to the corner.'],
+    why: 'Anything left in your garden scores 1.',
+    stage: (w, id) => {
+      place(w, id, 30, 44, Math.PI / 2);
+    },
+    target: (w, id) => {
+      const r = me(w, id);
+      return r ? zone(BB_GARDEN[r.alliance], 'Garden') : null;
+    },
     done: (w, id) => {
       const r = me(w, id);
       return !!r && robotIntersectsRect(r, BB_GARDEN[r.alliance]);
     },
+    settleS: 0.25,
   },
 
-  // ── 2. CAPTURE ──────────────────────────────────────────────────────────────
-  // Staged square onto the GARDEN's line of four POLLEN with one hopper slot open. The four
-  // preloads are what fills it, so one is dropped — into the GARDEN, where it becomes a fifth
-  // thing to drive at rather than a hole in the field.
-  {
-    id: 'capture',
-    title: 'Pick up a pollen',
-    hint: (c) =>
-      say`Drive onto a pollen ${withHeld(c, 'intake', 'intake')}.`,
-    stage: (w, id) => {
-      place(w, id, 58, 50, Math.PI / 2);
-      const r = me(w, id);
-      if (r) freeHopper(w, r, 1);
-    },
-    done: (w, id) => {
-      const r = me(w, id);
-      return !!r && r.hopper.length >= bbHopperCap(r.spec);
-    },
-  },
-
-  // ── 3. SHOOT ────────────────────────────────────────────────────────────────
-  // Staged on the up CELL's OUTBOARD side (blue's up cell is `north`, so north of it), facing
-  // away, at ~40 in. Facing away on purpose: with Aim Assist always on (`docs/area/ui.md`) a
-  // robot parked pointing at the cell would be a step the player watched happen, and the thing
-  // being taught is that you have to get to the open side of the CELL first.
-  //
-  // The CELL is left exactly as the field stages it — three NECTAR — and nothing about that
-  // needs undoing: three NECTAR tips at three POLLEN, and this step is done on the first one.
+  // ── 4. SCORE, UNTIL IT TIPS ─────────────────────────────────────────────────
+  // The CELL is left as the field stages it (3 NECTAR), so three POLLEN tip it. The player lands
+  // all three: the first version put two in for them and called the third a tip.
   {
     id: 'shoot',
-    title: 'Shoot into your hive',
-    hint: (c) =>
-      say`Line up on the open side of the up cell and ${holdControl(c, 'fire', 'fire')}. The turret aims for you.`,
-    stage: (w, id) => place(w, id, BB_HIVE_X + 6, BB_HIVE_CELL_DY + 38, Math.PI / 2),
-    done: (w, id) => {
+    title: 'Shoot pollen into your hive',
+    touchCue: 'shoot',
+    continues: true,
+    hint: (c) => say`Stop on the marker and ${holdControl(c, 'fire', 'fire')}. The turret aims for you.`,
+    why: 'A tip scores 20. Each pollen left in the hive scores 2.',
+    stage: (w, id) => place(w, id, 50, 52, Math.PI),
+    target: (w, id) => {
       const r = me(w, id);
-      return !!r && cellPollen(w, r.alliance) > 0;
+      if (!r) return null;
+      // dry, but the cell already holds enough to tip: the hive takes 2-4 s to go over, and sending
+      // the player off for more pollen in that time is wrong
+      if (heldPollen(w, r) === 0 && !cellNeeds(w, r.alliance).tipping) return nearestPollen(w, r);
+      const p = standSpot(w, r);
+      return { kind: 'spot', x: p.x, y: p.y, r: 11, label: 'Shoot from here' };
     },
-    nudgeS: 60,
+    // A TIP SINCE THIS STEP OPENED, not a tip ever: the five steps share one world, and a player who
+    // tipped the hive during the collect step found this one done before its card was shown.
+    baseline: (w, id) => {
+      const r = me(w, id);
+      return r ? (w.biobuzz?.hives[r.alliance].tips ?? 0) : 0;
+    },
+    progressKeeps: true,
+    progress: (w, id, base = 0) => {
+      const r = me(w, id);
+      if (!r) return { have: 0, need: TIP_POLLEN };
+      const tipped = (w.biobuzz?.hives[r.alliance].tips ?? 0) > base;
+      // once it has gone over, the cell is the other one: the tally is simply full
+      if (tipped) return { have: TIP_POLLEN, need: TIP_POLLEN };
+      const cell = cellNeeds(w, r.alliance);
+      return { have: Math.min(cell.need, cell.pollen), need: Math.max(1, cell.need) };
+    },
+    coach: (w, id, c) => {
+      const r = me(w, id);
+      if (!r) return null;
+      if (cellNeeds(w, r.alliance).tipping) return ['Wait for it. The hive is tipping.'];
+      if (heldPollen(w, r) === 0) return intakeHint(c, 'Out of pollen. Drive over more');
+      const p = standSpot(w, r);
+      if (hyp(r.pos.x - p.x, r.pos.y - p.y) > 26) return ['Drive to the marker first. Your hive is open on that side.'];
+      return null;
+    },
+    done: (w, id, base = 0) => {
+      const r = me(w, id);
+      return !!r && (w.biobuzz?.hives[r.alliance].tips ?? 0) > base;
+    },
+    nudgeS: 75,
   },
 
-  // ── 4. TIP ──────────────────────────────────────────────────────────────────
-  // The measured tip table (`docs/biobuzz-reference.md` §4.1) says a CELL holding 3 NECTAR
-  // tips at 3 POLLEN. The field stages the 3 NECTAR; this puts 2 POLLEN in beside them, so the
-  // ONE shot the player takes is the one that tips it — which is the whole lesson, and it is
-  // not a lesson you can teach by asking somebody to land eight.
+  // ── 5. PARK ─────────────────────────────────────────────────────────────────
+  // PARK is "at least partially in the LOADING ZONE", its OWN one (Table 10-2, Fig 10-7): 5 at
+  // the end of AUTO and 5 again at the end of the MATCH.
   {
-    id: 'tip',
-    title: 'Tip the hive',
-    hint: (c) =>
-      say`One more pollen tips it. ${holdControl(c, 'fire', 'fire', true)}.`,
-    stage: (w, id) => {
+    id: 'park',
+    title: 'Park in your loading zone',
+    continues: true,
+    hint: () => ['Drive any part of your robot onto the marked zone.'],
+    why: 'Parked when the match ends scores 5.',
+    stage: (w, id) => place(w, id, 28, -35, 0),
+    target: (w, id) => {
       const r = me(w, id);
-      if (r) loadCell(w, r.alliance, 2);
-      place(w, id, BB_HIVE_X + 4, BB_HIVE_CELL_DY + 26, Math.PI / 2);
+      return r ? zone(BB_LZ[r.alliance], 'Loading zone') : null;
     },
     done: (w, id) => {
       const r = me(w, id);
-      return !!r && (w.biobuzz?.hives[r.alliance].tips ?? 0) > 0;
+      return !!r && bbParkedNow(r);
     },
-    nudgeS: 60,
+    settleS: 0.4,
   },
 
-  // ── 5a. PLACE A NECTAR (Box Tube builds) ────────────────────────────────────
+  // ── 6a. PLACE A NECTAR (Box Tube builds) ────────────────────────────────────
   // `placeInFlower` refuses at its first line without a Box Tube, so this step is only OFFERED
-  // to a build that has one — see `TutorialStep.applies`. The variant below teaches the same
-  // FLOWER to everybody else.
+  // to a build that has one. Its own world: the robot is handed a NECTAR, which is staging.
   {
     id: 'nectar',
     title: 'Place a nectar in a flower',
+    touchCue: 'nectar',
     applies: canPlaceNectar,
-    hint: (c) =>
-      say`Drive up to the flower and press ${control(c, 'bbPlaceNectar', 'bbPlaceNectar')}.`,
+    hint: (c) => say`Drive up to the flower and press ${control(c, 'bbPlaceNectar', 'bbPlaceNectar')}.`,
+    why: 'Your nectar at the bottom of a flower scores 5. Flowers open in the last minute.',
     stage: (w, id) => {
       const r = me(w, id);
       if (!r) return;
-      stageAtFlower(w, id, bbPlacePointLocal(r.spec) ?? { x: bbFootprint(r.spec).front, y: 0 }, 8);
+      stageAtFlower(w, id, bbPlacePointLocal(r.spec) ?? { x: bbFootprint(r.spec).front, y: 0 }, 14);
       giveNectar(w, r);
       bbIndexElements(w);
+    },
+    target: (w, id) => {
+      const r = me(w, id);
+      if (!r) return null;
+      const p = own(r, FLOWER.x, FLOWER.y);
+      return { kind: 'spot', x: p.x, y: p.y, r: 7, label: 'Flower' };
     },
     done: (w, id) => {
       const r = me(w, id);
@@ -382,59 +565,39 @@ const steps: TutorialStep[] = [
     },
   },
 
-  // ── 5b. TAKE A POLLEN OUT OF A FLOWER (every other build) ───────────────────
-  // G418.B: a ROBOT may only remove POLLEN from the BOTTOM of a FLOWER, which is what the
-  // retrieval opening at the foot is. It needs nothing but an intake on the edge facing the
-  // FLOWER, so it is the step a build with no Box Tube gets instead.
+  // ── 6b. TAKE A POLLEN OUT OF A FLOWER (side-roller builds without a Box Tube) ─
+  // G418.B: a ROBOT may only remove POLLEN from the BOTTOM of a FLOWER, through the retrieval
+  // opening at the foot.
   {
     id: 'retrieve',
     title: 'Take a pollen from a flower',
-    applies: (spec: RobotSpec) => !canPlaceNectar(spec),
-    // the lesson lends a sweeper-only build SIDE ROLLERS (see `stage`), and says so: the robot on
-    // screen grows a pair for this step, and the driver should know why their own build cannot.
-    // ≤ 25 WORDS, like every hint (design review 12-05): this one was 55, and on a phone the
-    // bottom-anchored card grew up across the joysticks. The smoke lane holds the cap.
-    hint: (c) =>
-      say`This lesson lends you side rollers. Line one end of the intake up on the flower’s opening and drive in ${withHeld(c, 'intake', 'intake')}.`,
+    touchCue: 'intake',
+    applies: canRetrieve,
+    hint: (c) => intakeHint(c, 'Drive a side roller onto the opening at the flower’s foot'),
+    why: 'Robots take pollen from the bottom of a flower, never the top.',
     stage: (w, id) => {
       const r = me(w, id);
       if (!r) return;
-      // ⚠️ A SWEEPER CANNOT REACH THE OPENING (owner, 2026-09-20: "intaking from the flower
-      // should now only be done if it is physically possible" — `bbFlowerReachOf`). This step
-      // teaches the MECHANIC, which a `sweeper`-only build (the default new-player loadout)
-      // no longer has the hardware for, so it is LENT a `siderollers` one for the lesson —
-      // the same shape of adjustment `freeHopper` below makes to hopper room, and just as
-      // scoped: it mutates this practice world's live `RobotState.spec`, never the player's
-      // own saved build.
-      if (bbIntakeKindOf(r.spec) === 'sweeper') {
-        r.spec = { ...r.spec, bbMech: { ...r.spec.bbMech!, intake: { kind: 'siderollers' } } };
-      }
-      stageAtFlower(w, id, mouthPoint(r.spec), 8);
+      stageAtFlower(w, id, mouthPoint(r.spec), 8, mouthNormal(r.spec));
       freeHopper(w, r, 1);
     },
-    done: (w) => flowerCount(w) < BB_FLOWER_POLLEN,
-  },
-
-  // ── 6. PARK ─────────────────────────────────────────────────────────────────
-  // PARK is "at least partially in the LOADING ZONE", its OWN one (Table 10-2, Fig 10-7), and
-  // it is worth 5 at the end of AUTO and 5 again at the end of the MATCH. Staged well clear of
-  // the zone so the step is a drive rather than a fact.
-  {
-    id: 'park',
-    title: 'Park in your loading zone',
-    hint: (c) =>
-      // the PARK key has no on-screen button, so the clause that names it is dropped on touch
-      // rather than naming a key a phone does not have.
-      say`${driveHint(c)}. Get any part of the robot over the tape.${c.touch ? '' : say` ${control(c, 'park', 'park')} caps your speed near the tape.`}`,
-    stage: (w, id) => place(w, id, 0, -40, Math.PI),
-    done: (w, id) => {
+    target: (w, id) => {
       const r = me(w, id);
-      return !!r && bbParkedNow(r);
+      if (!r) return null;
+      const p = own(r, FLOWER.x, FLOWER.y);
+      return { kind: 'spot', x: p.x, y: p.y, r: 7, label: 'Flower' };
     },
+    done: (w) => flowerCount(w) < BB_FLOWER_POLLEN,
   },
 ];
 
 export const BIOBUZZ_TUTORIAL: TutorialSpec = {
   game: 'biobuzz',
   steps,
+  recap: [
+    'Pollen in your hive: 2 each',
+    'Tip the hive: 20',
+    'Parked at the end: 5',
+    'Your nectar at the bottom of a flower: 5',
+  ],
 };
