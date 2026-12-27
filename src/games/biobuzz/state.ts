@@ -285,9 +285,19 @@ export interface BiobuzzState {
    * when the instance began (`at`), the last tick the robot controlled the element (`last`), and
    * `forced` while it is excused as an opponent's shove (G204). An entry outlives its control by
    * `BB_MOMENTARY_S` so a drop and re-take is one instance and a herd into a GARDEN is still seen.
-   * ABSENT until a robot first controls an opponent's NECTAR.
+   * `scored` marks a push of one that was scoring for the pusher already (`bbPlow`). ABSENT until a
+   * robot first controls an opponent's NECTAR.
    */
-  g408i?: Record<string, { at: number; last: number; forced?: true }>;
+  g408i?: Record<string, { at: number; last: number; forced?: true; scored?: true }>;
+  /**
+   * PUSHES OF A LOOSE OPPONENT NECTAR, keyed `<robot id>:<element id>` (`bbPlow`, `penalties.ts`,
+   * `SIM_PATCH` 23): when the herd test called this push (`at`), its last tick (`last`), the last tick the two
+   * touched (`touch`), the drained sum of seconds pushed (`t`), whether the NECTAR already scored for
+   * the pusher when touched (`scored`), and whether an opponent shoved the robot into it as the
+   * push began (`forced`, G204) or part way through, until the robot drives at it again (`rammed`).
+   * ABSENT until a robot touches one.
+   */
+  g408p?: Record<string, { at: number; last: number; touch: number; t: number; scored?: true; forced?: true; rammed?: true }>;
   /**
    * SECONDS an element has ridden ON or UNDER a robot's frame, keyed `<robot id>:<element id>`
    * (`bbAboard`, 3D only, `SIM_PATCH` 13). Absent until one does.

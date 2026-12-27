@@ -3541,6 +3541,35 @@ NECTAR at a POLLEN-only mouth count as four. `ControlGeometry.takes` (shared, op
 DECODE and Chain Reaction) narrows the carve-out to what the intake will take; BIOBUZZ sets it from
 `SIM_PATCH` 13.
 
+⚠️ **A BRIEF PUSH OF THE OPPONENT'S NECTAR IS BULLDOZING, NOT CONTROL** (owner ruling 2026-12-27,
+`SIM_PATCH` 23, `bbPlow`): "pushing nectar briefly without excessive velocity is not considered control
+and is just considered bulldozing/plowing. this is not a penalty." The herd test was built to count a
+pile for G407, and calls a push after 0.45 s. Measured on patch 22, one NECTAR in front of the default robot:
+
+| | patch 22 | now |
+|---|---|---|
+| full stick straight through it, 0.9 s | WARNING | nothing |
+| pushed 1 s, then driven away from | WARNING, and 3 s after it the YELLOW with nothing touching it | nothing |
+| bumped along inside your own GARDEN, where it was already | WARNING and YELLOW | nothing |
+
+A loose one is CONTROL when the push lasts `BB_PLOW_S` (3 s, the manual's MOMENTARY), when separate pushes
+of the same NECTAR add up to that (the sum drains at a tenth of real time, so tapping is no way round), when
+the robot shoves it past `BB_PLOW_SPEED` (140 in/s at the contact), or when the push takes it into the
+pusher's own GARDEN or HIVE. A long push is a WARNING and, being past MOMENTARY, the YELLOW at once.
+Held, and riding on the frame, are CONTROL from the first tick, as before.
+
+- **140 is past normal driving on purpose**: the default robot shoves at up to 86 in/s and the fastest
+  build at 123, so only a sandbox robot or one being rammed reaches it. Crossing the field takes about 2 s,
+  so a full-length shove that scores for nobody draws nothing. Both numbers are the owner's to move.
+- **Pinning one on a wall is still pushing it** while the robot drives at it. The herd test has to have
+  called the push for long enough first: after a shove of about half a second its hold drains against the
+  wall, and the pin draws nothing.
+- **Forced** (G204) is read as a push begins, for all of it. A robot rammed along later is excused only until
+  it drives at the NECTAR again, or one touch from an opponent would excuse a delivery to its own GARDEN.
+- **It only ever excuses.** `bbPlow` reads the herd test's own ids, so a push that was free is still free.
+- **G407 has the same two faults and was left alone**: it calls a pile after 0.45 s, and its hold outlives the
+  contact. The bots' `controlGuard` still slows for a NECTAR it could now drive through.
+
 **G407's MAJOR stays per instance.** TU07's Table 10-6 expands the G407 row ("VERBAL WARNING. MAJOR
 FOUL and YELLOW CARD per MATCH, if STRATEGIC") without capping the MAJOR; the cap ("Only 1 MAJOR FOUL
 ... in a single MATCH") belongs to a different row, "MAJOR FOUL per MATCH". With §10.6's "Unless

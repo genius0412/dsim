@@ -59,6 +59,13 @@ function fnv(s: string): number {
  * assists on, the fire button on a cadence. Never re-record one to make a fixed-shooter change pass.
  */
 const PINS: Record<'2d' | '3d', string> = {
+  '2d': 'fired=15 3609320608:2578670699 740789708:1724174668 3978447150:259139327',
+  '3d': 'fired=14 3793651823:2177791772 426371831:766113239',
+};
+/** both re-recorded 2026-12-27 for `SIM_PATCH` 23 (a brief push of an opponent's NECTAR is bulldozing): the
+ *  worldHash halves, the physics, are unchanged and only the penalty state in the whole-world JSON moved.
+ *  These are the pins they had; a world stepped under patch 22 must reproduce them. */
+const PINS_PATCH22: Record<'2d' | '3d', string> = {
   '2d': 'fired=15 3609320608:1054130255 740789708:2963145991 3978447150:2116447093',
   '3d': 'fired=14 3793651823:2177791772 426371831:2978112452',
 };
@@ -149,7 +156,7 @@ function pinRun(physics: '2d' | '3d', ticks: number, patch?: number): string {
   );
   if (patch !== undefined) {
     stampReplayRules(w, [], patch);
-    intakeStaysDown(w, { 3: { x: -46.17400000000001, y: 58.77400000007168 } });
+    if (patch < 20) intakeStaysDown(w, { 3: { x: -46.17400000000001, y: 58.77400000007168 } });
   }
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
@@ -268,6 +275,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('2d', 900);
     check('fixed: the turret / double turret / dumper builds step byte-identically, 2D (worldHash + whole-world JSON, 900 ticks)', got === PINS['2d'], got);
+    const old22 = pinRun('2d', 900, 22);
+    check('fixed: …and under SIM_PATCH 22 (any push of 0.45 s was CONTROL) the 2D run lands on the pin it had before patch 23', old22 === PINS_PATCH22['2d'], old22);
     const old17 = pinRun('2d', 900, 17);
     check('fixed: …and under SIM_PATCH 17 (a grip that reached past the roller) the 2D run lands on the pin it had before patch 18', old17 === PINS_PATCH17['2d'], old17);
     const old16 = pinRun('2d', 900, 16);
@@ -280,6 +289,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('3d', 600);
     check('fixed: …and in 3D (600 ticks)', got === PINS['3d'], got);
+    const old22 = pinRun('3d', 600, 22);
+    check('fixed: …and under SIM_PATCH 22 the 3D run lands on the pin it had before patch 23', old22 === PINS_PATCH22['3d'], old22);
     const old19 = pinRun('3d', 600, 19);
     check('fixed: …and with every intake held down the 3D run lands on the pin it had before patch 20', old19 === PIN_PATCH19_3D, old19);
     const old17 = pinRun('3d', 600, 17);

@@ -6,9 +6,12 @@ import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { BB_NECTAR_R, BB_POLLEN_R } from '../../src/games/biobuzz/config';
 import { type BbIntakeSpec } from '../../src/games/biobuzz/mechs';
 import { bbMouths } from '../../src/games/biobuzz/robot';
-import { BB_CONTROL_REARM_S, BB_MOMENTARY_S, updateBiobuzzPenalties } from '../../src/games/biobuzz/penalties';
+import { BB_CONTROL_REARM_S, BB_MOMENTARY_S, BB_PLOW_S, BB_PLOW_SPEED, updateBiobuzzPenalties } from '../../src/games/biobuzz/penalties';
 import { footprintExtents } from '../../src/sim/field';
 import { type Check, cmd, setup } from './harness';
+
+/** the patch that made a brief push of an opponent's NECTAR bulldozing (`bbPlow`) */
+const BB_PLOW_PATCH = 23;
 
 /**
  * G407 AND G408 AS MANUAL TU07 AND THE Q&A HAVE THEM (`SIM_PATCH` 13, 2026-11-01).
@@ -268,11 +271,11 @@ export function controlChecks(check: Check): void {
      * whether blue drove onto the element: fleeing forward onto it is blue's own act, sitting
      * still while red shoves it there is not.
      */
-    const chased = (blueDrive: number, spec: Partial<RobotSpec>, s: number): { w: World; b: Artifact; held: boolean } => {
+    const chased = (blueDrive: number, spec: Partial<RobotSpec>, s: number, patch?: number): { w: World; b: Artifact; held: boolean } => {
       const w = field('2d', [
         { id: 0, alliance: 'blue', spec },
         { id: 1, alliance: 'red' },
-      ]);
+      ], patch);
       pose(w, 0, -20, 40, 0);
       const eb = footprintExtents(w.robots[0].spec);
       const er = footprintExtents(w.robots[1].spec);
@@ -299,9 +302,9 @@ export function controlChecks(check: Check): void {
     );
     // a POLLEN-only intake cannot take it, so it HERDS it: driving it up the field with a defender
     // on its tail is still herding
-    const herd = chased(1, mech('turret', { kind: 'sweeper', feed: 'pollen' }), 1.6);
+    const herd = chased(1, mech('turret', { kind: 'sweeper', feed: 'pollen' }), 1.6, BB_PLOW_PATCH - 1);
     check(
-      'G408 G204: HERDING the opponent’s NECTAR while chased is not forced — the instance warns',
+      'G408 G204 replay: HERDING the opponent’s NECTAR while chased is not forced — the instance warns',
       !herd.held && herd.b.pos.x > -20 + 30 && g408n(herd.w) === 1,
       `held=${herd.held} x=${herd.b.pos.x.toFixed(1)} g408=${g408n(herd.w)} ${lines(herd.w, 'G408').join(' | ')}`,
     );
@@ -324,12 +327,229 @@ export function controlChecks(check: Check): void {
       drive(w, { 0: cmd({ intake: true, driveY: 1 }) }, 1.4);
       return w;
     };
-    const one = push(undefined, ['red']);
-    check('G408: a POLLEN-only intake with its rollers RUNNING that herds the opponent’s NECTAR warns', g408n(one) === 1 && warns(one, 'G408') === 1, lines(one, 'G408').join(' | '));
+    const one = push(BB_PLOW_PATCH - 1, ['red']);
+    check('G408 replay: a POLLEN-only intake with its rollers RUNNING that herds the opponent’s NECTAR warns', g408n(one) === 1 && warns(one, 'G408') === 1, lines(one, 'G408').join(' | '));
     const five = push(undefined, ['blue', 'blue', 'blue', 'blue', 'blue']);
     check('G407: five NECTAR herded into a POLLEN-only intake’s running rollers are five CONTROLLED, not four', warns(five, 'G407') >= 1, lines(five, 'G407').join(' | '));
     const old = push(12, ['blue', 'blue', 'blue', 'blue', 'blue']);
     check('G407 replay: a world stamped SIM_PATCH 12 keeps the old carve-out (one excused at the mouth, no warning)', warns(old, 'G407') === 0, lines(old, 'G407').join(' | '));
+  }
+
+  // ═══ G408 — A BRIEF PUSH IS BULLDOZING (owner ruling 2026-12-27, `BB_PLOW_PATCH`) ══════════════
+  /**
+   * Every scene that must draw nothing also has to have been COUNTED by the herd test (`hold`), or it
+   * would pass for a robot that missed. The replay half is the same scene one patch earlier, and it
+   * bills: that is what the ruling changed.
+   */
+  for (const physics of ['2d', '3d'] as const) {
+    const scene = (spec: Partial<RobotSpec>, patch?: number, gap = 2, x = -58): { w: World; b: Artifact } => {
+      const w = field(physics, [{ id: 0, alliance: 'blue', spec }], patch);
+      pose(w, 0, x, 40, 0);
+      return { w, b: put(w, physics, 'red', x + footprintExtents(w.robots[0].spec).front + BB_NECTAR_R + gap, 40) };
+    };
+    /** drive and report the longest hold the herd test reached on element `id` */
+    const hold = (w: World, id: number, c: RobotCommand, s: number): number => {
+      let m = 0;
+      for (let i = 0; i < Math.round(s / SIM_DT); i++) {
+        drive(w, { 0: c }, SIM_DT);
+        m = Math.max(m, w.penalties.ballHold[`0:${id}`] ?? 0);
+      }
+      return m;
+    };
+    const quiet = (w: World): boolean => warns(w, 'G408') === 0 && cards(w, 'G408') === 0;
+    const said = (w: World): string => lines(w, 'G408').join(' | ') || 'nothing';
+
+    for (const [name, spec] of [
+      ['mecanum', {}],
+      ['swerve', { drivetrain: 'swerve' }],
+      ['geared slow', { driveRpm: 312 }],
+      ['the fastest build', { drivetrain: 'tank', driveRpm: 600, massLb: 20 }],
+    ] as [string, Partial<RobotSpec>][]) {
+      const run = (patch?: number): { w: World; far: number; m: number } => {
+        const { w, b } = scene(spec, patch);
+        const x0 = b.pos.x;
+        const m = hold(w, b.id, cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 }), 1.6);
+        return { w, far: b.pos.x - x0, m };
+      };
+      const now = run();
+      check(`G408 bulldozing (${physics}, ${name}): FULL SPEED straight through a NECTAR draws nothing`, now.m > 0.45 && now.far > 40 && quiet(now.w), `hold=${now.m.toFixed(2)} moved=${now.far.toFixed(0)} ${said(now.w)}`);
+      if (name === 'mecanum') {
+        const old = run(BB_PLOW_PATCH - 1);
+        check(`G408 replay (${physics}): ...and a world stamped one patch earlier still warns for it`, warns(old.w, 'G408') === 1, said(old.w));
+      }
+    }
+    {
+      // pushed for 1 s, then left alone: the instance used to outlive the contact and draw the card
+      const run = (patch?: number): { w: World; m: number } => {
+        const { w, b } = scene({}, patch);
+        const m = hold(w, b.id, cmd({ driveY: 0.7 }), 1.1);
+        drive(w, { 0: cmd({ driveY: -0.7 }) }, 0.6);
+        drive(w, { 0: cmd({}) }, 5);
+        return { w, m };
+      };
+      const now = run();
+      const old = run(BB_PLOW_PATCH - 1);
+      check(`G408 bulldozing (${physics}): pushed for a second and driven away from draws nothing, then or later`, now.m > 0.45 && quiet(now.w), `hold=${now.m.toFixed(2)} ${said(now.w)}`);
+      check(`G408 replay (${physics}): ...where it used to draw the YELLOW CARD with nothing touching the NECTAR`, cards(old.w, 'G408') === 1, said(old.w));
+      check(`G408 bulldozing (${physics}): ...and its clock is gone from the world once it has drained`, (drive(now.w, { 0: cmd({}) }, 12), now.w.biobuzz?.g408p === undefined), JSON.stringify(now.w.biobuzz?.g408p));
+    }
+    {
+      // the same slow push, either side of the line
+      const { w, b } = scene({});
+      const m = hold(w, b.id, cmd({ driveY: 0.32 }), BB_PLOW_S - 0.3);
+      check(`G408 bulldozing (${physics}): a push just under BB_PLOW_S draws nothing`, m > 0.45 && quiet(w), `hold=${m.toFixed(2)} ${said(w)}`);
+      drive(w, { 0: cmd({ driveY: 0.32 }) }, 1.5);
+      check(`G408 (${physics}): a LONG push warns once and is past MOMENTARY, so it draws the YELLOW CARD`, warns(w, 'G408') === 1 && cards(w, 'G408') === 1 && lines(w, 'past MOMENTARY').length === 1, said(w));
+    }
+    {
+      // TAPPING IT ALONG: each push is brief and each break is longer than the re-arm window
+      const { w, b } = scene({});
+      const front = footprintExtents(w.robots[0].spec).front;
+      let taps = 0;
+      while (taps < 8 && warns(w, 'G408') === 0) {
+        pose(w, 0, -58, 40, 0);
+        b.pos = { x: -58 + front + BB_NECTAR_R + 0.5, y: 40 };
+        b.vel = { x: 0, y: 0 };
+        drive(w, { 0: cmd({ driveY: 0.7 }) }, 1);
+        pose(w, 0, -58, -40, 0);
+        drive(w, { 0: cmd({}) }, BB_CONTROL_REARM_S + 0.5);
+        taps++;
+      }
+      check(`G408 (${physics}): repeated 1 s taps on one NECTAR add up to a WARNING, and not to a card`, taps >= 3 && taps <= 6 && warns(w, 'G408') === 1 && cards(w, 'G408') === 0, `taps=${taps} ${said(w)}`);
+    }
+    {
+      // EXCESSIVE VELOCITY: a push under a second old, on the tick the robot is going this fast. Placed,
+      // because no standard robot can drive at the limit
+      const at = (speed: number): { w: World; before: boolean } => {
+        const { w, b } = scene({}, undefined, 0.5);
+        hold(w, b.id, cmd({ driveY: 0.7 }), 0.95);
+        const before = quiet(w);
+        w.robots[0].vel = { x: speed, y: 0 };
+        b.vel = { x: speed, y: 0 };
+        updateBiobuzzPenalties(w, SIM_DT, new Map());
+        return { w, before };
+      };
+      const under = at(BB_PLOW_SPEED - 5);
+      const over = at(BB_PLOW_SPEED + 5);
+      check(`G408 (${physics}): a brief push past BB_PLOW_SPEED is a WARNING, and one under it is nothing`, under.before && quiet(under.w) && over.before && warns(over.w, 'G408') === 1 && cards(over.w, 'G408') === 0, `under: ${said(under.w)} · over: ${said(over.w)}`);
+    }
+    {
+      // one that was in the GARDEN already has gained the pusher nothing by being bumped along it
+      const run = (patch?: number): { w: World; m: number } => {
+        const w = field(physics, [{ id: 0, alliance: 'blue' }], patch);
+        const e = footprintExtents(w.robots[0].spec);
+        pose(w, 0, 36, 70.4 - e.half, 0);
+        const b = put(w, physics, 'red', 48, 68.7);
+        return { w, m: hold(w, b.id, cmd({ driveY: 0.4 }), 1.7) };
+      };
+      const now = run();
+      const old = run(BB_PLOW_PATCH - 1);
+      check(`G408 bulldozing (${physics}): briefly pushing a NECTAR that was in your GARDEN already draws nothing`, now.m > 0.45 && quiet(now.w), `hold=${now.m.toFixed(2)} ${said(now.w)}`);
+      check(`G408 replay (${physics}): ...where it used to warn, as if just put there`, warns(old.w, 'G408') === 1, `hold=${old.m.toFixed(2)} ${said(old.w)}`);
+    }
+    {
+      // PINNED: a brief push that ends at the wall, and the robot goes on driving at it
+      const { w, b } = scene({}, undefined, 0.5, -20);
+      for (let i = 0; i < 170 && b.pos.x < 68; i++) drive(w, { 0: cmd({ driveY: 0.4 }) }, SIM_DT);
+      const before = quiet(w);
+      drive(w, { 0: cmd({ driveY: 0.4 }) }, 2.5);
+      check(`G408 (${physics}): a NECTAR PINNED on the wall by a robot that keeps driving at it warns`, before && b.pos.x > 66 && warns(w, 'G408') === 1, `x=${b.pos.x.toFixed(0)} before=${before} ${said(w)}`);
+    }
+    {
+      // through another element: a NECTAR pushed by the POLLEN the robot is pushing
+      const w = field(physics, [{ id: 0, alliance: 'blue' }]);
+      pose(w, 0, -58, 40, 0);
+      const x = -58 + footprintExtents(w.robots[0].spec).front;
+      put(w, physics, 'yellow', x + BB_POLLEN_R + 0.2, 40);
+      put(w, physics, 'red', x + 2 * BB_POLLEN_R + BB_NECTAR_R + 0.3, 40);
+      drive(w, { 0: cmd({ driveY: 0.32 }) }, BB_PLOW_S - 0.5);
+      const before = quiet(w);
+      drive(w, { 0: cmd({ driveY: 0.32 }) }, 1.8);
+      check(`G408 (${physics}): pushed THROUGH a POLLEN it is brief, then a long push, the same`, before && warns(w, 'G408') === 1, `before=${before} ${said(w)}`);
+    }
+  }
+  {
+    /**
+     * G204 ON A PUSH: a red robot behind blue, and a red NECTAR ahead of blue on the way to blue's GARDEN.
+     * Rammed along without driving, blue draws nothing, whether the NECTAR gets there under it or rolls in
+     * after they part. Driving there itself, it draws the card.
+     */
+    const ram = (own: number, late: boolean, letGo = -1): { w: World; m: number; y: number } => {
+      const w = field('2d', [
+        { id: 0, alliance: 'blue' },
+        { id: 1, alliance: 'red' },
+      ]);
+      const eb = footprintExtents(w.robots[0].spec);
+      const er = footprintExtents(w.robots[1].spec);
+      const y0 = -30;
+      pose(w, 0, 52, y0, 90);
+      pose(w, 1, 52, y0 - eb.rear - er.front - 0.3, 90);
+      const b = put(w, '2d', 'red', 52, y0 + eb.front + BB_NECTAR_R + 0.5);
+      let m = 0;
+      for (let i = 0; i < (late ? 90 : 300); i++) {
+        drive(w, { 0: cmd({ driveY: i === letGo ? 0 : own }), 1: cmd({ driveY: 1 }) }, SIM_DT);
+        m = Math.max(m, w.penalties.ballHold[`0:${b.id}`] ?? 0);
+      }
+      if (late) {
+        pose(w, 0, -40, -40, 90);
+        pose(w, 1, -40, 40, 90);
+        drive(w, { 0: cmd({}), 1: cmd({}) }, 2.6);
+        b.pos = { x: 58, y: 68.9 };
+        drive(w, { 0: cmd({}), 1: cmd({}) }, 1.5);
+      }
+      return { w, m, y: b.pos.y };
+    };
+    const g408 = (w: World): string => lines(w, 'G408').join(' | ') || 'nothing';
+    for (const late of [false, true]) {
+      const got = ram(0, late);
+      check(
+        `G408 G204: RAMMED along into the opponent’s NECTAR, which ${late ? 'rolls into' : 'is pushed into'} your GARDEN, nothing bills`,
+        got.m > 0.45 && got.y > 66 && warns(got.w, 'G408') === 0 && cards(got.w, 'G408') === 0,
+        `hold=${got.m.toFixed(2)} y=${got.y.toFixed(1)} blue=${got.w.robots[0].pos.y.toFixed(0)} ${g408(got.w)}`,
+      );
+    }
+    const blip = ram(1, false, 60);
+    check('G408 G204: ...and letting go of the stick for one tick on the way does not excuse it', blip.y > 66 && cards(blip.w, 'G408') === 1, `y=${blip.y.toFixed(1)} ${g408(blip.w)}`);
+    const drove = ram(1, false);
+    check('G408 G204: ...and driving it there with the same robot behind you draws the YELLOW CARD', drove.y > 66 && cards(drove.w, 'G408') === 1, `y=${drove.y.toFixed(1)} ${g408(drove.w)}`);
+  }
+  {
+    // CARRIED into your GARDEN and dropped: the first push of it starts in there, and that excuses nothing
+    const w = field('2d', [{ id: 0, alliance: 'blue', spec: MIXED }]);
+    const r = w.robots[0];
+    const e = footprintExtents(r.spec);
+    pose(w, 0, 58, 20, 90);
+    const m = bbMouths(r.spec)[0];
+    const b = put(w, '2d', 'red', 58, 20 + (m.x0 + m.x1) / 2 + 0.4);
+    drive(w, { 0: cmd({ intake: true }) }, 0.4);
+    const took = b.state.kind === 'held';
+    pose(w, 0, 58, 70.4 - e.front - 2 * BB_NECTAR_R, 90);
+    drive(w, { 0: cmd({ bbReverse: true, driveY: 0.3 }) }, 1.2);
+    check(
+      'G408 STRATEGIC: the opponent’s NECTAR CARRIED into your own GARDEN and dropped there still draws the YELLOW CARD',
+      took && b.state.kind === 'ground' && cards(w, 'G408') === 1 && lines(w, 'to score').length === 1,
+      `took=${took} ${b.state.kind} y=${b.pos.y.toFixed(1)} ${lines(w, 'G408').join(' | ')}`,
+    );
+  }
+  {
+    // on the frame is carrying, not pushing: it counts at once, as before
+    const w = field('3d', [{ id: 0, alliance: 'blue' }]);
+    pose(w, 0, -40, 40, 0);
+    const b = put(w, '3d', 'red', -40, 40);
+    b.state = { kind: 'flight', target: 'red' };
+    b.z = 30;
+    drive(w, { 0: cmd({}) }, 2);
+    check('G408 (3d): the opponent’s NECTAR riding ON the robot warns without being pushed', b.z > 5 && warns(w, 'G408') === 1, `z=${b.z.toFixed(1)} ${lines(w, 'G408').join(' | ')}`);
+  }
+  {
+    // a POLLEN-only intake cannot take it, so with its rollers on it is still a push, and a long one counts
+    const w = field('2d', [{ id: 0, alliance: 'blue', spec: mech('turret', { kind: 'sweeper', feed: 'pollen' }) }]);
+    pose(w, 0, -58, 40, 0);
+    put(w, '2d', 'red', -58 + footprintExtents(w.robots[0].spec).front + BB_NECTAR_R + 0.5, 40);
+    drive(w, { 0: cmd({ intake: true, driveY: 0.4 }) }, BB_PLOW_S - 0.3);
+    const before = warns(w, 'G408') === 0;
+    drive(w, { 0: cmd({ intake: true, driveY: 0.4 }) }, 1);
+    check('G408: a POLLEN-only intake with its rollers RUNNING may bulldoze a NECTAR and may not herd one', before && warns(w, 'G408') === 1, `before=${before} ${lines(w, 'G408').join(' | ')}`);
   }
 
   // ═══ G407 — the YELLOW CARD, and the third MOMENTARY five ═════════════════════════════════════

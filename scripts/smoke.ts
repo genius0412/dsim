@@ -38373,6 +38373,12 @@ function impPlayCheck(g: GameId): void {
 const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
+  biobuzz: 'held=2038 85019491:2674210497 1144905810:2568690425 340157110:2254803820',
+  bb3d: 'held=970 1542181074:210776026 44458035:2173144223',
+};
+// `biobuzz` and `bb3d` re-pinned 2026-12-27 for `SIM_PATCH` 23 (a brief push of an opponent's NECTAR is bulldozing):
+// the worldHash halves, the physics, are unchanged. The patch-22 runs must still be the old pins.
+const L2_MECH_PINS_PATCH22 = {
   biobuzz: 'held=2038 85019491:3381171066 1144905810:2852808618 340157110:3962862732',
   bb3d: 'held=970 1542181074:210776026 44458035:1097668498',
 };
@@ -38485,7 +38491,7 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
     g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
   );
   if (patch !== undefined) stampReplayRules(w, [], patch);
-  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
+  if (patch !== undefined && patch < 20 && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -38510,6 +38516,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
 {
   const got = l2MechRun('biobuzz', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 2D (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.biobuzz, got);
+  const old22 = l2MechRun('biobuzz', 900, 22);
+  check('imported mechanisms: ...and under SIM_PATCH 22 (any push of 0.45 s was CONTROL) the biobuzz 2D run lands on the pin it had before patch 23', old22 === L2_MECH_PINS_PATCH22.biobuzz, old22);
   const old17 = l2MechRun('biobuzz', 900, 17);
   check('imported mechanisms: ...and under SIM_PATCH 17 (a grip that reached past the roller) the 2D run lands on the pin it had before patch 18', old17 === L2_MECH_PINS_PATCH17.biobuzz, old17);
   const old16 = l2MechRun('biobuzz', 900, 16);
@@ -38527,6 +38535,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old22 = l2MechRun('bb3d', 600, 22);
+  check('imported mechanisms: ...and under SIM_PATCH 22 (any push of 0.45 s was CONTROL) the biobuzz 3D run lands on the pin it had before patch 23', old22 === L2_MECH_PINS_PATCH22.bb3d, old22);
   const old19 = l2MechRun('bb3d', 600, 19);
   check('imported mechanisms: ...and with every intake held down the 3D scene steps to the pin it had before patch 20', old19 === L2_MECH_PIN_PATCH19_BB3D, old19);
   const old17 = l2MechRun('bb3d', 600, 17);

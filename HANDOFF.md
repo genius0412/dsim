@@ -1,3 +1,14 @@
+# HANDOFF: 2026-12-27 (BIOBUZZ G408: a brief push of the opponent's NECTAR is not CONTROL)
+
+**State: on `fix/biobuzz-nectar-plow`, PR into `alpha`. SERVER CHANGE, needs a deploy. `SIM_PATCH` 23.** Rules and
+measurements in `docs/area/biobuzz.md`, "A BRIEF PUSH OF THE OPPONENT'S NECTAR IS BULLDOZING".
+
+- **Owner's ruling:** pushing NECTAR briefly without excessive velocity is bulldozing, not a penalty.
+- **Two numbers to change** in `src/games/biobuzz/penalties.ts`: `BB_PLOW_S` (3 s) and `BB_PLOW_SPEED` (140 in/s).
+- **Fixed with it:** a NECTAR pushed for 1 s and left alone drew a YELLOW 3 s later, with nothing touching it.
+- **Older replays are unchanged:** stamped 22, the pinned runs land on the pins they had.
+- **Not done:** G407 has the same faults and is unchanged; the bots still slow down for the opponent's NECTAR.
+
 # HANDOFF: 2026-12-27 (BIOBUZZ shooters redrawn; double turrets fit; folded starts; `SIM_PATCH` 22)
 
 **State: `SIM_PATCH` 22 is a SERVER change (server first, then the site).** Rules in `docs/area/biobuzz.md` (THE SHOOTER HEADS, and search `SIM_PATCH` 22).
