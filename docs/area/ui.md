@@ -1621,7 +1621,8 @@ on the tick its predicate went true, and a key still held from one step complete
   - A line for a step not every build gets is that step's own `recap`, or a robot that cannot place a
     nectar is told what one scores. `extras` names only what this robot and device have: a touch button
     only when it is on the pad (`BB_TOUCH`), no unbound control, no Flip on Field-centric. HUMAN and PASS say they
-    are for a teammate (blue balls "for teammates only", to a robot that takes pollen). DECODE's Auto fire line is the one with no keycap, and only for a player who has it on
+    are for a teammate, and every HUMAN line says a tip is what it takes ("gives teammates a blue ball each tip",
+    to a robot that takes pollen: "after a tip" is 284 px behind a pad's D-LEFT cap). DECODE's Auto fire line is the one with no keycap, and only for a player who has it on
     (`autoFireAfter`): their match has no SHOOT button on a phone.
   - Only `.ds-tut-lists` scrolls, never the buttons. On a sideways phone the card stands between the
     score stack and the hopper card, and the pad (z 12, above it) is hidden by OPACITY until it is

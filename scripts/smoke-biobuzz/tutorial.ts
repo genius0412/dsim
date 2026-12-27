@@ -7724,7 +7724,17 @@ export function tutorialChecks(check: Check): void {
     // THE FINISHED CARD, TO A PLAYER WITH NO TEAMMATE AND NO WORD FOR A BLUE BALL
     const list = (spec: RobotSpec): string[] => BIOBUZZ_TUTORIAL.extras!({ ...nose, ...touch, fieldCentric: false }, spec).map(hintText);
     const own = list(BB_DEFAULT_SPEC);
-    check('extras: HUMAN names the ball by colour and says only teammates can use it, and a pass is for a teammate', !bbCarriesNectar(BB_DEFAULT_SPEC) && own.includes('HUMAN adds a blue ball for teammates only.') && own.includes('PASS throws a ball past the hive to a teammate.'), own.join(' | '));
+    check('extras: HUMAN names the ball by colour and says only teammates can use it, and a pass is for a teammate', !bbCarriesNectar(BB_DEFAULT_SPEC) && own.includes('HUMAN gives teammates a blue ball each tip.') && own.includes('PASS throws a ball past the hive to a teammate.'), own.join(' | '));
+    // WHEN IT WORKS, ON EVERY HUMAN LINE: with no tip owed the button does nothing (`bbHumanPlayerTick`), and a line
+    // that left that out sent a player to a button that ignored the second press. Every build, colour and device.
+    const humans: string[] = [];
+    for (const build of [BB_DEFAULT_SPEC, ...BB_PRESETS, boxTubeSpec(), sideRollerSpec()])
+      for (const c of [kb, pad, touch])
+        for (const alliance of ['blue', 'red', undefined] as const)
+          for (const l of BIOBUZZ_TUTORIAL.extras!({ ...c, alliance, fieldCentric: false }, build).map(hintText))
+            if (/ball|nectar/.test(l) && /^\S+ (adds|gives)/.test(l)) humans.push(l);
+    const carriers = new Set([BB_DEFAULT_SPEC, ...BB_PRESETS, boxTubeSpec(), sideRollerSpec()].map((b) => bbCarriesNectar(b)));
+    check('extras: every HUMAN line says a tip is what it takes, for a robot that carries nectar and one that does not', humans.length > 0 && carriers.size === 2 && humans.every((l) => / (after a|each) tip\.$/.test(l)) && humans.some((l) => /teammates/.test(l)) && humans.some((l) => /\(nectar\)/.test(l)), [...new Set(humans.filter((l) => !/ (after a|each) tip\.$/.test(l)))].join(' | '));
     const picked = [{ bbPassPreset: 'centre' }, { bbPassTarget: { x: 10, y: 10 } }].map((p) => list({ ...BB_DEFAULT_SPEC, ...p } as RobotSpec).join(' | '));
     check('extras: a pass with a spot of the player’s own does not claim to go past the hive', picked.every((l) => l.includes('PASS throws a ball to the spot you picked.') && !l.includes('past the hive')), picked.join(' || '));
   }

@@ -1283,8 +1283,10 @@ function extras(c: TutorialHintCtx, spec: RobotSpec): readonly Hint[] {
     has('bbReverse') && line('bbReverse', 'spits balls back out.'),
     // on touch the park step has already said what PARK does
     !pad && line('park', `slows you down ${actionMode(c.bindings, 'park') === 'toggle' ? 'until you press it again' : 'while you hold it'}.`),
-    // last for a build that takes pollen only: the nectar it brings in is a teammate's to collect
-    !carries && line('bbNectar', `adds a ${c.alliance ? `${c.alliance} ball` : 'nectar'} for teammates only.`),
+    // last for a build that takes pollen only: the nectar it brings in is a teammate's to collect. It says WHEN
+    // as the carrier's line does: with no tip owed the button does nothing, and "for teammates only" alone left
+    // the second press unexplained. "each tip", because "after a tip" is 284 px behind a pad's D-LEFT cap
+    !carries && line('bbNectar', `gives teammates a ${c.alliance ? `${c.alliance} ball` : 'nectar'} each tip.`),
   ];
   return lines.filter((l): l is Hint => !!l).slice(0, 4);
 }
