@@ -19,6 +19,11 @@ import type { HudSnapshot } from '../game';
  * "min" as minutes), so the visible text is `aria-hidden` and `.ds-sr` says it in full. Not a
  * live region of its own — every foul is already announced as it happens by the event log's
  * polite region, which stays mounted whatever the toggle says; a second one would say it twice.
+ *
+ * THE WORD IS ITS OWN SPAN (`.foul-word`), and the chip says which width it is: `foul-both` with
+ * fouls of both kinds, `foul-wide` with ten or more of one. Only a small phone's DECODE row reads
+ * them (phone.css, "UNDER 740 WIDE"): beside a pace chip it has no room for `FOULS 2 MIN · 1 MAJ`
+ * and shows `2 MIN · 1 MAJ`. Everywhere else the chip is drawn as it always was.
  */
 export function FoulChip({ hud }: { hud: Pick<HudSnapshot, 'fouls' | 'alliance'> }) {
   const f = hud.fouls[hud.alliance];
@@ -26,9 +31,13 @@ export function FoulChip({ hud }: { hud: Pick<HudSnapshot, 'fouls' | 'alliance'>
   const parts = [f.minor > 0 ? `${f.minor} MIN` : '', f.major > 0 ? `${f.major} MAJ` : '']
     .filter(Boolean)
     .join(' · ');
+  const width = `${f.minor > 0 && f.major > 0 ? ' foul-both' : ''}${f.minor > 9 || f.major > 9 ? ' foul-wide' : ''}`;
   return (
-    <span className="warn">
-      <span aria-hidden="true">FOULS {parts}</span>
+    <span className={`warn${width}`}>
+      <span aria-hidden="true">
+        <span className="foul-word">FOULS </span>
+        {parts}
+      </span>
       <span className="ds-sr">
         Fouls committed: {f.minor} minor, {f.major} major.
       </span>

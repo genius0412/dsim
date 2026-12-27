@@ -1054,7 +1054,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   it still reads "doesn’t have access".
 - HUD mimics the FTC live scoring display: red|timer|blue bar at the BOTTOM.
 - **THE PACE LINE** (`src/ui/pace/`, 2026-10-07; owner asked for a "+/- of what PB would be at
-  the given time"): `+12 PB`, the FIRST CHIP in the row over the score bar (`.breakdown-row`,
+  the given time"): `+12 PB`, the FIRST CHIP in the row over the score bar (second, after RAMP, in a phone's DECODE row under 740
+  wide; `.breakdown-row`,
   beside NECTAR LOCKED / CLASSIFIED / PARTICLES), in SOLO PRACTICE and RECORD runs only.
   Setting `GameSettings.pace` (Off · Your best · World record · Replay) in Audio and Visual beside
   the other read-outs; the replay is picked with **Use as pace** in the replay viewer
@@ -1089,7 +1090,8 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   scoring look"; then "make it another chip like how NECTAR LOCKED is, in that row, of the same
   style"). Under the total it made a BIOBUZZ panel four lines, beside it it pushed the total off
   centre, and a tab on the panel's edge was a third shape in the HUD. The row now wraps as whole
-  chips at every size (it did only in the compact block): at 627px wide the extra chip made
+  chips at every size (it did only in the compact block; the one exception is a phone's DECODE row under 740
+  wide, one row where a chip with no room is not shown, PHONES AND TABLETS): at 627px wide the extra chip made
   NECTAR LOCKED and PENDING break their own words onto two lines.
   ⚠️ **SOLO PRACTICE RECORDS ITS OWN CURVE WHILE IT IS PLAYED** (`GameController.paceRec`, stored
   with the run by `keepPracticeRun`). Re-simulating a BIOBUZZ run in the worker beside a live match
@@ -1188,7 +1190,7 @@ names a setpoint wheel's speed (and preset) and READY / SPIN UP.
   SHOOT with INTAKE in portrait and hung the drive stick off the left edge), so the pad packs
   itself into two thumb columns against the live viewport and reads a stored position only once
   the player has dragged that control. In LANDSCAPE the score bar and the breakdown chips are in
-  the left and right gutters, and the packer treats both as obstacles.
+  the left and right gutters (DECODE's chips under 740 wide: one row over the field), and the packer treats both as obstacles.
   **Touch labels sit on the 11px floor** (`.mb-lbl` is `1em` of the button's 11px, 12px on SHOOT; it was
   `0.82em` = 9px, and an `em` is why the type audit never saw it). The one exception is CATALYST, eight
   capitals that touch the ring of a 64px circle at 11px, so `.mobile-btn.catalyst .mb-lbl` keeps 9px. In a
@@ -1921,6 +1923,21 @@ The decisions are pure functions checked in smoke.
       `--log-floor`), but the box is never shorter than the tallest line there is, or that line is never shown.
     - Checks: TUTORIAL lane, `match log (WxH, game)`, `match log: with a button of the player's own` and
       `lesson log:`.
+  - ⚠️ **DECODE'S NOTES UNDER 740 WIDE ARE ONE ROW OVER THE FIELD** (2026-12-27): RAMP at the card, then the
+    pace, then the fouls; CLASSIFIED / OVERFLOW / PATTERN (`.tally`) are not shown there. The gutter beside the
+    85px hopper card holds the column only from 740 up; at 568 it lay on blue's goal and starting robot. One
+    row only: a second is back on the goal, so a chip with no room is not shown. A new chip in that row has
+    205px at 568.
+    - ⚠️ **IN THAT ROW THE FOULS GIVE WAY, NEVER THE PACE** (THE PACE LINE: a refusal is said on the chip). The
+      pace is whole at every width (the widest refusal is 130 and RAMP 65, of 205). The fouls chip is as wide
+      as the room left (`foul-room`, a container): it drops its word first (`2 MIN · 1 MAJ`), and under 100px
+      there is NO fouls chip, whatever the tally, so one never goes when a foul is added. Under 620 wide a
+      paced row has none (the room turns on the pace's digits); from 620 every pace value leaves it room, and
+      from 667 every refusal. So on a 568 phone with the pace on, the fouls are the event lines and the
+      score. Pace last, one foul of each kind took the pace off a 568 phone.
+    - The two `@container` rules that bring the word back are spelled with the row's whole selector: shorter,
+      they lost to the rule that takes it out and the word never came back (caught in the real app, 736 wide).
+    - Checks: TUTORIAL lane, `notes`.
 - **A PHONE'S ROOM** (`PhoneRoom.tsx`) takes `RoomScreenProps` and works either way up; `Lobby` picks it.
   A new room control needs a home in both. Ready and Start hold still and the seats scroll. A seat's
   actions, the settings and React are sheets (`PhoneSheet`); `SetupDrawer` is the desktop's own.

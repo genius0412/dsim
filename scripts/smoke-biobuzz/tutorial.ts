@@ -8557,8 +8557,132 @@ export function tutorialChecks(check: Check): void {
           `lines ${JSON.stringify(box)}, robot ${JSON.stringify(robot)}, goal ${JSON.stringify(goal)}, field ${field.top.toFixed(0)} to ${field.bottom.toFixed(0)}`,
         );
 
+        // ── DECODE'S NOTES: beside the hopper card where the gutter holds them, one row over the field where it does not ──
+        const narrow = inner('(max-width: 739px)');
+        const ROW = '.ph-match:has(.dec-hud-left) .hud .breakdown-row';
+        const one = '.ph-match:has(.dec-hud-left) .breakdown-row >';
+        const rowed =
+          w <= 739 &&
+          decl(body(narrow, ROW), 'flex-direction') === 'row-reverse' &&
+          decl(body(narrow, ROW), 'align-items') === 'flex-start' &&
+          decl(body(narrow, `${one} .tally`), 'display') === 'none' &&
+          // one row and no more: a chip with no room is not shown. That is the fouls, never the pace (the block below)
+          len(body(narrow, ROW), 'max-height') === 24 && decl(body(narrow, ROW), 'overflow') === 'hidden' && 18 + len(body(narrow, ROW), 'row-gap') >= 24 && decl(body(narrow, `${one} .pace`), 'order') === '1';
+        // widths as the app draws them (measured on a 568 phone: RAMP 3/9 is 65, FOULS 2 MIN · 1 MAJ is 119,
+        // and the widest of the four, PATTERN 0 PTS, is 92), each with a little over
+        const RAMP = 68;
+        const FOULS = 124;
+        const WIDEST = 98;
+        const rightEdge = w - 12 - 85 - 12;
+        const notes: MarkerBox = { x: rightEdge - RAMP - 4 - FOULS, y: 12, w: RAMP + 4 + FOULS, h: 18 };
+        const four: MarkerBox = { x: rightEdge - WIDEST, y: 12, w: WIDEST, h: 4 * 18 + 3 * 4 };
+        const shown = rowed ? notes : four;
+        const onField = shown.x < field.right - 0.5 && shown.y + shown.h > field.top + 1;
+        check(
+          `notes (${w}x${h}, decode ${alliance}): the notes are off the field inside its outline, so off the goal and the robot starting beside it${rowed ? ': RAMP in one row over it, with room beside it for fouls of both kinds' : ': the four in their column beside the card'}`,
+          !onField && !hits(shown, robot) && !hits(shown, goal) && (!rowed || notes.x >= 254),
+          `notes ${JSON.stringify(shown)}, field from y ${field.top.toFixed(0)} to x ${field.right.toFixed(0)}, robot ${JSON.stringify(robot)}`,
+        );
       }
     }
+    const row = body(inner('(max-width: 739px)'), '.ph-match:has(.dec-hud-left) .hud .breakdown-row');
+    check(
+      'notes: the three the score adds up are marked in the HUD and RAMP is not, they are hidden only in a phone’s DECODE match under 740 wide, and the row there ends where the sponsor’s does',
+      /<span className="tally">CLASSIFIED \{hud\.classifiedCount\}<\/span>\s*<span className="tally">OVERFLOW \{hud\.overflowCount\}<\/span>\s*<span className="tally">\s*PATTERN/.test(view) && /<span>RAMP \{hud\.rampCount\}\/9<\/span>/.test(view) && (phone.match(/\.tally/g) ?? []).length === 1 && !/\.tally/.test(styles) && !/\.tally/.test(base) && /^calc\(100% - 254px - var\(--ph-r\) - var\(--ph-card\) - var\(--ds-s-3\)\)$/.test(decl(row, 'width')) && decl(row, 'max-width') === '' && decl(row, 'justify-content') === 'flex-start',
+      row.replace(/\s+/g, ' ').trim(),
+    );
+    // ── UNDER 740 THE PACE CHIP IS ALWAYS THERE AND WHOLE, AND IT IS THE FOULS THAT GIVE WAY ──
+    // The pace was last in the row, so on a 568 phone one foul of each kind took it off, and the rule is that a
+    // refusal is said on the chip. Now: RAMP, the pace, then the fouls in the room that is left, short of their
+    // word where that is all there is room for, and not there at all under 100, whatever the tally.
+    {
+      const narrow = inner('(max-width: 739px)');
+      const one = '.ph-match:has(.dec-hud-left) .breakdown-row >';
+      const fouls = body(narrow, `${one} .warn`);
+      const pill = body(narrow, `${one} .warn > [aria-hidden]`);
+      const HIDE = `${one} .foul-both .foul-word`;
+      // the widest screen whose paced row has no fouls chip, read off the query itself
+      const pacedQuery = /@media \(max-width: (\d+)px\) \{\s*\.ph-match:has\(\.dec-hud-left\) \.breakdown-row:has\(> \.pace\) > \.warn \{\s*display: none;\s*\}\s*\}/.exec(phone);
+      const pacedMax = pacedQuery ? Number(pacedQuery[1]) : NaN;
+      const word = [...phone.matchAll(/@container foul-room \(min-width: (\d+)px\) \{\s*([^{}]+)\{([^{}]*)\}\s*\}/g)].map((m) => ({ min: Number(m[1]), sel: m[2]!.trim(), css: m[3]! }));
+      const basis = /^1 1 (\d+)px$/.exec(decl(fouls, 'flex'));
+      const BASIS = basis ? Number(basis[1]) : NaN;
+      /** how many classes and pseudo-classes a selector names: with no ids and no elements, that is its weight */
+      const weight = (sel: string): number => (sel.match(/\.[\w-]+|\[[^\]]+\]/g) ?? []).length + (sel.match(/:has\(/g) ?? []).length;
+      const chip = at('src/ui/FoulChip.tsx');
+      check(
+        'notes: under 740 the pace is beside RAMP and the fouls come after it, in a chip as wide as the room that is left, with its pill one element down',
+        decl(body(narrow, `${one} .pace`), 'order') === '1' && decl(fouls, 'order') === '2' && BASIS === 100 && decl(fouls, 'container') === 'foul-room / inline-size' && decl(fouls, 'display') === 'flex' && decl(fouls, 'flex-direction') === 'row-reverse' &&
+          decl(fouls, 'padding') === '0' && decl(fouls, 'border') === '0' && decl(pill, 'flex') === 'none' && decl(pill, 'border') === '1px solid' && decl(pill, 'background') === 'var(--ds-hud-soft)' && decl(body(narrow, HIDE), 'display') === 'none',
+        `${fouls.replace(/\s+/g, ' ').trim()} | ${pill.replace(/\s+/g, ' ').trim()}`,
+      );
+      check(
+        'notes: the fouls chip says which width it is (both kinds, ten or more of one) and its word is a span of its own, so the word can go before the chip does',
+        /f\.minor > 0 && f\.major > 0 \? ' foul-both' : ''/.test(chip) && /f\.minor > 9 \|\| f\.major > 9 \? ' foul-wide' : ''/.test(chip) && /<span className="foul-word">FOULS <\/span>\s*\{parts\}/.test(chip) && /<span className=\{`warn\$\{width\}`\}>/.test(chip),
+      );
+      // THE BUG THIS WAS WRITTEN WITH: the two rules that bring the word back were shorter than the one that takes
+      // it out, so they lost to it and `2 MIN · 1 MAJ` was all a 736 phone with 179px of room ever showed
+      check(
+        'notes: the word comes back at 122 of room (136 with ten or more of a kind), by rules that outrank the one that takes it out',
+        word.length === 2 && word[0]!.min === 122 && word[1]!.min === 136 && word[0]!.sel === `${one} .foul-both:not(.foul-wide) .foul-word` && word[1]!.sel === `${one} .foul-both.foul-wide .foul-word` &&
+          word.every((r) => decl(r.css, 'display') === 'inline' && weight(r.sel) > weight(HIDE)) && phone.indexOf('@container foul-room (min-width: 122px)') > phone.indexOf(HIDE),
+        word.map((r) => `${r.min}: ${r.sel} (${weight(r.sel)} against ${weight(HIDE)})`).join(' | '),
+      );
+
+      // WIDTHS AS THE APP DRAWS THEM (a real paced match at 640x360, figures tabular; px). The widest of each form
+      const RAMP = 65;
+      const GAP = 4;
+      const VALUES: Record<string, number> = { '0 PB': 37.5, '— PB': 40.2, '— WR': 43, '+12 PB': 51.2, '+123 PB': 58, '−123 WR': 60.8, '— REPLAY': 65, '+123 REPLAY': 82.8 };
+      const REFUSALS: Record<string, number> = { 'PB · SIGN IN': 73.2, 'PB · NONE YET': 86.3, 'WR · NONE YET': 89.2, 'PB · OLD VERSION': 103.5, 'PB · UNAVAILABLE': 105.6, 'WR · OLD VERSION': 106.4, 'WR · UNAVAILABLE': 108.5, 'REPLAY · NOT PICKED': 121, 'REPLAY · OLD VERSION': 128.2, 'REPLAY · UNAVAILABLE': 130.3 };
+      /** a tally: is it both kinds, has it ten or more of one, and how wide it is with its word and without */
+      const TALLIES = [
+        { name: 'one kind', both: false, wide: false, full: 83.4, short: 83.4 },
+        { name: 'ten of one kind', both: false, wide: true, full: 90.2, short: 90.2 },
+        { name: 'both kinds', both: true, wide: false, full: 121.3, short: 85.2 },
+        { name: 'both, ten of one', both: true, wide: true, full: 135.3, short: 99.2 },
+      ];
+      /** what the row shows: the CSS above, by its own numbers */
+      const shows = (w: number, pace: number | null, t: (typeof TALLIES)[number]): { paceWhole: boolean; room: number; form: 'none' | 'word' | 'short'; clipped: boolean } => {
+        const rowW = w - 254 - 12 - 85 - 12;
+        const paceWhole = pace === null || RAMP + GAP + pace <= rowW;
+        const room = rowW - RAMP - GAP - (pace === null ? 0 : pace + GAP);
+        // a flex item whose basis does not fit goes to a second row, and the row is one row high
+        if ((pace !== null && w <= pacedMax) || room < BASIS) return { paceWhole, room, form: 'none', clipped: false };
+        const withWord = !t.both || room >= (t.wide ? word[1]!.min : word[0]!.min);
+        return { paceWhole, room, form: withWord ? 'word' : 'short', clipped: (withWord ? t.full : t.short) > room + 0.01 };
+      };
+      const SIZES = [568, 600, 619, 620, 640, 667, 700, 736, 739];
+      const PACES: [string, number | null][] = [['off', null], ...Object.entries(VALUES), ...Object.entries(REFUSALS)];
+      const bad: string[] = [];
+      for (const w of SIZES)
+        for (const [name, pace] of PACES) {
+          const all = TALLIES.map((t) => shows(w, pace, t));
+          // the pace is whole whatever the fouls are; no form of the fouls is ever cut; and whether there is a
+          // fouls chip does not turn on the tally, so one never goes away as a foul is added
+          if (!all.every((r) => r.paceWhole)) bad.push(`${w} ${name}: the pace does not fit beside RAMP`);
+          if (all.some((r) => r.clipped)) bad.push(`${w} ${name}: a fouls chip is cut (${all.map((r) => r.form).join()}, room ${all[0]!.room.toFixed(1)})`);
+          if (new Set(all.map((r) => r.form === 'none')).size !== 1) bad.push(`${w} ${name}: the fouls chip comes and goes with the tally (${all.map((r) => r.form).join()})`);
+          // ...nor on the pace's digits: at one width every VALUE gives the same answer
+          if (pace !== null && name in VALUES && (all[0]!.form === 'none') !== (shows(w, VALUES['0 PB']!, TALLIES[0]!).form === 'none')) bad.push(`${w} ${name}: the fouls chip comes and goes with the pace's digits`);
+        }
+      check('notes: at every width under 740, with every pace chip there is, the pace is whole beside RAMP, no fouls chip is cut, and whether there is one turns on neither the tally nor the pace’s digits', bad.length === 0, bad.slice(0, 6).join('; '));
+      const at568 = TALLIES.map((t) => shows(568, null, t).form).join();
+      const paced568 = PACES.filter(([, p]) => p !== null).every(([, p]) => TALLIES.every((t) => shows(568, p, t).form === 'none'));
+      const values620 = Object.values(VALUES).every((p) => TALLIES.every((t) => shows(620, p, t).form !== 'none'));
+      const refusals667 = Object.values(REFUSALS).every((p) => TALLIES.every((t) => shows(667, p, t).form !== 'none'));
+      const both640 = shows(640, REFUSALS['PB · NONE YET']!, TALLIES[2]!).form;
+      const wr640 = shows(640, REFUSALS['WR · OLD VERSION']!, TALLIES[0]!).form;
+      check(
+        'notes: a 568 phone shows the fouls with their word when the pace is off and the pace alone when it is on; from 620 every pace value leaves the fouls their place, and from 667 every refusal does',
+        pacedMax === 619 && at568 === 'word,word,word,word' && paced568 && values620 && refusals667 && both640 === 'short' && wr640 === 'none',
+        `568 with no pace: ${at568}; paced row has no fouls chip to ${pacedMax}; 640 with PB · NONE YET and both kinds: ${both640}; 640 with WR · OLD VERSION: ${wr640}`,
+      );
+    }
+
+    // 740 is where the gutter beside DECODE's 85px card first holds the widest note: half the screen, less half
+    // the field (0.4082 of the height on the phone's camera). The 16:9 phones end at 736, the long ones start at 740
+    const fits = ([w, h]: readonly [number, number]): boolean => w / 2 - flatMarkerView(w, h, 'blue', true, null).cam.scale * 72 >= 12 + 85 + 12 + 98 - 0.5;
+    check('notes: the phones from 740 wide up (740x360 to 932x430) have the room for the column beside the card, and 568, 640, 667 and 736 do not', ([[740, 360], [780, 360], [812, 375], [844, 390], [852, 393], [896, 414], [932, 430]] as const).every(fits) && !([[568, 320], [640, 360], [667, 375], [736, 414]] as const).some(fits));
 
     // ── A LESSON'S LINES KEEP THEIR PLACE, AND STOP AT THE STICK ──
     const lesson = body(base, LESSON);

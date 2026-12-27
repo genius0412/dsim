@@ -1511,6 +1511,87 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
 .ph-match .eventlog-line {
   letter-spacing: 0;
 }
+/* UNDER 740 WIDE DECODE'S NOTES ARE ONE ROW OVER THE FIELD, AND RAMP IS THE ONE COUNT KEPT. Beside the
+   hopper card the gutter has room for the column only from there up (the card's 85, the widest note's 98,
+   the edges); on a 568 or 667 phone the four lay on the field's corner, which for blue is its own goal and
+   the robot starting beside it. The row over the field is 205px at 568 and the four are 331, so the three
+   the score already adds up (`.tally`) are not shown there. One row and no more (the base rule keeps 24px
+   for it): a second would be back on the goal, so a chip with no room is not shown.
+   254 is where the sponsor's row ends, and the row is that wide whatever is in it.
+   WHO GIVES WAY: THE FOULS, NEVER THE PACE. From the card: RAMP, the one a driver acts on, which never
+   moves; the pace, whole, value or refusal (a player turned it on, and a refusal is said on the chip or
+   not at all: the widest, `REPLAY · UNAVAILABLE`, is 130 and RAMP 65, 199 of the 205); then the fouls in
+   the room that is left (`foul-room`). It was pace last, so one foul took the pace off a 568 phone.
+   - The fouls chip is as wide as that room and its pill is drawn one element down, so the room can be
+     asked for: `FOULS 2 MIN · 1 MAJ` is 122 and `2 MIN · 1 MAJ` 86, and with ten or more of a kind 136 and
+     100 (`foul-both`, `foul-wide`, FoulChip.tsx). The word is dropped before the chip is.
+   - UNDER 100 OF ROOM THERE IS NO FOULS CHIP, WHATEVER THE TALLY (the widest short form). One that
+     showed `2 MIN` and went when a major came, or at the tenth foul, would read as fouls being taken
+     back. Each foul is still a line at the foot.
+   - Under 620 wide a paced row is the pace and RAMP: the room there is either side of 100 as the pace's
+     digits change (`0 PB` is 38, `+123 REPLAY` 83), so a chip would come and go with the score. From 620
+     up every pace VALUE leaves 100; every refusal does from 667 (at 640, one of 104 or less).
+   - Figures are tabular here, so a count that changes does not move the chip beside it. */
+@media (max-width: 739px) {
+  .ph-match:has(.dec-hud-left) .hud .breakdown-row {
+    flex-direction: row-reverse;
+    justify-content: flex-start;
+    align-items: flex-start;
+    row-gap: var(--ds-s-2);
+    width: calc(100% - 254px - var(--ph-r) - var(--ph-card) - var(--ds-s-3));
+    max-height: 24px;
+    overflow: hidden;
+    /* a chip's own padding at this size (styles.css, the sideways block), for the pill below */
+    --note-pad: 1px 6px;
+  }
+  .ph-match:has(.dec-hud-left) .breakdown-row > .tally {
+    display: none;
+  }
+  .ph-match:has(.dec-hud-left) .breakdown-row > span {
+    font-variant-numeric: tabular-nums;
+  }
+  .ph-match:has(.dec-hud-left) .breakdown-row > .pace {
+    order: 1;
+  }
+  .ph-match:has(.dec-hud-left) .breakdown-row > .warn {
+    order: 2;
+    flex: 1 1 100px;
+    display: flex;
+    flex-direction: row-reverse;
+    container: foul-room / inline-size;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .ph-match:has(.dec-hud-left) .breakdown-row > .warn > [aria-hidden] {
+    flex: none;
+    padding: var(--note-pad);
+    border: 1px solid;
+    border-radius: var(--ds-round-full);
+    background: var(--ds-hud-soft);
+  }
+  .ph-match:has(.dec-hud-left) .breakdown-row > .foul-both .foul-word {
+    display: none;
+  }
+}
+@media (max-width: 619px) {
+  .ph-match:has(.dec-hud-left) .breakdown-row:has(> .pace) > .warn {
+    display: none;
+  }
+}
+/* The word comes back where the room holds it. Spelled with the row's own selector: these have to outrank the
+   rule above that takes the word out, and a shorter selector lost to it, so the word never came back. */
+@container foul-room (min-width: 122px) {
+  .ph-match:has(.dec-hud-left) .breakdown-row > .foul-both:not(.foul-wide) .foul-word {
+    display: inline;
+  }
+}
+@container foul-room (min-width: 136px) {
+  .ph-match:has(.dec-hud-left) .breakdown-row > .foul-both.foul-wide .foul-word {
+    display: inline;
+  }
+}
 /* IN A LESSON THE SPONSOR STANDS UNDER THE FREE DRIVE TAB, its two words over the mark, in the 118px the pad
    keeps clear down to 198 (`PHONE_SCORE`). In the menu's row it covered red's goal, in the field's top left
    corner, from 844 wide down and more beside a notch; and at 568 it left the card 205px, whose three hint

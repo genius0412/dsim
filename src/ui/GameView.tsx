@@ -1363,9 +1363,10 @@ function Hud({
           {/* artifact COUNTS, not points (points live in the score panels).
               PATTERN shows only BANKED points — it is assessed solely at the
               end of AUTO and the end of the match, never live. */}
-          <span>CLASSIFIED {hud.classifiedCount}</span>
-          <span>OVERFLOW {hud.overflowCount}</span>
-          <span>
+          {/* `.tally`: the three the score already adds up. A small phone has no room for them (phone.css) */}
+          <span className="tally">CLASSIFIED {hud.classifiedCount}</span>
+          <span className="tally">OVERFLOW {hud.overflowCount}</span>
+          <span className="tally">
             PATTERN{' '}
             {hud.score.autoPattern + (hud.phase === 'post' ? hud.score.telePattern : 0)} PTS
           </span>
