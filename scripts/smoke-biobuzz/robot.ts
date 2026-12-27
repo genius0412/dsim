@@ -15,6 +15,8 @@ import {
   BB_MASS_SWEEPER_EDGE,
   BB_MASS_TURRET,
   BB_MASS_TURRET2,
+  BB_MASS_TWO_SIZE,
+  bbTwoSizeMass,
   BB_PRESETS,
   BB_SIZE_STEP,
   bbMassLimits,
@@ -512,6 +514,10 @@ export function robotChecks(check: Check): void {
     const build = (o: Partial<RobotSpec>): RobotSpec =>
       bbCoerce({ ...BB_DEFAULT_SPEC, ...o });
     const floor = (o: Partial<RobotSpec>): number => bbMassLimits(build(o)).min;
+    const fed = (kind: string, feed: string): Partial<RobotSpec> => {
+      const m = mech(kind, 'back', false);
+      return { bbMech: { ...m.bbMech!, intake: { kind: 'sweeper', feed } } } as unknown as Partial<RobotSpec>;
+    };
     const ONE_TURRET = { intakeMount: 'front', ...mech('turret', 'center', false) } as Partial<RobotSpec>;
 
     // THE CALIBRATION POINT, stated by the owner in pounds: "single intake single turret should
@@ -571,9 +577,24 @@ export function robotChecks(check: Check): void {
           floor({ drivetrain: 'mecanum', ...ONE_TURRET }),
         BB_MASS_BOX_TUBE,
       ],
+      ...(['turret', 'fixed'] as const).map((kind): [string, number, number] => [
+        `a ${kind} that shoots both sizes`,
+        floor({ drivetrain: 'mecanum', intakeMount: 'front', ...fed(kind, 'mixed') }) - floor({ drivetrain: 'mecanum', intakeMount: 'front', ...fed(kind, 'pollen') }),
+        BB_MASS_TWO_SIZE,
+      ]),
     ];
     for (const [what, got, want] of deltas) {
       check(`mass: ${what} costs ${want} lb and nothing else moves`, Math.abs(got - want) < 1e-9 && want > 0, `${got}`);
+    }
+    // (owner, 2026-12-27: "Nectar+pollen single turret usually reuqires a lot more complex shooter that can handle both
+    // so there needs to be a weight penalty")
+    {
+      const at = (kind: string, feed: string): number => floor({ drivetrain: 'mecanum', intakeMount: 'front', ...fed(kind, feed) });
+      const [one, two] = [at('turret', 'mixed'), at('twinturret', 'mixed')];
+      check('mass: one turret for both sizes is lighter than two turrets by a pound at most', one < two && two - one <= 1, `${one} vs ${two}`);
+      check('mass: a dumper throws both from one bucket and pays nothing for it', bbTwoSizeMass(build({ ...fed('dumper', 'mixed') })) === 0);
+      const old = build({ ...fed('turret', 'mixed'), drivetrain: 'mecanum', intakeMount: 'front', massLb: at('turret', 'pollen') });
+      check('mass: a stored robot lighter than its two size shooter loads at the new floor', old.massLb === one && bbLauncherOf(old, 0).kind === 'turret', `${old.massLb}`);
     }
     // BIOBUZZ HAS NO INERTIA (owner, 2026-09-24). A new BIOBUZZ spec is seeded from DECODE's
     // `DEFAULT_SPEC` (0.4), which used to price into the floor: mecanum + turret at 18.6.
