@@ -834,8 +834,13 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     `turretLocal` gives the place: the end of that room its cell is at, the middle of it for a middle cell, then clear
     of the Box Tube. So "center" is the middle of the DECK, about 1 in back of the robot's with a front intake. On a
     robot too short for a bearing the panel runs out over the intake to carry it (`lip`).
-  - A double turret's bearings are 2.6 in and its heads clear each other whichever way each one faces. Side by side that
-    takes 16.5 in of width. `BB3_TURRET_R` 4.17 and `BB3_NECTAR_TURRET_R` 4.7 are the drawn heads' own sweeps, and
+  - ⚠️ **A DOUBLE TURRET HAS A LIP TOO** (`SIM_PATCH` 22; owner, 2026-12-27: "There are existing robots that are single
+    intake double turret front and back but ours can't fit? Makes no sense. It is probably possible to do double intake
+    double turret also"). Only a single had one, so a double lost 2.8 in at each intake. Its lip is a tongue (`tongue`)
+    no wider than the bearing needs, held up by its own folded edge and two ribs (`lipParts`), and never past the chassis.
+    Its bearings are 2.1 to 2.6 in, the least that fits. Smallest at 16 in tall: front and back over one intake 15.5 in
+    long, side by side 16 in wide, over two intakes 13.5 long or 16 wide, side intakes 13.5 wide (`fit/double`).
+  - Two heads clear each other whichever way each one faces. `BB3_TURRET_R` 4.17 and `BB3_NECTAR_TURRET_R` 4.7 are the drawn heads' own sweeps, and
     `BB_HEAD_REACH` their nose, tail and side: lane FIT measures all of them, so a redrawn head that grows fails there.
   - `bbDumperStand` is a dumper's four feet (its bucket is as wide as they allow, and `bbDumperLine` the line it
     releases along), `bbFixedPlinth` a fixed shooter's stand, `bbTubeBase` the Box Tube's mast.
@@ -843,9 +848,12 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     is, then this size with parts moved, then the smallest bigger chassis. `bbCoerceSpec` ends in it, so a stored robot
     loads as that. ⚠️ It never takes a mechanism off. `bbPickCell` is what the builder offers, with a reason for the rest,
     and `bbSizeLimits` stops the size dials where the build still fits.
+  - ⚠️ **ONE HEAD FOR POLLEN AND NECTAR IS THE NECTAR HEAD** (`bbHeadSize`, `mechs.ts`): a single turret or fixed shooter on
+    a mixed feed takes its sweep, reach and height everywhere. Ask that helper, never the turret's index.
   - A double turret and a Box Tube never fit with front and back intakes, so those are greyed out, and with side
     intakes only on 18 x 18. A Box Tube never stands at an edge an intake is on.
-  - Under a map are at most two short lines (`bbFitNotes`); a cell's own reason (`BB_NO_FIT`) is its title and label.
+  - ⚠️ **NOTHING IS WRITTEN UNDER A MAP** (owner, 2026-12-27: "Stuff like this is ai slop description text"). A greyed cell
+    speaks for itself; its reason (`BB_NO_FIT`, a few words) is its title and label.
   - Lane FIT asks for every launcher in every cell with every Box Tube and measures the answers against the DRAWN
     panel. ⚠️ It costs a minute and a half: searching for a bigger chassis is up to 0.4 s, cold.
 - ⚠️ **THE INTAKE IS TWO MACHINES, AND EITHER ONE SWINGS** (owner, 2026-12-25: intakes "drop down at game
@@ -886,10 +894,17 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     solid), `bbStagePose` (what the scene draws, waiting included). The FOLD lane checks all of it.
     - **State**: `RobotState.bbStage`, two numbers a mouth (what, since which tick). Absent means every mouth is down, which
       is most of a match. It changes at transitions only. A new `BB_STAGE_*` code must go in `worldDigest` too.
-    - **The rules are short on purpose**: the sim must not run `bbIntakeLay`'s search. They were fitted to it over 5,677
-      mouths: folded, the drawing stands at most 0.48 in past the solid (10 mouths over 0.25); lifted, the solid is at most
-      0.16 in above the drawing. Move the layout and `fold/rule` says so. A mouth that cannot fold usefully (Skimmer and
-      Forager in front, a launcher right over it) stays down before the match, and a ramp never moves.
+    - **The rules are short on purpose**: the sim must not run `bbIntakeLay`'s search. They were fitted to it (`foldedOutOf`)
+      over 3,978 mouths: folded, the drawing stands over 0.25 in past the solid at 83 and over 0.5 at 5. Move the layout and
+      `fold/rule` says so. A mouth that cannot fold usefully (a Box Tube on its edge, a head over it on a deck under 8 in)
+      stays down before the match.
+    - ⚠️ **THE START IS THE CHASSIS, NOT THE RAMP** (`SIM_PATCH` 22; owner, 2026-12-27: "it is for smaller footprint when
+      beginning the game. but right now your flower ramp design makes it so that is the footprint and also you dont really
+      allow for smaller stuff"). Past the chassis at the start: 0.25 in for a POLLEN sweeper, 0.7 with a FLOWER ramp, 1.25
+      with 96 mm wheels, 1.35 to 3 for side rollers, 2.15 to 2.5 under a double's bearing, 2.5 at most on a 10 in robot
+      (`fold/footprint`). It was the full reach, 3 to 5, for every ramp. A mouth that is only folded for the start is not
+      solid any other way in play: a LIFTED ramp mouth is solid as lowered. A double's head past its edge counts too
+      (`BbStageRule.head`). A ramp or NECTAR bar asked for before the intake is down waits for it (`bbRampHeldUp`).
     - **Folded**, the mouth is one lintel as deep as the stage still stands out. **Lifted**, it is one flat box over the whole
       mouth, up by the lift, at the full reach. ⚠️ Never two arms: a fork caught on the HIVE's foot bars and yawed the
       robot. Below it the mouth is open to the frame, so a foot bar passes under and meets the frame's flat face.
@@ -913,9 +928,10 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     its length (or width, for a flank) plus the `out` of both ends is 18 or less. Every starter robot fits
     (`intake/cube`). On a plain sweeper at 16 in tall, 73 of 80 POLLEN builds and 51 of 80 mixed ones do (a
     ratchet). What does not: a chassis within `out` of 18 in, which is most at 16 in long and all at 18; a
-    launcher right over the mouth on a 14 in robot, where the stage has nowhere to go (3 to 5 in); a FLOWER
-    ramp with side rollers; a flank mouth beside a twin turret. Making those fit is a build rule (a shorter
-    frame limit, or no launcher over an intake), not a drawing.
+    launcher right over the mouth on a 14 in robot, where the stage has nowhere to go (3 to 5 in).
+  - **UNDER A HEAD OR A BEARING IT HANGS BACK INSTEAD** (`L.tuck`): the arms swing up past both sides of the panel and the
+    roller hangs under it. No second stage on such a mouth, and a NECTAR bar stays near parked (`barStow`). Tried where
+    the ordinary fold ends over 1.6 in out, and kept for half an inch under a lip, three quarters elsewhere.
   - **Nothing touches.** `scripts/smoke-biobuzz/intakeClear.ts` measures on the built group: every wheel's swept
     cylinder is 0.07 in or more from every part that does not turn with it, and the stage, the ramp and the
     NECTAR bar cross nothing, down, floated, half folded and folded, the ramp in and out, every turret head
@@ -931,7 +947,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   - **The FLOWER ramp** is one plain sheet in the accent between two rails: nothing on it. Its flat is the
     sim's blade to 1e-3 (`BB_RAMP_IN` to `BB_RAMP_OUT`), and its back edge turns down, drawn only. A
     near-black accent is lifted to a smoke grey (`sheetTint`), or the sheet is lost against the floor. Folded,
-    it leans forward (`L.lean`) as far as a turret head over the mouth needs, and the stage folds behind it.
+    it leans forward (`L.lean`) as far as a turret head over the mouth needs. **For the start its pivot swings back over
+    the frame** on an arm of its own (`L.visor`, `rampAt`, `poseRamp`) and the sheet stands across the folded stage.
+    `visorPath` plans the arm and the turn against the stage's own swing so they never meet on the way.
   - **The parked NECTAR bar leans 0.6 rad forward** (`BAR_LEAN`), clear of every head by 0.03 or more, twins at
     the mouth's corners included; 0.5 rad is not. The pose is drawn only: the sim reads `bbBarOut` and
     `bbBarAt`, and the swing takes `BB_BAR_DEPLOY_S` whatever its angle.
@@ -2975,6 +2993,14 @@ edge + the launcher + a Box Tube, rounded to 0.01 for the reason `massLimits` do
 | second turret of a double | +3.5 | | swerve | 15.5 |
 | dumper | 3.5 | | butterfly | 17.0 |
 | Box Tube (OFFSET kit ~475 g + claw) | 1.5 | | | |
+| one turret or fixed shooter for both elements (`BB_MASS_TWO_SIZE`) | +3.0 | | | |
+
+⚠️ **ONE SHOOTER FOR BOTH ELEMENTS PAYS FOR IT** (owner, 2026-12-27: "doing nectar+pollen intake and then doing single turret
+is just absolutely better than doing double turret cuz we let users just do that with no penalty"). A double fires both
+exits on one beat, so two and two leave in 0.08 s for 0.23: that is all it gains, and it was 3.5 lb for it. At 3 lb a
+single for both is 8 against 8.5, on a smaller deck. A dumper throws both from one bucket and pays nothing.
+`bbTwoSizeMass` is the one place that says who pays; the builder shows it on the feed card and the Mass dial. A stored
+robot under its new floor loads at the floor.
 
 Resulting floors: mecanum one sweeper one turret **18.00**
 (the calibration point, asserted EXACTLY), xdrive 18.00, tank 19.50, swerve 22.00, butterfly
