@@ -1413,6 +1413,42 @@ on the tick its predicate went true, and a key still held from one step complete
   the side intake moves), and is not offered the retrieve step, which it could never finish. Once it has
   missed one the card says to drive close PAST the pollen (`PASS_LINE`), in the collect and shoot steps: "turn
   your intake to it" is wrong for it, since a tank that has turned its side to a ball cannot reach it.
+- ⚠️ **A MARKER IS WHERE TO DRIVE, AND FOR A BUILD THAT COLLECTS IN PASSING THAT IS NOT WHERE THE POLLEN IS.**
+  The dotted lead ends at the middle of the target, and a player goes where it ends. BIOBUZZ's side-intake tank
+  had the row's own lane, 14 to 17 degrees off its nose, under "Drive over the yellow balls": following either
+  rammed the row inside 0.7 s. Its lane is now the one it DRIVES (`passY`, `pollenLane`): 2 x (`sideReach` + 3)
+  wide (24 to 28 in for a 14 to 18 in chassis), its middle on the staged line, the row just inside one edge,
+  still labelled Pollen. Its hint says "Drive
+  straight ahead, close past the yellow balls".
+  - FORWARD ONLY TAKES ALL FOUR, at any stick from 0.2 to 1, in taps or ramped, both physics (0.8 to 2.6 s).
+    ANY TURN INPUT LOSES THE PASS: the turn control 0.05 off centre, or one 2-tick tap, leaves 0 to 3 of 4. So
+    nothing in that step may ask this build to steer. On the default drive style a tank's turn is its own
+    control on every device (`arcadeTank(driveY, rotate)`), so a hand that only pushes forward gives none.
+    NOT MEASURED: "One side each", where two keys pressed a tick apart, or two sticks not pushed alike, are a
+    turn input.
+  - Scripted, lessons still collecting at 90 s of 60: a driver that holds the lane, 3D 21 to 0 and 2D 8 to 1,
+    medians 2 to 5 s. One that steers at the lane's middle with the fuzz's rough hand, 3D 21 to 12 and 2D 8 to
+    14: the lane does not help a hand that weaves.
+  - ⚠️ **ONCE IT HAS MISSED, ITS LINE NAMES RESET** (`passLine`, 2026-12-27): "Your intakes are on your sides.
+    Drive close past the pollen, or press R to reset." (the player's own key or button; "or use Reset step." on
+    touch and with no key bound). Reset lays the row again beside the robot, and forward only takes it inside
+    3 s. Scripted, 60 lessons each, a driver that reads the card and uses Reset once told: still collecting at
+    90 s, 3D 9 to 0 and 2D 7 to 0; from being told to done, 20.5 to 5.5 s and 11.9 to 5.8. A ramp, 3D: 15 to 0.
+    A driver that ignores the line is where it was.
+    - NOT FOR SIDE ROLLERS (`passTakesRow`): under 3D physics their straight pass leaves one behind in about
+      half, however straight. Sent to Reset they reset up to 12 times a lesson and 24 of 53 never finished.
+      They keep "not at it". A lane check drives all three intakes straight and holds the line to the result.
+    - THE LINE WAITS 4.5 s FOR THIS BUILD (`PASS_READ_S`): it takes the hint's place, a pass is lost half a
+      second in, and the hint is 13 words. So `TutorialStep.coachS` may be a function of the build.
+    - The shoot step's two lines for this build name Reset too, whatever its intake: Reset there hands back
+      a full hopper with the shooting spot straight ahead.
+  - `TutorialStep.hint(ctx, spec)` gets the robot, for a line that differs by build. `coach` is too late for
+    it: `coachS` is when the player acts. Check such a line through `TutorialRunner.view`: asked of the step
+    alone, the check passed with the runner still calling `hint(ctx)`.
+  - Measured and not kept: a nearer, tighter row does not widen the band, and a spin on the spot takes pollen
+    only in patches.
+  - `scratch/wf12/fuzz4.ts` reads "close past" as a pass a side's width from the marker: right over a ring,
+    wrong over a lane. `scratch/wf20/bb-sidetank-verify/fuzz8.ts` drives the lane (`LANE=`, `WOBK=`, `PASSWOB=`).
 - **THE 3D CAMERA CUTS ON A WORLD SWAP** (`renderCameras.ts`, `world.tick` going backwards): the
   chase camera used to ease across the field from the old robot to the new one.
 - ⚠️ **THE CARD COVERS THE FAR END OF THE FIELD, WALL TO WALL, IN EVERY FLAT VIEW. NOTHING A LESSON POINTS AT
@@ -1449,6 +1485,15 @@ on the tick its predicate went true, and a key still held from one step complete
     builds run past 90 s in the garden step more often (21 to 29): the collect step can now end across the hive
     from the garden. Re-measure on five seed sets or more before moving the block; two do not show a difference
     this size.
+  - **THE FAR-END, SIDE-TANK AND CAPTION FIXES TOGETHER, AGAINST THE LESSONS BEFORE THEM** (the commit "Tutorial:
+    BIOBUZZ and DECODE lessons finished"; six sets of 528 a side, four 2D and two 3D,
+    `scratch/wf21/fuzz-merged/`, `tools/agg.py`): finished 2,942 to 3,052 of 3,168; past 90 s 226 to 116 (shoot
+    119 to 26, collect 80 to 55, garden 27 to 34); ticks with the pollen marker under the card 464,562 to 3,630,
+    all nine lessons of the rest under 3D physics; G407 majors 6 to 5, warnings 186 to 243 (the side-intake
+    tank's 25 to 48: it now drives beside the spare block). Medians by step moved 0.1 s at most.
+  - THE TANK'S GARDEN NUMBER IS MOSTLY THE TOOL. Its driver never backs off a wall while the fire button is
+    held, and a tank pressed on the hive there stays for good. Given the back-off (`BACKFIRE=1`), tanks past
+    90 s in the garden step are 0 of 480 before them and 2 of 480 after, against 21 and 27 without.
 - ⚠️ **A NEW DRIVER DOES NOT TURN, AND AN INTAKE HAS A FACE.** Drive a robot sideways at a loose
   element and it shoves it along the floor for as long as the stick is held (BIOBUZZ measured: from 50
   degrees off the mouth; DECODE in the real app: 0 / 3 after 22 s). Both collect steps have a `coach`

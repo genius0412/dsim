@@ -858,6 +858,20 @@ const strayed = new WeakSet<World>();
  * From then on the marker is ONE pollen, the nearest, until the step is over: going back to the lane, or
  * from one to another at a like distance, would make it jump. A tank that collects in passing
  * (`sideOnlyTank`) keeps the lane until it is `PAST_IN` past a pollen it missed: its intake is at its middle.
+ *
+ * THAT TANK'S LANE IS THE ONE IT DRIVES, NOT THE ROW: as wide as the robot, its middle on the line the
+ * robot is staged on (`passY`), the row just inside one edge. Its lane was the row's, like every other
+ * build's, so the dots ran from the robot into the row 17 degrees off its nose, over a card that said to
+ * drive over the balls. Every scripted driver steered where the dots went and had rammed the row within
+ * 0.7 s; in 3D the pollen went as far as the far wall and against the hive frame, and 24 of 96 lessons
+ * were still collecting at 90 s. With this lane a driver that holds the line takes all four in 2 to 7 s
+ * (1 of 96 left, 13 to 5 in 2D). The band that takes a pollen is about an inch wide (`SIDE_REACH`), so
+ * the one thing that works is to drive dead straight, and the marker and the card both have to say so.
+ *
+ * ONE THAT WEAVES STILL MISSES, AND THIS LANE DOES NOT HELP IT. Steering at the lane's middle with the
+ * scripted drivers' rough hand, 12 of 60 lessons were still collecting at 90 s in 3D (21 with the old
+ * lane) and 14 of 60 in 2D (8); with a fifth of that weave, 12 (8) and 7 (5). After a miss the marker is
+ * a ring on one pollen and the band is still an inch (`PASS_LINE`): that part is not solved.
  */
 const PAST_IN = 10;
 function pollenLane(world: World, r: RobotState): TutorialTarget | null {
@@ -877,8 +891,11 @@ function pollenLane(world: World, r: RobotState): TutorialTarget | null {
   const broken = own(r, r.pos.x, r.pos.y).x < hi - (passing ? PAST_IN : 0) || (!passing && xs.some((x, i) => i > 0 && x - xs[i - 1] > ROW_GAP));
   if (xs.length === 0 || broken) strayed.add(world);
   if (strayed.has(world)) return nearestPollen(world, r);
-  const a = own(r, lo - 2, LANE_Y - 3);
-  const b = own(r, hi + 2, LANE_Y + 3);
+  // a build that collects in passing gets the lane it DRIVES, with the row along one side of it (`passY`)
+  const y = passing ? passY(r.spec) : LANE_Y;
+  const half = passing ? sideReach(r.spec) + 3 : 3;
+  const a = own(r, lo - 2, y - half);
+  const b = own(r, hi + 2, y + half);
   // a LANE: it runs away from the driver, so its 2D label stands beside it and not above its far
   // end, which is under the card in that view (`TutorialTarget.lane`)
   return { kind: 'zone', x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y), label: 'Pollen', lane: true };
@@ -957,6 +974,12 @@ const SIDE_REACH = -1;
 /** how far to its side such a robot has the row */
 function sideReach(spec: RobotSpec): number {
   return Math.abs(mouthPoint(spec).y) + SIDE_REACH;
+}
+
+/** the line such a robot drives to take the row, canonical (BLUE frame): the row is on its first intake's side.
+ *  The collect step stages it there, and its marker's middle is this line (`pollenLane`) */
+function passY(spec: RobotSpec): number {
+  return LANE_Y + mouthNormal(spec).y * sideReach(spec);
 }
 
 /**
@@ -1082,6 +1105,23 @@ function farLine(c: TutorialHintCtx): Hint {
 /** for a tank with its intakes on its sides (`sideOnlyTank`): it cannot take a pollen it drives at, nor one
  *  it has turned a side to, and with no line of its own it shoved the one it had missed about for good */
 const PASS_LINE: Hint = ['Your intakes are on your sides. Drive close past the pollen, not at it.'];
+
+/** `PASS_LINE` WITH THE FAST WAY BACK IN IT (`passLine`) */
+function passLine(c: TutorialHintCtx): Hint {
+  const reset = keyOrNull(c, 'restart');
+  return reset ? say`Your intakes are on your sides. Drive close past the pollen, or press ${reset} to reset.` : ['Your intakes are on your sides. Drive close past the pollen, or use Reset step.'];
+}
+/** the shoot step's, for one that has shot everything away: Reset there hands back a full hopper (`passLine`) */
+function dryPassLine(c: TutorialHintCtx): Hint {
+  const reset = keyOrNull(c, 'restart');
+  return reset ? say`Out of pollen. Drive close past more, or press ${reset} to reset.` : ['Out of pollen. Drive close past more, or use Reset step.'];
+}
+/** does a pass straight up the staged line take the whole row, so that Reset is a way back for this build? */
+function passTakesRow(spec: RobotSpec): boolean {
+  return !spec.imported && bbIntakeKindOf(spec) !== 'siderollers';
+}
+/** how long the collect step's hint is up before such a tank's line may take its place, s (`passLine`) */
+const PASS_READ_S = 4.5;
 const ROLLER_LINE: Hint = ['Line up a side roller with the pollen, not the middle of your robot.'];
 
 /** CAN THIS BUILD TAKE A POLLEN OUT OF A FLOWER WITH ITS OWN INTAKE? Side rollers reach the
@@ -1402,12 +1442,13 @@ const steps: TutorialStep[] = [
     id: 'capture',
     title: 'Pick up pollen',
     touchCue: 'intake',
-    hint: (c) => intakeHint(c, 'Drive over the yellow balls'),
+    // a tank that collects in passing cannot drive over them (`sideOnlyTank`): told to, it rams the row
+    hint: (c, spec) => intakeHint(c, spec && sideOnlyTank(spec) ? 'Drive straight ahead, close past the yellow balls' : 'Drive over the yellow balls'),
     why: 'The yellow balls are pollen. You score with them.',
     stage: (w, id) => {
       const r = me(w, id);
       const n = r ? mouthNormal(r.spec) : { x: 1, y: 0 };
-      if (r && sideOnlyTank(r.spec)) place(w, id, collectX(r), LANE_Y + n.y * sideReach(r.spec), AWAY);
+      if (r && sideOnlyTank(r.spec)) place(w, id, collectX(r), passY(r.spec), AWAY);
       else place(w, id, collectX(r), LANE_Y, AWAY - datan2(n.y, n.x));
       layPollenRow(w, id);
     },
@@ -1443,12 +1484,15 @@ const steps: TutorialStep[] = [
     // the only way out, and nothing else on the card says so.
     // Armed at 1.5 s, not the default 8: no player doing fine meets the condition, and by 8 s the
     // pollen is against a wall.
-    coachS: 1.5,
+    coachS: (spec) => (sideOnlyTank(spec) ? PASS_READ_S : 1.5),
     coach: (w, id, c, turn) => {
       const r = me(w, id);
       const p = r ? markedPollen(w, r) : null;
       if (r && outOfSight(w, r, p, 'capture')) return farLine(c);
-      if (r && sideOnlyTank(r.spec)) return r.hopper.length < bbHopperCap(r.spec) && pollenLane(w, r)?.kind === 'spot' ? PASS_LINE : null;
+      if (r && sideOnlyTank(r.spec)) {
+        if (hopperFull(r) || pollenLane(w, r)?.kind !== 'spot') return null;
+        return passTakesRow(r.spec) ? passLine(c) : PASS_LINE;
+      }
       if (!r || !p) return null;
       if (turn ?? mustTurn(r, p)) return say`Only the green side picks up. Turn it to the pollen with ${turnHint(c)}.`;
       return betweenRollers(r, p) ? ROLLER_LINE : null;
@@ -1551,7 +1595,7 @@ const steps: TutorialStep[] = [
       if (outOfSight(w, r, near, 'shoot')) return farLine(c);
       if (near) {
         const dry = r.hopper.length === 0;
-        if (sideOnlyTank(r.spec)) return dry ? ['Out of pollen. Drive close past more: your intakes are on your sides.'] : PASS_LINE;
+        if (sideOnlyTank(r.spec)) return dry ? dryPassLine(c) : passLine(c);
         if (turn ?? offIntake(r, near)) return say`${dry ? 'Out of pollen.' : `Get ${short} more.`} Turn the green side to ${dry ? 'more' : 'the next'} with ${turnHint(c)}.`;
         if (betweenRollers(r, near)) return ROLLER_LINE;
         // the side that is up after a tip starts empty, and the tally jumps from 3 to 8 with no reason given

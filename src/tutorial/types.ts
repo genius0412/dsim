@@ -138,8 +138,12 @@ export interface TutorialStep {
    * A function rather than a string because the bindings are rebindable and a pad can be
    * plugged in mid-tutorial: a hint baked at module load says SPACE to somebody who moved
    * fire onto F, which is the single most confusing thing a tutorial can do.
+   *
+   * `spec` is the robot the lesson is run with, for a step whose instruction is not the same for
+   * every build (BIOBUZZ's collect step: a tank with side intakes cannot "drive over" anything).
+   * Absent when a check asks with no robot: then it is the line most builds get.
    */
-  hint(ctx: TutorialHintCtx): Hint;
+  hint(ctx: TutorialHintCtx, spec?: RobotSpec): Hint;
   /**
    * STAGE the situation this step teaches, on a world that has just been built.
    *
@@ -219,8 +223,13 @@ export interface TutorialStep {
    * the goal), or null when nothing is wrong. Shown once the step is `coachS` old.
    */
   coach?(world: World, robotId: number, ctx: TutorialHintCtx, turn?: boolean): Hint | null;
-  /** seconds before `coach` may speak (default 8): a player doing fine is left alone. */
-  coachS?: number;
+  /**
+   * seconds before `coach` may speak (default 8): a player doing fine is left alone.
+   *
+   * BY BUILD where the hint is (`hint(ctx, spec)`): the line takes the hint's place, so a build with a
+   * longer hint needs longer to have read it (three words a second).
+   */
+  coachS?: number | ((spec: RobotSpec) => number);
   /** `done` has to hold this many seconds before the step completes, so an arrival is felt
    * rather than clipped by a corner at speed. Default 0. */
   settleS?: number;

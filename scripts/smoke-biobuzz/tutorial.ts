@@ -4107,6 +4107,331 @@ export function tutorialChecks(check: Check): void {
     }
   }
   {
+    // ── ...AND ITS MARKER IS THE LANE IT DRIVES, NOT THE ROW ──
+    // The lane was the row's, as it is for a build that drives over the pollen: the dots ran from the
+    // robot into the row, 17 degrees off its nose, over "Drive over the yellow balls". A driver that
+    // goes where the marker is rammed the row inside a second and then chased four pollen about the
+    // field with a band an inch wide (3D: 8 of 32 scripted lessons still collecting at 90 s).
+    const collect = bbStep('capture');
+    const said = (c: TutorialHintCtx, spec: RobotSpec): string => hintText(new TutorialRunner(BIOBUZZ_TUTORIAL, spec).steps.find((s) => s.id === 'capture')!.hint(c, spec));
+    const show = (t: TutorialTarget | null): string => (t === null ? 'null' : t.kind === 'spot' ? `${t.label}@${t.x.toFixed(1)},${t.y.toFixed(1)}` : `${t.label}[${t.x0.toFixed(1)}..${t.x1.toFixed(1)}, ${t.y0.toFixed(1)}..${t.y1.toFixed(1)}]`);
+    for (const alliance of ['blue', 'red'] as const) {
+      for (const [length, width] of [[18, 18], [15, 17], [14, 14]]) {
+        const spec = coerceSpec({ ...BB_DEFAULT_SPEC, drivetrain: 'tank', intakeMount: 'side', length, width } as RobotSpec, BB_DEFAULT_SPEC, 'biobuzz');
+        const w = tutorialWorld(alliance, spec, '2d');
+        collect.stage?.(w, 0);
+        const r = w.robots[0]!;
+        const t = collect.target?.(w, 0) ?? null;
+        const c = t ? centreOf(t) : { x: 0, y: 0 };
+        // how far off the robot's nose the dotted lead leaves it, and how far to its side the lane's middle is
+        const off = Math.abs(wrapAngle(Math.atan2(c.y - r.pos.y, c.x - r.pos.x) - r.heading));
+        const row = w.balls.filter((b) => b.state.kind === 'ground' && bbKindOf(b) === 'pollen' && Math.abs(b.pos.y - r.pos.y) < 16 && Math.abs(b.pos.x - r.pos.x) < 60);
+        const f = bbFootprint(spec);
+        const inLane = t?.kind === 'zone' && row.every((b) => b.pos.x > t.x0 && b.pos.x < t.x1 && b.pos.y - 1.4 > t.y0 && b.pos.y + 1.4 < t.y1);
+        const fits = t?.kind === 'zone' && r.pos.y - f.half > t.y0 && r.pos.y + f.half < t.y1;
+        check(
+          `collect (${alliance}, ${length}x${width}): a tank with side intakes has its marker straight ahead, the robot and the row both inside it`,
+          t?.kind === 'zone' && t.lane === true && t.label === 'Pollen' && off < (1 * Math.PI) / 180 && row.length === 4 && inLane && fits && !t.via,
+          `${show(t)}; robot ${r.pos.x.toFixed(1)},${r.pos.y.toFixed(1)}; lead ${((off * 180) / Math.PI).toFixed(1)} degrees off its nose; ${row.length} pollen beside it, in the lane ${inLane}, robot in the lane ${fits}`,
+        );
+      }
+      for (const physics of ['2d', '3d'] as const) {
+        for (const speed of [1, 0.6]) {
+          // the lane's own kind of driver: it turns its nose to the middle of the marker and drives there
+          const spec = coerceSpec({ ...BB_DEFAULT_SPEC, drivetrain: 'tank', intakeMount: 'side' } as RobotSpec, BB_DEFAULT_SPEC, 'biobuzz');
+          const w = tutorialWorld(alliance, spec, physics);
+          const runner = new TutorialRunner(BIOBUZZ_TUTORIAL, spec);
+          while (runner.step && runner.step.id !== 'capture') runner.advance(true);
+          runner.stage(w, 0);
+          const r = w.robots[0]!;
+          let t = 0;
+          let line = 0;
+          for (; t < 300 && !collect.done(w, 0); t++) {
+            const m = collect.target?.(w, 0) ?? null;
+            const c = m ? centreOf(m) : r.pos;
+            const err = hyp(c.x - r.pos.x, c.y - r.pos.y) > 6 ? wrapAngle(Math.atan2(c.y - r.pos.y, c.x - r.pos.x) - r.heading) : 0;
+            const drive = cmd({ driveY: speed, rotate: Math.max(-1, Math.min(1, err * 2)), intake: true });
+            resolveTankSides(drive, 'normal', false);
+            biobuzzStep(w, SIM_DT, new Map([[0, drive]]));
+            if (collect.coach?.(w, 0, touch)) line++;
+          }
+          check(
+            `collect: a tank with side intakes that steers at the middle of its marker takes all four (${alliance}, ${physics}, speed ${speed})`,
+            collect.done(w, 0) && line === 0,
+            `held ${heldPollen(w)} after ${secs(t)}, coach on ${line} ticks, robot at ${r.pos.x.toFixed(1)},${r.pos.y.toFixed(1)}`,
+          );
+        }
+      }
+    }
+    // the card: it cannot "drive over" a pollen, and with those words the row was rammed
+    const tankSide = coerceSpec({ ...BB_DEFAULT_SPEC, drivetrain: 'tank', intakeMount: 'side' } as RobotSpec, BB_DEFAULT_SPEC, 'biobuzz');
+    const strafes = coerceSpec({ ...BB_DEFAULT_SPEC, intakeMount: 'side' } as RobotSpec, BB_DEFAULT_SPEC, 'biobuzz');
+    const tankFront = coerceSpec({ ...BB_DEFAULT_SPEC, drivetrain: 'tank' } as RobotSpec, BB_DEFAULT_SPEC, 'biobuzz');
+    const devices = [kb, pad, touch].flatMap((c) => [{ ...c, tank: 'arcade' as const, autoIntake: true }, { ...c, tank: 'arcade' as const, autoIntake: false }]);
+    const passes = devices.map((c) => said(c, tankSide));
+    const others = [BB_DEFAULT_SPEC, strafes, tankFront].flatMap((spec) => devices.map((c) => said(c, spec)));
+    check(
+      'collect: the card tells a tank with side intakes to drive straight ahead, close past the yellow balls, and every other build to drive over them',
+      passes.every((l) => /^Drive straight ahead, close past the yellow balls[ .]/.test(l) && !/over/.test(l) && words(l) <= 16 && l.length <= 88 && l.endsWith('.')) &&
+        others.every((l) => /^Drive over the yellow balls[ .]/.test(l)) &&
+        /^Drive over the yellow balls/.test(hintText(collect.hint(touch))),
+      `${passes.join(' | ')} || ${others[0]} || ${hintText(collect.hint(touch))}`,
+    );
+    // ...AND THE CARD GETS IT FROM THE RUNNER (`TutorialRunner.view` hands the step the robot). The check above asks
+    // the step itself, so it passed with the runner still calling `hint(ctx)` and the card saying "Drive over".
+    // The rule block for every hint asks with no robot either, so this line's copy rules are held here.
+    const card = (spec: RobotSpec, c: TutorialHintCtx): Hint => {
+      const runner = new TutorialRunner(BIOBUZZ_TUTORIAL, spec);
+      while (runner.step && runner.step.id !== 'capture') runner.advance(true);
+      const w = tutorialWorld('blue', spec, '2d');
+      runner.stage(w, 0);
+      return runner.view(c, w, 0).hint;
+    };
+    const shown = devices.map((c) => card(tankSide, c));
+    const lines = shown.map((h) => hintText(h));
+    const prose = shown.map((h) => h.filter((p): p is string => typeof p === 'string').join(' '));
+    check(
+      'collect: the card on screen shows a tank with side intakes that line, through the runner, and it keeps the copy rules on every device',
+      lines.every((l, i) => /^Drive straight ahead, close past the yellow balls[ .]/.test(l) && l === passes[i] && !/\s\.|\.\.|\s{2,}|\s$|'|[—–]| - /.test(l)) &&
+        prose.every((p) => !/[A-Z]{3,}/.test(p)) &&
+        [BB_DEFAULT_SPEC, strafes, tankFront].every((spec) => devices.every((c) => /^Drive over the yellow balls[ .]/.test(hintText(card(spec, c))))),
+      lines.join(' | '),
+    );
+  }
+  {
+    // ── ...AND ONCE IT HAS MISSED, ITS CARD NAMES THE FAST WAY BACK: RESET, AND THEN STRAIGHT AHEAD ──
+    // One touch of the turn control loses the pass, and the pollen then have to be taken one at a time through a
+    // band an inch wide. Every long lesson this build still had was in that. Reset step lays the row again with
+    // the robot beside it, and forward only takes it in 0.8 to 2.6 s.
+    const said = (h: Hint | null | undefined): string => (h ? hintText(h) : '');
+    const sideTank = (kind: string, length = 15, width = 17): RobotSpec =>
+      coerceSpec({ ...BB_DEFAULT_SPEC, drivetrain: 'tank', intakeMount: 'side', length, width, bbMech: { ...BB_DEFAULT_SPEC.bbMech!, intake: { kind } } } as RobotSpec, BB_DEFAULT_SPEC, 'biobuzz');
+    const sweeper = sideTank('sweeper');
+    const openAt = (spec: RobotSpec, id: string, w: World): TutorialRunner => {
+      const run = new TutorialRunner(BIOBUZZ_TUTORIAL, spec);
+      while (run.step && run.step.id !== id) run.advance(true);
+      run.stage(w, 0);
+      return run;
+    };
+    const drive = (y: number, turn = 0, fire = false): RobotCommand => {
+      const c = cmd({ driveY: y, rotate: turn, intake: true, fire });
+      resolveTankSides(c, 'normal', false);
+      return c;
+    };
+    /** the collect step with the pass lost: the robot is past the row and has taken none of it */
+    const missed = (spec: RobotSpec, alliance: Alliance): { w: World; run: TutorialRunner } => {
+      const w = tutorialWorld(alliance, spec, '2d');
+      const run = openAt(spec, 'capture', w);
+      const side = alliance === 'blue' ? 1 : -1;
+      w.robots[0]!.pos = { x: 15 * side, y: 20 * side };
+      return { w, run };
+    };
+    /** the card, read on every tick: when its own line first comes up, and what the hint under it was */
+    const firstLine = (run: TutorialRunner, w: World, c: TutorialHintCtx): { at: number; line: string; hint: string } => {
+      for (let t = 1; t <= 600; t++) {
+        run.tick(w, 0);
+        const v = run.view(c, w, 0);
+        if (v.coach) return { at: t * SIM_DT, line: said(v.coach), hint: hintText(v.hint) };
+      }
+      return { at: Infinity, line: '', hint: '' };
+    };
+    const arcade = { tank: 'arcade' as const };
+    const reb = cloneBindings(DEFAULT_BINDINGS);
+    reb.keys.restart = ['t'];
+    const unbound = cloneBindings(DEFAULT_BINDINGS);
+    unbound.keys.restart = [];
+    const key = control(kb, 'restart', 'restart').key;
+    const button = control(pad, 'restart', 'restart').key;
+    const LINE = 'Your intakes are on your sides. Drive close past the pollen, or ';
+    const DRY = 'Out of pollen. Drive close past more, or ';
+    /** the house copy rules for a line: sentences, 16 words, no dash, two lines of a phone's bar (88), and 80 where the pad is the screen's own */
+    const fits = (l: string, onTouch: boolean): boolean => /^[A-Z]/.test(l) && l.endsWith('.') && words(l) <= 16 && l.length <= (onTouch ? 80 : 88) && !/[—–]| - |'|\s\.|\.\.|\s{2,}/.test(l);
+
+    // THE WORDS, by the player's own control: a key, a key they moved, no key at all, a pad, a touch screen
+    for (const alliance of ['blue', 'red'] as const) {
+      const { w, run } = missed(sweeper, alliance);
+      for (let t = 0; t < 300; t++) run.tick(w, 0);
+      const devices: TutorialHintCtx[] = [kb, { ...kb, bindings: reb }, { ...kb, bindings: unbound }, pad, touch].map((c) => ({ ...c, ...arcade }));
+      const cards = devices.map((c) => run.view(c, w, 0).coach);
+      const lines = cards.map(said);
+      // the control is a keycap of its own and never part of the prose
+      const caps = cards.map((h) => (h ?? []).filter((p) => typeof p !== 'string').map((p) => (typeof p === 'string' ? p : p.key)).join());
+      const prose = cards.map((h) => (h ?? []).filter((p): p is string => typeof p === 'string').join(' '));
+      // ...AND IT DOES NOT COME AND GO: the robot wanders about the field after its miss, and the card is read on every tick
+      const r = w.robots[0]!;
+      const side = alliance === 'blue' ? 1 : -1;
+      const seen = new Set<string>();
+      for (let t = 0; t < 360; t++) {
+        r.pos = { x: (15 + 30 * Math.sin(t * 0.05)) * side, y: (20 + 25 * Math.cos(t * 0.031)) * side };
+        r.heading = wrapAngle(t * 0.07);
+        run.tick(w, 0);
+        seen.add(said(run.view(devices[0], w, 0).coach));
+      }
+      check(
+        `collect (${alliance}): a tank with side intakes that has missed is told the fast way back, Reset, by its own control on a keyboard, a pad and a touch screen, in one line that stays`,
+        lines[0] === `${LINE}press ${key} to reset.` && lines[1] === `${LINE}press T to reset.` && lines[2] === `${LINE}use Reset step.` && lines[3] === `${LINE}press ${button} to reset.` && lines[4] === `${LINE}use Reset step.` &&
+          caps.join('|') === `${key}|T||${button}|` && prose.every((p) => !/[A-Z]{3,}/.test(p)) && lines.every((l, i) => fits(l, i === 4)) && seen.size === 1 && seen.has(lines[0]) && run.target(w, 0)?.kind === 'spot',
+        `${lines.join(' | ')} (${lines.map((l) => `${words(l)} words, ${l.length}`).join('; ')}); wandering: ${seen.size} line(s)`,
+      );
+    }
+
+    // THE HINT FIRST: the line takes its place, and a pass can be lost half a second in. Three words a second
+    {
+      const waits: string[] = [];
+      let ok = true;
+      for (const dev of [kb, pad, touch])
+        for (const autoIntake of [true, false]) {
+          const { w, run } = missed(sweeper, 'blue');
+          const c = { ...dev, ...arcade, autoIntake };
+          const before = run.view(c, w, 0);
+          const first = firstLine(run, w, c);
+          const read = words(hintText(before.hint)) / 3;
+          if (before.coach !== null || !(first.at >= read) || first.at > 5 || !first.line.startsWith(LINE) || first.hint !== hintText(before.hint)) ok = false;
+          waits.push(`${words(hintText(before.hint))} words, line at ${first.at.toFixed(2)} s`);
+        }
+      check('collect: that line leaves the hint its reading time first (three words a second) on every device, and is up inside 5 s', ok, waits.join('; '));
+    }
+
+    // RESET IS NAMED ONLY WHERE A STRAIGHT PASS TAKES THE WHOLE ROW. Side rollers under 3D physics leave one behind
+    // in about half of them however straight the robot is driven: named there, a player who did everything right
+    // would reset for good.
+    {
+      const out: string[] = [];
+      let ok = true;
+      for (const kind of ['sweeper', 'ramp', 'siderollers']) {
+        let left = 0;
+        let runs = 0;
+        for (const physics of ['2d', '3d'] as const)
+          for (const [length, width] of [[15, 17], [14, 14], [18, 18]])
+            for (const stick of [1, 0.6]) {
+              const spec = sideTank(kind, length, width);
+              const w = tutorialWorld('blue', spec, physics);
+              const run = openAt(spec, 'capture', w);
+              for (let t = 0; t < 240 && run.phase === 'active'; t++) {
+                biobuzzStep(w, SIM_DT, new Map([[0, drive(stick)]]));
+                run.tick(w, 0);
+              }
+              runs++;
+              if (run.phase === 'active') left++;
+            }
+        const { w, run } = missed(sideTank(kind), 'blue');
+        for (let t = 0; t < 300; t++) run.tick(w, 0);
+        const line = said(run.view({ ...kb, ...arcade }, w, 0).coach);
+        const names = /reset\.$/.test(line);
+        if (names !== (left === 0) || !line.startsWith('Your intakes are on your sides. Drive close past the pollen, ') || (!names && line !== 'Your intakes are on your sides. Drive close past the pollen, not at it.')) ok = false;
+        out.push(`${kind}: ${left} of ${runs} straight passes left one behind, line "${line}"`);
+      }
+      check('collect: the line names Reset for exactly the side intakes whose straight pass takes the whole row (a sweeper and a ramp; not side rollers, which leave one behind under 3D physics)', ok && /siderollers: [1-9]/.test(out[2]), out.join('; '));
+    }
+
+    // ...AND IT IS THE FAST WAY BACK: a player who turned on the first pass, read the card, used Reset and then
+    // only pushed forward. And one who is doing fine never sees the line, however slowly they drive
+    for (const alliance of ['blue', 'red'] as const)
+      for (const physics of ['2d', '3d'] as const) {
+        let w = tutorialWorld(alliance, sweeper, physics);
+        const run = openAt(sweeper, 'capture', w);
+        const c = { ...kb, ...arcade };
+        let told = -1;
+        let pressed = -1;
+        let back = -1;
+        let lost = 0;
+        let k = 0;
+        for (; k < 1500 && run.phase !== 'success'; k++) {
+          const line = run.phase === 'active' ? said(run.view(c, w, 0).coach) : '';
+          if (told < 0 && /or press \S+ to reset\.$/.test(line)) {
+            told = k;
+            lost = heldPollen(w);
+          }
+          // two seconds to read it, then the key
+          if (told >= 0 && pressed < 0 && k - told >= 120) {
+            run.reset();
+            pressed = k;
+          }
+          // forward with the turn control touched for 8 ticks, then hands off; after the Reset, forward and nothing else
+          const input = back >= 0 ? drive(0.7) : k < 90 ? drive(1, k >= 9 && k < 17 ? 1 : 0) : cmd({});
+          biobuzzStep(w, SIM_DT, new Map([[0, input]]));
+          if (run.tick(w, 0) === 'replay') {
+            run.replay();
+            w = tutorialWorld(alliance, sweeper, physics);
+            run.stage(w, 0);
+            back = k;
+          }
+        }
+        check(
+          `collect (${alliance}, ${physics}): a tank with side intakes that turned on its pass, then did what the card says (Reset, forward only), has all four inside 3 s of the row coming back`,
+          told >= 0 && lost < 4 && back > pressed && run.phase === 'success' && heldPollen(w) === 4 && (k - back) * SIM_DT <= 3 && k * SIM_DT <= 12,
+          `held ${lost} of 4 when told at ${secs(told)}, Reset at ${secs(pressed)}, row back at ${secs(back)}, done ${run.phase === 'success' ? secs(k - back) + ' later' : 'never'} (${heldPollen(w)} held)`,
+        );
+      }
+    {
+      const slow: string[] = [];
+      let ok = true;
+      for (const physics of ['2d', '3d'] as const)
+        for (const stick of [0.2, 0.3, 1]) {
+          const w = tutorialWorld('blue', sweeper, physics);
+          const run = openAt(sweeper, 'capture', w);
+          let spoke = 0;
+          let t = 0;
+          for (; t < 600 && run.phase === 'active'; t++) {
+            biobuzzStep(w, SIM_DT, new Map([[0, drive(stick)]]));
+            run.tick(w, 0);
+            if (run.phase === 'active' && run.view({ ...kb, ...arcade }, w, 0).coach) spoke++;
+          }
+          if (run.phase === 'active' || spoke > 0) ok = false;
+          slow.push(`${physics} stick ${stick}: ${secs(t)}, line on ${spoke} ticks`);
+        }
+      check('collect: a tank with side intakes that drives straight is done before the line could speak, at any stick from 0.2 up, and is never shown it', ok, slow.join('; '));
+    }
+
+    // THE SHOOT STEP: short of pollen there, this build is sent to take single pollen in passing, the same inch.
+    // Reset hands it its four back with the shooting spot straight ahead
+    for (const alliance of ['blue', 'red'] as const) {
+      const lines: string[] = [];
+      for (const [kind, keep] of [['sweeper', 0], ['sweeper', 1], ['siderollers', 0]] as const) {
+        const spec = sideTank(kind);
+        const w = tutorialWorld(alliance, spec, '2d');
+        const run = openAt(spec, 'shoot', w);
+        const r = w.robots[0]!;
+        // shot away: all of it, or all but one (the cell asks for three)
+        const held = w.balls.filter((b) => b.state.kind === 'held' && b.state.robot === 0);
+        for (const b of held.slice(keep)) b.state = { kind: 'stock', alliance };
+        r.hopper.length = keep;
+        for (let t = 0; t < 120; t++) run.tick(w, 0);
+        for (const c of [kb, pad, touch]) lines.push(said(run.view({ ...c, ...arcade }, w, 0).coach));
+      }
+      const want = (lead: string): string[] => [`${lead}press ${key} to reset.`, `${lead}press ${button} to reset.`, `${lead}use Reset step.`];
+      check(
+        `shoot (${alliance}): a tank with side intakes that is out of pollen, or short of it, is told Reset by its own control, whatever its intake`,
+        lines.join('|') === [...want(DRY), ...want(LINE), ...want(DRY)].join('|') && lines.every((l, i) => fits(l, i % 3 === 2)),
+        lines.map((l) => `${l} (${words(l)}, ${l.length})`).join(' | '),
+      );
+      for (const physics of ['2d', '3d'] as const) {
+        // what Reset stages, and a player who then drives forward only and shoots on the marker
+        const w = tutorialWorld(alliance, sweeper, physics);
+        const run = openAt(sweeper, 'shoot', w);
+        const r = w.robots[0]!;
+        const t0 = run.target(w, 0);
+        const spot = t0 ? centreOf(t0) : { x: 0, y: 0 };
+        const full = heldPollen(w);
+        const off = Math.abs(wrapAngle(Math.atan2(spot.y - r.pos.y, spot.x - r.pos.x) - r.heading));
+        const far = hyp(spot.x - r.pos.x, spot.y - r.pos.y);
+        let k = 0;
+        let spoke = 0;
+        for (; k < 900 && run.phase === 'active'; k++) {
+          const there = hyp(spot.x - r.pos.x, spot.y - r.pos.y) < 4;
+          biobuzzStep(w, SIM_DT, new Map([[0, there ? drive(0, 0, true) : drive(0.6)]]));
+          run.tick(w, 0);
+          if (run.phase === 'active' && /reset/i.test(said(run.view({ ...kb, ...arcade }, w, 0).coach))) spoke++;
+        }
+        check(
+          `shoot (${alliance}, ${physics}): Reset hands a tank with side intakes a full hopper with the shooting spot straight ahead, and forward and fire from there tips the hive inside 8 s with no line about Reset`,
+          full === bbHopperCap(sweeper) && full >= 4 && t0?.label === 'Shoot from here' && off < (3 * Math.PI) / 180 && far < 40 && run.phase === 'success' && k * SIM_DT <= 8 && spoke === 0,
+          `${full} held, spot ${far.toFixed(1)} in ahead and ${((off * 180) / Math.PI).toFixed(1)} degrees off the nose; ${run.phase === 'success' ? `tipped at ${secs(k)}` : 'not tipped'}, Reset named on ${spoke} ticks`,
+        );
+      }
+    }
+  }
+  {
     // Two worlds of the same seed, staged the same way, must be byte-identical: staging runs at
     // tick 0 of a world a replay would have to rebuild, so a draw from a clock or from
     // `Math.random` here would make a tutorial step a thing that cannot be reproduced.
@@ -5176,6 +5501,37 @@ export function tutorialChecks(check: Check): void {
         }
       }
       check('marker: as every step opens, on a phone both ways up and a desktop, its name is on the canvas, clear of the tutorial card and the robot, and at least 15 px', bad.length === 0 && n >= 40, bad.join('; ') || `${n} views`);
+
+      // a tank with side intakes has a collect lane as wide as itself, and stands at its near end (`pollenLane`)
+      const wide: string[] = [];
+      let lanes = 0;
+      for (const [length, width] of [[18, 18], [15, 17], [14, 14]]) {
+        const spec = coerceSpec({ ...BB_DEFAULT_SPEC, drivetrain: 'tank', intakeMount: 'side', length, width } as RobotSpec, BB_DEFAULT_SPEC, 'biobuzz');
+        const mod = moduleFor('biobuzz');
+        const step = mod.tutorial!.steps.find((s) => s.id === 'capture')!;
+        for (const alliance of ['blue', 'red'] as const) {
+          for (const scr of MARKER_SCREENS) {
+            const { view } = flatMarkerView(scr.w, scr.h, alliance, scr.coarse, scr.card, mod.bounds);
+            const w = tutorialWorld(alliance, spec, '2d');
+            mod.tutorial!.seedWorld?.(w, 0);
+            step.stage?.(w, 0);
+            const t = step.target?.(w, 0);
+            const at = `${length}x${width} ${alliance} ${scr.name}`;
+            if (!t || t.kind !== 'zone') {
+              wide.push(`${at}: no lane`);
+              continue;
+            }
+            const r = bodyFor(w.robots[0]!);
+            const q = markerShot(t, r, view);
+            const main = q.labels.find((l) => l.text === t.label);
+            lanes++;
+            if (!main || main.alpha < 0.5) wide.push(`${at}: ${main ? `faint (${main.alpha.toFixed(2)}) ${say(main.box)}` : 'no label'}`);
+            else if (!inside(main.box, view) || boxGap(main.box, scr.card) < 0 || boxGap(main.box, bodyOf(view, r)) < 0 || main.px < 15)
+              wide.push(`${at}: label ${say(main.box)} ${main.px}px, robot ${say(bodyOf(view, r))}`);
+          }
+        }
+      }
+      check('marker: the lane a tank with side intakes drives has its name on the canvas, clear of the card and of the robot at its near end', wide.length === 0 && lanes === 18, wide.join('; ') || `${lanes} views`);
 
       // anywhere at all on the field, both sides, and zoomed in on the robot
       const lost: string[] = [];
@@ -6535,7 +6891,8 @@ export function tutorialChecks(check: Check): void {
         const w = tutorialWorld(alliance, spec, '2d');
         const run = opened(BIOBUZZ_TUTORIAL, spec, 'capture', w);
         const r = w.robots[0]!;
-        for (let t = 0; t < 120; t++) run.tick(w, 0);
+        // five seconds: this build's line waits for its hint to be read (`PASS_READ_S`)
+        for (let t = 0; t < 300; t++) run.tick(w, 0);
         const staged = [said(run.view(touch, w, 0).coach), at(w, run)];
         r.pos = { x: 15 * side, y: 20 * side };
         const missed = [said(run.view(touch, w, 0).coach), run.target(w, 0)?.kind];

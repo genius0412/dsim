@@ -231,7 +231,8 @@ export class TutorialRunner {
 
   /** may the step's own line speak yet? */
   private speaks(s: TutorialStep): boolean {
-    return this.ticks * SIM_DT >= (s.coachS ?? DEFAULT_COACH_S);
+    const after = typeof s.coachS === 'function' ? s.coachS(this.robotSpec) : s.coachS;
+    return this.ticks * SIM_DT >= (after ?? DEFAULT_COACH_S);
   }
 
   /** the steadied `turn`, once a tick. Nothing is held before the line may speak: no one has seen it */
@@ -483,7 +484,7 @@ export class TutorialRunner {
       count: this.steps.length,
       id: s.id,
       title: s.title,
-      hint: resolveHint(s.hint(ctx)),
+      hint: resolveHint(s.hint(ctx, this.robotSpec)),
       elapsedS,
       stuck: active && elapsedS >= (s.nudgeS ?? DEFAULT_NUDGE_S),
       finished: false,
