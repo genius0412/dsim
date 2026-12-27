@@ -121,11 +121,13 @@ export function CareerPanel({
               <span className="sv">{elo1 ? elo1.rating : '—'}</span>
               <span className="sl">1v1 rating</span>
               <span className="sl">{elo1 ? `${rankTag(elo1.rank)} · ${elo1.games} games` : 'Unplaced'}</span>
+              {!!elo1?.decay && <span className="sl">−{elo1.decay} from time away</span>}
             </div>
             <div className="ds-stat">
               <span className="sv">{elo2 ? elo2.rating : '—'}</span>
               <span className="sl">2v2 rating</span>
               <span className="sl">{elo2 ? `${rankTag(elo2.rank)} · ${elo2.games} games` : 'Unplaced'}</span>
+              {!!elo2?.decay && <span className="sl">−{elo2.decay} from time away</span>}
             </div>
             <div className="ds-stat">
               <span className="sv">{solo?.best ?? '—'}</span>

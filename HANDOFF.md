@@ -1,3 +1,12 @@
+# HANDOFF — 2026-12-26 (ranked decay on BIOBUZZ 1v1, branch `ranked-decay` off `main`)
+
+**State: a PR into `main`, NOT merged and NOT deployed. SERVER CHANGE with migration 0066.** `dbtest` (941), `build`, `server:check`, `uiaudit`, `docaudit`, `bundleaudit`, `contrast` pass. `npm test`: every check passes but nine BIOBUZZ speed limits, on a loaded PC; nothing under `src/sim` or `src/games` changed. Rules in `docs/area/accounts.md`, "RANKED DECAY".
+
+- **What:** the board shows skill rating minus points lost to time away. Matchmaking and Glicko-2 still use the skill rating.
+- **Nobody drops on day one:** 0066 gives every current BIOBUZZ 1v1 row a full 21 days.
+- **Order:** merge, Fly deploy (the migration runs at boot), Vercel, then publish the note in `docs/releases/2026-12-26-ranked-decay.md` from `/admin`.
+- **When this reaches `alpha`:** `server/communityEvents.ts` there ranks by `rating` itself ("the live board's order") and must read the board rating instead, or its overtake toasts will disagree with the board. `alpha`'s migrations stop at 0065, so 0066 is free.
+
 # HANDOFF — 2026-12-24 (name moderation on main: sign-up names checked, evasive spellings, a sweep of stored names)
 
 **State: the alpha commit 9a10dbb4 ported to `main`. SERVER CHANGE, no migration.** Rules in `docs/area/accounts.md`, "Names (2026-12-24)".

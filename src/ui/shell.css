@@ -3023,6 +3023,13 @@ button.ds-key:where(:not(:disabled)):active,
   color: var(--ds-mut);
   font-size: 12px;
 }
+/* points lost to time away, beside the rating they came off */
+.lb-decay {
+  margin-right: var(--ds-s-2);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-xs);
+  font-weight: 400;
+}
 .lb-standing-bar {
   height: 5px;
   border-radius: 3px;

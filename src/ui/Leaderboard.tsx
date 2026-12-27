@@ -21,6 +21,7 @@ import { DRIVETRAIN_LABELS } from './labelData';
 import { SupporterBadge, type StaffRole } from './SupporterBadge';
 import { BadgeMarks } from './BadgeMark';
 import { RANKED_PLACEMENT } from '../config';
+import { DECAY_FLOOR, DECAY_PER_DAY, decays, SAME_OPPONENT_DAYS, WIN_BACK_PER_MATCH } from '../rankedDecay';
 
 /** what a server older than 2026-10-03 places at, for both modes (it sends no `minGames`) */
 const OLD_SERVER_PLACEMENT = 5;
@@ -231,6 +232,22 @@ function ConfigSummary({ cfg, game, driver, partner }: { cfg: RecordConfig; game
   );
 }
 
+/** where the viewer stands with decay: what they have lost, what a match gives back, and how
+ * long they are safe. Null when it does not apply to them (a board that does not decay, a
+ * finished season, or a rating at or under the floor). */
+function decayLine(me: EloStanding): string | null {
+  if (me.protectedUntil === undefined) return null;
+  const lost = me.decay ?? 0;
+  if (lost === 0 && me.rating <= DECAY_FLOOR) return null;
+  const days = Math.ceil((me.protectedUntil - Date.now()) / 86_400_000);
+  const safe = days > 0 ? `No decay for ${days} ${days === 1 ? 'day' : 'days'}.` : null;
+  if (lost > 0) {
+    const give = `−${lost} from time away. Each ranked match wins back ${WIN_BACK_PER_MATCH}.`;
+    return safe ? `${give} ${safe}` : give;
+  }
+  return safe ?? 'Decay has started. A ranked match stops it.';
+}
+
 /** the signed-in viewer's own standing on the selected ranked board: their rank
  * once PLACED, or a "matches until placement" progress line while still in
  * placements. Only placed players appear in the table above, so this is the one
@@ -238,12 +255,16 @@ function ConfigSummary({ cfg, game, driver, partner }: { cfg: RecordConfig; game
 function MyStanding({ me, need }: { me: EloStanding; need: number }) {
   const placed = me.rank != null;
   if (placed) {
+    const decay = decayLine(me);
     return (
       <div className="lb-standing placed">
         <span className="lb-standing-rank">#{me.rank}</span>
-        <span className="lb-standing-text">
-          Your rating · <strong>{me.rating}</strong>
-        </span>
+        <div className="lb-standing-col">
+          <span className="lb-standing-text">
+            Your rating · <strong>{me.rating}</strong>
+          </span>
+          {decay && <span className="lb-standing-sub">{decay}</span>}
+        </div>
       </div>
     );
   }
@@ -603,7 +624,14 @@ export function Leaderboard({
                         </td>
                       )}
                       {!isRecords && <td className="num">{(r as EloRow).games}</td>}
-                      <td className="sc lb-val">{isRecords ? rec.score : (r as EloRow).rating}</td>
+                      <td className="sc lb-val">
+                        {!isRecords && !!(r as EloRow).decay && (
+                          <span className="lb-decay">
+                            <span className="ds-sr">Lost to time away: </span>−{(r as EloRow).decay}
+                          </span>
+                        )}
+                        {isRecords ? rec.score : (r as EloRow).rating}
+                      </td>
                       {/* its OWN column, as in match history: sharing the score cell put the
                           right-aligned Score header over the button, not the number */}
                       {isRecords && (
@@ -642,6 +670,17 @@ export function Leaderboard({
               })}
             </tbody>
           </table>
+          </div>
+        )}
+        {/* `decay` is on every row from a server that has it, so an older one prints no rule it
+            does not apply. A finished season has stopped, so it gets no advice either. */}
+        {!isRecords && !isArchived && decays(game, eloMode) && rows.some((r) => (r as EloRow).decay !== undefined) && (
+          <div className="ds-panel-body">
+            <p className="ds-hint">
+              Above {DECAY_FLOOR}, a rating drops {DECAY_PER_DAY * 100}% a day once a player stops playing. One
+              ranked match a week keeps it, and each match wins back {WIN_BACK_PER_MATCH} lost points. Private
+              matches don’t count, and the same opponent counts once every {SAME_OPPONENT_DAYS} days.
+            </p>
           </div>
         )}
       </div>

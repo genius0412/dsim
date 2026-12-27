@@ -3,6 +3,7 @@ import type { AssistConfig, GameId, RobotSpec } from '../../src/types';
 import type { PendingMatch, PendingRosterEntry } from '../matchTypes';
 import { BALANCE_VERSION, PLACEMENT_GAMES, RANKED_PLACEMENT } from '../../src/config';
 import { awardKey } from '../../src/awards';
+import { DECAY_FLOOR, DECAY_MAX, DECAY_PER_DAY, SAME_OPPONENT_DAYS, type DecayState } from '../../src/rankedDecay';
 import {
   isBadgeId,
   MAX_EQUIPPED_BADGES,
@@ -3438,12 +3439,12 @@ export async function exportAccount(userId: string): Promise<AccountExport | nul
       [userId],
     ),
     q<Record<string, unknown>>(
-      `select game, mode, act, rating, rd, vol, games, updated_at
+      `select game, mode, act, rating, rd, vol, games, updated_at, decay_points, protected_until, decay_at
          from elo_ratings where user_id = $1 order by game, mode, act`,
       [userId],
     ),
     q<Record<string, unknown>>(
-      `select game, mode, balance_version, rating, rd, vol, games, updated_at
+      `select game, mode, balance_version, rating, rd, vol, games, updated_at, decay_points, protected_until, decay_at
          from elo_history where user_id = $1 order by game, mode, balance_version`,
       [userId],
     ),
@@ -3729,6 +3730,8 @@ export interface RatingRow {
   vol: number;
   games: number;
   idleDays: number;
+  /** null on a board that does not decay, and on a row nobody has played on yet */
+  decay: DecayState | null;
 }
 
 /** the full Glicko-2 state (rating + deviation + volatility). Defaults are a
@@ -3757,7 +3760,7 @@ export async function getRatingsFull(
   const out = new Map<string, RatingRow>();
   // sorted, so two transactions locking overlapping rosters take the locks in the same order
   const ids = [...new Set(userIds.filter(Boolean))].sort();
-  for (const id of ids) out.set(id, { rating: 1000, rd: 350, vol: 0.06, games: 0, idleDays: 0 });
+  for (const id of ids) out.set(id, { rating: 1000, rd: 350, vol: 0.06, games: 0, idleDays: 0, decay: null });
   if (!ids.length) return out;
   if (lock) {
     /* READ-MODIFY-WRITE NEEDS A ROW TO LOCK. A player with no row yet has nothing for
@@ -3772,9 +3775,13 @@ export async function getRatingsFull(
       [ids, mode, act, g(game)],
     );
   }
-  const rows = await query<{ user_id: string; rating: number; rd: number; vol: number; games: number; idle_days: number }>(
+  const rows = await query<{
+    user_id: string; rating: number; rd: number; vol: number; games: number; idle_days: number;
+    decay_points: number; protected_until: string | null; decay_at: string | null;
+  }>(
     `select user_id, rating, rd, vol, games,
-            greatest(0, floor(extract(epoch from (now() - updated_at)) / 86400))::int as idle_days
+            greatest(0, floor(extract(epoch from (now() - updated_at)) / 86400))::int as idle_days,
+            decay_points, protected_until, decay_at
        from elo_ratings
       where user_id = any($1::text[]) and mode = $2 and act = $3 and game = $4
       order by user_id${lock ? ' for update' : ''}`,
@@ -3787,6 +3794,11 @@ export async function getRatingsFull(
       vol: r.vol,
       games: Number(r.games),
       idleDays: Number(r.idle_days),
+      decay: r.decay_at === null ? null : {
+        points: Number(r.decay_points),
+        protectedUntil: new Date(r.protected_until ?? r.decay_at).getTime(),
+        at: new Date(r.decay_at).getTime(),
+      },
     });
   }
   return out;
@@ -3833,6 +3845,54 @@ export async function getRatingFull(
   return { rating: r?.rating ?? 1000, rd: r?.rd ?? 350, vol: r?.vol ?? 0.06 };
 }
 
+/** the three decay columns (0066) as bound values, and the `on conflict` half that writes them
+ *  only when there is a state to write */
+const decayParams = (d: DecayState | null): [number, string | null, string | null] =>
+  d ? [d.points, new Date(d.protectedUntil).toISOString(), new Date(d.at).toISOString()] : [0, null, null];
+const DECAY_KEEP = (table: 'elo_ratings' | 'elo_history'): string =>
+  `decay_points = case when excluded.decay_at is null then ${table}.decay_points else excluded.decay_points end,
+                     protected_until = coalesce(excluded.protected_until, ${table}.protected_until),
+                     decay_at = coalesce(excluded.decay_at, ${table}.decay_at)`;
+
+/**
+ * THE POINTS A BOARD ROW HAS LOST TO TIME AWAY, in SQL: `decayTo` in `src/rankedDecay.ts` as of
+ * `until`. `npm run dbtest` holds the two together. Whole points, so the board, a rank and an
+ * award all sort by exactly the number that is printed.
+ *
+ * `until` is when the board stopped (`boardEnd`), NOT always now: a closed act's podium and an
+ * archived season must not keep sliding after they are over.
+ */
+const decaySql = (t: string, until: string): string => {
+  const above = `greatest(0, ${t}.rating - ${DECAY_FLOOR})::float8`;
+  const days = `greatest(0, extract(epoch from (${until} - greatest(${t}.decay_at, ${t}.protected_until))) / 86400)::float8`;
+  return `(case when ${t}.decay_at is null then 0 else round(least(${DECAY_MAX}::float8, ${above} -
+    (${above} - least(${t}.decay_points, ${above})) * power(${1 - DECAY_PER_DAY}::float8, ${days})))::int end)`;
+};
+/** when a board closed, or now while it is live: the start of the first season after it */
+const boardEnd = (col: 'act' | 'balance_version', key: string, game: string): string =>
+  `(select least(now(), min(started_at)) from seasons where game = ${game} and ${col} > ${key})`;
+
+/** When these two last played a ranked match that counted for decay, or null. Asked once per
+ *  match on a board that decays, inside its transaction. */
+export async function lastDecayMatch(
+  a: string,
+  b: string,
+  mode: '1v1' | '2v2',
+  game: Game | undefined,
+  query: Tx = q,
+): Promise<number | null> {
+  const rows = await query<{ at: string | null }>(
+    `select max(m.created_at) as at
+       from match_participants x
+       join match_participants y on y.match_id = x.match_id and y.user_id = $2
+       join matches m on m.id = x.match_id
+      where x.user_id = $1 and m.game = $3 and m.mode = $4 and m.decay_counts
+        and m.created_at > now() - make_interval(days => $5)`,
+    [a, b, g(game), mode, SAME_OPPONENT_DAYS],
+  );
+  return rows[0]?.at ? new Date(rows[0].at).getTime() : null;
+}
+
 /** Upsert a player's rating for the ACT's board and return their NEW total games on it
  * (games after this match) — the caller uses it to decide the games-based
  * placement / provisional flag for the results screen. */
@@ -3845,15 +3905,17 @@ export async function upsertRating(
   vol: number,
   game?: Game,
   query: Tx = q,
+  /** the decay state after this match; null leaves the row's own alone (a board with none) */
+  decay: DecayState | null = null,
 ): Promise<number> {
   const rows = await query<{ games: number }>(
-    `insert into elo_ratings (user_id, mode, act, game, rating, rd, vol, games)
-     values ($1, $2, $3, $4, $5, $6, $7, 1)
+    `insert into elo_ratings (user_id, mode, act, game, rating, rd, vol, games, decay_points, protected_until, decay_at)
+     values ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $10)
      on conflict (user_id, mode, game, act)
        do update set rating = excluded.rating, rd = excluded.rd, vol = excluded.vol,
-                     games = elo_ratings.games + 1, updated_at = now()
+                     games = elo_ratings.games + 1, updated_at = now(), ${DECAY_KEEP('elo_ratings')}
      returning games`,
-    [userId, mode, act, g(game), Math.round(rating), rd, vol],
+    [userId, mode, act, g(game), Math.round(rating), rd, vol, ...decayParams(decay)],
   );
   return rows[0]?.games ?? 1;
 }
@@ -5061,7 +5123,10 @@ export interface EloBoardRow {
   userId: string;
   handle: string;
   username: string | null;
+  /** what the board ranks by: the skill rating minus `decay` */
   rating: number;
+  /** points lost to time away (`src/rankedDecay.ts`); 0 on a board that does not decay */
+  decay: number;
   games: number;
   /** active supporter membership — renders a small badge beside the name */
   supporter?: boolean;
@@ -5095,13 +5160,14 @@ export async function eloLeaderboard(opts: {
   game?: Game;
 }): Promise<EloBoardRow[]> {
   return q<EloBoardRow>(
-    `select e.user_id as "userId", p.handle, p.username, e.rating, e.games,
+    `select e.user_id as "userId", p.handle, p.username, e.rating - d.decay as rating, d.decay, e.games,
             ${badgeCols('p.')}
      from elo_ratings e join profiles p on p.user_id = e.user_id
+     cross join lateral (select ${decaySql('e', boardEnd('act', '$1', '$5'))} as decay) d
      where e.act = $1 and e.mode = $2 and e.game = $5 and e.games >= $4
      -- user_id LAST: a tie on rating AND games is decided the same way on every read, so an
      -- award computed off this board (rankedActGrants) names the same person the board does
-     order by e.rating desc, e.games desc, e.user_id
+     order by e.rating - d.decay desc, e.games desc, e.user_id
      limit $3`,
     [opts.act, opts.mode, opts.limit ?? 100, boardMinGames(opts.mode, opts.game), g(opts.game)],
   );
@@ -5116,24 +5182,52 @@ export async function eloUserStanding(opts: {
   mode: '1v1' | '2v2';
   act: number;
   game?: Game;
-}): Promise<{ rank: number | null; rating: number; games: number } | null> {
-  const rows = await q<{ rating: number; games: number; rnk: string | null }>(
-    `with placed as (
-       select user_id,
-              rank() over (order by rating desc, games desc) as rnk
-       from elo_ratings
-       where act = $1 and mode = $2 and game = $5 and games >= $3
+}): Promise<EloUserStanding | null> {
+  const rows = await q<StandingRow>(
+    `with board as (
+       select e.user_id, e.rating - d.decay as rating, d.decay, e.games, e.protected_until
+       from elo_ratings e
+       cross join lateral (select ${decaySql('e', boardEnd('act', '$1', '$5'))} as decay) d
+       where e.act = $1 and e.mode = $2 and e.game = $5
+     ), placed as (
+       select user_id, rank() over (order by rating desc, games desc) as rnk
+       from board where games >= $3
      )
-     select e.rating, e.games, p.rnk
-     from elo_ratings e
+     select e.rating, e.decay, e.games, e.protected_until, p.rnk
+     from board e
      left join placed p on p.user_id = e.user_id
-     where e.act = $1 and e.mode = $2 and e.game = $5 and e.user_id = $4`,
+     where e.user_id = $4`,
     [opts.act, opts.mode, boardMinGames(opts.mode, opts.game), opts.userId, g(opts.game)],
   );
-  const r = rows[0];
-  if (!r) return null;
-  return { rank: r.rnk != null ? Number(r.rnk) : null, rating: r.rating, games: r.games };
+  return standingOf(rows[0], true);
 }
+
+interface StandingRow {
+  rating: number;
+  decay: number;
+  games: number;
+  protected_until: string | null;
+  rnk: string | null;
+}
+export interface EloUserStanding {
+  rank: number | null;
+  /** the board rating, as `EloBoardRow.rating` */
+  rating: number;
+  decay: number;
+  games: number;
+  /** ms: when decay starts if they play nothing more. Only on a LIVE board that decays */
+  protectedUntil?: number;
+}
+const standingOf = (r: StandingRow | undefined, live: boolean): EloUserStanding | null =>
+  r
+    ? {
+        rank: r.rnk != null ? Number(r.rnk) : null,
+        rating: r.rating,
+        decay: r.decay,
+        games: r.games,
+        ...(live && r.protected_until ? { protectedUntil: new Date(r.protected_until).getTime() } : {}),
+      }
+    : null;
 
 // -------- per-season ELO SNAPSHOT (historical, frozen at each season's end) --
 /** Snapshot a player's post-match rating for the SEASON it was played in. While the season is
@@ -5149,14 +5243,16 @@ export async function upsertEloHistory(
   games: number,
   game?: Game,
   query: Tx = q,
+  /** as `upsertRating`: an archived season decays up to the day it closed, and no further */
+  decay: DecayState | null = null,
 ): Promise<void> {
   await query(
-    `insert into elo_history (user_id, mode, game, balance_version, rating, rd, vol, games)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)
+    `insert into elo_history (user_id, mode, game, balance_version, rating, rd, vol, games, decay_points, protected_until, decay_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      on conflict (user_id, mode, game, balance_version)
        do update set rating = excluded.rating, rd = excluded.rd, vol = excluded.vol,
-                     games = excluded.games, updated_at = now()`,
-    [userId, mode, g(game), balanceVersion, Math.round(rating), rd, vol, games],
+                     games = excluded.games, updated_at = now(), ${DECAY_KEEP('elo_history')}`,
+    [userId, mode, g(game), balanceVersion, Math.round(rating), rd, vol, games, ...decayParams(decay)],
   );
 }
 
@@ -5169,11 +5265,12 @@ export async function eloHistoryLeaderboard(opts: {
   game?: Game;
 }): Promise<EloBoardRow[]> {
   return q<EloBoardRow>(
-    `select h.user_id as "userId", p.handle, p.username, h.rating, h.games,
+    `select h.user_id as "userId", p.handle, p.username, h.rating - d.decay as rating, d.decay, h.games,
             ${badgeCols('p.')}
      from elo_history h join profiles p on p.user_id = h.user_id
+     cross join lateral (select ${decaySql('h', boardEnd('balance_version', '$1', '$5'))} as decay) d
      where h.balance_version = $1 and h.mode = $2 and h.game = $5 and h.games >= $4
-     order by h.rating desc, h.games desc, h.user_id
+     order by h.rating - d.decay desc, h.games desc, h.user_id
      limit $3`,
     [opts.balanceVersion, opts.mode, opts.limit ?? 100, boardMinGames(opts.mode, opts.game, opts.balanceVersion), g(opts.game)],
   );
@@ -5185,23 +5282,24 @@ export async function eloHistoryUserStanding(opts: {
   mode: '1v1' | '2v2';
   balanceVersion: number;
   game?: Game;
-}): Promise<{ rank: number | null; rating: number; games: number } | null> {
-  const rows = await q<{ rating: number; games: number; rnk: string | null }>(
-    `with placed as (
-       select user_id,
-              rank() over (order by rating desc, games desc) as rnk
-       from elo_history
-       where balance_version = $1 and mode = $2 and game = $5 and games >= $3
+}): Promise<EloUserStanding | null> {
+  const rows = await q<StandingRow>(
+    `with board as (
+       select h.user_id, h.rating - d.decay as rating, d.decay, h.games, h.protected_until
+       from elo_history h
+       cross join lateral (select ${decaySql('h', boardEnd('balance_version', '$1', '$5'))} as decay) d
+       where h.balance_version = $1 and h.mode = $2 and h.game = $5
+     ), placed as (
+       select user_id, rank() over (order by rating desc, games desc) as rnk
+       from board where games >= $3
      )
-     select h.rating, h.games, p.rnk
-     from elo_history h
+     select h.rating, h.decay, h.games, h.protected_until, p.rnk
+     from board h
      left join placed p on p.user_id = h.user_id
-     where h.balance_version = $1 and h.mode = $2 and h.game = $5 and h.user_id = $4`,
+     where h.user_id = $4`,
     [opts.balanceVersion, opts.mode, boardMinGames(opts.mode, opts.game, opts.balanceVersion), opts.userId, g(opts.game)],
   );
-  const r = rows[0];
-  if (!r) return null;
-  return { rank: r.rnk != null ? Number(r.rnk) : null, rating: r.rating, games: r.games };
+  return standingOf(rows[0], false);
 }
 
 // -------------------------------------------------------- global stats -----
@@ -5306,6 +5404,8 @@ export async function getGlobalStats(now = Date.now()): Promise<GlobalStats> {
 export interface UserEloStat {
   mode: '1v1' | '2v2';
   rating: number;
+  /** points `rating` has lost to time away (`src/rankedDecay.ts`) */
+  decay: number;
   games: number;
   rank: number | null;
 }
@@ -5399,18 +5499,22 @@ export async function getUserStats(
       `select handle, username, role, ${SUPPORTER_COL} from profiles where user_id = $1`,
       [userId],
     ),
-    q<{ mode: '1v1' | '2v2'; rating: number; games: number; rnk: string | null }>(
-      `with placed as (
+    q<{ mode: '1v1' | '2v2'; rating: number; decay: number; games: number; rnk: string | null }>(
+      `with board as (
+         select e.user_id, e.mode, e.rating - d.decay as rating, d.decay, e.games
+         from ${eloTable} e
+         cross join lateral (select ${decaySql('e', boardEnd(eloKeyCol, '$1', '$4'))} as decay) d
+         where e.${eloKeyCol} = $1 and e.game = $4
+       ), placed as (
          select user_id, mode,
                 rank() over (partition by mode order by rating desc, games desc) as rnk
-         from ${eloTable}
-         where ${eloKeyCol} = $1 and game = $4
-           and games >= case mode when '2v2' then $5::int else $3::int end
+         from board
+         where games >= case mode when '2v2' then $5::int else $3::int end
        )
-       select e.mode, e.rating, e.games, p.rnk
-       from ${eloTable} e
+       select e.mode, e.rating, e.decay, e.games, p.rnk
+       from board e
        left join placed p on p.user_id = e.user_id and p.mode = e.mode
-       where e.${eloKeyCol} = $1 and e.game = $4 and e.user_id = $2`,
+       where e.user_id = $2`,
       [
         eloKeyVal,
         userId,
@@ -5470,6 +5574,7 @@ export async function getUserStats(
     return {
       mode,
       rating: row ? row.rating : 1000,
+      decay: row ? row.decay : 0,
       games: row ? row.games : 0,
       // placed-only rank: null while the player is still in placements
       rank: row && row.rnk != null ? Number(row.rnk) : null,
@@ -5598,11 +5703,13 @@ export async function saveMatch(
   query: Tx = q,
   /** the rule set that rated it (0058, `RULE_SETS`); null for a custom match */
   ratingRules: string | null = null,
+  /** did it count for decay (0066)? null on a board that does not decay */
+  decayCounts: boolean | null = null,
 ): Promise<string> {
   const rows = await query<{ id: string }>(
-    `insert into matches (mode, balance_version, replay_id, ranked, game, physics, rating_rules)
-     values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-    [mode, balanceVersion, replayId, ranked, g(game), physics === '3d' ? '3d' : '2d', ratingRules],
+    `insert into matches (mode, balance_version, replay_id, ranked, game, physics, rating_rules, decay_counts)
+     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+    [mode, balanceVersion, replayId, ranked, g(game), physics === '3d' ? '3d' : '2d', ratingRules, decayCounts],
   );
   return rows[0].id;
 }

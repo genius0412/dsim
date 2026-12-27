@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import type { HudSnapshot, EloResultRow } from '../game';
 import { appChannel, lanActive } from '../net/env';
 import { PTS_FOUL_MINOR, PTS_FOUL_MAJOR } from '../config';
+import { SAME_OPPONENT_DAYS } from '../rankedDecay';
 import { ResultsAd } from './AdSlot';
 import { ReportDialog } from './ReportDialog';
 import { ScoreReportDialog } from './ScoreReportDialog';
@@ -303,6 +304,19 @@ function useEloPending(ranked: boolean, eloResults: EloResultRow[] | null): stri
   // instead of spinning on "Updating rating…"
   if (appChannel() === 'alpha') return 'Not rated on this test build.';
   return timedOut ? 'No rating change this match.' : 'Updating rating…';
+}
+
+/** what a ranked match did to the LOCAL driver's decay, or null when they had none */
+function decayNote(eloResults: EloResultRow[] | null): string | null {
+  const d = eloResults?.find((r) => r.isLocal)?.decay;
+  if (!d) return null;
+  if (d.skip === 'private') return 'Private matches don’t win back decay.';
+  if (d.skip === 'repeat') {
+    return `No decay won back. The same opponent counts once every ${SAME_OPPONENT_DAYS} days.`;
+  }
+  return d.left > 0
+    ? `${d.back} points of decay won back, ${d.left} to go.`
+    : `${d.back} points of decay won back. That’s all of it.`;
 }
 
 function RosterList({
@@ -992,6 +1006,7 @@ export function Results({
               </p>
             )}
             {eloNote && <p className="resx-note">{eloNote}</p>}
+            {ranked && decayNote(eloResults) && <p className="resx-note">{decayNote(eloResults)}</p>}
             {matchResult && (
               <p className="resx-note ok">
                 {/* A LAN MATCH WAS NOT RECORDED BY THE SERVER THAT RAN IT, and "✓ Match recorded."

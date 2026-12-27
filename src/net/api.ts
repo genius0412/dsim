@@ -106,6 +106,8 @@ export interface EloRow extends BadgeFields {
   handle: string;
   username: string | null;
   rating: number;
+  /** points `rating` has lost to time away (`src/rankedDecay.ts`); absent from an older server */
+  decay?: number;
   games: number;
 }
 
@@ -114,7 +116,10 @@ export interface EloRow extends BadgeFields {
 export interface EloStanding {
   rank: number | null;
   rating: number;
+  decay?: number;
   games: number;
+  /** ms: when decay starts without another counting match; only on a live board that decays */
+  protectedUntil?: number;
 }
 
 export type RecordMode = 'solo' | 'duo';
@@ -230,6 +235,8 @@ export function fetchElo(
 export interface UserEloStat {
   mode: '1v1' | '2v2';
   rating: number;
+  /** points `rating` has lost to time away; absent from an older server */
+  decay?: number;
   games: number;
   rank: number | null;
 }
