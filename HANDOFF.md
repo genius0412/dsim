@@ -1,6 +1,71 @@
-# HANDOFF: 2026-12-27d (tutorial rework finished: two rounds of playtests, final review)
+# HANDOFF: 2026-12-27f (the 2026-12-27 work is ten stacked pull requests on the fork)
 
-**READ FIRST. UNCOMMITTED on `alpha` (fork). Nothing pushed, no PR. CLIENT ONLY: `src/sim` has no changes.** Rules in `docs/area/ui.md`, "The TUTORIAL".
+**READ FIRST. NOTHING IS MERGED. Everything from 2026-12-27 is on the fork (`aevalmere/dsim`) as ten stacked pull requests, #2 to #11, against the fork's `alpha`. No PR to the main repo. CLIENT ONLY: `src/sim` and `server` have no changes.** Rules in `docs/area/ui.md`: "The TUTORIAL" and "PHONES AND TABLETS".
+
+- **The stack.** Each PR's base is the branch under it, so each shows only its own diff. Merge from the bottom up with a MERGE COMMIT: a squash rewrites the commit the next branch stands on, and the next PR then shows the lower one's diff again.
+
+  | PR | branch `stack/...` | what | TUTORIAL lane | |
+  |---|---|---|---|---|
+  | #2 | `01-tutorial-lessons-finished` | the lessons finished (section "2026-12-27d" below) | 1286 | |
+  | #3 | `02-decode-phone-caption` | DECODE's score step is a 46px caption on a sideways phone | 1335 | |
+  | #4 | `03-biobuzz-pollen-marker-in-sight` | BIOBUZZ's pollen marker stays out from under the card | 1371 | |
+  | #5 | `04-biobuzz-tank-side-intakes` | the side-intake tank's lane, hint and Reset line | 1403 | |
+  | #6 | `05-biobuzz-human-line` | HUMAN's line ends "each tip." | 1404 | |
+  | #7 | `06-pad-held-through-window-switch` | a pad button held through a window switch is no new press | 1405 | |
+  | #8 | `07-event-lines-reading-time` | event lines stay up for their reading time, in turn, on every screen | 1411 | NOT APPROVED |
+  | #9 | `08-phone-match-lines-at-foot` | a phone match's event lines at the foot, between the thumbs | 1437 | NOT APPROVED |
+  | #10 | `09-decode-phone-notes-row` | DECODE's notes in one row under 740, the pace whole, fouls give way | 1454 | NOT APPROVED |
+  | #11 | `10-handoff` | this note | 1454 | |
+- **#8, #9 and #10 are the owner's call.** They change a match layout approved from pictures. What each is and what it costs: the section "2026-12-27e" below, and each PR's own text. They close from the top down at no cost: #10 alone, #10 and #9, or all three. If #10 is merged, `site/pages/guides/decode.html` line 42 still lists all four chips for every screen.
+- **What was run on what.** Each of #3 to #10 was built as its own tree and passes `tsc`, the TUTORIAL lane (counts above) and `uiaudit` by itself. The whole-tree checks ran on the top of the code (#10): full `npm test` (shared 6475 checks, BIOBUZZ 7304), `server:check`, `docaudit`, `contrast` (603), a plain build and an `ELECTRON=1` build pass. `bundleaudit` exits 1 for the one known reason (`autos` shrank: Zenith is not installed on this Mac; do NOT lower that baseline); `main` is 1146.7 KB against 1145.0, inside its limit. The steps in between were NOT put through the full suite or a build.
+- **NOT CHECKED: a real person, a real phone, a real pad, Safari.** Everything on screen was seen in offscreen Electron.
+- **⚠️ NOT ON `SIM_PATCH` 22.** Upstream's `alpha` is 25 commits past this stack's base (`SIM_PATCH` 21 to 22, and phone UI changes of its own). A trial merge conflicts in 10 files: `src/ui/GameView.tsx`, `phone.css`, `styles.css`, `MobileControls.tsx`, `ModeSelect.tsx`, `PhoneScreens.tsx`, `src/input/input.ts`, `scripts/smoke.ts`, `HANDOFF.md`, `docs/ui-components.md`. NOT merged. Do it after the stack, as its own PR, and run everything again there.
+- **Next steps, in order:** (1) the owner reads and merges #2 to #7, bottom up; (2) decides #8 to #10 from pictures at 568, 667 and 844 wide; (3) the guide page, if #10 goes in; (4) upstream's `alpha` merged in, as above.
+- **This checkout.** HEAD is `stack/10-handoff` and the files are the ones the dev server was showing. Only `package-lock.json` is modified (dirty before this work, never committed). Local `alpha` points at #2's commit.
+- **⚠️ THIS MAC HAS NO GIT IDENTITY SET** (`user.name` / `user.email`). A plain `git commit` here signs with the machine's host name, and a push sends that to GitHub. The stack was committed under the fork account's GitHub no-reply address instead (`GIT_AUTHOR_*` / `GIT_COMMITTER_*` in the environment). The lessons commit was first made the plain way, as `75186f3c`; #2's `0fd2ef7e` is the same tree, parent, message and dates signed again, and `75186f3c` was never pushed. Where an older section says `75186f3c`, read `0fd2ef7e`.
+- **How the stack was cut** (gitignored, `scratch/prs/`): `hunks.py` splits the difference between two trees into runs of changed lines, gives each to one PR and rebuilds the tree of every step; `verify.sh` typechecks each and runs the lane on it. The last step was compared byte for byte with the working tree before anything was committed.
+- **Known and left, the four guards no check pins, the measurements and the tools:** unchanged, all in the section below.
+
+---
+
+# Earlier: 2026-12-27e (the four small tutorial items and the two phone-match decisions; second detail pass). NOW PRs #3 to #10, section above
+
+**UNCOMMITTED when written. It is now PRs #3 to #10 (section above). CLIENT ONLY: `src/sim` and `server` have no changes.** Rules in `docs/area/ui.md`: "The TUTORIAL" and "PHONES AND TABLETS".
+
+- **Committed** as the stack above: `src/ui/eventLine.ts` is in #8, the regenerated `docs/ui-components.md` in each PR that changes a sheet, `package-lock.json` left out (dirty before this work).
+- **State:** full `npm test` passes, both halves (shared 6475 checks, BIOBUZZ 7304, of which the TUTORIAL lane is 1454; it was 1286). `tsc`, `server:check`, `uiaudit`, `docaudit`, `contrast` (603), a plain `npm run build` and an `ELECTRON=1` build pass on the final code. `bundleaudit` exits 1 for the same one reason as before: `autos` shrank because Zenith is not installed on this Mac. Do NOT lower that baseline. `main` is 1146.7 KB against 1145.0, inside its limit.
+- **⚠️ ONE PIECE IS THE OWNER'S CALL AND IS NOT APPROVED: the phone match layout.** It changes a layout approved from pictures. It is PRs #8, #9 and #10: close them to leave it out, rules and checks with it (the lane then reads 1405). The take-out script in `scratch/wf21/` is STALE: the rules were reworded when the stack was cut. What it is:
+  - Foul and event lines stay up for their reading time (three words a second, 2 s at least), one after another, on EVERY screen. They were a flat 2.5 s.
+  - In a sideways phone's match they are at the foot between the thumbs, in all three games. They were top centre, starting behind the sponsor chip.
+  - DECODE's notes under 740 wide are one row over the field: RAMP, the pace, the fouls. CLASSIFIED / OVERFLOW / PATTERN are not shown there. From 740 up nothing changed.
+  - In that row the pace chip is always whole and the fouls give way: they lose the word FOULS first, and on a 568 phone WITH THE PACE ON there is no fouls chip at all (the lines at the foot and the score still say it).
+  - Pictures: `scratch/wf20/phone-match/sheet-568.png`, `sheet-667.png`, `sheet-844.png` (before and after), `scratch/wf21/walk-biobuzz/match/bb-568-blue-HEAD-3-burst-1.2s.png` against `bb-568-blue-3-burst-1.2s.png`, and the pace row in `scratch/wf21/pace-row/before/` against `after3/`.
+  - Its costs, all written in the rule: lines stay longer on desktop and tablets too; two or three stacked lines stand on the low end of BIOBUZZ's and Chain Reaction's fields and at 568 on a robot still at its start (24 to 27px); at most five lines are kept, so a sixth in a burst cuts the oldest early; a thumb put down inward of its ring draws the stick's base over the lines.
+  - If it is approved: `site/pages/guides/decode.html` line 42 still lists all four chips for every screen.
+- **Finished, the four "Known, small" items:**
+  - DECODE at the foot of a sideways phone: the score step's card is a 46px caption bar and the camera stands the field higher by what a short phone lacks, so no robot in a launch zone is under it. **Owner's call:** on that one step on phones the title and "STEP 2 OF 4" are not shown (read out to a screen reader only).
+  - BIOBUZZ's pollen marker no longer goes under the card: the opposing preloads are laid in a spare block in sight (`SPARE_SPOTS`), a pollen under the card is the last one marked, and when it is the only one left the card says "The last pollen is at the far end. Drive there, or press R to reset."
+  - BIOBUZZ tank with side intakes: its marker is the lane it DRIVES and its hint says "Drive straight ahead, close past the yellow balls". Once it has missed, the line names Reset ("...or press R to reset." / "or use Reset step."), which lays the row again beside it.
+  - HUMAN's line on the finished card now ends "each tip."
+  - Also: a pad button held through a window switch no longer presses Flip, Park, Start or Restart again (`PadChordResolver.aged`, `heldOver`).
+- **Measured, all four pieces together against `75186f3c`** (3,168 scripted lessons a side, four 2D and two 3D seed sets, `scratch/wf21/fuzz-merged/tools/agg.py`): finished 2,942 to 3,052; past 90 s 226 to 116; ticks with the pollen marker under the card 464,562 to 3,630; G407 majors 6 to 5, G407 warnings 186 to 243. Side tank with a driver that reads the card and uses Reset: never done by 90 s, 9 to 0 (3D) and 7 to 0 (2D) of 60.
+- **Known and left, each written in the rules:**
+  - DECODE's caption RESULT grows on bars under 259px (14px at 223px: 568 wide with Auto-intake off and Robot-centric). The step is already done when it shows. Shorter `why` copy is the fix.
+  - A phone with a home indicator: a tight bar's three lines make the caption about 57px, 11 over what the camera was told. Not covered.
+  - Side tank: a driver who ignores the card and keeps steering is where it was (12 of 60 past 90 s in 3D). Side ROLLERS on a tank are not sent to Reset (their straight pass leaves one behind in about half under 3D physics) and keep the old line. "One side each" drive style was not measured.
+  - The spare block costs warnings: the side tank now drives beside it (its G407 warnings 25 to 48).
+  - Four guards that no check pins (removing each fails nothing): `heldOver` in the pad's `pressed`, the turn line's `outOfSight` guard in the collect step's lead, the clamp in `Camera.configure`'s lift, and the value of `FOOT_TIGHT`. Seventeen other mutations each fail a check (`scratch/wf21/mut/results.txt`).
+- **NOT CHECKED: a real person, a real phone, a real pad, Safari.** Everything on screen was seen in offscreen Electron at 568x320, 640x360, 667x375, 736x414, 844x390, tablet and desktop sizes.
+- **How the second pass went:** a seven-agent detail pass was cut off by the usage limit with one report in (the rules review, 19 findings, all acted on or written down above). Two half-done fixes were finished by hand: the Reset line (its checks proven to fail on the old code) and the pace row, where the real app showed a bug in the half-done version (the word FOULS never came back) that is now fixed and pinned. The combined re-measure had finished and is summarised above. The code review and the two app walks left pictures and mutation tests but no report; the pictures were looked at and the mutations re-run one at a time.
+- **The stash note below is stale on this Mac:** there is no stash in this clone and `git fsck` shows no dropped one. Nobody ran `git stash`.
+- **Machine:** this Mac runs up to 3 offscreen Electrons at once; a 4th collapses all of them.
+- **Tools (gitignored):** final build `scratch/fin/dist-m5` (`ELECTRON=1`). Pace row walker `scratch/wf20/_tools/r2-pace-row/pace/pace.cjs` (`TUT_DIST=<abs dist> npx electron <that file> --out <dir> --tag x --scenes 568x320:blue:pb,640x360:blue:wr,...`). App walks `scratch/wf21/walk-final/h.cjs --scn tank2|far|match|steps`. Scripted drivers `scratch/wf21/fuzz-merged/tools/`. Everything else as listed in the section below.
+
+---
+
+# Earlier: 2026-12-27d (tutorial rework finished: two rounds of playtests, final review). COMMITTED as `75186f3c`; its "left open" and "Known, small" lists are closed by the section above
+
+**UNCOMMITTED on `alpha` (fork) when written. CLIENT ONLY: `src/sim` has no changes.** Rules in `docs/area/ui.md`, "The TUTORIAL".
 
 - **When committing:** include the untracked `src/ui/soloRun.ts`. Leave out `package-lock.json` (dirty before this work). Leave the GitHub Desktop stash `importer-part-colors` alone.
 - **State:** full `npm test` passes, both halves (BIOBUZZ 7136 checks, of which the TUTORIAL lane is 1286). `tsc`, `server:check`, `uiaudit`, `docaudit`, `contrast` (603), a plain web build and an `ELECTRON=1` build pass on the final code. **`bundleaudit` exits 1 on this Mac only because `autos` SHRANK** (16.3 of 64.2 KB): Zenith is not installed here, so its chunk is nearly empty. No route grew past its limit. Do NOT lower the `autos` baseline; rerun it where Zenith is installed. The suite's AUTO and AUTOUI lanes and one IMPORT check skip here for the same reason. `dist/` is OLDER than the source: rebuild it. The final builds are `scratch/fin/dist-web9` and `dist-r9`.
