@@ -1,6 +1,6 @@
 # Contributor License Agreement (Individual)
 
-**Project:** DECODE 2D Simulator (the "Project")
+**Project:** DSIM, formerly called DECODE 2D Simulator, at https://github.com/genius0412/dsim (the "Project")
 **Project Owner:** Dohun Kim (Genius0412) — `genius0412.tech@gmail.com` (the "Owner")
 
 Thank you for contributing to the Project. This Contributor License Agreement ("Agreement")
@@ -9,7 +9,7 @@ ownership of Your work), and it lets the Owner distribute, maintain, **relicense
 commercially exploit** the Project — including under proprietary and paid terms — without
 having to track down every past contributor.
 
-By signing (see "How to sign" in `CONTRIBUTING.md`), You agree to the following.
+By signing, You agree to the following.
 
 ## 1. Definitions
 
@@ -81,9 +81,3 @@ This Agreement covers Your past, present, and future Contributions to the Projec
 state otherwise in writing before contributing. It is governed by the laws of Your
 jurisdiction of residence unless the Owner specifies otherwise in `CONTRIBUTING.md`. If any
 provision is held unenforceable, the remaining provisions stay in effect.
-
----
-
-*This document is a template, not legal advice. Before you rely on it for a commercial
-launch, have a lawyer review it (a single paid hour is enough for a CLA of this size),
-especially the governing-law line.*
