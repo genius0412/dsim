@@ -6,6 +6,7 @@ import type { Alliance, Artifact, RobotCommand, World } from '../../src/types';
 import { PRE_COUNTDOWN as C_PRE, SIM_DT } from '../../src/config';
 import { BIOBUZZ_SIM } from '../../src/games/biobuzz/sim';
 import { BB_FLOWERS, BB_POLLEN_R, BB_RAMP_DEPLOY_S } from '../../src/games/biobuzz/config';
+import { BB_STAGE_SWING_S } from '../../src/games/biobuzz/intakeStage';
 import { bbFootprint, bbRampSettled } from '../../src/games/biobuzz/robot';
 import { BIOBUZZ_AUTO_COMMANDS } from '../../src/games/biobuzz/auto';
 import type { RobotSpec } from '../../src/types';
@@ -593,8 +594,9 @@ export function autoChecks(check: Check): void {
       const again = t.find((s) => s.id === 'again');
       check(`AUTO ${physics}: setRamp DEPLOY presses the RAMP button and ends with the ramp deployed and settled`, deployedAtHold === true && pressedTicks >= 2, `settled at the wait ${String(deployedAtHold)}, pressed ${pressedTicks} ticks`);
       check(
-        `AUTO ${physics}: ...taking the swing and no more (about ${BB_RAMP_DEPLOY_S} s)`,
-        dep !== undefined && dep.endS - dep.startS >= BB_RAMP_DEPLOY_S - 1e-6 && dep.endS - dep.startS <= BB_RAMP_DEPLOY_S + 0.15,
+        // (3D: the first thing in the match, so its intake comes down first)
+        `AUTO ${physics}: ...taking the swing and no more (about ${BB_RAMP_DEPLOY_S + (physics === '3d' ? BB_STAGE_SWING_S : 0)} s)`,
+        dep !== undefined && dep.endS - dep.startS >= BB_RAMP_DEPLOY_S - 1e-6 && dep.endS - dep.startS <= BB_RAMP_DEPLOY_S + (physics === '3d' ? BB_STAGE_SWING_S : 0) + 0.15,
         dep ? `${(dep.endS - dep.startS).toFixed(3)} s` : 'no trace step',
       );
       check(`AUTO ${physics}: setRamp STOW folds it again, and the routine finishes`, seat.status().state === 'done' && r.bbRampOut === false && bbRampSettled(r, world.time) === false, `${seat.status().state}, out ${String(r.bbRampOut)}`);

@@ -1,13 +1,16 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as THREE from 'three';
 import type { RobotSpec } from '../../src/types';
 import { bbCoerceSpec } from '../../src/games/biobuzz/robotConfig';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
-import { BB_DECK_Z, BB3_NECTAR_TURRET_R, BB3_NECTAR_TURRET_TOP_Z, BB3_TURRET_R, BB3_TURRET_TOP_Z, bbBoxTubeEnvelopes, bbSizeLimits, bbUpperBody, bbUpperDeckZ } from '../../src/games/biobuzz/config';
-import { BB_DECK_MARGIN, BB_HEAD_REACH, BB_TUBE_FLANGE, bbDumperStand, bbNoFit, bbPickCell, bbTubeBase, turretLocal, turretRadius, type BbPart } from '../../src/games/biobuzz/deck';
-import { BB_LIFT_POSITIONS, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
+import { BB_DECK_Z, BB3_NECTAR_TURRET_R, BB3_NECTAR_TURRET_TOP_Z, BB3_TURRET_R, BB3_TURRET_TOP_Z, bbBoxTubeEnvelopes, bbMechEnvelopes, bbSizeLimits, bbUpperBody, bbUpperDeckZ } from '../../src/games/biobuzz/config';
+import { BB_DECK_MARGIN, BB_HEAD_REACH, BB_TUBE_FLANGE, bbDeck, bbDumperStand, bbNoFit, bbPickCell, bbTubeBase, turretLocal, turretRadius, type BbPart } from '../../src/games/biobuzz/deck';
+import { bbChassisKeepOuts } from '../../src/games/biobuzz/keepOuts';
+import { BB_LIFT_POSITIONS, bbHeadSize, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import { BB_INTAKE_MOUNTS, BB_MOUNT_POSITIONS, bbShooterEdgeOf, EDGE_DIR } from '../../src/games/biobuzz/mounts';
 import { bbTopPlate, type BbPt } from '../../src/games/biobuzz/scene/renderBody';
-import { bbFitNotes } from '../../src/games/biobuzz/labels';
+import { BB_NO_FIT, type BbCellWhy } from '../../src/games/biobuzz/labels';
 import { buildRobotGroup, disposeRobotGroup, poseHood } from '../../src/games/biobuzz/scene/renderRobots';
 import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 // the build kit High draws with, loaded up front: `buildRobotGroup` is the plain robot without it
@@ -80,7 +83,7 @@ export function fitChecks(check: Check): void {
                   const on = inside(P, p.x, p.y, turretRadius(s) + BB_DECK_MARGIN);
                   if (on < -1e-6) bad.ring.push(`${n}: ${on.toFixed(3)}`);
                   // a single head turns inside the outline on every chassis that has the room across for it
-                  const S = i ? BB3_NECTAR_TURRET_R : BB3_TURRET_R;
+                  const S = bbHeadSize(s, i as 0 | 1) ? BB3_NECTAR_TURRET_R : BB3_TURRET_R;
                   const past = Math.max(hl > S + 1.8 ? Math.abs(p.x) + S - hl : -1, hw > S + 1 ? Math.abs(p.y) + S - hw : -1);
                   if (l.kind === 'turret' && past > 1e-6) bad.head.push(`${n}: ${past.toFixed(3)}`);
                 });
@@ -102,7 +105,7 @@ export function fitChecks(check: Check): void {
                 for (const [i, p] of heads.entries()) for (const k of boxes) {
                   // (the flange is 0.16 high, under any head's table, and its clamp is no wider than the mast's box)
                   if (k.what === 'liftBase') continue;
-                  const gap = Math.hypot(Math.max(0, Math.abs(p.x - k.cx) - k.hx), Math.max(0, Math.abs(p.y - k.cy) - k.hy)) - (i ? BB3_NECTAR_TURRET_R : BB3_TURRET_R);
+                  const gap = Math.hypot(Math.max(0, Math.abs(p.x - k.cx) - k.hx), Math.max(0, Math.abs(p.y - k.cy) - k.hy)) - (bbHeadSize(s, i as 0 | 1) ? BB3_NECTAR_TURRET_R : BB3_TURRET_R);
                   if (gap < 0) bad.sweep.push(`${n}: ${k.what} ${gap.toFixed(3)}`);
                 }
               }
@@ -155,14 +158,13 @@ export function fitChecks(check: Check): void {
     const kept: string[] = [];
     const refused: string[] = [];
     const dial: string[] = [];
-    const notes: string[] = [];
+    const why = new Set<BbCellWhy>();
     let cells = 0;
     let no = 0;
     const cellOf = (s: RobotSpec, part: BbPart): string | undefined => (part === 'lift' ? bbLiftOf(s)?.mount : part === 'launcher' ? bbLauncherOf(s, 0).mount : bbLauncherOf(s, 0).mount2);
     for (const im of BB_INTAKE_MOUNTS) for (const kind of KINDS) for (const lift of [null, 'back', 'left']) for (const [L, W] of [[11, 11], [13, 15], [15, 17], [17, 16]] as const) {
       const s = bbCoerceSpec(ask(L, W, im, 'sweeper', { kind, mount: 'back', mount2: 'front' }, lift));
       for (const part of ['launcher', ...(kind === 'twinturret' ? ['launcher2'] : []), ...(lift ? ['lift'] : [])] as BbPart[]) {
-        const why: Parameters<typeof bbFitNotes>[0][number][] = [];
         for (const m of kind === 'fixed' || kind === 'dumper' ? (['front', 'back', 'left', 'right'] as const) : part === 'lift' ? BB_LIFT_POSITIONS : BB_MOUNT_POSITIONS) {
           cells++;
           const got = bbPickCell(s, part, m);
@@ -172,14 +174,12 @@ export function fitChecks(check: Check): void {
             if (cellOf(q, part) !== m || size(q) !== size(s) || J(q.bbMech?.launcher) !== J(got.mech!.launcher)) kept.push(`${name(s)} ${part} ${m} -> ${name(q)}`);
           } else {
             no++;
-            why.push(got.why);
+            why.add(got.why);
             const l = bbLauncherOf(s, 0);
             const q = bbCoerceSpec({ ...s, bbMech: { ...s.bbMech!, launcher: part === 'lift' ? l : { ...l, [part === 'launcher' ? 'mount' : 'mount2']: m }, ...(part === 'lift' ? { lift: { kind: 'vslide', mount: m } } : {}) } } as RobotSpec);
             if (cellOf(q, part) === m && size(q) === size(s) && (part !== 'lift' || J(bbLauncherOf(q, 0)) === J(l))) refused.push(`${name(s)} ${part} ${m}: ${got.why}`);
           }
         }
-        const said = bbFitNotes(why);
-        if (said.length > 2 || !said.length !== !why.length || said.some((l) => l.length > 48)) notes.push(`${name(s)} ${part}: ${J(said)}`);
       }
       const lim = bbSizeLimits(s);
       for (const k of ['length', 'width'] as const) {
@@ -190,7 +190,10 @@ export function fitChecks(check: Check): void {
     }
     check('fit/builder: a cell the map offers is where the part goes, at the same size', kept.length === 0, kept.length ? `${kept.length}: ${kept.slice(0, 3).join(' | ')}` : `${cells - no} of ${cells} cells`);
     check('fit/builder: ...and one it greys out could not be', refused.length === 0 && no > 100, refused.length ? `${refused.length}: ${refused.slice(0, 3).join(' | ')}` : `${no} of ${cells} cells`);
-    check('fit/builder: under a map with a spot greyed out are one or two short lines saying why', notes.length === 0, notes.slice(0, 3).join(' | '));
+    // owner, 2026-12-27: "Stuff like this is ai slop description text"
+    const wordy = Object.values(BB_NO_FIT).filter((l) => l.split(' ').length > 6 || /[.\u00b7\u2013\u2014]/.test(l));
+    const under = readFileSync(join(import.meta.dirname, '../../src/games/biobuzz/Builder.tsx'), 'utf8').match(/ds-hint/g)?.length ?? 0;
+    check('fit/builder: a greyed spot says why in a few words on itself, and nothing is written under the map', [...why].every((w) => BB_NO_FIT[w]) && wordy.length === 0 && under === 0, `${wordy.join(' | ')} ${under} hints`);
     check('fit/builder: the size dials stop where the build still fits, with everything on it', dial.length === 0, dial.slice(0, 3).join(' | '));
   }
 
@@ -243,6 +246,49 @@ export function fitChecks(check: Check): void {
       for (const k of ['nose', 'tail', 'side', 'r', 'top'] as const) if (M[k] > want[k] + 1e-6 || M[k] < want[k] - 0.1) bad.push(`${i ? 'NECTAR' : 'POLLEN'} ${k}: drawn ${M[k].toFixed(3)}, taken as ${want[k]}`);
     });
     check("fit: a drawn head fills the reach the rules and the sim take it to have, to a tenth of an inch, in every shot style (a topspin wheel's top aside)", bad.length === 0, bad.slice(0, 6).join(' | '));
+  }
+
+  // ---- DOUBLES ON THE SIZES REAL ONES ARE BUILT AT, and one head for both elements --------------------
+  // (owner, 2026-12-27: "There are existing robots that are single intake double turret front and back but ours can't fit?")
+  {
+    const lost: string[] = [];
+    const over: string[] = [];
+    let least = Infinity;
+    const wide = (im: string, a: string, b: string, L: number, W: number): void => {
+      const q = ask(L, W, im, 'sweeper', { kind: 'twinturret', mount: a, mount2: b }, null);
+      const s = bbCoerceSpec(q);
+      const l = bbLauncherOf(s, 0);
+      if (bbNoFit(q) || s.length !== L || s.width !== W || l.mount !== a || l.mount2 !== b) lost.push(`${im} ${a}+${b} at ${L}x${W}: ${bbNoFit(q)}, coerced to ${name(s)}`);
+      const [p, o] = [turretLocal(s, l.mount), turretLocal(s, l.mount2!)];
+      least = Math.min(least, Math.hypot(p.x - o.x, p.y - o.y) - BB3_TURRET_R - BB3_NECTAR_TURRET_R);
+      const D = bbDeck(s);
+      const P = bbTopPlate(s, 'low').outline;
+      for (const h of [p, o]) if (inside(P, h.x, h.y, turretRadius(s) + BB_DECK_MARGIN) < -1e-6) over.push(name(s));
+      if (D.x1 > L / 2 + 1e-9 || -D.x0 > L / 2 + 1e-9 || D.y1 > W / 2 + 1e-9 || -D.y0 > W / 2 + 1e-9) over.push(`${name(s)}: the deck is past the chassis`);
+    };
+    wide('front', 'front', 'back', 15.5, 14);
+    wide('front', 'back', 'front', 15, 14);
+    wide('back', 'front', 'back', 15.5, 14);
+    wide('front', 'left', 'right', 14, 16);
+    wide('frontback', 'front', 'back', 14, 14);
+    wide('frontback', 'left', 'right', 14, 16);
+    wide('side', 'left', 'right', 14, 14);
+    wide('side', 'front', 'back', 17, 14);
+    check('fit/double: a double turret stands front and back over one intake at 15.5 in, side by side at 16, and over two intakes either way at 17 or less', lost.length === 0, lost.join(' | '));
+    check('fit/double: ...both bearings whole on the drawn panel, no panel past the chassis, and the two heads never meet', over.length === 0 && least >= -1e-6, `${least.toFixed(3)} in between; ${over.join(' | ')}`);
+
+    const small: string[] = [];
+    for (const kind of ['turret', 'fixed'] as const) for (const im of BB_INTAKE_MOUNTS) for (const mount of ['front', 'back', 'left', 'right'] as const) for (const feed of ['pollen', 'mixed']) {
+      const q = ask(14, 14, im, 'sweeper', { kind, mount }, null);
+      (q.bbMech!.intake as { feed?: string }).feed = feed;
+      const s = bbCoerceSpec(q);
+      if (s.length !== 14 || s.width !== 14 || bbLauncherOf(s, 0).mount !== mount) small.push(`${feed} ${name(s)}`);
+      if (bbHeadSize(s, 0) !== (feed === 'mixed' ? 1 : 0)) small.push(`${feed} head ${name(s)}`);
+      const disc = bbMechEnvelopes(s, 16).find((e) => e.what === 'turret' || e.what === 'fixedShooter')!;
+      const sweep = bbChassisKeepOuts(s).find((k) => k.what === 'turretHead')!;
+      if (disc.r !== (feed === 'mixed' ? BB3_NECTAR_TURRET_R : BB3_TURRET_R) || sweep.r !== disc.r) small.push(`${feed} sweep ${disc.r} ${sweep.r}`);
+    }
+    check('fit/two-size: one head for POLLEN and NECTAR is the NECTAR one to every rule, and still fits any edge of a 14 in robot', small.length === 0, small.slice(0, 4).join(' | '));
   }
 
   // ---- WHAT SHIPS, and that a height dial moves nothing sideways -----------------------------------

@@ -1,6 +1,5 @@
 import { tutorialAssists } from '../tutorial/runner';
 import type { GameSettings } from '../types';
-import type { Turn } from './device';
 
 /** The rules for starting and leaving a run, apart from the components so the headless lane can run them. */
 
@@ -40,14 +39,3 @@ export function soloRunSettings(settings: GameSettings, run: { tutorial?: boolea
     : (run.drive ?? {});
   return { ...settings, ...own, ...(run.flat ? { practicePhysics: '2d' as const } : {}) };
 }
-
-/** `ShellState.sub` on the match screen of a run with no server. The match route has no sub of its own */
-export const SOLO_GAME_SUB = 'solo';
-/**
- * The turn screen offers Back to Home. Not on an online match, which keeps running underneath, nor on a
- * ready-up. A solo run waits under the screen, and the tutorial starts from pages held upright, where a
- * player with rotation lock on had no way back.
- */
-export const turnHasHome = (screen: string, sub: string | null, ready: boolean, turn: Turn): boolean =>
-  turn === 'sideways' &&
-  (screen === 'modes' || screen === 'configure' || (screen === 'matchmaking' && !ready) || (screen === 'game' && sub === SOLO_GAME_SUB));

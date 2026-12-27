@@ -40,6 +40,9 @@ export interface VirtualInput {
   flyPreset: boolean;
 }
 
+/** a command bit a touch button holds */
+export type TouchBit = Exclude<keyof VirtualInput, 'driveX' | 'driveY' | 'rotate' | 'leftDrive' | 'rightDrive'>;
+
 /** merges keyboard + gamepad into one driver command per frame, resolving
  * physical keys/buttons through the user's ControlBindings */
 /** a touch pad nobody is touching */
@@ -213,10 +216,37 @@ export class InputManager {
     Object.assign(this.virtualState, update);
   }
 
+  /** command bits held for a moment by one tap in the match menu: how long, and until when */
+  private pulses = new Map<TouchBit, { ms: number; until: number | null }>();
+
+  /**
+   * ONE TAP HOLDS A BUTTON FOR `ms` (the match menu's hidden buttons). It is the pad button's own bit, so
+   * the sim sees an ordinary press. The clock starts at the first `poll()`, which always sees it: a solo
+   * match was paused until the menu closed.
+   */
+  pulseVirtual(bit: TouchBit, ms: number): void {
+    this.pulses.set(bit, { ms, until: null });
+  }
+
+  /** the touch pad's state this frame: a muted control at rest (`touch`), the menu's pulses included. A pulse
+   *  is a press made after the mute, so it is live */
+  private touchNow(t: number): VirtualInput {
+    const held = this.touch();
+    if (!this.pulses.size) return held;
+    const v = { ...held };
+    for (const [bit, p] of this.pulses) {
+      p.until ??= t + p.ms;
+      if (t <= p.until) v[bit] = true;
+      else this.pulses.delete(bit);
+    }
+    return v;
+  }
+
   /** every touch control let go at once, and no tap left waiting: a finger whose end the page was never
    *  told about (`MobileControls`) */
   releaseVirtual(): void {
     this.virtualState = noTouch();
+    this.pulses.clear();
     for (const k of Object.keys(this.virtualTaps) as (keyof typeof this.virtualTaps)[]) this.virtualTaps[k] = false;
   }
 
@@ -332,36 +362,36 @@ export class InputManager {
     this.flipPressed = (actionMode(b, 'flipFront') === 'toggle' && flipEdge) || vFlip;
     this.parkPressed = (actionMode(b, 'park') === 'toggle' && parkEdge) || vPark;
 
-    const v = this.touch();
-    this.fireHeldOver = (heldAny(keys.fire) || g.fire) && !pressedNow('fire') && !v.fire;
-    this.touchDriving = v.driveX !== 0 || v.driveY !== 0 || v.rotate !== 0;
+    const touch = this.touchNow(t);
+    this.fireHeldOver = (heldAny(keys.fire) || g.fire) && !pressedNow('fire') && !touch.fire;
+    this.touchDriving = touch.driveX !== 0 || touch.driveY !== 0 || touch.rotate !== 0;
     const cmd: RobotCommand = {
-      driveX: clamp(kx + g.driveX + v.driveX, -1, 1),
-      driveY: clamp(ky + g.driveY + v.driveY, -1, 1),
-      rotate: clamp(krot + g.rotate + v.rotate, -1, 1),
-      leftDrive: clamp(kLeft + g.leftY + v.leftDrive, -1, 1),
-      rightDrive: clamp(kRight + g.rightY + v.rightDrive, -1, 1),
-      intake: held('intake', heldAny(keys.intake) || g.intake) || v.intake,
-      fire: held('fire', heldAny(keys.fire) || g.fire) || v.fire,
+      driveX: clamp(kx + g.driveX + touch.driveX, -1, 1),
+      driveY: clamp(ky + g.driveY + touch.driveY, -1, 1),
+      rotate: clamp(krot + g.rotate + touch.rotate, -1, 1),
+      leftDrive: clamp(kLeft + g.leftY + touch.leftDrive, -1, 1),
+      rightDrive: clamp(kRight + g.rightY + touch.rightDrive, -1, 1),
+      intake: held('intake', heldAny(keys.intake) || g.intake) || touch.intake,
+      fire: held('fire', heldAny(keys.fire) || g.fire) || touch.fire,
       // Chain Reaction ring pick-up/place — held; the sim edge-triggers it
-      catalyst: heldAny(keys.catalyst) || g.catalyst || v.catalyst,
+      catalyst: heldAny(keys.catalyst) || g.catalyst || touch.catalyst,
       // CATAPULT throw — held; the sim edge-triggers it (same contract as `catalyst`)
-      fling: heldAny(keys.fling) || g.fling || v.fling,
+      fling: heldAny(keys.fling) || g.fling || touch.fling,
       // BIOBUZZ vertical slide — genuinely held: the carriage rises while the button is down
       // and drives back to stowed when it is released.
       bbPlaceNectar:
-        held('bbPlaceNectar', heldAny(keys.bbPlaceNectar) || g.bbPlaceNectar) || v.bbPlaceNectar,
+        held('bbPlaceNectar', heldAny(keys.bbPlaceNectar) || g.bbPlaceNectar) || touch.bbPlaceNectar,
       // BIOBUZZ place-into-a-FLOWER — held here even though the sim acts once per press, the
       // same contract as `catalyst` and `fling` (see `driveMode` below for why).
-      bbPlace: heldAny(keys.bbPlace) || g.bbPlace || v.bbPlace,
+      bbPlace: heldAny(keys.bbPlace) || g.bbPlace || touch.bbPlace,
       // BIOBUZZ HUMAN PLAYER — held here, edge-detected in the sim, same contract as the three
       // above. Sim-side is the only place the edge can live: this is an ALLIANCE action that
       // either robot may trigger, so the press has to be reconciled and replayed like any
       // other command bit rather than latched on one client.
-      bbNectar: heldAny(keys.bbNectar) || g.bbNectar || v.bbNectar,
+      bbNectar: heldAny(keys.bbNectar) || g.bbNectar || touch.bbNectar,
       // BIOBUZZ `ramp` intake — held here, edge-triggered in the sim off `bbRampHeld`, same
       // contract as `driveMode` below (a replayed input can't double-toggle a client-side edge).
-      bbRamp: sim('bbRamp', heldAny(keys.bbRamp) || g.bbRamp) || v.bbRamp,
+      bbRamp: sim('bbRamp', heldAny(keys.bbRamp) || g.bbRamp) || touch.bbRamp,
       /* BIOBUZZ pass — held, and UNLIKE the ramp above it is NOT edge-triggered. This comment
          used to claim it was, "off `bbPassHeld`, exactly as the ramp above is: a held button
          passes once, not once per tick" — and `bbPassHeld` does not exist anywhere
@@ -371,18 +401,18 @@ export class InputManager {
          stops a burst, and a driver emptying a hopper to a partner should not have to tap —
          but a comment describing the opposite would send whoever reads it next looking for a
          latch that was never written. */
-      bbPass: held('bbPass', heldAny(keys.bbPass) || g.bbPass) || v.bbPass,
+      bbPass: held('bbPass', heldAny(keys.bbPass) || g.bbPass) || touch.bbPass,
       // BIOBUZZ: the intake runs BACKWARDS while this is held — genuinely held, like `intake`
-      bbReverse: held('bbReverse', heldAny(keys.bbReverse) || g.bbReverse) || v.bbReverse,
+      bbReverse: held('bbReverse', heldAny(keys.bbReverse) || g.bbReverse) || touch.bbReverse,
       // BIOBUZZ NECTAR bar — held here, edge-triggered in the sim off `bbBarHeld`, the ramp's contract
-      bbBar: sim('bbBar', heldAny(keys.bbBar) || g.bbBar) || v.bbBar,
+      bbBar: sim('bbBar', heldAny(keys.bbBar) || g.bbBar) || touch.bbBar,
       // BUTTERFLY wheel-set swap — also passed HELD, edge-triggered in the sim. Doing the
       // edge sim-side (not here) keeps it deterministic under prediction + reconcile:
       // a replayed input can't double-toggle the way a client-side edge flag would.
-      driveMode: sim('driveMode', heldAny(keys.driveMode) || g.driveMode) || v.driveMode,
+      driveMode: sim('driveMode', heldAny(keys.driveMode) || g.driveMode) || touch.driveMode,
       // a SETPOINT FLYWHEEL's preset step — held here, edge-triggered (debounced) in the sim, the
       // `driveMode` contract
-      flyPreset: heldAny(keys.flyPreset) || g.flyPreset || v.flyPreset,
+      flyPreset: heldAny(keys.flyPreset) || g.flyPreset || touch.flyPreset,
     };
     k.endFrame();
     return cmd;

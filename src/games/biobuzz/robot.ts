@@ -27,6 +27,7 @@ import {
   BB_FIRE_INTERVAL,
   BB_FLOWERS,
   bbHead,
+  bbTopWheelAt,
   BB_INTAKES,
   BB_LAUNCH_LINE_FRAC,
   BB_LAUNCH_SPEED_DEFAULT,
@@ -102,7 +103,7 @@ import {
   BB_TURRET_PITCH_SLEW,
   BB_TURRET_SLEW,
 } from './config';
-import { bbAutoSorts, bbIntakeAccepts, bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbRampOnEdge, bbTurretFor, type BbLauncherSpec } from './mechs';
+import { bbAutoSorts, bbHeadSize, bbIntakeAccepts, bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbRampOnEdge, bbTurretFor, type BbLauncherSpec } from './mechs';
 import { approach } from '../../math';
 import { EDGE_ANGLE } from './mounts';
 import {
@@ -842,7 +843,7 @@ export function bbPointVel(r: RobotState, p: Vec2): Vec2 {
  */
 function bbMuzzlePoint(r: RobotState, which: 0 | 1): Vec2 {
   const h = which === 1 ? (r.bbTurret2Heading ?? r.turretHeading) : r.turretHeading;
-  const back = bbMuzzleLocal(turretPitchOf(r, which), which).back;
+  const back = bbMuzzleOf(r.spec, turretPitchOf(r, which), which).back;
   const o = bbTurretOrigin(r, which);
   return { x: o.x - dcos(h) * back, y: o.y - dsin(h) * back };
 }
@@ -998,7 +999,7 @@ export function bbFixedLocal(spec: RobotSpec, pitch: number = bbFixedHood(spec))
   const l = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const axis = turretLocal(spec, l.mount);
   const face = bbFixedFacing(spec);
-  const m = bbMuzzleLocal(pitch, 0);
+  const m = bbMuzzleOf(spec, pitch, 0);
   return { x: axis.x - dcos(face) * m.back, y: axis.y - dsin(face) * m.back, z: m.z + bbBodyLift(spec) };
 }
 
@@ -1088,7 +1089,7 @@ export function bbFixedSolution(r: RobotState, target: ScoreTarget): { heading: 
     const o = rot(axis, h);
     const ox = r.pos.x + o.x;
     const oy = r.pos.y + o.y;
-    const d = hyp(tx - ox, ty - oy) + bbMuzzleLocal(pitch, 0).back;
+    const d = hyp(tx - ox, ty - oy) + bbMuzzleOf(r.spec, pitch, 0).back;
     sol = solveSpun(d, target.z - zAt(pitch), spin, (dh) => (r.spec.flywheel ? bbSolveTilt(d, dh, flyPlannedSpeed(r), hood.lo, hood.hi) : bbSolveHood(d, dh, hood.lo, hood.hi, vmax)));
     h = wrapAngle(datan2(ty - oy, tx - ox) - face);
     pitch = sol.angle;
@@ -1622,6 +1623,21 @@ export function bbMuzzleLocal(pitch: number, which: 0 | 1 = 0, axleZ: number = B
   return { back: h.pathR * dsin(p) - h.axleX, z: axleZ + h.pathR * dcos(p) };
 }
 
+/** A TOPSPIN HEAD'S OWN MUZZLE: its wheel is over the element (`bbTopWheelAt`), so the release swings FORWARD and UP under
+ *  it as the guide tilts. The same shape as `bbMuzzleLocal`, `back` negative ahead of the turret's axis. */
+export function bbTopMuzzle(pitch: number, which: 0 | 1 = 0): { back: number; z: number } {
+  const h = bbHead(which);
+  const w = bbTopWheelAt(h);
+  const p = clamp(pitch, BB_TURRET_PITCH_MIN, BB_TURRET_PITCH_MAX);
+  return { back: -w.x - h.pathR * dsin(p), z: w.z - h.pathR * dcos(p) };
+}
+/** THIS BUILD'S MUZZLE, turret frame: `bbMuzzleLocal` of the head it is built with (`bbHeadSize`), or on a topspin
+ *  sandbox robot its own */
+export function bbMuzzleOf(spec: RobotSpec, pitch: number, which: 0 | 1 = 0): { back: number; z: number } {
+  const size = bbHeadSize(spec, which);
+  return spec.sandbox?.shot === 'topspin' && !spec.imported ? bbTopMuzzle(pitch, size) : bbMuzzleLocal(pitch, size);
+}
+
 /**
  * how high above the tiles this build's element leaves the mechanism at elevation `pitch` (in).
  *
@@ -1645,7 +1661,7 @@ export function bbMuzzleZ(spec: RobotSpec, pitch: number = BB_TURRET_PITCH_MIN, 
   // an IMPORT's axle sits where its placed release height puts it (`bbImportTurretAxleZ`)
   if (spec.imported) return bbMuzzleLocal(pitch, which, bbImportTurretAxleZ(spec, which)).z;
   // a standard one stands on the upper body, its whole chain moved up with it
-  return bbMuzzleLocal(pitch, which).z + bbBodyLift(spec);
+  return bbMuzzleOf(spec, pitch, which).z + bbBodyLift(spec);
 }
 
 /**
@@ -1724,7 +1740,7 @@ export function bbTurretSolution(
   const v = bbPointVel(r, bbMuzzlePoint(r, which));
   if (r.spec.sandbox) return bbSandboxTurretSolution(r, target, which, o, v);
   const dh0 = target.z - bbMuzzleZ(r.spec, BB_TURRET_PITCH_MIN, which);
-  const back0 = bbMuzzleLocal(BB_TURRET_PITCH_MIN, which).back;
+  const back0 = bbMuzzleOf(r.spec, BB_TURRET_PITCH_MIN, which).back;
   // the SEED — a no-lead solve at the level muzzle, read for its FLIGHT TIME only.
   let d = hyp(target.pos.x - o.x, target.pos.y - o.y) + back0;
   let t = flightTime(bbSolveShot(d, dh0), d);
@@ -1741,7 +1757,7 @@ export function bbTurretSolution(
   let sol = bbSolveShot(d, dh0);
   for (let i = 1; i < BB_TURRET_SOLVE_PASSES; i++) {
     pitch = clamp(sol.angle, BB_TURRET_PITCH_MIN, BB_TURRET_PITCH_MAX);
-    const m = bbMuzzleLocal(pitch, which);
+    const m = bbMuzzleOf(r.spec, pitch, which);
     t = flightTime(sol, d);
     dx = target.pos.x - v.x * t - o.x;
     dy = target.pos.y - v.y * t - o.y;
@@ -1777,7 +1793,7 @@ function bbSandboxTurretSolution(
   let dy = target.pos.y - o.y;
   let sol: { speed: number; angle: number; reachable: boolean; t?: number } = { speed: 0, angle: pitch, reachable: false };
   for (let i = 0; i < BB_TURRET_SOLVE_PASSES + 1; i++) {
-    const d = hyp(dx, dy) + bbMuzzleLocal(pitch, which).back;
+    const d = hyp(dx, dy) + bbMuzzleOf(r.spec, pitch, which).back;
     sol = solveSpun(d, target.z - bbMuzzleZ(r.spec, pitch, which), spin, (dh) => bbSolveHood(d, dh, hood.lo, hood.hi, vmax));
     pitch = sol.angle;
     const t = sol.t ?? flightTime(sol, d);

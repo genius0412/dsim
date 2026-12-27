@@ -100,7 +100,7 @@ export function rejectChecks(check: Check): void {
         .join(' | ');
     check(
       'sorter spec: the spec sheet names the feed and the sorter, and a POLLEN-only intake has no sorter row',
-      sheet(s).includes('(Front · POLLEN + NECTAR)') &&
+      sheet(s).includes('(Front, POLLEN + NECTAR)') &&
         sheet(s).includes('Sorter: Pass-through') &&
         sheet(n).includes('Sorter: No sorter') &&
         !sheet(bbCoerce({ ...mech('dumper', { kind: 'sweeper', feed: 'pollen' }) })).includes('Sorter') &&

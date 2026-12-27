@@ -7,13 +7,13 @@ import { inDiscordActivity } from '../net/discordActivity';
 import { useLanEnabled } from './useLanEnabled';
 import type { GameId } from '../games/types';
 import { MenuAd } from './AdSlot';
-import { PhoneTabs } from './PhoneTabs';
+import { PhonePage } from './PhonePage';
 import { FriendsPanel } from './FriendsPanel';
 import { FriendToasts } from './friendsContext';
 import { Logo } from './Logo';
 import type { Crumb, CrumbTarget } from './crumbs';
 import { BannerStrip } from './BannerStrip';
-import { usePhoneSideways } from './device';
+import { usePhonePages } from './device';
 import { SponsorFooterMark } from './Sponsor';
 import { usePresence } from './usePresence';
 import { MaintenanceBanner } from './MaintenanceBanner';
@@ -86,13 +86,13 @@ export function AppShell({
   page,
   scrollPage,
   popup,
-  tabs,
+  phonePage: framed,
   decor,
 }: {
   onNav: (n: ShellNav) => void;
-  /** A PHONE'S MENU PAGE: the page's own top row and the bottom bar on this section, in place of the app
-   *  bar, the footer, the ad strip and the friends column (`PhoneConfigure.tsx`) */
-  tabs?: ShellNav;
+  /** A PHONE'S PAGE (`PhonePage`): no app bar, footer, ad strip or friends column. `own`: the page draws its
+   *  frame itself, with its sections. A title and a Back: the shell puts the page as it is in a frame */
+  phonePage?: 'own' | { title: string; onBack: () => void };
   right?: ReactNode;
   children: ReactNode;
   /** show the Admin entry (only the signed-in admin account) */
@@ -181,12 +181,10 @@ export function AppShell({
   // on the stage it is always there and Home's stage rule fades it with the rest of the bar's left
   // side; off the stage (a phone's Home page) Home simply has none
   const barNav = !!stage || !home;
-  // A PHONE'S PLAY fills the screen: its own Back, no bar and no strip (`PhonePlay` in ModeSelect.tsx)
-  const sideways = usePhoneSideways();
-  const phonePlay = stage === 'setup' && sideways;
-  // ...and so does its Home, over Play's camera: its own top row and bottom bar (`HomeMenu`)
+  // A PHONE'S LOBBY, modes and robot builder fill the screen over the stage: no bar and no strip
+  const phonePlay = usePhonePages() && stage === 'setup';
   const phoneHome = home && stage === 'setup';
-  const phonePage = phonePlay || phoneHome || !!tabs;
+  const phonePage = phonePlay || phoneHome || !!framed;
   // ...and the trail drops that root while the sections show it: "PLAY" twice in one bar said nothing
   // twice. Deeper crumbs stay ("RANKED", "LEADERBOARDS"); the section button is the way up.
   const trail = barNav && section ? crumbs.slice(1) : crumbs;
@@ -222,7 +220,7 @@ export function AppShell({
     {/* `is-home` is Home OFF the stage (a phone), where the footer is the "More" sheet instead */}
     <div
       ref={appRef}
-      className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${phoneHome ? ' ph-home-app' : phonePlay && !popup ? ' ph-play-app' : tabs ? ' ph-menu-app' : ''}${arrive ? ' ds-arrive' : ''}`}
+      className={`${stage ? `ds-app on-stage stage-${stage}` : home ? 'ds-app is-home' : 'ds-app'}${barNav ? ' has-barnav' : ''}${phonePlay && !popup ? ' ph-play-app' : framed ? ' ph-menu-app' : ''}${arrive ? ' ds-arrive' : ''}`}
     >
       {decor}
       {!phonePage && (
@@ -326,14 +324,16 @@ export function AppShell({
         // THE PLAY PAGE OVER THE STAGE: the robot is the picture, so no page ad under it and no friends
         // panel beside it (owner, 2026-10-18); the banner strip below still runs
         <main ref={mainRef} className={phonePage ? 'ph-main' : 'ds-main ds-main-stage'}>{content}</main>
-      ) : tabs ? (
-        <>
-          <main ref={mainRef} className="ph-menu">
-            {content}
-            <MenuAd />
-          </main>
-          <PhoneTabs on={tabs} onNav={onNav} />
-        </>
+      ) : framed ? (
+        <main ref={mainRef} className="ph-main">
+          {framed === 'own' ? (
+            content
+          ) : (
+            <PhonePage title={framed.title} onBack={framed.onBack}>
+              {content}
+            </PhonePage>
+          )}
+        </main>
       ) : !home ? (
         <div className="ds-body">
           <main ref={mainRef} className={wide ? 'ds-main wide' : 'ds-main'}>
@@ -360,8 +360,8 @@ export function AppShell({
         <main ref={mainRef} className="ds-main ds-main-home">{content}</main>
       )}
 
-      {/* on Play sideways it stands beside Back; a room or a queue over Play has its own */}
-      {(phoneHome || (phonePlay && !popup)) && (
+      {/* the lobby's Friends button is this panel's own */}
+      {phoneHome && (
         <FriendsPanel
           signedIn={signedIn}
           onOpenProfile={onOpenProfile}
@@ -381,7 +381,7 @@ export function AppShell({
           short page the strip still lands at the foot of the window. */}
       {!home && !phonePage && <BannerStrip fitted={stage === 'setup'} />}
 
-      {stage !== 'setup' && !tabs && (
+      {stage !== 'setup' && !framed && (
         <footer className="ds-foot">
           <FootBody />
         </footer>

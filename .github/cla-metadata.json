@@ -1,0 +1,23 @@
+{
+  "fullName": {
+    "title": "Full name",
+    "type": "string",
+    "githubKey": "name",
+    "required": true
+  },
+  "age": {
+    "title": "Your age",
+    "type": {
+      "enum": [
+        "I am 18 or older.",
+        "I am under 18, and my parent or guardian has read this agreement and agrees to it too."
+      ]
+    },
+    "required": true
+  },
+  "guardian": {
+    "title": "Parent or guardian's full name",
+    "description": "Only if you are under 18",
+    "type": "string"
+  }
+}

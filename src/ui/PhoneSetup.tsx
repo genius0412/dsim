@@ -5,14 +5,16 @@ import { getCameraPref, setCameraPref } from '../games/biobuzz/graphics/store';
 import { moduleFor } from '../games';
 import { visibleGames } from '../seasonVisibility';
 import { seasonFor } from '../seasons';
-import { PadPicture, ThumbPicks, sizeOf } from './PhoneConfigure';
+import { PadPicture, ThumbPicks, touchBuild } from './PhoneConfigure';
 import { matchViewOf, matchViews, type MatchView } from './matchView';
+import { touchPresetOf, visibleTouchButtons, withTouchPreset } from './mobileActions';
 import { withAssists } from './sandboxKept';
 
 /**
- * FIRST-TIME SETUP ON A PHONE (owner, approved 2026-12-25): one choice per page with a picture of each
- * answer, then an offer to start the tutorial. A pick applies at once, so Skip keeps what was picked and
- * the defaults for the rest. `setupPending` (`phoneSetup.ts`) says who sees it.
+ * FIRST-TIME SETUP ON A PHONE (owner, approved 2026-12-26): a game, how to drive, which way is forward, your buttons.
+ * A pick applies at once, so Skip keeps what was picked and the defaults for the rest; a new phone's
+ * default is Easy (`App.tsx`). Run again from Settings, nothing changes until something is picked.
+ * `setupPending` (`phoneSetupStore.ts`) says who sees it.
  */
 
 const GAME_LINE: Record<GameId, string> = {
@@ -21,49 +23,67 @@ const GAME_LINE: Record<GameId, string> = {
   chain: '2026 CAD competition game',
 };
 
-/* the stick and driving help pictures are drawn on the field's dark ground, 326x120 */
-const Bot = ({ x, y }: { x: number; y: number }) => (
-  <g transform={`translate(${x} ${y})`}>
-    <rect className="bot" x="-17" y="-17" width="34" height="34" rx="4" />
-    <path className="nose" d="M0-8 8 0 0 8" />
-  </g>
-);
-const Stick = () => (
-  <>
-    <circle className="ring" cx="68" cy="64" r="32" />
-    <circle className="knob" cx="68" cy="50" r="14" />
-  </>
-);
-const PIECES = [222, 242, 262].map((x) => <circle key={x} fill="#f0d060" cx={x} cy="60" r="9" />);
+/** Easy: auto intake and the Simple buttons, as one answer (which way is forward is the next page's) */
+const easy = (s: GameSettings): GameSettings => ({
+  ...withAssists(s, { autoIntake: true }),
+  mobileLayout: withTouchPreset(s.mobileLayout, 'simple'),
+});
+const all = (s: GameSettings): GameSettings => ({ ...s, mobileLayout: withTouchPreset(s.mobileLayout, 'all') });
 
-function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; line: string; art: ReactNode; onPick: () => void }) {
+const PadArt = () => (
+  <svg className="ph-gamepad" viewBox="0 0 240 150" aria-hidden="true">
+    <path className="under" d="M58 38c2-13 11-19 25-18l13 3 4 12zM182 38c-2-13-11-19-25-18l-13 3-4 12z" />
+    <path
+      className="body"
+      d="M80 28C62 26 50 34 45 51L29 101c-6 20 0 34 13 34 12 0 19-10 28-21 7-9 13-13 24-13h52c11 0 17 4 24 13 9 11 16 21 28 21 13 0 19-14 13-34l-16-50c-5-17-17-25-35-23-7 1-10 5-17 5h-46c-7 0-10-4-17-5z"
+    />
+    <g className="stick">
+      <circle cx="75" cy="57" r="13" />
+      <circle cx="144" cy="82" r="13" />
+      <circle className="cap" cx="75" cy="57" r="8" />
+      <circle className="cap" cx="144" cy="82" r="8" />
+    </g>
+    <path className="key" d="M92 71h8v7h7v8h-7v7h-8v-7h-7v-8h7z" />
+    <circle className="key" cx="120" cy="48" r="7" />
+    <path className="key" d="M100 57h7M133 57h7" />
+    <g className="key">
+      <circle cx="168" cy="45" r="5.5" />
+      <circle cx="168" cy="69" r="5.5" />
+      <circle cx="156" cy="57" r="5.5" />
+      <circle cx="180" cy="57" r="5.5" />
+    </g>
+  </svg>
+);
+
+/** the stick pushed up, and which way a robot turned to the right then drives */
+const ForwardArt = ({ field }: { field: boolean }) => (
+  <svg className="ph-forward" viewBox="0 0 240 150" aria-hidden="true">
+    <circle cx="58" cy="84" r="32" />
+    <circle className="cap" cx="58" cy="68" r="17" />
+    <g transform="translate(168 96) rotate(50)">
+      <rect x="-23" y="-23" width="46" height="46" rx="5" />
+      <path d="M-10 -8L0 -17L10 -8" />
+      {!field && <path className="go" d="M0 -32V-66M-11 -55L0 -66L11 -55" />}
+    </g>
+    {field && <path className="go" d="M168 54V14M157 25L168 14L179 25" />}
+  </svg>
+);
+
+function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; line?: string; art: ReactNode; onPick: () => void }) {
   return (
     <button type="button" className="ph-choice" aria-pressed={on} onClick={onPick}>
-      {typeof art === 'string' ? (
-        <img src={art} alt="" />
-      ) : (
-        <svg viewBox="0 0 326 120" aria-hidden="true">
-          {art}
-        </svg>
-      )}
-      <span>
-        <b>{title}</b>
-        <small>{line}</small>
-      </span>
-      {on && (
-        <svg className="tick" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
-          <circle cx="13" cy="13" r="13" />
-          <path d="M8 13.5 11.5 17 18 9.5" />
-        </svg>
-      )}
+      <span className="art">{art}</span>
+      <b>{title}</b>
+      {line && <small>{line}</small>}
     </button>
   );
 }
 
-/** a real match, taken by hand: retake them when a field or its cameras change */
+/** a real match, taken by hand: retake them when a field changes */
 const picture = (game: GameId, of: 'game' | MatchView): string => `${import.meta.env.BASE_URL}setup/${game}-${of}.webp`;
 
-const STEPS = 5;
+const TITLES = ['Pick a game', 'How do you want to drive?', 'Which way is forward?', 'Your buttons'];
+const SUBS = ['You can switch any time.', 'You can change this any time in Settings.', 'What pushing the stick up does. Field-centric is easier to start with.', 'Move any of them later in Settings.'];
 
 export function PhoneSetup({
   settings,
@@ -82,207 +102,138 @@ export function PhoneSetup({
 }) {
   const [step, setStep] = useState(0);
   const [camera, setCamera] = useState(getCameraPref);
+  const [controller, setController] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  // a new page starts at its top, and a screen reader hears its question
-  useEffect(() => {
-    heading.current?.focus();
-    heading.current?.closest('.ph-setup-body')?.scrollTo(0, 0);
-  }, [step]);
-  const { assists, game, mobileLayout } = settings;
-  const fires = moduleFor(game).offersAutoFire !== false;
+  // a new page is heard from its question
+  useEffect(() => heading.current?.focus(), [step]);
+  const { assists, game } = settings;
+  const build = touchBuild(settings);
   const has3d = !!moduleFor(game).scene;
-  const view = matchViewOf(camera, has3d);
-  const pickCamera = (c: MatchView): void => {
-    setCameraPref(c);
-    setCamera(c);
-  };
-  // auto intake and auto fire are one question here, and two switches in Configure
-  const pickHelp = (on: boolean): void => onChange(withAssists(settings, { autoIntake: on, ...(fires ? { autoFire: on } : {}) }));
-
-  const pages: { title: string; sub: string; body: ReactNode }[] = [
-    {
-      title: 'Pick a game',
-      sub: 'You can switch any time.',
-      body: visibleGames().map((g) => (
-        <Choice key={g.id} on={g.id === game} title={seasonFor(g.id).name} line={GAME_LINE[g.id]} art={picture(g.id, 'game')} onPick={() => g.id !== game && onGame(g.id)} />
-      )),
-    },
-    {
-      title: 'How should the stick work?',
-      sub: 'Both robots below are facing right.',
-      body: (
-        <>
-          <Choice
-            on={assists.fieldCentric}
-            title="Field-centric"
-            line="Push up and the robot goes up the screen. Easiest to learn."
-            art={
-              <>
-                <Stick />
-                <path className="way" d="M210 70V22" />
-                <circle className="end" cx="210" cy="16" r="6" />
-                <Bot x={210} y={86} />
-              </>
-            }
-            onPick={() => onChange(withAssists(settings, { fieldCentric: true }))}
-          />
-          <Choice
-            on={!assists.fieldCentric}
-            title="Robot-centric"
-            line="Push up and the robot goes the way it’s facing."
-            art={
-              <>
-                <Stick />
-                <path className="way" d="M224 64H290" />
-                <circle className="end" cx="298" cy="64" r="6" />
-                <Bot x={196} y={64} />
-              </>
-            }
-            onPick={() => onChange(withAssists(settings, { fieldCentric: false }))}
-          />
-        </>
-      ),
-    },
-    {
-      title: fires ? 'Pick up and shoot for you?' : 'Pick up pieces for you?',
-      sub: fires ? 'These are called auto intake and auto fire.' : 'This is called auto intake.',
-      body: (
-        <>
-          <Choice
-            on={assists.autoIntake && (!fires || assists.autoFire)}
-            title={fires ? 'Yes, do it for me' : 'Yes, pick up for me'}
-            line={fires ? 'Your robot takes the pieces you drive into and shoots when it can score. Easiest to learn.' : 'Drive into pieces and your robot takes them. Easiest to learn.'}
-            art={
-              <>
-                <Bot x={120} y={60} />
-                <path className="way" d="M144 60H192" />
-                <circle className="end" cx="200" cy="60" r="6" />
-                {PIECES}
-              </>
-            }
-            onPick={() => pickHelp(true)}
-          />
-          <Choice
-            on={!assists.autoIntake && !(fires && assists.autoFire)}
-            title="No, I’ll do it"
-            line={fires ? 'You hold a button to pick up and another to shoot.' : 'You hold an Intake button to pick up.'}
-            art={
-              <>
-                <circle className="press" cx="52" cy="60" r="28" />
-                <text x="52" y="60">
-                  Intake
-                </text>
-                <Bot x={120} y={60} />
-                <path className="way" d="M144 60H192" />
-                <circle className="end" cx="200" cy="60" r="6" />
-                {PIECES}
-              </>
-            }
-            onPick={() => pickHelp(false)}
-          />
-        </>
-      ),
-    },
-    {
-      title: 'How do you want to see the match?',
-      sub: 'Your phone will be sideways when you play.',
-      body: (
-        <>
-          <Choice on={view === 'auto'} title="Whole field" line="See everything from above." art={picture(game, 'auto')} onPick={() => pickCamera('auto')} />
-          {has3d ? (
-            <Choice on={view === 'driver'} title="Driver perspective" line="Stand at the side of the field, like at a real match." art={picture(game, 'driver')} onPick={() => pickCamera('driver')} />
-          ) : (
-            <Choice on={view === 'chase'} title="Follow robot" line="The view stays close to your robot." art={picture(game, 'chase')} onPick={() => pickCamera('chase')} />
-          )}
-        </>
-      ),
-    },
-    {
-      title: 'Set up your thumbs',
-      sub: 'The picture changes as you pick.',
-      body: (
-        <>
-          <PadPicture settings={settings} />
-          <ThumbPicks settings={settings} onChange={onChange} />
-          <p>You can drag each button where you want it later, in Configure.</p>
-        </>
-      ),
-    },
-  ];
-  const done = step === STEPS;
-  const help = [assists.autoIntake && 'intake', fires && assists.autoFire && 'fire'].filter(Boolean).join(' and ');
-  const picked: [string, string][] = [
-    ['Game', seasonFor(game).name],
-    ['Drive style', assists.fieldCentric ? 'Field-centric' : 'Robot-centric'],
-    ['Driving help', help ? `Auto ${help} on` : 'Off'],
-    ['Match view', matchViews(has3d).find((o) => o.v === view)!.t],
-    ['Thumbs', `Drive ${mobileLayout.rightDrive ? 'right' : 'left'}, ${sizeOf(mobileLayout.scale).toLowerCase()}`],
-  ];
+  const preset = touchPresetOf(settings.mobileLayout, game, build);
+  const isEasy = assists.autoIntake && preset === 'simple';
+  // the line says Shoot only where the pad draws it: auto fire takes the button away
+  const shoots = visibleTouchButtons(game, build).some((b) => b.action === 'fire');
+  const last = step === TITLES.length - 1;
   return (
     <main className="ph-setup">
-      <div className="ph-setup-top">
-        {step > 0 ? (
-          <button className="ds-btn ph-key" onClick={() => setStep(step - 1)} aria-label="Back">
-            <span aria-hidden="true">←</span>
-          </button>
-        ) : (
-          <span className="ph-key" />
-        )}
-        {!done && (
-          <>
-            <div className="ph-setup-steps" role="img" aria-label={`Step ${step + 1} of ${STEPS}`}>
-              {pages.map((p, i) => (
-                <i key={p.title} className={i <= step ? 'on' : undefined} />
-              ))}
-            </div>
-            <button className="ph-setup-skip" onClick={onDone}>
-              Skip
-            </button>
-          </>
-        )}
-      </div>
       <div className="ph-setup-head">
-        <h1 ref={heading} tabIndex={-1}>
-          {done ? 'You’re ready to drive' : pages[step].title}
-        </h1>
-        <p>{done ? 'Here’s what you picked. Change it any time in Configure.' : pages[step].sub}</p>
+        <div>
+          <h1 ref={heading} tabIndex={-1}>
+            {TITLES[step]}
+          </h1>
+          <p>{SUBS[step]}</p>
+        </div>
+        <span>
+          Step {step + 1} of {TITLES.length}
+        </span>
       </div>
-      <div className="ph-setup-body">
-        {done ? (
+      <div className={`ph-setup-body${last ? ' last' : ''}`}>
+        {step === 0 &&
+          visibleGames().map((g) => (
+            <Choice key={g.id} on={g.id === game} title={seasonFor(g.id).name} line={GAME_LINE[g.id]} art={<img src={picture(g.id, 'game')} alt="" />} onPick={() => g.id !== game && onGame(g.id)} />
+          ))}
+        {step === 1 && (
           <>
-            <dl className="ds-panel">
-              {picked.map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-            {onTutorial && (
-              <section className="ds-panel">
-                <h2>New to DSIM?</h2>
-                <p>The tutorial teaches the controls and scoring in a few minutes.</p>
-              </section>
-            )}
+            <Choice
+              on={!controller && isEasy}
+              title="Easy"
+              line={`Two sticks${shoots ? ' and Shoot' : ''}. The robot picks pieces up by itself.`}
+              art={<PadPicture settings={easy(settings)} />}
+              onPick={() => {
+                setController(false);
+                onChange(easy(settings));
+              }}
+            />
+            <Choice
+              on={!controller && preset === 'all'}
+              title="All controls"
+              line="Every button your robot has, on screen from the start."
+              art={<PadPicture settings={all(settings)} />}
+              onPick={() => {
+                setController(false);
+                onChange(all(settings));
+              }}
+            />
+            <Choice
+              on={controller}
+              title="Controller"
+              line="Connect one by Bluetooth. The touch buttons go away."
+              art={<PadArt />}
+              onPick={() => {
+                setController(true);
+                onChange(easy(settings));
+              }}
+            />
           </>
-        ) : (
-          pages[step].body
+        )}
+        {step === 2 && (
+          <>
+            <Choice
+              on={assists.fieldCentric}
+              title="Field-centric"
+              line="Up is always up the field, whichever way the robot faces."
+              art={<ForwardArt field />}
+              onPick={() => onChange(withAssists(settings, { fieldCentric: true }))}
+            />
+            <Choice
+              on={!assists.fieldCentric}
+              title="Robot-centric"
+              line="Up is the way the robot’s front points, like driving a car."
+              art={<ForwardArt field={false} />}
+              onPick={() => onChange(withAssists(settings, { fieldCentric: false }))}
+            />
+          </>
+        )}
+        {last && (
+          <>
+            <div>
+              <PadPicture settings={settings} />
+              {controller && <p>Turn it on in your phone’s Bluetooth settings, then press any button on it.</p>}
+            </div>
+            <div>
+              <ThumbPicks settings={settings} onChange={onChange} />
+              <div className="ph-cams" role="group" aria-label="Camera">
+                {matchViews(has3d).map(({ v, t }) => (
+                  <Choice
+                    key={v}
+                    on={v === matchViewOf(camera, has3d)}
+                    title={t}
+                    art={<img src={picture(game, v)} alt="" />}
+                    onPick={() => {
+                      setCameraPref(v);
+                      setCamera(v);
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          </>
         )}
       </div>
       <div className="ph-setup-foot">
-        {!done ? (
-          <button className="ds-btn primary ph-go" onClick={() => setStep(step + 1)}>
-            {step === STEPS - 1 ? 'Finish' : 'Next'}
+        {step > 0 && (
+          <button className="ds-btn back" onClick={() => setStep(step - 1)} aria-label="Back">
+            <span aria-hidden="true">←</span>
           </button>
+        )}
+        {!last ? (
+          <>
+            <button className="ds-btn skip" onClick={onDone}>
+              Skip
+            </button>
+            <button className="ds-btn primary go" onClick={() => setStep(step + 1)}>
+              Next
+            </button>
+          </>
         ) : (
           <>
             {onTutorial && (
-              <button className="ds-btn primary ph-go" onClick={onTutorial}>
+              <button className="ds-btn skip" onClick={onTutorial}>
                 Start the tutorial
               </button>
             )}
-            <button className={onTutorial ? 'ds-btn ph-btn' : 'ds-btn primary ph-go'} onClick={onDone}>
-              Go to Home
+            <button className="ds-btn primary go" onClick={onDone}>
+              Play
             </button>
           </>
         )}

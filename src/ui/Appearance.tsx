@@ -11,8 +11,7 @@ import { inDiscordActivity } from '../net/discordActivity';
 import { SITE_HOST } from '../lib/authFlows';
 import { BadgeArt, BadgeMarks } from './BadgeMark';
 import { DisplayName, Username } from './ProfileName';
-import { PhoneBar } from './PhoneConfigure';
-import { ProfileTabs, type ProfileTab } from './ProfileTabs';
+import { PhoneProfile, ProfileTabs, type PhoneProfileNav, type ProfileTab } from './ProfileTabs';
 import { DecalPreview } from './RewardDialog';
 import { ensureRewards, equipBadges, reopenRewards, useRewards } from './rewardsStore';
 import { SupporterBadge } from './SupporterBadge';
@@ -34,7 +33,7 @@ export function Appearance({
   onHandleSaved,
   onViewProfile,
   onRobotBuilder,
-  phone = false,
+  phone,
 }: {
   onTab?: (t: ProfileTab) => void;
   /** a saved display name, pushed back up to App so the header updates on save */
@@ -43,18 +42,25 @@ export function Appearance({
   onViewProfile?: (username: string) => void;
   /** open the robot builder, where a decal or colour is actually picked */
   onRobotBuilder?: () => void;
-  /** a phone's own page, over the bottom bar: its top row in place of the title */
-  phone?: boolean;
+  /** a phone's own page (`PhoneProfile`): the sections are its side tabs */
+  phone?: PhoneProfileNav;
 }) {
+  const body = authEnabled ? (
+    <SignedIn onHandleSaved={onHandleSaved} onViewProfile={onViewProfile} onRobotBuilder={onRobotBuilder} />
+  ) : (
+    <AuthDisabled />
+  );
+  if (phone)
+    return (
+      <PhoneProfile on="appearance" {...phone}>
+        <div className="ph-cols">{body}</div>
+      </PhoneProfile>
+    );
   return (
     <>
-      {phone ? <PhoneBar title="Profile" /> : <h1 className="ds-h1">Profile</h1>}
+      <h1 className="ds-h1">Profile</h1>
       <ProfileTabs active="appearance" onPick={onTab} />
-      {authEnabled ? (
-        <SignedIn onHandleSaved={onHandleSaved} onViewProfile={onViewProfile} onRobotBuilder={onRobotBuilder} />
-      ) : (
-        <AuthDisabled />
-      )}
+      {body}
     </>
   );
 }

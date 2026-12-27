@@ -17,7 +17,7 @@ import { TUTORIAL_SEEN_KEY } from '../../src/storageKeys';
 import { control, driveHint, hintText, turnHint } from '../../src/tutorial/hints';
 import type { Hint, TutorialHintCtx, TutorialSpec, TutorialStep, TutorialTarget, TutorialView } from '../../src/tutorial/types';
 import { TutorialCard, cardAtFoot } from '../../src/ui/TutorialCard';
-import { SOLO_GAME_SUB, soloRunSettings, startBlock, turnHasHome } from '../../src/ui/soloRun';
+import { soloRunSettings, startBlock } from '../../src/ui/soloRun';
 import { DEFAULT_MOBILE_LAYOUT, defaultSettings } from '../../src/settings';
 import { createCameras } from '../../src/games/biobuzz/scene/renderCameras';
 import { buildBiobuzzReticle, updateBiobuzzReticle } from '../../src/games/biobuzz/scene/renderReticle';
@@ -469,6 +469,9 @@ const secs = (ticks: number): string => `${(ticks * SIM_DT).toFixed(2)}s`;
 const words = (s: string): number => s.trim().split(/\s+/).filter(Boolean).length;
 /** a source body with its comments taken out: a rule that greps code must not be met by a commented-out line */
 const codeOf = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+/** A PHONE'S RULES, read as one sheet: `phone.css` and `phone-match.css`, where the match's rules (the lesson's
+ *  among them) were moved when the phone app got a stylesheet per page */
+const phoneCss = (): string => ['phone.css', 'phone-match.css'].map((f) => codeOf(readFileSync(join(root, 'src/ui', f), 'utf8'))).join('\n');
 
 export function tutorialChecks(check: Check): void {
   const kb: TutorialHintCtx = { bindings: DEFAULT_BINDINGS, gamepad: false, touch: false };
@@ -1321,6 +1324,12 @@ export function tutorialChecks(check: Check): void {
       v0.driveX === 1 && v0.rotate === -1 && v0.fire && v1.driveX === 0 && v1.rotate === 0 && !v1.fire && v2.rotate === 0 && v3.rotate === -1 && v3.driveX === 0 && !v3.fire,
       JSON.stringify({ before: [v0.driveX, v0.rotate, v0.fire], masked: [v1.driveX, v1.rotate, v1.fire], after: [v3.driveX, v3.rotate, v3.fire] }),
     );
+    // A PRESS FROM THE ☰ MENU (`pulseVirtual`) is made after the mask, so it is live, and it does not hand
+    // back what the thumbs are still holding: the pulse's copy of the pad used to start from the raw one
+    im.pulseVirtual('intake', 200);
+    const v4 = poll();
+    check('mask: a press from the menu is live under a mask, and what is still held stays dead', v4.intake && v4.driveX === 0 && !v4.fire && v4.rotate === -1, JSON.stringify([v4.intake, v4.driveX, v4.fire, v4.rotate]));
+    for (let i = 0; i < 20; i++) poll();
     im.releaseVirtual();
     poll();
     // a SECOND call while a mask is still up keeps what is held dead
@@ -2754,7 +2763,7 @@ export function tutorialChecks(check: Check): void {
     const css = codeOf(readFileSync(join(root, 'src/ui/tutorial.css'), 'utf8'));
     check('finish card: only its lists scroll, under a height that stops above the screen’s edge (css)', /\.ds-tut-lists \{[^}]*min-height: 0;[^}]*overflow-y: auto;/.test(css) && /\.ds-tut-foot \{[^}]*flex: 0 0 auto;/.test(css) && /\.ds-tut\.done \{[^}]*max-height: calc\(100%/.test(css));
     // 568x320 with a pad: two capped buttons wrapped to two rows, which the lists paid for
-    const phone = codeOf(readFileSync(join(root, 'src/ui/phone.css'), 'utf8'));
+    const phone = phoneCss();
     check('finish card: on a phone the two buttons are one row, and the shortest one gives its gaps to the lists (css)', /\.ph-match \.ds-tut-foot \{\s*flex-wrap: nowrap;/.test(phone) && /@media \(max-height: 340px\) \{\s*\.ph-match \.ds-tut\.done \{\s*gap: var\(--ds-s-1\);/.test(phone));
     // the turn cue rings the TURN stick alone, by the attribute the touch pad really writes
     const sticks = codeOf(readFileSync(join(root, 'src/ui/MobileControls.tsx'), 'utf8'));
@@ -2767,7 +2776,7 @@ export function tutorialChecks(check: Check): void {
     // ── THE CARD AND THE PAD ON SMALL SCREENS (css, and the pad's real geometry) ──
     const at = (f: string): string => codeOf(readFileSync(join(root, 'src/ui', f), 'utf8'));
     const tut = at('tutorial.css');
-    const phone = at('phone.css');
+    const phone = phoneCss();
     const pad3 = at('styles.css');
     const rule = (css: string, sel: string): string =>
       [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(/,(?![^(]*\))/).some((x) => x.trim() === sel)).map((m) => m[2]).join(' ');
@@ -2811,7 +2820,7 @@ export function tutorialChecks(check: Check): void {
       [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === sel).map((m) => m[2]).join(' ');
     const view = at('GameView.tsx');
     const tut = at('tutorial.css');
-    const phone = at('phone.css');
+    const phone = phoneCss();
 
     // PARK, drawn by the real pad: parked and not
     const parkButton = (game: string, parked: boolean): string => {
@@ -2986,15 +2995,6 @@ export function tutorialChecks(check: Check): void {
         /top: auto;\s*bottom:/.test(rule(tut, '.ds-tut.foot')) && /top: auto;[^}]*bottom: var\(--ds-s-3\);/.test(rule(phone, ':is(.ph-match, .tb-match) .ds-tut.foot')) && /\.ds-tut\.foot \.ds-tut-quiet\.open \{\s*top: auto;\s*bottom: 100%;/.test(tut),
     );
     check('finish card: its ground is solid, dark over the 3D view (css)', /background: var\(--ds-panel\);/.test(rule(tut, '.ds-tut.done')) && /background: var\(--ds-stage-bg\);/.test(rule(tut, '.game-root.view-3d .ds-tut.done')));
-
-    // A PHONE'S PLAY
-    const modes = at('ModeSelect.tsx');
-    const foot = /<div className="ph-play-foot">[\s\S]*?<div className="ph-play-row">/.exec(modes)?.[0] ?? '';
-    check(
-      'offer: a phone’s Play has the tutorial’s offer with a way to say no, until it is answered and never beside Rejoin or in Ranked',
-      /\{!activeGame && !ranked && onTutorial && !seen && \(/.test(foot) && /onClick=\{onTutorial\}/.test(foot) && /onClick=\{notNow\}/.test(foot) && /const notNow = \(\): void => \{\s*markTutorialSeen\(settings\.game\);\s*setSeen\(true\);/.test(modes),
-    );
-    check('offer: two 44px buttons that wrap in what the modes card leaves, and a 2D robot card moves up for them (css)', /flex-wrap: wrap;[^}]*max-width: 100%;/.test(rule(phone, '.ph-tut-offer')) && /padding-bottom: 124px;/.test(rule(phone, '.ph-play:has(.ph-tut-offer) .ph-play-view')));
   }
   {
     // ── THE CONTROLLER AND THE SCREEN, by source (they need a canvas) ──
@@ -3236,12 +3236,6 @@ export function tutorialChecks(check: Check): void {
     const fromSetup = /<PhoneSetup([\s\S]*?)onDone=/.exec(app)?.[1] ?? '';
     check('entry: phone setup is marked done only when its tutorial button really starts the lesson', /if \(startTutorial\(\)\) setSetupPending\(false\);\s*setSetup\(false\);/.test(fromSetup) && !/finishSetup/.test(fromSetup));
 
-    check(
-      'entry: the turn screen has a way Home over a solo run and never over an online one or a ready-up',
-      turnHasHome('game', SOLO_GAME_SUB, false, 'sideways') && !turnHasHome('game', null, false, 'sideways') && !turnHasHome('matchmaking', null, true, 'sideways') && turnHasHome('modes', null, false, 'sideways') && !turnHasHome('home', null, false, 'upright'),
-    );
-    check('entry: App marks the match screen solo only when there is no session', /sub: screen === 'game' && !session \? SOLO_GAME_SUB : route\.sub/.test(app) && /turnHasHome\(screen, sub, ready, turn\) &&/.test(readFileSync(join(root, 'src/ui/PhoneScreens.tsx'), 'utf8')));
-
     // THE QUEUE CHIP GOES UNDER THE CARD: each rule's top is past the bar's own top plus its height
     const shell = codeOf(readFileSync(join(root, 'src/ui/shell.css'), 'utf8'));
     const px = (v: string): number =>
@@ -3249,7 +3243,7 @@ export function tutorialChecks(check: Check): void {
     const topOf = (css: string, sel: string): number[] =>
       [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').some((x) => x.trim() === sel)).flatMap((m) => { const t = /(?:^|\s)top:\s*([^;]+);/.exec(m[2]); return t ? [px(t[1])] : []; });
     const tut = codeOf(readFileSync(join(root, 'src/ui/tutorial.css'), 'utf8'));
-    const phone = codeOf(readFileSync(join(root, 'src/ui/phone.css'), 'utf8'));
+    const phone = phoneCss();
     const chip = [...topOf(shell, 'body:has(.ds-tut) .ds-queuechip'), ...topOf(shell, 'body:has(.ph-match > .ds-tut) .ds-queuechip'), ...topOf(shell, 'body:has(.tb-match > .ds-tut) .ds-queuechip')];
     const card = [...topOf(tut, '.ds-tut'), ...topOf(phone, '.ph-match .ds-tut'), ...topOf(phone, '.tb-match .ds-tut')];
     check('entry: the ranked queue chip sits under the tutorial card in every layout (desktop, touch, upright, phone, tablet)', chip.length === 5 && card.length === 5 && chip.every((c, i) => c >= card[i] + (i === 0 ? 150 : 100)), `${chip} under ${card}`);
@@ -7528,7 +7522,7 @@ export function tutorialChecks(check: Check): void {
   {
     // ── THE SMALLEST PHONES (568x320, 640x360): where the lines, the sponsor, the card and the game's name go ──
     const at = (f: string): string => codeOf(readFileSync(join(root, 'src/ui', f), 'utf8'));
-    const phone = at('phone.css');
+    const phone = phoneCss();
     const shell = at('shell.css');
     /** a rule's body: from the sheet proper, or from the @media block that opens with `query` */
     const inner = (query: string): string => [...phone.matchAll(/(@media [^{]+)\{((?:[^{}]+\{[^{}]*\})*)\s*\}/g)].filter((m) => m[1].trim() === `@media ${query}`).map((m) => m[2]).join('');
@@ -7584,20 +7578,6 @@ export function tutorialChecks(check: Check): void {
     check('small: no other sheet moves the lines of a lesson', !/\.ds-tut[^{}]*\.eventlog/.test(shell) && !/\.ds-tut\.foot[^{}]*\.eventlog/.test(phone));
     check('small: the bar at the foot is one size on every phone, with no rule of its own for a small one (css)', !/\.ds-tut\.foot/.test(small) && !/\.ds-tut\.foot/.test(short) && len(body(base, '.ph-match .ds-tut.foot'), 'bottom') === 2 && /font-size: var\(--ds-t-sm\);/.test(body(base, '.ph-match .ds-tut.foot.ok .ds-tut-hint')));
     check('small: the finished card starts in the sponsor’s old row and shows its “More controls” heading (css)', len(body(base, '.ph-match .ds-tut.done'), 'top') === 12 && !/\.ds-tut-sub/.test(phone));
-    // PLAY'S TOP ROW: Back, Friends, the game. The room beside the modes card, less what the first two take
-    const narrow = inner('(max-width: 660px)');
-    const PLAY = '.ph-play-app > .ds-friends.collapsed';
-    for (const w of [568, 600, 640, 660, 667, 740]) {
-      const tight = w <= 660;
-      const row = w - 12 - Math.min(328, 0.54 * w) - 24;
-      const friends = len(body(tight ? narrow : phone, PLAY), 'width');
-      const gap = len(body(tight ? narrow : phone, '.ph-play-app .ph-play-top > .ph-key:first-child').replace('calc(', ''), 'margin-right');
-      const left = row - 44 - gap - 12;
-      // BIOBUZZ is 62px of text, and the arrow, its gap and the edges are 20 more, plus the padding
-      const need = 62 + 20 + 2 * (tight ? len(body(narrow, '.ph-play-app .ph-play-top > .ph-pick'), 'padding-inline') : 16);
-      check(`small (${w} wide): Play’s top row shows the game’s whole name beside Friends`, left >= need && gap === friends + 12, `${left.toFixed(0)} for ${need}`);
-    }
-    check('small: ...Friends is its glyph there and its word is still read out (css)', /display: block;/.test(body(narrow, `${PLAY} .fr-toggle-icon > svg`)) && /clip-path: inset\(50%\);/.test(body(narrow, `${PLAY} .fr-toggle-label`)) && !/display: none/.test(narrow));
   }
   {
     // ── DECODE: WHAT SIX NEW PLAYERS TRIPPED OVER (scratch/fin/play4.json) ──
@@ -8371,7 +8351,7 @@ export function tutorialChecks(check: Check): void {
     // ── A REAL MATCH ON A SIDEWAYS PHONE: DECODE's notes off its goal. Read from the sheets and the real 2D
     //    camera. ──
     const at = (f: string): string => codeOf(readFileSync(join(root, f), 'utf8'));
-    const phone = at('src/ui/phone.css');
+    const phone = phoneCss();
     const styles = at('src/ui/styles.css');
     const shell = at('src/ui/shell.css');
     const view = at('src/ui/GameView.tsx');

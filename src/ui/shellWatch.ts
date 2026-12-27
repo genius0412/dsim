@@ -64,7 +64,7 @@ export function watchStep(s: WatchState, blank: boolean, dtMs: number): { state:
 }
 
 /** the shell's own UI on a stage page: the bar, Home's column, Play's rail and modes, a popup's content */
-const STAGE_UI = ['.ds-bar', '.ds-home', '.ds-setup-picker', '.ds-setup-side', '.ph-play-side', '.ph-home', '.ds-popup-host > *'];
+const STAGE_UI = ['.ds-bar', '.ds-home', '.ds-setup-picker', '.ds-setup-side', '.ph-play-side', '.ph-play-foot', '.ph-rail', '.ds-popup-host > *'];
 
 function probe(el: Element): UiProbe {
   const r = el.getBoundingClientRect();

@@ -270,7 +270,7 @@ export function BiobuzzStartEditor({
 
       <div className="ds-startpos-side">
         <div className={`ds-startpos-status ${legality.legal ? 'ok' : 'bad'}`}>
-          {legality.legal ? 'Legal setup ✓' : `Not legal: ${legality.reason}. Won’t save.`}
+          {legality.legal ? 'Legal setup ✓' : `Not legal: ${legality.reason}`}
         </div>
 
         <div className="ds-startpos-inputs">
@@ -289,7 +289,7 @@ export function BiobuzzStartEditor({
         </div>
 
         <div className="ds-startpos-tools">
-          <label className="ds-startpos-toggle" title="On: a drag stays inside the legal band. Off: place it anywhere; an illegal pose isn’t saved.">
+          <label className="ds-startpos-toggle">
             <input type="checkbox" checked={snapOn} onChange={(e) => setSnapOn(e.target.checked)} />
             <span>Snap to legal</span>
           </label>
@@ -347,7 +347,7 @@ export function BiobuzzStartEditor({
                   setDraft(null);
                   onChange({ x: sp.x, y: sp.y, headingDeg: sp.headingDeg });
                 }}
-                title="Your saved position"
+                aria-label={`Saved position ${i + 1}`}
               >
                 <span className="ot">★ {i + 1}</span>
                 <span
@@ -369,7 +369,7 @@ export function BiobuzzStartEditor({
               type="button"
               className="ds-opt mini add"
               disabled={!legality.legal}
-              title={legality.legal ? 'Save this position' : 'Make the position legal first'}
+              title={legality.legal ? undefined : 'Not a legal start'}
               onClick={() => onSave(canon)}
             >
               <span className="ot">＋ Save</span>

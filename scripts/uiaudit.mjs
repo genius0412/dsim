@@ -152,7 +152,8 @@ const BASELINE = {
   // 14 → 12, 2026-11-04: the HUD's card icon inked its Y / R with two literals; the card signal
   // that replaced it has its own --ds-card-* fills and themed inks.
   // → 10, 2026-12-27: the touch pad's two button fills are tokens (`styles.css`).
-  'raw-colour': 10,
+  // → 9, 2026-12-27: as counted once upstream's alpha was merged in.
+  'raw-colour': 9,
   // measured 2026-09-22 (design review 14-12), when the rule and the --ds-lh-* tokens landed.
   // 78 on the day; the value-identical ones (1, 1.2, 1.45) and the off-standard 1.5 became
   // tokens in the same commit, leaving the odd values (1.02, 1.3, 1.35, 16px …) and the `/n`

@@ -930,13 +930,18 @@ export function Menu({ settings, onChange, onImport, onPlay, standardOnly = fals
         )}
         {savedRow}
         {presetRow}
-        {importRow}
+      </>
+    );
+    // an imported robot's name and team are in its own panel; importing starts here for every robot
+    const teamTab = (
+      <>
         {!spec.imported && (
           <>
             <div className="ds-fields">{teamFields}</div>
             <RobotKindRow spec={spec} game={settings.game} setSpec={setSpec} />
           </>
         )}
+        {importRow}
       </>
     );
     return (
@@ -953,6 +958,7 @@ export function Menu({ settings, onChange, onImport, onPlay, standardOnly = fals
                   { id: 'presets', label: 'Presets', body: presetsTab },
                   { id: 'robot', label: 'Robot', body: <>{importedPanel}{stats}{driving}</> },
                   { id: 'look', label: 'Look', body: look },
+                  { id: 'team', label: 'Team', body: teamTab },
                 ]
               : [
                   { id: 'presets', label: 'Presets', body: presetsTab },
@@ -971,6 +977,7 @@ export function Menu({ settings, onChange, onImport, onPlay, standardOnly = fals
                   { id: 'intake', label: 'Intake', body: mechRows('intake') },
                   { id: 'shooter', label: 'Shooter', body: mechRows('shooter') },
                   { id: 'look', label: 'Look', body: look },
+                  { id: 'team', label: 'Team', body: teamTab },
                 ]
           }
         />

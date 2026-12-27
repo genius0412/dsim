@@ -22,7 +22,7 @@ import type { HudSnapshot } from '../game';
  *
  * THE WORD IS ITS OWN SPAN (`.foul-word`), and the chip says which width it is: `foul-both` with
  * fouls of both kinds, `foul-wide` with ten or more of one. Only a small phone's DECODE row reads
- * them (phone.css, "UNDER 740 WIDE"): beside a pace chip it has no room for `FOULS 2 MIN · 1 MAJ`
+ * them (phone-match.css, "UNDER 740 WIDE"): beside a pace chip it has no room for `FOULS 2 MIN · 1 MAJ`
  * and shows `2 MIN · 1 MAJ`. Everywhere else the chip is drawn as it always was.
  */
 export function FoulChip({ hud }: { hud: Pick<HudSnapshot, 'fouls' | 'alliance'> }) {

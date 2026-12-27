@@ -17,17 +17,18 @@ import { effectiveBindings, keyLabel, livePadBinds, padBindLabel } from '../inpu
 import { POWER_DRAW_MAX } from '../config';
 import { MobileControls, useViewport } from './MobileControls';
 import { useTurn } from './PhoneScreens';
-import { footSpan, packTouchControls, touchButtonsOf, touchStage, withDriveThumb } from './mobileActions';
+import { MobileLayoutEditor } from './MobileLayoutEditor';
+import { footSpan, hiddenTouchButtons, packTouchControls, pressFromMenu, touchBuildOf, touchButtonsOf, touchLiveOf, touchReady, touchStage, type TouchButton } from './mobileActions';
 import { timerPanel } from './timerPanel';
 import { loadResults } from './resultsLoader';
 import { autoHudLine, autoPreNotice, autoPreValue } from './autoHud';
 import { FoulChip } from './FoulChip';
+import { EventLog } from './EventLog';
 import { CardSignal } from './CardSignal';
 import { AdSlot, useAdUnitActive } from './AdSlot';
 import { SponsorGameChip } from './Sponsor';
 import { ResultsHost } from './ResultsHost';
 
-import { DEFAULT_MOBILE_LAYOUT } from '../settings';
 import type { NetSession } from '../net/session';
 import { clearActiveGame } from '../net/activeGame';
 import { TutorialCard, cardAtFoot } from './TutorialCard';
@@ -124,7 +125,7 @@ function focusField(): void {
 
 /**
  * ONE IN-MATCH OVERLAY as a dialog (design review C07): the card is the dialog, labelled by
- * its title, and `useDialog` moves focus in and traps Tab. NO `onClose` for any of them —
+ * its title, and `useDialog` moves focus in and traps Tab. NO `onClose` but the match menu's:
  * Escape already reaches `onExit` through the screen's own window listener (the same thing
  * MENU / BACK TO MENU do), and a second handler here would exit twice.
  */
@@ -132,14 +133,17 @@ function MatchOverlay({
   titleId,
   scrim = 'overlay',
   card = 'overlay-panel',
+  onClose,
   children,
 }: {
   titleId: string;
   scrim?: string;
   card?: string;
+  /** Esc or a tap beside the card; leave it out where the card must be answered */
+  onClose?: () => void;
   children: ReactNode;
 }) {
-  const ref = useDialog();
+  const ref = useDialog(onClose);
   // after `useDialog`'s own hand-back, whose opener is usually a button on the page before
   useEffect(() => focusField, []);
   return (
@@ -398,8 +402,12 @@ export function GameView({
   // one subscription, not five MediaQueryList constructions per render at the 10 Hz HUD poll
   // — and, unlike reading the query during render, this actually updates when it changes
   const coarsePointer = useCoarsePointer();
-  /** THE TURN SCREEN IS UP: a solo match waits under it, and the sticks are let go in every match */
-  const covered = useTurn().shown;
+  /** a touch screen's match menu */
+  const [menuOpen, setMenuOpen] = useState(false);
+  /** SOMETHING IS OVER THE MATCH (the turn screen, the menu, the button editor): a solo match waits under
+   *  it, and the sticks are let go in every match */
+  const turned = useTurn().shown;
+  const covered = turned || menuOpen || editingLayout;
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
   useEffect(() => controllerRef.current?.setCovered(covered), [covered]);
@@ -813,9 +821,10 @@ export function GameView({
   const vp = useViewport();
   const stage = coarsePointer ? touchStage(vp) : null;
   const pad = usePad();
-  /** the thumb pad is on screen: a watcher drives nothing, and a controller takes its place */
-  const touchPad = coarsePointer && (!pad || editingLayout) && !session?.spectator;
-  const placed = touchPad && stage && hud?.tutorial ? packTouchControls(touchButtonsOf(hud, settings.spec), settings.mobileLayout, vp) : null;
+  /** the thumb pad is on screen: a watcher drives nothing, a controller takes its place, and the button editor
+   *  has the screen to itself. The same test as where the pad is drawn, below */
+  const touchPad = coarsePointer && !pad && !editingLayout && !session?.spectator;
+  const placed = touchPad && stage && hud?.tutorial ? packTouchControls(touchButtonsOf(hud, settings.spec, settings.mobileLayout), settings.mobileLayout, vp) : null;
   /** the tutorial card at the foot of the screen (`cardAtFoot`), and where between the thumb controls.
    *  Not on a touch screen held upright: the card is clear of the field there, and the pad has the foot */
   const cardLow = useRef(false);
@@ -826,33 +835,63 @@ export function GameView({
       : stage
         ? footSpan(placed ? [placed.drive, placed.turn, ...placed.buttons] : [], vp)
         : 'middle';
-  const [menuOpen, setMenuOpen] = useState(false);
-  /** THE MATCH'S BUTTONS, once: caps in the corner, or a list in a phone's menu. Leaving is first. */
-  const actions: { label: string; glyph: string; title?: string; on?: boolean; run: () => void }[] = [
+  /** THE MATCH'S BUTTONS, once: caps in the corner, and `menu` is each one's name in a touch screen's
+   *  match menu. Leaving is first. */
+  const actions: { label: string; menu: string; glyph: string; title?: string; on?: boolean; run: () => void }[] = [
     // a TEST DRIVE goes back to the importer, and the button says so
     driveSpec
-      ? { label: 'EDITOR', glyph: '◄', title: 'Back to the importer (Esc)', run: onExit }
-      : { label: 'MENU', glyph: '◄', title: 'Menu (Esc)', run: onExit },
+      ? { label: 'EDITOR', menu: 'Back to the importer', glyph: '◄', title: 'Back to the importer (Esc)', run: onExit }
+      : { label: 'MENU', menu: 'Leave match', glyph: '◄', title: 'Menu (Esc)', run: onExit },
   ];
+  /** what the player took off the touch pad; a controller has a button for everything */
+  const hiddenButtons =
+    coarsePointer && hud && !pad && !session?.spectator
+      ? hiddenTouchButtons(hud.game, touchBuildOf(hud, settings.spec), settings.mobileLayout, hud.partner)
+      : [];
+  // PRESSED ONCE THE MENU IS GONE: a solo match reads no input while it waits, and the pad lets
+  // everything go as the menu opens and closes
+  const fromMenu = useRef<TouchButton | null>(null);
+  useEffect(() => {
+    const b = fromMenu.current;
+    fromMenu.current = null;
+    const input = controllerRef.current?.getInputManager();
+    if (b && input && !menuOpen) pressFromMenu(input, b);
+  }, [menuOpen]);
+  useEffect(() => {
+    if (hud?.phase === 'post') setMenuOpen(false);
+  }, [hud?.phase]);
+  const runKind = session?.spectator
+    ? 'You are watching'
+    : session
+      ? `${recordMode ? 'Record run' : 'Online match'}, still running`
+      : `${driveSpec ? 'Test drive' : runTutorial ? 'Tutorial' : settings.mode === 'free' ? 'Free drive' : 'Solo match'}, paused`;
   /* RESET is a LOCAL rebuild, meaningless (and desyncing) in lockstep, so solo only. In multiplayer use
      REMATCH on the results screen (host).
      ⚠️ THE BUTTON IS RESET, AND EVERY LINE THAT NAMES IT SAYS RESET (the pre-match hint, the Autonomous
      panel; the touch pad's list already says "RESET button"). RESTART was tried for W4-D14 and is 14px
      wider, which pushed the sponsor chip off a 360px phone's portrait HUD row. */
   // in a running tutorial it is the step's own Reset, behind the same fade (`GameController.restart`),
-  // and the tooltip says what it will do
-  const resetTitle = hud?.tutorial && !hud.tutorial.finished ? 'Put this step back the way it started' : 'Start this run over';
-  if (!session) actions.push({ label: 'RESET', glyph: '⟲', title: resetTitle, run: () => controllerRef.current?.restart() });
+  // and the tooltip and the menu say what it will do
+  const stepReset = !!hud?.tutorial && !hud.tutorial.finished;
+  if (!session)
+    actions.push({
+      label: 'RESET',
+      glyph: '⟲',
+      menu: stepReset ? 'Reset step' : 'Start over',
+      title: stepReset ? 'Put this step back the way it started' : 'Start this run over',
+      run: () => controllerRef.current?.restart(),
+    });
   // THE AUTO'S RUN, SENT TO ZENITH: once the auto has driven, its recorded path opens in Zenith laid
   // over the plan (`zenithLaunch.ts`). Solo only, like the auto itself.
   if (!session && hud?.auto && (hud.auto.state === 'done' || hud.auto.state === 'stopped'))
-    actions.push({ label: 'RUN IN ZENITH', glyph: '↗', title: 'Open the run in Zenith', run: openRunInZenith });
+    actions.push({ label: 'RUN IN ZENITH', menu: 'Run in Zenith', glyph: '↗', title: 'Open the run in Zenith', run: openRunInZenith });
   // CO-OP (duo record): restarting is a VOTE. The run belongs to both drivers, so neither can pull it
   // out from under the other. Available MID-MATCH as well as on the results screen, and the R binding
   // does exactly this.
   if (session && hud?.rematch && hud.rematch.need > 1)
     actions.push({
       label: `REMATCH ${hud.rematch.votes}/${hud.rematch.need}`,
+      menu: `Rematch ${hud.rematch.votes}/${hud.rematch.need}`,
       glyph: '⟲',
       on: hud.rematch.mine,
       title: hud.rematch.mine
@@ -862,13 +901,13 @@ export function GameView({
     });
   // a SOLO record run is server-hosted, so RESET's local rebuild is unsafe here; this starts a whole
   // fresh run instead (new room, new seed).
-  if (session && onRestartRun && !hud?.rematch?.need) actions.push({ label: 'NEW RUN', glyph: '⟲', run: onRestartRun });
+  if (session && onRestartRun && !hud?.rematch?.need) actions.push({ label: 'NEW RUN', menu: 'New run', glyph: '⟲', run: onRestartRun });
   // FREE CAM's own on-field affordance (owner, 2026-09-21): the camera has no keyboard binding
   // (mouse-only, see `renderScene.ts`'s pointer handling), so double-click is the only other way back to
   // the default framing. Gated on `scene3d`, not the bare preference: a scene that failed to mount or
   // fell back to 2D has nothing to reset.
   if (scene3d && cameraPref === 'free')
-    actions.push({ label: 'RESET VIEW', glyph: '⟲', title: 'Double-click the field to do the same', run: requestFreeCamReset });
+    actions.push({ label: 'RESET VIEW', menu: 'Reset view', glyph: '⟲', title: 'Double-click the field to do the same', run: requestFreeCamReset });
 
   // the results work either way up, a match only sideways (`turnFor`, `device.ts`)
   const resultsUp = hud?.phase === 'post';
@@ -960,30 +999,24 @@ export function GameView({
         flat={!loadLines.view}
         steps={loadSteps}
       />
-      {touchPad && controllerRef.current && (
+      {/* a watcher drives nothing, so has nothing to touch, and a controller takes the touch pad's place */}
+      {coarsePointer && !pad && !editingLayout && !session?.spectator && controllerRef.current && (
         <MobileControls
           inputManager={controllerRef.current.getInputManager()}
           hud={hud}
           spec={settings.spec}
           layout={settings.mobileLayout}
-          editing={editingLayout}
           covered={covered}
-          onLayoutChange={(l) => onSettingsChange?.({ ...settings, mobileLayout: l })}
         />
       )}
       {editingLayout && (
-        <div className="mobile-edit-bar">
-          <span className="meb-hint">Drag the sticks and buttons to reposition</span>
-          <button
-            className="game-btn"
-            onClick={() => onSettingsChange?.({ ...settings, mobileLayout: withDriveThumb({ ...DEFAULT_MOBILE_LAYOUT, scale: settings.mobileLayout.scale }, !!settings.mobileLayout.rightDrive) })}
-          >
-            RESET
-          </button>
-          <button className="game-btn primary" onClick={() => (onLayoutDone ? onLayoutDone() : setEditingLayout(false))}>
-            DONE
-          </button>
-        </div>
+        <MobileLayoutEditor
+          hud={hud}
+          spec={settings.spec}
+          layout={settings.mobileLayout}
+          onChange={(mobileLayout) => onSettingsChange?.({ ...settings, mobileLayout })}
+          onDone={() => (onLayoutDone ? onLayoutDone() : setEditingLayout(false))}
+        />
       )}
       {hud?.net && (hud.net.failed || hud.net.waitingFor === 'server') && (
         <MatchOverlay titleId="gv-net-title" scrim="net-overlay" card="net-overlay-card">
@@ -1040,18 +1073,19 @@ export function GameView({
           visual reads it. See `GameController.refreshHudInsets` for what is NOT marked and why. */}
       <div className="game-buttons" data-hud-band>
         {stage === 'phone' ? (
-          <button className="game-btn ph-menu" onClick={() => setMenuOpen(true)} aria-label="Menu" aria-haspopup="dialog">
+          <button className="game-btn ph-menu" onClick={() => setMenuOpen(hud?.phase !== 'post')} aria-label="Menu" aria-haspopup="dialog">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M4 7h16M4 12h16M4 17h16" />
             </svg>
           </button>
         ) : (
-          actions.map((a) => (
+          actions.map((a, i) => (
             <button
               key={a.label}
               className={`game-btn${a.on ? ' on' : ''}`}
               aria-pressed={a.on}
-              onClick={a.run}
+              // a touch screen's MENU opens the match menu, where its hidden buttons are
+              onClick={i === 0 && coarsePointer && hud && hud.phase !== 'post' ? () => setMenuOpen(true) : a.run}
               title={a.title}
             >
               <span aria-hidden="true">{a.glyph}</span> {a.label}
@@ -1070,26 +1104,64 @@ export function GameView({
             three of which the ad path deliberately skips. */}
         <SponsorGameChip />
       </div>
-      {/* A PHONE'S MENU: everything the other screens keep in the corner, behind one button, so a thumb
-          reaching for it never restarts the run (owner, approved 2026-12-26). The match goes on under it. */}
-      {menuOpen && stage === 'phone' && hud?.phase !== 'post' && (
-        <MatchOverlay titleId="gv-menu-title" scrim="overlay ph-menu-scrim">
-          <h2 className="ds-dialog-title" id="gv-menu-title">Menu</h2>
-          <div className="overlay-buttons ph-menu-list">
-            <button className="primary" onClick={() => setMenuOpen(false)}>
-              RESUME
+      {/* A TOUCH SCREEN'S MATCH MENU (owner, approved from pictures 2026-12-26): the corner's buttons, so a
+          thumb reaching for one never restarts the run, and every button the player hid, so hiding one never
+          takes the ability away. */}
+      {menuOpen && hud?.phase !== 'post' && (
+        <MatchOverlay titleId="gv-menu-title" scrim="overlay ph-menu-scrim" card="overlay-panel ph-match-menu" onClose={() => setMenuOpen(false)}>
+          <header>
+            <h2 className="ds-dialog-title" id="gv-menu-title">Match menu</h2>
+            <span>{runKind}</span>
+          </header>
+          <div className="ph-menu-grid big">
+            <button className="ds-btn primary" onClick={() => setMenuOpen(false)}>
+              Resume
             </button>
+            {!session?.spectator && (
+              <button
+                className="ds-btn"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setEditingLayout(true);
+                }}
+              >
+                Edit buttons
+              </button>
+            )}
+          </div>
+          {hiddenButtons.length > 0 && hud && (
+            <>
+              <h3>Your hidden buttons</h3>
+              <div className="ph-menu-grid">
+                {hiddenButtons.map((b) => (
+                  <button
+                    key={b.action}
+                    className="ds-btn"
+                    aria-pressed={b.action === 'park' ? hud.parked : undefined}
+                    disabled={!touchReady(b, touchLiveOf(hud))}
+                    onClick={() => {
+                      fromMenu.current = b;
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <span aria-hidden="true">{b.glyph}</span> {b.aria}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="ph-menu-grid end">
             {[...actions.slice(1), actions[0]].map((a) => (
               <button
                 key={a.label}
-                className="secondary"
+                className={`ds-btn${a === actions[0] ? ' danger' : ''}`}
                 aria-pressed={a.on}
                 onClick={() => {
                   setMenuOpen(false);
                   a.run();
                 }}
               >
-                {a.label === 'MENU' ? 'LEAVE' : a.label}
+                {a.menu}
               </button>
             ))}
           </div>
@@ -1353,7 +1425,7 @@ function Hud({
           {/* artifact COUNTS, not points (points live in the score panels).
               PATTERN shows only BANKED points — it is assessed solely at the
               end of AUTO and the end of the match, never live. */}
-          {/* `.tally`: the three the score already adds up. A small phone has no room for them (phone.css) */}
+          {/* `.tally`: the three the score already adds up. A small phone has no room for them (phone-match.css) */}
           <span className="tally">CLASSIFIED {hud.classifiedCount}</span>
           <span className="tally">OVERFLOW {hud.overflowCount}</span>
           <span className="tally">
@@ -1613,31 +1685,7 @@ function Hud({
         </div>
       )}
 
-      {/* polite: match events shouldn't interrupt, but they are the only non-visual channel for
-          scoring/gate/penalty state, so the REGION IS ALWAYS MOUNTED (design review C39: 05-11,
-          17-10). The "In-match messages" toggle hides the fading TOASTS from the eye only — they
-          go `.ds-sr`, still announced — and never the pinned lines, which are calls to action
-          (a PIN counting, CONTROL 5+, WAITING) and were the one thing a driver who cleared the
-          corner could not afford to lose. With the toggle off and nothing pinned the column is
-          empty and draws nothing. The canvas label's promise ("announced in the event log")
-          holds either way. */}
-      <div className="eventlog" aria-live="polite">
-        {GamePinnedNotice && <GamePinnedNotice hud={hud} />}
-        {hud.net?.waitingFor && (
-          <div className="eventlog-line eventlog-pinned">WAITING · {hud.net.waitingFor}</div>
-        )}
-        {/* the pre-match countdown, spoken: the big digits are keyed per tick and in no live
-            region, so "3, 2, 1" was never announced (17-10). A changing text node in a polite
-            region is. */}
-        {hud.phase === 'pre' && hud.countdown !== null && (
-          <div className="ds-sr">{hud.countdown > 3 ? 'Match begins in' : hud.countdown}</div>
-        )}
-        {hud.toasts.map((t) => (
-          <div key={t.id} className={showEventLog ? 'eventlog-line' : 'ds-sr'}>
-            {t.text}
-          </div>
-        ))}
-      </div>
+      <EventLog hud={hud} show={showEventLog} Pinned={GamePinnedNotice} />
     </div>
   );
 }

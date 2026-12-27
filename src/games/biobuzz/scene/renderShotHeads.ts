@@ -4,44 +4,11 @@
  * the bottom.
  */
 import * as THREE from 'three';
-import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_COMPRESSION, BB_HOOD_SIDE_CLEAR, BB_SIDE_PLATE_BOTTOM_Z, BB_TURRET_AXLE_Z, BB_TURRET_PLATE_TOP_Z, type BbHeadDims } from '../config';
-import { addPlates, addTies, BB_ARM_BOSS, bbBeltY, BB_BELT_W, BB_GUIDE_GAP, bbGuideFace, BB_HEAD_PLATE_T, BB_HOOD_SHEET, beltParts, crossBar, darkMat, type HeadLay, type HeadPart, type HeadPt, motorMesh, plateMat, polyPlate, ring as disc } from './renderHeads';
+import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_SIDE_CLEAR, BB_SIDE_PLATE_BOTTOM_Z, BB_TOP_ENTRY, BB_TOP_RISE, BB_TURRET_AXLE_Z, BB_TURRET_PLATE_TOP_Z, bbTopTurn, type BbHeadDims } from '../config';
+import { BB_ARM_BOSS, crossBar, darkMat, type HeadLay, type HeadPart, type HeadPt, plateMat, polyPlate, ring as disc } from './renderHeads';
 import { hull } from './renderIntakeLay';
-import { ALU, ALU_DK, type BbWheelDetail, bbPrinted, cast, chamferBoxAt, edgeFor, mixMat, plateExtrude, roundSeg, solidMat, SWEEPER, wheelGeometry } from './renderRobots';
+import { ALU_DK, type BbWheelDetail, bbPrinted, chamferBoxAt, edgeFor, plateExtrude, roundSeg, solidMat } from './renderRobots';
 import { registerShots } from './renderLate';
-
-/**
- * An ANNULAR SECTOR in the axle frame (the x–z plane), `depth` across the channel about `y0`.
- * `c` breaks its edges (`plateExtrude`).
- */
-function arcBand(rIn: number, rOut: number, th0: number, th1: number, depth: number, y0: number, c = 0, seg = 24): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  shape.absarc(0, 0, rOut, th0, th1, false);
-  if (rIn > 0) shape.absarc(0, 0, rIn, th1, th0, true);
-  shape.closePath();
-  const geo = plateExtrude(shape, depth, c, seg);
-  geo.rotateX(Math.PI / 2);
-  geo.translate(0, y0 + depth / 2, 0);
-  return geo;
-}
-
-/** an outline's corners `[x, z, radius]` rounded in `n0` steps, for the plates (a small one in half as many) */
-export function eased(o: readonly (readonly [number, number, number])[], n0 = 2): HeadPt[] {
-  return o.flatMap(([x, z, r], i): HeadPt[] => {
-    const n = r < 0.65 ? Math.ceil(n0 / 2) : n0;
-    if (r < 0.1) return [[x, z]];
-    const at = (q: readonly [number, number, number]): HeadPt => {
-      const l = Math.hypot(q[0] - x, q[1] - z);
-      const k = Math.min(r, l * 0.49) / l;
-      return [x + (q[0] - x) * k, z + (q[1] - z) * k];
-    };
-    const [p, q] = [at(o[(i + o.length - 1) % o.length]), at(o[(i + 1) % o.length])];
-    return Array.from({ length: n + 1 }, (_, k): HeadPt => {
-      const [a, b, c] = [(1 - k / n) ** 2, (2 * k * (1 - k / n)) / n, (k / n) ** 2];
-      return [a * p[0] + b * x + c * q[0], a * p[1] + b * z + c * q[1]];
-    });
-  });
-}
 
 // ── NO SPIN ──────────────────────────────────────────────────────────────────────────────────
 
@@ -117,8 +84,8 @@ function carriage(pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbW
   pos.forEach(([x, z], i) => {
     // (High's turn, `shotWheels`: three ribs along each say so. One faces the wheel at rest)
     const roller = part(pitch, 'bb-shot-roller', solidMat(BB_ROLLER_COLOR, 0.7, 0), 'rubber', () => bbSleeves(H, H.elemR).flatMap(([a, b]) => (detail === 'low' ? [crossBar(r, a, b, 0, 0, n)] : [
-      crossBar(r - 0.04, a, b, 0, 0, n),
-      ...[0, 1, 2].map((k) => new THREE.BoxGeometry(0.12, b - a, 0.14).translate(0.075 - r, (a + b) / 2, 0).rotateY((k * 2 * Math.PI) / 3 - at[i])),
+      crossBar(r - 0.02, a, b, 0, 0, 18),
+      ...[0, 1, 2].map((k) => new THREE.BoxGeometry(0.1, b - a, 0.07).translate(0.065 - r, (a + b) / 2, 0).rotateY((k * 2 * Math.PI) / 3 - at[i])),
     ])), `${i}`);
     roller.position.set(x, 0, z);
   });
@@ -147,130 +114,70 @@ function carriage(pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbW
 
 // ── TOPSPIN ──────────────────────────────────────────────────────────────────────────────────
 
-/** where the topspin wheel stands in the arm's frame (`x` along the shot at rest, `z` up): over the
- *  element as it leaves, pressing it by the hood's own compression. The half inch behind the lip keeps
- *  the head within a standard one's height. */
-export function bbTopWheel(H: BbHeadDims): { x: number; z: number } {
-  return { x: -0.5, z: H.pathR + BB_FLYWHEEL_R + H.elemR - BB_HOOD_COMPRESSION };
-}
 /**
- * THE TOPSPIN GUIDE, a section in the axle frame: a wall up the front of the feed, then round over the
- * pivot. The hood tilts about that same pivot, so the wheel faces this surface square on, the same
- * distance off, at every angle, and the surface under the exit always points along the shot. The motor is
- * inside the bend; the block under it is bolted to the turntable.
+ * THE WHEEL IS OVER THE ELEMENT AND STANDS STILL, on the same two plates and drive as every other head's (Polaris 2026,
+ * Talos 25070). What an element is pressed against is two parts: a fixed RAMP up the middle, from the turntable forward
+ * and round under the wheel, and a SHOE, two rails either side of it on two arms that swing on the wheel's shaft. Only
+ * the shoe moves, so the squeeze is the same at every angle and the shot leaves along its end.
+ * Angles here are from straight under the wheel, forward and up: a shot at elevation `p` leaves at `p`.
  */
-export function bbNose(H: BbHeadDims, n: number): [number, number][] {
-  const r = H.pathR - H.elemR;
-  const arc = (q: number): [number, number][] => Array.from({ length: n + 1 }, (_, i): [number, number] => {
-    const th = Math.PI - (i / n) * Math.PI * 0.78;
-    return [q * Math.cos(th), q * Math.sin(th)];
-  });
-  const z = -0.92;
-  return [[-r, BB_SIDE_PLATE_BOTTOM_Z], ...arc(r), ...arc(r - 0.13).reverse(), [0.13 - r, z], [0.32, z], [0.42, BB_SIDE_PLATE_BOTTOM_Z]];
+const under = (r: number, a: number): HeadPt => [r * Math.sin(a), -r * Math.cos(a)];
+const sweep = (r: number, a: number, b: number, n: number): HeadPt[] => Array.from({ length: n + 1 }, (_, i) => under(r, a + ((b - a) * i) / n));
+const D = Math.PI / 180;
+/** how far round the ramp goes, half its width and its depth */
+export const BB_RAMP = { top: 61 * D, half: 0.42, t: 0.17 } as const;
+/** the shoe's rails: their inner and outer edges across the head, how far back from its end they reach and their depth
+ *  there and at the end; the end runs on along the shot */
+export const BB_SHOE = { in: 0.55, out: 0.95, back: 18.5 * D, tail: 0.14, t: 0.32, lip: 0.35 } as const;
+/** THE RAMP from the side, CCW, wheel frame: up the front of the feed, over a corner, and round under the wheel */
+export function bbRamp(H: BbHeadDims, lay: HeadLay, n: number): HeadPt[] {
+  const turn = bbTopTurn(H);
+  const [cx, cz, r] = [turn - lay.ax, lay.z0 + BB_TOP_RISE, turn - H.elemR];
+  const corner = Array.from({ length: 4 }, (_, i): HeadPt => under(-r, BB_TOP_ENTRY + ((Math.PI / 2 - BB_TOP_ENTRY) * i) / 3)).map(([x, z]): HeadPt => [cx + x, cz + z]);
+  // its back is the same round, down to the turntable
+  const R = H.hoodR + BB_RAMP.t;
+  const low = Math.acos(Math.min(1, -(lay.z0 + 0.12) / R));
+  const foot = under(R, low);
+  return [[cx - r, lay.z0], [foot[0] + 0.5, lay.z0], [foot[0] + 0.5, lay.z0 + 0.12], ...sweep(R, low, BB_RAMP.top, n), ...sweep(H.hoodR, BB_RAMP.top, BB_TOP_ENTRY, n), ...corner];
 }
-/** how much of the entry sheet's middle is cut away past its top, `half` an element each side: it straddles the wheel's
- *  sweep and the element there */
-export const BB_ENTRY_CUT = 0.62;
-/** the topspin head's entry sheet, about the pivot at rest: `hoodR` out, it turns the element in under the
- *  wheel. It starts clear of the tyre and its tail clears the turntable at full elevation. */
-export const bbEntry = (H: BbHeadDims): { a0: number; cut: number } => {
-  const w = bbTopWheel(H);
-  const [d, r] = [Math.hypot(w.x, w.z), H.hoodR + BB_HOOD_SHEET];
-  const a0 = Math.atan2(w.z, w.x) + Math.acos((d * d + r * r - (BB_FLYWHEEL_R + 0.06) ** 2) / (2 * d * r));
-  return { a0, cut: a0 + 0.05 };
+/** the wall behind the feed, up to the wheel */
+export function bbRampWall(H: BbHeadDims, lay: HeadLay): HeadPt[] {
+  const x = -lay.ax - H.elemR - 0.1;
+  const top = -BB_FLYWHEEL_R - 0.12;
+  return [[x, lay.z0], [x, top], [x - 0.13, top], [x - 0.13, lay.z0]];
+}
+/** ONE OF THE SHOE'S RAILS from the side at rest, CCW: an element lies on the pair's inner edges */
+export function bbShoeRail(H: BbHeadDims, n: number): HeadPt[] {
+  const r = H.pathR + Math.sqrt(H.elemR ** 2 - BB_SHOE.in ** 2);
+  const { back, tail, t, lip } = BB_SHOE;
+  const outer = Array.from({ length: n + 1 }, (_, i) => under(r + tail + (t - tail) * Math.min(1, (1.3 * i) / n), -back + (back * i) / n));
+  return [...outer, [lip, -r - t], [lip, -r], ...sweep(r, 0, -back, n)];
+}
+/** how far out its bridge is, under the ramp's end: the plate across the head that the rails stand on */
+export const bbShoeOut = (H: BbHeadDims): number => H.pathR + Math.sqrt(H.elemR ** 2 - BB_SHOE.in ** 2) + BB_SHOE.t;
+/** ONE OF ITS ARMS at rest, CCW: from the wheel's shaft down to the bridge */
+export function bbShoeArm(H: BbHeadDims, n: number): HeadPt[] {
+  const z = -bbShoeOut(H) - 0.07;
+  return hull([...disc(0, 0, BB_ARM_BOSS, n), ...disc(BB_SHOE.lip - 0.15, z + 0.15, 0.15, n), ...disc(-0.1, z + 0.15, 0.15, n)]);
+}
+const bridge = (H: BbHeadDims): HeadPt[] => {
+  const z = -bbShoeOut(H);
+  return [[-0.2, z - 0.07], [BB_SHOE.lip, z - 0.07], [BB_SHOE.lip, z], [-0.2, z]];
 };
-export const bbEntryTail = (H: BbHeadDims, r = H.hoodR + BB_HOOD_SHEET): number => (100 * Math.PI) / 180 + Math.asin((-BB_SIDE_PLATE_BOTTOM_Z - 0.08) / r);
-/** THE BACK OF A TOPSPIN FEED: a wall under the wheel's sweep, and two uprights either side of the tyre that
- *  the entry sheet slides over, up to `horn` round the pivot, so that the feed is closed behind at every tilt */
-export const BB_BACK_WALL = { top: -0.82, in: 0.6, horn: (148 * Math.PI) / 180, t: 0.2 } as const;
-/** a section of it: as far as `top` (rad round the pivot), or the low part between the uprights */
-export function bbBackWall(H: BbHeadDims, top: number | null, n: number): [number, number][] {
-  const [f, b] = [H.hoodR + BB_GUIDE_GAP, H.hoodR + BB_GUIDE_GAP + BB_BACK_WALL.t];
-  if (top === null) return [[-f, BB_SIDE_PLATE_BOTTOM_Z], [-f, BB_BACK_WALL.top], [-b, BB_BACK_WALL.top], [-b, BB_SIDE_PLATE_BOTTOM_Z]];
-  return [...bbGuideFace(H, BB_GUIDE_GAP, top, n), ...bbGuideFace(H, BB_GUIDE_GAP + BB_BACK_WALL.t, top, n).reverse()];
+function ramp(axle: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, lay: HeadLay, print: string): void {
+  bbPrinted(part(axle, 'bb-turret-guide', solidMat(print), 'nylon', () => [
+    polyPlate(bbRamp(H, lay, detail === 'low' ? 9 : 14), BB_RAMP.half * 2, BB_RAMP.half),
+    polyPlate([...bbRampWall(H, lay)].reverse(), H.elemR * 2, H.elemR),
+  ]), print, 'bb-turret-guide');
 }
-/** THE PANEL ACROSS A TOPSPIN HEAD behind the wheel, at rest: its front face, bottom and top */
-export function bbArmBack(H: BbHeadDims): { x: number; z0: number; z1: number } {
-  const w = bbTopWheel(H);
-  return { x: w.x - BB_FLYWHEEL_R - 0.2, z0: H.hoodR + 0.22, z1: w.z + 0.95 };
-}
-/** A TOPSPIN CHEEK, `[x, z, corner radius]`, CCW, at rest: one broad plate over the side of the element, the
- *  guide and the wheel, whose rim stands out of its top. Its back edge lies flat, just over the turntable, at
- *  full elevation. */
-export function bbArmOutline(H: BbHeadDims): (readonly [number, number, number])[] {
-  const w = bbTopWheel(H);
-  /** a point of that edge, `x` along the turntable from the pivot */
-  const back = (x: number, r: number): readonly [number, number, number] => {
-    const [c, q] = [Math.cos((80 * Math.PI) / 180), Math.sin((80 * Math.PI) / 180)];
-    return [x * c - 1.5 * q, -x * q - 1.5 * c, r];
-  };
-  return [[0.42, -0.76, 0.6], [1.05, 0.1, 0.64], [w.x + 1.28, w.z + 1.25, 1.2], back(-(w.z + 1.38), 1), back(H.elemR - H.axleX - 1.15, 0.5), [-1.12, -0.1, 0.64], [-0.42, -0.76, 0.6]];
-}
-/** THE FIXED PLATE EITHER SIDE OF A TOPSPIN HEAD, `[x, z, corner radius]`, CCW: from its foot on the turntable
- *  (`f1` in front to `f0`) close round the motors on the pivot, and at the back as far out as the wheel's bearing lets it,
- *  so the cheeks turn behind it and no tilt opens a gap between the two */
-export function bbTiltPlate(H: BbHeadDims, [f1, f0]: readonly [number, number]): (readonly [number, number, number])[] {
-  const w = bbTopWheel(H);
-  const r = Math.hypot(w.x, w.z) - 0.56;
-  const [a, b] = [(131 * Math.PI) / 180, Math.PI + Math.asin(0.95 / r)];
-  const z0 = BB_SIDE_PLATE_BOTTOM_Z;
-  return [
-    [f1, z0, 0.04], [0.96, -0.5, 0.6], [0.96, 0.62, 0.8], [0.3, 1.5, 0.8],
-    // its top corner is a long round one, so it takes the place of the next two points
-    ...[0, 3.5, 6.5, 9].map((i): readonly [number, number, number] => [r * Math.cos(a + ((b - a) * i) / 9), r * Math.sin(a + ((b - a) * i) / 9), i ? 0 : 1.1]),
-    [f0, z0, 0.04],
-  ];
-}
-/** the rod between them, under the motors */
-export const bbTiltTie = (f1: number): HeadPt => [f1 - 0.15, BB_SIDE_PLATE_BOTTOM_Z + 0.16];
-/** THE TOPSPIN HEAD: two fixed plates, the guide over the pivot and the wall behind the feed; and on the pitch
- *  node, between them, the two cheeks that carry the wheel. The drive is on the pivot, inside the guide's bend, so its
- *  belt keeps its length at every tilt: one motor or, on a single launcher, two end to end, one from either plate. */
-function topspin(axle: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, lay: HeadLay, print: string): void {
-  const z0 = BB_SIDE_PLATE_BOTTOM_Z;
-  const wide = H.elemR * 2 - 0.02;
-  const horn = H.elemR - 0.01 - BB_BACK_WALL.in * H.elemR;
-  const beltY = bbBeltY(H);
-  const two = lay.motors.length > 1;
-  const { foot } = lay;
-  addPlates(axle, H, part, () => polyPlate(eased(bbTiltPlate(H, foot)), BB_HEAD_PLATE_T));
-  addTies(axle, H, part, [bbTiltTie(foot[0])]);
-  part(axle, 'bb-turret-shaft', solidMat(ALU, 0.3, 0.7), 'steel', () => [crossBar(0.24, -beltY + 0.1, beltY - 0.1, 0, 0, 6)]);
-  bbPrinted(part(axle, 'bb-shot-guide', solidMat(print), 'nylon', () => [polyPlate([...bbNose(H, detail === 'low' ? 12 : 20)].reverse(), wide, wide / 2)]), print, 'bb-shot-guide');
-  bbPrinted(part(axle, 'bb-turret-throat', solidMat(print), 'nylon', () => [
-    polyPlate([...bbBackWall(H, null, 0)].reverse(), BB_BACK_WALL.in * H.elemR * 2, BB_BACK_WALL.in * H.elemR),
-    ...([1, -1] as const).map((s) => polyPlate([...bbBackWall(H, BB_BACK_WALL.horn, 3)].reverse(), horn, s > 0 ? wide / 2 : horn - wide / 2)),
-    // the bar that ties the fixed plates together behind it
-    polyPlate([[-H.hoodR - 0.6, z0], [-H.hoodR - 0.3, z0], [-H.hoodR - 0.3, z0 + 0.12], [-H.hoodR - 0.6, z0 + 0.12]], H.plateGap, H.plateGap / 2),
-  ]), print, 'bb-turret-throat');
-  // (the far end of one alone stops inside the arm's cheek rather than on its face)
-  for (const s of two ? [1, -1] : [1]) motorMesh(part, axle, H, [0, 0], H.plateGap / 2 + (two ? -0.02 : H.elemR - 0.02), s);
-
-  const w = bbTopWheel(H);
-  const armW = H.plateGap / 2 - BB_HOOD_SIDE_CLEAR - H.elemR;
-  part(pitch, 'bb-shot-arm', plateMat(), 'alu', () => ([1, -1] as const).map((s) => polyPlate(eased(bbArmOutline(H)), armW, s > 0 ? H.elemR + armW : -H.elemR)));
-  // the sheet that turns the element in under the wheel, open down its middle where it passes the feed
-  part(pitch, 'bb-turret-hood', plateMat(), 'alu', () => {
-    const [q, out, open] = [H.hoodR, H.hoodR + BB_HOOD_SHEET, BB_ENTRY_CUT * H.elemR];
-    const { a0, cut } = bbEntry(H);
-    const b = bbArmBack(H);
-    return [
-      arcBand(q, out, a0, cut, H.elemR * 2, 0, 0, 1),
-      ...([1, -1] as const).map((s) => arcBand(q, out, cut, bbEntryTail(H), H.elemR - open, (s * (H.elemR + open)) / 2, 0, roundSeg(detail, 3, 10))),
-      polyPlate([[b.x - 0.1, b.z0], [b.x, b.z0], [b.x, b.z1], [b.x - 0.1, b.z1]], H.elemR * 2, H.elemR),
-    ];
-  });
-  const tyre = new THREE.Mesh(wheelGeometry(BB_FLYWHEEL_R, H.elemR, roundSeg(detail, 16, 40)), solidMat(SWEEPER, 0.7, 0));
-  tyre.name = 'bb-turret-flywheel';
-  tyre.position.set(w.x, 0, w.z);
-  pitch.add(cast(tyre, 'rubber'));
-  const end = beltY + BB_BELT_W / 2 + 0.12;
-  part(pitch, 'bb-shot-hub', solidMat(ALU_DK, 0.35, 0.6), 'dark', () => [
-    crossBar(0.6, -H.elemR / 2 - 0.03, H.elemR / 2 + 0.03, w.x, w.z, roundSeg(detail, 7, 24)),
-    crossBar(0.2, -H.elemR - 0.3, end, w.x, w.z, 6),
-    crossBar(0.2, H.plateGap / 2, end, 0, 0, 6),
-  ]);
-  part(pitch, 'bb-turret-belt', mixMat(), 'belt', () => beltParts([[0, 0]], [w.x, w.z], beltY));
+function shoe(pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, print: string): void {
+  const out = H.plateGap / 2 - BB_HOOD_SIDE_CLEAR;
+  const { in: a, out: b } = BB_SHOE;
+  bbPrinted(part(pitch, 'bb-turret-hood', solidMat(print), 'nylon', () => [
+    ...[b, -a].map((y) => polyPlate(bbShoeRail(H, detail === 'low' ? 8 : 10), b - a, y)),
+    polyPlate(bridge(H), out * 2, out),
+  ]), print, 'bb-turret-hood');
+  bbPrinted(part(pitch, 'bb-turret-hood-cheek', solidMat(print), 'nylon', () => [out, -H.elemR].map((y) => polyPlate(bbShoeArm(H, roundSeg(detail, 6, 16)), out - H.elemR, y))), print, 'bb-turret-hood-cheek');
 }
 
 // ── THE DEFLECTOR ────────────────────────────────────────────────────────────────────────────
@@ -360,4 +267,4 @@ function deflector(head: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: H
   pitch.userData.deflector = node;
 }
 
-registerShots({ carriage, rails, topspin, deflector });
+registerShots({ carriage, rails, ramp, shoe, deflector });

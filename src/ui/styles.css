@@ -290,14 +290,11 @@ button {
    palette's values, which are tuned for a dark ground — fixed here, because the scrim is fixed.
    `npm run contrast` composites this block over the 3D mat (its `hud3dPairs`), so a card that
    starts using another themed ink here needs a line added in both places. */
-/* `.mobile-edit-bar` (the touch-layout editor) is a HUD card over the field with no band, so it
-   is named like `.net-corner` — without it, it was the one white card among dark ones in a 3D
-   view in light theme. `.ds-tut` is named for its FINISHED card, which is deliberately not a band
-   (`TutorialCard.tsx`). Keep `.eventlog` LAST: `contrast.mjs` finds this block by that line. */
+/* `.ds-tut` is named for its FINISHED card, which is deliberately not a band (`TutorialCard.tsx`).
+   Keep `.eventlog` LAST: `contrast.mjs` finds this block by that line. */
 .game-root.view-3d [data-hud-band],
 .game-root.view-3d .status-wrap,
 .game-root.view-3d .net-corner,
-.game-root.view-3d .mobile-edit-bar,
 .game-root.view-3d .ds-tut,
 .game-root.view-3d .eventlog {
   --ds-hud: rgba(14, 18, 22, 0.82);
@@ -1706,6 +1703,18 @@ button {
   color: var(--ds-ink-dim);
   animation: log-out 0.5s ease-in 2s forwards;
 }
+/* three lines in all, pinned ones counted; a pinned line is a call to action and never cut */
+.eventlog > :nth-child(n + 4 of .eventlog-line):not(.eventlog-pinned) {
+  display: none;
+}
+/* a foul line lives a second longer (`FOUL_TOAST_MS`); `.again` is the same fade under a
+   second name, so each repeat restarts it */
+.eventlog-foul {
+  animation-delay: 3s;
+}
+.eventlog-foul.again {
+  animation-name: log-out-again;
+}
 
 /* the BIOBUZZ PIN countdown — a live value, not a fact that happened, so unlike an ordinary
    toast it must NOT fade: it stays exactly as long as `BiobuzzPinnedNotice` keeps rendering
@@ -1726,6 +1735,11 @@ button {
 }
 
 @keyframes log-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes log-out-again {
   to {
     opacity: 0;
   }
@@ -2381,9 +2395,7 @@ button {
 }
 .mobile-joystick-base.editing {
   pointer-events: auto;
-  background: rgba(28, 32, 39, 0.5);
-  border-style: dashed;
-  border-color: var(--ds-on-field-accent);
+  padding: 0;
   cursor: grab;
 }
 .mobile-joystick-label {
@@ -2475,10 +2487,19 @@ button {
   color: var(--ds-on-field-accent);
   font-size: var(--ds-t-sm);
 }
+/* the button editor (`MobileLayoutEditor.tsx`): dashed is hidden, the accent is the one picked */
 .mobile-btn.editing {
-  border-style: dashed;
-  border-color: var(--ds-on-field-accent);
   cursor: grab;
+}
+.mobile-btn.ghost {
+  border-style: dashed;
+  color: var(--ds-on-field-dim);
+  box-shadow: none;
+}
+.mobile-btn.editing.sel,
+.mobile-joystick-base.sel {
+  outline: 3px solid var(--ds-on-field-accent);
+  outline-offset: 2px;
 }
 /* THE SECOND RANK — the CATAPULT throw (a different action from the claw) and the three
    utilities every season carries. Dimmer than the scoring buttons beside them, because a
@@ -2532,39 +2553,6 @@ button {
 .game-root.ph-match:has(> .ds-tut[data-step='park']) .mobile-btn.flip {
   visibility: hidden;
 }
-/* laying the pad out, a button with no stored position of its own: drawn, so the arrangement
-   is complete, but not grabbable. The solid edge against the draggable ones' dashed one is
-   what says which is which; the ARIA label says it in words. */
-.mobile-btn.fixed {
-  pointer-events: none;
-  opacity: 0.55;
-}
-
-/* edit-layout bar (mobile control customization) — a HUD CARD like every other over the field
-   (`--ds-hud` + `--ds-hud-line`, themed inks), and its RESET / DONE are `.game-btn` caps, so it
-   has no button language of its own (design review 05-15). It had a literal dark fill, a pill
-   shape and two stateless pill buttons. */
-.mobile-edit-bar {
-  position: absolute;
-  top: max(var(--ds-s-2), env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 22;
-  display: flex;
-  align-items: center;
-  gap: var(--ds-s-2);
-  padding: var(--ds-s-2) var(--ds-s-3);
-  border-radius: var(--ds-round-md);
-  background: var(--ds-hud);
-  border: 1px solid var(--ds-hud-line);
-  color: var(--ds-ink);
-}
-.mobile-edit-bar .meb-hint {
-  font-size: var(--ds-t-xs);
-  color: var(--ds-mut);
-  max-width: 40vw;
-}
-
 /* TOUCH devices: the scoreboard is deliberately compact so the field gets the room,
    and the top MENU/RESET buttons shrink to free the top for the map. The camera's
    reserved HUD bands shrink to match (camera.ts, orientation-aware). */

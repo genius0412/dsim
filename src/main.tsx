@@ -31,10 +31,17 @@ import './ui/styles.css';
 import './ui/shell.css';
 // the tutorial step card (roadmap item 6). Its own file, after the two big sheets: `styles.css`/
 // `shell.css` are one large, actively-edited cascade and these rules are additive. NOT last:
-// `phone.css` follows it, so a phone or tablet override of the card belongs there.
+// the phone sheets follow it, so a phone or tablet override of the card belongs in `phone-match.css`.
 import './ui/tutorial.css';
 // phones and tablets, after the shell it adjusts
 import './ui/phone.css';
+import './ui/phone-lobby.css';
+import './ui/phone-settings.css';
+import './ui/phone-records.css';
+import './ui/phone-match.css';
+import './ui/phone-social.css';
+import './ui/phone-start.css';
+import './ui/phone-replay.css';
 
 // The inline script in index.html already stamped data-theme for the first paint.
 // This re-stamps from the same key and, when the pref is 'system', arms the
@@ -161,16 +168,18 @@ function Root() {
   const save = useSaveNeeded();
   // the first answer is not in yet, on a build that starts closed: stay on the boot screen
   const asking = closed && gateWait && !site.loaded;
-  const showing = closed ? !asking : save || ready || bootFailed;
+  const showing = (save && BUILD_CLOSED) || (closed ? !asking : save || ready || bootFailed);
   useEffect(() => {
     if (showing) dismissBoot();
   }, [showing]);
   return (
     <StrictMode>
-      {closed ? (
-        asking ? null : <ClosedScreen />
-      ) : save ? (
+      {/* on a build that is always closed (the alpha) saving comes first: a sign-in made in the browser does not
+          reach the saved app, and it let the browser play on */}
+      {save && (BUILD_CLOSED || !closed) ? (
         <SaveScreen />
+      ) : closed ? (
+        asking ? null : <ClosedScreen />
       ) : bootFailed ? (
         <StartFailed />
       ) : ready ? (

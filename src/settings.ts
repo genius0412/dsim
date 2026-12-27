@@ -31,7 +31,7 @@ import { sameSandbox } from './sim/sandbox';
 // `sim/spawn` import above already does.
 import { BB_DEFAULT_SPEC } from './games/biobuzz/coerce';
 import { simModuleFor } from './games/sim';
-import type { StartSel, StartPose } from './types';
+import type { MobileLayout, MobilePos, MobileTweak, StartSel, StartPose } from './types';
 
 /** every robot a PLAYER holds goes through this: coerced, then held to what a standard robot may be
  *  (`src/sim/standard.ts`, which says why that is a step of its own) */
@@ -41,7 +41,7 @@ export const coercePlayerSpec = (raw: unknown, base: RobotSpec | undefined, game
 /** how many named start anchors a game has (for clamping startIndex per game) —
  * the module owns the count, so a new game does not touch this file. */
 const startPoseCount = (game: GameId): number => simModuleFor(game).startPoseCount;
-import { cloneBindings, DEFAULT_BINDINGS, mergeBindings } from './input/bindings';
+import { cloneBindings, DEFAULT_BINDINGS, KEY_ACTIONS, mergeBindings, type KeyAction } from './input/bindings';
 import { clamp } from './math';
 import { zeroPowerOf } from './sim/zeroPower';
 import { standardizeSpec } from './sim/standard';
@@ -145,7 +145,7 @@ export function defaultSettings(): GameSettings {
     perfDisplay: 'simple',
     parkSpeedPct: 30,
     tankControlMode: 'normal',
-    mobileLayout: cloneMobileLayout(DEFAULT_MOBILE_LAYOUT),
+    mobileLayout: coerceMobileLayout(DEFAULT_MOBILE_LAYOUT),
   };
 }
 
@@ -244,17 +244,53 @@ export function practiceSetups(
   return { setups, botTiers };
 }
 
-function cloneMobileLayout(l: GameSettings['mobileLayout']): GameSettings['mobileLayout'] {
+/** what one control's own size and see-through may be (`MobileTweak`) */
+export const TOUCH_SIZE = { min: 0.7, max: 1.5 } as const;
+export const TOUCH_FADE_MAX = 0.6;
+/** the buttons no layout may hide: there is no playing without them */
+export const TOUCH_KEEP: readonly KeyAction[] = ['fire', 'intake'];
+
+/** a stored `MobileLayout`, never trusted: every position on screen, every size and fade in range, and
+ *  only real actions hidden or tweaked */
+function coerceMobileLayout(raw: unknown): MobileLayout {
+  const ml = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const num = (v: unknown, lo: number, hi: number): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : undefined;
+  const pos = (v: unknown, def: MobilePos): MobilePos => {
+    const p = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+    return { x: num(p.x, 0, 1) ?? def.x, y: num(p.y, 0, 1) ?? def.y };
+  };
+  const D = DEFAULT_MOBILE_LAYOUT;
+  const list: unknown[] = Array.isArray(ml.hidden) ? ml.hidden : [];
+  const hidden = KEY_ACTIONS.filter((a) => list.includes(a) && !TOUCH_KEEP.includes(a));
+  const stored = (typeof ml.tweaks === 'object' && ml.tweaks !== null ? ml.tweaks : {}) as Record<string, unknown>;
+  const tweaks: Record<string, MobileTweak> = {};
+  for (const k of ['drive', 'turn', ...KEY_ACTIONS]) {
+    const t = stored[k] as Record<string, unknown> | null | undefined;
+    if (typeof t !== 'object' || t === null) continue;
+    const size = num(t.size, TOUCH_SIZE.min, TOUCH_SIZE.max);
+    const fade = num(t.fade, 0, TOUCH_FADE_MAX);
+    const out: MobileTweak = {
+      ...(typeof t.pos === 'object' && t.pos !== null ? { pos: pos(t.pos, { x: 0.5, y: 0.5 }) } : {}),
+      ...(size !== undefined && size !== 1 ? { size } : {}),
+      ...(fade ? { fade } : {}),
+    };
+    if (Object.keys(out).length) tweaks[k] = out;
+  }
   return {
-    drive: { ...l.drive },
-    turn: { ...l.turn },
-    shoot: { ...l.shoot },
-    intake: { ...l.intake },
-    catalyst: { ...l.catalyst },
-    fling: { ...l.fling },
-    bbNectar: { ...l.bbNectar },
-    scale: l.scale,
-    ...(l.rightDrive ? { rightDrive: true } : {}),
+    drive: pos(ml.drive, D.drive),
+    turn: pos(ml.turn, D.turn),
+    shoot: pos(ml.shoot, D.shoot),
+    intake: pos(ml.intake, D.intake),
+    catalyst: pos(ml.catalyst, D.catalyst),
+    // absent in layouts saved before the button existed: defaulted, not dropped
+    fling: pos(ml.fling, D.fling),
+    bbNectar: pos(ml.bbNectar, D.bbNectar),
+    scale: num(ml.scale, 0.7, 1.5) ?? 1,
+    ...(ml.rightDrive === true ? { rightDrive: true } : {}),
+    ...(hidden.length ? { hidden } : {}),
+    ...(ml.passWithPartner === true && hidden.includes('bbPass') ? { passWithPartner: true } : {}),
+    ...(Object.keys(tweaks).length ? { tweaks } : {}),
   };
 }
 
@@ -740,31 +776,7 @@ export function coerceSettings(raw: unknown): GameSettings {
     if (s.tankControlMode === 'traditional' || s.tankControlMode === 'normal') {
       out.tankControlMode = s.tankControlMode;
     }
-    if (typeof s.mobileLayout === 'object' && s.mobileLayout !== null) {
-      const ml = s.mobileLayout as Record<string, unknown>;
-      const pos = (raw: unknown, def: { x: number; y: number }): { x: number; y: number } => {
-        if (typeof raw !== 'object' || raw === null) return { ...def };
-        const p = raw as Record<string, unknown>;
-        return {
-          x: typeof p.x === 'number' ? clamp(p.x, 0, 1) : def.x,
-          y: typeof p.y === 'number' ? clamp(p.y, 0, 1) : def.y,
-        };
-      };
-      out.mobileLayout = {
-        drive: pos(ml.drive, DEFAULT_MOBILE_LAYOUT.drive),
-        turn: pos(ml.turn, DEFAULT_MOBILE_LAYOUT.turn),
-        shoot: pos(ml.shoot, DEFAULT_MOBILE_LAYOUT.shoot),
-        intake: pos(ml.intake, DEFAULT_MOBILE_LAYOUT.intake),
-        catalyst: pos(ml.catalyst, DEFAULT_MOBILE_LAYOUT.catalyst),
-        // absent in layouts saved before the throw had its own button — defaulted, not dropped
-        fling: pos(ml.fling, DEFAULT_MOBILE_LAYOUT.fling),
-        // absent in every layout saved before BIOBUZZ had a human-player button — defaulted,
-        // not dropped, the same treatment `fling` got for the same reason
-        bbNectar: pos(ml.bbNectar, DEFAULT_MOBILE_LAYOUT.bbNectar),
-        scale: typeof ml.scale === 'number' ? clamp(ml.scale, 0.7, 1.5) : 1,
-        ...(ml.rightDrive === true ? { rightDrive: true } : {}),
-      };
-    }
+    out.mobileLayout = coerceMobileLayout(s.mobileLayout);
     out.bindings = mergeBindings(s.bindings);
 
     // `autoPath` / `autoPathEnabled` are not read back either (see `savedAutos` above): the

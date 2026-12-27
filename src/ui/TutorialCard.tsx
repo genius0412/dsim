@@ -6,11 +6,11 @@ import type { Hint, HintKey, TutorialView } from '../tutorial/types';
 const EXIT_ARM_MS = 4000;
 
 /**
- * A PHONE'S BAR AT THE FOOT NARROWER THAN THIS takes its hint a size down (`.tight`, phone.css): three lines
+ * A PHONE'S BAR AT THE FOOT NARROWER THAN THIS takes its hint a size down (`.tight`, phone-match.css): three lines
  * of 12px are the bar's 44, and at 13px the third made it taller, over the robot. 279px, a 568-wide phone
  * with the pad a new player has, is the narrowest seen to hold the hint in two lines of 13px. Beside INTAKE
  * and FLIP (Auto-intake off, Robot-centric) that phone leaves 223px: three lines of 12px, and a RESULT of
- * four, 14px taller than the bar. The result is the one state that grows, under 259px (phone.css has the
+ * four, 14px taller than the bar. The result is the one state that grows, under 259px (phone-match.css has the
  * widths); a pad made larger in Configure leaves 199 to 248px on 568 to 852 wide phones.
  */
 const FOOT_TIGHT = 276;
@@ -46,7 +46,7 @@ export const cardAtFoot = (game: GameId, view: TutorialView, held: number, was: 
  *
  * ONE STEP IS AT THE FOOT: DECODE's "Score in your goal" (`cardAtFoot`). In DECODE the top of the
  * screen is the player's OWN goal and ramp, so up there the card hid the shots it was asking for.
- * On a sideways phone it is a caption down there, the hint alone (phone.css, `.ph-match .ds-tut.foot`):
+ * On a sideways phone it is a caption down there, the hint alone (phone-match.css, `.ph-match .ds-tut.foot`):
  * the card hid a robot standing low in the launch zone.
  *
  * `data-hud-band` is load-bearing: `GameController.refreshHudInsets` measures every band and

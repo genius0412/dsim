@@ -14,7 +14,7 @@ import { PhoneRow, PhoneRows } from './PhoneRows';
 export type TypeFilter = NonNullable<MatchHistoryOpts['type']>;
 type ResultFilter = NonNullable<MatchHistoryOpts['result']>;
 
-const TYPE_OPTS: { id: TypeFilter; label: string }[] = [
+export const TYPE_OPTS: { id: TypeFilter; label: string }[] = [
   { id: 'all', label: 'All types' },
   { id: 'ranked', label: 'Ranked' },
   { id: 'custom', label: 'Custom' },

@@ -1,0 +1,463 @@
+/* ---- A PHONE'S RECORDS, SIDEWAYS (`Records.tsx`, `Leaderboard.tsx`, `PhoneRows.tsx`) -----------
+   Tabs in `PhonePage`'s column; here, the desktop's own boards and lists at a finger's size. */
+.ph-recs,
+.ph-find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-recs > .ph-pick {
+  align-self: flex-start;
+}
+.ph-recs > .ds-panel {
+  margin: 0;
+}
+.ph-find .ds-usersearch {
+  margin: 0;
+}
+.ph-find .ds-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+}
+/* under the field and in the page's flow, so the page scrolls it above the keyboard */
+.ph-find .ds-usersearch-results {
+  position: static;
+  max-height: none;
+  margin-top: var(--ds-s-2);
+}
+/* BOARDS: the pickers on one line over the card, so the first row is high on the page */
+.ph-menu .rb-layout {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ds-s-3);
+}
+.ph-menu .rb-layout > .ds-panel {
+  margin: 0;
+}
+.ph-menu .rb-controls {
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-2);
+}
+.ph-menu .rb-boards {
+  flex: 1 1 200px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(44px, 1fr));
+}
+.ph-menu .rb-boards > .ds-seg {
+  min-height: 44px;
+}
+.ph-menu .rb-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+  min-height: 44px;
+  max-width: 100%;
+}
+.ph-menu .rb-filter-sum {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-menu .rb-filters {
+  display: none;
+}
+.ph-menu .rb-filters.open {
+  display: flex;
+  flex-basis: 100%;
+  gap: var(--ds-s-3);
+}
+.ph-menu .rb-filters > .ds-select {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+}
+/* the column names are for a screen reader: each row reads as rank, name, robot, score. The row
+   stays in the table (a fixed layout takes its column widths from it), flattened to nothing */
+.ph-menu .rb-table thead th {
+  height: 0;
+  padding-block: 0;
+  border: 0;
+  font-size: 0;
+  line-height: 0;
+}
+.ph-menu .rb-table tbody tr:not(.lb-detail),
+.ph-menu .rb-table tfoot tr {
+  height: 48px;
+}
+.ph-menu .rb-table .lb-name {
+  min-width: 44px;
+  min-height: 44px;
+}
+.ph-menu .rb-table .lb-at {
+  display: none;
+}
+.ph-menu .rb-table .rk {
+  width: 44px;
+}
+.ph-menu .rb-table .sc {
+  width: 72px;
+}
+.ph-menu .rb-table td.sc {
+  width: 72px;
+  color: var(--ds-ink);
+  font-size: var(--ds-t-xl);
+}
+.ph-menu .rb-table .rb-robot {
+  width: 208px;
+  overflow: hidden;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 639px) {
+  .ph-menu .rb-table .rb-robot {
+    display: none;
+  }
+}
+.ph-menu .rb-watch,
+.ph-row-act.ds-btn {
+  box-sizing: border-box;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+}
+/* your row, pinned at the foot of the screen (flush, so no row shows under it) */
+.ph-menu .rb-foot td {
+  height: calc(48px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.ph-menu .rb-foot .rb-who {
+  white-space: normal;
+}
+/* the queue bar and the maintenance notice take the place your pinned row floats in */
+body:has(.ds-queuebar) .ph-menu .rb-foot td,
+.ph-menu-app:has(> .ds-maint-wrap) .rb-foot td {
+  position: static;
+}
+.ph-menu .mh-pager > .ds-btn,
+.ph-menu .ds-panel-body.row > .ds-btn,
+.ph-menu .rb-latest-row .rf-name {
+  min-height: 44px;
+}
+/* My records' two header pickers, and the badges two to a line */
+.ph-recs .ds-panel-h .ds-select {
+  min-height: 44px;
+}
+.ph-recs .ds-badge-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.ph-wide.ds-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% - 2 * var(--ds-s-3));
+  min-height: 44px;
+  margin: 0 var(--ds-s-3) var(--ds-s-3);
+}
+.ph-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ph-rows[aria-busy='true'] {
+  opacity: 0.5;
+}
+.ph-rows > li + li {
+  border-top: 1px solid var(--ds-line-soft);
+}
+.ph-row {
+  display: flex;
+  align-items: center;
+  padding-right: var(--ds-s-3);
+}
+.ph-row-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 60px;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  border: 0;
+  background: none;
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-md);
+  text-align: left;
+}
+.ph-row-word {
+  flex: none;
+  width: 40px;
+  color: var(--ds-mut);
+  font-weight: 700;
+}
+.ph-row-word.win {
+  color: var(--ds-ok-ink);
+}
+.ph-row-word.loss {
+  color: var(--ds-red-ink);
+}
+.ph-row-what {
+  flex: 1;
+  min-width: 0;
+}
+.ph-row-what > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-row-what > small {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+}
+.ph-row-value {
+  flex: none;
+  font-family: var(--ds-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+/* one replay button's room is kept on a row without one, so the scores line up */
+.ph-row-acts {
+  flex: none;
+  min-width: 36px;
+  display: flex;
+  gap: var(--ds-s-2);
+}
+.ph-row-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+  padding: 0 var(--ds-s-3) var(--ds-s-3);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+}
+.ph-row-more .mh-players {
+  max-width: 100%;
+  font-size: var(--ds-t-md);
+}
+.ph-row-more .mh-player.link {
+  min-height: 36px;
+}
+/* ---- A PHONE'S PROFILE (`Profile.tsx`, `CareerView.tsx`) -------------------------------------
+   Who and the four tiles at the left, recent matches at the right: both on screen at 844x390. */
+.ph-over {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--ds-s-3);
+}
+.ph-over-who {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-2);
+}
+.ph-over > .ds-panel {
+  flex: 1.2 1 240px;
+  min-width: 0;
+  margin: 0;
+}
+.ph-over-who > .ds-panel {
+  margin: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.ph-over-who > .ds-panel > .ds-panel-body {
+  padding: 0;
+  gap: var(--ds-s-2);
+}
+.ph-over-who > .ph-pick {
+  align-self: flex-start;
+}
+.ph-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ds-s-1) var(--ds-s-2);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-control);
+}
+.ph-who > h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-ink);
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+}
+.ph-over .ds-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-s-2);
+}
+.ph-over .ds-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  text-align: left;
+}
+.ph-over :is(.ds-stat .sl, .ds-panel-title) {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.ph-over .ds-panel-title {
+  color: var(--ds-ink);
+  font-size: var(--ds-t-control);
+  white-space: nowrap;
+}
+.ph-rail-foot > .ds-share {
+  align-content: center;
+}
+.ph-over .ds-stat .sv {
+  font-size: var(--ds-t-2xl);
+}
+/* the name of the number over it, as the mock has it */
+.ph-over .ds-stat .sv + .sl {
+  order: -1;
+}
+.ph-over .ds-panel-h {
+  flex-wrap: nowrap;
+  padding: var(--ds-s-1) var(--ds-s-3);
+}
+/* one line a match: who and the score; the day and the rest open on a tap */
+.ph-over .ph-row-main {
+  min-height: 44px;
+  gap: var(--ds-s-2);
+  padding: 0 var(--ds-s-2);
+}
+.ph-over .ph-row-what > small {
+  display: none;
+}
+.ph-over .ds-panel-h .ph-pick {
+  flex: none;
+}
+/* two columns on a small phone: the names keep the room the gaps would take */
+.ph-over .ph-row-word {
+  width: 32px;
+}
+.ph-over .ph-row-acts {
+  min-width: 44px;
+}
+.ph-over .ph-row {
+  padding-right: var(--ds-s-1);
+}
+.ph-over .mh-pager {
+  padding: var(--ds-s-2) var(--ds-s-3);
+}
+.ph-totals {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-control);
+}
+.ph-totals b {
+  color: var(--ds-ink);
+}
+.ph-totals > span {
+  white-space: nowrap;
+}
+.ph-totals > span + span::before {
+  content: ' · ';
+  white-space: normal;
+}
+.ph-acts:empty {
+  display: none;
+}
+.ph-acts,
+.ph-acts > .ds-profile-friend-actions {
+  display: flex;
+  flex: 1;
+  gap: var(--ds-s-3);
+}
+.ph-acts .ds-btn {
+  flex: 1;
+  min-height: 44px;
+}
+/* ---- APPEARANCE AND ACCOUNT: the desktop's panels, two across where they fit ------------------ */
+.ph-cols {
+  columns: 2 280px;
+  orphans: 1;
+  widows: 1;
+  column-gap: var(--ds-s-3);
+}
+/* ⚠️ INLINE-BLOCK, SO A CARD'S MARGIN COUNTS IN ITS COLUMN. A block's last margin is dropped, the card's shadow
+   then hangs below the column, and Safari draws that strip at the top of the next one (owner's iPhone, 2026-12-26) */
+.ph-cols > * {
+  box-sizing: border-box;
+  display: inline-block;
+  width: 100%;
+  vertical-align: top;
+  break-inside: avoid;
+  margin: 0 0 var(--ds-s-3);
+}
+/* heard, not seen: a line of its own can end a column with its cards in the next */
+.ph-cols > .ds-danger-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ph-cols .ds-empty + .ds-panel-body.row {
+  padding-top: 0;
+}
+.ph-cols .ds-empty + .ds-panel-body.row > .ds-head-spacer {
+  display: none;
+}
+.ph-cols .ds-empty + .ds-panel-body.row > .ds-btn {
+  flex: 1;
+}
+.ph-cols .ds-panel .ds-panel {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.ph-cols .ds-panel .ds-panel > .ds-hint:empty {
+  display: none;
+}
+.ph-cols .ds-field-row {
+  flex-wrap: nowrap;
+}
+.ph-cols .ds-field-row > .grow {
+  flex-basis: 0;
+}
+.ph-cols .ds-pwform .ds-field-row {
+  flex-wrap: wrap;
+}
+.ph-cols .ds-panel-body.stack > .ds-field {
+  align-self: stretch;
+}
+.ph-cols .ds-acct-row {
+  grid-template-columns: 60px minmax(0, 1fr) auto;
+}
+.ph-cols .ds-linked-text {
+  flex-basis: 160px;
+}
+.ph-cols .ds-standing-head {
+  flex-direction: row;
+  align-items: center;
+}
+.ph-cols > .ds-verifybar {
+  display: inline-flex;
+  flex-wrap: wrap;
+}
+.ph-cols > .ds-verifybar > .ds-verifybar-text {
+  flex-basis: 100%;
+}
+.ph-cols :is(.ds-panel-body, .ds-panel-h, .ds-verifybar, .ds-claim-row) .ds-btn,
+.ph-cols :is(.ds-panel-body, .ds-claim-row) .ds-input,
+.ph-cols .ds-panel-body .ds-opt,
+.ph-cols .ds-panel-body .ds-seg,
+.ph-cols .ds-panel-body .ds-listbox-btn,
+.ph-cols .ds-fold > summary {
+  min-height: 44px;
+}
+.ph-cols .appr-badges {
+  grid-template-columns: minmax(0, 1fr);
+}

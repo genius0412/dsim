@@ -1,7 +1,7 @@
 import type { RobotSpec } from '../../types';
 import { bbDumperStand, turretLocal, turretRadius } from './deck';
 import { bbShooterEdgeOf, type BbMountPos } from './mounts';
-import { bbIsTurreted, bbLauncherOf, bbLiftOf } from './mechs';
+import { bbHeadSize, bbIsTurreted, bbLauncherOf, bbLiftOf } from './mechs';
 import {
   BB3_NECTAR_TURRET_R,
   BB3_NECTAR_TURRET_TOP_Z,
@@ -104,6 +104,9 @@ const EDGE_DIR: Record<'front' | 'back' | 'left' | 'right', { x: number; y: numb
   right: { x: 0, y: -1 },
 };
 
+/** a head's sweep and top, by the size of head (`bbHeadSize`) */
+const HEADS = [[BB3_TURRET_R, BB3_TURRET_TOP_Z], [BB3_NECTAR_TURRET_R, BB3_NECTAR_TURRET_TOP_Z]] as const;
+
 /**
  * ⚠️ **EVERY MECHANISM'S FOOTPRINT, SO NOTHING DECORATIVE IS DRAWN THROUGH ONE** (owner,
  * 2026-09-28: "The robot itself has a lot of overlapping parts"). The sprite's end bars
@@ -125,8 +128,8 @@ export function bbChassisKeepOuts(spec: Pick<RobotSpec, 'length' | 'width'> & Pa
   // a launcher stands on the upper body
   const up = bbBodyLift(full);
   if (bbIsTurreted(launcher)) {
-    const heads: [BbMountPos, number, number][] = [[launcher.mount, BB3_TURRET_R, BB3_TURRET_TOP_Z]];
-    if (launcher.kind === 'twinturret' && launcher.mount2) heads.push([launcher.mount2, BB3_NECTAR_TURRET_R, BB3_NECTAR_TURRET_TOP_Z]);
+    const heads: [BbMountPos, number, number][] = [[launcher.mount, ...HEADS[bbHeadSize(full, 0)]]];
+    if (launcher.kind === 'twinturret' && launcher.mount2) heads.push([launcher.mount2, ...HEADS[bbHeadSize(full, 1)]]);
     const ring = turretRadius(spec);
     for (const [mount, sweep, top] of heads) {
       const c = turretLocal(spec, mount);
@@ -137,8 +140,9 @@ export function bbChassisKeepOuts(spec: Pick<RobotSpec, 'length' | 'width'> & Pa
     // a FIXED shooter: the turret's head on a riser where the ring would be, facing one way — its
     // keep-out is the disc a turret head at that cell would sweep, a safe over-approximation
     const c = turretLocal(spec, launcher.mount);
+    const [sweep, top] = HEADS[bbHeadSize(full, 0)];
     out.push({ what: 'turretRing', cx: c.x, cy: c.y, r: turretRadius(spec), z0: BB_DECK_Z + up, z1: BB_DECK_Z + up + BB_TURRET_RING_H });
-    out.push({ what: 'turretHead', cx: c.x, cy: c.y, r: BB3_TURRET_R, z0: BB_DECK_Z + up + BB_TURRET_RING_H, z1: BB3_TURRET_TOP_Z + up });
+    out.push({ what: 'turretHead', cx: c.x, cy: c.y, r: sweep, z0: BB_DECK_Z + up + BB_TURRET_RING_H, z1: top + up });
   } else if (launcher.kind === 'dumper') {
     // Only the dumper's two POSTS reach the deck (`buildDumper`: 0.6-in square, at the pivot, just
     // inside each end of the shaft). The bucket hangs off the shaft at `BB_LAUNCH_Z0 − 2.3` and its

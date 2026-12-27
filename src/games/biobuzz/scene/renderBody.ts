@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { INTAKE_RAIL_T } from '../../../config';
 import type { RobotSpec } from '../../../types';
 import { BB_DECK_Z, bbBodyLift, bbHead, BB_INTAKE_ARM_INSET, BB_TURRET_RING_H, bbUpperBody } from '../config';
-import { bbIsTurreted, bbLauncherOf } from '../mechs';
+import { bbHeadSize, bbIsTurreted, bbLauncherOf } from '../mechs';
 import { BB_PLATE_IN, BB_SHOULDER, bbDeck, turretRadius } from '../deck';
 import { bbBodyRun, bbChassisKeepOuts, bbMarkDeck, bbShapeKey } from '../parts';
 import { bbMouths } from '../robot';
@@ -137,6 +137,11 @@ export const BB_BODY_TOE = 4.9;
 /** the printed line where the body meets the chassis: its height, and how far it stands in */
 export const BB_SPLIT_H = 0.2;
 const SPLIT_IN = 0.05;
+/** how much is cut off the corners of a tongue that carries a double's bearing, and what holds the tongue up: two
+ *  ribs under it from the body's face and its own edge folded down, this deep and this thick (in) */
+const TONGUE_CUT = 0.85;
+export const BB_TONGUE_RIB = 0.3;
+const TONGUE_RIB_T = 0.12;
 /** how deep a turret's bore is drawn (less on a low body, whose intake wheels turn just under it) */
 const WELL = 0.3;
 
@@ -176,7 +181,7 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
     run: U ? bbBodyRun(spec) : [0, 0],
     wall,
     tube: mast ? { x0: mast.cx - mx, x1: mast.cx + mx, y0: mast.cy - my, y1: mast.cy + my } : null,
-    discs: keep.filter((k) => k.what === 'turretRing').map((k, i) => ({ x: k.cx, y: k.cy, r: k.r!, bore: Math.min(bbHead(i > 0 ? 1 : 0).elemR + 0.25, Math.max(0.2, ring - 0.45)) })),
+    discs: keep.filter((k) => k.what === 'turretRing').map((k, i) => ({ x: k.cx, y: k.cy, r: k.r!, bore: Math.min(bbHead(bbHeadSize(spec, i > 0 ? 1 : 0)).elemR + 0.25, Math.max(0.2, ring - 0.45)) })),
   };
   if (LAYOUTS.size > 96) LAYOUTS.clear();
   LAYOUTS.set(key, lay);
@@ -267,14 +272,23 @@ export function bbTopPlate(spec: RobotSpec, detail: BbWheelDetail): BbTopPlate {
   let outline: BbPt[];
   if (B) {
     outline = bodyPlan(lay, BB_SHOULDER);
-    const { lip } = bbDeck(spec);
-    // (each a tongue out of the straight part of its edge)
+    const { lip, tongue } = bbDeck(spec);
+    // (each a tongue out of the straight part of its edge, a double's no wider than its bearing needs, its corners cut)
     outline = outline.flatMap((a, i) => {
       const b = outline[(i + 1) % outline.length];
       const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
       const l = Math.abs(dy) < 1e-6 ? (dx > 0 ? lip.right : lip.left) : Math.abs(dx) < 1e-6 ? (dy > 0 ? lip.front : lip.back) : 0;
       const [nx, ny] = [Math.sign(dy) * l, -Math.sign(dx) * l];
-      return l > 0.001 ? [a, [a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny]] : [a];
+      if (l <= 0.001) return [a];
+      if (tongue === undefined) return [a, [a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny]];
+      const long = Math.hypot(dx, dy);
+      const [ux, uy] = [dx / long, dy / long];
+      // the middle of the edge is the robot's own middle line
+      const mid = -(a[0] * ux + a[1] * uy);
+      const c = Math.min(TONGUE_CUT, l * 0.8);
+      const at = (u: number, v: number): BbPt => [a[0] + ux * u + (nx / l) * v, a[1] + uy * u + (ny / l) * v];
+      const [t0, t1] = [Math.max(0, mid - tongue), Math.min(long, mid + tongue)];
+      return [a, ...(t0 > 0.01 ? [at(t0, 0)] : []), at(t0, l - c), at(t0 + c, l), at(t1 - c, l), at(t1, l - c), ...(t1 < long - 0.01 ? [at(t1, 0)] : [])];
     });
   } else {
     const hw = spec.width / 2;
@@ -390,6 +404,31 @@ function bodyParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     const toe = BB_BODY_TOE + (k ? (e / k) * (zt - BB_BODY_TOE) : 0);
     const P: BbPt[] = k ? [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, toe], [B.y1 - k, zt], [B.y0 + k, zt], [B.y0 + e, toe]] : [[B.y0 + e, zb], [B.y1 - e, zb], [B.y1 - e, zt], [B.y0 + e, zt]];
     out.push(panel(P, 'x', s, x, BB_BODY_T, c));
+  }
+  return out;
+}
+
+/** WHAT HOLDS UP A LIP that runs out over an intake: the panel's edge folded down round it, and two ribs back to
+ *  the body's face */
+function lipParts(spec: RobotSpec): THREE.BufferGeometry[] {
+  const { box: B } = bbBodyLayout(spec);
+  if (!B) return [];
+  const { lip, tongue, x0, x1, y0, y1 } = bbDeck(spec);
+  const [zt, zb] = [B.z1 - BB_BODY_TOP_T + 0.01, B.z1 - BB_BODY_TOP_T - BB_TONGUE_RIB];
+  const out: THREE.BufferGeometry[] = [];
+  for (const [edge, end, face] of [['front', x1, B.x1], ['back', -x0, -B.x0], ['left', y1, B.y1], ['right', -y0, -B.y0]] as const) {
+    if (lip[edge] < 0.2 + BB_SHOULDER) continue;
+    const ends = edge === 'front' || edge === 'back';
+    const half = tongue ?? (ends ? (y1 - y0) / 2 - bbDeck(spec).cut[edge === 'front' ? 0 : 1] : (x1 - x0) / 2);
+    const c = tongue === undefined ? 0 : Math.min(TONGUE_CUT, lip[edge] * 0.8);
+    const s = edge === 'front' || edge === 'left' ? 1 : -1;
+    const slab = (u0: number, u1: number, v0: number, v1: number): THREE.BufferGeometry => {
+      const [a0, a1] = [s > 0 ? u0 : -u1, s > 0 ? u1 : -u0];
+      return ends ? hexa((x, y, z) => [x > 0 ? a1 : a0, y > 0 ? v1 : v0, z > 0 ? zt : zb]) : hexa((x, y, z) => [x > 0 ? v1 : v0, y > 0 ? a1 : a0, z > 0 ? zt : zb]);
+    };
+    // (its edge, a little in from the panel's, then a rib each side back to the body)
+    out.push(slab(end - 0.06 - TONGUE_RIB_T, end - 0.06, 0.06 + c - half, half - c - 0.06));
+    for (const q of [1, -1]) out.push(slab(face - 0.05, end - Math.max(c, 0.06 + TONGUE_RIB_T), q * (half - 0.12 - TONGUE_RIB_T / 2) - TONGUE_RIB_T / 2, q * (half - 0.12 - TONGUE_RIB_T / 2) + TONGUE_RIB_T / 2));
   }
   return out;
 }
@@ -560,7 +599,7 @@ export function buildBody(spec: RobotSpec, detail: BbWheelDetail, fill: string, 
   const top = bbTopPlate(spec, detail);
   const chassis = new THREE.Mesh(framePart(`chassis|${key}`, () => chassisParts(spec, detail)), solidMat(ALU, 0.45, 0.35));
   chassis.name = 'robot:frame:chassis';
-  const skin = new THREE.Mesh(framePart(`panels|${key}`, () => [...bodyParts(spec, detail), topPlateGeo(top, edgeFor(detail, 0.04)).translate(0, 0, top.z - top.t)]), solidMat(bbSkin(fill), 0.45, 0.1));
+  const skin = new THREE.Mesh(framePart(`panels|${key}`, () => [...bodyParts(spec, detail), ...lipParts(spec), topPlateGeo(top, edgeFor(detail, 0.04)).translate(0, 0, top.z - top.t)]), solidMat(bbSkin(fill), 0.45, 0.1));
   skin.name = 'robot:frame:skin';
   const trim = new THREE.Mesh(framePart(`trim|${key}`, () => [...trimParts(spec, detail), ...markParts(spec, detail)]), solidMat(bbMark(fill, print), 0.6, 0));
   trim.name = 'robot:frame:trim';
@@ -582,7 +621,7 @@ export function bbDeckMark(spec: RobotSpec): { apex: number; base: number; half:
   const base = apex - len;
   const lim = (B ? Math.min(B.y1, -B.y0) - Math.max(run[0], BB_SHOULDER) : spec.width / 2) - 0.2 - half;
   // (a turret's head turns over the panel out to its table's corners)
-  const swept = Math.max(...[0, 1].slice(0, Math.max(1, lay.discs.length)).map((i) => Math.hypot(bbHead(i as 0 | 1).plateFrontX, bbHead(i as 0 | 1).plateHalfW)));
+  const swept = Math.max(...[0, 1].slice(0, Math.max(1, lay.discs.length)).map((i) => Math.hypot(bbHead(bbHeadSize(spec, i as 0 | 1)).plateFrontX, bbHead(bbHeadSize(spec, i as 0 | 1)).plateHalfW)));
   const keep = bbChassisKeepOuts(spec).filter((k) => k.z0 < z + 0.05 && k.z1 > z).map((k) => (k.r === undefined ? k : { ...k, r: Math.max(k.r, swept) }));
   const bores = bbTopPlate(spec, 'low').bores;
   const clear = (cy: number): boolean =>

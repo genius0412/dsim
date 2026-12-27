@@ -32,7 +32,9 @@ import {
   isScoreBoard,
   type BoardQuery,
 } from './recordsQuery';
-import type { GameId } from '../types';
+import { PhonePick } from './PhonePick';
+import { specSheet } from './robotLabels';
+import type { GameId, RobotSpec } from '../types';
 
 /** what a server older than 2026-10-03 places at, for both modes (it sends no `minGames`) */
 const OLD_SERVER_PLACEMENT = 5;
@@ -87,6 +89,13 @@ function DriverName({
     </>
   );
 }
+
+/** a phone's row has room for two words of a robot: the drivetrain and what it shoots with */
+const robotOf = (spec: RobotSpec, game: GameId): string => {
+  const parts = specSheet(spec, game).filter((t) => !t.absent);
+  const part = parts.find((t) => t.label === 'Shooter') ?? parts[0];
+  return [DRIVETRAIN_LABELS[spec.drivetrain], part?.value].filter(Boolean).join(' · ');
+};
 
 /** a driver's name as the row prints it */
 const nameOf = (handle: string | null, username: string | null): string => handle ?? (username ? `@${username}` : 'Player');
@@ -156,7 +165,7 @@ export function Leaderboard({
   onGame: (g: GameId) => void;
   onWatch?: (replayId: string) => void;
   onOpenProfile?: (username: string) => void;
-  /** a phone's own page (`Records.tsx`): the game is picked in its top row, not among the filters */
+  /** a phone's own page (`Records.tsx`): the game is picked on the board's own line, and a row names the robot */
   phone?: boolean;
 }) {
   const { board, cat, dt, season } = query;
@@ -315,7 +324,7 @@ export function Leaderboard({
   const refetching = status === 'loading' && rows.length > 0;
   const viewing = season ?? current;
   const archived = viewing != null && current != null && viewing < current;
-  const games = phone ? [] : visibleGameIds();
+  const games = visibleGameIds();
   const dtLabel = (d: BoardQuery['dt']): string => (phone && d === 'overall' ? 'Any drivetrain' : dtName(d));
   const set = (patch: Partial<BoardQuery>): void => onQuery({ ...query, ...patch, me: false });
   const viewingInfo = seasons.find((x) => x.season === viewing);
@@ -323,13 +332,17 @@ export function Leaderboard({
   const summary = [
     score ? CATEGORY_LABELS[cat] : null,
     score ? dtLabel(dt) : null,
-    viewingInfo ? `${periodLabel(viewingInfo)}${archived ? ' (final)' : ''}` : null,
-    games.length > 1 ? seasonFor(game).name : null,
+    // a phone's button is short of room: the live period goes without saying
+    viewingInfo && (!phone || archived || !score) ? `${periodLabel(viewingInfo)}${archived ? ' (final)' : ''}` : null,
+    !phone && games.length > 1 ? seasonFor(game).name : null,
   ]
     .filter(Boolean)
     .join(' · ');
-  /** both tables are four columns: #, who, the value, and the replay (score) or games (ranked) */
-  const cols = 4;
+  /** both tables are four columns: #, who, the value, and the replay (score) or games (ranked); a
+      phone's ranked rows say the games where a record says the robot, and have no fourth */
+  const cols = phone ? (score ? 5 : 4) : 4;
+  /** a phone's ranked board with one period has nothing to filter */
+  const filterable = !phone || score || seasons.length > 1;
 
   return (
     <div className="rb-layout">
@@ -342,8 +355,11 @@ export function Leaderboard({
               </button>
             ))}
           </div>
+          {phone && games.length > 1 && (
+            <PhonePick label="Game" value={game} options={games.map((g) => ({ value: g, label: seasonFor(g).name }))} onChange={(g) => onGame(g as GameId)} />
+          )}
           {/* a phone keeps the line behind this; the label is what the line is set to */}
-          <button
+          {filterable && <button
             className="ds-btn small rb-filter-toggle"
             aria-expanded={filtersOpen}
             aria-controls="rb-filters"
@@ -351,9 +367,9 @@ export function Leaderboard({
           >
             <span className="rb-filter-sum">{summary || 'Filters'}</span>
             <span aria-hidden="true">{filtersOpen ? '▴' : '▾'}</span>
-          </button>
+          </button>}
           <div id="rb-filters" className={`rb-filters${filtersOpen ? ' open' : ''}`}>
-            {games.length > 1 && (
+            {!phone && games.length > 1 && (
               <select className="ds-select" aria-label="Game" value={game} onChange={(e) => onGame(e.target.value as GameId)}>
                 {games.map((g) => (
                   <option key={g} value={g}>
@@ -445,7 +461,8 @@ export function Leaderboard({
               <tr>
                 <th className="rk">#</th>
                 <th>{score ? 'Driver' : 'Player'}</th>
-                {!score && <th className="num rb-games">Games</th>}
+                {phone && <th className="rb-robot">{score ? 'Robot' : 'Games'}</th>}
+                {!phone && !score && <th className="num rb-games">Games</th>}
                 <th className="sc">{score ? 'Score' : 'Rating'}</th>
                 {score && (
                   <th className="rb-play">
@@ -499,7 +516,12 @@ export function Leaderboard({
                           )}
                         </span>
                       </td>
-                      {!score && <td className="num rb-games">{(r as EloRow).games}</td>}
+                      {phone && (
+                        <td className="rb-robot">
+                          {score ? (rec.config ? robotOf(rec.config.spec, moduleFor(game).id) : '') : `${(r as EloRow).games} games`}
+                        </td>
+                      )}
+                      {!phone && !score && <td className="num rb-games">{(r as EloRow).games}</td>}
                       <td className="sc">{score ? rec.score : (r as EloRow).rating}</td>
                       {score && (
                         <td className="rb-play">
@@ -555,7 +577,8 @@ export function Leaderboard({
                       'You'
                     )}
                   </td>
-                  {!score && <td className="num rb-games">{me?.games ?? ''}</td>}
+                  {phone && <td className="rb-robot">{!score && me ? `${me.games} games` : ''}</td>}
+                  {!phone && !score && <td className="num rb-games">{me?.games ?? ''}</td>}
                   <td className="sc">{foot.value ?? '–'}</td>
                   {score && <td className="rb-play" />}
                 </tr>

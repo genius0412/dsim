@@ -18,11 +18,11 @@ import {
 import { BB_ARM_IN, BB_ARM_T, BB_TUBES_REACH, bbIntakeRoller, bbTubes, type BbIntakeRoller } from '../intakeWheels';
 import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbNectarRejectOf, bbRampOnEdge } from '../mechs';
 import { bbMouthFrame, type BbEdge } from '../mounts';
-import { bbDumperStand } from '../deck';
+import { bbDeck, bbDumperStand } from '../deck';
 import { bbShooterEdgeOf } from '../mounts';
 import { bbBodyRun, bbChassisKeepOuts } from '../parts';
 import { bbMouths } from '../robot';
-import { BB_RAKE_X, BB_RAKE_Z, bbBodyLayout, bbRakes } from './renderBody';
+import { BB_BODY_TOP_T, BB_RAKE_X, BB_RAKE_Z, BB_TONGUE_RIB, bbBodyLayout, bbRakes } from './renderBody';
 
 /**
  * THE INTAKE'S LAYOUT AND ITS POSES, as plain numbers: `renderRobots.ts` (Low), `renderKitIntake.ts` (High)
@@ -72,6 +72,11 @@ const FOLD_RAISE = [1.3, 1.05, 0.8, 0.65, 0.5, 0.35, 0.25, 0.15, 0.08] as const;
  *  back a sloped body lets it stand; the lower, the less the carriage comes forward as it rises */
 const LINK_BACK = 1.5;
 const LINK_UP = [0.9, 0.4, 0, -0.35] as const;
+/** ...and where they stand on a mouth with a turret's bearing over it, back and up: high enough to swing the arms up
+ *  past both sides of the panel that carries it */
+const TUCK_LINK = [[1.5, 1.6], [2.2, 1.6], [0.8, 1.6], [2.2, 1.35], [1.5, 1.35], [2.2, 1.1], [1.5, 1.1], [2.2, 0.9], [1.5, 0.9]] as const;
+/** how much further in than folded in front of the body it has to be to be worth it (in) */
+const TUCK_WORTH = 0.5;
 /** how far an element is squeezed by the wheel over it (in) */
 const SQUEEZE = 0.1;
 /** the second stage's wheels, and the guard sheet's gap and thickness */
@@ -135,9 +140,33 @@ export interface BbIntakeLay extends BbIntakeRoller {
   out: number;
   /** how far it may ride up (`stagePose`): its stop, or what stands over the mouth */
   lift: number;
+  /** UNDER A TURRET'S BEARING OR ITS HEAD there is no way to fold up in front of the body: its arms swing up past the panel and
+   *  the roller hangs back under it, at this pose. `fold` is then the share of the way there */
+  tuck: StagePose | null;
   /** how far forward the FLOWER ramp leans when it is folded, for a turret's head to turn behind it */
   lean: number;
+  /** THE RAMP FOR THE START, or null where it has no better place than in front of the lowered intake: its pivot is on
+   *  the end of an ARM, `r` long about (`x`, `z`), swung back over the frame to angle `back` (`out` in play), with the
+   *  ramp turned `turn` forward so its sheet stands upright across the front of the folded stage (rad). `path`: how
+   *  far the arm and the turn are along at each sixteenth of the stage's fold, so that they never meet on the way */
+  visor: { x: number; z: number; r: number; out: number; back: number; turn: number; path: readonly (readonly [arm: number, turn: number])[] } | null;
 }
+
+/**
+ * WHERE THE RAMP'S PIVOT IS and how far the ramp is turned, `fold` (`bbStagePose`) of the way to the start's pose and
+ * `turn` deployed otherwise.
+ */
+export function rampAt(L: Pick<BbIntakeLay, 'rx' | 'rz' | 'visor' | 'lean'>, fold: number, turn = 0): { x: number; z: number; arm: number; turn: number } {
+  const V = L.visor;
+  if (!V || fold <= 0) return { x: L.rx, z: L.rz, arm: V?.out ?? 0, turn: Math.max(turn, L.lean) };
+  const n = V.path.length - 1;
+  const i = Math.min(n - 1, Math.floor(fold * n));
+  const [a, b] = [0, 1].map((j) => V.path[i][j] + (V.path[i + 1][j] - V.path[i][j]) * (fold * n - i));
+  const arm = V.out + (V.back - V.out) * a;
+  return { x: V.x + V.r * Math.cos(arm), z: V.z + V.r * Math.sin(arm), arm, turn: Math.max(turn, L.lean + (V.turn - L.lean) * b) };
+}
+/** the height of its arm's own hinge, on the pivot plate, over the frame's side plate for the arm to swing clear of that */
+const VISOR_Z = 5.6;
 
 type Hinge = Pick<BbIntakeLay, 'px' | 'pz' | 'lx' | 'lz'>;
 /** WHERE A CARRIAGE IS: its links raised `link` and the carriage tipped `tip` (rad) */
@@ -152,7 +181,8 @@ export interface StagePose {
  * `full`, on the same scale as `lift`, it rises LEVEL (but for `level`): both stages by the same amount, and no further out past
  * the solid's own front, for a robot stops with that against a wall or another robot.
  */
-export function stagePose(L: Pick<BbIntakeLay, 'raise' | 'float' | 'tilt' | 'level'>, fold: number, lift = 0, full = 0): StagePose {
+export function stagePose(L: Pick<BbIntakeLay, 'raise' | 'float' | 'tilt' | 'level' | 'tuck'>, fold: number, lift = 0, full = 0): StagePose {
+  if (L.tuck && fold > 0) return { link: Math.max(L.tuck.link * fold, (L.float * Math.max(lift, full)) / MAX_FLOAT), tip: L.tuck.tip * fold };
   return { link: Math.max(L.raise * Math.min(1, fold / 0.7), (L.float * Math.max(lift, full)) / MAX_FLOAT), tip: Math.max(fold, (L.tilt * Math.max(lift, full * L.level)) / MAX_FLOAT) };
 }
 /** `k` (0 to 1) of the way to stowed: folded, or where nothing over it lets it fold, ridden up to its stop */
@@ -297,7 +327,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   /** as far behind the axle as the body lets something `r` round stand, its inner end `v` in from the mouth's edge */
   const behind = (z: number, r: number, v: number): number => rail - 2.8 + r + 0.06 - (body ? setback(z - r, v - 0.3) : 0);
   /** the links' fixed end `up` over the axle: a link's hub, and beside it the drive belt's pulley */
-  const linkBack = (up: number): Pick<BbIntakeLay, 'lx' | 'lz'> => ({ lz: pz + up, lx: Math.max(px - LINK_BACK, behind(pz + up, LINK_HUB_R, Y_LINK[1]), behind(pz + up, 0.38, (mid ? Y_BELT : Y_BELT_IN)[1])) });
+  const linkBack = (up: number, back = LINK_BACK): Pick<BbIntakeLay, 'lx' | 'lz'> => ({ lz: pz + up, lx: Math.max(px - back, behind(pz + up, LINK_HUB_R, Y_LINK[1]), behind(pz + up, 0.38, (mid ? Y_BELT : Y_BELT_IN)[1])) });
   const ax = tip - roll.back;
   const rad = (d: number): number => (d * Math.PI) / 180;
 
@@ -315,6 +345,13 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   // (a fixed shooter's plinth has corners past its ring, and a turret at a corner has the panel's lobe round it)
   const ringAir = (k: { cx: number; cy: number }): number => (launcher.kind === 'fixed' ? 0.6 : Math.min(Math.abs(k.cx), Math.abs(k.cy)) > 1 ? 0.2 : 0.1);
   const over = bbChassisKeepOuts(spec).map((k) => (k.what === 'turretRing' ? box({ ...k, r: k.r! + ringAir(k) }, k.z0 - 0.3, k.z1) : box(k, k.z0, k.z1)));
+  // the panel run out over the mouth to carry it, with what holds that up
+  const D = bbDeck(spec);
+  if (body && D.lip[m.edge] > 0) {
+    const y = D.tongue ?? (end ? (D.y1 - D.y0) / 2 - D.cut[m.edge === 'front' ? 0 : 1] : (D.x1 - D.x0) / 2);
+    const out = { front: D.x1, back: -D.x0, left: D.y1, right: -D.y0 }[m.edge] - (end ? spec.length : spec.width) / 2;
+    over.push({ u: rail + out - 1.5, v: 0, r: 0, hu: 1.5, hv: y, z0: body.z1 - BB_BODY_TOP_T - BB_TONGUE_RIB, z1: body.z1 });
+  }
   // the dark of a turret's bore, which hangs a little under the panel
   if (bbIsTurreted(launcher)) for (const k of bbChassisKeepOuts(spec)) if (k.what === 'turretRing') over.push(box({ cx: k.cx, cy: k.cy, r: 2.25 }, k.z0 - 0.12 - Math.max(0.1, Math.min(0.3, k.z0 - 7)), k.z0));
   if (launcher.kind === 'dumper')
@@ -354,7 +391,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
     feed, swing, side,
     plain: bbMouths(spec).length > 1 || launcher.kind === 'twinturret',
     rx: tip - BB_RAMP_PIVOT_BACK, rz: BB_RAMP_PIVOT_Z,
-    fold: 0, out: 0, lift: MAX_FLOAT, lean: 0, park: false,
+    fold: 0, out: 0, lift: MAX_FLOAT, tuck: null, lean: 0, visor: null, park: false,
   };
 
   // (under a low robot's launcher the rod that ties the arms has no room behind the guard, and goes over its front)
@@ -367,9 +404,10 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const pts = [...wideP, ...armP];
   const z1 = bbUpperDeckZ(spec) + 0.2;
   // a FLOWER ramp folded up in front of it: its sheet, and the feet of its arms
-  const rampAt = (a: number): Pt[] => RAMP_FOLDED.map(([x, z]) => stageAt({ px: L.rx, pz: L.rz, lx: L.rx, lz: L.rz }, L.rx + x, L.rz + z, { link: 0, tip: -a }));
-  if (swing === 'ramp') while (L.lean < 0.6 && rampAt(L.lean).some(([u, w]) => hits(u, u, -half, half, w, w))) L.lean += 0.02;
-  const ramp = swing === 'ramp' ? dense(hull(rampAt(L.lean)), 0.5) : null;
+  const rampPts = (x: number, z: number, a: number): Pt[] => RAMP_FOLDED.map(([u, w]) => [x + u * Math.cos(a) + w * Math.sin(a), z + w * Math.cos(a) - u * Math.sin(a)]);
+  if (swing === 'ramp') while (L.lean < 0.6 && rampPts(L.rx, L.rz, L.lean).some(([u, w]) => hits(u, u, -half, half, w, w))) L.lean += 0.02;
+  // (up in play. For the start it stands over the frame, in front of the folded stage, and is not in its way)
+  let ramp = swing === 'ramp' ? dense(hull(rampPts(L.rx, L.rz, L.lean)), 0.5) : null;
   const shell = hull(pts);
   const inBody = (u: number, w: number, arm: boolean): boolean => {
     if (!body || w > z1 + 1.2) return false;
@@ -388,11 +426,26 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
     const [u, w] = [L.lx + (h[0] - L.lx) * k, L.lz + (h[1] - L.lz) * k];
     return [1, -1].some((q) => hits(u - LINK_HUB_R, u + LINK_HUB_R, q > 0 ? k0 : -k1, q > 0 ? k1 : -k0, w - LINK_HUB_R, w + LINK_HUB_R, 0));
   };
+  /** ...and all along it, against the body as well and the roller it swings past, which only a tuck brings near it */
+  const linkMeets = (p: StagePose): boolean => {
+    const h = hingeAt(L, p);
+    const A = stageAt(L, ax, L.az, p);
+    const near = L.wheels.some((w) => Math.abs(w.y) + w.w / 2 > half - Y_LINK[1] - 0.32) ? L.r + LINK_HUB_R + 0.12 : 0;
+    return [0, 0.25, 0.5, 0.75, 1].some((k) => {
+      const [u, w] = [L.lx + (h[0] - L.lx) * k, L.lz + (h[1] - L.lz) * k];
+      const back = u - LINK_HUB_R;
+      return (
+        Math.hypot(u - A[0], w - A[1]) < near ||
+        [1, -1].some((q) => hits(u - LINK_HUB_R, u + LINK_HUB_R, q > 0 ? k0 : -k1, q > 0 ? k1 : -k0, w - LINK_HUB_R, w + LINK_HUB_R)) ||
+        (!!body && w - LINK_HUB_R < z1 + 0.1 && rail - back > 2.75 + setback(Math.min(w - LINK_HUB_R, z1), Y_LINK[1] - 0.3))
+      );
+    });
+  };
   const DOWN: StagePose = { link: 0, tip: 0 };
-  const wheelP = L.feed ? ring(px, pz, STAGE2_R, 16) : [];
+  let wheelP = L.feed ? ring(px, pz, STAGE2_R, 16) : [];
   const [v0, v1] = [half - Y_ARM[1], half - Y_ARM[0]];
   /** what each part of the carriage is across the mouth */
-  const bands: { P: readonly Pt[]; arm: boolean; at: readonly (readonly [number, number])[]; skip: Set<number> }[] = [
+  const bands: { P: Pt[]; arm: boolean; at: readonly (readonly [number, number])[]; skip: Set<number> }[] = [
     { P: wideP, arm: false, at: [[-v0, v0]], skip: new Set() },
     { P: armP, arm: true, at: [[v0, v1], [-v1, -v0]], skip: new Set() },
     { P: wheelP, arm: false, at: (L.feed ?? []).map((y) => [y - 0.32, y + 0.32] as const), skip: new Set() },
@@ -407,7 +460,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const blocked = (p: StagePose): boolean =>
     // (a link already inside a post's box stands beside the post)
     [1, 0.5].some((k) => linkAt(p, k) && !linkAt(DOWN, k)) ||
-    (ramp !== null && ([...pts, ...wheelP].some(([x, z]) => within(ramp, stageAt(L, x, z, p))) || ramp.some(([x, z]) => within(shell, stageFrom(L, x, z, p))))) ||
+    (ramp !== null && ([...pts, ...wheelP].some(([x, z]) => within(ramp!, stageAt(L, x, z, p))) || ramp.some(([x, z]) => within(shell, stageFrom(L, x, z, p))))) ||
     bands.some((b) => b.P.some((q, i) => !b.skip.has(i) && touches(b, q, p)));
   // (round the hinge an arm is let into what holds it: what is in the way there already, down, is not looked at)
   for (const b of bands) if (b.P !== wheelP) b.P.forEach((q, i) => void (Math.hypot(q[0] - px, q[1] - pz) < 0.9 && touches(b, q, DOWN) && b.skip.add(i)));
@@ -421,14 +474,8 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   // launcher stands over this one, for the other then folds right in
   const two = bbMouths(spec).some((q) => q !== m && q.edge !== m.edge && (q.edge === 'front' || q.edge === 'back') === end);
   const room = 0.015 + (18 - (end ? spec.length : spec.width)) / (two && launcher.mount !== m.edge ? 2 : 1);
-  let best = { ...pose(), score: -1 };
-  for (const up of LINK_UP) {
-    Object.assign(L, linkBack(up));
-    const lug = LINK_HUB_R + 0.05;
-    if (up < 0 && (best.score > 0 || pz + up - lug < BB_DECK_Z)) break;
-    // (not where a turret turns over the plate that holds it)
-    if (up >= 0 && [1, -1].some((q) => hits(L.lx - lug - 0.5, L.lx + lug, q > 0 ? half - Y_LINK[1] - 0.2 : -half, q > 0 ? half : Y_LINK[1] + 0.2 - half, L.lz - lug - 0.5, L.lz + lug))) continue;
-    if (best.score > 0 && px - L.lx < 1) continue;
+  /** how far up it goes on these links, and how much of what it should: the best of how it could tip meanwhile */
+  const ridesUp = (): ReturnType<typeof pose> & { score: number } => {
     /** how far up it goes before it meets something: the last clear step of 0.02 */
     const stop = (): number => {
       let a = 0;
@@ -448,6 +495,17 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
       const score = Math.min(1, (stageAt(L, ax, L.az, stagePose(L, 0, L.lift))[1] - L.az) / ROLLER_RISE) + Math.min(1, (hingeAt(L, stagePose(L, 0, L.lift))[1] - pz) / STAGE2_RISE);
       if (score > got.score + 0.02) got = { ...pose(), score };
     }
+    return got;
+  };
+  let best = { ...pose(), score: -1 };
+  for (const up of LINK_UP) {
+    Object.assign(L, linkBack(up));
+    const lug = LINK_HUB_R + 0.05;
+    if (up < 0 && (best.score > 0 || pz + up - lug < BB_DECK_Z)) break;
+    // (not where a turret turns over the plate that holds it)
+    if (up >= 0 && [1, -1].some((q) => hits(L.lx - lug - 0.5, L.lx + lug, q > 0 ? half - Y_LINK[1] - 0.2 : -half, q > 0 ? half : Y_LINK[1] + 0.2 - half, L.lz - lug - 0.5, L.lz + lug))) continue;
+    if (best.score > 0 && px - L.lx < 1) continue;
+    const got = ridesUp();
     const fits = best.score > 0 && best.out <= room;
     // (a place that folds it into the 18 in cube is worth some lift)
     if (got.score < best.score - (best.score < 0 ? 0 : fits ? 0.05 : 0.35)) continue;
@@ -457,13 +515,17 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
     for (const raise of FOLD_RAISE) {
       L.raise = raise;
       let [fold, out] = [0, front(DOWN)];
+      const upright = ramp;
+      ramp = null;
       for (let d = 2; d <= 150; d += 2) {
         const p = stagePose(L, rad(d));
         if (blocked(p)) break;
         const o = front(p);
         if (o < out) [fold, out] = [rad(d), o];
-        if (o < -0.03) break;
+        // (as far as it goes with a ramp to stand in front of it)
+        if (o < (upright ? -0.8 : -0.03)) break;
       }
+      ramp = upright;
       // (a lower raise lets the second stage down again: only where it folds much further in, or into the cube)
       if (!mine || (out < mine.out - 0.7 && raise > 0.4) || (out <= room && mine.out > room) || (mine.out > room && out < mine.out - 0.12)) mine = { ...pose(), fold, out, score: got.score };
     }
@@ -472,11 +534,120 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   }
   const { score: _, ...at } = best;
   Object.assign(L, at);
+  // ...or under the bearing or the head over it, without a second stage, which would have nowhere to go. A small robot's
+  // launcher is over its mouth whatever carries it, and there it is worth that only for three quarters of an inch
+  const worth = D.lip[m.edge] > 0 ? TUCK_WORTH : 0.75;
+  if (body && L.out > 1.6) {
+    const was = { ...at, feed: L.feed };
+    const wheels = wheelP;
+    wheelP = bands[2].P = [];
+    L.feed = null;
+    let tucked = null as (ReturnType<typeof ridesUp> & { tuck: StagePose }) | null;
+    const upright: Pt[] | null = ramp;
+    for (const [back, up] of TUCK_LINK) {
+      if (tucked && tucked.out <= 1.6) break;
+      Object.assign(L, linkBack(up, back));
+      if (linkMeets(DOWN)) continue;
+      const got = ridesUp();
+      Object.assign(L, { lift: got.lift, float: got.float, tilt: got.tilt });
+      const rise = stageAt(L, ax, L.az, stagePose(L, 0, 0, L.lift))[1] - L.az;
+      // (lifted, its links bring it forward: not so far that it is drawn well into what the robot stopped against)
+      if (got.score < 1.5 || rise < 1.25 || front(stagePose(L, 0, 0, L.lift)) > Math.max(L.tip - rail, front(DOWN)) + (launcher.kind === 'dumper' ? 0.35 : 0.92) || [0.5, 1].some((k) => linkMeets(stagePose(L, 0, 0, L.lift * k)))) continue;
+      ramp = null;
+      let [to, out]: [StagePose | null, number] = [null, tucked ? tucked.out : was.out - worth];
+      for (let link = 1; link < 2.75; link += 0.1) for (let tip = -1.2; tip < 0.25; tip += 0.1) {
+        const o = front({ link, tip });
+        if (o < out - 0.02 && [1, 0.875, 0.75, 0.625, 0.5, 0.375, 0.25, 0.125].every((k) => !linkMeets({ link: link * k, tip: tip * k }) && !blocked({ link: link * k, tip: tip * k }))) [to, out] = [{ link, tip }, o];
+      }
+      ramp = upright;
+      if (to) tucked = { ...got, tuck: to, fold: 1, out };
+    }
+    if (tucked) {
+      const { score: _s, ...t } = tucked;
+      Object.assign(L, t);
+    }
+    if (!L.tuck) {
+      Object.assign(L, was);
+      wheelP = bands[2].P = wheels;
+    }
+  }
+  /** THE RAMP'S WAY THERE: the smoothest run of arm and turn from its place in play to its place at the start that
+   *  keeps its sheet clear of the stage folding meanwhile, and of the robot */
+  const visorPath = (V: NonNullable<BbIntakeLay['visor']>): [number, number][] => {
+    const T = 16;
+    const N = 12;
+    const parts = Array.from({ length: T + 1 }, (_, i) => {
+      const p = stagePose(L, (L.fold * i) / T);
+      return [pts, wheelP].filter((q) => q.length).map((q) => { const P = q.map(([x, z]) => stageAt(L, x, z, p)); return { P, H: hull(P) }; });
+    });
+    const poses = new Map<number, { Q: Pt[]; H: Pt[]; bad: number }>();
+    /** 0 where the ramp is clear there, 1 where it meets the stage, more where it meets the robot */
+    const meets = (t: number, a: number, b: number): number => {
+      let at = poses.get(a * 16 + b);
+      if (!at) {
+        const arm = V.out + ((V.back - V.out) * a) / N;
+        const c = rampPts(V.x + V.r * Math.cos(arm), V.z + V.r * Math.sin(arm), L.lean + ((V.turn - L.lean) * b) / N);
+        const Q = dense(c, 0.5);
+        poses.set(a * 16 + b, (at = { Q, H: hull(c), bad: Q.some(([u, w]) => hits(u, u, -half, half, w, w) || (body && w < z1 && u < rail - 2.6) || w < low(u) + 0.2) ? 4 : 0 }));
+      }
+      const { Q, H } = at;
+      const [x0, z0] = [Math.min(...H.map((k) => k[0])) - 0.08, Math.min(...H.map((k) => k[1])) - 0.08];
+      return at.bad + (parts[t].some((q) => q.P.some((k) => k[0] > x0 && k[1] > z0 && within(H, k)) || Q.some((k) => within(q.H, k))) ? 1 : 0);
+    };
+    let row = new Map<number, { cost: number; way: number[] }>([[0, { cost: 0, way: [0] }]]);
+    for (let t = 1; t <= T; t++) {
+      const next = new Map<number, { cost: number; way: number[] }>();
+      for (const [k, { cost, way }] of row) for (let da = 0; da <= 3; da++) for (let db = 0; db <= 3; db++) {
+        const [a, b] = [(k >> 4) + da, (k & 15) + db];
+        if (a > N || b > N || (N - a > 3 * (T - t)) || (N - b > 3 * (T - t))) continue;
+        const key = a * 16 + b;
+        const least = cost + da * da + db * db;
+        if ((next.get(key)?.cost ?? 1e9) > least) next.set(key, { cost: least, way: [...way, key] });
+      }
+      for (const [k, q] of next) q.cost += 1000 * meets(t, k >> 4, k & 15);
+      row = next;
+    }
+    return row.get(N * 16 + N)!.way.map((k) => [(k >> 4) / N, (k & 15) / N]);
+  };
+  if (swing === 'ramp' && L.fold > 0) {
+    // THE RAMP FOR THE START: as far back as the folded stage, the body and what stands over the mouth let its sheet
+    // stand. Its arms go down outside the frame's own sides
+    const F = stagePose(L, L.fold);
+    const folded = dense(pts.concat(wheelP).map(([x, z]) => stageAt(L, x, z, F)), 9);
+    const skin = hull(folded);
+    const clear = (P: readonly Pt[]): boolean => {
+      const q = dense(hull(P), 0.4);
+      const h = hull(P);
+      return !q.some(([u, w]) => within(skin, [u, w]) || hits(u, u, -half, half, w, w) || (body && w < z1 && u < rail - 2.6) || w < low(u) + 0.2) && !folded.some((k) => within(h, k));
+    };
+    let best: { x: number; z: number; turn: number; out: number } | null = null;
+    for (let turn = L.lean; turn < 1.25; turn += 0.06) for (let z = 5; z < 6.3; z += 0.3) {
+      const P0 = rampPts(0, z, turn);
+      const nose = Math.max(...P0.map(([u]) => u));
+      for (let out = -0.05; out < (best?.out ?? L.tip - rail) - 0.02; out += 0.05) {
+        const x = rail + out - nose;
+        if (x > L.rx - 1 || !clear(P0.map(([u, w]): Pt => [u + x, w]))) continue;
+        best = { x, z, turn, out };
+        break;
+      }
+    }
+    if (best) {
+      const { x: bx, z: bz } = best;
+      const at = (q: number): number => (L.rx ** 2 - bx ** 2 + (L.rz - q) ** 2 - (bz - q) ** 2) / (2 * (L.rx - bx));
+      let z = VISOR_Z;
+      // (the hinge's own boss stays behind the chassis's edge)
+      while (z > 4.6 && at(z) > rail - 0.12) z -= 0.1;
+      const x = at(z);
+      L.visor = { x, z, r: Math.hypot(L.rx - x, L.rz - z), out: Math.atan2(L.rz - z, L.rx - x), back: Math.atan2(best.z - z, best.x - x), turn: best.turn, path: [] };
+      L.visor.path = visorPath(L.visor);
+      L.out = Math.max(L.out, best.out, x + 0.36 - rail);
+    } else Object.assign(L, { fold: 0, tuck: null, out: front(DOWN) });
+  }
   const clears = (): boolean => [1, 2, 3, 4, 5, 6, 7, 8].every((i) => !blocked(stagePose(L, 0, 0, (L.lift * i) / 8)));
   while (L.level < 1 && !clears()) L.level = Math.min(1, L.level + 0.25);
   const up = front(stagePose(L, ...stowAt(L, 1)));
   L.park = L.fold === 0 && up > room && L.out <= room;
-  if (!L.park) L.out = Math.max(L.out, up);
+  if (!L.park && !L.tuck && !L.visor) L.out = Math.max(L.out, up);
   return L;
 }
 

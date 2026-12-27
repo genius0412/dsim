@@ -30,7 +30,9 @@ import {
   STAGE2_R,
   stageFloat,
   hingeAt,
+  stageAt,
   stagePose,
+  rampAt,
   stowAt,
   LINK_HUB_R,
   Y_LINK,
@@ -1544,7 +1546,7 @@ export interface BbIntakeStage {
   node: THREE.Group;
   link: THREE.Group | null;
   lay: BbIntakeLay;
-  bar: { node: THREE.Group; pinion: THREE.Group; up: number; down: number } | null;
+  bar: { node: THREE.Group; pinion: THREE.Group; up: number; down: number; stow: number } | null;
 }
 
 /** put a mouth's carriage `fold` (rad) folded and `lift` up (`stagePose`): its links and with them the second stage's
@@ -1556,6 +1558,26 @@ export function poseStage(s: Pick<BbIntakeStage, 'node' | 'link' | 'lay'>, fold:
   s.node.rotation.y = -p.tip;
   if (s.link) s.link.rotation.y = -p.link;
   s.node.userData.pose = p;
+}
+
+/** where the NECTAR bar is folded: right down, or under a turret's bearing (`tuck`) as near to parked as keeps it
+ *  behind the front of the folded stage */
+function barStow(L: BbIntakeLay, B: ReturnType<typeof nectarBar>): number {
+  if (!L.tuck) return B.down;
+  for (let k = 0; k < 1; k += 0.05) {
+    const a = B.up + (B.down - B.up) * k;
+    if (stageAt(L, L.ax + B.len * Math.cos(a), L.az + B.len * Math.sin(a), stagePose(L, 1))[0] + BAR_R <= L.rail + L.out) return a;
+  }
+  return B.down;
+}
+
+/** put a FLOWER ramp where it is (`rampAt`): `fold` of the way to the start's pose, `deployed` (`bbRampPose`) otherwise */
+export function poseRamp(pivot: THREE.Object3D, fold: number, deployed = 0): void {
+  const at = rampAt(pivot.userData.lay as BbIntakeLay, fold, BB_RAMP_DEPLOYED_ROT * deployed);
+  pivot.position.set(at.x, 0, at.z);
+  pivot.rotation.y = at.turn;
+  const arm = pivot.userData.arm as THREE.Object3D | null;
+  if (arm) arm.rotation.y = -at.arm;
 }
 
 /** ONE side-roller wheel (`siderollers`), turned about its own upright axis. `sign` is which way, so
@@ -1638,7 +1660,9 @@ export const BB_RAMP_TAIL: readonly [number, number] = [0.5, 0.26];
 
 /** a bare shaft or a pulley */
 const BB_SHAFT = '#a7aeb7';
-/** ONE PIVOT PLATE: from the body's corner out to the link's stub, and to the FLOWER ramp's */
+/** what a FLOWER ramp hangs on: the hinge of the arm that carries its pivot (`BbIntakeLay.visor`), or that pivot */
+export const rampHinge = (L: BbIntakeLay): [number, number] | null => (L.swing !== 'ramp' ? null : L.visor ? [L.visor.x, L.visor.z] : [L.rx, L.rz]);
+/** ONE PIVOT PLATE: from the body's corner out to the link's stub, and to the hinge the FLOWER ramp swings on */
 export function bbLugOutline(L: BbIntakeLay, n: number): [number, number][] {
   const back = L.rail + (L.bare ? 0.02 : -3.6);
   const p: [number, number][] = [[back, L.end ? 4.75 : 5], [L.bare ? back : L.rail - 2.3, L.end ? 4.75 : 5], [back, L.lz]];
@@ -1646,7 +1670,8 @@ export function bbLugOutline(L: BbIntakeLay, n: number): [number, number][] {
     for (let i = 0; i < n; i++) p.push([x + r * Math.cos((2 * Math.PI * i) / n), z + r * Math.sin((2 * Math.PI * i) / n)]);
   };
   disc(L.lx, L.lz, 0.48);
-  if (L.swing === 'ramp') disc(L.rx, L.rz, 0.34);
+  const h = rampHinge(L);
+  if (h) disc(...h, 0.36);
   return hull(p);
 }
 
@@ -1749,7 +1774,7 @@ export function buildIntake(
     // ── WHAT IS BOLTED TO THE ROBOT: the two pivot plates, and the guides at the mouth's corners
     add('fixed', () => ([1, -1] as const).flatMap((q) => [
       paint(extrudeY(bbLugOutline(L, detail === 'low' ? 6 : 14), wide(Y_LUG) - 0.04, q * (L.half - mid(Y_LUG) - 0.02), edgeFor(detail, 0.02)), ALU),
-      ...(L.swing === 'ramp' ? [paint(roundBar(0.16, 0.42, detail === 'low' ? 5 : 10, L.rx, q * (L.half - Y_LUG[0] + 0.1), L.rz), ALU_DK)] : []),
+      ...(rampHinge(L) ? [paint(roundBar(0.16, 0.42, detail === 'low' ? 5 : 10, rampHinge(L)![0], q * (L.half - Y_LUG[0] + 0.1), rampHinge(L)![1]), ALU_DK)] : []),
     ]), mixMat(), 'nylon');
     // THE PRINTED PARTS are meshes of their own in one material (`bbPrinted`): the guides, the guard sheet
     // and the wheels' hubs
@@ -1791,7 +1816,9 @@ export function buildIntake(
       if (L.bar) p.push(paint(chamferBoxAt(0.12, inner + 2 * wide(Y_ARM), L.bar.z1 - L.bar.z0, L.bar.x - 0.06, 0, (L.bar.z0 + L.bar.z1) / 2, edgeFor(detail, 0.02)), ALU));
       // the shafts, their ends just proud of the arms
       const shafts: [number, number][] = [[L.ax, L.az], ...(L.mid ? [[L.mid.x, L.mid.z] as [number, number]] : []), ...(L.bare ? [] : [[L.px, L.pz] as [number, number]])];
-      for (const [x, z] of shafts) p.push(paint(roundBar(0.16, 2 * (L.half - Y_ARM[0]) + 0.1, bn, x, 0, z), BB_SHAFT));
+      // (a tucked carriage swings up past both sides of a turret's panel, so its hinge is a stub at each side)
+      for (const [x, z] of L.tuck ? shafts.slice(0, -1) : shafts) p.push(paint(roundBar(0.16, 2 * (L.half - Y_ARM[0]) + 0.1, bn, x, 0, z), BB_SHAFT));
+      if (L.tuck) for (const q of [1, -1]) p.push(paint(roundBar(0.16, TUCK_STUB, bn, L.px, q * (L.half - Y_ARM[0] + 0.05 - TUCK_STUB / 2), L.pz), BB_SHAFT));
       if (L.rod) p.push(paint(roundBar(0.12, inner, bn, L.rod[0], 0, L.rod[1]), BB_SHAFT));
       // a belt from stage to stage to the roller
       const line: [number, number, number][] = [...shafts.slice(1).reverse().map(([x, z]): [number, number, number] => [x, z, 0.38]), [L.ax, L.az, 0.38]];
@@ -1865,8 +1892,18 @@ export function buildIntake(
     // to `BB_RAMP_OUT`, `BB_RAMP_FLOOR_Z` to `BB_RAMP_DECK_Z`, `±bbRampSheetHalf`).
     if (L.swing === 'ramp') {
       const pivot = node('ramp', L.rx, L.rz);
-      pivot.rotation.y = pivot.userData.lean = L.lean;
+      pivot.userData.lean = L.lean;
+      pivot.userData.lay = L;
+      pivot.userData.arm = null;
+      pivot.userData.mouth = stages.length;
       rampPivots.push(pivot);
+      // the arm its pivot is on, out in front of the frame in play and swung back over it for the start
+      if (L.visor) {
+        const V = L.visor;
+        const arm = (pivot.userData.arm = node('ramparm', V.x, V.z));
+        add('ramparms', () => ([1, -1] as const).map((q) => extrudeY(beltLoop(0, 0, 0.36, V.r, 0, 0.32, detail === 'low' ? 3 : 8), wide(Y_RAMP_ARM), q * (L.half - mid(Y_RAMP_ARM)), edgeFor(detail, 0.015))), alu, 'alu', arm).name = `robot:ramp:carrier:${m.edge}`;
+      }
+      poseRamp(pivot, 0);
       const T = BB_RAMP_TAIL;
       const loc = (q: readonly (readonly [number, number])[]): [number, number][] => q.map(([u, z]) => bbRampLocal(u, z));
       const sheet = add('sheet', () => [
@@ -1888,7 +1925,7 @@ export function buildIntake(
         ...[1, -1].map((q) => extrudeY(bbBarArm(B.len), wide(Y_BAR_ARM), q * (L.half - mid(Y_BAR_ARM)))),
       ], alu, 'alu', pivot).name = `robot:nectarbar:bar:${m.edge}`;
       // R_y(θ) carries local +x to (cos θ, 0, −sin θ)
-      bar = { node: pivot, pinion: node('barpinion', ...barServo(L), stage), up: -B.up, down: -B.down };
+      bar = { node: pivot, pinion: node('barpinion', ...barServo(L), stage), up: -B.up, down: -B.down, stow: -barStow(L, B) };
       pivot.rotation.y = bar.up;
     }
     stages.push({ node: stage, link, lay: L, bar });
@@ -1928,6 +1965,10 @@ const INTAKE_RUBBER = '#3c4148';
 /** the ramp's swing arm: its thickness, and its centre off the mouth's edge */
 export const BB_SWING_ARM_T = 0.12;
 export const BB_SWING_ARM_Y = 0.09;
+/** the arm that carries its pivot, between it and the body's side */
+export const Y_RAMP_ARM = [0.165, 0.27] as const;
+/** the hinge shaft's stub on a tucked carriage's arm */
+export const TUCK_STUB = 0.95;
 /** the ramp sheet's half-width: the sim's blade's own (`sim3d/bodies.ts` `rampRailY`) */
 export function bbRampSheetHalf(half: number): number {
   return half - BB_INTAKE_ARM_INSET - INTAKE_RAIL_T - 0.15;
@@ -2643,8 +2684,9 @@ export function buildBiobuzzRobots(): BbRobots {
       const rampPivots = entry.group.userData.rampPivots as THREE.Group[] | undefined;
       if (rampPivots && rampPivots.length > 0) {
         // the sim's own pose, held at NECTAR bar height included (`bbRampPose`)
-        const angle = BB_RAMP_DEPLOYED_ROT * bbRampPose(r, world.time);
-        for (const pivot of rampPivots) pivot.rotation.y = Math.max(angle, (pivot.userData.lean as number | undefined) ?? 0);
+        const deployed = bbRampPose(r, world.time);
+        // (up over the frame with its mouth's stage for the start, and out ahead of that)
+        for (const pivot of rampPivots) poseRamp(pivot, bbStagePose(r, pivot.userData.mouth as number, world.time).fold, deployed);
       }
       // THE INTAKE, WHERE THE SIM HAS IT (`bbStagePose`): folded up for the start, waiting there while something is
       // under it, down, or lifted whole while the hopper is full. Nothing is eased here, so what is drawn is what
@@ -2664,7 +2706,9 @@ export function buildBiobuzzRobots(): BbRobots {
           const [fold, lift] = stowAt(s.lay, up);
           poseStage(s, fold, Math.max(lift, entry!.float[i]), s.lay.lift * risen);
           if (s.bar) {
-            s.bar.node.rotation.y = s.bar.up + (s.bar.down - s.bar.up) * Math.max(down, up);
+            const { up: a, down: b, stow } = s.bar;
+            const now = a + (b - a) * down;
+            s.bar.node.rotation.y = now + (stow - now) * up;
             s.bar.pinion.rotation.y = (-s.bar.node.rotation.y * BAR_GEAR) / BAR_PINION;
           }
         });

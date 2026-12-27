@@ -11,11 +11,11 @@
  *  (6) a counter-roller hood is short: it covers no more than 75 degrees of the wheel, however wide its travel is set.
  */
 import * as THREE from 'three';
-import { SANDBOX_FLAT_HOOD } from '../../src/sim/sandbox';
+import { SANDBOX_FLAT_HOOD, SANDBOX_TOPSPIN_HOOD } from '../../src/sim/sandbox';
 import type { RobotSpec, SandboxHood, SandboxShot } from '../../src/types';
 import { coerceBiobuzzSpec } from '../../src/games/biobuzz/robotConfig';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
-import { bbHead, bbUpperDeckZ } from '../../src/games/biobuzz/config';
+import { BB_SIDE_PLATE_BOTTOM_Z, BB_TOP_ENTRY, BB_TOP_RISE, bbTopTurn, bbTopWheelAt, BB_TURRET_PLATE_TOP_Z, bbHead, type BbHeadDims, bbUpperDeckZ } from '../../src/games/biobuzz/config';
 import { bbShooterMotors, buildRobotGroup, disposeRobotGroup, poseHood } from '../../src/games/biobuzz/scene/renderRobots';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
@@ -116,6 +116,29 @@ export function near(px: number, py: number, pz: number, T: THREE.Triangle): num
 }
 const NEAR = new THREE.Vector3();
 
+/** THE WAY AN ELEMENT GOES THROUGH A HEAD, axle frame `[x, z]`: up the turret's axis, round the wheel and off along the
+ *  shot at `th`, every `step` or so; the wheel has it from `bend` to `held`. A topspin head's wheel is over the element, which bends forward
+ *  over a corner to it (`bbTopWheelAt`). */
+export function elementWay(H: BbHeadDims, topspin: boolean, th: number, step: number, from = -Infinity): { way: [number, number][]; bend: number; held: number; z0: number } {
+  const way: [number, number][] = [];
+  const arc = (x: number, z: number, r: number, a: number, b: number): void => {
+    const n = Math.max(1, Math.round((Math.abs(b - a) * r) / step));
+    for (let i = 0; i <= n; i++) way.push([x + r * Math.cos(a + ((b - a) * i) / n), z + r * Math.sin(a + ((b - a) * i) / n)]);
+  };
+  const at = bbTopWheelAt(H);
+  const z0 = topspin ? BB_TURRET_PLATE_TOP_Z - at.z : BB_SIDE_PLATE_BOTTOM_Z;
+  const x = topspin ? -at.x : -H.pathR;
+  for (let z = Math.max(z0, from); z < (topspin ? z0 + BB_TOP_RISE : 0); z += step) way.push([x, z]);
+  if (topspin) arc(x + bbTopTurn(H), z0 + BB_TOP_RISE, bbTopTurn(H), Math.PI, Math.PI / 2 + BB_TOP_ENTRY);
+  const bend = way.length;
+  if (topspin) arc(0, 0, H.pathR, BB_TOP_ENTRY - Math.PI / 2, th - Math.PI / 2);
+  else arc(0, 0, H.pathR, Math.PI, Math.PI / 2 + th);
+  const held = way.length;
+  const [ex, ez] = way[held - 1];
+  for (let s = step; s < 5; s += step) way.push([ex + s * Math.cos(th), ez + s * Math.sin(th)]);
+  return { way, bend, held, z0 };
+}
+
 export function shooterKitChecks(check: Check): void {
   const hadDoc = 'document' in globalThis;
   const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
@@ -136,8 +159,9 @@ export function shooterKitChecks(check: Check): void {
     let points = 0;
     for (const shot of ['backspin', 'topspin', 'flat'] as SandboxShot[])
       for (const detail of ['low', 'high'] as const) for (const [kind, hood] of [['twinturret'], ['fixed'], ...(shot === 'flat' ? [['turret', { min: 30, max: 80 }]] : [])] as [string, SandboxHood?][]) {
-        // (a counter-roller head is drawn for its own travel, and no further)
-        const [lo, hi] = shot === 'flat' && !hood ? [SANDBOX_FLAT_HOOD.min, SANDBOX_FLAT_HOOD.max] : [30, 80];
+        // (a counter-roller or a topspin head is drawn for its own travel, and no further)
+        const own = shot === 'topspin' ? SANDBOX_TOPSPIN_HOOD : shot === 'flat' && !hood ? SANDBOX_FLAT_HOOD : { min: 30, max: 80 };
+        const [lo, hi] = [own.min, own.max];
         const g = buildRobotGroup(mk({ sandbox: { shot, ...(hood ? { hood } : {}) }, ...mech(kind, kind === 'fixed' ? 'back' : 'left') }), 1, 'red', detail);
         rootsOf(g).forEach((root, which) => {
           const label = `${shot} ${detail} ${kind === 'fixed' ? 'fixed' : which ? 'NECTAR' : 'POLLEN'}`;
@@ -161,10 +185,7 @@ export function shooterKitChecks(check: Check): void {
             // (2) the element: up the rotation axis, round the wheel, and away
             const R = H.elemR;
             const th = deg * DEG;
-            const way: [number, number][] = [];
-            for (let z = -2.6; z < 0; z += 0.25) way.push([-H.pathR, z]);
-            for (let a = 180; a > 90 + deg; a -= 5) way.push([H.pathR * Math.cos(a * DEG), H.pathR * Math.sin(a * DEG)]);
-            for (let s = 0; s < 5; s += 0.25) way.push([-H.pathR * Math.sin(th) + s * Math.cos(th), H.pathR * Math.cos(th) + s * Math.sin(th)]);
+            const { way } = elementWay(H, shot === 'topspin', th, 0.25);
             const T = new THREE.Triangle();
             for (const S of [up, still])
               for (let i = 0; i < S.n; i++) {
@@ -188,7 +209,7 @@ export function shooterKitChecks(check: Check): void {
         });
         disposeRobotGroup(g);
       }
-    check(`robot/shooter: nothing on the hood cuts anything that stands still, over the hood's travel (3 styles, both heads and fixed, Low and High, ${poses} poses)`, moving.length === 0 && poses === 190, `${poses}; ${[...new Set(moving)].slice(0, 8).join('; ')}`);
+    check(`robot/shooter: nothing on the hood cuts anything that stands still, over the hood's travel (3 styles, both heads and fixed, Low and High, ${poses} poses)`, moving.length === 0 && poses === 166, `${poses}; ${[...new Set(moving)].slice(0, 8).join('; ')}`);
     check(`robot/shooter: a POLLEN and a NECTAR travel their whole path at every hood angle through nothing but the wheels (${points} distances)`, path.length === 0 && points > 1e6, [...new Set(path)].slice(0, 8).join('; '));
 
     // (3) to (5), over every style, launcher, intake, tier and body height

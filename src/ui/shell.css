@@ -6587,8 +6587,7 @@ button.bb-cell:where(:not(:disabled)):active {
 /* TAKEN and FRAME read the same way, because they are the same fact: something else owns this
    piece of chassis. A dashed edge and muted ink, NOT an opacity fade: a faded cell dims the
    mechanism glyph it carries, and a fade reads as "not working" rather than "someone else's".
-   The reason is a `.ds-hint` line under the map (a disabled button cannot take focus, so its
-   `title` alone reaches neither a keyboard nor a phone). `.chassis-sw` locks the same way. */
+   Nothing is written under the map: a greyed cell speaks for itself. `.chassis-sw` locks the same way. */
 .bb-cell:disabled,
 .bb-cell.dead {
   cursor: default;
@@ -8134,7 +8133,7 @@ body:has(.ds-queuebar:not(.over)) .fr-toasts:not(.in-match) {
   white-space: nowrap;
 }
 /* THE TUTORIAL'S CARD IS IN THAT ROW, so the chip goes under it: over it, a tap meant for the card opened
-   the queue and ended the lesson. Each top is the card's own (tutorial.css, phone.css) + its height + 8:
+   the queue and ended the lesson. Each top is the card's own (tutorial.css, phone-match.css) + its height + 8:
    the card is 150px, and the touch bar 100 (112 held upright, where the hint takes a third line). */
 body:has(.ds-tut) .ds-queuechip {
   top: calc(var(--ds-s-7) + var(--ds-s-5) + 150px + var(--ds-s-2));

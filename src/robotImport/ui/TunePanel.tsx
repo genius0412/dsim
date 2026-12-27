@@ -30,7 +30,7 @@ export function TunePanel({
       <h3 className="ds-subh" id={id} tabIndex={-1}>
         {title}
       </h3>
-      <p className="ds-hint">{hint}</p>
+      {hint && <p className="ds-hint">{hint}</p>}
       <div className="ds-import-tune">
         {fields.map((f) => {
           const v = tune?.[f.key];

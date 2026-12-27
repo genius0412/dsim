@@ -1,6 +1,37 @@
-# HANDOFF: 2026-12-27f (the 2026-12-27 work is ten stacked pull requests on the fork)
+# HANDOFF: 2026-12-27g (upstream's `alpha` merged into the stack: PR #12 on the fork)
 
-**READ FIRST. NOTHING IS MERGED. Everything from 2026-12-27 is on the fork (`aevalmere/dsim`) as ten stacked pull requests, #2 to #11, against the fork's `alpha`. No PR to the main repo. CLIENT ONLY: `src/sim` and `server` have no changes.** Rules in `docs/area/ui.md`: "The TUTORIAL" and "PHONES AND TABLETS".
+**READ FIRST. Upstream's `alpha` (`af6f0faf`, `SIM_PATCH` 22, 25 commits) is merged into the top of the stack: branch `stack/11-merge-upstream-alpha`, PR #12 on the fork (`aevalmere/dsim`), base `stack/10-handoff`. STILL NOTHING IS MERGED and there is still NO PR to the main repo: that one is the owner's to ask for. The branch holds upstream's head as a parent, so it goes into upstream's `alpha` with no conflict while `alpha` is still at `af6f0faf`. CLIENT ONLY on this side: `src/sim` and `server` are upstream's, byte for byte.**
+
+- **Two commits on the branch.** (1) "Take out the two event-line proposals": #8 and #9's content removed before the merge, #10's notes row kept. (2) The merge.
+- **WHERE THE TWO SIDES MET, UPSTREAM'S WAS TAKEN** (the owner: "take shi from alpha"):
+  - **Event lines.** Upstream rebuilt them ("One foul line on screen at a time, and repeats count up": `src/ui/EventLog.tsx`, a toast feed in `game.ts`). #8 (reading time, in turn) and #9 (a phone match's lines at the foot) were written against the old lines and are GONE from this branch: `src/ui/eventLine.ts`, `--log-read`, `logSpan`, `logFloor`, their rules and their checks. **PRs #8 and #9 are still open and are superseded; closing them is the owner's call.**
+  - **Phones: Home and Play are one lobby** (`PhoneLobby.tsx`). The phone Play page is gone, and with it this stack's tutorial offer on it (`.ph-tut-offer`) and its narrow top row. Upstream's lobby has its own offer: "New here?", Tutorial, and a ✕ that sets the flag.
+  - **The turn screen** is upstream's ("Not turning?"). "Back to Home" over a solo run (`turnHasHome`, `SOLO_GAME_SUB`) is gone: upstream made every Back go Home.
+  - **The touch pad**: upstream's hidden, sized and faded buttons, the ☰ menu that presses a hidden one, and the pad not drawn while its editor is open (`touchPad` now has `!editingLayout`).
+  - **`phone.css` is upstream's base sheet.** Upstream moved a phone match's rules to `phone-match.css`; this stack's lesson and notes rules went in there with them, in three places (the card's base rule, the block after the two-line limit, the tablet block).
+- **KEPT, on top of upstream:** all of #2 to #7, and #10 (DECODE's notes in one row under 740). The lesson's card, foot caption, line column, sponsor place and finished card on a phone; the pad's `.tight` labels, PARK's filled state, the ghosted utilities and the park step's hidden Flip; the desktop offer's wording.
+- **WRITTEN FOR THE MERGE, neither side's:**
+  - `InputManager.touchNow` starts from the MUTED pad (`touch()`), then adds the menu's pulses. A press from the ☰ menu is live under a mask and what the thumbs still hold stays dead. One new lane check (`mask: a press from the menu is live under a mask`).
+  - `touchButtonsOf(hud, spec, layout)` takes the layout and is what `MobileControls` draws from, so the lesson's foot caption is placed between the buttons that are really on screen (less the hidden ones).
+  - RESET keeps upstream's `menu` name and in a running lesson says "Reset step" there too.
+  - The two `.ph-match .ds-tut` rules are one rule.
+  - The lane reads `phone.css` and `phone-match.css` as one sheet (`phoneCss` in `scripts/smoke-biobuzz/tutorial.ts`).
+  - `uiaudit`: the `raw-colour` baseline 10 to 9, as counted on the merged tree.
+- **Checks taken out with their subject** (TUTORIAL lane): the phone Play page's offer (2), Play's narrow top row (7), the turn screen's way Home (2). The lane: 1454 at #11, 1422 after the take-out commit, 1412 on the merge.
+- **WHAT WAS RUN, on the merged tree:** `tsc` and `server:check`: clean. TUTORIAL lane: 1412, all pass. Full `npm test`, twice, the second on the final source: shared 6496 checks, BIOBUZZ 7272, all pass. `uiaudit`, `docaudit`, `contrast` (603): pass. `test:mm` (268) and `test:comp` (1403): pass. A plain build and an `ELECTRON=1` build: pass. Every stylesheet's braces balance. `bundleaudit` exits 1 for three chunks that SHRANK: `autos` (Zenith is not installed here; do NOT lower it) and `kit` and `shotheads` (upstream's shooter redraw; upstream's baselines, left alone). `main` is 1150.6 KB against a 1145.0 baseline, inside its limit.
+- **SEEN IN THE REAL APP** (offscreen Electron, one at a time, the `ELECTRON=1` build):
+  - DECODE's notes row in a match at 568, 667 and 844 wide: the same numbers as before the merge (568: the row 254 to 459, the pace whole, no fouls chip; 667: `2 MIN · 1 MAJ` in 110; 844: the column, all chips).
+  - A lesson start to finish from upstream's lobby button: DECODE at 568 (blue) and 667 (red), BIOBUZZ at 568 (blue, 3D), 844 (red, 3D) and 844 (2D), both on a 1280 desktop. The card is across the top between the sponsor's column and the hopper card (142 to 459 at 568 on DECODE), ⋯ in reach; DECODE's score step is the 46px caption 2px off the foot; an event line is in the lesson's column at 172 down; Flip is hidden on the park step and back after; the finished card fits.
+- **NOT CHECKED:** a real person, a real phone, a real pad, Safari. Upstream's other new phone pages (settings, records, the builder, rooms) were not walked: only the lobby, a lesson and a match. `dbtest` and `shiftaudit` were not run (no database or hover change on this side).
+- **⚠️ A LESSON WITH A HIDDEN TOUCH BUTTON IS NOT HANDLED.** Upstream lets a player hide any button. With SHOOT hidden, the lesson still says to hold SHOOT, and the ☰ menu's press is a short pulse (`pressFromMenu`, 120ms unless the button says otherwise). Nobody is known to have hit it; a fix would be to show every button a lesson's step names while that step runs.
+- **Next steps, in order:** (1) the owner says whether to open the PR on the main repo, from `aevalmere:stack/11-merge-upstream-alpha` to `genius0412/dsim` `alpha`; (2) #8 and #9 closed, or rebuilt on upstream's lines if the owner still wants them; (3) #10 decided from pictures at 568, 667 and 844; (4) the guide page (`site/pages/guides/decode.html` line 42) if #10 stays.
+- **Gotchas from this merge:** a CSS block moved between sheets or cut by lines can leave a brace in the wrong rule, and neither the lane nor `uiaudit` sees it (both parse by regex): count the braces and look at the real app. `git config` has no identity on this Mac (section below): the commits here were made with the fork account's no-reply address in the environment.
+
+---
+
+# Earlier: 2026-12-27f (the 2026-12-27 work is ten stacked pull requests on the fork). Its "NOT ON `SIM_PATCH` 22" line is answered by the section above
+
+**NOTHING IS MERGED. Everything from 2026-12-27 is on the fork (`aevalmere/dsim`) as ten stacked pull requests, #2 to #11, against the fork's `alpha`. No PR to the main repo. CLIENT ONLY: `src/sim` and `server` have no changes.** Rules in `docs/area/ui.md`: "The TUTORIAL" and "PHONES AND TABLETS".
 
 - **The stack.** Each PR's base is the branch under it, so each shows only its own diff. Merge from the bottom up with a MERGE COMMIT: a squash rewrites the commit the next branch stands on, and the next PR then shows the lower one's diff again.
 
@@ -121,6 +152,47 @@
 - **NOT done:** `npm run test:changed`, a final `npm run build`, and the lane after the last edit (pollen back to a straight row). Red alliance walk failed on a spread-pollen layout that has since been reverted; red was never seen passing. 2D on the new route. The three playtests were not started. ui.md not updated.
 - **Open:** the pollen row is swept in ~0.5 s by one push; spreading it traps a strafing robot (pushes pollen to the wall). Phone Play has no tutorial offer (only first-time setup and Configure). A real phone in portrait only ever sees the turn screen. The recap lists nectar for builds that never get the flower step. DECODE poses still face along the wall.
 - **Tools:** `scratch/tut/` (gitignored): `walk.cjs` scripted walk, `session.cjs` + `start.sh` an HTTP-driven session (keys, touch, turn) for playtests. Attach the debugger only after a first page load or it hangs; do not disable the GPU or the 3D view falls back to 2D.
+
+# (upstream) HANDOFF: 2026-12-27 (BIOBUZZ shooters redrawn; double turrets fit; folded starts; `SIM_PATCH` 22)
+
+**State: `SIM_PATCH` 22 is a SERVER change (server first, then the site).** Rules in `docs/area/biobuzz.md` (THE SHOOTER HEADS, and search `SIM_PATCH` 22).
+
+- **Shooters** (owner: "The design choices fundamentally dont make sense"). Backspin and no spin have low one-piece plates with few large pockets, so the hood stands clear. Topspin's wheel stands still, high in two plates; only the last of its guide moves, and its shots leave from that wheel (`bbTopMuzzle`, 50 to 80 degrees).
+- **One turret or fixed shooter for POLLEN and NECTAR** is the NECTAR-size head (`bbHeadSize`), its hood lined with foam (`linerParts`), and weighs 3 lb more (`BB_MASS_TWO_SIZE`).
+- **Double turrets have a lip** over an intake, like a single. Front and back over one intake from 15.5 in long, side by side from 16 in wide, over two intakes from 13.5 in long.
+- **Before the match the intake and the FLOWER ramp stand folded over the chassis** (0.25 to 1.25 in past it on most builds; it was 3 to 5 with a ramp). A ramp button held at the start counts once the intake is down, 0.35 s in. A tap before that is lost.
+- **The text under the builder's maps is gone**, and so is the rest of the filler in the robot screens.
+- **Not done:** in 2D the intake is always down, so a 2D start has the full footprint. ITKAN's Launchpad videos could not be played from the cloud session; the foam-lined hood is our own design from stills.
+- **Perf:** the step3d p95 check (1.5 ms) reads 1.55 to 1.6 on the cloud machine with and without this work.
+
+# (upstream) HANDOFF: 2026-12-27 (DSIM physics in Zenith: plan only, ON HOLD)
+
+**State: nothing built, nothing merged. The owner is still changing DSIM and said to plan only; start on their word.** The licence stays PolyForm Noncommercial. CLA Assistant is being connected by the owner (`CLA.md`, `.github/cla-metadata.json`); once it is, point `CONTRIBUTING.md` at https://cla-assistant.io/genius0412/dsim.
+
+- **The rule (owner):** DSIM physics shows in Zenith only when DSIM opened it. Normal Zenith has none of it. So Zenith branch `dohun/dsim-physics` must NOT merge as it is: it bundles the package and offers it to everyone except DSIM's window.
+- **The plan:** DSIM runs the physics and Zenith shows the result. DSIM starts `packages/biobuzz-physics/src/worker.ts` in its own worker and passes the package's worker messages (`messages.ts`) over `zenith-host/1`, as a new optional message pair offered by a `capabilities` flag. `HOST_BUILD` goes to 3; Zenith's `minBuild` stays 2, so either side can deploy first and falls back to today's Simulate in DSIM.
+- **DSIM side:** accept only `runAuto` and cancel, size-check the text, and always drive the player's live build (`liveSettings`), never a robot Zenith names.
+- **Zenith side:** keep the field layers, timeline, report and live re-run; drop the vendored package, its licence files, the robot picker and the desktop changes; turn `dsimOffered` round to need DSIM's window with the flag.
+- **Checks:** a host-mode browser test with a stand-in DSIM, `scripts/zenith-e2e.mjs` with both real apps, and a test that a normal Zenith build has no DSIM physics files or controls.
+
+# (upstream) HANDOFF: 2026-12-26 (phones: the whole app is sideways)
+
+**State: on `feat/phone-sideways`, PR into alpha. CLIENT ONLY, no server deploy.** The owner approved the mockups ("Build everything until done"). Rules in `docs/area/ui.md`, "PHONES AND TABLETS". It replaces the upright menus of the section below.
+
+- **Sideways everywhere,** phones and tablets. Exceptions: a phone's Wrapped is held upright (owner), and pages opened from a browser or an email work both ways.
+- **One lobby** (`PhoneLobby.tsx`) is Home and Play together; `/modes` is where a mode is picked. Play starts the last mode used. The bottom bar is gone.
+- **Solo during a ranked search** works on phones: the panel's "Play solo while you wait" goes to the lobby, the search keeps running, and a found match takes over.
+- **Touch buttons can be hidden,** sized and made see-through (`MobileLayoutEditor.tsx`). A hidden one stays in the match menu. New phones start on Simple, everybody else keeps what they have.
+- **Fouls take one line** in the event log on every device, and repeats count up (`src/toastFeed.ts`).
+- **The alpha access banner** is on Home only.
+- **Every page has a sideways layout:** settings, builder, records, profile, sign-in (one field at a time), setup (four steps), rooms, friends, replays. `PhonePage.tsx` is the frame.
+- **From the owner's own iPhone:** a drawn controller and real camera pictures in first-time setup, Back on every phone page is Home (Modes, other players and replays too), setup asks field-centric or robot-centric, every tab and strip on a phone has the side tabs' look (`phone.css`), About is two cards, and Graphics' tiles line up. The strip at the top right of Profile is taken to be Safari painting a card's shadow in the next column (`.ph-cols`); it does not reproduce in Chromium, so look at it on the phone.
+- **Only Safari on iPhone and iPad** (owner): any other browser gets "Open DSIM in Safari", and Safari's steps name ••• and View More. A tester had played inside the Google app's browser: the closed alpha showed its sign-in before the save screen, and the sign-in's exception lasted the whole visit. Both fixed. **Not checked on a real iPhone:** the Open in Safari link in the Google app and Chrome (Apple does not document it; Copy link is the way round) and the wording of Safari's own menus.
+- **Checked** in an emulated iPhone at 932x430, 844x390, 667x375 and 568x320, with a stand-in game server for the queue and a stand-in API for signed-in pages. Desktop, tablet and a small desktop window looked at too.
+- **Not checked:** a real phone or tablet, the iOS keyboard, autofill and Google sign-in, a real online match, 3D on a real phone.
+- **The blurred top of the screen** (a player's iPhone screenshot) is most likely iOS's own blur under the clock in saved apps, which Apple says 27.3 tones down. Sideways has no clock. `.ph-topfill` covers it on the turn screen, unconfirmed.
+- **Known:** on the smallest phones (568x320) the extra buttons lie over the field's edge, and a notice can cover part of the robot in the lobby.
+- **Next:** the owner tries it on a real iPhone; PR 135 (mobile UI guidelines) proposes the same direction and should be read against this.
 
 # (older) HANDOFF: 2026-12-26 (the tutorial, rebuilt: self-paced, marked on the field, a phone bar)
 

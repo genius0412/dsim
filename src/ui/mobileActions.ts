@@ -46,9 +46,9 @@
  * moment it differs from `DEFAULT_MOBILE_LAYOUT`, i.e. the moment the player has actually
  * dragged that control, so every customised layout keeps working exactly as it did.
  *
- * Only the controls that had a `MobileLayout` key before can be dragged. Giving every derived
- * action one would mean a new field in `src/types.ts` per action and a settings migration per
- * season, which is the coupling this file removes.
+ * A control with a `MobileLayout` key keeps its place there. Every other button's place goes in
+ * `MobileLayout.tweaks` under its action, so a season's new button can be dragged with no new field
+ * and no migration.
  */
 
 import type { HudSnapshot } from '../game';
@@ -56,9 +56,10 @@ import type { GameId } from '../games/types';
 import { GAME_IDS } from '../games/types';
 import type { KeyAction } from '../input/bindings';
 import { KEY_ACTIONS, actionUsedBy } from '../input/bindings';
-import type { Alliance, ArtifactColor, MobileLayout, MobilePos, RobotSpec } from '../types';
+import type { InputManager } from '../input/input';
+import type { Alliance, ArtifactColor, MobileLayout, MobilePos, MobileTweak, RobotSpec } from '../types';
 import { HOPPER_CAPACITY } from '../config';
-import { DEFAULT_MOBILE_LAYOUT } from '../settings';
+import { DEFAULT_MOBILE_LAYOUT, TOUCH_KEEP } from '../settings';
 import { BB_TOUCH } from '../games/biobuzz/mobile';
 import type { BiobuzzHud } from '../games/biobuzz/hudRobot';
 import { CHAIN_TOUCH } from '../games/chain/mobile';
@@ -125,7 +126,7 @@ export interface TouchLive {
 }
 
 /** a control whose position the player can drag */
-export type TouchSlot = Exclude<keyof MobileLayout, 'scale' | 'rightDrive'>;
+export type TouchSlot = Exclude<keyof MobileLayout, 'scale' | 'rightDrive' | 'hidden' | 'passWithPartner' | 'tweaks'>;
 
 export interface TouchButton {
   /** the `ACTION_GAMES` row this button reaches. It is the identity: `touchCoverageGaps`
@@ -145,9 +146,13 @@ export interface TouchButton {
   primary?: boolean;
   /** which thumb owns it: the column it is packed into when it has no stored position */
   side: 'left' | 'right';
-  /** the `MobileLayout` key that positions it, for the controls that shipped with one. A
-   *  button without one is packed automatically and cannot be dragged. */
+  /** the `MobileLayout` key that positions it, for the controls that shipped with one. The rest
+   *  keep a dragged place in `MobileLayout.tweaks`. */
   slot?: TouchSlot;
+  /** the Simple preset hides it: always, or `alone`, only with no partner on the field */
+  simple?: 'hide' | 'alone';
+  /** a HOLD that works for as long as it is down: how long one tap in the match menu holds it */
+  menuMs?: number;
   /** could a press EVER change something for this build with these assists? Absent means
    *  always. Fixed for the match, so a button never appears or vanishes mid-match. */
   present?(ctx: TouchCtx): boolean;
@@ -225,6 +230,7 @@ export const SHARED_TOUCH_BUTTONS: readonly TouchButton[] = [
     glyph: '↻',
     cls: 'flip',
     side: 'left',
+    simple: 'hide',
     present: (c) => !c.fieldCentric,
   },
   {
@@ -242,10 +248,11 @@ export const SHARED_TOUCH_BUTTONS: readonly TouchButton[] = [
     action: 'park',
     tap: 'park',
     label: 'PARK',
-    aria: 'Toggle park mode',
+    aria: 'Park mode',
     glyph: '■',
     cls: 'park',
     side: 'left',
+    simple: 'hide',
     // turning park ON waits for the robot to be able to move; turning it OFF always works
     ready: (l) => l.parked || l.enabled,
   },
@@ -309,22 +316,95 @@ export function touchButtonsFor(game: GameId): TouchButton[] {
   ];
 }
 
-/** the buttons actually drawn for this build and these assists. `present` is the only filter:
- *  a button that cannot act YET is drawn idle (`touchReady`), never dropped. */
-export function visibleTouchButtons(game: GameId, build: TouchBuild): TouchButton[] {
+/** the buttons actually drawn for this build and these assists, less the ones `layout` hides.
+ *  A button that cannot act YET is drawn idle (`touchReady`), never dropped. */
+export function visibleTouchButtons(game: GameId, build: TouchBuild, layout?: MobileLayout, partner = false): TouchButton[] {
   const ctx: TouchCtx = { ...build, game };
-  return touchButtonsFor(game).filter((b) => !b.present || b.present(ctx));
+  return touchButtonsFor(game).filter((b) => (!b.present || b.present(ctx)) && !(layout && isTouchHidden(layout, b, partner)));
 }
 
-/** ...for the match on screen: the player's own build and the assists the HUD reports */
-export const touchButtonsOf = (hud: HudSnapshot, spec: RobotSpec): TouchButton[] =>
-  visibleTouchButtons(hud.game ?? 'decode', {
-    spec,
-    autoIntake: hud.autoIntake,
-    autoFire: hud.autoFire,
-    fieldCentric: hud.fieldCentric,
-    aimAssist: hud.aimAssist,
-  });
+// ── HIDDEN BY THE PLAYER (owner, approved 2026-12-26) ────────────────────────────────
+// A phone's thumbs have room for few buttons, so a player takes off the ones they never press. The
+// ability stays: `hiddenTouchButtons` is the match menu's list, so an action a layout hides is still
+// covered and `touchCoverageGaps` does not ask about it. The packer never sees a hidden button, so the
+// rest close up exactly as they do for one this robot does not have.
+
+const canHide = (b: TouchButton): boolean => !TOUCH_KEEP.includes(b.action);
+
+function isTouchHidden(layout: MobileLayout, b: TouchButton, partner: boolean): boolean {
+  if (!canHide(b) || !layout.hidden?.includes(b.action)) return false;
+  return !(partner && b.simple === 'alone' && layout.passWithPartner);
+}
+
+/** what the player may hide for this robot, in show order */
+export function hideableTouchButtons(game: GameId, build: TouchBuild): TouchButton[] {
+  return visibleTouchButtons(game, build).filter(canHide);
+}
+
+/** the buttons of this robot the player hid, which the match menu shows instead */
+export function hiddenTouchButtons(game: GameId, build: TouchBuild, layout: MobileLayout, partner = false): TouchButton[] {
+  return visibleTouchButtons(game, build).filter((b) => isTouchHidden(layout, b, partner));
+}
+
+function withHiddenList(layout: MobileLayout, hidden: string[], passWithPartner: boolean): MobileLayout {
+  const { hidden: _h, passWithPartner: _p, ...rest } = layout;
+  return { ...rest, ...(hidden.length ? { hidden } : {}), ...(passWithPartner ? { passWithPartner } : {}) };
+}
+
+export function withTouchHidden(layout: MobileLayout, action: KeyAction, hidden: boolean): MobileLayout {
+  const list = (layout.hidden ?? []).filter((a) => a !== action);
+  if (hidden && !TOUCH_KEEP.includes(action)) list.push(action);
+  return withHiddenList(layout, list, action !== 'bbPass' && !!layout.passWithPartner);
+}
+
+/** Simple is one list for every game: the layout is one, and a robot without a button ignores it */
+export function withTouchPreset(layout: MobileLayout, preset: 'simple' | 'all'): MobileLayout {
+  if (preset === 'all') return withHiddenList(layout, [], false);
+  return withHiddenList(layout, [...new Set(allTouchButtons().filter((b) => b.simple).map((b) => b.action))], true);
+}
+
+export function touchPresetOf(layout: MobileLayout, game: GameId, build: TouchBuild): 'simple' | 'all' | 'custom' {
+  const list = hideableTouchButtons(game, build);
+  const hid = (b: TouchButton): boolean => !!layout.hidden?.includes(b.action);
+  if (!list.some(hid)) return 'all';
+  return list.every((b) => hid(b) === !!b.simple) ? 'simple' : 'custom';
+}
+
+/** one tap on `b` in the match menu, through the same input as the pad's button. Every other HOLD acts
+ *  once per press in the sim, so a short one is a press. */
+export function pressFromMenu(input: InputManager, b: TouchButton): void {
+  if (b.tap) input.pressVirtual(b.tap);
+  else if (b.hold) input.pulseVirtual(b.hold, b.menuMs ?? 120);
+}
+
+/** the build half of `TouchCtx`, as the live match has it */
+export function touchBuildOf(hud: HudSnapshot, spec: RobotSpec): TouchBuild {
+  return { spec, autoIntake: hud.autoIntake, autoFire: hud.autoFire, fieldCentric: hud.fieldCentric, aimAssist: hud.aimAssist };
+}
+
+/** a control the editor can pick: a stick, or a button by its action */
+export type TouchControl = 'drive' | 'turn' | KeyAction;
+
+/** one control's own settings, changed; a value back at its default is dropped, so nothing is left behind */
+export function withTouchTweak(layout: MobileLayout, id: TouchControl, change: MobileTweak): MobileLayout {
+  const t: MobileTweak = { ...layout.tweaks?.[id], ...change };
+  if (t.size === 1) delete t.size;
+  if (!t.fade) delete t.fade;
+  const { [id]: _was, ...others } = layout.tweaks ?? {};
+  const tweaks = Object.keys(t).length ? { ...others, [id]: t } : others;
+  const { tweaks: _all, ...rest } = layout;
+  return Object.keys(tweaks).length ? { ...rest, tweaks } : rest;
+}
+
+/** where the player put it: in its own `MobileLayout` key where it has one, else with its tweaks */
+export function withTouchPos(layout: MobileLayout, id: TouchControl, slot: TouchSlot | undefined, pos: MobilePos): MobileLayout {
+  return slot ? { ...layout, [slot]: pos } : withTouchTweak(layout, id, { pos });
+}
+
+/** ...for the match on screen: the player's own build, the assists the HUD reports, and (given the layout)
+ *  less the buttons the player hid, so it is the pad that is drawn */
+export const touchButtonsOf = (hud: HudSnapshot, spec: RobotSpec, layout?: MobileLayout): TouchButton[] =>
+  visibleTouchButtons(hud.game ?? 'decode', touchBuildOf(hud, spec), layout, hud.partner);
 
 /** would a press on `b` act right now? A HELD button needs the robots enabled as well as its
  *  own condition; a TAP is handled by the controller, which decides for itself (PARK says). */
@@ -360,7 +440,8 @@ export function touchLiveOf(hud: HudSnapshot): TouchLive {
 
 /**
  * ⚠️ THE ANTI-DRIFT CHECK. Every action `game` uses, that has neither a button nor an entry in
- * `TOUCH_OTHER_ACTIONS`. `npm test` asserts this is empty for every game in `GAME_IDS`.
+ * `TOUCH_OTHER_ACTIONS`. `npm test` asserts this is empty for every game in `GAME_IDS`. A button
+ * the player hid still counts: the match menu presses it.
  */
 export function touchCoverageGaps(game: GameId): KeyAction[] {
   const covered = new Set<KeyAction>(touchButtonsFor(game).map((b) => b.action));
@@ -591,6 +672,10 @@ export function withDriveThumb(layout: MobileLayout, right: boolean): MobileLayo
   for (const k of ['drive', 'turn', 'shoot', 'intake', 'catalyst', 'fling', 'bbNectar'] as const) {
     if (moved(layout, k)) out[k] = { x: 1 - layout[k].x, y: layout[k].y };
   }
+  if (layout.tweaks)
+    out.tweaks = Object.fromEntries(
+      Object.entries(layout.tweaks).map(([k, t]) => [k, t.pos ? { ...t, pos: { x: 1 - t.pos.x, y: t.pos.y } } : t]),
+    );
   return out;
 }
 
@@ -660,20 +745,33 @@ export function packTouchControls(
   buttons: readonly TouchButton[],
   layout: MobileLayout,
   vp: Viewport,
+  /** the editor's: hidden buttons, given what the shown ones leave, so a ghost never moves a real one */
+  ghosts: readonly TouchButton[] = [],
 ): PackedTouchControls {
   const m = padMetrics(vp, layout.scale);
-  const joy = m.joy;
+  /** the player's own size for one control, never under a finger's */
+  const sized = (id: TouchControl, base: number): number => {
+    const k = layout.tweaks?.[id]?.size;
+    return k ? Math.max(TOUCH_MIN_TARGET, base * k) : base;
+  };
+  // the row beside SHOOT starts where SHOOT ends
+  m.primary = sized('fire', m.primary);
+  const sizeOf = (b: TouchButton): number => (b.primary ? m.primary : sized(b.action, m.secondary));
   // the sticks: the stored fraction once dragged, otherwise the bottom corners, which is where
   // a thumb already is. Clamped either way — a landscape-tuned fraction put the default drive
   // base's left edge off a portrait screen.
-  const corner = (side: 'left' | 'right'): PlacedControl => ({
+  const corner = (side: 'left' | 'right', joy: number): PlacedControl => ({
     size: joy,
     x: side === 'left' ? joy / 2 + m.edge : vp.w - joy / 2 - m.edge,
     y: vp.h - m.lift - joy / 2,
   });
   const driveSide = layout.rightDrive ? 'right' : 'left';
-  const drive = clampOn(moved(layout, 'drive') ? { ...px(layout.drive, vp), size: joy } : corner(driveSide), vp, m.top);
-  const turn = clampOn(moved(layout, 'turn') ? { ...px(layout.turn, vp), size: joy } : corner(otherSide(driveSide)), vp, m.top);
+  const stickAt = (id: 'drive' | 'turn', side: 'left' | 'right'): PlacedControl => {
+    const size = sized(id, m.joy);
+    return clampOn(moved(layout, id) ? { ...px(layout[id], vp), size } : corner(side, size), vp, m.top);
+  };
+  const drive = stickAt('drive', driveSide);
+  const turn = stickAt('turn', otherSide(driveSide));
 
   const cells = (side: 'left' | 'right', size: number): PlacedControl[] => {
     const stick = side === driveSide ? drive : turn;
@@ -681,75 +779,78 @@ export function packTouchControls(
   };
   const taken: PlacedControl[] = [drive, turn];
   const out: PlacedTouchButton[] = [];
-  const auto: TouchButton[] = [];
 
-  // PASS 1 — everything the player has dragged keeps exactly where they put it, and becomes an
-  // obstacle for pass 2. Doing it in this order is what stops an arranged button landing on a
-  // placed one, whichever way round the two appear in the list.
-  for (const b of buttons) {
-    const size = b.primary ? m.primary : m.secondary;
-    if (b.slot && moved(layout, b.slot)) {
-      const p = clampOn({ ...px(layout[b.slot], vp), size }, vp, m.top);
+  for (const batch of [buttons, ghosts]) {
+    const auto: TouchButton[] = [];
+    // PASS 1 — everything the player has dragged keeps exactly where they put it, and becomes an
+    // obstacle for pass 2. Doing it in this order is what stops an arranged button landing on a
+    // placed one, whichever way round the two appear in the list.
+    for (const b of batch) {
+      const size = sizeOf(b);
+      const own = b.slot ? (moved(layout, b.slot) ? layout[b.slot] : undefined) : layout.tweaks?.[b.action]?.pos;
+      if (own) {
+        const p = clampOn({ ...px(own, vp), size }, vp, m.top);
+        taken.push(p);
+        out.push({ ...p, button: b, stored: true });
+      } else {
+        auto.push(b);
+      }
+    }
+
+    // a phone's left column reads PARK then FLIP going up, as approved
+    if (m.stage === 'phone') auto.sort((a, b) => Number(a.action === 'flipFront') - Number(b.action === 'flipFront'));
+
+    // PASS 2 — the rest climb their own thumb's columns. A side with no room left falls back to
+    // the other one before it gives up, so a short landscape phone stacks rather than drops: a
+    // button that is not on screen is the bug this whole module exists to stop.
+    // ⚠️ AND THEN IT SHRINKS, NEVER CENTRES (design review 18-21). With no free cell at full
+    // size it tries again smaller, and with none at any size it goes down a thumb's outer edge —
+    // still under the thumb. The old last resort was the middle of the screen, which on a field
+    // is on top of the robot.
+    for (const b of auto) {
+      const full = sizeOf(b);
+      const side = layout.rightDrive ? otherSide(b.side) : b.side;
+      const other = otherSide(side);
+      let p: PlacedControl | undefined;
+      // ⚠️ 82 → 64 → 44, NOT 82 → 44. The ladder used to drop the primary straight to the floor,
+      // so EVERY landscape viewport narrower than 675 px — an iPhone SE/8 class phone held
+      // sideways is 667 — rendered SHOOT, the button pressed most, at 29% of its intended area
+      // and as the SMALLEST circle on a pad whose secondaries were all 64. A 64 px cell fits
+      // wherever a secondary fits, so the middle rung is the one that almost always lands.
+      const sizes = [...new Set([full, m.primary, m.secondary, TOUCH_MIN_TARGET])].sort((a, c) => c - a).filter(
+        (s) => s <= full && s >= TOUCH_MIN_TARGET,
+      );
+      for (const size of sizes.length ? sizes : [full]) {
+        const cands = [
+          ...cells(side, size),
+          ...cells(other, size),
+        ];
+        p = cands.find((c) => !taken.some((t) => overlaps(c, t)));
+        if (p) break;
+      }
+      // ⚠️ THE LAST RESORT USED TO IGNORE `taken` ALTOGETHER and just step down the edge, so a
+      // ten-button BIOBUZZ pad on a short landscape phone stacked its overflow straight through
+      // the gutter score column and into the DRIVE base — and `.mobile-btn` sits ABOVE the touch
+      // layer, so the thumb reaching to drive pressed PARK instead. Score every slot of its own
+      // edge and then the other one, exactly as the candidate search falls back, and take the
+      // cheapest. A STICK outranks every other obstacle by three orders of magnitude, because a
+      // gutter chip merely sits under a button while a stick has its press STOLEN — and among
+      // equals the first wins, so this stays a pure function. Each placement joins `taken`, which
+      // is what stops the second and third overflow landing on the first.
+      if (!p) {
+        const size = Math.min(full, TOUCH_MIN_TARGET);
+        const col = [...lastResortColumn(side, size, vp), ...lastResortColumn(other, size, vp)];
+        const cost = (c: PlacedControl): number =>
+          ([drive, turn].some((s) => overlaps(c, s)) ? 1e3 : 0) + taken.filter((t) => overlaps(c, t)).length;
+        p = col.reduce((best, c) => (cost(c) < cost(best) ? c : best), col[0]);
+      }
       taken.push(p);
-      out.push({ ...p, button: b, stored: true });
-    } else {
-      auto.push(b);
+      out.push({ ...p, button: b, stored: false });
     }
-  }
-
-  // a phone's left column reads PARK then FLIP going up, as approved
-  if (m.stage === 'phone') auto.sort((a, b) => Number(a.action === 'flipFront') - Number(b.action === 'flipFront'));
-
-  // PASS 2 — the rest climb their own thumb's columns. A side with no room left falls back to
-  // the other one before it gives up, so a short landscape phone stacks rather than drops: a
-  // button that is not on screen is the bug this whole module exists to stop.
-  // ⚠️ AND THEN IT SHRINKS, NEVER CENTRES (design review 18-21). With no free cell at full
-  // size it tries again smaller, and with none at any size it goes down a thumb's outer edge —
-  // still under the thumb. The old last resort was the middle of the screen, which on a field
-  // is on top of the robot.
-  for (const b of auto) {
-    const full = b.primary ? m.primary : m.secondary;
-    const side = layout.rightDrive ? otherSide(b.side) : b.side;
-    const other = otherSide(side);
-    let p: PlacedControl | undefined;
-    // ⚠️ 82 → 64 → 44, NOT 82 → 44. The ladder used to drop the primary straight to the floor,
-    // so EVERY landscape viewport narrower than 675 px — an iPhone SE/8 class phone held
-    // sideways is 667 — rendered SHOOT, the button pressed most, at 29% of its intended area
-    // and as the SMALLEST circle on a pad whose secondaries were all 64. A 64 px cell fits
-    // wherever a secondary fits, so the middle rung is the one that almost always lands.
-    const sizes = [...new Set([m.primary, m.secondary, TOUCH_MIN_TARGET])].filter(
-      (s) => s <= full && s >= TOUCH_MIN_TARGET,
-    );
-    for (const size of sizes.length ? sizes : [full]) {
-      const cands = [
-        ...cells(side, size),
-        ...cells(other, size),
-      ];
-      p = cands.find((c) => !taken.some((t) => overlaps(c, t)));
-      if (p) break;
-    }
-    // ⚠️ THE LAST RESORT USED TO IGNORE `taken` ALTOGETHER and just step down the edge, so a
-    // ten-button BIOBUZZ pad on a short landscape phone stacked its overflow straight through
-    // the gutter score column and into the DRIVE base — and `.mobile-btn` sits ABOVE the touch
-    // layer, so the thumb reaching to drive pressed PARK instead. Score every slot of its own
-    // edge and then the other one, exactly as the candidate search falls back, and take the
-    // cheapest. A STICK outranks every other obstacle by three orders of magnitude, because a
-    // gutter chip merely sits under a button while a stick has its press STOLEN — and among
-    // equals the first wins, so this stays a pure function. Each placement joins `taken`, which
-    // is what stops the second and third overflow landing on the first.
-    if (!p) {
-      const size = Math.min(full, TOUCH_MIN_TARGET);
-      const col = [...lastResortColumn(side, size, vp), ...lastResortColumn(other, size, vp)];
-      const cost = (c: PlacedControl): number =>
-        ([drive, turn].some((s) => overlaps(c, s)) ? 1e3 : 0) + taken.filter((t) => overlaps(c, t)).length;
-      p = col.reduce((best, c) => (cost(c) < cost(best) ? c : best), col[0]);
-    }
-    taken.push(p);
-    out.push({ ...p, button: b, stored: false });
   }
 
   // back into the caller's order, so the DOM order matches the declared thumb order
-  const order = new Map(buttons.map((b, i) => [b.action, i]));
+  const order = new Map([...buttons, ...ghosts].map((b, i) => [b.action, i]));
   out.sort((a, b) => (order.get(a.button.action) ?? 0) - (order.get(b.button.action) ?? 0));
   return { drive, turn, buttons: out };
 }

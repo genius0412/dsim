@@ -19,7 +19,7 @@ const FOLLOW_ZOOM = 2;
 
 /**
  * A BAR ACROSS THE FOOT OF A SIDEWAYS PHONE, in px from the screen's bottom edge to the bar's top: the
- * tutorial's, on the one step whose card is down there (`cardAtFoot`; phone.css, `.ph-match .ds-tut.foot`:
+ * tutorial's, on the one step whose card is down there (`cardAtFoot`; phone-match.css, `.ph-match .ds-tut.foot`:
  * 44 of text or button, 2 of border, 2 to the edge).
  */
 export const PHONE_FOOT_BAR = 48;

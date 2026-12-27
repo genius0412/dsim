@@ -57,7 +57,7 @@
 /*
  * AT THE FOOT, for DECODE's "Score in your goal" (`cardAtFoot`): over the field's bottom edge, above the
  * free drive tab (41px). DECODE has no 3D view, so a band that moves re-fits no camera. A touch screen
- * held sideways has its own place for it, between the thumb controls (phone.css).
+ * held sideways has its own place for it, between the thumb controls (phone-match.css).
  */
 .ds-tut.foot {
   top: auto;
