@@ -254,6 +254,13 @@ export function PhoneAbout({
               </span>
             </p>
           )}
+          <SocialLinks />
+        </section>
+        {/* the site's own footer, laid out as a list */}
+        <footer className="ds-panel ph-card ph-about-foot">
+          <FootBody />
+        </footer>
+        <div className="ph-about-keys">
           {onTutorial && (
             <button className="ds-btn ph-btn" onClick={onTutorial}>
               Play the tutorial
@@ -262,12 +269,7 @@ export function PhoneAbout({
           <button className="ds-btn ph-btn" onClick={onSetup}>
             Run first-time setup again
           </button>
-        </section>
-        {/* the site's own footer, laid out as a list */}
-        <footer className="ds-panel ph-card ph-about-foot">
-          <FootBody />
-        </footer>
-        <SocialLinks />
+        </div>
       </div>
     </>
   );

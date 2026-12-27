@@ -202,8 +202,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-home` | src/ui/shell.css:1728 | 16 |
 | `.ds-home-games` | src/ui/shell.css:1752 | 1 |
-| `.ds-home-link` | src/ui/phone-settings.css:401 | 4 |
-| `.ds-home-links` | src/ui/phone-settings.css:394 | 1 |
+| `.ds-home-link` | src/ui/phone-settings.css:404 | 4 |
+| `.ds-home-links` | src/ui/phone-settings.css:396 | 1 |
 | `.ds-home-more` | src/ui/shell.css:11762 | 1 |
 | `.ds-home-presents` | src/ui/phone-lobby.css:148 | 1 |
 | `.ds-home-scrim` | src/ui/shell.css:10932 | 1 |
@@ -349,10 +349,10 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-foot` | src/ui/shell.css:2210 | 14 |
-| `.ds-foot-brand` | src/ui/phone-settings.css:408 | 1 |
-| `.ds-foot-group` | src/ui/phone-settings.css:427 | 2 |
-| `.ds-foot-link` | src/ui/phone-settings.css:437 | 5 |
-| `.ds-foot-links` | src/ui/phone-settings.css:419 | 1 |
+| `.ds-foot-brand` | src/ui/phone-settings.css:412 | 1 |
+| `.ds-foot-group` | src/ui/phone-settings.css:431 | 2 |
+| `.ds-foot-link` | src/ui/phone-settings.css:441 | 5 |
+| `.ds-foot-links` | src/ui/phone-settings.css:423 | 1 |
 | `.ds-foot-sponsor` | src/ui/shell.css:8721 | 1 |
 
 ## `ds-form` — 6
@@ -481,7 +481,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-robot` | src/ui/shell.css:2153 | 12 |
-| `.ds-robot-card` | src/ui/phone-settings.css:514 | 7 |
+| `.ds-robot-card` | src/ui/phone-settings.css:518 | 7 |
 | `.ds-robot-card-thumb` | src/ui/shell.css:5904 | 6 |
 | `.ds-robot-sprite` | src/ui/shell.css:5982 | 4 |
 
@@ -652,7 +652,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-fold` | src/ui/phone-records.css:458 | 17 |
-| `.ds-fold-body` | src/ui/phone-settings.css:461 | 8 |
+| `.ds-fold-body` | src/ui/phone-settings.css:465 | 8 |
 
 ## `ds-friends` — 2
 
@@ -1072,7 +1072,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-range` | src/ui/phone-settings.css:489 | 14 |
+| `.ds-range` | src/ui/phone-settings.css:493 | 14 |
 
 ## `ds-rankedstanding` — 1
 

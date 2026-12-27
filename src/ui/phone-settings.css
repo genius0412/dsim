@@ -387,18 +387,22 @@ span.ph-seg.on {
   font-weight: 800;
   line-height: var(--ds-lh-heading);
 }
-/* the two keys share the card's height */
-.ph-about .ph-card > .ph-btn {
-  flex: 1;
-}
-.ph-about .ds-home-links {
+.ph-about-keys {
   grid-column: 1 / -1;
-  width: 100%;
-  margin: 0;
-  flex-wrap: nowrap;
+  display: flex;
   gap: var(--ds-s-3);
 }
+/* one under another, sharing the card's height */
+.ph-about .ds-home-links {
+  flex: 1;
+  width: 100%;
+  margin: 0;
+  flex-flow: column nowrap;
+  align-items: stretch;
+  gap: var(--ds-s-2);
+}
 .ph-about .ds-home-link {
+  border-radius: var(--ds-round);
   flex: 1 1 0;
   min-width: 0;
   min-height: 44px;
