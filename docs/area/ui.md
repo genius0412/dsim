@@ -1339,6 +1339,8 @@ on the tick its predicate went true, and a key still held from one step complete
   ⚠️ A key held through a window switch comes back as AUTO-REPEAT. It drives, but it is not a press:
   anything that waits for a NEW press of fire asks `InputManager.fireHeldOver` (`Keyboard.heldOver(key)` and
   `GamepadInput.heldOver(action)`: a pad button comes back the same way). A Toggle is flipped by a real press only.
+  The pad's own edges (Flip, Park, Start, Restart) ask `heldOver` too, and a held-over button is `aged` in the
+  chord resolver: as a combo's prefix it waited a second time and came back as a new press, or as a tap when let go.
 - **EVERY STEP HAS A MARKER ON THE FIELD** (`TutorialStep.target`, `render/tutorialMarker.ts`): a ring
   or a zone, a label, and a dotted lead from the robot. Canvas ink, so it does not theme. A counted
   step shows its tally (`progress`), and `coach(world)` may replace the hint with what is wrong right

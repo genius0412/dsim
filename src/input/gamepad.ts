@@ -317,7 +317,13 @@ export class GamepadInput {
       this.liveFrom = bindings;
       this.live = livePad(bindings);
     }
+    // a button held through a switch of window is no fresh press of a combo's prefix (`PadChordResolver.aged`)
+    if (this.revived.size > 0) this.chords.aged(this.revived);
     const on = this.chords.resolve(held, this.live ?? bindings, now);
+    // AN EDGE NEEDS A PRESS. Flip, Park, Start and Restart act once per press, and a button that came back
+    // with the window was pressed before it left (`heldOver`): with a combo bound it flipped the front, or
+    // restarted the match, a second time on the way back.
+    const pressed = (a: 'flipFront' | 'park' | 'start' | 'restart'): boolean => on[a] && !this.heldOver(a);
     // left stick = axes 0/1, right stick = axes 2/3 on a standard pad; on any other, where the
     // player's stick map says they are (`padAxes.ts`)
     let [lx, ly, rx, ry] = sticksOf(pad, bindings.sticks);
@@ -371,13 +377,13 @@ export class GamepadInput {
       bbBar: on.bbBar,
       driveMode: on.driveMode,
       flyPreset: on.flyPreset,
-      flipFront: on.flipFront && !this.prevFlip,
-      park: on.park && !this.prevPark,
+      flipFront: pressed('flipFront') && !this.prevFlip,
+      park: pressed('park') && !this.prevPark,
       flipFrontHeld: on.flipFront,
       parkHeld: on.park,
-      start: on.start && !this.prevStart,
+      start: pressed('start') && !this.prevStart,
       startHeld: on.start,
-      restart: on.restart && !this.prevRestart,
+      restart: pressed('restart') && !this.prevRestart,
     };
     this.prevStart = on.start;
     this.prevRestart = on.restart;

@@ -2276,6 +2276,74 @@ export function tutorialChecks(check: Check): void {
         }
         check('exit: a fire key held through a switch of window does not turn Auto-fire on by its auto-repeat, and the next real press does', shoots && byRepeat === 0 && byPress === 1 && afterAway === 1, JSON.stringify({ shoots, byRepeat, byPress, afterAway }));
       }
+
+      // 23. A PAD BUTTON THAT IS ALSO PART OF A COMBO, HELD THROUGH A SWITCH OF WINDOW, IS NOT PRESSED AGAIN.
+      // The resolver is reset while the pad reads as let go, so the button waited out the combo wait a second
+      // time and came back as a new edge: Flip flipped, Park toggled, Restart restarted, with nothing pressed.
+      // Let go inside that second wait it fired as a tap instead. (The sampler reads `performance.now`.)
+      {
+        rest();
+        const perf = globalThis.performance as { now: () => number };
+        const hadNow = Object.getOwnPropertyDescriptor(perf, 'now');
+        let t = perf.now();
+        Object.defineProperty(perf, 'now', { value: () => t, configurable: true, writable: true });
+        try {
+          const out: Record<string, unknown> = {};
+          let ok = true;
+          for (const [action, button, read] of [
+            ['flipFront', 3, (m: InputManager) => m.flipPressed],
+            ['park', 2, (m: InputManager) => m.parkPressed],
+            ['start', 9, (m: InputManager) => m.startPressed],
+            ['restart', 8, (m: InputManager) => m.restartPressed],
+          ] as const) {
+            for (const letGoEarly of [false, true]) {
+              rest();
+              const b = cloneBindings(DEFAULT_BINDINGS);
+              if (action === 'flipFront' || action === 'park') setActionMode(b, action, 'toggle');
+              b.pad.buttons[action] = [button];
+              // the same button with LB is a combo for something else, so alone it is a prefix that waits
+              b.pad.combos.bbReverse = [[4, button]];
+              const im = make(b);
+              let edges = 0;
+              const run = (ms: number): void => {
+                for (let spent = 0; spent < ms; spent += 16) {
+                  t += 16;
+                  poll(im);
+                  if (read(im)) edges++;
+                }
+              };
+              run(64);
+              press(button, true);
+              run(400);
+              const first = edges;
+              for (const fn of listeners.blur ?? []) fn({});
+              (im as unknown as { gamepad: { letGo(): void } }).gamepad.letGo();
+              run(400);
+              for (const fn of listeners.focus ?? []) fn({});
+              pad.axes = [0.3, 0, 0, 0]; // the pad reads something else: it is live again, the button still down
+              if (letGoEarly) {
+                run(32);
+                press(button, false);
+                run(400);
+              } else run(800);
+              const back = edges - first;
+              press(button, false);
+              run(64);
+              press(button, true);
+              run(400);
+              const again = edges - first - back;
+              press(button, false);
+              run(64);
+              out[`${action}${letGoEarly ? ' let go early' : ''}`] = [first, back, again];
+              ok = ok && first === 1 && back === 0 && again === 1;
+            }
+          }
+          check('window switch (pad, a button that is also in a combo): Flip, Park, Start and Restart held through it are not pressed again, let go early or late, and the next real press is one', ok, JSON.stringify(out));
+        } finally {
+          if (hadNow) Object.defineProperty(perf, 'now', hadNow);
+          else delete (perf as { now?: unknown }).now;
+        }
+      }
     } finally {
       rest();
       if (had) Object.defineProperty(nav, 'getGamepads', had);
