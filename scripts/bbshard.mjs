@@ -186,4 +186,5 @@ if (zenithSkips.length > 0) console.log(`${SKIP_PREFIX}${zenithSkips.join(', ')}
 if (CHANGED) console.log(`REUSED ${reusedChecks} checks in ${reused.size} of ${lanes.length} lanes: they passed before with identical inputs`);
 const bad = failures + broken;
 console.log(bad === 0 ? `\n${ran} CHECKS, ALL PASS` : `\n${bad} FAILURES of ${ran} checks`);
-process.exit(bad === 0 ? 0 : 1);
+// not `process.exit()`: into a pipe that drops whatever is still queued, and the FAIL lines come last
+process.exitCode = bad === 0 ? 0 : 1;
