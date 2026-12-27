@@ -89,19 +89,14 @@
 .ph-match .hud .card-signal {
   top: 84px;
 }
-/* the tutorial's card and the layout bar: across the top between the sponsor and the hopper card, off
+/* the tutorial's card: across the top between the sponsor and the hopper card, off
    the robot and both thumbs */
-.ph-match .ds-tut,
-.ph-match .mobile-edit-bar {
+.ph-match .ds-tut {
   top: var(--ds-s-3);
   bottom: auto;
   left: 254px;
   right: calc(var(--ph-r) + var(--ph-card, 52px) + var(--ds-s-3));
   transform: none;
-  max-width: none;
-}
-.ph-match .meb-hint {
-  flex: 1;
   max-width: none;
 }
 /* what just happened, top centre, where neither thumb is */
@@ -110,15 +105,175 @@
   left: 50%;
   transform: translateX(-50%);
   align-items: center;
+  width: max-content;
+  max-width: 100%;
 }
-/* the phone's menu: one column of full-width buttons */
-.ph-menu-list {
-  flex-direction: column;
-  align-items: stretch;
+/* two lines at most here, pinned ones counted (see `.eventlog` in styles.css) */
+.ph-match .eventlog > :nth-child(n + 3 of .eventlog-line):not(.eventlog-pinned) {
+  display: none;
+}
+/* ---- THE MATCH MENU, on every touch screen (`GameView.tsx`) ---- */
+.overlay-panel.ph-match-menu {
+  box-sizing: border-box;
+  width: min(500px, 100%);
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--ds-s-4);
+  gap: var(--ds-s-3);
+  text-align: left;
+}
+.ph-match-menu > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ds-s-1) var(--ds-s-3);
+}
+.ph-match-menu > header > span,
+.ph-match-menu > h3 {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  font-weight: 600;
+}
+.ph-match-menu > h3 {
+  margin: 0;
+}
+.ph-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ds-s-3);
 }
-.ph-menu-list button {
+.ph-menu-grid > .ds-btn {
+  min-height: 48px;
+  padding: 0 var(--ds-s-2);
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+}
+.ph-menu-grid.big > .ds-btn {
+  min-height: 56px;
+}
+.ph-menu-grid > .ds-btn:only-child,
+.ph-menu-grid.end > .ds-btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.ph-menu-grid.end {
+  margin-top: var(--ds-s-2);
+}
+@media (max-height: 340px) {
+  .overlay-panel.ph-match-menu {
+    padding: var(--ds-s-3);
+    gap: var(--ds-s-2);
+  }
+  .ph-menu-grid {
+    gap: var(--ds-s-2);
+  }
+  .ph-menu-grid > .ds-btn,
+  .ph-menu-grid.big > .ds-btn {
+    min-height: 44px;
+  }
+  .ph-menu-grid.end {
+    margin-top: 0;
+  }
+}
+
+/* ---- THE BUTTON EDITOR (`MobileLayoutEditor.tsx`, which places the panel) ---- */
+.ph-edit {
+  box-sizing: border-box;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 22;
+  max-height: calc(100% - 2 * var(--ds-s-3));
+  overflow-y: auto;
+  padding: var(--ds-s-2) var(--ds-s-3) var(--ds-s-3);
+  border: 1px solid var(--ds-hud-line);
+  border-radius: var(--ds-round-md);
+  background: var(--ds-panel);
+  box-shadow: var(--ds-block);
+  color: var(--ds-ink);
+  font-size: var(--ds-t-lg);
+  font-weight: 600;
+}
+/* out of the way of what the finger is moving */
+.ph-edit.dragging {
+  opacity: 0.2;
+  pointer-events: none;
+}
+.ph-edit-row {
   min-height: 44px;
+  padding: var(--ds-s-0) 0;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--ds-line);
+}
+.ph-edit-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.ph-edit-row[aria-label='Move'] {
+  gap: var(--ds-s-2);
+}
+@media (max-width: 700px) {
+  .ph-edit {
+    font-size: var(--ds-t-md);
+  }
+  .ph-edit-row[aria-label='Move'] {
+    gap: 0;
+  }
+}
+.ph-edit-row > .ds-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.ph-edit-row > output {
+  width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ph-edit-name {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+}
+.ph-edit-name option {
+  background: var(--ds-panel);
+  font-size: var(--ds-t-lg);
+}
+.ph-edit .ph-seg {
+  flex: 1 0 auto;
+  padding: 0 var(--ds-s-2);
+}
+.ph-edit-note {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-edit-foot {
+  margin-top: var(--ds-s-2);
+  display: flex;
+  gap: var(--ds-s-2);
+}
+.ph-edit-foot > .ds-btn {
+  min-height: 44px;
+  padding: 0 var(--ds-s-3);
+  white-space: nowrap;
+}
+.ph-edit-foot > .primary {
+  flex: 1;
+}
+/* upright (a Discord activity) both thumbs are at the bottom */
+@media (orientation: portrait) {
+  .ph-edit {
+    top: var(--ds-s-3);
+    transform: none;
+  }
 }
 
 /* ---- A TABLET'S MATCH, HELD SIDEWAYS: the score across the top, the rest a size up ------------ */
