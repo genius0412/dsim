@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { GameSettings } from '../types';
 import { QueueCounts } from './QueueCounts';
-import { useLanEnabled } from './useLanEnabled';
 import { discordInstanceId, inDiscordActivity, roomCodeForInstance } from '../net/discordActivity';
 import { RobotStrip, startNewRobot } from './Menu';
-import { isUnrankedSpec } from '../net/unranked';
+import { isSolo, SIGN_IN_FIRST, useModeEntries, type ModeEntry } from './playModes';
 import { APP_NAME } from '../seasons';
 import type { GameId } from '../games/types';
 import { StageRobot } from './StageRobot';
@@ -74,41 +73,15 @@ export interface PlayProps {
  * On a phone the robot is on top and the modes and the picker are two tabs under it, Modes first.
  */
 
-export function ModeSelect({
-  settings,
-  onChange,
-  onEditRobot,
-  onImport,
-  multiplayer,
-  signedIn,
-  onLan,
-  activeGame,
-  onRejoin,
-  onTutorial,
-  onFreeDrive,
-  onSoloMatch,
-  onRecordRun,
-  onDuoRecord,
-  onRanked,
-  onCustomRoom,
-  onBrowse,
-  onCompetitions,
-  onSetup,
-  compete = true,
-}: PlayProps) {
-  const lanOn = useLanEnabled();
+export function ModeSelect(props: PlayProps) {
+  const { settings, onChange, onEditRobot, onImport, multiplayer, activeGame, onRejoin, onTutorial, onSetup } = props;
+  const entries = useModeEntries(props);
   // READ PER GAME, and again when the game changes. Not re-read on every render: the flag is set by
   // the tutorial itself, and the card must not vanish mid-interaction.
   const [seen, setSeen] = useState(() => tutorialSeen(settings.game));
   useEffect(() => setSeen(tutorialSeen(settings.game)), [settings.game]);
   /** the phone's two tabs under the robot; ignored from 721px up, where both are on screen */
   const [tab, setTab] = useState<'modes' | 'robot'>('modes');
-  /**
-   * AN IMPORT CANNOT PLAY RANKED OR RUN A RECORD (`docs/area/robot-import.md`), so while one is the
-   * robot those tiles are DISABLED (owner, 2026-11-02). They used to start the last standard robot
-   * under a "Uses your last standard robot" note, which picked a robot the player had not.
-   */
-  const unrankedActive = isUnrankedSpec(settings.spec);
   /**
    * TWO OF THE ENTRIES BELOW ARE DEAD ENDS INSIDE A DISCORD ACTIVITY, and the embed asks the
    * question itself (`inDiscordActivity()`, host-based, cannot be lost). `activityCode` is the
@@ -121,19 +94,37 @@ export function ModeSelect({
     return id ? roomCodeForInstance(id) : '';
   }, []);
 
-  /** one mode tile. A group with an ODD count gives its first tile the whole row (CSS), so the
-   *  primary entry is the widest and no group ends on a half-empty row. */
-  const entry = (
-    label: ReactNode,
-    onClick: () => void,
-    opts: { disabled?: boolean; note?: ReactNode; primary?: boolean } = {},
-  ) => (
-    <button className={`ds-tile${opts.primary ? ' primary' : ''}`} onClick={onClick} disabled={opts.disabled}>
-      <span>
-        <span className="t">{label}</span>
-        {opts.note ? <span className="d">{opts.note}</span> : null}
-      </span>
-    </button>
+  /** a tile's second line: only what the player has to act on. An import's tile is just disabled, since
+   *  signing in would not enable it */
+  const noteFor = (m: ModeEntry): string | null =>
+    m.off === SIGN_IN_FIRST
+      ? m.off
+      : /* ⚠️ THE LIST CAN NEVER HOLD THIS ACTIVITY'S OWN MATCH: every activity room is a custom
+           room, reachable only by its code, so the code is printed where the player looks */
+        m.id === 'rooms' && inActivity
+        ? activityCode
+          ? `This activity’s lobbies aren’t listed. The main one is code ${activityCode}.`
+          : 'This activity’s lobbies aren’t listed. You need a room code to watch one.'
+        : null;
+  /** the mode tiles. A group with an ODD count gives its first tile the whole row (CSS), so the
+   *  primary entry is the widest and no group ends on a half-empty row. The sign-in line is
+   *  CONDITIONAL, never a reserved blank line, which made every tile a line taller for everybody. */
+  const tiles = (solo: boolean) => (
+    <div className="ds-play-tiles">
+      {entries
+        .filter((m) => isSolo(m.id) === solo)
+        .map((m) => (
+          <button key={m.id} className={`ds-tile${m.id === 'practice' ? ' primary' : ''}`} onClick={m.go} disabled={!!m.off}>
+            <span>
+              <span className="t">
+                {m.label}
+                {m.id === 'ranked' && <QueueCounts className="tile" />}
+              </span>
+              {noteFor(m) && <span className="d">{noteFor(m)}</span>}
+            </span>
+          </button>
+        ))}
+    </div>
   );
 
   const notice = !!activeGame || (!!onTutorial && !seen);
@@ -155,50 +146,13 @@ export function ModeSelect({
             Setup
           </button>
         </div>
-        <div className="ds-play-tiles">
-          {entry('Solo practice', onSoloMatch, { primary: true })}
-          {entry('Free drive', onFreeDrive)}
-          {compete && entry('Solo record', onRecordRun, { disabled: !multiplayer || unrankedActive })}
-        </div>
+        {tiles(true)}
       </div>
       <div className="ds-play-group">
         <div className="ds-play-head">
           <h2 className="ds-panel-title">Multiplayer</h2>
         </div>
-        {/* ORDER (owner, 2026-10-24): Ranked, Duo record, New room, Browse rooms, Competitions, LAN.
-            The sign-in line is CONDITIONAL, never a reserved blank line: a reserved line made
-            every tile in the old grid a line taller for everybody */}
-        <div className="ds-play-tiles">
-          {compete &&
-            entry(
-              <>
-                Ranked
-                <QueueCounts className="tile" />
-              </>,
-              onRanked,
-              {
-                disabled: !multiplayer || !signedIn || unrankedActive,
-                // no sign-in note while an import is active: signing in would not enable the tile
-                note: !unrankedActive && multiplayer && !signedIn ? 'Sign in to play ranked' : null,
-              },
-            )}
-          {compete && entry('Duo record', onDuoRecord, { disabled: !multiplayer || unrankedActive })}
-          {entry('New room', onCustomRoom, { disabled: !multiplayer })}
-          {/* ⚠️ THE LIST CAN NEVER HOLD THIS ACTIVITY'S OWN MATCH: every activity room is a custom
-              room, reachable only by its code, so the code is printed where the player looks */}
-          {entry('Browse rooms', onBrowse, {
-            disabled: !multiplayer,
-            note: inActivity
-              ? activityCode
-                ? `This activity’s lobbies aren’t listed. The main one is code ${activityCode}.`
-                : 'This activity’s lobbies aren’t listed. You need a room code to watch one.'
-              : null,
-          })}
-          {compete && onCompetitions && entry('Competitions', onCompetitions, { disabled: !multiplayer })}
-          {/* LAN: never disabled on `multiplayer` (not needing our servers is the point); hidden where
-              the flag is off and in a Discord activity */}
-          {lanOn && !inActivity && entry('LAN', onLan)}
-        </div>
+        {tiles(false)}
       </div>
     </section>
   );

@@ -133,6 +133,8 @@ export const IMPORT_VISUALS_KEY = 'decodesim.importVisuals';
 export const IMPORT_SHARE_KEY = 'decodesim.shareImportLook';
 /** Home's player and game counts as last fetched, shown until the fresh ones land (`HomeMenu.tsx`) */
 export const HOME_STATS_KEY = 'decodesim.homeStats.v1';
+/** a phone: the mode picked last in each game, which Play starts (`src/ui/playModes.ts`) */
+export const LAST_MODE_KEY = 'decodesim.lastMode.v1';
 /** the reward grants a toast has already announced on this device, so a reload does not repeat one (`src/eventToasts.ts`) */
 export const TOASTS_SEEN_KEY = 'decodesim.toastsSeen.v1';
 /** the board Leaderboards last showed, per game, so a bare `/records` opens on it (`src/ui/boardMemory.ts`) */
@@ -331,6 +333,13 @@ export const STORAGE_KEYS: readonly StorageKeyEntry[] = [
     purpose:
       'The site-wide player and game counts the home page last showed, so they are on screen while the current ones load. Public totals; nothing about you.',
     retention: 'Until you clear your browser data. Replaced each time the home page loads the counts.',
+  },
+  {
+    key: LAST_MODE_KEY,
+    storage: 'local',
+    category: 'preference',
+    purpose: 'On a phone, the mode you picked last in each game, so Play starts it again.',
+    retention: 'Until you clear your browser data.',
   },
   {
     key: IMPORT_SHARE_KEY,

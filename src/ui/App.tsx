@@ -31,6 +31,7 @@ import { useSiteState } from '../net/siteStatus';
 import { setGoHome, setShellState } from './shellState';
 import { PhoneSetup } from './PhoneSetup';
 import { setSetupPending, setupPending } from './phoneSetupStore';
+import { withTouchPreset } from './mobileActions';
 import { setToastNavigator, setToastPrefs, type ToastTarget } from '../eventToasts';
 import { reopenRewards } from './rewardsStore';
 /**
@@ -129,7 +130,7 @@ import { Account } from './Account';
 import { Appearance } from './Appearance';
 import { RewardDialog } from './RewardDialog';
 import { NoticeDialog } from './NoticeDialog';
-import type { ProfileTab } from './ProfileTabs';
+import type { PhoneProfileNav, PhoneProfileTab } from './ProfileTabs';
 import { authClient, authEnabled } from '../lib/authClient';
 import { useLanEnabled } from './useLanEnabled';
 import { lanEnabled, gameServerConfigured, lanActive, setSelectedServer, selectedServer, selectedServerId, gameServerUrlWith } from '../net/env';
@@ -621,8 +622,11 @@ export function App() {
      * STARTS as, so there is no second source of truth for the season.
      */
     const s = !hasStoredSettings() ? newPlayerSettings() : stored;
-    // first-time setup opens on the drive style that is easiest to learn (owner, approved 2026-12-25)
-    if (setup && !hasStoredSettings()) s.assists = { ...s.assists, fieldCentric: true };
+    // a new phone starts on Easy, so Skip leaves it there (owner, approved 2026-12-26)
+    if (setup && !hasStoredSettings()) {
+      s.assists = { ...s.assists, fieldCentric: true };
+      s.mobileLayout = withTouchPreset(s.mobileLayout, 'simple');
+    }
     // a SAVED game hidden on this channel is dropped as well, not just a hidden
     // URL prefix: `coerceSettings` validates `game` as a `GameId` and knows
     // nothing about channels, so a stored `biobuzz` from an alpha build (the same
@@ -884,11 +888,17 @@ export function App() {
   const openWrapped = (): void => navigate('wrapped');
   /** the rail and the home menu. PROFILE lands on its Appearance page — the "profile" half of
    *  the destination (`ProfileTabs`); the rest map one to one. */
+  /** a phone's Profile opens on your own page, or on Account to sign in */
   const goNav = (n: ShellNav): void =>
-    n === 'profile'
-      ? navigate('account', { sub: 'appearance' })
-      : navigate(n === 'play' ? playHome : screenForNav(n), n === 'configure' && phonePages ? { sub: 'controls' } : {});
-  const profileTab = (t: ProfileTab): void => navigate('account', t === 'appearance' ? { sub: 'appearance' } : {});
+    n !== 'profile'
+      ? navigate(n === 'play' ? playHome : screenForNav(n), n === 'configure' && phonePages ? { sub: 'controls' } : {})
+      : !phonePages
+        ? navigate('account', { sub: 'appearance' })
+        : viewerUsername
+          ? navigate('profile', { username: viewerUsername })
+          : navigate('account');
+  const profileTab = (t: PhoneProfileTab): void =>
+    t === 'overview' && viewerUsername ? navigate('profile', { username: viewerUsername }) : navigate('account', t === 'appearance' ? { sub: 'appearance' } : {});
   /** open a replay. `matchId` is passed only from the admin panel, where the match behind the
    *  replay is known and a moderator may need to correct what it scored. */
   const watchReplay = (replayId: string, matchId?: string): void => {
@@ -2419,6 +2429,7 @@ export function App() {
   const crumbs = crumbsFor(popup ? 'modes' : screen, route.sub, route.username);
   /** where a phone page's Back goes: the page before it, or the lobby when a link opened it */
   const phoneBack = (): void => void (backInApp() || navigate('home'));
+  const profilePhone: PhoneProfileNav = { onBack: phoneBack, onTab: profileTab, username: viewerUsername };
   /** close a popup: back to the Play list it opened from (a Discord activity's room goes to its lobby list) */
   const closePopup = (): void => navigate(screen === 'lobby' && inActivity && discordGroupId ? 'discordlobbies' : playHome);
   /** the frame a popup screen draws its pre-connection states in, passed where `shell` used to be */
@@ -2828,16 +2839,15 @@ export function App() {
       )}
 
       {(screen === 'modes' || popup) && !phonePages && <ModeSelect {...playProps} />}
-      {phoneModes && <PhoneModes {...playProps} />}
+      {phoneModes && <PhoneModes {...playProps} onSignIn={() => navigate('account')} />}
       {phoneLobby && (
         <PhoneLobby
           {...playProps}
           ranked={phoneRanked}
-          covered={!!popup && !phoneRanked}
           onModes={() => navigate('modes')}
           onNav={goNav}
           handle={handle}
-          wrapped={homeWrapped}
+          unseen={homeWrapped?.unseen}
         />
       )}
       {/* PLAY'S PAGE, REHEARSED while Home is idle (`PlayRehearsal.tsx`): what the page shows, with
@@ -3251,7 +3261,7 @@ export function App() {
           signedIn={signedIn}
           viewerUsername={viewerUsername}
           nav={{ game: settings.game, onWatch: watchReplay, onOpenProfile: openProfile, onOpenCompetition: (slug) => navigate('competitions', { sub: slug }) }}
-          onBack={phoneProfile ? () => void (backInApp() || navigate('records')) : undefined}
+          phone={phoneProfile ? { ...profilePhone, onBack: () => void (backInApp() || navigate('records')) } : undefined}
         />
       )}
             {screen === 'download' && <Download />}
@@ -3272,12 +3282,12 @@ export function App() {
           onHandleSaved={setHandle}
           onViewProfile={openProfile}
           onRobotBuilder={() => navigate('configure', { sub: 'robot' })}
-          phone={phoneProfile}
+          phone={phoneProfile ? profilePhone : undefined}
         />
       )}
       {screen === 'account' && route.sub !== 'appearance' && (
         // a reset is stored as given (`commit`): through `update` the gate would keep a hidden import
-        <Account settings={shown} onChange={update} onReset={commit} onDonate={() => navigate('donate')} onTab={profileTab} phone={phoneProfile} />
+        <Account settings={shown} onChange={update} onReset={commit} onDonate={() => navigate('donate')} onTab={profileTab} phone={phoneProfile ? profilePhone : undefined} />
       )}
       {screen === 'accountreset' && <AccountReset onAccount={() => navigate('account')} phone={phoneProfile} />}
       {screen === 'accountverify' && <AccountVerify onAccount={() => navigate('account')} phone={phoneProfile} />}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ComponentProps, type ReactNode } from 'react';
 import type { GameSettings } from '../game';
 import type { GameId } from '../types';
 import { APP_NAME, seasonFor } from '../seasons';
@@ -88,7 +88,6 @@ export function HomeMenu({
   // this release channel are selectable; the switcher hides itself until there are
   // ≥2 to choose between.
   const games = visibleGames();
-  const [authOpen, setAuthOpen] = useState(false);
 
   // site-wide counters (players + games played), when the server is configured
   const [stats, setStats] = useState<GlobalStats | null>(null);
@@ -167,32 +166,6 @@ export function HomeMenu({
         </span>
       ))}
     </div>
-  );
-
-  /* DSIM WRAPPED, in its window only: one line and Open, under the keycaps it does not compete with;
-     the title card's identity in small (its brand-green field, the tile seams, the bold year) */
-  const openYear = (): void => {
-    if (wrapped?.entry === 'signin') {
-      wrappedStore.markSignIn();
-      setAuthOpen(true);
-    } else wrapped?.onOpen();
-  };
-  const year = wrapped && (
-    <button className="ds-menu-btn ds-home-wrapped" onClick={openYear}>
-      <span className="ml">
-        {wrapped.entry === 'signin' ? (
-          <>
-            Sign in to see your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b>
-          </>
-        ) : (
-          <>
-            Your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b> on DSIM
-          </>
-        )}
-        {wrapped.entry === 'preview' && <span className="ds-wr-tag">Preview</span>}
-      </span>
-      <span className="mh">{wrapped.entry === 'signin' ? 'Sign in' : 'Open'}</span>
-    </button>
   );
 
   return (
@@ -280,9 +253,7 @@ export function HomeMenu({
         ))}
       </nav>
 
-      {year}
-      {authOpen && <AuthPanel onClose={() => setAuthOpen(false)} />}
-
+      {wrapped && <YearButton wrapped={wrapped} />}
       {stage && links}
 
       {multiplayer && (
@@ -349,5 +320,37 @@ function MoreSheet({ title = 'More', extra, onClose }: { title?: string; extra: 
         </div>
       </div>
     </div>
+  );
+}
+
+/** DSIM WRAPPED, in its window only: one line and Open, in the title card's identity in small (its
+ *  brand-green field, the tile seams, the bold year). Home's, and a phone's Settings > About. */
+export function YearButton({ wrapped }: { wrapped: NonNullable<ComponentProps<typeof HomeMenu>['wrapped']> }) {
+  const [authOpen, setAuthOpen] = useState(false);
+  const open = (): void => {
+    if (wrapped.entry === 'signin') {
+      wrappedStore.markSignIn();
+      setAuthOpen(true);
+    } else wrapped.onOpen();
+  };
+  return (
+    <>
+      <button className="ds-menu-btn ds-home-wrapped" onClick={open}>
+        <span className="ml">
+          {wrapped.entry === 'signin' ? (
+            <>
+              Sign in to see your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b>
+            </>
+          ) : (
+            <>
+              Your <b className="ds-home-wrapped-year">{WRAPPED_YEAR}</b> on DSIM
+            </>
+          )}
+          {wrapped.entry === 'preview' && <span className="ds-wr-tag">Preview</span>}
+        </span>
+        <span className="mh">{wrapped.entry === 'signin' ? 'Sign in' : 'Open'}</span>
+      </button>
+      {authOpen && <AuthPanel onClose={() => setAuthOpen(false)} />}
+    </>
   );
 }

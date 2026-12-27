@@ -121,8 +121,8 @@ function fitFov(fovDeg: number, w: number, h: number, ins: SceneInsets): number 
   return Math.min(100, (halfH * 360) / Math.PI);
 }
 
-/** how far the robot's frame runs under a phone Play's modes panel, so the robot stays large (the approved
- *  close camera); its intake still clears the panel */
+/** how far the robot's frame runs under what is on a phone's right, so the robot stays large (the approved
+ *  close camera); its intake still clears it */
 const PHONE_UNDER = 116;
 
 function insetsFor(view: StageView, w: number, h: number): SceneInsets {
