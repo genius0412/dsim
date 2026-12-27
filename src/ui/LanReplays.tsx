@@ -11,6 +11,7 @@ import {
 } from '../net/lanRuns';
 import { SIM_DT } from '../config';
 import { fmtDay } from './fmtDate';
+import { PhoneRow, PhoneRows } from './PhoneRows';
 import { useLanEnabled } from './useLanEnabled';
 
 /**
@@ -94,6 +95,8 @@ interface LanReplaysProps {
   onWatchLocal?: (replay: Replay) => void;
   /** the panel header's contents in place of "LAN matches" (My records' history picker) */
   head?: ReactNode;
+  /** a phone's own page: one-line rows (`PhoneRows.tsx`) in place of the table */
+  phone?: boolean;
 }
 
 /**
@@ -114,7 +117,7 @@ export function LanReplays(props: LanReplaysProps) {
   return <LanReplaysPanel {...props} />;
 }
 
-function LanReplaysPanel({ signedIn, game, onWatchId, onWatchLocal, head }: LanReplaysProps) {
+function LanReplaysPanel({ signedIn, game, onWatchId, onWatchLocal, head, phone = false }: LanReplaysProps) {
   const [remote, setRemote] = useState<LanRun[]>([]);
   const [local, setLocal] = useState<LanRunMeta[]>([]);
 
@@ -133,6 +136,22 @@ function LanReplaysPanel({ signedIn, game, onWatchId, onWatchLocal, head }: LanR
   }, [signedIn, game]);
 
   const rows = mergeRuns(remote, local);
+  const canWatch = (r: Row): boolean => !!(r.localId && loadLanReplay(r.localId)) || !!r.replayId;
+  const watch = (r: Row): void => {
+    // prefer the LOCAL log: no round trip, and it is the copy that exists
+    // whether or not the upload ever landed
+    const body = r.localId ? loadLanReplay(r.localId) : null;
+    if (body && onWatchLocal) onWatchLocal(body);
+    else if (r.replayId && onWatchId) onWatchId(r.replayId);
+  };
+  /* named and confirmed, naming the match (design review 09-01): a LAN log
+     that never uploaded exists nowhere else */
+  const remove = (r: Row): void => {
+    const what = `the ${fmtDay(r.at)} LAN match (${r.score.red}–${r.score.blue})`;
+    if (!window.confirm(`Remove ${what} from this ${phone ? 'device' : 'computer'}?`)) return;
+    deleteLocalLanRun(r.localId!);
+    reload();
+  };
   // no loading state on purpose: there is nothing to say while a list that is usually empty
   // loads, and a spinner that resolves to nothing is worse than nothing. PICKED in My records'
   // history (`head`), it is what the player asked for, so it says it is empty instead.
@@ -152,6 +171,30 @@ function LanReplaysPanel({ signedIn, game, onWatchId, onWatchLocal, head }: LanR
   return (
     <div className="ds-panel">
       <div className="ds-panel-h">{head ?? <span className="ds-panel-title">LAN matches</span>}</div>
+      {phone ? (
+        <PhoneRows>
+          {rows.map((r) => (
+            <PhoneRow
+              key={r.key}
+              title={fmtDay(r.at)}
+              sub={[`${r.drivers} ${r.drivers === 1 ? 'driver' : 'drivers'}`, r.ticks > 0 && runLength(r.ticks)].filter(Boolean).join(' · ')}
+              value={`${r.score.red}–${r.score.blue}`}
+              actions={
+                <>
+                  <button className="ds-btn small ph-row-act" aria-label={`Watch the ${fmtDay(r.at)} LAN match, ${r.score.red} to ${r.score.blue}`} disabled={!canWatch(r)} onClick={() => watch(r)}>
+                    <span aria-hidden="true">▶</span>
+                  </button>
+                  {r.localId && (
+                    <button className="ds-btn small ghost ph-row-act" aria-label={`Remove the ${fmtDay(r.at)} LAN match, ${r.score.red} to ${r.score.blue}, from this device`} onClick={() => remove(r)}>
+                      <span aria-hidden="true">✕</span>
+                    </button>
+                  )}
+                </>
+              }
+            />
+          ))}
+        </PhoneRows>
+      ) : (
       <div className="ds-table-scroll">
         <table className="ds-table">
           <thead>
@@ -177,28 +220,15 @@ function LanReplaysPanel({ signedIn, game, onWatchId, onWatchLocal, head }: LanR
                   <span className="pr-actions">
                     <button
                       className="ds-btn small"
-                      onClick={() => {
-                        // prefer the LOCAL log: no round trip, and it is the copy that exists
-                        // whether or not the upload ever landed
-                        const body = r.localId ? loadLanReplay(r.localId) : null;
-                        if (body && onWatchLocal) onWatchLocal(body);
-                        else if (r.replayId && onWatchId) onWatchId(r.replayId);
-                      }}
-                      disabled={!(r.localId && loadLanReplay(r.localId)) && !r.replayId}
+                      onClick={() => watch(r)}
+                      disabled={!canWatch(r)}
                     >
                       <span aria-hidden="true">▶</span> Watch
                     </button>
-                    {/* named and confirmed, naming the match (design review 09-01): a LAN log
-                        that never uploaded exists nowhere else */}
                     {r.localId && (
                       <button
                         className="ds-btn small ghost"
-                        onClick={() => {
-                          const what = `the ${fmtDay(r.at)} LAN match (${r.score.red}–${r.score.blue})`;
-                          if (!window.confirm(`Remove ${what} from this computer?`)) return;
-                          deleteLocalLanRun(r.localId!);
-                          reload();
-                        }}
+                        onClick={() => remove(r)}
                         aria-label={`Remove the ${fmtDay(r.at)} LAN match, ${r.score.red} to ${r.score.blue}, from this computer`}
                       >
                         <span aria-hidden="true">✕</span>
@@ -211,6 +241,7 @@ function LanReplaysPanel({ signedIn, game, onWatchId, onWatchLocal, head }: LanR
           </tbody>
         </table>
       </div>
+      )}
       <p className="ds-panel-foot ds-hint">
         {signedIn
           ? `Matches you hosted. The last ${MAX_LOCAL_LAN_RUNS} stay on this computer.`

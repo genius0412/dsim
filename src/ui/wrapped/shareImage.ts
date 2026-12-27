@@ -1,4 +1,4 @@
-import type { WrappedData } from '../../wrapped';
+import type { WrappedCardId, WrappedData } from '../../wrapped';
 import { gameSplit, headlines } from './format';
 import { grainCanvas } from './grain';
 import { BLOBS } from './motion';
@@ -60,14 +60,8 @@ function fit(ctx: CanvasRenderingContext2D, text: string, font: (px: number) => 
   return px;
 }
 
-export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null): Promise<Blob> {
-  const ui = token('--ds-font-ui');
-  const mono = token('--ds-font-mono');
-  const fill = token('--ds-wr-pitch');
-  const ink = token('--ds-wr-pitch-ink');
-  const hi = token('--ds-wr-pitch-hi');
-  const gameFill = (g: string): string => token(`--ds-wr-${g}`);
-
+/** the faces loaded, the mark drawn and an empty picture: what both images start from */
+async function blank(ui: string, mono: string, logo: SVGSVGElement | null) {
   await document.fonts.ready;
   await Promise.all([
     document.fonts.load(`800 96px ${ui}`),
@@ -81,6 +75,133 @@ export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null)
   canvas.height = SHARE_H;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('no 2D context');
+  return { canvas, ctx, mark };
+}
+
+/** a card's soft shapes at rest, then the grain, over whatever is drawn */
+function depth(ctx: CanvasRenderingContext2D, hi: string, blobs: readonly (readonly [number, number, number])[], alpha = 0.2): void {
+  // rings of a little alpha each, so the stack falls off linearly like the card's gradient
+  const u = SHARE_W / 36;
+  ctx.fillStyle = hi;
+  for (const [bx, by, bs] of blobs) {
+    const r = (bs * u) / 2;
+    for (let k = 0; k < 20; k++) {
+      ctx.globalAlpha = alpha / 20;
+      ctx.beginPath();
+      ctx.arc((bx / 100) * SHARE_W, (by / 100) * SHARE_H, r * (1 - k / 20), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+  const grain = grainCanvas();
+  const pattern = grain && ctx.createPattern(grain, 'repeat');
+  if (pattern) {
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0, 0, SHARE_W, SHARE_H);
+  }
+}
+
+const png = (canvas: HTMLCanvasElement): Promise<Blob> =>
+  new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob returned nothing'))), 'image/png'),
+  );
+
+/**
+ * ONE CARD AS A PICTURE (a phone's Share on every card): its colour, its label, its figures and its lines,
+ * large, with the player and the address. The words are READ OFF THE CARD, so the picture cannot say
+ * something the card does not. Its charts are not drawn. The people card is two colours, one above the other.
+ */
+export async function drawCardImage(card: HTMLElement, id: WrappedCardId, d: WrappedData, logo: SVGSVGElement | null): Promise<Blob> {
+  const ui = token('--ds-font-ui');
+  const mono = token('--ds-font-mono');
+  const { canvas, ctx, mark } = await blank(ui, mono, logo);
+  const M = 88;
+  const W = SHARE_W - 2 * M;
+  const halves = [...card.querySelectorAll<HTMLElement>('.wr-half')];
+  const blocks = halves.length ? halves : [card];
+  const H = SHARE_H / blocks.length;
+  const colours = blocks.map((b) => {
+    const s = getComputedStyle(b);
+    return { fill: s.getPropertyValue('--wr-fill').trim(), ink: s.getPropertyValue('--wr-ink').trim(), hi: s.getPropertyValue('--wr-hi').trim() };
+  });
+  blocks.forEach((_, i) => {
+    ctx.fillStyle = colours[i].fill;
+    ctx.fillRect(0, i * H, SHARE_W, H);
+  });
+  if (id === 'title') drawMat(ctx, SHARE_W, SHARE_H);
+  // on a light field the shapes are a shade of the ink, as in `wrapped.css`
+  const light = id === 'time' || id === 'standing' || id === 'game';
+  if (blocks.length === 1) depth(ctx, colours[0].hi, BLOBS[id] ?? [], light ? 0.09 : 0.2);
+  ctx.textBaseline = 'alphabetic';
+
+  blocks.forEach((b, i) => {
+    const said = (el: Element): string => (el.querySelector('.ds-sr') ?? el).textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    /** a line of the picture: its text, its largest size, its face, and how much of the ink it takes */
+    const rows: { text: string; px: number; font: (px: number) => string; dim?: boolean; hi?: boolean }[] = [];
+    const big = (px: number): string => `800 ${px}px ${ui}`;
+    const num = (px: number): string => `700 ${px}px ${mono}`;
+    const small = (text: string): void => void rows.push({ text, px: 40, font: (px) => `700 ${px}px ${ui}`, dim: true });
+    const label = b.querySelector('.wr-eb');
+    if (label) rows.push({ text: said(label), px: 60, font: big });
+    const heroes = [...b.querySelectorAll('.wr-hero, .wr-year, .wr-together')];
+    for (const h of heroes) {
+      const word = h.matches('.word');
+      rows.push({ text: said(h), px: (word ? 150 : 300) / (blocks.length > 1 ? 1.6 : heroes.length > 1 ? 1.2 : 1), font: word ? big : num, hi: !word });
+      const unit = h.querySelector('.wr-hero-unit, .wr-together-k');
+      if (unit) small(unit.textContent ?? '');
+    }
+    b.querySelectorAll('.wr-line, .wr-place, .wr-name, .wr-user').forEach((e) => small(said(e)));
+    b.querySelectorAll('.wr-chip').forEach((e) => small([...e.children].map((c) => c.textContent).join(': ')));
+    b.querySelectorAll('.wr-values > div, .wr-stats > div').forEach((e) =>
+      small(`${e.querySelector('dt')?.textContent ?? ''}: ${said(e.querySelector('dd') ?? e)}`),
+    );
+    const badges = [...b.querySelectorAll('.wr-badge-name')].map((e) => e.textContent).join(', ');
+    if (badges) small(badges);
+    const sized = rows
+      .filter((r) => r.text)
+      .map((r) => {
+        const px = fit(ctx, r.text, r.font, r.px, W);
+        return { ...r, px, h: px * (r.dim ? 1.5 : 1.15) };
+      });
+    // between the mark at the top and the address at the foot, in the middle of what is left
+    const top = i * H + (i === 0 ? 200 : 48);
+    const foot = (i + 1) * H - (i === blocks.length - 1 ? 150 : 48);
+    const tall = sized.reduce((n, r) => n + r.h, 0);
+    const k = Math.min(1, (foot - top) / tall);
+    let y = top + Math.max(0, (foot - top - tall) / 2);
+    for (const r of sized) {
+      ctx.fillStyle = r.hi ? colours[i].hi : colours[i].ink;
+      ctx.globalAlpha = r.dim ? 0.8 : 1;
+      ctx.font = r.font(Math.floor(r.px * k));
+      y += r.h * k;
+      ctx.fillText(r.text, M, y - r.h * k * 0.22);
+    }
+  });
+
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colours[0].ink;
+  if (mark) ctx.drawImage(mark, M, M, 72, 72);
+  ctx.font = `800 52px ${ui}`;
+  ctx.fillText('DSIM', M + (mark ? 92 : 0), M + 54);
+  ctx.fillStyle = colours[colours.length - 1].ink;
+  ctx.globalAlpha = 0.8;
+  const who = d.username ? `@${d.username}` : d.handle;
+  ctx.font = `600 ${fit(ctx, who, (px) => `600 ${px}px ${mono}`, 32, W * 0.55)}px ${mono}`;
+  ctx.fillText(who, M, SHARE_H - M);
+  ctx.font = `600 28px ${mono}`;
+  ctx.textAlign = 'right';
+  ctx.fillText('playdsim.com', M + W, SHARE_H - M);
+  return png(canvas);
+}
+
+export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null): Promise<Blob> {
+  const ui = token('--ds-font-ui');
+  const mono = token('--ds-font-mono');
+  const fill = token('--ds-wr-pitch');
+  const ink = token('--ds-wr-pitch-ink');
+  const hi = token('--ds-wr-pitch-hi');
+  const gameFill = (g: string): string => token(`--ds-wr-${g}`);
+  const { canvas, ctx, mark } = await blank(ui, mono, logo);
   const spacing = (px: number): void => {
     // letter-spacing on a canvas is not everywhere yet; the property is ignored where it is missing
     (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${px}px`;
@@ -102,25 +223,7 @@ export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null)
   solid(fill);
   ctx.fillRect(0, 0, SHARE_W, SHARE_H);
   drawMat(ctx, SHARE_W, SHARE_H);
-  // the soft shapes: rings of a little alpha each, so the stack falls off linearly like the card's gradient
-  const u = SHARE_W / 36;
-  ctx.fillStyle = hi;
-  for (const [bx, by, bs] of BLOBS.summary) {
-    const r = (bs * u) / 2;
-    for (let k = 0; k < 20; k++) {
-      ctx.globalAlpha = 0.2 / 20;
-      ctx.beginPath();
-      ctx.arc((bx / 100) * SHARE_W, (by / 100) * SHARE_H, r * (1 - k / 20), 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.globalAlpha = 1;
-  const grain = grainCanvas();
-  const pattern = grain && ctx.createPattern(grain, 'repeat');
-  if (pattern) {
-    ctx.fillStyle = pattern;
-    ctx.fillRect(0, 0, SHARE_W, SHARE_H);
-  }
+  depth(ctx, hi, BLOBS.summary);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
 
@@ -205,9 +308,7 @@ export async function drawShareImage(d: WrappedData, logo: SVGSVGElement | null)
   spacing(0);
   ctx.globalAlpha = 1;
 
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob returned nothing'))), 'image/png'),
-  );
+  return png(canvas);
 }
 
 /** can this browser share an image FILE (not only a link)? */

@@ -142,6 +142,50 @@ export function PenaltyLog({
   );
 }
 
+/** THE SAME LOG ON A PHONE HELD UPRIGHT: one row a call under the playback buttons, a finger's size */
+export function PhoneFouls({ entries, done, solo, onSeek }: Parameters<typeof PenaltyLog>[0]) {
+  return (
+    <section className="ph-fouls">
+      <h2>Fouls</h2>
+      {entries.length === 0 ? (
+        <p>{done ? 'No fouls in this match.' : 'No fouls yet.'}</p>
+      ) : (
+        <ol>
+          {entries.map((e, i) => {
+            const { line } = e;
+            const side = line.kind === 'foul' ? line.offender : line.alliance;
+            const what =
+              line.kind === 'foul'
+                ? line.severity === 'major' ? 'Major foul' : 'Minor foul'
+                : line.kind === 'warning' ? 'Warning' : line.colour === 'red' ? 'Red card' : 'Yellow card';
+            return (
+              <li key={`${e.tick}-${i}`}>
+                <button
+                  onClick={(ev) => {
+                    ev.currentTarget.closest('.ph-replay')?.scrollTo(0, 0); // to the field it is about
+                    onSeek(e.tick);
+                  }}
+                >
+                  <span className={`ph-foul-side ${side}`}>{side === 'red' ? 'RED' : 'BLUE'}</span>
+                  <span className="ph-foul-what">
+                    <b>{what}</b>
+                    <small>{whenLabel(e).toLowerCase()}</small>
+                    <span>{line.kind === 'card' ? `${line.who} · ${line.rule}` : line.rule}</span>
+                  </span>
+                  {line.kind === 'foul' && (
+                    <span className="ds-num">{solo ? `\u2212${line.points}` : `+${line.points} ${line.awardedTo}`}</span>
+                  )}
+                  <span aria-hidden="true">›</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 /**
  * THE SCORE EDITOR — a moderator correcting what a finished match is recorded as having
  * scored, while watching the match.

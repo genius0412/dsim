@@ -2111,7 +2111,7 @@ export function renderChecks(check: Check): void {
     const css = readFileSync(join(root, 'src', 'ui', 'styles.css'), 'utf8');
     const view = readFileSync(join(root, 'src', 'ui', 'GameView.tsx'), 'utf8');
     check('styles.css scrims the HUD bands in the 3D view (.game-root.view-3d [data-hud-band])', css.includes('.game-root.view-3d [data-hud-band]'));
-    check('GameView puts `view-3d` on .game-root when a scene canvas is live', view.includes("'game-root view-3d'"));
+    check('GameView puts `view-3d` on .game-root when a scene canvas is live', view.includes("scene3d ? ' view-3d' : ''"));
   }
 
   graphicsChecks(check, allFiles);
@@ -7353,7 +7353,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
     // another lane's `src/types.ts` plus a settings migration, for a control pressed twice a
     // session), and only for the game that HAS a 3D view.
     const mobileSrc = readFileSync(join(root, 'src', 'ui', 'MobileControls.tsx'), 'utf8');
-    check('the touch layer has a 2D/3D toggle, gated to BIOBUZZ', mobileSrc.includes('mobile-view-btn') && mobileSrc.includes("game === 'biobuzz'"));
+    check('the touch layer has no 2D/3D button: the view is a setting (owner, 2026-12)', !mobileSrc.includes('mobile-view-btn') && !mobileSrc.includes('toggleViewPref'));
     check('...and it is NOT a draggable layout key', !/['"]view['"]\s*:/.test(mobileSrc) && !mobileSrc.includes("L['view']"));
     check('the view key is armed for the whole match by the INPUT layer, not by the scene', readFileSync(join(root, 'src', 'input', 'input.ts'), 'utf8').includes('installViewKey()'));
 

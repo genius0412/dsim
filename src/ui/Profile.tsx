@@ -13,6 +13,8 @@ import { BadgeMarks } from './BadgeMark';
 import { ProfileFriendActions } from './ProfileFriendActions';
 import { useFriendsCtx } from './friendsContext';
 import type { CareerNav } from './CareerView';
+import { PhoneBar } from './PhoneConfigure';
+import { PhoneRow, PhoneRows } from './PhoneRows';
 import { fetchPlacements, type Placement } from '../net/myCompetitions';
 import { ordinal } from '../notices';
 import { seasonFor } from '../seasons';
@@ -30,6 +32,7 @@ export function Profile({
   signedIn = false,
   viewerUsername = null,
   nav = {},
+  onBack,
 }: {
   username: string;
   /** is *some* account signed in right now (any account, not necessarily this
@@ -39,7 +42,10 @@ export function Profile({
    * show "Add friend"/"Block" pointed at yourself */
   viewerUsername?: string | null;
   nav?: CareerNav;
+  /** A PHONE'S OWN PAGE (owner, approved 2026-12-25): its top row carries Back, the name and Share */
+  onBack?: () => void;
 }) {
+  const phone = !!onBack;
   const configured = gameServerConfigured();
   // the shared menu-shell friends store (one poll for the whole shell) — Profile
   // is always rendered inside AppShell's FriendsProvider
@@ -57,7 +63,23 @@ export function Profile({
     [username, game],
   );
 
-  const head = (stats: UserStats | null) => (
+  const head = (stats: UserStats | null) => phone ? (
+    <PhoneBar
+      onBack={onBack}
+      title={stats?.handle ?? username}
+      // the badges go on the @name's line, so a long name keeps the room beside Share
+      sub={
+        <>
+          <span>@{stats?.username ?? username}</span>
+          <SupporterBadge supporter={stats?.supporter} role={stats?.role} />
+          <BadgeMarks badges={stats?.badges} />
+        </>
+      }
+    >
+      {/* only once there is a player: a mistyped address has nothing to share */}
+      {stats && <ShareButton phone username={stats.username ?? username} />}
+    </PhoneBar>
+  ) : (
     <>
       <h1 className="ds-h1">
         {stats?.handle ?? `@${username}`}
@@ -104,7 +126,9 @@ export function Profile({
       fetchPage={fetchPage}
       nameFallback={`@${username}`}
       head={head}
-      headerAction={(stats) => (
+      headerAction={(stats) => phone ? (
+        !isOwnProfile && signedIn && <div className="ph-acts"><ProfileFriendActions username={username} friends={friends} /></div>
+      ) : (
         <>
           <ShareButton username={stats?.username ?? username} />
           {!isOwnProfile && signedIn && <ProfileFriendActions username={username} friends={friends} />}
@@ -112,8 +136,9 @@ export function Profile({
       )}
       nav={nav}
       notFound={notFound}
+      phone={phone}
     />
-    <Placements username={username} onOpen={nav.onOpenCompetition} />
+    <Placements username={username} onOpen={nav.onOpenCompetition} phone={phone} />
     </>
   );
 }
@@ -123,7 +148,7 @@ export function Profile({
  * a placement is an account's history, not a season's board. Absent when there are none, so a
  * profile with no competitions shows nothing new.
  */
-function Placements({ username, onOpen }: { username: string; onOpen?: (slug: string) => void }) {
+function Placements({ username, onOpen, phone }: { username: string; onOpen?: (slug: string) => void; phone?: boolean }) {
   const [rows, setRows] = useState<Placement[]>([]);
   useEffect(() => {
     let alive = true;
@@ -138,6 +163,25 @@ function Placements({ username, onOpen }: { username: string; onOpen?: (slug: st
       <div className="ds-panel-h">
         <h2 className="ds-panel-title">Competitions</h2>
       </div>
+      {phone ? (
+        <PhoneRows>
+          {rows.map((r) => (
+            <PhoneRow
+              key={r.slug}
+              title={r.name}
+              sub={`${seasonFor(r.game).name}${r.completedAt ? ` · ${fmtDay(r.completedAt)}` : ''}${r.official ? ' · Official' : ''}`}
+              value={r.place ? `${ordinal(r.place)} of ${r.entrants}` : 'Unplaced'}
+              actions={
+                onOpen && (
+                  <button className="ds-btn small ph-row-act" aria-label={`Open ${r.name}`} onClick={() => onOpen(r.slug)}>
+                    <span aria-hidden="true">›</span>
+                  </button>
+                )
+              }
+            />
+          ))}
+        </PhoneRows>
+      ) : (
       <div className="ds-table-scroll">
         <table className="ds-table">
           <tbody>
@@ -168,6 +212,7 @@ function Placements({ username, onOpen }: { username: string; onOpen?: (slug: st
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

@@ -8,7 +8,8 @@ import {
 } from '../net/api';
 import { SupporterBadge } from './SupporterBadge';
 import { BadgeMarks } from './BadgeMark';
-import { fmtDayTime } from './fmtDate';
+import { fmtDay, fmtDayTime } from './fmtDate';
+import { PhoneRow, PhoneRows } from './PhoneRows';
 
 export type TypeFilter = NonNullable<MatchHistoryOpts['type']>;
 type ResultFilter = NonNullable<MatchHistoryOpts['result']>;
@@ -134,6 +135,43 @@ function ScoreCell({ r }: { r: MatchHistoryEntry }) {
   return <span>{r.score}</span>;
 }
 
+/** one match as a phone's row, from the side of the player whose list it is */
+function PhoneMatch({ r, userId, onWatch, onOpenProfile }: { r: MatchHistoryEntry; userId?: string; onWatch?: (replayId: string) => void; onOpenProfile?: (username: string) => void }) {
+  const run = r.kind === 'record';
+  const side = r.players.find((p) => p.userId === userId)?.alliance;
+  const others = r.players.filter((p) => p.userId !== userId && (run || p.alliance !== side)).map((p) => p.handle).join(', ');
+  const type = run ? typeLabel(r) : `${r.ranked ? 'Ranked' : 'Custom'} ${r.mode}`;
+  const title = run ? type : others ? `vs ${others}` : type;
+  const day = fmtDay(r.createdAt);
+  const both = r.redScore != null && r.blueScore != null;
+  const value = run || !both ? r.score : side === 'blue' ? `${r.blueScore}–${r.redScore}` : `${r.redScore}–${r.blueScore}`;
+  return (
+    <PhoneRow
+      word={run ? 'Run' : r.won == null ? '–' : r.won ? 'Win' : 'Loss'}
+      tone={run || r.won == null ? undefined : r.won ? 'win' : 'loss'}
+      title={title}
+      sub={run ? (others ? `${day} · with ${others}` : day) : others ? `${day} · ${type}` : day}
+      value={value}
+      actions={
+        r.replayId &&
+        onWatch && (
+          <button className="ds-btn small ph-row-act" aria-label={`Watch the replay, ${title}, ${value}`} onClick={() => onWatch(r.replayId!)}>
+            <span aria-hidden="true">▶</span>
+          </button>
+        )
+      }
+    >
+      <Players r={r} onOpenProfile={onOpenProfile} />
+      <span>{fmtDayTime(r.createdAt)}</span>
+      {r.eloBefore != null && r.eloAfter != null && (
+        <span>
+          Rating {r.eloBefore} to {r.eloAfter} <b>({r.eloAfter >= r.eloBefore ? '+' : '−'}{Math.abs(r.eloAfter - r.eloBefore)})</b>
+        </span>
+      )}
+    </PhoneRow>
+  );
+}
+
 /**
  * Paginated, filterable match history for a player — the core of the Career page
  * and public profiles. Shows every persisted game (ranked + custom versus AND
@@ -153,6 +191,8 @@ export function MatchHistory({
   head,
   type: typeProp,
   slim = false,
+  phone = false,
+  userId,
 }: {
   fetchPage: (opts: MatchHistoryOpts) => Promise<MatchHistoryPage>;
   /** the selected period's balance_version, or null for the live season */
@@ -167,6 +207,10 @@ export function MatchHistory({
   type?: TypeFilter;
   /** MY RECORDS' FORM: no Result filter and no page-size select, 20 a page (`docs/records-redesign.md`) */
   slim?: boolean;
+  /** a phone's own page: one-line rows (`PhoneRows.tsx`) in place of the table */
+  phone?: boolean;
+  /** whose history it is, so a phone's row can say who they played and put their score first */
+  userId?: string;
 }) {
   const [ownType, setType] = useState<TypeFilter>('all');
   const type = typeProp ?? ownType;
@@ -291,6 +335,13 @@ export function MatchHistory({
       )}
       {(status === 'ok' || refetching) && total > 0 && page && (
         <>
+          {phone ? (
+            <PhoneRows busy={refetching}>
+              {page.rows.map((r) => (
+                <PhoneMatch key={`${r.kind}-${r.id}`} r={r} userId={userId} onWatch={onWatch} onOpenProfile={onOpenProfile} />
+              ))}
+            </PhoneRows>
+          ) : (
           <div className="ds-table-scroll tall" aria-busy={refetching}>
             <table className={`ds-table mh-table${slim ? ' slim' : ''}`}>
               <thead>
@@ -364,6 +415,7 @@ export function MatchHistory({
               </tbody>
             </table>
           </div>
+          )}
           <div className="mh-pager">
             <span className="mh-count">
               {from}–{to} of {total}

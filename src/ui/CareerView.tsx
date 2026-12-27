@@ -38,6 +38,7 @@ export function CareerView({
   headerAction,
   nav = {},
   notFound,
+  phone = false,
 }: {
   loadStats: (season?: number) => Promise<UserStats>;
   fetchPage: (opts: MatchHistoryOpts) => Promise<MatchHistoryPage>;
@@ -50,6 +51,8 @@ export function CareerView({
   nav?: CareerNav;
   /** shown instead of the panels when `loadStats` 404s (unknown profile) */
   notFound?: ReactNode;
+  /** a phone's own page: the pickers name the period, and `headerAction` is a row under the card */
+  phone?: boolean;
 }) {
   const [seasons, setSeasons] = useState<SeasonInfo[]>([]);
   const [current, setCurrent] = useState<number | null>(null);
@@ -126,25 +129,31 @@ export function CareerView({
         <>
           {/* the SAME period heading the Leaderboard tab prints (design review 07-08) — the
               period used to live only in the panel title, beside a second FINAL chip */}
-          <h2 className="ds-h2 ds-period-head">
-            {seasonLabel}
-            {archived ? ' · final' : ''}
-          </h2>
-          <PeriodPicker seasons={seasons} current={current} value={season} onChange={setSeason} label="Period" />
+          {!phone && (
+            <h2 className="ds-h2 ds-period-head">
+              {seasonLabel}
+              {archived ? ' · final' : ''}
+            </h2>
+          )}
+          <PeriodPicker seasons={seasons} current={current} value={season} onChange={setSeason} label={phone ? undefined : 'Period'} />
           <CareerPanel
             stats={stats}
             status={status}
             error={error}
             name={name}
             archived={archived}
-            headerAction={headerAction?.(stats)}
+            headerAction={phone ? undefined : headerAction?.(stats)}
+            phone={phone}
           />
+          {phone && headerAction?.(stats)}
           <MatchHistory
             fetchPage={fetchPage}
             season={season}
             seasonLabel={info ? periodLabel(info) : 'this period'}
             onWatch={nav.onWatch}
             onOpenProfile={nav.onOpenProfile}
+            phone={phone}
+            userId={stats?.userId}
           />
         </>
       )}

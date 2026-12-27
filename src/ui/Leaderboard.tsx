@@ -145,6 +145,7 @@ export function Leaderboard({
   onGame,
   onWatch,
   onOpenProfile,
+  phone = false,
 }: {
   myUserId?: string | null;
   game: GameId;
@@ -155,6 +156,8 @@ export function Leaderboard({
   onGame: (g: GameId) => void;
   onWatch?: (replayId: string) => void;
   onOpenProfile?: (username: string) => void;
+  /** a phone's own page (`Records.tsx`): the game is picked in its top row, not among the filters */
+  phone?: boolean;
 }) {
   const { board, cat, dt, season } = query;
   const score = isScoreBoard(board);
@@ -312,13 +315,14 @@ export function Leaderboard({
   const refetching = status === 'loading' && rows.length > 0;
   const viewing = season ?? current;
   const archived = viewing != null && current != null && viewing < current;
-  const games = visibleGameIds();
+  const games = phone ? [] : visibleGameIds();
+  const dtLabel = (d: BoardQuery['dt']): string => (phone && d === 'overall' ? 'Any drivetrain' : dtName(d));
   const set = (patch: Partial<BoardQuery>): void => onQuery({ ...query, ...patch, me: false });
   const viewingInfo = seasons.find((x) => x.season === viewing);
   // the phone's filter button says what the line is set to, most-changed first (it ellipsizes from the end)
   const summary = [
     score ? CATEGORY_LABELS[cat] : null,
-    score ? dtName(dt) : null,
+    score ? dtLabel(dt) : null,
     viewingInfo ? `${periodLabel(viewingInfo)}${archived ? ' (final)' : ''}` : null,
     games.length > 1 ? seasonFor(game).name : null,
   ]
@@ -371,7 +375,7 @@ export function Leaderboard({
               <select className="ds-select" aria-label="Drivetrain" value={dt} onChange={(e) => set({ dt: e.target.value as BoardQuery['dt'] })}>
                 {DRIVETRAIN_BOARDS.map((d) => (
                   <option key={d} value={d}>
-                    {dtName(d)}
+                    {dtLabel(d)}
                   </option>
                 ))}
               </select>

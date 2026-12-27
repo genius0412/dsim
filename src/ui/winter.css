@@ -47,8 +47,9 @@
 
 /* ---- every other shell page: a small string under the bar. It is the page's own background, so it is
    behind the text, takes no space and scrolls away with the page. Its last peg is `--wx-end` from the right
-   edge, clear of the friends panel, and the first layer covers the tiles after that peg ---- */
-:root[data-winter] .ds-app:not(.on-stage, .is-home) {
+   edge, clear of the friends panel, and the first layer covers the tiles after that peg. Not on a phone's
+   menu pages: they have no bar, and the string showed in pieces between their cards ---- */
+:root[data-winter] .ds-app:not(.on-stage, .is-home, .ph-menu-app) {
   --wx-end: 0px;
   --wx-top: var(--ds-bar-h);
   background-image: linear-gradient(var(--ds-bg), var(--ds-bg)), var(--wx-lights);

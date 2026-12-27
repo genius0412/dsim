@@ -4,7 +4,7 @@
  * the dressing's keep-outs all move with it; the plan footprint does not; and a replay from before it
  * plays the robot it recorded.
  */
-import type { Artifact, ImportedRobot, RobotSpec, World } from '../../src/types';
+import type { Artifact, ImportedRobot, RobotCommand, RobotSpec, World } from '../../src/types';
 import { SIM_DT, SIM_PATCH } from '../../src/config';
 import {
   BB3_CHASSIS_TOP_Z,
@@ -33,6 +33,7 @@ import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { chassis3dMechShapes, chassis3dPlanEnvelope, chassis3dShapes } from '../../src/games/biobuzz/sim3d/bodies';
 import { ReplayPlayer, runRecordMatch, stampReplayRules, type Replay } from '../../src/sim/replay';
+import { disposePhysics3dFor } from '../../src/games/biobuzz/sim3d/engine';
 import { sanitizeReplay } from '../../src/net/sanitize';
 import { bbCoerce, cmd, setup, type Check } from './harness';
 
@@ -173,6 +174,23 @@ export function bodyHeightChecks(check: Check): void {
     const old: Replay = { ...rec, patch: 16 };
     check('SIM_PATCH 17: a replay stamped 16 gets the low deck on every robot, 14 for no height, and its own 12', J2(new ReplayPlayer(old).world) === J([[true, 12, 12], [true, undefined, 14]]), J2(new ReplayPlayer(old).world));
     check('SIM_PATCH 17: ...a live one gets neither, and playing it leaves the container as it was', J2(new ReplayPlayer(rec).world) === J([[undefined, 14, 14], [undefined, undefined, 16]]) && rec.patch === SIM_PATCH && setups[0].spec.heightIn === 12, J2(new ReplayPlayer(rec).world));
+    // `seekTo` in both engines: 3D restores Rapier's own world too (`keepEngine`), so a point must seat twice
+    for (const physics of ['2d', '3d'] as const) {
+      const drive = (t: number): Map<number, RobotCommand> => new Map([0, 1].map((id) => [id, cmd({ driveY: t % 200 < 120 ? 0.9 : -0.6, rotate: id ? 0.3 : -0.2, intake: true, fire: t % 90 < 45 })]));
+      const r = runRecordMatch(12, setups, drive, { game: 'biobuzz', stopTick: 760, physics }).replay;
+      const state = (p: ReplayPlayer): string => J([p.world, p.log]);
+      const at = (t: number): string => {
+        const p = new ReplayPlayer(r);
+        while (p.world.tick < t) p.stepOnce();
+        disposePhysics3dFor(p.world);
+        return state(p);
+      };
+      const p = new ReplayPlayer(r, true);
+      p.seekTo(760);
+      const off = [700, 490, 700, 760, 10, 490].filter((t) => (p.seekTo(t), p.world.tick !== t || state(p) !== at(t)));
+      check(`replay seek (${physics}): every jump, back, ahead and twice from one saved point, is the state a run from the start reaches`, off.length === 0, `off at ${off}`);
+      disposePhysics3dFor(p.world);
+    }
     const cr = runRecordMatch(11, [setup(0, 'blue')], () => new Map(), { game: 'chain', stopTick: 4 }).replay;
     const de = runRecordMatch(11, [setup(0, 'blue')], () => new Map(), { game: 'decode', stopTick: 4 }).replay;
     check('SIM_PATCH 17: ...and the label is on a DECODE and a Chain Reaction replay’s robots too', [cr, de].every((q) => new ReplayPlayer({ ...q, patch: 16 }).world.robots[0].spec.bbLowDeck === true && new ReplayPlayer(q).world.robots[0].spec.bbLowDeck === undefined));

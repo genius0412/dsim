@@ -304,6 +304,9 @@ export interface GameModule extends GameSimModule {
   tutorial?: TutorialSpec;
 }
 
+/** one tab's worth of a builder (a phone's, `PhoneBuilder.tsx`) */
+export type BuilderPart = 'frame' | 'intake' | 'shooter';
+
 /** props for `GameModule.Builder` and `GameModule.DrivingRows` */
 export interface GameBuilderProps {
   spec: RobotSpec;
@@ -333,6 +336,8 @@ export interface GameBuilderProps {
    * placement editor says WHERE along it). Absent ⇒ the full builder, as before.
    */
   hideFrame?: boolean;
+  /** draw this block alone. Absent ⇒ every block */
+  part?: BuilderPart;
 }
 
 /** props for `GameModule.Preview` — matches `RobotPreview` / `ChainRobotPreview` */

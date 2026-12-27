@@ -1,3 +1,4 @@
+import { usePhoneSideways } from './device';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Alliance, RobotSpec, World } from '../types';
 import type { GameId } from '../games/types';
@@ -120,7 +121,17 @@ function fitFov(fovDeg: number, w: number, h: number, ins: SceneInsets): number 
   return Math.min(100, (halfH * 360) / Math.PI);
 }
 
+/** how far the robot's frame runs under a phone Play's modes panel, so the robot stays large (the approved
+ *  close camera); its intake still clears the panel */
+const PHONE_UNDER = 116;
+
 function insetsFor(view: StageView, w: number, h: number): SceneInsets {
+  const top = document.querySelector('.ph-home-view')?.getBoundingClientRect();
+  // the frame runs on a third past the space, under the sponsor, so the robot stands in the middle of the
+  // screen as approved and not up against the game buttons
+  if (top) return { top: top.top, right: 0, bottom: Math.max(0, h - top.bottom - top.height / 3), left: 0 };
+  const phone = view === 'setup' ? document.querySelector('.ph-play-view')?.getBoundingClientRect() : null;
+  if (phone) return { top: 0, right: Math.max(0, w - phone.right - PHONE_UNDER), bottom: 0, left: 0 };
   if (w < 720) return { top: 0, right: 0, bottom: 0, left: 0 };
   if (view === 'home') {
     const col = document.querySelector('.ds-home')?.getBoundingClientRect();
@@ -190,11 +201,11 @@ const mix3 = (a: readonly number[], b: readonly number[], t: number): [number, n
 ];
 const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** can this device show the 3D stage for `game`? The player's own 2D view choice and a phone both say no. */
+/** can this device show the 3D stage for `game`? Phones included (owner, 2026-12: "allow for 3D rendering
+ *  EVERYTHING"); the player's own 2D view choice says no. */
 function wants3d(game: GameId): boolean {
   if (!moduleFor(game).scene) return false;
-  if (getViewPref() !== '3d') return false;
-  return !window.matchMedia('(max-width: 640px) and (pointer: coarse)').matches;
+  return getViewPref() === '3d';
 }
 
 /**
@@ -230,11 +241,14 @@ export function MenuStage({
   view,
   spec,
   alliance,
+  home = false,
 }: {
   game: GameId;
   view: StageView;
   spec: RobotSpec;
   alliance: Alliance;
+  /** a phone's Home: Play's camera, with the robot between the top buttons and Play */
+  home?: boolean;
 }) {
   const [use3d, setUse3d] = useState(() => wants3d(game));
   useEffect(() => setUse3d(wants3d(game)), [game]);
@@ -248,9 +262,10 @@ export function MenuStage({
    * that the 3D replaced a second later (owner: "the 2d field for a split second").
    */
   const [ready3d, setReady3d] = useState(false);
+  const sideways = usePhoneSideways();
   useEffect(() => setReady3d(false), [game, use3d]);
   return (
-    <div className={`ds-stage ${view}`} aria-hidden="true">
+    <div className={`ds-stage ${view}${sideways || home ? ' ph-stage' : ''}${home ? ' ph-stage-home' : ''}`} aria-hidden="true">
       {use3d ? (
         <Stage3d
           game={game}

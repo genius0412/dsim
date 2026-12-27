@@ -23,6 +23,8 @@ export type { ChallengeFormat };
 interface FormatTile {
   format: ChallengeFormat;
   title: string;
+  /** the phone's friend sheet says it in two words */
+  short: string;
   /** server capability this format needs, if any */
   needs?: string;
 }
@@ -35,37 +37,22 @@ interface FormatTile {
  * themselves. The `.od` slot survives ONLY for the two transient states below,
  * which say something the title cannot.
  */
-const TILES: FormatTile[] = [
-  { format: 'ranked2v2', title: '2v2 · Ranked, same team', needs: 'party' },
-  { format: 'casual1v1', title: '1v1 · Room' },
-  { format: 'casual2v2', title: '2v2 · Room' },
-  { format: 'duorecord', title: '2v0 · Co-op record' },
+export const TILES: FormatTile[] = [
+  { format: 'ranked2v2', title: '2v2 · Ranked, same team', short: 'Ranked 2v2', needs: 'party' },
+  { format: 'casual1v1', title: '1v1 · Room', short: '1v1 room' },
+  { format: 'casual2v2', title: '2v2 · Room', short: '2v2 room' },
+  { format: 'duorecord', title: '2v0 · Co-op record', short: 'Co-op record' },
 ];
 
-/**
- * The "Play a friend" challenge picker — chess.com's "New game" chooser, DECODE-
- * shaped. Sending NAVIGATES away (into the lobby, or into the queue for a rated
- * format), which unmounts this modal — so only a failed send ever lands back
- * here, where the reason is shown and the tiles re-enable.
- */
-export function ChallengePicker({
-  username,
-  onPick,
-  onClose,
-}: {
-  username: string;
-  onPick: (format: ChallengeFormat) => Promise<void>;
-  onClose: () => void;
-}) {
+/** sending a challenge, for this picker and the phone's friend sheet: what is going out, what failed, and
+ * which formats this server can take */
+export function useSendChallenge(onPick: (format: ChallengeFormat) => Promise<void>) {
   const [busy, setBusy] = useState<ChallengeFormat | null>(null);
   const [error, setError] = useState<string | null>(null);
   // null until the capability read lands. The gated tiles render DISABLED
   // meanwhile rather than hidden — appearing a beat late is fine, appearing out
   // of nowhere under a cursor that's already moving is not.
   const [caps, setCaps] = useState<string[] | null>(null);
-  // Escape is the ✕, and like the ✕ it does nothing while a challenge is being sent
-  const ref = useDialog(busy ? undefined : onClose);
-  const titleId = useId();
 
   useEffect(() => {
     let alive = true;
@@ -85,6 +72,31 @@ export function ChallengePicker({
       setBusy(null);
     });
   };
+
+  const state = (t: FormatTile): 'ok' | 'checking' | 'unsupported' =>
+    !t.needs || caps?.includes(t.needs) ? 'ok' : caps ? 'unsupported' : 'checking';
+  return { busy, error, pick, state };
+}
+
+/**
+ * The "Play a friend" challenge picker — chess.com's "New game" chooser, DECODE-
+ * shaped. Sending NAVIGATES away (into the lobby, or into the queue for a rated
+ * format), which unmounts this modal — so only a failed send ever lands back
+ * here, where the reason is shown and the tiles re-enable.
+ */
+export function ChallengePicker({
+  username,
+  onPick,
+  onClose,
+}: {
+  username: string;
+  onPick: (format: ChallengeFormat) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { busy, error, pick, state } = useSendChallenge(onPick);
+  // Escape is the ✕, and like the ✕ it does nothing while a challenge is being sent
+  const ref = useDialog(busy ? undefined : onClose);
+  const titleId = useId();
 
   return (
     <div className="ds-modal-backdrop" role="presentation">
@@ -109,8 +121,7 @@ export function ChallengePicker({
 
         <div className="ds-chal-list">
           {TILES.map((t, i) => {
-            const pendingCaps = !!t.needs && caps === null;
-            const unsupported = !!t.needs && caps !== null && !caps.includes(t.needs);
+            const unsupported = state(t) === 'unsupported';
             return (
               <button
                 key={t.format}
@@ -118,7 +129,7 @@ export function ChallengePicker({
                 // first focus on the first real option, not the ✕ `useDialog` would pick;
                 // tile 0 needs no capability, so it is enabled on mount
                 autoFocus={i === 0}
-                disabled={!!busy || pendingCaps || unsupported}
+                disabled={!!busy || state(t) !== 'ok'}
                 onClick={() => pick(t.format)}
               >
                 <span className="ot">{t.title}</span>

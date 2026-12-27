@@ -47,8 +47,8 @@ const other = (a: Alliance): Alliance => (a === 'red' ? 'blue' : 'red');
  * component with a branch per season.
  *
  */
-export function BiobuzzBuilderSlot({ spec, onChange, hideFrame }: GameBuilderProps) {
-  return <BiobuzzBuilder spec={spec} setSpec={onChange} hideFrame={hideFrame} />;
+export function BiobuzzBuilderSlot({ spec, onChange, hideFrame, part }: GameBuilderProps) {
+  return <BiobuzzBuilder spec={spec} setSpec={onChange} hideFrame={hideFrame} part={part} />;
 }
 
 /**

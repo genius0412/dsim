@@ -15,6 +15,7 @@ export function OverlayDialog({
   onClose,
   page = false,
   sheet = false,
+  phone = false,
   children,
 }: {
   title: ReactNode;
@@ -24,6 +25,8 @@ export function OverlayDialog({
   /** a form over a fixed, full-screen surface (the results screen): above it, and on a phone a
    *  full-width sheet at the foot of the window */
   sheet?: boolean;
+  /** a phone's popup: the height of the screen, at a finger's size */
+  phone?: boolean;
   children: ReactNode;
 }) {
   // a form holds typed text, so a press beside it does not throw that away
@@ -33,7 +36,7 @@ export function OverlayDialog({
     <div className={sheet ? 'overlay over-stage' : 'overlay'}>
       <div
         ref={ref}
-        className={page ? 'overlay-panel ds-popup page' : 'overlay-panel ds-popup'}
+        className={`overlay-panel ds-popup${page ? ' page' : ''}${phone ? ' ph-pop' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

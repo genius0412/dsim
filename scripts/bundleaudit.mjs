@@ -71,6 +71,7 @@
  *                `winterKit.ts` fetches it in December and January, unless the player turned the decor off.
  *   credits    — THE CONTRIBUTORS PAGE (`Contributors-*.js`, 2026-12-26) and the arena table it credits from
  *                (`environments-*.js`), which the 3D scene shares. Both were in `main`.
+ *   replay     — THE REPLAY VIEWER (`ReplayView-*.js`, 2026-12-26), its phone pages and its video export.
  *   wrapped    — DSIM WRAPPED (`Wrapped-*.js`), the year-in-review page a player opens once or twice
  *                a year. Lazy for the reason `admin` is, matched by FILENAME before the content scans.
  *   score      — THE CARD PAGE'S MUSIC (`score-*.js`, 2026-12-14): eleven synthesized cues, fetched by
@@ -258,6 +259,8 @@ function routeFor(file, buf) {
   if (/^Winter-[^/]*\.js$/.test(base)) return 'winterpage';
   // the contributors page, and the arena table it shares with the 3D scene
   if (/^(Contributors|environments)-[^/]*\.js$/.test(base)) return 'credits';
+  // the replay viewer (`src/ui/ReplayView.tsx`), by FILENAME like the console
+  if (/^ReplayView-[^/]*\.js$/.test(base)) return 'replay';
   // the card page's music, split from it (`src/ui/wrapped/score.ts`), by FILENAME
   if (/^score-[^/]*\.js$/.test(base)) return 'score';
   // The field mat's tile geometry, by FILENAME: `renderTiles.ts` is imported by the 3D floor and by
@@ -918,6 +921,8 @@ const BASELINE = {
   reveal: { gzip: 11.6 * 1000 },
   // 2026-12-26: NEW, the contributors page, out of `main`. MEASURED 7.48.
   credits: { gzip: 7.5 * 1000 },
+  // 2026-12-26: NEW, the replay viewer, split out of `main` when its phone pages were added
+  replay: { gzip: 17.4 * 1000 },
   // 2026-12-14: NEW, the card page's music (`score.ts`): a cue per card, the game's own sounds as
   // instruments, split out of `wrapped` and fetched when the page opens. MEASURED 10.24.
   score: { gzip: 10.5 * 1000 },
