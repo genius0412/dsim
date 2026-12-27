@@ -14,6 +14,7 @@ body:has(.ph-build) .ph-stage {
   padding: var(--ds-s-2);
   display: flex;
   flex-direction: column;
+  gap: var(--ds-s-1);
   border-right: 1px solid var(--ds-line);
   overflow-y: auto;
   scrollbar-width: none;
@@ -21,11 +22,12 @@ body:has(.ph-build) .ph-stage {
 .ph-build-tabs > .ph-seg {
   flex: none;
   padding: 0 var(--ds-s-3);
+  box-shadow: none;
   text-align: left;
 }
-.ph-build-tabs > .ph-seg[aria-pressed='true'] {
-  background: var(--ds-accent-soft);
-  color: var(--ds-ink);
+.ph-build-tabs > .ph-seg:not([aria-pressed='true']) {
+  border-color: var(--ds-line);
+  color: var(--ds-ink-dim);
 }
 .ph-build-body {
   flex: 1;
@@ -177,8 +179,8 @@ body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
 }
 .ph-set > span {
   flex: 0 0 104px;
-  font-size: var(--ds-t-lg);
-  font-weight: 700;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-control);
 }
 /* the panel's own title says it, and its three answers need the width */
 .ph-set[aria-label='Camera'] > span {
@@ -191,16 +193,20 @@ body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
 .ph-set > div {
   flex: 1;
   display: flex;
+  gap: var(--ds-s-2);
 }
+/* the app's choice tile (`.ds-opt`), a finger high */
 .ph-seg {
+  box-sizing: border-box;
   flex: 1 1 0;
   min-width: 0;
   min-height: 44px;
   padding: 0 var(--ds-s-1);
-  border: 0;
+  border: 1px solid var(--ds-line-strong);
   border-radius: var(--ds-round);
-  background: none;
-  color: var(--ds-mut);
+  background: var(--ds-panel);
+  box-shadow: 2px 2px 0 var(--card-edge, var(--ds-line-soft));
+  color: var(--ds-ink);
   font-family: var(--ds-font-ui);
   font-size: var(--ds-t-md);
   font-weight: 700;
@@ -214,9 +220,12 @@ body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
     font-size: var(--ds-t-sm);
   }
 }
-.ph-seg[aria-pressed='true'] {
-  background: var(--ds-accent);
-  color: var(--ds-accent-ink);
+.ph-seg[aria-pressed='true'],
+span.ph-seg.on {
+  --card-edge: var(--ds-accent-edge);
+  border-color: var(--ds-accent);
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-soft-ink);
 }
 .ph-seg:focus-visible {
   outline: 2px solid var(--ds-accent);
@@ -284,8 +293,11 @@ body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
 .ph-segs {
   display: flex;
   flex-wrap: wrap;
-  border-radius: var(--ds-round);
-  background: var(--ds-tile);
+  gap: var(--ds-s-2);
+}
+/* the head's rule runs the card's width */
+.ph-card > .ds-panel-h {
+  margin: calc(-1 * var(--ds-s-3)) calc(-1 * var(--ds-s-3)) 0;
 }
 /* on a narrow card the answers wrap rather than shrink */
 .ph-card .ph-seg {
@@ -293,14 +305,16 @@ body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
   min-width: 44px;
   padding: 0 var(--ds-s-2);
 }
+/* four sizes: two and two, never three and one */
+@media (max-width: 740px) {
+  .ph-card .ph-set[aria-label='Button size'] .ph-seg {
+    flex-basis: 40%;
+  }
+}
 span.ph-seg {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-span.ph-seg.on {
-  background: var(--ds-accent);
-  color: var(--ds-accent-ink);
 }
 .ph-card .ph-pad {
   box-sizing: border-box;
@@ -336,8 +350,9 @@ span.ph-seg.on {
   position: relative;
   width: 48px;
   height: 28px;
-  border: 1px solid var(--ds-mut);
-  border-radius: var(--ds-round-full);
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-round);
+  background: var(--ds-tile);
 }
 .ph-switch > i::after {
   content: '';
@@ -346,16 +361,16 @@ span.ph-seg.on {
   left: 3px;
   width: 20px;
   height: 20px;
-  border-radius: 50%;
+  border-radius: var(--ds-round-sm);
   background: var(--ds-mut);
 }
 .ph-switch[aria-checked='true'] > i {
   border-color: var(--ds-accent);
-  background: var(--ds-accent);
+  background: var(--ds-accent-soft);
 }
 .ph-switch[aria-checked='true'] > i::after {
   left: 23px;
-  background: var(--ds-accent-ink);
+  background: var(--ds-accent);
 }
 .ph-switch:focus-visible {
   outline: 2px solid var(--ds-accent);
@@ -495,9 +510,6 @@ span.ph-seg.on {
 }
 @media (max-width: 600px) {
   /* four sizes stand two by two rather than three and one */
-  .ph-card .ph-set[aria-label='Button size'] .ph-seg {
-    flex-basis: 40%;
-  }
   .ph-card.ds-panel {
     padding: var(--ds-s-2);
   }

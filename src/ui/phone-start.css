@@ -264,6 +264,20 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.ph-choice > .art > .ph-forward {
+  stroke: var(--ds-on-field-dim);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ph-forward .cap {
+  fill: var(--ds-on-field-accent);
+  stroke: none;
+}
+.ph-forward .go {
+  stroke: var(--ds-on-field-accent);
+  stroke-width: 6;
+}
 .ph-gamepad .body {
   fill: color-mix(in srgb, var(--ds-on-field) 16%, var(--ds-stage-bg));
 }

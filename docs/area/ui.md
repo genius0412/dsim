@@ -1446,8 +1446,10 @@ The decisions are pure functions checked in smoke.
   Discord activity, the desktop shell, a VR headset, crawlers, and `openWithoutSaving`: the legal pages
   and every address a sign-in email or Google returns to. **A new sign-in return address goes there.**
   Windows touch laptops are not touch devices here.
-- **BACK IN A PHONE MENU IS HOME** (owner, 2026-12-26), never the section before it (`phoneBack`). Only a page opened
-  from inside a menu (another player, Changes, Contributors) goes back to it first (`phoneUp`).
+- **BACK ON EVERY PHONE PAGE IS HOME** (owner, twice, 2026-12-26), wherever it was opened from: menus, Modes,
+  another player, a replay (`phoneBack`). Never the page or section before it.
+- **ONE LOOK FOR TABS ON A PHONE** (owner, 2026-12-26): the side tabs (`.ph-rail-tabs`), `.ph-seg`, and any `.ds-seg` or
+  `.ds-tab` inside a phone page, popup or sheet are bordered tiles, the chosen one soft green. Never a solid green pill.
 - ⚠️ **SAFARI PAINTS WHAT HANGS BELOW A CSS COLUMN AT THE TOP OF THE NEXT.** Children of `.ph-cols` are inline-block
   so their margin, and the shadow in it, counts in the column. Not reproducible in Chromium.
 - **ON iPHONE AND iPAD ONLY SAFARI WILL DO** (owner, 2026-12-26: "make everyone use safari"). `wrongBrowser` sends
@@ -1512,7 +1514,7 @@ The decisions are pure functions checked in smoke.
   under Team.
 - **RECORDS AND PROFILE ON A PHONE** are `PhonePage`s over the desktop's own parts. Your profile has Overview,
   Appearance and Account; another player's has Share and no tabs. Lists draw `PhoneRow`s, with the detail on a
-  tap. Back is `backInApp` (`pageScroll.ts`): the page it was opened from.
+  tap. Back is Home, like every phone page.
 - **A SIDEWAYS MATCH is `.ph-match` or `.tb-match` on `.game-root`** (`touchStage`, `mobileActions.ts`: by
   the screen's shape and height, under 600 is a phone). The owner approved both from pictures and smoke
   pins the two pads to the pixel at 844x390 and 1180x820.
@@ -1542,8 +1544,8 @@ The decisions are pure functions checked in smoke.
   `TILES` and `useSendChallenge` (`ChallengePicker`) are the formats for both. The toasts are off while it is
   open. `App.onJoinInvite` asks before it leaves a phone's room, so the list and a toast both do.
 - **THE LOBBY'S POPUPS** take `.ph-pop` on a phone.
-- **FIRST-TIME SETUP** (`PhoneSetup.tsx`) is three steps over the lobby on a phone that had nothing stored:
-  the game, how to drive (Easy, All controls, Controller), your buttons. Skip leaves Easy.
+- **FIRST-TIME SETUP** (`PhoneSetup.tsx`) is four steps over the lobby on a phone that had nothing stored:
+  the game, how to drive (Easy, All controls, Controller), field-centric or robot-centric, your buttons. Skip leaves Easy.
   `phoneSetupStore.ts` writes `pending` on that first load, because settings are saved on the first render
   and a reload would otherwise look like a returning player. A pick applies at once.
   The pictures are `public/setup/<game>-game.webp` and one for each camera (`-auto`, `-driver`, `-chase`), from

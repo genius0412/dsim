@@ -59197,8 +59197,10 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     phoneApp.includes("const phoneSettings = phonePages && screen === 'configure' && !phoneBuilder;") &&
       text('src/ui/Configure.tsx').includes("sections.filter((s) => s !== 'robot')") &&
       text('src/ui/Configure.tsx').includes("if (phone && !phone.builder && section === 'robot') section = 'controls';"));
-  check('⚠️ phone menus: Back is Home whichever sections were opened; another player’s page goes back to its opener',
-    phoneApp.includes("const phoneBack = (): void => navigate('home');") && phoneApp.includes('route.username === viewerUsername ? profilePhone'));
+  check('⚠️ phone: every page’s Back is Home, wherever it was opened from (owner): menus, Modes, another player, a replay',
+    phoneApp.includes("const phoneBack = (): void => navigate('home');") && phoneApp.includes('phone={phoneProfile ? profilePhone : undefined}') &&
+      phoneApp.includes("navigate(replayObj || phonePages ? 'home' : 'records')") && text('src/ui/PhoneModes.tsx').includes('onBack={goHome}') &&
+      !/history\.back\(|backInApp/.test(text('src/ui/pageScroll.ts') + text('src/ui/PhonePage.tsx') + text('src/ui/PhoneModes.tsx')));
   check('⚠️ phone About: every footer and legal link is the footer itself, never a second list',
     phoneConf.includes('<FootBody />') && phoneConf.includes('<SocialLinks />') && phoneConf.includes('<YearButton wrapped={wrapped} />'));
   check('phone Controls: the buttons offered are the contract’s, and Custom is shown, never picked',
@@ -59233,9 +59235,6 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     phoneApp.includes("navigate('profile', { username: viewerUsername })") && phoneApp.includes(": navigate('account');"));
   check('⚠️ phone Profile: the pages an email opens have no side column (none fits upright)',
     ['AccountReset', 'AccountVerify'].every((f) => text(`src/ui/${f}.tsx`).includes('<PhoneSimple onBack={onAccount}>')));
-  check('⚠️ phone Profile: Back returns to the page it was opened from, and up to Records when a link opened it',
-    phoneApp.includes("backInApp() || navigate('records')") && /const next = \{ id: newId\(\), pushed: true \};/.test(text('src/ui/pageScroll.ts')) &&
-      /pushed: e\.pushed === true \|\| undefined/.test(text('src/ui/pageScroll.ts')));
   check('phone Profile: its history and competitions are one-line rows, and the history knows whose it is',
     phoneProf.includes('{phone ? (\n        <PhoneRows>') && /phone\n\s+userId=\{stats\?\.userId\}/.test(text('src/ui/CareerView.tsx')));
   // A PHONE'S WRAPPED STORY AND FRIENDS LIST (owner, approved 2026-12-26)
@@ -59271,6 +59270,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('⚠️ phone setup: a new phone starts on Easy, so Skip leaves it there, and the pictures are the match’s own buttons',
     /setup && !hasStoredSettings\(\)[\s\S]{0,160}withTouchPreset\(s\.mobileLayout, 'simple'\)/.test(phoneApp) &&
       setupText.includes("'How do you want to drive?'") && setupText.includes('<PadPicture'));
+  check('phone setup: field-centric or robot-centric is asked, and picking Easy again never changes the answer',
+    /fieldCentric: true \}\)\)/.test(setupText) && /fieldCentric: false \}\)\)/.test(setupText) && setupText.includes('...withAssists(s, { autoIntake: true }),'));
   check('⚠️ phone sign-in: one field on screen, all of them kept in the form for password managers',
     authText.includes('ph-off') && authText.includes('autoComplete') && text('src/ui/phone-start.css').includes('.ph-off'));
   check('phone rooms and friends: one layout, never chosen by how the phone is held, and a room code is above the keyboard',

@@ -293,18 +293,20 @@
   flex: none;
   min-height: 44px;
   padding: 0 var(--ds-s-3);
-  border: 0;
+  border: 1px solid var(--ds-line);
   border-radius: var(--ds-round);
-  background: none;
-  color: var(--ds-mut);
+  background: var(--ds-panel);
+  color: var(--ds-ink-dim);
   font: inherit;
   font-size: var(--ds-t-control);
   font-weight: 700;
   text-align: left;
 }
+/* the desktop sub-nav's own pick (`.ds-subnav-btn.on`) */
 .ph-rail-tabs > button[aria-current] {
+  border-color: var(--ds-accent);
   background: var(--ds-accent-soft);
-  color: var(--ds-ink);
+  color: var(--ds-accent-soft-ink);
 }
 .ph-rail-tabs > button:focus-visible {
   outline: 2px solid var(--ds-accent);
@@ -366,6 +368,24 @@
 .ph-frame-body a[aria-label$='GitHub'],
 .ph-simple .ds-btn {
   min-height: 44px;
+}
+/* ONE LOOK FOR EVERY TAB AND STRIP ON A PHONE (owner, 2026-12-26): the side tabs' own, so a page's strip, a
+   popup's tabs and the menu beside them read as one app */
+:is(.ph-frame-body, .ph-pop, .ph-sheet) :is(.ds-seg, .ds-tab) {
+  margin-bottom: 0;
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-round);
+  background: var(--ds-panel);
+  color: var(--ds-ink-dim);
+}
+:is(.ph-frame-body, .ph-pop, .ph-sheet) :is(.ds-seg, .ds-tab).on {
+  border-color: var(--ds-accent);
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-soft-ink);
+}
+:is(.ph-frame-body, .ph-pop, .ph-sheet) .ds-tabs.ds-tabs {
+  gap: var(--ds-s-2);
+  border-bottom: 0;
 }
 /* the contributor cards' icon links */
 .ph-frame-body a[aria-label$='GitHub'] {

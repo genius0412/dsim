@@ -11,7 +11,7 @@ import { touchPresetOf, visibleTouchButtons, withTouchPreset } from './mobileAct
 import { withAssists } from './sandboxKept';
 
 /**
- * FIRST-TIME SETUP ON A PHONE (owner, approved 2026-12-26): a game, how to drive, then your buttons.
+ * FIRST-TIME SETUP ON A PHONE (owner, approved 2026-12-26): a game, how to drive, which way is forward, your buttons.
  * A pick applies at once, so Skip keeps what was picked and the defaults for the rest; a new phone's
  * default is Easy (`App.tsx`). Run again from Settings, nothing changes until something is picked.
  * `setupPending` (`phoneSetupStore.ts`) says who sees it.
@@ -23,9 +23,9 @@ const GAME_LINE: Record<GameId, string> = {
   chain: '2026 CAD competition game',
 };
 
-/** Easy: field-centric, auto intake and the Simple buttons, as one answer */
+/** Easy: auto intake and the Simple buttons, as one answer (which way is forward is the next page's) */
 const easy = (s: GameSettings): GameSettings => ({
-  ...withAssists(s, { fieldCentric: true, autoIntake: true }),
+  ...withAssists(s, { autoIntake: true }),
   mobileLayout: withTouchPreset(s.mobileLayout, 'simple'),
 });
 const all = (s: GameSettings): GameSettings => ({ ...s, mobileLayout: withTouchPreset(s.mobileLayout, 'all') });
@@ -55,6 +55,20 @@ const PadArt = () => (
   </svg>
 );
 
+/** the stick pushed up, and which way a robot turned to the right then drives */
+const ForwardArt = ({ field }: { field: boolean }) => (
+  <svg className="ph-forward" viewBox="0 0 240 150" aria-hidden="true">
+    <circle cx="58" cy="84" r="32" />
+    <circle className="cap" cx="58" cy="68" r="17" />
+    <g transform="translate(168 96) rotate(50)">
+      <rect x="-23" y="-23" width="46" height="46" rx="5" />
+      <path d="M-10 -8L0 -17L10 -8" />
+      {!field && <path className="go" d="M0 -32V-66M-11 -55L0 -66L11 -55" />}
+    </g>
+    {field && <path className="go" d="M168 54V14M157 25L168 14L179 25" />}
+  </svg>
+);
+
 function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; line?: string; art: ReactNode; onPick: () => void }) {
   return (
     <button type="button" className="ph-choice" aria-pressed={on} onClick={onPick}>
@@ -68,8 +82,8 @@ function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; 
 /** a real match, taken by hand: retake them when a field changes */
 const picture = (game: GameId, of: 'game' | MatchView): string => `${import.meta.env.BASE_URL}setup/${game}-${of}.webp`;
 
-const TITLES = ['Pick a game', 'How do you want to drive?', 'Your buttons'];
-const SUBS = ['You can switch any time.', 'You can change this any time in Settings.', 'Move any of them later in Settings.'];
+const TITLES = ['Pick a game', 'How do you want to drive?', 'Which way is forward?', 'Your buttons'];
+const SUBS = ['You can switch any time.', 'You can change this any time in Settings.', 'What pushing the stick up does. Field-centric is easier to start with.', 'Move any of them later in Settings.'];
 
 export function PhoneSetup({
   settings,
@@ -96,7 +110,7 @@ export function PhoneSetup({
   const build = touchBuild(settings);
   const has3d = !!moduleFor(game).scene;
   const preset = touchPresetOf(settings.mobileLayout, game, build);
-  const isEasy = assists.fieldCentric && assists.autoIntake && preset === 'simple';
+  const isEasy = assists.autoIntake && preset === 'simple';
   // the line says Shoot only where the pad draws it: auto fire takes the button away
   const shoots = visibleTouchButtons(game, build).some((b) => b.action === 'fire');
   const last = step === TITLES.length - 1;
@@ -149,6 +163,24 @@ export function PhoneSetup({
                 setController(true);
                 onChange(easy(settings));
               }}
+            />
+          </>
+        )}
+        {step === 2 && (
+          <>
+            <Choice
+              on={assists.fieldCentric}
+              title="Field-centric"
+              line="Up is always up the field, whichever way the robot faces."
+              art={<ForwardArt field />}
+              onPick={() => onChange(withAssists(settings, { fieldCentric: true }))}
+            />
+            <Choice
+              on={!assists.fieldCentric}
+              title="Robot-centric"
+              line="Up is the way the robot’s front points, like driving a car."
+              art={<ForwardArt field={false} />}
+              onPick={() => onChange(withAssists(settings, { fieldCentric: false }))}
             />
           </>
         )}

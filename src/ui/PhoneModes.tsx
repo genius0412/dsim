@@ -2,7 +2,6 @@ import type { GameId } from '../types';
 import type { PlayProps } from './ModeSelect';
 import { seasonFor } from '../seasons';
 import { visibleGames } from '../seasonVisibility';
-import { backInApp } from './pageScroll';
 import { PlayKey } from './PhoneLobby';
 import { PhonePage } from './PhonePage';
 import { isSolo, useLastMode, useModeEntries, type ModeEntry } from './playModes';
@@ -46,7 +45,7 @@ export function PhoneModes({ onSignIn, ...props }: PlayProps & { onSignIn: () =>
     <PhonePage<GameId>
       title="Modes"
       className="ph-modes"
-      onBack={() => void (backInApp() || goHome())}
+      onBack={goHome}
       tabs={visibleGames().map((g) => ({ id: g.id, label: seasonFor(g.id).name }))}
       on={settings.game}
       onTab={onGame}

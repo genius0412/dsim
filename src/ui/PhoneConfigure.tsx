@@ -164,10 +164,16 @@ export function PhoneControls({
   return (
     <div className="ph-cards">
       <section className="ds-panel ph-card" aria-label="Touch controls">
+        <div className="ds-panel-h">
+          <h2 className="ds-panel-title">Touch controls</h2>
+        </div>
         <PadPicture settings={settings} />
         <ThumbPicks settings={settings} onChange={onChange} />
       </section>
       <section className="ds-panel ph-card" aria-label="Buttons and driving">
+        <div className="ds-panel-h">
+          <h2 className="ds-panel-title">Buttons and driving</h2>
+        </div>
         {/* Custom is what hand-picked switches add up to, not a thing to pick */}
         <div className="ph-segs" role="group" aria-label="Buttons">
           <button className="ph-seg" aria-pressed={preset === 'simple'} onClick={() => setLayout(withTouchPreset(layout, 'simple'))}>

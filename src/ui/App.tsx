@@ -109,7 +109,7 @@ import { recordsViewOf } from './recordsPages';
 import { DEFAULT_BOARD_QUERY, boardQueryString, canonicalBoardQuery, parseBoardQuery, type BoardKey, type BoardQuery } from './recordsQuery';
 import { rememberBoard, rememberedBoard } from './boardMemory';
 import { crumbsFor } from './crumbs';
-import { arrive, backInApp, pushRoute, replaceRoute } from './pageScroll';
+import { arrive, pushRoute, replaceRoute } from './pageScroll';
 import { RecordRun } from './RecordRun';
 import { Matchmaking } from './Matchmaking';
 import { QueueBar, useParkedQueue } from './QueueBar';
@@ -2427,10 +2427,8 @@ export function App() {
     phoneLobby || phoneModes || phoneBuilder ? 'setup' : screen === 'home' ? (narrow ? null : 'home') : screen === 'modes' || popup ? 'setup' : null;
   /** the bar's trail, which is also where "up" goes (`crumbs.ts`). Under a popup it is Play's. */
   const crumbs = crumbsFor(popup ? 'modes' : screen, route.sub, route.username);
-  /** a phone menu's Back is the lobby, however many of its sections were opened (owner, 2026-12-26) */
+  /** EVERY PHONE PAGE'S BACK IS THE LOBBY, wherever it was opened from (owner, twice, 2026-12-26) */
   const phoneBack = (): void => navigate('home');
-  /** a page opened from inside one (another player, Changes, Contributors) goes back to it first */
-  const phoneUp = (): void => void (backInApp() || navigate('home'));
   const profilePhone: PhoneProfileNav = { onBack: phoneBack, onTab: profileTab, username: viewerUsername };
   /** close a popup: back to the Play list it opened from (a Discord activity's room goes to its lobby list) */
   const closePopup = (): void => navigate(screen === 'lobby' && inActivity && discordGroupId ? 'discordlobbies' : playHome);
@@ -2644,7 +2642,7 @@ export function App() {
         viewerRobotId={replayObj ? replayRobot : null}
         volume={settings.audio.volume}
         adminMatchId={isAdmin ? replayMatch : null}
-        onClose={() => (replayObj ? navigate('home') : navigate('records'))}
+        onClose={() => navigate(replayObj || phonePages ? 'home' : 'records')}
         paceKeys={
           settings.pace === 'replay'
             ? Object.values(settings.paceReplays ?? {}).map((r) => r.key)
@@ -2747,7 +2745,7 @@ export function App() {
             ? undefined
             : phoneSettings || phoneRecords || phoneProfile
               ? 'own'
-              : { title: crumbs[crumbs.length - 1]?.label ?? 'DSIM', onBack: phoneUp }
+              : { title: crumbs[crumbs.length - 1]?.label ?? 'DSIM', onBack: phoneBack }
         }
         decor={winter && screen === 'home' ? <winter.WinterLights menu /> : null}
       >
@@ -3263,7 +3261,7 @@ export function App() {
           signedIn={signedIn}
           viewerUsername={viewerUsername}
           nav={{ game: settings.game, onWatch: watchReplay, onOpenProfile: openProfile, onOpenCompetition: (slug) => navigate('competitions', { sub: slug }) }}
-          phone={phoneProfile ? (route.username === viewerUsername ? profilePhone : { ...profilePhone, onBack: () => void (backInApp() || navigate('records')) }) : undefined}
+          phone={phoneProfile ? profilePhone : undefined}
         />
       )}
             {screen === 'download' && <Download />}
