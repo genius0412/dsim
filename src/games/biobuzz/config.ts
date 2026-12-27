@@ -2533,6 +2533,21 @@ export function bbHead(which: 0 | 1): BbHeadDims {
   return which === 1 ? BB_HEAD_NECTAR : BB_HEAD_POLLEN;
 }
 
+/**
+ * WHERE A TOPSPIN HEAD'S WHEEL STANDS, turret frame: `x` ahead of the feed's axis, `z` over the tiles. The wheel is over
+ * the element and does not move; an element coming up the axis bends forward over a corner `BB_TOP_TURN` in from it, meets
+ * the wheel `BB_TOP_ENTRY` round from straight under it, and is carried round between the wheel and a guide to where the
+ * guide ends, which is what tilts (Polaris 2026 and Talos 25070 both build it so).
+ */
+export const BB_TOP_ENTRY = (33 * Math.PI) / 180;
+export const bbTopTurn = (H: BbHeadDims): number => H.elemR + 0.12;
+export const BB_TOP_RISE = 0.1;
+const [TOP_SIN, TOP_COS] = [dsin(BB_TOP_ENTRY), dcos(BB_TOP_ENTRY)];
+export const bbTopWheelAt = (H: BbHeadDims): { x: number; z: number } => ({
+  x: bbTopTurn(H) * (1 - TOP_SIN) - H.pathR * TOP_SIN,
+  z: BB_TURRET_PLATE_TOP_Z + BB_TOP_RISE + bbTopTurn(H) * TOP_COS + H.pathR * TOP_COS,
+});
+
 /** the POLLEN head's channel, in inches — the 2D sprite's, and the one number the rest of the
  * app means when it says "the launcher's plate gap". The 3D scene reads `BbHeadDims.plateGap`
  * per head instead, because a NECTAR channel is 0.8 in wider. */

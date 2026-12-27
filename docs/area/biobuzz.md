@@ -1916,11 +1916,11 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
   (`scene/renderKitShooter.ts`, in the kit). High's `dressShooter` takes the plain meshes off the same nodes and hangs its
   own there, by the same names, so the poses and the lane read both.
   - ⚠️ **ONE LAYOUT, BOTH TIERS** (2026-12-26): `headLay` says where the motors, the plates' feet,
-    the rods and the turntable are, and `bbHeadPlate`, `bbHoodSheet`, `bbHoodArm`, `bbLeaf`, `bbGuide`, `bbTiltPlate` and
+    the rods and the turntable are, and `bbHeadPlate`, `bbHoodSheet`, `bbHoodArm`, `bbLeaf`, `bbGuide`, `bbRamp` and
     `bbUpright` are the outlines. High pockets those and adds bearings, screws and pulleys. ⚠️ Its pocketed aluminium
-    plates are what the owner asked to keep: do not close them. Every plate has one rib language (`truss`): straight ribs
-    from the shaft to the rim, tied half way by a zigzag, so a pocket is a triangle. ⚠️ No pocket may follow the hood's
-    arc: it reads as a slot.
+    plates are what the owner asked to keep: do not close them. ⚠️ **FEW AND LARGE** (`facets`: four rounded pockets, three on
+    topspin). A thin zigzag truss filled a small plate with slivers and read as noise. ⚠️ No pocket may follow the
+    hood's arc: it reads as a slot.
   - ⚠️ **THE ONLY MOTORS ON A ROBOT ARE THE FLYWHEEL'S: TWO ON A SINGLE LAUNCHER, ONE ON EACH HEAD OF A DOUBLE TURRET**
     (owner, 2026-12-26: "all shooters have two motors unless it is double turret in which case it has to be one motor
     each", "YOu are using way too many motors"). `bbShooterMotors(spec)`. They lie between the plates behind the hood, one
@@ -1938,8 +1938,15 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     4.11 (4.61); deflector 2.95 (3.67). The table is the bearing's round and reaches
     out only under the plates' feet (`bbTable`): a round wide enough for the feet stood in the next turret.
   - **The side plate is one piece** (`bbHeadPlate`), motors to shaft, and has no slot and no hole for the hood (owner, 2026-09-21: "the
-    shooter's parallel plate should not be split in a half (there shouldn't be a hole for the hood)"). Its back corner is
-    high enough to stand beside the hood at a HIVE shot; on a pass the hood rises over it on its arms.
+    shooter's parallel plate should not be split in a half (there shouldn't be a hole for the hood)"). ⚠️ **IT STAYS LOW**:
+    the tight line round the shaft, the motors and the feet, so the hood stands clear of it at every shot. With a corner
+    up beside the hood the head was a tent that hid its one moving part (owner, 2026-12-27: "The design choices
+    fundamentally dont make sense").
+  - ⚠️ **ONE LAUNCHER FOR BOTH SIZES IS THE NECTAR'S HEAD** (`bbHeadSize`, 2026-12-27; owner: "Nectar+pollen single turret
+    usually reuqires a lot more complex shooter that can handle both"). A single turret or fixed shooter on a POLLEN +
+    NECTAR feed has the NECTAR's dimensions, muzzle and reach, in the sim and in the picture. Its hood is lined with a foam pad
+    (`linerParts`) in to the POLLEN's `hoodR`: a POLLEN is pinched by it, a NECTAR squeezes it flat. ITKAN's V7 does it with two
+    wheels at either end of one long head, about 14.7 in at our sizes, which no turret here has room for.
   - **The wheels turn while the robot holds an element** (`shotWheels`, `poseHeld`): a wheel under the
     element carries its top forward, one over it its bottom, counter rollers go against the wheel. A held
     element is the field's own, holes and all (`heldSite`).
@@ -1962,7 +1969,8 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     - A tie rod, screw or stop on the inside of the sheet is in the element's way: they go behind it.
 - ⚠️ **THE SANDBOX LAUNCHER HEADS** (`spec.sandbox.shot`, `scene/renderShotHeads.ts`, a lazy chunk). Three more machines
   on the standard head's frames: same turntable, axle node and `bb-turret-exit`, so the exit is `bbMuzzleLocal`'s at
-  every hood angle and nothing in the sim knows. `backspin` IS the standard head. This file is Low's and Medium's
+  every hood angle and nothing in the sim knows, but for topspin, whose exit is its own (`bbTopMuzzle`). ⚠️ Ask `bbMuzzleOf`,
+  which answers for the build. `backspin` IS the standard head. This file is Low's and Medium's
   shape and the arithmetic; High draws each in pocketed plate over it (`renderKitShooter.ts`).
   - **Deflector**: ⚠️ **NOTHING POWERED IS DRAWN** (owner: "Deflector has no wheels above turret. There are NO actuators
     above turret"). Its wheel, motors and servos are under the top panel, out of sight. Above:
@@ -1973,25 +1981,15 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     (`bbDeflectorSlide`), so an element touches the face where it turns at every angle (0.01 in, `robot/hoods`). ⚠️ The
     face stays FLAT: the element meets it once, and a curve that suits one angle digs into it at another. Its hinge is a
     pin each side; one across the head was in the element's way. Smoke: `robot/deflector` (`deflectorKit.ts`).
-  - **Topspin** (redrawn 2026-12-25; owner: "it does not typically have a floating flywheel"): the wheel is
-    high at the back, over the element, in a TILTING BOX: two broad cheeks over the sides of the element, the
-    guide and the wheel (`bbArmOutline`), whose rim alone stands out, with the entry sheet and a panel behind
-    the wheel across them. The cheeks turn inside two fixed plates (`bbTiltPlate`) that run from the turntable
-    round the back of the pivot, out to where the wheel's bearing passes, so no tilt shows a gap between head
-    and turret. Behind the feed, two uprights on a bar between the fixed plates (`bbBackWall`) stand either
-    side of the tyre and the entry sheet slides over them. The motors are on the pivot, inside the guide, so the
-    belt keeps its length: one, or a single launcher's two end to end, one from either plate. ⚠️ Nothing stands in front
-    of the pivot: a second motor there hung an inch past the turntable (owner, 2026-12-26). The fixed plates and the
-    cheeks are pocketed on High; the lane bounds how open the head is from the side (12 % on Low, 45 % on High) and how
-    much of the wheel is outside its cheeks, and a broad land stays round the wheel's bearing.
-    ⚠️ **THE WHEEL CANNOT STAND STILL.** The sim's exit swings about the pivot (`bbMuzzleLocal`), so the place
-    square over the shot is on a circle 5.03 in out: 4.3 in of travel from 30° to 80° (NECTAR 4.9). Left at the
-    best one place, the squeeze runs from 0.17 to 0.66 in. An S, under a still wheel and up again, needs about
-    1.6 in between the feed's axis and the release at 60° and 0.9 at 80°; the sim has 0.34 and 0.04.
-    ⚠️ **THE GUIDE IS ROUND ABOUT THE PIVOT, NOT THE WHEEL, AND DOES NOT MOVE** (`bbNose`, on the axle node): up
-    the front of the feed and over. The feed comes straight up and the exit is the sim's, so an arc about the
-    wheel would touch the element for 4° to 13° and be right at one tilt. This one keeps the pinch, and the
-    surface square to the shot, at every tilt.
+  - **Topspin** (redrawn 2026-12-27; owner: "it does not typically have a floating flywheel"): a wheel fixed high over
+    the element in two tall plates that stand on the turntable, both motors behind the feed. The element comes straight up
+    in front of a wall, a printed ramp (`bbRamp`) bends it forward under the wheel, and the last of the guide is a shoe on two arms on
+    the wheel's shaft (`shoe`), which is all that moves. The layout is that of
+    [Talos 25070's underhand launcher](https://cad.onshape.com/documents/965b8384dc27bc27ebb5c92d).
+    ⚠️ **THE WHEEL STANDS STILL BECAUSE THE SIM'S EXIT GOES ROUND IT** (`bbTopMuzzle`, `bbTopWheelAt`). While the exit was the
+    backspin head's, the wheel had to swing 4.3 in to stay over the shot, and every drawing of that was a floating wheel.
+    ⚠️ Its travel is 50° to 80° (`SANDBOX_TOPSPIN_HOOD`): flatter, the shoe is down in the element's way; and the ramp ends at
+    61° (`BB_RAMP.top`) with the shoe's tail lapping it, so there is no gap at 80°.
   - **Flat, labelled "No spin"**: the backspin layout with a wide drum for a wheel and THREE COUNTER
     ROLLERS for a hood (`bbCounterRollers`). Their near faces lie on `hoodR`, where a plain hood's sheet is,
     and they turn against the wheel, which takes the spin off. Two rails that stand still (`bbRailOutline`) carry
@@ -2002,7 +2000,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     three is turned by a thin crossed one from the wheel's shaft, beside the far arm, also inside. Its drawn width is the
     same whatever travel the robot has, 75° at the most from first edge to last.
   - Each costs within 8 % of the standard head on Low. ⚠️ Every `framePart` key in there names the shot.
-  - **Outside the sim's head cylinder**: a topspin wheel below a 45° hood (1.04 in over the top at 30°, 1.57 at 20°).
+  - **Outside the sim's head cylinder**: the top of a topspin wheel.
 - **AN ELEMENT IN FLIGHT TURNS BY ITS LAUNCHER** (`renderElements.ts` `launchSpin`): backspin backwards,
   topspin forwards, no spin hardly at all, a dumper's not at all. The standard head is a backspin head. The
   rate comes off the launch speed and `state.spin`, drawn at a fifth so 60 frames a second read the right

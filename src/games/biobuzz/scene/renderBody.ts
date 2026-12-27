@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { INTAKE_RAIL_T } from '../../../config';
 import type { RobotSpec } from '../../../types';
 import { BB_DECK_Z, bbBodyLift, bbHead, BB_INTAKE_ARM_INSET, BB_TURRET_RING_H, bbUpperBody } from '../config';
-import { bbIsTurreted, bbLauncherOf } from '../mechs';
+import { bbHeadSize, bbIsTurreted, bbLauncherOf } from '../mechs';
 import { BB_PLATE_IN, BB_SHOULDER, bbDeck, turretRadius } from '../deck';
 import { bbBodyRun, bbChassisKeepOuts, bbMarkDeck, bbShapeKey } from '../parts';
 import { bbMouths } from '../robot';
@@ -176,7 +176,7 @@ export function bbBodyLayout(spec: RobotSpec): BbBodyLayout {
     run: U ? bbBodyRun(spec) : [0, 0],
     wall,
     tube: mast ? { x0: mast.cx - mx, x1: mast.cx + mx, y0: mast.cy - my, y1: mast.cy + my } : null,
-    discs: keep.filter((k) => k.what === 'turretRing').map((k, i) => ({ x: k.cx, y: k.cy, r: k.r!, bore: Math.min(bbHead(i > 0 ? 1 : 0).elemR + 0.25, Math.max(0.2, ring - 0.45)) })),
+    discs: keep.filter((k) => k.what === 'turretRing').map((k, i) => ({ x: k.cx, y: k.cy, r: k.r!, bore: Math.min(bbHead(bbHeadSize(spec, i > 0 ? 1 : 0)).elemR + 0.25, Math.max(0.2, ring - 0.45)) })),
   };
   if (LAYOUTS.size > 96) LAYOUTS.clear();
   LAYOUTS.set(key, lay);
@@ -582,7 +582,7 @@ export function bbDeckMark(spec: RobotSpec): { apex: number; base: number; half:
   const base = apex - len;
   const lim = (B ? Math.min(B.y1, -B.y0) - Math.max(run[0], BB_SHOULDER) : spec.width / 2) - 0.2 - half;
   // (a turret's head turns over the panel out to its table's corners)
-  const swept = Math.max(...[0, 1].slice(0, Math.max(1, lay.discs.length)).map((i) => Math.hypot(bbHead(i as 0 | 1).plateFrontX, bbHead(i as 0 | 1).plateHalfW)));
+  const swept = Math.max(...[0, 1].slice(0, Math.max(1, lay.discs.length)).map((i) => Math.hypot(bbHead(bbHeadSize(spec, i as 0 | 1)).plateFrontX, bbHead(bbHeadSize(spec, i as 0 | 1)).plateHalfW)));
   const keep = bbChassisKeepOuts(spec).filter((k) => k.z0 < z + 0.05 && k.z1 > z).map((k) => (k.r === undefined ? k : { ...k, r: Math.max(k.r, swept) }));
   const bores = bbTopPlate(spec, 'low').bores;
   const clear = (cy: number): boolean =>

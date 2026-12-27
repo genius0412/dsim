@@ -30,6 +30,8 @@ import { onDial, SANDBOX_LIMITS, SANDBOX_TUNE } from './sandboxLimits';
  * assembly tilts and it is built around the few angles it shoots at. Whole degrees above level.
  */
 export const SANDBOX_FLAT_HOOD: SandboxHood = { min: 45, max: 70 };
+/** A topspin guide's: flatter than this and it would swing down through the element coming up behind it. */
+export const SANDBOX_TOPSPIN_HOOD: SandboxHood = { min: 50, max: 80 };
 /**
  * A limited turret's travel, whole degrees, both ends together. 350 and not 360: the angle is carried
  * wrapped, so the two stops need a gap between them for "which side of the back is it on" to have an
@@ -78,12 +80,13 @@ export function tuneOf(spec: RobotSpec): SandboxTuning | undefined {
   return spec.imported?.tune ?? spec.sandbox?.tune;
 }
 
-/** the hood travel this sandbox robot has of its own: what the player set, else its launcher's (only a
- *  counter-roller has one). `undefined` is the game's own hood, and so is every robot that is not sandbox. */
+/** the hood travel this sandbox robot has of its own: what the player set, else its launcher's (a
+ *  counter-roller and a topspin guide have one). `undefined` is the game's own hood, and so is every robot that is not sandbox. */
 export function sandboxHoodTravel(spec: RobotSpec): SandboxHood | undefined {
   const sb = spec.sandbox;
   if (!sb) return undefined;
-  return sb.hood ?? (sb.shot === 'flat' && !beforePatch19(spec) ? SANDBOX_FLAT_HOOD : undefined);
+  if (sb.hood || beforePatch19(spec)) return sb.hood;
+  return sb.shot === 'flat' ? SANDBOX_FLAT_HOOD : sb.shot === 'topspin' ? SANDBOX_TOPSPIN_HOOD : undefined;
 }
 
 /** drive rpm at the wheel the sim's speeds are calibrated on: a sandbox robot's own wheel, bigger or

@@ -8,16 +8,18 @@
  *  (3) nothing but the wheel and the guide touches the element, and the guide only by a hair;
  *  (4) the guide's last touch faces square across the shot;
  *  (5) a deflector's plate touches the element where it turns, at the angle that turns it into the shot;
- *  (6) a topspin wheel's axle is carried in a plate either side, and those by two plates that stand on the
- *      turntable, and the four of them close the head from the side at every angle.
+ *  (6) a topspin wheel does not move with the guide, and its axle is in both of the plates that stand on the turntable;
+ *  (7) one launcher for both sizes is the NECTAR's head, lined in to a POLLEN's size.
  */
 import * as THREE from 'three';
 import type { RobotSpec, SandboxShot } from '../../src/types';
 import { coerceBiobuzzSpec } from '../../src/games/biobuzz/robotConfig';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
-import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_COMPRESSION, BB_SIDE_PLATE_BOTTOM_Z, BB_TURRET_AXLE_Z, bbHead } from '../../src/games/biobuzz/config';
+import { BB_DECK_Z, BB_FLYWHEEL_R, BB_HOOD_COMPRESSION, BB_TURRET_AXLE_Z, bbHead } from '../../src/games/biobuzz/config';
 import { buildRobotGroup, disposeRobotGroup, poseHood } from '../../src/games/biobuzz/scene/renderRobots';
-import { trisOf, type Tris } from './shooterKit';
+import { bbHeadSize } from '../../src/games/biobuzz/mechs';
+import { bbMuzzleLocal, bbMuzzleOf } from '../../src/games/biobuzz/robot';
+import { elementWay, trisOf, type Tris } from './shooterKit';
 
 type Check = (name: string, ok: boolean, detail?: string) => void;
 
@@ -27,7 +29,7 @@ const STEP = 0.1;
 const GUIDE: Record<SandboxShot, RegExp> = {
   backspin: /^bb-turret-(hood|hood-leaf|guide)$/,
   flat: /^bb-(turret-(guide|throat)|shot-roller)$/,
-  topspin: /^bb-shot-guide$/,
+  topspin: /^bb-turret-(hood|guide)$/,
   deflector: /^bb-defl-(plate|rib|chute)$/,
 };
 /** how far an element may be off the guide, or into it; the biggest change from one place to the next */
@@ -70,13 +72,13 @@ export function hoodChecks(check: Check): void {
   const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop(): void {}, width: 10 }) });
   if (!hadDoc) (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => stubCtx, style: {} }) };
   const mk = (shot: SandboxShot, kind: string): RobotSpec => coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, sandbox: { shot, ...(shot === 'flat' ? { hood: { min: 30, max: 80 } } : {}) }, bbMech: { launcher: { kind, mount: kind === 'fixed' ? 'back' : 'left', mount2: 'right', hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper' } } } as RobotSpec);
-  const bad: Record<'gap' | 'slack' | 'step' | 'tube' | 'exit' | 'axle' | 'touch' | 'box', string[]> = { touch: [], box: [], gap: [], slack: [], step: [], tube: [], exit: [], axle: [] };
+  const bad: Record<'gap' | 'slack' | 'step' | 'tube' | 'exit' | 'axle' | 'touch', string[]> = { touch: [], gap: [], slack: [], step: [], tube: [], exit: [], axle: [] };
   const seen: string[] = [];
   let poses = 0;
   try {
     for (const shot of ['backspin', 'flat', 'topspin', 'deflector'] as SandboxShot[])
       for (const detail of ['low', 'high'] as const) {
-        const most = { slack: 0, low: 0, into: 0, step: 0, exit: 0, box: [0, 0], gap: [Infinity, -Infinity] };
+        const most = { slack: 0, low: 0, into: 0, step: 0, exit: 0, gap: [Infinity, -Infinity] };
         for (const kind of ['twinturret', 'fixed']) {
           const g = buildRobotGroup(mk(shot, kind), 1, 'red', detail);
           g.children.filter((o) => o.name === 'bb-turret' || o.name === 'bb-fixed-shooter').forEach((root, which) => {
@@ -85,7 +87,7 @@ export function hoodChecks(check: Check): void {
             const head = root.userData.head as THREE.Object3D;
             const axle = root.userData.axle as THREE.Object3D;
             const pitch = root.userData.pitch as THREE.Object3D;
-            for (const deg of [30, 45, 60, 80]) {
+            for (const deg of shot === 'topspin' ? [50, 60, 70, 80] : [30, 45, 60, 80]) {
               poses++;
               const label = `${shot} ${detail} ${kind === 'fixed' ? 'fixed' : which ? 'NECTAR' : 'POLLEN'} ${deg}°`;
               const th = deg * DEG;
@@ -105,13 +107,9 @@ export function hoodChecks(check: Check): void {
                 held = way.length;
                 for (let s = 0; s < 5; s += STEP) way.push([-H.pathR + s * Math.cos(th), zt + s * Math.sin(th)]);
               } else {
-                for (let z = BB_SIDE_PLATE_BOTTOM_Z; z < 0; z += STEP) way.push([-H.pathR, z]);
-                bend = way.length;
-                const arc = 90 * DEG - th;
-                const n = Math.max(1, Math.round((arc * H.pathR) / STEP));
-                for (let i = 0; i <= n; i++) way.push([-H.pathR * Math.cos((arc * i) / n), H.pathR * Math.sin((arc * i) / n)]);
-                held = way.length;
-                for (let s = STEP; s < 5; s += STEP) way.push([-H.pathR * Math.sin(th) + s * Math.cos(th), H.pathR * Math.cos(th) + s * Math.sin(th)]);
+                const w = elementWay(H, shot === 'topspin', th, STEP);
+                way.push(...w.way);
+                [held, bend] = [w.held, w.bend];
               }
 
               // (3) what is in the element's way
@@ -149,10 +147,7 @@ export function hoodChecks(check: Check): void {
                 // the wheel's gap, where the element is on the arc
                 const gaps: number[] = [];
                 const want = 2 * R - BB_HOOD_COMPRESSION;
-                if (shot === 'topspin') {
-                  const w = axle.worldToLocal(pitch.getObjectByName('bb-turret-flywheel')!.getWorldPosition(new THREE.Vector3()));
-                  gaps.push(nearest(T, [[w.x, w.z]], GUIDE.topspin, 9)[0].d - BB_FLYWHEEL_R);
-                } else for (let i = bend; i < held; i++) gaps.push(on[i] + R + H.pathR - BB_FLYWHEEL_R);
+                for (let i = bend; i < held; i++) gaps.push(on[i] + R + H.pathR - BB_FLYWHEEL_R);
                 for (const v of gaps) {
                   most.gap = [Math.min(most.gap[0], v - want), Math.max(most.gap[1], v - want)];
                   if (v < want - 0.03 || v > want + (deg < 45 ? LIMIT.slack.low : LIMIT.slack.high)) bad.gap.push(`${label}: ${v.toFixed(3)} for ${want.toFixed(2)}`);
@@ -171,68 +166,32 @@ export function hoodChecks(check: Check): void {
 
               // (6)
               if (shot === 'topspin') {
-                const w = axle.worldToLocal(pitch.getObjectByName('bb-turret-flywheel')!.getWorldPosition(new THREE.Vector3()));
-                /** the plates of `name` round the axis at `x, z`: their lateral range on side `s`, how many of
-                 *  twelve ways out from it meet metal within `r`, and their lowest point */
-                const round = (name: RegExp, x: number, z: number, s: number, r: number): { y0: number; y1: number; ways: number; foot: number } => {
-                  const hit = new Set<number>();
-                  let [y0, y1, foot] = [Infinity, -Infinity, Infinity];
+                const w = axle.worldToLocal(root.getObjectByName('bb-turret-flywheel')!.getWorldPosition(new THREE.Vector3()));
+                const z0 = elementWay(H, true, th, STEP).z0;
+                for (const s of [1, -1]) {
+                  // metal of that plate all round the shaft, its foot, and how far out the shaft comes
+                  let [foot, y1, shaft] = [Infinity, -Infinity, -Infinity];
+                  const ways = new Set<number>();
                   const tri = new THREE.Triangle();
-                  const q = new THREE.Vector3();
+                  const [p, q] = [new THREE.Vector3(), new THREE.Vector3()];
                   for (let i = 0; i < T.n; i++) {
-                    if (!name.test(T.names[i]) || T.p[i * 9 + 1] * s < 0) continue;
+                    const plate = T.names[i] === 'bb-turret-side-plate' && T.p[i * 9 + 1] * s > 0;
+                    if (!plate && T.names[i] !== 'bb-turret-shaft') continue;
                     for (const k of [0, 3, 6]) {
-                      y0 = Math.min(y0, T.p[i * 9 + k + 1] * s);
-                      y1 = Math.max(y1, T.p[i * 9 + k + 1] * s);
-                      foot = Math.min(foot, T.p[i * 9 + k + 2]);
+                      const [x, y, z] = [T.p[i * 9 + k], T.p[i * 9 + k + 1] * s, T.p[i * 9 + k + 2]];
+                      if (plate) [foot, y1] = [Math.min(foot, z), Math.max(y1, y)];
+                      else if (Math.hypot(x, z) < 0.3) shaft = Math.max(shaft, y);
                     }
+                    if (!plate) continue;
                     tri.a.fromArray(T.p, i * 9);
                     tri.b.fromArray(T.p, i * 9 + 3);
                     tri.c.fromArray(T.p, i * 9 + 6);
                     for (let j = 0; j < 12; j++) {
-                      const p = new THREE.Vector3(x + r * Math.cos((j * Math.PI) / 6), tri.a.y, z + r * Math.sin((j * Math.PI) / 6));
-                      if (tri.closestPointToPoint(p, q).distanceTo(p) < 0.02) hit.add(j);
+                      p.set(0.6 * Math.cos((j * Math.PI) / 6), tri.a.y, 0.6 * Math.sin((j * Math.PI) / 6));
+                      if (tri.closestPointToPoint(p, q).distanceTo(p) < 0.02) ways.add(j);
                     }
                   }
-                  return { y0, y1, ways: hit.size, foot };
-                };
-                /** how far a shaft of `name` on the axis at `x, z` reaches to side `s` */
-                const ends = (name: RegExp, x: number, z: number, s: number): number => {
-                  let far = -Infinity;
-                  for (let i = 0; i < T.n * 3; i++) if (name.test(T.names[Math.floor(i / 3)]) && Math.hypot(T.p[i * 3] - x, T.p[i * 3 + 2] - z) < 0.95) far = Math.max(far, T.p[i * 3 + 1] * s);
-                  return far;
-                };
-                // its outline from the side: the ways out from the pivot to the wheel, between the turntable and it
-                const plates: number[][] = [];
-                for (let i = 0; i < T.n; i++) if (/^bb-(shot-arm|turret-side-plate)$/.test(T.names[i])) plates.push([0, 2, 3, 5, 6, 8].map((k) => T.p[i * 9 + k]));
-                const covered = (x: number, z: number): boolean => plates.some(([ax, az, bx, bz, cx, cz]) => {
-                  const [u, v, q] = [(bx - ax) * (z - az) - (bz - az) * (x - ax), (cx - bx) * (z - bz) - (cz - bz) * (x - bx), (ax - cx) * (z - cz) - (az - cz) * (x - cx)];
-                  return (u >= 0 && v >= 0 && q >= 0) || (u <= 0 && v <= 0 && q <= 0);
-                });
-                let [open, all, out, rim] = [0, 0, 0, 0];
-                const far = Math.hypot(w.x, w.z);
-                const up = Math.atan2(w.z, w.x);
-                for (let r = 1.2; r < far; r += 0.15) for (let a = up; a < Math.PI + Math.asin(Math.min(1, 1.5 / r)); a += 0.15 / r) {
-                  // past the fixed plate's edge, only what is under the wheel's own cheek
-                  if (r > far - 0.6 && a > up + 0.35) continue;
-                  all++;
-                  if (!covered(r * Math.cos(a), r * Math.sin(a))) open++;
-                }
-                for (let r = 0.1; r < BB_FLYWHEEL_R; r += 0.1) for (let a = 0; a < Math.PI * 2; a += 0.1 / r) {
-                  rim++;
-                  if (!covered(w.x + r * Math.cos(a), w.z + r * Math.sin(a))) out++;
-                }
-                // (High's plates are pocketed like every other head's, so its limit is on ribs, not on a hole: Low has the same outlines)
-                if (open > all * (detail === 'high' ? 0.45 : 0.12) || out > rim * 0.2) bad.box.push(`${label}: ${((open / all) * 100).toFixed(0)}% open, ${((out / rim) * 100).toFixed(0)}% of the wheel outside`);
-                most.box = [Math.max(most.box[0], open / all), Math.max(most.box[1], out / rim)];
-                for (const s of [1, -1]) {
-                  const arm = round(/^bb-shot-arm$/, w.x, w.z, s, 0.5);
-                  const root = round(/^bb-shot-arm$/, 0, 0, s, 0.6);
-                  const side = round(/^bb-turret-side-plate$/, 0, 0, s, 1.05);
-                  const [a, b] = [ends(/^bb-shot-hub$/, w.x, w.z, s), ends(/^bb-(shot-hub|turret-shaft)$/, 0, 0, s)];
-                  if (arm.ways < 12 || a < arm.y1) bad.axle.push(`${label}: its axle reaches ${a.toFixed(2)}, the plate ${arm.y1.toFixed(2)}, ${arm.ways}/12 round it`);
-                  if (root.ways < 12 || side.ways < 8 || b < side.y1) bad.axle.push(`${label}: the pivot reaches ${b.toFixed(2)}, the fixed plate ${side.y1.toFixed(2)}, ${root.ways} and ${side.ways}/12 round it`);
-                  if (Math.abs(side.foot - BB_SIDE_PLATE_BOTTOM_Z) > 0.02 || arm.y1 > side.y0) bad.axle.push(`${label}: the fixed plate's foot is at ${side.foot.toFixed(2)}`);
+                  if (Math.hypot(w.x, w.z) > 1e-6 || ways.size < 12 || Math.abs(foot - z0) > 0.02 || shaft < y1) bad.axle.push(`${label}: the wheel ${Math.hypot(w.x, w.z).toFixed(2)} off the plates' bearing, ${ways.size}/12 round it, foot ${foot.toFixed(2)} for ${z0.toFixed(2)}, shaft ${shaft.toFixed(2)} in ${y1.toFixed(2)}`);
                 }
               }
             }
@@ -240,8 +199,39 @@ export function hoodChecks(check: Check): void {
           disposeRobotGroup(g);
         }
         const f = (v: number): string => v.toFixed(3);
-        seen.push(shot === 'deflector' ? `${shot} ${detail}: plate ${f(most.slack)} off, ${f(most.into)} into it, ${most.exit.toFixed(2)}° from square` : `${shot} ${detail}: gap ${f(most.gap[0])}..+${f(most.gap[1])}, off ${f(most.slack)} (30°: ${f(most.low)}), into ${f(most.into)}, step ${f(most.step)}, exit ${most.exit.toFixed(1)}°${shot === 'topspin' ? `, ${(most.box[0] * 100).toFixed(1)}% open, ${(most.box[1] * 100).toFixed(1)}% of the wheel outside` : ''}`);
+        seen.push(shot === 'deflector' ? `${shot} ${detail}: plate ${f(most.slack)} off, ${f(most.into)} into it, ${most.exit.toFixed(2)}° from square` : `${shot} ${detail}: gap ${f(most.gap[0])}..+${f(most.gap[1])}, off ${f(most.slack)} (30°: ${f(most.low)}), into ${f(most.into)}, step ${f(most.step)}, exit ${most.exit.toFixed(1)}°`);
       }
+    // (7) one launcher for both sizes: a NECTAR's head and muzzle, its hood lined in to a POLLEN's size
+    const both: string[] = [];
+    for (const detail of ['low', 'high'] as const)
+      for (const kind of ['turret', 'fixed', 'twinturret'] as const)
+        for (const feed of ['pollen', 'mixed'] as const) {
+          const spec = coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, bbMech: { launcher: { kind, mount: kind === 'fixed' ? 'front' : kind === 'turret' ? 'center' : 'left', ...(kind === 'twinturret' ? { mount2: 'right' } : {}), hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper', feed } } } as RobotSpec);
+          const want = kind !== 'twinturret' && feed === 'mixed';
+          const label = `${kind} ${feed} ${detail}`;
+          const H = bbHead(want ? 1 : 0);
+          const g = buildRobotGroup(spec, 1, 'red', detail);
+          g.updateMatrixWorld(true);
+          const root = g.children.find((o) => o.name === 'bb-turret' || o.name === 'bb-fixed-shooter')!;
+          const axle = root.userData.axle as THREE.Object3D;
+          const pads: THREE.Mesh[] = [];
+          g.traverse((o) => void (o.name === 'bb-turret-liner' && pads.push(o as THREE.Mesh)));
+          if (bbHeadSize(spec, 0) !== (want ? 1 : 0) || Math.abs(bbMuzzleOf(spec, 1, 0).z - bbMuzzleLocal(1, want ? 1 : 0).z) > 1e-9) both.push(`${label}: the wrong head or muzzle`);
+          if (pads.length !== (want ? 1 : 0)) both.push(`${label}: ${pads.length} liners`);
+          for (const pad of pads) {
+            const at = pad.geometry.getAttribute('position');
+            const [v, rs] = [new THREE.Vector3(), [] as number[]];
+            for (let i = 0; i < at.count; i++) {
+              axle.worldToLocal(pad.localToWorld(v.fromBufferAttribute(at, i)));
+              rs.push(Math.hypot(v.x, v.z));
+            }
+            const [lo, hi] = [Math.min(...rs), Math.max(...rs)];
+            // a facet's middle is nearer the wheel than its corners, by under a hundredth
+            if (Math.abs(lo - bbHead(0).hoodR) > 0.01 || hi < H.hoodR || hi > H.hoodR + 0.07) both.push(`${label}: the liner runs ${lo.toFixed(3)} to ${hi.toFixed(3)}`);
+          }
+          disposeRobotGroup(g);
+        }
+    check("robot/hoods: one launcher that shoots both sizes is a NECTAR's head, its hood lined in to a POLLEN's, and no other head is", both.length === 0, both.join('; '));
     if (process.env.HOODS) console.log(seen.join('\n'));
     const show = (l: string[]): string => `${l.length}: ${l.slice(0, process.env.HOODS ? 40 : 6).join('; ')}`;
     check(`robot/hoods: the wheel and the guide are an element less the squeeze apart along the whole arc (${poses} heads: 4 styles, POLLEN, NECTAR and fixed, Low and High, 30° to 80°)`, bad.gap.length === 0 && poses === 96, show(bad.gap));
@@ -250,8 +240,7 @@ export function hoodChecks(check: Check): void {
     check(`robot/hoods: nothing else is in the element's way, and the guide by no more than ${LIMIT.into} in`, bad.tube.length === 0, show(bad.tube));
     check('robot/hoods: the guide\'s last touch is square across the shot', bad.exit.length === 0, show(bad.exit));
     check('robot/hoods: an element on a deflector touches the plate where it turns, to 0.01 in, and the plate faces halfway between straight up and the shot', bad.touch.length === 0, show(bad.touch));
-    check('robot/hoods: a topspin head is one box from 30° to 80°: seen from the side there is no way through between the wheel and the turntable but the pockets in its plates, and the wheel is inside its cheeks', bad.box.length === 0, show(bad.box));
-    check('robot/hoods: a topspin wheel\'s axle runs through a plate on both sides, and their pivot through two plates that stand on the turntable', bad.axle.length === 0, show(bad.axle));
+    check('robot/hoods: a topspin wheel stands still in both of the plates that stand on the turntable, at every angle of its guide', bad.axle.length === 0, show(bad.axle));
   } finally {
     if (!hadDoc) delete (globalThis as { document?: unknown }).document;
   }

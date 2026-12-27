@@ -281,7 +281,7 @@ import { loadOptionalChunk, optionalChunkFailed } from '../../src/optionalChunks
 import { BB_TUBE_INSET, turretLocal, turretRadius as bbTurretRadiusForDetail } from '../../src/games/biobuzz/deck';
 import { lengthLimits } from '../../src/sim/drivetrain';
 import { BB_MOUNT_POSITIONS, bbMouthFrame, type BbMountPos } from '../../src/games/biobuzz/mounts';
-import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbMuzzleLocal, bbMuzzleZ } from '../../src/games/biobuzz/robot';
+import { bbFixedAxisLocal, bbFixedFacing, bbFixedHood, bbFixedLocal, bbMuzzleLocal, bbMuzzleOf, bbMuzzleZ } from '../../src/games/biobuzz/robot';
 import { BB_FIXED_HOOD_MAX_DEG, BB_FIXED_HOOD_MIN_DEG } from '../../src/games/biobuzz/config';
 import { INTAKE_RAIL_T } from '../../src/config';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
@@ -2958,8 +2958,8 @@ function cosmeticsChecks(check: Check): void {
       "buildTurret takes no accent, only the printed parts' colour",
       /^export function buildTurret\(spec: RobotSpec, mountPos: BbMountPos, which: 0 \| 1 = 0, detail: BbWheelDetail = 'high', print: string = ALU_DK\): THREE\.Group/m.test(src('renderHeads.ts')),
     );
-    const tyres = ['renderHeads.ts', 'renderShotHeads.ts'].flatMap((f) => src(f).split('\n').filter((l) => /wheelGeometry\(BB_FLYWHEEL_R/.test(l)));
-    check('...and every wheel mesh is built on a FLAT SWEEPER, not a tint3d of it', tyres.length >= 1 && tyres.every((l) => /solidMat\(SWEEPER, /.test(l)), tyres.join(' | '));
+    const tyres = src('renderHeads.ts').split('\n').filter((l) => /crossBar\(BB_FLYWHEEL_R, /.test(l));
+    check('...and the one wheel mesh is built on a FLAT SWEEPER, not a tint3d of it', tyres.length === 1 && tyres.every((l) => /solidMat\(SWEEPER, /.test(l)), tyres.join(' | '));
     // the 2D sprites make the same promise, in both games: a wheel on the bare rubber tones
     const sprite = (game: string): string => readFileSync(join(root, 'src', 'games', game, 'drawRobot.ts'), 'utf8').replace(/\r\n/g, '\n');
     check(
@@ -3459,22 +3459,23 @@ function robotDetailChecks(check: Check): void {
     // it, its trusses and its end plates are gone, for half the triangles and a quarter of the meshes less. Again the same day
     // for the pocketed plates, which took the place of the wheel arches: at most 101 triangles more, 81 fewer, the same meshes.
     // And for the build rules (`deck.ts`): the plain Box Tube is 440 fewer, and the default build has room for its arrow.
+    // For the shooters (2026-12-27): rounder low side plates, at most 64 more.
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
-      Pollinator: [5704, 38, 33],
+      Pollinator: [5752, 38, 33],
       Forager: [6055, 40, 33],
-      Skimmer: [5900, 50, 45],
-      Sniper: [7369, 63, 56],
-      StarterBot: [3888, 42, 37],
+      Skimmer: [5964, 50, 45],
+      Sniper: [7417, 63, 56],
+      StarterBot: [3936, 42, 37],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), AT[s.name] ?? [0, 0, 0]]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4180, 46, 41]],
-      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6111, 49, 45]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4228, 46, 41]],
+      ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6159, 49, 45]],
       ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5224, 41, 36]],
-      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [3931, 41, 37]],
-      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5154, 38, 33]],
-      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6390, 46, 41]],
+      ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [3983, 41, 37]],
+      ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5194, 38, 33]],
+      ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6430, 46, 41]],
     ];
     check('robot/lod: the pinned table covers every preset and starter bot (else a new one went unmeasured)', PINNED.every((p) => p[2][0] > 0), PINNED.filter((p) => !p[2][0]).map((p) => p[0]).join(', '));
     // the body's meshes, by name
@@ -3848,7 +3849,7 @@ function robotKitChecks(check: Check): void {
 /**
  * THE SANDBOX LAUNCHER HEADS, THE LIVE FIXED HOOD AND THE ONE RAMP (2026-12-25).
  *  (1) `spec.sandbox.shot` builds a different machine on the same head: its exit is
- *      `bbMuzzleLocal`'s at every hood angle, a deflector's plate stands at (90° + θ) / 2 on the line
+ *      `bbMuzzleOf`'s at every hood angle, a deflector's plate stands at (90° + θ) / 2 on the line
  *      that turns the feed's axis into the exit ray, a topspin wheel is over the element with the
  *      guide under it, no spin is the backspin layout with three counter rollers for a hood. Structure on both tiers, hardware on High only.
  *  (2) a fixed shooter's hood follows `bbFixedPitch` in a match and rests at its build angle elsewhere.
@@ -3911,7 +3912,7 @@ function sandboxHeadChecks(check: Check): void {
               poseHood(pitch, th);
               g.updateMatrixWorld(true);
               const exit = head.worldToLocal(axle.getObjectByName('bb-turret-exit')!.getWorldPosition(new THREE.Vector3()));
-              const want = bbMuzzleLocal(th, which);
+              const want = bbMuzzleOf(spec, th, which);
               if (Math.hypot(exit.x + want.back, exit.y, exit.z + BB_DECK_Z - want.z) > 1e-3) exits.push(`${label} at ${deg}°: ${exit.toArray().map((v) => v.toFixed(3))}`);
               if (shot === 'deflector') {
                 const plate = axle.getObjectByName('bb-deflector')!;
@@ -3950,9 +3951,10 @@ function sandboxHeadChecks(check: Check): void {
               }
               const press = BB_FLYWHEEL_R + H.elemR - BB_HOOD_COMPRESSION;
               // its height over the element as that leaves, square to the shot
-              const over = (tyres[0].x + H.pathR * Math.sin(th)) * -Math.sin(th) + (tyres[0].z - H.pathR * Math.cos(th)) * Math.cos(th);
+              const side = shot === 'topspin' ? 1 : -1;
+              const over = (tyres[0].x - side * H.pathR * Math.sin(th)) * -Math.sin(th) + (tyres[0].z + side * H.pathR * Math.cos(th)) * Math.cos(th);
               if (Math.abs(over - (shot === 'topspin' ? press : -press)) > 1e-6) wheels.push(`${label} at ${deg}°: the wheel is ${over.toFixed(2)} over the element`);
-              if (shot === 'topspin' && !axle.getObjectByName('bb-shot-guide')) wheels.push(`${label}: no guide under the element`);
+              if (shot === 'topspin' && !axle.getObjectByName('bb-turret-guide')) wheels.push(`${label}: no guide under the element`);
               if (shot === 'flat') {
                 // three of them, touching the arc the element's back runs on, between the feed and the exit
                 const near = [Infinity, Infinity, Infinity];
@@ -3980,7 +3982,7 @@ function sandboxHeadChecks(check: Check): void {
           disposeRobotGroup(g);
         }
       }
-    check(`robot/sandbox heads: the exit is bbMuzzleLocal's on every style, mount and hood angle (${heads} heads)`, exits.length === 0 && heads === 32, exits.slice(0, 4).join('; '));
+    check(`robot/sandbox heads: the exit is bbMuzzleOf on every style, mount and hood angle (${heads} heads)`, exits.length === 0 && heads === 32, exits.slice(0, 4).join('; '));
     check('robot/sandbox heads: a deflector plate stands at (90° + θ) / 2, on the line that turns the feed into the exit', plates.length === 0, plates.slice(0, 4).join('; '));
     check('robot/sandbox heads: a topspin wheel presses the element from over and behind it and every other from in front and under, no spin has three counter rollers on the hood\'s arc, and each turns the way that throws', wheels.length === 0, wheels.join('; '));
     check('robot/sandbox heads: no style draws another one\'s cached parts', shared.length === 0, [...new Set(shared)].slice(0, 4).join('; '));
@@ -8299,10 +8301,10 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         // ══ THE SIDE PLATE ══════════════════════════════════════════════════════════════════
         //
         // One piece from the motors to the wheel's shaft (owner, 2026-09-21), and it does not grow after the hood ("the arc
-        // does not need to be big", 2026-09-19): `bbHeadPlate`, round the bearing, the two motors and a corner beside the hood.
+        // does not need to be big", 2026-09-19): `bbHeadPlate`, round the bearing, and the two motors, and lower than the hood.
         const TH_EXIT = Math.PI / 2;
         const sites = lay.motors;
-        const outline = bbHeadPlate(H, lay, 96);
+        const outline = bbHeadPlate(lay, 96);
         /** how far inside the plate's edge a point is; negative outside */
         const inPlate = (x: number, z: number): number => {
           let [d, on] = [Infinity, false];
@@ -8340,7 +8342,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
           const outer = H.hoodR + BB_HOOD_SHEET;
           check(
             `${tag}: each cheek runs from a boss round the axle out to the hood's own outer face`,
-            cheeks.length > 0 && Math.min(...rs) <= 0.75 + F32 && Math.abs(Math.max(...rs) - Math.hypot(0.3, outer)) < 1e-3,
+            cheeks.length > 0 && Math.min(...rs) <= 0.75 + F32 && Math.abs(Math.max(...rs) - Math.hypot(0.36, outer)) < 1e-3,
             `r ${Math.min(...rs).toFixed(4)} … ${Math.max(...rs).toFixed(4)}, the hood's outer face ${outer.toFixed(4)}`,
           );
           const ths = cv.flat().filter((v) => v.x < 0 && Math.hypot(v.x, v.z) > H.hoodR).map((v) => Math.atan2(v.z, v.x) - LOW - TH_EXIT);
@@ -8658,8 +8660,8 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         check(
           'the muzzle node is placed by the SIM’s own function, imported, not by a local formula',
           headsCode.includes('bbMuzzleLocal') &&
-            headsCode.includes('const rest = bbMuzzleLocal(BB_TURRET_PITCH_MIN, which);') &&
-            headsCode.includes('exit.position.set(-rest.back - H.axleX, 0, rest.z - BB_TURRET_AXLE_Z);'),
+            headsCode.includes("const rest = (shot === 'topspin' && !spec.imported ? bbTopMuzzle : bbMuzzleLocal)(BB_TURRET_PITCH_MIN, size);") &&
+            headsCode.includes('exit.position.set(-rest.back - lay.ax, 0, rest.z - axleZ);'),
           'the lip is read off bbMuzzleLocal at rest; the node’s own rotation carries it to every other pitch',
         );
         check(
@@ -8673,7 +8675,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         );
         check(
           '...and the YAW node is on the ROTATION AXIS with the axle offset INSIDE it, which is what lets the axle orbit',
-          headsCode.includes("axle.position.set(H.axleX, 0, BB_TURRET_AXLE_Z - BB_DECK_Z);") &&
+          headsCode.includes("axle.position.set(lay.ax, 0, axleZ - BB_DECK_Z);") &&
             !/head\.position\.z = (BB_TURRET_AXLE_Z|BB_LAUNCH_Z0)/.test(headsCode),
         );
         check(

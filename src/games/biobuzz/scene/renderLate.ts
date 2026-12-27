@@ -82,7 +82,9 @@ export interface ShotHooks {
   /** no spin: the three counter rollers on the pitch node, and what stands behind the feed */
   carriage(pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail): void;
   rails(axle: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, print: string): void;
-  topspin(axle: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, lay: HeadLay, print: string): void;
+  /** topspin: the fixed ramp and the wall behind the feed, and the shoe on the pitch node */
+  ramp(axle: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, lay: HeadLay, print: string): void;
+  shoe(pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, print: string): void;
   deflector(head: THREE.Group, pitch: THREE.Group, H: BbHeadDims, part: HeadPart, detail: BbWheelDetail, print: string): void;
 }
 let shots: ShotHooks | null = null;
