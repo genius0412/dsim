@@ -872,6 +872,9 @@ export class GameController {
    * staged world it was on cannot be rebuilt from a URL.
    */
   private tutorial: TutorialRunner | null = null;
+  /** the lesson's `TutorialSpec.footClearIn`, for the camera. Kept after the lesson is left ("Keep
+   *  driving" plays on in the same field), so the field does not move when the card goes */
+  private footClearIn: number | undefined;
   /** told to the view (GameView's loading panel) whenever `physicsPending` flips. */
   private readonly onPhysicsPending: ((pending: boolean) => void) | null;
   /** told to the view whenever `sceneLoading` flips — the same panel, for the renderer. */
@@ -1095,6 +1098,7 @@ export class GameController {
     this.assistsAfterTutorial = opts?.assistsAfterTutorial ?? null;
     if (opts?.tutorial && !session) {
       this.tutorial = new TutorialRunner(opts.tutorial, settings.spec);
+      this.footClearIn = opts.tutorial.footClearIn;
     }
     this.zenithAuto = opts?.zenithAuto && !session && !this.tutorial ? opts.zenithAuto : null;
     this.world = this.makeWorld();
@@ -1491,7 +1495,7 @@ export class GameController {
   }
 
   private onResize = (): void => {
-    this.renderer.camera.configure(this.canvas, this.viewAlliance(), this.mod.bounds);
+    this.renderer.camera.configure(this.canvas, this.viewAlliance(), this.mod.bounds, this.footClearIn);
     this.followView = !!this.mqCoarse?.matches && getCameraPref() === 'chase';
     this.hudInsetsDirty = true;
     this.hudInsetsEpoch = null; // a new viewport is a new layout — see `refreshHudInsets`

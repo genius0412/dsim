@@ -17,6 +17,13 @@ const HUD_BOTTOM = 96;
 /** how much closer the follow view is than the whole field: about a third of the field on a phone */
 const FOLLOW_ZOOM = 2;
 
+/**
+ * A BAR ACROSS THE FOOT OF A SIDEWAYS PHONE, in px from the screen's bottom edge to the bar's top: the
+ * tutorial's, on the one step whose card is down there (`cardAtFoot`; phone.css, `.ph-match .ds-tut.foot`:
+ * 44 of text or button, 2 of border, 2 to the edge).
+ */
+export const PHONE_FOOT_BAR = 48;
+
 export class Camera {
   w = 0; // CSS pixels
   h = 0;
@@ -28,7 +35,14 @@ export class Camera {
   /** the HUD sits in the side gutters here (touch, or a short screen), so nothing else may */
   compact = false;
 
-  configure(canvas: HTMLCanvasElement, alliance: Alliance, bounds: FieldBounds = DECODE_BOUNDS): void {
+  /**
+   * `footClearIn`: this run has a bar at the foot of a sideways phone (`PHONE_FOOT_BAR`), and that many
+   * inches of floor along the driver's wall hold no robot where the bar's step is done
+   * (`TutorialSpec.footClearIn`). The field then stands just high enough for the bar to end on that
+   * line: 8px at 568x320, 1px at 667x375, nothing from 390 up.
+   * ⚠️ FOR THE WHOLE RUN, NEVER WITH THE CARD. A field that moves when the card does moves under the driver.
+   */
+  configure(canvas: HTMLCanvasElement, alliance: Alliance, bounds: FieldBounds = DECODE_BOUNDS, footClearIn?: number): void {
     this.dpr = window.devicePixelRatio || 1;
     this.w = canvas.clientWidth;
     this.h = canvas.clientHeight;
@@ -71,6 +85,15 @@ export class Camera {
     this.scale = Math.min(this.w / spanW, usableH / spanH);
     this.cx = this.w / 2;
     this.cy = topBand + usableH / 2;
+    this.footClear = undefined;
+    if (footClearIn !== undefined && coarse && landscape && !tablet) {
+      // the field's driver-side edge on the screen, less the floor no robot is on, against the bar's top
+      const half = (s * bounds.halfX + c * bounds.halfY) * this.scale;
+      const short = this.cy + half - footClearIn * this.scale - (this.h - PHONE_FOOT_BAR);
+      // never past the band kept at the top
+      this.cy -= Math.max(0, Math.min(short, this.cy - half - topBand));
+      this.footClear = footClearIn;
+    }
     this.top = topBand;
     this.half = Math.max(bounds.halfX, bounds.halfY);
     this.whole = { scale: this.scale, cx: this.cx, cy: this.cy };
@@ -78,6 +101,8 @@ export class Camera {
 
   /** the band kept for the HUD at the top, in px */
   private top = 0;
+  /** `configure`'s `footClearIn` where a phone's bar is at the foot, for `follow` */
+  private footClear: number | undefined;
   /** the field's half size, in inches */
   private half = 0;
   private whole = { scale: 1, cx: 0, cy: 0 };
@@ -96,12 +121,17 @@ export class Camera {
     // nothing. Sideways it may go a fifth of the screen past, so the robot stays clear of the sticks.
     const r = rot(p, this.viewAngle);
     const edge = this.half * this.scale;
-    const stop = (v: number, view: number, past: number): number => {
+    const stop = (v: number, view: number, past: number, pastLow = past): number => {
       const most = Math.max(0, edge + past - view / 2);
-      return Math.max(-most, Math.min(most, v * this.scale));
+      const least = Math.max(0, edge + pastLow - view / 2);
+      return Math.max(-least, Math.min(most, v * this.scale));
     };
+    // UNDER A PHONE'S BAR AT THE FOOT (`PHONE_FOOT_BAR`) the driver's wall comes up until the bar ends on the
+    // floor no robot is on, as the whole-field view stands. Stopped 12px short as in a match, up to 4 in of
+    // a robot pressed on the classifier were under the bar (14px at 568x320, 9 at 844x390)
+    const foot = this.footClear === undefined ? 0 : PHONE_FOOT_BAR - this.footClear * this.scale;
     this.cx = this.w / 2 - stop(r.x, this.w, this.w * 0.2);
-    this.cy = this.h / 2 + stop(r.y, this.h, this.top + 8);
+    this.cy = this.h / 2 + stop(r.y, this.h, this.top + 8, Math.max(this.top + 8, foot));
   }
 
   /** set the canvas transform so draw calls use field inches */

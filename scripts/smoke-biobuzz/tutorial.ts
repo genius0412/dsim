@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PTS_BASE_FULL, PTS_BASE_PARTIAL, PTS_CLASSIFIED, PTS_OVERFLOW, PTS_PATTERN, SIM_DT } from '../../src/config';
+import { CLASSIFIER_W, PTS_BASE_FULL, PTS_BASE_PARTIAL, PTS_CLASSIFIED, PTS_OVERFLOW, PTS_PATTERN, SIM_DT } from '../../src/config';
 import { hyp, rot, wrapAngle } from '../../src/math';
 import type { Alliance, Physics, RobotCommand, RobotSpec, RobotState, World } from '../../src/types';
 import { DEFAULT_ASSISTS, PLAYER_ASSISTS, coerceSpec, type RobotSetup } from '../../src/sim/spawn';
@@ -34,7 +34,7 @@ import { MobileControls, tightLabel } from '../../src/ui/MobileControls';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { BB3_HIVE_PIVOT_Z, BB_FLOWERS, BB_FRAME_BAR_IN, BB_FRAME_BAR_OUT, BB_FRAME_Y, BB_GARDEN, BB_HIVE_CELL_DY, BB_HIVE_OPEN_Z, BB_HIVE_X,BB_PRESETS, BB_PTS } from '../../src/games/biobuzz/config';
 import { bbCarriesNectar, bbIntakeKindOf, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
-import { Camera } from '../../src/render/camera';
+import { Camera, PHONE_FOOT_BAR } from '../../src/render/camera';
 import { boxGap, drawTutorialMarker, flatProject, markerMemo, robotBox, sizeMarkerView, zonePad, type MarkerBox, type MarkerRobot, type MarkerView } from '../../src/render/tutorialMarker';
 import { bbFlowerInReach, bbFootprint, bbHopperCap } from '../../src/games/biobuzz/robot';
 import { bbBillG409 } from '../../src/games/biobuzz/penalties';
@@ -45,7 +45,7 @@ import { DECODE_TUTORIAL } from '../../src/games/decode/tutorial';
 import { createWorld as createDecodeWorld, DEFAULT_SPEC } from '../../src/sim/spawn';
 import { step as decodeStep } from '../../src/sim/world';
 import { robotInLaunchZone } from '../../src/sim/robot';
-import { baseZone, gateArmRect, footprintExtents, viewAngleOf, goalCenter } from '../../src/sim/field';
+import { baseZone, classifierRect, convexOverlap, footprintCorners, gateArmRect, footprintExtents, goalTriangle, launchTriangles, rectCorners, viewAngleOf, goalCenter } from '../../src/sim/field';
 import { wheelContacts } from '../../src/sim/physics';
 import type { Check } from './harness';
 
@@ -82,15 +82,16 @@ function markerShot(t: TutorialTarget, robot: MarkerRobot | null, view: MarkerVi
   drawTutorialMarker(ctx as unknown as CanvasRenderingContext2D, t, robot, view, memo, tMs);
   return got;
 }
-/** the real 2D camera and its marker view on a screen of this size. `coarse` is a touch screen. */
-function flatMarkerView(w: number, h: number, alliance: Alliance, coarse: boolean, card: MarkerBox | null, bounds?: Parameters<Camera['configure']>[2]): { view: MarkerView; cam: Camera } {
+/** the real 2D camera and its marker view on a screen of this size. `coarse` is a touch screen. `footClearIn`
+ *  is a lesson's own (`TutorialSpec.footClearIn`): the camera a DECODE lesson is really drawn through. */
+function flatMarkerView(w: number, h: number, alliance: Alliance, coarse: boolean, card: MarkerBox | null, bounds?: Parameters<Camera['configure']>[2], footClearIn?: number): { view: MarkerView; cam: Camera } {
   const cam = new Camera();
   const g = globalThis as Record<string, unknown>;
   const had = [g.window, g.matchMedia];
   g.window = { devicePixelRatio: coarse ? 3 : 1 };
   g.matchMedia = () => ({ matches: coarse });
   try {
-    cam.configure({ clientWidth: w, clientHeight: h, width: 0, height: 0 } as unknown as HTMLCanvasElement, alliance, bounds);
+    cam.configure({ clientWidth: w, clientHeight: h, width: 0, height: 0 } as unknown as HTMLCanvasElement, alliance, bounds, footClearIn);
   } finally {
     if (had[0] === undefined) delete g.window;
     else g.window = had[0];
@@ -2789,15 +2790,115 @@ export function tutorialChecks(check: Check): void {
     const drawn = (foot: Parameters<typeof TutorialCard>[0]['foot']): string => /<div[^>]*>/.exec(renderToStaticMarkup(createElement(TutorialCard, { view: v({}), foot, onNext: noop, onSkip: noop, onReplay: noop, onExit: noop })))?.[0] ?? '';
     check('foot: the card takes its place from the span it is given, and none without one', /class="ds-tut foot"[^>]*style="left:242px;width:360px"/.test(drawn({ left: 242, width: 360 })) && /class="ds-tut foot"/.test(drawn('middle')) && !/style=|foot/.test(drawn(null)), drawn({ left: 242, width: 360 }));
 
+    // A PHONE'S BAR AT THE FOOT, from its own rules: the body's 44px and two of border, 2px off the screen's
+    // edge, with the counter gone and the title clipped. Without those rules it is the card (100px and more)
+    const footRule = rule(phone, '.ph-match .ds-tut.foot');
+    const footBody = rule(phone, '.ph-match .ds-tut.foot > .ds-tut-body');
+    const footTitle = rule(phone, '.ph-match .ds-tut.foot > .ds-tut-row');
+    const caption =
+      /padding-block: 0;/.test(footRule) && /gap: 0;/.test(footRule) && /min-height: 0;/.test(rule(phone, '.ph-match .ds-tut.foot > .ds-tut-head')) &&
+      /display: none;/.test(rule(phone, '.ph-match .ds-tut.foot :is(.ds-tut-step, .ds-tut-pips)')) && /position: absolute;[^}]*clip-path: inset\(50%\);/.test(footTitle);
+    const barH = caption ? Number(/min-height: (\d+)px;/.exec(footBody)?.[1] ?? NaN) + 2 : null;
+    const barGap = caption && /bottom: var\(--ds-s-0\);/.test(footRule) ? 2 : 12;
+    check('foot: on a phone it is a caption of 46px, 2px off the edge, which is what the camera is told it takes (css)', barH === 46 && barH + barGap === PHONE_FOOT_BAR, `${barH} + ${barGap} against ${PHONE_FOOT_BAR}`);
+    check(
+      'foot: the caption keeps the title for a screen reader (clipped, never display: none), and its counter is the line given up (css)',
+      caption && !/display/.test(footTitle) && /role="status"/.test(renderToStaticMarkup(createElement(TutorialCard, { view: v({}), foot: { left: 0, width: 279 }, onNext: noop, onSkip: noop, onReplay: noop, onExit: noop }))),
+    );
+    check(
+      'foot: the caption’s result is the tick, three 12px lines at 1.2 in Next’s 44, and Next where the ⋯ button was (css)',
+      /display: none;/.test(rule(phone, '.ph-match .ds-tut.foot.ok .ds-tut-more')) && /padding-right: 0;/.test(rule(phone, '.ph-match .ds-tut.foot.ok > .ds-tut-body')) && /padding-right: var\(--ds-s-6\);/.test(footBody) &&
+        /font-size: var\(--ds-t-sm\);/.test(rule(phone, '.ph-match .ds-tut.foot.ok .ds-tut-hint')) && /line-height: var\(--ds-lh-heading\);/.test(rule(phone, '.ph-match .ds-tut.foot .ds-tut-hint')) && 3 * 12 * 1.2 <= 44 &&
+        /content: '✓ ';/.test(rule(phone, '.ph-match .ds-tut.foot.ok .ds-tut-hint::before')),
+    );
+    // A NARROW BAR: 568 wide with INTAKE and FLIP in the row leaves 223px, and the hint's third line at 13px was 47px in the bar's 44
+    {
+      const narrow = packTouchControls(visibleTouchButtons('decode', { spec: DEFAULT_SPEC, autoIntake: false, autoFire: false, fieldCentric: false, aimAssist: true }), DEFAULT_MOBILE_LAYOUT, { w: 568, h: 320 });
+      const wide = packTouchControls(visibleTouchButtons('decode', { spec: DEFAULT_SPEC, autoIntake: true, autoFire: false, fieldCentric: true, aimAssist: true }), DEFAULT_MOBILE_LAYOUT, { w: 568, h: 320 });
+      const a = footSpan([narrow.drive, narrow.turn, ...narrow.buttons], { w: 568, h: 320 });
+      const b = footSpan([wide.drive, wide.turn, ...wide.buttons], { w: 568, h: 320 });
+      check(
+        'foot: a bar too narrow for two lines of its hint takes it a size down (three 12px lines in the 44), and a new player’s 279px does not',
+        !!a && !!b && a.width < 230 && b.width > 270 && /class="ds-tut foot tight"/.test(drawn(a)) && /class="ds-tut foot"/.test(drawn(b)) && !/tight/.test(drawn('middle')) &&
+          /font-size: var\(--ds-t-sm\);/.test(rule(phone, '.ph-match .ds-tut.foot.tight :is(.ds-tut-hint, .ds-key.fixed)')) && 3 * 12 * 1.2 <= 44 && 3 * 13 * 1.2 > 44,
+        `${a?.width.toFixed(0)} and ${b?.width.toFixed(0)}: ${drawn(a ?? null)}`,
+      );
+    }
+    check('foot: where a phone draws a home indicator over the bar, its two 13px lines stand above it in the same 44 (css)', /padding-bottom: min\(var\(--ds-s-3\), env\(safe-area-inset-bottom\)\);/.test(rule(phone, '.ph-match .ds-tut.foot .ds-tut-hint')) && 2 * 13 * 1.2 + 12 <= 44);
+    check('foot: the lesson says how much floor along the driver’s wall holds no robot, and a match’s camera is told nothing', DECODE_TUTORIAL.footClearIn === CLASSIFIER_W && BIOBUZZ_TUTORIAL.footClearIn === undefined && /camera\.configure\(this\.canvas, this\.viewAlliance\(\), this\.mod\.bounds, this\.footClearIn\);/.test(codeOf(readFileSync(join(root, 'src/game.ts'), 'utf8'))) && /this\.footClearIn = opts\.tutorial\.footClearIn;/.test(codeOf(readFileSync(join(root, 'src/game.ts'), 'utf8'))));
+
+    // EVERY PLACE THE ROBOT CAN STAND WITH PART OF ITSELF IN A LAUNCH ZONE (the shooter's own test), 2 in apart
+    // and at twelve headings: inside the field, off both goals and both classifier channels
+    const standing: { x: number; y: number }[][] = [];
+    {
+      const probe = decodeWorld('blue', DEFAULT_SPEC).robots[0]!;
+      const solids = [goalTriangle('blue'), goalTriangle('red'), rectCorners(classifierRect('blue')), rectCorners(classifierRect('red'))];
+      for (let x = -72; x <= 72; x += 2) {
+        for (let y = -72; y <= 72; y += 2) {
+          for (let d = 0; d < 360; d += 30) {
+            const heading = (d * Math.PI) / 180;
+            const body = footprintCorners(DEFAULT_SPEC, { x, y }, heading);
+            if (!body.every((c) => Math.abs(c.x) <= 72 && Math.abs(c.y) <= 72) || solids.some((q) => convexOverlap(body, q))) continue;
+            if (robotInLaunchZone({ ...probe, pos: { x, y }, heading })) standing.push(body);
+          }
+        }
+      }
+    }
+    check('foot: the places tried are in both launch zones, and reach the classifier along either driver’s wall', standing.length > 15000 && launchTriangles().length === 2 && standing.some((b) => b.some((c) => c.x > 65)) && standing.some((b) => b.some((c) => c.x < -65)) && standing.some((b) => b.every((c) => c.y < -40)), `${standing.length}`);
+    /** how many of those places have some of the robot under this box, and the deepest it goes, in px */
+    const hidden = (cam: Camera, box: MarkerBox): { n: number; deep: number } => {
+      const bar = rectCorners({ x0: box.x + 0.5, x1: box.x + box.w - 0.5, y0: box.y + 0.5, y1: box.y + box.h });
+      let n = 0;
+      let deep = 0;
+      for (const body of standing) {
+        const scr = body.map((c) => cam.worldToScreen(c));
+        const low = Math.max(...scr.map((c) => c.y));
+        if (low <= box.y + 0.5 || !convexOverlap(scr, bar)) continue;
+        n++;
+        deep = Math.max(deep, low - box.y);
+      }
+      return { n, deep };
+    };
+
     // ...clear of the goal, the ramp, the robot where the step stages it, and every thumb control
-    for (const [w, h, coarse, tall] of [[844, 390, true, 100], [667, 375, true, 120], [568, 320, true, 122], [1180, 820, true, 112], [1024, 768, true, 112], [1440, 900, false, 146], [1280, 720, false, 146]] as const) {
+    for (const [w, h, coarse, tall] of [[844, 390, true, 100], [667, 375, true, 120], [568, 320, true, 122], [640, 360, true, 122], [740, 360, true, 120], [932, 430, true, 100], [1180, 820, true, 112], [1024, 768, true, 112], [1440, 900, false, 146], [1280, 720, false, 146]] as const) {
+      const phoneBar = coarse && h < 600;
       for (const alliance of ['blue', 'red'] as const) {
-        const { cam } = flatMarkerView(w, h, alliance, coarse, null);
+        const { cam } = flatMarkerView(w, h, alliance, coarse, null, undefined, DECODE_TUTORIAL.footClearIn);
         const pad = packTouchControls(visibleTouchButtons('decode', { spec: DEFAULT_SPEC, autoIntake: false, autoFire: false, fieldCentric: false, aimAssist: true }), DEFAULT_MOBILE_LAYOUT, { w, h });
         const controls = [pad.drive, pad.turn, ...pad.buttons];
         const span = coarse ? footSpan(controls, { w, h }) : { left: (w - 480) / 2, width: 480 };
-        const lift = coarse ? 12 : 52;
-        const card: MarkerBox = { x: span?.left ?? 0, y: h - lift - tall, w: span?.width ?? 0, h: tall };
+        const lift = phoneBar ? barGap : coarse ? 12 : 52;
+        const high = phoneBar ? (barH ?? tall) : tall;
+        const card: MarkerBox = { x: span?.left ?? 0, y: h - lift - high, w: span?.width ?? 0, h: high };
+        if (phoneBar) {
+          // THE PLAYER'S ROBOT IS NEVER UNDER IT, wherever in a launch zone it stands. As the card it was, in a fifth
+          // of these places at 568x320; and a phone under about 380px tall needs the field stood higher as well
+          const under = hidden(cam, card);
+          // ...and none could between the places tried: the bar starts no higher than the classifier's inner edge
+          const edge = Math.max(cam.worldToScreen({ x: 72 - CLASSIFIER_W, y: 0 }).y, cam.worldToScreen({ x: CLASSIFIER_W - 72, y: 0 }).y);
+          check(`foot (${w}x${h}, ${alliance}): no robot standing in a launch zone has any part under the phone’s bar`, !!span && under.n === 0 && edge <= card.y + 0.05, `${under.n} of ${standing.length} places, ${under.deep.toFixed(1)}px deep; bar from ${card.y.toFixed(0)}, the classifier’s edge at ${edge.toFixed(1)}`);
+          const top = Math.min(cam.worldToScreen({ x: -72, y: -72 }).y, cam.worldToScreen({ x: 72, y: 72 }).y);
+          const plain = flatMarkerView(w, h, alliance, coarse, null).cam.cy - cam.cy;
+          check(`foot (${w}x${h}, ${alliance}): ...and the field is stood no higher for it than the bar needs, and never off the top of the screen`, top >= 3.9 && plain >= 0 && plain < 8 && (h >= 390 ? plain === 0 : plain > 0), `field from ${top.toFixed(1)}, ${plain.toFixed(1)}px higher`);
+          // ...NOR IN THE VIEW THAT FOLLOWS THE ROBOT (a phone's "Follow robot"), which stops near the field's edge:
+          // 12px short as in a match, 14px of a robot pressed on the classifier were under the bar at 568x320.
+          // The robot's centre `back` inches off the classifier, and the lowest any part of an 18 in robot can
+          // then be: 13 in nearer the driver's wall, or the classifier's inner edge
+          const side = alliance === 'blue' ? 1 : -1;
+          const near = flatMarkerView(w, h, alliance, coarse, null, undefined, DECODE_TUTORIAL.footClearIn).cam;
+          let lowest = 0;
+          for (let y = -72; y <= 72; y += 6) {
+            for (let back = 0; back <= 132; back += 1) {
+              near.follow({ x: side * (72 - CLASSIFIER_W - back), y });
+              lowest = Math.max(lowest, near.worldToScreen({ x: side * (72 - CLASSIFIER_W - back + Math.min(back, 13)), y }).y);
+            }
+          }
+          const match = flatMarkerView(w, h, alliance, coarse, null).cam;
+          match.follow({ x: side * 60, y: 50 });
+          const matchWall = match.worldToScreen({ x: side * 72, y: 0 }).y;
+          check(`foot (${w}x${h}, ${alliance}): ...nor in the view that follows the robot, and a match’s follow view stops where it did`, lowest <= card.y + 0.05 && Math.abs(matchWall - (h - 12)) < 0.05, `a robot off the classifier as low as ${lowest.toFixed(1)}, bar from ${card.y.toFixed(0)}; a match’s wall at ${matchWall.toFixed(1)}`);
+        }
         const world = decodeWorld(alliance, DEFAULT_SPEC);
         DECODE_TUTORIAL.steps.find((x) => x.id === 'score')!.stage?.(world, 0);
         const r = world.robots[0];
@@ -2806,7 +2907,7 @@ export function tutorialChecks(check: Check): void {
         const goal = goalCenter(alliance);
         const goalFoot = cam.worldToScreen(goal).y + 14 * cam.scale;
         const hit = coarse ? controls.filter((c) => boxGap({ x: c.x - c.size / 2, y: c.y - c.size / 2, w: c.size, h: c.size }, card) < 7.9).length : 0;
-        check(`foot (${w}x${h}, ${alliance}): the card is under the goal and the staged robot and touches no thumb control`, !!span && span.width >= 195 && goalFoot < card.y && p.y + reach <= card.y + 1 && hit === 0, `card ${card.x.toFixed(0)},${card.y.toFixed(0)} ${card.w.toFixed(0)}x${tall}; robot to ${(p.y + reach).toFixed(0)}, goal to ${goalFoot.toFixed(0)}, ${hit} hit`);
+        check(`foot (${w}x${h}, ${alliance}): the card is under the goal and the staged robot and touches no thumb control`, !!span && span.width >= 195 && goalFoot < card.y && p.y + reach <= card.y + 1 && hit === 0, `card ${card.x.toFixed(0)},${card.y.toFixed(0)} ${card.w.toFixed(0)}x${high}; robot to ${(p.y + reach).toFixed(0)}, goal to ${goalFoot.toFixed(0)}, ${hit} hit`);
       }
     }
     const huge = packTouchControls(visibleTouchButtons('decode', { spec: DEFAULT_SPEC, autoIntake: false, autoFire: false, fieldCentric: false, aimAssist: true }), { ...DEFAULT_MOBILE_LAYOUT, scale: 1.3 }, { w: 568, h: 320 });
@@ -6826,14 +6927,11 @@ export function tutorialChecks(check: Check): void {
       held[0]!.state = { kind: 'held', robot: 0 } as (typeof held)[0]['state'];
       r.hopper.push(hopper[0]!);
       const picked = poll(3);
-      const { cam } = flatMarkerView(844, 390, alliance, true, null);
-      const pad = packTouchControls(visibleTouchButtons('decode', { spec: DEFAULT_SPEC, autoIntake: false, autoFire: false, fieldCentric: false, aimAssist: true }), DEFAULT_MOBILE_LAYOUT, { w: 844, h: 390 });
-      const span = footSpan([pad.drive, pad.turn, ...pad.buttons], { w: 844, h: 390 })!;
-      const p = cam.worldToScreen(r.pos);
-      const covers = p.x > span.left && p.x < span.left + span.width && p.y > 390 - 12 - 100;
+      // (the phone's card used to reach that row, 100px tall; its caption ends short of it, and no other screen's
+      // card got there. The card still waits: one artifact is no reason to cross the screen and come back)
       r.pos = { ...spot };
       const back = poll(3);
-      check(`foot (${alliance}): with one artifact picked up on the row the foot card would cover, the card stays at the top until the robot is back in the launch zone`, opened && !empty && at.label === 'Artifact' && covers && !picked && back && split === 0, JSON.stringify({ opened, empty, at: at.label, covers, picked, back, split }));
+      check(`foot (${alliance}): with one artifact picked up out on the rows, the card stays at the top until the robot is back in the launch zone`, opened && !empty && at.label === 'Artifact' && !picked && back && split === 0, JSON.stringify({ opened, empty, at: at.label, picked, back, split }));
 
       // Skip and Reset fade with no line on the card: it must not drop to the foot for the half second
       const moved: string[] = [];
@@ -6946,7 +7044,7 @@ export function tutorialChecks(check: Check): void {
       let n = 0;
       const drive: string[] = [];
       for (const alliance of ['blue', 'red'] as const) {
-        const { view, cam } = flatMarkerView(568, 320, alliance, true, { x: 254, y: 12, w: 205, h: 100 }, moduleFor('decode').bounds);
+        const { view, cam } = flatMarkerView(568, 320, alliance, true, { x: 254, y: 12, w: 205, h: 100 }, moduleFor('decode').bounds, DECODE_TUTORIAL.footClearIn);
         const a = { x: 0, y: 0, visible: false };
         const b = { x: 0, y: 0, visible: false };
         view.project(-72, -72, 0, a);
@@ -7027,7 +7125,7 @@ export function tutorialChecks(check: Check): void {
       const own = body(base, CHIP);
       const chip: MarkerBox = own ? { x: dx + 12 + len(own, 'left'), y: 12 + len(own, 'top'), w: len(own, 'width'), h: 44 } : { x: dx + 68, y: 12, w: 174, h: 44 };
       for (const alliance of ['blue', 'red'] as const) {
-        const { cam } = flatMarkerView(w, h, alliance, true, null);
+        const { cam } = flatMarkerView(w, h, alliance, true, null, undefined, DECODE_TUTORIAL.footClearIn);
         const world = decodeWorld(alliance, DEFAULT_SPEC);
         DECODE_TUTORIAL.steps.find((x) => x.id === 'score')!.stage?.(world, 0);
         const p = cam.worldToScreen(world.robots[0].pos);
@@ -7054,7 +7152,7 @@ export function tutorialChecks(check: Check): void {
     check('small: at 568 wide the top card has 300px and more beside DECODE’s hopper card', 568 - 12 - 85 - 12 - len(body(base, '.ph-match .ds-tut'), 'left') >= 300);
     check('small: the sponsor moves in a lesson only, so a match keeps its row (css)', !/sponsor-chip/.test(small) && !/108px/.test(body(base, '.ph-match .sponsor-chip')) && /flex-direction: column;/.test(body(base, CHIP)));
     check('small: no other sheet moves the lines of a lesson', !/\.ds-tut[^{}]*\.eventlog/.test(shell) && !/\.ds-tut\.foot[^{}]*\.eventlog/.test(phone));
-    check('small: a result at the foot is no taller than its instruction (three 12px lines at 1.2 in Next’s 44), and the card stands lower there (css)', /font-size: var\(--ds-t-sm\);\s*line-height: var\(--ds-lh-heading\);/.test(body(small, '.ph-match .ds-tut.foot.ok .ds-tut-hint')) && 3 * 12 * 1.2 <= 44 && len(body(short, '.ph-match .ds-tut.foot'), 'bottom') === 4);
+    check('small: the bar at the foot is one size on every phone, with no rule of its own for a small one (css)', !/\.ds-tut\.foot/.test(small) && !/\.ds-tut\.foot/.test(short) && len(body(base, '.ph-match .ds-tut.foot'), 'bottom') === 2 && /font-size: var\(--ds-t-sm\);/.test(body(base, '.ph-match .ds-tut.foot.ok .ds-tut-hint')));
     check('small: the finished card starts in the sponsor’s old row and shows its “More controls” heading (css)', len(body(base, '.ph-match .ds-tut.done'), 'top') === 12 && !/\.ds-tut-sub/.test(phone));
     // PLAY'S TOP ROW: Back, Friends, the game. The room beside the modes card, less what the first two take
     const narrow = inner('(max-width: 660px)');

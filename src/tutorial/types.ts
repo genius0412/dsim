@@ -267,6 +267,12 @@ export interface TutorialSpec {
    * controls this robot and this device really have.
    */
   extras?(c: TutorialHintCtx, spec: RobotSpec): readonly Hint[];
+  /**
+   * This lesson has a step whose card stands at the FOOT of the screen (`cardAtFoot`), and this many
+   * inches of floor along the driver's wall hold no robot anywhere that step can be done. A sideways
+   * phone's bar ends on that line, so it hides no robot there (`Camera.configure`).
+   */
+  footClearIn?: number;
 }
 
 /**

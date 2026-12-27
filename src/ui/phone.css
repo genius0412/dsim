@@ -1523,6 +1523,70 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
   transform: none;
   max-width: none;
 }
+/* ON A PHONE IT IS A CAPTION, NOT THE CARD: the hint's two lines beside the ⋯ button, 46px tall, 2px off
+   the screen's edge. A robot can stand anywhere in a launch zone down to the classifier along the driver's
+   wall, and all a phone has under that line is the classifier's own 6 in and the letterbox: 40px at
+   568x320, 48 at 844x390. The camera stands the field higher by what is missing (`PHONE_FOOT_BAR`,
+   `Camera.configure`). As the card's own 100px it lay over part of the robot in a fifth of those places,
+   and over all of it low in the zone. The counter and the title are the lines given up: the hint is the
+   instruction here, and the result is its tick, its reason and Next. */
+.ph-match .ds-tut.foot {
+  bottom: var(--ds-s-0);
+  gap: 0;
+  padding-block: 0;
+}
+/* the head is left holding the ⋯ button, which is out of the flow */
+.ph-match .ds-tut.foot > .ds-tut-head {
+  min-height: 0;
+}
+.ph-match .ds-tut.foot :is(.ds-tut-step, .ds-tut-pips) {
+  display: none;
+}
+/* THE TITLE IS STILL READ OUT: it is the card's live region, so it is clipped like `.ds-sr`, never removed */
+.ph-match .ds-tut.foot > .ds-tut-row {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* the bar's whole height, which ⋯ and Next both fill. The hint stops where ⋯ begins */
+.ph-match .ds-tut.foot > .ds-tut-body {
+  min-height: 44px;
+  padding-right: var(--ds-s-6);
+}
+/* A HOME INDICATOR is drawn over the bar's last 13px, in the middle: where a phone has one the two lines
+   stand above it (32px of the 44). ⋯ and Next are off to its right */
+.ph-match .ds-tut.foot .ds-tut-hint {
+  padding-bottom: min(var(--ds-s-3), env(safe-area-inset-bottom));
+  line-height: var(--ds-lh-heading);
+}
+/* a narrow one (`FOOT_TIGHT`): the hint's three lines a size down, in the same 44px. Its keycap with it,
+   or the cap's 13px made its own line taller and the bar 0.4px with it */
+.ph-match .ds-tut.foot.tight :is(.ds-tut-hint, .ds-key.fixed) {
+  font-size: var(--ds-t-sm);
+}
+/* THE RESULT IS NO TALLER: three 12px lines in the 44px Next already has, down to a 259px bar. ⋯ gives
+   its place to Next, or the reason took a fourth line at 568; the menu button still resets and leaves.
+   (A NARROWER BAR DOES GROW, for the result only: a fourth line and 14px under 259, which is the 223 of
+   `FOOT_TIGHT`; a fifth and 28px under 222; a sixth and 42px under 212, down to `footSpan`'s 190. Measured
+   with DECODE's `why`. Every other line of the step is 46px at every width.) */
+.ph-match .ds-tut.foot.ok .ds-tut-more {
+  display: none;
+}
+.ph-match .ds-tut.foot.ok > .ds-tut-body {
+  padding-right: 0;
+}
+.ph-match .ds-tut.foot.ok .ds-tut-hint {
+  font-size: var(--ds-t-sm);
+}
+.ph-match .ds-tut.foot.ok .ds-tut-hint::before {
+  content: '✓ ';
+  font-weight: 700;
+  color: var(--ds-accent);
+}
 /* THE FINISHED CARD IS WIDE, between the score stack and the hopper card and under the menu row: as the
    bar's own 360px (238 on a 568-wide phone) its two lists ran one under the other, past the bottom of
    the screen. It starts in the row the sponsor left. The recap and the controls stand side by side; the eyebrow says what the title says, so it is the line given up. */
@@ -1568,20 +1632,10 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
   .ph-match:has(> .ds-tut) .eventlog {
     max-width: 208px;
   }
-  /* DECODE's score step: its result is no taller than its instruction, three lines in the 44px Next already
-     has, or the card grew over a robot parked low in the launch zone */
-  .ph-match .ds-tut.foot.ok .ds-tut-hint {
-    font-size: var(--ds-t-sm);
-    line-height: var(--ds-lh-heading);
-  }
 }
 @media (max-height: 340px) {
   .ph-match .ds-tut.done {
     gap: var(--ds-s-1);
-  }
-  /* the field's low end is under a card at the foot, so there it stands lower */
-  .ph-match .ds-tut.foot {
-    bottom: var(--ds-s-1);
   }
   .ph-match .ds-tut-foot > .game-btn {
     gap: var(--ds-s-1);

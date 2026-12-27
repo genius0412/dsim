@@ -5,7 +5,7 @@ import { actionMode } from '../../input/bindings';
 import { baseZone, driverSide, footprintExtents, gateArmRect, goalCenter, inLaunchZone, loadZone, other } from '../../sim/field';
 import { dcos, dsin, hyp } from '../../math';
 import { decodeImportMouth } from '../../sim/importedMech';
-import { BALL_RADIUS, SIM_DT, intakeMouth } from '../../config';
+import { BALL_RADIUS, CLASSIFIER_W, SIM_DT, intakeMouth } from '../../config';
 import { decodeFixedAim, decodeFixedShotScores, decodeShotSpecial } from '../../sim/fixedShot';
 import { flySetpoint } from '../../sim/flywheel';
 import { robotInLaunchZone } from '../../sim/robot';
@@ -813,6 +813,10 @@ export const DECODE_TUTORIAL: TutorialSpec = {
   game: 'decode',
   extras,
   steps,
+  // The score step's card is at the foot, over the driver's wall. Both launch zones meet that wall only
+  // where the OPPONENT'S classifier runs along it, a solid, so a robot in one is never nearer than this.
+  // Not so in the player's own loading zone, which is no launch zone.
+  footClearIn: CLASSIFIER_W,
   // a non-breaking space: "3 / each" over two lines on a small phone
   // Plain words here: `why` has given the HUD's (classified, overflow). The motif gets this one line: each
   // of the ramp's nine places that matches the dots, in order, adds `PTS_PATTERN` (`patternPoints`)

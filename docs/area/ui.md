@@ -1573,6 +1573,39 @@ on the tick its predicate went true, and a key still held from one step complete
   the player's own loading zone, garden and nearest flower in the 2D view and sat under the touch
   buttons. Fixed width, reserved lines for the hint and the nudge: a band that resizes moves the 3D
   field under the driver.
+- ⚠️ **AT THE FOOT OF A SIDEWAYS PHONE IT IS A 46px CAPTION, AND NO ROBOT IN A LAUNCH ZONE IS UNDER IT**
+  (two exceptions, both below: the result on a bar under 259px, and a phone with a home indicator)
+  (phone.css, `.ph-match .ds-tut.foot`; tablets and desktop keep the card). The hint's two lines and ⋯; the
+  result is a tick, the reason in three 12px lines and Next, with ⋯ hidden (the ☰ menu still resets and
+  leaves). The counter is hidden and the title is clipped like `.ds-sr`, never `display: none`: it is the live
+  region. Same box active, coached and done from 259px of bar up. The title is clipped by a rule of its own and
+  not by `.ds-sr`: the class would have to come from `TutorialCard`, which does not know a phone's bar from a
+  tablet's card. The result's tick is CSS `content`, so a screen reader may say it; the alt-text form of
+  `content` is not safe on older WebKit.
+  - As the card (100px, 12 off the edge) it lay over part of the robot in 21.7% of the places a default robot
+    can stand in a launch zone at 568x320, 17.1% at 667x375, 15.4% at 844x390, and over all of it low in the
+    zone.
+  - The one free strip: both launch zones meet the driver's wall only where the OPPONENT'S classifier runs
+    (`CLASSIFIER_W`, 6 in, a solid), so the bar's top is on that line. A lesson says so with
+    `TutorialSpec.footClearIn`, and `Camera.configure` stands the field higher by what a short phone lacks
+    (`PHONE_FOOT_BAR` 48: 7.7px at 568x320, 3.1 at 640x360, 1.3 at 667x375, 0 from 390 tall). **For the WHOLE
+    lesson, never with the card**: every DECODE step `continues`, and a field that moves when the card does
+    moves under the driver. It stays after "Keep driving" for the same reason. THE COST: at 568x320 the top
+    card of the other three steps covers 4.2 in more of the far side (49.8 in, was 45.5).
+  - `Camera.follow` (a phone's "Follow robot") lets the driver's wall come up to the same line: stopped 12px
+    short as in a match, up to 4 in of a robot pressed on the classifier were under the bar. A match's follow
+    view is unchanged.
+  - The classifier's contact is soft: a robot spun hard against it puts a corner 0.9 in past the line, 2px.
+  - A bar under 276px (`FOOT_TIGHT`, `.tight`) takes its hint at 12px in three lines, and every line of the
+    step is then 46px down to `footSpan`'s 190. **The RESULT is the one state that grows**, under 259px: 14px
+    taller down to 222 (568 wide with INTAKE and FLIP in the row leaves 223), 28 down to 212, 42 below that.
+    A pad made larger in Configure leaves 199 to 248px on 568 to 852 wide phones, so that last case is the
+    smallest of them only. Shorter `why` copy is the fix, not smaller type.
+  - Where a phone has a home indicator the hint keeps up to 12px under it (`env(safe-area-inset-bottom)`), in
+    every state. Two 13px lines still fit; a `.tight` bar's three lines and a three-line result then make the
+    bar about 57px, 11 over the line the camera was told. NOT COVERED, and unproven on a device.
+  - The bar's 44, its border and its 2px gap ARE `PHONE_FOOT_BAR`: change one and change the other, the lane
+    ties them.
 - ⚠️ **ON TOUCH AND NARROW IT IS A SLIM BAR, NOT THE CARD SHRUNK** (owner, 2026-12-26: "make sure
   the mobile one is as good if not better"). Counter, instruction, one hint line; Reset, Skip and
   Exit fold behind a 44px ⋯ button; upright it sits under the top row and stops short of the hopper
@@ -1821,7 +1854,8 @@ The decisions are pure functions checked in smoke.
   new link rule belongs there and not at a call site.
 - **`.ds-sr` is the ONE visually-hidden utility** (`shell.css`). Use it for a spoken name
   beside a glyph or a keycap, a live region's text, a table caption. Do not write another
-  clip-rect rule for a single component.
+  clip-rect rule for a single component. (One exception, with its reason: the title of a phone's lesson
+  caption, `.ph-match .ds-tut.foot > .ds-tut-row`. Only the sheet knows that card is a phone's bar.)
   ⚠️ **It is `position: absolute`, so it needs a positioned ancestor INSIDE `.ds-app`.** The app
   scrolls in `.ds-app`; `html` and `body` are `overflow: hidden`. A `.ds-sr` with no
   positioned ancestor is placed against the page at its static spot, outside `.ds-app`'s clip,

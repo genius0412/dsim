@@ -6,6 +6,16 @@ import type { Hint, HintKey, TutorialView } from '../tutorial/types';
 const EXIT_ARM_MS = 4000;
 
 /**
+ * A PHONE'S BAR AT THE FOOT NARROWER THAN THIS takes its hint a size down (`.tight`, phone.css): three lines
+ * of 12px are the bar's 44, and at 13px the third made it taller, over the robot. 279px, a 568-wide phone
+ * with the pad a new player has, is the narrowest seen to hold the hint in two lines of 13px. Beside INTAKE
+ * and FLIP (Auto-intake off, Robot-centric) that phone leaves 223px: three lines of 12px, and a RESULT of
+ * four, 14px taller than the bar. The result is the one state that grows, under 259px (phone.css has the
+ * widths); a pad made larger in Configure leaves 199 to 248px on 568 to 852 wide phones.
+ */
+const FOOT_TIGHT = 276;
+
+/**
  * DOES THIS STEP'S CARD GO TO THE FOOT OF THE SCREEN? DECODE's score step, whose goal and ramp are
  * under the usual place. Back at the top once the robot is empty and the card is sending the player for
  * more: the artifacts it means are at the foot. Not while the last shots are still in the air, when the
@@ -13,7 +23,8 @@ const EXIT_ARM_MS = 4000;
  *
  * `was` is the last answer, and most of the rule is not to move the card without a reason:
  *  - From the top it comes down only when there is something to shoot AND nothing to be told. On the first
- *    artifact picked up alone, it landed on the robot: on a phone the rows it is sent to are under the card.
+ *    artifact picked up alone it crossed the screen and landed on the robot (a phone's card was 100px then,
+ *    over the rows it is sent to; its caption ends short of them), to go back up when that one was shot.
  *  - A result or a fade (Skip, Reset) leaves it where it is. A fade has no `coach`, so the card used to drop
  *    to the foot for its half second and jump back up for the next step.
  */
@@ -35,6 +46,8 @@ export const cardAtFoot = (game: GameId, view: TutorialView, held: number, was: 
  *
  * ONE STEP IS AT THE FOOT: DECODE's "Score in your goal" (`cardAtFoot`). In DECODE the top of the
  * screen is the player's OWN goal and ramp, so up there the card hid the shots it was asking for.
+ * On a sideways phone it is a caption down there, the hint alone (phone.css, `.ph-match .ds-tut.foot`):
+ * the card hid a robot standing low in the launch zone.
  *
  * `data-hud-band` is load-bearing: `GameController.refreshHudInsets` measures every band and
  * the 3D camera frames the field clear of it. The card's BOX DOES NOT CHANGE during a run (fixed
@@ -223,9 +236,10 @@ export function TutorialCard({
   }
 
   const success = view.completed;
+  const tight = typeof foot === 'object' && foot !== null && foot.width < FOOT_TIGHT;
   return (
     <div
-      className={`ds-tut${success ? ' ok' : ''}${atFoot ? ' foot' : ''}`}
+      className={`ds-tut${success ? ' ok' : ''}${atFoot ? ' foot' : ''}${tight ? ' tight' : ''}`}
       style={typeof foot === 'object' && foot ? foot : undefined}
       data-hud-band data-own-keys data-step={view.id} data-cue={view.touchCue ?? undefined} ref={box}>
       <div className="ds-tut-head">

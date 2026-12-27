@@ -549,7 +549,9 @@ const px = (p: MobilePos, vp: Viewport): { x: number; y: number } => ({ x: p.x *
 
 const otherSide = (s: 'left' | 'right'): 'left' | 'right' => (s === 'left' ? 'right' : 'left');
 
-/** the room a card at the foot of a sideways screen may need: its 12px edge and its tallest text */
+/** the room a card at the foot of a sideways screen may need: its 12px edge and its tallest text. That is
+ *  the TABLET's card. A phone's caption bar is 48 (`PHONE_FOOT_BAR`) and is still kept clear of this much:
+ *  a smaller strip there might widen its 223px bar, and has not been measured. */
 const FOOT_STRIP = 176;
 
 /**
