@@ -3482,7 +3482,7 @@ function robotDetailChecks(check: Check): void {
       Pollinator: [5752, 38, 33],
       Forager: [5835, 38, 32],
       Skimmer: [5964, 50, 45],
-      Sniper: [7393, 63, 56],
+      Sniper: [7397, 63, 56],
       StarterBot: [3936, 42, 37],
     };
     const PINNED: Row[] = [

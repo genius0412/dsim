@@ -1,13 +1,14 @@
-# HANDOFF: 2026-12-27 (BIOBUZZ build limits: double turrets, small starts, one shooter for both)
+# HANDOFF: 2026-12-27 (BIOBUZZ shooters redrawn; double turrets fit; folded starts; `SIM_PATCH` 22)
 
-**State: on branch `wt/fit`, `SIM_PATCH` 22, to be merged with `wt/heads` (the shooter heads). SERVER change: it needs a deploy.** Rules in `docs/area/biobuzz.md` (search `SIM_PATCH` 22).
+**State: `SIM_PATCH` 22 is a SERVER change (server first, then the site).** Rules in `docs/area/biobuzz.md` (THE SHOOTER HEADS, and search `SIM_PATCH` 22).
 
+- **Shooters** (owner: "The design choices fundamentally dont make sense"). Backspin and no spin have low one-piece plates with few large pockets, so the hood stands clear. Topspin's wheel stands still, high in two plates; only the last of its guide moves, and its shots leave from that wheel (`bbTopMuzzle`, 50 to 80 degrees).
+- **One turret or fixed shooter for POLLEN and NECTAR** is the NECTAR-size head (`bbHeadSize`), its hood lined with foam (`linerParts`), and weighs 3 lb more (`BB_MASS_TWO_SIZE`).
 - **Double turrets have a lip** over an intake, like a single. Front and back over one intake from 15.5 in long, side by side from 16 in wide, over two intakes from 13.5 in long.
 - **Before the match the intake and the FLOWER ramp stand folded over the chassis** (0.25 to 1.25 in past it on most builds; it was 3 to 5 with a ramp). A ramp button held at the start counts once the intake is down, 0.35 s in. A tap before that is lost.
-- **One turret or fixed shooter for POLLEN and NECTAR** has the NECTAR-size head (`bbHeadSize`) and weighs 3 lb more (`BB_MASS_TWO_SIZE`).
 - **The text under the builder's maps is gone**, and so is the rest of the filler in the robot screens.
-- **After merging `wt/heads`:** the FIT check "a drawn head fills the reach" fails here only because the old heads are still drawn; it must pass then. The golden, `fixed:` and intake pins move again if the muzzle does.
-- **Not done:** in 2D the intake is always down, so a 2D start has the full footprint.
+- **Not done:** in 2D the intake is always down, so a 2D start has the full footprint. ITKAN's Launchpad videos could not be played from the cloud session; the foam-lined hood is our own design from stills.
+- **Perf:** the step3d p95 check (1.5 ms) reads 1.55 to 1.6 on the cloud machine with and without this work.
 
 # HANDOFF: 2026-12-27 (DSIM physics in Zenith: plan only, ON HOLD)
 

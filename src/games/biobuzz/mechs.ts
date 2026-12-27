@@ -262,9 +262,8 @@ export function bbIntakeFeedOf(spec: RobotSpec): BbIntakeFeed {
 /** WHICH HEAD STANDS THERE: 0 the POLLEN one, 1 the bigger one that shoots NECTAR too. A double's second turret, and
  * the one head of a `turret` or `fixed` robot that takes both elements. An import's heads are its CAD's. */
 export function bbHeadSize(spec: RobotSpec, which: 0 | 1): 0 | 1 {
-  if (spec.imported) return which;
+  if (which === 1 || spec.imported) return which;
   const { kind } = bbLauncherOf(spec, 0);
-  if (kind === 'twinturret') return which;
   return (kind === 'turret' || kind === 'fixed') && bbIntakeFeedOf(spec) === 'mixed' ? 1 : 0;
 }
 

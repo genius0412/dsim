@@ -4313,7 +4313,7 @@ export const PREDICT_MAX_TICKS = 40;
 export function bbBodyLift(spec: RobotSpec): number {
   if (spec.imported || spec.bbLowDeck) return 0;
   const kind = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG).kind;
-  const top = kind === 'dumper' ? BB3_DUMPER_TOP_Z : bbHeadSize(spec, 1) ? BB3_NECTAR_TURRET_TOP_Z : BB3_TURRET_TOP_Z;
+  const top = kind === 'dumper' ? BB3_DUMPER_TOP_Z : kind === 'twinturret' || bbHeadSize(spec, 0) ? BB3_NECTAR_TURRET_TOP_Z : BB3_TURRET_TOP_Z;
   return Math.max(0, bbDeployedHeightIn(spec) - top);
 }
 
