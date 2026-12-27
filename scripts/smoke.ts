@@ -34900,7 +34900,7 @@ function impWorld(g: GameId | 'bb3d', patches: Partial<RobotSpec>[], seed = 4242
 // carry a swerve robot, so their digests moved with it; the bb3d pins (no traction loop in 3D) did not.
 // EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES BELOW WAS RE-RECORDED 2026-12-26 FOR `SIM_PATCH` 21: launchers and
 // the Box Tube stand whole on the deck (`src/games/biobuzz/deck.ts`), and that rule has no gate. DECODE's and Chain
-// Reaction's did not move.
+// Reaction's did not move. Again 2026-12-27 for `SIM_PATCH` 22, no gate either: the lip, the two-size head and the folded start.
 const IMP_STANDARD_PINS: Record<string, string> = {
   'decode auto': 'rr=2293 1318016677:716370217 122560760:3618211797 910756242:3042618166',
   'decode teleop': 'rr=2385 2830526011:2226150112 1035015855:1004815490 2338123926:2164772925',
@@ -38369,49 +38369,49 @@ function impPlayCheck(g: GameId): void {
 // `decode` re-pinned 2026-10-02 with the swerve pod-order fix (`SIM_VERSION` 5): its scene drives a swerve.
 // EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES BELOW WAS RE-RECORDED 2026-12-26 FOR `SIM_PATCH` 21: launchers and
 // the Box Tube stand whole on the deck (`src/games/biobuzz/deck.ts`), and that rule has no gate. DECODE's and Chain
-// Reaction's did not move.
+// Reaction's did not move. Again 2026-12-27 for `SIM_PATCH` 22, no gate either: the lip, the two-size head and the folded start.
 const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
-  biobuzz: 'held=2267 1508862806:2853963705 3892833012:3287671532 2580878388:3369102657',
-  bb3d: 'held=864 3105378118:2315644590 3570087195:3197032505',
+  biobuzz: 'held=2038 85019491:3381171066 1144905810:2852808618 340157110:3962862732',
+  bb3d: 'held=970 1542181074:210776026 44458035:1097668498',
 };
 // `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 20 (the intake folds and lifts, and a robot starts nearer the wall its
 // back mouth faces); with the intakes held down it lands on this, as before
-const L2_MECH_PIN_PATCH19_BB3D = 'held=923 3052279169:292632059 4040996774:971038146';
+const L2_MECH_PIN_PATCH19_BB3D = 'held=724 192844375:1560416177 2877147303:3116516230';
 // `biobuzz` and `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch
 // an element. The patch-17 runs must still be the old pins.
 const L2_MECH_PINS_PATCH17 = {
-  biobuzz: 'held=2831 2025517322:2539773819 3351693865:2665931707 3657578898:2521682203',
-  bb3d: 'held=799 4092126734:2772095477 995003264:1194353206',
+  biobuzz: 'held=1967 2753341619:2525688465 237211313:1443439454 3353331179:2305927977',
+  bb3d: 'held=610 1689472210:112586012 1628400600:558465160',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 17: a launcher stands on the upper body. The
 // patch-16 runs must still be the old pins.
 const L2_MECH_PINS_PATCH16 = {
-  biobuzz: 'held=3049 4240088958:2972052879 2175759986:814760822 1840530908:2195587744',
-  bb3d: 'held=1154 3527554357:2522840002 1827127678:153112968',
+  biobuzz: 'held=2388 2117990386:438359952 1760390206:2027527792 1341224881:1383251646',
+  bb3d: 'held=1046 2714147685:3612626638 3509364499:183814874',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 16: an intake is open at its ends to an
 // element. The patch-15 runs must still be the old pins.
 const L2_MECH_PINS_PATCH15 = {
-  biobuzz: 'held=1161 3814994075:642490296 1533613788:3664992408 1052126883:2586351944',
-  bb3d: 'held=549 1383315318:3084766255 3135388703:924929559',
+  biobuzz: 'held=1495 2589967795:181085174 2320634423:1273795693 899285392:1397627844',
+  bb3d: 'held=619 825758979:3748463757 3939270400:896733593',
 };
 // `bb3d` re-pinned 2026-12-16 for `SIM_PATCH` 15 (only boxes meet the tiles; a robot's cylinder has a
 // contact skin): its scene has side rollers and turrets. The patch-14 run must still be the old pin.
-const L2_MECH_PINS_PATCH14 = { bb3d: 'held=959 2785121108:3129190268 3238085186:1686290617' };
+const L2_MECH_PINS_PATCH14 = { bb3d: 'held=617 1831512400:1076850753 1874265047:4232098409' };
 // `biobuzz` re-pinned 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): only penalty state moved —
 // the worldHash halves are the same. The patch-12 run must still be the old pin.
-const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=1161 3814994075:1587547914 1533613788:1573936928 1052126883:1515442665' };
+const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=1495 2589967795:215422914 2320634423:31464562 899285392:2111425578' };
 // `biobuzz` re-pinned 2026-10-24 for `SIM_PATCH` 10: the double turret and the dumper are POLLEN +
 // NECTAR intakes and take the opponent's NECTAR now. The patch-9 run must still be the old pin.
-const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=932 3814994075:1587547914 1533613788:1573936928 2778892792:4016952584' };
+const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=1324 2589967795:215422914 2828089576:1077208920 3949276821:2057002894' };
 // `bb3d` re-pinned 2026-10-04 for `SIM_PATCH` 7 (the FLOWER plates over their measured outline); the
 // old pin is the patch-6 run's, checked beside it.
-const L2_MECH_PINS_PATCH6 = { bb3d: 'held=964 3630104415:2925669689 1066931028:2810625134' };
+const L2_MECH_PINS_PATCH6 = { bb3d: 'held=617 3343809531:202585394 447680336:3214306241' };
 // `bb3d` re-pinned 2026-10-02 for `SIM_PATCH` 3 (the 3D wall square-up inside the solve); the old
 // pin is the patch-2 run's, checked beside it — see `IMP_STANDARD_PINS_PATCH2`.
-const L2_MECH_PINS_PATCH2 = { bb3d: 'held=1150 2942219434:2767143559 1654801963:745022611' };
+const L2_MECH_PINS_PATCH2 = { bb3d: 'held=646 2208108745:2847092697 2591183420:593690754' };
 const L2_MECH_SPECS: Record<'decode' | 'chain' | 'biobuzz', Partial<RobotSpec>[]> = {
   decode: [
     { intake: 'sloped', canSort: true },
@@ -47151,7 +47151,7 @@ function fxImportFixed(): RobotSpec {
   const newest = gates.reduce((a, g) => (g.n > a.n ? g : a), { n: 0, at: '' });
   check('sim patch: the gates were found (the next check is not vacuous)', gates.length >= 20, String(gates.length));
   // patches with no gate, each by the owner's decision: their rule runs for every replay (the ledger says so)
-  const ungated = [20, 21]; // the BIOBUZZ 3D intake that folds and lifts; the BIOBUZZ build rules (`deck.ts`)
+  const ungated = [20, 21, 22]; // the BIOBUZZ 3D intake that folds and lifts; the BIOBUZZ build rules (`deck.ts`), twice
   check(
     'sim patch: SIM_PATCH is the newest gate the code has, or a patch named as having none (a lower value stamps every new replay below rules it was recorded with)',
     Math.max(newest.n, ...ungated) === Cfg.SIM_PATCH && ungated.every((n) => !gates.some((g) => g.n === n) && readFileSync('src/config.ts', 'utf8').includes(` *  ${n}  BIOBUZZ`)),
