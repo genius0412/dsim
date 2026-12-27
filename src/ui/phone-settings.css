@@ -7,19 +7,29 @@ body:has(.ph-build) .ph-stage {
   box-sizing: border-box;
   margin: 0;
   display: flex;
-  flex-direction: column;
 }
+/* a short phone scrolls them */
 .ph-build-tabs {
   flex: none;
-  padding: var(--ds-s-3) var(--ds-s-3) 0;
+  padding: var(--ds-s-2);
   display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--ds-line);
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .ph-build-tabs > .ph-seg {
-  flex-grow: 1;
-  flex-basis: auto;
+  flex: none;
+  padding: 0 var(--ds-s-3);
+  text-align: left;
+}
+.ph-build-tabs > .ph-seg[aria-pressed='true'] {
+  background: var(--ds-accent-soft);
+  color: var(--ds-ink);
 }
 .ph-build-body {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   padding: var(--ds-s-3);
   display: flex;
@@ -41,7 +51,18 @@ body:has(.ds-queuebar) .ph-build-body {
   display: none;
 }
 .ph-build-body .ds-opts.five {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* a list that wraps, never a row that runs off the side of the card */
+.ph-build-body .ds-opts.robots {
+  display: grid;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr));
+  overflow: visible;
+}
+/* the lobby keeps room beside Back for Friends; the builder's name sits against it */
+.ph-play-app .ph-build .ph-play-top > .ph-key:first-child {
+  margin-right: 0;
 }
 .ph-key.ph-name {
   display: inline-flex;
@@ -114,12 +135,9 @@ body:has(.ds-queuebar) .ph-build-body {
   padding: 0;
 }
 
-/* ---- A PHONE'S MENU PAGES (`PhoneConfigure.tsx`), HELD UPRIGHT -------------------------------
-   A top row that stays, cards 12px apart and from the edges, and the bottom bar. */
+/* ---- A PHONE'S MENU PAGES (`PhonePage.tsx` holds the frame) ---------------------------------
+   Cards 12px apart. */
 .ph-menu {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 0 var(--ds-s-3) calc(var(--ph-tabs) + var(--ds-s-3));
   display: flex;
   flex-direction: column;
   gap: var(--ds-s-3);
@@ -127,46 +145,20 @@ body:has(.ds-queuebar) .ph-build-body {
 .ph-menu-app {
   scrollbar-width: none;
 }
-/* no room for a notice over the top row, so it floats on the bottom bar, above a search */
+/* no room for a notice over the page, so it floats at the foot, above a search */
 .ph-menu-app > .ds-maint-wrap {
   position: fixed;
   z-index: 2;
   left: var(--ds-s-3);
   right: var(--ds-s-3);
-  bottom: calc(var(--ph-tabs) + var(--ds-s-3));
+  bottom: var(--ds-s-3);
   padding: 0;
 }
 body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
-  bottom: calc(var(--ph-tabs) + 2 * var(--ds-s-3) + 46px);
+  bottom: calc(2 * var(--ds-s-3) + 46px);
 }
-.ph-menu-app:has(> .ds-maint-wrap) > .ph-menu {
-  padding-bottom: calc(var(--ph-tabs) + 3 * var(--ds-s-3) + 92px);
-}
-.ph-bar {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  margin: 0 calc(-1 * var(--ds-s-3)) calc(-1 * var(--ds-s-3));
-  padding: var(--ph-top) var(--ds-s-3) var(--ds-s-3);
-  display: flex;
-  align-items: center;
-  gap: var(--ds-s-3);
-  background: var(--ds-bg);
-}
-.ph-bar > h1 {
-  margin: 0;
-  flex: 1;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  font-size: var(--ds-t-2xl);
-  font-weight: 800;
-  line-height: var(--ds-lh-tight);
-  letter-spacing: var(--ds-track-tight);
-}
-.ph-bar > button {
-  width: 44px;
-  padding: 0;
+.ph-menu-app:has(> .ds-maint-wrap) .ph-frame-body {
+  padding-bottom: calc(3 * var(--ds-s-3) + 92px);
 }
 .ph-menu .ds-subnav-body {
   gap: var(--ds-s-3);
@@ -177,70 +169,6 @@ body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
 .ph-menu .ds-panel-h,
 .ph-menu .ds-panel-body {
   padding: var(--ds-s-3);
-}
-.ph-robot {
-  padding: var(--ds-s-3);
-  display: flex;
-  align-items: center;
-  gap: var(--ds-s-3);
-}
-.ph-robot > div {
-  flex: 1;
-  min-width: 0;
-}
-.ph-robot b,
-.ph-item b {
-  display: block;
-  overflow-wrap: anywhere;
-  font-size: var(--ds-t-lg);
-  font-weight: 700;
-  line-height: var(--ds-lh-heading);
-}
-.ph-robot small,
-.ph-item small {
-  display: block;
-  color: var(--ds-mut);
-  font-size: var(--ds-t-md);
-  line-height: var(--ds-lh-heading);
-}
-.ph-robot b {
-  font-size: var(--ds-t-xl);
-}
-.ph-item {
-  width: 100%;
-  min-height: 62px;
-  padding: var(--ds-s-2) var(--ds-s-3);
-  display: flex;
-  align-items: center;
-  gap: var(--ds-s-5);
-  border: 0;
-  background: none;
-  color: var(--ds-ink);
-  font: inherit;
-  text-align: left;
-}
-.ph-item + .ph-item {
-  border-top: 1px solid var(--ds-line);
-}
-.ph-item > svg {
-  flex: none;
-  color: var(--ds-accent);
-}
-.ph-item > span {
-  flex: 1;
-  min-width: 0;
-}
-.ph-item > i {
-  color: var(--ds-mut);
-  font-size: var(--ds-t-xl);
-  font-style: normal;
-}
-.ph-item:active {
-  background: var(--ds-tile);
-}
-.ph-item:focus-visible {
-  outline: 2px solid var(--ds-accent);
-  outline-offset: -4px;
 }
 .ph-set {
   display: flex;
@@ -314,4 +242,190 @@ body:has(.ds-queuebar) .ph-menu-app > .ds-maint-wrap {
   fill: var(--ds-on-field);
   font-family: var(--ds-font-ui);
   font-weight: 700;
+}
+
+/* ---- SETTINGS ON A PHONE (`PhoneConfigure.tsx`) ---------------------------------------------- */
+/* a small phone gives the content some of the tabs' column */
+@media (max-width: 600px) {
+  .ph-frame.ph-settings {
+    --ph-rail: 128px;
+  }
+}
+/* the desktop's panels, two across where there is room for two */
+.ph-settings .ds-subnav-body:is([data-section='audio'], [data-section='graphics'], [data-section='network']) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(264px, 1fr));
+  align-items: start;
+}
+/* Controls: two cards side by side, filling the height */
+.ph-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-s-3);
+  min-height: calc(100dvh - 2 * var(--ds-s-3));
+}
+.ph-card.ds-panel {
+  margin: 0;
+  min-width: 0;
+  padding: var(--ds-s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-card .ph-set {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--ds-s-1);
+}
+.ph-card .ph-set > span {
+  flex: none;
+}
+.ph-card .ph-set > div,
+.ph-segs {
+  display: flex;
+  flex-wrap: wrap;
+  border-radius: var(--ds-round);
+  background: var(--ds-tile);
+}
+/* on a narrow card the answers wrap rather than shrink */
+.ph-card .ph-seg {
+  flex: 1 0 auto;
+  min-width: 44px;
+  padding: 0 var(--ds-s-2);
+}
+span.ph-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+span.ph-seg.on {
+  background: var(--ds-accent);
+  color: var(--ds-accent-ink);
+}
+.ph-card .ph-pad {
+  box-sizing: border-box;
+}
+.ph-switch {
+  width: 100%;
+  min-height: 52px;
+  padding: var(--ds-s-1) 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  border: 0;
+  border-bottom: 1px solid var(--ds-line);
+  background: none;
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+  text-align: left;
+}
+.ph-switch > span {
+  flex: 1;
+  min-width: 0;
+}
+.ph-switch small {
+  display: block;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  font-weight: 500;
+}
+.ph-switch > i {
+  flex: none;
+  position: relative;
+  width: 48px;
+  height: 28px;
+  border: 1px solid var(--ds-mut);
+  border-radius: var(--ds-round-full);
+}
+.ph-switch > i::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ds-mut);
+}
+.ph-switch[aria-checked='true'] > i {
+  border-color: var(--ds-accent);
+  background: var(--ds-accent);
+}
+.ph-switch[aria-checked='true'] > i::after {
+  left: 23px;
+  background: var(--ds-accent-ink);
+}
+.ph-switch:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -2px;
+}
+/* About */
+.ph-about-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-s-3);
+}
+.ph-about-keys > .ds-btn {
+  flex: 1 1 208px;
+}
+.ph-menu [data-section='about'] .ds-home-wrapped {
+  margin: 0;
+}
+.ph-menu [data-section='about'] .ds-home-link,
+.ph-about-foot .ds-foot-link {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ph-about-foot,
+.ph-about-foot .ds-foot-links,
+.ph-about-foot .ds-foot-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--ds-s-4);
+}
+.ph-about-foot .ds-foot-brand a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.ph-menu [data-section='about'] .ds-home-links {
+  justify-content: flex-start;
+}
+/* a slider's hit area; the track stays centred */
+:is(.ph-settings, .ph-build) input[type='range'].ds-range {
+  height: 44px;
+}
+@media (max-width: 600px) {
+  /* four sizes stand two by two rather than three and one */
+  .ph-card .ph-set[aria-label='Button size'] .ph-seg {
+    flex-basis: 40%;
+  }
+  .ph-card.ds-panel {
+    padding: var(--ds-s-2);
+  }
+  .ph-card .ph-seg {
+    padding: 0 var(--ds-s-1);
+    font-size: var(--ds-t-sm);
+  }
+}
+:is(.ph-settings, .ph-build) .ds-opt {
+  min-height: 44px;
+}
+/* a short phone: all seven tabs in the card */
+@media (max-height: 340px) {
+  .ph-build > .ph-play-side .ph-build-tabs {
+    padding: 0 var(--ds-s-1);
+  }
+}
+.ph-build-body .ds-robot-card > .ot {
+  flex-wrap: wrap;
+}
+:is(.ph-settings, .ph-build) .ds-input {
+  min-height: 44px;
 }

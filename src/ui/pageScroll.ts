@@ -184,10 +184,10 @@ export function scrollerOf(el: Element | null): HTMLElement | null {
   return shell();
 }
 
-/** where the visible area of `sc` starts: under the sticky bar (a phone page's own top row) when it is the shell */
+/** where the visible area of `sc` starts: under the sticky bar when it is the shell */
 function viewTop(sc: HTMLElement): number {
   const top = sc.getBoundingClientRect().top;
-  const bar = sc.querySelector(':scope > .ds-bar, .ph-menu > .ph-bar');
+  const bar = sc.querySelector(':scope > .ds-bar');
   return bar ? Math.max(top, bar.getBoundingClientRect().bottom) : top;
 }
 
