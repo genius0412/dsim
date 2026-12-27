@@ -49,7 +49,7 @@ import { startPollLoop } from '../src/ui/pollLoop';
 import { HOLD_MAX_MS } from '../src/ui/screenFade';
 import { matchViewOf, matchViews } from '../src/ui/matchView';
 import { setSetupPending, setupPending } from '../src/ui/phoneSetupStore';
-import { inAppBrowser, isCrawler, mustSave, openWithoutSaving, touchOs, turnFor } from '../src/ui/device';
+import { isCrawler, mustSave, openWithoutSaving, savedApp, touchOs, turnFor, wrongBrowser } from '../src/ui/device';
 import { updatePenalties } from '../src/sim/penalties';
 import { aimSolution, robotInLaunchZone, updateRobot, wheelLocals } from '../src/sim/robot';
 import { autoFireOn, autoIntakeOn } from '../src/sim/assists';
@@ -430,6 +430,7 @@ import {
   strongestCue,
   type PenaltyCue,
 } from '../src/penaltyFeed';
+import { FOUL_TOAST_MS, TOAST_MS, ToastFeed } from '../src/toastFeed';
 import { bbAwardFoul } from '../src/games/biobuzz/penalties';
 import { EMPTY_ACTIVITY, averageMatch, playtimeLong, playtimeText } from '../src/playtime';
 import { routeTarget } from '../server/routing';
@@ -19647,7 +19648,7 @@ const recordDrive: CommandSource = (tick) => {
       app.includes("create={!!roomCreate && !pendingAutoJoin && !resumedRoom}") &&
       /if \(!create \|\| config\.kind !== 'versus' \|\| autoJoin \|\| resume \|\| createdRef\.current \|\| serverRooms3 === null\) return;\s*createdRef\.current = true;\s*createRoom\(\);/.test(lobby));
   check('rooms: Play’s New room creates a Private room at once, and the New room dialog is gone',
-    /onCustomRoom=\{\(\) =>\s*guardStart\(\(\) => \{\s*setRoomCreate\(\{ listed: false \}\);\s*navigate\('lobby'\);/.test(app) &&
+    /onCustomRoom: \(\) =>\s*guardStart\(\(\) => \{\s*setRoomCreate\(\{ listed: false \}\);\s*navigate\('lobby'\);/.test(app) &&
       !app.includes('<OverlayDialog title="New room"') && !app.includes('roomChoice'));
   check('rooms: the room’s title follows its visibility, and a duo record keeps its own',
     rules.roomTitle(false, false) === 'Private room' && rules.roomTitle(false, true) === 'Public room' && rules.roomTitle(true, true) === 'Duo record' &&
@@ -20465,24 +20466,24 @@ const recordDrive: CommandSource = (tick) => {
     shellScreens.every((s) => crumbsFor(s, 'career', 'x').every((c) => !c.to || !['game', 'lobby', 'record', 'duorecord', 'matchmaking', 'replay', 'lan', 'compmatch'].includes(c.to.screen))));
   const shell = readFileSync('src/ui/AppShell.tsx', 'utf8').replace(/\r\n/g, '\n');
   const appSrc = readFileSync('src/ui/App.tsx', 'utf8').replace(/\r\n/g, '\n');
-  check('crumbs: the bar has no Back button, so nothing left of the trail depends on the screen', !shell.includes('ds-bar-back') && !shell.includes('onBack'));
+  check('crumbs: the bar has no Back button, so nothing left of the trail depends on the screen', !shell.includes('ds-bar-back') && !/<button[^>]*onBack/.test(shell));
   check('crumbs: App no longer carries its own back rules; the trail is the one table', !appSrc.includes("screen === 'matchsetup' || screen === 'rooms'") && appSrc.includes("crumbsFor(popup ? 'modes' : screen, route.sub, route.username)"));
   // THE PLAY PAGE'S POPUPS AND THE MULTIPLAYER ORDER (owner, 2026-10-24)
   const ms = readFileSync('src/ui/ModeSelect.tsx', 'utf8').replace(/\r\n/g, '\n');
-  const multiHead = ms.indexOf('<h2 className="ds-panel-title">Multiplayer</h2>');
-  const multi = ms.slice(multiHead, ms.indexOf('</section>', multiHead));
-  const at = ['Ranked', "'Duo record'", "'New room'", "'Browse rooms'", "'Competitions'", "'LAN'"].map((l) => multi.indexOf(l));
+  // one table for the desktop's tiles and a phone's lobby and Modes (2026-12-26)
+  const pm = readFileSync('src/ui/playModes.ts', 'utf8').replace(/\r\n/g, '\n');
+  const at = ['Ranked', 'Duo record', 'New room', 'Browse rooms', 'Competitions', 'LAN'].map((l) => pm.indexOf(`label: '${l}'`));
   check('play: Multiplayer reads Ranked, Duo record, New room, Browse rooms, Competitions, LAN',
-    multiHead > 0 && at.every((i, k) => i > 0 && (k === 0 || i > at[k - 1])) && !ms.includes('Find match'), at.join());
+    ms.indexOf('{tiles(false)}') > ms.indexOf('>Multiplayer</h2>') && at.every((i, k) => i > 0 && (k === 0 || i > at[k - 1])) && !ms.includes('Find match'), at.join());
   // EVERY MODE ON SCREEN (owner, 2026-11-01: the old column was "VERY, VERY awkward to navigate"): no
   // list that replaces the column, no Back, and the two setup cards in a popup instead of over the modes
   check('play: every mode is on Play at once, with no Solo / Multiplayer list that replaces the column',
     !ms.includes('setSide') && !ms.includes('← Back') && !ms.includes('<SoloSetup') &&
-      ["'Solo practice'", "'Free drive'", "'Solo record'", 'Ranked', "'New room'", "'Browse rooms'"].every((l) => ms.includes(l)));
+      ms.includes('{tiles(true)}') && ms.includes('{tiles(false)}') && ['Solo practice', 'Free drive', 'Solo record', 'Ranked', 'New room', 'Browse rooms'].every((l) => pm.includes(`label: '${l}'`)));
   check('play: the Setup popup opens on Match setup from the Solo group, and Fix start position opens it there too',
-    ms.includes('onClick={onSetup}') && appSrc.includes("onSetup={() => setSetupTab('match')}") &&
+    ms.includes('onClick={onSetup}') && appSrc.includes("onSetup: () => setSetupTab('match'),") &&
       /<OverlayDialog title="Setup"[\s\S]{0,300}?part=\{setupTab\} onPart=\{setSetupTab\}/.test(appSrc) &&
-      /setBadStart\(false\);\s*setSetupTab\('match'\);\s*navigate\('modes'\)/.test(appSrc));
+      /setBadStart\(false\);\s*setSetupTab\('match'\);\s*navigate\(playHome\)/.test(appSrc));
   // THE ROBOT (owner, 2026-11-01: "The robot configure menu feels like it should be in configure and i
   // should NOT have to scroll an extreme amount in thr play menu to get to 'new robot'")
   {
@@ -20501,7 +20502,7 @@ const recordDrive: CommandSource = (tick) => {
       cfgSrc.includes("export const CONFIGURE_SECTIONS = ['robot', ") && !cfgSrc.includes("if (section === 'robot') {") && cfgSrc.includes("section === 'robot' && <Menu") &&
         appSrc.includes("configure[1] ?? 'robot'") && appSrc.includes("isConfigureSection(route.sub) ? route.sub : 'robot'"));
     check('configure: the builder has its own way back to Play, beside the bar’s sections',
-      appSrc.includes("onPlay={() => navigate('modes')}") && /onPlay && \(\s*<button className="ds-btn primary small ds-hero-play" onClick=\{onPlay\}>/.test(menuSrc));
+      appSrc.includes("const playHome: Screen = phonePages ? 'home' : 'modes';") && appSrc.includes('onPlay={() => navigate(playHome)}') && /onPlay && \(\s*<button className="ds-btn primary small ds-hero-play" onClick=\{onPlay\}>/.test(menuSrc));
     // THE SECTIONS IN THE BAR (2026-11-01; the owner left the call to analysis): Play, Configure,
     // Records on every screen but Home, a second row of the bar up to 1024px
     const shellSrc = readFileSync('src/ui/AppShell.tsx', 'utf8').replace(/\r\n/g, '\n');
@@ -20557,7 +20558,7 @@ const recordDrive: CommandSource = (tick) => {
       css.includes('grid-template-columns: minmax(0, 1fr) min(440px, max(38vw, 344px));') &&
         /@media \(max-width: 300px\) \{\n  \.ds-play-tiles \{\n    grid-template-columns: minmax\(0, 1fr\);/.test(css));
     check('nav: a finished match goes back to Play, not Home (a test drive and a competition match keep their own)',
-      /navigate\('competitions', \{ sub: `\$\{comp\}\/matches` \}\);\s*return;\s*\}[\s\S]{0,400}?navigate\('modes'\);\s*\};/.test(appSrc));
+      /navigate\('competitions', \{ sub: `\$\{comp\}\/matches` \}\);\s*return;\s*\}[\s\S]{0,400}?navigate\(playHome\);\s*\};/.test(appSrc));
     check('builder: an edit of a saved robot offers Save changes (in place) beside Save as new',
       /const editingSaved = new Map<string, number>\(\);/.test(menuSrc) &&
         /savedRobots: savedRobots\.map\(\(r, j\) => \(j === editIdx \? \{ \.\.\.spec \} : r\)\)/.test(menuSrc) &&
@@ -20686,7 +20687,8 @@ const recordDrive: CommandSource = (tick) => {
   const popups = /const POPUPS[^=]*= \{([^}]*)\}/.exec(appSrc)?.[1] ?? '';
   check('play: every Play list entry that was a page is a popup over Play, and Play stays mounted under it',
     ['matchmaking', 'duorecord', 'lobby', 'rooms', 'competitions', 'lan', 'record'].every((k) => popups.includes(`${k}:`)) &&
-      appSrc.includes("{(screen === 'modes' || popup) && (\n        <ModeSelect") &&
+      appSrc.includes("{(screen === 'modes' || popup) && !phonePages && <ModeSelect {...playProps} />}") &&
+      appSrc.includes("const phoneLobby = phonePages && (screen === 'home' || !!popup);") &&
       !/if \((lanOn && )?screen === '(lobby|duorecord|record|lan|matchmaking)'\)/.test(appSrc));
   // a popup can be a joined room or the strategy window: no shell backdrop may land on it
   check('play: the gates, the claim and notice dialogs and the announcements all wait for a popup',
@@ -27692,6 +27694,50 @@ const dumperSetup = (): RobotSetup => {
   );
 }
 
+/* ---- the event log under a foul storm (`src/toastFeed.ts`) ------------------ */
+{
+  const w = createWorld('match', 0x9004, [
+    { id: 0, alliance: 'red', spec: coerceSpec({ ...DEFAULT_SPEC, teamNumber: 4239 }, DEFAULT_SPEC, 'decode'), assists: { ...DEFAULT_ASSISTS }, startIndex: 0 },
+  ]);
+  // DECODE and Chain Reaction bill through `awardFoul`, BIOBUZZ through `bbAwardFoul`
+  awardFoul(w, 'red', 'minor', 'G408 over-possession');
+  awardFoul(w, 'red', 'minor', 'G408 over-possession');
+  awardFoul(w, 'red', 'minor', 'G408 over-possession (continuing)');
+  const decode = w.events.splice(0);
+  awardFoul(w, 'blue', 'major', 'G06 contact in the opponent’s section');
+  bbAwardFoul(w, 'blue', 'major', 'G421 PINNING an opponent for more than 3 s');
+  bbAwardFoul(w, 'blue', 'warning', 'G407 CONTROL of 5+ elements');
+  const theirs = w.events.splice(0);
+  awardCard(w, w.robots[0], 'G408 excessive control');
+  const card = w.events.splice(0)[0];
+
+  const f = new ToastFeed();
+  for (const e of ['GATE OPEN', ...theirs, ...decode, 'LEAVE +3']) f.push(e, 'red', 1000);
+  const shown = f.shown(1000);
+  check(
+    'foul log: one sanction line, the rest of the room to other events, newest first',
+    shown.length === 3 && !!shown[0].foul && !shown[1].foul && shown[1].text === 'LEAVE +3' && shown[2].text === 'GATE OPEN',
+    JSON.stringify(shown.map((t) => t.text)),
+  );
+  check('foul log: own fouls win, repeats of one rule count up with their points', shown[0].text === 'YOUR FOUL G408 ×3 · +15 BLUE', shown[0].text);
+  check('foul log: a screen reader hears no count, so a repeat is not announced', shown[0].foul!.said === 'your minor foul, G408, 5 points to blue', shown[0].foul!.said);
+  f.push(card, 'red', 1100);
+  check('foul log: your card takes the line from your foul', f.shown(1100)[0].text === 'YELLOW CARD · YOU · G408', f.shown(1100)[0].text);
+  const other = new ToastFeed();
+  for (const e of theirs) other.push(e, 'red', 0);
+  check('foul log: somebody else’s says whose, and who gets the points', other.shown(0)[0].text === 'BLUE MAJOR G421 · +20 YOU', other.shown(0)[0].text);
+  const spec = new ToastFeed();
+  spec.push(decode[0], null, 0);
+  check('foul log: a spectator has no "you"', spec.shown(0)[0].text === 'RED FOUL G408 · +5 BLUE', spec.shown(0)[0].text);
+  spec.push(decode[0], null, 3000);
+  check('foul log: a charge repeating every 3 s stays one line', spec.shown(3100)[0]?.text === 'RED FOUL G408 ×2 · +10 BLUE');
+  spec.push('GATE OPEN', null, 3000);
+  check(
+    'foul log: lines age out, sanctions later than the rest',
+    spec.shown(3000 + TOAST_MS).length === 1 && spec.shown(3000 + FOUL_TOAST_MS).length === 0,
+  );
+}
+
 /* ---- the replay's own event log, with WHEN ---------------------------------
    `ReplayPlayer.log` is what the viewer's penalty timeline is built from. It stamps each line
    with the tick AND the phase clock inside `stepOnce`, because the alternative is the viewer
@@ -32014,12 +32060,12 @@ const dumperSetup = (): RobotSetup => {
 
   // bound the scan to the Watch live tile ITSELF — a lazy [\s\S]*? walks straight past it into
   // the next section and is then satisfied by the LAN gate below, which cannot fail
-  const watchTile = modes.match(/entry\('Browse rooms', onBrowse, \{[\s\S]{0,1200}?\}\)\}/);
+  const watchTile = modes.match(/const noteFor = [\s\S]{0,1200}?: null;/);
   check('discord activity: the Browse rooms tile (which absorbed Watch live) is still found (the checks below are anchored on it)', !!watchTile);
   check(
     '⚠️ discord activity: Browse rooms says this activity’s lobbies are not listed, and names the code that reaches one',
     !!watchTile &&
-      /note: inActivity\s*\?/.test(watchTile[0]) &&
+      /m\.id === 'rooms' && inActivity\s*\?/.test(watchTile[0]) &&
       /aren’t listed/.test(watchTile[0]) &&
       /code \$\{activityCode\}/.test(watchTile[0]),
     'the live list admits ranked and record rooms only, so the group’s own match is never in it',
@@ -32032,7 +32078,7 @@ const dumperSetup = (): RobotSetup => {
 
   check(
     '⚠️ discord activity: the LAN tileset is not rendered in the embed',
-    /\{lanOn && !inActivity && entry\('LAN'/.test(modes),
+    /const lan = useLanEnabled\(\) && !inDiscordActivity\(\);[\s\S]*?lan && \{ id: 'lan'/.test(readFileSync('src/ui/playModes.ts', 'utf8')),
     'hosting needs an account the embed cannot get, and "same network" is not what a voice channel is',
   );
   check(
@@ -33914,7 +33960,7 @@ const dumperSetup = (): RobotSetup => {
       /const update = \(next: GameSettings\): void =>\s*commit\(importerOn \? next : keepImportActive\(settingsRef\.current, shownRef\.current, next\)\);/.test(app));
   check('importer gate/client: every screen is handed `shown` (the editor alone gets the stored copy, and it renders only where they are the same)',
     (app.match(/settings=\{settings\}/g) ?? []).length === 1 && /<ImportEditor\s+key=\{`[^`]*`\}\s+settings=\{settings\}/.test(app) &&
-      /<Account settings=\{shown\} onChange=\{update\} onReset=\{commit\}/.test(app) && /<ModeSelect\s+settings=\{shown\}/.test(app));
+      /<Account settings=\{shown\} onChange=\{update\} onReset=\{commit\}/.test(app) && /const playProps: PlayProps = \{\s+settings: shown,/.test(app));
   check('importer gate/client: `switchGame` runs on the stored copy only (the projection never reaches an archived loadout)',
     !/switchGame\(shown/.test(app) && /update\(switchGame\(settings, g\)\)/.test(app) && /const ns = switchGame\(cur, s\.game\)/.test(app) &&
       /const s = settingsRef\.current;\n    if \(s\.game === g\) return;\n    const next = switchGame\(s, g\);/.test(app));
@@ -46581,7 +46627,7 @@ function fxImportFixed(): RobotSpec {
   );
   check(
     'play: an imported robot DISABLES Solo record, Ranked and Duo record (no "last standard robot" note)',
-    (playSrc.match(/disabled: !multiplayer \|\| (!signedIn \|\| )?unrankedActive/g) ?? []).length === 3 &&
+    (readFileSync('src/ui/playModes.ts', 'utf8').match(/off: own\b/g) ?? []).length === 3 &&
       !playSrc.includes('standardOnly') &&
       !playSrc.includes('importNote'),
   );
@@ -47334,7 +47380,7 @@ function fxImportFixed(): RobotSpec {
     );
     check(
       'boot: the gate shows the failure card in place of the app, and the boot screen leaves for it',
-      /\) : bootFailed \? \(\s*<StartFailed \/>\s*\) : ready \? \(/.test(main) && /const showing = closed \? !asking : save \|\| ready \|\| bootFailed;/.test(main),
+      /\) : bootFailed \? \(\s*<StartFailed \/>\s*\) : ready \? \(/.test(main) && /const showing = \(save && BUILD_CLOSED\) \|\| \(closed \? !asking : save \|\| ready \|\| bootFailed\);/.test(main),
       'src/main.tsx Root',
     );
     let html = '';
@@ -47943,7 +47989,7 @@ function fxImportFixed(): RobotSpec {
   const shell = text('src/ui/AppShell.tsx');
   const browser = text('src/ui/RoomBrowser.tsx');
   const esc = text('src/ui/useEscape.ts');
-  const calls = [...app.matchAll(/<ModeSelect\b[\s\S]*?\n\s*\/>/g)].map((m) => m[0]);
+  const calls = [...app.matchAll(/<ModeSelect\n[\s\S]*?\n\s*\/>/g)].map((m) => m[0]);
   check('A1: the Import button is drawn only when onImport is given, and onImport is optional',
     /onImport\?: \(id\?: string\) => void;/.test(modes) &&
       /\{onImport && \(\s*<button className="ds-btn small" onClick=\{\(\) => onImport\(\)\}>\s*Import\s*<\/button>\s*\)\}/.test(modes) &&
@@ -47952,13 +47998,13 @@ function fxImportFixed(): RobotSpec {
   check('a game picker lists the games in season order (BIOBUZZ, DECODE, Chain Reaction), not the module order',
     /SEASON_ORDER\.indexOf\(a\.id\) - SEASON_ORDER\.indexOf\(b\.id\)/.test(readFileSync('src/seasonVisibility.ts', 'utf8')) && SEASON_ORDER_L.join() === 'biobuzz,decode,chain');
   check('A1: every <ModeSelect> call passes onImport only where the importer is open',
-    calls.length === 2 && calls.every((c) => /onImport=\{importerOn \? [^\n]*: undefined\}/.test(c)), String(calls.length));
+    calls.length === 1 && app.split('<ModeSelect').length === 3 && /onImport=\{importerOn \? [^\n]*: undefined\}/.test(calls[0]) && /\n    onImport: importerOn \? [^\n]*: undefined,/.test(app), String(calls.length));
+  const table = text('src/ui/playModes.ts');
   check('A2: Solo record, Ranked and Duo record stay disabled for an import and show no imported-robot hint',
     !/importedNote|Pick a standard robot/.test(modes) &&
-      /entry\('Solo record', onRecordRun, \{ disabled: !multiplayer \|\| unrankedActive \}\)/.test(modes) &&
-      /entry\('Duo record', onDuoRecord, \{ disabled: !multiplayer \|\| unrankedActive \}\)/.test(modes) &&
-      /disabled: !multiplayer \|\| !signedIn \|\| unrankedActive,/.test(modes) &&
-      /note: !unrankedActive && multiplayer && !signedIn \? 'Sign in to play ranked' : null/.test(modes));
+      /const own = offline \?\? \(isUnrankedSpec\(/.test(table) && /id: 'record',[^\n]*off: own \}/.test(table) &&
+      /id: 'duo',[^\n]*off: own \}/.test(table) && table.includes('off: own ?? (p.signedIn ? undefined : SIGN_IN_FIRST) }') &&
+      /disabled=\{!!m\.off\}/.test(modes));
   check('A3: leaving the game screen by any route leaves the online session too',
     /const sessionLeftScreenRef = useRef\(screen\);\s*useEffect\(\(\) => \{\s*const was = sessionLeftScreenRef\.current;\s*sessionLeftScreenRef\.current = screen;\s*if \(was !== 'game' \|\| screen === 'game'\) return;\s*if \(sessionRef\.current\) leaveSession\(\);/.test(app));
   const { AppBoundary: ShellBoundary } = await import('../src/ui/AppBoundary');
@@ -59076,14 +59122,20 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       openWithoutSaving('/', '?neon_auth_session_verifier=x') && openWithoutSaving('/', '?a=1&dsim_oauth=1') &&
       !['/', '/biobuzz', '/account', '/records', '/privacy/x', '/replay/privacy'].some((p) => openWithoutSaving(p, '?x=dsim_oauth')));
   check('save screen: a page inside another app is told to open the browser first',
-    inAppBrowser('ios', IPHONE.replace(' Safari/604.1', '')) && inAppBrowser('android', PIXEL.replace('K)', 'K; wv)')) && !inAppBrowser('ios', IPHONE) && !inAppBrowser('android', PIXEL));
-  check('turning: a match is sideways on a phone and a tablet, and its results work either way',
-    turnFor('game', null, false, true) === 'sideways' && turnFor('game', null, false, false) === 'sideways' && turnFor('game', null, true, true) === null);
-  check('turning: a phone holds Play sideways and menus upright; a tablet holds them either way',
-    turnFor('modes', null, false, true) === 'sideways' && ['home', 'records', 'profile', 'wrapped'].every((s) => turnFor(s, null, false, true) === 'upright' && turnFor(s, null, false, false) === null) && turnFor('modes', null, false, false) === null);
-  check('⚠️ turning: rooms and legal pages never ask for a turn', ['lobby', 'rooms', 'privacy', 'terms'].every((s) => turnFor(s, null, false, true) === null));
-  check('turning: ranked is a sideways page on a phone (its ready-up leads into a match), and the pages an email opens are upright',
-    turnFor('matchmaking', null, false, true) === 'sideways' && turnFor('matchmaking', null, false, false) === null && ['accountreset', 'accountverify'].every((s) => turnFor(s, null, false, true) === 'upright'));
+    wrongBrowser('ios', IPHONE.replace(' Safari/604.1', '')) && wrongBrowser('android', PIXEL.replace('K)', 'K; wv)')) && !wrongBrowser('ios', IPHONE) && !wrongBrowser('ios', IPAD) && !wrongBrowser('android', PIXEL));
+  const others = ['CriOS/140.0.0.0', 'FxiOS/143.0', 'GSA/390.0.0', 'Version/18.0 EdgiOS/140.0', 'Version/18.5 DuckDuckGo/7'].map((b) => IPHONE.replace('Version/18.5', b));
+  check('⚠️ save screen: on an iPhone only Safari will do (owner), and no other browser passes for the saved app',
+    others.every((ua) => wrongBrowser('ios', ua) && !savedApp({ ua, standalone: true, displayMode: true })) &&
+      savedApp({ ua: IPHONE.replace(' Version/18.5', '').replace(' Safari/604.1', ''), standalone: true, displayMode: false }) && !savedApp({ ua: IPHONE, standalone: false, displayMode: false }));
+  check('⚠️ save screen: a sign-in opens the browser only until it is used, and the closed alpha asks to save first',
+    readFileSync('src/ui/device.ts', 'utf8').includes('openWithoutSaving(window.location.pathname, window.location.search)') &&
+      readFileSync('src/main.tsx', 'utf8').includes('save && (BUILD_CLOSED || !closed) ?'));
+  check('phone setup: every game has a real picture of itself and of each camera it offers',
+    [['biobuzz', 'game auto driver chase'], ['decode', 'game auto chase'], ['chain', 'game auto chase']].every(([g, of]) => of.split(' ').every((v) => readFileSync(`public/setup/${g}-${v}.webp`).length > 1000)));
+  check('turning: every page is held sideways (owner, 2026-12-26: "No more vertical")',
+    ['home', 'modes', 'matchmaking', 'configure', 'records', 'profile', 'account', 'lobby', 'rooms', 'game', 'replay', 'competitions', 'donate', ''].every((x) => turnFor(x, true) === 'sideways' && turnFor(x, false) === 'sideways'));
+  check('⚠️ turning: a phone holds Wrapped upright, its story cards being tall; a tablet has the desktop page, sideways', turnFor('wrapped', true) === 'upright' && turnFor('wrapped', false) === 'sideways');
+  check('⚠️ turning: the pages that open in a browser work either way', ['privacy', 'terms', 'accountreset', 'accountverify'].every((x) => turnFor(x, true) === null));
   {
     const kept = new Map<string, string>();
     const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -59104,40 +59156,36 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     matchViews(true).some((o) => o.v === 'driver') && !matchViews(false).some((o) => o.v === 'driver') &&
       matchViewOf('driver', true) === 'driver' && matchViewOf('driver', false) === 'auto' && matchViewOf('chase', false) === 'chase' && matchViewOf('orbit', true) === 'auto');
   const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8')) as { orientation?: string; display?: string };
-  check('⚠️ turning: the saved app is not fixed one way round (menus are upright, matches sideways)', manifest.orientation === undefined && manifest.display === 'standalone');
+  check('turning: the saved Android app opens sideways', manifest.orientation === 'landscape' && manifest.display === 'standalone');
   check('zoom lock: the page head and the root style both refuse it on a touch device',
     /maximum-scale=1, user-scalable=no/.test(readFileSync('index.html', 'utf8')) && /pointer: coarse\) \{\s*html \{\s*touch-action: pan-x pan-y;/.test(readFileSync('src/ui/phone.css', 'utf8')));
   // A PHONE'S PLAY (owner, approved 2026-12-26)
   const text = (p: string): string => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
-  const play = text('src/ui/ModeSelect.tsx');
-  const phonePlay = play.slice(play.indexOf('  if (phone)\n'), play.indexOf('className="ds-setup-side"'));
-  check('phone Play: the same modes card and robot space as the desktop page, not a second copy',
-    play.split('{modes}').length === 3 && play.split('{view}').length === 3 && phonePlay.includes('{modes}') && phonePlay.includes('{view}'));
-  check('⚠️ phone Play: it has no bar, so it carries its own Back, the game picker and Rejoin',
-    /onClick=\{onBack\}/.test(phonePlay) && /onGame\(g as GameId\)/.test(phonePlay) && /activeGame && \(\s*<button[^>]*onClick=\{onRejoin\}/.test(phonePlay));
-  check('⚠️ phone Play: its card counts as the page being on screen, or the blank-page watch sends it Home',
-    text('src/ui/shellWatch.ts').includes("'.ph-play-side'") && phonePlay.includes('className="ph-play-side"'));
-  // A PHONE'S HOME (owner, approved 2026-12-25, built 2026-12-26)
-  const homeText = text('src/ui/HomeMenu.tsx');
-  const phoneHome = homeText.slice(homeText.indexOf('  if (phone)\n'), homeText.indexOf('<div className="ds-home">'));
+  const lobbyText = text('src/ui/PhoneLobby.tsx');
+  const modesText = text('src/ui/PhoneModes.tsx');
+  const modeTable = text('src/ui/playModes.ts');
   const phoneApp = text('src/ui/App.tsx');
-  check('⚠️ phone Home: a phone only (never a width), and not in Discord, whose Home holds the lobby button',
-    phoneApp.includes("const phoneHome = phonePages && screen === 'home';"));
-  check('phone Home: it draws at Play\'s camera, so tapping Play moves nothing', phoneApp.includes("phoneHome ? 'setup' : screen === 'home'"));
-  check('⚠️ phone Home: it has no bar or footer, so it carries the games, the menu, the robot, Play and the bottom bar',
-    ['aria-label="Menu"', 'onGame(g.id)', '<StageRobot', '<SponsorPresents />', '<RobotStrip', "onNav('play')", '<PhoneTabs on="home"', '<MoreSheet', '{links}', 'className={`ph-story'].every((t) => phoneHome.includes(t)));
-  check('⚠️ phone Home: it counts as the page being on screen for the blank-page watch',
-    text('src/ui/shellWatch.ts').includes("'.ph-home'") && phoneHome.includes('className="ph-home"'));
+  check('phone lobby: the desktop, the lobby and Modes read one table of modes and its reasons',
+    [text('src/ui/ModeSelect.tsx'), lobbyText, modesText].every((f) => f.includes('useModeEntries(props)')) && phoneApp.includes('<PhoneModes {...playProps}'));
+  check('⚠️ phone lobby: Play starts the mode picked last, per game, and never Ranked again while a search runs',
+    modeTable.includes("entries.find((e) => e.id === id && !(queued && id === 'ranked')) ?? entries[0]") && modeTable.includes('[game]: next') &&
+      text('src/storageKeys.ts').includes('key: LAST_MODE_KEY,'));
+  check('⚠️ phone lobby: a search keeps running while you play solo, and says so',
+    text('src/ui/Matchmaking.tsx').includes('Play solo while you wait') && lobbyText.includes('<QueueBar onOpen={onQueue} />') && modesText.includes('<QueueBar'));
+  check('⚠️ phone lobby: no bar, so it carries the profile, the pages, the robot, a match to rejoin and the tutorial offer',
+    ['<ProfileChip', '<SponsorPresents />', "onNav('records')", "onNav('configure')", '<StageRobot', '<RobotStrip', 'onClick={onRejoin}', 'onClick={onTutorial}'].every((t) => lobbyText.includes(t)));
+  check('⚠️ phone lobby: it counts as the page being on screen, or the blank-page watch sends it Home',
+    text('src/ui/shellWatch.ts').includes("'.ph-play-side', '.ph-play-foot'") && lobbyText.includes('className="ph-play-side"') && lobbyText.includes('className="ph-play-foot"'));
   // A PHONE'S CONFIGURE (owner, approved 2026-12-25, built 2026-12-26)
   const phoneConf = text('src/ui/PhoneConfigure.tsx');
   // A PHONE'S ROBOT BUILDER (owner, approved 2026-12-25, built 2026-12-26)
   const builderText = text('src/ui/PhoneBuilder.tsx');
   const menuText = text('src/ui/Menu.tsx');
   const phoneMenu = menuText.slice(menuText.indexOf('  if (phone) {\n'), menuText.indexOf("the page heading is owned by the Configure host"));
-  check('⚠️ phone builder: held sideways on a phone, either way on a tablet, and the list under it upright',
-    turnFor('configure', 'robot', false, true) === 'sideways' && turnFor('configure', 'robot', false, false) === null && turnFor('configure', 'menu', false, true) === 'upright');
-  check('phone builder: the six approved tabs, in order',
-    [...phoneMenu.slice(phoneMenu.indexOf('\n              : [')).matchAll(/label: '(\w+)'/g)].map((m) => m[1]).join() === 'Presets,Drive,Frame,Intake,Shooter,Look');
+  check('phone builder: the seven approved tabs down the side, in order; Presets holds no team or import',
+    [...phoneMenu.slice(phoneMenu.indexOf('\n              : [')).matchAll(/label: '(\w+)'/g)].map((m) => m[1]).join() === 'Presets,Drive,Frame,Intake,Shooter,Look,Team' &&
+      !/teamFields|importRow/.test(phoneMenu.slice(phoneMenu.indexOf('const presetsTab'), phoneMenu.indexOf('const teamTab'))) &&
+      /\.ph-build-tabs \{[^}]*flex-direction: column;/.test(text('src/ui/phone-settings.css')));
   check('⚠️ phone builder: every row of the desktop page is on it, and is the same row, not a copy',
     ['savedRow', 'importRow', 'presetRow', 'importedPanel', 'teamFields', 'drivetrainRows', 'driveRows', 'parkRows', 'stats'].every((n) => {
       const desktop = menuText.slice(menuText.indexOf('the page heading is owned by the Configure host'), menuText.indexOf('const keptEdits'));
@@ -59145,39 +59193,58 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     }) && ["mechRows('frame')", "mechRows('intake')", "mechRows('shooter')", '<RobotKindRow', '<SandboxTuneRows', '<CosmeticsRows'].every((t) => phoneMenu.includes(t)));
   check('⚠️ phone builder: it has no bar, so it carries its own Back, and its card counts for the blank-page watch',
     builderText.includes('onClick={onBack}') && builderText.includes('className="ph-play-side ds-panel"'));
-  check('⚠️ phone Configure: a phone only, and the builder is its own page beside it',
-    phoneApp.includes("const phonePages = useIsPhone() && !inActivity;") && phoneApp.includes("phonePages && screen === 'configure' && route.sub !== 'robot'"));
-  check('phone Configure: its pages carry their own Back and the bottom bar',
-    /<PhoneBar title=\{LABELS\[section\]\.label\} onBack=\{phone\.onBack\} \/>/.test(text('src/ui/Configure.tsx')) && text('src/ui/AppShell.tsx').includes('<PhoneTabs on={tabs} onNav={onNav} />'));
+  check('⚠️ phone Settings: a phone only, side tabs without Robot, and `/configure/menu` or a 2D graphics link opens Controls',
+    phoneApp.includes("const phoneSettings = phonePages && screen === 'configure' && !phoneBuilder;") &&
+      text('src/ui/Configure.tsx').includes("sections.filter((s) => s !== 'robot')") &&
+      text('src/ui/Configure.tsx').includes("if (phone && !phone.builder && section === 'robot') section = 'controls';"));
+  check('⚠️ phone: every page’s Back is Home, wherever it was opened from (owner): menus, Modes, another player, a replay',
+    phoneApp.includes("const phoneBack = (): void => navigate('home');") && phoneApp.includes('phone={phoneProfile ? profilePhone : undefined}') &&
+      phoneApp.includes("navigate(replayObj || phonePages ? 'home' : 'records')") && text('src/ui/PhoneModes.tsx').includes('onBack={goHome}') &&
+      !/history\.back\(|backInApp/.test(text('src/ui/pageScroll.ts') + text('src/ui/PhonePage.tsx') + text('src/ui/PhoneModes.tsx')));
+  check('⚠️ phone About: every footer and legal link is the footer itself, never a second list',
+    phoneConf.includes('<FootBody />') && phoneConf.includes('<SocialLinks />') && phoneConf.includes('<YearButton wrapped={wrapped} />'));
+  check('phone Controls: the buttons offered are the contract’s, and Custom is shown, never picked',
+    ['hideableTouchButtons(game, build)', "withTouchPreset(layout, 'simple')", "withTouchPreset(layout, 'all')", 'withTouchHidden(layout, b.action, !on)'].every((t) => phoneConf.includes(t)) &&
+      !phoneConf.includes("withTouchPreset(layout, 'custom')"));
+  check('⚠️ touch: a pad at Extra still has every button on screen and clear of the sticks on the smallest phone',
+    GAME_IDS.every((g) => {
+      const vp = { w: 568, h: 320 };
+      const p = packTouchControls(visibleTouchButtons(g, { spec: g === 'biobuzz' ? BB_DEFAULT_SPEC : DEFAULT_SPEC, autoIntake: false, autoFire: false, fieldCentric: false, aimAssist: true }), { ...DEFAULT_MOBILE_LAYOUT, scale: 1.3 }, vp);
+      const all = [p.drive, p.turn, ...p.buttons];
+      return all.every((c, i) => c.x - c.size / 2 >= 0 && c.x + c.size / 2 <= vp.w && c.y - c.size / 2 >= 0 && c.y + c.size / 2 <= vp.h &&
+        all.slice(i + 1).every((d) => Math.hypot(c.x - d.x, c.y - d.y) >= (c.size + d.size) / 2));
+    }));
   check('phone Controls: Auto fire is not offered where the game has none, and the picture is the match’s own packer',
     phoneConf.includes('offersAutoFire !== false && (') && phoneConf.includes('packTouchControls(visibleTouchButtons('));
-  // A PHONE'S RECORDS (owner, approved 2026-12-25, built 2026-12-26)
+  // A PHONE'S RECORDS AND PROFILE, SIDEWAYS (owner, approved 2026-12-26)
   const recordsText = text('src/ui/Records.tsx');
-  const phoneRecs = recordsText.slice(recordsText.indexOf('  if (props.phone) {\n'), recordsText.indexOf('className="rb-records"'));
-  check('⚠️ phone Records: a phone only, over the bottom bar, with every tab, the game and the search on it',
-    phoneApp.includes("const phoneRecords = phonePages && screen === 'records';") && phoneApp.includes("phoneRecords ? 'records' :") &&
-      ['<PhoneBar title="Records">', 'props.onGame(g as GameId)', '<UserSearchBar', 'RECORDS_PAGES.map', '<Page {...props} />'].every((t) => phoneRecs.includes(t)));
+  const phoneRecs = recordsText.slice(recordsText.indexOf('  if (phone) {\n'), recordsText.indexOf('className="rb-records"'));
+  check('⚠️ phone Records: side tabs, Find a player at the foot of the column, and the search in the page’s place',
+    ['<PhonePage', 'RECORDS_PAGES.map', 'foot={', '<UserSearchBar', '<Page {...props} phone />'].every((t) => phoneRecs.includes(t)));
+  const boardText = text('src/ui/Leaderboard.tsx');
+  check('phone Records: the board’s game is a phone’s own wheel on its control line, and a record row names the robot',
+    boardText.includes('<PhonePick label="Game"') && boardText.includes('robotOf(rec.config.spec'));
   check('⚠️ phone Records: every history list draws one-line rows there, never a table to scroll sideways',
     ['MatchHistory', 'PracticeReplays', 'LanReplays'].every((f) => text(`src/ui/${f}.tsx`).includes('{phone ? (')) &&
       text('src/ui/MyRecords.tsx').split('phone={nav.phone}').length === text('src/ui/MyRecords.tsx').split(/<(?:MatchHistory|PracticeReplays|LanReplays)\b/).length);
-  // A PHONE'S PROFILE (owner, approved 2026-12-25, built 2026-12-26)
   const phoneProf = text('src/ui/Profile.tsx');
-  check('⚠️ phone Profile: a phone only, over the bottom bar, for a player’s page and for Appearance and Account',
-    phoneApp.includes("const phoneProfile = phonePages && (screen === 'profile' || screen === 'account' || screen === 'accountreset' || screen === 'accountverify');") && phoneApp.includes("phoneProfile ? 'profile' : undefined") &&
-      ['Appearance', 'Account'].every((f) => text(`src/ui/${f}.tsx`).includes('{phone ? <PhoneBar title="Profile" /> :')));
-  check('⚠️ phone Profile: Back returns to the page it was opened from, and up to Records when a link opened it',
-    phoneApp.includes("backInApp() || navigate('records')") && /const next = \{ id: newId\(\), pushed: true \};/.test(text('src/ui/pageScroll.ts')) &&
-      /pushed: e\.pushed === true \|\| undefined/.test(text('src/ui/pageScroll.ts')));
+  check('⚠️ phone Profile: your page is Profile’s Overview, another player’s is Back and Share, and Appearance and Account are its tabs',
+    phoneProf.includes('<PhoneProfile on="overview"') && phoneProf.includes('<PhonePage title="Profile"') &&
+      ['appearance', 'account'].every((id) => text(`src/ui/${id === 'account' ? 'Account' : 'Appearance'}.tsx`).includes(`<PhoneProfile on="${id}"`)));
+  check('⚠️ phone Profile: the lobby’s chip opens your own page, or Account to sign in',
+    phoneApp.includes("navigate('profile', { username: viewerUsername })") && phoneApp.includes(": navigate('account');"));
+  check('⚠️ phone Profile: the pages an email opens have no side column (none fits upright)',
+    ['AccountReset', 'AccountVerify'].every((f) => text(`src/ui/${f}.tsx`).includes('<PhoneSimple onBack={onAccount}>')));
   check('phone Profile: its history and competitions are one-line rows, and the history knows whose it is',
-    phoneProf.includes('{phone ? (\n        <PhoneRows>') && /phone=\{phone\}\n\s+userId=\{stats\?\.userId\}/.test(text('src/ui/CareerView.tsx')));
+    phoneProf.includes('{phone ? (\n        <PhoneRows>') && /phone\n\s+userId=\{stats\?\.userId\}/.test(text('src/ui/CareerView.tsx')));
   // A PHONE'S WRAPPED STORY AND FRIENDS LIST (owner, approved 2026-12-26)
   const wr = text('src/ui/wrapped/Wrapped.tsx');
   check('⚠️ phone Wrapped: a story on phones only; pausing, sharing and the turn screen all stop its clock',
     wr.includes('const story = useIsPhone() && !inDiscordActivity();') && wr.includes('const hidden = away || (story && !upright);') &&
       wr.includes('hold || paused || sharing || hidden ||') && wr.includes('<StoryShare key={id}'));
-  check('phone Wrapped: Home has the ring, and the invitation stays off it (it covered Play)',
-    text('src/ui/HomeMenu.tsx').includes("wrapped.unseen || wrapped.entry === 'signin' ? ' unseen'") &&
-      phoneApp.includes("{screen === 'home' && !phoneHome && inviteQuiet"));
+  check('phone Wrapped: Settings in the lobby has the dot, and the invitation stays off it (it covered Play)',
+    lobbyText.includes('{unseen && <span className="ds-wr-dot corner"') && phoneApp.includes('unseen={homeWrapped?.unseen}') &&
+      phoneApp.includes("{screen === 'home' && !phoneLobby && inviteQuiet"));
   const phoneFr = text('src/ui/PhoneFriends.tsx');
   check('⚠️ phone Friends: one button a row; Do not disturb gets none, and in a room a friend is invited to it, never challenged away',
     text('src/ui/FriendsPanel.tsx').includes('if (phone)\n    return (') &&
@@ -59185,17 +59252,31 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       phoneFr.includes('!canChallenge(f) ? null : inRoom ? inviteKey(f.username!, true) : <Formats'));
   check('⚠️ phone Friends: accepting a challenge from a room asks before leaving it, from the list and from a toast',
     /const onJoinInvite = [\s\S]{0,420}querySelector\('\.ph-room'\) &&\s+!window\.confirm\([\s\S]{0,120}return;[\s\S]{0,900}dismissRoomInvite/.test(phoneApp));
-  // A PHONE'S REPLAY, HELD UPRIGHT (owner, approved 2026-12-26)
+  // A PHONE'S REPLAY (owner, approved 2026-12-26): one video player
   const rep = text('src/ui/ReplayView.tsx');
-  check('⚠️ phone replay: never in Discord, and turning re-fits the one stage every page shares',
-    rep.includes('const phone = onPhone && !inDiscordActivity();') &&
-      rep.includes('}, [recording, status, railOpen, phone, wide]);') && rep.split('ref={sceneHostRef}').length === 2 && rep.split('ref={canvasRef}').length === 2);
+  check('⚠️ phone replay: never in Discord, never by how it is held, one stage, and the fouls are in the options sheet',
+    rep.includes('const phone = usePhonePages();') && !rep.includes('useHeldUpright') && !rep.includes('PhoneBar') && rep.includes('<PhoneFouls') &&
+      rep.includes('}, [recording, status, railOpen, phone]);') && rep.split('ref={sceneHostRef}').length === 2 && rep.split('ref={canvasRef}').length === 2);
   check('phone replay: its options close themselves, and a camera picked there is the one the video is saved in',
     rep.includes('if (!menuOpen || phone) return;') &&
       /setCameraPref\(c\);\n\s+setExportCam\(resolveSceneCamera\(true, hostCameraPick\(\), c\)\);/.test(rep));
   check('phone replay sideways: hidden controls take no taps but stay in reach of a keyboard, and paused, saving in real time or an open sheet keeps them up',
-    /\.ph-vid\.hid > :is\(\.ph-bar, \.ph-replay-keys\) \* \{\s+pointer-events: none;/.test(text('src/ui/phone.css')) &&
+    /\.ph-vid\.hid > :is\(\.ph-vtop, \.ph-replay-keys\) \* \{\s+pointer-events: none;/.test(text('src/ui/phone-replay.css')) &&
+      /\.ph-vid > \.ph-vtop \{\s+z-index: 2;/.test(text('src/ui/phone-replay.css')) &&
       rep.includes('const stay = !playing || menuOpen || recording;') && rep.includes("dragging.current || root.querySelector(':focus-visible')"));
+  // SETUP, SIGN-IN AND ROOMS ON A SIDEWAYS PHONE (owner, approved 2026-12-26)
+  const setupText = text('src/ui/PhoneSetup.tsx');
+  const authText = text('src/ui/AuthPanel.tsx');
+  check('⚠️ phone setup: a new phone starts on Easy, so Skip leaves it there, and the pictures are the match’s own buttons',
+    /setup && !hasStoredSettings\(\)[\s\S]{0,160}withTouchPreset\(s\.mobileLayout, 'simple'\)/.test(phoneApp) &&
+      setupText.includes("'How do you want to drive?'") && setupText.includes('<PadPicture'));
+  check('phone setup: field-centric or robot-centric is asked, and picking Easy again never changes the answer',
+    /fieldCentric: true \}\)\)/.test(setupText) && /fieldCentric: false \}\)\)/.test(setupText) && setupText.includes('...withAssists(s, { autoIntake: true }),'));
+  check('⚠️ phone sign-in: one field on screen, all of them kept in the form for password managers',
+    authText.includes('ph-off') && authText.includes('autoComplete') && text('src/ui/phone-start.css').includes('.ph-off'));
+  check('phone rooms and friends: one layout, never chosen by how the phone is held, and a room code is above the keyboard',
+    !/@media[^{]*orientation/.test(text('src/ui/phone-social.css')) && /\.ph-pop \.ds-field\.ph-code \{\s+order: -1;/.test(text('src/ui/phone-social.css')) &&
+      text('src/ui/Lobby.tsx').includes('className="ds-field ph-code"'));
   // STICKS AND THE TURN SCREEN (owner, 2026-12-26)
   {
     const { InputManager } = await import('../src/input/input');
@@ -59213,14 +59294,58 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('⚠️ touch: leaving the app, the turn screen and the pad going away each let the sticks go',
     ["addEventListener('blur', letGo)", "addEventListener('pagehide', letGo)", "addEventListener('visibilitychange', hidden)", 'if (covered) letGo();'].every((t) => pads.includes(t)) &&
       /return \(\) => \{\n\s+inputManager\.releaseVirtual\(\);/.test(pads));
-  check('touch: a watcher gets no sticks', gv.includes('{coarsePointer && (!pad || editingLayout) && !session?.spectator && controllerRef.current && ('));
+  check('touch: a watcher gets no sticks', gv.includes('{coarsePointer && !pad && !editingLayout && !session?.spectator && controllerRef.current && ('));
+  // BUTTONS A PLAYER HID (owner, approved 2026-12-26)
+  {
+    const { hiddenTouchButtons, hideableTouchButtons, pressFromMenu, withTouchHidden, withTouchPreset, withTouchTweak, touchPresetOf } = await import('../src/ui/mobileActions');
+    const vp = { w: 844, h: 390 };
+    const build = (g: GameId) => ({ spec: g === 'biobuzz' ? BB_DEFAULT_SPEC : DEFAULT_SPEC, autoIntake: false, autoFire: false, fieldCentric: false, aimAssist: true });
+    const D = DEFAULT_MOBILE_LAYOUT;
+    const names = (l: { action: string }[]) => l.map((b) => b.action).join();
+    const at = (g: GameId, l: typeof D, ghosts = false) =>
+      packTouchControls(visibleTouchButtons(g, build(g), l), l, vp, ghosts ? hiddenTouchButtons(g, build(g), l) : []).buttons;
+    check('⚠️ touch: every hidden button is in the match menu instead, and SHOOT and INTAKE never hide',
+      GAME_IDS.every((g) => {
+        const all = visibleTouchButtons(g, build(g));
+        const l = all.reduce((acc, b) => withTouchHidden(acc, b.action, true), D);
+        return names(hiddenTouchButtons(g, build(g), l)) === names(hideableTouchButtons(g, build(g))) &&
+          visibleTouchButtons(g, build(g), l).length + hiddenTouchButtons(g, build(g), l).length === all.length &&
+          visibleTouchButtons(g, build(g), l).every((b) => b.action === 'fire' || b.action === 'intake');
+      }));
+    const simple = withTouchPreset(D, 'simple');
+    check('touch: Simple hides Flip and Park, and Pass only while there is no partner',
+      touchPresetOf(simple, 'biobuzz', build('biobuzz')) === 'simple' && touchPresetOf(D, 'biobuzz', build('biobuzz')) === 'all' &&
+        touchPresetOf(withTouchHidden(D, 'park', true), 'biobuzz', build('biobuzz')) === 'custom' &&
+        ['bbPass', 'flipFront', 'park'].every((a) => names(hiddenTouchButtons('biobuzz', build('biobuzz'), simple)).includes(a)) &&
+        !names(hiddenTouchButtons('biobuzz', build('biobuzz'), simple, true)).includes('bbPass') &&
+        names(hiddenTouchButtons('biobuzz', build('biobuzz'), withTouchHidden(simple, 'bbPass', true), true)).includes('bbPass'));
+    check('⚠️ touch: the editor’s ghosts never move a button, so it shows the pad a match draws',
+      GAME_IDS.every((g) => at(g, simple).every((p) => at(g, simple, true).some((q) => q.button.action === p.button.action && q.x === p.x && q.y === p.y && q.size === p.size))));
+    const junk = coerceSettings({ mobileLayout: { hidden: ['park', 'park', 'fire', 'intake', 7, 'constructor'], passWithPartner: true, tweaks: { park: { size: 9, fade: 1, pos: { x: -4, y: 'a' } }, drive: { size: 0 }, nope: { size: 1.2 }, flipFront: null } } }).mobileLayout;
+    check('⚠️ touch: a stored layout is never trusted: real buttons only, size 70-150%, never under 40% there',
+      junk.hidden?.join() === 'park' && !junk.passWithPartner &&
+        JSON.stringify(junk.tweaks) === JSON.stringify({ drive: { size: 0.7 }, park: { pos: { x: 0, y: 0.5 }, size: 1.5, fade: 0.6 } }) &&
+        !('tweaks' in withTouchTweak(withTouchTweak(D, 'park', { size: 1.2 }), 'park', { size: 1 })));
+    const im = new InputManager(DEFAULT_BINDINGS);
+    const btn = (a: string) => allTouchButtons().find((b) => b.action === a)!;
+    pressFromMenu(im, btn('catalyst'));
+    const press = [im.poll(undefined, 1000), im.poll(undefined, 1100), im.poll(undefined, 1200)].map((c) => c.catalyst);
+    pressFromMenu(im, btn('bbPass'));
+    const hold = [im.poll(undefined, 2000), im.poll(undefined, 3400), im.poll(undefined, 3600)].map((c) => c.bbPass);
+    pressFromMenu(im, btn('park'));
+    im.poll(undefined, 4000);
+    check('⚠️ touch: the match menu presses a hidden button as the pad does: a press, a hold, a toggle',
+      press.join() === 'true,true,false' && hold.join() === 'true,true,false' && im.parkPressed);
+    check('⚠️ touch: a solo match waits under its menu and the button editor, and a hidden button is pressed once the menu is gone',
+      gv.includes('const covered = turned || menuOpen || editingLayout;') && gv.includes('if (b && input && !menuOpen) pressFromMenu(input, b);'));
+  }
   check('controller: its events bring the touch pad back, and a missed frame of getGamepads cannot',
     text('src/ui/usePad.ts').includes("'gamepaddisconnected', on)") && /return pad;\n\}/.test(text('src/ui/usePad.ts')) && gv.includes('const pad = usePad();'));
   {
     const cs = text('src/ui/ControlsSection.tsx');
-    check('⚠️ phone Controller page: the controller half alone, reached from the list, and Controls everywhere else',
-      cs.includes('{!padOnly && (\n            <div className="ds-bind-col">\n              <h3>Keyboard</h3>') && phoneConf.includes("onSection('controller')") &&
-        text('src/ui/Configure.tsx').includes("if (section === 'controller' && !phone) section = 'controls';"));
+    check('⚠️ phone Controller page: the controller half alone, a tab of its own, and Controls everywhere else',
+      cs.includes('{!padOnly && (\n            <div className="ds-bind-col">\n              <h3>Keyboard</h3>') && 
+        text('src/ui/Configure.tsx').includes("if ((section === 'controller' || section === 'about') && !phone) section = 'controls';"));
   }
   check('⚠️ clock: the last-ten blink fades the ink, never opacity (an iPhone left the old digits up)',
     /@keyframes blink \{\n  50% \{\n    color: [^}]*\}/.test(text('src/ui/styles.css')));
@@ -59229,8 +59354,6 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('⚠️ turn screen: a solo match waits under it, an online one never does',
     gv.includes('controller.setCovered(coveredRef.current);') &&
       /if \(!this\.session\) \{[^}]*if \(!this\.covered\) this\.frameLogic\(dtMs\);\s+\} else \{/.test(text('src/game.ts')));
-  check('phone pages: a list a control replaces comes back under the page’s own top row',
-    text('src/ui/pageScroll.ts').includes(".ph-menu > .ph-bar"));
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
     /function wants3d\(game: GameId\): boolean \{\n  if \(!moduleFor\(game\)\.scene\) return false;\n  return getViewPref\(\) === '3d';\n\}/.test(text('src/ui/MenuStage.tsx')));
 }

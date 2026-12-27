@@ -25,9 +25,8 @@ import { installViewKey, toggleViewPref, viewKeyName } from '../games/biobuzz/gr
 import { disposePhysics3dFor, initPhysics3d, physics3dReady } from '../games/biobuzz/sim3d/engine';
 import { Renderer } from '../render/renderer';
 import { rangeFill } from './rangeFill';
-import { useHeldUpright, useIsPhone } from './device';
-import { inDiscordActivity } from '../net/discordActivity';
-import { Pick, PhoneBar } from './PhoneConfigure';
+import { usePhonePages } from './device';
+import { Pick } from './PhoneConfigure';
 import { PhoneSheet } from './PhoneRoom';
 import { matchViewOf, matchViews } from './matchView';
 import { seasonFor } from '../seasons';
@@ -189,12 +188,8 @@ export function ReplayView({
   onUsePace?: (game: GameId, ref: PaceReplayRef) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  /** a phone has pages of its own, drawn AROUND the same stage: a scrolling one held upright, and a video
-   *  player over the whole screen held sideways (`wide`). Turning it moves the canvases' box and nothing
-   *  else, so the player, the scene, a drag on the seek bar and a save under way all carry on */
-  const onPhone = useIsPhone();
-  const heldUp = useHeldUpright();
-  const phone = onPhone && !inDiscordActivity();
+  /** a phone's replay is a video player over the whole screen, drawn AROUND the same stage */
+  const phone = usePhonePages();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'stale' | 'private'>(
     'loading',
   );
@@ -206,8 +201,8 @@ export function ReplayView({
   const [drift, setDrift] = useState<'behaviour' | 'unstamped' | 'newer' | null>(null);
   /** a real-time canvas capture is running; playback controls are locked while it is */
   const [recording, setRecording] = useState(false);
-  /** held sideways, with a match to show: the message screens keep the ordinary page */
-  const wide = phone && !heldUp && status === 'ready';
+  /** the player is up: the loading and error screens keep the page's own colours */
+  const vid = phone && status === 'ready';
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<BlobPart[]>([]);
   /** set when the user cancels, so `onstop` throws the partial file away instead of saving it */
@@ -627,7 +622,7 @@ export function ReplayView({
   useEffect(() => {
     if (recorder.current) return;
     refit.current?.();
-  }, [recording, status, railOpen, phone, wide]);
+  }, [recording, status, railOpen, phone]);
 
   /**
    * A RECORDING MUST NOT OUTLIVE THE SCREEN THAT STARTED IT. Leaving the viewer mid-capture
@@ -692,12 +687,12 @@ export function ReplayView({
     };
   }, [menuOpen, phone]);
 
-  /** SIDEWAYS, THE CONTROLS GO AWAY by themselves while it plays, and never while someone needs them */
+  /** ON A PHONE THE CONTROLS GO AWAY by themselves while it plays, and never while someone needs them */
   const stay = !playing || menuOpen || recording;
   useEffect(() => {
     const root = rootRef.current;
-    if (!wide || stay || !shown || !root) {
-      if (!wide || stay) setShown(true);
+    if (!vid || stay || !shown || !root) {
+      if (!vid || stay) setShown(true);
       return;
     }
     let timer = 0;
@@ -716,7 +711,7 @@ export function ReplayView({
       window.clearTimeout(timer);
       for (const k of on) root.removeEventListener(k, arm);
     };
-  }, [wide, stay, shown]);
+  }, [vid, stay, shown]);
 
   /**
    * TRANSPORT KEYS (design review 09-03): Space plays/pauses, ←/→ jump five seconds. Window-
@@ -1382,7 +1377,7 @@ export function ReplayView({
   const fastEta = `~${Math.max(5, Math.round(runtime / FAST_ENCODE_SPEED))}s`;
   const remaining = Math.max(0, total - tick) * SIM_DT;
 
-  /** one seek bar for both pages */
+  /** one seek bar for the desktop and the phone */
   const seekBar = (
     <input
       type="range"
@@ -1454,56 +1449,35 @@ export function ReplayView({
   };
   const setups = replay.current?.setups ?? [];
   const sides = (['red', 'blue'] as const).map((a) => setups.filter((r) => r.alliance === a).length);
-  const driftNote = drift && replay.current && <p className="ds-replay-drift">{DRIFT_TEXT[drift](replay.current)}</p>;
-  const adminEditor = adminMatchId && (
-    <div className="ph-replay-admin">
-      <ScoreEditor matchId={adminMatchId} live={score} onSeekEnd={playToEnd} />
-    </div>
-  );
-  const phoneBar = saving ? (
-    <PhoneBar
-      back={wide ? ICON.back : undefined}
-      title={finishing ? 'Finishing' : 'Saving video'}
-      onBack={onClose}
-      sub={
-        <>
-          <span
-            className="rec-track"
-            role="progressbar"
-            aria-label="Save progress"
-            aria-valuenow={savePct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <span className="rec-fill" style={{ width: `${Math.max(savePct, 2)}%` }} />
-          </span>
-          <span className="rec-eta">{savePct}%</span>
-        </>
-      }
-    >
-      <button className="ds-btn ph-key ph-replay-cancel" onClick={cancelRecording}>
-        Cancel
+  const phoneBar = (
+    <header className="ph-vtop">
+      <button className="ds-btn ph-key" onClick={onClose} aria-label="Back">
+        {ICON.back}
       </button>
-    </PhoneBar>
-  ) : (
-    <PhoneBar
-      back={wide ? ICON.back : undefined}
-      title="Replay"
-      onBack={onClose}
-      sub={
-        status === 'ready' && !wide && (
-          <span>
-            {seasonFor(replay.current?.game ?? 'decode').name} · {solo ? (setups.length > 1 ? 'Duo' : 'Solo') : `${sides[0]}v${sides[1]}`}
-          </span>
-        )
-      }
-    >
-      {status === 'ready' && !recording && (
-        <button className="ds-btn ph-key" onClick={openMenu} aria-label="Replay options" aria-haspopup="dialog">
-          {wide ? ICON.more : '⋯'}
+      <div className="ph-vname">
+        <h1>{saving ? (finishing ? 'Finishing' : 'Saving video') : 'Replay'}</h1>
+        {saving ? (
+          <small>
+            <span className="rec-track" role="progressbar" aria-label="Save progress" aria-valuenow={savePct} aria-valuemin={0} aria-valuemax={100}>
+              <span className="rec-fill" style={{ width: `${Math.max(savePct, 2)}%` }} />
+            </span>
+            <span className="rec-eta">{savePct}%</span>
+          </small>
+        ) : null}
+      </div>
+      {saving ? (
+        <button className="ds-btn ph-key ph-replay-cancel" onClick={cancelRecording}>
+          Cancel
         </button>
+      ) : (
+        vid &&
+        !recording && (
+          <button className="ds-btn ph-key" onClick={openMenu} aria-label="Replay options" aria-haspopup="dialog">
+            {ICON.more}
+          </button>
+        )
       )}
-    </PhoneBar>
+    </header>
   );
 
   return (
@@ -1511,11 +1485,11 @@ export function ReplayView({
       ref={rootRef}
       className={
         phone
-          ? `ds-replay ph-replay${wide ? ` ph-vid${chrome ? '' : ' hid'}${shown3d ? '' : ' flat'}${saving ? ' saving' : ''}` : ''}`
+          ? `ds-replay ph-replay${vid ? ` ph-vid${chrome ? '' : ' hid'}${shown3d ? '' : ' flat'}${saving ? ' saving' : ''}` : ''}`
           : 'ds-replay'
       }
       // the keyboard or a screen reader reached a control that was away
-      onFocus={wide ? () => setShown(true) : undefined}
+      onFocus={vid ? () => setShown(true) : undefined}
     >
       {phone ? phoneBar : <div className="ds-replay-top">
         <button className="ds-btn ghost" onClick={onClose}><span aria-hidden="true">←</span> Back</button>
@@ -1725,13 +1699,13 @@ export function ReplayView({
         <div className={`ph-rs${done ? ' final' : ''}`}>
           {soloSide !== 'blue' && (
             <span className="ph-rs-side red">
-              <span className={wide ? 'ds-sr' : undefined}>RED</span> <b>{score.red}</b>
+              <span className="ds-sr">RED</span> <b>{score.red}</b>
             </span>
           )}
           {!solo && mid}
           {soloSide !== 'red' && (
             <span className="ph-rs-side blue">
-              <span className={wide ? 'ds-sr' : undefined}>BLUE</span> <b>{score.blue}</b>
+              <span className="ds-sr">BLUE</span> <b>{score.blue}</b>
             </span>
           )}
           {solo && mid}
@@ -1791,7 +1765,7 @@ export function ReplayView({
       {/* the field and the rail share a row, so opening the rail narrows the canvas instead of
           shortening it — the camera fits the field to the SHORTER of its two spans, and height
           is the one the HUD bands are already eating into */}
-      <div className="ds-replay-stage" onClick={wide && !stay ? () => setShown((v) => !v) : undefined}>
+      <div className="ds-replay-stage" onClick={vid && !stay ? () => setShown((v) => !v) : undefined}>
         {/* BIOBUZZ 3D SEAM, one screen over from `.game-viewport` (styles.css), reused here:
             the box a live scene mounts its own canvas into, UNDER the 2D one — whichever lands
             LAST in the DOM wins the stack (both `position:absolute`, `z-index:auto`), and the
@@ -1861,13 +1835,13 @@ export function ReplayView({
                 {speed}×
               </button>
               <button className="ds-btn ph-key big" onClick={jump(-SEEK_JUMP)} aria-label="−5 seconds">
-                {wide ? ICON.back5 : '−5'}
+                {ICON.back5}
               </button>
               <button className="ds-btn ph-key big primary" onClick={() => setPlay(!playing)} aria-label={playing ? 'Pause' : 'Play'}>
-                {wide ? (playing ? ICON.pause : ICON.play) : <span aria-hidden="true">{playing ? '❚❚' : '▶'}</span>}
+                {playing ? ICON.pause : ICON.play}
               </button>
               <button className="ds-btn ph-key big fwd" onClick={jump(SEEK_JUMP)} aria-label="+5 seconds">
-                {wide ? ICON.fwd5 : '+5'}
+                {ICON.fwd5}
               </button>
               {has3d && (
                 <button
@@ -1880,14 +1854,13 @@ export function ReplayView({
               )}
             </div>
           )}
-          {!wide && driftNote}
-          {!wide && <PhoneFouls entries={penalties} done={done} solo={solo} onSeek={seek} />}
-          {!wide && adminEditor}
           {menuOpen && !saving && !recording && (
             <PhoneSheet title="Replay options" onClose={() => setMenuOpen(false)}>
               <div className="ph-sheet-list">
-                {/* sideways there is no page under the field for these */}
-                {wide && driftNote}
+                <p className="ds-dl-note">
+                  {seasonFor(replay.current?.game ?? 'decode').name} · {solo ? (setups.length > 1 ? 'Duo' : 'Solo') : `${sides[0]}v${sides[1]}`}
+                </p>
+                {drift && replay.current && <p className="ds-replay-drift">{DRIFT_TEXT[drift](replay.current)}</p>}
                 {shown3d && can3d && (
                   <Pick
                     label="Camera"
@@ -1924,7 +1897,20 @@ export function ReplayView({
                   side={dataBytes ? `${Math.max(1, Math.round(dataBytes / 1024))} KB` : undefined}
                   onClick={() => pick(downloadData)}
                 />
-                {wide && adminEditor}
+                <PhoneFouls
+                  entries={penalties}
+                  done={done}
+                  solo={solo}
+                  onSeek={(t) => {
+                    setMenuOpen(false); // to the field it is about
+                    seek(t);
+                  }}
+                />
+                {adminMatchId && (
+                  <div className="ph-replay-admin">
+                    <ScoreEditor matchId={adminMatchId} live={score} onSeekEnd={playToEnd} />
+                  </div>
+                )}
               </div>
             </PhoneSheet>
           )}
@@ -1967,7 +1953,7 @@ export function ReplayView({
   );
 }
 
-/** the sideways player's own controls, as a phone's video apps draw them */
+/** the phone player's own controls, as a phone's video apps draw them */
 const FIVE = (
   <text x="12" y="15.7" textAnchor="middle" fontSize="8.5" fontWeight="700" stroke="none" fill="currentColor">
     5

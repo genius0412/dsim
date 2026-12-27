@@ -1,0 +1,505 @@
+/* ---- A PHONE'S ROOM (`PhoneRoom.tsx`) --------------------------------------------------------
+   Red, blue, and the panel over Ready. A room of many seats scrolls its seats; the buttons never
+   leave the screen. */
+.ph-room {
+  position: relative;
+  box-sizing: border-box;
+  height: 100dvh;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 232px;
+  /* the corners clear the notch, so only the middle of the page has to move in */
+  --ph-room-l: max(var(--ds-s-3), var(--ph-notch-l));
+  --ph-room-r: max(var(--ds-s-3), var(--ph-notch-r));
+  padding: var(--ds-s-3) var(--ph-room-r) var(--ds-s-3) var(--ph-room-l);
+  gap: var(--ds-s-3);
+  background: var(--ds-bg);
+  color: var(--ds-ink);
+  font-family: var(--ds-font-ui);
+}
+.ph-room-top {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.ph-room-top > h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-tight);
+  letter-spacing: var(--ds-track-tight);
+}
+.ph-room-code {
+  font-family: var(--ds-font-mono);
+  white-space: nowrap;
+}
+.ph-room-sides {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-room-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-room-side > h2 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+}
+.ph-room-side .n {
+  flex: none;
+  color: var(--ds-mut);
+}
+.ph-room-side .note {
+  color: var(--ds-warn);
+  font-size: var(--ds-t-sm);
+  line-height: var(--ds-lh-tight);
+}
+.ph-room-side > .ph-seat {
+  flex: 1;
+}
+.ph-seat {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: var(--ds-s-2) var(--ds-s-3) var(--ds-s-2) var(--ds-s-4);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--ds-s-1);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round);
+  background: var(--ds-panel);
+  box-shadow: inset 4px 0 0 var(--ph-seat);
+  color: var(--ds-ink);
+  font: inherit;
+  text-align: left;
+}
+.ph-seat.red {
+  --ph-seat: var(--ds-red);
+}
+.ph-seat.blue {
+  --ph-seat: var(--ds-blue);
+}
+.ph-seat.mine {
+  border-color: var(--ds-accent);
+}
+.ph-seat.open {
+  border-style: dashed;
+  background: transparent;
+  color: var(--ds-mut);
+}
+.ph-seat.moving {
+  opacity: 0.7;
+}
+.ph-seat:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+.ph-seat-top,
+.ph-seat-sub {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-2);
+}
+.ph-seat-top > b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ds-t-lg);
+  font-weight: 700;
+}
+.ph-seat-top > :is(.host, .st) {
+  flex: none;
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+  color: var(--ds-mut);
+}
+.ph-seat-top > .st {
+  margin-left: auto;
+}
+.ph-seat-top > .st.on {
+  color: var(--ds-accent);
+}
+.ph-seat-sub {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-seat-sub > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-seat-sub > i {
+  font-size: var(--ds-t-xl);
+  font-style: normal;
+  line-height: var(--ds-lh-tight);
+}
+.ph-seat > .rm-bubble {
+  right: var(--ds-s-6);
+}
+.ph-room-do {
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+}
+.ph-room-panel {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--ds-s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.ph-room-panel > p {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+  line-height: var(--ds-lh-prose);
+}
+.ph-room-panel > p > b {
+  color: var(--ds-ink);
+}
+.ph-room-panel > .line {
+  color: var(--ds-ink);
+}
+.ph-room-panel > .line:empty {
+  display: none;
+}
+.ph-room-panel > .line.warn {
+  color: var(--ds-warn);
+}
+.ph-room-panel > .line.err {
+  color: var(--ds-danger);
+}
+.ph-room-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-s-3);
+  margin-top: auto;
+}
+.ph-room-acts:empty {
+  display: none;
+}
+.ph-room-acts > .ds-btn {
+  flex: 1 1 0;
+  padding-inline: var(--ds-s-2);
+}
+.ph-room-swap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-s-2);
+}
+.ph-room-swap > .ds-btn {
+  flex: 1;
+  min-height: 44px;
+  justify-content: center;
+}
+.ph-room-swap > .ds-roleswap-note {
+  flex-basis: 100%;
+}
+.ph-room-go.ds-btn,
+.ph-go.ds-btn {
+  width: 100%;
+  min-height: 54px;
+  justify-content: center;
+  font-size: var(--ds-t-lg);
+  font-weight: 800;
+}
+/* the friends list opens from Invite; its strip has no room of its own here */
+:has(> .ph-room) > .ds-friends.collapsed {
+  display: none;
+}
+/* a ranked search, and a friend's request, off the buttons */
+body:has(.ph-room) .ds-queuebar {
+  left: var(--ds-s-3);
+  right: var(--ds-s-3);
+  bottom: max(var(--ds-s-3), env(safe-area-inset-bottom));
+}
+body:has(.ds-queuebar) .ph-room {
+  padding-bottom: calc(max(var(--ds-s-3), env(safe-area-inset-bottom)) + var(--ds-s-3) + 46px);
+}
+body:has(.ph-room) .fr-toasts {
+  top: calc(var(--ph-top) + 56px);
+  bottom: auto;
+}
+/* the setup drawer is the page */
+.ph-room > .rm-drawer {
+  position: fixed;
+  width: 100%;
+  border: 0;
+}
+.ph-room > .rm-drawer > .rm-drawer-h {
+  padding: var(--ph-top) var(--ds-s-3) var(--ds-s-3);
+}
+.ph-room > .rm-drawer :is(.ds-btn, .ds-input, input:not([type='checkbox'], [type='range'])) {
+  min-height: 44px;
+}
+.ph-room > .rm-drawer > .rm-drawer-body {
+  padding: var(--ds-s-3) max(var(--ds-s-3), var(--ph-notch-r)) max(var(--ds-s-3), env(safe-area-inset-bottom))
+    max(var(--ds-s-3), var(--ph-notch-l));
+}
+
+/* THE FRIENDS LIST (`PhoneFriends`): a panel on the right */
+.ph-friends {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 60;
+  inset: 0 0 0 auto;
+  width: calc(320px + max(var(--ds-s-3), var(--ph-notch-r)));
+  padding: var(--ds-s-3) max(var(--ds-s-3), var(--ph-notch-r)) max(var(--ds-s-3), env(safe-area-inset-bottom)) var(--ds-s-3);
+  border-left: 1px solid var(--ds-line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--ds-bg);
+}
+.ph-friends:focus {
+  outline: 0;
+}
+/* nothing pops up over the list: it already shows what waits */
+body:has(.ph-friends) .fr-toasts {
+  display: none;
+}
+.ph-friends-h,
+.ph-person {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-s-3);
+}
+.ph-friends-t {
+  flex: 1;
+  min-width: 0;
+}
+.ph-friends-t > h2,
+.ph-person h2 {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.ph-person p {
+  margin: 0;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+/* the status is a line of text, its target taller than it looks */
+.ph-friends-t > .ph-key.ph-pick {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
+}
+.ph-friends-t > .ph-pick > select {
+  inset: -24px 0 -8px;
+  height: auto;
+}
+.ph-ava {
+  position: relative;
+}
+.ph-ava > .fr-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 2px var(--ds-bg);
+}
+.ph-friends .fr-row {
+  min-height: 56px;
+  gap: var(--ds-s-2);
+}
+.ph-friends .fr-who {
+  min-height: 44px;
+  justify-content: center;
+}
+.ph-friends .fr-name {
+  font-size: var(--ds-t-lg);
+}
+.ph-friends .fr-sub,
+.ph-friends :is(.fr-note, .fr-error, .fr-empty) {
+  font-size: var(--ds-t-md);
+}
+.ph-friends .fr-actions {
+  gap: var(--ds-s-2);
+}
+.ph-friends :is(.fr-actions > .ds-btn, .ds-input) {
+  min-height: 44px;
+}
+.ph-friends .fr-fold > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.ph-friends-wait {
+  padding: var(--ds-s-3) var(--ds-s-3) var(--ds-s-1);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-round-md);
+  background: var(--ds-panel);
+  container-type: inline-size;
+}
+/* narrow (a small phone, the sideways panel): the answers go under the name, which keeps the row's width */
+@container (max-width: 310px) {
+  .ph-friends-wait .fr-row {
+    flex-wrap: wrap;
+    padding-bottom: var(--ds-s-2);
+  }
+  .ph-friends-wait .fr-who {
+    flex-basis: calc(100% - 48px);
+  }
+  .ph-friends-wait .fr-actions {
+    flex: 1 1 100%;
+  }
+  .ph-friends-wait .fr-actions > .primary {
+    flex: 1;
+  }
+}
+.ph-sheet .fr-note {
+  margin: 0;
+  padding: 0;
+  color: var(--ds-mut);
+}
+.ph-friends-none {
+  margin: auto 0;
+  display: grid;
+  justify-items: center;
+  gap: var(--ds-s-3);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-lg);
+  text-align: center;
+}
+.ph-friends-none > p {
+  margin: 0;
+  max-width: 280px;
+}
+.ph-sheet .ph-key.wide {
+  width: 100%;
+}
+.ph-person-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-s-3);
+}
+.ph-person-stats dt {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+}
+.ph-person-stats dd {
+  margin: 0;
+  font-size: var(--ds-t-xl);
+  font-weight: 700;
+}
+.ph-person-block.ds-btn {
+  grid-column: 1 / -1;
+  margin-top: var(--ds-s-3);
+  color: var(--ds-danger);
+}
+/* A SHEET (`PhoneSheet`), up from the bottom edge */
+.ph-sheet-back.ds-modal-backdrop {
+  padding: 0;
+  place-items: end center;
+}
+.ph-sheet {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100dvh - var(--ds-s-3));
+  padding: var(--ds-s-3) var(--ds-s-3) max(var(--ds-s-3), env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border-radius: var(--ds-round-md) var(--ds-round-md) 0 0;
+  background: var(--ds-panel);
+}
+.ph-sheet-h {
+  margin-bottom: var(--ds-s-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-s-3);
+}
+.ph-sheet-h > h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
+}
+.ph-sheet-list {
+  display: grid;
+  gap: var(--ds-s-3);
+}
+.ph-sheet-list.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ph-sheet-names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ph-sheet-names > li {
+  padding: var(--ds-s-3) 0;
+  border-top: 1px solid var(--ds-line);
+  font-size: var(--ds-t-lg);
+}
+.ph-sheet > .rm-panel {
+  padding: 0;
+  border: 0;
+  background: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--ds-s-5);
+}
+.ph-sheet .rm-panel-h {
+  display: none;
+}
+.ph-sheet .rm-set-row {
+  min-height: 44px;
+}
+.ph-sheet .rm-set-row :is(.ds-seg, .ds-btn) {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.ph-sheet:has(> .rm-panel) {
+  max-width: 720px;
+}
+/* A FOCUSED FIELD has only the top of the screen above the keyboard: the friend search loses its
+   heading, and a room code comes first in its form. 16px, or iOS zooms to the field */
+.ph-friends .ds-input {
+  font-size: 16px;
+}
+.ph-friends .fr-section:has(> .ds-input) > .fr-sec-h {
+  display: none;
+}
+.ph-pop .ds-field.ph-code {
+  order: -1;
+}

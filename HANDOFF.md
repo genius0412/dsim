@@ -1,3 +1,22 @@
+# HANDOFF: 2026-12-26 (phones: the whole app is sideways)
+
+**State: on `feat/phone-sideways`, PR into alpha. CLIENT ONLY, no server deploy.** The owner approved the mockups ("Build everything until done"). Rules in `docs/area/ui.md`, "PHONES AND TABLETS". It replaces the upright menus of the section below.
+
+- **Sideways everywhere,** phones and tablets. Exceptions: a phone's Wrapped is held upright (owner), and pages opened from a browser or an email work both ways.
+- **One lobby** (`PhoneLobby.tsx`) is Home and Play together; `/modes` is where a mode is picked. Play starts the last mode used. The bottom bar is gone.
+- **Solo during a ranked search** works on phones: the panel's "Play solo while you wait" goes to the lobby, the search keeps running, and a found match takes over.
+- **Touch buttons can be hidden,** sized and made see-through (`MobileLayoutEditor.tsx`). A hidden one stays in the match menu. New phones start on Simple, everybody else keeps what they have.
+- **Fouls take one line** in the event log on every device, and repeats count up (`src/toastFeed.ts`).
+- **The alpha access banner** is on Home only.
+- **Every page has a sideways layout:** settings, builder, records, profile, sign-in (one field at a time), setup (four steps), rooms, friends, replays. `PhonePage.tsx` is the frame.
+- **From the owner's own iPhone:** a drawn controller and real camera pictures in first-time setup, Back on every phone page is Home (Modes, other players and replays too), setup asks field-centric or robot-centric, every tab and strip on a phone has the side tabs' look (`phone.css`), About is two cards, and Graphics' tiles line up. The strip at the top right of Profile is taken to be Safari painting a card's shadow in the next column (`.ph-cols`); it does not reproduce in Chromium, so look at it on the phone.
+- **Only Safari on iPhone and iPad** (owner): any other browser gets "Open DSIM in Safari", and Safari's steps name ••• and View More. A tester had played inside the Google app's browser: the closed alpha showed its sign-in before the save screen, and the sign-in's exception lasted the whole visit. Both fixed. **Not checked on a real iPhone:** the Open in Safari link in the Google app and Chrome (Apple does not document it; Copy link is the way round) and the wording of Safari's own menus.
+- **Checked** in an emulated iPhone at 932x430, 844x390, 667x375 and 568x320, with a stand-in game server for the queue and a stand-in API for signed-in pages. Desktop, tablet and a small desktop window looked at too.
+- **Not checked:** a real phone or tablet, the iOS keyboard, autofill and Google sign-in, a real online match, 3D on a real phone.
+- **The blurred top of the screen** (a player's iPhone screenshot) is most likely iOS's own blur under the clock in saved apps, which Apple says 27.3 tones down. Sideways has no clock. `.ph-topfill` covers it on the turn screen, unconfirmed.
+- **Known:** on the smallest phones (568x320) the extra buttons lie over the field's edge, and a notice can cover part of the robot in the lobby.
+- **Next:** the owner tries it on a real iPhone; PR 135 (mobile UI guidelines) proposes the same direction and should be read against this.
+
 # HANDOFF: 2026-12-26 (phones and tablets: every main phone page is built)
 
 **Merged into alpha (PR 134), not released to the main site. CLIENT ONLY.** The owner has seen every page up to Profile; the last five were built together and wait for their word. Rules in `docs/area/ui.md`, "PHONES AND TABLETS".

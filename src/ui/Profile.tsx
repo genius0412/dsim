@@ -13,7 +13,8 @@ import { BadgeMarks } from './BadgeMark';
 import { ProfileFriendActions } from './ProfileFriendActions';
 import { useFriendsCtx } from './friendsContext';
 import type { CareerNav } from './CareerView';
-import { PhoneBar } from './PhoneConfigure';
+import { PhonePage } from './PhonePage';
+import { PhoneProfile, type PhoneProfileNav } from './ProfileTabs';
 import { PhoneRow, PhoneRows } from './PhoneRows';
 import { fetchPlacements, type Placement } from '../net/myCompetitions';
 import { ordinal } from '../notices';
@@ -32,7 +33,7 @@ export function Profile({
   signedIn = false,
   viewerUsername = null,
   nav = {},
-  onBack,
+  phone: phoneNav,
 }: {
   username: string;
   /** is *some* account signed in right now (any account, not necessarily this
@@ -42,10 +43,11 @@ export function Profile({
    * show "Add friend"/"Block" pointed at yourself */
   viewerUsername?: string | null;
   nav?: CareerNav;
-  /** A PHONE'S OWN PAGE (owner, approved 2026-12-25): its top row carries Back, the name and Share */
-  onBack?: () => void;
+  /** A PHONE'S OWN PAGE (owner, approved 2026-12-26): your own is Profile's Overview, another player's
+   * is Back, the same content and friend buttons */
+  phone?: PhoneProfileNav;
 }) {
-  const phone = !!onBack;
+  const phone = !!phoneNav;
   const configured = gameServerConfigured();
   // the shared menu-shell friends store (one poll for the whole shell) — Profile
   // is always rendered inside AppShell's FriendsProvider
@@ -63,22 +65,29 @@ export function Profile({
     [username, game],
   );
 
+  /** a phone's frame: your own page is one of Profile's three, another's is Back and Share */
+  const frame = (body: JSX.Element) => {
+    if (!phoneNav) return body;
+    if (isOwnProfile)
+      return (
+        <PhoneProfile on="overview" {...phoneNav} username={username}>
+          {body}
+        </PhoneProfile>
+      );
+    return (
+      <PhonePage title="Profile" onBack={phoneNav.onBack} foot={<ShareButton phone username={username} />}>
+        {body}
+      </PhonePage>
+    );
+  };
+
   const head = (stats: UserStats | null) => phone ? (
-    <PhoneBar
-      onBack={onBack}
-      title={stats?.handle ?? username}
-      // the badges go on the @name's line, so a long name keeps the room beside Share
-      sub={
-        <>
-          <span>@{stats?.username ?? username}</span>
-          <SupporterBadge supporter={stats?.supporter} role={stats?.role} />
-          <BadgeMarks badges={stats?.badges} />
-        </>
-      }
-    >
-      {/* only once there is a player: a mistyped address has nothing to share */}
-      {stats && <ShareButton phone username={stats.username ?? username} />}
-    </PhoneBar>
+    <div className="ph-who">
+      <h2>{stats?.handle ?? username}</h2>
+      <span>@{stats?.username ?? username}</span>
+      <SupporterBadge supporter={stats?.supporter} role={stats?.role} />
+      <BadgeMarks badges={stats?.badges} />
+    </div>
   ) : (
     <>
       <h1 className="ds-h1">
@@ -97,7 +106,7 @@ export function Profile({
   );
 
   if (!configured) {
-    return (
+    return frame(
       <>
         {head(null)}
         <div className="ds-panel">
@@ -106,7 +115,7 @@ export function Profile({
             This build has no game server.
           </div>
         </div>
-      </>
+      </>,
     );
   }
 
@@ -119,7 +128,7 @@ export function Profile({
     </div>
   );
 
-  return (
+  return frame(
     <>
     <CareerView
       loadStats={loadStats}
@@ -139,7 +148,7 @@ export function Profile({
       phone={phone}
     />
     <Placements username={username} onOpen={nav.onOpenCompetition} phone={phone} />
-    </>
+    </>,
   );
 }
 

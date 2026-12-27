@@ -35,6 +35,11 @@ const SUBS: Partial<Record<AuthMode, string>> = {
   up: 'It’s free. You can play solo without one.',
 };
 
+/** a phone asks for one field at a time: only the top of the screen is left above its keyboard */
+type Field = 'user' | 'email' | 'pass';
+const STEPS: Record<'in' | 'up', Field[]> = { in: ['email', 'pass'], up: ['user', 'email', 'pass'] };
+const NEXT: Record<Field, string> = { user: 'Username next.', email: 'Email next.', pass: 'Password next.' };
+
 const GoogleMark = () => (
   <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
     <path fill="#ea4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.8-6.8C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z" />
@@ -62,6 +67,10 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
   /** the required Terms + Privacy box on the sign-up form */
   const [agreed, setAgreed] = useState(false);
   const uname = useUsernameCheck(username);
+  /** which of `STEPS` a phone is on; -1 is the first page, where Google needs no typing */
+  const [step, setStep] = useState(-1);
+  const steps = mode === 'up' ? STEPS.up : STEPS.in;
+  const field: Field | undefined = phone && (mode === 'in' || mode === 'up') ? steps[step] : undefined;
   // In-app webviews (LinkedIn/Instagram/… browsers) get Google's
   // `disallowed_useragent` 403 — steer them to a real browser instead.
   const embedded = useMemo(() => isEmbeddedBrowser(), []);
@@ -78,9 +87,10 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
      itself (tabIndex -1) is the fallback for the reset-sent sentence, which has no field. */
   useEffect(() => {
     const el = dialogRef.current;
-    // on a phone a focused field brings the keyboard up over the page before it has been read
-    ((phone ? null : el?.querySelector<HTMLElement>('input')) ?? el)?.focus();
-  }, [mode, resetSent, dialogRef, phone]);
+    // a phone's pages with fields are reached by a tap, and hold the one field the keyboard is for
+    const input = el?.querySelector<HTMLElement>(phone ? '.ph-auth-field:not(.ph-off) input' : 'input');
+    (input ?? el)?.focus();
+  }, [mode, resetSent, dialogRef, phone, step]);
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -100,6 +110,14 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // Next, and Enter, on a phone's step before the last: nothing is sent yet
+    if (phone && step < steps.length - 1) {
+      if (field !== 'user' || uname.ok) {
+        setStep(step + 1);
+        setError('');
+      }
+      return;
+    }
     if (mode === 'up' && !uname.ok) return; // username must be valid + free
     /**
      * THE BOX IS REQUIRED, AND THE BUTTON STAYS LIVE.
@@ -315,21 +333,12 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
               </button>
             </form>
           )}
-          {/* a phone's page has Back at the top */}
-          {!phone && (
-            <div className="ds-form-switch">
-              <button className="ds-btn ghost" onClick={() => go('in')}>Back to sign in</button>
-            </div>
-          )}
+          <div className="ds-form-switch">
+            <button className="ds-btn ghost" onClick={() => go('in')}>Back to sign in</button>
+          </div>
         </>
       ) : (
         <>
-          {phone && (
-            <>
-              {googleWay}
-              <p className="ph-auth-or">or use email</p>
-            </>
-          )}
           <form className="ds-form" onSubmit={submit}>
             {mode === 'up' && (
               <>
@@ -342,7 +351,6 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
                     onChange={setUsername}
                     hintId={UNAME_HINT_ID}
                     status={uname.status}
-                    placeholder={phone ? '4 to 20 letters or numbers' : undefined}
                   />
                 </label>
                 <span
@@ -410,32 +418,163 @@ export function AuthPanel({ onClose }: { onClose: () => void }) {
                 : mode === 'in' ? 'Sign in' : 'Create account'}
             </button>
           </form>
-          {!phone && googleWay}
-          {!phone && switcher}
+          {googleWay}
+          {switcher}
         </>
       )}
     </>
   );
 
-  if (phone)
-    return createPortal(
+  /** ONE ROW ABOVE THE KEYBOARD: Back and what this is, then the field with Next beside it */
+  function phonePage(): ReactNode {
+    const signing = mode === 'in' || mode === 'up';
+    const back = (): void => {
+      setError('');
+      if (mode === 'forgot') go('in');
+      else if (signing && step >= 0) setStep(step - 1);
+      else if (mode === 'up') go('in');
+      else onClose();
+    };
+    const line = field
+      ? field === 'user' && uname.message
+        ? uname.message
+        : `Step ${step + 1} of ${steps.length}.${steps[step + 1] ? ` ${NEXT[steps[step + 1]]}` : ''}`
+      : mode === 'verify'
+        ? `We sent a code to ${email.trim()}.`
+        : mode === 'forgot'
+          ? 'We’ll email you a link.'
+          : SUBS[mode];
+    /* every field stays in the one form, so a password manager sees the whole sign-in */
+    const slot = (f: Field) => ({ className: `ph-auth-field${field === f ? '' : ' ph-off'}`, 'aria-hidden': field !== f });
+    return (
       <div ref={dialogRef} className="ph-auth" role="dialog" aria-modal="true" aria-labelledby={TITLE_ID} tabIndex={-1}>
-        <button className="ds-btn ph-key" onClick={mode === 'up' || mode === 'forgot' ? () => go('in') : onClose} aria-label="Back">
-          <span aria-hidden="true">←</span>
-        </button>
-        <div className="ph-auth-head">
-          <h2 id={TITLE_ID}>{mode === 'up' ? 'Create an account' : TITLES[mode]}</h2>
-          {SUBS[mode] && <p>{SUBS[mode]}</p>}
-        </div>
-        {body}
-        {(mode === 'in' || mode === 'up') && (
-          <button className="ds-btn ph-btn ph-auth-other" onClick={() => go(mode === 'in' ? 'up' : 'in')}>
-            {mode === 'in' ? 'Create an account' : 'I already have an account'}
+        <div className="ph-auth-top">
+          <button className="ds-btn ph-key" onClick={back} aria-label="Back">
+            <span aria-hidden="true">←</span>
           </button>
+          <div className="ph-auth-head">
+            <h2 id={TITLE_ID}>{mode === 'up' ? 'Create an account' : field ? 'Sign in with email' : TITLES[mode]}</h2>
+            <p id={UNAME_HINT_ID} className={error ? 'err' : field === 'user' ? usernameHintClass(uname.status) : undefined} role={error ? 'alert' : 'status'}>
+              {error || line}
+            </p>
+          </div>
+          {mode === 'verify' ? (
+            <button className="ds-btn" onClick={onClose}>Later</button>
+          ) : field === 'pass' && mode === 'up' ? (
+            <label className="ds-checkline">
+              <input
+                type="checkbox"
+                checked={agreed}
+                aria-required="true"
+                aria-invalid={!agreed && !!error}
+                onChange={(e) => {
+                  setAgreed(e.target.checked);
+                  if (e.target.checked) setError('');
+                }}
+              />
+              <span>
+                <TermsAgreement />
+              </span>
+            </label>
+          ) : field === 'pass' ? (
+            <button type="button" className="ds-btn" onClick={() => go('forgot')}>Forgot password?</button>
+          ) : field && !embedded ? (
+            <button type="button" className="ds-btn" onClick={google}>Use Google instead</button>
+          ) : null}
+        </div>
+        {mode === 'verify' ? (
+          <div className="ph-auth-field">
+            <VerifyCodeForm email={email} onVerified={onClose} id="ds-auth-code" />
+          </div>
+        ) : mode === 'forgot' ? (
+          resetSent ? (
+            <p className="ds-hint">
+              If an account exists for {email.trim()}, a reset link is on its way. It works once and expires an hour after
+              it is sent.
+            </p>
+          ) : (
+            <form className="ph-auth-row" onSubmit={sendReset}>
+              <label className="ph-auth-field">
+                <span className="ds-sr">Email</span>
+                <input className="ds-input" type="email" required autoComplete="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </label>
+              <button className="ds-btn primary" type="submit" disabled={busy}>
+                {busy ? 'Sending…' : 'Send link'}
+              </button>
+            </form>
+          )
+        ) : (
+          <>
+            {!field && (
+              <div className="ph-auth-ways">
+                {googleWay}
+                <p className="ph-auth-or">or</p>
+                <button className="ds-btn" onClick={() => { setError(''); setStep(0); }}>
+                  Use email
+                </button>
+              </div>
+            )}
+            {/* in the page from the start, so a password manager can fill it before "Use email" */}
+            <form className={`ph-auth-row${field ? '' : ' ph-off'}`} onSubmit={submit} aria-hidden={!field}>
+              {mode === 'up' && (
+                <div {...slot('user')}>
+                  <UsernameInput value={username} onChange={setUsername} hintId={UNAME_HINT_ID} status={uname.status} placeholder="Username" />
+                </div>
+              )}
+              <label {...slot('email')}>
+                <span className="ds-sr">Email</span>
+                <input
+                  className="ds-input"
+                  type="email"
+                  required={field === 'email'}
+                  tabIndex={field === 'email' ? 0 : -1}
+                  autoComplete={mode === 'up' ? 'email' : 'username'}
+                  enterKeyHint="next"
+                  placeholder="Email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+              <label {...slot('pass')}>
+                <span className="ds-sr">Password</span>
+                <input
+                  className="ds-input"
+                  type="password"
+                  required={field === 'pass'}
+                  tabIndex={field === 'pass' ? 0 : -1}
+                  autoComplete={mode === 'up' ? 'new-password' : 'current-password'}
+                  enterKeyHint="go"
+                  placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+              <button className="ds-btn primary" type="submit" disabled={busy || (field === 'user' && !uname.ok)}>
+                {step < steps.length - 1
+                  ? 'Next'
+                  : busy
+                    ? mode === 'in' ? 'Signing in…' : 'Creating…'
+                    : mode === 'in' ? 'Sign in' : 'Create account'}
+              </button>
+            </form>
+            {!field && (
+              <button
+                className="ds-btn ph-auth-other"
+                onClick={() => {
+                  setStep(-1);
+                  go(mode === 'in' ? 'up' : 'in');
+                }}
+              >
+                {mode === 'in' ? 'Create an account' : 'I already have an account'}
+              </button>
+            )}
+          </>
         )}
-      </div>,
-      document.body,
+      </div>
     );
+  }
+
+  if (phone) return createPortal(phonePage(), document.body);
 
   return (
     <div className="ds-modal-backdrop">

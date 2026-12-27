@@ -45,9 +45,9 @@ const roomShape = (s: RoomSettings | undefined, capacity: number): [string, stri
 ];
 
 /**
- * THE ROOM ON A PHONE (owner, approved 2026-12-25), either way up: the same props as `RoomScreen`, with
- * every seat a card you tap for its options instead of a card of small buttons. Upright it is one
- * column; sideways, red, blue and the panel. Ready is always at the bottom by the thumb.
+ * THE ROOM ON A PHONE (owner, approved 2026-12-25): the same props as `RoomScreen`, with every seat a
+ * card you tap for its options instead of a card of small buttons. Red, blue and the panel; Ready is
+ * always at the bottom by the thumb.
  */
 export function PhoneRoom(props: RoomScreenProps) {
   const { players, settings, capacity, pending, myId, spectating, bar, bots } = props;
@@ -200,12 +200,7 @@ export function PhoneRoom(props: RoomScreenProps) {
         <button type="button" className="ds-btn ph-key" onClick={props.onLeave} aria-label="Leave the room">
           <span aria-hidden="true">←</span>
         </button>
-        <h1>
-          <span className="long">{props.title}</span>
-          <span className="short" aria-hidden="true">
-            Room
-          </span>
-        </h1>
+        <h1>{props.title}</h1>
         <button type="button" className="ds-btn ph-key ph-room-code" onClick={props.onCopy} aria-label={`Copy the room code, ${props.code.split('').join(' ')}`}>
           {props.code} · {props.copied ? 'Copied' : 'Copy'}
         </button>

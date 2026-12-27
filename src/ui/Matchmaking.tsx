@@ -24,6 +24,7 @@ import {
 import { useParkedQueue } from './QueueBar';
 import { usePresence } from './usePresence';
 import { useServerNotice } from '../net/notice';
+import { CloseGlyph } from './CloseGlyph';
 import { ConsoleHead } from './ConsoleHead';
 import { RankedStanding } from './RankedStanding';
 import { useEscape } from './useEscape';
@@ -1095,7 +1096,14 @@ export function Matchmaking({
   const page = (title: string, sub: string, body: JSX.Element, locked = false): JSX.Element => (
     phone ? shell(
       <>
-        <h2>{title}</h2>
+        <div className="ph-ranked-head">
+          <h2>{title}</h2>
+          {!locked && (
+            <button className="ds-btn ghost ph-key" onClick={onCancel} aria-label="Close">
+              <CloseGlyph size={12} />
+            </button>
+          )}
+        </div>
         {sub && <p className="ds-hint">{sub}</p>}
         {body}
       </>,
@@ -1184,6 +1192,13 @@ export function Matchmaking({
     );
   }
 
+  /* A PHONE'S WAY OUT OF THE WAIT (owner, 2026-12-26: solo modes while in a ranked queue). Closing the panel
+     parks the search, and the lobby comes up with a solo mode in Play (`useLastMode`) */
+  const playOn = (
+    <button className="ds-cta" onClick={onCancel}>
+      Play solo while you wait
+    </button>
+  );
   if (searching) {
     const ch = challengeRef.current;
     // A challenge is not a search — you are waiting for one named person, and the
@@ -1200,13 +1215,14 @@ export function Matchmaking({
           <p className="ds-hint">You queue together as a team once they accept.</p>
           {/* the wait here is somebody else's response time, so it is the screen
               MOST worth telling people they can leave */}
-          <p className="ds-tip">{BACKGROUND_QUEUE_TIP}</p>
+          {!phone && <p className="ds-tip">{BACKGROUND_QUEUE_TIP}</p>}
           {error && <p className="ds-form-err">⚠ {error}</p>}
           {dodgeNote()}
           {lockNote()}
           <div className="ds-actions">
+            {phone && playOn}
             <button className="ds-cta secondary" onClick={cancel}>
-              CANCEL
+              {phone ? 'Cancel' : 'CANCEL'}
             </button>
           </div>
         </>,
@@ -1222,21 +1238,22 @@ export function Matchmaking({
             {widenHint(bumps, elapsed)}
           </p>
         )}
-        <p className="ds-tip">{BACKGROUND_QUEUE_TIP}</p>
+        {!phone && <p className="ds-tip">{BACKGROUND_QUEUE_TIP}</p>}
         {error && <p className="ds-form-err">⚠ {error}</p>}
         {dodgeNote()}
         {lockNote()}
         <div className="ds-actions">
+          {phone && playOn}
           {!noWiden && multiServer() && (
             // the label stays a VERB. `expandLabel` turned it into "EXPANDED ×2" past
             // the first press — a past-tense status that no longer says what pressing
             // it does, and a second statement of a count `widenHint` already carries.
             <button className="ds-cta secondary" onClick={expand}>
-              EXPAND SEARCH
+              {phone ? 'Widen search' : 'EXPAND SEARCH'}
             </button>
           )}
           <button className="ds-cta secondary" onClick={cancel}>
-            CANCEL
+            {phone ? 'Cancel' : 'CANCEL'}
           </button>
         </div>
       </>,

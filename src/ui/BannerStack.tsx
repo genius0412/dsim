@@ -11,7 +11,7 @@ import { CloseGlyph } from './CloseGlyph';
 /**
  * THE SITE BANNERS — the strip at the top where the restart countdown has always appeared,
  * now also carrying admin-authored notices (info, known bugs, warnings) and the "you are
- * bypassing a lockdown" line for staff and testers. Mounted once beside `<App/>`.
+ * bypassing a lockdown" line for staff and testers (on Home only). Mounted once beside `<App/>`.
  *
  * ── IT NEVER BURIES THE PAGE ──────────────────────────────────────────────────────────────
  * One row shows: the most important banner (restart, then warning, known bug, info). The rest
@@ -73,7 +73,8 @@ export function BannerStack() {
   const shown = visibleBanners(all, { game: shell.game, channel: appChannel(), dismissed, now }).filter(
     (b) => !shell.inMatch || b.kind === 'restart',
   );
-  const bypass = shell.inMatch ? null : bypassLine(site);
+  // HOME ONLY (owner, 2026-12-26): a tester reads it once on the way in, and it covered the top of every page
+  const bypass = shell.screen === 'home' ? bypassLine(site) : null;
   const restart = shown.find((b) => b.kind === 'restart');
 
   // tick once a second while a countdown is on screen
