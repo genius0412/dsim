@@ -110,6 +110,9 @@ const CHECK = `(() => {
   const over = mid.scrollHeight - mid.clientHeight;
   const tall = rv.querySelector('.rv-card') || rv.querySelector('.rv-tie');
   if (over > 1 && land && H >= (tall ? 760 : 600)) fail('scroll', 'the lines scroll by ' + over + ' px in a window with room for them');
+  // A PHONE ON ITS SIDE SHOWS EVERY SCORE LINE AT ONCE (a TIE over them scrolls); the note under them may wait
+  const last = all('.rv-line', mid).at(-1);
+  if (land && phone && !tall && last && last.offsetTop + last.offsetHeight > mid.clientHeight + 1) fail('scroll', 'the last score line is under the foot of a phone held sideways');
   for (const e of all('.rv-word h2 > span, .rv-num strong, .rv-seat .rv-you, .rv-team, .rv-rate, .rv-standing, .rv-card, .rv-info p, .rv-corner')) {
     const b = T.ink(e);
     if (b.width && (b.left < -1 || b.right > W + 1 || b.top < -b.height * 0.14 || b.bottom > H + 1)) fail('fits', e.className + ' "' + e.textContent + '" runs off the window');
