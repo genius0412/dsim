@@ -2427,8 +2427,10 @@ export function App() {
     phoneLobby || phoneModes || phoneBuilder ? 'setup' : screen === 'home' ? (narrow ? null : 'home') : screen === 'modes' || popup ? 'setup' : null;
   /** the bar's trail, which is also where "up" goes (`crumbs.ts`). Under a popup it is Play's. */
   const crumbs = crumbsFor(popup ? 'modes' : screen, route.sub, route.username);
-  /** where a phone page's Back goes: the page before it, or the lobby when a link opened it */
-  const phoneBack = (): void => void (backInApp() || navigate('home'));
+  /** a phone menu's Back is the lobby, however many of its sections were opened (owner, 2026-12-26) */
+  const phoneBack = (): void => navigate('home');
+  /** a page opened from inside one (another player, Changes, Contributors) goes back to it first */
+  const phoneUp = (): void => void (backInApp() || navigate('home'));
   const profilePhone: PhoneProfileNav = { onBack: phoneBack, onTab: profileTab, username: viewerUsername };
   /** close a popup: back to the Play list it opened from (a Discord activity's room goes to its lobby list) */
   const closePopup = (): void => navigate(screen === 'lobby' && inActivity && discordGroupId ? 'discordlobbies' : playHome);
@@ -2745,7 +2747,7 @@ export function App() {
             ? undefined
             : phoneSettings || phoneRecords || phoneProfile
               ? 'own'
-              : { title: crumbs[crumbs.length - 1]?.label ?? 'DSIM', onBack: phoneBack }
+              : { title: crumbs[crumbs.length - 1]?.label ?? 'DSIM', onBack: phoneUp }
         }
         decor={winter && screen === 'home' ? <winter.WinterLights menu /> : null}
       >
@@ -3261,7 +3263,7 @@ export function App() {
           signedIn={signedIn}
           viewerUsername={viewerUsername}
           nav={{ game: settings.game, onWatch: watchReplay, onOpenProfile: openProfile, onOpenCompetition: (slug) => navigate('competitions', { sub: slug }) }}
-          phone={phoneProfile ? { ...profilePhone, onBack: () => void (backInApp() || navigate('records')) } : undefined}
+          phone={phoneProfile ? (route.username === viewerUsername ? profilePhone : { ...profilePhone, onBack: () => void (backInApp() || navigate('records')) }) : undefined}
         />
       )}
             {screen === 'download' && <Download />}

@@ -257,6 +257,27 @@
 .ph-choice > .art > .ph-pad text {
   stroke: none;
 }
+/* the controller: a filled body, so it reads as an object beside the pads' outlines */
+.ph-choice > .art > .ph-gamepad {
+  stroke: var(--ds-on-field-dim);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ph-gamepad .body {
+  fill: color-mix(in srgb, var(--ds-on-field) 16%, var(--ds-stage-bg));
+}
+.ph-gamepad .under,
+.ph-gamepad .stick {
+  fill: var(--ds-stage-bg);
+}
+.ph-gamepad .cap {
+  fill: var(--ds-on-field-accent);
+  stroke: none;
+}
+.ph-gamepad .key {
+  fill: color-mix(in srgb, var(--ds-on-field) 40%, var(--ds-stage-bg));
+}
 .ph-choice b {
   font-size: var(--ds-t-xl);
   font-weight: 800;
@@ -278,6 +299,25 @@
 .ph-setup-body.last .ph-pad {
   flex: 1 1 0;
   min-height: 0;
+}
+/* the cameras, each a real match seen through it */
+.ph-cams {
+  flex: 1 1 0;
+  min-height: 72px;
+  max-height: 152px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--ds-s-2);
+}
+.ph-cams > .ph-choice {
+  padding: var(--ds-s-1);
+}
+.ph-cams b {
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+  line-height: var(--ds-lh-heading);
+  text-align: center;
 }
 .ph-setup-body.last p {
   margin: 0;
@@ -320,8 +360,9 @@
 }
 @media (max-width: 700px) {
   .ph-setup-body.last {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
+  .ph-cams b,
   .ph-setup-body.last .ph-seg {
     font-size: var(--ds-t-sm);
   }

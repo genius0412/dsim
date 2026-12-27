@@ -242,25 +242,33 @@ export function PhoneAbout({
   return (
     <>
       {wrapped && <YearButton wrapped={wrapped} />}
-      <div className="ph-about-keys">
-        {onTutorial && (
-          <button className="ds-btn ph-btn" onClick={onTutorial}>
-            Play the tutorial
+      <div className="ph-about">
+        <section className="ds-panel ph-card" aria-label="DSIM">
+          {!!stats?.users && (
+            <p className="ph-about-stats">
+              <span>
+                <b>{stats.users.toLocaleString()}</b> players
+              </span>
+              <span>
+                <b>{stats.games.toLocaleString()}</b> games played
+              </span>
+            </p>
+          )}
+          {onTutorial && (
+            <button className="ds-btn ph-btn" onClick={onTutorial}>
+              Play the tutorial
+            </button>
+          )}
+          <button className="ds-btn ph-btn" onClick={onSetup}>
+            Run first-time setup again
           </button>
-        )}
-        <button className="ds-btn ph-btn" onClick={onSetup}>
-          Run first-time setup again
-        </button>
+        </section>
+        {/* the site's own footer, laid out as a list */}
+        <footer className="ds-panel ph-card ph-about-foot">
+          <FootBody />
+        </footer>
+        <SocialLinks />
       </div>
-      {stats && (
-        <p className="ds-hint">
-          {stats.users.toLocaleString()} players, {stats.games.toLocaleString()} games played.
-        </p>
-      )}
-      <SocialLinks />
-      <footer className="ph-about-foot">
-        <FootBody />
-      </footer>
     </>
   );
 }

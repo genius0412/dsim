@@ -382,14 +382,27 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
 /* ---- APPEARANCE AND ACCOUNT: the desktop's panels, two across where they fit ------------------ */
 .ph-cols {
   columns: 2 280px;
+  orphans: 1;
+  widows: 1;
   column-gap: var(--ds-s-3);
 }
+/* ⚠️ INLINE-BLOCK, SO A CARD'S MARGIN COUNTS IN ITS COLUMN. A block's last margin is dropped, the card's shadow
+   then hangs below the column, and Safari draws that strip at the top of the next one (owner's iPhone, 2026-12-26) */
 .ph-cols > * {
+  box-sizing: border-box;
+  display: inline-block;
+  width: 100%;
+  vertical-align: top;
   break-inside: avoid;
   margin: 0 0 var(--ds-s-3);
 }
+/* heard, not seen: a line of its own can end a column with its cards in the next */
 .ph-cols > .ds-danger-head {
-  break-after: avoid;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .ph-cols .ds-empty + .ds-panel-body.row {
   padding-top: 0;
@@ -431,6 +444,7 @@ body:has(.ds-queuebar) .ph-menu .rb-foot td,
   align-items: center;
 }
 .ph-cols > .ds-verifybar {
+  display: inline-flex;
   flex-wrap: wrap;
 }
 .ph-cols > .ds-verifybar > .ds-verifybar-text {

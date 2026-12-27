@@ -1446,6 +1446,10 @@ The decisions are pure functions checked in smoke.
   Discord activity, the desktop shell, a VR headset, crawlers, and `openWithoutSaving`: the legal pages
   and every address a sign-in email or Google returns to. **A new sign-in return address goes there.**
   Windows touch laptops are not touch devices here.
+- **BACK IN A PHONE MENU IS HOME** (owner, 2026-12-26), never the section before it (`phoneBack`). Only a page opened
+  from inside a menu (another player, Changes, Contributors) goes back to it first (`phoneUp`).
+- ⚠️ **SAFARI PAINTS WHAT HANGS BELOW A CSS COLUMN AT THE TOP OF THE NEXT.** Children of `.ph-cols` are inline-block
+  so their margin, and the shadow in it, counts in the column. Not reproducible in Chromium.
 - **ON iPHONE AND iPAD ONLY SAFARI WILL DO** (owner, 2026-12-26: "make everyone use safari"). `wrongBrowser` sends
   every other one to `OpenInSafari`, and `savedApp` never believes a browser that names itself. ⚠️ A sign-in's
   exception ends when its query is used, and the closed alpha shows the save screen BEFORE its sign-in: a tester
@@ -1542,7 +1546,8 @@ The decisions are pure functions checked in smoke.
   the game, how to drive (Easy, All controls, Controller), your buttons. Skip leaves Easy.
   `phoneSetupStore.ts` writes `pending` on that first load, because settings are saved on the first render
   and a reload would otherwise look like a returning player. A pick applies at once.
-  The pictures are `public/setup/<game>-game.webp`, from real matches: retake one when its field changes.
+  The pictures are `public/setup/<game>-game.webp` and one for each camera (`-auto`, `-driver`, `-chase`), from
+  real matches: retake them when a field changes.
 - **THE EVENT LOG SHOWS ONE FOUL LINE, on every device** (`src/toastFeed.ts`, owner 2026-12-26: "foul/penalty
   notifications flood the screen"): your own side first, then the most serious, and a repeat counts up in place. Three
   lines in all, two on a phone, pinned ones included and never cut. A screen reader hears it once. The foul chip, the

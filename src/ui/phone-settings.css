@@ -362,40 +362,128 @@ span.ph-seg.on {
   outline-offset: -2px;
 }
 /* About */
-.ph-about-keys {
-  display: flex;
-  flex-wrap: wrap;
+.ph-menu [data-section='about'] .ds-home-wrapped {
+  margin: 0 0 var(--ds-s-3);
+}
+.ph-about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--ds-s-3);
 }
-.ph-about-keys > .ds-btn {
-  flex: 1 1 208px;
-}
-.ph-menu [data-section='about'] .ds-home-wrapped {
+.ph-about-stats {
   margin: 0;
+  display: flex;
+  gap: var(--ds-s-3);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-md);
 }
-.ph-menu [data-section='about'] .ds-home-link,
-.ph-about-foot .ds-foot-link {
+.ph-about-stats > span {
+  flex: 1;
+}
+.ph-about-stats b {
+  display: block;
+  color: var(--ds-ink);
+  font-size: var(--ds-t-2xl);
+  font-weight: 800;
+  line-height: var(--ds-lh-heading);
+}
+/* the two keys share the card's height */
+.ph-about .ph-card > .ph-btn {
+  flex: 1;
+}
+.ph-about .ds-home-links {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  flex-wrap: nowrap;
+  gap: var(--ds-s-3);
+}
+.ph-about .ds-home-link {
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 44px;
-  min-width: 44px;
-  display: inline-flex;
-  align-items: center;
+  padding-inline: var(--ds-s-1);
   justify-content: center;
 }
-.ph-about-foot,
-.ph-about-foot .ds-foot-links,
-.ph-about-foot .ds-foot-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--ds-s-4);
+.ph-about-foot .ds-foot-brand {
+  justify-content: space-between;
+  color: var(--ds-ink);
+  font-size: var(--ds-t-xl);
+  font-weight: 800;
 }
 .ph-about-foot .ds-foot-brand a {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
 }
-.ph-menu [data-section='about'] .ds-home-links {
+.ph-about-foot .ds-foot-links {
+  flex: 1;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--ds-s-2);
+}
+/* two to a row, each a whole row of the list to press */
+.ph-about-foot .ds-foot-group:first-child {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--ds-s-3);
+}
+.ph-about-foot .ds-foot-group:last-child {
+  margin-top: auto;
+  flex-wrap: nowrap;
+  gap: var(--ds-s-4);
+}
+.ph-about-foot .ds-foot-link {
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
+}
+.ph-about-foot .ds-foot-group:first-child > .ds-foot-link {
+  border-top: 1px solid var(--ds-line);
+  color: var(--ds-ink);
+  font-size: var(--ds-t-lg);
+}
+/* the desktop's choice tiles: as many to a row as hold their words, two where they carry a line under them */
+.ph-settings [data-section] .ds-opts {
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: var(--ds-s-2);
+}
+.ph-settings [data-section] .ds-opts:has(.od) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* Advanced is a row of its own, its panels two across like the ones above it */
+.ph-settings [data-section='graphics'] > .ds-fold {
+  grid-column: 1 / -1;
+}
+.ph-settings [data-section='graphics'] > .ds-fold > .ds-fold-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(264px, 1fr));
+  align-items: start;
+  gap: var(--ds-s-3);
+}
+.ph-settings [data-section='graphics'] .ds-fold-body > .ds-panel {
+  margin: 0;
+}
+/* Lighting is as long as the other three together: it has the second column, not a hole beside it */
+@media (min-width: 780px) {
+  .ph-settings [data-section='graphics'] .ds-fold-body > .ds-panel:nth-child(2) {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+}
+@media (max-width: 700px) {
+  .ph-about-foot .ds-foot-group:first-child > .ds-foot-link {
+    font-size: var(--ds-t-md);
+  }
+}
+.ph-settings [data-section] .ds-opt {
+  min-width: 0;
+  min-height: 48px;
+  padding: var(--ds-s-2) var(--ds-s-3);
+  justify-content: center;
 }
 /* a slider's hit area; the track stays centred */
 :is(.ph-settings, .ph-build) input[type='range'].ds-range {

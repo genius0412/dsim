@@ -5,7 +5,7 @@ import { getCameraPref, setCameraPref } from '../games/biobuzz/graphics/store';
 import { moduleFor } from '../games';
 import { visibleGames } from '../seasonVisibility';
 import { seasonFor } from '../seasons';
-import { PadPicture, Pick, ThumbPicks, touchBuild } from './PhoneConfigure';
+import { PadPicture, ThumbPicks, touchBuild } from './PhoneConfigure';
 import { matchViewOf, matchViews, type MatchView } from './matchView';
 import { touchPresetOf, visibleTouchButtons, withTouchPreset } from './mobileActions';
 import { withAssists } from './sandboxKept';
@@ -31,25 +31,42 @@ const easy = (s: GameSettings): GameSettings => ({
 const all = (s: GameSettings): GameSettings => ({ ...s, mobileLayout: withTouchPreset(s.mobileLayout, 'all') });
 
 const PadArt = () => (
-  <svg viewBox="0 0 200 100" aria-hidden="true">
-    <path d="M55 20h90c24 0 38 22 38 48 0 13-6 18-13 18-11 0-18-22-33-22H63c-15 0-22 22-33 22-7 0-13-5-13-18 0-26 14-48 38-48z" />
-    <circle cx="74" cy="42" r="8" />
-    <circle cx="126" cy="42" r="8" />
+  <svg className="ph-gamepad" viewBox="0 0 240 150" aria-hidden="true">
+    <path className="under" d="M58 38c2-13 11-19 25-18l13 3 4 12zM182 38c-2-13-11-19-25-18l-13 3-4 12z" />
+    <path
+      className="body"
+      d="M80 28C62 26 50 34 45 51L29 101c-6 20 0 34 13 34 12 0 19-10 28-21 7-9 13-13 24-13h52c11 0 17 4 24 13 9 11 16 21 28 21 13 0 19-14 13-34l-16-50c-5-17-17-25-35-23-7 1-10 5-17 5h-46c-7 0-10-4-17-5z"
+    />
+    <g className="stick">
+      <circle cx="75" cy="57" r="13" />
+      <circle cx="144" cy="82" r="13" />
+      <circle className="cap" cx="75" cy="57" r="8" />
+      <circle className="cap" cx="144" cy="82" r="8" />
+    </g>
+    <path className="key" d="M92 71h8v7h7v8h-7v7h-8v-7h-7v-8h7z" />
+    <circle className="key" cx="120" cy="48" r="7" />
+    <path className="key" d="M100 57h7M133 57h7" />
+    <g className="key">
+      <circle cx="168" cy="45" r="5.5" />
+      <circle cx="168" cy="69" r="5.5" />
+      <circle cx="156" cy="57" r="5.5" />
+      <circle cx="180" cy="57" r="5.5" />
+    </g>
   </svg>
 );
 
-function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; line: string; art: ReactNode; onPick: () => void }) {
+function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; line?: string; art: ReactNode; onPick: () => void }) {
   return (
     <button type="button" className="ph-choice" aria-pressed={on} onClick={onPick}>
       <span className="art">{art}</span>
       <b>{title}</b>
-      <small>{line}</small>
+      {line && <small>{line}</small>}
     </button>
   );
 }
 
 /** a real match, taken by hand: retake them when a field changes */
-const picture = (game: GameId): string => `${import.meta.env.BASE_URL}setup/${game}-game.webp`;
+const picture = (game: GameId, of: 'game' | MatchView): string => `${import.meta.env.BASE_URL}setup/${game}-${of}.webp`;
 
 const TITLES = ['Pick a game', 'How do you want to drive?', 'Your buttons'];
 const SUBS = ['You can switch any time.', 'You can change this any time in Settings.', 'Move any of them later in Settings.'];
@@ -99,7 +116,7 @@ export function PhoneSetup({
       <div className={`ph-setup-body${last ? ' last' : ''}`}>
         {step === 0 &&
           visibleGames().map((g) => (
-            <Choice key={g.id} on={g.id === game} title={seasonFor(g.id).name} line={GAME_LINE[g.id]} art={<img src={picture(g.id)} alt="" />} onPick={() => g.id !== game && onGame(g.id)} />
+            <Choice key={g.id} on={g.id === game} title={seasonFor(g.id).name} line={GAME_LINE[g.id]} art={<img src={picture(g.id, 'game')} alt="" />} onPick={() => g.id !== game && onGame(g.id)} />
           ))}
         {step === 1 && (
           <>
@@ -143,15 +160,20 @@ export function PhoneSetup({
             </div>
             <div>
               <ThumbPicks settings={settings} onChange={onChange} />
-              <Pick<MatchView>
-                label="Camera"
-                value={matchViewOf(camera, has3d)}
-                options={matchViews(has3d)}
-                onPick={(c) => {
-                  setCameraPref(c);
-                  setCamera(c);
-                }}
-              />
+              <div className="ph-cams" role="group" aria-label="Camera">
+                {matchViews(has3d).map(({ v, t }) => (
+                  <Choice
+                    key={v}
+                    on={v === matchViewOf(camera, has3d)}
+                    title={t}
+                    art={<img src={picture(game, v)} alt="" />}
+                    onPick={() => {
+                      setCameraPref(v);
+                      setCamera(v);
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           </>
         )}

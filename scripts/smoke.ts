@@ -59130,6 +59130,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('⚠️ save screen: a sign-in opens the browser only until it is used, and the closed alpha asks to save first',
     readFileSync('src/ui/device.ts', 'utf8').includes('openWithoutSaving(window.location.pathname, window.location.search)') &&
       readFileSync('src/main.tsx', 'utf8').includes('save && (BUILD_CLOSED || !closed) ?'));
+  check('phone setup: every game has a real picture of itself and of each camera it offers',
+    [['biobuzz', 'game auto driver chase'], ['decode', 'game auto chase'], ['chain', 'game auto chase']].every(([g, of]) => of.split(' ').every((v) => readFileSync(`public/setup/${g}-${v}.webp`).length > 1000)));
   check('turning: every page is held sideways (owner, 2026-12-26: "No more vertical")',
     ['home', 'modes', 'matchmaking', 'configure', 'records', 'profile', 'account', 'lobby', 'rooms', 'game', 'replay', 'competitions', 'donate', ''].every((x) => turnFor(x, true) === 'sideways' && turnFor(x, false) === 'sideways'));
   check('⚠️ turning: a phone holds Wrapped upright, its story cards being tall; a tablet has the desktop page, sideways', turnFor('wrapped', true) === 'upright' && turnFor('wrapped', false) === 'sideways');
@@ -59195,6 +59197,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
     phoneApp.includes("const phoneSettings = phonePages && screen === 'configure' && !phoneBuilder;") &&
       text('src/ui/Configure.tsx').includes("sections.filter((s) => s !== 'robot')") &&
       text('src/ui/Configure.tsx').includes("if (phone && !phone.builder && section === 'robot') section = 'controls';"));
+  check('⚠️ phone menus: Back is Home whichever sections were opened; another player’s page goes back to its opener',
+    phoneApp.includes("const phoneBack = (): void => navigate('home');") && phoneApp.includes('route.username === viewerUsername ? profilePhone'));
   check('⚠️ phone About: every footer and legal link is the footer itself, never a second list',
     phoneConf.includes('<FootBody />') && phoneConf.includes('<SocialLinks />') && phoneConf.includes('<YearButton wrapped={wrapped} />'));
   check('phone Controls: the buttons offered are the contract’s, and Custom is shown, never picked',
