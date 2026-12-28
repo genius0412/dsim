@@ -826,11 +826,11 @@ const BASELINE = {
   // 19.70 -> 20.48, MEASURED: the side plates' High-only half (rounded corners, broken edges, pocket walls, screws) came
   // over from `scene`.
   // 2026-12-26: 20.48 -> 16.50, MEASURED: no servo, gears, sector or weights on a head.
-  kit: { gzip: 16.5 * 1000 },
+  kit: { gzip: 15.64 * 1000 },
   // 2026-12-25: NEW, all four MEASURED on the build that split them out of `scene`.
   imported: { gzip: 8.07 * 1000 },
   preview: { gzip: 4.52 * 1000 },
-  shotheads: { gzip: 3.97 * 1000 },
+  shotheads: { gzip: 2.91 * 1000 },
   extras: { gzip: 5.86 * 1000 },
   // 2026-12-26: NEW, MEASURED: the trees, lights, garland and snow round the 3D field (9.61) and the 2D
   // backdrop's dressing (1.72). Neither is fetched outside the season or with the decor off.
