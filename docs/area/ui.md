@@ -1438,7 +1438,8 @@ next step **REBUILDS** the world and stages that one, exactly as `startMatch`/`r
 ## PHONES AND TABLETS: saved, turned, never zoomed (owner, 2026-12-26)
 
 `src/ui/device.ts` decides, `src/ui/PhoneScreens.tsx` draws, `src/ui/phone.css` styles (`ph-` classes).
-The decisions are pure functions checked in smoke.
+The decisions are pure functions checked in smoke. What other mobile games do, and what is still open on a
+phone: `docs/mobile-ui-guidelines.md`.
 
 - **THE SAVE SCREEN blocks the whole site** in a phone or tablet browser until DSIM is opened from the
   home screen. `main.tsx` renders it in place of the app, before physics. ⚠️ A wrong yes locks somebody
