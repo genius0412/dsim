@@ -91,6 +91,7 @@ export function Configure({
   onSection,
   onEditTouchControls,
   onTutorial,
+  onSetup,
   onImport,
   onPlay,
   phone,
@@ -103,6 +104,8 @@ export function Configure({
   onEditTouchControls: () => void;
   /** run the tutorial (roadmap item 6); absent when the active game has no tutorial. */
   onTutorial?: () => void;
+  /** run first-time setup again; absent inside a Discord Activity, which has none */
+  onSetup?: () => void;
   /** open the robot importer: a new import, or `id` to edit a library robot */
   onImport?: (id?: string) => void;
   /** to Play with the robot on (the builder's way back, since the shell has no rail) */
@@ -111,8 +114,6 @@ export function Configure({
   phone?: {
     onBack: () => void;
     onGame: (g: GameId) => void;
-    /** run first-time setup again */
-    onSetup: () => void;
     onNav: (n: ShellNav) => void;
     wrapped?: ComponentProps<typeof HomeMenu>['wrapped'];
     builder?: { onBack: () => void; onDrive: () => void };
@@ -136,6 +137,7 @@ export function Configure({
       onChange={(bindings) => onChange({ ...settings, bindings })}
       onEditTouchControls={onEditTouchControls}
       onTutorial={onTutorial}
+      onSetup={onSetup}
       padOnly={!!phone}
     />
   );
@@ -154,7 +156,7 @@ export function Configure({
         </LoadBoundary>
       )}
       {section === 'network' && <NetworkSection />}
-      {section === 'about' && phone && <PhoneAbout wrapped={phone.wrapped} onTutorial={onTutorial} onSetup={phone.onSetup} />}
+      {section === 'about' && phone && <PhoneAbout wrapped={phone.wrapped} onTutorial={onTutorial} onSetup={onSetup} />}
     </section>
   );
   if (phone?.builder) return body;

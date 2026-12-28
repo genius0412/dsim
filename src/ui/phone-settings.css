@@ -62,6 +62,25 @@ body:has(.ds-queuebar) .ph-build-body {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr));
   overflow: visible;
 }
+/* the builder's card is one preset wide: the picture beside the words, as on a saved robot's */
+.ph-build-body .ds-opts .ds-opt.ds-robot-card.tall:has(> .ds-robot-card-thumb) {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+.ph-build-body .ds-robot-card.tall > .ds-robot-card-thumb {
+  grid-row: 1 / -1;
+  width: 96px;
+  height: 96px;
+  margin: 0;
+}
+.ph-build-body .ds-robot-card.tall > .ds-robot-card-thumb :is(svg, canvas) {
+  width: 88px;
+  height: 88px;
+}
+.ph-build-body .ds-robot-card.tall > .ds-badge.first {
+  position: static;
+  grid-column: -2;
+  justify-self: start;
+}
 /* the lobby keeps room beside Back for Friends; the builder's name sits against it */
 .ph-play-app .ph-build .ph-play-top > .ph-key:first-child {
   margin-right: 0;

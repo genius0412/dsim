@@ -16,7 +16,7 @@ import { BIOBUZZ_TUTORIAL } from '../../src/games/biobuzz/tutorial';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
-import { BB_FLOWERS, BB_GARDEN, BB_HIVE_CELL_DY, BB_HIVE_X, BB_LZ, BB_PRESETS } from '../../src/games/biobuzz/config';
+import { BB_FLOWERS, BB_GARDEN, BB_HIVE_CELL_DY, BB_HIVE_X, BB_LZ } from '../../src/games/biobuzz/config';
 import { bbCarriesNectar, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import { bbFlowerInReach } from '../../src/games/biobuzz/robot';
 import { bbHopperCap } from '../../src/games/biobuzz/robot';
@@ -26,6 +26,7 @@ import { step as decodeStep } from '../../src/sim/world';
 import { robotInLaunchZone } from '../../src/sim/robot';
 import { baseZone, goalCenter } from '../../src/sim/field';
 import { wheelContacts } from '../../src/sim/physics';
+import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import type { Check } from './harness';
 
 /**
@@ -544,7 +545,7 @@ export function tutorialChecks(check: Check): void {
      * a step from its own count.
      */
     const specs: { name: string; spec: RobotSpec }[] = [
-      ...BB_PRESETS.map((s) => ({ name: s.name, spec: s })),
+      ...BB_PRESET_LIST.map((s) => ({ name: s.name, spec: s })),
       { name: 'box-tube dumper', spec: boxTubeSpec() },
     ];
     let bad = 0;

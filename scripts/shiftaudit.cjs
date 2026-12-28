@@ -722,7 +722,7 @@ app.whenReady().then(async () => {
     // stamped by the blocking inline script in index.html, so it must precede the load
     // the winter decor off, so a December run measures what a June run does; DSIM_WINTER=on audits it up
     // (either value also answers the first-visit card)
-    await js(`localStorage.setItem('decodesim.winter', ${JSON.stringify(process.env.DSIM_WINTER === 'on' ? 'on' : 'off')}); localStorage.setItem('decodesim.theme', ${JSON.stringify(theme)}); 'ok'`);
+    await js(`localStorage.setItem('decodesim.winter', ${JSON.stringify(process.env.DSIM_WINTER === 'on' ? 'on' : 'off')}); localStorage.setItem('decodesim.phoneSetup.v1', 'done'); localStorage.setItem('decodesim.theme', ${JSON.stringify(theme)}); 'ok'`);
     log(`\n############################ THEME: ${theme.toUpperCase()}`);
 
     if (ROOM !== '0') await roomPass(theme);

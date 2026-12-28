@@ -37,6 +37,8 @@ export function RobotCard({
   imported = false,
   unsaved = false,
   preset = false,
+  tall = false,
+  first = false,
   thumb,
   onPick,
   onDelete,
@@ -57,6 +59,10 @@ export function RobotCard({
   unsaved?: boolean;
   /** a preset's build under the player's own name, kept in Play's strip but never saved: a "Preset" badge */
   preset?: boolean;
+  /** a preset in the picker: the picture over the words, not beside them */
+  tall?: boolean;
+  /** the preset a new player starts with: a "Good first pick" badge on the picture */
+  first?: boolean;
   /** the game's thumbnail, if it draws one; it may render nothing */
   thumb?: ReactNode;
   onPick(): void;
@@ -66,10 +72,11 @@ export function RobotCard({
    *  that opened the builder: two "edit"s for two jobs (owner, 2026-11-06). */
   onDelete?: () => void;
 }) {
-  const cls = `ds-opt ds-robot-card${on ? ' on' : ''}`;
+  const cls = `ds-opt ds-robot-card${tall ? ' tall' : ''}${on ? ' on' : ''}`;
   const body = (
     <>
       {thumb}
+      {first ? <span className="ds-badge accent first">Good first pick</span> : null}
       {/* the NAME and the TEAM are one line each and scroll when they do not fit (`Marquee`, the
           results roster's). The badge is a SIBLING of the clip: the clip is what gets measured. */}
       <span className="ot">

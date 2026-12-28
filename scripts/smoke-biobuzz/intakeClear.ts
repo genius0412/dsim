@@ -465,21 +465,26 @@ export function intakePoseChecks(check: Check): void {
       for (const s of robot.userData.intakeStages as BbIntakeStage[]) box.expandByObject(s.node.parent!, true);
       const x = Math.max(box.max.x, spec.length / 2) - Math.min(box.min.x, -spec.length / 2);
       const y = Math.max(box.max.y, spec.width / 2) - Math.min(box.min.y, -spec.width / 2);
-      check(`intake/cube: ${p.name} starts inside the 18 in cube`, x <= 18.02 && y <= 18.02 && box.max.z <= 18, `${x.toFixed(2)} x ${y.toFixed(2)} x ${box.max.z.toFixed(2)}`);
+      // (a roller is drawn up to 0.02 past the reach the rule has for it, and Sniper has one bolted on at each end)
+      const mouths = bbMouths(spec).length;
+      check(`intake/cube: ${p.name} starts inside the 18 in cube`, x <= 18 + 0.02 * mouths && y <= 18 + 0.02 * mouths && box.max.z <= 18, `${x.toFixed(2)} x ${y.toFixed(2)} x ${box.max.z.toFixed(2)}`);
       // ⚠️ IT NEVER COMES DOWN ON ANYTHING (owner, 2026-12-26: "How are you handling the fact that the intake may
       // drop onto a wall or another robot?"). Lifted, the solid reaches as far out as lowered and the drawing keeps
-      // to it within 0.4 in, so a robot driven at a wall or another robot with its intake out stops with the room
+      // to it within 0.5 in, so a robot driven at a wall or another robot with its intake out stops with the room
       // for it to come down, full or empty. What is under it otherwise (a foot bar, or anything a FOLDED intake was
       // put against) makes it wait: the FOLD lane
       const reach = bbIntakeReach(spec);
+      // (intakes on the sides: it strafes left at what is in the way, and the other robot's front is square to it)
+      const side = spec.intakeMount === 'side';
       let past = 0;
       for (const s of robot.userData.intakeStages as BbIntakeStage[])
         for (let i = 0; i <= 10; i++) {
           poseStage(s, 0, 0, (s.lay.lift * i) / 10);
           robot.updateMatrixWorld(true);
-          past = Math.max(past, new THREE.Box3().setFromObject(s.node, true).max.x - spec.length / 2 - reach);
+          const b = new THREE.Box3().setFromObject(s.node, true).max;
+          past = Math.max(past, (side ? b.y - spec.width / 2 : b.x - spec.length / 2) - reach);
         }
-      check(`intake/drop: ${p.name} lifted stands no more than 0.5 in past its solid`, past <= 0.5 + 1e-3, past.toFixed(2));
+      check(`intake/drop: ${p.name} lifted stands no more than 0.52 in past its solid`, past <= 0.52, past.toFixed(2));
       const gaps: number[] = [];
       for (const other of [false, true])
         for (const n of [bbHopperCap(spec), 0]) {
@@ -487,16 +492,18 @@ export function intakePoseChecks(check: Check): void {
           w.balls.length = 0;
           const [r, o] = w.robots;
           r.hopper = Array.from({ length: n }, () => 'yellow' as const);
-          Object.assign(r, { pos: { x: BB_HALF_X - 30, y: 40 }, heading: 0 });
-          if (o) Object.assign(o, { pos: { x: BB_HALF_X - spec.width / 2 - 0.3, y: 40 }, heading: Math.PI / 2 });
-          const gap = (): number => (o ? o.pos.x - spec.width / 2 : BB_HALF_X) - r.pos.x - spec.length / 2;
-          run3d(w, new Map([[0, cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 })]]), 1.5);
+          const [half, flat] = side ? [spec.width / 2, spec.length / 2] : [spec.length / 2, spec.width / 2];
+          Object.assign(r, { pos: { x: BB_HALF_X - 30, y: 40 }, heading: side ? -Math.PI / 2 : 0 });
+          if (o) Object.assign(o, { pos: { x: BB_HALF_X - flat - 0.3, y: 40 }, heading: side ? 0 : Math.PI / 2 });
+          const gap = (): number => (o ? o.pos.x - flat : BB_HALF_X) - r.pos.x - half;
+          run3d(w, new Map([[0, side ? cmd({ driveX: -1 }) : cmd({ driveY: 1, leftDrive: 1, rightDrive: 1 })]]), 1.5);
           gaps.push(gap());
           r.hopper = [];
           run3d(w, new Map(), 0.5);
           gaps.push(gap());
         }
-      check(`intake/drop: ${p.name} against a wall or a robot has the room for its intake to come down, full or empty`, gaps.every((q) => q > reach - 0.12 && q < reach + 0.5), gaps.map((q) => q.toFixed(2)).join(' '));
+      // (two robots pushed together press a little way in. A bolted intake never comes down, so it may be 0.2)
+      check(`intake/drop: ${p.name} against a wall or a robot has the room for its intake to come down, full or empty`, gaps.every((q) => q > reach - (bbIntakeFolds(spec) ? 0.12 : 0.2) && q < reach + 0.5), gaps.map((q) => q.toFixed(2)).join(' '));
       disposeRobotGroup(robot);
     }
     // ...and every plain sweeper of the builder's range, by the layout's own number (every other build: lane LEGAL)

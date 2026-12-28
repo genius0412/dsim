@@ -44,7 +44,7 @@ app.whenReady().then(async () => {
   const setSize = (w, h) => { win.setContentSize(w, h); return sleep(600); };
   const prefs = async (theme) => {
     await win.loadURL(BASE + '/');
-    await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.theme', ${JSON.stringify(theme)}); localStorage.setItem('decodesim.graphics', JSON.stringify({ preset: 'low', tier: 'low' })); true`);
+    await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.phoneSetup.v1', 'done'); localStorage.setItem('decodesim.theme', ${JSON.stringify(theme)}); localStorage.setItem('decodesim.graphics', JSON.stringify({ preset: 'low', tier: 'low' })); true`);
   };
 
   await prefs('dark');

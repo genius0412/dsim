@@ -99,6 +99,8 @@ interface Props {
   /** run the tutorial (roadmap item 6) — absent when the active game has no tutorial, and the
    *  panel is then not rendered at all rather than shown disabled. */
   onTutorial?: () => void;
+  /** run first-time setup again (`FirstSetup.tsx`) */
+  onSetup?: () => void;
   /** the season the player has picked. All games lists its own mechanisms, and the tutorial row
    *  runs its tutorial and names it (design review 12-20). */
   activeGame: GameId;
@@ -216,7 +218,7 @@ function PadSlider({
   );
 }
 
-export function ControlsSection({ bindings, onChange, onEditTouchControls, onTutorial, activeGame, padOnly }: Props) {
+export function ControlsSection({ bindings, onChange, onEditTouchControls, onTutorial, onSetup, activeGame, padOnly }: Props) {
   const [scope, setScope] = useState<Scope>('all');
   const coarse = useCoarsePointer();
   const padOn = usePad();
@@ -1049,6 +1051,14 @@ export function ControlsSection({ bindings, onChange, onEditTouchControls, onTut
             onPick={setCameraPref}
             options={matchViews(has3d)}
           />
+        )}
+        {onSetup && (
+          <div className="ds-ctl-row">
+            <h2 className="ds-panel-title">First-time setup</h2>
+            <button className="ds-btn small" onClick={onSetup}>
+              Start
+            </button>
+          </div>
         )}
         {onTutorial && (
           <div className="ds-ctl-row">

@@ -13,8 +13,8 @@ import { SIM_DT, SIM_VERSION } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import { BB_FIXED_FLY_DEFAULT } from '../../src/games/biobuzz/config';
-import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import { judgeGolden, runGolden, scriptedCommand, type GoldenScene } from '../simGolden';
+import { OLD_PRESET_LIST } from './fixtures/oldPresets';
 import { intakeStaysDown, setup, type Check } from './harness';
 
 const GOLDEN: Record<number, Record<string, string[]>> = {
@@ -96,7 +96,7 @@ const armed = (w: World): World => {
 /** the robots these scenes were pinned with. The StarterBot card ran the kit's setpoint wheel until
  *  2026-12-25 and a standard robot no longer has one, so the scene names it. */
 const preset = (i: number, heights = true) => {
-  const { heightIn, ...rest } = BB_PRESET_LIST[i % BB_PRESET_LIST.length];
+  const { heightIn, ...rest } = OLD_PRESET_LIST[i % OLD_PRESET_LIST.length];
   // the cards named no height until `SIM_PATCH` 17, so a stamped scene has none
   const p = heights ? { ...rest, heightIn } : rest;
   return p.name === 'StarterBot' ? { ...p, flywheel: { ...BB_FIXED_FLY_DEFAULT, rpm: [...BB_FIXED_FLY_DEFAULT.rpm] } } : p;

@@ -17,7 +17,8 @@ import { drawBiobuzzFlowerReadout } from './drawFlowerReadout';
 import { drawBiobuzzRobot } from './drawRobot';
 import { bbSpecSheet, bbStatTiles } from './labels';
 import { restBiobuzzMenuWorld } from './menuRest';
-import { BB_PRESET_LIST, BB_REAL_PRESETS, bbSpecMatches } from './presets';
+import { BB_PRESET_FILTERS } from './presetFilters';
+import { BB_PRESET_LIST, BB_STARTER_BOTS, bbSpecMatches } from './presets';
 import { BIOBUZZ_SIM } from './sim';
 import { BiobuzzStartEditor } from './StartEditor';
 import { BIOBUZZ_TUTORIAL } from './tutorial';
@@ -116,7 +117,9 @@ export const BIOBUZZ_MODULE: GameModule = {
   presets: {
     list: BB_PRESET_LIST,
     matches: bbSpecMatches,
-    realCount: BB_REAL_PRESETS,
+    real: (p) => BB_STARTER_BOTS.some((s) => s.name === p.name),
+    filters: BB_PRESET_FILTERS,
+    first: 'Honeybee',
   },
   /**
    * THE SCENE GALLERY, alpha-only — `devRoutesEnabled()` gates it inside `devRouteFor`, so a

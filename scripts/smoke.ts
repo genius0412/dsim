@@ -48,7 +48,7 @@ import { createTokenCache, readAccountSettings, sendWithTokenRetry } from '../sr
 import { startPollLoop } from '../src/ui/pollLoop';
 import { HOLD_MAX_MS } from '../src/ui/screenFade';
 import { matchViewOf, matchViews } from '../src/ui/matchView';
-import { setSetupPending, setupPending } from '../src/ui/phoneSetupStore';
+import { setSetupPending, setupPending } from '../src/ui/setupStore';
 import { isCrawler, mustSave, openWithoutSaving, savedApp, touchOs, turnFor, wrongBrowser } from '../src/ui/device';
 import { updatePenalties } from '../src/sim/penalties';
 import { aimSolution, robotInLaunchZone, updateRobot, wheelLocals } from '../src/sim/robot';
@@ -20494,8 +20494,8 @@ const recordDrive: CommandSource = (tick) => {
     const menuSrc = readFileSync('src/ui/Menu.tsx', 'utf8').replace(/\r\n/g, '\n');
     const strip = menuSrc.slice(menuSrc.indexOf('export function RobotStrip('));
     const row = strip.slice(strip.indexOf('<div ref={stripRef}'), strip.indexOf('</div>\n  );\n}'));
-    check('play: New robot is a button in the robot panel’s head, and the strip holds no presets (they are the builder’s Start from)',
-      /onClick=\{\(\) => startNewRobot\(settings, onChange, onEditRobot\)\}>\s*New robot\s*</.test(ms) && !row.includes('ds-opt-add') && !row.includes('presets.map('));
+    check('play: New robot is a button in the robot panel’s head that opens the presets, and the strip holds none of them',
+      /onClick=\{onNewRobot\}>\s*New robot\s*</.test(ms) && appSrc.includes('onNewRobot: () => setNewRobot(true),') && appSrc.includes('<NewRobotDialog ') && !row.includes('ds-opt-add') && !row.includes('presets.map('));
     check('play: the build on keeps its card when another is picked (a kept edit, a kept preset build: the row never shifts)',
       /const keptEdits = new Map<string, RobotSpec>\(\);/.test(menuSrc) && /const keptPresets = new Map<string, RobotSpec>\(\);/.test(menuSrc) &&
         row.includes('unsaved\n') && !row.includes('{current &&'));
@@ -20654,9 +20654,9 @@ const recordDrive: CommandSource = (tick) => {
       const menuSrc3 = readFileSync('src/ui/Menu.tsx', 'utf8').replace(/\r\n/g, '\n');
       const del = menuSrc3.slice(menuSrc3.indexOf('const deleteSavedRobot = '), menuSrc3.indexOf('return (', menuSrc3.indexOf('const deleteSavedRobot = ')));
       check('delete saved: the builder deletes through removeSavedRobot, forgets the kept copies and moves the active robot',
-        del.includes('removeSavedRobot(savedRobots, i, !spec.imported && !!gone && sameRobot(spec, gone), presetBuildFor(settings, defaultSpecFor(settings.game)))') &&
+        del.includes('removeSavedRobot(savedRobots, i, !spec.imported && !!gone && sameRobot(spec, gone), presetRobot(settings, presetsOf(settings.game).first, defaultSpecFor(settings.game)))') &&
           del.includes('for (const kept of [keptEdits, keptPresets])') && del.includes('spec: out.select') &&
-          /startNewRobot[\s\S]*?presetBuildFor\(settings\)/.test(menuSrc3));
+          /export function pickPreset[\s\S]{0,300}?keepBuild\(game, spec\);/.test(menuSrc3));
     }
     // THE INTAKE'S NAME (owner, 2026-11-04): BIOBUZZ's "Sweeper" reads "Ground intake". Display only: the id
     // (`sweeper`) is what saved robots, the database and replays hold, and Chain Reaction keeps its own word
@@ -31390,7 +31390,7 @@ const dumperSetup = (): RobotSetup => {
   const app = readFileSync('src/ui/App.tsx', 'utf8').replace(/\r\n/g, '\n');
   check(
     'first visit: an origin with nothing stored is seeded to BIOBUZZ, on the web and in the activity alike (owner, 2026-10-18)',
-    /const s = !hasStoredSettings\(\) \? newPlayerSettings\(\) : stored;/.test(app) && newPlayerSettings().game === 'biobuzz',
+    /const s = !hasStoredSettings\(\) \? freshSettings\(\) : stored;/.test(app) && newPlayerSettings().game === 'biobuzz',
   );
   check(
     '⚠️ discord activity: the seed defers to a STORED pick, so a chosen season is never overridden',
@@ -34023,14 +34023,14 @@ const dumperSetup = (): RobotSetup => {
   check('importer gate/client: every screen is handed `shown` (the editor alone gets the stored copy, and it renders only where they are the same)',
     (app.match(/settings=\{settings\}/g) ?? []).length === 1 && /<ImportEditor\s+key=\{`[^`]*`\}\s+settings=\{settings\}/.test(app) &&
       /<Account settings=\{shown\} onChange=\{update\} onReset=\{commit\}/.test(app) && /const playProps: PlayProps = \{\s+settings: shown,/.test(app));
-  check('importer gate/client: `switchGame` runs on the stored copy only (the projection never reaches an archived loadout)',
-    !/switchGame\(shown/.test(app) && /update\(switchGame\(settings, g\)\)/.test(app) && /const ns = switchGame\(cur, s\.game\)/.test(app) &&
-      /const s = settingsRef\.current;\n    if \(s\.game === g\) return;\n    const next = switchGame\(s, g\);/.test(app));
+  check('importer gate/client: `enterGame` (`switchGame` and a first preset) runs on the stored copy only (the projection never reaches an archived loadout)',
+    !/switchGame\(shown/.test(app) && !/enterGame\(shown/.test(app) && /update\(enterGame\(settings, g\)\)/.test(app) && /const ns = enterGame\(cur, s\.game\)/.test(app) &&
+      /const s = settingsRef\.current;\n    if \(s\.game === g\) return;\n    const next = enterGame\(s, g\);/.test(app));
   check('importer gate/client: a settings reset is stored as given, not kept back by the gate',
-    /onReset\(newPlayerSettings\(\)\)/.test(rdG('src/ui/Account.tsx')));
+    /onReset\(freshSettings\(\)\)/.test(rdG('src/ui/Account.tsx')));
   const menu = rdG('src/ui/Menu.tsx');
   check('importer gate/client: the robot page reads no library and draws no Imported robots row where the importer is closed',
-    /const importerOn = importerEnabled\(\);\n  const library = useLibrary\(settings\.game, importerOn\);/.test(menu) && /\{importerOn && !standardOnly && \(\s*<ImportedRow/.test(menu));
+    /const importerOn = importerEnabled\(\);\n  const library = useLibrary\(settings\.game, importerOn\);/.test(menu) && /const importRow = importerOn && !standardOnly && \(\s*<ImportedRow/.test(menu));
   const lobby = rdG('src/ui/Lobby.tsx');
   check('importer gate/client: the custom room reads no library and offers no imported cards where the importer is closed',
     /useLibrary\(settings\.game, importerOn\)/.test(lobby) && /\{importerOn && importOk === true && !isRecord/.test(lobby));
@@ -34498,7 +34498,7 @@ const dumperSetup = (): RobotSetup => {
   const ms = rd('src/ui/MatchStrategy.tsx');
   const menu = rd('src/ui/Menu.tsx');
   check('robot refused: ...and the builder it opens has no Robot type row, no import row and no sandbox robot to load',
-    /<Menu settings=\{settings\} onChange=\{onBuilderChange\} standardOnly \/>/.test(ms) && /\{!standardOnly && <RobotKindRow /.test(menu) && /\{importerOn && !standardOnly && \(/.test(menu) && /savedRobots\.map\(\(r, i\) => canLoad\(r\) && \(/.test(menu));
+    /<Menu settings=\{settings\} onChange=\{onBuilderChange\} standardOnly \/>/.test(ms) && /\{!standardOnly && <RobotKindRow /.test(menu) && /const importRow = importerOn && !standardOnly && \(/.test(menu) && /savedRobots\.map\(\(r, i\) => canLoad\(r\) && \(/.test(menu));
   check('robot refused: ...and a robot leaves the window from one place, after the check that it is a standard one',
     (ms.match(/lobby\.update\(\{ spec/g) ?? []).length === 1 && /const pickSpec = \(spec: RobotSpec\): void => \{\s*if \(isUnrankedSpec\(spec\)\) return;/.test(ms) && /const onBuilderChange = [\s\S]{0,260}?if \(isUnrankedSpec\(next\.spec\)\) return /.test(ms));
 }
@@ -34515,7 +34515,8 @@ const dumperSetup = (): RobotSetup => {
   check('presets: every robot the builder and the Play strip load is coerced as an edited one is',
     /const applySpec = \(next: RobotSpec\) => putSpec\(coercePlayerSpec\(next, undefined, settings\.game\)\);/.test(src) &&
       /const applySpec = \(raw: RobotSpec\) => \{\s*const next = coercePlayerSpec\(raw, undefined, settings\.game\);/.test(src));
-  check('presets: ...and New robot too', /return p \? coercePlayerSpec\(\{ \.\.\.p, name: who\.name/.test(src));
+  check('presets: ...and every preset pick (New robot, the builder, first-time setup)',
+    /return coercePlayerSpec\(\{ \.\.\.preset, teamName/.test(readFileSync('src/ui/robotPresets.ts', 'utf8')) && src.includes('onChange(withRobot(settings, presetRobot(settings, preset)));'));
 
   const a = coerceSpec({ ...DEFAULT_SPEC, name: 'A', massLb: 9, sandbox: { shot: 'topspin' } });
   const edit = (s: RobotSpec, patch: Partial<RobotSpec>): RobotSpec => {
@@ -46750,7 +46751,7 @@ function fxImportFixed(): RobotSpec {
   const appSrc = readFileSync('src/ui/App.tsx', 'utf8');
   check(
     '⚠️ first Play: a card on Play draws at the menus’ tier (menuTier), never borrowing the player’s turntable',
-    /<SavedThumb spec=\{s\} alliance=\{settings\.alliance\} onStage \/>/.test(stripSrc) &&
+    /<RobotThumb spec=\{s\} game=\{settings\.game\} alliance=\{settings\.alliance\} onStage \/>/.test(stripSrc) &&
       /const tier = onStage \? menuTier\(\) : null/.test(prevSrc) &&
       /const shared = fixed === null \? liveTurntable : null/.test(prevSrc) &&
       /quality: fixed/.test(prevSrc),
@@ -59283,8 +59284,8 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       !/teamFields|importRow/.test(phoneMenu.slice(phoneMenu.indexOf('const presetsTab'), phoneMenu.indexOf('const teamTab'))) &&
       /\.ph-build-tabs \{[^}]*flex-direction: column;/.test(text('src/ui/phone-settings.css')));
   check('⚠️ phone builder: every row of the desktop page is on it, and is the same row, not a copy',
-    ['savedRow', 'importRow', 'presetRow', 'importedPanel', 'teamFields', 'drivetrainRows', 'driveRows', 'parkRows', 'stats'].every((n) => {
-      const desktop = menuText.slice(menuText.indexOf('the page heading is owned by the Configure host'), menuText.indexOf('const keptEdits'));
+    ['savedRow', 'importRow', 'picker', 'importedPanel', 'teamFields', 'drivetrainRows', 'driveRows', 'parkRows', 'stats'].every((n) => {
+      const desktop = menuText.slice(menuText.indexOf('const ownPanel = ('), menuText.indexOf('const picker = <')) + menuText.slice(menuText.indexOf('the page heading is owned by the Configure host'), menuText.indexOf('const keptEdits'));
       return phoneMenu.includes(`{${n}}`) && (desktop.includes(`{${n}}`) || new RegExp(`\\n +${n}\\n`).test(desktop));
     }) && ["mechRows('frame')", "mechRows('intake')", "mechRows('shooter')", '<RobotKindRow', '<SandboxTuneRows', '<CosmeticsRows'].every((t) => phoneMenu.includes(t)));
   check('⚠️ phone builder: it has no bar, so it carries its own Back, and its card counts for the blank-page watch',
@@ -59361,11 +59362,65 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
       /\.ph-vid > \.ph-vtop \{\s+z-index: 2;/.test(text('src/ui/phone-replay.css')) &&
       rep.includes('const stay = !playing || menuOpen || recording;') && rep.includes("dragging.current || root.querySelector(':focus-visible')"));
   // SETUP, SIGN-IN AND ROOMS ON A SIDEWAYS PHONE (owner, approved 2026-12-26)
-  const setupText = text('src/ui/PhoneSetup.tsx');
+  const setupText = text('src/ui/FirstSetup.tsx');
   const authText = text('src/ui/AuthPanel.tsx');
   check('⚠️ phone setup: a new phone starts on Easy, so Skip leaves it there, and the pictures are the match’s own buttons',
-    /setup && !hasStoredSettings\(\)[\s\S]{0,160}withTouchPreset\(s\.mobileLayout, 'simple'\)/.test(phoneApp) &&
+    /setup && isPhone\(\) && !hasStoredSettings\(\)[\s\S]{0,160}withTouchPreset\(s\.mobileLayout, 'simple'\)/.test(phoneApp) &&
       setupText.includes("'How do you want to drive?'") && setupText.includes('<PadPicture'));
+  // PRESETS AND FIRST-TIME SETUP ON EVERY DEVICE (owner, 2026-12-28: "Robot configuring is really hard. Give
+  // people a better way to select presets and onboard onto the game")
+  {
+    const { presetsOf, usefulFilters, presetRobot, withRobot, enterGame, freshSettings } = await import('../src/ui/robotPresets');
+    const { isUnrankedSpec } = await import('../src/net/unranked');
+    const { coercePlayerSpec } = await import('../src/settings');
+    const fresh = freshSettings();
+    const on = (s: { game: GameId; spec: RobotSpec }) => presetsOf(s.game).list.find((p) => presetsOf(s.game).matches(s.spec, p));
+    check('presets: a new player starts on a preset by its own name, in every game they open',
+      (['biobuzz', 'decode', 'chain'] as const).every((g) => {
+        const s = enterGame(fresh, g);
+        return s.game === g && on(s) === presetsOf(g).first && s.spec.name === presetsOf(g).first.name && !isUnrankedSpec(s.spec);
+      }));
+    check('presets: a game already played keeps its own robot when it is opened again', (() => {
+      const mine = { ...enterGame(fresh, 'chain') };
+      mine.spec = { ...mine.spec, name: 'Mine', driveRpm: mine.spec.driveRpm - 25 };
+      return enterGame(enterGame(mine, 'biobuzz'), 'chain').spec.name === 'Mine';
+    })());
+    check('presets: a pick takes the card’s build and name, and keeps the player’s team and which way is forward',
+      (['biobuzz', 'decode', 'chain'] as const).every((g) =>
+        [true, false].every((fieldCentric) => {
+          const at = enterGame(fresh, g);
+          const me = { ...at, assists: { ...at.assists, fieldCentric }, spec: { ...at.spec, teamName: 'Horizon', teamNumber: 36596 } };
+          return presetsOf(g).list.every((p) => {
+            const s = withRobot(me, presetRobot(me, p));
+            return on(s) === p && s.spec.name === p.name && s.spec.teamNumber === 36596 && s.spec.teamName === 'Horizon' && s.assists.fieldCentric === fieldCentric;
+          });
+        })));
+    // (owner, 2026-12-28: "All presets should be ranked-legal"). BIOBUZZ's are asked for their size and parts too: LEGAL lane
+    check('⚠️ presets: every one of every game is a standard robot, loads as exactly itself, and has a name of its own',
+      (['biobuzz', 'decode', 'chain'] as const).every((g) => {
+        const { list, matches } = presetsOf(g);
+        // (not the team number: a pick takes the player's)
+        const key = (x: object) => JSON.stringify(Object.entries(x).filter(([k, v]) => v !== undefined && k !== 'teamNumber').sort(([a], [b]) => (a < b ? -1 : 1)));
+        return new Set(list.map((p) => p.name.toLowerCase())).size === list.length && list.every((p) => {
+          const c = coercePlayerSpec(p, undefined, g);
+          // a card may leave out what the coercer fills in, never carry a value it would change
+          return !isUnrankedSpec(p) && !isUnrankedSpec(c) && matches(c, p) && key({ ...c, ...p }) === key(c) && list.filter((q) => matches(c, q)).length === 1;
+        });
+      }));
+    check('presets: every filter shows some cards and hides some, and every game has at least two of them',
+      (['biobuzz', 'decode', 'chain'] as const).every((g) => {
+        const set = presetsOf(g);
+        const f = usefulFilters(set);
+        return f.length > 1 && f.every((x) => { const n = set.list.filter(x.has).length; return n > 0 && n < set.list.length; });
+      }));
+    check('setup: a phone’s stands in for Home and any other device’s for Play, never inside Discord',
+      phoneApp.includes("if (setup && screen === (phonePages ? 'home' : 'modes'))") && phoneApp.includes('!inDiscordActivity() && setupPending(!hasStoredSettings())') &&
+        phoneApp.includes('onSetup={inActivity ? undefined : runSetup}'));
+    check('setup: the robot is asked in every version, and a keyboard’s last page is the keys as bound, not a phone’s buttons',
+      /phone \? \['game', 'robot', 'drive', 'forward', 'buttons'\] : \['game', 'robot', 'forward', touch \? 'buttons' : 'keys'\]/.test(setupText) && setupText.includes('bindings.keys[a].slice(0, 1).map(keyLabel)'));
+    check('builder: Pick a robot and Build are two halves, and Play’s Edit opens the build',
+      text('src/ui/Menu.tsx').includes("{view === 'pick' && (") && text('src/ui/Menu.tsx').includes("{view === 'build' && (") && /onEditRobot: \(\) => \{\s+setNewRobot\(false\);\s+showRobotBuild\(\);/.test(phoneApp));
+  }
   check('phone setup: field-centric or robot-centric is asked, and picking Easy again never changes the answer',
     /fieldCentric: true \}\)\)/.test(setupText) && /fieldCentric: false \}\)\)/.test(setupText) && setupText.includes('...withAssists(s, { autoIntake: true }),'));
   check('⚠️ phone sign-in: one field on screen, all of them kept in the form for password managers',

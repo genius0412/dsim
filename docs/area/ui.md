@@ -618,9 +618,24 @@ rulings below are theirs, not defaults.
   to scroll an extreme amount in thr play menu to get to 'new robot'"). It was the strip's LAST card,
   after saved robots, imports and every preset: 1,464 px of sideways scroll at 1366x657 on first
   launch, 7,108 px for Chain Reaction with ten imports (measured by a user-perspective audit). As the
-  first card it pushed the robot being driven off a phone's panel, so it is in the panel head
-  (`startNewRobot`: the first preset's build under the player's name, then the builder). The presets
-  are the builder's Start from. **Edit** says what a second click on the card that is on does.
+  first card it pushed the robot being driven off a phone's panel, so it is in the panel head.
+  It opens the New robot popup (below). **Edit** says what a second click on the card that is on does.
+- ⚠️ **PICKING A PRESET IS ONE COMPONENT, `RobotPicker`** (owner, 2026-12-28: "Robot configuring is really
+  hard. Give people a better way to select presets"). Filters over a grid of tall picture cards, in the New
+  robot popup (`NewRobotDialog.tsx`), the builder's Pick a robot half, the phone builder's Presets tab and
+  first-time setup. The data is `robotPresets.ts` (DOM-free): `presetsOf(game)` for the list, its match,
+  its filters and `first`, the card marked "Good first pick" that a new player starts on.
+  - A pick takes the card's build AND name (a robot called "My Bot" that is a Skimmer says nothing on Play),
+    and keeps the player's team name, number and driving settings: setup asks which way is forward, so no card
+    may change it afterwards. It never opens the builder; "Build your own" in the popup does.
+  - A filter that every card or no card passes is not drawn (`usefulFilters`). A game with its own presets
+    fills `ui.presets.filters` and `first`.
+  - Every preset must be ranked-legal in every game: smoke builds each one and holds it to `isUnrankedSpec`
+    and the size rules.
+  - **The builder is two halves, Pick a robot and Build** (`.ds-robot-views`). It opens on the picker for an
+    unedited preset or an import, else on Build; Play's Edit always opens Build (`showRobotBuild`).
+  - A game opened for the first time starts on its own `first` preset (`enterGame`), not on the previous
+    game's robot. `freshSettings` is a new player's.
 - ⚠️ **A PICK NEVER MOVES THE ROW OR LOSES A BUILD** (same audit): the build on was a card only while
   it was on, so picking a saved robot removed it, the row slid 332 px left under the cursor, and an
   unsaved build was gone. Two per-game slots for the page load (`keptEdits`, `keptPresets` in
@@ -634,7 +649,7 @@ rulings below are theirs, not defaults.
   (`settings.savedRobots`, this device's library) plus those slots, and the 3/3 cap counts only the saved
   list. **DELETING A SAVED ROBOT REMOVES IT FROM PLAY** (`removeSavedRobot`, `src/ui/savedRobots.ts`): when
   it was the robot being driven, the next saved robot (the one that took its place, else the last) is
-  driven instead, else the default preset's build under a fresh player's name; and no copy of it stays in
+  driven instead, else the game's `first` preset; and no copy of it stays in
   the kept slots. It used to drive on with the deleted build, which Play then listed as an "Unsaved" card.
   ⚠️ **ONE EDIT, AND A CARD ONLY PICKS** (owner, 2026-11-06: "kinda weird to have the pencil on each
   robot be robot name edit but also have a separate edit button to go into the actual edit menu"). A
@@ -775,7 +790,8 @@ rulings below are theirs, not defaults.
   the host, opaque, as the same component instance, so no socket drops. The shell's `FriendsProvider`
   reports `lobby` (`match` for Solo record) under one, which is why the separate presence heartbeat
   and ranked's own `AccountSync` mount are gone. Every `OverlayDialog` takes `.ds-popup` too, so New
-  room and the start guards are the same width. Browse rooms' Host a room closes the popup before
+  room and the start guards are the same width. ONE EXCEPTION: `wide` (960px), for the New robot popup alone, because its
+  cards carry pictures and 520px shows two of a dozen. Browse rooms' Host a room closes the popup before
   New room opens, so two scrims never stack.
   ⚠️ **NO SHELL BACKDROP OVER A POPUP.** The early returns used to keep the gates, the claim and notice
   dialogs and the announcements off a room by replacing `AppShell`; inside it, they would land on a
@@ -993,7 +1009,8 @@ where the settings are stored, which nobody picks a section by, and went as clut
   its right: the game's `GameModule.savedThumb` when it has one (BIOBUZZ: the 3D render, else its
   2D schematic), otherwise the same 2D schematic the hero draws. The name and team are one line
   each through `Marquee` (the results roster's — two passes, hover pauses, off under reduced
-  motion; not infinite, WCAG 2.2.2). Presets and the lobby pass no picture and are unchanged.
+  motion; not infinite, WCAG 2.2.2). The picker passes `tall`: the picture on
+  top on its own dark ground, name, team and parts under it. The lobby passes no picture.
   `.ds-opts.robots` is auto-FILL at `minmax(260px, 1fr)`, so a lone saved robot is one card wide;
   at 220 two cards shared 1100px with a 90px text column.
 - ⚠️ **ENTERING CONFIGURE ▸ ROBOT IS MEASURED, 2026-09-23** (cold, offscreen Electron, long tasks
@@ -1545,9 +1562,14 @@ phone: `docs/mobile-ui-guidelines.md`.
   `TILES` and `useSendChallenge` (`ChallengePicker`) are the formats for both. The toasts are off while it is
   open. `App.onJoinInvite` asks before it leaves a phone's room, so the list and a toast both do.
 - **THE LOBBY'S POPUPS** take `.ph-pop` on a phone.
-- **FIRST-TIME SETUP** (`PhoneSetup.tsx`) is four steps over the lobby on a phone that had nothing stored:
-  the game, how to drive (Easy, All controls, Controller), field-centric or robot-centric, your buttons. Skip leaves Easy.
-  `phoneSetupStore.ts` writes `pending` on that first load, because settings are saved on the first render
+- **FIRST-TIME SETUP** (`FirstSetup.tsx`) opens on EVERY device that had nothing stored (owner, 2026-12-28; it was
+  a phone's only). On a phone it stands in for Home and asks five things: the game, the robot, how to drive (Easy, All
+  controls, Controller), which way is forward, your buttons. Anywhere else it stands in for Play and asks four: the
+  game, the robot, which way is forward, then the controls as they are bound now with the camera (`ControlsTable`), or
+  the touch buttons on a tablet. Skip keeps the defaults (Easy on a phone). Never inside Discord. Configure ▸ Controls
+  and a phone's Settings open it again (`runSetup`). ⚠️ A script that opens a clean profile must set
+  `decodesim.phoneSetup.v1` to `done`, or it lands here and not on Play.
+  `setupStore.ts` writes `pending` on that first load, because settings are saved on the first render
   and a reload would otherwise look like a returning player. A pick applies at once.
   The pictures are `public/setup/<game>-game.webp` and one for each camera (`-auto`, `-driver`, `-chase`), from
   real matches: retake them when a field changes.

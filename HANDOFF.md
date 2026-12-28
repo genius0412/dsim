@@ -1,3 +1,15 @@
+# HANDOFF: 2026-12-28e (12 tuned BIOBUZZ presets, one preset picker, first-time setup on every device)
+
+**State: site change; no `SIM_PATCH`, no migration.** Owner: "Robot configuring is really hard. Give people a better way to select presets and onboard onto the game. Make sure the presets are extensive and actually competitive. All presets should be ranked-legal". Rules in `docs/area/ui.md` (search "PICKING A PRESET IS ONE COMPONENT" and "FIRST-TIME SETUP") and `docs/area/biobuzz.md` ("THE PRESETS", with every score).
+
+- **Presets**: 11 tuned robots and the StarterBot, now last. All but the StarterBot average 230 to 330 a match with Hard bots. Every card of all three games is checked ranked-legal; BIOBUZZ's are also counted against eight motors and eight servos (R503), which the builder still does not enforce.
+- **`RobotPicker`** is the only way presets are shown: New robot (a popup now), the builder's Pick a robot half, the phone builder, first-time setup. A pick keeps the player's team and driving settings; a DECODE card used to put robot-centric back.
+- **The card line names the intake** in BIOBUZZ, or three single turrets read the same.
+- **First-time setup** (`FirstSetup.tsx`, was `PhoneSetup.tsx`) opens for any device with nothing stored. ⚠️ A script with a clean profile must set `decodesim.phoneSetup.v1` to `done`.
+- **Test scenes** pinned with the old cards read `scripts/smoke-biobuzz/fixtures/oldPresets.ts`.
+- **Loosened, for how rollers are drawn or bolted**: lifted intake reach 0.52 in (was 0.50), start cube 0.02 in per intake in the drawn check only, a bolted intake 0.2 in into another robot (was 0.12).
+- Not re-tuned: DECODE's and Chain Reaction's cards, which are real teams' robots and three archetypes.
+
 # HANDOFF: 2026-12-28d (every BIOBUZZ robot is a legal size; `SIM_PATCH` 26)
 
 **State: `SIM_PATCH` 26 is a SERVER change (server first, then the site). No migration.** Owner: "There are still robots that are illegal". They were right: no check asked R102 of a robot's length and width, so over half of the builder's range started past 18 in (worst 27.3), the Forager card and two bots included.

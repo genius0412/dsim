@@ -14,6 +14,7 @@ export function OverlayDialog({
   title,
   onClose,
   page = false,
+  wide = false,
   sheet = false,
   phone = false,
   children,
@@ -22,6 +23,8 @@ export function OverlayDialog({
   onClose?: () => void;
   /** a dialog that holds a page's cards (Setup): left-aligned, like the popups over Play */
   page?: boolean;
+  /** ...of robot cards, three or four to a row (New robot): the one shell dialog wider than 520px */
+  wide?: boolean;
   /** a form over a fixed, full-screen surface (the results screen): above it, and on a phone a
    *  full-width sheet at the foot of the window */
   sheet?: boolean;
@@ -36,7 +39,7 @@ export function OverlayDialog({
     <div className={sheet ? 'overlay over-stage' : 'overlay'}>
       <div
         ref={ref}
-        className={`overlay-panel ds-popup${page ? ' page' : ''}${phone ? ' ph-pop' : ''}`}
+        className={`overlay-panel ds-popup${page ? ' page' : ''}${wide ? ' wide' : ''}${phone ? ' ph-pop' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

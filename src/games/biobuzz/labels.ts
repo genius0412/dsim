@@ -253,10 +253,10 @@ function bbLauncherWhere(spec: RobotSpec, launcher: BbLauncherSpec): string {
  * arm and advertised a **CATALYST**, which is Chain Reaction's mechanism and a word that must
  * never appear in this game.
  *
- * ── TWO TILES, ALWAYS BOTH ──────────────────────────────────────────────────
- * The launcher is mandatory and the Box Tube is optional, so a build is one of two shapes, and
+ * ── LAUNCHER, INTAKE, BOX TUBE, ALWAYS ALL ──────────────────────────────────
+ * The launcher and intake are mandatory and the Box Tube is optional, so a build is one of two shapes, and
  * an ABSENT tube is a fact about the robot rather than a tile to hide: only a Box Tube scores a
- * FLOWER, so "this robot cannot score a FLOWER" is exactly what the second tile has to say.
+ * FLOWER, so "this robot cannot score a FLOWER" is exactly what the last tile has to say.
  * Its caption is what the mechanism is FOR ("flower scoring") rather than its kind, so the tile
  * reads correctly on both sides of the line.
  *
@@ -271,6 +271,8 @@ export function bbStatTiles(spec: RobotSpec): readonly GameStatTile[] {
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const lift = bbLiftOf(spec);
   const shot = launcher.kind === 'dumper' ? null : sandboxShotPart(spec);
+  const mouths = MOUNT_WORDS[bbIntakeMountOf(spec) ?? BB_DEFAULT_INTAKE_MOUNT];
+  const ramp = bbRampEdgeOf(spec);
   return [
     {
       value: bbLauncherLabel(launcher),
@@ -282,6 +284,8 @@ export function bbStatTiles(spec: RobotSpec): readonly GameStatTile[] {
           : MOUNT_WORDS[launcher.mount],
     },
     ...(shot ? [{ label: 'shot', ...shot }] : []),
+    // half of what tells two single-turret robots apart
+    { value: BB_INTAKE_LABELS[bbIntakeKindOf(spec)], label: 'intake', sub: ramp ? `${MOUNT_WORDS[ramp]}, intakes ${mouths}` : mouths },
     {
       value: bbLiftLabel(lift),
       label: 'flower scoring',

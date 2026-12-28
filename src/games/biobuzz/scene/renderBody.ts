@@ -467,7 +467,8 @@ function postParts(spec: RobotSpec, detail: BbWheelDetail, sockets: boolean): TH
     const raked = edge === 'front' ? rakes[0] : edge === 'back' ? rakes[1] : false;
     const foot = raked ? BB_DECK_Z - (Math.max(0, Math.abs(p.x) - spec.length / 2 + BB_RAKE_X) * BB_RAKE_Z) / BB_RAKE_X : BB_DECK_Z;
     const top = B.z1 - BB_BODY_TOP_T;
-    if (!sockets) return [up(BB_POST_R, foot, top, p)];
+    // (the tube ends inside its sockets, not flush with them)
+    if (!sockets) return [up(BB_POST_R, foot, top - 0.1, p)];
     const w = BB_POST_R + 0.14;
     return [up(w, foot - 0.45, foot + 0.55, p), up(w, top - 0.5, top + 0.02, p), up(w + 0.14, top - 0.16, top + 0.02, p)];
   }));
@@ -500,7 +501,9 @@ function markParts(spec: RobotSpec, detail: BbWheelDetail): THREE.BufferGeometry
     if (k)
       for (const sy of [1, -1] as const) {
         const yy = sy > 0 ? B.y1 : B.y0;
-        const tri: P3[] = [[x, yy, BB_BODY_TOE], [x - s * k, yy, zt], [x, yy - sy * k, zt]];
+        // (just inside the side panel's bevel, which is in the same plane on a tall robot: outside it, a gap shows)
+        const [px, py] = [x - s * 0.04, yy - sy * 0.04];
+        const tri: P3[] = [[px, py, BB_BODY_TOE], [px - s * k, py, zt], [px, py - sy * k, zt]];
         out.push(facets(s * sy > 0 ? tri : [tri[0], tri[2], tri[1]]));
       }
     else if (zt - zb > 0.4) {

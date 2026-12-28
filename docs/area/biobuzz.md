@@ -903,7 +903,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
       size"). FIXED is bolted on: it never folds or lifts, has no `bbStage`, starts on its lowered footprint, and a ramp
       press at the start lowers at once. FOLDING is everything below. `bbStageRules` is the one place that applies it.
       - **By size**: Fixed where chassis and reach (and `BB_SIDE_ROLLER_PROTRUDE`) are 18 in or less both ways, else
-        Folding. StarterBot, Pollinator and Skimmer are Fixed at exactly 18.0 in; Forager and Sniper fold.
+        Folding. A 15 in robot with one intake (StarterBot, Honeybee) is Fixed at exactly 18.0 in; Forager and Trowel fold.
         A launcher on the mouth's own edge pushes the drawing further out (`BbStageRule.proud`), and that counts.
       - **Under a turret on posts** (`bbIntakePosted`: a deck lip of 1.4 in or more over any mouth) it is Fixed, a sandbox
         robot's too: the posts stand where the stage would swing. So such a robot has to fit 18 in with its intake out.
@@ -3109,60 +3109,60 @@ spans no edge (a Box Tube may sit at a corner of its robot, where there is room)
   The flight has no spin; a one-sided pinch puts topspin on the pollen, which would dip the real arc
   (a closer band). Not modelled.
 
-**THE PRESETS** are the StarterBot (`presets.ts`, the one real kit robot, still alone in front of
-the rule-off) and four demos in `config.ts`. Scored 2026-09-22 head-to-head against the StarterBot
-with HARD bots, 3D, a full 150-s match: **Sniper 70.4 · Skimmer 68.0 · Forager 63.6 · Pollinator
-55.0 · StarterBot 43.0** (the StarterBot then a front dumper).
+**THE PRESETS** (`presets.ts`, `BB_PRESET_LIST`) are eleven tuned robots and, last, the
+StarterBot, the one real kit robot (owner, 2026-12-28: "Make sure the presets are extensive and actually competitive. All presets
+should be ranked-legal"). `BB_PRESETS[0]` in `config.ts` is only the default robot now.
 
-⚠️ **THE STARTERBOT IS A FIXED LAUNCHER SINCE 2026-10-02, RE-MEASURED ON THE BENCH** (`npm run
-bench:ai -- --builds preset:starterbot --tiers hard --seeds 5`, 3D, every bot on the card, seeds
-7000–7004). As measured on the CAD (back launcher, 68°): **solo 117.8** (40–194), **2v2 142.4** per
-alliance (106–174); its band is 5 in deep against a wall. The first fixed-launcher card (front,
-77° guessed): solo 166.2, 2v2 153.5. The front dumper before that: solo 242.6, 2v2 284.8. So the card scores about a
-third less solo and a half less in a 2v2: POLLEN only (no NECTAR), and a shot only from inside its
-26–46 in band (`bbFixedBand`). These are the bench's numbers, not the 2026-09-22 head-to-head
-protocol, so they do not compare with the column below; the demo cards were not re-measured.
+**How they were scored** (2026-12-28, `SIM_PATCH` 26). `playBotMatch` with one spec under every bot (`BotJob.spec`),
+HARD, 3D, full matches: solo against an idle robot, 2v2 as points per alliance, foul points left out of both. They
+were tuned on seeds 7000-7103 and the table is five OTHER seeds, 7200-7204. One card's matches spread about ±40
+and its two means differ by up to 50 between seed sets, so 20 points between two cards is nothing.
 
-| card | build | mass | rpm | floor | score |
+| card | build | lb | rpm | solo | 2v2 |
 |---|---|---|---|---|---|
-| StarterBot | tank · front sweeper · front FIXED launcher (a front dumper when scored) | 18 (ON its floor — no kit publishes a weight) | 286 | 18.00 | 43.0 as the dumper; the bench above for the fixed launcher |
-| **Pollinator** (`BB_PRESETS[0]`) | mecanum · front sweeper · centre turret · back Box Tube | 24.5 | 435 | 19.50 | 55.0 |
-| Forager | butterfly · FRONT+BACK sweepers · front dumper | 30.5 | 420 / 300 | 23.50 | 63.6 |
-| Skimmer | xdrive · front sweeper · right+left double turret | 27.5 | 520 | 21.50 | 68.0 |
-| Sniper | swerve · FRONT+BACK sweepers · centre turret | 26.5 | 480 | 23.50 | 70.4 |
+| Honeybee | mecanum · front sweeper · centre turret, both elements | 23 | 460 | 278 | 265 |
+| Pollinator | Honeybee's, with a back Box Tube | 24.5 | 460 | 328 | 253 |
+| Trowel | mecanum · FLOWER ramp in front, sweeper behind · centre turret, both | 24.5 | 460 | 307 | 289 |
+| Waggle | mecanum · a sweeper on each side · centre turret, both | 24.5 | 460 | 321 | 307 |
+| Sniper | swerve, 11 x 13 · sweepers front and back · centre turret, both elements, no sorter | 27.5 | 480 | 324 | 323 |
+| Skimmer | xdrive · sweepers front and back · double turret, side by side | 25 | 520 | 282 | 263 |
+| Mason | mecanum · front sweeper · double turret, front and back | 23.5 | 460 | 272 | 290 |
+| Forager | butterfly · sweepers front and back · front dumper | 30.5 | 420 / 300 | 301 | 260 |
+| Acorn | mecanum, 11 x 13 · front sweeper · front dumper | 17.5 | 460 | 265 | 272 |
+| Stinger | mecanum · sweepers front and back · front fixed shooter, both | 23 | 460 | 268 | 256 |
+| Beetle | tank · sweepers front and back · double turret, side by side | 26.5 | 380 | 232 | 228 |
+| StarterBot | tank · front sweeper · back fixed shooter, POLLEN only | 18 | 286 | 113 | 112 |
 
-⚠️ **THE FORAGER REPLACED A CARD CALLED "HAULER" THAT NOBODY SHOULD HAVE PICKED** (2026-09-22).
-The Hauler was a 32-lb tank with a REAR dumper and it MEASURED **25.8** against the StarterBot's
-43.0 — and the StarterBot is the same drivetrain and the same archetype at 18 lb. Five seeds per
-variant: front dumper 34.4, side sweeper 21.8, side sweeper behind a rear dumper 4.0 (the bot
-cannot drive that at all). About half the gap was the rear mount, which costs a reverse into
-range, and half the 32 lb, which costs cycles. It was also Chain Reaction's Hauler card copied
-verbatim, name and team line both, which is its own reason to stop shipping it.
+**What makes a robot score**, from about 70 builds tried:
+- **NECTAR as well as POLLEN is the big one.** The same mecanum with a centre turret went from 217/209 to 288/261 on
+  a `mixed` feed, and with two intakes from 195/207 to 348/326. The 3 lb a two-size head costs is nothing beside it.
+- **Two intakes** help a single turret (about +60). A dumper gains little from the second one.
+- **460 rpm, not 500 or more.** Pollinator 246/230 at 500 and 307/252 at 460; a tank's dumper 172/184 at 560 and
+  236/247 at 380. A bot that arrives faster stops longer. The x-drive did not care.
+- **Tank is the weakest drive and a fixed shooter the weakest launcher**, each about 50 to 100 behind.
+- Side rollers scored no better than a sweeper (248/268 on Skimmer), so no card has them.
 
-What replaced it keeps the "heavy, no turning" idea and drops the reversing: FRONT+BACK sweepers
-fill driving either way, a FRONT dumper unloads without backing up, and BUTTERFLY is the one
-drivetrain with two gearings to choose between — 420 on the mecanum set to cross the field, 300
-on the traction set to hold a lane. It is the only card heavy enough for the second half of that
-to mean anything, and it is the only butterfly on the list, so the five cards now cover all five
-drivetrains. MEASURED **63.6 over eight seeds**, second on the list.
+**Beetle is behind on purpose, because the bots cannot play it.** It is there to hold a lane, and a bot neither shoves
+nor defends. The bots do not use Trowel's ramp either, so what it gets off a FLOWER is on top of its numbers. Sniper
+took POLLEN alone at first and scored 207/228; a swerve with one intake and a sorter scores 314/269 (15 x 17) and
+311/278 (15 x 13).
 
-⚠️ **AND THE SPREAD IS WIDE — DO NOT READ THESE MEANS AS PRECISE.** The same build at 29.5 lb
-scores 57.6 and at 30.5 lb 63.6 over the same eight seeds, and single seeds range 40…108. Half a
-pound does not really move a robot 6 points; a 150-s 3D match with two bots is chaotic and five
-seeds is a coarse instrument. The numbers are here to separate 25.8 from 63.6, which they do
-comfortably, and not to rank 63.6 against 68.0.
+⚠️ **THE PARTS HAVE TO EXIST (R503: eight motors, eight servos).** The builder counts neither, so LEGAL lane
+`legal/presets` does it for the cards, with its assumptions beside it. It is why Pollinator has one intake (a turret, a
+tube and two intakes is nine motors), why no double turret is on a swerve (ten servos), why Sniper's two intakes are bolted on
+with no sorter, and why Skimmer and Beetle have no sorter. The same checks hold every card of all three games to: not sandbox
+or imported, unchanged by `coercePlayerSpec`, and lighting its own card and no other (`bbSpecMatches`, which reads
+the intake's kind, feed and sorter since this change).
+
+⚠️ **A TEST SCENE DOES NOT TAKE ITS ROBOT FROM THIS LIST.** The scenes pinned with the old cards have them frozen in
+`scripts/smoke-biobuzz/fixtures/oldPresets.ts`, so tuning a card moves no pin.
 
 ⚠️ **`tankRpm` IS PART OF BEING A FIXED POINT.** `coerceSpec` writes that field for BUTTERFLY and
 STRIPS it for every other drivetrain, so the Forager must declare one (300) and no other card may.
-`bbSpecMatches` compares it, and `bbPresetLines` prints BOTH gearings for a card that has one —
-a butterfly card showing a single rpm would describe half of the reason to pick it.
+`bbSpecMatches` compares it.
 
-Each demo declares a mass ABOVE its floor (four cards on their own floors say nothing about the
-tradeoff between them) and each is its own floor plus a WHOLE number of pounds, so it is a
-position the 1-lb mass slider can return to. `BB_DEMO_LIFT`'s keyed-by-name map is unchanged and
-now has the Pollinator as its one entry: `BB_PRESETS[0]` must stay a literal with no `bbMech`
-container (`coerce.ts` builds `BB_DEFAULT_SPEC` from it), a launcher migrates from the flat
-mirror and a Box Tube has no such path.
+Each card but the StarterBot is its own floor plus a WHOLE number of pounds (`over`), so the mass slider can return to
+it. `BB_PRESETS[0]` must stay a literal with no `bbMech` container (`coerce.ts` builds `BB_DEFAULT_SPEC` from it).
 
 ⚠️ **CHANGING `BB_PRESETS[0]` MOVES `BB_DEFAULT_SPEC`, AND SIX FIXTURES WERE MEASURED ON THE OLD
 ONE.** The default build is the chassis every `mkWorld3d`, `bbSetup` and `bare()` gets when it

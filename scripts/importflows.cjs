@@ -112,7 +112,7 @@ app.whenReady().then(async () => {
   /** a clean device: no settings, no library, dark theme, graphics Low, the stubs the flows read */
   const fresh = async (extra = '') => {
     await win.loadURL(BASE + '/');
-    await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); sessionStorage.clear(); localStorage.setItem('decodesim.theme', 'dark');
+    await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.phoneSetup.v1', 'done'); sessionStorage.clear(); localStorage.setItem('decodesim.theme', 'dark');
       localStorage.setItem('decodesim.graphics', JSON.stringify({ preset: 'low', tier: 'low' }));
       localStorage.setItem('decodesim.view.v2', '3d');
       new Promise((r) => { const q = indexedDB.deleteDatabase('decodesim.robots'); q.onsuccess = q.onerror = q.onblocked = () => r(1); })`);

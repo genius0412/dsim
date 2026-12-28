@@ -212,7 +212,8 @@ export function bbLinerR(th: number): number {
 }
 export function linerParts(n: number): THREE.BufferGeometry[] {
   const H = bbHead(1);
-  const [a, b] = [TH_EXIT, bbHoodTail(H)];
+  // a degree short of the sheet at both ends, or the two end in one plane
+  const [a, b] = [TH_EXIT + BB_DEG, bbHoodTail(H) - BB_DEG];
   const w = H.elemR * 2 * BB_LINER.w;
   // its end at the lip leans back, so what leaves does not catch on it
   const face = Array.from({ length: n + 1 }, (_, i): HeadPt => polar(bbLinerR(b + ((a + 4 * BB_DEG - b) * i) / n), b + ((a + 4 * BB_DEG - b) * i) / n));

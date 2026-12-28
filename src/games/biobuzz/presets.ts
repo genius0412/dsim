@@ -3,7 +3,6 @@ import {
   BB_DEFAULT_SCORE_MODE,
   BB_FIXED_HOOD_DEFAULT_DEG,
   BB_HOOD_DEFAULT_DEG,
-  BB_PRESETS,
   BB_STORAGE_MAX,
   bbDeployedHeightIn,
   bbMassLimits,
@@ -11,16 +10,26 @@ import {
 import { sameSandbox } from '../../sim/sandbox';
 import { flywheelEq } from '../../sim/flywheelSpec';
 import { zeroPowerOf } from '../../sim/zeroPower';
-import { bbIntakeMountOf, bbShooterMountOf } from './mounts';
-import { type BbMechSpec, bbLauncherOf, bbLiftOf, bbRampEdgeOf } from './mechs';
+import { type BbIntakeMount, type BbMountPos, bbIntakeMountOf, bbShooterMountOf } from './mounts';
+import {
+  type BbIntakeSpec,
+  type BbLauncherSpec,
+  bbIntakeFeedOf,
+  bbIntakeKindOf,
+  bbLauncherOf,
+  bbLiftOf,
+  bbNectarRejectOf,
+  bbRampEdgeOf,
+  bbScoreModeMirror,
+} from './mechs';
 import { bbIntakeFolds } from './intakeStage';
 import { bbCoerceSpec } from './robotConfig';
 
 /**
- * BIOBUZZ PRESET ROBOTS — the StarterBot, then the archetype demos.
+ * BIOBUZZ PRESET ROBOTS: the StarterBot, then one tuned robot for each way of playing.
  *
  * ── WHY THIS FILE EXISTS SEPARATELY FROM `config.ts` ────────────────────────
- * `config.ts` holds `BB_PRESETS`, and it has to: `coerce.ts` reads `BB_PRESETS[0]` to build
+ * `config.ts` holds `BB_PRESETS`, the default robot, and it has to: `coerce.ts` reads `BB_PRESETS[0]` to build
  * `BB_DEFAULT_SPEC`, and `coerce.ts` is a LEAF — it is a dependency of `src/sim/spawn.ts`'s
  * `coerceSpec`, so it may not import anything that reaches back to the spawn chokepoint.
  * Everything in THIS file does reach it (the match test and the card lines are UI-side, and
@@ -61,7 +70,7 @@ import { bbCoerceSpec } from './robotConfig';
 
 /** the assists a StarterBot loads with. A rookie build is robot-centric and fully assisted:
  * these are the robots a new player picks, and the point of them is to drive well immediately.
- * Same set the archetype demos use. */
+ * Same set every card uses. */
 const BB_STARTER_ASSISTS = {
   fieldCentric: false,
   aimAssist: true,
@@ -119,7 +128,7 @@ const BB_STARTER_BUILDS: readonly RobotSpec[] = [
  * mass FLOOR is the honest answer instead: `bbMassLimits` is what the sim already believes this
  * pile of hardware — a 6WD frame, one sweeper edge and a dumper — has to weigh, it moves when
  * those constants move, and it is the same choice Chain Reaction makes for its real robots. The
- * archetype demos DECLARE their masses instead, because for those the tradeoff between the cards
+ * cards below DECLARE their masses instead, because for those the tradeoff between the cards
  * is the point.
  *
  * COERCION. A card must be a fixed point of `coerceSpec` or it can never read as selected —
@@ -133,53 +142,116 @@ export const BB_STARTER_BOTS: readonly RobotSpec[] = BB_STARTER_BUILDS.map((s) =
   bbCoerceSpec({ ...s, massLb: bbMassLimits(s).min }),
 );
 
-/** how many leading entries of `BB_PRESET_LIST` are real, buildable kit robots. The builder rules
- * off after these so "the robot a kit builds" is visibly a different kind of thing from "what a
- * double turret feels like". Mirrors `CHAIN_REAL_PRESETS`. */
-export const BB_REAL_PRESETS = BB_STARTER_BOTS.length;
-
-/**
- * A BOX TUBE for exactly one archetype demo, keyed by NAME.
- *
- * The demos (Pollinator / Forager / Skimmer / Sniper) are DEFINED in `config.ts`, not here —
- * `BB_PRESETS` is a dependency of the leaf `coerce.ts` (it reads `BB_PRESETS[0]` to build
- * `BB_DEFAULT_SPEC`), so it cannot move into this file without dragging a spawn-chokepoint import
- * into a leaf. A tube is therefore attached at THIS boundary instead — the display list this file
- * already owns. A launcher needs nothing here: a bare `scoreMode` + `shooterMount` already
- * migrates to the matching launcher (`bbLauncherOf`'s legacy path). A Box Tube has no such path —
- * `bbLiftOf` never migrates one into existence — which is why this map exists.
- *
- * THE POLLINATOR is the one that gets it, and it is `BB_PRESETS[0]`: nothing launched ever enters
- * a FLOWER, so the tube is the whole of that card's FLOWER half and the reason it is the
- * all-rounder. Keyed by NAME rather than array index so a reordering of `BB_PRESETS` cannot
- * silently hand the tube to the wrong card — which now matters more than it did, because the
- * entry sits on the card the default spec is taken from.
- */
-const BB_DEMO_LIFT: Partial<Record<string, BbMechSpec['lift']>> = {
-  // a Box Tube at the BACK: the turret is on `center` and a placement point has to sit past a
-  // chassis edge, so the back cell is free and puts the tube opposite the sweeper that feeds it.
-  Pollinator: { kind: 'vslide', mount: 'back' },
+/** what one card is, over what they all share. `over`: pounds above the hardware's own floor (`bbMassLimits`) */
+type BbCard = Pick<RobotSpec, 'name' | 'teamName' | 'length' | 'width' | 'heightIn' | 'drivetrain' | 'driveRpm' | 'tankRpm'> & {
+  over: number;
+  intake: BbIntakeSpec;
+  intakeMount: BbIntakeMount;
+  launcher: Omit<BbLauncherSpec, 'hoodDeg'>;
+  tube?: BbMountPos;
 };
 
+/** both elements, and an opponent's NECTAR goes straight back out (`BB_NECTAR_REJECTS`) */
+const SORTED = { kind: 'sweeper', feed: 'mixed', reject: 'passthrough' } as const;
+
 /**
- * What the builder's `Presets` section offers: the StarterBot, then the archetype demos in
- * `config.ts`.
+ * THE ROBOTS THAT WIN, one for each way of playing. Every one was played by HARD bots before it was written
+ * down, and `docs/area/biobuzz.md` ("THE PRESETS") has the scores and what was tried and left out.
  *
- * The demos exist to set a whole coherent playstyle in one click, which the StarterBot cannot:
- * it is a front-sweeper, front-launcher tank, because that is what a rookie kit builds.
+ * What the matches said, in order of size: scoring NECTAR as well as POLLEN is worth about half as much again;
+ * a turret beats a fixed shooter; a roller drive beats a tank; and 460 rpm beats 500 and up, which arrives sooner
+ * and stops longer.
  *
- * The demos are coerced here too, for the same reason the StarterBot is: `BB_PRESETS` is built
- * for `coerce.ts` to take its default from, not for a picker to compare against, and it carries
- * no legacy mirror fields. `BB_DEMO_LIFT`'s one entry rides through the same coercion, so the
- * tube it adds is mount-resolved exactly as a Builder edit would be.
+ * EVERY CARD IS RANKED-LEGAL: standard hardware, R102 and R105 on size, eight motors and eight servos
+ * (R503). LEGAL lane `legal/presets`.
  */
-export const BB_PRESET_LIST: readonly RobotSpec[] = [
-  ...BB_STARTER_BOTS,
-  ...BB_PRESETS.map((p) => {
-    const lift = BB_DEMO_LIFT[p.name];
-    return bbCoerceSpec(lift ? { ...p, bbMech: { launcher: bbLauncherOf(p, BB_HOOD_DEFAULT_DEG), lift } } : p);
-  }),
+const BB_CARDS: readonly BbCard[] = [
+  {
+    // the one to learn on: it aims itself, and takes both elements at one end
+    name: 'Honeybee', teamName: 'Turret · one intake, easy to drive',
+    length: 15, width: 17, heightIn: 16, drivetrain: 'mecanum', driveRpm: 460, over: 2,
+    intake: SORTED, intakeMount: 'front', launcher: { kind: 'turret', mount: 'center' },
+  },
+  {
+    // the only card whose tube puts NECTAR in a FLOWER, and it scores the HIVE all match as well
+    name: 'Pollinator', teamName: 'Turret and Box Tube · the HIVE and the FLOWERS',
+    length: 15, width: 17, heightIn: 16, drivetrain: 'mecanum', driveRpm: 460, over: 2,
+    intake: SORTED, intakeMount: 'front', launcher: { kind: 'turret', mount: 'center' }, tube: 'back',
+  },
+  {
+    // the ramp is at the front, a plain sweeper at the back
+    name: 'Trowel', teamName: 'Turret and FLOWER ramp · collects at both ends',
+    length: 14, width: 17, heightIn: 16, drivetrain: 'mecanum', driveRpm: 460, over: 2,
+    intake: { kind: 'ramp', feed: 'mixed', rampEdge: 'front' }, intakeMount: 'frontback', launcher: { kind: 'turret', mount: 'center' },
+  },
+  {
+    // collects on the strafe, off either side
+    name: 'Waggle', teamName: 'Turret · collects on both sides, strafing',
+    length: 15, width: 14, heightIn: 16, drivetrain: 'mecanum', driveRpm: 460, over: 2,
+    intake: SORTED, intakeMount: 'side', launcher: { kind: 'turret', mount: 'center' },
+  },
+  {
+    // 11 long, so both intakes are bolted on: four steering servos, a turret, its hood and its gate leave one, and
+    // two folding intakes would want two (R503). No room for a sorter either
+    name: 'Sniper', teamName: 'Turret · small, quick swerve, collects at both ends',
+    length: 11, width: 13, heightIn: 17, drivetrain: 'swerve', driveRpm: 480, over: 1,
+    intake: { kind: 'sweeper', feed: 'mixed' }, intakeMount: 'frontback', launcher: { kind: 'turret', mount: 'center' },
+  },
+  {
+    // POLLEN out of the right, NECTAR out of the left. No sorter: two hoods, two gates and two
+    // folding intakes have spent its servos (R503)
+    name: 'Skimmer', teamName: 'Double turret, side by side · x-drive',
+    length: 14, width: 16.5, heightIn: 15, drivetrain: 'xdrive', driveRpm: 520, over: 2,
+    intake: { kind: 'sweeper' }, intakeMount: 'frontback', launcher: { kind: 'twinturret', mount: 'right', mount2: 'left' },
+  },
+  {
+    // the POLLEN turret at the back, the NECTAR one over the intake
+    name: 'Mason', teamName: 'Double turret, front and back · one intake',
+    length: 15, width: 15, heightIn: 16, drivetrain: 'mecanum', driveRpm: 460, over: 2,
+    intake: SORTED, intakeMount: 'front', launcher: { kind: 'twinturret', mount: 'back', mount2: 'front' },
+  },
+  {
+    // heavy on purpose: 420 on the mecanum set to cross the field, 300 on the traction set to hold a lane
+    name: 'Forager', teamName: 'Dumper · collects at both ends, shifts to push',
+    length: 14, width: 17, heightIn: 15, drivetrain: 'butterfly', driveRpm: 420, tankRpm: 300, over: 7,
+    intake: { kind: 'sweeper' }, intakeMount: 'frontback', launcher: { kind: 'dumper', mount: 'front' },
+  },
+  {
+    // the smallest and the lightest: it fits between a HIVE leg and another robot where a 17 in one goes round
+    name: 'Acorn', teamName: 'Dumper · the smallest robot here',
+    length: 11, width: 13, heightIn: 14, drivetrain: 'mecanum', driveRpm: 460, over: 1,
+    intake: { kind: 'sweeper' }, intakeMount: 'front', launcher: { kind: 'dumper', mount: 'front' },
+  },
+  {
+    // no turret to build: the robot turns to aim
+    name: 'Stinger', teamName: 'Fixed shooter · both elements, turns to aim',
+    length: 14, width: 17, heightIn: 17, drivetrain: 'mecanum', driveRpm: 460, over: 2,
+    intake: SORTED, intakeMount: 'frontback', launcher: { kind: 'fixed', mount: 'front' },
+  },
+  {
+    // six traction wheels, geared low: it holds its ground where a roller drive is shoved off its shot, and the
+    // turrets stay on the HIVE when it is turned
+    name: 'Beetle', teamName: 'Tank with a double turret · hard to push',
+    length: 14, width: 16.5, heightIn: 15, drivetrain: 'tank', driveRpm: 380, over: 2,
+    intake: { kind: 'sweeper' }, intakeMount: 'frontback', launcher: { kind: 'twinturret', mount: 'right', mount2: 'left' },
+  },
 ];
+
+/** a card as a robot. Run through the coercer like the StarterBot, and for the same reason */
+function bbCardSpec({ over, intake, launcher, tube, ...c }: BbCard): RobotSpec {
+  const hoodDeg = launcher.kind === 'fixed' ? BB_FIXED_HOOD_DEFAULT_DEG : BB_HOOD_DEFAULT_DEG;
+  const spec: RobotSpec = {
+    ...c,
+    teamNumber: 0, intake: 'sloped', massLb: 0, flywheelInertia: 0, canSort: false,
+    scoreMode: bbScoreModeMirror(launcher.kind), shooterMount: launcher.mount, ballStorage: BB_STORAGE_MAX,
+    bbMech: { launcher: { ...launcher, hoodDeg }, lift: tube ? { kind: 'vslide', mount: tube } : null, intake },
+    assists: { ...BB_STARTER_ASSISTS },
+  };
+  return bbCoerceSpec({ ...spec, massLb: bbMassLimits(spec).min + over });
+}
+
+/** what the preset picker offers: the cards above, then the kit robot, which scores less than half of what they do */
+export const BB_PRESET_LIST: readonly RobotSpec[] = [...BB_CARDS.map(bbCardSpec), ...BB_STARTER_BOTS];
 
 /**
  * Does `spec` carry `preset`'s BUILD?
@@ -210,8 +282,8 @@ export function bbSpecMatches(spec: RobotSpec, preset: RobotSpec): boolean {
 
 /**
  * Does the MECHANISM LOADOUT match — the half of the comparison `scoreMode`/`shooterMount`
- * cannot see: a dumper's HOOD, a double turret's NECTAR-turret cell (`mount2`), and the Box
- * Tube, none of which has a flat field of its own.
+ * cannot see: a dumper's HOOD, a double turret's NECTAR-turret cell (`mount2`), the Box
+ * Tube, and what the intake is, takes and throws back. None of them has a flat field of its own.
  *
  * Read through the resolvers (`bbLauncherOf`/`bbLiftOf`), never the raw `bbMech` field, so a
  * spec still on the legacy migration path — no container yet, same archetype — reads as
@@ -227,5 +299,9 @@ function bbMechMatches(spec: RobotSpec, preset: RobotSpec): boolean {
   const sf = bbLiftOf(spec);
   const pf = bbLiftOf(preset);
   const liftEq = sf === null || pf === null ? sf === pf : sf.mount === pf.mount;
-  return launcherEq && liftEq && sameSandbox(spec, preset) && bbRampEdgeOf(spec) === bbRampEdgeOf(preset) && bbIntakeFolds(spec) === bbIntakeFolds(preset);
+  const intakeEq =
+    bbIntakeKindOf(spec) === bbIntakeKindOf(preset) &&
+    bbIntakeFeedOf(spec) === bbIntakeFeedOf(preset) &&
+    bbNectarRejectOf(spec) === bbNectarRejectOf(preset);
+  return launcherEq && liftEq && intakeEq && sameSandbox(spec, preset) && bbRampEdgeOf(spec) === bbRampEdgeOf(preset) && bbIntakeFolds(spec) === bbIntakeFolds(preset);
 }
