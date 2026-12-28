@@ -1,3 +1,12 @@
+# HANDOFF: 2026-12-28 (2D folds for the start; early ramp taps count; speed check; `SIM_PATCH` 23)
+
+**State: `SIM_PATCH` 23 is a SERVER change (server first, then the site).** Rules in `docs/area/biobuzz.md` (search "2D HAS THE FOLD").
+
+- **2D robots start folded,** as in 3D, and are seated on the folded footprint. The intake comes down 0.35 s in, once it has room; a side robot's two intakes wait for each other. 2D has no lift on a full hopper, because from above it changes nothing.
+- **A ramp or NECTAR bar tap before the intake is down counts,** in 2D and 3D. A second tap takes it back.
+- **The step3d p95 check** failed on `main` too: it timed the first match in a new process. It now runs that match once untimed, with the same 1.5 ms limit. `squareUpPair` also skips robots that are too far apart to touch, with bit-identical results.
+- **Recorded results:** with the intakes held down every old 2D pin returns bit for bit; with the scene's early ramp tap taken out the 3D one does. A staged 2D test scene uses `intakeDown`.
+
 # HANDOFF: 2026-12-27 (BIOBUZZ shooters redrawn; double turrets fit; folded starts; `SIM_PATCH` 22)
 
 **State: `SIM_PATCH` 22 is a SERVER change (server first, then the site).** Rules in `docs/area/biobuzz.md` (THE SHOOTER HEADS, and search `SIM_PATCH` 22).
@@ -5,10 +14,9 @@
 - **Shooters** (owner: "The design choices fundamentally dont make sense"). Backspin and no spin have low one-piece plates with few large pockets, so the hood stands clear. Topspin's wheel stands still, high in two plates; only the last of its guide moves, and its shots leave from that wheel (`bbTopMuzzle`, 50 to 80 degrees).
 - **One turret or fixed shooter for POLLEN and NECTAR** is the NECTAR-size head (`bbHeadSize`), its hood lined with foam (`linerParts`), and weighs 3 lb more (`BB_MASS_TWO_SIZE`).
 - **Double turrets have a lip** over an intake, like a single. Front and back over one intake from 15.5 in long, side by side from 16 in wide, over two intakes from 13.5 in long.
-- **Before the match the intake and the FLOWER ramp stand folded over the chassis** (0.25 to 1.25 in past it on most builds; it was 3 to 5 with a ramp). A ramp button held at the start counts once the intake is down, 0.35 s in. A tap before that is lost.
+- **Before the match the intake and the FLOWER ramp stand folded over the chassis** (0.25 to 1.25 in past it on most builds; it was 3 to 5 with a ramp). A ramp button held at the start counts once the intake is down, 0.35 s in.
 - **The text under the builder's maps is gone**, and so is the rest of the filler in the robot screens.
-- **Not done:** in 2D the intake is always down, so a 2D start has the full footprint. ITKAN's Launchpad videos could not be played from the cloud session; the foam-lined hood is our own design from stills.
-- **Perf:** the step3d p95 check (1.5 ms) reads 1.55 to 1.6 on the cloud machine with and without this work.
+- **Not done:** ITKAN's Launchpad videos could not be played from the cloud session; the foam-lined hood is our own design from stills.
 
 # HANDOFF: 2026-12-27 (DSIM physics in Zenith: plan only, ON HOLD)
 

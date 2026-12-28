@@ -9,7 +9,8 @@ import { bbIntakeEdges, bbIntakeMountOf, type BbEdge } from './mounts';
 
 /**
  * THE INTAKE'S FOLD AND LIFT, AS THE SIM KNOWS THEM: how far each mouth still stands out when it is
- * folded, how far it rises when the hopper is full, where it is now, and what is solid there. 3D only.
+ * folded, how far it rises when the hopper is full, where it is now, and what is solid there. 2D has the fold
+ * and not the lift (`intakeStages2d`, `play.ts`): from above a lifted intake has the lowered one's footprint.
  * The colliders (`sim3d/bodies.ts`), capture, the start footprint and the drawing all read this file.
  *
  * It holds no scene code: the drawn layout is a search (`scene/renderIntakeLay.ts`), too slow for the
@@ -145,7 +146,7 @@ function ruleFor(spec: RobotSpec, edge: BbEdge): BbStageRule {
 
 /**
  * `RobotState.bbStage` is two numbers a mouth, `[what, since]`, in `bbMouths` order, `since` in ticks of
- * `world.time`. ABSENT MEANS EVERY MOUTH IS DOWN, which is every 2D robot and import, and most robots most of
+ * `world.time`. ABSENT MEANS EVERY MOUTH IS DOWN, which is every import, and most robots most of
  * the time: a mouth that has come down is taken off the wire again. It is written only when something changes.
  */
 export const BB_STAGE_DOWN = 0; // down, or on its way there from `LIFTED`
@@ -162,7 +163,7 @@ const EPS = 1e-6;
 const moving = (since: number, time: number): boolean => elapsed(since, time) < BB_STAGE_SWING_S - EPS;
 const ease = (t: number): number => t * t * (3 - 2 * t);
 
-/** the state a robot starts a 3D match in: every mouth that folds, folded. Undefined where none does */
+/** the state a robot starts a match in: every mouth that folds, folded. Undefined where none does */
 export function bbStageAtStart(spec: RobotSpec): number[] | undefined {
   const rules = bbStageRules(spec);
   return rules.some((q) => q.folds) ? rules.flatMap((q) => [q.folds ? BB_STAGE_FOLDED : BB_STAGE_DOWN, 0]) : undefined;
@@ -290,11 +291,12 @@ export type BbStageGoal = 'down' | 'lifted';
 /**
  * ONE ROBOT'S MOUTHS, THIS TICK, after the solve and before capture. `room(i, to)` says whether what would become
  * solid there is clear of everything; a mouth that has no room stays where it is and asks again next tick.
- * Going UP needs no room: the lifted intake is inside the lowered one.
+ * Going UP needs no room: the lifted intake is inside the lowered one. `lifts` false is 2D, where a full hopper
+ * changes nothing.
  */
-export function bbStageTick(r: RobotState, running: boolean, time: number, room: (i: number, to: BbStageGoal) => boolean): void {
+export function bbStageTick(r: RobotState, running: boolean, time: number, room: (i: number, to: BbStageGoal) => boolean, lifts = true): void {
   if (!running) return;
-  const settledFull = r.hopper.length >= bbHopperCap(r.spec) && time - Math.max(r.lastIntakeAt, r.lastFireAt) > LIFT_AFTER_S;
+  const settledFull = lifts && r.hopper.length >= bbHopperCap(r.spec) && time - Math.max(r.lastIntakeAt, r.lastFireAt) > LIFT_AFTER_S;
   if (!r.bbStage && !settledFull) return;
   const rules = bbStageRules(r.spec);
   if (rules.length === 0) return;
@@ -306,7 +308,7 @@ export function bbStageTick(r: RobotState, running: boolean, time: number, room:
     next[2 * i] = what;
     next[2 * i + 1] = since;
   };
-  const full = r.hopper.length >= bbHopperCap(r.spec);
+  const full = lifts && r.hopper.length >= bbHopperCap(r.spec);
   rules.forEach((q, i) => {
     const [what, since] = [s[2 * i], s[2 * i + 1]];
     // (one that is up already stays up while the hopper is full)

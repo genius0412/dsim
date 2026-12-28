@@ -83,7 +83,7 @@ export type BbFootprint = { front: number; rear: number; half: number };
 /**
  * THE FOOTPRINT A MATCH STARTS ON: the intake folded, where the build folds it (`intakeStage.ts`), so a robot
  * backed onto a wall by its mouth stands about 2.5 in closer than it drives. Every function here takes it as
- * its default. 2D keeps the lowered one (`spawn.ts` passes it): its solid has no fold.
+ * its default, in 2D and in 3D.
  */
 export const bbStartFootprint = (spec: RobotSpec): BbFootprint => bbFoldedFootprint(spec, bbFootprint(spec));
 

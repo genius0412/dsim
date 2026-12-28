@@ -94,18 +94,19 @@ export function heldSlotPos(spec: RobotState['spec'], slot: number, side: number
   return { x: xs[Math.min(Math.max(slot, 0), 2)], y: 0 };
 }
 
+/** the farthest a standard robot's footprint reaches from its origin */
+function boxRadius(r: RobotState): number {
+  const e = robotExtents(r);
+  return hyp(Math.max(e.front, e.rear), e.half);
+}
+
 export function robotCorners(r: RobotState): Vec2[] {
   const e = robotExtents(r);
-  const local = [
-    { x: e.front, y: e.half },
-    { x: e.front, y: -e.half },
-    { x: -e.rear, y: -e.half },
-    { x: -e.rear, y: e.half },
-  ];
-  return local.map((p) => {
-    const w = rot(p, r.heading);
-    return { x: w.x + r.pos.x, y: w.y + r.pos.y };
-  });
+  // (`rot()`'s own arithmetic with the heading's cosine and sine taken once: many a tick ask for these)
+  const c = dcos(r.heading);
+  const s = dsin(r.heading);
+  const at = (x: number, y: number): Vec2 => ({ x: x * c - y * s + r.pos.x, y: x * s + y * c + r.pos.y });
+  return [at(e.front, e.half), at(e.front, -e.half), at(-e.rear, -e.half), at(-e.rear, e.half)];
 }
 
 /** the four wheel ground-contact points (wheel centers), inset INSIDE the
@@ -877,6 +878,8 @@ function squareUpPair(
    * Standard pairs keep their four heading axes and their corner order, to the bit.
    */
   const imp = a.spec.imported !== undefined || b.spec.imported !== undefined;
+  // two standard robots whose circumcircles stand an inch apart are clearly separated on one of the axes below
+  if (!imp && hyp(a.pos.x - b.pos.x, a.pos.y - b.pos.y) > boxRadius(a) + boxRadius(b) + 1) return;
   const ca = imp ? robotHullWorld(a) : robotCorners(a);
   const cb = imp ? robotHullWorld(b) : robotCorners(b);
   const axes = imp

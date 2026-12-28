@@ -9740,7 +9740,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       const spriteSrc = readFileSync(join(BIOBUZZ_DIR, 'drawRobot.ts'), 'utf8');
       check(
         'the 2D sprite draws the same mouths, out to the same tip',
-        spriteSrc.includes('for (const m of bbMouths(r.spec))') && spriteSrc.includes('bbIntakePlan(r.spec, m.edge, f.rail, d, h)'),
+        spriteSrc.includes('of bbMouths(r.spec).entries())') && spriteSrc.includes('bbIntakePlan(r.spec, m.edge, f.rail, d, h)'),
       );
       check('the muzzle height both renderers use is the sim’s release height', BB_LAUNCH_Z0 > 0 && robotsCode.includes('BB_LAUNCH_Z0'));
 

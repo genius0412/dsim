@@ -626,7 +626,9 @@ const BASELINE = {
   // is compiled out of anything but an alpha build (`__DSIM_ZENITH__`, docs/area/autos.md "Going to
   // main"), so the Room's auto seat resolves to its stand-in and Zenith's planner is not carried. An
   // alpha build (`VITE_APP_CHANNEL=alpha`) carries it again and measures about 23 KB higher.
-  hostWorker: { gzip: 818.82 * 1000 },
+  // 2026-12-28: 818.82 -> 835.38, RAISED: the BIOBUZZ rules it hosts, `SIM_PATCH` 12 to 23 (open intakes, sandbox robots,
+  // build limits, folded starts). The last patch is 0.2 KB of it. Nothing new is imported.
+  hostWorker: { gzip: 835.38 * 1000 },
   // 2026-10-07: NEW, MEASURED. `paceWorker-*.js` (see the route table): the server-safe sim and
   // Rapier 2D, the replay player and the curve. The same weight as the LAN host's sim, and like it
   // fetched only by somebody who uses it: a player with a pace on whose curve is not yet stored.

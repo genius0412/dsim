@@ -53,7 +53,10 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // `SIM_PATCH` 22 (2026-12-27): a double turret has a lip over the intake, so it stands where it was asked to, and a
     // single turret for both elements has the NECTAR head, on a deck 0.85 in lower. No gate, so the 2D rows, which carry
     // both, were re-pinned; the 3D solo carries neither and did not move.
-    'biobuzz 2v2 (2d)': ['ebaba70c07eb22ec', '7da7995aa460c7d9', 'e118ad5585c40051', 'f8e1ecf39d9702a6', '23d1e3a42588f044', 'd7b480b14ef5d8ba'],
+    // `SIM_PATCH` 23 (2026-12-28): the 2D intake is folded for the start too, so robots are seated nearer the wall. No
+    // gate. With the intakes held down the scene lands on the row it had, '@ intake down', and so does every stamped row.
+    'biobuzz 2v2 (2d)': ['ad551ca3662a7248', 'b16e395305297166', '4230d5016ff62288', '0ce7158bcb2ee295', '9642e7f455d6e883', '2a2967c8b44607e4'],
+    'biobuzz 2v2 (2d) @ intake down': ['ebaba70c07eb22ec', '7da7995aa460c7d9', 'e118ad5585c40051', 'f8e1ecf39d9702a6', '23d1e3a42588f044', 'd7b480b14ef5d8ba'],
     'biobuzz 2v2 (2d) @ patch 17': ['ebaba70c07eb22ec', '4c8da66903e56fbd', '7e9b56cf44515bee', '8c88d39a64e5a7ec', 'b9e5ba5eb6e56f32', '48a05a896bb5f333'],
     'biobuzz 2v2 (2d) @ patch 16': ['1787f9db6e42a6cf', '86d58535885a3052', 'ba6ec9bf762d24dc', '6b1bf73d7f1fe16f', 'fe56c160b93cf5e0', '0b85325cc573c0c2'],
     'biobuzz 2v2 (2d) @ patch 15': ['e65f7c3964230913', '6f68588aa66c4d59', 'e286a07b1924a9be', '6f0b8bfba1c7f575', '1c4d19edb45e82c8', '139f02a2a492f95f'],
@@ -112,16 +115,33 @@ export function goldenChecks(check: Check): void {
       every: 400,
     },
     {
-      name: 'biobuzz 2v2 (2d) @ patch 17',
+      name: 'biobuzz 2v2 (2d) @ intake down',
       game: 'biobuzz',
       build: () =>
         armed(
-          createBiobuzzWorld('match', 31, [
+          intakeStaysDown(createBiobuzzWorld('match', 31, [
             setup(0, 'blue', preset(0), 0),
             setup(1, 'red', preset(1), 0),
             setup(2, 'blue', preset(2), 1),
             setup(3, 'red', preset(3), 1),
-          ]),
+          ])),
+        ),
+      step: biobuzzStep,
+      command: bbCommand,
+      ticks: 2400,
+      every: 400,
+    },
+    {
+      name: 'biobuzz 2v2 (2d) @ patch 17',
+      game: 'biobuzz',
+      build: () =>
+        armed(
+          intakeStaysDown(createBiobuzzWorld('match', 31, [
+            setup(0, 'blue', preset(0), 0),
+            setup(1, 'red', preset(1), 0),
+            setup(2, 'blue', preset(2), 1),
+            setup(3, 'red', preset(3), 1),
+          ])),
         ),
       patch: 17,
       step: biobuzzStep,
@@ -134,12 +154,12 @@ export function goldenChecks(check: Check): void {
       game: 'biobuzz',
       build: () =>
         armed(
-          createBiobuzzWorld('match', 31, [
+          intakeStaysDown(createBiobuzzWorld('match', 31, [
             setup(0, 'blue', preset(0, false), 0),
             setup(1, 'red', preset(1, false), 0),
             setup(2, 'blue', preset(2, false), 1),
             setup(3, 'red', preset(3, false), 1),
-          ]),
+          ])),
         ),
       patch: 16,
       step: biobuzzStep,
@@ -152,12 +172,12 @@ export function goldenChecks(check: Check): void {
       game: 'biobuzz',
       build: () =>
         armed(
-          createBiobuzzWorld('match', 31, [
+          intakeStaysDown(createBiobuzzWorld('match', 31, [
             setup(0, 'blue', preset(0, false), 0),
             setup(1, 'red', preset(1, false), 0),
             setup(2, 'blue', preset(2, false), 1),
             setup(3, 'red', preset(3, false), 1),
-          ]),
+          ])),
         ),
       patch: 15,
       step: biobuzzStep,
@@ -170,12 +190,12 @@ export function goldenChecks(check: Check): void {
       game: 'biobuzz',
       build: () =>
         armed(
-          createBiobuzzWorld('match', 31, [
+          intakeStaysDown(createBiobuzzWorld('match', 31, [
             setup(0, 'blue', preset(0, false), 0),
             setup(1, 'red', preset(1, false), 0),
             setup(2, 'blue', preset(2, false), 1),
             setup(3, 'red', preset(3, false), 1),
-          ]),
+          ])),
         ),
       patch: 9,
       step: biobuzzStep,
@@ -188,12 +208,12 @@ export function goldenChecks(check: Check): void {
       game: 'biobuzz',
       build: () =>
         armed(
-          createBiobuzzWorld('match', 31, [
+          intakeStaysDown(createBiobuzzWorld('match', 31, [
             setup(0, 'blue', preset(0, false), 0),
             setup(1, 'red', preset(1, false), 0),
             setup(2, 'blue', preset(2, false), 1),
             setup(3, 'red', preset(3, false), 1),
-          ]),
+          ])),
         ),
       patch: 12,
       step: biobuzzStep,

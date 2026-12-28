@@ -34968,7 +34968,7 @@ function impStandardRun(g: GameId | 'bb3d', phase: 'auto' | 'teleop', patch?: nu
   const { w, step: st } = impWorld(g, specs);
   // a replay recorded under an older `SIM_PATCH` — hashed WITHOUT the field, so the pin is the world's
   if (patch !== undefined) stampReplayRules(w, [], patch);
-  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
+  if (patch !== undefined && (g === 'bb3d' || g === 'biobuzz')) intakeStaysDown(w); // patches 20 and 23 (2D) have no gate: these pins are the held-down run
   w.match.phase = phase;
   w.match.phaseTimeLeft = phase === 'auto' ? 30 : 25;
   const out: string[] = [];
@@ -38373,8 +38373,10 @@ function impPlayCheck(g: GameId): void {
 const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
-  biobuzz: 'held=2038 85019491:3381171066 1144905810:2852808618 340157110:3962862732',
-  bb3d: 'held=970 1542181074:210776026 44458035:1097668498',
+  // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
+  // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
+  biobuzz: 'held=2169 656641020:3669384901 1214768170:3902662839 1799993521:1336478691',
+  bb3d: 'held=706 3769757327:3120077562 997766378:923694026',
 };
 // `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 20 (the intake folds and lifts, and a robot starts nearer the wall its
 // back mouth faces); with the intakes held down it lands on this, as before
@@ -38485,7 +38487,7 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
     g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
   );
   if (patch !== undefined) stampReplayRules(w, [], patch);
-  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
+  if (patch !== undefined && (g === 'bb3d' || g === 'biobuzz')) intakeStaysDown(w); // patches 20 and 23 (2D) have no gate: these pins are the held-down run
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -47151,7 +47153,7 @@ function fxImportFixed(): RobotSpec {
   const newest = gates.reduce((a, g) => (g.n > a.n ? g : a), { n: 0, at: '' });
   check('sim patch: the gates were found (the next check is not vacuous)', gates.length >= 20, String(gates.length));
   // patches with no gate, each by the owner's decision: their rule runs for every replay (the ledger says so)
-  const ungated = [20, 21, 22]; // the BIOBUZZ 3D intake that folds and lifts; the BIOBUZZ build rules (`deck.ts`), twice
+  const ungated = [20, 21, 22, 23]; // the BIOBUZZ 3D intake that folds and lifts; the build rules (`deck.ts`), twice; the fold in 2D
   check(
     'sim patch: SIM_PATCH is the newest gate the code has, or a patch named as having none (a lower value stamps every new replay below rules it was recorded with)',
     Math.max(newest.n, ...ungated) === Cfg.SIM_PATCH && ungated.every((n) => !gates.some((g) => g.n === n) && readFileSync('src/config.ts', 'utf8').includes(` *  ${n}  BIOBUZZ`)),

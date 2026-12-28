@@ -59,7 +59,8 @@ function fnv(s: string): number {
  * assists on, the fire button on a cadence. Never re-record one to make a fixed-shooter change pass.
  */
 const PINS: Record<'2d' | '3d', string> = {
-  '2d': 'fired=15 3609320608:1054130255 740789708:2963145991 3978447150:2116447093',
+  // (2026-12-28, `SIM_PATCH` 23, no gate: 2D starts folded too. The stamped 2D pins, run with the intakes held down, did not move)
+  '2d': 'fired=19 4288684633:3130344033 2125862618:1088464864 29070133:157151703',
   '3d': 'fired=14 3793651823:2177791772 426371831:2978112452',
 };
 /** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
@@ -149,7 +150,7 @@ function pinRun(physics: '2d' | '3d', ticks: number, patch?: number): string {
   );
   if (patch !== undefined) {
     stampReplayRules(w, [], patch);
-    intakeStaysDown(w, { 3: { x: -46.17400000000001, y: 58.77400000007168 } });
+    intakeStaysDown(w, physics === '3d' ? { 3: { x: -46.17400000000001, y: 58.77400000007168 } } : {});
   }
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;

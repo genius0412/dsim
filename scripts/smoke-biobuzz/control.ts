@@ -8,7 +8,7 @@ import { type BbIntakeSpec } from '../../src/games/biobuzz/mechs';
 import { bbMouths } from '../../src/games/biobuzz/robot';
 import { BB_CONTROL_REARM_S, BB_MOMENTARY_S, updateBiobuzzPenalties } from '../../src/games/biobuzz/penalties';
 import { footprintExtents } from '../../src/sim/field';
-import { type Check, cmd, setup } from './harness';
+import { intakeDown, type Check, cmd, setup } from './harness';
 
 /**
  * G407 AND G408 AS MANUAL TU07 AND THE Q&A HAVE THEM (`SIM_PATCH` 13, 2026-11-01).
@@ -47,6 +47,7 @@ function field(physics: Physics, robots: { id: number; alliance: Alliance; spec?
     undefined,
     physics,
   );
+  if (physics === '2d') intakeDown(w);
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 110;
   if (patch !== undefined) stampReplayRules(w, [], patch);

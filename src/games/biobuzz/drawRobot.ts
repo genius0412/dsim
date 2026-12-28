@@ -58,6 +58,7 @@ import {
   bbBoxTubeStages,
   type BbBoxTubeFrame,
 } from './config';
+import { bbStagePose, bbStageRules } from './intakeStage';
 import { type BbPlanRect, bbIntakePlan, bbIntakeRoller, bbVectorLines } from './intakeWheels';
 import { type BbLauncherSpec, type BbLiftSpec, bbHasHead, bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbNectarRejectOf, bbRampOnEdge } from './mechs';
 import {
@@ -202,7 +203,7 @@ export function drawBiobuzzRobot(
   // Every branch below is gated on `imp`, so a standard robot draws exactly what it did.
   const imp = r.spec.imported;
   let pictured = false;
-  const fx = bbFootprint(r.spec);
+  const fx = drawnExtents(r, world);
   ctx.save();
   if (imp) {
     clipToHull(ctx, imp);
@@ -220,7 +221,7 @@ export function drawBiobuzzRobot(
   }
 
   if (pictured) drawMouthState(ctx, bbMouths(r.spec), intaking);
-  else drawBiobuzzIntake(ctx, r, intaking, accent);
+  else drawBiobuzzIntake(ctx, r, intaking, accent, world);
 
   // The turretless launcher (chassis-fixed). The dumper sits just inside its MOUNTED edge: rotate
   // the local frame to that edge and draw the same shape, so a left/right mount spans the chassis
@@ -378,6 +379,43 @@ function drawFrontBack(ctx: CanvasRenderingContext2D, spec: RobotSpec): void {
   ctx.stroke();
 }
 
+/** how much of the frame a folded stage lies over, seen from above (in): the recess it folds into */
+const FOLDED_OVER_FRAME = 2.8;
+
+/**
+ * A MOUTH FOLDED UP FOR THE START, FROM ABOVE (`bbStagePose`): the stage swung up over its pivot, so it is shorter
+ * and drawn back over the frame, its outer end where the sim has it (`foldedOut`). Called inside the mouth's own
+ * frame, `rail` being the chassis's edge in it. A mouth that is down is not touched.
+ */
+function foldMouth(ctx: CanvasRenderingContext2D, r: RobotState, i: number, rail: number, world: World | undefined): void {
+  const rule = r.bbStage && bbStageRules(r.spec)[i];
+  const fold = rule ? bbStagePose(r, i, world?.time ?? 0).fold : 0;
+  if (!rule || fold <= 0) return;
+  // the stage runs from the frame line to `out`; folded, from `FOLDED_OVER_FRAME` behind it to `foldedOut`
+  const inner = -FOLDED_OVER_FRAME * fold;
+  const outer = rule.out + (rule.foldedOut - rule.out) * fold;
+  const k = Math.min(1, (outer - inner) / rule.out);
+  ctx.translate(rail + outer - k * rule.out - k * rail, 0);
+  ctx.scale(k, 1);
+}
+
+/** the footprint the sprite is clipped to: the sim's, with a mouth on its way down where it is drawn */
+function drawnExtents(r: RobotState, world: World | undefined): { front: number; rear: number; half: number } {
+  const e = bbFootprint(r.spec);
+  if (!r.bbStage) return e;
+  let half = 0;
+  bbStageRules(r.spec).forEach((q, i) => {
+    const fold = bbStagePose(r, i, world?.time ?? 0).fold;
+    // (a double's head past its edge is on the robot whether the intake is up or not)
+    const at = (down: number, face: number): number => down + (Math.min(down, face + Math.max(q.foldedOut, q.head)) - down) * fold;
+    if (q.edge === 'front') e.front = at(e.front, r.spec.length / 2);
+    else if (q.edge === 'back') e.rear = at(e.rear, r.spec.length / 2);
+    else half = Math.max(half, at(e.half, r.spec.width / 2));
+  });
+  if (half > 0) e.half = half;
+  return e;
+}
+
 /**
  * The full-width SWEEPER, drawn on every mounted edge (front, back, both flanks, or both
  * ends). THE DRAWN MECHANISM IS THE GRAB AREA: it fills exactly one `bbMouths` rect, the same
@@ -387,14 +425,15 @@ function drawFrontBack(ctx: CanvasRenderingContext2D, spec: RobotSpec): void {
  * (`bbIntakePlan`): two thin arms, one shaft of separate wheels with the mat in sight between them, and
  * the flat bar (POLLEN only) or the guard sheet (POLLEN + NECTAR) over the front. Always drawn down.
  */
-function drawBiobuzzIntake(ctx: CanvasRenderingContext2D, r: RobotState, on: boolean, accent: string): void {
-  for (const m of bbMouths(r.spec)) {
+function drawBiobuzzIntake(ctx: CanvasRenderingContext2D, r: RobotState, on: boolean, accent: string, world: World | undefined): void {
+  for (const [i, m] of bbMouths(r.spec).entries()) {
     const f = bbMouthFrame(m, r.spec.length / 2, r.spec.width / 2);
     const d = f.depth;
     const h = f.half;
     ctx.save();
     ctx.translate(f.ox, f.oy);
     ctx.rotate(f.rot);
+    foldMouth(ctx, r, i, f.rail, world);
 
     // polycarb floor — a HINT of a tray, not a slab. Only OUTSIDE the frame line: the part of
     // the mouth that reaches back inside the chassis IS the chassis, and tinting it washes out
@@ -449,7 +488,7 @@ function drawNectarBar(ctx: CanvasRenderingContext2D, r: RobotState, world: Worl
   const t = world ? clamp((world.time - (r.bbBarAt ?? -Infinity)) / BB_BAR_DEPLOY_S, 0, 1) : 1;
   const ease = t * t * (3 - 2 * t);
   const e = r.bbBarOut ? ease : 1 - ease;
-  for (const m of bbMouths(r.spec)) {
+  for (const [i, m] of bbMouths(r.spec).entries()) {
     const f = bbMouthFrame(m, r.spec.length / 2, r.spec.width / 2);
     // it turns on the roller's shaft, and down it is 0.4 in past the tip line
     const { back } = bbIntakeRoller(r.spec, f.half, m.edge);
@@ -458,6 +497,7 @@ function drawNectarBar(ctx: CanvasRenderingContext2D, r: RobotState, world: Worl
     ctx.save();
     ctx.translate(f.ox, f.oy);
     ctx.rotate(f.rot);
+    foldMouth(ctx, r, i, f.rail, world);
     // the two arms, pivot to bar
     ctx.strokeStyle = ALU_MID;
     ctx.lineWidth = 0.35;
@@ -491,7 +531,7 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
   // a `bar` sorter's NECTAR bar on any intake but the ramp (whose ramp is its bar)
   if (kind !== 'ramp' && bbNectarRejectOf(r.spec) === 'bar') drawNectarBar(ctx, r, world);
   if (kind === 'sweeper') return;
-  for (const m of bbMouths(r.spec)) {
+  for (const [i, m] of bbMouths(r.spec).entries()) {
     // a ramp is drawn at the mouth that carries it, and nowhere else (`bbRampOnEdge`)
     if (kind === 'ramp' && !bbRampOnEdge(r.spec, m.edge)) continue;
     const f = bbMouthFrame(m, r.spec.length / 2, r.spec.width / 2);
@@ -499,6 +539,7 @@ export function drawBiobuzzIntakeReach(ctx: CanvasRenderingContext2D, r: RobotSt
     ctx.save();
     ctx.translate(f.ox, f.oy);
     ctx.rotate(f.rot);
+    foldMouth(ctx, r, i, f.rail, world);
 
     if (kind === 'siderollers') {
       const wheelV = bbSideRollerOffsets(r.spec, mouthAxes(m, r.spec.length / 2, r.spec.width / 2));

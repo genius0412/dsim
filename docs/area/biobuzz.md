@@ -97,7 +97,7 @@ Spec: `docs/biobuzz/plan-3d.md` (owner decisions in §12). **One game, two physi
 `World.biobuzz.physics` is `'2d' | '3d'` (absent reads `'2d'`; read it ONLY through
 `biobuzzPhysics(world)`); `biobuzzStep` dispatches to `step2d` (the untouched pipeline above) or
 `step3d`. The 2D pipeline is PERMANENT (owner rule): every existing check must stay
-byte-identical.
+byte-identical. (`SIM_PATCH` 23 is the owner's one exception so far: the start's fold, below.)
 
 ⚠️ **EVERY SERVER-CONNECTED MATCH IS 3D — nobody picks** (owner ruling, 2026-09-18). Record runs,
 ranked, matchmade, custom code rooms, spectators and LAN all run `'3d'` for a game whose
@@ -904,7 +904,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
       with 96 mm wheels, 1.35 to 3 for side rollers, 2.15 to 2.5 under a double's bearing, 2.5 at most on a 10 in robot
       (`fold/footprint`). It was the full reach, 3 to 5, for every ramp. A mouth that is only folded for the start is not
       solid any other way in play: a LIFTED ramp mouth is solid as lowered. A double's head past its edge counts too
-      (`BbStageRule.head`). A ramp or NECTAR bar asked for before the intake is down waits for it (`bbRampHeldUp`).
+      (`BbStageRule.head`). A ramp or NECTAR bar asked for before the intake is down waits for it, tap or hold (`bbRampHeldUp`, `bbRampWait`).
     - **Folded**, the mouth is one lintel as deep as the stage still stands out. **Lifted**, it is one flat box over the whole
       mouth, up by the lift, at the full reach. ⚠️ Never two arms: a fork caught on the HIVE's foot bars and yawed the
       robot. Below it the mouth is open to the frame, so a foot bar passes under and meets the frame's flat face.
@@ -921,8 +921,13 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
       tick: the ramp first.
     - **The start** is seated on the FOLDED footprint (`bbStartFootprint`: spawn, `bbEvalStart`, `bbSnapStart`, the editor's
       outline). A pose saved for the lowered footprint is still legal. LEAVE counts a wall that either footprint touches
-      (`bbWallsAtStart`), or a robot seated folded, or one seated lowered, had left by standing still. In 2D the
-      intake is always down.
+      (`bbWallsAtStart`), or a robot seated folded, or one seated lowered, had left by standing still.
+    - **2D HAS THE FOLD AND NOT THE LIFT** (`SIM_PATCH` 23, `intakeStages2d` in `play.ts`): from above a lifted intake has the
+      lowered one's footprint. A folded mouth is drawn in from `robotExtents` and comes down once the band it adds is clear of
+      walls, structures and robots. ⚠️ Both flanks go together: the 2D footprint is as wide to the left as to the right, so one
+      flank down pushed a robot 0.7 in off the wall its other flank was folded against. `drawRobot.ts` (`foldMouth`) draws it.
+    - ⚠️ **A STAGED 2D SCENE STARTS FOLDED TOO.** One set part-way through a match drops the state (`intakeDown`, the harness);
+      `intakeStaysDown` gives the run from before the patch, bit for bit.
     - Bots, autos and Zenith's outline read the LOWERED footprint: that is what drives. An import has no stage.
   - **What folds inside 18 in.** `L.out` is how far the folded stage stands past the frame. The robot fits if
     its length (or width, for a flank) plus the `out` of both ends is 18 or less. Every starter robot fits

@@ -41,6 +41,7 @@ import {
 import { coerceBiobuzzSpec, BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { biobuzzStep } from '../../src/games/biobuzz/step';
+import { disposeEngineFor } from '../../src/games/biobuzz/sim3d/engineImpl';
 import type { Check } from './harness';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -599,8 +600,12 @@ export function aiPerfChecks(check: Check): void {
    * machine's load rather than the code's cost. The numbers to compare a suspicious run against
    * are in the printed line and here: on an idle dev box this scene is median 0.345 ms, p95
    * 0.498, p99 0.608, and the four bot decisions together are 0.004 ms.
+   *
+   * ⚠️ **TIMED ON A WARM PROCESS** (2026-12-27): the same match runs once first, untimed. A room server has been up
+   * for hours; a fresh one spends its first match compiling. On a 2.1 GHz cloud machine that first match read p95
+   * 1.61 to 1.69 ms on production's code and alpha's alike, over the budget, and the next ones 1.24 to 1.42.
    */
-  {
+  for (const timed of [false, true]) {
     const seats = [
       seat(0, 'blue', 0, false),
       seat(1, 'blue', 1, false),
@@ -619,12 +624,14 @@ export function aiPerfChecks(check: Check): void {
       const t1 = performance.now();
       biobuzzStep(world, SIM_DT, cmds);
       const t2 = performance.now();
-      if (t >= 120) {
+      if (timed && t >= 120) {
         think.push(t1 - t0);
         step.push(t2 - t1);
       }
     }
     for (const b of bots) b.dispose?.();
+    disposeEngineFor(world);
+    if (!timed) continue;
     const pct = (a: number[], p: number): number => {
       const s = [...a].sort((x, y) => x - y);
       return s[Math.min(s.length - 1, Math.floor(s.length * p))];

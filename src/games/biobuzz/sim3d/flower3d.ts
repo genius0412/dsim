@@ -19,6 +19,7 @@ import { bbIntakeKindOf, bbLiftOf } from '../mechs';
 import { bbFlowerAtIntake, bbFlowerAtIntakeMouth } from '../play';
 import { bbFlowerInReach, bbRampSettled } from '../robot';
 import { bbStageTakes } from '../intakeStage';
+import { bbEdgeOfNormal } from '../mounts';
 import { importSideRollersPre6 } from '../importMech';
 import type { BbMouthAxes } from '../robot';
 import { flowerAtRetrieval } from './flowerTube';
@@ -313,9 +314,6 @@ function rampRollerDrive(world: World, rob: RobotState, ax: BbMouthAxes, ball: A
   }
 }
 
-/** the chassis edge an outward unit normal names, in the robot's frame */
-const edgeOf = (n: { x: number; y: number }): string => (n.x > 0.5 ? 'front' : n.x < -0.5 ? 'back' : n.y > 0 ? 'left' : 'right');
-
 export function flowerRetrieve3d(
   world: World,
   bb: BiobuzzState,
@@ -348,7 +346,7 @@ export function flowerRetrieve3d(
   const zc = ball.z + r; // ball.z is the BOTTOM; the bite tests want the CENTRE
   const zEligible = flowerAtRetrieval(zc) && bbBites(reach.z[0], reach.z[1], zc, r);
   // ...and a mouth that is folded or lifted has nothing down there to take it with
-  if (!bbStageTakes(rob, edgeOf(ax.n), ball.z + 2 * r, world.time)) return false;
+  if (!bbStageTakes(rob, bbEdgeOfNormal(ax.n), ball.z + 2 * r, world.time)) return false;
   const paced = world.time - rob.lastIntakeAt >= BB_FLOWER_RETRIEVE_S;
 
   /**
