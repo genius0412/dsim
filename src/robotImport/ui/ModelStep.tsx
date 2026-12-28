@@ -326,6 +326,7 @@ export function ModelStep({
         <div className="ds-import-turns">
           <button
             type="button"
+            id="ri-select"
             className={`ds-btn small${parts.deleting ? ' primary' : ''}`}
             aria-pressed={parts.deleting}
             onClick={() => parts.onDeleting(!parts.deleting)}

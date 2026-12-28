@@ -2135,8 +2135,9 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     setDialog(null);
     if (!selected.length) return;
     const n = countOf(selected);
-    // the selection's tint would hide the new colour
+    // the selection's tint would hide the new colour; Color, off with nothing selected, gives its focus to Done
     setSelected([]);
+    pendingFocus.current = 'ri-select';
     if (doc && colorBodies(doc, selected, hex) !== doc) update((d) => colorBodies(d, selected, hex), { label: hex ? COPY.edits.color(n) : COPY.edits.resetColors });
   };
   // the colour dialog is about parts of the model it was opened on
