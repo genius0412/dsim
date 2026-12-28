@@ -26,6 +26,7 @@ import { defaultMechFor, mechHandlesFor, mechRobotToModel, validateMechFor } fro
 import { invalidateImportedAssets, registerImportedAssets, unregisterImportedAssets } from '../../render/importedAssets';
 import { COPY } from './copy';
 import { boxForRow } from '../boxPick';
+import { bodyColor, colorsFull, PART_COLORS_MAX, withColors } from '../partColors';
 import { SolidIndex } from '../solids';
 import { DrivetrainStep } from './DrivetrainStep';
 import { dropDraft, flushDraft, forgetLiveDraft, keepDraft, liveDraft, onDraftSaveFailure, restoreDraft, type LiveDraft } from './draftStore';
@@ -45,6 +46,7 @@ import {
   buildFromCad,
   buildReadPlacements,
   buildReread,
+  colorBodies,
   deleteBodies,
   frameMoved,
   floatingOffer,
@@ -60,6 +62,7 @@ import {
   turretOnRing,
   withoutDefaults,
   defaultsIn,
+  resetColors,
   restoreBodies,
   reviewItems,
   reviewSummary,
@@ -109,6 +112,7 @@ import {
 import { downloadBytes, shareBytes, shareFileName } from './exportRobot';
 import { checkImportFiles } from './fileSelection';
 import { libraryChanged, postRobotNotice, takeHandedFiles } from './handoff';
+import { ColorDialog } from './ColorDialog';
 import { ConfirmDialog, DuplicateDialog } from './LibraryDialogs';
 import { MechanismsStep } from './MechanismsStep';
 import { ModelStep } from './ModelStep';
@@ -416,6 +420,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     | { kind: 'discard' }
     | { kind: 'dup'; name: string; replace: () => void; keepBoth: () => void }
     | { kind: 'clear' }
+    | { kind: 'color' }
     | null
   >(null);
   const gen = useRef(0);
@@ -1284,7 +1289,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     if (cur.baked?.stamp === stamp) return cur.baked;
     const r = await e.bake({
       // every triangle at Full detail; what was measured otherwise
-      modelParts: normalised.shownParts ?? normalised.modelParts,
+      modelParts: withColors(normalised.shownParts ?? normalised.modelParts, cur.doc.setup.colors),
       origin: normalised.measurement.origin,
       descriptor: built.spec.imported,
       motion: normalised.measurement.motion,
@@ -2113,6 +2118,29 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       (d) => ({ ...d, setup: { ...d.setup, keepFloating: [...new Set([...(d.setup.keepFloating ?? []), ...floatingBodies])].sort((a, b) => a - b) } }),
       { label: COPY.edits.keepFloating },
     );
+  // ---- the parts' colours (`partColors.ts`): drawn and baked, never measured or searched on
+  const colors = doc?.setup.colors;
+  const colorKey = JSON.stringify(colors?.map((c) => [c.color, c.bodies]) ?? 0);
+  // what is drawn, made again only when its own arrays or a colour change: every triangle at Full detail, whose
+  // measured copy is only clicked and keeps the file's colours
+  const drawnFrom = normalised?.shownParts ?? normalised?.modelParts;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const drawn = useMemo(() => (drawnFrom ? withColors(drawnFrom, colors) : null), [drawnFrom, colorKey]);
+  const coloredBodies = useMemo(() => {
+    const gone = new Set(removed ?? []);
+    return (colors ?? []).flatMap((c) => c.bodies.filter((b) => !gone.has(b)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [colorKey, removed]);
+  const colorParts = (hex: string | null): void => {
+    setDialog(null);
+    if (!selected.length) return;
+    const n = countOf(selected);
+    // the selection's tint would hide the new colour
+    setSelected([]);
+    if (doc && colorBodies(doc, selected, hex) !== doc) update((d) => colorBodies(d, selected, hex), { label: hex ? COPY.edits.color(n) : COPY.edits.resetColors });
+  };
+  // the colour dialog is about parts of the model it was opened on
+  useEffect(() => setDialog((d) => (d?.kind === 'color' ? null : d)), [model]);
   // the mode belongs to the Model step: leaving it ends the mode and drops the selection
   useEffect(() => {
     if (step === 0) return;
@@ -2123,7 +2151,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const deleteRef = useRef<() => void>(() => {});
   deleteRef.current = () => deleteParts(selected);
   useEffect(() => {
-    if (!deletePicking) return;
+    // a dialog over the model has the keys
+    if (!deletePicking || dialog) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       const t = e.target as HTMLElement | null;
@@ -2133,7 +2162,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [deletePicking]);
+  }, [deletePicking, dialog]);
   /** a click in the preview while deleting: that part (every body of its CAD solid) alone is the selection,
    *  or Shift adds or takes it out */
   const onSelectBody = (body: number, shift: boolean): void => {
@@ -2265,8 +2294,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   // on Mechanisms, the moving parts on theirs, and all of it on Review
   const previewState = m && normalised
     ? {
-        parts: normalised.modelParts,
-        shown: normalised.shownParts ?? null,
+        parts: normalised.shownParts ? normalised.modelParts : drawn,
+        shown: normalised.shownParts ? drawn : null,
         hull: m.hull,
         wheels: step === 0 || step === 1 || step === REVIEW_STEP ? shownWheels : null,
         contacts: step === 0 ? m.wheels.contacts : null,
@@ -2668,7 +2697,13 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
                   apart: apart?.length ?? 0,
                   selected: selected.length,
                   deleting,
-                  shown: { deleted: removed?.length ? countOf(removed) : 0, apart: apartCount, selected: selected.length ? countOf(selected) : 0 },
+                  colored: coloredBodies.length,
+                  shown: {
+                    deleted: removed?.length ? countOf(removed) : 0,
+                    apart: apartCount,
+                    selected: selected.length ? countOf(selected) : 0,
+                    colored: coloredBodies.length ? countOf(coloredBodies) : 0,
+                  },
                   countOf,
                   floating: floating.length
                     ? { count: countOf(floatingBodies), near: floating[0].gapIn, far: floating[floating.length - 1].gapIn }
@@ -2678,6 +2713,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
                     setSelected([]);
                   },
                   onDelete: () => deleteParts(selected),
+                  onColor: () => setDialog({ kind: 'color' }),
+                  onResetColors: () => update(resetColors, { label: COPY.edits.resetColors }),
                   onLeaveOut: () => leaveOutParts(selected),
                   onIncludeAll: includeAllParts,
                   onRestore: restoreParts,
@@ -2798,6 +2835,16 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
             setDialog(null);
             clearMotionEdits();
           }}
+          onClose={() => setDialog(null)}
+        />
+      ) : dialog?.kind === 'color' && selected.length && normalised ? (
+        <ColorDialog
+          title={COPY.colorTitle(countOf(selected))}
+          initial={bodyColor(normalised.shownParts ?? normalised.modelParts, selected[0], colors) ?? '#808080'}
+          canReset={selected.some((b) => colors?.some((c) => c.bodies.includes(b)))}
+          full={(hex) => (colorsFull(colors, selected, hex) ? COPY.colorsFull(PART_COLORS_MAX) : null)}
+          onApply={colorParts}
+          onReset={() => colorParts(null)}
           onClose={() => setDialog(null)}
         />
       ) : dialog?.kind === 'dup' ? (

@@ -442,6 +442,7 @@ export function cleanExit(v: unknown): FoundMotion['exit'] | null {
 /**
  * THE SETUP WITHOUT WHAT A DETAIL CHANGE KEEPS (`CarryWas`, `ImportSetup.stillWas`, `listWas`, `parkedRows`,
  * `parkedHood`): device only, never in a library record, a share file or a room send, and dropped on every read.
+ * The part colours with it (`ImportSetup.colors`): the mesh is baked in them, so a file that names any is not ours.
  */
 export function withoutCarry(s: ImportSetup): ImportSetup {
   const row = <T extends { was?: unknown }>(g: T): T => {
@@ -451,7 +452,7 @@ export function withoutCarry(s: ImportSetup): ImportSetup {
     return o;
   };
   const out: ImportSetup = { ...s };
-  for (const k of ['stillWas', 'listWas', 'parkedRows', 'parkedHood', 'hoodOut', 'detailHome'] as const) delete out[k];
+  for (const k of ['stillWas', 'listWas', 'parkedRows', 'parkedHood', 'hoodOut', 'detailHome', 'colors'] as const) delete out[k];
   if (Array.isArray(s.motion) && s.motion.some((g) => isObj(g) && 'was' in g)) out.motion = s.motion.map(row);
   const bare = (r: RemovedRow): RemovedRow => ({ ...r, row: row(r.row), ...(Array.isArray(r.under) ? { under: r.under.map((u) => (isObj(u?.rec) ? { ...u, rec: bare(u.rec) } : u)) } : {}) });
   if (Array.isArray(s.removedRows) && s.removedRows.some((r) => isObj(r?.row) && ('was' in r.row || r.under))) out.removedRows = s.removedRows.map(bare);

@@ -47,14 +47,18 @@ export interface PartsControls {
   /** bodies selected while `deleting` */
   selected: number;
   deleting: boolean;
-  /** the three above as a person counts them: CAD solids (`SolidIndex.count`), null when not known */
-  shown: { deleted: number | null; apart: number | null; selected: number | null };
+  /** bodies in a colour of the player's (`ImportSetup.colors`) */
+  colored: number;
+  /** the four above as a person counts them: CAD solids (`SolidIndex.count`), null when not known */
+  shown: { deleted: number | null; apart: number | null; selected: number | null; colored: number | null };
   /** how many CAD solids `bodies` are (null: not known) */
   countOf: (bodies: readonly number[]) => number | null;
   /** what floats apart from the robot and has not been kept: its solids, and the nearest and farthest gap */
   floating: { count: number | null; near: number; far: number } | null;
   onDeleting: (on: boolean) => void;
   onDelete: () => void;
+  onColor: () => void;
+  onResetColors: () => void;
   onLeaveOut: () => void;
   onIncludeAll: () => void;
   onRestore: () => void;
@@ -299,8 +303,8 @@ export function ModelStep({
       <div className="ds-field" id="ri-parts">
         <span className="cap">
           {COPY.parts}
-          {parts.selected || parts.deleted || parts.apart ? (
-            <span>{COPY.partsState(parts.deleting && parts.selected ? parts.shown.selected : 0, parts.deleted ? parts.shown.deleted : 0, parts.apart ? parts.shown.apart : 0)}</span>
+          {parts.selected || parts.deleted || parts.apart || parts.colored ? (
+            <span>{COPY.partsState(parts.deleting && parts.selected ? parts.shown.selected : 0, parts.deleted ? parts.shown.deleted : 0, parts.apart ? parts.shown.apart : 0, parts.colored ? parts.shown.colored : 0)}</span>
           ) : null}
         </span>
         {parts.floating ? (
@@ -330,6 +334,9 @@ export function ModelStep({
           </button>
           {parts.deleting ? (
             <>
+              <button type="button" className="ds-btn small" disabled={!parts.selected} onClick={parts.onColor}>
+                {COPY.color}
+              </button>
               <button type="button" className="ds-btn small" disabled={!parts.selected} onClick={parts.onLeaveOut}>
                 {COPY.leaveOut}
               </button>
@@ -341,6 +348,11 @@ export function ModelStep({
           {parts.apart ? (
             <button type="button" className="ds-btn ghost small" onClick={parts.onIncludeAll}>
               {COPY.includeAll}
+            </button>
+          ) : null}
+          {parts.colored ? (
+            <button type="button" className="ds-btn ghost small" onClick={parts.onResetColors}>
+              {COPY.colorsReset}
             </button>
           ) : null}
           {parts.deleted ? (

@@ -33,8 +33,8 @@ import { carryAims, exitCleared, rememberAims, type TurretAim } from './motionLi
 
 export { hashOf };
 
-/** the setup fields the Moving parts step (and a Detail change's carry) writes: none of them reaches the search */
-export const MOVING_KEYS = ['motion', 'removedRows', 'notMoving', 'hood', 'foundMotion', 'stillWas', 'listWas', 'parkedRows', 'parkedHood', 'hoodOut', 'detailHome', 'removedFound', 'motionFinder'] as const;
+/** the setup fields the Moving parts step (and a Detail change's carry) writes, and the part colours: none of them reaches the search */
+export const MOVING_KEYS = ['motion', 'removedRows', 'notMoving', 'hood', 'foundMotion', 'stillWas', 'listWas', 'parkedRows', 'parkedHood', 'hoodOut', 'detailHome', 'removedFound', 'motionFinder', 'colors'] as const;
 /** the placements the Moving parts step sets (the exit point, a fixed launcher's facing) */
 const SHOT_KEYS = ['shooter', 'shooter2', 'shooterYawDeg'] as const;
 

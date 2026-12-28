@@ -2267,7 +2267,7 @@ is picking its parts (not an axle, a pin, the hood or the exit point).
   player sees which. One box is one undo step, through `edits.pick` like a click, so the tags, the still list and the
   Detail carry read it the same. With Hide parts on, a box hides.
 - **Left out of the PR, and why.** Its "Mark parts as" palette: the per-section Add menus and click-to-open rows are
-  the way to add and open a row, and a second way is what Phase 1 removed. Its Lock (`MotionGroup.locked`): the tags
+  the way to add and open a row, and a second way of doing both is not added. Its Lock (`MotionGroup.locked`): the tags
   are worked out, never carried, and a launcher switch reads every turret again, edited or not; a stored lock breaks
   both, and what it guarded against here (a box stealing a row's parts) cannot happen. Its multi-row Delete: each row
   has Remove with Restore, and Clear edits is all of them.
@@ -2342,6 +2342,28 @@ the drive base generated again without them. `ImportSetup.apart` lists the bodie
   drivetrain and drops a bad optional list; the editor applies it when it opens a library record and
   `exportLibraryRobot` applies it before re-exporting. **A new `ImportSetup` field needs a line in it as
   well as in `isImportSetup`, or it is dropped on open.**
+
+### Part colours
+
+From PR 131, 2026-12-28 (`partColors.ts`, `ColorDialog.tsx`). Select parts, then Color: a hue and saturation wheel,
+Brightness and a hex field, one undo step. File colors puts every part back.
+
+- **`ImportSetup.colors`: one entry per colour, its bodies.** Drawn and baked (`withColors`), never measured and never
+  part of a search's key (`foundBasis`), so a colour moves no wheel and looks for nothing again. A colour on fifty
+  parts is one part of the mesh, one material and one draw per moving part, not fifty. At Full the measured copy that
+  is clicked keeps the file's colours; only what is drawn is painted. The finish is read off the new colour
+  (`finishOf`), as off a file's.
+- ⚠️ **The stored mesh is baked in them, so nothing else carries them**: `savedSetup` drops them on Save and Export,
+  `withoutCarry` on every read, so a share file's `colors` is never looked at. A robot opened again has its colours in
+  its mesh, and no file colour to go back to.
+- **A Detail change carries them by position** like the deleted parts (`carryColors`, an entry's own `was`): a part
+  gone at the other Detail waits and comes back in its colour. A part that is several bodies at one Detail and one at
+  the other takes a colour only when they all have it. They are not in the copy `comeHome` puts back (no search reads
+  them): it takes the ones here, carried.
+- **Bounded.** `PART_COLORS_MAX` (24) added colours. Each is another mesh on every moving part that has it, and the
+  relay takes 256 materials and 256 KiB of JSON, so `liteMesh` holds a lighter copy to 192 meshes (`mergeNearest`:
+  each moving part's biggest colours stay, the rest join the nearest). A CAD in many colours was over the caps before
+  this, and its robot was never relayed.
 
 ### The drop box, before a file is read
 
