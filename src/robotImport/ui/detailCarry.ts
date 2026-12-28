@@ -11,7 +11,7 @@ import { fromRanges } from '../solids';
 import { canonRow } from './motionList';
 import { foldAway, replay, sourcesOf, type Noted } from './awayEdits';
 import { changesOf, copied, hoodChanges, linkParts, mineOf, partsAsFound, partsMoved, searched, seenOf, cleanRecords, tidyEdits, TRUST_KEYS, trustOf, trustSeen } from './motionEdits';
-import type { CarryFrom, CarryLinks, CarryMine, CarryWas, DetailNote, HoodSetup, ImportSetup, MotionGroup, MotionRole, RemovedRow } from '../types';
+import type { CarryFrom, CarryLinks, CarryMine, CarryWas, DetailNote, HoodSetup, ImportSetup, MotionGroup, MotionRole, PartColor, RemovedRow } from '../types';
 
 /** a body's box: its centre and its size per axis, the file's frame */
 export interface BodyBox {
@@ -1125,6 +1125,24 @@ function carryList(list: number[] | undefined, was: CarryWas<number[]> | undefin
   return { list: r.refs.length ? r.refs : undefined, was: r.was };
 }
 
+/** the part colours, each carried as a list. A part that is several bodies there and one here takes a colour only when
+ *  every one of them has it. A body two colours claim (one of them parked while its part was given the other) is the
+ *  one's that has it now */
+function carryColors(s: ImportSetup, out: ImportSetup, ctx: CarryCtx): void {
+  const holder = new Map<number, number>();
+  (s.colors ?? []).forEach((c, i) => listThrough(c.bodies, mapAt(ctx, ctx.D)).live.forEach((b) => holder.set(b, i)));
+  const next = (s.colors ?? []).flatMap((c, i): PartColor[] => {
+    const r = carryList(c.bodies, c.was, ctx);
+    const bodies = (r.list ?? []).filter((b) => {
+      if (!holder.has(b)) holder.set(b, i);
+      return holder.get(b) === i;
+    });
+    return bodies.length || r.was ? [{ color: c.color, bodies, ...(r.was ? { was: { ...r.was, seen: seenOf({ list: bodies }) } } : {}) }] : [];
+  });
+  if (next.length) out.colors = next;
+  else delete out.colors;
+}
+
 /** every part a removed row's row names, and a hood's */
 const rowParts = (g: MotionGroup): number[] => [...g.bodies, ...(g.axisBody !== undefined ? [g.axisBody] : []), ...(g.axisLine ?? [])];
 const hoodParts = (h: HoodSetup): number[] => [...h.bodies, h.pin, ...(h.gears ?? []).flatMap((x) => x.bodies)];
@@ -1218,6 +1236,7 @@ export function carryDetail(s: ImportSetup, ctx: CarryCtx): ImportSetup {
   }
   if (Object.keys(lw).length) out.listWas = lw;
   else delete out.listWas;
+  carryColors(s, out, ctx);
   delete out.removedFound;
   delete out.solids;
   // the list as found is the old one's here until this Detail's lands (`FoundAsk.carried`): only the parts something
@@ -1340,6 +1359,8 @@ function comeHome(s: ImportSetup, ctx: CarryCtx): ImportSetup {
     if (float) out.keepFloating = float;
     else delete out.keepFloating;
   }
+  // the part colours are no moving-part choice and no search reads them: the ones here, carried
+  carryColors(s, out, ctx);
   // the exit point Clear puts back is a placement: it follows the frame with the placements (`followFrame` moves it
   // after this), so it is the one here, not the one as it was there
   if (out.foundMotion) {
@@ -1380,6 +1401,7 @@ export function ownChanged(s: ImportSetup): ImportSetup {
     for (const k of ['removed', 'apart', 'keepFloating'] as const) if (lw[k]) lw[k] = own(lw[k], { list: s[k] ?? [] });
     out.listWas = lw;
   }
+  if (s.colors?.some((c) => c.was)) out.colors = s.colors.map((c) => (c.was ? { ...c, was: own(c.was, { list: c.bodies }) } : c));
   // a change no step was written for: the note cannot give the copy back with it
   if (s.detailHome?.seen !== undefined && s.detailHome.seen !== trustSeen(s)) delete out.detailHome;
   else if (s.detailHome) out.detailHome = { ...s.detailHome, seen: trustSeen(out) };
@@ -1403,6 +1425,7 @@ export function stampSeen(s: ImportSetup): ImportSetup {
     }
     out.listWas = lw;
   }
+  if (s.colors?.some((c) => c.was)) out.colors = s.colors.map((c) => (c.was ? { ...c, was: { ...c.was, seen: seenOf({ list: c.bodies }) } } : c));
   if (out.detailHome) out.detailHome = { ...out.detailHome, seen: trustSeen(out) };
   return out;
 }
@@ -1475,6 +1498,7 @@ export function readsNamed(s: ImportSetup): Set<number> {
   }
   was(s.stillWas);
   for (const k of ['removed', 'apart', 'keepFloating'] as const) was(s.listWas?.[k]);
+  for (const c of s.colors ?? []) was(c.was);
   // the Detail before's own read too: what is changed here is made to the choices kept of it (`foldHome`)
   if (s.detailHome) out.add(s.detailHome.at);
   if (s.detailHome) for (const at of readsNamed({ ...(s.detailHome.setup as ImportSetup), triBudget: s.detailHome.at })) out.add(at);

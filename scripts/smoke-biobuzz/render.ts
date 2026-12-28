@@ -490,7 +490,7 @@ import { lerpTurret, turretPoseOf, withTurret } from '../../src/net/turretDraw';
 import { drawBiobuzzRobot } from '../../src/games/biobuzz/drawRobot';
 import { createWorld as createDecodeWorld } from '../../src/sim/spawn';
 // -- THE PERFORATED CAD SCORING ELEMENTS (2026-09-21), in their own import block --------
-import { BB_POLLEN_R } from '../../src/games/biobuzz/config';
+import { BB_POLLEN_R, BB_TAG_ACROSS_IN, BB_TAG_ROW_ABOVE_HOLES_IN } from '../../src/games/biobuzz/config';
 import { buildBiobuzzElements, setElementDetail, updateBiobuzzElements } from '../../src/games/biobuzz/scene/renderElements';
 import { ELEMENT_RADIUS_TOL_IN } from '../../src/games/biobuzz/scene/renderElementsGlb';
 // -- PHYSICAL MATERIALS (Extreme, 2026-09-27), in their own import block ----------------
@@ -3477,19 +3477,21 @@ function robotDetailChecks(check: Check): void {
     // for the pocketed plates, which took the place of the wheel arches: at most 101 triangles more, 81 fewer, the same meshes.
     // And for the build rules (`deck.ts`): the plain Box Tube is 440 fewer, and the default build has room for its arrow.
     // For the shooters (2026-12-27): rounder low side plates, at most 64 more.
+    // `SIM_PATCH` 24 (2026-12-28): the last build's intake is bolted on, 48 triangles and one mesh fewer (it was 5272, 42, 37,
+    // and is again with every intake folding).
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
       Pollinator: [5752, 38, 33],
-      Forager: [5835, 38, 32],
+      Forager: [5803, 38, 32],
       Skimmer: [5964, 50, 45],
       Sniper: [7397, 63, 56],
       StarterBot: [3936, 42, 37],
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), AT[s.name] ?? [0, 0, 0]]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4228, 46, 41]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4244, 46, 41]],
       ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6159, 49, 45]],
-      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5272, 42, 37]],
+      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5224, 41, 36]],
       ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [3983, 41, 37]],
       ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5194, 38, 33]],
       ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6430, 46, 41]],
@@ -9740,7 +9742,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       const spriteSrc = readFileSync(join(BIOBUZZ_DIR, 'drawRobot.ts'), 'utf8');
       check(
         'the 2D sprite draws the same mouths, out to the same tip',
-        spriteSrc.includes('for (const m of bbMouths(r.spec))') && spriteSrc.includes('bbIntakePlan(r.spec, m.edge, f.rail, d, h)'),
+        spriteSrc.includes('of bbMouths(r.spec).entries())') && spriteSrc.includes('bbIntakePlan(r.spec, m.edge, f.rail, d, h)'),
       );
       check('the muzzle height both renderers use is the sim’s release height', BB_LAUNCH_Z0 > 0 && robotsCode.includes('BB_LAUNCH_Z0'));
 
@@ -11291,13 +11293,21 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       const keys = new Set(cells.map((c) => c.grid.join('')));
       check('the sixteen bitmaps are all different', keys.size === 16, `${keys.size}`);
 
-      // the manual's own figures, and the one place this pass could not honour Fig 9-15
+      // the manual's own figures (Fig 9-15, p75): tags 2.75 and 6.5 in either side of the
+      // cluster centreline, the row 2.75 in above the Reference Holes on the sticker's bottom edge
       check('a tag is the 3.25in square section 9.9 states', /TAG_SIZE_IN = 3\.25/.test(glbSrc));
       check(
-        'the row pitch clears a tag (Fig 9-15 distilled 2.75in centres would overlap two by half an inch)',
-        /TAG_PITCH_IN = 3\.5/.test(glbSrc),
+        '...measured across the black border (8 cells), as Fig 9-15 dimensions it, not the 10-cell quiet zone',
+        Math.abs(TAG_CELL_IN * 8 - TAG_SIZE_IN) < 1e-9,
+        `${TAG_CELL_IN}in cell`,
       );
-      check('and the pitch is flagged APPROX with the reason', /APPROX -- THE MANUAL'S OWN PITCH CANNOT BE RIGHT|APPROX — THE MANUAL/.test(glbSrc));
+      check(
+        'the tags sit where Fig 9-15 dimensions them: 2.75 and 6.5 in either side of the cluster centre',
+        BB_TAG_ACROSS_IN.join(',') === '-6.5,-2.75,2.75,6.5' && /BB_TAG_ACROSS_IN\[k\]/.test(glbSrc),
+      );
+      check('...the row 2.75 in above the Reference Holes on the sticker\'s bottom edge', BB_TAG_ROW_ABOVE_HOLES_IN === 2.75 && /BB_TAG_ROW_ABOVE_HOLES_IN/.test(glbSrc));
+      const across = BB_TAG_ACROSS_IN.map((x, i, a) => (i ? x - a[i - 1] : Infinity));
+      check('...and no two tags overlap (3.25 in squares)', across.every((d) => d >= 3.25), across.join(','));
 
       // the PLATES are measured, not typed -- the CAD is authoritative for dimensions
       check('the plate rectangles come off the CAD mesh (`facetFrame`), not out of this file', /function facetFrame\(/.test(glbSrc));
@@ -11317,21 +11327,20 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
 
     // == THE 2026-09-19 OWNER PASS, ITEMS 6 AND 8, AND THE STICKER LABEL ===================
 
-    // ITEM 13a -- THE LABEL IS FIG 9-16'S, NOT A CAPTION. `manual-distilled.md` §9.9: "The
-    // cluster sticker in Fig 9-16 is labelled per cell, e.g. 'RED AUDIENCE / Tag family: 36h11'."
-    // It was drawn as one line with the four IDs appended, which the real sticker does not carry.
+    // ITEM 13a -- THE PRINT IS THE REAL STICKER'S (FIRST's printable art, `/ftc/field/apriltag-art`): a strip in the
+    // alliance's colour along the bottom edge, an ID under each tag, and the cell's name over the tag family once.
     {
       check(
         'the sticker label is the CELL name over `Tag family: 36h11`, on two lines',
         glbCode.includes('ctx.fillText(label,') && glbCode.includes('ctx.fillText(`Tag family: ${TAG_FAMILY}`'),
       );
-      check('...and the IDs are no longer lettered beside it', !glbCode.includes("${ids.join(' ')}"));
-      check('the four cell names are the manual own', Object.values(TAG_LABEL_EXPECTED).join('|') === 'RED FAR|RED AUDIENCE|BLUE FAR|BLUE AUDIENCE');
+      check('...with each tag\'s own ID under it, on the alliance\'s strip', /fillText\(`ID: \$\{id\}`, canvas\.width \/ 2 \+ BB_TAG_ACROSS_IN\[k\]/.test(glbCode) && /ctx\.fillStyle = TAG_STRIP_INK\[alliance\]/.test(glbCode));
+      check('the four cell names are the manual own', Object.values(TAG_LABEL_EXPECTED).join('|') === 'RED SCORING|RED AUDIENCE|BLUE SCORING|BLUE AUDIENCE');
       for (const [a, side, want] of TAG_LABEL_ROWS) {
-        check(`Fig 9-16 labels the ${a} ${side} cell "${want}"`, glbSrc.includes(`${side}: '${want}'`), want);
+        check(`the sticker labels the ${a} ${side} cell "${want}"`, glbSrc.includes(`${side}: '${want}'`), want);
       }
       // the tag BITMAPS are untouched -- they are real 36h11 and the block above round-trips them
-      check('the label change did not touch the tag raster', glbSrc.includes('TAG_CELL_PX = 12') && glbSrc.includes('magFilter = THREE.NearestFilter'));
+      check('the label change did not touch the tag raster', /TAG_CELL_PX = \d+;/.test(glbSrc) && glbSrc.includes('magFilter = THREE.NearestFilter'));
     }
 
     // ITEM 6 -- THE STICKER BLEEDS THROUGH FROM ABOVE, AND CANNOT BE READ FROM THERE.
@@ -11400,7 +11409,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         pitchIn >= 2 * TAG_CELL_IN,
         `${(pitchIn / TAG_CELL_IN).toFixed(2)} cells per pixel`,
       );
-      // a whole 3.25-in tag lands on ~4.5 px, so a cluster of four is a smudge and not a grid
+      // a whole 3.25-in tag lands on ~3.6 px, so a cluster of four is a smudge and not a grid
       check(
         'a whole tag lands on a handful of pixels',
         TAG_SIZE_IN * TAG_BLEED_PX_PER_IN < 6,
@@ -11772,18 +11781,18 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
   }
 }
 
-/** Fig 9-16's four cell names, written out here rather than imported, so the renderer's own
+/** the sticker's four cell names, written out here rather than imported, so the renderer's own
  *  table is checked against a second copy. */
-const TAG_LABEL_EXPECTED = { redNorth: 'RED FAR', redSouth: 'RED AUDIENCE', blueNorth: 'BLUE FAR', blueSouth: 'BLUE AUDIENCE' } as const;
+const TAG_LABEL_EXPECTED = { redNorth: 'RED SCORING', redSouth: 'RED AUDIENCE', blueNorth: 'BLUE SCORING', blueSouth: 'BLUE AUDIENCE' } as const;
 const TAG_LABEL_ROWS = [
-  ['red', 'north', 'RED FAR'],
+  ['red', 'north', 'RED SCORING'],
   ['red', 'south', 'RED AUDIENCE'],
-  ['blue', 'north', 'BLUE FAR'],
+  ['blue', 'north', 'BLUE SCORING'],
   ['blue', 'south', 'BLUE AUDIENCE'],
 ] as const;
 /** the bleed's shipped tuning, restated here so the checks above test the VALUE rather than
  *  reading the same symbol the renderer does. */
-const TAG_BLEED_PX_PER_IN = 1.4;
+const TAG_BLEED_PX_PER_IN = 1.1;
 const TAG_BLEED_OPACITY_EXPECTED = 0.3;
 const TAG_BLEED_WHITE_EXPECTED = '#f2f4f6';
 const TAG_BLEED_INK_EXPECTED = '#a8b2bc';

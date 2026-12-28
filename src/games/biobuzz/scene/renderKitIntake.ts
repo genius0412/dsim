@@ -375,12 +375,13 @@ function dressMouth(g: THREE.Object3D, edge: string): void {
   kit('stage', 'stage', () => {
     const p: THREE.BufferGeometry[] = [];
     const shafts: Pt[] = [[L.ax, L.az], ...(L.mid ? [[L.mid.x, L.mid.z] as Pt] : []), ...(L.bare ? [] : [[L.px, L.pz] as Pt])];
-    for (const [x, z] of L.tuck ? shafts.slice(0, -1) : shafts) p.push(paint(rod(0.157, 2 * armOut, 'y', x, 0, z, 10), STEEL));
-    if (L.tuck) p.push(...sides.map((q) => paint(rod(0.157, TUCK_STUB, 'y', L.px, q * (armOut - TUCK_STUB / 2), L.pz, 10), STEEL)));
+    for (const [x, z] of L.stub ? shafts.slice(0, -1) : shafts) p.push(paint(rod(0.157, 2 * armOut, 'y', x, 0, z, 10), STEEL));
+    if (L.stub) p.push(...sides.map((q) => paint(rod(0.157, TUCK_STUB, 'y', L.px, q * (armOut - TUCK_STUB / 2), L.pz, 10), STEEL)));
     // (the hinge's bearing would stand in the pivot plate's way)
     for (const [x, z] of L.bare ? shafts : shafts.slice(0, -1)) p.push(...sides.flatMap((q) => seat(x, z, q * armOut, 0.3, N)));
     if (L.rod) p.push(paint(rod(0.118, 2 * (L.half - Y_ARM[1]), 'y', L.rod[0], 0, L.rod[1], 10), STEEL), ...sides.map((q) => paint(rod(0.12, 0.05, 'y', L.rod![0], q * (armOut + 0.004), L.rod![1], 6), DARK)));
-    if (L.bar) for (const q of sides) for (const z of [L.bar.z0 + 0.25, L.bar.z1 - 0.25]) p.push(paint(rod(0.12, 0.05, 'x', L.bar.x + 0.025, q * (L.half - mid(Y_ARM)), z, 8), DARK));
+    // (sunk: the bar is the furthest thing out, and a bolted intake starts at 18.0 in with it)
+    if (L.bar) for (const q of sides) for (const z of [L.bar.z0 + 0.25, L.bar.z1 - 0.25]) p.push(paint(rod(0.12, 0.05, 'x', L.bar.x - 0.01, q * (L.half - mid(Y_ARM)), z, 8), DARK));
     // a belt from stage to stage to the roller
     const line = [...shafts.slice(1).reverse(), shafts[0]];
     for (let i = line.length - 1, k = 0; i > 0; i--, k++) p.push(...belt(...line[i - 1], 0.38, ...line[i], 0.38, L.half - mid(k % 2 ? Y_BELT_IN : Y_BELT), wide(Y_BELT), BN));

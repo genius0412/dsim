@@ -39,11 +39,13 @@ import {
   occupiedCells,
 } from './mounts';
 import {
+  BB_INTAKE_ARMS,
   BB_INTAKE_FEEDS,
   BB_INTAKE_KINDS,
   BB_LIFT_KINDS,
   BB_LIFT_POSITIONS,
   BB_NECTAR_REJECTS,
+  type BbIntakeArm,
   type BbIntakeFeed,
   type BbIntakeKind,
   type BbIntakeSpec,
@@ -67,6 +69,8 @@ import {
 import {
   BB_FEED_NOTE,
   BB_FEED_LABELS,
+  BB_ARM_LABELS,
+  BB_ARM_NO_FIT,
   BB_RAMP_BAR_BLURB,
   BB_REJECT_BLURBS,
   BB_REJECT_LABELS,
@@ -80,7 +84,8 @@ import {
   BB_NO_FIT,
   type BbCellWhy,
 } from './labels';
-import { bbDials } from './robotConfig';
+import { bbIntakeArmFits, bbIntakeArmMatters, bbIntakeFolds } from './intakeStage';
+import { bbCoerceSpec, bbDials } from './robotConfig';
 
 /**
  * The BIOBUZZ half of the My Robot builder — the `GameModule.Builder` slot.
@@ -320,7 +325,10 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
   const feed = bbIntakeFeedOf(spec);
   const reject = bbNectarRejectOf(spec);
   const rampEdge = bbRampEdgeOf(spec);
-  const intake: BbIntakeSpec = { kind: intakeKind, feed, reject, ...(rampEdge ? { rampEdge } : {}) };
+  // (the player's own mount alone: with none, the next edit is read afresh by the size it leaves)
+  const ownArm = spec.bbMech?.intake?.arm;
+  const intake: BbIntakeSpec = { kind: intakeKind, feed, reject, ...(rampEdge ? { rampEdge } : {}), ...(ownArm ? { arm: ownArm } : {}) };
+  const arm: BbIntakeArm = bbIntakeFolds(spec) ? 'folding' : 'fixed';
   const dials = bbDials(spec);
   const store = Math.min(spec.ballStorage ?? dials.storage.max, dials.storage.max);
   // THE HEIGHT, read through the resolver rather than off the raw field (same rule as the
@@ -374,6 +382,11 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
     send(launcher, lift, { ...intake, rampEdge });
   }
 
+  /** INTAKE ARM pick: bolted on, or folding. The coercer drops it where it is what the size gives anyway. */
+  function pickArm(next: BbIntakeArm) {
+    send(launcher, lift, { ...intake, arm: next });
+  }
+
   /** LAUNCHER pick. The mount and hood survive the swap. A corner a turret was bolted to folds
    * to its nearest edge for a dumper on the next coercion. A DOUBLE turret cannot use `center`,
    * so its POLLEN turret folds off it here, and its NECTAR turret is placed at once, so the second
@@ -423,6 +436,15 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
     send(launcher, lift ?? { kind, mount });
   }
 
+  /** a size dial steps over the few sizes in its range the robot cannot be (how far an intake folds in goes with
+   *  the size), so a key press on one never sticks */
+  function setSize(k: 'length' | 'width', v: number) {
+    const way = v < spec[k] ? -1 : 1;
+    let to = v;
+    if (!typed) while (to >= dials[k].min && to <= dials[k].max && bbCoerceSpec({ ...spec, [k]: to })[k] !== to) to += way * BB_SIZE_STEP;
+    setSpec({ [k]: to >= dials[k].min && to <= dials[k].max ? to : v });
+  }
+
   const blockers = bbLauncherBlocker(launcher);
   // WHAT IS ALREADY ON THE CHASSIS, for the maps below. Each map draws the OTHER mechanisms so a
   // placement is made against the whole robot rather than against nine bare words.
@@ -457,7 +479,7 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
             spoken="inches"
             show={`${dialText(spec.length, BB_SIZE_STEP)}"`}
             typed={typed}
-            onChange={(length) => setSpec({ length })}
+            onChange={(length) => setSize('length', length)}
           />
           <DialField
             label="Width"
@@ -467,7 +489,7 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
             spoken="inches"
             show={`${dialText(spec.width, BB_SIZE_STEP)}"`}
             typed={typed}
-            onChange={(width) => setSpec({ width })}
+            onChange={(width) => setSize('width', width)}
           />
           <DialField
             label="Mass"
@@ -609,6 +631,23 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
                 <span className="ot">{BB_MOUNT_POS_LABELS[e]}</span>
               </button>
             ))}
+          </div>
+        </div>
+      )}
+      {/* DOES IT FOLD AND LIFT, or is it bolted on? The answer the robot has, picked or its size's own */}
+      {bbIntakeArmMatters(spec) && (
+        <div className="ds-field">
+          <span className="cap">Intake arm</span>
+          <div className="ds-opts two">
+            {BB_INTAKE_ARMS.map((k) => {
+              const fits = bbIntakeArmFits(spec, k);
+              return (
+                <button key={k} className={`ds-opt ${arm === k ? 'on' : ''}`} aria-pressed={arm === k} disabled={!fits} onClick={() => pickArm(k)}>
+                  <span className="ot">{BB_ARM_LABELS[k]}</span>
+                  {!fits && <span className="od">{BB_ARM_NO_FIT[k]}</span>}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

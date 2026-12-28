@@ -28,7 +28,7 @@ import {
 import { flowerScore } from '../../src/games/biobuzz/flower';
 import { BIOBUZZ_BOT } from '../../src/games/biobuzz/ai';
 import { bbSettled } from '../../src/games/biobuzz/settle';
-import { mkWorld as bbSettleWorld } from './harness';
+import { intakeDown, mkWorld as bbSettleWorld } from './harness';
 import {
   bbApplyScore,
   bbInGarden,
@@ -94,11 +94,11 @@ const readRepo = (p: string): string => readFileSync(join(root, p), 'utf8');
 
 /** a BIOBUZZ world with the given robots and NO elements — every check here stages its own. */
 function bare(robots: { id: number; alliance: Alliance }[], spec: Partial<RobotSpec> = {}): World {
-  const world = createBiobuzzWorld(
+  const world = intakeDown(createBiobuzzWorld(
     'match',
     1234,
     robots.map((r) => setup(r.id, r.alliance, spec)),
-  );
+  ));
   world.balls = [];
   const bb = world.biobuzz;
   if (bb) {
@@ -1084,6 +1084,7 @@ function duel(opts: {
     undefined,
     opts.physics,
   );
+  if (opts.physics === '2d') intakeDown(w);
   w.balls = [];
   const bb = w.biobuzz;
   if (bb) {
@@ -1447,6 +1448,7 @@ function g407DrivenChecks(check: Check): void {
       undefined,
       physics,
     );
+    if (physics === '2d') intakeDown(w);
     w.match.phase = phase;
     w.match.phaseTimeLeft = phase === 'teleop' ? 90 : 30;
     const r = w.robots[0];
@@ -2795,7 +2797,7 @@ function cueChecks(check: Check): void {
 
   // ── the two assessment instants ───────────────────────────────────────────
   {
-    const m = createBiobuzzWorld('match', 7, [setup(0, 'red'), setup(1, 'blue')]);
+    const m = intakeDown(createBiobuzzWorld('match', 7, [setup(0, 'red'), setup(1, 'blue')]));
     const bb = m.biobuzz;
     if (!bb) return;
     m.match.phase = 'auto';

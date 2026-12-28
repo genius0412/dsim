@@ -382,7 +382,25 @@ export const SIM_VERSION = 7;
  *      can be about 3 in nearer a wall, and it lowers once the intake is down. NOT GATED, for the reason in 20.
  *      An imported robot steps bit-identically. 2026-12-27, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 23).
+ *  23  BIOBUZZ 2D, a standard robot's intake is folded for the start as in 3D: it is seated on the folded footprint, and
+ *      the intake comes down when the match runs and it has room. In 2D and 3D a FLOWER ramp or NECTAR bar asked for
+ *      before the intake is down is remembered and lowers once it is; a tap used to be lost. NOT GATED, for the
+ *      reason in 20. An imported robot steps bit-identically. 2026-12-28, `alpha`.
+ *
+ *  24  BIOBUZZ, a standard robot's intake is bolted on where the robot starts inside 18 in with it out, or where a
+ *      turret stands over it on posts, and there it neither folds for the start nor lifts on a full hopper
+ *      (`bbIntakeFolds`). Any other still does both, and a player may choose (`BbIntakeSpec.arm`). NOT GATED, for
+ *      the reason in 20. An imported robot steps bit-identically. 2026-12-28, `alpha`.
+ *
+ *  25  BIOBUZZ G408: briefly pushing a loose opponent NECTAR is bulldozing, not CONTROL (`bbPlow`). It takes 3 s
+ *      of pushing, a shove past normal driving speed (140 in/s), or a push into the pusher's own GARDEN or HIVE, and
+ *      it ends when the robot leaves. Warnings and cards only: physics and G407 are unchanged. 2026-12-28, `alpha`.
+ *
+ *  26  BIOBUZZ: a robot is a legal size or it is trimmed to one (`src/games/biobuzz/legal.ts`): R102's 18 x 18 at the
+ *      start with the intake folded, R105's 18 x 24 with everything out. NOT gated: it is the robot that changes, not
+ *      its rules, so a stored robot that was over loads smaller. 2026-12-28, `alpha`.
+ *
+ *  LEDGER NOTES (comment only; the next patch is 27).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -398,7 +416,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 22;
+export const SIM_PATCH = 26;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */

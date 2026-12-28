@@ -19,6 +19,9 @@ import { DRIVETRAIN_LABELS } from './labelData';
 import { SupporterBadge, type StaffRole } from './SupporterBadge';
 import { BadgeMarks } from './BadgeMark';
 import { RANKED_PLACEMENT } from '../config';
+import {
+  DECAY_FLOOR, DECAY_PER_DAY, decays, PROTECT_DAYS_MAX, PROTECT_DAYS_PER_MATCH, SAME_OPPONENT_DAYS, WIN_BACK_PER_MATCH,
+} from '../rankedDecay';
 import { RobotSheet, UnsavedSheet } from './RobotSheet';
 import { fmtDay } from './fmtDate';
 import { LatestRecords } from './LatestRecords';
@@ -121,6 +124,22 @@ function ConfigSummary({ cfg, game, driver, partner }: { cfg: RecordConfig; game
     </div>
   );
 }
+
+/** when the viewer's own rating starts to decay, on their row. Null on a board that does not decay, a
+ *  finished one, and for a skill rating at or under the floor */
+function decayStart(me: EloStanding | null): string | null {
+  if (me?.protectedUntil === undefined || me.rating + (me.decay ?? 0) <= DECAY_FLOOR) return null;
+  const days = Math.ceil((me.protectedUntil - Date.now()) / 86_400_000);
+  return days > 0 ? `Decay in ${days} ${days === 1 ? 'day' : 'days'}` : 'Decaying';
+}
+
+/** points lost to time away, beside the rating they came off */
+const Lost = ({ points }: { points?: number }): JSX.Element | null =>
+  points ? (
+    <span className="rb-lost">
+      <span className="ds-sr">Lost to decay: </span>−{points}
+    </span>
+  ) : null;
 
 /** the viewer's place when it is not among the rows the board returned: a rank and a value, or (on a
  *  ranked ladder) how many matches are left before there is one */
@@ -343,6 +362,7 @@ export function Leaderboard({
   const cols = phone ? (score ? 5 : 4) : 4;
   /** a phone's ranked board with one period has nothing to filter */
   const filterable = !phone || score || seasons.length > 1;
+  const myDecay = score ? null : decayStart(me);
 
   return (
     <div className="rb-layout">
@@ -514,6 +534,7 @@ export function Leaderboard({
                               />
                             </>
                           )}
+                          {mine && myDecay && <span className="rb-decay">{myDecay}</span>}
                         </span>
                       </td>
                       {phone && (
@@ -522,7 +543,10 @@ export function Leaderboard({
                         </td>
                       )}
                       {!phone && !score && <td className="num rb-games">{(r as EloRow).games}</td>}
-                      <td className="sc">{score ? rec.score : (r as EloRow).rating}</td>
+                      <td className="sc">
+                        {!score && <Lost points={(r as EloRow).decay} />}
+                        {score ? rec.score : (r as EloRow).rating}
+                      </td>
                       {score && (
                         <td className="rb-play">
                           {/* the button is the keyboard and pointer path to the replay; it stops the
@@ -574,17 +598,28 @@ export function Leaderboard({
                         You · <b>{foot.toPlace}</b> {foot.toPlace === 1 ? 'match' : 'matches'} until placement
                       </>
                     ) : (
-                      'You'
+                      <>You{myDecay && <span className="rb-decay">{myDecay}</span>}</>
                     )}
                   </td>
                   {phone && <td className="rb-robot">{!score && me ? `${me.games} games` : ''}</td>}
                   {!phone && !score && <td className="num rb-games">{me?.games ?? ''}</td>}
-                  <td className="sc">{foot.value ?? '–'}</td>
+                  <td className="sc">
+                    {!score && <Lost points={me?.decay} />}
+                    {foot.value ?? '–'}
+                  </td>
                   {score && <td className="rb-play" />}
                 </tr>
               </tfoot>
             )}
           </table>
+        )}
+        {/* `decay` is on every row from a server that has the rule; a finished period has stopped */}
+        {!score && !archived && decays(moduleFor(game).id, board) && rows.some((r) => (r as EloRow).decay !== undefined) && (
+          <p className="ds-hint rb-rule">
+            Each ranked match protects a rating for {PROTECT_DAYS_PER_MATCH} days, up to {PROTECT_DAYS_MAX}. After that it loses{' '}
+            {DECAY_PER_DAY * 100}% a day of what it has above {DECAY_FLOOR}, and each match wins back {WIN_BACK_PER_MATCH}. The same
+            opponent counts once every {SAME_OPPONENT_DAYS} days.
+          </p>
         )}
       </div>
       <LatestRecords game={game} onOpenProfile={onOpenProfile} onWatch={onWatch} />

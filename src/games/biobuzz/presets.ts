@@ -13,6 +13,7 @@ import { flywheelEq } from '../../sim/flywheelSpec';
 import { zeroPowerOf } from '../../sim/zeroPower';
 import { bbIntakeMountOf, bbShooterMountOf } from './mounts';
 import { type BbMechSpec, bbLauncherOf, bbLiftOf, bbRampEdgeOf } from './mechs';
+import { bbIntakeFolds } from './intakeStage';
 import { bbCoerceSpec } from './robotConfig';
 
 /**
@@ -226,5 +227,5 @@ function bbMechMatches(spec: RobotSpec, preset: RobotSpec): boolean {
   const sf = bbLiftOf(spec);
   const pf = bbLiftOf(preset);
   const liftEq = sf === null || pf === null ? sf === pf : sf.mount === pf.mount;
-  return launcherEq && liftEq && sameSandbox(spec, preset) && bbRampEdgeOf(spec) === bbRampEdgeOf(preset);
+  return launcherEq && liftEq && sameSandbox(spec, preset) && bbRampEdgeOf(spec) === bbRampEdgeOf(preset) && bbIntakeFolds(spec) === bbIntakeFolds(preset);
 }

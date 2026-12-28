@@ -40,7 +40,7 @@ import { bbCoerceSpec } from './robotConfig';
 import { bbFixedTilts, bbFootprint } from './robot';
 import { rotatedPolyBounds } from '../../sim/imported';
 import { bbIntakeMountOf } from './mounts';
-import { bbSnapStart } from './start';
+import { bbSnapStart, bbStartFootprint } from './start';
 import { bbFoldedFootprint, bbStageAtStart } from './intakeStage';
 import { bbWallsAtStart } from './score';
 import { biobuzzPhysics, emptyBiobuzzState, type BiobuzzState } from './state';
@@ -227,10 +227,9 @@ function bbStartPose(
       })();
   const m = alliance === 'blue' ? { ...base.pos, heading: base.heading } : bbMirror({ ...base.pos, heading: base.heading });
   const actual: Pose = { pos: { x: m.x, y: m.y }, heading: wrapAngle(m.heading ?? base.heading) };
-  // the archetype-grown footprint (`bb3dStartFootprint`) is a NO-OP for '2d' (`bbFootprint`
-  // itself, unchanged) and for every archetype but a `siderollers` build with no deploy in
-  // flight — see that function's header for why 3D needs it at all.
-  const footprint = physics === '3d' ? bb3dStartFootprint(spec) : bbFootprint(spec);
+  // Both on the folded intake. 3D also stands a `siderollers` build off by what its rollers
+  // stand past the tip line (`bb3dStartFootprint`); 2D has nothing solid there.
+  const footprint = physics === '3d' ? bb3dStartFootprint(spec) : bbStartFootprint(spec);
   if (custom) return bbFitPose(spec, actual, footprint);
   // `bbSnapStart` speaks `StartPose` (degrees), which is what every other start surface in the
   // repo speaks — the editor, `coerceStartPose`, DECODE's `evalStartPose`. The radians are this
@@ -323,8 +322,8 @@ function makeBiobuzzRobot(setup: RobotSetup, nth: number, physics: Physics): Rob
     // required by the SHARED type (Chain Reaction's alternating barrels); BIOBUZZ never reads
     // it — a double turret here is two turrets, not two barrels.
     twinBarrel: false,
-    // 3D only: the intake starts folded, and comes down on its own once the match runs (`intakeStage.ts`)
-    ...(physics === '3d' ? stageField(spec) : {}),
+    // the intake starts folded, and comes down on its own once the match runs (`intakeStage.ts`)
+    ...stageField(spec),
     hopper: [],
     fieldCentric: assists.fieldCentric,
     aimAssist: assists.aimAssist,

@@ -2083,6 +2083,21 @@ export function bbRampStep(r: RobotState, cmd: RobotCommand | undefined, enabled
 }
 
 /**
+ * A RAMP ASKED FOR WHILE ITS INTAKE IS STILL FOLDED UP (`bbRampHeldUp`): the press counts, tap or hold, and the
+ * swing starts when the intake is down. Its clock is held at now until then, so it stays folded, takes nothing and
+ * is not solid. Taken back before that, there is no swing at all. Run each tick after the toggles; the swing guard
+ * has nothing to test meanwhile.
+ */
+export function bbRampWait(r: RobotState, time: number): void {
+  if (r.bbRampAt === undefined) return;
+  if (rampTarget(r) > 0) r.bbRampAt = time;
+  else {
+    delete r.bbRampAt;
+    if (r.bbRampFrom !== undefined) r.bbRampFrom = 0;
+  }
+}
+
+/**
  * HOLD THE RAMP AT BAR HEIGHT, OR LIFT IT FROM THERE — the `bbBar` button on a ramp that doubles as
  * a NECTAR bar (`bbHasRampBar`; `nectarReject.ts`'s `bbBarStep` owns the latch). From folded or
  * deployed it swings to `BB_RAMP_BAR_E`; from the bar it folds. The swing starts where the ramp is.

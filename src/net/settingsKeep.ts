@@ -101,9 +101,9 @@ const carriesNew = (spec: unknown): boolean =>
   isObj(spec) &&
   (isObj(spec.imported) || spec.launcher !== undefined || spec.hoodDeg !== undefined || spec.flywheel !== undefined || spec.intake === 'none' || spec.zeroPower !== undefined ||
     spec.plateFont !== undefined || bbIntakeChoice(spec));
-/** a BIOBUZZ robot's intake FEED or opponent-NECTAR choice (2026-10-24), which production's coercer drops */
+/** a BIOBUZZ robot's intake FEED, opponent-NECTAR choice (2026-10-24) or mount (2026-12-28), which production's coercer drops */
 const bbIntakeChoice = (spec: Obj): boolean =>
-  isObj(spec.bbMech) && isObj(spec.bbMech.intake) && (spec.bbMech.intake.feed !== undefined || spec.bbMech.intake.reject !== undefined);
+  isObj(spec.bbMech) && isObj(spec.bbMech.intake) && (spec.bbMech.intake.feed !== undefined || spec.bbMech.intake.reject !== undefined || spec.bbMech.intake.arm !== undefined);
 
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 /**

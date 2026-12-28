@@ -257,6 +257,8 @@ export function bbSetup(
  */
 export function bbWorld(seed: number, setups: RobotSetup[], pollen?: Artifact[]): World {
   const world = createBiobuzzWorld('free', seed, setups);
+  // a scene is part-way through a drive: its robots are past the start, with the intake down
+  for (const r of world.robots) delete r.bbStage;
   if (pollen) {
     world.balls = pollen;
     // Keep the id sequence past the layout, exactly as the spawn does, so a POLLEN launched

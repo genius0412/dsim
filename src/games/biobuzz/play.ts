@@ -3,7 +3,8 @@ import * as C from '../../config';
 import { clamp, dcos, dsin, hyp, nextRandom, rot, wrapAngle } from '../../math';
 import { solveArtifacts, type SweepFrom } from '../../sim/physicsEngine';
 import { simModuleFor } from '../sim';
-import { stepGroundBall } from '../../sim/physics';
+import { robotCorners, robotExtents, robotHullWorld, stepGroundBall } from '../../sim/physics';
+import { polyAtPose, polysOverlap } from '../../sim/imported';
 import { robotSolids, type RobotSolids } from '../../sim/artifactSolids';
 import {
   BB_AIM_GAIN,
@@ -22,6 +23,7 @@ import {
   BB_RAMP_OUT,
   bbFlowerReachOf,
   bbBodyLift,
+  bbDeployed,
   bbHopperCap,
   bbLoadingZoneSpot,
   BB_SIDE_ROLLER_PROTRUDE,
@@ -36,8 +38,10 @@ import {
 import { bbBarStep, bbOnCapture, bbSorterTakes, bbSorterTick } from './nectarReject';
 import { capturePollen, hiveCellTarget, scoreTargets, takeHeld } from './elements';
 import { bbBites, bbElementRadius, flowerFits, flowerRetrieve, flowerStackZ, type BbElementKind } from './flower';
+import { bbRampHeldUp, bbStageRules, bbStageTakes, bbStageTick } from './intakeStage';
 import { hiveAccepts, hiveCellPos, hiveDeflect, hiveStep, hiveTakingSide, spillPoses } from './hive';
 import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbLiftOf, bbRampOnEdge } from './mechs';
+import { type BbEdge, bbEdgeOfNormal } from './mounts';
 import { bbDumpZ, bbSideRollerOffsets, importSideRollersPre6 } from './importMech';
 import {
   type BbMouthAxes,
@@ -54,6 +58,7 @@ import {
   bbRampReverse,
   bbRampSettled,
   bbRampStep,
+  bbRampWait,
   bbRampSwingProgress,
   bbSlewTurret,
   bbTurretRelease,
@@ -269,7 +274,7 @@ function intakeTick(
   // sweeper's own reach, and a real bar's push is not modelled here on purpose.
   const act = bbIntakeAct(world, rob, {
     extraReach: bbIntakeExtraReach(rob, world.time),
-    takes: (b, edge) => bbSorterTakes(world, rob, b, edge),
+    takes: (b, edge) => bbStageTakes(rob, edge, b.z + 2 * (b.r ?? BB_POLLEN_R), world.time) && bbSorterTakes(world, rob, b, edge),
   });
   for (const p of act.pull) p.ball.vel = p.vel;
   act.take.forEach((b, k) => {
@@ -734,8 +739,10 @@ export function updateBiobuzz(
     bbRampStep(rob, cmds.get(rob.id), enabled, world.time);
     // ...and the NECTAR bar: a `bar` sorter's, or the ramp held at bar height (`nectarReject.ts`)
     bbBarStep(world, rob, cmds.get(rob.id), enabled);
+    // (a ramp folded up with its intake for the start lowers once that is down)
+    if (bbRampHeldUp(rob, world.time)) bbRampWait(rob, world.time);
     // THE SWING GUARD, right after the toggle — the 2D half of it (`bbRampSwingStep2d`).
-    bbRampSwingStep2d(world, rob);
+    else bbRampSwingStep2d(world, rob);
     // A TURRET TRACKS WHETHER OR NOT THE ROBOTS ARE ENABLED. `robotsEnabled` gates DRIVER
     // CONTROL — drive, intake, fire — and a turret auto-tracking is none of those; `bbLaunch`
     // still refuses to fire while disabled. Spawn aims a turret at FIELD CENTRE, so gating this
@@ -1115,14 +1122,17 @@ export function retrieveFromFlower(
   if (rob.hopper.length >= bbHopperCap(rob.spec)) return false;
   const reach = bbFlowerReachOf(bbIntakeKindOf(rob.spec), bbRampSettled(rob, world.time));
   if (!reach) return false; // a sweeper, or a ramp not yet settled: nothing to reach with
-  const i = bbFlowerAtIntake(rob, reach, { pre6: importSideRollersPre6(world), twoD: true });
-  if (i === null) return false;
+  const hit = bbFlowerAtIntakeMouth(rob, reach, { pre6: importSideRollersPre6(world), twoD: true });
+  if (!hit) return false;
+  const i = hit.i;
   const flower = bb.flowers[i];
   const { id } = flowerRetrieve(flower.stack, kindOf);
   if (id === null) return false;
   const ball = ballById.get(id);
   if (!ball) return false;
   if (!bbBites(reach.z[0], reach.z[1], ball.z, BB_POLLEN_R)) return false;
+  // ...and a mouth that is still folded up has nothing down there to take it with
+  if (!bbStageTakes(rob, bbEdgeOfNormal(hit.ax.n), ball.z + BB_POLLEN_R, world.time)) return false;
   const was = ball.state;
   ball.state = { kind: 'ground' };
   if (!capturePollen(world, rob, ball)) {
@@ -1227,6 +1237,45 @@ function bbRampSwingStep2d(world: World, rob: RobotState): void {
     const elapsed = world.time - (rob.bbRampAt ?? world.time);
     bbRampReverse(rob, world.time, elapsed);
   }
+}
+
+/** a wall or another robot leaning on the intake's outline is not in its way (in) */
+const STAGE_ROOM_SLACK_2D = 0.08;
+
+/**
+ * THE INTAKES COME DOWN FOR THE START, 2D's half (`intakeStage.ts`; `intakeStages3d` is the 3D one). Right after the
+ * robots' solve. A folded mouth is drawn in from the footprint (`robotExtents`) and grows it back when it comes down,
+ * so it waits until that band is clear of the walls, the structures and every other robot. Robots are asked in
+ * `world.robots` order and each sees what the one before it did, so of two nose to nose the first goes.
+ *
+ * ⚠️ THE TWO FLANKS GO TOGETHER. The 2D footprint is as wide to the left as to the right (`robotExtents().half`), so
+ * one flank down widens both, and pushed a robot 0.7 in off the wall its other flank was folded against.
+ */
+export function intakeStages2d(world: World): void {
+  const running = bbDeployed(world);
+  for (const r of world.robots) {
+    if (!r.bbStage) continue;
+    const rules = bbStageRules(r.spec);
+    bbStageTick(r, running, world.time, (i) => (rules[i].edge === 'left' || rules[i].edge === 'right' ? stageBandClear(world, r, 'left') && stageBandClear(world, r, 'right') : stageBandClear(world, r, rules[i].edge)), false);
+  }
+}
+
+/** is the band a lowered mouth on `edge` adds to the footprint clear? */
+function stageBandClear(world: World, r: RobotState, edge: BbEdge): boolean {
+  const k = STAGE_ROOM_SLACK_2D;
+  const now = robotExtents(r);
+  const down = bbFootprint(r.spec);
+  const [hl, hw] = [r.spec.length / 2, r.spec.width / 2];
+  const [x0, x1, y0, y1] =
+    edge === 'front' ? [hl, down.front, -now.half, now.half]
+    : edge === 'back' ? [-down.rear, -hl, -now.half, now.half]
+    : edge === 'left' ? [-now.rear, now.front, hw, down.half]
+    : [-now.rear, now.front, -down.half, -hw];
+  const band = polyAtPose([{ x: x0 + k, y: y0 + k }, { x: x1 - k, y: y0 + k }, { x: x1 - k, y: y1 - k }, { x: x0 + k, y: y1 - k }], r.pos, dcos(r.heading), dsin(r.heading));
+  if (band.some((c) => Math.abs(c.x) > BB_HALF_X || Math.abs(c.y) > BB_HALF_Y)) return false;
+  const axes = [rot({ x: 1, y: 0 }, r.heading), rot({ x: 0, y: 1 }, r.heading)];
+  if (biobuzzColliders.statics.some((s) => bbSatOverlap(band, { x0: s.tx - s.hx, x1: s.tx + s.hx, y0: s.ty - s.hy, y1: s.ty + s.hy }, axes))) return false;
+  return !world.robots.some((o) => o !== r && polysOverlap(band, o.spec.imported ? robotHullWorld(o) : robotCorners(o)));
 }
 
 /**

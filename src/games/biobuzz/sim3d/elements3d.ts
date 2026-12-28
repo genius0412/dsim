@@ -24,6 +24,7 @@ import {
   bbRampReverse,
   bbRampSettled,
   bbRampStep,
+  bbRampWait,
   bbRampSwingProgress,
   bbSlewTurret,
   bbTurretOnTarget,
@@ -243,13 +244,12 @@ export function elements3dAimAndLaunch(
     if (rob.passive) continue;
     // THE RAMP TOGGLE — same place the 2D pipeline steps it (`play.ts` stage 5b), alongside the
     // turret slew just below, with the same `enabled` gate driver control runs under.
-    // (folded for the start the ramp hangs off an intake that is still up: a button held through that counts once
-    // the intake is down)
-    const canLower = enabled && !bbRampHeldUp(rob, world.time);
-    bbRampStep(rob, cmds.get(rob.id), canLower, world.time);
-    bbBarStep(world, rob, cmds.get(rob.id), canLower);
+    bbRampStep(rob, cmds.get(rob.id), enabled, world.time);
+    bbBarStep(world, rob, cmds.get(rob.id), enabled);
+    // (folded for the start the ramp hangs off an intake that is still up, and lowers once that is down)
+    if (bbRampHeldUp(rob, world.time)) bbRampWait(rob, world.time);
     // THE SWING GUARD, right after the toggle — see `bbRampSwingStep3d`'s own header.
-    bbRampSwingStep3d(world, rob);
+    else bbRampSwingStep3d(world, rob);
     const launcher = bbLauncherOf(rob.spec, BB_HOOD_DEFAULT_DEG);
     /**
      * ⚠️ **THE PASS IS HANDLED HERE AT ALL, WHICH IT WAS NOT.** `bbPass` shipped wired into

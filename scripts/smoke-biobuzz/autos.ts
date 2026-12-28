@@ -594,9 +594,9 @@ export function autoChecks(check: Check): void {
       const again = t.find((s) => s.id === 'again');
       check(`AUTO ${physics}: setRamp DEPLOY presses the RAMP button and ends with the ramp deployed and settled`, deployedAtHold === true && pressedTicks >= 2, `settled at the wait ${String(deployedAtHold)}, pressed ${pressedTicks} ticks`);
       check(
-        // (3D: the first thing in the match, so its intake comes down first)
-        `AUTO ${physics}: ...taking the swing and no more (about ${BB_RAMP_DEPLOY_S + (physics === '3d' ? BB_STAGE_SWING_S : 0)} s)`,
-        dep !== undefined && dep.endS - dep.startS >= BB_RAMP_DEPLOY_S - 1e-6 && dep.endS - dep.startS <= BB_RAMP_DEPLOY_S + (physics === '3d' ? BB_STAGE_SWING_S : 0) + 0.15,
+        // (the first thing in the match, so its intake comes down first)
+        `AUTO ${physics}: ...taking the swing and no more (about ${BB_RAMP_DEPLOY_S + BB_STAGE_SWING_S} s)`,
+        dep !== undefined && dep.endS - dep.startS >= BB_RAMP_DEPLOY_S - 1e-6 && dep.endS - dep.startS <= BB_RAMP_DEPLOY_S + BB_STAGE_SWING_S + 0.15,
         dep ? `${(dep.endS - dep.startS).toFixed(3)} s` : 'no trace step',
       );
       check(`AUTO ${physics}: setRamp STOW folds it again, and the routine finishes`, seat.status().state === 'done' && r.bbRampOut === false && bbRampSettled(r, world.time) === false, `${seat.status().state}, out ${String(r.bbRampOut)}`);

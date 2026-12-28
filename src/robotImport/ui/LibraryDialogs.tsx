@@ -4,11 +4,11 @@ import { PAGE_COPY as COPY } from './pageCopy';
 
 /**
  * The importer's dialogs: edit a robot's details, and the confirms (delete, discard, replace-or-keep-both). One
- * shell, `.ds-modal` + `useDialog` (focus in, Tab trapped, Escape = cancel, focus handed back),
+ * shell (the editor's `ColorDialog.tsx` too), `.ds-modal` + `useDialog` (focus in, Tab trapped, Escape = cancel, focus handed back),
  * `.ds-dialog-title`, actions last with the primary rightmost (`docs/ui-standard.md` §6). A
  * destructive confirm names its target and its effect.
  */
-function Shell({
+export function Shell({
   title,
   onClose,
   children,

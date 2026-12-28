@@ -74,6 +74,8 @@ export type BbMountPos = (typeof BB_MOUNT_POSITIONS)[number];
 
 /** which chassis edge a mechanism sits on, in the robot frame */
 export type BbEdge = 'front' | 'back' | 'left' | 'right';
+/** the edge an outward normal belongs to, in the robot's frame */
+export const bbEdgeOfNormal = (n: { x: number; y: number }): BbEdge => (n.x > 0.5 ? 'front' : n.x < -0.5 ? 'back' : n.y > 0 ? 'left' : 'right');
 
 /** BIOBUZZ launchers (owner ruling 2026-09-12): a SINGLE turret (POLLEN only), a DOUBLE turret
  * (two individual turrets — one POLLEN, one NECTAR) and a DUMPER (POLLEN + NECTAR). CR's `drum`

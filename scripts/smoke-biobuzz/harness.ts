@@ -9,6 +9,8 @@ import { step3d } from '../../src/games/biobuzz/sim3d/step3d';
 import { bbStageRules } from '../../src/games/biobuzz/intakeStage';
 import { bbIsTurreted, bbLauncherOf } from '../../src/games/biobuzz/mechs';
 import { BB_HOOD_DEFAULT_DEG } from '../../src/games/biobuzz/config';
+import { bbFootprint } from '../../src/games/biobuzz/robot';
+import { bbSnapStart } from '../../src/games/biobuzz/start';
 import { bbWallsTouched } from '../../src/games/biobuzz/score';
 import { clampTurretYaw } from '../../src/sim/sandbox';
 import { datan2, dcos, dsin } from '../../src/math';
@@ -73,7 +75,7 @@ export function setup(
 
 /** a BIOBUZZ world with one blue robot, the common fixture. */
 export function mkWorld(mode: GameMode, seed: number, spec: Partial<RobotSpec> = {}): World {
-  return createBiobuzzWorld(mode, seed, [setup(0, 'blue', spec)]);
+  return midDrive(mode, createBiobuzzWorld(mode, seed, [setup(0, 'blue', spec)]));
 }
 
 /** step `seconds` of real BIOBUZZ pipeline with one command held on robot 0. */
@@ -97,6 +99,13 @@ export function bbCoerce(raw: unknown): RobotSpec {
   return coerceSpec(raw, BB_DEFAULT_SPEC, 'biobuzz');
 }
 
+/** the same robot with its player asking for a FOLDING intake (`bbIntakeFolds`): one that starts inside 18 in is
+ *  bolted on without that, and since `SIM_PATCH` 24 a scene about the fold or the lift has to ask */
+export function folding(p: Partial<RobotSpec>): Partial<RobotSpec> {
+  const m = bbCoerce(p).bbMech!;
+  return { ...p, bbMech: { ...m, intake: { ...m.intake!, arm: 'folding' } } };
+}
+
 /** a BIOBUZZ world with one blue robot, staged on the 3D physics backend -- the SIM3D lane's
  * own fixture (Day 1 seam, `docs/biobuzz/plan-3d.md`). Same staging as `mkWorld`; only the
  * physics tag differs. */
@@ -108,6 +117,16 @@ export function mkWorld3d(mode: GameMode, seed: number, spec: Partial<RobotSpec>
  *  ran on. Patch 20 has no gate of its own, so a run that is to land on such a pin loses the state it lives in */
 export function intakeStaysDown(w: World, seats: Record<number, Vec2> = {}): World {
   for (const r of w.robots) {
+    if (w.biobuzz?.physics !== '3d' && r.bbStage) {
+      // 2D: seated again on the lowered footprint (heading and all else as it was)
+      const from = r.pos;
+      const s = bbSnapStart(r.spec, { x: from.x, y: from.y, headingDeg: (r.heading * 180) / Math.PI }, r.alliance, bbFootprint(r.spec));
+      r.pos = { x: s.x, y: s.y };
+      for (const b of w.balls) if (b.state.kind === 'held' && b.pos.x === from.x && b.pos.y === from.y) b.pos = { ...r.pos };
+      if (bbIsTurreted(bbLauncherOf(r.spec, BB_HOOD_DEFAULT_DEG))) r.turretHeading = clampTurretYaw(r.spec, r.heading, datan2(-r.pos.y, -r.pos.x));
+      if (r.bbTurret2Heading !== undefined) r.bbTurret2Heading = r.turretHeading;
+      delete r.bbStage;
+    }
     // a robot seated with its back mouth at the wall stood off by the lowered intake, and aimed its turret from there
     const back = bbStageRules(r.spec).find((q) => q.edge === 'back' && q.folds);
     if (back && r.bbStage) {
@@ -128,7 +147,12 @@ export function intakeStaysDown(w: World, seats: Record<number, Vec2> = {}): Wor
 /** a FREE DRIVE scene is a robot put down in the middle of a drive, so its intake is down already. A match, and
  *  the lanes about the start itself (`intakeStage.ts`), keep the folded one a robot really spawns with */
 export function midDrive(mode: GameMode, w: World): World {
-  if (mode === 'free') for (const r of w.robots) delete r.bbStage;
+  return mode === 'free' ? intakeDown(w) : w;
+}
+
+/** ...and so is a MATCH scene staged part-way through one */
+export function intakeDown(w: World): World {
+  for (const r of w.robots) delete r.bbStage;
   return w;
 }
 

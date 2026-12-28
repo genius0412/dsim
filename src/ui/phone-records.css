@@ -102,6 +102,9 @@
   color: var(--ds-ink);
   font-size: var(--ds-t-xl);
 }
+.ph-menu .rb-table.elo .sc {
+  width: 116px;
+}
 .ph-menu .rb-table .rb-robot {
   width: 208px;
   overflow: hidden;

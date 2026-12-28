@@ -494,6 +494,10 @@ import {
   IDLE_RD_CAP, RD_MAX, RD_FLOOR_START, RATING_RULES, RULE_SETS, RULES_PLAIN_0925, RULES_TEAM_0927,
   RULES_TEAM_1003, TEAM_0927_FROM, ruleSetAt,
 } from '../server/ranked';
+import {
+  boardRating, decayAfterMatch, decays, decaySkip, decayTo, freshDecay, DECAY_FLOOR, DECAY_MAX,
+  PROTECT_DAYS_MAX, SAME_OPPONENT_DAYS, WIN_BACK_PER_MATCH, type DecayState,
+} from '../src/rankedDecay';
 import { isReportReason, REPORT_REASONS } from '../src/report';
 import {
   NOTICE_KINDS, NOTICE_MESSAGE_MAX, cleanMessage, durationWords, filedStatus, filedWhat, noticeView,
@@ -22364,6 +22368,64 @@ const recordDrive: CommandSource = (tick) => {
   }
 }
 
+// ---- ranked decay (`src/rankedDecay.ts`): pure; the SQL half is held to it in dbtest ------
+{
+  const DAY = 86_400_000;
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
+  const play = (s: DecayState, r: number, day: number, counts = true): DecayState =>
+    decayAfterMatch(s, r, r, day * DAY, counts);
+
+  const one = play(freshDecay(0), 1600, 0);
+  check('decay: one match protects a week', boardRating(one, 1600, 7 * DAY) === 1600);
+  check('decay: day 8 costs 1% of what is above the floor', boardRating(one, 1600, 8 * DAY) === 1596,
+    `${boardRating(one, 1600, 8 * DAY)}`);
+
+  let many = freshDecay(0);
+  for (let i = 0; i < 40; i++) many = play(many, 1600, 0);
+  check('decay: 40 matches in a day bank three weeks and no more', many.protectedUntil === PROTECT_DAYS_MAX * DAY);
+
+  let weekly = freshDecay(0);
+  let worst = 1700;
+  for (let d = 0; d <= 364; d += 7) {
+    worst = Math.min(worst, boardRating(weekly, 1700, d * DAY));
+    weekly = play(weekly, 1700, d);
+  }
+  check('decay: a counting match a week never loses a point, for a year', worst === 1700, `${worst}`);
+
+  const top = play(freshDecay(0), 1700, 0);
+  check('decay: it stops at DECAY_MAX', near(decayTo(top, 1700, 5000 * DAY).points, DECAY_MAX));
+  check('decay: it never goes under the floor',
+    boardRating(play(freshDecay(0), 1210, 0), 1210, 5000 * DAY) === DECAY_FLOOR);
+  check('decay: a rating under the floor never decays',
+    boardRating(play(freshDecay(0), 1100, 0), 1100, 5000 * DAY) === 1100);
+
+  let back = top;
+  let n = 0;
+  while (decayTo(back, 1700, 5000 * DAY).points > 0 && n < 50) {
+    back = play(back, 1700, 5000);
+    n++;
+  }
+  check('decay: the worst case is won back in 5 matches', n === 5 && n === DECAY_MAX / WIN_BACK_PER_MATCH, `${n}`);
+
+  const once = decayTo(top, 1700, 60 * DAY);
+  let steps = top;
+  for (let d = 1; d <= 60; d++) steps = decayTo(steps, 1700, d * DAY);
+  check('decay: reading it every day gives the answer reading it once does', near(once.points, steps.points));
+  check('decay: a clock that goes backwards changes nothing', decayTo(once, 1700, 10 * DAY).points === once.points);
+
+  check('decay: a private match never counts', decaySkip(true, null, 0) === 'private');
+  check('decay: the same opponent does not count again inside the window',
+    decaySkip(false, 0, (SAME_OPPONENT_DAYS - 1) * DAY) === 'repeat');
+  check('decay: ...and does once it has passed', decaySkip(false, 0, SAME_OPPONENT_DAYS * DAY) === null);
+  const same = play(top, 1700, 40, false);
+  check('decay: a match that does not count neither protects nor wins back',
+    same.points === decayTo(top, 1700, 40 * DAY).points && same.protectedUntil === top.protectedUntil);
+  check('decay: a loss never pushes the board rating under the floor',
+    boardRating(decayAfterMatch(decayTo(top, 1700, 60 * DAY), 1700, 1205, 60 * DAY, false), 1205, 60 * DAY) >= DECAY_FLOOR);
+  check('decay: only BIOBUZZ 1v1 decays', decays('biobuzz', '1v1') && !decays('biobuzz', '2v2') &&
+    !decays('decode', '1v1') && !decays(undefined, '1v1') && !decays('chain', '1v1'));
+}
+
 // ---- ranked results: server broadcasts eloResult, re-keyed to robot ids ------
 {
   const msgs: ServerMsg[] = [];
@@ -34908,8 +34970,11 @@ const IMP_STANDARD_PINS: Record<string, string> = {
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
   'biobuzz auto': 'rr=1006 1482377169:2970771754 2857890833:512601212 728375077:4114071913',
   'biobuzz teleop': 'rr=1006 2220075045:3375635144 13643033:203494517 2982694781:3095494478',
-  'bb3d auto': 'rr=654 999621431:3888180145 874346964:3491993173',
-  'bb3d teleop': 'rr=654 2720916475:1466837957 3579239176:3383068796',
+  // (2026-12-28, `SIM_PATCH` 24, no gate: the four fit 18 in with their intakes out, so those are bolted on and this is the
+  // held-down run below. With every intake folding again they are the pins they had: rr=654 999621431:3888180145
+  // 874346964:3491993173 and rr=654 2720916475:1466837957 3579239176:3383068796. The 2D rows did not move)
+  'bb3d auto': 'rr=621 4157164654:1604096379 3330888389:523048745',
+  'bb3d teleop': 'rr=621 3911265362:3120265146 757216137:4208775122',
 };
 // The bb3d rows re-pinned 2026-12-26 for `SIM_PATCH` 20: robots start with the intake folded and lift it on a full
 // hopper, so they meet each other 3 in later. It has no gate; with the intakes held down they land here.
@@ -34968,7 +35033,7 @@ function impStandardRun(g: GameId | 'bb3d', phase: 'auto' | 'teleop', patch?: nu
   const { w, step: st } = impWorld(g, specs);
   // a replay recorded under an older `SIM_PATCH` — hashed WITHOUT the field, so the pin is the world's
   if (patch !== undefined) stampReplayRules(w, [], patch);
-  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
+  if (patch !== undefined && (g === 'bb3d' || g === 'biobuzz')) intakeStaysDown(w); // patches 20 and 23 (2D) have no gate: these pins are the held-down run
   w.match.phase = phase;
   w.match.phaseTimeLeft = phase === 'auto' ? 30 : 25;
   const out: string[] = [];
@@ -35662,7 +35727,7 @@ function impPlayCheck(g: GameId): void {
  * the same — the game's solve squeezes both (no pin round), and the import adds nothing to it */
 {
   const press = (imported?: ImportedRobot) => {
-    const { w, step: st } = impWorld('biobuzz', [{ length: 18, width: 16, imported }], 5);
+    const { w, step: st } = impWorld('biobuzz', [{ length: 14, width: 16, imported }], 5); // (a size a standard robot can be too: R102)
     w.match.phase = 'teleop';
     w.match.phaseTimeLeft = 100;
     const half = simModuleFor('biobuzz').bounds.halfY;
@@ -35676,9 +35741,9 @@ function impPlayCheck(g: GameId): void {
     r.heading = Math.PI / 2;
     r.vel = { x: 0, y: 0 };
     for (let t = 0; t < 120; t++) st(w, SIM_DT, new Map([[0, cmd({ driveY: -1, leftDrive: -1, rightDrive: -1 })]]));
-    return polyFeature([{ x: -9, y: -8 }, { x: 9, y: -8 }, { x: 9, y: 8 }, { x: -9, y: 8 }], rot({ x: ball.pos.x - r.pos.x, y: ball.pos.y - r.pos.y }, -r.heading)).depth;
+    return polyFeature([{ x: -7, y: -8 }, { x: 7, y: -8 }, { x: 7, y: 8 }, { x: -7, y: 8 }], rot({ x: ball.pos.x - r.pos.x, y: ball.pos.y - r.pos.y }, -r.heading)).depth;
   };
-  const box: ImportedRobot = { ...IMP_NOSE, hull: [{ x: -9, y: -8 }, { x: 9, y: -8 }, { x: 9, y: 8 }, { x: -9, y: 8 }] };
+  const box: ImportedRobot = { ...IMP_NOSE, hull: [{ x: -7, y: -8 }, { x: 7, y: -8 }, { x: 7, y: 8 }, { x: -7, y: 8 }] };
   const a = press(undefined);
   const b = press(box);
   check('BIOBUZZ: an import squeezes a wall POLLEN exactly as a standard chassis of the same size does', Math.abs(a - b) < 0.05, `standard ${a.toFixed(3)}, import ${b.toFixed(3)}`);
@@ -38370,48 +38435,59 @@ function impPlayCheck(g: GameId): void {
 // EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES BELOW WAS RE-RECORDED 2026-12-26 FOR `SIM_PATCH` 21: launchers and
 // the Box Tube stand whole on the deck (`src/games/biobuzz/deck.ts`), and that rule has no gate. DECODE's and Chain
 // Reaction's did not move. Again 2026-12-27 for `SIM_PATCH` 22, no gate either: the lip, the two-size head and the folded start.
+// And again 2026-12-28 for `SIM_PATCH` 26, no gate: all four robots were over the size rules (`legal.ts`) and are trimmed.
 const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
-  biobuzz: 'held=2038 85019491:3381171066 1144905810:2852808618 340157110:3962862732',
-  bb3d: 'held=970 1542181074:210776026 44458035:1097668498',
+  // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
+  // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
+  biobuzz: 'held=2287 2431857680:1615811556 2614843440:2462102758 3364165288:754041917',
+  // re-recorded again for `SIM_PATCH` 24, no gate: the intakes that fit 18 in are bolted on. With every intake folding
+  // again it is the pin it had, held=706 3769757327:3120077562 997766378:923694026. The 2D one did not move
+  bb3d: 'held=639 1893972824:69839429 1564386466:3162878482',
+};
+// `biobuzz` and `bb3d` re-pinned 2026-12-28 for `SIM_PATCH` 25 (a brief push of an opponent's NECTAR is bulldozing):
+// the worldHash halves, the physics, are unchanged. The patch-24 runs must still be the old pins.
+const L2_MECH_PINS_PATCH24 = {
+  biobuzz: 'held=2287 2431857680:3437821296 2614843440:4052611593 3364165288:2514112622',
+  bb3d: 'held=639 1893972824:69839429 1564386466:2756784514',
 };
 // `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 20 (the intake folds and lifts, and a robot starts nearer the wall its
 // back mouth faces); with the intakes held down it lands on this, as before
-const L2_MECH_PIN_PATCH19_BB3D = 'held=724 192844375:1560416177 2877147303:3116516230';
+const L2_MECH_PIN_PATCH19_BB3D = 'held=733 1052289673:1980394394 4149957298:1336878284';
 // `biobuzz` and `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch
 // an element. The patch-17 runs must still be the old pins.
 const L2_MECH_PINS_PATCH17 = {
-  biobuzz: 'held=1967 2753341619:2525688465 237211313:1443439454 3353331179:2305927977',
-  bb3d: 'held=610 1689472210:112586012 1628400600:558465160',
+  biobuzz: 'held=2041 927313521:1043110254 3822775472:920671631 2469527897:1712463817',
+  bb3d: 'held=670 1414305971:1231928728 2861010005:3408934882',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 17: a launcher stands on the upper body. The
 // patch-16 runs must still be the old pins.
 const L2_MECH_PINS_PATCH16 = {
-  biobuzz: 'held=2388 2117990386:438359952 1760390206:2027527792 1341224881:1383251646',
-  bb3d: 'held=1046 2714147685:3612626638 3509364499:183814874',
+  biobuzz: 'held=2154 1684241533:248439107 2495900505:3249155021 2424680694:1415818051',
+  bb3d: 'held=1200 304282760:2857011470 3157445559:2555228693',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 16: an intake is open at its ends to an
 // element. The patch-15 runs must still be the old pins.
 const L2_MECH_PINS_PATCH15 = {
-  biobuzz: 'held=1495 2589967795:181085174 2320634423:1273795693 899285392:1397627844',
-  bb3d: 'held=619 825758979:3748463757 3939270400:896733593',
+  biobuzz: 'held=338 3337098494:541484166 1347119805:686909890 2704492843:2922858088',
+  bb3d: 'held=592 2296948334:39633208 2605272734:523302461',
 };
 // `bb3d` re-pinned 2026-12-16 for `SIM_PATCH` 15 (only boxes meet the tiles; a robot's cylinder has a
 // contact skin): its scene has side rollers and turrets. The patch-14 run must still be the old pin.
-const L2_MECH_PINS_PATCH14 = { bb3d: 'held=617 1831512400:1076850753 1874265047:4232098409' };
+const L2_MECH_PINS_PATCH14 = { bb3d: 'held=795 3005541130:3094096446 2913908008:1931419331' };
 // `biobuzz` re-pinned 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): only penalty state moved —
 // the worldHash halves are the same. The patch-12 run must still be the old pin.
-const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=1495 2589967795:215422914 2320634423:31464562 899285392:2111425578' };
+const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=338 3337098494:541484166 1347119805:686909890 2704492843:2922858088' };
 // `biobuzz` re-pinned 2026-10-24 for `SIM_PATCH` 10: the double turret and the dumper are POLLEN +
 // NECTAR intakes and take the opponent's NECTAR now. The patch-9 run must still be the old pin.
-const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=1324 2589967795:215422914 2828089576:1077208920 3949276821:2057002894' };
+const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=338 3337098494:541484166 1347119805:686909890 2704492843:2922858088' };
 // `bb3d` re-pinned 2026-10-04 for `SIM_PATCH` 7 (the FLOWER plates over their measured outline); the
 // old pin is the patch-6 run's, checked beside it.
-const L2_MECH_PINS_PATCH6 = { bb3d: 'held=617 3343809531:202585394 447680336:3214306241' };
+const L2_MECH_PINS_PATCH6 = { bb3d: 'held=732 2922149625:4212424596 2566035584:1879616074' };
 // `bb3d` re-pinned 2026-10-02 for `SIM_PATCH` 3 (the 3D wall square-up inside the solve); the old
 // pin is the patch-2 run's, checked beside it — see `IMP_STANDARD_PINS_PATCH2`.
-const L2_MECH_PINS_PATCH2 = { bb3d: 'held=646 2208108745:2847092697 2591183420:593690754' };
+const L2_MECH_PINS_PATCH2 = { bb3d: 'held=722 3362103427:3200548068 1787882600:4092782843' };
 const L2_MECH_SPECS: Record<'decode' | 'chain' | 'biobuzz', Partial<RobotSpec>[]> = {
   decode: [
     { intake: 'sloped', canSort: true },
@@ -38468,12 +38544,12 @@ function l2MechCmd(w: World, i: number, tick: number): RobotCommand {
   };
 }
 
-function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
+function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number, seed = 777): string {
   const key = g === 'bb3d' ? 'biobuzz' : g;
   const mod = simModuleFor(key);
   const w = mod.createWorld(
     'match',
-    777,
+    seed,
     L2_MECH_SPECS[key].map((s, i) => ({
       id: i,
       alliance: i % 2 === 0 ? 'blue' : 'red',
@@ -38485,7 +38561,7 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
     g === 'biobuzz' ? '2d' : g === 'bb3d' ? '3d' : undefined,
   );
   if (patch !== undefined) stampReplayRules(w, [], patch);
-  if (patch !== undefined && g === 'bb3d') intakeStaysDown(w); // patch 20 has no gate: its pins are the held-down run
+  if (patch !== undefined && patch < 20 && (g === 'bb3d' || g === 'biobuzz')) intakeStaysDown(w); // patches 20 and 23 (2D) have no gate: these pins are the held-down run
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
   const out: string[] = [];
@@ -38510,6 +38586,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
 {
   const got = l2MechRun('biobuzz', 900);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 2D (worldHash + whole-world JSON, 900 ticks)', got === L2_MECH_PINS.biobuzz, got);
+  const old24 = l2MechRun('biobuzz', 900, 24);
+  check('imported mechanisms: ...and under SIM_PATCH 24 (any push of 0.45 s was CONTROL) the biobuzz 2D run lands on the pin it had before patch 25', old24 === L2_MECH_PINS_PATCH24.biobuzz, old24);
   const old17 = l2MechRun('biobuzz', 900, 17);
   check('imported mechanisms: ...and under SIM_PATCH 17 (a grip that reached past the roller) the 2D run lands on the pin it had before patch 18', old17 === L2_MECH_PINS_PATCH17.biobuzz, old17);
   const old16 = l2MechRun('biobuzz', 900, 16);
@@ -38518,8 +38596,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   check('imported mechanisms: …and under SIM_PATCH 15 (an intake with solid sides) the 2D run lands on the pin it had before patch 16', old15 === L2_MECH_PINS_PATCH15.biobuzz, old15);
   const old9 = l2MechRun('biobuzz', 900, 9);
   check('imported mechanisms: …and under SIM_PATCH 9 (opponent NECTAR refused at the intake) the 2D run lands on the pin it had before patch 10', old9 === L2_MECH_PINS_PATCH9.biobuzz, old9);
-  // (else no robot here meets the opponent's NECTAR, and the pin above says nothing about the rule)
-  check('imported mechanisms: ...and that rule is what the 2D run turns on: under SIM_PATCH 10 it goes another way', l2MechRun('biobuzz', 900, 10) !== old9);
+  // (no robot of the pinned match meets the opponent's NECTAR since `SIM_PATCH` 26 trimmed them; in this one they do)
+  check('imported mechanisms: ...and that rule is what a 2D run turns on: under SIM_PATCH 10 it goes another way', l2MechRun('biobuzz', 900, 10, 778) !== l2MechRun('biobuzz', 900, 9, 778));
   const old12 = l2MechRun('biobuzz', 900, 12);
   check('imported mechanisms: …and under SIM_PATCH 12 (G407/G408 before TU07) the 2D run lands on the pin it had before patch 13', old12 === L2_MECH_PINS_PATCH12.biobuzz, old12);
 }
@@ -38527,6 +38605,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   await initPhysics3d();
   const got = l2MechRun('bb3d', 600);
   check('imported mechanisms: STANDARD robots step byte-identically through every intake kind/launcher/Box Tube — biobuzz 3D (worldHash + whole-world JSON, 600 ticks)', got === L2_MECH_PINS.bb3d, got);
+  const old24 = l2MechRun('bb3d', 600, 24);
+  check('imported mechanisms: ...and under SIM_PATCH 24 (any push of 0.45 s was CONTROL) the biobuzz 3D run lands on the pin it had before patch 25', old24 === L2_MECH_PINS_PATCH24.bb3d, old24);
   const old19 = l2MechRun('bb3d', 600, 19);
   check('imported mechanisms: ...and with every intake held down the 3D scene steps to the pin it had before patch 20', old19 === L2_MECH_PIN_PATCH19_BB3D, old19);
   const old17 = l2MechRun('bb3d', 600, 17);
@@ -40918,6 +40998,19 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
       check('visuals/lite: it is a simplification, not a truncation (fewer triangles, still a shape)', tris > 2000 && tris < triangleCount(parts), String(tris));
     }
     check('visuals/lite: a target no mesh can meet answers null, and the relay then sends the picture alone', (await liteMesh(glb, 2000)) === null);
+    // many colours on many moving parts (a CAD's own, or the importer's Color): 325 meshes, over the relay's JSON and
+    // material caps as stored, still go out, each moving part with its biggest colours
+    {
+      const { exportStoredScene } = await import('../src/robotImport/engine/floatGlb');
+      const cube = partOf(new THREE.BoxGeometry(0.02, 0.02, 0.02), [0, 0, 0], 'c');
+      const colours = (row: number) =>
+        Array.from({ length: 25 }, (_, k) => ({ ...cube, positions: cube.positions.map((v, i) => v + [0.03 * k, 0.05 * row, 0][i % 3]), color: [k / 25, (k * 7 % 25) / 25, (k * 11 % 25) / 25] as [number, number, number] }));
+      const info = { v: 1, role: 'roller', axis: [1, 0, 0], radius: 1, deploy: 0, line: 1 };
+      const stored = await exportStoredScene({ rest: colours(0), moving: Array.from({ length: 12 }, (_, i) => ({ info: { ...info, id: i }, pivot: [0, 0, 0], parent: -1, parts: colours(i + 1) })) } as never);
+      const out = await liteMesh(stored, IV.VISUAL_MAX_BYTES.mesh);
+      const why = [stored, out!].map((b) => VC.validateMeshGlb(new Uint8Array(b), 64 * 1024 * 1024));
+      check('visuals/lite: a robot in 25 colours on 12 moving parts is over the relay’s caps as stored, and its lighter copy is not', !!out && why[0] !== null && why[1] === null, JSON.stringify(why));
+    }
   } finally {
     if (!hadReader) delete g.FileReader;
   }
@@ -45431,8 +45524,10 @@ function fxImportFixed(): RobotSpec {
       /e\.importModel\(\[file\], \{ budget: Number\.MAX_SAFE_INTEGER, signal: abort\.signal \}\)/.test(ed) &&
       /pickModel = buildMeshGroup\(visible\(state\.parts\), 'pick'\)/.test(pv) &&
       /const target = pickModel \?\? model;/.test(pv) &&
-      /shown: normalised\.shownParts \?\? null,/.test(ed) &&
-      /modelParts: normalised\.shownParts \?\? normalised\.modelParts,/.test(ed),
+      // drawn and baked in the player's colours (`withColors`), the full copy still
+      /const drawnFrom = normalised\?\.shownParts \?\? normalised\?\.modelParts;/.test(ed) &&
+      /shown: normalised\.shownParts \? drawn : null,/.test(ed) &&
+      /modelParts: withColors\(normalised\.shownParts \?\? normalised\.modelParts, cur\.doc\.setup\.colors\),/.test(ed),
   );
 }
 
@@ -47152,7 +47247,7 @@ function fxImportFixed(): RobotSpec {
   const newest = gates.reduce((a, g) => (g.n > a.n ? g : a), { n: 0, at: '' });
   check('sim patch: the gates were found (the next check is not vacuous)', gates.length >= 20, String(gates.length));
   // patches with no gate, each by the owner's decision: their rule runs for every replay (the ledger says so)
-  const ungated = [20, 21, 22]; // the BIOBUZZ 3D intake that folds and lifts; the BIOBUZZ build rules (`deck.ts`), twice
+  const ungated = [20, 21, 22, 23, 24, 26]; // the BIOBUZZ 3D intake that folds and lifts; the build rules (`deck.ts`), twice; the fold in 2D; the bolted intake; the size rules (`legal.ts`)
   check(
     'sim patch: SIM_PATCH is the newest gate the code has, or a patch named as having none (a lower value stamps every new replay below rules it was recorded with)',
     Math.max(newest.n, ...ungated) === Cfg.SIM_PATCH && ungated.every((n) => !gates.some((g) => g.n === n) && readFileSync('src/config.ts', 'utf8').includes(` *  ${n}  BIOBUZZ`)),
@@ -47235,7 +47330,7 @@ function fxImportFixed(): RobotSpec {
     const spec = { name: 'R', drivetrain: 'mecanum', length: 18, width: 18, bbMech: { launcher: { kind: 'turret' }, intake: { kind: 'sweeper' } } };
     const stored: Blob = {
       game: 'biobuzz', runLength: 'auto', pace: 'pb', communityToasts: false, audio: { volume: { master: 1, penalty: 0.2 } },
-      spec: { ...spec, plateFont: 'racing', bbMech: { ...spec.bbMech, intake: { kind: 'sweeper', feed: 'mixed', reject: 'bar' } } },
+      spec: { ...spec, plateFont: 'racing', bbMech: { ...spec.bbMech, intake: { kind: 'sweeper', feed: 'mixed', reject: 'bar', arm: 'folding' } } },
       bindings: {
         keys: { fire: [' '], bbNectar: ['n'], bbReverse: ['n'], flyPreset: ['9'] },
         pad: { curve: 1.5, turnCurve: 1.5, buttons: { fire: [7], bbBar: [4] }, combos: { fire: [], bbBar: [[4, 5]] } },
@@ -47258,7 +47353,7 @@ function fxImportFixed(): RobotSpec {
     check('settings keep 6: an unsplit turn curve is not brought back, so it follows the curve production saved',
       out.bindings.pad.turnCurve === undefined && out.bindings.pad.curve === 2);
     check('settings keep 6: a split one is', (keepImportsFromOlderClient({ ...stored, bindings: { ...stored.bindings, pad: { ...stored.bindings.pad, turnCurve: 3 } } }, prod) as Blob).bindings.pad.turnCurve === 3);
-    check('settings keep 1: the robot comes back whole with its plate font and intake feed / reject when production sent it minus them',
+    check('settings keep 1: the robot comes back whole with its plate font and intake feed / reject / arm when production sent it minus them',
       out.spec === stored.spec);
     check('settings keep 1: ...and a robot production changed stands',
       (keepImportsFromOlderClient(stored, { ...prod, spec: { ...spec, length: 17 } }) as Blob).spec.length === 17);
@@ -51705,6 +51800,7 @@ function fxImportFixed(): RobotSpec {
     removed: [1, 2],
     apart: [10, 11],
     keepFloating: [40],
+    colors: [{ color: '#ff0000', bodies: [3, 20] }],
     removedFound: 2,
     removedRows: [{ row: { role: 'roller', bodies: [60], found: true }, at: 1 }],
     notMoving: [61],
@@ -51718,12 +51814,12 @@ function fxImportFixed(): RobotSpec {
     hoodOut: true,
     detailHome: { at: 0, setup: {} },
   };
-  const BODY_KEYED = ['apart', 'detailHome', 'foundMotion', 'hood', 'hoodOut', 'keepFloating', 'listWas', 'motion', 'motionFinder', 'notMoving', 'parkedHood', 'parkedRows', 'removed', 'removedFound', 'removedRows', 'solids', 'stillWas'];
+  const BODY_KEYED = ['apart', 'colors', 'detailHome', 'foundMotion', 'hood', 'hoodOut', 'keepFloating', 'listWas', 'motion', 'motionFinder', 'notMoving', 'parkedHood', 'parkedRows', 'removed', 'removedFound', 'removedRows', 'solids', 'stillWas'];
   const r = em.setupForReread(full, geo.FULL_DETAIL);
   const keys = Object.keys(full) as (keyof Setup)[];
   const kept = keys.filter((k) => !BODY_KEYED.includes(k) && k !== 'triBudget');
   check(
-    'X1: a Detail re-read starts from a setup naming no body of the old read (moving parts and their finder version, deleted, left-out and kept-floating parts), every other field as it was, at the new detail',
+    'X1: a Detail re-read starts from a setup naming no body of the old read (moving parts and their finder version, deleted, left-out and kept-floating parts, the part colours), every other field as it was, at the new detail',
     BODY_KEYED.every((k) => !(k in r)) && kept.every((k) => J(r[k]) === J(full[k])) && r.triBudget === geo.FULL_DETAIL && kept.length === 10 &&
       !('removedFound' in em.savedSetup(full)),
     J(r),
@@ -59358,5 +59454,192 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
     /function wants3d\(game: GameId\): boolean \{\n  if \(!moduleFor\(game\)\.scene\) return false;\n  return getViewPref\(\) === '3d';\n\}/.test(text('src/ui/MenuStage.tsx')));
 }
+// ---- importer: box select (`src/robotImport/boxPick.ts`) -----------------------------------------
+{
+  const bp = await import('../src/robotImport/boxPick');
+  const { SolidIndex } = await import('../src/robotImport/solids');
+  type P = import('../src/robotImport/geometry').MeshPart;
+  const J = JSON.stringify;
+  /** one triangle a body, corners given */
+  const tris = (list: [number, number[]][]): P => ({
+    positions: new Float32Array(list.flatMap(([, c]) => c)),
+    indices: null,
+    color: [1, 1, 1],
+    name: 'p',
+    body: new Uint32Array(list.flatMap(([b]) => [b, b, b])),
+  });
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const flat = tris([
+    [1, [0.1, 0.1, 0, 0.2, 0.1, 0, 0.1, 0.2, 0]],
+    [2, [0.4, 0.1, 0, 0.9, 0.1, 0, 0.4, 0.2, 0]],
+    // a plate round the whole box: no corner and no edge of it is inside
+    [3, [-5, -5, 0, 5, -5, 0, 0, 9, 0]],
+    [4, [-0.9, -0.9, 0, -0.8, -0.9, 0, -0.9, -0.8, 0]],
+  ]);
+  const win = bp.boxOf({ x: 0, y: 0 }, { x: 0.5, y: 0.5 });
+  const cross = bp.boxOf({ x: 0.5, y: 0 }, { x: 0, y: 0.5 });
+  check(
+    'box select: a drag to the right takes the parts wholly inside, one to the left every part it touches, a plate with no corner in the box too',
+    win.mode === 'window' && cross.mode === 'crossing' && J(win.rect) === J(cross.rect) && J(bp.bodiesInBox([flat], I, win.rect, win.mode)) === J([1]) && J(bp.bodiesInBox([flat], I, cross.rect, cross.mode)) === J([1, 2, 3]),
+    J([bp.bodiesInBox([flat], I, win.rect, win.mode), bp.bodiesInBox([flat], I, cross.rect, cross.mode)]),
+  );
+  // a long thin triangle passing the box's corner without touching it: their boxes overlap, they do not
+  const past = tris([[7, [0.4, 0.9, 0, 0.9, 0.4, 0, 0.95, 0.45, 0]]]);
+  check('box select: a part whose own box overlaps the drawn one but passes its corner is not taken', !bp.bodiesInBox([past], I, cross.rect, 'crossing').length);
+  // bodies 1 and 2 are one CAD solid
+  const ix = new SolidIndex([[1, 3]]);
+  const peers = (b: number): readonly number[] => ix.peers(b);
+  check(
+    'box select: a CAD solid is taken whole: all of it inside for a window, any of it touched for a crossing; hidden parts are in no box',
+    !bp.bodiesInBox([flat], I, win.rect, 'window', { peers }).length &&
+      J(bp.bodiesInBox([flat], I, { minX: 0.05, minY: 0.05, maxX: 0.25, maxY: 0.25 }, 'crossing', { peers, hidden: [3] })) === J([1, 2]) &&
+      J(bp.bodiesInBox([flat], I, cross.rect, 'crossing', { hidden: [1, 3] })) === J([2]),
+  );
+  // a perspective view down −z (near 1, far 100): one part ahead, one behind the camera, one through the near plane
+  const f = 101 / -99;
+  const persp = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, f, -1, 0, 0, -200 / 99, 0];
+  const deep = tris([
+    [1, [-1, -1, -10, 1, -1, -10, 0, 1, -10]],
+    [2, [-1, -1, 10, 1, -1, 10, 0, 1, 10]],
+    [3, [-1, 0, -10, 1, 0, -10, 0, 0, 10]],
+  ]);
+  const all = { minX: -1, minY: -1, maxX: 1, maxY: 1 };
+  check(
+    'box select: what is behind the camera is in no box, and a part through the near plane is touched by the piece in view, never wholly inside',
+    J(bp.bodiesInBox([deep], persp, all, 'window')) === J([1]) && J(bp.bodiesInBox([deep], persp, all, 'crossing')) === J([1, 3]),
+    J([bp.bodiesInBox([deep], persp, all, 'window'), bp.bodiesInBox([deep], persp, all, 'crossing')]),
+  );
+  // an indexed part reads the same as its corners written out
+  const ind: P = { ...flat, indices: new Uint32Array(flat.positions.length / 3).map((_, i) => i) };
+  check('box select: indexed and written-out triangles take the same parts', J(bp.bodiesInBox([ind], I, cross.rect, 'crossing')) === J([1, 2, 3]));
+  const rows = [{ bodies: [1, 2] }, { bodies: [5] }];
+  check(
+    'box select: on a moving part a box takes no part another row holds, Ctrl takes out only the row’s own, and a box that changes nothing is no edit',
+    J(bp.boxForRow(rows, 0, [2, 3, 5, 6], false)) === J([3, 6]) && J(bp.boxForRow(rows, 0, [2, 3, 5], true)) === J([2]) && bp.boxForRow(rows, 0, [1, 5], false) === null && bp.boxForRow(rows, 1, [1, 2], true) === null,
+  );
+  // the editor's wiring (source pins): the way to turn the view while boxing, Escape, and one edit through `edits.pick`
+  const pv = readFileSync('src/robotImport/engine/preview.ts', 'utf8');
+  const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8');
+  check(
+    'box select: while it is on the right button and two fingers turn the view, and off the view turns as before; a box is one edit through `edits.pick` (source pins)',
+    /\{ LEFT: null, MIDDLE: THREE\.MOUSE\.PAN, RIGHT: THREE\.MOUSE\.ROTATE \} : \{ \.\.\.turnMouse \}/.test(pv) &&
+      /\{ ONE: null, TWO: THREE\.TOUCH\.DOLLY_ROTATE \} : \{ \.\.\.turnTouch \}/.test(pv) &&
+      /const take = boxForRow\(motion, at, bodies, leaving\);/.test(ed) &&
+      /useState\(\{ model: !coarse, moving: false \}\)/.test(ed),
+  );
+}
+
+// ---- importer: part colours (`src/robotImport/partColors.ts`) -------------------------------------
+{
+  const pc = await import('../src/robotImport/partColors');
+  const geo = await import('../src/robotImport/geometry');
+  const em = await import('../src/robotImport/ui/editorModel');
+  const fb = await import('../src/robotImport/ui/foundSearch');
+  const dc = await import('../src/robotImport/ui/detailCarry');
+  const sf = await import('../src/robotImport/shareFile');
+  const eh = await import('../src/robotImport/ui/editorHistory');
+  type P = import('../src/robotImport/geometry').MeshPart;
+  type Setup = import('../src/robotImport/types').ImportSetup;
+  type Doc = import('../src/robotImport/ui/editorModel').EditorDoc;
+  const J = JSON.stringify;
+  check(
+    'part colors: a hex is read with or without its #, short or long, in any case, and nothing else is; every colour of a sweep comes back through linear RGB exactly',
+    pc.parseHex('#ABC') === '#aabbcc' && pc.parseHex(' 1a2b3c ') === '#1a2b3c' && ['#12345', 'red', '', '#1234567', '#gggggg', '__proto__'].every((h) => pc.parseHex(h) === null) &&
+      Array.from({ length: 256 }, (_, i) => `#${[i, 255 - i, (i * 7) & 255].map((x) => x.toString(16).padStart(2, '0')).join('')}`).every((h) => pc.linearToHex(pc.hexToLinear(h)) === h),
+  );
+  /** a part of one quad a body, indexed, with normals */
+  const part = (color: [number, number, number], bodies: number[]): P => ({
+    positions: new Float32Array(bodies.flatMap((b) => [b, 0, 0, b + 0.5, 0, 0, b + 0.5, 1, 0, b, 1, 0])),
+    indices: new Uint32Array(bodies.flatMap((_, k) => [0, 1, 2, 0, 2, 3].map((x) => x + 4 * k))),
+    normals: new Float32Array(bodies.flatMap(() => [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1])),
+    color,
+    name: 'p',
+    body: new Uint32Array(bodies.flatMap((b) => [b, b, b, b])),
+  });
+  /** every triangle as its body, colour and corners, sorted */
+  const soup = (ps: readonly P[], color = true): string =>
+    J(
+      ps
+        .flatMap((p) => {
+          const n = p.indices ? p.indices.length : p.positions.length / 3;
+          return Array.from({ length: n / 3 }, (_, t) => {
+            const v = [0, 1, 2].map((c) => (p.indices ? p.indices[3 * t + c] : 3 * t + c));
+            return J([v.map((k) => p.body![k]), color ? p.color : 0, v.map((k) => [...p.positions.subarray(3 * k, 3 * k + 3), ...(p.normals ? p.normals.subarray(3 * k, 3 * k + 3) : [])])]);
+          });
+        })
+        .sort(),
+    );
+  const file = [part([1, 1, 1], [1, 2, 3]), part([0.5, 0, 0], [4, 5]), part([0, 0, 1], [6])];
+  const red = pc.setColor(undefined, [5, 2, 4], '#ff0000');
+  const painted = pc.withColors(file, red);
+  check(
+    'part colors: a colour on bodies of several parts is one part, every triangle, normal and body id kept; a part left whole is itself, an emptied one goes; no colour is the parts themselves',
+    painted.length === 3 && soup(painted, false) === soup(file, false) && painted[1] === file[2] && J([...new Set(painted[2].body)]) === J([2, 4, 5]) && J(painted[2].color) === '[1,0,0]' &&
+      J([...new Set(painted[0].body)]) === J([1, 3]) && J(painted[0].color) === '[1,1,1]' &&
+      pc.withColors(file, undefined) === file && pc.withColors(file, []) === file && pc.withColors(file, [{ color: '#ff0000', bodies: [99] }]) === file,
+    J(painted.map((p) => [p.color, [...new Set(p.body)]])),
+  );
+  const bare = file.map((p) => ({ ...p, normals: null, positions: new Float32Array([...p.indices!].flatMap((v) => [...p.positions.subarray(3 * v, 3 * v + 3)])), body: new Uint32Array([...p.indices!].map((v) => p.body![v])), indices: null }));
+  check('part colors: parts written corner by corner, with no normals, are split the same way', soup(pc.withColors(bare, red), false) === soup(bare, false) && pc.withColors(bare, red).length === 3);
+  const blue = pc.setColor(red, [2], '#0000ff');
+  const many = Array.from({ length: pc.PART_COLORS_MAX }, (_, i) => i).reduce<ReturnType<typeof pc.setColor>>((l, i) => pc.setColor(l, [i], `#0000${(i + 16).toString(16)}`), undefined);
+  check(
+    'part colors: a body has one colour, the last one given; its file’s back takes it out, the last one drops the list; the same colour again is no change; the list stops at its cap, where a colour already used still lands',
+    J(red) === J([{ color: '#ff0000', bodies: [2, 4, 5] }]) && J(blue) === J([{ color: '#ff0000', bodies: [4, 5] }, { color: '#0000ff', bodies: [2] }]) && pc.setColor(red, [2, 5], '#ff0000') === red &&
+      pc.setColor(red, [2, 4, 5], null) === undefined && pc.setColor(undefined, [1], null) === undefined &&
+      pc.bodyColor(file, 2, blue) === '#0000ff' && pc.bodyColor(file, 1, blue) === '#ffffff' && pc.bodyColor(file, 99, blue) === null &&
+      many!.length === pc.PART_COLORS_MAX && pc.setColor(many, [50], '#ffffff') === many && pc.colorsFull(many, [50], '#ffffff') && !pc.colorsFull(many, [0], '#ffffff') && pc.setColor(many, [50], '#000010')!.length === pc.PART_COLORS_MAX,
+  );
+  // the document: what a colour may not touch
+  const base: Setup = geo.defaultImportSetup();
+  const doc = { setup: base, spec: {}, mech: null, readId: 1 } as unknown as Doc;
+  const c1 = em.colorBodies(doc, [2, 4, 5], '#ff0000');
+  check(
+    'part colors: a colour measures and searches nothing (orientation, search basis), goes with neither a saved robot nor a share file, and File colors is the document without the field',
+    J(c1.setup.colors) === J(red) && geo.orientKey(c1.setup) === geo.orientKey(base) && fb.basisKey(c1) === fb.basisKey(doc) && !('colors' in em.savedSetup(c1.setup)) && !('colors' in sf.setupAsStored(c1.setup)) &&
+      J(em.resetColors(c1)) === J(doc) && em.resetColors(doc) === doc && em.colorBodies(c1, [2], '#ff0000') === c1 && em.colorBodies(doc, [2], null) === doc,
+  );
+  // a file that names colours (another player's, or hostile): read without them, whatever they are
+  const hostile = [
+    [{ color: 'url(x)', bodies: [1] }],
+    { __proto__: { x: 1 }, constructor: '#ff0000' },
+    Array.from({ length: 5000 }, (_, i) => ({ color: '#ff0000', bodies: [i] })),
+    'x',
+  ];
+  check('part colors: a setup read from a file has none, whatever the file says', hostile.every((colors) => !('colors' in sf.coerceImportSetup(JSON.parse(J({ ...base, colors }))))) && !('x' in {}));
+  // undo and redo
+  const h0 = eh.emptyHistory<Doc>();
+  const h1 = eh.record(h0, doc, { label: 'color' }, 0);
+  const un = eh.undoDoc(c1, h1, 1);
+  const re = un && eh.redoDoc(un.doc, un.history, 2);
+  check('part colors: one undo step, and redo gives the colours back', !!un && !un.doc.setup.colors && J(re?.doc.setup.colors) === J(red), J([un, re]));
+  // a Detail change: body 3 is not in Light, 5 and 6 are one body there (15), 1 and 2 are 11 and 12
+  type Box = import('../src/robotImport/ui/detailCarry').BodyBox;
+  const bx = (x: number, s = 1): Box => ({ c: [x, 0, 0], e: [s, s, s] });
+  const read = (at: number, m: [number, Box][]) => ({ at, ids: m.map(([id]) => id), box: Float64Array.from(m.flatMap(([, b]) => [...b.c, ...b.e])) });
+  const full = read(0, [[999, bx(50, 100)], [1, bx(10)], [2, bx(20)], [3, bx(30, 0.2)], [5, { c: [40, 0, 0], e: [1, 1, 1] }], [6, { c: [41, 0, 0], e: [1, 1, 1] }]]);
+  const light = read(250000, [[1999, bx(50, 100)], [11, bx(10.02)], [12, bx(20.02)], [15, { c: [40.5, 0, 0], e: [2, 1, 1] }]]);
+  const reads = [full, light];
+  const go = (s: Setup, E: number, home = false): Setup => ({ ...dc.carryDetail(s, { D: s.triBudget, E, key: home ? `k${E}` : null, mapOf: (a) => dc.detailMap(reads.find((x) => x.at === a)!, reads.find((x) => x.at === E)!) }), triBudget: E });
+  const land = (s: Setup): Setup => dc.stampSeen(dc.ownChanged(s));
+  const cols = (s: Setup): string => J((s.colors ?? []).map((c) => [c.color, c.bodies]));
+  const paint = (s: Setup, b: number[], hex: string | null): Setup => em.colorBodies({ ...doc, setup: s }, b, hex).setup;
+  const found = (D: number) => ({ motion: [], foundMotion: { motion: [], ask: { key: `k${D}` } } });
+  for (const home of [false, true]) {
+    const way = home ? 'with the list as found the same' : 'with a new search';
+    const at0: Setup = { ...base, triBudget: 0, ...found(0), colors: [{ color: '#ff0000', bodies: [1, 3, 5] }, { color: '#00ff00', bodies: [6] }] };
+    const l = land(go(at0, 250000));
+    const back = go(l, 0, home);
+    check(`part colors: a Detail change carries them by position and back exactly, a part gone there and one half of a merged pair too (${way})`, cols(l) === J([['#ff0000', [11]], ['#00ff00', []]]) && cols(back) === cols(at0) && dc.readsNamed(l).has(0), J([l.colors, back.colors]));
+    // changed there: what was changed is, what was not is as it was
+    const edited = land(paint(paint(l, [12, 15], '#0000ff'), [11], null));
+    const b2 = go(edited, 0, home);
+    check(`part colors: a colour given or taken out at the other Detail is so here too, over one that was waiting (${way})`, cols(b2) === J([['#ff0000', [3]], ['#0000ff', [2, 5, 6]]]), J(b2.colors));
+    const third = go(land(b2), 250000, home);
+    check(`part colors: ...and once more over: the same as it was left there (${way})`, J((third.colors ?? []).filter((c) => c.bodies.length).map((c) => [c.color, c.bodies])) === J([['#0000ff', [12, 15]]]), J(third.colors));
+  }
+  check('part colors: a deleted part keeps its colour for Restore all; nothing of a colour names a body after a new file is read', J(em.deleteBodies(c1, [2], false).setup.colors) === J(red) && em.readSetup(c1.setup, {}).colors === undefined);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

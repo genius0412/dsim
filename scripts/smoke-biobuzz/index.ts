@@ -22,6 +22,7 @@ import { importedChecks, importedPerfChecks } from './imported';
 import { bodyHeightChecks } from './bodyHeight';
 import { fitChecks } from './fit';
 import { foldChecks } from './fold';
+import { legalChecks } from './legal';
 import { fixedChecks } from './fixed';
 import { sandboxChecks } from './sandbox';
 import { intakeChecks } from './intake';
@@ -156,6 +157,7 @@ const LANES: { name: string; fn: (c: Check) => void; zenith?: true }[] = [
   { name: 'HEIGHT', fn: bodyHeightChecks },
   // every part on its deck and inside the outline, over every build the builder can make (2026-12-26)
   { name: 'FIT', fn: fitChecks },
+  { name: 'LEGAL', fn: legalChecks },
   { name: 'STAGE', fn: menuStageChecks },
   // EVERY ABSOLUTE WALL-CLOCK BUDGET ("this costs <= N ms"), and nothing else. A budget is a claim
   // about what the work costs on an idle machine, so `bbshard.mjs` never packs this lane beside

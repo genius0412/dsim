@@ -304,7 +304,7 @@ function routeFor(file, buf) {
   // `prepare` and the editor (2026-12-16)
   // `motorNames-*.js` is the drive motor's name table (`src/robotImport/motorNames.ts`); since the hood's
   // solid table (2026-12-19) Vite splits it out of `solids-*.js` into a chunk of its own, fetched with them
-  if (/^(importerEngine|engineLoader|geometry|fflate\.module|motion|renderSpinLines|solids|motorNames)-[^/]*\.js$/.test(base)) return 'importer';
+  if (/^(importerEngine|engineLoader|geometry|fflate\.module|motion|renderSpinLines|solids|motorNames|boxPick)-[^/]*\.js$/.test(base)) return 'importer';
   // the placement handles and their move gizmo, fetched when the Mechanisms step first shows them
   if (/^gizmo-[^/]*\.js$/.test(base)) return 'gizmo';
   // `occtWorker-*.js` is the occt instance the STEP worker spawns (one per piece reader): Vite
@@ -629,7 +629,9 @@ const BASELINE = {
   // is compiled out of anything but an alpha build (`__DSIM_ZENITH__`, docs/area/autos.md "Going to
   // main"), so the Room's auto seat resolves to its stand-in and Zenith's planner is not carried. An
   // alpha build (`VITE_APP_CHANNEL=alpha`) carries it again and measures about 23 KB higher.
-  hostWorker: { gzip: 818.82 * 1000 },
+  // 2026-12-28: 818.82 -> 835.38, RAISED: the BIOBUZZ rules it hosts, `SIM_PATCH` 12 to 23 (open intakes, sandbox robots,
+  // build limits, folded starts). The last patch is 0.2 KB of it. Nothing new is imported.
+  hostWorker: { gzip: 835.38 * 1000 },
   // 2026-10-07: NEW, MEASURED. `paceWorker-*.js` (see the route table): the server-safe sim and
   // Rapier 2D, the replay player and the curve. The same weight as the LAN host's sim, and like it
   // fetched only by somebody who uses it: a player with a pace on whose curve is not yet stored.
@@ -827,11 +829,11 @@ const BASELINE = {
   // 19.70 -> 20.48, MEASURED: the side plates' High-only half (rounded corners, broken edges, pocket walls, screws) came
   // over from `scene`.
   // 2026-12-26: 20.48 -> 16.50, MEASURED: no servo, gears, sector or weights on a head.
-  kit: { gzip: 16.5 * 1000 },
+  kit: { gzip: 15.64 * 1000 },
   // 2026-12-25: NEW, all four MEASURED on the build that split them out of `scene`.
   imported: { gzip: 8.07 * 1000 },
   preview: { gzip: 4.52 * 1000 },
-  shotheads: { gzip: 3.97 * 1000 },
+  shotheads: { gzip: 2.91 * 1000 },
   extras: { gzip: 5.86 * 1000 },
   // 2026-12-26: NEW, MEASURED: the trees, lights, garland and snow round the 3D field (9.61) and the 2D
   // backdrop's dressing (1.72). Neither is fetched outside the season or with the decor off.
@@ -1018,7 +1020,9 @@ const BASELINE = {
   // reduction and a six-wheel tank, in `motion-*.js` and `geometry-*.js`. Fetched only by the importer.
   // 2026-12-20: 145.37 -> 148.59, the built size: the turret's facing read off its hood, a second turret,
   // and a ramp stowed on a pair of pivots, in `motion-*.js`. Fetched only by the importer.
-  importer: { gzip: 148.59 * 1000 },
+  // 2026-12-28: 148.59 -> 154.29, the built size: 152.34 as it stood, and box select in the preview (`boxPick.ts`,
+  // the chunk it shares with the editor and `motorNames.ts`). Fetched only by the importer.
+  importer: { gzip: 154.29 * 1000 },
   // 2026-11-05: NEW. `gizmo-*.js` 7.78: the placement handles drawn, picked and G-grabbed in the 3D
   // preview (`engine/gizmo.ts`) and three's TransformControls (~5.6 of it). Statically in the engine it
   // put `importer` at 105.4; lazy, the engine keeps 98.7 and only the Mechanisms step fetches this.
@@ -1150,7 +1154,8 @@ const BASELINE = {
   // setup kept here (`awayEdits.ts`), and Save waits for the list of the build on screen.
   // 2026-12-25: 96.34 -> 100.47, the built size: what was removed is kept per launcher choice, a search that ends after
   // the 60 s wait still lands, and a found link follows its row's parts when the player empties it.
-  importerui: { gzip: 100.47 * 1000 },
+  // 2026-12-28: 100.47 -> 104.51, the built size: Box select and the part colours (`ColorDialog.tsx`, `partColors.ts`).
+  importerui: { gzip: 104.51 * 1000 },
   other: { gzip: 1 * 1000 },
 };
 

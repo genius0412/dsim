@@ -161,8 +161,9 @@ point; pivot axes **43.95 in** above the tiles (§9.6.1). A BIOBUZZ logo panel o
 - **AprilTag cluster** (4 tags, 36h11, 3.25 in) on the bottom face of every CELL, bottom edge
   toward field centre (§9.9, Figs 9-15…9-17, pp74–77). IDs: red CELL rear (opposite audience)
   **30 31 32 33**, red CELL audience side **34 35 36 37**, blue audience **38 39 40 41**, blue
-  rear **42 43 44 45**. Cluster centreline 9.938 in from the cell front; tags on 2.75-in
-  centres in two pairs 7.0 in apart (Fig 9-15).
+  rear **42 43 44 45**. Cluster centreline 9.938 in from the cell front; tag centres
+  2.75 and 6.5 in either side of it, the row 2.75 in above the Reference Holes, which are 7.0 in either side of it
+  (Fig 9-15). 3.25 in is the BLACK square, 8 of a tag's 10 cells. FIRST's printable art and the FTC SDK agree.
 - **Staged pose** (§10.3.1, Fig 10-2 p83): each HIVE tilted so the CELL that "points at a
   FLOWER" is DOWN. Red: **up-CELL = south (y < 0)**, blue: **up-CELL = north (y > 0)**.
 
@@ -332,7 +333,7 @@ CONTINUOUS > ~10 s, REPEATED = more than once per match, STRATEGIC = for advanta
 | G402 | no AUTO opponent interference; red side = columns A–C, blue = D–F | MAJOR per match (+ card if STRATEGIC) | DECODE's G402 shape: crosser on the wrong side + contact during AUTO |
 | G405 | don't eject elements from the field | MAJOR per element | structural (nothing leaves the field) |
 | G407 | **CONTROL no more than 4 SCORING ELEMENTS** | VERBAL; MAJOR + card if STRATEGIC (example A: 6+) | hopper cap 4; CONTROL of 5+ (hopper + herded) is a VERBAL WARNING, escalating to a MAJOR once per MATCH per robot when 6+ is sustained past MOMENTARY or this is a second-or-later >MOMENTARY instance of 5+ (owner ruling 2026-09-19). Card not modelled |
-| G408 | don't CONTROL opponent NECTAR | VERBAL; card if STRATEGIC | intake refuses opponent nectar |
+| G408 | don't CONTROL opponent NECTAR | VERBAL; card if STRATEGIC | held, on the frame, or pushed for 3 s, past 140 in/s, or into your own GARDEN/HIVE; a brief push is bulldozing |
 | G409 | don't catch elements spilling from a TIPPED HIVE | VERBAL; card if STRATEGIC | not modelled (spill lands on tiles) |
 | **G410** | **no NECTAR into a FLOWER before 1:00 left** | **MAJOR per NECTAR** | element entry event; the achievement still scores |
 | G411 | no hoarding | MAJOR + card | not modelled |
@@ -349,8 +350,9 @@ card the whole alliance (§10.6.3).
 - **R102** STARTING CONFIGURATION 18 × 18 × 18 in; preloaded elements may extend outside.
 - **R105** expanded envelope **18 × 24 × 29 in tall**, physically constrained, one assembly.
   So a robot expands along ONE horizontal axis only (`BB_PRISM` 24 / `BB_PRISM_NARROW` 18,
-  either orientation). `bbSizeLimits` budgets the deployed sweepers AND the Box Tube's
-  `BB_PLACE_REACH` against it.
+  either orientation). Unlinked mechanisms count together (Fig 12-5) and a turret through its whole swing
+  (Fig 12-6). `src/games/biobuzz/legal.ts` holds every standard robot to this and to R102.
+- **R503** at most **8 motors and 8 servos**. Not modelled: a build does not say how many it has.
 - **R104** no weight limit. **G407** effectively caps the hopper at **4** elements.
 - A 29-in robot is taller than the 25.5-in bottom of the down-HIVE — 2D sim ignores it.
 

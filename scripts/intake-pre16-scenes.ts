@@ -48,7 +48,7 @@ function scene(s: Scene, physics: '2d' | '3d', patch: number | undefined): strin
   });
   const w: World = createBiobuzzWorld('free', 77, [setup(0, 'blue', spec)], undefined, physics);
   // (patch 20's fold and lift have no gate: a pin from before it is run with the intake kept down)
-  if (patch !== undefined) stampReplayRules(intakeStaysDown(w, s.kind === 'siderollers' ? { 0: { x: 33.82599999999999, y: 58.52400000007319 } } : {}), [], patch);
+  if (patch !== undefined) stampReplayRules(intakeStaysDown(w, s.kind === 'siderollers' && physics === '3d' ? { 0: { x: 33.82599999999999, y: 58.52400000007319 } } : {}), [], patch);
   else midDrive('free', w);
   const r = w.robots[0];
   w.balls = w.balls.filter((b) => b.state.kind !== 'ground' && b.state.kind !== 'held');

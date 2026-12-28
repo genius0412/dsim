@@ -183,7 +183,7 @@ export interface LadderEntry {
   games: number;
 }
 
-/** the live board's order (`eloLeaderboard`): rating, then games, then user id */
+/** the live board's order (`eloLeaderboard`): BOARD rating (decay off), then games, then user id */
 export const ladderAhead = (a: LadderEntry, b: LadderEntry): boolean =>
   a.rating !== b.rating ? a.rating > b.rating : a.games !== b.games ? a.games > b.games : a.userId < b.userId;
 

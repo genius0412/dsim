@@ -18,6 +18,7 @@ import {
   bbIntakeMountOf,
 } from './mounts';
 import {
+  type BbIntakeArm,
   type BbIntakeFeed,
   type BbIntakeKind,
   type BbLauncherSpec,
@@ -290,6 +291,10 @@ export function bbStatTiles(spec: RobotSpec): readonly GameStatTile[] {
   ];
 }
 
+/** the intake's mount, and why a build cannot have each */
+export const BB_ARM_LABELS: Record<BbIntakeArm, string> = { fixed: 'Fixed', folding: 'Folding' };
+export const BB_ARM_NO_FIT: Record<BbIntakeArm, string> = { fixed: 'Over 18 in with the intake out', folding: 'A turret stands over it' };
+
 /** why a cell of the chassis map cannot take a mechanism: `bbPickCell`'s answer, or the middle of a double turret's map */
 export type BbCellWhy = BbNoFit | 'tube' | 'middle';
 /** the reason, on the greyed cell itself. ⚠️ NOTHING IS WRITTEN UNDER THE MAP (owner, 2026-12-27: "Stuff like this
@@ -302,4 +307,5 @@ export const BB_NO_FIT: Record<BbCellWhy, string> = {
   mouth: 'intake side',
   deck: 'too small here',
   launcher: 'launcher is here',
+  size: 'robot over 18 in',
 };
