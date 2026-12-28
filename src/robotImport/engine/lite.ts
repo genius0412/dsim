@@ -21,7 +21,7 @@ import { triangleCount, type MeshPart } from '../geometry';
 import { readStoredScene, sceneParts, type StoredScene } from './bakeMesh';
 import { exportStoredScene } from './floatGlb';
 import { creaseParts, disposeTree } from './meshGroup';
-import { mergeByColour } from './meshOps';
+import { mergeByColour, mergeNearest } from './meshOps';
 import { simplifyLists } from './simplify';
 import { glbUsesExtensions } from './storedGlb';
 import { restoreSpinLines } from '../../games/biobuzz/scene/renderSpinLines';
@@ -34,6 +34,10 @@ const AIM = 0.85;
 /** the float writer's bytes a triangle: about 44–48 on CAD (`storedGlb.ts`), and never under 20 */
 const FLOAT_BYTES = 46;
 const FLOAT_FLOOR_BYTES = 20;
+
+/** the most meshes a lighter copy has: each is a material and a line of JSON, which the relay caps at 256 and
+ *  256 KiB (`validateMeshGlb`). A robot in many colours on many moving parts is over it as stored */
+const MAX_PARTS = 192;
 
 const creasedScene = (scene: StoredScene): StoredScene => ({ rest: creaseParts(scene.rest), moving: scene.moving.map((m) => ({ ...m, parts: creaseParts(m.parts) })) });
 
@@ -65,6 +69,9 @@ export async function liteMesh(glb: ArrayBuffer, maxBytes: number): Promise<Arra
   const tidy = (parts: MeshPart[]): MeshPart[] => mergeByColour(parts).map((p) => ({ ...p, body: null }));
   let scene: StoredScene = { rest: tidy(read.rest), moving: read.moving.map((m) => ({ ...m, parts: tidy(m.parts) })) };
   if (!triangleCount(sceneParts(scene))) return null;
+  for (let max = 24; sceneParts(scene).length > MAX_PARTS && max >= 1; max = Math.floor(max / 2)) {
+    scene = { rest: mergeNearest(scene.rest, max), moving: scene.moving.map((m) => ({ ...m, parts: mergeNearest(m.parts, max) })) };
+  }
   let bytes = glb.byteLength;
   if (glbUsesExtensions(glb)) {
     // ⚠️ THE RELAY TAKES NO EXTENSION, so a compressed mesh always goes out re-written as float: whole

@@ -3,7 +3,7 @@
  * compaction, creased normals that stay INDEXED, and merging parts by colour. Plain typed arrays,
  * no three — kept in the engine zone because only the engine needs them.
  */
-import type { MeshPart } from '../geometry';
+import { triangleCount, type MeshPart } from '../geometry';
 
 /**
  * Weld vertices closer than `eps` (same units as the positions): CAD exports split every vertex
@@ -441,6 +441,16 @@ export function colourGroups(colors: readonly (readonly number[])[], maxParts = 
     if (groups.size <= maxParts) break;
   }
   return [...groups.values()];
+}
+
+/** at most `max` parts: the biggest keep their colours, and each of the rest joins the one nearest in colour */
+export function mergeNearest(parts: readonly MeshPart[], max: number): MeshPart[] {
+  if (parts.length <= max) return parts as MeshPart[];
+  const by = [...parts].sort((a, b) => triangleCount([b]) - triangleCount([a]));
+  const groups = by.slice(0, Math.max(1, max)).map((p) => [p]);
+  const off = (a: MeshPart, b: MeshPart): number => a.color.reduce((s, v, i) => s + (v - b.color[i]) ** 2, 0);
+  for (const p of by.slice(groups.length)) groups.reduce((a, b) => (off(b[0], p) < off(a[0], p) ? b : a)).push(p);
+  return groups.map((g) => ({ ...concatParts(g), color: g[0].color }));
 }
 
 /** one part from many: positions appended, indices offset, colour = area-weighted mean */

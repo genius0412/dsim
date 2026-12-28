@@ -184,6 +184,11 @@ export interface ImportSetup {
   solids?: number[][];
   /** the floating bodies (`findFloatingParts`) the player chose to keep, so they are not offered again */
   keepFloating?: number[];
+  /**
+   * the colours the player gave parts (`PartColor`, `partColors.ts`), drawn and baked but never measured or
+   * searched on. Never saved or shared: the stored mesh is baked in them. Absent = the file's own.
+   */
+  colors?: PartColor[];
   /** how many FOUND moving-part rows the player removed since the rows were last found (editor only; a Detail
    *  change carries the removed rows themselves, `carrySetup`, and clears it). Never saved (`savedSetup`). Absent = none */
   removedFound?: number;
@@ -219,6 +224,14 @@ export interface ImportSetup {
    *  were made on (`FoundAsk.key`), and every change made here since (`AwayNote`): back there with the same key, they
    *  come back as they were with those changes (`comeHome`). Written only from a list that landed */
   detailHome?: DetailNote;
+}
+
+/** one colour the player gave (`#rrggbb`, sRGB) and its bodies (`MeshPart.body` ids, ascending; a body has one colour) */
+export interface PartColor {
+  color: string;
+  bodies: number[];
+  /** DEVICE ONLY (`CarryWas`): the bodies as named at another Detail */
+  was?: CarryWas<number[]>;
 }
 
 /** `ImportSetup.detailHome`: the choices as left at the Detail `at`, and the note of what was changed since */

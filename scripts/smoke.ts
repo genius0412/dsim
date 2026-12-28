@@ -40925,6 +40925,19 @@ const IMP_REVIEW_HULLS: Record<string, ImportedRobot> = {
       check('visuals/lite: it is a simplification, not a truncation (fewer triangles, still a shape)', tris > 2000 && tris < triangleCount(parts), String(tris));
     }
     check('visuals/lite: a target no mesh can meet answers null, and the relay then sends the picture alone', (await liteMesh(glb, 2000)) === null);
+    // many colours on many moving parts (a CAD's own, or the importer's Color): 325 meshes, over the relay's JSON and
+    // material caps as stored, still go out, each moving part with its biggest colours
+    {
+      const { exportStoredScene } = await import('../src/robotImport/engine/floatGlb');
+      const cube = partOf(new THREE.BoxGeometry(0.02, 0.02, 0.02), [0, 0, 0], 'c');
+      const colours = (row: number) =>
+        Array.from({ length: 25 }, (_, k) => ({ ...cube, positions: cube.positions.map((v, i) => v + [0.03 * k, 0.05 * row, 0][i % 3]), color: [k / 25, (k * 7 % 25) / 25, (k * 11 % 25) / 25] as [number, number, number] }));
+      const info = { v: 1, role: 'roller', axis: [1, 0, 0], radius: 1, deploy: 0, line: 1 };
+      const stored = await exportStoredScene({ rest: colours(0), moving: Array.from({ length: 12 }, (_, i) => ({ info: { ...info, id: i }, pivot: [0, 0, 0], parent: -1, parts: colours(i + 1) })) } as never);
+      const out = await liteMesh(stored, IV.VISUAL_MAX_BYTES.mesh);
+      const why = [stored, out!].map((b) => VC.validateMeshGlb(new Uint8Array(b), 64 * 1024 * 1024));
+      check('visuals/lite: a robot in 25 colours on 12 moving parts is over the relay’s caps as stored, and its lighter copy is not', !!out && why[0] !== null && why[1] === null, JSON.stringify(why));
+    }
   } finally {
     if (!hadReader) delete g.FileReader;
   }
@@ -45437,8 +45450,10 @@ function fxImportFixed(): RobotSpec {
       /e\.importModel\(\[file\], \{ budget: Number\.MAX_SAFE_INTEGER, signal: abort\.signal \}\)/.test(ed) &&
       /pickModel = buildMeshGroup\(visible\(state\.parts\), 'pick'\)/.test(pv) &&
       /const target = pickModel \?\? model;/.test(pv) &&
-      /shown: normalised\.shownParts \?\? null,/.test(ed) &&
-      /modelParts: normalised\.shownParts \?\? normalised\.modelParts,/.test(ed),
+      // drawn and baked in the player's colours (`withColors`), the full copy still
+      /const drawnFrom = normalised\?\.shownParts \?\? normalised\?\.modelParts;/.test(ed) &&
+      /shown: normalised\.shownParts \? drawn : null,/.test(ed) &&
+      /modelParts: withColors\(normalised\.shownParts \?\? normalised\.modelParts, cur\.doc\.setup\.colors\),/.test(ed),
   );
 }
 
@@ -51711,6 +51726,7 @@ function fxImportFixed(): RobotSpec {
     removed: [1, 2],
     apart: [10, 11],
     keepFloating: [40],
+    colors: [{ color: '#ff0000', bodies: [3, 20] }],
     removedFound: 2,
     removedRows: [{ row: { role: 'roller', bodies: [60], found: true }, at: 1 }],
     notMoving: [61],
@@ -51724,12 +51740,12 @@ function fxImportFixed(): RobotSpec {
     hoodOut: true,
     detailHome: { at: 0, setup: {} },
   };
-  const BODY_KEYED = ['apart', 'detailHome', 'foundMotion', 'hood', 'hoodOut', 'keepFloating', 'listWas', 'motion', 'motionFinder', 'notMoving', 'parkedHood', 'parkedRows', 'removed', 'removedFound', 'removedRows', 'solids', 'stillWas'];
+  const BODY_KEYED = ['apart', 'colors', 'detailHome', 'foundMotion', 'hood', 'hoodOut', 'keepFloating', 'listWas', 'motion', 'motionFinder', 'notMoving', 'parkedHood', 'parkedRows', 'removed', 'removedFound', 'removedRows', 'solids', 'stillWas'];
   const r = em.setupForReread(full, geo.FULL_DETAIL);
   const keys = Object.keys(full) as (keyof Setup)[];
   const kept = keys.filter((k) => !BODY_KEYED.includes(k) && k !== 'triBudget');
   check(
-    'X1: a Detail re-read starts from a setup naming no body of the old read (moving parts and their finder version, deleted, left-out and kept-floating parts), every other field as it was, at the new detail',
+    'X1: a Detail re-read starts from a setup naming no body of the old read (moving parts and their finder version, deleted, left-out and kept-floating parts, the part colours), every other field as it was, at the new detail',
     BODY_KEYED.every((k) => !(k in r)) && kept.every((k) => J(r[k]) === J(full[k])) && r.triBudget === geo.FULL_DETAIL && kept.length === 10 &&
       !('removedFound' in em.savedSetup(full)),
     J(r),
@@ -59364,5 +59380,192 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
     /function wants3d\(game: GameId\): boolean \{\n  if \(!moduleFor\(game\)\.scene\) return false;\n  return getViewPref\(\) === '3d';\n\}/.test(text('src/ui/MenuStage.tsx')));
 }
+// ---- importer: box select (`src/robotImport/boxPick.ts`) -----------------------------------------
+{
+  const bp = await import('../src/robotImport/boxPick');
+  const { SolidIndex } = await import('../src/robotImport/solids');
+  type P = import('../src/robotImport/geometry').MeshPart;
+  const J = JSON.stringify;
+  /** one triangle a body, corners given */
+  const tris = (list: [number, number[]][]): P => ({
+    positions: new Float32Array(list.flatMap(([, c]) => c)),
+    indices: null,
+    color: [1, 1, 1],
+    name: 'p',
+    body: new Uint32Array(list.flatMap(([b]) => [b, b, b])),
+  });
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const flat = tris([
+    [1, [0.1, 0.1, 0, 0.2, 0.1, 0, 0.1, 0.2, 0]],
+    [2, [0.4, 0.1, 0, 0.9, 0.1, 0, 0.4, 0.2, 0]],
+    // a plate round the whole box: no corner and no edge of it is inside
+    [3, [-5, -5, 0, 5, -5, 0, 0, 9, 0]],
+    [4, [-0.9, -0.9, 0, -0.8, -0.9, 0, -0.9, -0.8, 0]],
+  ]);
+  const win = bp.boxOf({ x: 0, y: 0 }, { x: 0.5, y: 0.5 });
+  const cross = bp.boxOf({ x: 0.5, y: 0 }, { x: 0, y: 0.5 });
+  check(
+    'box select: a drag to the right takes the parts wholly inside, one to the left every part it touches, a plate with no corner in the box too',
+    win.mode === 'window' && cross.mode === 'crossing' && J(win.rect) === J(cross.rect) && J(bp.bodiesInBox([flat], I, win.rect, win.mode)) === J([1]) && J(bp.bodiesInBox([flat], I, cross.rect, cross.mode)) === J([1, 2, 3]),
+    J([bp.bodiesInBox([flat], I, win.rect, win.mode), bp.bodiesInBox([flat], I, cross.rect, cross.mode)]),
+  );
+  // a long thin triangle passing the box's corner without touching it: their boxes overlap, they do not
+  const past = tris([[7, [0.4, 0.9, 0, 0.9, 0.4, 0, 0.95, 0.45, 0]]]);
+  check('box select: a part whose own box overlaps the drawn one but passes its corner is not taken', !bp.bodiesInBox([past], I, cross.rect, 'crossing').length);
+  // bodies 1 and 2 are one CAD solid
+  const ix = new SolidIndex([[1, 3]]);
+  const peers = (b: number): readonly number[] => ix.peers(b);
+  check(
+    'box select: a CAD solid is taken whole: all of it inside for a window, any of it touched for a crossing; hidden parts are in no box',
+    !bp.bodiesInBox([flat], I, win.rect, 'window', { peers }).length &&
+      J(bp.bodiesInBox([flat], I, { minX: 0.05, minY: 0.05, maxX: 0.25, maxY: 0.25 }, 'crossing', { peers, hidden: [3] })) === J([1, 2]) &&
+      J(bp.bodiesInBox([flat], I, cross.rect, 'crossing', { hidden: [1, 3] })) === J([2]),
+  );
+  // a perspective view down −z (near 1, far 100): one part ahead, one behind the camera, one through the near plane
+  const f = 101 / -99;
+  const persp = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, f, -1, 0, 0, -200 / 99, 0];
+  const deep = tris([
+    [1, [-1, -1, -10, 1, -1, -10, 0, 1, -10]],
+    [2, [-1, -1, 10, 1, -1, 10, 0, 1, 10]],
+    [3, [-1, 0, -10, 1, 0, -10, 0, 0, 10]],
+  ]);
+  const all = { minX: -1, minY: -1, maxX: 1, maxY: 1 };
+  check(
+    'box select: what is behind the camera is in no box, and a part through the near plane is touched by the piece in view, never wholly inside',
+    J(bp.bodiesInBox([deep], persp, all, 'window')) === J([1]) && J(bp.bodiesInBox([deep], persp, all, 'crossing')) === J([1, 3]),
+    J([bp.bodiesInBox([deep], persp, all, 'window'), bp.bodiesInBox([deep], persp, all, 'crossing')]),
+  );
+  // an indexed part reads the same as its corners written out
+  const ind: P = { ...flat, indices: new Uint32Array(flat.positions.length / 3).map((_, i) => i) };
+  check('box select: indexed and written-out triangles take the same parts', J(bp.bodiesInBox([ind], I, cross.rect, 'crossing')) === J([1, 2, 3]));
+  const rows = [{ bodies: [1, 2] }, { bodies: [5] }];
+  check(
+    'box select: on a moving part a box takes no part another row holds, Ctrl takes out only the row’s own, and a box that changes nothing is no edit',
+    J(bp.boxForRow(rows, 0, [2, 3, 5, 6], false)) === J([3, 6]) && J(bp.boxForRow(rows, 0, [2, 3, 5], true)) === J([2]) && bp.boxForRow(rows, 0, [1, 5], false) === null && bp.boxForRow(rows, 1, [1, 2], true) === null,
+  );
+  // the editor's wiring (source pins): the way to turn the view while boxing, Escape, and one edit through `edits.pick`
+  const pv = readFileSync('src/robotImport/engine/preview.ts', 'utf8');
+  const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8');
+  check(
+    'box select: while it is on the right button and two fingers turn the view, and off the view turns as before; a box is one edit through `edits.pick` (source pins)',
+    /\{ LEFT: null, MIDDLE: THREE\.MOUSE\.PAN, RIGHT: THREE\.MOUSE\.ROTATE \} : \{ \.\.\.turnMouse \}/.test(pv) &&
+      /\{ ONE: null, TWO: THREE\.TOUCH\.DOLLY_ROTATE \} : \{ \.\.\.turnTouch \}/.test(pv) &&
+      /const take = boxForRow\(motion, at, bodies, leaving\);/.test(ed) &&
+      /useState\(\{ model: !coarse, moving: false \}\)/.test(ed),
+  );
+}
+
+// ---- importer: part colours (`src/robotImport/partColors.ts`) -------------------------------------
+{
+  const pc = await import('../src/robotImport/partColors');
+  const geo = await import('../src/robotImport/geometry');
+  const em = await import('../src/robotImport/ui/editorModel');
+  const fb = await import('../src/robotImport/ui/foundSearch');
+  const dc = await import('../src/robotImport/ui/detailCarry');
+  const sf = await import('../src/robotImport/shareFile');
+  const eh = await import('../src/robotImport/ui/editorHistory');
+  type P = import('../src/robotImport/geometry').MeshPart;
+  type Setup = import('../src/robotImport/types').ImportSetup;
+  type Doc = import('../src/robotImport/ui/editorModel').EditorDoc;
+  const J = JSON.stringify;
+  check(
+    'part colors: a hex is read with or without its #, short or long, in any case, and nothing else is; every colour of a sweep comes back through linear RGB exactly',
+    pc.parseHex('#ABC') === '#aabbcc' && pc.parseHex(' 1a2b3c ') === '#1a2b3c' && ['#12345', 'red', '', '#1234567', '#gggggg', '__proto__'].every((h) => pc.parseHex(h) === null) &&
+      Array.from({ length: 256 }, (_, i) => `#${[i, 255 - i, (i * 7) & 255].map((x) => x.toString(16).padStart(2, '0')).join('')}`).every((h) => pc.linearToHex(pc.hexToLinear(h)) === h),
+  );
+  /** a part of one quad a body, indexed, with normals */
+  const part = (color: [number, number, number], bodies: number[]): P => ({
+    positions: new Float32Array(bodies.flatMap((b) => [b, 0, 0, b + 0.5, 0, 0, b + 0.5, 1, 0, b, 1, 0])),
+    indices: new Uint32Array(bodies.flatMap((_, k) => [0, 1, 2, 0, 2, 3].map((x) => x + 4 * k))),
+    normals: new Float32Array(bodies.flatMap(() => [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1])),
+    color,
+    name: 'p',
+    body: new Uint32Array(bodies.flatMap((b) => [b, b, b, b])),
+  });
+  /** every triangle as its body, colour and corners, sorted */
+  const soup = (ps: readonly P[], color = true): string =>
+    J(
+      ps
+        .flatMap((p) => {
+          const n = p.indices ? p.indices.length : p.positions.length / 3;
+          return Array.from({ length: n / 3 }, (_, t) => {
+            const v = [0, 1, 2].map((c) => (p.indices ? p.indices[3 * t + c] : 3 * t + c));
+            return J([v.map((k) => p.body![k]), color ? p.color : 0, v.map((k) => [...p.positions.subarray(3 * k, 3 * k + 3), ...(p.normals ? p.normals.subarray(3 * k, 3 * k + 3) : [])])]);
+          });
+        })
+        .sort(),
+    );
+  const file = [part([1, 1, 1], [1, 2, 3]), part([0.5, 0, 0], [4, 5]), part([0, 0, 1], [6])];
+  const red = pc.setColor(undefined, [5, 2, 4], '#ff0000');
+  const painted = pc.withColors(file, red);
+  check(
+    'part colors: a colour on bodies of several parts is one part, every triangle, normal and body id kept; a part left whole is itself, an emptied one goes; no colour is the parts themselves',
+    painted.length === 3 && soup(painted, false) === soup(file, false) && painted[1] === file[2] && J([...new Set(painted[2].body)]) === J([2, 4, 5]) && J(painted[2].color) === '[1,0,0]' &&
+      J([...new Set(painted[0].body)]) === J([1, 3]) && J(painted[0].color) === '[1,1,1]' &&
+      pc.withColors(file, undefined) === file && pc.withColors(file, []) === file && pc.withColors(file, [{ color: '#ff0000', bodies: [99] }]) === file,
+    J(painted.map((p) => [p.color, [...new Set(p.body)]])),
+  );
+  const bare = file.map((p) => ({ ...p, normals: null, positions: new Float32Array([...p.indices!].flatMap((v) => [...p.positions.subarray(3 * v, 3 * v + 3)])), body: new Uint32Array([...p.indices!].map((v) => p.body![v])), indices: null }));
+  check('part colors: parts written corner by corner, with no normals, are split the same way', soup(pc.withColors(bare, red), false) === soup(bare, false) && pc.withColors(bare, red).length === 3);
+  const blue = pc.setColor(red, [2], '#0000ff');
+  const many = Array.from({ length: pc.PART_COLORS_MAX }, (_, i) => i).reduce<ReturnType<typeof pc.setColor>>((l, i) => pc.setColor(l, [i], `#0000${(i + 16).toString(16)}`), undefined);
+  check(
+    'part colors: a body has one colour, the last one given; its file’s back takes it out, the last one drops the list; the same colour again is no change; the list stops at its cap, where a colour already used still lands',
+    J(red) === J([{ color: '#ff0000', bodies: [2, 4, 5] }]) && J(blue) === J([{ color: '#ff0000', bodies: [4, 5] }, { color: '#0000ff', bodies: [2] }]) && pc.setColor(red, [2, 5], '#ff0000') === red &&
+      pc.setColor(red, [2, 4, 5], null) === undefined && pc.setColor(undefined, [1], null) === undefined &&
+      pc.bodyColor(file, 2, blue) === '#0000ff' && pc.bodyColor(file, 1, blue) === '#ffffff' && pc.bodyColor(file, 99, blue) === null &&
+      many!.length === pc.PART_COLORS_MAX && pc.setColor(many, [50], '#ffffff') === many && pc.colorsFull(many, [50], '#ffffff') && !pc.colorsFull(many, [0], '#ffffff') && pc.setColor(many, [50], '#000010')!.length === pc.PART_COLORS_MAX,
+  );
+  // the document: what a colour may not touch
+  const base: Setup = geo.defaultImportSetup();
+  const doc = { setup: base, spec: {}, mech: null, readId: 1 } as unknown as Doc;
+  const c1 = em.colorBodies(doc, [2, 4, 5], '#ff0000');
+  check(
+    'part colors: a colour measures and searches nothing (orientation, search basis), goes with neither a saved robot nor a share file, and File colors is the document without the field',
+    J(c1.setup.colors) === J(red) && geo.orientKey(c1.setup) === geo.orientKey(base) && fb.basisKey(c1) === fb.basisKey(doc) && !('colors' in em.savedSetup(c1.setup)) && !('colors' in sf.setupAsStored(c1.setup)) &&
+      J(em.resetColors(c1)) === J(doc) && em.resetColors(doc) === doc && em.colorBodies(c1, [2], '#ff0000') === c1 && em.colorBodies(doc, [2], null) === doc,
+  );
+  // a file that names colours (another player's, or hostile): read without them, whatever they are
+  const hostile = [
+    [{ color: 'url(x)', bodies: [1] }],
+    { __proto__: { x: 1 }, constructor: '#ff0000' },
+    Array.from({ length: 5000 }, (_, i) => ({ color: '#ff0000', bodies: [i] })),
+    'x',
+  ];
+  check('part colors: a setup read from a file has none, whatever the file says', hostile.every((colors) => !('colors' in sf.coerceImportSetup(JSON.parse(J({ ...base, colors }))))) && !('x' in {}));
+  // undo and redo
+  const h0 = eh.emptyHistory<Doc>();
+  const h1 = eh.record(h0, doc, { label: 'color' }, 0);
+  const un = eh.undoDoc(c1, h1, 1);
+  const re = un && eh.redoDoc(un.doc, un.history, 2);
+  check('part colors: one undo step, and redo gives the colours back', !!un && !un.doc.setup.colors && J(re?.doc.setup.colors) === J(red), J([un, re]));
+  // a Detail change: body 3 is not in Light, 5 and 6 are one body there (15), 1 and 2 are 11 and 12
+  type Box = import('../src/robotImport/ui/detailCarry').BodyBox;
+  const bx = (x: number, s = 1): Box => ({ c: [x, 0, 0], e: [s, s, s] });
+  const read = (at: number, m: [number, Box][]) => ({ at, ids: m.map(([id]) => id), box: Float64Array.from(m.flatMap(([, b]) => [...b.c, ...b.e])) });
+  const full = read(0, [[999, bx(50, 100)], [1, bx(10)], [2, bx(20)], [3, bx(30, 0.2)], [5, { c: [40, 0, 0], e: [1, 1, 1] }], [6, { c: [41, 0, 0], e: [1, 1, 1] }]]);
+  const light = read(250000, [[1999, bx(50, 100)], [11, bx(10.02)], [12, bx(20.02)], [15, { c: [40.5, 0, 0], e: [2, 1, 1] }]]);
+  const reads = [full, light];
+  const go = (s: Setup, E: number, home = false): Setup => ({ ...dc.carryDetail(s, { D: s.triBudget, E, key: home ? `k${E}` : null, mapOf: (a) => dc.detailMap(reads.find((x) => x.at === a)!, reads.find((x) => x.at === E)!) }), triBudget: E });
+  const land = (s: Setup): Setup => dc.stampSeen(dc.ownChanged(s));
+  const cols = (s: Setup): string => J((s.colors ?? []).map((c) => [c.color, c.bodies]));
+  const paint = (s: Setup, b: number[], hex: string | null): Setup => em.colorBodies({ ...doc, setup: s }, b, hex).setup;
+  const found = (D: number) => ({ motion: [], foundMotion: { motion: [], ask: { key: `k${D}` } } });
+  for (const home of [false, true]) {
+    const way = home ? 'with the list as found the same' : 'with a new search';
+    const at0: Setup = { ...base, triBudget: 0, ...found(0), colors: [{ color: '#ff0000', bodies: [1, 3, 5] }, { color: '#00ff00', bodies: [6] }] };
+    const l = land(go(at0, 250000));
+    const back = go(l, 0, home);
+    check(`part colors: a Detail change carries them by position and back exactly, a part gone there and one half of a merged pair too (${way})`, cols(l) === J([['#ff0000', [11]], ['#00ff00', []]]) && cols(back) === cols(at0) && dc.readsNamed(l).has(0), J([l.colors, back.colors]));
+    // changed there: what was changed is, what was not is as it was
+    const edited = land(paint(paint(l, [12, 15], '#0000ff'), [11], null));
+    const b2 = go(edited, 0, home);
+    check(`part colors: a colour given or taken out at the other Detail is so here too, over one that was waiting (${way})`, cols(b2) === J([['#ff0000', [3]], ['#0000ff', [2, 5, 6]]]), J(b2.colors));
+    const third = go(land(b2), 250000, home);
+    check(`part colors: ...and once more over: the same as it was left there (${way})`, J((third.colors ?? []).filter((c) => c.bodies.length).map((c) => [c.color, c.bodies])) === J([['#0000ff', [12, 15]]]), J(third.colors));
+  }
+  check('part colors: a deleted part keeps its colour for Restore all; nothing of a colour names a body after a new file is read', J(em.deleteBodies(c1, [2], false).setup.colors) === J(red) && em.readSetup(c1.setup, {}).colors === undefined);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

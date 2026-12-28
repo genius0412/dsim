@@ -14,10 +14,11 @@ import { IMPORT_MIN_SIDE, IMPORT_ORIGIN_MARGIN, polyPointDepth } from '../../sim
 import { driveParams, massLimits, pushForce, rpmLimits } from '../../sim/drivetrain';
 import { chainMassFloorBump } from '../../games/chain/config';
 import { DRIVETRAIN_LABELS } from '../../ui/labelData';
+import { setColor } from '../partColors';
 import { bbox, buildDescriptor, defaultImportSetup, isRectangle, linesToWheels, q64, squareWheels, WHEEL_SQUARE_TOL_IN, wheelLines, type WheelLines } from '../geometry';
 import { driveReadout, driveRpmFor, importedDriveFields } from '../drive';
 import { motorKey } from '../motorNames';
-import { ROBOT_MESH_BOX_IN, type DriveSetup, type FloatingGroup, type FoundMotion, type FrontDetection, type ImportCheck, type ImportMeasurement, type ImportSetup, type LengthUnit, type LibrarySource, type MotionGroup, type MotorChoice, type QuarterTurns, type RemovedRow, type UpAxis, type WheelLayout } from '../types';
+import { ROBOT_MESH_BOX_IN, type DriveSetup, type FloatingGroup, type FoundMotion, type FrontDetection, type ImportCheck, type ImportMeasurement, type ImportSetup, type LengthUnit, type LibrarySource, type MotionGroup, type MotorChoice, type PartColor, type QuarterTurns, type RemovedRow, type UpAxis, type WheelLayout } from '../types';
 import { validateMechFor } from './placement';
 import type { CadBuild } from '../motion';
 import { BB_TWIN_PARTNER, bbIntakeKindOf, bbLauncherOf, bbScoreModeMirror, type BbIntakeFeed, type BbIntakeKind } from '../../games/biobuzz/mechs';
@@ -997,6 +998,22 @@ export function includeAllBodies(d: EditorDoc, movesFrame: boolean): EditorDoc {
   return { ...d, setup, ...(movesFrame ? frameMoved(d) : {}) };
 }
 
+/** the document with `bodies` in the colour `hex`, or with null in their file's; the same one when nothing changes */
+export function colorBodies(d: EditorDoc, bodies: readonly number[], hex: string | null): EditorDoc {
+  const colors = setColor(d.setup.colors, bodies, hex);
+  return colors === d.setup.colors ? d : withColorList(d, colors);
+}
+
+/** the document with every part in its file's colour */
+export const resetColors = (d: EditorDoc): EditorDoc => (d.setup.colors ? withColorList(d, undefined) : d);
+
+function withColorList(d: EditorDoc, colors: PartColor[] | undefined): EditorDoc {
+  const setup: ImportSetup = { ...d.setup };
+  if (colors) setup.colors = colors;
+  else delete setup.colors;
+  return { ...d, setup };
+}
+
 /** the floating groups the editor offers to delete: the ones the player has not chosen to keep */
 export function floatingOffer(m: Pick<ImportMeasurement, 'floating'> | null, setup: Pick<ImportSetup, 'keepFloating'>): FloatingGroup[] {
   if (!m?.floating?.length) return [];
@@ -1092,6 +1109,8 @@ export const REREAD_KEEPS: Readonly<Record<keyof ImportSetup, 'keep' | 'drop'>> 
   // which bodies are one CAD solid: written again by every read (`PreparedModel.solids`)
   solids: 'drop',
   keepFloating: 'drop',
+  // the parts' colours name bodies (a Detail change carries them)
+  colors: 'drop',
   // a count of the found rows above the player removed: it goes with them
   removedFound: 'drop',
   // the found rows the player removed, and the parts they set still: bodies of this read (a Detail change carries them)
@@ -1151,13 +1170,14 @@ export function leaveGate(s: { reading: boolean; busy: boolean; measuring: boole
 }
 
 /** the setup a saved robot keeps: no deleted bodies, since its stored mesh is made without them (and
- *  a body id names a body of the file as read, not of the stored mesh read back), and none of the
- *  editor's own bookkeeping (`removedFound`) */
+ *  a body id names a body of the file as read, not of the stored mesh read back), no colours (it is made
+ *  in them), and none of the editor's own bookkeeping (`removedFound`) */
 export function savedSetup(s: ImportSetup): ImportSetup {
-  if (!('removed' in s) && !('removedFound' in s)) return s;
+  if (!('removed' in s) && !('removedFound' in s) && !('colors' in s)) return s;
   const out = { ...s };
   delete out.removed;
   delete out.removedFound;
+  delete out.colors;
   return out;
 }
 

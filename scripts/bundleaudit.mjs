@@ -304,7 +304,7 @@ function routeFor(file, buf) {
   // `prepare` and the editor (2026-12-16)
   // `motorNames-*.js` is the drive motor's name table (`src/robotImport/motorNames.ts`); since the hood's
   // solid table (2026-12-19) Vite splits it out of `solids-*.js` into a chunk of its own, fetched with them
-  if (/^(importerEngine|engineLoader|geometry|fflate\.module|motion|renderSpinLines|solids|motorNames)-[^/]*\.js$/.test(base)) return 'importer';
+  if (/^(importerEngine|engineLoader|geometry|fflate\.module|motion|renderSpinLines|solids|motorNames|boxPick)-[^/]*\.js$/.test(base)) return 'importer';
   // the placement handles and their move gizmo, fetched when the Mechanisms step first shows them
   if (/^gizmo-[^/]*\.js$/.test(base)) return 'gizmo';
   // `occtWorker-*.js` is the occt instance the STEP worker spawns (one per piece reader): Vite
@@ -1017,7 +1017,9 @@ const BASELINE = {
   // reduction and a six-wheel tank, in `motion-*.js` and `geometry-*.js`. Fetched only by the importer.
   // 2026-12-20: 145.37 -> 148.59, the built size: the turret's facing read off its hood, a second turret,
   // and a ramp stowed on a pair of pivots, in `motion-*.js`. Fetched only by the importer.
-  importer: { gzip: 148.59 * 1000 },
+  // 2026-12-28: 148.59 -> 154.29, the built size: 152.34 as it stood, and box select in the preview (`boxPick.ts`,
+  // the chunk it shares with the editor and `motorNames.ts`). Fetched only by the importer.
+  importer: { gzip: 154.29 * 1000 },
   // 2026-11-05: NEW. `gizmo-*.js` 7.78: the placement handles drawn, picked and G-grabbed in the 3D
   // preview (`engine/gizmo.ts`) and three's TransformControls (~5.6 of it). Statically in the engine it
   // put `importer` at 105.4; lazy, the engine keeps 98.7 and only the Mechanisms step fetches this.
@@ -1149,7 +1151,8 @@ const BASELINE = {
   // setup kept here (`awayEdits.ts`), and Save waits for the list of the build on screen.
   // 2026-12-25: 96.34 -> 100.47, the built size: what was removed is kept per launcher choice, a search that ends after
   // the 60 s wait still lands, and a found link follows its row's parts when the player empties it.
-  importerui: { gzip: 100.47 * 1000 },
+  // 2026-12-28: 100.47 -> 104.51, the built size: Box select and the part colours (`ColorDialog.tsx`, `partColors.ts`).
+  importerui: { gzip: 104.51 * 1000 },
   other: { gzip: 1 * 1000 },
 };
 
