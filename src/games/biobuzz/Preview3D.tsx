@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Alliance, RobotSpec } from '../../types';
 import type { GamePreviewProps, GameSavedCardProps, RobotPreviewFactory, RobotPreviewScene } from '../module';
 import { moduleFor } from '../index';
-import { BB3_STOW_MAX, bbDeployedHeightIn, bbStowHeightIn } from './config';
+import { bbStageRules } from './intakeStage';
 import { getViewPref, setViewPref, subscribeViewPref, type ViewPref } from './graphics/store';
 import { getGraphics, menuTier } from './graphics/settings';
 
@@ -251,10 +251,12 @@ function useViewPref(): ViewPref {
  */
 function LiveTurntable({
   spec,
+  down,
   alliance,
   onUnsupported,
 }: {
   spec: RobotSpec;
+  down: boolean;
   alliance: Alliance;
   onUnsupported(reason: string): void;
 }) {
@@ -266,6 +268,8 @@ function LiveTurntable({
   specRef.current = spec;
   const allianceRef = useRef(alliance);
   allianceRef.current = alliance;
+  const downRef = useRef(down);
+  downRef.current = down;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -288,6 +292,7 @@ function LiveTurntable({
         live = sc;
         sceneRef.current = sc;
         liveTurntable = sc;
+        sc.setDown(downRef.current);
         sc.setSpec(specRef.current, allianceRef.current);
         const fit = (): void => {
           const r = host.getBoundingClientRect();
@@ -317,8 +322,9 @@ function LiveTurntable({
   // every edit, straight through. Cheap by contract: a spec whose geometry identity is unchanged
   // re-fits the camera (three multiplications) and rebuilds nothing.
   useEffect(() => {
+    sceneRef.current?.setDown(down);
     sceneRef.current?.setSpec(spec, alliance);
-  }, [spec, alliance]);
+  }, [spec, down, alliance]);
 
   return <div className="bb-prev-host" ref={hostRef} />;
 }
@@ -341,22 +347,11 @@ export function BiobuzzPreview3D({
 }: GamePreviewProps) {
   const pref = useViewPref();
   const [unsupported, setUnsupported] = useState<string | null>(null);
-  const [stowed, setStowed] = useState(false);
+  const [down, setDown] = useState(false);
   const onUnsupported = useCallback((reason: string) => setUnsupported(reason), []);
 
-  // R102: a build inside the starting cube has no stowed configuration to show, so the toggle is
-  // absent rather than disabled — there is nothing it could do.
-  const deployed = bbDeployedHeightIn(spec);
-  const folds = deployed > BB3_STOW_MAX;
-  const showStowed = stowed && folds;
-  const stowHeight = bbStowHeightIn(spec);
-
-  /** the spec the SCENE is given. Stowing is expressed as a build whose `heightIn` IS the stow
-   * height, which is why it rebuilds correctly for free: the height is part of `bbSpecKey`. */
-  const shown = useMemo(
-    () => (showStowed ? { ...spec, heightIn: stowHeight } : spec),
-    [spec, showStowed, stowHeight],
-  );
+  // it is shown as it starts a match, like the robot on Play. One with nothing to fold has one pose and no button
+  const folds = bbStageRules(spec).some((q) => q.folds);
 
   if (!allow3d) return <BiobuzzRobotPreview spec={spec} size={size} caption={caption} />;
 
@@ -394,19 +389,13 @@ export function BiobuzzPreview3D({
           3D
         </button>
         {live && folds ? (
-          <button
-            type="button"
-            className={`ds-seg bb-prev-stow${showStowed ? ' on' : ''}`}
-            aria-pressed={showStowed}
-            title={`Show the ${showStowed ? `${deployed}" deployed` : `${stowHeight}" starting`} configuration`}
-            onClick={() => setStowed((v) => !v)}
-          >
-            Stowed
+          <button type="button" className={`ds-seg bb-prev-stow${down ? ' on' : ''}`} aria-pressed={down} onClick={() => setDown((v) => !v)}>
+            Intake down
           </button>
         ) : null}
       </div>
       {live ? (
-        <LiveTurntable spec={shown} alliance={alliance} onUnsupported={onUnsupported} />
+        <LiveTurntable spec={spec} down={down && folds} alliance={alliance} onUnsupported={onUnsupported} />
       ) : (
         <BiobuzzRobotPreview spec={spec} size={size} caption={caption} />
       )}

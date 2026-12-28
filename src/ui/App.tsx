@@ -627,10 +627,11 @@ export function App() {
      * STARTS as, so there is no second source of truth for the season.
      */
     const s = !hasStoredSettings() ? freshSettings() : stored;
-    // a new phone starts on Easy, so Skip leaves it there (owner, approved 2026-12-26)
-    if (setup && isPhone() && !hasStoredSettings()) {
+    // a new player starts field-centric, the one setup calls easier, and a new phone on Easy, so Skip leaves them
+    // there (owner, approved 2026-12-26 for a phone)
+    if (setup && !hasStoredSettings()) {
       s.assists = { ...s.assists, fieldCentric: true };
-      s.mobileLayout = withTouchPreset(s.mobileLayout, 'simple');
+      if (isPhone()) s.mobileLayout = withTouchPreset(s.mobileLayout, 'simple');
     }
     // a SAVED game hidden on this channel is dropped as well, not just a hidden
     // URL prefix: `coerceSettings` validates `game` as a `GameId` and knows

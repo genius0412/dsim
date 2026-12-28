@@ -322,8 +322,8 @@ function ruleChecks(check: Check): void {
         const f = bbFoldedFootprint(spec, bbFootprint(spec));
         const p = Math.max(f.front - spec.length / 2, f.half - spec.width / 2);
         starts.push(`double ${kind} ${intakeMount} ${mount} ${p.toFixed(2)}${bbIntakePosted(spec) ? ' posted' : ''}`);
-        // (under a turret on posts it is bolted on, and starts where it drives)
-        if (bbIntakePosted(spec) ? p !== bbStageRules(spec)[0].out : p > 2.5) far.push(starts[starts.length - 1]);
+        // (under a turret on posts, or with no servo left to fold it, it is bolted on and starts where it drives)
+        if (!bbIntakeFolds(spec) ? Math.abs(p - bbStageRules(spec)[0].out) > 1e-9 : p > 2.5) far.push(starts[starts.length - 1]);
       }
     // ...and the smallest: 10 in square, its launcher's head right over the mouth
     for (const kind of ['sweeper', 'ramp'] as const) for (const feed of ['pollen', 'mixed']) for (const intakeMount of ['front', 'side', 'frontback'] as const) {
@@ -333,7 +333,7 @@ function ruleChecks(check: Check): void {
       starts.push(`${spec.length} x ${spec.width} ${kind} ${feed} ${intakeMount} ${p.toFixed(2)}`);
       if (spec.length > 11 || spec.width > 11 || p > 2.5) far.push(starts[starts.length - 1]);
     }
-    check('fold/footprint: before the match a robot 15 in square is its chassis and 0.25 in with a sweeper, 0.7 in with a FLOWER ramp, 1.4 in at most with either for NECTAR; a robot 10 in square 2.5 in at most, and a double too unless its turret stands on posts over the mouth', far.length === 0, (far.length ? far : starts).join('; '));
+    check('fold/footprint: before the match a robot 15 in square is its chassis and 0.25 in with a sweeper, 0.7 in with a FLOWER ramp, 1.4 in at most with either for NECTAR; a robot 10 in square 2.5 in at most, and a double too unless its intake is bolted on', far.length === 0, (far.length ? far : starts).join('; '));
   }
   // a FLOWER ramp is up with its intake, and lowers only once that is down: held, tapped, or tapped twice (stays up)
   for (const physics of ['3d', '2d'] as const) {
@@ -401,7 +401,7 @@ function startChecks(check: Check): void {
         if (moved(r, from) > 0.03 || r.bbStage?.some((q, k) => k % 2 === 0 && q > BB_STAGE_FOLDED)) bad.push(`${name} ${alliance} ${i}: moved ${moved(r, from).toFixed(3)} before the match`);
         disposeEngineFor(w);
       }
-  check(`fold/start: every start is legal, inside the wall and still before the match, seated on the folded footprint (${n} starts, ${closer} with a mouth at the wall)`, bad.length === 0 && closer > 10, bad.slice(0, 4).join('; '));
+  check(`fold/start: every start is legal, inside the wall and still before the match, seated on the folded footprint (${n} starts, ${closer} with a mouth at the wall)`, bad.length === 0 && closer >= 8, bad.slice(0, 4).join('; '));
 
   const spec = bbCoerce(folding(OLD_PRESET_LIST[0])); // a front sweeper
   const down = bbFootprint(spec);

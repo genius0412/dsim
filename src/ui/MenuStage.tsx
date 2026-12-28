@@ -227,6 +227,9 @@ function stageWorld(game: GameId, spec: RobotSpec | null, alliance: Alliance, ph
   if (r) {
     r.pos = { x: SHOW.x, y: SHOW.y };
     r.heading = SHOW.heading;
+    // its turrets square with it, as on its card and in the builder
+    r.turretHeading = SHOW.heading;
+    if (r.bbTurret2Heading !== undefined) r.bbTurret2Heading = SHOW.heading;
   }
   mod.restMenuWorld?.(w);
   return w;

@@ -46,6 +46,7 @@ import { bbWallsAtStart } from './score';
 import { biobuzzPhysics, emptyBiobuzzState, type BiobuzzState } from './state';
 import { flySeed } from '../../sim/flywheel';
 import { clampTurretYaw } from '../../sim/sandbox';
+import { bbStartsAimed } from './legal';
 import { BB_HOOD_DEFAULT_DEG, BB_TURRET_PITCH_REST } from './config';
 import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf } from './mechs';
 
@@ -294,7 +295,8 @@ function makeBiobuzzRobot(setup: RobotSetup, nth: number, physics: Physics): Rob
   // no pitch at all.
   const launcher = bbLauncherOf(spec, BB_HOOD_DEFAULT_DEG);
   const turreted = bbIsTurreted(launcher);
-  const turretHeading = turreted ? clampTurretYaw(spec, pose.heading, datan2(0 - pose.pos.y, 0 - pose.pos.x)) : pose.heading;
+  // ...but dead ahead where the head, turned, would hang out of R102's 18 in cube (`bbStartsAimed`)
+  const turretHeading = turreted && bbStartsAimed(spec) ? clampTurretYaw(spec, pose.heading, datan2(0 - pose.pos.y, 0 - pose.pos.x)) : pose.heading;
   const pitch = turreted || bbFixedTilts(spec) ? { bbTurretPitch: BB_TURRET_PITCH_REST } : {};
   const twin = launcher.kind === 'twinturret' ? { bbTurret2Heading: turretHeading, bbTurret2Pitch: BB_TURRET_PITCH_REST } : {};
   return {

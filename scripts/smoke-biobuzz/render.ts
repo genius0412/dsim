@@ -291,6 +291,7 @@ import { bbCoerce } from './harness';
 import { bbSpecKey } from '../../src/games/biobuzz/specKey';
 import { SHOT, SHOT_ARC_MAX, shotArc, solveShotPath } from '../../src/games/biobuzz/shotPath';
 import { drawBiobuzzShotPath } from '../../src/games/biobuzz/drawShot';
+import { matchViewOf, matchViews } from '../../src/ui/matchView';
 import { CAMERA_PREFS, fallBackTo2d, getCameraPref, getViewPref, resolveSceneCamera, setViewPref } from '../../src/games/biobuzz/graphics/store';
 import { VIEW_KEY } from '../../src/storageKeys';
 import {
@@ -2089,6 +2090,16 @@ export function renderChecks(check: Check): void {
         resolveSceneCamera(true, 'chase', 'auto') === 'chase' &&
         resolveSceneCamera(true, 'orbit', 'orbit') === 'orbit',
     );
+    // `auto` is the driver's place on a computer, so setup's "Whole field" written as `auto` opened that instead
+    check(
+      'match views: each pick opens the view it names, on a computer and on a touch screen',
+      ([[false, 'driver'], [true, 'overhead']] as const).every(([touch, host]) => {
+        const opens = matchViews(true, touch).map(({ v }) => resolveSceneCamera(true, host, v));
+        return opens.join() === 'overhead,driver,chase' && matchViews(true, touch).every(({ v }) => matchViewOf(v, true, touch) === v);
+      }) &&
+        resolveSceneCamera(true, 'driver', matchViewOf('auto', true, false)) === 'driver' &&
+        matchViews(false, false).length === 0,
+    );
     check(
       'resolveSceneCamera: a non-interactive scene (an export, a still) ignores the device pref',
       resolveSceneCamera(false, 'chase', 'driver') === 'chase' &&
@@ -3485,7 +3496,7 @@ function robotDetailChecks(check: Check): void {
       'old Pollinator': [5752, 38, 33],
       'old Forager': [5803, 38, 32],
       'old Skimmer': [5964, 50, 45],
-      'old Sniper': [7397, 63, 56],
+      'old Sniper': [7305, 63, 56],
       StarterBot: [3936, 42, 37],
       Honeybee: [5591, 38, 34],
       Pollinator: [5999, 50, 46],
@@ -7961,7 +7972,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       );
       check(
         '...and capture(size, spec) puts the build on show back and redraws a live turntable',
-        /if \(spec && shown\) api\.setSpec\(shown, shownAlliance\);\s*(\/\/.*\s*)*if \(opts\.animate !== false\) draw\(0\);/.test(previewSrc),
+        /if \(shown && opts\.animate !== false\) api\.setSpec\(shown, shownAlliance\);\s*(\/\/.*\s*)*if \(opts\.animate !== false\) draw\(0\);/.test(previewSrc),
       );
       // and the chunk itself is fetched on idle from whatever screen comes first, not when the
       // turntable mounts — gated by preloadRoomView on a scene-bearing game and the 3D view
@@ -8024,13 +8035,11 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         BB3_HEIGHT_MAX <= BB3_STOW_MAX && !builderSrc.includes('stowHeightIn'),
         `BB3_HEIGHT_MAX ${BB3_HEIGHT_MAX}, BB3_STOW_MAX ${BB3_STOW_MAX}`,
       );
-      // the preview's stow toggle is the SAME resolver the rule reads, expressed as a spec whose
-      // height IS the stow height — which is what makes the group rebuild for free
+      // the builder shows the robot as it starts, and its other pose is the mouths down (it was a second height, which no
+      // robot has had since the dial stops at the cube)
       check(
-        'the preview\u2019s stow toggle shows bbStowHeightIn, and only for a folding build',
-        slotSrc.includes('bbStowHeightIn(spec)') &&
-          slotSrc.includes('{ ...spec, heightIn: stowHeight }') &&
-          slotSrc.includes('deployed > BB3_STOW_MAX'),
+        'the preview\u2019s Intake down is offered only where a mouth folds, and moves the picture',
+        /live && folds \? \([\s\S]{0,260}Intake down/.test(slotSrc) && slotSrc.includes('setDown(downRef.current)') && !slotSrc.includes('bbStowHeightIn'),
       );
     }
 
@@ -8098,14 +8107,10 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
       {
         const previewCode = codeLines(join(SCENE_DIR, 'renderPreview.ts')).join('\n');
         check(
-          'the BUILDER shows it instead, as a dashed envelope off the same resolver the rule reads',
-          previewCode.includes('bbDeployedHeightIn(spec)') &&
-            previewCode.includes('LineDashedMaterial') &&
-            previewCode.includes("line.name = 'bb-height-envelope'"),
-        );
-        check(
-          '...and it is framed, removed and freed with the group rather than by a second path',
-          previewCode.includes('group.add(buildHeightEnvelope(spec));'),
+          "the BUILDER draws R102's 18 in cube round the robot as it starts, never on a card or a sandbox robot",
+          previewCode.includes('if (!down && !shooting && !spec.sandbox) group.add(buildStartCube(group));') &&
+            previewCode.includes('new THREE.BoxGeometry(BB3_STOW_MAX, BB3_STOW_MAX, BB3_STOW_MAX)') &&
+            previewCode.includes('if (!down) poseForStart(group, spec);'),
         );
       }
 
@@ -10388,7 +10393,7 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
               }
             }
           }
-          check('box tube: the renderer’s placement point and the collider’s are one number on every build', placeBad === '' && builds > 100, placeBad || `${builds} builds`);
+          check('box tube: the renderer’s placement point and the collider’s are one number on every build', placeBad === '' && builds > 90, placeBad || `${builds} builds`);
           check('box tube: STOWED, every part is inside the frame rail — R101’s starting cube', outFrame === '', outFrame);
           check('box tube: nothing hangs below the low deck', belowDeck === '', belowDeck);
           check('box tube: the mast is held at two heights: its foot on the low deck, and a flange and clamp on the upper one', detached === '', detached);

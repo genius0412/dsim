@@ -86,7 +86,7 @@ function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; 
 }
 
 /** a real match, taken by hand: retake them when a field changes */
-const picture = (game: GameId, of: 'game' | MatchView): string => `${import.meta.env.BASE_URL}setup/${game}-${of}.webp`;
+const picture = (game: GameId, of: 'game' | MatchView): string => `${import.meta.env.BASE_URL}setup/${game}-${of === 'overhead' ? 'auto' : of}.webp`;
 
 type Step = 'game' | 'robot' | 'drive' | 'forward' | 'buttons' | 'keys';
 const STEPS: Record<Step, { title: string; sub: string }> = {
@@ -169,6 +169,7 @@ export function FirstSetup({
   const { assists, game } = settings;
   const build = touchBuild(settings);
   const has3d = !!moduleFor(game).scene;
+  const cams = matchViews(has3d, touch);
   const preset = touchPresetOf(settings.mobileLayout, game, build);
   const isEasy = assists.autoIntake && preset === 'simple';
   // the line says Shoot only where the pad draws it: auto fire takes the button away
@@ -253,23 +254,25 @@ export function FirstSetup({
               {step === 'keys' ? <ControlsTable settings={settings} /> : <PadPicture settings={settings} />}
               {controller && <p>Turn it on in your phone’s Bluetooth settings, then press any button on it.</p>}
             </div>
-            <div>
-              {step === 'keys' ? <h2>Camera</h2> : <ThumbPicks settings={settings} onChange={onChange} />}
-              <div className="ph-cams" role="group" aria-label="Camera">
-                {matchViews(has3d).map(({ v, t }) => (
-                  <Choice
-                    key={v}
-                    on={v === matchViewOf(camera, has3d)}
-                    title={t}
-                    art={<img src={picture(game, v)} alt="" />}
-                    onPick={() => {
-                      setCameraPref(v);
-                      setCamera(v);
-                    }}
-                  />
-                ))}
+            {(step !== 'keys' || cams.length > 0) && (
+              <div>
+                {step === 'keys' ? <h2>Camera</h2> : <ThumbPicks settings={settings} onChange={onChange} />}
+                <div className="ph-cams" role="group" aria-label="Camera">
+                  {cams.map(({ v, t }) => (
+                    <Choice
+                      key={v}
+                      on={v === matchViewOf(camera, has3d, touch)}
+                      title={t}
+                      art={<img src={picture(game, v)} alt="" />}
+                      onPick={() => {
+                        setCameraPref(v);
+                        setCamera(v);
+                      }}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </>
         )}
       </div>

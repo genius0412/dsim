@@ -3147,9 +3147,9 @@ nor defends. The bots do not use Trowel's ramp either, so what it gets off a FLO
 took POLLEN alone at first and scored 207/228; a swerve with one intake and a sorter scores 314/269 (15 x 17) and
 311/278 (15 x 13).
 
-⚠️ **THE PARTS HAVE TO EXIST (R503: eight motors, eight servos).** The builder counts neither, so LEGAL lane
-`legal/presets` does it for the cards, with its assumptions beside it. It is why Pollinator has one intake (a turret, a
-tube and two intakes is nine motors), why no double turret is on a swerve (ten servos), why Sniper's two intakes are bolted on
+⚠️ **THE PARTS HAVE TO EXIST (R503: eight motors, eight servos).** `hardware.ts` counts them for every
+standard robot, with its assumptions in its header. It is why Pollinator has one intake (a turret, a
+tube and two intakes is nine motors), why no double turret is on a swerve (ten servos at least), why Sniper's two intakes are bolted on
 with no sorter, and why Skimmer and Beetle have no sorter. The same checks hold every card of all three games to: not sandbox
 or imported, unchanged by `coercePlayerSpec`, and lighting its own card and no other (`bbSpecMatches`, which reads
 the intake's kind, feed and sorter since this change).
@@ -3415,7 +3415,24 @@ claw. `bbSizeOver` is inches over, per axis: `bbStartBox` (intake folded, or bol
 - ⚠️ **THE LEGAL SIZES HAVE HOLES** (11 and 12 in, not 11.5), so the builder's dial steps over them (`setSize`).
 - `proud` is how far the drawing stands past the solid, measured on 1,040 robots. The physics does not read it. Lane LEGAL
   measures drawn vertices: redraw an intake and it says so.
-- A SANDBOX robot answers to R105 alone. An import is its CAD. R503 (8 motors, 8 servos) is not checked: no build says how many it has.
+- A SANDBOX robot answers to R105 alone. An import is its CAD.
+- ⚠️ **A TURRET MAY START AIMED ONLY WHERE ITS HEAD FITS THE CUBE ANY WAY ROUND** (`bbStartsAimed`, `SIM_PATCH` 27). The rule took a
+  head as facing ahead while `spawn.ts` aimed it at the HIVE, so 55 of 1,000 builds, Mason one of them, could start over 18 in.
+
+⚠️ **AND IT CAN BE BUILT: R503, EIGHT MOTORS AND EIGHT SERVOS** (`hardware.ts`, `SIM_PATCH` 27; owner, 2026-12-28: "I am pretty sure
+the robots are still illegal"). Nothing counted either, and 24 % of the builder's loadouts were over, the Harvester bot included
+(nine servos). `bbFitParts` brings a robot inside, giving up the least first: sorter, fold (cutting up to 3 in of chassis so the intake
+can be bolted on), second intake, ramp, Box Tube, then swerve or butterfly for mecanum. Never the launcher.
+- The builder greys what would cost another part and says why (`bbPartsBlock`: drivetrain, intake, launcher, Box Tube), and lets a pick
+  that costs only a sorter or a fold through. The two must agree: lane LEGAL asks it of 250 builds on every drivetrain. The Frame section
+  shows both counts.
+- A SANDBOX robot has no part count.
+
+⚠️ **ONE ROBOT, ONE POSE** (`poseForStart`). The menu stage and the first frame of a match show a robot folded, its turret ahead. The
+builder's turntable and the cards showed it with everything down, in a dashed box of chassis x `heightIn` that every front intake stood
+out of, so legal robots looked over the limit. They show the start pose now, and the builder's box is R102's cube (`Intake down` in the
+builder shows the other pose). Lane LEGAL compares the two drawings.
+
 
 **THE CHASSIS GOES TO 18 × 18** (owner, 2026-09-24: "why is max width/length 17 not 18?").
 `BB_MAX_LENGTH`/`BB_MAX_WIDTH` are `ROBOT_MAX_SIZE` (R102's cube); the 17 was a "working inch"

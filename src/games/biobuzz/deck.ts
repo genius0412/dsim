@@ -1,6 +1,7 @@
 import type { RobotSpec } from '../../types';
 import { hyp } from '../../math';
 import { BB_BOX_TUBE_CLAW_OUT, BB_LAUNCH_LINE_FRAC, BB3_NECTAR_TURRET_R, BB3_TURRET_R, bbPrismLimits, bbSizeGrid } from './config';
+import { bbPartsAtSize } from './hardware';
 import { bbSizeLegal, bbSizeOver } from './legal';
 import {
   BB_LIFT_POSITIONS,
@@ -662,7 +663,7 @@ export function bbFitCeil(spec: RobotSpec, most: { length: number; width: number
     let v = most[k];
     const holds = (): boolean => {
       const s = nearest({ ...spec, [k]: v }, list, true);
-      return !!s && s[k] === v && (k === 'length' || s.length === spec.length);
+      return !!s && s[k] === v && (k === 'length' || s.length === spec.length) && bbPartsAtSize(s as RobotSpec);
     };
     while (v > spec[k] + 1e-9 && !holds()) v -= step;
     out[k] = v;

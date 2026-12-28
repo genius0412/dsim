@@ -236,6 +236,9 @@ export function bbStagePose(r: RobotState, i: number, time: number): { fold: num
   if (!s) return { fold: 0, lift: 0 };
   const what = s[2 * i] ?? BB_STAGE_DOWN;
   if (what === BB_STAGE_FOLDED) return { fold: 1, lift: 0 };
+  // (0 is at rest, as `bbStageTick` writes it. Read as a time it was "on its way down since the start", so a robot with
+  //  one folding intake and one that does not began the match with that one lifted, and dropped it)
+  if (what === BB_STAGE_DOWN && !s[2 * i + 1]) return { fold: 0, lift: 0 };
   const e = ease(clamp(elapsed(s[2 * i + 1], time) / BB_STAGE_SWING_S, 0, 1));
   switch (what) {
     case BB_STAGE_LIFTED:

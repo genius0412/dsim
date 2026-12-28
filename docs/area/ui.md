@@ -1566,7 +1566,10 @@ phone: `docs/mobile-ui-guidelines.md`.
   a phone's only). On a phone it stands in for Home and asks five things: the game, the robot, how to drive (Easy, All
   controls, Controller), which way is forward, your buttons. Anywhere else it stands in for Play and asks four: the
   game, the robot, which way is forward, then the controls as they are bound now with the camera (`ControlsTable`), or
-  the touch buttons on a tablet. Skip keeps the defaults (Easy on a phone). Never inside Discord. Configure ▸ Controls
+  the touch buttons on a tablet. Skip keeps the defaults: field-centric on every device
+  (setup calls it easier, and a computer started robot-centric until 2026-12-28), and Easy on a phone. ⚠️ The camera picks go
+  through `matchViews(has3d, touch)`: `auto` is the whole field on touch and the driver's place on a computer. A computer in a
+  2D game has nothing to pick, so the camera is not shown. Never inside Discord. Configure ▸ Controls
   and a phone's Settings open it again (`runSetup`). ⚠️ A script that opens a clean profile must set
   `decodesim.phoneSetup.v1` to `done`, or it lands here and not on Play.
   `setupStore.ts` writes `pending` on that first load, because settings are saved on the first render

@@ -217,6 +217,8 @@ export interface GameModule extends GameSimModule {
    * what the checks assert those words are about.
    */
   statTiles?(spec: RobotSpec): readonly GameStatTile[];
+  /** why this robot cannot have that drivetrain, said on its greyed-out button; undefined where it can */
+  noDrive?(spec: RobotSpec, drivetrain: RobotSpec['drivetrain']): string | undefined;
   /**
    * THE THUMBNAIL ON ONE SAVED-ROBOT CARD — beside the name, in the builder's garage.
    *
@@ -770,6 +772,8 @@ export interface RobotPreviewScene {
   readonly element: HTMLCanvasElement;
   /** show this build. Cheap to call on every render — an unchanged build rebuilds nothing. */
   setSpec(spec: RobotSpec, alliance: Alliance): void;
+  /** the robot with its intake down, as it drives, or (the default) as it starts a match */
+  setDown(down: boolean): void;
   /** fix or release the quality tier (`null` follows the device preference again). No
    * `'extreme'`, same reason as `RobotPreviewOptions.quality` above: a fixed tier tops out at
    * High, and Extreme is a live device's own (a hand pick, or Auto after a measured trial),

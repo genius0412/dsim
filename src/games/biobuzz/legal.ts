@@ -38,12 +38,23 @@ function swing(spec: RobotSpec): Record<BbEdge, number> {
   return over;
 }
 
-/** the box the robot starts the match in, its folding mouths up. A turret starts facing ahead, where its head is inside
+const EPS = 1e-6;
+/** the box the robot starts the match in, its folding mouths up. A turret whose head does not fit any way round (`bbStartsAimed`) starts facing ahead, where it is inside
  *  the chassis's outline (`deck.ts`) but over a mouth it runs out over (`head`) */
 export function bbStartBox(spec: RobotSpec): BbBox {
   const box = { length: spec.length, width: spec.width };
   for (const q of bbStageRules(spec)) box[q.edge === 'front' || q.edge === 'back' ? 'length' : 'width'] += Math.max(q.foldedOut + q.proud.folded, q.head);
   return box;
+}
+
+/** may its turret already be aimed at the start? Only where the head stays inside the 18 in cube whichever way it faces */
+export function bbStartsAimed(spec: RobotSpec): boolean {
+  if (spec.imported || spec.sandbox) return true;
+  const s = swing(spec);
+  const out: Record<BbEdge, number> = { front: 0, back: 0, left: 0, right: 0 };
+  for (const q of bbStageRules(spec)) out[q.edge] = q.foldedOut + q.proud.folded;
+  const past = (a: BbEdge, b: BbEdge): number => Math.max(s[a], out[a]) + Math.max(s[b], out[b]);
+  return Math.max(spec.length + past('front', 'back'), spec.width + past('left', 'right')) <= BB3_STOW_MAX + EPS;
 }
 
 /** ...and the one it fills with everything out */
@@ -56,7 +67,6 @@ export function bbFullBox(spec: RobotSpec): BbBox {
   return { length: spec.length + Math.max(s.front, r.front) + Math.max(s.back, r.back), width: spec.width + Math.max(s.left, r.left) + Math.max(s.right, r.right) };
 }
 
-const EPS = 1e-6;
 /** how far over the rules the robot is, along each axis (in): 0 both ways is legal */
 export function bbSizeOver(spec: RobotSpec): BbBox {
   if (spec.imported) return { length: 0, width: 0 };

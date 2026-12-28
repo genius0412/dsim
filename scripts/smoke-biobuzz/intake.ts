@@ -515,6 +515,8 @@ export function intakeChecks(check: Check): void {
   }
 }
 
+// (both `sweeper side` pins in each table: again for `SIM_PATCH` 27, no gate. That robot had more than eight servos. With
+// the part limits lifted, `hardware.ts`, the old ones come back)
 /** recorded on 422f7148, before any of the code above existed. Re-recorded for `SIM_PATCH` 21 alone, which has no gate and
  *  moved the launch points: with the old ones put back the 2D scenes returned.The two on a POLLEN + NECTAR feed again
  *  for `SIM_PATCH` 22, no gate either: a taller head on a lower deck, and its own muzzle. The side rollers at both ends
@@ -522,12 +524,12 @@ export function intakeChecks(check: Check): void {
 const PRE16: Record<string, string> = {
   'sweeper front (2d)': 'held=0 2564289871:2645940604',
   'sweeper back (2d)': 'held=0 3133676231:3335690227',
-  'sweeper side (2d)': 'held=3 3234628869:3642633953',
+  'sweeper side (2d)': 'held=0 2481759737:905910184',
   'siderollers frontback (2d)': 'held=0 3264493355:702780413',
   'ramp front (2d)': 'held=0 1181669203:2135215441',
   'sweeper front (3d)': 'held=0 3208108071:319808514',
   'sweeper back (3d)': 'held=0 2953757273:2746428455',
-  'sweeper side (3d)': 'held=1 2874784432:3644869582',
+  'sweeper side (3d)': 'held=0 210761760:160222448',
   'siderollers frontback (3d)': 'held=1 881868002:719909041',
   'ramp front (3d)': 'held=0 3240504136:1356886655',
 };
@@ -536,12 +538,12 @@ const PRE16: Record<string, string> = {
 const PRE18: Record<string, string> = {
   'sweeper front (2d)': 'held=0 1369545009:2825341630',
   'sweeper back (2d)': 'held=0 1939651610:1371726710',
-  'sweeper side (2d)': 'held=4 3746664868:1879221329',
+  'sweeper side (2d)': 'held=1 1603531503:923679988',
   'siderollers frontback (2d)': 'held=1 711152500:2250228918',
   'ramp front (2d)': 'held=0 878512698:3988653757',
   'sweeper front (3d)': 'held=0 3283729036:2346713808',
   'sweeper back (3d)': 'held=0 416095909:1015351270',
-  'sweeper side (3d)': 'held=0 613893259:2046543925',
+  'sweeper side (3d)': 'held=0 729417624:2144643885',
   'siderollers frontback (3d)': 'held=0 1528160489:3697213494',
   'ramp front (3d)': 'held=0 705860327:2682882430',
 };

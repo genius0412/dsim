@@ -106,7 +106,7 @@ import {
   BB_FRONT_INK,
   bbMarkDeck,
   } from '../parts';
-import { bbStagePose } from '../intakeStage';
+import { BB_STAGE_FOLDED, bbStageAtStart, bbStagePose, bbStageRules } from '../intakeStage';
 import { bbFixedPitch, bbFlowerInReach, bbHoodTravel, bbMouths, bbPlacePointLocal, bbRampPose, mouthAxes } from '../robot';
 import { bbSideRollerOffsets } from '../importMech';
 import { bbSpecKey } from '../specKey';
@@ -2560,6 +2560,29 @@ function underStage(world: World, r: RobotState, s: BbIntakeStage): UnderStage[]
     if (Math.abs(y) < L.half - Y_ARM[1] + rad * 0.3) out.push({ x: lx * cg + ly * sg, z: Math.max(0, b.z) + rad, r: rad });
   }
   return out;
+}
+
+/**
+ * A ROBOT THAT IS NOT IN A MATCH, as it stands before one: each mouth that folds is folded, the ramp up with it
+ * (`bbStageAtStart`). The robot on the menu stage is in that pose; the builder's turntable and the cards drew it with
+ * everything down, so one robot had two shapes (owner, 2026-12-28).
+ */
+export function poseForStart(g: THREE.Group, spec: RobotSpec): void {
+  const at = bbStageAtStart(spec) ?? [];
+  const folds = bbStageRules(spec).map((_q, i) => (at[2 * i] === BB_STAGE_FOLDED ? 1 : 0));
+  for (const p of (g.userData.rampPivots as THREE.Group[] | undefined) ?? []) poseRamp(p, folds[p.userData.mouth as number] ?? 0, 0);
+  ((g.userData.intakeStages as BbIntakeStage[] | undefined) ?? []).forEach((s, i) => {
+    const [fold, lift] = stowAt(s.lay, folds[i] ?? 0);
+    poseStage(s, fold, lift);
+    if (!s.bar || !folds[i]) return;
+    s.bar.node.rotation.y = s.bar.stow;
+    s.bar.pinion.rotation.y = (-s.bar.stow * BAR_GEAR) / BAR_PINION;
+  });
+  // every head dead ahead with its hood at rest, as the sim sets it down (`spawn.ts`)
+  for (const h of (g.userData.turretHeads as THREE.Group[] | undefined) ?? []) h.rotation.z = 0;
+  for (const p of (g.userData.turretPitches as THREE.Group[] | undefined) ?? []) poseHood(p, BB_TURRET_PITCH_REST);
+  const fixed = g.userData.fixedPitch as THREE.Object3D | undefined;
+  if (fixed) poseHood(fixed, bbFixedPitch({ spec, bbTurretPitch: BB_TURRET_PITCH_REST } as RobotState));
 }
 
 export interface BbRobots {

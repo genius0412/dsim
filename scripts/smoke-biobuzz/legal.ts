@@ -6,15 +6,16 @@ import type { RobotSpec } from '../../src/types';
 import { BB_BOT_BUILD_KEYS, bbBotBuildByKey } from '../../src/games/biobuzz/ai/builds';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
 import { bbBoxTubeJoints, bbBoxTubePose, bbSizeLimits } from '../../src/games/biobuzz/config';
+import { bbParts, bbPartsBlock, bbPartsLegal } from '../../src/games/biobuzz/hardware';
 import { bbIntakeFolds } from '../../src/games/biobuzz/intakeStage';
-import { bbFullBox, bbSizeLegal, bbStartBox } from '../../src/games/biobuzz/legal';
-import { bbAutoSorts, bbIntakeKindOf, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
-import { BB_INTAKE_MOUNTS, BB_MOUNT_POSITIONS, bbIntakeEdges, bbIntakeMountOf } from '../../src/games/biobuzz/mounts';
+import { bbFullBox, bbSizeLegal, bbStartBox, bbStartsAimed } from '../../src/games/biobuzz/legal';
+import { bbIntakeKindOf, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
+import { BB_INTAKE_MOUNTS, BB_MOUNT_POSITIONS } from '../../src/games/biobuzz/mounts';
 import { BB_PRESET_LIST, bbSpecMatches } from '../../src/games/biobuzz/presets';
 import { bbPlacePointLocal } from '../../src/games/biobuzz/robot';
 import { bbCoerceSpec } from '../../src/games/biobuzz/robotConfig';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
-import { buildBiobuzzRobots, buildRobotGroup, disposeRobotGroup, poseBoxTube, poseRamp, poseStage, updateBiobuzzRobots } from '../../src/games/biobuzz/scene/renderRobots';
+import { buildBiobuzzRobots, buildRobotGroup, disposeRobotGroup, poseBoxTube, poseForStart, poseRamp, poseStage, updateBiobuzzRobots } from '../../src/games/biobuzz/scene/renderRobots';
 // the build kit High draws with, loaded up front: `buildRobotGroup` is the plain robot without it
 import '../../src/games/biobuzz/scene/renderKit';
 import { setup, type Check } from './harness';
@@ -106,33 +107,45 @@ export function legalChecks(check: Check): void {
     const edits = [{ kind: 'siderollers', feed: 'mixed', reject: 'passthrough' }, { kind: 'sweeper', feed: 'pollen' }, { kind: 'sweeper', feed: 'mixed', reject: 'reverse' }] as const;
     check('legal/presets: ...and a different intake, feed or sorter puts it out', edits.every((intake) => !bbSpecMatches({ ...sweeper, bbMech: { ...sweeper.bbMech!, intake } }, sweeper)));
 
-    /**
-     * R503: EIGHT MOTORS AND EIGHT SERVOS. The builder counts neither, so this is a build list for the presets:
-     *   motors  four drive (a tank's too, though a kit has two) · two on a single launcher, one on each head of a
-     *           double (owner) · one on a dumper's bucket · one on each intake · one on the Box Tube
-     *   servos  one on each turret (owner) · one gate behind each head · a hood on each turret and on a fixed
-     *           shooter · four to steer a swerve, two to shift a butterfly · one to lift each folding intake · one
-     *           each for the sorter, the ramp and the tube's claw
-     */
-    const parts = (p: RobotSpec): [number, number] => {
-      const l = bbLauncherOf(p, 0).kind;
-      const heads = l === 'twinturret' ? 2 : 1;
-      const mouths = bbIntakeEdges(bbIntakeMountOf(p)).length;
-      const tube = bbLiftOf(p) ? 1 : 0;
-      const motors = 4 + (l === 'dumper' ? 1 : 2) + mouths + tube;
-      const servos =
-        (l === 'dumper' ? 0 : l === 'fixed' ? 2 : 3 * heads) +
-        (p.drivetrain === 'swerve' ? 4 : p.drivetrain === 'butterfly' ? 2 : 0) +
-        (bbIntakeFolds(p) ? mouths : 0) +
-        (bbAutoSorts(p) ? 1 : 0) +
-        (bbIntakeKindOf(p) === 'ramp' ? 1 : 0) +
-        tube;
-      return [motors, servos];
-    };
-    const count = BB_PRESET_LIST.map((p) => [p.name, ...parts(p)] as const);
-    check('legal/presets: every preset can be built from eight motors and eight servos (R503)', count.every(([, m, v]) => m <= 8 && v <= 8), count.map(([n, m, v]) => `${n} ${m}/${v}`).join(', '));
-    const both = { ...BB_PRESET_LIST.find((p) => p.name === 'Pollinator')!, intakeMount: 'frontback' } as RobotSpec;
-    check('legal/presets: ...and the count can fail: a turret, a Box Tube and two intakes is nine motors', parts(both)[0] === 9);
+    const count = BB_PRESET_LIST.map((p) => [p.name, bbParts(p)] as const);
+    check('legal/presets: every preset can be built from eight motors and eight servos (R503)', BB_PRESET_LIST.every(bbPartsLegal), count.map(([n, q]) => `${n} ${q.motors}/${q.servos}`).join(', '));
+  }
+
+  // ---- R503 over the builder's whole range (owner, 2026-12-28: "I am pretty sure the robots are still illegal")
+  {
+    const many = builds.filter((s) => !bbPartsLegal(s));
+    check('legal/parts: no robot the builder can make, and no bot, needs a ninth motor or servo (R503)', many.length === 0, many.length ? `${many.length}: ${many.slice(0, 3).map(name).join(' | ')}` : `${builds.length} builds`);
+    const J = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as object).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+    const moved = builds.filter((s) => J(bbCoerceSpec(s)) !== J(bbCoerceSpec(bbCoerceSpec(s))));
+    check('legal/parts: ...and a robot brought inside the limit loads as itself after that', moved.length === 0, moved.slice(0, 3).map(name).join(' | '));
+
+    const get = (n: string): RobotSpec => BB_PRESET_LIST.find((p) => p.name === n)!;
+    const both = { ...get('Pollinator'), intakeMount: 'frontback' } as RobotSpec;
+    const pods = { ...get('Skimmer'), drivetrain: 'swerve' } as RobotSpec;
+    const long = { ...get('Sniper'), length: 13, width: 17 } as RobotSpec;
+    const got = [both, pods, long].map((s) => bbCoerceSpec(s));
+    check(
+      'legal/parts: ...it can fail: a turret, a Box Tube and two intakes is nine motors, a double turret on a swerve twelve servos',
+      bbParts(both).motors === 9 && bbParts(pods).servos === 12 && got.every(bbPartsLegal),
+      [both, pods].map((s) => J(bbParts(s))).join(', '),
+    );
+    check(
+      'legal/parts: ...the least is given up: the second intake before the Box Tube, a fold before a drivetrain, never the launcher',
+      got[0].intakeMount === 'front' && !!bbLiftOf(got[0]) && got[1].drivetrain === 'mecanum' && bbLauncherOf(got[1], 0).kind === 'twinturret' && got[2].drivetrain === 'swerve' && got[2].intakeMount === 'frontback' && !bbIntakeFolds(got[2]),
+      got.map(name).join(' | '),
+    );
+    // what a button does and what it says: greyed exactly where the coercer would take another part off
+    const wrong = builds.slice(0, 250).flatMap((s) =>
+      DRIVES.filter((drivetrain) => {
+        const next = { ...s, drivetrain } as RobotSpec;
+        const back = bbCoerceSpec(next);
+        const kept = back.drivetrain === drivetrain && back.intakeMount === s.intakeMount && !bbLiftOf(back) === !bbLiftOf(s) && bbLauncherOf(back, 0).kind === bbLauncherOf(s, 0).kind && bbIntakeKindOf(back) === bbIntakeKindOf(s);
+        return !kept !== !!bbPartsBlock(next, bbCoerceSpec);
+      }).map((d) => `${name(s)} to ${d}`),
+    );
+    check('legal/parts: ...a drivetrain is greyed out where it would cost another part, and nowhere else', wrong.length === 0, wrong.slice(0, 3).join(' | '));
+    const free = { ...pods, sandbox: { shot: 'backspin' } } as unknown as RobotSpec;
+    check('legal/parts: ...and a sandbox robot answers to no part count', bbCoerceSpec(free).drivetrain === 'swerve' && !bbPartsBlock(free, bbCoerceSpec));
   }
 
   // ---- the drawing: the cards and builds from all over the range, as they start and with everything out
@@ -168,13 +181,35 @@ export function legalChecks(check: Check): void {
     };
     const start: string[] = [];
     const full: string[] = [];
+    const posed: string[] = [];
     const drawn = builds.slice(0, 110);
     for (const s of drawn) {
       const w = createBiobuzzWorld('match', 5, [setup(0, 'blue', s)], undefined, '3d');
       w.balls.length = 0;
+      const r = w.robots[0];
+      r.hopper = [];
       const rig = buildBiobuzzRobots();
-      updateBiobuzzRobots(rig, w);
-      const a = measure(rig.group.children[0]);
+      const at = (): THREE.Vector3 => {
+        updateBiobuzzRobots(rig, w);
+        return measure(rig.group.children[0]);
+      };
+      const a = at();
+      // (its turret starts aimed, and which way that is goes with the start it is given)
+      const ways = bbStartsAimed(s) && bbLauncherOf(s, 0).kind.endsWith('turret') ? 8 : 0;
+      for (let k = 0; k < ways; k++) {
+        r.turretHeading = r.heading + (k * Math.PI) / 4;
+        if (r.bbTurret2Heading !== undefined) r.bbTurret2Heading = r.turretHeading;
+        a.max(at());
+      }
+      r.turretHeading = r.heading;
+      if (r.bbTurret2Heading !== undefined) r.bbTurret2Heading = r.heading;
+      const ahead = at();
+      // the builder's own picture of it is the same robot in the same pose
+      const card = buildRobotGroup(s, 1, 'blue', 'high');
+      poseForStart(card, s);
+      const c = measure(card);
+      if (c.distanceTo(ahead) > 0.02) posed.push(`${name(s)}: ${c.toArray().map((q) => q.toFixed(2)).join(' x ')}, a match ${ahead.toArray().map((q) => q.toFixed(2)).join(' x ')}`);
+      disposeRobotGroup(card);
       if (Math.max(a.x, a.y, a.z) > 18 + SLACK) start.push(`${name(s)}: ${a.toArray().map((q) => q.toFixed(2)).join(' x ')}`);
       disposeRobotGroup(rig.group.children[0] as THREE.Group);
 
@@ -192,7 +227,10 @@ export function legalChecks(check: Check): void {
       if (Math.max(b.x, b.y) > 24 + SLACK || Math.min(b.x, b.y) > 18 + SLACK || b.z > 29) full.push(`${name(s)}: ${b.toArray().map((q) => q.toFixed(2)).join(' x ')}`);
       disposeRobotGroup(g);
     }
+    const ahead = builds.filter((s) => bbLauncherOf(s, 0).kind.endsWith('turret') && !bbStartsAimed(s));
+    check('legal/drawn: ...some turrets hang out of the cube turned, and those start facing ahead', ahead.length > 0, `${ahead.length} of ${builds.length}, presets ${ahead.filter((s) => BB_PRESET_LIST.includes(s)).map((s) => s.name).join(', ') || 'none'}`);
     check('legal/drawn: R102: every robot as drawn starts inside the 18 in cube', start.length === 0, start.length ? `${start.length}: ${start.slice(0, 3).join(' | ')}` : `${drawn.length} robots`);
+    check('legal/drawn: a robot stands on its card and in the builder exactly as it starts a match', posed.length === 0, posed.length ? `${posed.length}: ${posed.slice(0, 2).join(' | ')}` : `${drawn.length} robots`);
     check('legal/drawn: R105.A: ...and is inside 18 x 24 x 29 with its intake, ramp and Box Tube all out', full.length === 0, full.length ? `${full.length}: ${full.slice(0, 3).join(' | ')}` : `${drawn.length} robots`);
   } finally {
     if (!had) delete g0.document;

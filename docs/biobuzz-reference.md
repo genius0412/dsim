@@ -352,7 +352,7 @@ card the whole alliance (§10.6.3).
   So a robot expands along ONE horizontal axis only (`BB_PRISM` 24 / `BB_PRISM_NARROW` 18,
   either orientation). Unlinked mechanisms count together (Fig 12-5) and a turret through its whole swing
   (Fig 12-6). `src/games/biobuzz/legal.ts` holds every standard robot to this and to R102.
-- **R503** at most **8 motors and 8 servos**. Not modelled: a build does not say how many it has.
+- **R503** at most **8 motors and 8 servos**. `src/games/biobuzz/hardware.ts` holds every standard robot to it.
 - **R104** no weight limit. **G407** effectively caps the hopper at **4** elements.
 - A 29-in robot is taller than the 25.5-in bottom of the down-HIVE — 2D sim ignores it.
 

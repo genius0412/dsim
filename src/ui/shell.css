@@ -6502,7 +6502,7 @@ input[type='range'].ds-range:disabled {
 .bb-prev-tabs {
   justify-content: center;
 }
-/* `Stowed` is a different KIND of control from the two view segments beside it, so it is
+/* `Intake down` is a different KIND of control from the two view segments beside it, so it is
    separated rather than sitting flush against them. */
 .bb-prev-stow {
   margin-left: var(--ds-s-2);
@@ -6793,6 +6793,9 @@ button.bb-cell:where(:not(:disabled)):active {
 }
 .ds-hero .bb-prev-stow {
   margin-left: 0;
+  /* on two lines, or the column takes a third of the picture */
+  width: min-content;
+  white-space: normal;
 }
 .ds-hero .bb-prev-host {
   width: 100%;

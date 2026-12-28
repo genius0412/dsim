@@ -1,3 +1,15 @@
+# HANDOFF: 2026-12-28f (R503 enforced, honest robot pictures, two start-of-match fixes; `SIM_PATCH` 27)
+
+**State: `SIM_PATCH` 27 is a SERVER change (server first, then the site). No migration.** Owner: "The robots move a different way than the home screen & I am pretty sure the robots are still illegal". Rules in `docs/area/biobuzz.md` (search "AND IT CAN BE BUILT" and "ONE ROBOT, ONE POSE").
+
+- **R503, eight motors and eight servos, is enforced** (`src/games/biobuzz/hardware.ts`). 24 % of the builder's loadouts were over, and the Harvester bot. Stored robots that were over load with the least given up. The builder greys what will not fit and shows both counts.
+- **A turret could start over 18 in** because it spawned aimed at the HIVE. One that does not fit any way round starts facing ahead (Mason is one).
+- **A fixed intake beside a folding one started the match lifted and dropped.** Gone.
+- **The builder and the cards show the start pose**, like Home, inside the real 18 in cube. The old dashed box was the chassis, so every front intake looked over the limit.
+- **First-time setup on a computer**: it started robot-centric while calling field-centric easier, so W drove the robot sideways on screen, and its Whole field pick opened the driver camera. Both fixed (`matchView.ts`, `App.tsx`). Existing players keep their settings.
+- **Harvester is 12 in long now** (was 15), so its intakes are bolted on.
+- Not certain what the owner meant by "move a different way": asked in chat.
+
 # HANDOFF: 2026-12-28e (12 tuned BIOBUZZ presets, one preset picker, first-time setup on every device)
 
 **State: site change; no `SIM_PATCH`, no migration.** Owner: "Robot configuring is really hard. Give people a better way to select presets and onboard onto the game. Make sure the presets are extensive and actually competitive. All presets should be ranked-legal". Rules in `docs/area/ui.md` (search "PICKING A PRESET IS ONE COMPONENT" and "FIRST-TIME SETUP") and `docs/area/biobuzz.md` ("THE PRESETS", with every score).

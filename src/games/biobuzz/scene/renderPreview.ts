@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Alliance, RobotSpec } from '../../../types';
 import * as C from '../../../config';
-import { BB_TILE_PITCH, bbDeployedHeightIn } from '../config';
+import { BB3_STOW_MAX, BB_TILE_PITCH } from '../config';
 import {
   GFX_PRESETS,
   effectivePixelRatio,
@@ -28,7 +28,7 @@ import {
 } from './renderCore';
 import { createEnvironment, loadEnvMaps, wantsEnvMaps, type BbEnvironment } from './renderEnvironment';
 import './renderTurretRest';
-import { bbLoadKit, bbWantsKit, bbWheelDetail, buildRobotGroup, disposeRobotGroup, onKitReady, type BbWheelDetail } from './renderRobots';
+import { bbLoadKit, bbWantsKit, bbWheelDetail, buildRobotGroup, disposeRobotGroup, onKitReady, poseForStart, type BbWheelDetail } from './renderRobots';
 import { LATE_WAIT, lateKey, lateSettled, onLateChange } from './renderLate';
 
 /**
@@ -171,6 +171,8 @@ export interface RobotPreviewScene {
   readonly element: HTMLCanvasElement;
   /** show this build. Rebuilds the group only when the spec's GEOMETRY identity changes. */
   setSpec(spec: RobotSpec, alliance: Alliance): void;
+  /** the robot with its intake down, as it drives, or (the default) as it starts a match */
+  setDown(down: boolean): void;
   /** fix or release the quality tier (`null` goes back to following the device preference). */
   setQuality(tier: GraphicsTier | null): void;
   resize(width: number, height: number, dpr: number): void;
@@ -492,46 +494,23 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
   }
 
   /**
-   * THE DECLARED HEIGHT, AS A MEASUREMENT — dashed uprights at the four chassis corners and a
-   * dashed rectangle at `heightIn`. BUILDER ONLY.
+   * R102's STARTING CUBE, 18 in each way, round a robot in its start pose: what a standard robot has to be inside.
    *
-   * ⚠️ It is deliberately not hardware and it is deliberately not in `buildRobotGroup`. The first
-   * answer to "robot is way too tall for no apparent reason" put a solid two-post mast at the
-   * declared height on the robot itself, which is the same complaint in a thinner shape. A standard
-   * robot is drawn as tall as it says (`bbBodyLift`); the box shows the whole sizing volume, and
-   * the one place it is shown is the panel where a player is dragging the
-   * dial, drawn as a dashed envelope nobody could mistake for a part. The match view shows
-   * nothing. `bbDeployedHeightIn` is the same resolver the rule reads, so the Stowed toggle —
-   * which hands this scene a spec whose `heightIn` IS the stow height — moves the envelope free.
+   * It used to be the chassis up to `heightIn`, which is no rule: a front intake stood out of it on every robot, so
+   * legal robots looked over the limit (owner, 2026-12-28: "I am pretty sure the robots are still illegal"). The
+   * builder's own view alone: a card's picture is the robot, and a sandbox robot answers to no cube.
    */
-  function buildHeightEnvelope(spec: RobotSpec): THREE.LineSegments {
-    const hl = spec.length / 2;
-    const hw = spec.width / 2;
-    // an IMPORT's envelope is its hull, up to its measured top
-    const h = spec.imported ? spec.imported.heightIn : bbDeployedHeightIn(spec);
-    const corners: [number, number][] = spec.imported
-      ? spec.imported.hull.map((p): [number, number] => [p.x, p.y])
-      : [
-          [hl, hw],
-          [hl, -hw],
-          [-hl, -hw],
-          [-hl, hw],
-        ];
-    const pts: number[] = [];
-    corners.forEach(([x, y], i) => {
-      pts.push(x, y, 0, x, y, h); // the upright
-      const [nx, ny] = corners[(i + 1) % corners.length];
-      pts.push(x, y, h, nx, ny, h); // the top rail
-    });
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  function buildStartCube(g: THREE.Group): THREE.LineSegments {
+    const c = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3());
+    const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(BB3_STOW_MAX, BB3_STOW_MAX, BB3_STOW_MAX));
     const line = new THREE.LineSegments(
-      geo,
-      // the scene's own machined-aluminium tone (`ALU` in `renderRobots.ts`) — a WebGL material
+      edges,
+      // the scene's own machined-aluminium tone (`ALU` in `renderRobots.ts`): a WebGL material
       // colour, which cannot be a CSS token
       new THREE.LineDashedMaterial({ color: '#98a3b2', dashSize: 0.9, gapSize: 0.7, transparent: true, opacity: 0.5 }),
     );
-    line.name = 'bb-height-envelope';
+    line.name = 'bb-start-cube';
+    line.position.set(c.x, c.y, BB3_STOW_MAX / 2);
     line.computeLineDistances();
     return line;
   }
@@ -540,6 +519,10 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
    *  caller handing the spec back — the wheel tessellation is baked at build time (see
    *  `bbWheelDetail`) and is the one setting this preview cannot apply in place. */
   let builtSpec: RobotSpec | null = null;
+  /** its intake down, as it drives, rather than as it starts */
+  let down = false;
+  /** inside `capture`: a card's picture, always the start pose */
+  let shooting = false;
   /** the spec last handed to `setSpec` — what `capture(size, spec)` puts back. Not `builtSpec`:
    *  `fit` reads the dimensions of every call, including the ones that rebuild nothing. */
   let shownSpec: RobotSpec | null = null;
@@ -578,10 +561,10 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
     builtSpec = spec;
     builtWheelDetail = bbWheelDetail(settings, tier);
     group = buildRobotGroup(spec, 1, alliance, builtWheelDetail);
-    // the measurement envelope rides ALONG with the group rather than inside the generator, so
-    // it is framed by the same `Box3`, removed by the same `scene.remove` and freed by the same
-    // `disposeRobotGroup` walk (its geometry and material are this preview's, not shared caches)
-    group.add(buildHeightEnvelope(spec));
+    if (!down) poseForStart(group, spec);
+    // the cube rides ALONG with the group rather than inside the generator, so it is framed by the same `Box3`,
+    // removed by the same `scene.remove` and freed by the same `disposeRobotGroup` walk
+    if (!down && !shooting && !spec.sandbox) group.add(buildStartCube(group));
     scene.add(group);
     measure(group);
     // the new group's meshes onto their physical twins (cached — a slider drag builds none)
@@ -754,7 +737,7 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
       shownSpec = next;
       // an IMPORT adds what has landed (its chunk, its mesh), so it is rebuilt when more does, the
       // match's `sync` keys the same way
-      const nextKey = `${bbSpecKey(next)}|${nextAlliance}|${lateKey(next)}`;
+      const nextKey = `${bbSpecKey(next)}|${nextAlliance}|${lateKey(next)}|${down}|${shooting}`;
       // the FIT is arithmetic over three numbers and depends only on the dimensions, so it is
       // re-run unconditionally; the GROUP is the expensive half and only a key change earns one
       fit(next);
@@ -762,6 +745,11 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
       key = nextKey;
       alliance = nextAlliance;
       rebuild(next);
+    },
+    setDown(next: boolean): void {
+      if (disposed || next === down) return;
+      down = next;
+      if (shownSpec) api.setSpec(shownSpec, alliance);
     },
     setQuality(next: GraphicsTier | null): void {
       if (disposed) return;
@@ -795,7 +783,11 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
       if (disposed) return '';
       const shown = shownSpec;
       const shownAlliance = alliance;
-      if (spec) api.setSpec(spec, shotAlliance ?? alliance);
+      const wasDown = down;
+      down = false;
+      shooting = true;
+      const shot0 = spec ?? shown;
+      if (shot0) api.setSpec(shot0, shotAlliance ?? alliance);
       const prevW = cssW;
       const prevH = cssH;
       const prevDpr = hostDpr;
@@ -825,7 +817,9 @@ export const createRobotPreviewScene: RobotPreviewFactory = (host, options) => {
       hostDpr = prevDpr;
       [yaw, elev, zoom] = prevPose;
       syncSize();
-      if (spec && shown) api.setSpec(shown, shownAlliance);
+      down = wasDown;
+      shooting = false;
+      if (shown && opts.animate !== false) api.setSpec(shown, shownAlliance);
       // the resize cleared the drawing buffer; a live turntable redraws now or it presents an
       // empty frame before its next rAF
       if (opts.animate !== false) draw(0);
