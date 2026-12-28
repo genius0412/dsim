@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { Alliance } from '../../../types';
+import { BB_TAG_ACROSS_IN, BB_TAG_ROW_ABOVE_HOLES_IN } from '../config';
 import { cadCaptureTheta, cadCellBox, fieldColliders3d } from '../sim3d/fieldColliders';
 
 export interface FieldHiveGroup {
@@ -2253,10 +2254,10 @@ export const TAG_IDS: Readonly<Record<Alliance, Readonly<Record<'north' | 'south
   // "blue CELL on the audience side" / "blue CELL on the side opposite the audience"
   blue: { north: [42, 43, 44, 45], south: [38, 39, 40, 41] },
 };
-/** what Fig 9-16's sticker prints on itself, per cell. */
+/** what the sticker prints on itself, per cell: FIRST's printable art and the FTC SDK's names. */
 const TAG_LABEL: Readonly<Record<Alliance, Readonly<Record<'north' | 'south', string>>>> = {
-  red: { north: 'RED FAR', south: 'RED AUDIENCE' },
-  blue: { north: 'BLUE FAR', south: 'BLUE AUDIENCE' },
+  red: { north: 'RED SCORING', south: 'RED AUDIENCE' },
+  blue: { north: 'BLUE SCORING', south: 'BLUE AUDIENCE' },
 };
 
 /** §9.9 p74: "AprilTags for BIOBUZZ are 3.25 in. (8.25 cm) square targets from the 36h11 tag
@@ -2264,24 +2265,30 @@ const TAG_LABEL: Readonly<Record<Alliance, Readonly<Record<'north' | 'south', st
 export const TAG_SIZE_IN = 3.25;
 /** §9.9 p74, and what Fig 9-16 letters on the sticker under the cell name. */
 const TAG_FAMILY = '36h11';
-/** one CELL of a 36h11 tag — the tag is 10 of them across, and a DECODER reads one bit per cell.
- *  Exported because the bleed's undecodability is stated against this length. */
-export const TAG_CELL_IN = TAG_SIZE_IN / 10;
-/**
- * ⚠️ APPROX — THE MANUAL'S OWN PITCH CANNOT BE RIGHT AS DISTILLED. `docs/biobuzz-reference.md`
- * §2.2 reads Fig 9-15 as "tags on 2.75-in centres in two pairs 7.0 in apart", and
- * `manual-distilled.md` §9 already flags that line as measured off a drawing rather than stated:
- * 2.75-in centres would overlap two 3.25-in tags by half an inch. 3.5 is the smallest pitch that
- * clears, and it makes the two PAIR centres exactly the 7.0 in the same figure calls out. The
- * row lands 13.75 in wide on the CAD's 17.0005-in plate, 1.63 in clear at each end.
- */
-const TAG_PITCH_IN = 3.5;
+/** one CELL of a 36h11 tag, and a DECODER reads one bit per cell. The 3.25 in is the black
+ *  border, which is 8 cells across (Fig 9-15 dimensions the black square edge to edge); the white
+ *  quiet-zone ring outside it makes the whole tag 10 cells. This used to divide by 10, which
+ *  drew the black square 2.6 in. Exported because the bleed's undecodability is stated against
+ *  this length. */
+export const TAG_CELL_IN = TAG_SIZE_IN / 8;
+/** the whole tag, quiet zone included: 10 cells, 4.0625 in. Neighbours' quiet zones overlap
+ *  (Fig 9-15 leaves 0.5 in between black squares), which is harmless: only black is painted. */
+const TAG_TOTAL_IN = TAG_CELL_IN * 10;
+// THE CLUSTER LAYOUT (where each tag sits on its sticker) is Fig 9-15's, in config.ts:
+// `BB_TAG_ACROSS_IN` across the cell, and the row `BB_TAG_ROW_ABOVE_HOLES_IN` above the Reference
+// Holes, which sit on the sticker's bottom (field-centre) edge. (This used to draw an even 3.5 in
+// pitch, a guess from a misread of the figure, which put the outer tags 1.25 in off.)
 /** px per tag CELL — the tag is drawn on integer cell boundaries so `NearestFilter` keeps the
- * bits square. 12 puts a 3.25-in tag at 120 px. */
-const TAG_CELL_PX = 12;
+ * bits square. 24 puts the 3.25-in black square at 192 px and the sticker's print at 10. */
+const TAG_CELL_PX = 24;
+/** the printed strip along the sticker's bottom edge, off the same art: its depth (in) and its inks */
+const TAG_STRIP_IN = 0.5;
+const TAG_STRIP_INK: Readonly<Record<Alliance, string>> = { red: '#bf1b2c', blue: '#3871c1' };
+/** the cell's name is printed between two of the tags, this far from the middle (in): left on ids 30 and 38, right on 34 and 42 */
+const TAG_NAME_AT_IN = 4.65;
 
-function tagClusterTexture(ids: readonly number[], label: string, plateW: number, plateH: number): THREE.CanvasTexture {
-  const pxPerIn = (TAG_CELL_PX * 10) / TAG_SIZE_IN;
+function tagClusterTexture(ids: readonly number[], alliance: Alliance, label: string, nameLeft: boolean, plateW: number, plateH: number): THREE.CanvasTexture {
+  const pxPerIn = TAG_CELL_PX / TAG_CELL_IN;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(plateW * pxPerIn);
   canvas.height = Math.round(plateH * pxPerIn);
@@ -2289,16 +2296,18 @@ function tagClusterTexture(ids: readonly number[], label: string, plateW: number
   if (!ctx) throw new Error('tagClusterTexture: no 2d context');
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  // ⚠️ THE ROW SITS LOW ON THE CANVAS, AND THAT IS THE ORIENTATION RULE, NOT A MARGIN CHOICE.
+  // ⚠️ THE CANVAS BOTTOM IS THE STICKER'S BOTTOM EDGE, AND THAT IS THE ORIENTATION RULE.
   // §9.9 p75: the cluster faces down "with its bottom edge oriented towards the center of the
   // FIELD". The quad this paints has its +y (canvas TOP, v = 1) pointing AWAY from the field
   // centre, so canvas-down IS field-centre-ward and an upright tag's bottom edge already points
-  // the right way. The label takes the wider margin that leaves.
+  // the right way. Fig 9-15: the Reference Holes on that edge, the tag row's centre 2.75 in above
+  // them, and the alliance's strip along it.
   const tagPx = TAG_CELL_PX * 10;
-  const top = Math.round(canvas.height - 0.4 * pxPerIn - tagPx);
+  const rowCentreIn = plateH - BB_TAG_ROW_ABOVE_HOLES_IN; // from the canvas top
+  const top = Math.round(rowCentreIn * pxPerIn - tagPx / 2);
   for (let k = 0; k < ids.length; k++) {
     const cells = apriltag36h11Cells(ids[k]);
-    const left = Math.round((plateW / 2 + (k - (ids.length - 1) / 2) * TAG_PITCH_IN) * pxPerIn - tagPx / 2);
+    const left = Math.round((plateW / 2 + BB_TAG_ACROSS_IN[k]) * pxPerIn - tagPx / 2);
     ctx.fillStyle = '#000000';
     for (let r = 0; r < 10; r++) {
       for (let c = 0; c < 10; c++) {
@@ -2306,21 +2315,20 @@ function tagClusterTexture(ids: readonly number[], label: string, plateW: number
       }
     }
   }
-  // THE LABEL IS WHAT FIG 9-16 PRINTS, AND NOTHING ELSE. `manual-distilled.md` §9.9: "The
-  // cluster sticker in Fig 9-16 is labelled per cell, e.g. 'RED AUDIENCE / Tag family: 36h11'."
-  // Two lines, the cell name over the family — this used to run them together with the four IDs
-  // appended (`RED AUDIENCE · 36h11 · 34 35 36 37`), which is a caption the real sticker does
-  // not carry. The IDs are on the tags.
+  // THE STRIP IS WHAT THE REAL STICKER PRINTS: each tag's ID under it, and once, between two of
+  // them, the cell's name over the tag family.
+  const strip = TAG_STRIP_IN * pxPerIn;
+  ctx.fillStyle = TAG_STRIP_INK[alliance];
+  ctx.fillRect(0, canvas.height - strip, canvas.width, strip);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const nameSize = Math.round(0.6 * pxPerIn);
-  const familySize = Math.round(0.4 * pxPerIn);
   ctx.fillStyle = '#1b1f24';
-  ctx.font = `700 ${nameSize}px system-ui, sans-serif`;
-  ctx.fillText(label, canvas.width / 2, top / 2 - familySize * 0.7);
-  ctx.fillStyle = '#3c4450';
-  ctx.font = `500 ${familySize}px system-ui, sans-serif`;
-  ctx.fillText(`Tag family: ${TAG_FAMILY}`, canvas.width / 2, top / 2 + nameSize * 0.7);
+  ctx.font = `700 ${Math.round(0.17 * pxPerIn)}px system-ui, sans-serif`;
+  const midY = canvas.height - strip / 2;
+  ids.forEach((id, k) => ctx.fillText(`ID: ${id}`, canvas.width / 2 + BB_TAG_ACROSS_IN[k] * pxPerIn, midY));
+  const nameX = canvas.width / 2 + (nameLeft ? -1 : 1) * TAG_NAME_AT_IN * pxPerIn;
+  ctx.fillText(label, nameX, midY - 0.1 * pxPerIn);
+  ctx.fillText(`Tag family: ${TAG_FAMILY}`, nameX, midY + 0.1 * pxPerIn);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.magFilter = THREE.NearestFilter;
@@ -2341,12 +2349,12 @@ function tagClusterTexture(ids: readonly number[], label: string, plateW: number
  * ⚠️ **IT MUST NOT BE DECODABLE FROM THE WRONG SIDE, AND THAT IS ENFORCED AT RASTER TIME, NOT BY
  * TURNING THE OPACITY DOWN.** A faint but crisp copy still carries all 36 bits: a detector
  * thresholds, it does not care how grey the ink is. So the bleed canvas is rasterized at
- * `TAG_BLEED_PX_PER_IN`, a pitch of 0.714 in against a tag CELL of 0.325 — **2.2 cells per
+ * `TAG_BLEED_PX_PER_IN`, a pitch of 0.909 in against a tag CELL of 0.406 — **2.2 cells per
  * pixel**. The bits are averaged away by the rasterizer before the texture exists; there is no
  * resolution at which they come back, and `LinearFilter` on the way up smears what is left.
  * The RENDER lane checks that ratio rather than the opacity, because the ratio is the guarantee.
  */
-const TAG_BLEED_PX_PER_IN = 1.4;
+const TAG_BLEED_PX_PER_IN = 1.1;
 /** how much of the bleed quad shows. Against the crisp sticker's opaque decal this is a whisper;
  *  it is the SECOND line of defence, and the raster pitch above is the first. */
 const TAG_BLEED_OPACITY = 0.3;
@@ -2369,13 +2377,13 @@ function tagBleedTexture(ids: readonly number[], plateW: number, plateH: number)
   // and the dark cells, laid down at the same sub-cell pitch the row is. Each `fillRect` here is
   // a fraction of a pixel wide, so the rasterizer's own coverage blending is what destroys the
   // code; nothing is drawn at bit resolution and then blurred.
-  const tagIn = TAG_SIZE_IN;
+  const tagIn = TAG_TOTAL_IN; // the 10-cell grid, quiet zone included, centred like the sticker's
   const cellIn = TAG_CELL_IN;
-  const topIn = plateH - 0.4 - tagIn;
+  const topIn = plateH - BB_TAG_ROW_ABOVE_HOLES_IN - tagIn / 2;
   ctx.fillStyle = TAG_BLEED_INK;
   for (let k = 0; k < ids.length; k++) {
     const cells = apriltag36h11Cells(ids[k]);
-    const leftIn = plateW / 2 + (k - (ids.length - 1) / 2) * TAG_PITCH_IN - tagIn / 2;
+    const leftIn = plateW / 2 + BB_TAG_ACROSS_IN[k] - tagIn / 2;
     for (let r = 0; r < 10; r++) {
       for (let c = 0; c < 10; c++) {
         if (cells[r * 10 + c] !== 0) continue;
@@ -2652,7 +2660,7 @@ function buildFieldMarkings(
         const ids = TAG_IDS[alliance][side];
         const quad = new THREE.Mesh(
           new THREE.PlaneGeometry(frame.width, frame.height),
-          decalMaterial(tagClusterTexture(ids, TAG_LABEL[alliance][side], frame.width, frame.height)),
+          decalMaterial(tagClusterTexture(ids, alliance, TAG_LABEL[alliance][side], (alliance === 'red') === (side === 'north'), frame.width, frame.height)),
         );
         quad.name = `bb-apriltags:${alliance}:${side}`;
         quad.position.copy(frame.centre).addScaledVector(DOWN, MARKING_LIFT_IN);

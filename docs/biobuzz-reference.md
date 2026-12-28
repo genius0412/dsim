@@ -161,8 +161,9 @@ point; pivot axes **43.95 in** above the tiles (§9.6.1). A BIOBUZZ logo panel o
 - **AprilTag cluster** (4 tags, 36h11, 3.25 in) on the bottom face of every CELL, bottom edge
   toward field centre (§9.9, Figs 9-15…9-17, pp74–77). IDs: red CELL rear (opposite audience)
   **30 31 32 33**, red CELL audience side **34 35 36 37**, blue audience **38 39 40 41**, blue
-  rear **42 43 44 45**. Cluster centreline 9.938 in from the cell front; tags on 2.75-in
-  centres in two pairs 7.0 in apart (Fig 9-15).
+  rear **42 43 44 45**. Cluster centreline 9.938 in from the cell front; tag centres
+  2.75 and 6.5 in either side of it, the row 2.75 in above the Reference Holes, which are 7.0 in either side of it
+  (Fig 9-15). 3.25 in is the BLACK square, 8 of a tag's 10 cells. FIRST's printable art and the FTC SDK agree.
 - **Staged pose** (§10.3.1, Fig 10-2 p83): each HIVE tilted so the CELL that "points at a
   FLOWER" is DOWN. Red: **up-CELL = south (y < 0)**, blue: **up-CELL = north (y > 0)**.
 

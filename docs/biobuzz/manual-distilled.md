@@ -1017,6 +1017,7 @@ manual, and a reader who goes to the cited page will not find them.
    in two pairs 7.0 in apart (Fig 9-15)."** Fig 9-15 is a dimension drawing on p75 and the manual
    prints no such figures in text; these are measurements off the drawing and are not marked
    `APPROX`.
+   Settled 2026-12-28 (PR 132): the tag centres are 2.75 and 6.5 in either side, printed on the drawing itself.
 
 8. **`reference.md` §2.2 — "the HIVE axis … runs along **y**" and "red pivot x = −12.75, blue pivot
    x = +12.75".** The manual gives 25.5 in centre to centre (Fig 9-10) and says the structure is in
