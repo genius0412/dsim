@@ -57,7 +57,7 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // gate. With the intakes held down the scene lands on the row it had, '@ intake down', and so does every stamped row.
     // `SIM_PATCH` 25 (2026-12-28): a brief push of an opponent's NECTAR is bulldozing (G408). Only penalty state moves;
     // `fixed.ts` pins the physics apart from it. Stamped 24, the scene still lands on the row it had.
-    'biobuzz 2v2 (2d)': ['ad551ca3662a7248', 'b16e395305297166', '4230d5016ff62288', '0ce7158bcb2ee295', '9642e7f455d6e883', '2a2967c8b44607e4'],
+    'biobuzz 2v2 (2d)': ['ad551ca3662a7248', '4616432e5f200675', '5b5b2ca342dcf182', '92c567f4521b7407', '9642e7f455d6e883', '2a2967c8b44607e4'],
     'biobuzz 2v2 (2d) @ patch 24': ['ad551ca3662a7248', 'b16e395305297166', '4230d5016ff62288', '0ce7158bcb2ee295', '9642e7f455d6e883', '2a2967c8b44607e4'],
     'biobuzz 2v2 (2d) @ intake down': ['ebaba70c07eb22ec', '7da7995aa460c7d9', 'e118ad5585c40051', 'f8e1ecf39d9702a6', '23d1e3a42588f044', 'd7b480b14ef5d8ba'],
     'biobuzz 2v2 (2d) @ patch 17': ['ebaba70c07eb22ec', '4c8da66903e56fbd', '7e9b56cf44515bee', '8c88d39a64e5a7ec', 'b9e5ba5eb6e56f32', '48a05a896bb5f333'],

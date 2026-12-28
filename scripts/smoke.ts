@@ -38378,10 +38378,10 @@ const L2_MECH_PINS: Record<string, string> = {
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
-  biobuzz: 'held=2169 656641020:3669384901 1214768170:3902662839 1799993521:1336478691',
+  biobuzz: 'held=2169 656641020:3282683824 1214768170:3549377627 1799993521:785653025',
   // re-recorded again for `SIM_PATCH` 24, no gate: the intakes that fit 18 in are bolted on. With every intake folding
   // again it is the pin it had, held=706 3769757327:3120077562 997766378:923694026. The 2D one did not move
-  bb3d: 'held=721 41970432:749482621 145403336:2612450913',
+  bb3d: 'held=721 41970432:749482621 145403336:3017013017',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-28 for `SIM_PATCH` 25 (a brief push of an opponent's NECTAR is bulldozing):
 // the worldHash halves, the physics, are unchanged. The patch-24 runs must still be the old pins.

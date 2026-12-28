@@ -293,11 +293,10 @@ export interface BiobuzzState {
    * PUSHES OF A LOOSE OPPONENT NECTAR, keyed `<robot id>:<element id>` (`bbPlow`, `penalties.ts`,
    * `SIM_PATCH` 25): when the herd test called this push (`at`), its last tick (`last`), the last tick the two
    * touched (`touch`), the drained sum of seconds pushed (`t`), whether the NECTAR already scored for
-   * the pusher when touched (`scored`), and whether an opponent shoved the robot into it as the
-   * push began (`forced`, G204) or part way through, until the robot drives at it again (`rammed`).
-   * ABSENT until a robot touches one.
+   * the pusher when touched (`scored`), and whether an opponent is shoving the robot into it, until the
+   * robot drives at it itself (`rammed`, G204). ABSENT until a robot touches one.
    */
-  g408p?: Record<string, { at: number; last: number; touch: number; t: number; scored?: true; forced?: true; rammed?: true }>;
+  g408p?: Record<string, { at: number; last: number; touch: number; t: number; scored?: true; rammed?: true }>;
   /**
    * SECONDS an element has ridden ON or UNDER a robot's frame, keyed `<robot id>:<element id>`
    * (`bbAboard`, 3D only, `SIM_PATCH` 13). Absent until one does.

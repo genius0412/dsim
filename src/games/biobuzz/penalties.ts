@@ -1,7 +1,7 @@
 import type { Alliance, Artifact, RobotCommand, RobotState, Vec2, World } from '../../types';
 import { dcos, dsin, hyp } from '../../math';
 import { PIN_END_S, PIN_ESCAPE_DIST, PIN_SECONDS, PIN_STUCK_SPEED, POSSESSION_CONFIRM, POSSESSION_CONTROL_MARGIN, POSSESSION_LEAK, POSSESSION_MOVE_MIN, simPatchAtLeast } from '../../config';
-import { closestPointOnRobot, driveIntent, robotCorners, robotHullWorld, robotPointVelocity } from '../../sim/physics';
+import { closestPointOnRobot, driveIntent, robotCorners, robotExtents, robotHullWorld, robotPointVelocity } from '../../sim/physics';
 import { polyFeature, polyGap, polySatGap } from '../../sim/imported';
 import { foulEventText, warningEventText } from '../../sim/penaltyLog';
 import { awardCard } from '../../sim/scoring';
@@ -503,8 +503,11 @@ function bbForcedInto(world: World, r: RobotState, b: Artifact, commands: Map<nu
  * (inadvertent contact with a SCORING ELEMENT while in the path of the ROBOT moving about the
  * FIELD)", and its glossary counts a push only when it is intentional, to a desired location or in a
  * preferred direction. These are the two numbers that ruling needs.
+ *
+ * ⚠️ NEITHER IS IN THE MANUAL. QA4: "There is no MOMENTARY exception for G408", and QA49: herding "is
+ * considered CONTROL", with no length given. The sim cannot see intent, so it reads it off the length.
  */
-/** BRIEFLY: a push of one NECTAR shorter than this is bulldozing (s). The manual's MOMENTARY. */
+/** BRIEFLY: a push of one NECTAR shorter than this is bulldozing (s). MOMENTARY's number, borrowed. */
 export const BB_PLOW_S = BB_MOMENTARY_S;
 /**
  * WITHOUT EXCESSIVE VELOCITY: the robot is shoving it no faster than this, at the point of contact (in/s).
@@ -539,6 +542,9 @@ export const BB_PLOW_SPEED = 140; // in/s
  * from, it drew the WARNING and then, 3 s after the start, the past-MOMENTARY YELLOW CARD with
  * nothing touching it.
  *
+ * SHOVED INTO IT (G204, `bbForcedInto`): those ticks are the shover's push, not this robot's. They add
+ * nothing and bill nothing, however long they last, until this robot drives at the NECTAR itself.
+ *
  * The clocks ride `bb.g408p`, absent until a robot touches an opponent's NECTAR.
  */
 function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r: RobotState, ids: Set<number>): number[] {
@@ -547,12 +553,15 @@ function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r
   const opp: Alliance = r.alliance === 'red' ? 'blue' : 'red';
   const isLoose = bbLooseElement(world);
   const rad = (b: Artifact): number => b.r ?? BB_POLLEN_R;
+  const ext = robotExtents(r);
+  const far = hyp(Math.max(ext.front, ext.rear), ext.half) + POSSESSION_CONTROL_MARGIN + 1e-6;
   const against = (b: Artifact): boolean => {
+    if (hyp(b.pos.x - r.pos.x, b.pos.y - r.pos.y) > far + rad(b)) return false; // (the common case, and cheap)
     const cp = closestPointOnRobot(r, b.pos);
     return hyp(b.pos.x - cp.x, b.pos.y - cp.y) <= rad(b) + POSSESSION_CONTROL_MARGIN;
   };
-  const stick = driveIntent(r, commands.get(r.id));
   const driving = (b: Artifact): boolean => {
+    const stick = driveIntent(r, commands.get(r.id));
     const dx = b.pos.x - r.pos.x;
     const dy = b.pos.y - r.pos.y;
     return stick.x * dx + stick.y * dy > BB_G204_OWN_STICK * hyp(dx, dy);
@@ -574,10 +583,12 @@ function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r
   const out: number[] = [];
   for (const b of world.balls) {
     if (b.color !== opp) continue;
+    const herded = ids.has(b.id);
+    const touching = isLoose(b) && (against(b) || (herded && chained(b)));
+    if (!touching && !bb.g408p) continue;
     const key = `${r.id}:${b.id}`;
     let p = bb.g408p?.[key];
-    const herded = ids.has(b.id);
-    if (isLoose(b) && (against(b) || (herded && chained(b)))) {
+    if (touching) {
       if (!p) p = (bb.g408p ??= {})[key] = { at: now, last: now, touch: now, t: 0 };
       if (p.touch === now || now - p.touch > BB_CONTROL_REARM_S) {
         if (bbScoresFor(b, r.alliance)) p.scored = true;
@@ -587,19 +598,18 @@ function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r
       // moving, or pinned (on a wall, say) by a robot still driving at it
       if (herded && (hyp(b.vel.x, b.vel.y) >= POSSESSION_MOVE_MIN || driving(b))) {
         const gap = now - p.last;
-        if (p.t === 0 || gap > BB_CONTROL_REARM_S) {
-          // a new push. If the herd test has only just called it, the time it took to was pushing too
-          if ((world.penalties.ballHold[key] ?? 0) < POSSESSION_CONFIRM + 2 * dt) p.t += POSSESSION_CONFIRM;
-          p.at = now;
-          if (bbForcedInto(world, r, b, commands)) p.forced = true;
-          else delete p.forced;
-          delete p.rammed;
-        }
-        // rammed along in the middle of a push it began itself (G204), until it drives at the NECTAR again
+        p.last = now;
+        if (gap > BB_CONTROL_REARM_S) delete p.rammed;
         if (bbForcedInto(world, r, b, commands)) p.rammed = true;
         else if (driving(b)) delete p.rammed;
-        p.t = Math.max(0, p.t - gap * POSSESSION_LEAK) + dt;
-        p.last = now;
+        if (p.t === 0 || gap > BB_CONTROL_REARM_S || p.rammed) {
+          // a push starts here (a shoved robot's has not). The time the herd test took to call it was pushing too
+          const lead = !p.rammed && (world.penalties.ballHold[key] ?? 0) < POSSESSION_CONFIRM + 2 * dt ? POSSESSION_CONFIRM : 0;
+          p.t += lead;
+          p.at = now - lead;
+        }
+        p.t = Math.max(0, p.t - gap * POSSESSION_LEAK) + (p.rammed ? 0 : dt);
+        if (p.rammed) continue;
         const pv = robotPointVelocity(r, closestPointOnRobot(r, b.pos));
         const inst = bb.g408i?.[key];
         if (
@@ -608,13 +618,14 @@ function bbPlow(world: World, dt: number, commands: Map<number, RobotCommand>, r
           hyp(pv.x, pv.y) > BB_PLOW_SPEED ||
           (inst && now - inst.last <= BB_CONTROL_REARM_S)
         ) {
+          p.t = dt; // spent: it takes another `BB_PLOW_S` to be the next instance
           out.push(b.id);
           continue;
         }
       }
     }
-    if (!p) continue;
-    if (p.t > 0 && !p.scored && now - p.last <= BB_MOMENTARY_S && !bb.g408i?.[key] && bbScoresFor(b, r.alliance)) out.push(b.id);
+    if (!p || p.rammed || p.scored || p.t <= 0 || now - p.last > BB_MOMENTARY_S) continue;
+    if (!bb.g408i?.[key] && bbScoresFor(b, r.alliance)) out.push(b.id);
   }
   return out;
 }
@@ -677,7 +688,8 @@ function bbG408Card(world: World, r: RobotState, rule: string): void {
  * An instance that OPENS because an opponent shoved the NECTAR into this robot (`bbForcedInto`)
  * draws nothing. It stays excused while it is MOMENTARY; a robot that keeps it longer has made it
  * its own ("Accidental situations that are then deliberately used to a team's advantage will be
- * viewed as STRATEGIC", §10.6), and it bills there as an instance past MOMENTARY.
+ * viewed as STRATEGIC", §10.6), and it bills there as an instance past MOMENTARY. From `SIM_PATCH` 25
+ * that is one HELD or aboard: a loose one is not a push at all while the shove goes on (`bbPlow`).
  */
 function bbG408(
   world: World,
@@ -716,12 +728,11 @@ function bbG408(
       if (!inst || now - inst.last > BB_CONTROL_REARM_S) {
         // a push still going is as old as the push; one that has ended and rolled in to score opens now
         const push = pushed.includes(id) ? bb.g408p?.[key] : undefined;
-        if (push) push.t = dt; // spent: it takes another `BB_PLOW_S` to be the next instance
         inst = map[key] = { at: push && push.last === now ? push.at : now, last: now };
         const b = world.balls.find((x) => x.id === id);
         // ...and one that scored here before it was touched has not been pushed anywhere to score
         if (push?.scored) inst.scored = true;
-        if (push ? push.forced || push.rammed : b && bbForcedInto(world, r, b, commands)) inst.forced = true;
+        if (!push && b && bbForcedInto(world, r, b, commands)) inst.forced = true;
         else bbG408Open(world, r);
       }
       inst.last = now;
