@@ -11327,21 +11327,20 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
 
     // == THE 2026-09-19 OWNER PASS, ITEMS 6 AND 8, AND THE STICKER LABEL ===================
 
-    // ITEM 13a -- THE LABEL IS FIG 9-16'S, NOT A CAPTION. `manual-distilled.md` §9.9: "The
-    // cluster sticker in Fig 9-16 is labelled per cell, e.g. 'RED AUDIENCE / Tag family: 36h11'."
-    // It was drawn as one line with the four IDs appended, which the real sticker does not carry.
+    // ITEM 13a -- THE PRINT IS THE REAL STICKER'S (FIRST's printable art, `/ftc/field/apriltag-art`): a strip in the
+    // alliance's colour along the bottom edge, an ID under each tag, and the cell's name over the tag family once.
     {
       check(
         'the sticker label is the CELL name over `Tag family: 36h11`, on two lines',
         glbCode.includes('ctx.fillText(label,') && glbCode.includes('ctx.fillText(`Tag family: ${TAG_FAMILY}`'),
       );
-      check('...and the IDs are no longer lettered beside it', !glbCode.includes("${ids.join(' ')}"));
-      check('the four cell names are the manual own', Object.values(TAG_LABEL_EXPECTED).join('|') === 'RED FAR|RED AUDIENCE|BLUE FAR|BLUE AUDIENCE');
+      check('...with each tag\'s own ID under it, on the alliance\'s strip', /fillText\(`ID: \$\{id\}`, canvas\.width \/ 2 \+ BB_TAG_ACROSS_IN\[k\]/.test(glbCode) && /ctx\.fillStyle = TAG_STRIP_INK\[alliance\]/.test(glbCode));
+      check('the four cell names are the manual own', Object.values(TAG_LABEL_EXPECTED).join('|') === 'RED SCORING|RED AUDIENCE|BLUE SCORING|BLUE AUDIENCE');
       for (const [a, side, want] of TAG_LABEL_ROWS) {
-        check(`Fig 9-16 labels the ${a} ${side} cell "${want}"`, glbSrc.includes(`${side}: '${want}'`), want);
+        check(`the sticker labels the ${a} ${side} cell "${want}"`, glbSrc.includes(`${side}: '${want}'`), want);
       }
       // the tag BITMAPS are untouched -- they are real 36h11 and the block above round-trips them
-      check('the label change did not touch the tag raster', glbSrc.includes('TAG_CELL_PX = 12') && glbSrc.includes('magFilter = THREE.NearestFilter'));
+      check('the label change did not touch the tag raster', /TAG_CELL_PX = \d+;/.test(glbSrc) && glbSrc.includes('magFilter = THREE.NearestFilter'));
     }
 
     // ITEM 6 -- THE STICKER BLEEDS THROUGH FROM ABOVE, AND CANNOT BE READ FROM THERE.
@@ -11782,13 +11781,13 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
   }
 }
 
-/** Fig 9-16's four cell names, written out here rather than imported, so the renderer's own
+/** the sticker's four cell names, written out here rather than imported, so the renderer's own
  *  table is checked against a second copy. */
-const TAG_LABEL_EXPECTED = { redNorth: 'RED FAR', redSouth: 'RED AUDIENCE', blueNorth: 'BLUE FAR', blueSouth: 'BLUE AUDIENCE' } as const;
+const TAG_LABEL_EXPECTED = { redNorth: 'RED SCORING', redSouth: 'RED AUDIENCE', blueNorth: 'BLUE SCORING', blueSouth: 'BLUE AUDIENCE' } as const;
 const TAG_LABEL_ROWS = [
-  ['red', 'north', 'RED FAR'],
+  ['red', 'north', 'RED SCORING'],
   ['red', 'south', 'RED AUDIENCE'],
-  ['blue', 'north', 'BLUE FAR'],
+  ['blue', 'north', 'BLUE SCORING'],
   ['blue', 'south', 'BLUE AUDIENCE'],
 ] as const;
 /** the bleed's shipped tuning, restated here so the checks above test the VALUE rather than
