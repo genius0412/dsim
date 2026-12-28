@@ -1000,13 +1000,19 @@ played for 47 days and a #4 gone for 80. The board now shows `skill rating − d
   the recalculation still reproduces every match. **Anything that RANKS players or prints a board
   rating must subtract decay**: go through `eloLeaderboard` / `eloUserStanding` / `getUserStats`,
   or use `decaySql`. A query that sorts by `rating` by itself disagrees with the board.
-- **What counts.** An open-queue match, once per opponent every 14 days. A PRIVATE ranked 1v1 (a
-  closed party, `isClosedParty`) rates as before but neither protects nor wins back (owner,
-  2026-12-26). `matches.decay_counts` stores the answer: one per match, since both sides of a 1v1
-  met the same opponent.
+- **Which is which.** BOARD rating: the leaderboard, your place on it, career and profile, My records,
+  the friend cards, the ranked screen, the podium awards (`runRewardJob`), the new-No.1 toast
+  (`announceRankedTop`, whose "before" map is board ratings too). SKILL rating: the intro card, the
+  results screen and its toast, match history, wrapped, notices, the admin rating histogram.
+- **What counts.** A ranked match, once per opponent every 14 days OF THE SAME ACT (`lastDecayMatch`):
+  the bank is per act, so a new act's first match always counts, whoever it is against. A closed party
+  (`isClosedParty`) never counts; that is a retired format (`rated1v1`), so no screen mentions it. A
+  match lost by leaving counts like any loss: it costs rating and standing already.
+  `matches.decay_counts` stores the answer: one per match, since both sides of a 1v1 met the same opponent.
 - **Lazy, no job.** `decay_points`, `protected_until` and `decay_at` on the row are brought up to
   date when it is read. The sum exists twice, `decayTo` in TypeScript and `decaySql` in repo.ts,
-  because the board sorts in the database; `npm run dbtest` holds them together.
+  because the board sorts in the database; `npm run dbtest` holds them together, halves included
+  (`floor(x + 0.5)`: SQL `round` takes a half to the even number, `Math.round` takes it up).
 - **It stops when the board does.** `boardEnd` evaluates a closed act or archived season as of the
   day it ended, so a podium cannot change afterwards. A NULL `decay_at` never decays: every act
   closed before 0066, and every board not in `DECAY_BOARDS`.
@@ -1015,8 +1021,7 @@ played for 47 days and a #4 gone for 80. The board now shows `skill rating − d
 - **The numbers** were chosen on Act 2's 2,336 public 1v1 matches with `scripts/decay-preview.ts`
   (reads the public endpoints; `--history` replays the board day by day). Of the player-days with 4+
   matches in the last 30 and a rating over 1200, these numbers took 10 or more points on 4.7%.
-  A 14-day bank did on 11.0%, 2% a day on 8.9%, and both together on 18.4%. Replaying the act's
-  rating changes found no private 1v1 among the 1,709 matches where one would show.
+  A 14-day bank did on 11.0%, 2% a day on 8.9%, and both together on 18.4%.
 Tests: `npm test` ("decay:") and `npm run dbtest` ("decay:", through the real write and boards).
 
 

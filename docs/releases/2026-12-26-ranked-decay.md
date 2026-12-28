@@ -26,8 +26,7 @@ live for every client the moment it is posted.
 
 ## What counts
 
-- **Matches from the ranked queue count.** Private matches against a friend still move your rating, but they do not stop decay or win it back.
-- **The same opponent counts once every 14 days.**
+- **Every ranked 1v1 counts, once per opponent every 14 days.** A second match against the same player in that time still moves your rating, but it does not stop decay or win it back.
 
 ## Your rating
 

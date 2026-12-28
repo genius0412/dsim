@@ -4419,19 +4419,22 @@ const DECAY_KEEP = (table: 'elo_ratings' | 'elo_history'): string =>
 const decaySql = (t: string, until: string): string => {
   const above = `greatest(0, ${t}.rating - ${DECAY_FLOOR})::float8`;
   const days = `greatest(0, extract(epoch from (${until} - greatest(${t}.decay_at, ${t}.protected_until))) / 86400)::float8`;
-  return `(case when ${t}.decay_at is null then 0 else round(least(${DECAY_MAX}::float8, ${above} -
+  // `floor(x + 0.5)`, not `round`, which takes a half to the even number and `Math.round` takes up
+  return `(case when ${t}.decay_at is null then 0 else floor(0.5 + least(${DECAY_MAX}::float8, ${above} -
     (${above} - least(${t}.decay_points, ${above})) * power(${1 - DECAY_PER_DAY}::float8, ${days})))::int end)`;
 };
 /** when a board closed, or now while it is live: the start of the first season after it */
 const boardEnd = (col: 'act' | 'balance_version', key: string, game: string): string =>
   `(select least(now(), min(started_at)) from seasons where game = ${game} and ${col} > ${key})`;
 
-/** When these two last played a ranked match that counted for decay, or null. Asked once per
- *  match on a board that decays, inside its transaction. */
+/** When these two last played a ranked match that counted for decay IN THIS ACT, or null. Asked once
+ *  per match on a board that decays, inside its transaction. The act, because the bank is per act:
+ *  without it a new act's first matches against last week's opponents would protect nobody. */
 export async function lastDecayMatch(
   a: string,
   b: string,
   mode: '1v1' | '2v2',
+  act: number,
   game: Game | undefined,
   query: Tx = q,
 ): Promise<number | null> {
@@ -4441,8 +4444,9 @@ export async function lastDecayMatch(
        join match_participants y on y.match_id = x.match_id and y.user_id = $2
        join matches m on m.id = x.match_id
       where x.user_id = $1 and m.game = $3 and m.mode = $4 and m.decay_counts
-        and m.created_at > now() - make_interval(days => $5)`,
-    [a, b, g(game), mode, SAME_OPPONENT_DAYS],
+        and m.created_at > now() - make_interval(days => $5)
+        and coalesce((select s.act from seasons s where s.game = m.game and s.balance_version = m.balance_version), 0) = $6`,
+    [a, b, g(game), mode, SAME_OPPONENT_DAYS, act],
   );
   return rows[0]?.at ? new Date(rows[0].at).getTime() : null;
 }

@@ -16,10 +16,11 @@
  *  3. WINNING IT BACK. A counting match clears WIN_BACK_PER_MATCH of it, win or lose. It never
  *     passes DECAY_MAX, so nobody is ever more than DECAY_MAX / WIN_BACK_PER_MATCH = 5 matches
  *     from having all of it back.
- *  4. WHAT COUNTS. A ranked match from the open queue, once per opponent every
- *     SAME_OPPONENT_DAYS. A PRIVATE ranked 1v1 (a challenge sent to a friend) still rates as it
- *     always did, but neither protects nor wins back: two friends must not be able to hold each
- *     other's places.
+ *  4. WHAT COUNTS. A ranked match, once per opponent every SAME_OPPONENT_DAYS of the same act (a
+ *     new act is a new board with nothing banked, so its first match always counts). A PRIVATE
+ *     ranked 1v1 (one party token on both sides) never counts: two friends must not be able to
+ *     hold each other's places. Nobody can start one now (`RETIRED_FORMATS`, `src/net/protocol.ts`),
+ *     so no screen mentions it; the rule stays for a queue that ever brings them back.
  *
  * LAZY, like the idle RD growth: a state is brought up to date when it is read or a match is
  * written. There is no nightly job, which would wake the database for nothing. The leaderboard
@@ -110,7 +111,7 @@ export function decayAfterMatch(
   };
 }
 
-/** what the leaderboard shows and sorts by. Pure. */
+/** what the leaderboard shows and sorts by: whole points off, half rounding up, as `decaySql`. Pure. */
 export function boardRating(s: DecayState, rating: number, now: number): number {
-  return Math.round(rating - decayTo(s, rating, now).points);
+  return rating - Math.round(decayTo(s, rating, now).points);
 }

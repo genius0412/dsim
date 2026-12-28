@@ -16,7 +16,7 @@ import {
 import { tx } from './db/pool';
 import { announce, newRankedTop } from './communityEvents';
 import {
-  decayAfterMatch, decays, decaySkip, decayTo, freshDecay, type DecaySkip, type DecayState,
+  boardRating, decayAfterMatch, decays, decaySkip, decayTo, freshDecay, type DecaySkip, type DecayState,
 } from '../src/rankedDecay';
 
 /**
@@ -485,7 +485,7 @@ export async function persistVersusMatch(
 
   let updates: EloBoardUpdate[] = [];
   const gamesAfter = new Map<string, number>(); // userId -> board games after this match
-  /** each player's board row BEFORE this match, for the new-No.1 check after it */
+  /** each player's board row BEFORE this match (the BOARD rating, decay off), for the new-No.1 check */
   const ladderBefore = new Map<string, { rating: number; games: number } | null>();
   const decayed = new Map<string, NonNullable<EloOutcome['decay']>>(); // userId -> what the match did
   // ELO is keyed by ACT (persists across seasons); resolve this season's act once, OUTSIDE the
@@ -516,9 +516,10 @@ export async function persistVersusMatch(
       // ONE query for every player's rating, not one per player. Glicko-2's sequencing lives
       // in `computeGlicko`, which takes the whole set at once.
       const ratingsBefore = await getRatingsFull(authed.map((p) => p.userId!), mode, act, game, query, true);
+      const now = Date.now();
       for (const p of authed) {
         const r = ratingsBefore.get(p.userId!);
-        ladderBefore.set(p.userId!, r ? { rating: r.rating, games: r.games } : null);
+        ladderBefore.set(p.userId!, r ? { rating: r.decay ? boardRating(r.decay, r.rating, now) : r.rating, games: r.games } : null);
       }
       const parts: EloParticipant[] = authed.map((p) => {
         const r = ratingsBefore.get(p.userId!)!;
@@ -539,10 +540,9 @@ export async function persistVersusMatch(
       await dropUntouchedRatings(voided, mode, act, game, query);
       /* DECAY (`src/rankedDecay.ts`) reads the SKILL ratings and never moves them. One answer for
          the match, not one per player: both sides of a 1v1 met the same opponent. */
-      const now = Date.now();
       let skip: DecaySkip | null = null;
       if (decays(game, mode)) {
-        const last = await lastDecayMatch(reds[0].userId!, blues[0].userId!, mode, game, query);
+        const last = await lastDecayMatch(reds[0].userId!, blues[0].userId!, mode, act, game, query);
         skip = decaySkip(isClosedParty(authed), last, now);
         decayCounts = skip === null;
       }
@@ -623,7 +623,8 @@ export async function persistVersusMatch(
  *
  * ONE read: the top `players + 1` placed rows after the match. `newRankedTop` reconstructs the
  * No.1 before the match from those rows and the players' own rows from before it (the only rows
- * the match moved). Named by @username, else display name. Never throws.
+ * the match moved). Both are BOARD ratings, so a No.1 who only decayed past somebody is nobody's news
+ * and a returning player is not taken for the old No.1. Named by @username, else display name. Never throws.
  */
 export async function announceRankedTop(
   mode: '1v1' | '2v2',

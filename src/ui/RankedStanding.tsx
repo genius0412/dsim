@@ -61,6 +61,7 @@ export function RankedStanding({
       <div className="rs-main">
         <span className="rs-num">{elo ? elo.rating : '—'}</span>
         <span className="rs-cap">{mode} rating</span>
+        {!!elo?.decay && <span className="rs-cap">{elo.decay} lost to decay</span>}
       </div>
       <div className="rs-side">
         <span>{elo ? (elo.rank ? `Rank #${elo.rank}` : 'Unranked') : 'Unplaced'}</span>
