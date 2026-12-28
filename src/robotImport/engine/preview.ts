@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { ImportedMech, Vec2 } from '../../types';
+import { bodiesInBox, boxOf } from '../boxPick';
 import { bbox, triangleBody, type MeshPart } from '../geometry';
 import type { MotionPart } from '../types';
 import { splitMoving } from './bakeScene';
@@ -65,6 +66,11 @@ export interface PreviewState {
   highlight: { active: number[]; others: number[]; focus?: number[] } | null;
   /** clicking a part reports its body (`onPickBody`); hovering tints it */
   picking: boolean;
+  /**
+   * BOX SELECT, while picking: a left drag (or one finger) draws a box and reports what it takes (`onPickBox`). The
+   * right button turns the view, the middle one pans, two fingers turn and zoom. Off: the drag turns the view
+   */
+  boxing?: boolean;
   /** not picking, a click on a part, or on a shot's arrow, still reports it (the Moving parts step opens its row) */
   selectable?: boolean;
   /** bodies left out of the picture and of what a click can hit, so a part behind them can be clicked; compared by value */
@@ -98,6 +104,9 @@ export interface PreviewController {
   /** called with the body under a click while `picking` or `selectable` (`shift`: the one body, not its axle;
    *  `alt`: hide it). A click on a shot's arrow, while `selectable` and not picking: body −1, `shot` its index */
   onPickBody(cb: ((body: number, shift: boolean, alt: boolean, shot?: number) => void) | null): void;
+  /** called with the bodies a box took while `boxing` (`bodiesInBox`; none is not reported). `leaving`: Ctrl or
+   *  Command held at the end, take them out; `alt`: hide them */
+  onPickBox(cb: ((bodies: number[], leaving: boolean, alt: boolean) => void) | null): void;
   /** called when a placement handle is picked or dragged while `gizmo` is set */
   onGizmo(cb: GizmoCallbacks | null): void;
   dispose(): void;
@@ -184,6 +193,19 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
   controls.maxPolarAngle = Math.PI * 0.495;
   controls.minDistance = 10;
   controls.maxDistance = 250;
+  // box select needs the left drag and one finger; what they did goes to the right button and two fingers
+  const turnMouse = { ...controls.mouseButtons };
+  const turnTouch = { ...controls.touches };
+  let boxOn = false;
+  const syncButtons = (): void => {
+    const on = !!state.boxing && state.picking;
+    if (on === boxOn) return;
+    boxOn = on;
+    controls.mouseButtons = on ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE } : { ...turnMouse };
+    controls.touches = on ? { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE } : { ...turnTouch };
+    dropDrag();
+    if (hover < 0) canvas.style.cursor = on ? 'crosshair' : '';
+  };
 
   const state: PreviewState = {
     parts: null,
@@ -208,6 +230,13 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
   scene.add(tints);
   let hover = -1;
   let pickCb: ((body: number, shift: boolean, alt: boolean, shot?: number) => void) | null = null;
+  let boxCb: ((bodies: number[], leaving: boolean, alt: boolean) => void) | null = null;
+  /** the box being drawn, over the canvas */
+  let boxEl: HTMLDivElement | null = null;
+  const endBox = (): void => {
+    boxEl?.remove();
+    boxEl = null;
+  };
 
   let frame = 0;
   const render = (): void => {
@@ -502,17 +531,67 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
     });
     return best;
   };
-  let down: { x: number; y: number; t: number } | null = null;
+  let down: { x: number; y: number; t: number; box: boolean } | null = null;
   let hoverAt = 0;
+  /** the fingers and buttons down: a second one is a turn or a zoom, never a click or a box */
+  const pointers = new Set<number>();
+  const drawBox = (x: number, y: number): void => {
+    const d = down;
+    if (!d) return;
+    if (!boxEl) {
+      boxEl = document.createElement('div');
+      boxEl.className = 'ds-import-box';
+      canvas.parentElement?.appendChild(boxEl);
+    }
+    const r = canvas.getBoundingClientRect();
+    const [x0, x1] = [Math.max(r.left, Math.min(d.x, x)), Math.min(r.right, Math.max(d.x, x))];
+    const [y0, y1] = [Math.max(r.top, Math.min(d.y, y)), Math.min(r.bottom, Math.max(d.y, y))];
+    boxEl.classList.toggle('cross', x < d.x);
+    boxEl.style.left = `${x0 - r.left}px`;
+    boxEl.style.top = `${y0 - r.top}px`;
+    boxEl.style.width = `${Math.max(0, x1 - x0)}px`;
+    boxEl.style.height = `${Math.max(0, y1 - y0)}px`;
+  };
+  const takeBox = (from: { x: number; y: number }, e: PointerEvent): void => {
+    const r = canvas.getBoundingClientRect();
+    if (!state.parts || !boxCb || !r.width || !r.height) return;
+    const at = (x: number, y: number) => ({ x: ((x - r.left) / r.width) * 2 - 1, y: -((y - r.top) / r.height) * 2 + 1 });
+    const { rect, mode } = boxOf(at(from.x, from.y), at(e.clientX, e.clientY));
+    camera.updateMatrixWorld();
+    const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const got = bodiesInBox(state.parts, m.elements, rect, mode, { hidden: state.hidden, peers: state.peers });
+    if (got.length) boxCb(got, e.ctrlKey || e.metaKey, e.altKey);
+  };
+  const dropDrag = (): void => {
+    down = null;
+    endBox();
+  };
+  const onCancel = (e: PointerEvent): void => {
+    pointers.delete(e.pointerId);
+    dropDrag();
+  };
+  /** Escape lets go of the box being drawn, and is spent on it */
+  const onBoxKey = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || !boxEl) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dropDrag();
+  };
   const onDown = (e: PointerEvent): void => {
+    if (e.isPrimary) pointers.clear();
+    pointers.add(e.pointerId);
+    if (pointers.size > 1) return dropDrag();
     // a click that confirms a G-grab is the grab's alone
     if (layer?.down(e.clientX, e.clientY)) return;
-    down = { x: e.clientX, y: e.clientY, t: performance.now() };
+    down = { x: e.clientX, y: e.clientY, t: performance.now(), box: boxOn && e.button === 0 };
   };
   const onUp = (e: PointerEvent): void => {
     const d = down;
-    down = null;
+    const boxed = boxEl !== null;
+    pointers.delete(e.pointerId);
+    dropDrag();
     if (!d || e.button !== 0) return;
+    if (boxed) return takeBox(d, e);
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5 || performance.now() - d.t > 600) return;
     if (state.gizmo) {
       layer?.click(e.clientX, e.clientY);
@@ -528,6 +607,7 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
   };
   const onMove = (e: PointerEvent): void => {
     if (layer?.move(e.clientX, e.clientY, down !== null)) return;
+    if (down?.box && (boxEl || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5)) return drawBox(e.clientX, e.clientY);
     if (!state.picking || down) return;
     const now = performance.now();
     if (now - hoverAt < 70) return;
@@ -535,7 +615,7 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
     const b = bodyAt(e.clientX, e.clientY);
     if (b === hover) return;
     hover = b;
-    canvas.style.cursor = b >= 0 ? 'pointer' : '';
+    canvas.style.cursor = b >= 0 ? 'pointer' : boxOn ? 'crosshair' : '';
     rebuildTints();
     render();
   };
@@ -550,13 +630,15 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
   const onLeave = (): void => {
     inside = false;
     hover = -1;
-    canvas.style.cursor = '';
+    canvas.style.cursor = boxOn ? 'crosshair' : '';
     syncPlay();
     rebuildTints();
     render();
   };
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onCancel);
+  window.addEventListener('keydown', onBoxKey, true);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerenter', onEnter);
   canvas.addEventListener('pointerleave', onLeave);
@@ -688,6 +770,7 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
       hover = -1;
       canvas.style.cursor = '';
     }
+    syncButtons();
     if (modelChanged) buildModel();
     if (tintChanged) rebuildTints();
     rebuildOverlays();
@@ -773,6 +856,9 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
     onPickBody(cb): void {
       pickCb = cb;
     },
+    onPickBox(cb): void {
+      boxCb = cb;
+    },
     onGizmo(cb): void {
       gizmoCb = cb;
     },
@@ -781,6 +867,9 @@ export function createPreview(canvas: HTMLCanvasElement, initial: Partial<Previe
       if (playFrame) cancelAnimationFrame(playFrame);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onBoxKey, true);
+      endBox();
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerenter', onEnter);
       canvas.removeEventListener('pointerleave', onLeave);

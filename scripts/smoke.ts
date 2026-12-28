@@ -59364,5 +59364,80 @@ const scoreScreenCharged = (x: { dodges: DodgeReport[]; behaviour: ScoreScreenBe
   check('phones draw the 3D stage: only the player\'s own 2D choice turns it off (owner: "allow for 3D rendering EVERYTHING")',
     /function wants3d\(game: GameId\): boolean \{\n  if \(!moduleFor\(game\)\.scene\) return false;\n  return getViewPref\(\) === '3d';\n\}/.test(text('src/ui/MenuStage.tsx')));
 }
+// ---- importer: box select (`src/robotImport/boxPick.ts`) -----------------------------------------
+{
+  const bp = await import('../src/robotImport/boxPick');
+  const { SolidIndex } = await import('../src/robotImport/solids');
+  type P = import('../src/robotImport/geometry').MeshPart;
+  const J = JSON.stringify;
+  /** one triangle a body, corners given */
+  const tris = (list: [number, number[]][]): P => ({
+    positions: new Float32Array(list.flatMap(([, c]) => c)),
+    indices: null,
+    color: [1, 1, 1],
+    name: 'p',
+    body: new Uint32Array(list.flatMap(([b]) => [b, b, b])),
+  });
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const flat = tris([
+    [1, [0.1, 0.1, 0, 0.2, 0.1, 0, 0.1, 0.2, 0]],
+    [2, [0.4, 0.1, 0, 0.9, 0.1, 0, 0.4, 0.2, 0]],
+    // a plate round the whole box: no corner and no edge of it is inside
+    [3, [-5, -5, 0, 5, -5, 0, 0, 9, 0]],
+    [4, [-0.9, -0.9, 0, -0.8, -0.9, 0, -0.9, -0.8, 0]],
+  ]);
+  const win = bp.boxOf({ x: 0, y: 0 }, { x: 0.5, y: 0.5 });
+  const cross = bp.boxOf({ x: 0.5, y: 0 }, { x: 0, y: 0.5 });
+  check(
+    'box select: a drag to the right takes the parts wholly inside, one to the left every part it touches, a plate with no corner in the box too',
+    win.mode === 'window' && cross.mode === 'crossing' && J(win.rect) === J(cross.rect) && J(bp.bodiesInBox([flat], I, win.rect, win.mode)) === J([1]) && J(bp.bodiesInBox([flat], I, cross.rect, cross.mode)) === J([1, 2, 3]),
+    J([bp.bodiesInBox([flat], I, win.rect, win.mode), bp.bodiesInBox([flat], I, cross.rect, cross.mode)]),
+  );
+  // a long thin triangle passing the box's corner without touching it: their boxes overlap, they do not
+  const past = tris([[7, [0.4, 0.9, 0, 0.9, 0.4, 0, 0.95, 0.45, 0]]]);
+  check('box select: a part whose own box overlaps the drawn one but passes its corner is not taken', !bp.bodiesInBox([past], I, cross.rect, 'crossing').length);
+  // bodies 1 and 2 are one CAD solid
+  const ix = new SolidIndex([[1, 3]]);
+  const peers = (b: number): readonly number[] => ix.peers(b);
+  check(
+    'box select: a CAD solid is taken whole: all of it inside for a window, any of it touched for a crossing; hidden parts are in no box',
+    !bp.bodiesInBox([flat], I, win.rect, 'window', { peers }).length &&
+      J(bp.bodiesInBox([flat], I, { minX: 0.05, minY: 0.05, maxX: 0.25, maxY: 0.25 }, 'crossing', { peers, hidden: [3] })) === J([1, 2]) &&
+      J(bp.bodiesInBox([flat], I, cross.rect, 'crossing', { hidden: [1, 3] })) === J([2]),
+  );
+  // a perspective view down −z (near 1, far 100): one part ahead, one behind the camera, one through the near plane
+  const f = 101 / -99;
+  const persp = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, f, -1, 0, 0, -200 / 99, 0];
+  const deep = tris([
+    [1, [-1, -1, -10, 1, -1, -10, 0, 1, -10]],
+    [2, [-1, -1, 10, 1, -1, 10, 0, 1, 10]],
+    [3, [-1, 0, -10, 1, 0, -10, 0, 0, 10]],
+  ]);
+  const all = { minX: -1, minY: -1, maxX: 1, maxY: 1 };
+  check(
+    'box select: what is behind the camera is in no box, and a part through the near plane is touched by the piece in view, never wholly inside',
+    J(bp.bodiesInBox([deep], persp, all, 'window')) === J([1]) && J(bp.bodiesInBox([deep], persp, all, 'crossing')) === J([1, 3]),
+    J([bp.bodiesInBox([deep], persp, all, 'window'), bp.bodiesInBox([deep], persp, all, 'crossing')]),
+  );
+  // an indexed part reads the same as its corners written out
+  const ind: P = { ...flat, indices: new Uint32Array(flat.positions.length / 3).map((_, i) => i) };
+  check('box select: indexed and written-out triangles take the same parts', J(bp.bodiesInBox([ind], I, cross.rect, 'crossing')) === J([1, 2, 3]));
+  const rows = [{ bodies: [1, 2] }, { bodies: [5] }];
+  check(
+    'box select: on a moving part a box takes no part another row holds, Ctrl takes out only the row’s own, and a box that changes nothing is no edit',
+    J(bp.boxForRow(rows, 0, [2, 3, 5, 6], false)) === J([3, 6]) && J(bp.boxForRow(rows, 0, [2, 3, 5], true)) === J([2]) && bp.boxForRow(rows, 0, [1, 5], false) === null && bp.boxForRow(rows, 1, [1, 2], true) === null,
+  );
+  // the editor's wiring (source pins): the way to turn the view while boxing, Escape, and one edit through `edits.pick`
+  const pv = readFileSync('src/robotImport/engine/preview.ts', 'utf8');
+  const ed = readFileSync('src/robotImport/ui/ImportEditor.tsx', 'utf8');
+  check(
+    'box select: while it is on the right button and two fingers turn the view, and off the view turns as before; a box is one edit through `edits.pick` (source pins)',
+    /\{ LEFT: null, MIDDLE: THREE\.MOUSE\.PAN, RIGHT: THREE\.MOUSE\.ROTATE \} : \{ \.\.\.turnMouse \}/.test(pv) &&
+      /\{ ONE: null, TWO: THREE\.TOUCH\.DOLLY_ROTATE \} : \{ \.\.\.turnTouch \}/.test(pv) &&
+      /const take = boxForRow\(motion, at, bodies, leaving\);/.test(ed) &&
+      /useState\(\{ model: !coarse, moving: false \}\)/.test(ed),
+  );
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

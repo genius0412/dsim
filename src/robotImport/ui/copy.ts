@@ -297,7 +297,13 @@ export const COPY = {
   ] as const,
   cameraAria: 'Preview camera',
   collision: 'Collision shape',
+  boxSelect: 'Box select',
   previewEmpty: 'Your robot shows here, on a field tile beside the 18 in cube.',
+  /** how a box takes parts and how the view turns meanwhile (`touch`: no right button, no Ctrl) */
+  boxLegend: (touch: boolean) =>
+    touch
+      ? 'Drag right to take the parts inside a box, left to take all it touches. Two fingers turn the view.'
+      : 'Drag right to take the parts inside a box, left to take all it touches. Hold Ctrl to take parts out. The right button turns the view.',
   legend: {
     model: 'Arrow: the front. Blue line: the footprint. Green discs: the wheels.',
     drive: 'Arrow: the front. Green discs: the wheels.',

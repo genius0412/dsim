@@ -8,6 +8,7 @@ import { decodeFixedLauncher } from '../../sim/fixedShot';
 import { seasonFor } from '../../seasons';
 import { FOCUSABLE } from '../../ui/PadNavLayer';
 import { usePageTop } from '../../ui/pageScroll';
+import { useCoarsePointer } from '../../ui/useCoarsePointer';
 import { loadImporterEngine, type ImporterEngine } from '../engineLoader';
 import type { ImportProgress, NormalisedModel, PreparedModel } from '../engine/importerEngine';
 import type { LoadStage } from '../engine/load';
@@ -24,6 +25,7 @@ import { STORED_MESH_TO_ROBOT, type HoodSetup, type ImportSetup, type LibraryRob
 import { defaultMechFor, mechHandlesFor, mechRobotToModel, validateMechFor } from './placement';
 import { invalidateImportedAssets, registerImportedAssets, unregisterImportedAssets } from '../../render/importedAssets';
 import { COPY } from './copy';
+import { boxForRow } from '../boxPick';
 import { SolidIndex } from '../solids';
 import { DrivetrainStep } from './DrivetrainStep';
 import { dropDraft, flushDraft, forgetLiveDraft, keepDraft, liveDraft, onDraftSaveFailure, restoreDraft, type LiveDraft } from './draftStore';
@@ -404,6 +406,10 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   /** the Model step's Delete parts mode, and the bodies selected in it */
   const [deleting, setDeleting] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
+  /** Box select, per place it is offered: on where the drag only selects and a mouse has a second button to turn the
+   *  view with, off where it edits a moving part */
+  const coarse = useCoarsePointer();
+  const [boxOn, setBoxOn] = useState({ model: !coarse, moving: false });
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<
@@ -1935,6 +1941,28 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
   const previewHidden = useMemo(() => (isolatedNow ? [...new Set([...hiddenBodies, ...isolatedNow])] : hiddenBodies), [isolatedNow?.length, isolate, hiddenBodies, motion]); // eslint-disable-line react-hooks/exhaustive-deps
   const hiddenNow = useMemo(() => new Set(previewHidden), [previewHidden]);
   const partStateOf = (b: number): PartState => partState(b, pickSet, hiddenNow);
+  // BOX SELECT: a drag over the preview takes parts, on the Model step's selection and on the open moving part's
+  // (not its axle, its pin or the hood, which are one part each; not while reduced motion holds it at its end)
+  const boxStep = step === 0 && deleting && !!m ? 'model' : step === MOVING_STEP && !!listRow && !hoodPicking && !exitPicking && pickTarget === 'bodies' && !(reducedMotion && motionPose === 'end') ? 'moving' : null;
+  const boxing = boxStep !== null && boxOn[boxStep];
+  const onPickBox = (bodies: number[], leaving: boolean, alt: boolean): void => {
+    if (!boxing) return;
+    if (boxStep === 'model') {
+      const set = new Set(bodies);
+      setSelected((cur) => (leaving ? cur.filter((b) => !set.has(b)) : [...new Set([...cur, ...bodies])]));
+      return;
+    }
+    if (!motion || activeMotion === null) return;
+    if (alt || hideMode) {
+      setHiddenSet((h) => hideMore(h, model, bodies));
+      return;
+    }
+    const at = activeMotion;
+    const take = boxForRow(motion, at, bodies, leaving);
+    if (!take || !doc) return;
+    const after = edits.pick(trustOf(doc.setup), at, take, leaving).motion;
+    setTrust((t) => edits.pick(t, at, take, leaving), motionEdit(motion, after, motionNames(motion)));
+  };
   // a click in the preview: the part under it (and, for something that spins, its axle; for the rest,
   // what is mounted on it) joins the group being picked, or leaves it when it is already in it.
   // A body belongs to one moving part at a time.
@@ -2252,6 +2280,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
         playing: playing && step === MOVING_STEP && !picking,
         highlight: playing ? null : highlight,
         picking: picking || deletePicking,
+        boxing,
         selectable: step === MOVING_STEP && !picking,
         hidden: picking ? previewHidden : null,
         peers,
@@ -2285,7 +2314,7 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
       );
     },
   };
-  const legend = !m
+  const marks = !m
     ? null
     : step === 0
       ? deleting
@@ -2309,6 +2338,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
                 : COPY.legend.moving
               : null
             : null;
+
+  const legend = boxing && marks ? `${marks} ${COPY.boxLegend(coarse)}` : marks;
 
   const mechPanel =
     built && m && doc.mech ? (
@@ -2539,6 +2570,8 @@ function ImportEditorInner({ settings, editId, onBack, onSaved, onTestDrive }: I
           state={previewState}
           legend={legend}
           onPickBody={onPickBody}
+          onPickBox={onPickBox}
+          box={boxStep ? { on: boxing, set: (on) => setBoxOn((v) => ({ ...v, [boxStep]: on })) } : null}
           gizmo={gizmo}
           empty={<p className="ds-hint ds-import-preview-empty">{COPY.previewEmpty}</p>}
           fallback={

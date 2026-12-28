@@ -92,8 +92,19 @@
   place-items: center;
 }
 .ds-import-canvas-host {
+  position: relative;
   width: 100%;
   height: 100%;
+}
+/* the box a drag draws while picking parts: solid takes what is inside it, dashed what it touches */
+.ds-import-box {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--ds-accent);
+  background: color-mix(in srgb, var(--ds-accent) 16%, transparent);
+}
+.ds-import-box.cross {
+  border-style: dashed;
 }
 .ds-import-canvas {
   display: block;

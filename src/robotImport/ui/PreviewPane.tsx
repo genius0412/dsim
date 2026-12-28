@@ -20,6 +20,8 @@ export function PreviewPane({
   empty,
   legend,
   onPickBody,
+  onPickBox,
+  box,
   gizmo,
 }: {
   eng: ImporterEngine | null;
@@ -29,9 +31,12 @@ export function PreviewPane({
   empty: ReactNode;
   /** what the marks drawn over the model mean, on the steps that draw any */
   legend?: string | null;
-  /** a click on a part while `state.picking` (`shift`: that one body, not its axle) */
   /** a click on a part (`body`), or on a shot's arrow (`body` −1, `shot` its index in `state.shots`) */
   onPickBody?: (body: number, shift: boolean, alt?: boolean, shot?: number) => void;
+  /** the parts a box took while `state.boxing` (`leaving`: Ctrl held, take them out; `alt`: hide them) */
+  onPickBox?: (bodies: number[], leaving: boolean, alt: boolean) => void;
+  /** the Box select switch, while parts are picked; null: none */
+  box?: { on: boolean; set: (on: boolean) => void } | null;
   /** a placement handle picked or dragged in 3D while `state.gizmo` is set */
   gizmo?: GizmoCallbacks;
 }) {
@@ -94,6 +99,11 @@ export function PreviewPane({
   useEffect(() => {
     ctl.current?.onPickBody((b, shift, alt, shot) => pickRef.current?.(b, shift, alt, shot));
   }, [ready, failed, eng]);
+  const boxRef = useRef(onPickBox);
+  boxRef.current = onPickBox;
+  useEffect(() => {
+    ctl.current?.onPickBox((b, leaving, alt) => boxRef.current?.(b, leaving, alt));
+  }, [ready, failed, eng]);
   const gizmoRef = useRef(gizmo);
   gizmoRef.current = gizmo;
   useEffect(() => {
@@ -141,6 +151,13 @@ export function PreviewPane({
           {COPY.collision}
         </button>
         </div>
+        {box && ready && !off ? (
+          <div className="ds-segs">
+            <button type="button" className={`ds-seg${box.on ? ' on' : ''}`} aria-pressed={box.on} onClick={() => box.set(!box.on)}>
+              {COPY.boxSelect}
+            </button>
+          </div>
+        ) : null}
       </div>
       {legend && !off ? <p className="ds-hint ds-import-legend">{legend}</p> : null}
       <span className="ds-sr" role="status">

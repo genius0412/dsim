@@ -2250,6 +2250,28 @@ lists the bodies the player deleted, as `MeshPart.body` ids of the model as read
   The mode ends with the step. A deletion, Restore all and Keep are one undo step each ("delete 5
   parts").
 
+### Box select
+
+From PR 130, 2026-12-28 (`boxPick.ts`, tested without a view; `boxing` in `engine/preview.ts`). A switch in the
+preview's tools, shown only where a drag can take parts: Select parts on the Model step, and an open moving part that
+is picking its parts (not an axle, a pin, the hood or the exit point).
+
+- A drag to the right takes the CAD solids wholly inside the box, one to the left every solid it touches: a triangle
+  against the rectangle, not its corners, so a small box in the middle of a plate takes the plate. Parts behind others
+  count. Hidden and isolated-away parts are in no box. Ctrl or Command at the end takes parts out.
+- ⚠️ **THERE IS ALWAYS A WAY TO TURN THE VIEW.** While it is on, the right button turns, the middle one pans and two
+  fingers turn and zoom; off, the drag turns the view as on every other step. One finger draws the box, and a second
+  one lets go of it. Escape lets go of it too. On by default in Select parts with a mouse, where a drag only selects;
+  off on a touch screen and on a moving part, where a drag that meant to turn the view would edit the robot.
+- On a moving part a box takes no part another row holds (`boxForRow`): a click may, one part at a time, where the
+  player sees which. One box is one undo step, through `edits.pick` like a click, so the tags, the still list and the
+  Detail carry read it the same. With Hide parts on, a box hides.
+- **Left out of the PR, and why.** Its "Mark parts as" palette: the per-section Add menus and click-to-open rows are
+  the way to add and open a row, and a second way is what Phase 1 removed. Its Lock (`MotionGroup.locked`): the tags
+  are worked out, never carried, and a launcher switch reads every turret again, edited or not; a stored lock breaks
+  both, and what it guarded against here (a box stealing a row's parts) cannot happen. Its multi-row Delete: each row
+  has Remove with Restore, and Clear edits is all of them.
+
 ### Leaving parts out of the footprint
 
 Owner, 2026-11-04: select parts "not part of footprint" (a deployed ramp; a moving part later) and have
