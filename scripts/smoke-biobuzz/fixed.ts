@@ -65,6 +65,13 @@ const PINS: Record<'2d' | '3d', string> = {
   // folding again it is the pin it had, fired=14 3793651823:2177791772 426371831:2978112452. The 2D one did not move)
   '3d': 'fired=14 537550577:3598772038 3060433430:1340572664',
 };
+/** both re-recorded 2026-12-28 for `SIM_PATCH` 25 (a brief push of an opponent's NECTAR is bulldozing): the
+ *  worldHash halves, the physics, are unchanged and only the penalty state in the whole-world JSON moved.
+ *  These are the pins they had; a world stepped under patch 24 must reproduce them. */
+const PINS_PATCH24: Record<'2d' | '3d', string> = {
+  '2d': 'fired=19 4288684633:3130344033 2125862618:1088464864 29070133:157151703',
+  '3d': 'fired=14 537550577:3598772038 3060433430:1340572664',
+};
 /** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
  *  folded and lift them on a full hopper. With the intakes held down (`intakeStaysDown`) it is this, as before */
 const PIN_PATCH19_3D = 'fired=11 2636021137:158078598 1059256285:2039950093';
@@ -152,7 +159,7 @@ function pinRun(physics: '2d' | '3d', ticks: number, patch?: number): string {
   );
   if (patch !== undefined) {
     stampReplayRules(w, [], patch);
-    intakeStaysDown(w, physics === '3d' ? { 3: { x: -46.17400000000001, y: 58.77400000007168 } } : {});
+    if (patch < 20) intakeStaysDown(w, physics === '3d' ? { 3: { x: -46.17400000000001, y: 58.77400000007168 } } : {});
   }
   w.match.phase = 'teleop';
   w.match.phaseTimeLeft = 90;
@@ -271,6 +278,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('2d', 900);
     check('fixed: the turret / double turret / dumper builds step byte-identically, 2D (worldHash + whole-world JSON, 900 ticks)', got === PINS['2d'], got);
+    const old24 = pinRun('2d', 900, 24);
+    check('fixed: …and under SIM_PATCH 24 (any push of 0.45 s was CONTROL) the 2D run lands on the pin it had before patch 25', old24 === PINS_PATCH24['2d'], old24);
     const old17 = pinRun('2d', 900, 17);
     check('fixed: …and under SIM_PATCH 17 (a grip that reached past the roller) the 2D run lands on the pin it had before patch 18', old17 === PINS_PATCH17['2d'], old17);
     const old16 = pinRun('2d', 900, 16);
@@ -283,6 +292,8 @@ export function fixedChecks(check: Check): void {
   {
     const got = pinRun('3d', 600);
     check('fixed: …and in 3D (600 ticks)', got === PINS['3d'], got);
+    const old24 = pinRun('3d', 600, 24);
+    check('fixed: …and under SIM_PATCH 24 the 3D run lands on the pin it had before patch 25', old24 === PINS_PATCH24['3d'], old24);
     const old19 = pinRun('3d', 600, 19);
     check('fixed: …and with every intake held down the 3D run lands on the pin it had before patch 20', old19 === PIN_PATCH19_3D, old19);
     const old17 = pinRun('3d', 600, 17);
