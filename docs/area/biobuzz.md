@@ -3578,12 +3578,15 @@ is public at game-qa.firstinspires.org). What the manual gives is intent: "bulld
 with a SCORING ELEMENT while in the path of the ROBOT moving about the FIELD)" and is not CONTROL, while a push
 "to a desired location or in a preferred direction (i.e., herding)" is. QA4: "There is no MOMENTARY exception for
 G408". QA49: "Teams should be careful to ensure they do not herd SCORING ELEMENTS, as this is considered
-CONTROL". Neither gives a length or a speed. The sim cannot see intent, so it reads it off how long, how fast and where to.
+CONTROL". Neither gives a length or a speed. The owner's aim is fewer penalties ("i dont want too many
+pens happening", 2026-12-28) and left the numbers to us. The sim cannot see intent, so it reads it off how long, how fast and where to.
 
 A loose one is CONTROL when the push lasts `BB_PLOW_S` (3 s, MOMENTARY's number), when separate pushes
 of the same NECTAR add up to that (the sum drains at a tenth of real time, so tapping is no way round), when
 the robot shoves it past `BB_PLOW_SPEED` (140 in/s at the contact), or when the push takes it into the
-pusher's own GARDEN or HIVE. A long push is a WARNING and, being past MOMENTARY, the YELLOW at once.
+pusher's own GARDEN or HIVE. A long push is a WARNING at 3 s, and the
+YELLOW only if it goes on for 3 s more, is done again, or takes it into the pusher's own GARDEN or HIVE (2026-12-28: both
+used to land on one tick, so the driver was never warned first).
 Held, and riding on the frame, are CONTROL from the first tick, as before.
 
 - **140 is past normal driving on purpose**: the default robot shoves at up to 86 in/s and the fastest

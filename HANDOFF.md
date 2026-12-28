@@ -1,12 +1,13 @@
-# HANDOFF: 2026-12-28c (the six open PRs reviewed; 130, 131 and 135 in; three wait for the owner)
+# HANDOFF: 2026-12-28c (all six open PRs reviewed and in; ranked decay; `SIM_PATCH` 25; migration 0066)
 
-**State: CLIENT ONLY, no server deploy.** The owner asked for every PR to be reviewed and merged without trusting it. Each claim was checked again.
+**State: `SIM_PATCH` 25 and migration 0066 are SERVER changes (server first, then the site).** The owner asked for every PR to be reviewed and merged without trusting it, then said "You make the decisions". Each claim was checked again.
 
-- **In: importer box select and part colours** (PRs 130, 131, reworked). Rules in `docs/area/robot-import.md`, "Box select" and "Part colours". The "Mark parts as" palette, Lock and the multi-row Delete were left out, reasons there. Backspace under an open dialog no longer deletes the selected parts, and a robot in many colours is no longer refused by the room relay.
-- **In: `docs/mobile-ui-guidelines.md`** (PR 135). Sources checked; its plan had already shipped in PR 136, so it is now what is built, three open items and the research.
-- **Waiting on the CLA** (neither author is signed in `CONTRIBUTORS.md`): PR 132 (AprilTag stickers), PR 138 (a brief push of an opponent's NECTAR, `SIM_PATCH` 25, a server change), PR 137 (ranked decay, migration 0066, a server change). All three are ported to alpha, fixed and tested together, but only on local branches of that session (`pr-tags`, `pr-nectar`, `pr-decay`, `pr-held`), which go with its container.
-- **PR 137 is also the owner's call:** its author is in the ranking it changes, and moved from #3 to #1 under it on the day it was opened.
-- **PR 138 quotes an owner ruling** that is written nowhere else. Its 3 s and 140 in/s are not in the manual.
+- ⚠️ **BEFORE PRODUCTION: featurescript (137, 138) and johnlaur (132) must sign the CLA**, or their changes come out. The list is in `CONTRIBUTORS.md`.
+- **AprilTag stickers** (PR 132): size, spacing and row off manual Fig 9-15, checked against FIRST's printable art and the FTC SDK. Added the coloured strip, the IDs and the names SCORING / AUDIENCE.
+- **A brief push of the opponent's NECTAR is free** (PR 138, `bbPlow`, `docs/area/biobuzz.md`). 3 s of pushing is a WARNING; the YELLOW needs 3 s more, a second time, or a delivery to your own side. A robot rammed into one is never billed. The 3 s and 140 in/s are ours, not the manual's.
+- **Ranked decay** (PR 137, `src/rankedDecay.ts`, `docs/area/accounts.md`): BIOBUZZ 1v1 only, the leaderboard number only. Meant to start with Act 3's fresh board, because its author is in the ranking it changes. Emptying `DECAY_BOARDS` stops new decay state. Its patch note (`docs/releases/2026-12-26-ranked-decay.md`) goes out with that release, not before.
+- **Importer box select and part colours** (PRs 130, 131, reworked): `docs/area/robot-import.md`. The "Mark parts as" palette, Lock and multi-row Delete were left out, reasons there.
+- **`docs/mobile-ui-guidelines.md`** (PR 135): what is built, three open items, and the research.
 
 # HANDOFF: 2026-12-28b (turrets over an intake stand on posts; Fixed or Folding intake; `SIM_PATCH` 24)
 

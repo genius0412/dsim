@@ -23,6 +23,14 @@ Format:
   (see CONTRIBUTING.md → "How to sign").
 -->
 
+## Merged into alpha, not signed yet
+
+The owner left it to review to merge these before a signature (2026-12-28). **Each has to sign before the change goes
+to production**, or it is taken out or written again. One signature covers everything they have contributed.
+
+- featurescript — GitHub @featurescript — pending (PRs 137 and 138, and earlier 118, 120 and 124)
+- johnlaur — GitHub @johnlaur — pending (PR 132)
+
 ## Pre-CLA contributors (agreement pending)
 
 These people contributed before the CLA was introduced. Their existing commits are covered

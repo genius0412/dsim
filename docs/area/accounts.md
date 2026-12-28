@@ -1020,7 +1020,8 @@ played for 47 days and a #4 gone for 80. The board now shows `skill rating − d
   match is not something a player can choose to do. Adding a board needs a backfill like 0066's.
 - **The numbers** were chosen on Act 2's 2,336 public 1v1 matches with `scripts/decay-preview.ts`
   (reads the public endpoints; `--history` replays the board day by day). Of the player-days with 4+
-  matches in the last 30 and a rating over 1200, these numbers took 10 or more points on 4.7%.
+  matches in the last 30 and a rating over 1200, these numbers took 10 or more points on 4.7%
+  (the author's figure; a check over the top 30 on 2026-12-28 gave 5.9%).
   A 14-day bank did on 11.0%, 2% a day on 8.9%, and both together on 18.4%.
 Tests: `npm test` ("decay:") and `npm run dbtest` ("decay:", through the real write and boards).
 

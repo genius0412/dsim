@@ -670,6 +670,7 @@ function bbG408Card(world: World, r: RobotState, rule: string): void {
  *
  * From `SIM_PATCH` 25 a HERDED one has to be more than bulldozed (`bbPlow`): 0.45 s of driving is not
  * a push "to a desired location". Held and on-the-frame NECTAR count from the first tick, as before.
+ * A push that becomes CONTROL is a new instance then, so its WARNING comes `BB_MOMENTARY_S` before its card.
  *
  * ── AN INSTANCE ─────────────────────────────────────────────────────────────
  * Per (robot, element), in `bb.g408i`. It opens with a WARNING and stays open while the robot
@@ -726,9 +727,9 @@ function bbG408(
       const key = `${r.id}:${id}`;
       let inst = map[key];
       if (!inst || now - inst.last > BB_CONTROL_REARM_S) {
-        // a push still going is as old as the push; one that has ended and rolled in to score opens now
+        // a push opens NOW, not when it began: the WARNING first, and `BB_MOMENTARY_S` to stop before the card
         const push = pushed.includes(id) ? bb.g408p?.[key] : undefined;
-        inst = map[key] = { at: push && push.last === now ? push.at : now, last: now };
+        inst = map[key] = { at: now, last: now };
         const b = world.balls.find((x) => x.id === id);
         // ...and one that scored here before it was touched has not been pushed anywhere to score
         if (push?.scored) inst.scored = true;

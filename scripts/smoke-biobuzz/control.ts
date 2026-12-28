@@ -404,7 +404,9 @@ export function controlChecks(check: Check): void {
       check(`G408 (${physics}): ...and BB_PLOW_S is counted from the push, not from when the herd test called it`, late < 0.55, `${(BB_PLOW_S + late).toFixed(2)} s after the stick`);
       drive(w, { 0: cmd({ driveY: 0.32 }) }, 1);
       check(`G408 (${physics}): ...and its clock starts again with the instance it opened, rather than running on`, (w.biobuzz?.g408p?.[`0:${b.id}`]?.t ?? 9) < 0.5, JSON.stringify(w.biobuzz?.g408p));
-      check(`G408 (${physics}): a LONG push warns once and is past MOMENTARY, so it draws the YELLOW CARD`, warns(w, 'G408') === 1 && cards(w, 'G408') === 1 && lines(w, 'past MOMENTARY').length === 1, said(w));
+      check(`G408 (${physics}): a LONG push draws the WARNING alone, so the driver can stop`, warns(w, 'G408') === 1 && cards(w, 'G408') === 0, said(w));
+      drive(w, { 0: cmd({ driveY: 0.32 }) }, BB_MOMENTARY_S);
+      check(`G408 (${physics}): ...and the YELLOW CARD when it goes on past MOMENTARY, still one instance`, warns(w, 'G408') === 1 && cards(w, 'G408') === 1 && lines(w, 'past MOMENTARY').length === 1, said(w));
     }
     {
       // TAPPING IT ALONG: each push is brief and each break is longer than the re-arm window
