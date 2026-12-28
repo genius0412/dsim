@@ -72,7 +72,7 @@ export function fitChecks(check: Check): void {
                 if (l.kind !== kind || !t !== !lift) bad.lost.push(`${name(raw)} -> ${name(s)}`);
                 if (seen.has(key)) continue;
                 seen.add(key);
-                if (seen.size % 97 === 0) drawn.push(s);
+                if (seen.size % 83 === 0) drawn.push(s);
                 const n = name(s);
                 if (bbNoFit(s)) bad.nofit.push(`${n}: ${bbNoFit(s)}`);
                 if (J(bbCoerceSpec(s)) !== J(s)) bad.again.push(n);
@@ -266,15 +266,22 @@ export function fitChecks(check: Check): void {
       for (const h of [p, o]) if (inside(P, h.x, h.y, turretRadius(s) + BB_DECK_MARGIN) < -1e-6) over.push(name(s));
       if (D.x1 > L / 2 + 1e-9 || -D.x0 > L / 2 + 1e-9 || D.y1 > W / 2 + 1e-9 || -D.y0 > W / 2 + 1e-9) over.push(`${name(s)}: the deck is past the chassis`);
     };
-    wide('front', 'front', 'back', 15.5, 14);
     wide('front', 'back', 'front', 15, 14);
-    wide('back', 'front', 'back', 15.5, 14);
+    wide('back', 'front', 'back', 15, 14);
     wide('front', 'left', 'right', 14, 16);
-    wide('frontback', 'front', 'back', 14, 14);
+    wide('frontback', 'frontleft', 'backright', 14, 16);
     wide('frontback', 'left', 'right', 14, 16);
-    wide('side', 'left', 'right', 14, 14);
     wide('side', 'front', 'back', 17, 14);
-    check('fit/double: a double turret stands front and back over one intake at 15.5 in, side by side at 16, and over two intakes either way at 17 or less', lost.length === 0, lost.join(' | '));
+    check('fit/double: a double turret stands front and back over one intake at 15 in, 18 with the intake out, side by side at 16, and over two intakes at 17 or less', lost.length === 0, lost.join(' | '));
+    // (owner, 2026-12-28, naming Droid Force's robot: the layout stays front and back at any size it is asked for, the
+    // POLLEN head opposite the intake)
+    const spun: string[] = [];
+    for (const im of ['front', 'back'] as const) for (const [a, b] of [['front', 'back'], ['back', 'front']]) for (const [L, W] of [[14.5, 14], [15, 17], [16, 16], [18, 18]] as const) {
+      const s = bbCoerceSpec(ask(L, W, im, 'sweeper', { kind: 'twinturret', mount: a, mount2: b }, null));
+      const l = bbLauncherOf(s, 0);
+      if (l.mount !== (im === 'front' ? 'back' : 'front') || l.mount2 !== im || s.length !== 15 || s.width !== W) spun.push(`${im} ${a}+${b} at ${L}x${W}: ${name(s)}`);
+    }
+    check('fit/double: ...and front and back stays front and back whatever size and order it is asked for in', spun.length === 0, spun.join(' | '));
     check('fit/double: ...both bearings whole on the drawn panel, no panel past the chassis, and the two heads never meet', over.length === 0 && least >= -1e-6, `${least.toFixed(3)} in between; ${over.join(' | ')}`);
 
     const small: string[] = [];

@@ -517,17 +517,18 @@ export function intakeChecks(check: Check): void {
 
 /** recorded on 422f7148, before any of the code above existed. Re-recorded for `SIM_PATCH` 21 alone, which has no gate and
  *  moved the launch points: with the old ones put back the 2D scenes returned.The two on a POLLEN + NECTAR feed again
- *  for `SIM_PATCH` 22, no gate either: a taller head on a lower deck, and its own muzzle. */
+ *  for `SIM_PATCH` 22, no gate either: a taller head on a lower deck, and its own muzzle. The side rollers at both ends
+ *  again for `SIM_PATCH` 26: over the size rules, so on a smaller chassis. */
 const PRE16: Record<string, string> = {
   'sweeper front (2d)': 'held=0 2564289871:2645940604',
   'sweeper back (2d)': 'held=0 3133676231:3335690227',
   'sweeper side (2d)': 'held=3 3234628869:3642633953',
-  'siderollers frontback (2d)': 'held=0 1622913071:2606983223',
+  'siderollers frontback (2d)': 'held=0 3264493355:702780413',
   'ramp front (2d)': 'held=0 1181669203:2135215441',
   'sweeper front (3d)': 'held=0 3208108071:319808514',
   'sweeper back (3d)': 'held=0 2953757273:2746428455',
   'sweeper side (3d)': 'held=1 2874784432:3644869582',
-  'siderollers frontback (3d)': 'held=0 749252625:2808554009',
+  'siderollers frontback (3d)': 'held=1 881868002:719909041',
   'ramp front (3d)': 'held=0 3240504136:1356886655',
 };
 
@@ -536,11 +537,11 @@ const PRE18: Record<string, string> = {
   'sweeper front (2d)': 'held=0 1369545009:2825341630',
   'sweeper back (2d)': 'held=0 1939651610:1371726710',
   'sweeper side (2d)': 'held=4 3746664868:1879221329',
-  'siderollers frontback (2d)': 'held=0 3561870128:2749592900',
+  'siderollers frontback (2d)': 'held=1 711152500:2250228918',
   'ramp front (2d)': 'held=0 878512698:3988653757',
   'sweeper front (3d)': 'held=0 3283729036:2346713808',
   'sweeper back (3d)': 'held=0 416095909:1015351270',
   'sweeper side (3d)': 'held=0 613893259:2046543925',
-  'siderollers frontback (3d)': 'held=0 1475335228:2320768199',
+  'siderollers frontback (3d)': 'held=0 1528160489:3697213494',
   'ramp front (3d)': 'held=0 705860327:2682882430',
 };

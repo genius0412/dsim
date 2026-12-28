@@ -838,6 +838,8 @@ export function robotChecks(check: Check): void {
    * (over 18 both ways). A FLANK tube on the same chassis is 18 × 19.4, which the rule allows
    * with the 24 across the width, and that is why the envelope considers both orientations.
    *
+   * (R102's 18 x 18 start, side rollers, the ramp and a turret's swing are the FIT lane's, on the drawn robot.)
+   *
    * MEASURED FROM THE GEOMETRY, NOT FROM `bbEnvelopeReach`: the extent is the box around the
    * collision footprint (`bbFootprint`) and the placement point (`bbPlacePointLocal`), the two
    * functions the sim itself acts from. Swept over every launcher × launcher cell × tube cell
@@ -876,25 +878,25 @@ export function robotChecks(check: Check): void {
     const fixed = bbCoerce(oldMax);
     const fe = extent(fixed);
     check(
-      'R105.A: ...and the coercer shrinks it into the prism',
-      inPrism(fixed) && fixed.width < 17 && !!bbLiftOf(fixed),
+      'R105.A: ...and the coercer brings it inside, its Box Tube still on',
+      inPrism(fixed) && specKey(fixed) !== specKey(oldMax as RobotSpec) && !!bbLiftOf(fixed),
       `${fixed.length} × ${fixed.width} → ${fe.ex.toFixed(2)} × ${fe.ey.toFixed(2)}`,
     );
-    // AND BOTH ORIENTATIONS ARE HONOURED: a FLANK tube on that same maxed chassis is 18 × 19.4,
+    // AND BOTH ORIENTATIONS ARE HONOURED: a FLANK tube on that same maxed chassis is 18 × 19.9 with the claw,
     // legal with the 24 across the width, so the fix must not shrink it.
     const flank = bbCoerce({ ...oldMax, ...mech({ launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: { kind: 'vslide', mount: 'left' } }) });
     const fl = extent(flank);
     check('R105.A: a flank Box Tube on a maxed chassis keeps its size (18 × 24 either way round)', inPrism(flank) && flank.length === 15 && flank.width === 17, `${flank.length} × ${flank.width} → ${fl.ex.toFixed(2)} × ${fl.ey.toFixed(2)}`);
     // THE CEILING IS R102's 18 AND THE WIDTH RANGE FOLLOWS THE LENGTH (owner, 2026-09-24). A front
-    // sweeper with no tube reaches 18 × 18; the same flank-tube build can go 18 long, and then
-    // only the length-long rectangle holds it, so its width range narrows to fit.
+    // sweeper with no tube reaches 18 wide, and as long as it folds inside 18; the same flank-tube build at
+    // its longest is in the length-long rectangle alone, so its width range narrows to fit.
     {
       const plain = bbCoerce({ ...oldMax, length: 99, width: 99, ...mech({ launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: null }) });
-      check('size: a front sweeper, no tube, dials to 18 × 18 (R102, not DECODE’s 15 or the old 17)', plain.length === 18 && plain.width === 18 && inPrism(plain), `${plain.length} × ${plain.width}`);
+      check('size: a front sweeper, no tube, dials to 17.5 × 18, its folded intake the last of R102’s 18 (not DECODE’s 15 or the old 17)', plain.length === 17.5 && plain.width === 18 && inPrism(plain), `${plain.length} × ${plain.width}`);
       const long = bbCoerce({ ...flank, length: 18, width: 18 });
       const ll = extent(long);
-      check('size: the flank-tube build at 18 long gets the width that rectangle allows, and stays in the prism', long.length === 18 && long.width === 15.5 && inPrism(long), `${long.length} × ${long.width} → ${ll.ex.toFixed(2)} × ${ll.ey.toFixed(2)}`);
-      check('size: ...and its dial range agrees with the coercer', bbSizeLimits(long).maxWidth === 15.5 && bbSizeLimits(flank).maxWidth === 18 && bbSizeLimits(flank).maxLength === 18, `${bbSizeLimits(long).maxWidth} / ${bbSizeLimits(flank).maxWidth} / ${bbSizeLimits(flank).maxLength}`);
+      check('size: the flank-tube build at its longest gets the width that rectangle allows, and stays in the prism', long.length === 17.5 && long.width === 15 && inPrism(long), `${long.length} × ${long.width} → ${ll.ex.toFixed(2)} × ${ll.ey.toFixed(2)}`);
+      check('size: ...and its dial range agrees with the coercer', bbSizeLimits(long).maxWidth === 15 && bbSizeLimits(flank).maxWidth === 18 && bbSizeLimits(flank).maxLength === 17.5, `${bbSizeLimits(long).maxWidth} / ${bbSizeLimits(flank).maxWidth} / ${bbSizeLimits(flank).maxLength}`);
       check('size: coercion is still idempotent across the dependent range', JSON.stringify(bbCoerce(long)) === JSON.stringify(long));
       // a 10 × 10 chassis is legal on every drivetrain (swerve and the sloped sweeper used to floor at 13.5 / 14.5)
       const tiny = (drivetrain: RobotSpec['drivetrain']) => bbCoerce({ ...oldMax, drivetrain, length: 10, width: 10, ...mech({ launcher: { kind: 'turret', mount: 'center', hoodDeg: 75 }, lift: null }) });

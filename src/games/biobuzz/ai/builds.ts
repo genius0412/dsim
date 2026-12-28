@@ -111,7 +111,7 @@ const ROSTER: readonly Entry[] = [
     label: 'Forager',
     over: 2,
     spec: {
-      length: 15, width: 17, intake: 'sloped', drivetrain: 'butterfly', driveRpm: 440, tankRpm: 300,
+      length: 14, width: 15, intake: 'sloped', drivetrain: 'butterfly', driveRpm: 440, tankRpm: 300,
       flywheelInertia: 0, canSort: false, heightIn: 17,
       scoreMode: 'dumper', intakeMount: 'frontback', shooterMount: 'front',
       bbMech: {
@@ -129,7 +129,7 @@ const ROSTER: readonly Entry[] = [
     label: 'Bulldozer',
     over: 3,
     spec: {
-      length: 15, width: 17, intake: 'sloped', drivetrain: 'tank', driveRpm: 420,
+      length: 14.5, width: 17, intake: 'sloped', drivetrain: 'tank', driveRpm: 420,
       flywheelInertia: 0, canSort: false, heightIn: 15,
       scoreMode: 'dumper', intakeMount: 'front', shooterMount: 'front',
       bbMech: { launcher: { kind: 'dumper', mount: 'front', hoodDeg: BB_HOOD_DEFAULT_DEG }, lift: null, intake: { kind: 'sweeper' } },

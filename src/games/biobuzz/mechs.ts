@@ -316,6 +316,11 @@ export function bbDefaultRampEdge(spec: RobotSpec): BbEdge {
   return bbIntakeEdges(bbIntakeMountOf(spec))[0];
 }
 
+/** the one mouth a live robot's ramp is on, whether or not its spec names it yet (`standardizeSpec`), or null: no ramp */
+export function bbRampMouth(spec: RobotSpec): BbEdge | null {
+  return bbIntakeKindOf(spec) === 'ramp' ? (bbRampEdgeOf(spec) ?? bbDefaultRampEdge(spec)) : null;
+}
+
 /**
  * DOES THE MOUTH ON `edge` CARRY THIS BUILD'S RAMP? The one `bbRampEdgeOf` names on a standard robot
  * with two mouths. On an import the intake spans name the ramp's own (`ImportedMech.intakes[].ramp`)

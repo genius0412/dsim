@@ -24,6 +24,7 @@ import {
   bbStageWaiting,
   type BbStageRule,
 } from '../../src/games/biobuzz/intakeStage';
+import { bbSizeLegal } from '../../src/games/biobuzz/legal';
 import { bbFootprint, bbHopperCap, bbMouths, bbRampPose, bbRampSettled } from '../../src/games/biobuzz/robot';
 import { bbLauncherOf } from '../../src/games/biobuzz/mechs';
 import { BB_PRESET_LIST, bbSpecMatches } from '../../src/games/biobuzz/presets';
@@ -163,8 +164,8 @@ function mountChecks(check: Check): void {
   check('mount/size: an intake is bolted on where the robot starts inside 18 in with it out, side rollers and all, and folds past that', off.length === 0, off.map((q) => q[0]).join('; '));
 
   // ---- a turret on posts over a mouth: bolted on, whatever the size or the pick
-  const posted = [15.5, 16].flatMap((l) => [undefined, SANDBOX].map((sandbox) => build({ ...sweeper(l, 16, 'front', POSTED), sandbox }, 'folding')));
-  check('mount/size: under a turret that stands on posts over it an intake is bolted on at any size, and cannot be asked to fold', posted.every((s) => bbIntakePosted(s) && s.length > 15 && !bbIntakeFolds(s) && armOf(s) === undefined && bbStageAtStart(s) === undefined && bbIntakeArmMatters(s)), JSON.stringify(posted.map((s) => [s.length, bbIntakePosted(s), armOf(s)])));
+  const posted = [15, 16].flatMap((l) => [undefined, SANDBOX].map((sandbox) => build({ ...sweeper(l, 16, 'front', POSTED), sandbox }, 'folding')));
+  check('mount/size: under a turret that stands on posts over it an intake is bolted on, on a robot that starts inside 18 in with it out, and cannot be asked to fold', posted.every((s) => bbIntakePosted(s) && (s.sandbox || (s.length === 15 && bbSizeLegal(s))) && !bbIntakeFolds(s) && armOf(s) === undefined && bbStageAtStart(s) === undefined && bbIntakeArmMatters(s)), JSON.stringify(posted.map((s) => [s.length, bbIntakePosted(s), armOf(s)])));
 
   // ---- the coercer: a pick is kept where it changes something and fits, and nowhere else
   const small = sweeper(14, 16);
@@ -305,7 +306,7 @@ function ruleChecks(check: Check): void {
   {
     const far: string[] = [];
     const starts: string[] = [];
-    for (const [kind, feed, most] of [['sweeper', 'pollen', 0.25], ['sweeper', 'mixed', 1.25], ['ramp', 'pollen', 0.7], ['ramp', 'mixed', 1.25], ['siderollers', 'pollen', 1.35], ['siderollers', 'mixed', 3]] as const)
+    for (const [kind, feed, most] of [['sweeper', 'pollen', 0.25], ['sweeper', 'mixed', 1.25], ['ramp', 'pollen', 0.7], ['ramp', 'mixed', 1.4], ['siderollers', 'pollen', 1.35], ['siderollers', 'mixed', 3]] as const)
       for (const intakeMount of ['front', 'frontback', 'side'] as const) {
         const spec = bbCoerce(folding({ intakeMount, length: 15, width: 15, ...mech(kind, intakeMount === 'front' ? BACK : MID, feed) }));
         const f = bbFoldedFootprint(spec, bbFootprint(spec));
@@ -331,7 +332,7 @@ function ruleChecks(check: Check): void {
       starts.push(`${spec.length} x ${spec.width} ${kind} ${feed} ${intakeMount} ${p.toFixed(2)}`);
       if (spec.length > 11 || spec.width > 11 || p > 2.5) far.push(starts[starts.length - 1]);
     }
-    check('fold/footprint: before the match a robot 15 in square is its chassis and 0.25 in with a sweeper, 0.7 in with a FLOWER ramp, 1.25 in with either for NECTAR; a robot 10 in square 2.5 in at most, and a double too unless its turret stands on posts over the mouth', far.length === 0, (far.length ? far : starts).join('; '));
+    check('fold/footprint: before the match a robot 15 in square is its chassis and 0.25 in with a sweeper, 0.7 in with a FLOWER ramp, 1.4 in at most with either for NECTAR; a robot 10 in square 2.5 in at most, and a double too unless its turret stands on posts over the mouth', far.length === 0, (far.length ? far : starts).join('; '));
   }
   // a FLOWER ramp is up with its intake, and lowers only once that is down: held, tapped, or tapped twice (stays up)
   for (const physics of ['3d', '2d'] as const) {

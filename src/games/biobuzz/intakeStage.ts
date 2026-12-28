@@ -42,6 +42,9 @@ export interface BbStageRule {
   /** how far past the chassis's edge it stands: folded (the whole reach where it does not fold), and down */
   foldedOut: number;
   out: number;
+  /** how much further than `foldedOut` and `out` the DRAWN intake stands at worst (in): the size rules count it
+   *  (`legal.ts`), the solids do not. Measured on 1040 built robots; the SIZE checks hold it */
+  proud: { folded: number; out: number };
   /** how far a turret's head swings past the chassis over this mouth, which a folded robot starts clear of too */
   head: number;
   /** how far a full hopper lifts it, 0 where there is no room */
@@ -62,20 +65,23 @@ const downOut = (spec: RobotSpec): number => bbIntakeReach(spec) + (bbIntakeKind
 
 /** does the robot start inside R102's 18 in with every intake out? */
 export function bbIntakeFitsOut(spec: RobotSpec): boolean {
-  const edges = bbIntakeEdges(bbIntakeMountOf(spec));
-  const ends = edges.filter((e) => e === 'front' || e === 'back').length;
-  const out = downOut(spec);
-  return Math.max(spec.length + ends * out, spec.width + (edges.length - ends) * out) <= BB3_STOW_MAX + 1e-9;
+  let [length, width] = [spec.length, spec.width];
+  for (const e of bbIntakeEdges(bbIntakeMountOf(spec))) {
+    const out = downOut(spec) + ruleFor(spec, e).proud.out;
+    if (e === 'front' || e === 'back') length += out;
+    else width += out;
+  }
+  return Math.max(length, width) <= BB3_STOW_MAX + 1e-9;
 }
 
-/** does a turret stand over one of the mouths on posts, where a stage would swing? Its intake is bolted on, on a robot
- *  of any size */
+/** does a turret stand over one of the mouths on posts, where a stage would swing? Its intake is bolted on, so the
+ *  robot has to fit R102 with it out (`legal.ts` cuts the chassis to that) */
 export function bbIntakePosted(spec: RobotSpec): boolean {
   return !spec.imported && bbIntakeEdges(bbIntakeMountOf(spec)).some((e) => bbPlatePosts(spec, e));
 }
 
-/** may this build's intake be mounted like this? Bolted on: where the robot fits, where a turret is posted over it,
- *  and on any sandbox robot. Folding: anywhere but under such a turret */
+/** may this build's intake be mounted like this? Bolted on: where the robot starts inside 18 in with it out, under a turret posted
+ *  over it, and on any sandbox robot. Folding: anywhere but under such a turret */
 export const bbIntakeArmFits = (spec: RobotSpec, arm: BbIntakeArm): boolean => (arm === 'folding' ? !bbIntakePosted(spec) : !!spec.sandbox || bbIntakeFitsOut(spec) || bbIntakePosted(spec));
 
 /** the mount a build has when its player picked none: bolted on where the robot starts inside 18 in with the intake
@@ -104,7 +110,7 @@ export function bbStageRules(spec: RobotSpec): readonly BbStageRule[] {
   let rules = RULES.get(spec);
   if (!rules) {
     const moves = bbIntakeFolds(spec);
-    rules = spec.imported ? [] : bbIntakeEdges(bbIntakeMountOf(spec)).map((e) => ruleFor(spec, e)).map((q) => (moves ? q : { ...q, folds: false, foldedOut: q.out, lift: 0 }));
+    rules = spec.imported ? [] : bbIntakeEdges(bbIntakeMountOf(spec)).map((e) => ruleFor(spec, e)).map((q) => (moves ? q : { ...q, folds: false, foldedOut: q.out, proud: { folded: q.proud.out, out: q.proud.out }, lift: 0 }));
     RULES.set(spec, rules);
   }
   return rules;
@@ -164,6 +170,7 @@ function ruleFor(spec: RobotSpec, edge: BbEdge): BbStageRule {
     tower ||= k.what === 'tube' && g < 2;
   }
   const launcher = bbLauncherOf(spec, 0);
+  const own = launcher.mount === edge && (launcher.kind === 'dumper' || launcher.kind === 'fixed');
   const over = tower || gap < 0.4 || launcher.mount === edge;
   const side = bbIntakeKindOf(spec) === 'siderollers';
   const ramp = bbRampOnEdge(spec, edge);
@@ -174,7 +181,7 @@ function ruleFor(spec: RobotSpec, edge: BbEdge): BbStageRule {
     : foldedOutOf({
         gap,
         lip: bbDeck(spec).lip[edge],
-        own: launcher.mount === edge && (launcher.kind === 'dumper' || launcher.kind === 'fixed'),
+        own,
         side,
         ramp,
         r: bbIntakeAxle(spec, 0, edge).r,
@@ -187,7 +194,11 @@ function ruleFor(spec: RobotSpec, edge: BbEdge): BbStageRule {
   const low = bbBodyLift(spec) < LIFT_UNDER_LAUNCHER;
   const tight = (launcher.kind === 'dumper' && launcher.mount !== OPPOSITE[edge]) || launcher.kind === 'twinturret';
   const lift = tower ? 0 : over ? (low ? 0 : LIFT) : tight ? LIFT_TIGHT : LIFT;
-  return { edge, folds: folded < out, foldedOut: folded, head, out, lift, ramp, side };
+  // a stage beside a launcher leans out from under it, and a ramp bolted on under a posted turret folds up in front
+  const lean = own || gap < 1.6;
+  const outBy = bbPlatePosts(spec, edge) ? (ramp ? 1 : 0) : lean ? (side ? 0.85 : 0.5) : 0;
+  const proud = { folded: folded >= out ? outBy : side ? (gap < 2.3 ? 0.6 : 0.25) : folded <= 0.25 ? 0.1 : 0.25, out: outBy };
+  return { edge, folds: folded < out, foldedOut: folded, proud, head, out, lift, ramp, side };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

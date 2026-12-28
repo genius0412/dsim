@@ -1,3 +1,14 @@
+# HANDOFF: 2026-12-28d (every BIOBUZZ robot is a legal size; `SIM_PATCH` 26)
+
+**State: `SIM_PATCH` 26 is a SERVER change (server first, then the site). No migration.** Owner: "There are still robots that are illegal". They were right: no check asked R102 of a robot's length and width, so over half of the builder's range started past 18 in (worst 27.3), the Forager card and two bots included.
+
+- **`src/games/biobuzz/legal.ts` is the one rule** (`docs/area/biobuzz.md`, "EVERY STANDARD ROBOT IS A LEGAL SIZE"): R102's 18 x 18 at the start, R105's 18 x 24 with everything out. The coercer, the size dials, the cell maps, the server and lane LEGAL (drawn vertices of 110 robots) all use it. **Stored robots that were over load trimmed.** Forager is 14 in long now, not 15.
+- **R105's budget had left out** side rollers past the reach, a lowered FLOWER ramp and the Box Tube's claw. All three count.
+- **The front and back double turret over one intake survives at exactly 15 in long**, the POLLEN head opposite the intake. The coercer swaps the heads to keep it. Front and back over TWO intakes fits no legal size, so it becomes the diagonal.
+- **Not enforced: R503, 8 motors and 8 servos.** A build does not say how many it has. By eye, a swerve with a double turret, two folding intakes and a Box Tube would need more than 8 servos.
+- No old-replay gate, on the owner's word: every pin whose robot was trimmed was re-recorded. The 3D solo golden and the unchanged robots did not move.
+- Still open from before: see the section below (CLA signatures before production, Zenith on hold, Instagram on hold).
+
 # HANDOFF: 2026-12-28c (all six open PRs reviewed and in; ranked decay; `SIM_PATCH` 25; migration 0066)
 
 **State: `SIM_PATCH` 25 and migration 0066 are SERVER changes (server first, then the site).** The owner asked for every PR to be reviewed and merged without trusting it, then said "You make the decisions". Each claim was checked again.

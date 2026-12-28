@@ -1537,8 +1537,9 @@ export function sim3dChecks(check: Check): void {
       };
       const near = volley(21);
       const edge = volley(23);
-      const low = [volley(22, 16), volley(24, 16)];
-      check('dump 3d: ...and from the low deck, under SIM_PATCH 16, the limit is the one it had: nothing at 22 in, the bucket at 24', low[0].best === 0 && low[1].best === low[1].load, JSON.stringify(low));
+      // (at 22 in half the bucket scores since `SIM_PATCH` 26: this dumper is 14 in long, not 15)
+      const low = [volley(21, 16), volley(24, 16)];
+      check('dump 3d: ...and from the low deck, under SIM_PATCH 16, the limit is the one it had: nothing at 21 in, the bucket at 24', low[0].best === 0 && low[1].best === low[1].load, JSON.stringify(low));
       check(
         'dump 3d: at 21 in nothing scores and at 23 in the whole bucket does — the documented close limit',
         near.load === 4 && near.best === 0 && edge.load === 4 && edge.best === edge.load,

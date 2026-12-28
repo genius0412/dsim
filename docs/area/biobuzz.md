@@ -842,8 +842,10 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     unsupported below", naming Droid Force 23849, whose two turrets share one flat plate on round posts). There the panel is
     as wide as the deck with its corners cut, on two posts from the chassis, between the intake's belts and behind its
     roller. A post stands where a stage would swing, so that intake is bolted on: no fold, no lift, its hinge two stubs.
-    A double's bearings are 2.1 to 2.6 in, the least that fits. Smallest at 16 in tall: front and back over one intake 15.5 in
-    long, side by side 16 in wide, over two intakes 13.5 long or 16 wide, side intakes 13.5 wide (`fit/double`).
+    A double's bearings are 1.9 to 2.6 in, the least that fits. ⚠️ **FRONT AND BACK OVER ONE INTAKE IS 15 in LONG, NO MORE AND
+    NO LESS** (`SIM_PATCH` 26): its intake is bolted on, 18 in with it out, and only with the POLLEN head opposite the intake,
+    so the coercer swaps the two heads before it moves them (`sameSpots`). Side by side is 16 in wide, over two intakes too.
+    Front and back over two intakes, or left and right over side ones, fits no legal size: it becomes the diagonal (`fit/double`).
   - Two heads clear each other whichever way each one faces. `BB3_TURRET_R` 4.17 and `BB3_NECTAR_TURRET_R` 4.7 are the drawn heads' own sweeps, and
     `BB_HEAD_REACH` their nose, tail and side: lane FIT measures all of them, so a redrawn head that grows fails there.
   - `bbDumperStand` is a dumper's four feet (its bucket is as wide as they allow, and `bbDumperLine` the line it
@@ -902,8 +904,9 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
       press at the start lowers at once. FOLDING is everything below. `bbStageRules` is the one place that applies it.
       - **By size**: Fixed where chassis and reach (and `BB_SIDE_ROLLER_PROTRUDE`) are 18 in or less both ways, else
         Folding. StarterBot, Pollinator and Skimmer are Fixed at exactly 18.0 in; Forager and Sniper fold.
-      - **Under a turret on posts** (`bbIntakePosted`: a deck lip of 1.4 in or more over any mouth) it is Fixed at any
-        size, a sandbox robot's too: the posts stand where the stage would swing.
+        A launcher on the mouth's own edge pushes the drawing further out (`BbStageRule.proud`), and that counts.
+      - **Under a turret on posts** (`bbIntakePosted`: a deck lip of 1.4 in or more over any mouth) it is Fixed, a sandbox
+        robot's too: the posts stand where the stage would swing. So such a robot has to fit 18 in with its intake out.
       - **The player's pick** is `BbIntakeSpec.arm` ("Intake arm" in the builder). The coercer keeps it only where it fits
         and differs from the build's own answer. Fixed past 18 in is a sandbox robot's alone. An import has no pick, nor
         has a build none of whose mouths could fold (`bbIntakeArmMatters`).
@@ -947,9 +950,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     - Bots, autos and Zenith's outline read the LOWERED footprint: that is what drives. An import has no stage.
   - **What folds inside 18 in.** `L.out` is how far the folded stage stands past the frame. The robot fits if
     its length (or width, for a flank) plus the `out` of both ends is 18 or less. Every starter robot fits
-    (`intake/cube`). On a plain sweeper at 16 in tall, 73 of 80 POLLEN builds and 51 of 80 mixed ones do (a
-    ratchet). What does not: a chassis within `out` of 18 in, which is most at 16 in long and all at 18; a
-    launcher right over the mouth on a 14 in robot, where the stage has nowhere to go (3 to 5 in).
+    (`intake/cube`), and so does every other standard one: the chassis is cut until it does (`legal.ts`, below).
   - **UNDER A HEAD OR A BEARING IT HANGS BACK INSTEAD** (`L.tuck`): the arms swing up past both sides of the panel and the
     roller hangs under it. No second stage on such a mouth, and a NECTAR bar stays near parked (`barStow`). Tried where
     the ordinary fold ends over 1.6 in out, and kept for half an inch under a lip, three quarters elsewhere.
@@ -3401,6 +3402,20 @@ positions.
 - **The Zenith robot file** writes the hull's box with the centre of rotation where the origin sits
   in it (both axes), and the mouths `bbImportMouths` resolves (placed span, roller line), not the
   whole edge of a symmetric box.
+
+⚠️ **EVERY STANDARD ROBOT IS A LEGAL SIZE, AND `legal.ts` IS THE ONE PLACE THAT SAYS SO** (`SIM_PATCH` 26; owner,
+2026-12-28: "There are still robots that are illegal"). Nothing had asked R102 of the length and width: over half the
+builder's range started past 18 in, the worst at 27.3, and R105's budget left out side rollers, a lowered ramp and the
+claw. `bbSizeOver` is inches over, per axis: `bbStartBox` (intake folded, or bolted on and out) against 18 × 18, and `bbFullBox`
+(everything out at once, a turret's swing too) against 18 × 24 either way round.
+- `bbFitBuild` cuts the chassis on the dial's grid until it is legal, launcher and Box Tube where they are if it can. Then a
+  shorter reach (`sloped`), then one front mouth (`coerce.ts`): side rollers at both ends with a double or a NECTAR head. `bbSizeLimits` stops the dials there. A stored robot loads trimmed.
+- ⚠️ **HEIGHT IS COERCED BEFORE THE SIZE**: how far an intake folds in goes with the deck over it. `keyOf` (`deck.ts`) has to name
+  every field the fold reads, or two builds share one answer.
+- ⚠️ **THE LEGAL SIZES HAVE HOLES** (11 and 12 in, not 11.5), so the builder's dial steps over them (`setSize`).
+- `proud` is how far the drawing stands past the solid, measured on 1,040 robots. The physics does not read it. Lane LEGAL
+  measures drawn vertices: redraw an intake and it says so.
+- A SANDBOX robot answers to R105 alone. An import is its CAD. R503 (8 motors, 8 servos) is not checked: no build says how many it has.
 
 **THE CHASSIS GOES TO 18 × 18** (owner, 2026-09-24: "why is max width/length 17 not 18?").
 `BB_MAX_LENGTH`/`BB_MAX_WIDTH` are `ROBOT_MAX_SIZE` (R102's cube); the 17 was a "working inch"

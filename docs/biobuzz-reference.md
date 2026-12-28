@@ -350,8 +350,9 @@ card the whole alliance (§10.6.3).
 - **R102** STARTING CONFIGURATION 18 × 18 × 18 in; preloaded elements may extend outside.
 - **R105** expanded envelope **18 × 24 × 29 in tall**, physically constrained, one assembly.
   So a robot expands along ONE horizontal axis only (`BB_PRISM` 24 / `BB_PRISM_NARROW` 18,
-  either orientation). `bbSizeLimits` budgets the deployed sweepers AND the Box Tube's
-  `BB_PLACE_REACH` against it.
+  either orientation). Unlinked mechanisms count together (Fig 12-5) and a turret through its whole swing
+  (Fig 12-6). `src/games/biobuzz/legal.ts` holds every standard robot to this and to R102.
+- **R503** at most **8 motors and 8 servos**. Not modelled: a build does not say how many it has.
 - **R104** no weight limit. **G407** effectively caps the hopper at **4** elements.
 - A 29-in robot is taller than the 25.5-in bottom of the down-HIVE — 2D sim ignores it.
 

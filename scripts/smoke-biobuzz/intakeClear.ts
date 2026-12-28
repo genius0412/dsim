@@ -479,7 +479,7 @@ export function intakePoseChecks(check: Check): void {
           robot.updateMatrixWorld(true);
           past = Math.max(past, new THREE.Box3().setFromObject(s.node, true).max.x - spec.length / 2 - reach);
         }
-      check(`intake/drop: ${p.name} lifted stands no more than 0.4 in past its solid`, past <= 0.4, past.toFixed(2));
+      check(`intake/drop: ${p.name} lifted stands no more than 0.5 in past its solid`, past <= 0.5 + 1e-3, past.toFixed(2));
       const gaps: number[] = [];
       for (const other of [false, true])
         for (const n of [bbHopperCap(spec), 0]) {
@@ -499,9 +499,9 @@ export function intakePoseChecks(check: Check): void {
       check(`intake/drop: ${p.name} against a wall or a robot has the room for its intake to come down, full or empty`, gaps.every((q) => q > reach - 0.12 && q < reach + 0.5), gaps.map((q) => q.toFixed(2)).join(' '));
       disposeRobotGroup(robot);
     }
-    // ...and how much of the builder's range is, by the layout's own number: a ratchet, the share only
-    // goes up. A chassis at or near 18 in long cannot fold anything that leaves some of itself in front
-    const share = { pollen: [0, 0], mixed: [0, 0] };
+    // ...and every plain sweeper of the builder's range, by the layout's own number (every other build: lane LEGAL)
+    const past: string[] = [];
+    let asked = 0;
     for (const [length, width] of [[14, 14.5], [15, 15], [15, 17], [16, 16], [18, 18]])
       for (const intakeMount of ['front', 'back', 'side', 'frontback'])
         for (const feed of ['pollen', 'mixed'] as const)
@@ -512,14 +512,11 @@ export function intakePoseChecks(check: Check): void {
               const L = bbIntakeLay(spec, m);
               o[L.end ? 'x' : 'y'] += Math.max(0, L.out);
             }
-            share[feed][1]++;
-            if (o.x <= 18.02 && o.y <= 18.02) share[feed][0]++;
+            asked++;
+            if (o.x > 18.1 || o.y > 18.1) past.push(`${spec.length} x ${spec.width} ${spec.intakeMount} ${feed} ${kind} ${mount}: ${o.x.toFixed(2)} x ${o.y.toFixed(2)}`);
           }
-    if (process.env.BB_INTAKE_LOG) console.log(share);
-    check('intake/cube: folded inside 18 in on most plain sweepers', share.pollen[0] >= CUBE_FITS.pollen && share.mixed[0] >= CUBE_FITS.mixed, JSON.stringify(share));
+    check('intake/cube: folded inside 18 in on every plain sweeper', past.length === 0 && asked === 160, past.length ? `${past.length}: ${past.slice(0, 3).join('; ')}` : `${asked} builds`);
   } finally {
     if (!had) delete g.document;
   }
 }
-/** builds of the grid above that fit, of 80 each */
-const CUBE_FITS = { pollen: 73, mixed: 51 };

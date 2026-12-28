@@ -3482,7 +3482,7 @@ function robotDetailChecks(check: Check): void {
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
       Pollinator: [5752, 38, 33],
-      Forager: [5835, 38, 32],
+      Forager: [5803, 38, 32],
       Skimmer: [5964, 50, 45],
       Sniper: [7397, 63, 56],
       StarterBot: [3936, 42, 37],

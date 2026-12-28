@@ -54,11 +54,13 @@ import {
   bbIntakeMountOf,
   bbShooterEdgeOf,
   edgeGeom,
+  type BbEdge,
+  bbIntakeEdges,
 } from './mounts';
-import { BB_TUBE_FLANGE, BB_TUBE_INSET, bbBodyPlan, bbDumperStand, bbFitBuild, bbFitFloor, bbTubeBase, turretLocal } from './deck';
+import { BB_TUBE_FLANGE, BB_TUBE_INSET, bbBodyPlan, bbDumperStand, bbFitBuild, bbFitCeil, bbFitFloor, bbTubeBase, turretLocal } from './deck';
 // `mechs.ts` is a LEAF over `types` + `mounts`, so this import adds no cycle — the same reason
 // `mounts.ts` itself is safe to import here.
-import { type BbIntakeKind, bbHeadSize, bbLauncherOf, bbLiftOf, bbResolveMount2 } from './mechs';
+import { type BbIntakeKind, bbHeadSize, bbIntakeKindOf, bbLauncherOf, bbLiftOf, bbRampMouth, bbResolveMount2 } from './mechs';
 // THE FIELD'S DIMENSIONS ARE GENERATED FROM THE CAD, NOT TYPED HERE (owner ruling, 2026-09-18:
 // "the CAD is authoritative for dimensions"). `fieldDims.gen.ts` is written by `npm run
 // field-cad` out of `public/models/biobuzz/field-measurements.json`, and its header states the
@@ -2658,11 +2660,11 @@ export const BB_MAX_WIDTH = ROBOT_MAX_SIZE;
  *      • front / back → one reach off the LENGTH
  *      • front+back   → TWO reaches off the LENGTH (a sweeper on each end)
  *      • side         → TWO reaches off the WIDTH (a sweeper on each flank)
- *    THE BOX TUBE COUNTS TOO. Its placement point (`bbPlacePointLocal`) sits `BB_PLACE_REACH`
- *    past the footprint along the tube's mount direction, and the tube is the structure that
- *    reaches it, so it occupies that much of the envelope: an END mount off the length, a
- *    FLANK mount off the width, and a CORNER mount its diagonal's component off BOTH. It used
- *    to be left out, which let the builder offer a maxed chassis whose tube poked past R105.
+ *    THE BOX TUBE COUNTS TOO, by the claw's drawn reach (`BB_TUBE_OUT`): an END mount off the
+ *    length, a FLANK mount off the width, a CORNER mount off BOTH. So do side rollers and a
+ *    lowered FLOWER ramp (`bbEnvelopeReach`), and a turret's swing (`legal.ts`).
+ *    R102 COUNTS TOO, since 2026-12-28: the ceiling is the biggest chassis that STARTS inside
+ *    18 x 18 with its intake folded and its launcher where it is (`bbFitCeil`, `legal.ts`).
  *    NOT floored to the minimum on purpose: when the deployed sweepers leave nothing legal
  *    the max drops BELOW the min, and `bbMountFits` is what reports that combination as
  *    impossible. Flooring here would instead hand back a robot that overruns the prism.
@@ -2685,8 +2687,8 @@ export const BB_MAX_WIDTH = ROBOT_MAX_SIZE;
  * raw length and width across to `coerceBiobuzzSpec`, so this is the only size clamp a BIOBUZZ
  * spec meets, and the builder never offers a size the coercer refuses.
  *
- * ⚠️ THE PRISM-DERIVED MAXIMUMS ARE FLOORED TO `BB_SIZE_STEP`. A corner Box Tube reaches
- * `BB_PLACE_REACH · √½` (1.669…) along each axis, so `18 − reach` is 16.331227996399747, and the
+ * ⚠️ THE PRISM-DERIVED MAXIMUMS ARE FLOORED TO `BB_SIZE_STEP`. A corner Box Tube's reach was taken as
+ * `BB_PLACE_REACH · √½` (1.669…) along each axis, so `18 − reach` was 16.331227996399747, and the
  * coercer clamped a chassis to exactly that, which the builder printed as a 15-digit width
  * (owner report, 2026-09-13). Flooring keeps the limit inside the prism, keeps coercion
  * idempotent, lands every clamped size on the slider's own grid, and re-coerces a robot already
@@ -2702,7 +2704,9 @@ export function bbSizeLimits(spec: RobotSpec): {
   if (spec.imported) return limits;
   // ...and no smaller than some placing of its launcher and Box Tube fits on
   const floor = bbFitFloor(spec, { length: limits.minLength, width: limits.minWidth });
-  return { ...limits, minLength: floor.length, minWidth: floor.width };
+  // ...and no bigger than it is legal at (`legal.ts`)
+  const ceil = bbFitCeil(spec, { length: limits.maxLength, width: limits.maxWidth });
+  return { minLength: floor.length, minWidth: floor.width, maxLength: ceil.length, maxWidth: ceil.width };
 }
 /** ...the prism's own half of it: what R105 leaves, whatever the chassis has to carry */
 export function bbPrismLimits(spec: RobotSpec): { minLength: number; maxLength: number; minWidth: number; maxWidth: number } {
@@ -2713,25 +2717,28 @@ export function bbSizeGrid(spec: Pick<RobotSpec, 'sandbox'>): number {
   return spec.sandbox ? SANDBOX_LIMITS.size.step : BB_SIZE_STEP;
 }
 
+/** how far past the chassis the Box Tube's claw reaches with the arm out at a flower (in), over an edge and over
+ * each edge of a corner. Drawn and measured: the jaws close round the bore, past the placement point itself */
+export const BB_TUBE_OUT = { edge: 2.85, corner: 2.9 } as const;
+
 /**
- * How far past the CHASSIS box this build's deployed structure reaches along each chassis
- * axis, in total over both ends of that axis (in): sweepers plus the Box Tube. The one
- * description of "what R105 has to contain besides the frame", shared by `bbSizeLimits` and
- * the smoke lane, so the envelope and the check against it cannot measure different robots.
+ * HOW FAR PAST THE CHASSIS EACH SIDE OF THIS BUILD REACHES WITH EVERYTHING OUT (in): its intake, side rollers and
+ * all, the FLOWER ramp down, and the Box Tube's arm. The one description of "what R105 has to contain besides the
+ * frame", shared by the size limits and `legal.ts`, which adds a turret's swing to it.
  */
-export function bbEnvelopeReach(spec: RobotSpec): { length: number; width: number } {
-  const reach = INTAKE_PRESETS[spec.intake].reach;
-  const mount = bbIntakeMountOf(spec);
-  const ends = mount === 'front' || mount === 'back' ? 1 : mount === 'frontback' ? 2 : 0;
-  const flanks = mount === 'side' ? 2 : 0;
+export function bbEnvelopeReach(spec: RobotSpec): Record<BbEdge, number> {
+  const out: Record<BbEdge, number> = { front: 0, back: 0, left: 0, right: 0 };
+  const reach = bbIntakeReach(spec) + bbArchetypeWallExtra(bbIntakeKindOf(spec));
+  const ramp = bbRampMouth(spec);
+  for (const e of bbIntakeEdges(bbIntakeMountOf(spec))) out[e] = reach + (e === ramp ? BB_RAMP_OUT : 0);
   const lift = bbLiftOf(spec);
-  // `Math.abs` of the exact unit vector: 1 on the axis an edge mount points along, 0 on the
-  // other, and SQRT1_2 on both for a corner, which is where a diagonal tube's tip actually is.
-  const tube = lift ? MOUNT_DIR[lift.mount] : { x: 0, y: 0 };
-  return {
-    length: ends * reach + Math.abs(tube.x) * BB_PLACE_REACH,
-    width: flanks * reach + Math.abs(tube.y) * BB_PLACE_REACH,
-  };
+  if (lift) {
+    const d = MOUNT_DIR[lift.mount];
+    const far = d.x && d.y ? BB_TUBE_OUT.corner : BB_TUBE_OUT.edge;
+    if (d.x) out[d.x > 0 ? 'front' : 'back'] = Math.max(out[d.x > 0 ? 'front' : 'back'], far);
+    if (d.y) out[d.y > 0 ? 'left' : 'right'] = Math.max(out[d.y > 0 ? 'left' : 'right'], far);
+  }
+  return out;
 }
 
 /** the Frame sliders' step (in) — and the grid a size LIMIT derived from the prism is floored to
@@ -2774,7 +2781,8 @@ function bbEnvelope(spec: RobotSpec): {
   lengthLong: boolean;
   prismFits: boolean;
 } {
-  const ext = bbEnvelopeReach(spec);
+  const far = bbEnvelopeReach(spec);
+  const ext = { length: far.front + far.back, width: far.left + far.right };
   // BIOBUZZ's own floor only (owner: 10 x 10 robots): DECODE's per-intake and swerve floors house a
   // funnel and corner modules that this game's sweeper does not have
   const minLength = spec.sandbox ? SANDBOX_LIMITS.size.min : BB_MIN_LENGTH;
@@ -3293,8 +3301,9 @@ const BB_PRESET_BUILDS: readonly RobotSpec[] = [
     // Reaction's Hauler card verbatim, name and team line both. This build scores 63.6 over
     // eight seeds, the second best on the list.
     //   height: 15, low for the robot that pushes.
+    //   length: 14, what R102's 18 in leaves with the front intake folded against the dumper (`legal.ts`).
     name: 'Forager', teamName: 'Dumper · sweeps both ends, shifts to push', teamNumber: 0,
-    length: 15, width: 17, heightIn: 15, intake: 'sloped', massLb: 30.5, drivetrain: 'butterfly',
+    length: 14, width: 17, heightIn: 15, intake: 'sloped', massLb: 30.5, drivetrain: 'butterfly',
     driveRpm: 420, tankRpm: 300, flywheelInertia: 0, canSort: false,
     scoreMode: 'dumper',
     intakeMount: 'frontback', shooterMount: 'front',

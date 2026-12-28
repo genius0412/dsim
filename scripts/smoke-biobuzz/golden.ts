@@ -57,14 +57,16 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // gate. With the intakes held down the scene lands on the row it had, '@ intake down', and so does every stamped row.
     // `SIM_PATCH` 25 (2026-12-28): a brief push of an opponent's NECTAR is bulldozing (G408). Only penalty state moves;
     // `fixed.ts` pins the physics apart from it. Stamped 24, the scene still lands on the row it had.
-    'biobuzz 2v2 (2d)': ['ad551ca3662a7248', '4616432e5f200675', '5b5b2ca342dcf182', '92c567f4521b7407', '9642e7f455d6e883', '2a2967c8b44607e4'],
-    'biobuzz 2v2 (2d) @ patch 24': ['ad551ca3662a7248', 'b16e395305297166', '4230d5016ff62288', '0ce7158bcb2ee295', '9642e7f455d6e883', '2a2967c8b44607e4'],
-    'biobuzz 2v2 (2d) @ intake down': ['ebaba70c07eb22ec', '7da7995aa460c7d9', 'e118ad5585c40051', 'f8e1ecf39d9702a6', '23d1e3a42588f044', 'd7b480b14ef5d8ba'],
-    'biobuzz 2v2 (2d) @ patch 17': ['ebaba70c07eb22ec', '4c8da66903e56fbd', '7e9b56cf44515bee', '8c88d39a64e5a7ec', 'b9e5ba5eb6e56f32', '48a05a896bb5f333'],
-    'biobuzz 2v2 (2d) @ patch 16': ['1787f9db6e42a6cf', '86d58535885a3052', 'ba6ec9bf762d24dc', '6b1bf73d7f1fe16f', 'fe56c160b93cf5e0', '0b85325cc573c0c2'],
-    'biobuzz 2v2 (2d) @ patch 15': ['e65f7c3964230913', '6f68588aa66c4d59', 'e286a07b1924a9be', '6f0b8bfba1c7f575', '1c4d19edb45e82c8', '139f02a2a492f95f'],
-    'biobuzz 2v2 (2d) @ patch 12': ['e65f7c3964230913', '6f68588aa66c4d59', 'e286a07b1924a9be', '6f0b8bfba1c7f575', '1c4d19edb45e82c8', '139f02a2a492f95f'],
-    'biobuzz 2v2 (2d) @ patch 9': ['e65f7c3964230913', '78ee7ede50f13a73', '690998697402db43', '79b61750ed681c3c', 'a93fd52a26d79c19', '1f5e7486654de10b'],
+    // `SIM_PATCH` 26 (2026-12-28): a robot over the size rules is trimmed, and the scene's Forager is 14 in long, not 15. No
+    // gate, so every 2D row was re-pinned; the StarterBot of the 3D solo is the size it was.
+    'biobuzz 2v2 (2d)': ['e73f4f09835c2a5a', '27f64560727c9c70', '9d19f1a53e220eed', 'd64c33f037509580', '3d1bfd2739841cd6', 'a15d7365ecffd994'],
+    'biobuzz 2v2 (2d) @ patch 24': ['e73f4f09835c2a5a', 'ca9dfa55fb95560b', 'd5a4bf253edd92fd', 'e4914c7d9db812e8', '9a7617d8fb76888e', '899bbd351320f3a4'],
+    'biobuzz 2v2 (2d) @ intake down': ['ec629ae50170c3db', 'dd42346db5c48c39', '6a25e70a06139728', 'a431b847689371f0', '722396467768f8bf', 'd5f347c019f56911'],
+    'biobuzz 2v2 (2d) @ patch 17': ['ec629ae50170c3db', 'c75565f8d508714b', 'c48a9f9dea1a8660', '3f579555e0d0e90a', '3677df43f3cc10f8', '8edfc9d67800c633'],
+    'biobuzz 2v2 (2d) @ patch 16': ['43bd74131866b068', '2dc48f89640e8d93', '5b27ef4f245f4ee3', '0d8976615481ee74', '3a1c2b2c3cf4c106', '3782b1ecc51b4587'],
+    'biobuzz 2v2 (2d) @ patch 15': ['13f8e8166bdb3f37', '4d4b2e698c129d85', 'fb2edbd35e94c4af', '6baca8c16e5b810b', 'b03ea96fd3e60db4', '5b053fe62ce625a0'],
+    'biobuzz 2v2 (2d) @ patch 12': ['13f8e8166bdb3f37', '4d4b2e698c129d85', '77ff744810034722', 'db39f8e3cf376b14', '44bae5e5b5c16cef', 'b181a98659df92ee'],
+    'biobuzz 2v2 (2d) @ patch 9': ['13f8e8166bdb3f37', 'ed7d0f0a15ffa7f4', '11b1d4f31a150669', '46d59dcdd8d91f09', 'fabda89ee79a211f', 'cc7f3502e2e7fe25'],
     // `SIM_PATCH` 20 (2026-12-26): the 3D robot starts with its intake folded, so with no intake out in front of
     // it for the first ticks, and lifts it when its four preloaded POLLEN leave no room. The rule has no gate; with
     // the intake held down the scene still lands on the row it had, which is '@ intake down'.

@@ -85,7 +85,7 @@ import {
   type BbCellWhy,
 } from './labels';
 import { bbIntakeArmFits, bbIntakeArmMatters, bbIntakeFolds } from './intakeStage';
-import { bbDials } from './robotConfig';
+import { bbCoerceSpec, bbDials } from './robotConfig';
 
 /**
  * The BIOBUZZ half of the My Robot builder — the `GameModule.Builder` slot.
@@ -436,6 +436,15 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
     send(launcher, lift ?? { kind, mount });
   }
 
+  /** a size dial steps over the few sizes in its range the robot cannot be (how far an intake folds in goes with
+   *  the size), so a key press on one never sticks */
+  function setSize(k: 'length' | 'width', v: number) {
+    const way = v < spec[k] ? -1 : 1;
+    let to = v;
+    if (!typed) while (to >= dials[k].min && to <= dials[k].max && bbCoerceSpec({ ...spec, [k]: to })[k] !== to) to += way * BB_SIZE_STEP;
+    setSpec({ [k]: to >= dials[k].min && to <= dials[k].max ? to : v });
+  }
+
   const blockers = bbLauncherBlocker(launcher);
   // WHAT IS ALREADY ON THE CHASSIS, for the maps below. Each map draws the OTHER mechanisms so a
   // placement is made against the whole robot rather than against nine bare words.
@@ -470,7 +479,7 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
             spoken="inches"
             show={`${dialText(spec.length, BB_SIZE_STEP)}"`}
             typed={typed}
-            onChange={(length) => setSpec({ length })}
+            onChange={(length) => setSize('length', length)}
           />
           <DialField
             label="Width"
@@ -480,7 +489,7 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
             spoken="inches"
             show={`${dialText(spec.width, BB_SIZE_STEP)}"`}
             typed={typed}
-            onChange={(width) => setSpec({ width })}
+            onChange={(width) => setSize('width', width)}
           />
           <DialField
             label="Mass"

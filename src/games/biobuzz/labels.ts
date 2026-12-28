@@ -307,4 +307,5 @@ export const BB_NO_FIT: Record<BbCellWhy, string> = {
   mouth: 'intake side',
   deck: 'too small here',
   launcher: 'launcher is here',
+  size: 'robot over 18 in',
 };

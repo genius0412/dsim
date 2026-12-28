@@ -35727,7 +35727,7 @@ function impPlayCheck(g: GameId): void {
  * the same — the game's solve squeezes both (no pin round), and the import adds nothing to it */
 {
   const press = (imported?: ImportedRobot) => {
-    const { w, step: st } = impWorld('biobuzz', [{ length: 18, width: 16, imported }], 5);
+    const { w, step: st } = impWorld('biobuzz', [{ length: 14, width: 16, imported }], 5); // (a size a standard robot can be too: R102)
     w.match.phase = 'teleop';
     w.match.phaseTimeLeft = 100;
     const half = simModuleFor('biobuzz').bounds.halfY;
@@ -35741,9 +35741,9 @@ function impPlayCheck(g: GameId): void {
     r.heading = Math.PI / 2;
     r.vel = { x: 0, y: 0 };
     for (let t = 0; t < 120; t++) st(w, SIM_DT, new Map([[0, cmd({ driveY: -1, leftDrive: -1, rightDrive: -1 })]]));
-    return polyFeature([{ x: -9, y: -8 }, { x: 9, y: -8 }, { x: 9, y: 8 }, { x: -9, y: 8 }], rot({ x: ball.pos.x - r.pos.x, y: ball.pos.y - r.pos.y }, -r.heading)).depth;
+    return polyFeature([{ x: -7, y: -8 }, { x: 7, y: -8 }, { x: 7, y: 8 }, { x: -7, y: 8 }], rot({ x: ball.pos.x - r.pos.x, y: ball.pos.y - r.pos.y }, -r.heading)).depth;
   };
-  const box: ImportedRobot = { ...IMP_NOSE, hull: [{ x: -9, y: -8 }, { x: 9, y: -8 }, { x: 9, y: 8 }, { x: -9, y: 8 }] };
+  const box: ImportedRobot = { ...IMP_NOSE, hull: [{ x: -7, y: -8 }, { x: 7, y: -8 }, { x: 7, y: 8 }, { x: -7, y: 8 }] };
   const a = press(undefined);
   const b = press(box);
   check('BIOBUZZ: an import squeezes a wall POLLEN exactly as a standard chassis of the same size does', Math.abs(a - b) < 0.05, `standard ${a.toFixed(3)}, import ${b.toFixed(3)}`);
@@ -38435,58 +38435,59 @@ function impPlayCheck(g: GameId): void {
 // EVERY BIOBUZZ ROW HERE AND IN THE `_PATCHn` TABLES BELOW WAS RE-RECORDED 2026-12-26 FOR `SIM_PATCH` 21: launchers and
 // the Box Tube stand whole on the deck (`src/games/biobuzz/deck.ts`), and that rule has no gate. DECODE's and Chain
 // Reaction's did not move. Again 2026-12-27 for `SIM_PATCH` 22, no gate either: the lip, the two-size head and the folded start.
+// And again 2026-12-28 for `SIM_PATCH` 26, no gate: all four robots were over the size rules (`legal.ts`) and are trimmed.
 const L2_MECH_PINS: Record<string, string> = {
   decode: 'held=3611 2049313317:2420555697 2788731338:1198073570 1577943677:3474038497',
   chain: 'held=2913 280568408:432347152 3067491810:3978456955 2730570165:2501872899',
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
-  biobuzz: 'held=2169 656641020:3282683824 1214768170:3549377627 1799993521:785653025',
+  biobuzz: 'held=2287 2431857680:1615811556 2614843440:2462102758 3364165288:754041917',
   // re-recorded again for `SIM_PATCH` 24, no gate: the intakes that fit 18 in are bolted on. With every intake folding
   // again it is the pin it had, held=706 3769757327:3120077562 997766378:923694026. The 2D one did not move
-  bb3d: 'held=721 41970432:749482621 145403336:3017013017',
+  bb3d: 'held=639 1893972824:69839429 1564386466:3162878482',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-28 for `SIM_PATCH` 25 (a brief push of an opponent's NECTAR is bulldozing):
 // the worldHash halves, the physics, are unchanged. The patch-24 runs must still be the old pins.
 const L2_MECH_PINS_PATCH24 = {
-  biobuzz: 'held=2169 656641020:3669384901 1214768170:3902662839 1799993521:1336478691',
-  bb3d: 'held=721 41970432:749482621 145403336:2612450913',
+  biobuzz: 'held=2287 2431857680:3437821296 2614843440:4052611593 3364165288:2514112622',
+  bb3d: 'held=639 1893972824:69839429 1564386466:2756784514',
 };
 // `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 20 (the intake folds and lifts, and a robot starts nearer the wall its
 // back mouth faces); with the intakes held down it lands on this, as before
-const L2_MECH_PIN_PATCH19_BB3D = 'held=724 192844375:1560416177 2877147303:3116516230';
+const L2_MECH_PIN_PATCH19_BB3D = 'held=733 1052289673:1980394394 4149957298:1336878284';
 // `biobuzz` and `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 18: the grip starts where the drawn wheels touch
 // an element. The patch-17 runs must still be the old pins.
 const L2_MECH_PINS_PATCH17 = {
-  biobuzz: 'held=1967 2753341619:2525688465 237211313:1443439454 3353331179:2305927977',
-  bb3d: 'held=610 1689472210:112586012 1628400600:558465160',
+  biobuzz: 'held=2041 927313521:1043110254 3822775472:920671631 2469527897:1712463817',
+  bb3d: 'held=670 1414305971:1231928728 2861010005:3408934882',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 17: a launcher stands on the upper body. The
 // patch-16 runs must still be the old pins.
 const L2_MECH_PINS_PATCH16 = {
-  biobuzz: 'held=2388 2117990386:438359952 1760390206:2027527792 1341224881:1383251646',
-  bb3d: 'held=1046 2714147685:3612626638 3509364499:183814874',
+  biobuzz: 'held=2154 1684241533:248439107 2495900505:3249155021 2424680694:1415818051',
+  bb3d: 'held=1200 304282760:2857011470 3157445559:2555228693',
 };
 // `biobuzz` and `bb3d` re-pinned 2026-12-25 for `SIM_PATCH` 16: an intake is open at its ends to an
 // element. The patch-15 runs must still be the old pins.
 const L2_MECH_PINS_PATCH15 = {
-  biobuzz: 'held=1495 2589967795:181085174 2320634423:1273795693 899285392:1397627844',
-  bb3d: 'held=619 825758979:3748463757 3939270400:896733593',
+  biobuzz: 'held=338 3337098494:541484166 1347119805:686909890 2704492843:2922858088',
+  bb3d: 'held=592 2296948334:39633208 2605272734:523302461',
 };
 // `bb3d` re-pinned 2026-12-16 for `SIM_PATCH` 15 (only boxes meet the tiles; a robot's cylinder has a
 // contact skin): its scene has side rollers and turrets. The patch-14 run must still be the old pin.
-const L2_MECH_PINS_PATCH14 = { bb3d: 'held=617 1831512400:1076850753 1874265047:4232098409' };
+const L2_MECH_PINS_PATCH14 = { bb3d: 'held=795 3005541130:3094096446 2913908008:1931419331' };
 // `biobuzz` re-pinned 2026-11-01 for `SIM_PATCH` 13 (G407/G408 per TU07): only penalty state moved —
 // the worldHash halves are the same. The patch-12 run must still be the old pin.
-const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=1495 2589967795:215422914 2320634423:31464562 899285392:2111425578' };
+const L2_MECH_PINS_PATCH12 = { biobuzz: 'held=338 3337098494:541484166 1347119805:686909890 2704492843:2922858088' };
 // `biobuzz` re-pinned 2026-10-24 for `SIM_PATCH` 10: the double turret and the dumper are POLLEN +
 // NECTAR intakes and take the opponent's NECTAR now. The patch-9 run must still be the old pin.
-const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=1324 2589967795:215422914 2828089576:1077208920 3949276821:2057002894' };
+const L2_MECH_PINS_PATCH9 = { biobuzz: 'held=338 3337098494:541484166 1347119805:686909890 2704492843:2922858088' };
 // `bb3d` re-pinned 2026-10-04 for `SIM_PATCH` 7 (the FLOWER plates over their measured outline); the
 // old pin is the patch-6 run's, checked beside it.
-const L2_MECH_PINS_PATCH6 = { bb3d: 'held=617 3343809531:202585394 447680336:3214306241' };
+const L2_MECH_PINS_PATCH6 = { bb3d: 'held=732 2922149625:4212424596 2566035584:1879616074' };
 // `bb3d` re-pinned 2026-10-02 for `SIM_PATCH` 3 (the 3D wall square-up inside the solve); the old
 // pin is the patch-2 run's, checked beside it — see `IMP_STANDARD_PINS_PATCH2`.
-const L2_MECH_PINS_PATCH2 = { bb3d: 'held=646 2208108745:2847092697 2591183420:593690754' };
+const L2_MECH_PINS_PATCH2 = { bb3d: 'held=722 3362103427:3200548068 1787882600:4092782843' };
 const L2_MECH_SPECS: Record<'decode' | 'chain' | 'biobuzz', Partial<RobotSpec>[]> = {
   decode: [
     { intake: 'sloped', canSort: true },
@@ -38543,12 +38544,12 @@ function l2MechCmd(w: World, i: number, tick: number): RobotCommand {
   };
 }
 
-function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
+function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number, seed = 777): string {
   const key = g === 'bb3d' ? 'biobuzz' : g;
   const mod = simModuleFor(key);
   const w = mod.createWorld(
     'match',
-    777,
+    seed,
     L2_MECH_SPECS[key].map((s, i) => ({
       id: i,
       alliance: i % 2 === 0 ? 'blue' : 'red',
@@ -38595,8 +38596,8 @@ function l2MechRun(g: GameId | 'bb3d', ticks: number, patch?: number): string {
   check('imported mechanisms: …and under SIM_PATCH 15 (an intake with solid sides) the 2D run lands on the pin it had before patch 16', old15 === L2_MECH_PINS_PATCH15.biobuzz, old15);
   const old9 = l2MechRun('biobuzz', 900, 9);
   check('imported mechanisms: …and under SIM_PATCH 9 (opponent NECTAR refused at the intake) the 2D run lands on the pin it had before patch 10', old9 === L2_MECH_PINS_PATCH9.biobuzz, old9);
-  // (else no robot here meets the opponent's NECTAR, and the pin above says nothing about the rule)
-  check('imported mechanisms: ...and that rule is what the 2D run turns on: under SIM_PATCH 10 it goes another way', l2MechRun('biobuzz', 900, 10) !== old9);
+  // (no robot of the pinned match meets the opponent's NECTAR since `SIM_PATCH` 26 trimmed them; in this one they do)
+  check('imported mechanisms: ...and that rule is what a 2D run turns on: under SIM_PATCH 10 it goes another way', l2MechRun('biobuzz', 900, 10, 778) !== l2MechRun('biobuzz', 900, 9, 778));
   const old12 = l2MechRun('biobuzz', 900, 12);
   check('imported mechanisms: …and under SIM_PATCH 12 (G407/G408 before TU07) the 2D run lands on the pin it had before patch 13', old12 === L2_MECH_PINS_PATCH12.biobuzz, old12);
 }
@@ -47245,7 +47246,7 @@ function fxImportFixed(): RobotSpec {
   const newest = gates.reduce((a, g) => (g.n > a.n ? g : a), { n: 0, at: '' });
   check('sim patch: the gates were found (the next check is not vacuous)', gates.length >= 20, String(gates.length));
   // patches with no gate, each by the owner's decision: their rule runs for every replay (the ledger says so)
-  const ungated = [20, 21, 22, 23, 24]; // the BIOBUZZ 3D intake that folds and lifts; the build rules (`deck.ts`), twice; the fold in 2D; the bolted intake
+  const ungated = [20, 21, 22, 23, 24, 26]; // the BIOBUZZ 3D intake that folds and lifts; the build rules (`deck.ts`), twice; the fold in 2D; the bolted intake; the size rules (`legal.ts`)
   check(
     'sim patch: SIM_PATCH is the newest gate the code has, or a patch named as having none (a lower value stamps every new replay below rules it was recorded with)',
     Math.max(newest.n, ...ungated) === Cfg.SIM_PATCH && ungated.every((n) => !gates.some((g) => g.n === n) && readFileSync('src/config.ts', 'utf8').includes(` *  ${n}  BIOBUZZ`)),

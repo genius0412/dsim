@@ -69,6 +69,7 @@ export function closedBodyChecks(check: Check): void {
       { kind: 'fixed', mount: 'front' },
       { kind: 'twinturret', mount: 'right', mount2: 'left' },
       { kind: 'twinturret', mount: 'front', mount2: 'back' },
+      { kind: 'twinturret', mount: 'back', mount2: 'front' },
     ];
     const outside: string[] = [];
     const top: string[] = [];
