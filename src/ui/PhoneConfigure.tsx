@@ -231,8 +231,8 @@ export function PhoneAbout({
 }: {
   wrapped?: ComponentProps<typeof HomeMenu>['wrapped'];
   onTutorial?: () => void;
-  /** run first-time setup again */
-  onSetup: () => void;
+  /** run first-time setup again; absent inside a Discord Activity */
+  onSetup?: () => void;
 }) {
   const [stats, setStats] = useState<GlobalStats | null>(null);
   useEffect(() => {
@@ -272,9 +272,11 @@ export function PhoneAbout({
               Play the tutorial
             </button>
           )}
-          <button className="ds-btn ph-btn" onClick={onSetup}>
-            Run first-time setup again
-          </button>
+          {onSetup && (
+            <button className="ds-btn ph-btn" onClick={onSetup}>
+              Run first-time setup again
+            </button>
+          )}
         </div>
       </div>
     </>

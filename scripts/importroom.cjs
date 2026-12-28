@@ -99,7 +99,7 @@ function makePlayer(label, partition) {
   p.go = async (route) => { await win.loadURL(BASE + route); await sleep(500); };
   p.fresh = async (prefs = {}) => {
     await win.loadURL(BASE + '/');
-    await p.js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.theme', 'dark'); localStorage.setItem('decodesim.view.v2', '2d');
+    await p.js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.phoneSetup.v1', 'done'); localStorage.setItem('decodesim.theme', 'dark'); localStorage.setItem('decodesim.view.v2', '2d');
       localStorage.setItem('decodesim.graphics', JSON.stringify({ preset: 'low', tier: 'low' }));
       ${Object.entries(prefs).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('')}
       new Promise((r) => { const q = indexedDB.deleteDatabase('decodesim.robots'); q.onsuccess = q.onerror = q.onblocked = () => r(1); })`);

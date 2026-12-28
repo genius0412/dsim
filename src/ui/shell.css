@@ -5982,6 +5982,57 @@ tr.lb-detail td {
 .ds-robot-card-thumb .ds-robot-sprite {
   border: 0;
 }
+/* ---- THE PRESET PICKER (`RobotPicker.tsx`): the filters, then a grid of cards with the picture ON TOP.
+   Choosing between robots is choosing between pictures, so it is the card's full width here. A row's
+   cards share a height (the grid's stretch); no filter ever changes a card's size. */
+.ds-robot-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-s-3);
+  min-width: 0;
+}
+.ds-robot-picker > .ds-opts.robots {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.ds-opts .ds-opt.ds-robot-card.tall:has(> .ds-robot-card-thumb) {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto 1fr;
+}
+.ds-robot-card.tall > .ds-robot-card-thumb {
+  grid-row: 1;
+  width: 100%;
+  height: 132px;
+  /* a definite row, or the square capture sets its own height and its foot is cut off */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  margin-bottom: var(--ds-s-1);
+  /* a schematic's own ground, edge to edge, in both themes */
+  background: var(--ds-stage-bg);
+}
+.ds-robot-card.tall > .ds-robot-card-thumb img {
+  object-fit: contain;
+  transform: scale(1.6);
+}
+.ds-robot-card.tall > .ds-robot-card-thumb :is(svg, canvas) {
+  width: 116px;
+  height: 116px;
+  max-width: none;
+  max-height: none;
+}
+/* over the picture's corner, so the starter's name starts on the same line as every other card's */
+.ds-robot-card.tall > .ds-badge.first {
+  position: absolute;
+  top: var(--ds-s-5);
+  left: var(--ds-s-5);
+}
+/* the page's two halves: a pair of real buttons' size, since they are what the page is read by */
+.ds-robot-views {
+  margin-bottom: calc(-1 * var(--ds-s-2));
+}
+.ds-robot-views > .ds-seg {
+  padding: var(--ds-s-2) var(--ds-s-4);
+  font-size: var(--ds-t-md);
+}
 /* A LABEL FOR A SCREEN READER AND NOT FOR THE EYE — the app's one visually-hidden utility
    (analytics' From/To, the results live line, "Link copied", the connection word). Use it
    instead of visible helper text that restates its own control (ui-standard §8). */
@@ -11931,6 +11982,10 @@ input.admin-months {
 .overlay-panel.ds-popup.page {
   text-align: left;
   gap: var(--ds-s-5);
+}
+/* New robot: the presets, three or four to a row */
+.overlay-panel.ds-popup.wide {
+  width: min(960px, 100%);
 }
 /* the dialog's own gap spaces the title from what follows; the page rule's margins added to it (46px) */
 .ds-popup > .ds-h1 {

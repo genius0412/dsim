@@ -161,7 +161,7 @@
   min-height: 48px;
 }
 
-/* ---- FIRST-TIME SETUP (`PhoneSetup.tsx`): three pages, the answers side by side, Next by the thumb */
+/* ---- FIRST-TIME SETUP (`FirstSetup.tsx`): a page a question, the answers side by side, Next by the thumb */
 .ph-setup {
   position: fixed;
   z-index: 100;
@@ -380,6 +380,126 @@
   .ph-setup-body.last .ph-seg {
     font-size: var(--ds-t-sm);
   }
+}
+/* the presets: the picker's own grid, scrolling inside the page */
+.ph-setup-body.robots {
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ph-setup:not(.wide) .ds-robot-picker > .ds-opts.robots {
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+}
+/* a picture short enough that a card's name and parts are in view under the filters */
+.ph-setup:not(.wide) .ds-robot-card.tall > .ds-robot-card-thumb {
+  height: 76px;
+}
+.ph-setup:not(.wide) .ds-robot-card.tall > .ds-robot-card-thumb :is(svg, canvas) {
+  width: 68px;
+  height: 68px;
+}
+/* four cards to a row leave a name no room beside a badge */
+.ph-setup:not(.wide) .ds-robot-card.tall > .ot > .ds-badge {
+  display: none;
+}
+.ph-setup:not(.wide) .ds-robot-card.tall > .ds-badge.first {
+  top: var(--ds-s-2);
+  left: var(--ds-s-2);
+}
+.ph-setup:not(.wide) .ds-robot-picker .ds-seg {
+  min-height: 44px;
+  padding-inline: var(--ds-s-3);
+}
+
+/* EVERY DEVICE BUT A PHONE: the same pages, a column in the middle of the window */
+.ph-setup.wide {
+  padding: var(--ds-s-6) max(var(--ds-s-5), calc((100vw - 1100px) / 2));
+  gap: var(--ds-s-5);
+  overflow-y: auto;
+}
+.wide > .ph-setup-head p {
+  margin-top: var(--ds-s-1);
+  white-space: normal;
+}
+/* a picture's height follows the window, up to a size it is still sharp at; the buttons under it hold still */
+.wide > .ph-setup-body {
+  min-height: 280px;
+  grid-template-rows: minmax(0, 460px);
+  gap: var(--ds-s-4);
+}
+.wide > .ph-setup-body.robots {
+  /* the cards' focus ring and hover lift need the room a scroller would clip */
+  padding: var(--ds-s-1);
+  margin: calc(-1 * var(--ds-s-1));
+}
+.wide .ph-choice {
+  padding: var(--ds-s-3);
+}
+.wide .ph-choice > .art {
+  margin-bottom: var(--ds-s-2);
+}
+.wide > .ph-setup-body.last > div {
+  justify-content: flex-start;
+  gap: var(--ds-s-3);
+}
+.wide > .ph-setup-body.last h2 {
+  margin: 0;
+  font-size: var(--ds-t-md);
+  font-weight: 700;
+}
+.wide .ph-cams {
+  flex: none;
+  max-height: none;
+  grid-auto-flow: row;
+  grid-auto-rows: 116px;
+}
+.wide .ph-cams > .ph-choice {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ds-s-3);
+  padding: var(--ds-s-2);
+}
+.wide .ph-cams > .ph-choice > .art {
+  flex: 0 0 176px;
+  align-self: stretch;
+  margin: 0;
+}
+.wide > .ph-setup-foot > .ds-btn {
+  min-height: 48px;
+  font-size: var(--ds-t-md);
+}
+@media (max-width: 720px) {
+  .wide > .ph-setup-body:not(.robots) {
+    flex: 1 0 auto;
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(180px, auto);
+  }
+  .wide .ph-choice > .art {
+    min-height: 120px;
+  }
+}
+/* the controls, keyboard beside controller */
+.ph-setup-keys {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ds-t-md);
+}
+.ph-setup-keys th,
+.ph-setup-keys td {
+  padding: var(--ds-s-2) var(--ds-s-3) var(--ds-s-2) 0;
+  border-bottom: 1px solid var(--ds-line);
+  text-align: left;
+}
+.ph-setup-keys thead th {
+  color: var(--ds-mut);
+  font-size: var(--ds-t-sm);
+}
+.ph-setup-keys tbody th {
+  font-weight: 700;
+}
+.ph-setup-keys .ds-key.fixed + .ds-key.fixed {
+  margin-left: var(--ds-s-1);
 }
 /* the smallest phones: the line beside the terms box keeps to two lines, so the field stays in sight */
 @media (max-width: 700px) {

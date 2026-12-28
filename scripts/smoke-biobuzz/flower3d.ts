@@ -1,4 +1,5 @@
 import type { Check } from './harness';
+import { OLD_PRESETS } from './fixtures/oldPresets';
 import { cmd, midDrive, mkWorld, mkWorld3d, mkWorld3dPair, run, run3d, setup } from './harness';
 import { step3d } from '../../src/games/biobuzz/sim3d/step3d';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -20,7 +21,6 @@ import {
   BB3_FLOWER_RING_SEGMENTS,
   BB3_FLOWER_SCATTER_FRAC,
   BB_FLOWERS,
-  BB_PRESETS,
   bbFlowerReachOf,
   BB_FLOWER_LOW_HOLE,
   BB_FLOWER_LOW_Z,
@@ -1168,7 +1168,7 @@ function flowerChassisChecks(check: Check): void {
   // Found by `scratch/flowersweep.ts`: a slow approach to F4 with a wiggle ended at z 0.34 beside
   // the plates, and 4 s of full drive, strafe and turn moved it 0.004 in.
   {
-    const w = mkWorld3d('free', 9956, BB_PRESETS[1]);
+    const w = mkWorld3d('free', 9956, OLD_PRESETS[1]);
     w.balls.length = 0;
     const r = facing(w, 3, -10, 8);
     step3d(w, 1 / 60, new Map());
@@ -1218,7 +1218,7 @@ function flowerChassisChecks(check: Check): void {
       [1, 0, 30, -6],
       [0, 1, 150, 8],
     ]) {
-      const w = mkWorld3dPair('free', 9400 + vi, BB_PRESETS[vi], BB_PRESETS[1]);
+      const w = mkWorld3dPair('free', 9400 + vi, OLD_PRESETS[vi], OLD_PRESETS[1]);
       w.balls.length = 0;
       const f = BB_FLOWERS[i];
       const n = inward(i);
@@ -1241,7 +1241,7 @@ function flowerChassisChecks(check: Check): void {
         step3d(w, 1 / 60, c);
         if (Math.abs(a.z ?? 0) > Math.abs(worst)) {
           worst = a.z ?? 0;
-          where = `victim ${BB_PRESETS[vi].name} at F${i + 1} ang ${ang} lat ${lat} t=${t}`;
+          where = `victim ${OLD_PRESETS[vi].name} at F${i + 1} ang ${ang} lat ${lat} t=${t}`;
         }
       }
       disposeEngineFor(w);

@@ -149,6 +149,7 @@
  *                first time a look is uploaded or received. The room and the LAN host worker import
  *                the same file statically (their bundles carry it), so only the client's copy is lazy.
  *                Matched by FILENAME.
+ *   setup      — first-time setup (`FirstSetup-*.js`), once per device.
  *   other      — everything else. In practice this is empty: `@dimforge/rapier2d-compat` is a
  *                STATIC import (`src/sim/physicsEngine.ts`), so the 2D physics engine lives
  *                inside `main` already and always has (that is existing, unchanged behavior,
@@ -328,6 +329,8 @@ function routeFor(file, buf) {
   // seam (`src/render/importedAssets.ts`) reaches it with a dynamic `import()` the first time an
   // imported robot is drawn, so it is its own small chunk rather than a cost in `main`.
   if (/^library-[^/]*\.js$/.test(base)) return 'library';
+  // FIRST-TIME SETUP (`src/ui/FirstSetup.tsx`), by FILENAME
+  if (/^FirstSetup-[^/]*\.js$/.test(base)) return 'setup';
   // THE IMPORTER'S UI (lane 4): the editor route, and what the robot page reaches by `import()` on a
   // click (the share-file reader and writer, the export, the library dialogs). By FILENAME, before
   // the content scans: none of them carries three.js, so they would otherwise land in `other`.
@@ -604,10 +607,14 @@ const BASELINE = {
   // forms are fetched when they are wanted.
   // 2026-12-26: 1112.9 -> 1111.3, MEASURED: the results screen left for its own chunk (`reveal`), and `main` keeps
   // the settling line that opens it.
-  // 2026-12-27: 1111.3 -> 1145.0 (+33.7), MEASURED. +16.1 is the tutorial: both games' lessons, the marker drawn
-  // on the field and the card, against a build of 31a051fb, which itself measured 1128.9, so +17.6 is drift that
-  // was already in under the tolerance.
-  main: { gzip: 1145.0 * 1000 },
+  // 2026-12-28: 1111.3 -> 1134.4, MEASURED: 21.97 of it was already there (alpha @ d54ae4b5 builds at 1133.27, inside
+  // the tolerance); the rest is the preset picker, its data and the New robot popup.
+  // 2026-12-28: 1134.4 -> 1156.3 (+21.9), MEASURED: the tutorial work, which is both games' lessons, the marker
+  // drawn on the field and the card. Against alpha's own two figures above the same build is +21.8 and +21.9, so
+  // none of it is drift. Measured on a build without Zenith: measure it again on one that has it.
+  main: { gzip: 1156.3 * 1000 },
+  // 2026-12-28: NEW, MEASURED: first-time setup, fetched once by a device that has never opened DSIM.
+  setup: { gzip: 2.9 * 1000 },
   // 2026-12-26: NEW, MEASURED: the winter decor's components. Its stylesheet is a lazy file beside it (2 KB), and the
   // boot screen's half is in `index.html` (+4.3 KB). `main` grew 0.67 KB for the loader and the wiring, inside
   // the tolerance, so its baseline stays.

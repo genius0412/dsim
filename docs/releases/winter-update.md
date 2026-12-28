@@ -68,6 +68,13 @@ Admin console, kind `patch`, tagline empty, one entry per game. Paste everything
 - **Older replays still play.** Some show a note that the ending may land differently. Scores on the boards are unaffected.
 - **You accept the updated terms once** when you sign in.
 
+## Presets and getting started
+
+- **New robot** opens a page of presets with a picture of each. Filter them by what they do, pick one and play.
+- **BIOBUZZ has 12 presets**, up from 5, each tuned by playing full matches. Every preset in every game can play ranked.
+- **First-time setup** asks for your game, your robot, which way is forward and your camera, and shows your controls. Run it again from Configure, under Controls.
+- **The robot page has two halves**: Pick a robot, and Build.
+
 ## Sandbox robots
 
 - **Choose Sandbox under Robot type** in the builder. A standard robot stays a few picks; a sandbox robot opens the rest.

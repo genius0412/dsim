@@ -3,7 +3,7 @@ import { ToggleRow } from './OptRow';
 import { LinkedAccounts } from './LinkedAccounts';
 import { StarReward } from './StarReward';
 import type { GameSettings } from '../game';
-import { newPlayerSettings } from '../settings';
+import { freshSettings } from './robotPresets';
 import { authEnabled, authClient } from '../lib/authClient';
 import {
   CODE_MAX,
@@ -146,7 +146,7 @@ export function Account({
                     'saved start positions, key bindings, audio and mobile layout. It cannot be undone.',
                 )
               ) {
-                onReset(newPlayerSettings());
+                onReset(freshSettings());
               }
             }}
           >

@@ -277,11 +277,13 @@ export interface GameModule extends GameSimModule {
     // NO `lines` ANY MORE. A preset card printed a tagline, a spec line and a loadout chip, three
     // readings of one robot; it prints `buildParts` now, the same one line a saved robot prints,
     // which already reads this game's `statTiles`.
-    /** how many LEADING entries are real, documented robots rather than archetype
-     * demos. The builder rules off after them so a player can tell "this is a real
-     * team's robot" from "this is what a drum shooter feels like". Absent ⇒ all demos.
-     * Mirrors Chain Reaction's `CHAIN_REAL_PRESETS`. */
-    realCount?: number;
+    /** which entries are real, documented robots with no team number to say so (a kit's): the "Real robot" badge */
+    real?(preset: RobotSpec): boolean;
+    /** what a player picks a preset by ("NECTAR", "FLOWERS"), as the picker's filter buttons. Read off
+     *  the build, never a list of names. Absent: no filters. */
+    filters?: readonly PresetFilter[];
+    /** the NAME of the preset a new player starts with. Absent: the first in the list. */
+    first?: string;
   };
   /**
    * DEV-ONLY routes this game mounts under `/<id>/...` (the BIOBUZZ scene gallery).
@@ -366,6 +368,13 @@ export interface GamePreviewProps {
    * not a turntable. Absent ⇒ no live scene, which is every host that existed before this.
    */
   allow3d?: boolean;
+}
+
+/** one filter button over the presets (`src/ui/RobotPicker.tsx`) */
+export interface PresetFilter {
+  id: string;
+  label: string;
+  has(spec: RobotSpec): boolean;
 }
 
 /**

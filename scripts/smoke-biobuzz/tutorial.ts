@@ -32,7 +32,7 @@ import { hiveWillTip } from '../../src/games/biobuzz/hive';
 import { footSpan, packTouchControls, visibleTouchButtons, withDriveThumb } from '../../src/ui/mobileActions';
 import { MobileControls, tightLabel } from '../../src/ui/MobileControls';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
-import { BB3_HIVE_PIVOT_Z, BB_FLOWERS, BB_FRAME_BAR_IN, BB_FRAME_BAR_OUT, BB_FRAME_Y, BB_GARDEN, BB_HALF_X, BB_HIVE_CELL_DY, BB_HIVE_OPEN_Z, BB_HIVE_X, BB_LZ, BB_PRESETS, BB_PTS } from '../../src/games/biobuzz/config';
+import { BB3_HIVE_PIVOT_Z, BB_FLOWERS, BB_FRAME_BAR_IN, BB_FRAME_BAR_OUT, BB_FRAME_Y, BB_GARDEN, BB_HALF_X, BB_HIVE_CELL_DY, BB_HIVE_OPEN_Z, BB_HIVE_X, BB_LZ, BB_PTS } from '../../src/games/biobuzz/config';
 import { bbCarriesNectar, bbIntakeKindOf, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import { Camera, PHONE_FOOT_BAR } from '../../src/render/camera';
 import { boxGap, drawTutorialMarker, flatProject, markerMemo, robotBox, sizeMarkerView, zonePad, type MarkerBox, type MarkerRobot, type MarkerView } from '../../src/render/tutorialMarker';
@@ -47,6 +47,7 @@ import { step as decodeStep } from '../../src/sim/world';
 import { robotInLaunchZone } from '../../src/sim/robot';
 import { baseZone, classifierRect, convexOverlap, footprintCorners, gateArmRect, footprintExtents, goalTriangle, launchTriangles, rectCorners, viewAngleOf, goalCenter } from '../../src/sim/field';
 import { wheelContacts } from '../../src/sim/physics';
+import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import type { Check } from './harness';
 
 /** the marker, drawn into a context that only takes notes. Paths of arcs are the lead's dots; a
@@ -1639,7 +1640,7 @@ export function tutorialChecks(check: Check): void {
       // 7c. A TANK, ON EVERY DEVICE AND BOTH STICK SETTINGS: what the card names really does it, through
       // the real input, the controller's own side mix (`resolveTankSides`) and the sim.
       {
-        const kit = BB_PRESETS.find((s) => s.drivetrain === 'tank') ?? { ...BB_DEFAULT_SPEC, drivetrain: 'tank' as const };
+        const kit = BB_PRESET_LIST.find((s) => s.drivetrain === 'tank') ?? { ...BB_DEFAULT_SPEC, drivetrain: 'tank' as const };
         const rigs = [
           { game: 'biobuzz', tut: BIOBUZZ_TUTORIAL, spec: kit, mk: () => tutorialWorld('blue', kit, '2d'), step: biobuzzStep },
           { game: 'decode', tut: DECODE_TUTORIAL, spec: { ...DEFAULT_SPEC, drivetrain: 'tank' as const }, mk: () => decodeWorld('blue', { ...DEFAULT_SPEC, drivetrain: 'tank' }), step: decodeStep },
@@ -3233,8 +3234,8 @@ export function tutorialChecks(check: Check): void {
     );
     const app = codeOf(readFileSync(join(root, 'src/ui/App.tsx'), 'utf8'));
     check('entry: App starts the tutorial as a run that places the robot, and answers whether it started', /const startTutorial = \(\): boolean =>\s*guardStart\(\(\) => \{\s*setTutorialRun\(true\);\s*navigate\('game'\);\s*\}, true\);/.test(app));
-    const fromSetup = /<PhoneSetup([\s\S]*?)onDone=/.exec(app)?.[1] ?? '';
-    check('entry: phone setup is marked done only when its tutorial button really starts the lesson', /if \(startTutorial\(\)\) setSetupPending\(false\);\s*setSetup\(false\);/.test(fromSetup) && !/finishSetup/.test(fromSetup));
+    const fromSetup = /<FirstSetup([\s\S]*?)onDone=/.exec(app)?.[1] ?? '';
+    check('entry: first-time setup is marked done only when its tutorial button really starts the lesson', /if \(startTutorial\(\)\) setSetupPending\(false\);\s*setSetup\(false\);/.test(fromSetup) && !/finishSetup/.test(fromSetup));
 
     // THE QUEUE CHIP GOES UNDER THE CARD: each rule's top is past the bar's own top plus its height
     const shell = codeOf(readFileSync(join(root, 'src/ui/shell.css'), 'utf8'));
@@ -3293,7 +3294,7 @@ export function tutorialChecks(check: Check): void {
      * hardware can do one: AT MOST one of them, and a default build none.
      */
     const specs: { name: string; spec: RobotSpec }[] = [
-      ...BB_PRESETS.map((s) => ({ name: s.name, spec: s })),
+      ...BB_PRESET_LIST.map((s) => ({ name: s.name, spec: s })),
       { name: 'default', spec: BB_DEFAULT_SPEC },
       { name: 'box-tube dumper', spec: boxTubeSpec() },
       { name: 'side rollers', spec: sideRollerSpec() },
@@ -3308,9 +3309,14 @@ export function tutorialChecks(check: Check): void {
     }
     check(`applies: all ${specs.length} builds are offered AT MOST one FLOWER step`, bad.length === 0, bad.join(' | '));
     check('applies: every build gets the six-step lesson, plus its FLOWER step if it has one', shape.length === 0, shape.join(' | '));
-    const presetFlowers = BB_PRESETS.filter((s) => new TutorialRunner(BIOBUZZ_TUTORIAL, s).steps.length !== LESSON.length);
+    // A SHIPPED PRESET IS OFFERED A FLOWER STEP EXACTLY WHEN ITS OWN HARDWARE CAN DO ONE. Until 2026-12-28 none could;
+    // the tuned cards include one with a Box Tube that carries nectar (Pollinator), which gets the PLACE step
+    const flowerOf = (s: RobotSpec): string => new TutorialRunner(BIOBUZZ_TUTORIAL, s).steps.map((x) => x.id).filter((i) => i === 'nectar' || i === 'retrieve').join('+');
+    const owed = (s: RobotSpec): string => (bbLiftOf(s) && bbCarriesNectar(s) ? 'nectar' : bbIntakeKindOf(s) === 'siderollers' && !bbLiftOf(s) && !(s.drivetrain === 'tank' && s.intakeMount === 'side') ? 'retrieve' : '');
+    const presetFlowers = BB_PRESET_LIST.filter((s) => flowerOf(s) !== owed(s));
     check('applies: the default build gets exactly those 6 steps and NO flower step', new TutorialRunner(BIOBUZZ_TUTORIAL, BB_DEFAULT_SPEC).steps.map((s) => s.id).join() === LESSON.join());
-    check('applies: so does every shipped preset (none has a Box Tube that carries nectar, none has side rollers)', presetFlowers.length === 0, presetFlowers.map((s) => s.name).join(','));
+    check('applies: a shipped preset gets a FLOWER step exactly when it has the hardware (a Box Tube that carries nectar: PLACE; side rollers and no tube: RETRIEVE)', presetFlowers.length === 0, presetFlowers.map((s) => `${s.name}: ${flowerOf(s) || 'none'}, owed ${owed(s) || 'none'}`).join(','));
+    check('applies: a shipped preset with a Box Tube exists, so a new player can meet the PLACE step', BB_PRESET_LIST.some((s) => flowerOf(s) === 'nectar'), BB_PRESET_LIST.map((s) => `${s.name}:${flowerOf(s) || '-'}`).join(' '));
     const bt = boxTubeSpec();
     const sr = sideRollerSpec();
     const idsOf = (s: RobotSpec): string[] => new TutorialRunner(BIOBUZZ_TUTORIAL, s).steps.map((x) => x.id);
@@ -3360,7 +3366,7 @@ export function tutorialChecks(check: Check): void {
     // for a front intake is one a side intake may be facing before the player has touched anything.
     const turn = bbStep('turn');
     const bad: string[] = [];
-    for (const { name, spec } of [...mountedSpecs, ...BB_PRESETS.map((s) => ({ name: s.name, spec: s }))]) {
+    for (const { name, spec } of [...mountedSpecs, ...BB_PRESET_LIST.map((s) => ({ name: s.name, spec: s }))]) {
       for (const alliance of ['blue', 'red'] as const) {
         const w = tutorialWorld(alliance, spec, '2d');
         const r = w.robots[0]!;
@@ -3463,7 +3469,7 @@ export function tutorialChecks(check: Check): void {
     // spills nectar and a build that carries it takes it in; with four aboard the card said "Out of
     // pollen. Drive over more" to a robot with no room for one, over a SHOOT that had stopped pulsing.
     const shoot = bbStep('shoot');
-    const spec = BB_PRESETS.find(bbCarriesNectar)!;
+    const spec = BB_PRESET_LIST.find(bbCarriesNectar)!;
     const w = tutorialWorld('blue', spec, '2d');
     const r = w.robots[0]!;
     shoot.stage?.(w, 0);
@@ -3481,7 +3487,7 @@ export function tutorialChecks(check: Check): void {
     const has = (c: TutorialHintCtx): boolean => /You drive the way your robot faces\./.test(hintText(bbStep('turn').hint(c)));
     const devs = [kb, pad, touch];
     check('forward: the turn step says which way forward is on Robot-centric, and never on Field-centric or when it is not known', devs.every((d) => has({ ...d, fieldCentric: false }) && !has({ ...d, fieldCentric: true }) && !has(d)));
-    check('forward: every shipped build drives Robot-centric, so a new player off a phone is told', BB_DEFAULT_SPEC.assists?.fieldCentric === false && BB_PRESETS.every((s) => s.assists?.fieldCentric === false));
+    check('forward: every shipped build drives Robot-centric, so a new player off a phone is told', BB_DEFAULT_SPEC.assists?.fieldCentric === false && BB_PRESET_LIST.every((s) => s.assists?.fieldCentric === false));
     // ...and the drive step says it to the player who has turned away from its marker
     const drive = bbStep('drive');
     const bad: string[] = [];
@@ -3623,14 +3629,16 @@ export function tutorialChecks(check: Check): void {
   }
   {
     // THE FINISHED CARD'S SECOND LIST: controls this robot and this device really have.
-    const builds = [...mountedSpecs, ...BB_PRESETS.map((s) => ({ name: s.name, spec: s })), { name: 'box tube', spec: boxTubeSpec() }, { name: 'side rollers', spec: sideRollerSpec() }];
+    const builds = [...mountedSpecs, ...BB_PRESET_LIST.map((s) => ({ name: s.name, spec: s })), { name: 'box tube', spec: boxTubeSpec() }, { name: 'side rollers', spec: sideRollerSpec() }];
     const bad: string[] = [];
     for (const { name, spec } of builds) {
       for (const [dn, dev] of [['kb', kb], ['pad', pad], ['touch', touch]] as const) {
         for (const fieldCentric of [false, true]) {
           const lines = BIOBUZZ_TUTORIAL.extras?.({ ...dev, alliance: 'red', fieldCentric, autoIntake: true }, spec) ?? [];
           const tag = `${name}/${dn}/${fieldCentric ? 'field' : 'robot'}`;
-          if (lines.length < 2 || lines.length > 4) bad.push(`${tag}: ${lines.length} lines`);
+          // ONE is the floor since the tuned cards (2026-12-28): a fixed shooter has no PASS, so on a phone with
+          // Field-centric (no Flip, and PARK already taught) Stinger and the StarterBot list the HUMAN line alone
+          if (lines.length < 1 || lines.length > 4) bad.push(`${tag}: ${lines.length} lines`);
           const shown = visibleTouchButtons('biobuzz', { spec, autoIntake: true, autoFire: false, fieldCentric, aimAssist: true }).map((b) => b.label);
           for (const l of lines) {
             const t = hintText(l);
@@ -3642,7 +3650,7 @@ export function tutorialChecks(check: Check): void {
         }
       }
     }
-    check(`extras: two to four lines of 60 characters or fewer, and on a phone only buttons that are on it (${builds.length} builds, three devices)`, bad.length === 0, bad.slice(0, 4).join('; '));
+    check(`extras: one to four lines of 60 characters or fewer, and on a phone only buttons that are on it (${builds.length} builds, three devices)`, bad.length === 0, bad.slice(0, 4).join('; '));
     const noPark = cloneBindings(DEFAULT_BINDINGS);
     noPark.keys.park = [];
     noPark.keys.flipFront = [];
@@ -3655,7 +3663,7 @@ export function tutorialChecks(check: Check): void {
     // the nectar line splits on whether this build can hold one: those that can shoot it into the hive
     // from the same marker with the same control, and those that cannot refuse it at the intake
     const nectarBad: string[] = [];
-    for (const s of BB_PRESETS) {
+    for (const s of BB_PRESET_LIST) {
       const line = (BIOBUZZ_TUTORIAL.extras?.({ ...kb, alliance: 'blue', fieldCentric: false }, s) ?? []).map(hintText)[0] ?? '';
       const carries = bbCarriesNectar(s);
       if (/adds a blue ball \(nectar\)/.test(line) !== carries) nectarBad.push(`${s.name}: "${line}"`);
@@ -3675,11 +3683,14 @@ export function tutorialChecks(check: Check): void {
       const spot = shoot.target?.(fw, 0) ?? null;
       for (const b of fw.balls) if (b.state.kind === 'held' && b.state.robot === 0) b.color = 'blue';
       fr.hopper = fr.hopper.map(() => 'blue' as const);
-      for (let t = 0; t < 1200 && fr.hopper.length > 0; t++) biobuzzStep(fw, SIM_DT, new Map([[0, bbPilot(shoot, fw, fr, spot)]]));
+      // the scripted pilot steers by strafing, which a tank cannot do (Beetle, the first tank that carries nectar):
+      // a tank holds fire where the step staged it, which is in range
+      const tank = s.drivetrain === 'tank';
+      for (let t = 0; t < 1200 && fr.hopper.length > 0; t++) biobuzzStep(fw, SIM_DT, new Map([[0, tank ? cmd({ fire: true }) : bbPilot(shoot, fw, fr, spot)]]));
       for (let t = 0; t < 300; t++) biobuzzStep(fw, SIM_DT, new Map([[0, cmd({})]]));
       if (fr.hopper.length > 0 || fw.biobuzz!.hives.blue.tips < 1) nectarBad.push(`${s.name}: ${fr.hopper.length} nectar left aboard, ${fw.biobuzz!.hives.blue.tips} tips`);
     }
-    check('extras: the human player’s nectar is the first control only for a build that can carry and shoot one',nectarBad.length === 0 && BB_PRESETS.some(bbCarriesNectar), nectarBad.join('; '));
+    check('extras: the human player’s nectar is the first control only for a build that can carry and shoot one',nectarBad.length === 0 && BB_PRESET_LIST.some(bbCarriesNectar), nectarBad.join('; '));
     // A TANK WITH ITS ROLLERS ON THE SIDES cannot close on a flower sideways: 0 of 12 finished the
     // step over both alliances and both physics, so it is not offered. One that strafes, or has a front, is.
     const rollers = (drivetrain: 'tank' | 'mecanum', intakeMount: 'side' | 'front'): boolean =>
@@ -3849,7 +3860,7 @@ export function tutorialChecks(check: Check): void {
     // through `tutorialAssists`, as the app's do.
     const mine = (alliance: Alliance, physics: Physics, fieldCentric: boolean): World =>
       createBiobuzzWorld('free', 20260918, [{ ...tutorialSetup(alliance, BB_DEFAULT_SPEC), assists: tutorialAssists({ ...DEFAULT_ASSISTS, ...BB_DEFAULT_SPEC.assists, fieldCentric }) }], undefined, physics);
-    check('lesson (player defaults): every shipped build loads with Auto-intake ON, so that is what a first run is', BB_DEFAULT_SPEC.assists?.autoIntake === true && BB_PRESETS.every((s) => s.assists?.autoIntake === true));
+    check('lesson (player defaults): every shipped build loads with Auto-intake ON, so that is what a first run is', BB_DEFAULT_SPEC.assists?.autoIntake === true && BB_PRESET_LIST.every((s) => s.assists?.autoIntake === true));
     /** the same script for a FIELD-CENTRIC robot: its stick is in the driver's frame */
     const anyFrame = (step: TutorialStep, w: World, r: RobotState, t: TutorialTarget | null): RobotCommand => {
       const c = bbPilot(step, w, r, t);
@@ -3892,7 +3903,7 @@ export function tutorialChecks(check: Check): void {
     }
     // `layPollenRow` has a line for a hopper deeper than the row. No shipped build reaches it, so
     // where it puts pollen has never been staged: a raised ceiling must fail HERE, by name.
-    check('collect: no shipped build holds more than the row lays (the overflow line beside the lane has never been staged)', [...BB_PRESETS, BB_DEFAULT_SPEC, boxTubeSpec(), sideRollerSpec()].every((s) => bbHopperCap(s) <= 4));
+    check('collect: no shipped build holds more than the row lays (the overflow line beside the lane has never been staged)', [...BB_PRESET_LIST, BB_DEFAULT_SPEC, boxTubeSpec(), sideRollerSpec()].every((s) => bbHopperCap(s) <= 4));
   }
   // ═══════════════════════════════════════════════════════════════════════════
   section('BIOBUZZ content: every step on its OWN stage (Skip and Reset)');
@@ -4542,7 +4553,7 @@ export function tutorialChecks(check: Check): void {
   {
     // THE LESSON'S OWN ARITHMETIC: the collect step asks for 3 and the tip needs 3, so the hopper
     // the first world opens must hold at least 3 once it is full, on every build offered it.
-    const short = [...BB_PRESETS, BB_DEFAULT_SPEC, boxTubeSpec(), sideRollerSpec()].filter((s) => bbHopperCap(s) < 3);
+    const short = [...BB_PRESET_LIST, BB_DEFAULT_SPEC, boxTubeSpec(), sideRollerSpec()].filter((s) => bbHopperCap(s) < 3);
     check('stage: every build’s hopper holds the 3 POLLEN the tip needs', short.length === 0, short.map((s) => `${s.name}: ${bbHopperCap(s)}`).join(','));
     const w = tutorialWorld('blue', BB_DEFAULT_SPEC, '2d');
     const capture = BIOBUZZ_TUTORIAL.steps.find((s) => s.id === 'capture')!;
@@ -4579,7 +4590,7 @@ export function tutorialChecks(check: Check): void {
       // ring; the kit robot's fixed launcher fell short from its outermost point.
       const ringBuilds: { name: string; spec: RobotSpec }[] = [
         { name: 'default', spec: BB_DEFAULT_SPEC },
-        ...BB_PRESETS.map((s) => ({ name: s.name ?? 'preset', spec: coerceSpec(s, BB_DEFAULT_SPEC, 'biobuzz') })),
+        ...BB_PRESET_LIST.map((s) => ({ name: s.name ?? 'preset', spec: coerceSpec(s, BB_DEFAULT_SPEC, 'biobuzz') })),
         ...(['back', 'front', 'left'] as const).map((mount) => ({ name: `dumper-${mount}`, spec: mk({ bbMech: { launcher: { kind: 'dumper', mount, hoodDeg: 45 }, lift: null } }) })),
         ...(['back', 'front', 'left'] as const).map((mount) => ({ name: `fixed-${mount}`, spec: mk({ bbMech: { launcher: { kind: 'fixed', mount, hoodDeg: 68 }, lift: null } }) })),
       ];
@@ -5351,7 +5362,7 @@ export function tutorialChecks(check: Check): void {
         );
         lines.push(tLine, kLine, jLine, pLine, gLine);
         // A BUILD WITH AN INTAKE AT EACH END is facing a pollen that is behind it: told to turn only off its side
-        for (const two of BB_PRESETS.filter((s) => s.intakeMount === 'frontback')) {
+        for (const two of BB_PRESET_LIST.filter((s) => s.intakeMount === 'frontback')) {
           const w2 = tutorialWorld(alliance, two, '2d');
           capture.stage?.(w2, 0);
           const r2 = w2.robots[0]!;
@@ -5363,7 +5374,7 @@ export function tutorialChecks(check: Check): void {
           check(`collect coach: a build with an intake at each end is not told to turn round, only to turn off its side (${alliance}, ${two.name})`, !!capture.coach && behind === null && beside !== null, `${behind ? hintText(behind) : 'null'} | ${beside ? hintText(beside) : 'null'}`);
         }
       }
-      check('collect coach: a preset with an intake at each end exists to ask (the case above ran)', BB_PRESETS.some((s) => s.intakeMount === 'frontback'));
+      check('collect coach: a preset with an intake at each end exists to ask (the case above ran)', BB_PRESET_LIST.some((s) => s.intakeMount === 'frontback'));
       // the copy rules every coach line is held to (the check before this block asks the other steps')
       const bad = lines.filter((l) => !/^[A-Z]/.test(l) || !l.endsWith('.') || words(l) > 16 || /[—–]| - |'|\s\.|\s{2,}/.test(l));
       check(`collect coach: sentences, at most 16 words, no dash (${new Set(lines).size} distinct lines)`, new Set(lines).size >= 5 && bad.length === 0, bad.join(' | ') || [...new Set(lines)].join(' | '));
@@ -5408,10 +5419,12 @@ export function tutorialChecks(check: Check): void {
       for (const physics of ['2d', '3d'] as const) {
         const bad: string[] = [];
         const ends: string[] = [];
-        for (const spec of [BB_DEFAULT_SPEC, ...BB_PRESETS]) {
+        for (const spec of [BB_DEFAULT_SPEC, ...BB_PRESET_LIST]) {
           for (const alliance of ['blue', 'red'] as const) {
             const side = alliance === 'blue' ? 1 : -1;
-            const w = tutorialWorld(alliance, spec, physics);
+            // Field-centric, so "up the screen" is one stick direction for a build staged side-on (Waggle), and both
+            // sides forward for a tank (Beetle, StarterBot): robot-centric `driveY` alone moved neither
+            const w = createBiobuzzWorld('free', 20260918, [{ ...tutorialSetup(alliance, spec), assists: { ...tutorialSetup(alliance, spec).assists, fieldCentric: true } }], undefined, physics);
             const before = new Set(w.balls.filter((b) => b.state.kind === 'ground').map((b) => b.id));
             capture.stage?.(w, 0);
             const r = w.robots[0]!;
@@ -5419,7 +5432,7 @@ export function tutorialChecks(check: Check): void {
             if (row.length === 0 || row.some((b) => b.pos.x * side < 0)) bad.push(`${spec.name} ${alliance}: a pollen past the centre line`);
             const start = r.pos.x * side;
             let t = 0;
-            for (; t < 240 && !capture.done(w, 0); t++) biobuzzStep(w, SIM_DT, new Map([[0, cmd({ driveY: 1, intake: true })]]));
+            for (; t < 240 && !capture.done(w, 0); t++) biobuzzStep(w, SIM_DT, new Map([[0, cmd({ driveY: 1, leftDrive: 1, rightDrive: 1, intake: true })]]));
             // let go, and coast to rest
             for (let k = 0; k < 60; k++) biobuzzStep(w, SIM_DT, new Map([[0, cmd({})]]));
             const far = r.pos.x * side - bbFootprint(spec).front;
@@ -5432,7 +5445,7 @@ export function tutorialChecks(check: Check): void {
       // staged against the driver's wall, whichever side the build's intake turned to the row
       const bad: string[] = [];
       const extra = (['back', 'side'] as const).map((intakeMount) => coerceSpec({ ...BB_DEFAULT_SPEC, intakeMount } as RobotSpec, BB_DEFAULT_SPEC, 'biobuzz'));
-      for (const spec of [BB_DEFAULT_SPEC, ...BB_PRESETS, boxTubeSpec(), sideRollerSpec(), ...extra]) {
+      for (const spec of [BB_DEFAULT_SPEC, ...BB_PRESET_LIST, boxTubeSpec(), sideRollerSpec(), ...extra]) {
         const w = tutorialWorld('blue', spec, '2d');
         capture.stage?.(w, 0);
         const r = w.robots[0]!;
@@ -6738,7 +6751,7 @@ export function tutorialChecks(check: Check): void {
     const wide: string[] = [];
     let most = 0;
     for (const [spec, base, builds] of [
-      [BIOBUZZ_TUTORIAL, 'biobuzz', [BB_DEFAULT_SPEC, ...BB_PRESETS, boxTubeSpec(), sideRollerSpec()]],
+      [BIOBUZZ_TUTORIAL, 'biobuzz', [BB_DEFAULT_SPEC, ...BB_PRESET_LIST, boxTubeSpec(), sideRollerSpec()]],
       [DECODE_TUTORIAL, 'decode', [DEFAULT_SPEC, { ...DEFAULT_SPEC, drivetrain: 'butterfly', flywheel: { mode: 'presets', rpm: [2000, 3000] } } as unknown as RobotSpec]],
     ] as const)
       for (const build of builds)
@@ -7776,12 +7789,12 @@ export function tutorialChecks(check: Check): void {
     // WHEN IT WORKS, ON EVERY HUMAN LINE: with no tip owed the button does nothing (`bbHumanPlayerTick`), and a line
     // that left that out sent a player to a button that ignored the second press. Every build, colour and device.
     const humans: string[] = [];
-    for (const build of [BB_DEFAULT_SPEC, ...BB_PRESETS, boxTubeSpec(), sideRollerSpec()])
+    for (const build of [BB_DEFAULT_SPEC, ...BB_PRESET_LIST, boxTubeSpec(), sideRollerSpec()])
       for (const c of [kb, pad, touch])
         for (const alliance of ['blue', 'red', undefined] as const)
           for (const l of BIOBUZZ_TUTORIAL.extras!({ ...c, alliance, fieldCentric: false }, build).map(hintText))
             if (/ball|nectar/.test(l) && /^\S+ (adds|gives)/.test(l)) humans.push(l);
-    const carriers = new Set([BB_DEFAULT_SPEC, ...BB_PRESETS, boxTubeSpec(), sideRollerSpec()].map((b) => bbCarriesNectar(b)));
+    const carriers = new Set([BB_DEFAULT_SPEC, ...BB_PRESET_LIST, boxTubeSpec(), sideRollerSpec()].map((b) => bbCarriesNectar(b)));
     check('extras: every HUMAN line says a tip is what it takes, for a robot that carries nectar and one that does not', humans.length > 0 && carriers.size === 2 && humans.every((l) => / (after a|each) tip\.$/.test(l)) && humans.some((l) => /teammates/.test(l)) && humans.some((l) => /\(nectar\)/.test(l)), [...new Set(humans.filter((l) => !/ (after a|each) tip\.$/.test(l)))].join(' | '));
     const picked = [{ bbPassPreset: 'centre' }, { bbPassTarget: { x: 10, y: 10 } }].map((p) => list({ ...BB_DEFAULT_SPEC, ...p } as RobotSpec).join(' | '));
     check('extras: a pass with a spot of the player’s own does not claim to go past the hive', picked.every((l) => l.includes('PASS throws a ball to the spot you picked.') && !l.includes('past the hive')), picked.join(' || '));
@@ -8016,7 +8029,7 @@ export function tutorialChecks(check: Check): void {
   // ── WHAT THE FINAL REVIEW FOUND ──
   {
     // an early tip in the pick-up step spills nectar, and one of those in the hopper leaves no room for the fourth pollen
-    const spec = BB_PRESETS.find((q) => bbCarriesNectar(q))!;
+    const spec = BB_PRESET_LIST.find((q) => bbCarriesNectar(q))!;
     const w = tutorialWorld('blue', spec, '2d');
     const step = bbStep('capture');
     step.stage?.(w, 0);

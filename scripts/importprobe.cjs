@@ -74,7 +74,7 @@ app.whenReady().then(async () => {
   win.webContents.debugger.attach('1.3');
   await win.webContents.debugger.sendCommand('Page.enable');
   await win.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: OBSERVE });
-  await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); new Promise((r) => { const q = indexedDB.deleteDatabase('decodesim.robots'); q.onsuccess = q.onerror = q.onblocked = () => r(1); })`);
+  await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.phoneSetup.v1', 'done'); new Promise((r) => { const q = indexedDB.deleteDatabase('decodesim.robots'); q.onsuccess = q.onerror = q.onblocked = () => r(1); })`);
 
   // 1a. the robot page, no imports
   const page0 = await cold('/decode/configure/robot');

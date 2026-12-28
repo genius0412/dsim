@@ -67,7 +67,7 @@ app.whenReady().then(async () => {
   const shot = async (name) => fs.writeFileSync(path.join(OUT, `${name}.png`), (await win.webContents.capturePage()).toPNG());
 
   await win.loadURL(BASE + '/');
-  await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.theme', 'dark');
+  await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.phoneSetup.v1', 'done'); localStorage.setItem('decodesim.theme', 'dark');
     new Promise((r) => { const q = indexedDB.deleteDatabase('decodesim.robots'); q.onsuccess = q.onerror = q.onblocked = () => r(1); })`);
   await win.loadURL(BASE + '/decode/configure/robot/import');
   await sleep(1500);

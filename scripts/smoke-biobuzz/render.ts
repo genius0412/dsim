@@ -123,9 +123,9 @@ import {
   type BbKeepOut,
 } from '../../src/games/biobuzz/parts';
 import { coerceBiobuzzSpec } from '../../src/games/biobuzz/coerce';
-import { BB_FLOWER_PLATE_OUTLINE, BB_PRESETS } from '../../src/games/biobuzz/config';
+import { BB_FLOWER_PLATE_OUTLINE } from '../../src/games/biobuzz/config';
 import { cadFlowerRings } from '../../src/games/biobuzz/sim3d/fieldColliders';
-import { BB_STARTER_BOTS } from '../../src/games/biobuzz/presets';
+import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
 import { BB_SCORE_MODES } from '../../src/games/biobuzz/mounts';
 import { BB_INTAKE_KINDS, bbIntakeKindOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import { drawBiobuzzIntakeReach } from '../../src/games/biobuzz/drawRobot';
@@ -286,6 +286,7 @@ import { BB_FIXED_HOOD_MAX_DEG, BB_FIXED_HOOD_MIN_DEG } from '../../src/games/bi
 import { INTAKE_RAIL_T } from '../../src/config';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
 import { bbCoerceSpec } from '../../src/games/biobuzz/robotConfig';
+import { OLD_PRESETS } from './fixtures/oldPresets';
 import { bbCoerce } from './harness';
 import { bbSpecKey } from '../../src/games/biobuzz/specKey';
 import { SHOT, SHOT_ARC_MAX, shotArc, solveShotPath } from '../../src/games/biobuzz/shotPath';
@@ -655,7 +656,7 @@ const LOW_NO_KIT = ((): { builds: number; bad: string[] } => {
       (['turret', 'twinturret', 'fixed'] as const).map((kind) => coerceSpec({ ...BB_DEFAULT_SPEC, name: `${shot} ${kind}`, sandbox: { shot }, bbMech: { launcher: { kind, mount: kind === 'turret' ? 'center' : kind === 'fixed' ? 'front' : 'left', mount2: 'right', hoodDeg: 45 } } }, BB_DEFAULT_SPEC, 'biobuzz')),
     );
     const drives = (['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly', 'omni'] as const).map((drivetrain) => coerceSpec({ ...BB_DEFAULT_SPEC, name: drivetrain, drivetrain }, BB_DEFAULT_SPEC, 'biobuzz'));
-    for (const spec of [...BB_PRESETS.map((s) => coerceBiobuzzSpec(s as RobotSpec)), ...BB_STARTER_BOTS.map((s) => coerceBiobuzzSpec(s as RobotSpec)), ...drives, ...sandbox]) {
+    for (const spec of [...BB_PRESET_LIST, ...drives, ...sandbox]) {
       builds++;
       try {
         disposeRobotGroup(buildRobotGroup(spec, 1, 'red', 'low'));
@@ -2294,7 +2295,7 @@ function lateKitChecks(check: Check): void {
   };
   try {
     const bad: string[] = [];
-    const specs = [...BB_PRESETS, ...BB_STARTER_BOTS].map((s) => coerceBiobuzzSpec(s as RobotSpec));
+    const specs = [...BB_PRESET_LIST];
     specs.push(coerceSpec({ ...BB_DEFAULT_SPEC, imported: { v: 1, id: '1a2b3c4d5e6f7a8f', hull: IMPORT_FIXTURE_HULL, heightIn: IMPORT_FIXTURE_HEIGHT } }, BB_DEFAULT_SPEC, 'biobuzz'));
     for (const spec of specs) {
       const low = buildRobotGroup(spec, 1, 'red', 'low');
@@ -3274,7 +3275,7 @@ export function robotOverlapChecks(check: Check): void {
   try {
     const mk = (extra: Record<string, unknown>): RobotSpec => coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, ...extra } as RobotSpec);
     const builds: [string, RobotSpec][] = [
-      ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): [string, RobotSpec] => [s.name, coerceBiobuzzSpec(s as RobotSpec)]),
+      ...BB_PRESET_LIST.map((s): [string, RobotSpec] => [s.name, s]),
       ['tube@back', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } })],
       ['siderollers+twin', mk({ intakeMount: 'frontback', bbMech: { launcher: { kind: 'twinturret', mount: 'left', mount2: 'right', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } })],
       ['swerve+side+tube', mk({ drivetrain: 'swerve', intakeMount: 'side', bbMech: { launcher: { kind: 'turret', mount: 'front', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'backright' }, intake: { kind: 'siderollers' } } })],
@@ -3481,14 +3482,26 @@ function robotDetailChecks(check: Check): void {
     // and is again with every intake folding).
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
-      Pollinator: [5752, 38, 33],
-      Forager: [5803, 38, 32],
-      Skimmer: [5964, 50, 45],
-      Sniper: [7397, 63, 56],
+      'old Pollinator': [5752, 38, 33],
+      'old Forager': [5803, 38, 32],
+      'old Skimmer': [5964, 50, 45],
+      'old Sniper': [7397, 63, 56],
       StarterBot: [3936, 42, 37],
+      Honeybee: [5591, 38, 34],
+      Pollinator: [5999, 50, 46],
+      Trowel: [6994, 50, 44],
+      Waggle: [6615, 46, 39],
+      Skimmer: [7062, 58, 52],
+      Mason: [6599, 47, 44],
+      Sniper: [6810, 63, 57],
+      Forager: [5803, 38, 32],
+      Acorn: [4300, 27, 22],
+      Stinger: [6442, 47, 41],
+      Beetle: [6062, 62, 56],
     };
     const PINNED: Row[] = [
-      ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), AT[s.name] ?? [0, 0, 0]]),
+      ...OLD_PRESETS.map((s): Row => [`old ${s.name}`, coerceBiobuzzSpec(s as RobotSpec), AT[`old ${s.name}`] ?? [0, 0, 0]]),
+      ...BB_PRESET_LIST.map((s): Row => [s.name, s, AT[s.name] ?? [0, 0, 0]]),
       ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4244, 46, 41]],
       ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6159, 49, 45]],
       ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5224, 41, 36]],
@@ -3516,7 +3529,7 @@ function robotDetailChecks(check: Check): void {
           c.fromBufferAttribute(pos, idx ? idx.getX(t + 2) : t + 2);
           const nn = b.clone().sub(a).cross(c.clone().sub(a));
           // (the body's own corner facets are its shape: square inches, not a break)
-          if (nn.lengthSq() < 1e-12 || nn.lengthSq() > 0.25) continue;
+          if (nn.lengthSq() < 1e-12 || nn.lengthSq() > 0.15) continue;
           nn.normalize();
           // a chamfered box's corner facet (or a bevelled extrusion's) leans on all three axes
           if (Math.abs(nn.x) > 0.3 && Math.abs(nn.y) > 0.3 && Math.abs(nn.z) > 0.3) n++;
@@ -7914,13 +7927,14 @@ function graphicsChecks(check: Check, allFiles: string[]): void {
         menuSrc.includes('allow3d') &&
           !readFileSync(join(root, 'src', 'ui', 'MatchStrategy.tsx'), 'utf8').includes('allow3d'),
       );
-      check('Menu hands the savedThumb slot to the saved-robot card', menuSrc.includes('<SavedThumb spec={r}'));
+      const thumbSrc = readFileSync(join(root, 'src', 'ui', 'RobotThumb.tsx'), 'utf8');
+      check('Menu hands the savedThumb slot to the saved-robot card', menuSrc.includes('<RobotThumb spec={r}') && thumbSrc.includes('if (SavedThumb) return <SavedThumb spec={spec}'));
       // A PICTURE ON EVERY SAVED ROBOT, in every game (owner, 2026-09-23): a game with no
       // savedThumb gets the hero's 2D schematic, and BIOBUZZ's slot draws its own schematic
       // whenever it has no 3D render (2D view, still rendering, or a machine that cannot)
       check(
         '...and a game with no savedThumb still gets a 2D picture on the card',
-        menuSrc.includes('<span className="ds-robot-card-thumb">{preview2d(r,'),
+        /<span className="ds-robot-card-thumb">\s+<RobotSchematic spec=\{spec\}/.test(thumbSrc),
       );
       check(
         'the BIOBUZZ thumbnail falls back to the 2D schematic, never to nothing',

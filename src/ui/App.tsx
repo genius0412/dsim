@@ -1,9 +1,9 @@
-import { lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ComponentType, ReactNode } from 'react';
 import { OverlayDialog } from './OverlayDialog';
 import { useDialog } from './useDialog';
 import type { GameSettings } from '../game';
-import { hasStoredSettings, keepImportActive, loadSettings, newPlayerSettings, rememberStandardRobot, saveSettings, switchGame, syncAudioMirrors, withoutImport } from '../settings';
+import { hasStoredSettings, keepImportActive, loadSettings, rememberStandardRobot, saveSettings, switchGame, syncAudioMirrors, withoutImport } from '../settings';
 import {
   saveAccountSettings,
   fetchAdminStatus,
@@ -29,11 +29,15 @@ import { useNewVersion } from '../net/version';
 import { useServerNotice } from '../net/notice';
 import { useSiteState } from '../net/siteStatus';
 import { setGoHome, setShellState } from './shellState';
-import { PhoneSetup } from './PhoneSetup';
-import { setSetupPending, setupPending } from './phoneSetupStore';
+import { NewRobotDialog } from './NewRobotDialog';
+import { showRobotBuild } from './Menu';
+import { enterGame, freshSettings } from './robotPresets';
+import { setSetupPending, setupPending } from './setupStore';
 import { withTouchPreset } from './mobileActions';
 import { setToastNavigator, setToastPrefs, type ToastTarget } from '../eventToasts';
 import { reopenRewards } from './rewardsStore';
+// once per device, so a returning player never downloads it
+const FirstSetup = lazy(() => import('./FirstSetup').then((m) => ({ default: m.FirstSetup })));
 /**
  * THE WHOLE ADMIN CONSOLE IS A LAZY CHUNK, and this import is the split point.
  *
@@ -598,9 +602,10 @@ export function App() {
   // the URL is game-prefixed, so a deep load/refresh onto /chain/... must select
   // that game up front (switchGame swaps in its saved loadout) — do it in the
   // initializer so the very first render is already on the right game.
-  /** a phone that has never opened DSIM: first-time setup is in Home's place until it is done (`PhoneSetup.tsx`).
+  /** a device that has never opened DSIM: first-time setup stands in for Home on a phone, and for Play anywhere
+      else, until it is done (`FirstSetup.tsx`).
       Read before the settings below are saved, which is what makes this a returning player's device */
-  const [setup, setSetup] = useState(() => setupPending(isPhone() && !inDiscordActivity() && !hasStoredSettings()));
+  const [setup, setSetup] = useState(() => !inDiscordActivity() && setupPending(!hasStoredSettings()));
   const [settings, setSettings] = useState<GameSettings>(() => {
     const stored = loadSettings();
     /**
@@ -608,7 +613,7 @@ export function App() {
      * page is the 3D field). It was the Discord activity alone until then.
      *
      * The default in `defaultSettings()` stays DECODE (the smoke suite, the server and every
-     * coercer read it); `newPlayerSettings` seeds only an origin with NOTHING stored. A game-prefixed URL still
+     * coercer read it); `freshSettings` seeds only an origin with NOTHING stored. A game-prefixed URL still
      * wins below, and a channel that hides BIOBUZZ falls back to DECODE through `gameVisible`.
      *
      * ⚠️ It seeds a DEFAULT, it does not pin a season. A player who picks another season
@@ -622,9 +627,9 @@ export function App() {
      * on the home page", both of which stay true — this only changes what that value
      * STARTS as, so there is no second source of truth for the season.
      */
-    const s = !hasStoredSettings() ? newPlayerSettings() : stored;
+    const s = !hasStoredSettings() ? freshSettings() : stored;
     // a new phone starts on Easy, so Skip leaves it there (owner, approved 2026-12-26)
-    if (setup && !hasStoredSettings()) {
+    if (setup && isPhone() && !hasStoredSettings()) {
       s.assists = { ...s.assists, fieldCentric: true };
       s.mobileLayout = withTouchPreset(s.mobileLayout, 'simple');
     }
@@ -638,7 +643,7 @@ export function App() {
     const visible = gameVisible(s.game) ? s : switchGame(s, 'decode');
     if (isWebHistory) {
       const g = parsePath(window.location.pathname, visible.game).game;
-      if (g !== visible.game) return switchGame(visible, g);
+      if (g !== visible.game) return enterGame(visible, g);
     }
     return visible;
   });
@@ -778,7 +783,7 @@ export function App() {
       const cur = settingsRef.current;
       const s = parsePath(window.location.pathname, cur.game);
       if (s.game !== cur.game) {
-        const ns = switchGame(cur, s.game);
+        const ns = enterGame(cur, s.game);
         setSettings(ns);
         saveSettings(ns);
       }
@@ -929,6 +934,8 @@ export function App() {
     };
   }, []);
   /** Play's Setup popup: the tab it shows, or null while closed */
+  /** Play's New robot popup */
+  const [newRobot, setNewRobot] = useState(false);
   const [setupTab, setSetupTab] = useState<SetupTab | null>(null);
   const [pendingAutoJoin, setPendingAutoJoin] = useState<
     { room: string; config: RoomConfig; region?: string; typed?: boolean; /** join as a watcher */ watch?: boolean } | null
@@ -1402,7 +1409,7 @@ export function App() {
   const selectGame = (g: GameId): void => {
     const s = settingsRef.current;
     if (s.game === g) return;
-    const next = switchGame(s, g);
+    const next = enterGame(s, g);
     settingsRef.current = next;
     update(next);
   };
@@ -1444,7 +1451,7 @@ export function App() {
     // game when the account's saved settings load in, so a /chain deep-link isn't
     // reverted to whatever game the account last saved.
     const g = settingsRef.current.game;
-    const next = s.game !== g ? switchGame(s, g) : s;
+    const next = enterGame(s, g);
     setSettings(next);
     saveSettings(next);
   }, []);
@@ -2410,7 +2417,7 @@ export function App() {
   );
   /** the game picked on Home, or on a phone's Play: its own loadout, and its address */
   const pickGame = (g: GameId): void => {
-    update(switchGame(settings, g));
+    update(enterGame(settings, g));
     if (isWebHistory) {
       const path = pathFor(screen, route, g);
       if (window.location.pathname !== path) pushRoute(path);
@@ -2470,7 +2477,12 @@ export function App() {
     // THE FIRST-RUN OFFER. Absent for a game with no tutorial.
     onTutorial: moduleFor(settings.game).tutorial ? startTutorial : undefined,
     onChange: update,
-    onEditRobot: () => navigate('configure', { sub: 'robot' }),
+    onEditRobot: () => {
+      setNewRobot(false);
+      showRobotBuild();
+      navigate('configure', { sub: 'robot' });
+    },
+    onNewRobot: () => setNewRobot(true),
     onImport: importerOn ? (id) => navigate('robotimport', { sub: id ?? null }) : undefined,
     multiplayer,
     signedIn,
@@ -2506,7 +2518,7 @@ export function App() {
   const runSetup = (): void => {
     setSetupPending(true);
     setSetup(true);
-    navigate('home');
+    navigate(playHome);
   };
   const finishSetup = (): void => {
     setSetupPending(false);
@@ -2530,24 +2542,27 @@ export function App() {
     </>
   );
 
-  if (setup && phonePages && screen === 'home')
+  if (setup && screen === (phonePages ? 'home' : 'modes'))
     return (
-      <PhoneSetup
-        settings={shown}
-        onChange={update}
-        onGame={pickGame}
-        onTutorial={
-          moduleFor(settings.game).tutorial
-            ? () => {
-                // setup is DONE only once the lesson starts. Blocked, it steps aside for the dialog and
-                // comes back on the next load: this button is the one prompt a phone gets
-                if (startTutorial()) setSetupPending(false);
-                setSetup(false);
-              }
-            : undefined
-        }
-        onDone={finishSetup}
-      />
+      <Suspense fallback={null}>
+        <FirstSetup
+          phone={phonePages}
+          settings={shown}
+          onChange={update}
+          onGame={pickGame}
+          onTutorial={
+            moduleFor(settings.game).tutorial
+              ? () => {
+                  // setup is DONE only once the lesson starts. Blocked, it steps aside for the dialog and
+                  // comes back on the next load: this button is the one prompt a new device gets
+                  if (startTutorial()) setSetupPending(false);
+                  setSetup(false);
+                }
+              : undefined
+          }
+          onDone={finishSetup}
+        />
+      </Suspense>
     );
 
   // full-screen surfaces (outside the shell)
@@ -2842,6 +2857,10 @@ export function App() {
         />
       )}
 
+      {newRobot && screen === 'modes' && !popup && (
+        <NewRobotDialog settings={shown} onChange={update} onEditRobot={playProps.onEditRobot} onClose={() => setNewRobot(false)} />
+      )}
+
       {/* SETUP (2026-11-01): Match setup, Practice setup and Autonomous, one tab each; they used to
           scroll in Play's right column above the modes. A popup the width of every other one, opened from the Solo group's
           Setup button; it changes settings only, so closing it is the same as Done. */}
@@ -2893,6 +2912,7 @@ export function App() {
             onTutorial={moduleFor(settings.game).tutorial ? noop : undefined}
             onChange={noop}
             onEditRobot={noop}
+            onNewRobot={noop}
             onImport={importerOn ? noop : undefined}
             multiplayer={multiplayer}
             signedIn={signedIn}
@@ -3220,14 +3240,14 @@ export function App() {
           onImport={importerOn ? (id) => navigate('robotimport', { sub: id ?? null }) : undefined}
           onEditTouchControls={editTouchControls}
           onTutorial={moduleFor(settings.game).tutorial ? startTutorial : undefined}
+          onSetup={inActivity ? undefined : runSetup}
           phone={
             phoneSettings
-              ? { onBack: phoneBack, onGame: pickGame, onSetup: runSetup, onNav: goNav, wrapped: homeWrapped }
+              ? { onBack: phoneBack, onGame: pickGame, onNav: goNav, wrapped: homeWrapped }
               : phoneBuilder
                 ? {
                     onBack: phoneBack,
                     onGame: pickGame,
-                    onSetup: noop,
                     onNav: goNav,
                     builder: { onBack: phoneBack, onDrive: freeDrive },
                   }

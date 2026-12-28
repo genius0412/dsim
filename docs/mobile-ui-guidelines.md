@@ -28,7 +28,7 @@ purchase nudges aimed at minors.
 | A search shows on the lobby, and solo stays playable meanwhile | `QueueBar.tsx`, `queueKeeper.ts` |
 | Every page is sideways, but Wrapped (upright) and the pages a browser or an email opens (either way) | `turnFor` in `device.ts` |
 | Back on a phone page is always Home | `phoneBack` in `App.tsx` |
-| Setup and the tutorial can be skipped | `PhoneSetup.tsx` |
+| Setup and the tutorial can be skipped | `FirstSetup.tsx` |
 | Touch buttons can be moved without dragging, resized, hidden and reset | `MobileLayoutEditor.tsx` |
 
 Sideways-only goes against WCAG 1.3.4 and a Game Accessibility Guidelines suggestion

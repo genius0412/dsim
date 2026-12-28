@@ -33,7 +33,7 @@ app.whenReady().then(async () => {
   const body = () => js('document.body.innerText');
 
   await win.loadURL(BASE + '/');
-  await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.theme', 'dark'); localStorage.setItem('decodesim.view.v2', '2d'); localStorage.setItem('decodesim.graphics', JSON.stringify({ preset: 'low', tier: 'low' })); true`);
+  await js(`localStorage.clear(); localStorage.setItem('decodesim.winter', 'off'); localStorage.setItem('decodesim.phoneSetup.v1', 'done'); localStorage.setItem('decodesim.theme', 'dark'); localStorage.setItem('decodesim.view.v2', '2d'); localStorage.setItem('decodesim.graphics', JSON.stringify({ preset: 'low', tier: 'low' })); true`);
   // an imported robot, saved and active (decode)
   await go('/decode/configure/robot/import', 1500);
   await until(`!!document.querySelector('.ds-import-drop input[type=file]')`, 20000);

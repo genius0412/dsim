@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { livePadBinds, keyLabel, padBindLabel, type KeyAction, type PadAction } from '../input/bindings';
 import type { GameSettings } from '../types';
 import type { GameId } from '../games/types';
 import { getCameraPref, setCameraPref } from '../games/biobuzz/graphics/store';
@@ -9,12 +10,17 @@ import { PadPicture, ThumbPicks, touchBuild } from './PhoneConfigure';
 import { matchViewOf, matchViews, type MatchView } from './matchView';
 import { touchPresetOf, visibleTouchButtons, withTouchPreset } from './mobileActions';
 import { withAssists } from './sandboxKept';
+import { ACTION_LABELS } from './controlsLayout';
+import { pickPreset } from './Menu';
+import { RobotPicker } from './RobotPicker';
+import { useCoarsePointer } from './useCoarsePointer';
 
 /**
- * FIRST-TIME SETUP ON A PHONE (owner, approved 2026-12-26): a game, how to drive, which way is forward, your buttons.
- * A pick applies at once, so Skip keeps what was picked and the defaults for the rest; a new phone's
- * default is Easy (`App.tsx`). Run again from Settings, nothing changes until something is picked.
- * `setupPending` (`phoneSetupStore.ts`) says who sees it.
+ * FIRST-TIME SETUP: a game, a robot, which way is forward, the controls; a phone is also asked how to drive
+ * (owner, approved 2026-12-26 for a phone; every device since 2026-12-28, "onboard onto the game"). A phone's
+ * is in Home's place, any other device's in Play's, so the site still opens on Home. A pick applies at once,
+ * so Skip keeps what was picked and the defaults for the rest. Run again from Configure, nothing changes until
+ * something is picked. `setupPending` (`setupStore.ts`) says who sees it.
  */
 
 const GAME_LINE: Record<GameId, string> = {
@@ -82,25 +88,79 @@ function Choice({ on, title, line, art, onPick }: { on: boolean; title: string; 
 /** a real match, taken by hand: retake them when a field changes */
 const picture = (game: GameId, of: 'game' | MatchView): string => `${import.meta.env.BASE_URL}setup/${game}-${of}.webp`;
 
-const TITLES = ['Pick a game', 'How do you want to drive?', 'Which way is forward?', 'Your buttons'];
-const SUBS = ['You can switch any time.', 'You can change this any time in Settings.', 'What pushing the stick up does. Field-centric is easier to start with.', 'Move any of them later in Settings.'];
+type Step = 'game' | 'robot' | 'drive' | 'forward' | 'buttons' | 'keys';
+const STEPS: Record<Step, { title: string; sub: string }> = {
+  game: { title: 'Pick a game', sub: 'You can switch any time.' },
+  robot: { title: 'Pick a robot', sub: 'Every one can play ranked. You can change any part of it later.' },
+  drive: { title: 'How do you want to drive?', sub: 'You can change this any time in Settings.' },
+  forward: { title: 'Which way is forward?', sub: 'What pushing the stick up does. Field-centric is easier to start with.' },
+  buttons: { title: 'Your buttons', sub: 'Move any of them later in Settings.' },
+  keys: { title: 'Your controls', sub: 'Change any of them later in Configure.' },
+};
 
-export function PhoneSetup({
+/** the keys and the controller's buttons for this robot: driving, then each mechanism it has, as bound now */
+function ControlsTable({ settings }: { settings: GameSettings }) {
+  const { bindings, game } = settings;
+  const { pad } = bindings;
+  const [drive, turn] = pad.driveStick === 'left' ? ['Left stick', 'Right stick'] : ['Right stick', 'Left stick'];
+  const keys = (...of: KeyAction[]): string[] => of.flatMap((a) => bindings.keys[a].slice(0, 1).map(keyLabel));
+  const own = visibleTouchButtons(game, touchBuild(settings)).filter((b) => b.action in pad.buttons);
+  const rows: { label: string; keys: string[]; pad: string[] }[] = [
+    { label: 'Drive', keys: keys('driveUp', 'driveLeft', 'driveDown', 'driveRight'), pad: [drive] },
+    { label: 'Turn', keys: keys('rotateCCW', 'rotateCW'), pad: pad.turnWith === 'triggers' ? ['LT', 'RT'] : [turn] },
+    ...own.map((b) => ({
+      label: ACTION_LABELS[b.action],
+      keys: keys(b.action),
+      pad: livePadBinds(pad, b.action as PadAction).slice(0, 1).map(padBindLabel),
+    })),
+  ];
+  const caps = (list: string[]) => (list.length ? list.map((k) => <kbd key={k} className="ds-key fixed">{k}</kbd>) : 'None');
+  return (
+    <table className="ph-setup-keys">
+      <thead>
+        <tr>
+          <th scope="col">
+            <span className="ds-sr">Control</span>
+          </th>
+          <th scope="col">Keyboard</th>
+          <th scope="col">Controller</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.label}>
+            <th scope="row">{r.label}</th>
+            <td>{caps(r.keys)}</td>
+            <td>{caps(r.pad)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function FirstSetup({
+  phone,
   settings,
   onChange,
   onGame,
   onTutorial,
   onDone,
 }: {
+  /** a phone held sideways: its own sizes, and its touch buttons */
+  phone: boolean;
   settings: GameSettings;
   onChange: (s: GameSettings) => void;
   onGame: (g: GameId) => void;
   /** absent for a game with no tutorial */
   onTutorial?: () => void;
-  /** finished or skipped: to Home */
+  /** finished or skipped: to the page it stood in for */
   onDone: () => void;
 }) {
-  const [step, setStep] = useState(0);
+  const [at, setAt] = useState(0);
+  const touch = useCoarsePointer();
+  const steps: Step[] = phone ? ['game', 'robot', 'drive', 'forward', 'buttons'] : ['game', 'robot', 'forward', touch ? 'buttons' : 'keys'];
+  const step = steps[at];
   const [camera, setCamera] = useState(getCameraPref);
   const [controller, setController] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -113,26 +173,29 @@ export function PhoneSetup({
   const isEasy = assists.autoIntake && preset === 'simple';
   // the line says Shoot only where the pad draws it: auto fire takes the button away
   const shoots = visibleTouchButtons(game, build).some((b) => b.action === 'fire');
-  const last = step === TITLES.length - 1;
+  const last = at === steps.length - 1;
   return (
-    <main className="ph-setup">
+    <main className={phone ? 'ph-setup' : 'ph-setup wide'}>
       <div className="ph-setup-head">
         <div>
           <h1 ref={heading} tabIndex={-1}>
-            {TITLES[step]}
+            {STEPS[step].title}
           </h1>
-          <p>{SUBS[step]}</p>
+          <p>{STEPS[step].sub}</p>
         </div>
         <span>
-          Step {step + 1} of {TITLES.length}
+          Step {at + 1} of {steps.length}
         </span>
       </div>
-      <div className={`ph-setup-body${last ? ' last' : ''}`}>
-        {step === 0 &&
+      <div className={`ph-setup-body${last ? ' last' : ''}${step === 'robot' ? ' robots' : ''}`}>
+        {step === 'game' &&
           visibleGames().map((g) => (
             <Choice key={g.id} on={g.id === game} title={seasonFor(g.id).name} line={GAME_LINE[g.id]} art={<img src={picture(g.id, 'game')} alt="" />} onPick={() => g.id !== game && onGame(g.id)} />
           ))}
-        {step === 1 && (
+        {step === 'robot' && (
+          <RobotPicker spec={settings.spec} game={game} alliance={settings.alliance} onStage onPick={(p) => pickPreset(settings, onChange, p)} />
+        )}
+        {step === 'drive' && (
           <>
             <Choice
               on={!controller && isEasy}
@@ -166,7 +229,7 @@ export function PhoneSetup({
             />
           </>
         )}
-        {step === 2 && (
+        {step === 'forward' && (
           <>
             <Choice
               on={assists.fieldCentric}
@@ -187,11 +250,11 @@ export function PhoneSetup({
         {last && (
           <>
             <div>
-              <PadPicture settings={settings} />
+              {step === 'keys' ? <ControlsTable settings={settings} /> : <PadPicture settings={settings} />}
               {controller && <p>Turn it on in your phone’s Bluetooth settings, then press any button on it.</p>}
             </div>
             <div>
-              <ThumbPicks settings={settings} onChange={onChange} />
+              {step === 'keys' ? <h2>Camera</h2> : <ThumbPicks settings={settings} onChange={onChange} />}
               <div className="ph-cams" role="group" aria-label="Camera">
                 {matchViews(has3d).map(({ v, t }) => (
                   <Choice
@@ -211,8 +274,8 @@ export function PhoneSetup({
         )}
       </div>
       <div className="ph-setup-foot">
-        {step > 0 && (
-          <button className="ds-btn back" onClick={() => setStep(step - 1)} aria-label="Back">
+        {at > 0 && (
+          <button className="ds-btn back" onClick={() => setAt(at - 1)} aria-label="Back">
             <span aria-hidden="true">←</span>
           </button>
         )}
@@ -221,7 +284,7 @@ export function PhoneSetup({
             <button className="ds-btn skip" onClick={onDone}>
               Skip
             </button>
-            <button className="ds-btn primary go" onClick={() => setStep(step + 1)}>
+            <button className="ds-btn primary go" onClick={() => setAt(at + 1)}>
               Next
             </button>
           </>

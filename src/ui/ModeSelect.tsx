@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { GameSettings } from '../types';
 import { QueueCounts } from './QueueCounts';
 import { discordInstanceId, inDiscordActivity, roomCodeForInstance } from '../net/discordActivity';
-import { RobotStrip, startNewRobot } from './Menu';
+import { RobotStrip } from './Menu';
 import { isSolo, SIGN_IN_FIRST, useModeEntries, type ModeEntry } from './playModes';
 import type { GameId } from '../games/types';
 import { StageRobot } from './StageRobot';
@@ -14,6 +14,8 @@ export interface PlayProps {
   onChange: (s: GameSettings) => void;
   /** open the builder (Configure ▸ Robot) on the active robot */
   onEditRobot: () => void;
+  /** open the presets over Play (App renders `NewRobotDialog`) */
+  onNewRobot: () => void;
   /** open the robot importer: a new import, or `id` to edit a library robot. ABSENT where the
    * importer is closed (`importerEnabled`): the Import button is then not drawn. */
   onImport?: (id?: string) => void;
@@ -73,7 +75,7 @@ export interface PlayProps {
  */
 
 export function ModeSelect(props: PlayProps) {
-  const { settings, onChange, onEditRobot, onImport, multiplayer, activeGame, onRejoin, onTutorial, onSetup } = props;
+  const { settings, onChange, onEditRobot, onNewRobot, onImport, multiplayer, activeGame, onRejoin, onTutorial, onSetup } = props;
   const entries = useModeEntries(props);
   // READ PER GAME, and again when the game changes. Not re-read on every render: the flag is set by
   // the tutorial itself, and the card must not vanish mid-interaction.
@@ -211,7 +213,7 @@ export function ModeSelect(props: PlayProps) {
               still unintuitive"): the robot page, Configure's Robot section. It is the ONE edit here:
               the cards carry no ✎ (owner, 2026-11-06), and the name and team are fields on that page */}
           <div className="ds-actions">
-            <button className="ds-btn small" onClick={() => startNewRobot(settings, onChange, onEditRobot)}>
+            <button className="ds-btn small" onClick={onNewRobot}>
               New robot
             </button>
             <button className="ds-btn small" onClick={onEditRobot}>

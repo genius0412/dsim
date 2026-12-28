@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { standardizeSpec } from '../../src/sim/standard';
+import { isUnrankedSpec } from '../../src/net/unranked';
+import { coercePlayerSpec } from '../../src/settings';
 import type { RobotSpec } from '../../src/types';
 import { BB_BOT_BUILD_KEYS, bbBotBuildByKey } from '../../src/games/biobuzz/ai/builds';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
 import { bbBoxTubeJoints, bbBoxTubePose, bbSizeLimits } from '../../src/games/biobuzz/config';
+import { bbIntakeFolds } from '../../src/games/biobuzz/intakeStage';
 import { bbFullBox, bbSizeLegal, bbStartBox } from '../../src/games/biobuzz/legal';
-import { bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
-import { BB_INTAKE_MOUNTS, BB_MOUNT_POSITIONS } from '../../src/games/biobuzz/mounts';
-import { BB_PRESET_LIST } from '../../src/games/biobuzz/presets';
+import { bbAutoSorts, bbIntakeKindOf, bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
+import { BB_INTAKE_MOUNTS, BB_MOUNT_POSITIONS, bbIntakeEdges, bbIntakeMountOf } from '../../src/games/biobuzz/mounts';
+import { BB_PRESET_LIST, bbSpecMatches } from '../../src/games/biobuzz/presets';
 import { bbPlacePointLocal } from '../../src/games/biobuzz/robot';
 import { bbCoerceSpec } from '../../src/games/biobuzz/robotConfig';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -91,6 +94,46 @@ export function legalChecks(check: Check): void {
   check('legal/size: ...a robot saved over the limit is over by this rule, and loads trimmed with its launcher on', slip.length === 0, slip.map(([k]) => k).join(', ') || Object.values(old).map((s) => `${two(s)} -> ${two(bbCoerceSpec(s))}`).join(', '));
   const roomy = bbCoerceSpec({ ...old['a sweeper at both ends of 18 in'], sandbox: { shot: 'backspin' } } as unknown as RobotSpec);
   check("legal/size: a sandbox robot answers to R105's 18 x 24 and not to R102's start", bbSizeLegal(roomy) && roomy.length === 18, two(roomy));
+
+  // ---- every preset is a robot a player may take into ranked (owner, 2026-12-28: "All presets should be ranked-legal")
+  {
+    const J = (x: unknown): string => JSON.stringify(Object.entries(x as object).sort(([a], [b]) => (a < b ? -1 : 1)));
+    const bad = BB_PRESET_LIST.filter((p) => isUnrankedSpec(p) || !bbSizeLegal(p) || J(coercePlayerSpec(p, undefined, 'biobuzz')) !== J(p));
+    check('legal/presets: every preset is a standard robot, a legal size, and loads as exactly itself', bad.length === 0, bad.map((p) => p.name).join(', ') || `${BB_PRESET_LIST.length} presets`);
+    const lit = BB_PRESET_LIST.filter((p) => BB_PRESET_LIST.filter((q) => bbSpecMatches(p, q)).length !== 1);
+    check('legal/presets: every preset lights its own card and no other, and no two share a name', lit.length === 0 && new Set(BB_PRESET_LIST.map((p) => p.name.toLowerCase())).size === BB_PRESET_LIST.length, lit.map((p) => p.name).join(', '));
+    const sweeper = BB_PRESET_LIST.find((p) => p.name === 'Honeybee')!;
+    const edits = [{ kind: 'siderollers', feed: 'mixed', reject: 'passthrough' }, { kind: 'sweeper', feed: 'pollen' }, { kind: 'sweeper', feed: 'mixed', reject: 'reverse' }] as const;
+    check('legal/presets: ...and a different intake, feed or sorter puts it out', edits.every((intake) => !bbSpecMatches({ ...sweeper, bbMech: { ...sweeper.bbMech!, intake } }, sweeper)));
+
+    /**
+     * R503: EIGHT MOTORS AND EIGHT SERVOS. The builder counts neither, so this is a build list for the presets:
+     *   motors  four drive (a tank's too, though a kit has two) · two on a single launcher, one on each head of a
+     *           double (owner) · one on a dumper's bucket · one on each intake · one on the Box Tube
+     *   servos  one on each turret (owner) · one gate behind each head · a hood on each turret and on a fixed
+     *           shooter · four to steer a swerve, two to shift a butterfly · one to lift each folding intake · one
+     *           each for the sorter, the ramp and the tube's claw
+     */
+    const parts = (p: RobotSpec): [number, number] => {
+      const l = bbLauncherOf(p, 0).kind;
+      const heads = l === 'twinturret' ? 2 : 1;
+      const mouths = bbIntakeEdges(bbIntakeMountOf(p)).length;
+      const tube = bbLiftOf(p) ? 1 : 0;
+      const motors = 4 + (l === 'dumper' ? 1 : 2) + mouths + tube;
+      const servos =
+        (l === 'dumper' ? 0 : l === 'fixed' ? 2 : 3 * heads) +
+        (p.drivetrain === 'swerve' ? 4 : p.drivetrain === 'butterfly' ? 2 : 0) +
+        (bbIntakeFolds(p) ? mouths : 0) +
+        (bbAutoSorts(p) ? 1 : 0) +
+        (bbIntakeKindOf(p) === 'ramp' ? 1 : 0) +
+        tube;
+      return [motors, servos];
+    };
+    const count = BB_PRESET_LIST.map((p) => [p.name, ...parts(p)] as const);
+    check('legal/presets: every preset can be built from eight motors and eight servos (R503)', count.every(([, m, v]) => m <= 8 && v <= 8), count.map(([n, m, v]) => `${n} ${m}/${v}`).join(', '));
+    const both = { ...BB_PRESET_LIST.find((p) => p.name === 'Pollinator')!, intakeMount: 'frontback' } as RobotSpec;
+    check('legal/presets: ...and the count can fail: a turret, a Box Tube and two intakes is nine motors', parts(both)[0] === 9);
+  }
 
   // ---- the drawing: the cards and builds from all over the range, as they start and with everything out
   const g0 = globalThis as { document?: unknown };

@@ -3233,50 +3233,18 @@ const BB_PRESET_ASSISTS: AssistConfig = {
 };
 
 /**
- * BIOBUZZ ARCHETYPE DEMOS — four builds a player would actually pick, between them covering
- * every launcher, both kinds of intake mount, a Box Tube, and — with the StarterBot's tank —
- * all five drivetrains, including the only one with two rpm sets to pick between.
+ * THE DEFAULT ROBOT, and nothing else: `coerce.ts` builds `BB_DEFAULT_SPEC` from `BB_PRESETS[0]`. The robots
+ * a player picks from are `BB_PRESET_LIST` (`presets.ts`), whose Pollinator is this one tuned further.
  *
- * DEMOS, and they say so. The one real kit robot (the StarterBot) is defined in `presets.ts`
- * and leads the builder's list; these follow it.
+ * ⚠️ IT MUST BE A LITERAL WITH NO `bbMech` CONTAINER, and changing it re-pins a great deal. `coerce.ts` is a
+ * leaf of the spawn chokepoint, so the default robot is whatever this literal migrates to.
  *
- * ⚠️ `BB_PRESETS[0]` MUST BE A LITERAL WITH NO `bbMech` CONTAINER. `coerce.ts` builds
- * `BB_DEFAULT_SPEC` from it and is a leaf of the spawn chokepoint, so the default robot is
- * whatever this first literal migrates to — which is why the Pollinator's Box Tube is attached
- * at the display boundary instead (`BB_DEMO_LIFT`, `presets.ts`): a launcher migrates from the
- * flat `scoreMode`/`shooterMount` mirror, a tube has no such path. Skimmer carries no container
- * either — a double turret's NECTAR-turret cell resolves from the POLLEN turret's
- * (`bbResolveMount2`), so `shooterMount: 'right'` alone coerces to a right + left pair.
- *
- * ── THE MASSES ARE DECLARED, NOT FLOORED ────────────────────────────────────
- * `bbMassLimits` says what a build has to weigh AT LEAST; these say what one like it really
- * does, which is a different number and a more useful one — four cards all sitting on their own
- * floor would tell a player nothing about the tradeoff between them. Each is its own floor plus
- * a whole number of pounds, so it is a position the mass slider can return to.
- *
- * ── THE RPMs ARE PER DRIVETRAIN ─────────────────────────────────────────────
- * `driveRpm` is normalised to a 104 mm reference wheel (`presets.ts` carries the conversion) and
- * each drivetrain has its own envelope (`rpmLimits`): tank tops out at 560 and swerve at 500,
- * both torque-biased, against 600 for the two roller drives. Every value below sits inside its
- * own range and matches the build's job — the Forager is geared for push, the Skimmer for a
- * wall-to-wall strafe. BUTTERFLY is the one that needs `tankRpm` as well: it carries two
- * independently geared wheel sets and `coerceSpec` writes that field for that drivetrain and
- * STRIPS it otherwise, so a card that declared one on any other drivetrain would not be a
- * coercer fixed point and would never highlight as selected.
- *
- * All numbers stay inside the coercer's ranges, so applying a card is a no-op through the
- * coercer and the card highlights as selected — smoke asserts this.
+ * All numbers stay inside the coercer's ranges.
  */
 const BB_PRESET_BUILDS: readonly RobotSpec[] = [
   {
-    // THE DEFAULT, and the build that plays the whole game: a centre turret scores the HIVE from
-    // anywhere on the field while the Box Tube (`BB_DEMO_LIFT`) fills a FLOWER, which is the one
-    // thing nothing launched can ever do. A front sweeper feeds both. Mecanum because an
-    // all-rounder wants to strafe up to a FLOWER without giving up its heading and without
-    // paying for swerve, and 435 rpm because this robot spends the match crossing the field
-    // rather than winning a shove.
-    //   mass: 19.5 lb of hardware, built properly, is 24.5.
-    //   height: none, so it is the default (`BB3_HEIGHT_DEFAULT`); so is every spec built on this one.
+    // a front sweeper, a centre turret and mecanum: 19.5 lb of hardware, built properly, is 24.5. No height,
+    // so it is the default (`BB3_HEIGHT_DEFAULT`); so is every spec built on this one.
     name: 'Pollinator', teamName: 'Turret and Box Tube · the hive and the flowers', teamNumber: 0,
     length: 15, width: 17, intake: 'sloped', massLb: 24.5, drivetrain: 'mecanum',
     driveRpm: 435, flywheelInertia: 0, canSort: false,
@@ -3284,70 +3252,14 @@ const BB_PRESET_BUILDS: readonly RobotSpec[] = [
     intakeMount: 'front', shooterMount: 'center',
     assists: BB_PRESET_ASSISTS,
   },
-  {
-    // the heavy collector: FRONT+BACK sweepers fill the hopper driving in either direction and a
-    // FRONT dumper unloads without ever reversing into range, so the cycle has no turn and no
-    // backing up in it. BUTTERFLY because that is the one drivetrain with two gearings to pick
-    // between — 420 on the mecanum set to cross the field, 300 on the traction set to hold a
-    // lane — and this is the only card heavy enough for the second half of that to mean
-    // anything. The hopper is capped at 4 for every build, so what this offers is the cycle
-    // SHAPE and the weight behind it; it carries NECTAR too.
-    //   mass: the heaviest card on purpose. Weight costs cycles in this sim and buys a shove,
-    //   which is the trade the card exists to offer.
-    //
-    // ⚠️ IT REPLACED A REAR-DUMPER TANK CALLED "HAULER" (2026-09-22), which was the weakest
-    // card on the list by a distance — MEASURED at 25.8 against the StarterBot's 43.0, and the
-    // StarterBot is the same drivetrain and archetype at 18 lb. It also carried Chain
-    // Reaction's Hauler card verbatim, name and team line both. This build scores 63.6 over
-    // eight seeds, the second best on the list.
-    //   height: 15, low for the robot that pushes.
-    //   length: 14, what R102's 18 in leaves with the front intake folded against the dumper (`legal.ts`).
-    name: 'Forager', teamName: 'Dumper · sweeps both ends, shifts to push', teamNumber: 0,
-    length: 14, width: 17, heightIn: 15, intake: 'sloped', massLb: 30.5, drivetrain: 'butterfly',
-    driveRpm: 420, tankRpm: 300, flywheelInertia: 0, canSort: false,
-    scoreMode: 'dumper',
-    intakeMount: 'frontback', shooterMount: 'front',
-    assists: BB_PRESET_ASSISTS,
-  },
-  {
-    // fast wall-runner: an x-drive strafes as fast as it drives, and a DOUBLE turret aims both
-    // of its turrets itself — POLLEN out of the right flank, NECTAR out of the left — so it
-    // scores either element on the move without ever turning. The two cells are partners
-    // (grid distance 2), which is what a double turret requires.
-    //   mass: two whole flywheel assemblies, and it shows.
-    //   height: 15, low for the fastest card.
-    //   width: 16.5, the least two turrets side by side need to turn clear of each other (`deck.ts`).
-    name: 'Skimmer', teamName: 'Double turret · both elements on the strafe', teamNumber: 0,
-    length: 15, width: 16.5, heightIn: 15, intake: 'sloped', massLb: 27.5, drivetrain: 'xdrive',
-    driveRpm: 520, flywheelInertia: 0, canSort: false,
-    scoreMode: 'twinturret',
-    intakeMount: 'front', shooterMount: 'right',
-    assists: BB_PRESET_ASSISTS,
-  },
-  {
-    // the HIVE specialist, and the one build that earns a swerve: a turret aims itself, so the
-    // chassis never has to face anything — which is what lets this one carry FRONT AND BACK
-    // sweepers and collect driving in either direction, never turning round at either end of a
-    // cycle. A single turret feeds POLLEN only and it carries no tube: it does one half of the
-    // game, at the highest rate on the list.
-    //   mass: four steering modules and two sweeper assemblies is a genuinely heavy chassis.
-    //   height: 17, the tallest card: the highest release on the list.
-    name: 'Sniper', teamName: 'Single turret · collect driving either way', teamNumber: 0,
-    length: 15, width: 17, heightIn: 17, intake: 'sloped', massLb: 26.5, drivetrain: 'swerve',
-    driveRpm: 480, flywheelInertia: 0, canSort: false,
-    scoreMode: 'turret',
-    intakeMount: 'frontback', shooterMount: 'center',
-    assists: BB_PRESET_ASSISTS,
-  },
 ] as const;
 
 /**
- * The shipped builds, with MASS and HOPPER derived rather than typed out.
+ * The build above, with MASS and HOPPER derived rather than typed out.
  *
  * Both are FUNCTIONS of the build — the mass floor of a drivetrain × mechanism, and
  * the capacity of a footprint × archetype × mount — so a hard-coded number would quietly stop
- * being "the minimum" / "the maximum" the moment any of those constants moved, and a preset
- * whose value the coercer then clamps is a card that stops highlighting as selected.
+ * being "the minimum" / "the maximum" the moment any of those constants moved.
  */
 export const BB_PRESETS: readonly RobotSpec[] = BB_PRESET_BUILDS.map((s) => ({
   ...s,

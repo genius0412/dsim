@@ -41,7 +41,7 @@ import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { bbLauncherOf, bbLiftOf } from '../../src/games/biobuzz/mechs';
 import type { BbMechSpec } from '../../src/games/biobuzz/mechs';
 import { bbLiftKindLabel, bbSpecSheet } from '../../src/games/biobuzz/labels';
-import { BB_PRESET_LIST, BB_REAL_PRESETS, BB_STARTER_BOTS } from '../../src/games/biobuzz/presets';
+import { BB_PRESET_LIST, BB_STARTER_BOTS } from '../../src/games/biobuzz/presets';
 import { buildParts, drivingWords, shotRange, specSheet, teamLine, type BuildPart } from '../../src/ui/robotLabels';
 import type { GameStatTile } from '../../src/games/module';
 import { SIM_DT } from '../../src/config';
@@ -245,7 +245,7 @@ export function coreChecks(check: Check): void {
       name: 'single turret',
       mech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: BB_HOOD_DEFAULT_DEG }, lift: null },
       // a TURRET solves its own elevation per shot, so it has no hood to report
-      tiles: ['Single turret / launcher / center', 'No box tube / flower scoring'],
+      tiles: ['Single turret / launcher / center', 'Ground intake / intake / front', 'No box tube / flower scoring'],
       sheet: [
         'Launcher: Single turret (Center)',
         'Intake: Ground intake (Front, POLLEN only)',
@@ -259,7 +259,7 @@ export function coreChecks(check: Check): void {
         launcher: { kind: 'turret', mount: 'center', hoodDeg: BB_HOOD_DEFAULT_DEG },
         lift: { kind: 'vslide', mount: 'back' },
       },
-      tiles: ['Single turret / launcher / center', `${TUBE} / flower scoring / back`],
+      tiles: ['Single turret / launcher / center', 'Ground intake / intake / front', `${TUBE} / flower scoring / back`],
       sheet: [
         'Launcher: Single turret (Center)',
         'Intake: Ground intake (Front, POLLEN only)',
@@ -273,7 +273,7 @@ export function coreChecks(check: Check): void {
         launcher: { kind: 'twinturret', mount: 'right', mount2: 'left', hoodDeg: BB_HOOD_DEFAULT_DEG },
         lift: null,
       },
-      tiles: ['Double turret / launcher / right + left', 'No box tube / flower scoring'],
+      tiles: ['Double turret / launcher / right + left', 'Ground intake / intake / front', 'No box tube / flower scoring'],
       // a double turret takes NECTAR for its NECTAR turret, so it has a sorter to answer for
       sheet: [
         'Launcher: Double turret (POLLEN right, NECTAR left)',
@@ -289,7 +289,7 @@ export function coreChecks(check: Check): void {
         launcher: { kind: 'dumper', mount: 'front', hoodDeg: 80 },
         lift: { kind: 'vslide', mount: 'back' },
       },
-      tiles: ['Dumper / launcher / front', `${TUBE} / flower scoring / back`],
+      tiles: ['Dumper / launcher / front', 'Ground intake / intake / front', `${TUBE} / flower scoring / back`],
       sheet: [
         'Launcher: Dumper (Front)',
         'Intake: Ground intake (Front, POLLEN + NECTAR)',
@@ -451,8 +451,8 @@ export function coreChecks(check: Check): void {
   // and the CAPTIONS are this game's own mechanisms, not the CHAIN arm's two
   const captions = new Set(everyBuild.flatMap((s) => (bbTiles ? bbTiles(bbCoerce(s)).map((t) => t.label) : [])));
   check(
-    'the captions are launcher + flower scoring (not CR’s scoring + catalyst)',
-    captions.size === 2 && captions.has('launcher') && captions.has('flower scoring'),
+    'the captions are launcher, intake and flower scoring (not CR’s scoring + catalyst)',
+    captions.size === 3 && captions.has('launcher') && captions.has('intake') && captions.has('flower scoring'),
     [...captions].join(', '),
   );
 
@@ -520,7 +520,7 @@ export function coreChecks(check: Check): void {
     // out of a different game's list.
     check(
       'the preset list is keyed on the game slot',
-      menu.includes('const presets = gamePresets ? gamePresets.list :'),
+      /const slot = moduleFor\(game\)\.presets;\s+const set = slot \? /.test(readRepo('src/ui/robotPresets.ts')) && menu.includes('presetsOf(settings.game)'),
     );
     // THE DRIVETRAIN CHROME IS EVERY GAME'S. A filled `Builder` slot used to replace the whole
     // Customize section, and BIOBUZZ lost the drivetrain picker (and name, team, RPM) with it.
@@ -717,9 +717,8 @@ export function coreChecks(check: Check): void {
       BB_PRESET_LIST.map((p) => p.name).join(', '),
     );
     check(
-      'realCount is 1, and the StarterBot leads the list',
-      BB_REAL_PRESETS === 1 && BB_PRESET_LIST[0].name === 'StarterBot',
-      `${BB_REAL_PRESETS} / ${BB_PRESET_LIST[0]?.name}`,
+      'the StarterBot alone is badged as a real robot',
+      BB_PRESET_LIST.filter((p) => moduleFor('biobuzz').presets!.real!(p)).map((p) => p.name).join() === 'StarterBot',
     );
     check(
       'the module slot offers that list',

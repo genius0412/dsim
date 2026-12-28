@@ -17,7 +17,6 @@ import {
   BB_MASS_TURRET2,
   BB_MASS_TWO_SIZE,
   bbTwoSizeMass,
-  BB_PRESETS,
   BB_SIZE_STEP,
   bbMassLimits,
   bbSizeLimits,
@@ -165,7 +164,6 @@ import { bbIndexElements, createBiobuzzWorld } from '../../src/games/biobuzz/spa
 import { biobuzzStep } from '../../src/games/biobuzz/step';
 import {
   BB_PRESET_LIST,
-  BB_REAL_PRESETS,
   BB_STARTER_BOTS,
   bbSpecMatches,
 } from '../../src/games/biobuzz/presets';
@@ -480,15 +478,11 @@ export function robotChecks(check: Check): void {
     check('storage: a default build still spawns FULL with the staged 4', w.robots[0].hopper.length === 4 && bbHopperCap(w.robots[0].spec) === 4, `hopper=${w.robots[0].hopper.length} cap=${bbHopperCap(w.robots[0].spec)}`);
   }
   {
+    // it scored 113 where the rest score 200 to 330, and the first card is the one people take
     check(
-      'presets: realCount matches the StarterBot count',
-      BB_REAL_PRESETS === BB_STARTER_BOTS.length,
-      `${BB_REAL_PRESETS} vs ${BB_STARTER_BOTS.length}`,
-    );
-    check(
-      'presets: the real robots are the leading entries',
-      BB_PRESET_LIST.slice(0, BB_REAL_PRESETS).every((p, i) => p.name === BB_STARTER_BOTS[i].name),
-      BB_PRESET_LIST.slice(0, BB_REAL_PRESETS).map((p) => p.name).join(', '),
+      'presets: the kit robot is last',
+      BB_PRESET_LIST[BB_PRESET_LIST.length - 1].name === BB_STARTER_BOTS[0].name,
+      BB_PRESET_LIST.map((p) => p.name).join(', '),
     );
   }
 
@@ -683,7 +677,7 @@ export function robotChecks(check: Check): void {
       check('mass: every preset mass sits on the slider’s own 1-lb grid from its floor', onGrid.length === 0, onGrid.join(' · '));
       check(
         'mass: only the StarterBot sits ON its floor; every demo declares a heavier real weight',
-        atFloor.length === BB_REAL_PRESETS && atFloor.every((n) => BB_STARTER_BOTS.some((b) => b.name === n)),
+        atFloor.length === BB_STARTER_BOTS.length && atFloor.every((n) => BB_STARTER_BOTS.some((b) => b.name === n)),
         atFloor.join(', '),
       );
     }
@@ -953,7 +947,7 @@ export function robotChecks(check: Check): void {
       );
       // ...and a PRESET must still be a coercer no-op, which is what makes its card highlight.
       let moved = '';
-      for (const p of BB_PRESETS) {
+      for (const p of BB_PRESET_LIST) {
         const c = bbCoerce({ ...BB_DEFAULT_SPEC, ...p });
         if (c.length !== (p.length ?? BB_DEFAULT_SPEC.length) || c.width !== (p.width ?? BB_DEFAULT_SPEC.width)) {
           moved = `${p.name ?? '?'}: ${c.length} × ${c.width}`;

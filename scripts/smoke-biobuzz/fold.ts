@@ -30,6 +30,7 @@ import { bbLauncherOf } from '../../src/games/biobuzz/mechs';
 import { BB_PRESET_LIST, bbSpecMatches } from '../../src/games/biobuzz/presets';
 import { bbSpecKey } from '../../src/games/biobuzz/specKey';
 import { sanitizePlayer } from '../../src/net/sanitize';
+import { OLD_PRESET_LIST } from './fixtures/oldPresets';
 import { SIDE_ROLLER_IMPORT_BUILD } from './fixtures/sideRollerImport';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/robotConfig';
 import { bbLeftNow, bbWallsTouched } from '../../src/games/biobuzz/score';
@@ -56,7 +57,7 @@ const BACK = { kind: 'turret', mount: 'back', hoodDeg: 70 };
 const MID = { kind: 'turret', mount: 'center', hoodDeg: 70 };
 /** every one of them asked to fold, which all but the two doubles do: their turret stands over a mouth on posts */
 const BUILDS = ([
-  ...BB_PRESET_LIST.map((p): [string, Partial<RobotSpec>] => [p.name, p]),
+  ...OLD_PRESET_LIST.map((p): [string, Partial<RobotSpec>] => [p.name, p]),
   ['mixed front', { intakeMount: 'front', length: 15, width: 17, ...mech('sweeper', BACK, 'mixed') }],
   ['side rollers', { intakeMount: 'front', length: 15, width: 16, ...mech('siderollers', BACK) }],
   ['side mount', { intakeMount: 'side', drivetrain: 'mecanum', length: 15, width: 15, ...mech('sweeper', BACK) }],
@@ -233,7 +234,7 @@ function mountChecks(check: Check): void {
   check('mount/draw: a bolted intake is laid out without a fold, the same one asked to fold with it', lay(build(small)) === 0 && lay(build(small, 'folding')) > 0);
 
   const got = BB_PRESET_LIST.map((p) => `${p.name} ${bbAutoIntakeArm(p)}`).join(', ');
-  check('mount/preset: the starter robots have what their size gives them, and carry no pick', BB_PRESET_LIST.every((p) => armOf(p) === undefined) && got === 'StarterBot fixed, Pollinator fixed, Forager folding, Skimmer fixed, Sniper folding', got);
+  check('mount/preset: the starter robots have what their size gives them, and carry no pick', BB_PRESET_LIST.every((p) => armOf(p) === undefined) && got === 'Honeybee fixed, Pollinator fixed, Trowel folding, Waggle folding, Sniper fixed, Skimmer folding, Mason fixed, Forager folding, Acorn fixed, Stinger folding, Beetle folding, StarterBot fixed', got);
 }
 
 /** the 2D sprite is clipped to the footprint the sim has: folded before the match, lowered after it */
@@ -402,7 +403,7 @@ function startChecks(check: Check): void {
       }
   check(`fold/start: every start is legal, inside the wall and still before the match, seated on the folded footprint (${n} starts, ${closer} with a mouth at the wall)`, bad.length === 0 && closer > 10, bad.slice(0, 4).join('; '));
 
-  const spec = bbCoerce(folding(BB_PRESET_LIST[0])); // a front sweeper
+  const spec = bbCoerce(folding(OLD_PRESET_LIST[0])); // a front sweeper
   const down = bbFootprint(spec);
   const face = { x: BB_HALF_X - 1, y: -4, headingDeg: 0 };
   const seat = bbSnapStart(spec, face, 'blue');
@@ -428,7 +429,7 @@ function startChecks(check: Check): void {
 
 /** folded against a wall, a robot, a HIVE leg's foot and a FLOWER: it waits, comes down when backed off, collects */
 function waitChecks(check: Check, physics: '2d' | '3d'): void {
-  const other = bbCoerce(BB_PRESET_LIST[0]);
+  const other = bbCoerce(OLD_PRESET_LIST[0]);
   const F = BB_FLOWERS.reduce((a, b) => (b.x > a.x ? b : a)); // the one on the +x wall
   const spots: { name: string; x: number; y: number; face: number }[] = [
     { name: 'wall', x: BB_HALF_X - 22, y: -8, face: 0 },
@@ -502,7 +503,7 @@ function waitChecks(check: Check, physics: '2d' | '3d'): void {
 
 /** two robots nose to nose, both waiting: at most one is let down into a space that holds one */
 function noseToNose(check: Check): void {
-  const a = bbCoerce(folding(BB_PRESET_LIST[1]));
+  const a = bbCoerce(folding(OLD_PRESET_LIST[1]));
   const q = bbStageRules(a).find((k) => k.folds)!;
   const run = (gap: number, swap = false): { w: World; down: number; worst: number; seen: string } => {
     const w = scene([a, a]);
@@ -575,7 +576,7 @@ function liftChecks(check: Check): void {
   check(`fold/lift: ${n} full robots drive a lifted intake over a HIVE foot bar until the frame meets it, turning under 5 deg; emptied there they stay up and still, and lower once backed off`, n >= 5 && bad.length === 0 && yaw < 0.0873, `yaw ${((yaw * 180) / Math.PI).toFixed(2)} deg, frame within ${through.toFixed(2)} in${bad.length ? `; ${bad.slice(0, 5).join('; ')}` : ''}`);
 
   // the rule about when: full, and nothing taken or fired for half a second
-  const w = scene([folding(BB_PRESET_LIST[0])]);
+  const w = scene([folding(OLD_PRESET_LIST[0])]);
   const r = w.robots[0];
   delete r.bbStage;
   put(r, 'front', 0, -48, 0);
@@ -688,7 +689,7 @@ function rampChecks(check: Check): void {
 
 /** determinism, a real room's snapshots against a client running the whole step, and the Balanced predictor */
 function agreeChecks(check: Check): void {
-  const seats: RobotSetup[] = [0, 1, 2, 3].map((id) => ({ id, alliance: id < 2 ? 'blue' : 'red', spec: bbCoerce(folding(BB_PRESET_LIST[(id * 2 + 1) % BB_PRESET_LIST.length])), assists: { ...DEFAULT_ASSISTS, fieldCentric: false }, startIndex: id % 2 }) as RobotSetup);
+  const seats: RobotSetup[] = [0, 1, 2, 3].map((id) => ({ id, alliance: id < 2 ? 'blue' : 'red', spec: bbCoerce(folding(OLD_PRESET_LIST[(id * 2 + 1) % OLD_PRESET_LIST.length])), assists: { ...DEFAULT_ASSISTS, fieldCentric: false }, startIndex: id % 2 }) as RobotSetup);
   const drive = (tick: number, id: number): RobotCommand => {
     const p = tick / 60 + id * 1.7;
     return cmd({ driveX: Math.sin(p * 0.9), driveY: Math.cos(p * 0.7), rotate: Math.sin(p * 1.3) * 0.5, leftDrive: Math.cos(p), rightDrive: Math.sin(p), intake: true, fire: tick % 200 > 170 });
