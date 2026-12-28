@@ -1,3 +1,13 @@
+# HANDOFF: 2026-12-28c (the six open PRs reviewed; 130, 131 and 135 in; three wait for the owner)
+
+**State: CLIENT ONLY, no server deploy.** The owner asked for every PR to be reviewed and merged without trusting it. Each claim was checked again.
+
+- **In: importer box select and part colours** (PRs 130, 131, reworked). Rules in `docs/area/robot-import.md`, "Box select" and "Part colours". The "Mark parts as" palette, Lock and the multi-row Delete were left out, reasons there. Backspace under an open dialog no longer deletes the selected parts, and a robot in many colours is no longer refused by the room relay.
+- **In: `docs/mobile-ui-guidelines.md`** (PR 135). Sources checked; its plan had already shipped in PR 136, so it is now what is built, three open items and the research.
+- **Waiting on the CLA** (neither author is signed in `CONTRIBUTORS.md`): PR 132 (AprilTag stickers), PR 138 (a brief push of an opponent's NECTAR, `SIM_PATCH` 25, a server change), PR 137 (ranked decay, migration 0066, a server change). All three are ported to alpha, fixed and tested together, but only on local branches of that session (`pr-tags`, `pr-nectar`, `pr-decay`, `pr-held`), which go with its container.
+- **PR 137 is also the owner's call:** its author is in the ranking it changes, and moved from #3 to #1 under it on the day it was opened.
+- **PR 138 quotes an owner ruling** that is written nowhere else. Its 3 s and 140 in/s are not in the manual.
+
 # HANDOFF: 2026-12-28b (turrets over an intake stand on posts; Fixed or Folding intake; `SIM_PATCH` 24)
 
 **State: `SIM_PATCH` 24 is a SERVER change (server first, then the site).** Rules in `docs/area/biobuzz.md` (search "STANDS ON POSTS" and "NOT EVERY INTAKE MOVES").
