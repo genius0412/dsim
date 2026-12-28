@@ -1,4 +1,5 @@
 import type { DodgeVerdict } from '../dodge';
+import type { DecaySkip } from '../rankedDecay';
 import type { StandingTierKey } from '../standing';
 import type {
   Alliance,
@@ -586,6 +587,10 @@ export interface EloDelta {
   /** overall-board games AFTER this match — < PLACEMENT_GAMES ⇒ still in
    * placements, shown with a "?" on the results screen */
   games: number;
+  /** what the match did to this driver's ranked decay (`src/rankedDecay.ts`): points won back,
+   *  points still to win back, and why it did not count. Absent when they had none, and from a
+   *  server older than decay. */
+  decay?: { back: number; left: number; skip?: DecaySkip };
 }
 
 /** fields a client may change about itself while in the room */

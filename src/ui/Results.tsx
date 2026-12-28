@@ -3,6 +3,7 @@ import './results.css';
 import type { HudSnapshot, EloResultRow } from '../game';
 import { appChannel, lanActive } from '../net/env';
 import { PTS_FOUL_MINOR, PTS_FOUL_MAJOR } from '../config';
+import { SAME_OPPONENT_DAYS } from '../rankedDecay';
 import { ResultsAd, useResultsAd } from './AdSlot';
 import { isImportedSpec } from '../net/imported';
 import type { MatchResultInfo } from '../net/session';
@@ -115,6 +116,14 @@ function useEloPending(ranked: boolean, eloResults: EloResultRow[] | null): stri
   // instead of spinning on "Updating rating…"
   if (appChannel() === 'alpha') return 'Not rated on this test build.';
   return timedOut ? 'No rating change this match.' : 'Updating rating…';
+}
+
+/** what a ranked match did to the LOCAL driver's decay (`src/rankedDecay.ts`), or null when they had none */
+function decayNote(eloResults: EloResultRow[] | null): string | null {
+  const d = eloResults?.find((r) => r.isLocal)?.decay;
+  if (!d) return null;
+  if (d.skip) return `No decay won back. The same opponent counts once every ${SAME_OPPONENT_DAYS} days.`;
+  return d.left > 0 ? `Won back ${d.back} points of decay. ${d.left} to go.` : `Won back the last ${d.back} points of decay.`;
 }
 
 /**
@@ -464,6 +473,7 @@ export function Results({
     blue: rosterFor(setups, 'blue', localRobotId, elo, drivers),
   };
   const eloNote = useEloPending(ranked, eloResults);
+  const decay = ranked ? decayNote(eloResults) : null;
 
   // SOLO means NOBODY TO SHOW AN OPPOSING PANEL FOR, which is not the same as "no session": a practice
   // with AI seats has a real opponent, a real score and a real winner. `rosterFor` drops `passive`
@@ -654,6 +664,7 @@ export function Results({
   const notes = (
     <div className="rv-notes">
       {!final && <p>Couldn’t get the final score from the server. Check Career for the result.</p>}
+      {decay && <p>{decay}</p>}
       {matchResult && !isRecord && (
         <p>
           {/* A LAN MATCH WAS NOT RECORDED BY THE SERVER THAT RAN IT: a LAN box has no database.

@@ -1,4 +1,4 @@
-<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, server/watch.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, src/wrapped.ts, server/communityEvents.ts, server/usernameAdopt.ts, server/usernameRules.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
+<!-- governs: server/db/**, server/ranked.ts, server/ratingRecalc.ts, server/matchmaking.ts, server/persist.ts, server/standing.ts, server/watch.ts, src/lib/**, src/standing.ts, src/awards.ts, src/badges.ts, src/rewards.ts, src/dodge.ts, src/rankedDecay.ts, src/report.ts, src/notices.ts, server/notices.ts, src/playtime.ts, src/eventToasts.ts, src/wrapped.ts, server/communityEvents.ts, server/usernameAdopt.ts, server/usernameRules.ts, src/ui/Leaderboard.tsx, src/ui/Admin.tsx -->
 # Accounts, ranked, leaderboards, records, staff roles
 
 Glicko-2, per-game boards and periods, the badge rules, challenges and the party token, and the background ranked queue.
@@ -988,6 +988,41 @@ to decide on.
   Archived seasons keep 5 (`boardMinGames`, from each game's live season that day: DECODE 7,
   Chain Reaction 5, BIOBUZZ 5) so a past board names who its awards named. `/api/elo` returns
   the board's `minGames`. `PLACEMENT_GAMES` (5) is now the MATCHMAKER's trust threshold only.
+
+**RANKED DECAY (0066, `src/rankedDecay.ts`).** BIOBUZZ 1v1 on 2026-12-26 had a #1 who had not
+played for 47 days and a #4 gone for 80. The board now shows `skill rating − decay`:
+- **The rule.** A counting match banks 7 days without decay, up to 21. After that the board rating
+  loses 1% a day of what it has above 1200, never more than 250. A counting match wins back 50,
+  win or lose, so the worst case is 5 matches.
+- ⚠️ **`elo_ratings.rating` IS STILL THE SKILL RATING and decay never writes it.** The matchmaker,
+  the intro card, the results screen's before → after, behaviour charges, refunds and
+  `ratingRecalc.ts` read the raw row, so a returning player is matched at their real strength and
+  the recalculation still reproduces every match. **Anything that RANKS players or prints a board
+  rating must subtract decay**: go through `eloLeaderboard` / `eloUserStanding` / `getUserStats`,
+  or use `decaySql`. A query that sorts by `rating` by itself disagrees with the board.
+- **Which is which.** BOARD rating: the leaderboard, your place on it, career and profile, My records,
+  the friend cards, the ranked screen, the podium awards (`runRewardJob`), the new-No.1 toast
+  (`announceRankedTop`, whose "before" map is board ratings too). SKILL rating: the intro card, the
+  results screen and its toast, match history, wrapped, notices, the admin rating histogram.
+- **What counts.** A ranked match, once per opponent every 14 days OF THE SAME ACT (`lastDecayMatch`):
+  the bank is per act, so a new act's first match always counts, whoever it is against. A closed party
+  (`isClosedParty`) never counts; that is a retired format (`rated1v1`), so no screen mentions it. A
+  match lost by leaving counts like any loss: it costs rating and standing already.
+  `matches.decay_counts` stores the answer: one per match, since both sides of a 1v1 met the same opponent.
+- **Lazy, no job.** `decay_points`, `protected_until` and `decay_at` on the row are brought up to
+  date when it is read. The sum exists twice, `decayTo` in TypeScript and `decaySql` in repo.ts,
+  because the board sorts in the database; `npm run dbtest` holds them together, halves included
+  (`floor(x + 0.5)`: SQL `round` takes a half to the even number, `Math.round` takes it up).
+- **It stops when the board does.** `boardEnd` evaluates a closed act or archived season as of the
+  day it ended, so a podium cannot change afterwards. A NULL `decay_at` never decays: every act
+  closed before 0066, and every board not in `DECAY_BOARDS`.
+- **BIOBUZZ 1v1 only.** DECODE 1v1 had 15 matches in 30 days and 2v2 is thinner; there a weekly
+  match is not something a player can choose to do. Adding a board needs a backfill like 0066's.
+- **The numbers** were chosen on Act 2's 2,336 public 1v1 matches with `scripts/decay-preview.ts`
+  (reads the public endpoints; `--history` replays the board day by day). Of the player-days with 4+
+  matches in the last 30 and a rating over 1200, these numbers took 10 or more points on 4.7%.
+  A 14-day bank did on 11.0%, 2% a day on 8.9%, and both together on 18.4%.
+Tests: `npm test` ("decay:") and `npm run dbtest` ("decay:", through the real write and boards).
 
 
 ---

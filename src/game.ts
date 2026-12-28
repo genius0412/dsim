@@ -100,7 +100,7 @@ import { LeadController } from './net/leadControl';
 import { REMOTE_SMOOTH_HALFLIFE, blendPose, followDrawn, nearDrawWeight, type Pose } from './net/contactDraw';
 import { FULL_RESYNC_EVERY, cmdsAgree, digestsAgree, worldDigest, type WorldDigest } from './net/worldDigest';
 import { clamp } from './math';
-import type { RecordRankInfo } from './net/protocol';
+import type { EloDelta, RecordRankInfo } from './net/protocol';
 
 /** online, how long after the buzzer (wall seconds) to stop waiting for the server's final score
  *  and say it never came: the longest honest settle, plus room for a slow network */
@@ -223,6 +223,8 @@ export interface EloResultRow {
   /** games on this board AFTER the match — the standings badge needs it to know
    *  whether the player is still in placements (see src/ranks.ts) */
   games: number;
+  /** ranked decay this match won back, or why it did not (`EloDelta.decay`) */
+  decay?: EloDelta['decay'];
 }
 
 /** one driver's pre-match intro card (ranked matches only) */
@@ -3845,6 +3847,7 @@ export class GameController {
         isLocal: d.robotId === this.localRobotId,
         provisional: d.games < need, // still in placements (games-based)
         games: d.games,
+        decay: d.decay,
       };
     });
     return rows.sort((a, b) => (a.alliance === b.alliance ? 0 : a.alliance === 'red' ? -1 : 1));

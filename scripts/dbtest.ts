@@ -6253,6 +6253,180 @@ async function main(): Promise<void> {
       pm.rows.length === 4 && pm.rows.every((r) => r.premade === (r.user_id === 'rv-a' || r.user_id === 'rv-b')),
       JSON.stringify(pm.rows));
 
+    // ---- 0066: ranked decay, through the real write and the real boards --------------------
+    {
+      const { boardRating, DECAY_FLOOR } = await import('../src/rankedDecay');
+      const G = 'biobuzz' as const;
+      const BV = 9500;
+      const ACT = 90;
+      const DAY = 86_400_000;
+      await db.query(
+        `insert into seasons (game, balance_version, act, active, started_at) values ($1, $2, $3, false, now() - interval '200 days')`,
+        [G, BV, ACT],
+      );
+      const ids = ['dk-a', 'dk-b', 'dk-c', 'dk-idle'];
+      for (const u of ids) await repo.ensureProfile(u, u);
+      const set = async (u: string, rating: number, points: number, safe: number, at: number): Promise<void> => {
+        await repo.upsertRating(u, '1v1', ACT, rating, 80, 0.06, G, undefined, {
+          points, protectedUntil: Date.now() + safe * DAY, at: Date.now() + at * DAY,
+        });
+        await db.query(`update elo_ratings set games = 20 where user_id = $1 and game = $2 and act = $3`, [u, G, ACT]);
+      };
+      const board = () => repo.eloLeaderboard({ mode: '1v1', act: ACT, game: G });
+      const rowOf = async (u: string) => (await board()).find((r) => r.userId === u);
+      const state = async (u: string) => (await repo.getRatingsFull([u], '1v1', ACT, G)).get(u)!;
+
+      // the SQL and `decayTo` are two copies of one sum
+      const bad: string[] = [];
+      for (const [rating, points, safe, at] of [
+        [1700, 0, 5, 0], [1700, 0, -1, -1], [1700, 0, -30, -30], [1700, 90, -12, -4], [1700, 90, 6, -4],
+        [2100, 0, -400, -400], [1210, 0, -90, -90], [1180, 0, -90, -90], [1230, 200, -3, -3], [1483, 17.25, -41.5, -41.5],
+      ]) {
+        await set('dk-a', rating, points, safe, at);
+        const s = await state('dk-a');
+        const want = boardRating(s.decay!, s.rating, Date.now());
+        const got = await rowOf('dk-a');
+        if (got?.rating !== want || got.rating + got.decay !== rating) bad.push(`${rating}/${points}/${safe}: ${got?.rating} want ${want}`);
+      }
+      check('decay: the board’s SQL agrees with src/rankedDecay.ts on ten shapes of row', bad.length === 0, bad.join('; '));
+      // a closed act is read as of the instant it ended, so thousands of rows can be held to an exact time:
+      // the edges of the bank to the ms, stored halves, a missing `protected_until`, a clock ahead of the board
+      {
+        const N = 3000;
+        const T = Date.parse('2026-11-10T09:30:00.777Z');
+        let seed = 7;
+        const rnd = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+        const pick = <V,>(a: readonly V[]): V => a[Math.floor(rnd() * a.length)];
+        const rows = Array.from({ length: N }, (_, i) => {
+          const at = Math.round(T - pick([0, 1, -1, 7, 21, 400, rnd() * 100, -rnd() * 30]) * DAY);
+          const until = pick([null, 0, 7, -7, 21, -21, 1 / DAY, -1 / DAY, 0.5, rnd() * 60 - 25]);
+          return {
+            id: `dkr-${i}`, rating: pick([900, 1199, 1200, 1201, 1450, 1451, 1700, 2600, 1200 + Math.floor(rnd() * 800)]),
+            points: pick([0, 0.5, 1.5, 49.5, 50, 249.5, 250, 300, rnd() * 260]), at, until: until === null ? null : Math.round(T - until * DAY),
+          };
+        });
+        await db.query(`insert into seasons (game, balance_version, act, active, started_at) values ($1, 9700, 95, false, '2026-01-01'), ($1, 9701, 96, false, $2)`,
+          [G, new Date(T).toISOString()]);
+        await db.exec(`insert into profiles (user_id, handle) select 'dkr-' || i, 'dkr-' || i from generate_series(0, ${N - 1}) i`);
+        await db.query(
+          `insert into elo_ratings (user_id, mode, act, game, rating, rd, vol, games, decay_points, protected_until, decay_at)
+           select u, '1v1', 95, $6, r, 60, 0.06, 50, p, pu, at
+             from unnest($1::text[], $2::int[], $3::float8[], $4::timestamptz[], $5::timestamptz[]) t(u, r, p, pu, at)`,
+          [rows.map((r) => r.id), rows.map((r) => r.rating), rows.map((r) => r.points),
+            rows.map((r) => (r.until === null ? null : new Date(r.until).toISOString())), rows.map((r) => new Date(r.at).toISOString()), G]);
+        const got = new Map((await repo.eloLeaderboard({ mode: '1v1', act: 95, game: G, limit: N })).map((r) => [r.userId, r]));
+        const off = rows.filter((r) => got.get(r.id)?.rating !== boardRating({ points: r.points, protectedUntil: r.until ?? r.at, at: r.at }, r.rating, T));
+        check('decay: ...and on 3000 random rows at one exact instant, to the point', got.size === N && off.length === 0,
+          `${off.length} off; ${JSON.stringify(off.slice(0, 2).map((r) => [r, got.get(r.id)?.rating]))}`);
+        await db.query(`delete from profiles where user_id like 'dkr-%'`);
+        await db.query(`delete from seasons where game = $1 and balance_version in (9700, 9701)`, [G]);
+      }
+
+      await set('dk-idle', 1700, 0, -40, -40);
+      await set('dk-a', 1650, 0, 10, 0);
+      await set('dk-b', 1300, 0, 10, 0);
+      const b1 = await board();
+      check('decay: an active 1650 stands over a 1700 away for weeks',
+        b1[0].userId === 'dk-a' && b1[1].userId === 'dk-idle' && b1[1].decay > 0, JSON.stringify(b1.map((r) => [r.userId, r.rating])));
+      const mine = await repo.eloUserStanding({ userId: 'dk-idle', mode: '1v1', act: ACT, game: G });
+      check('decay: ...the player’s own standing says the same rank and rating',
+        mine?.rank === 2 && mine.rating === b1[1].rating && mine.decay === b1[1].decay && !!mine.protectedUntil, JSON.stringify(mine));
+      const prof = (await repo.getUserStats('dk-idle', BV, G)).elo.find((e) => e.mode === '1v1');
+      check('decay: ...and so does the profile', prof?.rank === 2 && prof.rating === b1[1].rating && prof.decay === b1[1].decay, JSON.stringify(prof));
+      check('decay: matchmaking still reads the skill rating', (await repo.getSkill('dk-idle', '1v1', ACT, G)).rating === 1700 &&
+        (await repo.getRating('dk-idle', '1v1', ACT, G)) === 1700);
+
+      const fight = async (a: string, b: string, party?: string, bv = BV) => {
+        const parts = [{ ...part(a, 'red'), party }, { ...part(b, 'blue'), party }];
+        const o = {
+          game: G, config: { kind: 'versus' as const }, ranked: true, mode: '1v1' as const,
+          result: { score: { red: 90, blue: 40 }, foulPoints: { red: 0, blue: 0 }, hash: 0, ticks: 60 },
+          replay: { format: 2, balanceVersion: bv, sim: 2, game: G, mode: 'match' as const, seed: 1, ticks: 60, setups: [], tracks: {} },
+          participants: parts,
+        };
+        const out: { matchId?: string } = {};
+        const elo = await persistVersusMatch(parts as never, o as never, bv, null as unknown as string, true, G, out);
+        const m = await db.query<{ decay_counts: boolean | null }>(`select decay_counts from matches where id = $1`, [out.matchId]);
+        return { elo, counts: m.rows[0].decay_counts, me: elo.find((e) => e.userId === a)! };
+      };
+      const had = (await rowOf('dk-idle'))!.decay;
+      const priv = await fight('dk-idle', 'dk-b', 'tok-1');
+      check('decay: a private ranked 1v1 rates, but wins nothing back and protects nobody',
+        priv.counts === false && priv.me.after !== priv.me.before && priv.me.decay?.skip === 'private' &&
+          priv.me.decay.back === 0 && (await rowOf('dk-idle'))!.decay === had && (await state('dk-idle')).decay!.protectedUntil < Date.now(),
+        JSON.stringify(priv));
+      const toasts = async (): Promise<string[]> => {
+        await new Promise((r) => setTimeout(r, 150)); // the announcement is fire-and-forget
+        return (await db.query<{ user_id: string }>(`select user_id from community_events where kind = 'ranked1' and game = $1 order by id`, [G])).rows.map((r) => r.user_id);
+      };
+      const news = (await toasts()).length;
+      const open = await fight('dk-idle', 'dk-b');
+      const said = (await toasts()).slice(news);
+      check('decay: ...and the board’s No.1, who did not play, is not announced as a new one', said.length === 0 && (await board())[0].userId === 'dk-a', said.join());
+      check('decay: a queue match against the same player then wins 50 back and protects a week',
+        open.counts === true && open.me.decay?.back === 50 && open.me.decay.left === had - 50 &&
+          Math.abs((await state('dk-idle')).decay!.protectedUntil - Date.now() - 7 * DAY) < 60_000, JSON.stringify(open));
+      check('decay: ...and what is stored is the skill rating the match gave, on the board and in the season',
+        (await state('dk-idle')).rating === open.me.after && open.me.after === 1707 &&
+          (await db.query<{ rating: number }>(`select rating from elo_history where user_id = 'dk-idle' and game = $1 and balance_version = $2`, [G, BV])).rows[0].rating === open.me.after,
+        JSON.stringify(await state('dk-idle')));
+      check('decay: a player with none is told nothing', open.elo.find((e) => e.userId === 'dk-b')?.decay === undefined);
+      const again = await fight('dk-b', 'dk-idle');
+      check('decay: ...a second match within 14 days does not count, whichever side they sit',
+        again.counts === false && again.elo.find((e) => e.userId === 'dk-idle')?.decay?.skip === 'repeat', JSON.stringify(again));
+      await db.query(`update matches set created_at = now() - interval '15 days' where game = $1 and balance_version = $2`, [G, BV]);
+      check('decay: ...and counts again after them', (await fight('dk-idle', 'dk-b')).counts === true);
+      const first = await fight('dk-c', 'dk-a');
+      const c = await state('dk-c');
+      check('decay: a first ever match starts the bank', first.counts === true && c.games === 1 && c.decay !== null &&
+        c.decay.points === 0 && c.decay.protectedUntil > Date.now() + 6 * DAY);
+      check('decay: a 2v2 row carries none', (await repo.getRatingsFull(['rv-a'], '2v2', actC, 'chain')).get('rv-a')?.decay === null);
+
+      // a finished act stops decaying the day it ends, or its podium would change after the fact
+      await set('dk-idle', 1700, 0, -40, -40);
+      const live = (await rowOf('dk-idle'))!.decay;
+      await db.query(
+        `insert into seasons (game, balance_version, act, active, started_at) values ($1, $2, $3, false, now() - interval '35 days')`,
+        [G, BV + 1, ACT + 1],
+      );
+      const closed = (await rowOf('dk-idle'))!.decay;
+      const roll = await fight('dk-idle', 'dk-b', undefined, BV + 1);
+      const rolled = (await repo.getRatingsFull(['dk-idle'], '1v1', ACT + 1, G)).get('dk-idle')!;
+      check('decay: a new act’s first match counts, even against an opponent of last act’s last days',
+        (await repo.lastDecayMatch('dk-b', 'dk-idle', '1v1', ACT, G)) !== null && roll.counts === true &&
+          rolled.decay!.protectedUntil > Date.now() + 6 * DAY, JSON.stringify([roll.counts, rolled]));
+      check('decay: a closed act is frozen at its end (5 days of it, not 40)', closed === 25 && live > 150, `${closed}, live ${live}`);
+      await repo.upsertEloHistory('dk-idle', '1v1', BV, 1700, 80, 0.06, 20, G, undefined, {
+        points: 0, protectedUntil: Date.now() - 40 * DAY, at: Date.now() - 40 * DAY,
+      });
+      const arch = await repo.eloHistoryLeaderboard({ mode: '1v1', balanceVersion: BV, game: G });
+      const archMe = await repo.eloHistoryUserStanding({ userId: 'dk-idle', mode: '1v1', balanceVersion: BV, game: G });
+      check('decay: ...and so is the archived season', arch.find((r) => r.userId === 'dk-idle')?.decay === 25 &&
+        archMe?.rating === 1675 && archMe.protectedUntil === undefined, JSON.stringify([arch.map((r) => [r.userId, r.rating]), archMe]));
+
+      // the migration's backfill: the live act of BIOBUZZ 1v1 gets a full bank, nothing else does
+      const wasActive = await db.query<{ balance_version: number }>(`select balance_version from seasons where game = $1 and active`, [G]);
+      await db.query(`update seasons set active = (balance_version = $2) where game = $1`, [G, BV]);
+      await db.query(`update elo_ratings set decay_at = null, protected_until = null, decay_points = 0`);
+      await db.query(`update elo_history set decay_at = null, protected_until = null, decay_points = 0`);
+      await db.exec(readFileSync(new URL('../server/db/migrations/0066_ranked_decay.sql', import.meta.url), 'utf8'));
+      const filled = await db.query<{ game: string; mode: string; act: number; n: number; lo: number }>(
+        `select game, mode, act, count(*)::int as n, min(extract(epoch from (protected_until - now())) / 86400)::float8 as lo
+           from elo_ratings where decay_at is not null group by 1, 2, 3`,
+      );
+      check('decay: 0066 starts the live BIOBUZZ 1v1 act, and only it, with 21 days',
+        filled.rows.length === 1 && filled.rows[0].game === G && filled.rows[0].mode === '1v1' && filled.rows[0].act === ACT &&
+          Math.abs(filled.rows[0].lo - 21) < 0.01, JSON.stringify(filled.rows));
+      check('decay: ...so nobody’s rating moves on the day it ships',
+        (await board()).every((r) => r.decay === 0) && DECAY_FLOOR === 1200);
+      await db.query(`delete from matches where game = $1 and balance_version in ($2, $3)`, [G, BV, BV + 1]);
+      await db.query(`delete from elo_ratings where game = $1 and act in ($2, $3)`, [G, ACT, ACT + 1]);
+      await db.query(`delete from elo_history where game = $1 and balance_version in ($2, $3)`, [G, BV, BV + 1]);
+      await db.query(`delete from seasons where game = $1 and balance_version in ($2, $3)`, [G, BV, BV + 1]);
+      await db.query(`update seasons set active = true where game = $1 and balance_version = any($2::int[])`,
+        [G, wasActive.rows.map((r) => r.balance_version)]);
+    }
+
     // ---- a standing charge takes its DELTA, not a stale absolute score -------------------
     await repo.ensureProfile('st-race', 'StRace');
     await db.query(`insert into account_standing (user_id, score, healed_at) values ('st-race', 50, now())`);

@@ -175,7 +175,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-profile-actions` | src/ui/shell.css:1070 | 1 |
-| `.ds-profile-friend-actions` | src/ui/phone-records.css:373 | 3 |
+| `.ds-profile-friend-actions` | src/ui/phone-records.css:376 | 3 |
 | `.ds-profile-guest` | src/ui/shell.css:3009 | 1 |
 | `.ds-profile-id` | src/ui/shell.css:1021 | 1 |
 | `.ds-profile-label` | src/ui/shell.css:1062 | 1 |
@@ -280,7 +280,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-standing` | src/ui/shell.css:8180 | 17 |
 | `.ds-standing-cap` | src/ui/shell.css:8286 | 3 |
-| `.ds-standing-head` | src/ui/phone-records.css:442 | 2 |
+| `.ds-standing-head` | src/ui/phone-records.css:445 | 2 |
 | `.ds-standing-headtext` | src/ui/shell.css:8205 | 2 |
 | `.ds-standing-lock` | src/ui/shell.css:8164 | 1 |
 | `.ds-standing-log` | src/ui/shell.css:8291 | 1 |
@@ -335,9 +335,9 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | `.ds-panel-acts` | src/ui/shell.css:3032 | 1 |
 | `.ds-panel-body` | src/ui/phone-lobby.css:793 | 132 |
 | `.ds-panel-foot` | src/ui/shell.css:2836 | 3 |
-| `.ds-panel-h` | src/ui/phone-records.css:145 | 115 |
+| `.ds-panel-h` | src/ui/phone-records.css:148 | 115 |
 | `.ds-panel-open` | src/ui/shell.css:3019 | 2 |
-| `.ds-panel-title` | src/ui/phone-records.css:306 | 126 |
+| `.ds-panel-title` | src/ui/phone-records.css:309 | 126 |
 
 ## `ds-banner` — 6
 
@@ -452,7 +452,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-acct-email` | src/ui/shell.css:2939 | 1 |
 | `.ds-acct-id` | src/ui/shell.css:2956 | 1 |
-| `.ds-acct-row` | src/ui/phone-records.css:436 | 2 |
+| `.ds-acct-row` | src/ui/phone-records.css:439 | 2 |
 | `.ds-acct-uuid` | src/ui/shell.css:2961 | 1 |
 
 ## `ds-dlpage` — 4
@@ -468,7 +468,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-listbox-btn` | src/ui/phone-records.css:457 | 2 |
+| `.ds-listbox-btn` | src/ui/phone-records.css:460 | 2 |
 | `.ds-listbox-opt` | src/ui/shell.css:3251 | 3 |
 | `.ds-listbox-pop` | src/ui/importer.css:471 | 3 |
 | `.ds-listbox-root` | src/ui/shell.css:1358 | 1 |
@@ -514,7 +514,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-badge` | src/ui/shell.css:1281 | 65 |
-| `.ds-badge-list` | src/ui/phone-records.css:148 | 1 |
+| `.ds-badge-list` | src/ui/phone-records.css:151 | 1 |
 | `.ds-badge-row` | src/ui/shell.css:10690 | 1 |
 
 ## `ds-build` — 3
@@ -531,7 +531,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 |---|---|---|
 | `.ds-linked` | src/ui/shell.css:2817 | 3 |
 | `.ds-linked-name` | src/ui/shell.css:2830 | 1 |
-| `.ds-linked-text` | src/ui/phone-records.css:439 | 1 |
+| `.ds-linked-text` | src/ui/phone-records.css:442 | 1 |
 
 ## `ds-main` — 3
 
@@ -623,7 +623,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-claim-msg` | src/ui/shell.css:7952 | 2 |
-| `.ds-claim-row` | src/ui/phone-records.css:453 | 2 |
+| `.ds-claim-row` | src/ui/phone-records.css:456 | 2 |
 
 ## `ds-console` — 2
 
@@ -651,13 +651,13 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 | class | declared | used |
 |---|---|---|
 | `.ds-field` | src/ui/importer.css:133 | 98 |
-| `.ds-field-row` | src/ui/phone-records.css:424 | 12 |
+| `.ds-field-row` | src/ui/phone-records.css:427 | 12 |
 
 ## `ds-fold` — 2
 
 | class | declared | used |
 |---|---|---|
-| `.ds-fold` | src/ui/phone-records.css:458 | 17 |
+| `.ds-fold` | src/ui/phone-records.css:461 | 17 |
 | `.ds-fold-body` | src/ui/phone-settings.css:480 | 8 |
 
 ## `ds-friends` — 2
@@ -678,7 +678,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-hint` | src/ui/importer.css:416 | 258 |
+| `.ds-hint` | src/ui/importer.css:416 | 259 |
 | `.ds-hint-caption` | src/ui/shell.css:5051 | 1 |
 
 ## `ds-homestats` — 2
@@ -783,8 +783,8 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-verifybar` | src/ui/phone-records.css:446 | 3 |
-| `.ds-verifybar-text` | src/ui/phone-records.css:450 | 1 |
+| `.ds-verifybar` | src/ui/phone-records.css:449 | 3 |
+| `.ds-verifybar-text` | src/ui/phone-records.css:453 | 1 |
 
 ## `ds-actions` — 1
 
@@ -898,7 +898,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-danger-head` | src/ui/phone-records.css:400 | 1 |
+| `.ds-danger-head` | src/ui/phone-records.css:403 | 1 |
 
 ## `ds-discord` — 1
 
@@ -922,7 +922,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-empty` | src/ui/phone-records.css:407 | 66 |
+| `.ds-empty` | src/ui/phone-records.css:410 | 66 |
 
 ## `ds-facts` — 1
 
@@ -1060,7 +1060,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-pwform` | src/ui/phone-records.css:430 | 1 |
+| `.ds-pwform` | src/ui/phone-records.css:433 | 1 |
 
 ## `ds-queuebar` — 1
 
@@ -1144,7 +1144,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-share` | src/ui/phone-records.css:315 | 3 |
+| `.ds-share` | src/ui/phone-records.css:318 | 3 |
 
 ## `ds-shot` — 1
 
@@ -1174,19 +1174,19 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-sr` | src/ui/shell.css:5988 | 56 |
+| `.ds-sr` | src/ui/shell.css:5988 | 57 |
 
 ## `ds-stat` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-stat` | src/ui/phone-records.css:299 | 18 |
+| `.ds-stat` | src/ui/phone-records.css:302 | 18 |
 
 ## `ds-stats` — 1
 
 | class | declared | used |
 |---|---|---|
-| `.ds-stats` | src/ui/phone-records.css:295 | 5 |
+| `.ds-stats` | src/ui/phone-records.css:298 | 5 |
 
 ## `ds-subh` — 1
 

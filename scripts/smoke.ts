@@ -494,6 +494,10 @@ import {
   IDLE_RD_CAP, RD_MAX, RD_FLOOR_START, RATING_RULES, RULE_SETS, RULES_PLAIN_0925, RULES_TEAM_0927,
   RULES_TEAM_1003, TEAM_0927_FROM, ruleSetAt,
 } from '../server/ranked';
+import {
+  boardRating, decayAfterMatch, decays, decaySkip, decayTo, freshDecay, DECAY_FLOOR, DECAY_MAX,
+  PROTECT_DAYS_MAX, SAME_OPPONENT_DAYS, WIN_BACK_PER_MATCH, type DecayState,
+} from '../src/rankedDecay';
 import { isReportReason, REPORT_REASONS } from '../src/report';
 import {
   NOTICE_KINDS, NOTICE_MESSAGE_MAX, cleanMessage, durationWords, filedStatus, filedWhat, noticeView,
@@ -22362,6 +22366,64 @@ const recordDrive: CommandSource = (tick) => {
       chargedForParticipation('afk', '1v1') && chargedForParticipation('afk', '2v2'),
     );
   }
+}
+
+// ---- ranked decay (`src/rankedDecay.ts`): pure; the SQL half is held to it in dbtest ------
+{
+  const DAY = 86_400_000;
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
+  const play = (s: DecayState, r: number, day: number, counts = true): DecayState =>
+    decayAfterMatch(s, r, r, day * DAY, counts);
+
+  const one = play(freshDecay(0), 1600, 0);
+  check('decay: one match protects a week', boardRating(one, 1600, 7 * DAY) === 1600);
+  check('decay: day 8 costs 1% of what is above the floor', boardRating(one, 1600, 8 * DAY) === 1596,
+    `${boardRating(one, 1600, 8 * DAY)}`);
+
+  let many = freshDecay(0);
+  for (let i = 0; i < 40; i++) many = play(many, 1600, 0);
+  check('decay: 40 matches in a day bank three weeks and no more', many.protectedUntil === PROTECT_DAYS_MAX * DAY);
+
+  let weekly = freshDecay(0);
+  let worst = 1700;
+  for (let d = 0; d <= 364; d += 7) {
+    worst = Math.min(worst, boardRating(weekly, 1700, d * DAY));
+    weekly = play(weekly, 1700, d);
+  }
+  check('decay: a counting match a week never loses a point, for a year', worst === 1700, `${worst}`);
+
+  const top = play(freshDecay(0), 1700, 0);
+  check('decay: it stops at DECAY_MAX', near(decayTo(top, 1700, 5000 * DAY).points, DECAY_MAX));
+  check('decay: it never goes under the floor',
+    boardRating(play(freshDecay(0), 1210, 0), 1210, 5000 * DAY) === DECAY_FLOOR);
+  check('decay: a rating under the floor never decays',
+    boardRating(play(freshDecay(0), 1100, 0), 1100, 5000 * DAY) === 1100);
+
+  let back = top;
+  let n = 0;
+  while (decayTo(back, 1700, 5000 * DAY).points > 0 && n < 50) {
+    back = play(back, 1700, 5000);
+    n++;
+  }
+  check('decay: the worst case is won back in 5 matches', n === 5 && n === DECAY_MAX / WIN_BACK_PER_MATCH, `${n}`);
+
+  const once = decayTo(top, 1700, 60 * DAY);
+  let steps = top;
+  for (let d = 1; d <= 60; d++) steps = decayTo(steps, 1700, d * DAY);
+  check('decay: reading it every day gives the answer reading it once does', near(once.points, steps.points));
+  check('decay: a clock that goes backwards changes nothing', decayTo(once, 1700, 10 * DAY).points === once.points);
+
+  check('decay: a private match never counts', decaySkip(true, null, 0) === 'private');
+  check('decay: the same opponent does not count again inside the window',
+    decaySkip(false, 0, (SAME_OPPONENT_DAYS - 1) * DAY) === 'repeat');
+  check('decay: ...and does once it has passed', decaySkip(false, 0, SAME_OPPONENT_DAYS * DAY) === null);
+  const same = play(top, 1700, 40, false);
+  check('decay: a match that does not count neither protects nor wins back',
+    same.points === decayTo(top, 1700, 40 * DAY).points && same.protectedUntil === top.protectedUntil);
+  check('decay: a loss never pushes the board rating under the floor',
+    boardRating(decayAfterMatch(decayTo(top, 1700, 60 * DAY), 1700, 1205, 60 * DAY, false), 1205, 60 * DAY) >= DECAY_FLOOR);
+  check('decay: only BIOBUZZ 1v1 decays', decays('biobuzz', '1v1') && !decays('biobuzz', '2v2') &&
+    !decays('decode', '1v1') && !decays(undefined, '1v1') && !decays('chain', '1v1'));
 }
 
 // ---- ranked results: server broadcasts eloResult, re-keyed to robot ids ------
