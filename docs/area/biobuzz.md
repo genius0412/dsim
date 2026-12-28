@@ -3562,12 +3562,52 @@ NECTAR at a POLLEN-only mouth count as four. `ControlGeometry.takes` (shared, op
 DECODE and Chain Reaction) narrows the carve-out to what the intake will take; BIOBUZZ sets it from
 `SIM_PATCH` 13.
 
+⚠️ **A BRIEF PUSH OF THE OPPONENT'S NECTAR IS BULLDOZING, NOT CONTROL** (owner ruling 2026-12-27,
+`SIM_PATCH` 25, `bbPlow`): "pushing nectar briefly without excessive velocity is not considered control
+and is just considered bulldozing/plowing. this is not a penalty." The herd test was built to count a
+pile for G407, and calls a push after 0.45 s. Measured on patch 24, one NECTAR in front of the default robot:
+
+| | patch 24 | now |
+|---|---|---|
+| full stick straight through it, 0.9 s | WARNING (in 3D the YELLOW too, 3 s later) | nothing |
+| pushed 1 s, then driven away from | WARNING, and 3 s after it the YELLOW with nothing touching it | nothing |
+| bumped along inside your own GARDEN, where it was already | WARNING and YELLOW | nothing |
+
+⚠️ **THE 3 S AND THE 140 IN/S ARE OURS, NOT THE MANUAL'S** (read 2026-12-28: manual TU15 and the Q&A, which
+is public at game-qa.firstinspires.org). What the manual gives is intent: "bulldozing" is "(inadvertent contact
+with a SCORING ELEMENT while in the path of the ROBOT moving about the FIELD)" and is not CONTROL, while a push
+"to a desired location or in a preferred direction (i.e., herding)" is. QA4: "There is no MOMENTARY exception for
+G408". QA49: "Teams should be careful to ensure they do not herd SCORING ELEMENTS, as this is considered
+CONTROL". Neither gives a length or a speed. The sim cannot see intent, so it reads it off how long, how fast and where to.
+
+A loose one is CONTROL when the push lasts `BB_PLOW_S` (3 s, MOMENTARY's number), when separate pushes
+of the same NECTAR add up to that (the sum drains at a tenth of real time, so tapping is no way round), when
+the robot shoves it past `BB_PLOW_SPEED` (140 in/s at the contact), or when the push takes it into the
+pusher's own GARDEN or HIVE. A long push is a WARNING and, being past MOMENTARY, the YELLOW at once.
+Held, and riding on the frame, are CONTROL from the first tick, as before.
+
+- **140 is past normal driving on purpose**: the default robot shoves at up to 86 in/s and the fastest
+  build at 123, so only a sandbox robot or one being rammed reaches it. Crossing the field takes about 2 s,
+  so a full-length shove that scores for nobody draws nothing. Both numbers are the owner's to move.
+- **Pinning one on a wall is still pushing it** while the robot drives at it. The herd test has to have
+  called the push for long enough first: after a shove of about half a second its hold drains against the
+  wall, and the pin draws nothing.
+- **Forced** (G204, `rammed`): while an opponent shoves the robot into the NECTAR and it is not driving there
+  itself, the push clocks stand still and nothing bills, however long it lasts. It ends when the robot drives at
+  the NECTAR, or one touch from an opponent would excuse a delivery to its own GARDEN. The first version stopped
+  excusing at 3 s, and a robot with no stick at all, rammed the length of the field, drew the WARNING and the YELLOW.
+- **Known gaps:** the clocks are per robot and per NECTAR, so pushing five of them 2 s each draws nothing, and two
+  partners get 3 s each on the same one. Knocking one out of the opponent's GARDEN is a brief push like any other.
+- **It only ever excuses.** `bbPlow` reads the herd test's own ids, so a push that was free is still free.
+- **G407 has the same two faults and was left alone**: it calls a pile after 0.45 s, and its hold outlives the
+  contact. The bots' `controlGuard` still slows for a NECTAR it could now drive through.
+
 **G407's MAJOR stays per instance.** TU07's Table 10-6 expands the G407 row ("VERBAL WARNING. MAJOR
 FOUL and YELLOW CARD per MATCH, if STRATEGIC") without capping the MAJOR; the cap ("Only 1 MAJOR FOUL
 ... in a single MATCH") belongs to a different row, "MAJOR FOUL per MATCH". With §10.6's "Unless
 otherwise noted, all penalties are assigned for each instance", per instance is the reading, and it
 is the owner's 2026-09-22 ruling. Manual text re-read 2026-11-02 from the TU07 HTML manual; the Q&A
-answers cited above (QA4, QA23, QA34) sit behind a coach login and were not re-read.
+answers cited above (QA4, QA23, QA34) were re-read 2026-12-28 and are as cited.
 
 **THE AI: `controlGuard` (`ai/policy.ts`).** Before it, bot 2v2 matches under these rules voided an
 alliance's score with a RED in 10 of 48 2D alliance-matches (8 seeds a tier); every red was a bot's

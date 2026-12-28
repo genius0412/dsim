@@ -392,7 +392,11 @@ export const SIM_VERSION = 7;
  *      (`bbIntakeFolds`). Any other still does both, and a player may choose (`BbIntakeSpec.arm`). NOT GATED, for
  *      the reason in 20. An imported robot steps bit-identically. 2026-12-28, `alpha`.
  *
- *  LEDGER NOTES (comment only; the next patch is 25).
+ *  25  BIOBUZZ G408: briefly pushing a loose opponent NECTAR is bulldozing, not CONTROL (`bbPlow`). It takes 3 s
+ *      of pushing, a shove past normal driving speed (140 in/s), or a push into the pusher's own GARDEN or HIVE, and
+ *      it ends when the robot leaves. Warnings and cards only: physics and G407 are unchanged. 2026-12-28, `alpha`.
+ *
+ *  LEDGER NOTES (comment only; the next patch is 26).
  *  · THE IMPORT FOOT FIRST SHIPPED UNDER 14 (013dbfe3, 2026-12-09) and moved under 15. An import
  *    replay recorded on alpha between the two (3D) replays with the floor it had before the foot,
  *    so it does not replay exactly.
@@ -408,7 +412,7 @@ export const SIM_VERSION = 7;
  *    into alpha only). Any later change to `zeroPower.ts`, the coast branch of `updateRobot`,
  *    `DISABLED_CMD`/`ZERO_CMD` or `settleCoast` takes a `SIM_PATCH` gate (`docs/area/physics.md`).
  */
-export const SIM_PATCH = 24;
+export const SIM_PATCH = 25;
 
 /** does `world` run the rules of `SIM_PATCH` `n`? A live world (no `simPatch`) runs them all; a
  *  replay runs the ones it was recorded under. */
