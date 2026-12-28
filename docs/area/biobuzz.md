@@ -838,7 +838,11 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     intake double turret front and back but ours can't fit? Makes no sense. It is probably possible to do double intake
     double turret also"). Only a single had one, so a double lost 2.8 in at each intake. Its lip is a tongue (`tongue`)
     no wider than the bearing needs, held up by its own folded edge and two ribs (`lipParts`), and never past the chassis.
-    Its bearings are 2.1 to 2.6 in, the least that fits. Smallest at 16 in tall: front and back over one intake 15.5 in
+    ⚠️ **ONE RUN OUT 1.4 in OR MORE STANDS ON POSTS** (`bbPlatePosts`; owner, 2026-12-28: "the front shooter is basically
+    unsupported below", naming Droid Force 23849, whose two turrets share one flat plate on round posts). There the panel is
+    as wide as the deck with its corners cut, on two posts from the chassis, between the intake's belts and behind its
+    roller. A post stands where a stage would swing, so that intake is bolted on: no fold, no lift, its hinge two stubs.
+    A double's bearings are 2.1 to 2.6 in, the least that fits. Smallest at 16 in tall: front and back over one intake 15.5 in
     long, side by side 16 in wide, over two intakes 13.5 long or 16 wide, side intakes 13.5 wide (`fit/double`).
   - Two heads clear each other whichever way each one faces. `BB3_TURRET_R` 4.17 and `BB3_NECTAR_TURRET_R` 4.7 are the drawn heads' own sweeps, and
     `BB_HEAD_REACH` their nose, tail and side: lane FIT measures all of them, so a redrawn head that grows fails there.
@@ -883,7 +887,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     like the intake plate and stuff were pretty nice"): the pivot plates, links and side arms, and the holed bar
     (`renderKitIntake.ts`, `arm`, `strut`). Low draws the same outlines plain. Its motor and lift servo are in the body.
   - **THE STAGE FLOATS** (`stageFloat`): an element under a wheel lifts the stage until the wheel squeezes it
-    by 0.05 to 0.15 in, 0.06 s to settle back. On a NECTAR that is 0.2 to 0.3 rad.
+    by 0.05 to 0.15 in, 0.06 s to settle back. On a NECTAR that is 0.2 to 0.3 rad. A FIXED one (below) stays put.
   - **IT FOLDS BEFORE THE MATCH AND LIFTS WHOLE WHEN FULL.** ⚠️ A full hopper is the LIFT, never
     the fold: folded, the front roller is up 6 in and the second stage 1.5, and the owner read that as "lifting
     only one intake when full" twice (2026-12-26). It rises LEVEL (`stagePose`'s `full`), both stages by the
@@ -892,6 +896,18 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     are you handling the fact that the intake may drop onto a wall or another robot?", "Why is it only in drawing?").
     `intakeStage.ts` owns it: `bbStageRules` (what a build's mouth does), `bbStageTick` (when), `bbStageSolids` (what is
     solid), `bbStagePose` (what the scene draws, waiting included). The FOLD lane checks all of it.
+    - ⚠️ **NOT EVERY INTAKE MOVES** (`SIM_PATCH` 24, `bbIntakeFolds`; owner, 2026-12-28: "not all intakes lift up and down.
+      This should be a choice OR this should be something that is chosen for the user automatically based on drivebase
+      size"). FIXED is bolted on: it never folds or lifts, has no `bbStage`, starts on its lowered footprint, and a ramp
+      press at the start lowers at once. FOLDING is everything below. `bbStageRules` is the one place that applies it.
+      - **By size**: Fixed where chassis and reach (and `BB_SIDE_ROLLER_PROTRUDE`) are 18 in or less both ways, else
+        Folding. StarterBot, Pollinator and Skimmer are Fixed at exactly 18.0 in; Forager and Sniper fold.
+      - **Under a turret on posts** (`bbIntakePosted`: a deck lip of 1.4 in or more over any mouth) it is Fixed at any
+        size, a sandbox robot's too: the posts stand where the stage would swing.
+      - **The player's pick** is `BbIntakeSpec.arm` ("Intake arm" in the builder). The coercer keeps it only where it fits
+        and differs from the build's own answer. Fixed past 18 in is a sandbox robot's alone. An import has no pick, nor
+        has a build none of whose mouths could fold (`bbIntakeArmMatters`).
+      - A scene about the fold asks for it (`folding`, the harness): most small test robots are Fixed now.
     - **State**: `RobotState.bbStage`, two numbers a mouth (what, since which tick). Absent means every mouth is down, which
       is most of a match. It changes at transitions only. A new `BB_STAGE_*` code must go in `worldDigest` too.
     - **The rules are short on purpose**: the sim must not run `bbIntakeLay`'s search. They were fitted to it (`foldedOutOf`)
@@ -901,7 +917,7 @@ newest-first — it is never ranked, which is what keeps the two eras from meeti
     - ⚠️ **THE START IS THE CHASSIS, NOT THE RAMP** (`SIM_PATCH` 22; owner, 2026-12-27: "it is for smaller footprint when
       beginning the game. but right now your flower ramp design makes it so that is the footprint and also you dont really
       allow for smaller stuff"). Past the chassis at the start: 0.25 in for a POLLEN sweeper, 0.7 with a FLOWER ramp, 1.25
-      with 96 mm wheels, 1.35 to 3 for side rollers, 2.15 to 2.5 under a double's bearing, 2.5 at most on a 10 in robot
+      with 96 mm wheels, 1.35 to 3 for side rollers, 2.5 at most on a 10 in robot
       (`fold/footprint`). It was the full reach, 3 to 5, for every ramp. A mouth that is only folded for the start is not
       solid any other way in play: a LIFTED ramp mouth is solid as lowered. A double's head past its edge counts too
       (`BbStageRule.head`). A ramp or NECTAR bar asked for before the intake is down waits for it, tap or hold (`bbRampHeldUp`, `bbRampWait`).

@@ -18,8 +18,9 @@ import {
 import { BB_ARM_IN, BB_ARM_T, BB_TUBES_REACH, bbIntakeRoller, bbTubes, type BbIntakeRoller } from '../intakeWheels';
 import { bbIntakeKindOf, bbIsTurreted, bbLauncherOf, bbNectarRejectOf, bbRampOnEdge } from '../mechs';
 import { bbMouthFrame, type BbEdge } from '../mounts';
-import { bbDeck, bbDumperStand } from '../deck';
+import { bbDeck, bbDumperStand, bbPlatePosts } from '../deck';
 import { bbShooterEdgeOf } from '../mounts';
+import { bbIntakeFolds } from '../intakeStage';
 import { bbBodyRun, bbChassisKeepOuts } from '../parts';
 import { bbMouths } from '../robot';
 import { BB_BODY_TOP_T, BB_RAKE_X, BB_RAKE_Z, BB_TONGUE_RIB, bbBodyLayout, bbRakes } from './renderBody';
@@ -143,6 +144,8 @@ export interface BbIntakeLay extends BbIntakeRoller {
   /** UNDER A TURRET'S BEARING OR ITS HEAD there is no way to fold up in front of the body: its arms swing up past the panel and
    *  the roller hangs back under it, at this pose. `fold` is then the share of the way there */
   tuck: StagePose | null;
+  /** its hinge is a short stub at each side: a tucked one's, and one between the posts of a panel over it */
+  stub: boolean;
   /** how far forward the FLOWER ramp leans when it is folded, for a turret's head to turn behind it */
   lean: number;
   /** THE RAMP FOR THE START, or null where it has no better place than in front of the lowered intake: its pivot is on
@@ -372,9 +375,11 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
 
   // the second stage's wheels: over the body's feed (none on an import, or where a low robot's top plate
   // comes out over them to carry a launcher)
+  // (nor between the posts of a panel over the mouth, with nothing to run a shaft through)
+  const posted = bbPlatePosts(spec, m.edge) !== null;
   let feed: BbIntakeLay['feed'] = null;
   const lid = bbUpperDeckZ(spec) - 0.4 < pz + 1.05 && over.some((k) => k.r > 0 && k.u + k.r > px - 1.2);
-  if (!bare && !lid) {
+  if (!bare && !lid && !posted) {
     // (an end mouth's stand between the wheel wells)
     const wall = end ? bbBodyLayout(spec).wall : half;
     const y = [-1.9, -0.63, 0.63, 1.9].filter((v) => Math.abs(v) + 0.4 < wall && !hits(px - 1, px + 1, v - 0.35, v + 0.35, pz - 1, pz + 1));
@@ -391,7 +396,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
     feed, swing, side,
     plain: bbMouths(spec).length > 1 || launcher.kind === 'twinturret',
     rx: tip - BB_RAMP_PIVOT_BACK, rz: BB_RAMP_PIVOT_Z,
-    fold: 0, out: 0, lift: MAX_FLOAT, tuck: null, lean: 0, visor: null, park: false,
+    fold: 0, out: 0, lift: MAX_FLOAT, tuck: null, stub: posted, lean: 0, visor: null, park: false,
   };
 
   // (under a low robot's launcher the rod that ties the arms has no room behind the guard, and goes over its front)
@@ -467,6 +472,14 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
   const front = (p: StagePose): number => Math.max(...pts.map(([x, z]) => stageAt(L, x, z, p)[0])) - rail;
   L.out = front(DOWN);
   if (bare) return L;
+  if (!bbIntakeFolds(spec)) {
+    // bolted on: its links are brackets, in the first place that is clear of the body
+    for (const up of LINK_UP) {
+      Object.assign(L, linkBack(up));
+      if (!linkMeets(DOWN)) break;
+    }
+    return Object.assign(L, { float: 0, raise: 0, lift: 0 });
+  }
   // ...with the links up as far as that leaves room for. Of the places its fixed end can stand, the one that
   // lifts both stages the furthest, and of those the one that folds the furthest in
   const pose = (): Pick<BbIntakeLay, 'fold' | 'out' | 'raise' | 'float' | 'tilt' | 'lift' | 'lx' | 'lz'> => ({ fold: 0, out: front(DOWN), raise: L.raise, float: L.float, tilt: L.tilt, lift: L.lift, lx: L.lx, lz: L.lz });
@@ -564,7 +577,7 @@ export function bbIntakeLay(spec: RobotSpec, m: ReturnType<typeof bbMouths>[numb
     }
     if (tucked) {
       const { score: _s, ...t } = tucked;
-      Object.assign(L, t);
+      Object.assign(L, t, { stub: true });
     }
     if (!L.tuck) {
       Object.assign(L, was);

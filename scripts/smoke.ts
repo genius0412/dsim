@@ -34908,8 +34908,11 @@ const IMP_STANDARD_PINS: Record<string, string> = {
   'chain teleop': 'rr=1281 2256841879:3095239556 3284001669:73183289 1872871630:404922659',
   'biobuzz auto': 'rr=1006 1482377169:2970771754 2857890833:512601212 728375077:4114071913',
   'biobuzz teleop': 'rr=1006 2220075045:3375635144 13643033:203494517 2982694781:3095494478',
-  'bb3d auto': 'rr=654 999621431:3888180145 874346964:3491993173',
-  'bb3d teleop': 'rr=654 2720916475:1466837957 3579239176:3383068796',
+  // (2026-12-28, `SIM_PATCH` 24, no gate: the four fit 18 in with their intakes out, so those are bolted on and this is the
+  // held-down run below. With every intake folding again they are the pins they had: rr=654 999621431:3888180145
+  // 874346964:3491993173 and rr=654 2720916475:1466837957 3579239176:3383068796. The 2D rows did not move)
+  'bb3d auto': 'rr=621 4157164654:1604096379 3330888389:523048745',
+  'bb3d teleop': 'rr=621 3911265362:3120265146 757216137:4208775122',
 };
 // The bb3d rows re-pinned 2026-12-26 for `SIM_PATCH` 20: robots start with the intake folded and lift it on a full
 // hopper, so they meet each other 3 in later. It has no gate; with the intakes held down they land here.
@@ -38376,7 +38379,9 @@ const L2_MECH_PINS: Record<string, string> = {
   // both re-recorded 2026-12-28 for `SIM_PATCH` 23, no gate: 2D starts folded, and the 3D scene's ramp tap in its first
   // four ticks is kept (with that tap taken out, the 3D run is bit-identical to the code before)
   biobuzz: 'held=2169 656641020:3669384901 1214768170:3902662839 1799993521:1336478691',
-  bb3d: 'held=706 3769757327:3120077562 997766378:923694026',
+  // re-recorded again for `SIM_PATCH` 24, no gate: the intakes that fit 18 in are bolted on. With every intake folding
+  // again it is the pin it had, held=706 3769757327:3120077562 997766378:923694026. The 2D one did not move
+  bb3d: 'held=721 41970432:749482621 145403336:2612450913',
 };
 // `bb3d` re-pinned 2026-12-26 for `SIM_PATCH` 20 (the intake folds and lifts, and a robot starts nearer the wall its
 // back mouth faces); with the intakes held down it lands on this, as before
@@ -47153,7 +47158,7 @@ function fxImportFixed(): RobotSpec {
   const newest = gates.reduce((a, g) => (g.n > a.n ? g : a), { n: 0, at: '' });
   check('sim patch: the gates were found (the next check is not vacuous)', gates.length >= 20, String(gates.length));
   // patches with no gate, each by the owner's decision: their rule runs for every replay (the ledger says so)
-  const ungated = [20, 21, 22, 23]; // the BIOBUZZ 3D intake that folds and lifts; the build rules (`deck.ts`), twice; the fold in 2D
+  const ungated = [20, 21, 22, 23, 24]; // the BIOBUZZ 3D intake that folds and lifts; the build rules (`deck.ts`), twice; the fold in 2D; the bolted intake
   check(
     'sim patch: SIM_PATCH is the newest gate the code has, or a patch named as having none (a lower value stamps every new replay below rules it was recorded with)',
     Math.max(newest.n, ...ungated) === Cfg.SIM_PATCH && ungated.every((n) => !gates.some((g) => g.n === n) && readFileSync('src/config.ts', 'utf8').includes(` *  ${n}  BIOBUZZ`)),
@@ -47236,7 +47241,7 @@ function fxImportFixed(): RobotSpec {
     const spec = { name: 'R', drivetrain: 'mecanum', length: 18, width: 18, bbMech: { launcher: { kind: 'turret' }, intake: { kind: 'sweeper' } } };
     const stored: Blob = {
       game: 'biobuzz', runLength: 'auto', pace: 'pb', communityToasts: false, audio: { volume: { master: 1, penalty: 0.2 } },
-      spec: { ...spec, plateFont: 'racing', bbMech: { ...spec.bbMech, intake: { kind: 'sweeper', feed: 'mixed', reject: 'bar' } } },
+      spec: { ...spec, plateFont: 'racing', bbMech: { ...spec.bbMech, intake: { kind: 'sweeper', feed: 'mixed', reject: 'bar', arm: 'folding' } } },
       bindings: {
         keys: { fire: [' '], bbNectar: ['n'], bbReverse: ['n'], flyPreset: ['9'] },
         pad: { curve: 1.5, turnCurve: 1.5, buttons: { fire: [7], bbBar: [4] }, combos: { fire: [], bbBar: [[4, 5]] } },
@@ -47259,7 +47264,7 @@ function fxImportFixed(): RobotSpec {
     check('settings keep 6: an unsplit turn curve is not brought back, so it follows the curve production saved',
       out.bindings.pad.turnCurve === undefined && out.bindings.pad.curve === 2);
     check('settings keep 6: a split one is', (keepImportsFromOlderClient({ ...stored, bindings: { ...stored.bindings, pad: { ...stored.bindings.pad, turnCurve: 3 } } }, prod) as Blob).bindings.pad.turnCurve === 3);
-    check('settings keep 1: the robot comes back whole with its plate font and intake feed / reject when production sent it minus them',
+    check('settings keep 1: the robot comes back whole with its plate font and intake feed / reject / arm when production sent it minus them',
       out.spec === stored.spec);
     check('settings keep 1: ...and a robot production changed stands',
       (keepImportsFromOlderClient(stored, { ...prod, spec: { ...spec, length: 17 } }) as Blob).spec.length === 17);

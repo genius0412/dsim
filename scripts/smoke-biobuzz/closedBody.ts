@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { bbMouths } from '../../src/games/biobuzz/robot';
-import { bbDeck, bbNoFit } from '../../src/games/biobuzz/deck';
+import { BB_POST_R, bbDeck, bbNoFit, bbPlatePosts } from '../../src/games/biobuzz/deck';
 import type { RobotSpec } from '../../src/types';
 import type { Check } from './util';
 import { BB_DEFAULT_SPEC, coerceBiobuzzSpec } from '../../src/games/biobuzz/coerce';
@@ -74,6 +74,9 @@ export function closedBodyChecks(check: Check): void {
     const top: string[] = [];
     const open: string[] = [];
     const four: string[] = [];
+    /** panels run out over an intake, and what is wrong with the posts under them */
+    let shelves = 0;
+    const held: string[] = [];
     let builds = 0;
     let rays = 0;
     const DT = ['mecanum', 'tank', 'swerve', 'xdrive', 'butterfly'] as const;
@@ -98,6 +101,9 @@ export function closedBodyChecks(check: Check): void {
             // (a panel run out over an intake to carry a turret's bearing has its trim round the lip)
             const D = bbDeck(spec);
             const lip = Object.values(D.lip).some((l) => l > 0) ? 0.2 : 0.1;
+            /** ...or one of the posts such a panel stands on */
+            const posts = (['front', 'back', 'left', 'right'] as const).flatMap((e) => bbPlatePosts(spec, e) ?? []);
+            const post = (q: THREE.Vector3): boolean => posts.some((p) => Math.hypot(q.x - p.x, q.y - p.y) < BB_POST_R + 0.3);
             /** the panel's own tongue, and the two ribs and the folded edge that hold it up: nothing hangs lower */
             const tongue = (q: THREE.Vector3): boolean => q.z > U.z1 - 0.85 && q.x > D.x0 - 0.02 && q.x < D.x1 + 0.02 && q.y > D.y0 - 0.02 && q.y < D.y1 + 0.02;
             let z1 = -Infinity;
@@ -109,11 +115,24 @@ export function closedBodyChecks(check: Check): void {
                 const lobe = lay.discs.some((d) => Math.hypot(v.x - d.x, v.y - d.y) < d.r + 0.1);
                 if (m.name !== 'robot:frame:inside' || !lay.discs.some((d) => Math.hypot(v.x - d.x, v.y - d.y) < d.bore + 0.1)) z1 = Math.max(z1, v.z);
                 const past = Math.max(U.x0 - v.x, v.x - U.x1, U.y0 - v.y, v.y - U.y1);
-                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + 1e-4 || v.z < 0.3 || (v.z > BB_DECK_Z + 0.05 && past > lip && !lobe && !tongue(v))) {
+                if (Math.abs(v.x) > spec.length / 2 + 1e-4 || Math.abs(v.y) > spec.width / 2 + 1e-4 || v.z < 0.3 || (v.z > BB_DECK_Z + 0.05 && past > lip && !lobe && !tongue(v) && !post(v))) {
                   outside.push(`${tag}: ${m.name} (${v.toArray().map((c) => c.toFixed(2)).join(', ')}) past ${past.toFixed(2)}`);
                   break;
                 }
               }
+            }
+            for (const e of ['front', 'back', 'left', 'right'] as const) {
+              if (D.lip[e] < 1.4) continue;
+              shelves++;
+              const own = bbPlatePosts(spec, e) ?? [];
+              const pos = parts[0].geometry.getAttribute('position');
+              const stands = own.filter((p) => {
+                let [lo, hi] = [Infinity, -Infinity];
+                for (let i = 0; i < pos.count; i++) if (Math.abs(Math.hypot(pos.getX(i) - p.x, pos.getY(i) - p.y) - BB_POST_R) < 1e-3) [lo, hi] = [Math.min(lo, pos.getZ(i)), Math.max(hi, pos.getZ(i))];
+                const r = BB_POST_R + 0.28;
+                return lo < BB_DECK_Z + 1e-3 && hi > U.z1 - 0.3 && p.x - r > D.x0 && p.x + r < D.x1 && p.y - r > D.y0 && p.y + r < D.y1;
+              });
+              if (stands.length !== 2) held.push(`${tag}: ${e} ${stands.length} of ${own.length}`);
             }
             if (Math.abs(z1 - bbUpperDeckZ(spec)) > 1e-3) top.push(`${tag}: ${z1.toFixed(3)} vs ${bbUpperDeckZ(spec).toFixed(3)}`);
             // LEVEL rays at the upper body, in from each side, and PLUMB ones over all of it
@@ -139,6 +158,7 @@ export function closedBodyChecks(check: Check): void {
               }
           }
     check(`robot/body: four meshes and no more: plates, body, printed trim and the dark behind an opening (${builds} builds)`, four.length === 0 && builds > 400, say(four));
+    check(`robot/body: a turret's panel run out 1.4 in or more over an intake stands on two posts, chassis to panel (${shelves} panels)`, shelves > 10 && held.length === 0, say(held));
     check("robot/body: drawn inside the chassis' plan and the box the sim gives the upper body, to 0.1 in, and clear of the tile", outside.length === 0, say(outside));
     check('robot/body: ...its top panel at `bbUpperDeckZ`', top.length === 0, say(top));
     check(`robot/body: SHUT: no level or plumb ray gets through the upper body (${rays} rays)`, open.length === 0 && rays > 40_000, say(open));

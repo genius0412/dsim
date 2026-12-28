@@ -1,7 +1,7 @@
 import { bbStageAtStart, bbStageKey, bbStagePose, bbStageTick, bbStageWaiting } from '../../src/games/biobuzz/intakeStage';
 import { stampReplayRules } from '../../src/sim/replay';
 import type { Check } from './harness';
-import { bbCoerce, cmd, setup } from './harness';
+import { bbCoerce, cmd, folding, setup } from './harness';
 import { intakePre16Scenes } from '../intake-pre16-scenes';
 import { SIM_DT } from '../../src/config';
 import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
@@ -468,7 +468,7 @@ export function intakeChecks(check: Check): void {
 
   // ---- where the intake is ------------------------------------------------------------------------
   {
-    const s = stage('3d', specFor('front'), { x: 0, y: -40 }, 0);
+    const s = stage('3d', folding(specFor('front')), { x: 0, y: -40 }, 0);
     const cap = bbHopperCap(s.r.spec);
     const seen: string[] = [];
     for (const start of ['folded', 'down'] as const)

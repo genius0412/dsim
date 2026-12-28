@@ -71,6 +71,8 @@ export function bbSpecKey(spec: RobotSpec): string {
   // the RAMP'S MOUTH, where a two-mouth build names one: it is on one end of the group or the other
   const rampAt = bbRampEdgeOf(spec);
   const ramp = rampAt ? `|ramp:${rampAt}` : '';
+  // the player's own intake mount: a bolted one is drawn without a fold's hardware. The build's own needs no word
+  const arm = spec.bbMech?.intake?.arm ? `|arm:${spec.bbMech.intake.arm}` : '';
   // the PLATE FONT is painted into the sign texture at build time, so it is in the key for the
   // `teamNumber` reason above; appended only when it is not the default, so every build that never
   // picked one keeps the key it had
@@ -80,7 +82,7 @@ export function bbSpecKey(spec: RobotSpec): string {
   const font = cosm.plateFont !== COSMETIC_DEFAULTS.plateFont ? `|font:${cosm.plateFont}` : '';
   // a replay's robot from before the upper body is drawn on the low deck
   const low = spec.bbLowDeck ? '|low' : '';
-  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${ramp}${sandbox}${font}${low}`;
+  return spec.imported ? `${key}${bar}${font}|${importedDigest(spec)}` : `${key}${bar}${ramp}${arm}${sandbox}${font}${low}`;
 }
 
 /**

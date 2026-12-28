@@ -1234,14 +1234,17 @@ export function bbSideRollerMount(tip: number, x: number, y: number, e: number):
   const s = Math.sign(e);
   const r = BB_SIDE_ROLLER_BOSS_R;
   const p: [number, number][] = [
-    [tip - 0.42, e],
+    // (a tab back along the side plate's foot, under it and just outside it)
+    [tip - 1, e + s * 0.24],
+    [tip - 1, e - s * 0.1],
+    [tip - 0.42, e - s * 0.1],
     [tip - 0.42, y - s * 1.1],
     [tip - 0.05, y - s * 1.1],
     [x + r * 0.3, y - s * r * 0.95],
     [x + r * 0.95, y - s * r * 0.3],
     [x + r * 0.95, y + s * r * 0.3],
     [x + r * 0.3, y + s * r * 0.95],
-    [tip - 0.05, e],
+    [tip - 0.05, e + s * 0.24],
   ];
   return s > 0 ? p.reverse() : p;
 }

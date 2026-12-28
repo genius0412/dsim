@@ -156,6 +156,11 @@ export type BbIntakeFeed = (typeof BB_INTAKE_FEEDS)[number];
 export const BB_NECTAR_REJECTS = ['none', 'reverse', 'passthrough', 'bar'] as const;
 export type BbNectarReject = (typeof BB_NECTAR_REJECTS)[number];
 
+/** HOW THE INTAKE IS MOUNTED: `fixed` is bolted on and never moves, `folding` folds up for the start and lifts
+ *  on a full hopper (`intakeStage.ts`, `bbIntakeFolds`) */
+export const BB_INTAKE_ARMS = ['fixed', 'folding'] as const;
+export type BbIntakeArm = (typeof BB_INTAKE_ARMS)[number];
+
 /** THE INTAKE SLOT. Optional on the container: a spec written before archetypes existed reads
  * as the `sweeper`, which is exactly the hardware it was drawn with. `feed` and `reject` are
  * written only when they differ from what the build implies without them (`coerceBbMech`), so a
@@ -172,6 +177,8 @@ export interface BbIntakeSpec {
    * robot always has one, because `standardizeSpec` (`src/sim/standard.ts`) writes it.
    */
   rampEdge?: BbEdge;
+  /** the player's own choice of mount, stored only where it differs from what the size gives (`bbAutoIntakeArm`) */
+  arm?: BbIntakeArm;
 }
 
 /** ALL THREE SLOTS, as they sit on the spec. The launcher is mandatory; the lift may be `null`;

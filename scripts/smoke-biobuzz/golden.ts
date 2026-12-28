@@ -65,7 +65,9 @@ const GOLDEN: Record<number, Record<string, string[]>> = {
     // `SIM_PATCH` 20 (2026-12-26): the 3D robot starts with its intake folded, so with no intake out in front of
     // it for the first ticks, and lifts it when its four preloaded POLLEN leave no room. The rule has no gate; with
     // the intake held down the scene still lands on the row it had, which is '@ intake down'.
-    'biobuzz solo (3d)': ['a239d1bccdc2451a', '44e235b7a46814d7', '3a856df47903264a'],
+    // `SIM_PATCH` 24 (2026-12-28): the StarterBot's intake is bolted on, so this is the '@ intake down' row now. No gate.
+    // With every intake folding again it lands on the row it had (a239d1bccdc2451a 44e235b7a46814d7 3a856df47903264a).
+    'biobuzz solo (3d)': ['27a3b3c27b32c55c', 'e12f9c74a7155f49', '10d4acf24b9d3603'],
     'biobuzz solo (3d) @ intake down': ['27a3b3c27b32c55c', 'e12f9c74a7155f49', '10d4acf24b9d3603'],
     'biobuzz solo (3d) @ patch 16': ['d860a0b0ad95d853', '8e848e3749205423', '372d3bfa9ffebddd'],
   },

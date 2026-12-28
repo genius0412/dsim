@@ -39,11 +39,13 @@ import {
   occupiedCells,
 } from './mounts';
 import {
+  BB_INTAKE_ARMS,
   BB_INTAKE_FEEDS,
   BB_INTAKE_KINDS,
   BB_LIFT_KINDS,
   BB_LIFT_POSITIONS,
   BB_NECTAR_REJECTS,
+  type BbIntakeArm,
   type BbIntakeFeed,
   type BbIntakeKind,
   type BbIntakeSpec,
@@ -67,6 +69,8 @@ import {
 import {
   BB_FEED_NOTE,
   BB_FEED_LABELS,
+  BB_ARM_LABELS,
+  BB_ARM_NO_FIT,
   BB_RAMP_BAR_BLURB,
   BB_REJECT_BLURBS,
   BB_REJECT_LABELS,
@@ -80,6 +84,7 @@ import {
   BB_NO_FIT,
   type BbCellWhy,
 } from './labels';
+import { bbIntakeArmFits, bbIntakeArmMatters, bbIntakeFolds } from './intakeStage';
 import { bbDials } from './robotConfig';
 
 /**
@@ -320,7 +325,10 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
   const feed = bbIntakeFeedOf(spec);
   const reject = bbNectarRejectOf(spec);
   const rampEdge = bbRampEdgeOf(spec);
-  const intake: BbIntakeSpec = { kind: intakeKind, feed, reject, ...(rampEdge ? { rampEdge } : {}) };
+  // (the player's own mount alone: with none, the next edit is read afresh by the size it leaves)
+  const ownArm = spec.bbMech?.intake?.arm;
+  const intake: BbIntakeSpec = { kind: intakeKind, feed, reject, ...(rampEdge ? { rampEdge } : {}), ...(ownArm ? { arm: ownArm } : {}) };
+  const arm: BbIntakeArm = bbIntakeFolds(spec) ? 'folding' : 'fixed';
   const dials = bbDials(spec);
   const store = Math.min(spec.ballStorage ?? dials.storage.max, dials.storage.max);
   // THE HEIGHT, read through the resolver rather than off the raw field (same rule as the
@@ -372,6 +380,11 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
   /** RAMP SIDE pick, on a ramp robot that takes in at two ends. */
   function pickRampEdge(rampEdge: BbEdge) {
     send(launcher, lift, { ...intake, rampEdge });
+  }
+
+  /** INTAKE ARM pick: bolted on, or folding. The coercer drops it where it is what the size gives anyway. */
+  function pickArm(next: BbIntakeArm) {
+    send(launcher, lift, { ...intake, arm: next });
   }
 
   /** LAUNCHER pick. The mount and hood survive the swap. A corner a turret was bolted to folds
@@ -609,6 +622,23 @@ export function BiobuzzBuilder({ spec, setSpec, hideFrame = false, part }: Biobu
                 <span className="ot">{BB_MOUNT_POS_LABELS[e]}</span>
               </button>
             ))}
+          </div>
+        </div>
+      )}
+      {/* DOES IT FOLD AND LIFT, or is it bolted on? The answer the robot has, picked or its size's own */}
+      {bbIntakeArmMatters(spec) && (
+        <div className="ds-field">
+          <span className="cap">Intake arm</span>
+          <div className="ds-opts two">
+            {BB_INTAKE_ARMS.map((k) => {
+              const fits = bbIntakeArmFits(spec, k);
+              return (
+                <button key={k} className={`ds-opt ${arm === k ? 'on' : ''}`} aria-pressed={arm === k} disabled={!fits} onClick={() => pickArm(k)}>
+                  <span className="ot">{BB_ARM_LABELS[k]}</span>
+                  {!fits && <span className="od">{BB_ARM_NO_FIT[k]}</span>}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

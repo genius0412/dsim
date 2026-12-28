@@ -1,10 +1,10 @@
 import type { RobotSpec, RobotState } from '../../types';
 import { clamp } from '../../math';
-import { BB_SIDE_ROLLER_H, BB_SIDE_ROLLER_PROTRUDE, BB_SIDE_ROLLER_Z, bbBodyLift, bbHopperCap, bbIntakeReach, bbUpperDeckZ } from './config';
-import { bbDeck } from './deck';
+import { BB3_STOW_MAX, BB_SIDE_ROLLER_H, BB_SIDE_ROLLER_PROTRUDE, BB_SIDE_ROLLER_Z, bbBodyLift, bbHopperCap, bbIntakeReach, bbUpperDeckZ } from './config';
+import { bbDeck, bbPlatePosts } from './deck';
 import { bbIntakeAxle } from './intakeWheels';
 import { bbChassisKeepOuts } from './keepOuts';
-import { bbIntakeKindOf, bbLauncherOf, bbRampOnEdge } from './mechs';
+import { bbIntakeKindOf, bbLauncherOf, bbRampOnEdge, type BbIntakeArm } from './mechs';
 import { bbIntakeEdges, bbIntakeMountOf, type BbEdge } from './mounts';
 
 /**
@@ -52,12 +52,61 @@ export interface BbStageRule {
   side: boolean;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// FIXED OR FOLDING
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** how far a lowered mouth stands past the chassis's edge (in): the reach, and the side rollers past that. A
+ *  FLOWER ramp stands folded inside it */
+const downOut = (spec: RobotSpec): number => bbIntakeReach(spec) + (bbIntakeKindOf(spec) === 'siderollers' ? BB_SIDE_ROLLER_PROTRUDE : 0);
+
+/** does the robot start inside R102's 18 in with every intake out? */
+export function bbIntakeFitsOut(spec: RobotSpec): boolean {
+  const edges = bbIntakeEdges(bbIntakeMountOf(spec));
+  const ends = edges.filter((e) => e === 'front' || e === 'back').length;
+  const out = downOut(spec);
+  return Math.max(spec.length + ends * out, spec.width + (edges.length - ends) * out) <= BB3_STOW_MAX + 1e-9;
+}
+
+/** does a turret stand over one of the mouths on posts, where a stage would swing? Its intake is bolted on, on a robot
+ *  of any size */
+export function bbIntakePosted(spec: RobotSpec): boolean {
+  return !spec.imported && bbIntakeEdges(bbIntakeMountOf(spec)).some((e) => bbPlatePosts(spec, e));
+}
+
+/** may this build's intake be mounted like this? Bolted on: where the robot fits, where a turret is posted over it,
+ *  and on any sandbox robot. Folding: anywhere but under such a turret */
+export const bbIntakeArmFits = (spec: RobotSpec, arm: BbIntakeArm): boolean => (arm === 'folding' ? !bbIntakePosted(spec) : !!spec.sandbox || bbIntakeFitsOut(spec) || bbIntakePosted(spec));
+
+/** the mount a build has when its player picked none: bolted on where the robot starts inside 18 in with the intake
+ *  out or a turret is posted over it, else folding */
+export const bbAutoIntakeArm = (spec: RobotSpec): BbIntakeArm => (bbIntakeFitsOut(spec) || bbIntakePosted(spec) ? 'fixed' : 'folding');
+
+/**
+ * DOES THIS ROBOT'S INTAKE FOLD AND LIFT, or is it bolted on and still? (Owner, 2026-12-28: "not all intakes lift up
+ * and down. This should be a choice OR this should be something that is chosen for the user automatically based on
+ * drivebase size.") The player's pick where it fits, else the build's own.
+ */
+export function bbIntakeFolds(spec: RobotSpec): boolean {
+  if (spec.imported) return false;
+  const arm = spec.bbMech?.intake?.arm;
+  return ((arm === 'fixed' || arm === 'folding') && bbIntakeArmFits(spec, arm) ? arm : bbAutoIntakeArm(spec)) === 'folding';
+}
+
+/** does the mount matter on this build? Not on an import, nor where no mouth could fold and no turret is why */
+export const bbIntakeArmMatters = (spec: RobotSpec): boolean => !spec.imported && (bbIntakePosted(spec) || bbIntakeEdges(bbIntakeMountOf(spec)).some((e) => ruleFor(spec, e).folds));
+
 const RULES = new WeakMap<RobotSpec, readonly BbStageRule[]>();
 
-/** the rules for a build, one per mouth in `bbMouths` order. Empty for an import, whose intake is its CAD */
+/** the rules for a build, one per mouth in `bbMouths` order: a bolted intake's neither fold nor lift. Empty for an
+ *  import, whose intake is its CAD */
 export function bbStageRules(spec: RobotSpec): readonly BbStageRule[] {
   let rules = RULES.get(spec);
-  if (!rules) RULES.set(spec, (rules = spec.imported ? [] : bbIntakeEdges(bbIntakeMountOf(spec)).map((e) => ruleFor(spec, e))));
+  if (!rules) {
+    const moves = bbIntakeFolds(spec);
+    rules = spec.imported ? [] : bbIntakeEdges(bbIntakeMountOf(spec)).map((e) => ruleFor(spec, e)).map((q) => (moves ? q : { ...q, folds: false, foldedOut: q.out, lift: 0 }));
+    RULES.set(spec, rules);
+  }
   return rules;
 }
 
@@ -74,7 +123,8 @@ const TUCK_DECK = 7.97;
  * ⚠️ THE FOLD IS BLOCKED BY WHAT STANDS BEHIND THE MOUTH, and by nothing else worth a line: `gap`, the inches
  * from the chassis's edge back to the nearest launcher or Box Tube part. Then the wheel: the recess a stage folds
  * into is 2.8 in deep, so a gecko wheel (`r` 1.42 or 1.89 in) stands out of it and a compliant one (1.12) does not. Where a
- * turret stands on a LIP over the mouth the stage swings up under the lip instead, on a deck high enough.
+ * turret stands on a LIP over the mouth the stage swings up under the lip instead, on a deck high enough. (Only a
+ * short lip: one that needs posts, `bbPlatePosts`, has a bolted intake under it.)
  * The numbers are bounds on the drawn search over 3500 builds (the FOLD lane checks them).
  */
 function foldedOutOf(q: { gap: number; lip: number; own: boolean; side: boolean; ramp: boolean; r: number; deck: number; face: number; reach: number }): number {
@@ -87,8 +137,8 @@ function foldedOutOf(q: { gap: number; lip: number; own: boolean; side: boolean;
   if (own) return gecko ? 3.9 : big ? 3.1 : 2;
   if (lip > 0.01) {
     if (deck < TUCK_DECK) return Infinity;
-    if (side) return big ? 4.05 : 3.95;
-    return big ? 3.3 : deck > 9 ? 2.4 : ramp ? 2.5 : 2.15;
+    if (side) return 4.35;
+    return big ? (gecko ? 3.1 : 2.2) : gecko ? 2.5 : 1.6;
   }
   if (side) return gap < 1.23 ? Infinity : gap < 2.07 ? (gecko ? 4.4 : gap < 1.6 ? 3.35 : 2.85) : gap < 3.02 ? (gecko ? 3 : gap < 2.63 ? 2.15 : 1.5) : gecko ? 2.15 : 1.35;
   // (a small robot, its launcher's head at the mouth or over it: hung back under the head, where that is high enough)
@@ -118,7 +168,7 @@ function ruleFor(spec: RobotSpec, edge: BbEdge): BbStageRule {
   const side = bbIntakeKindOf(spec) === 'siderollers';
   const ramp = bbRampOnEdge(spec, edge);
   const reach = bbIntakeReach(spec);
-  const out = reach + (side ? BB_SIDE_ROLLER_PROTRUDE : 0);
+  const out = downOut(spec);
   let folded = tower
     ? out
     : foldedOutOf({

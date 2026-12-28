@@ -471,7 +471,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-opt` | src/ui/competitions.css:72 | 82 |
+| `.ds-opt` | src/ui/competitions.css:72 | 83 |
 | `.ds-opt-add` | src/ui/importer.css:11 | 5 |
 | `.ds-opt-del` | src/ui/shell.css:5456 | 2 |
 | `.ds-opt-slot` | src/ui/shell.css:5448 | 4 |
@@ -644,7 +644,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-field` | src/ui/phone-records.css:433 | 95 |
+| `.ds-field` | src/ui/phone-records.css:433 | 96 |
 | `.ds-field-row` | src/ui/phone-records.css:424 | 12 |
 
 ## `ds-fold` — 2
@@ -1018,7 +1018,7 @@ The look and the depth model are `DESIGN.md`. This file is only the inventory.
 
 | class | declared | used |
 |---|---|---|
-| `.ds-opts` | src/ui/phone-lobby.css:603 | 53 |
+| `.ds-opts` | src/ui/phone-lobby.css:603 | 54 |
 
 ## `ds-padhint` — 1
 

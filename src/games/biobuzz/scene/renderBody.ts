@@ -20,7 +20,8 @@ import { INTAKE_RAIL_T } from '../../../config';
 import type { RobotSpec } from '../../../types';
 import { BB_DECK_Z, bbBodyLift, bbHead, BB_INTAKE_ARM_INSET, BB_TURRET_RING_H, bbUpperBody } from '../config';
 import { bbHeadSize, bbIsTurreted, bbLauncherOf } from '../mechs';
-import { BB_PLATE_IN, BB_SHOULDER, bbDeck, turretRadius } from '../deck';
+import { BB_PLATE_IN, BB_POST_R, BB_SHOULDER, bbDeck, bbPlatePosts, turretRadius } from '../deck';
+import type { BbEdge } from '../mounts';
 import { bbBodyRun, bbChassisKeepOuts, bbMarkDeck, bbShapeKey } from '../parts';
 import { bbMouths } from '../robot';
 import { bbSpecKey } from '../specKey';
@@ -140,6 +141,8 @@ const SPLIT_IN = 0.05;
 /** how much is cut off the corners of a tongue that carries a double's bearing, and what holds the tongue up: two
  *  ribs under it from the body's face and its own edge folded down, this deep and this thick (in) */
 const TONGUE_CUT = 0.85;
+/** the corners cut off a panel that stands on posts */
+const POSTED_CUT = 0.8;
 export const BB_TONGUE_RIB = 0.3;
 const TONGUE_RIB_T = 0.12;
 /** how deep a turret's bore is drawn (less on a low body, whose intake wheels turn just under it) */
@@ -274,8 +277,26 @@ export function bbTopPlate(spec: RobotSpec, detail: BbWheelDetail): BbTopPlate {
     outline = bodyPlan(lay, BB_SHOULDER);
     const { lip, tongue } = bbDeck(spec);
     // (each a tongue out of the straight part of its edge, a double's no wider than its bearing needs, its corners cut)
+    // (one that stands on posts is the whole width of the deck, its corners cut)
+    const E = bbDeck(spec);
+    const edgeOf = (a: BbPt, b: BbPt): BbEdge | null => {
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      return Math.abs(dy) < 1e-6 ? (dx > 0 ? 'right' : 'left') : Math.abs(dx) < 1e-6 ? (dy > 0 ? 'front' : 'back') : null;
+    };
+    const posted = (i: number): boolean => {
+      const e = edgeOf(outline[(i + outline.length) % outline.length], outline[(i + 1) % outline.length]);
+      return e !== null && bbPlatePosts(spec, e) !== null;
+    };
+    const flat = outline.map((_, i) => posted(i));
     outline = outline.flatMap((a, i) => {
       const b = outline[(i + 1) % outline.length];
+      if (flat[i]) {
+        const c = POSTED_CUT;
+        const R: BbPt[] = [[E.x1 - c, E.y0], [E.x1, E.y0 + c], [E.x1, E.y1 - c], [E.x1 - c, E.y1], [E.x0 + c, E.y1], [E.x0, E.y1 - c], [E.x0, E.y0 + c], [E.x0 + c, E.y0]];
+        const k = { front: 0, left: 2, back: 4, right: 6 }[edgeOf(a, b)!];
+        return [0, 1, 2, 3].map((j) => R[(k + j) % 8]);
+      }
+      if (flat[(i + outline.length - 1) % outline.length]) return [];
       const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
       const l = Math.abs(dy) < 1e-6 ? (dx > 0 ? lip.right : lip.left) : Math.abs(dx) < 1e-6 ? (dy > 0 ? lip.front : lip.back) : 0;
       const [nx, ny] = [Math.sign(dy) * l, -Math.sign(dx) * l];
@@ -345,7 +366,7 @@ export function chassisParts(spec: RobotSpec, detail: BbWheelDetail, cut?: BbPla
   const end = BB_END_OUT + BB_POD_T;
   const [e0, e1] = [x0 + (x0 > -hl ? 0 : end), x1 - (x1 < hl ? 0 : end)];
   if (lay.box) for (const sy of [1, -1] as const) out.push(chamferBoxAt(e1 - e0, y - lay.wall, 0.2, (e0 + e1) / 2, (sy * (y + lay.wall)) / 2, BB_DECK_Z - 0.1, 0));
-  return out;
+  return [...out, ...postParts(spec, detail, false)];
 }
 
 /** a flank mouth's opening in the body's side, `[half its length, its top]` */
@@ -417,7 +438,7 @@ function lipParts(spec: RobotSpec): THREE.BufferGeometry[] {
   const [zt, zb] = [B.z1 - BB_BODY_TOP_T + 0.01, B.z1 - BB_BODY_TOP_T - BB_TONGUE_RIB];
   const out: THREE.BufferGeometry[] = [];
   for (const [edge, end, face] of [['front', x1, B.x1], ['back', -x0, -B.x0], ['left', y1, B.y1], ['right', -y0, -B.y0]] as const) {
-    if (lip[edge] < 0.2 + BB_SHOULDER) continue;
+    if (lip[edge] < 0.2 + BB_SHOULDER || bbPlatePosts(spec, edge)) continue;
     const ends = edge === 'front' || edge === 'back';
     const half = tongue ?? (ends ? (y1 - y0) / 2 - bbDeck(spec).cut[edge === 'front' ? 0 : 1] : (x1 - x0) / 2);
     const c = tongue === undefined ? 0 : Math.min(TONGUE_CUT, lip[edge] * 0.8);
@@ -431,6 +452,25 @@ function lipParts(spec: RobotSpec): THREE.BufferGeometry[] {
     for (const q of [1, -1]) out.push(slab(face - 0.05, end - Math.max(c, 0.06 + TONGUE_RIB_T), q * (half - 0.12 - TONGUE_RIB_T / 2) - TONGUE_RIB_T / 2, q * (half - 0.12 - TONGUE_RIB_T / 2) + TONGUE_RIB_T / 2));
   }
   return out;
+}
+
+/** THE POSTS a panel run out over an intake stands on (`bbPlatePosts`): each a tube from the chassis up to the panel, in
+ *  a printed socket at either end */
+function postParts(spec: RobotSpec, detail: BbWheelDetail, sockets: boolean): THREE.BufferGeometry[] {
+  const { box: B } = bbBodyLayout(spec);
+  if (!B) return [];
+  const n = detail === 'low' ? 10 : 24;
+  const up = (r: number, z0: number, z1: number, p: { x: number; y: number }): THREE.BufferGeometry => new THREE.CylinderGeometry(r, r, z1 - z0, n).rotateX(Math.PI / 2).translate(p.x, p.y, (z0 + z1) / 2);
+  const rakes = bbRakes(spec);
+  return (['front', 'back', 'left', 'right'] as const).flatMap((edge) => (bbPlatePosts(spec, edge) ?? []).flatMap((p) => {
+    // (over the wheels the chassis falls away to its edge)
+    const raked = edge === 'front' ? rakes[0] : edge === 'back' ? rakes[1] : false;
+    const foot = raked ? BB_DECK_Z - (Math.max(0, Math.abs(p.x) - spec.length / 2 + BB_RAKE_X) * BB_RAKE_Z) / BB_RAKE_X : BB_DECK_Z;
+    const top = B.z1 - BB_BODY_TOP_T;
+    if (!sockets) return [up(BB_POST_R, foot, top, p)];
+    const w = BB_POST_R + 0.14;
+    return [up(w, foot - 0.45, foot + 0.55, p), up(w, top - 0.5, top + 0.02, p), up(w + 0.14, top - 0.16, top + 0.02, p)];
+  }));
 }
 
 /** the shoulder round the top panel */
@@ -601,7 +641,7 @@ export function buildBody(spec: RobotSpec, detail: BbWheelDetail, fill: string, 
   chassis.name = 'robot:frame:chassis';
   const skin = new THREE.Mesh(framePart(`panels|${key}`, () => [...bodyParts(spec, detail), ...lipParts(spec), topPlateGeo(top, edgeFor(detail, 0.04)).translate(0, 0, top.z - top.t)]), solidMat(bbSkin(fill), 0.45, 0.1));
   skin.name = 'robot:frame:skin';
-  const trim = new THREE.Mesh(framePart(`trim|${key}`, () => [...trimParts(spec, detail), ...markParts(spec, detail)]), solidMat(bbMark(fill, print), 0.6, 0));
+  const trim = new THREE.Mesh(framePart(`trim|${key}`, () => [...trimParts(spec, detail), ...markParts(spec, detail), ...postParts(spec, detail, true)]), solidMat(bbMark(fill, print), 0.6, 0));
   trim.name = 'robot:frame:trim';
   trim.userData.printed = true;
   const inside = new THREE.Mesh(framePart(`inside|${key}`, () => [...darkParts(spec, detail), ...hubDots(spec, detail)]), solidMat(BB_INSIDE, 0.95, 0));

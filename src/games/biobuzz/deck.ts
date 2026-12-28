@@ -39,7 +39,8 @@ import {
  *    head turns inside the chassis outline.
  *  · A DOUBLE TURRET is two such bearings (smaller ones), with two heads clear of each other. Only one facing
  *    forward has to be inside the outline, for two 5-in sweeps never are, and over an intake not even that:
- *    there the panel runs out to the chassis's edge to carry it, over the intake it covers.
+ *    there the panel runs out to the chassis's edge to carry it, over the intake it covers, on two posts that
+ *    stand on the chassis (`bbPlatePosts`).
  *  · A FIXED SHOOTER's plinth and a DUMPER's feet stand on the flat of the deck.
  *  · THE BOX TUBE comes up through the deck, `BB_TUBE_INSET` in from both edges it is near, in a flange
  *    bolted to it. Not on a side with an intake, which folds into that space.
@@ -110,6 +111,33 @@ const RING_MIN = 2.1;
 /** the panel either side of a double's bearing where it runs out over an intake (in) */
 const TONGUE_SIDE = 0.9;
 
+/** a panel run out this far or further stands on posts, and is as wide as the deck (in) */
+const POSTED_LIP = 1.4;
+/** a post's middle from the chassis's edge, and from the end of the mouth it stands beside (in): behind the roller,
+ *  inside the intake's arms, hinge and belts */
+const POST_IN = 1.35;
+const POST_ALONG = 1.9;
+export const BB_POST_R = 0.4;
+const POST_SOCKET = 0.74;
+
+/**
+ * THE TWO POSTS UNDER A PANEL THAT RUNS OUT OVER AN INTAKE, or null where it is short enough to hang off the body. A
+ * turret there stood on a narrow shelf (owner, 2026-12-28: "the front shooter is basically unsupported below", naming
+ * Droid Force 23849, whose two turrets share one flat plate on round posts). An intake between posts cannot swing.
+ */
+export function bbPlatePosts(spec: Sized, edge: BbEdge): Pt[] | null {
+  const D = bbDeck(spec);
+  if (D.lip[edge] < POSTED_LIP) return null;
+  const end = edge === 'front' || edge === 'back';
+  // (and its socket whole under the panel)
+  const out = Math.min((end ? spec.length : spec.width) / 2 - POST_IN, { front: D.x1, back: -D.x0, left: D.y1, right: -D.y0 }[edge] - POST_SOCKET);
+  return [1, -1].map((s) => {
+    const along = s * ((end ? spec.width : spec.length) / 2 - POST_ALONG);
+    const n = EDGE_DIR[edge];
+    return { x: n.x * out - n.y * along, y: n.y * out + n.x * along };
+  });
+}
+
 /** THE FLAT OF THE UPPER DECK, and the bearing it carries */
 export function bbDeck(spec: Sized): BbDeck {
   const U = bbBodyPlan(spec);
@@ -122,7 +150,7 @@ export function bbDeck(spec: Sized): BbDeck {
   if (l.kind === 'twinturret') {
     const { ring, over } = twinReach(spec, { ...flat, ring: Math.min(TWIN_RING, most) }, l);
     for (const e of Object.keys(over) as BbEdge[]) lip[e] = over[e]!;
-    return { x0: D.x0 - lip.back, x1: D.x1 + lip.front, y0: D.y0 - lip.right, y1: D.y1 + lip.left, cut: [f, r], lip, ring, tongue: ring + BB_DECK_MARGIN + TONGUE_SIDE };
+    return { x0: D.x0 - lip.back, x1: D.x1 + lip.front, y0: D.y0 - lip.right, y1: D.y1 + lip.left, cut: [f, r], lip, ring, tongue: Math.max(...Object.values(lip)) < POSTED_LIP ? ring + BB_DECK_MARGIN + TONGUE_SIDE : (l.mount === 'left' || l.mount === 'right' ? D.x1 - D.x0 : D.y1 - D.y0) / 2 };
   }
   const depth = Math.min(D.x1 - D.x0, D.y1 - D.y0);
   let ring = Math.min(most, Math.max(RING_MIN, depth / 2 - BB_DECK_MARGIN));

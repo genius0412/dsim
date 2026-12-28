@@ -1,4 +1,4 @@
-import { bbStagePose, bbStageTick } from '../../src/games/biobuzz/intakeStage';
+import { bbIntakeFolds, bbStagePose, bbStageTick } from '../../src/games/biobuzz/intakeStage';
 import * as THREE from 'three';
 import type { RobotSpec } from '../../src/types';
 import { BB_DEFAULT_SPEC } from '../../src/games/biobuzz/coerce';
@@ -11,7 +11,7 @@ import { createBiobuzzWorld } from '../../src/games/biobuzz/spawn';
 import { rot } from '../../src/math';
 import { bbIntakeLay, hingeAt, STAGE2_R, stageAt, stageFloat, stagePose, stowAt } from '../../src/games/biobuzz/scene/renderIntakeLay';
 import { buildBiobuzzRobots, buildRobotGroup, poseRamp, poseStage, rampHinge, updateBiobuzzRobots, disposeRobotGroup, tubeStations, type BbIntakeStage } from '../../src/games/biobuzz/scene/renderRobots';
-import { cmd, mkWorld3d, mkWorld3dPair, run3d, setup, type Check } from './harness';
+import { cmd, folding, mkWorld3d, mkWorld3dPair, run3d, setup, type Check } from './harness';
 
 
 
@@ -147,15 +147,18 @@ export function intakeClearanceChecks(check: Check): void {
     for (const intakeMount of ['front', 'back', 'side', 'frontback'])
       for (const intake of ['sloped', 'vector', 'triangle'])
         for (const [kind, feed, reject] of [['sweeper', 'pollen', ''], ['sweeper', 'mixed', ''], ['sweeper', 'mixed', 'bar'], ['siderollers', 'pollen', ''], ['siderollers', 'mixed', ''], ['ramp', 'pollen', ''], ['ramp', 'mixed', '']])
-          for (const turn of [...(full ? Array.from({ length: 24 }, (_, i) => i) : [n++ * 7]), ...(intake === 'sloped' && (reject || kind === 'ramp') ? [-1] : [])]) {
+          for (const turn of [...(full ? Array.from({ length: 24 }, (_, i) => i) : [n++ * 7]), ...(intake === 'sloped' && (reject || kind === 'ramp') ? [-1] : []), ...(intake === 'sloped' && kind === 'ramp' ? [-2, -3] : [])]) {
             // the lane builds every second combination of the kinds, the other half at the next mount
             if (builds >= cap || (!full && turn >= 0 && n % 2)) continue;
             const at = full || turn < 0 ? turn : Math.floor(turn / 14) * 7;
             // -1: the smallest chassis with a twin turret's second head at the mouth's corner, the
             // nearest a head comes to a parked arm; every lane run builds it
-            const [length, width] = at < 0 ? sizes[0] : sizes[at % 5];
-            const launcher = at < 0 ? launchers[5] : launchers[at % 6];
-            const spec = coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, length, width, heightIn: at % 5 === 1 ? 14 : 16, intake, intakeMount, bbMech: { launcher: { ...launcher, hoodDeg: 45 }, lift: null, intake: { kind, feed, ...(reject ? { reject } : {}) } } } as unknown as RobotSpec);
+            // -2: a bolted intake (`bbIntakeFolds`), which the smallest robot has at every mount. The rest ask to fold,
+            // and are bolted on where what stands over the mouth never lets it fold. -3: an 18 in one, which always folds
+            const [length, width] = at === -2 ? sizes[4] : at === -3 ? sizes[2] : at < 0 ? sizes[0] : sizes[at % 5];
+            const launcher = at === -2 || at === -3 ? launchers[0] : at < 0 ? launchers[5] : launchers[at % 6];
+            const spec = coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, length, width, heightIn: at % 5 === 1 ? 14 : 16, intake, intakeMount, bbMech: { launcher: { ...launcher, hoodDeg: 45 }, lift: null, intake: { kind, feed, ...(reject ? { reject } : {}), ...(at === -2 ? {} : { arm: 'folding' }) } } } as unknown as RobotSpec);
+            const bolted = !bbIntakeFolds(spec);
             for (const detail of full ? (['low', 'high'] as const) : ([n % 3 ? 'high' : 'low'] as const)) {
               const what = `${detail} ${spec.length}x${spec.width}x${spec.heightIn} ${intake}/${intakeMount} ${feed} ${kind}${reject} ${launcher.kind}:${launcher.mount}`;
               const g = buildRobotGroup(spec, 1, 'red', detail);
@@ -202,7 +205,7 @@ export function intakeClearanceChecks(check: Check): void {
                   return Math.hypot(v.x - mx, v.z - mz) < 0.3;
                 });
               const poses: [string, number, number, number][] = [['down', 0, 0, 0], ['floated', 0, 0.3, 0], ['lifting', 0, 0, 0.5], ['lifted', 0, 0, 1], ['half folded', 0.5, 0, 0], ...(ramps.length ? ([['a quarter folded', 0.25, 0, 0], ['three quarters folded', 0.75, 0, 0]] as [string, number, number, number][]) : []), ['folded', 1, 0, 0]];
-              for (const [name, k, lift, full] of poses) {
+              for (const [name, k, lift, full] of bolted ? poses.slice(0, 2) : poses) {
                 pose(k, lift, full);
                 for (const q of stages) {
                   const L = q.lay;
@@ -274,7 +277,7 @@ export function intakeClearanceChecks(check: Check): void {
                   for (const p of ramps) poseRamp(p, k);
                   g.updateMatrixWorld(true);
                   // (4)
-                  if (name === 'folded') {
+                  if (name === 'folded' && !bolted) {
                     folds++;
                     const f = g.getObjectByName(`robot:intake:${L.edge}`)!;
                     const inv = f.matrixWorld.clone().invert();
@@ -325,7 +328,7 @@ export function intakeClearanceChecks(check: Check): void {
               // (6)
               for (const q of stages) {
                 const L = q.lay;
-                if (!L.feed) continue;
+                if (!L.feed || bolted) continue;
                 const z = (id: string): number => g.getObjectByName(`${id}:${L.edge}`)!.getWorldPosition(new THREE.Vector3()).z;
                 const low = [z('robot:sweeper'), z('robot:transfer')];
                 pose(0, L.lift);
@@ -383,7 +386,7 @@ export function intakePoseChecks(check: Check): void {
   try {
     const mech = (feed: string): Partial<RobotSpec> => ({ intake: 'sloped', intakeMount: 'front', length: 15, width: 17, heightIn: 16, bbMech: { launcher: { kind: 'turret', mount: 'back', hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper', feed } } }) as unknown as Partial<RobotSpec>;
     for (const feed of ['pollen', 'mixed']) {
-      const world = createBiobuzzWorld('match', 5, [setup(0, 'blue', mech(feed))], undefined, '3d');
+      const world = createBiobuzzWorld('match', 5, [setup(0, 'blue', folding(mech(feed)))], undefined, '3d');
       const r = world.robots[0];
       r.hopper.length = 0;
       const rig = buildBiobuzzRobots();
@@ -448,12 +451,13 @@ export function intakePoseChecks(check: Check): void {
       world.balls.forEach((q, i) => (q.pos = parked[i]));
     }
 
-    // THE 18 IN CUBE: every starter robot folded, measured on the built group
+    // THE 18 IN CUBE: every starter robot as it starts, folded or bolted on, measured on the built group
     for (const p of BB_PRESET_LIST) {
       const spec = coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, ...p } as unknown as RobotSpec);
       const robot = buildRobotGroup(spec, 1, 'red', 'high');
       const box = new THREE.Box3();
       for (const s of robot.userData.intakeStages as BbIntakeStage[]) {
+        if (!bbIntakeFolds(spec)) continue;
         poseStage(s, ...stowAt(s.lay, 1));
         if (s.bar) s.bar.node.rotation.y = s.bar.stow;
       }
@@ -461,7 +465,7 @@ export function intakePoseChecks(check: Check): void {
       for (const s of robot.userData.intakeStages as BbIntakeStage[]) box.expandByObject(s.node.parent!, true);
       const x = Math.max(box.max.x, spec.length / 2) - Math.min(box.min.x, -spec.length / 2);
       const y = Math.max(box.max.y, spec.width / 2) - Math.min(box.min.y, -spec.width / 2);
-      check(`intake/cube: ${p.name} folded is inside the 18 in cube`, x <= 18.02 && y <= 18.02 && box.max.z <= 18, `${x.toFixed(2)} x ${y.toFixed(2)} x ${box.max.z.toFixed(2)}`);
+      check(`intake/cube: ${p.name} starts inside the 18 in cube`, x <= 18.02 && y <= 18.02 && box.max.z <= 18, `${x.toFixed(2)} x ${y.toFixed(2)} x ${box.max.z.toFixed(2)}`);
       // ⚠️ IT NEVER COMES DOWN ON ANYTHING (owner, 2026-12-26: "How are you handling the fact that the intake may
       // drop onto a wall or another robot?"). Lifted, the solid reaches as far out as lowered and the drawing keeps
       // to it within 0.4 in, so a robot driven at a wall or another robot with its intake out stops with the room
@@ -502,7 +506,7 @@ export function intakePoseChecks(check: Check): void {
       for (const intakeMount of ['front', 'back', 'side', 'frontback'])
         for (const feed of ['pollen', 'mixed'] as const)
           for (const [kind, mount] of [['turret', 'center'], ['turret', 'back'], ['dumper', 'back'], ['fixed', 'back']]) {
-            const spec = coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, length, width, heightIn: 16, intake: 'sloped', intakeMount, bbMech: { launcher: { kind, mount, hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper', feed } } } as unknown as RobotSpec);
+            const spec = coerceBiobuzzSpec({ ...BB_DEFAULT_SPEC, length, width, heightIn: 16, intake: 'sloped', intakeMount, bbMech: { launcher: { kind, mount, hoodDeg: 60 }, lift: null, intake: { kind: 'sweeper', feed, arm: 'folding' } } } as unknown as RobotSpec);
             const o = { x: spec.length, y: spec.width };
             for (const m of bbMouths(spec)) {
               const L = bbIntakeLay(spec, m);

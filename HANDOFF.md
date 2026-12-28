@@ -1,3 +1,13 @@
+# HANDOFF: 2026-12-28b (turrets over an intake stand on posts; Fixed or Folding intake; `SIM_PATCH` 24)
+
+**State: `SIM_PATCH` 24 is a SERVER change (server first, then the site).** Rules in `docs/area/biobuzz.md` (search "STANDS ON POSTS" and "NOT EVERY INTAKE MOVES").
+
+- **A turret 1.4 in or more out over an intake stands on a full-width plate on two posts** (`bbPlatePosts`), after Droid Force 23849. It was a narrow shelf with nothing under it. Such a robot's intakes are bolted on, because the posts stand where a stage would swing.
+- **An intake is Fixed or Folding** (`bbIntakeFolds`): Fixed where the robot fits 18 in with it out, else Folding. "Intake arm" in the builder changes it where both fit. A Fixed intake never folds, lifts or floats.
+- **Side rollers** have a longer bracket, back under the intake's arm.
+- **Recorded results:** with every intake made to fold, all the old values came back. Only 3D ones moved.
+- **Known:** an alpha tab still open from before this build drops a saved "Intake arm" pick if it saves settings.
+
 # HANDOFF: 2026-12-28 (2D folds for the start; early ramp taps count; speed check; `SIM_PATCH` 23)
 
 **State: `SIM_PATCH` 23 is a SERVER change (server first, then the site).** Rules in `docs/area/biobuzz.md` (search "2D HAS THE FOLD").

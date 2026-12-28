@@ -99,6 +99,13 @@ export function bbCoerce(raw: unknown): RobotSpec {
   return coerceSpec(raw, BB_DEFAULT_SPEC, 'biobuzz');
 }
 
+/** the same robot with its player asking for a FOLDING intake (`bbIntakeFolds`): one that starts inside 18 in is
+ *  bolted on without that, and since `SIM_PATCH` 24 a scene about the fold or the lift has to ask */
+export function folding(p: Partial<RobotSpec>): Partial<RobotSpec> {
+  const m = bbCoerce(p).bbMech!;
+  return { ...p, bbMech: { ...m, intake: { ...m.intake!, arm: 'folding' } } };
+}
+
 /** a BIOBUZZ world with one blue robot, staged on the 3D physics backend -- the SIM3D lane's
  * own fixture (Day 1 seam, `docs/biobuzz/plan-3d.md`). Same staging as `mkWorld`; only the
  * physics tag differs. */

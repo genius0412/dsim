@@ -1817,8 +1817,8 @@ export function buildIntake(
       // the shafts, their ends just proud of the arms
       const shafts: [number, number][] = [[L.ax, L.az], ...(L.mid ? [[L.mid.x, L.mid.z] as [number, number]] : []), ...(L.bare ? [] : [[L.px, L.pz] as [number, number]])];
       // (a tucked carriage swings up past both sides of a turret's panel, so its hinge is a stub at each side)
-      for (const [x, z] of L.tuck ? shafts.slice(0, -1) : shafts) p.push(paint(roundBar(0.16, 2 * (L.half - Y_ARM[0]) + 0.1, bn, x, 0, z), BB_SHAFT));
-      if (L.tuck) for (const q of [1, -1]) p.push(paint(roundBar(0.16, TUCK_STUB, bn, L.px, q * (L.half - Y_ARM[0] + 0.05 - TUCK_STUB / 2), L.pz), BB_SHAFT));
+      for (const [x, z] of L.stub ? shafts.slice(0, -1) : shafts) p.push(paint(roundBar(0.16, 2 * (L.half - Y_ARM[0]) + 0.1, bn, x, 0, z), BB_SHAFT));
+      if (L.stub) for (const q of [1, -1]) p.push(paint(roundBar(0.16, TUCK_STUB, bn, L.px, q * (L.half - Y_ARM[0] + 0.05 - TUCK_STUB / 2), L.pz), BB_SHAFT));
       if (L.rod) p.push(paint(roundBar(0.12, inner, bn, L.rod[0], 0, L.rod[1]), BB_SHAFT));
       // a belt from stage to stage to the roller
       const line: [number, number, number][] = [...shafts.slice(1).reverse().map(([x, z]): [number, number, number] => [x, z, 0.38]), [L.ax, L.az, 0.38]];

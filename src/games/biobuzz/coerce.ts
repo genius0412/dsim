@@ -27,6 +27,7 @@ import {
 import { coerceFlywheel } from '../../sim/flywheelSpec';
 import { onDial, SANDBOX_LIMITS } from '../../sim/sandboxLimits';
 import {
+  BB_INTAKE_ARMS,
   BB_INTAKE_FEEDS,
   BB_LIFT_KINDS,
   BB_LIFT_POSITIONS,
@@ -61,6 +62,7 @@ import {
 } from './mounts';
 
 import { bbFitBuild } from './deck';
+import { bbAutoIntakeArm, bbIntakeArmFits, bbIntakeArmMatters } from './intakeStage';
 
 /**
  * THE BIOBUZZ ARM OF `coerceSpec`, IN A LEAF MODULE.
@@ -327,6 +329,13 @@ export function coerceBiobuzzSpec(raw: RobotSpec, base: RobotSpec = BB_DEFAULT_S
   delete out.groundClearance;
   // a replay's label (`stampReplayRules`), never a robot's own
   delete out.bbLowDeck;
+
+  // 7) THE INTAKE'S MOUNT, last, because the size, the height and every part on the chassis decide it. Kept only
+  // where it is a real choice: one of the two, one that fits, and not what the build has without it
+  const arm = raw.bbMech?.intake?.arm;
+  if (BB_INTAKE_ARMS.includes(arm!) && arm !== bbAutoIntakeArm(out) && bbIntakeArmFits(out, arm!) && bbIntakeArmMatters(out)) {
+    out.bbMech = { ...out.bbMech!, intake: { ...out.bbMech!.intake!, arm } };
+  }
 
   return out;
 }

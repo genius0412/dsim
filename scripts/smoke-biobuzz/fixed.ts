@@ -61,7 +61,9 @@ function fnv(s: string): number {
 const PINS: Record<'2d' | '3d', string> = {
   // (2026-12-28, `SIM_PATCH` 23, no gate: 2D starts folded too. The stamped 2D pins, run with the intakes held down, did not move)
   '2d': 'fired=19 4288684633:3130344033 2125862618:1088464864 29070133:157151703',
-  '3d': 'fired=14 3793651823:2177791772 426371831:2978112452',
+  // (2026-12-28, `SIM_PATCH` 24, no gate: an intake is bolted on where the robot fits 18 in with it out. With every intake
+  // folding again it is the pin it had, fired=14 3793651823:2177791772 426371831:2978112452. The 2D one did not move)
+  '3d': 'fired=14 537550577:3598772038 3060433430:1340572664',
 };
 /** `'3d'` re-recorded 2026-12-26 for `SIM_PATCH` 20, whose rule has no gate: the four start with their intakes
  *  folded and lift them on a full hopper. With the intakes held down (`intakeStaysDown`) it is this, as before */

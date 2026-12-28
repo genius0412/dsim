@@ -3477,6 +3477,8 @@ function robotDetailChecks(check: Check): void {
     // for the pocketed plates, which took the place of the wheel arches: at most 101 triangles more, 81 fewer, the same meshes.
     // And for the build rules (`deck.ts`): the plain Box Tube is 440 fewer, and the default build has room for its arrow.
     // For the shooters (2026-12-27): rounder low side plates, at most 64 more.
+    // `SIM_PATCH` 24 (2026-12-28): the last build's intake is bolted on, 48 triangles and one mesh fewer (it was 5272, 42, 37,
+    // and is again with every intake folding).
     type Row = [string, RobotSpec, [number, number, number]];
     const AT: Record<string, [number, number, number]> = {
       Pollinator: [5752, 38, 33],
@@ -3487,9 +3489,9 @@ function robotDetailChecks(check: Check): void {
     };
     const PINNED: Row[] = [
       ...[...BB_PRESETS, ...BB_STARTER_BOTS].map((s): Row => [s.name, coerceBiobuzzSpec(s as RobotSpec), AT[s.name] ?? [0, 0, 0]]),
-      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4228, 46, 41]],
+      ['tank+fixed+siderollers', mk({ drivetrain: 'tank', bbMech: { launcher: { kind: 'fixed', mount: 'back', hoodDeg: 45 }, lift: null, intake: { kind: 'siderollers' } } }), [4244, 46, 41]],
       ['mec+turret+tube', mk({ bbMech: { launcher: { kind: 'turret', mount: 'center', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'back' }, intake: { kind: 'sweeper' } } }), [6159, 49, 45]],
-      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5272, 42, 37]],
+      ['ramp+dumper+tube', mk({ bbMech: { launcher: { kind: 'dumper', mount: 'back', hoodDeg: 45 }, lift: { kind: 'vslide', mount: 'left' }, intake: { kind: 'ramp' } } }), [5224, 41, 36]],
       ['13.5x14.5 tank', mk({ length: 13.5, width: 14.5, drivetrain: 'tank' }), [3983, 41, 37]],
       ['18x18 xdrive', mk({ length: 18, width: 18, drivetrain: 'xdrive' }), [5194, 38, 33]],
       ['18x18 butterfly', mk({ length: 18, width: 18, drivetrain: 'butterfly' }), [6430, 46, 41]],
