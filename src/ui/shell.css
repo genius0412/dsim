@@ -12424,6 +12424,30 @@ button.ds-toast-main:disabled {
   border-top: 1px solid var(--ds-line);
   font-weight: 700;
 }
+/* RANKED DECAY (`src/rankedDecay.ts`): the points off a rating, when yours starts, and the rule under the
+   board. The rating column holds both numbers */
+.rb-table.elo .sc {
+  width: 132px;
+}
+.rb-lost {
+  margin-right: var(--ds-s-2);
+  color: var(--ds-mut);
+  font-size: var(--ds-t-xs);
+  font-weight: 400;
+}
+.rb-decay {
+  flex: none;
+  color: var(--ds-mut);
+  font-size: var(--ds-t-xs);
+  font-weight: 400;
+}
+.rb-foot .rb-decay {
+  margin-left: var(--ds-s-2);
+}
+.rb-rule {
+  padding: var(--ds-s-3) var(--ds-s-4);
+  border-top: 1px solid var(--ds-line);
+}
 /* LATEST RECORDS, beside the board or under it */
 .rb-latest > summary {
   list-style: none;
@@ -12611,6 +12635,9 @@ button.ds-toast-main:disabled {
   }
   .rb-table .sc {
     width: 72px;
+  }
+  .rb-table.elo .sc {
+    width: 104px;
   }
   .rb-table .rb-games {
     width: 56px;

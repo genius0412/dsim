@@ -8,12 +8,16 @@ import {
   dropUntouchedRatings,
   eloLeaderboard,
   getRatingsFull,
+  lastDecayMatch,
   saveMatch,
   upsertEloHistory,
   upsertRating,
 } from './db/repo';
 import { tx } from './db/pool';
 import { announce, newRankedTop } from './communityEvents';
+import {
+  decayAfterMatch, decays, decaySkip, decayTo, freshDecay, type DecaySkip, type DecayState,
+} from '../src/rankedDecay';
 
 /**
  * Ranked ratings — Glicko-2 (the chess.com model). Beyond a single Elo number,
@@ -276,7 +280,14 @@ export interface EloOutcome {
   after: number;
   rd: number;
   games: number;
+  /** what the match did to this player's DECAY, for the results screen. Only when they came in
+   *  with some: points won back, points still to win back, and why it did not count */
+  decay?: { back: number; left: number; skip?: DecaySkip };
 }
+
+/** a CLOSED party is one token on both alliances: a rated 1v1 challenge between two friends */
+export const isClosedParty = (ps: readonly { alliance: Alliance; party?: string }[]): boolean =>
+  ps.some((a) => a.party && ps.some((b) => b.alliance !== a.alliance && b.party === a.party));
 
 /** a participant's absence share, with a connection blip read as none */
 const awayOf = (p: EloParticipant): number => {
@@ -327,10 +338,7 @@ export function computeGlicko(
   const other = (a: Alliance): Alliance => (a === 'red' ? 'blue' : 'red');
   const members = { red, blue };
 
-  // a CLOSED party (a rated 1v1 challenge) is one token on both alliances
-  const closed = participants.some(
-    (a) => a.party && participants.some((b) => b.alliance !== a.alliance && b.party === a.party),
-  );
+  const closed = isClosedParty(participants);
   let k = 1;
   if (!closed && sRed !== 0.5) {
     const w: Alliance = sRed === 1 ? 'red' : 'blue';
@@ -479,6 +487,7 @@ export async function persistVersusMatch(
   const gamesAfter = new Map<string, number>(); // userId -> board games after this match
   /** each player's board row BEFORE this match, for the new-No.1 check after it */
   const ladderBefore = new Map<string, { rating: number; games: number } | null>();
+  const decayed = new Map<string, NonNullable<EloOutcome['decay']>>(); // userId -> what the match did
   // ELO is keyed by ACT (persists across seasons); resolve this season's act once, OUTSIDE the
   // transaction — it is a read of `seasons`, and nothing here writes that table.
   const act = ranked ? await actForSeason(balanceVersion, game) : 0;
@@ -502,6 +511,7 @@ export async function persistVersusMatch(
    * the old `Promise.all` did not, which is the price of the result being atomic.
    */
   const matchId = await tx(async (query) => {
+    let decayCounts: boolean | null = null; // null: this board does not decay
     if (ranked) {
       // ONE query for every player's rating, not one per player. Glicko-2's sequencing lives
       // in `computeGlicko`, which takes the whole set at once.
@@ -527,17 +537,36 @@ export async function persistVersusMatch(
       // a voided player gets nothing written — including the default row the lock seeded
       const voided = updates.filter((u) => u.voided).map((u) => u.userId);
       await dropUntouchedRatings(voided, mode, act, game, query);
+      /* DECAY (`src/rankedDecay.ts`) reads the SKILL ratings and never moves them. One answer for
+         the match, not one per player: both sides of a 1v1 met the same opponent. */
+      const now = Date.now();
+      let skip: DecaySkip | null = null;
+      if (decays(game, mode)) {
+        const last = await lastDecayMatch(reds[0].userId!, blues[0].userId!, mode, game, query);
+        skip = decaySkip(isClosedParty(authed), last, now);
+        decayCounts = skip === null;
+      }
       for (const u of updates) {
         if (u.voided) {
           // the match did not count for this player: nothing is written to their board
           gamesAfter.set(u.userId, ratingsBefore.get(u.userId)?.games ?? 0);
           continue;
         }
-        const games = await upsertRating(u.userId, mode, act, u.state.rating, u.state.rd, u.state.vol, game, query);
+        let decay: DecayState | null = null;
+        if (decayCounts !== null) {
+          const was = ratingsBefore.get(u.userId)!;
+          const had = decayTo(was.decay ?? freshDecay(now), was.rating, now);
+          decay = decayAfterMatch(had, was.rating, u.state.rating, now, decayCounts);
+          const left = Math.round(decay.points);
+          if (Math.round(had.points) > 0) {
+            decayed.set(u.userId, { back: Math.max(0, Math.round(had.points) - left), left, ...(skip ? { skip } : {}) });
+          }
+        }
+        const games = await upsertRating(u.userId, mode, act, u.state.rating, u.state.rd, u.state.vol, game, query, decay);
         gamesAfter.set(u.userId, games);
         // snapshot the post-match rating for THIS SEASON — freezes into the season's final
         // standings once it rolls (the live act board keeps evolving in elo_ratings).
-        await upsertEloHistory(u.userId, mode, balanceVersion, u.state.rating, u.state.rd, u.state.vol, games, game, query);
+        await upsertEloHistory(u.userId, mode, balanceVersion, u.state.rating, u.state.rd, u.state.vol, games, game, query, decay);
       }
     }
 
@@ -546,7 +575,7 @@ export async function persistVersusMatch(
     // taking both facts from one place means the row can never disagree with its own replay.
     // ...AND WITH THE RULE SET THAT RATED IT (0058), so a recalculation replays it as rated
     const id = await saveMatch(mode, balanceVersion, replayId, ranked, game, outcome.replay.physics, query,
-      ranked ? RATING_RULES.id : null, ranked ? null : (outcome.config.settings?.preset ?? null));
+      ranked ? RATING_RULES.id : null, ranked ? null : (outcome.config.settings?.preset ?? null), decayCounts);
     // one multi-row insert rather than one per player — same rows, same conflict handling
     await addMatchParticipants(
       id,
@@ -585,6 +614,7 @@ export async function persistVersusMatch(
     after: u.after,
     rd: u.rd,
     games: gamesAfter.get(u.userId) ?? 0,
+    ...(decayed.has(u.userId) ? { decay: decayed.get(u.userId) } : {}),
   }));
 }
 
